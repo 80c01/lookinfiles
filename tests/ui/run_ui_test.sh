@@ -56,6 +56,9 @@ if [ -n "${UI_ICON_THEME:-}" ]; then
 fi
 CFG="$FIX/home/.config/lookinfiles"
 mkdir -p "$CFG/notes/General" "$CFG/notes/Projects and long notebook name"
+# F7 runs the task without saving the edited tabs first: the quit step at the
+# end checks the question about the unsaved ones
+printf '[Tasks]\nsave-first=false\n' > "$CFG/settings.ini"
 echo a > "$CFG/notes/General/short.txt"
 echo c > "$CFG/notes/Projects and long notebook name/plan.md"
 mkdir -p "$CFG/notes/General/Board.canvas"
@@ -312,8 +315,12 @@ key v;                  shot disk_usage_histograms # the files of the folder by 
 key v;                  shot disk_usage_treemap    # back to the treemap
 key ctrl+w;             shot disk_usage_closed
 key shift+f;            shot deep_search_tab       # the folder of plan.org, the name field focused
-key shift+Tab shift+Tab ctrl+space; shot deep_search_folder_suggest # Ctrl+Space in the folder: folders suggested
-key Escape Tab Tab                                 # suggestions hidden, back to the name field
+# The folder: work/, whose subfolders (docs, src) Ctrl+Space suggests (docs
+# has none: no list would open, and Escape would then leave the tab)
+key shift+Tab shift+Tab ctrl+a; xdotool type --delay 40 "/tmp/lookin-ui/work/"
+key ctrl+space;         shot deep_search_folder_suggest # Ctrl+Space in the folder: folders suggested
+key Escape                                         # suggestions hidden
+xdotool mousemove 500 166 click 1                  # the name field
 xdotool type --delay 60 "plan"
 key Return; sleep 1;    shot deep_search_results   # the entries named *plan*, found in the background
 key Down;               shot deep_search_list      # the first result selected
@@ -323,6 +330,7 @@ key Tab Right Return;   shot deep_search_chart_bar # the size chart focused, the
 key ctrl+alt+Right; sleep 1; shot deep_search_beside_preview # in the editor panel, its result previewed beside it
 key space;              shot deep_search_space_preview # Space previews the result selected
 key ctrl+w;             shot deep_search_closed
+xdotool mousemove 90 122 click 1     # plan.org row: the explorer focused again
 key End;                shot G_last_row
 key Up;                 shot select_previous_row
 key Down Down;          shot select_next_rows
@@ -531,9 +539,9 @@ key ctrl+equal ctrl+equal;       shot fonts_larger
 key ctrl+0;                      shot fonts_theme_sizes
 echo "external" > "$FIX/work/external.txt"   # created outside the app: the tree must update
 sleep 3;                shot external_file_created   # let the async rescan settle
-xdotool mousemove 508 50 click 1     # Git tab, on its History view
+xdotool mousemove 440 50 click 1     # Git tab, on its History view
 sleep 1;                shot git_history_view
-xdotool mousemove 390 84 click 1     # Changes button
+xdotool mousemove 330 84 click 1     # Changes button
 sleep 1;                shot git_changes_view      # external.txt untracked, its patch below
 xdotool mousemove 600 112 click 1    # the first group's row: folded
 sleep 0.3;              shot git_changes_group_folded
@@ -544,7 +552,7 @@ key Left Left;          shot git_changes_folded_by_key
 key Right;              shot git_changes_unfolded_by_key
 key Down; key s; sleep 1; shot git_changes_staged     # s: external.txt staged
 key u; sleep 1;         shot git_changes_unstaged      # u: back to untracked
-xdotool mousemove 484 84 click 1     # History button again
+xdotool mousemove 427 84 click 1     # History button again
 # Commit made outside the app: the Git tab must list it (fixed date: stable shot)
 ( cd "$FIX/work" && git add external.txt &&
   GIT_AUTHOR_DATE="2000-01-02T00:00:00Z" GIT_COMMITTER_DATE="2000-01-02T00:00:00Z" \

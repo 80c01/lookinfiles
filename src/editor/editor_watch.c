@@ -513,8 +513,13 @@ gboolean editor_watch_reload_tab(AppData* app, EditorTab* tab, gboolean show_not
 
     BufferWatch* bw = buffer_watch_ensure(app, buf);
     bw->reloading = TRUE;
+    /* Delete and insert, not gtk_text_buffer_set_text(): that one is an
+     * irreversible action (no undo, and a GTK warning inside a user action) */
+    GtkTextIter start, end;
+    gtk_text_buffer_get_bounds(buf, &start, &end);
     gtk_text_buffer_begin_user_action(buf);
-    gtk_text_buffer_set_text(buf, contents, -1);
+    gtk_text_buffer_delete(buf, &start, &end);
+    gtk_text_buffer_insert(buf, &start, contents, -1);
     gtk_text_buffer_end_user_action(buf);
     gtk_text_buffer_set_modified(buf, FALSE);
     bw->reloading = FALSE;
