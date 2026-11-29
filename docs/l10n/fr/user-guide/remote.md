@@ -240,7 +240,9 @@ un moment) ; ensuite, seuls les fichiers nouveaux ou modifiés (les
 références, l’index, les nouveaux paquets) à chaque relecture du dépôt par
 l’onglet. La copie est seulement lue, jamais écrite. La vue Modifications
 lance `git status` et `git diff` sur la machine (les nombres de lignes avec
-`git diff --numstat`), et « Comparer avec HEAD » lit la dernière version
+`git diff --numstat`), et indexe, désindexe, annule et commite avec
+`git add`, `git reset`, `git checkout` et `git commit` sur la machine ;
+« Comparer avec HEAD » lit la dernière version
 validée du fichier dans la copie.
 
 ## Recherche dans les fichiers et Aller au fichier

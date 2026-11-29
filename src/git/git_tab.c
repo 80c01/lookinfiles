@@ -164,6 +164,13 @@ void git_tab_update(AppData* app, const gchar* dir) {
     update_root(app, dir, FALSE);
 }
 
+/* A commit or a write in the Changes view: the history and the other views
+ * read again (a remote machine has no watch of its .git) */
+static void on_changes_written(gpointer data) {
+    GitTab* g = data;
+    git_tab_reload(g->app);
+}
+
 /* The Changes button says how many files are changed, when known */
 static void on_changes_counted(guint n, gpointer data) {
     GitTab* g = data;
@@ -218,6 +225,7 @@ void git_tab_init(AppData* app) {
     app->git = g;
     g->app = app;
     g->changes = git_changes_new(app, on_changes_counted, g);
+    git_changes_set_written(g->changes, on_changes_written, g);
     g->history = git_history_new(app);
     g->stats = git_stats_view_new(app);
     g->repo = git_repo_view_new(app);

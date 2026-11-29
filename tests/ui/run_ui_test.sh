@@ -542,6 +542,8 @@ sleep 0.3;              shot git_changes_group_unfolded
 xdotool mousemove 600 131 click 1    # its first file; Left: its group, Left: folded
 key Left Left;          shot git_changes_folded_by_key
 key Right;              shot git_changes_unfolded_by_key
+key Down; key s; sleep 1; shot git_changes_staged     # s: external.txt staged
+key u; sleep 1;         shot git_changes_unstaged      # u: back to untracked
 xdotool mousemove 484 84 click 1     # History button again
 # Commit made outside the app: the Git tab must list it (fixed date: stable shot)
 ( cd "$FIX/work" && git add external.txt &&

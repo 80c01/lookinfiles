@@ -345,6 +345,14 @@ Layers, from bottom to top
   added and removed (binary: -1; at most a given number), and
   `git_change_patch()` gives the patch of one of them; `git_count_changes()`
   counts them from the status alone (no lines, no patches). Unit-tested.
+- `git_stage` — the writes of the Changes view: stage (`git_stage_paths()`,
+  like `git add -A -- paths`), unstage (`git_unstage_paths()`, back to
+  `HEAD`), discard the unstaged changes (`git_discard_paths()`, back to the
+  index; untracked files left alone), commit the index
+  (`git_commit_staged()`: message cleaned as git does, identity from the
+  configuration, amend, an ongoing merge's parents) through libgit2; on a
+  remote machine the same by git run there (`vfs_exec()`).
+  `git_write_async()` runs one on a worker thread. Unit-tested.
 - `git_refs` — reads branch, `HEAD` and tag (lightweight and annotated)
   decorations per commit SHA through libgit2 (`git_read_refs()`,
   `git_ref_display_name()`), displayed as badges in `git_tab`. Worker thread,
@@ -1523,7 +1531,13 @@ Layers, from bottom to top
   each time the view comes on screen (`map`) and on each `git_tab_update()`
   while shown (hidden, only `git_count_changes()` for the count on its
   button); the patch of the selected file has its own cancellable;
-  `Enter` previews the file through `APP_EVENT_PREVIEW_PATH`. `git_history`
+  `Enter` previews the file through `APP_EVENT_PREVIEW_PATH`; `s`, `u`,
+  `d` and the row's menu stage, unstage and discard through
+  `git_write_async()` (`git_stage`), one at a time, then read the list
+  again, emit `APP_EVENT_GIT_STATUS_CHANGED` and tell `git_tab`
+  (`git_changes_set_written()`: `git_tab_reload()`, a remote machine has no
+  watch of its `.git`). `git_commit_box` is the commit box below its list
+  (message, Amend, `Ctrl+Enter`). `git_history`
   is its History view (`GitHistory`, freed with its widget; its tasks reach
   it through their callback data and are cancelled first). It reads the
   history only when the view is on screen (`map`); while hidden, a new

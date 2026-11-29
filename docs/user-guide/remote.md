@@ -217,7 +217,9 @@ over in one `tar` stream run on the machine (a large history takes a while);
 after that, only the files new or changed (the refs, the index, new packs)
 each time the tab reads the repository again. The copy is only read, never
 written. The Changes view runs `git status` and `git diff` on the machine
-(the line counts with `git diff --numstat`), and Compare with HEAD reads
+(the line counts with `git diff --numstat`), and stages, unstages, discards
+and commits with `git add`, `git reset`, `git checkout` and `git commit`
+there; Compare with HEAD reads
 the file's last committed version from the copy.
 
 ## Search in files and Go to File

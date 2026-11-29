@@ -15126,3 +15126,140 @@ msgstr "Nom de l’environnement (itemize, figure, align*...)"
 
 msgid "Command name, without the backslash (emph, textbf, underline...)"
 msgstr "Nom de la commande, sans la barre oblique inverse (emph, textbf, underline...)"
+
+# Git tab: stage, unstage, discard, commit
+msgid "Changes: stage the selected file or group"
+msgstr "Modifications : indexer le fichier ou le groupe sélectionné"
+
+msgid "Changes: unstage the selected file or group"
+msgstr "Modifications : retirer de l’index le fichier ou le groupe sélectionné"
+
+msgid "Changes: discard the changes that are not staged (after a confirmation)"
+msgstr "Modifications : annuler les modifications non indexées (après confirmation)"
+
+msgid "Changes: go to the commit message (right click: stage, unstage, discard)"
+msgstr "Modifications : aller au message de commit (clic droit : indexer, désindexer, annuler)"
+
+msgid "Commit message: commit what is staged (Amend: replace the last commit; Esc: back to the list)"
+msgstr "Message de commit : commiter ce qui est indexé (Corriger : remplacer le dernier commit ; Échap : retour à la liste)"
+
+msgid "Discard the changes of %s?"
+msgstr "Annuler les modifications de %s ?"
+
+msgid "Discard the changes of %u file?"
+msgid_plural "Discard the changes of %u files?"
+msgstr[0] "Annuler les modifications de %u fichier ?"
+msgstr[1] "Annuler les modifications de %u fichiers ?"
+
+msgid "_Discard Changes"
+msgstr "_Annuler les modifications"
+
+msgid "The files go back to what is staged, or committed. This cannot be undone."
+msgstr "Les fichiers reviennent à ce qui est indexé, ou commité. C’est irréversible."
+
+msgid "Already staged"
+msgstr "Déjà indexé"
+
+msgid "Not staged"
+msgstr "Non indexé"
+
+msgid "Untracked files have no changes to discard: delete them instead"
+msgstr "Les fichiers non suivis n’ont pas de modifications à annuler : supprimez-les plutôt"
+
+msgid "Only changes that are not staged are discarded: unstage them first"
+msgstr "Seules les modifications non indexées sont annulées : retirez-les d’abord de l’index"
+
+msgid "Stage"
+msgstr "Indexer"
+
+msgid "Unstage"
+msgstr "Désindexer"
+
+msgid "Discard Changes…"
+msgstr "Annuler les modifications…"
+
+msgid "Commit…"
+msgstr "Commiter…"
+
+msgid "Enter: preview the file, fold or unfold the group; s: stage, u: unstage, d: discard changes, c: commit"
+msgstr "Entrée : afficher le fichier dans l’aperçu, replier ou déplier le groupe ; s : indexer, u : désindexer, d : annuler les modifications, c : commiter"
+
+msgid "_Amend Last Commit"
+msgstr "_Corriger le dernier commit"
+
+msgid "_Commit %u File"
+msgid_plural "_Commit %u Files"
+msgstr[0] "_Commiter %u fichier"
+msgstr[1] "_Commiter %u fichiers"
+
+msgid "_Commit"
+msgstr "_Commiter"
+
+msgid "Committed %s"
+msgstr "Commité : %s"
+
+msgid "Nothing is staged to commit: stage files with s"
+msgstr "Rien n’est indexé à commiter : indexez des fichiers avec s"
+
+msgid "Committing…"
+msgstr "Commit en cours…"
+
+msgid "Commit Message (Ctrl+Enter: commit, Esc: back to the list)"
+msgstr "Message de commit (Ctrl+Entrée : commiter, Échap : retour à la liste)"
+
+msgid "Message (Ctrl+Enter to commit)"
+msgstr "Message (Ctrl+Entrée pour commiter)"
+
+msgid "A_mend"
+msgstr "Co_rriger"
+
+msgid "Replace the last commit (its message is offered)"
+msgstr "Remplacer le dernier commit (son message est proposé)"
+
+msgid "Commit Staged Changes (Ctrl+Enter)"
+msgstr "Commiter les modifications indexées (Ctrl+Entrée)"
+
+msgid "Not a git work tree"
+msgstr "Pas un arbre de travail git"
+
+msgid "git failed on the remote machine"
+msgstr "git a échoué sur la machine distante"
+
+msgid "Could not stage the files"
+msgstr "Impossible d’indexer les fichiers"
+
+msgid "Could not unstage the files"
+msgstr "Impossible de retirer les fichiers de l’index"
+
+msgid "Could not discard the changes"
+msgstr "Impossible d’annuler les modifications"
+
+msgid "Could not read the index"
+msgstr "Impossible de lire l’index"
+
+msgid "Some files still have conflicts: stage them once resolved"
+msgstr "Des fichiers ont encore des conflits : indexez-les une fois résolus"
+
+msgid "There is no commit to amend"
+msgstr "Il n’y a pas de commit à corriger"
+
+msgid "Could not write the tree"
+msgstr "Impossible d’écrire l’arbre"
+
+msgid "Nothing is staged to commit"
+msgstr "Rien n’est indexé à commiter"
+
+msgid "No identity: set user.name and user.email in the git configuration"
+msgstr "Pas d’identité : définissez user.name et user.email dans la configuration git"
+
+msgid "Could not amend the commit"
+msgstr "Impossible de corriger le commit"
+
+msgid "Could not commit"
+msgstr "Impossible de commiter"
+
+msgid "Write a commit message"
+msgstr "Écrivez un message de commit"
+
+msgid "git failed"
+msgstr "git a échoué"

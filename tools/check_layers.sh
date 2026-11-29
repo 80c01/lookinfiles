@@ -87,6 +87,7 @@ git_mirror:vfs,ssh_process,app_paths,i18n,git_remote,git_utils
 git_lib:
 git_log:git_utils,git_lib
 git_worktree:git_lib,i18n
+git_stage:git_lib,i18n,ssh_session,vfs
 git_stats:git_lib
 git_code_stats:git_lib
 git_repo_info:git_lib,i18n

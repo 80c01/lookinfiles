@@ -6,8 +6,11 @@
 #include "core/i18n.h"
 #include "theme/text_style.h"
 #include "theme/theme.h"
+#include "git/git_commit_box.h"
 #include "git/git_diff_text.h"
+#include "git/git_stage.h"
 #include "git/git_worktree.h"
+#include "widgets/dialog.h"
 #include "widgets/focus_route.h"
 #include "widgets/panels.h"
 
@@ -53,6 +56,11 @@ struct GitChanges {
     gboolean stale;             /* read again when the view is shown */
     GitChangesCountFunc counted;
     gpointer counted_data;
+    GtkWidget* list;            /* the GtkListView */
+    GitCommitBox* commit_box;   /* above the list (freed with its widget) */
+    GCancellable* write_cancellable; /* a stage, unstage or discard on its way */
+    GitChangesWrittenFunc written;
+    gpointer written_data;
 };
 
 /* One row of the list: a group (change NULL, its files in children) or a
@@ -434,6 +442,7 @@ static void on_read_ready(GObject* source, GAsyncResult* res, gpointer data) {
                                         : cut);
     g_free(cut);
     if (c->counted != NULL) c->counted(td->total >= 0 ? (guint)td->total : files, c->counted_data);
+    git_commit_box_set_staged(c->commit_box, counts[GIT_CHANGE_STAGED]);
 
     guint row = row_to_select(c);
     if (row == GTK_INVALID_LIST_POSITION) {
@@ -513,6 +522,8 @@ void git_changes_set_root(GitChanges* c, const gchar* root) {
         g_list_store_remove_all(c->groups);
         gtk_label_set_text(GTK_LABEL(c->header_label), "");
         show_detail_text(c, "");
+        git_commit_box_set_root(c->commit_box, root);
+        git_commit_box_set_staged(c->commit_box, 0);
     }
     if (c->root == NULL) return;
     c->stale = !gtk_widget_get_mapped(c->widget);
@@ -562,6 +573,207 @@ static void on_activate(GtkListView* view, guint position, gpointer data) {
     g_object_unref(row);
 }
 
+/* --- Stage, unstage, discard, commit */
+
+/* The paths of item a write of op takes: the file (a rename: both of its
+ * names, to unstage it), or every file of a group; only from the groups op
+ * acts on (stage: unstaged and untracked; unstage: staged; discard:
+ * unstaged) */
+static void add_paths(GPtrArray* paths, GitChangeItem* item, GitWriteOp op) {
+    gboolean takes = op == GIT_WRITE_STAGE     ? item->group != GIT_CHANGE_STAGED
+                   : op == GIT_WRITE_UNSTAGE   ? item->group == GIT_CHANGE_STAGED
+                                               : item->group == GIT_CHANGE_UNSTAGED;
+    if (!takes) return;
+    if (item->change == NULL) {
+        guint n = g_list_model_get_n_items(G_LIST_MODEL(item->children));
+        for (guint i = 0; i < n; i++) {
+            GitChangeItem* file = g_list_model_get_item(G_LIST_MODEL(item->children), i);
+            add_paths(paths, file, op);
+            g_object_unref(file);
+        }
+        return;
+    }
+    g_ptr_array_add(paths, g_strdup(item->change->path));
+    if (item->change->old_path != NULL) g_ptr_array_add(paths, g_strdup(item->change->old_path));
+}
+
+static void after_write(GitChanges* c);
+
+static void on_written(GObject* source, GAsyncResult* res, gpointer data) {
+    (void)source;
+    GError* error = NULL;
+    gchar* out = git_write_finish(res, &error);
+    if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) { /* the view may be gone */
+        g_error_free(error);
+        return;
+    }
+    GitChanges* c = data;
+    g_clear_object(&c->write_cancellable);
+    if (out == NULL) {
+        git_commit_box_show_error(c->commit_box, error->message);
+        g_error_free(error);
+    } else {
+        git_commit_box_show_error(c->commit_box, NULL);
+    }
+    g_free(out);
+    after_write(c);
+}
+
+/* Discard: the files lose their changes, so ask first (Cancel by default) */
+static gboolean confirm_discard(GitChanges* c, GPtrArray* paths) {
+    GtkRoot* root = gtk_widget_get_root(c->widget);
+    gchar* title = paths->len == 1 ? g_strdup_printf(_("Discard the changes of %s?"), (gchar*)paths->pdata[0])
+                                   : g_strdup_printf(ngettext("Discard the changes of %u file?",
+                                                              "Discard the changes of %u files?", paths->len),
+                                                     paths->len);
+    GtkWidget* dlg = app_dialog_new(title, GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : NULL, _("_Cancel"),
+                                    APP_RESPONSE_CANCEL, _("_Discard Changes"), APP_RESPONSE_OK, NULL);
+    g_free(title);
+    GtkWidget* text = gtk_label_new(_("The files go back to what is staged, or committed. This cannot be undone."));
+    gtk_label_set_wrap(GTK_LABEL(text), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(text), 0.0f);
+    gtk_box_append(GTK_BOX(app_dialog_get_content_area(APP_DIALOG(dlg))), text);
+    app_dialog_set_default_response(APP_DIALOG(dlg), APP_RESPONSE_CANCEL);
+    gint resp = app_dialog_run(APP_DIALOG(dlg), app_dialog_get_widget_for_response(APP_DIALOG(dlg),
+                                                                                   APP_RESPONSE_CANCEL));
+    app_dialog_destroy(APP_DIALOG(dlg));
+    return resp == APP_RESPONSE_OK;
+}
+
+/* Run op on the selected file or group */
+static void write_selected(GitChanges* c, GitWriteOp op) {
+    if (c->root == NULL || c->write_cancellable != NULL) return; /* one write at a time */
+    GtkTreeListRow* row = gtk_single_selection_get_selected_item(c->selection);
+    GitChangeItem* item = item_of(row);
+    if (item == NULL) return;
+    GPtrArray* paths = g_ptr_array_new_with_free_func(g_free);
+    add_paths(paths, item, op);
+    gboolean untracked = item->group == GIT_CHANGE_UNTRACKED;
+    g_object_unref(item);
+    if (paths->len == 0) {
+        git_commit_box_show_error(c->commit_box,
+                                  op == GIT_WRITE_STAGE     ? _("Already staged")
+                                  : op == GIT_WRITE_UNSTAGE ? _("Not staged")
+                                  : untracked ? _("Untracked files have no changes to discard: delete them instead")
+                                              : _("Only changes that are not staged are discarded: unstage them first"));
+        g_ptr_array_unref(paths);
+        return;
+    }
+    if (op == GIT_WRITE_DISCARD && !confirm_discard(c, paths)) {
+        g_ptr_array_unref(paths);
+        return;
+    }
+    g_ptr_array_add(paths, NULL);
+    c->write_cancellable = g_cancellable_new();
+    git_write_async(c->root, op, (const gchar* const*)paths->pdata, NULL, c->write_cancellable, on_written, c);
+    g_ptr_array_unref(paths);
+}
+
+/* After a write: the changes read again, the explorer's badges, the
+ * editors and the preview of a file discarded, and the owner told */
+static void after_write(GitChanges* c) {
+    if (c->root != NULL) start_read(c);
+    app_emit(c->app, APP_EVENT_GIT_STATUS_CHANGED);
+    app_emit(c->app, APP_EVENT_PREVIEW_STALE);
+    if (c->written != NULL) c->written(c->written_data);
+}
+
+static void on_committed(const gchar* short_id, gpointer data) {
+    (void)short_id;
+    after_write(data);
+}
+
+static void on_commit_leave(gpointer data) {
+    GitChanges* c = data;
+    gtk_widget_grab_focus(c->list);
+}
+
+/* The context menu of a row */
+static void on_menu_item(GtkButton* button, gpointer data) {
+    GtkWidget* popover = data;
+    GitChanges* c = g_object_get_data(G_OBJECT(popover), "changes");
+    GitWriteOp op = (GitWriteOp)GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "op"));
+    gtk_popover_popdown(GTK_POPOVER(popover));
+    if (op == GIT_WRITE_COMMIT) {
+        git_commit_box_focus(c->commit_box);
+    } else {
+        write_selected(c, op);
+    }
+}
+
+static void menu_item(GtkWidget* box, GtkWidget* popover, const gchar* text, const gchar* hint, GitWriteOp op,
+                      gboolean sensitive) {
+    GtkWidget* btn = gtk_button_new();
+    gtk_button_set_has_frame(GTK_BUTTON(btn), FALSE);
+    GtkWidget* row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 24);
+    GtkWidget* label = gtk_label_new(text);
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+    gtk_widget_set_hexpand(label, TRUE);
+    gtk_box_append(GTK_BOX(row), label);
+    GtkWidget* key = gtk_label_new(hint);
+    gtk_widget_add_css_class(key, "dim-label");
+    gtk_box_append(GTK_BOX(row), key);
+    gtk_button_set_child(GTK_BUTTON(btn), row);
+    gtk_widget_set_sensitive(btn, sensitive);
+    g_object_set_data(G_OBJECT(btn), "op", GINT_TO_POINTER(op));
+    g_signal_connect(btn, "clicked", G_CALLBACK(on_menu_item), popover);
+    gtk_box_append(GTK_BOX(box), btn);
+}
+
+static gboolean unparent_idle(gpointer data) {
+    gtk_widget_unparent(GTK_WIDGET(data));
+    g_object_unref(data);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_popover_closed(GtkPopover* popover, gpointer data) {
+    (void)data;
+    g_idle_add(unparent_idle, g_object_ref(popover));
+}
+
+/* A right click on a row: select it, then its menu */
+static void on_row_menu(GtkGestureClick* gesture, gint n_press, gdouble x, gdouble y, gpointer data) {
+    (void)n_press;
+    GitChanges* c = data;
+    GtkWidget* box = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
+    GtkListItem* li = g_object_get_data(G_OBJECT(box), "list-item");
+    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+    if (li == NULL || gtk_list_item_get_item(li) == NULL) return;
+    gtk_single_selection_set_selected(c->selection, gtk_list_item_get_position(li));
+    gtk_widget_grab_focus(c->list);
+    GitChangeItem* item = item_of(gtk_list_item_get_item(li));
+    if (item == NULL) return;
+    GitChangeGroup group = item->group;
+    g_object_unref(item);
+
+    graphene_point_t at;
+    if (!gtk_widget_compute_point(box, c->list, &GRAPHENE_POINT_INIT((float)x, (float)y), &at)) {
+        at = GRAPHENE_POINT_INIT(0.0f, 0.0f);
+    }
+    GtkWidget* popover = gtk_popover_new();
+    gtk_widget_set_parent(popover, c->list);
+    gtk_popover_set_has_arrow(GTK_POPOVER(popover), FALSE);
+    gtk_popover_set_position(GTK_POPOVER(popover), GTK_POS_BOTTOM);
+    GdkRectangle rect = { (gint)at.x, (gint)at.y, 1, 1 };
+    gtk_popover_set_pointing_to(GTK_POPOVER(popover), &rect);
+    gtk_widget_set_halign(popover, GTK_ALIGN_START);
+    g_object_set_data(G_OBJECT(popover), "changes", c);
+    GtkWidget* menu = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    menu_item(menu, popover, _("Stage"), "s", GIT_WRITE_STAGE, group != GIT_CHANGE_STAGED);
+    menu_item(menu, popover, _("Unstage"), "u", GIT_WRITE_UNSTAGE, group == GIT_CHANGE_STAGED);
+    menu_item(menu, popover, _("Discard Changes…"), "d", GIT_WRITE_DISCARD, group == GIT_CHANGE_UNSTAGED);
+    menu_item(menu, popover, _("Commit…"), "c", GIT_WRITE_COMMIT, TRUE);
+    gtk_popover_set_child(GTK_POPOVER(popover), menu);
+    g_signal_connect(popover, "closed", G_CALLBACK(on_popover_closed), NULL);
+    gtk_popover_popup(GTK_POPOVER(popover));
+}
+
+void git_changes_set_written(GitChanges* c, GitChangesWrittenFunc written, gpointer data) {
+    if (c == NULL) return;
+    c->written = written;
+    c->written_data = data;
+}
+
 /* Left folds the group (on a file: goes to its group), Right unfolds it;
  * h / l in Vim mode, C-b / C-f in Emacs mode. After the navigation keys
  * (focus_route_attach_list()), which leave these to the list. */
@@ -571,6 +783,17 @@ static gboolean on_list_key(GtkEventControllerKey* ctrl, guint keyval, guint key
     (void)keycode;
     GitChanges* c = data;
     GdkModifierType mods = state & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SHIFT_MASK);
+    if (mods == 0) {
+        switch (keyval) {
+        case GDK_KEY_s: write_selected(c, GIT_WRITE_STAGE); return TRUE;
+        case GDK_KEY_u: write_selected(c, GIT_WRITE_UNSTAGE); return TRUE;
+        case GDK_KEY_d:
+        case GDK_KEY_Delete:
+        case GDK_KEY_KP_Delete: write_selected(c, GIT_WRITE_DISCARD); return TRUE;
+        case GDK_KEY_c: git_commit_box_focus(c->commit_box); return TRUE;
+        default: break;
+        }
+    }
     gint dir = 0; /* -1: fold, 1: unfold */
     if (mods == 0 && (keyval == GDK_KEY_Left || keyval == GDK_KEY_KP_Left)) dir = -1;
     if (mods == 0 && (keyval == GDK_KEY_Right || keyval == GDK_KEY_KP_Right)) dir = 1;
@@ -626,7 +849,6 @@ static GtkWidget* row_label(GtkWidget* box, const gchar* css_class) {
 
 static void on_row_setup(GtkSignalListItemFactory* factory, GtkListItem* li, gpointer data) {
     (void)factory;
-    (void)data;
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_set_hexpand(box, TRUE); /* the whole row takes the click, even a group's (no folder label) */
     g_object_set_data(G_OBJECT(box), "list-item", li);
@@ -636,6 +858,10 @@ static void on_row_setup(GtkSignalListItemFactory* factory, GtkListItem* li, gpo
     gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
     g_signal_connect(click, "pressed", G_CALLBACK(on_group_pressed), NULL);
     gtk_widget_add_controller(box, GTK_EVENT_CONTROLLER(click));
+    GtkGesture* menu = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(menu), GDK_BUTTON_SECONDARY);
+    g_signal_connect(menu, "pressed", G_CALLBACK(on_row_menu), data);
+    gtk_widget_add_controller(box, GTK_EVENT_CONTROLLER(menu));
     GtkWidget* status = row_label(box, "git-status");
     gtk_label_set_width_chars(GTK_LABEL(status), 1);
     GtkWidget* name = row_label(box, NULL);
@@ -780,6 +1006,10 @@ void git_changes_cancel(GitChanges* c) {
 static void git_changes_free(gpointer data) {
     GitChanges* c = data;
     cancel_reads(c);
+    if (c->write_cancellable != NULL) {
+        g_cancellable_cancel(c->write_cancellable);
+        g_clear_object(&c->write_cancellable);
+    }
     g_clear_object(&c->groups);
     g_clear_object(&c->detail_buf);
     g_free(c->root);
@@ -804,7 +1034,7 @@ GitChanges* git_changes_new(AppData* app, GitChangesCountFunc counted, gpointer 
     g_signal_connect(c->selection, "notify::selected-item", G_CALLBACK(on_selection_changed), c);
 
     GtkListItemFactory* factory = gtk_signal_list_item_factory_new();
-    g_signal_connect(factory, "setup", G_CALLBACK(on_row_setup), NULL);
+    g_signal_connect(factory, "setup", G_CALLBACK(on_row_setup), c);
     g_signal_connect(factory, "bind", G_CALLBACK(on_row_bind), c);
     g_signal_connect(factory, "unbind", G_CALLBACK(on_row_unbind), c);
     GtkWidget* list = gtk_list_view_new(GTK_SELECTION_MODEL(c->selection), factory);
@@ -812,7 +1042,9 @@ GitChanges* git_changes_new(AppData* app, GitChangesCountFunc counted, gpointer 
     g_signal_connect(keys, "key-pressed", G_CALLBACK(on_list_key), c);
     gtk_widget_add_controller(list, keys);
     gtk_widget_set_name(list, "git-changes");
-    gtk_widget_set_tooltip_text(list, _("Enter: preview the file, fold or unfold the group"));
+    gtk_widget_set_tooltip_text(list, _("Enter: preview the file, fold or unfold the group; s: stage, u: unstage, "
+                                        "d: discard changes, c: commit"));
+    c->list = list;
     g_signal_connect(list, "activate", G_CALLBACK(on_activate), c);
     focus_route_attach_list(app, list, c->selection);
 
@@ -831,9 +1063,11 @@ GitChanges* git_changes_new(AppData* app, GitChangesCountFunc counted, gpointer 
     gtk_widget_set_margin_bottom(c->summary_label, 6);
     gtk_widget_set_visible(c->summary_label, FALSE);
 
+    c->commit_box = git_commit_box_new(app, on_committed, on_commit_leave, c);
     GtkWidget* list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_box_append(GTK_BOX(list_box), c->summary_label);
     gtk_box_append(GTK_BOX(list_box), scroll);
+    gtk_box_append(GTK_BOX(list_box), git_commit_box_widget(c->commit_box));
 
     /* Below: the file and its patch */
     GtkWidget* header_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);

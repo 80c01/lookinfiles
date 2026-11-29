@@ -273,6 +273,11 @@ the current folder; the navigation keys of the global mode move in the lists)
 | `Enter` / double click on a file of **Changes** | Preview it (the Preview tab comes in front) |
 | `Enter` / click on a group of **Changes** (Staged, Changes, Untracked) or **Stashes & Tags** (Stashes, Tags) | Fold or unfold it (kept while the app runs) |
 | `Left` / `Right` (Vim: `h` / `l`; Emacs: `C-b` / `C-f`) in **Changes** and **Stashes & Tags** | Fold / unfold the selected group; on a file or an entry, `Left` goes to its group |
+| `s` in **Changes** | Stage the selected file, or every file of the selected group (a deleted file: its deletion) |
+| `u` in **Changes** | Unstage the selected staged file, or the whole Staged group |
+| `d` / `Delete` in **Changes** | Discard the changes that are not staged of the selected file or group (after a confirmation: the files go back to what is staged or committed; untracked files are left alone) |
+| `c` in **Changes**, right click on a file or a group | Go to the commit message below the list; the right click also offers Stage, Unstage and Discard Changes |
+| `Ctrl+Enter` in the commit message | Commit what is staged (the identity of the git configuration); with **Amend** checked, replace the last commit (its message is offered); `Esc` goes back to the list |
 | `Ctrl+F` (Notepad), `/` (Vim), `C-s` (Emacs), or a click in the field above the list | Filter the commits: only those whose message, author (name or email) or hash hold every word typed (any case), searched through the whole history (100 at a time, like the list: the end of the list reads the next ones; beside the field, how many are listed); `Enter` / `Down` go back to the list with the filter kept, `Esc` (Emacs: also `C-g`) empties the field, again goes back to the list |
 | `a` (not in the filter field) | **History**: the commits of every branch and tag, or of the current branch only again (the **All Branches** button) |
 | `Ctrl+C` (Notepad), `y` (Vim), `M-w` (Emacs) | Copy the full hash of the selected commit |

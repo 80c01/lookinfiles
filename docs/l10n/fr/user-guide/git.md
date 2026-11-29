@@ -72,6 +72,20 @@ y a de modifications, depuis les autres vues aussi (comptées à partir du
 seul statut, aussi vite que `git status`) ; la liste est relue chaque fois
 que la vue est affichée et quand le dossier change.
 
+Sous la liste, la zone de commit. Dans la liste, `s` indexe le fichier
+sélectionné (un fichier supprimé : sa suppression), ou tous les fichiers du
+groupe sélectionné ; `u` le retire de l’index, revenu au dernier commit ;
+`d` ou `Suppr` annule ses modifications non indexées, après confirmation (le
+fichier revient à ce qui est indexé, sinon commité ; les fichiers non suivis
+ne sont pas touchés). `c` mène au message : écrivez-le, puis `Ctrl+Entrée`
+(ou **Commiter**) commite ce qui est indexé, avec le nom et l’adresse de
+votre configuration git (`user.name`, `user.email`). **Corriger** remplace
+plutôt le dernier commit, son message proposé quand la zone est vide.
+`Échap` revient à la liste. Le clic droit sur un fichier ou un groupe
+propose les mêmes actions. La liste, les badges de l’explorateur et
+l’Historique sont relus après chacune ; ce qui a échoué (pas d’identité, un
+conflit restant, rien d’indexé) s’affiche sous le message.
+
 ### Historique
 
 L’historique, du plus récent au plus ancien, avec le graphe, le commit, le

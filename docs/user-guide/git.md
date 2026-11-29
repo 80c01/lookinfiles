@@ -69,6 +69,19 @@ are, from the other views too (counted from the status only, as fast as
 `git status`); the list is read again each time the view is shown and when
 the folder changes.
 
+Below the list, the commit box. In the list, `s` stages the selected file
+(a deleted one: its deletion), or every file of the selected group; `u`
+unstages it, back to the last commit; `d` or `Delete` discards its changes
+that are not staged, after a confirmation (the file goes back to what is
+staged, else committed; untracked files are left alone). `c` goes to the
+message: write it, then `Ctrl+Enter` (or **Commit**) commits what is staged,
+with the name and email of your git configuration (`user.name`,
+`user.email`). **Amend** replaces the last commit instead, its message
+offered when the box is empty. `Esc` goes back to the list. The right click
+on a file or a group offers the same actions. The list, the explorer badges
+and the History are read again after each one; what went wrong (no
+identity, a conflict left, nothing staged) shows under the message.
+
 ### History
 
 The history, newest first, with the graph, commit, message (preceded by
