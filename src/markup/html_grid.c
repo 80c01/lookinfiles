@@ -1,6 +1,7 @@
 /* HTML tables as grids (see html_grid.h). */
 #include "markup/html_grid.h"
 #include "markup/html_text.h"
+#include "core/i18n.h"
 
 #include <string.h>
 
@@ -307,4 +308,163 @@ gboolean html_grid_is_static(const gchar* html) {
         }
     }
     return TRUE;
+}
+
+/* --- As Markdown --- */
+
+/* Append text with its Markdown characters escaped (and the pipes in a
+ * table cell) */
+static void append_escaped(GString* out, const gchar* text, gboolean cell) {
+    for (const gchar* p = text; *p != '\0'; p++) {
+        if (strchr("\\*_`$[]<>#", *p) != NULL || (cell && *p == '|')) g_string_append_c(out, '\\');
+        g_string_append_c(out, *p);
+    }
+}
+
+static void append_table(GString* md, const HtmlGrid* t) {
+    if (t->caption != NULL) {
+        g_string_append_c(md, '*');
+        append_escaped(md, t->caption, FALSE);
+        g_string_append(md, "*\n\n");
+    }
+    const HtmlGridCell** places = g_new0(const HtmlGridCell*, (gsize)t->n_rows * t->n_cols);
+    for (guint i = 0; i < t->cells->len; i++) {
+        const HtmlGridCell* c = g_ptr_array_index(t->cells, i);
+        places[c->row * t->n_cols + c->col] = c;
+    }
+    for (guint r = 0; r < t->n_rows; r++) {
+        g_string_append_c(md, '|');
+        for (guint k = 0; k < t->n_cols; k++) {
+            const HtmlGridCell* c = places[r * t->n_cols + k];
+            /* The header row is in bold already; the other th cells (the
+             * index, a second head row) are made so */
+            gboolean bold = c != NULL && c->text[0] != '\0' && r > 0 && (c->header || r < t->n_head);
+            g_string_append_c(md, ' ');
+            if (bold) g_string_append(md, "**");
+            if (c != NULL) append_escaped(md, c->text, TRUE);
+            if (bold) g_string_append(md, "**");
+            g_string_append(md, " |");
+        }
+        g_string_append_c(md, '\n');
+        if (r == 0) {
+            /* Right-aligned, as JupyterLab shows a DataFrame */
+            g_string_append_c(md, '|');
+            for (guint k = 0; k < t->n_cols; k++) g_string_append(md, " ---: |");
+            g_string_append_c(md, '\n');
+        }
+    }
+    g_free(places);
+    g_string_append_c(md, '\n');
+    if (t->more_rows > 0) {
+        g_string_append_c(md, '*');
+        gchar* more = g_strdup_printf(ngettext("… (%u more row not shown)", "… (%u more rows not shown)", t->more_rows),
+                                      t->more_rows);
+        append_escaped(md, more, FALSE);
+        g_free(more);
+        g_string_append(md, "*\n\n");
+    }
+}
+
+/* out ends a paragraph (blank line) / a line */
+static void end_paragraph(GString* out) {
+    if (out->len == 0) return;
+    while (out->len > 0 && out->str[out->len - 1] == ' ') g_string_truncate(out, out->len - 1);
+    if (out->str[out->len - 1] != '\n') g_string_append_c(out, '\n');
+    if (out->len < 2 || out->str[out->len - 2] != '\n') g_string_append_c(out, '\n');
+}
+
+static void end_line(GString* out) {
+    if (out->len > 0 && out->str[out->len - 1] != '\n') g_string_append_c(out, '\n');
+}
+
+/* The HTML between tables as Markdown */
+static void append_text(GString* md, const gchar* html) {
+    static const gchar* const BLOCKS[] = { "p", "div", "br", "ul", "ol", "dl", "pre", "blockquote", "hr",
+                                           "section", "article", "header", "footer", "figure", "table" };
+    GString* out = g_string_new(NULL);
+    gboolean space = FALSE;
+    const gchar* p = html;
+    while (*p != '\0') {
+        if (*p == '<') {
+            const gchar* past = skip_raw(p);
+            if (past != NULL) {
+                p = past;
+                continue;
+            }
+            gchar name[16];
+            gboolean closing;
+            tag_name(p, name, sizeof name, &closing);
+            const gchar* gt = strchr(p, '>');
+            if (gt == NULL) break;
+            p = gt + 1;
+            if (name[0] == 'h' && name[1] >= '1' && name[1] <= '6' && name[2] == '\0') {
+                end_paragraph(out);
+                if (!closing) {
+                    for (gint i = 0; i < name[1] - '0'; i++) g_string_append_c(out, '#');
+                    g_string_append_c(out, ' ');
+                }
+                space = FALSE;
+            } else if (strcmp(name, "li") == 0) {
+                end_line(out);
+                if (!closing) g_string_append(out, "- ");
+                space = FALSE;
+            } else if (strcmp(name, "b") == 0 || strcmp(name, "strong") == 0) {
+                if (!closing && space && out->len > 0 && out->str[out->len - 1] != '\n') g_string_append_c(out, ' ');
+                if (!closing) space = FALSE;
+                g_string_append(out, "**");
+            } else if (strcmp(name, "i") == 0 || strcmp(name, "em") == 0) {
+                if (!closing && space && out->len > 0 && out->str[out->len - 1] != '\n') g_string_append_c(out, ' ');
+                if (!closing) space = FALSE;
+                g_string_append_c(out, '*');
+            } else if (strcmp(name, "code") == 0) {
+                if (!closing && space && out->len > 0 && out->str[out->len - 1] != '\n') g_string_append_c(out, ' ');
+                if (!closing) space = FALSE;
+                g_string_append_c(out, '`');
+            } else {
+                for (gsize i = 0; i < G_N_ELEMENTS(BLOCKS); i++) {
+                    if (strcmp(name, BLOCKS[i]) == 0) {
+                        end_paragraph(out);
+                        space = FALSE;
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if (g_ascii_isspace(*p)) {
+            space = TRUE;
+            p++;
+            continue;
+        }
+        if (space && out->len > 0 && out->str[out->len - 1] != '\n') g_string_append_c(out, ' ');
+        space = FALSE;
+        if (*p == '&') {
+            GString* entity = g_string_new(NULL);
+            html_text_append_entity(entity, &p);
+            append_escaped(out, entity->str, FALSE);
+            g_string_free(entity, TRUE);
+            continue;
+        }
+        gchar one[2] = { *p++, '\0' };
+        append_escaped(out, one, FALSE);
+    }
+    gchar* text = g_strstrip(g_string_free(out, FALSE));
+    if (text[0] != '\0') g_string_append_printf(md, "%s\n\n", text);
+    g_free(text);
+}
+
+gchar* html_grid_markdown(const gchar* html, guint max_rows) {
+    GString* md = g_string_new(NULL);
+    GPtrArray* parts = html_grid_split(html, max_rows);
+    for (guint i = 0; i < parts->len; i++) {
+        const HtmlGridPart* part = g_ptr_array_index(parts, i);
+        if (part->table != NULL) {
+            append_table(md, part->table);
+        } else {
+            append_text(md, part->html);
+        }
+    }
+    g_ptr_array_unref(parts);
+    while (md->len > 0 && md->str[md->len - 1] == '\n') g_string_truncate(md, md->len - 1);
+    return g_string_free(md, FALSE);
 }

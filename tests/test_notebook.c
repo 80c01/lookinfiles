@@ -64,6 +64,24 @@ static void test_long_output_and_errors(void) {
     g_free(s);
 }
 
+/* A DataFrame (HTML with its plain text) as a Markdown table; scripted
+ * HTML (Plotly) as its plain text */
+static void test_html_outputs(void) {
+    static const gchar NB[] =
+        "{\"nbformat\": 4, \"cells\": [{\"cell_type\": \"code\", \"execution_count\": 1, \"source\": \"df\", "
+        "\"outputs\": [{\"output_type\": \"execute_result\", \"execution_count\": 1, \"data\": {"
+        "\"text/html\": [\"<table><thead><tr><th></th><th>a</th></tr></thead>\", "
+        "\"<tbody><tr><th>0</th><td>1</td></tr></tbody></table>\"], \"text/plain\": \"   a\\n0  1\"}}, "
+        "{\"output_type\": \"display_data\", \"data\": {\"text/html\": \"<div></div><script>p()</script>\", "
+        "\"text/plain\": \"Figure()\"}}]}]}";
+    gchar* md = notebook_to_markdown(NB, sizeof NB - 1, NULL, NULL);
+    g_assert_nonnull(md);
+    g_assert_nonnull(strstr(md, "*Out [1]:*\n\n|  | a |\n| ---: | ---: |\n| **0** | 1 |\n\n"));
+    g_assert_null(strstr(md, "0  1"));
+    g_assert_nonnull(strstr(md, "```\nFigure()\n```"));
+    g_free(md);
+}
+
 static void test_attachments(void) {
     const gchar* nb = "{\"cells\": [{\"cell_type\": \"markdown\", \"source\": \"![p](attachment:my%20shot.png) ![q](attachment:none.png)\", "
                       "\"attachments\": {\"my shot.png\": {\"image/png\": \"iVBO\\nRw==\"}}}]}";
@@ -76,6 +94,7 @@ int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/notebook/fixture", test_fixture);
     g_test_add_func("/notebook/long_output_and_errors", test_long_output_and_errors);
+    g_test_add_func("/notebook/html_outputs", test_html_outputs);
     g_test_add_func("/notebook/attachments", test_attachments);
     return g_test_run();
 }

@@ -464,7 +464,7 @@ TEST_DEPS_test_log_view = $(BUILD_DIR)/log_view.o $(BUILD_DIR)/preview_doc.o
 TEST_DEPS_test_exif = $(BUILD_DIR)/exif.o
 TEST_DEPS_test_font_info = $(BUILD_DIR)/font_info.o
 TEST_DEPS_test_man_view = $(BUILD_DIR)/man_view.o $(BUILD_DIR)/preview_doc.o
-TEST_DEPS_test_notebook = $(BUILD_DIR)/notebook.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/data_tree.o $(BUILD_DIR)/preview_doc.o
+TEST_DEPS_test_notebook = $(BUILD_DIR)/notebook.o $(BUILD_DIR)/html_grid.o $(BUILD_DIR)/html_text.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/data_tree.o $(BUILD_DIR)/preview_doc.o
 TEST_DEPS_test_ipynb_kernel = $(BUILD_DIR)/ipynb_kernel.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/data_tree.o $(BUILD_DIR)/preview_doc.o
 TEST_DEPS_test_ipynb_python = $(BUILD_DIR)/ipynb_python.o
 TEST_DEPS_test_ipynb_outline = $(BUILD_DIR)/ipynb_outline.o $(BUILD_DIR)/ipynb_doc.o $(BUILD_DIR)/html_grid.o $(BUILD_DIR)/html_text.o $(BUILD_DIR)/code_outline_tree.o $(BUILD_DIR)/notebook.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/data_tree.o $(BUILD_DIR)/preview_doc.o
@@ -491,7 +491,7 @@ TEST_DEPS_test_media_tracks = $(BUILD_DIR)/media_tracks.o
 TEST_DEPS_test_text_encoding = $(BUILD_DIR)/text_encoding.o
 TEST_DEPS_test_csv = $(BUILD_DIR)/csv.o $(BUILD_DIR)/preview_doc.o
 # Modules of the structured previews (preview_formats and the parsers it calls)
-PREVIEW_MODULES = preview_formats preview_doc doc_writer doc_pages odt_reader file_types text_encoding hex_dump elf_info zip_reader docx docx_styles csv json_view data_tree xml_view text_outline toml_view yaml_view diff_view archive_listing cert_view card_view log_view font_info man_view notebook zip_xml spreadsheet odf odp_reader odp_styles odp_geometry odp_text pptx pptx_shapes pptx_build slide_render png_encode epub rtf sqlite_view gettext_view class_info wasm_info torrent_info pyc_info tfm_info pcap_info parquet_meta parquet_pages parquet_view ole_reader ole_props office97 doc_reader xls_reader ppt_reader mail_message mail_view mail_box mail_dir mail_msg mail_tnef mail_store
+PREVIEW_MODULES = preview_formats preview_doc doc_writer doc_pages odt_reader file_types text_encoding hex_dump elf_info zip_reader docx docx_styles csv json_view data_tree xml_view text_outline toml_view yaml_view diff_view archive_listing cert_view card_view log_view font_info man_view notebook html_grid html_text zip_xml spreadsheet odf odp_reader odp_styles odp_geometry odp_text pptx pptx_shapes pptx_build slide_render png_encode epub rtf sqlite_view gettext_view class_info wasm_info torrent_info pyc_info tfm_info pcap_info parquet_meta parquet_pages parquet_view ole_reader ole_props office97 doc_reader xls_reader ppt_reader mail_message mail_view mail_box mail_dir mail_msg mail_tnef mail_store
 PREVIEW_FORMAT_OBJS = $(PREVIEW_MODULES:%=$(BUILD_DIR)/%.o)
 TEST_DEPS_test_preview_formats = $(PREVIEW_FORMAT_OBJS)
 TEST_DEPS_test_org_time = $(BUILD_DIR)/org_time.o

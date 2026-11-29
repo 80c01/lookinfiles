@@ -63,7 +63,9 @@ format.
   files (`.pst`, `.ost`) and Outlook Express folders (`.dbx`) show a card
   with their format, size and encryption.
 - EPUB books (cover, metadata, contents, first chapters) and Jupyter
-  notebooks (Markdown cells with their attached pictures, highlighted code, text, image and formula outputs).
+  notebooks (Markdown cells with their attached pictures, highlighted code, text, image, formula,
+  Markdown and HTML outputs: a pandas DataFrame as a table, at most 60 rows; an output that
+  runs scripts, Plotly or widgets, as its plain text).
 - Data and text formats: CSV / TSV as aligned tables, JSON (also minified,
   JSONC and JSON Lines) as a tree of keys and values in two columns
   (`data_tree`: the key indented after a ▾ / ▸ twisty, the value coloured

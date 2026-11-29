@@ -179,9 +179,9 @@ log_view:preview_doc
 exif:i18n
 font_info:i18n
 man_view:preview_doc,i18n
-notebook:json_view,i18n
+notebook:json_view,html_grid,i18n
 ipynb_doc:json_view,notebook,html_grid,i18n
-html_grid:html_text
+html_grid:html_text,i18n
 ipynb_kernel:json_view
 ipynb_python:
 ipynb_outline:ipynb_doc,code_outline_tree,code_symbol
@@ -451,7 +451,7 @@ core:explorer,git,notes,terminal
 diskuse:core,explorer,git,theme,widgets
 editor:canvas,code,core,explorer,games,git,latex,org,preview,search,terminal,theme,vim,widgets,workspace
 explorer:chrome,code,core,diskuse,editor,formats,games,git,media,notes,preview,search,terminal,theme,widgets,workspace
-formats:core,preview
+formats:core,markup,preview
 games:core,editor,explorer,theme,widgets
 git:core,theme,widgets
 jupyter:code,core,editor,formats,markup,theme,widgets

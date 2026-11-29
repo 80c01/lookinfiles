@@ -785,6 +785,8 @@ Layers, from bottom to top
   (`HtmlGrid`: text, th or td, rowspan and colspan placed in the
   grid as a pandas MultiIndex gives them, the head rows, the body rows
   over a limit counted) and the HTML between them that shows something;
+  `html_grid_markdown()`: the same as Markdown, each table a pipe table
+  (the notebook preview, `notebook_to_markdown()`);
   `html_grid_is_static()`: no script, iframe, canvas or object (those
   outputs fall back to their plain text, as `ipynb_doc_cell_outputs()`
   chooses among the data of an output as JupyterLab does).
@@ -1082,7 +1084,8 @@ Layers, from bottom to top
   when wider than the text, as tall as the table at the width it is shown at;
   the wheel over it scrolls the text around it; the tables of one rendering
   are measured together before the next frame), or a box-drawn text table
-  without a view.
+  without a view; inline Markdown and backslash escapes (`\_`, `\$`) in
+  the cells.
   `math_paintable` — a `tex_math` tree laid out as TeX does (classes and
   their spacing, script sizes, fraction and radical rules on the math axis,
   delimiters stretched around it) into a `GdkPaintable` drawn with Pango and

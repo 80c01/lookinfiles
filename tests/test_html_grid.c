@@ -107,6 +107,33 @@ static void test_limit_and_parts(void) {
     g_ptr_array_unref(parts);
 }
 
+/* As Markdown: pipe tables (index and second head row in bold, spans in
+ * their first place, cells escaped), the HTML around as Markdown */
+static void test_markdown(void) {
+    static const gchar HTML[] =
+        "<style>.x {}</style><h3>Sales &amp; co</h3><p>Some <b>bold</b> and <code>a_b</code> text</p>"
+        "<ul><li>one</li><li>two</li></ul>"
+        "<table><thead><tr><th></th><th colspan=\"2\">v</th></tr><tr><th>id</th><th></th><th></th></tr></thead>"
+        "<tbody><tr><th>0</th><td>a|b</td><td>$5*</td></tr><tr><th>1</th><td>c</td><td>d</td></tr>"
+        "<tr><th>2</th><td>e</td><td>f</td></tr></tbody></table><p>3 rows × 2 columns</p>";
+    gchar* md = html_grid_markdown(HTML, 2);
+    g_assert_cmpstr(md, ==,
+                    "### Sales & co\n\n"
+                    "Some **bold** and `a\\_b` text\n\n"
+                    "- one\n- two\n\n"
+                    "|  | v |  |\n"
+                    "| ---: | ---: | ---: |\n"
+                    "| **id** |  |  |\n"
+                    "| **0** | a\\|b | \\$5\\* |\n"
+                    "| **1** | c | d |\n\n"
+                    "*… (1 more row not shown)*\n\n"
+                    "3 rows × 2 columns");
+    g_free(md);
+    md = html_grid_markdown("<style>p {}</style>", 0);
+    g_assert_cmpstr(md, ==, "");
+    g_free(md);
+}
+
 static void test_is_static(void) {
     g_assert_true(html_grid_is_static("<table><tr><td>1</td></tr></table>"));
     g_assert_true(html_grid_is_static("<p>scripts are <b>fine</b> in text</p><thead>"));
@@ -120,6 +147,7 @@ int main(int argc, char** argv) {
     g_test_add_func("/html_grid/dataframe", test_dataframe);
     g_test_add_func("/html_grid/spans", test_spans);
     g_test_add_func("/html_grid/limit_and_parts", test_limit_and_parts);
+    g_test_add_func("/html_grid/markdown", test_markdown);
     g_test_add_func("/html_grid/is_static", test_is_static);
     return g_test_run();
 }

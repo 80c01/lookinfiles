@@ -38,4 +38,12 @@ GPtrArray* html_grid_split(const gchar* html, guint max_rows);
  * (Plotly, Bokeh and widget outputs need a browser) */
 gboolean html_grid_is_static(const gchar* html);
 
+/* html as Markdown for the Markdown renderer: each table a pipe table (its
+ * first row the header, the other head rows and th cells in bold, a span
+ * written in its first place, at most max_rows body rows, 0: no limit, the
+ * others counted under it), the HTML around as paragraphs, headings,
+ * lists, bold, italic and code. Markdown characters of the text are
+ * escaped. "" when nothing shows. Caller frees. */
+gchar* html_grid_markdown(const gchar* html, guint max_rows);
+
 #endif /* HTML_GRID_H */

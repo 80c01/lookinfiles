@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "formats/json_view.h"
+#include "markup/html_grid.h"
 
 gchar* notebook_strip_ansi(const gchar* text) {
     GString* out = g_string_new(NULL);
@@ -124,8 +125,33 @@ static gchar* json_attachment(const gchar* name, gpointer data) {
     return NULL;
 }
 
+/* An HTML output that shows without a browser (a pandas DataFrame: a
+ * table) as Markdown; FALSE when it does not show so */
+static gboolean append_html(GString* md, const JsonValue* data, const gchar* label) {
+    gchar* html = json_value_dup_text(json_value_get(data, "text/html"));
+    gchar* text = html != NULL && html_grid_is_static(html) ? html_grid_markdown(html, NOTEBOOK_MAX_TABLE_ROWS) : NULL;
+    gboolean shown = text != NULL && text[0] != '\0';
+    if (shown) {
+        if (label != NULL) g_string_append_printf(md, "*%s*\n\n", label);
+        g_string_append_printf(md, "%s\n\n", text);
+    }
+    g_free(text);
+    g_free(html);
+    return shown;
+}
+
+/* The data of a rich output chosen as JupyterLab does: HTML, Markdown,
+ * an image, a formula, the plain text */
 static void append_rich_output(GString* md, const JsonValue* data, const gchar* label) {
     static const gchar* const IMAGES[] = { "image/png", "image/jpeg", "image/gif" };
+    if (append_html(md, data, label)) return;
+    const JsonValue* markdown = json_value_get(data, "text/markdown");
+    if (markdown != NULL) {
+        gchar* text = json_value_dup_text(markdown);
+        g_string_append_printf(md, "%s\n\n", text != NULL ? text : "");
+        g_free(text);
+        return;
+    }
     for (gsize i = 0; i < G_N_ELEMENTS(IMAGES); i++) {
         const JsonValue* img = json_value_get(data, IMAGES[i]);
         if (img != NULL) {
@@ -167,13 +193,6 @@ static void append_rich_output(GString* md, const JsonValue* data, const gchar* 
             return;
         }
         g_free(text);
-    }
-    const JsonValue* markdown = json_value_get(data, "text/markdown");
-    if (markdown != NULL) {
-        gchar* text = json_value_dup_text(markdown);
-        g_string_append_printf(md, "%s\n\n", text != NULL ? text : "");
-        g_free(text);
-        return;
     }
     const JsonValue* plain = json_value_get(data, "text/plain");
     if (plain != NULL) {

@@ -11,6 +11,12 @@ static gchar* clean_table_cell_text(const gchar* text) {
     GString* clean = g_string_new(NULL);
     const gchar* p = text;
     while (*p != '\0') {
+        /* A backslash escape: the character as it is */
+        if (*p == '\\' && g_ascii_ispunct(p[1])) {
+            g_string_append_c(clean, p[1]);
+            p += 2;
+            continue;
+        }
         if (*p == '`' || *p == '*' || *p == '_' || *p == '~') {
             p++;
             continue;
@@ -73,12 +79,19 @@ GPtrArray* markdown_table_split_row(const gchar* row_str) {
 }
 
 /* Pango markup of a table cell's inline Markdown (code, bold, italic,
- * strikethrough, links), escaped */
+ * strikethrough, links, backslash escapes), escaped */
 static void cell_markup_append(GString* out, const gchar* text, gsize len, gboolean links) {
     gsize i = 0;
     while (i < len) {
         const gchar* p = text + i;
         const gchar* rest_end = text + len;
+        if (p[0] == '\\' && i + 1 < len && g_ascii_ispunct(p[1])) {
+            gchar* esc = g_markup_escape_text(p + 1, 1);
+            g_string_append(out, esc);
+            g_free(esc);
+            i += 2;
+            continue;
+        }
         if (*p == '`') {
             const gchar* e = memchr(p + 1, '`', rest_end - p - 1);
             if (e != NULL) {

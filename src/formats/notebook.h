@@ -7,11 +7,14 @@
  * Markdown renderer: Markdown cells as they are, code cells as fenced blocks
  * in the kernel language with their execution count, and their outputs:
  * text (stream, plain results, errors with ANSI colours removed), images
- * (PNG, JPEG, SVG as data: URIs) and Markdown. Long text outputs and large
- * images are cut. Pure GLib, unit-tested. */
+ * (PNG, JPEG, SVG as data: URIs), Markdown and HTML that needs no browser
+ * (a pandas DataFrame as a table, html_grid.h). Long text outputs, tables
+ * and large images are cut. Pure GLib, unit-tested. */
 
 /* Most lines of one text output */
 #define NOTEBOOK_MAX_OUTPUT_LINES 60
+/* Most body rows of a table in an HTML output */
+#define NOTEBOOK_MAX_TABLE_ROWS 60
 /* Largest image output kept (base64 size) */
 #define NOTEBOOK_MAX_IMAGE (4 * 1024 * 1024)
 
