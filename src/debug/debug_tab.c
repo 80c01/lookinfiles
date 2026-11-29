@@ -1,6 +1,7 @@
 /* The Debug tab (see debug_tab.h) */
 #include "debug/debug_tab.h"
 #include "core/i18n.h"
+#include "editor/editor.h"
 #include "theme/icons.h"
 #include "theme/text_style.h"
 #include "theme/text_tags.h"
@@ -79,6 +80,14 @@ typedef struct DebugTab {
     GtkWidget* entry;
     gboolean selecting;    /* setting the frames: no select_frame */
 } DebugTab;
+
+/* The notebook holding page (the preview notebook, an editor notebook or a
+ * terminal pane), or NULL when it is out of every notebook */
+static GtkNotebook* page_notebook(GtkWidget* page) {
+    GtkWidget* parent = page != NULL ? gtk_widget_get_parent(page) : NULL;
+    GtkWidget* nb = parent != NULL ? gtk_widget_get_ancestor(parent, GTK_TYPE_NOTEBOOK) : NULL;
+    return (nb != NULL && gtk_notebook_page_num(GTK_NOTEBOOK(nb), page) >= 0) ? GTK_NOTEBOOK(nb) : NULL;
+}
 
 static DebugTab* tab_of(AppData* app) {
     return app != NULL ? app->debug_tab : NULL;
@@ -351,6 +360,7 @@ static DebugTab* ensure_tab(AppData* app) {
     GtkNotebook* nb = GTK_NOTEBOOK(app->notebook);
     gtk_notebook_append_page(nb, page, t->label);
     gtk_notebook_set_tab_reorderable(nb, page, TRUE);
+    gtk_notebook_set_tab_detachable(nb, page, TRUE);
     app->debug_tab = t;
     debug_tab_set_state(app, DEBUG_STATE_IDLE, NULL);
     return t;
@@ -359,7 +369,8 @@ static DebugTab* ensure_tab(AppData* app) {
 void debug_tab_show(AppData* app, gboolean front) {
     DebugTab* t = ensure_tab(app);
     if (t == NULL || !front) return;
-    GtkNotebook* nb = GTK_NOTEBOOK(app->notebook);
+    GtkNotebook* nb = page_notebook(t->page);
+    if (nb == NULL) return;
     gint n = gtk_notebook_page_num(nb, t->page);
     if (n < 0) return;
     gtk_notebook_set_current_page(nb, n);
@@ -474,15 +485,20 @@ gboolean debug_tab_has_focus(AppData* app) {
 void debug_tab_close(AppData* app) {
     DebugTab* t = tab_of(app);
     if (t == NULL) return;
-    GtkNotebook* nb = GTK_NOTEBOOK(app->notebook);
-    gint n = gtk_notebook_page_num(nb, t->page);
-    if (n >= 0) gtk_notebook_remove_page(nb, n); /* frees t */
+    GtkNotebook* nb = page_notebook(t->page);
+    if (nb == NULL) return;
+    if (GTK_WIDGET(nb) == app->notebook) {
+        gtk_notebook_remove_page(nb, gtk_notebook_page_num(nb, t->page)); /* frees t */
+    } else {
+        editor_remove_page(app, t->page); /* an editor notebook left empty goes */
+    }
 }
 
 gboolean debug_tab_close_shown(AppData* app) {
     DebugTab* t = tab_of(app);
     if (t == NULL) return FALSE;
-    GtkNotebook* nb = GTK_NOTEBOOK(app->notebook);
+    GtkNotebook* nb = page_notebook(t->page);
+    if (nb == NULL) return FALSE;
     gint n = gtk_notebook_page_num(nb, t->page);
     if (n < 0 || gtk_notebook_get_current_page(nb) != n || !gtk_widget_get_mapped(t->page)) return FALSE;
     debug_tab_close(app);
