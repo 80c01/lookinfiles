@@ -54,6 +54,8 @@ typedef struct Run {
     GPtrArray* latex_msgs; /* LaTeX: the messages of its .log (TaskMessage*, files here), or NULL */
     gchar* pdf;            /* LaTeX: its PDF, when there is one */
     gboolean dead;    /* replaced by another run, or the application quits */
+    TaskRunDoneFunc then; /* told how it ended (task_run_build_then()), or NULL */
+    gpointer then_data;
 } Run;
 
 struct TaskRun {
@@ -62,6 +64,8 @@ struct TaskRun {
     gboolean told_no_tex;  /* "no LaTeX compiler" said once */
     gchar* last_project;   /* its project's folder */
     Run* current;          /* the task running, or NULL */
+    TaskRunDoneFunc then;  /* task_run_build_then(): for the next run started */
+    gpointer then_data;
     GCancellable* finding; /* the search for the project's tasks, or NULL */
 };
 
@@ -77,6 +81,23 @@ static struct TaskRun* run_state(AppData* app) {
 
 static void notice(AppData* app, const gchar* text) {
     app_notice(app, text, FALSE);
+}
+
+/* Tell the one waiting for r (task_run_build_then()), once */
+static void tell_then(Run* r, TaskRunResult result) {
+    TaskRunDoneFunc then = r->then;
+    if (then == NULL) return;
+    r->then = NULL;
+    then(r->app, result, r->then_data);
+}
+
+/* Tell the one waiting for a run that did not start */
+static void tell_pending(AppData* app, TaskRunResult result) {
+    struct TaskRun* st = app->task_run;
+    if (st == NULL || st->then == NULL) return;
+    TaskRunDoneFunc then = st->then;
+    st->then = NULL;
+    then(app, result, st->then_data);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -274,7 +295,10 @@ static void finish_run(Run* r) {
     g_free(msg);
     if (st->current == r) {
         st->current = NULL;
+        tell_then(r, success ? TASK_RUN_OK : TASK_RUN_FAILED);
         run_unref(r);
+    } else {
+        tell_then(r, success ? TASK_RUN_OK : TASK_RUN_FAILED);
     }
 }
 
@@ -520,6 +544,7 @@ static void drop_current(AppData* app, gboolean quiet) {
     if (r == NULL) return;
     st->current = NULL;
     r->dead = TRUE;
+    tell_then(r, TASK_RUN_FAILED);
     signal_run(r, TRUE);
     g_cancellable_cancel(r->cancellable);
     if (r->remote != NULL) {
@@ -672,8 +697,16 @@ static void start_run(AppData* app, const TaskDef* def, const gchar* project, gb
     /* A LaTeX document: its PDF in the preview comes first */
     GtkWidget* page = task_page_begin(app, def->label, def->dir, !quiet && def->tex_root == NULL);
     Run* r = vfs_is_remote(def->dir) ? start_remote(app, def, page) : start_local(app, def, page);
-    if (r == NULL) return;
+    if (r == NULL) {
+        tell_pending(app, TASK_RUN_FAILED);
+        return;
+    }
     r->quiet = quiet;
+    if (!quiet) {
+        r->then = st->then;
+        r->then_data = st->then_data;
+        st->then = NULL;
+    }
     st->current = r;
 
     guint unsaved = unsaved_under(app, project);
@@ -787,11 +820,19 @@ static void find_thread(GTask* task, gpointer source, gpointer data, GCancellabl
     g_task_return_boolean(task, TRUE);
 }
 
+static void found(FindJob* job);
+
 static void on_found(GObject* source, GAsyncResult* result, gpointer data) {
     (void)source;
     (void)data;
     FindJob* job = g_task_get_task_data(G_TASK(result));
     if (g_cancellable_is_cancelled(job->cancellable)) return; /* another search, or at exit */
+    found(job);
+    /* No run started for the one waiting (task_run_build_then()): no task */
+    if (!job->choose && !job->quiet) tell_pending(job->app, TASK_RUN_NO_TASK);
+}
+
+static void found(FindJob* job) {
     AppData* app = job->app;
     struct TaskRun* st = run_state(app);
     g_clear_object(&st->finding);
@@ -935,6 +976,22 @@ void task_run_again(AppData* app) {
     find_tasks(app, FALSE);
 }
 
+void task_run_build_then(AppData* app, TaskRunDoneFunc done, gpointer data) {
+    if (app == NULL) return;
+    ensure_actions();
+    struct TaskRun* st = run_state(app);
+    tell_pending(app, TASK_RUN_FAILED); /* an older wait, replaced */
+    st->then = done;
+    st->then_data = data;
+    GtkWidget* focus = app->window != NULL ? gtk_window_get_focus(app->window) : NULL;
+    if (app->build_page != NULL && focus != NULL && gtk_widget_is_ancestor(focus, app->build_page) &&
+        st->last != NULL) {
+        run_last(app);
+        return;
+    }
+    find_tasks(app, FALSE);
+}
+
 void task_run_latex_saved(AppData* app) {
     if (app == NULL || app->latex_saved_path == NULL) return;
     ensure_actions();
@@ -955,6 +1012,7 @@ void task_run_free(AppData* app) {
         g_cancellable_cancel(st->finding);
         g_object_unref(st->finding);
     }
+    st->then = NULL; /* at exit: nobody waits any more */
     drop_current(app, TRUE);
     task_def_free(st->last);
     g_free(st->last_project);

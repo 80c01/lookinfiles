@@ -15481,8 +15481,8 @@ msgstr "Poser ou retirer un point d’arrêt"
 msgid "Debugger"
 msgstr "Débogueur"
 
-msgid "Start debugging the program of the tab's file, or continue / stop / restart"
-msgstr "Lancer le débogage du programme du fichier de l’onglet, ou continuer / arrêter / relancer"
+msgid "Start debugging the program of the tab's file (compiled: built first), or continue / stop / restart"
+msgstr "Lancer le débogage du programme du fichier de l’onglet (compilé : après compilation), ou continuer / arrêter / relancer"
 
 msgid "Set or remove a breakpoint on the cursor's line (also a click left of the line numbers)"
 msgstr "Poser ou retirer un point d’arrêt sur la ligne du curseur (aussi un clic à gauche des numéros de ligne)"
@@ -15606,3 +15606,16 @@ msgstr "En pause"
 
 msgid "Not debugging (F5 starts)"
 msgstr "Pas de débogage (F5 le lance)"
+
+# The debugger builds first
+msgid "Choose the Program and Start Debugging…"
+msgstr "Choisir le programme et lancer le débogage…"
+
+msgid "Choose the program to debug again, then start"
+msgstr "Choisir de nouveau le programme à déboguer, puis lancer"
+
+msgid "The build failed or was stopped: not debugging (Build tab)"
+msgstr "La compilation a échoué ou a été arrêtée : pas de débogage (onglet Build)"
+
+msgid "Building before debugging…"
+msgstr "Compilation avant le débogage…"

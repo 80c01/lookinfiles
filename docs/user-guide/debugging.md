@@ -8,11 +8,12 @@ when needed (the [Diagnostics](diagnostics.md) tab does not check them yet).
 
 ## The keys
 
-The same in the three editor modes, and in the **Debug** tab:
+The same in the three editor modes, and in the **Debug** and **Build** tabs:
 
 | Action | Keys |
 |---|---|
-| Start debugging, continue | `F5` |
+| Start debugging (build first), continue | `F5` |
+| Choose the program again and start | `Ctrl+F5` |
 | Stop | `Shift+F5` |
 | Restart | `Ctrl+Shift+F5` |
 | Pause | `F6` |
@@ -30,10 +31,14 @@ The command palette (`Ctrl+Shift+P`) has them too.
   notebooks), else the one of its virtual environment (`.venv`, `venv` or
   `env`, up to the top of the repository) when debugpy is installed there,
   else `python3`;
-- for a **compiled** language, a dialog asks for the program, built with
-  debugging information (`-g`), and its arguments. It offers the newest
-  program of the project (in its folder, `build/`, `target/debug/`,
-  `bin/`...), then the one you chose last.
+- for a **compiled** language, the project is built first with its task,
+  as `F7` does (`make`, `cargo build`...: see the Build tab); a failed build
+  stops there, a project without a build file is debugged as it is. The
+  first time, a dialog then asks for the program, built with debugging
+  information (`-g`), and its arguments: it offers the newest program of
+  the project (in its folder, `build/`, `target/debug/`, `bin/`...). The
+  choice is kept for the project, even after a restart: the next `F5`
+  builds and debugs it at once. `Ctrl+F5` asks again.
 
 The program runs in its project's folder. Its output, and what the
 debugger says, go to the console of the **Debug** tab.

@@ -9,11 +9,13 @@ vérifie pas encore).
 
 ## Les touches
 
-Les mêmes dans les trois modes d’édition, et dans l’onglet **Debug** :
+Les mêmes dans les trois modes d’édition, et dans les onglets **Debug** et
+**Build** :
 
 | Action | Touches |
 |---|---|
-| Lancer le débogage, continuer | `F5` |
+| Lancer le débogage (après compilation), continuer | `F5` |
+| Choisir de nouveau le programme et lancer | `Ctrl+F5` |
 | Arrêter | `Shift+F5` |
 | Relancer | `Ctrl+Shift+F5` |
 | Mettre en pause | `F6` |
@@ -31,10 +33,15 @@ La palette de commandes (`Ctrl+Shift+P`) les propose aussi.
   (comme pour les notebooks), sinon celui de son environnement virtuel
   (`.venv`, `venv` ou `env`, jusqu’en haut du dépôt) quand debugpy y est
   installé, sinon `python3` ;
-- pour un langage **compilé**, un dialogue demande le programme, compilé
-  avec les informations de débogage (`-g`), et ses arguments. Il propose
-  le programme le plus récent du projet (dans son dossier, `build/`,
-  `target/debug/`, `bin/`...), puis celui choisi la dernière fois.
+- pour un langage **compilé**, le projet est d’abord compilé par sa tâche,
+  comme avec `F7` (`make`, `cargo build`... : voir l’onglet Build) ; une
+  compilation qui échoue arrête là, un projet sans fichier de build est
+  débogué tel quel. La première fois, un dialogue demande ensuite le
+  programme, compilé avec les informations de débogage (`-g`), et ses
+  arguments : il propose le programme le plus récent du projet (dans son
+  dossier, `build/`, `target/debug/`, `bin/`...). Le choix est gardé pour le
+  projet, même après un redémarrage : le `F5` suivant le compile et le
+  débogue aussitôt. `Ctrl+F5` le redemande.
 
 Le programme tourne dans le dossier de son projet. Sa sortie, et ce que dit
 le débogueur, vont dans la console de l’onglet **Debug**.

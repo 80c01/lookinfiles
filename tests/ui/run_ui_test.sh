@@ -748,6 +748,7 @@ key F8; sleep 0.5;      shot build_next_message
 key ctrl+shift+m;       shot build_in_problems      # the task's messages in the Problems tab too
 key shift+F7;           shot task_picker
 key Escape;             shot task_picker_closed
+key F5; sleep 1;        shot debug_build_failed     # F5 builds first: the demo error stops it
 key ctrl+t; sleep 1;    shot terminal
 key ctrl+t; sleep 1;    shot terminal_tabs      # a second terminal: the tabs show
 key ctrl+Page_Up;       shot terminal_prev_tab

@@ -16,6 +16,19 @@
 /* F7: run the task chosen last in the current project, or its default one */
 void task_run_again(AppData* app);
 
+/* How a build asked by task_run_build_then() went */
+typedef enum {
+    TASK_RUN_NO_TASK, /* the project has no task: nothing was run */
+    TASK_RUN_OK,      /* the task succeeded */
+    TASK_RUN_FAILED   /* it failed, was stopped or replaced by another */
+} TaskRunResult;
+typedef void (*TaskRunDoneFunc)(AppData* app, TaskRunResult result, gpointer data);
+
+/* F7, then done once the task ends (the debugger builds before it starts):
+ * from the Build page the task it shows, else the task of the focused
+ * editor tab's project; done is always called once, in the main loop */
+void task_run_build_then(AppData* app, TaskRunDoneFunc done, gpointer data);
+
 /* Shift+F7: choose the task to run among the project's */
 void task_run_choose(AppData* app);
 

@@ -1,6 +1,7 @@
 /* The debugger: sessions and breakpoints (see debug_session.h) */
 #include "debug/debug_session.h"
 #include "code/code_index.h"
+#include "core/app_paths.h"
 #include "core/app_events.h"
 #include "core/i18n.h"
 #include "core/vfs.h"
@@ -9,6 +10,7 @@
 #include "debug/debug_tab.h"
 #include "editor/editor.h"
 #include "jupyter/ipynb_python.h"
+#include "tasks/task_run.h"
 #include "theme/text_tags.h"
 #include "widgets/dialog.h"
 #include "widgets/diff_gutter.h"
@@ -30,7 +32,13 @@ typedef struct {
 typedef struct DebugSession {
     AppData* app;
     GPtrArray* breakpoints;    /* Breakpoint* */
-    GHashTable* last_program;  /* project root -> program and its arguments ("program\nargs") */
+    GHashTable* last_program;  /* project root -> program and its arguments ("program\nargs"), kept in debug.ini */
+    /* The build before debugging a compiled program (pending_root set) */
+    gchar** pending_argv;
+    gchar* pending_name;
+    gchar* pending_root;
+    DebugAdapter pending_adapter;
+    gboolean pending_ask;
     /* The session */
     DapClient* client;
     guint generation;          /* bumped at each start and end: older answers dropped */
@@ -672,6 +680,57 @@ static void launch(DebugSession* s) {
     request(s, "initialize", dap_args_initialize(s->adapter_name), on_initialized, NULL, NULL);
 }
 
+/* debug.ini in the configuration folder: one group per project root, its
+ * program (as typed: relative to the root or absolute) and arguments */
+static gchar* programs_path(void) {
+    gchar* dir = app_config_dir();
+    gchar* path = g_build_filename(dir, "debug.ini", NULL);
+    g_free(dir);
+    return path;
+}
+
+static void load_programs(DebugSession* s) {
+    gchar* path = programs_path();
+    GKeyFile* kf = g_key_file_new();
+    if (g_key_file_load_from_file(kf, path, G_KEY_FILE_NONE, NULL)) {
+        gchar** roots = g_key_file_get_groups(kf, NULL);
+        for (gint i = 0; roots != NULL && roots[i] != NULL; i++) {
+            gchar* program = g_key_file_get_string(kf, roots[i], "program", NULL);
+            gchar* args = g_key_file_get_string(kf, roots[i], "args", NULL);
+            if (program != NULL) {
+                g_hash_table_replace(s->last_program, g_strdup(roots[i]),
+                                     g_strdup_printf("%s\n%s", program, args != NULL ? args : ""));
+            }
+            g_free(program);
+            g_free(args);
+        }
+        g_strfreev(roots);
+    }
+    g_key_file_free(kf);
+    g_free(path);
+}
+
+static void save_programs(DebugSession* s) {
+    GKeyFile* kf = g_key_file_new();
+    GHashTableIter it;
+    gpointer key, value;
+    g_hash_table_iter_init(&it, s->last_program);
+    while (g_hash_table_iter_next(&it, &key, &value)) {
+        const gchar* nl = strchr(value, '\n');
+        gchar* program = nl != NULL ? g_strndup(value, (gsize)(nl - (const gchar*)value)) : g_strdup(value);
+        g_key_file_set_string(kf, key, "program", program);
+        g_key_file_set_string(kf, key, "args", nl != NULL ? nl + 1 : "");
+        g_free(program);
+    }
+    gchar* path = programs_path();
+    gchar* dir = g_path_get_dirname(path);
+    g_mkdir_with_parents(dir, 0700);
+    g_key_file_save_to_file(kf, path, NULL);
+    g_free(dir);
+    g_free(path);
+    g_key_file_free(kf);
+}
+
 /* The program of a compiled project and its arguments, asked (the last
  * ones of the project, else its newest executable, offered); FALSE when
  * cancelled */
@@ -742,6 +801,7 @@ static gboolean ask_program(DebugSession* s, const gchar* root, gchar** program,
             *program = g_strdup(full);
             *args = argv != NULL ? argv : g_new0(gchar*, 1);
             g_hash_table_replace(s->last_program, g_strdup(root), g_strdup_printf("%s\n%s", p, a));
+            save_programs(s);
             ok = TRUE;
         }
         g_free(full);
@@ -770,11 +830,105 @@ static DebugAdapter python_adapter(const gchar* path, gchar*** argv, gchar** nam
     return DEBUG_ADAPTER_DEBUGPY;
 }
 
-void debug_start_or_continue(AppData* app, EditorTab* tab) {
+/* The adapter's command and the program to launch, then the session */
+static void launch_program(DebugSession* s, DebugAdapter adapter, gchar** argv, gchar* name, gchar* root,
+                           const gchar* program, gchar** args) {
+    g_strfreev(s->adapter_argv);
+    s->adapter_argv = argv;
+    g_free(s->adapter_name);
+    s->adapter_name = name;
+    s->adapter = adapter;
+    g_free(s->cwd);
+    s->cwd = root;
+    g_free(s->launch_args);
+    s->launch_args = debug_launch_arguments(adapter, program, (const gchar* const*)args, root, FALSE);
+    g_free(s->program);
+    s->program = g_path_get_basename(program);
+    g_strfreev(args);
+    launch(s);
+}
+
+/* The program remembered for the project at root, when it is still there */
+static gboolean remembered_program(DebugSession* s, const gchar* root, gchar** program, gchar*** args) {
+    const gchar* last = g_hash_table_lookup(s->last_program, root);
+    if (last == NULL) return FALSE;
+    const gchar* nl = strchr(last, '\n');
+    gchar* p = nl != NULL ? g_strndup(last, (gsize)(nl - last)) : g_strdup(last);
+    const gchar* a = nl != NULL ? nl + 1 : "";
+    gchar* full = g_path_is_absolute(p) ? g_strdup(p) : g_build_filename(root, p, NULL);
+    g_free(p);
+    gchar** argv = NULL;
+    if (!g_file_test(full, G_FILE_TEST_IS_EXECUTABLE) || g_file_test(full, G_FILE_TEST_IS_DIR) ||
+        (a[0] != '\0' && !g_shell_parse_argv(a, NULL, &argv, NULL))) {
+        g_free(full);
+        return FALSE;
+    }
+    *program = full;
+    *args = argv != NULL ? argv : g_new0(gchar*, 1);
+    return TRUE;
+}
+
+/* The build before debugging a compiled program: its program is asked when
+ * none is remembered for the project (or Ctrl+F5) once it is built */
+static void built(AppData* app, TaskRunResult result);
+
+typedef struct {
+    AppData* app;
+    TaskRunResult result;
+} Built;
+
+/* After the task module's own end of the task: the dialog may run a loop */
+static gboolean built_idle(gpointer data) {
+    Built* b = data;
+    built(b->app, b->result);
+    g_free(b);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_built(AppData* app, TaskRunResult result, gpointer data) {
+    (void)data;
+    Built* b = g_new0(Built, 1);
+    b->app = app;
+    b->result = result;
+    g_idle_add(built_idle, b);
+}
+
+static void built(AppData* app, TaskRunResult result) {
+    DebugSession* s = session_of(app); /* gone at exit */
+    if (s == NULL || s->pending_root == NULL) return;
+    gchar** argv = g_steal_pointer(&s->pending_argv);
+    gchar* name = g_steal_pointer(&s->pending_name);
+    gchar* root = g_steal_pointer(&s->pending_root);
+    gboolean ask = s->pending_ask;
+    if (result == TASK_RUN_FAILED) {
+        app_notice(app, _("The build failed or was stopped: not debugging (Build tab)"), FALSE);
+        g_strfreev(argv);
+        g_free(name);
+        g_free(root);
+        return;
+    }
+    gchar* program = NULL;
+    gchar** args = NULL;
+    if ((ask || !remembered_program(s, root, &program, &args)) && !ask_program(s, root, &program, &args)) {
+        g_strfreev(argv);
+        g_free(name);
+        g_free(root);
+        return;
+    }
+    launch_program(s, s->pending_adapter, argv, name, root, program, args);
+    g_free(program);
+}
+
+/* Start debugging the program of tab's file; ask: choose its program again */
+static void start(AppData* app, EditorTab* tab, gboolean ask) {
     DebugSession* s = session_of(app);
     if (s == NULL) return;
     if (s->client != NULL) {
-        if (s->state == DEBUG_STATE_STOPPED) resume(s, "continue");
+        if (s->state == DEBUG_STATE_STOPPED && !ask) resume(s, "continue");
+        return;
+    }
+    if (s->pending_root != NULL) {
+        app_notice(app, _("Building before debugging…"), FALSE);
         return;
     }
     if (tab == NULL || tab->path == NULL) {
@@ -797,32 +951,29 @@ void debug_start_or_continue(AppData* app, EditorTab* tab) {
         return;
     }
     gchar* root = code_index_project_root(tab->path);
-    gchar* program = NULL;
-    gchar** args = NULL;
     if (kind == DEBUG_KIND_PYTHON) {
         if (gtk_text_buffer_get_modified(tab->buffer) && tab == editor_current_tab(app)) editor_save_current(app);
-        program = g_strdup(tab->path);
-        args = g_new0(gchar*, 1);
-    } else if (!ask_program(s, root, &program, &args)) {
-        g_strfreev(argv);
-        g_free(name);
-        g_free(root);
+        gchar* program = g_strdup(tab->path);
+        launch_program(s, adapter, argv, name, root, program, g_new0(gchar*, 1));
+        g_free(program);
         return;
     }
-    g_strfreev(s->adapter_argv);
-    s->adapter_argv = argv;
-    g_free(s->adapter_name);
-    s->adapter_name = name;
-    s->adapter = adapter;
-    g_free(s->cwd);
-    s->cwd = root;
-    g_free(s->launch_args);
-    s->launch_args = debug_launch_arguments(adapter, program, (const gchar* const*)args, root, FALSE);
-    g_free(s->program);
-    s->program = g_path_get_basename(program);
-    g_free(program);
-    g_strfreev(args);
-    launch(s);
+    /* Compiled: built first (the project's task, as F7), then debugged */
+    s->pending_argv = argv;
+    s->pending_name = name;
+    s->pending_root = root;
+    s->pending_adapter = adapter;
+    s->pending_ask = ask;
+    app_notice(app, _("Building before debugging…"), FALSE);
+    task_run_build_then(app, on_built, NULL);
+}
+
+void debug_start_or_continue(AppData* app, EditorTab* tab) {
+    start(app, tab, FALSE);
+}
+
+void debug_choose_and_start(AppData* app, EditorTab* tab) {
+    start(app, tab, TRUE);
 }
 
 static void act(AppData* app, DebugAction action) {
@@ -856,6 +1007,7 @@ gboolean debug_handle_key(AppData* app, EditorTab* tab, guint keyval, GdkModifie
     switch (keyval) {
     case GDK_KEY_F5:
         if (mods == 0) debug_start_or_continue(app, tab);
+        else if (mods == GDK_CONTROL_MASK) debug_choose_and_start(app, tab);
         else if (mods == GDK_SHIFT_MASK) debug_stop(app);
         else if (mods == (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) act(app, DEBUG_ACT_RESTART);
         else return FALSE;
@@ -888,6 +1040,7 @@ void debug_init(AppData* app) {
     s->app = app;
     s->breakpoints = g_ptr_array_new_with_free_func(breakpoint_free);
     s->last_program = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    load_programs(s);
     app->debug = s;
     diff_gutter_set_mark_funcs(gutter_marks, on_gutter_click, s);
     DebugTabActions a = { act, select_frame, fetch, evaluate };
@@ -907,6 +1060,9 @@ void debug_free(AppData* app) {
     if (s->frames != NULL) g_ptr_array_unref(s->frames);
     g_ptr_array_unref(s->breakpoints);
     g_hash_table_destroy(s->last_program);
+    g_strfreev(s->pending_argv);
+    g_free(s->pending_name);
+    g_free(s->pending_root);
     g_strfreev(s->adapter_argv);
     g_free(s->adapter_name);
     g_free(s->cwd);

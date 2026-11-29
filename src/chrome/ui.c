@@ -441,8 +441,11 @@ gboolean on_window_key_press(GtkEventControllerKey* controller, guint keyval,
         return TRUE;
     }
 
-    /* The debugger's keys in the Debug tab (editor tabs take them themselves) */
-    if (debug_tab_has_focus(app) && debug_handle_key(app, editor_current_tab(app), keyval, state)) {
+    /* The debugger's keys in the Debug and Build tabs (editor tabs take them
+     * themselves) */
+    GtkWidget* focused = app->window != NULL ? gtk_window_get_focus(GTK_WINDOW(app->window)) : NULL;
+    gboolean in_build = app->build_page != NULL && focused != NULL && gtk_widget_is_ancestor(focused, app->build_page);
+    if ((debug_tab_has_focus(app) || in_build) && debug_handle_key(app, editor_current_tab(app), keyval, state)) {
         return TRUE;
     }
 

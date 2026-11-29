@@ -65,11 +65,14 @@ The order of the messages, as the protocol asks:
 
 | Action | Keys |
 |---|---|
-| Start, continue | `F5` |
+| Start (a compiled program: built first, `task_run_build_then()`), continue | `F5` |
+| Choose the program again, start | `Ctrl+F5` |
 | Stop, restart | `Shift+F5`, `Ctrl+Shift+F5` |
 | Pause | `F6` |
 | Breakpoint | `F9`, a click in the mark column |
 | Step over, into, out | `F10`, `F11`, `Shift+F11` |
 
-They work in editor tabs (every mode) and in the Debug tab; the other tabs
+The program of a compiled project is kept in `debug.ini` of the
+configuration folder (one group per project root: `program`, `args`).
+They work in editor tabs (every mode) and in the Debug and Build tabs; the other tabs
 keep their own `F5` (reload, search again...).

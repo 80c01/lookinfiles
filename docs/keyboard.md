@@ -76,7 +76,8 @@ count) is dropped when the focus moves to another panel or tab.
 | `Shift+F7` | Choose the task to run among the project's (filtered as you type, `Enter` runs it; `F7` then runs it again, also in the next sessions) |
 | `Ctrl+F7` | Stop the running task and what it started |
 | `F8` / `Shift+F8` | While the Build tab is open: next / previous error or warning of the task, opened in an editor tab (otherwise, in a Notepad editor tab: the next / previous diagnostic of the file) |
-| `F5` / `Shift+F5` / `Ctrl+Shift+F5` (editor tabs, Debug tab) | Debugger: start debugging the program of the tab's file (Python: the file; compiled: asked) or continue / stop / restart; see [Debugging](user-guide/debugging.md) |
+| `F5` / `Shift+F5` / `Ctrl+Shift+F5` (editor tabs, Debug and Build tabs) | Debugger: start debugging the program of the tab's file or continue / stop / restart (Python: the file; compiled: built first with the project's task as `F7`, then the program kept for the project, asked the first time); see [Debugging](user-guide/debugging.md) |
+| `Ctrl+F5` (editor tabs, Debug and Build tabs) | Debugger: build, choose the program again (and its arguments), start |
 | `F9` (editor tabs), a click left of the line numbers | Set or remove a breakpoint on the cursor's line (a red dot; hollow until the debugger takes it) |
 | `F6` / `F10` / `F11` / `Shift+F11` (editor tabs, Debug tab) | Debugger: pause / step over / step into / step out |
 | `Ctrl+T` | Open a terminal in a new tab of the focused terminal pane (exit the shell to close it); drag a tab to reorder it, onto another pane to move it there (the preview and editor panels too, beside the files), or near a pane edge to split that side (a Vim editor tab in Insert keeps `Ctrl+T`) |

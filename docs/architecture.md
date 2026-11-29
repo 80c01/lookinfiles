@@ -1813,7 +1813,9 @@ Layers, from bottom to top
   (`dap_client`; the order of [debugger.md](debugger.md)), every answer
   dropped once its session ended (a generation), the breakpoints of the
   files (`GtkTextMark`s in the open buffers, lines kept for closed files),
-  the current line (a text tag and the gutter's arrow), the keys F5, F6,
+  the current line (a text tag and the gutter's arrow), the build before a
+  compiled program (`task_run_build_then()`, the rest in an idle), the
+  program kept per project (`debug.ini`), the keys F5, Ctrl+F5, F6,
   F9, F10, F11 (`debug_handle_key()`, called by `editor_modes` and, for the
   Debug tab, by `ui`). It draws its marks through
   `diff_gutter_set_mark_funcs()` (a mark column left of the line numbers of

@@ -84,6 +84,7 @@ static void c_save_all(AppData* a, EditorTab* t) { (void)t; editor_save_all_buff
 static void c_close(AppData* a, EditorTab* t) { (void)t; editor_close_current(a); }
 static void c_debug(AppData* a, EditorTab* t) { debug_start_or_continue(a, t); }
 static void c_debug_stop(AppData* a, EditorTab* t) { (void)t; debug_stop(a); }
+static void c_debug_choose(AppData* a, EditorTab* t) { debug_choose_and_start(a, t); }
 static void c_breakpoint(AppData* a, EditorTab* t) { debug_toggle_breakpoint(a, t); }
 static void c_quick_open(AppData* a, EditorTab* t) { (void)t; quick_open_show(a); }
 static void c_recent(AppData* a, EditorTab* t) { (void)t; quick_open_show_recent(a); }
@@ -131,6 +132,7 @@ static const Command COMMANDS[] = {
     { "wrap", N_("Toggle Word Wrap"), NULL, TRUE, c_wrap },
     { "line-numbers", N_("Toggle Line Numbers"), "Ctrl+Alt+N", TRUE, c_numbers },
     { "debug", N_("Start Debugging or Continue"), "F5", TRUE, c_debug },
+    { "debug-choose", N_("Choose the Program and Start Debugging…"), "Ctrl+F5", TRUE, c_debug_choose },
     { "debug-stop", N_("Stop Debugging"), "Shift+F5", FALSE, c_debug_stop },
     { "breakpoint", N_("Toggle Breakpoint"), "F9", TRUE, c_breakpoint },
     { "save", N_("Save"), "Ctrl+S", TRUE, c_save },
