@@ -49,6 +49,15 @@ Check these before adding or changing an action, a tooltip or a dialog:
   button is a verb (`_Create`, `_Rename`, `_Move to Trash`), never `OK`;
   information-only messages have a single `_Close` button; destructive
   confirmations default to Cancel.
+- **Tab and panel keys work in every page**: `gt` / `gT`, Vim `Ctrl+W w`,
+  Notepad `Ctrl+Tab`... reach a page of the preview or editor panel from
+  wherever its focus is, through `focus_route_attach_notebook()` on its
+  notebook (a new notebook of these panels calls it). A page lets these keys
+  through: its key handlers return `FALSE` for keys they do not use. A list
+  takes the other navigation keys with `focus_route_attach_list()`. The page
+  gives the focus to a widget of its content when it comes to the front
+  (`focus_route_mark_focus()` / `focus_route_focus_page()`), not to a button
+  of its header.
 - **Tabs have no close button**: a tab header shows an icon and a name
   only. A tab closes with `Ctrl+W`, a middle click on its header, its
   context menu, or a close button in the page's own header bar.

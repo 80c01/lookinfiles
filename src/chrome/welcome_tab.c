@@ -311,7 +311,6 @@ static WelcomeTab* ensure_page(AppData* app) {
     gtk_widget_set_focusable(scroll, TRUE);
     focus_route_mark_focus(scroll);
     gtk_box_append(GTK_BOX(page), scroll);
-    focus_route_attach_page(app, page);
     g_signal_connect(page, "map", G_CALLBACK(on_page_map), st);
 
     g_object_set_data_full(G_OBJECT(page), PAGE_KEY, st, tab_free);

@@ -644,6 +644,7 @@ int main(int argc, char** argv) {
     profile_mark("top bar");
 
     app->notebook = notebook;
+    focus_route_attach_notebook(app, notebook);
     app->preview_stack = preview_stack;
     preview_busy_attach(app, preview_page);
     /* Column line over code previews; minimap then headings beside the
@@ -752,6 +753,7 @@ int main(int argc, char** argv) {
     app->editor_paned = editor_paned;
     app->editor_box = editor_box;
     app->editor_notebook = editor_notebook;
+    focus_route_attach_notebook(app, editor_notebook);
     app->editor_dedicated = FALSE;
     layout_build(app, GTK_ORIENTATION_HORIZONTAL);
     app_emit(app, APP_EVENT_CHROME_CHANGED);

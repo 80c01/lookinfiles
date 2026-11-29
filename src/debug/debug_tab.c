@@ -342,7 +342,6 @@ static DebugTab* ensure_tab(AppData* app) {
     gtk_box_append(GTK_BOX(page), paned);
 
     t->page = page;
-    focus_route_attach_page(app, page); /* the console, the buttons */
     g_object_set_data_full(G_OBJECT(page), "lookin-debug-tab", t, tab_free);
     t->label = g_object_ref_sink(icon_label_new("media-playback-start", _("Debug")));
     GtkGesture* mclick = gtk_gesture_click_new();

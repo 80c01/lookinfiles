@@ -133,6 +133,7 @@ GtkWidget* editor_notebook_new(AppData* app) {
     gtk_widget_set_vexpand(nb, TRUE);
     gtk_notebook_set_scrollable(GTK_NOTEBOOK(nb), TRUE);
     gtk_notebook_set_group_name(GTK_NOTEBOOK(nb), "editor-tabs");
+    focus_route_attach_notebook(app, nb);
 
     g_signal_connect(nb, "switch-page",
                      G_CALLBACK(on_editor_switch_page_changed), app);

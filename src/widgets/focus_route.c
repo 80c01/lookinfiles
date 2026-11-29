@@ -433,12 +433,16 @@ void focus_route_panel_action(AppData* app, GtkWidget* widget, NavAction action)
     }
 }
 
-/* --- Panel and tab keys of the global mode in a whole page */
+/* --- Panel and tab keys of the global mode in every page of a notebook */
 
-static gboolean on_page_key(GtkEventControllerKey* ctrl, guint keyval, guint keycode,
-                            GdkModifierType state, gpointer data) {
+static gboolean on_notebook_key(GtkEventControllerKey* ctrl, guint keyval, guint keycode,
+                                GdkModifierType state, gpointer data) {
     (void)keycode;
     AppData* app = data;
+    /* Editor tabs, the preview and terminals have their own keys */
+    FocusInfo info;
+    focus_route_get(app, &info);
+    if (info.area != FOCUS_AREA_PAGE) return FALSE;
     NavPrefix next = NAV_PREFIX_NONE;
     NavAction action = nav_keys_lookup(app_nav_style(app), (NavPrefix)app->nav_prefix, keyval, state, &next);
     app->nav_prefix = next;
@@ -455,11 +459,11 @@ static gboolean on_page_key(GtkEventControllerKey* ctrl, guint keyval, guint key
     }
 }
 
-void focus_route_attach_page(AppData* app, GtkWidget* page) {
-    if (app == NULL || page == NULL) return;
+void focus_route_attach_notebook(AppData* app, GtkWidget* notebook) {
+    if (app == NULL || notebook == NULL) return;
     GtkEventController* keys = gtk_event_controller_key_new();
-    g_signal_connect(keys, "key-pressed", G_CALLBACK(on_page_key), app);
-    gtk_widget_add_controller(page, keys);
+    g_signal_connect(keys, "key-pressed", G_CALLBACK(on_notebook_key), app);
+    gtk_widget_add_controller(notebook, keys);
 }
 
 /* --- Global mode keys in list pages */

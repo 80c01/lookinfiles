@@ -79,10 +79,13 @@ gboolean focus_route_preview_back(AppData* app);
 void focus_route_panel_action(AppData* app, GtkWidget* widget, NavAction action);
 
 /* The panel and tab keys of the global mode (gt / gT, Vim Ctrl+W w,
- * Notepad Ctrl+Tab...) anywhere in page, a page of a notebook. In the bubble
- * phase: lists (focus_route_attach_list()) take their keys first, text
- * fields their text. */
-void focus_route_attach_page(AppData* app, GtkWidget* page);
+ * Notepad Ctrl+Tab...) in every page of notebook that is not an editor tab,
+ * the preview or a terminal (FOCUS_AREA_PAGE), whatever has the focus there.
+ * In the bubble phase: what the page handles itself (its lists with
+ * focus_route_attach_list(), the text of its fields) comes first. Every
+ * notebook of the preview and editor panels gets it: a new kind of page needs
+ * no wiring for these keys. */
+void focus_route_attach_notebook(AppData* app, GtkWidget* notebook);
 
 /* Navigation keys of the global mode in a list page: next / previous row,
  * first / last, page down / up, center / top / bottom, panel and tab keys */
