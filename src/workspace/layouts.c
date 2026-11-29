@@ -14,6 +14,7 @@
 #include "workspace/workspace.h"
 #include "code/code_problems.h"
 #include "code/code_refs.h"
+#include "debug/debug_tab.h"
 #include "tasks/task_page.h"
 #include "search/deep_search_tab.h"
 
@@ -153,6 +154,7 @@ static const ToolTab TOOL_TABS[] = {
     {"search", G_STRUCT_OFFSET(AppData, search_page), search_open, search_close},
     {"build", G_STRUCT_OFFSET(AppData, build_page), task_page_open, task_page_close},
     {"deep-search", G_STRUCT_OFFSET(AppData, deep_search_page), deep_search_tab_open, deep_search_tab_close},
+    {"debug", G_STRUCT_OFFSET(AppData, debug_page), debug_tab_open, debug_tab_close},
 };
 
 static GtkWidget* tool_page(AppData* app, const ToolTab* t) {

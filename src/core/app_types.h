@@ -137,6 +137,7 @@ typedef struct {
     GtkWidget* build_page;         /* its Build tab while another workspace is shown (owned ref, task_page.c) */
     GtkWidget* problems_page;      /* its Problems tab while another workspace is shown (owned ref, code_problems.c) */
     GtkWidget* deep_search_page;   /* its Deep Search tab while another workspace is shown (owned ref, deep_search_tab.c) */
+    GtkWidget* debug_page;         /* its Debug tab while another workspace is shown (owned ref, debug_tab.c) */
     GPtrArray* browser_pages;      /* its browser tabs while another workspace is shown (owned refs, browser.c) */
     GPtrArray* launcher_pages;     /* its Applications tabs of the preview notebook while another workspace is shown (owned refs, launcher_tab.c) */
     GPtrArray* canvas_pages;       /* its Canvas tabs of the preview notebook while another workspace is shown (owned refs, canvas_view.c) */
@@ -237,7 +238,8 @@ typedef struct AppData {
     struct CodeIntel* code_intel;   /* language servers (code_intel.c), created on first use */
     struct CodeDiag* code_diag;     /* diagnostics of the files (code_diag.c), created on first use */
     struct DebugSession* debug;     /* the debugger: session and breakpoints (debug_session.c) */
-    struct DebugTab* debug_tab;     /* the Debug tab while open (debug_tab.c) */
+    GtkWidget* debug_page;          /* Debug page of the current workspace (debug_tab.c), or NULL */
+    GtkWidget* debug_session_page;  /* the Debug page the session writes to, maybe of a hidden workspace (not owned) */
     GtkWidget* refs_page;           /* References page of the preview notebook (code_refs.c), or NULL */
     GtkWidget* search_page;         /* Search page (text search results, code_refs.c), or NULL */
     GtkWidget* problems_page;       /* Problems page (LSP diagnostics, code_problems.c), or NULL */

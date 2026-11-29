@@ -64,7 +64,15 @@ the program is (highlighted, an arrow beside it), and the **Debug** tab:
   selected function (`x + 1`, `p->next`, `len(items)`).
 
 The buttons at the top of the tab do what the keys do. Closing the tab
-(its cross, `Ctrl+W` or a middle click on its title) keeps the session.
+(its cross, `Ctrl+W`, a middle click on its title or **Close Tab** in its
+right-click menu) keeps the session.
+
+Each workspace has its own **Debug** tab. The session writes to the tab of
+the workspace it was started from, even while you are in another one;
+starting it from another workspace moves it to that workspace's tab. The
+tab moves like an editor tab: drag it to an editor or terminal pane, or
+use **Move Right / Left / Down / Up** in its right-click menu. Saved
+layouts remember where it is.
 
 Not yet: debugging on a remote machine, conditional breakpoints, a launch
 configuration file, attaching to a running process.

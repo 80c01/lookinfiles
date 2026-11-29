@@ -6,7 +6,10 @@
  * call stack, the variables of the selected frame (a tree whose children
  * are read when unfolded) and the console (the program's output, the
  * adapter's messages, and an expression evaluated on Enter). What the
- * buttons do is given by the session (debug_tab_set_actions()). */
+ * buttons do is given by the session (debug_tab_set_actions()). One tab
+ * per workspace; it moves like an editor tab (drag, tab menu) and saved
+ * layouts place it. The session writes to the tab of the workspace it was
+ * started from, even while another workspace is shown. */
 #include "core/app_types.h"
 
 typedef enum {
@@ -52,7 +55,8 @@ typedef enum {
     DEBUG_OUT_RESULT    /* an evaluation */
 } DebugOutKind;
 
-/* Show the tab (made when missing), in front when front */
+/* Show the tab of the current workspace (made when missing), in front when
+ * front; the session writes to it from then on */
 void debug_tab_show(AppData* app, gboolean front);
 /* The state, and the text after it ("main.c:12, breakpoint") */
 void debug_tab_set_state(AppData* app, DebugState state, const gchar* text);
@@ -69,5 +73,15 @@ gboolean debug_tab_has_focus(AppData* app);
 void debug_tab_close(AppData* app);
 /* Close the tab when it is the one shown (Ctrl+W); FALSE otherwise */
 gboolean debug_tab_close_shown(AppData* app);
+
+/* The tab, opened empty where it goes when closed, not shown nor focused
+ * (saved layouts open it); NULL without a preview */
+GtkWidget* debug_tab_open(AppData* app);
+
+/* Each workspace has its own Debug tab: set aside in ws when ws is hidden,
+ * put back when ws is shown, dropped with ws */
+void debug_tab_workspace_hidden(AppData* app, VirtualLayout* ws);
+void debug_tab_workspace_shown(AppData* app, VirtualLayout* ws);
+void debug_tab_workspace_removed(AppData* app, VirtualLayout* ws);
 
 #endif /* DEBUG_TAB_H */

@@ -15,7 +15,10 @@ described in [architecture.md](architecture.md).
    client (`dap_client`, against `tests/fixtures/fake_dap.py`) are layer 1
    modules with unit tests.
 4. **Everything stays in the window.** The Debug tab is a page of the
-   preview notebook; prompts are `AppDialog`s.
+   preview notebook (one per workspace, `app->debug_page`; the session
+   writes to `app->debug_session_page`, the tab of the workspace it was
+   started from); it moves like an editor tab, layout key `debug`;
+   prompts are `AppDialog`s.
 
 ## Adapters
 

@@ -89,8 +89,21 @@ static GtkNotebook* page_notebook(GtkWidget* page) {
     return (nb != NULL && gtk_notebook_page_num(GTK_NOTEBOOK(nb), page) >= 0) ? GTK_NOTEBOOK(nb) : NULL;
 }
 
+#define TAB_KEY "lookin-debug-tab"
+
+static DebugTab* page_tab(GtkWidget* page) {
+    return page != NULL ? g_object_get_data(G_OBJECT(page), TAB_KEY) : NULL;
+}
+
+/* The Debug tab of the current workspace */
 static DebugTab* tab_of(AppData* app) {
-    return app != NULL ? app->debug_tab : NULL;
+    return app != NULL ? page_tab(app->debug_page) : NULL;
+}
+
+/* The Debug tab the session writes to: the one of the workspace it was
+ * started from, set aside with it while another workspace is shown */
+static DebugTab* session_tab(AppData* app) {
+    return app != NULL ? page_tab(app->debug_session_page) : NULL;
 }
 
 static void ensure_css(void) {
@@ -236,12 +249,30 @@ static void on_label_middle_click(GtkGestureClick* g, gint n, gdouble x, gdouble
 
 static void tab_free(gpointer data) {
     DebugTab* t = data;
-    if (t->app != NULL && t->app->debug_tab == t) t->app->debug_tab = NULL;
+    if (t->app != NULL && t->app->debug_page == t->page) t->app->debug_page = NULL;
+    if (t->app != NULL && t->app->debug_session_page == t->page) t->app->debug_session_page = NULL;
     g_clear_object(&t->label);
     g_clear_object(&t->frame_sel);
     g_clear_object(&t->vars);
     g_free(t);
 }
+
+static void on_menu_close(GtkWidget* child, gpointer data) {
+    (void)child;
+    debug_tab_close(((DebugTab*)data)->app);
+}
+
+/* The tab menu, as for an editor tab: move, close */
+static void on_label_right_click(GtkGestureClick* g, gint n, gdouble x, gdouble y, gpointer data) {
+    (void)n;
+    (void)x;
+    (void)y;
+    gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
+    DebugTab* t = data;
+    editor_page_show_context_menu(t->app, t->page, t->label, on_menu_close, t);
+}
+
+static void tab_set_state(DebugTab* t, DebugState state, const gchar* text);
 
 static GtkWidget* action_button(DebugTab* t, GtkWidget* bar, DebugAction a, const gchar* icon, const gchar* tip) {
     GtkWidget* b = icon_button_new(icon, tip);
@@ -257,6 +288,16 @@ static void ensure_tags(GtkTextBuffer* buf) {
     text_tag_create(buf, "debug-error", "foreground", "@error", NULL);
     text_tag_create(buf, "debug-info", "foreground", "@fg_subtle", NULL);
     text_tag_create(buf, "debug-result", "foreground", "@accent_text", NULL);
+}
+
+/* Put the page at the end of the preview notebook; it moves from there like
+ * an editor tab */
+static void insert_page(AppData* app, DebugTab* t) {
+    GtkNotebook* nb = GTK_NOTEBOOK(app->notebook);
+    gtk_notebook_append_page(nb, t->page, t->label);
+    gtk_notebook_set_tab_reorderable(nb, t->page, TRUE);
+    gtk_notebook_set_tab_detachable(nb, t->page, TRUE);
+    app->debug_page = t->page;
 }
 
 static DebugTab* ensure_tab(AppData* app) {
@@ -351,25 +392,33 @@ static DebugTab* ensure_tab(AppData* app) {
     gtk_box_append(GTK_BOX(page), paned);
 
     t->page = page;
-    g_object_set_data_full(G_OBJECT(page), "lookin-debug-tab", t, tab_free);
+    g_object_set_data_full(G_OBJECT(page), TAB_KEY, t, tab_free);
     t->label = g_object_ref_sink(icon_label_new("media-playback-start", _("Debug")));
     GtkGesture* mclick = gtk_gesture_click_new();
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(mclick), GDK_BUTTON_MIDDLE);
     g_signal_connect(mclick, "released", G_CALLBACK(on_label_middle_click), t);
     gtk_widget_add_controller(t->label, GTK_EVENT_CONTROLLER(mclick));
+    GtkGesture* rclick = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(rclick), GDK_BUTTON_SECONDARY);
+    g_signal_connect(rclick, "pressed", G_CALLBACK(on_label_right_click), t);
+    gtk_widget_add_controller(t->label, GTK_EVENT_CONTROLLER(rclick));
     editor_page_set_movable(page); /* tab drops move it to an editor pane or a terminal pane */
-    GtkNotebook* nb = GTK_NOTEBOOK(app->notebook);
-    gtk_notebook_append_page(nb, page, t->label);
-    gtk_notebook_set_tab_reorderable(nb, page, TRUE);
-    gtk_notebook_set_tab_detachable(nb, page, TRUE);
-    app->debug_tab = t;
-    debug_tab_set_state(app, DEBUG_STATE_IDLE, NULL);
+    editor_page_set_layout_key(page, "debug");
+    insert_page(app, t);
+    tab_set_state(t, DEBUG_STATE_IDLE, NULL);
     return t;
 }
 
 void debug_tab_show(AppData* app, gboolean front) {
     DebugTab* t = ensure_tab(app);
-    if (t == NULL || !front) return;
+    if (t == NULL) return;
+    DebugTab* old = session_tab(app);
+    if (old != t) {
+        /* The session moves to this workspace's tab: the other one rests */
+        if (old != NULL) tab_set_state(old, DEBUG_STATE_IDLE, NULL);
+        app->debug_session_page = t->page;
+    }
+    if (!front) return;
     GtkNotebook* nb = page_notebook(t->page);
     if (nb == NULL) return;
     gint n = gtk_notebook_page_num(nb, t->page);
@@ -385,8 +434,11 @@ void debug_tab_show(AppData* app, gboolean front) {
 }
 
 void debug_tab_set_state(AppData* app, DebugState state, const gchar* text) {
-    DebugTab* t = tab_of(app);
-    if (t == NULL) return;
+    DebugTab* t = session_tab(app);
+    if (t != NULL) tab_set_state(t, state, text);
+}
+
+static void tab_set_state(DebugTab* t, DebugState state, const gchar* text) {
     const gchar* word = state == DEBUG_STATE_STARTING  ? _("Starting…")
                       : state == DEBUG_STATE_RUNNING   ? _("Running")
                       : state == DEBUG_STATE_STOPPED   ? _("Paused")
@@ -408,7 +460,7 @@ void debug_tab_set_state(AppData* app, DebugState state, const gchar* text) {
 }
 
 void debug_tab_clear(AppData* app) {
-    DebugTab* t = tab_of(app);
+    DebugTab* t = session_tab(app);
     if (t == NULL) return;
     gtk_text_buffer_set_text(t->console, "", 0);
     debug_tab_set_frames(app, NULL, 0);
@@ -416,7 +468,7 @@ void debug_tab_clear(AppData* app) {
 }
 
 void debug_tab_append(AppData* app, const gchar* text, DebugOutKind kind) {
-    DebugTab* t = tab_of(app);
+    DebugTab* t = session_tab(app);
     if (t == NULL || text == NULL) return;
     gchar* valid = g_utf8_make_valid(text, -1);
     GtkTextIter end;
@@ -441,7 +493,7 @@ void debug_tab_append(AppData* app, const gchar* text, DebugOutKind kind) {
 }
 
 void debug_tab_set_frames(AppData* app, const gchar* const* frames, guint selected) {
-    DebugTab* t = tab_of(app);
+    DebugTab* t = session_tab(app);
     if (t == NULL) return;
     t->selecting = TRUE;
     gtk_string_list_splice(t->frames, 0, g_list_model_get_n_items(G_LIST_MODEL(t->frames)), frames);
@@ -450,7 +502,7 @@ void debug_tab_set_frames(AppData* app, const gchar* const* frames, guint select
 }
 
 void debug_tab_set_scopes(AppData* app, GListStore* scopes) {
-    DebugTab* t = tab_of(app);
+    DebugTab* t = session_tab(app);
     if (t == NULL) {
         if (scopes != NULL) g_object_unref(scopes);
         return;
@@ -504,4 +556,61 @@ gboolean debug_tab_close_shown(AppData* app) {
     if (n < 0 || gtk_notebook_get_current_page(nb) != n || !gtk_widget_get_mapped(t->page)) return FALSE;
     debug_tab_close(app);
     return TRUE;
+}
+
+GtkWidget* debug_tab_open(AppData* app) {
+    DebugTab* t = ensure_tab(app);
+    return t != NULL ? t->page : NULL;
+}
+
+/* The page of the workspace left, an owned ref (or NULL): taken out of the
+ * preview notebook with its tab; in the editor panel or a terminal pane, it
+ * already left with them (editor_detach_tabs()) */
+static GtkWidget* detach_page(AppData* app) {
+    GtkWidget* page = app->debug_page;
+    if (page_tab(page) == NULL || app->notebook == NULL) return NULL;
+    GtkRoot* root = gtk_widget_get_root(page);
+    GtkWidget* focus = root != NULL ? gtk_root_get_focus(root) : NULL;
+    if (focus != NULL && gtk_widget_is_ancestor(focus, page)) gtk_root_set_focus(root, NULL);
+    g_object_ref(page);
+    app->debug_page = NULL;
+    GtkNotebook* nb = page_notebook(page);
+    if (nb != NULL && GTK_WIDGET(nb) == app->notebook) gtk_notebook_remove_page(nb, gtk_notebook_page_num(nb, page));
+    return page;
+}
+
+void debug_tab_workspace_hidden(AppData* app, VirtualLayout* ws) {
+    if (app == NULL || ws == NULL) return;
+    GtkWidget* page = detach_page(app);
+    if (page == NULL) return;
+    if (ws->debug_page != NULL) g_object_unref(ws->debug_page);
+    ws->debug_page = page;
+}
+
+void debug_tab_workspace_shown(AppData* app, VirtualLayout* ws) {
+    if (app == NULL || ws == NULL || ws->debug_page == NULL) return;
+    GtkWidget* page = ws->debug_page;
+    ws->debug_page = NULL;
+    DebugTab* t = page_tab(page);
+    if (t != NULL && app->notebook != NULL && app->debug_page == NULL) {
+        if (page_notebook(page) != NULL) {
+            app->debug_page = page; /* back with the editor panel or the terminal panes */
+        } else {
+            insert_page(app, t);
+        }
+    }
+    g_object_unref(page);
+}
+
+void debug_tab_workspace_removed(AppData* app, VirtualLayout* ws) {
+    if (app == NULL || ws == NULL) return;
+    if (app->current_ws >= 0 && app->current_ws < app->num_workspaces && ws == &app->workspaces[app->current_ws]) {
+        GtkWidget* page = detach_page(app);
+        if (page != NULL) {
+            GtkNotebook* nb = page_notebook(page);
+            if (nb != NULL) editor_remove_page(app, page); /* still in the editor panel shown */
+            g_object_unref(page);
+        }
+    }
+    g_clear_object(&ws->debug_page);
 }
