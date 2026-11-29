@@ -30,6 +30,7 @@ The directories group modules by feature, not by layer:
 | `org/` | Org-mode documents |
 | `notes/` | notes and notebooks |
 | `canvas/` | Canvas notes |
+| `debug/` | the debugger: Debug Adapter Protocol, sessions, breakpoints, the Debug tab |
 | `games/` | games mode |
 | `jupyter/` | Jupyter notebooks edited cell by cell: the notebook model and its tab |
 | `latex/` | LaTeX documents: log messages, main document, SyncTeX, their PDF in the preview (compiled by the tasks) |
@@ -1792,6 +1793,14 @@ Layers, from bottom to top
   editor tab.
 - `code_complete` — non-focus-stealing completion `GtkPopover` anchored at
   the cursor (LSP `textDocument/completion` with buffer-identifier fallback).
+- `dap_protocol` (layer 1, `debug/`) — the Debug Adapter Protocol: requests,
+  arguments (initialize, setBreakpoints, stackTrace, scopes, variables,
+  evaluate...), and the bodies of the responses and events (threads, frames,
+  scopes, variables, stopped, output, exited); the LSP framing. Unit-tested.
+- `dap_client` (layer 1, `debug/`) — one debug adapter process: requests by
+  seq with their answers, events, standard error as text, reverse requests
+  refused; unit-tested with `tests/fixtures/fake_dap.py`
+  ([debugger.md](debugger.md)).
 - `line_comment` (layer 1) — the comment of a file's language (line or
   block) and the toggle of a block of lines (comment at the smallest
   indentation, uncomment when all are commented). Unit-tested.

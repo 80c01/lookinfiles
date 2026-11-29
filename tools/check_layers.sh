@@ -293,6 +293,8 @@ text_tags:fonts,palette
 lsp_protocol:code_symbol,json_view
 lsp_edit:lsp_protocol,code_symbol
 lsp_actions:lsp_protocol,json_view
+dap_protocol:lsp_protocol,json_view
+dap_client:dap_protocol,lsp_protocol
 code_lint:file_types,lsp_protocol,preview_doc,json_view,toml_view,yaml_view,xml_view
 lsp_client:lsp_protocol
 lsp_config:code_symbol
@@ -450,6 +452,7 @@ canvas:core,editor,explorer,theme,widgets
 clock:core,theme
 chrome:canvas,clock,code,core,diskuse,editor,explorer,games,git,jupyter,latex,markup,media,notes,preview,search,sysmon,tasks,terminal,theme,widgets,workspace
 code:core,editor,formats,git,markup,preview,theme,widgets
+debug:code,core,editor,explorer,formats,preview,theme,widgets
 core:explorer,git,notes,terminal
 diskuse:core,explorer,git,theme,widgets
 editor:canvas,code,core,explorer,games,git,latex,org,preview,search,terminal,theme,vim,widgets,workspace

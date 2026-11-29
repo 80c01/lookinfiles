@@ -19,6 +19,8 @@ More detail, read when the task touches it:
 - [docs/previews.md](docs/previews.md): preview rules, which tab is in
   front on a selection, coverage, adding a format.
 - [docs/code-nav.md](docs/code-nav.md): code navigation (backends, keys).
+- [docs/debugger.md](docs/debugger.md): the debugger (Debug Adapter
+  Protocol: adapters, session, modules).
 - [docs/keyboard.md](docs/keyboard.md): every shortcut (kept in sync with
   `help.c`).
 - [docs/configuration.md](docs/configuration.md): config files, language
