@@ -1,6 +1,7 @@
 /* Unit tests for src/code/lsp_client.c against tests/fixtures/fake_lsp.py (a
  * minimal language server in Python; skipped without python3). */
 #include "code/lsp_client.h"
+#include "formats/json_view.h"
 
 #include <string.h>
 
@@ -125,6 +126,26 @@ static gchar** server_argv(const gchar* extra) {
     return argv;
 }
 
+static gchar* on_server_request(LspClient* client, const LspMessage* msg, gpointer data) {
+    (void)client;
+    Ctx* ctx = data;
+    if (g_strcmp0(msg->method, "workspace/applyEdit") != 0) return NULL;
+    ctx->destroyed += 100; /* seen */
+    return g_strdup("{\"applied\":true}");
+}
+
+static void on_executed(LspClient* client, const LspMessage* msg, gpointer data) {
+    (void)client;
+    Ctx* ctx = data;
+    if (msg == NULL) {
+        ctx->failures++;
+        return;
+    }
+    g_free(ctx->last);
+    ctx->last = json_value_dup_string(msg->result);
+    ctx->answers++;
+}
+
 static void test_requests(void) {
     gchar** argv = server_argv(NULL);
     if (argv == NULL) {
@@ -193,19 +214,27 @@ static void test_requests(void) {
     g_assert_cmpstr(ctx.last, ==, "bar");
     g_free(ren_p);
 
+    /* A server request answered by the request function */
+    lsp_client_set_request_func(c, on_server_request, &ctx);
+    lsp_client_request(c, "workspace/executeCommand", "{\"command\":\"x\"}", on_executed, &ctx, NULL);
+    WAIT_FOR(ctx.answers == 7);
+    g_assert_cmpstr(ctx.last, ==, "applied");
+    g_assert_cmpint(ctx.destroyed, ==, 101);
+    ctx.destroyed -= 100;
+
     /* A cancelled request is never answered; an unknown method fails */
     id = lsp_client_request(c, "textDocument/definition", params, on_definition, &ctx, count_destroy);
     lsp_client_cancel(c, id);
     g_assert_cmpint(ctx.destroyed, ==, 2);
     lsp_client_request(c, "textDocument/unknown", params, on_definition, &ctx, NULL);
     WAIT_FOR(ctx.failures == 1);
-    g_assert_cmpint(ctx.answers, ==, 6);
+    g_assert_cmpint(ctx.answers, ==, 7);
 
     /* Freed with a request pending: dropped, destroy called */
     lsp_client_request(c, "textDocument/definition", params, on_definition, &ctx, count_destroy);
     lsp_client_free(c);
     g_assert_cmpint(ctx.destroyed, ==, 3);
-    g_assert_cmpint(ctx.answers, ==, 6);
+    g_assert_cmpint(ctx.answers, ==, 7);
     /* Let the exit / reaping run */
     for (gint i = 0; i < 50; i++) g_main_context_iteration(NULL, FALSE);
     g_free(hover);

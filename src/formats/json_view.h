@@ -91,5 +91,8 @@ gchar* json_value_dup_string(const JsonValue* value);
 gchar* json_value_dup_text(const JsonValue* value);
 /* Number value (0 if not a number) */
 gdouble json_value_get_number(const JsonValue* value);
+/* The value written back as compact JSON (keys and strings double-quoted,
+ * NaN and Infinity as null), "null" for NULL. Caller frees. */
+gchar* json_value_to_json(const JsonValue* value);
 
 #endif /* JSON_VIEW_H */

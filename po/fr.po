@@ -2420,11 +2420,11 @@ msgstr ""
 
 #: src/chrome/help.c:328
 msgid ""
-"Execute command (e.g. flymake-show-buffer-diagnostics, lsp-rename, revert-"
-"buffer, auto-revert-mode)"
+"Execute command (e.g. flymake-show-buffer-diagnostics, lsp-rename, lsp-"
+"format-buffer, lsp-execute-code-action, revert-buffer, auto-revert-mode)"
 msgstr ""
 "Exécuter une commande (ex. flymake-show-buffer-diagnostics, lsp-rename, "
-"revert-buffer, auto-revert-mode)"
+"lsp-format-buffer, lsp-execute-code-action, revert-buffer, auto-revert-mode)"
 
 #: src/chrome/help.c:329
 msgid ""
@@ -15263,3 +15263,59 @@ msgstr "Écrivez un message de commit"
 
 msgid "git failed"
 msgstr "git a échoué"
+
+# Code: formatting and code actions
+msgid "Format the selection, else the file / the selection (LSP)"
+msgstr "Formater la sélection, sinon le fichier / la sélection (LSP)"
+
+msgid "Code actions at the cursor: quick fixes, refactorings (LSP; Enter or 1-9 applies one)"
+msgstr "Actions de code au curseur : corrections rapides, refactorisations (LSP ; Entrée ou 1-9 en applique une)"
+
+msgid "Code files: format the file / code actions at the cursor: quick fixes, refactorings (LSP)"
+msgstr "Fichiers de code : formater le fichier / actions de code au curseur : corrections rapides, refactorisations (LSP)"
+
+msgid "The language server could not format the file"
+msgstr "Le serveur de langage n’a pas pu formater le fichier"
+
+msgid "The selection is formatted already"
+msgstr "La sélection est déjà formatée"
+
+msgid "The file is formatted already"
+msgstr "Le fichier est déjà formaté"
+
+msgid "Formatted: %u change"
+msgid_plural "Formatted: %u changes"
+msgstr[0] "Formaté : %u modification"
+msgstr[1] "Formaté : %u modifications"
+
+msgid "The language server formats whole files only"
+msgstr "Le serveur de langage ne formate que des fichiers entiers"
+
+msgid "Formatting requires a running language server that formats this file"
+msgstr "Le formatage demande un serveur de langage lancé qui formate ce fichier"
+
+msgid "%u file could not be changed"
+msgid_plural "%u files could not be changed"
+msgstr[0] "%u fichier n’a pas pu être modifié"
+msgstr[1] "%u fichiers n’ont pas pu être modifiés"
+
+msgid "Applied: %s"
+msgstr "Appliqué : %s"
+
+msgid "The language server does not run the commands of its actions"
+msgstr "Le serveur de langage n’exécute pas les commandes de ses actions"
+
+msgid "The language server gave no change for this action"
+msgstr "Le serveur de langage n’a donné aucune modification pour cette action"
+
+msgid "Not available: %s"
+msgstr "Indisponible : %s"
+
+msgid "This action is not available here"
+msgstr "Cette action n’est pas disponible ici"
+
+msgid "No code actions here"
+msgstr "Aucune action de code ici"
+
+msgid "Code actions require a running language server"
+msgstr "Les actions de code demandent un serveur de langage lancé"

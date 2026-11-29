@@ -1793,8 +1793,21 @@ Layers, from bottom to top
 - `code_complete` — non-focus-stealing completion `GtkPopover` anchored at
   the cursor (LSP `textDocument/completion` with buffer-identifier fallback).
 - `code_rename` — multi-file LSP symbol rename (`prepareRename` + `rename`),
-  applying edits to open buffers in one undo action and atomically to closed
-  files in a worker.
+  its edits applied by `code_edits`.
+- `code_edits` — the edits of language servers: `code_edits_apply_buffer()`
+  changes an open buffer in one undo action (the last edit first),
+  `code_edits_apply()` a workspace edit, its open files at once and the
+  others rewritten atomically in a worker (`vfs`: remote files too).
+- `lsp_actions` (layer 1) — the messages of formatting and code actions:
+  parameters, text edits, code actions (preferred, quick fixes, others,
+  disabled), the edit of `workspace/applyEdit`. Unit-tested.
+- `code_actions` — formatting (the selection when the server formats
+  ranges, else the file; indentation from the file: tabs or spaces) and the
+  code actions popover at the cursor (parented to the tab container, `1`–`9`
+  apply), through `code_intel_format()`, `code_intel_code_actions()`,
+  `code_intel_resolve_action()` and `code_intel_execute_command()`; the
+  `workspace/applyEdit` a server sends back is applied by `code_intel`
+  (`lsp_client_set_request_func()`).
 - `editor_tagbar` — the tagbar of an editor tab: an `outline_pane` beside
   the view, fed by `code_outline` after a pause in the edits, following the
   cursor and jumping through `code_nav`.

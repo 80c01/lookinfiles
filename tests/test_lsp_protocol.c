@@ -114,6 +114,8 @@ static void test_capabilities(void) {
     LspMessage* m = parse("{\"id\":1,\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-8\","
                           "\"definitionProvider\":true,\"declarationProvider\":false,\"hoverProvider\":{},"
                           "\"referencesProvider\":true,\"documentSymbolProvider\":true,"
+                          "\"documentFormattingProvider\":true,\"documentRangeFormattingProvider\":false,"
+                          "\"codeActionProvider\":{\"resolveProvider\":true},\"executeCommandProvider\":{\"commands\":[]},"
                           "\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"],\"retriggerCharacters\":[\",\",\")\"]}},"
                           "\"serverInfo\":{\"name\":\"clangd\",\"version\":\"19\"}}}");
     LspCapabilities* c = lsp_parse_capabilities(m->result);
@@ -124,6 +126,11 @@ static void test_capabilities(void) {
     g_assert_true(c->references);
     g_assert_true(c->signature_help);
     g_assert_false(c->workspace_symbol);
+    g_assert_true(c->formatting);
+    g_assert_false(c->range_formatting);
+    g_assert_true(c->code_action);
+    g_assert_true(c->code_action_resolve);
+    g_assert_true(c->execute_command);
     g_assert_cmpstr(c->signature_triggers, ==, "(,)");
     g_assert_cmpstr(c->server_name, ==, "clangd");
     lsp_capabilities_free(c);

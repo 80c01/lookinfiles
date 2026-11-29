@@ -94,6 +94,11 @@ typedef struct {
     gboolean completion;
     gboolean rename;
     gboolean prepare_rename;
+    gboolean formatting;          /* textDocument/formatting */
+    gboolean range_formatting;    /* textDocument/rangeFormatting */
+    gboolean code_action;         /* textDocument/codeAction */
+    gboolean code_action_resolve; /* codeAction/resolve */
+    gboolean execute_command;     /* workspace/executeCommand */
     gchar* signature_triggers;    /* trigger characters, e.g. "(," */
     gchar* completion_triggers;   /* trigger characters, e.g. ".>:" */
     gchar* server_name;           /* serverInfo.name, or NULL */

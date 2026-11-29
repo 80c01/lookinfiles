@@ -20,6 +20,8 @@ dans les trois modes.
 | Diagnostic suivant / précédent | `F8` / `Shift+F8` | `M-g n` / `M-g p` | `]d` / `[d` |
 | Autocomplétion | `Ctrl+Space` (et auto) | `C-M-i`, `M-/` (et auto) | `Ctrl+Space` (Insertion) |
 | Renommer le symbole (LSP) | `Shift+F2`, `Ctrl+K Ctrl+R` | `M-x lsp-rename` | `:Rename` |
+| Formater la sélection, sinon le fichier (LSP) | `Shift+Alt+F` | `M-x lsp-format-buffer` | `:Format` |
+| Actions de code : corrections rapides, refactorisations (LSP) | `Ctrl+.` | `M-x lsp-execute-code-action` | `:CodeAction` |
 | Barre de symboles (à côté du texte) | `Ctrl+K Ctrl+O` | `M-x imenu-list` | `:TagbarToggle` |
 
 - Redemander la définition sur une définition passe au candidat suivant ;
@@ -30,6 +32,15 @@ dans les trois modes.
   Emacs, `Ctrl+Alt+-` en Notepad), depuis la liste ou depuis la référence
   ouverte, ramène là où la recherche a commencé.
 - Les autres utilisations du nom sous le curseur sont surlignées.
+- Le formatage passe par le formateur du serveur de langage (clang-format
+  derrière clangd, black ou autopep8 derrière pylsp, rustfmt, gofmt...),
+  avec des tabulations ou des espaces selon l’indentation du fichier ; il
+  s’annule en une fois.
+- Les actions de code sont celles du serveur pour le curseur, ou la
+  sélection, et les diagnostics qui s’y trouvent : d’abord les corrections
+  rapides d’une erreur (celle que le serveur préfère en gras), puis les
+  refactorisations. `Entrée`, un clic ou le numéro à côté de l’une
+  l’applique aux onglets ouverts et aux fichiers.
 - `Ctrl+clic` marche aussi dans l’aperçu d’un fichier source.
 - Les symboles du projet se cherchent aussi depuis l’explorateur :
   `Ctrl+Alt+O` (`M-g s` en mode Emacs) cherche dans le projet du dossier

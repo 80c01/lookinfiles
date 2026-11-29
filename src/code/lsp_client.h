@@ -5,7 +5,8 @@
  * GSubprocess, spoken to over stdin / stdout with lsp_protocol messages,
  * asynchronously on the thread-default main context (the UI thread). The
  * client sends "initialize" at once and queues everything else until the
- * server answers. Requests the server sends are answered with null.
+ * server answers. Requests the server sends are answered by the request
+ * function (lsp_client_set_request_func()), else with null.
  * Documents are synchronized with full text. No widgets, unit-tested with
  * a fake server.
  *
@@ -31,6 +32,9 @@ typedef void (*LspStateFunc)(LspClient* client, LspClientState state, gpointer d
 
 /* A notification from the server (diagnostics, logs...) */
 typedef void (*LspNotifyFunc)(LspClient* client, const LspMessage* msg, gpointer data);
+/* A request from the server (workspace/applyEdit...): the result to answer
+ * (JSON, freed by the client), or NULL for null */
+typedef gchar* (*LspRequestFunc)(LspClient* client, const LspMessage* msg, gpointer data);
 
 /* Start argv (argv[0] looked up in PATH) for the project at root. NULL
  * with error when the program cannot be started. */
@@ -47,6 +51,8 @@ void lsp_client_free(LspClient* client);
 
 /* Receive the server's notifications */
 void lsp_client_set_notify_func(LspClient* client, LspNotifyFunc func, gpointer data);
+/* Answer the server's requests (other than workspace/configuration) */
+void lsp_client_set_request_func(LspClient* client, LspRequestFunc func, gpointer data);
 
 LspClientState lsp_client_get_state(LspClient* client);
 /* Capabilities of the server once ready, else NULL */

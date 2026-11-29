@@ -10,6 +10,7 @@
 #include "code/code_problems.h"
 #include "code/code_symbols.h"
 #include "code/code_workspace_symbols.h"
+#include "code/code_actions.h"
 #include "code/code_rename.h"
 #include "editor/editor_tagbar.h"
 #include "editor/editor_watch.h"
@@ -311,7 +312,7 @@ void emacs_close_minibuffer(EditorTab* tab) {
 static const gchar* MX_COMMANDS[] = {
     "auto-revert-mode", "display-line-numbers-mode", "dunnet", "fill-paragraph",
     "flymake-show-buffer-diagnostics", "goto-line",
-    "imenu-list", "lsp-rename", "notepad-mode", "org-mode", "query-replace", "redo", "revert-buffer",
+    "imenu-list", "lsp-execute-code-action", "lsp-format-buffer", "lsp-format-region", "lsp-rename", "notepad-mode", "org-mode", "query-replace", "redo", "revert-buffer",
     "save-buffer", "set-justification-center", "set-justification-full",
     "set-justification-left", "set-justification-right", "text-mode",
     "toggle-truncate-lines", "undo", "vim-mode", "visual-line-mode",
@@ -515,6 +516,12 @@ static void on_emacs_mb_entry_activate(GtkEntry* entry, gpointer user_data) {
             } else if (g_strcmp0(cmd, "lsp-rename") == 0) {
                 emacs_close_minibuffer(tab);
                 code_rename_start(tab->app, tab, editor_mode_message);
+            } else if (g_strcmp0(cmd, "lsp-format-buffer") == 0 || g_strcmp0(cmd, "lsp-format-region") == 0) {
+                emacs_close_minibuffer(tab);
+                code_actions_format(tab->app, tab, cmd[11] == 'b', editor_mode_message);
+            } else if (g_strcmp0(cmd, "lsp-execute-code-action") == 0) {
+                emacs_close_minibuffer(tab);
+                code_actions_show(tab->app, tab, editor_mode_message);
             } else if (strstr(cmd, "goto-line")) {
                 emacs_open_minibuffer(tab, EMACS_MINI_GOTO_LINE, "Goto line: ", "");
             } else if (strstr(cmd, "query-replace")) {

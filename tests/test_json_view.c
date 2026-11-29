@@ -305,6 +305,21 @@ static void test_tree(void) {
     g_error_free(error);
 }
 
+static void test_value_to_json(void) {
+    const gchar* text = "{ \"a\": [1, 2.5e3, true, null], 'b': 'it\\'s', c: {\"d\": \"x\\ny\"}, \"e\": NaN }";
+    g_autoptr(JsonValue) root = json_value_parse(text, strlen(text), NULL);
+    g_assert_nonnull(root);
+    gchar* out = json_value_to_json(root);
+    g_assert_cmpstr(out, ==, "{\"a\":[1,2.5e3,true,null],\"b\":\"it's\",\"c\":{\"d\":\"x\\ny\"},\"e\":null}");
+    g_free(out);
+    out = json_value_to_json(json_value_get(root, "c"));
+    g_assert_cmpstr(out, ==, "{\"d\":\"x\\ny\"}");
+    g_free(out);
+    out = json_value_to_json(NULL);
+    g_assert_cmpstr(out, ==, "null");
+    g_free(out);
+}
+
 int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/json_view/pretty", test_pretty);
@@ -320,5 +335,6 @@ int main(int argc, char** argv) {
     g_test_add_func("/json_view/auto_level", test_auto_level);
     g_test_add_func("/json_view/cut", test_cut);
     g_test_add_func("/json_view/tree", test_tree);
+    g_test_add_func("/json_view/value_to_json", test_value_to_json);
     return g_test_run();
 }

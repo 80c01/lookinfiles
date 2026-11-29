@@ -15,6 +15,7 @@
 #include "code/code_problems.h"
 #include "code/code_symbols.h"
 #include "code/code_workspace_symbols.h"
+#include "code/code_actions.h"
 #include "code/code_rename.h"
 #include "editor/editor_tagbar.h"
 #include "editor/editor_watch.h"
@@ -436,6 +437,14 @@ static gboolean on_ex_command(gpointer data, const gchar* name, gboolean bang, c
     }
     if (strcmp(name, "Rename") == 0) {
         code_rename_start(app, tab, editor_mode_message);
+        return TRUE;
+    }
+    if (strcmp(name, "Format") == 0) {
+        code_actions_format(app, tab, TRUE, editor_mode_message);
+        return TRUE;
+    }
+    if (strcmp(name, "CodeAction") == 0) {
+        code_actions_show(app, tab, editor_mode_message);
         return TRUE;
     }
     if (strcmp(name, "Env") == 0) return editor_latex_env_command(tab, args, error);

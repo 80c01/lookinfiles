@@ -2,6 +2,8 @@
 #include "code/code_intel.h"
 #include "core/vfs.h"
 #include "code/code_diag.h"
+#include "code/code_edits.h"
+#include "code/lsp_actions.h"
 #include "code/code_lint.h"
 #include "core/app_events.h"
 #include "core/app_paths.h"
@@ -40,6 +42,7 @@ typedef struct CodeIntel {
 } CodeIntel;
 
 static void on_server_notify(LspClient* client, const LspMessage* msg, gpointer data);
+static gchar* on_server_request(LspClient* client, const LspMessage* msg, gpointer data);
 
 typedef enum {
     REQ_LOCATIONS,
@@ -48,7 +51,11 @@ typedef enum {
     REQ_SYMBOLS,
     REQ_COMPLETION,
     REQ_PREPARE_RENAME,
-    REQ_RENAME
+    REQ_RENAME,
+    REQ_TEXT_EDITS,
+    REQ_CODE_ACTIONS,
+    REQ_CODE_ACTION,
+    REQ_NONE
 } RequestKind;
 
 typedef struct {
@@ -229,6 +236,7 @@ static Server* server_for(AppData* app, EditorTab* tab, gboolean start) {
         LspClient* client = vfs_is_remote(root) ? start_remote(ci, argv, root, app)
                                                 : lsp_client_new(argv, root, on_server_state, app, NULL);
         lsp_client_set_notify_func(client, on_server_notify, app);
+        lsp_client_set_request_func(client, on_server_request, app);
         s = g_new0(Server, 1);
         s->client = client;
         gchar** words = vfs_is_remote(root) ? g_strsplit(argv[0], " ", 2) : NULL; /* a remote command line */
@@ -401,6 +409,25 @@ static void on_answer(LspClient* client, const LspMessage* msg, gpointer data) {
             lsp_workspace_edit_free(edit);
             break;
         }
+        case REQ_TEXT_EDITS: {
+            GPtrArray* edits = msg != NULL ? lsp_parse_text_edits(result) : NULL;
+            ((CodeIntelEditsFunc)r->func)(app, r->tab, msg != NULL, edits, utf8, r->data);
+            if (edits != NULL) g_ptr_array_unref(edits);
+            break;
+        }
+        case REQ_CODE_ACTIONS: {
+            GPtrArray* actions = msg != NULL ? lsp_parse_code_actions(result) : NULL;
+            ((CodeIntelActionsFunc)r->func)(app, r->tab, actions, utf8, r->data);
+            if (actions != NULL) g_ptr_array_unref(actions);
+            break;
+        }
+        case REQ_CODE_ACTION: {
+            LspCodeAction* action = msg != NULL ? lsp_parse_code_action(result) : NULL;
+            ((CodeIntelActionFunc)r->func)(app, r->tab, action, utf8, r->data);
+            lsp_code_action_free(action);
+            break;
+        }
+        case REQ_NONE: break;
     }
 }
 
@@ -415,7 +442,12 @@ typedef enum {
     CAP_WORKSPACE_SYMBOLS,
     CAP_COMPLETION,
     CAP_RENAME,
-    CAP_PREPARE_RENAME
+    CAP_PREPARE_RENAME,
+    CAP_FORMATTING,
+    CAP_RANGE_FORMATTING,
+    CAP_CODE_ACTION,
+    CAP_CODE_ACTION_RESOLVE,
+    CAP_EXECUTE_COMMAND
 } Capability;
 
 static gboolean has_capability(Server* s, Capability cap) {
@@ -433,6 +465,11 @@ static gboolean has_capability(Server* s, Capability cap) {
         case CAP_COMPLETION: return c->completion;
         case CAP_RENAME: return c->rename;
         case CAP_PREPARE_RENAME: return c->prepare_rename;
+        case CAP_FORMATTING: return c->formatting;
+        case CAP_RANGE_FORMATTING: return c->range_formatting;
+        case CAP_CODE_ACTION: return c->code_action;
+        case CAP_CODE_ACTION_RESOLVE: return c->code_action_resolve;
+        case CAP_EXECUTE_COMMAND: return c->execute_command;
     }
     return FALSE;
 }
@@ -591,6 +628,117 @@ gboolean code_intel_rename(AppData* app, EditorTab* tab, gint line, gint index, 
     gint64 id = lsp_client_request(s->client, "textDocument/rename", params, on_answer, r, g_free);
     g_free(params);
     return id > 0;
+}
+
+/* --- Formatting and code actions --- */
+
+/* A ready server of tab with cap (never one still starting: these are
+ * asked for by a key, an answer much later would surprise) */
+static Server* ready_server(AppData* app, EditorTab* tab, Capability cap) {
+    if (app == NULL || tab == NULL || tab->path == NULL || tab->buffer == NULL) return NULL;
+    Server* s = server_for(app, tab, FALSE);
+    if (s == NULL || lsp_client_get_state(s->client) != LSP_CLIENT_READY || !has_capability(s, cap)) return NULL;
+    return s;
+}
+
+static gint64 send_request(AppData* app, EditorTab* tab, Server* s, const gchar* method, gchar* params,
+                           RequestKind kind, gpointer func, gpointer data) {
+    sync_documents(app, s, tab);
+    Request* r = g_new0(Request, 1);
+    r->app = app;
+    r->tab = tab;
+    r->kind = kind;
+    r->func = func;
+    r->data = data;
+    gint64 id = lsp_client_request(s->client, method, params, on_answer, r, g_free);
+    g_free(params);
+    return id;
+}
+
+/* The server column of a byte index in line of path */
+static gint server_column(AppData* app, Server* s, const gchar* path, gint line, gint index) {
+    gchar* text = line_text(app, path, line);
+    gint column = lsp_byte_to_column(text, -1, index, utf8_positions(s->client));
+    g_free(text);
+    return column;
+}
+
+gboolean code_intel_supports(AppData* app, EditorTab* tab, CodeIntelFeature feature) {
+    Capability cap = feature == CODE_INTEL_FORMAT         ? CAP_FORMATTING
+                   : feature == CODE_INTEL_FORMAT_RANGE   ? CAP_RANGE_FORMATTING
+                                                          : CAP_CODE_ACTION;
+    return ready_server(app, tab, cap) != NULL;
+}
+
+gboolean code_intel_format(AppData* app, EditorTab* tab, gint start_line, gint start_index, gint end_line,
+                           gint end_index, gint tab_size, gboolean insert_spaces, CodeIntelEditsFunc func,
+                           gpointer data) {
+    gboolean range = start_line >= 0;
+    Server* s = ready_server(app, tab, range ? CAP_RANGE_FORMATTING : CAP_FORMATTING);
+    if (s == NULL) return FALSE;
+    gchar* path = g_canonicalize_filename(tab->path, NULL);
+    gchar* params = range ? lsp_params_range_formatting(path, start_line, server_column(app, s, path, start_line, start_index),
+                                                        end_line, server_column(app, s, path, end_line, end_index),
+                                                        tab_size, insert_spaces)
+                          : lsp_params_formatting(path, tab_size, insert_spaces);
+    g_free(path);
+    return send_request(app, tab, s, range ? "textDocument/rangeFormatting" : "textDocument/formatting", params,
+                        REQ_TEXT_EDITS, (gpointer)func, data) > 0;
+}
+
+gboolean code_intel_code_actions(AppData* app, EditorTab* tab, gint start_line, gint start_index, gint end_line,
+                                 gint end_index, CodeIntelActionsFunc func, gpointer data) {
+    Server* s = ready_server(app, tab, CAP_CODE_ACTION);
+    if (s == NULL) return FALSE;
+    gchar* path = g_canonicalize_filename(tab->path, NULL);
+    /* The diagnostics the range touches, in the server's columns */
+    GPtrArray* diags = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_diagnostic_free);
+    GPtrArray* known = code_diag_file(app, path);
+    for (guint i = 0; known != NULL && i < known->len; i++) {
+        const LspDiagnostic* d = g_ptr_array_index(known, i);
+        gboolean before = d->end_line < start_line || (d->end_line == start_line && d->end_column < start_index);
+        gboolean after = d->line > end_line || (d->line == end_line && d->column > end_index);
+        if (before || after) continue;
+        LspDiagnostic* c = g_new0(LspDiagnostic, 1);
+        *c = *d;
+        c->column = server_column(app, s, path, d->line, d->column);
+        c->end_column = server_column(app, s, path, d->end_line, d->end_column);
+        c->message = g_strdup(d->message);
+        c->source = g_strdup(d->source);
+        g_ptr_array_add(diags, c);
+    }
+    if (known != NULL) g_ptr_array_unref(known);
+    gchar* params = lsp_params_code_action(path, start_line, server_column(app, s, path, start_line, start_index),
+                                           end_line, server_column(app, s, path, end_line, end_index), diags);
+    g_ptr_array_unref(diags);
+    g_free(path);
+    return send_request(app, tab, s, "textDocument/codeAction", params, REQ_CODE_ACTIONS, (gpointer)func, data) > 0;
+}
+
+gboolean code_intel_resolve_action(AppData* app, EditorTab* tab, const LspCodeAction* action,
+                                   CodeIntelActionFunc func, gpointer data) {
+    Server* s = action != NULL && action->json != NULL ? ready_server(app, tab, CAP_CODE_ACTION_RESOLVE) : NULL;
+    if (s == NULL) return FALSE;
+    return send_request(app, tab, s, "codeAction/resolve", g_strdup(action->json), REQ_CODE_ACTION, (gpointer)func,
+                        data) > 0;
+}
+
+gboolean code_intel_execute_command(AppData* app, EditorTab* tab, const gchar* command, const gchar* arguments) {
+    Server* s = command != NULL ? ready_server(app, tab, CAP_EXECUTE_COMMAND) : NULL;
+    if (s == NULL) return FALSE;
+    return send_request(app, tab, s, "workspace/executeCommand", lsp_params_execute_command(command, arguments),
+                        REQ_NONE, NULL, NULL) > 0;
+}
+
+/* workspace/applyEdit (after a command): applied to the tabs and files */
+static gchar* on_server_request(LspClient* client, const LspMessage* msg, gpointer data) {
+    AppData* app = data;
+    if (g_strcmp0(msg->method, "workspace/applyEdit") != 0) return NULL;
+    LspWorkspaceEdit* edit = lsp_parse_apply_edit(msg->params);
+    if (edit == NULL) return g_strdup("{\"applied\":false}");
+    code_edits_apply(app, edit, utf8_positions(client), NULL, NULL);
+    lsp_workspace_edit_free(edit);
+    return g_strdup("{\"applied\":true}");
 }
 
 const gchar* code_intel_signature_triggers(AppData* app, EditorTab* tab) {

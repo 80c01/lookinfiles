@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Minimal language server for tests/test_lsp_client.c: answers initialize,
 definition (one location at the position asked + 1 line), hover (the text of
-the last didOpen / didChange of the document), asks the client one request,
+the last didOpen / didChange of the document), executeCommand (asks the
+client to apply an edit, answers whether it did), asks the client one request,
 and exits on "exit". Usage: fake_lsp.py [--crash-on-definition]"""
 import json
 import sys
 
 docs = {}
+pending_exec = None
 crash = "--crash-on-definition" in sys.argv
 
 
@@ -92,6 +94,13 @@ while True:
                "result": {"changes": {uri: [{"range": {"start": pos,
                                                        "end": {"line": pos["line"], "character": pos["character"] + 3}},
                                              "newText": p["newName"]}]}}})
+    elif method == "workspace/executeCommand":
+        pending_exec = mid
+        write({"jsonrpc": "2.0", "id": "ae1", "method": "workspace/applyEdit",
+               "params": {"edit": {"changes": {"file:///p/a.c": []}}}})
+    elif mid == "ae1" and "method" not in msg:
+        applied = (msg.get("result") or {}).get("applied")
+        write({"jsonrpc": "2.0", "id": pending_exec, "result": "applied" if applied else "not applied"})
     elif method == "shutdown":
         write({"jsonrpc": "2.0", "id": mid, "result": None})
     elif method == "exit":

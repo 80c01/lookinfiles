@@ -867,3 +867,70 @@ gdouble json_value_get_number(const JsonValue* value) {
     g_free(s);
     return v;
 }
+
+/* text as a JSON string, double-quoted */
+static void append_quoted(GString* out, const gchar* text) {
+    g_string_append_c(out, '"');
+    for (const guchar* p = (const guchar*)text; *p != '\0'; p++) {
+        switch (*p) {
+        case '"': g_string_append(out, "\\\""); break;
+        case '\\': g_string_append(out, "\\\\"); break;
+        case '\n': g_string_append(out, "\\n"); break;
+        case '\r': g_string_append(out, "\\r"); break;
+        case '\t': g_string_append(out, "\\t"); break;
+        default:
+            if (*p < 0x20) {
+                g_string_append_printf(out, "\\u%04x", *p);
+            } else {
+                g_string_append_c(out, (gchar)*p);
+            }
+        }
+    }
+    g_string_append_c(out, '"');
+}
+
+static void append_json(GString* out, const JsonValue* v) {
+    switch (v->type) {
+    case J_OBJECT:
+    case J_ARRAY:
+        g_string_append_c(out, v->type == J_OBJECT ? '{' : '[');
+        for (guint i = 0; i < v->children->len; i++) {
+            const JsonValue* c = g_ptr_array_index(v->children, i);
+            if (i > 0) g_string_append_c(out, ',');
+            if (v->type == J_OBJECT) {
+                gchar* key = json_value_dup_key(c);
+                append_quoted(out, key != NULL ? key : "");
+                g_free(key);
+                g_string_append_c(out, ':');
+            }
+            append_json(out, c);
+        }
+        g_string_append_c(out, v->type == J_OBJECT ? '}' : ']');
+        break;
+    case J_STRING:
+        if (v->len >= 2 && v->text[0] == '"') {
+            g_string_append_len(out, v->text, (gssize)v->len);
+        } else {
+            gchar* text = json_value_dup_string(v);
+            append_quoted(out, text != NULL ? text : "");
+            g_free(text);
+        }
+        break;
+    case J_NUMBER:
+    case J_KEYWORD:
+        if ((v->len == 3 && memcmp(v->text, "NaN", 3) == 0) || (v->len == 8 && memcmp(v->text, "Infinity", 8) == 0) ||
+            (v->len == 9 && memcmp(v->text, "-Infinity", 9) == 0)) {
+            g_string_append(out, "null");
+        } else {
+            g_string_append_len(out, v->text, (gssize)v->len);
+        }
+        break;
+    }
+}
+
+gchar* json_value_to_json(const JsonValue* value) {
+    if (value == NULL) return g_strdup("null");
+    GString* out = g_string_new(NULL);
+    append_json(out, value);
+    return g_string_free(out, FALSE);
+}

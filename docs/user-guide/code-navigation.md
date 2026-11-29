@@ -19,6 +19,8 @@ it is used, and show what it is, in all three modes.
 | Next / previous diagnostic | `F8` / `Shift+F8` | `M-g n` / `M-g p` | `]d` / `[d` |
 | Autocompletion | `Ctrl+Space` (and auto) | `C-M-i`, `M-/` (and auto) | `Ctrl+Space` (Insert) |
 | Rename symbol across files (LSP) | `Shift+F2`, `Ctrl+K Ctrl+R` | `M-x lsp-rename` | `:Rename` |
+| Format the selection, else the file (LSP) | `Shift+Alt+F` | `M-x lsp-format-buffer` | `:Format` |
+| Code actions: quick fixes, refactorings (LSP) | `Ctrl+.` | `M-x lsp-execute-code-action` | `:CodeAction` |
 | Tagbar (symbols beside the text) | `Ctrl+K Ctrl+O` | `M-x imenu-list` | `:TagbarToggle` |
 
 - Pressing "definition" again on a definition goes to the next candidate;
@@ -29,6 +31,13 @@ it is used, and show what it is, in all three modes.
   the list or from the reference opened, returns to where the search
   started.
 - The other uses of the name under the cursor are highlighted.
+- Formatting uses the language server's formatter (clang-format behind
+  clangd, black or autopep8 behind pylsp, rustfmt, gofmt...), with tabs or
+  spaces as the file is indented; it is one step of undo.
+- The code actions are the server's for the cursor, or the selection, and
+  the diagnostics there: the quick fixes of an error first (the one the
+  server prefers in bold), then the refactorings. `Enter`, a click or the
+  number beside one applies it to the open tabs and the files.
 - `Ctrl+Click` also works in the preview of a source file.
 - The symbols of the project can also be searched from the explorer:
   `Ctrl+Alt+O` (`M-g s` in Emacs mode) looks in the project of the

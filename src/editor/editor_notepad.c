@@ -11,6 +11,7 @@
 #include "code/code_problems.h"
 #include "code/code_symbols.h"
 #include "code/code_workspace_symbols.h"
+#include "code/code_actions.h"
 #include "code/code_rename.h"
 #include "editor/editor_tagbar.h"
 #include "core/app_events.h"
@@ -625,6 +626,8 @@ gboolean notepad_handle_key(EditorTab* tab, EditorModeState* st,
             editor_tagbar_toggle(tab->app, tab, editor_mode_message);
         } else if (ctrl && (keyval == GDK_KEY_r || keyval == GDK_KEY_R)) {
             code_rename_start(tab->app, tab, editor_mode_message);
+        } else if (ctrl && (keyval == GDK_KEY_f || keyval == GDK_KEY_F)) {
+            code_actions_format(tab->app, tab, FALSE, editor_mode_message); /* the selection */
         } else {
             np_status(st, "Ctrl+K: no command for this key");
         }
@@ -718,6 +721,14 @@ gboolean notepad_handle_key(EditorTab* tab, EditorModeState* st,
     }
     if (keyval == GDK_KEY_F2 && shift && !ctrl && !alt) {
         code_rename_start(tab->app, tab, editor_mode_message);
+        return TRUE;
+    }
+    if (shift && alt && !ctrl && (keyval == GDK_KEY_f || keyval == GDK_KEY_F)) {
+        code_actions_format(tab->app, tab, FALSE, editor_mode_message); /* the selection, else the file */
+        return TRUE;
+    }
+    if (ctrl && !shift && !alt && keyval == GDK_KEY_period) {
+        code_actions_show(tab->app, tab, editor_mode_message);
         return TRUE;
     }
     if (ctrl && shift && !alt && keyval == GDK_KEY_space) {

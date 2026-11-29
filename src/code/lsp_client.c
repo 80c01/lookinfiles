@@ -36,6 +36,8 @@ struct LspClient {
     gpointer state_data;
     LspNotifyFunc on_notify;
     gpointer notify_data;
+    LspRequestFunc on_request;
+    gpointer request_data;
     gint64 next_id;
     GHashTable* pending;   /* id (gint64*) -> Pending* */
     GQueue* queued;        /* messages waiting for initialize (gchar*) */
@@ -175,6 +177,8 @@ static void handle(LspClient* c, LspMessage* msg) {
                 }
                 g_string_append_c(arr, ']');
                 result = g_string_free(arr, FALSE);
+            } else if (c->on_request != NULL) {
+                result = c->on_request(c, msg, c->request_data);
             }
             send_now(c, lsp_reply(msg->id_json, result));
             g_free(result);
@@ -349,6 +353,12 @@ void lsp_client_set_notify_func(LspClient* client, LspNotifyFunc func, gpointer 
     if (client == NULL) return;
     client->on_notify = func;
     client->notify_data = data;
+}
+
+void lsp_client_set_request_func(LspClient* client, LspRequestFunc func, gpointer data) {
+    if (client == NULL) return;
+    client->on_request = func;
+    client->request_data = data;
 }
 
 LspClientState lsp_client_get_state(LspClient* client) {

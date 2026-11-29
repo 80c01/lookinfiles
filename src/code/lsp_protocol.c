@@ -235,8 +235,14 @@ gchar* lsp_params_initialize(gint pid, const gchar* root_path) {
                     "\"completion\":{\"completionItem\":{\"snippetSupport\":false,"
                     "\"documentationFormat\":[\"markdown\",\"plaintext\"]}},"
                     "\"rename\":{\"prepareSupport\":true},"
+                    "\"formatting\":{},\"rangeFormatting\":{},"
+                    "\"codeAction\":{\"codeActionLiteralSupport\":{\"codeActionKind\":{\"valueSet\":[\"\",\"quickfix\","
+                    "\"refactor\",\"refactor.extract\",\"refactor.inline\",\"refactor.rewrite\",\"source\","
+                    "\"source.organizeImports\",\"source.fixAll\"]}},\"isPreferredSupport\":true,"
+                    "\"disabledSupport\":true,\"dataSupport\":true,\"resolveSupport\":{\"properties\":[\"edit\"]}},"
                     "\"publishDiagnostics\":{\"relatedInformation\":true}},"
                     "\"workspace\":{\"symbol\":{},\"workspaceEdit\":{\"documentChanges\":true},"
+                    "\"applyEdit\":true,\"executeCommand\":{},"
                     "\"workspaceFolders\":true,\"configuration\":true,"
                     "\"didChangeConfiguration\":{\"dynamicRegistration\":false}},"
                     "\"window\":{\"workDoneProgress\":false}}}");
@@ -418,6 +424,12 @@ LspCapabilities* lsp_parse_capabilities(const JsonValue* result) {
     c->signature_help = provides(caps, "signatureHelpProvider");
     c->completion = provides(caps, "completionProvider");
     c->rename = provides(caps, "renameProvider");
+    c->formatting = provides(caps, "documentFormattingProvider");
+    c->range_formatting = provides(caps, "documentRangeFormattingProvider");
+    c->code_action = provides(caps, "codeActionProvider");
+    const JsonValue* ca = caps != NULL ? json_value_get(caps, "codeActionProvider") : NULL;
+    if (ca != NULL && json_value_get_type(ca) == JSON_VALUE_OBJECT) c->code_action_resolve = provides(ca, "resolveProvider");
+    c->execute_command = provides(caps, "executeCommandProvider");
     const JsonValue* ren = caps != NULL ? json_value_get(caps, "renameProvider") : NULL;
     if (ren != NULL && json_value_get_type(ren) == JSON_VALUE_OBJECT) {
         c->prepare_rename = provides(ren, "prepareProvider");

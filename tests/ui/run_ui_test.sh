@@ -626,6 +626,9 @@ xdotool type --delay 80 "ma"
 key alt+k;              shot code_symbols_functions   # only the functions, counts in the drop-down
 key alt+shift+k;        shot code_symbols_all_kinds
 key Return; sleep 0.5;  shot code_symbols_jumped      # cursor on main()
+key shift+alt+f; sleep 0.5; shot code_format          # Shift+Alt+F: formatted, or why not (no server)
+key ctrl+period; sleep 0.5; shot code_actions         # Ctrl+.: the code actions, or why not
+key Escape
 key ctrl+k ctrl+o; sleep 1; shot tagbar_shown       # symbols beside the text, on main()
 key c;                  shot tagbar_collapsed     # every group collapsed
 key c;                  shot tagbar_expanded

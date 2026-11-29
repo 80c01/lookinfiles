@@ -13,6 +13,7 @@
  * caller then uses the built-in index. Once TRUE, the callback is always
  * called, with NULL results when the server did not answer. */
 #include "core/app_types.h"
+#include "code/lsp_actions.h"
 #include "code/lsp_protocol.h"
 
 /* A location with a byte column (LspLocation, column converted) */
@@ -25,6 +26,22 @@ typedef void (*CodeIntelCompletionFunc)(AppData* app, EditorTab* tab, const LspC
 typedef void (*CodeIntelPrepareRenameFunc)(AppData* app, EditorTab* tab, gboolean ok, const gchar* placeholder,
                                            gint start_line, gint start_col, gint end_line, gint end_col, gpointer data);
 typedef void (*CodeIntelWorkspaceEditFunc)(AppData* app, EditorTab* tab, LspWorkspaceEdit* edit, gpointer data);
+/* Formatting: answered (FALSE: failed), the edits (LspTextEdit*, server
+ * columns; NULL or empty: nothing to change) */
+typedef void (*CodeIntelEditsFunc)(AppData* app, EditorTab* tab, gboolean answered, const GPtrArray* edits,
+                                   gboolean utf8, gpointer data);
+/* Code actions (LspCodeAction*, NULL: none) */
+typedef void (*CodeIntelActionsFunc)(AppData* app, EditorTab* tab, GPtrArray* actions, gboolean utf8,
+                                     gpointer data);
+/* A code action resolved (NULL: failed) */
+typedef void (*CodeIntelActionFunc)(AppData* app, EditorTab* tab, const LspCodeAction* action, gboolean utf8,
+                                    gpointer data);
+
+typedef enum {
+    CODE_INTEL_FORMAT,       /* textDocument/formatting */
+    CODE_INTEL_FORMAT_RANGE, /* textDocument/rangeFormatting */
+    CODE_INTEL_CODE_ACTIONS  /* textDocument/codeAction */
+} CodeIntelFeature;
 
 
 /* Definition / declaration / references of the position (line, byte
@@ -62,6 +79,26 @@ void code_intel_attach(AppData* app, EditorTab* tab);
  * open, close the LSP document and drop its diagnostics. */
 void code_intel_detach(AppData* app, EditorTab* tab);
 
+
+/* Whether a ready server of tab provides feature (starts nothing) */
+gboolean code_intel_supports(AppData* app, EditorTab* tab, CodeIntelFeature feature);
+/* Format tab's document (start_line < 0) or the range between two
+ * positions (line, byte index) with the editor's indentation; FALSE when no
+ * ready server formats it */
+gboolean code_intel_format(AppData* app, EditorTab* tab, gint start_line, gint start_index, gint end_line,
+                           gint end_index, gint tab_size, gboolean insert_spaces, CodeIntelEditsFunc func,
+                           gpointer data);
+/* The code actions of a range (positions with byte indexes), with the
+ * diagnostics it touches */
+gboolean code_intel_code_actions(AppData* app, EditorTab* tab, gint start_line, gint start_index, gint end_line,
+                                 gint end_index, CodeIntelActionsFunc func, gpointer data);
+/* codeAction/resolve of an action that has no edit yet; FALSE when the
+ * server does not resolve */
+gboolean code_intel_resolve_action(AppData* app, EditorTab* tab, const LspCodeAction* action,
+                                   CodeIntelActionFunc func, gpointer data);
+/* workspace/executeCommand (the server may then send workspace/applyEdit,
+ * applied to the tabs and files: code_edits); FALSE when no server runs it */
+gboolean code_intel_execute_command(AppData* app, EditorTab* tab, const gchar* command, const gchar* arguments);
 
 /* Characters that trigger signature help in tab ("(," by default) */
 const gchar* code_intel_signature_triggers(AppData* app, EditorTab* tab);

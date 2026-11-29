@@ -32,7 +32,7 @@ static const ExName EX_NAMES[] = {
     {"bnext", 2, "tabnext"}, {"bprevious", 2, "tabprevious"}, {"bNext", 2, "tabprevious"},
     {"file", 1, NULL}, {"help", 1, NULL}, {"tag", 2, NULL},
     {"Symbols", 3, NULL}, {"WSymbols", 4, NULL}, {"References", 3, NULL},
-    {"Problems", 4, NULL}, {"Rename", 3, NULL},
+    {"Problems", 4, NULL}, {"Rename", 3, NULL}, {"Format", 3, NULL}, {"CodeAction", 5, NULL},
     {"Tagbar", 6, "TagbarToggle"}, {"TagbarToggle", 7, NULL},
     {"split", 2, NULL}, {"vsplit", 2, NULL}, {"only", 2, NULL}, {"close", 3, NULL},
 };
@@ -42,7 +42,7 @@ static const gchar* const COMMAND_NAMES[] = {
     "quit", "qall", "edit", "enew", "checktime", "update", "undo", "delete", "yank", "print", "put",
     "move", "mark", "marks", "copy", "center", "join", "jumps", "global", "vglobal",
     "normal", "nohlsearch", "registers", "redo", "read", "retab", "right", "left", "tabnext",
-    "tabprevious", "file", "help", "tag", "Symbols", "WSymbols", "References", "Problems", "Rename",
+    "tabprevious", "file", "help", "tag", "Symbols", "WSymbols", "References", "Problems", "Rename", "Format", "CodeAction",
     "TagbarToggle", "split", "vsplit", "only",
     "close", NULL,
 };
