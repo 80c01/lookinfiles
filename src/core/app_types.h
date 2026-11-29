@@ -240,6 +240,7 @@ typedef struct AppData {
     struct DebugSession* debug;     /* the debugger: session and breakpoints (debug_session.c) */
     GtkWidget* debug_page;          /* Debug page of the current workspace (debug_tab.c), or NULL */
     GtkWidget* debug_session_page;  /* the Debug page the session writes to, maybe of a hidden workspace (not owned) */
+    GtkWidget* debug_parked_page;   /* that page while its tab is closed: reopened as it was (owned ref) */
     GtkWidget* refs_page;           /* References page of the preview notebook (code_refs.c), or NULL */
     GtkWidget* search_page;         /* Search page (text search results, code_refs.c), or NULL */
     GtkWidget* problems_page;       /* Problems page (LSP diagnostics, code_problems.c), or NULL */

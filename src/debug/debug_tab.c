@@ -303,6 +303,14 @@ static void insert_page(AppData* app, DebugTab* t) {
 static DebugTab* ensure_tab(AppData* app) {
     DebugTab* t = tab_of(app);
     if (t != NULL || app == NULL || app->notebook == NULL) return t;
+    if (app->debug_parked_page != NULL) {
+        /* The session's tab closed: back as it was (console, call stack) */
+        GtkWidget* page = g_steal_pointer(&app->debug_parked_page);
+        t = page_tab(page);
+        if (t != NULL) insert_page(app, t);
+        g_object_unref(page);
+        if (t != NULL) return t;
+    }
     ensure_css();
     t = g_new0(DebugTab, 1);
     t->app = app;
@@ -417,6 +425,7 @@ void debug_tab_show(AppData* app, gboolean front) {
         /* The session moves to this workspace's tab: the other one rests */
         if (old != NULL) tab_set_state(old, DEBUG_STATE_IDLE, NULL);
         app->debug_session_page = t->page;
+        g_clear_object(&app->debug_parked_page); /* the old one, closed, goes */
     }
     if (!front) return;
     GtkNotebook* nb = page_notebook(t->page);
@@ -540,8 +549,14 @@ void debug_tab_close(AppData* app) {
     if (t == NULL) return;
     GtkNotebook* nb = page_notebook(t->page);
     if (nb == NULL) return;
+    /* The session's tab is kept aside, still written to, until reopened */
+    if (app->debug_session_page == t->page) {
+        g_clear_object(&app->debug_parked_page);
+        app->debug_parked_page = g_object_ref(t->page);
+    }
+    app->debug_page = NULL;
     if (GTK_WIDGET(nb) == app->notebook) {
-        gtk_notebook_remove_page(nb, gtk_notebook_page_num(nb, t->page)); /* frees t */
+        gtk_notebook_remove_page(nb, gtk_notebook_page_num(nb, t->page)); /* frees t unless kept aside */
     } else {
         editor_remove_page(app, t->page); /* an editor notebook left empty goes */
     }
@@ -556,6 +571,10 @@ gboolean debug_tab_close_shown(AppData* app) {
     if (n < 0 || gtk_notebook_get_current_page(nb) != n || !gtk_widget_get_mapped(t->page)) return FALSE;
     debug_tab_close(app);
     return TRUE;
+}
+
+void debug_tab_reopen_closed(AppData* app) {
+    if (app != NULL && app->debug_parked_page != NULL && tab_of(app) == NULL) ensure_tab(app);
 }
 
 GtkWidget* debug_tab_open(AppData* app) {

@@ -69,10 +69,15 @@ void debug_tab_set_frames(AppData* app, const gchar* const* frames, guint select
 void debug_tab_set_scopes(AppData* app, GListStore* scopes);
 /* Whether the tab holds the keyboard focus */
 gboolean debug_tab_has_focus(AppData* app);
-/* Close the tab (Ctrl+W or its cross) */
+/* Close the tab (Ctrl+W or its cross); the session's tab is kept aside,
+ * still written to, and debug_tab_show() brings it back as it was */
 void debug_tab_close(AppData* app);
 /* Close the tab when it is the one shown (Ctrl+W); FALSE otherwise */
 gboolean debug_tab_close_shown(AppData* app);
+
+/* The session's tab back in the current workspace when it was closed (not
+ * in front); nothing otherwise */
+void debug_tab_reopen_closed(AppData* app);
 
 /* The tab, opened empty where it goes when closed, not shown nor focused
  * (saved layouts open it); NULL without a preview */

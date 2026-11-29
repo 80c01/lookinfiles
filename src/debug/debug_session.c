@@ -447,6 +447,7 @@ static void on_stopped(DebugSession* s, const JsonValue* body) {
     DapStopped st;
     if (!dap_parse_stopped(body, &st)) return;
     s->state = DEBUG_STATE_STOPPED;
+    debug_tab_reopen_closed(s->app); /* its tab back when it was closed */
     const gchar* reason = st.text != NULL ? st.text : st.reason;
     if (st.thread_id > 0) {
         s->thread_id = st.thread_id;
@@ -924,6 +925,7 @@ static void start(AppData* app, EditorTab* tab, gboolean ask) {
     DebugSession* s = session_of(app);
     if (s == NULL) return;
     if (s->client != NULL) {
+        debug_tab_show(app, TRUE); /* reopened when it was closed */
         if (s->state == DEBUG_STATE_STOPPED && !ask) resume(s, "continue");
         return;
     }

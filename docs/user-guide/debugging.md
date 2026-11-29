@@ -65,7 +65,8 @@ the program is (highlighted, an arrow beside it), and the **Debug** tab:
 
 The buttons at the top of the tab do what the keys do. Closing the tab
 (its cross, `Ctrl+W`, a middle click on its title or **Close Tab** in its
-right-click menu) keeps the session.
+right-click menu) keeps the session: `F5` brings the tab back as it was
+(console and call stack), and so does the program stopping again.
 
 Each workspace has its own **Debug** tab. The session writes to the tab of
 the workspace it was started from, even while you are in another one;
