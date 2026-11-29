@@ -15319,3 +15319,151 @@ msgstr "Aucune action de code ici"
 
 msgid "Code actions require a running language server"
 msgstr "Les actions de code demandent un serveur de langage lancé"
+
+# Notepad lines and the command palette
+msgid "No comments known for this file type"
+msgstr "Aucun commentaire connu pour ce type de fichier"
+
+msgid "Format Document"
+msgstr "Formater le document"
+
+msgid "Format Selection"
+msgstr "Formater la sélection"
+
+msgid "Code Actions…"
+msgstr "Actions de code…"
+
+msgid "Rename Symbol…"
+msgstr "Renommer le symbole…"
+
+msgid "Go to Definition"
+msgstr "Aller à la définition"
+
+msgid "Go to Declaration"
+msgstr "Aller à la déclaration"
+
+msgid "Find All References"
+msgstr "Trouver toutes les références"
+
+msgid "Go Back"
+msgstr "Revenir en arrière"
+
+msgid "Go Forward"
+msgstr "Aller en avant"
+
+msgid "Go to Symbol in File…"
+msgstr "Aller au symbole du fichier…"
+
+msgid "Go to Symbol in Project…"
+msgstr "Aller au symbole du projet…"
+
+msgid "Show Problems"
+msgstr "Afficher les problèmes"
+
+msgid "Go to Next Problem"
+msgstr "Aller au problème suivant"
+
+msgid "Go to Previous Problem"
+msgstr "Aller au problème précédent"
+
+msgid "Show Help Card"
+msgstr "Afficher la fiche d’aide"
+
+msgid "Show Signature"
+msgstr "Afficher la signature"
+
+msgid "Toggle Tagbar"
+msgstr "Afficher ou masquer la barre de symboles"
+
+msgid "Toggle Line Comment"
+msgstr "Commenter ou décommenter les lignes"
+
+msgid "Move Line Up"
+msgstr "Monter la ligne"
+
+msgid "Move Line Down"
+msgstr "Descendre la ligne"
+
+msgid "Copy Line Up"
+msgstr "Copier la ligne au-dessus"
+
+msgid "Copy Line Down"
+msgstr "Copier la ligne en dessous"
+
+msgid "Delete Line"
+msgstr "Supprimer la ligne"
+
+msgid "Indent Lines"
+msgstr "Indenter les lignes"
+
+msgid "Outdent Lines"
+msgstr "Désindenter les lignes"
+
+msgid "Transform to Uppercase"
+msgstr "Mettre en majuscules"
+
+msgid "Transform to Lowercase"
+msgstr "Mettre en minuscules"
+
+msgid "Toggle Word Wrap"
+msgstr "Activer ou désactiver le retour à la ligne"
+
+msgid "Toggle Line Numbers"
+msgstr "Afficher ou masquer les numéros de ligne"
+
+msgid "Save All"
+msgstr "Tout enregistrer"
+
+msgid "Close Editor"
+msgstr "Fermer l’éditeur"
+
+msgid "Go to File…"
+msgstr "Aller au fichier…"
+
+msgid "Open Recent…"
+msgstr "Ouvrir un élément récent…"
+
+msgid "Search in Files…"
+msgstr "Rechercher dans les fichiers…"
+
+msgid "Run Task"
+msgstr "Lancer la tâche"
+
+msgid "Choose and Run Task…"
+msgstr "Choisir et lancer une tâche…"
+
+msgid "Stop Task"
+msgstr "Arrêter la tâche"
+
+msgid "New Terminal"
+msgstr "Nouveau terminal"
+
+msgid "New Terminal Below"
+msgstr "Nouveau terminal en dessous"
+
+msgid "Preferences…"
+msgstr "Préférences…"
+
+msgid "Themes and Fonts…"
+msgstr "Thèmes et polices…"
+
+msgid "Commands"
+msgstr "Commandes"
+
+msgid "Type part of a command"
+msgstr "Tapez une partie d’une commande"
+
+msgid "Comment or uncomment the lines (the comment of the file's language)"
+msgstr "Commenter ou décommenter les lignes (le commentaire du langage du fichier)"
+
+msgid "Move the lines up / down"
+msgstr "Monter / descendre les lignes"
+
+msgid "Copy the lines up / down"
+msgstr "Copier les lignes au-dessus / en dessous"
+
+msgid "Delete the lines"
+msgstr "Supprimer les lignes"
+
+msgid "Command palette: the commands of the editor tab and of the window, with their keys (type part of a name, Enter runs it)"
+msgstr "Palette de commandes : les commandes de l’onglet d’édition et de la fenêtre, avec leurs touches (tapez une partie d’un nom, Entrée la lance)"

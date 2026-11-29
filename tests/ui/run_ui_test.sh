@@ -629,6 +629,16 @@ key Return; sleep 0.5;  shot code_symbols_jumped      # cursor on main()
 key shift+alt+f; sleep 0.5; shot code_format          # Shift+Alt+F: formatted, or why not (no server)
 key ctrl+period; sleep 0.5; shot code_actions         # Ctrl+.: the code actions, or why not
 key Escape
+key ctrl+slash;         shot lines_commented          # Ctrl+/: main() commented
+key ctrl+slash;         shot lines_uncommented        # and back
+key alt+Down;           shot line_moved_down          # Alt+Down: the line below main()'s
+key alt+Up;             shot line_moved_up
+key shift+alt+Down;     shot line_copied_down         # a copy below, the cursor on it
+key ctrl+shift+k;       shot line_deleted             # the copy deleted
+key ctrl+shift+p; sleep 0.5; shot command_palette     # every command, with its keys
+xdotool type --delay 60 "fmt"
+                        shot command_palette_filtered # Format Document, Format Selection first
+key Escape;             shot command_palette_closed
 key ctrl+k ctrl+o; sleep 1; shot tagbar_shown       # symbols beside the text, on main()
 key c;                  shot tagbar_collapsed     # every group collapsed
 key c;                  shot tagbar_expanded

@@ -335,8 +335,25 @@ Les touches d’un éditeur de bureau habituel :
 | Aller à la ligne | `Ctrl+G` |
 | Indenter, désindenter | `Tab`, `Shift+Tab` |
 | Aligner à gauche, centrer, à droite, justifier | `Ctrl+L`, `Ctrl+E`, `Ctrl+R`, `Ctrl+J` |
+| Commenter ou décommenter les lignes | `Ctrl+/` |
+| Monter, descendre les lignes | `Alt+Haut`, `Alt+Bas` |
+| Copier les lignes au-dessus, en dessous | `Shift+Alt+Haut`, `Shift+Alt+Bas` |
+| Supprimer les lignes | `Ctrl+Shift+K` |
+| Formater, actions de code (serveur de langage) | `Shift+Alt+F`, `Ctrl+.` |
 
-Chaque occurrence d’une recherche est surlignée ; la casse est ignorée.
+Chaque occurrence d’une recherche est surlignée ; la casse est ignorée. Les
+touches de lignes prennent les lignes de la sélection (sans la dernière
+quand la sélection s’arrête à son début), sinon la ligne du curseur, comme
+VS Code. `Ctrl+/` utilise le commentaire du langage du fichier (`//`, `#`,
+`--`, `<!-- -->`...) : quand toutes les lignes sont déjà commentées, il les
+décommente.
+
+`Ctrl+Shift+P`, de n’importe où, liste les commandes : celles de l’onglet
+d’édition (formater, renommer, aller à la définition, déplacer des
+lignes...) et de la fenêtre (aller au fichier, rechercher dans les
+fichiers, tâches, terminal, préférences), avec leurs touches. Tapez une
+partie d’un nom, puis `Entrée` ; les dernières commandes lancées viennent
+en premier.
 
 ## Mode Emacs
 

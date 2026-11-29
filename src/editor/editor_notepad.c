@@ -12,6 +12,7 @@
 #include "code/code_symbols.h"
 #include "code/code_workspace_symbols.h"
 #include "code/code_actions.h"
+#include "editor/editor_lines.h"
 #include "code/code_rename.h"
 #include "editor/editor_tagbar.h"
 #include "core/app_events.h"
@@ -729,6 +730,26 @@ gboolean notepad_handle_key(EditorTab* tab, EditorModeState* st,
     }
     if (ctrl && !shift && !alt && keyval == GDK_KEY_period) {
         code_actions_show(tab->app, tab, editor_mode_message);
+        return TRUE;
+    }
+    /* Whole lines, as in VS Code: Ctrl+/ comment, Alt+Up / Down move,
+     * Shift+Alt+Up / Down copy, Ctrl+Shift+K delete */
+    if (ctrl && !alt && (keyval == GDK_KEY_slash || keyval == GDK_KEY_KP_Divide)) {
+        if (!editor_lines_toggle_comment(tab)) editor_mode_message(tab, _("No comments known for this file type"));
+        return TRUE;
+    }
+    if (alt && !ctrl && (keyval == GDK_KEY_Up || keyval == GDK_KEY_Down || keyval == GDK_KEY_KP_Up ||
+                         keyval == GDK_KEY_KP_Down)) {
+        gint dir = keyval == GDK_KEY_Up || keyval == GDK_KEY_KP_Up ? -1 : 1;
+        if (shift) {
+            editor_lines_duplicate(tab, dir);
+        } else {
+            editor_lines_move(tab, dir);
+        }
+        return TRUE;
+    }
+    if (ctrl && shift && !alt && (keyval == GDK_KEY_k || keyval == GDK_KEY_K)) {
+        editor_lines_delete(tab);
         return TRUE;
     }
     if (ctrl && shift && !alt && keyval == GDK_KEY_space) {

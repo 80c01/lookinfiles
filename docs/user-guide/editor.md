@@ -295,8 +295,23 @@ The keys of a usual desktop editor:
 | Go to line | `Ctrl+G` |
 | Indent, unindent | `Tab`, `Shift+Tab` |
 | Align left, center, right, justify | `Ctrl+L`, `Ctrl+E`, `Ctrl+R`, `Ctrl+J` |
+| Comment or uncomment the lines | `Ctrl+/` |
+| Move the lines up, down | `Alt+Up`, `Alt+Down` |
+| Copy the lines up, down | `Shift+Alt+Up`, `Shift+Alt+Down` |
+| Delete the lines | `Ctrl+Shift+K` |
+| Format, code actions (language server) | `Shift+Alt+F`, `Ctrl+.` |
 
-Every match of a search is highlighted; the case is ignored.
+Every match of a search is highlighted; the case is ignored. The line keys
+take the lines of the selection (not the last one when the selection ends
+at its start), else the line of the cursor, as VS Code does. `Ctrl+/` uses
+the comment of the file's language (`//`, `#`, `--`, `<!-- -->`...):
+when every line is commented already, it uncomments them.
+
+`Ctrl+Shift+P`, from anywhere, lists the commands: those of the editor
+tab (format, rename, go to definition, move lines...) and of the window
+(go to file, search in files, tasks, terminal, preferences), with their
+keys. Type part of a name, then `Enter`; the commands run last come
+first.
 
 ## Emacs mode
 

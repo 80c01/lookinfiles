@@ -137,6 +137,7 @@ sunburst_layout:
 dir_summary:file_types,text_encoding,i18n
 dir_scan:file_types,vfs
 file_save:vfs
+line_comment:
 editor_stamp:preview_cache,vfs,vfs_watch
 hex_dump:
 ps_convert:i18n

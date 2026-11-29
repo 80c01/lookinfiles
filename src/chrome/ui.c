@@ -14,6 +14,7 @@
 #include "widgets/dialog.h"
 #include "workspace/layout_switcher.h"
 #include "workspace/layout_history.h"
+#include "chrome/command_palette.h"
 #include "chrome/preferences.h"
 #include "chrome/themes.h"
 #include "widgets/panels.h"
@@ -434,6 +435,13 @@ gboolean on_window_key_press(GtkEventControllerKey* controller, guint keyval,
     if (!is_emacs_tab && (state & GDK_CONTROL_MASK) && (state & GDK_SHIFT_MASK) && !(state & GDK_ALT_MASK) &&
         (keyval == GDK_KEY_b || keyval == GDK_KEY_B)) {
         browser_open(app, NULL);
+        return TRUE;
+    }
+
+    /* Ctrl+Shift+P: the command palette (a terminal keeps it) */
+    if ((state & GDK_CONTROL_MASK) && (state & GDK_SHIFT_MASK) && !(state & GDK_ALT_MASK) &&
+        (keyval == GDK_KEY_p || keyval == GDK_KEY_P) && !focus_in_terminal(app)) {
+        command_palette_show(app);
         return TRUE;
     }
 

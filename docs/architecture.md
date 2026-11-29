@@ -1792,6 +1792,15 @@ Layers, from bottom to top
   editor tab.
 - `code_complete` — non-focus-stealing completion `GtkPopover` anchored at
   the cursor (LSP `textDocument/completion` with buffer-identifier fallback).
+- `line_comment` (layer 1) — the comment of a file's language (line or
+  block) and the toggle of a block of lines (comment at the smallest
+  indentation, uncomment when all are commented). Unit-tested.
+- `editor_lines` — Notepad's whole-line edits (VS Code keys): comment,
+  move, copy and delete the lines of the selection or the cursor, one undo
+  step each, the cursor and the selection following the lines.
+- `command_palette` (chrome) — `Ctrl+Shift+P`: an `AppDialog` over a table
+  of commands (label, keys, needs an editor tab, function), filtered by
+  `fuzzy_match`, the last run first (this session).
 - `code_rename` — multi-file LSP symbol rename (`prepareRename` + `rename`),
   its edits applied by `code_edits`.
 - `code_edits` — the edits of language servers: `code_edits_apply_buffer()`
