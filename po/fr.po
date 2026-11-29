@@ -10363,6 +10363,17 @@ msgstr[1] "… (%u lignes de plus)"
 msgid "(HTML output, not shown)"
 msgstr "(sortie HTML, non affichée)"
 
+#: src/jupyter/ipynb_doc.c
+msgid "(interactive HTML output, not shown)"
+msgstr "(sortie HTML interactive, non affichée)"
+
+#: src/jupyter/ipynb_output.c
+#, c-format
+msgid "… (%u more row not shown)"
+msgid_plural "… (%u more rows not shown)"
+msgstr[0] "… (%u ligne de plus non affichée)"
+msgstr[1] "… (%u lignes de plus non affichées)"
+
 #: src/jupyter/ipynb_doc.c:510
 msgid "(output not shown)"
 msgstr "(sortie non affichée)"

@@ -6,6 +6,7 @@
 
 #include "formats/json_view.h"
 #include "formats/notebook.h"
+#include "jupyter/ipynb_html.h"
 
 /* The notebook as an owned JSON tree: members keep their order, numbers and
  * keywords their text as written */
@@ -489,7 +490,21 @@ GPtrArray* ipynb_doc_cell_outputs(const IpynbDoc* doc, guint index, guint max_li
             g_string_free(text, TRUE);
         } else if (g_strcmp0(type, "execute_result") == 0 || g_strcmp0(type, "display_data") == 0) {
             Node* data = node_get(out, "data");
-            o = output_image(data);
+            gchar* html = node_text(node_get(data, "text/html"));
+            gchar* markdown = node_text(node_get(data, "text/markdown"));
+            gboolean live = html != NULL && !ipynb_html_is_static(html);
+            if (html != NULL && !live) {
+                o = g_new0(IpynbOutput, 1);
+                o->kind = IPYNB_OUTPUT_HTML;
+                o->text = g_steal_pointer(&html);
+            } else if (markdown != NULL) {
+                o = g_new0(IpynbOutput, 1);
+                o->kind = IPYNB_OUTPUT_MARKDOWN;
+                o->text = g_steal_pointer(&markdown);
+            }
+            g_free(html);
+            g_free(markdown);
+            if (o == NULL) o = output_image(data);
             if (o == NULL) {
                 gchar* latex = node_text(node_get(data, "text/latex"));
                 gchar* tex = latex != NULL ? latex_formula(latex) : NULL;
@@ -501,14 +516,10 @@ GPtrArray* ipynb_doc_cell_outputs(const IpynbDoc* doc, guint index, guint max_li
                 g_free(latex);
             }
             gchar* plain = o == NULL ? node_text(node_get(data, "text/plain")) : NULL;
-            if (plain == NULL && o == NULL) plain = node_text(node_get(data, "text/markdown"));
             if (plain != NULL) {
                 o = output_text(IPYNB_OUTPUT_TEXT, plain, max_lines);
             } else if (o == NULL) {
-                o = output_text(IPYNB_OUTPUT_TEXT,
-                                node_get(data, "text/html") != NULL ? _("(HTML output, not shown)")
-                                                                     : _("(output not shown)"),
-                                0);
+                o = output_text(IPYNB_OUTPUT_TEXT, live ? _("(interactive HTML output, not shown)") : _("(output not shown)"), 0);
             }
             g_free(plain);
             o->result = g_strcmp0(type, "execute_result") == 0;

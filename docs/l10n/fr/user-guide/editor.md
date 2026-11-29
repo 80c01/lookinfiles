@@ -68,7 +68,14 @@ Un notebook Jupyter (`.ipynb`) s’ouvre plutôt dans un **onglet notebook** :
 un cadre par cellule, avec son type (**Code**, **Markdown** ou **Brut**, à
 changer dans son menu), sa source colorée dans le langage du noyau ou en
 Markdown et, sous une cellule de code, ses sorties (texte, erreurs, images,
-formules). Les cellules Markdown s’affichent rendues (titres, listes,
+formules, Markdown et HTML). Les sorties HTML s’affichent comme dans
+JupyterLab quand elles n’ont pas besoin d’un navigateur : un DataFrame pandas
+(ou un Styler, un tableau HTML) en grille de cellules, les noms de colonnes
+et l’index en gras, les lignes alternées, un tableau large défilant de côté
+(`Shift`+molette), 200 lignes au plus (les autres comptées dessous) ; le texte
+autour d’un tableau (la forme `5 rows × 3 columns`) est rendu. Une sortie
+interactive qui exécute des scripts (Plotly, Bokeh, widgets) montre son texte
+brut à la place. Les cellules Markdown s’affichent rendues (titres, listes,
 tableaux, images, code, formules TeX en `$...$` et `$$...$$`) : `Enter` ou un double-clic en édite la source, et exécuter la cellule
 (`Ctrl+Enter`, `Shift+Enter`, **Tout exécuter**) la rend à nouveau. Une
 cellule Markdown nouvelle ou vide reste en source.

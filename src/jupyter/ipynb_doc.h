@@ -22,13 +22,16 @@ typedef enum {
     IPYNB_OUTPUT_TEXT,   /* stream or plain text result */
     IPYNB_OUTPUT_ERROR,  /* stderr stream or error with its traceback */
     IPYNB_OUTPUT_IMAGE,  /* PNG, JPEG, GIF or SVG data */
-    IPYNB_OUTPUT_MATH    /* a formula (text/latex in math delimiters): text is its TeX */
+    IPYNB_OUTPUT_MATH,   /* a formula (text/latex in math delimiters): text is its TeX */
+    IPYNB_OUTPUT_HTML,   /* text/html that shows without a browser (ipynb_html.h): text is the HTML */
+    IPYNB_OUTPUT_MARKDOWN /* text/markdown: text is the Markdown */
 } IpynbOutputKind;
 
 typedef struct {
     IpynbOutputKind kind;
     gboolean result;     /* an execute_result: the value of the cell's last line */
-    gchar* text;         /* TEXT and ERROR (ANSI colours removed); MATH: TeX without its delimiters */
+    gchar* text;         /* TEXT and ERROR (ANSI colours removed); MATH: TeX without its delimiters;
+                          * HTML, MARKDOWN: the source */
     GBytes* image;       /* IMAGE: the decoded data */
     gchar* mime;         /* IMAGE: "image/png"... */
 } IpynbOutput;
@@ -68,8 +71,10 @@ gint ipynb_doc_cell_execution_count(const IpynbDoc* doc, guint index);
 
 /* The outputs of a code cell (IpynbOutput*, freed with the array); text
  * outputs longer than max_lines lines (0: no limit) are cut with a note.
- * Outputs without text or a known image (HTML only, widgets) give a short
- * note. */
+ * A rich output is shown as JupyterLab chooses among its data: HTML (when
+ * it needs no browser: ipynb_html_is_static()), Markdown, an image, a
+ * formula, its plain text; without one of them (scripted HTML only,
+ * widgets) a short note. */
 GPtrArray* ipynb_doc_cell_outputs(const IpynbDoc* doc, guint index, guint max_lines);
 /* Remove the outputs and execution count of one code cell, or of all
  * (index G_MAXUINT). Returns TRUE if something was removed. */

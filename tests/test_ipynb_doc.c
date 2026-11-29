@@ -171,8 +171,8 @@ static void test_long_output_and_image(void) {
     g_assert_cmpuint(g_bytes_get_size(o->image), ==, 4);
     g_assert_cmpmem(g_bytes_get_data(o->image, NULL), 4, "\x89PNG", 4);
     o = g_ptr_array_index(outs, 2);
-    g_assert_cmpint(o->kind, ==, IPYNB_OUTPUT_TEXT);
-    g_assert_nonnull(strstr(o->text, "HTML"));
+    g_assert_cmpint(o->kind, ==, IPYNB_OUTPUT_HTML);
+    g_assert_cmpstr(o->text, ==, "<b>x</b>");
     o = g_ptr_array_index(outs, 3);
     g_assert_cmpint(o->kind, ==, IPYNB_OUTPUT_MATH);
     g_assert_cmpstr(o->text, ==, "\\displaystyle \\frac{1}{x}");
@@ -190,6 +190,40 @@ static void test_long_output_and_image(void) {
     g_free(out);
     ipynb_doc_free(doc);
     g_string_free(nb, TRUE);
+}
+
+/* The data of a rich output chosen as JupyterLab does: HTML that needs no
+ * browser, then Markdown, before the plain text */
+static void test_rich_outputs(void) {
+    static const gchar NB[] =
+        "{\"nbformat\": 4, \"nbformat_minor\": 5, \"metadata\": {}, \"cells\": ["
+        "{\"cell_type\": \"code\", \"source\": \"\", \"outputs\": ["
+        "{\"output_type\": \"execute_result\", \"data\": {\"text/html\": [\"<table>\", \"</table>\"], "
+        "\"text/plain\": \"   a\\n0  1\"}, \"metadata\": {}, \"execution_count\": 1}, "
+        "{\"output_type\": \"display_data\", \"data\": {\"text/html\": \"<div id=p></div><script>plot()</script>\", "
+        "\"text/plain\": \"Figure()\"}}, "
+        "{\"output_type\": \"display_data\", \"data\": {\"text/html\": \"<script>x()</script>\"}}, "
+        "{\"output_type\": \"display_data\", \"data\": {\"text/markdown\": \"**b**\", "
+        "\"text/plain\": \"<Markdown>\"}}]}]}";
+    IpynbDoc* doc = ipynb_doc_parse(NB, sizeof NB - 1, NULL);
+    g_assert_nonnull(doc);
+    GPtrArray* outs = ipynb_doc_cell_outputs(doc, 0, 0);
+    g_assert_cmpuint(outs->len, ==, 4);
+    IpynbOutput* o = g_ptr_array_index(outs, 0); /* a DataFrame */
+    g_assert_cmpint(o->kind, ==, IPYNB_OUTPUT_HTML);
+    g_assert_cmpstr(o->text, ==, "<table></table>");
+    g_assert_true(o->result);
+    o = g_ptr_array_index(outs, 1); /* scripted: its plain text */
+    g_assert_cmpint(o->kind, ==, IPYNB_OUTPUT_TEXT);
+    g_assert_cmpstr(o->text, ==, "Figure()");
+    o = g_ptr_array_index(outs, 2); /* scripted only: a note */
+    g_assert_cmpint(o->kind, ==, IPYNB_OUTPUT_TEXT);
+    g_assert_nonnull(strstr(o->text, "HTML"));
+    o = g_ptr_array_index(outs, 3);
+    g_assert_cmpint(o->kind, ==, IPYNB_OUTPUT_MARKDOWN);
+    g_assert_cmpstr(o->text, ==, "**b**");
+    g_ptr_array_unref(outs);
+    ipynb_doc_free(doc);
 }
 
 static void test_keys(void) {
@@ -414,6 +448,7 @@ int main(int argc, char** argv) {
     g_test_add_func("/ipynb_doc/cells_and_outputs", test_cells_and_outputs);
     g_test_add_func("/ipynb_doc/new_and_invalid", test_new_and_invalid);
     g_test_add_func("/ipynb_doc/long_output_and_image", test_long_output_and_image);
+    g_test_add_func("/ipynb_doc/rich_outputs", test_rich_outputs);
     g_test_add_func("/ipynb_doc/keys", test_keys);
     g_test_add_func("/ipynb_doc/split", test_split);
     g_test_add_func("/ipynb_doc/copy_paste", test_copy_paste);

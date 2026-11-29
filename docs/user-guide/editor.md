@@ -58,7 +58,14 @@ quitting with unsaved changes asks first.
 A Jupyter notebook (`.ipynb`) opens in a **notebook tab** instead: one box
 per cell, with its type (**Code**, **Markdown** or **Raw**, changed in its
 menu), its source highlighted in the kernel's language or as Markdown, and
-under a code cell its outputs (text, errors, images, formulas). Markdown cells
+under a code cell its outputs (text, errors, images, formulas, Markdown and
+HTML). HTML outputs are shown as JupyterLab shows them when they need no
+browser: a pandas DataFrame (or a Styler, an HTML table) as a grid of cells,
+its column names and index in bold, rows striped, a wide table scrolling
+sideways (`Shift`+wheel), at most 200 rows (the others counted under it);
+the text around a table (the shape `5 rows × 3 columns`) rendered. An
+interactive output that runs scripts (Plotly, Bokeh, widgets) shows its
+plain text instead. Markdown cells
 are shown rendered (headings, lists, tables, images, code, TeX formulas in
 `$...$` and `$$...$$`): `Enter` or a double
 click edits the source, and running the cell (`Ctrl+Enter`, `Shift+Enter`,

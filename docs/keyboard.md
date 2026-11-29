@@ -208,7 +208,8 @@ state, the save state and the cell count; a line asked by the
 code (`input()`) is typed in a row under the bar. Saved by itself shortly
 after each change, when the tab closes and at quit; the bar runs every cell,
 interrupts or restarts the kernel, adds cells, clears the outputs, or opens
-the file as JSON text. Markdown cells are shown rendered; running one renders
+the file as JSON text. HTML outputs (a pandas DataFrame: a grid of cells)
+and Markdown outputs are shown rendered. Markdown cells are shown rendered; running one renders
 it again. An nbformat 3 or broken notebook opens as text)
 
 | Key | Action |

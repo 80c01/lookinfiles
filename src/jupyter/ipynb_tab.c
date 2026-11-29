@@ -6,10 +6,9 @@
 #include "editor/editor.h"
 #include "jupyter/ipynb_doc.h"
 #include "jupyter/ipynb_outline.h"
+#include "jupyter/ipynb_output.h"
 #include "jupyter/ipynb_tab_private.h"
 #include "markup/markdown.h"
-#include "markup/math_paintable.h"
-#include "theme/fonts.h"
 #include "theme/icons.h"
 #include "theme/text_style.h"
 #include "theme/text_tags.h"
@@ -27,7 +26,6 @@
 #define CELL_RENDERED_KEY "lookin-ipynb-rendered" /* on a Markdown cell's view: its rendered view */
 #define MAX_OUTPUT_LINES 200
 #define MAX_NOTEBOOK_BYTES (64 * 1024 * 1024)
-#define IMAGE_MAX_HEIGHT 480
 
 
 static void ensure_css(void) {
@@ -448,46 +446,6 @@ static gchar* code_name(IpynbTab* t) {
     return g_strconcat("cell", ext[0] == '.' ? "" : ".", ext, NULL);
 }
 
-static GtkWidget* output_label(const gchar* text, gboolean error) {
-    gchar* valid = g_utf8_make_valid(text, -1);
-    GtkWidget* label = gtk_label_new(valid);
-    g_free(valid);
-    gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
-    gtk_label_set_selectable(GTK_LABEL(label), TRUE);
-    gtk_label_set_wrap(GTK_LABEL(label), TRUE);
-    gtk_label_set_wrap_mode(GTK_LABEL(label), PANGO_WRAP_WORD_CHAR);
-    gtk_widget_set_focusable(label, FALSE);
-    gtk_widget_add_css_class(label, "ipynb-output");
-    if (error) gtk_widget_add_css_class(label, "ipynb-error");
-    return label;
-}
-
-static GtkWidget* output_image(const IpynbOutput* o) {
-    GdkTexture* texture = gdk_texture_new_from_bytes(o->image, NULL);
-    if (texture == NULL) return output_label(_("(image not shown)"), FALSE);
-    GtkWidget* picture = gtk_picture_new_for_paintable(GDK_PAINTABLE(texture));
-    gtk_picture_set_can_shrink(GTK_PICTURE(picture), TRUE);
-    gtk_picture_set_content_fit(GTK_PICTURE(picture), GTK_CONTENT_FIT_SCALE_DOWN);
-    gtk_widget_set_halign(picture, GTK_ALIGN_START);
-    gtk_widget_set_size_request(picture, -1, MIN(gdk_texture_get_height(texture), IMAGE_MAX_HEIGHT));
-    g_object_unref(texture);
-    return picture;
-}
-
-/* A formula output, scaled down to the cell's width */
-static GtkWidget* output_math(IpynbTab* t, const IpynbOutput* o) {
-    GdkPaintable* math = math_paintable_new(gtk_widget_get_pango_context(t->root), o->text, TRUE,
-                                            fonts_size(FONT_UI), NULL);
-    GtkWidget* picture = gtk_picture_new_for_paintable(math);
-    gtk_picture_set_can_shrink(GTK_PICTURE(picture), TRUE);
-    gtk_picture_set_content_fit(GTK_PICTURE(picture), GTK_CONTENT_FIT_SCALE_DOWN);
-    gtk_widget_set_halign(picture, GTK_ALIGN_START);
-    gtk_widget_set_size_request(picture, -1, gdk_paintable_get_intrinsic_height(math));
-    gtk_widget_set_tooltip_text(picture, o->text);
-    g_object_unref(math);
-    return picture;
-}
-
 /* Fill box (emptied first) with the outputs of the code cell at index,
  * under their Out [n] head (ipynb_fold.c); hidden without outputs, or
  * when folded */
@@ -499,10 +457,7 @@ static void fill_outputs(IpynbTab* t, guint index, GtkWidget* box) {
     GPtrArray* outputs = ipynb_doc_cell_outputs(t->doc, index, MAX_OUTPUT_LINES);
     for (guint i = 0; i < outputs->len; i++) {
         const IpynbOutput* o = g_ptr_array_index(outputs, i);
-        GtkWidget* shown = o->kind == IPYNB_OUTPUT_IMAGE  ? output_image(o)
-                           : o->kind == IPYNB_OUTPUT_MATH ? output_math(t, o)
-                                                          : output_label(o->text, o->kind == IPYNB_OUTPUT_ERROR);
-        gtk_box_append(GTK_BOX(box), shown);
+        gtk_box_append(GTK_BOX(box), ipynb_output_new(o, t->root, t->path));
     }
     ipynb_fold_refresh_outputs(t, index, outputs->len);
     g_ptr_array_unref(outputs);
