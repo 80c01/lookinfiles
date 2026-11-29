@@ -81,7 +81,7 @@ gchar* dap_args_variables(gint64 reference) {
 gchar* dap_args_evaluate(const gchar* expression, gint64 frame_id, const gchar* context) {
     GString* s = g_string_new("{\"expression\":");
     lsp_json_append_string(s, expression != NULL ? expression : "");
-    if (frame_id > 0) g_string_append_printf(s, ",\"frameId\":%" G_GINT64_FORMAT, frame_id);
+    if (frame_id >= 0) g_string_append_printf(s, ",\"frameId\":%" G_GINT64_FORMAT, frame_id);
     g_string_append(s, ",\"context\":");
     lsp_json_append_string(s, context != NULL ? context : "repl");
     g_string_append_c(s, '}');
@@ -334,4 +334,13 @@ gchar* dap_parse_output(const JsonValue* body, gchar** category) {
 
 gint dap_parse_exited(const JsonValue* body) {
     return (gint)get_int(body, "exitCode", -1);
+}
+
+gboolean dap_parse_breakpoint_event(const JsonValue* body, gboolean* verified, gint* line, gchar** path) {
+    const JsonValue* bp = body != NULL ? json_value_get(body, "breakpoint") : NULL;
+    if (!is_type(bp, JSON_VALUE_OBJECT)) return FALSE;
+    *verified = get_bool(bp, "verified");
+    *line = (gint)get_int(bp, "line", 0);
+    *path = dup_string(json_value_get(bp, "source"), "path");
+    return TRUE;
 }

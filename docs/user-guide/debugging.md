@@ -1,0 +1,61 @@
+# Debugging
+
+LookinFiles debugs programs with the debuggers VS Code uses, through the
+Debug Adapter Protocol: **lldb-dap** (or GDB 14 and later, `gdb -i dap`)
+for compiled languages (C, C++, Rust, Zig, Go...) and **debugpy** for
+Python. They are programs of their own: install one, LookinFiles starts it
+when needed (the [Diagnostics](diagnostics.md) tab does not check them yet).
+
+## The keys
+
+The same in the three editor modes, and in the **Debug** tab:
+
+| Action | Keys |
+|---|---|
+| Start debugging, continue | `F5` |
+| Stop | `Shift+F5` |
+| Restart | `Ctrl+Shift+F5` |
+| Pause | `F6` |
+| Breakpoint on the cursor's line (set or remove) | `F9`, or a click left of the line numbers |
+| Step over, into, out | `F10`, `F11`, `Shift+F11` |
+
+The command palette (`Ctrl+Shift+P`) has them too.
+
+## Starting
+
+`F5` in an editor tab starts the program of its file:
+
+- a **Python** file is run itself (saved first when it was changed);
+- for a **compiled** language, a dialog asks for the program, built with
+  debugging information (`-g`), and its arguments. It offers the newest
+  program of the project (in its folder, `build/`, `target/debug/`,
+  `bin/`...), then the one you chose last.
+
+The program runs in its project's folder. Its output, and what the
+debugger says, go to the console of the **Debug** tab.
+
+## Breakpoints
+
+A breakpoint is a red dot left of the line numbers; it stays on its line
+while you edit the file above it. It is hollow while the debugger has not
+taken it yet (GDB takes them once the program's code is loaded), or when no
+code is on that line.
+
+## When the program stops
+
+At a breakpoint, after a step, or on `F6`, the editor shows the line where
+the program is (highlighted, an arrow beside it), and the **Debug** tab:
+
+- the **Call Stack**: a click on a function shows where it called the next
+  one, and its variables;
+- the **Variables** of that function, in groups (arguments, locals;
+  registers stay folded): unfold a structure, an array or an object to see
+  what it holds;
+- the **Console**: type an expression and `Enter` to see its value in the
+  selected function (`x + 1`, `p->next`, `len(items)`).
+
+The buttons at the top of the tab do what the keys do. Closing the tab
+(its cross, `Ctrl+W` or a middle click on its title) keeps the session.
+
+Not yet: debugging on a remote machine, conditional breakpoints, a launch
+configuration file, attaching to a running process.

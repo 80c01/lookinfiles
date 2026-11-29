@@ -26,7 +26,8 @@ gchar* dap_args_thread(gint64 thread_id);
 gchar* dap_args_stack_trace(gint64 thread_id, gint levels);
 gchar* dap_args_scopes(gint64 frame_id);
 gchar* dap_args_variables(gint64 reference);
-/* evaluate expression in frame_id (0: none); context "repl", "watch", "hover" */
+/* evaluate expression in frame_id (< 0: none; gdb numbers frames from 0);
+ * context "repl" (gdb: a gdb command), "watch", "hover" */
 gchar* dap_args_evaluate(const gchar* expression, gint64 frame_id, const gchar* context);
 gchar* dap_args_disconnect(gboolean terminate);
 
@@ -122,5 +123,8 @@ gboolean dap_parse_stopped(const JsonValue* body, DapStopped* out);
 gchar* dap_parse_output(const JsonValue* body, gchar** category);
 /* exited: the exit code (-1 when none) */
 gint dap_parse_exited(const JsonValue* body);
+/* breakpoint (an adapter's change): whether it is verified, its line and
+ * file (NULL when not said; caller frees); FALSE without a breakpoint */
+gboolean dap_parse_breakpoint_event(const JsonValue* body, gboolean* verified, gint* line, gchar** path);
 
 #endif /* DAP_PROTOCOL_H */

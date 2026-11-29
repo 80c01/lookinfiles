@@ -28,7 +28,8 @@ described in [architecture.md](architecture.md).
 
 | Layer | Modules |
 |---|---|
-| 1 (foundation) | `dap_protocol` (messages, arguments, bodies of the responses and events), `dap_client` (one adapter process: requests by seq, events, standard error, reverse requests refused) |
+| 1 (foundation) | `dap_protocol` (messages, arguments, bodies of the responses and events), `dap_client` (one adapter process: requests by seq, events, standard error, reverse requests refused), `debug_launch` (kind of a file, adapter, launch arguments, the executables of a project) |
+| 3 (feature) | `debug_session` (the session, breakpoints, current line, keys), `debug_tab` (the Debug tab) |
 
 ## Session
 
@@ -42,3 +43,27 @@ The order of the messages, as the protocol asks:
    `variables` of the frame selected;
 5. `continue`, `next`, `stepIn`, `stepOut`, `pause`; `evaluate` in the
    console; `disconnect` (terminating the program) to stop.
+
+## Adapters' ways
+
+- **GDB** (`gdb -i dap`, GDB 14+): breakpoints are pending until the
+  program's symbols load, then a `breakpoint` event verifies them; frames
+  are numbered from 0; an `evaluate` in the `repl` context runs a GDB
+  command, so expressions go in the `watch` context.
+- **lldb-dap**: `stopOnEntry`, the launch `type` is `lldb-dap`.
+- **debugpy**: the adapter waits for `configurationDone` before it answers
+  `launch`; the program's output comes as `output` events
+  (`redirectOutput`).
+
+## Keys
+
+| Action | Keys |
+|---|---|
+| Start, continue | `F5` |
+| Stop, restart | `Shift+F5`, `Ctrl+Shift+F5` |
+| Pause | `F6` |
+| Breakpoint | `F9`, a click in the mark column |
+| Step over, into, out | `F10`, `F11`, `Shift+F11` |
+
+They work in editor tabs (every mode) and in the Debug tab; the other tabs
+keep their own `F5` (reload, search again...).

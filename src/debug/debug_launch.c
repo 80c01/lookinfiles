@@ -1,0 +1,169 @@
+/* What to start to debug a file (see debug_launch.h) */
+#include "debug/debug_launch.h"
+#include "code/lsp_protocol.h"
+
+#include <glib/gstdio.h>
+#include <string.h>
+
+static const gchar* const NATIVE_EXTS[] = { "c", "h", "cc", "cpp", "cxx", "c++", "hpp", "hh", "hxx", "m", "mm",
+                                            "rs", "zig", "go", "f", "f90", "f95", "f03", "d", "nim", "odin",
+                                            "swift", "s", "asm", NULL };
+
+DebugKind debug_launch_kind(const gchar* path) {
+    if (path == NULL) return DEBUG_KIND_NONE;
+    const gchar* dot = strrchr(path, '.');
+    const gchar* slash = strrchr(path, '/');
+    if (dot == NULL || (slash != NULL && dot < slash)) return DEBUG_KIND_NONE;
+    gchar* ext = g_ascii_strdown(dot + 1, -1);
+    DebugKind kind = DEBUG_KIND_NONE;
+    if (strcmp(ext, "py") == 0 || strcmp(ext, "pyw") == 0) {
+        kind = DEBUG_KIND_PYTHON;
+    } else {
+        for (gint i = 0; NATIVE_EXTS[i] != NULL; i++) {
+            if (strcmp(ext, NATIVE_EXTS[i]) == 0) kind = DEBUG_KIND_NATIVE;
+        }
+    }
+    g_free(ext);
+    return kind;
+}
+
+DebugAdapter debug_launch_adapter(DebugKind kind, DebugFindFunc find, gchar*** argv, gchar** name) {
+    *argv = NULL;
+    if (name != NULL) *name = NULL;
+    if (kind == DEBUG_KIND_PYTHON) {
+        const gchar* pythons[] = { "python3", "python", NULL };
+        for (gint i = 0; pythons[i] != NULL; i++) {
+            gchar* py = find(pythons[i]);
+            if (py == NULL) continue;
+            gchar* v[] = { py, (gchar*)"-m", (gchar*)"debugpy.adapter", NULL };
+            *argv = g_strdupv(v);
+            g_free(py);
+            if (name != NULL) *name = g_strdup("debugpy");
+            return DEBUG_ADAPTER_DEBUGPY;
+        }
+        return DEBUG_ADAPTER_NONE;
+    }
+    if (kind != DEBUG_KIND_NATIVE) return DEBUG_ADAPTER_NONE;
+    const gchar* lldbs[] = { "lldb-dap", "lldb-vscode", NULL };
+    for (gint i = 0; lldbs[i] != NULL; i++) {
+        gchar* p = find(lldbs[i]);
+        if (p == NULL) continue;
+        gchar* v[] = { p, NULL };
+        *argv = g_strdupv(v);
+        g_free(p);
+        if (name != NULL) *name = g_strdup(lldbs[i]);
+        return DEBUG_ADAPTER_LLDB;
+    }
+    gchar* gdb = find("gdb");
+    if (gdb == NULL) return DEBUG_ADAPTER_NONE;
+    gchar* v[] = { gdb, (gchar*)"-i", (gchar*)"dap", (gchar*)"-q", NULL };
+    *argv = g_strdupv(v);
+    g_free(gdb);
+    if (name != NULL) *name = g_strdup("gdb");
+    return DEBUG_ADAPTER_GDB;
+}
+
+static void append_strings(GString* s, const gchar* const* list) {
+    g_string_append_c(s, '[');
+    for (gint i = 0; list != NULL && list[i] != NULL; i++) {
+        if (i > 0) g_string_append_c(s, ',');
+        lsp_json_append_string(s, list[i]);
+    }
+    g_string_append_c(s, ']');
+}
+
+gchar* debug_launch_arguments(DebugAdapter adapter, const gchar* program, const gchar* const* args, const gchar* cwd,
+                              gboolean stop_on_entry) {
+    GString* s = g_string_new("{");
+    switch (adapter) {
+    case DEBUG_ADAPTER_LLDB: g_string_append(s, "\"name\":\"Launch\",\"type\":\"lldb-dap\",\"request\":\"launch\","); break;
+    case DEBUG_ADAPTER_DEBUGPY: g_string_append(s, "\"name\":\"Launch\",\"type\":\"python\",\"request\":\"launch\","); break;
+    default: break;
+    }
+    g_string_append(s, "\"program\":");
+    lsp_json_append_string(s, program != NULL ? program : "");
+    g_string_append(s, ",\"args\":");
+    append_strings(s, args);
+    if (cwd != NULL) {
+        g_string_append(s, ",\"cwd\":");
+        lsp_json_append_string(s, cwd);
+    }
+    const gchar* stop = stop_on_entry ? "true" : "false";
+    switch (adapter) {
+    case DEBUG_ADAPTER_GDB: g_string_append_printf(s, ",\"stopAtBeginningOfMainSubprogram\":%s", stop); break;
+    case DEBUG_ADAPTER_DEBUGPY:
+        g_string_append_printf(s, ",\"stopOnEntry\":%s,\"console\":\"internalConsole\",\"justMyCode\":true,"
+                                  "\"redirectOutput\":true",
+                               stop);
+        break;
+    default: g_string_append_printf(s, ",\"stopOnEntry\":%s", stop); break;
+    }
+    g_string_append_c(s, '}');
+    return g_string_free(s, FALSE);
+}
+
+/* Whether path starts like a program (ELF, Mach-O, PE) */
+static gboolean is_binary_program(const gchar* path) {
+    FILE* f = g_fopen(path, "rb");
+    if (f == NULL) return FALSE;
+    guchar m[4] = { 0 };
+    gsize n = fread(m, 1, sizeof m, f);
+    fclose(f);
+    if (n < 2) return FALSE;
+    if (n == 4 && m[0] == 0x7f && m[1] == 'E' && m[2] == 'L' && m[3] == 'F') return TRUE;
+    if (n == 4 && ((m[0] == 0xcf && m[1] == 0xfa && m[2] == 0xed && m[3] == 0xfe) ||
+                   (m[0] == 0xce && m[1] == 0xfa && m[2] == 0xed && m[3] == 0xfe))) {
+        return TRUE;
+    }
+    return m[0] == 'M' && m[1] == 'Z';
+}
+
+typedef struct {
+    gchar* path;
+    gint64 mtime;
+} Candidate;
+
+static gint newest_first(gconstpointer a, gconstpointer b) {
+    const Candidate* x = a;
+    const Candidate* y = b;
+    if (x->mtime != y->mtime) return x->mtime > y->mtime ? -1 : 1;
+    return g_strcmp0(x->path, y->path);
+}
+
+GPtrArray* debug_launch_programs(const gchar* root, guint max) {
+    GPtrArray* out = g_ptr_array_new_with_free_func(g_free);
+    if (root == NULL) return out;
+    static const gchar* const DIRS[] = { "", "build", "target/debug", "bin", "out", "zig-out/bin", "Debug",
+                                         "cmake-build-debug", NULL };
+    GArray* found = g_array_new(FALSE, FALSE, sizeof(Candidate));
+    for (gint d = 0; DIRS[d] != NULL; d++) {
+        gchar* dir = DIRS[d][0] != '\0' ? g_build_filename(root, DIRS[d], NULL) : g_strdup(root);
+        GDir* gd = g_dir_open(dir, 0, NULL);
+        const gchar* name;
+        while (gd != NULL && (name = g_dir_read_name(gd)) != NULL) {
+            if (name[0] == '.') continue;
+            gchar* full = g_build_filename(dir, name, NULL);
+            GStatBuf st;
+            if (g_stat(full, &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & 0111) != 0 &&
+                g_str_has_suffix(name, ".so") == FALSE && is_binary_program(full)) {
+                Candidate c = { full, (gint64)st.st_mtime };
+                g_array_append_val(found, c);
+            } else {
+                g_free(full);
+            }
+        }
+        if (gd != NULL) g_dir_close(gd);
+        g_free(dir);
+    }
+    g_array_sort(found, newest_first);
+    for (guint i = 0; i < found->len; i++) {
+        Candidate* c = &g_array_index(found, Candidate, i);
+        if (max == 0 || out->len < max) {
+            g_ptr_array_add(out, c->path);
+        } else {
+            g_free(c->path);
+        }
+    }
+    g_array_unref(found);
+    return out;
+}

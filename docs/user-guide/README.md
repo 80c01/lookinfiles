@@ -38,6 +38,8 @@ of the current mode. The complete list of keys is in the
 - [Org-mode](org-mode.md): outlines, TODO items, dates, clocks and tables.
 - [Code navigation](code-navigation.md): go to definition, references,
   help cards, language servers.
+- [Debugging](debugging.md): breakpoints, steps, the call stack and the
+  variables (lldb-dap, GDB, debugpy).
 
 **Working**
 

@@ -1801,6 +1801,24 @@ Layers, from bottom to top
   seq with their answers, events, standard error as text, reverse requests
   refused; unit-tested with `tests/fixtures/fake_dap.py`
   ([debugger.md](debugger.md)).
+- `debug_launch` (layer 1, `debug/`) — what to start to debug a file: its
+  kind (compiled, Python), the adapter found in `PATH` (lldb-dap, else
+  `gdb -i dap`; `python3 -m debugpy.adapter`), the arguments of its launch
+  request, the executables of a project (ELF, Mach-O, PE in its folder,
+  `build/`, `target/debug/`...). Unit-tested.
+- `debug_session` (`debug/`) — the debugger: one session at a time
+  (`dap_client`; the order of [debugger.md](debugger.md)), every answer
+  dropped once its session ended (a generation), the breakpoints of the
+  files (`GtkTextMark`s in the open buffers, lines kept for closed files),
+  the current line (a text tag and the gutter's arrow), the keys F5, F6,
+  F9, F10, F11 (`debug_handle_key()`, called by `editor_modes` and, for the
+  Debug tab, by `ui`). It draws its marks through
+  `diff_gutter_set_mark_funcs()` (a mark column left of the line numbers of
+  the live gutters; a click there toggles a breakpoint).
+- `debug_tab` (`debug/`) — the Debug tab of the preview notebook: state and
+  buttons, call stack, variables (a `GtkTreeListModel` whose children are
+  read when unfolded), console with an expression entry; what the buttons do
+  comes from the session (`debug_tab_set_actions()`, no include cycle).
 - `line_comment` (layer 1) — the comment of a file's language (line or
   block) and the toggle of a block of lines (comment at the smallest
   indentation, uncomment when all are commented). Unit-tested.

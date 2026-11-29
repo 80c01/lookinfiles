@@ -18,6 +18,12 @@
 #define NUMBERS_PAD_LEFT 8
 #define NUMBERS_PAD_RIGHT 8
 #define NUMBERS_MIN_DIGITS 2
+/* The debugger's mark column, left of the numbers (live gutters) */
+#define MARKS_WIDTH 14
+
+static DiffGutterMarkFunc mark_func;
+static DiffGutterClickFunc click_func;
+static gpointer mark_data;
 
 typedef struct {
     GtkTextView* view;
@@ -94,9 +100,13 @@ static void recompute(DiffGutter* g) {
 }
 
 /* Gutter width: change bar, plus the number column when shown */
+static gint marks_width(DiffGutter* g) {
+    return g->live && mark_func != NULL ? MARKS_WIDTH : 0;
+}
+
 static gint wanted_width(DiffGutter* g) {
     if (g->numbers_from < 0) {
-        return DIFF_GUTTER_WIDTH;
+        return marks_width(g) + DIFF_GUTTER_WIDTH;
     }
     gint last = gtk_text_buffer_get_line_count(g->buffer) - g->numbers_from;
     gint digits = 1;
@@ -108,7 +118,7 @@ static gint wanted_width(DiffGutter* g) {
     gint digit_w = 0;
     pango_layout_get_pixel_size(layout, &digit_w, NULL);
     g_object_unref(layout);
-    return NUMBERS_PAD_LEFT + digits * digit_w + NUMBERS_PAD_RIGHT + DIFF_GUTTER_WIDTH;
+    return marks_width(g) + NUMBERS_PAD_LEFT + digits * digit_w + NUMBERS_PAD_RIGHT + DIFF_GUTTER_WIDTH;
 }
 
 static void update_width(DiffGutter* g) {
@@ -321,6 +331,30 @@ static void draw_number(DiffGutter* g, cairo_t* cr, PangoLayout* layout, gint nu
     pango_cairo_show_layout(cr, layout);
 }
 
+/* The debugger's marks of a line at y (height h) in the mark column */
+static void draw_debug_marks(cairo_t* cr, guint marks, double y, double h) {
+    double cx = MARKS_WIDTH / 2.0;
+    double cy = y + MIN(h, 18.0) / 2.0;
+    if (marks & DIFF_GUTTER_MARK_BREAKPOINT) {
+        set_source_role(cr, PAL_ERROR);
+        cairo_arc(cr, cx, cy, 4.5, 0, 2 * G_PI);
+        if (marks & DIFF_GUTTER_MARK_UNVERIFIED) {
+            cairo_set_line_width(cr, 1.5);
+            cairo_stroke(cr);
+        } else {
+            cairo_fill(cr);
+        }
+    }
+    if (marks & DIFF_GUTTER_MARK_CURRENT) {
+        set_source_role(cr, PAL_WARNING);
+        cairo_move_to(cr, 2, cy - 5);
+        cairo_line_to(cr, MARKS_WIDTH - 2, cy);
+        cairo_line_to(cr, 2, cy + 5);
+        cairo_close_path(cr);
+        cairo_fill(cr);
+    }
+}
+
 /* Move to the next line; FALSE on the last one. gtk_text_iter_forward_line()
  * returns FALSE on reaching an empty last line, which must be drawn too. */
 static gboolean next_line(GtkTextIter* it) {
@@ -333,14 +367,15 @@ static void on_draw(GtkDrawingArea* area, cairo_t* cr, int width, int height, gp
     (void)area;
     DiffGutter* g = data;
     gboolean numbers = (g->numbers_from >= 0);
-    if (numbers && g->width_idle_id == 0 && wanted_width(g) != g->width) {
-        /* Font or line count changed: resize outside of drawing */
+    gboolean debug = marks_width(g) > 0;
+    if (g->width_idle_id == 0 && wanted_width(g) != g->width) {
+        /* Font, line count or mark column changed: resize outside of drawing */
         g->width_idle_id = g_idle_add(on_width_idle, g);
     }
-    if (!numbers && (g->marks == NULL || g->n_marks == 0)) {
+    if (!numbers && !debug && (g->marks == NULL || g->n_marks == 0)) {
         return;
     }
-    double bar_x = numbers ? width - DIFF_GUTTER_WIDTH : 0;
+    double bar_x = width - DIFF_GUTTER_WIDTH;
     PangoLayout* layout = NULL;
     gint cursor_line = -1;
     if (numbers) {
@@ -367,6 +402,9 @@ static void on_draw(GtkDrawingArea* area, cairo_t* cr, int width, int height, gp
         }
         if (numbers && line >= g->numbers_from) {
             draw_number(g, cr, layout, line - g->numbers_from + 1, line == cursor_line, wy, bar_x);
+        }
+        if (debug) {
+            draw_debug_marks(cr, mark_func(g->view, line, mark_data), wy, bh);
         }
         if (g->marks == NULL || line < 0 || (guint)line >= g->n_marks) {
             continue;
@@ -454,6 +492,39 @@ static void diff_gutter_free(gpointer data) {
     g_free(g);
 }
 
+/* A click in the mark column: the debugger's; elsewhere in the gutter, the
+ * text view's cursor goes to the line's start */
+static void on_gutter_pressed(GtkGestureClick* gesture, gint n_press, gdouble x, gdouble y, gpointer data) {
+    (void)n_press;
+    DiffGutter* g = data;
+    gint bx = 0;
+    gint by = 0;
+    gtk_text_view_window_to_buffer_coords(g->view, GTK_TEXT_WINDOW_LEFT, (gint)x, (gint)y, &bx, &by);
+    GtkTextIter it;
+    gtk_text_view_get_line_at_y(g->view, &it, by, NULL);
+    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+    if (click_func != NULL && x < marks_width(g)) {
+        click_func(g->view, gtk_text_iter_get_line(&it), mark_data);
+    } else {
+        gtk_text_buffer_place_cursor(g->buffer, &it);
+        gtk_widget_grab_focus(GTK_WIDGET(g->view));
+    }
+}
+
+void diff_gutter_set_mark_funcs(DiffGutterMarkFunc marks, DiffGutterClickFunc click, gpointer data) {
+    mark_func = marks;
+    click_func = click;
+    mark_data = data;
+    for (GList* l = gutters; l != NULL; l = l->next) update_width(l->data);
+}
+
+void diff_gutter_queue_draw_all(void) {
+    for (GList* l = gutters; l != NULL; l = l->next) {
+        DiffGutter* g = l->data;
+        gtk_widget_queue_draw(g->area);
+    }
+}
+
 void diff_gutter_attach(GtkWidget* text_view, gboolean live) {
     if (g_object_get_data(G_OBJECT(text_view), DIFF_GUTTER_KEY) != NULL) {
         return;
@@ -470,8 +541,14 @@ void diff_gutter_attach(GtkWidget* text_view, gboolean live) {
     g->area = gtk_drawing_area_new();
     gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(g->area), DIFF_GUTTER_WIDTH);
     gtk_widget_set_size_request(g->area, DIFF_GUTTER_WIDTH, -1);
-    gtk_widget_set_can_target(g->area, FALSE);
+    gtk_widget_set_can_target(g->area, live);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(g->area), on_draw, g, NULL);
+    if (live) {
+        GtkGesture* click = gtk_gesture_click_new();
+        gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_PRIMARY);
+        g_signal_connect(click, "pressed", G_CALLBACK(on_gutter_pressed), g);
+        gtk_widget_add_controller(g->area, GTK_EVENT_CONTROLLER(click));
+    }
     gtk_text_view_set_gutter(g->view, GTK_TEXT_WINDOW_LEFT, g->area);
 
     track_vadjustment(g);

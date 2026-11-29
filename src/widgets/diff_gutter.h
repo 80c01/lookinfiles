@@ -37,4 +37,22 @@ void diff_gutter_add_companion(GtkWidget* text_view, GtkWidget* widget);
  * commit, checkout...) */
 void diff_gutter_refresh_all(void);
 
+/* Line marks of a debugger, in a column of their own at the left of the
+ * live gutters (editor tabs): a breakpoint (a dot; hollow when the debugger
+ * has not verified it) and the line where the program is stopped (an
+ * arrow). One function answers for every gutter. */
+enum {
+    DIFF_GUTTER_MARK_BREAKPOINT = 1 << 0,
+    DIFF_GUTTER_MARK_UNVERIFIED = 1 << 1, /* with BREAKPOINT */
+    DIFF_GUTTER_MARK_CURRENT = 1 << 2
+};
+/* The marks (DIFF_GUTTER_MARK_*) of 0-based line of view */
+typedef guint (*DiffGutterMarkFunc)(GtkTextView* view, gint line, gpointer data);
+/* A click in the mark column on line */
+typedef void (*DiffGutterClickFunc)(GtkTextView* view, gint line, gpointer data);
+/* Set the functions (NULL: no mark column); every live gutter is redrawn */
+void diff_gutter_set_mark_funcs(DiffGutterMarkFunc marks, DiffGutterClickFunc click, gpointer data);
+/* Redraw the marks of every gutter */
+void diff_gutter_queue_draw_all(void);
+
 #endif /* DIFF_GUTTER_H */

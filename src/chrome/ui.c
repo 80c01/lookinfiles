@@ -15,6 +15,8 @@
 #include "workspace/layout_switcher.h"
 #include "workspace/layout_history.h"
 #include "chrome/command_palette.h"
+#include "debug/debug_session.h"
+#include "debug/debug_tab.h"
 #include "chrome/preferences.h"
 #include "chrome/themes.h"
 #include "widgets/panels.h"
@@ -187,7 +189,8 @@ void close_shown_tab(AppData* app) {
         if (launcher_tab_close_shown(app) || canvas_view_close_shown(app) || video_tab_close_shown(app) || ipynb_tab_close_shown(app) || diff_tab_close_shown(app) || help_guide_close_shown(app) || sysmon_tab_close_shown(app) || diagnostics_tab_close_shown(app) || welcome_tab_close_shown(app) || disk_usage_tab_close_shown(app) || deep_search_tab_close_shown(app) || browser_close_shown(app) || games_tab_close_shown(app)) {
             return;
         }
-        if (code_problems_close_shown(app) || code_refs_close_shown(app) || task_page_close_shown(app)) {
+        if (code_problems_close_shown(app) || code_refs_close_shown(app) || task_page_close_shown(app) ||
+            debug_tab_close_shown(app)) {
             return;
         }
     }
@@ -435,6 +438,11 @@ gboolean on_window_key_press(GtkEventControllerKey* controller, guint keyval,
     if (!is_emacs_tab && (state & GDK_CONTROL_MASK) && (state & GDK_SHIFT_MASK) && !(state & GDK_ALT_MASK) &&
         (keyval == GDK_KEY_b || keyval == GDK_KEY_B)) {
         browser_open(app, NULL);
+        return TRUE;
+    }
+
+    /* The debugger's keys in the Debug tab (editor tabs take them themselves) */
+    if (debug_tab_has_focus(app) && debug_handle_key(app, editor_current_tab(app), keyval, state)) {
         return TRUE;
     }
 

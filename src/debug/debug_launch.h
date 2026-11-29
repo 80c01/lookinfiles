@@ -1,0 +1,45 @@
+#ifndef DEBUG_LAUNCH_H
+#define DEBUG_LAUNCH_H
+
+/* What to start to debug a file (docs/debugger.md): the kind of program
+ * (compiled, Python), the adapter found in PATH and the arguments of its
+ * launch request. Pure GLib (layer 1; the PATH lookup and the folder
+ * listing are passed in or done on demand), unit-tested. */
+#include <glib.h>
+
+typedef enum {
+    DEBUG_KIND_NONE,
+    DEBUG_KIND_NATIVE, /* a compiled program: C, C++, Rust, Zig, Go, Fortran... */
+    DEBUG_KIND_PYTHON  /* the Python file itself */
+} DebugKind;
+
+typedef enum {
+    DEBUG_ADAPTER_NONE,
+    DEBUG_ADAPTER_LLDB,    /* lldb-dap, lldb-vscode */
+    DEBUG_ADAPTER_GDB,     /* gdb -i dap (GDB 14+) */
+    DEBUG_ADAPTER_DEBUGPY  /* python3 -m debugpy.adapter */
+} DebugAdapter;
+
+/* The kind of program a source file is part of, from its name */
+DebugKind debug_launch_kind(const gchar* path);
+
+/* A program's path in PATH, or NULL (g_find_program_in_path() in the
+ * application; caller frees) */
+typedef gchar* (*DebugFindFunc)(const gchar* program);
+
+/* The adapter for kind and its command line (NULL-terminated; *argv NULL
+ * when none is installed); *name its name for messages ("lldb-dap") */
+DebugAdapter debug_launch_adapter(DebugKind kind, DebugFindFunc find, gchar*** argv, gchar** name);
+
+/* The arguments of the launch request (a JSON object): program, its
+ * arguments (may be NULL), its folder (cwd), stop at the start */
+gchar* debug_launch_arguments(DebugAdapter adapter, const gchar* program, const gchar* const* args, const gchar* cwd,
+                              gboolean stop_on_entry);
+
+/* The executables a compiled project may build, for the program asked
+ * (regular files with the execute bit, not scripts: ELF, Mach-O or PE
+ * magic), newest first: in root, build/, target/debug/, bin/, out/,
+ * zig-out/bin/ (not recursive); at most max. Caller unrefs. */
+GPtrArray* debug_launch_programs(const gchar* root, guint max);
+
+#endif /* DEBUG_LAUNCH_H */

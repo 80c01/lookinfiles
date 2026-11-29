@@ -70,6 +70,7 @@
 #include "jupyter/ipynb_tab.h"
 #include "notes/note_types.h"
 #include "code/code_diag.h"
+#include "debug/debug_session.h"
 #include "code/code_intel.h"
 #include "code/code_problems.h"
 #include "code/code_nav.h"
@@ -657,6 +658,7 @@ int main(int argc, char** argv) {
     video_preview_init(app);
     audio_preview_init(app);
     git_tab_init(app);
+    debug_init(app);
     profile_mark("media and git");
     editor_set_open_hook(ipynb_tab_open); /* Jupyter notebooks: a tab of their own */
     image_file_set_func(preview_source_image_file); /* pictures of remote documents: copies */
@@ -836,6 +838,7 @@ int main(int argc, char** argv) {
     editor_save_all_buffers(app);
     code_intel_shutdown(app);   /* language servers: shutdown, exit */
     code_diag_shutdown(app);
+    debug_free(app);            /* a debug session ended */
     latex_build_free(app);      /* a running compilation stopped */
     task_run_free(app);         /* a running task stopped */
     latex_sync_free(app);

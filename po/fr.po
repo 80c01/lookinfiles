@@ -15467,3 +15467,142 @@ msgstr "Supprimer les lignes"
 
 msgid "Command palette: the commands of the editor tab and of the window, with their keys (type part of a name, Enter runs it)"
 msgstr "Palette de commandes : les commandes de l’onglet d’édition et de la fenêtre, avec leurs touches (tapez une partie d’un nom, Entrée la lance)"
+
+# The debugger
+msgid "Start Debugging or Continue"
+msgstr "Lancer le débogage ou continuer"
+
+msgid "Stop Debugging"
+msgstr "Arrêter le débogage"
+
+msgid "Toggle Breakpoint"
+msgstr "Poser ou retirer un point d’arrêt"
+
+msgid "Debugger"
+msgstr "Débogueur"
+
+msgid "Start debugging the program of the tab's file, or continue / stop / restart"
+msgstr "Lancer le débogage du programme du fichier de l’onglet, ou continuer / arrêter / relancer"
+
+msgid "Set or remove a breakpoint on the cursor's line (also a click left of the line numbers)"
+msgstr "Poser ou retirer un point d’arrêt sur la ligne du curseur (aussi un clic à gauche des numéros de ligne)"
+
+msgid "Pause / step over / step into / step out"
+msgstr "Pause / pas à pas principal / détaillé / sortant"
+
+msgid "the debug adapter ended"
+msgstr "l’adaptateur de débogage s’est arrêté"
+
+msgid "The debug session ended"
+msgstr "La session de débogage est terminée"
+
+msgid "(not available)"
+msgstr "(indisponible)"
+
+msgid "The call stack could not be read"
+msgstr "La pile d’appels n’a pas pu être lue"
+
+msgid "The program could not go on"
+msgstr "Le programme n’a pas pu continuer"
+
+msgid "Not evaluated"
+msgstr "Non évalué"
+
+msgid "The breakpoints could not be set"
+msgstr "Les points d’arrêt n’ont pas pu être posés"
+
+msgid "The debug adapter refused the configuration"
+msgstr "L’adaptateur de débogage a refusé la configuration"
+
+msgid "The program exited with code %d\n"
+msgstr "Le programme s’est terminé avec le code %d\n"
+
+msgid "The debug adapter ended"
+msgstr "L’adaptateur de débogage s’est arrêté"
+
+msgid "The program could not be started"
+msgstr "Le programme n’a pas pu être lancé"
+
+msgid "The debug adapter did not start"
+msgstr "L’adaptateur de débogage n’a pas démarré"
+
+msgid "%s could not start: %s\n"
+msgstr "%s n’a pas pu démarrer : %s\n"
+
+msgid "Debugging %s with %s\n"
+msgstr "Débogage de %s avec %s\n"
+
+msgid "Debug a Program"
+msgstr "Déboguer un programme"
+
+msgid "_Debug"
+msgstr "_Déboguer"
+
+msgid "_Program"
+msgstr "_Programme"
+
+msgid "_Arguments"
+msgstr "_Arguments"
+
+msgid "The program built with debugging information (-g), relative to the project folder or absolute; the arguments as a shell would split them."
+msgstr "Le programme compilé avec les informations de débogage (-g), relatif au dossier du projet ou absolu ; les arguments découpés comme le ferait un shell."
+
+msgid "Open a file of the program to debug, then F5"
+msgstr "Ouvrez un fichier du programme à déboguer, puis F5"
+
+msgid "Debugging on a remote machine is not supported yet"
+msgstr "Le débogage sur une machine distante n’est pas encore pris en charge"
+
+msgid "No debugger for this kind of file"
+msgstr "Aucun débogueur pour ce type de fichier"
+
+msgid "Debugging Python needs python3 with debugpy (pip install debugpy)"
+msgstr "Déboguer du Python demande python3 avec debugpy (pip install debugpy)"
+
+msgid "Debugging needs lldb-dap, or GDB 14 or later (gdb -i dap)"
+msgstr "Le débogage demande lldb-dap, ou GDB 14 ou plus (gdb -i dap)"
+
+msgid "Start or Continue (F5)"
+msgstr "Lancer ou continuer (F5)"
+
+msgid "Pause (F6)"
+msgstr "Pause (F6)"
+
+msgid "Step Over (F10)"
+msgstr "Pas à pas principal (F10)"
+
+msgid "Step Into (F11)"
+msgstr "Pas à pas détaillé (F11)"
+
+msgid "Step Out (Shift+F11)"
+msgstr "Pas à pas sortant (Shift+F11)"
+
+msgid "Restart (Ctrl+Shift+F5)"
+msgstr "Relancer (Ctrl+Shift+F5)"
+
+msgid "Stop (Shift+F5)"
+msgstr "Arrêter (Shift+F5)"
+
+msgid "Close Debug"
+msgstr "Fermer Debug"
+
+msgid "Call Stack"
+msgstr "Pile d’appels"
+
+msgid "Expression to evaluate (Enter)"
+msgstr "Expression à évaluer (Entrée)"
+
+msgid "Console"
+msgstr "Console"
+
+msgid "Debug"
+msgstr "Debug"
+
+msgid "Starting…"
+msgstr "Démarrage…"
+
+msgid "Paused"
+msgstr "En pause"
+
+msgid "Not debugging (F5 starts)"
+msgstr "Pas de débogage (F5 le lance)"

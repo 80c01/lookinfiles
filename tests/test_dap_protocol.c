@@ -37,8 +37,11 @@ static void test_outgoing(void) {
     s = dap_args_evaluate("a\"b", 7, "repl");
     g_assert_cmpstr(s, ==, "{\"expression\":\"a\\\"b\",\"frameId\":7,\"context\":\"repl\"}");
     g_free(s);
-    s = dap_args_evaluate("x", 0, NULL);
+    s = dap_args_evaluate("x", -1, NULL);
     g_assert_cmpstr(s, ==, "{\"expression\":\"x\",\"context\":\"repl\"}");
+    g_free(s);
+    s = dap_args_evaluate("x", 0, "watch"); /* gdb's first frame is 0 */
+    g_assert_cmpstr(s, ==, "{\"expression\":\"x\",\"frameId\":0,\"context\":\"watch\"}");
     g_free(s);
     s = dap_args_disconnect(TRUE);
     g_assert_cmpstr(s, ==, "{\"restart\":false,\"terminateDebuggee\":true}");
@@ -91,6 +94,21 @@ static void test_messages(void) {
 
     m = parse("{\"seq\":9,\"type\":\"event\",\"event\":\"exited\",\"body\":{\"exitCode\":3}}");
     g_assert_cmpint(dap_parse_exited(m->body), ==, 3);
+    dap_message_free(m);
+
+    m = parse("{\"seq\":11,\"type\":\"event\",\"event\":\"breakpoint\",\"body\":{\"reason\":\"changed\","
+              "\"breakpoint\":{\"id\":1,\"verified\":true,\"line\":3,\"source\":{\"path\":\"/p/a.c\"}}}}");
+    gboolean verified = FALSE;
+    gint bline = 0;
+    gchar* bpath = NULL;
+    g_assert_true(dap_parse_breakpoint_event(m->body, &verified, &bline, &bpath));
+    g_assert_true(verified);
+    g_assert_cmpint(bline, ==, 3);
+    g_assert_cmpstr(bpath, ==, "/p/a.c");
+    g_free(bpath);
+    dap_message_free(m);
+    m = parse("{\"seq\":12,\"type\":\"event\",\"event\":\"breakpoint\",\"body\":{}}");
+    g_assert_false(dap_parse_breakpoint_event(m->body, &verified, &bline, &bpath));
     dap_message_free(m);
 
     m = parse("{\"seq\":10,\"type\":\"request\",\"command\":\"runInTerminal\",\"arguments\":{\"args\":[]}}");

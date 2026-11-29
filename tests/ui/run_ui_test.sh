@@ -639,6 +639,10 @@ key ctrl+shift+p; sleep 0.5; shot command_palette     # every command, with its 
 xdotool type --delay 60 "fmt"
                         shot command_palette_filtered # Format Document, Format Selection first
 key Escape;             shot command_palette_closed
+key F9;                 shot breakpoint_set           # a red dot left of the line numbers
+key F5; sleep 1;        shot debug_program_dialog     # the program of the C project asked
+key Escape; sleep 0.3;  shot debug_dialog_cancelled
+key F9;                 shot breakpoint_removed
 key ctrl+k ctrl+o; sleep 1; shot tagbar_shown       # symbols beside the text, on main()
 key c;                  shot tagbar_collapsed     # every group collapsed
 key c;                  shot tagbar_expanded

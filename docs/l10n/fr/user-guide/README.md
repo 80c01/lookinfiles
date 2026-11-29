@@ -43,6 +43,8 @@ la [référence du clavier](../keyboard.md) (en anglais).
   tableaux.
 - [Navigation dans le code](code-navigation.md) : aller à la définition,
   références, fiches d’aide, serveurs de langage.
+- [Débogage](debugging.md) : points d’arrêt, pas à pas, pile d’appels et
+  variables (lldb-dap, GDB, debugpy).
 
 **Travailler**
 

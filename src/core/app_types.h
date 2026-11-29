@@ -236,6 +236,8 @@ typedef struct AppData {
     struct CodeNav* code_nav;       /* code navigation state (code_nav.c), created on first use */
     struct CodeIntel* code_intel;   /* language servers (code_intel.c), created on first use */
     struct CodeDiag* code_diag;     /* diagnostics of the files (code_diag.c), created on first use */
+    struct DebugSession* debug;     /* the debugger: session and breakpoints (debug_session.c) */
+    struct DebugTab* debug_tab;     /* the Debug tab while open (debug_tab.c) */
     GtkWidget* refs_page;           /* References page of the preview notebook (code_refs.c), or NULL */
     GtkWidget* search_page;         /* Search page (text search results, code_refs.c), or NULL */
     GtkWidget* problems_page;       /* Problems page (LSP diagnostics, code_problems.c), or NULL */

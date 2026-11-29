@@ -1,3 +1,4 @@
+#include "debug/debug_session.h"
 #include "editor/editor_modes.h"
 #include "core/i18n.h"
 #include "core/remote_path.h"
@@ -1119,6 +1120,9 @@ static gboolean dispatch_key(AppData* app, EditorTab* tab, EditorModeState* st,
         emacs_echo(tab, "C-u-");
         return TRUE;
     }
+
+    /* The debugger's keys (F5, F9, F10, F11...), the same in every mode */
+    if (debug_handle_key(app, tab, keyval, state)) return TRUE;
 
     /* Next / previous tab keys of the tab's mode that take no prefix (Vim and
      * Notepad Ctrl+PgDn / Ctrl+PgUp, Notepad Ctrl+Tab); gt and C-x <right>
