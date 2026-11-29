@@ -54,6 +54,26 @@ DebugAdapter debug_launch_adapter(DebugKind kind, DebugFindFunc find, gchar*** a
         if (name != NULL) *name = g_strdup(lldbs[i]);
         return DEBUG_ADAPTER_LLDB;
     }
+    /* Debian and Ubuntu name it after its LLVM version only */
+    for (gint v = 30; v >= 14; v--) {
+        for (gint i = 0; lldbs[i] != NULL; i++) {
+            gchar* versioned = g_strdup_printf("%s-%d", lldbs[i], v);
+            gchar* p = find(versioned);
+            if (p == NULL) {
+                g_free(versioned);
+                continue;
+            }
+            gchar* vv[] = { p, NULL };
+            *argv = g_strdupv(vv);
+            g_free(p);
+            if (name != NULL) {
+                *name = versioned;
+            } else {
+                g_free(versioned);
+            }
+            return DEBUG_ADAPTER_LLDB;
+        }
+    }
     gchar* gdb = find("gdb");
     if (gdb == NULL) return DEBUG_ADAPTER_NONE;
     gchar* v[] = { gdb, (gchar*)"-i", (gchar*)"dap", (gchar*)"-q", NULL };
@@ -118,6 +138,13 @@ gchar* debug_launch_arguments(DebugAdapter adapter, const gchar* program, const 
     case DEBUG_ADAPTER_DEBUGPY:
         g_string_append_printf(s, ",\"stopOnEntry\":%s,\"console\":\"internalConsole\",\"justMyCode\":true,"
                                   "\"redirectOutput\":true",
+                               stop);
+        break;
+    case DEBUG_ADAPTER_LLDB:
+        /* ASLR kept: turning it off (personality()) is refused in containers;
+         * lldb-dap 19 ignores disableASLR, the setting does it */
+        g_string_append_printf(s, ",\"stopOnEntry\":%s,\"disableASLR\":false,"
+                                  "\"initCommands\":[\"settings set target.disable-aslr false\"]",
                                stop);
         break;
     default: g_string_append_printf(s, ",\"stopOnEntry\":%s", stop); break;

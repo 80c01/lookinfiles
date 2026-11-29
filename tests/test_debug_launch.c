@@ -50,6 +50,13 @@ static void test_adapter(void) {
     g_assert_cmpint(debug_launch_adapter(DEBUG_KIND_PYTHON, fake_find, &argv, NULL), ==, DEBUG_ADAPTER_DEBUGPY);
     g_assert_cmpstr(argv[0], ==, "/usr/bin/python");
     g_strfreev(argv);
+    const gchar* versioned[] = { "gdb", "lldb-dap-19", NULL };
+    installed = versioned;
+    g_assert_cmpint(debug_launch_adapter(DEBUG_KIND_NATIVE, fake_find, &argv, &name), ==, DEBUG_ADAPTER_LLDB);
+    g_assert_cmpstr(argv[0], ==, "/usr/bin/lldb-dap-19");
+    g_assert_cmpstr(name, ==, "lldb-dap-19");
+    g_strfreev(argv);
+    g_free(name);
     installed = NULL;
     g_assert_cmpint(debug_launch_adapter(DEBUG_KIND_NATIVE, fake_find, &argv, &name), ==, DEBUG_ADAPTER_NONE);
     g_assert_null(argv);
@@ -65,7 +72,8 @@ static void test_arguments(void) {
     g_free(s);
     s = debug_launch_arguments(DEBUG_ADAPTER_LLDB, "/p/a.out", NULL, NULL, TRUE);
     g_assert_cmpstr(s, ==, "{\"name\":\"Launch\",\"type\":\"lldb-dap\",\"request\":\"launch\",\"program\":"
-                           "\"/p/a.out\",\"args\":[],\"stopOnEntry\":true}");
+                           "\"/p/a.out\",\"args\":[],\"stopOnEntry\":true,\"disableASLR\":false,"
+                           "\"initCommands\":[\"settings set target.disable-aslr false\"]}");
     g_free(s);
     s = debug_launch_arguments(DEBUG_ADAPTER_DEBUGPY, "/p/x.py", NULL, "/p", FALSE);
     g_assert_nonnull(strstr(s, "\"type\":\"python\""));

@@ -495,8 +495,10 @@ static void evaluate(AppData* app, const gchar* expression) {
     if (s == NULL || s->client == NULL) return;
     gint64 frame = -1;
     if (s->frames != NULL && s->frame < s->frames->len) frame = ((DapFrame*)g_ptr_array_index(s->frames, s->frame))->id;
-    /* GDB runs a "repl" expression as one of its commands */
-    const gchar* context = s->adapter == DEBUG_ADAPTER_GDB ? "watch" : "repl";
+    /* GDB runs a "repl" expression as one of its commands, lldb-dap tries it
+     * as one first: an expression is asked for ("watch"); debugpy's "repl"
+     * also runs statements */
+    const gchar* context = s->adapter == DEBUG_ADAPTER_DEBUGPY ? "repl" : "watch";
     request(s, "evaluate", dap_args_evaluate(expression, frame, context), on_evaluated, NULL, NULL);
 }
 

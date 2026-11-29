@@ -28,7 +28,9 @@ DebugKind debug_launch_kind(const gchar* path);
 typedef gchar* (*DebugFindFunc)(const gchar* program);
 
 /* The adapter for kind and its command line (NULL-terminated; *argv NULL
- * when none is installed); *name its name for messages ("lldb-dap") */
+ * when none is installed); *name its name for messages ("lldb-dap"). For
+ * compiled programs: lldb-dap, lldb-vscode, their versioned names
+ * (lldb-dap-19: Debian, Ubuntu), else gdb. */
 DebugAdapter debug_launch_adapter(DebugKind kind, DebugFindFunc find, gchar*** argv, gchar** name);
 
 /* The command line of debugpy's adapter run by python */

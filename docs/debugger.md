@@ -50,7 +50,13 @@ The order of the messages, as the protocol asks:
   program's symbols load, then a `breakpoint` event verifies them; frames
   are numbered from 0; an `evaluate` in the `repl` context runs a GDB
   command, so expressions go in the `watch` context.
-- **lldb-dap**: `stopOnEntry`, the launch `type` is `lldb-dap`.
+- **lldb-dap**: `stopOnEntry`, the launch `type` is `lldb-dap`; Debian
+  and Ubuntu install it as `lldb-dap-19` (versioned names are looked for);
+  ASLR is left on (`settings set target.disable-aslr false` in
+  `initCommands`: turning it off is refused in containers, and lldb-dap 19
+  ignores `disableASLR`); console expressions use the `watch` context (in
+  `repl` a word is tried as an lldb command first). Checked with
+  lldb-dap 19 and debugpy 1.8.
 - **debugpy**: the adapter waits for `configurationDone` before it answers
   `launch`; the program's output comes as `output` events
   (`redirectOutput`).
