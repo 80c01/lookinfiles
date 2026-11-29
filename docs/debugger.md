@@ -76,3 +76,7 @@ The program of a compiled project is kept in `debug.ini` of the
 configuration folder (one group per project root: `program`, `args`).
 They work in editor tabs (every mode) and in the Debug and Build tabs; the other tabs
 keep their own `F5` (reload, search again...).
+
+In the Debug tab, the call stack and the variables take the navigation keys
+of the global mode (`focus_route_attach_list()`: `j` / `k`, `gt` / `gT`,
+`Ctrl+W w`...); the console takes the panel and tab keys.

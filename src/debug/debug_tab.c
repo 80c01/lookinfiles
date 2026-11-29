@@ -5,6 +5,8 @@
 #include "theme/text_style.h"
 #include "theme/text_tags.h"
 #include "theme/theme.h"
+#include "explorer/nav_keys.h"
+#include "widgets/focus_route.h"
 #include "widgets/panels.h"
 
 #define MAX_CONSOLE_CHARS (2 * 1024 * 1024)
@@ -118,6 +120,28 @@ static void on_button(GtkButton* button, gpointer data) {
     DebugTab* t = data;
     DebugAction a = (DebugAction)GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "debug-action"));
     if (actions.act != NULL) actions.act(t->app, a);
+}
+
+/* The console: the panel and tab keys of the global mode (gt / gT, Vim
+ * Ctrl+W w, Notepad Ctrl+Tab...) */
+static gboolean on_console_key(GtkEventControllerKey* ctrl, guint keyval, guint keycode,
+                               GdkModifierType state, gpointer data) {
+    (void)keycode;
+    AppData* app = data;
+    NavPrefix next = NAV_PREFIX_NONE;
+    NavAction action = nav_keys_lookup(app_nav_style(app), (NavPrefix)app->nav_prefix, keyval, state, &next);
+    app->nav_prefix = next;
+    switch (action) {
+    case NAV_PENDING: return TRUE;
+    case NAV_PANEL_NEXT:
+    case NAV_PANEL_PREV:
+    case NAV_TAB_CLOSE:
+    case NAV_TAB_NEXT:
+    case NAV_TAB_PREV:
+        focus_route_panel_action(app, gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(ctrl)), action);
+        return TRUE;
+    default: return FALSE;
+    }
 }
 
 static void on_frame_selected(GtkSingleSelection* sel, GParamSpec* pspec, gpointer data) {
@@ -291,11 +315,17 @@ static DebugTab* ensure_tab(AppData* app) {
 
     GListStore* root = g_list_store_new(DEBUG_TYPE_VAR);
     t->vars = gtk_tree_list_model_new(G_LIST_MODEL(root), FALSE, FALSE, var_children, t, NULL);
-    GtkNoSelection* vsel = gtk_no_selection_new(G_LIST_MODEL(g_object_ref(t->vars)));
+    GtkSingleSelection* vsel = gtk_single_selection_new(G_LIST_MODEL(g_object_ref(t->vars)));
+    gtk_single_selection_set_autoselect(vsel, FALSE);
+    gtk_single_selection_set_can_unselect(vsel, TRUE);
     GtkListItemFactory* vf = gtk_signal_list_item_factory_new();
     g_signal_connect(vf, "setup", G_CALLBACK(on_var_setup), NULL);
     g_signal_connect(vf, "bind", G_CALLBACK(on_var_bind), NULL);
-    t->var_list = gtk_list_view_new(GTK_SELECTION_MODEL(vsel), vf);
+    t->var_list = gtk_list_view_new(GTK_SELECTION_MODEL(g_object_ref(vsel)), vf);
+    /* The global mode's keys (j / k, gt / gT, Ctrl+W w...) in both lists */
+    focus_route_attach_list(app, t->frame_list, t->frame_sel);
+    focus_route_attach_list(app, t->var_list, vsel);
+    g_object_unref(vsel);
 
     GtkWidget* left = gtk_paned_new(GTK_ORIENTATION_VERTICAL);
     paned_use_thin_handle(left);
@@ -311,6 +341,9 @@ static DebugTab* ensure_tab(AppData* app) {
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(t->console_view), GTK_WRAP_WORD_CHAR);
     set_view_text_padding(t->console_view);
     set_view_monospace(t->console_view, TRUE);
+    GtkEventController* keys = gtk_event_controller_key_new();
+    g_signal_connect(keys, "key-pressed", G_CALLBACK(on_console_key), app);
+    gtk_widget_add_controller(t->console_view, keys);
     t->console = gtk_text_view_get_buffer(GTK_TEXT_VIEW(t->console_view));
     ensure_tags(t->console);
     GtkTextIter end;
