@@ -8,6 +8,7 @@
 #include "debug/debug_launch.h"
 #include "debug/debug_tab.h"
 #include "editor/editor.h"
+#include "jupyter/ipynb_python.h"
 #include "theme/text_tags.h"
 #include "widgets/dialog.h"
 #include "widgets/diff_gutter.h"
@@ -748,6 +749,25 @@ static gboolean ask_program(DebugSession* s, const gchar* root, gchar** program,
     return ok;
 }
 
+/* debugpy run by the Python of the file's project: the one chosen for its
+ * folder (as for notebooks), else its virtual environment's when debugpy is
+ * there, else python3 of the PATH */
+static DebugAdapter python_adapter(const gchar* path, gchar*** argv, gchar** name) {
+    gchar* dir = g_path_get_dirname(path);
+    gchar* python = ipynb_python_chosen(path, dir);
+    if (python == NULL) {
+        gchar* venv = ipynb_python_find_venv(dir);
+        if (debug_launch_venv_has_debugpy(venv)) python = ipynb_python_venv_python(venv);
+        g_free(venv);
+    }
+    g_free(dir);
+    if (python == NULL) return debug_launch_adapter(DEBUG_KIND_PYTHON, g_find_program_in_path, argv, name);
+    *argv = debug_launch_debugpy_argv(python);
+    *name = g_strdup("debugpy");
+    g_free(python);
+    return DEBUG_ADAPTER_DEBUGPY;
+}
+
 void debug_start_or_continue(AppData* app, EditorTab* tab) {
     DebugSession* s = session_of(app);
     if (s == NULL) return;
@@ -766,7 +786,8 @@ void debug_start_or_continue(AppData* app, EditorTab* tab) {
     DebugKind kind = debug_launch_kind(tab->path);
     gchar** argv = NULL;
     gchar* name = NULL;
-    DebugAdapter adapter = debug_launch_adapter(kind, g_find_program_in_path, &argv, &name);
+    DebugAdapter adapter = kind == DEBUG_KIND_PYTHON ? python_adapter(tab->path, &argv, &name)
+                                                     : debug_launch_adapter(kind, g_find_program_in_path, &argv, &name);
     if (adapter == DEBUG_ADAPTER_NONE) {
         msg_tab(app, tab, kind == DEBUG_KIND_NONE     ? _("No debugger for this kind of file")
                           : kind == DEBUG_KIND_PYTHON ? _("Debugging Python needs python3 with debugpy (pip install debugpy)")

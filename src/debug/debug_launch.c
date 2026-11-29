@@ -63,6 +63,30 @@ DebugAdapter debug_launch_adapter(DebugKind kind, DebugFindFunc find, gchar*** a
     return DEBUG_ADAPTER_GDB;
 }
 
+gchar** debug_launch_debugpy_argv(const gchar* python) {
+    gchar* v[] = { (gchar*)python, (gchar*)"-m", (gchar*)"debugpy.adapter", NULL };
+    return g_strdupv(v);
+}
+
+gboolean debug_launch_venv_has_debugpy(const gchar* venv) {
+    if (venv == NULL) return FALSE;
+    gchar* win = g_build_filename(venv, "Lib", "site-packages", "debugpy", NULL);
+    gboolean found = g_file_test(win, G_FILE_TEST_IS_DIR);
+    g_free(win);
+    gchar* lib = g_build_filename(venv, "lib", NULL);
+    GDir* d = found ? NULL : g_dir_open(lib, 0, NULL);
+    const gchar* name;
+    while (d != NULL && !found && (name = g_dir_read_name(d)) != NULL) {
+        if (!g_str_has_prefix(name, "python")) continue;
+        gchar* pkg = g_build_filename(lib, name, "site-packages", "debugpy", NULL);
+        found = g_file_test(pkg, G_FILE_TEST_IS_DIR);
+        g_free(pkg);
+    }
+    if (d != NULL) g_dir_close(d);
+    g_free(lib);
+    return found;
+}
+
 static void append_strings(GString* s, const gchar* const* list) {
     g_string_append_c(s, '[');
     for (gint i = 0; list != NULL && list[i] != NULL; i++) {

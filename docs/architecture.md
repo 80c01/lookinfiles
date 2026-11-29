@@ -1805,7 +1805,10 @@ Layers, from bottom to top
   kind (compiled, Python), the adapter found in `PATH` (lldb-dap, else
   `gdb -i dap`; `python3 -m debugpy.adapter`), the arguments of its launch
   request, the executables of a project (ELF, Mach-O, PE in its folder,
-  `build/`, `target/debug/`...). Unit-tested.
+  `build/`, `target/debug/`...), whether a virtual environment has debugpy
+  (its `site-packages` read). Unit-tested. The session runs debugpy with the
+  Python `ipynb_python` finds for the file (chosen, else the virtual
+  environment's).
 - `debug_session` (`debug/`) — the debugger: one session at a time
   (`dap_client`; the order of [debugger.md](debugger.md)), every answer
   dropped once its session ended (a generation), the breakpoints of the

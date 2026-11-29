@@ -453,7 +453,7 @@ canvas:core,editor,explorer,theme,widgets
 clock:core,theme
 chrome:canvas,clock,code,core,debug,diskuse,editor,explorer,games,git,jupyter,latex,markup,media,notes,preview,search,sysmon,tasks,terminal,theme,widgets,workspace
 code:core,editor,formats,git,markup,preview,theme,widgets
-debug:code,core,editor,explorer,formats,preview,theme,widgets
+debug:code,core,editor,explorer,formats,jupyter,preview,theme,widgets
 core:explorer,git,notes,terminal
 diskuse:core,explorer,git,theme,widgets
 editor:canvas,code,core,debug,explorer,games,git,latex,org,preview,search,terminal,theme,vim,widgets,workspace

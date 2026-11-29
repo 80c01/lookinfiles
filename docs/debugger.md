@@ -22,7 +22,7 @@ described in [architecture.md](architecture.md).
 | Language | Adapter | Needs |
 |---|---|---|
 | C, C++, Rust, Zig, Go (compiled) | `lldb-dap` (or `lldb-vscode`), else `gdb -i dap` | LLVM's lldb-dap, or GDB 14 or later |
-| Python | `python3 -m debugpy.adapter` | `pip install debugpy` |
+| Python | `<python> -m debugpy.adapter`: the Python chosen for the folder (as for notebooks), else the project's virtual environment's when debugpy is in it (`.venv`, `venv`, `env`, up to the repository's top), else `python3` of the PATH | `pip install debugpy` (in the virtual environment) |
 
 ## Modules
 

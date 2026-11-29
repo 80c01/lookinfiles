@@ -25,7 +25,11 @@ The command palette (`Ctrl+Shift+P`) has them too.
 
 `F5` in an editor tab starts the program of its file:
 
-- a **Python** file is run itself (saved first when it was changed);
+- a **Python** file is run itself (saved first when it was changed), by
+  the Python of its project: the one chosen for its folder (as for
+  notebooks), else the one of its virtual environment (`.venv`, `venv` or
+  `env`, up to the top of the repository) when debugpy is installed there,
+  else `python3`;
 - for a **compiled** language, a dialog asks for the program, built with
   debugging information (`-g`), and its arguments. It offers the newest
   program of the project (in its folder, `build/`, `target/debug/`,

@@ -31,6 +31,13 @@ typedef gchar* (*DebugFindFunc)(const gchar* program);
  * when none is installed); *name its name for messages ("lldb-dap") */
 DebugAdapter debug_launch_adapter(DebugKind kind, DebugFindFunc find, gchar*** argv, gchar** name);
 
+/* The command line of debugpy's adapter run by python */
+gchar** debug_launch_debugpy_argv(const gchar* python);
+
+/* Whether the virtual environment venv has debugpy installed (its
+ * site-packages read: nothing is run) */
+gboolean debug_launch_venv_has_debugpy(const gchar* venv);
+
 /* The arguments of the launch request (a JSON object): program, its
  * arguments (may be NULL), its folder (cwd), stop at the start */
 gchar* debug_launch_arguments(DebugAdapter adapter, const gchar* program, const gchar* const* args, const gchar* cwd,

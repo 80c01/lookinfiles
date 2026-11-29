@@ -132,11 +132,38 @@ static void test_programs(void) {
     g_free(root);
 }
 
+static void test_venv(void) {
+    gchar* venv = g_dir_make_tmp("debug_venv_XXXXXX", NULL);
+    g_assert_false(debug_launch_venv_has_debugpy(venv));
+    gchar* pkg = g_build_filename(venv, "lib", "python3.13", "site-packages", "debugpy", NULL);
+    g_assert_cmpint(g_mkdir_with_parents(pkg, 0700), ==, 0);
+    g_assert_true(debug_launch_venv_has_debugpy(venv));
+    g_assert_false(debug_launch_venv_has_debugpy(NULL));
+    gchar** argv = debug_launch_debugpy_argv("/v/bin/python");
+    g_assert_cmpstr(argv[0], ==, "/v/bin/python");
+    g_assert_cmpstr(argv[2], ==, "debugpy.adapter");
+    g_assert_null(argv[3]);
+    g_strfreev(argv);
+    const gchar* parts[] = { "debugpy", "site-packages", "python3.13", "lib", NULL };
+    gchar* cur = g_strdup(pkg);
+    for (gint i = 0; parts[i] != NULL; i++) {
+        g_rmdir(cur);
+        gchar* up = g_path_get_dirname(cur);
+        g_free(cur);
+        cur = up;
+    }
+    g_free(cur);
+    g_rmdir(venv);
+    g_free(pkg);
+    g_free(venv);
+}
+
 int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/debug_launch/kind", test_kind);
     g_test_add_func("/debug_launch/adapter", test_adapter);
     g_test_add_func("/debug_launch/arguments", test_arguments);
     g_test_add_func("/debug_launch/programs", test_programs);
+    g_test_add_func("/debug_launch/venv", test_venv);
     return g_test_run();
 }

@@ -27,7 +27,10 @@ La palette de commandes (`Ctrl+Shift+P`) les propose aussi.
 `F5` dans un onglet d’édition lance le programme de son fichier :
 
 - un fichier **Python** est lancé lui-même (enregistré d’abord s’il a
-  changé) ;
+  changé), par le Python de son projet : celui choisi pour son dossier
+  (comme pour les notebooks), sinon celui de son environnement virtuel
+  (`.venv`, `venv` ou `env`, jusqu’en haut du dépôt) quand debugpy y est
+  installé, sinon `python3` ;
 - pour un langage **compilé**, un dialogue demande le programme, compilé
   avec les informations de débogage (`-g`), et ses arguments. Il propose
   le programme le plus récent du projet (dans son dossier, `build/`,
