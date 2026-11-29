@@ -307,7 +307,11 @@ static WelcomeTab* ensure_page(AppData* app) {
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), body);
     gtk_widget_set_vexpand(scroll, TRUE);
+    /* The focus of the page (not its Close button): gt / gT go on from there */
+    gtk_widget_set_focusable(scroll, TRUE);
+    focus_route_mark_focus(scroll);
     gtk_box_append(GTK_BOX(page), scroll);
+    focus_route_attach_page(app, page);
     g_signal_connect(page, "map", G_CALLBACK(on_page_map), st);
 
     g_object_set_data_full(G_OBJECT(page), PAGE_KEY, st, tab_free);
@@ -336,7 +340,7 @@ void welcome_tab_show(AppData* app) {
     }
     GtkNotebook* nb = GTK_NOTEBOOK(app->notebook);
     gtk_notebook_set_current_page(nb, gtk_notebook_page_num(nb, st->page));
-    gtk_widget_grab_focus(st->page);
+    focus_route_focus_page(app, st->page);
 }
 
 gboolean welcome_tab_close_shown(AppData* app) {

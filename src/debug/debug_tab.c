@@ -5,7 +5,6 @@
 #include "theme/text_style.h"
 #include "theme/text_tags.h"
 #include "theme/theme.h"
-#include "explorer/nav_keys.h"
 #include "widgets/focus_route.h"
 #include "widgets/panels.h"
 
@@ -120,29 +119,6 @@ static void on_button(GtkButton* button, gpointer data) {
     DebugTab* t = data;
     DebugAction a = (DebugAction)GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "debug-action"));
     if (actions.act != NULL) actions.act(t->app, a);
-}
-
-/* The rest of the page (console, buttons): the panel and tab keys of the
- * global mode (gt / gT, Vim Ctrl+W w, Notepad Ctrl+Tab...). In the bubble
- * phase: the lists take their keys first, the evaluation field its text. */
-static gboolean on_page_key(GtkEventControllerKey* ctrl, guint keyval, guint keycode,
-                               GdkModifierType state, gpointer data) {
-    (void)keycode;
-    AppData* app = data;
-    NavPrefix next = NAV_PREFIX_NONE;
-    NavAction action = nav_keys_lookup(app_nav_style(app), (NavPrefix)app->nav_prefix, keyval, state, &next);
-    app->nav_prefix = next;
-    switch (action) {
-    case NAV_PENDING: return TRUE;
-    case NAV_PANEL_NEXT:
-    case NAV_PANEL_PREV:
-    case NAV_TAB_CLOSE:
-    case NAV_TAB_NEXT:
-    case NAV_TAB_PREV:
-        focus_route_panel_action(app, gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(ctrl)), action);
-        return TRUE;
-    default: return FALSE;
-    }
 }
 
 static void on_frame_selected(GtkSingleSelection* sel, GParamSpec* pspec, gpointer data) {
@@ -366,9 +342,7 @@ static DebugTab* ensure_tab(AppData* app) {
     gtk_box_append(GTK_BOX(page), paned);
 
     t->page = page;
-    GtkEventController* keys = gtk_event_controller_key_new();
-    g_signal_connect(keys, "key-pressed", G_CALLBACK(on_page_key), app);
-    gtk_widget_add_controller(page, keys);
+    focus_route_attach_page(app, page); /* the console, the buttons */
     g_object_set_data_full(G_OBJECT(page), "lookin-debug-tab", t, tab_free);
     t->label = g_object_ref_sink(icon_label_new("media-playback-start", _("Debug")));
     GtkGesture* mclick = gtk_gesture_click_new();

@@ -78,6 +78,12 @@ gboolean focus_route_preview_back(AppData* app);
  * the notebook holding widget); other actions do nothing */
 void focus_route_panel_action(AppData* app, GtkWidget* widget, NavAction action);
 
+/* The panel and tab keys of the global mode (gt / gT, Vim Ctrl+W w,
+ * Notepad Ctrl+Tab...) anywhere in page, a page of a notebook. In the bubble
+ * phase: lists (focus_route_attach_list()) take their keys first, text
+ * fields their text. */
+void focus_route_attach_page(AppData* app, GtkWidget* page);
+
 /* Navigation keys of the global mode in a list page: next / previous row,
  * first / last, page down / up, center / top / bottom, panel and tab keys */
 void focus_route_attach_list(AppData* app, GtkWidget* list, GtkSingleSelection* selection);

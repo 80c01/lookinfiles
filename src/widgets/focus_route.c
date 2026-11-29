@@ -433,6 +433,35 @@ void focus_route_panel_action(AppData* app, GtkWidget* widget, NavAction action)
     }
 }
 
+/* --- Panel and tab keys of the global mode in a whole page */
+
+static gboolean on_page_key(GtkEventControllerKey* ctrl, guint keyval, guint keycode,
+                            GdkModifierType state, gpointer data) {
+    (void)keycode;
+    AppData* app = data;
+    NavPrefix next = NAV_PREFIX_NONE;
+    NavAction action = nav_keys_lookup(app_nav_style(app), (NavPrefix)app->nav_prefix, keyval, state, &next);
+    app->nav_prefix = next;
+    switch (action) {
+    case NAV_PENDING: return TRUE;
+    case NAV_PANEL_NEXT:
+    case NAV_PANEL_PREV:
+    case NAV_TAB_CLOSE:
+    case NAV_TAB_NEXT:
+    case NAV_TAB_PREV:
+        focus_route_panel_action(app, gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(ctrl)), action);
+        return TRUE;
+    default: return FALSE;
+    }
+}
+
+void focus_route_attach_page(AppData* app, GtkWidget* page) {
+    if (app == NULL || page == NULL) return;
+    GtkEventController* keys = gtk_event_controller_key_new();
+    g_signal_connect(keys, "key-pressed", G_CALLBACK(on_page_key), app);
+    gtk_widget_add_controller(page, keys);
+}
+
 /* --- Global mode keys in list pages */
 
 typedef struct {
