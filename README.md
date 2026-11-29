@@ -23,9 +23,17 @@ and Windows, with a VS Code look.
   hex dump for the rest.
 - **Edit in place**: tabs you can split in every direction, each in Notepad,
   Emacs or Vim mode (with a full Vim grammar), Org-mode editing, and go to
-  definition and references (built-in index, ctags or a language server).
-- **Jupyter notebooks** edited cell by cell, run in their kernel, and
-  **LaTeX** documents compiled on save, the PDF following the cursor.
+  definition and references (built-in index, ctags or a language server),
+  formatting and code actions from the server, and a command palette
+  (`Ctrl+Shift+P`).
+- **Build, test and debug**: `F7` runs the project's task (make, cmake,
+  cargo, npm... or your own in `.lookinfiles/tasks.toml`), its messages
+  clickable in a Build tab and in Problems; `F5` debugs the program with
+  lldb-dap, GDB or debugpy: breakpoints, steps, call stack and variables.
+- **Jupyter notebooks** edited cell by cell, run in their kernel (in the
+  project's virtual environment, with completion), tables and HTML shown as
+  such, and **LaTeX** documents compiled on save, the PDF following the
+  cursor and a `Ctrl+Click` in the PDF opening the source there.
 - **Tagbar**: the symbols of a code file, or the headings of a Markdown, Org,
   HTML or office document, beside the text; click one to jump to it.
 - **Browser tabs for web development** (WebKitGTK on Linux, WebView2 on Windows): open a page, a local
@@ -35,11 +43,15 @@ and Windows, with a VS Code look.
   editors.
 - **Find fast**: fuzzy file finder (`Ctrl+P`) and search in files
   (`Ctrl+Shift+F`).
-- **Git at a glance**: status badges in the tree, change bars in the gutter,
-  a commit history tab.
+- **Git**: status badges in the tree, change bars in the gutter, and a Git
+  tab with the history and the changes to stage, unstage, discard and commit.
 - **Four explorer views**: files, bookmarks (folders, files, web pages and
-  saved workspaces), notes (plain text, Markdown, Org, Canvas) and SSH
-  machines browsed over SSHFS.
+  saved workspaces), notes (plain text, Markdown, Org, Canvas) and machines:
+  this computer and SSH machines, each with its disks, WSL distributions and
+  Docker or Podman containers.
+- **Remote machines** over SSH, with no mount: files read and saved over
+  SFTP, and Git, search, language servers, notebook kernels, tasks and
+  terminals run on the machine.
 - **Canvas notes**: a free page of text boxes, pictures, shapes, tables,
   lines and arrows that follow the blocks they join, saved automatically
   and exportable as a picture.
@@ -49,6 +61,9 @@ and Windows, with a VS Code look.
   arrangements as named **layouts** and switch between them with `Alt+L`.
 - **System Monitor**: a CPU chart in the top bar opens a tab with CPU,
   memory, disks, network and processes.
+- **Diagnostics tab**: what this computer or a remote machine is missing
+  (libraries, compilers, language servers...), with the command to install
+  it.
 - **Keyboard first**: the same key for the same action in every view, and a
   cheat sheet on `?`.
 - **Themes and fonts**: Dark Modern, Light Modern, High Contrast Dark, six
@@ -84,7 +99,8 @@ panels, `Ctrl+Q` to quit.
 | WebKitGTK 6.0 | `libwebkitgtk-6.0-dev` | Browser tabs |
 | GStreamer base libraries | `libgstreamer-plugins-base1.0-dev` | Video player: choice of audio track and subtitles |
 | gettext | `gettext` | Translations (`msgfmt`; without it the interface is in English) |
-| SSHFS | `sshfs` | Remote machines (run time) |
+| libssh | `libssh-dev` | One shared SSH connection per machine (the default on Windows) |
+| OpenSSH client | `openssh-client` | Remote machines (run time) |
 | librsvg | `librsvg2-common` | Icons (run time; usually installed with GTK, missing on minimal systems) |
 
 Everything below the first three rows is optional: the Makefile detects what
@@ -97,7 +113,8 @@ To install every optional library at once:
 ```bash
 sudo apt install libvte-2.91-gtk4-dev libgtksourceview-5-dev \
   libpoppler-glib-dev libsqlite3-dev libarchive-dev libzstd-dev libjpeg-dev libwebkitgtk-6.0-dev \
-  libgstreamer-plugins-base1.0-dev gettext sshfs librsvg2-common
+  libgstreamer-plugins-base1.0-dev libssh-dev gettext openssh-client \
+  librsvg2-common
 ```
 
 ### Build
@@ -178,7 +195,10 @@ The session (workspaces, folders, explorer view, open files and notes and where 
 | `?` | Cheat sheet with every shortcut of the current mode |
 | `Ctrl+P` | Go to a file of the project |
 | `Ctrl+Shift+F` | Search in files |
-| `Enter` | Open the selected file in an editor tab |
+| `Ctrl+Shift+P` | Command palette |
+| `F7` / `Shift+F7` | Run the project's task / choose it |
+| `F5` | Start debugging / continue |
+| `Enter` / `e` | Open the selected file in an editor tab |
 | `m` | Rendered / raw preview |
 | `a` / `F2` / `d` / `u` | New file / rename / trash / undo |
 | `Ctrl+T` | Terminal pane |
@@ -198,16 +218,19 @@ Org-mode), is in [docs/keyboard.md](docs/keyboard.md).
 | [Keyboard reference](docs/keyboard.md) | Every shortcut, by panel and editor mode |
 | [Previews](docs/previews.md) | Supported formats and their limits |
 | [Code navigation](docs/code-nav.md) | Definitions, references, language servers |
+| [Debugging](docs/user-guide/debugging.md) | Debug adapters, breakpoints, the Debug tab |
+| [Remote machines](docs/user-guide/remote.md) | SSH machines, disks, WSL, containers |
 | [Configuration and themes](docs/configuration.md) | `~/.config/lookinfiles/`, `lsp.ini`, writing a theme |
 
 ## Configuration
 
 Settings live in `~/.config/lookinfiles/` (`$XDG_CONFIG_HOME` is honoured).
 Most of them are written by the application itself (`Ctrl+,` opens the
-Preferences); the two files you may edit by hand are:
+Preferences); the files you may edit by hand are:
 
 - `themes/*.ini`: your themes (`Alt+T` → **Save As…** writes a complete one
   to start from; the themes of [`themes/`](themes/) are built in).
+- `.lookinfiles/tasks.toml` in a project: its own build and test tasks.
 - `lsp.ini`: which language server to start per language (Preferences →
   Code navigation → **Edit lsp.ini** opens it).
 
