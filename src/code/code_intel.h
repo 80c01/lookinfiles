@@ -26,13 +26,6 @@ typedef void (*CodeIntelPrepareRenameFunc)(AppData* app, EditorTab* tab, gboolea
                                            gint start_line, gint start_col, gint end_line, gint end_col, gpointer data);
 typedef void (*CodeIntelWorkspaceEditFunc)(AppData* app, EditorTab* tab, LspWorkspaceEdit* edit, gpointer data);
 
-/* One diagnostic entry in a snapshot of all known diagnostics */
-typedef struct {
-    gchar* path;
-    LspDiagnostic diag;
-} CodeDiagEntry;
-
-void code_diag_entry_free(CodeDiagEntry* entry);
 
 /* Definition / declaration / references of the position (line, byte
  * index) in tab */
@@ -69,28 +62,6 @@ void code_intel_attach(AppData* app, EditorTab* tab);
  * open, close the LSP document and drop its diagnostics. */
 void code_intel_detach(AppData* app, EditorTab* tab);
 
-/* Diagnostics at the position (line, byte index) of tab as Markdown, or
- * NULL when there is none */
-gchar* code_intel_diagnostics_at(AppData* app, EditorTab* tab, gint line, gint index);
-/* Most severe diagnostic covering 0-based line of tab as a single plain line
- * (for the editor status bar / echo area), or NULL when the line has none.
- * Caller frees. */
-gchar* code_intel_line_diagnostic(AppData* app, EditorTab* tab, gint line, LspSeverity* out_severity);
-/* Snapshot of all diagnostics across all files, sorted by path/line/col
- * (GPtrArray* of CodeDiagEntry*, caller unrefs) */
-GPtrArray* code_intel_all_diagnostics(AppData* app);
-/* Next (forward) or previous diagnostic in tab, wrapping around. Returns FALSE
- * when tab has no diagnostics. *out_diag (optional) is a copy; caller frees
- * with lsp_diagnostic_free(). */
-gboolean code_intel_step_diagnostic(AppData* app, EditorTab* tab, gint line, gint index, gboolean forward,
-                                    gint* out_line, gint* out_index, LspDiagnostic** out_diag);
-
-/* The messages of the last build or test task (CodeDiagEntry*: absolute
- * path, 0-based line and character column, severity, message, source),
- * replacing the previous task's (NULL or empty: none). They are underlined
- * and counted like a server's, listed in the Problems tab and stepped
- * through, except where the server reports the same thing on the line. */
-void code_intel_set_task_diagnostics(AppData* app, const GPtrArray* entries);
 
 /* Characters that trigger signature help in tab ("(," by default) */
 const gchar* code_intel_signature_triggers(AppData* app, EditorTab* tab);

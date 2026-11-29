@@ -1,7 +1,7 @@
 /* Problems tab (LSP diagnostics) and diagnostic stepping (see code_problems.h) */
 #include "code/code_problems.h"
 #include "code/code_index.h"
-#include "code/code_intel.h"
+#include "code/code_diag.h"
 #include "core/i18n.h"
 #include "editor/editor.h"
 #include "git/git_tab.h"
@@ -227,7 +227,7 @@ static gboolean in_workspace(const gchar* base, GHashTable* open, const gchar* p
 
 static void populate(ProblemsPage* pp) {
     if (pp == NULL || pp->app == NULL) return;
-    GPtrArray* all = code_intel_all_diagnostics(pp->app);
+    GPtrArray* all = code_diag_all(pp->app);
     guint total_err = 0, total_warn = 0, total_info = 0, total = 0;
     GPtrArray* kept = g_ptr_array_new();
 
@@ -633,7 +633,7 @@ gboolean code_problems_step(AppData* app, EditorTab* tab, gboolean forward, Code
 
     gint target_line = 0, target_idx = 0;
     LspDiagnostic* diag = NULL;
-    if (!code_intel_step_diagnostic(app, tab, line, idx, forward, &target_line, &target_idx, &diag)) {
+    if (!code_diag_step(app, tab, line, idx, forward, &target_line, &target_idx, &diag)) {
         if (message != NULL) message(tab, _("No diagnostics in this file"));
         return FALSE;
     }

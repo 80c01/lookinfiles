@@ -1,5 +1,6 @@
 /* What the bar of an editor tab tells about its file: git branch, relative path, language, code navigation backend, diagnostics. */
 #include "editor/editor_info.h"
+#include "code/code_diag.h"
 #include "code/code_intel.h"
 #include "code/code_nav.h"
 #include "core/file_types.h"
@@ -141,7 +142,7 @@ void editor_info_update_line_diag(AppData* app, EditorTab* tab, GtkWidget* targe
                                   const gchar* clear_text, gint line_zero, gboolean* shown) {
     if (target == NULL || tab == NULL || shown == NULL) return;
     LspSeverity sev = LSP_SEVERITY_ERROR;
-    gchar* diag = code_intel_line_diagnostic(app, tab, line_zero, &sev);
+    gchar* diag = code_diag_line(app, tab, line_zero, &sev);
     if (diag == NULL) {
         if (*shown) {
             editor_info_clear_diag_classes(target);

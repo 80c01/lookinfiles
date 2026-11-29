@@ -1692,11 +1692,13 @@ Layers, from bottom to top
   the index). `code_help` — help cards (`GtkPopover` parented to the tab
   container, never the text view) and signature help, from `code_intel` or
   `code_nav_find()`; also highlights the other occurrences of the word at
-  the cursor. Diagnostics (`publishDiagnostics`) are underlined by
-  `code_intel` (tags `lsp-error`...) and shown in help cards. The messages
-  of the last build or test task (`code_intel_set_task_diagnostics()`,
+  the cursor. `code_diag` keeps the diagnostics: `code_intel` stores what
+  a server (`publishDiagnostics`) or the built-in checker publishes
+  (`code_diag_store()`), underlined in the open tab (tags `lsp-error`...),
+  counted, listed (Problems tab) and shown in help cards. The messages
+  of the last build or test task (`code_diag_set_task()`,
   `task_run`) are kept in a table of their own and merged on reading
-  (`file_diagnostics()`), so a server's update never drops them; a task's
+  (`code_diag_file()`), so a server's update never drops them; a task's
   message on a line where the server reports the same severity is left out.
 - `latex_build` — the PDF of LaTeX documents in the preview: a `.tex` file
   saved (`editor_save_current()` calls `latex_build_saved()`) emits
@@ -1716,7 +1718,7 @@ Layers, from bottom to top
   `task_parse` and to the Build page; before it, the project's edited tabs
   are saved (`settings.task_save_first`, through `editor_watch_before_save()`
   and `editor_tab_write()`); at the end its messages with a file
-  go to `code_intel_set_task_diagnostics()` (cleared when the next task
+  go to `code_diag_set_task()` (cleared when the next task
   starts). One task at a time (a new one drops
   the running one). A task of a remote machine's folder runs there
   (`task_remote`); its messages' files are mapped back to the mount.

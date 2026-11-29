@@ -1,6 +1,7 @@
 /* Help cards in editor tabs (see code_help.h) */
 #include "code/code_help.h"
 #include "theme/text_tags.h"
+#include "code/code_diag.h"
 #include "code/code_intel.h"
 #include "code/code_lint.h"
 #include "code/code_scan.h"
@@ -328,7 +329,7 @@ static void on_hover(AppData* app, EditorTab* tab, const gchar* markdown, gpoint
 
 /* Help for the identifier at it (from the keyboard, or under the mouse) */
 static void request_help(CodeHelp* h, const GtkTextIter* it, CardKind kind) {
-    gchar* diagnostics = code_intel_diagnostics_at(h->app, h->tab, gtk_text_iter_get_line(it),
+    gchar* diagnostics = code_diag_at(h->app, h->tab, gtk_text_iter_get_line(it),
                                                    gtk_text_iter_get_line_index(it));
     if (!code_nav_is_code(h->tab)) {
         if (diagnostics != NULL) {

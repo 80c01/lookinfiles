@@ -69,6 +69,7 @@
 #include "canvas/canvas_view.h"
 #include "jupyter/ipynb_tab.h"
 #include "notes/note_types.h"
+#include "code/code_diag.h"
 #include "code/code_intel.h"
 #include "code/code_problems.h"
 #include "code/code_nav.h"
@@ -834,6 +835,7 @@ int main(int argc, char** argv) {
     video_preview_free(app);
     editor_save_all_buffers(app);
     code_intel_shutdown(app);   /* language servers: shutdown, exit */
+    code_diag_shutdown(app);
     latex_build_free(app);      /* a running compilation stopped */
     task_run_free(app);         /* a running task stopped */
     latex_sync_free(app);

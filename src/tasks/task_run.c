@@ -3,7 +3,7 @@
 #include "core/app_events.h"
 #include "core/i18n.h"
 #include "core/vfs.h"
-#include "code/code_intel.h"
+#include "code/code_diag.h"
 #include "editor/editor.h"
 #include "editor/editor_modes.h"
 #include "editor/editor_watch.h"
@@ -212,7 +212,7 @@ static void publish_diagnostics(Run* r, const GPtrArray* msgs, gboolean local) {
         g_ptr_array_add(entries, e);
         task_message_clear(&here);
     }
-    code_intel_set_task_diagnostics(r->app, entries);
+    code_diag_set_task(r->app, entries);
     g_ptr_array_unref(entries);
     g_free(source);
 }
@@ -667,7 +667,7 @@ static void start_run(AppData* app, const TaskDef* def, const gchar* project, gb
         st->last_project = g_strdup(project);
     }
     guint saved = !quiet && app->settings.task_save_first ? save_under(app, project) : 0;
-    code_intel_set_task_diagnostics(app, NULL); /* the last task's messages are old now */
+    code_diag_set_task(app, NULL); /* the last task's messages are old now */
 
     /* A LaTeX document: its PDF in the preview comes first */
     GtkWidget* page = task_page_begin(app, def->label, def->dir, !quiet && def->tex_root == NULL);
