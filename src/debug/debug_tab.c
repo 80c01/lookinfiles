@@ -122,9 +122,10 @@ static void on_button(GtkButton* button, gpointer data) {
     if (actions.act != NULL) actions.act(t->app, a);
 }
 
-/* The console: the panel and tab keys of the global mode (gt / gT, Vim
- * Ctrl+W w, Notepad Ctrl+Tab...) */
-static gboolean on_console_key(GtkEventControllerKey* ctrl, guint keyval, guint keycode,
+/* The rest of the page (console, buttons): the panel and tab keys of the
+ * global mode (gt / gT, Vim Ctrl+W w, Notepad Ctrl+Tab...). In the bubble
+ * phase: the lists take their keys first, the evaluation field its text. */
+static gboolean on_page_key(GtkEventControllerKey* ctrl, guint keyval, guint keycode,
                                GdkModifierType state, gpointer data) {
     (void)keycode;
     AppData* app = data;
@@ -341,9 +342,6 @@ static DebugTab* ensure_tab(AppData* app) {
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(t->console_view), GTK_WRAP_WORD_CHAR);
     set_view_text_padding(t->console_view);
     set_view_monospace(t->console_view, TRUE);
-    GtkEventController* keys = gtk_event_controller_key_new();
-    g_signal_connect(keys, "key-pressed", G_CALLBACK(on_console_key), app);
-    gtk_widget_add_controller(t->console_view, keys);
     t->console = gtk_text_view_get_buffer(GTK_TEXT_VIEW(t->console_view));
     ensure_tags(t->console);
     GtkTextIter end;
@@ -368,6 +366,9 @@ static DebugTab* ensure_tab(AppData* app) {
     gtk_box_append(GTK_BOX(page), paned);
 
     t->page = page;
+    GtkEventController* keys = gtk_event_controller_key_new();
+    g_signal_connect(keys, "key-pressed", G_CALLBACK(on_page_key), app);
+    gtk_widget_add_controller(page, keys);
     g_object_set_data_full(G_OBJECT(page), "lookin-debug-tab", t, tab_free);
     t->label = g_object_ref_sink(icon_label_new("media-playback-start", _("Debug")));
     GtkGesture* mclick = gtk_gesture_click_new();
@@ -387,7 +388,15 @@ void debug_tab_show(AppData* app, gboolean front) {
     if (t == NULL || !front) return;
     GtkNotebook* nb = GTK_NOTEBOOK(app->notebook);
     gint n = gtk_notebook_page_num(nb, t->page);
-    if (n >= 0) gtk_notebook_set_current_page(nb, n);
+    if (n < 0) return;
+    gtk_notebook_set_current_page(nb, n);
+    /* The keys of the global mode work there at once: the call stack once
+     * it has frames, the console before */
+    if (g_list_model_get_n_items(G_LIST_MODEL(t->frames)) > 0) {
+        focus_route_focus_page(app, t->page);
+    } else {
+        gtk_widget_grab_focus(t->console_view);
+    }
 }
 
 void debug_tab_set_state(AppData* app, DebugState state, const gchar* text) {
