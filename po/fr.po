@@ -15544,8 +15544,8 @@ msgstr "_Programme"
 msgid "_Arguments"
 msgstr "_Arguments"
 
-msgid "The program built with debugging information (-g), relative to the project folder or absolute; the arguments as a shell would split them."
-msgstr "Le programme compilé avec les informations de débogage (-g), relatif au dossier du projet ou absolu ; les arguments découpés comme le ferait un shell."
+msgid "The program built with debugging information (-g), relative to the project folder or absolute; the arguments as a shell would split them. The Configuration of the Debug tab sets the rest."
+msgstr "Le programme compilé avec les informations de débogage (-g), relatif au dossier du projet ou absolu ; les arguments découpés comme le ferait un shell. La Configuration de l’onglet Debug règle le reste."
 
 msgid "Open a file of the program to debug, then F5"
 msgstr "Ouvrez un fichier du programme à déboguer, puis F5"
@@ -15637,3 +15637,81 @@ msgstr "Le script de la configuration de débogage n’existe pas"
 
 msgid "The arguments of the debug configuration have an open quote"
 msgstr "Les arguments de la configuration de débogage ont un guillemet non fermé"
+
+msgid "Open a file of the program to debug: its project's configuration shows here."
+msgstr "Ouvrez un fichier du programme à déboguer : la configuration de son projet s’affiche ici."
+
+msgid "Script"
+msgstr "Script"
+
+msgid "Program"
+msgstr "Programme"
+
+msgid "The file of the tab (%s)"
+msgstr "Le fichier de l’onglet (%s)"
+
+msgid "Asked at the first F5"
+msgstr "Demandé au premier F5"
+
+msgid "Automatic (%s)"
+msgstr "Automatique (%s)"
+
+msgid "Relative to the project folder or absolute"
+msgstr "Relatif au dossier du projet ou absolu"
+
+msgid "Module"
+msgstr "Module"
+
+msgid "None: the script runs"
+msgstr "Aucun : le script est lancé"
+
+msgid "Run as python -m module, in place of the script"
+msgstr "Lancer avec python -m module, à la place du script"
+
+msgid "Arguments"
+msgstr "Arguments"
+
+msgid "None"
+msgstr "Aucun"
+
+msgid "Split as a shell would split them"
+msgstr "Découpés comme le ferait un shell"
+
+msgid "The project folder"
+msgstr "Le dossier du projet"
+
+msgid "The folder the program runs in"
+msgstr "Le dossier dans lequel le programme tourne"
+
+msgid "Environment"
+msgstr "Environnement"
+
+msgid "Variables set for the program, NAME=value pairs split as a shell would split them"
+msgstr "Variables définies pour le programme, paires NOM=valeur découpées comme le ferait un shell"
+
+msgid "Python"
+msgstr "Python"
+
+msgid "The Python that runs the program: a path, a virtual environment's folder or a name in the PATH"
+msgstr "Le Python qui lance le programme : un chemin, le dossier d’un environnement virtuel ou un nom du PATH"
+
+msgid "Stop at Entry"
+msgstr "Arrêt au début"
+
+msgid "Pause at the start of the program"
+msgstr "Mettre en pause au début du programme"
+
+msgid "Build First"
+msgstr "Compiler d’abord"
+
+msgid "Run the project's task (F7) before debugging"
+msgstr "Lancer la tâche du projet (F7) avant de déboguer"
+
+msgid "Just My Code"
+msgstr "Mon code seulement"
+
+msgid "Do not step into the libraries and the standard library"
+msgstr "Ne pas entrer dans les bibliothèques ni la bibliothèque standard"
+
+msgid "Kept for the project; the next start (F5) uses it."
+msgstr "Gardée pour le projet ; le prochain lancement (F5) l’utilise."

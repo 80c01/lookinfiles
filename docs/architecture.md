@@ -1831,6 +1831,12 @@ Layers, from bottom to top
   buttons, call stack, variables (a `GtkTreeListModel` whose children are
   read when unfolded), console with an expression entry; what the buttons do
   comes from the session (`debug_tab_set_actions()`, no include cycle).
+- `debug_config_view` (`debug/`) — the Configuration section of the Debug
+  tab (a `GtkExpander`): the `debug_config` of the current editor tab's
+  project, the fields of its file's kind, path suggestions (the project's
+  programs or scripts, the Pythons found); a change goes to the store at
+  once and to `debug.ini` after a short delay (flushed when the store
+  goes, `debug_config_view_set_store(NULL)`).
 - `line_comment` (layer 1) — the comment of a file's language (line or
   block) and the toggle of a block of lines (comment at the smallest
   indentation, uncomment when all are commented). Unit-tested.

@@ -48,6 +48,25 @@ La palette de commandes (`Ctrl+Shift+P`) les propose aussi.
 Le programme tourne dans le dossier de son projet. Sa sortie, et ce que dit
 le débogueur, vont dans la console de l’onglet **Debug**.
 
+## Configuration
+
+Dépliez **Configuration** en haut de l’onglet **Debug** pour voir et changer
+la façon dont le projet du fichier courant est débogué. Un changement est
+gardé pour le projet aussitôt ; le `F5` suivant l’utilise.
+
+| Champ | Quoi | Vide |
+|---|---|---|
+| **Programme** / **Script** | le programme à déboguer, relatif au dossier du projet ou absolu ; pour Python, un autre script que le fichier de l’onglet (`main.py`) | demandé au premier `F5` ; Python : le fichier de l’onglet |
+| **Module** (Python) | lancer `python -m module` à la place du script | le script |
+| **Arguments** | découpés comme le ferait un shell : `-v "a b"` | aucun |
+| **Dossier** | le dossier dans lequel le programme tourne | le dossier du projet |
+| **Environnement** | des variables pour le programme : `LOG=debug PORT=8080` | aucune |
+| **Python** (Python) | le Python qui le lance : un chemin, le dossier d’un environnement virtuel (`.venv`) ou un nom (`python3.12`) ; les champs proposent ceux trouvés | celui trouvé automatiquement, affiché dans le champ |
+
+**Arrêt au début** met en pause au début du programme, **Compiler
+d’abord** (compilé) lance la tâche du projet avant de déboguer, **Mon code
+seulement** (Python) n’entre pas dans les bibliothèques.
+
 ## Points d’arrêt
 
 Un point d’arrêt est un point rouge à gauche des numéros de ligne ; il reste
@@ -74,5 +93,5 @@ l’onglet (sa croix, `Ctrl+W` ou un clic du milieu sur son titre) garde la
 session.
 
 Pas encore : le débogage sur une machine distante, les points d’arrêt
-conditionnels, un fichier de configuration de lancement, s’attacher à un
+conditionnels, plusieurs configurations par projet, s’attacher à un
 processus en cours.

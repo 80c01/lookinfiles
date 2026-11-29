@@ -7,6 +7,7 @@
 #include "core/vfs.h"
 #include "debug/dap_client.h"
 #include "debug/debug_config.h"
+#include "debug/debug_config_view.h"
 #include "debug/debug_launch.h"
 #include "debug/debug_tab.h"
 #include "editor/editor.h"
@@ -738,7 +739,8 @@ static gboolean ask_program(DebugSession* s, const gchar* root, gchar** program,
     gtk_entry_set_activates_default(GTK_ENTRY(e2), TRUE);
     gtk_label_set_mnemonic_widget(GTK_LABEL(l2), e2);
     GtkWidget* note = gtk_label_new(_("The program built with debugging information (-g), relative to the project "
-                                      "folder or absolute; the arguments as a shell would split them."));
+                                      "folder or absolute; the arguments as a shell would split them. The "
+                                      "Configuration of the Debug tab sets the rest."));
     gtk_label_set_wrap(GTK_LABEL(note), TRUE);
     gtk_label_set_xalign(GTK_LABEL(note), 0.0f);
     gtk_widget_add_css_class(note, "dim-label");
@@ -1098,6 +1100,7 @@ void debug_init(AppData* app) {
     gchar* file = config_file("debug.ini");
     s->configs = debug_config_store_new(file);
     g_free(file);
+    debug_config_view_set_store(s->configs);
     app->debug = s;
     diff_gutter_set_mark_funcs(gutter_marks, on_gutter_click, s);
     DebugTabActions a = { act, select_frame, fetch, evaluate };
@@ -1116,6 +1119,7 @@ void debug_free(AppData* app) {
     if (s->cur_buffer != NULL) g_object_remove_weak_pointer(G_OBJECT(s->cur_buffer), (gpointer*)&s->cur_buffer);
     if (s->frames != NULL) g_ptr_array_unref(s->frames);
     g_ptr_array_unref(s->breakpoints);
+    debug_config_view_set_store(NULL); /* its changes written */
     debug_config_store_free(s->configs);
     g_strfreev(s->pending_argv);
     g_free(s->pending_name);

@@ -1,6 +1,7 @@
 /* The Debug tab (see debug_tab.h) */
 #include "debug/debug_tab.h"
 #include "core/i18n.h"
+#include "debug/debug_config_view.h"
 #include "editor/editor.h"
 #include "theme/icons.h"
 #include "theme/text_style.h"
@@ -68,6 +69,7 @@ typedef struct DebugTab {
     GtkWidget* page;
     GtkWidget* label;      /* the notebook tab's (owned ref) */
     GtkWidget* status;
+    GtkWidget* config;     /* the Configuration section */
     GtkWidget* buttons[DEBUG_ACT_STOP + 1];
     GtkStringList* frames;
     GtkSingleSelection* frame_sel;
@@ -337,6 +339,8 @@ static DebugTab* ensure_tab(AppData* app) {
     g_signal_connect(close, "clicked", G_CALLBACK(on_close_clicked), t);
     gtk_box_append(GTK_BOX(bar), close);
     gtk_box_append(GTK_BOX(page), bar);
+    t->config = debug_config_view_new(app);
+    gtk_box_append(GTK_BOX(page), t->config);
 
     /* Left: call stack over variables; right: the console */
     t->frames = gtk_string_list_new(NULL);
@@ -427,6 +431,7 @@ void debug_tab_show(AppData* app, gboolean front) {
         app->debug_session_page = t->page;
         g_clear_object(&app->debug_parked_page); /* the old one, closed, goes */
     }
+    debug_config_view_refresh(t->config);
     if (!front) return;
     GtkNotebook* nb = page_notebook(t->page);
     if (nb == NULL) return;

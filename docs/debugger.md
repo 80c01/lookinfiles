@@ -32,7 +32,7 @@ described in [architecture.md](architecture.md).
 | Layer | Modules |
 |---|---|
 | 1 (foundation) | `dap_protocol` (messages, arguments, bodies of the responses and events), `dap_client` (one adapter process: requests by seq, events, standard error, reverse requests refused), `debug_launch` (kind of a file, adapter, launch arguments, the executables of a project, the Python of a program), `debug_config` (the configuration of each project, `debug.ini`) |
-| 3 (feature) | `debug_session` (the session, breakpoints, current line, keys), `debug_tab` (the Debug tab) |
+| 3 (feature) | `debug_session` (the session, breakpoints, current line, keys), `debug_tab` (the Debug tab), `debug_config_view` (its Configuration section) |
 
 ## Session
 
@@ -87,7 +87,10 @@ once it has frames).
 ## Configuration
 
 Each project (its root, as code navigation finds it) has a configuration,
-kept in `debug.ini` of the configuration folder (one group per root; the
+shown and changed in the **Configuration** section of the Debug tab (the
+project of the current editor tab, the fields of its file's kind; a
+change is kept at once, written shortly after) and kept in `debug.ini` of
+the configuration folder (one group per root; the
 keys of the earlier versions, `program` and `args`, are read as they were):
 
 | Key | What | Empty |

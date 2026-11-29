@@ -44,6 +44,25 @@ The command palette (`Ctrl+Shift+P`) has them too.
 The program runs in its project's folder. Its output, and what the
 debugger says, go to the console of the **Debug** tab.
 
+## Configuration
+
+Unfold **Configuration** at the top of the **Debug** tab to see and change
+how the project of the current file is debugged. A change is kept for the
+project at once; the next `F5` uses it.
+
+| Field | What | Empty |
+|---|---|---|
+| **Program** / **Script** | the program to debug, relative to the project's folder or absolute; for Python, a script other than the file of the tab (`main.py`) | asked at the first `F5`; Python: the file of the tab |
+| **Module** (Python) | run `python -m module` in place of the script | the script |
+| **Arguments** | as a shell splits them: `-v "a b"` | none |
+| **Folder** | the folder the program runs in | the project's folder |
+| **Environment** | variables for the program: `LOG=debug PORT=8080` | none |
+| **Python** (Python) | the Python that runs it: a path, a virtual environment's folder (`.venv`) or a name (`python3.12`); the fields suggest the ones found | the automatic one, shown in the field |
+
+**Stop at Entry** pauses at the start of the program, **Build First**
+(compiled) runs the project's task before debugging, **Just My Code**
+(Python) does not step into the libraries.
+
 ## Breakpoints
 
 A breakpoint is a red dot left of the line numbers; it stays on its line
@@ -76,5 +95,5 @@ tab moves like an editor tab: drag it to an editor or terminal pane, or
 use **Move Right / Left / Down / Up** in its right-click menu. Saved
 layouts remember where it is.
 
-Not yet: debugging on a remote machine, conditional breakpoints, a launch
-configuration file, attaching to a running process.
+Not yet: debugging on a remote machine, conditional breakpoints, several
+configurations per project, attaching to a running process.
