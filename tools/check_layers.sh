@@ -180,8 +180,8 @@ exif:i18n
 font_info:i18n
 man_view:preview_doc,i18n
 notebook:json_view,i18n
-ipynb_doc:json_view,notebook,ipynb_html,i18n
-ipynb_html:html_text
+ipynb_doc:json_view,notebook,html_grid,i18n
+html_grid:html_text
 ipynb_kernel:json_view
 ipynb_python:
 ipynb_outline:ipynb_doc,code_outline_tree,code_symbol

@@ -1,7 +1,7 @@
 /* The outputs of a notebook's code cells (see ipynb_output.h) */
 #include "jupyter/ipynb_output.h"
 #include "core/i18n.h"
-#include "jupyter/ipynb_html.h"
+#include "markup/html_grid.h"
 #include "markup/html.h"
 #include "markup/html_tags.h"
 #include "markup/markdown.h"
@@ -148,7 +148,7 @@ static GtkWidget* table_note(const gchar* text) {
 }
 
 /* A cell of the grid at row: the look of its row */
-static GtkWidget* grid_cell(const IpynbHtmlTable* t, const gchar* text, guint row, guint rows, gboolean header) {
+static GtkWidget* grid_cell(const HtmlGrid* t, const gchar* text, guint row, guint rows, gboolean header) {
     gchar* valid = g_utf8_make_valid(text, -1);
     /* One line as wide as its text, so that a wide table scrolls (a label
      * that wraps or ellipsizes would be measured narrow, and tall); a long
@@ -176,7 +176,7 @@ static GtkWidget* grid_cell(const IpynbHtmlTable* t, const gchar* text, guint ro
     return label;
 }
 
-static GtkWidget* output_table(const IpynbHtmlTable* t) {
+static GtkWidget* output_table(const HtmlGrid* t) {
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
     if (t->caption != NULL) gtk_box_append(GTK_BOX(box), table_note(t->caption));
     GtkWidget* grid = gtk_grid_new();
@@ -186,7 +186,7 @@ static GtkWidget* output_table(const IpynbHtmlTable* t) {
      * across (short rows, the places under a span) */
     gboolean* taken = g_new0(gboolean, (gsize)t->n_rows * t->n_cols);
     for (guint i = 0; i < t->cells->len; i++) {
-        const IpynbHtmlCell* c = g_ptr_array_index(t->cells, i);
+        const HtmlGridCell* c = g_ptr_array_index(t->cells, i);
         guint rows = MIN(c->rows, t->n_rows - c->row);
         guint cols = MIN(c->cols, t->n_cols - c->col);
         gtk_grid_attach(GTK_GRID(grid), grid_cell(t, c->text, c->row, rows, c->header), (gint)c->col, (gint)c->row,
@@ -216,14 +216,14 @@ static GtkWidget* output_table(const IpynbHtmlTable* t) {
 
 /* An HTML output: its tables as grids, the rest as rich text */
 static GtkWidget* output_html(const gchar* html, const gchar* doc_path) {
-    GPtrArray* parts = ipynb_html_split(html, TABLE_MAX_ROWS);
+    GPtrArray* parts = html_grid_split(html, TABLE_MAX_ROWS);
     GtkWidget* shown;
-    if (parts->len == 1 && ((IpynbHtmlPart*)g_ptr_array_index(parts, 0))->html != NULL) {
+    if (parts->len == 1 && ((HtmlGridPart*)g_ptr_array_index(parts, 0))->html != NULL) {
         shown = output_rich(html, TRUE, doc_path); /* no table: as written, styles too */
     } else {
         shown = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
         for (guint i = 0; i < parts->len; i++) {
-            const IpynbHtmlPart* part = g_ptr_array_index(parts, i);
+            const HtmlGridPart* part = g_ptr_array_index(parts, i);
             gtk_box_append(GTK_BOX(shown), part->table != NULL ? output_table(part->table)
                                                                : output_rich(part->html, TRUE, doc_path));
         }

@@ -250,14 +250,6 @@ Layers, from bottom to top
   `ipynb_doc_find_cell()`), outputs added as Jupyter stores them
   (`ipynb_doc_append_output()`: lines, stream pieces joined), execution
   count, kernel metadata (`ipynb_doc_set_kernel_info()`).
-- `ipynb_html` — the text/html outputs of notebooks split for showing
-  (`ipynb_html_split()`): the top-level tables as grids of cells
-  (`IpynbHtmlTable`: text, th or td, rowspan and colspan placed in the
-  grid as a pandas MultiIndex gives them, the head rows, the body rows
-  over a limit counted) and the HTML between them that shows something;
-  `ipynb_html_is_static()`: no script, iframe, canvas or object (those
-  outputs fall back to their plain text, as `ipynb_doc_cell_outputs()`
-  chooses among the data of an output as JupyterLab does).
 - `ipynb_outline` — the outline of a notebook for its tab's tagbar: the
   headings of its Markdown cells (`code_outline_markdown()`), each
   `CodeOutlineEntry` at the line of its cell's index (column: its line in
@@ -787,6 +779,15 @@ Layers, from bottom to top
 - `trash_restore` — puts back a file moved to the trash: finds its newest
   `.trashinfo` (home trash, then the mount's `.Trash-$uid` / `.Trash/$uid`)
   and moves it back.
+- `html_grid` — HTML split for showing its tables as grids (the text/html
+  outputs of notebooks: pandas DataFrames, Styler)
+  (`html_grid_split()`): the top-level tables as grids of cells
+  (`HtmlGrid`: text, th or td, rowspan and colspan placed in the
+  grid as a pandas MultiIndex gives them, the head rows, the body rows
+  over a limit counted) and the HTML between them that shows something;
+  `html_grid_is_static()`: no script, iframe, canvas or object (those
+  outputs fall back to their plain text, as `ipynb_doc_cell_outputs()`
+  chooses among the data of an output as JupyterLab does).
 - `html_text` — text helpers of the HTML preview: entities (names are
   case-sensitive), attributes, tag stripping, code language, `<meta>`.
 - `tex_math` — TeX math (the MathJax / KaTeX subset of notebooks and
@@ -1303,7 +1304,7 @@ Layers, from bottom to top
   output: a selectable label for text and errors, a picture for images and
   `text/latex` formulas (`math_paintable`), a read-only text view for
   Markdown (`render_markdown_to_buffer()`) and HTML (`render_html_to_buffer()`),
-  and for HTML with tables the parts of `ipynb_html_split()`: each table a
+  and for HTML with tables the parts of `html_grid_split()`: each table a
   `GtkGrid` of labels (`.ipynb-table`: th in bold, the head's last row
   underlined, body rows striped `@bg_block`, right-aligned as in JupyterLab;
   one line each, a text over 60 characters cut, whole in its tooltip),

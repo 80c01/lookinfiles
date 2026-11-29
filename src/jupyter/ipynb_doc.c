@@ -6,7 +6,7 @@
 
 #include "formats/json_view.h"
 #include "formats/notebook.h"
-#include "jupyter/ipynb_html.h"
+#include "markup/html_grid.h"
 
 /* The notebook as an owned JSON tree: members keep their order, numbers and
  * keywords their text as written */
@@ -492,7 +492,7 @@ GPtrArray* ipynb_doc_cell_outputs(const IpynbDoc* doc, guint index, guint max_li
             Node* data = node_get(out, "data");
             gchar* html = node_text(node_get(data, "text/html"));
             gchar* markdown = node_text(node_get(data, "text/markdown"));
-            gboolean live = html != NULL && !ipynb_html_is_static(html);
+            gboolean live = html != NULL && !html_grid_is_static(html);
             if (html != NULL && !live) {
                 o = g_new0(IpynbOutput, 1);
                 o->kind = IPYNB_OUTPUT_HTML;

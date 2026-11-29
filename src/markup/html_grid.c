@@ -1,5 +1,5 @@
-/* The HTML outputs of Jupyter notebooks (see ipynb_html.h). */
-#include "jupyter/ipynb_html.h"
+/* HTML tables as grids (see html_grid.h). */
+#include "markup/html_grid.h"
 #include "markup/html_text.h"
 
 #include <string.h>
@@ -72,12 +72,12 @@ static guint span_attr(const gchar* p, const gchar* gt, const gchar* attr) {
 }
 
 static void cell_free(gpointer data) {
-    IpynbHtmlCell* c = data;
+    HtmlGridCell* c = data;
     g_free(c->text);
     g_free(c);
 }
 
-static void table_free(IpynbHtmlTable* t) {
+static void table_free(HtmlGrid* t) {
     if (t == NULL) return;
     g_ptr_array_unref(t->cells);
     g_free(t->caption);
@@ -85,7 +85,7 @@ static void table_free(IpynbHtmlTable* t) {
 }
 
 static void part_free(gpointer data) {
-    IpynbHtmlPart* part = data;
+    HtmlGridPart* part = data;
     g_free(part->html);
     table_free(part->table);
     g_free(part);
@@ -93,13 +93,13 @@ static void part_free(gpointer data) {
 
 /* Reading a table */
 typedef struct {
-    IpynbHtmlTable* table;
+    HtmlGrid* table;
     guint max_rows;
-    GPtrArray* row;      /* IpynbHtmlCell*: the cells of the row being read (owned until placed) */
+    GPtrArray* row;      /* HtmlGridCell*: the cells of the row being read (owned until placed) */
     gboolean row_open;
     gboolean row_head;   /* the row is in thead */
     const gchar* cell;   /* where the content of the cell being read starts, or NULL */
-    IpynbHtmlCell* pending;
+    HtmlGridCell* pending;
     GArray* busy;        /* guint per column: the rows a rowspan above still takes */
     guint body_rows;
 } TableReader;
@@ -120,12 +120,12 @@ static void end_row(TableReader* r, const gchar* at) {
     end_cell(r, at);
     if (!r->row_open) return;
     r->row_open = FALSE;
-    IpynbHtmlTable* t = r->table;
+    HtmlGrid* t = r->table;
     if (r->row->len == 0) return;
     /* Without a thead, a first row of th cells is the head */
     gboolean all_th = TRUE;
     for (guint i = 0; i < r->row->len; i++) {
-        all_th = all_th && ((IpynbHtmlCell*)g_ptr_array_index(r->row, i))->header;
+        all_th = all_th && ((HtmlGridCell*)g_ptr_array_index(r->row, i))->header;
     }
     if (t->n_rows == 0 && all_th) r->row_head = TRUE;
     if (!r->row_head) {
@@ -140,7 +140,7 @@ static void end_row(TableReader* r, const gchar* at) {
     guint row = t->n_rows;
     guint col = 0;
     for (guint i = 0; i < r->row->len; i++) {
-        IpynbHtmlCell* c = g_ptr_array_index(r->row, i);
+        HtmlGridCell* c = g_ptr_array_index(r->row, i);
         while (col < r->busy->len && g_array_index(r->busy, guint, col) > 0) col++;
         c->row = row;
         c->col = col;
@@ -166,9 +166,9 @@ static void end_row(TableReader* r, const gchar* at) {
 }
 
 /* The table at p ("<table"); *end: past its "</table>" */
-static IpynbHtmlTable* read_table(const gchar* p, guint max_rows, const gchar** end) {
+static HtmlGrid* read_table(const gchar* p, guint max_rows, const gchar** end) {
     TableReader r = { 0 };
-    r.table = g_new0(IpynbHtmlTable, 1);
+    r.table = g_new0(HtmlGrid, 1);
     r.table->cells = g_ptr_array_new_with_free_func(cell_free);
     r.max_rows = max_rows;
     r.row = g_ptr_array_new();
@@ -214,7 +214,7 @@ static IpynbHtmlTable* read_table(const gchar* p, guint max_rows, const gchar** 
                         r.row_open = TRUE;
                         r.row_head = in_head;
                     }
-                    r.pending = g_new0(IpynbHtmlCell, 1);
+                    r.pending = g_new0(HtmlGridCell, 1);
                     r.pending->header = name[1] == 'h';
                     r.pending->rows = span_attr(p, gt, "rowspan");
                     r.pending->cols = span_attr(p, gt, "colspan");
@@ -269,12 +269,12 @@ static const gchar* next_table(const gchar* p) {
 
 static void add_html(GPtrArray* parts, const gchar* start, const gchar* end) {
     if (end <= start || !shows_something(start, end)) return;
-    IpynbHtmlPart* part = g_new0(IpynbHtmlPart, 1);
+    HtmlGridPart* part = g_new0(HtmlGridPart, 1);
     part->html = g_strndup(start, (gsize)(end - start));
     g_ptr_array_add(parts, part);
 }
 
-GPtrArray* ipynb_html_split(const gchar* html, guint max_rows) {
+GPtrArray* html_grid_split(const gchar* html, guint max_rows) {
     GPtrArray* parts = g_ptr_array_new_with_free_func(part_free);
     if (html == NULL) return parts;
     const gchar* p = html;
@@ -282,9 +282,9 @@ GPtrArray* ipynb_html_split(const gchar* html, guint max_rows) {
     while ((table = next_table(p)) != NULL) {
         add_html(parts, p, table);
         const gchar* end = NULL;
-        IpynbHtmlTable* t = read_table(table, max_rows, &end);
+        HtmlGrid* t = read_table(table, max_rows, &end);
         if (t->cells->len > 0) {
-            IpynbHtmlPart* part = g_new0(IpynbHtmlPart, 1);
+            HtmlGridPart* part = g_new0(HtmlGridPart, 1);
             part->table = t;
             g_ptr_array_add(parts, part);
         } else {
@@ -296,7 +296,7 @@ GPtrArray* ipynb_html_split(const gchar* html, guint max_rows) {
     return parts;
 }
 
-gboolean ipynb_html_is_static(const gchar* html) {
+gboolean html_grid_is_static(const gchar* html) {
     static const gchar* const LIVE[] = { "script", "iframe", "canvas", "object", "embed" };
     for (const gchar* p = html != NULL ? strchr(html, '<') : NULL; p != NULL; p = strchr(p + 1, '<')) {
         gchar name[16];

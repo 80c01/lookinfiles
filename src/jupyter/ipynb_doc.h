@@ -23,7 +23,7 @@ typedef enum {
     IPYNB_OUTPUT_ERROR,  /* stderr stream or error with its traceback */
     IPYNB_OUTPUT_IMAGE,  /* PNG, JPEG, GIF or SVG data */
     IPYNB_OUTPUT_MATH,   /* a formula (text/latex in math delimiters): text is its TeX */
-    IPYNB_OUTPUT_HTML,   /* text/html that shows without a browser (ipynb_html.h): text is the HTML */
+    IPYNB_OUTPUT_HTML,   /* text/html that shows without a browser (html_grid.h): text is the HTML */
     IPYNB_OUTPUT_MARKDOWN /* text/markdown: text is the Markdown */
 } IpynbOutputKind;
 
@@ -72,7 +72,7 @@ gint ipynb_doc_cell_execution_count(const IpynbDoc* doc, guint index);
 /* The outputs of a code cell (IpynbOutput*, freed with the array); text
  * outputs longer than max_lines lines (0: no limit) are cut with a note.
  * A rich output is shown as JupyterLab chooses among its data: HTML (when
- * it needs no browser: ipynb_html_is_static()), Markdown, an image, a
+ * it needs no browser: html_grid_is_static()), Markdown, an image, a
  * formula, its plain text; without one of them (scripted HTML only,
  * widgets) a short note. */
 GPtrArray* ipynb_doc_cell_outputs(const IpynbDoc* doc, guint index, guint max_lines);
