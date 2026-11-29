@@ -29,8 +29,9 @@ The command palette (`Ctrl+Shift+P`) has them too.
 - a **Python** file is run itself (saved first when it was changed), by
   the Python of its project: the one chosen for its folder (as for
   notebooks), else the one of its virtual environment (`.venv`, `venv` or
-  `env`, up to the top of the repository) when debugpy is installed there,
-  else `python3`;
+  `env`, up to the top of the repository), else `python3`. debugpy is
+  needed in that Python, or for `python3`: then `python3` runs the debugger
+  and the virtual environment's Python runs the program;
 - for a **compiled** language, the project is built first with its task,
   as `F7` does (`make`, `cargo build`...: see the Build tab); a failed build
   stops there, a project without a build file is debugged as it is. The

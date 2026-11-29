@@ -40,10 +40,37 @@ gchar** debug_launch_debugpy_argv(const gchar* python);
  * site-packages read: nothing is run) */
 gboolean debug_launch_venv_has_debugpy(const gchar* venv);
 
-/* The arguments of the launch request (a JSON object): program, its
- * arguments (may be NULL), its folder (cwd), stop at the start */
-gchar* debug_launch_arguments(DebugAdapter adapter, const gchar* program, const gchar* const* args, const gchar* cwd,
-                              gboolean stop_on_entry);
+/* What the launch request asks for */
+typedef struct {
+    const gchar* program;        /* the executable or the script (not sent with module) */
+    const gchar* module;         /* debugpy: python -m module (NULL: program) */
+    const gchar* const* args;    /* its arguments (NULL: none) */
+    const gchar* cwd;            /* its folder (NULL: the adapter's) */
+    const gchar* const* env;     /* NAME=value pairs set for it (NULL: none); GDB replaces the
+                                  * whole environment with them (give it the merged one) */
+    const gchar* python;         /* debugpy: the Python that runs the program (NULL: the adapter's) */
+    gboolean stop_on_entry;
+    gboolean all_code;           /* debugpy: step into the libraries too (justMyCode off) */
+} DebugLaunch;
+
+/* The arguments of the launch request (a JSON object) */
+gchar* debug_launch_arguments(DebugAdapter adapter, const DebugLaunch* launch);
+
+/* The Python for a Python program of the project at root, in folder dir:
+ * chosen (as configured: a path, ~/..., relative to root, a virtual
+ * environment's folder, or a name in PATH), else the one chosen for dir in
+ * the notebooks' choices file (jupyter.ini; NULL: none), else the one of
+ * the virtual environment of dir (.venv, venv, env up to the repository's
+ * top); NULL: python3 of the PATH. Caller frees. */
+gchar* debug_launch_python(const gchar* chosen, const gchar* root, const gchar* dir, const gchar* choices,
+                           DebugFindFunc find);
+
+/* debugpy's adapter for a program run by python (NULL: python3 of the
+ * PATH): python itself, unless it is the Python of a virtual environment
+ * without debugpy: then python3 of the PATH runs the adapter and
+ * *debuggee is python (the launch's python); else *debuggee is NULL. */
+DebugAdapter debug_launch_python_adapter(const gchar* python, DebugFindFunc find, gchar*** argv, gchar** name,
+                                         gchar** debuggee);
 
 /* The executables a compiled project may build, for the program asked
  * (regular files with the execute bit, not scripts: ELF, Mach-O or PE

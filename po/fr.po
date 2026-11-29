@@ -15619,3 +15619,21 @@ msgstr "La compilation a échoué ou a été arrêtée : pas de débogage (ongle
 
 msgid "Building before debugging…"
 msgstr "Compilation avant le débogage…"
+
+msgid "Not a NAME=value pair: %s"
+msgstr "Pas une paire NOM=valeur : %s"
+
+msgid "The debug configuration was not saved: %s"
+msgstr "La configuration de débogage n’a pas été enregistrée : %s"
+
+msgid "The environment of the debug configuration is wrong: %s"
+msgstr "L’environnement de la configuration de débogage est incorrect : %s"
+
+msgid "The folder of the debug configuration is not there: %s"
+msgstr "Le dossier de la configuration de débogage n’existe pas : %s"
+
+msgid "The script of the debug configuration is not there"
+msgstr "Le script de la configuration de débogage n’existe pas"
+
+msgid "The arguments of the debug configuration have an open quote"
+msgstr "Les arguments de la configuration de débogage ont un guillemet non fermé"

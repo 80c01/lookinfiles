@@ -25,13 +25,13 @@ described in [architecture.md](architecture.md).
 | Language | Adapter | Needs |
 |---|---|---|
 | C, C++, Rust, Zig, Go (compiled) | `lldb-dap` (or `lldb-vscode`), else `gdb -i dap` | LLVM's lldb-dap, or GDB 14 or later |
-| Python | `<python> -m debugpy.adapter`: the Python chosen for the folder (as for notebooks), else the project's virtual environment's when debugpy is in it (`.venv`, `venv`, `env`, up to the repository's top), else `python3` of the PATH | `pip install debugpy` (in the virtual environment) |
+| Python | `<python> -m debugpy.adapter`: the Python of the project's configuration, else the one chosen for the folder (as for notebooks), else the project's virtual environment's (`.venv`, `venv`, `env`, up to the repository's top), else `python3` of the PATH; when that virtual environment has no debugpy, `python3` runs the adapter and the launch's `python` runs the program (its virtual environment active) | `pip install debugpy` (in the virtual environment or for `python3`) |
 
 ## Modules
 
 | Layer | Modules |
 |---|---|
-| 1 (foundation) | `dap_protocol` (messages, arguments, bodies of the responses and events), `dap_client` (one adapter process: requests by seq, events, standard error, reverse requests refused), `debug_launch` (kind of a file, adapter, launch arguments, the executables of a project) |
+| 1 (foundation) | `dap_protocol` (messages, arguments, bodies of the responses and events), `dap_client` (one adapter process: requests by seq, events, standard error, reverse requests refused), `debug_launch` (kind of a file, adapter, launch arguments, the executables of a project, the Python of a program), `debug_config` (the configuration of each project, `debug.ini`) |
 | 3 (feature) | `debug_session` (the session, breakpoints, current line, keys), `debug_tab` (the Debug tab) |
 
 ## Session
@@ -75,8 +75,6 @@ The order of the messages, as the protocol asks:
 | Breakpoint | `F9`, a click in the mark column |
 | Step over, into, out | `F10`, `F11`, `Shift+F11` |
 
-The program of a compiled project is kept in `debug.ini` of the
-configuration folder (one group per project root: `program`, `args`).
 They work in editor tabs (every mode) and in the Debug and Build tabs; the other tabs
 keep their own `F5` (reload, search again...).
 
@@ -85,3 +83,24 @@ of the global mode (`focus_route_attach_list()`: `j` / `k`, `gt` / `gT`,
 `Ctrl+W w`...); the rest of the page (console, buttons) takes the panel and
 tab keys. Starting a session focuses the tab (the console, the call stack
 once it has frames).
+
+## Configuration
+
+Each project (its root, as code navigation finds it) has a configuration,
+kept in `debug.ini` of the configuration folder (one group per root; the
+keys of the earlier versions, `program` and `args`, are read as they were):
+
+| Key | What | Empty |
+|---|---|---|
+| `program` | compiled: the executable; Python: the script, relative to the project or absolute | compiled: asked on the first `F5`; Python: the file of the tab |
+| `args` | the program's arguments, as a shell splits them | none |
+| `cwd` | the program's folder | the project's folder |
+| `env` | `NAME=value` pairs set for the program, as a shell splits them | none |
+| `python` | Python: the interpreter (a path, `~/...`, a virtual environment's folder, a name in the PATH) | found (Adapters) |
+| `module` | Python: run as `python -m module` instead of the script | the script |
+| `stop-on-entry` | stop at the program's start | `false` |
+| `build-first` | compiled: the project's task (`F7`) runs first | `true` |
+| `just-my-code` | Python: the libraries are not stepped into | `true` |
+
+GDB's launch replaces the whole environment: it gets the window's with the
+pairs set over it; lldb-dap takes them as a list, debugpy as an object.

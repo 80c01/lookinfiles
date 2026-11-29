@@ -1,6 +1,8 @@
 /* What to start to debug a file (see debug_launch.h) */
 #include "debug/debug_launch.h"
 #include "code/lsp_protocol.h"
+#include "debug/debug_config.h"
+#include "jupyter/ipynb_python.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
@@ -116,29 +118,61 @@ static void append_strings(GString* s, const gchar* const* list) {
     g_string_append_c(s, ']');
 }
 
-gchar* debug_launch_arguments(DebugAdapter adapter, const gchar* program, const gchar* const* args, const gchar* cwd,
-                              gboolean stop_on_entry) {
+static void append_env(GString* s, DebugAdapter adapter, const gchar* const* env) {
+    if (env == NULL || env[0] == NULL) return;
+    g_string_append(s, ",\"env\":");
+    if (adapter == DEBUG_ADAPTER_LLDB) { /* lldb-dap 19: a list of NAME=value */
+        append_strings(s, env);
+        return;
+    }
+    g_string_append_c(s, '{');
+    gboolean first = TRUE;
+    for (gint i = 0; env[i] != NULL; i++) {
+        const gchar* eq = strchr(env[i], '=');
+        if (eq == NULL) continue;
+        if (!first) g_string_append_c(s, ',');
+        first = FALSE;
+        gchar* name = g_strndup(env[i], (gsize)(eq - env[i]));
+        lsp_json_append_string(s, name);
+        g_free(name);
+        g_string_append_c(s, ':');
+        lsp_json_append_string(s, eq + 1);
+    }
+    g_string_append_c(s, '}');
+}
+
+gchar* debug_launch_arguments(DebugAdapter adapter, const DebugLaunch* l) {
     GString* s = g_string_new("{");
     switch (adapter) {
     case DEBUG_ADAPTER_LLDB: g_string_append(s, "\"name\":\"Launch\",\"type\":\"lldb-dap\",\"request\":\"launch\","); break;
     case DEBUG_ADAPTER_DEBUGPY: g_string_append(s, "\"name\":\"Launch\",\"type\":\"python\",\"request\":\"launch\","); break;
     default: break;
     }
-    g_string_append(s, "\"program\":");
-    lsp_json_append_string(s, program != NULL ? program : "");
-    g_string_append(s, ",\"args\":");
-    append_strings(s, args);
-    if (cwd != NULL) {
-        g_string_append(s, ",\"cwd\":");
-        lsp_json_append_string(s, cwd);
+    if (adapter == DEBUG_ADAPTER_DEBUGPY && l->module != NULL && l->module[0] != '\0') {
+        g_string_append(s, "\"module\":");
+        lsp_json_append_string(s, l->module);
+    } else {
+        g_string_append(s, "\"program\":");
+        lsp_json_append_string(s, l->program != NULL ? l->program : "");
     }
-    const gchar* stop = stop_on_entry ? "true" : "false";
+    g_string_append(s, ",\"args\":");
+    append_strings(s, l->args);
+    if (l->cwd != NULL) {
+        g_string_append(s, ",\"cwd\":");
+        lsp_json_append_string(s, l->cwd);
+    }
+    append_env(s, adapter, l->env);
+    if (adapter == DEBUG_ADAPTER_DEBUGPY && l->python != NULL) {
+        g_string_append(s, ",\"python\":");
+        lsp_json_append_string(s, l->python);
+    }
+    const gchar* stop = l->stop_on_entry ? "true" : "false";
     switch (adapter) {
     case DEBUG_ADAPTER_GDB: g_string_append_printf(s, ",\"stopAtBeginningOfMainSubprogram\":%s", stop); break;
     case DEBUG_ADAPTER_DEBUGPY:
-        g_string_append_printf(s, ",\"stopOnEntry\":%s,\"console\":\"internalConsole\",\"justMyCode\":true,"
+        g_string_append_printf(s, ",\"stopOnEntry\":%s,\"console\":\"internalConsole\",\"justMyCode\":%s,"
                                   "\"redirectOutput\":true",
-                               stop);
+                               stop, l->all_code ? "false" : "true");
         break;
     case DEBUG_ADAPTER_LLDB:
         /* ASLR kept: turning it off (personality()) is refused in containers;
@@ -151,6 +185,65 @@ gchar* debug_launch_arguments(DebugAdapter adapter, const gchar* program, const 
     }
     g_string_append_c(s, '}');
     return g_string_free(s, FALSE);
+}
+
+/* A configured Python made a program's path: a virtual environment's folder
+ * gives its Python, a bare name is looked for in PATH */
+static gchar* configured_python(const gchar* chosen, const gchar* root, DebugFindFunc find) {
+    gchar* text = g_strstrip(g_strdup(chosen));
+    if (text[0] == '\0') {
+        g_free(text);
+        return NULL;
+    }
+    gchar* python = NULL;
+    if (strchr(text, '/') == NULL && strchr(text, '\\') == NULL && text[0] != '~') {
+        python = find(text);
+    }
+    if (python == NULL) python = debug_config_path(root, text);
+    g_free(text);
+    gchar* cfg = g_build_filename(python, "pyvenv.cfg", NULL);
+    if (g_file_test(cfg, G_FILE_TEST_IS_REGULAR)) {
+        gchar* venv_python = ipynb_python_venv_python(python);
+        g_free(python);
+        python = venv_python;
+    }
+    g_free(cfg);
+    return python;
+}
+
+gchar* debug_launch_python(const gchar* chosen, const gchar* root, const gchar* dir, const gchar* choices,
+                           DebugFindFunc find) {
+    if (chosen != NULL && chosen[0] != '\0') {
+        gchar* python = configured_python(chosen, root, find);
+        if (python != NULL) return python;
+    }
+    gchar* python = choices != NULL && dir != NULL ? ipynb_python_chosen(choices, dir) : NULL;
+    if (python != NULL && python[0] != '\0') {
+        gchar* full = configured_python(python, NULL, find);
+        g_free(python);
+        return full;
+    }
+    g_free(python);
+    gchar* venv = dir != NULL ? ipynb_python_find_venv(dir) : NULL;
+    python = venv != NULL ? ipynb_python_venv_python(venv) : NULL;
+    g_free(venv);
+    return python;
+}
+
+DebugAdapter debug_launch_python_adapter(const gchar* python, DebugFindFunc find, gchar*** argv, gchar** name,
+                                         gchar** debuggee) {
+    *debuggee = NULL;
+    gchar* venv = python != NULL ? ipynb_python_venv_of(python) : NULL;
+    gboolean own = python != NULL && (venv == NULL || debug_launch_venv_has_debugpy(venv));
+    g_free(venv);
+    if (!own) {
+        DebugAdapter a = debug_launch_adapter(DEBUG_KIND_PYTHON, find, argv, name);
+        if (a != DEBUG_ADAPTER_NONE && python != NULL) *debuggee = g_strdup(python);
+        return a;
+    }
+    *argv = debug_launch_debugpy_argv(python);
+    if (name != NULL) *name = g_strdup("debugpy");
+    return DEBUG_ADAPTER_DEBUGPY;
 }
 
 /* Whether path starts like a program (ELF, Mach-O, PE) */

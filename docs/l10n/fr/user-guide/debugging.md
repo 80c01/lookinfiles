@@ -31,8 +31,10 @@ La palette de commandes (`Ctrl+Shift+P`) les propose aussi.
 - un fichier **Python** est lancé lui-même (enregistré d’abord s’il a
   changé), par le Python de son projet : celui choisi pour son dossier
   (comme pour les notebooks), sinon celui de son environnement virtuel
-  (`.venv`, `venv` ou `env`, jusqu’en haut du dépôt) quand debugpy y est
-  installé, sinon `python3` ;
+  (`.venv`, `venv` ou `env`, jusqu’en haut du dépôt), sinon `python3`.
+  debugpy doit être installé dans ce Python, ou pour `python3` : `python3`
+  fait alors tourner le débogueur et le Python de l’environnement virtuel
+  lance le programme ;
 - pour un langage **compilé**, le projet est d’abord compilé par sa tâche,
   comme avec `F7` (`make`, `cargo build`... : voir l’onglet Build) ; une
   compilation qui échoue arrête là, un projet sans fichier de build est

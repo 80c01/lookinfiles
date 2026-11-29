@@ -15,6 +15,7 @@ Settings and data are kept in `~/.config/lookinfiles/`
 | `recent.ini` | Recent folders and files (`Alt+R`, and first in `Ctrl+P` when nothing is typed) |
 | `lsp.ini` | Language server commands for code navigation (optional, see below) |
 | `tasks.ini` | The task chosen last in each project (`Shift+F7`), run by `F7`: a group per project folder |
+| `debug.ini` | The debug configuration of each project (program, arguments, folder, environment, Python...; see [debugger.md](debugger.md#configuration)): a group per project folder |
 | `jupyter.ini` | The Python chosen for the notebooks of a folder and of its subfolders (**Python Interpreter…** of a notebook's kernel menu): a group per folder, `python=<path>` |
 | `settings.ini` | Your preferences (written by the Preferences dialog, `Ctrl+,`, see [Preferences](#preferences)) |
 | `theme.ini` | The chosen theme and your fonts (written by Preferences → Appearance, `Alt+T`) |

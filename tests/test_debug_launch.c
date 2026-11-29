@@ -66,19 +66,48 @@ static void test_adapter(void) {
 
 static void test_arguments(void) {
     const gchar* args[] = { "-v", "a b", NULL };
-    gchar* s = debug_launch_arguments(DEBUG_ADAPTER_GDB, "/p/a.out", args, "/p", FALSE);
+    DebugLaunch l = { .program = "/p/a.out", .args = args, .cwd = "/p" };
+    gchar* s = debug_launch_arguments(DEBUG_ADAPTER_GDB, &l);
     g_assert_cmpstr(s, ==, "{\"program\":\"/p/a.out\",\"args\":[\"-v\",\"a b\"],\"cwd\":\"/p\","
                            "\"stopAtBeginningOfMainSubprogram\":false}");
     g_free(s);
-    s = debug_launch_arguments(DEBUG_ADAPTER_LLDB, "/p/a.out", NULL, NULL, TRUE);
+    DebugLaunch l2 = { .program = "/p/a.out", .stop_on_entry = TRUE };
+    s = debug_launch_arguments(DEBUG_ADAPTER_LLDB, &l2);
     g_assert_cmpstr(s, ==, "{\"name\":\"Launch\",\"type\":\"lldb-dap\",\"request\":\"launch\",\"program\":"
                            "\"/p/a.out\",\"args\":[],\"stopOnEntry\":true,\"disableASLR\":false,"
                            "\"initCommands\":[\"settings set target.disable-aslr false\"]}");
     g_free(s);
-    s = debug_launch_arguments(DEBUG_ADAPTER_DEBUGPY, "/p/x.py", NULL, "/p", FALSE);
+    DebugLaunch l3 = { .program = "/p/x.py", .cwd = "/p" };
+    s = debug_launch_arguments(DEBUG_ADAPTER_DEBUGPY, &l3);
     g_assert_nonnull(strstr(s, "\"type\":\"python\""));
     g_assert_nonnull(strstr(s, "\"console\":\"internalConsole\""));
     g_assert_nonnull(strstr(s, "\"stopOnEntry\":false"));
+    g_assert_nonnull(strstr(s, "\"justMyCode\":true"));
+    g_assert_null(strstr(s, "\"env\""));
+    g_assert_null(strstr(s, "\"python\":"));
+    g_free(s);
+    /* The environment: an object, a list for lldb-dap */
+    const gchar* env[] = { "A=1", "B=x=y", NULL };
+    DebugLaunch l4 = { .program = "/p/a.out", .env = env };
+    s = debug_launch_arguments(DEBUG_ADAPTER_GDB, &l4);
+    g_assert_nonnull(strstr(s, ",\"env\":{\"A\":\"1\",\"B\":\"x=y\"}"));
+    g_free(s);
+    s = debug_launch_arguments(DEBUG_ADAPTER_LLDB, &l4);
+    g_assert_nonnull(strstr(s, ",\"env\":[\"A=1\",\"B=x=y\"]"));
+    g_free(s);
+    /* A module run by another Python, the libraries stepped into */
+    DebugLaunch l5 = { .program = "/p/x.py", .module = "pkg.cli", .python = "/p/.venv/bin/python", .all_code = TRUE };
+    s = debug_launch_arguments(DEBUG_ADAPTER_DEBUGPY, &l5);
+    g_assert_nonnull(strstr(s, "\"module\":\"pkg.cli\""));
+    g_assert_null(strstr(s, "\"program\""));
+    g_assert_nonnull(strstr(s, "\"python\":\"/p/.venv/bin/python\""));
+    g_assert_nonnull(strstr(s, "\"justMyCode\":false"));
+    g_free(s);
+    /* module is debugpy's only */
+    s = debug_launch_arguments(DEBUG_ADAPTER_GDB, &l5);
+    g_assert_nonnull(strstr(s, "\"program\":\"/p/x.py\""));
+    g_assert_null(strstr(s, "\"module\""));
+    g_assert_null(strstr(s, "\"python\""));
     g_free(s);
 }
 
@@ -166,6 +195,98 @@ static void test_venv(void) {
     g_free(venv);
 }
 
+static void rm_tree(const gchar* path) {
+    if (g_file_test(path, G_FILE_TEST_IS_DIR) && !g_file_test(path, G_FILE_TEST_IS_SYMLINK)) {
+        GDir* d = g_dir_open(path, 0, NULL);
+        const gchar* name;
+        while (d != NULL && (name = g_dir_read_name(d)) != NULL) {
+            gchar* child = g_build_filename(path, name, NULL);
+            rm_tree(child);
+            g_free(child);
+        }
+        if (d != NULL) g_dir_close(d);
+        g_rmdir(path);
+    } else {
+        g_remove(path);
+    }
+}
+
+static void test_python(void) {
+    gchar* root = g_dir_make_tmp("debug_python_XXXXXX", NULL);
+    gchar* git = g_build_filename(root, ".git", NULL);
+    g_assert_cmpint(g_mkdir(git, 0700), ==, 0);
+    gchar* src = g_build_filename(root, "src", NULL);
+    g_assert_cmpint(g_mkdir(src, 0700), ==, 0);
+    const gchar* none[] = { NULL };
+    const gchar* py3[] = { "python3", NULL };
+    installed = py3;
+    /* No virtual environment, nothing chosen: python3 of the PATH */
+    g_assert_null(debug_launch_python(NULL, root, src, NULL, fake_find));
+    gchar* chosen = debug_launch_python("python3", root, src, NULL, fake_find);
+    g_assert_cmpstr(chosen, ==, "/usr/bin/python3");
+    g_free(chosen);
+    chosen = debug_launch_python("/opt/py/bin/python", root, src, NULL, fake_find);
+    g_assert_cmpstr(chosen, ==, "/opt/py/bin/python");
+    g_free(chosen);
+    /* The project's virtual environment */
+    gchar* venv = g_build_filename(root, ".venv", NULL);
+    gchar* cfg = g_build_filename(venv, "pyvenv.cfg", NULL);
+    gchar* python = g_build_filename(venv, "bin", "python", NULL);
+    put(cfg, "home = /usr/bin\n", 16, 0644, 1000);
+    put(python, "#!", 2, 0755, 1000);
+    chosen = debug_launch_python("", root, src, NULL, fake_find);
+    g_assert_cmpstr(chosen, ==, python);
+    g_free(chosen);
+    chosen = debug_launch_python(".venv", root, src, NULL, fake_find); /* its folder, relative */
+    g_assert_cmpstr(chosen, ==, python);
+    g_free(chosen);
+    /* The Python chosen for the notebooks of the folder */
+    gchar* choices = g_build_filename(root, "jupyter.ini", NULL);
+    gchar* ini = g_strdup_printf("[%s]\npython=/opt/other/python\n", root);
+    put(choices, ini, strlen(ini), 0644, 1000);
+    chosen = debug_launch_python(NULL, root, src, choices, fake_find);
+    g_assert_cmpstr(chosen, ==, "/opt/other/python");
+    g_free(chosen);
+    /* The adapter: the venv's Python without debugpy runs the program only */
+    gchar** argv = NULL;
+    gchar* name = NULL;
+    gchar* debuggee = NULL;
+    g_assert_cmpint(debug_launch_python_adapter(python, fake_find, &argv, &name, &debuggee), ==,
+                    DEBUG_ADAPTER_DEBUGPY);
+    g_assert_cmpstr(argv[0], ==, "/usr/bin/python3");
+    g_assert_cmpstr(debuggee, ==, python);
+    g_strfreev(argv);
+    g_free(name);
+    g_free(debuggee);
+    gchar* pkg = g_build_filename(venv, "lib", "python3.13", "site-packages", "debugpy", NULL);
+    g_assert_cmpint(g_mkdir_with_parents(pkg, 0700), ==, 0);
+    g_assert_cmpint(debug_launch_python_adapter(python, fake_find, &argv, NULL, &debuggee), ==,
+                    DEBUG_ADAPTER_DEBUGPY);
+    g_assert_cmpstr(argv[0], ==, python);
+    g_assert_null(debuggee);
+    g_strfreev(argv);
+    /* A Python out of a virtual environment runs both */
+    g_assert_cmpint(debug_launch_python_adapter("/opt/py/bin/python", fake_find, &argv, NULL, &debuggee), ==,
+                    DEBUG_ADAPTER_DEBUGPY);
+    g_assert_cmpstr(argv[0], ==, "/opt/py/bin/python");
+    g_assert_null(debuggee);
+    g_strfreev(argv);
+    installed = none;
+    g_assert_cmpint(debug_launch_python_adapter(NULL, fake_find, &argv, NULL, &debuggee), ==, DEBUG_ADAPTER_NONE);
+    g_assert_null(debuggee);
+    installed = NULL;
+    rm_tree(root);
+    g_free(pkg);
+    g_free(ini);
+    g_free(choices);
+    g_free(python);
+    g_free(cfg);
+    g_free(venv);
+    g_free(src);
+    g_free(git);
+    g_free(root);
+}
+
 int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/debug_launch/kind", test_kind);
@@ -173,5 +294,6 @@ int main(int argc, char** argv) {
     g_test_add_func("/debug_launch/arguments", test_arguments);
     g_test_add_func("/debug_launch/programs", test_programs);
     g_test_add_func("/debug_launch/venv", test_venv);
+    g_test_add_func("/debug_launch/python", test_python);
     return g_test_run();
 }

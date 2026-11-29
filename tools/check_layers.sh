@@ -295,7 +295,8 @@ lsp_edit:lsp_protocol,code_symbol
 lsp_actions:lsp_protocol,json_view
 dap_protocol:lsp_protocol,json_view
 dap_client:dap_protocol,lsp_protocol
-debug_launch:lsp_protocol
+debug_config:i18n
+debug_launch:lsp_protocol,debug_config,ipynb_python
 code_lint:file_types,lsp_protocol,preview_doc,json_view,toml_view,yaml_view,xml_view
 lsp_client:lsp_protocol
 lsp_config:code_symbol

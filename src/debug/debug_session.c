@@ -6,6 +6,7 @@
 #include "core/i18n.h"
 #include "core/vfs.h"
 #include "debug/dap_client.h"
+#include "debug/debug_config.h"
 #include "debug/debug_launch.h"
 #include "debug/debug_tab.h"
 #include "editor/editor.h"
@@ -32,7 +33,7 @@ typedef struct {
 typedef struct DebugSession {
     AppData* app;
     GPtrArray* breakpoints;    /* Breakpoint* */
-    GHashTable* last_program;  /* project root -> program and its arguments ("program\nargs"), kept in debug.ini */
+    DebugConfigStore* configs; /* the projects' configurations, kept in debug.ini */
     /* The build before debugging a compiled program (pending_root set) */
     gchar** pending_argv;
     gchar* pending_name;
@@ -681,72 +682,35 @@ static void launch(DebugSession* s) {
     request(s, "initialize", dap_args_initialize(s->adapter_name), on_initialized, NULL, NULL);
 }
 
-/* debug.ini in the configuration folder: one group per project root, its
- * program (as typed: relative to the root or absolute) and arguments */
-static gchar* programs_path(void) {
+/* A file of the configuration folder. Caller frees. */
+static gchar* config_file(const gchar* name) {
     gchar* dir = app_config_dir();
-    gchar* path = g_build_filename(dir, "debug.ini", NULL);
+    gchar* path = g_build_filename(dir, name, NULL);
     g_free(dir);
     return path;
 }
 
-static void load_programs(DebugSession* s) {
-    gchar* path = programs_path();
-    GKeyFile* kf = g_key_file_new();
-    if (g_key_file_load_from_file(kf, path, G_KEY_FILE_NONE, NULL)) {
-        gchar** roots = g_key_file_get_groups(kf, NULL);
-        for (gint i = 0; roots != NULL && roots[i] != NULL; i++) {
-            gchar* program = g_key_file_get_string(kf, roots[i], "program", NULL);
-            gchar* args = g_key_file_get_string(kf, roots[i], "args", NULL);
-            if (program != NULL) {
-                g_hash_table_replace(s->last_program, g_strdup(roots[i]),
-                                     g_strdup_printf("%s\n%s", program, args != NULL ? args : ""));
-            }
-            g_free(program);
-            g_free(args);
-        }
-        g_strfreev(roots);
+static void save_configs(DebugSession* s) {
+    GError* err = NULL;
+    if (!debug_config_store_save(s->configs, &err)) {
+        gchar* text = g_strdup_printf(_("The debug configuration was not saved: %s"), err->message);
+        app_notice(s->app, text, FALSE);
+        g_free(text);
+        g_error_free(err);
     }
-    g_key_file_free(kf);
-    g_free(path);
 }
 
-static void save_programs(DebugSession* s) {
-    GKeyFile* kf = g_key_file_new();
-    GHashTableIter it;
-    gpointer key, value;
-    g_hash_table_iter_init(&it, s->last_program);
-    while (g_hash_table_iter_next(&it, &key, &value)) {
-        const gchar* nl = strchr(value, '\n');
-        gchar* program = nl != NULL ? g_strndup(value, (gsize)(nl - (const gchar*)value)) : g_strdup(value);
-        g_key_file_set_string(kf, key, "program", program);
-        g_key_file_set_string(kf, key, "args", nl != NULL ? nl + 1 : "");
-        g_free(program);
-    }
-    gchar* path = programs_path();
-    gchar* dir = g_path_get_dirname(path);
-    g_mkdir_with_parents(dir, 0700);
-    g_key_file_save_to_file(kf, path, NULL);
-    g_free(dir);
-    g_free(path);
-    g_key_file_free(kf);
-}
-
-/* The program of a compiled project and its arguments, asked (the last
- * ones of the project, else its newest executable, offered); FALSE when
- * cancelled */
+/* The program of a compiled project and its arguments, asked (the ones of
+ * the project's configuration, else its newest executable, offered); FALSE
+ * when cancelled */
 static gboolean ask_program(DebugSession* s, const gchar* root, gchar** program, gchar*** args) {
-    const gchar* last = g_hash_table_lookup(s->last_program, root);
+    DebugConfig* cfg = debug_config_store_get(s->configs, root);
     gchar* prog_text = NULL;
-    gchar* args_text = NULL;
-    if (last != NULL) {
-        const gchar* nl = strchr(last, '\n');
-        prog_text = nl != NULL ? g_strndup(last, (gsize)(nl - last)) : g_strdup(last);
-        args_text = g_strdup(nl != NULL ? nl + 1 : "");
+    if (cfg->program[0] != '\0') {
+        prog_text = g_strdup(cfg->program);
     } else {
         GPtrArray* found = debug_launch_programs(root, 1);
         prog_text = g_strdup(found->len > 0 ? (const gchar*)g_ptr_array_index(found, 0) : "");
-        args_text = g_strdup("");
         g_ptr_array_unref(found);
     }
     GtkWidget* dlg = app_dialog_new(_("Debug a Program"), s->app->window, _("_Cancel"), APP_RESPONSE_CANCEL,
@@ -770,7 +734,7 @@ static gboolean ask_program(DebugSession* s, const gchar* root, gchar** program,
     GtkWidget* l2 = gtk_label_new_with_mnemonic(_("_Arguments"));
     gtk_label_set_xalign(GTK_LABEL(l2), 0.0f);
     GtkWidget* e2 = gtk_entry_new();
-    gtk_editable_set_text(GTK_EDITABLE(e2), args_text);
+    gtk_editable_set_text(GTK_EDITABLE(e2), cfg->args);
     gtk_entry_set_activates_default(GTK_ENTRY(e2), TRUE);
     gtk_label_set_mnemonic_widget(GTK_LABEL(l2), e2);
     GtkWidget* note = gtk_label_new(_("The program built with debugging information (-g), relative to the project "
@@ -785,24 +749,24 @@ static gboolean ask_program(DebugSession* s, const gchar* root, gchar** program,
     gtk_grid_attach(GTK_GRID(grid), note, 0, 2, 2, 1);
     gtk_box_append(GTK_BOX(app_dialog_get_content_area(APP_DIALOG(dlg))), grid);
     g_free(prog_text);
-    g_free(args_text);
     gboolean ok = FALSE;
     while (app_dialog_run(APP_DIALOG(dlg), e1) == APP_RESPONSE_OK) {
         const gchar* p = gtk_editable_get_text(GTK_EDITABLE(e1));
         const gchar* a = gtk_editable_get_text(GTK_EDITABLE(e2));
-        gchar* full = p[0] == '\0' ? NULL : g_path_is_absolute(p) ? g_strdup(p) : g_build_filename(root, p, NULL);
+        gchar* full = debug_config_path(root, p);
         gchar** argv = NULL;
-        GError* err = NULL;
         if (full == NULL || !g_file_test(full, G_FILE_TEST_IS_EXECUTABLE) || g_file_test(full, G_FILE_TEST_IS_DIR)) {
             gtk_widget_add_css_class(e1, "error");
-        } else if (a[0] != '\0' && !g_shell_parse_argv(a, NULL, &argv, &err)) {
+        } else if ((argv = debug_config_split_args(a, NULL)) == NULL) {
             gtk_widget_add_css_class(e2, "error");
-            g_clear_error(&err);
         } else {
             *program = g_strdup(full);
-            *args = argv != NULL ? argv : g_new0(gchar*, 1);
-            g_hash_table_replace(s->last_program, g_strdup(root), g_strdup_printf("%s\n%s", p, a));
-            save_programs(s);
+            *args = argv;
+            g_free(cfg->program);
+            cfg->program = g_strdup(p);
+            g_free(cfg->args);
+            cfg->args = g_strdup(a);
+            save_configs(s);
             ok = TRUE;
         }
         g_free(full);
@@ -812,28 +776,66 @@ static gboolean ask_program(DebugSession* s, const gchar* root, gchar** program,
     return ok;
 }
 
-/* debugpy run by the Python of the file's project: the one chosen for its
- * folder (as for notebooks), else its virtual environment's when debugpy is
- * there, else python3 of the PATH */
-static DebugAdapter python_adapter(const gchar* path, gchar*** argv, gchar** name) {
-    gchar* dir = g_path_get_dirname(path);
-    gchar* python = ipynb_python_chosen(path, dir);
-    if (python == NULL) {
-        gchar* venv = ipynb_python_find_venv(dir);
-        if (debug_launch_venv_has_debugpy(venv)) python = ipynb_python_venv_python(venv);
+/* The program's environment: the pairs of the configuration, the virtual
+ * environment of the Python that runs it active (as `activate` does);
+ * GDB replaces the whole environment: the window's with them. NULL with a
+ * notice when the pairs are wrong. */
+static gchar** program_env(DebugSession* s, DebugAdapter adapter, const DebugConfig* cfg, const gchar* python) {
+    GError* err = NULL;
+    gchar** pairs = debug_config_split_env(cfg->env, &err);
+    if (pairs == NULL) {
+        gchar* text = g_strdup_printf(_("The environment of the debug configuration is wrong: %s"), err->message);
+        app_notice(s->app, text, FALSE);
+        g_free(text);
+        g_error_free(err);
+        return NULL;
+    }
+    gchar* venv = python != NULL ? ipynb_python_venv_of(python) : NULL;
+    if (venv != NULL) {
+        gchar** active = ipynb_python_venv_environ(venv, g_get_environ());
+        GPtrArray* all = g_ptr_array_new();
+        const gchar* keep[] = { "VIRTUAL_ENV", "PATH", NULL };
+        for (gint i = 0; keep[i] != NULL; i++) {
+            const gchar* v = g_environ_getenv(active, keep[i]);
+            if (v != NULL) g_ptr_array_add(all, g_strdup_printf("%s=%s", keep[i], v));
+        }
+        for (gint i = 0; pairs[i] != NULL; i++) g_ptr_array_add(all, g_strdup(pairs[i])); /* theirs win */
+        g_ptr_array_add(all, NULL);
+        g_strfreev(pairs);
+        pairs = (gchar**)g_ptr_array_free(all, FALSE);
+        g_strfreev(active);
         g_free(venv);
     }
-    g_free(dir);
-    if (python == NULL) return debug_launch_adapter(DEBUG_KIND_PYTHON, g_find_program_in_path, argv, name);
-    *argv = debug_launch_debugpy_argv(python);
-    *name = g_strdup("debugpy");
-    g_free(python);
-    return DEBUG_ADAPTER_DEBUGPY;
+    if (adapter == DEBUG_ADAPTER_GDB && pairs[0] != NULL) {
+        gchar** merged = debug_config_merge_env(g_get_environ(), (const gchar* const*)pairs);
+        g_strfreev(pairs);
+        pairs = merged;
+    }
+    return pairs;
 }
 
-/* The adapter's command and the program to launch, then the session */
+/* The adapter's command and the program to launch, then the session (the
+ * arguments taken; python: the Python that runs a Python program) */
 static void launch_program(DebugSession* s, DebugAdapter adapter, gchar** argv, gchar* name, gchar* root,
-                           const gchar* program, gchar** args) {
+                           const gchar* program, gchar** args, const DebugConfig* cfg, const gchar* python,
+                           const gchar* debuggee) {
+    gchar* cwd = debug_config_path(root, cfg->cwd);
+    gchar** env = NULL;
+    if (cwd != NULL && !g_file_test(cwd, G_FILE_TEST_IS_DIR)) {
+        gchar* text = g_strdup_printf(_("The folder of the debug configuration is not there: %s"), cwd);
+        app_notice(s->app, text, FALSE);
+        g_free(text);
+    } else {
+        env = program_env(s, adapter, cfg, python);
+    }
+    if (env == NULL) {
+        g_free(cwd);
+        g_strfreev(argv);
+        g_free(name);
+        g_free(root);
+        g_strfreev(args);
+        return;
+    }
     g_strfreev(s->adapter_argv);
     s->adapter_argv = argv;
     g_free(s->adapter_name);
@@ -841,31 +843,39 @@ static void launch_program(DebugSession* s, DebugAdapter adapter, gchar** argv, 
     s->adapter = adapter;
     g_free(s->cwd);
     s->cwd = root;
+    gboolean module = adapter == DEBUG_ADAPTER_DEBUGPY && cfg->module[0] != '\0';
+    DebugLaunch l = {
+        .program = program,
+        .module = module ? cfg->module : NULL,
+        .args = (const gchar* const*)args,
+        .cwd = cwd != NULL ? cwd : root,
+        .env = (const gchar* const*)env,
+        .python = debuggee,
+        .stop_on_entry = cfg->stop_on_entry,
+        .all_code = !cfg->just_my_code,
+    };
     g_free(s->launch_args);
-    s->launch_args = debug_launch_arguments(adapter, program, (const gchar* const*)args, root, FALSE);
+    s->launch_args = debug_launch_arguments(adapter, &l);
     g_free(s->program);
-    s->program = g_path_get_basename(program);
+    s->program = module ? g_strdup_printf("-m %s", cfg->module) : g_path_get_basename(program);
     g_strfreev(args);
+    g_strfreev(env);
+    g_free(cwd);
     launch(s);
 }
 
-/* The program remembered for the project at root, when it is still there */
+/* The program of the project's configuration, when it is still there */
 static gboolean remembered_program(DebugSession* s, const gchar* root, gchar** program, gchar*** args) {
-    const gchar* last = g_hash_table_lookup(s->last_program, root);
-    if (last == NULL) return FALSE;
-    const gchar* nl = strchr(last, '\n');
-    gchar* p = nl != NULL ? g_strndup(last, (gsize)(nl - last)) : g_strdup(last);
-    const gchar* a = nl != NULL ? nl + 1 : "";
-    gchar* full = g_path_is_absolute(p) ? g_strdup(p) : g_build_filename(root, p, NULL);
-    g_free(p);
+    DebugConfig* cfg = debug_config_store_get(s->configs, root);
+    gchar* full = debug_config_path(root, cfg->program);
     gchar** argv = NULL;
-    if (!g_file_test(full, G_FILE_TEST_IS_EXECUTABLE) || g_file_test(full, G_FILE_TEST_IS_DIR) ||
-        (a[0] != '\0' && !g_shell_parse_argv(a, NULL, &argv, NULL))) {
+    if (full == NULL || !g_file_test(full, G_FILE_TEST_IS_EXECUTABLE) || g_file_test(full, G_FILE_TEST_IS_DIR) ||
+        (argv = debug_config_split_args(cfg->args, NULL)) == NULL) {
         g_free(full);
         return FALSE;
     }
     *program = full;
-    *args = argv != NULL ? argv : g_new0(gchar*, 1);
+    *args = argv;
     return TRUE;
 }
 
@@ -916,8 +926,49 @@ static void built(AppData* app, TaskRunResult result) {
         g_free(root);
         return;
     }
-    launch_program(s, s->pending_adapter, argv, name, root, program, args);
+    const DebugConfig* cfg = debug_config_store_get(s->configs, root);
+    launch_program(s, s->pending_adapter, argv, name, root, program, args, cfg, NULL, NULL);
     g_free(program);
+}
+
+/* A Python program: the configuration's script or module, else the file of
+ * the tab, run by the configuration's Python (else the one found) */
+static void start_python(DebugSession* s, EditorTab* tab, gchar* root) {
+    if (gtk_text_buffer_get_modified(tab->buffer) && tab == editor_current_tab(s->app)) {
+        editor_save_current(s->app);
+    }
+    const DebugConfig* cfg = debug_config_store_get(s->configs, root);
+    gchar* dir = g_path_get_dirname(tab->path);
+    gchar* choices = config_file("jupyter.ini");
+    gchar* python = debug_launch_python(cfg->python, root, dir, choices, g_find_program_in_path);
+    g_free(choices);
+    g_free(dir);
+    gchar** argv = NULL;
+    gchar* name = NULL;
+    gchar* debuggee = NULL;
+    DebugAdapter adapter = debug_launch_python_adapter(python, g_find_program_in_path, &argv, &name, &debuggee);
+    gchar* program = cfg->module[0] != '\0' ? NULL : debug_config_path(root, cfg->program);
+    if (cfg->module[0] == '\0' && program == NULL) program = g_strdup(tab->path);
+    gchar** args = debug_config_split_args(cfg->args, NULL);
+    const gchar* problem = adapter == DEBUG_ADAPTER_NONE
+                               ? _("Debugging Python needs python3 with debugpy (pip install debugpy)")
+                           : program != NULL && !g_file_test(program, G_FILE_TEST_IS_REGULAR)
+                               ? _("The script of the debug configuration is not there")
+                           : args == NULL ? _("The arguments of the debug configuration have an open quote")
+                                          : NULL;
+    if (problem != NULL) {
+        msg_tab(s->app, tab, problem);
+        g_strfreev(argv);
+        g_free(name);
+        g_free(root);
+        g_strfreev(args);
+    } else {
+        launch_program(s, adapter, argv, name, root, program, args, cfg, debuggee != NULL ? debuggee : python,
+                       debuggee);
+    }
+    g_free(program);
+    g_free(python);
+    g_free(debuggee);
 }
 
 /* Start debugging the program of tab's file; ask: choose its program again */
@@ -942,22 +993,21 @@ static void start(AppData* app, EditorTab* tab, gboolean ask) {
         return;
     }
     DebugKind kind = debug_launch_kind(tab->path);
-    gchar** argv = NULL;
-    gchar* name = NULL;
-    DebugAdapter adapter = kind == DEBUG_KIND_PYTHON ? python_adapter(tab->path, &argv, &name)
-                                                     : debug_launch_adapter(kind, g_find_program_in_path, &argv, &name);
-    if (adapter == DEBUG_ADAPTER_NONE) {
-        msg_tab(app, tab, kind == DEBUG_KIND_NONE     ? _("No debugger for this kind of file")
-                          : kind == DEBUG_KIND_PYTHON ? _("Debugging Python needs python3 with debugpy (pip install debugpy)")
-                                                      : _("Debugging needs lldb-dap, or GDB 14 or later (gdb -i dap)"));
+    if (kind == DEBUG_KIND_NONE) {
+        msg_tab(app, tab, _("No debugger for this kind of file"));
         return;
     }
     gchar* root = code_index_project_root(tab->path);
     if (kind == DEBUG_KIND_PYTHON) {
-        if (gtk_text_buffer_get_modified(tab->buffer) && tab == editor_current_tab(app)) editor_save_current(app);
-        gchar* program = g_strdup(tab->path);
-        launch_program(s, adapter, argv, name, root, program, g_new0(gchar*, 1));
-        g_free(program);
+        start_python(s, tab, root);
+        return;
+    }
+    gchar** argv = NULL;
+    gchar* name = NULL;
+    DebugAdapter adapter = debug_launch_adapter(kind, g_find_program_in_path, &argv, &name);
+    if (adapter == DEBUG_ADAPTER_NONE) {
+        msg_tab(app, tab, _("Debugging needs lldb-dap, or GDB 14 or later (gdb -i dap)"));
+        g_free(root);
         return;
     }
     /* Compiled: built first (the project's task, as F7), then debugged */
@@ -966,6 +1016,10 @@ static void start(AppData* app, EditorTab* tab, gboolean ask) {
     s->pending_root = root;
     s->pending_adapter = adapter;
     s->pending_ask = ask;
+    if (!debug_config_store_get(s->configs, root)->build_first) {
+        built(app, TASK_RUN_NO_TASK);
+        return;
+    }
     app_notice(app, _("Building before debugging…"), FALSE);
     task_run_build_then(app, on_built, NULL);
 }
@@ -1041,8 +1095,9 @@ void debug_init(AppData* app) {
     DebugSession* s = g_new0(DebugSession, 1);
     s->app = app;
     s->breakpoints = g_ptr_array_new_with_free_func(breakpoint_free);
-    s->last_program = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
-    load_programs(s);
+    gchar* file = config_file("debug.ini");
+    s->configs = debug_config_store_new(file);
+    g_free(file);
     app->debug = s;
     diff_gutter_set_mark_funcs(gutter_marks, on_gutter_click, s);
     DebugTabActions a = { act, select_frame, fetch, evaluate };
@@ -1061,7 +1116,7 @@ void debug_free(AppData* app) {
     if (s->cur_buffer != NULL) g_object_remove_weak_pointer(G_OBJECT(s->cur_buffer), (gpointer*)&s->cur_buffer);
     if (s->frames != NULL) g_ptr_array_unref(s->frames);
     g_ptr_array_unref(s->breakpoints);
-    g_hash_table_destroy(s->last_program);
+    debug_config_store_free(s->configs);
     g_strfreev(s->pending_argv);
     g_free(s->pending_name);
     g_free(s->pending_root);

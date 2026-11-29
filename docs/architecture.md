@@ -1806,16 +1806,23 @@ Layers, from bottom to top
   `gdb -i dap`; `python3 -m debugpy.adapter`), the arguments of its launch
   request, the executables of a project (ELF, Mach-O, PE in its folder,
   `build/`, `target/debug/`...), whether a virtual environment has debugpy
-  (its `site-packages` read). Unit-tested. The session runs debugpy with the
-  Python `ipynb_python` finds for the file (chosen, else the virtual
-  environment's).
+  (its `site-packages` read), the Python of a Python program (the
+  configuration's, else the one chosen for the folder in `jupyter.ini`, else
+  the virtual environment's) and the Python that runs debugpy's adapter
+  (that one, or `python3` when its virtual environment lacks debugpy: the
+  launch's `python` then runs the program). Unit-tested.
+- `debug_config` (layer 1) — the debug configuration of each project
+  (program, arguments, folder, environment, Python, module, stop at entry,
+  build first, just my code) in `debug.ini`, the paths relative to the
+  project, the shell splitting of the arguments and of the `NAME=value`
+  pairs. Unit-tested.
 - `debug_session` (`debug/`) — the debugger: one session at a time
   (`dap_client`; the order of [debugger.md](debugger.md)), every answer
   dropped once its session ended (a generation), the breakpoints of the
   files (`GtkTextMark`s in the open buffers, lines kept for closed files),
   the current line (a text tag and the gutter's arrow), the build before a
   compiled program (`task_run_build_then()`, the rest in an idle), the
-  program kept per project (`debug.ini`), the keys F5, Ctrl+F5, F6,
+  configuration of the project (`debug_config`), the keys F5, Ctrl+F5, F6,
   F9, F10, F11 (`debug_handle_key()`, called by `editor_modes` and, for the
   Debug tab, by `ui`). It draws its marks through
   `diff_gutter_set_mark_funcs()` (a mark column left of the line numbers of
