@@ -274,6 +274,30 @@ gboolean on_window_key_press(GtkEventControllerKey* controller, guint keyval,
     gboolean is_emacs_tab = is_modal_tab && (cur_tab->mode == EDITOR_MODE_EMACS ||
                                              cur_tab->mode == EDITOR_MODE_ORGMODE);
 
+    /* Vim Ctrl+W window commands (c, w, W, h, l...) in a page whose focused
+     * widget has no navigation keys of its own (a text view such as the
+     * Build output or the Debug console, a field, a button, an empty list):
+     * taken here, so that Ctrl+W waits for its second key instead of
+     * closing the tab at once, and that key never reaches the widget */
+    if (info.area == FOCUS_AREA_PAGE && !info.nav_keys && app_nav_style(app) == NAV_STYLE_VIM) {
+        gboolean ctrl_w = (state & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SHIFT_MASK)) == GDK_CONTROL_MASK &&
+                          gdk_keyval_to_lower(keyval) == GDK_KEY_w;
+        if (ctrl_w || app->nav_prefix == NAV_PREFIX_CTRL_W) {
+            NavPrefix next = NAV_PREFIX_NONE;
+            NavAction action = nav_keys_lookup(NAV_STYLE_VIM, (NavPrefix)app->nav_prefix, keyval, state, &next);
+            app->nav_prefix = next;
+            switch (action) {
+            case NAV_PANEL_NEXT:
+            case NAV_PANEL_PREV:
+            case NAV_TAB_CLOSE:
+            case NAV_TAB_NEXT:
+            case NAV_TAB_PREV: focus_route_panel_action(app, info.focus, action); break;
+            default: break;
+            }
+            return TRUE;
+        }
+    }
+
     /* F1: the user guide (Help tab), from anywhere */
     if (keyval == GDK_KEY_F1 && (state & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SHIFT_MASK)) == 0) {
         help_guide_show(app, NULL);
