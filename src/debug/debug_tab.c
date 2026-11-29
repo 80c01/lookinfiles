@@ -357,6 +357,7 @@ static DebugTab* ensure_tab(AppData* app) {
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(mclick), GDK_BUTTON_MIDDLE);
     g_signal_connect(mclick, "released", G_CALLBACK(on_label_middle_click), t);
     gtk_widget_add_controller(t->label, GTK_EVENT_CONTROLLER(mclick));
+    editor_page_set_movable(page); /* tab drops move it to an editor pane or a terminal pane */
     GtkNotebook* nb = GTK_NOTEBOOK(app->notebook);
     gtk_notebook_append_page(nb, page, t->label);
     gtk_notebook_set_tab_reorderable(nb, page, TRUE);
