@@ -38,6 +38,11 @@ typedef struct {
     void (*done)(guint cell, const gchar* status, gpointer data);
     /* The code asks for a line (input()): answer with ipynb_kernel_input() */
     void (*input_request)(const gchar* prompt, gboolean password, gpointer data);
+    /* The answer to ipynb_kernel_complete() request: matches (NULL-terminated,
+     * maybe empty) to put in place of the code's characters start..end, and
+     * the kind of each ("function", "class", "module"..., "" when unknown) */
+    void (*complete)(guint request, const gchar* const* matches, const gchar* const* kinds, gint start, gint end,
+                     gpointer data);
 } IpynbKernelCallbacks;
 
 typedef struct IpynbKernel IpynbKernel;
@@ -59,6 +64,10 @@ IpynbKernelState ipynb_kernel_get_state(const IpynbKernel* kernel);
 /* Queue the code of cell (a key the callbacks give back) to run */
 void ipynb_kernel_execute(IpynbKernel* kernel, guint cell, const gchar* code);
 void ipynb_kernel_input(IpynbKernel* kernel, const gchar* value);
+/* Ask the kernel for the completions of code at cursor (in characters);
+ * request is given back to complete(). A kernel busy running a cell
+ * answers once the cell is done. */
+void ipynb_kernel_complete(IpynbKernel* kernel, guint request, const gchar* code, gint cursor);
 void ipynb_kernel_interrupt(IpynbKernel* kernel);
 /* Restart the kernel: the cells waiting are done() "aborted" */
 void ipynb_kernel_restart(IpynbKernel* kernel);

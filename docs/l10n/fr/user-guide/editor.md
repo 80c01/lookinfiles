@@ -125,6 +125,15 @@ cellule Markdown nouvelle ou vide reste en source.
   une fois terminée, `✗ 0.3s` (rouge) après une erreur, une interruption ou
   un noyau arrêté. Une cellule sautée après une erreur n’affiche pas de
   durée.
+- `Tab` après un mot dans une cellule de code (ou `Ctrl+Space`) le complète
+  par le kernel lancé, comme dans JupyterLab : noms, attributs (`df.gro` →
+  `df.groupby`), mots-clés, chemins. Un seul résultat est inséré aussitôt ;
+  plusieurs s’affichent dans une liste sous le mot, avec leur genre (`fn`,
+  `cls`, `mod`, `var`...), filtrée à la frappe : `Up` / `Down` choisissent,
+  `Enter` ou `Tab` insère, `Esc` masque. `Tab` en début de ligne ou après
+  une espace indente. Le kernel doit être lancé (exécutez d’abord une
+  cellule) ; pendant qu’il exécute une cellule, la liste vient une fois la
+  cellule terminée.
 - `Ctrl+Up` / `Ctrl+Down` passent à la cellule précédente / suivante,
   `Alt+Up` / `Alt+Down` déplacent la cellule, `Alt+Enter` /
   `Alt+Shift+Enter` insèrent une cellule de code en dessous / au-dessus, `Alt+Delete` supprime la cellule

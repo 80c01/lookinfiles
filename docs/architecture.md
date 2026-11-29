@@ -274,8 +274,11 @@ Layers, from bottom to top
   lines (commands on its stdin, events on its stdout; the kernel's own
   output goes to stderr). `GSubprocess` with asynchronous reads and a write
   queue, events as `IpynbKernelCallbacks` (state, started, failed, cell
-  input / output / clear / done, input requests); the end of the bridge's
-  stdin stops the kernel. `ipynb_kernel_list()` runs the bridge once with
+  input / output / clear / done, input requests, completions:
+  `ipynb_kernel_complete()` sends the code and the cursor in characters,
+  the bridge's `complete_reply` comes back with its matches, the range
+  they replace and their kind from IPython's `_jupyter_types_experimental`);
+  the end of the bridge's stdin stops the kernel. `ipynb_kernel_list()` runs the bridge once with
   `--list` for the installed kernelspecs (`IpynbKernelSpec`); both take
   the bridge's environment (`envp`). Tested with
   `tests/fixtures/fake_ipynb_bridge.py`.
@@ -1288,6 +1291,14 @@ Layers, from bottom to top
   right click on a cell's head, `Out` head or folded-code note
   (`ipynb_menu_attach()`), and the Split Cell entry of the source views'
   text menu (`ipynb_menu_add_text()`).
+  `ipynb_complete.c` (also on `ipynb_tab_private.h`) completes in the code
+  cells by the kernel: `Tab` after a word or `Ctrl+Space` (in the tab's
+  key handler, `ipynb_complete_key()`, before its other keys) sends a
+  request numbered by a serial, an answer for an older one is dropped;
+  one match goes in at once, several fill a `GtkStringList` in a popover
+  on the tab's root that never takes the focus (the source view keeps it
+  and the list is filtered on each change, hidden when the cursor leaves
+  the word, the view loses the focus or the cells are rebuilt).
   `ipynb_output` (a widget module of its own, without `IpynbTab`) draws an
   output: a selectable label for text and errors, a picture for images and
   `text/latex` formulas (`math_paintable`), a read-only text view for

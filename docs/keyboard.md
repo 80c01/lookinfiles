@@ -219,6 +219,7 @@ it again. An nbformat 3 or broken notebook opens as text)
 | `Enter` / double click | Edit a rendered Markdown cell (its source) |
 | `Ctrl+Up` / `Ctrl+Down` | Previous / next cell (the cells of a folded section are skipped) |
 | `Ctrl+Shift+Up` / `Ctrl+Shift+Down`, `Shift`+click on a cell's head | Select the cells from the current one up / down (moving, deleting, running and the cell type take them all; `Esc` drops the selection) |
+| `Tab` (after a word in a code cell), `Ctrl+Space` | Complete the word by the running kernel, as JupyterLab does: one match is put in at once, several show in a list under the word, filtered as you type (`Up` / `Down`, `Page Up` / `Page Down` choose, `Enter` or `Tab` puts it in, `Esc` hides it); `Tab` at the start of a line or after a space indents, and so does any `Tab` before a cell has started the kernel |
 | `Tab` / `Shift+Tab` (on a rendered Markdown cell with headings), click on the arrow of its head | Fold or unfold the section under the cell's headings / fold every section, or unfold them all when all are folded |
 | `Ctrl+K Ctrl+O`, the list button of the bar | Show / hide the tagbar: the headings of the Markdown cells, beside the cells (it follows the current cell; `Enter` or a click goes to the heading's cell, `Esc` back, `q` hides; in it, the moving and search keys of the global mode; `Alt+Right` / `Alt+Left` go in and out). A new notebook tab follows Preferences → Editor, as an editor tab |
 | `Alt+Up` / `Alt+Down` | Move the cell (the selected cells) up / down |

@@ -5,12 +5,14 @@
  * its cells), ipynb_save.c (saving), ipynb_run.c (running cells in a
  * kernel), ipynb_bar.c (the bar at the top), ipynb_tagbar.c (the
  * tagbar), ipynb_fold.c (folding), ipynb_select.c (cells selected
- * together) and ipynb_menu.c (the cells' menus). The public API is ipynb_tab.h. */
+ * together), ipynb_menu.c (the cells' menus) and ipynb_complete.c
+ * (completion by the kernel). The public API is ipynb_tab.h. */
 #include "core/app_types.h"
 #include "jupyter/ipynb_doc.h"
 #include "jupyter/ipynb_kernel.h"
 
 typedef struct IpynbTagbar IpynbTagbar;
+typedef struct IpynbComplete IpynbComplete;
 
 typedef enum {
     IPYNB_RUN_NONE,    /* not run since the tab opened (or skipped after an error) */
@@ -79,6 +81,9 @@ typedef struct {
     guint refresh_source;
     GHashTable* timings;     /* cell key -> IpynbTiming*: the cells run since the tab opened */
     guint timing_source;     /* ticks the time of the cells running */
+
+    /* Completion by the kernel (ipynb_complete.c), NULL until asked */
+    IpynbComplete* complete;
 
     /* Tagbar (ipynb_tagbar.c) */
     IpynbTagbar* tagbar;     /* NULL once released */
@@ -260,5 +265,22 @@ gboolean ipynb_select_key(IpynbTab* t, guint keyval, GdkModifierType mods);
 void ipynb_menu_attach(IpynbTab* t, guint index, GtkWidget* widget);
 /* The text menu of the source view of the cell at index gets Split Cell */
 void ipynb_menu_add_text(IpynbTab* t, guint index, GtkWidget* view);
+
+/* ipynb_complete.c */
+/* Completion in the source view of a code cell: Tab after a word, or
+ * Ctrl+Space, asks the running kernel; its matches show in a list under
+ * the word, filtered as you type */
+void ipynb_complete_attach(IpynbTab* t, GtkWidget* view);
+/* The completion keys (Tab, Ctrl+Space; while the list shows: Up, Down,
+ * Page Up / Down, Enter or Tab to put the match in, Esc); TRUE when key
+ * is taken. Called by the tab's key handler before its own keys. */
+gboolean ipynb_complete_key(IpynbTab* t, guint keyval, GdkModifierType mods);
+/* The kernel's answer to a request (ipynb_kernel.h) */
+void ipynb_complete_reply(IpynbTab* t, guint request, const gchar* const* matches, const gchar* const* kinds,
+                          gint start, gint end);
+/* Hide the list (an answer still awaited is dropped) / free it all (the
+ * tab is closing) */
+void ipynb_complete_hide(IpynbTab* t);
+void ipynb_complete_release(IpynbTab* t);
 
 #endif /* IPYNB_TAB_PRIVATE_H */

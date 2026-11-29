@@ -12,6 +12,7 @@ typedef struct {
     IpynbKernelState state;
     guint done;
     gboolean failed;
+    guint completed;
 } Run;
 
 static void on_state(IpynbKernelState state, gpointer data) {
@@ -60,8 +61,17 @@ static void on_input_request(const gchar* prompt, gboolean password, gpointer da
     ipynb_kernel_input(r->kernel, "Ada");
 }
 
+static void on_complete(guint request, const gchar* const* matches, const gchar* const* kinds, gint start, gint end,
+                        gpointer data) {
+    Run* r = data;
+    r->completed++;
+    g_string_append_printf(r->log, "complete %u %d-%d", request, start, end);
+    for (guint i = 0; matches[i] != NULL; i++) g_string_append_printf(r->log, " %s:%s", matches[i], kinds[i]);
+    g_string_append_c(r->log, '\n');
+}
+
 static const IpynbKernelCallbacks CALLBACKS = { on_state, on_started, on_failed, on_input,
-                                                on_output, on_clear, on_done, on_input_request };
+                                                on_output, on_clear, on_done, on_input_request, on_complete };
 
 /* Run the main loop until cond holds (or 10 s) */
 static gboolean wait_for(Run* r, gboolean (*cond)(Run*)) {
@@ -82,7 +92,7 @@ static gboolean has_failed(Run* r) {
 }
 
 static void test_execute(void) {
-    Run r = { g_string_new(NULL), NULL, IPYNB_KERNEL_OFF, 0, FALSE };
+    Run r = { g_string_new(NULL), NULL, IPYNB_KERNEL_OFF, 0, FALSE, 0 };
     r.kernel = ipynb_kernel_new(&CALLBACKS, &r);
     g_assert_cmpint(ipynb_kernel_get_state(r.kernel), ==, IPYNB_KERNEL_OFF);
     g_assert_true(ipynb_kernel_start(r.kernel, FAKE, NULL, "fake", ".", NULL));
@@ -117,8 +127,29 @@ static void test_execute(void) {
     g_string_free(r.log, TRUE);
 }
 
+static gboolean two_completed(Run* r) {
+    return r->completed >= 2;
+}
+
+/* Completions: the cursor is in characters, the answer goes back with its
+ * request */
+static void test_complete(void) {
+    Run r = { g_string_new(NULL), NULL, IPYNB_KERNEL_OFF, 0, FALSE, 0 };
+    r.kernel = ipynb_kernel_new(&CALLBACKS, &r);
+    g_assert_true(ipynb_kernel_start(r.kernel, FAKE, NULL, "fake", ".", NULL));
+    ipynb_kernel_complete(r.kernel, 3, "x = \"é\"\np", 9);
+    ipynb_kernel_complete(r.kernel, 4, "zz", 2);
+    g_assert_true(wait_for(&r, two_completed));
+    g_assert_cmpstr(r.log->str, ==,
+                    "started Fake ~/p/.venv/bin/python p/.venv\n"
+                    "complete 3 8-9 print:function property:class pow:function\n"
+                    "complete 4 0-2\n");
+    ipynb_kernel_free(r.kernel);
+    g_string_free(r.log, TRUE);
+}
+
 static void test_failures(void) {
-    Run r = { g_string_new(NULL), NULL, IPYNB_KERNEL_OFF, 0, FALSE };
+    Run r = { g_string_new(NULL), NULL, IPYNB_KERNEL_OFF, 0, FALSE, 0 };
     r.kernel = ipynb_kernel_new(&CALLBACKS, &r);
     /* A kernel that is not installed */
     g_assert_true(ipynb_kernel_start(r.kernel, FAKE, NULL, "missing", NULL, NULL));
@@ -137,7 +168,7 @@ static void test_failures(void) {
     ipynb_kernel_free(k);
 
     /* Freed while running: no callback after, the bridge stops */
-    Run q = { g_string_new(NULL), NULL, IPYNB_KERNEL_OFF, 0, FALSE };
+    Run q = { g_string_new(NULL), NULL, IPYNB_KERNEL_OFF, 0, FALSE, 0 };
     q.kernel = ipynb_kernel_new(&CALLBACKS, &q);
     g_assert_true(ipynb_kernel_start(q.kernel, FAKE, NULL, NULL, NULL, NULL));
     ipynb_kernel_execute(q.kernel, 1, "x");
@@ -233,6 +264,7 @@ static void test_list(void) {
 int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/ipynb_kernel/execute", test_execute);
+    g_test_add_func("/ipynb_kernel/complete", test_complete);
     g_test_add_func("/ipynb_kernel/failures", test_failures);
     g_test_add_func("/ipynb_kernel/list", test_list);
     return g_test_run();

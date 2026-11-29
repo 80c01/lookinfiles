@@ -1,7 +1,8 @@
 """Fake Jupyter bridge for tests/test_ipynb_kernel.c: speaks the protocol of
 data/jupyter/ipynb_bridge.py without jupyter_client. Code "fail" raises,
 "ask" asks for a line and prints it, "quit" makes the bridge exit, any other
-code is printed back. With --list, lists two kernels and exits."""
+code is printed back; "complete" gives the builtins starting with the word
+before the cursor. With --list, lists two kernels and exits."""
 import json
 import sys
 
@@ -59,6 +60,15 @@ for line in sys.stdin:
             output(cell, {"output_type": "stream", "name": "stdout", "text": code + "\n"})
             emit("done", id=cell, status="ok")
         emit("status", state="idle")
+    elif op == "complete":  # the names of the code before the cursor that start with its last word
+        code, pos = cmd["code"], cmd["pos"]
+        start = pos
+        while start > 0 and (code[start - 1].isalnum() or code[start - 1] == "_"):
+            start -= 1
+        word = code[start:pos]
+        names = [n for n in ("print", "property", "pow", "range") if n.startswith(word)]
+        emit("complete", id=cmd["id"], matches=names, kinds=["function" if n != "property" else "class" for n in names],
+             start=start, end=pos)
     elif op == "input":
         output(waiting, {"output_type": "stream", "name": "stdout", "text": "hello " + cmd["value"] + "\n"})
         emit("done", id=waiting, status="ok")

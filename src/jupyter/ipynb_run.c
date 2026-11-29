@@ -319,8 +319,14 @@ static void on_input_request(const gchar* prompt, gboolean password, gpointer da
     gtk_widget_grab_focus(password ? t->input_password : t->input_entry);
 }
 
+static void on_complete(guint request, const gchar* const* matches, const gchar* const* kinds, gint start, gint end,
+                        gpointer data) {
+    ipynb_complete_reply(data, request, matches, kinds, start, end);
+}
+
 static const IpynbKernelCallbacks CALLBACKS = { on_state, on_started, on_failed, on_execute_input,
-                                                on_output, on_clear_output, on_done, on_input_request };
+                                                on_output, on_clear_output, on_done, on_input_request,
+                                                on_complete };
 
 /* --- Starting the kernel --- */
 

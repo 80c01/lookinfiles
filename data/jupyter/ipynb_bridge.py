@@ -83,6 +83,7 @@ class Bridge:
         self.km = None
         self.kc = None
         self.cells = {}      # execute request msg_id -> cell id
+        self.completions = {}  # complete request msg_id -> request id
         self.finished = set()
         self.errors = set()
         self.lock = threading.Lock()
@@ -173,6 +174,9 @@ class Bridge:
                 self.restarting = False
                 emit("status", state="idle")
                 continue
+            if msg["header"]["msg_type"] == "complete_reply":
+                self.completed(msg)
+                continue
             if msg["header"]["msg_type"] != "execute_reply":
                 continue
             msg_id, cell = self.cell_of(msg)
@@ -182,6 +186,25 @@ class Bridge:
             elif status == "error":
                 with self.lock:
                     self.errors.add(msg_id)
+
+    def completed(self, msg):
+        """The matches of a complete request, with their kind when the
+        kernel tells it (IPython: function, class, module, keyword...)"""
+        parent = (msg.get("parent_header") or {}).get("msg_id")
+        with self.lock:
+            request = self.completions.pop(parent, None)
+        if request is None:
+            return
+        content = msg.get("content") or {}
+        matches = []
+        if content.get("status", "ok") == "ok":
+            matches = [m for m in content.get("matches") or [] if isinstance(m, str)]
+        kinds = {}
+        for t in (content.get("metadata") or {}).get("_jupyter_types_experimental") or []:
+            if isinstance(t, dict) and isinstance(t.get("text"), str):
+                kinds.setdefault(t["text"], t.get("type") or "")
+        emit("complete", id=request, matches=matches, kinds=[kinds.get(m, "") for m in matches],
+             start=content.get("cursor_start", 0), end=content.get("cursor_end", 0))
 
     def stdin_loop(self):
         while not _STOP.is_set():
@@ -260,11 +283,17 @@ class Bridge:
         if self.kc is None:
             if op == "execute":
                 emit("done", id=cmd.get("id"), status="aborted")
+            elif op == "complete":
+                emit("complete", id=cmd.get("id"), matches=[], kinds=[], start=0, end=0)
             return True
         if op == "execute":
             msg_id = self.kc.execute(cmd.get("code", ""), allow_stdin=True, stop_on_error=True)
             with self.lock:
                 self.cells[msg_id] = cmd.get("id")
+        elif op == "complete":
+            msg_id = self.kc.complete(cmd.get("code", ""), int(cmd.get("pos", 0)))
+            with self.lock:
+                self.completions[msg_id] = cmd.get("id")
         elif op == "input":
             self.kc.input(cmd.get("value", ""))
         elif op == "interrupt":

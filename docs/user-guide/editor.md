@@ -111,6 +111,14 @@ click edits the source, and running the cell (`Ctrl+Enter`, `Shift+Enter`,
   another cell runs first, `● 3.2s` (amber) counting while it runs,
   `✓ 1.4s` (green) once done, `✗ 0.3s` (red) after an error, an interrupt
   or a stopped kernel. A cell skipped after an error shows no time.
+- `Tab` after a word in a code cell (or `Ctrl+Space`) completes it by the
+  running kernel, as in JupyterLab: names, attributes (`df.gro` →
+  `df.groupby`), keywords, paths. One match is put in at once; several show
+  in a list under the word, with their kind (`fn`, `cls`, `mod`, `var`...),
+  filtered as you type: `Up` / `Down` choose, `Enter` or `Tab` puts it in,
+  `Esc` hides it. `Tab` at the start of a line or after a space indents.
+  The kernel must be running (run a cell first); while it runs a cell, the
+  list comes once the cell is done.
 - `Ctrl+Up` / `Ctrl+Down` go to the previous / next cell, `Alt+Up` /
   `Alt+Down` move the cell, `Alt+Enter` / `Alt+Shift+Enter` insert a code cell below / above,
   `Alt+Delete` deletes the cell (**Undo** in the bar puts it back).

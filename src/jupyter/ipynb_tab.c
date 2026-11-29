@@ -629,6 +629,7 @@ static GtkWidget* build_cell(IpynbTab* t, guint index) {
     }
 
     if (type == IPYNB_CELL_CODE) {
+        ipynb_complete_attach(t, view);
         ipynb_fold_add_source(t, index, view, head, cell);
         GtkWidget* outputs = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
         gtk_box_append(GTK_BOX(cell), ipynb_fold_outputs_wrap(t, index, view, outputs));
@@ -696,6 +697,7 @@ static void rebuild(IpynbTab* t) {
         g_source_remove(t->rebuild_source);
         t->rebuild_source = 0;
     }
+    ipynb_complete_hide(t);
     keep_scroll(t);
     /* A focused cell view must lose the focus before it goes: on Windows its
      * IME context otherwise keeps a message filter on the freed context
@@ -744,6 +746,7 @@ static gboolean on_key(GtkEventControllerKey* ctrl, guint keyval, guint keycode,
     }
     /* The tagbar takes its other keys (Alt+Up would move a cell) */
     if (ipynb_tagbar_has_focus(t)) return FALSE;
+    if (ipynb_complete_key(t, keyval, mods)) return TRUE;
     if (mods == GDK_CONTROL_MASK && (keyval == GDK_KEY_Up || keyval == GDK_KEY_Down)) {
         ipynb_select_clear(t);
         ipynb_tab_focus_cell(t, ipynb_fold_step(t, t->current, keyval == GDK_KEY_Up ? -1 : 1));
@@ -839,6 +842,7 @@ static void on_label_right_click(GtkGestureClick* gesture, gint n_press, gdouble
 static void on_root_destroy(GtkWidget* widget, gpointer data) {
     IpynbTab* t = data;
     ipynb_run_stop(t);
+    ipynb_complete_release(t);
     ipynb_tagbar_release(t);
     ipynb_tab_save_now(t); /* destroyed with its window or workspace: the last changes */
     t->closed = TRUE;
@@ -954,7 +958,8 @@ static IpynbTab* tab_new(AppData* app, const gchar* name, const gchar* path, con
                                            "cell; Alt+Enter: new code cell; Alt+Delete: delete the cell; "
                                            "Ctrl+Shift+Up / Ctrl+Shift+Down, Shift+click on a cell's head: "
                                            "select cells; Ctrl+Shift+C / X / V: copy, cut, paste cells; "
-                                           "Ctrl+Shift+M: merge cells"));
+                                           "Ctrl+Shift+M: merge cells; Tab after a word or Ctrl+Space: "
+                                           "complete it (by the kernel)"));
     gtk_box_append(GTK_BOX(status_bar), t->info);
     gtk_box_append(GTK_BOX(root), status_bar);
 

@@ -128,8 +128,8 @@ static void write_next(IpynbKernel* k) {
                                     on_written, kernel_ref(k));
 }
 
-/* Send {"op": op, then the given key / value pairs (strings, or a number
- * for "id")}; NULL ends the list */
+/* Send {"op": op, then the given key / value pairs (strings, or a guint
+ * for "id" and "pos")}; NULL ends the list */
 static void send(IpynbKernel* k, const gchar* op, ...) {
     if (k->in == NULL) return;
     GString* line = g_string_new("{\"op\": ");
@@ -141,7 +141,7 @@ static void send(IpynbKernel* k, const gchar* op, ...) {
         g_string_append(line, ", ");
         append_string(line, key);
         g_string_append(line, ": ");
-        if (strcmp(key, "id") == 0) {
+        if (strcmp(key, "id") == 0 || strcmp(key, "pos") == 0) {
             g_string_append_printf(line, "%u", va_arg(ap, guint));
         } else {
             append_string(line, va_arg(ap, const gchar*));
@@ -159,6 +159,10 @@ void ipynb_kernel_execute(IpynbKernel* k, guint cell, const gchar* code) {
 
 void ipynb_kernel_input(IpynbKernel* k, const gchar* value) {
     send(k, "input", "value", value, NULL);
+}
+
+void ipynb_kernel_complete(IpynbKernel* k, guint request, const gchar* code, gint cursor) {
+    send(k, "complete", "id", request, "code", code, "pos", (guint)MAX(cursor, 0), NULL);
 }
 
 void ipynb_kernel_interrupt(IpynbKernel* k) {
@@ -185,6 +189,25 @@ static gboolean member_true(const JsonValue* v, const gchar* key) {
     gboolean yes = g_strcmp0(s, "true") == 0;
     g_free(s);
     return yes;
+}
+
+/* The strings of an array member, as a NULL-terminated array of n (or of
+ * its length, n 0); items that are not strings are "" */
+static gchar** member_strv(const JsonValue* v, const gchar* key, guint n) {
+    const JsonValue* array = json_value_get(v, key);
+    guint len = json_value_get_type(array) == JSON_VALUE_ARRAY ? json_value_get_length(array) : 0;
+    if (n == 0) n = len;
+    gchar** strv = g_new0(gchar*, n + 1);
+    for (guint i = 0; i < n; i++) {
+        gchar* s = i < len ? json_value_dup_string(json_value_get_item(array, i)) : NULL;
+        strv[i] = s != NULL ? s : g_strdup("");
+    }
+    return strv;
+}
+
+static gint member_int(const JsonValue* v, const gchar* key) {
+    gdouble n = json_value_get_number(json_value_get(v, key));
+    return n > 0 && n < G_MAXINT ? (gint)n : 0;
 }
 
 static void handle_event(IpynbKernel* k, const gchar* line, gsize len) {
@@ -234,6 +257,15 @@ static void handle_event(IpynbKernel* k, const gchar* line, gsize len) {
         gchar* status = member_string(v, "status");
         if (!k->freed && k->cb.done != NULL) k->cb.done(cell, status != NULL ? status : "ok", k->data);
         g_free(status);
+    } else if (g_strcmp0(ev, "complete") == 0) {
+        gchar** matches = member_strv(v, "matches", 0);
+        gchar** kinds = member_strv(v, "kinds", g_strv_length(matches));
+        if (!k->freed && k->cb.complete != NULL) {
+            k->cb.complete(cell, (const gchar* const*)matches, (const gchar* const*)kinds, member_int(v, "start"),
+                           member_int(v, "end"), k->data);
+        }
+        g_strfreev(matches);
+        g_strfreev(kinds);
     } else if (g_strcmp0(ev, "input_request") == 0) {
         gchar* prompt = member_string(v, "prompt");
         if (!k->freed && k->cb.input_request != NULL) {

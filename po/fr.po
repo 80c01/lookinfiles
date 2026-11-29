@@ -10846,7 +10846,8 @@ msgid ""
 "previous / next cell; Alt+Up / Alt+Down: move the cell; Alt+Enter: new code "
 "cell; Alt+Delete: delete the cell; Ctrl+Shift+Up / Ctrl+Shift+Down, "
 "Shift+click on a cell's head: select cells; Ctrl+Shift+C / X / V: copy, cut, "
-"paste cells; Ctrl+Shift+M: merge cells"
+"paste cells; Ctrl+Shift+M: merge cells; Tab after a word or Ctrl+Space: "
+"complete it (by the kernel)"
 msgstr ""
 "Shift+Enter : exécuter la cellule et passer à la suivante ; Ctrl+Enter : "
 "l’exécuter ; double-clic ou Enter : éditer une cellule Markdown rendue ; "
@@ -10854,7 +10855,25 @@ msgstr ""
 "déplacer la cellule ; Alt+Enter : nouvelle cellule de code ; Alt+Delete : "
 "supprimer la cellule ; Ctrl+Shift+Up / Ctrl+Shift+Down, Shift+clic sur l’en-"
 "tête d’une cellule : sélectionner des cellules ; Ctrl+Shift+C / X / V : "
-"copier, couper, coller des cellules ; Ctrl+Shift+M : fusionner des cellules"
+"copier, couper, coller des cellules ; Ctrl+Shift+M : fusionner des cellules ; "
+"Tab après un mot ou Ctrl+Space : le compléter (par le kernel)"
+
+#: src/jupyter/ipynb_complete.c
+msgid "No completions"
+msgstr "Aucune complétion"
+
+#: src/jupyter/ipynb_complete.c
+msgid "Completion asks the kernel: run a cell to start it"
+msgstr "La complétion interroge le kernel : exécutez une cellule pour le démarrer"
+
+#: src/chrome/help.c
+msgid ""
+"In a code cell, after a word: complete it by the running kernel (a list "
+"filtered as you type: Up / Down, Enter or Tab puts it in, Esc hides it)"
+msgstr ""
+"Dans une cellule de code, après un mot : le compléter par le kernel lancé "
+"(une liste filtrée à la frappe : Up / Down, Enter ou Tab l’insère, Esc la "
+"masque)"
 
 #: src/jupyter/ipynb_tagbar.c:148 src/preview/preview_tagbar.c:268
 msgid "Reading the headings…"
