@@ -13,6 +13,8 @@ enough, edit it beside the preview in Notepad, Emacs or Vim mode, or run
 commands in the built-in terminal. A native C and GTK 4 application for Linux
 and Windows, with a VS Code look.
 
+![LookinFiles in action: previews, split preview, notebooks, LaTeX, debugger, Git, workspaces, layouts and themes](docs/demo.webp)
+
 ![LookinFiles showing a Markdown preview](docs/screenshot.png)
 
 ## Features
