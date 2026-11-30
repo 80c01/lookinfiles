@@ -144,6 +144,7 @@ ps_convert:i18n
 elf_info:i18n
 zip_reader:i18n
 gif_decoder:i18n
+webp_decoder:
 jpeg_decode:
 ole_reader:i18n
 ole_props:ole_reader,preview_doc,i18n
@@ -305,7 +306,7 @@ layout_history_stack:layout_store,tab_tree
 text_style:app_types,file_types,app_paths,palette,theme
 theme:palette,fonts,theme_store,file_type_icons,icon_sets
 markdown:app_types,fonts,text_tags,markdown_parse,md_show
-md_show:md_out,markdown_link,markdown_table,math_paintable,image_utils,icons,fonts
+md_show:md_out,markdown_link,markdown_table,math_paintable,inline_animation,icons,fonts
 markdown_parse:md_out,markdown_table,image_utils,i18n
 md_out:
 markdown_link:
@@ -328,8 +329,9 @@ path_suggest:folder_complete,icons,palette
 sparkline:palette
 histogram:i18n,palette
 add_button:palette
-image_utils:
-animation:gif_decoder,image_utils
+image_utils:webp_decoder
+animation:gif_decoder,webp_decoder,image_utils
+inline_animation:animation,image_utils
 dialog:
 frame_watch:profile
 tab_drop:pane_geometry

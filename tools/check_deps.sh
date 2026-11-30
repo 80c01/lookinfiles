@@ -38,6 +38,7 @@ check sqlite3         -    "Database preview"       libsqlite3-dev          opti
 check libarchive      -    "7z, RAR, xz, zstd, ISO" libarchive-dev          optional
 check libzstd         -    "ZSTD Parquet pages"     libzstd-dev             optional
 check libjpeg         -    "Fast JPEG photo preview" libjpeg-dev            optional
+check libwebpdemux    -    "Animated WebP pictures" libwebp-dev            optional
 if [ "${OS:-}" = Windows_NT ]; then
     if [ -f "${WEBVIEW2_DIR:-deps/webview2}/build/native/include/WebView2.h" ]; then
         printf '  %-34s yes  (WebView2 SDK)\n' "Browser tabs"

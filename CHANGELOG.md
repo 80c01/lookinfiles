@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Animated WebP pictures play in the preview (libwebp, optional), and animated
+  GIF and WebP pictures play inside Markdown, HTML and Org documents.
 - The Git tab (formerly **Git Commits**) has two views, chosen by the
   buttons at its top or `v`: **Changes** lists the uncommitted files, staged,
   not staged and untracked, with the lines each adds and removes and its

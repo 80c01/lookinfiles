@@ -17,6 +17,7 @@ depends=(
     'libarchive'
     'zstd'
     'libjpeg-turbo'
+    'libwebp'
     'gst-plugins-base'
 )
 optdepends=(

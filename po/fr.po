@@ -5231,6 +5231,9 @@ msgstr "Pages Zstandard des fichiers Parquet"
 msgid "Fast JPEG photo preview"
 msgstr "Aperçu rapide des photos JPEG"
 
+msgid "Animated WebP pictures"
+msgstr "Images WebP animées"
+
 #: src/core/diagnostics.c:107
 msgid "Browser tabs"
 msgstr "Onglets de navigateur"

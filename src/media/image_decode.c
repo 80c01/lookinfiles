@@ -12,6 +12,7 @@
 #include "core/i18n.h"
 #include "media/exif.h"
 #include "media/image_utils.h"
+#include "media/webp_decoder.h"
 #include "media/jpeg_decode.h"
 #include "preview/preview_cache.h"
 #include "core/profile.h"
@@ -245,7 +246,8 @@ static ImageDecoded* decode(const gchar* path, const gchar* name, const ImageDec
     if (is_raw_photo_file(name) || (head_len >= 15 && memcmp(head, "FUJIFILMCCD-RAW", 15) == 0)) {
         embedded = raw_preview(path, &exif);
     }
-    if (embedded != NULL) {
+    gboolean is_raw = embedded != NULL;
+    if (is_raw) {
         file_w = gdk_pixbuf_get_width(embedded);
         file_h = gdk_pixbuf_get_height(embedded);
         gchar* ext = g_ascii_strup(file_extension(name), -1);
@@ -255,11 +257,24 @@ static ImageDecoded* decode(const gchar* path, const gchar* name, const ImageDec
         exif_info_free(exif);
         exif = NULL;
         GdkPixbufFormat* fmt = gdk_pixbuf_get_file_info(path, &file_w, &file_h);
-        if (fmt == NULL || file_w <= 0 || file_h <= 0) {
+        if (fmt == NULL && webp_is_webp(head, head_len)) {
+            /* No gdk-pixbuf loader for WebP: libwebp */
+            embedded = pixbuf_from_file(path, 0);
+            if (embedded != NULL) {
+                file_w = gdk_pixbuf_get_width(embedded);
+                file_h = gdk_pixbuf_get_height(embedded);
+            }
+        }
+        if (fmt == NULL && (embedded == NULL || file_w <= 0 || file_h <= 0)) {
+            g_clear_object(&embedded);
             d->error_msg = missing_loader_message(name, path);
             return d;
         }
-        gchar* fmt_name = gdk_pixbuf_format_get_name(fmt);
+        if (fmt != NULL && (file_w <= 0 || file_h <= 0)) {
+            d->error_msg = missing_loader_message(name, path);
+            return d;
+        }
+        gchar* fmt_name = fmt != NULL ? gdk_pixbuf_format_get_name(fmt) : g_strdup("webp");
         is_jpeg = g_strcmp0(fmt_name, "jpeg") == 0;
         d->fmt_upper = g_ascii_strup(fmt_name, -1);
         g_free(fmt_name);
@@ -319,16 +334,18 @@ static ImageDecoded* decode(const gchar* path, const gchar* name, const ImageDec
         return cached;
     }
 
-    /* Animated GIF: frames decoded and scaled here, played by the view
-     * (other animated formats show their first frame) */
-    if (embedded == NULL && head_len >= 6 && memcmp(head, "GIF8", 4) == 0) {
-        d->animation = animation_frames_load_gif(path, d->target_w, d->target_h, cancellable);
+    /* Animated GIF or WebP: frames decoded and scaled here, played by the
+     * view (other animated formats show their first frame) */
+    if (!is_raw && file_may_be_animated(head, head_len)) {
+        d->animation = animation_frames_load(path, d->target_w, d->target_h, cancellable);
         if (g_cancellable_is_cancelled(cancellable)) {
+            g_clear_object(&embedded);
             g_free(key);
             image_decoded_free(d);
             return NULL;
         }
         if (d->animation != NULL) {
+            g_clear_object(&embedded);
             g_free(key); /* the frames are not cached */
             return d;
         }

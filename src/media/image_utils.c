@@ -1,6 +1,12 @@
 /* Image helpers (see image_utils.h) */
 #include "media/image_utils.h"
 
+#include "media/webp_decoder.h"
+
+#include <glib/gstdio.h>
+#include <stdio.h>
+#include <string.h>
+
 #include <string.h>
 
 GdkTexture* texture_new_for_pixbuf(GdkPixbuf* pixbuf) {
@@ -68,16 +74,71 @@ gchar* image_file_local(const gchar* path) {
     return g_file_test(path, G_FILE_TEST_IS_REGULAR) ? g_strdup(path) : NULL;
 }
 
+/* First frame of a WebP file, decoded by libwebp */
+static GdkPixbuf* webp_still(const gchar* path, gint max_width) {
+    GMappedFile* mapped = g_mapped_file_new(path, FALSE, NULL);
+    if (mapped == NULL) {
+        return NULL;
+    }
+    GBytes* bytes = g_mapped_file_get_bytes(mapped);
+    g_mapped_file_unref(mapped);
+    WebpDecoder* webp = webp_decoder_new(bytes);
+    g_bytes_unref(bytes);
+    GdkPixbuf* pix = NULL;
+    if (webp != NULL && webp_decoder_next_frame(webp, NULL)) {
+        gint w = webp_decoder_get_width(webp);
+        gint h = webp_decoder_get_height(webp);
+        GdkPixbuf* canvas = gdk_pixbuf_new_from_data(webp_decoder_get_canvas(webp), GDK_COLORSPACE_RGB, TRUE, 8,
+                                                     w, h, w * 4, NULL, NULL);
+        if (max_width > 0 && w > max_width) {
+            gint scaled_h = MAX(1, (gint)((gdouble)h * max_width / w + 0.5));
+            pix = gdk_pixbuf_scale_simple(canvas, max_width, scaled_h, GDK_INTERP_BILINEAR);
+        } else {
+            pix = gdk_pixbuf_copy(canvas);
+        }
+        g_object_unref(canvas);
+    }
+    webp_decoder_free(webp);
+    return pix;
+}
+
+gboolean file_may_be_animated(const guint8* head, gsize len) {
+    return (len >= 6 && memcmp(head, "GIF8", 4) == 0) || webp_is_webp(head, len);
+}
+
+static GQuark animated_file_quark(void) {
+    return g_quark_from_static_string("lookin-animated-file");
+}
+
+const gchar* pixbuf_animated_file(GdkPixbuf* pixbuf) {
+    return g_object_get_qdata(G_OBJECT(pixbuf), animated_file_quark());
+}
+
 GdkPixbuf* pixbuf_from_file(const gchar* path, gint max_width) {
     gint w = 0;
     gint h = 0;
-    if (path == NULL || gdk_pixbuf_get_file_info(path, &w, &h) == NULL || w <= 0) {
+    if (path == NULL) {
         return NULL;
     }
-    if (max_width > 0 && w > max_width) {
-        return gdk_pixbuf_new_from_file_at_scale(path, max_width, -1, TRUE, NULL);
+    guint8 head[12];
+    gsize len = 0;
+    FILE* f = g_fopen(path, "rb");
+    if (f != NULL) {
+        len = fread(head, 1, sizeof(head), f);
+        fclose(f);
     }
-    return gdk_pixbuf_new_from_file(path, NULL);
+    GdkPixbuf* pix = NULL;
+    if (gdk_pixbuf_get_file_info(path, &w, &h) == NULL || w <= 0) {
+        pix = webp_is_webp(head, len) ? webp_still(path, max_width) : NULL;
+    } else if (max_width > 0 && w > max_width) {
+        pix = gdk_pixbuf_new_from_file_at_scale(path, max_width, -1, TRUE, NULL);
+    } else {
+        pix = gdk_pixbuf_new_from_file(path, NULL);
+    }
+    if (pix != NULL && file_may_be_animated(head, len)) {
+        g_object_set_qdata_full(G_OBJECT(pix), animated_file_quark(), g_strdup(path), g_free);
+    }
+    return pix;
 }
 
 /* Paintable showing a texture at its natural size, scaled down to the
@@ -85,6 +146,8 @@ GdkPixbuf* pixbuf_from_file(const gchar* path, gint max_width) {
 struct _LookinFitImage {
     GObject parent_instance;
     GdkTexture* texture;
+    GdkPaintable* animation; /* drawn in place of the texture, or NULL */
+    gboolean animated;       /* an animation is there or will come */
     GWeakRef view;
     gint width;       /* drawn width, updated outside of layout passes */
     guint resize_id;  /* idle source updating width */
@@ -130,6 +193,10 @@ static gdouble fit_image_get_intrinsic_aspect_ratio(GdkPaintable* paintable) {
 static void fit_image_snapshot(GdkPaintable* paintable, GdkSnapshot* snapshot, gdouble width,
                                gdouble height) {
     LookinFitImage* self = LOOKIN_FIT_IMAGE(paintable);
+    if (self->animation != NULL) {
+        gdk_paintable_snapshot(self->animation, snapshot, width, height);
+        return;
+    }
     graphene_rect_t bounds = GRAPHENE_RECT_INIT(0, 0, (float)width, (float)height);
     /* Trilinear: smooth when a large screenshot is shrunk */
     gtk_snapshot_append_scaled_texture(GTK_SNAPSHOT(snapshot), self->texture,
@@ -137,8 +204,7 @@ static void fit_image_snapshot(GdkPaintable* paintable, GdkSnapshot* snapshot, g
 }
 
 static GdkPaintableFlags fit_image_get_flags(GdkPaintable* paintable) {
-    (void)paintable;
-    return GDK_PAINTABLE_STATIC_CONTENTS;
+    return LOOKIN_FIT_IMAGE(paintable)->animated ? 0 : GDK_PAINTABLE_STATIC_CONTENTS;
 }
 
 static void fit_image_paintable_init(GdkPaintableInterface* iface) {
@@ -152,6 +218,10 @@ static void fit_image_paintable_init(GdkPaintableInterface* iface) {
 static void fit_image_finalize(GObject* object) {
     LookinFitImage* self = LOOKIN_FIT_IMAGE(object);
     g_clear_handle_id(&self->resize_id, g_source_remove);
+    if (self->animation != NULL) {
+        g_signal_handlers_disconnect_by_data(self->animation, self);
+        g_clear_object(&self->animation);
+    }
     g_clear_object(&self->texture);
     g_weak_ref_clear(&self->view);
     G_OBJECT_CLASS(lookin_fit_image_parent_class)->finalize(object);
@@ -163,6 +233,18 @@ static void lookin_fit_image_class_init(LookinFitImageClass* klass) {
 
 static void lookin_fit_image_init(LookinFitImage* self) {
     g_weak_ref_init(&self->view, NULL);
+}
+
+void fit_image_expect_animation(LookinFitImage* fit) {
+    fit->animated = TRUE;
+}
+
+void fit_image_set_animation(LookinFitImage* fit, GdkPaintable* animation) {
+    g_return_if_fail(fit->animation == NULL);
+    fit->animation = g_object_ref(animation);
+    fit->animated = TRUE;
+    g_signal_connect_swapped(animation, "invalidate-contents", G_CALLBACK(gdk_paintable_invalidate_contents), fit);
+    gdk_paintable_invalidate_contents(GDK_PAINTABLE(fit));
 }
 
 static gboolean fit_image_resize(gpointer user_data) {

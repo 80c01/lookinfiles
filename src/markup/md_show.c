@@ -3,7 +3,7 @@
 #include "markup/markdown_link.h"
 #include "markup/markdown_table.h"
 #include "markup/math_paintable.h"
-#include "media/image_utils.h"
+#include "media/inline_animation.h"
 #include "theme/fonts.h"
 #include "theme/icons.h"
 
@@ -144,11 +144,9 @@ static void show_object(GtkTextBuffer* buffer, GtkTextView* view, const MdObject
     gtk_text_buffer_delete(buffer, &at, &after);
     switch (o->kind) {
     case MD_OBJECT_IMAGE: {
-        GdkTexture* tex = texture_new_for_pixbuf(GDK_PIXBUF(o->image));
-        GdkPaintable* fit = fit_image_new(tex, view);
+        GdkPaintable* fit = inline_image_new(GDK_PIXBUF(o->image), view);
         gtk_text_buffer_insert_paintable(buffer, &at, fit);
         g_object_unref(fit);
-        g_object_unref(tex);
         break;
     }
     case MD_OBJECT_GLYPH: {

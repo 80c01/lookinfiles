@@ -58,6 +58,7 @@
 #include "explorer/tree_nav.h"
 #include "widgets/focus_route.h"
 #include "media/image_utils.h"
+#include "media/inline_animation.h"
 #include "notes/note_types.h"
 #include "games/games.h"
 
@@ -923,11 +924,9 @@ static void render_canvas_summary(AppData* app, const gchar* summary, const gcha
                 }
 
                 if (pix != NULL) {
-                    GdkTexture* tex = texture_new_for_pixbuf(pix);
-                    GdkPaintable* fit = fit_image_new(tex, GTK_TEXT_VIEW(app->text_view));
+                    GdkPaintable* fit = inline_image_new(pix, GTK_TEXT_VIEW(app->text_view));
                     gtk_text_buffer_insert_paintable(app->buffer, &iter, fit);
                     g_object_unref(fit);
-                    g_object_unref(tex);
                     g_object_unref(pix);
                 } else {
                     gtk_text_buffer_insert(app->buffer, &iter, img, (gint)((url_end + 1) - img));

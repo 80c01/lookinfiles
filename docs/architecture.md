@@ -19,7 +19,7 @@ The directories group modules by feature, not by layer:
 | `git/` | libgit2 helpers, git state, the Git tab |
 | `preview/` | the viewer, preview state and cache, `preview_formats`, directory preview, PDF, browser tabs |
 | `markup/` | HTML and Markdown renderers |
-| `media/` | images, GIF animation, EXIF, audio and video players |
+| `media/` | images, GIF and WebP animation, EXIF, audio and video players |
 | `formats/` | parsers of the structured previews (archives, binaries, data and text formats) |
 | `office/` | office documents: Word, Excel, PowerPoint, OpenDocument, OLE2, EPUB, RTF |
 | `mail/` | mail messages, mailboxes and stores |
@@ -395,6 +395,9 @@ Layers, from bottom to top
 - `gif_decoder` — GIF frames composed on an RGBA canvas (LZW, interlacing,
   transparency, disposal, delays, loop count), played by `animation`
   (GdkPixbufAnimation is deprecated in gdk-pixbuf 2.44: never use it).
+- `webp_decoder` — WebP frames on an RGBA canvas through libwebpdemux
+  (optional, `HAVE_WEBP`), played by `animation`; also the still picture when
+  gdk-pixbuf has no WebP loader (`image_utils`).
 - `jpeg_decode` — progressive JPEG files decoded at the size shown with
   libjpeg (optional, `HAVE_LIBJPEG`): scaled by M/8 while decoding, fast
   DCT, then to the exact size; NULL for what gdk-pixbuf decodes as fast

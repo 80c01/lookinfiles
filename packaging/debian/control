@@ -15,6 +15,7 @@ Build-Depends:
  libarchive-dev,
  libzstd-dev,
  libjpeg-dev,
+ libwebp-dev,
  libwebkitgtk-6.0-dev,
  libgstreamer-plugins-base1.0-dev
 Standards-Version: 4.6.2

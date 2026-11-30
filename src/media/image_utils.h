@@ -28,6 +28,11 @@ void image_file_set_func(ImageFileFunc func);
 /* Image file scaled down to max_width pixels (0: full size), never scaled
  * up; NULL if it cannot be read */
 GdkPixbuf* pixbuf_from_file(const gchar* path, gint max_width);
+/* The file a pixbuf of pixbuf_from_file() comes from when its format may be
+ * animated (GIF, WebP), else NULL */
+const gchar* pixbuf_animated_file(GdkPixbuf* pixbuf);
+/* TRUE when a file starting with head is of such a format */
+gboolean file_may_be_animated(const guint8* head, gsize len);
 
 /* Paintable for a text view: the texture at its natural size, scaled down
  * to fit the width of view (NULL view: natural size), following resizes
@@ -39,5 +44,9 @@ GdkPixbuf* pixbuf_from_file(const gchar* path, gint max_width);
 #define LOOKIN_TYPE_FIT_IMAGE (lookin_fit_image_get_type())
 G_DECLARE_FINAL_TYPE(LookinFitImage, lookin_fit_image, LOOKIN, FIT_IMAGE, GObject)
 GdkPaintable* fit_image_new(GdkTexture* texture, GtkTextView* view);
+/* An animation will come (called before the image is put in a text: GTK then
+ * follows its changes), and here it is: drawn in place of the texture */
+void fit_image_expect_animation(LookinFitImage* fit);
+void fit_image_set_animation(LookinFitImage* fit, GdkPaintable* animation);
 
 #endif /* IMAGE_UTILS_H */

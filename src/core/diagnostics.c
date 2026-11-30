@@ -30,6 +30,7 @@ static const Packages PACKAGES[] = {
     {"zstd", "libzstd-dev", "libzstd-devel", "zstd", "libzstd-devel", "zstd-dev", "zstd", NULL},
     {"libjpeg", "libjpeg-dev", "libjpeg-turbo-devel", "libjpeg-turbo", "libjpeg8-devel", "libjpeg-turbo-dev",
      "jpeg-turbo", NULL},
+    {"webp", "libwebp-dev", "libwebp-devel", "libwebp", "libwebp-devel", "libwebp-dev", "webp", NULL},
     {"webkit", "libwebkitgtk-6.0-dev", "webkitgtk6.0-devel", "webkitgtk-6.0", NULL, NULL, NULL, NULL},
     {"gstreamer", "libgstreamer-plugins-base1.0-dev", "gstreamer1-plugins-base-devel", "gst-plugins-base-libs",
      "gstreamer-plugins-base-devel", "gst-plugins-base-dev", "gst-plugins-base", NULL},
@@ -105,6 +106,7 @@ static const Check CHECKS[] = {
     {"libarchive", DIAG_SECTION_BUILT_IN, N_("7z, RAR, xz, zstd and ISO archives"), {NULL}, WHERE_LOCAL, NULL},
     {"zstd", DIAG_SECTION_BUILT_IN, N_("Zstandard pages of Parquet files"), {NULL}, WHERE_LOCAL, NULL},
     {"libjpeg", DIAG_SECTION_BUILT_IN, N_("Fast JPEG photo preview"), {NULL}, WHERE_LOCAL, NULL},
+    {"webp", DIAG_SECTION_BUILT_IN, N_("Animated WebP pictures"), {NULL}, WHERE_LOCAL, NULL},
     {"webkit", DIAG_SECTION_BUILT_IN, N_("Browser tabs"), {NULL}, WHERE_LOCAL, NULL},
     {"gstreamer", DIAG_SECTION_BUILT_IN, N_("Audio and subtitle tracks of videos"), {NULL}, WHERE_LOCAL, NULL},
     {"libssh", DIAG_SECTION_BUILT_IN, N_("Shared SSH connections (libssh)"), {NULL}, WHERE_LOCAL, NULL},
@@ -234,6 +236,9 @@ static gboolean built_in(const gchar* id) {
 #endif
 #ifdef HAVE_LIBJPEG
         {"libjpeg", TRUE},
+#endif
+#ifdef HAVE_WEBP
+        {"webp", TRUE},
 #endif
 #if defined(HAVE_WEBKIT) || defined(HAVE_WEBVIEW2)
         {"webkit", TRUE},
