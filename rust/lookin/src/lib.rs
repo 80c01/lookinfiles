@@ -37,6 +37,7 @@ pub mod core {
     pub mod proc_query;
     pub mod remote_disks;
     pub mod settings_store;
+    pub mod sysstat_remote;
     pub mod run_time;
     pub mod sunburst_layout;
     pub mod text_encoding;
