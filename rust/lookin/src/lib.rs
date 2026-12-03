@@ -34,6 +34,7 @@ pub mod core {
     pub mod path_globs;
     pub mod path_kind;
     pub mod proc_query;
+    pub mod remote_disks;
     pub mod run_time;
     pub mod sunburst_layout;
     pub mod text_encoding;
