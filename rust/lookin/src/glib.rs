@@ -120,3 +120,33 @@ pub fn path_bytes(p: &std::path::Path) -> std::borrow::Cow<'_, [u8]> {
         std::borrow::Cow::Owned(p.to_string_lossy().into_owned().into_bytes())
     }
 }
+
+extern "C" {
+    pub fn g_get_user_config_dir() -> *const c_char;
+    pub fn g_get_user_cache_dir() -> *const c_char;
+    pub fn g_get_user_runtime_dir() -> *const c_char;
+    pub fn g_get_tmp_dir() -> *const c_char;
+    pub fn g_utf8_casefold(s: *const c_char, len: isize) -> *mut c_char;
+}
+
+/// Takes a GLib string (freed here) as bytes
+///
+/// # Safety
+/// `p` is NULL or a string allocated by GLib, not used afterwards.
+pub unsafe fn take(p: *mut c_char) -> Option<Vec<u8>> {
+    let v = cstr(p).map(<[u8]>::to_vec);
+    g_free(p.cast());
+    v
+}
+
+/// g_utf8_casefold() of s (GLib's case folding, not Rust's lowercase)
+pub fn casefold(s: &[u8]) -> Vec<u8> {
+    // SAFETY: the pointer and length describe s; GLib returns a new string
+    unsafe { take(g_utf8_casefold(s.as_ptr().cast(), s.len() as isize)).unwrap_or_default() }
+}
+
+/// A static GLib string (g_get_user_config_dir()...) as bytes
+pub fn static_str(p: *const c_char) -> Vec<u8> {
+    // SAFETY: GLib returns a string it keeps for the life of the process
+    unsafe { cstr(p).unwrap_or_default().to_vec() }
+}

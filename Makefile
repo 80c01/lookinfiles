@@ -187,7 +187,11 @@ RUST_OBJS = $(RUST_MODULES:%=$(BUILD_DIR)/%.o)
 # What a Rust static library needs from the system (rustc --print native-static-libs);
 # --gc-sections drops the Rust functions a test does not reach, and the C
 # functions they would call
+ifeq ($(OS),Windows_NT)
+RUST_SYSLIBS = -Wl,--gc-sections -lkernel32 -ladvapi32 -lntdll -luserenv -lws2_32 -lbcrypt
+else
 RUST_SYSLIBS = -Wl,--gc-sections -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc
+endif
 HAVE_CARGO != command -v $(CARGO) >/dev/null 2>&1 && echo yes || echo no
 
 ALL_CFLAGS = $(APP_CFLAGS) $(CPPFLAGS) $(CFLAGS) $(CFLAGS_EXTRA)
@@ -247,8 +251,8 @@ $(TARGET): $(C_LIB) $(RUST_LIB) $(RUST_SRCS) $(FLAGS_STAMP)
 	@ls -lh $(TARGET)
 	@PKG_CONFIG=$(PKG_CONFIG) WEBVIEW2_DIR=$(WEBVIEW2_DIR) sh tools/check_deps.sh || true
 
-lookinfiles-relay.exe: $(RELAY_OBJS) $(FLAGS_STAMP)
-	$(CC) $(CFLAGS) $(CFLAGS_EXTRA) $(LDFLAGS) -mconsole -o $@ $(RELAY_OBJS) $(RELAY_LIBS)
+lookinfiles-relay.exe: $(filter-out $(RUST_OBJS),$(RELAY_OBJS)) $(RUST_LIB) $(FLAGS_STAMP)
+	$(CC) $(CFLAGS) $(CFLAGS_EXTRA) $(LDFLAGS) -mconsole -o $@ $(filter-out $(RUST_OBJS),$(RELAY_OBJS)) $(RUST_LIB) $(RELAY_LIBS) $(RUST_SYSLIBS)
 
 # The WebKit engine module: its own position-independent objects, only the
 # table of web_engine_module.h exported (src/preview/web_engine_module.h)

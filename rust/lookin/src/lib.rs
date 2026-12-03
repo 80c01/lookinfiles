@@ -14,13 +14,16 @@ pub mod code {
 }
 
 pub mod core {
+    pub mod app_paths;
     pub mod date_bins;
+    pub mod folder_complete;
     pub mod line_diff;
     pub mod module_path;
     pub mod path_globs;
     pub mod run_time;
     pub mod sunburst_layout;
     pub mod treemap_layout;
+    pub mod xml_text;
 }
 
 pub mod git {
