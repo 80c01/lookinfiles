@@ -7,6 +7,13 @@ pub mod preview_doc {
 
     /// PreviewDoc (opaque)
     pub type PreviewDoc = c_void;
+    /// PREVIEW_FOLD_MARK_OPEN, PREVIEW_FOLD_MARK_CLOSED
+    pub const FOLD_MARK_OPEN: &str = "\u{25be}";
+    pub const FOLD_MARK_CLOSED: &str = "\u{25b8}";
+    /// PREVIEW_FOLD_AUTO, PREVIEW_FOLD_OPEN
+    pub const FOLD_AUTO: c_int = 0;
+    pub const FOLD_OPEN: c_int = c_int::MAX;
+
     /// PreviewTable (opaque)
     pub type PreviewTable = c_void;
 
@@ -22,6 +29,7 @@ pub mod preview_doc {
     pub const STYLE_TITLE: c_int = 1;
     pub const STYLE_DIM: c_int = 2;
     pub const STYLE_BOLD: c_int = 4;
+    pub const STYLE_KEY: c_int = 11;
     pub const STYLE_COMMENT: c_int = 15;
     pub const STYLE_ADDED: c_int = 16;
     pub const STYLE_REMOVED: c_int = 17;
