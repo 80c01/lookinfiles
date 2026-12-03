@@ -6,6 +6,7 @@ pub mod cmacros;
 pub mod glib;
 
 pub mod core {
+    pub mod line_diff;
     pub mod path_globs;
     pub mod run_time;
     pub mod sunburst_layout;
