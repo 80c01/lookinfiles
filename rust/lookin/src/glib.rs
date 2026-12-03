@@ -432,3 +432,33 @@ extern "C" {
     #[link_name = "g_strfreev"]
     pub fn g_strfreev_notify(v: *mut c_void);
 }
+
+/// atoi() as glibc does it: strtol() (saturated to the long range) cast to int
+pub fn atoi(s: &[u8]) -> i32 {
+    let mut i = 0;
+    while i < s.len() && is_space(s[i]) {
+        i += 1;
+    }
+    let negative = s.get(i) == Some(&b'-');
+    if matches!(s.get(i), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    let mut v: i128 = 0;
+    while let Some(&c) = s.get(i).filter(|c| c.is_ascii_digit()) {
+        v = (v * 10 + (c - b'0') as i128).min(i64::MAX as i128 + 1);
+        i += 1;
+    }
+    let v = if negative { (-v).max(i64::MIN as i128) } else { v.min(i64::MAX as i128) };
+    v as i64 as i32
+}
+
+/// The bytes of s up to its first NUL (what C sees of it)
+pub fn until_nul(s: &[u8]) -> &[u8] {
+    &s[..s.iter().position(|&c| c == 0).unwrap_or(s.len())]
+}
+
+/// Valid UTF-8 (by GLib's rules: no NUL byte)
+pub fn utf8_valid(s: &[u8]) -> bool {
+    // SAFETY: s holds s.len() bytes
+    s.is_empty() || unsafe { g_utf8_validate(s.as_ptr().cast(), s.len() as isize, std::ptr::null_mut()) != 0 }
+}
