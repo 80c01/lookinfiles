@@ -96,6 +96,10 @@ pub mod theme {
     pub mod palette;
 }
 
+pub mod vim {
+    pub mod vim_ex;
+}
+
 pub mod widgets {
     pub mod minimap_geometry;
     pub mod pane_geometry;
