@@ -286,3 +286,13 @@ pub fn bytes_new(data: &[u8]) -> *mut c_void {
         g_bytes_new_take(p.cast(), data.len())
     }
 }
+
+extern "C" {
+    pub fn g_utf8_strlen(p: *const c_char, max: isize) -> std::ffi::c_long;
+}
+
+/// g_utf8_strlen() of bytes (characters, as GLib counts them in invalid text)
+pub fn utf8_strlen(b: &[u8]) -> usize {
+    // SAFETY: b holds b.len() bytes
+    unsafe { g_utf8_strlen(b.as_ptr().cast(), b.len() as isize) as usize }
+}

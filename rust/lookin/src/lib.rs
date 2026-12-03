@@ -2,6 +2,7 @@
 //! interface of its header in src/ (same names, same types), so the C modules
 //! that call it and its unit test in tests/ are unchanged.
 
+pub mod capi;
 pub mod cmacros;
 pub mod gdk;
 pub mod glib;
@@ -64,6 +65,7 @@ pub mod explorer {
 
 pub mod formats {
     pub mod hex_dump;
+    pub mod log_view;
     pub mod png_encode;
 }
 

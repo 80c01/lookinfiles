@@ -1,0 +1,31 @@
+//! The C modules not ported yet that ported modules call, through their
+//! header (a module ported later replaces its bindings here with a `use`)
+
+/// src/preview/preview_doc.h
+pub mod preview_doc {
+    use std::ffi::{c_char, c_int, c_void};
+
+    /// PreviewDoc (opaque)
+    pub type PreviewDoc = c_void;
+
+    // PreviewStyle
+    pub const STYLE_DIM: c_int = 2;
+    pub const STYLE_BOLD: c_int = 4;
+    pub const STYLE_ERROR: c_int = 20;
+    pub const STYLE_WARNING: c_int = 21;
+    pub const STYLE_INFO: c_int = 22;
+
+    extern "C" {
+        pub fn preview_doc_offset(doc: *mut PreviewDoc) -> c_int;
+        pub fn preview_doc_append_len(doc: *mut PreviewDoc, text: *const c_char, len: isize);
+        pub fn preview_doc_add_span(doc: *mut PreviewDoc, start: c_int, end: c_int, style: c_int);
+    }
+
+    /// Appends bytes (valid UTF-8 or not: the document checks)
+    ///
+    /// # Safety
+    /// `doc` is a PreviewDoc.
+    pub unsafe fn append(doc: *mut PreviewDoc, text: &[u8]) {
+        preview_doc_append_len(doc, text.as_ptr().cast(), text.len() as isize);
+    }
+}
