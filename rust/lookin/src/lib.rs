@@ -3,6 +3,7 @@
 //! that call it and its unit test in tests/ are unchanged.
 
 pub mod cmacros;
+pub mod gdk;
 pub mod glib;
 
 pub mod canvas {
@@ -56,6 +57,10 @@ pub mod editor {
     pub mod line_comment;
 }
 
+pub mod explorer {
+    pub mod nav_keys;
+}
+
 pub mod formats {
     pub mod hex_dump;
     pub mod png_encode;
@@ -65,6 +70,10 @@ pub mod widgets {
     pub mod minimap_geometry;
     pub mod pane_geometry;
     pub mod split_ratio;
+}
+
+pub mod workspace {
+    pub mod tab_tree;
 }
 
 /// Called by the program so that the library is linked: its functions are
