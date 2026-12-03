@@ -13,6 +13,10 @@ pub mod canvas {
     pub mod canvas_history;
 }
 
+pub mod chrome {
+    pub mod user_guide;
+}
+
 pub mod code {
     pub mod jump_list;
     pub mod selection_ranges;
