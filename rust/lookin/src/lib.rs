@@ -86,6 +86,7 @@ pub mod preview {
 }
 
 pub mod search {
+    pub mod deep_search_store;
     pub mod fuzzy_match;
 }
 
