@@ -499,3 +499,17 @@ pub fn ascii_strtoull(s: &[u8], base: u32) -> (u64, usize) {
     }
     (if negative { v.wrapping_neg() } else { v }, i)
 }
+
+/// GString (its public structure)
+#[repr(C)]
+pub struct GString {
+    pub str: *mut c_char,
+    pub len: usize,
+    pub allocated_len: usize,
+}
+
+extern "C" {
+    pub fn g_string_new(init: *const c_char) -> *mut GString;
+    pub fn g_string_free(string: *mut GString, free_segment: Gboolean) -> *mut c_char;
+    pub fn g_string_append_len(string: *mut GString, val: *const c_char, len: isize) -> *mut GString;
+}

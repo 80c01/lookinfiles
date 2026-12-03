@@ -52,6 +52,7 @@ pub mod latex {
 
 pub mod markup {
     pub mod html_text;
+    pub mod md_out;
 }
 
 pub mod media {

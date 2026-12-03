@@ -1,7 +1,7 @@
 //! HTML text helpers (src/markup/html_text.h)
 
 use crate::glib::{self, c_isspace as is_space, cstr, strdup};
-use std::ffi::{c_char, c_void};
+use std::ffi::c_char;
 
 /// Named entities (HTML names are case-sensitive: &Delta; is not &delta;)
 const ENTITIES: &[(&str, &str)] = &[
@@ -241,10 +241,6 @@ pub fn meta(html: &[u8], name: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-extern "C" {
-    fn g_string_append_len(string: *mut c_void, val: *const c_char, len: isize) -> *mut c_void;
-}
-
 fn dup(v: Option<Vec<u8>>) -> *mut c_char {
     v.map_or(std::ptr::null_mut(), |v| strdup(&v))
 }
@@ -252,10 +248,10 @@ fn dup(v: Option<Vec<u8>>) -> *mut c_char {
 /// # Safety
 /// `out` is a GString; `*ptr` points to '&' in a C string.
 #[no_mangle]
-pub unsafe extern "C" fn html_text_append_entity(out: *mut c_void, ptr: *mut *const c_char) {
+pub unsafe extern "C" fn html_text_append_entity(out: *mut glib::GString, ptr: *mut *const c_char) {
     let s = cstr(*ptr).unwrap_or_default();
     let (text, n) = entity(s);
-    g_string_append_len(out, text.as_ptr().cast(), text.len() as isize);
+    glib::g_string_append_len(out, text.as_ptr().cast(), text.len() as isize);
     *ptr = (*ptr).add(n);
 }
 
