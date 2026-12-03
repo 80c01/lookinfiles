@@ -6,7 +6,10 @@ pub mod cmacros;
 pub mod glib;
 
 pub mod core {
+    pub mod path_globs;
     pub mod run_time;
+    pub mod sunburst_layout;
+    pub mod treemap_layout;
 }
 
 pub mod formats {
