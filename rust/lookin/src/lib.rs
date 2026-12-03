@@ -13,6 +13,10 @@ pub mod core {
     pub mod treemap_layout;
 }
 
+pub mod search {
+    pub mod fuzzy_match;
+}
+
 pub mod formats {
     pub mod hex_dump;
 }
