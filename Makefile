@@ -259,10 +259,11 @@ lookinfiles-relay.exe: $(filter-out $(RUST_OBJS),$(RELAY_OBJS)) $(RUST_LIB) $(FL
 
 # The WebKit engine module: its own position-independent objects, only the
 # table of web_engine_module.h exported (src/preview/web_engine_module.h)
-WEBKIT_MODULE_SRCS = src/preview/web_engine_webkit.c src/preview/web_address.c
+# web_address is in Rust: the module links liblookin.a, its symbols hidden
+WEBKIT_MODULE_SRCS = src/preview/web_engine_webkit.c
 WEBKIT_MODULE_HDRS = src/preview/web_engine_module.h src/preview/web_engine.h src/preview/web_address.h src/core/i18n.h
-$(BUILD_DIR)/lookinfiles-webkit.so: $(WEBKIT_MODULE_SRCS) $(WEBKIT_MODULE_HDRS) $(FLAGS_STAMP) | $(BUILD_DIR)
-	$(CC) $(ALL_CFLAGS) $(WEBKIT_CFLAGS) -fPIC -fvisibility=hidden -shared -o $@ $(WEBKIT_MODULE_SRCS) $(ALL_LDFLAGS) $(WEBKIT_LIBS)
+$(BUILD_DIR)/lookinfiles-webkit.so: $(WEBKIT_MODULE_SRCS) $(WEBKIT_MODULE_HDRS) $(RUST_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
+	$(CC) $(ALL_CFLAGS) $(WEBKIT_CFLAGS) -fPIC -fvisibility=hidden -shared -o $@ $(WEBKIT_MODULE_SRCS) $(RUST_LIB) -Wl,--exclude-libs,ALL $(ALL_LDFLAGS) $(WEBKIT_LIBS) $(RUST_SYSLIBS)
 
 # Lists the required and optional libraries found (tools/check_deps.sh)
 deps:

@@ -233,3 +233,16 @@ pub unsafe fn array_items<'a, T>(a: *const GArray) -> &'a [T] {
         _ => &[],
     }
 }
+
+extern "C" {
+    pub fn g_get_home_dir() -> *const c_char;
+    pub fn g_filename_to_uri(filename: *const c_char, hostname: *const c_char, error: *mut *mut c_void) -> *mut c_char;
+    pub fn g_uri_escape_string(s: *const c_char, reserved: *const c_char, allow_utf8: Gboolean) -> *mut c_char;
+    pub fn g_uri_peek_scheme(uri: *const c_char) -> *const c_char;
+}
+
+/// A C string of bytes (cut at a NUL byte, which C strings cannot hold)
+pub fn cstring(b: &[u8]) -> std::ffi::CString {
+    let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    std::ffi::CString::new(&b[..end]).unwrap_or_default()
+}
