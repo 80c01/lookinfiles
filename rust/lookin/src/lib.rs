@@ -96,6 +96,7 @@ pub mod explorer {
 
 pub mod formats {
     pub mod csv;
+    pub mod diff_view;
     pub mod gettext_view;
     pub mod hex_dump;
     pub mod log_view;

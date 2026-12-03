@@ -1,7 +1,9 @@
 //! A text shown as written, with what a parser found in it
 //! (src/formats/text_outline.h)
 
-use crate::capi::preview_doc::{self as pd, preview_doc_add_fold, preview_doc_add_path, preview_doc_note, preview_fold_is_folded, PreviewDoc, PreviewFold};
+use crate::capi::preview_doc::{
+    self as pd, preview_doc_add_fold, preview_doc_add_path, preview_doc_note, preview_fold_is_folded, PreviewDoc, PreviewFold, STYLE_COMMENT, STYLE_OUTLINE1,
+};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, CString};
@@ -9,8 +11,6 @@ use std::ffi::{c_char, c_int, c_uint, CString};
 /// TEXT_OUTLINE_MAX_LINES
 const MAX_LINES: usize = 10000;
 const KEYS: c_int = 0;
-const STYLE_COMMENT: c_int = 15;
-const STYLE_OUTLINE1: c_int = 42;
 /// PREVIEW_FOLD_AUTO, PREVIEW_FOLD_OPEN
 const FOLD_AUTO: c_int = 0;
 const FOLD_OPEN: c_int = c_int::MAX;

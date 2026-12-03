@@ -18,11 +18,20 @@ pub mod preview_doc {
     }
 
     // PreviewStyle
+    pub const STYLE_PLAIN: c_int = 0;
+    pub const STYLE_TITLE: c_int = 1;
     pub const STYLE_DIM: c_int = 2;
     pub const STYLE_BOLD: c_int = 4;
+    pub const STYLE_COMMENT: c_int = 15;
+    pub const STYLE_ADDED: c_int = 16;
+    pub const STYLE_REMOVED: c_int = 17;
+    pub const STYLE_HUNK: c_int = 18;
+    pub const STYLE_FILE: c_int = 19;
     pub const STYLE_ERROR: c_int = 20;
     pub const STYLE_WARNING: c_int = 21;
     pub const STYLE_INFO: c_int = 22;
+    pub const STYLE_SUCCESS: c_int = 23;
+    pub const STYLE_OUTLINE1: c_int = 42;
 
     extern "C" {
         pub fn preview_doc_offset(doc: *mut PreviewDoc) -> c_int;
@@ -39,6 +48,8 @@ pub mod preview_doc {
         pub fn preview_table_set_max_cell_width(table: *mut PreviewTable, width: c_uint);
         pub fn preview_doc_add_fold(doc: *mut PreviewDoc, start: c_int, end: c_int, id: *const c_char, folded: crate::glib::Gboolean);
         pub fn preview_doc_add_path(doc: *mut PreviewDoc, start: c_int, path: *const c_char);
+        pub fn preview_doc_append(doc: *mut PreviewDoc, style: c_int, text: *const c_char);
+        pub fn preview_text_width(text: *const c_char) -> c_uint;
         pub fn preview_fold_is_folded(fold: *const PreviewFold, id: *const c_char, depth: c_int, level: c_int) -> crate::glib::Gboolean;
     }
 

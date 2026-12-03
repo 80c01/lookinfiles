@@ -562,3 +562,27 @@ pub fn printf_u(format: &std::ffi::CStr, args: &[u32]) -> Vec<u8> {
         take(p).unwrap_or_default()
     }
 }
+
+/// strtol() base 10 of the C library: the value (saturated to the range of
+/// long, as the platform has it) and the bytes read (0 when no digit)
+pub fn strtol(s: &[u8]) -> (std::ffi::c_long, usize) {
+    let mut i = 0;
+    while i < s.len() && c_isspace(s[i]) {
+        i += 1;
+    }
+    let negative = s.get(i) == Some(&b'-');
+    if matches!(s.get(i), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    let start = i;
+    let mut v: i128 = 0;
+    while let Some(&c) = s.get(i).filter(|c| c.is_ascii_digit()) {
+        v = (v * 10 + (c - b'0') as i128).min(i128::from(std::ffi::c_long::MAX) + 1);
+        i += 1;
+    }
+    if i == start {
+        return (0, 0);
+    }
+    let v = if negative { -v } else { v };
+    (v.clamp(std::ffi::c_long::MIN.into(), std::ffi::c_long::MAX.into()) as std::ffi::c_long, i)
+}
