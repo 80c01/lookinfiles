@@ -19,3 +19,9 @@ pub fn tr(msgid: &str) -> CString {
     // copied before id goes
     unsafe { std::ffi::CStr::from_ptr(g_dgettext(DOMAIN.as_ptr(), id.as_ptr())).to_owned() }
 }
+
+/// `NC_("context", "...")` of C: marks msgid for translation in context
+/// without translating it (the caller translates it with its context)
+pub const fn nc(_context: &str, msgid: &'static std::ffi::CStr) -> &'static std::ffi::CStr {
+    msgid
+}

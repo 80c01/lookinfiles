@@ -354,7 +354,7 @@ $(BUILD_DIR):
 # Translations (src/core/i18n.h, po/): po/<lang>.po compiled to
 # build/locale/<lang>/LC_MESSAGES/lookinfiles.mo, where ./lookinfiles finds
 # them. Without msgfmt (gettext tools) the build goes on in English.
-# Rust files are read as C: tr("...") marks their strings (rust/lookin/src/gettext.rs).
+# Rust files are read as C: tr("...") and nc("context", c"...") mark their strings (rust/lookin/src/gettext.rs).
 # make pot rebuilds the template from the marked strings; make po-update merges
 # it into every po/<lang>.po.
 XGETTEXT ?= xgettext
@@ -367,7 +367,7 @@ MO_FILES = $(LINGUAS:%=$(BUILD_DIR)/locale/%/LC_MESSAGES/$(GETTEXT_DOMAIN).mo)
 HAVE_MSGFMT != command -v $(MSGFMT) >/dev/null 2>&1 && echo yes || echo no
 XGETTEXT_FLAGS = --from-code=UTF-8 --language=C --add-comments=TRANSLATORS: \
 	--keyword=_ --keyword=N_ --keyword=C_:1c,2 --keyword=NC_:1c,2 \
-	--keyword=ngettext:1,2 --keyword=g_dngettext:2,3 --keyword=tr \
+	--keyword=ngettext:1,2 --keyword=g_dngettext:2,3 --keyword=tr --keyword=nc:1c,2 \
 	--package-name=$(TARGET) --package-version=$(VERSION) --msgid-bugs-address=https://github.com/80c01/lookinfiles/issues
 
 ifeq ($(HAVE_MSGFMT),yes)

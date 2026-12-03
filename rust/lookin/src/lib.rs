@@ -79,6 +79,7 @@ pub mod explorer {
 }
 
 pub mod formats {
+    pub mod csv;
     pub mod hex_dump;
     pub mod log_view;
     pub mod png_encode;

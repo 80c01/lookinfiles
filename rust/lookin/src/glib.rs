@@ -426,3 +426,9 @@ pub fn return_if_fail_warning(function: &std::ffi::CStr, expression: &std::ffi::
 pub struct MainThreadCell<T>(pub std::cell::UnsafeCell<T>);
 // SAFETY: written on the main thread only, as the C storage it replaces
 unsafe impl<T> Sync for MainThreadCell<T> {}
+
+extern "C" {
+    /// g_strfreev() as a GDestroyNotify
+    #[link_name = "g_strfreev"]
+    pub fn g_strfreev_notify(v: *mut c_void);
+}

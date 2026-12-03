@@ -19,6 +19,7 @@ pub mod preview_doc {
         pub fn preview_doc_offset(doc: *mut PreviewDoc) -> c_int;
         pub fn preview_doc_append_len(doc: *mut PreviewDoc, text: *const c_char, len: isize);
         pub fn preview_doc_add_span(doc: *mut PreviewDoc, start: c_int, end: c_int, style: c_int);
+        pub fn preview_cell_is_number(cell: *const c_char) -> crate::glib::Gboolean;
     }
 
     /// Appends bytes (valid UTF-8 or not: the document checks)
