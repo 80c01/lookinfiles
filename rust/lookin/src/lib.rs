@@ -37,6 +37,7 @@ pub mod core {
 
 pub mod git {
     pub mod git_graph;
+    pub mod git_state;
 }
 
 pub mod latex {

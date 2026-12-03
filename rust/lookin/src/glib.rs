@@ -378,3 +378,35 @@ pub fn make_valid(b: &[u8]) -> Vec<u8> {
     // SAFETY: b holds b.len() bytes; GLib returns a new string
     unsafe { take(g_utf8_make_valid(b.as_ptr().cast(), b.len() as isize)).unwrap_or_default() }
 }
+
+/// GHashTable (opaque)
+pub type GHashTable = c_void;
+
+/// GHashTableIter (its storage: six pointers' worth, as in ghash.h)
+#[repr(C)]
+pub struct GHashTableIter {
+    _private: [*mut c_void; 6],
+}
+
+extern "C" {
+    pub fn g_hash_table_destroy(table: *mut GHashTable);
+    pub fn g_hash_table_lookup(table: *mut GHashTable, key: *const c_void) -> *mut c_void;
+    pub fn g_hash_table_size(table: *mut GHashTable) -> u32;
+    pub fn g_hash_table_iter_init(iter: *mut GHashTableIter, table: *mut GHashTable);
+    pub fn g_hash_table_iter_next(iter: *mut GHashTableIter, key: *mut *mut c_void, value: *mut *mut c_void) -> Gboolean;
+}
+
+/// The (key, value) pairs of a GHashTable
+///
+/// # Safety
+/// `table` is a GHashTable not changed while the result is in use.
+pub unsafe fn hash_table_pairs(table: *mut GHashTable) -> Vec<(*mut c_void, *mut c_void)> {
+    let mut out = Vec::new();
+    let mut iter = GHashTableIter { _private: [std::ptr::null_mut(); 6] };
+    g_hash_table_iter_init(&mut iter, table);
+    let (mut k, mut v) = (std::ptr::null_mut(), std::ptr::null_mut());
+    while g_hash_table_iter_next(&mut iter, &mut k, &mut v) != 0 {
+        out.push((k, v));
+    }
+    out
+}
