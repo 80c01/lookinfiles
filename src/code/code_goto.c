@@ -4,6 +4,7 @@
 #include "code/code_intel.h"
 #include "code/code_refs.h"
 #include "code/code_symbol.h"
+#include "code/lsp_protocol.h"
 #include "core/i18n.h"
 
 #include <string.h>

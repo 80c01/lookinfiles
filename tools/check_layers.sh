@@ -295,6 +295,7 @@ lsp_protocol:code_symbol,json_view
 lsp_edit:lsp_protocol,code_symbol
 lsp_actions:lsp_protocol,json_view
 lsp_fold:lsp_protocol,fold_ranges,json_view
+lsp_highlight:json_view
 fold_ranges:code_symbol
 dap_protocol:lsp_protocol,json_view
 dap_client:dap_protocol,lsp_protocol

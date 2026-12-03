@@ -40,8 +40,8 @@ Emacs, Vim). The modules are described in
 
 | Layer | Modules |
 |---|---|
-| 1 (foundation) | `code_symbol` (languages, word under the cursor), `code_scan`, `code_scan_c`, `code_scan_tex` (scanners; LaTeX outline), `code_outline_tree` (outline entries, Markdown headings, tree), `code_index` (project files, ranked lookup, workspace symbol search), `code_tags` (ctags), `lsp_protocol`, `lsp_edit` (text edit application, buffer identifier extraction), `lsp_actions` (formatting and code action messages), `code_lint` (built-in JSON/TOML/YAML/XML syntax diagnostics), `fold_ranges` (folding without a server), `lsp_fold` (`foldingRange` messages), `lsp_client`, `lsp_config`, `jump_list` |
-| 3 (feature) | `code_nav` (lookups, jumps, history), `code_intel` (language servers per project), `code_diag` (diagnostics of the files), `code_help` (help cards, signature help, occurrences), `code_refs` (References tab), `code_problems` (Problems tab, diagnostic stepping), `code_outline` (outline of a tab: server, scanner or Markdown, in a worker), `code_symbols` (file symbol picker), `code_workspace_symbols` (project symbol picker), `code_kind_drop` (kind drop-down of both pickers), `code_complete` (autocompletion popover), `code_rename` (multi-file LSP rename), `code_edits` (workspace and text edits applied to the tabs and files), `code_actions` (formatting, code actions popover), `code_goto` (implementations, type definition), `editor_tagbar` (tagbar), `editor_fold` (folds of the editor tabs) |
+| 1 (foundation) | `code_symbol` (languages, word under the cursor), `code_scan`, `code_scan_c`, `code_scan_tex` (scanners; LaTeX outline), `code_outline_tree` (outline entries, Markdown headings, tree), `code_index` (project files, ranked lookup, workspace symbol search), `code_tags` (ctags), `lsp_protocol`, `lsp_edit` (text edit application, buffer identifier extraction), `lsp_actions` (formatting and code action messages), `code_lint` (built-in JSON/TOML/YAML/XML syntax diagnostics), `fold_ranges` (folding without a server), `lsp_fold` (`foldingRange` messages), `lsp_highlight` (`documentHighlight` answers), `lsp_client`, `lsp_config`, `jump_list` |
+| 3 (feature) | `code_nav` (lookups, jumps, history), `code_intel` (language servers per project), `code_diag` (diagnostics of the files), `code_help` (help cards, signature help), `code_highlight` (occurrences of the identifier at the cursor), `code_refs` (References tab), `code_problems` (Problems tab, diagnostic stepping), `code_outline` (outline of a tab: server, scanner or Markdown, in a worker), `code_symbols` (file symbol picker), `code_workspace_symbols` (project symbol picker), `code_kind_drop` (kind drop-down of both pickers), `code_complete` (autocompletion popover), `code_rename` (multi-file LSP rename), `code_edits` (workspace and text edits applied to the tabs and files), `code_actions` (formatting, code actions popover), `code_goto` (implementations, type definition), `editor_tagbar` (tagbar), `editor_fold` (folds of the editor tabs) |
 
 ## Backends
 
@@ -109,6 +109,16 @@ Emacs, Vim). The modules are described in
 - **Not done**: Vim operators on a closed fold act on its shown line only
   (Vim takes the whole fold), no `zf` / `zd` manual folds, folds are not
   kept in the session, Org-mode tabs keep their own folding.
+
+## Occurrences
+
+250 ms after the cursor stops on an identifier, `code_highlight` marks its
+other places in the file (tag `code-occurrence`, role `@editor_occurrence`).
+A ready server giving `documentHighlightProvider` says which ones
+(`textDocument/documentHighlight`: a local `i` is not another function's
+`i`); otherwise, or when the server fails, the same whole word is marked.
+An edit clears them; they come back when the cursor stops again. Nothing is
+marked with a selection or in files over 2 MB.
 
 ## Adding a request
 

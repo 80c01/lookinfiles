@@ -1697,8 +1697,10 @@ Layers, from bottom to top
   in its own module with `code_intel_request()` (raw result, params built
   once the server is known; docs/code-nav.md, "Adding a request"). `code_help` — help cards (`GtkPopover` parented to the tab
   container, never the text view) and signature help, from `code_intel` or
-  `code_nav_find()`; also highlights the other occurrences of the word at
-  the cursor. `code_diag` keeps the diagnostics: `code_intel` stores what
+  `code_nav_find()`. `code_highlight` (attached by `code_help`) highlights
+  the other occurrences of the identifier at the cursor: the server's
+  `documentHighlight` (parsed by `lsp_highlight`, layer 1), else whole
+  words. `code_diag` keeps the diagnostics: `code_intel` stores what
   a server (`publishDiagnostics`) or the built-in checker publishes
   (`code_diag_store()`), underlined in the open tab (tags `lsp-error`...),
   counted, listed (Problems tab) and shown in help cards. The messages
