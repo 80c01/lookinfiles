@@ -17,7 +17,7 @@ fn result_lines(output: &[u8]) -> Option<impl Iterator<Item = &[u8]>> {
     Some(
         output[begin..]
             .split(|&c| c == b'\n')
-            .map(|l| &l[..l.iter().rposition(|c| !c.is_ascii_whitespace()).map_or(0, |e| e + 1)])
+            .map(|l| &l[..l.iter().rposition(|&c| !crate::glib::is_space(c)).map_or(0, |e| e + 1)])
             .take_while(|l| !l.starts_with(b"SyncTeX result end")),
     )
 }

@@ -179,7 +179,7 @@ pub fn ascii_formatd(format: &std::ffi::CStr, d: f64) -> String {
 /// g_ascii_strtoll() base 10 of the start of s: the value and the bytes read
 pub fn ascii_strtoll(s: &[u8]) -> (i64, usize) {
     let mut i = 0;
-    while i < s.len() && s[i].is_ascii_whitespace() {
+    while i < s.len() && crate::glib::is_space(s[i]) {
         i += 1;
     }
     let negative = s.get(i) == Some(&b'-');
@@ -295,4 +295,86 @@ extern "C" {
 pub fn utf8_strlen(b: &[u8]) -> usize {
     // SAFETY: b holds b.len() bytes
     unsafe { g_utf8_strlen(b.as_ptr().cast(), b.len() as isize) as usize }
+}
+
+/// GPtrArray (the public part of its structure)
+#[repr(C)]
+pub struct GPtrArray {
+    pub pdata: *mut *mut c_void,
+    pub len: u32,
+}
+
+pub type GDestroyNotify = unsafe extern "C" fn(*mut c_void);
+
+extern "C" {
+    pub fn g_ptr_array_new_with_free_func(free: Option<GDestroyNotify>) -> *mut GPtrArray;
+    pub fn g_ptr_array_add(array: *mut GPtrArray, data: *mut c_void);
+    pub fn g_shell_quote(s: *const c_char) -> *mut c_char;
+    pub fn g_utf16_to_utf8(s: *const u16, len: std::ffi::c_long, read: *mut std::ffi::c_long, written: *mut std::ffi::c_long, error: *mut *mut c_void) -> *mut c_char;
+}
+
+/// A new GPtrArray of items, freed with free
+pub fn ptr_array_from<T>(items: &[*mut T], free: GDestroyNotify) -> *mut GPtrArray {
+    // SAFETY: GLib takes the pointers
+    unsafe {
+        let a = g_ptr_array_new_with_free_func(Some(free));
+        for &i in items {
+            g_ptr_array_add(a, i.cast());
+        }
+        a
+    }
+}
+
+/// The items of a GPtrArray of T
+///
+/// # Safety
+/// `a` is NULL or a GPtrArray of T pointers that outlives the result.
+pub unsafe fn ptr_array_items<'a, T>(a: *const GPtrArray) -> &'a [*mut T] {
+    match a.as_ref() {
+        Some(a) if a.len > 0 => std::slice::from_raw_parts(a.pdata as *const *mut T, a.len as usize),
+        _ => &[],
+    }
+}
+
+/// g_shell_quote() of bytes
+pub fn shell_quote(s: &[u8]) -> Vec<u8> {
+    let c = cstring(s);
+    // SAFETY: a C string; GLib returns a new string
+    unsafe { take(g_shell_quote(c.as_ptr())).unwrap_or_default() }
+}
+
+/// A NULL-terminated vector of new strings (g_strfreev())
+pub fn strv(items: &[&[u8]]) -> *mut *mut c_char {
+    // SAFETY: items.len() + 1 pointers allocated, each set
+    unsafe {
+        let v = g_malloc(std::mem::size_of::<*mut c_char>() * (items.len() + 1)) as *mut *mut c_char;
+        for (i, s) in items.iter().enumerate() {
+            *v.add(i) = strdup(s);
+        }
+        *v.add(items.len()) = std::ptr::null_mut();
+        v
+    }
+}
+
+/// g_strstrip(): without its leading and trailing ASCII white space
+pub fn strip(s: &[u8]) -> &[u8] {
+    let start = s.iter().position(|&c| !is_space(c)).unwrap_or(s.len());
+    let end = s.iter().rposition(|&c| !is_space(c)).map_or(start, |e| e + 1);
+    &s[start..end]
+}
+
+/// g_ascii_isspace(): white space, vertical tab included
+pub fn is_space(c: u8) -> bool {
+    c.is_ascii_whitespace() || c == 0x0b
+}
+
+/// g_ascii_strcasecmp() as an ordering
+pub fn ascii_casecmp(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
+    a.iter().map(u8::to_ascii_lowercase).cmp(b.iter().map(u8::to_ascii_lowercase))
+}
+
+/// g_utf8_make_valid() of bytes
+pub fn make_valid(b: &[u8]) -> Vec<u8> {
+    // SAFETY: b holds b.len() bytes; GLib returns a new string
+    unsafe { take(g_utf8_make_valid(b.as_ptr().cast(), b.len() as isize)).unwrap_or_default() }
 }

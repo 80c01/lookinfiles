@@ -123,7 +123,7 @@ fn strip_meridiem(text: &mut Vec<u8>) -> i32 {
     };
     if meridiem != 0 {
         text.truncate(letters);
-        while text.last().is_some_and(u8::is_ascii_whitespace) {
+        while text.last().is_some_and(|&c| crate::glib::is_space(c)) {
             text.pop();
         }
     }
@@ -132,8 +132,8 @@ fn strip_meridiem(text: &mut Vec<u8>) -> i32 {
 
 /// A time of day typed by the user, or None
 pub fn parse_time(text: &[u8]) -> Option<(c_int, c_int)> {
-    let start = text.iter().position(|c| !c.is_ascii_whitespace()).unwrap_or(text.len());
-    let end = text.iter().rposition(|c| !c.is_ascii_whitespace()).map_or(start, |e| e + 1);
+    let start = text.iter().position(|&c| !crate::glib::is_space(c)).unwrap_or(text.len());
+    let end = text.iter().rposition(|&c| !crate::glib::is_space(c)).map_or(start, |e| e + 1);
     let mut copy = text[start..end.max(start)].to_vec();
     let meridiem = strip_meridiem(&mut copy);
     let s = &copy;

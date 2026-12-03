@@ -11,7 +11,7 @@ fn valid_char(v: u64) -> bool {
 /// g_ascii_strtoull(): the value and the bytes read (0 when no digit)
 fn strtoull(s: &[u8], base: u32) -> (u64, usize) {
     let mut i = 0;
-    while i < s.len() && s[i].is_ascii_whitespace() {
+    while i < s.len() && crate::glib::is_space(s[i]) {
         i += 1;
     }
     let negative = s.get(i) == Some(&b'-');

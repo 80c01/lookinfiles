@@ -18,6 +18,7 @@ pub mod code {
 
 pub mod core {
     pub mod app_paths;
+    pub mod containers;
     pub mod countdown;
     pub mod date_bins;
     pub mod folder_complete;
@@ -29,6 +30,7 @@ pub mod core {
     pub mod sunburst_layout;
     pub mod text_encoding;
     pub mod treemap_layout;
+    pub mod wsl_distros;
     pub mod xml_text;
 }
 

@@ -21,8 +21,8 @@ fn strip_prefix_ci<'a>(s: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
 
 /// g_strstrip()
 fn strip(s: &[u8]) -> &[u8] {
-    let start = s.iter().position(|c| !c.is_ascii_whitespace()).unwrap_or(s.len());
-    let end = s.iter().rposition(|c| !c.is_ascii_whitespace()).map_or(start, |e| e + 1);
+    let start = s.iter().position(|&c| !crate::glib::is_space(c)).unwrap_or(s.len());
+    let end = s.iter().rposition(|&c| !crate::glib::is_space(c)).map_or(start, |e| e + 1);
     &s[start..end.max(start)]
 }
 

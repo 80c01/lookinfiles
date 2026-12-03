@@ -73,8 +73,8 @@ fn search(t: &[u8]) -> Vec<u8> {
 
 /// The URI for text, or None when it is empty
 pub fn to_uri(text: &[u8]) -> Option<Vec<u8>> {
-    let start = text.iter().position(|c| !c.is_ascii_whitespace())?;
-    let end = text.iter().rposition(|c| !c.is_ascii_whitespace()).map_or(start, |e| e + 1);
+    let start = text.iter().position(|&c| !crate::glib::is_space(c))?;
+    let end = text.iter().rposition(|&c| !crate::glib::is_space(c)).map_or(start, |e| e + 1);
     let t = &text[start..end];
     let uri = if has_scheme(t) {
         Some(t.to_vec())

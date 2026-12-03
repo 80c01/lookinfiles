@@ -41,7 +41,7 @@ impl PathGlobs {
     pub fn new(list: &str) -> Option<PathGlobs> {
         let mut globs = Vec::new();
         for part in list.split(',') {
-            let mut pat = part.trim_matches(|c: char| c.is_ascii_whitespace());
+            let mut pat = part.trim_matches(|c: char| c.is_ascii() && crate::glib::is_space(c as u8));
             let mut g = Glob { pattern: Vec::new(), anchored: false, dir_only: false };
             while let Some(p) = pat.strip_suffix('/') {
                 pat = p;
