@@ -526,3 +526,19 @@ extern "C" {
     pub fn g_string_free(string: *mut GString, free_segment: Gboolean) -> *mut c_char;
     pub fn g_string_append_len(string: *mut GString, val: *const c_char, len: isize) -> *mut GString;
 }
+
+extern "C" {
+    pub fn g_path_get_dirname(file_name: *const c_char) -> *mut c_char;
+}
+
+/// g_path_get_dirname()
+pub fn dirname(path: &[u8]) -> Vec<u8> {
+    let p = std::ffi::CString::new(until_nul(path)).unwrap_or_default();
+    // SAFETY: p is a C string; the result is copied then freed
+    unsafe {
+        let d = g_path_get_dirname(p.as_ptr());
+        let v = cstr(d).unwrap_or_default().to_vec();
+        g_free(d.cast());
+        v
+    }
+}

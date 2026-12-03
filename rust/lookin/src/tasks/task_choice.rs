@@ -19,7 +19,6 @@ extern "C" {
     fn g_key_file_set_string_list(kf: *mut GKeyFile, group: *const c_char, key: *const c_char, list: *const *const c_char, length: usize);
     fn g_key_file_save_to_file(kf: *mut GKeyFile, filename: *const c_char, error: *mut *mut c_void) -> Gboolean;
     fn g_path_is_absolute(file_name: *const c_char) -> Gboolean;
-    fn g_path_get_dirname(file_name: *const c_char) -> *mut c_char;
     fn g_mkdir_with_parents(pathname: *const c_char, mode: c_int) -> c_int;
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
     fn g_strv_length(v: *mut *mut c_char) -> u32;
@@ -97,7 +96,7 @@ pub unsafe extern "C" fn task_choice_save(path: *const c_char, chosen: *mut GHas
             g_key_file_set_string_list(kf, key, c"env".as_ptr(), (*def).env as *const *const c_char, g_strv_length((*def).env) as usize);
         }
     }
-    let dir = g_path_get_dirname(path);
+    let dir = glib::g_path_get_dirname(path);
     g_mkdir_with_parents(dir, 0o700);
     glib::g_free(dir.cast());
     let ok = g_key_file_save_to_file(kf, path, error);

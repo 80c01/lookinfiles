@@ -87,6 +87,7 @@ pub mod editor {
 
 pub mod explorer {
     pub mod nav_keys;
+    pub mod trash_restore;
 }
 
 pub mod formats {
