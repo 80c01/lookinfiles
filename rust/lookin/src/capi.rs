@@ -137,3 +137,36 @@ pub mod disk_volumes {
         pub fn disk_volume_compare(a: *const DiskVolume, b: *const DiskVolume) -> c_int;
     }
 }
+
+/// src/code/code_symbol.h
+pub mod code_symbol {
+    use std::ffi::c_int;
+
+    // CodeLang
+    pub const LANG_C: c_int = 1;
+    pub const LANG_CPP: c_int = 2;
+    pub const LANG_JAVA: c_int = 3;
+    pub const LANG_CSHARP: c_int = 4;
+    pub const LANG_PYTHON: c_int = 5;
+    pub const LANG_SHELL: c_int = 6;
+    pub const LANG_JS: c_int = 7;
+    pub const LANG_GO: c_int = 8;
+    pub const LANG_RUST: c_int = 9;
+    pub const LANG_LUA: c_int = 10;
+    pub const LANG_RUBY: c_int = 11;
+    pub const LANG_OBJC: c_int = 13;
+    pub const LANG_PHP: c_int = 14;
+    pub const LANG_PERL: c_int = 15;
+    pub const LANG_KOTLIN: c_int = 16;
+    pub const LANG_SWIFT: c_int = 17;
+    pub const LANG_SCALA: c_int = 18;
+    pub const LANG_DART: c_int = 19;
+    pub const LANG_HASKELL: c_int = 20;
+    pub const LANG_ELIXIR: c_int = 21;
+    pub const LANG_ERLANG: c_int = 22;
+    pub const LANG_LATEX: c_int = 26;
+
+    extern "C" {
+        pub fn code_lang_family(lang: c_int) -> c_int;
+    }
+}
