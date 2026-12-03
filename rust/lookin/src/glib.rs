@@ -598,6 +598,8 @@ extern "C" {
     fn g_key_file_set_string(kf: *mut c_void, group: *const c_char, key: *const c_char, string: *const c_char);
     fn g_key_file_set_boolean(kf: *mut c_void, group: *const c_char, key: *const c_char, value: Gboolean);
     fn g_key_file_set_integer(kf: *mut c_void, group: *const c_char, key: *const c_char, value: std::ffi::c_int);
+    fn g_key_file_get_string_list(kf: *mut c_void, group: *const c_char, key: *const c_char, length: *mut usize, error: *mut *mut c_void) -> *mut *mut c_char;
+    fn g_key_file_set_string_list(kf: *mut c_void, group: *const c_char, key: *const c_char, list: *const *const c_char, length: usize);
     fn g_key_file_remove_key(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> Gboolean;
     fn g_key_file_save_to_file(kf: *mut c_void, filename: *const c_char, error: *mut *mut c_void) -> Gboolean;
     fn g_mkdir_with_parents(pathname: *const c_char, mode: std::ffi::c_int) -> std::ffi::c_int;
@@ -619,6 +621,33 @@ impl KeyFile {
     pub fn load(&self, path: &CStr, flags: std::ffi::c_int) -> bool {
         // SAFETY: a C string path
         unsafe { g_key_file_load_from_file(self.0, path.as_ptr(), flags, std::ptr::null_mut()) != 0 }
+    }
+
+    /// The GKeyFile, for the C functions that take one
+    pub fn as_ptr(&self) -> *mut c_void {
+        self.0
+    }
+
+    /// g_key_file_get_string_list(): None when missing
+    pub fn string_list(&self, group: &CStr, key: &CStr) -> Option<Vec<Vec<u8>>> {
+        // SAFETY: C strings; the list is copied, then freed
+        unsafe {
+            let v = g_key_file_get_string_list(self.0, group.as_ptr(), key.as_ptr(), std::ptr::null_mut(), std::ptr::null_mut());
+            if v.is_null() {
+                return None;
+            }
+            let items = strv_items(v);
+            g_strfreev_notify(v.cast());
+            Some(items)
+        }
+    }
+
+    /// g_key_file_set_string_list() of n C strings at list
+    ///
+    /// # Safety
+    /// `list` holds n C strings.
+    pub unsafe fn set_string_list(&self, group: &CStr, key: &CStr, list: *const *const c_char, n: usize) {
+        g_key_file_set_string_list(self.0, group.as_ptr(), key.as_ptr(), list, n)
     }
 
     pub fn has_key(&self, group: &CStr, key: &CStr) -> bool {
@@ -705,4 +734,18 @@ impl Drop for KeyFile {
         // SAFETY: owned
         unsafe { g_key_file_free(self.0) }
     }
+}
+
+/// The strings of a NULL-terminated vector (NULL: none)
+///
+/// # Safety
+/// `v` is NULL or a NULL-terminated vector of C strings.
+pub unsafe fn strv_items(v: *const *mut c_char) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut p = v;
+    while !p.is_null() && !(*p).is_null() {
+        out.push(cstr(*p).unwrap_or_default().to_vec());
+        p = p.add(1);
+    }
+    out
 }

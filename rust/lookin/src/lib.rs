@@ -133,6 +133,7 @@ pub mod widgets {
 }
 
 pub mod workspace {
+    pub mod session_store;
     pub mod tab_tree;
 }
 
