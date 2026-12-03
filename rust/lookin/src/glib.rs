@@ -246,3 +246,14 @@ pub fn cstring(b: &[u8]) -> std::ffi::CString {
     let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
     std::ffi::CString::new(&b[..end]).unwrap_or_default()
 }
+
+/// g_path_get_basename() of bytes: "." for "", "/" for separators only
+pub fn basename(path: &[u8]) -> &[u8] {
+    let sep = |c: &u8| *c == b'/' || (cfg!(windows) && *c == b'\\');
+    if path.is_empty() {
+        return b".";
+    }
+    let Some(last) = path.iter().rposition(|c| !sep(c)) else { return &path[..1] };
+    let trimmed = &path[..=last];
+    trimmed.iter().rposition(sep).map_or(trimmed, |s| &trimmed[s + 1..])
+}

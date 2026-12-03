@@ -33,6 +33,7 @@ pub mod git {
 }
 
 pub mod latex {
+    pub mod latex_root;
     pub mod latex_synctex;
 }
 
@@ -48,6 +49,10 @@ pub mod preview {
 
 pub mod search {
     pub mod fuzzy_match;
+}
+
+pub mod editor {
+    pub mod line_comment;
 }
 
 pub mod formats {
