@@ -69,6 +69,8 @@ pub mod search {
 }
 
 pub mod editor {
+    pub mod editor_stamp;
+    pub mod file_save;
     pub mod line_comment;
 }
 

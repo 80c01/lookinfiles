@@ -29,3 +29,15 @@ pub mod preview_doc {
         preview_doc_append_len(doc, text.as_ptr().cast(), text.len() as isize);
     }
 }
+
+/// src/core/vfs.h and src/core/vfs_watch.h
+pub mod vfs {
+    use crate::glib::Gboolean;
+    use std::ffi::{c_char, c_void};
+
+    extern "C" {
+        pub fn vfs_is_remote(path: *const c_char) -> Gboolean;
+        pub fn vfs_write(path: *const c_char, contents: *mut c_void, mode: u32, error: *mut *mut c_void) -> Gboolean;
+        pub fn vfs_watch_stamp(path: *const c_char, exists: *mut Gboolean, size: *mut i64, mtime: *mut i64) -> Gboolean;
+    }
+}
