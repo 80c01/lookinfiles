@@ -35,6 +35,7 @@ pub mod git {
 }
 
 pub mod latex {
+    pub mod latex_edit;
     pub mod latex_root;
     pub mod latex_synctex;
 }
