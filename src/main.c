@@ -285,7 +285,8 @@ static void tune_malloc(void) {
 #endif
 }
 
-int main(int argc, char** argv) {
+/* The entry point of the application, called by the program (rust/lookinfiles) */
+int lookin_main(int argc, char** argv) {
     /* Started by ssh to ask for a password: ask the running instance, no window */
     if (ssh_askpass_is_helper(argc, argv)) {
         return ssh_askpass_helper_main(argc, argv);

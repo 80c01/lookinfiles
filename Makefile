@@ -172,6 +172,24 @@ endif
 TARGET = lookinfiles$(EXE)
 BUILD_DIR = build
 
+# Rust (rust/, docs/rust.md): the program is the Rust binary of
+# rust/lookinfiles, linked with the C modules (liblookin_c.a). The modules
+# ported to Rust (rust/lookin/src/<dir>/<module>.rs) replace their C file and
+# keep its header; the C unit tests and tools link them from liblookin.a.
+CARGO ?= cargo
+CARGO_TARGET_DIR = $(abspath $(BUILD_DIR))/cargo
+CARGO_FLAGS = --offline --release --manifest-path rust/Cargo.toml --target-dir $(CARGO_TARGET_DIR)
+RUST_LIB = $(CARGO_TARGET_DIR)/release/liblookin.a
+RUST_BIN = $(CARGO_TARGET_DIR)/release/lookinfiles$(EXE)
+RUST_SRCS = $(shell find rust -name '*.rs' -o -name 'Cargo.*')
+RUST_MODULES = $(filter-out mod,$(basename $(notdir $(wildcard rust/lookin/src/*/*.rs))))
+RUST_OBJS = $(RUST_MODULES:%=$(BUILD_DIR)/%.o)
+# What a Rust static library needs from the system (rustc --print native-static-libs);
+# --gc-sections drops the Rust functions a test does not reach, and the C
+# functions they would call
+RUST_SYSLIBS = -Wl,--gc-sections -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc
+HAVE_CARGO != command -v $(CARGO) >/dev/null 2>&1 && echo yes || echo no
+
 ALL_CFLAGS = $(APP_CFLAGS) $(CPPFLAGS) $(CFLAGS) $(CFLAGS_EXTRA)
 ALL_LDFLAGS = $(CFLAGS) $(CFLAGS_EXTRA) $(LDFLAGS)
 ifeq ($(OS),Windows_NT)
@@ -200,6 +218,9 @@ endif
 # so the objects stay flat in build/ (build/<module>.o).
 EXCLUDE_SRCS = $(MODULE_SRCS) $(RELAY_MAIN_SRC) $(if $(filter yes,$(HAVE_LIBSSH)),,$(LIBSSH_SRCS))
 SRCS = $(filter-out $(EXCLUDE_SRCS),$(sort $(wildcard src/*.c src/*/*.c)))
+ifneq ($(filter $(RUST_MODULES),$(notdir $(basename $(SRCS)))),)
+$(error modules both in C and in Rust: $(filter $(RUST_MODULES),$(notdir $(basename $(SRCS)))))
+endif
 OBJS = $(addprefix $(BUILD_DIR)/,$(notdir $(SRCS:.c=.o))) $(BUILD_DIR)/icon_resources.o $(BUILD_DIR)/guide_resources.o $(BUILD_DIR)/theme_resources.o $(BUILD_DIR)/jupyter_resources.o
 
 # Toolbar icons bundled into the binary (icons/, see icons/COPYING and src/theme/icons.c)
@@ -209,8 +230,19 @@ DEPS = $(OBJS:.o=.d)
 
 all: $(TARGET) $(RELAY_TARGET) $(WEBKIT_MODULE) translations
 
-$(TARGET): $(OBJS) $(FLAGS_STAMP)
-	$(CC) $(ALL_LDFLAGS) -o $@ $(OBJS) $(LIBS)
+# The C modules not ported yet, the entry point (lookin_main) included.
+# ar is given a new archive each time (a removed object must not stay in it).
+C_LIB = $(BUILD_DIR)/liblookin_c.a
+$(C_LIB): $(OBJS)
+	$(AR) rcs $@.new $(OBJS) && mv -f $@.new $@
+
+$(RUST_LIB): $(RUST_SRCS) | $(BUILD_DIR)
+	@[ "$(HAVE_CARGO)" = yes ] || { echo "Rust is required: sudo apt install cargo (or https://rustup.rs)"; exit 1; }
+	$(CARGO) build $(CARGO_FLAGS) -p lookin
+
+$(TARGET): $(C_LIB) $(RUST_LIB) $(RUST_SRCS) $(FLAGS_STAMP)
+	LOOKIN_C_LIB_DIR=$(abspath $(BUILD_DIR)) LOOKIN_LINK="$(LDFLAGS) $(LIBS)" $(CARGO) build $(CARGO_FLAGS) -p lookinfiles
+	cp $(RUST_BIN) $@
 	@echo "Build succeeded!"
 	@ls -lh $(TARGET)
 	@PKG_CONFIG=$(PKG_CONFIG) WEBVIEW2_DIR=$(WEBVIEW2_DIR) sh tools/check_deps.sh || true
@@ -351,7 +383,7 @@ po-update: pot
 # Tests use the application CFLAGS so that AppData has the same layout as in
 # the objects under test. Register new tests in TESTS and TEST_DEPS_<name>.
 TEST_CFLAGS = $(ALL_CFLAGS)
-TEST_LDFLAGS = $(ALL_LDFLAGS) $(LIBS)
+TEST_LDFLAGS = $(RUST_LIB) $(ALL_LDFLAGS) $(LIBS) $(RUST_SYSLIBS)
 TESTS = test_app_paths test_i18n test_file_types test_file_type_icons test_notebook_icons test_git_utils test_git_remote test_git_mirror test_git_worktree_remote test_git_refs test_git_worktree test_git_stage test_git_stats test_git_code_stats test_git_repo_info test_git_stash_tags test_remote_store test_remote_path test_ssh_session test_ssh_watch test_ssh_askpass test_sftp_client test_vfs test_remote_mounts test_preview_summary test_explorer_row test_layout_store test_layout_history_stack test_line_diff test_latex_log test_latex_root test_latex_synctex test_latex_edit test_task_parse test_task_detect test_task_config test_task_choice test_task_remote test_task_latex test_pane_geometry test_split_ratio test_minimap_geometry test_dir_summary test_dir_scan test_file_save test_line_comment test_editor_stamp test_hex_dump test_elf_info test_zip_reader test_docx test_doc_writer test_doc_pages test_odt_reader test_preview_doc test_csv test_json_view test_data_tree test_xml_view test_text_outline test_toml_view test_yaml_view test_diff_view test_side_diff test_archive_listing test_archive_extract test_cert_view test_card_view test_log_view test_exif test_font_info test_man_view test_notebook test_ipynb_doc test_html_grid test_ipynb_kernel test_ipynb_python test_ipynb_outline test_spreadsheet test_odf test_pptx test_slide_render test_odp_reader test_epub test_rtf test_sqlite_view test_gettext_view test_class_info test_wasm_info test_torrent_info test_pyc_info test_tfm_info test_pcap_info test_parquet_view test_media_tags test_media_tracks test_text_encoding test_preview_formats test_org_time test_org_doc test_org_table test_dunnet test_vim_engine test_vim_parse test_vim_regex test_vim_ex test_code_scan test_code_scan_tex test_code_outline_tree test_code_index test_code_tags test_jump_list test_lsp_protocol test_lsp_edit test_lsp_actions test_lsp_fold test_lsp_highlight test_lsp_selection test_selection_ranges test_fold_ranges test_dap_protocol test_dap_client test_debug_config test_debug_launch test_code_lint test_lsp_client test_lsp_config test_ole_reader test_office97 test_mail test_gif_decoder test_webp_decoder test_palette test_image_theme test_fonts test_theme_store test_text_tags test_preview_cache test_path_kind test_nav_keys test_trash_restore test_fuzzy_match test_text_search test_remote_search test_path_globs test_session_store test_tab_tree test_settings_store test_note_types test_html_text test_tex_math test_md_out test_rich_parse test_notes_store test_canvas_doc test_canvas_geometry test_canvas_history test_user_guide test_user_guide_search test_web_address test_web_keys test_ps_convert test_vt_screen test_vt_pty test_ui_probe test_preview_state test_git_state test_sysstat test_sysstat_host test_sysstat_remote test_diagnostics test_proc_query test_countdown test_run_time test_jpeg_decode test_profile test_module_path test_memory_trim test_png_encode test_disk_scan test_disk_remote test_disk_volumes test_remote_disks test_wsl_distros test_containers test_git_space test_git_filter test_git_graph test_treemap_layout test_date_bins test_sunburst_layout test_deep_query test_deep_search test_deep_search_remote test_deep_search_store test_folder_complete test_xml_text
 ifeq ($(HAVE_LIBSSH),yes)
 TESTS += test_ssh_link test_ssh_channel test_ssh_relay
@@ -566,8 +598,8 @@ TEST_DEPS_test_lsp_config = $(BUILD_DIR)/lsp_config.o $(BUILD_DIR)/code_symbol.o
 TEST_DEPS_test_lsp_client = $(BUILD_DIR)/lsp_client.o $(LSP_PROTOCOL_OBJS)
 
 # Preview benchmark and coverage report (tools/preview_tool.c, docs/previews.md)
-$(BUILD_DIR)/preview_tool: tools/preview_tool.c $(PREVIEW_FORMAT_OBJS) $(FLAGS_STAMP) | $(BUILD_DIR)
-	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(PREVIEW_FORMAT_OBJS) $(TEST_LDFLAGS)
+$(BUILD_DIR)/preview_tool: tools/preview_tool.c $(filter-out $(RUST_OBJS),$(PREVIEW_FORMAT_OBJS)) $(RUST_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
+	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(filter-out $(RUST_OBJS),$(PREVIEW_FORMAT_OBJS)) $(TEST_LDFLAGS)
 
 # Times every structured preview on the fixtures and large generated files
 bench-preview: $(BUILD_DIR)/preview_tool
@@ -576,8 +608,8 @@ bench-preview: $(BUILD_DIR)/preview_tool
 # Explorer and application benchmarks (docs/performance.md): make bench runs
 # them all with the preview one; each fails when a result exceeds its budget
 BENCH_TOOL_OBJS = $(BUILD_DIR)/dir_scan.o $(BUILD_DIR)/file_types.o $(BUILD_DIR)/text_encoding.o $(BUILD_DIR)/explorer_row.o $(BUILD_DIR)/profile.o $(BUILD_DIR)/slide_render.o $(BUILD_DIR)/png_encode.o $(BUILD_DIR)/preview_doc.o
-$(BUILD_DIR)/bench_tool: tools/bench_tool.c $(BENCH_TOOL_OBJS) $(FLAGS_STAMP) | $(BUILD_DIR)
-	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(BENCH_TOOL_OBJS) $(TEST_LDFLAGS)
+$(BUILD_DIR)/bench_tool: tools/bench_tool.c $(filter-out $(RUST_OBJS),$(BENCH_TOOL_OBJS)) $(RUST_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
+	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(filter-out $(RUST_OBJS),$(BENCH_TOOL_OBJS)) $(TEST_LDFLAGS)
 
 # Listing and rows of a folder of 100 000 entries (BENCH_ENTRIES to change it)
 bench-scan: $(BUILD_DIR)/bench_tool
@@ -600,9 +632,9 @@ preview-coverage: $(BUILD_DIR)/preview_tool
 	@$(BUILD_DIR)/preview_tool coverage $${DIR:-$$HOME}
 
 .SECONDEXPANSION:
-$(BUILD_DIR)/tests/%: tests/%.c $$(TEST_DEPS_%) $(FLAGS_STAMP) | $(BUILD_DIR)
+$(BUILD_DIR)/tests/%: tests/%.c $$(filter-out $$(RUST_OBJS),$$(TEST_DEPS_$$*)) $(RUST_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/tests
-	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(TEST_DEPS_$*) $(TEST_LDFLAGS)
+	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(filter-out $(RUST_OBJS),$(TEST_DEPS_$*)) $(TEST_LDFLAGS)
 
 test: $(TEST_BINS)
 	@for t in $(TEST_BINS); do echo "== $$t"; $$t || exit 1; done

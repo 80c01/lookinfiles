@@ -3,7 +3,9 @@
 Guidelines for AI coding agents working in this repository.
 
 `LookinFiles` ("look in your files") is a file explorer in C with GTK 4 (4.12+,
-no deprecated API). Optional deps: VTE for GTK 4, GtkSourceView 5,
+no deprecated API). On the `rst` branch it moves to Rust module by module:
+the program is the Rust binary of `rust/lookinfiles`, ported modules are in
+`rust/lookin` and keep their C header ([docs/rust.md](docs/rust.md)). Optional deps: VTE for GTK 4, GtkSourceView 5,
 poppler-glib. Left = explorer panel (`GtkListView` over a `GtkTreeListModel`
 of `ExplorerRow`); right = preview notebook and terminal panes; all inside
 resizable `GtkPaned`s.

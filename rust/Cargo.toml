@@ -1,0 +1,19 @@
+# LookinFiles in Rust (docs/rust.md): the program is the Rust binary of
+# lookinfiles/, linked with the C modules not ported yet (build/liblookin_c.a);
+# lookin/ holds the ported modules, also a static library for the C unit tests.
+# No crates from crates.io: it builds offline (cargo build --offline).
+[workspace]
+members = ["lookin", "lookinfiles"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.75"
+
+[profile.release]
+opt-level = 2
+debug = true
+panic = "abort"
+
+[profile.dev]
+panic = "abort"

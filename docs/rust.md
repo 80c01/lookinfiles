@@ -1,0 +1,52 @@
+# LookinFiles in Rust
+
+The `rst` branch moves LookinFiles from C to Rust one module at a time. The
+application works at every commit: the program is a Rust binary that links
+the C modules not ported yet, and each ported module keeps the C interface
+of its header, so its C callers and its unit test do not change.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `rust/Cargo.toml` | The workspace: no crates from crates.io, it builds offline |
+| `rust/lookinfiles/` | The program: `main()` hands its arguments to `lookin_main()` (`src/main.c` until it is ported); `build.rs` links `build/liblookin_c.a` and the libraries of pkg-config |
+| `rust/lookin/` | The ported modules, `src/<dir>/<module>.rs` as in `src/`; a static library (`liblookin.a`) for the C unit tests and tools, and a Rust library for the program |
+| `rust/lookin/src/glib.rs` | The GLib functions the ported modules call (memory handed to C comes from `g_malloc()`) |
+
+`make` builds the C objects into `build/liblookin_c.a`, then runs
+`cargo build --offline --release` (target folder `build/cargo/`) and copies
+the program to `./lookinfiles`. `make test` links each C unit test with
+`liblookin.a`. Rust is required to build: `sudo apt install cargo`, or
+rustup (1.75 or later).
+
+## Porting a module
+
+1. Write `rust/lookin/src/<dir>/<module>.rs` with the functions of
+   `src/<dir>/<module>.h`, `#[no_mangle] pub extern "C"`, same names and
+   types (`#[repr(C)]` for the structures of the header). Declare it in the
+   `mod <dir>` of `rust/lookin/src/lib.rs`.
+2. Delete `src/<dir>/<module>.c`; keep the header, which C still includes.
+   The Makefile finds the Rust modules by their file name
+   (`RUST_MODULES`): the test and tool rules drop their C object, and the
+   build stops if a module is both in C and in Rust.
+3. `make`, `make test`, `make check`: the C unit test of the module
+   (`tests/test_<module>.c`) now tests the Rust code. Add Rust tests
+   (`#[cfg(test)]`) for what the C test does not cover.
+4. A panic aborts (`panic = "abort"`): a function called from C must not
+   panic on any input C can give (NULL pointers, invalid UTF-8, negative
+   sizes); check them as the C code did.
+
+Memory: a string or block C frees with `g_free()` is allocated with
+`glib::strdup()` / `g_malloc()`; never hand C a `Box` or a `CString`.
+
+## Order
+
+Foundation modules first (layer 1, pure helpers with unit tests), then the
+shared types and helpers, then the features, the window chrome and the
+entry point last (docs/architecture.md). A module is ported once the
+modules it calls are, or calls the C ones through their header.
+
+## Progress
+
+The list of ported modules is `rust/lookin/src/*/*.rs`.
