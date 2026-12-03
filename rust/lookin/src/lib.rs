@@ -5,6 +5,10 @@
 pub mod cmacros;
 pub mod glib;
 
+pub mod code {
+    pub mod jump_list;
+}
+
 pub mod core {
     pub mod date_bins;
     pub mod line_diff;
@@ -12,6 +16,10 @@ pub mod core {
     pub mod run_time;
     pub mod sunburst_layout;
     pub mod treemap_layout;
+}
+
+pub mod git {
+    pub mod git_graph;
 }
 
 pub mod search {
