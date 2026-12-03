@@ -7,6 +7,7 @@ pub mod cmacros;
 pub mod gdk;
 pub mod gettext;
 pub mod glib;
+pub mod mainloop;
 
 pub mod canvas {
     pub mod canvas_history;
@@ -24,8 +25,10 @@ pub mod core {
     pub mod date_bins;
     pub mod folder_complete;
     pub mod line_diff;
+    pub mod memory_trim;
     pub mod module_path;
     pub mod path_globs;
+    pub mod path_kind;
     pub mod proc_query;
     pub mod run_time;
     pub mod sunburst_layout;
