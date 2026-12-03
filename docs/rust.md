@@ -53,7 +53,10 @@ Behave as the C did, byte for byte. White space is the trap:
 `g_ascii_isspace()`, `g_strstrip()` and `g_strchomp()` do not take the
 vertical tab (`glib::is_space()`), while `isspace()` of `<ctype.h>`, `atoi()`
 and the leading blanks of `g_ascii_strtoull()` do (`glib::c_isspace()`).
-Before deleting the C file, compare it with the port on random inputs: build
+Copy the value of a GLib or GIO enum or flag from its header
+(`/usr/include/glib-2.0/gio/gioenums.h`), never from memory: a wrong
+`GSubprocessFlags` bit silences a pipe without any error. Before deleting
+the C file, compare it with the port on random inputs: build
 the old `.c` with its functions renamed (`-Dfoo=c_foo`), link it with
 `liblookin.a` and check that both give the same results.
 

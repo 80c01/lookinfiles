@@ -80,6 +80,7 @@ pub mod notes {
 
 pub mod preview {
     pub mod preview_cache;
+    pub mod ps_convert;
     pub mod web_address;
     pub mod web_keys;
 }
