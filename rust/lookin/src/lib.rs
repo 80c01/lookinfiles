@@ -55,6 +55,7 @@ pub mod notes {
 }
 
 pub mod preview {
+    pub mod preview_cache;
     pub mod web_address;
     pub mod web_keys;
 }
