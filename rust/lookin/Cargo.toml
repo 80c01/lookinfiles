@@ -3,8 +3,10 @@ name = "lookin"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
+build = "build.rs"
 
 # staticlib: linked into the C unit tests and tools; rlib: into the program
 [lib]
 crate-type = ["staticlib", "rlib"]
 path = "src/lib.rs"
+

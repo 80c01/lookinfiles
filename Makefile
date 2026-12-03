@@ -638,6 +638,8 @@ $(BUILD_DIR)/tests/%: tests/%.c $$(filter-out $$(RUST_OBJS),$$(TEST_DEPS_$$*)) $
 
 test: $(TEST_BINS)
 	@for t in $(TEST_BINS); do echo "== $$t"; $$t || exit 1; done
+	@echo "== Rust unit tests (rust/lookin)"
+	@$(CARGO) test $(CARGO_FLAGS) -p lookin -q
 	@echo "All tests passed."
 
 # Full validation for agents: zero-warning build, unit tests, module layering
