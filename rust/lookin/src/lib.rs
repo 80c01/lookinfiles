@@ -48,6 +48,7 @@ pub mod core {
 pub mod git {
     pub mod git_graph;
     pub mod git_refs;
+    pub mod git_stats;
     pub mod git_state;
 }
 
