@@ -73,6 +73,19 @@ Emacs, Vim). The modules are described in
 - **Help without a server**: the declaration line (or ctags signature) and
   the comment above it (`code_scan_doc_comment()`).
 
+## Adding a request
+
+A new LSP request does not grow `code_intel.c`: it goes in its own module
+through `code_intel_request()`, which finds the tab's server (started or
+not: `CodeIntelWhen`), checks its provider (`"foldingRangeProvider"`, any
+top-level capability: `lsp_capabilities_provides()`), sends the open tabs,
+then the request, and gives back the raw result with the server's position
+unit. The params are built by a callback once the server is known
+(`code_intel_server_column()` for positions); the result is parsed by a
+layer 1 module with its unit test, columns converted with
+`code_intel_byte_index()`. The client capability goes in
+`lsp_params_initialize()`.
+
 ## Keys
 
 | Action | Notepad (VS Code) | Emacs (xref / eldoc) | Vim |

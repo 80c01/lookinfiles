@@ -462,7 +462,24 @@ LspCapabilities* lsp_parse_capabilities(const JsonValue* result) {
 
     const JsonValue* info = result != NULL ? json_value_get(result, "serverInfo") : NULL;
     c->server_name = dup_member(info, "name");
+
+    c->providers = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    guint n = caps != NULL && json_value_get_type(caps) == JSON_VALUE_OBJECT ? json_value_get_length(caps) : 0;
+    for (guint i = 0; i < n; i++) {
+        const JsonValue* member = json_value_get_item(caps, i);
+        gchar* key = json_value_dup_key(member);
+        if (key != NULL && g_str_has_suffix(key, "Provider") && !is_null(member)) {
+            g_hash_table_add(c->providers, key);
+        } else {
+            g_free(key);
+        }
+    }
     return c;
+}
+
+gboolean lsp_capabilities_provides(const LspCapabilities* caps, const gchar* provider) {
+    return caps != NULL && caps->providers != NULL && provider != NULL &&
+           g_hash_table_contains(caps->providers, provider);
 }
 
 void lsp_capabilities_free(LspCapabilities* caps) {
@@ -470,6 +487,7 @@ void lsp_capabilities_free(LspCapabilities* caps) {
     g_free(caps->signature_triggers);
     g_free(caps->completion_triggers);
     g_free(caps->server_name);
+    if (caps->providers != NULL) g_hash_table_destroy(caps->providers);
     g_free(caps);
 }
 

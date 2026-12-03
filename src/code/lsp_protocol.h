@@ -102,11 +102,14 @@ typedef struct {
     gchar* signature_triggers;    /* trigger characters, e.g. "(," */
     gchar* completion_triggers;   /* trigger characters, e.g. ".>:" */
     gchar* server_name;           /* serverInfo.name, or NULL */
+    GHashTable* providers;        /* every "...Provider" the server gives (not null / false) */
 } LspCapabilities;
 
 /* From the initialize result */
 LspCapabilities* lsp_parse_capabilities(const JsonValue* result);
 void lsp_capabilities_free(LspCapabilities* caps);
+/* Whether the server gives a top-level provider ("foldingRangeProvider") */
+gboolean lsp_capabilities_provides(const LspCapabilities* caps, const gchar* provider);
 
 typedef struct {
     gchar* path;

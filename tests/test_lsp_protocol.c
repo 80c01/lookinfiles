@@ -133,6 +133,11 @@ static void test_capabilities(void) {
     g_assert_true(c->execute_command);
     g_assert_cmpstr(c->signature_triggers, ==, "(,)");
     g_assert_cmpstr(c->server_name, ==, "clangd");
+    g_assert_true(lsp_capabilities_provides(c, "hoverProvider"));
+    g_assert_true(lsp_capabilities_provides(c, "codeActionProvider"));
+    g_assert_false(lsp_capabilities_provides(c, "declarationProvider"));
+    g_assert_false(lsp_capabilities_provides(c, "foldingRangeProvider"));
+    g_assert_false(lsp_capabilities_provides(NULL, "hoverProvider"));
     lsp_capabilities_free(c);
     lsp_message_free(m);
 }

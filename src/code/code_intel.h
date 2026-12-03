@@ -80,6 +80,45 @@ void code_intel_attach(AppData* app, EditorTab* tab);
 void code_intel_detach(AppData* app, EditorTab* tab);
 
 
+/* --- Any request (docs/code-nav.md, "Adding a request") --- */
+
+/* Which server may take a request: one started for it if needed (START),
+ * one already running, even still starting (RUNNING), or only a ready one
+ * (READY: for a key, whose answer much later would surprise) */
+typedef enum {
+    CODE_INTEL_START,
+    CODE_INTEL_RUNNING,
+    CODE_INTEL_READY
+} CodeIntelWhen;
+
+/* The params of a request (JSON object, caller frees; NULL: do not send)
+ * for path (canonical), with columns in the server's unit (utf8: bytes,
+ * else UTF-16; code_intel_server_column()) */
+typedef gchar* (*CodeIntelParamsFunc)(AppData* app, EditorTab* tab, const gchar* path, gboolean utf8,
+                                      gpointer data);
+/* The answer: the raw result (NULL when the server failed or did not
+ * answer; a JSON null when it has nothing), with columns in the server's
+ * unit (code_intel_byte_index()). Not called once tab is closed. */
+typedef void (*CodeIntelResultFunc)(AppData* app, EditorTab* tab, const JsonValue* result, gboolean utf8,
+                                    gpointer data);
+
+/* Whether a server of tab, as when asks, gives provider (a top-level
+ * capability such as "foldingRangeProvider"; NULL: any server). TRUE while
+ * the server starts (its capabilities are not known yet). Starts a server
+ * only with CODE_INTEL_START. */
+gboolean code_intel_provides(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider);
+/* Send method to the server of tab, after the text of the open tabs:
+ * params builds its parameters, func gets the answer, destroy (may be
+ * NULL) frees data afterwards, also when nothing is sent. Returns the
+ * request id (cancel with code_intel_cancel()), 0 when no server takes it. */
+gint64 code_intel_request(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider,
+                          const gchar* method, CodeIntelParamsFunc params, CodeIntelResultFunc func, gpointer data,
+                          GDestroyNotify destroy);
+/* A byte index of line in path (its open tab, else the file) as a server
+ * column, and back */
+gint code_intel_server_column(AppData* app, const gchar* path, gint line, gint index, gboolean utf8);
+gint code_intel_byte_index(AppData* app, const gchar* path, gint line, gint column, gboolean utf8);
+
 /* Whether a ready server of tab provides feature (starts nothing) */
 gboolean code_intel_supports(AppData* app, EditorTab* tab, CodeIntelFeature feature);
 /* Format tab's document (start_line < 0) or the range between two
