@@ -100,6 +100,7 @@ pub mod editor {
 
 pub mod explorer {
     pub mod nav_keys;
+    pub mod remote_mounts;
     pub mod trash_restore;
 }
 
