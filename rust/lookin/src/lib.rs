@@ -11,6 +11,7 @@ pub mod canvas {
 
 pub mod code {
     pub mod jump_list;
+    pub mod selection_ranges;
 }
 
 pub mod core {
