@@ -179,7 +179,7 @@ pub fn ascii_formatd(format: &std::ffi::CStr, d: f64) -> String {
 /// g_ascii_strtoll() base 10 of the start of s: the value and the bytes read
 pub fn ascii_strtoll(s: &[u8]) -> (i64, usize) {
     let mut i = 0;
-    while i < s.len() && crate::glib::is_space(s[i]) {
+    while i < s.len() && c_isspace(s[i]) {
         i += 1;
     }
     let negative = s.get(i) == Some(&b'-');
@@ -363,8 +363,13 @@ pub fn strip(s: &[u8]) -> &[u8] {
     &s[start..end]
 }
 
-/// g_ascii_isspace(): white space, vertical tab included
+/// g_ascii_isspace(): space, \t, \n, \f, \r (not \v)
 pub fn is_space(c: u8) -> bool {
+    c.is_ascii_whitespace()
+}
+
+/// isspace() of <ctype.h> in the C locale: g_ascii_isspace() and \v
+pub fn c_isspace(c: u8) -> bool {
     c.is_ascii_whitespace() || c == 0x0b
 }
 
@@ -436,7 +441,7 @@ extern "C" {
 /// atoi() as glibc does it: strtol() (saturated to the long range) cast to int
 pub fn atoi(s: &[u8]) -> i32 {
     let mut i = 0;
-    while i < s.len() && is_space(s[i]) {
+    while i < s.len() && c_isspace(s[i]) {
         i += 1;
     }
     let negative = s.get(i) == Some(&b'-');
@@ -466,7 +471,7 @@ pub fn utf8_valid(s: &[u8]) -> bool {
 /// g_ascii_strtoull(): the value and the bytes read (0 when no digit)
 pub fn ascii_strtoull(s: &[u8], base: u32) -> (u64, usize) {
     let mut i = 0;
-    while i < s.len() && is_space(s[i]) {
+    while i < s.len() && c_isspace(s[i]) {
         i += 1;
     }
     let negative = s.get(i) == Some(&b'-');

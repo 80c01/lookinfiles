@@ -1,6 +1,6 @@
 //! HTML text helpers (src/markup/html_text.h)
 
-use crate::glib::{self, cstr, is_space, strdup};
+use crate::glib::{self, c_isspace as is_space, cstr, strdup};
 use std::ffi::{c_char, c_void};
 
 /// Named entities (HTML names are case-sensitive: &Delta; is not &delta;)
@@ -206,8 +206,8 @@ pub fn code_lang(tag: &[u8]) -> Option<Vec<u8>> {
     let cls = attr(tag, b"class")?;
     let mut p = 0;
     while p < cls.len() {
-        // The C code skipped only spaces and tabs here and looped forever
-        // on another blank: every blank is skipped
+        // (the C code skipped only spaces and tabs here and looped forever
+        // on another blank: every blank is skipped)
         while p < cls.len() && is_space(cls[p]) {
             p += 1;
         }
