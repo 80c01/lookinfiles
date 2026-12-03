@@ -410,3 +410,19 @@ pub unsafe fn hash_table_pairs(table: *mut GHashTable) -> Vec<(*mut c_void, *mut
     }
     out
 }
+
+extern "C" {
+    pub fn g_return_if_fail_warning(domain: *const c_char, function: *const c_char, expression: *const c_char);
+}
+
+/// The critical warning of g_return_val_if_fail()
+pub fn return_if_fail_warning(function: &std::ffi::CStr, expression: &std::ffi::CStr) {
+    // SAFETY: C strings
+    unsafe { g_return_if_fail_warning(std::ptr::null(), function.as_ptr(), expression.as_ptr()) }
+}
+
+/// Storage C reads through pointers while the main thread changes it
+/// (the static arrays of C modules: main thread only, as there)
+pub struct MainThreadCell<T>(pub std::cell::UnsafeCell<T>);
+// SAFETY: written on the main thread only, as the C storage it replaces
+unsafe impl<T> Sync for MainThreadCell<T> {}

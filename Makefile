@@ -181,7 +181,8 @@ CARGO_TARGET_DIR = $(abspath $(BUILD_DIR))/cargo
 CARGO_FLAGS = --offline --release --manifest-path rust/Cargo.toml --target-dir $(CARGO_TARGET_DIR)
 RUST_LIB = $(CARGO_TARGET_DIR)/release/liblookin.a
 RUST_BIN = $(CARGO_TARGET_DIR)/release/lookinfiles$(EXE)
-RUST_SRCS = $(shell find rust -name '*.rs' -o -name 'Cargo.*')
+# The C headers rust/lookin/build.rs generates tables from count too
+RUST_SRCS = $(shell find rust -name '*.rs' -o -name 'Cargo.*') src/theme/palette.h
 RUST_MODULES = $(filter-out mod,$(basename $(notdir $(wildcard rust/lookin/src/*/*.rs))))
 RUST_OBJS = $(RUST_MODULES:%=$(BUILD_DIR)/%.o)
 # What a Rust static library needs from the system (rustc --print native-static-libs);

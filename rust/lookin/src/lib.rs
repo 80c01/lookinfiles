@@ -82,6 +82,11 @@ pub mod formats {
     pub mod png_encode;
 }
 
+pub mod theme {
+    pub mod fonts;
+    pub mod palette;
+}
+
 pub mod widgets {
     pub mod minimap_geometry;
     pub mod pane_geometry;

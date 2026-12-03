@@ -14,6 +14,8 @@ status=0
 # A module is named by its file name, wherever its directory is.
 SRC_C=$(find src -name '*.c' | sort)
 SRC_CH=$(find src -name '*.[ch]' | sort)
+# The modules ported to Rust (docs/rust.md) follow the same colour and font rules
+SRC_RS=$(find rust/lookin/src -name '*.rs' | sort)
 
 # The file of a module ($1: name, $2: c or h), empty if there is none
 mod_file() {
@@ -529,18 +531,18 @@ done
 # Colours come from the palette (palette.h: palette_color(), @role in CSS;
 # theme values in theme_store),
 # so that a theme can change them all: no colour literal elsewhere
-for f in $(grep -lE '#[0-9a-fA-F]{6}\b' $SRC_CH); do
+for f in $(grep -lE '#[0-9a-fA-F]{6}\b' $SRC_CH $SRC_RS); do
     case "$(basename "$f")" in
-        palette.c|palette.h|theme_store.c|theme_store.h) ;;
+        palette.c|palette.h|palette.rs|theme_store.c|theme_store.h) ;;
         *) echo "colours: $f has a colour literal; use a palette role (palette.h)"; status=1 ;;
     esac
 done
 
 # Fonts come from the font roles (fonts.h: @font_ui / @size_... in CSS,
 # fonts_family() in C): no font family or pixel size written elsewhere
-for f in $(grep -lE "font-family: *[^@ ]|font-size: *[0-9.]+px|\"family\", *\"[^@]|font_family=\\\\\"[a-zA-Z]|<tt>" $SRC_C); do
+for f in $(grep -lE "font-family: *[^@ ]|font-size: *[0-9.]+px|\"family\", *\"[^@]|font_family=\\\\\"[a-zA-Z]|<tt>" $SRC_C $SRC_RS); do
     case "$(basename "$f")" in
-        fonts.c) ;;
+        fonts.c|fonts.rs) ;;
         *) echo "fonts: $f sets a font family or size; use the font roles (fonts.h)"; status=1 ;;
     esac
 done
