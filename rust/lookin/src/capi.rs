@@ -3,10 +3,12 @@
 
 /// src/preview/preview_doc.h
 pub mod preview_doc {
-    use std::ffi::{c_char, c_int, c_void};
+    use std::ffi::{c_char, c_int, c_uint, c_void};
 
     /// PreviewDoc (opaque)
     pub type PreviewDoc = c_void;
+    /// PreviewTable (opaque)
+    pub type PreviewTable = c_void;
 
     // PreviewStyle
     pub const STYLE_DIM: c_int = 2;
@@ -20,6 +22,14 @@ pub mod preview_doc {
         pub fn preview_doc_append_len(doc: *mut PreviewDoc, text: *const c_char, len: isize);
         pub fn preview_doc_add_span(doc: *mut PreviewDoc, start: c_int, end: c_int, style: c_int);
         pub fn preview_cell_is_number(cell: *const c_char) -> crate::glib::Gboolean;
+        pub fn preview_doc_field(doc: *mut PreviewDoc, label: *const c_char, value: *const c_char);
+        pub fn preview_doc_note(doc: *mut PreviewDoc, text: *const c_char);
+        pub fn preview_doc_add_table(doc: *mut PreviewDoc, table: *const PreviewTable);
+        pub fn preview_table_new(n_cols: c_uint) -> *mut PreviewTable;
+        pub fn preview_table_free(table: *mut PreviewTable);
+        pub fn preview_table_set_header(table: *mut PreviewTable, cells: *const *const c_char);
+        pub fn preview_table_add_row(table: *mut PreviewTable, cells: *const *const c_char, n_cells: c_uint);
+        pub fn preview_table_set_max_cell_width(table: *mut PreviewTable, width: c_uint);
     }
 
     /// Appends bytes (valid UTF-8 or not: the document checks)
