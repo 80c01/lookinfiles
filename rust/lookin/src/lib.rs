@@ -48,6 +48,10 @@ pub mod git {
     pub mod git_state;
 }
 
+pub mod jupyter {
+    pub mod ipynb_python;
+}
+
 pub mod latex {
     pub mod latex_edit;
     pub mod latex_log;
