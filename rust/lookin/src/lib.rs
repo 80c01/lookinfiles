@@ -15,6 +15,7 @@ pub mod code {
 
 pub mod core {
     pub mod app_paths;
+    pub mod countdown;
     pub mod date_bins;
     pub mod folder_complete;
     pub mod line_diff;

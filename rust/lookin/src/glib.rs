@@ -198,3 +198,38 @@ pub fn ascii_strtoll(s: &[u8]) -> (i64, usize) {
     let v = if negative { (-v).max(i64::MIN as i128) } else { v.min(i64::MAX as i128) };
     (v as i64, i)
 }
+
+/// GArray (the public part of its structure)
+#[repr(C)]
+pub struct GArray {
+    pub data: *mut c_char,
+    pub len: u32,
+}
+
+extern "C" {
+    pub fn g_array_new(zero_terminated: Gboolean, clear: Gboolean, element_size: u32) -> *mut GArray;
+    pub fn g_array_append_vals(array: *mut GArray, data: *const c_void, len: u32) -> *mut GArray;
+}
+
+/// A new GArray holding a copy of items
+pub fn array_from<T: Copy>(items: &[T]) -> *mut GArray {
+    // SAFETY: the element size matches T and items holds items.len() of them
+    unsafe {
+        let a = g_array_new(FALSE, FALSE, std::mem::size_of::<T>() as u32);
+        if !items.is_empty() {
+            g_array_append_vals(a, items.as_ptr().cast(), items.len() as u32);
+        }
+        a
+    }
+}
+
+/// The items of a GArray of T
+///
+/// # Safety
+/// `a` is NULL or a GArray of T that outlives the result.
+pub unsafe fn array_items<'a, T>(a: *const GArray) -> &'a [T] {
+    match a.as_ref() {
+        Some(a) if a.len > 0 => std::slice::from_raw_parts(a.data as *const T, a.len as usize),
+        _ => &[],
+    }
+}
