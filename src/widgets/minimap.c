@@ -24,6 +24,11 @@ typedef struct {
     gint done_first, done_last;   /* buffer lines drawn so far */
     gdouble done_top, done_bottom; /* their content y range */
     guint fill_source;
+    /* Size or layout of the view changed (panel resize, wrapping): the render
+     * is scaled to stand in until the geometry has not moved for
+     * MINIMAP_RESIZE_SETTLE_US, then redrawn once (resize_source) */
+    gint64 geometry_changed_at;
+    guint resize_source;
 } MinimapCache;
 
 static void set_source_role(cairo_t* cr, PaletteRole role, double alpha) {
@@ -48,6 +53,9 @@ static void set_source_role(cairo_t* cr, PaletteRole role, double alpha) {
 #define MINIMAP_MIN_LINE_PX 10
 /* Longest time the previous render stands in for a layout in progress */
 #define MINIMAP_LAYOUT_WAIT_US (200 * 1000)
+/* Pause in a resize after which the render is redrawn at the new size:
+ * redrawing it at every frame of a panel drag took most of the frame */
+#define MINIMAP_RESIZE_SETTLE_US (120 * 1000)
 
 /* Scale, minimap scroll and slider for the view's current position */
 static gboolean is_paged_view(GtkTextView* view) {
@@ -294,6 +302,9 @@ static void cache_stop_fill(MinimapCache* cache) {
 
 static void minimap_cache_clear(MinimapCache* cache) {
     cache_stop_fill(cache);
+    if (cache->resize_source != 0) {
+        g_source_remove(cache->resize_source);
+    }
     if (cache->surface != NULL) {
         cairo_surface_destroy(cache->surface);
     }
@@ -740,6 +751,76 @@ static gboolean redraw_later(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
+typedef struct {
+    GtkWidget* widget;
+    MinimapCache* cache;
+} ResizeRedraw;
+
+static void resize_redraw_free(gpointer data) {
+    ResizeRedraw* r = data;
+    g_object_unref(r->widget);
+    g_free(r);
+}
+
+static gboolean on_resize_settled(gpointer data);
+
+/* Check again when the geometry has not moved for MINIMAP_RESIZE_SETTLE_US */
+static void schedule_resize_check(GtkWidget* widget, MinimapCache* cache) {
+    gint64 waited = g_get_monotonic_time() - cache->geometry_changed_at;
+    guint ms = (guint)(MAX(MINIMAP_RESIZE_SETTLE_US - waited, 0) / 1000) + 1;
+    ResizeRedraw* r = g_new(ResizeRedraw, 1);
+    r->widget = g_object_ref(widget);
+    r->cache = cache;
+    cache->resize_source = g_timeout_add_full(G_PRIORITY_DEFAULT, ms, on_resize_settled, r, resize_redraw_free);
+}
+
+static gboolean on_resize_settled(gpointer data) {
+    ResizeRedraw* r = data;
+    MinimapCache* cache = r->cache;
+    cache->resize_source = 0;
+    if (g_get_monotonic_time() - cache->geometry_changed_at < MINIMAP_RESIZE_SETTLE_US) {
+        schedule_resize_check(r->widget, cache); /* changed again meanwhile */
+        return G_SOURCE_REMOVE;
+    }
+    /* Lines may wrap differently at the new width: draw everything again */
+    cache->geometry_changed_at = 0;
+    minimap_cache_mark_stale(cache);
+    gtk_widget_queue_draw(r->widget);
+    return G_SOURCE_REMOVE;
+}
+
+/* The view's size or layout changed: the render stands in (scaled to the new
+ * content scale) while it keeps changing, and is drawn again once it settles */
+static void minimap_cache_mark_resized(GtkWidget* widget, MinimapCache* cache) {
+    if (cache->surface == NULL) {
+        return;
+    }
+    cache_stop_fill(cache);
+    cache->geometry_changed_at = g_get_monotonic_time();
+    if (cache->resize_source == 0) {
+        schedule_resize_check(widget, cache);
+    }
+}
+
+/* While the view's geometry keeps changing, paint the existing render scaled
+ * to the new content scale instead of drawing it again (a copy, not text
+ * layout). FALSE: draw the render now. */
+static gboolean paint_resize_stand_in(cairo_t* cr, MinimapCache* cache, const MinimapGeometry* g) {
+    if (cache->surface == NULL || cache->stale || cache->resize_source == 0 ||
+        cache->scale <= 0.0 || g->scale <= 0.0) {
+        return FALSE;
+    }
+    gdouble k = g->scale / cache->scale;
+    cairo_save(cr);
+    cairo_translate(cr, 0, cache->top * k - g->offset);
+    cairo_scale(cr, 1.0, k);
+    cairo_set_source_surface(cr, cache->surface, 0, 0);
+    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_FAST);
+    cairo_paint(cr);
+    cairo_restore(cr);
+    return TRUE;
+}
+
 /* Scaled drawing of text_view as displayed (wrapped lines, sizes, backgrounds,
  * tables, images) with the visible range; scrolls over long documents, as in
  * VS Code. The drawn part is cached in *cache. */
@@ -754,7 +835,11 @@ static void minimap_draw_content(GtkWidget* widget, cairo_t* cr, int width, int 
          * While GtkTextView is still laying out changed text, the previous
          * render stands in (at most MINIMAP_LAYOUT_WAIT_US), checked again
          * next frame. */
+        gboolean stand_in = FALSE;
         if (!cache_covers(cache, &g, width, height)) {
+            stand_in = paint_resize_stand_in(cr, cache, &g);
+        }
+        if (!stand_in && !cache_covers(cache, &g, width, height)) {
             gboolean wait = FALSE;
             if (cache->surface != NULL && cache->stale &&
                 !layout_complete(buffer, text_view, &g, height)) {
@@ -771,7 +856,7 @@ static void minimap_draw_content(GtkWidget* widget, cairo_t* cr, int width, int 
                 minimap_build_cache(buffer, text_view, cache, width, height, &g);
             }
         }
-        if (cache->surface != NULL) {
+        if (!stand_in && cache->surface != NULL) {
             /* Whole pixels: no blurry resampling */
             gdouble dy = cache->top - g.offset;
             gint y = (dy >= 0.0) ? (gint)(dy + 0.5) : -(gint)(-dy + 0.5);
@@ -982,6 +1067,18 @@ static void on_view_minimap_stale(gpointer data) {
     }
 }
 
+/* Size of the view or of the minimap changed */
+static void on_view_minimap_geometry(gpointer data) {
+    ViewMinimap* vm = g_object_get_data(G_OBJECT(data), "view-minimap");
+    if (vm != NULL) {
+        minimap_cache_mark_resized(vm->minimap, &vm->cache);
+        if (gtk_widget_get_visible(vm->minimap)) {
+            gtk_widget_queue_draw(vm->minimap);
+        }
+        view_minimap_update_visibility(vm);
+    }
+}
+
 static void on_view_minimap_scroll(GtkAdjustment* adjustment, gpointer data) {
     (void)adjustment;
     if (gtk_widget_get_visible(GTK_WIDGET(data))) {
@@ -1019,7 +1116,7 @@ GtkWidget* minimap_new_for_view(GtkWidget* text_view, const gchar* who) {
     gtk_widget_add_controller(minimap, motion);
     minimap_attach_wheel(minimap, text_view);
     g_signal_connect(minimap, "realize", G_CALLBACK(on_view_minimap_realize), vm);
-    g_signal_connect_swapped(minimap, "resize", G_CALLBACK(on_view_minimap_stale), minimap);
+    g_signal_connect_swapped(minimap, "resize", G_CALLBACK(on_view_minimap_geometry), minimap);
 
     /* Signals of longer-lived objects: disconnected with the minimap */
     GtkTextBuffer* buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(text_view));
@@ -1029,7 +1126,7 @@ GtkWidget* minimap_new_for_view(GtkWidget* text_view, const gchar* who) {
     GtkAdjustment* vadj = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(text_view));
     if (vadj != NULL) {
         g_signal_connect_object(vadj, "value-changed", G_CALLBACK(on_view_minimap_scroll), minimap, 0);
-        g_signal_connect_object(vadj, "changed", G_CALLBACK(on_view_minimap_stale), minimap, G_CONNECT_SWAPPED);
+        g_signal_connect_object(vadj, "changed", G_CALLBACK(on_view_minimap_geometry), minimap, G_CONNECT_SWAPPED);
     }
     return minimap;
 }

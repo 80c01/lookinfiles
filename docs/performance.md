@@ -11,7 +11,7 @@ make bench           # the three benchmarks below, in turn
 make bench-scan      # explorer: listing and rows of a folder of 100 000 entries (headless)
 make bench-slides    # preview of a presentation of 20 slides of photos (headless)
 make bench-preview   # every structured preview on the fixtures (headless, docs/previews.md)
-make bench-app       # the application under Xvfb: start-up, idle cost, browsing
+make bench-app       # the application under Xvfb: start-up, idle cost, browsing, resizing
 LOOKIN_PROFILE=1 ./lookinfiles          # timings on stderr
 LOOKIN_PROFILE=/tmp/p.log ./lookinfiles # ... or in a file
 tools/mem_report.sh [PID]               # where the memory of a running instance goes
@@ -68,6 +68,7 @@ To time something new: `gint64 t = profile_start(); ...; profile_done(t,
 | Frames painted while idle | 2 per second (the default top bar: the running timer once a second, the CPU chart every 2 s) | `bench-app` (`BENCH_IDLE_FPS`) |
 | Resident memory while idle | 90 MB | `bench-app` (`BENCH_IDLE_RSS_MB`) |
 | Slowest preview while browsing (on screen) | 100 ms | `bench-app` (`BENCH_PREVIEW_MS`) |
+| Mean frame while a split handle is dragged over a source preview | 5 ms | `bench-app` (`BENCH_RESIZE_FRAME_MS`) |
 | Resident memory after browsing | 130 MB | `bench-app` (`BENCH_BROWSE_RSS_MB`) |
 
 `bench-app` also takes `BENCH_RUNS` (start-ups, median; default 3),
@@ -135,5 +136,16 @@ default stays `-O2 -g`. Measure again before changing it.
   kept 536 MB free that way, `malloc_free_mb`). `core/memory_trim` calls
   `malloc_trim(0)` on a worker thread 2 s after the last change of
   selection; with `LOOKIN_PROFILE` a `time` line tells what it gave back.
+- **A resize redraws nothing costly at each frame**: while a panel is
+  dragged, its size changes at every frame. A render that depends on the
+  size is scaled or kept as it is meanwhile and drawn again once the size
+  has not moved for a moment. Example: the minimap drew a screen of text
+  run by run at each frame of a drag (77 % of the CPU of the drag); it now
+  scales its previous render and draws again 120 ms after the last change:
+  mean frame 7.7 to 2.3 ms in `bench-app`, half again as many frames.
+  Anything refreshed during a drag (the size badge) uses a tick callback,
+  not an idle: GtkTextView lays the whole text out again after each change
+  of width, at a priority above idles, which starved them for the whole
+  drag.
 - **No wake-up without a change on screen**: a timer must run only while
   what it updates is shown, and set a label only when its text changes.

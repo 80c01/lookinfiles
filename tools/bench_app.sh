@@ -8,7 +8,9 @@
 #   - the idle cost: CPU, resident memory and frames drawn while nobody
 #     touches the window, after that (BENCH_IDLE seconds),
 #   - browsing: the preview time of each file while going down the list, the
-#     slow frames (over 16.7 ms) and the memory afterwards.
+#     slow frames (over 16.7 ms) and the memory afterwards,
+#   - resizing: the frames while the explorer's split handle is dragged
+#     back and forth over a source file's preview (with its minimap).
 # Fails when a result exceeds its budget (BENCH_* variables below).
 #
 # usage: tools/bench_app.sh [BINARY]
@@ -35,6 +37,7 @@ MAX_IDLE_FPS=${BENCH_IDLE_FPS:-2.0}          # frames per second painted while i
                                              # top bar: timer 1/s, CPU chart 0.5/s)
 MAX_PREVIEW_MS=${BENCH_PREVIEW_MS:-100}      # slowest preview while browsing
 MAX_BROWSE_RSS_MB=${BENCH_BROWSE_RSS_MB:-130} # resident memory after browsing
+MAX_RESIZE_FRAME_MS=${BENCH_RESIZE_FRAME_MS:-5} # mean frame while a split handle is dragged
 
 export LANGUAGE=en
 for tool in Xvfb xdotool; do
@@ -181,6 +184,31 @@ sed -n 's/^profile: preview \(.*\): \([0-9.]*\) ms.*/\2 \1/p' "$LOG" | sort -rn 
 printf '  frames while browsing: %s slow, worst %s ms\n' "${slow:-?}" "${worst:-?}"
 printf '  memory after        %6.1f MB resident\n' "$(awk -v k="$rss" 'BEGIN { print k / 1024 }')"
 
+# --- Resizing: drag the explorer's split handle over the preview of a source
+# file (the last row), 6 px per motion, 60 motions per second
+LOG=$OUT/resize.log
+launch "$LOG"
+xdotool mousemove 80 102 click 1 key End
+sleep 1.5
+t0=$(awk '/^profile: frame/ { t = $6 } END { print t + 0 }' "$LOG")
+c0=$(cpu_ticks)
+xdotool mousemove 263 500 mousedown 1
+for k in 1 2; do
+    for i in $(seq 1 50); do xdotool mousemove $((263 + i * 6)) 500; sleep 0.016; done
+    for i in $(seq 1 50); do xdotool mousemove $((563 - i * 6)) 500; sleep 0.016; done
+done
+xdotool mouseup 1
+c1=$(cpu_ticks)
+sleep 0.3
+quit
+awk -v t0="$t0" '/^profile: frame / && !/unpainted/ && $6 + 0 > t0 { print $3 }' "$LOG" | sort -n > "$OUT/resize.txt"
+rn=$(wc -l < "$OUT/resize.txt")
+rmean=$(awk '{ s += $1 } END { printf "%.1f", NR ? s / NR : 0 }' "$OUT/resize.txt")
+rworst=$(tail -1 "$OUT/resize.txt")
+rslow=$(awk '$1 > 16.7 { n++ } END { print n + 0 }' "$OUT/resize.txt")
+printf '  resizing            %6s frames (mean %s ms, worst %s ms, %s slow), %s ms CPU\n' \
+    "$rn" "$rmean" "${rworst:-?}" "$rslow" "$(( (c1 - c0) * 1000 / TICK ))"
+
 # --- Budgets
 gt "$startup" "$MAX_STARTUP_MS" && fail "start-up $startup ms > $MAX_STARTUP_MS ms"
 gt "$settle_cpu" "$MAX_SETTLE_CPU_MS" && fail "settling $settle_cpu ms CPU > $MAX_SETTLE_CPU_MS ms"
@@ -189,7 +217,9 @@ gt "$((idle_rss / 1024))" "$MAX_IDLE_RSS_MB" && fail "idle memory $((idle_rss / 
 gt "$idle_fps" "$MAX_IDLE_FPS" && fail "idle frames $idle_fps/s > $MAX_IDLE_FPS/s"
 [ -n "$pmax" ] && gt "$pmax" "$MAX_PREVIEW_MS" && fail "slowest preview $pmax ms > $MAX_PREVIEW_MS ms"
 gt "$((rss / 1024))" "$MAX_BROWSE_RSS_MB" && fail "memory after browsing $((rss / 1024)) MB > $MAX_BROWSE_RSS_MB MB"
-[ "$n" -gt 0 ] || fail "no preview timing in $LOG"
+[ "$n" -gt 0 ] || fail "no preview timing in $OUT/browse.log"
+[ "$rn" -gt 0 ] || fail "no frame while resizing (see $OUT/resize.log)"
+gt "$rmean" "$MAX_RESIZE_FRAME_MS" && fail "mean frame while resizing $rmean ms > $MAX_RESIZE_FRAME_MS ms"
 
 echo "  logs: $OUT"
 [ $status -eq 0 ] && echo "bench-app: OK"

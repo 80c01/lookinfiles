@@ -17,6 +17,7 @@ struct Panels {
     GtkWidget* paned;   /* paned whose handle is being dragged, or NULL */
     gboolean active;    /* a split handle is being dragged */
     gboolean following_main; /* the right pane follows a main pane drag: not a drag of its own */
+    guint dims_tick;    /* tick callback refreshing the size badge at the next frame, or 0 */
     SplitMenu* menu;    /* the bar shown on a resting pointer over a split handle */
 };
 
@@ -216,13 +217,21 @@ static void update_pane_dims(GtkWidget* paned_widget, AppData* app) {
     gtk_widget_set_visible(d->popup, TRUE);
 }
 
-static gboolean pane_dims_idle(gpointer data) {
+/* At the next frame, once the sides have their new sizes. Not an idle: the
+ * text views' background layout, at a higher priority, kept it from running
+ * during the whole drag (the badge showed the sizes of the press) */
+static gboolean pane_dims_tick(GtkWidget* widget, GdkFrameClock* clock, gpointer data) {
+    (void)widget;
+    (void)clock;
     AppData* app = (AppData*)data;
     Panels* d = app->panels;
-    if (d != NULL && d->active && d->paned != NULL) {
-        update_pane_dims(d->paned, app);
+    if (d != NULL) {
+        d->dims_tick = 0;
+        if (d->active && d->paned != NULL) {
+            update_pane_dims(d->paned, app);
+        }
     }
-    return FALSE; /* one-shot */
+    return G_SOURCE_REMOVE;
 }
 
 static void on_paned_pressed(GtkGestureClick* gesture, gint n_press,
@@ -432,6 +441,7 @@ static gboolean on_paned_legacy_event(GtkEventControllerLegacy* ctrl,
         }
         d->active = FALSE;
         d->paned = NULL;
+        d->dims_tick = 0; /* a pending one only clears it again */
         gtk_widget_set_visible(d->popup, FALSE);
         app_emit(app, APP_EVENT_LAYOUT_CHANGED);
     }
@@ -450,7 +460,9 @@ static void on_paned_notify_position(GObject* object, GParamSpec* pspec, gpointe
     if (d->paned == NULL || d->paned == widget) {
         d->paned = widget;
         record_paned_fraction(app, widget, FALSE);
-        g_idle_add(pane_dims_idle, app);
+        if (d->dims_tick == 0) {
+            d->dims_tick = gtk_widget_add_tick_callback(widget, pane_dims_tick, app, NULL);
+        }
         app_emit(app, APP_EVENT_LAYOUT_CHANGED);
     }
 }
@@ -471,6 +483,7 @@ static void on_paned_released(GtkGestureClick* gesture, gint n_press,
     }
     d->active = FALSE;
     d->paned = NULL;
+    d->dims_tick = 0; /* a pending one only clears it again */
     gtk_widget_set_visible(d->popup, FALSE);
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
 }
