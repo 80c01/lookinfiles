@@ -13,6 +13,8 @@ it is used, and show what it is, in all three modes.
 | Help card | `Ctrl+K Ctrl+I`, rest the mouse | `C-h .`, mouse | `K`, mouse |
 | Signature of the call being typed | automatic, `Ctrl+Shift+Space` | in the echo area | automatic in Insert mode |
 | References | `Shift+F12` | `M-?` | `gr` |
+| Implementations (language server) | `Ctrl+Shift+F12` | `M-x lsp-find-implementation` | `gi` |
+| Definition of the type (language server) | command palette | `M-x lsp-find-type-definition` | `gy` |
 | Symbols of the file | `Ctrl+Shift+O` | `M-g i` | `:Symbols` |
 | Symbols of the project | `Ctrl+Alt+O` | `M-g s` | `:WSymbols` |
 | Problems panel (diagnostics) | `Ctrl+Shift+M` | `M-x flymake-show-buffer-diagnostics` | `:Problems` |

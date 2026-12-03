@@ -41,7 +41,7 @@ Emacs, Vim). The modules are described in
 | Layer | Modules |
 |---|---|
 | 1 (foundation) | `code_symbol` (languages, word under the cursor), `code_scan`, `code_scan_c`, `code_scan_tex` (scanners; LaTeX outline), `code_outline_tree` (outline entries, Markdown headings, tree), `code_index` (project files, ranked lookup, workspace symbol search), `code_tags` (ctags), `lsp_protocol`, `lsp_edit` (text edit application, buffer identifier extraction), `lsp_actions` (formatting and code action messages), `code_lint` (built-in JSON/TOML/YAML/XML syntax diagnostics), `fold_ranges` (folding without a server), `lsp_fold` (`foldingRange` messages), `lsp_client`, `lsp_config`, `jump_list` |
-| 3 (feature) | `code_nav` (lookups, jumps, history), `code_intel` (language servers per project), `code_diag` (diagnostics of the files), `code_help` (help cards, signature help, occurrences), `code_refs` (References tab), `code_problems` (Problems tab, diagnostic stepping), `code_outline` (outline of a tab: server, scanner or Markdown, in a worker), `code_symbols` (file symbol picker), `code_workspace_symbols` (project symbol picker), `code_kind_drop` (kind drop-down of both pickers), `code_complete` (autocompletion popover), `code_rename` (multi-file LSP rename), `code_edits` (workspace and text edits applied to the tabs and files), `code_actions` (formatting, code actions popover), `editor_tagbar` (tagbar), `editor_fold` (folds of the editor tabs) |
+| 3 (feature) | `code_nav` (lookups, jumps, history), `code_intel` (language servers per project), `code_diag` (diagnostics of the files), `code_help` (help cards, signature help, occurrences), `code_refs` (References tab), `code_problems` (Problems tab, diagnostic stepping), `code_outline` (outline of a tab: server, scanner or Markdown, in a worker), `code_symbols` (file symbol picker), `code_workspace_symbols` (project symbol picker), `code_kind_drop` (kind drop-down of both pickers), `code_complete` (autocompletion popover), `code_rename` (multi-file LSP rename), `code_edits` (workspace and text edits applied to the tabs and files), `code_actions` (formatting, code actions popover), `code_goto` (implementations, type definition), `editor_tagbar` (tagbar), `editor_fold` (folds of the editor tabs) |
 
 ## Backends
 
@@ -63,7 +63,9 @@ Emacs, Vim). The modules are described in
   `typescript-language-server --stdio`, `bash-language-server start`,
   `texlab` (LaTeX, BibTeX: language ids `latex` and `bibtex`).
   Full-text sync (edits sent after a 600 ms pause), definition,
-  declaration, references, hover, signature help, document symbols,
+  declaration, references, implementations and type definition
+  (`code_goto`: one is jumped to, several implementations go to the
+  References tab; no fallback without a server), hover, signature help, document symbols,
   formatting (document and range), code actions (with the diagnostics of
   the range, `codeAction/resolve` when the server sends edits later,
   `workspace/executeCommand` and the `workspace/applyEdit` it sends back),
@@ -128,6 +130,8 @@ layer 1 module with its unit test, columns converted with
 | Go to definition | `F12`, `Ctrl+Click` | `M-.`, `Ctrl+Click` | `gd`, `Ctrl-]`, `Ctrl+Click` |
 | Go to declaration | `Ctrl+F12` | `C-u M-.` | `gD` |
 | References | `Shift+F12` | `M-?` | `gr` |
+| Implementations (LSP) | `Ctrl+Shift+F12` | `M-x lsp-find-implementation` | `gi`, `:Implementation` |
+| Type definition (LSP) | command palette | `M-x lsp-find-type-definition` | `gy`, `:TypeDefinition` |
 | Back / forward | `Ctrl+Alt+-` / `Ctrl+Shift+-` | `M-,` / `C-M-,` | `Ctrl-O` / `Tab` (across files) |
 | Help | mouse hover, `Ctrl+K Ctrl+I` | `C-h .` | `K` |
 | Signature | automatic, `Ctrl+Shift+Space` | automatic in the echo area | automatic in Insert mode |
@@ -149,6 +153,11 @@ layer 1 module with its unit test, columns converted with
 Notes:
 - `Alt+Left / Right` (panel focus) and `Ctrl+T` (terminal) are window keys:
   they are not used for back / forward.
+- Vim: `gi` goes to the implementations only in code files (as with
+  coc.nvim); elsewhere it keeps Vim's meaning (Insert where it stopped).
+  `gy` beeps outside code files.
+- Emacs: the M-x commands of code (imenu-list, flymake, lsp-*) are run by
+  `editor_mx`.
 - Vim: `gd` / `gD` keep their local meaning (first occurrence in the
   buffer) when the file is not code. `Ctrl-O` / `Tab` walk the engine's
   jump list in the buffer, then continue in the shared history across files.

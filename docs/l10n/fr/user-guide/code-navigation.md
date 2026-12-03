@@ -14,6 +14,8 @@ dans les trois modes.
 | Fiche d’aide | `Ctrl+K Ctrl+I`, laisser la souris dessus | `C-h .`, souris | `K`, souris |
 | Signature de l’appel en cours de frappe | automatique, `Ctrl+Shift+Space` | dans la zone d’écho | automatique en mode Insertion |
 | Références | `Shift+F12` | `M-?` | `gr` |
+| Implémentations (serveur de langage) | `Ctrl+Shift+F12` | `M-x lsp-find-implementation` | `gi` |
+| Définition du type (serveur de langage) | palette de commandes | `M-x lsp-find-type-definition` | `gy` |
 | Symboles du fichier | `Ctrl+Shift+O` | `M-g i` | `:Symbols` |
 | Symboles du projet | `Ctrl+Alt+O` | `M-g s` | `:WSymbols` |
 | Panneau Problèmes (diagnostics) | `Ctrl+Shift+M` | `M-x flymake-show-buffer-diagnostics` | `:Problems` |

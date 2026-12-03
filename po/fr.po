@@ -15746,3 +15746,63 @@ msgstr ""
 msgid ""
 "Fold / unfold everything / start of the next fold / end of the previous one"
 msgstr "Tout replier / tout déplier / début du pli suivant / fin du précédent"
+
+msgid "The language server did not answer"
+msgstr "Le serveur de langage n’a pas répondu"
+
+#, c-format
+msgid "No type definition found for %s"
+msgstr "Aucune définition de type trouvée pour %s"
+
+#, c-format
+msgid "No implementation of %s found"
+msgstr "Aucune implémentation de %s trouvée"
+
+#, c-format
+msgid "%1$s:%2$d cannot be opened in an editor tab"
+msgstr "%1$s:%2$d ne peut pas être ouvert dans un onglet d’édition"
+
+#, c-format
+msgid "Type of %1$s: %2$s:%3$d (%4$s)"
+msgstr "Type de %1$s : %2$s:%3$d (%4$s)"
+
+#, c-format
+msgid "Implementation of %1$s: %2$s:%3$d (%4$s)"
+msgstr "Implémentation de %1$s : %2$s:%3$d (%4$s)"
+
+msgid "No language server gives type definitions for this file"
+msgstr "Aucun serveur de langage ne donne les définitions de type de ce fichier"
+
+msgid "No language server gives implementations for this file"
+msgstr "Aucun serveur de langage ne donne les implémentations de ce fichier"
+
+#, c-format
+msgid "Implementations of %1$s: %2$u in %3$s"
+msgstr "Implémentations de %1$s : %2$u dans %3$s"
+
+#, c-format
+msgid "%1$u implementation of %2$s (References tab)"
+msgid_plural "%1$u implementations of %2$s (References tab)"
+msgstr[0] "%1$u implémentation de %2$s (onglet Références)"
+msgstr[1] "%1$u implémentations de %2$s (onglet Références)"
+
+msgid "Go to Implementations"
+msgstr "Aller aux implémentations"
+
+msgid "Go to Type Definition"
+msgstr "Aller à la définition du type"
+
+msgid "Fold"
+msgstr "Replier"
+
+msgid "Unfold"
+msgstr "Déplier"
+
+msgid "Fold All"
+msgstr "Tout replier"
+
+msgid "Unfold All"
+msgstr "Tout déplier"
+
+msgid "Go to the implementations (several: References tab) / the type definition (LSP)"
+msgstr "Aller aux implémentations (plusieurs : onglet Références) / à la définition du type (LSP)"

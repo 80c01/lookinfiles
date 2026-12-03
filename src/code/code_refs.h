@@ -15,6 +15,11 @@
  * when the tab is not code or the cursor is not on an identifier. */
 gboolean code_refs_find(AppData* app, EditorTab* tab, CodeNavMessageFunc message);
 
+/* List the implementations of name (LspLocation*, byte columns, from a
+ * language server) in the References tab */
+void code_refs_show_implementations(AppData* app, EditorTab* tab, CodeNavMessageFunc message, const gchar* name,
+                                    GPtrArray* locations);
+
 /* The References page, or NULL when it is not open */
 GtkWidget* code_refs_page(AppData* app);
 

@@ -8,6 +8,7 @@
 #include "widgets/color_column.h"
 #include "widgets/diff_gutter.h"
 #include "widgets/filler_lines.h"
+#include "code/code_goto.h"
 #include "code/code_nav.h"
 #include "code/code_help.h"
 #include "code/code_complete.h"
@@ -444,6 +445,10 @@ static gboolean on_ex_command(gpointer data, const gchar* name, gboolean bang, c
         code_actions_format(app, tab, TRUE, editor_mode_message);
         return TRUE;
     }
+    if (strcmp(name, "Implementation") == 0 || strcmp(name, "TypeDefinition") == 0) {
+        code_goto_implementation(app, tab, name[0] == 'T', editor_mode_message);
+        return TRUE;
+    }
     if (strcmp(name, "CodeAction") == 0) {
         code_actions_show(app, tab, editor_mode_message);
         return TRUE;
@@ -534,6 +539,12 @@ static gboolean on_goto_definition(gpointer data, const gchar* word, gboolean de
     EditorTab* tab = data;
     if (!code_nav_is_code(tab)) return FALSE;
     return code_nav_goto_definition(tab->app, tab, declaration, editor_mode_message);
+}
+
+/* gi / gy: the implementations / the type definition in code files */
+static gboolean on_goto_implementation(gpointer data, gboolean type_definition) {
+    return code_nav_is_code(data) &&
+           code_goto_implementation(((EditorTab*)data)->app, data, type_definition, editor_mode_message);
 }
 
 /* K: the help card of the identifier under the cursor */
@@ -1038,6 +1049,7 @@ void vim_activate(EditorTab* tab) {
             .diagnostic_step = on_diagnostic_step,
             .match_pair = on_match_pair,
             .fold = on_fold,
+            .goto_implementation = on_goto_implementation,
         };
         st->vim = vim_engine_new(tab->buffer, &host, tab);
         shared = g_new0(SharedEngine, 1);

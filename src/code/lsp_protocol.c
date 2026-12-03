@@ -230,6 +230,8 @@ gchar* lsp_params_initialize(gint pid, const gchar* root_path) {
                     "\"signatureHelp\":{\"signatureInformation\":{\"documentationFormat\":[\"markdown\",\"plaintext\"],"
                     "\"parameterInformation\":{\"labelOffsetSupport\":true},\"activeParameterSupport\":true}},"
                     "\"definition\":{\"linkSupport\":true},\"declaration\":{\"linkSupport\":true},"
+                    "\"implementation\":{\"linkSupport\":true},\"typeDefinition\":{\"linkSupport\":true},"
+                    "\"documentHighlight\":{},\"selectionRange\":{},"
                     "\"references\":{},"
                     "\"documentSymbol\":{\"hierarchicalDocumentSymbolSupport\":true},"
                     "\"completion\":{\"completionItem\":{\"snippetSupport\":false,"

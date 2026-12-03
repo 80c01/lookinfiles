@@ -583,7 +583,13 @@ void vim_e_exec_simple(VimEngine* e, const VimCmd* cmd) {
                 vim_e_start_recording_dot(e, cmd, NULL);
                 return;
             case 'v': vim_e_reselect_visual(e); return;
+            case 'y':
+                /* gy: the type definition (host) */
+                if (e->host.goto_implementation == NULL || !e->host.goto_implementation(e->hd, TRUE)) vim_e_beep(e);
+                return;
             case 'i': {
+                /* gi: the implementations in a code file (host), else insert where it stopped */
+                if (e->host.goto_implementation != NULL && e->host.goto_implementation(e->hd, FALSE)) return;
                 GtkTextIter m;
                 if (vim_e_get_mark(e, '^', &m)) gtk_text_buffer_place_cursor(e->buf, &m);
                 vim_e_start_insert(e, 'i', count, VIM_MODE_INSERT);

@@ -1867,6 +1867,10 @@ Layers, from bottom to top
   `code_intel_resolve_action()` and `code_intel_execute_command()`; the
   `workspace/applyEdit` a server sends back is applied by `code_intel`
   (`lsp_client_set_request_func()`).
+- `code_goto` — go to the implementations / the type definition
+  (`code_intel_request()`; several implementations listed by
+  `code_refs_show_implementations()`). `editor_mx` — the Emacs M-x
+  commands of code navigation and language servers.
 - `fold_ranges` (layer 1) — folding ranges without a server: braces,
   indentation, Markdown, LaTeX; `lsp_fold` (layer 1) — the
   `textDocument/foldingRange` messages. Unit-tested.

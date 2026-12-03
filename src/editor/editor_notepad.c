@@ -4,6 +4,7 @@
 #include "core/i18n.h"
 #include "theme/icons.h"
 #include "editor/editor.h"
+#include "code/code_goto.h"
 #include "code/code_nav.h"
 #include "code/code_help.h"
 #include "code/code_complete.h"
@@ -766,6 +767,10 @@ gboolean notepad_handle_key(EditorTab* tab, EditorModeState* st,
     }
     if (keyval == GDK_KEY_F12 && !shift && !alt) {
         code_nav_goto_definition(tab->app, tab, ctrl, editor_mode_message);
+        return TRUE;
+    }
+    if (keyval == GDK_KEY_F12 && shift && ctrl && !alt) {
+        code_goto_implementation(tab->app, tab, FALSE, editor_mode_message);
         return TRUE;
     }
     if (ctrl && alt && !shift && (keyval == GDK_KEY_minus || keyval == GDK_KEY_KP_Subtract)) {

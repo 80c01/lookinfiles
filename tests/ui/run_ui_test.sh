@@ -628,6 +628,7 @@ key ctrl+shift+space; sleep 1; shot code_help_signature   # inside answer( )
 key Escape Left
 key shift+F12; sleep 1; shot code_refs_tab            # References tab after Git
 key Return; sleep 0.5;  shot code_refs_opened         # first reference opened
+key ctrl+shift+F12; sleep 0.5; shot code_implementations # Ctrl+Shift+F12: implementations, or why not (no server)
 key ctrl+shift+o; sleep 0.5; shot code_symbols_dialog
 xdotool type --delay 80 "ma"
                         shot code_symbols_filtered

@@ -2,6 +2,7 @@
 #include "chrome/command_palette.h"
 #include "chrome/preferences.h"
 #include "code/code_actions.h"
+#include "code/code_goto.h"
 #include "code/code_help.h"
 #include "code/code_nav.h"
 #include "code/code_problems.h"
@@ -13,6 +14,7 @@
 #include "core/i18n.h"
 #include "debug/debug_session.h"
 #include "editor/editor.h"
+#include "editor/editor_fold.h"
 #include "editor/editor_lines.h"
 #include "editor/editor_modes.h"
 #include "editor/editor_tagbar.h"
@@ -54,6 +56,15 @@ static void c_rename(AppData* a, EditorTab* t) { code_rename_start(a, t, msg); }
 static void c_definition(AppData* a, EditorTab* t) { code_nav_goto_definition(a, t, FALSE, msg); }
 static void c_declaration(AppData* a, EditorTab* t) { code_nav_goto_definition(a, t, TRUE, msg); }
 static void c_references(AppData* a, EditorTab* t) { code_refs_find(a, t, msg); }
+static void c_implementation(AppData* a, EditorTab* t) { code_goto_implementation(a, t, FALSE, msg); }
+static void c_type_definition(AppData* a, EditorTab* t) { code_goto_implementation(a, t, TRUE, msg); }
+static void fold(EditorTab* t, EditorFoldAction action) {
+    if (!editor_fold_run(t, action)) msg(t, _("No fold here"));
+}
+static void c_fold(AppData* a, EditorTab* t) { (void)a; fold(t, EDITOR_FOLD_CLOSE); }
+static void c_unfold(AppData* a, EditorTab* t) { (void)a; fold(t, EDITOR_FOLD_OPEN); }
+static void c_fold_all(AppData* a, EditorTab* t) { (void)a; fold(t, EDITOR_FOLD_CLOSE_EVERYTHING); }
+static void c_unfold_all(AppData* a, EditorTab* t) { (void)a; fold(t, EDITOR_FOLD_OPEN_EVERYTHING); }
 static void c_back(AppData* a, EditorTab* t) { code_nav_back(a, t, msg); }
 static void c_forward(AppData* a, EditorTab* t) { code_nav_forward(a, t, msg); }
 static void c_symbols(AppData* a, EditorTab* t) { code_symbols_show(a, t, msg); }
@@ -109,6 +120,8 @@ static const Command COMMANDS[] = {
     { "definition", N_("Go to Definition"), "F12", TRUE, c_definition },
     { "declaration", N_("Go to Declaration"), "Ctrl+F12", TRUE, c_declaration },
     { "references", N_("Find All References"), "Shift+F12", TRUE, c_references },
+    { "implementation", N_("Go to Implementations"), "Ctrl+Shift+F12", TRUE, c_implementation },
+    { "type-definition", N_("Go to Type Definition"), NULL, TRUE, c_type_definition },
     { "back", N_("Go Back"), "Ctrl+Alt+-", TRUE, c_back },
     { "forward", N_("Go Forward"), "Ctrl+Shift+-", TRUE, c_forward },
     { "symbols", N_("Go to Symbol in File…"), "Ctrl+Shift+O", TRUE, c_symbols },
@@ -119,6 +132,10 @@ static const Command COMMANDS[] = {
     { "help", N_("Show Help Card"), "Ctrl+K Ctrl+I", TRUE, c_help },
     { "signature", N_("Show Signature"), "Ctrl+Shift+Space", TRUE, c_signature },
     { "tagbar", N_("Toggle Tagbar"), "Ctrl+K Ctrl+O", TRUE, c_tagbar },
+    { "fold", N_("Fold"), "Ctrl+Shift+[", TRUE, c_fold },
+    { "unfold", N_("Unfold"), "Ctrl+Shift+]", TRUE, c_unfold },
+    { "fold-all", N_("Fold All"), "Ctrl+K Ctrl+0", TRUE, c_fold_all },
+    { "unfold-all", N_("Unfold All"), "Ctrl+K Ctrl+J", TRUE, c_unfold_all },
     { "comment", N_("Toggle Line Comment"), "Ctrl+/", TRUE, c_comment },
     { "move-up", N_("Move Line Up"), "Alt+Up", TRUE, c_move_up },
     { "move-down", N_("Move Line Down"), "Alt+Down", TRUE, c_move_down },

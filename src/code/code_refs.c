@@ -455,7 +455,8 @@ static void present_page(AppData* app, RefsPage* rp, gboolean any) {
 
 /* Show the references (CodeReference*) of name */
 static void show_references(AppData* app, EditorTab* tab, CodeNavMessageFunc message, const gchar* name,
-                            GPtrArray* refs, const gchar* root, const gchar* source, gboolean truncated) {
+                            GPtrArray* refs, const gchar* root, const gchar* source, gboolean truncated,
+                            gboolean implementations) {
     RefsPage* rp = ensure_page(app, &app->refs_page, _("References"));
     if (rp == NULL) return;
     g_clear_pointer(&rp->origin, g_free);
@@ -476,7 +477,8 @@ static void show_references(AppData* app, EditorTab* tab, CodeNavMessageFunc mes
     } else {
         gchar* in_files = count_markup(ngettext("%u file", "%u files", files), files);
         /* TRANSLATORS: "References to NAME: 12 in 3 files" */
-        sentence = markup_sentence(_("References to %1$s: %2$u in %3$s"), bold, refs->len, in_files);
+        sentence = implementations ? markup_sentence(_("Implementations of %1$s: %2$u in %3$s"), bold, refs->len, in_files)
+                                   : markup_sentence(_("References to %1$s: %2$u in %3$s"), bold, refs->len, in_files);
         g_free(in_files);
         if (truncated) {
             gchar* cut = g_markup_escape_text(_(", list cut"), -1);
@@ -499,9 +501,13 @@ static void show_references(AppData* app, EditorTab* tab, CodeNavMessageFunc mes
     g_free(markup);
     present_page(app, rp, refs->len > 0);
     if (message != NULL && tab != NULL && g_list_find(app->editors, tab) != NULL) {
-        gchar* msg = g_strdup_printf(ngettext("%1$u reference to %2$s (References tab)",
-                                                "%1$u references to %2$s (References tab)", refs->len),
-                                       refs->len, name);
+        gchar* msg = implementations
+                         ? g_strdup_printf(ngettext("%1$u implementation of %2$s (References tab)",
+                                                    "%1$u implementations of %2$s (References tab)", refs->len),
+                                           refs->len, name)
+                         : g_strdup_printf(ngettext("%1$u reference to %2$s (References tab)",
+                                                    "%1$u references to %2$s (References tab)", refs->len),
+                                           refs->len, name);
         message(tab, msg);
         g_free(msg);
     }
@@ -687,7 +693,7 @@ static void refs_done(GObject* source, GAsyncResult* res, gpointer data) {
     RefsLookup* rl = g_task_get_task_data(G_TASK(res));
     if (rl->serial != refs_serial || g_task_had_error(G_TASK(res))) return;
     show_references(rl->app, rl->tab, rl->message, rl->name, rl->refs, rl->root, _("whole words in the project"),
-                    rl->truncated);
+                    rl->truncated, FALSE);
 }
 
 static gchar* buffer_text(GtkTextBuffer* b) {
@@ -746,20 +752,9 @@ static gint compare_refs(gconstpointer a, gconstpointer b, gpointer origin) {
     return x->line != y->line ? x->line - y->line : x->column - y->column;
 }
 
-static void on_server_refs(AppData* app, EditorTab* tab, GPtrArray* locations, gpointer data) {
-    ServerRefs* sr = data;
-    if (sr->serial != refs_serial) {
-        g_free(sr->name);
-        g_free(sr);
-        return;
-    }
-    if (locations == NULL) {
-        /* The server could not answer: the index searches */
-        start_index_lookup(app, tab, sr->name, sr->message);
-        g_free(sr->name);
-        g_free(sr);
-        return;
-    }
+/* The rows of server locations (LspLocation*, byte columns), this file
+ * first, then by path and line */
+static GPtrArray* refs_of_locations(AppData* app, EditorTab* tab, GPtrArray* locations) {
     GPtrArray* refs = g_ptr_array_new_with_free_func((GDestroyNotify)code_reference_free);
     GHashTable* file_lines = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_strfreev);
     for (guint i = 0; i < locations->len; i++) {
@@ -794,15 +789,47 @@ static void on_server_refs(AppData* app, EditorTab* tab, GPtrArray* locations, g
     gchar* origin = g_canonicalize_filename(tab->path, NULL);
     /* Same order as the index: this file first, then by path and line */
     g_ptr_array_sort_with_data(refs, compare_refs, origin);
+    g_free(origin);
+    return refs;
+}
+
+/* Show server locations as references (implementations: FALSE) */
+static void show_locations(AppData* app, EditorTab* tab, CodeNavMessageFunc message, const gchar* name,
+                           GPtrArray* locations, gboolean implementations) {
+    GPtrArray* refs = refs_of_locations(app, tab, locations);
+    gchar* origin = g_canonicalize_filename(tab->path, NULL);
     gchar* root = code_index_project_root(origin);
     gchar* server = code_intel_server_label(app, tab);
-    show_references(app, tab, sr->message, sr->name, refs, root, server != NULL ? server : _("language server"), FALSE);
+    show_references(app, tab, message, name, refs, root, server != NULL ? server : _("language server"), FALSE,
+                    implementations);
     g_free(server);
     g_free(root);
     g_free(origin);
     g_ptr_array_unref(refs);
+}
+
+static void on_server_refs(AppData* app, EditorTab* tab, GPtrArray* locations, gpointer data) {
+    ServerRefs* sr = data;
+    if (sr->serial != refs_serial) {
+        g_free(sr->name);
+        g_free(sr);
+        return;
+    }
+    if (locations == NULL) {
+        /* The server could not answer: the index searches */
+        start_index_lookup(app, tab, sr->name, sr->message);
+    } else {
+        show_locations(app, tab, sr->message, sr->name, locations, FALSE);
+    }
     g_free(sr->name);
     g_free(sr);
+}
+
+void code_refs_show_implementations(AppData* app, EditorTab* tab, CodeNavMessageFunc message, const gchar* name,
+                                    GPtrArray* locations) {
+    if (app == NULL || tab == NULL || tab->path == NULL || locations == NULL || name == NULL) return;
+    refs_serial++; /* a references lookup still running is dropped */
+    show_locations(app, tab, message, name, locations, TRUE);
 }
 
 gboolean code_refs_find(AppData* app, EditorTab* tab, CodeNavMessageFunc message) {

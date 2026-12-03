@@ -73,6 +73,10 @@ typedef struct {
     /* %: the pair the host knows at *pos (LaTeX \begin / \end): TRUE when
      * it moved *pos there; FALSE: Vim's brackets */
     gboolean (*match_pair)(gpointer data, GtkTextIter* pos);
+    /* gi / gy (type_definition): the implementations / the type definition
+     * of the word under the cursor. TRUE when the host looks it up (code
+     * files); FALSE: gi inserts where Insert mode stopped, gy beeps. */
+    gboolean (*goto_implementation)(gpointer data, gboolean type_definition);
     /* The fold commands za zc zo zA zC zO zM zR zj zk (command: the key
      * after z). TRUE when the host ran it; FALSE: no fold there. */
     gboolean (*fold)(gpointer data, gunichar command);
