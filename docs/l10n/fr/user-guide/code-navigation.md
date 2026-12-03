@@ -27,6 +27,7 @@ dans les trois modes.
 | Barre de symboles (à côté du texte) | `Ctrl+K Ctrl+O` | `M-x imenu-list` | `:TagbarToggle` |
 | Replier / déplier le bloc du curseur, basculer | `Ctrl+Shift+[` / `Ctrl+Shift+]`, `Ctrl+K Ctrl+L` | `C-c @ C-h` / `C-c @ C-s`, `C-c @ C-c` | `zc` / `zo`, `za` |
 | Tout replier / tout déplier | `Ctrl+K Ctrl+0` / `Ctrl+K Ctrl+J` | `C-c @ C-M-h` / `C-c @ C-M-s` | `zM` / `zR` |
+| Étendre / réduire la sélection | `Shift+Alt+Right` / `Shift+Alt+Left` | `C-=` / `C--` | `an` / `in` (Visuel) |
 
 - Redemander la définition sur une définition passe au candidat suivant ;
   la ligne de message dit lequel est affiché et combien il y en a.
@@ -74,6 +75,12 @@ saute un bloc replié ; sauter dedans (une recherche, une définition) ou le
 modifier le déplie. En mode Vim, `zC` / `zO` / `zA` agissent sur tous les
 niveaux au curseur et `zj` / `zk` vont au pli suivant / précédent ; dans
 Notepad, `Ctrl+K Ctrl+[` / `Ctrl+K Ctrl+]`.
+
+**Étendre la sélection** l'agrandit au bloc suivant qui l'entoure : avec un
+serveur de langage, selon la syntaxe (un argument, l'appel, l'instruction,
+la fonction...) ; sans serveur, le mot, l'intérieur puis la totalité d'une
+chaîne ou d'une paire de parenthèses, la ligne, tout le texte. Réduire la
+sélection repasse par les mêmes étapes.
 
 Dans un fichier Markdown, la liste des symboles et la barre de symboles
 affichent les titres. Dans un fichier LaTeX, elles affichent les parties,

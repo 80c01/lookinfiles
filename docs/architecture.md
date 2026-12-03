@@ -1871,8 +1871,11 @@ Layers, from bottom to top
   (`lsp_client_set_request_func()`).
 - `code_goto` — go to the implementations / the type definition
   (`code_intel_request()`; several implementations listed by
-  `code_refs_show_implementations()`). `editor_mx` — the Emacs M-x
-  commands of code navigation and language servers.
+  `code_refs_show_implementations()`). `editor_mx` — the commands of code
+  navigation and language servers typed by name (Emacs M-x, Vim Ex).
+  `editor_expand` — expand / shrink the selection (server
+  `selectionRange` parsed by `lsp_selection`, else `selection_ranges`,
+  both layer 1), with a per-view history to shrink back.
 - `fold_ranges` (layer 1) — folding ranges without a server: braces,
   indentation, Markdown, LaTeX; `lsp_fold` (layer 1) — the
   `textDocument/foldingRange` messages. Unit-tested.

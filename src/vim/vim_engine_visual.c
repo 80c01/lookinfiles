@@ -233,7 +233,32 @@ static void record_visual_dot(VimEngine* e, const VimCmd* cmd, const VimRange* r
     }
 }
 
+gboolean vim_engine_visual_range(VimEngine* e, GtkTextIter* start, GtkTextIter* end) {
+    if (e == NULL || !vim_e_is_visual(e->mode) || e->vis_anchor == NULL) return FALSE;
+    vim_e_visual_bounds(e, start, end);
+    return TRUE;
+}
+
+void vim_engine_select(VimEngine* e, const GtkTextIter* start, const GtkTextIter* end) {
+    if (e == NULL || gtk_text_iter_compare(start, end) >= 0) return;
+    GtkTextIter s = *start, t = *end;
+    gtk_text_iter_backward_char(&t); /* Visual mode includes the cursor */
+    if (!vim_e_is_visual(e->mode)) vim_e_enter_visual(e, VIM_MODE_VISUAL);
+    else if (e->mode != VIM_MODE_VISUAL) vim_e_set_mode(e, VIM_MODE_VISUAL);
+    gtk_text_buffer_move_mark(e->buf, e->vis_anchor, &s);
+    gtk_text_buffer_place_cursor(e->buf, &t);
+    vim_e_update_visual(e);
+    vim_e_remember_column(e);
+}
+
 static void visual_text_object(VimEngine* e, const VimCmd* cmd) {
+    if (cmd->key[1] == 'n') {
+        /* an / in: the syntax node around the selection, or back (host) */
+        if (e->host.select_node == NULL || !e->host.select_node(e->hd, cmd->key[0] == 'a', vim_cmd_count1(cmd))) {
+            vim_e_beep(e);
+        }
+        return;
+    }
     GtkTextIter a, c, s, t;
     visual_anchor(e, &a);
     vim_e_cursor(e, &c);

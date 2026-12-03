@@ -40,8 +40,8 @@ Emacs, Vim). The modules are described in
 
 | Layer | Modules |
 |---|---|
-| 1 (foundation) | `code_symbol` (languages, word under the cursor), `code_scan`, `code_scan_c`, `code_scan_tex` (scanners; LaTeX outline), `code_outline_tree` (outline entries, Markdown headings, tree), `code_index` (project files, ranked lookup, workspace symbol search), `code_tags` (ctags), `lsp_protocol`, `lsp_edit` (text edit application, buffer identifier extraction), `lsp_actions` (formatting and code action messages), `code_lint` (built-in JSON/TOML/YAML/XML syntax diagnostics), `fold_ranges` (folding without a server), `lsp_fold` (`foldingRange` messages), `lsp_highlight` (`documentHighlight` answers), `lsp_client`, `lsp_config`, `jump_list` |
-| 3 (feature) | `code_nav` (lookups, jumps, history), `code_intel` (language servers per project), `code_diag` (diagnostics of the files), `code_help` (help cards, signature help), `code_highlight` (occurrences of the identifier at the cursor), `code_refs` (References tab), `code_problems` (Problems tab, diagnostic stepping), `code_outline` (outline of a tab: server, scanner or Markdown, in a worker), `code_symbols` (file symbol picker), `code_workspace_symbols` (project symbol picker), `code_kind_drop` (kind drop-down of both pickers), `code_complete` (autocompletion popover), `code_rename` (multi-file LSP rename), `code_edits` (workspace and text edits applied to the tabs and files), `code_actions` (formatting, code actions popover), `code_goto` (implementations, type definition), `editor_tagbar` (tagbar), `editor_fold` (folds of the editor tabs) |
+| 1 (foundation) | `code_symbol` (languages, word under the cursor), `code_scan`, `code_scan_c`, `code_scan_tex` (scanners; LaTeX outline), `code_outline_tree` (outline entries, Markdown headings, tree), `code_index` (project files, ranked lookup, workspace symbol search), `code_tags` (ctags), `lsp_protocol`, `lsp_edit` (text edit application, buffer identifier extraction), `lsp_actions` (formatting and code action messages), `code_lint` (built-in JSON/TOML/YAML/XML syntax diagnostics), `fold_ranges` (folding without a server), `lsp_fold` (`foldingRange` messages), `lsp_highlight` (`documentHighlight` answers), `lsp_selection` (`selectionRange` messages), `selection_ranges` (expand selection without a server), `lsp_client`, `lsp_config`, `jump_list` |
+| 3 (feature) | `code_nav` (lookups, jumps, history), `code_intel` (language servers per project), `code_diag` (diagnostics of the files), `code_help` (help cards, signature help), `code_highlight` (occurrences of the identifier at the cursor), `code_refs` (References tab), `code_problems` (Problems tab, diagnostic stepping), `code_outline` (outline of a tab: server, scanner or Markdown, in a worker), `code_symbols` (file symbol picker), `code_workspace_symbols` (project symbol picker), `code_kind_drop` (kind drop-down of both pickers), `code_complete` (autocompletion popover), `code_rename` (multi-file LSP rename), `code_edits` (workspace and text edits applied to the tabs and files), `code_actions` (formatting, code actions popover), `code_goto` (implementations, type definition), `editor_expand` (expand / shrink selection), `editor_mx` (code commands typed by name), `editor_tagbar` (tagbar), `editor_fold` (folds of the editor tabs) |
 
 ## Backends
 
@@ -120,6 +120,21 @@ A ready server giving `documentHighlightProvider` says which ones
 An edit clears them; they come back when the cursor stops again. Nothing is
 marked with a selection or in files over 2 MB.
 
+## Expanding the selection
+
+`editor_expand` grows the selection to the next range around it and keeps
+the selections grown from, per view, to shrink back; an edit, or a
+selection it did not set, starts afresh. The ranges are asked once, around
+the start of the selection: from a ready server giving
+`selectionRangeProvider` (`textDocument/selectionRange`, parsed by
+`lsp_selection`; keys typed before it answers are counted), else from
+`selection_ranges` (layer 1: word, string inside and whole, each enclosing
+bracket pair inside and whole, the line without its indentation, the whole
+text; strings end with their line). The Ctrl / Alt keys are claimed before
+the window's (zoom, layout history) in Notepad and Emacs tabs; Org tabs keep
+`Alt+Shift+Arrows`. Vim's `an` / `in` go through `VimHost.select_node`, the
+host selecting with `vim_engine_select()`.
+
 ## Adding a request
 
 A new LSP request does not grow `code_intel.c`: it goes in its own module
@@ -157,6 +172,7 @@ layer 1 module with its unit test, columns converted with
 | Fold / unfold / toggle | `Ctrl+Shift+[` / `Ctrl+Shift+]` / `Ctrl+K Ctrl+L` | `C-c @ C-h` / `C-c @ C-s` / `C-c @ C-c` | `zc` / `zo` / `za` |
 | Every level at the cursor | `Ctrl+K Ctrl+[` / `Ctrl+K Ctrl+]` | — | `zC` / `zO` / `zA` |
 | Fold / unfold everything | `Ctrl+K Ctrl+0` / `Ctrl+K Ctrl+J` | `C-c @ C-M-h` / `C-c @ C-M-s` | `zM` / `zR` |
+| Expand / shrink the selection (the next syntax node: language server, else word, string, brackets, line, whole text) | `Shift+Alt+Right` / `Shift+Alt+Left` | `C-=` / `C--` | `an` / `in` (Visual mode; `van` from Normal) |
 | Next / previous fold | — | — | `zj` / `zk` |
 | By name | — | — | `:tag {name}` |
 
@@ -166,8 +182,11 @@ Notes:
 - Vim: `gi` goes to the implementations only in code files (as with
   coc.nvim); elsewhere it keeps Vim's meaning (Insert where it stopped).
   `gy` beeps outside code files.
-- Emacs: the M-x commands of code (imenu-list, flymake, lsp-*) are run by
+- Emacs and Vim: the commands of code typed by name (M-x imenu-list,
+  flymake, lsp-*; `:Symbols`, `:References`, `:Format`...) are run by
   `editor_mx`.
+- Emacs: `C-=` / `C--` expand / shrink the selection in editor tabs (the
+  window's zoom keeps them elsewhere).
 - Vim: `gd` / `gD` keep their local meaning (first occurrence in the
   buffer) when the file is not code. `Ctrl-O` / `Tab` walk the engine's
   jump list in the buffer, then continue in the shared history across files.

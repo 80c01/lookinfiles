@@ -486,6 +486,7 @@ Dart, Haskell, Elixir, Erlang, Julia, R and Tcl.
 | Fold / unfold the block at the cursor, or toggle it (language server ranges, else braces, indentation, Markdown and LaTeX sections; the arrows of the gutter show the folds, a click toggles one) | `Ctrl+Shift+[` / `Ctrl+Shift+]`, `Ctrl+K Ctrl+L` | `C-c @ C-h` / `C-c @ C-s`, `C-c @ C-c` | `zc` / `zo`, `za` |
 | Fold / unfold every level at the cursor | `Ctrl+K Ctrl+[` / `Ctrl+K Ctrl+]` | — | `zC` / `zO`, `zA` |
 | Fold / unfold everything | `Ctrl+K Ctrl+0` / `Ctrl+K Ctrl+J` | `C-c @ C-M-h` / `C-c @ C-M-s` | `zM` / `zR` |
+| Expand / shrink the selection (the next syntax node: language server, else word, string, brackets, line, whole text) | `Shift+Alt+Right` / `Shift+Alt+Left` | `C-=` / `C--` | `an` / `in` (Visual mode; `van` from Normal) |
 | Start of the next fold / end of the previous one | — | — | `zj` / `zk` |
 
 Repeated on a definition, the lookup goes to the next candidate (other
@@ -611,7 +612,7 @@ GNU Emacs mode line and minibuffer (echo area).
 | Undo and redo | `C-/`, `C-_`, `C-x u` / `C-Shift-_`, `M-_` |
 | Save | `C-x C-s`, write file (Save As) `C-x C-w` |
 | Windows (split view) | `C-x 2` / `C-x 3` the file in a second window below / to the right (its own point; text and undo shared), `C-x 0` delete this window, `C-x 1` delete the other windows of the file (the changes stay in the window kept) |
-| Code | `M-.` definition (`C-u M-.` declaration), `M-,` back, `C-M-,` forward, `M-?` references, `M-g i` symbols, `M-x imenu-list` tagbar, `C-c @ C-h` / `C-c @ C-s` / `C-c @ C-c` / `C-c @ C-M-h` / `C-c @ C-M-s` fold, unfold, toggle, fold all, unfold all, `C-h .` help, `M-x lsp-format-buffer` / `lsp-format-region` format, `M-x lsp-execute-code-action` code actions, `M-x lsp-find-implementation` / `lsp-find-type-definition`; signatures in the echo area |
+| Code | `M-.` definition (`C-u M-.` declaration), `M-,` back, `C-M-,` forward, `M-?` references, `M-g i` symbols, `M-x imenu-list` tagbar, `C-c @ C-h` / `C-c @ C-s` / `C-c @ C-c` / `C-c @ C-M-h` / `C-c @ C-M-s` fold, unfold, toggle, fold all, unfold all, `C-h .` help, `M-x lsp-format-buffer` / `lsp-format-region` format, `M-x lsp-execute-code-action` code actions, `M-x lsp-find-implementation` / `lsp-find-type-definition`, `C-=` / `C--` expand / shrink the selection; signatures in the echo area |
 | Commands | `M-x` (`goto-line`, `query-replace`, `fill-paragraph`, `save-buffer`, `write-file`, `revert-buffer`, `auto-revert-mode`, `undo`, `redo`, `display-line-numbers-mode`, `visual-line-mode` / `toggle-truncate-lines` (wrap long lines), `org-mode`, `text-mode`, `dunnet`, mode switches) |
 | Minibuffer | `Tab` completes (`M-x` command names, Org tags, `*Heading` links) and lists the candidates; `C-g` / `Esc` quits |
 
@@ -640,7 +641,7 @@ listed over the statusline, Vim's wildmenu) and `Ctrl+R` register insert.
 | Marks and jumps | `m{a-z}`, `` `a `` / `'a`, ``` `` ``` / `''`, `` `[ `` `` `] `` `` `< `` `` `. ``, `Ctrl+O` / `Tab` jump list, `:marks`, `:jumps` |
 | Macros | `qa` … `q` record, `@a` run (with a count; stops at the first failure), `@@` again, `@:` repeat the last Ex command |
 | Search | `/` `?` (Vim regex: `\<` `\>` `\(` `\)` `\\|` `\{n,m}` `\zs` `\ze` `\v` `\c`), incremental with all matches highlighted and a `[n/total]` count, `n` `N`, `*` `#` `g*` `g#`, `gd` (first occurrence, when the file is not code); `:noh` |
-| Code | `gd` / `Ctrl+]` definition, `gD` declaration, `:tag[!] name`, `K` help, `gr` / `:References`, `gi` / `:Implementation` implementations (code files), `gy` / `:TypeDefinition` type, `:Symbols`, `:TagbarToggle`, `:Format`, `:CodeAction`; `Ctrl+O` / `Tab` continue across files; folds `zc` `zo` `za`, `zC` `zO` `zA` (every level), `zM` `zR` (everything), `zj` `zk` |
+| Code | `gd` / `Ctrl+]` definition, `gD` declaration, `:tag[!] name`, `K` help, `gr` / `:References`, `gi` / `:Implementation` implementations (code files), `gy` / `:TypeDefinition` type, Visual `an` / `in` expand / shrink the selection, `:Symbols`, `:TagbarToggle`, `:Format`, `:CodeAction`; `Ctrl+O` / `Tab` continue across files; folds `zc` `zo` `za`, `zC` `zO` `zA` (every level), `zM` `zR` (everything), `zj` `zk` |
 | Ex commands | Ranges `%` `.` `$` `N` `'a` `'<,'>` `/pat/` `?pat?` `+N` `-N` `;`; `:s/pat/rep/[gine]` (`&` `\1` `\u` `\U` `\r` `~`), `:&` `:&&` `&` `g&`, `:g/pat/cmd` `:v`, `:d [x] [N]`, `:y`, `:pu`, `:r[!]`, `:m`, `:t` / `:co`, `:j[!]`, `:>` `:<`, `:normal`, `:sort [n i u] [!]`, `:retab`, `:center` / `:right` / `:left [width]`, `:k`, `:reg`, `:[N]` |
 | Options | `:set` `ignorecase` `smartcase` `hlsearch` `incsearch` `wrapscan` `expandtab` `autoindent` `autoread` `fixendofline` / `fixeol` `shiftwidth` `tabstop` `softtabstop` (default `-1`: same as `shiftwidth`) `textwidth` `clipboard`, `number`, `wrap` (`no` / `inv` / `!` / `?` / `+=`), `colorcolumn` / `cc` (one column: `:set cc=81`, `:set cc=` hides the line; this tab only, the Preferences set every tab) |
 | Scroll | `zz` `zt` `zb` (`z.` `z<CR>` `z-`), `Ctrl+E` / `Ctrl+Y` lines, `Ctrl+D` / `Ctrl+U` half pages, `Ctrl+F` / `Ctrl+B` pages |

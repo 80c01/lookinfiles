@@ -296,6 +296,8 @@ lsp_edit:lsp_protocol,code_symbol
 lsp_actions:lsp_protocol,json_view
 lsp_fold:lsp_protocol,fold_ranges,json_view
 lsp_highlight:json_view
+lsp_selection:lsp_protocol,json_view
+selection_ranges:code_symbol
 fold_ranges:code_symbol
 dap_protocol:lsp_protocol,json_view
 dap_client:dap_protocol,lsp_protocol
@@ -388,7 +390,7 @@ done
 # editor_modes_private.h is internal to the editor mode files
 for f in $(grep -lE '#include "([a-z]+/)?editor_modes_private.h"' $SRC_CH); do
     case "$(basename "$f")" in
-        editor_modes.c|editor_notepad.c|editor_emacs.c|editor_block_cursor.c|editor_vim.c|editor_org.c|editor_latex.c|editor_fold.c) ;;
+        editor_modes.c|editor_notepad.c|editor_emacs.c|editor_block_cursor.c|editor_vim.c|editor_org.c|editor_latex.c|editor_fold.c|editor_expand.c) ;;
         *) echo "layering: $f includes editor_modes_private.h (internal to editor mode files)"; status=1 ;;
     esac
 done

@@ -73,6 +73,10 @@ typedef struct {
     /* %: the pair the host knows at *pos (LaTeX \begin / \end): TRUE when
      * it moved *pos there; FALSE: Vim's brackets */
     gboolean (*match_pair)(gpointer data, GtkTextIter* pos);
+    /* Visual an / in (grow: an): the selection grown to the next syntax node
+     * around it, or shrunk back, count times; the host sets it now or later
+     * (vim_engine_select()). FALSE: nothing to do (beep). */
+    gboolean (*select_node)(gpointer data, gboolean grow, gint count);
     /* gi / gy (type_definition): the implementations / the type definition
      * of the word under the cursor. TRUE when the host looks it up (code
      * files); FALSE: gi inserts where Insert mode stopped, gy beeps. */
@@ -122,6 +126,11 @@ gchar* vim_engine_pending_keys(VimEngine* engine);
 gunichar vim_engine_recording(VimEngine* engine);
 /* The cursor (in Visual mode, the moving end of the selection) */
 void vim_engine_get_cursor(VimEngine* engine, GtkTextIter* iter);
+
+/* The Visual selection, end excluded; FALSE outside Visual mode */
+gboolean vim_engine_visual_range(VimEngine* engine, GtkTextIter* start, GtkTextIter* end);
+/* Select [start, end) in charwise Visual mode, the cursor at its end */
+void vim_engine_select(VimEngine* engine, const GtkTextIter* start, const GtkTextIter* end);
 
 /* Drop the keys of a command being typed (count, operator, g, z...), keep
  * the mode; TRUE if there were some */

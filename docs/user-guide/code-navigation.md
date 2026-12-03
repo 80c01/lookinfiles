@@ -26,6 +26,7 @@ it is used, and show what it is, in all three modes.
 | Tagbar (symbols beside the text) | `Ctrl+K Ctrl+O` | `M-x imenu-list` | `:TagbarToggle` |
 | Fold / unfold the block at the cursor, toggle it | `Ctrl+Shift+[` / `Ctrl+Shift+]`, `Ctrl+K Ctrl+L` | `C-c @ C-h` / `C-c @ C-s`, `C-c @ C-c` | `zc` / `zo`, `za` |
 | Fold / unfold everything | `Ctrl+K Ctrl+0` / `Ctrl+K Ctrl+J` | `C-c @ C-M-h` / `C-c @ C-M-s` | `zM` / `zR` |
+| Expand / shrink the selection | `Shift+Alt+Right` / `Shift+Alt+Left` | `C-=` / `C--` | `an` / `in` (Visual) |
 
 - Pressing "definition" again on a definition goes to the next candidate;
   the message line says which one is shown and how many there are.
@@ -69,6 +70,12 @@ line by line steps over a folded block; jumping into one (a search, a
 definition) or editing it opens it. In Vim mode, `zC` / `zO` / `zA` act on
 every level at the cursor and `zj` / `zk` go to the next / previous fold;
 in Notepad, `Ctrl+K Ctrl+[` / `Ctrl+K Ctrl+]`.
+
+**Expanding the selection** grows it to the next block around it: with a
+language server, its syntax (an argument, the call, the statement, the
+function...); without one, the word, the inside and then the whole of a
+string or a pair of brackets, the line, the whole text. Shrinking goes back
+through the same steps.
 
 In a Markdown file, the symbol list and the tagbar show the headings. In a
 LaTeX file they show the parts, chapters, sections... and beamer frames,

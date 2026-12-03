@@ -15806,3 +15806,18 @@ msgstr "Tout déplier"
 
 msgid "Go to the implementations (several: References tab) / the type definition (LSP)"
 msgstr "Aller aux implémentations (plusieurs : onglet Références) / à la définition du type (LSP)"
+
+msgid "No larger selection"
+msgstr "Pas de sélection plus grande"
+
+msgid "No smaller selection"
+msgstr "Pas de sélection plus petite"
+
+msgid "Expand Selection"
+msgstr "Étendre la sélection"
+
+msgid "Shrink Selection"
+msgstr "Réduire la sélection"
+
+msgid "Expand / shrink the selection to the next syntax node (language server, else word, string, brackets, line, text)"
+msgstr "Étendre / réduire la sélection au nœud de syntaxe suivant (serveur de langage, sinon mot, chaîne, parenthèses, ligne, texte)"

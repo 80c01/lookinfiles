@@ -14,10 +14,8 @@
 #include "code/code_complete.h"
 #include "code/code_refs.h"
 #include "code/code_problems.h"
-#include "code/code_symbols.h"
-#include "code/code_workspace_symbols.h"
-#include "code/code_actions.h"
-#include "code/code_rename.h"
+#include "editor/editor_expand.h"
+#include "editor/editor_mx.h"
 #include "editor/editor_fold.h"
 #include "editor/editor_tagbar.h"
 #include "editor/editor_watch.h"
@@ -417,42 +415,7 @@ static gboolean on_ex_command(gpointer data, const gchar* name, gboolean bang, c
     EditorTab* tab = data;
     AppData* app = tab->app;
     if (strcmp(name, "set") == 0) return set_view_option(tab, args);
-    if (strcmp(name, "Symbols") == 0) {
-        code_symbols_show(app, tab, editor_mode_message);
-        return TRUE;
-    }
-    if (strcmp(name, "WSymbols") == 0) {
-        code_workspace_symbols_show(app, tab, editor_mode_message);
-        return TRUE;
-    }
-    if (strcmp(name, "TagbarToggle") == 0) {
-        editor_tagbar_toggle(app, tab, editor_mode_message);
-        return TRUE;
-    }
-    if (strcmp(name, "References") == 0) {
-        code_refs_find(app, tab, editor_mode_message);
-        return TRUE;
-    }
-    if (strcmp(name, "Problems") == 0) {
-        code_problems_show(app, tab);
-        return TRUE;
-    }
-    if (strcmp(name, "Rename") == 0) {
-        code_rename_start(app, tab, editor_mode_message);
-        return TRUE;
-    }
-    if (strcmp(name, "Format") == 0) {
-        code_actions_format(app, tab, TRUE, editor_mode_message);
-        return TRUE;
-    }
-    if (strcmp(name, "Implementation") == 0 || strcmp(name, "TypeDefinition") == 0) {
-        code_goto_implementation(app, tab, name[0] == 'T', editor_mode_message);
-        return TRUE;
-    }
-    if (strcmp(name, "CodeAction") == 0) {
-        code_actions_show(app, tab, editor_mode_message);
-        return TRUE;
-    }
+    if (editor_mx_run_ex(tab, name)) return TRUE; /* :Symbols, :References, :Format... */
     if (strcmp(name, "Env") == 0) return editor_latex_env_command(tab, args, error);
     if (strcmp(name, "tag") == 0) {
         /* :tag {name}: its definition; :tag! {name}: its declaration */
@@ -539,6 +502,11 @@ static gboolean on_goto_definition(gpointer data, const gchar* word, gboolean de
     EditorTab* tab = data;
     if (!code_nav_is_code(tab)) return FALSE;
     return code_nav_goto_definition(tab->app, tab, declaration, editor_mode_message);
+}
+
+/* Visual an / in: expand / shrink the selection */
+static gboolean on_select_node(gpointer data, gboolean grow, gint count) {
+    return editor_expand_run(data, grow, count);
 }
 
 /* gi / gy: the implementations / the type definition in code files */
@@ -1050,6 +1018,7 @@ void vim_activate(EditorTab* tab) {
             .match_pair = on_match_pair,
             .fold = on_fold,
             .goto_implementation = on_goto_implementation,
+            .select_node = on_select_node,
         };
         st->vim = vim_engine_new(tab->buffer, &host, tab);
         shared = g_new0(SharedEngine, 1);

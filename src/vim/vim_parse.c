@@ -82,7 +82,7 @@ static gsize parse_textobj(const gunichar* keys, gsize pos, gsize n, VimCmd* out
         return 0;
     }
     gunichar o = keys[pos + 1];
-    if (!in_set(o, "wWsp()b[]{}B<>\"'`t")) return 0;
+    if (!in_set(o, "wWsp()b[]{}B<>\"'`tn")) return 0; /* n: syntax node (host) */
     out->key[0] = k;
     out->key[1] = o;
     *status = VIM_PARSE_DONE;

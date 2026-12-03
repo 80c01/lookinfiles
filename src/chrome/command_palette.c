@@ -14,6 +14,7 @@
 #include "core/i18n.h"
 #include "debug/debug_session.h"
 #include "editor/editor.h"
+#include "editor/editor_expand.h"
 #include "editor/editor_fold.h"
 #include "editor/editor_lines.h"
 #include "editor/editor_modes.h"
@@ -56,6 +57,14 @@ static void c_rename(AppData* a, EditorTab* t) { code_rename_start(a, t, msg); }
 static void c_definition(AppData* a, EditorTab* t) { code_nav_goto_definition(a, t, FALSE, msg); }
 static void c_declaration(AppData* a, EditorTab* t) { code_nav_goto_definition(a, t, TRUE, msg); }
 static void c_references(AppData* a, EditorTab* t) { code_refs_find(a, t, msg); }
+static void c_expand(AppData* a, EditorTab* t) {
+    (void)a;
+    if (!editor_expand_run(t, TRUE, 1)) msg(t, _("No larger selection"));
+}
+static void c_shrink(AppData* a, EditorTab* t) {
+    (void)a;
+    if (!editor_expand_run(t, FALSE, 1)) msg(t, _("No smaller selection"));
+}
 static void c_implementation(AppData* a, EditorTab* t) { code_goto_implementation(a, t, FALSE, msg); }
 static void c_type_definition(AppData* a, EditorTab* t) { code_goto_implementation(a, t, TRUE, msg); }
 static void fold(EditorTab* t, EditorFoldAction action) {
@@ -132,6 +141,8 @@ static const Command COMMANDS[] = {
     { "help", N_("Show Help Card"), "Ctrl+K Ctrl+I", TRUE, c_help },
     { "signature", N_("Show Signature"), "Ctrl+Shift+Space", TRUE, c_signature },
     { "tagbar", N_("Toggle Tagbar"), "Ctrl+K Ctrl+O", TRUE, c_tagbar },
+    { "expand-selection", N_("Expand Selection"), "Shift+Alt+Right", TRUE, c_expand },
+    { "shrink-selection", N_("Shrink Selection"), "Shift+Alt+Left", TRUE, c_shrink },
     { "fold", N_("Fold"), "Ctrl+Shift+[", TRUE, c_fold },
     { "unfold", N_("Unfold"), "Ctrl+Shift+]", TRUE, c_unfold },
     { "fold-all", N_("Fold All"), "Ctrl+K Ctrl+0", TRUE, c_fold_all },

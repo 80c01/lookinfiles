@@ -240,6 +240,9 @@ gboolean editor_latex_handle_key(EditorTab* tab, guint keyval, GdkModifierType s
  * a fold chord (Ctrl+K Ctrl+0, C-c @ C-M-h) the window would take */
 gboolean editor_fold_handle_key(EditorTab* tab, guint keyval, GdkModifierType state);
 gboolean editor_fold_claims_key(EditorTab* tab, guint keyval, GdkModifierType state);
+/* Expand / shrink selection keys (editor_expand.c) */
+gboolean editor_expand_handle_key(EditorTab* tab, guint keyval, GdkModifierType state);
+gboolean editor_expand_claims_key(EditorTab* tab, guint keyval, GdkModifierType state);
 
 /* Vim %: on a \begin / \end, *pos moves to its partner (TRUE) */
 gboolean editor_latex_match_pair(EditorTab* tab, GtkTextIter* pos);

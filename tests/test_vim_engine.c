@@ -45,6 +45,18 @@ static gboolean host_fold(gpointer data, gunichar command) {
     return command != 'k';
 }
 
+static gboolean host_select_node(gpointer data, gboolean grow, gint count) {
+    Host* h = data;
+    g_string_append_printf(h->ex, "node:%c%d;", grow ? 'a' : 'i', count);
+    return grow;
+}
+
+static gboolean host_goto_implementation(gpointer data, gboolean type_definition) {
+    Host* h = data;
+    g_string_append_printf(h->ex, "goto:%c;", type_definition ? 'y' : 'i');
+    return type_definition; /* gi: not a code file */
+}
+
 static const gchar* host_file(gpointer data) {
     (void)data;
     return "test.txt";
@@ -87,6 +99,8 @@ static Fixture* fx_new(const gchar* text) {
     h.clipboard_set = host_clip;
     h.file_name = host_file;
     h.fold = host_fold;
+    h.select_node = host_select_node;
+    h.goto_implementation = host_goto_implementation;
     fx_set(f, text);
     /* set_text must not be an undo step of the test */
     gtk_text_buffer_set_enable_undo(f->buf, FALSE);
@@ -684,6 +698,47 @@ static void test_fold_commands(void) {
     fx_free(f);
 }
 
+static void test_select_node(void) {
+    Fixture* f = fx_new("f(a|bc, d);\n");
+    fx_type(f, "van2in");
+    g_assert_cmpstr(f->host.ex->str, ==, "node:a1;node:i2;");
+    g_assert_cmpstr(f->host.messages->str, ==, "");
+    /* The host selects: charwise Visual, the end excluded */
+    GtkTextIter s, t;
+    gtk_text_buffer_get_iter_at_offset(f->buf, &s, 2);
+    gtk_text_buffer_get_iter_at_offset(f->buf, &t, 8);
+    vim_engine_select(f->e, &s, &t);
+    GtkTextIter a, b;
+    g_assert_true(vim_engine_visual_range(f->e, &a, &b));
+    g_assert_cmpint(gtk_text_iter_get_offset(&a), ==, 2);
+    g_assert_cmpint(gtk_text_iter_get_offset(&b), ==, 8);
+    fx_type(f, "d");
+    gchar* text = fx_text(f, FALSE);
+    g_assert_cmpstr(text, ==, "f();\n");
+    g_free(text);
+    g_assert_false(vim_engine_visual_range(f->e, &a, &b));
+    /* From Normal mode, the host enters Visual mode */
+    gtk_text_buffer_get_iter_at_offset(f->buf, &s, 0);
+    gtk_text_buffer_get_iter_at_offset(f->buf, &t, 2);
+    vim_engine_select(f->e, &s, &t);
+    g_assert_cmpstr(vim_engine_mode_label(f->e), ==, "-- VISUAL --");
+    fx_free(f);
+}
+
+static void test_goto_implementation(void) {
+    Fixture* f = fx_new("ab|c\n");
+    fx_type(f, "gy");
+    g_assert_cmpstr(f->host.ex->str, ==, "goto:y;");
+    /* gi declined by the host: Insert where it stopped */
+    fx_type(f, "giX<Esc>");
+    g_assert_cmpstr(f->host.ex->str, ==, "goto:y;goto:i;");
+    g_assert_cmpstr(vim_engine_mode_label(f->e), ==, "NORMAL");
+    gchar* text = fx_text(f, FALSE);
+    g_assert_nonnull(strchr(text, 'X'));
+    g_free(text);
+    fx_free(f);
+}
+
 /* Host definition lookup (gd, gD, Ctrl-]) and history across files */
 typedef struct {
     GString* log;
@@ -784,5 +839,7 @@ int main(int argc, char** argv) {
     g_test_add_func("/vim_engine/modes_and_labels", test_modes_and_labels);
     g_test_add_func("/vim_engine/scrolling_keys", test_scrolling_keys);
     g_test_add_func("/vim_engine/fold_commands", test_fold_commands);
+    g_test_add_func("/vim_engine/select_node", test_select_node);
+    g_test_add_func("/vim_engine/goto_implementation", test_goto_implementation);
     return g_test_run();
 }

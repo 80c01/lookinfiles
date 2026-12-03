@@ -3,7 +3,10 @@
 #include "code/code_actions.h"
 #include "code/code_goto.h"
 #include "code/code_problems.h"
+#include "code/code_refs.h"
 #include "code/code_rename.h"
+#include "code/code_symbols.h"
+#include "code/code_workspace_symbols.h"
 #include "editor/editor_modes.h"
 #include "editor/editor_tagbar.h"
 
@@ -33,4 +36,31 @@ void editor_mx_run_code(EditorTab* tab, const gchar* cmd) {
     } else if (g_str_has_prefix(cmd, "lsp-find-")) {
         code_goto_implementation(app, tab, g_str_equal(cmd, "lsp-find-type-definition"), editor_mode_message);
     }
+}
+
+gboolean editor_mx_run_ex(EditorTab* tab, const gchar* name) {
+    if (tab == NULL || name == NULL) return FALSE;
+    AppData* app = tab->app;
+    if (g_str_equal(name, "Symbols")) {
+        code_symbols_show(app, tab, editor_mode_message);
+    } else if (g_str_equal(name, "WSymbols")) {
+        code_workspace_symbols_show(app, tab, editor_mode_message);
+    } else if (g_str_equal(name, "TagbarToggle")) {
+        editor_tagbar_toggle(app, tab, editor_mode_message);
+    } else if (g_str_equal(name, "References")) {
+        code_refs_find(app, tab, editor_mode_message);
+    } else if (g_str_equal(name, "Problems")) {
+        code_problems_show(app, tab);
+    } else if (g_str_equal(name, "Rename")) {
+        code_rename_start(app, tab, editor_mode_message);
+    } else if (g_str_equal(name, "Format")) {
+        code_actions_format(app, tab, TRUE, editor_mode_message);
+    } else if (g_str_equal(name, "CodeAction")) {
+        code_actions_show(app, tab, editor_mode_message);
+    } else if (g_str_equal(name, "Implementation") || g_str_equal(name, "TypeDefinition")) {
+        code_goto_implementation(app, tab, name[0] == 'T', editor_mode_message);
+    } else {
+        return FALSE;
+    }
+    return TRUE;
 }
