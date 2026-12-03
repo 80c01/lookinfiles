@@ -47,6 +47,14 @@ ported module). User-visible strings are translated with
 as C with the keyword `tr`, so write a plain `"..."` literal on the line of
 `tr(`.
 
+Behave as the C did, byte for byte. White space is the trap:
+`g_ascii_isspace()`, `g_strstrip()` and `g_strchomp()` do not take the
+vertical tab (`glib::is_space()`), while `isspace()` of `<ctype.h>`, `atoi()`
+and the leading blanks of `g_ascii_strtoull()` do (`glib::c_isspace()`).
+Before deleting the C file, compare it with the port on random inputs: build
+the old `.c` with its functions renamed (`-Dfoo=c_foo`), link it with
+`liblookin.a` and check that both give the same results.
+
 ## Order
 
 Foundation modules first (layer 1, pure helpers with unit tests), then the
