@@ -10,6 +10,7 @@ const DOMAIN: &std::ffi::CStr = c"lookinfiles";
 
 extern "C" {
     fn g_dgettext(domain: *const c_char, msgid: *const c_char) -> *const c_char;
+    fn g_dngettext(domain: *const c_char, msgid: *const c_char, msgid_plural: *const c_char, n: std::ffi::c_ulong) -> *const c_char;
 }
 
 /// The translation of msgid (msgid itself when there is none)
@@ -18,6 +19,15 @@ pub fn tr(msgid: &str) -> CString {
     // SAFETY: C strings; the result is msgid or a string of the catalog,
     // copied before id goes
     unsafe { std::ffi::CStr::from_ptr(g_dgettext(DOMAIN.as_ptr(), id.as_ptr())).to_owned() }
+}
+
+/// `ngettext("...", "...", n)` of C: the form of msgid for the count n
+/// (`make pot` reads the keyword ntr:1,2)
+pub fn ntr(msgid: &str, msgid_plural: &str, n: u64) -> CString {
+    let (id, plural) = (CString::new(msgid).unwrap_or_default(), CString::new(msgid_plural).unwrap_or_default());
+    // SAFETY: C strings; the result is one of them or a string of the
+    // catalog, copied before they go
+    unsafe { std::ffi::CStr::from_ptr(g_dngettext(DOMAIN.as_ptr(), id.as_ptr(), plural.as_ptr(), n as std::ffi::c_ulong)).to_owned() }
 }
 
 /// `NC_("context", "...")` of C: marks msgid for translation in context

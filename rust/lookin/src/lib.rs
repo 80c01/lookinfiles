@@ -101,6 +101,7 @@ pub mod formats {
     pub mod log_view;
     pub mod png_encode;
     pub mod side_diff;
+    pub mod text_outline;
 }
 
 pub mod tasks {

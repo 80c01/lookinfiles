@@ -542,3 +542,23 @@ pub fn dirname(path: &[u8]) -> Vec<u8> {
         v
     }
 }
+
+extern "C" {
+    pub fn g_strdup_printf(format: *const c_char, ...) -> *mut c_char;
+}
+
+/// g_strdup_printf() of a format taking one to three unsigned ints (a
+/// translated format may reorder them: "%2$u ... %1$u")
+pub fn printf_u(format: &std::ffi::CStr, args: &[u32]) -> Vec<u8> {
+    // SAFETY: the format takes args.len() unsigned ints; the result is
+    // copied then freed
+    unsafe {
+        let p = match *args {
+            [a] => g_strdup_printf(format.as_ptr(), a),
+            [a, b] => g_strdup_printf(format.as_ptr(), a, b),
+            [a, b, c] => g_strdup_printf(format.as_ptr(), a, b, c),
+            _ => g_strdup_printf(format.as_ptr()),
+        };
+        take(p).unwrap_or_default()
+    }
+}

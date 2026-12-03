@@ -5,7 +5,6 @@ use crate::glib::{self, cstr, strdup};
 use std::ffi::{c_char, c_uint};
 
 extern "C" {
-    fn g_strdup_printf(format: *const c_char, ...) -> *mut c_char;
 }
 
 /// Names muxers give tracks that have none: "Audio", "Subtitle"...
@@ -23,7 +22,7 @@ pub unsafe extern "C" fn media_track_label(language: *const c_char, title: *cons
         (Some(l), Some(t)) if !l.eq_ignore_ascii_case(t) => strdup(&[l, b" - ", t].concat()),
         (Some(l), _) => strdup(l),
         (None, Some(t)) => strdup(t),
-        (None, None) => g_strdup_printf(tr("Track %u").as_ptr(), index.wrapping_add(1)),
+        (None, None) => glib::g_strdup_printf(tr("Track %u").as_ptr(), index.wrapping_add(1)),
     }
 }
 

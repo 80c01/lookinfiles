@@ -63,7 +63,6 @@ extern "C" {
     fn g_array_free(array: *mut GArray, free_segment: Gboolean) -> *mut c_char;
     fn g_io_error_quark() -> u32;
     fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_strdup_printf(format: *const c_char, ...) -> *mut c_char;
 }
 
 /// The bytes of s from start up to a NUL (the C string there)
@@ -318,18 +317,6 @@ pub unsafe extern "C" fn gettext_header_field(catalog: *const GettextCatalog, fi
     dup(&header_field(cstr((*catalog).header), cstr(field).unwrap_or_default()))
 }
 
-/// g_strdup_printf() of a format of tr() with numbers, as a C string
-unsafe fn printf_u(format: &CString, args: &[c_uint]) -> CString {
-    let p = match args {
-        [a] => g_strdup_printf(format.as_ptr(), *a),
-        [a, b, c] => g_strdup_printf(format.as_ptr(), *a, *b, *c),
-        _ => g_strdup_printf(format.as_ptr()),
-    };
-    let s = CString::new(cstr(p).unwrap_or_default()).unwrap_or_default();
-    glib::g_free(p.cast());
-    s
-}
-
 /// # Safety
 /// `doc` is a PreviewDoc; `catalog` is from gettext_parse_*().
 #[no_mangle]
@@ -352,7 +339,7 @@ pub unsafe extern "C" fn gettext_view_append(doc: *mut PreviewDoc, catalog: *con
     let fuzzy = items.iter().filter(|m| m.fuzzy != 0).count() as c_uint;
     let translated = items.iter().filter(|m| m.fuzzy == 0 && cstr(m.translation).is_some_and(|t| !t.is_empty())).count() as c_uint;
     let total = items.len() as c_uint;
-    let counts = printf_u(&tr("%1$u translated, %2$u fuzzy, %3$u untranslated"), &[translated, fuzzy, total - translated - fuzzy]);
+    let counts = CString::new(glib::printf_u(&tr("%1$u translated, %2$u fuzzy, %3$u untranslated"), &[translated, fuzzy, total - translated - fuzzy])).unwrap_or_default();
     let label = CString::new(total.to_string()).unwrap_or_default();
     preview_doc_field(doc, tr("Messages").as_ptr(), label.as_ptr());
     preview_doc_field(doc, c"".as_ptr(), counts.as_ptr());
@@ -373,7 +360,7 @@ pub unsafe extern "C" fn gettext_view_append(doc: *mut PreviewDoc, catalog: *con
         };
         let original = CString::new(original).unwrap_or_default();
         let translation = if m.fuzzy != 0 {
-            let p = g_strdup_printf(fuzzy_format.as_ptr(), m.translation);
+            let p = glib::g_strdup_printf(fuzzy_format.as_ptr(), m.translation);
             let s = CString::new(cstr(p).unwrap_or_default()).unwrap_or_default();
             glib::g_free(p.cast());
             s
@@ -385,7 +372,7 @@ pub unsafe extern "C" fn gettext_view_append(doc: *mut PreviewDoc, catalog: *con
     preview_doc_add_table(doc, t);
     preview_table_free(t);
     if total > MAX_ROWS {
-        let note = printf_u(&tr("Showing the first %u messages."), &[MAX_ROWS]);
+        let note = CString::new(glib::printf_u(&tr("Showing the first %u messages."), &[MAX_ROWS])).unwrap_or_default();
         preview_doc_note(doc, note.as_ptr());
     }
 }

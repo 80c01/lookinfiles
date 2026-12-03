@@ -10,6 +10,13 @@ pub mod preview_doc {
     /// PreviewTable (opaque)
     pub type PreviewTable = c_void;
 
+    /// PreviewFold
+    #[repr(C)]
+    pub struct PreviewFold {
+        pub level: c_int,
+        pub toggled: *mut crate::glib::GHashTable,
+    }
+
     // PreviewStyle
     pub const STYLE_DIM: c_int = 2;
     pub const STYLE_BOLD: c_int = 4;
@@ -30,6 +37,9 @@ pub mod preview_doc {
         pub fn preview_table_set_header(table: *mut PreviewTable, cells: *const *const c_char);
         pub fn preview_table_add_row(table: *mut PreviewTable, cells: *const *const c_char, n_cells: c_uint);
         pub fn preview_table_set_max_cell_width(table: *mut PreviewTable, width: c_uint);
+        pub fn preview_doc_add_fold(doc: *mut PreviewDoc, start: c_int, end: c_int, id: *const c_char, folded: crate::glib::Gboolean);
+        pub fn preview_doc_add_path(doc: *mut PreviewDoc, start: c_int, path: *const c_char);
+        pub fn preview_fold_is_folded(fold: *const PreviewFold, id: *const c_char, depth: c_int, level: c_int) -> crate::glib::Gboolean;
     }
 
     /// Appends bytes (valid UTF-8 or not: the document checks)
