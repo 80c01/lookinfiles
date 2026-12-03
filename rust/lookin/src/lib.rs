@@ -24,6 +24,7 @@ pub mod core {
     pub mod path_globs;
     pub mod run_time;
     pub mod sunburst_layout;
+    pub mod text_encoding;
     pub mod treemap_layout;
     pub mod xml_text;
 }
@@ -57,6 +58,7 @@ pub mod editor {
 
 pub mod formats {
     pub mod hex_dump;
+    pub mod png_encode;
 }
 
 pub mod widgets {

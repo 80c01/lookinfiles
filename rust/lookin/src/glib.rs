@@ -257,3 +257,32 @@ pub fn basename(path: &[u8]) -> &[u8] {
     let trimmed = &path[..=last];
     trimmed.iter().rposition(sep).map_or(trimmed, |s| &trimmed[s + 1..])
 }
+
+extern "C" {
+    pub fn g_utf8_validate(s: *const c_char, max_len: isize, end: *mut *const c_char) -> Gboolean;
+    pub fn g_utf8_make_valid(s: *const c_char, len: isize) -> *mut c_char;
+    pub fn g_convert(s: *const c_char, len: isize, to: *const c_char, from: *const c_char, read: *mut usize, written: *mut usize, error: *mut *mut c_void) -> *mut c_char;
+    pub fn g_convert_with_fallback(
+        s: *const c_char,
+        len: isize,
+        to: *const c_char,
+        from: *const c_char,
+        fallback: *const c_char,
+        read: *mut usize,
+        written: *mut usize,
+        error: *mut *mut c_void,
+    ) -> *mut c_char;
+    pub fn g_bytes_new_take(data: *mut c_void, size: usize) -> *mut c_void;
+    pub fn g_object_unref(object: *mut c_void);
+    pub fn g_error_free(error: *mut c_void);
+}
+
+/// A new GBytes holding a copy of data
+pub fn bytes_new(data: &[u8]) -> *mut c_void {
+    // SAFETY: the block holds data.len() bytes, the GBytes takes it
+    unsafe {
+        let p = g_malloc(data.len().max(1)) as *mut u8;
+        std::ptr::copy_nonoverlapping(data.as_ptr(), p, data.len());
+        g_bytes_new_take(p.cast(), data.len())
+    }
+}
