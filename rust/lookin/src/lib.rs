@@ -116,6 +116,7 @@ pub mod formats {
     pub mod png_encode;
     pub mod side_diff;
     pub mod text_outline;
+    pub mod tfm_info;
 }
 
 pub mod tasks {

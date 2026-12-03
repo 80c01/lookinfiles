@@ -14,6 +14,28 @@ pub mod preview_doc {
     pub const FOLD_AUTO: c_int = 0;
     pub const FOLD_OPEN: c_int = c_int::MAX;
 
+    /// The first fields of PreviewDoc
+    #[repr(C)]
+    struct PreviewDocHead {
+        format: c_int,
+        text: *mut c_void,
+        n_chars: c_int,
+        spans: *mut c_void,
+        images: *mut c_void,
+        monospace: crate::glib::Gboolean,
+        wrap: crate::glib::Gboolean,
+    }
+
+    /// doc->monospace and doc->wrap
+    ///
+    /// # Safety
+    /// `doc` is a PreviewDoc.
+    pub unsafe fn set_layout(doc: *mut PreviewDoc, monospace: bool, wrap: bool) {
+        let head = doc as *mut PreviewDocHead;
+        (*head).monospace = monospace as crate::glib::Gboolean;
+        (*head).wrap = wrap as crate::glib::Gboolean;
+    }
+
     /// PreviewTable (opaque)
     pub type PreviewTable = c_void;
 
@@ -53,6 +75,8 @@ pub mod preview_doc {
         pub fn preview_table_free(table: *mut PreviewTable);
         pub fn preview_table_set_header(table: *mut PreviewTable, cells: *const *const c_char);
         pub fn preview_table_add_row(table: *mut PreviewTable, cells: *const *const c_char, n_cells: c_uint);
+        pub fn preview_doc_section(doc: *mut PreviewDoc, title: *const c_char);
+        pub fn preview_table_set_right_aligned(table: *mut PreviewTable, col: c_uint);
         pub fn preview_table_set_max_cell_width(table: *mut PreviewTable, width: c_uint);
         pub fn preview_doc_add_fold(doc: *mut PreviewDoc, start: c_int, end: c_int, id: *const c_char, folded: crate::glib::Gboolean);
         pub fn preview_doc_add_path(doc: *mut PreviewDoc, start: c_int, path: *const c_char);
