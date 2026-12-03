@@ -85,6 +85,10 @@ pub mod search {
     pub mod fuzzy_match;
 }
 
+pub mod debug {
+    pub mod debug_config;
+}
+
 pub mod editor {
     pub mod editor_stamp;
     pub mod file_save;
