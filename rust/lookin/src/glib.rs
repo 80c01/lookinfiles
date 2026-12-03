@@ -2,7 +2,7 @@
 //! link GLib already): memory handed to C is allocated by GLib, so that C
 //! frees it with g_free().
 
-use std::ffi::{c_char, c_void};
+use std::ffi::{c_char, c_void, CStr};
 
 pub type Gboolean = i32;
 pub const TRUE: Gboolean = 1;
@@ -585,4 +585,124 @@ pub fn strtol(s: &[u8]) -> (std::ffi::c_long, usize) {
     }
     let v = if negative { -v } else { v };
     (v.clamp(std::ffi::c_long::MIN.into(), std::ffi::c_long::MAX.into()) as std::ffi::c_long, i)
+}
+
+extern "C" {
+    fn g_key_file_new() -> *mut c_void;
+    fn g_key_file_free(kf: *mut c_void);
+    fn g_key_file_load_from_file(kf: *mut c_void, file: *const c_char, flags: std::ffi::c_int, error: *mut *mut c_void) -> Gboolean;
+    fn g_key_file_has_key(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> Gboolean;
+    fn g_key_file_get_string(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> *mut c_char;
+    fn g_key_file_get_boolean(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> Gboolean;
+    fn g_key_file_get_integer(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> std::ffi::c_int;
+    fn g_key_file_set_string(kf: *mut c_void, group: *const c_char, key: *const c_char, string: *const c_char);
+    fn g_key_file_set_boolean(kf: *mut c_void, group: *const c_char, key: *const c_char, value: Gboolean);
+    fn g_key_file_set_integer(kf: *mut c_void, group: *const c_char, key: *const c_char, value: std::ffi::c_int);
+    fn g_key_file_remove_key(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> Gboolean;
+    fn g_key_file_save_to_file(kf: *mut c_void, filename: *const c_char, error: *mut *mut c_void) -> Gboolean;
+    fn g_mkdir_with_parents(pathname: *const c_char, mode: std::ffi::c_int) -> std::ffi::c_int;
+}
+
+/// G_KEY_FILE_KEEP_COMMENTS
+pub const KEY_FILE_KEEP_COMMENTS: std::ffi::c_int = 1;
+
+/// A GKeyFile, freed when dropped
+pub struct KeyFile(*mut c_void);
+
+impl KeyFile {
+    pub fn new() -> Self {
+        // SAFETY: a new key file, owned
+        KeyFile(unsafe { g_key_file_new() })
+    }
+
+    /// g_key_file_load_from_file()
+    pub fn load(&self, path: &CStr, flags: std::ffi::c_int) -> bool {
+        // SAFETY: a C string path
+        unsafe { g_key_file_load_from_file(self.0, path.as_ptr(), flags, std::ptr::null_mut()) != 0 }
+    }
+
+    pub fn has_key(&self, group: &CStr, key: &CStr) -> bool {
+        // SAFETY: C strings
+        unsafe { g_key_file_has_key(self.0, group.as_ptr(), key.as_ptr(), std::ptr::null_mut()) != 0 }
+    }
+
+    /// g_key_file_get_string(): None when missing or invalid
+    pub fn string(&self, group: &CStr, key: &CStr) -> Option<Vec<u8>> {
+        // SAFETY: C strings; the value is copied, then freed
+        unsafe { take(g_key_file_get_string(self.0, group.as_ptr(), key.as_ptr(), std::ptr::null_mut())) }
+    }
+
+    /// g_key_file_get_boolean(): None when missing or invalid
+    pub fn boolean(&self, group: &CStr, key: &CStr) -> Option<bool> {
+        let mut err: *mut c_void = std::ptr::null_mut();
+        // SAFETY: C strings; the error is freed
+        unsafe {
+            let v = g_key_file_get_boolean(self.0, group.as_ptr(), key.as_ptr(), &mut err);
+            if err.is_null() {
+                Some(v != 0)
+            } else {
+                g_error_free(err);
+                None
+            }
+        }
+    }
+
+    /// g_key_file_get_integer(): None when missing or invalid
+    pub fn integer(&self, group: &CStr, key: &CStr) -> Option<std::ffi::c_int> {
+        let mut err: *mut c_void = std::ptr::null_mut();
+        // SAFETY: C strings; the error is freed
+        unsafe {
+            let v = g_key_file_get_integer(self.0, group.as_ptr(), key.as_ptr(), &mut err);
+            if err.is_null() {
+                Some(v)
+            } else {
+                g_error_free(err);
+                None
+            }
+        }
+    }
+
+    pub fn set_string(&self, group: &CStr, key: &CStr, value: &CStr) {
+        // SAFETY: C strings
+        unsafe { g_key_file_set_string(self.0, group.as_ptr(), key.as_ptr(), value.as_ptr()) }
+    }
+
+    pub fn set_boolean(&self, group: &CStr, key: &CStr, value: bool) {
+        // SAFETY: C strings
+        unsafe { g_key_file_set_boolean(self.0, group.as_ptr(), key.as_ptr(), value as Gboolean) }
+    }
+
+    pub fn set_integer(&self, group: &CStr, key: &CStr, value: std::ffi::c_int) {
+        // SAFETY: C strings
+        unsafe { g_key_file_set_integer(self.0, group.as_ptr(), key.as_ptr(), value) }
+    }
+
+    pub fn remove_key(&self, group: &CStr, key: &CStr) {
+        // SAFETY: C strings
+        unsafe { g_key_file_remove_key(self.0, group.as_ptr(), key.as_ptr(), std::ptr::null_mut()) };
+    }
+
+    /// Creates the file's folder (0700), then g_key_file_save_to_file()
+    ///
+    /// # Safety
+    /// `error` is NULL or a GError location.
+    pub unsafe fn save(&self, path: &CStr, error: *mut *mut c_void) -> Gboolean {
+        let dir = g_path_get_dirname(path.as_ptr());
+        g_mkdir_with_parents(dir, 0o700);
+        g_free(dir.cast());
+        g_key_file_save_to_file(self.0, path.as_ptr(), error)
+    }
+}
+
+impl Default for KeyFile {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for KeyFile {
+    fn drop(&mut self) {
+        // SAFETY: owned
+        unsafe { g_key_file_free(self.0) }
+    }
 }
