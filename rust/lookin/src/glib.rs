@@ -395,6 +395,17 @@ pub struct GHashTableIter {
 
 extern "C" {
     pub fn g_hash_table_destroy(table: *mut GHashTable);
+    pub fn g_hash_table_new_full(
+        hash: unsafe extern "C" fn(*const c_void) -> u32,
+        equal: unsafe extern "C" fn(*const c_void, *const c_void) -> Gboolean,
+        key_destroy: Option<GDestroyNotify>,
+        value_destroy: Option<GDestroyNotify>,
+    ) -> *mut GHashTable;
+    pub fn g_hash_table_insert(table: *mut GHashTable, key: *mut c_void, value: *mut c_void) -> Gboolean;
+    pub fn g_str_hash(v: *const c_void) -> u32;
+    pub fn g_str_equal(a: *const c_void, b: *const c_void) -> Gboolean;
+    pub fn g_ptr_array_unref(array: *mut GPtrArray);
+    pub fn g_array_unref(array: *mut GArray);
     pub fn g_hash_table_lookup(table: *mut GHashTable, key: *const c_void) -> *mut c_void;
     pub fn g_hash_table_size(table: *mut GHashTable) -> u32;
     pub fn g_hash_table_iter_init(iter: *mut GHashTableIter, table: *mut GHashTable);

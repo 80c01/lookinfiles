@@ -64,8 +64,6 @@ pub struct MdOut {
 
 extern "C" {
     fn g_array_set_clear_func(array: *mut GArray, clear: unsafe extern "C" fn(*mut c_void));
-    fn g_array_unref(array: *mut GArray);
-    fn g_ptr_array_unref(array: *mut GPtrArray);
     fn g_intern_string(s: *const c_char) -> *const c_char;
     fn g_strdup(s: *const c_char) -> *mut c_char;
     fn g_object_ref(object: *mut c_void) -> *mut c_void;
@@ -81,10 +79,10 @@ unsafe extern "C" fn object_clear(data: *mut c_void) {
         g_object_unref(image);
     }
     if !o.rows.is_null() {
-        g_ptr_array_unref(o.rows);
+        glib::g_ptr_array_unref(o.rows);
     }
     if !o.aligns.is_null() {
-        g_ptr_array_unref(o.aligns);
+        glib::g_ptr_array_unref(o.aligns);
     }
 }
 
@@ -133,10 +131,10 @@ pub unsafe extern "C" fn md_out_free(out: *mut MdOut) {
         return;
     }
     g_string_free((*out).text, 1);
-    g_array_unref((*out).spans);
-    g_array_unref((*out).links);
-    g_array_unref((*out).objects);
-    g_array_unref((*out).sources);
+    glib::g_array_unref((*out).spans);
+    glib::g_array_unref((*out).links);
+    glib::g_array_unref((*out).objects);
+    glib::g_array_unref((*out).sources);
     glib::g_free(out.cast());
 }
 

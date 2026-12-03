@@ -1,4 +1,4 @@
-//! The ported modules call GLib, GIO and GDK: `cargo test` links them (the
+//! The ported modules call GLib, GIO, GDK and libgit2: `cargo test` links them (the
 //! program and the C tests link them already).
 //!
 //! Tables defined by a C header stay defined there: they are generated
@@ -41,5 +41,6 @@ fn main() {
     println!("cargo:rustc-link-lib=gobject-2.0");
     println!("cargo:rustc-link-lib=gio-2.0");
     println!("cargo:rustc-link-lib=gtk-4");
+    println!("cargo:rustc-link-lib=git2");
     palette_roles();
 }

@@ -44,11 +44,6 @@ pub struct SideDiffDoc {
     pub truncated: Gboolean,
 }
 
-extern "C" {
-    fn g_array_unref(array: *mut GArray);
-    fn g_ptr_array_unref(array: *mut GPtrArray);
-}
-
 unsafe extern "C" fn row_free(data: *mut c_void) {
     let r = data as *mut SideDiffRow;
     if r.is_null() {
@@ -57,10 +52,10 @@ unsafe extern "C" fn row_free(data: *mut c_void) {
     glib::g_free((*r).left_text.cast());
     glib::g_free((*r).right_text.cast());
     if !(*r).left_spans.is_null() {
-        g_array_unref((*r).left_spans);
+        glib::g_array_unref((*r).left_spans);
     }
     if !(*r).right_spans.is_null() {
-        g_array_unref((*r).right_spans);
+        glib::g_array_unref((*r).right_spans);
     }
     glib::g_free(r.cast());
 }
@@ -73,10 +68,10 @@ pub unsafe extern "C" fn side_diff_free(doc: *mut SideDiffDoc) {
         return;
     }
     if !(*doc).rows.is_null() {
-        g_ptr_array_unref((*doc).rows);
+        glib::g_ptr_array_unref((*doc).rows);
     }
     if !(*doc).hunks.is_null() {
-        g_array_unref((*doc).hunks);
+        glib::g_array_unref((*doc).hunks);
     }
     glib::g_free(doc.cast());
 }
