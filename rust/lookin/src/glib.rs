@@ -462,3 +462,35 @@ pub fn utf8_valid(s: &[u8]) -> bool {
     // SAFETY: s holds s.len() bytes
     s.is_empty() || unsafe { g_utf8_validate(s.as_ptr().cast(), s.len() as isize, std::ptr::null_mut()) != 0 }
 }
+
+/// g_ascii_strtoull(): the value and the bytes read (0 when no digit)
+pub fn ascii_strtoull(s: &[u8], base: u32) -> (u64, usize) {
+    let mut i = 0;
+    while i < s.len() && is_space(s[i]) {
+        i += 1;
+    }
+    let negative = s.get(i) == Some(&b'-');
+    if matches!(s.get(i), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    if base == 16 && s.get(i) == Some(&b'0') && matches!(s.get(i + 1), Some(b'x' | b'X')) && s.get(i + 2).is_some_and(|c| c.is_ascii_hexdigit()) {
+        i += 2;
+    }
+    let start = i;
+    let mut v: u64 = 0;
+    let mut overflow = false;
+    while let Some(d) = s.get(i).and_then(|&c| (c as char).to_digit(base)) {
+        match v.checked_mul(base as u64).and_then(|x| x.checked_add(d as u64)) {
+            Some(x) => v = x,
+            None => overflow = true,
+        }
+        i += 1;
+    }
+    if i == start {
+        return (0, 0);
+    }
+    if overflow {
+        return (u64::MAX, i);
+    }
+    (if negative { v.wrapping_neg() } else { v }, i)
+}

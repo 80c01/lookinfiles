@@ -50,6 +50,10 @@ pub mod latex {
     pub mod latex_synctex;
 }
 
+pub mod markup {
+    pub mod html_text;
+}
+
 pub mod media {
     pub mod media_tracks;
 }

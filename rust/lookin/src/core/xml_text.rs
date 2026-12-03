@@ -8,37 +8,6 @@ fn valid_char(v: u64) -> bool {
     v < 0xD800 || (0xE000..0x110000).contains(&v)
 }
 
-/// g_ascii_strtoull(): the value and the bytes read (0 when no digit)
-fn strtoull(s: &[u8], base: u32) -> (u64, usize) {
-    let mut i = 0;
-    while i < s.len() && crate::glib::is_space(s[i]) {
-        i += 1;
-    }
-    let negative = s.get(i) == Some(&b'-');
-    if matches!(s.get(i), Some(b'+' | b'-')) {
-        i += 1;
-    }
-    if base == 16 && s.get(i) == Some(&b'0') && matches!(s.get(i + 1), Some(b'x' | b'X')) && s.get(i + 2).is_some_and(|c| c.is_ascii_hexdigit()) {
-        i += 2;
-    }
-    let start = i;
-    let mut v: u64 = 0;
-    let mut overflow = false;
-    while let Some(d) = s.get(i).and_then(|&c| (c as char).to_digit(base)) {
-        match v.checked_mul(base as u64).and_then(|x| x.checked_add(d as u64)) {
-            Some(x) => v = x,
-            None => overflow = true,
-        }
-        i += 1;
-    }
-    if i == start {
-        return (0, 0);
-    }
-    if overflow {
-        return (u64::MAX, i);
-    }
-    (if negative { v.wrapping_neg() } else { v }, i)
-}
 
 /// The character of the entity at s[0] ('&') and its length; None when not one
 fn entity_at(s: &[u8]) -> Option<(char, usize)> {
@@ -54,7 +23,7 @@ fn entity_at(s: &[u8]) -> Option<(char, usize)> {
     let hex = matches!(s.get(2), Some(b'x' | b'X'));
     let digits = if hex { 3 } else { 2 };
     let rest = s.get(digits..).unwrap_or_default();
-    let (v, n) = strtoull(rest, if hex { 16 } else { 10 });
+    let (v, n) = crate::glib::ascii_strtoull(rest, if hex { 16 } else { 10 });
     if n == 0 || rest.get(n) != Some(&b';') || v == 0 || !valid_char(v) {
         return None;
     }
