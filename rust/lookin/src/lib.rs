@@ -24,6 +24,7 @@ pub mod core {
     pub mod line_diff;
     pub mod module_path;
     pub mod path_globs;
+    pub mod proc_query;
     pub mod run_time;
     pub mod sunburst_layout;
     pub mod text_encoding;
