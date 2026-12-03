@@ -65,7 +65,6 @@ pub struct MdOut {
 extern "C" {
     fn g_array_set_clear_func(array: *mut GArray, clear: unsafe extern "C" fn(*mut c_void));
     fn g_intern_string(s: *const c_char) -> *const c_char;
-    fn g_strdup(s: *const c_char) -> *mut c_char;
     fn g_object_ref(object: *mut c_void) -> *mut c_void;
     fn g_object_unref(object: *mut c_void);
 }
@@ -196,7 +195,7 @@ pub unsafe extern "C" fn md_out_link_from(out: *mut MdOut, start: c_int, url: *c
     if url.is_null() || start >= (*out).n_chars {
         return;
     }
-    push((*out).links, MdLinkSpan { start, end: (*out).n_chars, url: g_strdup(url) });
+    push((*out).links, MdLinkSpan { start, end: (*out).n_chars, url: glib::g_strdup(url) });
 }
 
 /// Adds an object here, then its character when it takes room in the text
@@ -232,7 +231,7 @@ pub unsafe extern "C" fn md_out_add_image(out: *mut MdOut, image: *mut c_void) {
 #[no_mangle]
 pub unsafe extern "C" fn md_out_add_glyph(out: *mut MdOut, glyph: *const c_char, tag: *const c_char) {
     let start = (*out).n_chars;
-    add_object(out, MdObject { name: g_strdup(glyph), ..object(OBJECT_GLYPH, start) }, true);
+    add_object(out, MdObject { name: glib::g_strdup(glyph), ..object(OBJECT_GLYPH, start) }, true);
     append(out, b" ");
     md_out_tag_from(out, start, tag);
 }
@@ -249,8 +248,8 @@ pub unsafe extern "C" fn md_out_add_table(out: *mut MdOut, rows: *mut GPtrArray,
 /// `out` is from md_out_new(); `tex` is NULL or a C string.
 #[no_mangle]
 pub unsafe extern "C" fn md_out_add_math(out: *mut MdOut, tex: *const c_char, display: Gboolean) {
-    let name = if display != 0 { g_strdup(c"display".as_ptr()) } else { std::ptr::null_mut() };
-    add_object(out, MdObject { text: g_strdup(tex), name, ..object(OBJECT_MATH, (*out).n_chars) }, true);
+    let name = if display != 0 { glib::g_strdup(c"display".as_ptr()) } else { std::ptr::null_mut() };
+    add_object(out, MdObject { text: glib::g_strdup(tex), name, ..object(OBJECT_MATH, (*out).n_chars) }, true);
 }
 
 /// # Safety
@@ -271,7 +270,7 @@ pub unsafe extern "C" fn md_out_add_display_math(out: *mut MdOut, tex: *const c_
 /// `out` is from md_out_new(); `code` and `info` are NULL or C strings.
 #[no_mangle]
 pub unsafe extern "C" fn md_out_add_code(out: *mut MdOut, start: c_int, code: *const c_char, info: *const c_char) {
-    add_object(out, MdObject { name: g_strdup(info), text: g_strdup(code), ..object(OBJECT_CODE, start) }, false);
+    add_object(out, MdObject { name: glib::g_strdup(info), text: glib::g_strdup(code), ..object(OBJECT_CODE, start) }, false);
 }
 
 /// # Safety

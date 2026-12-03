@@ -93,6 +93,10 @@ pub mod formats {
     pub mod side_diff;
 }
 
+pub mod tasks {
+    pub mod task_choice;
+}
+
 pub mod theme {
     pub mod fonts;
     pub mod palette;

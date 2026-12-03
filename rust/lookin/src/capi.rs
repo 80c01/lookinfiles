@@ -42,3 +42,27 @@ pub mod vfs {
         pub fn vfs_watch_stamp(path: *const c_char, exists: *mut Gboolean, size: *mut i64, mtime: *mut i64) -> Gboolean;
     }
 }
+
+/// src/tasks/task_def.h
+pub mod task_def {
+    use crate::glib::Gboolean;
+    use std::ffi::c_char;
+
+    /// TaskDef
+    #[repr(C)]
+    pub struct TaskDef {
+        pub label: *mut c_char,
+        pub detail: *mut c_char,
+        pub argv: *mut *mut c_char,
+        pub dir: *mut c_char,
+        pub env: *mut *mut c_char,
+        pub matcher: *mut c_char,
+        pub shell: Gboolean,
+        pub tex_root: *mut c_char,
+    }
+
+    extern "C" {
+        pub fn task_def_new(label: *const c_char, argv: *const *const c_char, dir: *const c_char) -> *mut TaskDef;
+        pub fn task_def_free(def: *mut TaskDef);
+    }
+}

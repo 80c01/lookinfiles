@@ -402,6 +402,7 @@ extern "C" {
         value_destroy: Option<GDestroyNotify>,
     ) -> *mut GHashTable;
     pub fn g_hash_table_insert(table: *mut GHashTable, key: *mut c_void, value: *mut c_void) -> Gboolean;
+    pub fn g_hash_table_replace(table: *mut GHashTable, key: *mut c_void, value: *mut c_void) -> Gboolean;
     pub fn g_str_hash(v: *const c_void) -> u32;
     pub fn g_str_equal(a: *const c_void, b: *const c_void) -> Gboolean;
     pub fn g_ptr_array_unref(array: *mut GPtrArray);
@@ -447,6 +448,7 @@ extern "C" {
     /// g_strfreev() as a GDestroyNotify
     #[link_name = "g_strfreev"]
     pub fn g_strfreev_notify(v: *mut c_void);
+    pub fn g_strdup(s: *const c_char) -> *mut c_char;
 }
 
 /// atoi() as glibc does it: strtol() (saturated to the long range) cast to int
