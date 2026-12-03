@@ -5,7 +5,17 @@
 pub mod cmacros;
 pub mod glib;
 
+pub mod core {
+    pub mod run_time;
+}
+
+pub mod formats {
+    pub mod hex_dump;
+}
+
 pub mod widgets {
+    pub mod minimap_geometry;
+    pub mod pane_geometry;
     pub mod split_ratio;
 }
 
