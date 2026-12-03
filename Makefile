@@ -236,8 +236,11 @@ all: $(TARGET) $(RELAY_TARGET) $(WEBKIT_MODULE) translations
 
 # The C modules not ported yet, the entry point (lookin_main) included.
 # ar is given a new archive each time (a removed object must not stay in it).
+# The list of objects is a prerequisite too: a module ported to Rust leaves it.
 C_LIB = $(BUILD_DIR)/liblookin_c.a
-$(C_LIB): $(OBJS)
+OBJS_STAMP = $(BUILD_DIR)/objs
+$(shell mkdir -p $(BUILD_DIR); printf '%s\n' $(OBJS) | cmp -s - $(OBJS_STAMP) 2>/dev/null || printf '%s\n' $(OBJS) > $(OBJS_STAMP))
+$(C_LIB): $(OBJS) $(OBJS_STAMP)
 	$(AR) rcs $@.new $(OBJS) && mv -f $@.new $@
 
 $(RUST_LIB): $(RUST_SRCS) | $(BUILD_DIR)

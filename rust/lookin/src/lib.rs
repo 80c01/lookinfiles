@@ -30,7 +30,12 @@ pub mod git {
     pub mod git_graph;
 }
 
+pub mod latex {
+    pub mod latex_synctex;
+}
+
 pub mod notes {
+    pub mod note_types;
     pub mod notebook_icons;
 }
 

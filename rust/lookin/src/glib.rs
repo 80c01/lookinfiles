@@ -150,3 +150,51 @@ pub fn static_str(p: *const c_char) -> Vec<u8> {
     // SAFETY: GLib returns a string it keeps for the life of the process
     unsafe { cstr(p).unwrap_or_default().to_vec() }
 }
+
+extern "C" {
+    pub fn g_canonicalize_filename(filename: *const c_char, relative_to: *const c_char) -> *mut c_char;
+    pub fn g_ascii_strtod(s: *const c_char, end: *mut *mut c_char) -> f64;
+    pub fn g_ascii_formatd(buf: *mut c_char, len: i32, format: *const c_char, d: f64) -> *mut c_char;
+}
+
+/// g_ascii_strtod() of the start of s: the value and the bytes read
+pub fn ascii_strtod(s: &[u8]) -> (f64, usize) {
+    let c = std::ffi::CString::new(s.split(|&b| b == 0).next().unwrap_or_default()).unwrap_or_default();
+    let mut end: *mut c_char = std::ptr::null_mut();
+    // SAFETY: c is a C string; end points into it
+    let v = unsafe { g_ascii_strtod(c.as_ptr(), &mut end) };
+    (v, end as usize - c.as_ptr() as usize)
+}
+
+/// g_ascii_formatd() with a printf format of one double ("%.2f")
+pub fn ascii_formatd(format: &std::ffi::CStr, d: f64) -> String {
+    let mut buf = [0 as c_char; 39]; // G_ASCII_DTOSTR_BUF_SIZE
+    // SAFETY: buf has the size given
+    unsafe {
+        g_ascii_formatd(buf.as_mut_ptr(), buf.len() as i32, format.as_ptr(), d);
+        String::from_utf8_lossy(cstr(buf.as_ptr()).unwrap_or_default()).into_owned()
+    }
+}
+
+/// g_ascii_strtoll() base 10 of the start of s: the value and the bytes read
+pub fn ascii_strtoll(s: &[u8]) -> (i64, usize) {
+    let mut i = 0;
+    while i < s.len() && s[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let negative = s.get(i) == Some(&b'-');
+    if matches!(s.get(i), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    let start = i;
+    let mut v: i128 = 0;
+    while let Some(&c) = s.get(i).filter(|c| c.is_ascii_digit()) {
+        v = (v * 10 + (c - b'0') as i128).min(i64::MAX as i128 + 1);
+        i += 1;
+    }
+    if i == start {
+        return (0, 0);
+    }
+    let v = if negative { (-v).max(i64::MIN as i128) } else { v.min(i64::MAX as i128) };
+    (v as i64, i)
+}
