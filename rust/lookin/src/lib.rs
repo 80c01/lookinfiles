@@ -5,6 +5,10 @@
 pub mod cmacros;
 pub mod glib;
 
+pub mod canvas {
+    pub mod canvas_history;
+}
+
 pub mod code {
     pub mod jump_list;
 }
@@ -12,6 +16,7 @@ pub mod code {
 pub mod core {
     pub mod date_bins;
     pub mod line_diff;
+    pub mod module_path;
     pub mod path_globs;
     pub mod run_time;
     pub mod sunburst_layout;
@@ -20,6 +25,14 @@ pub mod core {
 
 pub mod git {
     pub mod git_graph;
+}
+
+pub mod notes {
+    pub mod notebook_icons;
+}
+
+pub mod preview {
+    pub mod web_keys;
 }
 
 pub mod search {
