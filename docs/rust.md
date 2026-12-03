@@ -40,6 +40,13 @@ rustup (1.75 or later).
 Memory: a string or block C frees with `g_free()` is allocated with
 `glib::strdup()` / `g_malloc()`; never hand C a `Box` or a `CString`.
 
+Calls into C modules not ported yet go through their bindings in
+`rust/lookin/src/capi.rs` (a file at the top of `src/` is never taken for a
+ported module). User-visible strings are translated with
+`gettext::tr("...")`, the `_("...")` of C: `make pot` reads the Rust files
+as C with the keyword `tr`, so write a plain `"..."` literal on the line of
+`tr(`.
+
 ## Order
 
 Foundation modules first (layer 1, pure helpers with unit tests), then the

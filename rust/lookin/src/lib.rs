@@ -5,6 +5,7 @@
 pub mod capi;
 pub mod cmacros;
 pub mod gdk;
+pub mod gettext;
 pub mod glib;
 
 pub mod canvas {
@@ -42,6 +43,10 @@ pub mod latex {
     pub mod latex_edit;
     pub mod latex_root;
     pub mod latex_synctex;
+}
+
+pub mod media {
+    pub mod media_tracks;
 }
 
 pub mod notes {

@@ -1,0 +1,21 @@
+//! Translations of the user-visible strings of the ported modules
+//! (src/core/i18n.h): `tr("...")` is the `_("...")` of C. `make pot` reads
+//! the Rust files as C with the keyword tr: keep the string literal on the
+//! line of tr( and write it as a plain "..." literal.
+
+use std::ffi::{c_char, CString};
+
+/// GETTEXT_PACKAGE
+const DOMAIN: &std::ffi::CStr = c"lookinfiles";
+
+extern "C" {
+    fn g_dgettext(domain: *const c_char, msgid: *const c_char) -> *const c_char;
+}
+
+/// The translation of msgid (msgid itself when there is none)
+pub fn tr(msgid: &str) -> CString {
+    let id = CString::new(msgid).unwrap_or_default();
+    // SAFETY: C strings; the result is msgid or a string of the catalog,
+    // copied before id goes
+    unsafe { std::ffi::CStr::from_ptr(g_dgettext(DOMAIN.as_ptr(), id.as_ptr())).to_owned() }
+}
