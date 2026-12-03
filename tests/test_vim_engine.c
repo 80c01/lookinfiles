@@ -38,6 +38,13 @@ static void host_clip(gpointer data, const gchar* text) {
     g_string_assign(h->clipboard, text);
 }
 
+/* Every fold command is logged in ex; zk finds no fold */
+static gboolean host_fold(gpointer data, gunichar command) {
+    Host* h = data;
+    g_string_append_printf(h->ex, "fold:%c;", (gchar)command);
+    return command != 'k';
+}
+
 static const gchar* host_file(gpointer data) {
     (void)data;
     return "test.txt";
@@ -79,6 +86,7 @@ static Fixture* fx_new(const gchar* text) {
     h.visible_lines = host_visible;
     h.clipboard_set = host_clip;
     h.file_name = host_file;
+    h.fold = host_fold;
     fx_set(f, text);
     /* set_text must not be an undo step of the test */
     gtk_text_buffer_set_enable_undo(f->buf, FALSE);
@@ -662,6 +670,20 @@ static void test_scrolling_keys(void) {
     fx_free(f);
 }
 
+static void test_fold_commands(void) {
+    Fixture* f = fx_new("|a\nb\n");
+    fx_type(f, "zazczozMzRzAzCzOzj");
+    g_assert_cmpstr(f->host.ex->str, ==, "fold:a;fold:c;fold:o;fold:M;fold:R;fold:A;fold:C;fold:O;fold:j;");
+    g_assert_cmpstr(f->host.messages->str, ==, "");
+    fx_type(f, "zk");
+    g_assert_nonnull(strstr(f->host.messages->str, "E:E490"));
+    /* zz still scrolls; Visual mode has no fold commands */
+    g_string_truncate(f->host.ex, 0);
+    fx_type(f, "zzvza<Esc>");
+    g_assert_cmpstr(f->host.ex->str, ==, "");
+    fx_free(f);
+}
+
 /* Host definition lookup (gd, gD, Ctrl-]) and history across files */
 typedef struct {
     GString* log;
@@ -761,5 +783,6 @@ int main(int argc, char** argv) {
     g_test_add_func("/vim_engine/cmdline_history_completion", test_cmdline_history_completion);
     g_test_add_func("/vim_engine/modes_and_labels", test_modes_and_labels);
     g_test_add_func("/vim_engine/scrolling_keys", test_scrolling_keys);
+    g_test_add_func("/vim_engine/fold_commands", test_fold_commands);
     return g_test_run();
 }

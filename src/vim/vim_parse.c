@@ -148,7 +148,7 @@ static gsize parse_simple(const gunichar* keys, gsize pos, gsize n, gboolean vis
             return 0;
         }
         const gchar* set = k == 'g' ? (visual ? "Jv~uU?qwJ" : "JpPviI&tTa8r")
-                         : k == 'z' ? "ztb.-"
+                         : k == 'z' ? (visual ? "ztb.-" : "ztb.-acoACOMRjk")
                                     : "ZQ";
         if (in_set(k1, set) || (k == 'z' && k1 == VIM_KEY_CR) ||
             (k == 'g' && k1 == VIM_KEY_CTRL('g')) ||

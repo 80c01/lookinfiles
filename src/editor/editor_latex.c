@@ -3,6 +3,7 @@
 
 #include "code/code_symbol.h"
 #include "core/i18n.h"
+#include "editor/editor_fold.h"
 #include "editor/editor_modes.h"
 #include "editor/editor_modes_private.h"
 #include "latex/latex_edit.h"
@@ -433,6 +434,8 @@ static gboolean emacs_key(EditorTab* tab, EditorModeState* st, LatexView* lv, gu
             editor_mode_message(tab, "C-c C-f-");
         } else if (!ctrl && !alt && keyval == GDK_KEY_bracketright) {
             close_env(tab);
+        } else if (!ctrl && !alt && keyval == GDK_KEY_at) {
+            editor_fold_emacs_prefix(tab); /* C-c @: hideshow */
         } else if (ctrl && is_letter(keyval, GDK_KEY_g)) {
             editor_mode_message(tab, "Quit");
         } else {

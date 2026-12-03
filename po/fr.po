@@ -15718,3 +15718,31 @@ msgstr "Ne pas entrer dans les bibliothèques ni la bibliothèque standard"
 
 msgid "Kept for the project; the next start (F5) uses it."
 msgstr "Gardée pour le projet ; le prochain lancement (F5) l’utilise."
+
+msgid "No fold here"
+msgstr "Aucun pli ici"
+
+msgid ""
+"Fold / unfold / toggle the block at the cursor (the arrows of the gutter "
+"show the folds; a click toggles one)"
+msgstr ""
+"Replier / déplier / basculer le bloc du curseur (les flèches de la marge "
+"montrent les plis ; un clic en bascule un)"
+
+msgid "Fold / unfold every level at the cursor"
+msgstr "Replier / déplier tous les niveaux au curseur"
+
+msgid "Fold / unfold everything"
+msgstr "Tout replier / tout déplier"
+
+msgid "Fold / unfold / toggle the block at point (hideshow)"
+msgstr "Replier / déplier / basculer le bloc au point (hideshow)"
+
+msgid "Fold / unfold / toggle the block at the cursor (capital: every level)"
+msgstr ""
+"Replier / déplier / basculer le bloc du curseur (majuscule : tous les "
+"niveaux)"
+
+msgid ""
+"Fold / unfold everything / start of the next fold / end of the previous one"
+msgstr "Tout replier / tout déplier / début du pli suivant / fin du précédent"

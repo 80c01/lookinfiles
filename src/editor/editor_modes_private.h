@@ -3,7 +3,7 @@
 
 /* Internal header shared by editor_modes.c and the per-mode files
  * (editor_notepad.c, editor_emacs.c, editor_vim.c, editor_org.c) and their
- * LaTeX keys (editor_latex.c). Other modules must
+ * LaTeX and fold keys (editor_latex.c, editor_fold.c). Other modules must
  * use editor_modes.h instead. */
 #include "editor/editor_modes.h"
 
@@ -236,6 +236,10 @@ void editor_latex_attach(EditorTab* tab);
 
 /* A key of a LaTeX tab, before the keys of its mode: TRUE when used */
 gboolean editor_latex_handle_key(EditorTab* tab, guint keyval, GdkModifierType state);
+/* The fold keys of Notepad and Emacs (editor_fold.c); claims: the key ends
+ * a fold chord (Ctrl+K Ctrl+0, C-c @ C-M-h) the window would take */
+gboolean editor_fold_handle_key(EditorTab* tab, guint keyval, GdkModifierType state);
+gboolean editor_fold_claims_key(EditorTab* tab, guint keyval, GdkModifierType state);
 
 /* Vim %: on a \begin / \end, *pos moves to its partner (TRUE) */
 gboolean editor_latex_match_pair(EditorTab* tab, GtkTextIter* pos);

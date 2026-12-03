@@ -611,6 +611,10 @@ void vim_e_exec_simple(VimEngine* e, const VimCmd* cmd) {
             default: return;
         }
     }
+    if (k == 'z' && strchr("acoACOMRjk", (gint)k1) != NULL && k1 != 0) {
+        if (e->host.fold == NULL || !e->host.fold(e->hd, k1)) vim_e_message(e, TRUE, "E490: No fold found");
+        return;
+    }
     if (k == 'z') {
         VimScroll how = (k1 == 'z' || k1 == '.') ? VIM_SCROLL_CURSOR_CENTER
                       : (k1 == 't' || k1 == VIM_KEY_CR) ? VIM_SCROLL_CURSOR_TOP : VIM_SCROLL_CURSOR_BOTTOM;

@@ -236,6 +236,8 @@ gchar* lsp_params_initialize(gint pid, const gchar* root_path) {
                     "\"documentationFormat\":[\"markdown\",\"plaintext\"]}},"
                     "\"rename\":{\"prepareSupport\":true},"
                     "\"formatting\":{},\"rangeFormatting\":{},"
+                    "\"foldingRange\":{\"lineFoldingOnly\":true,"
+                    "\"foldingRangeKind\":{\"valueSet\":[\"comment\",\"imports\",\"region\"]}},"
                     "\"codeAction\":{\"codeActionLiteralSupport\":{\"codeActionKind\":{\"valueSet\":[\"\",\"quickfix\","
                     "\"refactor\",\"refactor.extract\",\"refactor.inline\",\"refactor.rewrite\",\"source\","
                     "\"source.organizeImports\",\"source.fixAll\"]}},\"isPreferredSupport\":true,"

@@ -40,8 +40,8 @@ Emacs, Vim). The modules are described in
 
 | Layer | Modules |
 |---|---|
-| 1 (foundation) | `code_symbol` (languages, word under the cursor), `code_scan`, `code_scan_c`, `code_scan_tex` (scanners; LaTeX outline), `code_outline_tree` (outline entries, Markdown headings, tree), `code_index` (project files, ranked lookup, workspace symbol search), `code_tags` (ctags), `lsp_protocol`, `lsp_edit` (text edit application, buffer identifier extraction), `lsp_actions` (formatting and code action messages), `code_lint` (built-in JSON/TOML/YAML/XML syntax diagnostics), `lsp_client`, `lsp_config`, `jump_list` |
-| 3 (feature) | `code_nav` (lookups, jumps, history), `code_intel` (language servers per project), `code_diag` (diagnostics of the files), `code_help` (help cards, signature help, occurrences), `code_refs` (References tab), `code_problems` (Problems tab, diagnostic stepping), `code_outline` (outline of a tab: server, scanner or Markdown, in a worker), `code_symbols` (file symbol picker), `code_workspace_symbols` (project symbol picker), `code_kind_drop` (kind drop-down of both pickers), `code_complete` (autocompletion popover), `code_rename` (multi-file LSP rename), `code_edits` (workspace and text edits applied to the tabs and files), `code_actions` (formatting, code actions popover), `editor_tagbar` (tagbar) |
+| 1 (foundation) | `code_symbol` (languages, word under the cursor), `code_scan`, `code_scan_c`, `code_scan_tex` (scanners; LaTeX outline), `code_outline_tree` (outline entries, Markdown headings, tree), `code_index` (project files, ranked lookup, workspace symbol search), `code_tags` (ctags), `lsp_protocol`, `lsp_edit` (text edit application, buffer identifier extraction), `lsp_actions` (formatting and code action messages), `code_lint` (built-in JSON/TOML/YAML/XML syntax diagnostics), `fold_ranges` (folding without a server), `lsp_fold` (`foldingRange` messages), `lsp_client`, `lsp_config`, `jump_list` |
+| 3 (feature) | `code_nav` (lookups, jumps, history), `code_intel` (language servers per project), `code_diag` (diagnostics of the files), `code_help` (help cards, signature help, occurrences), `code_refs` (References tab), `code_problems` (Problems tab, diagnostic stepping), `code_outline` (outline of a tab: server, scanner or Markdown, in a worker), `code_symbols` (file symbol picker), `code_workspace_symbols` (project symbol picker), `code_kind_drop` (kind drop-down of both pickers), `code_complete` (autocompletion popover), `code_rename` (multi-file LSP rename), `code_edits` (workspace and text edits applied to the tabs and files), `code_actions` (formatting, code actions popover), `editor_tagbar` (tagbar), `editor_fold` (folds of the editor tabs) |
 
 ## Backends
 
@@ -72,6 +72,41 @@ Emacs, Vim). The modules are described in
   after a minute. The server's signature is shown as Markdown.
 - **Help without a server**: the declaration line (or ctags signature) and
   the comment above it (`code_scan_doc_comment()`).
+
+## Folding
+
+- **Ranges**: `textDocument/foldingRange` when the tab's server gives it
+  (asked with `lineFoldingOnly`: a range shows its first line and hides
+  the others up to its last), else `fold_ranges` in a worker: braces and
+  `/* */` comments (C family, JavaScript, Rust, Go, Java, JSON, CSS...),
+  `{}` with `#` comments (Perl, R, Tcl), runs of line comments and of
+  imports, `#region` / `#pragma region` markers; indentation for every
+  other text (Python, YAML, Makefile...); headings and fences in Markdown;
+  sections and environments in LaTeX. A closing brace at the start of its
+  line stays shown. Read again 600 ms after the last edit; a server that
+  has not answered within 2.5 s is not waited for (its answer still wins
+  when it comes). Not above 4 M characters.
+- **Folds**: an invisible tag of the buffer over the hidden lines (the
+  views of a split file share them), each fold a mark at the start of its
+  shown line; a fold stays while a range still starts on its line. The
+  ranges follow the line breaks typed until they are read again.
+- **The cursor never hides**: a move of one line into a fold (Vim `j` /
+  `k`, an engine stepping by lines) steps over it; any other move into one
+  (search, definition, diagnostic, jump) opens it; an edit of its hidden
+  lines, or of the line break before them, opens it too. Folding the lines
+  under the cursor puts it on the shown line.
+- **Gutter**: a column between the line numbers and the change bars
+  (`diff_gutter_set_fold_funcs()`, per view): down arrows on the ranges,
+  right arrows on the folds; a click toggles. Lines of no height (folded)
+  are skipped by the numbers.
+- **Keys**: Vim through the `fold` callback of `VimHost` (`E490` when
+  there is no fold); Notepad and Emacs in `editor_fold_handle_key()`, the
+  second key of `Ctrl+K` and the keys after `C-c @` claimed before the
+  window's (`Ctrl+0` resets the zoom elsewhere; `Ctrl+Q` still quits). In
+  a LaTeX tab, whose `C-c` prefix is LaTeX's, `C-c @` is handed over.
+- **Not done**: Vim operators on a closed fold act on its shown line only
+  (Vim takes the whole fold), no `zf` / `zd` manual folds, folds are not
+  kept in the session, Org-mode tabs keep their own folding.
 
 ## Adding a request
 
@@ -105,6 +140,10 @@ layer 1 module with its unit test, columns converted with
 | Format (LSP) | `Shift+Alt+F` (the selection, else the file), `Ctrl+K Ctrl+F` | `M-x lsp-format-buffer`, `lsp-format-region` | `:Format` |
 | Code actions (LSP) | `Ctrl+.` | `M-x lsp-execute-code-action` | `:CodeAction` |
 | Tagbar | `Ctrl+K Ctrl+O` | `M-x imenu-list` | `:TagbarToggle`, `:Tagbar` |
+| Fold / unfold / toggle | `Ctrl+Shift+[` / `Ctrl+Shift+]` / `Ctrl+K Ctrl+L` | `C-c @ C-h` / `C-c @ C-s` / `C-c @ C-c` | `zc` / `zo` / `za` |
+| Every level at the cursor | `Ctrl+K Ctrl+[` / `Ctrl+K Ctrl+]` | — | `zC` / `zO` / `zA` |
+| Fold / unfold everything | `Ctrl+K Ctrl+0` / `Ctrl+K Ctrl+J` | `C-c @ C-M-h` / `C-c @ C-M-s` | `zM` / `zR` |
+| Next / previous fold | — | — | `zj` / `zk` |
 | By name | — | — | `:tag {name}` |
 
 Notes:

@@ -322,6 +322,9 @@ static const KeyHelpEntry KEY_HELP[] = {
     {N_("Editor: Notepad mode"), "Shift+Alt+F / Ctrl+K Ctrl+F", N_("Format the selection, else the file / the selection (LSP)"), 0},
     {N_("Editor: Notepad mode"), "Ctrl+.", N_("Code actions at the cursor: quick fixes, refactorings (LSP; Enter or 1-9 applies one)"), 0},
     {N_("Editor: Notepad mode"), "Ctrl+K Ctrl+O", N_("Show / hide the tagbar: symbols or Markdown headings beside the text (Enter goes, s sorts, c collapses / expands all, Esc back, q hides; in it, the moving and search keys of the mode)"), 0},
+    {N_("Editor: Notepad mode"), "Ctrl+Shift+[ / Ctrl+Shift+] / Ctrl+K Ctrl+L", N_("Fold / unfold / toggle the block at the cursor (the arrows of the gutter show the folds; a click toggles one)"), 0},
+    {N_("Editor: Notepad mode"), "Ctrl+K Ctrl+[ / Ctrl+K Ctrl+]", N_("Fold / unfold every level at the cursor"), 0},
+    {N_("Editor: Notepad mode"), "Ctrl+K Ctrl+0 / Ctrl+K Ctrl+J", N_("Fold / unfold everything"), 0},
     /* Editor: Emacs Mode (Visual Clone) */
     {N_("Editor: Emacs mode"), "C-x C-s / C-x C-w", N_("Save buffer / Write file (Save As with chosen file name in minibuffer)"), 0},
     {N_("Editor: Emacs mode"), "C-x 2 / C-x 3", N_("Split view: the file in a second window below / to the right (own point, shared text and undo)"), 0},
@@ -342,6 +345,8 @@ static const KeyHelpEntry KEY_HELP[] = {
     {N_("Editor: Emacs mode"), "M-? / M-g i / M-g s", N_("References (References tab) / symbols of the buffer (imenu) / symbols of the project"), 0},
     {N_("Editor: Emacs mode"), "M-g n / M-g p / C-M-i / M-/", N_("Next / previous diagnostic in the buffer / autocompletion at point"), 0},
     {N_("Editor: Emacs mode"), "M-x imenu-list", N_("Show / hide the tagbar: symbols or Markdown headings beside the text (RET goes, s sorts, c collapses / expands all, Esc back, q hides; in it, the moving and search keys of the mode)"), 0},
+    {N_("Editor: Emacs mode"), "C-c @ C-h / C-c @ C-s / C-c @ C-c", N_("Fold / unfold / toggle the block at point (hideshow)"), 0},
+    {N_("Editor: Emacs mode"), "C-c @ C-M-h / C-c @ C-M-s", N_("Fold / unfold everything"), 0},
     {N_("Editor: Emacs mode"), "M-x", N_("Execute command (e.g. flymake-show-buffer-diagnostics, lsp-rename, lsp-format-buffer, lsp-execute-code-action, revert-buffer, auto-revert-mode)"), 0},
     {N_("Editor: Emacs mode"), "Tab / C-g (minibuffer)", N_("Complete the command, tag or *Heading link (lists candidates) / quit the prompt"), 0},
     /* Editor: Vim Mode */
@@ -367,6 +372,8 @@ static const KeyHelpEntry KEY_HELP[] = {
     {N_("Editor: Vim mode"), ":Format / :CodeAction", N_("Code files: format the file / code actions at the cursor: quick fixes, refactorings (LSP)"), 0},
     {N_("Editor: Vim mode"), "Insert: Ctrl+Space", N_("Autocompletion popover (LSP or buffer words)"), 0},
     {N_("Editor: Vim mode"), ":TagbarToggle / :Tagbar", N_("Show / hide the tagbar: symbols or Markdown headings beside the text (Enter goes, s sorts, c collapses / expands all, Esc back, q hides; in it, the moving and search keys of the mode)"), 0},
+    {N_("Editor: Vim mode"), "zc / zo / za / zC / zO / zA", N_("Fold / unfold / toggle the block at the cursor (capital: every level)"), 0},
+    {N_("Editor: Vim mode"), "zM / zR / zj / zk", N_("Fold / unfold everything / start of the next fold / end of the previous one"), 0},
     {N_("Editor: Vim mode"), ":[range]s/pat/rep/gi", N_("Substitute (& \\1 \\u \\U \\r); :g/pat/cmd, :v, :&& , & repeat"), 0},
     {N_("Editor: Vim mode"), ":d :y :pu :r! :m :t :j :> :normal", N_("Line commands on ranges (%, 'a, '<,'>, /pat/, .+1, $)"), 0},
     {N_("Editor: Vim mode"), ":sort :retab :center :reg", N_("Sort lines (n i u !), retab, align, list registers / :marks"), 0},

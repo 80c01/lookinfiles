@@ -104,6 +104,9 @@ static void test_motions_commands(void) {
     g_assert_cmpint(parse("gJ", FALSE, &c), ==, VIM_PARSE_DONE);
     g_assert_cmpint(c.kind, ==, VIM_CMD_SIMPLE);
     g_assert_cmpint(parse("zz", FALSE, &c), ==, VIM_PARSE_DONE);
+    g_assert_cmpint(parse("za", FALSE, &c), ==, VIM_PARSE_DONE);
+    g_assert_cmpint(parse("zM", FALSE, &c), ==, VIM_PARSE_DONE);
+    g_assert_cmpint(parse("za", TRUE, &c), ==, VIM_PARSE_INVALID);
     g_assert_cmpint(parse("ZZ", FALSE, &c), ==, VIM_PARSE_DONE);
     g_assert_cmpint(parse("<C-r>", FALSE, &c), ==, VIM_PARSE_DONE);
     g_assert_cmpint(parse("<C-v>", FALSE, &c), ==, VIM_PARSE_DONE);

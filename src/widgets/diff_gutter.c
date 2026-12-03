@@ -20,6 +20,8 @@
 #define NUMBERS_MIN_DIGITS 2
 /* The debugger's mark column, left of the numbers (live gutters) */
 #define MARKS_WIDTH 14
+/* The fold column, between the numbers and the change bar */
+#define FOLDS_WIDTH 14
 
 static DiffGutterMarkFunc mark_func;
 static DiffGutterClickFunc click_func;
@@ -47,6 +49,9 @@ typedef struct {
     gint numbers_from; /* buffer line numbered 1, -1 when numbers are hidden */
     gint width;        /* current gutter width */
     guint width_idle_id;
+    DiffGutterFoldFunc fold_func; /* this view's folds, or NULL */
+    DiffGutterClickFunc fold_click;
+    gpointer fold_data;
 } DiffGutter;
 
 typedef struct {
@@ -104,9 +109,13 @@ static gint marks_width(DiffGutter* g) {
     return g->live && mark_func != NULL ? MARKS_WIDTH : 0;
 }
 
+static gint folds_width(DiffGutter* g) {
+    return g->fold_func != NULL ? FOLDS_WIDTH : 0;
+}
+
 static gint wanted_width(DiffGutter* g) {
     if (g->numbers_from < 0) {
-        return marks_width(g) + DIFF_GUTTER_WIDTH;
+        return marks_width(g) + folds_width(g) + DIFF_GUTTER_WIDTH;
     }
     gint last = gtk_text_buffer_get_line_count(g->buffer) - g->numbers_from;
     gint digits = 1;
@@ -118,7 +127,8 @@ static gint wanted_width(DiffGutter* g) {
     gint digit_w = 0;
     pango_layout_get_pixel_size(layout, &digit_w, NULL);
     g_object_unref(layout);
-    return marks_width(g) + NUMBERS_PAD_LEFT + digits * digit_w + NUMBERS_PAD_RIGHT + DIFF_GUTTER_WIDTH;
+    return marks_width(g) + NUMBERS_PAD_LEFT + digits * digit_w + NUMBERS_PAD_RIGHT + folds_width(g) +
+           DIFF_GUTTER_WIDTH;
 }
 
 static void update_width(DiffGutter* g) {
@@ -355,6 +365,25 @@ static void draw_debug_marks(cairo_t* cr, guint marks, double y, double h) {
     }
 }
 
+/* A fold arrow of a line at y (height h), the column starting at x: down
+ * when open, right when closed */
+static void draw_fold(cairo_t* cr, guint state, double x, double y, double h) {
+    double cx = x + FOLDS_WIDTH / 2.0;
+    double cy = y + MIN(h, 18.0) / 2.0;
+    set_source_role(cr, state == DIFF_GUTTER_FOLD_CLOSED ? PAL_FG : PAL_FG_SUBTLE);
+    if (state == DIFF_GUTTER_FOLD_CLOSED) {
+        cairo_move_to(cr, cx - 2.5, cy - 4.5);
+        cairo_line_to(cr, cx + 2.5, cy);
+        cairo_line_to(cr, cx - 2.5, cy + 4.5);
+    } else {
+        cairo_move_to(cr, cx - 4.5, cy - 2.5);
+        cairo_line_to(cr, cx, cy + 2.5);
+        cairo_line_to(cr, cx + 4.5, cy - 2.5);
+    }
+    cairo_set_line_width(cr, 1.5);
+    cairo_stroke(cr);
+}
+
 /* Move to the next line; FALSE on the last one. gtk_text_iter_forward_line()
  * returns FALSE on reaching an empty last line, which must be drawn too. */
 static gboolean next_line(GtkTextIter* it) {
@@ -372,9 +401,10 @@ static void on_draw(GtkDrawingArea* area, cairo_t* cr, int width, int height, gp
         /* Font, line count or mark column changed: resize outside of drawing */
         g->width_idle_id = g_idle_add(on_width_idle, g);
     }
-    if (!numbers && !debug && (g->marks == NULL || g->n_marks == 0)) {
+    if (!numbers && !debug && g->fold_func == NULL && (g->marks == NULL || g->n_marks == 0)) {
         return;
     }
+    double fold_x = width - DIFF_GUTTER_WIDTH - folds_width(g);
     double bar_x = width - DIFF_GUTTER_WIDTH;
     PangoLayout* layout = NULL;
     gint cursor_line = -1;
@@ -395,13 +425,22 @@ static void on_draw(GtkDrawingArea* area, cairo_t* cr, int width, int height, gp
         gint by = 0;
         gint bh = 0;
         gtk_text_view_get_line_yrange(g->view, &it, &by, &bh);
+        if (bh <= 0) {
+            continue; /* a folded line */
+        }
         gint wy = 0;
         gtk_text_view_buffer_to_window_coords(g->view, GTK_TEXT_WINDOW_LEFT, 0, by, NULL, &wy);
         if (wy > height) {
             break;
         }
         if (numbers && line >= g->numbers_from) {
-            draw_number(g, cr, layout, line - g->numbers_from + 1, line == cursor_line, wy, bar_x);
+            draw_number(g, cr, layout, line - g->numbers_from + 1, line == cursor_line, wy, fold_x);
+        }
+        if (g->fold_func != NULL) {
+            guint state = g->fold_func(g->view, line, g->fold_data);
+            if (state != DIFF_GUTTER_FOLD_NONE) {
+                draw_fold(cr, state, fold_x, wy, bh);
+            }
         }
         if (debug) {
             draw_debug_marks(cr, mark_func(g->view, line, mark_data), wy, bh);
@@ -503,8 +542,12 @@ static void on_gutter_pressed(GtkGestureClick* gesture, gint n_press, gdouble x,
     GtkTextIter it;
     gtk_text_view_get_line_at_y(g->view, &it, by, NULL);
     gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+    gint width = gtk_widget_get_width(g->area);
     if (click_func != NULL && x < marks_width(g)) {
         click_func(g->view, gtk_text_iter_get_line(&it), mark_data);
+    } else if (g->fold_click != NULL && x >= width - DIFF_GUTTER_WIDTH - folds_width(g) &&
+               g->fold_func(g->view, gtk_text_iter_get_line(&it), g->fold_data) != DIFF_GUTTER_FOLD_NONE) {
+        g->fold_click(g->view, gtk_text_iter_get_line(&it), g->fold_data);
     } else {
         gtk_text_buffer_place_cursor(g->buffer, &it);
         gtk_widget_grab_focus(GTK_WIDGET(g->view));
@@ -516,6 +559,18 @@ void diff_gutter_set_mark_funcs(DiffGutterMarkFunc marks, DiffGutterClickFunc cl
     click_func = click;
     mark_data = data;
     for (GList* l = gutters; l != NULL; l = l->next) update_width(l->data);
+}
+
+void diff_gutter_set_fold_funcs(GtkWidget* text_view, DiffGutterFoldFunc fold, DiffGutterClickFunc click,
+                                gpointer data) {
+    DiffGutter* g = g_object_get_data(G_OBJECT(text_view), DIFF_GUTTER_KEY);
+    if (g == NULL) {
+        return;
+    }
+    g->fold_func = fold;
+    g->fold_click = fold != NULL ? click : NULL;
+    g->fold_data = data;
+    update_width(g);
 }
 
 void diff_gutter_queue_draw_all(void) {

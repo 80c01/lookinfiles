@@ -651,6 +651,10 @@ key F9;                 shot breakpoint_set           # a red dot left of the li
 key F5; sleep 1;        shot debug_program_dialog     # the program of the C project asked
 key Escape; sleep 0.3;  shot debug_dialog_cancelled
 key F9;                 shot breakpoint_removed
+key ctrl+shift+bracketleft; shot fold_closed     # Ctrl+Shift+[: main() folded, a right arrow in the gutter
+key ctrl+shift+bracketright; shot fold_opened
+key ctrl+k ctrl+0;      shot fold_everything      # Ctrl+K Ctrl+0: every block folded
+key ctrl+k ctrl+j;      shot fold_nothing
 key ctrl+k ctrl+o; sleep 1; shot tagbar_shown       # symbols beside the text, on main()
 key c;                  shot tagbar_collapsed     # every group collapsed
 key c;                  shot tagbar_expanded

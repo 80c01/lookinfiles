@@ -52,6 +52,19 @@ typedef guint (*DiffGutterMarkFunc)(GtkTextView* view, gint line, gpointer data)
 typedef void (*DiffGutterClickFunc)(GtkTextView* view, gint line, gpointer data);
 /* Set the functions (NULL: no mark column); every live gutter is redrawn */
 void diff_gutter_set_mark_funcs(DiffGutterMarkFunc marks, DiffGutterClickFunc click, gpointer data);
+/* Fold arrows of an editor view, in a column between the line numbers and
+ * the change bars: an open fold points down, a closed one right. Set per
+ * view (NULL fold: no column). */
+enum {
+    DIFF_GUTTER_FOLD_NONE = 0,
+    DIFF_GUTTER_FOLD_OPEN,
+    DIFF_GUTTER_FOLD_CLOSED
+};
+/* The fold state (DIFF_GUTTER_FOLD_*) of 0-based line of view */
+typedef guint (*DiffGutterFoldFunc)(GtkTextView* view, gint line, gpointer data);
+void diff_gutter_set_fold_funcs(GtkWidget* text_view, DiffGutterFoldFunc fold, DiffGutterClickFunc click,
+                                gpointer data);
+
 /* Redraw the marks of every gutter */
 void diff_gutter_queue_draw_all(void);
 

@@ -17,6 +17,7 @@
 #include "code/code_workspace_symbols.h"
 #include "code/code_actions.h"
 #include "code/code_rename.h"
+#include "editor/editor_fold.h"
 #include "editor/editor_tagbar.h"
 #include "editor/editor_watch.h"
 #include "vim/vim_engine.h"
@@ -561,6 +562,23 @@ static gboolean on_match_pair(gpointer data, GtkTextIter* pos) {
     return editor_latex_match_pair(data, pos);
 }
 
+/* za zc zo zA zC zO zM zR zj zk: the tab's folds */
+static gboolean on_fold(gpointer data, gunichar command) {
+    static const struct {
+        gunichar key;
+        EditorFoldAction action;
+    } KEYS[] = {
+        {'a', EDITOR_FOLD_TOGGLE}, {'c', EDITOR_FOLD_CLOSE}, {'o', EDITOR_FOLD_OPEN},
+        {'A', EDITOR_FOLD_TOGGLE_ALL_LEVELS}, {'C', EDITOR_FOLD_CLOSE_ALL_LEVELS},
+        {'O', EDITOR_FOLD_OPEN_ALL_LEVELS}, {'M', EDITOR_FOLD_CLOSE_EVERYTHING},
+        {'R', EDITOR_FOLD_OPEN_EVERYTHING}, {'j', EDITOR_FOLD_NEXT}, {'k', EDITOR_FOLD_PREVIOUS},
+    };
+    for (gsize i = 0; i < G_N_ELEMENTS(KEYS); i++) {
+        if (KEYS[i].key == command) return editor_fold_run(data, KEYS[i].action);
+    }
+    return FALSE;
+}
+
 /* Ctrl-O / Tab past the buffer's jump list: the history across files */
 static gboolean on_jump_history(gpointer data, gboolean older) {
     EditorTab* tab = data;
@@ -1019,6 +1037,7 @@ void vim_activate(EditorTab* tab) {
             .references = on_references,
             .diagnostic_step = on_diagnostic_step,
             .match_pair = on_match_pair,
+            .fold = on_fold,
         };
         st->vim = vim_engine_new(tab->buffer, &host, tab);
         shared = g_new0(SharedEngine, 1);

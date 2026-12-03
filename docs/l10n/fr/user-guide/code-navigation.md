@@ -23,6 +23,8 @@ dans les trois modes.
 | Formater la sélection, sinon le fichier (LSP) | `Shift+Alt+F` | `M-x lsp-format-buffer` | `:Format` |
 | Actions de code : corrections rapides, refactorisations (LSP) | `Ctrl+.` | `M-x lsp-execute-code-action` | `:CodeAction` |
 | Barre de symboles (à côté du texte) | `Ctrl+K Ctrl+O` | `M-x imenu-list` | `:TagbarToggle` |
+| Replier / déplier le bloc du curseur, basculer | `Ctrl+Shift+[` / `Ctrl+Shift+]`, `Ctrl+K Ctrl+L` | `C-c @ C-h` / `C-c @ C-s`, `C-c @ C-c` | `zc` / `zo`, `za` |
+| Tout replier / tout déplier | `Ctrl+K Ctrl+0` / `Ctrl+K Ctrl+J` | `C-c @ C-M-h` / `C-c @ C-M-s` | `zM` / `zR` |
 
 - Redemander la définition sur une définition passe au candidat suivant ;
   la ligne de message dit lequel est affiché et combien il y en a.
@@ -59,6 +61,17 @@ regroupement par sorte et l’ordre du fichier, `Esc` revient au texte, `q`
 la masque ; `Alt+Right` depuis le texte y entre, `Alt+Left` en revient (aussi les touches de panneau du mode de l’onglet : `Ctrl+W l` / `Ctrl+W h` en Vim, `C-x o`, `F6` / `Shift+F6`) ; son en-tête porte une ligne d’accent tant qu’elle a le focus. Dedans, les touches du mode de l’onglet déplacent (`j` / `k`, `gg` / `G`, `Ctrl+F` / `Ctrl+B`, `h` / `l` replient / déplient une ligne en Vim ; `C-n` / `C-p`, `M-<` / `M->`, `C-v` / `M-v`, `C-b` / `C-f` en Emacs ; les flèches, `Page Up` / `Page Down`, `Ctrl+Home` / `Ctrl+End` dans tous les modes) et cherchent dans les noms, lignes repliées comprises, dans une barre en bas (`/` puis `n` / `N` en Vim, `C-s` / `C-r` en Emacs, `Ctrl+F` puis `F3` / `Shift+F3` en Notepad ; `Enter` ou `Esc` reste sur le résultat, `C-g` revient au départ) ; la barre de symboles de l’aperçu prend les touches du mode global. Chaque onglet affiche ou masque la sienne (un
 nouvel onglet suit les Préférences, page Éditeur), et
 sa largeur est partagée par les onglets.
+
+Le **repliement** cache l’intérieur d’un bloc, d’un commentaire, d’une
+section : des flèches dans la marge, à côté des numéros de ligne, montrent
+ce qui peut être replié, et un clic sur l’une replie ou déplie le bloc. Les
+blocs viennent du serveur de langage, sinon des accolades, de
+l’indentation (Python, YAML...), des titres d’un fichier Markdown ou des
+sections et environnements d’un fichier LaTeX. Se déplacer ligne par ligne
+saute un bloc replié ; sauter dedans (une recherche, une définition) ou le
+modifier le déplie. En mode Vim, `zC` / `zO` / `zA` agissent sur tous les
+niveaux au curseur et `zj` / `zk` vont au pli suivant / précédent ; dans
+Notepad, `Ctrl+K Ctrl+[` / `Ctrl+K Ctrl+]`.
 
 Dans un fichier Markdown, la liste des symboles et la barre de symboles
 affichent les titres. Dans un fichier LaTeX, elles affichent les parties,

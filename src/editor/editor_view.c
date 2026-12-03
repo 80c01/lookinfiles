@@ -12,6 +12,7 @@
 #include "widgets/diff_gutter.h"
 #include "code/code_help.h"
 #include "code/code_complete.h"
+#include "editor/editor_fold.h"
 #include "editor/editor_tagbar.h"
 #include "editor/editor_watch.h"
 #include "core/file_types.h"
@@ -426,6 +427,7 @@ void editor_view_build(AppData* app, EditorTab* tab, GtkTextBuffer* buffer) {
     gtk_box_append(GTK_BOX(container), tab->status_bar);
     tab->container = container;
     editor_modes_init_tab(app, tab);
+    editor_fold_attach(app, tab);
 
     g_signal_connect(buffer, "mark-set", G_CALLBACK(on_editor_cursor_moved), view);
     g_signal_connect_after(buffer, "changed", G_CALLBACK(on_editor_text_changed), view);
@@ -439,6 +441,7 @@ void editor_view_release(EditorTab* tab) {
     code_help_detach(tab);
     code_complete_detach(tab);
     editor_tagbar_release(tab);
+    editor_fold_release(tab);
     g_signal_handlers_disconnect_by_data(tab->buffer, tab);
     if (tab->view != NULL) {
         g_signal_handlers_disconnect_by_data(tab->buffer, tab->view);

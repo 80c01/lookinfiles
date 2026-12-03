@@ -1693,7 +1693,9 @@ Layers, from bottom to top
 - `code_intel` — language servers for code navigation: one `LspClient` per
   project and command, open tabs synchronized before each request, results
   with byte columns; FALSE when no server serves the tab (callers then use
-  the index). `code_help` — help cards (`GtkPopover` parented to the tab
+  the index). Every request goes out through one function; a new one goes
+  in its own module with `code_intel_request()` (raw result, params built
+  once the server is known; docs/code-nav.md, "Adding a request"). `code_help` — help cards (`GtkPopover` parented to the tab
   container, never the text view) and signature help, from `code_intel` or
   `code_nav_find()`; also highlights the other occurrences of the word at
   the cursor. `code_diag` keeps the diagnostics: `code_intel` stores what
@@ -1865,6 +1867,14 @@ Layers, from bottom to top
   `code_intel_resolve_action()` and `code_intel_execute_command()`; the
   `workspace/applyEdit` a server sends back is applied by `code_intel`
   (`lsp_client_set_request_func()`).
+- `fold_ranges` (layer 1) — folding ranges without a server: braces,
+  indentation, Markdown, LaTeX; `lsp_fold` (layer 1) — the
+  `textDocument/foldingRange` messages. Unit-tested.
+- `editor_fold` — the folds of an editor tab (docs/code-nav.md,
+  "Folding"): ranges from `code_intel_request()` or `fold_ranges` in a
+  worker, an invisible tag per buffer, arrows in the gutter
+  (`diff_gutter_set_fold_funcs()`), the cursor kept out of folds, the keys
+  of the three modes (Vim through `VimHost.fold`).
 - `editor_tagbar` — the tagbar of an editor tab: an `outline_pane` beside
   the view, fed by `code_outline` after a pause in the edits, following the
   cursor and jumping through `code_nav`.

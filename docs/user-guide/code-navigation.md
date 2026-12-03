@@ -22,6 +22,8 @@ it is used, and show what it is, in all three modes.
 | Format the selection, else the file (LSP) | `Shift+Alt+F` | `M-x lsp-format-buffer` | `:Format` |
 | Code actions: quick fixes, refactorings (LSP) | `Ctrl+.` | `M-x lsp-execute-code-action` | `:CodeAction` |
 | Tagbar (symbols beside the text) | `Ctrl+K Ctrl+O` | `M-x imenu-list` | `:TagbarToggle` |
+| Fold / unfold the block at the cursor, toggle it | `Ctrl+Shift+[` / `Ctrl+Shift+]`, `Ctrl+K Ctrl+L` | `C-c @ C-h` / `C-c @ C-s`, `C-c @ C-c` | `zc` / `zo`, `za` |
+| Fold / unfold everything | `Ctrl+K Ctrl+0` / `Ctrl+K Ctrl+J` | `C-c @ C-M-h` / `C-c @ C-M-s` | `zM` / `zR` |
 
 - Pressing "definition" again on a definition goes to the next candidate;
   the message line says which one is shown and how many there are.
@@ -55,6 +57,16 @@ key), `s` switches between grouping by kind and file order, `Esc` returns to
 the text, `q` hides it; `Alt+Right` from the text goes into it, `Alt+Left` comes back (also the panel keys of the tab's mode: `Ctrl+W l` / `Ctrl+W h` in Vim, `C-x o`, `F6` / `Shift+F6`); its header shows an accent line while it has the focus. In it, the keys of the tab's mode move (`j` / `k`, `gg` / `G`, `Ctrl+F` / `Ctrl+B`, `h` / `l` close / open a row in Vim; `C-n` / `C-p`, `M-<` / `M->`, `C-v` / `M-v`, `C-b` / `C-f` in Emacs; the arrows, `Page Up` / `Page Down`, `Ctrl+Home` / `Ctrl+End` in every mode) and search the names, collapsed rows included, in a bar at its bottom (`/` then `n` / `N` in Vim, `C-s` / `C-r` in Emacs, `Ctrl+F` then `F3` / `Shift+F3` in Notepad; `Enter` or `Esc` stays on the match, `C-g` goes back); the preview tagbar takes the keys of the global mode. Each tab shows or hides its own (a new
 tab follows the Preferences, Editor page), and its width is
 shared by the tabs.
+
+**Folding** hides the inside of a block, a comment, a section: arrows in
+the gutter, beside the line numbers, show what can be folded, and a click
+on one folds or unfolds it. The blocks come from the language server, else
+from the braces, the indentation (Python, YAML...), the headings of a
+Markdown file or the sections and environments of a LaTeX file. Moving
+line by line steps over a folded block; jumping into one (a search, a
+definition) or editing it opens it. In Vim mode, `zC` / `zO` / `zA` act on
+every level at the cursor and `zj` / `zk` go to the next / previous fold;
+in Notepad, `Ctrl+K Ctrl+[` / `Ctrl+K Ctrl+]`.
 
 In a Markdown file, the symbol list and the tagbar show the headings. In a
 LaTeX file they show the parts, chapters, sections... and beamer frames,

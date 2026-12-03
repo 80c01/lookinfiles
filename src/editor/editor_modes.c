@@ -1048,7 +1048,6 @@ gchar* editor_tab_file_text(EditorTab* tab) {
     return text;
 }
 
-
 static gboolean watch_hook_auto_reload(EditorTab* tab) {
     if (tab == NULL) return FALSE;
     if (tab->mode == EDITOR_MODE_VIM) {
@@ -1162,7 +1161,8 @@ gboolean editor_modes_handle_key(AppData* app, EditorTab* tab, guint keyval,
     (void)keycode;
     if (tab == NULL || tab->mode_state == NULL) return FALSE;
     EditorModeState* st = tab->mode_state;
-    if (code_complete_handle_key(tab, keyval, state) || editor_latex_handle_key(tab, keyval, state)) return TRUE;
+    if (code_complete_handle_key(tab, keyval, state) || editor_fold_handle_key(tab, keyval, state) ||
+        editor_latex_handle_key(tab, keyval, state)) return TRUE;
     code_help_on_key(tab, keyval);
     gboolean was_c_u = st->emacs_universal_arg;
     gboolean handled = dispatch_key(app, tab, st, keyval, state);
@@ -1180,8 +1180,8 @@ gboolean editor_modes_claims_key(AppData* app, guint keyval, GdkModifierType sta
     EditorTab* tab = app->last_focused_editor;
     /* Only the tab whose view has the focus (the pointer may be stale otherwise) */
     if (focus == NULL || focus != tab->view || tab->mode_state == NULL) return FALSE;
-    if (tab->mode == EDITOR_MODE_VIM && vim_claims_key(tab, keyval, state)) return TRUE;
-    return orgmode_editor_claims_key(tab, keyval, state);
+    return (tab->mode == EDITOR_MODE_VIM && vim_claims_key(tab, keyval, state)) ||
+           editor_fold_claims_key(tab, keyval, state) || orgmode_editor_claims_key(tab, keyval, state);
 }
 
 void editor_modes_step_tab(EditorTab* tab, gint step) {
