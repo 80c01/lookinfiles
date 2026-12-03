@@ -84,6 +84,7 @@ pub mod formats {
     pub mod hex_dump;
     pub mod log_view;
     pub mod png_encode;
+    pub mod side_diff;
 }
 
 pub mod theme {
