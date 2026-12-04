@@ -136,6 +136,7 @@ pub mod explorer {
 }
 
 pub mod formats {
+    pub mod class_info;
     pub mod csv;
     pub mod data_tree;
     pub mod diff_view;
