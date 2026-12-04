@@ -393,6 +393,13 @@ pub struct GHashTableIter {
     _private: [*mut c_void; 6],
 }
 
+impl GHashTableIter {
+    /// Storage for g_hash_table_iter_init()
+    pub fn new() -> GHashTableIter {
+        GHashTableIter { _private: [std::ptr::null_mut(); 6] }
+    }
+}
+
 extern "C" {
     pub fn g_hash_table_destroy(table: *mut GHashTable);
     pub fn g_hash_table_new_full(
