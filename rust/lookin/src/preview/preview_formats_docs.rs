@@ -9,7 +9,7 @@ use super::{
 };
 use crate::capi::preview_doc::{self as pd, PreviewDoc};
 use crate::formats::{
-    cert_view, class_info, elf_info, font_info, gettext_view, man_view, notebook, parquet_view, pcap_info, pyc_info, tfm_info, torrent_info, wasm_info,
+    cert_view, class_info, elf_info, sqlite_view, font_info, gettext_view, man_view, notebook, parquet_view, pcap_info, pyc_info, tfm_info, torrent_info, wasm_info,
 };
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Gboolean};
@@ -51,7 +51,6 @@ extern "C" {
     fn preview_doc_add_font_file(doc: *mut PreviewDoc, path: *const c_char);
     fn preview_doc_add_font_span(doc: *mut PreviewDoc, start: c_int, end: c_int, description: *const c_char);
 
-    fn sqlite_view_append(doc: *mut PreviewDoc, path: *const c_char, head: *const u8, head_len: usize, error: *mut *mut c_void) -> Gboolean;
     fn office97_preview(
         path: *const c_char,
         name: *const c_char,
@@ -152,7 +151,7 @@ pub(super) unsafe fn build_translation(input: &PreviewInput, _cancellable: *mut 
 
 pub(super) unsafe fn build_database(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let body = Doc::new();
-    if sqlite_view_append(body.0, input.path, input.head, input.head_len, error) == 0 {
+    if sqlite_view::sqlite_view_append(body.0, input.path, input.head, input.head_len, error) == 0 {
         return null_mut();
     }
     titled_body(input, tr("SQLite database").as_ptr(), body.0)
