@@ -164,6 +164,7 @@ pub mod formats {
     pub mod man_view;
     pub mod pcap_info;
     pub mod png_encode;
+    pub mod pyc_info;
     pub mod side_diff;
     pub mod text_outline;
     pub mod tfm_info;
