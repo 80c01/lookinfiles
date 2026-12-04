@@ -17,8 +17,11 @@ of its header, so its C callers and its unit test do not change.
 `make` builds the C objects into `build/liblookin_c.a`, then runs
 `cargo build --offline --release` (target folder `build/cargo/`) and copies
 the program to `./lookinfiles`. `make test` links each C unit test with
-`liblookin.a`. Rust is required to build: `sudo apt install cargo`, or
-rustup (1.75 or later).
+`liblookin.a`. Rust 1.77 or later is required to build (the `c"..."`
+literals): the `cargo` package of the distribution when it is that recent
+(Debian 13, Fedora, Arch; Ubuntu 24.04 has 1.75), else rustup
+(https://rustup.rs). `rust-version` in `rust/Cargo.toml` says the same, and
+the CI builds the code with that version: raise both together.
 
 ## Porting a module
 

@@ -117,7 +117,7 @@ unsafe extern "C" fn styles_start(_ctx: *mut c_void, name: *const c_char, names:
         b"text:list-level-style-number" => {
             if let Some(list) = &p.current_list {
                 let level = attr(names, values, c"level");
-                if level.is_none_or(|l| l == b"1") {
+                if level.map_or(true, |l| l == b"1") {
                     p.numbered.insert(list.clone());
                 }
             }

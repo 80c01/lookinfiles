@@ -367,7 +367,7 @@ fn convert(rtf: &[u8], max_text: usize) -> Vec<u8> {
             continue;
         }
         if c == b'}' {
-            if r.st.dest == Dest::Pict && r.stack.last().is_none_or(|s| s.dest != Dest::Pict) {
+            if r.st.dest == Dest::Pict && r.stack.last().map_or(true, |s| s.dest != Dest::Pict) {
                 r.end_picture();
             }
             if let Some(st) = r.stack.pop() {

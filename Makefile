@@ -245,11 +245,11 @@ $(C_LIB): $(OBJS) $(OBJS_STAMP)
 	$(AR) rcs $@.new $(OBJS) && mv -f $@.new $@
 
 $(RUST_LIB): $(RUST_SRCS) | $(BUILD_DIR)
-	@[ "$(HAVE_CARGO)" = yes ] || { echo "Rust is required: sudo apt install cargo (or https://rustup.rs)"; exit 1; }
+	@[ "$(HAVE_CARGO)" = yes ] || { echo "Rust 1.77 or later is required: sudo apt install cargo, or https://rustup.rs"; exit 1; }
 	$(CARGO) build $(CARGO_FLAGS) -p lookin
 
 $(TARGET): $(C_LIB) $(RUST_LIB) $(RUST_SRCS) $(FLAGS_STAMP)
-	LOOKIN_C_LIB_DIR=$(abspath $(BUILD_DIR)) LOOKIN_LINK="$(LDFLAGS) $(LIBS)" $(CARGO) build $(CARGO_FLAGS) -p lookinfiles
+	LOOKIN_C_LIB_DIR=$(abspath $(BUILD_DIR)) LOOKIN_LINK="$(LDFLAGS) $(WINDOWS_SUBSYSTEM) $(LIBS)" $(CARGO) build $(CARGO_FLAGS) -p lookinfiles
 	cp $(RUST_BIN) $@
 	@echo "Build succeeded!"
 	@ls -lh $(TARGET)
