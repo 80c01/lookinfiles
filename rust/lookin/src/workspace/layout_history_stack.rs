@@ -2,50 +2,12 @@
 //! layout comparison (src/workspace/layout_history_stack.h)
 
 use crate::glib::{cstr, Gboolean, GDestroyNotify};
+use crate::workspace::layout_store::{term_layout_free, term_layout_parse, SavedLayout, TermLayoutNode};
 use crate::workspace::tab_tree::{tab_tree_free, tab_tree_parse, TabTreeNode};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_uint, c_void};
 use std::ptr::null_mut;
 
 const FRAC_EPS: f64 = 0.005;
-
-/// SavedLayout (layout_store.h)
-#[repr(C)]
-pub struct SavedLayout {
-    name: *mut c_char,
-    files_vis: Gboolean,
-    preview_vis: Gboolean,
-    term_vis: Gboolean,
-    editor_dedicated: Gboolean,
-    editor_left: Gboolean,
-    stacked: Gboolean,
-    main_frac: f64,
-    right_frac: f64,
-    editor_frac: f64,
-    terminals: *mut c_char,
-    editor_splits: *mut c_char,
-    tool_tabs: *mut c_char,
-    tagbars: Gboolean,
-    editor_tagbar: Gboolean,
-    preview_tagbar: Gboolean,
-    tagbar_width: c_int,
-    editor_tagbar_as_is: Gboolean,
-}
-
-/// TermLayoutNode (layout_store.h)
-#[repr(C)]
-struct TermLayoutNode {
-    is_terminal: Gboolean,
-    tabs: c_uint,
-    vertical: Gboolean,
-    frac: f64,
-    first: *mut TermLayoutNode,
-    second: *mut TermLayoutNode,
-}
-
-extern "C" {
-    fn term_layout_parse(text: *const c_char) -> *mut TermLayoutNode;
-    fn term_layout_free(node: *mut TermLayoutNode);
-}
 
 /// LayoutHistoryStack (opaque to C)
 pub struct LayoutHistoryStack {

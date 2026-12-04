@@ -209,22 +209,9 @@ pub mod code_symbol {
     }
 }
 
-/// src/workspace/layout_store.h
+/// src/workspace/layout_store.h (Rust)
 pub mod layout_store {
-    use crate::glib::Gboolean;
-    use std::ffi::{c_char, c_void};
-
-    /// SavedLayout (opaque here)
-    #[repr(C)]
-    pub struct SavedLayout {
-        _private: [u8; 0],
-    }
-
-    extern "C" {
-        pub fn saved_layout_free(layout: *mut c_void);
-        pub fn saved_layout_read(kf: *mut c_void, group: *const c_char, name: *const c_char) -> *mut SavedLayout;
-        pub fn saved_layout_write(kf: *mut c_void, group: *const c_char, layout: *const SavedLayout, named: Gboolean);
-    }
+    pub use crate::workspace::layout_store::{saved_layout_free, saved_layout_read, saved_layout_write, SavedLayout};
 }
 
 /// src/core/sysstat.h
