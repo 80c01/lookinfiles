@@ -1,4 +1,7 @@
-/* Audio and video tags (see media_tags.h). */
+/* Audio and video tags (see media_tags.h).
+ * The C of media_tags before its port, for tools/rust_diff/diff_media_tags.c,
+ * patched as the port behaves where it read past its data or looped: the
+ * moov buffer zeroed, fLaC after a truncated tag, MP4 sizes past 2^63. */
 #include "media/media_tags.h"
 
 #include <glib/gstdio.h>
@@ -563,12 +566,15 @@ static void parse_mp4(MediaTags* t, FILE* fp, gint64 size) {
             if (bsize > MAX_MOOV) {
                 return;
             }
-            guchar* moov = g_malloc((gsize)bsize);
+            guchar* moov = g_malloc0((gsize)bsize);
             if (fseeko(fp, pos + (gint64)header, SEEK_SET) == 0 &&
                 fread(moov, 1, (gsize)bsize - header, fp) == (gsize)bsize - header) {
                 mp4_boxes(t, moov, (gsize)bsize - header, 0);
             }
             g_free(moov);
+            return;
+        }
+        if (bsize > G_MAXINT64) {
             return;
         }
         pos += (gint64)bsize;
@@ -620,7 +626,7 @@ MediaTags* media_tags_read_file(const gchar* path) {
         }
         parse_id3v2(t, d, len);
         if (memcmp(d + MIN(tag, len - 4), "fLaC", 4) == 0) {
-            parse_flac(t, d + tag, len - tag);
+            parse_flac(t, d + MIN(tag, len), len - MIN(tag, len));
         } else {
             parse_mpeg_audio(t, d, len, MIN(tag, len), size);
         }

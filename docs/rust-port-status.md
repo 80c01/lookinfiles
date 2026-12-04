@@ -12,13 +12,13 @@ end with every module you port, in the commit of the port.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 137 modules are ported (`ls rust/lookin/src/*/*.rs`), 45,100 lines of Rust;
+- 138 modules are ported (`ls rust/lookin/src/*/*.rs`), 45,100 lines of Rust;
   344 C modules are left (171,400 lines).
 
 ### Stages
 
 1. **Stage 1, in progress**: the modules with a unit test (`tests/test_<module>.c`)
-   that use no GTK, GDK or `AppData`. 46 are left (29,400 lines), listed below.
+   that use no GTK, GDK or `AppData`. 45 are left (28,700 lines), listed below.
 2. Stage 2: the modules without a unit test and without widgets.
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04, vendored with `cargo vendor` so the
@@ -133,7 +133,6 @@ Easy (a format or a document, pure computation; same method as the Log):
 | Module | Lines | Notes |
 |---|---:|---|
 | org_doc | 1101 | org_doc_private.h, org_time.h |
-| media_tags | 720 | |
 | doc_writer | 883 | then docx (771), odt_reader (521), odp_reader (845) |
 | spreadsheet | 739 | zip_reader, zip_xml (Rust) |
 | theme_store | 717 | palette |
@@ -215,6 +214,7 @@ test are the iterations and the seed.
 | tex_math | `src/markup/tex_math.c tools/rust_diff/tex_math_old.c tools/rust_diff/diff_tex_math.c 30000 1` |
 | text_search | `src/search/text_search.c 9956b78b~1 tools/rust_diff/diff_text_search.c 2000 1` |
 | toml_view | `src/formats/toml_view.c 8dcafe5a~1 tools/rust_diff/diff_toml_view.c 10000 4` |
+| media_tags | `src/media/media_tags.c tools/rust_diff/media_tags_old.c tools/rust_diff/diff_media_tags.c 3000 1` + media files of the system (`find / -xdev -name '*.mp3' -o -name '*.ogg' ... -size -3M`); set `TMPDIR` |
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
 | yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |
@@ -257,4 +257,5 @@ them.
 | yaml_view | 653923d2 | 20,000 × 2 seeds × 3 views + 8 files (10 cut each): 0 | infinite loop on a NUL byte inside `[...]` / `{...}` (`strchr` matches `'\0'`): fixed |
 | (review) | 767683ea | notebook, xml_view, yaml_view checked; their tests now also damage bytes (300 copies per file): 0 with 31 XML and 40 YAML system files × 2 seeds | `preview_text_width()` (C, preview_doc.c) trusted the length of an invalid UTF-8 lead byte and read past the NUL ("@m\xE2x"): tree columns of damaged keys came out wrong; fixed, one column per invalid byte |
 | json_view | 2290af61 | 20,000 × 2 seeds × 4 views + the whole JsonValue API on every node; 62 JSON files (2 fixtures + 60 of the system) cut and damaged (300 copies each): 0 | |
-| tex_math | — | 30,000 random formulas × 2 seeds against `tex_math_old.c` (every command and environment, damaged bytes): 0, ~350,000 nodes compared | `g_utf8_next_char()` after `\`, in a raw group and in a delimiter, and `g_utf8_strlen()` in `tex_math_to_text()`, stepped past the NUL after an invalid first byte (`\\\xF0` at the end) and read past the string: the port stops at the NUL, `tex_math_old.c` is patched the same way (the unpatched C differs on those inputs only) |
+| tex_math | 988cc899 | 30,000 random formulas × 2 seeds against `tex_math_old.c` (every command and environment, damaged bytes): 0, ~350,000 nodes compared | `g_utf8_next_char()` after `\`, in a raw group and in a delimiter, and `g_utf8_strlen()` in `tex_math_to_text()`, stepped past the NUL after an invalid first byte (`\\\xF0` at the end) and read past the string: the port stops at the NUL, `tex_math_old.c` is patched the same way (the unpatched C differs on those inputs only) |
+| media_tags | — | 3,000 + 6,000 synthetic files (ID3v2.2–2.4 + MPEG + Xing, ID3v1, FLAC, Ogg Opus / Vorbis / Theora, MP4, WAVE; a third damaged) and 40 media files of the system × 41 (whole and damaged), 2 seeds, against `media_tags_old.c`: 0 | `parse_flac(d + tag, len - tag)` with a tag longer than the data read gigabytes past the buffer: an empty FLAC part; an MP4 box size past 2^63 moved the position back (endless loop): the read stops; a version 1 `mvhd` shorter than 24 bytes read uninitialised moov bytes: zeros (`media_tags_old.c` patched the same way) |

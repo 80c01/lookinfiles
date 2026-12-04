@@ -97,6 +97,7 @@ pub mod mail {
 pub mod media {
     pub mod exif;
     pub mod gif_decoder;
+    pub mod media_tags;
     pub mod media_tracks;
 }
 
