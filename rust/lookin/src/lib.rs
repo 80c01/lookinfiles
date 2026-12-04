@@ -170,6 +170,7 @@ pub mod tasks {
     pub mod task_choice;
     pub mod task_config;
     pub mod task_def;
+    pub mod task_detect;
     pub mod task_latex;
     pub mod task_remote;
 }
