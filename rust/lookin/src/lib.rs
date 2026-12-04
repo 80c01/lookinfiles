@@ -109,6 +109,7 @@ pub mod office {
     pub mod docx;
     pub mod epub;
     pub mod odf;
+    pub mod odt_reader;
     pub mod ole_reader;
     pub mod pptx;
     pub mod rtf;
