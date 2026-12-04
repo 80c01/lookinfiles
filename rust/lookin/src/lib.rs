@@ -93,6 +93,7 @@ pub mod media {
 
 pub mod office {
     pub mod epub;
+    pub mod odf;
     pub mod ole_reader;
     pub mod pptx;
     pub mod rtf;
