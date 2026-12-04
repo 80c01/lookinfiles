@@ -184,6 +184,7 @@ pub mod tasks {
 
 pub mod theme {
     pub mod fonts;
+    pub mod image_theme;
     pub mod palette;
 }
 
