@@ -99,6 +99,10 @@ pub mod notes {
     pub mod notes_store;
 }
 
+pub mod org {
+    pub mod org_table;
+}
+
 pub mod preview {
     pub mod dir_summary;
     pub mod preview_cache;
