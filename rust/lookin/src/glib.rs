@@ -771,3 +771,11 @@ extern "C" {
     pub fn g_markup_parse_context_end_parse(ctx: *mut c_void, error: *mut *mut c_void) -> Gboolean;
     pub fn g_markup_parse_context_free(ctx: *mut c_void);
 }
+
+/// The head of a GError (domain, code, message)
+#[repr(C)]
+pub struct GErrorHead {
+    pub domain: u32,
+    pub code: std::ffi::c_int,
+    pub message: *mut c_char,
+}

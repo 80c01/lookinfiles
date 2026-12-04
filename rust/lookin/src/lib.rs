@@ -155,6 +155,7 @@ pub mod formats {
     pub mod tfm_info;
     pub mod torrent_info;
     pub mod wasm_info;
+    pub mod zip_reader;
     pub mod zip_xml;
 }
 
