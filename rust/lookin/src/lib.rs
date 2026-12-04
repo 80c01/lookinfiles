@@ -177,6 +177,7 @@ pub mod formats {
     pub mod toml_view;
     pub mod torrent_info;
     pub mod wasm_info;
+    pub mod xml_view;
     pub mod zip_reader;
     pub mod zip_xml;
 }
