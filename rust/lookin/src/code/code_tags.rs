@@ -30,20 +30,20 @@ const STDERR_SILENCE: c_int = 1 << 5;
 /// CodeSymbol (code_symbol.h)
 #[repr(C)]
 pub struct CodeSymbol {
-    name: *mut c_char,
-    kind: c_int,
-    declaration: Gboolean,
-    line: c_int,
-    column: c_int,
-    text: *mut c_char,
-    signature: *mut c_char,
+    pub(crate) name: *mut c_char,
+    pub(crate) kind: c_int,
+    pub(crate) declaration: Gboolean,
+    pub(crate) line: c_int,
+    pub(crate) column: c_int,
+    pub(crate) text: *mut c_char,
+    pub(crate) signature: *mut c_char,
 }
 
 /// CodeTagsHit (code_tags.h)
 #[repr(C)]
 pub struct CodeTagsHit {
-    path: *mut c_char,
-    symbol: *mut CodeSymbol,
+    pub(crate) path: *mut c_char,
+    pub(crate) symbol: *mut CodeSymbol,
 }
 
 extern "C" {
