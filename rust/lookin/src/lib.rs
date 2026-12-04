@@ -87,6 +87,7 @@ pub mod mail {
 }
 
 pub mod media {
+    pub mod gif_decoder;
     pub mod media_tracks;
 }
 
