@@ -62,6 +62,10 @@ pub mod core {
     pub mod xml_text;
 }
 
+pub mod games {
+    pub mod dunnet;
+}
+
 pub mod git {
     pub mod git_code_stats;
     pub mod git_filter;
