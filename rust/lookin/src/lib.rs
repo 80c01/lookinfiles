@@ -130,6 +130,7 @@ pub mod formats {
 
 pub mod tasks {
     pub mod task_choice;
+    pub mod task_def;
 }
 
 pub mod theme {
