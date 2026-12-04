@@ -26,6 +26,7 @@ pub mod code {
     pub mod lsp_config;
     pub mod lsp_edit;
     pub mod lsp_highlight;
+    pub mod lsp_selection;
     pub mod selection_ranges;
 }
 
