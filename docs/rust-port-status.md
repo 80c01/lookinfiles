@@ -104,6 +104,10 @@ old C.
   `isspace()`, `atoi()`, `strtoull()` have it: `glib::c_isspace`.
 - C reads strings up to a NUL: a value C built with `g_strndup()`, `%s`,
   `%.*s` or `g_strdup()` stops at the first NUL; cut the Rust bytes there too.
+- GRegex does not check its subject: PCRE2 reads past the end of invalid
+  UTF-8 (the C read bytes after a line, or crashed). Validate first: a RAW
+  regex (text_search), cleaned lines (task_parse) or invalid bytes replaced
+  by 0x1A, which keeps the offsets (code_scan).
 - `g_utf8_*` walk invalid UTF-8 by the lead byte (`g_utf8_next_char`); write
   the same walk instead of `str` methods, and keep invalid bytes.
 - `g_array_sort()` / `g_ptr_array_sort()`: for equal keys call
@@ -215,7 +219,7 @@ test are the iterations and the seed.
 | text_search | `src/search/text_search.c 9956b78b~1 tools/rust_diff/diff_text_search.c 2000 1` |
 | toml_view | `src/formats/toml_view.c 8dcafe5a~1 tools/rust_diff/diff_toml_view.c 10000 4` |
 | media_tags | `src/media/media_tags.c tools/rust_diff/media_tags_old.c tools/rust_diff/diff_media_tags.c 3000 1` + media files of the system (`find / -xdev -name '*.mp3' -o -name '*.ogg' ... -size -3M`); set `TMPDIR` |
-| code_scan | `src/code/code_scan.c 8ed47563 tools/rust_diff/diff_code_scan.c 6000 1` + source files of the repository (`git ls-files '*.py' '*.sh' '*.rs' 'Makefile*'` and some `src/*.c`) |
+| code_scan | `src/code/code_scan.c tools/rust_diff/code_scan_old.c tools/rust_diff/diff_code_scan.c 6000 1` + source files of the repository (`git ls-files '*.py' '*.sh' '*.rs' 'Makefile*'` and some `src/*.c`) |
 | code_tags | `src/code/code_tags.c 4dbdbdf2 tools/rust_diff/diff_code_tags.c 6000 1` (no ctags needed: the test writes a fake one); set `TMPDIR` |
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
@@ -261,5 +265,5 @@ them.
 | json_view | 2290af61 | 20,000 × 2 seeds × 4 views + the whole JsonValue API on every node; 62 JSON files (2 fixtures + 60 of the system) cut and damaged (300 copies each): 0 | |
 | tex_math | 988cc899 | 30,000 random formulas × 2 seeds against `tex_math_old.c` (every command and environment, damaged bytes): 0, ~350,000 nodes compared | `g_utf8_next_char()` after `\`, in a raw group and in a delimiter, and `g_utf8_strlen()` in `tex_math_to_text()`, stepped past the NUL after an invalid first byte (`\\\xF0` at the end) and read past the string: the port stops at the NUL, `tex_math_old.c` is patched the same way (the unpatched C differs on those inputs only) |
 | media_tags | 8ed47563 | 3,000 + 6,000 synthetic files (ID3v2.2–2.4 + MPEG + Xing, ID3v1, FLAC, Ogg Opus / Vorbis / Theora, MP4, WAVE; a third damaged) and 40 media files of the system × 41 (whole and damaged), 2 seeds, against `media_tags_old.c`: 0 | `parse_flac(d + tag, len - tag)` with a tag longer than the data read gigabytes past the buffer: an empty FLAC part; an MP4 box size past 2^63 moved the position back (endless loop): the read stops; a version 1 `mvhd` shorter than 24 bytes read uninitialised moov bytes: zeros (`media_tags_old.c` patched the same way) |
-| code_scan | 4dbdbdf2 | 6,000 + 12,000 random sources of every scanned language (comments, docstrings, Go and Rust blocks, Makefile targets; a quarter damaged, NULs included) in a random language, and 215 files of the repository (Rust, shell, Python, C) in each line-scanned language, 2 seeds: all symbols, symbols of one name, local definition, doc comments (random lines and every symbol), calls, parameter ranges; about 40,000 symbols, 0 differences | none (the rules are compiled and matched by the same GRegex calls) |
+| code_scan | 4dbdbdf2 | 6,000 + 12,000 random sources of every scanned language (comments, docstrings, Go and Rust blocks, Makefile targets; a quarter damaged, NULs included) in a random language, and 215 files of the repository (Rust, shell, Python, C) in each line-scanned language, 2 seeds: all symbols, symbols of one name, local definition, doc comments (random lines and every symbol), calls, parameter ranges; about 40,000 symbols, 0 differences | GRegex matched lines that are not valid UTF-8 (undefined in PCRE2): a name could end past the line (bytes of the next lines in the symbol) or the scan crashed; found by the code_index test, fixed in the commit after code_tags: invalid bytes become 0x1A for the match, `code_scan_old.c` patched the same way and the test replayed (2 × 12,000 + the lines that crashed), 0 differences |
 | code_tags | — | 6,000 tag lines × 2 seeds (generated, a quarter damaged) through `code_tags_parse_line()`, then two indexes (C and Rust) through 600 rounds of updates of a folder (files changed, removed, twice, a folder, ctags failing) served by a fake ctags script: stats, lookups, searches with kinds and limits, counts with skipped paths, the cache files byte for byte, reloaded (also damaged); `code_tags_program()` with the fake in PATH; about 4,400 index hits, 0 differences | none (the files, names and stat tables stay GHashTables changed by the same calls, so their iteration order, which a search limit and the cache file show, is the same) |

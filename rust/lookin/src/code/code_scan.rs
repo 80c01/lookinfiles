@@ -162,9 +162,28 @@ fn compiled() -> &'static [*mut c_void] {
     .0
 }
 
+/// line with each byte of its invalid UTF-8 sequences replaced by 0x1A (the
+/// byte offsets stay): GRegex does not check its subject, and PCRE2 reads
+/// past the end of an invalid one (the C crashed or took bytes after the line)
+fn valid_bytes(line: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    if std::str::from_utf8(line).is_ok() {
+        return std::borrow::Cow::Borrowed(line);
+    }
+    let mut out = line.to_vec();
+    let mut i = 0;
+    while let Err(e) = std::str::from_utf8(&line[i..]) {
+        i += e.valid_up_to();
+        let n = e.error_len().unwrap_or(line.len() - i);
+        out[i..i + n].fill(0x1A);
+        i += n;
+    }
+    std::borrow::Cow::Owned(out)
+}
+
 /// Start and end of the group n when re matches line (-1 when the group
 /// took no part)
 fn match_name(re: *mut c_void, line: &[u8]) -> Option<(c_int, c_int)> {
+    let line = valid_bytes(line);
     let mut mi = null_mut();
     let (mut s, mut e) = (-1, -1);
     // SAFETY: a compiled regex, line.len() bytes at its pointer
@@ -779,6 +798,13 @@ pub unsafe extern "C" fn code_scan_parameter_range(signature: *const c_char, arg
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_utf8() {
+        assert_eq!(&*valid_bytes(b"def \xff"), b"def \x1a");
+        assert_eq!(&*valid_bytes(b"a\xe2\x82b\xc3\xa9\0"), b"a\x1a\x1ab\xc3\xa9\0");
+        assert_eq!(&*valid_bytes(b"x\xf0\x9f"), b"x\x1a\x1a");
+    }
 
     #[test]
     fn tokens() {

@@ -1,5 +1,5 @@
-/* Differential test: old C code_scan (c_*, git show <port>~1) vs the Rust
- * port. usage: run <iterations> <seed> [source files...]. Random sources
+/* Differential test: old C code_scan (c_*, tools/rust_diff/code_scan_old.c)
+ * vs the Rust port. usage: run <iterations> <seed> [source files...]. Random sources
  * built from the constructs of every scanned language (comments, docstrings,
  * Go and Rust blocks, Makefile targets...), some damaged, and the files
  * given, read in each language: code_scan_text() (all symbols and those of
@@ -189,6 +189,14 @@ int main(int argc, char** argv) {
         same("doc NULL", "", c_code_scan_doc_comment(NULL, 0, lang, 0), code_scan_doc_comment(NULL, 0, lang, 0));
         same("local NULL", "", local(FALSE, "a a", 3, lang, NULL, 0, 0), local(TRUE, "a a", 3, lang, NULL, 0, 0));
         same("local empty", "", local(FALSE, "a a", 3, lang, "", 0, 0), local(TRUE, "a a", 3, lang, "", 0, 0));
+    }
+    /* Lines that are not valid UTF-8 before what GRegex could read past */
+    static const gchar* INVALID[] = { "def \xff\r\nabc", "def \xff\r\n\r\n", "fn \xe2\x82\x80\x80x\n", "class A\xc3",
+                                      "local \xf0\x9f\x98", "x\xff = 1\nfoo: bar\xfe\n" };
+    for (gsize i = 0; i < G_N_ELEMENTS(INVALID); i++) {
+        for (CodeLang lang = CODE_LANG_PYTHON; lang <= CODE_LANG_MAKE; lang++) {
+            check_text("invalid", INVALID[i], strlen(INVALID[i]), lang);
+        }
     }
     for (gint it = 0; it < iters; it++) {
         GString* s = g_string_new(NULL);
