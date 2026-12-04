@@ -157,6 +157,7 @@ pub mod widgets {
 }
 
 pub mod workspace {
+    pub mod layout_history_stack;
     pub mod session_store;
     pub mod tab_tree;
 }
