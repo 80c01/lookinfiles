@@ -110,6 +110,7 @@ pub mod formats {
     pub mod csv;
     pub mod data_tree;
     pub mod diff_view;
+    pub mod font_info;
     pub mod gettext_view;
     pub mod hex_dump;
     pub mod log_view;
