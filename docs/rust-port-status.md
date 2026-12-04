@@ -12,13 +12,13 @@ end with every module you port, in the commit of the port.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 145 modules are ported (`ls rust/lookin/src/*/*.rs`), 53,800 lines of Rust;
-  335 C modules are left (163,600 lines).
+- 146 modules are ported (`ls rust/lookin/src/*/*.rs`), 55,000 lines of Rust;
+  334 C modules are left (162,700 lines).
 
 ### Stages
 
 1. **Stage 1, in progress**: the modules with a unit test (`tests/test_<module>.c`)
-   that use no GTK, GDK or `AppData`. 38 are left (23,680 lines), listed below.
+   that use no GTK, GDK or `AppData`. 37 are left (22,840 lines), listed below.
 2. Stage 2: the modules without a unit test and without widgets.
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04, vendored with `cargo vendor` so the
@@ -136,7 +136,6 @@ Easy (a format or a document, pure computation; same method as the Log):
 
 | Module | Lines | Notes |
 |---|---:|---|
-| odp_reader | 845 | |
 | spreadsheet | 739 | zip_reader, zip_xml (Rust) |
 | theme_store | 717 | palette |
 | layout_store | 697 | split_ratio, tab_tree |
@@ -224,6 +223,7 @@ test are the iterations and the seed.
 | doc_writer | `src/office/doc_writer.c <port>~1 tools/rust_diff/diff_doc_writer.c 5000 1` |
 | docx | `src/office/docx.c <port>~1 tools/rust_diff/diff_docx.c <dir> 1`, after `python3 -I tools/rust_diff/gen_docx.py <dir> 1500 1` |
 | odt_reader | `src/office/odt_reader.c <port>~1 tools/rust_diff/diff_odt_reader.c <dir> 1`, after `python3 -I tools/rust_diff/gen_odt.py <dir> 1500 1` |
+| odp_reader | `src/office/odp_reader.c <port>~1 tools/rust_diff/diff_odp_reader.c <dir> 1`, after `python3 -I tools/rust_diff/gen_odp.py <dir> 1500 1` |
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
 | yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |
@@ -274,4 +274,5 @@ them.
 | org_doc | 565e2a9a | 3,000 + 8,000 random Org documents (headings with keywords, priorities and tags, planning lines with repeaters, drawers, clocks, lists, links, blocks, #+TODO / #+STARTUP / #+TAGS) × 2 seeds: about 71,000 random commands on a C and a Rust copy (every line, cursor, result, message and swap after each) and the queries (structure, folds, tags, links, columns, configuration); 2.5 million comparisons, 0 differences | none on what the editor passes (a cursor on a line); the C wrote outside the array for a cursor past the last line, which the test no longer gives. org_list.c stays C (both sides share it) |
 | doc_writer | d77ed01c | 5,000 + 15,000 random writers × 2 seeds: the same calls (runs with random formatting, control characters, invalid UTF-8 and capitals; pictures; paragraphs with labels and layouts; page breaks; tables with nested tables, spans, header rows and wrapped wide text) on a C and a Rust writer; models, lengths, contents and text views compared, each model also drawn by the other side (about 19,800 views with tables); doc_writer_page() and doc_page_setup_fix() on random values (NaN, infinities); 850,000 comparisons, 0 differences | none. The model keeps its C layout and GLib allocations (doc_pages.c and the readers read it) |
 | docx | 13c0c2d4 | 1,500 + 4,000 random .docx files (tools/rust_diff/gen_docx.py: several relationships of one type, external and missing targets, styles with basedOn chains, numbering, direct properties, text, tabs, breaks, symbols, math, hyperlinks, PNG / EMF / VML pictures, tracked deletions, field codes, nested tables with spans and header rows, sections with page setup, headers and footers, core properties, broken XML, missing parts) × 2 seeds, previewed by both with random text limits, names and page or text views: the documents (text, spans, images with a hash of their pixels) or errors, and docx_is_document(); about 16,500 comparisons (3,400 page views, 13,700 images), 0 differences; a mutation of the Rust (another hyphen) gives 1,722 | none. docx_styles.c stays C. The relationships stay a GHashTable: its order picks the first one of a type |
-| odt_reader | — | 1,500 + 4,000 random .odt files (tools/rust_diff/gen_odt.py: paragraph and text styles with parents and defaults, font faces, sizes, weights, positions, colours, alignment, margins, page breaks, headings, spans, links, spaces, tabs, line breaks, pictures, text boxes, notes, lists with bullets, numbers, label alignment, start values and continued numbering, tables with header rows, groups, repeated, spanned and covered cells, sections, master pages with layouts, headers and footers, meta.xml, broken parts) × 2 seeds: the page views and the models of odt_reader_read() (text views of body, header and footer, page setup, title, author, truncation) or errors; about 12,800 comparisons (3,300 page views), 0 differences; a mutation of the Rust (list label width) gives 500 | none. odp_styles.c stays C |
+| odt_reader | 07371733 | 1,500 + 4,000 random .odt files (tools/rust_diff/gen_odt.py: paragraph and text styles with parents and defaults, font faces, sizes, weights, positions, colours, alignment, margins, page breaks, headings, spans, links, spaces, tabs, line breaks, pictures, text boxes, notes, lists with bullets, numbers, label alignment, start values and continued numbering, tables with header rows, groups, repeated, spanned and covered cells, sections, master pages with layouts, headers and footers, meta.xml, broken parts) × 2 seeds: the page views and the models of odt_reader_read() (text views of body, header and footer, page setup, title, author, truncation) or errors; about 12,800 comparisons (3,300 page views), 0 differences; a mutation of the Rust (list label width) gives 500 | none. odp_styles.c stays C |
+| odp_reader | — | 1,500 + 3,500 random .odp files (tools/rust_diff/gen_odp.py: master pages with layouts, backgrounds and field frames, pages with backgrounds, display flags and declarations, frames with text, pictures, tables or nothing, rectangles, ellipses, lines, connectors, polygons, paths, custom shapes with equations and mirrors, groups, draw:transform with every operation and garbage, graphic, presentation and drawing-page styles with fills, gradients, bitmaps, strokes, shadows, padding, notes, titles, broken parts) × 2 seeds: the whole slide model (16,400 slides, 79,500 shapes, 5,600 paths, every field, paragraphs, runs, tables, pictures by hash) or errors, and the previews with random slides drawn; 6,200 comparisons, 0 differences (NaN printed without its sign: which NaN an operation passes on is the compiler's choice); a mutation of the Rust (default line colour) gives 636 | none. odp_styles, odp_geometry, odp_text and slide_render stay C; the Rust shares the struct definitions of pptx.rs (Slide, SlideDeck) and odt_reader.rs (OdpNode, OdpStyles, OdpCascade, OdpList) |

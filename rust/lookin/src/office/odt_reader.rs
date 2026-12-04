@@ -21,8 +21,8 @@ const MAX_REPEAT: c_int = 64; // repeated cells
 const DEFAULT_SIZE: f64 = 12.0;
 const DEFAULT_LABEL_WIDTH: f64 = 18.0; // list labels without a width
 const LINE_BREAK: &[u8] = "\u{2028}".as_bytes();
-const LIST_LEVELS: usize = 10; // ODP_LIST_LEVELS
-const CASCADE_MAX: usize = 48; // ODP_CASCADE_MAX
+pub(crate) const LIST_LEVELS: usize = 10; // ODP_LIST_LEVELS
+pub(crate) const CASCADE_MAX: usize = 48; // ODP_CASCADE_MAX
 const COLOR_NONE: u32 = 0xFFFF_FFFF;
 const IO_ERROR_INVALID_DATA: c_int = 35;
 // PreviewAlign
@@ -33,65 +33,65 @@ const ALIGN_JUSTIFY: c_int = 3;
 
 /// OdpNode (odp_styles.h): an element, or a run of text (name NULL)
 #[repr(C)]
-struct OdpNode {
-    name: *mut c_char,
-    attr_names: *mut *mut c_char,
-    attr_values: *mut *mut c_char,
-    text: *mut c_char,
-    children: *mut GPtrArray,
+pub(crate) struct OdpNode {
+    pub(crate) name: *mut c_char,
+    pub(crate) attr_names: *mut *mut c_char,
+    pub(crate) attr_values: *mut *mut c_char,
+    pub(crate) text: *mut c_char,
+    pub(crate) children: *mut GPtrArray,
 }
 
 /// OdpListLevel (odp_styles.h)
 #[repr(C)]
-struct OdpListLevel {
-    set: Gboolean,
-    numbered: Gboolean,
-    bullet: *mut c_char,
-    num_format: *mut c_char,
-    num_prefix: *mut c_char,
-    num_suffix: *mut c_char,
-    start: c_int,
-    space_before: f64,
-    min_label_width: f64,
-    label_alignment: Gboolean,
-    margin_left: f64,
-    text_indent: f64,
-    font: *mut c_char,
-    size_percent: f64,
-    color: u32,
+pub(crate) struct OdpListLevel {
+    pub(crate) set: Gboolean,
+    pub(crate) numbered: Gboolean,
+    pub(crate) bullet: *mut c_char,
+    pub(crate) num_format: *mut c_char,
+    pub(crate) num_prefix: *mut c_char,
+    pub(crate) num_suffix: *mut c_char,
+    pub(crate) start: c_int,
+    pub(crate) space_before: f64,
+    pub(crate) min_label_width: f64,
+    pub(crate) label_alignment: Gboolean,
+    pub(crate) margin_left: f64,
+    pub(crate) text_indent: f64,
+    pub(crate) font: *mut c_char,
+    pub(crate) size_percent: f64,
+    pub(crate) color: u32,
 }
 
 /// OdpList
 #[repr(C)]
-struct OdpList {
-    levels: [OdpListLevel; LIST_LEVELS],
+pub(crate) struct OdpList {
+    pub(crate) levels: [OdpListLevel; LIST_LEVELS],
 }
 
 /// The first fields of OdpStyles (odp_styles.h)
 #[repr(C)]
-struct OdpStyles {
-    styles: *mut GHashTable,
-    defaults: *mut GHashTable,
-    lists: *mut GHashTable,
-    fonts: *mut GHashTable,
-    gradients: *mut GHashTable,
-    images: *mut GHashTable,
-    layouts: *mut GHashTable,
-    masters: *mut GHashTable,
-    templates: *mut GHashTable,
-    first_master: *mut c_char,
+pub(crate) struct OdpStyles {
+    pub(crate) styles: *mut GHashTable,
+    pub(crate) defaults: *mut GHashTable,
+    pub(crate) lists: *mut GHashTable,
+    pub(crate) fonts: *mut GHashTable,
+    pub(crate) gradients: *mut GHashTable,
+    pub(crate) images: *mut GHashTable,
+    pub(crate) layouts: *mut GHashTable,
+    pub(crate) masters: *mut GHashTable,
+    pub(crate) templates: *mut GHashTable,
+    pub(crate) first_master: *mut c_char,
 }
 
 /// OdpCascade
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct OdpCascade {
-    chain: [*const c_void; CASCADE_MAX],
-    n: c_uint,
+pub(crate) struct OdpCascade {
+    pub(crate) chain: [*const c_void; CASCADE_MAX],
+    pub(crate) n: c_uint,
 }
 
 impl OdpCascade {
-    fn new() -> OdpCascade {
+    pub(crate) fn new() -> OdpCascade {
         OdpCascade { chain: [null(); CASCADE_MAX], n: 0 }
     }
 }

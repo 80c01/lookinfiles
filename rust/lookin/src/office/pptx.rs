@@ -19,24 +19,24 @@ type PptxTree = c_void;
 
 /// Slide (slide_render.h): the field set here
 #[repr(C)]
-struct Slide {
-    title: *mut c_char,
-    background: u32,
-    background_end: u32,
-    background_picture: *mut c_void,
-    background_tile_w: f64,
-    background_tile_h: f64,
-    shapes: *mut GPtrArray,
-    notes: *mut c_char,
+pub(crate) struct Slide {
+    pub(crate) title: *mut c_char,
+    pub(crate) background: u32,
+    pub(crate) background_end: u32,
+    pub(crate) background_picture: *mut c_void,
+    pub(crate) background_tile_w: f64,
+    pub(crate) background_tile_h: f64,
+    pub(crate) shapes: *mut GPtrArray,
+    pub(crate) notes: *mut c_char,
 }
 
 /// SlideDeck (slide_render.h)
 #[repr(C)]
 pub struct SlideDeck {
-    width: f64,
-    height: f64,
-    font: *mut c_char,
-    slides: *mut GPtrArray,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) font: *mut c_char,
+    pub(crate) slides: *mut GPtrArray,
 }
 
 extern "C" {
