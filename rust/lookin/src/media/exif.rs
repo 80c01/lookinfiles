@@ -466,13 +466,6 @@ fn printf_f(format: &std::ffi::CStr, d: f64) -> Vec<u8> {
     unsafe { glib::take(g_strdup_printf(format.as_ptr(), d)).unwrap_or_default() }
 }
 
-/// g_strdup_printf() with one string
-fn printf_s(format: &std::ffi::CStr, s: &[u8]) -> Vec<u8> {
-    let s = glib::cstring(s);
-    // SAFETY: a format taking one string
-    unsafe { glib::take(g_strdup_printf(format.as_ptr(), s.as_ptr())).unwrap_or_default() }
-}
-
 /// "1/250 s", "2 s", "0.5 s"
 fn format_exposure(t: f64) -> Vec<u8> {
     if t >= 1.0 || t <= 0.0 {
@@ -551,7 +544,7 @@ pub unsafe extern "C" fn exif_summary_lines(info: *const ExifInfo) -> *mut *mut 
             let format = tr("Taken %1$04d-%2$02d-%3$02d %4$02d:%5$02d");
             lines.push(glib::take(g_strdup_printf(format.as_ptr(), y, mo, d, h, mi)).unwrap_or_default());
         } else {
-            lines.push(printf_s(&tr("Taken %s"), s(info.date_taken).unwrap_or_default()));
+            lines.push(glib::printf_s(&tr("Taken %s"), s(info.date_taken).unwrap_or_default()));
         }
     }
     if info.has_gps != 0 {
@@ -567,11 +560,11 @@ pub unsafe extern "C" fn exif_summary_lines(info: *const ExifInfo) -> *mut *mut 
 
     let mut other = Vec::new();
     if let Some(software) = s(info.software) {
-        other = printf_s(&tr("Edited with %s"), software);
+        other = glib::printf_s(&tr("Edited with %s"), software);
     }
     if let Some(artist) = s(info.artist) {
         sep(&mut other);
-        other.extend(printf_s(&tr("By %s"), artist));
+        other.extend(glib::printf_s(&tr("By %s"), artist));
     }
     if let Some(copyright) = s(info.copyright) {
         sep(&mut other);

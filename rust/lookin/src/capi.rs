@@ -36,6 +36,36 @@ pub mod preview_doc {
         (*head).wrap = wrap as crate::glib::Gboolean;
     }
 
+    /// PreviewSpan
+    #[repr(C)]
+    pub struct PreviewSpan {
+        pub start: c_int,
+        pub end: c_int,
+        pub style: c_int,
+        pub arg: *mut c_char,
+    }
+
+    /// doc->text
+    ///
+    /// # Safety
+    /// `doc` is a PreviewDoc, not changed while the result is used.
+    pub unsafe fn text<'a>(doc: *mut PreviewDoc) -> &'a [u8] {
+        let t = (*(doc as *mut PreviewDocHead)).text as *const crate::glib::GString;
+        if (*t).len == 0 {
+            &[]
+        } else {
+            std::slice::from_raw_parts((*t).str.cast(), (*t).len)
+        }
+    }
+
+    /// doc->spans
+    ///
+    /// # Safety
+    /// `doc` is a PreviewDoc, not changed while the result is used.
+    pub unsafe fn spans<'a>(doc: *mut PreviewDoc) -> &'a [PreviewSpan] {
+        crate::glib::array_items((*(doc as *mut PreviewDocHead)).spans as *const crate::glib::GArray)
+    }
+
     /// doc->monospace only (wrap kept)
     ///
     /// # Safety
@@ -58,7 +88,12 @@ pub mod preview_doc {
     pub const STYLE_PLAIN: c_int = 0;
     pub const STYLE_TITLE: c_int = 1;
     pub const STYLE_DIM: c_int = 2;
+    pub const STYLE_SECTION: c_int = 3;
     pub const STYLE_BOLD: c_int = 4;
+    pub const STYLE_ITALIC: c_int = 5;
+    pub const STYLE_INDENT: c_int = 30;
+    pub const STYLE_INDENT2: c_int = 31;
+    pub const STYLE_INDENT3: c_int = 32;
     pub const STYLE_KEY: c_int = 11;
     pub const STYLE_COMMENT: c_int = 15;
     pub const STYLE_ADDED: c_int = 16;
@@ -77,6 +112,7 @@ pub mod preview_doc {
         pub fn preview_doc_add_span(doc: *mut PreviewDoc, start: c_int, end: c_int, style: c_int);
         pub fn preview_cell_is_number(cell: *const c_char) -> crate::glib::Gboolean;
         pub fn preview_doc_new() -> *mut PreviewDoc;
+        pub fn preview_doc_free(doc: *mut PreviewDoc);
         pub fn preview_doc_title(doc: *mut PreviewDoc, title: *const c_char, subtitle: *const c_char);
         pub fn preview_doc_field(doc: *mut PreviewDoc, label: *const c_char, value: *const c_char);
         pub fn preview_doc_note(doc: *mut PreviewDoc, text: *const c_char);

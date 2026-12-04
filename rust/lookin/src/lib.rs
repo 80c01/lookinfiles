@@ -161,6 +161,7 @@ pub mod formats {
     pub mod gettext_view;
     pub mod hex_dump;
     pub mod log_view;
+    pub mod man_view;
     pub mod pcap_info;
     pub mod png_encode;
     pub mod side_diff;

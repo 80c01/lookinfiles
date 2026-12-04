@@ -876,3 +876,10 @@ pub fn c_int_of(d: f64) -> std::ffi::c_int {
         std::ffi::c_int::MIN
     }
 }
+
+/// g_strdup_printf() of a format taking one string
+pub fn printf_s(format: &std::ffi::CStr, s: &[u8]) -> Vec<u8> {
+    let s = cstring(s);
+    // SAFETY: a format taking one string; the result is copied then freed
+    unsafe { take(g_strdup_printf(format.as_ptr(), s.as_ptr())).unwrap_or_default() }
+}
