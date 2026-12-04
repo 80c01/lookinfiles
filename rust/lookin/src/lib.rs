@@ -128,6 +128,7 @@ pub mod search {
     pub mod deep_search_store;
     pub mod fuzzy_match;
     pub mod remote_search;
+    pub mod text_search;
 }
 
 pub mod debug {
