@@ -102,6 +102,7 @@ pub mod preview {
 
 pub mod search {
     pub mod deep_query;
+    pub mod deep_search_remote;
     pub mod deep_search_store;
     pub mod fuzzy_match;
 }
