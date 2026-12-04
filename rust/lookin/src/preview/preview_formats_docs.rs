@@ -1,0 +1,631 @@
+//! The document and binary builders of preview_formats
+//! (src/preview/preview_formats.h): certificates, catalogs, databases,
+//! fonts, office documents, notebooks, manual pages, ELF files, mail and
+//! the other binary formats.
+
+use super::{
+    count, preview_doc_appendf as appendf, cprintf, get_contents, is_opendocument, new_mono, new_source, new_source_take, note_truncated_text, set_error, set_label_width, set_pages,
+    titled_body, Doc, GStr, PreviewInput, Table, IO_ERROR_INVALID_DATA, IO_ERROR_NOT_SUPPORTED, MAX_TEXT, SOURCE_HTML, SOURCE_MARKDOWN,
+};
+use crate::capi::preview_doc::{self as pd, PreviewDoc};
+use crate::formats::{
+    cert_view, class_info, elf_info, font_info, gettext_view, man_view, notebook, parquet_view, pcap_info, pyc_info, tfm_info, torrent_info, wasm_info,
+};
+use crate::gettext::{ntr, tr};
+use crate::glib::{self, Gboolean};
+use crate::mail::mail_store;
+use crate::office::{docx, epub, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
+use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ptr::null_mut;
+
+/// ODP_MAX_DRAWN, PPTX_MAX_DRAWN, OFFICE97_MAX_DRAWN
+const MAX_DRAWN: c_uint = 20;
+/// MAIL_VIEW_MAX_PART (mail_view.h)
+const MAIL_VIEW_MAX_PART: usize = 8 * 1024 * 1024;
+/// MAIL_STORE_HEADER_BYTES (mail_store.h)
+const MAIL_STORE_HEADER_BYTES: usize = 1024;
+/// ELF_INFO_LABEL_WIDTH (elf_info.h)
+const ELF_INFO_LABEL_WIDTH: usize = 14;
+
+extern "C" {
+    fn g_get_real_time() -> i64;
+    fn g_utf8_substring(s: *const c_char, start: std::ffi::c_long, end: std::ffi::c_long) -> *mut c_char;
+    fn g_clear_error(error: *mut *mut c_void);
+    fn g_file_new_for_path(path: *const c_char) -> *mut c_void;
+    fn g_file_read(file: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut c_void;
+    fn g_zlib_decompressor_new(format: c_int) -> *mut c_void;
+    fn g_converter_input_stream_new(base: *mut c_void, converter: *mut c_void) -> *mut c_void;
+    fn g_input_stream_read_all(
+        stream: *mut c_void,
+        buffer: *mut c_void,
+        count: usize,
+        bytes_read: *mut usize,
+        cancellable: *mut c_void,
+        error: *mut *mut c_void,
+    ) -> Gboolean;
+    fn g_mapped_file_new(path: *const c_char, writable: Gboolean, error: *mut *mut c_void) -> *mut c_void;
+    fn g_mapped_file_get_length(file: *mut c_void) -> usize;
+    fn g_mapped_file_get_contents(file: *mut c_void) -> *const u8;
+    fn g_mapped_file_unref(file: *mut c_void);
+
+    fn preview_doc_add_font_file(doc: *mut PreviewDoc, path: *const c_char);
+    fn preview_doc_add_font_span(doc: *mut PreviewDoc, start: c_int, end: c_int, description: *const c_char);
+
+    fn sqlite_view_append(doc: *mut PreviewDoc, path: *const c_char, head: *const u8, head_len: usize, error: *mut *mut c_void) -> Gboolean;
+    fn office97_preview(
+        path: *const c_char,
+        name: *const c_char,
+        size: i64,
+        max_text: usize,
+        zoom: f64,
+        max_drawn: c_uint,
+        raw: Gboolean,
+        error: *mut *mut c_void,
+    ) -> *mut PreviewDoc;
+
+    fn mail_box_looks_like(data: *const c_char, len: usize) -> Gboolean;
+    fn mail_box_scan(data: *const c_char, len: usize) -> *mut MailBox;
+    fn mail_box_free(mailbox: *mut MailBox);
+    fn mail_box_message(mailbox: *const MailBox, i: c_uint, data: *const c_char, len: usize, max_part: usize) -> *mut c_void;
+    fn mail_message_parse(data: *const c_char, len: usize, max_part: usize) -> *mut c_void;
+    fn mail_message_free(msg: *mut c_void);
+    fn mail_tnef_looks_like(data: *const u8, len: usize) -> Gboolean;
+    fn mail_tnef_read(data: *const u8, len: usize, max_part: usize, error: *mut *mut c_void) -> *mut c_void;
+    fn mail_view_message(msg: *const c_void, subtitle: *const c_char) -> *mut PreviewDoc;
+    fn mail_view_format_date(t: i64) -> *mut c_char;
+}
+
+/// G_ZLIB_COMPRESSOR_FORMAT_GZIP
+const ZLIB_FORMAT_GZIP: c_int = 1;
+
+/// MailBoxEntry (mail_box.h)
+#[repr(C)]
+struct MailBoxEntry {
+    offset: usize,
+    length: usize,
+    from: *mut c_char,
+    subject: *mut c_char,
+    date: i64,
+    attachments: Gboolean,
+}
+
+/// MailBox (mail_box.h)
+#[repr(C)]
+struct MailBox {
+    entries: *mut glib::GPtrArray,
+    complete: Gboolean,
+    head_count: c_uint,
+}
+
+// --- Certificates and keys ---
+
+pub(super) unsafe fn build_certificate(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    let (data, len) = if !input.text.is_null() {
+        // g_strndup(): the bytes after a NUL are NULs
+        let text = std::slice::from_raw_parts(input.text.cast::<u8>(), input.text_len);
+        let end = text.iter().position(|&c| c == 0).unwrap_or(text.len());
+        let mut copy = text[..end].to_vec();
+        copy.resize(text.len(), 0);
+        (copy, input.text_len)
+    } else {
+        let Some((data, len)) = get_contents(input.path, error) else { return null_mut() };
+        (std::slice::from_raw_parts(data.ptr().cast::<u8>(), len).to_vec(), len)
+    };
+    let body = Doc::new();
+    let ok = cert_view::cert_view_append(body.0, data.as_ptr(), len, g_get_real_time() / 1_000_000, error) != 0;
+    if !ok {
+        return null_mut();
+    }
+    titled_body(input, if input.text.is_null() { c"DER".as_ptr() } else { c"PEM".as_ptr() }, body.0)
+}
+
+// --- gettext catalogs ---
+
+pub(super) unsafe fn build_translation(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    let catalog = if !input.text.is_null() {
+        gettext_view::gettext_parse_po(input.text, input.text_len, error)
+    } else {
+        let contents = if input.size > 64 * 1024 * 1024 { None } else { get_contents(input.path, error) };
+        let Some((data, len)) = contents else {
+            if !error.is_null() && (*error).is_null() {
+                set_error(error, IO_ERROR_INVALID_DATA, tr("catalog too large").as_ptr());
+            }
+            return null_mut();
+        };
+        gettext_view::gettext_parse_mo(data.ptr().cast(), len, error)
+    };
+    if catalog.is_null() {
+        return null_mut();
+    }
+    let doc = new_mono();
+    let size = super::size_text(input.size);
+    let format = if input.text.is_null() { tr("gettext compiled translations (.mo) · %s") } else { tr("gettext translations (.po) · %s") };
+    let subtitle = cprintf!(format, size.ptr());
+    pd::preview_doc_title(doc, input.name, subtitle.ptr());
+    note_truncated_text(doc, input);
+    gettext_view::gettext_view_append(doc, catalog);
+    gettext_view::gettext_catalog_free(catalog);
+    doc
+}
+
+// --- SQLite databases, Apache Parquet ---
+
+pub(super) unsafe fn build_database(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    let body = Doc::new();
+    if sqlite_view_append(body.0, input.path, input.head, input.head_len, error) == 0 {
+        return null_mut();
+    }
+    titled_body(input, tr("SQLite database").as_ptr(), body.0)
+}
+
+/// Apache Parquet: only the footer and the first pages are read
+pub(super) unsafe fn build_parquet(input: &PreviewInput, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    let body = Doc::new();
+    if parquet_view::parquet_view_append_file(body.0, input.path, cancellable, error) == 0 {
+        return null_mut();
+    }
+    titled_body(input, tr("Apache Parquet").as_ptr(), body.0)
+}
+
+// --- Fonts ---
+
+// TRANSLATORS: a pangram of your language for the font sample
+fn font_sample() -> std::ffi::CString { tr("The quick brown fox jumps over the lazy dog") }
+
+pub(super) unsafe fn build_font(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    let info = font_info::font_info_read_file(input.path, error);
+    if info.is_null() {
+        return null_mut();
+    }
+    let doc = font_doc(input, &*info);
+    font_info::font_info_free(info);
+    doc
+}
+
+unsafe fn font_doc(input: &PreviewInput, info: &font_info::FontInfo) -> *mut PreviewDoc {
+    let doc = pd::preview_doc_new();
+    pd::set_monospace(doc);
+    let size = super::size_text(input.size);
+    let style = if info.style.is_null() { font_info::font_info_weight_name(info.weight) } else { info.style };
+    let subtitle = if style.is_null() {
+        cprintf!(tr("%1$s font · %2$s"), info.format, size.ptr())
+    } else {
+        // TRANSLATORS: "%1$s font" names the format, e.g. "TrueType font"
+        cprintf!(tr("%1$s font · %2$s · %3$s"), info.format, style, size.ptr())
+    };
+    pd::preview_doc_title(doc, if info.family.is_null() { input.name } else { info.family }, subtitle.ptr());
+    pd::preview_doc_field(doc, tr("Full name").as_ptr(), info.full_name);
+    pd::preview_doc_field(doc, tr("Version").as_ptr(), info.version);
+    pd::preview_doc_field(doc, tr("Designer").as_ptr(), info.designer);
+    pd::preview_doc_field(doc, tr("Foundry").as_ptr(), info.manufacturer);
+    if info.n_glyphs > 0 {
+        let glyphs = count(info.n_glyphs as u64);
+        pd::preview_doc_field(doc, tr("Glyphs").as_ptr(), glyphs.ptr());
+    }
+    if info.n_fonts > 1 {
+        let fonts = cprintf!(tr("%u (the first one is shown)"), info.n_fonts);
+        pd::preview_doc_field(doc, tr("Fonts").as_ptr(), fonts.ptr());
+    }
+    pd::preview_doc_field(doc, tr("Copyright").as_ptr(), info.copyright);
+    pd::preview_doc_field(doc, tr("License URL").as_ptr(), info.license_url);
+
+    let Some(family) = glib::cstr(info.family) else {
+        pd::preview_doc_note(doc, tr("\nNo sample: the font names cannot be read (WOFF2 tables are compressed).").as_ptr());
+        return doc;
+    };
+    // Samples in the font itself: family, weight and slant from the file
+    preview_doc_add_font_file(doc, input.path);
+    let mut face = family.to_vec();
+    face.extend_from_slice(b", ");
+    face.extend_from_slice(glib::cstr(font_info::font_info_weight_name(info.weight)).unwrap_or(b"Regular"));
+    if let Some(style) = glib::cstr(style) {
+        if style.windows(6).any(|w| w == b"Italic") || style.windows(7).any(|w| w == b"Oblique") {
+            face.extend_from_slice(b" Italic");
+        }
+    }
+    const SIZES: [c_int; 5] = [12, 18, 24, 36, 48];
+    const LINES: [&str; 3] = ["ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", "0123456789 .,;:!? &@#%$€ ()[]{} «»“”"];
+    pd::preview_doc_section(doc, tr("Sample").as_ptr());
+    let font_line = |text: *const c_char, size: c_int| {
+        let start = pd::preview_doc_offset(doc);
+        pd::preview_doc_append(doc, pd::STYLE_PLAIN, text);
+        let mut desc = face.clone();
+        desc.extend_from_slice(format!(" {size}").as_bytes());
+        preview_doc_add_font_span(doc, start, pd::preview_doc_offset(doc), glib::cstring(&desc).as_ptr());
+        pd::append(doc, b"\n");
+    };
+    for line in LINES {
+        font_line(glib::cstring(line.as_bytes()).as_ptr(), 20);
+    }
+    pd::append(doc, b"\n");
+    let sample = font_sample();
+    for size in SIZES {
+        appendf(doc, pd::STYLE_DIM, c"%2d  ".as_ptr(), size);
+        font_line(sample.as_ptr(), size);
+    }
+    if !info.license.is_null() {
+        pd::preview_doc_section(doc, tr("License").as_ptr());
+        let license = GStr(g_utf8_substring(info.license, 0, 600));
+        pd::preview_doc_append(doc, pd::STYLE_DIM, license.ptr());
+        if glib::g_utf8_strlen(info.license, -1) > 600 {
+            pd::preview_doc_append(doc, pd::STYLE_DIM, c"…".as_ptr());
+        }
+        pd::append(doc, b"\n");
+    }
+    doc
+}
+
+// --- Rich Text Format, e-books, presentations ---
+
+/// The text of the input, or the whole file when the text was cut (up to
+/// 32 MiB); none when the file cannot be read
+unsafe fn whole_text(input: &PreviewInput, error: *mut *mut c_void) -> Option<(Option<GStr>, *const c_char, usize)> {
+    if input.text_truncated != 0 && !input.path.is_null() && input.size <= 32 * 1024 * 1024 {
+        let (whole, len) = get_contents(input.path, error)?;
+        let text = whole.ptr();
+        return Some((Some(whole), text, len));
+    }
+    Some((None, input.text, input.text_len))
+}
+
+pub(super) unsafe fn build_rtf(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    let Some((whole, text, len)) = whole_text(input, error) else { return null_mut() };
+    let html = rtf::rtf_to_html(text, len, MAX_TEXT, error);
+    drop(whole);
+    new_source_take(SOURCE_HTML, html)
+}
+
+pub(super) unsafe fn build_ebook(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    new_source_take(SOURCE_HTML, epub::epub_file_to_html(input.path, MAX_TEXT, null_mut(), error))
+}
+
+pub(super) unsafe fn build_presentation(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    let size = super::size_text(input.size);
+    let drawn = if input.whole != 0 { c_uint::MAX } else { MAX_DRAWN };
+    if is_opendocument(input) {
+        odp_reader::odp_file_preview(input.path, input.name, size.ptr(), null_mut(), input.zoom, drawn, error)
+    } else {
+        pptx::pptx_file_preview(input.path, input.name, size.ptr(), null_mut(), input.zoom, drawn, error)
+    }
+}
+
+// --- Spreadsheets ---
+
+const SHEETS_SHOWN: c_uint = 3;
+const SHEET_ROWS: c_uint = 300;
+
+pub(super) unsafe fn build_spreadsheet(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    let book = spreadsheet::spreadsheet_read(input.path, SHEETS_SHOWN, SHEET_ROWS, error);
+    if book.is_null() {
+        return null_mut();
+    }
+    let doc = new_mono();
+    let size = super::size_text(input.size);
+    let sheets = glib::ptr_array_items::<spreadsheet::Sheet>((*book).sheets);
+    let n = sheets.len() as c_uint;
+    let subtitle = cprintf!(ntr("%1$s · %2$u sheet · %3$s", "%1$s · %2$u sheets · %3$s", n as u64), (*book).format, n, size.ptr());
+    pd::preview_doc_title(doc, input.name, subtitle.ptr());
+    if n > 1 {
+        let names: Vec<&[u8]> = sheets.iter().map(|&s| glib::cstr((*s).name).unwrap_or(b"(null)")).collect();
+        pd::preview_doc_field(doc, tr("Sheets").as_ptr(), glib::cstring(&names.join(" · ".as_bytes())).as_ptr());
+    }
+    spreadsheet::spreadsheet_append_sheets(doc, book, SHEETS_SHOWN, SHEET_ROWS);
+    spreadsheet::workbook_free(book);
+    doc
+}
+
+// --- Jupyter notebooks ---
+
+pub(super) unsafe fn build_notebook(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    let Some((whole, text, len)) = whole_text(input, error) else { return null_mut() };
+    let mut info = notebook::NotebookInfo { n_cells: 0, n_code: 0, language: null_mut(), kernel: null_mut() };
+    let md = GStr(notebook::notebook_to_markdown(text, len, &mut info, error));
+    drop(whole);
+    if md.0.is_null() {
+        return null_mut();
+    }
+    let cells = cprintf!(ntr("Jupyter notebook · %1$u cell (%2$u code)", "Jupyter notebook · %1$u cells (%2$u code)", info.n_cells as u64), info.n_cells, info.n_code);
+    let mut page = b"*".to_vec();
+    page.extend_from_slice(cells.bytes());
+    if let Some(kernel) = glib::cstr(info.kernel) {
+        page.extend_from_slice(" · ".as_bytes());
+        page.extend_from_slice(kernel);
+    }
+    page.extend_from_slice(b"*\n\n");
+    page.extend_from_slice(md.bytes());
+    notebook::notebook_info_clear(&mut info);
+    new_source(SOURCE_MARKDOWN, &page)
+}
+
+// --- Manual pages ---
+
+const MAN_MAX_TEXT: usize = 2 * 1024 * 1024;
+
+/// Start of a gzipped file, decompressed (at most max bytes), valid UTF-8
+unsafe fn gunzip_text(path: *const c_char, max: usize, error: *mut *mut c_void) -> Option<GStr> {
+    let file = g_file_new_for_path(path);
+    let raw = g_file_read(file, null_mut(), error);
+    glib::g_object_unref(file);
+    if raw.is_null() {
+        return None;
+    }
+    let dec = g_zlib_decompressor_new(ZLIB_FORMAT_GZIP);
+    let stream = g_converter_input_stream_new(raw, dec);
+    glib::g_object_unref(dec);
+    glib::g_object_unref(raw);
+    let mut data = vec![0u8; max + 1];
+    let mut len = 0;
+    let ok = g_input_stream_read_all(stream, data.as_mut_ptr().cast(), max, &mut len, null_mut(), error) != 0;
+    glib::g_object_unref(stream);
+    if !ok && len == 0 {
+        return None;
+    }
+    g_clear_error(error);
+    Some(GStr(glib::g_utf8_make_valid(data.as_ptr().cast(), len as isize)))
+}
+
+pub(super) unsafe fn build_manpage(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    let unzipped;
+    let (text, len) = if input.text.is_null() {
+        let head = super::bytes(input.head, input.head_len);
+        if head.len() < 2 || head[0] != 0x1F || head[1] != 0x8B {
+            set_error(error, IO_ERROR_NOT_SUPPORTED, tr("only gzip-compressed pages can be read").as_ptr());
+            return null_mut();
+        }
+        let Some(text) = gunzip_text(input.path, MAN_MAX_TEXT, error) else { return null_mut() };
+        unzipped = text;
+        (unzipped.ptr(), unzipped.bytes().len())
+    } else {
+        (input.text, input.text_len)
+    };
+    let doc = pd::preview_doc_new();
+    pd::set_monospace(doc);
+    if man_view::man_view_append(doc, text, len) == 0 {
+        pd::preview_doc_free(doc);
+        set_error(error, IO_ERROR_INVALID_DATA, tr("not a manual page").as_ptr());
+        return null_mut();
+    }
+    doc
+}
+
+// --- ELF executables, libraries, objects ---
+
+pub(super) unsafe fn build_elf(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    let mut why = null_mut();
+    let info = elf_info::elf_info_read_file(input.path, &mut why);
+    let why = GStr(why);
+    if info.is_null() {
+        let message = if why.0.is_null() { tr("not a valid ELF file") } else { glib::cstring(why.bytes()) };
+        set_error(error, IO_ERROR_INVALID_DATA, message.as_ptr());
+        return null_mut();
+    }
+    let doc = new_mono();
+    set_label_width(doc, ELF_INFO_LABEL_WIDTH as c_int);
+    let size = super::size_text(input.size);
+    let subtitle = cprintf!(c"%s · %s", elf_info::elf_info_type_name(info), size.ptr());
+    pd::preview_doc_title(doc, input.name, subtitle.ptr());
+
+    // Field lines: label padded to ELF_INFO_LABEL_WIDTH; list items start with
+    // two spaces; any other non-empty line is a section title
+    let summary = GStr(elf_info::elf_info_format(info));
+    let lines: Vec<&[u8]> = summary.bytes().split(|&c| c == b'\n').collect();
+    for (i, line) in lines.iter().enumerate() {
+        if i + 1 == lines.len() && line.is_empty() {
+            break;
+        }
+        // The label width counts characters (translated labels)
+        let mut end = None;
+        if line.len() > ELF_INFO_LABEL_WIDTH && line[0] != b' ' {
+            let e = match std::str::from_utf8(line) {
+                Ok(s) if glib::utf8_valid(line) && s.chars().count() > ELF_INFO_LABEL_WIDTH => s.char_indices().nth(ELF_INFO_LABEL_WIDTH).map_or(line.len(), |(i, _)| i),
+                _ => ELF_INFO_LABEL_WIDTH,
+            };
+            if line[e - 1] == b' ' && line[e] == b' ' {
+                end = Some(e);
+            }
+        }
+        if let Some(end) = end {
+            pd::preview_doc_append(doc, pd::STYLE_DIM, glib::cstring(&line[..end]).as_ptr());
+            pd::append(doc, &line[end..]);
+        } else if !line.is_empty() && line[0] != b' ' {
+            pd::preview_doc_append(doc, pd::STYLE_SECTION, glib::cstring(line).as_ptr());
+        } else {
+            pd::append(doc, line);
+        }
+        pd::append(doc, b"\n");
+    }
+    elf_info::elf_info_free(info);
+    doc
+}
+
+// --- Mail ---
+
+const MAIL_MAX_FILE: usize = 32 * 1024 * 1024;
+const MAILBOX_ROWS_SHOWN: c_uint = 500;
+
+unsafe fn mailbox_row(table: &Table, e: &MailBoxEntry, number: c_uint) {
+    let num = cprintf!(c"%u", number);
+    let date = GStr(mail_view_format_date(e.date));
+    let size = super::size_text(e.length as i64);
+    let (no_subject, yes) = (tr("(no subject)"), tr("yes"));
+    let or_empty = |p: *const c_char| if p.is_null() { c"".as_ptr() } else { p };
+    let subject = if e.subject.is_null() { no_subject.as_ptr() } else { e.subject };
+    let attachments = if e.attachments != 0 { yes.as_ptr() } else { c"".as_ptr() };
+    table.row(&[num.ptr(), or_empty(date.ptr()), or_empty(e.from), subject, size.ptr(), attachments]);
+}
+
+/// An mbox: the message list (page 0), then one message per page
+unsafe fn build_mailbox(input: &PreviewInput, data: *const c_char, len: usize) -> *mut PreviewDoc {
+    let mailbox = mail_box_scan(data, len);
+    let entries = if mailbox.is_null() { &[] } else { glib::ptr_array_items::<MailBoxEntry>((*mailbox).entries) };
+    let n = entries.len() as c_uint;
+    let size = super::size_text(input.size);
+    let doc;
+    if input.page > 0 && input.page <= n {
+        let msg = mail_box_message(mailbox, input.page - 1, data, len, MAIL_VIEW_MAX_PART);
+        let more = if (*mailbox).complete != 0 { c"".as_ptr() } else { c"+".as_ptr() };
+        // TRANSLATORS: %3$s is "+" when the mailbox was not read to the end
+        let subtitle = cprintf!(tr("Message %1$u of %2$u%3$s · %4$s · PgUp / PgDn"), input.page, n, more, input.name);
+        doc = mail_view_message(msg, subtitle.ptr());
+        if !msg.is_null() {
+            mail_message_free(msg);
+        }
+    } else {
+        doc = new_mono();
+        let subtitle = if !mailbox.is_null() && (*mailbox).complete != 0 {
+            cprintf!(ntr("Mailbox · %1$u message · %2$s", "Mailbox · %1$u messages · %2$s", n as u64), n, size.ptr())
+        } else {
+            let head = if mailbox.is_null() { 0 } else { (*mailbox).head_count };
+            cprintf!(tr("Mailbox · %1$s · the first %2$u and last %3$u messages shown"), size.ptr(), head, n.wrapping_sub(head))
+        };
+        pd::preview_doc_title(doc, input.name, subtitle.ptr());
+        let table = Table::new(6);
+        let header = [tr("Date"), tr("From"), tr("Subject"), tr("Size"), tr("Attachments")];
+        table.header(&[c"#".as_ptr(), header[0].as_ptr(), header[1].as_ptr(), header[2].as_ptr(), header[3].as_ptr(), header[4].as_ptr()]);
+        pd::preview_table_set_right_aligned(table.0, 4);
+        let mut i = 0;
+        while i < n {
+            // Long mailboxes: the oldest and the newest messages
+            if n > 2 * MAILBOX_ROWS_SHOWN && i == MAILBOX_ROWS_SHOWN {
+                table.row(&[c"…".as_ptr(), c"".as_ptr(), c"".as_ptr(), c"".as_ptr(), c"".as_ptr(), c"".as_ptr()]);
+                i = n - MAILBOX_ROWS_SHOWN;
+            }
+            mailbox_row(&table, &*entries[i as usize], i + 1);
+            i += 1;
+        }
+        pd::preview_doc_add_table(doc, table.0);
+        if n > 0 {
+            pd::preview_doc_note(doc, tr("\nPgDn opens the messages one by one, PgUp comes back.").as_ptr());
+        }
+    }
+    set_pages(doc, n);
+    if !mailbox.is_null() {
+        mail_box_free(mailbox);
+    }
+    doc
+}
+
+pub(super) unsafe fn build_mail(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    // The raw bytes: the viewer's text is converted to UTF-8 already
+    if input.path.is_null() {
+        set_error(error, IO_ERROR_NOT_SUPPORTED, tr("no file").as_ptr());
+        return null_mut();
+    }
+    let map = g_mapped_file_new(input.path, 0, error);
+    if map.is_null() {
+        return null_mut();
+    }
+    let full_len = g_mapped_file_get_length(map);
+    let data = g_mapped_file_get_contents(map).cast::<c_char>();
+    if !data.is_null() && mail_store::mail_store_looks_like(data.cast(), full_len) != 0 {
+        // Outlook stores can be gigabytes: their header only
+        let doc = mail_store::mail_store_preview(data.cast(), full_len.min(MAIL_STORE_HEADER_BYTES), input.name, full_len as i64);
+        g_mapped_file_unref(map);
+        return doc;
+    }
+    if !data.is_null() && mail_box_looks_like(data, full_len) != 0 {
+        let doc = build_mailbox(input, data, full_len);
+        g_mapped_file_unref(map);
+        return doc;
+    }
+    // A file of 16 bytes compares its 17th, past the end: a NUL of the page
+    if !data.is_null() && full_len >= 17 && super::bytes(data, 17) == b"// <!-- <mdb:mork" {
+        g_mapped_file_unref(map);
+        return mork_doc(input);
+    }
+    let len = full_len.min(MAIL_MAX_FILE);
+    let tnef = mail_tnef_looks_like(data.cast(), len) != 0;
+    let msg = if tnef {
+        mail_tnef_read(data.cast(), len, MAIL_VIEW_MAX_PART, null_mut())
+    } else if data.is_null() {
+        mail_message_parse(c"".as_ptr(), 0, MAIL_VIEW_MAX_PART)
+    } else {
+        mail_message_parse(data, len, MAIL_VIEW_MAX_PART)
+    };
+    g_mapped_file_unref(map);
+    let size = super::size_text(input.size);
+    let kind = if tnef { c"Outlook TNEF (winmail.dat)".to_owned() } else { tr("Mail message") };
+    let subtitle = cprintf!(c"%s · %s", kind.as_ptr(), size.ptr());
+    let doc = mail_view_message(msg, subtitle.ptr());
+    if !msg.is_null() {
+        mail_message_free(msg);
+    }
+    doc
+}
+
+/// A Thunderbird index (.msf)
+unsafe fn mork_doc(input: &PreviewInput) -> *mut PreviewDoc {
+    let doc = pd::preview_doc_new();
+    let name = glib::cstr(input.name).unwrap_or_default();
+    let mailbox = if name.len() > 4 { &name[..name.len() - 4] } else { name };
+    let line = cprintf!(tr("Thunderbird index of %s"), glib::cstring(mailbox).as_ptr());
+    let size = super::size_text(input.size);
+    pd::preview_doc_title(doc, input.name, size.ptr());
+    pd::preview_doc_note(doc, line.ptr());
+    doc
+}
+
+// --- Office 97-2003 and other compound files, Word and OpenDocument ---
+
+pub(super) unsafe fn build_ole(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    let drawn = if input.whole != 0 { c_uint::MAX } else { MAX_DRAWN };
+    office97_preview(input.path, input.name, input.size, MAX_TEXT, input.zoom, drawn, input.raw, error)
+}
+
+pub(super) unsafe fn build_document(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    if !is_opendocument(input) {
+        let size = super::size_text(input.size);
+        return docx::docx_file_preview(input.path, input.name, size.ptr(), MAX_TEXT, (input.raw == 0) as Gboolean, input.zoom, error);
+    }
+    if input.raw == 0 {
+        let size = super::size_text(input.size);
+        return odt_reader::odt_file_pages(input.path, input.name, size.ptr(), MAX_TEXT, input.zoom, error);
+    }
+    // The text view (m)
+    new_source_take(SOURCE_HTML, odf::odf_file_to_html(input.path, MAX_TEXT, error))
+}
+
+// --- Binary formats read whole ---
+
+type AppendBytes = unsafe extern "C" fn(*mut PreviewDoc, *const u8, usize, *mut *mut c_void) -> Gboolean;
+
+unsafe fn build_binary_doc(input: &PreviewInput, label: std::ffi::CString, max_size: usize, append: AppendBytes, error: *mut *mut c_void) -> *mut PreviewDoc {
+    let contents = if input.size > max_size as i64 { None } else { get_contents(input.path, error) };
+    let Some((data, len)) = contents else {
+        if !error.is_null() && (*error).is_null() {
+            set_error(error, IO_ERROR_INVALID_DATA, tr("file too large").as_ptr());
+        }
+        return null_mut();
+    };
+    let body = Doc::new();
+    let ok = append(body.0, data.ptr().cast(), len, error) != 0;
+    drop(data);
+    if !ok {
+        return null_mut();
+    }
+    titled_body(input, label.as_ptr(), body.0)
+}
+
+pub(super) unsafe fn build_class(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
+    build_binary_doc(input, tr("Java class file"), 16 * 1024 * 1024, class_info::class_info_append, e)
+}
+
+pub(super) unsafe fn build_wasm(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
+    build_binary_doc(input, tr("WebAssembly binary"), 32 * 1024 * 1024, wasm_info::wasm_info_append, e)
+}
+
+pub(super) unsafe fn build_torrent(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
+    build_binary_doc(input, tr("BitTorrent metainfo"), 16 * 1024 * 1024, torrent_info::torrent_info_append, e)
+}
+
+pub(super) unsafe fn build_pyc(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
+    build_binary_doc(input, tr("Python bytecode"), 16 * 1024 * 1024, pyc_info::pyc_info_append, e)
+}
+
+pub(super) unsafe fn build_tfm(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
+    build_binary_doc(input, tr("TeX font metric"), 16 * 1024 * 1024, tfm_info::tfm_info_append, e)
+}
+
+pub(super) unsafe fn build_pcap(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
+    build_binary_doc(input, tr("Packet capture"), 32 * 1024 * 1024, pcap_info::pcap_info_append, e)
+}

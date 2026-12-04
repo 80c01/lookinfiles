@@ -18,7 +18,7 @@ const IO_ERROR_INVALID_DATA: c_int = 35;
 /// Sheet (spreadsheet.h)
 #[repr(C)]
 pub struct Sheet {
-    name: *mut c_char,
+    pub(crate) name: *mut c_char,
     rows: *mut GPtrArray, // GStrv of n_cols cells
     n_cols: c_uint,
     truncated: Gboolean,
@@ -28,8 +28,8 @@ pub struct Sheet {
 /// Workbook (spreadsheet.h)
 #[repr(C)]
 pub struct Workbook {
-    format: *const c_char,
-    sheets: *mut GPtrArray, // Sheet*
+    pub(crate) format: *const c_char,
+    pub(crate) sheets: *mut GPtrArray, // Sheet*
 }
 
 extern "C" {

@@ -1,3 +1,6 @@
+/* src/preview/preview_formats.c before its port (git show <port>~1), with
+ * the C bug the port fixes fixed the same way (marked "Fixed as the port
+ * does"), for tools/rust_diff/diff_preview_formats.c */
 /* Structured preview builders, one per FileKind (see preview_formats.h). */
 #include "preview/preview_formats.h"
 
@@ -144,7 +147,14 @@ static PreviewDoc* build_csv(const PreviewInput* in, GCancellable* cancellable, 
     preview_table_set_row_numbers(table, TRUE);
     guint first = 0;
     if (header) {
-        preview_table_set_header(table, (const gchar* const*)g_ptr_array_index(data->rows, 0));
+        /* Fixed as the port does: the table reads n_cols header cells, past
+         * the end of a shorter first row */
+        gchar** head = g_ptr_array_index(data->rows, 0);
+        guint n = g_strv_length(head);
+        const gchar** cells = g_new0(const gchar*, n_cols + 1);
+        for (guint c = 0; c < n_cols && c < n; c++) cells[c] = head[c];
+        preview_table_set_header(table, cells);
+        g_free(cells);
         first = 1;
     }
     for (guint r = first; r < data->rows->len && r - first < TABLE_MAX_ROWS; r++) {
