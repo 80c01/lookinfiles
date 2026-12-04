@@ -83,6 +83,7 @@ pub mod notes {
 }
 
 pub mod preview {
+    pub mod dir_summary;
     pub mod preview_cache;
     pub mod ps_convert;
     pub mod web_address;
