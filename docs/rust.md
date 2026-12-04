@@ -73,4 +73,6 @@ modules it calls are, or calls the C ones through their header.
 
 ## Progress
 
-The list of ported modules is `rust/lookin/src/*/*.rs`.
+The list of ported modules is `rust/lookin/src/*/*.rs`. Where the port stands,
+what is left, the differential tests (`tools/rust_diff/`) and how a port is
+checked: [docs/rust-port-status.md](rust-port-status.md).

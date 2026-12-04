@@ -1,0 +1,250 @@
+# Rust port: status and handoff
+
+Where the port of [docs/rust.md](rust.md) stands, how to go on with it, and
+how the work is checked. Written for the next agent (human or AI) that takes
+it over; read docs/rust.md first, then this page. Update the **Log** at the
+end with every module you port, in the commit of the port.
+
+## State (2026-12-04)
+
+- Branch `rust-port`, last commit of this handoff on top of `c199d84a`
+  (Port parquet_view). Nothing is pushed: pushing waits for the owner.
+- The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
+  `+` before the cargo commands of the Makefile for the jobserver) have not
+  run on GitHub yet.
+- 113 modules are ported (`ls rust/lookin/src/*/*.rs`), 42,500 lines of Rust;
+  347 C modules are left (173,500 lines).
+
+### Stages
+
+1. **Stage 1, in progress**: the modules with a unit test (`tests/test_<module>.c`)
+   that use no GTK, GDK or `AppData`. 51 are left (33,500 lines), listed below.
+2. Stage 2: the modules without a unit test and without widgets.
+3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
+   allowed for the port since 2026-12-04, vendored with `cargo vendor` so the
+   build stays offline; docs/rust.md must change with the first crate).
+
+## How to port one module
+
+One module per commit, subject `Port <module> to Rust`, no body but the
+`Co-Authored-By:` trailer (AGENTS.md). The commit holds the `.rs`, the line
+in `rust/lookin/src/lib.rs` (alphabetical inside its `pub mod <dir>`), the
+deletion of the `.c` (`git rm`), the differential test
+`tools/rust_diff/diff_<module>.c` and the line of the Log below.
+
+1. Read the `.c`, its `.h`, its unit test and its callers
+   (`grep -rn '<function>' src`).
+2. Write `rust/lookin/src/<dir>/<module>.rs` (docs/rust.md, "Porting a module").
+   Reuse `rust/lookin/src/glib.rs` (`cstr`, `strdup`, `take`, `cstring`,
+   `strip`, `printf_u`, `printf_s`, `KeyFile`, `Regex`, `array_from`,
+   `ptr_array_from`...), `capi.rs` (C modules not ported: `preview_doc`...)
+   and the ported modules (`text_outline`, `data_tree`, `html_text`...).
+3. Build into a folder of your own, all CPUs:
+   `make -j"$(nproc)" BUILD_DIR=<dir> TARGET=<dir>/lookinfiles check`.
+   It must end with `All tests passed.` and `Layering OK.`, no warning.
+4. `tools/rust_msrv_check.sh` (with `BUILD_DIR`): 0 warnings with the
+   latest stable Rust and with 1.77, the minimum version.
+5. Differential test: write `tools/rust_diff/diff_<module>.c` (copy a
+   close one: `diff_toml_view.c` for a text format, `diff_elf_info.c` /
+   `diff_parquet_view.c` for binary files, `diff_card_view.c` for a
+   `PreviewDoc`), run it with `tools/rust_difftest.sh` against `HEAD`
+   (the `.c` is still there) on at least 20,000 random inputs or every real
+   file at hand plus damaged copies, two seeds: **0 differences**.
+6. Translatable strings: the msgids of the C (`_()`, `N_()`, `ngettext()`,
+   `C_()`) and of the Rust (`tr`, `ntr`, `tr_static`, `ctr_static`) must be
+   the same set:
+
+   ```sh
+   diff <(git show HEAD:src/<dir>/<m>.c | tr '\n' ' ' | sed -E 's/" +"//g' \
+          | grep -oE '(N?_|ngettext|C_)\("[^"]*"(, *"[^"]*")?' \
+          | sed -E 's/^(N?_|ngettext|C_)//; s/, +"/, "/' | sort -u) \
+        <(tr '\n' ' ' < rust/lookin/src/<dir>/<m>.rs \
+          | grep -oE '\b(tr|ntr|tr_static|ctr_static)\("[^"]*"(, *"[^"]*")?' \
+          | sed -E 's/^(tr|ntr|tr_static|ctr_static)//; s/, +"/, "/' | sort -u)
+   ```
+
+   A `_()` of a variable in C (`_(label)` with the strings marked `N_()`)
+   becomes a `match` of literal `tr("...")` calls; a string C passed to
+   `_()` without marking it (`"URL"` in card_view) goes through `tr(variable)`
+   so that it is not extracted.
+7. `git rm src/<dir>/<module>.c`, `git add` the files above **by name**,
+   check `git status --short` before committing (a staged deletion goes into
+   whatever commit comes next), commit.
+
+### The differential test
+
+`tools/rust_difftest.sh <src/dir/module.c> <old> <test.c> [args]` compiles
+the old C with every function of the header renamed `c_<name>`
+(`-Dname=c_name`), links it with `liblookin.a` (the Rust code) and runs the
+test, which calls both and prints the first differences. `<old>` is a commit
+that still has the `.c`, or a patched copy of it when the C has a bug the
+port fixes (`tools/rust_diff/pyc_info_old.c`: the same cut-off as the port,
+so that the rest is still compared). Compare everything the caller can see:
+return values, every field of the structures, the text **and** the spans,
+fold points and paths of a `PreviewDoc`, the domain, code **and** message of
+a `GError` (a wrong error code went unseen until a unit test caught it, see
+the Log).
+
+When the C has undefined behaviour (reads out of bounds, loops for ever,
+allocates gigabytes), fix it in the port, say so in a comment and in the
+Log, and exclude only those inputs from the test, or test against a patched
+old C.
+
+### Pitfalls met so far
+
+- Copy the values of GLib/GIO enums from the headers
+  (`/usr/include/glib-2.0/gio/gioenums.h`): `G_IO_ERROR_INVALID_DATA` is
+  **35** (13 is `INVALID_ARGUMENT`). Values that differ between systems
+  (`GSocketFamily`) are read at run time (cert_view).
+- `g_ascii_isspace()` / `g_strstrip()` have no `\v`: `glib::is_space`;
+  `isspace()`, `atoi()`, `strtoull()` have it: `glib::c_isspace`.
+- C reads strings up to a NUL: a value C built with `g_strndup()`, `%s`,
+  `%.*s` or `g_strdup()` stops at the first NUL; cut the Rust bytes there too.
+- `g_utf8_*` walk invalid UTF-8 by the lead byte (`g_utf8_next_char`); write
+  the same walk instead of `str` methods, and keep invalid bytes.
+- `g_array_sort()` / `g_ptr_array_sort()`: for equal keys call
+  `g_array_sort` through FFI (fold_ranges, card_view) unless the keys can
+  never be equal.
+- Formats with `%g`, positional arguments (`%1$s`) or the locale: call
+  `g_strdup_printf()` through FFI (`glib::printf_u`, `printf_s`).
+- An empty Rust slice has a dangling pointer: pass `c"".as_ptr()` to C.
+- `Option::then_some(x)` builds x even when false: use `then(|| x)` when
+  building has an effect (a `Drop`).
+- `tr()` takes literals only (see step 6); `make check` rejects colour
+  literals even in Rust tests.
+- Rust `#[test]` cannot call C functions (cargo test does not link
+  `liblookin_c.a`): test pure Rust helpers there, the rest in the C test and
+  the differential test.
+- The `HAVE_*` options of the build (VTE, libarchive, sqlite, WebP...) are
+  not visible to Rust: a module with `#ifdef HAVE_*` waits (see Blocked).
+- Do not export a long `TMPDIR` during `make check`: the control socket path
+  of `test_ssh_session` must stay under 100 characters.
+- New `rustc` versions add lints (1.93: `dangerous_implicit_autorefs`): bind
+  `let r = &*ptr;` instead of `(*ptr).field.method()`.
+
+## What is left in stage 1
+
+Easy (a format or a document, pure computation; same method as the Log):
+
+| Module | Lines | Notes |
+|---|---:|---|
+| notebook | 331 | json_view (C, through capi), html_grid (Rust) |
+| xml_view | 895 | text_outline, data_tree (Rust) |
+| yaml_view | 902 | text_outline, data_tree; toml_view is the model |
+| json_view | 936 | data_tree; many callers (lsp_*, code_tags, ipynb): keep its header exact |
+| tex_math | 1132 | tex_symbols table |
+| org_doc | 1101 | org_doc_private.h, org_time.h |
+| media_tags | 720 | |
+| doc_writer | 883 | then docx (771), odt_reader (521), odp_reader (845) |
+| spreadsheet | 739 | zip_reader, zip_xml (Rust) |
+| theme_store | 717 | palette |
+| layout_store | 697 | split_ratio, tab_tree |
+| canvas_doc | 935 | check its header for cairo/pango types first |
+| preview_summary | 750 | |
+| ipynb_doc | 913 | after notebook and json_view |
+| code_scan | 648 | then code_tags (549), code_index (555) |
+| vt_screen | 1084 | terminal emulator: large differential test (escape sequences) |
+| dunnet | 1737 | the game: replay command scripts in the test |
+| preview_formats | 1223 | the hub of every format: last |
+
+Harder (processes, sockets, asynchronous GIO; the differential test needs
+fake servers or recorded sessions; one at a time, ask the owner first):
+dap_client (267), lsp_protocol (1032), lsp_client (442), ipynb_kernel
+(548), vt_pty (464), deep_search (454), git_mirror (306), vfs (840),
+ssh_askpass (276), ssh_channel (1163), ssh_link (1199), ssh_relay (1178),
+ssh_session (743), sftp_client (1072). Read docs/remote-libssh.md before
+any `ssh_*`.
+
+Blocked (a prerequisite first):
+
+| Module | Why |
+|---|---|
+| diagnostics, webp_decoder, archive_listing, archive_extract, sqlite_view | `#ifdef HAVE_*`: build.rs must pass the build options as `cfg`s first |
+| sysstat, sysstat_host, disk_remote | `statvfs`, `getpwuid`, `struct stat` and Windows APIs: needs the `libc` crate (vendored) |
+| ssh_watch | a custom `GSource` and Windows `WSAPoll` |
+| explorer_row | defines a GObject type |
+| i18n | locale set-up, Windows code |
+| ui_probe, file_type_icons, office97 | skipped earlier: look again before porting |
+| profile | exports C-variadic functions (not stable Rust) |
+
+## How the work is checked
+
+The owner has the previous agent check what was done. For every commit
+`Port <module> to Rust`, the checker:
+
+1. Checks the commit: one module; `.rs`, `lib.rs`, the deleted `.c`, the
+   differential test and its Log line; nothing else; the message format.
+2. Rebuilds the commit in a clean `BUILD_DIR`: `make check` with no
+   warning, `tools/rust_msrv_check.sh` with no warning.
+3. Replays the differential test against `<commit>~1` with the seeds of the
+   Log **and new ones**: 0 differences.
+4. Reads the test: it calls both versions on the same inputs, compares
+   every output (step "The differential test"), and its inputs reach the
+   branches of the code (errors, limits, empty and huge inputs, damaged
+   data). A test that compares little, or whose inputs never succeed, fails
+   the review even with 0 differences.
+5. Compares the msgids (step 6).
+6. Reads the Rust: no panic on any input C can give (slicing, `unwrap`,
+   arithmetic overflow in debug builds), `unsafe` blocks with a `SAFETY`
+   comment, memory handed to C from `g_malloc()`, enum values from the
+   headers, C bugs fixed and recorded.
+7. Runs the unit test of every C caller of the module (`make test`).
+
+## Replaying the differential tests
+
+Build first (`make -j"$(nproc)" BUILD_DIR=$B`), then
+`BUILD_DIR=$B tools/rust_difftest.sh <args>`. The first two numbers of each
+test are the iterations and the seed.
+
+| Module | Arguments |
+|---|---|
+| card_view | `src/formats/card_view.c e9c7a343~1 tools/rust_diff/diff_card_view.c 20000 7` (run with `TZ=Europe/Paris`, `America/New_York`, `UTC`) |
+| cert_view | `src/formats/cert_view.c 3b5def10~1 tools/rust_diff/diff_cert_view.c 80 2 /etc/ssl/certs/ca-certificates.crt $C/*.pem $C/*.key $C/*.csr $C/rsa.der` with `C` made by `tools/rust_diff/make_certs.sh $C` |
+| dap_protocol | `src/debug/dap_protocol.c 6f3cd610~1 tools/rust_diff/diff_dap_protocol.c 20000 1` |
+| debug_launch | `src/debug/debug_launch.c 9cc874ed~1 tools/rust_diff/diff_debug_launch.c 2000 1` |
+| elf_info | `src/formats/elf_info.c b658f24b~1 tools/rust_diff/diff_elf_info.c 40 2 $(ls /usr/bin/* \| head -60) $(ls /usr/lib/x86_64-linux-gnu/*.so* \| head -40) $B/*.o` |
+| exif | `src/media/exif.c c7ee7d91~1 tools/rust_diff/diff_exif.c 20000 1` (third argument: a locale, e.g. `fr_FR.UTF-8`) |
+| fold_ranges | `src/code/fold_ranges.c 32c6e13e~1 tools/rust_diff/diff_fold_ranges.c 30000 1` |
+| html_grid | `src/markup/html_grid.c ec6af463~1 tools/rust_diff/diff_html_grid.c 30000 1` |
+| image_theme | `src/theme/image_theme.c 0fb7a74f~1 tools/rust_diff/diff_image_theme.c 3000 1` |
+| lsp_actions | `src/code/lsp_actions.c 43e158d4~1 tools/rust_diff/diff_lsp_actions.c 20000 1` |
+| man_view | `src/formats/man_view.c 4f78758e~1 tools/rust_diff/diff_man_view.c 20000 1` |
+| parquet_view | `src/formats/parquet_view.c c199d84a~1 tools/rust_diff/diff_parquet_view.c 1500 1 tests/fixtures/parquet/*.parquet tests/fixtures/preview/trips.parquet` |
+| pyc_info | `src/formats/pyc_info.c tools/rust_diff/pyc_info_old.c tools/rust_diff/diff_pyc_info.c 20000 1` |
+| task_detect | `src/tasks/task_detect.c 8d37b4ff~1 tools/rust_diff/diff_task_detect.c 3000 1` |
+| task_parse | `src/tasks/task_parse.c 1d5f83bf~1 tools/rust_diff/diff_task_parse.c 3000 1` |
+| text_search | `src/search/text_search.c 9956b78b~1 tools/rust_diff/diff_text_search.c 2000 1` |
+| toml_view | `src/formats/toml_view.c 8dcafe5a~1 tools/rust_diff/diff_toml_view.c 10000 4` |
+| user_guide_search | `src/chrome/user_guide_search.c a6106f6b~1 tools/rust_diff/diff_user_guide_search.c 20000 1` with `EXTRA_OBJS=$B/guide_resources.o` |
+
+The 95 modules ported before these were checked by their unit tests and by
+differential tests that were not kept; writing them again is useful work
+for a checker, starting with the formats that return a `GError`.
+
+## Log
+
+One line per module, newest last: module, commit, differential test run
+(iterations or files, seeds), result, C bugs and what the port does about
+them.
+
+| Module | Commit | Differential test | C bugs |
+|---|---|---|---|
+| lsp_actions | 43e158d4 | 20,000 × 1 seed: 0 | |
+| task_detect | 8d37b4ff | 3,000 × 2: 0 | |
+| debug_launch | 9cc874ed | 2,000 × 2: 0 | |
+| dap_protocol | 6f3cd610 | 20,000 × 2: 0 | |
+| task_parse | 1d5f83bf | 3,000 × 2: 0 | |
+| text_search | 9956b78b | 2,000 × 2: 0 | |
+| exif | c7ee7d91 | 20,000 × 2, C and fr_FR locales: 0 | |
+| fold_ranges | 32c6e13e | 30,000 × 2: 0 | |
+| html_grid | ec6af463 | 30,000 × 2: 0 | infinite loop on a trailing `<table` without `>`: fixed, input excluded |
+| image_theme | 0fb7a74f | 3,000 × 2: 0 | |
+| man_view | 4f78758e | 20,000 × 2: 0 | read past the string after a trailing `\f` or `\f(B`: fixed, input excluded |
+| pyc_info | c4f5835c | 20,000 × 2 against `pyc_info_old.c`: 0 | a tuple's announced size was allocated (32 GB for 6 bytes): the port stops at the end of the data |
+| user_guide_search | a6106f6b | 20,000 × 3 + the real guide: 0 | |
+| card_view | e9c7a343 | 20,000 × 2 × 3 time zones + 600 long files: 0 | |
+| toml_view | 8dcafe5a | 10,000 × 6 seeds × 3 views: 0 | read one byte past a cut string ending in `\`: clamped, input excluded |
+| elf_info | b658f24b | 240 real files + ~8,000 damaged copies (32-bit and big-endian forced): 0 | |
+| cert_view | 3b5def10 | CA bundle (140), generated keys and requests + ~15,000 damaged copies: 0 | |
+| (fix) | 440a9456 | | pyc_info, toml_view and cert_view returned `G_IO_ERROR_INVALID_ARGUMENT` (13) instead of `INVALID_DATA` (35); their tests compared messages only |
+| parquet_view | c199d84a | 6 files + 18,000 damaged copies × 2 seeds, error codes compared: 0 | |
