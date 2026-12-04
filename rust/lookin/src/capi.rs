@@ -279,3 +279,54 @@ pub mod sysstat {
         pub fn sysstat_sample_free(sample: *mut SysSample);
     }
 }
+
+/// src/formats/json_view.h: reading JSON values
+pub mod json_value {
+    use std::ffi::{c_char, c_int, c_uint, c_void};
+
+    /// JsonValue (opaque)
+    pub type JsonValue = c_void;
+    pub const OBJECT: c_int = 0;
+    pub const ARRAY: c_int = 1;
+    pub const STRING: c_int = 2;
+    pub const NUMBER: c_int = 3;
+    pub const KEYWORD: c_int = 4;
+
+    extern "C" {
+        pub fn json_value_get_type(value: *const JsonValue) -> c_int;
+        pub fn json_value_get(value: *const JsonValue, key: *const c_char) -> *const JsonValue;
+        pub fn json_value_get_length(value: *const JsonValue) -> c_uint;
+        pub fn json_value_get_item(value: *const JsonValue, index: c_uint) -> *const JsonValue;
+        pub fn json_value_dup_string(value: *const JsonValue) -> *mut c_char;
+        pub fn json_value_get_number(value: *const JsonValue) -> f64;
+    }
+
+    /// The member key of v (NULL when v is NULL or has none)
+    ///
+    /// # Safety
+    /// `v` is NULL or a JsonValue.
+    pub unsafe fn member(v: *const JsonValue, key: &std::ffi::CStr) -> *const JsonValue {
+        if v.is_null() {
+            std::ptr::null()
+        } else {
+            json_value_get(v, key.as_ptr())
+        }
+    }
+
+    /// A whole number >= 0 member of v, or -1
+    ///
+    /// # Safety
+    /// `v` is NULL or a JsonValue.
+    pub unsafe fn whole_member(v: *const JsonValue, key: &std::ffi::CStr) -> c_int {
+        let m = member(v, key);
+        if m.is_null() || json_value_get_type(m) != NUMBER {
+            return -1;
+        }
+        let d = json_value_get_number(m);
+        if d >= 0.0 && d < c_int::MAX as f64 {
+            d as c_int
+        } else {
+            -1
+        }
+    }
+}
