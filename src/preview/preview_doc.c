@@ -592,8 +592,17 @@ void preview_table_set_max_cell_width(PreviewTable* table, guint width) {
 
 guint preview_text_width(const gchar* text) {
     guint width = 0;
-    for (const gchar* p = text; p != NULL && *p != '\0'; p = g_utf8_next_char(p)) {
-        gunichar c = g_utf8_get_char(p);
+    for (const gchar* p = text; p != NULL && *p != '\0';) {
+        gunichar c = g_utf8_get_char_validated(p, -1);
+        if (c == (gunichar)-1 || c == (gunichar)-2) {
+            /* An invalid byte is shown as one U+FFFD (g_utf8_make_valid());
+             * g_utf8_next_char() would trust its length and could step past
+             * the NUL */
+            width++;
+            p++;
+            continue;
+        }
+        p = g_utf8_next_char(p);
         if (g_unichar_iszerowidth(c)) {
             continue;
         }

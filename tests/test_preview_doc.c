@@ -121,6 +121,11 @@ static void test_text_width(void) {
     g_assert_cmpuint(preview_text_width("日本"), ==, 4);
     g_assert_cmpuint(preview_text_width("e\xCC\x81"), ==, 1); /* e + combining acute */
     g_assert_cmpuint(preview_text_width(""), ==, 0);
+    /* Invalid UTF-8: one column per byte, never past the end */
+    g_assert_cmpuint(preview_text_width("m\xE2x"), ==, 3);
+    g_assert_cmpuint(preview_text_width("ab\xF0"), ==, 3);
+    g_assert_cmpuint(preview_text_width("\xE2\x82"), ==, 2);
+    g_assert_cmpuint(preview_text_width("\xFF\xE2\x82\xAC"), ==, 2); /* bad byte + € */
 }
 
 static void test_numbers(void) {
