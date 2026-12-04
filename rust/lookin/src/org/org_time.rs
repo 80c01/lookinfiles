@@ -22,7 +22,7 @@ pub struct OrgTimestamp {
     year: c_int,
     month: c_int,
     day: c_int,
-    has_time: Gboolean,
+    pub(crate) has_time: Gboolean,
     hour: c_int,
     minute: c_int,
     has_end: Gboolean,

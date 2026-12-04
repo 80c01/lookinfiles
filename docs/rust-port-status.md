@@ -12,13 +12,13 @@ end with every module you port, in the commit of the port.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 141 modules are ported (`ls rust/lookin/src/*/*.rs`), 45,100 lines of Rust;
+- 142 modules are ported (`ls rust/lookin/src/*/*.rs`), 45,100 lines of Rust;
   344 C modules are left (171,400 lines).
 
 ### Stages
 
 1. **Stage 1, in progress**: the modules with a unit test (`tests/test_<module>.c`)
-   that use no GTK, GDK or `AppData`. 42 are left (26,950 lines), listed below.
+   that use no GTK, GDK or `AppData`. 41 are left (25,850 lines), listed below.
 2. Stage 2: the modules without a unit test and without widgets.
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04, vendored with `cargo vendor` so the
@@ -136,7 +136,6 @@ Easy (a format or a document, pure computation; same method as the Log):
 
 | Module | Lines | Notes |
 |---|---:|---|
-| org_doc | 1101 | org_doc_private.h, org_time.h |
 | doc_writer | 883 | then docx (771), odt_reader (521), odp_reader (845) |
 | spreadsheet | 739 | zip_reader, zip_xml (Rust) |
 | theme_store | 717 | palette |
@@ -221,6 +220,7 @@ test are the iterations and the seed.
 | code_scan | `src/code/code_scan.c tools/rust_diff/code_scan_old.c tools/rust_diff/diff_code_scan.c 6000 1` + source files of the repository (`git ls-files '*.py' '*.sh' '*.rs' 'Makefile*'` and some `src/*.c`) |
 | code_tags | `src/code/code_tags.c 4dbdbdf2 tools/rust_diff/diff_code_tags.c 6000 1` (no ctags needed: the test writes a fake one); set `TMPDIR` |
 | code_index | `src/code/code_index.c <port>~1 tools/rust_diff/diff_code_index.c 300 1` (needs git; writes a fake ctags); set `TMPDIR` |
+| org_doc | `src/org/org_doc.c <port>~1 tools/rust_diff/diff_org_doc.c 3000 1` |
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
 | yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |
@@ -267,4 +267,5 @@ them.
 | media_tags | 8ed47563 | 3,000 + 6,000 synthetic files (ID3v2.2–2.4 + MPEG + Xing, ID3v1, FLAC, Ogg Opus / Vorbis / Theora, MP4, WAVE; a third damaged) and 40 media files of the system × 41 (whole and damaged), 2 seeds, against `media_tags_old.c`: 0 | `parse_flac(d + tag, len - tag)` with a tag longer than the data read gigabytes past the buffer: an empty FLAC part; an MP4 box size past 2^63 moved the position back (endless loop): the read stops; a version 1 `mvhd` shorter than 24 bytes read uninitialised moov bytes: zeros (`media_tags_old.c` patched the same way) |
 | code_scan | 4dbdbdf2 | 6,000 + 12,000 random sources of every scanned language (comments, docstrings, Go and Rust blocks, Makefile targets; a quarter damaged, NULs included) in a random language, and 215 files of the repository (Rust, shell, Python, C) in each line-scanned language, 2 seeds: all symbols, symbols of one name, local definition, doc comments (random lines and every symbol), calls, parameter ranges; about 40,000 symbols, 0 differences | GRegex matched lines that are not valid UTF-8 (undefined in PCRE2): a name could end past the line (bytes of the next lines in the symbol) or the scan crashed; found by the code_index test, fixed in the commit after code_tags: invalid bytes become 0x1A for the match, `code_scan_old.c` patched the same way and the test replayed (2 × 12,000 + the lines that crashed), 0 differences |
 | code_tags | 37f95f2e | 6,000 tag lines × 2 seeds (generated, a quarter damaged) through `code_tags_parse_line()`, then two indexes (C and Rust) through 600 rounds of updates of a folder (files changed, removed, twice, a folder, ctags failing) served by a fake ctags script: stats, lookups, searches with kinds and limits, counts with skipped paths, the cache files byte for byte, reloaded (also damaged); `code_tags_program()` with the fake in PATH; about 4,400 index hits, 0 differences | none (the files, names and stat tables stay GHashTables changed by the same calls, so their iteration order, which a search limit and the cache file show, is the same) |
-| code_index | — | 300 generated projects × 2 seeds (sources of several languages from random tokens, hidden, build and nested folders, a symbolic link, a git repository half of the time with a .gitignore and untracked files): project root, listings (families, all, some with a keep function and limits), definition lookups (origin, open buffers, a ctags index from a fake ctags, ctags failing), references, symbol searches with kinds, limits and kind counts, a cancelled GCancellable sometimes; about 9,000 files, symbols and references, 0 differences | none (the walk of a root longer than a built path no longer steps past its end); the test found the invalid UTF-8 bug of code_scan, fixed just before |
+| code_index | 271602d7 | 300 generated projects × 2 seeds (sources of several languages from random tokens, hidden, build and nested folders, a symbolic link, a git repository half of the time with a .gitignore and untracked files): project root, listings (families, all, some with a keep function and limits), definition lookups (origin, open buffers, a ctags index from a fake ctags, ctags failing), references, symbol searches with kinds, limits and kind counts, a cancelled GCancellable sometimes; about 9,000 files, symbols and references, 0 differences | none (the walk of a root longer than a built path no longer steps past its end); the test found the invalid UTF-8 bug of code_scan, fixed just before |
+| org_doc | — | 3,000 + 8,000 random Org documents (headings with keywords, priorities and tags, planning lines with repeaters, drawers, clocks, lists, links, blocks, #+TODO / #+STARTUP / #+TAGS) × 2 seeds: about 71,000 random commands on a C and a Rust copy (every line, cursor, result, message and swap after each) and the queries (structure, folds, tags, links, columns, configuration); 2.5 million comparisons, 0 differences | none on what the editor passes (a cursor on a line); the C wrote outside the array for a cursor past the last line, which the test no longer gives. org_list.c stays C (both sides share it) |
