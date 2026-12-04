@@ -140,38 +140,6 @@ pub mod task_def {
     }
 }
 
-/// src/core/disk_volumes.h
-pub mod disk_volumes {
-    use crate::glib::Gboolean;
-    use std::ffi::{c_char, c_int, c_void};
-
-    // DiskVolumeKind
-    pub const SYSTEM: c_int = 0;
-    pub const FIXED: c_int = 1;
-    pub const REMOVABLE: c_int = 2;
-    pub const OPTICAL: c_int = 3;
-    pub const NETWORK: c_int = 4;
-
-    /// DiskVolume
-    #[repr(C)]
-    pub struct DiskVolume {
-        pub id: *mut c_char,
-        pub name: *mut c_char,
-        pub path: *mut c_char,
-        pub device: *mut c_char,
-        pub kind: c_int,
-        pub can_mount: Gboolean,
-        pub can_unmount: Gboolean,
-        pub can_eject: Gboolean,
-        pub mount: *mut c_void,
-        pub volume: *mut c_void,
-    }
-
-    extern "C" {
-        pub fn disk_volume_compare(a: *const DiskVolume, b: *const DiskVolume) -> c_int;
-    }
-}
-
 /// src/code/code_symbol.h
 pub mod code_symbol {
     use std::ffi::c_int;
