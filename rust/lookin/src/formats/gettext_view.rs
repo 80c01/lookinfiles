@@ -6,7 +6,7 @@ use crate::capi::preview_doc::{
 };
 use crate::gettext::tr;
 use crate::glib::{self, cstr, strdup, GArray, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::null_mut;
 
 /// Messages shown in the table (GETTEXT_VIEW_MAX_ROWS)
@@ -266,8 +266,8 @@ fn to_c(c: Catalog) -> *mut GettextCatalog {
     }
 }
 
-unsafe fn set_error(error: *mut *mut c_void, message: &str) {
-    g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, tr(message).as_ptr());
+unsafe fn set_error(error: *mut *mut c_void, message: &CStr) {
+    g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, message.as_ptr());
 }
 
 /// # Safety
@@ -292,7 +292,7 @@ pub unsafe extern "C" fn gettext_parse_po(text: *const c_char, len: usize, error
     match parse_po(bytes) {
         Some(c) => to_c(c),
         None => {
-            set_error(error, "no messages");
+            set_error(error, &tr("no messages"));
             null_mut()
         }
     }

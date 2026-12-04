@@ -64,8 +64,8 @@ unsafe fn new_info(format: &'static CStr) -> *mut TfmInfo {
     info
 }
 
-unsafe fn fail(error: *mut *mut c_void, message: &str) -> *mut TfmInfo {
-    g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, tr(message).as_ptr());
+unsafe fn fail(error: *mut *mut c_void, message: &CStr) -> *mut TfmInfo {
+    g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, message.as_ptr());
     null_mut()
 }
 
@@ -93,13 +93,13 @@ pub unsafe extern "C" fn tfm_info_free(info: *mut TfmInfo) {
 unsafe fn parse_tfm(data: &[u8], error: *mut *mut c_void) -> *mut TfmInfo {
     let len = data.len();
     if len < 24 {
-        return fail(error, "file too short for TFM");
+        return fail(error, &tr("file too short for TFM"));
     }
     let w = |i: usize| be16(&data[i * 2..]) as u32;
     let (lf, lh, bc, ec) = (w(0), w(1), w(2), w(3));
     let (nw, nh, nd, ni, nl, nk, ne, np) = (w(4), w(5), w(6), w(7), w(8), w(9), w(10), w(11));
     if lf < 6 + lh || ec + 1 < bc {
-        return fail(error, "invalid TFM header dimensions");
+        return fail(error, &tr("invalid TFM header dimensions"));
     }
     let info = new_info(c"TeX Font Metric (.tfm)");
     let i = &mut *info;
@@ -141,11 +141,11 @@ unsafe fn parse_tfm(data: &[u8], error: *mut *mut c_void) -> *mut TfmInfo {
 unsafe fn parse_vf(data: &[u8], error: *mut *mut c_void) -> *mut TfmInfo {
     let len = data.len();
     if len < 11 || data[0] != 0xF7 || data[1] != 202 {
-        return fail(error, "not a TeX virtual font");
+        return fail(error, &tr("not a TeX virtual font"));
     }
     let k = data[2] as usize;
     if 3 + k + 8 > len {
-        return fail(error, "truncated VF header");
+        return fail(error, &tr("truncated VF header"));
     }
     let info = new_info(c"TeX Virtual Font (.vf)");
     if k > 0 {
@@ -179,7 +179,7 @@ fn extract_ps_key(text: &[u8], key: &[u8]) -> Option<Vec<u8>> {
 unsafe fn parse_pfb(data: &[u8], error: *mut *mut c_void) -> *mut TfmInfo {
     let len = data.len();
     if len < 16 || data[0] != 0x80 || data[1] != 0x01 {
-        return fail(error, "not a PostScript Type 1 binary font");
+        return fail(error, &tr("not a PostScript Type 1 binary font"));
     }
     let mut seg_len = u32::from_le_bytes([data[2], data[3], data[4], data[5]]) as usize;
     // At most the bytes there are (the C computed 6 + seg_len in 32 bits:
@@ -201,7 +201,7 @@ unsafe fn parse_pfb(data: &[u8], error: *mut *mut c_void) -> *mut TfmInfo {
 #[no_mangle]
 pub unsafe extern "C" fn tfm_info_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut TfmInfo {
     if data.is_null() || len < 6 {
-        return fail(error, "data too short");
+        return fail(error, &tr("data too short"));
     }
     let data = std::slice::from_raw_parts(data, len);
     match (data[0], data[1]) {
@@ -231,8 +231,8 @@ impl Drop for CStrBuf {
     }
 }
 
-unsafe fn field(doc: *mut PreviewDoc, label: &str, value: *const c_char) {
-    pd::preview_doc_field(doc, tr(label).as_ptr(), value);
+unsafe fn field(doc: *mut PreviewDoc, label: &CStr, value: *const c_char) {
+    pd::preview_doc_field(doc, label.as_ptr(), value);
 }
 
 /// # Safety
@@ -244,37 +244,37 @@ pub unsafe extern "C" fn tfm_info_append(doc: *mut PreviewDoc, data: *const u8, 
     let Some(i) = info.as_ref() else { return 0 };
     pd::set_layout(doc, true, false);
 
-    field(doc, "Format", i.format);
+    field(doc, &tr("Format"), i.format);
     if !i.font_family.is_null() {
-        field(doc, "Family", i.font_family);
+        field(doc, &tr("Family"), i.font_family);
     }
     if !i.full_name.is_null() {
-        field(doc, "Full name", i.full_name);
+        field(doc, &tr("Full name"), i.full_name);
     }
     if cstr(i.comment).is_some_and(|c| !c.is_empty()) {
-        field(doc, "Comment", i.comment);
+        field(doc, &tr("Comment"), i.comment);
     }
     if !i.coding_scheme.is_null() {
-        field(doc, "Coding scheme", i.coding_scheme);
+        field(doc, &tr("Coding scheme"), i.coding_scheme);
     }
     if i.design_size > 0.0 {
-        field(doc, "Design size", printf_d(c"%.2f pt", &[i.design_size]).0);
+        field(doc, &tr("Design size"), printf_d(c"%.2f pt", &[i.design_size]).0);
     }
     if i.checksum != 0 {
-        field(doc, "Checksum", cstring(format!("0x{:08X}", i.checksum).as_bytes()).as_ptr());
+        field(doc, &tr("Checksum"), cstring(format!("0x{:08X}", i.checksum).as_bytes()).as_ptr());
     }
     if i.n_chars > 0 {
         let s = glib::printf_u(&tr("%1$u glyphs (code %2$u .. %3$u)"), &[i.n_chars, i.bc, i.ec]);
-        field(doc, "Characters", cstring(&s).as_ptr());
+        field(doc, &tr("Characters"), cstring(&s).as_ptr());
     }
     if i.has_params != 0 {
         pd::append(doc, b"\n");
         pd::preview_doc_section(doc, tr("Font Metric Parameters").as_ptr());
-        field(doc, "Normal space", printf_d(&tr("%1$.4f (stretch %2$.4f, shrink %3$.4f)"), &[i.space, i.space_stretch, i.space_shrink]).0);
-        field(doc, "x-height (ex)", printf_d(c"%.4f", &[i.x_height]).0);
-        field(doc, "Quad width (em)", printf_d(c"%.4f", &[i.quad]).0);
+        field(doc, &tr("Normal space"), printf_d(&tr("%1$.4f (stretch %2$.4f, shrink %3$.4f)"), &[i.space, i.space_stretch, i.space_shrink]).0);
+        field(doc, &tr("x-height (ex)"), printf_d(c"%.4f", &[i.x_height]).0);
+        field(doc, &tr("Quad width (em)"), printf_d(c"%.4f", &[i.quad]).0);
         if i.slant != 0.0 {
-            field(doc, "Slant ratio", printf_d(c"%.4f", &[i.slant]).0);
+            field(doc, &tr("Slant ratio"), printf_d(c"%.4f", &[i.slant]).0);
         }
     }
     if i.nw > 0 || i.nh > 0 || i.nd > 0 {
