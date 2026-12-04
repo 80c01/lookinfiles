@@ -53,7 +53,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("WEBP", &["webpdemux", "webp"]),
     ("WEBKIT", &[]),
     ("WEBVIEW2", &[]),
-    ("LIBARCHIVE", &[]),
+    ("LIBARCHIVE", &["archive"]),
     ("GSTREAMER", &[]),
     ("LIBSSH", &[]),
 ];

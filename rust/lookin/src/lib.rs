@@ -174,6 +174,7 @@ pub mod explorer {
 }
 
 pub mod formats {
+    pub mod archive_extract;
     pub mod card_view;
     pub mod cert_view;
     pub mod class_info;
