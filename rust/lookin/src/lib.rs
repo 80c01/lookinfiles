@@ -155,6 +155,7 @@ pub mod explorer {
 
 pub mod formats {
     pub mod card_view;
+    pub mod cert_view;
     pub mod class_info;
     pub mod csv;
     pub mod data_tree;
