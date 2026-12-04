@@ -533,7 +533,7 @@ done
 # so that a theme can change them all: no colour literal elsewhere
 for f in $(grep -lE '#[0-9a-fA-F]{6}\b' $SRC_CH $SRC_RS); do
     case "$(basename "$f")" in
-        palette.c|palette.h|palette.rs|theme_store.c|theme_store.h) ;;
+        palette.c|palette.h|palette.rs|theme_store.c|theme_store.h|theme_store.rs) ;;
         *) echo "colours: $f has a colour literal; use a palette role (palette.h)"; status=1 ;;
     esac
 done

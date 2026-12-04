@@ -209,6 +209,7 @@ pub mod theme {
     pub mod fonts;
     pub mod image_theme;
     pub mod palette;
+    pub mod theme_store;
 }
 
 pub mod vim {
