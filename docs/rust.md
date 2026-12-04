@@ -45,7 +45,8 @@ Calls into C modules not ported yet go through their bindings in
 ported module). User-visible strings are translated with
 `gettext::tr("...")`, the `_("...")` of C: `make pot` reads the Rust files
 as C with the keywords `tr` and `ntr` (`ngettext()`: `ntr("%u key", "%u keys",
-n)`), so write plain `"..."` literals on the line of the call. A translated
+n)`), so write plain `"..."` literals on the line of the call, never
+`tr(label)` of a variable (a helper takes the translated `&CStr`). A translated
 format with numbers goes through `glib::printf_u()` (`g_strdup_printf()`, which
 keeps the positional `%1$u` of the translations).
 
