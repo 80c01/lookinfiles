@@ -8,7 +8,7 @@ use std::ptr::{null, null_mut};
 
 /// Most certificates described in detail (a CA bundle has 140)
 const MAX_DETAILED: u32 = 20;
-const IO_ERROR_INVALID_DATA: c_int = 13;
+const IO_ERROR_INVALID_DATA: c_int = 35;
 const CHECKSUM_SHA1: c_int = 1;
 const CHECKSUM_SHA256: c_int = 2;
 const STYLE_BOLD: c_int = pd::STYLE_BOLD;

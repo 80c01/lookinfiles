@@ -10,7 +10,7 @@ use std::ptr::null_mut;
 const MAX_PYC_DEPTH: u32 = 40;
 const MAX_FUNCS_SHOWN: usize = 80;
 const MAX_NAMES_SHOWN: usize = 60;
-const IO_ERROR_INVALID_DATA: c_int = 13;
+const IO_ERROR_INVALID_DATA: c_int = 35;
 
 /// PycFunction
 #[repr(C)]
