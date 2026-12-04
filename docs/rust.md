@@ -1,6 +1,6 @@
 # LookinFiles in Rust
 
-The `rst` branch moves LookinFiles from C to Rust one module at a time. The
+The `rust-port` branch moves LookinFiles from C to Rust one module at a time. The
 application works at every commit: the program is a Rust binary that links
 the C modules not ported yet, and each ported module keeps the C interface
 of its header, so its C callers and its unit test do not change.

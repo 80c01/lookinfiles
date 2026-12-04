@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, rst]
+    branches: [main, rust-port]
   pull_request:
 
 jobs:
