@@ -176,6 +176,8 @@ BUILD_DIR = build
 # rust/lookinfiles, linked with the C modules (liblookin_c.a). The modules
 # ported to Rust (rust/lookin/src/<dir>/<module>.rs) replace their C file and
 # keep its header; the C unit tests and tools link them from liblookin.a.
+# Every cargo command starts with +: make hands it its jobserver (with make 4.3,
+# else cargo warns "failed to connect to jobserver" and make check fails).
 CARGO ?= cargo
 CARGO_TARGET_DIR = $(abspath $(BUILD_DIR))/cargo
 CARGO_FLAGS = --offline --release --manifest-path rust/Cargo.toml --target-dir $(CARGO_TARGET_DIR)
@@ -246,10 +248,10 @@ $(C_LIB): $(OBJS) $(OBJS_STAMP)
 
 $(RUST_LIB): $(RUST_SRCS) | $(BUILD_DIR)
 	@[ "$(HAVE_CARGO)" = yes ] || { echo "Rust 1.77 or later is required: sudo apt install cargo, or https://rustup.rs"; exit 1; }
-	$(CARGO) build $(CARGO_FLAGS) -p lookin
+	+$(CARGO) build $(CARGO_FLAGS) -p lookin
 
 $(TARGET): $(C_LIB) $(RUST_LIB) $(RUST_SRCS) $(FLAGS_STAMP)
-	LOOKIN_C_LIB_DIR=$(abspath $(BUILD_DIR)) LOOKIN_LINK="$(LDFLAGS) $(WINDOWS_SUBSYSTEM) $(LIBS)" $(CARGO) build $(CARGO_FLAGS) -p lookinfiles
+	+LOOKIN_C_LIB_DIR=$(abspath $(BUILD_DIR)) LOOKIN_LINK="$(LDFLAGS) $(WINDOWS_SUBSYSTEM) $(LIBS)" $(CARGO) build $(CARGO_FLAGS) -p lookinfiles
 	cp $(RUST_BIN) $@
 	@echo "Build succeeded!"
 	@ls -lh $(TARGET)
@@ -651,7 +653,7 @@ $(BUILD_DIR)/tests/%: tests/%.c $$(filter-out $$(RUST_OBJS),$$(TEST_DEPS_$$*)) $
 test: $(TEST_BINS)
 	@for t in $(TEST_BINS); do echo "== $$t"; $$t || exit 1; done
 	@echo "== Rust unit tests (rust/lookin)"
-	@$(CARGO) test $(CARGO_FLAGS) -p lookin -q
+	+@$(CARGO) test $(CARGO_FLAGS) -p lookin -q
 	@echo "All tests passed."
 
 # Full validation for agents: zero-warning build, unit tests, module layering
