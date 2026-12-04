@@ -117,6 +117,7 @@ pub mod formats {
     pub mod side_diff;
     pub mod text_outline;
     pub mod tfm_info;
+    pub mod wasm_info;
 }
 
 pub mod tasks {
