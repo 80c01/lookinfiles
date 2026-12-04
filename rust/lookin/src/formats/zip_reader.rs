@@ -338,7 +338,8 @@ pub unsafe extern "C" fn zip_reader_get_n_entries(zip: *const ZipReader) -> c_ui
 /// `zip` is a reader.
 #[no_mangle]
 pub unsafe extern "C" fn zip_reader_get_name(zip: *const ZipReader, i: c_uint) -> *const c_char {
-    match (*zip).entries.get(i as usize) {
+    let zip = &*zip;
+    match zip.entries.get(i as usize) {
         Some(e) => e.name.as_ptr(),
         None => {
             glib::return_if_fail_warning(c"zip_reader_get_name", c"i < zip->entries->len");
@@ -351,7 +352,8 @@ pub unsafe extern "C" fn zip_reader_get_name(zip: *const ZipReader, i: c_uint) -
 /// `zip` is a reader; `info` a ZipEntryInfo.
 #[no_mangle]
 pub unsafe extern "C" fn zip_reader_get_info(zip: *const ZipReader, i: c_uint, info: *mut ZipEntryInfo) -> Gboolean {
-    let Some(e) = (*zip).entries.get(i as usize) else { return 0 };
+    let zip = &*zip;
+    let Some(e) = zip.entries.get(i as usize) else { return 0 };
     let info = &mut *info;
     info.name = e.name.as_ptr();
     info.size = e.size;

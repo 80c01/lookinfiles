@@ -131,7 +131,8 @@ pub unsafe extern "C" fn text_outline_line_at(o: *const TextOutline, pos: usize)
 /// `o` is from text_outline_new().
 #[no_mangle]
 pub unsafe extern "C" fn text_outline_line_start(o: *const TextOutline, line: c_uint) -> usize {
-    (*o).line_starts.get(line as usize).copied().unwrap_or((*o).len)
+    let o = &*o;
+    o.line_starts.get(line as usize).copied().unwrap_or(o.len)
 }
 
 /// # Safety
