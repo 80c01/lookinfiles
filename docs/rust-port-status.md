@@ -126,7 +126,9 @@ old C.
   `liblookin_c.a`): test pure Rust helpers there, the rest in the C test and
   the differential test.
 - The `HAVE_*` options of the build (VTE, libarchive, sqlite, WebP...) are
-  not visible to Rust: a module with `#ifdef HAVE_*` waits (see Blocked).
+  cfgs in Rust (`#[cfg(have_sqlite)]`, rust/lookin/build.rs): port both
+  branches of an `#ifdef`; `tools/rust_msrv_check.sh` checks the code with
+  no option and with all of them.
 - Do not export a long `TMPDIR` during `make check`: the control socket path
   of `test_ssh_session` must stay under 100 characters.
 - New `rustc` versions add lints (1.93: `dangerous_implicit_autorefs`): bind
@@ -134,7 +136,15 @@ old C.
 
 ## What is left in stage 1
 
-Easy (a format or a document, pure computation): none left.
+Easy (build options now cfgs: port both branches of each `#ifdef HAVE_*`):
+
+| Module | Lines | Notes |
+|---|---:|---|
+| sqlite_view | 279 | `have_sqlite`: sqlite3 through FFI |
+| webp_decoder | 128 | `have_webp` |
+| archive_extract | 249 | `have_libarchive` |
+| archive_listing | 701 | `have_libarchive` |
+| diagnostics | 662 | lists every option |
 
 Harder (processes, sockets, asynchronous GIO; the differential test needs
 fake servers or recorded sessions; one at a time, ask the owner first):
@@ -148,7 +158,6 @@ Blocked (a prerequisite first):
 
 | Module | Why |
 |---|---|
-| diagnostics, webp_decoder, archive_listing, archive_extract, sqlite_view | `#ifdef HAVE_*`: build.rs must pass the build options as `cfg`s first |
 | sysstat, sysstat_host, disk_remote | `statvfs`, `getpwuid`, `struct stat` and Windows APIs: needs the `libc` crate (vendored) |
 | ssh_watch | a custom `GSource` and Windows `WSAPoll` |
 | explorer_row | defines a GObject type |

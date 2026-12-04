@@ -53,6 +53,13 @@ n)`), `tr_static` for a `const gchar*` returned to C and not freed, `ctr_static(
 format with numbers goes through `glib::printf_u()` (`g_strdup_printf()`, which
 keeps the positional `%1$u` of the translations).
 
+A build option of the C (`#ifdef HAVE_SQLITE`) is a cfg in Rust
+(`#[cfg(have_sqlite)]`): the Makefile passes the options it found in
+`LOOKIN_HAVE` and `rust/lookin/build.rs` turns each into a cfg and links the
+library the Rust code calls (its `OPTIONS` table: add the library there when
+a module starts calling one). Without `LOOKIN_HAVE` (cargo run by hand) no
+option is on.
+
 Behave as the C did, byte for byte. White space is the trap:
 `g_ascii_isspace()`, `g_strstrip()` and `g_strchomp()` do not take the
 vertical tab (`glib::is_space()`), while `isspace()` of `<ctype.h>`, `atoi()`

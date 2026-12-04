@@ -185,6 +185,9 @@ RUST_LIB = $(CARGO_TARGET_DIR)/release/liblookin.a
 RUST_BIN = $(CARGO_TARGET_DIR)/release/lookinfiles$(EXE)
 # The C headers rust/lookin/build.rs generates tables from count too
 RUST_SRCS = $(shell find rust -name '*.rs' -o -name 'Cargo.*') src/theme/palette.h
+# The build options of the C (-DHAVE_SQLITE...), for the Rust: build.rs makes
+# them cfgs (have_sqlite...), rust/lookin/build.rs
+LOOKIN_HAVE = $(patsubst -DHAVE_%,%,$(filter -DHAVE_%,$(APP_CFLAGS)))
 RUST_MODULES = $(filter-out mod,$(basename $(notdir $(wildcard rust/lookin/src/*/*.rs))))
 RUST_OBJS = $(RUST_MODULES:%=$(BUILD_DIR)/%.o)
 # What a Rust static library needs from the system (rustc --print native-static-libs);
@@ -246,12 +249,12 @@ $(shell mkdir -p $(BUILD_DIR); printf '%s\n' $(OBJS) | cmp -s - $(OBJS_STAMP) 2>
 $(C_LIB): $(OBJS) $(OBJS_STAMP)
 	$(AR) rcs $@.new $(OBJS) && mv -f $@.new $@
 
-$(RUST_LIB): $(RUST_SRCS) | $(BUILD_DIR)
+$(RUST_LIB): $(RUST_SRCS) $(FLAGS_STAMP) | $(BUILD_DIR)
 	@[ "$(HAVE_CARGO)" = yes ] || { echo "Rust 1.77 or later is required: sudo apt install cargo, or https://rustup.rs"; exit 1; }
-	+$(CARGO) build $(CARGO_FLAGS) -p lookin
+	+LOOKIN_HAVE="$(LOOKIN_HAVE)" $(CARGO) build $(CARGO_FLAGS) -p lookin
 
 $(TARGET): $(C_LIB) $(RUST_LIB) $(RUST_SRCS) $(FLAGS_STAMP)
-	+LOOKIN_C_LIB_DIR=$(abspath $(BUILD_DIR)) LOOKIN_LINK="$(LDFLAGS) $(WINDOWS_SUBSYSTEM) $(LIBS)" $(CARGO) build $(CARGO_FLAGS) -p lookinfiles
+	+LOOKIN_HAVE="$(LOOKIN_HAVE)" LOOKIN_C_LIB_DIR=$(abspath $(BUILD_DIR)) LOOKIN_LINK="$(LDFLAGS) $(WINDOWS_SUBSYSTEM) $(LIBS)" $(CARGO) build $(CARGO_FLAGS) -p lookinfiles
 	cp $(RUST_BIN) $@
 	@echo "Build succeeded!"
 	@ls -lh $(TARGET)
@@ -653,7 +656,7 @@ $(BUILD_DIR)/tests/%: tests/%.c $$(filter-out $$(RUST_OBJS),$$(TEST_DEPS_$$*)) $
 test: $(TEST_BINS)
 	@for t in $(TEST_BINS); do echo "== $$t"; $$t || exit 1; done
 	@echo "== Rust unit tests (rust/lookin)"
-	+@$(CARGO) test $(CARGO_FLAGS) -p lookin -q
+	+@LOOKIN_HAVE="$(LOOKIN_HAVE)" $(CARGO) test $(CARGO_FLAGS) -p lookin -q
 	@echo "All tests passed."
 
 # Full validation for agents: zero-warning build, unit tests, module layering

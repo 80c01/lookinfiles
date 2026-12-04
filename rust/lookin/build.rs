@@ -3,6 +3,11 @@
 //!
 //! Tables defined by a C header stay defined there: they are generated
 //! from it into OUT_DIR (palette.h's PALETTE_ROLES).
+//!
+//! The build options of the C (`-DHAVE_SQLITE`...) come from the Makefile in
+//! LOOKIN_HAVE ("SQLITE LIBARCHIVE ..."): each one is a cfg (`have_sqlite`)
+//! and links its library. Without LOOKIN_HAVE (cargo run by hand) no option
+//! is on.
 
 use std::fmt::Write;
 
@@ -35,6 +40,42 @@ fn palette_roles() {
     std::fs::write(out, table).unwrap();
 }
 
+/// The build options of the Makefile (HAVE_<name>) and the libraries the
+/// Rust code calls when one is on
+const OPTIONS: &[(&str, &[&str])] = &[
+    ("VTE", &[]),
+    ("BUILTIN_TERM", &[]),
+    ("GSV", &[]),
+    ("POPPLER", &[]),
+    ("SQLITE", &["sqlite3"]),
+    ("ZSTD", &[]),
+    ("LIBJPEG", &[]),
+    ("WEBP", &[]),
+    ("WEBKIT", &[]),
+    ("WEBVIEW2", &[]),
+    ("LIBARCHIVE", &[]),
+    ("GSTREAMER", &[]),
+    ("LIBSSH", &[]),
+];
+
+fn build_options() {
+    println!("cargo:rerun-if-env-changed=LOOKIN_HAVE");
+    let have = std::env::var("LOOKIN_HAVE").unwrap_or_default();
+    for (name, libs) in OPTIONS {
+        let cfg = format!("have_{}", name.to_ascii_lowercase());
+        println!("cargo:rustc-check-cfg=cfg({cfg})");
+        if have.split_whitespace().any(|w| w == *name) {
+            println!("cargo:rustc-cfg={cfg}");
+            for lib in *libs {
+                println!("cargo:rustc-link-lib={lib}");
+            }
+        }
+    }
+    if let Some(unknown) = have.split_whitespace().find(|w| !OPTIONS.iter().any(|(n, _)| n == w)) {
+        panic!("LOOKIN_HAVE: unknown build option {unknown} (add it to OPTIONS in rust/lookin/build.rs)");
+    }
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rustc-link-lib=glib-2.0");
@@ -44,4 +85,5 @@ fn main() {
     println!("cargo:rustc-link-lib=pango-1.0");
     println!("cargo:rustc-link-lib=git2");
     palette_roles();
+    build_options();
 }

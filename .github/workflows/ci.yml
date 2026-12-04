@@ -33,4 +33,4 @@ jobs:
         run: make -j"$(nproc)" check
 
       - name: Build with the minimum Rust version
-        run: LOOKIN_C_LIB_DIR=/nonexistent cargo "+${MSRV}" check --offline --workspace --manifest-path rust/Cargo.toml --target-dir build/cargo-msrv
+        run: sh tools/rust_msrv_check.sh
