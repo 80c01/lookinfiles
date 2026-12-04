@@ -1,0 +1,439 @@
+//! Normal / Visual mode command grammar (src/vim/vim_parse.h)
+
+use crate::glib::Gboolean;
+use std::ffi::c_int;
+
+// VimParseStatus
+const INCOMPLETE: c_int = 0;
+const INVALID: c_int = 1;
+const DONE: c_int = 2;
+// VimCmdKind
+const CMD_MOTION: c_int = 0;
+const CMD_OPERATOR: c_int = 1;
+const CMD_OPERATOR_LINES: c_int = 2;
+const CMD_TEXTOBJ: c_int = 4;
+const CMD_SIMPLE: c_int = 5;
+
+// vim_keys.h
+const KEY_ESC: u32 = 0xE001;
+const KEY_CR: u32 = 0xE002;
+const KEY_BS: u32 = 0xE003;
+const KEY_TAB: u32 = 0xE004;
+const KEY_DEL: u32 = 0xE005;
+const KEY_LEFT: u32 = 0xE006;
+const KEY_RIGHT: u32 = 0xE007;
+const KEY_UP: u32 = 0xE008;
+const KEY_DOWN: u32 = 0xE009;
+const KEY_HOME: u32 = 0xE00A;
+const KEY_END: u32 = 0xE00B;
+const KEY_PAGEUP: u32 = 0xE00C;
+const KEY_PAGEDOWN: u32 = 0xE00D;
+const KEY_INSERT: u32 = 0xE00E;
+const KEY_NL: u32 = b'\n' as u32;
+
+const fn ctrl(c: u8) -> u32 {
+    0xE100 + c as u32
+}
+
+/// VimCmd
+#[repr(C)]
+#[derive(Default)]
+pub struct VimCmd {
+    pub kind: c_int,
+    pub reg: u32,
+    pub count: c_int,
+    pub op: [u32; 2],
+    pub key: [u32; 2],
+    pub arg: u32,
+    pub force: u32,
+}
+
+/// Keys standing for other keys in Normal / Visual mode
+fn alias(k: u32) -> u32 {
+    match k {
+        KEY_LEFT | KEY_BS => 'h' as u32,
+        KEY_RIGHT => 'l' as u32,
+        _ if k == ' ' as u32 => 'l' as u32,
+        KEY_UP => 'k' as u32,
+        _ if k == ctrl(b'p') => 'k' as u32,
+        KEY_DOWN | KEY_NL => 'j' as u32,
+        _ if k == ctrl(b'n') => 'j' as u32,
+        KEY_END => '$' as u32,
+        KEY_CR => '+' as u32,
+        KEY_DEL => 'x' as u32,
+        KEY_INSERT => 'i' as u32,
+        KEY_PAGEDOWN => ctrl(b'f'),
+        KEY_PAGEUP => ctrl(b'b'),
+        _ => k,
+    }
+}
+
+fn in_set(k: u32, set: &str) -> bool {
+    k != 0 && k < 128 && set.as_bytes().contains(&(k as u8))
+}
+
+fn is_motion(k0: u32, k1: u32) -> bool {
+    if k1 == 0 {
+        return in_set(k0, "hjklwWbBeE0^$G%{}()HML+-_|nN*#;,/?fFtT`'");
+    }
+    match k0 {
+        0x67 => in_set(k1, "geE_jk0^$mM*#dDo"), // g
+        0x5B => in_set(k1, "({[]"),             // [
+        0x5D => in_set(k1, ")}[]"),             // ]
+        _ => false,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn vim_parse_is_motion(k0: u32, k1: u32) -> Gboolean {
+    is_motion(k0, k1) as Gboolean
+}
+
+/// Consumed keys (0 when none) and the status
+type Step = (usize, c_int);
+
+/// A motion at keys[pos]
+fn parse_motion(keys: &[u32], pos: usize, out: &mut VimCmd) -> Step {
+    let n = keys.len();
+    let mut k = alias(keys[pos]);
+    if k == KEY_HOME {
+        k = '0' as u32;
+    }
+    if in_set(k, "fFtT`'") {
+        if pos + 1 >= n {
+            return (0, INCOMPLETE);
+        }
+        let a = keys[pos + 1];
+        if a == KEY_ESC {
+            return (0, INVALID);
+        }
+        out.key = [k, 0];
+        out.arg = a;
+        return (2, DONE);
+    }
+    if k == 'g' as u32 || k == '[' as u32 || k == ']' as u32 {
+        if pos + 1 >= n {
+            return (0, INCOMPLETE);
+        }
+        let k1 = keys[pos + 1];
+        if !is_motion(k, k1) {
+            return (0, INVALID);
+        }
+        out.key = [k, k1];
+        return (2, DONE);
+    }
+    if is_motion(k, 0) {
+        out.key = [k, 0];
+        return (1, DONE);
+    }
+    (0, INVALID)
+}
+
+fn parse_textobj(keys: &[u32], pos: usize, out: &mut VimCmd) -> Step {
+    let k = keys[pos];
+    if k != 'i' as u32 && k != 'a' as u32 {
+        return (0, INVALID);
+    }
+    if pos + 1 >= keys.len() {
+        return (0, INCOMPLETE);
+    }
+    let o = keys[pos + 1];
+    if !in_set(o, "wWsp()b[]{}B<>\"'`tn") {
+        return (0, INVALID); // n: syntax node (host)
+    }
+    out.key = [k, o];
+    (2, DONE)
+}
+
+/// Operator at keys[pos]
+fn parse_operator(keys: &[u32], pos: usize, op: &mut [u32; 2]) -> Step {
+    let k = keys[pos];
+    if in_set(k, "dcy<>=") {
+        *op = [k, 0];
+        return (1, DONE);
+    }
+    if k == 'g' as u32 {
+        if pos + 1 >= keys.len() {
+            return (0, INCOMPLETE);
+        }
+        if in_set(keys[pos + 1], "~uU?qw") {
+            *op = ['g' as u32, keys[pos + 1]];
+            return (2, DONE);
+        }
+    }
+    (0, INVALID)
+}
+
+fn simple_done(out: &mut VimCmd, k0: u32, k1: u32, arg: u32, used: usize) -> Step {
+    out.key = [k0, k1];
+    out.arg = arg;
+    (used, DONE)
+}
+
+const CTRL_KEYS: [u32; 17] = [
+    ctrl(b'r'),
+    ctrl(b'a'),
+    ctrl(b'x'),
+    ctrl(b'e'),
+    ctrl(b'y'),
+    ctrl(b'd'),
+    ctrl(b'u'),
+    ctrl(b'f'),
+    ctrl(b'b'),
+    ctrl(b'o'),
+    KEY_TAB,
+    ctrl(b'g'),
+    ctrl(b'l'),
+    ctrl(b'v'),
+    ctrl(b'c'),
+    KEY_ESC,
+    ctrl(b']'),
+];
+
+fn parse_simple(keys: &[u32], pos: usize, visual: bool, recording: bool, out: &mut VimCmd) -> Step {
+    let k = alias(keys[pos]);
+    let more = pos + 1 < keys.len();
+    let k1 = if more { keys[pos + 1] } else { 0 };
+    let is = |c: char| k == c as u32;
+
+    // Commands taking a character
+    let mut takes_arg = is('r') || is('m') || is('@') || (is('q') && !recording);
+    if visual && (is('m') || is('q') || is('@')) {
+        takes_arg = !is('q') || !recording;
+    }
+    if takes_arg {
+        if !more {
+            return (0, INCOMPLETE);
+        }
+        if k1 == KEY_ESC {
+            return (0, INVALID);
+        }
+        return simple_done(out, k, 0, k1, 2);
+    }
+    if is('g') || is('z') || is('Z') {
+        if !more {
+            return (0, INCOMPLETE);
+        }
+        let set = if is('g') {
+            if visual {
+                "Jv~uU?qwJ"
+            } else {
+                "JpPviI&tTa8ry"
+            }
+        } else if is('z') {
+            if visual {
+                "ztb.-"
+            } else {
+                "ztb.-acoACOMRjk"
+            }
+        } else {
+            "ZQ"
+        };
+        if in_set(k1, set) || (is('z') && k1 == KEY_CR) || (is('g') && k1 == ctrl(b'g')) || (is('g') && visual && (k1 == ctrl(b'a') || k1 == ctrl(b'x'))) {
+            return simple_done(out, k, k1, 0, 2);
+        }
+        return (0, INVALID);
+    }
+    if !visual && (is('[') || is(']')) {
+        if !more {
+            return (0, INCOMPLETE);
+        }
+        if k1 == 'd' as u32 {
+            return simple_done(out, k, k1, 0, 2);
+        }
+        return (0, INVALID);
+    }
+    if CTRL_KEYS.contains(&k) {
+        return simple_done(out, k, 0, 0, 1);
+    }
+    let set = if visual { "oOIAJ~uUpPxXdDyYcCsSR<>=:vV&" } else { "xXsSCDYpPJR~uU.iIaAoOvV:&qK" };
+    if in_set(k, set) {
+        return simple_done(out, k, 0, 0, 1);
+    }
+    (0, INVALID)
+}
+
+fn add_digit(count: c_int, d: u32) -> c_int {
+    if count > 99_999_999 {
+        return count;
+    }
+    count * 10 + (d as c_int - '0' as c_int)
+}
+
+fn is_digit(k: u32, first_too: bool) -> bool {
+    (k >= '1' as u32 && k <= '9' as u32) || (k == '0' as u32 && first_too)
+}
+
+pub fn parse(keys: &[u32], visual: bool, recording: bool, out: &mut VimCmd) -> c_int {
+    *out = VimCmd::default();
+    let n = keys.len();
+    let mut pos = 0;
+    let mut count1 = 0;
+    // Register and count, in any order
+    loop {
+        if pos >= n {
+            return INCOMPLETE;
+        }
+        let k = keys[pos];
+        if k == '"' as u32 {
+            if pos + 1 >= n {
+                return INCOMPLETE;
+            }
+            if keys[pos + 1] == KEY_ESC {
+                return INVALID;
+            }
+            out.reg = keys[pos + 1];
+            pos += 2;
+            continue;
+        }
+        if is_digit(k, count1 > 0) {
+            count1 = add_digit(count1, k);
+            pos += 1;
+            continue;
+        }
+        break;
+    }
+    out.count = count1;
+    let whole = |end: usize| if end == n { DONE } else { INVALID };
+
+    if visual {
+        let (used, st) = parse_textobj(keys, pos, out);
+        if st == INCOMPLETE {
+            return st;
+        }
+        if st == DONE {
+            out.kind = CMD_TEXTOBJ;
+            return whole(pos + used);
+        }
+        let (used, st) = parse_motion(keys, pos, out);
+        if st == DONE {
+            out.kind = CMD_MOTION;
+            return whole(pos + used);
+        }
+        let (_, st2) = parse_simple(keys, pos, true, recording, out);
+        if st2 == DONE {
+            out.kind = CMD_SIMPLE;
+            return DONE;
+        }
+        return if st == INCOMPLETE || st2 == INCOMPLETE { INCOMPLETE } else { INVALID };
+    }
+
+    // Operator pending
+    let mut op = [0u32; 2];
+    let (used, st) = parse_operator(keys, pos, &mut op);
+    if st == INCOMPLETE {
+        // "g" alone may also start a g-motion or a g-command
+        return INCOMPLETE;
+    }
+    if st == DONE {
+        out.op = op;
+        let mut p = pos + used;
+        let mut count2 = 0;
+        loop {
+            if p >= n {
+                return INCOMPLETE;
+            }
+            let k = keys[p];
+            if is_digit(k, count2 > 0) {
+                count2 = add_digit(count2, k);
+                p += 1;
+                continue;
+            }
+            if k == 'v' as u32 || k == 'V' as u32 || k == ctrl(b'v') {
+                out.force = k;
+                p += 1;
+                continue;
+            }
+            break;
+        }
+        if count2 > 0 {
+            out.count = if count1 > 0 { count1.wrapping_mul(count2) } else { count2 };
+        }
+        if keys[p] == KEY_ESC {
+            return INVALID;
+        }
+        // Doubled: dd, >>, g~~ / g~g~
+        if op[1] == 0 && keys[p] == op[0] {
+            out.kind = CMD_OPERATOR_LINES;
+            return whole(p + 1);
+        }
+        if op[1] != 0 {
+            if keys[p] == op[1] {
+                out.kind = CMD_OPERATOR_LINES;
+                return whole(p + 1);
+            }
+            if keys[p] == 'g' as u32 {
+                if p + 1 >= n {
+                    return INCOMPLETE;
+                }
+                if keys[p + 1] == op[1] {
+                    out.kind = CMD_OPERATOR_LINES;
+                    return whole(p + 2);
+                }
+            }
+        }
+        let (used, st) = parse_textobj(keys, p, out);
+        if st == INCOMPLETE {
+            return st;
+        }
+        if st == DONE {
+            out.kind = CMD_OPERATOR;
+            return whole(p + used);
+        }
+        let (used, st) = parse_motion(keys, p, out);
+        if st == DONE {
+            out.kind = CMD_OPERATOR;
+            return whole(p + used);
+        }
+        return st;
+    }
+
+    let (used, st) = parse_motion(keys, pos, out);
+    if st == DONE {
+        out.kind = CMD_MOTION;
+        return whole(pos + used);
+    }
+    let (used, st2) = parse_simple(keys, pos, false, recording, out);
+    if st2 == DONE {
+        out.kind = CMD_SIMPLE;
+        return whole(pos + used);
+    }
+    if st == INCOMPLETE || st2 == INCOMPLETE {
+        INCOMPLETE
+    } else {
+        INVALID
+    }
+}
+
+/// # Safety
+/// `keys` holds n keys (or n is 0); `out` points to a VimCmd.
+#[no_mangle]
+pub unsafe extern "C" fn vim_parse(keys: *const u32, n: usize, visual: Gboolean, recording: Gboolean, out: *mut VimCmd) -> c_int {
+    let keys = if keys.is_null() || n == 0 { &[][..] } else { std::slice::from_raw_parts(keys, n) };
+    parse(keys, visual != 0, recording != 0, &mut *out)
+}
+
+/// # Safety
+/// `cmd` points to a VimCmd.
+#[no_mangle]
+pub unsafe extern "C" fn vim_cmd_is(cmd: *const VimCmd, k0: u32, k1: u32) -> Gboolean {
+    ((*cmd).key == [k0, k1]) as Gboolean
+}
+
+/// # Safety
+/// `cmd` points to a VimCmd.
+#[no_mangle]
+pub unsafe extern "C" fn vim_cmd_op_is(cmd: *const VimCmd, o0: u32, o1: u32) -> Gboolean {
+    ((*cmd).op == [o0, o1]) as Gboolean
+}
+
+/// # Safety
+/// `cmd` points to a VimCmd.
+#[no_mangle]
+pub unsafe extern "C" fn vim_cmd_count1(cmd: *const VimCmd) -> c_int {
+    if (*cmd).count > 0 {
+        (*cmd).count
+    } else {
+        1
+    }
+}

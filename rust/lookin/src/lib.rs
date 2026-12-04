@@ -137,6 +137,7 @@ pub mod theme {
 
 pub mod vim {
     pub mod vim_ex;
+    pub mod vim_parse;
 }
 
 pub mod widgets {
