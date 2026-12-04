@@ -1,6 +1,6 @@
 //! XML parts of ZIP-based documents (src/formats/zip_xml.h)
 
-use crate::glib::{self, cstr, cstring, Gboolean, GHashTable};
+use crate::glib::{self, cstr, cstring, g_markup_parse_context_end_parse, g_markup_parse_context_free, g_markup_parse_context_new, g_markup_parse_context_parse, Gboolean, GHashTable, GMarkupParser};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
@@ -12,27 +12,11 @@ struct GErrorHead {
     message: *mut c_char,
 }
 
-type StartElement = unsafe extern "C" fn(*mut c_void, *const c_char, *const *const c_char, *const *const c_char, *mut c_void, *mut *mut c_void);
-
-/// GMarkupParser
-#[repr(C)]
-pub struct GMarkupParser {
-    start_element: Option<StartElement>,
-    end_element: Option<unsafe extern "C" fn()>,
-    text: Option<unsafe extern "C" fn()>,
-    passthrough: Option<unsafe extern "C" fn()>,
-    error: Option<unsafe extern "C" fn()>,
-}
-
 extern "C" {
     fn g_quark_from_static_string(s: *const c_char) -> u32;
     fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
     fn g_error_free(error: *mut c_void);
     fn g_propagate_error(dest: *mut *mut c_void, src: *mut c_void);
-    fn g_markup_parse_context_new(parser: *const GMarkupParser, flags: c_int, data: *mut c_void, destroy: *mut c_void) -> *mut c_void;
-    fn g_markup_parse_context_parse(ctx: *mut c_void, text: *const c_char, len: isize, error: *mut *mut c_void) -> Gboolean;
-    fn g_markup_parse_context_end_parse(ctx: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_markup_parse_context_free(ctx: *mut c_void);
     fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
     fn g_bytes_unref(bytes: *mut c_void);
     fn g_uri_unescape_string(escaped: *const c_char, illegal: *const c_char) -> *mut c_char;
@@ -171,7 +155,7 @@ struct RelsData<'a> {
     dir: &'a [u8],
 }
 
-unsafe extern "C" fn rels_start(_ctx: *mut c_void, name: *const c_char, names: *const *const c_char, values: *const *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
+unsafe extern "C" fn rels_start(_ctx: *mut c_void, name: *const c_char, names: *mut *const c_char, values: *mut *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
     let r = &*(data as *const RelsData);
     if local(cstr(name).unwrap_or_default()) != b"Relationship" {
         return;
@@ -186,7 +170,7 @@ unsafe extern "C" fn rels_start(_ctx: *mut c_void, name: *const c_char, names: *
     }
 }
 
-static RELS_PARSER: GMarkupParser = GMarkupParser { start_element: Some(rels_start), end_element: None, text: None, passthrough: None, error: None };
+static RELS_PARSER: GMarkupParser = GMarkupParser { start_element: Some(rels_start), ..GMarkupParser::NONE };
 
 /// # Safety
 /// `zip` is a ZipReader; `part` a C string.

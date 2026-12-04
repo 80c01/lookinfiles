@@ -602,7 +602,7 @@ extern "C" {
     fn g_key_file_set_string_list(kf: *mut c_void, group: *const c_char, key: *const c_char, list: *const *const c_char, length: usize);
     fn g_key_file_remove_key(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> Gboolean;
     fn g_key_file_save_to_file(kf: *mut c_void, filename: *const c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_mkdir_with_parents(pathname: *const c_char, mode: std::ffi::c_int) -> std::ffi::c_int;
+    pub fn g_mkdir_with_parents(pathname: *const c_char, mode: std::ffi::c_int) -> std::ffi::c_int;
 }
 
 /// G_KEY_FILE_KEEP_COMMENTS
@@ -748,4 +748,26 @@ pub unsafe fn strv_items(v: *const *mut c_char) -> Vec<Vec<u8>> {
         p = p.add(1);
     }
     out
+}
+
+/// GMarkupParser: the callbacks of a GMarkup parse
+#[repr(C)]
+pub struct GMarkupParser {
+    pub start_element: Option<unsafe extern "C" fn(*mut c_void, *const c_char, *mut *const c_char, *mut *const c_char, *mut c_void, *mut *mut c_void)>,
+    pub end_element: Option<unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_void, *mut *mut c_void)>,
+    pub text: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize, *mut c_void, *mut *mut c_void)>,
+    pub passthrough: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize, *mut c_void, *mut *mut c_void)>,
+    pub error: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void)>,
+}
+
+impl GMarkupParser {
+    /// No callback
+    pub const NONE: GMarkupParser = GMarkupParser { start_element: None, end_element: None, text: None, passthrough: None, error: None };
+}
+
+extern "C" {
+    pub fn g_markup_parse_context_new(parser: *const GMarkupParser, flags: std::ffi::c_int, data: *mut c_void, destroy: *mut c_void) -> *mut c_void;
+    pub fn g_markup_parse_context_parse(ctx: *mut c_void, text: *const c_char, len: isize, error: *mut *mut c_void) -> Gboolean;
+    pub fn g_markup_parse_context_end_parse(ctx: *mut c_void, error: *mut *mut c_void) -> Gboolean;
+    pub fn g_markup_parse_context_free(ctx: *mut c_void);
 }
