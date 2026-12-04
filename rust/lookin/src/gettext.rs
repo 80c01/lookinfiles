@@ -21,6 +21,19 @@ pub fn tr(msgid: &str) -> CString {
     unsafe { std::ffi::CStr::from_ptr(g_dgettext(DOMAIN.as_ptr(), id.as_ptr())).to_owned() }
 }
 
+/// `_("...")` of C for a function that returns the translation as a
+/// `const gchar*` the caller does not free: msgid is kept once for the
+/// program, so the result (msgid or a string of the catalog) stays valid
+pub fn tr_static(msgid: &'static str) -> *const c_char {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static IDS: Mutex<Option<HashMap<&'static str, CString>>> = Mutex::new(None);
+    let mut ids = IDS.lock().unwrap_or_else(|e| e.into_inner());
+    let id = ids.get_or_insert_with(HashMap::new).entry(msgid).or_insert_with(|| CString::new(msgid).unwrap_or_default());
+    // SAFETY: C strings; id lives as long as the program
+    unsafe { g_dgettext(DOMAIN.as_ptr(), id.as_ptr()) }
+}
+
 /// `ngettext("...", "...", n)` of C: the form of msgid for the count n
 /// (`make pot` reads the keyword ntr:1,2)
 pub fn ntr(msgid: &str, msgid_plural: &str, n: u64) -> CString {
