@@ -253,7 +253,7 @@ $(TARGET): $(C_LIB) $(RUST_LIB) $(RUST_SRCS) $(FLAGS_STAMP)
 	cp $(RUST_BIN) $@
 	@echo "Build succeeded!"
 	@ls -lh $(TARGET)
-	@PKG_CONFIG=$(PKG_CONFIG) WEBVIEW2_DIR=$(WEBVIEW2_DIR) sh tools/check_deps.sh || true
+	@PKG_CONFIG=$(PKG_CONFIG) CARGO=$(CARGO) WEBVIEW2_DIR=$(WEBVIEW2_DIR) sh tools/check_deps.sh || true
 
 lookinfiles-relay.exe: $(filter-out $(RUST_OBJS),$(RELAY_OBJS)) $(RUST_LIB) $(FLAGS_STAMP)
 	$(CC) $(CFLAGS) $(CFLAGS_EXTRA) $(LDFLAGS) -mconsole -o $@ $(filter-out $(RUST_OBJS),$(RELAY_OBJS)) $(RUST_LIB) $(RELAY_LIBS) $(RUST_SYSLIBS)
@@ -268,7 +268,7 @@ $(BUILD_DIR)/lookinfiles-webkit.so: $(WEBKIT_MODULE_SRCS) $(WEBKIT_MODULE_HDRS) 
 
 # Lists the required and optional libraries found (tools/check_deps.sh)
 deps:
-	@PKG_CONFIG=$(PKG_CONFIG) WEBVIEW2_DIR=$(WEBVIEW2_DIR) sh tools/check_deps.sh
+	@PKG_CONFIG=$(PKG_CONFIG) CARGO=$(CARGO) WEBVIEW2_DIR=$(WEBVIEW2_DIR) sh tools/check_deps.sh
 
 # One static pattern rule per directory of src/: each object is bound to its
 # own source (no search path, so an old path in build/*.d cannot win)

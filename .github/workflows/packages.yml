@@ -10,6 +10,7 @@ on:
       - '.github/workflows/packages.yml'
       - 'Makefile'
       - 'src/**'
+      - 'rust/**'
       - 'data/**'
   workflow_dispatch:
 
@@ -29,6 +30,10 @@ jobs:
             libvte-2.91-gtk4-dev libgtksourceview-5-dev libpoppler-glib-dev \
             libsqlite3-dev libarchive-dev libzstd-dev libwebp-dev libwebkitgtk-6.0-dev libgstreamer-plugins-base1.0-dev
 
+      # Rust (docs/rust.md): the stable toolchain of the runner's rustup
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+
       - name: Build .deb
         run: ./packaging/debian/build_deb.sh artifacts/
 
@@ -45,7 +50,7 @@ jobs:
     steps:
       - name: Install build tools & dependencies
         run: |
-          pacman -Syu --noconfirm --needed base-devel git gtk4 libgit2 vte4 gtksourceview5 poppler-glib sqlite webkitgtk-6.0 libarchive zstd libwebp
+          pacman -Syu --noconfirm --needed base-devel git rust gtk4 libgit2 vte4 gtksourceview5 poppler-glib sqlite webkitgtk-6.0 libarchive zstd libwebp
 
       - uses: actions/checkout@v7
         with:
@@ -85,7 +90,7 @@ jobs:
     steps:
       - name: Install build tools & dependencies
         run: |
-          dnf install -y gcc make pkgconfig desktop-file-utils libappstream-glib rpmdevtools \
+          dnf install -y gcc make rust cargo pkgconfig desktop-file-utils libappstream-glib rpmdevtools \
             gtk4-devel libgit2-devel vte291-gtk4-devel gtksourceview5-devel poppler-glib-devel sqlite-devel \
             webkitgtk6.0-devel libarchive-devel libzstd-devel libwebp-devel gstreamer1-plugins-base-devel git
 
@@ -127,6 +132,10 @@ jobs:
             libsqlite3-dev libarchive-dev libzstd-dev libwebp-dev libwebkitgtk-6.0-dev curl file appstream
           sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
 
+      # Rust (docs/rust.md): the stable toolchain of the runner's rustup
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+
       - name: Build AppImage
         run: ./packaging/appimage/build_appimage.sh artifacts/
 
@@ -151,6 +160,7 @@ jobs:
           update: true
           install: >-
             mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-rust
             mingw-w64-ucrt-x86_64-pkg-config
             mingw-w64-ucrt-x86_64-gtk4
             mingw-w64-ucrt-x86_64-libgit2

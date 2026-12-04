@@ -2,6 +2,9 @@ app-id: io.github._80c01.LookinFiles
 runtime: org.gnome.Platform
 runtime-version: '47'
 sdk: org.gnome.Sdk
+# Rust (docs/rust.md): the extension of the freedesktop SDK under GNOME 47
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
 command: lookinfiles
 
 finish-args:
@@ -52,6 +55,10 @@ modules:
 
   - name: lookinfiles
     buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/lookinfiles/cargo
     build-commands:
       - make -j$FLATPAK_BUILDER_N_JOBS
       - make install PREFIX=/app

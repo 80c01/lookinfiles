@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, rst]
   pull_request:
 
 jobs:
@@ -18,5 +18,19 @@ jobs:
             libvte-2.91-gtk4-dev libgtksourceview-5-dev libpoppler-glib-dev \
             libsqlite3-dev libarchive-dev libzstd-dev libwebp-dev libwebkitgtk-6.0-dev git sshfs
 
+      # Rust (docs/rust.md): the stable toolchain of the runner's rustup, and
+      # the oldest version the code claims to support (rust-version of
+      # rust/Cargo.toml), which it must keep building with
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          MSRV=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' rust/Cargo.toml)
+          rustup toolchain install "${MSRV}" --profile minimal --no-self-update
+          echo "MSRV=${MSRV}" >> "$GITHUB_ENV"
+
       - name: Build, unit tests and layering rules
-        run: make check
+        run: make -j"$(nproc)" check
+
+      - name: Build with the minimum Rust version
+        run: LOOKIN_C_LIB_DIR=/nonexistent cargo "+${MSRV}" check --offline --workspace --manifest-path rust/Cargo.toml --target-dir build/cargo-msrv

@@ -26,6 +26,7 @@ optdepends=(
 makedepends=(
     'git'
     'pkgconf'
+    'rust'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')

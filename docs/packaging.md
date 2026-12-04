@@ -4,6 +4,12 @@ This guide documents the recipes and procedures for building distributable packa
 
 All packaging recipes and scripts reside in the `packaging/` directory.
 
+Every target builds with Rust 1.77 or newer (`cargo`, see
+[rust.md](rust.md)) besides the C compiler: `rust` / `cargo` in the
+recipes, the `rust-stable` SDK extension in the Flatpak manifest,
+`mingw-w64-ucrt-x86_64-rust` on Windows. The crates are built offline
+(`cargo --offline`): a recipe needs no network access for them.
+
 ---
 
 ## Overview of Targets
@@ -69,7 +75,8 @@ LookinFiles uses the GNOME runtime (`org.gnome.Platform//47` and `org.gnome.Sdk/
 ### Building locally:
 ```bash
 # Install Flatpak builder and GNOME 47 SDK
-flatpak install flathub org.gnome.Platform//47 org.gnome.Sdk//47
+flatpak install flathub org.gnome.Platform//47 org.gnome.Sdk//47 \
+    org.freedesktop.Sdk.Extension.rust-stable//24.08
 sudo apt install flatpak-builder  # or your distro package manager
 
 # Build and install locally

@@ -14,6 +14,7 @@ LookinFiles can be built natively for Windows using **MSYS2** with the **UCRT64*
    ```bash
    pacman -S --needed \
      mingw-w64-ucrt-x86_64-gcc \
+     mingw-w64-ucrt-x86_64-rust \
      mingw-w64-ucrt-x86_64-pkg-config \
      mingw-w64-ucrt-x86_64-gtk4 \
      mingw-w64-ucrt-x86_64-libgit2 \

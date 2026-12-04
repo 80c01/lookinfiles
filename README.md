@@ -74,7 +74,7 @@ and Windows, with a VS Code look.
 ## Quick start
 
 ```bash
-sudo apt install build-essential pkg-config libgtk-4-dev libgit2-dev
+sudo apt install build-essential pkg-config libgtk-4-dev libgit2-dev cargo
 make
 ./lookinfiles .
 ```
@@ -91,6 +91,7 @@ panels, `Ctrl+Q` to quit.
 | GTK 4.12 or newer | `libgtk-4-dev` | Required |
 | libgit2 1.1 or newer | `libgit2-dev` | Required (status badges, change bars, Git tab) |
 | C compiler, make, pkg-config | `build-essential pkg-config` | Required |
+| Rust 1.77 or newer (cargo) | `cargo` (Ubuntu 24.04 has 1.75: use [rustup](https://rustup.rs)) | Required ([docs/rust.md](docs/rust.md)) |
 | VTE for GTK 4 | `libvte-2.91-gtk4-dev` | Embedded terminal |
 | GtkSourceView 5 | `libgtksourceview-5-dev` | Syntax highlighting |
 | poppler-glib | `libpoppler-glib-dev` | PDF preview |
@@ -106,7 +107,7 @@ panels, `Ctrl+Q` to quit.
 | OpenSSH client | `openssh-client` | Remote machines (run time) |
 | librsvg | `librsvg2-common` | Icons (run time; usually installed with GTK, missing on minimal systems) |
 
-Everything below the first three rows is optional: the Makefile detects what
+Everything below the first four rows is optional: the Makefile detects what
 is installed, and a missing feature shows a notice instead. `make deps`
 lists what was found and the package to install for each missing library;
 the same list is printed after each build.
