@@ -23,6 +23,7 @@ pub mod code {
     pub mod code_scan_tex;
     pub mod jump_list;
     pub mod lsp_config;
+    pub mod lsp_edit;
     pub mod selection_ranges;
 }
 
