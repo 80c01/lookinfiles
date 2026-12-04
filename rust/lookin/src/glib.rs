@@ -779,3 +779,13 @@ pub struct GErrorHead {
     pub code: std::ffi::c_int,
     pub message: *mut c_char,
 }
+
+/// (gint64)d as x86-64 converts it: INT64_MIN when out of range or NaN
+/// (Rust's `as` saturates instead)
+pub fn c_i64_of(d: f64) -> i64 {
+    if (-9223372036854775808.0..9223372036854775808.0).contains(&d) {
+        d as i64
+    } else {
+        i64::MIN
+    }
+}
