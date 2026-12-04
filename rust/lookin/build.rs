@@ -50,7 +50,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("SQLITE", &["sqlite3"]),
     ("ZSTD", &[]),
     ("LIBJPEG", &[]),
-    ("WEBP", &[]),
+    ("WEBP", &["webpdemux", "webp"]),
     ("WEBKIT", &[]),
     ("WEBVIEW2", &[]),
     ("LIBARCHIVE", &[]),

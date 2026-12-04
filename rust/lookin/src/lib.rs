@@ -108,6 +108,7 @@ pub mod media {
     pub mod gif_decoder;
     pub mod media_tags;
     pub mod media_tracks;
+    pub mod webp_decoder;
 }
 
 pub mod office {
