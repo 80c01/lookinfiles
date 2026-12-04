@@ -57,6 +57,7 @@ pub mod git {
     pub mod git_refs;
     pub mod git_repo_info;
     pub mod git_stash_tags;
+    pub mod git_worktree_remote;
     pub mod git_stats;
     pub mod git_state;
 }
