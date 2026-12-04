@@ -73,6 +73,10 @@ pub mod media {
     pub mod media_tracks;
 }
 
+pub mod office {
+    pub mod ole_reader;
+}
+
 pub mod notes {
     pub mod note_types;
     pub mod notebook_icons;
