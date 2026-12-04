@@ -16,6 +16,7 @@ pub mod canvas {
 
 pub mod chrome {
     pub mod user_guide;
+    pub mod user_guide_search;
 }
 
 pub mod code {
