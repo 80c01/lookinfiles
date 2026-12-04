@@ -174,6 +174,7 @@ pub mod tasks {
     pub mod task_def;
     pub mod task_detect;
     pub mod task_latex;
+    pub mod task_parse;
     pub mod task_remote;
 }
 

@@ -789,3 +789,81 @@ pub fn c_i64_of(d: f64) -> i64 {
         i64::MIN
     }
 }
+
+extern "C" {
+    fn g_regex_new(pattern: *const c_char, compile: std::ffi::c_int, matching: std::ffi::c_int, error: *mut *mut c_void) -> *mut c_void;
+    fn g_regex_unref(regex: *mut c_void);
+    fn g_regex_match(regex: *const c_void, string: *const c_char, match_options: std::ffi::c_int, match_info: *mut *mut c_void) -> Gboolean;
+    fn g_regex_get_string_number(regex: *const c_void, name: *const c_char) -> std::ffi::c_int;
+    fn g_match_info_fetch(match_info: *const c_void, match_num: std::ffi::c_int) -> *mut c_char;
+    fn g_match_info_fetch_named(match_info: *const c_void, name: *const c_char) -> *mut c_char;
+    fn g_match_info_free(match_info: *mut c_void);
+}
+
+/// GRegexCompileFlags G_REGEX_OPTIMIZE
+pub const REGEX_OPTIMIZE: std::ffi::c_int = 1 << 13;
+
+/// A GRegex (PCRE2, as the C code matched)
+pub struct Regex(*mut c_void);
+
+impl Regex {
+    /// g_regex_new(), None when the pattern does not compile
+    pub fn new(pattern: &[u8], flags: std::ffi::c_int) -> Option<Regex> {
+        let p = cstring(pattern);
+        // SAFETY: a C string; GLib returns a new regex or NULL
+        let re = unsafe { g_regex_new(p.as_ptr(), flags, 0, std::ptr::null_mut()) };
+        (!re.is_null()).then(|| Regex(re))
+    }
+
+    /// The number of the named group, -1 when there is none
+    pub fn string_number(&self, name: &CStr) -> std::ffi::c_int {
+        // SAFETY: a regex and a C string
+        unsafe { g_regex_get_string_number(self.0, name.as_ptr()) }
+    }
+
+    /// The match of text, None when it does not match
+    pub fn find<'a>(&self, text: &'a CStr) -> Option<RegexMatch<'a>> {
+        let mut mi = std::ptr::null_mut();
+        // SAFETY: the match info points into text, which outlives it
+        unsafe {
+            if g_regex_match(self.0, text.as_ptr(), 0, &mut mi) != 0 {
+                Some(RegexMatch(mi, std::marker::PhantomData))
+            } else {
+                g_match_info_free(mi);
+                None
+            }
+        }
+    }
+}
+
+impl Drop for Regex {
+    fn drop(&mut self) {
+        // SAFETY: the regex is ours
+        unsafe { g_regex_unref(self.0) }
+    }
+}
+
+/// A GMatchInfo, over the text matched
+pub struct RegexMatch<'a>(*mut c_void, std::marker::PhantomData<&'a CStr>);
+
+impl RegexMatch<'_> {
+    /// g_match_info_fetch(): None when n is no group ("" for a group that
+    /// took no part)
+    pub fn fetch(&self, n: std::ffi::c_int) -> Option<Vec<u8>> {
+        // SAFETY: a match info; GLib returns a new string or NULL
+        unsafe { take(g_match_info_fetch(self.0, n)) }
+    }
+
+    /// g_match_info_fetch_named()
+    pub fn fetch_named(&self, name: &CStr) -> Option<Vec<u8>> {
+        // SAFETY: a match info and a C string
+        unsafe { take(g_match_info_fetch_named(self.0, name.as_ptr())) }
+    }
+}
+
+impl Drop for RegexMatch<'_> {
+    fn drop(&mut self) {
+        // SAFETY: the match info is ours
+        unsafe { g_match_info_free(self.0) }
+    }
+}
