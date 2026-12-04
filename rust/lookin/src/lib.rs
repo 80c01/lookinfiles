@@ -54,6 +54,7 @@ pub mod git {
 }
 
 pub mod jupyter {
+    pub mod ipynb_outline;
     pub mod ipynb_python;
 }
 
