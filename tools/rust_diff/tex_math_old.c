@@ -1,4 +1,6 @@
-/* TeX math parsed into a tree of boxes (see tex_math.h). */
+/* TeX math parsed into a tree of boxes (see tex_math.h).
+ * The C of tex_math before its port, for tools/rust_diff/diff_tex_math.c,
+ * patched where it read past the string (next_clamped, strlen_clamped). */
 #include "markup/tex_math.h"
 #include "markup/tex_symbols.h"
 
@@ -6,6 +8,26 @@
 #include <string.h>
 
 #define MAX_DEPTH 64
+
+/* Test harness: g_utf8_next_char() and g_utf8_strlen() stopped at the NUL,
+ * as the port does (the original stepped past it after an invalid first
+ * byte and read past the string) */
+static const gchar* next_clamped(const gchar* p) {
+    const gchar* next = g_utf8_next_char(p);
+    for (const gchar* q = p + 1; q < next; q++) {
+        if (*q == '\0') return q;
+    }
+    return next;
+}
+
+static glong strlen_clamped(const gchar* p) {
+    glong n = 0;
+    while (*p != '\0') {
+        p = next_clamped(p);
+        n++;
+    }
+    return n;
+}
 
 /* Fonts of the letters (\mathbb...) */
 typedef enum {
@@ -217,7 +239,7 @@ static gchar* read_command(Parser* ps) {
         return name;
     }
     if (*ps->p == '\0') return g_strdup("");
-    const gchar* next = g_utf8_next_char(ps->p);
+    const gchar* next = next_clamped(ps->p);
     gchar* name = g_strndup(start, next - start);
     ps->p = next;
     return name;
@@ -230,7 +252,7 @@ static gchar* read_raw_group(Parser* ps) {
     if (*ps->p == '\0') return NULL;
     if (*ps->p != '{') {
         const gchar* start = ps->p;
-        ps->p = g_utf8_next_char(ps->p);
+        ps->p = next_clamped(ps->p);
         return g_strndup(start, ps->p - start);
     }
     const gchar* start = ++ps->p;
@@ -356,7 +378,7 @@ static gchar* read_delim(Parser* ps) {
         return result;
     }
     const gchar* start = ps->p;
-    ps->p = g_utf8_next_char(ps->p);
+    ps->p = next_clamped(ps->p);
     if (*start == '.') return g_strdup("");
     if (*start == '<') return g_strdup("⟨");
     if (*start == '>') return g_strdup("⟩");
@@ -1010,7 +1032,7 @@ TexNode* tex_math_parse(const gchar* tex) {
 /* TRUE when the text of n needs parentheses as a fraction part or a script */
 static gboolean needs_parens(const TexNode* n, const gchar* text) {
     if (n == NULL || n->kind == TEX_ATOM || n->kind == TEX_FENCED) return FALSE;
-    return g_utf8_strlen(text, -1) > 1;
+    return strlen_clamped(text) > 1;
 }
 
 static void append_text(GString* out, const TexNode* n);

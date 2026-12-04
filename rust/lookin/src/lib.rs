@@ -87,6 +87,7 @@ pub mod markup {
     pub mod html_grid;
     pub mod html_text;
     pub mod md_out;
+    pub mod tex_math;
 }
 
 pub mod mail {
