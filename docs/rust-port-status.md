@@ -7,18 +7,18 @@ end with every module you port, in the commit of the port.
 
 ## State (2026-12-04)
 
-- Branch `rust-port`, last commit of this handoff on top of `c199d84a`
+- Branch `rust-port`; the handoff was written on top of `c199d84a`
   (Port parquet_view). Nothing is pushed: pushing waits for the owner.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 113 modules are ported (`ls rust/lookin/src/*/*.rs`), 42,500 lines of Rust;
-  347 C modules are left (173,500 lines).
+- 135 modules are ported (`ls rust/lookin/src/*/*.rs`), 45,100 lines of Rust;
+  344 C modules are left (171,400 lines).
 
 ### Stages
 
 1. **Stage 1, in progress**: the modules with a unit test (`tests/test_<module>.c`)
-   that use no GTK, GDK or `AppData`. 51 are left (33,500 lines), listed below.
+   that use no GTK, GDK or `AppData`. 48 are left (31,400 lines), listed below.
 2. Stage 2: the modules without a unit test and without widgets.
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04, vendored with `cargo vendor` so the
@@ -50,6 +50,10 @@ deletion of the `.c` (`git rm`), the differential test
    `PreviewDoc`), run it with `tools/rust_difftest.sh` against `HEAD`
    (the `.c` is still there) on at least 20,000 random inputs or every real
    file at hand plus damaged copies, two seeds: **0 differences**.
+   Damaged means random bytes replaced, inserted or removed (invalid
+   UTF-8, NUL, control and syntax characters), not only cut files: the
+   `damage()` function of `diff_xml_view.c` does it. Cuts alone never
+   reach the invalid-UTF-8 paths.
 6. Translatable strings: the msgids of the C (`_()`, `N_()`, `ngettext()`,
    `C_()`) and of the Rust (`tr`, `ntr`, `tr_static`, `ctr_static`) must be
    the same set:
@@ -128,9 +132,6 @@ Easy (a format or a document, pure computation; same method as the Log):
 
 | Module | Lines | Notes |
 |---|---:|---|
-| notebook | 331 | json_view (C, through capi), html_grid (Rust) |
-| xml_view | 895 | text_outline, data_tree (Rust) |
-| yaml_view | 902 | text_outline, data_tree; toml_view is the model |
 | json_view | 936 | data_tree; many callers (lsp_*, code_tags, ipynb): keep its header exact |
 | tex_math | 1132 | tex_symbols table |
 | org_doc | 1101 | org_doc_private.h, org_time.h |
@@ -215,6 +216,9 @@ test are the iterations and the seed.
 | task_parse | `src/tasks/task_parse.c 1d5f83bf~1 tools/rust_diff/diff_task_parse.c 3000 1` |
 | text_search | `src/search/text_search.c 9956b78b~1 tools/rust_diff/diff_text_search.c 2000 1` |
 | toml_view | `src/formats/toml_view.c 8dcafe5a~1 tools/rust_diff/diff_toml_view.c 10000 4` |
+| notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
+| xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
+| yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |
 | user_guide_search | `src/chrome/user_guide_search.c a6106f6b~1 tools/rust_diff/diff_user_guide_search.c 20000 1` with `EXTRA_OBJS=$B/guide_resources.o` |
 
 The 95 modules ported before these were checked by their unit tests and by
@@ -248,6 +252,7 @@ them.
 | cert_view | 3b5def10 | CA bundle (140), generated keys and requests + ~15,000 damaged copies: 0 | |
 | (fix) | 440a9456 | | pyc_info, toml_view and cert_view returned `G_IO_ERROR_INVALID_ARGUMENT` (13) instead of `INVALID_DATA` (35); their tests compared messages only |
 | parquet_view | c199d84a | 6 files + 18,000 damaged copies × 2 seeds, error codes compared: 0 | |
-| notebook | — | 20,000 × 2 seeds + 2 fixtures (40 damaged/cut each): 0 | |
-| xml_view | — | 20,000 × 2 seeds × 3 views + 32 files (10 cut each): 0 | |
-| yaml_view | — | 20,000 × 2 seeds × 3 views + 8 files (10 cut each): 0 | infinite loop on a NUL byte inside `[...]` / `{...}` (`strchr` matches `'\0'`): fixed |
+| notebook | 006c5b1c | 20,000 × 2 seeds + 2 fixtures (40 damaged/cut each): 0 | |
+| xml_view | 3d3b0e8f | 20,000 × 2 seeds × 3 views + 32 files (10 cut each): 0 | |
+| yaml_view | 653923d2 | 20,000 × 2 seeds × 3 views + 8 files (10 cut each): 0 | infinite loop on a NUL byte inside `[...]` / `{...}` (`strchr` matches `'\0'`): fixed |
+| (review) | 767683ea | notebook, xml_view, yaml_view checked; their tests now also damage bytes (300 copies per file): 0 with 31 XML and 40 YAML system files × 2 seeds | `preview_text_width()` (C, preview_doc.c) trusted the length of an invalid UTF-8 lead byte and read past the NUL ("@m\xE2x"): tree columns of damaged keys came out wrong; fixed, one column per invalid byte |
