@@ -41,6 +41,7 @@ fn main() {
     println!("cargo:rustc-link-lib=gobject-2.0");
     println!("cargo:rustc-link-lib=gio-2.0");
     println!("cargo:rustc-link-lib=gtk-4");
+    println!("cargo:rustc-link-lib=pango-1.0");
     println!("cargo:rustc-link-lib=git2");
     palette_roles();
 }

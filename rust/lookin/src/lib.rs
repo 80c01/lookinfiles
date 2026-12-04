@@ -133,6 +133,7 @@ pub mod org {
 pub mod preview {
     pub mod dir_summary;
     pub mod preview_cache;
+    pub mod preview_summary;
     pub mod ps_convert;
     pub mod web_address;
     pub mod web_keys;

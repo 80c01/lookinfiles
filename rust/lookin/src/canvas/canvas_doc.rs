@@ -8,6 +8,7 @@ use std::ptr::{null, null_mut};
 
 #[path = "canvas_doc_export.rs"]
 mod export;
+pub(crate) use export::canvas_doc_to_markdown;
 
 const DEFAULT_TEXT_WIDTH: c_int = 300;
 const PAGE_FILE: &CStr = c"page.xml"; // CANVAS_PAGE_FILE
@@ -18,10 +19,10 @@ const STARTER_Y: c_int = 32;
 const STARTER_WIDTH: c_int = 480;
 
 // CanvasBlockKind
-const BLOCK_TEXT: c_int = 0;
-const BLOCK_IMAGE: c_int = 1;
-const BLOCK_SHAPE: c_int = 2;
-const BLOCK_TABLE: c_int = 3;
+pub(crate) const BLOCK_TEXT: c_int = 0;
+pub(crate) const BLOCK_IMAGE: c_int = 1;
+pub(crate) const BLOCK_SHAPE: c_int = 2;
+pub(crate) const BLOCK_TABLE: c_int = 3;
 // CanvasStyle bits used here
 const STYLE_BOLD: c_uint = 1 << 0;
 const STYLE_ITALIC: c_uint = 1 << 1;
@@ -66,7 +67,7 @@ struct CanvasRun {
 /// CanvasBlock (canvas_doc.h)
 #[repr(C)]
 pub struct CanvasBlock {
-    kind: c_int,
+    pub(crate) kind: c_int,
     id: c_int,
     locked: Gboolean,
     group: c_int,
@@ -100,7 +101,7 @@ pub struct CanvasBlock {
 /// CanvasDoc (canvas_doc.h)
 #[repr(C)]
 pub struct CanvasDoc {
-    blocks: *mut GPtrArray, // CanvasBlock*, drawing order
+    pub(crate) blocks: *mut GPtrArray, // CanvasBlock*, drawing order
 }
 
 extern "C" {
@@ -255,7 +256,7 @@ pub unsafe extern "C" fn canvas_doc_free(doc: *mut CanvasDoc) {
     glib::g_free(doc.cast());
 }
 
-unsafe fn blocks<'a>(doc: *const CanvasDoc) -> &'a [*mut CanvasBlock] {
+pub(crate) unsafe fn blocks<'a>(doc: *const CanvasDoc) -> &'a [*mut CanvasBlock] {
     glib::ptr_array_items::<CanvasBlock>((*doc).blocks)
 }
 
