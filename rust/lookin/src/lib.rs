@@ -10,6 +10,7 @@ pub mod glib;
 pub mod mainloop;
 
 pub mod canvas {
+    pub mod canvas_geometry;
     pub mod canvas_history;
 }
 
