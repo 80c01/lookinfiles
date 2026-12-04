@@ -18,6 +18,7 @@ pub mod chrome {
 }
 
 pub mod code {
+    pub mod code_lint;
     pub mod code_outline_tree;
     pub mod code_scan_tex;
     pub mod jump_list;
