@@ -114,6 +114,7 @@ pub mod office {
     pub mod ole_reader;
     pub mod pptx;
     pub mod rtf;
+    pub mod spreadsheet;
 }
 
 pub mod notes {
