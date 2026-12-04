@@ -329,11 +329,15 @@ pub mod json_value {
     pub const KEYWORD: c_int = 4;
 
     extern "C" {
+        pub fn json_value_parse(text: *const c_char, len: usize, error: *mut *mut c_void) -> *mut JsonValue;
+        pub fn json_value_free(value: *mut JsonValue);
         pub fn json_value_get_type(value: *const JsonValue) -> c_int;
         pub fn json_value_get(value: *const JsonValue, key: *const c_char) -> *const JsonValue;
         pub fn json_value_get_length(value: *const JsonValue) -> c_uint;
         pub fn json_value_get_item(value: *const JsonValue, index: c_uint) -> *const JsonValue;
+        pub fn json_value_dup_key(member: *const JsonValue) -> *mut c_char;
         pub fn json_value_dup_string(value: *const JsonValue) -> *mut c_char;
+        pub fn json_value_dup_text(value: *const JsonValue) -> *mut c_char;
         pub fn json_value_get_number(value: *const JsonValue) -> f64;
     }
 

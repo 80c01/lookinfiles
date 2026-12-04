@@ -248,3 +248,4 @@ them.
 | cert_view | 3b5def10 | CA bundle (140), generated keys and requests + ~15,000 damaged copies: 0 | |
 | (fix) | 440a9456 | | pyc_info, toml_view and cert_view returned `G_IO_ERROR_INVALID_ARGUMENT` (13) instead of `INVALID_DATA` (35); their tests compared messages only |
 | parquet_view | c199d84a | 6 files + 18,000 damaged copies × 2 seeds, error codes compared: 0 | |
+| notebook | — | 20,000 × 2 seeds + 2 fixtures (40 damaged/cut each): 0 | |
