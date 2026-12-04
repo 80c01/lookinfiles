@@ -250,3 +250,4 @@ them.
 | parquet_view | c199d84a | 6 files + 18,000 damaged copies × 2 seeds, error codes compared: 0 | |
 | notebook | — | 20,000 × 2 seeds + 2 fixtures (40 damaged/cut each): 0 | |
 | xml_view | — | 20,000 × 2 seeds × 3 views + 32 files (10 cut each): 0 | |
+| yaml_view | — | 20,000 × 2 seeds × 3 views + 8 files (10 cut each): 0 | infinite loop on a NUL byte inside `[...]` / `{...}` (`strchr` matches `'\0'`): fixed |
