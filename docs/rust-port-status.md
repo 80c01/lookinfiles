@@ -12,13 +12,13 @@ end with every module you port, in the commit of the port.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 142 modules are ported (`ls rust/lookin/src/*/*.rs`), 45,100 lines of Rust;
-  344 C modules are left (171,400 lines).
+- 143 modules are ported (`ls rust/lookin/src/*/*.rs`), 52,200 lines of Rust;
+  337 C modules are left (164,900 lines).
 
 ### Stages
 
 1. **Stage 1, in progress**: the modules with a unit test (`tests/test_<module>.c`)
-   that use no GTK, GDK or `AppData`. 41 are left (25,850 lines), listed below.
+   that use no GTK, GDK or `AppData`. 40 are left (24,970 lines), listed below.
 2. Stage 2: the modules without a unit test and without widgets.
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04, vendored with `cargo vendor` so the
@@ -136,7 +136,6 @@ Easy (a format or a document, pure computation; same method as the Log):
 
 | Module | Lines | Notes |
 |---|---:|---|
-| doc_writer | 883 | then docx (771), odt_reader (521), odp_reader (845) |
 | spreadsheet | 739 | zip_reader, zip_xml (Rust) |
 | theme_store | 717 | palette |
 | layout_store | 697 | split_ratio, tab_tree |
@@ -221,6 +220,7 @@ test are the iterations and the seed.
 | code_tags | `src/code/code_tags.c 4dbdbdf2 tools/rust_diff/diff_code_tags.c 6000 1` (no ctags needed: the test writes a fake one); set `TMPDIR` |
 | code_index | `src/code/code_index.c <port>~1 tools/rust_diff/diff_code_index.c 300 1` (needs git; writes a fake ctags); set `TMPDIR` |
 | org_doc | `src/org/org_doc.c <port>~1 tools/rust_diff/diff_org_doc.c 3000 1` |
+| doc_writer | `src/office/doc_writer.c <port>~1 tools/rust_diff/diff_doc_writer.c 5000 1` |
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
 | yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |
@@ -268,4 +268,5 @@ them.
 | code_scan | 4dbdbdf2 | 6,000 + 12,000 random sources of every scanned language (comments, docstrings, Go and Rust blocks, Makefile targets; a quarter damaged, NULs included) in a random language, and 215 files of the repository (Rust, shell, Python, C) in each line-scanned language, 2 seeds: all symbols, symbols of one name, local definition, doc comments (random lines and every symbol), calls, parameter ranges; about 40,000 symbols, 0 differences | GRegex matched lines that are not valid UTF-8 (undefined in PCRE2): a name could end past the line (bytes of the next lines in the symbol) or the scan crashed; found by the code_index test, fixed in the commit after code_tags: invalid bytes become 0x1A for the match, `code_scan_old.c` patched the same way and the test replayed (2 × 12,000 + the lines that crashed), 0 differences |
 | code_tags | 37f95f2e | 6,000 tag lines × 2 seeds (generated, a quarter damaged) through `code_tags_parse_line()`, then two indexes (C and Rust) through 600 rounds of updates of a folder (files changed, removed, twice, a folder, ctags failing) served by a fake ctags script: stats, lookups, searches with kinds and limits, counts with skipped paths, the cache files byte for byte, reloaded (also damaged); `code_tags_program()` with the fake in PATH; about 4,400 index hits, 0 differences | none (the files, names and stat tables stay GHashTables changed by the same calls, so their iteration order, which a search limit and the cache file show, is the same) |
 | code_index | 271602d7 | 300 generated projects × 2 seeds (sources of several languages from random tokens, hidden, build and nested folders, a symbolic link, a git repository half of the time with a .gitignore and untracked files): project root, listings (families, all, some with a keep function and limits), definition lookups (origin, open buffers, a ctags index from a fake ctags, ctags failing), references, symbol searches with kinds, limits and kind counts, a cancelled GCancellable sometimes; about 9,000 files, symbols and references, 0 differences | none (the walk of a root longer than a built path no longer steps past its end); the test found the invalid UTF-8 bug of code_scan, fixed just before |
-| org_doc | — | 3,000 + 8,000 random Org documents (headings with keywords, priorities and tags, planning lines with repeaters, drawers, clocks, lists, links, blocks, #+TODO / #+STARTUP / #+TAGS) × 2 seeds: about 71,000 random commands on a C and a Rust copy (every line, cursor, result, message and swap after each) and the queries (structure, folds, tags, links, columns, configuration); 2.5 million comparisons, 0 differences | none on what the editor passes (a cursor on a line); the C wrote outside the array for a cursor past the last line, which the test no longer gives. org_list.c stays C (both sides share it) |
+| org_doc | 565e2a9a | 3,000 + 8,000 random Org documents (headings with keywords, priorities and tags, planning lines with repeaters, drawers, clocks, lists, links, blocks, #+TODO / #+STARTUP / #+TAGS) × 2 seeds: about 71,000 random commands on a C and a Rust copy (every line, cursor, result, message and swap after each) and the queries (structure, folds, tags, links, columns, configuration); 2.5 million comparisons, 0 differences | none on what the editor passes (a cursor on a line); the C wrote outside the array for a cursor past the last line, which the test no longer gives. org_list.c stays C (both sides share it) |
+| doc_writer | — | 5,000 + 15,000 random writers × 2 seeds: the same calls (runs with random formatting, control characters, invalid UTF-8 and capitals; pictures; paragraphs with labels and layouts; page breaks; tables with nested tables, spans, header rows and wrapped wide text) on a C and a Rust writer; models, lengths, contents and text views compared, each model also drawn by the other side (about 19,800 views with tables); doc_writer_page() and doc_page_setup_fix() on random values (NaN, infinities); 850,000 comparisons, 0 differences | none. The model keeps its C layout and GLib allocations (doc_pages.c and the readers read it) |
