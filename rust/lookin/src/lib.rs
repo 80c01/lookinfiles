@@ -132,6 +132,7 @@ pub mod search {
 
 pub mod debug {
     pub mod debug_config;
+    pub mod debug_launch;
 }
 
 pub mod editor {
