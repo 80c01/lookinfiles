@@ -164,6 +164,7 @@ pub mod formats {
     pub mod font_info;
     pub mod gettext_view;
     pub mod hex_dump;
+    pub mod json_view;
     pub mod log_view;
     pub mod man_view;
     pub mod notebook;

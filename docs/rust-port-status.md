@@ -12,13 +12,13 @@ end with every module you port, in the commit of the port.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 135 modules are ported (`ls rust/lookin/src/*/*.rs`), 45,100 lines of Rust;
+- 136 modules are ported (`ls rust/lookin/src/*/*.rs`), 45,100 lines of Rust;
   344 C modules are left (171,400 lines).
 
 ### Stages
 
 1. **Stage 1, in progress**: the modules with a unit test (`tests/test_<module>.c`)
-   that use no GTK, GDK or `AppData`. 48 are left (31,400 lines), listed below.
+   that use no GTK, GDK or `AppData`. 47 are left (30,500 lines), listed below.
 2. Stage 2: the modules without a unit test and without widgets.
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04, vendored with `cargo vendor` so the
@@ -132,7 +132,6 @@ Easy (a format or a document, pure computation; same method as the Log):
 
 | Module | Lines | Notes |
 |---|---:|---|
-| json_view | 936 | data_tree; many callers (lsp_*, code_tags, ipynb): keep its header exact |
 | tex_math | 1132 | tex_symbols table |
 | org_doc | 1101 | org_doc_private.h, org_time.h |
 | media_tags | 720 | |
@@ -219,6 +218,7 @@ test are the iterations and the seed.
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
 | yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |
+| json_view | `src/formats/json_view.c $(git log --format=%h -1 --diff-filter=D -- src/formats/json_view.c)~1 tools/rust_diff/diff_json_view.c 20000 1 tests/fixtures/preview/sample.json tests/fixtures/preview/events.jsonl` + JSON files of the system (`find / -xdev -name '*.json' -size -300k`) |
 | user_guide_search | `src/chrome/user_guide_search.c a6106f6b~1 tools/rust_diff/diff_user_guide_search.c 20000 1` with `EXTRA_OBJS=$B/guide_resources.o` |
 
 The 95 modules ported before these were checked by their unit tests and by
@@ -256,3 +256,4 @@ them.
 | xml_view | 3d3b0e8f | 20,000 × 2 seeds × 3 views + 32 files (10 cut each): 0 | |
 | yaml_view | 653923d2 | 20,000 × 2 seeds × 3 views + 8 files (10 cut each): 0 | infinite loop on a NUL byte inside `[...]` / `{...}` (`strchr` matches `'\0'`): fixed |
 | (review) | 767683ea | notebook, xml_view, yaml_view checked; their tests now also damage bytes (300 copies per file): 0 with 31 XML and 40 YAML system files × 2 seeds | `preview_text_width()` (C, preview_doc.c) trusted the length of an invalid UTF-8 lead byte and read past the NUL ("@m\xE2x"): tree columns of damaged keys came out wrong; fixed, one column per invalid byte |
+| json_view | — | 20,000 × 2 seeds × 4 views + the whole JsonValue API on every node; 62 JSON files (2 fixtures + 60 of the system) cut and damaged (300 copies each): 0 | |
