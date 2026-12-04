@@ -84,6 +84,7 @@ pub mod media {
 
 pub mod office {
     pub mod ole_reader;
+    pub mod pptx;
 }
 
 pub mod notes {
