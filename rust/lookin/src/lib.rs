@@ -208,6 +208,10 @@ pub mod tasks {
     pub mod task_remote;
 }
 
+pub mod terminal {
+    pub mod vt_screen;
+}
+
 pub mod theme {
     pub mod fonts;
     pub mod image_theme;
