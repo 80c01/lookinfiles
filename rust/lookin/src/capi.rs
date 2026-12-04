@@ -36,6 +36,14 @@ pub mod preview_doc {
         (*head).wrap = wrap as crate::glib::Gboolean;
     }
 
+    /// doc->monospace only (wrap kept)
+    ///
+    /// # Safety
+    /// `doc` is a PreviewDoc.
+    pub unsafe fn set_monospace(doc: *mut PreviewDoc) {
+        (*(doc as *mut PreviewDocHead)).monospace = 1;
+    }
+
     /// PreviewTable (opaque)
     pub type PreviewTable = c_void;
 
@@ -68,6 +76,8 @@ pub mod preview_doc {
         pub fn preview_doc_append_len(doc: *mut PreviewDoc, text: *const c_char, len: isize);
         pub fn preview_doc_add_span(doc: *mut PreviewDoc, start: c_int, end: c_int, style: c_int);
         pub fn preview_cell_is_number(cell: *const c_char) -> crate::glib::Gboolean;
+        pub fn preview_doc_new() -> *mut PreviewDoc;
+        pub fn preview_doc_title(doc: *mut PreviewDoc, title: *const c_char, subtitle: *const c_char);
         pub fn preview_doc_field(doc: *mut PreviewDoc, label: *const c_char, value: *const c_char);
         pub fn preview_doc_note(doc: *mut PreviewDoc, text: *const c_char);
         pub fn preview_doc_add_table(doc: *mut PreviewDoc, table: *const PreviewTable);

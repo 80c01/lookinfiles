@@ -71,6 +71,10 @@ pub mod markup {
     pub mod md_out;
 }
 
+pub mod mail {
+    pub mod mail_store;
+}
+
 pub mod media {
     pub mod media_tracks;
 }
