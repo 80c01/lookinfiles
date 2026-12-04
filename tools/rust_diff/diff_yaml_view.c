@@ -16,6 +16,36 @@ static GRand* rnd;
 static gint R(gint n) { return g_rand_int_range(rnd, 0, n); }
 static gint failures;
 
+/* A damaged copy of data[0..len): 1 to 4 random bytes replaced, inserted or
+ * removed, often bytes that matter (invalid UTF-8, NUL, controls, syntax).
+ * Returns a NUL-terminated copy, its length in *out_len. */
+static gchar* damage(const gchar* data, gsize len, gboolean allow_nul, gsize* out_len) {
+    static const guchar SPECIAL[] = { 0, 0xff, 0xc3, 0xe2, 0xf0, 0x80, '\t', '\r', '\n', '<', '>', '&', '"', '\'',
+                                      '[', ']', '{', '}', ':', ',', '-', '#', ' ', '\\', '|', 0x1b };
+    gchar* copy = g_malloc(len + 8);
+    memcpy(copy, data, len);
+    gsize n = len;
+    for (gint k = 1 + R(4); k > 0 && n > 0; k--) {
+        gsize at = (gsize)R((gint)n);
+        guchar b = R(2) ? SPECIAL[R(sizeof SPECIAL)] : (guchar)R(256);
+        if (b == 0 && !allow_nul) b = 'x';
+        gint op = R(4);
+        if (op == 0 && n < len + 4) {
+            memmove(copy + at + 1, copy + at, n - at);
+            copy[at] = (gchar)b;
+            n++;
+        } else if (op == 1 && n > 1) {
+            memmove(copy + at, copy + at + 1, n - at - 1);
+            n--;
+        } else {
+            copy[at] = (gchar)b;
+        }
+    }
+    copy[n] = '\0';
+    *out_len = n;
+    return copy;
+}
+
 static void same(const gchar* what, const gchar* input, gchar* c, gchar* r) {
     if (g_strcmp0(c, r) != 0 && failures++ < 5) {
         printf("DIFF %s\n  input: %.500s\n  C:     %.1200s\n  Rust:  %.1200s\n", what, input, c, r);
@@ -147,6 +177,13 @@ int main(int argc, char** argv) {
         for (gint d = 0; d < 10 && len > 0; d++) {
             gsize cut = (gsize)R((gint)len);
             check_doc(data, cut, d % 2 == 0, &fold, "(cut)");
+        }
+        /* No NUL: the old C loops for ever on one inside [...] or {...} */
+        for (gint d = 0; d < 300 && len > 0; d++) {
+            gsize n;
+            gchar* bad = damage(data, len, FALSE, &n);
+            check_doc(bad, n, R(3) == 0, &fold, R(2) ? "(cut)" : NULL);
+            g_free(bad);
         }
         g_free(data);
     }
