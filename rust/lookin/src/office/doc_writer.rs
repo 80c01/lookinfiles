@@ -74,21 +74,21 @@ struct PreviewParagraph {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct DocRun {
-    font: *const c_char,
-    size: f64,
-    bold: Gboolean,
-    italic: Gboolean,
-    underline: Gboolean,
-    strike: Gboolean,
-    caps: Gboolean,
-    link: Gboolean,
-    vert: c_int,
-    color: u32,
-    highlight: u32,
+    pub(crate) font: *const c_char,
+    pub(crate) size: f64,
+    pub(crate) bold: Gboolean,
+    pub(crate) italic: Gboolean,
+    pub(crate) underline: Gboolean,
+    pub(crate) strike: Gboolean,
+    pub(crate) caps: Gboolean,
+    pub(crate) link: Gboolean,
+    pub(crate) vert: c_int,
+    pub(crate) color: u32,
+    pub(crate) highlight: u32,
 }
 
 impl DocRun {
-    fn plain() -> DocRun {
+    pub(crate) fn plain() -> DocRun {
         DocRun { font: std::ptr::null(), size: 0.0, bold: 0, italic: 0, underline: 0, strike: 0, caps: 0, link: 0, vert: 0, color: COLOR_NONE, highlight: COLOR_NONE }
     }
 }
@@ -97,17 +97,17 @@ impl DocRun {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct DocPara {
-    align: c_int,
-    left: f64,
-    right: f64,
-    first: f64,
-    before: f64,
-    after: f64,
-    outline: c_int,
+    pub(crate) align: c_int,
+    pub(crate) left: f64,
+    pub(crate) right: f64,
+    pub(crate) first: f64,
+    pub(crate) before: f64,
+    pub(crate) after: f64,
+    pub(crate) outline: c_int,
 }
 
 impl DocPara {
-    fn plain() -> DocPara {
+    pub(crate) fn plain() -> DocPara {
         DocPara { align: ALIGN_LEFT, left: 0.0, right: 0.0, first: 0.0, before: 0.0, after: 0.0, outline: 0 }
     }
 }
@@ -168,14 +168,14 @@ pub struct DocModel {
 /// DocPageSetup, in points
 #[repr(C)]
 pub struct DocPageSetup {
-    width: f64,
-    height: f64,
-    top: f64,
-    bottom: f64,
-    left: f64,
-    right: f64,
-    header: f64,
-    footer: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) top: f64,
+    pub(crate) bottom: f64,
+    pub(crate) left: f64,
+    pub(crate) right: f64,
+    pub(crate) header: f64,
+    pub(crate) footer: f64,
 }
 
 /// # Safety

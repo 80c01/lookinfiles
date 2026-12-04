@@ -106,6 +106,7 @@ pub mod media {
 
 pub mod office {
     pub mod doc_writer;
+    pub mod docx;
     pub mod epub;
     pub mod odf;
     pub mod ole_reader;
