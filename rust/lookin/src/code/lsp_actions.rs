@@ -182,21 +182,12 @@ unsafe fn is_true(v: *const JsonValue) -> bool {
     is_type(v, jv::KEYWORD) && glib::take(jv::json_value_dup_string(v)).as_deref() == Some(b"true")
 }
 
-/// (gint)d as x86-64 converts it: INT_MIN when out of range or NaN
-fn c_int_of(d: f64) -> c_int {
-    if d > -2147483649.0 && d < 2147483648.0 {
-        d as c_int
-    } else {
-        c_int::MIN
-    }
-}
-
 unsafe fn read_position(pos: *const JsonValue) -> Option<(c_int, c_int)> {
     let (l, c) = (jv::member(pos, c"line"), jv::member(pos, c"character"));
     if !is_type(l, jv::NUMBER) || !is_type(c, jv::NUMBER) {
         return None;
     }
-    Some((c_int_of(jv::json_value_get_number(l)), c_int_of(jv::json_value_get_number(c))))
+    Some((glib::c_int_of(jv::json_value_get_number(l)), glib::c_int_of(jv::json_value_get_number(c))))
 }
 
 /// # Safety

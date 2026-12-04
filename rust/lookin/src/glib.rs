@@ -867,3 +867,12 @@ impl Drop for RegexMatch<'_> {
         unsafe { g_match_info_free(self.0) }
     }
 }
+
+/// (gint)d as x86-64 converts it: INT_MIN when out of range or NaN
+pub fn c_int_of(d: f64) -> std::ffi::c_int {
+    if d > -2147483649.0 && d < 2147483648.0 {
+        d as std::ffi::c_int
+    } else {
+        std::ffi::c_int::MIN
+    }
+}
