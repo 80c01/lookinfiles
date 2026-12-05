@@ -187,10 +187,10 @@ pub(crate) fn cell_is_number(cell: &[u8]) -> bool {
     if at(p) == b'-' || at(p) == b'+' {
         p += 1;
     }
-    // Currency prefix: the C steps strlen("€") = 3 bytes for "£" too
+    // Currency prefix
     let rest = cell.get(p..).unwrap_or_default();
-    if rest.starts_with(b"$") || rest.starts_with("€".as_bytes()) || rest.starts_with("£".as_bytes()) {
-        p += if at(p) == b'$' { 1 } else { 3 };
+    if let Some(sign) = ["$", "€", "£"].iter().find(|s| rest.starts_with(s.as_bytes())) {
+        p += sign.len();
     }
     let mut digits = false;
     while at(p).is_ascii_digit() || matches!(at(p), b',' | b'_' | b' ') {

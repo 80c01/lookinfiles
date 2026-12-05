@@ -136,6 +136,9 @@ static void test_numbers(void) {
     g_assert_true(preview_cell_is_number("1e9"));
     g_assert_true(preview_cell_is_number(".5"));
     g_assert_true(preview_cell_is_number("$10"));
+    g_assert_true(preview_cell_is_number("€10"));
+    g_assert_true(preview_cell_is_number("£5")); /* £ is two bytes, € three */
+    g_assert_false(preview_cell_is_number("£"));
     g_assert_false(preview_cell_is_number(""));
     g_assert_false(preview_cell_is_number("abc"));
     g_assert_false(preview_cell_is_number("2026-01-01"));
