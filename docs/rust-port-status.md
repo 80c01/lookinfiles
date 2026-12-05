@@ -26,8 +26,9 @@ end with every module you port, in the commit of the port.
 
 ### Stages
 
-1. **Stage 1, done (2026-12-05)**: the modules with a unit test
-   (`tests/test_<module>.c`) that use no GTK, GDK or `AppData`.
+1. **Stage 1, in progress**: the modules with a unit test
+   (`tests/test_<module>.c`) that use no GTK, GDK or `AppData`. 8 are left
+   (4,887 lines), listed below.
 2. Stage 2: the modules without a unit test and without widgets.
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04: pinned by `rust/Cargo.lock`, not
@@ -146,7 +147,7 @@ old C.
 - New `rustc` versions add lints (1.93: `dangerous_implicit_autorefs`): bind
   `let r = &*ptr;` instead of `(*ptr).field.method()`.
 
-## How stage 1 ended
+## What is left in stage 1
 
 The modules behind build options are done (port both branches of each
 `#ifdef HAVE_*`, as cfgs). Left (processes, sockets, asynchronous GIO; the
@@ -160,6 +161,24 @@ profile) were listed as blocked; looked at again with the owner on
 (not stable Rust, still in 1.85) stays in its C header as a static inline
 wrapper that formats the text and calls a Rust `*_text` function (profile.h:
 profile_done(), profile_log()).
+
+Missed until 2026-12-05: the selection searched the word `AppData`, and
+these modules say "No AppData" in their header comment. Select by the
+includes, followed through the headers, not by words. Left, smallest first:
+
+| Module | Lines | Calls |
+|---|---|---|
+| git_worktree | 238 | libgit2 (git_lib) |
+| git_space | 258 | disk_scan, vfs, git_remote, git_utils |
+| dir_scan | 308 | file_types, vfs |
+| git_stage | 379 | libgit2, ssh_session, vfs |
+| preview_doc | 784 | GLib only |
+| disk_scan | 856 | disk_remote, ssh_process, vfs |
+| file_types | 948 | text_encoding |
+| git_utils | 1,116 | libgit2, palette |
+
+jpeg_decode, doc_pages and slide_render have a unit test and no GTK, but
+use gdk-pixbuf and Pango: they come after these 8.
 
 ## How the work is checked
 
