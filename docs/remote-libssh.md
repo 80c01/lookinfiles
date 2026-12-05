@@ -32,8 +32,9 @@ the loopback relay over the link (terminals with the `-mconsole`
   Linux, run with `LOOKINFILES_SSH_LIBSSH=1`.
 - **No link, no login**: when libssh is in use and the machine has no open
   link, the commands fail at once with `G_IO_ERROR_NOT_CONNECTED` and the
-  application is told (`report_missing()` in `ssh_session.c`); they never
-  start an `ssh` program that would log in by itself.
+  application is told (`report_missing()` in `ssh_session`, in Rust:
+  `rust/lookin/src/core/ssh_session.rs`); they never start an `ssh`
+  program that would log in by itself.
 - **Size**: the link and the channel are in Rust, each near the 1 200-line
   limit of `AGENTS.md` per file: `rust/lookin/src/core/ssh_link.rs` (with
   `ssh_link_auth.rs`, connecting and authenticating, and
@@ -74,7 +75,7 @@ the loopback relay over the link (terminals with the `-mconsole`
 ## The problem
 
 On Linux every remote command goes through one OpenSSH master connection
-per machine (`ControlMaster`, `core/ssh_session.c`): the password is asked
+per machine (`ControlMaster`, `core/ssh_session`): the password is asked
 once. The Windows OpenSSH client (`ssh.exe`) has no multiplexing, so every
 SFTP session and every remote command is a connection of its own, and each
 one may ask for the password again:
