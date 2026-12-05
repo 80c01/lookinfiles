@@ -4,7 +4,7 @@
 //! the other binary formats.
 
 use super::{
-    count, preview_doc_appendf as appendf, cprintf, get_contents, is_opendocument, new_mono, new_source, new_source_take, note_truncated_text, set_error, set_label_width, set_pages,
+    appendf, count, cprintf, get_contents, is_opendocument, new_mono, new_source, new_source_take, note_truncated_text, set_error, set_label_width, set_pages,
     titled_body, Doc, GStr, PreviewInput, Table, IO_ERROR_INVALID_DATA, IO_ERROR_NOT_SUPPORTED, MAX_TEXT, SOURCE_HTML, SOURCE_MARKDOWN,
 };
 use crate::capi::preview_doc::{self as pd, PreviewDoc};
@@ -239,7 +239,7 @@ unsafe fn font_doc(input: &PreviewInput, info: &font_info::FontInfo) -> *mut Pre
     pd::append(doc, b"\n");
     let sample = font_sample();
     for size in SIZES {
-        appendf(doc, pd::STYLE_DIM, c"%2d  ".as_ptr(), size);
+        appendf!(doc, pd::STYLE_DIM, c"%2d  ".as_ptr(), size);
         font_line(sample.as_ptr(), size);
     }
     if !info.license.is_null() {

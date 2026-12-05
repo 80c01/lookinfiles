@@ -164,6 +164,7 @@ pub mod org {
 pub mod preview {
     pub mod dir_summary;
     pub mod preview_cache;
+    pub mod preview_doc;
     pub mod preview_formats;
     pub mod preview_summary;
     pub mod ps_convert;

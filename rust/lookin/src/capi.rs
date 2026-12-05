@@ -1,7 +1,8 @@
 //! The C modules not ported yet that ported modules call, through their
 //! header (a module ported later replaces its bindings here with a `use`)
 
-/// src/preview/preview_doc.h
+/// src/preview/preview_doc.h: ported (preview/preview_doc.rs); these
+/// bindings call its functions by name
 pub mod preview_doc {
     use std::ffi::{c_char, c_int, c_uint, c_void};
 

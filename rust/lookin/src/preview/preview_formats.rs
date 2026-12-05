@@ -142,7 +142,6 @@ extern "C" {
         error: *mut *mut c_void,
     ) -> Gboolean;
 
-    pub(crate) fn preview_doc_appendf(doc: *mut PreviewDoc, style: c_int, format: *const c_char, ...);
     fn preview_doc_count(n: u64) -> *mut c_char;
     fn preview_doc_new_source(format: c_int, source: *mut c_char) -> *mut PreviewDoc;
     fn preview_table_set_row_numbers(table: *mut pd::PreviewTable, row_numbers: Gboolean);
@@ -186,6 +185,16 @@ macro_rules! cprintf {
     };
 }
 pub(crate) use cprintf;
+
+/// preview_doc_appendf() (inline in its C header): the text formatted, then
+/// appended in style
+macro_rules! appendf {
+    ($doc:expr, $style:expr, $format:expr $(, $arg:expr)* $(,)?) => {{
+        let text = crate::preview::preview_formats::GStr(crate::glib::g_strdup_printf($format $(, $arg)*));
+        crate::capi::preview_doc::preview_doc_append($doc, $style, text.ptr());
+    }};
+}
+pub(crate) use appendf;
 
 pub(crate) fn format_size(n: u64) -> GStr {
     // SAFETY: returns a new string
@@ -364,7 +373,7 @@ unsafe fn build_csv_table(input: &PreviewInput, data: &csv::CsvData, sep: c_char
     } else {
         tr("%1$s × %2$s · %3$s-separated\n")
     };
-    preview_doc_appendf(doc, pd::STYLE_DIM, format.as_ptr(), rows_text.ptr(), cols_text.ptr(), sep_name);
+    appendf!(doc, pd::STYLE_DIM, format.as_ptr(), rows_text.ptr(), cols_text.ptr(), sep_name);
     note_truncated_text(doc, input);
     pd::append(doc, b"\n");
 
@@ -711,15 +720,15 @@ unsafe fn build_log(input: &PreviewInput, _cancellable: *mut c_void, _error: *mu
     } else {
         ntr("%s line", "%s lines", stats.lines as u64)
     };
-    preview_doc_appendf(doc, pd::STYLE_PLAIN, format.as_ptr(), lines.ptr());
+    appendf!(doc, pd::STYLE_PLAIN, format.as_ptr(), lines.ptr());
     pd::preview_doc_add_span(doc, start, pd::preview_doc_offset(doc), pd::STYLE_DIM);
     if stats.errors > 0 {
         pd::preview_doc_append(doc, pd::STYLE_DIM, c" · ".as_ptr());
-        preview_doc_appendf(doc, pd::STYLE_ERROR, ntr("%u error", "%u errors", stats.errors as u64).as_ptr(), stats.errors);
+        appendf!(doc, pd::STYLE_ERROR, ntr("%u error", "%u errors", stats.errors as u64).as_ptr(), stats.errors);
     }
     if stats.warnings > 0 {
         pd::preview_doc_append(doc, pd::STYLE_DIM, c" · ".as_ptr());
-        preview_doc_appendf(doc, pd::STYLE_WARNING, ntr("%u warning", "%u warnings", stats.warnings as u64).as_ptr(), stats.warnings);
+        appendf!(doc, pd::STYLE_WARNING, ntr("%u warning", "%u warnings", stats.warnings as u64).as_ptr(), stats.warnings);
     }
     pd::append(doc, b"\n");
     if let Some(tail) = &tail {
