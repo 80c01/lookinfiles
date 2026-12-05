@@ -97,6 +97,7 @@ pub mod git {
     pub mod git_stash_tags;
     pub mod git_worktree_remote;
     pub mod git_stats;
+    pub mod git_stage;
     pub mod git_state;
     pub mod git_worktree;
 }
