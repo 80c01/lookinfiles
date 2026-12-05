@@ -128,6 +128,7 @@ pub mod markup {
 }
 
 pub mod mail {
+    pub mod mail_box;
     pub mod mail_store;
 }
 
