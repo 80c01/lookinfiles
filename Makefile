@@ -161,7 +161,7 @@ EXE = .exe
 # -mwindows suppresses the background cmd terminal window in release builds
 # (added to ALL_LDFLAGS below, once it is defined)
 WINDOWS_SUBSYSTEM ?= -mwindows
-# System Monitor (sysstat_host.c): network table, process memory, accounts
+# System Monitor (sysstat_host_windows.rs): network table, process memory, accounts
 LIBS += -liphlpapi -lpsapi -ladvapi32
 # Socket watch of the libssh link (ssh_watch.c): WSAPoll, WSAEventSelect
 LIBS += -lws2_32
