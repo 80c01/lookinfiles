@@ -27,7 +27,7 @@ if [ -f "$old" ]; then cp "$old" "$out/old.c"; else git -C "$ROOT" show "$old:$m
 [ -f "$BUILD_DIR/cargo/release/liblookin.a" ] || { echo "build first: make BUILD_DIR=$BUILD_DIR"; exit 1; }
 # The functions of the header: an identifier followed by ( in a declaration
 defs=$(grep -vE '^\s*(\*|/\*|#|typedef)' "$hdr" | grep -oE '\b[a-z_][a-z0-9_]*\s*\(' | sed 's/\s*($//' | sort -u |
-       grep -vE '^(if|for|while|return|sizeof|G_DEFINE_AUTOPTR_CLEANUP_FUNC)$' | sed 's/.*/-D&=c_&/' | tr '\n' ' ')
+       grep -vE '^(if|for|while|return|sizeof|void|G_DEFINE_AUTOPTR_CLEANUP_FUNC)$' | sed 's/.*/-D&=c_&/' | tr '\n' ' ')
 cd "$ROOT"
 mk() { make -s --no-print-directory BUILD_DIR="$BUILD_DIR" --eval "print-$1: ; @echo \$($2)" "print-$1"; }
 CF="$(mk flags ALL_CFLAGS) -I$BUILD_DIR -w"
