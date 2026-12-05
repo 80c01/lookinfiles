@@ -214,93 +214,13 @@ pub mod layout_store {
     pub use crate::workspace::layout_store::{saved_layout_free, saved_layout_read, saved_layout_write, SavedLayout};
 }
 
-/// src/core/sysstat.h
+/// src/core/sysstat.h (Rust)
 pub mod sysstat {
-    use crate::glib::{GArray, GPtrArray, Gboolean};
-    use std::ffi::{c_char, c_double, c_int, c_uint, c_void};
-
-    pub const PROCS: c_int = 1 << 0;
-    pub const MOUNTS: c_int = 1 << 1;
-
-    /// SysCpuTimes
-    #[repr(C)]
-    pub struct SysCpuTimes {
-        pub fields: [u64; 8],
-    }
-
-    /// SysMemInfo
-    #[repr(C)]
-    pub struct SysMemInfo {
-        pub total: u64,
-        pub available: u64,
-        pub free: u64,
-        pub buffers: u64,
-        pub cached: u64,
-        pub swap_total: u64,
-        pub swap_free: u64,
-    }
-
-    /// SysMount
-    #[repr(C)]
-    pub struct SysMount {
-        pub device: *mut c_char,
-        pub mount_point: *mut c_char,
-        pub fs_type: *mut c_char,
-        pub total: u64,
-        pub used: u64,
-        pub avail: u64,
-    }
-
-    /// SysProc
-    #[repr(C)]
-    pub struct SysProc {
-        pub pid: c_int,
-        pub name: *mut c_char,
-        pub state: c_char,
-        pub cpu_ticks: u64,
-        pub rss_pages: u64,
-        pub threads: c_uint,
-        pub uid: c_uint,
-        pub user: *mut c_char,
-        pub cpu_percent: c_double,
-    }
-
-    /// SysSample
-    #[repr(C)]
-    pub struct SysSample {
-        pub time_us: i64,
-        pub cpu: *mut GArray,
-        pub mem: SysMemInfo,
-        pub load: [c_double; 3],
-        pub tasks_running: c_uint,
-        pub tasks_total: c_uint,
-        pub uptime: c_double,
-        pub net: *mut GPtrArray,
-        pub disks: *mut GPtrArray,
-        pub mounts: *mut GPtrArray,
-        pub procs: *mut GPtrArray,
-        pub cpu_percent: c_double,
-        pub core_percent: *mut GArray,
-        pub net_rx_rate: c_double,
-        pub net_tx_rate: c_double,
-        pub disk_read_rate: c_double,
-        pub disk_write_rate: c_double,
-        pub disk_busy: c_double,
-    }
-
-    pub type KeepFn = unsafe extern "C" fn(name: *const c_char, data: *mut c_void) -> Gboolean;
-
-    extern "C" {
-        pub fn sysstat_parse_cpu(text: *const c_char, out: *mut GArray) -> Gboolean;
-        pub fn sysstat_parse_meminfo(text: *const c_char, out: *mut SysMemInfo) -> Gboolean;
-        pub fn sysstat_parse_loadavg(text: *const c_char, load: *mut c_double, running: *mut c_uint, total: *mut c_uint) -> Gboolean;
-        pub fn sysstat_parse_netdev(text: *const c_char) -> *mut GPtrArray;
-        pub fn sysstat_parse_diskstats(text: *const c_char, keep: Option<KeepFn>, data: *mut c_void) -> *mut GPtrArray;
-        pub fn sysstat_parse_mounts(text: *const c_char) -> *mut GPtrArray;
-        pub fn sysstat_parse_pid_stat(text: *const c_char, out: *mut SysProc) -> Gboolean;
-        pub fn sysstat_proc_free(proc_: *mut c_void);
-        pub fn sysstat_sample_free(sample: *mut SysSample);
-    }
+    pub use crate::core::sysstat::{
+        sysstat_parse_cpu, sysstat_parse_diskstats, sysstat_parse_loadavg, sysstat_parse_meminfo, sysstat_parse_mounts,
+        sysstat_parse_netdev, sysstat_parse_pid_stat, sysstat_proc_free, sysstat_sample_free, KeepFn, SysCpuTimes,
+        SysMemInfo, SysMount, SysProc, SysSample, MOUNTS, PROCS,
+    };
 }
 
 /// src/formats/json_view.h: reading JSON values

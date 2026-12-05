@@ -56,6 +56,7 @@ pub mod core {
     pub mod proc_query;
     pub mod remote_disks;
     pub mod settings_store;
+    pub mod sftp_client;
     #[cfg(have_libssh)]
     pub mod ssh_channel;
     #[cfg(have_libssh)]
@@ -64,7 +65,7 @@ pub mod core {
     pub mod ssh_relay;
     pub mod ssh_askpass;
     pub mod ssh_session;
-    pub mod sftp_client;
+    pub mod sysstat;
     pub mod sysstat_remote;
     pub mod run_time;
     pub mod sunburst_layout;
