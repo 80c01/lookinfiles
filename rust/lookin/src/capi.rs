@@ -140,6 +140,22 @@ pub mod preview_doc {
     }
 }
 
+/// src/code/lsp_protocol.h: the framing
+pub mod lsp_protocol {
+    use std::ffi::{c_char, c_void};
+
+    /// LspReader (opaque)
+    pub type LspReader = c_void;
+
+    extern "C" {
+        pub fn lsp_frame(body: *const c_char, out_len: *mut usize) -> *mut c_char;
+        pub fn lsp_reader_new() -> *mut LspReader;
+        pub fn lsp_reader_free(reader: *mut LspReader);
+        pub fn lsp_reader_feed(reader: *mut LspReader, data: *const c_char, len: usize);
+        pub fn lsp_reader_next(reader: *mut LspReader, len: *mut usize) -> *mut c_char;
+    }
+}
+
 /// src/core/vfs.h and src/core/vfs_watch.h
 pub mod vfs {
     use crate::glib::Gboolean;
