@@ -34,6 +34,7 @@ pub mod code {
     pub mod lsp_edit;
     pub mod lsp_fold;
     pub mod lsp_highlight;
+    pub mod lsp_protocol;
     pub mod lsp_selection;
     pub mod selection_ranges;
 }

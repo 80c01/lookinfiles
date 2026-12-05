@@ -2,7 +2,7 @@
 //! read and written asynchronously with GIO on the thread-default main
 //! context, framed as the LSP does (lsp_protocol), messages of dap_protocol.
 
-use crate::capi::lsp_protocol::{lsp_frame, lsp_reader_feed, lsp_reader_free, lsp_reader_new, lsp_reader_next, LspReader};
+use crate::code::lsp_protocol::{lsp_frame, lsp_reader_feed, lsp_reader_free, lsp_reader_new, lsp_reader_next, LspReader};
 use crate::debug::dap_protocol::{dap_message_free, dap_message_parse, dap_request, dap_response_error, DapMessage};
 use crate::glib::{self, g_hash_table_destroy, g_hash_table_insert, g_hash_table_new_full, hash_table_pairs, Gboolean, GDestroyNotify, GHashTable};
 use std::collections::VecDeque;
