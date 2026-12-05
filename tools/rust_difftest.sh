@@ -13,7 +13,9 @@
 # Environment: BUILD_DIR (default build), EXTRA_OBJS (objects the test also
 # needs, e.g. $BUILD_DIR/guide_resources.o for user_guide_search),
 # EXTRA_LDFLAGS (e.g. -Wl,--wrap=vfs_spawn: the test's __wrap_vfs_spawn()
-# replaces a function of a module both sides call).
+# replaces a function of a module both sides call), EXTRA_CFLAGS (for the
+# old C only, e.g. -DSshChannel=CSshChannel: names its header does not
+# declare as functions, such as GObject types).
 set -e
 [ $# -ge 3 ] || { sed -n '2,15p' "$0"; exit 2; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -34,7 +36,7 @@ cd "$ROOT"
 mk() { make -s --no-print-directory BUILD_DIR="$BUILD_DIR" --eval "print-$1: ; @echo \$($2)" "print-$1"; }
 CF="$(mk flags ALL_CFLAGS) -I$BUILD_DIR -w"
 LIBS="$(mk libs LIBS) $(mk syslibs RUST_SYSLIBS)"
-gcc $CF $defs -c "$out/old.c" -o "$out/old.o"
+gcc $CF $defs $EXTRA_CFLAGS -c "$out/old.c" -o "$out/old.o"
 gcc $CF -c "$test" -o "$out/test.o"
 gcc -o "$out/run" "$out/test.o" "$out/old.o" $EXTRA_OBJS $EXTRA_LDFLAGS \
     -Wl,--start-group "$BUILD_DIR/cargo/release/liblookin.a" "$BUILD_DIR/liblookin_c.a" -Wl,--end-group $LIBS

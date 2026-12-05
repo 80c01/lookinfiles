@@ -34,10 +34,12 @@ the loopback relay over the link (terminals with the `-mconsole`
   link, the commands fail at once with `G_IO_ERROR_NOT_CONNECTED` and the
   application is told (`report_missing()` in `ssh_session.c`); they never
   start an `ssh` program that would log in by itself.
-- **Size**: `ssh_link.c` (≈1 190 lines) and `ssh_channel.c` (≈1 160) are at
-  the 1 200-line limit of `AGENTS.md`. Put new code in new modules
-  (`ssh_relay`...); if a change to them is needed, split them first, in a
-  commit of its own that changes no behaviour.
+- **Size**: `ssh_link.c` (≈1 190 lines) is at the 1 200-line limit of
+  `AGENTS.md`, and so is the channel, now in Rust
+  (`rust/lookin/src/core/ssh_channel.rs` and `ssh_channel_types.rs`, its
+  GObject types; built with the `have_libssh` cfg). Put new code in new
+  modules (`ssh_relay`...); if a change to them is needed, split them first,
+  in a commit of its own that changes no behaviour.
 
 ### Lessons from the Windows tests (keep them)
 
@@ -280,7 +282,7 @@ Settled here so that every step is written the same way.
   (libssh has no keep-alive of its own).
 - **Build.** The Makefile detects `pkg-config --exists libssh` like
   `HAVE_POPPLER` and defines `HAVE_LIBSSH`. Without it `ssh_link.c` and
-  `ssh_channel.c` are not built, the dispatch code is under `#ifdef`, and
+  the channel (`have_libssh` in the Rust) are not built, the dispatch code is under `#ifdef`, and
   `test_ssh_link` / `test_ssh_channel` are not in `TESTS` (the test server
   needs `libssh/server.h`, part of `libssh-dev` and the MSYS2 package).
 

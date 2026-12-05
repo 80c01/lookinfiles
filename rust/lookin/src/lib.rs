@@ -56,6 +56,8 @@ pub mod core {
     pub mod proc_query;
     pub mod remote_disks;
     pub mod settings_store;
+    #[cfg(have_libssh)]
+    pub mod ssh_channel;
     pub mod ssh_askpass;
     pub mod sysstat_remote;
     pub mod run_time;
