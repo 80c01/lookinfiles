@@ -34,12 +34,14 @@ the loopback relay over the link (terminals with the `-mconsole`
   link, the commands fail at once with `G_IO_ERROR_NOT_CONNECTED` and the
   application is told (`report_missing()` in `ssh_session.c`); they never
   start an `ssh` program that would log in by itself.
-- **Size**: `ssh_link.c` (≈1 190 lines) is at the 1 200-line limit of
-  `AGENTS.md`, and so is the channel, now in Rust
-  (`rust/lookin/src/core/ssh_channel.rs` and `ssh_channel_types.rs`, its
-  GObject types, glib-rs subclasses; built with the `have_libssh` cfg). Put new code in new
-  modules (`ssh_relay`...); if a change to them is needed, split them first,
-  in a commit of its own that changes no behaviour.
+- **Size**: the link and the channel are in Rust, each near the 1 200-line
+  limit of `AGENTS.md` per file: `rust/lookin/src/core/ssh_link.rs` (with
+  `ssh_link_auth.rs`, connecting and authenticating, and
+  `ssh_link_open.rs`, opening channels) and `ssh_channel.rs` (with
+  `ssh_channel_types.rs`, its GObject types, glib-rs subclasses); built with
+  the `have_libssh` cfg. Put new code in new modules (`ssh_relay`...); if a
+  change to them is needed, split them first, in a commit of its own that
+  changes no behaviour.
 
 ### Lessons from the Windows tests (keep them)
 
@@ -281,7 +283,7 @@ Settled here so that every step is written the same way.
   `ssh_send_keepalive()`; a missing reply counts as a miss, 3 misses = lost
   (libssh has no keep-alive of its own).
 - **Build.** The Makefile detects `pkg-config --exists libssh` like
-  `HAVE_POPPLER` and defines `HAVE_LIBSSH`. Without it `ssh_link.c` and
+  `HAVE_POPPLER` and defines `HAVE_LIBSSH`. Without it the link and
   the channel (`have_libssh` in the Rust) are not built, the dispatch code is under `#ifdef`, and
   `test_ssh_link` / `test_ssh_channel` are not in `TESTS` (the test server
   needs `libssh/server.h`, part of `libssh-dev` and the MSYS2 package).
@@ -334,7 +336,7 @@ Settled here so that every step is written the same way.
 - **Server.** `ssh_relay_serve()` listens on `127.0.0.1`, port 0 (chosen
   by the system), started with the first link, stopped with the last. It
   runs on a thread of its own with its own `GMainContext` (as `vfs`), not
-  in `ssh_link.c`: the channels' async calls complete in that context.
+  in the link's: the channels' async calls complete in that context.
   Accepting, reading and writing are async, and no write ever blocks.
 - **Handshake.** The relay connects and sends four text lines:
   `LOOKIN-RELAY 1`, the ticket, `<rows> <cols>` (the size of its

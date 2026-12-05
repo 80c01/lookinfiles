@@ -130,7 +130,7 @@ endif
 # Optional shared SSH connections (libssh, src/core/ssh_link.c):
 # enabled automatically when libssh is installed
 HAVE_LIBSSH != $(PKG_CONFIG) --exists libssh 2>/dev/null && echo yes || echo no
-LIBSSH_SRCS = src/core/ssh_link.c src/core/ssh_trace.c src/core/ssh_link_exec.c src/core/ssh_relay.c src/core/ssh_relay_helper.c
+LIBSSH_SRCS = src/core/ssh_trace.c src/core/ssh_link_exec.c src/core/ssh_relay.c src/core/ssh_relay_helper.c
 RELAY_MAIN_SRC = src/core/ssh_relay_main.c
 ifeq ($(HAVE_LIBSSH),yes)
 APP_CFLAGS += -DHAVE_LIBSSH `$(PKG_CONFIG) --cflags libssh`

@@ -58,6 +58,8 @@ pub mod core {
     pub mod settings_store;
     #[cfg(have_libssh)]
     pub mod ssh_channel;
+    #[cfg(have_libssh)]
+    pub mod ssh_link;
     pub mod ssh_askpass;
     pub mod sysstat_remote;
     pub mod run_time;

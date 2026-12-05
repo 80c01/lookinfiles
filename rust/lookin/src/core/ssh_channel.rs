@@ -52,11 +52,11 @@ enum State {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Driver {
-    link: *mut c_void,
-    context: *mut c_void, // link thread's GMainContext
-    link_ref: Option<unsafe extern "C" fn(*mut c_void)>,
-    link_unref: Option<unsafe extern "C" fn(*mut c_void)>,
-    poke: Option<unsafe extern "C" fn(*mut c_void)>, // called on the link thread to pump/re-poll
+    pub(crate) link: *mut c_void,
+    pub(crate) context: *mut c_void, // link thread's GMainContext
+    pub(crate) link_ref: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub(crate) link_unref: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub(crate) poke: Option<unsafe extern "C" fn(*mut c_void)>, // called on the link thread to pump/re-poll
 }
 
 /// struct ssh_channel_callbacks_struct (libssh/callbacks.h): its size says
@@ -995,7 +995,8 @@ unsafe fn req_post(core: *mut Core, f: SourceFunc, r: *mut IoReq) {
 }
 
 /// g_return_val_if_fail(): FALSE (and a critical message) when cond fails
-fn check(cond: bool, function: &CStr, expression: &CStr) -> bool {
+/// g_return_val_if_fail(): the warning when `cond` is false
+pub(crate) fn check(cond: bool, function: &CStr, expression: &CStr) -> bool {
     if !cond {
         glib::return_if_fail_warning(function, expression);
     }
