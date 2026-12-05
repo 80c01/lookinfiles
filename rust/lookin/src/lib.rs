@@ -64,6 +64,7 @@ pub mod core {
     pub mod ssh_relay;
     pub mod ssh_askpass;
     pub mod ssh_session;
+    pub mod sftp_client;
     pub mod sysstat_remote;
     pub mod run_time;
     pub mod sunburst_layout;

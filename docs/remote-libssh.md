@@ -23,7 +23,7 @@ the loopback relay over the link (terminals with the `-mconsole`
 | `core/ssh_relay_helper` | `--ssh-channel` helper process (stdio <-> framed relay socket)  |
 | `core/ssh_relay_main` | `-mconsole` entry point for Windows `lookinfiles-relay.exe`       |
 | `core/ssh_session`    | dispatch: link or `ssh` program (`ssh_exec_*`, `ssh_spawn`, argv) |
-| `core/sftp_client`    | `sftp_client_spawn()`: an `sftp` subsystem channel on the link    |
+| `core/sftp_client`    | `sftp_client_spawn()`: an `sftp` subsystem channel on the link (Rust) |
 | `explorer/remote_session` | opens / closes the link, its prompts (`on_link_ask()`)        |
 
 - **Switch**: `ssh_link_enabled()`: on by default on Windows, off on Linux;
