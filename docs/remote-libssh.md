@@ -19,7 +19,7 @@ the loopback relay over the link (terminals with the `-mconsole`
 | `core/ssh_trace`      | debug log to the file named by `LOOKINFILES_SSH_LOG`              |
 | `core/ssh_link_exec`  | `ssh_link_exec()`: a command's stdout, stderr, status             |
 | `core/ssh_process`    | `SshProcess`: a streamed command, `GSubprocess` or channel        |
-| `core/ssh_relay`      | loopback TCP relay server + single-use ticket registry            |
+| `core/ssh_relay`      | loopback TCP relay server + single-use ticket registry (Rust)     |
 | `core/ssh_relay_helper` | `--ssh-channel` helper process (stdio <-> framed relay socket)  |
 | `core/ssh_relay_main` | `-mconsole` entry point for Windows `lookinfiles-relay.exe`       |
 | `core/ssh_session`    | dispatch: link or `ssh` program (`ssh_exec_*`, `ssh_spawn`, argv) |
@@ -292,7 +292,9 @@ Settled here so that every step is written the same way.
 
 - **Module.** `core/ssh_relay` + `core/ssh_relay_helper` (layer 1, sharing
   `core/ssh_relay.h` to stay under the 1 200-line limit): the server in the
-  instance and the helper. Rules:
+  instance, in Rust (`rust/lookin/src/core/ssh_relay.rs`: tickets, command
+  lines, the relay thread; `ssh_relay_conn.rs`: one connection), and the
+  helper, in C. Rules:
   `ssh_relay:ssh_target,ssh_link,ssh_channel,ssh_trace,app_paths,i18n`,
   `ssh_relay_helper:ssh_relay,app_paths`;
   `ssh_session` includes `ssh_relay` (for the argv), never the opposite.
