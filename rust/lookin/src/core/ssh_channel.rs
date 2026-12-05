@@ -6,8 +6,8 @@ use crate::gettext::tr;
 use crate::glib::{self, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr};
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex, Once};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Condvar, Mutex};
 
 const WRITE_CHUNK_MAX: u32 = 32768; // max bytes per ssh_channel_write() call
 
@@ -111,13 +111,7 @@ extern "C" {
     fn g_task_return_pointer(task: *mut c_void, result: *mut c_void, destroy: Notify);
     fn g_task_propagate_int(task: *mut c_void, error: *mut *mut GError) -> isize;
     fn g_task_propagate_boolean(task: *mut c_void, error: *mut *mut GError) -> Gboolean;
-    fn g_type_register_static_simple(parent: usize, name: *const c_char, class_size: c_uint, class_init: unsafe extern "C" fn(*mut c_void, *mut c_void), instance_size: c_uint, instance_init: Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>, flags: c_int) -> usize;
-    fn g_type_query(gtype: usize, query: *mut TypeQuery);
-    fn g_type_class_peek_parent(klass: *mut c_void) -> *mut c_void;
     fn g_type_check_instance_is_a(instance: *mut c_void, iface_type: usize) -> Gboolean;
-    fn g_input_stream_get_type() -> usize;
-    fn g_output_stream_get_type() -> usize;
-    fn g_io_stream_get_type() -> usize;
     // libssh
     fn ssh_channel_get_session(channel: *mut c_void) -> *mut c_void;
     fn ssh_get_error(error: *mut c_void) -> *const c_char;
@@ -142,14 +136,6 @@ extern "C" {
     fn ssh_channel_request_exec(channel: *mut c_void, cmd: *const c_char) -> c_int;
     fn ssh_channel_request_subsystem(channel: *mut c_void, subsystem: *const c_char) -> c_int;
     fn ssh_channel_request_shell(channel: *mut c_void) -> c_int;
-}
-
-#[repr(C)]
-struct TypeQuery {
-    gtype: usize,
-    type_name: *const c_char,
-    class_size: c_uint,
-    instance_size: c_uint,
 }
 
 // ---------------------------------------------------------------------------

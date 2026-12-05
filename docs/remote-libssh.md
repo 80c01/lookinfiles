@@ -37,7 +37,7 @@ the loopback relay over the link (terminals with the `-mconsole`
 - **Size**: `ssh_link.c` (≈1 190 lines) is at the 1 200-line limit of
   `AGENTS.md`, and so is the channel, now in Rust
   (`rust/lookin/src/core/ssh_channel.rs` and `ssh_channel_types.rs`, its
-  GObject types; built with the `have_libssh` cfg). Put new code in new
+  GObject types, glib-rs subclasses; built with the `have_libssh` cfg). Put new code in new
   modules (`ssh_relay`...); if a change to them is needed, split them first,
   in a commit of its own that changes no behaviour.
 
