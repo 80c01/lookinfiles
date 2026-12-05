@@ -56,6 +56,7 @@ pub mod core {
     pub mod path_globs;
     pub mod path_kind;
     pub mod proc_query;
+    pub mod profile;
     pub mod remote_disks;
     pub mod settings_store;
     pub mod sftp_client;

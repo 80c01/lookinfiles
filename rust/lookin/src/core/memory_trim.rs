@@ -1,9 +1,10 @@
 //! Give the memory malloc keeps free back to the system
 //! (src/core/memory_trim.h). glibc only; elsewhere the calls do nothing.
 
+use super::profile::{self, profile_memory, profile_start};
 use crate::mainloop;
 use std::cell::Cell;
-use std::ffi::{c_char, c_uint};
+use std::ffi::c_uint;
 
 /// MEMORY_TRIM_DELAY_MS
 const DELAY_MS: c_uint = 2000;
@@ -18,11 +19,6 @@ thread_local! {
 /// Trims done so far: read by the test thread, written on the main one
 static DONE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-extern "C" {
-    fn profile_start() -> i64;
-    fn profile_done(start_us: i64, format: *const c_char, ...);
-    fn profile_memory(rss_kb: *mut i64, peak_kb: *mut i64) -> crate::glib::Gboolean;
-}
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn trim() {
@@ -47,7 +43,7 @@ fn trim_thread() {
         trim();
         if start != 0 {
             profile_memory(&mut after, &mut peak);
-            profile_done(start, c"malloc_trim: %lld MB given back (%lld MB resident)".as_ptr(), (before - after) / 1024, after / 1024);
+            profile::done(start, || format!("malloc_trim: {} MB given back ({} MB resident)", (before - after) / 1024, after / 1024).into_bytes());
         }
     }
 }
