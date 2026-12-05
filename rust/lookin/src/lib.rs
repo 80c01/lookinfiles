@@ -47,6 +47,7 @@ pub mod core {
     pub mod date_bins;
     pub mod diagnostics;
     pub mod disk_remote;
+    pub mod disk_scan;
     pub mod disk_volumes;
     pub mod folder_complete;
     pub mod i18n;
