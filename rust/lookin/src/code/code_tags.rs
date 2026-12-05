@@ -548,6 +548,22 @@ unsafe fn run_ctags(program: &CStr, paths: &[*mut c_void], stats: *mut GHashTabl
     Some(result)
 }
 
+/// st_mtime of g_stat(): whole seconds since the epoch
+#[cfg(unix)]
+fn mtime_seconds(meta: &std::fs::Metadata) -> i64 {
+    std::os::unix::fs::MetadataExt::mtime(meta)
+}
+
+/// st_mtime of g_stat(): whole seconds since the epoch
+#[cfg(not(unix))]
+fn mtime_seconds(meta: &std::fs::Metadata) -> i64 {
+    match meta.modified().map(|t| t.duration_since(std::time::UNIX_EPOCH)) {
+        Ok(Ok(d)) => d.as_secs() as i64,
+        Ok(Err(e)) => -(e.duration().as_secs_f64().ceil() as i64),
+        Err(_) => 0,
+    }
+}
+
 /// # Safety
 /// `index` is NULL or an index, `files` NULL or an array of C strings,
 /// `cancellable` NULL or a GCancellable.
@@ -570,7 +586,7 @@ pub unsafe extern "C" fn code_tags_index_update(index: *mut CodeTagsIndex, files
             continue;
         }
         let v = glib::g_malloc0(2 * std::mem::size_of::<i64>()).cast::<i64>();
-        *v = std::os::unix::fs::MetadataExt::mtime(&meta);
+        *v = mtime_seconds(&meta);
         *v.add(1) = meta.len() as i64;
         glib::g_hash_table_insert(wanted, p, v.cast());
     }

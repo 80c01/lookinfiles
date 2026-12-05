@@ -74,6 +74,7 @@ pub unsafe extern "C" fn file_save_text(path: *const c_char, text: *const c_char
     let target = resolve_links(p);
     let target_bytes = glib::path_bytes(&target).into_owned();
     let t = CString::new(target_bytes.clone()).unwrap_or_default();
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut mode: c_int = 0o666;
     if let Ok(m) = std::fs::metadata(&target) {
         if g_access(t.as_ptr(), W_OK) != 0 {
