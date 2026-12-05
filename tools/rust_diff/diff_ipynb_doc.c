@@ -136,7 +136,7 @@ static const gchar* pick(const gchar* const* items, gint n) { return items[g_ran
 
 static const gchar* const TEXTS[] = { "print(1)\n", "x = 2", "", "\n", "# Title\n\nbody", "été ☃\n", "a\\b \"q\"",
                                       "tab\there\r\n", "\\u0001ctl", "line1\nline2\nline3\nline4\nline5\n", "\x1b[31mred\x1b[0m\n",
-                                      "![p](attachment:img.png)", "attachment:a%20b.png", "  \n \n" };
+                                      "![p](attachment:img.png)", "attachment:a%20b.png", "  \n \n", "\\u000b\\u000c\n", "\\u000b" };
 
 static void json_str(GString* s, const gchar* text) {
     g_string_append_c(s, '"');
@@ -185,7 +185,7 @@ static void random_data(GString* s) {
     static const gchar* const HTML[] = { "<table><tr><td>1</td></tr></table>", "<script>x()</script>", "<b>bold</b>",
                                          "<iframe src=x></iframe>", "<div>" };
     static const gchar* const LATEX[] = { "$$x^2$$", " $a$ ", "\\[y\\]", "\\(z\\)", "\\begin{equation}e\\end{equation}",
-                                          "\\begin{tabular}x", "$", "\\begin{align*}a&=b\\end{align*}\n", "plain" };
+                                          "\\begin{tabular}x", "$", "\\begin{align*}a&=b\\end{align*}\n", "plain", "\\u000b$a$\\u000b", "\\u000c$b$ " };
     g_string_append_c(s, '{');
     gint n = g_rand_int_range(rnd, 0, 5);
     for (gint i = 0; i < n; i++) {

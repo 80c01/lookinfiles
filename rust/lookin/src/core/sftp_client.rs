@@ -322,8 +322,9 @@ pub(crate) unsafe fn lose(c: Client, err: *mut GError) {
     client_unref(c);
 }
 
+/// g_ascii_isspace() (g_strstrip()): not \v
 fn ascii_space(b: u8) -> bool {
-    matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+    glib::is_space(b)
 }
 
 /// The error when the server stops answering: what ssh said, if anything

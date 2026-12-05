@@ -139,7 +139,7 @@ static void add_numbers(GString* s, gint n) {
 
 /* A byte or two inserted, cut or changed here and there */
 static void damage(GString* s) {
-    static const gchar CH[] = " \t:()/\\|-+.0123456789aZ\r\n\xff\xc3";
+    static const gchar CH[] = " \t:()/\\|-+.0123456789aZ\r\n\xff\xc3\v\f";
     gint n = pick(100) < 70 ? 0 : pick(5);
     for (gint i = 0; i < n && s->len > 0; i++) {
         gsize at = (gsize)pick((gint)s->len);
@@ -227,7 +227,7 @@ static gchar* make_loadavg(void) {
     return g_string_free(s, FALSE);
 }
 
-static const gchar* const IFACES[] = { "lo", "eth0", "wlan0", "docker0", "a|b", "", "  eth1", "veth 2", "en:p" };
+static const gchar* const IFACES[] = { "lo", "\veth2\v", "\feth3", "eth0", "wlan0", "docker0", "a|b", "", "  eth1", "veth 2", "en:p" };
 
 static gchar* make_netdev(void) {
     GString* s = g_string_new("Inter-|   Receive                |  Transmit\n face |bytes    packets errs drop|bytes\n");

@@ -137,6 +137,10 @@ old C.
   no option and with all of them.
 - Do not export a long `TMPDIR` during `make check`: the control socket path
   of `test_ssh_session` must stay under 100 characters.
+- `g_strstrip()` and `g_ascii_isspace()` take space, \t, \n, \f and \r, not
+  \v (unlike `isspace()`): use `glib::is_space()` / `glib::strip()`, and put
+  \v and \f in the test inputs (ssh_session, sftp_client, sysstat and
+  ipynb_doc had \v, fixed on 2026-12-05).
 - New `rustc` versions add lints (1.93: `dangerous_implicit_autorefs`): bind
   `let r = &*ptr;` instead of `(*ptr).field.method()`.
 

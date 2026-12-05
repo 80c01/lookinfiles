@@ -564,8 +564,9 @@ unsafe fn output_image(data: Option<&Node>) -> Option<IpynbOutput> {
     Some(o)
 }
 
+/// g_ascii_isspace() (and g_strstrip()): not \v
 fn is_space(c: u8) -> bool {
-    matches!(c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
+    glib::is_space(c)
 }
 
 /// The formula of a text/latex output: math in $...$, $$...$$, \[...\],
@@ -1195,5 +1196,8 @@ mod tests {
         assert_eq!(latex_formula(b"\\begin{align}a\\end{align}"), Some(b"\\begin{align}a\\end{align}".to_vec()));
         assert_eq!(latex_formula(b"\\begin{tabular}"), None);
         assert_eq!(latex_formula(b"$"), None);
+        // g_strstrip() keeps \v (not ASCII space for GLib), strips \f
+        assert_eq!(latex_formula(b"\x0b$a$\x0b"), None);
+        assert_eq!(latex_formula(b"\x0c$a$ "), Some(b"a".to_vec()));
     }
 }

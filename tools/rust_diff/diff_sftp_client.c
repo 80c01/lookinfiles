@@ -811,7 +811,7 @@ int main(int argc, char** argv) {
     for (int side = 0; side < 2; side++) roots[side] = g_build_filename(tmp, side == 0 ? "c" : "rust", NULL);
     /* sftp_client_spawn(): a fake ssh that fails, saying why or not */
     gchar* says = g_build_filename(tmp, "fake-ssh-says", NULL);
-    g_file_set_contents(says, "#!/bin/sh\necho '  ssh: connect to host sftp-host: refused  ' >&2\nsleep 0.3\nexit 255\n", -1, NULL);
+    g_file_set_contents(says, "#!/bin/sh\nprintf '\\v  ssh: connect to host sftp-host: refused \\f\\v\\n' >&2\nsleep 0.3\nexit 255\n", -1, NULL);
     g_chmod(says, 0700);
     gchar* quiet = g_build_filename(tmp, "fake-ssh-quiet", NULL);
     g_file_set_contents(quiet, "#!/bin/sh\nexit 255\n", -1, NULL);

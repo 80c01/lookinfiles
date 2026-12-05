@@ -105,7 +105,7 @@ static const gchar* FAKE_SSH =
     "  esac\n"
     "  shift\n"
     "done\n"
-    "case \"$dest\" in *fail) echo '  Permission denied (publickey).  ' >&2; exit 255;; esac\n"
+    "case \"$dest\" in *fail) printf '\\v  Permission denied (publickey).\\f \\v\\n' >&2; exit 255;; esac\n"
     "case \"$dest\" in *quiet) exit 255;; esac\n"
     "if [ $master = 1 ]; then\n"
     "  trap 'rm -f \"$sock\"; exit 0' TERM\n"

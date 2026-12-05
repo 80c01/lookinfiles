@@ -145,8 +145,9 @@ unsafe fn lines(text: *const c_char) -> Vec<CString> {
     CStr::from_ptr(text).to_bytes().split(|&b| b == b'\n').map(|l| CString::new(l).unwrap_or_default()).collect()
 }
 
+/// g_ascii_isspace() (g_strstrip()): not \v
 fn ascii_space(c: u8) -> bool {
-    matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+    glib::is_space(c)
 }
 
 // ---------------------------------------------------------------------------

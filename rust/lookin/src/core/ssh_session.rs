@@ -538,8 +538,9 @@ unsafe fn bytes_slice<'a>(b: *mut c_void) -> &'a [u8] {
     }
 }
 
+/// g_ascii_isspace() (g_strstrip()): not \v
 fn ascii_space(b: u8) -> bool {
-    matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+    glib::is_space(b)
 }
 
 /// What a process that failed wrote on its standard error, else a sentence
