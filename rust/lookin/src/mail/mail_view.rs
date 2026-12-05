@@ -17,33 +17,33 @@ const MAX_BODY_CHARS: usize = 256 * 1024;
 const STYLE_DIM: c_int = 2;
 const DOC_HTML: c_int = 1;
 
-/// MailPart (src/mail/mail_message.h)
+/// MailPart (src/mail/mail_message.h, still C; shared with mail_msg)
 #[repr(C)]
-struct MailPart {
-    content_type: *mut c_char,
-    charset: *mut c_char,
-    filename: *mut c_char,
-    content_id: *mut c_char,
-    attachment: Gboolean,
-    size: usize,
-    data: *mut c_void,
-    children: *mut GPtrArray,
-    message: *mut MailMessage,
+pub struct MailPart {
+    pub content_type: *mut c_char,
+    pub charset: *mut c_char,
+    pub filename: *mut c_char,
+    pub content_id: *mut c_char,
+    pub attachment: Gboolean,
+    pub size: usize,
+    pub data: *mut c_void,
+    pub children: *mut GPtrArray,
+    pub message: *mut MailMessage,
 }
 
 /// MailMessage (src/mail/mail_message.h)
 #[repr(C)]
-struct MailMessage {
-    from: *mut c_char,
-    to: *mut c_char,
-    cc: *mut c_char,
-    subject: *mut c_char,
-    date_raw: *mut c_char,
-    date: i64,
-    message_id: *mut c_char,
-    encrypted: Gboolean,
-    root: *mut MailPart,
-    headers: *mut GPtrArray,
+pub struct MailMessage {
+    pub from: *mut c_char,
+    pub to: *mut c_char,
+    pub cc: *mut c_char,
+    pub subject: *mut c_char,
+    pub date_raw: *mut c_char,
+    pub date: i64,
+    pub message_id: *mut c_char,
+    pub encrypted: Gboolean,
+    pub root: *mut MailPart,
+    pub headers: *mut GPtrArray,
 }
 
 extern "C" {
