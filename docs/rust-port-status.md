@@ -12,20 +12,20 @@ end with every module you port, in the commit of the port.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 179 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
+- 180 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
   being part of `canvas_doc`, `dunnet_world.rs` and `dunnet_consoles.rs` of
   `dunnet`, `preview_formats_docs.rs` of `preview_formats`,
   `archive_listing_libarchive.rs` of `archive_listing`,
   `lsp_protocol_parse.rs` of `lsp_protocol`, `ssh_channel_types.rs` of
   `ssh_channel`, `ssh_link_auth.rs` and `ssh_link_open.rs` of `ssh_link`,
   `ssh_relay_conn.rs` of `ssh_relay`, `sftp_client_files.rs` of
-  `sftp_client`, `sysstat_host_windows.rs` of `sysstat_host`), 84,753 lines
-  of Rust; 301 C modules are left (140,489 lines).
+  `sftp_client`, `sysstat_host_windows.rs` of `sysstat_host`), 84,884 lines
+  of Rust; 300 C modules are left (140,417 lines).
 
 ### Stages
 
 1. **Stage 1, in progress**: the modules with a unit test (`tests/test_<module>.c`)
-   that use no GTK, GDK or `AppData`. 5 are left (926 lines): ssh_watch, i18n,
+   that use no GTK, GDK or `AppData`. 4 are left (854 lines): ssh_watch,
    file_type_icons, office97, profile, listed below.
 2. Stage 2: the modules without a unit test and without widgets.
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
@@ -159,7 +159,6 @@ only waiting for the hand-written Win32 FFI of sysstat_host):
 | Module | Why |
 |---|---|
 | ssh_watch | a custom `GSource` (g_source_new) and Windows `WSAPoll` (hand-written FFI) |
-| i18n | locale set-up (`libc`), `LOCALEDIR` from the Makefile, MinGW's libintl_* names |
 | file_type_icons | its table is generated in C by tools/gen_file_icons.py: the generator must write a Rust table too |
 | office97 | glue over eight modules still in C (readers, mail, slides, preview_doc): bindings in capi.rs, real Office 97 files for the test |
 | profile | exports C-variadic functions (not stable Rust, still in 1.85): needs the owner's go-ahead for static inline wrappers in profile.h |
@@ -254,7 +253,8 @@ test are the iterations and the seed.
 | sysstat | dcbbc5d8 | × 3 seeds: 500, 1,000 and 1,000 rounds, the same random inputs to both sides: /proc texts of each kind in their shapes, then numbers huge (past 2⁶⁴), negative, signed, hexadecimal, empty or words, fields missing or extra, blanks, tabs, CR and VT, bytes inserted, cut or changed, lines shuffled; `cpu` lines missing, repeated, out of order; meminfo keys near the real ones; load averages inf, nan, hexadecimal floats; interfaces with spaces, `|`, lo; loop and ram disks, a keep function counting its calls; mounts with octal escapes (\040, \134, \000 cutting a name, \477 not an escape), snaps, the same device or mount point twice; process names with spaces, parentheses, bytes not UTF-8; NULL texts and outputs; then a fake /proc (files missing, empty, a folder for a file; process folders with names not all digits, a file for a folder, well formed processes whose CPU ticks grow) read by sysstat_available(), sysstat_read_procs() and sysstat_sample() with each flag set, and the rates between two readings (times going forward or back, a NULL previous sample, backwards); once per run the real /proc (owners, users and names of the processes both saw, the whole disks of /sys/block, the mounts and their total sizes), sysstat_mount_fill() on NULL, missing and a real folder, the page size: 2,500 rounds, 10,006 comparisons, 0 differences (every field of every result, the doubles at 17 digits); mutations of the Rust caught: the "cpu" line not first (784), the idle time not capped (130), SReclaimable not counted (548), lo kept (334), an escape from 4 (364), a name not cut at \000 (91), the first `)` of a process line (430), the processes' share of one CPU (14, after processes kept between readings), the disk busy share not capped (38), rss from field 23 (851), 6 network fields skipped (739), a disk with slaves kept (1, the real /sys/block), MemAvailable's estimate not capped (565); not caught: the real mounts of size 0 kept (no such mount on a device here); translations: none in both | none |
 | sysstat_host | dceb6ccd | × 3 seeds: 3,000 rounds each, the Linux side: g_file_get_contents() and g_get_os_info() wrapped (`-Wl,--wrap`) so that both sides read the same made-up /proc/stat, meminfo, loadavg, uptime, net/dev, diskstats and sys/kernel/osrelease (missing, empty, right shapes, damaged numbers; releases with blanks, \v, \f, CR) and OS names (NULL, empty, with a newline); compared: available, has_load, has_proc_state, cpu (all and ncpu), mem, load, os, a sample's shape and the files read: 0 differences. Mutations 6 of 7 caught; not caught: has_load without available() (sysstat_available() tests the real /proc/stat, always there). The Windows side (sysstat_host_windows.rs, hand-written Win32 structures with x64 size checks) is compile-checked only (`tools/rust_msrv_check.sh`, x86_64-pc-windows-gnu): no Windows to run it here |
 | disk_remote | 247bd0ff | × 3 seeds: 5,000 rounds each, the same 0 to 39 random find records to both sides: types f, d, l, p, s, b, c and others, numbers small, huge (past 2⁶⁴), negative, signed, with leading blanks, fractions (in the date and elsewhere), words, empty; tabs and dots as separators; paths ".", nested, with spaces, UTF-8, trailing or double slashes, empty; damaged records, NULL record, NULL rel, NULL listing; compared: each answer, the rel offset, the root and every folder's entries (all GStatBuf fields, the unset ones too) and the command with and without -xdev: 0 differences. Mutations 7 of 8 caught; not caught: g_hash_table_insert() for replace() (equal names: only the key's pointer differs, equivalent). Windows: GStatBuf is struct _stat64 (the libc crate's stat, size checked), compile-checked only |
-| ui_probe | — | × 3 seeds: 400 rounds each, each round in a child process (the probe is installed once per process), both sides installed in it on files of their own so that one SIGUSR2 reaches both: the first install by path, NULL, "", LOOKIN_UI_PROBE set, empty or unset, then a second install (ignored once one took); 1 to 8 steps of 0 to 3 signals, busy idle work at default and default-idle priority, the main loop not run, run 0 to 2 times, or until quiet; both files compared after each step: 0 differences. Mutations 6 of 6 caught |
+| ui_probe | 83967960 | × 3 seeds: 400 rounds each, each round in a child process (the probe is installed once per process), both sides installed in it on files of their own so that one SIGUSR2 reaches both: the first install by path, NULL, "", LOOKIN_UI_PROBE set, empty or unset, then a second install (ignored once one took); 1 to 8 steps of 0 to 3 signals, busy idle work at default and default-idle priority, the main loop not run, run 0 to 2 times, or until quiet; both files compared after each step: 0 differences. Mutations 6 of 6 caught |
+| i18n | — | × 3 seeds: 3,000 rounds each. i18n_locale_dir(): a random tree whose build/locale, share/locale and ../share/locale are each a folder, a file, a link to a folder, a dangling link or missing; exe_dir that tree, with a trailing slash, relative to the current folder, missing, "" or NULL; LOOKINFILES_LOCALEDIR set, empty, relative or unset; fallback a path, "" or NULL. i18n_init(): the same kinds of tree made next to the test program (found by /proc/self/exe), LANG, LC_ALL and LANGUAGE set, empty or unset, argv0 NULL, a name, the path or a missing path; compared by what it set (locale, gettext folder, codeset, domain, a translation), the gettext state reset between the sides: 0 differences. Mutations 8 of 8 caught. LOCALEDIR comes from the Makefile (LOOKIN_LOCALEDIR, read by option_env!); a PREFIX change rebuilds the Rust with it (checked). Windows (GetModuleFileNameW, MinGW's libintl_* names): compile-checked only |
 | ssh_session | `sh tools/rust_difftest.sh src/core/ssh_session.c <port>~1 tools/rust_diff/diff_ssh_session.c 300 1` |
 | sftp_client | `sh tools/rust_difftest.sh src/core/sftp_client.c <port>~1 tools/rust_diff/diff_sftp_client.c 300 1` |
 | explorer_row | `EXTRA_CFLAGS="-Dexplorer_row_get_type=c_explorer_row_get_type -Dg_intern_static_string=diff_c_intern" sh tools/rust_difftest.sh src/explorer/explorer_row.c <port>~1 tools/rust_diff/diff_explorer_row.c 2000 1` (the old type is registered as "CExplorerRow") |
@@ -262,6 +262,7 @@ test are the iterations and the seed.
 | sysstat_host | `EXTRA_LDFLAGS="-Wl,--wrap=g_file_get_contents,--wrap=g_get_os_info" sh tools/rust_difftest.sh src/core/sysstat_host.c <port>~1 tools/rust_diff/diff_sysstat_host.c 3000 1` |
 | disk_remote | `sh tools/rust_difftest.sh src/core/disk_remote.c <port>~1 tools/rust_diff/diff_disk_remote.c 5000 1` |
 | ui_probe | `sh tools/rust_difftest.sh src/core/ui_probe.c <port>~1 tools/rust_diff/diff_ui_probe.c 400 1` |
+| i18n | `sh tools/rust_difftest.sh src/core/i18n.c <port>~1 tools/rust_diff/diff_i18n.c 3000 1` |
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
 | yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |

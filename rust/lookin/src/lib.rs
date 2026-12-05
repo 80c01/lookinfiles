@@ -49,6 +49,7 @@ pub mod core {
     pub mod disk_remote;
     pub mod disk_volumes;
     pub mod folder_complete;
+    pub mod i18n;
     pub mod line_diff;
     pub mod memory_trim;
     pub mod module_path;

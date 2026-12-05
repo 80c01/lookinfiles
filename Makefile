@@ -253,10 +253,10 @@ $(C_LIB): $(OBJS) $(OBJS_STAMP)
 
 $(RUST_LIB): $(RUST_SRCS) $(FLAGS_STAMP) | $(BUILD_DIR)
 	@[ "$(HAVE_CARGO)" = yes ] || { echo "Rust 1.83 or later is required: sudo apt install cargo, or https://rustup.rs"; exit 1; }
-	+LOOKIN_HAVE="$(LOOKIN_HAVE)" $(CARGO) build $(CARGO_FLAGS) -p lookin
+	+LOOKIN_HAVE="$(LOOKIN_HAVE)" LOOKIN_LOCALEDIR="$(LOCALEDIR)" $(CARGO) build $(CARGO_FLAGS) -p lookin
 
 $(TARGET): $(C_LIB) $(RUST_LIB) $(RUST_SRCS) $(FLAGS_STAMP)
-	+LOOKIN_HAVE="$(LOOKIN_HAVE)" LOOKIN_C_LIB_DIR=$(abspath $(BUILD_DIR)) LOOKIN_LINK="$(LDFLAGS) $(WINDOWS_SUBSYSTEM) $(LIBS)" $(CARGO) build $(CARGO_FLAGS) -p lookinfiles
+	+LOOKIN_HAVE="$(LOOKIN_HAVE)" LOOKIN_LOCALEDIR="$(LOCALEDIR)" LOOKIN_C_LIB_DIR=$(abspath $(BUILD_DIR)) LOOKIN_LINK="$(LDFLAGS) $(WINDOWS_SUBSYSTEM) $(LIBS)" $(CARGO) build $(CARGO_FLAGS) -p lookinfiles
 	cp $(RUST_BIN) $@
 	@echo "Build succeeded!"
 	@ls -lh $(TARGET)
@@ -658,7 +658,7 @@ $(BUILD_DIR)/tests/%: tests/%.c $$(filter-out $$(RUST_OBJS),$$(TEST_DEPS_$$*)) $
 test: $(TEST_BINS)
 	@for t in $(TEST_BINS); do echo "== $$t"; $$t || exit 1; done
 	@echo "== Rust unit tests (rust/lookin)"
-	+@LOOKIN_HAVE="$(LOOKIN_HAVE)" $(CARGO) test $(CARGO_FLAGS) -p lookin -q
+	+@LOOKIN_HAVE="$(LOOKIN_HAVE)" LOOKIN_LOCALEDIR="$(LOCALEDIR)" $(CARGO) test $(CARGO_FLAGS) -p lookin -q
 	@echo "All tests passed."
 
 # Full validation for agents: zero-warning build, unit tests, module layering

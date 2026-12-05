@@ -78,6 +78,7 @@ fn build_options() {
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=LOOKIN_LOCALEDIR"); // i18n.rs: option_env!
     println!("cargo:rustc-link-lib=glib-2.0");
     println!("cargo:rustc-link-lib=gobject-2.0");
     println!("cargo:rustc-link-lib=gio-2.0");
