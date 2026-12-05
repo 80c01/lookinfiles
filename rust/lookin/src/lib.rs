@@ -73,6 +73,7 @@ pub mod core {
     pub mod sunburst_layout;
     pub mod text_encoding;
     pub mod treemap_layout;
+    pub mod ui_probe;
     pub mod vfs;
     pub mod wsl_distros;
     pub mod xml_text;
