@@ -279,44 +279,9 @@ pub mod json_value {
     }
 }
 
-/// src/office/ole_props.h
+/// src/office/ole_props.h: ported (office/ole_props.rs)
 pub mod ole_props {
-    use super::preview_doc::PreviewDoc;
-    /// OleReader of office/ole_reader.rs (opaque here)
-    type OleReader = std::ffi::c_void;
-    use std::ffi::{c_char, c_int};
-
-    /// OleProperties
-    #[repr(C)]
-    pub struct OleProperties {
-        pub title: *mut c_char,
-        pub subject: *mut c_char,
-        pub author: *mut c_char,
-        pub keywords: *mut c_char,
-        pub comments: *mut c_char,
-        pub last_author: *mut c_char,
-        pub revision: *mut c_char,
-        pub app_name: *mut c_char,
-        pub category: *mut c_char,
-        pub manager: *mut c_char,
-        pub company: *mut c_char,
-        pub created: i64,
-        pub modified: i64,
-        pub pages: c_int,
-        pub words: c_int,
-        pub chars: c_int,
-        pub slides: c_int,
-        pub notes: c_int,
-        pub password: crate::glib::Gboolean,
-    }
-
-    extern "C" {
-        pub fn ole_properties_read(ole: *mut OleReader) -> *mut OleProperties;
-        pub fn ole_properties_free(props: *mut OleProperties);
-        pub fn ole_properties_new() -> *mut OleProperties;
-        pub fn ole_properties_card(doc: *mut PreviewDoc, props: *const OleProperties);
-        pub fn ole_properties_subtitle(props: *const OleProperties, kind: *const c_char) -> *mut c_char;
-    }
+    pub use crate::office::ole_props::*;
 }
 
 /// src/mail/mail_msg.h, mail_view.h and mail_message.h
