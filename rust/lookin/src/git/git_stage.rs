@@ -89,6 +89,7 @@ extern "C" {
     fn vfs_is_remote(path: *const c_char) -> Gboolean;
     fn vfs_exec(path: *const c_char, command: *const c_char, input: *mut c_void, cancel: *mut c_void, status: *mut c_int, out: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
+    fn git_lib_ready();
     fn git_lib_open(root: *const c_char) -> *mut Repo;
     fn git_lib_short_id(obj: *const Object) -> *mut c_char;
     fn git_error_last() -> *const GitError;
@@ -401,6 +402,7 @@ pub unsafe extern "C" fn git_discard_paths(root: *const c_char, paths: *const *c
 pub unsafe extern "C" fn git_stage_clean_message(text: *const c_char) -> *mut c_char {
     let mut buf = GitBuf { ptr: null_mut(), reserved: 0, size: 0 };
     let text = if text.is_null() { c"".as_ptr() } else { text };
+    git_lib_ready(); // it may be the first libgit2 call (it fails before the set-up)
     if git_message_prettify(&mut buf, text, 1, b'#' as c_char) != 0 {
         return glib::strdup(b"");
     }
