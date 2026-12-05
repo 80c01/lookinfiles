@@ -12,7 +12,7 @@ end with every module you port, in the commit of the port.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 194 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
+- 195 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
   being part of `canvas_doc`, `dunnet_world.rs` and `dunnet_consoles.rs` of
   `dunnet`, `preview_formats_docs.rs` of `preview_formats`,
   `archive_listing_libarchive.rs` of `archive_listing`,
@@ -21,8 +21,8 @@ end with every module you port, in the commit of the port.
   `ssh_relay_conn.rs` of `ssh_relay`, `sftp_client_files.rs` of
   `sftp_client`, `sysstat_host_windows.rs` of `sysstat_host`,
   `ssh_watch_windows.rs` of `ssh_watch`, `file_type_icons_table.rs` (generated)
-  of `file_type_icons`), 94,340 lines of Rust; 286 C modules are left
-  (134,250 lines).
+  of `file_type_icons`), 94,647 lines of Rust; 285 C modules are left
+  (134,014 lines).
 
 ### Stages
 
@@ -32,8 +32,8 @@ end with every module you port, in the commit of the port.
    use no GTK, GDK or `AppData`.
 2. **Stage 2, in progress**: the modules without a unit test and without
    widgets (no GTK, GDK, gdk-pixbuf, Pango, Cairo or `AppData` in their
-   includes, followed through the headers), listed below. 31 are left
-   (13,853 lines).
+   includes, followed through the headers), listed below. 30 are left
+   (13,617 lines).
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04: pinned by `rust/Cargo.lock`, not
    in git, in the `make dist` archive for offline package builds:
@@ -183,7 +183,6 @@ check: it must cover every branch the module has.
 
 | Module | Lines | Group |
 |---|---|---|
-| mail_dir | 236 | formats |
 | ole_props | 277 | formats |
 | mail_msg | 292 | formats |
 | pptx_build | 405 | formats |
@@ -320,7 +319,8 @@ test are the iterations and the seed.
 | file_types | 12dbb3a1 | × 3 seeds: 50,000 rounds each: names with every extension the module knows (random case, dots before, in folders), manual page sections, rotated logs, the special names bare and in a folder, dot-files, trailing dots, "", NULL; contents: every magic number (at its offset, whole, cut, one byte short, with random tails), ZIP heads naming office and e-book parts, text heads of every format the module knows after blanks and a byte order mark, UTF-16 with and without a mark, text with NUL bytes around an SVG head, invalid and cut UTF-8, control characters, random bytes, empty and NULL; every function compared (the extension as a position in the name, labels and family names as strings, every kind from -3 to past the last), file_kind_of_path() on written files, a folder, a missing path and NULL: 0 differences (every kind detected; Jupyter the rarest, 9 times a seed). Mutations 9 of 9 caught. bench-scan and bench-preview within budget |
 | git_utils | 1d00bdd8 | × 3 seeds: 150 rounds each: a repository per round from a shell script of random steps (commits adding, changing, deleting, copying and moving files, moves of every shape git prints, binary files, long and UTF-8 names, big changes, messages with blank lines, trailing spaces, invalid bytes or none, a merge, branches, a tag), a clone with an upstream ahead and behind, a detached HEAD, a merge conflict, staged, modified, deleted, removed-from-index, untracked and ignored files, a worktree, a nested repository; compared: root, relative path, git folder, branch and HEAD blob of random paths (missing, relative, ".git" inside, doubled separators, outside any repository), statuses, branch lists, ahead and behind, git_show_commit() of every commit and of odd revisions, file lists by kind with and without ignored files and stopped early, checkouts on two copies of the clone (local, remote and missing branches, a dirty tree) then the branch and statuses; random porcelain (every XY pair, renames, branch lines, cut short), path prefixes, relative dates at every step edge: 0 differences (renames about 290, binary 230, cut names 450, merges 150, conflicts 120, detached heads 170 a seed). Mutations 7 of 9 caught, 2 equivalent (a repository at /; libgit2 reads "/main" as "main") |
 | mail_box | 30e1e3e5 | × 3 seeds: 300 rounds each, random mailboxes: "From " separators with and without a digit, of 505 to 520 bytes, without a sender, with no blank line before; first header lines that looks_like() refuses (blanks, DEL, UTF-8, no colon); Date or none (the date of the From line), Content-Type multipart/mixed in any case or cut short, Content-Length right, wrong, negative, huge, padded or with letters, a last mboxcl message ending at the end of the file with a separator in its body; folded headers, headers without their blank line, a header block over 64 KiB; bodies with "From " lines after a blank line or not, ">From " and ">>From " lines (one at the very end), CRLF, NUL bytes, empty bodies; mailboxes cut at random; every 25 rounds one over MAIL_BOX_FULL_SCAN (head and tail scans, fillers) and one of more than 20,000 messages; compared: mail_box_looks_like() of the mailbox, of random prefixes and of NULL, the scan (complete, head_count, every entry), mail_box_message() of random indices (out of range too, shorter len, small max_part): from, to, cc, subject, date, every header, every part with a SHA-1 of its data: 0 differences (about 175 mailboxes, 10 partial scans, 840 messages a seed). Mutations 7 of 9 caught; not caught, equivalent: a body starting at offset 1 (impossible after a From line) and a tail entry at the offset of the last head entry (the head ends before 4 MiB, the tail starts after 12 MiB) |
-| mail_view | — | × 3 seeds: 3,000 rounds each, random messages parsed by mail_message_parse() (C, the same for both, sometimes with a tiny max_part): From, To, Cc, Subject (empty, blanks, markup characters, encoded words), Date readable, unreadable, out of range or missing; bodies: plain text (quoted and indented quoted lines, "-- " and "--" signatures, CRLF, invalid UTF-8, a line ending at the 256 KiB stop or one byte either side, past it), HTML alone (<body>, <BODY>, none, "<body" unclosed, </body> twice or missing, cid: references to image parts, to other parts and to missing ones, quoted with " and ', in url(), bare, over 1 MiB), alternatives, multipart/related with the parts its cid: references name, multipart/mixed with attachments (named, unnamed, text) and forwarded messages nested up to 5 deep, multipart/encrypted; a NULL subtitle, a plain one and one with markup characters; compared: the whole PreviewDoc (format, monospace, wrap, label width, text, spans); mail_view_format_date() of -1, 0, huge and edge times: 0 differences (about 960 HTML previews, 65 with data: images, 65 cut at 1 MiB, 90 stop notes, 390 forwarded messages a seed). Mutations 9 of 9 caught. Found on the way, in mail_message.c (still C, called the same by both): an empty part with a charset makes mail_to_utf8() call g_convert(NULL) (GLib criticals); to fix with the port of mail_message |
+| mail_view | f5c04d80 | × 3 seeds: 3,000 rounds each, random messages parsed by mail_message_parse() (C, the same for both, sometimes with a tiny max_part): From, To, Cc, Subject (empty, blanks, markup characters, encoded words), Date readable, unreadable, out of range or missing; bodies: plain text (quoted and indented quoted lines, "-- " and "--" signatures, CRLF, invalid UTF-8, a line ending at the 256 KiB stop or one byte either side, past it), HTML alone (<body>, <BODY>, none, "<body" unclosed, </body> twice or missing, cid: references to image parts, to other parts and to missing ones, quoted with " and ', in url(), bare, over 1 MiB), alternatives, multipart/related with the parts its cid: references name, multipart/mixed with attachments (named, unnamed, text) and forwarded messages nested up to 5 deep, multipart/encrypted; a NULL subtitle, a plain one and one with markup characters; compared: the whole PreviewDoc (format, monospace, wrap, label width, text, spans); mail_view_format_date() of -1, 0, huge and edge times: 0 differences (about 960 HTML previews, 65 with data: images, 65 cut at 1 MiB, 90 stop notes, 390 forwarded messages a seed). Mutations 9 of 9 caught. Found on the way, in mail_message.c (still C, called the same by both): an empty part with a charset makes mail_to_utf8() call g_convert(NULL) (GLib criticals); to fix with the port of mail_message |
+| mail_dir | — | × 3 seeds: 1,000 rounds each, a folder written each round: Maildir (cur/ and new/; names with ":2,", ";2," or "!2," flags in any order or none, starting with a time, 0, a number past 64 bits or a letter; a hidden file, a sub-folder, links to a file and dangling ones, unreadable files; Maildir++ ".Sub" folders and a ".file" that is not one), MH (numbered files and others, .mh_sequences with unseen ranges, open ranges, reversed ones, letters, CR, vertical tabs, other sequences, a dangling link instead), cur/ only, or nothing; messages with From, Subject, Date readable, unreadable or missing, CRLF headers, a NUL byte, a header block over 64 KiB, no headers, empty files; random or equal modification times; mail_dir_preview() three times a round with max_messages 0 to 30, cancelled after 0 to 9 checks (`--wrap=g_cancellable_is_cancelled`) or not, two names; compared: mail_dir_kind() and the whole PreviewDoc; NULL path: 0 differences (about 570 Maildir, 240 MH and 190 other folders a seed). Mutations 7 of 9 caught; not caught, equivalent: a Maildir++ folder named "." (g_dir_read_name() never gives it) and a CRLF blank line ending one byte after a LF one (impossible: its second byte is CR) |
 | ssh_session | `sh tools/rust_difftest.sh src/core/ssh_session.c <port>~1 tools/rust_diff/diff_ssh_session.c 300 1` |
 | sftp_client | `sh tools/rust_difftest.sh src/core/sftp_client.c <port>~1 tools/rust_diff/diff_sftp_client.c 300 1` |
 | explorer_row | `EXTRA_CFLAGS="-Dexplorer_row_get_type=c_explorer_row_get_type -Dg_intern_static_string=diff_c_intern" sh tools/rust_difftest.sh src/explorer/explorer_row.c <port>~1 tools/rust_diff/diff_explorer_row.c 2000 1` (the old type is registered as "CExplorerRow") |
@@ -343,6 +343,7 @@ test are the iterations and the seed.
 | git_utils | `sh tools/rust_difftest.sh src/git/git_utils.c <port>~1 tools/rust_diff/diff_git_utils.c 150 1 <work dir>` |
 | mail_box | `sh tools/rust_difftest.sh src/mail/mail_box.c <port>~1 tools/rust_diff/diff_mail_box.c 300 1` |
 | mail_view | `sh tools/rust_difftest.sh src/mail/mail_view.c <port>~1 tools/rust_diff/diff_mail_view.c 3000 1` |
+| mail_dir | `EXTRA_LDFLAGS=-Wl,--wrap=g_cancellable_is_cancelled sh tools/rust_difftest.sh src/mail/mail_dir.c <port>~1 tools/rust_diff/diff_mail_dir.c 1000 1 <work dir>` |
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
 | yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |
