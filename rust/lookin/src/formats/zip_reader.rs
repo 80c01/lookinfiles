@@ -79,13 +79,13 @@ pub struct ZipReader {
 /// ZipEntryInfo
 #[repr(C)]
 pub struct ZipEntryInfo {
-    name: *const c_char,
-    size: u64,
-    compressed_size: u64,
-    method: u16,
-    encrypted: Gboolean,
-    is_dir: Gboolean,
-    mtime: i64,
+    pub(crate) name: *const c_char,
+    pub(crate) size: u64,
+    pub(crate) compressed_size: u64,
+    pub(crate) method: u16,
+    pub(crate) encrypted: Gboolean,
+    pub(crate) is_dir: Gboolean,
+    pub(crate) mtime: i64,
 }
 
 fn u16_at(p: &[u8], i: usize) -> u16 {

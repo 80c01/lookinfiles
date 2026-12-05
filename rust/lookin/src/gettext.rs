@@ -63,3 +63,10 @@ pub fn ntr(msgid: &str, msgid_plural: &str, n: u64) -> CString {
 pub const fn nc(_context: &str, msgid: &'static std::ffi::CStr) -> &'static std::ffi::CStr {
     msgid
 }
+
+/// `N_("...")` of C: marks msgid for translation without translating it
+/// (`make pot` reads the keyword N_; write `N_(c"...")`)
+#[allow(non_snake_case)]
+pub const fn N_(msgid: &'static std::ffi::CStr) -> &'static std::ffi::CStr {
+    msgid
+}

@@ -2,6 +2,7 @@
 //! one builder per FileKind turns the start of a file (or the file) into a
 //! PreviewDoc; the hex dump of the files without one.
 
+use crate::formats::archive_listing::{archive_list, archive_listing_format_label, archive_listing_format_name, archive_listing_free, ArchiveEntry, ArchiveListing};
 use crate::capi::preview_doc::{self as pd, PreviewDoc, PreviewFold};
 use crate::formats::{card_view, csv, diff_view, hex_dump, json_view, log_view, toml_view, xml_view, yaml_view};
 use crate::gettext::{ntr, tr};
@@ -151,44 +152,10 @@ extern "C" {
     fn file_content_is_text(head: *const u8, len: usize) -> Gboolean;
     fn file_kind_label(kind: c_int) -> *const c_char;
 
-    fn archive_listing_format_name(head: *const u8, len: usize) -> *const c_char;
-    fn archive_listing_format_label(format: *const c_char) -> *mut c_char;
-    fn archive_list(path: *const c_char, max_entries: c_uint, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut ArchiveListing;
-    fn archive_listing_free(listing: *mut ArchiveListing);
-}
-
-/// ArchiveEntry (archive_listing.h)
-#[repr(C)]
-struct ArchiveEntry {
-    path: *mut c_char,
-    kind: c_int,
-    size: u64,
-    packed: i64,
-    mtime: i64,
-    link: *mut c_char,
-    encrypted: Gboolean,
 }
 
 /// ARCHIVE_ENTRY_DIR
 const ARCHIVE_ENTRY_DIR: c_int = 1;
-
-/// ArchiveListing (archive_listing.h)
-#[repr(C)]
-struct ArchiveListing {
-    format: *const c_char,
-    entries: *mut glib::GArray,
-    n_entries: c_uint,
-    n_files: c_uint,
-    n_dirs: c_uint,
-    total_size: u64,
-    total_packed: u64,
-    incomplete: Gboolean,
-    single: Gboolean,
-    inner_name: *mut c_char,
-    inner_size: i64,
-    inner_head: *mut c_void,
-    manifest: *mut c_char,
-}
 
 /// A string from GLib, freed with g_free() when dropped (NULL allowed)
 pub(crate) struct GStr(pub(crate) *mut c_char);

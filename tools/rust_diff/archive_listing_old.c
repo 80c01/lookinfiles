@@ -1,4 +1,9 @@
-/* Archive listings for the preview (see archive_listing.h). */
+/* Archive listings for the preview (see archive_listing.h).
+ * The C before its port to Rust, for tools/rust_diff/diff_archive_listing.c,
+ * with the two fixes of the port: pax records whose length is shorter than
+ * its own digits or wraps the position are not taken (they read outside the
+ * data), and a BSD ar name is read in pieces (a length of "#1/99999999999"
+ * aborted in g_malloc0()). */
 #include "formats/archive_listing.h"
 #include "core/i18n.h"
 
@@ -210,12 +215,12 @@ static gchar* pax_value(const gchar* data, gsize len, const gchar* key) {
     while (pos < len) {
         gchar* end = NULL;
         gulong rec = strtoul(data + pos, &end, 10);
-        if (end == data + pos || rec == 0 || pos + rec > len) {
+        if (end == data + pos || rec == 0 || rec > len - pos) {
             return NULL;
         }
         const gchar* kv = end + 1;
         const gchar* rec_end = data + pos + rec;
-        if ((gsize)(rec_end - kv) > klen + 1 && memcmp(kv, key, klen) == 0 && kv[klen] == '=') {
+        if (kv <= rec_end && (gsize)(rec_end - kv) > klen + 1 && memcmp(kv, key, klen) == 0 && kv[klen] == '=') {
             const gchar* v = kv + klen + 1;
             gsize vlen = (gsize)(rec_end - v);
             if (vlen > 0 && v[vlen - 1] == '\n') {
@@ -485,11 +490,19 @@ static ArchiveListing* list_ar(GInputStream* in, guint max_entries, GCancellable
         } else if (g_str_has_prefix(field, "#1/")) {
             /* BSD: the name is at the start of the data */
             gsize n = (gsize)g_ascii_strtoull(field + 3, NULL, 10);
-            gchar* buf = g_malloc0(n + 1);
-            got = 0;
-            g_input_stream_read_all(in, buf, n, &got, cancellable, NULL);
-            name = g_utf8_make_valid(buf, (gssize)strnlen(buf, got));
-            g_free(buf);
+            GByteArray* buf = g_byte_array_new();
+            guchar piece[64 * 1024];
+            while (buf->len < n) {
+                gsize want = (gsize)MIN(n - buf->len, (guint64)sizeof(piece));
+                got = 0;
+                gboolean ok = g_input_stream_read_all(in, piece, want, &got, cancellable, NULL);
+                g_byte_array_append(buf, piece, (guint)got);
+                if (!ok || got < want) break;
+            }
+            got = buf->len;
+            g_byte_array_append(buf, (const guint8*)"", 1);
+            name = g_utf8_make_valid((const gchar*)buf->data, (gssize)strnlen((const gchar*)buf->data, got));
+            g_byte_array_unref(buf);
             size -= MIN(size, n);
             data_size -= MIN(data_size, n);
         }
