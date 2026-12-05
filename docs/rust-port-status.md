@@ -26,10 +26,14 @@ end with every module you port, in the commit of the port.
 
 ### Stages
 
-1. **Stage 1, in progress**: the modules with a unit test
-   (`tests/test_<module>.c`) that use no GTK, GDK or `AppData`. 0 are left, but
-   jpeg_decode, doc_pages and slide_render (gdk-pixbuf, Pango: below).
-2. Stage 2: the modules without a unit test and without widgets.
+1. Stage 1, done but for jpeg_decode, doc_pages and slide_render
+   (gdk-pixbuf, Pango: below; they wait, the owner chose stage 2 first on
+   2026-12-05): the modules with a unit test (`tests/test_<module>.c`) that
+   use no GTK, GDK or `AppData`.
+2. **Stage 2, in progress**: the modules without a unit test and without
+   widgets (no GTK, GDK, gdk-pixbuf, Pango, Cairo or `AppData` in their
+   includes, followed through the headers), listed below. 33 are left
+   (14,279 lines).
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04: pinned by `rust/Cargo.lock`, not
    in git, in the `make dist` archive for offline package builds:
@@ -170,6 +174,48 @@ file_types, git_utils).
 
 jpeg_decode, doc_pages and slide_render have a unit test and no GTK, but
 use gdk-pixbuf and Pango: they come after these 8.
+
+### Stage 2
+
+The file formats first (office, mail, parquet), then the others; smallest
+first in each group. With no unit test, the differential test is the only
+check: it must cover every branch the module has.
+
+| Module | Lines | Group |
+|---|---|---|
+| mail_box | 203 | formats |
+| mail_view | 223 | formats |
+| mail_dir | 236 | formats |
+| ole_props | 277 | formats |
+| mail_msg | 292 | formats |
+| pptx_build | 405 | formats |
+| mail_tnef | 406 | formats |
+| odp_text | 474 | formats |
+| xls_reader | 529 | formats |
+| mail_message | 593 | formats |
+| parquet_meta | 662 | formats |
+| odp_geometry | 680 | formats |
+| docx_styles | 708 | formats |
+| odp_styles | 730 | formats |
+| doc_reader | 896 | formats |
+| pptx_shapes | 969 | formats |
+| ppt_reader | 1,010 | formats |
+| parquet_pages | 1,043 | formats |
+| ssh_relay_main | 13 | others |
+| ssh_process | 91 | others |
+| ssh_trace | 100 | others |
+| git_lib | 106 | others |
+| vfs_watch | 142 | others |
+| ssh_link_exec | 144 | others |
+| git_log | 147 | others |
+| disk_stats | 168 | others |
+| sftp_proto | 178 | others |
+| vfs_cache | 215 | others |
+| tex_symbols | 234 | others |
+| code_symbol | 292 | others |
+| org_list | 461 | others |
+| ssh_relay_helper | 758 | others |
+| code_scan_c | 894 | others |
 
 ## How the work is checked
 
