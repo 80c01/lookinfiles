@@ -49,20 +49,20 @@ pub struct TextSearchStats {
 /// TextFileMatch
 #[repr(C)]
 pub struct TextFileMatch {
-    count: u32,
-    capped: Gboolean,
-    line: c_int,
-    column: c_int,
-    length: c_int,
-    text: *mut c_char,
-    binary: Gboolean,
-    unreadable: Gboolean,
-    too_complex: Gboolean,
-    bytes_read: u64,
+    pub(crate) count: u32,
+    pub(crate) capped: Gboolean,
+    pub(crate) line: c_int,
+    pub(crate) column: c_int,
+    pub(crate) length: c_int,
+    pub(crate) text: *mut c_char,
+    pub(crate) binary: Gboolean,
+    pub(crate) unreadable: Gboolean,
+    pub(crate) too_complex: Gboolean,
+    pub(crate) bytes_read: u64,
 }
 
 impl TextFileMatch {
-    fn empty() -> Self {
+    pub(crate) fn empty() -> Self {
         TextFileMatch { count: 0, capped: 0, line: 0, column: 0, length: 0, text: null_mut(), binary: 0, unreadable: 0, too_complex: 0, bytes_read: 0 }
     }
 }

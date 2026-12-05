@@ -11,7 +11,9 @@
 #
 # Build first with the same BUILD_DIR: make -j"$(nproc)" BUILD_DIR=...
 # Environment: BUILD_DIR (default build), EXTRA_OBJS (objects the test also
-# needs, e.g. $BUILD_DIR/guide_resources.o for user_guide_search).
+# needs, e.g. $BUILD_DIR/guide_resources.o for user_guide_search),
+# EXTRA_LDFLAGS (e.g. -Wl,--wrap=vfs_spawn: the test's __wrap_vfs_spawn()
+# replaces a function of a module both sides call).
 set -e
 [ $# -ge 3 ] || { sed -n '2,15p' "$0"; exit 2; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -34,6 +36,6 @@ CF="$(mk flags ALL_CFLAGS) -I$BUILD_DIR -w"
 LIBS="$(mk libs LIBS) $(mk syslibs RUST_SYSLIBS)"
 gcc $CF $defs -c "$out/old.c" -o "$out/old.o"
 gcc $CF -c "$test" -o "$out/test.o"
-gcc -o "$out/run" "$out/test.o" "$out/old.o" $EXTRA_OBJS \
+gcc -o "$out/run" "$out/test.o" "$out/old.o" $EXTRA_OBJS $EXTRA_LDFLAGS \
     -Wl,--start-group "$BUILD_DIR/cargo/release/liblookin.a" "$BUILD_DIR/liblookin_c.a" -Wl,--end-group $LIBS
 "$out/run" "$@"
