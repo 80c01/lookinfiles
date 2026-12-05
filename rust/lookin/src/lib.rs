@@ -73,6 +73,7 @@ pub mod git {
     pub mod git_code_stats;
     pub mod git_filter;
     pub mod git_graph;
+    pub mod git_mirror;
     pub mod git_refs;
     pub mod git_remote;
     pub mod git_repo_info;
