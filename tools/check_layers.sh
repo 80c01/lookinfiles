@@ -81,7 +81,7 @@ vfs_cache:vfs,app_paths,i18n
 vfs_watch:vfs
 i18n:
 file_types:text_encoding,i18n
-file_type_icons:file_type_icons_table
+file_type_icons:
 git_utils:palette,i18n,git_lib
 git_remote:git_state,git_utils,ssh_session,vfs
 git_worktree_remote:git_worktree,ssh_session,vfs

@@ -294,7 +294,7 @@ Layers, from bottom to top
   and the mapping of the emoji stored by older versions.
 - `file_type_icons` — VS Code (Seti) file-type icons: `file_type_icon()`
   gives the glyph and colour of a file name, from the table
-  `file_type_icons_table.h` generated with the glyphs by
+  `file_type_icons_table.rs` generated with the glyphs by
   `tools/gen_file_icons.py`. Shown by `file_type_image_new()` /
   `file_type_image_set()` (`icons.c`) wherever a file is listed (explorer
   tree, editor tabs, bookmarks, Quick Open, references; the other explorer

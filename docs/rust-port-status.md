@@ -12,7 +12,7 @@ end with every module you port, in the commit of the port.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 181 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
+- 182 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
   being part of `canvas_doc`, `dunnet_world.rs` and `dunnet_consoles.rs` of
   `dunnet`, `preview_formats_docs.rs` of `preview_formats`,
   `archive_listing_libarchive.rs` of `archive_listing`,
@@ -20,14 +20,15 @@ end with every module you port, in the commit of the port.
   `ssh_channel`, `ssh_link_auth.rs` and `ssh_link_open.rs` of `ssh_link`,
   `ssh_relay_conn.rs` of `ssh_relay`, `sftp_client_files.rs` of
   `sftp_client`, `sysstat_host_windows.rs` of `sysstat_host`,
-  `ssh_watch_windows.rs` of `ssh_watch`), 85,214 lines
-  of Rust; 299 C modules are left (140,227 lines).
+  `ssh_watch_windows.rs` of `ssh_watch`, `file_type_icons_table.rs` (generated)
+  of `file_type_icons`), 85,925 lines of Rust; 298 C modules are left
+  (140,178 lines).
 
 ### Stages
 
 1. **Stage 1, in progress**: the modules with a unit test (`tests/test_<module>.c`)
-   that use no GTK, GDK or `AppData`. 3 are left (664 lines):
-   file_type_icons, office97, profile, listed below.
+   that use no GTK, GDK or `AppData`. 2 are left (615 lines): office97,
+   profile, listed below.
 2. Stage 2: the modules without a unit test and without widgets.
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04: pinned by `rust/Cargo.lock`, not
@@ -159,7 +160,6 @@ only waiting for the hand-written Win32 FFI of sysstat_host):
 
 | Module | Why |
 |---|---|
-| file_type_icons | its table is generated in C by tools/gen_file_icons.py: the generator must write a Rust table too |
 | office97 | glue over eight modules still in C (readers, mail, slides, preview_doc): bindings in capi.rs, real Office 97 files for the test |
 | profile | exports C-variadic functions (not stable Rust, still in 1.85): needs the owner's go-ahead for static inline wrappers in profile.h |
 
@@ -255,7 +255,8 @@ test are the iterations and the seed.
 | disk_remote | 247bd0ff | × 3 seeds: 5,000 rounds each, the same 0 to 39 random find records to both sides: types f, d, l, p, s, b, c and others, numbers small, huge (past 2⁶⁴), negative, signed, with leading blanks, fractions (in the date and elsewhere), words, empty; tabs and dots as separators; paths ".", nested, with spaces, UTF-8, trailing or double slashes, empty; damaged records, NULL record, NULL rel, NULL listing; compared: each answer, the rel offset, the root and every folder's entries (all GStatBuf fields, the unset ones too) and the command with and without -xdev: 0 differences. Mutations 7 of 8 caught; not caught: g_hash_table_insert() for replace() (equal names: only the key's pointer differs, equivalent). Windows: GStatBuf is struct _stat64 (the libc crate's stat, size checked), compile-checked only |
 | ui_probe | 83967960 | × 3 seeds: 400 rounds each, each round in a child process (the probe is installed once per process), both sides installed in it on files of their own so that one SIGUSR2 reaches both: the first install by path, NULL, "", LOOKIN_UI_PROBE set, empty or unset, then a second install (ignored once one took); 1 to 8 steps of 0 to 3 signals, busy idle work at default and default-idle priority, the main loop not run, run 0 to 2 times, or until quiet; both files compared after each step: 0 differences. Mutations 6 of 6 caught |
 | i18n | 90e17b7d | × 3 seeds: 3,000 rounds each. i18n_locale_dir(): a random tree whose build/locale, share/locale and ../share/locale are each a folder, a file, a link to a folder, a dangling link or missing; exe_dir that tree, with a trailing slash, relative to the current folder, missing, "" or NULL; LOOKINFILES_LOCALEDIR set, empty, relative or unset; fallback a path, "" or NULL. i18n_init(): the same kinds of tree made next to the test program (found by /proc/self/exe), LANG, LC_ALL and LANGUAGE set, empty or unset, argv0 NULL, a name, the path or a missing path; compared by what it set (locale, gettext folder, codeset, domain, a translation), the gettext state reset between the sides: 0 differences. Mutations 8 of 8 caught. LOCALEDIR comes from the Makefile (LOOKIN_LOCALEDIR, read by option_env!); a PREFIX change rebuilds the Rust with it (checked). Windows (GetModuleFileNameW, MinGW's libintl_* names): compile-checked only |
-| ssh_watch | — | × 3 seeds: 3,000 rounds each, the Unix side: each side a socket pair (stream or datagram) and a main context of its own, the same 1 to 30 operations drawn before the round: watches made (G_IO_IN, G_IO_OUT, both, none, other bits, all bits; fd -1, G_MININT64, 0) with a callback that continues, removes or none, attached or not, conditions changed (before and after attaching, NULL source), bytes written by the peer and read by us, the peer shut for writing or closed, our side shut, the context run 1 to 3 times, watches destroyed; after each step every watch's callback count, ssh_watch_state() and destroyed flag, and the source name: 0 differences. ssh_link's test replayed with it (300 rounds, 0). Mutations 7 of 8 caught; not caught: G_IO_HUP left out of the events (Linux poll() reports hang-ups unasked, equivalent). The Windows side (ssh_watch_windows.rs: the WSAPoll() thread with std Mutex, Condvar and Arc) is compile-checked only |
+| ssh_watch | af446927 | × 3 seeds: 3,000 rounds each, the Unix side: each side a socket pair (stream or datagram) and a main context of its own, the same 1 to 30 operations drawn before the round: watches made (G_IO_IN, G_IO_OUT, both, none, other bits, all bits; fd -1, G_MININT64, 0) with a callback that continues, removes or none, attached or not, conditions changed (before and after attaching, NULL source), bytes written by the peer and read by us, the peer shut for writing or closed, our side shut, the context run 1 to 3 times, watches destroyed; after each step every watch's callback count, ssh_watch_state() and destroyed flag, and the source name: 0 differences. ssh_link's test replayed with it (300 rounds, 0). Mutations 7 of 8 caught; not caught: G_IO_HUP left out of the events (Linux poll() reports hang-ups unasked, equivalent). The Windows side (ssh_watch_windows.rs: the WSAPoll() thread with std Mutex, Condvar and Arc) is compile-checked only |
+| file_type_icons | — | × 3 seeds: the 609 keys of the table as file names, then 100,000 random names each: keys as names, as extensions after a prefix (ASCII, UTF-8, invalid bytes, blanks), with a leading or trailing dot, several keys and words joined by one or two dots, random bytes, in random case; NULL, "", folders; and the colour list: 0 differences. Mutations 5 of 6 caught; not caught: the first row of a key winning over the last (no key is listed twice, equivalent). tools/gen_file_icons.py now writes the table as rust/lookin/src/theme/file_type_icons_table.rs (the old .h converted with its own write_table(), 609 rows) |
 | ssh_session | `sh tools/rust_difftest.sh src/core/ssh_session.c <port>~1 tools/rust_diff/diff_ssh_session.c 300 1` |
 | sftp_client | `sh tools/rust_difftest.sh src/core/sftp_client.c <port>~1 tools/rust_diff/diff_sftp_client.c 300 1` |
 | explorer_row | `EXTRA_CFLAGS="-Dexplorer_row_get_type=c_explorer_row_get_type -Dg_intern_static_string=diff_c_intern" sh tools/rust_difftest.sh src/explorer/explorer_row.c <port>~1 tools/rust_diff/diff_explorer_row.c 2000 1` (the old type is registered as "CExplorerRow") |
@@ -265,6 +266,7 @@ test are the iterations and the seed.
 | ui_probe | `sh tools/rust_difftest.sh src/core/ui_probe.c <port>~1 tools/rust_diff/diff_ui_probe.c 400 1` |
 | i18n | `sh tools/rust_difftest.sh src/core/i18n.c <port>~1 tools/rust_diff/diff_i18n.c 3000 1` |
 | ssh_watch | `sh tools/rust_difftest.sh src/core/ssh_watch.c <port>~1 tools/rust_diff/diff_ssh_watch.c 3000 1` |
+| file_type_icons | `mkdir -p T/theme && git show <port>~1:src/theme/file_type_icons_table.h > T/theme/file_type_icons_table.h && EXTRA_CFLAGS="-IT -DFILE_TYPE_ICON_COLORS=c_FILE_TYPE_ICON_COLORS" sh tools/rust_difftest.sh src/theme/file_type_icons.c <port>~1 tools/rust_diff/diff_file_type_icons.c 100000 1 T/theme/file_type_icons_table.h` (T an absolute folder) |
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
 | yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |

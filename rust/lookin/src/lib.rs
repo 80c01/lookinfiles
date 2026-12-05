@@ -247,6 +247,7 @@ pub mod terminal {
 }
 
 pub mod theme {
+    pub mod file_type_icons;
     pub mod fonts;
     pub mod image_theme;
     pub mod palette;
