@@ -43,6 +43,7 @@ pub mod core {
     pub mod containers;
     pub mod countdown;
     pub mod date_bins;
+    pub mod diagnostics;
     pub mod disk_volumes;
     pub mod folder_complete;
     pub mod line_diff;
