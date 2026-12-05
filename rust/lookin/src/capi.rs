@@ -277,3 +277,89 @@ pub mod json_value {
         }
     }
 }
+
+/// src/office/ole_props.h
+pub mod ole_props {
+    use super::preview_doc::PreviewDoc;
+    /// OleReader of office/ole_reader.rs (opaque here)
+    type OleReader = std::ffi::c_void;
+    use std::ffi::{c_char, c_int};
+
+    /// OleProperties
+    #[repr(C)]
+    pub struct OleProperties {
+        pub title: *mut c_char,
+        pub subject: *mut c_char,
+        pub author: *mut c_char,
+        pub keywords: *mut c_char,
+        pub comments: *mut c_char,
+        pub last_author: *mut c_char,
+        pub revision: *mut c_char,
+        pub app_name: *mut c_char,
+        pub category: *mut c_char,
+        pub manager: *mut c_char,
+        pub company: *mut c_char,
+        pub created: i64,
+        pub modified: i64,
+        pub pages: c_int,
+        pub words: c_int,
+        pub chars: c_int,
+        pub slides: c_int,
+        pub notes: c_int,
+        pub password: crate::glib::Gboolean,
+    }
+
+    extern "C" {
+        pub fn ole_properties_read(ole: *mut OleReader) -> *mut OleProperties;
+        pub fn ole_properties_free(props: *mut OleProperties);
+        pub fn ole_properties_new() -> *mut OleProperties;
+        pub fn ole_properties_card(doc: *mut PreviewDoc, props: *const OleProperties);
+        pub fn ole_properties_subtitle(props: *const OleProperties, kind: *const c_char) -> *mut c_char;
+    }
+}
+
+/// src/mail/mail_msg.h, mail_view.h and mail_message.h
+pub mod mail {
+    use super::preview_doc::PreviewDoc;
+    /// OleReader of office/ole_reader.rs (opaque here)
+    type OleReader = std::ffi::c_void;
+    use std::ffi::{c_char, c_void};
+
+    /// MailMessage (opaque)
+    pub type MailMessage = c_void;
+    /// MAIL_VIEW_MAX_PART
+    pub const MAIL_VIEW_MAX_PART: usize = 8 * 1024 * 1024;
+
+    extern "C" {
+        pub fn mail_msg_read(ole: *mut OleReader, max_part: usize, error: *mut *mut crate::glib::GErrorHead) -> *mut MailMessage;
+        pub fn mail_message_free(msg: *mut MailMessage);
+        pub fn mail_view_message(msg: *const MailMessage, subtitle: *const c_char) -> *mut PreviewDoc;
+    }
+}
+
+/// src/office/doc_reader.h, xls_reader.h, ppt_reader.h and slide_render.h
+pub mod office_readers {
+    use super::preview_doc::PreviewDoc;
+    use crate::glib::{GErrorHead as GError, GPtrArray, Gboolean};
+    /// OleReader of office/ole_reader.rs (opaque here)
+    type OleReader = std::ffi::c_void;
+    use crate::office::spreadsheet::Workbook;
+    use std::ffi::{c_char, c_double, c_uint};
+
+    /// The first fields of SlideDeck
+    #[repr(C)]
+    pub struct SlideDeck {
+        pub width: c_double,
+        pub height: c_double,
+        pub font: *mut c_char,
+        pub slides: *mut GPtrArray, // Slide*
+    }
+
+    extern "C" {
+        pub fn doc_reader_preview(ole: *mut OleReader, title: *const c_char, subtitle: *const c_char, max_text: usize, pages: Gboolean, zoom: c_double, encrypted: *mut Gboolean, error: *mut *mut GError) -> *mut PreviewDoc;
+        pub fn xls_reader_read(ole: *mut OleReader, max_sheets: c_uint, max_rows: c_uint, encrypted: *mut Gboolean, error: *mut *mut GError) -> *mut Workbook;
+        pub fn ppt_reader_read(ole: *mut OleReader, encrypted: *mut Gboolean, error: *mut *mut GError) -> *mut SlideDeck;
+        pub fn slide_deck_free(deck: *mut SlideDeck);
+        pub fn slide_deck_preview(deck: *const SlideDeck, title: *const c_char, subtitle: *const c_char, max_drawn: c_uint, zoom: c_double) -> *mut PreviewDoc;
+    }
+}
