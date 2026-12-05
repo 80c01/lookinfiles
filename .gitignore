@@ -6,3 +6,6 @@ __pycache__/
 po/*.pot
 deps/
 rust/target/
+# crates vendored by hand or by make dist (docs/rust.md, Crates)
+rust/vendor/
+/.cargo/

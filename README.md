@@ -91,7 +91,7 @@ panels, `Ctrl+Q` to quit.
 | GTK 4.12 or newer | `libgtk-4-dev` | Required |
 | libgit2 1.1 or newer | `libgit2-dev` | Required (status badges, change bars, Git tab) |
 | C compiler, make, pkg-config | `build-essential pkg-config` | Required |
-| Rust 1.77 or newer (cargo) | `cargo` (Ubuntu 24.04 has 1.75: use [rustup](https://rustup.rs)) | Required ([docs/rust.md](docs/rust.md)) |
+| Rust 1.83 or newer (cargo) | `cargo` (Ubuntu 24.04 has 1.75: use [rustup](https://rustup.rs)) | Required ([docs/rust.md](docs/rust.md)) |
 | VTE for GTK 4 | `libvte-2.91-gtk4-dev` | Embedded terminal |
 | GtkSourceView 5 | `libgtksourceview-5-dev` | Syntax highlighting |
 | poppler-glib | `libpoppler-glib-dev` | PDF preview |

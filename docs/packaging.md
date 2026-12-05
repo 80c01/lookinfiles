@@ -4,11 +4,18 @@ This guide documents the recipes and procedures for building distributable packa
 
 All packaging recipes and scripts reside in the `packaging/` directory.
 
-Every target builds with Rust 1.77 or newer (`cargo`, see
+Every target builds with Rust 1.83 or newer (`cargo`, see
 [rust.md](rust.md)) besides the C compiler: `rust` / `cargo` in the
 recipes, the `rust-stable` SDK extension in the Flatpak manifest,
-`mingw-w64-ucrt-x86_64-rust` on Windows. The crates are built offline
-(`cargo --offline`): a recipe needs no network access for them.
+`mingw-w64-ucrt-x86_64-rust` on Windows. The crates are pinned by
+`rust/Cargo.lock` (`cargo --locked`) and are not in git: `make dist` puts
+them in the source tarball (`rust/vendor` and `.cargo/config.toml`), so a
+recipe building from it needs no network for them (the CI builds the Arch
+and Fedora packages that way; Fedora's `Source0` must be that tarball, not
+GitHub's tag archive). The Flatpak builds from the tree: its manifest lists
+the crates in `packaging/flatpak/cargo-sources.json`, made from the lock
+file by `tools/flatpak_cargo_sources.py` (run it when `rust/Cargo.lock`
+changes).
 
 ---
 

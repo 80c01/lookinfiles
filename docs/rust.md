@@ -9,18 +9,18 @@ of its header, so its C callers and its unit test do not change.
 
 | Path | What |
 |---|---|
-| `rust/Cargo.toml` | The workspace: no crates from crates.io, it builds offline |
+| `rust/Cargo.toml` | The workspace; its crates are pinned by `Cargo.lock` (see Crates below) |
 | `rust/lookinfiles/` | The program: `main()` hands its arguments to `lookin_main()` (`src/main.c` until it is ported); `build.rs` links `build/liblookin_c.a` and the libraries of pkg-config |
 | `rust/lookin/` | The ported modules, `src/<dir>/<module>.rs` as in `src/`; a static library (`liblookin.a`) for the C unit tests and tools, and a Rust library for the program |
 | `rust/lookin/src/glib.rs` | The GLib functions the ported modules call (memory handed to C comes from `g_malloc()`) |
 
 `make` builds the C objects into `build/liblookin_c.a`, then runs
-`cargo build --offline --release` (target folder `build/cargo/`) and copies
+`cargo build --locked --release` (target folder `build/cargo/`) and copies
 the program to `./lookinfiles`. `make test` links each C unit test with
-`liblookin.a`. Rust 1.77 or later is required to build (the `c"..."`
-literals): the `cargo` package of the distribution when it is that recent
-(Debian 13, Fedora, Arch; Ubuntu 24.04 has 1.75), else rustup
-(https://rustup.rs). `rust-version` in `rust/Cargo.toml` says the same, and
+`liblookin.a`. Rust 1.83 or later is required to build (the glib and gio
+crates 0.21; 0.22 needs 1.92): the `cargo` package of the distribution when
+it is that recent (Debian 13 has 1.85, Fedora, Arch; Ubuntu 24.04 has
+1.75), else rustup (https://rustup.rs). `rust-version` in `rust/Cargo.toml` says the same, and
 the CI builds the code with that version: raise both together.
 
 ## Porting a module
@@ -70,6 +70,32 @@ Copy the value of a GLib or GIO enum or flag from its header
 the C file, compare it with the port on random inputs: build
 the old `.c` with its functions renamed (`-Dfoo=c_foo`), link it with
 `liblookin.a` and check that both give the same results.
+
+## Crates
+
+The crates of crates.io are allowed (since 2026-12-04). In use: `glib` and
+`gio` (GObject types and GIO streams written in Rust: `glib::subclass`,
+`gio::subclass`, instead of copying the GLib class structures by hand) and
+`libc` (`statvfs`, `getpwuid`, `struct stat`...).
+
+They are not in git: `rust/Cargo.lock` pins each version and checksum, the
+build passes `--locked`, and cargo downloads them once into `~/.cargo`. The
+source archive of `make dist` holds them (`rust/vendor`, `cargo vendor`, and
+a `.cargo/config.toml` taking them from there), so the packages build from
+it with no network; the Flatpak gets them from
+`packaging/flatpak/cargo-sources.json`.
+
+To add or update one:
+
+1. Add it to `[dependencies]` of `rust/lookin/Cargo.toml`.
+2. Resolve with versions that keep the minimum Rust version
+   (`rust-version`): `cargo update`, run with `[resolver]
+   incompatible-rust-versions = "fallback"` in your `$CARGO_HOME/config.toml`
+   (cargo 1.84 or later; it picks the newest versions that support it).
+3. `python3 tools/flatpak_cargo_sources.py`, and commit `rust/Cargo.lock`
+   with `packaging/flatpak/cargo-sources.json`.
+4. `tools/rust_msrv_check.sh`: the Windows check names the libraries of the
+   `-sys` crates itself (`SYSTEM_DEPS_*`, no pkg-config for a cross check).
 
 ## Order
 

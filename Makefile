@@ -178,9 +178,11 @@ BUILD_DIR = build
 # keep its header; the C unit tests and tools link them from liblookin.a.
 # Every cargo command starts with +: make hands it its jobserver (with make 4.3,
 # else cargo warns "failed to connect to jobserver" and make check fails).
+# --locked: the crates of rust/Cargo.lock and no other version, downloaded
+# once into ~/.cargo, or taken from rust/vendor in a `make dist` archive.
 CARGO ?= cargo
 CARGO_TARGET_DIR = $(abspath $(BUILD_DIR))/cargo
-CARGO_FLAGS = --offline --release --manifest-path rust/Cargo.toml --target-dir $(CARGO_TARGET_DIR)
+CARGO_FLAGS = --locked --release --manifest-path rust/Cargo.toml --target-dir $(CARGO_TARGET_DIR)
 RUST_LIB = $(CARGO_TARGET_DIR)/release/liblookin.a
 RUST_BIN = $(CARGO_TARGET_DIR)/release/lookinfiles$(EXE)
 # The C headers rust/lookin/build.rs generates tables from count too
@@ -250,7 +252,7 @@ $(C_LIB): $(OBJS) $(OBJS_STAMP)
 	$(AR) rcs $@.new $(OBJS) && mv -f $@.new $@
 
 $(RUST_LIB): $(RUST_SRCS) $(FLAGS_STAMP) | $(BUILD_DIR)
-	@[ "$(HAVE_CARGO)" = yes ] || { echo "Rust 1.77 or later is required: sudo apt install cargo, or https://rustup.rs"; exit 1; }
+	@[ "$(HAVE_CARGO)" = yes ] || { echo "Rust 1.83 or later is required: sudo apt install cargo, or https://rustup.rs"; exit 1; }
 	+LOOKIN_HAVE="$(LOOKIN_HAVE)" $(CARGO) build $(CARGO_FLAGS) -p lookin
 
 $(TARGET): $(C_LIB) $(RUST_LIB) $(RUST_SRCS) $(FLAGS_STAMP)
@@ -707,10 +709,22 @@ install: $(TARGET) $(WEBKIT_MODULE) translations
 	install -Dm644 data/icons/hicolor/scalable/apps/$(APP_ID).svg $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/$(APP_ID).svg
 	install -Dm644 data/icons/hicolor/256x256/apps/$(APP_ID).png $(DESTDIR)$(DATADIR)/icons/hicolor/256x256/apps/$(APP_ID).png
 
-# Source archive of the last commit (uncommitted changes are left out)
+# Source archive of the last commit (uncommitted changes are left out), with
+# the crates of rust/Cargo.lock in rust/vendor and a .cargo/config.toml taking
+# them from there: the packages build it with no network (cargo downloads
+# the crates here, once)
 DIST = $(TARGET)-$(VERSION)
+DIST_TREE = $(abspath $(BUILD_DIR))/dist/$(DIST)
 dist:
-	git archive --format=tar.gz --prefix=$(DIST)/ -o $(DIST).tar.gz HEAD
+	rm -rf $(abspath $(BUILD_DIR))/dist && mkdir -p $(abspath $(BUILD_DIR))/dist
+	git archive --format=tar --prefix=$(DIST)/ HEAD | tar -x -C $(abspath $(BUILD_DIR))/dist
+	+$(CARGO) vendor --locked --versioned-dirs --manifest-path $(DIST_TREE)/rust/Cargo.toml $(DIST_TREE)/rust/vendor > /dev/null
+	mkdir -p $(DIST_TREE)/.cargo
+	printf '%s\n' '# The crates of rust/ come from rust/vendor (make dist): no network needed' \
+	  '[source.crates-io]' 'replace-with = "vendored-sources"' '' \
+	  '[source.vendored-sources]' 'directory = "rust/vendor"' > $(DIST_TREE)/.cargo/config.toml
+	tar -czf $(DIST).tar.gz -C $(abspath $(BUILD_DIR))/dist $(DIST)
+	rm -rf $(abspath $(BUILD_DIR))/dist
 	@echo "Created $(DIST).tar.gz"
 
 # Package shortcuts (packaging/): builds a .deb or AppImage in build/

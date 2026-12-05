@@ -31,6 +31,12 @@ makedepends=(
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 
+prepare() {
+    cd "$pkgname-$pkgver"
+    # The crates of rust/Cargo.lock (already in rust/vendor in a make dist archive)
+    cargo fetch --locked --manifest-path rust/Cargo.toml
+}
+
 build() {
     cd "$pkgname-$pkgver"
     make VERSION="$pkgver"

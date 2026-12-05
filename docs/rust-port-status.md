@@ -25,8 +25,9 @@ end with every module you port, in the commit of the port.
    that use no GTK, GDK or `AppData`. 13 are left (6,227 lines), listed below.
 2. Stage 2: the modules without a unit test and without widgets.
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
-   allowed for the port since 2026-12-04, vendored with `cargo vendor` so the
-   build stays offline; docs/rust.md must change with the first crate).
+   allowed for the port since 2026-12-04: pinned by `rust/Cargo.lock`, not
+   in git, in the `make dist` archive for offline package builds:
+   docs/rust.md, "Crates"; glib, gio and libc are in since 2026-12-05).
 
 ## How to port one module
 
@@ -47,7 +48,7 @@ deletion of the `.c` (`git rm`), the differential test
    `make -j"$(nproc)" BUILD_DIR=<dir> TARGET=<dir>/lookinfiles check`.
    It must end with `All tests passed.` and `Layering OK.`, no warning.
 4. `tools/rust_msrv_check.sh` (with `BUILD_DIR`): 0 warnings with the
-   latest stable Rust and with 1.77, the minimum version.
+   latest stable Rust and with 1.83, the minimum version.
 5. Differential test: write `tools/rust_diff/diff_<module>.c` (copy a
    close one: `diff_toml_view.c` for a text format, `diff_elf_info.c` /
    `diff_parquet_view.c` for binary files, `diff_card_view.c` for a

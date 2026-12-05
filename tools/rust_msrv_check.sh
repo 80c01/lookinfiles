@@ -2,7 +2,7 @@
 # cargo check of the Rust code, unit tests included, with the latest stable
 # Rust and the minimum version of rust/Cargo.toml (rust-version): both must
 # give no warning. Needs rustup with both toolchains
-# (rustup toolchain install stable 1.77).
+# (rustup toolchain install stable 1.83).
 # Each one checks the code without any build option and with all of them
 # (LOOKIN_HAVE, rust/lookin/build.rs: the cfg branches of both sides).
 # Then, when the target is installed (rustup target add --toolchain stable
@@ -18,7 +18,7 @@ status=0
 for v in stable "$MSRV"; do
     for have in "" "$ALL"; do
         # LOOKIN_C_LIB_DIR: build.rs needs one, cargo check links nothing
-        out=$(LOOKIN_HAVE="$have" LOOKIN_C_LIB_DIR=/nonexistent cargo +"$v" check --offline --release --workspace --all-targets \
+        out=$(LOOKIN_HAVE="$have" LOOKIN_C_LIB_DIR=/nonexistent cargo +"$v" check --locked --release --workspace --all-targets \
               --manifest-path "$ROOT/rust/Cargo.toml" --target-dir "$BUILD_DIR/msrv-$v" 2>&1)
         n=$(printf '%s\n' "$out" | grep -cE '^(warning|error)')
         echo "rust $v, options [${have% }]: $n warnings/errors"
@@ -30,7 +30,14 @@ for v in stable "$MSRV"; do
 done
 WIN=x86_64-pc-windows-gnu
 if rustup +stable target list --installed 2>/dev/null | grep -qx "$WIN"; then
-    out=$(LOOKIN_HAVE="$ALL" LOOKIN_C_LIB_DIR=/nonexistent cargo +stable check --offline --release --workspace --all-targets \
+    # The -sys crates of glib and gio ask pkg-config for the libraries, which a
+    # cross check has none of (and links nothing): name them instead
+    sys=""
+    for lib in glib gobject gio; do
+        n=$(echo "$lib" | tr a-z A-Z)
+        sys="$sys SYSTEM_DEPS_${n}_2_0_NO_PKG_CONFIG=1 SYSTEM_DEPS_${n}_2_0_LIB=$lib-2.0"
+    done
+    out=$(env $sys LOOKIN_HAVE="$ALL" LOOKIN_C_LIB_DIR=/nonexistent cargo +stable check --locked --release --workspace --all-targets \
           --target "$WIN" --manifest-path "$ROOT/rust/Cargo.toml" --target-dir "$BUILD_DIR/msrv-windows" 2>&1)
     n=$(printf '%s\n' "$out" | grep -cE '^(warning|error)')
     echo "rust stable, Windows, options [${ALL% }]: $n warnings/errors"

@@ -9,7 +9,7 @@ Source0:        %{url}/archive/refs/tags/v%{version}/%{name}-%{version}.tar.gz
 
 BuildRequires:  gcc
 BuildRequires:  make
-BuildRequires:  rust >= 1.77
+BuildRequires:  rust >= 1.83
 BuildRequires:  cargo
 BuildRequires:  gettext
 BuildRequires:  pkgconfig

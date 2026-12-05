@@ -65,3 +65,6 @@ modules:
     sources:
       - type: dir
         path: ../../
+      # The crates of rust/Cargo.lock (no network in the build), into
+      # $CARGO_HOME: tools/flatpak_cargo_sources.py makes it
+      - cargo-sources.json

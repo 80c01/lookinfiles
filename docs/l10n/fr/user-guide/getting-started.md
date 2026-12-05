@@ -3,7 +3,7 @@
 ## Installation
 
 LookinFiles a besoin de GTK 4.12 ou plus récent, d’un compilateur C, de
-Rust 1.77 ou plus récent (`cargo`), de `make` et de `pkg-config`. Sur
+Rust 1.83 ou plus récent (`cargo`), de `make` et de `pkg-config`. Sur
 Debian ou Ubuntu (Ubuntu 24.04 a Rust 1.75 : installez-en un plus récent
 avec [rustup](https://rustup.rs)) :
 

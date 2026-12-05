@@ -2,7 +2,7 @@
 
 ## Installing
 
-LookinFiles needs GTK 4.12 or newer, a C compiler, Rust 1.77 or newer
+LookinFiles needs GTK 4.12 or newer, a C compiler, Rust 1.83 or newer
 (`cargo`), `make` and `pkg-config`. On Debian or Ubuntu (Ubuntu 24.04 has
 Rust 1.75: install a newer one with [rustup](https://rustup.rs)):
 
