@@ -185,6 +185,7 @@ pub mod editor {
 }
 
 pub mod explorer {
+    pub mod explorer_row;
     pub mod nav_keys;
     pub mod remote_mounts;
     pub mod trash_restore;
