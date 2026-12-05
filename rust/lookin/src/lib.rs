@@ -67,6 +67,7 @@ pub mod core {
     pub mod ssh_relay;
     pub mod ssh_askpass;
     pub mod ssh_session;
+    pub mod ssh_watch;
     pub mod sysstat;
     pub mod sysstat_host;
     pub mod sysstat_remote;

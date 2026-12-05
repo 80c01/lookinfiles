@@ -163,7 +163,7 @@ EXE = .exe
 WINDOWS_SUBSYSTEM ?= -mwindows
 # System Monitor (sysstat_host_windows.rs): network table, process memory, accounts
 LIBS += -liphlpapi -lpsapi -ladvapi32
-# Socket watch of the libssh link (ssh_watch.c): WSAPoll, WSAEventSelect
+# Socket watch of the libssh link (ssh_watch_windows.rs): WSAPoll
 LIBS += -lws2_32
 else
 EXE =

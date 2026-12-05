@@ -7,6 +7,7 @@
 //! authentication; ssh_link_open.rs: opening channels.
 
 use super::ssh_channel::{check, ssh_channel_core_unref, ssh_channel_fail, ssh_channel_is_dead, ssh_channel_pump, Core};
+use super::ssh_watch::{ssh_watch_new, ssh_watch_set_condition, ssh_watch_state};
 use crate::gettext::tr;
 use crate::glib::{self, Gboolean};
 use std::collections::HashMap;
@@ -100,9 +101,6 @@ extern "C" {
     pub(crate) fn ssh_trace_sample(counter: *mut c_uint) -> Gboolean;
     fn ssh_trace_enabled() -> Gboolean;
     fn ssh_trace(format: *const c_char, ...);
-    fn ssh_watch_new(fd: i64, cond: c_uint) -> *mut c_void;
-    fn ssh_watch_set_condition(source: *mut c_void, cond: c_uint);
-    fn ssh_watch_state(source: *mut c_void) -> c_uint;
     // libssh
     fn ssh_threads_get_default() -> *mut c_void;
     fn ssh_threads_set_callbacks(cb: *mut c_void) -> c_int;
@@ -487,11 +485,11 @@ pub(crate) unsafe fn update_socket_watch(l: *mut SshLink) {
     ));
     if !(*l).sock_src.is_null() {
         // same socket, other condition
-        ssh_watch_set_condition((*l).sock_src, cond);
+        ssh_watch_set_condition((*l).sock_src.cast(), cond);
         (*l).sock_cond = cond;
         return;
     }
-    (*l).sock_src = ssh_watch_new(fd as i64, cond);
+    (*l).sock_src = ssh_watch_new(fd as i64, cond).cast();
     if (*l).sock_src.is_null() {
         trace(&format!("watch failed on fd={}", fd as i64));
         (*l).sock_cond = 0;
@@ -511,7 +509,7 @@ unsafe extern "C" fn on_socket_ready(data: *mut c_void) -> Gboolean {
             "socket ready #{} state={} ready=0x{:x} poll_flags=0x{:x} sock_in={}",
             SOCKET_READY_CALLS.load(Ordering::Relaxed),
             (*l).state as i32,
-            ssh_watch_state((*l).sock_src),
+            ssh_watch_state((*l).sock_src.cast()),
             ssh_get_poll_flags((*l).session) as u32,
             (*l).sc.in_bytes
         ));
