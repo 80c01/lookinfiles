@@ -223,6 +223,7 @@ pub mod tasks {
 }
 
 pub mod terminal {
+    pub mod vt_pty;
     pub mod vt_screen;
 }
 
