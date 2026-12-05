@@ -100,6 +100,7 @@ pub mod git {
     pub mod git_worktree_remote;
     pub mod git_stats;
     pub mod git_space;
+    pub mod git_utils;
     pub mod git_stage;
     pub mod git_state;
     pub mod git_worktree;

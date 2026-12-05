@@ -12,7 +12,7 @@ end with every module you port, in the commit of the port.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 191 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
+- 192 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
   being part of `canvas_doc`, `dunnet_world.rs` and `dunnet_consoles.rs` of
   `dunnet`, `preview_formats_docs.rs` of `preview_formats`,
   `archive_listing_libarchive.rs` of `archive_listing`,
@@ -21,14 +21,14 @@ end with every module you port, in the commit of the port.
   `ssh_relay_conn.rs` of `ssh_relay`, `sftp_client_files.rs` of
   `sftp_client`, `sysstat_host_windows.rs` of `sysstat_host`,
   `ssh_watch_windows.rs` of `ssh_watch`, `file_type_icons_table.rs` (generated)
-  of `file_type_icons`), 92,180 lines of Rust; 289 C modules are left
-  (135,792 lines).
+  of `file_type_icons`), 93,690 lines of Rust; 288 C modules are left
+  (134,676 lines).
 
 ### Stages
 
 1. **Stage 1, in progress**: the modules with a unit test
-   (`tests/test_<module>.c`) that use no GTK, GDK or `AppData`. 1 are left
-   (1,116 lines), listed below.
+   (`tests/test_<module>.c`) that use no GTK, GDK or `AppData`. 0 are left, but
+   jpeg_decode, doc_pages and slide_render (gdk-pixbuf, Pango: below).
 2. Stage 2: the modules without a unit test and without widgets.
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04: pinned by `rust/Cargo.lock`, not
@@ -164,11 +164,9 @@ profile_done(), profile_log()).
 
 Missed until 2026-12-05: the selection searched the word `AppData`, and
 these modules say "No AppData" in their header comment. Select by the
-includes, followed through the headers, not by words. Left, smallest first:
-
-| Module | Lines | Calls |
-|---|---|---|
-| git_utils | 1,116 | libgit2, palette |
+includes, followed through the headers, not by words. All 8 are ported
+(git_worktree, git_space, dir_scan, git_stage, preview_doc, disk_scan,
+file_types, git_utils).
 
 jpeg_decode, doc_pages and slide_render have a unit test and no GTK, but
 use gdk-pixbuf and Pango: they come after these 8.
@@ -275,7 +273,8 @@ test are the iterations and the seed.
 | preview_doc | ac6cf30f | × 3 seeds: 1,000 rounds each: the old C built with its own preview_doc.h (`-iquote`, appendf variadic there); two documents per side (one appended into the other) built by 0 to 29 random calls (append_len with invalid UTF-8, a NUL inside, -1, 0, NULL; append and appendf in every style and out-of-range ones, negative too; spans with and without arguments, empty and reversed; paragraph spans; append_doc; font files; images and pixels that do not fit; title, section, field, field_styled with label widths 0 to 22, NULL labels, wide characters, multi-line values; item; note; folds; value paths; tables with header or not, numbers, currencies, exponents, percents, wide and combining characters, invalid UTF-8, tabs, NULL cells, short rows, row numbers, right alignment, cell widths 0 to 50); compared after each call: every field, the text, every span, image, fold, path and font file, and the results (offset, size, fold_at, fold_find, path_at); on their own: paragraph_parse (malformed, overflowing), symbol_text, the colour functions (contrast bit for bit), count, text_width, cell_is_number, fold states (toggle, copy, is_folded, signature): 0 differences. Found on the way: PreviewStyle is unsigned in C (no negative value), so a negative style is out of range: the Rust compares as unsigned too. Mutations 9 of 9 caught. preview_doc.h: preview_doc_appendf() is now static inline; preview_formats calls an `appendf!` macro instead; capi::preview_doc keeps its bindings, which now call the Rust by name. bench-scan and bench-preview within budget |
 | disk_scan | 4e3e9aa4 | × 3 seeds: 300 rounds each, two scans a round, of trees made each round (sparse files up to 20 GiB on the group bounds, equal sizes, folders of more than 20 files, dates on the age bounds and in the future, every kind of extension, hidden names, empty and unreadable folders, symbolic links, hard links, named pipes) and of a remote tree (vfs_mount, this program being the ssh that runs find); roots: the tree with trailing separators, NULL and "" (the current folder), a folder of it, the remote tree, a file, missing paths, a link, / filtered down to the tree, /dev/shm (fs_used), /dev with one filesystem (n_mounts); exclusions, a filter (skip, keep, all) that takes snapshots while it runs; `g_get_real_time` and `g_cancellable_is_cancelled` replaced (`--wrap`: a fixed now, cancelled after 0 to 29 checks); compared: the whole tree, every statistic (extensions in their table's order), the snapshot, find, lstat, is_excluded, node_path, entries (max 0 to 8), the other files, then up to 6 removes with the whole state after each; the group functions; NULL arguments: 0 differences. Found on the way: DiskSize is unsigned in C, so disk_size_bounds() of a negative group gives the last group's bounds: the Rust compares as unsigned. Mutations 8 of 9 caught; the other (counting a file with one link in the hard-link set) is equivalent |
 | git_space | e9e13388 | × 3 seeds: 100 rounds each, a repository made by a random script run on a local copy and on a remote one (vfs_mount, this program being the ssh that runs git with sh): tracked files (sparse big ones, empty ones, equal sizes, more than GIT_SPACE_TOP), ignored files and folders (some tracked anyway), untracked files and folders, tracked files deleted from the work tree, hard links (tracked and untracked), symbolic links, a nested repository, a submodule (a "gitdir:" file), an unreadable folder, a named pipe, a .git folder that is not a repository; four scans a round (the top, sub-folders, the nested repository, .git, a folder outside any repository, a missing one; random exclusions), each given to both sides, cancelled after 0 to 59 checks (`--wrap=g_cancellable_is_cancelled`) or not; compared: NULL or not, top, inside, every tally, both lists: 0 differences. Mutations 9 of 9 caught |
-| file_types | — | × 3 seeds: 50,000 rounds each: names with every extension the module knows (random case, dots before, in folders), manual page sections, rotated logs, the special names bare and in a folder, dot-files, trailing dots, "", NULL; contents: every magic number (at its offset, whole, cut, one byte short, with random tails), ZIP heads naming office and e-book parts, text heads of every format the module knows after blanks and a byte order mark, UTF-16 with and without a mark, text with NUL bytes around an SVG head, invalid and cut UTF-8, control characters, random bytes, empty and NULL; every function compared (the extension as a position in the name, labels and family names as strings, every kind from -3 to past the last), file_kind_of_path() on written files, a folder, a missing path and NULL: 0 differences (every kind detected; Jupyter the rarest, 9 times a seed). Mutations 9 of 9 caught. bench-scan and bench-preview within budget |
+| file_types | 12dbb3a1 | × 3 seeds: 50,000 rounds each: names with every extension the module knows (random case, dots before, in folders), manual page sections, rotated logs, the special names bare and in a folder, dot-files, trailing dots, "", NULL; contents: every magic number (at its offset, whole, cut, one byte short, with random tails), ZIP heads naming office and e-book parts, text heads of every format the module knows after blanks and a byte order mark, UTF-16 with and without a mark, text with NUL bytes around an SVG head, invalid and cut UTF-8, control characters, random bytes, empty and NULL; every function compared (the extension as a position in the name, labels and family names as strings, every kind from -3 to past the last), file_kind_of_path() on written files, a folder, a missing path and NULL: 0 differences (every kind detected; Jupyter the rarest, 9 times a seed). Mutations 9 of 9 caught. bench-scan and bench-preview within budget |
+| git_utils | — | × 3 seeds: 150 rounds each: a repository per round from a shell script of random steps (commits adding, changing, deleting, copying and moving files, moves of every shape git prints, binary files, long and UTF-8 names, big changes, messages with blank lines, trailing spaces, invalid bytes or none, a merge, branches, a tag), a clone with an upstream ahead and behind, a detached HEAD, a merge conflict, staged, modified, deleted, removed-from-index, untracked and ignored files, a worktree, a nested repository; compared: root, relative path, git folder, branch and HEAD blob of random paths (missing, relative, ".git" inside, doubled separators, outside any repository), statuses, branch lists, ahead and behind, git_show_commit() of every commit and of odd revisions, file lists by kind with and without ignored files and stopped early, checkouts on two copies of the clone (local, remote and missing branches, a dirty tree) then the branch and statuses; random porcelain (every XY pair, renames, branch lines, cut short), path prefixes, relative dates at every step edge: 0 differences (renames about 290, binary 230, cut names 450, merges 150, conflicts 120, detached heads 170 a seed). Mutations 7 of 9 caught, 2 equivalent (a repository at /; libgit2 reads "/main" as "main") |
 | ssh_session | `sh tools/rust_difftest.sh src/core/ssh_session.c <port>~1 tools/rust_diff/diff_ssh_session.c 300 1` |
 | sftp_client | `sh tools/rust_difftest.sh src/core/sftp_client.c <port>~1 tools/rust_diff/diff_sftp_client.c 300 1` |
 | explorer_row | `EXTRA_CFLAGS="-Dexplorer_row_get_type=c_explorer_row_get_type -Dg_intern_static_string=diff_c_intern" sh tools/rust_difftest.sh src/explorer/explorer_row.c <port>~1 tools/rust_diff/diff_explorer_row.c 2000 1` (the old type is registered as "CExplorerRow") |
@@ -295,6 +294,7 @@ test are the iterations and the seed.
 | disk_scan | `EXTRA_LDFLAGS="-Wl,--wrap=g_cancellable_is_cancelled -Wl,--wrap=g_get_real_time" sh tools/rust_difftest.sh src/core/disk_scan.c <port>~1 tools/rust_diff/diff_disk_scan.c 300 1 <work dir>` |
 | git_space | `EXTRA_LDFLAGS=-Wl,--wrap=g_cancellable_is_cancelled sh tools/rust_difftest.sh src/git/git_space.c <port>~1 tools/rust_diff/diff_git_space.c 100 1 <work dir>` |
 | file_types | `sh tools/rust_difftest.sh src/core/file_types.c <port>~1 tools/rust_diff/diff_file_types.c 50000 1 <work dir>` |
+| git_utils | `sh tools/rust_difftest.sh src/git/git_utils.c <port>~1 tools/rust_diff/diff_git_utils.c 150 1 <work dir>` |
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
 | yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |
