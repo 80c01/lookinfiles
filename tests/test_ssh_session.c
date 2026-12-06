@@ -1,5 +1,7 @@
 /* Unit tests for src/core/ssh_session.c: ssh command lines, the master
- * connection and remote commands, run with a fake ssh (a shell script). */
+ * connection and remote commands, run with a fake ssh (a shell script);
+ * and src/core/ssh_process.c on a subprocess. */
+#include "core/ssh_process.h"
 #include "core/ssh_session.h"
 
 #include <glib/gstdio.h>
@@ -329,6 +331,46 @@ static void remove_tree(const gchar* path) {
     g_remove(path);
 }
 
+static GSubprocess* sh(const gchar* script) {
+    const gchar* argv[] = { "sh", "-c", script, NULL };
+    GSubprocess* sp = g_subprocess_newv(argv,
+                                        G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+                                            G_SUBPROCESS_FLAGS_STDERR_SILENCE,
+                                        NULL);
+    g_assert_nonnull(sp);
+    return sp;
+}
+
+/* An SshProcess over a subprocess: its pipes, its status, a stop */
+static void test_process(void) {
+    g_autoptr(GSubprocess) sp = sh("cat; exit 3");
+    SshProcess* p = ssh_process_new_subprocess(sp);
+    g_assert_true(ssh_process_get_stdin(p) == g_subprocess_get_stdin_pipe(sp));
+    g_assert_true(ssh_process_get_stdout(p) == g_subprocess_get_stdout_pipe(sp));
+    g_assert_true(g_output_stream_write_all(ssh_process_get_stdin(p), "ping", 4, NULL, NULL, NULL));
+    g_output_stream_close(ssh_process_get_stdin(p), NULL, NULL);
+    gchar buf[16] = { 0 };
+    gsize got = 0;
+    g_assert_true(g_input_stream_read_all(ssh_process_get_stdout(p), buf, sizeof buf - 1, &got, NULL, NULL));
+    g_assert_cmpstr(buf, ==, "ping");
+    g_assert_cmpint(ssh_process_wait(p), ==, 3);
+    ssh_process_free(p);
+
+    /* Killed: no exit status */
+    g_autoptr(GSubprocess) hang = sh("exec sleep 30");
+    p = ssh_process_new_subprocess(hang);
+    ssh_process_force_exit(p);
+    g_assert_cmpint(ssh_process_wait(p), ==, -1);
+    ssh_process_free(p);
+
+    /* Freed while running: stopped */
+    g_autoptr(GSubprocess) left = sh("exec sleep 30");
+    ssh_process_free(ssh_process_new_subprocess(left));
+    g_assert_true(g_subprocess_wait(left, NULL, NULL));
+    g_assert_true(g_subprocess_get_if_signaled(left));
+    ssh_process_free(NULL);
+}
+
 int main(int argc, char** argv) {
     tmp_dir = g_dir_make_tmp("ssh_session_test_XXXXXX", NULL);
     g_assert_nonnull(tmp_dir);
@@ -345,6 +387,7 @@ int main(int argc, char** argv) {
     g_test_add_func("/ssh_session/master_missing", test_master_missing);
     g_test_add_func("/ssh_session/exec", test_exec);
     g_test_add_func("/ssh_session/master", test_master);
+    g_test_add_func("/ssh_session/process", test_process);
     gint rc = g_test_run();
 
     remove_tree(tmp_dir);

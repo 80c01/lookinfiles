@@ -69,6 +69,7 @@ pub mod core {
     #[cfg(have_libssh)]
     pub mod ssh_relay;
     pub mod ssh_askpass;
+    pub mod ssh_process;
     pub mod ssh_session;
     pub mod ssh_watch;
     pub mod sysstat;
