@@ -1,4 +1,4 @@
-/* Unit tests for src/code/code_symbol.c, src/code/code_scan.c and src/code/code_scan_c.c:
+/* Unit tests for code_symbol, code_scan and code_scan_c (rust/lookin/src/code/):
  * languages, the identifier under the cursor, and the symbol scanners of
  * the built-in code index. */
 #include "code/code_scan.h"
@@ -196,6 +196,22 @@ static void test_java_csharp(void) {
     ASSERT_SCAN("using System;\nnamespace App.Core;\n[Serializable]\npublic partial class Cart {\n"
                 "  public int Count { get; set; }\n  public void Add(Item i) { }\n}\n",
                 CODE_LANG_CSHARP, "module:Core@2 class:Cart@4 field:Count@5 method:Add@6");
+}
+
+/* The corners of the C-family scanner: skipped #else branches with their
+ * own #if, literals that hide braces and semicolons, <= that is no angle,
+ * bitfields, access labels, names after a closing brace */
+static void test_c_family_details(void) {
+    ASSERT_SCAN("#if A\nint first;\n#else\n#if B\n#endif\nint skipped;\n#endif\nint after;\n", CODE_LANG_C,
+                "variable:first@2 variable:after@8");
+    ASSERT_SCAN("string v = @\"a \"\" b\n} int notme; \";\nint after;\n", CODE_LANG_CSHARP, "variable:v@1 variable:after@3");
+    ASSERT_SCAN("String b = \"\"\"\n  { int notme; \\\"\"\" \"\"\";\nint after;\n", CODE_LANG_JAVA, "variable:b@1 variable:after@3");
+    ASSERT_SCAN("auto r = R\"d(text )x\" ; int hidden; )d\";\nint after;\n", CODE_LANG_CPP, "variable:r@1 variable:after@2");
+    ASSERT_SCAN("bool lt = a <= b, ok;\nint x = c < d;\n", CODE_LANG_CPP, "variable:lt@1 variable:ok@1 variable:x@2");
+    ASSERT_SCAN("class W {\npublic slots:\n  void on();\nprivate:\n  unsigned a : WIDTH;\n  int b : 2, c : 3;\n};\n",
+                CODE_LANG_CPP, "class:W@1 method:on@3! field:a@5 field:b@6 field:c@6");
+    ASSERT_SCAN("struct S { int (*ops[4])(void); } s1, *s2;\ntypedef enum { ONE } Num, *PNum;\nenum class M : int { A };\n",
+                CODE_LANG_CPP, "type:S@1 field:ops@1 variable:s1@1 variable:s2@1 constant:ONE@2 type:Num@2 type:PNum@2 type:M@3 constant:A@3");
 }
 
 static void test_python(void) {
@@ -401,6 +417,7 @@ int main(int argc, char** argv) {
     g_test_add_func("/code_scan/c_variables_and_macros", test_c_variables_and_macros);
     g_test_add_func("/code_scan/c_preprocessor_branches", test_c_preprocessor_branches);
     g_test_add_func("/code_scan/c_locals_skipped", test_c_locals_skipped);
+    g_test_add_func("/code_scan/c_family_details", test_c_family_details);
     g_test_add_func("/code_scan/cpp", test_cpp);
     g_test_add_func("/code_scan/java_csharp", test_java_csharp);
     g_test_add_func("/code_scan/python", test_python);
