@@ -29,10 +29,10 @@ end with every module you port, in the commit of the port.
 
 1. Stage 1, done (jpeg_decode stays in C: below): the modules with a
    unit test (`tests/test_<module>.c`) that use no GTK, GDK or `AppData`.
-2. **Stage 2, in progress**: the modules without a unit test and without
-   widgets (no GTK, GDK, gdk-pixbuf, Pango, Cairo or `AppData` in their
-   includes, followed through the headers), listed below. 1 are left
-   (13 lines).
+2. Stage 2, done (ssh_relay_main stays in C: below): the modules
+   without a unit test and without widgets (no GTK, GDK, gdk-pixbuf,
+   Pango, Cairo or `AppData` in their includes, followed through the
+   headers).
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04: pinned by `rust/Cargo.lock`, not
    in git, in the `make dist` archive for offline package builds:
@@ -190,9 +190,12 @@ The file formats first (office, mail, parquet), then the others; smallest
 first in each group. With no unit test, the differential test is the only
 check: it must cover every branch the module has.
 
-| Module | Lines | Group |
-|---|---|---|
-| ssh_relay_main | 13 | others |
+ssh_relay_main (13 lines) stays in C (the owner's choice, 2026-12-06):
+it is only the `main()` of the Windows `lookinfiles-relay.exe`, linked by
+`$(CC) -mconsole` with liblookin.a (the relay itself, ssh_relay_helper, is
+in Rust). Porting it would mean a second Rust binary with its own
+build.rs (libssh, gio, ws2_32, the console subsystem) and a new Makefile
+rule, only for Windows, which cannot be linked nor run here.
 
 ## How the work is checked
 
