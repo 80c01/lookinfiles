@@ -30,12 +30,18 @@ for v in stable "$MSRV"; do
 done
 WIN=x86_64-pc-windows-gnu
 if rustup +stable target list --installed 2>/dev/null | grep -qx "$WIN"; then
-    # The -sys crates of glib and gio ask pkg-config for the libraries, which a
-    # cross check has none of (and links nothing): name them instead
+    # The -sys crates of glib, gio and gtk4 ask pkg-config for the libraries,
+    # which a cross check has none of (and links nothing): name them instead
     sys=""
     for lib in glib gobject gio; do
         n=$(echo "$lib" | tr a-z A-Z)
         sys="$sys SYSTEM_DEPS_${n}_2_0_NO_PKG_CONFIG=1 SYSTEM_DEPS_${n}_2_0_LIB=$lib-2.0"
+    done
+    # system-deps key:library of the crates of gtk4 (gtk4, gdk4, gsk4,
+    # graphene, pango, cairo, gdk-pixbuf)
+    for dep in GTK4:gtk-4 GRAPHENE_GOBJECT_1_0:graphene-1.0 PANGO:pango-1.0 CAIRO:cairo \
+               CAIRO_GOBJECT:cairo-gobject GDK_PIXBUF_2_0:gdk_pixbuf-2.0; do
+        sys="$sys SYSTEM_DEPS_${dep%%:*}_NO_PKG_CONFIG=1 SYSTEM_DEPS_${dep%%:*}_LIB=${dep#*:}"
     done
     out=$(env $sys LOOKIN_HAVE="$ALL" LOOKIN_C_LIB_DIR=/nonexistent cargo +stable check --locked --release --workspace --all-targets \
           --target "$WIN" --manifest-path "$ROOT/rust/Cargo.toml" --target-dir "$BUILD_DIR/msrv-windows" 2>&1)

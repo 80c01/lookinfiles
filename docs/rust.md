@@ -75,8 +75,10 @@ the old `.c` with its functions renamed (`-Dfoo=c_foo`), link it with
 
 The crates of crates.io are allowed (since 2026-12-04). In use: `glib` and
 `gio` (GObject types and GIO streams written in Rust: `glib::subclass`,
-`gio::subclass`, instead of copying the GLib class structures by hand) and
-`libc` (`statvfs`, `getpwuid`, `struct stat`...).
+`gio::subclass`, instead of copying the GLib class structures by hand),
+`libc` (`statvfs`, `getpwuid`, `struct stat`...) and `gtk4` (0.10, the one
+of glib 0.21, feature `v4_12`: the widgets of stage 3; it brings gdk4,
+gsk4, pango, cairo-rs, gdk-pixbuf and graphene).
 
 They are not in git: `rust/Cargo.lock` pins each version and checksum, the
 build passes `--locked`, and cargo downloads them once into `~/.cargo`. The

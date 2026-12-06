@@ -14,5 +14,6 @@ path = "src/lib.rs"
 # Pinned by rust/Cargo.lock (docs/rust.md, Crates)
 [dependencies]
 glib = "0.21"
+gtk4 = { version = "0.10", features = ["v4_12"] }
 gio = "0.21"
 libc = "0.2"
