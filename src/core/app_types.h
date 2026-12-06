@@ -315,4 +315,13 @@ typedef struct AppData {
     struct FileUndo* file_undo;   /* last trash or move, for undo (file_moves.c) */
 } AppData;
 
+/* The layout of the Rust mirror of AppData, EditorTab and VirtualLayout
+ * (rust/lookin/src/core/app_types.rs), checked by tests/test_app_types.c:
+ * the offset of a field (-1: none) and its size (0: none), the size of a
+ * structure and its number of fields (0: unknown structure) */
+gssize app_types_rust_offset(const gchar* structure, const gchar* field);
+gsize app_types_rust_field_size(const gchar* structure, const gchar* field);
+gsize app_types_rust_size(const gchar* structure);
+gsize app_types_rust_fields(const gchar* structure);
+
 #endif /* APP_TYPES_H */

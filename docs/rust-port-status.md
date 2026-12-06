@@ -66,6 +66,12 @@ as before (differential test, unit tests); the GTK unit tests that run
 without a display where they can; `make ui-test`; and `make check`, which
 fails on the deprecated GTK API (deprecation warnings of gtk4-rs).
 
+Done in step 0: the `gtk4` crate (174a7ee4); the mirror of `AppData`,
+`EditorTab` and `VirtualLayout` (rust/lookin/src/core/app_types.rs,
+checked by tests/test_app_types.c: offset and size of every field, size
+and number of fields of each structure; a field added to the C fails it
+until the mirror follows).
+
 ## How to port one module
 
 One module per commit, subject `Port <module> to Rust`, no body but the

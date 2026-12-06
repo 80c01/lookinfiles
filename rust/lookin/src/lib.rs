@@ -44,6 +44,7 @@ pub mod code {
 
 pub mod core {
     pub mod app_paths;
+    pub mod app_types;
     pub mod containers;
     pub mod countdown;
     pub mod date_bins;
