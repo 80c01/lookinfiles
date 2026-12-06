@@ -404,6 +404,12 @@ static void test_format(void) {
     p = disk_format_files(1);
     g_assert_cmpstr(p, ==, "1 file");
     g_free(p);
+    p = disk_format_percent(1, 1000); /* exactly 0.1%: not "< 0.1%" */
+    g_assert_cmpstr(p, ==, "0.1%");
+    g_free(p);
+    p = disk_format_files(0);
+    g_assert_cmpstr(p, ==, "0 files");
+    g_free(p);
     DiskTally t = { 2000, 3 };
     p = disk_format_tally(&t);
     g_assert_cmpstr(p, ==, "2.0\u00a0kB (3 files)");

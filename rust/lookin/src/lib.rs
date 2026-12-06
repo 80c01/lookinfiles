@@ -48,6 +48,7 @@ pub mod core {
     pub mod diagnostics;
     pub mod disk_remote;
     pub mod disk_scan;
+    pub mod disk_stats;
     pub mod file_types;
     pub mod disk_volumes;
     pub mod folder_complete;
