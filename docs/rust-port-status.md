@@ -70,7 +70,10 @@ Done in step 0: the `gtk4` crate (174a7ee4); the mirror of `AppData`,
 `EditorTab` and `VirtualLayout` (rust/lookin/src/core/app_types.rs,
 checked by tests/test_app_types.c: offset and size of every field, size
 and number of fields of each structure; a field added to the C fails it
-until the mirror follows); the event bus, app_events (Log below).
+until the mirror follows); the event bus, app_events (Log below);
+tools/check_layers.sh applying to the Rust modules its rules on separate
+windows (C names and gtk4-rs names: `Window::new`, `FileDialog`...), on
+calling event subscribers directly and on setting `sidebar_view`.
 
 ## How to port one module
 

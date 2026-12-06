@@ -428,9 +428,9 @@ for pair in update_path_label:topbar update_status_bar:status_bar \
             refresh_listing:file_list; do
     fn=${pair%%:*}
     owner=${pair#*:}
-    for f in $(grep -lE "\b$fn\(" $SRC_C); do
+    for f in $(grep -lE "\b$fn\(" $SRC_C $SRC_RS); do
         case "$(basename "$f")" in
-            $owner.c|main.c) ;;
+            $owner.c|$owner.rs|main.c) ;;
             *) echo "layering: $f calls $fn() directly; use app_emit() (see app_events.h)"; status=1 ;;
         esac
     done
@@ -438,9 +438,9 @@ done
 
 # The explorer view changes through explorer_set_view() (tree_nav.c); only the
 # workspace switch restores it directly.
-for f in $(grep -lE 'app->sidebar_view = ' $SRC_C); do
+for f in $(grep -lE 'app->sidebar_view = ' $SRC_C) $(grep -lE '(\(\*app\)|\bapp)\.sidebar_view = ' $SRC_RS); do
     case "$(basename "$f")" in
-        tree_nav.c|workspace.c) ;;
+        tree_nav.c|workspace.c|tree_nav.rs|workspace.rs) ;;
         *) echo "layering: $f sets app->sidebar_view; use explorer_set_view() (tree_nav.h)"; status=1 ;;
     esac
 done
@@ -452,6 +452,12 @@ for f in $(grep -lE 'gtk_window_new|gtk_(alert|file|color|font)_dialog_new|gtk_f
         main.c) ;;
         *) echo "layering: $f opens a separate window; use AppDialog (dialog.h) inside the main window"; status=1 ;;
     esac
+done
+# The same in the Rust modules, by their C names and their gtk4-rs names
+# (the window of the program is made in main.c, then rust/lookinfiles)
+for f in $(grep -lE 'gtk_window_new|gtk_(alert|file|color|font)_dialog_new|gtk_file_chooser|gtk_message_dialog|gtk_dialog_new|gtk_app_chooser_dialog|GTK_TYPE_WINDOW|GTK_TYPE_DIALOG|\bWindow::(new|builder)\b|ApplicationWindow|\b(Alert|File|Color|Font|Message|AppChooser)Dialog\b|FileChooser|gtk4?::Dialog\b' $SRC_RS); do
+    echo "layering: $f opens a separate window; use AppDialog (dialog.h) inside the main window"
+    status=1
 done
 
 # Dependencies between the directories of src/ (dir:included-dirs), frozen at
