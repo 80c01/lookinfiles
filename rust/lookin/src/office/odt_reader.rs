@@ -1,7 +1,8 @@
 //! OpenDocument text drawn page by page (src/office/odt_reader.h): the
-//! element tree and the styles of odp_styles.c (still C) written with
+//! element tree and the styles of odp_styles written with
 //! doc_writer.
 
+use crate::office::odp_styles::{odp_cascade_add, odp_cascade_add_default, odp_cascade_append, odp_cascade_font_size, odp_cascade_get, odp_cascade_get_either, odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_list_label, odp_node_attr, odp_node_child, odp_node_find, odp_node_free, odp_node_is, odp_node_parse, odp_node_text, odp_styles_add, odp_styles_font, odp_styles_free, odp_styles_list, odp_styles_new, odp_styles_page_margins, odp_styles_page_size};
 use crate::capi::preview_doc::PreviewDoc;
 use crate::formats::zip_reader::{zip_reader_free, zip_reader_get_size, zip_reader_has, zip_reader_open, zip_reader_read, ZipReader};
 use crate::formats::zip_xml::zip_xml_resolve;
@@ -33,7 +34,7 @@ const ALIGN_JUSTIFY: c_int = 3;
 
 /// OdpNode (odp_styles.h): an element, or a run of text (name NULL)
 #[repr(C)]
-pub(crate) struct OdpNode {
+pub struct OdpNode {
     pub(crate) name: *mut c_char,
     pub(crate) attr_names: *mut *mut c_char,
     pub(crate) attr_values: *mut *mut c_char,
@@ -43,7 +44,7 @@ pub(crate) struct OdpNode {
 
 /// OdpListLevel (odp_styles.h)
 #[repr(C)]
-pub(crate) struct OdpListLevel {
+pub struct OdpListLevel {
     pub(crate) set: Gboolean,
     pub(crate) numbered: Gboolean,
     pub(crate) bullet: *mut c_char,
@@ -63,13 +64,13 @@ pub(crate) struct OdpListLevel {
 
 /// OdpList
 #[repr(C)]
-pub(crate) struct OdpList {
+pub struct OdpList {
     pub(crate) levels: [OdpListLevel; LIST_LEVELS],
 }
 
 /// The first fields of OdpStyles (odp_styles.h)
 #[repr(C)]
-pub(crate) struct OdpStyles {
+pub struct OdpStyles {
     pub(crate) styles: *mut GHashTable,
     pub(crate) defaults: *mut GHashTable,
     pub(crate) lists: *mut GHashTable,
@@ -85,7 +86,7 @@ pub(crate) struct OdpStyles {
 /// OdpCascade
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub(crate) struct OdpCascade {
+pub struct OdpCascade {
     pub(crate) chain: [*const c_void; CASCADE_MAX],
     pub(crate) n: c_uint,
 }
@@ -97,31 +98,6 @@ impl OdpCascade {
 }
 
 extern "C" {
-    fn odp_node_parse(zip: *mut c_void, part: *const c_char, max_size: usize, optional: Gboolean, error: *mut *mut c_void) -> *mut OdpNode;
-    fn odp_node_free(node: *mut OdpNode);
-    fn odp_node_attr(node: *const OdpNode, name: *const c_char) -> *const c_char;
-    fn odp_node_child(node: *const OdpNode, name: *const c_char) -> *mut OdpNode;
-    fn odp_node_find(node: *const OdpNode, name: *const c_char) -> *mut OdpNode;
-    fn odp_node_is(node: *const OdpNode, name: *const c_char) -> Gboolean;
-    fn odp_node_text(node: *const OdpNode) -> *mut c_char;
-    fn odp_length(value: *const c_char, fallback: f64) -> f64;
-    fn odp_color(value: *const c_char, fallback: u32) -> u32;
-    fn odp_first_family(families: *const c_char) -> *mut c_char;
-    fn odp_styles_new() -> *mut OdpStyles;
-    fn odp_styles_free(styles: *mut OdpStyles);
-    fn odp_styles_add(styles: *mut OdpStyles, root: *const OdpNode);
-    fn odp_styles_font(styles: *const OdpStyles, face: *const c_char) -> *const c_char;
-    fn odp_styles_list(styles: *const OdpStyles, name: *const c_char) -> *const OdpList;
-    fn odp_styles_page_size(styles: *const OdpStyles, master: *const c_char, width: *mut f64, height: *mut f64) -> Gboolean;
-    fn odp_styles_page_margins(styles: *const OdpStyles, master: *const c_char, margins: *mut f64) -> Gboolean;
-    fn odp_list_label(level: *const OdpListLevel, n: c_int) -> *mut c_char;
-    fn odp_cascade_add(c: *mut OdpCascade, styles: *const OdpStyles, family: *const c_char, name: *const c_char);
-    fn odp_cascade_add_default(c: *mut OdpCascade, styles: *const OdpStyles, family: *const c_char);
-    fn odp_cascade_append(c: *mut OdpCascade, other: *const OdpCascade);
-    fn odp_cascade_get(c: *const OdpCascade, key: *const c_char) -> *const c_char;
-    fn odp_cascade_get_either(c: *const OdpCascade, key: *const c_char, other: *const c_char, second: *mut Gboolean) -> *const c_char;
-    fn odp_cascade_get_explicit(c: *const OdpCascade, key: *const c_char) -> *const c_char;
-    fn odp_cascade_font_size(c: *const OdpCascade, fallback: f64) -> f64;
     fn doc_pages_preview(title: *const c_char, subtitle: *const c_char, setup: *const DocPageSetup, header: *const DocModel, body: *const DocModel, footer: *const DocModel, note: *const c_char, zoom: f64) -> *mut PreviewDoc;
     fn g_hash_table_contains(table: *mut GHashTable, key: *const c_void) -> Gboolean;
     fn g_bytes_get_size(bytes: *mut c_void) -> usize;

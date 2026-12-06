@@ -3,6 +3,7 @@
 //! table:table with columns, rows, spans, cell styles and templates; as
 //! slide_render paragraphs and tables. odp_styles stays in C.
 
+use crate::office::odp_styles::{odp_cascade_add, odp_cascade_append, odp_cascade_font_size, odp_cascade_get, odp_cascade_get_either, odp_color, odp_first_family, odp_length, odp_list_label, odp_node_attr, odp_node_is, odp_percent, odp_styles_font, odp_styles_list, odp_styles_template_part};
 use crate::glib::{self, cstr, GPtrArray, Gboolean};
 use crate::office::odt_reader::{OdpCascade, OdpList, OdpListLevel, OdpNode, OdpStyles, LIST_LEVELS};
 use crate::office::pptx_build::{SlideCell, SlideParagraph, SlideRun, SlideTable};
@@ -43,21 +44,6 @@ pub(crate) struct OdpTextContext {
 
 extern "C" {
     // As odt_reader.rs and odp_reader.rs declare them
-    fn odp_node_attr(node: *const OdpNode, name: *const c_char) -> *const c_char;
-    fn odp_node_is(node: *const OdpNode, name: *const c_char) -> Gboolean;
-    fn odp_length(value: *const c_char, fallback: f64) -> f64;
-    fn odp_color(value: *const c_char, fallback: u32) -> u32;
-    fn odp_percent(value: *const c_char) -> f64;
-    fn odp_first_family(families: *const c_char) -> *mut c_char;
-    fn odp_styles_font(styles: *const OdpStyles, face: *const c_char) -> *const c_char;
-    fn odp_styles_list(styles: *const OdpStyles, name: *const c_char) -> *const OdpList;
-    fn odp_styles_template_part(styles: *const OdpStyles, name: *const c_char, part: *const c_char) -> *const c_char;
-    fn odp_list_label(level: *const OdpListLevel, n: c_int) -> *mut c_char;
-    fn odp_cascade_add(c: *mut OdpCascade, styles: *const OdpStyles, family: *const c_char, name: *const c_char);
-    fn odp_cascade_append(c: *mut OdpCascade, other: *const OdpCascade);
-    fn odp_cascade_get(c: *const OdpCascade, key: *const c_char) -> *const c_char;
-    fn odp_cascade_get_either(c: *const OdpCascade, key: *const c_char, other: *const c_char, second: *mut Gboolean) -> *const c_char;
-    fn odp_cascade_font_size(c: *const OdpCascade, fallback: f64) -> f64;
     fn slide_paragraph_new() -> *mut SlideParagraph;
     fn slide_paragraph_add_run(para: *mut SlideParagraph, text: *const c_char, len: isize) -> *mut SlideRun;
     fn slide_table_new(rows: c_uint, cols: c_uint) -> *mut SlideTable;

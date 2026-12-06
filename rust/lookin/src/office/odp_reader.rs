@@ -1,14 +1,15 @@
 //! OpenDocument presentations drawn like Impress (src/office/odp_reader.h):
-//! the pages read into the slide model of slide_render.c; odp_styles
-//! stays in C.
+//! the pages read into the slide model of slide_render.c, with the trees
+//! and styles of odp_styles.
 
+use crate::office::odp_styles::{OdpGradient, odp_cascade_add, odp_cascade_add_default, odp_cascade_get, odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_node_attr, odp_node_child, odp_node_free, odp_node_is, odp_node_parse, odp_node_text, odp_percent, odp_styles_add, odp_styles_font, odp_styles_free, odp_styles_new, odp_styles_page_size, odp_styles_style_list};
 use crate::capi::preview_doc::PreviewDoc;
 use crate::formats::zip_reader::{zip_reader_free, zip_reader_has, zip_reader_open, zip_reader_read, ZipReader};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstr, cstring, GArray, GHashTable, GPtrArray, Gboolean};
 use crate::office::odp_geometry::{odp_geometry_enhanced, odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox, OdpEnhanced, SlidePathStep};
 use crate::office::odp_text::{odp_text_paragraphs, odp_text_table, OdpTextContext};
-use crate::office::odt_reader::{OdpCascade, OdpList, OdpNode, OdpStyles};
+use crate::office::odt_reader::{OdpCascade, OdpNode, OdpStyles};
 use crate::office::pptx::{Slide, SlideDeck};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
@@ -78,37 +79,7 @@ struct SlideShape {
     table: *mut c_void,
 }
 
-/// OdpGradient (odp_styles.h)
-#[repr(C)]
-struct OdpGradient {
-    start: u32,
-    end: u32,
-    angle: f64,
-    axial: Gboolean,
-    radial: Gboolean,
-}
-
 extern "C" {
-    fn odp_node_parse(zip: *mut c_void, part: *const c_char, max_size: usize, optional: Gboolean, error: *mut *mut c_void) -> *mut OdpNode;
-    fn odp_node_free(node: *mut OdpNode);
-    fn odp_node_attr(node: *const OdpNode, name: *const c_char) -> *const c_char;
-    fn odp_node_child(node: *const OdpNode, name: *const c_char) -> *mut OdpNode;
-    fn odp_node_is(node: *const OdpNode, name: *const c_char) -> Gboolean;
-    fn odp_node_text(node: *const OdpNode) -> *mut c_char;
-    fn odp_length(value: *const c_char, fallback: f64) -> f64;
-    fn odp_color(value: *const c_char, fallback: u32) -> u32;
-    fn odp_percent(value: *const c_char) -> f64;
-    fn odp_first_family(families: *const c_char) -> *mut c_char;
-    fn odp_styles_new() -> *mut OdpStyles;
-    fn odp_styles_free(styles: *mut OdpStyles);
-    fn odp_styles_add(styles: *mut OdpStyles, root: *const OdpNode);
-    fn odp_styles_font(styles: *const OdpStyles, face: *const c_char) -> *const c_char;
-    fn odp_styles_style_list(styles: *const OdpStyles, family: *const c_char, name: *const c_char) -> *const OdpList;
-    fn odp_styles_page_size(styles: *const OdpStyles, master: *const c_char, width: *mut f64, height: *mut f64) -> Gboolean;
-    fn odp_cascade_add(c: *mut OdpCascade, styles: *const OdpStyles, family: *const c_char, name: *const c_char);
-    fn odp_cascade_add_default(c: *mut OdpCascade, styles: *const OdpStyles, family: *const c_char);
-    fn odp_cascade_get(c: *const OdpCascade, key: *const c_char) -> *const c_char;
-    fn odp_cascade_get_explicit(c: *const OdpCascade, key: *const c_char) -> *const c_char;
     fn slide_deck_new(width: f64, height: f64) -> *mut SlideDeck;
     fn slide_deck_free(deck: *mut SlideDeck);
     fn slide_deck_preview(deck: *const SlideDeck, title: *const c_char, subtitle: *const c_char, max_drawn: c_uint, zoom: f64) -> *mut PreviewDoc;

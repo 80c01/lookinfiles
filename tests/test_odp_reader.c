@@ -242,6 +242,232 @@ static void test_styles(void) {
     g_free(text);
 }
 
+static void test_tree_edges(void) {
+    GError* error = NULL;
+    /* Blank runs are kept inside text:* only; adjacent runs join */
+    g_autoptr(OdpNode) root = odp_node_parse_text("<a> <text:p>x<text:s/>y<text:tab/>z<text:line-break/>w &amp; v</text:p>"
+                                                  "<text:p> </text:p><text:h>T</text:h><b k=\"1\" j=\"2\"> </b></a>",
+                                                  -1, &error);
+    g_assert_no_error(error);
+    g_assert_cmpuint(root->children->len, ==, 4);
+    OdpNode* p = g_ptr_array_index(root->children, 0);
+    OdpNode* last = g_ptr_array_index(p->children, p->children->len - 1);
+    g_assert_null(last->name);
+    g_assert_cmpstr(last->text, ==, "w & v");
+    gchar* text = odp_node_text(root);
+    g_assert_cmpstr(text, ==, "x y\tz\nw & v\n \nT");
+    g_free(text);
+    OdpNode* b = odp_node_child(root, "b");
+    g_assert_cmpuint(b->children->len, ==, 0);
+    g_assert_cmpstr(odp_node_attr(b, "j"), ==, "2");
+    g_assert_null(odp_node_attr(b, "x"));
+    g_assert_null(odp_node_attr(NULL, "x"));
+    g_assert_true(odp_node_is(b, "b"));
+    g_assert_false(odp_node_is(last, "b"));
+    g_assert_true(odp_node_find(root, "text:s") != NULL);
+    g_assert_null(odp_node_child(root, "text:s"));
+    text = odp_node_text(NULL);
+    g_assert_cmpstr(text, ==, "");
+    g_free(text);
+
+    /* 256 levels at most; empty and broken documents fail */
+    GString* deep = g_string_new(NULL);
+    for (gint i = 0; i < 256; i++) g_string_append(deep, "<d>");
+    for (gint i = 0; i < 256; i++) g_string_append(deep, "</d>");
+    OdpNode* ok = odp_node_parse_text(deep->str, -1, &error);
+    g_assert_no_error(error);
+    odp_node_free(ok);
+    g_string_prepend(deep, "<d>");
+    g_string_append(deep, "</d>");
+    g_assert_null(odp_node_parse_text(deep->str, -1, &error));
+    g_assert_error(error, G_MARKUP_ERROR, G_MARKUP_ERROR_INVALID_CONTENT);
+    g_clear_error(&error);
+    g_string_free(deep, TRUE);
+    g_assert_null(odp_node_parse_text("  ", -1, &error));
+    g_assert_error(error, G_MARKUP_ERROR, G_MARKUP_ERROR_EMPTY);
+    g_clear_error(&error);
+    g_assert_null(odp_node_parse_text("<a><b></a>", -1, &error));
+    g_assert_nonnull(error);
+    g_clear_error(&error);
+}
+
+static void test_values_edges(void) {
+    g_assert_cmpfloat(odp_length(" 4 pt", 0), ==, 4);
+    g_assert_cmpfloat(odp_length("2pc", 0), ==, 24);
+    g_assert_cmpfloat(odp_length("16px", 0), ==, 12);
+    g_assert_cmpfloat(odp_length("3", 0), ==, 3);
+    g_assert_cmpfloat(odp_length("5em", -2), ==, -2);
+    g_assert_cmpfloat(odp_length("1e400cm", -2), ==, -2);
+    g_assert_cmpfloat(odp_length("", -2), ==, -2);
+    g_assert_cmphex(odp_color("#12345", 9), ==, 9);
+    g_assert_cmphex(odp_color("#1234567", 9), ==, 9);
+    g_assert_cmphex(odp_color("#gggggg", 9), ==, 9);
+    g_assert_cmpfloat(odp_percent("%"), ==, -1);
+    g_assert_cmpfloat(odp_percent("-20%"), ==, -0.2);
+    g_assert_null(odp_first_family(" , y"));
+    g_assert_null(odp_first_family("\"\""));
+    g_assert_null(odp_first_family(NULL));
+    gchar* f = odp_first_family("'");
+    g_assert_cmpstr(f, ==, "'");
+    g_free(f);
+    f = odp_first_family(" \"Q\" ");
+    g_assert_cmpstr(f, ==, "Q");
+    g_free(f);
+
+    /* Labels: letters past z, roman numerals clamped to 1..3999 */
+    OdpListLevel l = { 0 };
+    static const struct {
+        const gchar* format;
+        gint n;
+        const gchar* label;
+    } CASES[] = {
+        { "a", 26, "z" },   { "a", 27, "aa" },   { "A", 52, "AZ" }, { "a", 703, "aaa" }, { "a", 0, "" },
+        { "i", 4, "iv" },   { "I", 1994, "MCMXCIV" }, { "i", 0, "i" }, { "I", 5000, "MMMCMXCIX" },
+        { "", 3, "" },      { NULL, 12, "12" },  { "x", -3, "-3" },
+    };
+    for (gsize i = 0; i < G_N_ELEMENTS(CASES); i++) {
+        l.num_format = (gchar*)CASES[i].format;
+        gchar* label = odp_list_label(&l, CASES[i].n);
+        g_assert_cmpstr(label, ==, CASES[i].label);
+        g_free(label);
+    }
+    l.num_format = "1";
+    l.num_prefix = "(";
+    l.num_suffix = ")";
+    gchar* label = odp_list_label(&l, 7);
+    g_assert_cmpstr(label, ==, "(7)");
+    g_free(label);
+}
+
+static void test_styles_edges(void) {
+    GString* x = g_string_new("<office:document-styles " NS "><office:font-face-decls>"
+                              "<style:font-face style:name=\"F0\" svg:font-family=\"'Open Sans', Arial\"/>"
+                              "<style:font-face style:name=\"F1\" svg:font-family=\"\"/></office:font-face-decls>"
+                              "<office:styles>"
+                              "<text:list-style style:name=\"L\">"
+                              "<text:list-level-style-number text:level=\"2\" style:num-format=\"A\" text:start-value=\"3\""
+                              " style:num-suffix=\".\"><style:list-level-properties text:space-before=\"1in\""
+                              " text:list-level-position-and-space-mode=\"label-alignment\">"
+                              "<style:list-level-label-alignment fo:margin-left=\"2pt\" fo:text-indent=\"-1pt\"/>"
+                              "</style:list-level-properties><style:text-properties style:font-name=\"F0\""
+                              " fo:font-size=\"50%\" fo:color=\"#102030\"/></text:list-level-style-number>"
+                              "<text:list-level-style-image text:level=\"3\"><style:text-properties"
+                              " style:use-window-font-color=\"true\" fo:color=\"#102030\"/></text:list-level-style-image>"
+                              "<text:list-level-style-bullet text:level=\"11\" text:bullet-char=\"-\"/>"
+                              "<text:list-level-style-bullet text:level=\"10\" text:bullet-char=\"\"/>"
+                              "</text:list-style>"
+                              "<draw:gradient draw:name=\"g1\" draw:angle=\"450\" draw:style=\"axial\"/>"
+                              "<draw:gradient draw:name=\"g2\" draw:angle=\"50grad\" draw:style=\"ellipsoid\""
+                              " draw:start-color=\"#ff0000\" draw:end-color=\"bad\"/>"
+                              "<draw:gradient draw:name=\"g3\" draw:angle=\"30deg\" draw:style=\"linear\"/>"
+                              "<style:default-style style:family=\"text\"><style:text-properties fo:color=\"#000000\""
+                              " fo:font-size=\"10pt\"/></style:default-style>"
+                              "<style:style style:family=\"text\" style:name=\"A\" style:parent-style-name=\"A\">"
+                              "<style:text-properties fo:font-size=\"200%\"/><style:paragraph-properties>"
+                              "<text:list-style style:name=\"In\"><text:list-level-style-bullet text:bullet-char=\"*\"/>"
+                              "</text:list-style></style:paragraph-properties></style:style>");
+    /* A chain of 20 parents: only 16 are followed */
+    for (gint i = 0; i < 20; i++) {
+        g_string_append_printf(x, "<style:style style:family=\"text\" style:name=\"S%d\" style:parent-style-name=\"S%d\">"
+                               "<style:text-properties fo:font-size=\"%s\" fo:margin-left=\"%d\"/></style:style>",
+                               i, i + 1, i == 16 ? "20pt" : "100%", i);
+    }
+    g_string_append(x, "</office:styles><office:automatic-styles><style:page-layout style:name=\"P\">"
+                       "<style:page-layout-properties fo:page-width=\"10in\" fo:page-height=\"5in\""
+                       " fo:margin-top=\"1cm\"/></style:page-layout>"
+                       "<style:page-layout style:name=\"Bad\"><style:page-layout-properties fo:page-width=\"0\""
+                       " fo:page-height=\"5in\"/></style:page-layout></office:automatic-styles>"
+                       "<office:master-styles><style:master-page style:name=\"M\" style:page-layout-name=\"P\"/>"
+                       "<style:master-page style:name=\"N\" style:page-layout-name=\"Bad\"/>"
+                       "</office:master-styles></office:document-styles>");
+    GError* error = NULL;
+    g_autoptr(OdpNode) root = odp_node_parse_text(x->str, -1, &error);
+    g_assert_no_error(error);
+    g_string_free(x, TRUE);
+    g_autoptr(OdpStyles) st = odp_styles_new();
+    odp_styles_add(st, root);
+    g_assert_cmpstr(odp_styles_font(st, "F0"), ==, "Open Sans");
+    g_assert_null(odp_styles_font(st, "F1"));
+    g_assert_null(odp_styles_font(st, NULL));
+
+    const OdpList* l = odp_styles_list(st, "L");
+    g_assert_nonnull(l);
+    const OdpListLevel* v = &l->levels[1];
+    g_assert_true(v->set && v->numbered);
+    g_assert_cmpint(v->start, ==, 3);
+    g_assert_cmpfloat(v->space_before, ==, 72);
+    g_assert_true(v->label_alignment);
+    g_assert_cmpfloat(v->margin_left, ==, 2);
+    g_assert_cmpfloat(v->text_indent, ==, -1);
+    g_assert_cmpstr(v->font, ==, "Open Sans");
+    g_assert_cmpfloat(v->size_percent, ==, 0.5);
+    g_assert_cmphex(v->color, ==, 0x102030);
+    gchar* label = odp_list_label(v, 28);
+    g_assert_cmpstr(label, ==, "AB.");
+    g_free(label);
+    g_assert_cmpstr(l->levels[2].bullet, ==, "•");
+    g_assert_cmphex(l->levels[2].color, ==, 0xFFFFFFFFu);
+    g_assert_true(l->levels[9].set);
+    g_assert_null(l->levels[9].bullet);
+    g_assert_false(l->levels[0].set);
+    /* A list inside properties, found through the style (even a cycle) */
+    const OdpList* in = odp_styles_style_list(st, "text", "A");
+    g_assert_true(in == odp_styles_list(st, "In"));
+    g_assert_cmpstr(in->levels[0].bullet, ==, "*");
+    g_assert_null(odp_styles_style_list(st, "text", "S0"));
+    g_assert_null(odp_styles_style_list(st, "paragraph", "A"));
+
+    const OdpGradient* g1 = g_hash_table_lookup(st->gradients, "g1");
+    const OdpGradient* g2 = g_hash_table_lookup(st->gradients, "g2");
+    const OdpGradient* g3 = g_hash_table_lookup(st->gradients, "g3");
+    g_assert_cmpfloat(g1->angle, ==, 45);
+    g_assert_true(g1->axial && !g1->radial);
+    g_assert_cmpfloat(g2->angle, ==, 45);
+    g_assert_true(!g2->axial && g2->radial);
+    g_assert_cmphex(g2->start, ==, 0xFF0000);
+    g_assert_cmphex(g2->end, ==, 0xFFFFFF);
+    g_assert_cmpfloat(g3->angle, ==, 30);
+    g_assert_false(g3->radial);
+
+    gdouble w = 0, h = 0, m[4] = { 0 };
+    g_assert_true(odp_styles_page_size(st, "M", &w, &h));
+    g_assert_cmpfloat(w, ==, 720);
+    g_assert_cmpfloat(h, ==, 360);
+    g_assert_true(odp_styles_page_margins(st, "M", m));
+    g_assert_cmpfloat_with_epsilon(m[0], 72 / 2.54, 1e-9);
+    g_assert_cmpfloat(m[1], ==, 56.7);
+    g_assert_false(odp_styles_page_size(st, "N", &w, &h));
+    g_assert_false(odp_styles_page_margins(st, NULL, m));
+    g_assert_cmpstr(st->first_master, ==, "M");
+
+    /* Parents: 16 at most, so S16's 20pt is out of reach */
+    OdpCascade c = { { 0 }, 0 };
+    odp_cascade_add(&c, st, "text", "S0");
+    g_assert_cmpuint(c.n, ==, 16);
+    g_assert_cmpfloat(odp_cascade_font_size(&c, 12), ==, 12);
+    odp_cascade_add_default(&c, st, "text");
+    g_assert_cmpfloat(odp_cascade_font_size(&c, 12), ==, 10);
+    g_assert_cmpstr(odp_cascade_get(&c, "fo:color"), ==, "#000000");
+    g_assert_null(odp_cascade_get_explicit(&c, "fo:color"));
+    gboolean second = TRUE;
+    g_assert_cmpstr(odp_cascade_get_either(&c, "fo:color", "fo:margin-left", &second), ==, "0");
+    g_assert_true(second);
+    g_assert_cmpstr(odp_cascade_get_either(&c, "fo:margin-left", "fo:color", &second), ==, "0");
+    g_assert_false(second);
+    g_assert_null(odp_cascade_get_either(&c, "none", "nada", &second));
+    g_assert_false(second);
+    /* Relative sizes multiply; a cycle stops at 16 */
+    OdpCascade a = { { 0 }, 0 };
+    odp_cascade_add(&a, st, "text", "A");
+    g_assert_cmpuint(a.n, ==, 16);
+    odp_cascade_add_default(&a, st, "text");
+    g_assert_cmpfloat(odp_cascade_font_size(&a, 1), ==, 10 * 65536.0);
+    /* 48 entries at most */
+    odp_cascade_append(&c, &a);
+    odp_cascade_append(&c, &a);
+    g_assert_cmpuint(c.n, ==, ODP_CASCADE_MAX);
+}
+
 /* ---- Geometry ---- */
 
 static void test_svg_path(void) {
@@ -601,6 +827,9 @@ int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/odp/values", test_values);
     g_test_add_func("/odp/styles", test_styles);
+    g_test_add_func("/odp/tree_edges", test_tree_edges);
+    g_test_add_func("/odp/values_edges", test_values_edges);
+    g_test_add_func("/odp/styles_edges", test_styles_edges);
     g_test_add_func("/odp/svg_path", test_svg_path);
     g_test_add_func("/odp/enhanced", test_enhanced);
     g_test_add_func("/odp/svg_path_edges", test_svg_path_edges);
