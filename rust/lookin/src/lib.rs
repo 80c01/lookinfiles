@@ -150,6 +150,7 @@ pub mod office {
     pub mod epub;
     pub mod odf;
     pub mod odp_reader;
+    pub mod odp_text;
     pub mod odt_reader;
     pub mod office97;
     pub mod ole_props;

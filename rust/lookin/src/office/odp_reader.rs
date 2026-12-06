@@ -1,11 +1,12 @@
 //! OpenDocument presentations drawn like Impress (src/office/odp_reader.h):
 //! the pages read into the slide model of slide_render.c; odp_styles,
-//! odp_geometry and odp_text stay in C.
+//! odp_geometry stays in C.
 
 use crate::capi::preview_doc::PreviewDoc;
 use crate::formats::zip_reader::{zip_reader_free, zip_reader_has, zip_reader_open, zip_reader_read, ZipReader};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstr, cstring, GArray, GHashTable, GPtrArray, Gboolean};
+use crate::office::odp_text::{odp_text_paragraphs, odp_text_table, OdpTextContext};
 use crate::office::odt_reader::{OdpCascade, OdpList, OdpNode, OdpStyles};
 use crate::office::pptx::{Slide, SlideDeck};
 use std::collections::HashMap;
@@ -107,21 +108,6 @@ struct OdpEnhanced {
     height: f64,
 }
 
-/// OdpTextContext (odp_text.h)
-#[repr(C)]
-struct OdpTextContext {
-    styles: *const OdpStyles,
-    base: OdpCascade,
-    outline_prefix: *const c_char,
-    list: *const OdpList,
-    page_number: c_uint,
-    footer: *const c_char,
-    date_time: *const c_char,
-    header: *const c_char,
-    background: u32,
-    default_size: f64,
-}
-
 extern "C" {
     fn odp_node_parse(zip: *mut c_void, part: *const c_char, max_size: usize, optional: Gboolean, error: *mut *mut c_void) -> *mut OdpNode;
     fn odp_node_free(node: *mut OdpNode);
@@ -147,8 +133,6 @@ extern "C" {
     fn odp_geometry_svg_path(d: *const c_char, min_x: f64, min_y: f64) -> *mut GArray;
     fn odp_geometry_points(points: *const c_char, min_x: f64, min_y: f64, close: Gboolean) -> *mut GArray;
     fn odp_geometry_enhanced(g: *const OdpEnhanced) -> *mut GArray;
-    fn odp_text_paragraphs(ctx: *const OdpTextContext, container: *const OdpNode, out: *mut GPtrArray);
-    fn odp_text_table(ctx: *const OdpTextContext, table: *const OdpNode, width: f64, height: f64) -> *mut c_void;
     fn slide_deck_new(width: f64, height: f64) -> *mut SlideDeck;
     fn slide_deck_free(deck: *mut SlideDeck);
     fn slide_deck_preview(deck: *const SlideDeck, title: *const c_char, subtitle: *const c_char, max_drawn: c_uint, zoom: f64) -> *mut PreviewDoc;
@@ -774,7 +758,7 @@ unsafe fn shape_text(r: &Reader, n: *const OdpNode, c: &OdpCascade, s: &mut Slid
     } else {
         18.0
     };
-    odp_text_paragraphs(&ctx, container, s.paragraphs);
+    odp_text_paragraphs((&ctx as *const OdpTextContext).cast(), container.cast(), s.paragraphs);
     drop(prefix);
 }
 
@@ -798,7 +782,7 @@ unsafe fn frame_shape(r: &mut Reader, n: *const OdpNode) -> *mut SlideShape {
             s.picture = null_mut();
         }
         let ctx = text_context(r, &c, s);
-        s.table = odp_text_table(&ctx, table, s.w, s.h);
+        s.table = odp_text_table((&ctx as *const OdpTextContext).cast(), table.cast(), s.w, s.h);
     } else if !text_box.is_null() {
         shape_text(r, n, &c, s, text_box);
     } else {

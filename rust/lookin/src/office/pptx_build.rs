@@ -143,57 +143,57 @@ pub struct PptxTree {
     show_master_sp: Gboolean,
 }
 
-/// SlideRun (slide_render.h)
+/// SlideRun (slide_render.h; shared with odp_text)
 #[repr(C)]
-struct SlideRun {
-    text: *mut c_char,
-    font: *mut c_char,
-    size: f64,
-    bold: Gboolean,
-    italic: Gboolean,
-    underline: Gboolean,
-    strike: Gboolean,
-    baseline: c_int,
-    color: u32,
+pub(crate) struct SlideRun {
+    pub(crate) text: *mut c_char,
+    pub(crate) font: *mut c_char,
+    pub(crate) size: f64,
+    pub(crate) bold: Gboolean,
+    pub(crate) italic: Gboolean,
+    pub(crate) underline: Gboolean,
+    pub(crate) strike: Gboolean,
+    pub(crate) baseline: c_int,
+    pub(crate) color: u32,
 }
 
 /// SlideParagraph (slide_render.h)
 #[repr(C)]
-struct SlideParagraph {
-    runs: *mut GPtrArray,
-    align: c_int,
-    left: f64,
-    indent: f64,
-    space_before: f64,
-    space_after: f64,
-    line_spacing: f64,
-    bullet: *mut c_char,
-    bullet_color: u32,
-    bullet_scale: f64,
-    bullet_font: *mut c_char,
-    size: f64,
+pub(crate) struct SlideParagraph {
+    pub(crate) runs: *mut GPtrArray,
+    pub(crate) align: c_int,
+    pub(crate) left: f64,
+    pub(crate) indent: f64,
+    pub(crate) space_before: f64,
+    pub(crate) space_after: f64,
+    pub(crate) line_spacing: f64,
+    pub(crate) bullet: *mut c_char,
+    pub(crate) bullet_color: u32,
+    pub(crate) bullet_scale: f64,
+    pub(crate) bullet_font: *mut c_char,
+    pub(crate) size: f64,
 }
 
 /// SlideCell (slide_render.h)
 #[repr(C)]
-struct SlideCell {
-    paragraphs: *mut GPtrArray,
-    fill: u32,
-    col_span: c_uint,
-    row_span: c_uint,
-    merged: Gboolean,
-    anchor: c_int,
+pub(crate) struct SlideCell {
+    pub(crate) paragraphs: *mut GPtrArray,
+    pub(crate) fill: u32,
+    pub(crate) col_span: c_uint,
+    pub(crate) row_span: c_uint,
+    pub(crate) merged: Gboolean,
+    pub(crate) anchor: c_int,
 }
 
 /// SlideTable (slide_render.h)
 #[repr(C)]
-struct SlideTable {
-    rows: c_uint,
-    cols: c_uint,
-    col_widths: *mut f64,
-    row_heights: *mut f64,
-    cells: *mut SlideCell,
-    border: u32,
+pub(crate) struct SlideTable {
+    pub(crate) rows: c_uint,
+    pub(crate) cols: c_uint,
+    pub(crate) col_widths: *mut f64,
+    pub(crate) row_heights: *mut f64,
+    pub(crate) cells: *mut SlideCell,
+    pub(crate) border: u32,
 }
 
 /// SlideShape (slide_render.h)
