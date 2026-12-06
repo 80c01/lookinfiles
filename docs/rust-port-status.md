@@ -33,10 +33,38 @@ end with every module you port, in the commit of the port.
    without a unit test and without widgets (no GTK, GDK, gdk-pixbuf,
    Pango, Cairo or `AppData` in their includes, followed through the
    headers).
-3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
-   allowed for the port since 2026-12-04: pinned by `rust/Cargo.lock`, not
-   in git, in the `make dist` archive for offline package builds:
-   docs/rust.md, "Crates"; glib, gio and libc are in since 2026-12-05).
+3. **Stage 3, in progress**: the widgets and the window, with gtk4-rs
+   (the crates are allowed for the port since 2026-12-04: pinned by
+   `rust/Cargo.lock`, not in git, in the `make dist` archive for offline
+   package builds: docs/rust.md, "Crates"; glib, gio and libc are in since
+   2026-12-05). Plan: "Stage 3" below.
+
+### Stage 3
+
+What is left: about 250 C files, 118,000 lines, all with GTK or
+`AppData`. Decided by the owner on 2026-12-06: gtk4-rs (not raw FFI),
+`make ui-test` after each module and `make ui-shots` at the end of each
+step (for this stage, instead of only on request), and a stop at the end of
+each step for the owner to test the interface. Bottom up, in the order of
+the layers (docs/architecture.md), one module per commit:
+
+0. Preparation: the `gtk4` crate (0.10, the one of glib 0.21, feature
+   `v4_12`); a Rust mirror of `AppData` (`#[repr(C)]`, checked field by
+   field against the C layout by a unit test) while C and Rust share it;
+   the event bus (app_events); `tools/check_layers.sh` applying its window
+   rule (no other top-level window) and its event rule to the Rust.
+1. The leaf widgets and the theme: `widgets/`, `theme/`.
+2. The features, the most isolated first: sysmon, clock, games, diskuse,
+   notes, tasks, debug, jupyter, media, search, git, markup, code,
+   canvas, vim, preview, explorer, editor.
+3. The window chrome: topbar, status_bar, sidebar, help, preferences, ui.
+4. The entry point: `lookin_main` (main.c) moves into `rust/lookinfiles`;
+   `AppData` becomes a Rust structure and the `repr(C)` mirrors go.
+
+The checks of a module: the logic without widgets taken out and checked
+as before (differential test, unit tests); the GTK unit tests that run
+without a display where they can; `make ui-test`; and `make check`, which
+fails on the deprecated GTK API (deprecation warnings of gtk4-rs).
 
 ## How to port one module
 
