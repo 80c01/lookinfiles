@@ -12,7 +12,7 @@ end with every module you port, in the commit of the port.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 219 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
+- 220 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
   being part of `canvas_doc`, `dunnet_world.rs` and `dunnet_consoles.rs` of
   `dunnet`, `preview_formats_docs.rs` of `preview_formats`,
   `archive_listing_libarchive.rs` of `archive_listing`,
@@ -21,8 +21,8 @@ end with every module you port, in the commit of the port.
   `ssh_relay_conn.rs` of `ssh_relay`, `sftp_client_files.rs` of
   `sftp_client`, `sysstat_host_windows.rs` of `sysstat_host`,
   `ssh_watch_windows.rs` of `ssh_watch`, `file_type_icons_table.rs` (generated)
-  of `file_type_icons`), 109,302 lines of Rust; 261 C modules are left
-  (123,049 lines).
+  of `file_type_icons`), 109,631 lines of Rust; 260 C modules are left
+  (122,815 lines).
 
 ### Stages
 
@@ -32,8 +32,8 @@ end with every module you port, in the commit of the port.
    use no GTK, GDK or `AppData`.
 2. **Stage 2, in progress**: the modules without a unit test and without
    widgets (no GTK, GDK, gdk-pixbuf, Pango, Cairo or `AppData` in their
-   includes, followed through the headers), listed below. 6 are left
-   (2,652 lines).
+   includes, followed through the headers), listed below. 5 are left
+   (2,418 lines).
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04: pinned by `rust/Cargo.lock`, not
    in git, in the `make dist` archive for offline package builds:
@@ -184,7 +184,6 @@ check: it must cover every branch the module has.
 | Module | Lines | Group |
 |---|---|---|
 | ssh_relay_main | 13 | others |
-| tex_symbols | 234 | others |
 | code_symbol | 292 | others |
 | org_list | 461 | others |
 | ssh_relay_helper | 758 | others |
@@ -320,7 +319,8 @@ test are the iterations and the seed.
 | git_log | b2b236b4 | 3 seeds × 800 rounds: git_log_words() on random text (spaces, tabs, UTF-8 with case, ß, İ, invalid bytes, NULL); each round a repository built with libgit2: 0 to 40 commits (300 in one round in twenty, past the cancellable step) on main and a side branch, merges of 2 or 3 parents, messages with words, UTF-8, invalid bytes, a body, trailing blanks (\v, \r too), authors with or without name and email, dates from 1990 to two days ago (equal ones too), files and folders added, changed, renamed, removed; lightweight tags on commits and on a blob, a remote ref; then 1 to 6 reads: root (the repository, NULL, a plain folder, a bare repository or one without commits), skip 0 to 400, max 0 to 1000, words (of messages and authors, hash prefixes in either case), a path (NULL, files, folders, missing, ""), all branches or not, a cancellable (NULL, live, cancelled), more asked or not: 0 differences (every field of every commit in order, NULL results, *more); 9/9 mutants caught. Unit tests: /git_utils/read_log, log_words, read_log_filtered, read_log_path in tests/test_git_utils.c |
 | disk_stats | 48b14a7c | 3 seeds × 5,000 rounds: disk_kind_of_extension() of known extensions of every family, unknown ones, "", NULL, upper case, dotted, UTF-8; DiskStats with 0 to 60 extensions of random tallies (equal sizes for the ties, sums past 2^64), without extensions, or NULL; top extensions for n 0 to 70 and G_MAXUINT (borrowed keys compared by address, and the element size); every age, size and kind group and out-of-range ones (negative, G_MAXINT) for names, labels and criteria; percentages of random and extreme parts and wholes, near and exactly at 0.1%; file counts 0, 1, 2 and huge; group tooltips (a NULL name too: "(null)" as printf) and tallies: 0 differences; 9/9 mutants caught (one after adding exact 0.1% cases). Unit tests: /disk_stats/* in tests/test_disk_scan.c, plus exactly 0.1% and "0 files"; translations: the same msgids and comments |
 | sftp_proto | bde59eea | 3 seeds × 5,000 rounds: attributes of every flag combination (the extended bit and unknown bits too) and type bits; packets of random and real types with random sequences of u32, u64, data (empty, NULL with 0 length, binary), strings (NULL, "", UTF-8) and attributes (NULL too), compared open and finished; readers over well-formed packets, readable fields (attributes with extended pairs, counts past the end, invalid UTF-8 strings), truncated data, NULL data and junk, with random sequences of gets after which the values, results and reader state (offset, left, ok) must match; status errors of every code and out-of-range ones with NULL, empty and real messages: 0 differences; 9/9 mutants caught. SftpAttrs and SftpReader moved from sftp_client.rs, which now imports the functions. Unit tests: new tests/test_sftp_proto.c (bytes written, reads past the end and after a failure, NULL data, extended pairs skipped, status errors); translations: the same msgids |
-| vfs_cache | — | 3 seeds × 3,000 rounds, the C and the Rust one after the other from an empty cache over the same remote files served by the harness as its own ssh (SFTP test server, a plain file as master socket): 1 to 20 operations of remote files written (0 to 3 bytes or up to 40 kB, three dates), made folders, removed; copies with limits 0 to 5, 40 kB and G_MAXUINT64 (NULL error too), of a missing file and of a machine without a master connection; local copies cut short, changed at the same size, made folders, removed; stamps removed or changed; copy folders replaced by a file; stray files and folders in the cache and in a copy; trims of 0 to unlimited. Stamps written just now get dated by a clock so that the trim order is the same; the results (path, GError) and the whole cache tree (names, types, sizes, small contents, stamp dates) after each operation: 0 differences; 9/9 mutants caught. Paths through glib::path_from_bytes (the Windows check), g_fopen/g_rename/g_unlink as the C. Unit tests: /vfs/cache in tests/test_vfs.c, plus a copy cut short made again, a folder (IS_DIRECTORY) and the trim order by stamp dates |
+| vfs_cache | 2e97ca83 | 3 seeds × 3,000 rounds, the C and the Rust one after the other from an empty cache over the same remote files served by the harness as its own ssh (SFTP test server, a plain file as master socket): 1 to 20 operations of remote files written (0 to 3 bytes or up to 40 kB, three dates), made folders, removed; copies with limits 0 to 5, 40 kB and G_MAXUINT64 (NULL error too), of a missing file and of a machine without a master connection; local copies cut short, changed at the same size, made folders, removed; stamps removed or changed; copy folders replaced by a file; stray files and folders in the cache and in a copy; trims of 0 to unlimited. Stamps written just now get dated by a clock so that the trim order is the same; the results (path, GError) and the whole cache tree (names, types, sizes, small contents, stamp dates) after each operation: 0 differences; 9/9 mutants caught. Paths through glib::path_from_bytes (the Windows check), g_fopen/g_rename/g_unlink as the C. Unit tests: /vfs/cache in tests/test_vfs.c, plus a copy cut short made again, a folder (IS_DIRECTORY) and the trim order by stamp dates |
+| tex_symbols | — | every one of the 642 strings of the tables (names, texts, glyphs, relations; the same set as the C tables, checked by script) given to each of the six functions, then 3 seeds × 20,000 random variants (cut short, extended, upper case, a backslash in front, "", spaces, other UTF-8): found or not, the symbol fields, text, limits, accent kind and glyph (NULL or not), negated relation: 0 differences; 9/9 mutants caught. The tables were generated from the C ones by a script. tex_math.rs keeps its own extern declarations (unchanged). Unit tests: new tests/test_tex_symbols.c (lookups by name and text, the first of a shared text, classes, italic, limits, accents with and without a glyph, negations) |
 | ssh_session | `sh tools/rust_difftest.sh src/core/ssh_session.c <port>~1 tools/rust_diff/diff_ssh_session.c 300 1` |
 | sftp_client | `sh tools/rust_difftest.sh src/core/sftp_client.c <port>~1 tools/rust_diff/diff_sftp_client.c 300 1` |
 | explorer_row | `EXTRA_CFLAGS="-Dexplorer_row_get_type=c_explorer_row_get_type -Dg_intern_static_string=diff_c_intern" sh tools/rust_difftest.sh src/explorer/explorer_row.c <port>~1 tools/rust_diff/diff_explorer_row.c 2000 1` (the old type is registered as "CExplorerRow") |
@@ -368,6 +368,7 @@ test are the iterations and the seed.
 | disk_stats | `BUILD_DIR=build sh tools/rust_difftest.sh src/core/disk_stats.c <port>~1 tools/rust_diff/diff_disk_stats.c 5000 1` |
 | sftp_proto | `BUILD_DIR=build sh tools/rust_difftest.sh src/core/sftp_proto.c <port>~1 tools/rust_diff/diff_sftp_proto.c 5000 1` |
 | vfs_cache | `BUILD_DIR=build sh tools/rust_difftest.sh src/core/vfs_cache.c <port>~1 tools/rust_diff/diff_vfs_cache.c 3000 1` |
+| tex_symbols | `BUILD_DIR=build sh tools/rust_difftest.sh src/markup/tex_symbols.c <port>~1 tools/rust_diff/diff_tex_symbols.c 20000 1` |
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
 | yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |

@@ -136,6 +136,7 @@ pub mod markup {
     pub mod html_text;
     pub mod md_out;
     pub mod tex_math;
+    pub mod tex_symbols;
 }
 
 pub mod mail {
