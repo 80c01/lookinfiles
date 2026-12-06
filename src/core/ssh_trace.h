@@ -24,7 +24,19 @@ gboolean ssh_trace_sample(guint* counter);
 /* Whether the log is on (to skip building costly messages) */
 gboolean ssh_trace_enabled(void);
 /* Append one line (no-op when off) */
-void ssh_trace(const gchar* format, ...) G_GNUC_PRINTF(1, 2);
+void ssh_trace_text(const gchar* text);
+/* The same, formatted (a static inline wrapper: Rust cannot define
+ * C-variadic functions) */
+static inline void ssh_trace(const gchar* format, ...) G_GNUC_PRINTF(1, 2);
+static inline void ssh_trace(const gchar* format, ...) {
+    if (!ssh_trace_enabled()) return;
+    va_list args;
+    va_start(args, format);
+    gchar* text = g_strdup_vprintf(format, args);
+    va_end(args);
+    ssh_trace_text(text);
+    g_free(text);
+}
 
 #endif /* HAVE_LIBSSH */
 

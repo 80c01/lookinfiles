@@ -7,6 +7,8 @@
 //! authentication; ssh_link_open.rs: opening channels.
 
 use super::ssh_channel::{check, ssh_channel_core_unref, ssh_channel_fail, ssh_channel_is_dead, ssh_channel_pump, Core};
+pub(crate) use super::ssh_trace::{ssh_trace_sample, ssh_trace_session};
+use super::ssh_trace::{ssh_trace_enabled, ssh_trace_setup, ssh_trace_text, ssh_trace_thread};
 use super::ssh_watch::{ssh_watch_new, ssh_watch_set_condition, ssh_watch_state};
 use crate::gettext::tr;
 use crate::glib::{self, Gboolean};
@@ -94,13 +96,6 @@ extern "C" {
     fn g_task_propagate_pointer(task: *mut c_void, error: *mut *mut GError) -> *mut c_void;
     fn g_object_unref(object: *mut c_void);
     pub(crate) fn g_strdup_printf(format: *const c_char, ...) -> *mut c_char;
-    // ssh_trace.h, ssh_watch.h (C)
-    fn ssh_trace_setup();
-    fn ssh_trace_thread();
-    pub(crate) fn ssh_trace_session(session: *mut c_void);
-    pub(crate) fn ssh_trace_sample(counter: *mut c_uint) -> Gboolean;
-    fn ssh_trace_enabled() -> Gboolean;
-    fn ssh_trace(format: *const c_char, ...);
     // libssh
     fn ssh_threads_get_default() -> *mut c_void;
     fn ssh_threads_set_callbacks(cb: *mut c_void) -> c_int;
@@ -128,7 +123,7 @@ pub(crate) fn trace(text: &str) {
     unsafe {
         if ssh_trace_enabled() != 0 {
             let c = glib::cstring(text.as_bytes());
-            ssh_trace(c"%s".as_ptr(), c.as_ptr());
+            ssh_trace_text(c.as_ptr());
         }
     }
 }
