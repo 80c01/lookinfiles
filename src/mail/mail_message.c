@@ -12,6 +12,11 @@
 /* ------------------------------------------------------------------------- */
 
 gchar* mail_to_utf8(const gchar* data, gsize len, const gchar* charset) {
+    /* g_bytes_get_data() gives NULL for an empty part */
+    if (data == NULL) {
+        data = "";
+        len = 0;
+    }
     gchar* out = NULL;
     gchar* cs = charset != NULL ? g_ascii_strdown(charset, -1) : NULL;
     if (cs != NULL) {
