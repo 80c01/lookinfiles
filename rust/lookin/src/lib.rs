@@ -234,6 +234,7 @@ pub mod formats {
     pub mod log_view;
     pub mod man_view;
     pub mod notebook;
+    pub mod parquet_meta;
     pub mod parquet_view;
     pub mod pcap_info;
     pub mod png_encode;

@@ -1,5 +1,6 @@
 //! Apache Parquet preview (src/formats/parquet_view.h)
 
+use super::parquet_meta::{parquet_codec_name, parquet_encoding_name, parquet_leaf_type, parquet_meta_free, parquet_meta_parse, ParquetMeta};
 use crate::capi::preview_doc::{self as pd, PreviewDoc, PreviewTable};
 use crate::gettext::{ctr_static, ntr, tr};
 use crate::glib::{self, cstr, cstring, GPtrArray, Gboolean};
@@ -15,76 +16,8 @@ const FOOTER_MAX: u32 = 64 * 1024 * 1024;
 /// Row groups listed
 const ROW_GROUPS_SHOWN: u32 = 100;
 const ENCODING_COUNT: c_int = 10;
-const MAX_REP: usize = 8;
 const IO_ERROR_INVALID_DATA: c_int = 35;
 const SEEK_SET: c_int = 1;
-
-#[repr(C)]
-struct ParquetNode {
-    name: *mut c_char,
-    kind: c_int,
-    type_length: c_int,
-    repetition: c_int,
-    num_children: c_int,
-    converted: c_int,
-    scale: c_int,
-    precision: c_int,
-    logical: c_int,
-    unit: c_int,
-    utc: Gboolean,
-    int_bits: c_int,
-    int_signed: Gboolean,
-}
-
-#[repr(C)]
-struct ParquetLeaf {
-    path: *mut c_char,
-    label: *mut c_char,
-    node: c_uint,
-    max_def: c_int,
-    max_rep: c_int,
-    rep_def: [c_int; MAX_REP],
-    rep_map: [Gboolean; MAX_REP],
-}
-
-#[repr(C)]
-struct ParquetChunk {
-    kind: c_int,
-    codec: c_int,
-    encodings: c_uint,
-    num_values: i64,
-    compressed_size: i64,
-    uncompressed_size: i64,
-    data_page_offset: i64,
-    dictionary_page_offset: i64,
-    external: Gboolean,
-}
-
-#[repr(C)]
-struct ParquetRowGroup {
-    num_rows: i64,
-    total_byte_size: i64,
-    compressed_size: i64,
-    n_chunks: c_uint,
-    chunks: *mut ParquetChunk,
-}
-
-/// ParquetMeta (parquet_meta.h)
-#[repr(C)]
-pub struct ParquetMeta {
-    version: c_int,
-    num_rows: i64,
-    created_by: *mut c_char,
-    n_nodes: c_uint,
-    nodes: *mut ParquetNode,
-    n_leaves: c_uint,
-    leaves: *mut ParquetLeaf,
-    n_row_groups: c_uint,
-    row_groups: *mut ParquetRowGroup,
-    n_keys: c_uint,
-    keys: *mut *mut c_char,
-    values: *mut *mut c_char,
-}
 
 type ParquetReadFunc = unsafe extern "C" fn(source: *mut c_void, offset: u64, buf: *mut u8, len: usize) -> Gboolean;
 
@@ -102,11 +35,6 @@ extern "C" {
     fn g_input_stream_read_all(stream: *mut c_void, buffer: *mut c_void, count: usize, read: *mut usize, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn preview_doc_count(n: u64) -> *mut c_char;
     fn preview_table_set_row_numbers(table: *mut PreviewTable, row_numbers: Gboolean);
-    fn parquet_meta_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut ParquetMeta;
-    fn parquet_meta_free(meta: *mut ParquetMeta);
-    fn parquet_codec_name(codec: c_int) -> *const c_char;
-    fn parquet_encoding_name(encoding: c_int) -> *const c_char;
-    fn parquet_leaf_type(meta: *const ParquetMeta, leaf: *const ParquetLeaf) -> *mut c_char;
     fn parquet_column_read(meta: *const ParquetMeta, leaf: c_uint, read: ParquetReadFunc, source: *mut c_void, file_size: u64, max_rows: c_uint, cells: *mut GPtrArray, error: *mut *mut c_void) -> Gboolean;
 }
 
