@@ -90,26 +90,9 @@ pub(crate) type AsyncReady = Option<unsafe extern "C" fn(*mut c_void, *mut c_voi
 type SourceFunc = unsafe extern "C" fn(*mut c_void) -> Gboolean;
 type Destroy = Option<unsafe extern "C" fn(*mut c_void)>;
 
-/// SftpAttrs (sftp_proto.h)
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct SftpAttrs {
-    pub flags: u32,
-    pub size: u64,
-    pub uid: u32,
-    pub gid: u32,
-    pub permissions: u32,
-    pub atime: u32,
-    pub mtime: u32,
-}
-
-/// SftpReader (sftp_proto.h)
-#[repr(C)]
-pub struct SftpReader {
-    p: *const u8,
-    pub(crate) left: usize,
-    pub(crate) ok: Gboolean,
-}
+pub use super::sftp_proto::{SftpAttrs, SftpReader};
+pub(crate) use super::sftp_proto::{sftp_attrs_is_link, sftp_get_attrs, sftp_get_data, sftp_get_str, sftp_get_u32, sftp_packet_begin, sftp_put_attrs, sftp_put_data, sftp_put_str, sftp_put_u32, sftp_put_u64};
+use super::sftp_proto::{sftp_get_u8, sftp_packet_finish, sftp_reader_init, sftp_status_error};
 
 /// SftpEntry (sftp_client.h)
 #[repr(C)]
@@ -119,21 +102,6 @@ pub struct SftpEntry {
 }
 
 extern "C" {
-    pub(crate) fn sftp_packet_begin(kind: u8) -> *mut c_void;
-    pub(crate) fn sftp_put_u32(b: *mut c_void, v: u32);
-    pub(crate) fn sftp_put_u64(b: *mut c_void, v: u64);
-    pub(crate) fn sftp_put_data(b: *mut c_void, data: *const c_void, len: usize);
-    pub(crate) fn sftp_put_str(b: *mut c_void, s: *const c_char);
-    pub(crate) fn sftp_put_attrs(b: *mut c_void, a: *const SftpAttrs);
-    fn sftp_packet_finish(b: *mut c_void) -> *mut c_void;
-    fn sftp_reader_init(r: *mut SftpReader, data: *const c_void, len: usize);
-    fn sftp_get_u8(r: *mut SftpReader, v: *mut u8) -> Gboolean;
-    pub(crate) fn sftp_get_u32(r: *mut SftpReader, v: *mut u32) -> Gboolean;
-    pub(crate) fn sftp_get_data(r: *mut SftpReader, data: *mut *const u8, len: *mut u32) -> Gboolean;
-    pub(crate) fn sftp_get_str(r: *mut SftpReader) -> *mut c_char;
-    pub(crate) fn sftp_get_attrs(r: *mut SftpReader, a: *mut SftpAttrs) -> Gboolean;
-    fn sftp_status_error(code: u32, message: *const c_char) -> *mut GError;
-    pub(crate) fn sftp_attrs_is_link(a: *const SftpAttrs) -> Gboolean;
 
     fn g_byte_array_unref(array: *mut c_void);
     pub(crate) fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;

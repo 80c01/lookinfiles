@@ -63,6 +63,7 @@ pub mod core {
     pub mod remote_disks;
     pub mod settings_store;
     pub mod sftp_client;
+    pub mod sftp_proto;
     #[cfg(have_libssh)]
     pub mod ssh_channel;
     #[cfg(have_libssh)]
