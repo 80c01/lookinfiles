@@ -159,6 +159,7 @@ pub mod office {
     pub mod pptx_build;
     pub mod rtf;
     pub mod spreadsheet;
+    pub mod xls_reader;
 }
 
 pub mod notes {

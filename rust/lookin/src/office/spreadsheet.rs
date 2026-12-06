@@ -19,10 +19,10 @@ const IO_ERROR_INVALID_DATA: c_int = 35;
 #[repr(C)]
 pub struct Sheet {
     pub(crate) name: *mut c_char,
-    rows: *mut GPtrArray, // GStrv of n_cols cells
-    n_cols: c_uint,
-    truncated: Gboolean,
-    loaded: Gboolean,
+    pub(crate) rows: *mut GPtrArray, // GStrv of n_cols cells
+    pub(crate) n_cols: c_uint,
+    pub(crate) truncated: Gboolean,
+    pub(crate) loaded: Gboolean,
 }
 
 /// Workbook (spreadsheet.h)
