@@ -1,0 +1,86 @@
+//! The seams between the gtk4-rs code of the ported widget modules and the
+//! C modules that call them (stage 3, docs/rust-port-status.md):
+//!
+//! - a widget made for C is handed over as C's `gtk_*_new()` does, a
+//!   floating reference: the C container that takes it sinks it;
+//! - a new widget from a C constructor (floating) is taken with
+//!   `take_c()`, which sinks it: the Rust value holds that reference;
+//! - a widget C passes in (owned by C, maybe still floating) is borrowed
+//!   with `borrow_c()`, which takes no reference: sinking a floating one
+//!   and dropping that reference would destroy it;
+//! - GTK is initialized by C (gtk_init() in main.c, the tests): gtk4-rs
+//!   checks its own flag, set by `adopt()` at the entry of each function
+//!   that makes widgets;
+//! - object data read by C (`g_object_get_data()`) is set with the raw
+//!   GObject calls, not with gtk4-rs `set_data()`, which stores a Box of
+//!   its own under the key.
+
+use gtk4::glib::translate::{from_glib_borrow, from_glib_none, Borrowed, IntoGlibPtr, ToGlibPtr};
+use gtk4::prelude::*;
+use std::ffi::{c_void, CStr};
+
+pub use gtk4::ffi::GtkWidget;
+
+/// Tell gtk4-rs that GTK is initialized (by C, on this thread, the main
+/// one): call it at the entry of each exported function that makes or
+/// changes widgets. Nothing when GTK is not initialized yet (gtk4-rs then
+/// panics as it would on its own).
+pub fn adopt() {
+    if !gtk4::is_initialized_main_thread() {
+        // SAFETY: GTK was initialized by C on this thread (checked), the
+        // only one making widgets
+        unsafe {
+            if gtk4::ffi::gtk_is_initialized() != 0 {
+                gtk4::set_initialized();
+            }
+        }
+    }
+}
+
+/// The widget handed to C as a floating reference, as gtk_*_new() returns
+/// it (the Rust value's reference becomes the floating one)
+pub fn to_c<W: IsA<gtk4::Widget>>(widget: W) -> *mut GtkWidget {
+    let ptr: *mut GtkWidget = widget.upcast::<gtk4::Widget>().into_glib_ptr();
+    // SAFETY: ptr holds the one reference the Rust value had
+    unsafe { gtk4::glib::gobject_ffi::g_object_force_floating(ptr.cast()) };
+    ptr
+}
+
+/// A new widget of a C constructor (floating): sunk, held by the value
+///
+/// # Safety
+/// `ptr` is a GtkWidget, not NULL.
+pub unsafe fn take_c(ptr: *mut GtkWidget) -> gtk4::Widget {
+    from_glib_none(ptr)
+}
+
+/// A widget C passes in, borrowed for the call: no reference taken
+///
+/// # Safety
+/// `ptr` is a GtkWidget, not NULL, alive while the value is used.
+pub unsafe fn borrow_c(ptr: *mut GtkWidget) -> Borrowed<gtk4::Widget> {
+    from_glib_borrow(ptr)
+}
+
+/// g_object_set_data(): a raw pointer C reads with g_object_get_data()
+pub fn set_data_ptr<O: IsA<gtk4::glib::Object>>(object: &O, key: &CStr, data: *mut c_void) {
+    // SAFETY: a live object, a C string key
+    unsafe { gtk4::glib::gobject_ffi::g_object_set_data(object.as_ref().to_glib_none().0, key.as_ptr(), data) }
+}
+
+/// g_object_set_data_full(): the same, freed by destroy with the object
+pub fn set_data_full<O: IsA<gtk4::glib::Object>>(
+    object: &O,
+    key: &CStr,
+    data: *mut c_void,
+    destroy: Option<unsafe extern "C" fn(*mut c_void)>,
+) {
+    // SAFETY: a live object, a C string key; destroy takes data
+    unsafe { gtk4::glib::gobject_ffi::g_object_set_data_full(object.as_ref().to_glib_none().0, key.as_ptr(), data, destroy) }
+}
+
+/// g_object_get_data()
+pub fn get_data_ptr<O: IsA<gtk4::glib::Object>>(object: &O, key: &CStr) -> *mut c_void {
+    // SAFETY: a live object, a C string key
+    unsafe { gtk4::glib::gobject_ffi::g_object_get_data(object.as_ref().to_glib_none().0, key.as_ptr()) }
+}

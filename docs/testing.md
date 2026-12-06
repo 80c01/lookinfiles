@@ -25,6 +25,9 @@ make clean        # remove binary, build/ and build-asan/
   `make check` fails on any compiler warning, failing test, or layering violation (`tools/check_layers.sh`).
 - The build compiles every `src/*/*.c` automatically (no file list to maintain)
   and tracks header dependencies, so editing a header rebuilds its users.
+- The unit tests of widget modules need a display: they are listed in
+  `DISPLAY_TESTS` (Makefile), which `make test` runs under `xvfb-run -a`
+  when there is no display; they skip without one (`g_test_skip()`).
 - There is no real display in the sandbox (`Gtk-WARNING: cannot open display`
   is expected when running the binary directly). Logic that can be tested
   without widgets belongs in a foundation module with unit tests.

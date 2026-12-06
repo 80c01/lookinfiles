@@ -7,6 +7,7 @@ pub mod cmacros;
 pub mod gdk;
 pub mod gettext;
 pub mod glib;
+pub mod gtk_glue;
 pub mod mainloop;
 
 pub mod canvas {
@@ -312,6 +313,7 @@ pub mod vim {
 }
 
 pub mod widgets {
+    pub mod icon_picker;
     pub mod minimap_geometry;
     pub mod pane_geometry;
     pub mod split_ratio;
