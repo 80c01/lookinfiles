@@ -183,6 +183,7 @@ pub mod office {
     pub mod pptx_build;
     pub mod pptx_shapes;
     pub mod pptx_theme;
+    pub mod slide_render;
     pub mod rtf;
     pub mod spreadsheet;
     pub mod xls_reader;

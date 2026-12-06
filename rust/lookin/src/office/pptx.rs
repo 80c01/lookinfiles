@@ -20,7 +20,7 @@ type PptxTree = c_void;
 
 /// Slide (slide_render.h): the field set here
 #[repr(C)]
-pub(crate) struct Slide {
+pub struct Slide {
     pub(crate) title: *mut c_char,
     pub(crate) background: u32,
     pub(crate) background_end: u32,

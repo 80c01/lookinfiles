@@ -1,5 +1,5 @@
 //! OpenDocument presentations drawn like Impress (src/office/odp_reader.h):
-//! the pages read into the slide model of slide_render.c, with the trees
+//! the pages read into the slide model of slide_render, with the trees
 //! and styles of odp_styles.
 
 use crate::office::odp_styles::{OdpGradient, odp_cascade_add, odp_cascade_add_default, odp_cascade_get, odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_node_attr, odp_node_child, odp_node_free, odp_node_is, odp_node_parse, odp_node_text, odp_percent, odp_styles_add, odp_styles_font, odp_styles_free, odp_styles_new, odp_styles_page_size, odp_styles_style_list};

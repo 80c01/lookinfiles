@@ -146,7 +146,7 @@ pub struct PptxTree {
 
 /// SlideRun (slide_render.h; shared with odp_text)
 #[repr(C)]
-pub(crate) struct SlideRun {
+pub struct SlideRun {
     pub(crate) text: *mut c_char,
     pub(crate) font: *mut c_char,
     pub(crate) size: f64,
@@ -160,7 +160,7 @@ pub(crate) struct SlideRun {
 
 /// SlideParagraph (slide_render.h)
 #[repr(C)]
-pub(crate) struct SlideParagraph {
+pub struct SlideParagraph {
     pub(crate) runs: *mut GPtrArray,
     pub(crate) align: c_int,
     pub(crate) left: f64,
@@ -177,7 +177,7 @@ pub(crate) struct SlideParagraph {
 
 /// SlideCell (slide_render.h)
 #[repr(C)]
-pub(crate) struct SlideCell {
+pub struct SlideCell {
     pub(crate) paragraphs: *mut GPtrArray,
     pub(crate) fill: u32,
     pub(crate) col_span: c_uint,
@@ -188,7 +188,7 @@ pub(crate) struct SlideCell {
 
 /// SlideTable (slide_render.h)
 #[repr(C)]
-pub(crate) struct SlideTable {
+pub struct SlideTable {
     pub(crate) rows: c_uint,
     pub(crate) cols: c_uint,
     pub(crate) col_widths: *mut f64,
@@ -199,7 +199,7 @@ pub(crate) struct SlideTable {
 
 /// SlideShape (slide_render.h)
 #[repr(C)]
-pub(crate) struct SlideShape {
+pub struct SlideShape {
     pub(crate) x: f64,
     pub(crate) y: f64,
     pub(crate) w: f64,
