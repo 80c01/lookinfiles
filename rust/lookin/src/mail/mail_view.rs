@@ -3,6 +3,7 @@
 //! HTML with cid: images as data: URIs), attachments and forwarded
 //! messages.
 
+use super::mail_message::{mail_message_attachments, mail_message_body, mail_message_find_cid, mail_part_text};
 use crate::gettext::tr;
 use crate::glib::{self, cstr, GPtrArray, Gboolean};
 use crate::preview::preview_doc::{
@@ -47,10 +48,6 @@ pub struct MailMessage {
 }
 
 extern "C" {
-    fn mail_message_body(msg: *const MailMessage, html: Gboolean) -> *const MailPart;
-    fn mail_part_text(part: *const MailPart) -> *mut c_char;
-    fn mail_message_attachments(msg: *const MailMessage) -> *mut GPtrArray;
-    fn mail_message_find_cid(msg: *const MailMessage, cid: *const c_char) -> *const MailPart;
     fn g_date_time_format(datetime: *mut glib::GDateTime, format: *const c_char) -> *mut c_char;
     fn g_format_size(size: u64) -> *mut c_char;
     fn g_markup_escape_text(text: *const c_char, len: isize) -> *mut c_char;
