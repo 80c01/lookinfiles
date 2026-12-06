@@ -27,10 +27,8 @@ end with every module you port, in the commit of the port.
 
 ### Stages
 
-1. Stage 1, done but for jpeg_decode (libjpeg: below; the owner chose
-   stage 2 first on 2026-12-05): the
-   modules with a unit test (`tests/test_<module>.c`) that use no GTK, GDK
-   or `AppData`.
+1. Stage 1, done (jpeg_decode stays in C: below): the modules with a
+   unit test (`tests/test_<module>.c`) that use no GTK, GDK or `AppData`.
 2. **Stage 2, in progress**: the modules without a unit test and without
    widgets (no GTK, GDK, gdk-pixbuf, Pango, Cairo or `AppData` in their
    includes, followed through the headers), listed below. 1 are left
@@ -176,9 +174,15 @@ file_types, git_utils).
 jpeg_decode, doc_pages and slide_render have a unit test and no GTK, but
 use gdk-pixbuf and Pango: they come after these 8. doc_pages and
 slide_render are ported (2026-12-06; Pango, cairo and gdk-pixbuf through
-FFI, linked by rust/lookin/build.rs for `cargo test`). jpeg_decode waits for the owner:
-libjpeg reports errors by longjmp(), which cannot cross Rust frames, and
-its decompress struct changes with JPEG_LIB_VERSION.
+FFI, linked by rust/lookin/build.rs for `cargo test`). jpeg_decode stays
+in C (the owner's choice, 2026-12-06): libjpeg reports errors by
+longjmp() from its error_exit callback, which cannot cross Rust frames
+(setjmp() from Rust is undefined, and unwinding a panic through libjpeg's
+C frames is not checked on Windows), and the fields of its
+jpeg_decompress_struct move with JPEG_LIB_VERSION and the library (IJG,
+libjpeg-turbo). The other ways out, if it is ever ported: a small C glue
+holding the setjmp() and the fields behind plain calls, or a decoder in
+Rust (other pixels, other scaling: a change, not a port).
 
 ### Stage 2
 
