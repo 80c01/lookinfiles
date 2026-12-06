@@ -1,11 +1,12 @@
 //! OpenDocument presentations drawn like Impress (src/office/odp_reader.h):
-//! the pages read into the slide model of slide_render.c; odp_styles,
-//! odp_geometry stays in C.
+//! the pages read into the slide model of slide_render.c; odp_styles
+//! stays in C.
 
 use crate::capi::preview_doc::PreviewDoc;
 use crate::formats::zip_reader::{zip_reader_free, zip_reader_has, zip_reader_open, zip_reader_read, ZipReader};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstr, cstring, GArray, GHashTable, GPtrArray, Gboolean};
+use crate::office::odp_geometry::{odp_geometry_enhanced, odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox, OdpEnhanced, SlidePathStep};
 use crate::office::odp_text::{odp_text_paragraphs, odp_text_table, OdpTextContext};
 use crate::office::odt_reader::{OdpCascade, OdpList, OdpNode, OdpStyles};
 use crate::office::pptx::{Slide, SlideDeck};
@@ -77,14 +78,6 @@ struct SlideShape {
     table: *mut c_void,
 }
 
-/// SlidePathStep (slide_render.h)
-#[repr(C)]
-struct SlidePathStep {
-    op: c_int,
-    x: [f64; 3],
-    y: [f64; 3],
-}
-
 /// OdpGradient (odp_styles.h)
 #[repr(C)]
 struct OdpGradient {
@@ -93,19 +86,6 @@ struct OdpGradient {
     angle: f64,
     axial: Gboolean,
     radial: Gboolean,
-}
-
-/// OdpEnhanced (odp_geometry.h)
-#[repr(C)]
-struct OdpEnhanced {
-    path: *const c_char,
-    modifiers: *const c_char,
-    eq_names: *const *const c_char,
-    eq_formulas: *const *const c_char,
-    n_equations: c_uint,
-    box_: [f64; 4],
-    width: f64,
-    height: f64,
 }
 
 extern "C" {
@@ -129,10 +109,6 @@ extern "C" {
     fn odp_cascade_add_default(c: *mut OdpCascade, styles: *const OdpStyles, family: *const c_char);
     fn odp_cascade_get(c: *const OdpCascade, key: *const c_char) -> *const c_char;
     fn odp_cascade_get_explicit(c: *const OdpCascade, key: *const c_char) -> *const c_char;
-    fn odp_geometry_viewbox(value: *const c_char, box_: *mut f64) -> Gboolean;
-    fn odp_geometry_svg_path(d: *const c_char, min_x: f64, min_y: f64) -> *mut GArray;
-    fn odp_geometry_points(points: *const c_char, min_x: f64, min_y: f64, close: Gboolean) -> *mut GArray;
-    fn odp_geometry_enhanced(g: *const OdpEnhanced) -> *mut GArray;
     fn slide_deck_new(width: f64, height: f64) -> *mut SlideDeck;
     fn slide_deck_free(deck: *mut SlideDeck);
     fn slide_deck_preview(deck: *const SlideDeck, title: *const c_char, subtitle: *const c_char, max_drawn: c_uint, zoom: f64) -> *mut PreviewDoc;

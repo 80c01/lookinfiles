@@ -279,6 +279,123 @@ static void test_svg_path(void) {
     g_assert_false(odp_geometry_viewbox("0 0 0 10", box));
 }
 
+static const SlidePathStep* step(GArray* steps, guint i) {
+    g_assert_cmpuint(i, <, steps->len);
+    return &g_array_index(steps, SlidePathStep, i);
+}
+
+static void test_svg_path_edges(void) {
+    /* Relative move: the pairs after it are relative lines */
+    GArray* steps = odp_geometry_svg_path("m10 10 20 0 0 20z", 0, 0);
+    g_assert_cmpuint(steps->len, ==, 4);
+    g_assert_cmpint(step(steps, 2)->op, ==, SLIDE_PATH_LINE);
+    g_assert_cmpfloat(step(steps, 2)->x[0], ==, 30);
+    g_assert_cmpfloat(step(steps, 2)->y[0], ==, 30);
+    g_array_free(steps, TRUE);
+    /* S reflects the last control point only after C or S */
+    steps = odp_geometry_svg_path("M0 0 C10 0 20 10 30 10 S50 20 60 20", 0, 0);
+    g_assert_cmpfloat(step(steps, 2)->x[0], ==, 40);
+    g_assert_cmpfloat(step(steps, 2)->y[0], ==, 10);
+    g_array_free(steps, TRUE);
+    steps = odp_geometry_svg_path("M0 0 L30 10 S50 20 60 20", 0, 0);
+    g_assert_cmpfloat(step(steps, 2)->x[0], ==, 30);
+    g_array_free(steps, TRUE);
+    /* Q becomes a cubic curve; T reflects its control point */
+    steps = odp_geometry_svg_path("M0 0 Q30 30 60 0 T120 0", 0, 0);
+    g_assert_cmpfloat_with_epsilon(step(steps, 1)->x[0], 20, 1e-9);
+    g_assert_cmpfloat_with_epsilon(step(steps, 1)->x[1], 40, 1e-9);
+    g_assert_cmpfloat_with_epsilon(step(steps, 1)->y[1], 20, 1e-9);
+    g_assert_cmpfloat_with_epsilon(step(steps, 2)->x[0], 80, 1e-9);
+    g_assert_cmpfloat_with_epsilon(step(steps, 2)->y[0], -20, 1e-9);
+    g_array_free(steps, TRUE);
+    /* A zero radius arc is a line; glued arc flags ("11") */
+    steps = odp_geometry_svg_path("M0 0 A0 5 0 0 1 10 0", 0, 0);
+    g_assert_cmpuint(steps->len, ==, 2);
+    g_assert_cmpint(step(steps, 1)->op, ==, SLIDE_PATH_LINE);
+    g_array_free(steps, TRUE);
+    steps = odp_geometry_svg_path("M0 0a5 5 0 1110 0", 0, 0);
+    g_assert_cmpuint(steps->len, ==, 3);
+    g_assert_cmpfloat_with_epsilon(step(steps, 2)->x[2], 10, 1e-9);
+    g_assert_cmpfloat_with_epsilon(step(steps, 2)->y[2], 0, 1e-9);
+    g_array_free(steps, TRUE);
+    /* Junk ends the path; the origin is moved */
+    steps = odp_geometry_svg_path("M5 5 L15 5 # L20 20", 5, 5);
+    g_assert_cmpuint(steps->len, ==, 2);
+    g_assert_cmpfloat(step(steps, 1)->x[0], ==, 10);
+    g_assert_cmpfloat(step(steps, 1)->y[0], ==, 0);
+    g_array_free(steps, TRUE);
+    /* An open point list */
+    steps = odp_geometry_points("1,2 3,4 5,6 x", 1, 2, FALSE);
+    g_assert_cmpuint(steps->len, ==, 3);
+    g_assert_cmpfloat(step(steps, 2)->x[0], ==, 4);
+    g_array_free(steps, TRUE);
+    gdouble box[4];
+    g_assert_true(odp_geometry_viewbox("0,0, 100 , 50", box));
+    g_assert_cmpfloat(box[2], ==, 100);
+    g_assert_cmpfloat(box[3], ==, 50);
+    g_assert_false(odp_geometry_viewbox("10 20 abc", box));
+    g_assert_cmpfloat(box[0], ==, 10);
+    g_assert_false(odp_geometry_viewbox(NULL, box));
+}
+
+static void test_enhanced_edges(void) {
+    OdpEnhanced g = { NULL, "1 2", NULL, NULL, 0, { 10, 20, 100, 50 }, 72, 72 };
+    /* Out of range modifiers, divisions by zero, unknown functions: 0 */
+    g_assert_cmpfloat(odp_geometry_formula(&g, "$9"), ==, 0);
+    g_assert_cmpfloat(odp_geometry_formula(&g, "$1"), ==, 2);
+    g_assert_cmpfloat(odp_geometry_formula(&g, "1/0"), ==, 0);
+    g_assert_cmpfloat(odp_geometry_formula(&g, "foo(1)"), ==, 0);
+    g_assert_cmpfloat(odp_geometry_formula(&g, "right+bottom"), ==, 180);
+    g_assert_cmpfloat(odp_geometry_formula(&g, "hasfill*3 + if(0, 1, 2) + min(2, 1)"), ==, 6);
+    g_assert_cmpfloat(odp_geometry_formula(&g, "--3 + - -2*3"), ==, 9);
+    g_assert_cmpfloat_with_epsilon(odp_geometry_formula(&g, "atan2(1, 1)*4"), G_PI, 1e-12);
+    g_assert_cmpfloat(odp_geometry_formula(&g, NULL), ==, 0);
+    /* Nesting past the depth limit counts as 0 */
+    GString* f = g_string_new(NULL);
+    for (gint depth = 20; depth <= 40; depth += 20) {
+        g_string_truncate(f, 0);
+        for (gint i = 0; i < depth; i++) g_string_append_c(f, '(');
+        g_string_append_c(f, '1');
+        for (gint i = 0; i < depth; i++) g_string_append_c(f, ')');
+        g_assert_cmpfloat(odp_geometry_formula(&g, f->str), ==, depth == 20 ? 1 : 0);
+    }
+    g_string_free(f, TRUE);
+
+    /* G: radii, start and sweep from the current point */
+    OdpEnhanced e = { "M 10 0 G 10 10 0 90", NULL, NULL, NULL, 0, { 0, 0, 20, 20 }, 1, 1 };
+    GArray* steps = odp_geometry_enhanced(&e);
+    g_assert_cmpuint(steps->len, ==, 3);
+    g_assert_cmpfloat_with_epsilon(step(steps, 2)->x[2], 0, 1e-9);
+    g_assert_cmpfloat_with_epsilon(step(steps, 2)->y[2], 10, 1e-9);
+    g_array_free(steps, TRUE);
+    /* A counter-clockwise from its start ray; B moves there first */
+    e.path = "A 0 0 20 20 20 10 10 0";
+    steps = odp_geometry_enhanced(&e);
+    g_assert_cmpuint(steps->len, ==, 2);
+    g_assert_cmpfloat_with_epsilon(step(steps, 0)->x[0], 20, 1e-9);
+    g_assert_cmpfloat_with_epsilon(step(steps, 1)->x[2], 10, 1e-9);
+    g_assert_cmpfloat_with_epsilon(step(steps, 1)->y[2], 0, 1e-9);
+    g_array_free(steps, TRUE);
+    e.path = "M 0 0 B 0 0 20 20 20 10 10 0";
+    steps = odp_geometry_enhanced(&e);
+    g_assert_cmpuint(steps->len, ==, 3);
+    g_assert_cmpint(step(steps, 1)->op, ==, SLIDE_PATH_MOVE);
+    g_array_free(steps, TRUE);
+    /* N starts a new subpath; F and S are ignored; an unknown command ends */
+    e.path = "M 0 0 L 5 5 N F L 9 9 1 1 S";
+    steps = odp_geometry_enhanced(&e);
+    g_assert_cmpuint(steps->len, ==, 4);
+    g_assert_cmpint(step(steps, 2)->op, ==, SLIDE_PATH_MOVE);
+    g_assert_cmpfloat(step(steps, 3)->x[0], ==, 1);
+    g_array_free(steps, TRUE);
+    e.path = "M 0 0 L 1 1 K 5 5 L 2 2";
+    steps = odp_geometry_enhanced(&e);
+    g_assert_cmpuint(steps->len, ==, 2);
+    g_array_free(steps, TRUE);
+    e.path = "M 3 3 N";
+    g_assert_null(odp_geometry_enhanced(&e));
+}
+
 static void test_enhanced(void) {
     static const gchar* const names[] = { "f0", "f1", "f2" };
     static const gchar* const formulas[] = { "$0 *2", "?f0 +if(-1, 1, 10)", "max(abs(-3), sqrt(16))+?f2" };
@@ -486,6 +603,8 @@ int main(int argc, char** argv) {
     g_test_add_func("/odp/styles", test_styles);
     g_test_add_func("/odp/svg_path", test_svg_path);
     g_test_add_func("/odp/enhanced", test_enhanced);
+    g_test_add_func("/odp/svg_path_edges", test_svg_path_edges);
+    g_test_add_func("/odp/enhanced_edges", test_enhanced_edges);
     g_test_add_func("/odp/fixture", test_fixture);
     g_test_add_func("/odp/deck", test_deck);
     g_test_add_func("/odp/preview", test_preview);
