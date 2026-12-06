@@ -43,6 +43,7 @@ pub mod code {
 }
 
 pub mod core {
+    pub mod app_events;
     pub mod app_paths;
     pub mod app_types;
     pub mod containers;
