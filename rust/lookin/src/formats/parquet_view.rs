@@ -1,9 +1,10 @@
 //! Apache Parquet preview (src/formats/parquet_view.h)
 
 use super::parquet_meta::{parquet_codec_name, parquet_encoding_name, parquet_leaf_type, parquet_meta_free, parquet_meta_parse, ParquetMeta};
+use super::parquet_pages::{parquet_column_read, ParquetReadFunc};
 use crate::capi::preview_doc::{self as pd, PreviewDoc, PreviewTable};
 use crate::gettext::{ctr_static, ntr, tr};
-use crate::glib::{self, cstr, cstring, GPtrArray, Gboolean};
+use crate::glib::{self, cstr, cstring, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
 
@@ -19,8 +20,6 @@ const ENCODING_COUNT: c_int = 10;
 const IO_ERROR_INVALID_DATA: c_int = 35;
 const SEEK_SET: c_int = 1;
 
-type ParquetReadFunc = unsafe extern "C" fn(source: *mut c_void, offset: u64, buf: *mut u8, len: usize) -> Gboolean;
-
 extern "C" {
     fn g_io_error_quark() -> u32;
     fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
@@ -35,7 +34,6 @@ extern "C" {
     fn g_input_stream_read_all(stream: *mut c_void, buffer: *mut c_void, count: usize, read: *mut usize, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn preview_doc_count(n: u64) -> *mut c_char;
     fn preview_table_set_row_numbers(table: *mut PreviewTable, row_numbers: Gboolean);
-    fn parquet_column_read(meta: *const ParquetMeta, leaf: c_uint, read: ParquetReadFunc, source: *mut c_void, file_size: u64, max_rows: c_uint, cells: *mut GPtrArray, error: *mut *mut c_void) -> Gboolean;
 }
 
 struct Source {

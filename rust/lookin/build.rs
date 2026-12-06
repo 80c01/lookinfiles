@@ -48,7 +48,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("GSV", &[]),
     ("POPPLER", &[]),
     ("SQLITE", &["sqlite3"]),
-    ("ZSTD", &[]),
+    ("ZSTD", &["zstd"]),
     ("LIBJPEG", &[]),
     ("WEBP", &["webpdemux", "webp"]),
     ("WEBKIT", &[]),

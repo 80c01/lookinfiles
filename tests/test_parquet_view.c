@@ -505,6 +505,58 @@ static void test_format_value(void) {
     check_value(&i96, ts, 12, "2026-03-01 08:30:00");
 }
 
+/* Limits of the decoders, and a string column starting with "" (the C read
+ * it from a NULL pointer and crashed) */
+static void test_pages_edges(void) {
+    guchar out[16];
+    /* Snappy length padded to 6 bytes: read; to 7: not a length */
+    static const guchar padded6[] = { 0x83, 0x80, 0x80, 0x80, 0x80, 0x00, 0x08, 'a', 'b', 'c' };
+    g_assert_true(parquet_decompress(PARQUET_SNAPPY, padded6, sizeof padded6, out, 3, NULL));
+    g_assert_cmpmem(out, 3, "abc", 3);
+    static const guchar padded7[] = { 0x83, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00, 0x08, 'a', 'b', 'c' };
+    g_assert_false(parquet_decompress(PARQUET_SNAPPY, padded7, sizeof padded7, out, 3, NULL));
+    /* LZ4 in a Hadoop frame: big-endian sizes, then the block */
+    static const guchar framed[] = { 0, 0, 0, 9, 0, 0, 0, 9, 0x30, 'x', 'y', 'z', 0x03, 0x00, 0x20, '!', '?' };
+    g_assert_true(parquet_decompress(PARQUET_LZ4, framed, sizeof framed, out, 9, NULL));
+    g_assert_cmpmem(out, 9, "xyzxyzx!?", 9);
+
+    /* 201 four-byte characters: 200 kept and "…" */
+    ParquetNode s = { .type = PARQUET_BYTE_ARRAY, .logical = PARQUET_LOGICAL_STRING };
+    GString* emoji = g_string_new(NULL);
+    for (gint i = 0; i < 201; i++) g_string_append(emoji, "\xf0\x9f\x98\x80");
+    g_autofree gchar* cut = parquet_format_value(&s, (const guchar*)emoji->str, emoji->len);
+    g_assert_cmpuint(g_utf8_strlen(cut, -1), ==, 201);
+    g_assert_true(g_str_has_suffix(cut, "\xf0\x9f\x98\x80…"));
+    g_string_free(emoji, TRUE);
+    /* Decimals: leading sign bytes dropped down to 8; 9 significant: hex */
+    ParquetNode dec = { .type = PARQUET_FIXED_LEN_BYTE_ARRAY, .type_length = 9, .logical = PARQUET_LOGICAL_DECIMAL };
+    check_value(&dec, "\x00\x00\x00\x00\x00\x00\x00\x01\x00", 9, "256");
+    check_value(&dec, "\x01\x00\x00\x00\x00\x00\x00\x00\x00", 9, "0x010000000000000000");
+
+    /* A file: "PAR1", one v1 data page of two PLAIN strings "" and "x" */
+    static const guchar page[] = {
+        'P', 'A', 'R', '1',
+        0x15, 0x00, 0x15, 0x12, 0x15, 0x12,             /* DATA_PAGE, sizes 9 */
+        0x2C, 0x15, 0x04, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x00, 0x00,
+        0, 0, 0, 0, 1, 0, 0, 0, 'x',
+    };
+    ParquetNode node = { .type = PARQUET_BYTE_ARRAY, .logical = PARQUET_LOGICAL_STRING };
+    ParquetLeaf leaf = { .node = 0 };
+    ParquetChunk chunk = { .codec = PARQUET_UNCOMPRESSED, .data_page_offset = 4,
+                           .compressed_size = sizeof page - 4 };
+    ParquetRowGroup rg = { .num_rows = 2, .n_chunks = 1, .chunks = &chunk };
+    ParquetMeta meta = { .n_nodes = 1, .nodes = &node, .n_leaves = 1, .leaves = &leaf, .n_row_groups = 1,
+                         .row_groups = &rg };
+    Bytes b = { page, sizeof page };
+    g_autoptr(GPtrArray) cells = g_ptr_array_new_with_free_func(g_free);
+    GError* error = NULL;
+    g_assert_true(parquet_column_read(&meta, 0, read_bytes, &b, sizeof page, 10, cells, &error));
+    g_assert_no_error(error);
+    g_assert_cmpuint(cells->len, ==, 2);
+    g_assert_cmpstr(g_ptr_array_index(cells, 0), ==, "");
+    g_assert_cmpstr(g_ptr_array_index(cells, 1), ==, "x");
+}
+
 static void test_view(void) {
     gsize len;
     g_autofree guchar* data = load(TRIPS, &len);
@@ -584,6 +636,7 @@ int main(int argc, char** argv) {
     g_test_add_func("/parquet/codecs_and_encodings", test_codecs_and_encodings);
     g_test_add_func("/parquet/decompress", test_decompress);
     g_test_add_func("/parquet/format_value", test_format_value);
+    g_test_add_func("/parquet/pages_edges", test_pages_edges);
     g_test_add_func("/parquet/view", test_view);
     g_test_add_func("/parquet/encrypted", test_encrypted);
     g_test_add_func("/parquet/invalid", test_invalid);

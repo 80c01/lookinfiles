@@ -135,18 +135,18 @@ pub struct ParquetMeta {
 /// ParquetPageHeader
 #[repr(C)]
 pub struct ParquetPageHeader {
-    kind: c_int,
-    uncompressed_size: i32,
-    compressed_size: i32,
-    num_values: i32,
-    encoding: c_int,
-    def_encoding: c_int,
-    rep_encoding: c_int,
-    num_nulls: i32,
-    num_rows: i32,
-    def_length: i32,
-    rep_length: i32,
-    is_compressed: Gboolean,
+    pub(crate) kind: c_int,
+    pub(crate) uncompressed_size: i32,
+    pub(crate) compressed_size: i32,
+    pub(crate) num_values: i32,
+    pub(crate) encoding: c_int,
+    pub(crate) def_encoding: c_int,
+    pub(crate) rep_encoding: c_int,
+    pub(crate) num_nulls: i32,
+    pub(crate) num_rows: i32,
+    pub(crate) def_length: i32,
+    pub(crate) rep_length: i32,
+    pub(crate) is_compressed: Gboolean,
 }
 
 /// g_new0(T, n): NULL for none
