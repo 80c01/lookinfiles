@@ -1,6 +1,6 @@
 //! Org-mode document structure and editing commands on an array of lines
-//! (src/org/org_doc.h). org_list.c (lists, checkboxes, statistics) stays in
-//! C and shares the lines through org_doc_private.h.
+//! (src/org/org_doc.h). org_list.rs (lists, checkboxes, statistics) works
+//! on the same lines through the helpers exported here.
 
 use crate::glib::{self, cstr, GPtrArray, Gboolean};
 use crate::org::org_time::{org_timestamp_apply_repeater, org_timestamp_format, org_timestamp_from_datetime, org_timestamp_minutes_between, org_timestamp_parse, OrgTimestamp};
@@ -46,7 +46,7 @@ pub struct OrgSwap {
     end: c_int,
 }
 
-/// OrgTodoConfig (org_doc.h): GLib containers, read by org_list.c too
+/// OrgTodoConfig (org_doc.h): GLib containers, read by org_list.rs too
 #[repr(C)]
 pub struct OrgTodoConfig {
     sequences: *mut GPtrArray,
