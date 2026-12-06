@@ -162,6 +162,7 @@ pub mod media {
 }
 
 pub mod office {
+    pub mod doc_pages;
     pub mod doc_reader;
     pub mod doc_writer;
     pub mod docx;

@@ -1,6 +1,6 @@
 //! Word processing documents written as preview documents
 //! (src/office/doc_writer.h). The model (DocModel and what it holds) keeps
-//! the C layout and GLib allocations: doc_pages.c and the readers read it.
+//! the C layout and GLib allocations: doc_pages and the readers read it.
 
 use crate::capi::preview_doc::{self as pd, PreviewDoc};
 use crate::glib::{self, cstr, GPtrArray, Gboolean};
@@ -115,54 +115,54 @@ impl DocPara {
 /// DocSeg: text (NULL for a picture) in a run
 #[repr(C)]
 pub struct DocSeg {
-    text: *mut c_char,
-    run: DocRun, // run.font is owned
-    image: *mut c_void,
-    image_width: f64,
-    image_name: *mut c_char,
+    pub(crate) text: *mut c_char,
+    pub(crate) run: DocRun, // run.font is owned
+    pub(crate) image: *mut c_void,
+    pub(crate) image_width: f64,
+    pub(crate) image_name: *mut c_char,
 }
 
 /// DocParagraph
 #[repr(C)]
 pub struct DocParagraph {
-    segs: *mut GPtrArray, // DocSeg*
-    layout: DocPara,
+    pub(crate) segs: *mut GPtrArray, // DocSeg*
+    pub(crate) layout: DocPara,
 }
 
 /// DocCell
 #[repr(C)]
 pub struct DocCell {
-    paras: *mut GPtrArray, // DocParagraph*
-    span: c_uint,
+    pub(crate) paras: *mut GPtrArray, // DocParagraph*
+    pub(crate) span: c_uint,
 }
 
 /// DocRow
 #[repr(C)]
 pub struct DocRow {
-    cells: *mut GPtrArray, // DocCell*
-    header: Gboolean,
+    pub(crate) cells: *mut GPtrArray, // DocCell*
+    pub(crate) header: Gboolean,
 }
 
 /// DocTable
 #[repr(C)]
 pub struct DocTable {
-    rows: *mut GPtrArray, // DocRow*
+    pub(crate) rows: *mut GPtrArray, // DocRow*
 }
 
 /// DocBlock
 #[repr(C)]
 pub struct DocBlock {
-    kind: c_int,
-    para: *mut DocParagraph,
-    table: *mut DocTable,
+    pub(crate) kind: c_int,
+    pub(crate) para: *mut DocParagraph,
+    pub(crate) table: *mut DocTable,
 }
 
 /// DocModel
 #[repr(C)]
 pub struct DocModel {
-    blocks: *mut GPtrArray, // DocBlock*
-    default_font: *mut c_char,
-    default_size: f64,
+    pub(crate) blocks: *mut GPtrArray, // DocBlock*
+    pub(crate) default_font: *mut c_char,
+    pub(crate) default_size: f64,
 }
 
 /// DocPageSetup, in points

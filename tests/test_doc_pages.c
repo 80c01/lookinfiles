@@ -1,4 +1,5 @@
-/* Unit tests for src/office/doc_pages.c (documents drawn page by page) */
+/* Unit tests for doc_pages (rust/lookin/src/office/doc_pages.rs: documents
+ * drawn page by page) */
 #include "office/doc_pages.h"
 
 #include <cairo.h>
@@ -192,6 +193,58 @@ static void test_picture(void) {
     g_assert_cmphex(row[left + 240] & 0xFFFFFF, ==, 0xFFFFFF);
 }
 
+/* A picture 200 times taller than wide drawn 120 pt wide (192 x 38400
+ * pixels): gdk-pixbuf decodes it, cairo's surfaces cannot be that tall, its
+ * name is drawn instead (the C wrote to NULL) */
+static void test_thin_picture(void) {
+    DocPageSetup page;
+    doc_page_setup_init(&page);
+    GdkPixbuf* pix = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 1, 200);
+    gdk_pixbuf_fill(pix, 0x0000FFFF);
+    gchar* png = NULL;
+    gsize len = 0;
+    g_assert_true(gdk_pixbuf_save_to_buffer(pix, &png, &len, "png", NULL, NULL));
+    g_object_unref(pix);
+    GBytes* bytes = g_bytes_new_take(png, len);
+    DocWriter* w = doc_writer_new(NULL, 11);
+    doc_writer_image(w, bytes, 120, "line.png");
+    doc_writer_end_paragraph(w, NULL, NULL, NULL);
+    g_bytes_unref(bytes);
+    g_autoptr(DocModel) body = doc_writer_finish_model(w);
+    g_assert_cmpuint(doc_pages_count(&page, NULL, body, NULL), ==, 1);
+    g_autoptr(PreviewDoc) doc = doc_pages_preview("T", NULL, &page, NULL, body, NULL, NULL, 1.0);
+    g_assert_cmpuint(pictures(doc), ==, 1);
+    /* The name instead: some ink */
+    const PreviewImage* img = &g_array_index(doc->images, PreviewImage, 0);
+    g_assert_cmpuint(inked(img, 0, img->height), >, 0);
+}
+
+/* A link is underlined in Word's link colour */
+static void test_link(void) {
+    DocPageSetup page;
+    doc_page_setup_init(&page);
+    DocWriter* w = doc_writer_new(NULL, 20);
+    DocRun run;
+    doc_run_init(&run);
+    run.link = TRUE;
+    doc_writer_text(w, "linked words here", -1, &run);
+    doc_writer_end_paragraph(w, NULL, NULL, NULL);
+    g_autoptr(DocModel) body = doc_writer_finish_model(w);
+    g_autoptr(PreviewDoc) doc = doc_pages_preview("T", NULL, &page, NULL, body, NULL, NULL, 1.0);
+    const PreviewImage* img = &g_array_index(doc->images, PreviewImage, 0);
+    const guint8* data = g_bytes_get_data(img->data, NULL);
+    /* The underline: a row of the link colour (0x0563C1) under the text */
+    gint top = (gint)(page.top * 1.6), left = (gint)(page.left * 1.6);
+    guint best = 0;
+    for (gint y = top; y < top + 60; y++) {
+        const guint32* row = (const guint32*)(data + (gsize)y * img->stride);
+        guint n = 0;
+        for (gint x = left; x < left + 200; x++) n += (row[x] & 0xFFFFFF) == 0x0563C1;
+        best = MAX(best, n);
+    }
+    g_assert_cmpuint(best, >, 150);
+}
+
 static void test_limits(void) {
     DocPageSetup page;
     doc_page_setup_init(&page);
@@ -239,6 +292,8 @@ int main(int argc, char** argv) {
     g_test_add_func("/doc_pages/header_footer", test_header_footer);
     g_test_add_func("/doc_pages/tables", test_tables);
     g_test_add_func("/doc_pages/picture", test_picture);
+    g_test_add_func("/doc_pages/thin_picture", test_thin_picture);
+    g_test_add_func("/doc_pages/link", test_link);
     g_test_add_func("/doc_pages/limits", test_limits);
     g_test_add_func("/doc_pages/text_view", test_text_view);
     return g_test_run();
