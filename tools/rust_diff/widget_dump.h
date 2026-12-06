@@ -117,8 +117,13 @@ static inline void widget_dump_props(GString* s, GtkWidget* w) {
 #undef WD_STR
 }
 
+static inline void widget_dump_rec(GString* s, GtkWidget* w, gint depth);
+
+/* w alone, without its children (caller frees) */
+static inline gchar* widget_dump_one(GtkWidget* w);
+
 static inline void widget_dump_rec(GString* s, GtkWidget* w, gint depth) {
-    g_string_append_printf(s, "%*s%s", depth * 2, "", G_OBJECT_TYPE_NAME(w));
+    g_string_append_printf(s, "%*s%s", MAX(depth, 0) * 2, "", G_OBJECT_TYPE_NAME(w));
     const gchar* name = gtk_widget_get_name(w);
     if (name != NULL && g_strcmp0(name, G_OBJECT_TYPE_NAME(w)) != 0) g_string_append_printf(s, " #%s", name);
     gchar** classes = gtk_widget_get_css_classes(w);
@@ -145,6 +150,7 @@ static inline void widget_dump_rec(GString* s, GtkWidget* w, gint depth) {
     g_object_unref(ctl);
     widget_dump_props(s, w);
     g_string_append_c(s, '\n');
+    if (depth < 0) return;
     for (GtkWidget* c = gtk_widget_get_first_child(w); c != NULL; c = gtk_widget_get_next_sibling(c)) {
         widget_dump_rec(s, c, depth + 1);
     }
@@ -155,6 +161,12 @@ static inline gchar* widget_dump(GtkWidget* w) {
     if (w == NULL) return g_strdup("(null widget)\n");
     GString* s = g_string_new(NULL);
     widget_dump_rec(s, w, 0);
+    return g_string_free(s, FALSE);
+}
+
+static inline gchar* widget_dump_one(GtkWidget* w) {
+    GString* s = g_string_new(NULL);
+    widget_dump_rec(s, w, -1);
     return g_string_free(s, FALSE);
 }
 

@@ -20,4 +20,58 @@ static inline gboolean no_display(void) {
     return TRUE;
 }
 
+static inline gboolean display_test_tick(GtkWidget* w, GdkFrameClock* clock, gpointer data) {
+    (void)w;
+    (void)clock;
+    (*(gint*)data)++;
+    return G_SOURCE_CONTINUE;
+}
+
+/* A window of the test holding w, presented and mapped (caller destroys
+ * it with gtk_window_destroy()) */
+static inline GtkWidget* display_test_window(GtkWidget* w) {
+    GtkWidget* win = gtk_window_new();
+    gtk_window_set_child(GTK_WINDOW(win), w);
+    gtk_window_present(GTK_WINDOW(win));
+    gint64 end = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
+    while (!gtk_widget_get_mapped(w) && g_get_monotonic_time() < end) g_main_context_iteration(NULL, FALSE);
+    g_assert_true(gtk_widget_get_mapped(w));
+    return win;
+}
+
+/* What w (mapped) last drew, after two frames, as an image surface of its
+ * size (caller destroys it) */
+static inline cairo_surface_t* display_test_render(GtkWidget* w) {
+    gint frames = 0;
+    guint id = gtk_widget_add_tick_callback(w, display_test_tick, &frames, NULL);
+    gint64 end = g_get_monotonic_time() + G_USEC_PER_SEC;
+    while (frames < 2 && g_get_monotonic_time() < end) g_main_context_iteration(NULL, FALSE);
+    gtk_widget_remove_tick_callback(w, id);
+    gint width = MAX(gtk_widget_get_width(w), 1), height = MAX(gtk_widget_get_height(w), 1);
+    GdkPaintable* paintable = gtk_widget_paintable_new(w);
+    GtkSnapshot* snapshot = gtk_snapshot_new();
+    gdk_paintable_snapshot(paintable, GDK_SNAPSHOT(snapshot), width, height);
+    GskRenderNode* node = gtk_snapshot_free_to_node(snapshot);
+    cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+    if (node != NULL) {
+        cairo_t* cr = cairo_create(surface);
+        gsk_render_node_draw(node, cr);
+        cairo_destroy(cr);
+        gsk_render_node_unref(node);
+    }
+    cairo_surface_flush(surface);
+    g_object_unref(paintable);
+    return surface;
+}
+
+/* Pixels of a surface not fully transparent */
+static inline gint display_test_painted(cairo_surface_t* s) {
+    gint n = 0, stride = cairo_image_surface_get_stride(s);
+    const guchar* data = cairo_image_surface_get_data(s);
+    for (gint y = 0; y < cairo_image_surface_get_height(s); y++) {
+        for (gint x = 0; x < cairo_image_surface_get_width(s); x++) n += (((const guint32*)(data + y * stride))[x] >> 24) != 0;
+    }
+    return n;
+}
+
 #endif /* DISPLAY_TEST_H */

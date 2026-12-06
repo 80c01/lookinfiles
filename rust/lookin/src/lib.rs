@@ -315,6 +315,7 @@ pub mod vim {
 pub mod widgets {
     pub mod add_button;
     pub mod after_frame;
+    pub mod filler_lines;
     pub mod frame_watch;
     pub mod icon_picker;
     pub mod minimap_geometry;
