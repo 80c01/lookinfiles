@@ -160,6 +160,8 @@ pub mod office {
     pub mod office97;
     pub mod ole_props;
     pub mod ole_reader;
+    pub mod ppt_reader;
+    pub mod ppt_text;
     pub mod pptx;
     pub mod pptx_build;
     pub mod pptx_shapes;

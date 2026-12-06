@@ -12,7 +12,7 @@ end with every module you port, in the commit of the port.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 208 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
+- 209 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
   being part of `canvas_doc`, `dunnet_world.rs` and `dunnet_consoles.rs` of
   `dunnet`, `preview_formats_docs.rs` of `preview_formats`,
   `archive_listing_libarchive.rs` of `archive_listing`,
@@ -21,8 +21,8 @@ end with every module you port, in the commit of the port.
   `ssh_relay_conn.rs` of `ssh_relay`, `sftp_client_files.rs` of
   `sftp_client`, `sysstat_host_windows.rs` of `sysstat_host`,
   `ssh_watch_windows.rs` of `ssh_watch`, `file_type_icons_table.rs` (generated)
-  of `file_type_icons`), 104,577 lines of Rust; 272 C modules are left
-  (126,393 lines).
+  of `file_type_icons`), 105,966 lines of Rust; 271 C modules are left
+  (125,383 lines).
 
 ### Stages
 
@@ -32,8 +32,8 @@ end with every module you port, in the commit of the port.
    use no GTK, GDK or `AppData`.
 2. **Stage 2, in progress**: the modules without a unit test and without
    widgets (no GTK, GDK, gdk-pixbuf, Pango, Cairo or `AppData` in their
-   includes, followed through the headers), listed below. 17 are left
-   (5,996 lines).
+   includes, followed through the headers), listed below. 16 are left
+   (4,986 lines).
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04: pinned by `rust/Cargo.lock`, not
    in git, in the `make dist` archive for offline package builds:
@@ -183,7 +183,6 @@ check: it must cover every branch the module has.
 
 | Module | Lines | Group |
 |---|---|---|
-| ppt_reader | 1,010 | formats |
 | parquet_pages | 1,043 | formats |
 | ssh_relay_main | 13 | others |
 | ssh_process | 91 | others |
@@ -320,7 +319,8 @@ test are the iterations and the seed.
 | docx_styles | dd645ff2 | × 3 seeds: 30,000 rounds each, random Word parts in a zip: styles.xml (document defaults, paragraph and character styles, default ones, duplicate ids, heading names in any case, Title, basedOn chains with cycles and past 16 links, w:outlineLvl in and out of pPr, table properties that are skipped, every run and paragraph property with good and bad values: on/off values, sizes, colours, highlight names, shading, fonts by name and by theme, alignments, indents in every form, spacing, numbering ids and levels out of range, outline levels, NaN), theme1.xml (major and minor fonts, empty, twice, outside a scheme), numbering.xml (abstract lists with ids twice or bad, levels out of range, starts, every number format, level texts with several placeholders, indents, label fonts, w:num inside a level; lists with overrides); parts missing or not given; compared: docx_styles_para() and docx_styles_run() of style ids present and not, docx_run_property() and docx_para_property() of random elements with and without styles, the merges and the writer conversions, sequences of docx_numbering_label() with their paragraph and label properties: 0 differences. LLVM folds -(x / 20) into x / -20, which keeps the sign of a NaN where C flips it: the hanging indent negates through black_box. DocxRunProps and DocxParaProps move from docx.rs here; docx.rs calls the Rust directly. Unit tests added to tests/test_docx.c (styles_api, numbering_api). Mutations 9 of 9 caught |
 | odp_styles | eef6de85 | 3 seeds × 3000 rounds, 0 differences; 9/9 mutants caught (letters past z needed n=26/52 in the harness); unit tests: tree, values and labels, styles edges |
 | doc_reader | 9b52ca9e | 3 seeds × 3000 rounds of random Word 97 files (FIB, pieces, FKPs, style sheets, fonts, header stories, sections, Word 6), damaged at random, 0 differences; 9/9 mutants caught (list levels past 8, chains past 16 and 12-entry PlcfHdd needed harness cases); unit tests in tests/test_doc_reader.c |
-| pptx_shapes | — | 3 seeds × 3000 rounds of random themes and shape trees (masters, layouts, slides; groups, placeholders, paths, fills, every colour kind and modifier, text, list styles, tables past 512 rows, nesting past 96, broken XML) plus the parts of deck.pptx and roadmap.pptx, every field of the trees compared, and pptx_tint/ls_merge/body_merge on random values: 0 differences; 9/9 mutants caught. Split in two Rust files: pptx_theme.rs (theme, colours, style merges) and pptx_shapes.rs (tree parser). NaN signs as in C: products before sums with the operand order of gcc (add_c, mul_c). Bug of the old C fixed: a colour modifier inside a skipped colour (hslClr) wrote into a hidden shape already freed; the harness keeps such modifiers and hidden shapes apart. Unit tests in tests/test_pptx.c |
+| pptx_shapes | 065c63b7 | 3 seeds × 3000 rounds of random themes and shape trees (masters, layouts, slides; groups, placeholders, paths, fills, every colour kind and modifier, text, list styles, tables past 512 rows, nesting past 96, broken XML) plus the parts of deck.pptx and roadmap.pptx, every field of the trees compared, and pptx_tint/ls_merge/body_merge on random values: 0 differences; 9/9 mutants caught. Split in two Rust files: pptx_theme.rs (theme, colours, style merges) and pptx_shapes.rs (tree parser). NaN signs as in C: products before sums with the operand order of gcc (add_c, mul_c). Bug of the old C fixed: a colour modifier inside a skipped colour (hslClr) wrote into a hidden shape already freed; the harness keeps such modifiers and hidden shapes apart. Unit tests in tests/test_pptx.c |
+| ppt_reader | — | 3 seeds × 3000 rounds of random PowerPoint Document streams (document atoms of any size, font entities with surrogates, TxMasterStyle of every text type, slide and notes lists, 8-bit and UTF-16 text with control characters, vertical tabs, surrogates and Windows-1252 bytes, paragraph and character style runs of every property whole or cut, BStore entries, encryption atoms; main masters with schemes, backgrounds and placeholder prompts; slides and notes with SlideAtom flags, schemes and drawings: groups nested past 16 levels, every shape type and flag, client and child anchors, OPT fill, line, gradient, rotation, insets, anchor, wrap and picture properties, the LibreOffice text box style; user edits and persist directories chained or not, Current User short or long; Pictures streams of PNG, JPEG, DIB and metafile blips; wrong lengths, cut and damaged bytes) and the streams of roadmap.ppt whole or damaged: the whole slide model, error and *encrypted compared: 0 differences; 9/9 mutants caught. Split in two Rust files: ppt_text.rs (records, text styles) and ppt_reader.rs (presentation, drawings). The C read one byte before the stream when Current User is too short to name the last edit (offset G_MAXSIZE wraps); the Rust wraps the same way and reads that byte as 0 (only its unused ver/inst). Background pictures replaced are unreferenced (the C leaked them). Unit tests in tests/test_ppt_reader.c |
 | ssh_session | `sh tools/rust_difftest.sh src/core/ssh_session.c <port>~1 tools/rust_diff/diff_ssh_session.c 300 1` |
 | sftp_client | `sh tools/rust_difftest.sh src/core/sftp_client.c <port>~1 tools/rust_diff/diff_sftp_client.c 300 1` |
 | explorer_row | `EXTRA_CFLAGS="-Dexplorer_row_get_type=c_explorer_row_get_type -Dg_intern_static_string=diff_c_intern" sh tools/rust_difftest.sh src/explorer/explorer_row.c <port>~1 tools/rust_diff/diff_explorer_row.c 2000 1` (the old type is registered as "CExplorerRow") |
@@ -357,6 +357,7 @@ test are the iterations and the seed.
 | odp_styles | `BUILD_DIR=build sh tools/rust_difftest.sh src/office/odp_styles.c HEAD tools/rust_diff/diff_odp_styles.c 3000 1` |
 | doc_reader | `BUILD_DIR=build sh tools/rust_difftest.sh src/office/doc_reader.c HEAD tools/rust_diff/diff_doc_reader.c 3000 1` |
 | pptx_shapes | `EXTRA_CFLAGS="-Dpptx_ls_clear=c_pptx_ls_clear -Dpptx_ls_merge=c_pptx_ls_merge -Dpptx_body_merge=c_pptx_body_merge -Dpptx_tint=c_pptx_tint" BUILD_DIR=build sh tools/rust_difftest.sh src/office/pptx_shapes.c HEAD tools/rust_diff/diff_pptx_shapes.c 3000 1 tests/fixtures/preview/deck.pptx tests/fixtures/preview/roadmap.pptx` |
+| ppt_reader | `BUILD_DIR=build sh tools/rust_difftest.sh src/office/ppt_reader.c HEAD tools/rust_diff/diff_ppt_reader.c 3000 1 tests/fixtures/preview/roadmap.ppt` |
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
 | yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |
