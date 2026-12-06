@@ -75,6 +75,8 @@ pub mod core {
     #[cfg(have_libssh)]
     pub mod ssh_relay;
     #[cfg(have_libssh)]
+    pub mod ssh_relay_helper;
+    #[cfg(have_libssh)]
     pub mod ssh_trace;
     pub mod ssh_askpass;
     pub mod ssh_process;

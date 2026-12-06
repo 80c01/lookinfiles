@@ -4,7 +4,7 @@
 //! own GMainContext. This file: the shared helpers, the single-use tickets,
 //! the relay command lines and the server's lifecycle; ssh_relay_conn.rs:
 //! one connection (handshake, frames, flow control). The helper side is
-//! ssh_relay_helper.c.
+//! ssh_relay_helper.rs.
 
 use super::app_paths::app_runtime_dir;
 use super::ssh_link::{ssh_link_is_up, ssh_link_ref, ssh_link_unref, trace, SshLink};

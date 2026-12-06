@@ -197,7 +197,7 @@ The link must never repeat this: one channel's full buffer stops reading
      `lookinfiles-relay.exe` when `tty` is true and keeps `lookinfiles.exe`
      for non-tty relays (so kernels and language servers never flash a
      console window).
-   - *Console settings in tty mode* (`ssh_relay_helper.c`): stdin, stdout
+   - *Console settings in tty mode* (`ssh_relay_helper_windows.rs`): stdin, stdout
      and stderr are switched to `_O_BINARY`; in tty mode input sets
      `ENABLE_VIRTUAL_TERMINAL_INPUT` (clearing line input, echo and
      processed input), output sets `ENABLE_PROCESSED_OUTPUT |
