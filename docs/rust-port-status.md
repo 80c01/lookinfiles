@@ -12,7 +12,7 @@ end with every module you port, in the commit of the port.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 215 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
+- 216 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
   being part of `canvas_doc`, `dunnet_world.rs` and `dunnet_consoles.rs` of
   `dunnet`, `preview_formats_docs.rs` of `preview_formats`,
   `archive_listing_libarchive.rs` of `archive_listing`,
@@ -21,8 +21,8 @@ end with every module you port, in the commit of the port.
   `ssh_relay_conn.rs` of `ssh_relay`, `sftp_client_files.rs` of
   `sftp_client`, `sysstat_host_windows.rs` of `sysstat_host`,
   `ssh_watch_windows.rs` of `ssh_watch`, `file_type_icons_table.rs` (generated)
-  of `file_type_icons`), 108,240 lines of Rust; 265 C modules are left
-  (123,757 lines).
+  of `file_type_icons`), 108,500 lines of Rust; 264 C modules are left
+  (123,610 lines).
 
 ### Stages
 
@@ -32,8 +32,8 @@ end with every module you port, in the commit of the port.
    use no GTK, GDK or `AppData`.
 2. **Stage 2, in progress**: the modules without a unit test and without
    widgets (no GTK, GDK, gdk-pixbuf, Pango, Cairo or `AppData` in their
-   includes, followed through the headers), listed below. 10 are left
-   (3,360 lines).
+   includes, followed through the headers), listed below. 9 are left
+   (3,213 lines).
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04: pinned by `rust/Cargo.lock`, not
    in git, in the `make dist` archive for offline package builds:
@@ -184,7 +184,6 @@ check: it must cover every branch the module has.
 | Module | Lines | Group |
 |---|---|---|
 | ssh_relay_main | 13 | others |
-| git_log | 147 | others |
 | disk_stats | 168 | others |
 | sftp_proto | 178 | others |
 | vfs_cache | 215 | others |
@@ -320,7 +319,8 @@ test are the iterations and the seed.
 | ssh_trace | 946cfb3b | 3 seeds × 1,000 rounds, each side in a child process (the log is set up once per process) with the same random choices: LOOKINFILES_SSH_LOG unset, empty, a new file, a file with a line already, a path that cannot be opened; 0 to 30 operations: set-up (again, the variable changed after: read once), enabled, lines through ssh_trace() (formats, UTF-8, a newline, up to 3,000 bytes; the old variadic function against the new inline wrapper), ssh_trace_thread() then libssh messages sent to the callback it installs (NULL function or text, repeats 1 to 5 times, the same message again later, from a second thread too), the session line (host, user, port, proxy set or not, NULL session), samples (counters at 0, 298, 999, 1099, 1999, G_MAXUINT); compared: the results and the log, its times replaced and its thread addresses by main or other (freed GThreads are reused by the allocator): 0 differences; 9/9 mutants caught (an equivalent one replaced: an empty path, which cannot be opened either). ssh_trace.h: ssh_trace() is now a static inline wrapper (Rust cannot define C-variadic functions) that formats the text and calls the new ssh_trace_text(); ssh_link.rs calls the Rust directly. New unit test tests/test_ssh_trace.c |
 | git_lib | 751d9633 | 3 seeds × 3,000 rounds: git_lib_open() on NULL, "", a relative path, a missing path, a plain folder, a file, a work tree (with and without a trailing slash), its .git, its subfolders (no search upwards), a bare repository; git_diff_print() lines of every origin and unknown ones (0, x) with random content (blanks and \v at the end, NUL bytes, é, a hunk header), file headers with "diff", mode, index, "---" / "+++" rows, rows "---x", "+++", empty rows and a NUL, the content length cut by one, file sizes 0 or not on either side; short ids of 3,000 blobs, 30 trees and 30 commits; signature dates of chosen and random times (the edges of years 1 and 9999, G_MAXINT64, G_MININT64) and offsets (0, ±1, ±59, ±330, 345, 840, ±1439, 1440, 6000, 99999, ±1500), those the old C read a NULL time for (out of range in the zone) skipped: 0 differences; 9/9 mutants caught. The Rust returns "" where the old C read a NULL time (a time out of range in its zone). New unit test tests/test_git_lib.c |
 | vfs_watch | 72314f70 | 3 seeds × 400 rounds, the same random choices on both sides one after the other, each with its own table of readings and its own copy of the files; the "ssh" run is the test program again, serving SFTP over a temporary folder (tests/sftp_test_server.h, its master socket a plain file, as tests/test_vfs.c); paths: remote files of 0 to 7 bytes and one of three dates (utime(), so both sides see the same stamps), a missing one, a machine without a master connection (no stamp); 1 to 25 operations: stamps (NULL outputs too), forget (NULL too; followed by a stamp), files written, removed, made again, watches made (up to 3, a NULL function too), polled (twice in a row: the second skipped while the first reads), freed (while reading, a change of its file read: no call), the main loop run until the readings are done (and before a file changes: a reading in flight would see either state by the threads timing): 0 differences (results, stamps, the change calls of each watch in order); 7/7 mutants caught (two after adding forget-then-stamp and freed-while-reading-a-change). Unit test: /vfs/watch in tests/test_vfs.c, plus a watch on a path never read (its first reading is not a change) |
-| ssh_link_exec | — | 3 seeds × 400 rounds, the same random choices on both sides one after the other, on a link up to the libssh test server: hello (with its stderr), exit42, echo with no input, empty input, 1 to 300,000 bytes, a 2 MiB flood, a hang ended by a cancellable fired from a thread after 0 to 30 ms, echo-cmd:, pty-cmd:, a command the server refuses; a cancellable never fired, or fired before the call; from the main thread (the call waits for a worker of its own) or a worker; stderr asked for or not, the error asked for or not: 0 differences (result, status, stdout and stderr lengths and checksums, error domain, code and message); 7/7 mutants caught (stderr not read, no EOF after the input: the echo never ends, the stderr buffer swapped, *out or *err not cleared first: the test crashes on its sentinel, the streams swapped, the status + 1). The worker for main-thread calls is a std thread named ssh-exec. Unit test: /ssh_link/exec_over_link in tests/test_ssh_link.c; translations: the same msgid |
+| ssh_link_exec | f78b1cda | 3 seeds × 400 rounds, the same random choices on both sides one after the other, on a link up to the libssh test server: hello (with its stderr), exit42, echo with no input, empty input, 1 to 300,000 bytes, a 2 MiB flood, a hang ended by a cancellable fired from a thread after 0 to 30 ms, echo-cmd:, pty-cmd:, a command the server refuses; a cancellable never fired, or fired before the call; from the main thread (the call waits for a worker of its own) or a worker; stderr asked for or not, the error asked for or not: 0 differences (result, status, stdout and stderr lengths and checksums, error domain, code and message); 7/7 mutants caught (stderr not read, no EOF after the input: the echo never ends, the stderr buffer swapped, *out or *err not cleared first: the test crashes on its sentinel, the streams swapped, the status + 1). The worker for main-thread calls is a std thread named ssh-exec. Unit test: /ssh_link/exec_over_link in tests/test_ssh_link.c; translations: the same msgid |
+| git_log | — | 3 seeds × 800 rounds: git_log_words() on random text (spaces, tabs, UTF-8 with case, ß, İ, invalid bytes, NULL); each round a repository built with libgit2: 0 to 40 commits (300 in one round in twenty, past the cancellable step) on main and a side branch, merges of 2 or 3 parents, messages with words, UTF-8, invalid bytes, a body, trailing blanks (\v, \r too), authors with or without name and email, dates from 1990 to two days ago (equal ones too), files and folders added, changed, renamed, removed; lightweight tags on commits and on a blob, a remote ref; then 1 to 6 reads: root (the repository, NULL, a plain folder, a bare repository or one without commits), skip 0 to 400, max 0 to 1000, words (of messages and authors, hash prefixes in either case), a path (NULL, files, folders, missing, ""), all branches or not, a cancellable (NULL, live, cancelled), more asked or not: 0 differences (every field of every commit in order, NULL results, *more); 9/9 mutants caught. Unit tests: /git_utils/read_log, log_words, read_log_filtered, read_log_path in tests/test_git_utils.c |
 | ssh_session | `sh tools/rust_difftest.sh src/core/ssh_session.c <port>~1 tools/rust_diff/diff_ssh_session.c 300 1` |
 | sftp_client | `sh tools/rust_difftest.sh src/core/sftp_client.c <port>~1 tools/rust_diff/diff_sftp_client.c 300 1` |
 | explorer_row | `EXTRA_CFLAGS="-Dexplorer_row_get_type=c_explorer_row_get_type -Dg_intern_static_string=diff_c_intern" sh tools/rust_difftest.sh src/explorer/explorer_row.c <port>~1 tools/rust_diff/diff_explorer_row.c 2000 1` (the old type is registered as "CExplorerRow") |
@@ -364,6 +364,7 @@ test are the iterations and the seed.
 | git_lib | `BUILD_DIR=build sh tools/rust_difftest.sh src/git/git_lib.c <port>~1 tools/rust_diff/diff_git_lib.c 3000 1` |
 | vfs_watch | `BUILD_DIR=build sh tools/rust_difftest.sh src/core/vfs_watch.c <port>~1 tools/rust_diff/diff_vfs_watch.c 400 1` |
 | ssh_link_exec | `BUILD_DIR=build sh tools/rust_difftest.sh src/core/ssh_link_exec.c <port>~1 tools/rust_diff/diff_ssh_link_exec.c 400 1` |
+| git_log | `BUILD_DIR=build sh tools/rust_difftest.sh src/git/git_log.c <port>~1 tools/rust_diff/diff_git_log.c 800 1` |
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
 | yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |
