@@ -154,6 +154,7 @@ pub mod office {
     pub mod ole_props;
     pub mod ole_reader;
     pub mod pptx;
+    pub mod pptx_build;
     pub mod rtf;
     pub mod spreadsheet;
 }

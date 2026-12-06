@@ -5,6 +5,7 @@ use crate::capi::preview_doc::PreviewDoc;
 use crate::formats::zip_xml::{zip_xml_attr, zip_xml_dirname, zip_xml_local, zip_xml_parse, zip_xml_relationships, zip_xml_resolve};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstr, cstring, Gboolean, GMarkupParser, GPtrArray};
+use crate::office::pptx_build::{pptx_build_slide, pptx_tree_notes};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_uint, c_void, CString};
 use std::ptr::null_mut;
@@ -53,8 +54,6 @@ extern "C" {
     fn pptx_theme_font(theme: *const PptxTheme) -> *const c_char;
     fn pptx_tree_read(zip: *mut ZipReader, part: *const c_char, theme: *const PptxTheme, master: *const PptxTree) -> *mut PptxTree;
     fn pptx_tree_free(tree: *mut PptxTree);
-    fn pptx_tree_notes(notes: *const PptxTree) -> *mut c_char;
-    fn pptx_build_slide(slide: *const PptxTree, layout: *const PptxTree, master: *const PptxTree, theme: *const PptxTheme, width: f64, height: f64) -> *mut Slide;
     fn slide_deck_new(width: f64, height: f64) -> *mut SlideDeck;
     fn slide_deck_free(deck: *mut SlideDeck);
     fn slide_deck_preview(deck: *const SlideDeck, title: *const c_char, subtitle: *const c_char, max_drawn: c_uint, zoom: f64) -> *mut PreviewDoc;
@@ -197,11 +196,11 @@ pub unsafe extern "C" fn pptx_read_deck(path: *const c_char, error: *mut *mut c_
             };
         }
         let tree = pptx_tree_read(zip, part, c.theme, master);
-        let slide = pptx_build_slide(tree, layout, master, c.theme, (*deck).width, (*deck).height);
+        let slide = pptx_build_slide(tree.cast(), layout.cast(), master.cast(), c.theme.cast(), (*deck).width, (*deck).height).cast::<Slide>();
         pptx_tree_free(tree);
         if let Some(notes_part) = related_part(zip, part, b"/notesSlide") {
             let notes = pptx_tree_read(zip, notes_part.as_ptr(), c.theme, master);
-            (*slide).notes = pptx_tree_notes(notes);
+            (*slide).notes = pptx_tree_notes(notes.cast());
             pptx_tree_free(notes);
         }
         glib::g_ptr_array_add((*deck).slides, slide.cast());
