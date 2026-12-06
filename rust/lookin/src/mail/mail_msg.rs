@@ -133,7 +133,7 @@ unsafe fn bytes_data<'a>(b: *mut c_void) -> (*const u8, &'a [u8]) {
 }
 
 /// UTF-16LE to UTF-8, trailing NUL units cut; None when invalid
-fn utf16le(d: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn utf16le(d: &[u8]) -> Option<Vec<u8>> {
     let mut units: Vec<u16> = d.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     while units.last() == Some(&0) {
         units.pop();
