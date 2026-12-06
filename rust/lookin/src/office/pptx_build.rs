@@ -1,10 +1,11 @@
 //! Slides built from PowerPoint shape trees with their inheritance (see
 //! src/office/pptx_shapes.h): the shapes of a slide, its layout and its
 //! master merged into a slide_render Slide; the speaker notes' text.
-//! The trees come from pptx_shapes.c (still C): the types below mirror
-//! src/office/pptx_shapes_private.h and src/office/slide_render.h.
+//! The trees come from pptx_shapes.rs: the types below are those of
+//! src/office/pptx_shapes_private.h, and mirror src/office/slide_render.h.
 
 use crate::glib::{self, cstr, GArray, GPtrArray, Gboolean};
+use crate::office::pptx_theme::{pptx_body_merge, pptx_ls_clear, pptx_ls_merge, pptx_tint};
 use crate::preview::preview_doc::preview_symbol_text;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::{null, null_mut};
@@ -38,109 +39,109 @@ const SLIDE_ANCHOR_BOTTOM: c_int = 2;
 /// PptxTheme (pptx_shapes_private.h)
 #[repr(C)]
 pub struct PptxTheme {
-    colors: [u32; C_COUNT],
-    major: *mut c_char,
-    minor: *mut c_char,
+    pub(crate) colors: [u32; C_COUNT],
+    pub(crate) major: *mut c_char,
+    pub(crate) minor: *mut c_char,
 }
 
 /// LevelStyle: paragraph and character properties of one list level
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct LevelStyle {
-    set: c_uint,
-    marl: f64,
-    indent: f64,
-    align: c_int,
-    size: f64,
-    bold: Gboolean,
-    italic: Gboolean,
-    underline: Gboolean,
-    strike: Gboolean,
-    baseline: c_int,
-    color: u32,
-    font: *mut c_char,
-    bullet: *mut c_char,
-    bullet_font: *mut c_char,
-    bullet_color: u32,
-    bullet_scale: f64,
-    before: f64,
-    after: f64,
-    line: f64,
+pub struct LevelStyle {
+    pub(crate) set: c_uint,
+    pub(crate) marl: f64,
+    pub(crate) indent: f64,
+    pub(crate) align: c_int,
+    pub(crate) size: f64,
+    pub(crate) bold: Gboolean,
+    pub(crate) italic: Gboolean,
+    pub(crate) underline: Gboolean,
+    pub(crate) strike: Gboolean,
+    pub(crate) baseline: c_int,
+    pub(crate) color: u32,
+    pub(crate) font: *mut c_char,
+    pub(crate) bullet: *mut c_char,
+    pub(crate) bullet_font: *mut c_char,
+    pub(crate) bullet_color: u32,
+    pub(crate) bullet_scale: f64,
+    pub(crate) before: f64,
+    pub(crate) after: f64,
+    pub(crate) line: f64,
 }
 
 #[repr(C)]
-struct RawRun {
-    text: *mut c_char,
-    rpr: LevelStyle,
+pub(crate) struct RawRun {
+    pub(crate) text: *mut c_char,
+    pub(crate) rpr: LevelStyle,
 }
 
 #[repr(C)]
-struct RawPara {
-    lvl: c_int,
-    ppr: LevelStyle,
-    end: LevelStyle,
-    runs: *mut GPtrArray,
+pub(crate) struct RawPara {
+    pub(crate) lvl: c_int,
+    pub(crate) ppr: LevelStyle,
+    pub(crate) end: LevelStyle,
+    pub(crate) runs: *mut GPtrArray,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct BodyProps {
-    set: c_uint,
-    anchor: c_int,
-    left: f64,
-    top: f64,
-    right: f64,
-    bottom: f64,
-    no_wrap: Gboolean,
-    font_scale: f64,
+pub struct BodyProps {
+    pub(crate) set: c_uint,
+    pub(crate) anchor: c_int,
+    pub(crate) left: f64,
+    pub(crate) top: f64,
+    pub(crate) right: f64,
+    pub(crate) bottom: f64,
+    pub(crate) no_wrap: Gboolean,
+    pub(crate) font_scale: f64,
 }
 
 #[repr(C)]
-struct RawCell {
-    paras: *mut GPtrArray,
-    fill: u32,
-    col_span: c_uint,
-    row_span: c_uint,
-    merged: Gboolean,
-    anchor: c_int,
+pub(crate) struct RawCell {
+    pub(crate) paras: *mut GPtrArray,
+    pub(crate) fill: u32,
+    pub(crate) col_span: c_uint,
+    pub(crate) row_span: c_uint,
+    pub(crate) merged: Gboolean,
+    pub(crate) anchor: c_int,
 }
 
 #[repr(C)]
-struct PShape {
-    shape: *mut SlideShape,
-    has_xfrm: Gboolean,
-    fill_set: Gboolean,
-    line_set: Gboolean,
-    ref_fill: u32,
-    ref_line: u32,
-    ref_font: u32,
-    is_ph: Gboolean,
-    ph_type: *mut c_char,
-    ph_idx: c_int,
-    hidden: Gboolean,
-    body: BodyProps,
-    lst: [LevelStyle; MAX_LEVELS],
-    paras: *mut GPtrArray,
-    grid: *mut GArray,
-    heights: *mut GArray,
-    rows: *mut GPtrArray,
-    table_styled: Gboolean,
-    first_row: Gboolean,
-    band_rows: Gboolean,
-    label: *const c_char,
+pub(crate) struct PShape {
+    pub(crate) shape: *mut SlideShape,
+    pub(crate) has_xfrm: Gboolean,
+    pub(crate) fill_set: Gboolean,
+    pub(crate) line_set: Gboolean,
+    pub(crate) ref_fill: u32,
+    pub(crate) ref_line: u32,
+    pub(crate) ref_font: u32,
+    pub(crate) is_ph: Gboolean,
+    pub(crate) ph_type: *mut c_char,
+    pub(crate) ph_idx: c_int,
+    pub(crate) hidden: Gboolean,
+    pub(crate) body: BodyProps,
+    pub(crate) lst: [LevelStyle; MAX_LEVELS],
+    pub(crate) paras: *mut GPtrArray,
+    pub(crate) grid: *mut GArray,
+    pub(crate) heights: *mut GArray,
+    pub(crate) rows: *mut GPtrArray,
+    pub(crate) table_styled: Gboolean,
+    pub(crate) first_row: Gboolean,
+    pub(crate) band_rows: Gboolean,
+    pub(crate) label: *const c_char,
 }
 
 /// PptxTree (pptx_shapes_private.h)
 #[repr(C)]
 pub struct PptxTree {
-    shapes: *mut GPtrArray,
-    clr_map: [c_int; C_COUNT],
-    has_bg: Gboolean,
-    bg: u32,
-    bg_end: u32,
-    bg_picture: *mut c_void,
-    styles: [[LevelStyle; MAX_LEVELS]; 3],
-    show_master_sp: Gboolean,
+    pub(crate) shapes: *mut GPtrArray,
+    pub(crate) clr_map: [c_int; C_COUNT],
+    pub(crate) has_bg: Gboolean,
+    pub(crate) bg: u32,
+    pub(crate) bg_end: u32,
+    pub(crate) bg_picture: *mut c_void,
+    pub(crate) styles: [[LevelStyle; MAX_LEVELS]; 3],
+    pub(crate) show_master_sp: Gboolean,
 }
 
 /// SlideRun (slide_render.h; shared with odp_text)
@@ -198,43 +199,43 @@ pub(crate) struct SlideTable {
 
 /// SlideShape (slide_render.h)
 #[repr(C)]
-struct SlideShape {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    rotation: f64,
-    flip_h: Gboolean,
-    flip_v: Gboolean,
-    geometry: c_int,
-    path: *mut GArray,
-    path_w: f64,
-    path_h: f64,
-    fill: u32,
-    fill_end: u32,
-    gradient_angle: f64,
-    line: u32,
-    line_width: f64,
-    fill_opacity: f64,
-    line_opacity: f64,
-    line_dashed: Gboolean,
-    shadow: u32,
-    shadow_dx: f64,
-    shadow_dy: f64,
-    shadow_opacity: f64,
-    picture: *mut c_void,
-    picture_tile_w: f64,
-    picture_tile_h: f64,
-    paragraphs: *mut GPtrArray,
-    anchor: c_int,
-    inset_left: f64,
-    inset_top: f64,
-    inset_right: f64,
-    inset_bottom: f64,
-    no_wrap: Gboolean,
-    font_scale: f64,
-    shrink_to_fit: Gboolean,
-    table: *mut c_void, // SlideTable, as odp_reader.rs declares it
+pub(crate) struct SlideShape {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+    pub(crate) rotation: f64,
+    pub(crate) flip_h: Gboolean,
+    pub(crate) flip_v: Gboolean,
+    pub(crate) geometry: c_int,
+    pub(crate) path: *mut GArray,
+    pub(crate) path_w: f64,
+    pub(crate) path_h: f64,
+    pub(crate) fill: u32,
+    pub(crate) fill_end: u32,
+    pub(crate) gradient_angle: f64,
+    pub(crate) line: u32,
+    pub(crate) line_width: f64,
+    pub(crate) fill_opacity: f64,
+    pub(crate) line_opacity: f64,
+    pub(crate) line_dashed: Gboolean,
+    pub(crate) shadow: u32,
+    pub(crate) shadow_dx: f64,
+    pub(crate) shadow_dy: f64,
+    pub(crate) shadow_opacity: f64,
+    pub(crate) picture: *mut c_void,
+    pub(crate) picture_tile_w: f64,
+    pub(crate) picture_tile_h: f64,
+    pub(crate) paragraphs: *mut GPtrArray,
+    pub(crate) anchor: c_int,
+    pub(crate) inset_left: f64,
+    pub(crate) inset_top: f64,
+    pub(crate) inset_right: f64,
+    pub(crate) inset_bottom: f64,
+    pub(crate) no_wrap: Gboolean,
+    pub(crate) font_scale: f64,
+    pub(crate) shrink_to_fit: Gboolean,
+    pub(crate) table: *mut c_void, // SlideTable, as odp_reader.rs declares it
 }
 
 /// Slide (slide_render.h)
@@ -251,10 +252,6 @@ pub struct Slide {
 }
 
 extern "C" {
-    fn pptx_ls_clear(s: *mut LevelStyle);
-    fn pptx_ls_merge(d: *mut LevelStyle, s: *const LevelStyle);
-    fn pptx_body_merge(d: *mut BodyProps, s: *const BodyProps);
-    fn pptx_tint(rgb: u32, v: f64) -> u32;
     fn slide_new() -> *mut Slide;
     fn slide_shape_new() -> *mut SlideShape;
     fn slide_paragraph_new() -> *mut SlideParagraph;

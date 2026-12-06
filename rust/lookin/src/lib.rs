@@ -162,6 +162,8 @@ pub mod office {
     pub mod ole_reader;
     pub mod pptx;
     pub mod pptx_build;
+    pub mod pptx_shapes;
+    pub mod pptx_theme;
     pub mod rtf;
     pub mod spreadsheet;
     pub mod xls_reader;
