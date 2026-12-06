@@ -371,6 +371,8 @@ static void test_move_item(void) {
     check("- a\n  sub\n- b‸\n", op_move_item, GINT_TO_POINTER(-1), TRUE, "- b‸\n- a\n  sub\n");
     check("1. a‸\n2. b\n", op_move_item, GINT_TO_POINTER(1), TRUE, "1. b\n2. a‸\n");
     check("- a‸\n", op_move_item, GINT_TO_POINTER(1), FALSE, "- a‸\n");
+    /* Siblings a blank line apart */
+    check("- a\n\n- b‸\n", op_move_item, GINT_TO_POINTER(-1), TRUE, "- b‸\n- a\n\n");
 }
 
 static void test_cycle_bullet(void) {
@@ -394,6 +396,12 @@ static void test_checkbox(void) {
     check("- list [%]\n  - [ ] a‸\n  - [X] b\n  - [ ] c\n  - [ ] d\n", op_checkbox, NULL, TRUE,
           "- list [50%]\n  - [X] a‸\n  - [X] b\n  - [ ] c\n  - [ ] d\n");
     check("- no box‸\n", op_checkbox, NULL, FALSE, "- no box‸\n");
+    /* A child partly done: the parent is partly done, even with none done */
+    check("- [X] p\n  - [-] a\n    - [X] x\n    - [ ] y\n  - [X] b‸\n", op_checkbox, NULL, TRUE,
+          "- [-] p\n  - [-] a\n    - [X] x\n    - [ ] y\n  - [ ] b‸\n");
+    /* Percentages round down */
+    check("- list [%]\n  - [ ] a‸\n  - [X] b\n  - [ ] c\n", op_checkbox, NULL, TRUE,
+          "- list [66%]\n  - [X] a‸\n  - [X] b\n  - [ ] c\n");
 }
 
 static void test_todo_statistics(void) {
