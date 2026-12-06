@@ -3,6 +3,7 @@
  * callback on a change, the reference handed over. Needs a display: skipped
  * without one (run it under xvfb-run). */
 #include "widgets/icon_picker.h"
+#include "display_test.h"
 
 static const gchar* const ICONS[] = {"folder", "notebook", "trash", "home", "root", "canvas",
                                      "image",  "note",     "tip",   "author", "link", "remote", "missing", NULL};
@@ -17,18 +18,6 @@ static GtkWidget* nth_button(GtkWidget* grid, gint n) {
     GtkWidget* c = gtk_widget_get_first_child(grid);
     for (; c != NULL && n > 0; n--) c = gtk_widget_get_next_sibling(c);
     return c;
-}
-
-/* GTK started once (no accessibility bus: its warning would be fatal) */
-static gboolean no_display(void) {
-    static gint state = -1;
-    if (state < 0) {
-        g_setenv("GTK_A11Y", "none", TRUE);
-        state = gtk_init_check();
-    }
-    if (state) return FALSE;
-    g_test_skip("no display (run under xvfb-run)");
-    return TRUE;
 }
 
 static void test_layout(void) {

@@ -62,6 +62,14 @@ pub unsafe extern "C" fn palette_rgb(role: c_int, r: *mut f64, g: *mut f64, b: *
     *b = (v & 0xff) as f64 / 255.0;
 }
 
+/// The colour of a role as cairo components 0 to 1 (palette_rgb())
+pub fn rgb(role: usize) -> (f64, f64, f64) {
+    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
+    // SAFETY: valid pointers
+    unsafe { palette_rgb(role as c_int, &mut r, &mut g, &mut b) };
+    (r, g, b)
+}
+
 fn info(role: c_int, function: &std::ffi::CStr, field: usize) -> *const c_char {
     match valid_role(role) {
         Some(r) => [ROLES[r].0, ROLES[r].1, ROLES[r].2][field].as_ptr(),

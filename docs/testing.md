@@ -27,7 +27,8 @@ make clean        # remove binary, build/ and build-asan/
   and tracks header dependencies, so editing a header rebuilds its users.
 - The unit tests of widget modules need a display: they are listed in
   `DISPLAY_TESTS` (Makefile), which `make test` runs under `xvfb-run -a`
-  when there is no display; they skip without one (`g_test_skip()`).
+  when there is no display; they skip without one (`g_test_skip()`,
+  `no_display()` of `tests/display_test.h`).
 - There is no real display in the sandbox (`Gtk-WARNING: cannot open display`
   is expected when running the binary directly). Logic that can be tested
   without widgets belongs in a foundation module with unit tests.

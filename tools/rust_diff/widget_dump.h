@@ -181,4 +181,72 @@ static inline gint widget_dump_count(GtkWidget* w, GType t) {
     return n;
 }
 
+static inline gboolean widget_dump_tick(GtkWidget* w, GdkFrameClock* clock, gpointer data) {
+    (void)w;
+    (void)clock;
+    (*(gint*)data)++;
+    return G_SOURCE_CONTINUE;
+}
+
+/* Wait until w's window has drawn n frames (1 s at most): GTK has drawn
+ * what was queued, so w's render node is current (nothing is queued here:
+ * a widget that forgets to queue its redraw shows its old drawing) */
+static inline void widget_dump_frames(GtkWidget* w, gint n) {
+    gint frames = 0;
+    guint id = gtk_widget_add_tick_callback(w, widget_dump_tick, &frames, NULL);
+    gint64 end = g_get_monotonic_time() + G_USEC_PER_SEC;
+    while (frames < n && g_get_monotonic_time() < end) g_main_context_iteration(NULL, FALSE);
+    gtk_widget_remove_tick_callback(w, id);
+    widget_dump_settle();
+}
+
+/* A window of the harness holding w (a test window: the rule of no other
+ * window is for src/); w shown at its natural size, mapped */
+static inline GtkWidget* widget_dump_window(GtkWidget* w) {
+    GtkWidget* win = gtk_window_new();
+    gtk_window_set_child(GTK_WINDOW(win), w);
+    gtk_window_present(GTK_WINDOW(win));
+    /* Mapped once the X server answers: wait for it (2 s at most) */
+    gint64 end = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
+    while (!gtk_widget_get_mapped(w) && g_get_monotonic_time() < end) g_main_context_iteration(NULL, FALSE);
+    widget_dump_settle();
+    return win;
+}
+
+/* What w draws (allocated, in a window), as the checksum of its pixels and
+ * its size: the render nodes of its snapshot drawn with cairo (caller
+ * frees; WIDGET_DUMP_PNG=<dir>: also saved as PNG files there) */
+static inline gchar* widget_dump_render(GtkWidget* w) {
+    widget_dump_settle();
+    if (!gtk_widget_get_mapped(w)) return g_strdup("render: not mapped");
+    widget_dump_frames(w, 2);
+    gint width = gtk_widget_get_width(w), height = gtk_widget_get_height(w);
+    if (width <= 0 || height <= 0) return g_strdup_printf("render %dx%d", width, height);
+    GdkPaintable* paintable = gtk_widget_paintable_new(w);
+    GtkSnapshot* snapshot = gtk_snapshot_new();
+    gdk_paintable_snapshot(paintable, GDK_SNAPSHOT(snapshot), width, height);
+    GskRenderNode* node = gtk_snapshot_free_to_node(snapshot);
+    cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+    if (node != NULL) {
+        cairo_t* cr = cairo_create(surface);
+        gsk_render_node_draw(node, cr);
+        cairo_destroy(cr);
+        gsk_render_node_unref(node);
+    }
+    cairo_surface_flush(surface);
+    if (g_getenv("WIDGET_DUMP_PNG") != NULL) {
+        static gint n;
+        gchar* f = g_strdup_printf("%s/render%03d.png", g_getenv("WIDGET_DUMP_PNG"), n++);
+        cairo_surface_write_to_png(surface, f);
+        g_free(f);
+    }
+    gchar* sum = g_compute_checksum_for_data(G_CHECKSUM_MD5, cairo_image_surface_get_data(surface),
+                                             (gsize)cairo_image_surface_get_stride(surface) * height);
+    gchar* s = g_strdup_printf("render %dx%d %s", width, height, sum);
+    g_free(sum);
+    cairo_surface_destroy(surface);
+    g_object_unref(paintable);
+    return s;
+}
+
 #endif /* WIDGET_DUMP_H */
