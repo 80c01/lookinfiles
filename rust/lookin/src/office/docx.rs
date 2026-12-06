@@ -6,6 +6,9 @@ use crate::formats::zip_reader::{zip_reader_free, zip_reader_get_size, zip_reade
 use crate::formats::zip_xml::{zip_xml_dirname, zip_xml_parse, zip_xml_resolve, zip_xml_stop};
 use crate::gettext::tr;
 use crate::glib::{self, cstr, cstring, GHashTable, GMarkupParser, Gboolean};
+use crate::office::docx_styles::{
+    docx_numbering_free, docx_numbering_label, docx_numbering_read, docx_para_property, docx_para_props_merge, docx_para_props_to_para, docx_run_property, docx_run_props_clear, docx_run_props_merge, docx_run_props_to_run, docx_styles_free, docx_styles_para, docx_styles_read, docx_styles_run, DocxParaProps, DocxRunProps, PP_LEVEL, PP_NUM,
+};
 use crate::office::doc_writer::{
     doc_model_free, doc_page_setup_init, doc_writer_cell_end, doc_writer_cell_start, doc_writer_end_paragraph, doc_writer_finish_model, doc_writer_free, doc_writer_image, doc_writer_length, doc_writer_new, doc_writer_page_break, doc_writer_row_end, doc_writer_row_start, doc_writer_table_end, doc_writer_table_start, doc_writer_text, DocModel, DocPageSetup, DocPara, DocRun, DocWriter,
 };
@@ -20,42 +23,6 @@ const MAX_HEADER_TEXT: usize = 4096;
 const EMU_PER_PT: f64 = 12700.0;
 const LINE_BREAK: &str = "\u{2028}"; // a new line in the same paragraph
 const IO_ERROR_INVALID_DATA: c_int = 35;
-// DocxParaProps.set
-const PP_NUM: c_uint = 1 << 6;
-const PP_LEVEL: c_uint = 1 << 7;
-
-/// DocxRunProps (docx_styles.h)
-#[repr(C)]
-struct DocxRunProps {
-    set: c_uint,
-    bold: Gboolean,
-    italic: Gboolean,
-    underline: Gboolean,
-    strike: Gboolean,
-    caps: Gboolean,
-    hidden: Gboolean,
-    vert: c_int,
-    size: f64,
-    color: u32,
-    highlight: u32,
-    font: *mut c_char,
-}
-
-/// DocxParaProps (docx_styles.h)
-#[repr(C)]
-struct DocxParaProps {
-    set: c_uint,
-    align: c_int,
-    left: f64,
-    right: f64,
-    first: f64,
-    before: f64,
-    after: f64,
-    num_id: c_int,
-    ilvl: c_int,
-    page_break_before: Gboolean,
-    outline: c_int,
-}
 
 /// A zeroed C struct (memset 0)
 fn zeroed<T>() -> T {
@@ -67,20 +34,6 @@ fn zeroed<T>() -> T {
 type Names = *mut *const c_char;
 
 extern "C" {
-    fn docx_run_props_clear(p: *mut DocxRunProps);
-    fn docx_run_props_merge(dst: *mut DocxRunProps, src: *const DocxRunProps);
-    fn docx_para_props_merge(dst: *mut DocxParaProps, src: *const DocxParaProps);
-    fn docx_run_props_to_run(p: *const DocxRunProps, run: *mut DocRun);
-    fn docx_para_props_to_para(p: *const DocxParaProps, para: *mut DocPara);
-    fn docx_styles_read(zip: *mut c_void, styles_part: *const c_char, theme_part: *const c_char) -> *mut c_void;
-    fn docx_styles_free(styles: *mut c_void);
-    fn docx_run_property(styles: *const c_void, p: *mut DocxRunProps, name: *const c_char, names: Names, values: Names) -> Gboolean;
-    fn docx_para_property(p: *mut DocxParaProps, name: *const c_char, names: Names, values: Names) -> Gboolean;
-    fn docx_styles_para(styles: *const c_void, para_style: *const c_char, out: *mut DocxParaProps);
-    fn docx_styles_run(styles: *const c_void, para_style: *const c_char, run_style: *const c_char, out: *mut DocxRunProps);
-    fn docx_numbering_read(zip: *mut c_void, part: *const c_char, styles: *const c_void) -> *mut c_void;
-    fn docx_numbering_free(num: *mut c_void);
-    fn docx_numbering_label(num: *mut c_void, num_id: c_int, ilvl: c_int, para: *mut DocxParaProps, label_run: *mut DocxRunProps) -> *mut c_char;
     fn doc_pages_or_text(pages: Gboolean, title: *const c_char, subtitle: *const c_char, setup: *const DocPageSetup, header: *const DocModel, body: *const DocModel, footer: *const DocModel, note: *const c_char, zoom: f64) -> *mut PreviewDoc;
     fn preview_symbol_text(text: *const c_char, font: *const c_char) -> *mut c_char;
     fn g_unichar_to_utf8(c: u32, out: *mut c_char) -> c_int;

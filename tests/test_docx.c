@@ -1,5 +1,6 @@
 /* Unit tests for src/office/docx.c and src/office/docx_styles.c: Word documents as styled previews. */
 #include "office/docx.h"
+#include "office/docx_styles.h"
 #include "zip_builder.h"
 
 #include <string.h>
@@ -513,6 +514,152 @@ static void test_pages(void) {
     g_bytes_unref(bytes);
 }
 
+/* ---- docx_styles directly ---- */
+
+static ZipReader* styles_zip(const gchar* styles, const gchar* theme, const gchar* numbering) {
+    ZipBuilder* zb = zip_builder_new(FALSE);
+    if (styles != NULL) zip_builder_add(zb, "styles.xml", styles, TRUE);
+    if (theme != NULL) zip_builder_add(zb, "theme.xml", theme, FALSE);
+    if (numbering != NULL) zip_builder_add(zb, "numbering.xml", numbering, FALSE);
+    GBytes* bytes = zip_builder_finish(zb);
+    ZipReader* zip = zip_reader_new_from_bytes(bytes, NULL);
+    g_bytes_unref(bytes);
+    g_assert_nonnull(zip);
+    return zip;
+}
+
+static void test_styles_api(void) {
+    GString* xml = g_string_new("<w:styles " W_NS ">"
+                                "<w:style w:styleId=\"H2\"><w:name w:val=\"Heading 2\"/></w:style>"
+                                "<w:style w:styleId=\"T\"><w:name w:val=\"Title\"/></w:style>"
+                                "<w:style w:styleId=\"O\"><w:pPr><w:outlineLvl w:val=\"3\"/></w:pPr></w:style>"
+                                "<w:style w:styleId=\"A\"><w:basedOn w:val=\"B\"/><w:rPr><w:b/></w:rPr></w:style>"
+                                "<w:style w:styleId=\"B\"><w:basedOn w:val=\"A\"/><w:rPr><w:i/></w:rPr></w:style>"
+                                "<w:style w:styleId=\"M\"><w:rPr><w:rFonts w:asciiTheme=\"majorHAnsi\"/>"
+                                "<w:highlight w:val=\"yellow\"/><w:shd w:fill=\"00FF00\"/></w:rPr>"
+                                "<w:tblPr><w:rPr><w:sz w:val=\"60\"/></w:rPr></w:tblPr></w:style>");
+    /* A basedOn chain of 20: only 16 links are followed */
+    for (gint i = 0; i < 20; i++) {
+        g_string_append_printf(xml, "<w:style w:styleId=\"L%d\"><w:basedOn w:val=\"L%d\"/><w:rPr>%s</w:rPr></w:style>", i,
+                               i + 1, i == 16 ? "<w:i/>" : i == 15 ? "<w:b/>" : "");
+    }
+    g_string_append(xml, "</w:styles>");
+    const gchar* theme = "<a:theme xmlns:a=\"urn:a\"><a:fontScheme><a:majorFont><a:latin typeface=\"Cambria\"/></a:majorFont>"
+                         "<a:minorFont><a:latin typeface=\"Calibri\"/></a:minorFont></a:fontScheme></a:theme>";
+    ZipReader* zip = styles_zip(xml->str, theme, NULL);
+    g_string_free(xml, TRUE);
+    DocxStyles* st = docx_styles_read(zip, "styles.xml", "theme.xml");
+
+    /* A heading style without formatting of its own: Word's look */
+    DocxRunProps r = { 0 };
+    DocxParaProps p;
+    docx_styles_run(st, "H2", NULL, &r);
+    g_assert_cmpfloat(r.size, ==, 13);
+    g_assert_true(r.bold);
+    g_assert_cmpstr(r.font, ==, "Calibri");   /* the theme's minor font by default */
+    docx_run_props_clear(&r);
+    docx_styles_para(st, "H2", &p);
+    g_assert_cmpint(p.outline, ==, 2);
+    /* Title: large, not bold, no outline level */
+    docx_styles_run(st, "T", NULL, &r);
+    g_assert_cmpfloat(r.size, ==, 28);
+    g_assert_false(r.bold);
+    docx_run_props_clear(&r);
+    docx_styles_para(st, "T", &p);
+    g_assert_cmpint(p.outline, ==, 0);
+    docx_styles_para(st, "O", &p);
+    g_assert_cmpint(p.outline, ==, 4);
+    /* A basedOn cycle ends; the run style comes after the paragraph style */
+    docx_styles_run(st, "A", NULL, &r);
+    g_assert_true(r.bold);
+    g_assert_true(r.italic);
+    docx_run_props_clear(&r);
+    docx_styles_run(st, "L0", NULL, &r);
+    g_assert_true(r.bold);
+    g_assert_false(r.italic);
+    docx_run_props_clear(&r);
+    /* Theme font by name; shading does not replace a highlight; table
+     * properties are skipped */
+    docx_styles_run(st, NULL, "M", &r);
+    g_assert_cmpstr(r.font, ==, "Cambria");
+    g_assert_cmphex(r.highlight, ==, 0xFFFF00);
+    g_assert_cmpfloat(r.size, ==, 0);
+    docx_run_props_clear(&r);
+    docx_styles_free(st);
+    zip_reader_free(zip);
+
+    /* Properties one by one */
+    const gchar* names[] = { "w:val", NULL };
+    const gchar* v20[] = { "20", NULL };
+    const gchar* v9[] = { "9", NULL };
+    const gchar* v0[] = { "0", NULL };
+    const gchar* none[] = { "none", NULL };
+    DocxParaProps pp = { 0 };
+    g_assert_true(docx_para_property(&pp, "w:ilvl", names, v20));
+    g_assert_cmpint(pp.ilvl, ==, 8);
+    g_assert_true(docx_para_property(&pp, "w:outlineLvl", names, v9));
+    g_assert_cmpint(pp.outline, ==, 0);
+    g_assert_false(docx_para_property(&pp, "w:keepNext", names, v0));
+    const gchar* ind_names[] = { "w:start", "w:hanging", "w:firstLine", NULL };
+    const gchar* ind_values[] = { "720", "360", "100", NULL };
+    g_assert_true(docx_para_property(&pp, "w:ind", ind_names, ind_values));
+    g_assert_cmpfloat(pp.left, ==, 36);
+    g_assert_cmpfloat(pp.first, ==, -18);
+    DocxRunProps rp = { 0 };
+    docx_run_props_clear(&rp);
+    g_assert_true(docx_run_property(NULL, &rp, "w:u", names, none));
+    g_assert_false(rp.underline);
+    g_assert_true(docx_run_property(NULL, &rp, "w:b", names, v0));
+    g_assert_false(rp.bold);
+    g_assert_true(rp.set & DOCX_RP_BOLD);
+    g_assert_false(docx_run_property(NULL, &rp, "w:sz", names, v0));   /* not a size */
+    g_assert_false(rp.set & DOCX_RP_SIZE);
+    docx_run_props_clear(&rp);
+}
+
+static void test_numbering_api(void) {
+    const gchar* numbering =
+        "<w:numbering " W_NS ">"
+        "<w:abstractNum w:abstractNumId=\"0\">"
+        "<w:lvl w:ilvl=\"0\"><w:start w:val=\"4\"/><w:numFmt w:val=\"upperRoman\"/><w:lvlText w:val=\"%1.\"/>"
+        "<w:pPr><w:ind w:left=\"720\" w:hanging=\"360\"/></w:pPr><w:rPr><w:rFonts w:ascii=\"Arial\"/></w:rPr></w:lvl>"
+        "<w:lvl w:ilvl=\"1\"><w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"%1.%2)\"/></w:lvl>"
+        "<w:lvl w:ilvl=\"2\"><w:numFmt w:val=\"decimalZero\"/></w:lvl>"
+        "<w:lvl w:ilvl=\"3\"><w:numFmt w:val=\"none\"/><w:lvlText w:val=\"%4\"/></w:lvl>"
+        "</w:abstractNum>"
+        "<w:abstractNum w:abstractNumId=\"1\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"27\"/>"
+        "<w:numFmt w:val=\"upperLetter\"/><w:lvlText w:val=\"%1\"/></w:lvl></w:abstractNum>"
+        "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>"
+        "<w:num w:numId=\"2\"><w:abstractNumId w:val=\"0\"/>"
+        "<w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"10\"/></w:lvlOverride></w:num>"
+        "<w:num w:numId=\"3\"><w:abstractNumId w:val=\"1\"/></w:num>"
+        "<w:num w:numId=\"4\"><w:abstractNumId w:val=\"7\"/></w:num>"
+        "</w:numbering>";
+    ZipReader* zip = styles_zip(NULL, NULL, numbering);
+    DocxNumbering* num = docx_numbering_read(zip, "numbering.xml", NULL);
+    /* Each call takes the next item; a level restarts after a higher one */
+    const struct { gint id, lvl; const gchar* label; } items[] = {
+        { 1, 0, "IV." }, { 1, 1, "IV.a)" }, { 1, 1, "IV.b)" }, { 1, 0, "V." }, { 1, 1, "V.a)" },
+        { 1, 2, "01." }, { 1, 5, "1." }, { 2, 0, "X." }, { 3, 0, "AA" }, { 1, 3, NULL }, { 4, 0, NULL },
+        { 9, 0, NULL },
+    };
+    for (gsize i = 0; i < G_N_ELEMENTS(items); i++) {
+        DocxParaProps p = { 0 };
+        DocxRunProps r = { 0 };
+        docx_run_props_clear(&r);
+        g_autofree gchar* label = docx_numbering_label(num, items[i].id, items[i].lvl, &p, &r);
+        g_assert_cmpstr(label, ==, items[i].label);
+        if (i == 0) {
+            g_assert_cmpfloat(p.left, ==, 36);
+            g_assert_cmpfloat(p.first, ==, -18);
+            g_assert_cmpstr(r.font, ==, "Arial");
+        }
+        docx_run_props_clear(&r);
+    }
+    docx_numbering_free(num);
+    zip_reader_free(zip);
+}
+
 int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/docx/paragraphs_and_escaping", test_paragraphs_and_escaping);
@@ -533,5 +680,7 @@ int main(int argc, char** argv) {
     g_test_add_func("/docx/not_a_document", test_not_a_document);
     g_test_add_func("/docx/malformed_xml", test_malformed_xml);
     g_test_add_func("/docx/pages", test_pages);
+    g_test_add_func("/docx/styles_api", test_styles_api);
+    g_test_add_func("/docx/numbering_api", test_numbering_api);
     return g_test_run();
 }

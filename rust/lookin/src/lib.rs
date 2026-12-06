@@ -148,6 +148,7 @@ pub mod media {
 pub mod office {
     pub mod doc_writer;
     pub mod docx;
+    pub mod docx_styles;
     pub mod epub;
     pub mod odf;
     pub mod odp_geometry;
