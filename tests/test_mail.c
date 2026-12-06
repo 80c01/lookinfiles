@@ -50,6 +50,116 @@ static void test_dates(void) {
     g_assert_cmpint(mail_parse_date(NULL), ==, -1);
 }
 
+/* Unix time of a UTC date */
+static gint64 utc(gint y, gint mo, gint d, gint h, gint mi) {
+    GDateTime* dt = g_date_time_new_utc(y, mo, d, h, mi, 0);
+    gint64 t = g_date_time_to_unix(dt);
+    g_date_time_unref(dt);
+    return t;
+}
+
+static void test_dates_edges(void) {
+    /* Two-digit years: below 50 is 20xx, else 19xx */
+    g_assert_cmpint(mail_parse_date("1 Jan 49 10:00"), ==, utc(2049, 1, 1, 10, 0));
+    g_assert_cmpint(mail_parse_date("1 Jan 50 10:00"), ==, utc(1950, 1, 1, 10, 0));
+    /* Numeric zones and US zone names */
+    g_assert_cmpint(mail_parse_date("3 Mar 2026 10:00:00 -0530"), ==, utc(2026, 3, 3, 15, 30));
+    g_assert_cmpint(mail_parse_date("3 Mar 2026 10:00 PDT"), ==, utc(2026, 3, 3, 17, 0));
+    /* No such day, no time, no month: not a date */
+    g_assert_cmpint(mail_parse_date("31 Feb 2026 10:00"), ==, -1);
+    g_assert_cmpint(mail_parse_date("3 Mar 2026"), ==, -1);
+    g_assert_cmpint(mail_parse_date("3 2026 10:00"), ==, -1);
+}
+
+static void test_mime_edges(void) {
+    /* RFC 2231: charset, percent escapes, continuations encoded and not */
+    MailMessage* m = parse("Content-Type: application/octet-stream;\n name*0*=utf-8''%E2%82%AC%20x; name*1=\".txt\"\n\ndata");
+    g_assert_cmpstr(m->root->filename, ==, "€ x.txt");
+    mail_message_free(m);
+    m = parse("Content-Type: text/plain; charset*=''UTF-8; name=\"=?UTF-8?Q?caf=C3=A9?=.txt\"\n\ndata");
+    g_assert_cmpstr(m->root->charset, ==, "utf-8");
+    g_assert_cmpstr(m->root->filename, ==, "café.txt");
+    mail_message_free(m);
+    /* Quoted-printable: soft line breaks and escapes */
+    m = parse("Content-Transfer-Encoding: quoted-printable\n\nab=\r\ncd=3D=\nef =E9");
+    g_assert_cmpstr((const gchar*)g_bytes_get_data(m->root->data, NULL), ==, "abcd=ef \xe9");
+    mail_message_free(m);
+    /* multipart/related: the inline image is found by its cid and is not an
+     * attachment; the forwarded message is one */
+    const gchar* text =
+        "Subject: =?UTF-8?B?w6l0w6k=?=\nContent-Type: multipart/mixed; boundary=out\n\n--out\n"
+        "Content-Type: multipart/related; boundary=in\n\n--in\nContent-Type: text/html\n\n<img src=\"cid:img1\">\n"
+        "--in\nContent-Type: image/png\nContent-ID: <img1>\nContent-Transfer-Encoding: base64\n\niVBORw==\n--in--\n"
+        "--out\nContent-Type: message/rfc822\n\nSubject: inner\n\ninner body\n--out--\n";
+    m = parse(text);
+    g_assert_cmpstr(m->subject, ==, "été");
+    g_assert_false(m->encrypted);
+    const MailPart* img = mail_message_find_cid(m, "img1");
+    g_assert_nonnull(img);
+    g_assert_cmpstr(img->content_type, ==, "image/png");
+    g_assert_cmpstr(img->content_id, ==, "img1");
+    g_assert_cmpuint(g_bytes_get_size(img->data), ==, 4);
+    g_assert_null(mail_message_find_cid(m, "img2"));
+    g_assert_null(mail_message_find_cid(m, NULL));
+    g_assert_null(mail_message_body(m, FALSE));
+    gchar* html = mail_part_text(mail_message_body(m, TRUE));
+    g_assert_cmpstr(html, ==, "<img src=\"cid:img1\">");
+    g_free(html);
+    GPtrArray* att = mail_message_attachments(m);
+    g_assert_cmpuint(att->len, ==, 1);
+    const MailPart* fwd = g_ptr_array_index(att, 0);
+    g_assert_nonnull(fwd->message);
+    g_assert_cmpstr(fwd->message->subject, ==, "inner");
+    g_ptr_array_unref(att);
+    mail_message_free(m);
+    /* Encrypted messages are flagged */
+    m = parse("Content-Type: multipart/encrypted; boundary=e\n\n--e\n\nx\n--e--\n");
+    g_assert_true(m->encrypted);
+    mail_message_free(m);
+    m = parse("Content-Type: application/pkcs7-mime; smime-type=enveloped-data\n\nx");
+    g_assert_true(m->encrypted);
+    mail_message_free(m);
+    /* An empty part reads as empty text */
+    m = parse("Content-Type: multipart/mixed; boundary=b\n\n--b\n\n--b--\n");
+    gchar* empty = mail_part_text(g_ptr_array_index(m->root->children, 0));
+    g_assert_cmpstr(empty, ==, "");
+    g_free(empty);
+    mail_message_free(m);
+    /* emlx: the byte count cuts the message */
+    m = parse("12 \nSubject: a\n\nbody");
+    g_assert_cmpstr(m->subject, ==, "a");
+    g_assert_cmpuint(m->root->size, ==, 0);
+    mail_message_free(m);
+}
+
+static void test_mime_limits(void) {
+    /* Parts past MAX_PARTS (500, the root included) are dropped; the
+     * last one kept runs to the end */
+    GString* s = g_string_new("Content-Type: multipart/mixed; boundary=f\n\n");
+    for (gint i = 0; i < 520; i++) g_string_append_printf(s, "--f\n\npart %d\n", i);
+    g_string_append(s, "--f--\n");
+    MailMessage* m = parse(s->str);
+    g_assert_cmpuint(m->root->children->len, ==, 500);
+    mail_message_free(m);
+    g_string_free(s, TRUE);
+    /* Nesting past MAX_DEPTH (10): the deepest multipart is a leaf */
+    s = g_string_new(NULL);
+    for (gint i = 0; i < 14; i++) g_string_append_printf(s, "Content-Type: multipart/mixed; boundary=d%d\n\n--d%d\n", i, i);
+    g_string_append(s, "\nleaf\n");
+    m = parse(s->str);
+    const MailPart* p = m->root;
+    gint depth = 0;
+    while (p->children != NULL && p->children->len > 0) {
+        p = g_ptr_array_index(p->children, 0);
+        depth++;
+    }
+    g_assert_cmpint(depth, ==, 10);
+    g_assert_null(p->children);
+    g_assert_cmpstr(p->content_type, ==, "multipart/mixed");
+    mail_message_free(m);
+    g_string_free(s, TRUE);
+}
+
 static void test_mime(void) {
     const gchar* text =
         "From: a@b\r\nTo: c@d\r\nSubject: hi\r\nContent-Type: multipart/mixed;\r\n boundary=\"XYZ\"\r\n\r\n"
@@ -594,6 +704,9 @@ int main(int argc, char** argv) {
     g_test_add_func("/mail/encoded_words", test_encoded_words);
     g_test_add_func("/mail/dates", test_dates);
     g_test_add_func("/mail/mime", test_mime);
+    g_test_add_func("/mail/dates_edges", test_dates_edges);
+    g_test_add_func("/mail/mime_edges", test_mime_edges);
+    g_test_add_func("/mail/mime_limits", test_mime_limits);
     g_test_add_func("/mail/charsets", test_charsets);
     g_test_add_func("/mail/fixtures", test_fixtures);
     g_test_add_func("/mail/detection", test_detection);

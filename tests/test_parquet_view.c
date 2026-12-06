@@ -116,6 +116,262 @@ static void test_page_header(void) {
     for (gsize n = 0; n < sizeof(header); n++) g_assert_cmpuint(parquet_page_header_parse(header, n, &h), ==, 0);
 }
 
+/* --- A small Thrift compact writer for hand-made footers --- */
+
+typedef struct {
+    GByteArray* b;
+    gint last[16];
+    gint level;
+} TW;
+
+static void tw_byte(TW* w, guint8 c) {
+    g_byte_array_append(w->b, &c, 1);
+}
+
+static void tw_varint(TW* w, guint64 v) {
+    for (; v >= 0x80; v >>= 7) tw_byte(w, (guint8)(v | 0x80));
+    tw_byte(w, (guint8)v);
+}
+
+static void tw_int(TW* w, gint64 v) {
+    tw_varint(w, ((guint64)v << 1) ^ (guint64)(v >> 63));
+}
+
+/* Field header: short form (id delta in the high nibble) */
+static void tw_field(TW* w, gint id, gint type) {
+    tw_byte(w, (guint8)((id - w->last[w->level]) << 4 | type));
+    w->last[w->level] = id;
+}
+
+static void tw_begin(TW* w) {
+    w->last[++w->level] = 0;
+}
+
+static void tw_end(TW* w) {
+    tw_byte(w, 0);
+    w->level--;
+}
+
+static void tw_string(TW* w, gint id, const gchar* s) {
+    tw_field(w, id, 8);
+    tw_varint(w, strlen(s));
+    g_byte_array_append(w->b, (const guint8*)s, (guint)strlen(s));
+}
+
+static void tw_i32(TW* w, gint id, gint v) {
+    tw_field(w, id, 5);
+    tw_int(w, v);
+}
+
+static void tw_list(TW* w, gint id, guint n, gint elem) {
+    tw_field(w, id, 9);
+    if (n < 15) tw_byte(w, (guint8)(n << 4 | elem));
+    else {
+        tw_byte(w, (guint8)(0xF0 | elem));
+        tw_varint(w, n);
+    }
+}
+
+/* A SchemaElement: type -1 for a group, converted -1 for none */
+static void tw_node(TW* w, const gchar* name, gint type, gint repetition, gint children, gint converted) {
+    tw_begin(w);
+    if (type >= 0) tw_i32(w, 1, type);
+    tw_i32(w, 3, repetition);
+    tw_string(w, 4, name);
+    if (children > 0) tw_i32(w, 5, children);
+    if (converted >= 0) tw_i32(w, 6, converted);
+    tw_end(w);
+}
+
+static void tw_chunk(TW* w, gint codec) {
+    tw_begin(w);
+    tw_field(w, 3, 12);
+    tw_begin(w);
+    tw_i32(w, 1, PARQUET_BYTE_ARRAY);
+    tw_list(w, 2, 3, 5);
+    tw_int(w, PARQUET_PLAIN);
+    tw_int(w, PARQUET_RLE);
+    tw_int(w, 42); /* out of range: ignored */
+    tw_i32(w, 4, codec);
+    tw_field(w, 7, 6);
+    tw_int(w, 100);
+    tw_end(w);
+    tw_end(w);
+}
+
+static ParquetMeta* tw_parse(TW* w, GError** error) {
+    return parquet_meta_parse(w->b->data, w->b->len, error);
+}
+
+static void test_meta_schema(void) {
+    TW w = { .b = g_byte_array_new() };
+    tw_list(&w, 2, 6, 12);
+    tw_node(&w, "schema", -1, PARQUET_REQUIRED, 2, -1);
+    /* A legacy MAP (converted type only): key_value is a wrapper level */
+    tw_node(&w, "attrs", -1, PARQUET_OPTIONAL, 1, PARQUET_CONVERTED_MAP);
+    tw_node(&w, "key_value", -1, PARQUET_REPEATED, 2, -1);
+    tw_node(&w, "key", PARQUET_BYTE_ARRAY, PARQUET_REQUIRED, 0, PARQUET_CONVERTED_UTF8);
+    tw_node(&w, "value", PARQUET_INT64, PARQUET_OPTIONAL, 0, PARQUET_CONVERTED_TIMESTAMP_MILLIS);
+    tw_node(&w, "n", PARQUET_INT32, PARQUET_REQUIRED, 0, PARQUET_CONVERTED_INT_8 + 1);
+    /* Unknown fields of other types are skipped: a double, a map, a set */
+    tw_field(&w, 3, 7);
+    for (gint i = 0; i < 8; i++) tw_byte(&w, 0);
+    tw_field(&w, 4, 11);
+    tw_varint(&w, 1);
+    tw_byte(&w, 0x85); /* binary keys, i32 values */
+    tw_varint(&w, 1);
+    tw_byte(&w, 'k');
+    tw_int(&w, 7);
+    w.last[0] = 0; /* the row groups again from id 0: a long-form id */
+    tw_byte(&w, 9);
+    tw_int(&w, 4);
+    w.last[0] = 4;
+    tw_byte(&w, 2 << 4 | 12);
+    /* A row group with one chunk per leaf, one without */
+    tw_begin(&w);
+    tw_list(&w, 1, 3, 12);
+    for (gint i = 0; i < 3; i++) tw_chunk(&w, PARQUET_ZSTD);
+    tw_field(&w, 3, 6);
+    tw_int(&w, 5);
+    tw_end(&w);
+    tw_begin(&w);
+    tw_list(&w, 1, 1, 12);
+    tw_chunk(&w, PARQUET_GZIP);
+    tw_end(&w);
+    /* Key-value metadata: a key without a value */
+    tw_list(&w, 5, 1, 12);
+    tw_begin(&w);
+    tw_string(&w, 1, "origin");
+    tw_end(&w);
+    tw_string(&w, 6, "hand-made");
+    tw_byte(&w, 0);
+
+    GError* error = NULL;
+    g_autoptr(ParquetMeta) meta = tw_parse(&w, &error);
+    g_assert_no_error(error);
+    g_assert_cmpstr(meta->created_by, ==, "hand-made");
+    g_assert_cmpuint(meta->n_leaves, ==, 3);
+    const gchar* paths[] = { "attrs.key_value.key", "attrs.key_value.value", "n" };
+    const gchar* labels[] = { "attrs.key", "attrs.value", "n" };
+    const gchar* types[] = { "map<string>", "map<timestamp[ms, UTC]>", "int16" };
+    const gint defs[] = { 2, 3, 0 };
+    for (guint i = 0; i < 3; i++) {
+        g_assert_cmpstr(meta->leaves[i].path, ==, paths[i]);
+        g_assert_cmpstr(meta->leaves[i].label, ==, labels[i]);
+        g_assert_cmpint(meta->leaves[i].max_def, ==, defs[i]);
+        g_autofree gchar* type = parquet_leaf_type(meta, &meta->leaves[i]);
+        g_assert_cmpstr(type, ==, types[i]);
+    }
+    g_assert_cmpint(meta->leaves[1].max_rep, ==, 1);
+    g_assert_cmpint(meta->leaves[1].rep_def[0], ==, 2);
+    g_assert_true(meta->leaves[1].rep_map[0]);
+    g_assert_cmpuint(meta->n_row_groups, ==, 2);
+    const ParquetRowGroup* g = &meta->row_groups[0];
+    g_assert_cmpint(g->num_rows, ==, 5);
+    g_assert_cmpuint(g->n_chunks, ==, 3);
+    g_assert_cmpint(g->compressed_size, ==, 300);
+    g_assert_cmpint(g->chunks[0].codec, ==, PARQUET_ZSTD);
+    g_assert_cmpuint(g->chunks[0].encodings, ==, (1u << PARQUET_PLAIN) | (1u << PARQUET_RLE));
+    g_assert_false(g->chunks[0].external);
+    /* The chunks of a row group are matched by position: too few, none */
+    g_assert_cmpuint(meta->row_groups[1].n_chunks, ==, 0);
+    g_assert_null(meta->row_groups[1].chunks);
+    g_assert_cmpuint(meta->n_keys, ==, 1);
+    g_assert_cmpstr(meta->keys[0], ==, "origin");
+    g_assert_null(meta->values[0]);
+    g_byte_array_unref(w.b);
+}
+
+static void test_meta_limits(void) {
+    /* Ten nested repeated groups: eight levels described, then "…" */
+    TW w = { .b = g_byte_array_new() };
+    tw_list(&w, 2, 12, 12);
+    tw_node(&w, "schema", -1, PARQUET_REQUIRED, 1, -1);
+    for (gint i = 0; i < 10; i++) tw_node(&w, "g", -1, PARQUET_REPEATED, 1, -1);
+    tw_node(&w, "v", PARQUET_INT32, PARQUET_REQUIRED, 0, -1);
+    tw_byte(&w, 0);
+    g_autoptr(ParquetMeta) meta = tw_parse(&w, NULL);
+    g_assert_nonnull(meta);
+    g_assert_cmpint(meta->leaves[0].max_rep, ==, 10);
+    g_assert_cmpint(meta->leaves[0].max_def, ==, 10);
+    g_assert_cmpint(meta->leaves[0].rep_def[7], ==, 8);
+    g_autofree gchar* type = parquet_leaf_type(meta, &meta->leaves[0]);
+    g_assert_cmpstr(type, ==, "list<list<list<list<list<list<list<list<list<…<int32>>>>>>>>>>");
+    g_assert_cmpstr(meta->leaves[0].label, ==, "g.g.g.g.g.g.g.g.g.g.v");
+
+    /* An unknown struct nested deeper than 32 levels: not a footer */
+    g_byte_array_set_size(w.b, w.b->len - 1);
+    tw_field(&w, 3, 12);
+    for (gint i = 0; i < 40; i++) tw_byte(&w, 0x1C);
+    for (gint i = 0; i < 41; i++) tw_byte(&w, 0);
+    tw_byte(&w, 0);
+    GError* error = NULL;
+    g_assert_null(tw_parse(&w, &error));
+    g_assert_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+    g_clear_error(&error);
+
+    /* A schema without a leaf, or whose children run out: not a footer */
+    g_byte_array_set_size(w.b, 0);
+    w.last[0] = 0;
+    tw_list(&w, 2, 1, 12);
+    tw_node(&w, "schema", -1, PARQUET_REQUIRED, 0, -1);
+    tw_byte(&w, 0);
+    g_assert_null(tw_parse(&w, NULL));
+    g_byte_array_set_size(w.b, 0);
+    w.last[0] = 0;
+    tw_list(&w, 2, 2, 12);
+    tw_node(&w, "schema", -1, PARQUET_REQUIRED, 2, -1);
+    tw_node(&w, "a", PARQUET_INT32, PARQUET_REQUIRED, 0, -1);
+    tw_byte(&w, 0);
+    g_assert_null(tw_parse(&w, NULL));
+    g_byte_array_unref(w.b);
+}
+
+static void test_page_header_v2(void) {
+    /* type 3, sizes 20 / 12, DataPageHeaderV2 { values 10, nulls 2, rows 4,
+     * PLAIN, def bytes 3, rep bytes 0, not compressed } */
+    TW w = { .b = g_byte_array_new() };
+    tw_i32(&w, 1, PARQUET_PAGE_DATA_V2);
+    tw_i32(&w, 2, 20);
+    tw_i32(&w, 3, 12);
+    tw_field(&w, 8, 12);
+    tw_begin(&w);
+    tw_i32(&w, 1, 10);
+    tw_i32(&w, 2, 2);
+    tw_i32(&w, 3, 4);
+    tw_i32(&w, 4, PARQUET_PLAIN);
+    tw_i32(&w, 5, 3);
+    tw_i32(&w, 6, 0);
+    tw_field(&w, 7, 2);
+    tw_end(&w);
+    tw_byte(&w, 0);
+    gsize len = w.b->len;
+    tw_byte(&w, 0xAA); /* page data follows */
+    ParquetPageHeader h;
+    g_assert_cmpuint(parquet_page_header_parse(w.b->data, w.b->len, &h), ==, len);
+    g_assert_cmpint(h.type, ==, PARQUET_PAGE_DATA_V2);
+    g_assert_cmpint(h.num_values, ==, 10);
+    g_assert_cmpint(h.num_nulls, ==, 2);
+    g_assert_cmpint(h.num_rows, ==, 4);
+    g_assert_cmpint(h.def_length, ==, 3);
+    g_assert_false(h.is_compressed);
+    g_assert_cmpint(h.def_encoding, ==, PARQUET_RLE);
+    /* A negative size: not a header */
+    w.b->data[5] = 0x01; /* compressed size 12 -> -1 */
+    g_assert_cmpuint(parquet_page_header_parse(w.b->data, w.b->len, &h), ==, 0);
+    g_byte_array_unref(w.b);
+    /* Dictionary page: its header carries the value count and encoding */
+    static const guchar dict[] = { 0x15, 0x04, 0x15, 0x08, 0x15, 0x08, 0x4C, 0x15, 0x0A, 0x15, 0x00, 0x00, 0x00 };
+    g_assert_cmpuint(parquet_page_header_parse(dict, sizeof(dict), &h), ==, sizeof(dict));
+    g_assert_cmpint(h.type, ==, PARQUET_PAGE_DICTIONARY);
+    g_assert_cmpint(h.num_values, ==, 5);
+    g_assert_true(h.is_compressed);
+    g_assert_cmpstr(parquet_codec_name(PARQUET_LZ4_RAW), ==, "LZ4_RAW");
+    g_assert_cmpstr(parquet_codec_name(8), ==, "?");
+    g_assert_cmpstr(parquet_encoding_name(PARQUET_BYTE_STREAM_SPLIT), ==, "BYTE_STREAM_SPLIT");
+    g_assert_cmpstr(parquet_encoding_name(-1), ==, "?");
+}
+
 static void test_rows(void) {
     GError* error = NULL;
     g_autofree gchar* rows = read_rows(TRIPS, 5, &error);
@@ -320,6 +576,9 @@ int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/parquet/meta", test_meta);
     g_test_add_func("/parquet/page_header", test_page_header);
+    g_test_add_func("/parquet/meta_schema", test_meta_schema);
+    g_test_add_func("/parquet/meta_limits", test_meta_limits);
+    g_test_add_func("/parquet/page_header_v2", test_page_header_v2);
     g_test_add_func("/parquet/rows", test_rows);
     g_test_add_func("/parquet/row_groups", test_row_groups);
     g_test_add_func("/parquet/codecs_and_encodings", test_codecs_and_encodings);
