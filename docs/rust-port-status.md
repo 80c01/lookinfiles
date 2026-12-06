@@ -12,7 +12,7 @@ end with every module you port, in the commit of the port.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 206 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
+- 207 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
   being part of `canvas_doc`, `dunnet_world.rs` and `dunnet_consoles.rs` of
   `dunnet`, `preview_formats_docs.rs` of `preview_formats`,
   `archive_listing_libarchive.rs` of `archive_listing`,
@@ -21,8 +21,8 @@ end with every module you port, in the commit of the port.
   `ssh_relay_conn.rs` of `ssh_relay`, `sftp_client_files.rs` of
   `sftp_client`, `sysstat_host_windows.rs` of `sysstat_host`,
   `ssh_watch_windows.rs` of `ssh_watch`, `file_type_icons_table.rs` (generated)
-  of `file_type_icons`), 102,112 lines of Rust; 274 C modules are left
-  (128,258 lines).
+  of `file_type_icons`), 103,221 lines of Rust; 273 C modules are left
+  (127,362 lines).
 
 ### Stages
 
@@ -32,8 +32,8 @@ end with every module you port, in the commit of the port.
    use no GTK, GDK or `AppData`.
 2. **Stage 2, in progress**: the modules without a unit test and without
    widgets (no GTK, GDK, gdk-pixbuf, Pango, Cairo or `AppData` in their
-   includes, followed through the headers), listed below. 19 are left
-   (7,861 lines).
+   includes, followed through the headers), listed below. 18 are left
+   (6,965 lines).
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04: pinned by `rust/Cargo.lock`, not
    in git, in the `make dist` archive for offline package builds:
@@ -183,7 +183,6 @@ check: it must cover every branch the module has.
 
 | Module | Lines | Group |
 |---|---|---|
-| doc_reader | 896 | formats |
 | pptx_shapes | 969 | formats |
 | ppt_reader | 1,010 | formats |
 | parquet_pages | 1,043 | formats |
@@ -320,7 +319,8 @@ test are the iterations and the seed.
 | parquet_meta | 8b2c1d3f | × 3 seeds: 100,000 rounds each, random Thrift compact footers: FileMetaData with version, num_rows, created_by (8-bit, NULs), a schema written from a random tree (groups with LIST, MAP and their converted types, legacy lists, repetitions, primitive types, every logical type with its parameters, converted types, num_children off by one, missing or negative), row groups with column chunks (file paths, metadata or not, encodings in and out of range, codecs, sizes, offsets, too many or too few chunks), key-value metadata, fields twice, unknown fields of every type (bool, byte, i16, double, binary, list, set, map, structs past the depth limit), long-form field ids, wrong types, then bytes changed, cut or junk; random page headers (data, data v2, dictionary, negative sizes, unknown fields); the footers and first page headers of the Parquet fixtures, whole and changed; compared: the whole ParquetMeta or the error, every leaf type (also across the two parsers), page headers with their length, codec and encoding names: 0 differences (about 56,000 footers parsed and 427,000 leaves a seed). The ParquetMeta types move from parquet_view.rs here; parquet_view.rs calls the Rust directly. Mutations 8 of 9 caught; not caught, equivalent: row_groups tested by n_row_groups (NULL exactly when none was read) |
 | odp_geometry | d5249f05 | × 3 seeds: 100,000 rounds each, random inputs: viewBoxes (separators, junk, zero or negative sizes, inf, hex); SVG paths with every command, absolute and relative, implicit repeats, glued numbers, arc flags without separators, degenerate arcs (zero radius, same end point, radii too small), smooth curves after other commands, junk and truncation, moved origins; point lists, open and closed; enhanced geometries with every command (M L C Q T U A B W V X Y G Z N F S), parameters as numbers, ?equations and $modifiers, equations calling each other (cycles, unknown and NULL names, NULL formulas), every function and constant, nesting past the depth limit, divisions by zero; formulas alone; compared: every step with its doubles bit for bit, viewBoxes and formula values: 0 differences (about 1.5 million steps a seed). The arc angles of T and U stay small in the harness: a huge one loops for ever in both. SlidePathStep and OdpEnhanced move from odp_reader.rs here; odp_reader.rs calls the Rust directly. Unit tests added to tests/test_odp_reader.c (svg_path_edges, enhanced_edges). Mutations 8 of 9 caught; not caught, equivalent: the cycle test dropped (an equation being computed still holds 0) |
 | docx_styles | dd645ff2 | × 3 seeds: 30,000 rounds each, random Word parts in a zip: styles.xml (document defaults, paragraph and character styles, default ones, duplicate ids, heading names in any case, Title, basedOn chains with cycles and past 16 links, w:outlineLvl in and out of pPr, table properties that are skipped, every run and paragraph property with good and bad values: on/off values, sizes, colours, highlight names, shading, fonts by name and by theme, alignments, indents in every form, spacing, numbering ids and levels out of range, outline levels, NaN), theme1.xml (major and minor fonts, empty, twice, outside a scheme), numbering.xml (abstract lists with ids twice or bad, levels out of range, starts, every number format, level texts with several placeholders, indents, label fonts, w:num inside a level; lists with overrides); parts missing or not given; compared: docx_styles_para() and docx_styles_run() of style ids present and not, docx_run_property() and docx_para_property() of random elements with and without styles, the merges and the writer conversions, sequences of docx_numbering_label() with their paragraph and label properties: 0 differences. LLVM folds -(x / 20) into x / -20, which keeps the sign of a NaN where C flips it: the hanging indent negates through black_box. DocxRunProps and DocxParaProps move from docx.rs here; docx.rs calls the Rust directly. Unit tests added to tests/test_docx.c (styles_api, numbering_api). Mutations 9 of 9 caught |
-| odp_styles | — | 3 seeds × 3000 rounds, 0 differences; 9/9 mutants caught (letters past z needed n=26/52 in the harness); unit tests: tree, values and labels, styles edges |
+| odp_styles | eef6de85 | 3 seeds × 3000 rounds, 0 differences; 9/9 mutants caught (letters past z needed n=26/52 in the harness); unit tests: tree, values and labels, styles edges |
+| doc_reader | — | 3 seeds × 3000 rounds of random Word 97 files (FIB, pieces, FKPs, style sheets, fonts, header stories, sections, Word 6), damaged at random, 0 differences; 9/9 mutants caught (list levels past 8, chains past 16 and 12-entry PlcfHdd needed harness cases); unit tests in tests/test_doc_reader.c |
 | ssh_session | `sh tools/rust_difftest.sh src/core/ssh_session.c <port>~1 tools/rust_diff/diff_ssh_session.c 300 1` |
 | sftp_client | `sh tools/rust_difftest.sh src/core/sftp_client.c <port>~1 tools/rust_diff/diff_sftp_client.c 300 1` |
 | explorer_row | `EXTRA_CFLAGS="-Dexplorer_row_get_type=c_explorer_row_get_type -Dg_intern_static_string=diff_c_intern" sh tools/rust_difftest.sh src/explorer/explorer_row.c <port>~1 tools/rust_diff/diff_explorer_row.c 2000 1` (the old type is registered as "CExplorerRow") |
@@ -355,6 +355,7 @@ test are the iterations and the seed.
 | odp_geometry | `sh tools/rust_difftest.sh src/office/odp_geometry.c <port>~1 tools/rust_diff/diff_odp_geometry.c 100000 1` |
 | docx_styles | `sh tools/rust_difftest.sh src/office/docx_styles.c <port>~1 tools/rust_diff/diff_docx_styles.c 30000 1` |
 | odp_styles | `BUILD_DIR=build sh tools/rust_difftest.sh src/office/odp_styles.c HEAD tools/rust_diff/diff_odp_styles.c 3000 1` |
+| doc_reader | `BUILD_DIR=build sh tools/rust_difftest.sh src/office/doc_reader.c HEAD tools/rust_diff/diff_doc_reader.c 3000 1` |
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
 | yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |
