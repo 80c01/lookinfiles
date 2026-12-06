@@ -549,6 +549,17 @@ static void test_watch(void) {
     g_assert_cmpint(size, ==, 10);
     g_assert_cmpuint(watch_calls, ==, 2); /* freed: no call */
 
+    /* A path never read: the first reading is not a change */
+    vfs_watch_forget("/virtual/wa/f");
+    w = vfs_watch_new("/virtual/wa/f", on_watch_changed, NULL);
+    for (gint i = 0; i < 50; i++) g_main_context_iteration(NULL, FALSE);
+    g_usleep(300 * 1000);
+    for (gint i = 0; i < 50; i++) g_main_context_iteration(NULL, FALSE);
+    g_assert_true(vfs_watch_stamp("/virtual/wa/f", &exists, &size, NULL)); /* read by the watch */
+    g_assert_cmpint(size, ==, 10);
+    g_assert_cmpuint(watch_calls, ==, 2);
+    vfs_watch_free(w);
+
     vfs_unmount("/virtual/wa");
     g_free(rf);
     g_free(remote);
