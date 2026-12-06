@@ -67,6 +67,8 @@ pub mod core {
     #[cfg(have_libssh)]
     pub mod ssh_link;
     #[cfg(have_libssh)]
+    pub mod ssh_link_exec;
+    #[cfg(have_libssh)]
     pub mod ssh_relay;
     #[cfg(have_libssh)]
     pub mod ssh_trace;
