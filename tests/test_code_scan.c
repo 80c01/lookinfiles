@@ -46,6 +46,29 @@ static void test_lang(void) {
     g_assert_cmpint(code_lang_detect("tool", script, -1), ==, CODE_LANG_PYTHON);
     g_assert_cmpint(code_lang_detect("run", "#!/bin/bash -e\n", -1), ==, CODE_LANG_SHELL);
     g_assert_cmpint(code_lang_detect("run", "plain text", -1), ==, CODE_LANG_NONE);
+    g_assert_cmpint(code_lang_detect("run", "#!/usr/bin/env -S node --x\n", -1), ==, CODE_LANG_JS);
+    g_assert_cmpint(code_lang_detect("run", "#!/bin/sh\0python\n", 17), ==, CODE_LANG_SHELL); /* up to a NUL */
+    g_assert_cmpint(code_lang_detect("run", "#!\vpython\n", -1), ==, CODE_LANG_NONE); /* \v is no space */
+    g_assert_cmpint(code_lang_from_name("x.H"), ==, CODE_LANG_CPP);
+}
+
+/* Symbols made: the line trimmed, tabs and CR made spaces, valid UTF-8 */
+static void test_symbol(void) {
+    const gchar* line = "\tint\tfoo(void);\r\v";
+    CodeSymbol* sym = code_symbol_new("foo\0bar", 7, CODE_SYM_FUNCTION, TRUE, 3, 4, line, strlen(line));
+    g_assert_cmpstr(sym->name, ==, "foo");
+    g_assert_cmpstr(sym->text, ==, "int foo(void); \v");
+    g_assert_true(sym->declaration);
+    sym->signature = g_strdup("(void)");
+    CodeSymbol* copy = code_symbol_copy(sym);
+    g_assert_cmpstr(copy->signature, ==, "(void)");
+    g_assert_cmpint(copy->line, ==, 3);
+    code_symbol_free(copy);
+    code_symbol_free(sym);
+    sym = code_symbol_new("x", 1, CODE_SYM_VARIABLE, FALSE, 0, 0, "a \xff b", 6);
+    g_assert_cmpstr(sym->text, ==, "a \357\277\275 b");
+    code_symbol_free(sym);
+    g_assert_null(code_symbol_copy(NULL));
 }
 
 static void test_word_at(void) {
@@ -66,6 +89,9 @@ static void test_word_at(void) {
     g_assert_true(code_word_at("$(BUILD_DIR)/ui-test", -1, 16, CODE_LANG_MAKE, &s, &e));
     g_assert_cmpint(s, ==, 13);
     g_assert_cmpint(e, ==, 20);
+    g_assert_true(code_word_at("x: -all- y", -1, 5, CODE_LANG_MAKE, &s, &e)); /* no '-' at the ends */
+    g_assert_cmpint(s, ==, 4);
+    g_assert_cmpint(e, ==, 7);
     g_assert_true(code_word_at("const $el = 1", -1, 7, CODE_LANG_JS, &s, &e));
     g_assert_cmpint(s, ==, 6);
     g_assert_true(code_word_at("list.empty? ", -1, 6, CODE_LANG_RUBY, &s, &e));
@@ -369,6 +395,7 @@ int main(int argc, char** argv) {
     g_test_add_func("/code_scan/lang", test_lang);
     g_test_add_func("/code_scan/word_at", test_word_at);
     g_test_add_func("/code_scan/has_word", test_has_word);
+    g_test_add_func("/code_scan/symbol", test_symbol);
     g_test_add_func("/code_scan/c_functions", test_c_functions);
     g_test_add_func("/code_scan/c_types", test_c_types);
     g_test_add_func("/code_scan/c_variables_and_macros", test_c_variables_and_macros);

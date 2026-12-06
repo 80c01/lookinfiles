@@ -27,17 +27,8 @@ const STDIN_PIPE: c_int = 1 << 0;
 const STDOUT_PIPE: c_int = 1 << 2;
 const STDERR_SILENCE: c_int = 1 << 5;
 
-/// CodeSymbol (code_symbol.h)
-#[repr(C)]
-pub struct CodeSymbol {
-    pub(crate) name: *mut c_char,
-    pub(crate) kind: c_int,
-    pub(crate) declaration: Gboolean,
-    pub(crate) line: c_int,
-    pub(crate) column: c_int,
-    pub(crate) text: *mut c_char,
-    pub(crate) signature: *mut c_char,
-}
+pub use super::code_symbol::CodeSymbol;
+use super::code_symbol::{code_symbol_copy, code_symbol_free, code_symbol_kind_in, code_symbol_new};
 
 /// CodeTagsHit (code_tags.h)
 #[repr(C)]
@@ -47,10 +38,6 @@ pub struct CodeTagsHit {
 }
 
 extern "C" {
-    fn code_symbol_new(name: *const c_char, name_len: usize, kind: c_int, declaration: Gboolean, line: c_int, column: c_int, line_text: *const c_char, line_len: usize) -> *mut c_void;
-    fn code_symbol_copy(sym: *const CodeSymbol) -> *mut CodeSymbol;
-    fn code_symbol_free(sym: *mut c_void);
-    fn code_symbol_kind_in(kind: c_int, kinds: c_uint) -> Gboolean;
     fn json_value_parse(text: *const c_char, len: usize, error: *mut *mut c_void) -> *mut c_void;
     fn json_value_free(value: *mut c_void);
     fn json_value_get(value: *const c_void, key: *const c_char) -> *const c_void;

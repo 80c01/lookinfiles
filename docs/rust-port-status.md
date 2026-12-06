@@ -12,7 +12,7 @@ end with every module you port, in the commit of the port.
 - The packaging and CI changes for Rust (commits `964a05e5`, `9cd878da`, the
   `+` before the cargo commands of the Makefile for the jobserver) have not
   run on GitHub yet.
-- 220 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
+- 221 modules are ported (`ls rust/lookin/src/*/*.rs`, `canvas_doc_export.rs`
   being part of `canvas_doc`, `dunnet_world.rs` and `dunnet_consoles.rs` of
   `dunnet`, `preview_formats_docs.rs` of `preview_formats`,
   `archive_listing_libarchive.rs` of `archive_listing`,
@@ -21,8 +21,8 @@ end with every module you port, in the commit of the port.
   `ssh_relay_conn.rs` of `ssh_relay`, `sftp_client_files.rs` of
   `sftp_client`, `sysstat_host_windows.rs` of `sysstat_host`,
   `ssh_watch_windows.rs` of `ssh_watch`, `file_type_icons_table.rs` (generated)
-  of `file_type_icons`), 109,631 lines of Rust; 260 C modules are left
-  (122,815 lines).
+  of `file_type_icons`), 110,066 lines of Rust; 259 C modules are left
+  (122,523 lines).
 
 ### Stages
 
@@ -32,8 +32,8 @@ end with every module you port, in the commit of the port.
    use no GTK, GDK or `AppData`.
 2. **Stage 2, in progress**: the modules without a unit test and without
    widgets (no GTK, GDK, gdk-pixbuf, Pango, Cairo or `AppData` in their
-   includes, followed through the headers), listed below. 5 are left
-   (2,418 lines).
+   includes, followed through the headers), listed below. 4 are left
+   (2,126 lines).
 3. Stage 3: the widgets and the window (gtk4-rs and the other crates are
    allowed for the port since 2026-12-04: pinned by `rust/Cargo.lock`, not
    in git, in the `make dist` archive for offline package builds:
@@ -184,7 +184,6 @@ check: it must cover every branch the module has.
 | Module | Lines | Group |
 |---|---|---|
 | ssh_relay_main | 13 | others |
-| code_symbol | 292 | others |
 | org_list | 461 | others |
 | ssh_relay_helper | 758 | others |
 | code_scan_c | 894 | others |
@@ -320,7 +319,8 @@ test are the iterations and the seed.
 | disk_stats | 48b14a7c | 3 seeds × 5,000 rounds: disk_kind_of_extension() of known extensions of every family, unknown ones, "", NULL, upper case, dotted, UTF-8; DiskStats with 0 to 60 extensions of random tallies (equal sizes for the ties, sums past 2^64), without extensions, or NULL; top extensions for n 0 to 70 and G_MAXUINT (borrowed keys compared by address, and the element size); every age, size and kind group and out-of-range ones (negative, G_MAXINT) for names, labels and criteria; percentages of random and extreme parts and wholes, near and exactly at 0.1%; file counts 0, 1, 2 and huge; group tooltips (a NULL name too: "(null)" as printf) and tallies: 0 differences; 9/9 mutants caught (one after adding exact 0.1% cases). Unit tests: /disk_stats/* in tests/test_disk_scan.c, plus exactly 0.1% and "0 files"; translations: the same msgids and comments |
 | sftp_proto | bde59eea | 3 seeds × 5,000 rounds: attributes of every flag combination (the extended bit and unknown bits too) and type bits; packets of random and real types with random sequences of u32, u64, data (empty, NULL with 0 length, binary), strings (NULL, "", UTF-8) and attributes (NULL too), compared open and finished; readers over well-formed packets, readable fields (attributes with extended pairs, counts past the end, invalid UTF-8 strings), truncated data, NULL data and junk, with random sequences of gets after which the values, results and reader state (offset, left, ok) must match; status errors of every code and out-of-range ones with NULL, empty and real messages: 0 differences; 9/9 mutants caught. SftpAttrs and SftpReader moved from sftp_client.rs, which now imports the functions. Unit tests: new tests/test_sftp_proto.c (bytes written, reads past the end and after a failure, NULL data, extended pairs skipped, status errors); translations: the same msgids |
 | vfs_cache | 2e97ca83 | 3 seeds × 3,000 rounds, the C and the Rust one after the other from an empty cache over the same remote files served by the harness as its own ssh (SFTP test server, a plain file as master socket): 1 to 20 operations of remote files written (0 to 3 bytes or up to 40 kB, three dates), made folders, removed; copies with limits 0 to 5, 40 kB and G_MAXUINT64 (NULL error too), of a missing file and of a machine without a master connection; local copies cut short, changed at the same size, made folders, removed; stamps removed or changed; copy folders replaced by a file; stray files and folders in the cache and in a copy; trims of 0 to unlimited. Stamps written just now get dated by a clock so that the trim order is the same; the results (path, GError) and the whole cache tree (names, types, sizes, small contents, stamp dates) after each operation: 0 differences; 9/9 mutants caught. Paths through glib::path_from_bytes (the Windows check), g_fopen/g_rename/g_unlink as the C. Unit tests: /vfs/cache in tests/test_vfs.c, plus a copy cut short made again, a folder (IS_DIRECTORY) and the trim order by stamp dates |
-| tex_symbols | — | every one of the 642 strings of the tables (names, texts, glyphs, relations; the same set as the C tables, checked by script) given to each of the six functions, then 3 seeds × 20,000 random variants (cut short, extended, upper case, a backslash in front, "", spaces, other UTF-8): found or not, the symbol fields, text, limits, accent kind and glyph (NULL or not), negated relation: 0 differences; 9/9 mutants caught. The tables were generated from the C ones by a script. tex_math.rs keeps its own extern declarations (unchanged). Unit tests: new tests/test_tex_symbols.c (lookups by name and text, the first of a shared text, classes, italic, limits, accents with and without a glyph, negations) |
+| tex_symbols | 89f9dadf | every one of the 642 strings of the tables (names, texts, glyphs, relations; the same set as the C tables, checked by script) given to each of the six functions, then 3 seeds × 20,000 random variants (cut short, extended, upper case, a backslash in front, "", spaces, other UTF-8): found or not, the symbol fields, text, limits, accent kind and glyph (NULL or not), negated relation: 0 differences; 9/9 mutants caught. The tables were generated from the C ones by a script. tex_math.rs keeps its own extern declarations (unchanged). Unit tests: new tests/test_tex_symbols.c (lookups by name and text, the first of a shared text, classes, italic, limits, accents with and without a glyph, negations) |
+| code_symbol | — | 3 seeds × 20,000 rounds: file names of every extension of the table and variants (upper case, .C/.H, none, a leading dot, folders with dots, well-known names, NULL); #! lines (env and its options, paths, versions such as python3, spaces, tabs, \v, CR, NUL bytes, with and without a newline, lengths -1 and cut, NULL); every language and out-of-range ones for families and names; every kind and out-of-range ones for names and masks (shifts past 31); code points for word characters; lines of ASCII, UTF-8, invalid bytes, digits and - $ : ? ! = with every index (out of range too) and language for the word at the cursor (NULL outputs too); whole-word searches (cut lengths, NULL); symbols made (names cut by a NUL, lines with tabs, CR, \v, invalid UTF-8, NULL), copied (signature or not) and freed: 0 differences; 9/9 mutants caught (one equivalent mutant replaced: the trailing - trim of a one-character Makefile word cannot differ). Note: g_strstrip() keeps \v (g_ascii_isspace() has no \v), as trim_ascii(). CodeSymbol moved from code_tags.rs, which now imports it and the functions. Unit tests: /code_scan/lang, word_at, has_word in tests/test_code_scan.c, plus env options, a NUL and \v in #!, .H, the - trim of Makefile words, and the new /code_scan/symbol (trimming, tabs and CR, invalid UTF-8, copy) |
 | ssh_session | `sh tools/rust_difftest.sh src/core/ssh_session.c <port>~1 tools/rust_diff/diff_ssh_session.c 300 1` |
 | sftp_client | `sh tools/rust_difftest.sh src/core/sftp_client.c <port>~1 tools/rust_diff/diff_sftp_client.c 300 1` |
 | explorer_row | `EXTRA_CFLAGS="-Dexplorer_row_get_type=c_explorer_row_get_type -Dg_intern_static_string=diff_c_intern" sh tools/rust_difftest.sh src/explorer/explorer_row.c <port>~1 tools/rust_diff/diff_explorer_row.c 2000 1` (the old type is registered as "CExplorerRow") |
@@ -369,6 +369,7 @@ test are the iterations and the seed.
 | sftp_proto | `BUILD_DIR=build sh tools/rust_difftest.sh src/core/sftp_proto.c <port>~1 tools/rust_diff/diff_sftp_proto.c 5000 1` |
 | vfs_cache | `BUILD_DIR=build sh tools/rust_difftest.sh src/core/vfs_cache.c <port>~1 tools/rust_diff/diff_vfs_cache.c 3000 1` |
 | tex_symbols | `BUILD_DIR=build sh tools/rust_difftest.sh src/markup/tex_symbols.c <port>~1 tools/rust_diff/diff_tex_symbols.c 20000 1` |
+| code_symbol | `BUILD_DIR=build sh tools/rust_difftest.sh src/code/code_symbol.c <port>~1 tools/rust_diff/diff_code_symbol.c 20000 1` |
 | notebook | `src/formats/notebook.c 006c5b1c~1 tools/rust_diff/diff_notebook.c 20000 1 tests/fixtures/preview/analysis.ipynb tests/fixtures/jupyter/roundtrip.ipynb` |
 | xml_view | `src/formats/xml_view.c 3d3b0e8f~1 tools/rust_diff/diff_xml_view.c 20000 1 $(ls /usr/share/mime/packages/*.xml /usr/share/glib-2.0/schemas/*.xml \| head -30)` |
 | yaml_view | `src/formats/yaml_view.c 653923d2~1 tools/rust_diff/diff_yaml_view.c 20000 1` + YAML files of the system (`find / -xdev -name '*.yml' -size -200k`) |
