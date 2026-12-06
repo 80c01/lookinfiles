@@ -87,6 +87,7 @@ pub mod core {
     pub mod treemap_layout;
     pub mod ui_probe;
     pub mod vfs;
+    pub mod vfs_cache;
     pub mod vfs_watch;
     pub mod wsl_distros;
     pub mod xml_text;

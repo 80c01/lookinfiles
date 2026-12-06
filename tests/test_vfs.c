@@ -12,6 +12,7 @@
 #include <glib/gstdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <utime.h>
 
 static gchar* root;
 static gchar* program;
@@ -383,6 +384,42 @@ static gpointer copy_movie(gpointer data) {
     return vfs_cache_copy("/virtual/c/movie.mkv", G_MAXUINT64, NULL, NULL);
 }
 
+/* Sets the date of each copy's stamp in the cache: by the file it holds,
+ * dates[i] for names[i]; returns the bytes of all the copies */
+static guint64 date_copies(const gchar* const* names, const gint64* dates, guint n) {
+    gchar* base = vfs_cache_dir();
+    GDir* d = g_dir_open(base, 0, NULL);
+    g_assert_nonnull(d);
+    guint64 total = 0;
+    const gchar* sub;
+    while ((sub = g_dir_read_name(d)) != NULL) {
+        gchar* dir = g_build_filename(base, sub, NULL);
+        for (guint i = 0; i < n; i++) {
+            gchar* f = g_build_filename(dir, names[i], NULL);
+            if (g_file_test(f, G_FILE_TEST_EXISTS)) {
+                gchar* stamp = g_build_filename(dir, ".stamp", NULL);
+                struct utimbuf t = { .actime = (time_t)dates[i], .modtime = (time_t)dates[i] };
+                g_assert_cmpint(utime(stamp, &t), ==, 0);
+                g_free(stamp);
+            }
+            g_free(f);
+        }
+        GDir* in = g_dir_open(dir, 0, NULL);
+        const gchar* f;
+        while (in != NULL && (f = g_dir_read_name(in)) != NULL) {
+            gchar* full = g_build_filename(dir, f, NULL);
+            GStatBuf st;
+            if (g_stat(full, &st) == 0) total += (guint64)st.st_size;
+            g_free(full);
+        }
+        if (in != NULL) g_dir_close(in);
+        g_free(dir);
+    }
+    g_dir_close(d);
+    g_free(base);
+    return total;
+}
+
 static void test_cache(void) {
     gchar* sock = fake_master();
     if (sock == NULL) {
@@ -412,6 +449,17 @@ static void test_cache(void) {
     g_assert_cmpstr(text, ==, "kept!");
     g_free(text);
     g_free(again);
+
+    /* A copy cut short: made again */
+    g_assert_true(g_file_set_contents(local, "fir", -1, NULL));
+    again = vfs_cache_copy("/virtual/c/pic.png", 1000, NULL, &err);
+    g_assert_true(g_file_get_contents(again, &text, NULL, NULL));
+    g_assert_cmpstr(text, ==, "first");
+    g_free(text);
+    g_free(again);
+    g_assert_null(vfs_cache_copy("/virtual/c", G_MAXUINT64, NULL, &err));
+    g_assert_error(err, G_IO_ERROR, G_IO_ERROR_IS_DIRECTORY);
+    g_clear_error(&err);
 
     /* Changed: copied again */
     g_assert_true(g_file_set_contents(rf, "second version", -1, NULL));
@@ -472,7 +520,14 @@ static void test_cache(void) {
     gchar* local2 = vfs_cache_copy("/virtual/c/b.bin", 1000, NULL, &err);
     g_assert_nonnull(local2);
     g_assert_cmpuint(vfs_cache_trim(G_MAXUINT64), ==, 0);
-    g_assert_cmpuint(vfs_cache_trim(0), ==, 3); /* pic.png, movie.mkv, b.bin */
+    /* The least recently used goes first: pic.png, then b.bin */
+    static const gchar* const copied[] = { "pic.png", "movie.mkv", "b.bin" };
+    static const gint64 used[] = { 1000, 3000, 2000 };
+    guint64 total = date_copies(copied, used, G_N_ELEMENTS(copied));
+    g_assert_cmpuint(vfs_cache_trim(total - 1), ==, 1);
+    g_assert_false(g_file_test(local, G_FILE_TEST_EXISTS));
+    g_assert_true(g_file_test(local2, G_FILE_TEST_EXISTS));
+    g_assert_cmpuint(vfs_cache_trim(0), ==, 2); /* movie.mkv, b.bin */
     g_assert_false(g_file_test(local, G_FILE_TEST_EXISTS));
     g_assert_false(g_file_test(local2, G_FILE_TEST_EXISTS));
 
