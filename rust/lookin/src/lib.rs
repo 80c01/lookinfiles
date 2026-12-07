@@ -329,6 +329,7 @@ pub mod widgets {
     pub mod pane_geometry;
     pub mod panels;
     pub mod dialog;
+    pub mod diff_gutter;
     pub mod sparkline;
     pub mod split_ratio;
 }
