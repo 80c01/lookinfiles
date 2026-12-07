@@ -321,6 +321,7 @@ pub mod widgets {
     pub mod icon_picker;
     pub mod minimap_geometry;
     pub mod pane_geometry;
+    pub mod sparkline;
     pub mod split_ratio;
 }
 
