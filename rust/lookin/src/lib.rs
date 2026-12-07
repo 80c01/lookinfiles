@@ -321,6 +321,7 @@ pub mod widgets {
     pub mod color_column;
     pub mod filler_lines;
     pub mod histogram;
+    pub mod path_suggest;
     pub mod frame_watch;
     pub mod icon_picker;
     pub mod minimap_geometry;
