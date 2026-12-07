@@ -321,6 +321,7 @@ pub mod widgets {
     pub mod after_frame;
     pub mod color_column;
     pub mod filler_lines;
+    pub mod focus_route;
     pub mod histogram;
     pub mod path_suggest;
     pub mod frame_watch;

@@ -14,6 +14,11 @@ pub const APP_EVENT_COUNT: usize = 23;
 pub const APP_EVENT_STATUS_CHANGED: c_int = 1;
 /// APP_EVENT_LAYOUT_CHANGED
 pub const APP_EVENT_LAYOUT_CHANGED: c_int = 3;
+/// A panel asks for the focus to go to the next / previous panel
+pub const APP_EVENT_FOCUS_NEXT_PANEL: c_int = 8;
+pub const APP_EVENT_FOCUS_PREV_PANEL: c_int = 9;
+/// A panel asks to close the focused editor tab
+pub const APP_EVENT_CLOSE_TAB: c_int = 10;
 const MAX_HANDLERS: usize = 4; // APP_EVENT_MAX_HANDLERS
 
 /// AppEventHandler

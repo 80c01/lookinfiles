@@ -5,47 +5,47 @@ use crate::gdk::{key, to_lower, ALT_MASK, CONTROL_MASK, SHIFT_MASK};
 use std::ffi::{c_char, c_int};
 
 // NavStyle
-const NOTEPAD: c_int = 0;
-const VIM: c_int = 1;
-const EMACS: c_int = 2;
+pub const NOTEPAD: c_int = 0;
+pub const VIM: c_int = 1;
+pub const EMACS: c_int = 2;
 
 // NavPrefix
-const PREFIX_NONE: c_int = 0;
-const PREFIX_G: c_int = 1;
-const PREFIX_Z: c_int = 2;
-const PREFIX_CTRL_W: c_int = 3;
-const PREFIX_CTRL_X: c_int = 4;
-const PREFIX_META_G: c_int = 5;
+pub const PREFIX_NONE: c_int = 0;
+pub const PREFIX_G: c_int = 1;
+pub const PREFIX_Z: c_int = 2;
+pub const PREFIX_CTRL_W: c_int = 3;
+pub const PREFIX_CTRL_X: c_int = 4;
+pub const PREFIX_META_G: c_int = 5;
 
 // NavAction
-const NONE: c_int = 0;
-const PENDING: c_int = 1;
-const CANCEL: c_int = 2;
-const DOWN: c_int = 3;
-const UP: c_int = 4;
-const FORWARD: c_int = 5;
-const BACKWARD: c_int = 6;
-const FIRST: c_int = 7;
-const LAST: c_int = 8;
-const PAGE_DOWN: c_int = 9;
-const PAGE_UP: c_int = 10;
-const CENTER: c_int = 11;
-const TOP: c_int = 12;
-const BOTTOM: c_int = 13;
-const RECENTER: c_int = 14;
-const SEARCH: c_int = 15;
-const SEARCH_BACKWARD: c_int = 16;
-const SEARCH_NEXT: c_int = 17;
-const SEARCH_PREV: c_int = 18;
-const PANEL_NEXT: c_int = 19;
-const PANEL_PREV: c_int = 20;
-const OPEN_DEDICATED: c_int = 21;
-const DISPLAY_DEDICATED: c_int = 22;
-const TAB_NEXT: c_int = 23;
-const TAB_PREV: c_int = 24;
-const TAB_CLOSE: c_int = 25;
-const QUICK_OPEN: c_int = 26;
-const WORKSPACE_SYMBOLS: c_int = 27;
+pub const NONE: c_int = 0;
+pub const PENDING: c_int = 1;
+pub const CANCEL: c_int = 2;
+pub const DOWN: c_int = 3;
+pub const UP: c_int = 4;
+pub const FORWARD: c_int = 5;
+pub const BACKWARD: c_int = 6;
+pub const FIRST: c_int = 7;
+pub const LAST: c_int = 8;
+pub const PAGE_DOWN: c_int = 9;
+pub const PAGE_UP: c_int = 10;
+pub const CENTER: c_int = 11;
+pub const TOP: c_int = 12;
+pub const BOTTOM: c_int = 13;
+pub const RECENTER: c_int = 14;
+pub const SEARCH: c_int = 15;
+pub const SEARCH_BACKWARD: c_int = 16;
+pub const SEARCH_NEXT: c_int = 17;
+pub const SEARCH_PREV: c_int = 18;
+pub const PANEL_NEXT: c_int = 19;
+pub const PANEL_PREV: c_int = 20;
+pub const OPEN_DEDICATED: c_int = 21;
+pub const DISPLAY_DEDICATED: c_int = 22;
+pub const TAB_NEXT: c_int = 23;
+pub const TAB_PREV: c_int = 24;
+pub const TAB_CLOSE: c_int = 25;
+pub const QUICK_OPEN: c_int = 26;
+pub const WORKSPACE_SYMBOLS: c_int = 27;
 
 // NavSearchKey
 const SEARCH_KEY_NONE: c_int = 0;
