@@ -35,17 +35,34 @@ G_DECLARE_FINAL_TYPE(AppDialog, app_dialog, APP, DIALOG, GtkBox)
  * shown on top of it */
 GtkWidget* app_dialog_window_overlay_new(GtkWidget* content);
 
-/* New dialog for window `parent`; the variable arguments are (button label,
- * response id) pairs ended by NULL. first_button_label may be NULL (add
- * buttons later). Not shown until app_dialog_present() / app_dialog_run(). */
-GtkWidget* app_dialog_new(const gchar* title, GtkWindow* parent,
-                          const gchar* first_button_label, ...) G_GNUC_NULL_TERMINATED;
+/* New dialog for window `parent` without buttons, owned by the caller
+ * (not floating) until presented. Not shown until app_dialog_present() /
+ * app_dialog_run(). */
+GtkWidget* app_dialog_new_empty(const gchar* title, GtkWindow* parent);
 
 /* Vertical box above the buttons, where the caller puts its widgets */
 GtkWidget* app_dialog_get_content_area(AppDialog* dialog);
 
 /* Add a button (label with mnemonic) emitting response when clicked */
 GtkWidget* app_dialog_add_button(AppDialog* dialog, const gchar* label, gint response);
+
+/* New dialog for window `parent`; the variable arguments are (button label,
+ * response id) pairs ended by NULL. first_button_label may be NULL (add
+ * buttons later). Not shown until app_dialog_present() / app_dialog_run().
+ * A C wrapper (Rust cannot define C-variadic functions). */
+static inline GtkWidget* app_dialog_new(const gchar* title, GtkWindow* parent, const gchar* first_button_label, ...)
+    G_GNUC_NULL_TERMINATED;
+static inline GtkWidget* app_dialog_new(const gchar* title, GtkWindow* parent, const gchar* first_button_label, ...) {
+    GtkWidget* dialog = app_dialog_new_empty(title, parent);
+    va_list args;
+    va_start(args, first_button_label);
+    for (const gchar* label = first_button_label; label != NULL; label = va_arg(args, const gchar*)) {
+        gint response = va_arg(args, gint);
+        app_dialog_add_button(APP_DIALOG(dialog), label, response);
+    }
+    va_end(args);
+    return dialog;
+}
 
 /* Button activated by Enter (in entries with activates-default) */
 void app_dialog_set_default_response(AppDialog* dialog, gint response);
