@@ -150,8 +150,12 @@ def main():
                 "mutants: caught / made.", "",
                 "| | Module | C lines | Commit | Date | Seeds | Mutants |",
                 "|---|---|---|---|---|---|---|"]
+        head = sh("git", "rev-parse", "--short=8", "HEAD").strip()
         for m in done[current]:
             h, date, removed, _ = stage3[m]
+            # The commit of the port holds this page: its own hash would change it
+            if h == head[:len(h)]:
+                h = "this commit"
             seeds, mutants = checks(rows.get(m))
             out.append(f"| ✅ | {m} | {removed:,} | {h} | {date} | {seeds} | {mutants} |")
         todo = sorted(left[current], key=lines_of)

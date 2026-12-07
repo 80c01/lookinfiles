@@ -12,12 +12,18 @@ const COLLAPSE_SLACK: i32 = 2;
 const RATIO_SLACK: i64 = 3;
 
 /// SplitShares
-const SHARES_SIDE: c_int = 1;
+pub const SHARES_EVEN: c_int = 0;
+pub const SHARES_SIDE: c_int = 1;
 
 /// SplitSide
 const SIDE_NONE: c_int = 0;
-const SIDE_START: c_int = 1 << 0;
-const SIDE_END: c_int = 1 << 1;
+pub const SIDE_START: c_int = 1 << 0;
+pub const SIDE_END: c_int = 1 << 1;
+
+/// SPLIT_SIDE_DEFAULT_WIDTH: the explorer's default width, in pixels
+pub const SIDE_DEFAULT_WIDTH: c_int = 260;
+/// SPLIT_SIDE_MAX_SHARE: the widest share of a fitted side panel
+pub const SIDE_MAX_SHARE: f64 = 0.40;
 
 static EVEN: [f64; RATIO_COUNT] = [1.0 / 3.0, 0.5, 2.0 / 3.0];
 static SIDE: [f64; 2] = [0.2, 0.5];
