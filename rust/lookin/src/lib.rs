@@ -303,6 +303,7 @@ pub mod theme {
     pub mod file_type_icons;
     pub mod fonts;
     pub mod icon_sets;
+    pub mod icons;
     pub mod image_theme;
     pub mod palette;
     pub mod text_style;
