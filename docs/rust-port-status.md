@@ -153,6 +153,19 @@ text that the differential tests compare (run them under `xvfb-run -a`);
 `DISPLAY_TESTS` in the Makefile, the unit tests that need a display, which
 `make test` runs under `xvfb-run` when there is none.
 
+Helpers of a port, run from the top of the repository with a build of
+its own (BUILD_DIR outside the tree):
+
+- `tools/rust_mutants.py --build DIR --work DIR [--lanes N] <src.c> <harness.c> <rounds> <seed> < mutants.py`:
+  the mutants of the differential test, in parallel lanes (each its own
+  copy of rust/ and cargo target, the rest of the build shared); the
+  working tree is not changed.
+- `tools/rust_hand_mutants.py --build DIR <test_name> < mutants.py`: the
+  hand mutants of the unit test, one after the other in the working tree
+  (each file put back).
+- `tools/rust_port_log.py <module> <prev module> <log text> <replay>`: the
+  module's Log and replay lines, the counts, the "At a glance" block.
+
 ## How to port one module
 
 One module per commit, subject `Port <module> to Rust`, no body but the
