@@ -320,6 +320,7 @@ pub mod widgets {
     pub mod after_frame;
     pub mod color_column;
     pub mod filler_lines;
+    pub mod histogram;
     pub mod frame_watch;
     pub mod icon_picker;
     pub mod minimap_geometry;
