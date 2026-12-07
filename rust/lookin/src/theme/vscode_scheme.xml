@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Inherits from a built-in dark scheme so languages whose style ids
+     are not overridden here keep Dark+ compatible colors. -->
+<style-scheme id="vscode-dark" _name="VS Code Dark" version="1.0"
+               parent-scheme="Adwaita-dark">
+  <_description>VS Code Dark+ palette for the file explorer viewer</_description>
+  <style name="text" background="@bg_view" foreground="@fg_text"/>
+  <style name="def" foreground="@fg_text"/>
+  <style name="selection" background="@editor_selection"/>
+  <style name="current-line" background="@editor_current_line"/>
+  <style name="current-line-search" background="@editor_selection"/>
+  <style name="bracket-match" background="@editor_bracket"/>
+  <style name="comment" foreground="@syn_comment"/>
+  <style name="def:comment" foreground="@syn_comment"/>
+  <style name="shebang" foreground="@syn_comment"/>
+  <style name="def:shebang" foreground="@syn_comment"/>
+  <style name="constant" foreground="@syn_keyword"/>
+  <style name="def:constant" foreground="@syn_keyword"/>
+  <style name="boolean" foreground="@syn_keyword"/>
+  <style name="def:boolean" foreground="@syn_keyword"/>
+  <style name="special-constant" foreground="@syn_constant"/>
+  <style name="def:special-constant" foreground="@syn_constant"/>
+  <style name="string" foreground="@syn_string"/>
+  <style name="def:string" foreground="@syn_string"/>
+  <style name="character" foreground="@syn_string"/>
+  <style name="def:character" foreground="@syn_string"/>
+  <style name="escape" foreground="@syn_escape"/>
+  <style name="def:escape" foreground="@syn_escape"/>
+  <style name="special-char" foreground="@syn_escape"/>
+  <style name="def:special-char" foreground="@syn_escape"/>
+  <style name="number" foreground="@syn_number"/>
+  <style name="def:decimal" foreground="@syn_number"/>
+  <style name="def:floating-point" foreground="@syn_number"/>
+  <style name="keyword" foreground="@syn_keyword"/>
+  <style name="def:keyword" foreground="@syn_keyword"/>
+  <style name="keyword-modifier" foreground="@syn_keyword"/>
+  <style name="preprocessor" foreground="@syn_control"/>
+  <style name="def:preprocessor" foreground="@syn_control"/>
+  <style name="type" foreground="@syn_type"/>
+  <style name="def:type" foreground="@syn_type"/>
+  <style name="function" foreground="@syn_function"/>
+  <style name="def:function" foreground="@syn_function"/>
+  <style name="builtin-function" foreground="@syn_function"/>
+  <style name="variable" foreground="@syn_variable"/>
+  <style name="def:variable" foreground="@syn_variable"/>
+  <style name="operator" foreground="@fg_text"/>
+  <style name="def:operator" foreground="@fg_text"/>
+  <style name="error" foreground="@syn_error"/>
+  <style name="def:error" foreground="@syn_error"/>
+  <style name="included-file" foreground="@syn_string"/>
+  <style name="include-statement" foreground="@syn_control"/>
+  <style name="net-address-in-comment" foreground="@syn_comment"/>
+  <!-- Org-mode (org.lang) -->
+  <style name="org:header1" foreground="@syn_constant" bold="true"/>
+  <style name="org:header2" foreground="@syn_function" bold="true"/>
+  <style name="org:header3" foreground="@syn_type" bold="true"/>
+  <style name="org:header4" foreground="@syn_control" bold="true"/>
+  <style name="org:todo" foreground="@syn_error" bold="true"/>
+  <style name="org:running" foreground="@highlight" bold="true"/>
+  <style name="org:done" foreground="@syn_comment" bold="true"/>
+  <style name="org:priority" foreground="@syn_escape" bold="true"/>
+  <style name="org:tag" foreground="@syn_variable" italic="true"/>
+  <style name="org:cookie" foreground="@syn_number"/>
+  <style name="org:comment" foreground="@syn_comment"/>
+  <style name="org:keyword" foreground="@syn_control"/>
+  <style name="org:drawer" foreground="@fg_subtle"/>
+  <style name="org:planning" foreground="@syn_keyword" bold="true"/>
+  <style name="org:timestamp" foreground="@syn_escape"/>
+  <style name="org:link" foreground="@syn_constant" underline="single"/>
+  <style name="org:checkbox" foreground="@syn_keyword" bold="true"/>
+  <style name="org:checkbox-done" foreground="@syn_comment" bold="true"/>
+  <style name="org:bullet" foreground="@syn_keyword"/>
+  <style name="org:table" foreground="@syn_number"/>
+  <style name="org:bold" bold="true"/>
+  <style name="org:italic" italic="true"/>
+  <style name="org:code" foreground="@syn_string"/>
+  <style name="org:strike" foreground="@fg_subtle" strikethrough="true"/>
+  <style name="org:underline" underline="single"/>
+  <style name="org:block" foreground="@fg_subtle"/>
+  <style name="org:block-content" foreground="@syn_string"/>
+</style-scheme>

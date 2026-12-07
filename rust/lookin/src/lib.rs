@@ -305,6 +305,7 @@ pub mod theme {
     pub mod icon_sets;
     pub mod image_theme;
     pub mod palette;
+    pub mod text_style;
     pub mod text_tags;
     pub mod theme_store;
 }
