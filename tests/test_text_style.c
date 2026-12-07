@@ -2,7 +2,9 @@
  * monospace, padding, the viewer background, code names, the languages of
  * the viewer and of editor buffers, the Dark+ scheme written from the
  * palette and refreshed on a dark or light base. Needs a display: skipped
- * without one. XDG_CACHE_HOME is a folder of the test. */
+ * without one. XDG_CACHE_HOME and XDG_DATA_HOME are a folder of the test,
+ * with an Org-mode language of its own (the program writes the real one,
+ * orgmode_install_gtksourceview_spec(), not part of this test). */
 #include "theme/text_style.h"
 #include "theme/palette.h"
 #include "display_test.h"
@@ -158,6 +160,23 @@ static void test_scheme(void) {
 int main(int argc, char** argv) {
     cache = g_dir_make_tmp("test-text-style-XXXXXX", NULL);
     g_setenv("XDG_CACHE_HOME", cache, TRUE);
+    g_setenv("XDG_DATA_HOME", cache, TRUE);
+    gchar* specs = g_build_filename(cache, "gtksourceview-5", "language-specs", NULL);
+    g_mkdir_with_parents(specs, 0755);
+    gchar* org = g_build_filename(specs, "org.lang", NULL);
+    g_file_set_contents(org,
+                        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        "<language id=\"org\" name=\"Org\" version=\"2.0\" _section=\"Markup\">\n"
+                        "  <metadata><property name=\"globs\">*.org</property></metadata>\n"
+                        "  <definitions>\n"
+                        "    <context id=\"org\"><include>\n"
+                        "      <context id=\"title\"><match>^#\\+TITLE:</match></context>\n"
+                        "    </include></context>\n"
+                        "  </definitions>\n"
+                        "</language>\n",
+                        -1, NULL);
+    g_free(org);
+    g_free(specs);
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/text_style/view", test_view);
     g_test_add_func("/text_style/code_file", test_code_file);
