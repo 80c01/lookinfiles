@@ -15,7 +15,8 @@
  *     int main(int argc, char** argv) { return gtk_side_main(argc, argv, "panels", run); }
  *
  * In the side: gtk_side_me (0 the old C, 1 the Rust), gtk_side_pick(),
- * GTK_SIDE_SOME(list), gtk_side_settle(), gtk_side_logged() (the messages
+ * GTK_SIDE_SOME(list), gtk_side_settle() (by condition once the harness
+ * gives its state: gtk_side_set_state()), gtk_side_wait(), gtk_side_logged() (the messages
  * logged or printed since the last record), gtk_side_watch_popover(),
  * gtk_side_xdotool() (pointer and keys through XTest).
  *
@@ -93,10 +94,27 @@ static inline void gtk_side_record(const gchar* label, const gchar* state) {
     g_string_truncate(gtk_side_log, 0);
 }
 
+/* The state a harness compares, for the waits by condition (NULL: fixed
+ * waits only) */
+typedef gchar* (*GtkSideStateFunc)(gpointer data);
+static GtkSideStateFunc gtk_side_state_func;
+static gpointer gtk_side_state_data;
+static gint64 gtk_side_settle_us, gtk_side_settle_calls, gtk_side_settle_capped;
+/* Set by gtk_side_xdotool(): XTest events come from another X client, which
+ * gdk_display_sync() does not wait for; the next wait is then the fixed one
+ * (a state still for 3 frames was seen before a motion's effect came) */
+static gboolean gtk_side_x_input;
+
+static inline void gtk_side_set_state(GtkSideStateFunc func, gpointer data) {
+    gtk_side_state_func = func;
+    gtk_side_state_data = data;
+}
+
 /* The main loop run for ms milliseconds after the X server's answers (a
  * frame clock keeps the loop busy: no quiet moment to wait for), then two
- * frames of win (NULL: none) */
-static inline void gtk_side_settle_for(GtkWidget* win, gint ms) {
+ * frames of win (NULL: none). For what the state does not show: a timer of
+ * the module, the window's own changes. */
+static inline void gtk_side_wait(GtkWidget* win, gint ms) {
     gdk_display_sync(gdk_display_get_default());
     gint64 end = g_get_monotonic_time() + (gint64)ms * 1000;
     while (g_get_monotonic_time() < end) {
@@ -104,6 +122,52 @@ static inline void gtk_side_settle_for(GtkWidget* win, gint ms) {
     }
     if (win != NULL) widget_dump_frames(win, 2);
     for (gint i = 0; i < 5; i++) g_main_context_iteration(NULL, FALSE);
+}
+
+/* Wait until what the harness compares is still (gtk_side_set_state()):
+ * the X server's answers received and what is ready run, then the state
+ * the same GTK_SIDE_STABLE times in a row (3), a frame apart; at least
+ * GTK_SIDE_MIN_US (15 ms: a result from a thread must have come), at most
+ * ms. Without a state function, after gtk_side_xdotool(), or with
+ * GTK_SIDE_SETTLE=fixed, the fixed wait.
+ * About 4 times faster than the fixed wait, mutants caught the same
+ * (path_suggest, panels). A timer of the module outlives it: gtk_side_wait()
+ * for those. */
+static inline void gtk_side_settle_for(GtkWidget* win, gint ms) {
+    gint64 t0 = g_get_monotonic_time();
+    gtk_side_settle_calls++;
+    gboolean x_input = gtk_side_x_input;
+    gtk_side_x_input = FALSE;
+    if (gtk_side_state_func == NULL || win == NULL || x_input || g_strcmp0(g_getenv("GTK_SIDE_SETTLE"), "fixed") == 0) {
+        gtk_side_wait(win, ms);
+        gtk_side_settle_us += g_get_monotonic_time() - t0;
+        return;
+    }
+    const gint64 min_us = MIN(g_getenv("GTK_SIDE_MIN_US") ? atoi(g_getenv("GTK_SIDE_MIN_US")) : 15000, (gint64)ms * 1000);
+    const gint stable = g_getenv("GTK_SIDE_STABLE") ? atoi(g_getenv("GTK_SIDE_STABLE")) : 3;
+    gint64 cap = t0 + (gint64)ms * 1000;
+    gchar* last = NULL;
+    gint same = 0;
+    for (;;) {
+        gdk_display_sync(gdk_display_get_default());
+        for (gint i = 0; i < 200 && g_main_context_iteration(NULL, FALSE); i++) {
+        }
+        /* The messages logged while looking are the step's: kept */
+        gchar* now = gtk_side_state_func(gtk_side_state_data);
+        same = last != NULL && strcmp(now, last) == 0 ? same + 1 : 0;
+        g_free(last);
+        last = now;
+        gint64 t = g_get_monotonic_time();
+        if (same >= stable && t - t0 >= min_us) break;
+        if (t >= cap) {
+            gtk_side_settle_capped++;
+            break;
+        }
+        widget_dump_frames(win, 1);
+    }
+    g_free(last);
+    for (gint i = 0; i < 5; i++) g_main_context_iteration(NULL, FALSE);
+    gtk_side_settle_us += g_get_monotonic_time() - t0;
 }
 
 static inline void gtk_side_settle(GtkWidget* win) {
@@ -140,6 +204,7 @@ static inline void gtk_side_watch_popover(GtkWidget* popover) {
 /* xdotool with args (NULL-terminated), on the side's X server; the window
  * of widget, when given, as "%w" in args (its X id). TRUE when it ran. */
 static inline gboolean gtk_side_xdotool(GtkWidget* widget, const gchar* const* args) {
+    gtk_side_x_input = TRUE;
     GPtrArray* argv = g_ptr_array_new_with_free_func(g_free);
     g_ptr_array_add(argv, g_strdup("xdotool"));
     gchar* xid = NULL;
@@ -292,6 +357,10 @@ static inline int gtk_side_main(int argc, char** argv, const gchar* name, void (
         g_rand_int(gtk_side_rnd);
         run(rounds);
         fclose(gtk_side_out);
+        if (g_getenv("DIFF_SETTLE_STATS") != NULL) {
+            fprintf(stderr, "side %d: %" G_GINT64_FORMAT " waits, %.1f s, %" G_GINT64_FORMAT " at their cap\n",
+                    gtk_side_me, gtk_side_settle_calls, gtk_side_settle_us / 1e6, gtk_side_settle_capped);
+        }
         exit(0);
     }
     gchar* tmpl = g_strdup_printf("diff-%s-XXXXXX", name);

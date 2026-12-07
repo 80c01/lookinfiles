@@ -7,7 +7,7 @@ parallel lanes: each lane has its own copy of rust/ and its own cargo target
 directory, and shares the rest of the main build (the C library, flags) by
 symbolic links. The working tree is never changed.
 
-usage: tools/rust_mutants.py --build DIR --work DIR [--lanes N] [--only NAME,NAME...]
+usage: tools/rust_mutants.py --build DIR --work DIR [--lanes N] [--only NAME,NAME...] [--old COMMIT]
            <src/dir/module.c> <tools/rust_diff/diff_module.c> <rounds> <seed> < mutants.py
 
 mutants.py: a Python list of (name, file under the repository, old, new);
@@ -40,6 +40,7 @@ def main():
     ap.add_argument("--lanes", type=int, default=3)
     ap.add_argument("--only", type=lambda v: v.split(","), default=[], help="names, comma separated")
     ap.add_argument("--timeout", type=int, default=1800)
+    ap.add_argument("--old", default="HEAD", help="the commit with the old C (after the port: <port>~1)")
     ap.add_argument("src")
     ap.add_argument("harness")
     ap.add_argument("rounds")
@@ -111,11 +112,14 @@ def main():
                     continue
                 t0 = time.time()
                 env = dict(os.environ, BUILD_DIR=os.path.join(lane, "build"), DIFF_NO_RERUN="1")
-                r = subprocess.run(["timeout", str(a.timeout), "sh", "tools/rust_difftest.sh", a.src, "HEAD",
+                r = subprocess.run(["timeout", str(a.timeout), "sh", "tools/rust_difftest.sh", a.src, a.old,
                                     a.harness, a.rounds, a.seed],
                                    cwd=ROOT, capture_output=True, text=True, errors="replace", env=env)
                 last = ([line for line in r.stdout.splitlines() if "rounds," in line] or ["?"])[-1][:150]
-                verdict = "CAUGHT" if r.returncode != 0 else "not caught"
+                # Caught: differences found; any other failure says nothing
+                found = [line for line in r.stdout.splitlines() if "rounds," in line and " 0 differences" not in line]
+                verdict = "CAUGHT" if found else ("not caught" if r.returncode == 0 else
+                                                  "FAILED " + (r.stdout + r.stderr)[-300:].replace("\n", "|"))
                 say(f"{name}: {verdict} ({last}) {time.time() - t0:.0f}s")
             finally:
                 open(f, "w").write(good)

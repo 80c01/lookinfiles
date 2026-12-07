@@ -163,7 +163,11 @@ its first harnesses: set what GTK would choose by timing (a paned's first
 position); compare only what the module owns (a C module's hidden bar keeps
 its last place, a timer of 1 s outlives a step); never let a draw of the
 random generator depend on what GTK did (one difference would shift every
-later step).
+later step). Its waits are by condition once the harness gives the state
+it compares (`gtk_side_set_state()`): the state still for 3 frames, 15 ms
+at least, instead of a fixed 120 ms; after XTest input (another X client,
+which `gdk_display_sync()` does not wait for) and for a timer of the module
+(`gtk_side_wait()`), a fixed wait.
 
 Helpers of a port, run from the top of the repository with a build of
 its own (BUILD_DIR outside the tree):
@@ -172,6 +176,11 @@ its own (BUILD_DIR outside the tree):
   the mutants of the differential test, in parallel lanes (each its own
   copy of rust/ and cargo target, the rest of the build shared); the
   working tree is not changed.
+- `tools/rust_seeds.py [--jobs N] <run binary> <rounds> 1-9`: the seeds
+  of a differential test in parallel (the binary that `rust_difftest.sh`
+  builds with 0 rounds); 9 seeds × 50 rounds take the time of one seed.
+  With `--old <port>~1`, `rust_mutants.py` also runs after the port, and
+  9 lanes run 9 mutants at once.
 - `tools/rust_hand_mutants.py --build DIR <test_name> < mutants.py`: the
   hand mutants of the unit test, one after the other in the working tree
   (each file put back).

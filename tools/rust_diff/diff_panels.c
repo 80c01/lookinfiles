@@ -106,6 +106,9 @@ static GtkWidget* paned(GtkOrientation o, const gchar* name, GtkWidget* start, G
     return p;
 }
 
+/* The state the waits watch (below) */
+static gchar* world_state(gpointer data);
+
 static void build(World* w) {
     static const gint SIZES[][2] = {{900, 600}, {1100, 700}, {700, 500}, {1300, 800}};
     AppData* app = g_malloc0(sizeof(AppData));
@@ -217,7 +220,7 @@ static void build(World* w) {
     for (guint i = 0; i < G_N_ELEMENTS(wire); i++) CALL(wire_paned_controllers)(wire[i], app);
     if (w->editor_split != NULL) CALL(paned_use_thin_handle)(w->editor_split);
     gtk_window_present(GTK_WINDOW(w->win));
-    gtk_side_settle_for(w->win, 200);
+    gtk_side_wait(w->win, 200);
     /* Positions of the handles set: GTK's first ones depend on how the
      * window's first allocations came (the X server's timing), not the same
      * in both sides */
@@ -227,12 +230,14 @@ static void build(World* w) {
     for (guint i = 0; i < G_N_ELEMENTS(pans); i++) {
         if (pans[i] != NULL) gtk_paned_set_position(GTK_PANED(pans[i]), at[i]);
     }
-    gtk_side_settle_for(w->win, 120);
+    gtk_side_wait(w->win, 120);
+    gtk_side_set_state(world_state, w);
 }
 
 static void destroy(World* w) {
+    gtk_side_set_state(NULL, NULL);
     gtk_window_destroy(GTK_WINDOW(w->win));
-    gtk_side_settle_for(NULL, 20);
+    gtk_side_wait(NULL, 20);
     CALL(panels_free)(w->app);
     if (gtk_side_pick(4) == 0) CALL(panels_free)(w->app);
     g_list_free_full(w->app->editors, g_free);
@@ -263,6 +268,15 @@ static void highlighted(GtkWidget* w, GString* s) {
         }
     }
     for (GtkWidget* c = gtk_widget_get_first_child(w); c != NULL; c = gtk_widget_get_next_sibling(c)) highlighted(c, s);
+}
+
+/* The split handle menu's bar (C) when shown, else NULL */
+static GtkWidget* menu_bar(World* w) {
+    GtkWidget* bar = NULL;
+    for (GtkWidget* c = gtk_widget_get_first_child(w->overlay); c != NULL; c = gtk_widget_get_next_sibling(c)) {
+        if (c != w->app->workspace_hbox && gtk_widget_get_visible(c) && widget_dump_count(c, GTK_TYPE_BUTTON) > 0) bar = c;
+    }
+    return bar;
 }
 
 /* The overlays over the workspace: the size badge and the split handle
@@ -300,6 +314,13 @@ static void state(World* w, GString* s, gint full) {
     g_string_append_printf(s, " emitted %d resizing %d", emits > 0, CALL(panels_is_resizing)(app));
     highlighted(w->win, s);
     if (full) overlays(w, s, full == 1);
+}
+
+/* What the waits by condition watch (gtk_side.h): everything compared */
+static gchar* world_state(gpointer data) {
+    GString* s = g_string_new(NULL);
+    state(data, s, 1);
+    return g_string_free(s, FALSE);
 }
 
 /* A wired paned at random, its separator, and a point to press: on the
@@ -373,10 +394,7 @@ static void step_drag(World* w, GString* s, gint kind) {
         gint go = gtk_side_pick(3), tries[8];
         for (guint t = 0; t < G_N_ELEMENTS(tries); t++) tries[t] = gtk_side_pick(1000);
         state(w, s, TRUE);
-        GtkWidget* bar = NULL;
-        for (GtkWidget* c = gtk_widget_get_first_child(w->overlay); c != NULL; c = gtk_widget_get_next_sibling(c)) {
-            if (c != w->app->workspace_hbox && gtk_widget_get_visible(c) && widget_dump_count(c, GTK_TYPE_BUTTON) > 0) bar = c;
-        }
+        GtkWidget* bar = menu_bar(w);
         if (bar != NULL && go != 0) {
             /* A shown one mostly */
             gint n = widget_dump_count(bar, GTK_TYPE_BUTTON);
@@ -424,7 +442,12 @@ static void step_drag(World* w, GString* s, gint kind) {
      * else fire during a later step, earlier or later on each side. A drag
      * hid it on the press. */
     move_to(w, w->win, 1, 1);
-    gtk_side_settle_for(w->win, kind != 0 ? 1150 : 20);
+    gtk_side_settle_for(w->win, 20);
+    /* Its timer runs only while the bar is shown (split_menu_hide() removes
+     * it): wait for the bar to go, 1 s at most after the pointer left */
+    gint64 end = g_get_monotonic_time() + 1150000;
+    while (kind != 0 && menu_bar(w) != NULL && g_get_monotonic_time() < end) gtk_side_wait(NULL, 10);
+    if (kind != 0) gtk_side_wait(w->win, 0);
 }
 
 static void step_focus(World* w, GString* s) {
@@ -530,7 +553,7 @@ static void run(guint rounds) {
             }
             case 10: {
                 CALL(toggle_fullscreen)(GTK_WINDOW(w.win));
-                gtk_side_settle_for(w.win, 200);
+                gtk_side_wait(w.win, 200); /* the window's state: not in what is compared */
                 g_string_append_printf(s, "fullscreen %d", CALL(window_is_fullscreen)(GTK_WINDOW(w.win)));
                 break;
             }
