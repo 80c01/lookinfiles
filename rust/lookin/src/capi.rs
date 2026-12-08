@@ -559,7 +559,6 @@ pub mod disk_usage_tab {
     }
 }
 
-
 /// What task_run calls in C: src/code/code_diag.h, src/editor/editor.h,
 /// src/editor/editor_modes.h, src/editor/editor_watch.h, src/latex/latex_build.h
 pub mod task_run {
