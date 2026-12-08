@@ -113,6 +113,7 @@ pub mod games {
 pub mod diskuse {
     pub mod disk_usage_charts;
     pub mod disk_usage_map;
+    pub mod disk_usage_wheel;
 }
 
 pub mod sysmon {
