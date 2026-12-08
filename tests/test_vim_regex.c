@@ -54,6 +54,10 @@ static void test_compile_case(void) {
     re = vim_regex_compile("\\CFoo", TRUE, FALSE, NULL);
     g_assert_false(g_regex_match(re, "FOO", 0, NULL));
     g_regex_unref(re);
+    /* \S is not an uppercase letter of the pattern: smartcase stays caseless */
+    re = vim_regex_compile("\\Sfoo", TRUE, TRUE, NULL);
+    g_assert_true(g_regex_match(re, "xFOO", 0, NULL));
+    g_regex_unref(re);
     re = vim_regex_compile("^b", FALSE, FALSE, NULL);
     g_assert_true(g_regex_match(re, "a\nb", 0, NULL));
     g_regex_unref(re);
