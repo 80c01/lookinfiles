@@ -228,6 +228,7 @@ pub mod office {
 pub mod notes {
     pub mod note_types;
     pub mod notebook_icons;
+    pub mod notes_search;
     pub mod notes_store;
 }
 
