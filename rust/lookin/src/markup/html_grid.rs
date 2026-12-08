@@ -12,30 +12,30 @@ const MAX_SPAN: u64 = 1000;
 /// HtmlGridCell
 #[repr(C)]
 pub struct HtmlGridCell {
-    text: *mut c_char,
-    row: u32,
-    col: u32,
-    rows: u32,
-    cols: u32,
-    header: Gboolean,
+    pub text: *mut c_char,
+    pub row: u32,
+    pub col: u32,
+    pub rows: u32,
+    pub cols: u32,
+    pub header: Gboolean,
 }
 
 /// HtmlGrid
 #[repr(C)]
 pub struct HtmlGrid {
-    cells: *mut GPtrArray,
-    n_rows: u32,
-    n_cols: u32,
-    n_head: u32,
-    more_rows: u32,
-    caption: *mut c_char,
+    pub cells: *mut GPtrArray,
+    pub n_rows: u32,
+    pub n_cols: u32,
+    pub n_head: u32,
+    pub more_rows: u32,
+    pub caption: *mut c_char,
 }
 
 /// HtmlGridPart
 #[repr(C)]
 pub struct HtmlGridPart {
-    html: *mut c_char,
-    table: *mut HtmlGrid,
+    pub html: *mut c_char,
+    pub table: *mut HtmlGrid,
 }
 
 struct Cell {
