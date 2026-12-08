@@ -161,6 +161,7 @@ pub mod jupyter {
     pub mod ipynb_output;
     pub mod ipynb_outline;
     pub mod ipynb_python;
+    pub mod ipynb_save;
     pub mod ipynb_tab_private;
     pub mod ipynb_tagbar;
 }

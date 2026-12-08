@@ -52,11 +52,6 @@ void __wrap_ipynb_tab_set_status(IpynbTab* t, const gchar* text, gboolean error)
     ipynb_test_log("status(%s,%d)", text, error);
 }
 
-void __wrap_ipynb_tab_mark_changed(IpynbTab* t) {
-    (void)t;
-    ipynb_test_log("changed");
-}
-
 static void assert_calls(const gchar* expected) {
     gchar* calls = ipynb_test_take_calls();
     g_assert_cmpstr(calls, ==, expected);
@@ -239,7 +234,8 @@ static void test_split(void) {
     g_assert_cmpstr(second, ==, "y = 2");
     g_free(first);
     g_free(second);
-    assert_calls("changed ipynb_tab_queue_rebuild(4)");
+    assert_calls("status(Modified,0) ipynb_tab_queue_rebuild(4)");
+    g_assert_true(t->dirty);
     /* A Markdown cell being edited: no longer once split */
     g_hash_table_add(t->editing, GUINT_TO_POINTER(ipynb_doc_cell_key(t->doc, 0)));
     view = g_ptr_array_index(t->views, 0);
@@ -249,7 +245,7 @@ static void test_split(void) {
     gtk_widget_activate_action(view, "cell.split", NULL);
     g_assert_false(g_hash_table_contains(t->editing, GUINT_TO_POINTER(ipynb_doc_cell_key(t->doc, 1))));
     g_assert_cmpuint(g_hash_table_size(t->editing), ==, 0);
-    assert_calls("changed ipynb_tab_queue_rebuild(1)");
+    assert_calls("status(Modified,0) ipynb_tab_queue_rebuild(1)");
     /* At the very start: nothing to split */
     view = g_ptr_array_index(t->views, 2);
     buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));
@@ -263,6 +259,7 @@ static void test_split(void) {
     t->closed = TRUE;
     gtk_widget_activate_action(view, "cell.split", NULL);
     assert_calls("");
+    g_source_remove(t->save_source); /* the save after the splits */
     gtk_window_destroy(GTK_WINDOW(win));
 }
 

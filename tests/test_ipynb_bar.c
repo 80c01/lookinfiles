@@ -3,12 +3,14 @@
  * functions of the other files wrapped (TEST_WRAP_test_ipynb_bar): its
  * parts and their order, Undo hidden and kept in t->undo_button, each
  * button calling what it should (the tagbar shown and hidden), the menu's
- * items (Clear Outputs only when there are outputs, Edit as JSON saving
- * first, asking for a file when there is none). Needs a display: skipped
- * without one. */
+ * items (Clear Outputs only when there are outputs, the notebook marked
+ * changed; Edit as JSON saving first, nothing opened without a file).
+ * Needs a display: skipped without one. */
 #include "display_test.h"
 #include "ipynb_test_tab.h"
 #include "editor/editor.h"
+
+#include <glib/gstdio.h>
 
 GtkWidget* __wrap_ipynb_run_bar(IpynbTab* t, GtkWidget* bar) {
     (void)t;
@@ -27,27 +29,9 @@ void __wrap_ipynb_select_undo_delete(IpynbTab* t) {
     ipynb_test_log("undo");
 }
 
-void __wrap_ipynb_tab_mark_changed(IpynbTab* t) {
-    (void)t;
-    ipynb_test_log("changed");
-}
-
 void __wrap_ipynb_tab_rebuild_cells(IpynbTab* t) {
     (void)t;
     ipynb_test_log("rebuild");
-}
-
-static gboolean save_as_answer;
-
-gboolean __wrap_ipynb_save_as(IpynbTab* t) {
-    ipynb_test_log("save_as");
-    if (save_as_answer) t->path = g_strdup("/tmp/Saved.ipynb");
-    return save_as_answer;
-}
-
-void __wrap_ipynb_tab_save_now(IpynbTab* t) {
-    (void)t;
-    ipynb_test_log("save_now");
 }
 
 void __wrap_editor_open_text_file(AppData* app, const gchar* name, const gchar* full) {
@@ -156,24 +140,39 @@ static void test_menu(void) {
     gtk_menu_button_popup(GTK_MENU_BUTTON(more));
     ipynb_test_spin(50);
     g_assert_true(gtk_widget_get_visible(GTK_WIDGET(popover)));
-    /* Outputs cleared once: the menu closes first */
+    /* Outputs cleared once (marked changed, saved later): the menu closes first */
     click(GTK_WIDGET(popover), "Clear the Outputs of Every Cell");
-    assert_calls("changed rebuild");
+    assert_calls("rebuild");
     g_assert_false(gtk_widget_get_visible(GTK_WIDGET(popover)));
     GPtrArray* outputs = ipynb_doc_cell_outputs(t->doc, 1, 0);
     g_assert_cmpuint(outputs->len, ==, 0);
     g_ptr_array_unref(outputs);
+    g_assert_true(t->dirty);
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(t->status)), ==, "Modified");
+    g_assert_cmpuint(t->save_source, !=, 0);
     click(GTK_WIDGET(popover), "Clear the Outputs of Every Cell");
     assert_calls("");
-    /* Edit as JSON: no file yet, Save As cancelled: nothing more */
-    save_as_answer = FALSE;
+    /* Edit as JSON: no file yet, Save As refused (the tab closing): nothing more */
+    t->closed = TRUE;
     click(GTK_WIDGET(popover), "Open the File as Text in an Editor Tab");
-    assert_calls("save_as");
-    save_as_answer = TRUE;
+    assert_calls("");
+    t->closed = FALSE;
+    /* With a file: saved first, then opened */
+    gchar* dir = g_dir_make_tmp("test_ipynb_bar-XXXXXX", NULL);
+    t->path = g_build_filename(dir, "Saved.ipynb", NULL);
+    gchar* want = g_strdup_printf("open(Test.ipynb,%s)", t->path);
     click(GTK_WIDGET(popover), "Open the File as Text in an Editor Tab");
-    assert_calls("save_as save_now open(Test.ipynb,/tmp/Saved.ipynb)");
+    assert_calls(want);
+    g_assert_false(t->dirty);
+    g_assert_cmpuint(t->save_source, ==, 0);
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(t->status)), ==, "Saved");
+    g_assert_true(g_file_test(t->path, G_FILE_TEST_IS_REGULAR));
     click(GTK_WIDGET(popover), "Open the File as Text in an Editor Tab");
-    assert_calls("save_now open(Test.ipynb,/tmp/Saved.ipynb)");
+    assert_calls(want);
+    g_free(want);
+    g_unlink(t->path);
+    g_rmdir(dir);
+    g_free(dir);
     /* The items: flat, their text on the left */
     GtkWidget* item = find_tip(GTK_WIDGET(popover), "Clear the Outputs of Every Cell");
     g_assert_true(gtk_widget_has_css_class(item, "flat"));

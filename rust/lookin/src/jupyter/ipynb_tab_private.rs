@@ -131,6 +131,8 @@ pub unsafe fn set_data(object: *mut c_void, key: &CStr, data: *mut c_void) {
     gobject::g_object_set_data(object.cast(), key.as_ptr(), data);
 }
 
+pub use crate::jupyter::ipynb_save::{ipynb_save_as, ipynb_tab_mark_changed, ipynb_tab_save_now};
+
 // The files of the tab still in C
 extern "C" {
     // ipynb_tab.c
@@ -146,11 +148,6 @@ extern "C" {
     pub fn ipynb_tab_render_cell(t: *mut IpynbTab, index: c_uint);
     pub fn ipynb_tab_rebuild_cells(t: *mut IpynbTab);
     pub fn ipynb_tab_queue_rebuild(t: *mut IpynbTab, focus: c_uint);
-
-    // ipynb_save.c
-    pub fn ipynb_tab_mark_changed(t: *mut IpynbTab);
-    pub fn ipynb_tab_save_now(t: *mut IpynbTab);
-    pub fn ipynb_save_as(t: *mut IpynbTab) -> Gboolean;
 
     // ipynb_run.c
     pub fn ipynb_run_bar(t: *mut IpynbTab, bar: *mut GtkWidget) -> *mut GtkWidget;

@@ -353,6 +353,8 @@ pub mod remote_path {
     extern "C" {
         pub fn remote_path_active(app: *mut AppData, target: *mut SshTarget, machine: *mut *mut c_char) -> Gboolean;
         pub fn remote_path_display_name(app: *mut AppData, path: *const c_char) -> *mut c_char;
+        pub fn remote_path_display(app: *mut AppData, path: *const c_char) -> *mut c_char;
+        pub fn remote_path_parse(app: *mut AppData, text: *const c_char, out_local: *mut *mut c_char) -> Gboolean;
     }
 }
 
@@ -392,6 +394,7 @@ pub mod editor {
         pub fn editor_page_show_context_menu(app: *mut AppData, child: *mut GtkWidget, target_widget: *mut GtkWidget,
                                              on_close: Option<EditorPageCloseFunc>, data: *mut c_void);
         pub fn editor_open_text_file(app: *mut AppData, name: *const c_char, full: *const c_char);
+        pub fn editor_page_set_file(page: *mut gtk4::ffi::GtkWidget, path: *const c_char);
     }
 }
 

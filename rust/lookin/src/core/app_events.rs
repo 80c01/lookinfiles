@@ -18,6 +18,8 @@ pub const APP_EVENT_STATUS_CHANGED: c_int = 1;
 pub const APP_EVENT_LAYOUT_CHANGED: c_int = 3;
 /// APP_EVENT_LAYOUT_REBUILT
 pub const APP_EVENT_LAYOUT_REBUILT: c_int = 4;
+/// APP_EVENT_FILES_CHANGED
+pub const APP_EVENT_FILES_CHANGED: c_int = 5;
 /// A panel asks for the focus to go to the next / previous panel
 pub const APP_EVENT_FOCUS_NEXT_PANEL: c_int = 8;
 pub const APP_EVENT_FOCUS_PREV_PANEL: c_int = 9;
