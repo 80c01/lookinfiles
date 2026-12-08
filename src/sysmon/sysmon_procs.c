@@ -370,6 +370,15 @@ static gboolean in_order(GListModel* sorted, GtkSorter* sorter, guint pos, gpoin
     return ok;
 }
 
+/* Replace item at pos of the store by itself: the models above place it
+ * again (a reference held meanwhile: the splice drops the store's before it
+ * adds, and a row hidden by the filter or off screen has no other) */
+static void replace_itself(GListStore* store, gpointer item, guint pos) {
+    g_object_ref(item);
+    g_list_store_splice(store, pos, 1, &item, 1);
+    g_object_unref(item);
+}
+
 /* Move the changed rows whose place changed, and only them: each one is
  * replaced by itself in the store, which the sorted list inserts at its new
  * place (a resort of the whole list would rebuild every row widget, the
@@ -394,7 +403,7 @@ static void reorder(Procs* ps, GPtrArray* updated) {
         for (guint i = 0; i < moving->len; i++) {
             gpointer item = g_ptr_array_index(moving, i);
             guint pos;
-            if (g_list_store_find(ps->store, item, &pos)) g_list_store_splice(ps->store, pos, 1, &item, 1);
+            if (g_list_store_find(ps->store, item, &pos)) replace_itself(ps->store, item, pos);
         }
         if (moving->len == 0) break;
     }
@@ -469,7 +478,7 @@ void sysmon_procs_update(GtkWidget* procs, GPtrArray* list) {
         for (guint i = 0; i < refilter->len; i++) {
             gpointer item = g_ptr_array_index(refilter, i);
             guint pos;
-            if (g_list_store_find(ps->store, item, &pos)) g_list_store_splice(ps->store, pos, 1, &item, 1);
+            if (g_list_store_find(ps->store, item, &pos)) replace_itself(ps->store, item, pos);
         }
     }
     g_ptr_array_unref(refilter);
