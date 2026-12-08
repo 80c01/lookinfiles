@@ -341,3 +341,15 @@ pub mod preview_state {
         pub fn preview_state_raw(app: *const AppData) -> Gboolean;
     }
 }
+
+/// src/sysmon/sysmon_tab.h (C)
+pub mod sysmon_tab {
+    use crate::core::app_types::AppData;
+    use crate::glib::Gboolean;
+
+    extern "C" {
+        pub fn sysmon_tab_show(app: *mut AppData);
+        pub fn sysmon_tab_is_open(app: *mut AppData) -> Gboolean;
+        pub fn sysmon_tab_close_shown(app: *mut AppData) -> Gboolean;
+    }
+}
