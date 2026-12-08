@@ -335,6 +335,7 @@ pub mod tasks {
     pub mod task_parse;
     pub mod task_picker;
     pub mod task_remote;
+    pub mod task_run;
 }
 
 pub mod terminal {

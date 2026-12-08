@@ -20,9 +20,9 @@ type SshProcess = c_void;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TaskRemoteFuncs {
-    ready: Option<unsafe extern "C" fn(*mut c_void, *const c_char)>,
-    output: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize)>,
-    done: Option<unsafe extern "C" fn(*mut c_void, c_int, *const c_char)>,
+    pub ready: Option<unsafe extern "C" fn(*mut c_void, *const c_char)>,
+    pub output: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize)>,
+    pub done: Option<unsafe extern "C" fn(*mut c_void, c_int, *const c_char)>,
 }
 
 extern "C" {
