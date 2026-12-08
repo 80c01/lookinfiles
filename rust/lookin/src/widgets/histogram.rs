@@ -43,10 +43,10 @@ extern "C" {
 /// HistogramBin of histogram.h
 #[repr(C)]
 pub struct HistogramBin {
-    label: *const c_char,
-    tip: *const c_char,
-    count: u64,
-    size: u64,
+    pub label: *const c_char,
+    pub tip: *const c_char,
+    pub count: u64,
+    pub size: u64,
 }
 
 struct Bin {

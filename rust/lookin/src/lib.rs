@@ -110,6 +110,10 @@ pub mod games {
     pub mod game_fighter;
 }
 
+pub mod diskuse {
+    pub mod disk_usage_charts;
+}
+
 pub mod sysmon {
     pub mod sysmon_indicator;
     pub mod sysmon_procs;
