@@ -1,4 +1,9 @@
-/* The Configuration section of the Debug tab (see debug_config_view.h) */
+/* The C of src/debug/debug_config_view.c before its port to Rust (b8a9fb1b,
+ * the port's parent), with one C bug cut off as the port does: the Python
+ * scripts suggested were sorted with g_strcmp0() on the array's slots
+ * (the bytes of the pointers, an order of the heap), now by their names
+ * (compare_names()). Nothing else changed. For
+ * tools/rust_diff/diff_debug_config_view.c (docs/rust-port-status.md). */
 #include "debug/debug_config_view.h"
 #include "code/code_index.h"
 #include "core/app_events.h"
@@ -178,6 +183,10 @@ static gchar* shown_path(const gchar* root, const gchar* path) {
     return folder_complete_tilde(path, g_get_home_dir());
 }
 
+static gint compare_names(gconstpointer a, gconstpointer b) {
+    return g_strcmp0(*(const gchar* const*)a, *(const gchar* const*)b);
+}
+
 /* The scripts of the project's folder (not recursive), for a Python program */
 static GPtrArray* python_scripts(const gchar* root) {
     GPtrArray* out = g_ptr_array_new_with_free_func(g_free);
@@ -187,7 +196,7 @@ static GPtrArray* python_scripts(const gchar* root) {
         if (name[0] != '.' && g_str_has_suffix(name, ".py")) g_ptr_array_add(out, g_strdup(name));
     }
     if (d != NULL) g_dir_close(d);
-    g_ptr_array_sort(out, (GCompareFunc)g_strcmp0);
+    g_ptr_array_sort(out, compare_names);
     return out;
 }
 

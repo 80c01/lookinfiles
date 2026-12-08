@@ -30,14 +30,14 @@ pub type DebugFindFunc = Option<unsafe extern "C" fn(program: *const c_char) -> 
 /// DebugLaunch
 #[repr(C)]
 pub struct DebugLaunch {
-    program: *const c_char,
-    module: *const c_char,
-    args: *const *const c_char,
-    cwd: *const c_char,
-    env: *const *const c_char,
-    python: *const c_char,
-    stop_on_entry: Gboolean,
-    all_code: Gboolean,
+    pub(crate) program: *const c_char,
+    pub(crate) module: *const c_char,
+    pub(crate) args: *const *const c_char,
+    pub(crate) cwd: *const c_char,
+    pub(crate) env: *const *const c_char,
+    pub(crate) python: *const c_char,
+    pub(crate) stop_on_entry: Gboolean,
+    pub(crate) all_code: Gboolean,
 }
 
 extern "C" {

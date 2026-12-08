@@ -13,69 +13,69 @@ const MSG_REQUEST: c_int = 2;
 /// DapMessage
 #[repr(C)]
 pub struct DapMessage {
-    text: *mut c_char,
-    root: *mut JsonValue,
+    pub(crate) text: *mut c_char,
+    pub(crate) root: *mut JsonValue,
     pub(crate) kind: c_int,
     pub(crate) seq: i64,
     pub(crate) request_seq: i64,
-    success: Gboolean,
+    pub(crate) success: Gboolean,
     pub(crate) command: *mut c_char,
-    event: *mut c_char,
-    message: *mut c_char,
-    body: *const JsonValue,
-    arguments: *const JsonValue,
+    pub(crate) event: *mut c_char,
+    pub(crate) message: *mut c_char,
+    pub(crate) body: *const JsonValue,
+    pub(crate) arguments: *const JsonValue,
 }
 
 /// DapCapabilities
 #[repr(C)]
 pub struct DapCapabilities {
-    configuration_done: Gboolean,
-    conditional_breakpoints: Gboolean,
-    terminate: Gboolean,
-    evaluate_for_hovers: Gboolean,
+    pub(crate) configuration_done: Gboolean,
+    pub(crate) conditional_breakpoints: Gboolean,
+    pub(crate) terminate: Gboolean,
+    pub(crate) evaluate_for_hovers: Gboolean,
 }
 
 /// DapThread
 #[repr(C)]
 pub struct DapThread {
-    id: i64,
-    name: *mut c_char,
+    pub(crate) id: i64,
+    pub(crate) name: *mut c_char,
 }
 
 /// DapFrame
 #[repr(C)]
 pub struct DapFrame {
-    id: i64,
-    name: *mut c_char,
-    path: *mut c_char,
-    line: c_int,
-    column: c_int,
+    pub(crate) id: i64,
+    pub(crate) name: *mut c_char,
+    pub(crate) path: *mut c_char,
+    pub(crate) line: c_int,
+    pub(crate) column: c_int,
 }
 
 /// DapScope
 #[repr(C)]
 pub struct DapScope {
-    name: *mut c_char,
-    reference: i64,
-    expensive: Gboolean,
+    pub(crate) name: *mut c_char,
+    pub(crate) reference: i64,
+    pub(crate) expensive: Gboolean,
 }
 
 /// DapVariable
 #[repr(C)]
 pub struct DapVariable {
-    name: *mut c_char,
-    value: *mut c_char,
-    kind: *mut c_char,
-    reference: i64,
+    pub(crate) name: *mut c_char,
+    pub(crate) value: *mut c_char,
+    pub(crate) kind: *mut c_char,
+    pub(crate) reference: i64,
 }
 
 /// DapStopped
 #[repr(C)]
 pub struct DapStopped {
-    reason: *mut c_char,
-    text: *mut c_char,
-    thread_id: i64,
-    all_threads: Gboolean,
+    pub(crate) reason: *mut c_char,
+    pub(crate) text: *mut c_char,
+    pub(crate) thread_id: i64,
+    pub(crate) all_threads: Gboolean,
 }
 
 extern "C" {

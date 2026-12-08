@@ -339,6 +339,7 @@ pub mod preview_state {
     extern "C" {
         pub fn preview_state_kind(app: *const AppData) -> c_int;
         pub fn preview_state_raw(app: *const AppData) -> Gboolean;
+        pub fn preview_state_path(app: *const AppData) -> *const std::ffi::c_char;
     }
 }
 
@@ -368,7 +369,11 @@ pub mod git_tab {
 /// src/editor/editor.h, src/editor/editor_modes.h (C)
 pub mod editor {
     use crate::core::app_types::{AppData, EditorMode, EditorTab};
-    use std::ffi::c_char;
+    use crate::glib::Gboolean;
+    use gtk4::ffi::GtkWidget;
+    use std::ffi::{c_char, c_int, c_void};
+
+    pub type EditorPageCloseFunc = unsafe extern "C" fn(child: *mut GtkWidget, data: *mut c_void);
 
     extern "C" {
         pub fn editor_open_buffer(app: *mut AppData, name: *const c_char, mode: EditorMode) -> *mut EditorTab;
@@ -377,6 +382,15 @@ pub mod editor {
         pub fn editor_mode_message(tab: *mut EditorTab, msg: *const c_char);
         pub fn editor_open_file(app: *mut AppData, name: *const c_char, full: *const c_char);
         pub fn editor_current_tab(app: *mut AppData) -> *mut crate::core::app_types::EditorTab;
+        pub fn editor_open_at(app: *mut AppData, path: *const c_char, line: c_int, index: c_int) -> *mut EditorTab;
+        pub fn editor_tab_label_update(tab: *mut EditorTab);
+        pub fn editor_apply_language(buffer: *mut gtk4::ffi::GtkTextBuffer, name: *const c_char);
+        pub fn editor_save_current(app: *mut AppData) -> Gboolean;
+        pub fn editor_remove_page(app: *mut AppData, child: *mut GtkWidget);
+        pub fn editor_page_set_movable(page: *mut GtkWidget);
+        pub fn editor_page_set_layout_key(page: *mut GtkWidget, key: *const c_char);
+        pub fn editor_page_show_context_menu(app: *mut AppData, child: *mut GtkWidget, target_widget: *mut GtkWidget,
+                                             on_close: Option<EditorPageCloseFunc>, data: *mut c_void);
     }
 }
 
@@ -497,11 +511,19 @@ pub mod file_list {
 /// src/explorer/tree_nav.h (C)
 pub mod tree_nav {
     use crate::core::app_types::AppData;
+    use crate::explorer::explorer_row::ExplorerRow;
     use crate::glib::Gboolean;
     use std::ffi::c_int;
 
     extern "C" {
         pub fn explorer_set_view(app: *mut AppData, view: c_int) -> Gboolean;
+        pub fn tree_nav_selected(app: *mut AppData) -> *mut ExplorerRow;
+        pub fn select_row(app: *mut AppData, row: *mut ExplorerRow);
+        pub fn reveal_row(app: *mut AppData, row: *mut ExplorerRow) -> Gboolean;
+        pub fn reveal_row_quietly(app: *mut AppData, row: *mut ExplorerRow) -> Gboolean;
+        pub fn select_first_row(app: *mut AppData);
+        pub fn tree_nav_block_selection_handler(app: *mut AppData);
+        pub fn tree_nav_unblock_selection_handler(app: *mut AppData);
     }
 }
 
@@ -537,24 +559,6 @@ pub mod disk_usage_tab {
     }
 }
 
-/// What task_page calls in C: src/editor/editor.h
-pub mod task_page {
-    use crate::core::app_types::AppData;
-    use gtk4::ffi::GtkWidget;
-    use std::ffi::{c_char, c_int, c_void};
-
-    /// EditorPageCloseFunc
-    pub type EditorPageCloseFunc = Option<unsafe extern "C" fn(child: *mut GtkWidget, data: *mut c_void)>;
-
-    extern "C" {
-        pub fn editor_open_at(app: *mut AppData, path: *const c_char, line: c_int, index: c_int) -> *mut c_void;
-        pub fn editor_remove_page(app: *mut AppData, child: *mut GtkWidget);
-        pub fn editor_page_set_movable(page: *mut GtkWidget);
-        pub fn editor_page_set_layout_key(page: *mut GtkWidget, key: *const c_char);
-        pub fn editor_page_show_context_menu(app: *mut AppData, child: *mut GtkWidget, target_widget: *mut GtkWidget,
-                                             on_close: EditorPageCloseFunc, data: *mut c_void);
-    }
-}
 
 /// What task_run calls in C: src/code/code_diag.h, src/editor/editor.h,
 /// src/editor/editor_modes.h, src/editor/editor_watch.h, src/latex/latex_build.h
@@ -562,7 +566,7 @@ pub mod task_run {
     use crate::code::lsp_protocol::LspDiagnostic;
     use crate::core::app_types::{AppData, EditorTab};
     use gtk4::glib::ffi::{GError, GPtrArray};
-    use std::ffi::{c_char, c_int};
+    use std::ffi::{c_char, c_int, c_void};
 
     /// CodeDiagEntry
     #[repr(C)]
@@ -574,6 +578,11 @@ pub mod task_run {
     /// EditorWatchSaveAction
     pub const EDITOR_WATCH_SAVE_OK: c_int = 0;
 
+    pub const TASK_RUN_NO_TASK: c_int = 0;
+    pub const TASK_RUN_OK: c_int = 1;
+    pub const TASK_RUN_FAILED: c_int = 2;
+    pub type TaskRunDoneFunc = unsafe extern "C" fn(app: *mut AppData, result: c_int, data: *mut c_void);
+
     extern "C" {
         pub fn code_diag_entry_free(entry: *mut CodeDiagEntry);
         pub fn code_diag_set_task(app: *mut AppData, entries: *const GPtrArray);
@@ -581,5 +590,48 @@ pub mod task_run {
         pub fn editor_tab_write(tab: *mut EditorTab, path: *const c_char, error: *mut *mut GError) -> c_int;
         pub fn editor_tab_label_update(tab: *mut EditorTab);
         pub fn latex_build_show_built(app: *mut AppData, pdf: *const c_char);
+        pub fn task_run_build_then(app: *mut AppData, done: Option<TaskRunDoneFunc>, data: *mut c_void);
+    }
+}
+
+/// src/explorer/explorer_tree.h (C)
+pub mod explorer_tree {
+    use crate::explorer::explorer_row::ExplorerRow;
+    use crate::glib::Gboolean;
+    use std::ffi::{c_double, c_void};
+
+    extern "C" {
+        pub fn explorer_tree_get_root(tree: *mut c_void) -> *mut ExplorerRow;
+        pub fn explorer_tree_clear(tree: *mut c_void);
+        pub fn explorer_tree_set_expanded(tree: *mut c_void, row: *mut ExplorerRow, expanded: Gboolean);
+        pub fn explorer_tree_toggle_expanded(tree: *mut c_void, row: *mut ExplorerRow);
+        pub fn explorer_tree_row_at(tree: *mut c_void, x: c_double, y: c_double) -> *mut ExplorerRow;
+        pub fn explorer_tree_unselect_all(tree: *mut c_void);
+    }
+}
+
+/// src/canvas/canvas_view.h (C)
+pub mod canvas_view {
+    use crate::core::app_types::AppData;
+    use crate::glib::Gboolean;
+    use gtk4::ffi::GtkWidget;
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn canvas_view_open(app: *mut AppData, dir: *const c_char, title: *const c_char) -> *mut GtkWidget;
+        pub fn canvas_view_save(app: *mut AppData);
+        pub fn canvas_view_close_path(app: *mut AppData, path: *const c_char) -> Gboolean;
+        pub fn canvas_view_path_moved(app: *mut AppData, old_path: *const c_char, new_path: *const c_char,
+                                      title: *const c_char);
+    }
+}
+
+/// src/preview/viewer.h (C)
+pub mod viewer {
+    use crate::core::app_types::AppData;
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn load_file_content(app: *mut AppData, name: *const c_char, full: *const c_char);
     }
 }

@@ -271,6 +271,7 @@ pub mod debug {
     pub mod dap_client;
     pub mod dap_protocol;
     pub mod debug_config;
+    pub mod debug_config_view;
     pub mod debug_launch;
 }
 
