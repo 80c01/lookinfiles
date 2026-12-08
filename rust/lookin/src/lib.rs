@@ -327,7 +327,9 @@ pub mod widgets {
     pub mod path_suggest;
     pub mod frame_watch;
     pub mod icon_picker;
+    pub mod minimap;
     pub mod minimap_geometry;
+    pub mod minimap_render;
     pub mod outline_keys;
     pub mod outline_pane;
     pub mod pane_geometry;

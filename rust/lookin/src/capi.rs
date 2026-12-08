@@ -329,3 +329,15 @@ pub mod office_readers {
         pub fn slide_deck_preview(deck: *const SlideDeck, title: *const c_char, subtitle: *const c_char, max_drawn: c_uint, zoom: c_double) -> *mut PreviewDoc;
     }
 }
+
+/// src/preview/preview_state.h
+pub mod preview_state {
+    use crate::core::app_types::AppData;
+    use crate::glib::Gboolean;
+    use std::ffi::c_int;
+
+    extern "C" {
+        pub fn preview_state_kind(app: *const AppData) -> c_int;
+        pub fn preview_state_raw(app: *const AppData) -> Gboolean;
+    }
+}
