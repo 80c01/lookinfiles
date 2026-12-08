@@ -351,6 +351,7 @@ pub mod remote_path {
 
     extern "C" {
         pub fn remote_path_active(app: *mut AppData, target: *mut SshTarget, machine: *mut *mut c_char) -> Gboolean;
+        pub fn remote_path_display_name(app: *mut AppData, path: *const c_char) -> *mut c_char;
     }
 }
 
@@ -374,6 +375,7 @@ pub mod editor {
         pub fn editor_set_tab_mode(app: *mut AppData, tab: *mut EditorTab, mode: EditorMode);
         pub fn editor_modes_update_status(tab: *mut EditorTab);
         pub fn editor_mode_message(tab: *mut EditorTab, msg: *const c_char);
+        pub fn editor_open_file(app: *mut AppData, name: *const c_char, full: *const c_char);
     }
 }
 
@@ -467,3 +469,38 @@ pub mod explorer {
         pub fn tree_nav_unblock_selection_handler(app: *mut AppData);
     }
 }
+
+/// src/explorer/nav_history.h (C)
+pub mod nav_history {
+    use crate::core::app_types::AppData;
+    use crate::workspace::session_store::RecentList;
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn nav_history_recent(app: *mut AppData) -> *const RecentList;
+        pub fn nav_history_file_opened(app: *mut AppData, path: *const c_char);
+    }
+}
+
+/// src/explorer/file_list.h (C)
+pub mod file_list {
+    use crate::core::app_types::AppData;
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn reveal_path_in_tree(app: *mut AppData, path: *const c_char);
+        pub fn reload_directory(app: *mut AppData, new_dir: *const c_char);
+    }
+}
+
+/// src/explorer/tree_nav.h (C)
+pub mod tree_nav {
+    use crate::core::app_types::AppData;
+    use crate::glib::Gboolean;
+    use std::ffi::c_int;
+
+    extern "C" {
+        pub fn explorer_set_view(app: *mut AppData, view: c_int) -> Gboolean;
+    }
+}
+
