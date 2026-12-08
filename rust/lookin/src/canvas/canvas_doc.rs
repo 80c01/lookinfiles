@@ -8,7 +8,7 @@ use std::ptr::{null, null_mut};
 
 #[path = "canvas_doc_export.rs"]
 mod export;
-pub(crate) use export::canvas_doc_to_markdown;
+pub(crate) use export::{canvas_doc_export_markdown, canvas_doc_to_markdown};
 
 const DEFAULT_TEXT_WIDTH: c_int = 300;
 const PAGE_FILE: &CStr = c"page.xml"; // CANVAS_PAGE_FILE
