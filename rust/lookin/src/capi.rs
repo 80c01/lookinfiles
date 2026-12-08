@@ -522,3 +522,17 @@ pub mod code_refs {
         pub fn code_refs_attach_search(app: *mut AppData, page: *mut GtkWidget);
     }
 }
+
+/// What disk_usage_tab calls in C: src/core/remote_path.h, src/git/git_tab.h,
+/// src/explorer/file_list.h
+pub mod disk_usage_tab {
+    use crate::core::app_types::AppData;
+    use gtk4::ffi::GtkWidget;
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn remote_path_display(app: *mut AppData, path: *const c_char) -> *mut c_char;
+        pub fn git_tab_page(app: *mut AppData) -> *mut GtkWidget;
+        pub fn reveal_path_in_tree(app: *mut AppData, path: *const c_char);
+    }
+}

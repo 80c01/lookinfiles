@@ -118,6 +118,7 @@ pub mod diskuse {
     pub mod disk_usage_list;
     pub mod disk_usage_map;
     pub mod disk_usage_stats;
+    pub mod disk_usage_tab;
     pub mod disk_usage_views;
     pub mod disk_usage_wheel;
 }
