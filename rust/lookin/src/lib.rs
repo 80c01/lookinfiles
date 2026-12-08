@@ -171,6 +171,7 @@ pub mod mail {
 
 pub mod media {
     pub mod exif;
+    pub mod animation;
     pub mod gif_decoder;
     pub mod image_utils;
     pub mod media_tags;
