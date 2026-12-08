@@ -429,3 +429,21 @@ pub mod bookmarks {
                                 ok_label: *const c_char, cancel_label: *const c_char) -> Gboolean;
     }
 }
+
+/// src/media/media_player.h (C)
+pub mod media_player {
+    use gtk4::ffi::GtkMediaStream;
+    use std::ffi::{c_char, c_int, c_void};
+
+    /// MediaTrackKind
+    pub const MEDIA_TRACK_AUDIO: c_int = 0;
+    pub const MEDIA_TRACK_SUBTITLE: c_int = 1;
+
+    extern "C" {
+        pub fn media_player_track_labels(stream: *mut GtkMediaStream, kind: c_int) -> *mut *mut c_char;
+        pub fn media_player_get_track(stream: *mut GtkMediaStream, kind: c_int) -> c_int;
+        pub fn media_player_set_track(stream: *mut GtkMediaStream, kind: c_int, index: c_int);
+        pub fn media_player_connect_tracks_changed(stream: *mut GtkMediaStream, callback: Option<unsafe extern "C" fn()>,
+                                                   object: *mut c_void);
+    }
+}

@@ -189,6 +189,7 @@ pub mod media {
     pub mod inline_animation;
     pub mod media_tags;
     pub mod media_tracks;
+    pub mod track_menu;
     pub mod webp_decoder;
 }
 
