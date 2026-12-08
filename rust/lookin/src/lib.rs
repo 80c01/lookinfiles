@@ -254,6 +254,7 @@ pub mod search {
     pub mod deep_search_bookmark;
     pub mod deep_search_charts;
     pub mod deep_search_date;
+    pub mod deep_search_list;
     pub mod deep_search_preview;
     pub mod deep_search_remote;
     pub mod deep_search_request;
