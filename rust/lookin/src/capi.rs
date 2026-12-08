@@ -342,14 +342,24 @@ pub mod preview_state {
     }
 }
 
-/// src/sysmon/sysmon_tab.h (C)
-pub mod sysmon_tab {
+/// src/core/remote_path.h (C)
+pub mod remote_path {
     use crate::core::app_types::AppData;
+    use crate::core::ssh_session::SshTarget;
     use crate::glib::Gboolean;
+    use std::ffi::c_char;
 
     extern "C" {
-        pub fn sysmon_tab_show(app: *mut AppData);
-        pub fn sysmon_tab_is_open(app: *mut AppData) -> Gboolean;
-        pub fn sysmon_tab_close_shown(app: *mut AppData) -> Gboolean;
+        pub fn remote_path_active(app: *mut AppData, target: *mut SshTarget, machine: *mut *mut c_char) -> Gboolean;
+    }
+}
+
+/// src/git/git_tab.h (C)
+pub mod git_tab {
+    use crate::core::app_types::AppData;
+    use gtk4::ffi::GtkWidget;
+
+    extern "C" {
+        pub fn git_tab_page(app: *mut AppData) -> *mut GtkWidget;
     }
 }

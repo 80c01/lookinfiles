@@ -10,10 +10,14 @@ use std::ptr::null_mut;
 
 /// APP_EVENT_COUNT (tests/test_app_events.c checks it against the C enum)
 pub const APP_EVENT_COUNT: usize = 23;
+/// APP_EVENT_CHROME_CHANGED
+pub const APP_EVENT_CHROME_CHANGED: c_int = 0;
 /// APP_EVENT_STATUS_CHANGED
 pub const APP_EVENT_STATUS_CHANGED: c_int = 1;
 /// APP_EVENT_LAYOUT_CHANGED
 pub const APP_EVENT_LAYOUT_CHANGED: c_int = 3;
+/// APP_EVENT_LAYOUT_REBUILT
+pub const APP_EVENT_LAYOUT_REBUILT: c_int = 4;
 /// A panel asks for the focus to go to the next / previous panel
 pub const APP_EVENT_FOCUS_NEXT_PANEL: c_int = 8;
 pub const APP_EVENT_FOCUS_PREV_PANEL: c_int = 9;

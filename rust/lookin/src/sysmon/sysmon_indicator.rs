@@ -8,7 +8,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::sysmon_tab::{sysmon_tab_close_shown, sysmon_tab_is_open, sysmon_tab_show};
+use crate::sysmon::sysmon_tab::{sysmon_tab_close_shown, sysmon_tab_is_open, sysmon_tab_show};
 use crate::core::app_types::AppData;
 use crate::core::sysstat::{sysstat_cpu_percent, sysstat_mem_used, SysCpuTimes, SysMemInfo};
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_cpu, sysstat_host_load, sysstat_host_mem};
