@@ -536,3 +536,22 @@ pub mod disk_usage_tab {
         pub fn reveal_path_in_tree(app: *mut AppData, path: *const c_char);
     }
 }
+
+/// What task_page calls in C: src/editor/editor.h
+pub mod task_page {
+    use crate::core::app_types::AppData;
+    use gtk4::ffi::GtkWidget;
+    use std::ffi::{c_char, c_int, c_void};
+
+    /// EditorPageCloseFunc
+    pub type EditorPageCloseFunc = Option<unsafe extern "C" fn(child: *mut GtkWidget, data: *mut c_void)>;
+
+    extern "C" {
+        pub fn editor_open_at(app: *mut AppData, path: *const c_char, line: c_int, index: c_int) -> *mut c_void;
+        pub fn editor_remove_page(app: *mut AppData, child: *mut GtkWidget);
+        pub fn editor_page_set_movable(page: *mut GtkWidget);
+        pub fn editor_page_set_layout_key(page: *mut GtkWidget, key: *const c_char);
+        pub fn editor_page_show_context_menu(app: *mut AppData, child: *mut GtkWidget, target_widget: *mut GtkWidget,
+                                             on_close: EditorPageCloseFunc, data: *mut c_void);
+    }
+}

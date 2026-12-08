@@ -7,19 +7,19 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::null_mut;
 
 // TaskMsgKind
-const MSG_ERROR: c_int = 0;
-const MSG_WARNING: c_int = 1;
-const MSG_NOTE: c_int = 2;
+pub const MSG_ERROR: c_int = 0;
+pub const MSG_WARNING: c_int = 1;
+pub const MSG_NOTE: c_int = 2;
 
 /// TaskMessage
 #[repr(C)]
 pub struct TaskMessage {
-    kind: c_int,
-    file: *mut c_char,
-    line: c_int,
-    column: c_int,
-    text: *mut c_char,
-    output_line: u32,
+    pub kind: c_int,
+    pub file: *mut c_char,
+    pub line: c_int,
+    pub column: c_int,
+    pub text: *mut c_char,
+    pub output_line: u32,
 }
 
 extern "C" {
