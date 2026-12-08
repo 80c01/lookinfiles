@@ -447,3 +447,23 @@ pub mod media_player {
                                                    object: *mut c_void);
     }
 }
+
+/// src/explorer/explorer_tree.h, src/explorer/tree_nav.h (C)
+pub mod explorer {
+    use crate::core::app_types::AppData;
+    use crate::explorer::explorer_row::ExplorerRow;
+    use crate::glib::Gboolean;
+    use std::ffi::{c_int, c_void};
+
+    extern "C" {
+        pub fn explorer_tree_get_root(tree: *mut c_void) -> *mut ExplorerRow;
+        pub fn explorer_tree_clear(tree: *mut c_void);
+        pub fn explorer_tree_toggle_expanded(tree: *mut c_void, row: *mut ExplorerRow);
+        pub fn tree_nav_selected(app: *mut AppData) -> *mut ExplorerRow;
+        pub fn reveal_row(app: *mut AppData, row: *mut ExplorerRow) -> Gboolean;
+        pub fn select_first_row(app: *mut AppData);
+        pub fn explorer_set_view(app: *mut AppData, view: c_int) -> Gboolean;
+        pub fn tree_nav_block_selection_handler(app: *mut AppData);
+        pub fn tree_nav_unblock_selection_handler(app: *mut AppData);
+    }
+}

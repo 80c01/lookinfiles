@@ -110,6 +110,7 @@ pub mod games {
     pub mod game_fighter;
     pub mod game_chess;
     pub mod game_cards;
+    pub mod games;
 }
 
 pub mod diskuse {
