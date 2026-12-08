@@ -189,6 +189,7 @@ pub mod media {
     pub mod exif;
     pub mod animation;
     pub mod gif_decoder;
+    pub mod image_decode;
     pub mod image_utils;
     pub mod inline_animation;
     pub mod media_tags;

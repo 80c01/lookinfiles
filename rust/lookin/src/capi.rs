@@ -634,3 +634,15 @@ pub mod viewer {
         pub fn load_file_content(app: *mut AppData, name: *const c_char, full: *const c_char);
     }
 }
+
+/// src/media/jpeg_decode.h (C)
+pub mod jpeg_decode {
+    use gtk4::gdk_pixbuf::ffi::GdkPixbuf;
+    use gtk4::gio::ffi::GCancellable;
+    use std::ffi::{c_char, c_int};
+
+    extern "C" {
+        pub fn jpeg_decode_file(path: *const c_char, width: c_int, height: c_int, cancellable: *mut GCancellable)
+                                -> *mut GdkPixbuf;
+    }
+}

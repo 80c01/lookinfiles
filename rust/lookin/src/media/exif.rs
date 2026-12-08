@@ -18,7 +18,7 @@ pub struct ExifInfo {
     artist: *mut c_char,
     copyright: *mut c_char,
     date_taken: *mut c_char,
-    orientation: c_int,
+    pub orientation: c_int,
     exposure_time: f64,
     f_number: f64,
     focal_length: f64,
