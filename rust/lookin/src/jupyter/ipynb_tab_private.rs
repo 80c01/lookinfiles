@@ -132,6 +132,10 @@ pub unsafe fn set_data(object: *mut c_void, key: &CStr, data: *mut c_void) {
 }
 
 pub use crate::jupyter::ipynb_save::{ipynb_save_as, ipynb_tab_mark_changed, ipynb_tab_save_now};
+pub use crate::jupyter::ipynb_select::{
+    ipynb_select_clear, ipynb_select_copy, ipynb_select_count_at, ipynb_select_cut, ipynb_select_delete,
+    ipynb_select_merge, ipynb_select_move, ipynb_select_paste, ipynb_select_undo_delete,
+};
 
 // The files of the tab still in C
 extern "C" {
@@ -154,14 +158,6 @@ extern "C" {
     pub fn ipynb_run_range(t: *mut IpynbTab, index: c_uint);
     pub fn ipynb_run_from(t: *mut IpynbTab, index: c_uint);
 
-    // ipynb_select.c
-    pub fn ipynb_select_count_at(t: *mut IpynbTab, index: c_uint) -> c_uint;
-    pub fn ipynb_select_clear(t: *mut IpynbTab);
-    pub fn ipynb_select_move(t: *mut IpynbTab, index: c_uint, by: std::ffi::c_int);
-    pub fn ipynb_select_delete(t: *mut IpynbTab, index: c_uint);
-    pub fn ipynb_select_undo_delete(t: *mut IpynbTab);
-    pub fn ipynb_select_copy(t: *mut IpynbTab, index: c_uint);
-    pub fn ipynb_select_cut(t: *mut IpynbTab, index: c_uint);
-    pub fn ipynb_select_paste(t: *mut IpynbTab, index: c_uint);
-    pub fn ipynb_select_merge(t: *mut IpynbTab, index: c_uint);
+    // ipynb_fold.c
+    pub fn ipynb_fold_step(t: *mut IpynbTab, index: c_uint, step: std::ffi::c_int) -> c_uint;
 }

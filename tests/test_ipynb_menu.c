@@ -1,22 +1,15 @@
 /* Unit tests of ipynb_menu (rust/lookin/src/jupyter/ipynb_menu.rs): the
  * cell menu and Split Cell over a tab made by hand (ipynb_test_tab.h), the
- * functions of the other files wrapped (TEST_WRAP_test_ipynb_menu): a right
- * click opens the menu on the tab's root, its entries for one cell or for
- * the selected cells, their keys, each entry closing the menu and calling
- * its command with the cell's index (nothing once the tab is closed);
+ * functions of the files still in C wrapped (TEST_WRAP_test_ipynb_menu): a
+ * right click opens the menu on the tab's root, its entries for one cell or
+ * for the selected cells, their keys, each entry closing the menu and
+ * running its command on the cell clicked (the selection's commands for
+ * real; nothing once the tab is closed);
  * Split Cell in the view's extra menu splitting the cell at the cursor (the
  * Markdown edit ended), or saying there is nothing to split. Needs a
  * display: skipped without one. */
 #include "display_test.h"
 #include "ipynb_test_tab.h"
-
-static guint count_at = 1;
-
-guint __wrap_ipynb_select_count_at(IpynbTab* t, guint index) {
-    (void)t;
-    (void)index;
-    return count_at;
-}
 
 #define LOG_INDEX(name)                                                                                                \
     void __wrap_##name(IpynbTab* t, guint index) {                                                                     \
@@ -25,26 +18,16 @@ guint __wrap_ipynb_select_count_at(IpynbTab* t, guint index) {
     }
 LOG_INDEX(ipynb_run_range)
 LOG_INDEX(ipynb_run_from)
-LOG_INDEX(ipynb_select_copy)
-LOG_INDEX(ipynb_select_cut)
-LOG_INDEX(ipynb_select_paste)
-LOG_INDEX(ipynb_select_merge)
-LOG_INDEX(ipynb_select_delete)
 LOG_INDEX(ipynb_tab_queue_rebuild)
 
-void __wrap_ipynb_select_clear(IpynbTab* t) {
+void __wrap_ipynb_tab_update_info(IpynbTab* t) {
     (void)t;
-    ipynb_test_log("clear");
+    ipynb_test_log("info");
 }
 
 void __wrap_ipynb_tab_insert_cell(IpynbTab* t, guint at, IpynbCellType type) {
     (void)t;
     ipynb_test_log("insert(%u,%d)", at, type);
-}
-
-void __wrap_ipynb_select_move(IpynbTab* t, guint index, gint by) {
-    (void)t;
-    ipynb_test_log("move(%u,%d)", index, by);
 }
 
 void __wrap_ipynb_tab_set_status(IpynbTab* t, const gchar* text, gboolean error) {
@@ -129,7 +112,6 @@ static void test_cell_menu(void) {
     IpynbTab* t = ipynb_test_tab(IPYNB_TEST_DOC, &win);
     for (guint i = 0; i < t->views->len; i++) ipynb_menu_attach(t, i, head_of(t, i));
     ipynb_test_spin(50);
-    count_at = 1;
     right_click(t, 1);
     GtkWidget* popover = popover_of(t);
     g_assert_nonnull(popover);
@@ -146,7 +128,9 @@ static void test_cell_menu(void) {
     gtk_popover_popdown(GTK_POPOVER(popover));
     ipynb_test_spin(20);
     g_assert_null(popover_of(t));
-    count_at = 3;
+    /* Cells 1 to 3 selected (ipynb_select.rs): the menu of cell 2 is theirs */
+    t->anchor = ipynb_doc_cell_key(t->doc, 1);
+    t->current = 3;
     right_click(t, 2);
     text = entries(popover_of(t));
     g_assert_cmpstr(text, ==,
@@ -158,29 +142,41 @@ static void test_cell_menu(void) {
     gtk_popover_popdown(GTK_POPOVER(popover_of(t)));
     ipynb_test_spin(20);
     assert_calls("");
-    count_at = 1;
+    /* Insert drops the selection */
+    choose(t, 2, "Insert Code Cell Above");
+    assert_calls("info insert(2,0)");
+    g_assert_cmpuint(t->anchor, ==, 0);
+    choose(t, 2, "Insert Code Cell Below");
+    assert_calls("insert(3,0)");
     choose(t, 2, "Run Cell");
     assert_calls("ipynb_run_range(2)");
     choose(t, 0, "Run This Cell and the Ones Below");
     assert_calls("ipynb_run_from(0)");
+    /* The commands of ipynb_select.rs on the cell clicked */
     choose(t, 3, "Copy Cell");
-    assert_calls("ipynb_select_copy(3)");
-    choose(t, 3, "Cut Cell");
-    assert_calls("ipynb_select_cut(3)");
-    choose(t, 1, "Paste Cells Below");
-    assert_calls("ipynb_select_paste(1)");
-    choose(t, 1, "Merge with the Next Cell");
-    assert_calls("ipynb_select_merge(1)");
-    choose(t, 2, "Insert Code Cell Above");
-    assert_calls("clear insert(2,0)");
-    choose(t, 2, "Insert Code Cell Below");
-    assert_calls("clear insert(3,0)");
-    choose(t, 2, "Move Cell Up");
-    assert_calls("move(2,-1)");
-    choose(t, 2, "Move Cell Down");
-    assert_calls("move(2,1)");
+    assert_calls("status(1 cell copied,0)");
+    choose(t, 0, "Paste Cells Below");
+    assert_calls("status(Modified,0) ipynb_tab_queue_rebuild(1)");
+    t->anchor = 0;
+    gchar* source = ipynb_doc_cell_source(t->doc, 1);
+    g_assert_cmpstr(source, ==, "x = 1\ny = 2");
+    g_free(source);
+    choose(t, 1, "Cut Cell");
+    assert_calls("status(1 cell copied,0) status(Modified,0) ipynb_tab_queue_rebuild(1)");
+    g_assert_cmpuint(ipynb_doc_n_cells(t->doc), ==, 4);
+    choose(t, 2, "Merge with the Next Cell");
+    assert_calls("status(2 cells merged,0) status(Modified,0) ipynb_tab_queue_rebuild(2)");
+    g_assert_cmpuint(ipynb_doc_n_cells(t->doc), ==, 3);
+    choose(t, 1, "Move Cell Up");
+    assert_calls("status(Modified,0) ipynb_tab_queue_rebuild(0)");
+    choose(t, 1, "Move Cell Down");
+    assert_calls("status(Modified,0) ipynb_tab_queue_rebuild(2)");
+    source = ipynb_doc_cell_source(t->doc, 0);
+    g_assert_cmpstr(source, ==, "print('hello')");
+    g_free(source);
     choose(t, 0, "Delete Cell");
-    assert_calls("ipynb_select_delete(0)");
+    assert_calls("status(Modified,0) ipynb_tab_queue_rebuild(0)");
+    g_assert_cmpuint(ipynb_doc_n_cells(t->doc), ==, 2);
     /* The tab closed: no menu; closed while it shows: the entry does nothing */
     t->closed = TRUE;
     right_click(t, 1);
@@ -192,6 +188,8 @@ static void test_cell_menu(void) {
     ipynb_test_spin(20);
     assert_calls("");
     g_assert_null(popover_of(t));
+    g_assert_cmpuint(ipynb_doc_n_cells(t->doc), ==, 2);
+    g_source_remove(t->save_source); /* marked changed */
     gtk_window_destroy(GTK_WINDOW(win));
 }
 

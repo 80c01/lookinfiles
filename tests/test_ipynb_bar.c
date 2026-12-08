@@ -24,9 +24,9 @@ void __wrap_ipynb_tab_insert_cell(IpynbTab* t, guint at, IpynbCellType type) {
     ipynb_test_log("insert(%u,%d)", at, type);
 }
 
-void __wrap_ipynb_select_undo_delete(IpynbTab* t) {
+void __wrap_ipynb_tab_queue_rebuild(IpynbTab* t, guint focus) {
     (void)t;
-    ipynb_test_log("undo");
+    ipynb_test_log("queue_rebuild(%u)", focus);
 }
 
 void __wrap_ipynb_tab_rebuild_cells(IpynbTab* t) {
@@ -114,8 +114,19 @@ static void test_buttons(void) {
     assert_calls("insert(3,0)");
     click(bar, "Insert Markdown Cell Below");
     assert_calls("insert(3,1)");
+    /* Undo (ipynb_select.rs): the cell deleted put back, the button hidden */
     click(bar, "Undo the Last Delete, Cut or Merge");
-    assert_calls("undo");
+    assert_calls("");
+    g_ptr_array_add(t->deleted, ipynb_doc_take_cell(t->doc, 1));
+    t->deleted_at = 1;
+    gtk_widget_set_visible(t->undo_button, TRUE);
+    click(bar, "Undo the Last Delete, Cut or Merge");
+    assert_calls("queue_rebuild(1)");
+    g_assert_cmpuint(ipynb_doc_n_cells(t->doc), ==, 4);
+    g_assert_cmpuint(t->deleted->len, ==, 0);
+    g_assert_false(gtk_widget_get_visible(t->undo_button));
+    g_source_remove(t->save_source); /* marked changed */
+    t->save_source = 0;
     /* The headings: the tab's tagbar (ipynb_tagbar.rs) shown and hidden */
     g_object_ref(t->scroll);
     gtk_box_remove(GTK_BOX(t->root), t->scroll);
