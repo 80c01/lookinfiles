@@ -156,6 +156,7 @@ pub mod git {
 pub mod jupyter {
     pub mod ipynb_bar;
     pub mod ipynb_doc;
+    pub mod ipynb_fold;
     pub mod ipynb_kernel;
     pub mod ipynb_menu;
     pub mod ipynb_output;

@@ -131,6 +131,7 @@ pub unsafe fn set_data(object: *mut c_void, key: &CStr, data: *mut c_void) {
     gobject::g_object_set_data(object.cast(), key.as_ptr(), data);
 }
 
+pub use crate::jupyter::ipynb_fold::ipynb_fold_step;
 pub use crate::jupyter::ipynb_save::{ipynb_save_as, ipynb_tab_mark_changed, ipynb_tab_save_now};
 pub use crate::jupyter::ipynb_select::{
     ipynb_select_clear, ipynb_select_copy, ipynb_select_count_at, ipynb_select_cut, ipynb_select_delete,
@@ -157,7 +158,4 @@ extern "C" {
     pub fn ipynb_run_bar(t: *mut IpynbTab, bar: *mut GtkWidget) -> *mut GtkWidget;
     pub fn ipynb_run_range(t: *mut IpynbTab, index: c_uint);
     pub fn ipynb_run_from(t: *mut IpynbTab, index: c_uint);
-
-    // ipynb_fold.c
-    pub fn ipynb_fold_step(t: *mut IpynbTab, index: c_uint, step: std::ffi::c_int) -> c_uint;
 }
