@@ -363,3 +363,16 @@ pub mod git_tab {
         pub fn git_tab_page(app: *mut AppData) -> *mut GtkWidget;
     }
 }
+
+/// src/editor/editor.h, src/editor/editor_modes.h (C)
+pub mod editor {
+    use crate::core::app_types::{AppData, EditorMode, EditorTab};
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn editor_open_buffer(app: *mut AppData, name: *const c_char, mode: EditorMode) -> *mut EditorTab;
+        pub fn editor_set_tab_mode(app: *mut AppData, tab: *mut EditorTab, mode: EditorMode);
+        pub fn editor_modes_update_status(tab: *mut EditorTab);
+        pub fn editor_mode_message(tab: *mut EditorTab, msg: *const c_char);
+    }
+}
