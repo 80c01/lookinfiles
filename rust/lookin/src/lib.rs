@@ -308,6 +308,7 @@ pub mod theme {
     pub mod palette;
     pub mod text_style;
     pub mod text_tags;
+    pub mod theme;
     pub mod theme_store;
 }
 

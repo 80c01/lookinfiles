@@ -1,0 +1,1063 @@
+/* ---- Base ---- */
+window, .background {
+  background-color: @bg_window;
+  color: @fg;
+}
+/* ---- Plain GTK widgets: one look wherever they appear (dialogs,
+ * menus, bars). Placed first: the app's own classes below win. ---- */
+button {
+  background-image: none;
+  color: @fg;
+  box-shadow: none;
+  text-shadow: none;
+}
+/* Framed buttons (dialogs, bars); flat ones are sized by their class */
+button:not(.flat) {
+  background-color: @bg_input;
+  border: 1px solid @border_strong;
+  border-radius: 4px;
+  padding: 3px 12px;
+  min-height: 22px;
+}
+button:not(.flat):hover {
+  background-color: mix(@bg_input, @fg, 0.08);
+}
+button:not(.flat):active, button:not(.flat):checked {
+  background-color: mix(@bg_input, @fg, 0.16);
+}
+button:disabled, button:disabled label {
+  color: @fg_faint;
+}
+button.flat {
+  background-color: transparent;
+}
+button.flat:hover {
+  background-color: alpha(@hover_overlay, 0.31);
+}
+button.suggested-action {
+  background-color: @accent;
+  border-color: @accent;
+  color: @accent_text;
+}
+button.suggested-action:hover {
+  background-color: @accent_hover;
+  border-color: @accent_hover;
+}
+button.destructive-action {
+  background-color: @badge_red;
+  border-color: @badge_red;
+  color: @badge_fg;
+}
+button.destructive-action:hover {
+  background-color: mix(@badge_red, @badge_fg, 0.1);
+}
+button.suggested-action label, button.destructive-action label {
+  color: inherit;
+}
+button:disabled:not(.flat) {
+  background-color: @bg_raised;
+  border-color: @border_strong;
+  color: @fg_faint;
+}
+.dim-label {
+  color: @fg_subtle;
+  opacity: 1;
+}
+/* Menus (popovers): raised card, items like the tab context menu */
+popover.background {
+  background-color: transparent;
+}
+popover > contents {
+  background-color: @bg_raised;
+  color: @fg;
+  border: 1px solid @border_strong;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px alpha(@shadow, 0.35);
+  padding: 4px;
+}
+popover > arrow {
+  background-color: @bg_raised;
+  border: 1px solid @border_strong;
+}
+popover button.flat {
+  color: @fg;
+  padding: 4px 12px;
+}
+popover button.flat:hover {
+  background-color: @bg_selected;
+  color: @fg_bright;
+}
+popover button.flat.menu-item-current {
+  background-color: @bg_selected_inactive;
+  color: @fg_bright;
+  font-weight: 600;
+}
+/* Text of lists and spin buttons from the theme, not from GTK's base
+ * theme (which keeps its dark or light variant) */
+list, listview, columnview, spinbutton text {
+  color: @fg;
+}
+spinbutton text {
+  background-color: transparent;
+}
+spinbutton > button {
+  background-color: transparent;
+  border: none;
+  border-left: 1px solid @border_strong;
+  border-radius: 0;
+  min-height: 0;
+  padding: 0 8px;
+}
+spinbutton > button:hover {
+  background-color: alpha(@hover_overlay, 0.31);
+}
+/* Lists and tables: the explorer's hover and selection colours */
+listview > row:hover, list > row:hover {
+  background-color: @bg_hover;
+}
+listview > row:selected, list > row:selected {
+  background-color: @bg_selected;
+  color: @fg_bright;
+}
+columnview > header > button {
+  background-color: @bg_bar;
+  color: @fg_muted;
+  border: none;
+  border-right: 1px solid @border;
+  border-bottom: 1px solid @border;
+  border-radius: 0;
+  padding: 3px 6px;
+  font-weight: 600;
+}
+columnview > header > button:hover {
+  background-color: @bg_hover;
+  color: @fg;
+}
+/* One interface font for the whole window (dialogs, menus and
+ * rendered documents inherit it); file contents use the code font */
+window, tooltip, popover {
+  font-family: @font_ui;
+  font-size: @size_normal;
+}
+/* ---- Window title bar: GTK's default client-side one (title and
+ * window buttons), as high as the top bar (#statusbar below); the
+ * framed button rule above must not size its buttons ---- */
+headerbar.default-decoration {
+  min-height: 28px;
+  padding: 3px 8px;
+  background-color: @bg_bar;
+  background-image: none;
+  border-bottom: 1px solid @border;
+  box-shadow: none;
+}
+headerbar.default-decoration .title {
+  font-size: @size_bar;
+  color: @fg_muted;
+}
+headerbar.default-decoration windowcontrols > button {
+  min-height: 22px;
+  min-width: 22px;
+  padding: 0;
+  margin: 0 1px;
+  border: none;
+  border-radius: 4px;
+  background-color: transparent;
+}
+headerbar.default-decoration windowcontrols > button:hover {
+  background-color: @bg_hover;
+}
+/* GTK's theme makes the icon itself 30px high */
+headerbar.default-decoration windowcontrols > button > image {
+  min-height: 16px;
+  min-width: 16px;
+  padding: 0;
+  background-color: transparent;
+}
+/* ---- Top bar (title bar) ---- */
+#statusbar {
+  background-color: @bg_bar;
+  padding: 3px 8px;
+  min-height: 28px;
+  border-bottom: 1px solid @border;
+  color: @fg;
+}
+#statusbar label {
+  color: @fg;
+}
+#statusbar label.topbar-notice {
+  color: @fg_muted;
+  font-size: @size_bar;
+}
+/* Breadcrumbs */
+button.breadcrumb-item,
+button.breadcrumb-current {
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  padding: 1px 5px;
+  min-height: 22px;
+  min-width: 0px;
+  box-shadow: none;
+}
+button.breadcrumb-item label {
+  color: @fg_muted;
+}
+button.breadcrumb-item:hover,
+button.breadcrumb-current:hover {
+  background-color: alpha(@hover_overlay, 0.31);
+}
+button.breadcrumb-item:hover label {
+  color: @fg_strong;
+}
+button.breadcrumb-current label {
+  color: @fg_bright;
+  font-weight: 600;
+}
+label.breadcrumb-sep {
+  color: @fg_faint;
+  padding: 0px 2px;
+}
+separator.topbar-sep {
+  background-color: @border_strong;
+  min-width: 1px;
+  min-height: 16px;
+  margin: 0px 4px;
+}
+/* Flat toolbar toggles (VS Code title bar layout controls) */
+button.status-pill {
+  background-color: transparent;
+  border: none;
+  border-radius: 5px;
+  padding: 2px 8px;
+  margin: 0px 1px;
+  min-height: 22px;
+  min-width: 0px;
+  box-shadow: none;
+}
+button.status-pill label,
+button.status-pill image {
+  color: @fg_muted;
+  font-size: @size_bar;
+}
+button.status-pill:hover {
+  background-color: alpha(@hover_overlay, 0.31);
+}
+button.status-pill:hover label,
+button.status-pill:hover image {
+  color: @fg_bright;
+}
+button.status-pill:active {
+  background-color: alpha(@hover_overlay, 0.45);
+}
+button.status-pill.pill-active {
+  background-color: alpha(@accent, 0.16);
+  box-shadow: inset 0 -2px @accent;
+}
+button.status-pill.pill-active label,
+button.status-pill.pill-active image {
+  color: @fg_bright;
+}
+button.status-pill:disabled label,
+button.status-pill:disabled image {
+  color: @fg_faint;
+  opacity: 0.45;
+}
+button.status-pill:disabled:hover {
+  background-color: transparent;
+}
+.layout-history-group {
+  background-color: alpha(@hover_overlay, 0.12);
+  border-radius: 5px;
+}
+.layout-history-group > button.status-pill {
+  margin: 0px;
+}
+button.layout-history-btn {
+  padding: 2px 3px;
+}
+/* ---- Pane dividers: thin 1px lines, accent on hover (VS Code sash) ---- */
+paned > separator {
+  min-width: 1px;
+  min-height: 1px;
+  background-color: @border;
+  background-image: none;
+}
+paned > separator:hover {
+  background-color: @accent;
+}
+/* Wide handles (see paned_use_thin_handle): 1px line, 2px transparent
+ * borders on each side form a 5px grab zone that does not overlap text */
+paned > separator.wide {
+  min-width: 1px;
+  min-height: 1px;
+  border: 0 solid transparent;
+  background-clip: content-box;
+}
+paned.horizontal > separator.wide {
+  border-left-width: 2px;
+  border-right-width: 2px;
+}
+paned.vertical > separator.wide {
+  border-top-width: 2px;
+  border-bottom-width: 2px;
+}
+/* A collapsed side (split_menu.c): a coloured strip at the border,
+ * a click expands it */
+paned > separator.wide.collapsed {
+  background-color: alpha(@accent, 0.45);
+}
+paned > separator.wide.collapsed:hover {
+  background-color: @accent;
+}
+paned.horizontal > separator.wide.collapsed {
+  min-width: 5px;
+}
+paned.vertical > separator.wide.collapsed {
+  min-height: 5px;
+}
+/* ---- Explorer panel ---- */
+#left-sidebar, #left-scroll, #left-scroll viewport, #file-tree {
+  background-color: @bg_window;
+  color: @fg;
+}
+#sidebar-header {
+  background-color: @bg_window;
+}
+#sidebar-title-row {
+  padding: 4px 6px 3px 10px;
+  min-height: 24px;
+}
+#sidebar-title {
+  color: @fg_subtle;
+  font-size: @size_small;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+}
+button.sidebar-icon-btn {
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  padding: 0px 3px;
+  margin: 0px 1px;
+  min-height: 18px;
+  min-width: 18px;
+  box-shadow: none;
+  opacity: 0.7;
+}
+button.sidebar-icon-btn label,
+button.sidebar-icon-btn image {
+  color: @fg;
+  font-size: @size_small;
+}
+button.sidebar-icon-btn:hover {
+  background-color: alpha(@hover_overlay, 0.35);
+  opacity: 1.0;
+}
+button.sidebar-icon-btn:hover label,
+button.sidebar-icon-btn:hover image {
+  color: @fg_bright;
+}
+button.sidebar-icon-btn.sidebar-icon-active {
+  background-color: alpha(@fg_bright, 0.14);
+  opacity: 1.0;
+}
+button.sidebar-icon-btn.sidebar-icon-active label,
+button.sidebar-icon-btn.sidebar-icon-active image {
+  color: @fg_bright;
+}
+#sidebar-files-toolbar,
+#sidebar-bm-toolbar,
+#sidebar-buf-toolbar,
+#sidebar-remote-toolbar {
+  padding: 2px 6px;
+  border-top: 1px solid @border;
+  background-color: @bg_window;
+  min-height: 22px;
+}
+#sidebar-section,
+label.sidebar-section-title {
+  color: @fg;
+  font-size: @size_small;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+#left-sidebar searchentry {
+  margin: 2px 6px 4px 6px;
+}
+/* Explorer rows (explorer_tree.c): name and badge labels in a tree expander */
+#file-tree > row {
+  padding: 0;
+  min-height: 0;
+  outline: none;
+}
+#file-tree > row:hover {
+  background-color: @bg_hover;
+}
+#file-tree > row:selected,
+#file-tree > row:selected:hover {
+  background-color: @bg_selected;
+  color: @fg_bright;
+}
+/* Keyboard focus: outline the selected row (as GtkTreeView drew its cursor) */
+#file-tree:focus-within > row:selected {
+  box-shadow: inset 0 0 0 1px @focus_ring;
+}
+#file-tree:backdrop > row:selected {
+  background-color: @bg_selected_inactive;
+  color: @fg_bright;
+}
+#file-tree label.row-name {
+  padding: 2px 6px;
+}
+#file-tree label.row-badge {
+  padding: 2px 13px 2px 4px;
+}
+/* Name colour by git status (explorer_tree.c); white on the selected row */
+#file-tree label.row-name.git-modified { color: @git_modified; }
+#file-tree label.row-name.git-added { color: @git_added; }
+#file-tree label.row-name.git-deleted { color: @git_deleted; }
+#file-tree label.row-name.git-conflict { color: @git_conflict; }
+#file-tree label.row-name.git-renamed { color: @git_renamed; }
+#file-tree > row:selected label.row-name { color: @fg_bright; }
+/* Arrow and indent widths giving GtkTreeView's 18 px per level */
+#file-tree treeexpander > indent {
+  min-width: 15px;
+  margin: 0;
+  padding: 0;
+}
+#file-tree expander {
+  color: @fg;
+  min-width: 16px;
+  min-height: 16px;
+  margin: 0;
+  padding: 0;
+}
+#file-tree > row:selected expander {
+  color: @fg_bright;
+}
+/* ---- Preview panel ---- */
+#viewer text, textview text, textview, textview > border, #right-scroll, #right-scroll viewport,
+#video-scroll, #video-scroll viewport, #video-box {
+  background-color: @bg_view;
+  color: @fg_text;
+}
+#video-title {
+  color: @fg_strong;
+  font-weight: 600;
+  font-size: @size_title;
+}
+#video-meta {
+  color: @fg_subtle;
+  font-size: @size_small;
+}
+#video-status {
+  color: @error;
+  font-size: @size_small;
+}
+#video-player, video {
+  background-color: @shadow;
+  border-radius: 6px;
+}
+#audio-scroll, #audio-scroll viewport, #audio-box {
+  background-color: @bg_view;
+}
+#audio-card {
+  background-color: @bg_raised;
+  border: 1px solid @border;
+  border-radius: 8px;
+  padding: 24px 32px;
+  min-width: 360px;
+  box-shadow: 0 4px 16px alpha(@shadow, 0.35);
+}
+#audio-icon {
+  margin-bottom: 4px;
+}
+#audio-title {
+  color: @fg_strong;
+  font-weight: 600;
+  font-size: @size_title;
+}
+#audio-meta {
+  color: @fg_subtle;
+  font-size: @size_small;
+}
+#audio-status {
+  color: @error;
+  font-size: @size_small;
+}
+#audio-controls {
+  background-color: @bg_hover;
+  border-radius: 6px;
+  padding: 4px 10px;
+}
+/* ---- Tab strip (preview + editor notebooks) ---- */
+/* Only the page area: a drop-down in a page has a stack too */
+notebook, notebook > stack {
+  background-color: @bg_view;
+}
+/* GTK's own notebook frame, in the theme's border colour */
+notebook.frame {
+  border-color: @border;
+}
+notebook > header {
+  background-color: @bg_bar;
+  border: none;
+  box-shadow: inset 0 -1px @border;
+  padding: 0px;
+}
+notebook > header tabs {
+  margin: 0px;
+}
+notebook > header tab {
+  background-color: @bg_bar;
+  color: @fg_muted;
+  border: none;
+  border-right: 1px solid @border;
+  border-radius: 0px;
+  padding: 4px 12px;
+  margin: 0px;
+  min-height: 22px;
+  box-shadow: none;
+  outline: none;
+}
+notebook > header tab label,
+notebook > header tab image {
+  color: inherit;
+  font-size: @size_bar;
+}
+/* Current tab: grey top line, blue and white text in the focused panel */
+notebook > header tab:checked {
+  background-color: @bg_view;
+  color: @fg;
+  box-shadow: inset 0 2px @border_strong;
+}
+notebook > header tab:hover:not(:checked) {
+  background-color: mix(@bg_bar, @bg_hover, 0.5);
+  color: @fg;
+}
+button.tab-action-btn {
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  padding: 1px 5px;
+  margin: 2px 2px 2px 6px;
+  min-height: 20px;
+  min-width: 20px;
+  box-shadow: none;
+  opacity: 0.75;
+}
+button#tab-swap-btn {
+  margin-left: 0;
+}
+button.tab-add-btn,button.tab-add-btn:hover, button.tab-add-btn:active {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  margin: 2px 6px 2px 2px;
+  min-height: 0;
+  min-width: 0;
+}
+button.tab-action-btn label,
+button.tab-action-btn image {
+  color: @fg;
+  font-size: @size_normal;
+}
+button.tab-action-btn:hover {
+  background-color: alpha(@hover_overlay, 0.35);
+  opacity: 1.0;
+}
+button.tab-action-btn:hover label,
+button.tab-action-btn:hover image {
+  color: @fg_bright;
+}
+button.tab-action-btn.tab-action-active {
+  background-color: alpha(@accent, 0.25);
+  opacity: 1.0;
+}
+button.tab-action-btn.tab-action-active label,
+button.tab-action-btn.tab-action-active image {
+  color: @accent_fg;
+}
+button#tab-context-btn {
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  padding: 4px 8px;
+  margin: 1px 0;
+  box-shadow: none;
+  color: @fg;
+}
+button#tab-context-btn:hover {
+  background-color: @bg_selected;
+  color: @fg_bright;
+}
+button#tab-context-btn label,
+button#tab-context-btn image {
+  color: inherit;
+  font-size: @size_bar;
+}
+/* ---- Focused panel (VS Code style: no frame) ----
+ * The panel owning the keyboard focus (panels.c adds .panel-focused)
+ * shows the current tab of its focused notebook (.notebook-focused,
+ * one among split views) with a blue top line and strong text, its
+ * title in white, and its selected explorer row in blue; elsewhere
+ * the same elements stay grey. */
+.panel-focused notebook.notebook-focused > header tab:checked {
+  color: @fg_strong;
+  box-shadow: inset 0 2px @accent;
+}
+#left-sidebar.panel-focused #sidebar-title {
+  color: @fg_strong;
+}
+#left-sidebar:not(.panel-focused) #file-tree > row:selected {
+  background-color: @bg_selected_inactive;
+}
+/* ---- Terminal panel ---- */
+#term-scroll, #term-scroll viewport, #term-box, vte-terminal {
+  background-color: @bg_terminal;
+}
+/* ---- Inputs & buttons ---- */
+entry:not(.flat), searchentry, spinbutton {
+  background-color: @bg_input;
+  color: @fg;
+  border: 1px solid @border_strong;
+  border-radius: 4px;
+  box-shadow: none;
+  min-height: 24px;
+}
+entry:not(.flat):focus-within, searchentry:focus-within, spinbutton:focus-within {
+  border-color: @accent;
+  outline: none;
+}
+/* Flat entries read as plain text after their prompt (Emacs
+ * minibuffer, Vim command line) */
+entry.flat, entry.flat:focus-within {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+}
+/* ---- Scrollbars: square sliders like VS Code ---- */
+scrollbar, scrollbar trough {
+  background-color: transparent;
+  border: none;
+}
+scrollbar slider {
+  background-color: alpha(@scrollbar, 0.4);
+  border: none;
+  border-radius: 0px;
+  min-width: 8px;
+  min-height: 8px;
+}
+scrollbar slider:hover {
+  background-color: alpha(@scrollbar, 0.7);
+}
+scrollbar slider:active {
+  background-color: alpha(@fg, 0.4);
+}
+/* ---- Tooltips & floating widgets ---- */
+tooltip, tooltip.background {
+  background-color: @bg_raised;
+  color: @fg;
+  border: 1px solid @border_strong;
+  border-radius: 4px;
+}
+tooltip label {
+  color: @fg;
+}
+/* Where a tab dragged with the mouse would land */
+/* GTK marks a whole notebook as drop target in green: the
+ * indicator below shows where the tab lands instead */
+notebook:drop(active) {
+  border-color: @bg_bar;
+  box-shadow: none;
+}
+.tab-drop-indicator {
+  background-color: alpha(@accent, 0.18);
+  border: 2px solid alpha(@accent, 0.85);
+  border-radius: 2px;
+}
+/* Ctrl: the tab swaps places instead of moving */
+.tab-drop-indicator.swap {
+  background-color: alpha(@accent, 0.32);
+  border-style: dashed;
+}
+.tab-drop-swap-label {
+  background-color: @accent;
+  color: @accent_text;
+  border-radius: 4px;
+  padding: 4px 12px;
+  font-weight: bold;
+}
+#dim-window {
+  background-color: @bg_raised;
+  border: 1px solid @accent;
+  border-radius: 6px;
+  color: @fg;
+  padding: 6px 12px;
+  box-shadow: 0 4px 16px alpha(@shadow, 0.45);
+}
+/* The bar of a split handle (split_menu.h) */
+#split-menu {
+  background-color: @bg_raised;
+  border: 1px solid @border_strong;
+  border-radius: 5px;
+  padding: 2px;
+  box-shadow: 0 2px 8px alpha(@shadow, 0.35);
+}
+#split-menu button.split-menu-btn {
+  min-width: 0;
+  min-height: 0;
+  padding: 1px;
+  border-radius: 3px;
+  background: none;
+}
+#split-menu button.split-menu-btn:hover {
+  background-color: @bg_hover;
+}
+#help-panel {
+  background-color: @bg_window;
+  border-left: 1px solid @border;
+  color: @fg;
+}
+#help-header {
+  background-color: @bg_bar;
+  padding: 6px 12px;
+  border-bottom: 1px solid @border;
+}
+#help-panel label.help-section {
+  color: @accent_fg;
+  font-weight: bold;
+}
+#help-panel label.help-key {
+  color: @syn_function;
+  font-family: @font_code;
+  font-weight: bold;
+}
+button.help-close-btn {
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  padding: 2px 6px;
+  min-height: 20px;
+  min-width: 20px;
+  box-shadow: none;
+}
+button.help-close-btn label,
+button.help-close-btn image {
+  color: @fg_muted;
+}
+button.help-close-btn:hover {
+  background-color: alpha(@hover_overlay, 0.31);
+}
+button.help-close-btn:hover label,
+button.help-close-btn:hover image {
+  color: @fg_bright;
+}
+/* ---- Status bars (explorer bar, bottom bar) ---- */
+.panel-statusbar {
+  background-color: @bg_bar;
+  border-top: 1px solid @border;
+  min-height: 22px;
+  padding: 0px 4px 0px 0px;
+}
+.panel-statusbar label.status-item {
+  color: @fg;
+  font-size: @size_bar;
+  padding: 2px 8px;
+}
+.panel-statusbar label.status-item:hover {
+  background-color: alpha(@fg_bright, 0.12);
+}
+.panel-statusbar label.status-dim {
+  color: @fg_muted;
+}
+.panel-statusbar label.status-branch {
+  background-color: @accent;
+  color: @accent_text;
+  padding: 2px 10px;
+}
+.panel-statusbar label.status-branch:hover {
+  background-color: @accent_hover;
+}
+/* ---- In-window dialogs (dialog.c) ---- */
+.dialog-scrim {
+  background-color: alpha(@shadow, 0.45);
+}
+.dialog-card {
+  background-color: @bg_raised;
+  color: @fg;
+  border: 1px solid @border_strong;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px alpha(@shadow, 0.6);
+  margin: 24px;
+}
+.dialog-card .dialog-title {
+  font-weight: bold;
+  font-size: @size_title;
+  color: @fg_bright;
+  padding: 14px 16px 12px 16px;
+}
+.dialog-card .dialog-action-area {
+  margin: 0 12px 12px 12px;
+  border-spacing: 6px;
+}
+/* Saved layouts list (layouts.c) */
+/* A section title inside a dialog, and an invalid value */
+label.dialog-section {
+  font-weight: 600;
+}
+entry.error {
+  border-color: @error;
+}
+/* Lists inside dialogs: framed, on the content background */
+.dialog-list {
+  background-color: @bg_view;
+  border: 1px solid @border_strong;
+  border-radius: 4px;
+}
+.dialog-list listview {
+  background-color: transparent;
+}
+#layout-list, #theme-list {
+  background-color: @bg_view;
+  border: 1px solid @border_strong;
+  border-radius: 4px;
+}
+#layout-list > row, #theme-list > row {
+  padding: 6px 10px;
+}
+#layout-list > row:selected, #theme-list > row:selected {
+  background-color: @bg_selected;
+}
+/* Section list of the preferences: theme colours, not GTK's base
+ * theme (which keeps its dark or light variant) */
+#preferences-body {
+  border-top: 1px solid @border;
+}
+#preferences-sections, #preferences-sections list {
+  background-color: @bg_bar;
+  color: @fg;
+}
+#preferences-sections list > row:selected {
+  background-color: @bg_selected;
+  color: @fg_bright;
+}
+#layout-list .layout-name, #theme-list .layout-name {
+  font-weight: 600;
+}
+#layout-list .layout-summary, #theme-list .layout-summary {
+  font-size: @size_small;
+}
+/* Markdown tables (markdown.c): VS Code look */
+.md-table {
+  margin: 4px 0;
+}
+.md-table label {
+  padding: 5px 10px;
+  color: @fg;
+}
+.md-table label.md-th {
+  font-weight: bold;
+  color: @fg_strong;
+  border-bottom: 1px solid @fg_subtle;
+}
+.md-table label.md-td-sep {
+  border-top: 1px solid @rule;
+}
+/* ---- Tagbars (outline_pane.c) ---- */
+.tagbar {
+  background-color: @bg_view;
+  border-left: 1px solid @border;
+}
+.tagbar listview {
+  background-color: transparent;
+  font-size: @size_small;
+}
+/* The tagbar holding the focus: an accent line on its header (like a
+ * focused tab); elsewhere its selected row stays grey */
+.tagbar:focus-within > .tagbar-header {
+  box-shadow: inset 0 2px @accent;
+}
+.tagbar:not(:focus-within) listview > row:selected {
+  background-color: @bg_selected_inactive;
+}
+.preview-full-bar {
+  background-color: @bg_bar;
+  border-bottom: 1px solid @border;
+  padding: 2px 4px 2px 8px;
+}
+.preview-full-bar label {
+  color: @fg_muted;
+  font-size: @size_bar;
+}
+/* External file change banner above a Notepad editor tab (editor_watch.c) */
+.editor-watch-bar {
+  background-color: @bg_bar;
+  border-bottom: 1px solid @border;
+  padding: 2px 4px 2px 8px;
+}
+.editor-watch-bar label {
+  color: @warning;
+  font-size: @size_bar;
+}
+/* Diff tab toolbar and pane headers (diff_tab.c) */
+.diff-tab-bar {
+  background-color: @bg_bar;
+  border-bottom: 1px solid @border;
+  padding: 4px 8px;
+}
+.diff-tab-bar label {
+  font-size: @size_bar;
+}
+.diff-pane-header {
+  background-color: @bg_bar;
+  border-bottom: 1px solid @border;
+  color: @fg_muted;
+  font-size: @size_bar;
+  padding: 3px 10px;
+}
+/* "Rendering…" notice above the previous preview (preview_busy.c) */
+.preview-busy {
+  background-color: @bg_bar;
+  border: 1px solid @border;
+  border-radius: 6px;
+  padding: 6px 12px;
+}
+.preview-busy label {
+  color: @fg_muted;
+  font-size: @size_bar;
+}
+.tagbar .tagbar-header {
+  background-color: @bg_bar;
+  border-bottom: 1px solid @border;
+  padding: 2px 4px 2px 8px;
+}
+.tagbar .tagbar-header > button {
+  padding: 2px 4px;
+  min-width: 0;
+  min-height: 0;
+}
+.tagbar label.tagbar-title {
+  color: @fg_strong;
+  font-weight: 600;
+  font-size: @size_bar;
+}
+.tagbar label.tagbar-detail {
+  color: @fg_muted;
+  font-size: @size_small;
+}
+.tagbar label.tagbar-plain { color: @fg; }
+.tagbar label.tagbar-strong { color: @fg_strong; }
+.tagbar label.tagbar-function { color: @syn_function; }
+.tagbar label.tagbar-type { color: @syn_type; }
+.tagbar label.tagbar-constant { color: @syn_constant; }
+.tagbar label.tagbar-variable { color: @syn_variable; }
+.tagbar label.tagbar-keyword { color: @syn_keyword; }
+.tagbar label.tagbar-bold { font-weight: bold; }
+.tagbar listview > row:selected label.tagbar-detail {
+  color: @fg;
+}
+/* ---- Tables (Git commits, Disk Usage, Deep Search, processes) ----
+ * One look for every GtkColumnView with the data-table class */
+columnview.data-table, columnview.data-table > listview {
+  background-color: @bg_view;
+  color: @fg;
+}
+columnview.data-table > listview > row > cell {
+  padding: 2px 6px;
+}
+columnview.data-table > listview > row:hover {
+  background-color: @bg_hover;
+}
+columnview.data-table > listview > row:selected {
+  background-color: @bg_selected;
+  color: @fg_bright;
+}
+columnview.data-table > listview > row:selected:backdrop {
+  background-color: @bg_selected_inactive;
+  color: @fg_bright;
+}
+columnview.data-table label.cell-muted {
+  color: @fg_muted;
+}
+columnview.data-table > listview > row:selected label {
+  color: @fg_bright;
+}
+/* ---- Git tab ---- */
+#git-tree label.git-hash {
+  color: @accent_fg;
+  font-family: @font_code;
+}
+#git-tree > listview > row:selected label.git-hash {
+  color: @fg_bright;
+}
+/* The Graph column (the first): its lines reach the next rows */
+#git-tree > listview > row > cell:first-child {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+#git-header-bar {
+  background-color: @bg_bar;
+  border-top: 1px solid @border;
+  border-bottom: 1px solid @border;
+  padding: 4px 10px;
+}
+#git-header-bar label {
+  color: @fg_strong;
+  font-weight: 600;
+  font-size: @size_bar;
+}
+#git-tree label.git-ref, #git-header-bar label.git-ref {
+  font-size: @size_small;
+  font-weight: 600;
+  border-radius: 3px;
+  padding: 1px 6px;
+  color: @badge_fg;
+}
+#git-tree label.git-ref-head, #git-header-bar label.git-ref-head,
+#git-tree > listview > row:selected label.git-ref-head {
+  background-color: @accent;
+  color: @accent_text;
+}
+#git-tree label.git-ref-branch, #git-header-bar label.git-ref-branch,
+#git-tree > listview > row:selected label.git-ref-branch {
+  background-color: @badge_green;
+  color: @badge_fg;
+}
+#git-tree label.git-ref-tag, #git-header-bar label.git-ref-tag,
+#git-tree > listview > row:selected label.git-ref-tag {
+  background-color: @badge_orange;
+  color: @badge_fg;
+}
+#git-tree label.git-ref-remote, #git-header-bar label.git-ref-remote,
+#git-tree > listview > row:selected label.git-ref-remote {
+  background-color: @badge_blue;
+  color: @badge_fg;
+}
+#git-tree label.git-ref-more, #git-header-bar label.git-ref-more {
+  background-color: @bg_raised;
+  color: @fg_muted;
+  border: 1px solid @border_strong;
+}
+#git-tree > listview > row:selected label.git-ref-more {
+  background-color: @bg_raised;
+  color: @fg_bright;
+}
+.code-font text, textview.code-font text, .code-font {
+  font-family: @font_code;
+  font-size: @size_code;
+}
+/* Emacs block cursor (editor_emacs.c): the thin caret is hidden, the
+ * block is a tag on the character, or this box at a line end */
+textview.emacs-block-cursor text {
+  caret-color: transparent;
+}
+.emacs-block-cursor-eol {
+  background-color: @editor_cursor;
+}
