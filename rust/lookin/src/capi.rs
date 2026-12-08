@@ -391,6 +391,7 @@ pub mod editor {
         pub fn editor_page_set_layout_key(page: *mut GtkWidget, key: *const c_char);
         pub fn editor_page_show_context_menu(app: *mut AppData, child: *mut GtkWidget, target_widget: *mut GtkWidget,
                                              on_close: Option<EditorPageCloseFunc>, data: *mut c_void);
+        pub fn editor_open_text_file(app: *mut AppData, name: *const c_char, full: *const c_char);
     }
 }
 
