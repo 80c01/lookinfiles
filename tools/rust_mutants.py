@@ -82,6 +82,14 @@ def main():
         if not os.path.exists(os.path.join(lane, "build", "cargo")):
             subprocess.run(["cp", "-a", os.path.join(main_build, "cargo"), os.path.join(lane, "build", "cargo")],
                            check=True)
+        else:
+            # a lane kept from an older run misses the crates built since (a new gtk4
+            # feature...): copy what it lacks, or every lane rebuilds them at once
+            def copy_missing(src, dst):
+                if not os.path.lexists(dst):
+                    shutil.copy2(src, dst, follow_symlinks=False)
+            shutil.copytree(os.path.join(main_build, "cargo"), os.path.join(lane, "build", "cargo"),
+                            symlinks=True, dirs_exist_ok=True, copy_function=copy_missing)
         return lane
 
     def build(lane):
