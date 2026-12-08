@@ -393,10 +393,12 @@ pub mod path_copy {
 /// src/search/deep_search_tab.h (C)
 pub mod deep_search_tab {
     use crate::core::app_types::AppData;
+    use crate::glib::Gboolean;
     use crate::search::deep_search_store::SavedDeepSearch;
 
     extern "C" {
         pub fn deep_search_tab_run_saved(app: *mut AppData, saved: *const SavedDeepSearch);
+        pub fn deep_search_tab_read_saved(app: *mut AppData, out: *mut SavedDeepSearch) -> Gboolean;
     }
 }
 
@@ -409,5 +411,21 @@ pub mod deep_search_list {
         pub fn deep_search_list_view(list: *mut GtkWidget) -> *mut GtkWidget;
         pub fn deep_search_list_preview_selected(list: *mut GtkWidget);
         pub fn deep_search_list_count(list: *mut GtkWidget) -> c_uint;
+    }
+}
+
+/// src/explorer/bookmarks.h and bookmark_dialog.h (C)
+pub mod bookmarks {
+    use crate::core::app_types::AppData;
+    use crate::glib::Gboolean;
+    use std::ffi::{c_char, c_uint};
+
+    extern "C" {
+        pub fn bookmarks_loaded(app: *const AppData) -> Gboolean;
+        pub fn bookmarks_folder_names(app: *mut AppData, out_default: *mut c_uint) -> *mut *mut c_char;
+        pub fn bookmarks_add_fixed_at(app: *mut AppData, name: *const c_char, target: *const c_char, folder_idx: c_uint);
+        pub fn bookmark_display_location(target: *const c_char) -> *mut c_char;
+        pub fn bookmark_message(app: *mut AppData, title: *const c_char, message: *const c_char,
+                                ok_label: *const c_char, cancel_label: *const c_char) -> Gboolean;
     }
 }
