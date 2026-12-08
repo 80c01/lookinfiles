@@ -389,3 +389,13 @@ pub mod path_copy {
         pub fn path_copy(app: *mut AppData, path: *const c_char, kind: c_int);
     }
 }
+
+/// src/search/deep_search_tab.h (C)
+pub mod deep_search_tab {
+    use crate::core::app_types::AppData;
+    use crate::search::deep_search_store::SavedDeepSearch;
+
+    extern "C" {
+        pub fn deep_search_tab_run_saved(app: *mut AppData, saved: *const SavedDeepSearch);
+    }
+}
