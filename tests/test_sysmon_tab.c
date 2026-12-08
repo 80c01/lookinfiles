@@ -65,6 +65,15 @@ static GtkWidget* find_class(GtkWidget* w, const gchar* cls) {
     return NULL;
 }
 
+static GtkWidget* find_tooltip(GtkWidget* w, const gchar* tip) {
+    if (g_strcmp0(gtk_widget_get_tooltip_text(w), tip) == 0) return w;
+    for (GtkWidget* c = gtk_widget_get_first_child(w); c != NULL; c = gtk_widget_get_next_sibling(c)) {
+        GtkWidget* found = find_tooltip(c, tip);
+        if (found != NULL) return found;
+    }
+    return NULL;
+}
+
 static void test_open(void) {
     if (no_display()) return;
     if (!sysstat_host_available()) return;
@@ -100,8 +109,9 @@ static void test_open(void) {
     GtkWidget* next = gtk_widget_get_next_sibling(card); /* the memory card's flow box child */
     g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(find_class(next, "sysmon-card-title"))), ==, "Memory");
     g_assert_true(has_text(app->sysmon_page, " cores, busiest at ") || has_text(app->sysmon_page, " core, busiest at "));
-    GtkWidget* swap = find_class(app->sysmon_page, "sysmon-crit");
-    g_assert_cmpstr(gtk_widget_get_tooltip_text(swap), ==, "Swap in use");
+    /* The swap bar: its colour class depends on the machine's swap use */
+    GtkWidget* swap = find_tooltip(app->sysmon_page, "Swap in use");
+    g_assert_true(GTK_IS_LEVEL_BAR(swap));
     GtkWidget* value = find_class(app->sysmon_page, "sysmon-card-value");
     g_assert_nonnull(value);
     g_assert_true(g_str_has_suffix(gtk_label_get_text(GTK_LABEL(value)), "%"));
