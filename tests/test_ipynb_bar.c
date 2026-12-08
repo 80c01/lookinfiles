@@ -2,9 +2,10 @@
  * of a notebook tab over a tab made by hand (ipynb_test_tab.h), the
  * functions of the other files wrapped (TEST_WRAP_test_ipynb_bar): its
  * parts and their order, Undo hidden and kept in t->undo_button, each
- * button calling what it should, the menu's items (Clear Outputs only when
- * there are outputs, Edit as JSON saving first, asking for a file when
- * there is none). Needs a display: skipped without one. */
+ * button calling what it should (the tagbar shown and hidden), the menu's
+ * items (Clear Outputs only when there are outputs, Edit as JSON saving
+ * first, asking for a file when there is none). Needs a display: skipped
+ * without one. */
 #include "display_test.h"
 #include "ipynb_test_tab.h"
 #include "editor/editor.h"
@@ -52,11 +53,6 @@ void __wrap_ipynb_tab_save_now(IpynbTab* t) {
 void __wrap_editor_open_text_file(AppData* app, const gchar* name, const gchar* full) {
     (void)app;
     ipynb_test_log("open(%s,%s)", name, full);
-}
-
-void __wrap_ipynb_tagbar_toggle(IpynbTab* t) {
-    (void)t;
-    ipynb_test_log("tagbar");
 }
 
 static void assert_calls(const gchar* expected) {
@@ -136,8 +132,17 @@ static void test_buttons(void) {
     assert_calls("insert(3,1)");
     click(bar, "Undo the Last Delete, Cut or Merge");
     assert_calls("undo");
+    /* The headings: the tab's tagbar (ipynb_tagbar.rs) shown and hidden */
+    g_object_ref(t->scroll);
+    gtk_box_remove(GTK_BOX(t->root), t->scroll);
+    gtk_box_prepend(GTK_BOX(t->root), ipynb_tagbar_wrap(t, t->scroll));
+    g_object_unref(t->scroll);
     click(bar, "Show / Hide the Headings (Ctrl+K Ctrl+O)");
-    assert_calls("tagbar");
+    g_assert_true(ipynb_tagbar_shown(t));
+    click(bar, "Show / Hide the Headings (Ctrl+K Ctrl+O)");
+    g_assert_false(ipynb_tagbar_shown(t));
+    assert_calls("");
+    ipynb_tagbar_release(t);
     gtk_window_destroy(GTK_WINDOW(win));
 }
 

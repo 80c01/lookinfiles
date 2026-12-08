@@ -10,6 +10,7 @@ use crate::capi::editor::editor_open_text_file;
 use crate::gettext::tr_static;
 use crate::jupyter::ipynb_doc::ipynb_doc_clear_outputs;
 use crate::jupyter::ipynb_tab_private::*;
+use crate::jupyter::ipynb_tagbar::ipynb_tagbar_toggle;
 use crate::theme::icons::{icon_button_new, icon_button_set_content, icon_image_new};
 use gtk4::ffi as gtk;
 use std::ffi::{c_char, c_void};

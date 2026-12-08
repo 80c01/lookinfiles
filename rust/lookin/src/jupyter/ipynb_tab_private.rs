@@ -157,9 +157,6 @@ extern "C" {
     pub fn ipynb_run_range(t: *mut IpynbTab, index: c_uint);
     pub fn ipynb_run_from(t: *mut IpynbTab, index: c_uint);
 
-    // ipynb_tagbar.c
-    pub fn ipynb_tagbar_toggle(t: *mut IpynbTab);
-
     // ipynb_select.c
     pub fn ipynb_select_count_at(t: *mut IpynbTab, index: c_uint) -> c_uint;
     pub fn ipynb_select_clear(t: *mut IpynbTab);
