@@ -108,6 +108,7 @@ pub mod games {
     pub mod game_zork;
     pub mod game_pacman;
     pub mod game_fighter;
+    pub mod game_chess;
 }
 
 pub mod diskuse {
