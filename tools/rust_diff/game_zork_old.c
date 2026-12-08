@@ -1,4 +1,8 @@
 /* Zork: The Great Underground Empire interactive text adventure for LookinFiles */
+/* The old C of src/games/game_zork.c for the differential test
+ * (tools/rust_diff/diff_game_zork.c), patched as the port: an item without
+ * a name (7 of the 20 are not set) matches no "take": the old C called
+ * strstr() on their NULL name and crashed. */
 #include "games/game_zork.h"
 #include "theme/palette.h"
 #include "theme/fonts.h"
@@ -347,7 +351,7 @@ static void zork_execute_command(ZorkGame* g, const gchar* input) {
         const gchar* target = (strncmp(lower, "take ", 5) == 0) ? (lower + 5) : (lower + 4);
         gboolean found = FALSE;
         for (gint i = 0; i < MAX_ITEMS; i++) {
-            if (strstr(g->items[i].name, target) != NULL) {
+            if (g->items[i].name != NULL && strstr(g->items[i].name, target) != NULL) {
                 if (g->items[i].location == (gint)g->current_room) {
                     if (g->items[i].takeable) {
                         g->items[i].location = -1;
