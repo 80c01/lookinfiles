@@ -186,6 +186,7 @@ pub mod media {
     pub mod animation;
     pub mod gif_decoder;
     pub mod image_utils;
+    pub mod inline_animation;
     pub mod media_tags;
     pub mod media_tracks;
     pub mod webp_decoder;
