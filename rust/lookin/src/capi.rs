@@ -340,6 +340,9 @@ pub mod preview_state {
         pub fn preview_state_kind(app: *const AppData) -> c_int;
         pub fn preview_state_raw(app: *const AppData) -> Gboolean;
         pub fn preview_state_path(app: *const AppData) -> *const std::ffi::c_char;
+        pub fn preview_state_zoom(app: *const AppData) -> f64;
+        pub fn preview_state_set_zoom(app: *mut AppData, zoom: f64);
+        pub fn preview_state_slides(app: *const AppData) -> Gboolean;
     }
 }
 
@@ -648,5 +651,33 @@ pub mod jpeg_decode {
     extern "C" {
         pub fn jpeg_decode_file(path: *const c_char, width: c_int, height: c_int, cancellable: *mut GCancellable)
                                 -> *mut GdkPixbuf;
+    }
+}
+
+/// src/search/search.h (C)
+pub mod search {
+    use crate::core::app_types::AppData;
+
+    extern "C" {
+        pub fn search_forget_viewer_match(app: *mut AppData);
+    }
+}
+
+/// src/preview/preview_busy.h (C)
+pub mod preview_busy {
+    use crate::core::app_types::AppData;
+
+    extern "C" {
+        pub fn preview_busy_stop(app: *mut AppData);
+    }
+}
+
+/// src/preview/preview_doc_view.h (C)
+pub mod preview_doc_view {
+    use gtk4::ffi::GtkTextView;
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn preview_doc_keep_top(view: *mut GtkTextView, path: *const c_char);
     }
 }
