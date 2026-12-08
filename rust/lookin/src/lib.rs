@@ -157,6 +157,7 @@ pub mod jupyter {
     pub mod ipynb_bar;
     pub mod ipynb_doc;
     pub mod ipynb_kernel;
+    pub mod ipynb_menu;
     pub mod ipynb_outline;
     pub mod ipynb_python;
     pub mod ipynb_tab_private;
