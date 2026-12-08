@@ -108,6 +108,10 @@ pub mod sysmon {
     pub mod sysmon_indicator;
 }
 
+pub mod clock {
+    pub mod clock_pill;
+}
+
 pub mod git {
     pub mod git_code_stats;
     pub mod git_filter;
