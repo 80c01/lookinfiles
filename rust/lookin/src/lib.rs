@@ -106,6 +106,7 @@ pub mod games {
 
 pub mod sysmon {
     pub mod sysmon_indicator;
+    pub mod sysmon_procs;
 }
 
 pub mod clock {
