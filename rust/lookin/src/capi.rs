@@ -329,32 +329,3 @@ pub mod office_readers {
         pub fn slide_deck_preview(deck: *const SlideDeck, title: *const c_char, subtitle: *const c_char, max_drawn: c_uint, zoom: c_double) -> *mut PreviewDoc;
     }
 }
-
-/// src/widgets/split_menu.h: the bar over a resting split handle
-pub mod split_menu {
-    use gtk4::ffi::{GtkOverlay, GtkWidget};
-    use std::ffi::{c_int, c_void};
-
-    /// SplitMenu (opaque)
-    pub type SplitMenu = c_void;
-
-    /// SplitMenuHooks
-    #[repr(C)]
-    pub struct SplitMenuHooks {
-        pub sides: Option<unsafe extern "C" fn(*mut GtkWidget, *mut c_void) -> c_int>,
-        pub apply: Option<unsafe extern "C" fn(*mut GtkWidget, c_int, *mut c_void)>,
-        pub shares: Option<unsafe extern "C" fn(*mut GtkWidget, *mut c_void) -> c_int>,
-        pub default_pos: Option<unsafe extern "C" fn(*mut GtkWidget, *mut c_void) -> c_int>,
-        pub fit: Option<unsafe extern "C" fn(*mut GtkWidget, *mut c_void) -> c_int>,
-        pub data: *mut c_void,
-    }
-
-    extern "C" {
-        pub fn split_menu_new(hooks: *const SplitMenuHooks) -> *mut SplitMenu;
-        pub fn split_menu_set_overlay(menu: *mut SplitMenu, overlay: *mut GtkOverlay);
-        pub fn split_menu_attach(menu: *mut SplitMenu, paned: *mut GtkWidget);
-        pub fn split_menu_hide(menu: *mut SplitMenu);
-        pub fn split_menu_reset(menu: *mut SplitMenu, paned: *mut GtkWidget);
-        pub fn split_menu_free(menu: *mut SplitMenu);
-    }
-}

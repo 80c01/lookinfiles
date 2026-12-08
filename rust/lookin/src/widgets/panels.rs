@@ -2,10 +2,10 @@
 //! the navigation style of the global mode, fullscreen, the focused-panel
 //! highlight, the workspace width, the split handles' size badge while
 //! dragging and the split fractions recorded into the current workspace,
-//! the hooks of the split handle menu (split_menu, C) and the explorer's
+//! the hooks of the split handle menu (split_menu) and the explorer's
 //! natural and default widths.
 
-use crate::capi::split_menu::{
+use crate::widgets::split_menu::{
     split_menu_attach, split_menu_free, split_menu_hide, split_menu_new, split_menu_reset, split_menu_set_overlay,
     SplitMenu, SplitMenuHooks,
 };
