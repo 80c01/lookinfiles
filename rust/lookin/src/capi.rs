@@ -376,6 +376,7 @@ pub mod editor {
         pub fn editor_modes_update_status(tab: *mut EditorTab);
         pub fn editor_mode_message(tab: *mut EditorTab, msg: *const c_char);
         pub fn editor_open_file(app: *mut AppData, name: *const c_char, full: *const c_char);
+        pub fn editor_current_tab(app: *mut AppData) -> *mut crate::core::app_types::EditorTab;
     }
 }
 
@@ -504,3 +505,20 @@ pub mod tree_nav {
     }
 }
 
+/// src/code/code_refs.h (C)
+pub mod code_refs {
+    use crate::core::app_types::AppData;
+    use gtk4::ffi::GtkWidget;
+    use gtk4::glib::ffi::GPtrArray;
+    use std::ffi::{c_char, c_void};
+
+    extern "C" {
+        pub fn code_refs_show_searching(app: *mut AppData, query: *const c_char, root: *const c_char);
+        pub fn code_refs_show_search(app: *mut AppData, query: *const c_char, refs: *mut GPtrArray, root: *const c_char,
+                                     how: *const c_char, note: *const c_char, area: *const c_void);
+        pub fn code_refs_set_search(page: *mut GtkWidget, query: *const c_char, refs: *mut GPtrArray,
+                                    root: *const c_char, how: *const c_char, note: *const c_char, area: *const c_void);
+        pub fn code_refs_detach_search(app: *mut AppData) -> *mut GtkWidget;
+        pub fn code_refs_attach_search(app: *mut AppData, page: *mut GtkWidget);
+    }
+}

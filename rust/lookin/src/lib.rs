@@ -260,6 +260,7 @@ pub mod search {
     pub mod deep_search_request;
     pub mod deep_search_store;
     pub mod fuzzy_match;
+    pub mod project_search;
     pub mod quick_open;
     pub mod remote_search;
     pub mod text_search;
