@@ -279,6 +279,7 @@ static void test_insert(void) {
     check("|x", "yla<C-r>\"<Esc>", "x|x");
     check("|abc", "Rxy<Esc>", "x|yc");
     check("|abc", "Rxy<BS><Esc>", "|xbc");
+    check("|a", "Rxyz<BS><BS><Esc>", "|x");
     check("|ab", "Rxyz<Esc>", "xy|z");
     check("|", "i<Tab>x<Esc>", "    |x");
     check("|foo", "A<C-t><Esc>", "    fo|o");
@@ -441,6 +442,22 @@ static void test_undo_outside_changes(void) {
     fx_free(f);
 }
 
+/* A save marks an undo step as the saved one; a new change made after undoing
+ * past it drops that step: undo and redo never come back to "unmodified" */
+static void test_undo_saved_state(void) {
+    Fixture* f = fx_new("|abcd");
+    fx_type(f, "xx");
+    gtk_text_buffer_set_modified(f->buf, FALSE);
+    fx_type(f, "u");
+    g_assert_true(gtk_text_buffer_get_modified(f->buf));
+    fx_type(f, "<C-r>");
+    g_assert_false(gtk_text_buffer_get_modified(f->buf));
+    fx_type(f, "ux");
+    fx_type(f, "u<C-r>");
+    g_assert_true(gtk_text_buffer_get_modified(f->buf));
+    fx_free(f);
+}
+
 static void test_marks_jumps(void) {
     check("|a\nb\nc", "majd'a", "|c");
     check("ab|cd", "mx0d`x", "|cd");
@@ -494,6 +511,7 @@ static void test_ex(void) {
     check("|aaa\naaa", ":s/a/b/<CR>j:&&<CR>", "baa\nbaa");
     check("|aaa\naaa", ":s/a/b/g<CR>j&", "bbb\nbaa");
     check("|aaa\naaa", ":s/a/b/g<CR>jg&", "bbb\nbbb");
+    check("|aaa", ":s/a/b/gg<CR>", "baa");
     check("x1\ny\nx2", ":g/x/d<CR>", "y");
     check("x1\ny\nx2", ":v/x/d<CR>", "x1\nx2");
     check("x1\ny\nx2", ":g!/x/d<CR>", "x1\nx2");
@@ -829,6 +847,7 @@ int main(int argc, char** argv) {
     g_test_add_func("/vim_engine/case_indent_format", test_case_indent_format);
     g_test_add_func("/vim_engine/undo", test_undo);
     g_test_add_func("/vim_engine/undo_outside_changes", test_undo_outside_changes);
+    g_test_add_func("/vim_engine/undo_saved_state", test_undo_saved_state);
     g_test_add_func("/vim_engine/marks_jumps", test_marks_jumps);
     g_test_add_func("/vim_engine/host_navigation", test_host_navigation);
     g_test_add_func("/vim_engine/search", test_search);

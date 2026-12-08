@@ -373,6 +373,15 @@ pub mod theme {
 }
 
 pub mod vim {
+    pub mod vim_engine;
+    pub mod vim_engine_ex;
+    pub mod vim_engine_ex_cmds;
+    pub mod vim_engine_insert;
+    pub mod vim_engine_motions;
+    pub mod vim_engine_normal;
+    pub mod vim_engine_ops;
+    pub mod vim_engine_state;
+    pub mod vim_engine_visual;
     pub mod vim_ex;
     pub mod vim_keys;
     pub mod vim_motion;

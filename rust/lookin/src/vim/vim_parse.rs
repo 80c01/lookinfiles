@@ -37,7 +37,7 @@ const fn ctrl(c: u8) -> u32 {
 
 /// VimCmd
 #[repr(C)]
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 pub struct VimCmd {
     pub kind: c_int,
     pub reg: u32,
