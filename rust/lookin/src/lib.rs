@@ -103,6 +103,7 @@ pub mod core {
 pub mod games {
     pub mod dunnet;
     pub mod editor_dunnet;
+    pub mod game_tetris;
 }
 
 pub mod sysmon {
