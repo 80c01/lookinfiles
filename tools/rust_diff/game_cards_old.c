@@ -1,4 +1,9 @@
 /* Card games suite (Blackjack, Klondike Solitaire, Memory Match) for LookinFiles */
+/* The old C of src/games/game_cards.c for the differential test
+ * (tools/rust_diff/diff_game_cards.c), patched as the port: Solitaire deals
+ * from its own deck. The old C dealt from the Blackjack deck, so a
+ * Blackjack round left open while a Solitaire game was dealt drew its next
+ * cards past the end of that deck (reading the fields after it). */
 #include "games/game_cards.h"
 #include "theme/palette.h"
 #include "theme/fonts.h"
@@ -206,8 +211,9 @@ static void bj_stand(CardsGame* g) {
 /* ------------------------------------------------------------------------- */
 
 static void sol_init(CardsGame* g) {
-    init_deck_52(g->deck);
-    g->deck_pos = 0;
+    Card deck[52];
+    gint deck_pos = 0;
+    init_deck_52(deck);
 
     for (gint i = 0; i < 4; i++) g->sol_foundations[i].count = 0;
     g->sol_waste.count = 0;
@@ -218,15 +224,15 @@ static void sol_init(CardsGame* g) {
     for (gint col = 0; col < 7; col++) {
         g->sol_tableau[col].count = col + 1;
         for (gint r = 0; r <= col; r++) {
-            g->sol_tableau[col].cards[r] = g->deck[g->deck_pos++];
+            g->sol_tableau[col].cards[r] = deck[deck_pos++];
             g->sol_tableau[col].cards[r].face_up = (r == col);
         }
     }
 
     /* Rest to stock */
     g->sol_stock.count = 0;
-    while (g->deck_pos < 52) {
-        g->sol_stock.cards[g->sol_stock.count] = g->deck[g->deck_pos++];
+    while (deck_pos < 52) {
+        g->sol_stock.cards[g->sol_stock.count] = deck[deck_pos++];
         g->sol_stock.cards[g->sol_stock.count].face_up = FALSE;
         g->sol_stock.count++;
     }
