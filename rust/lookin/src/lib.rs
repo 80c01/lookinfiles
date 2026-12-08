@@ -104,6 +104,7 @@ pub mod games {
     pub mod dunnet;
     pub mod editor_dunnet;
     pub mod game_tetris;
+    pub mod game_space;
 }
 
 pub mod sysmon {
