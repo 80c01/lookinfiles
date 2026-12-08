@@ -375,6 +375,8 @@ pub mod theme {
 pub mod vim {
     pub mod vim_ex;
     pub mod vim_keys;
+    pub mod vim_motion;
+    pub mod vim_motion_textobj;
     pub mod vim_parse;
     pub mod vim_regex;
     pub mod vim_text;
