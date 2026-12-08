@@ -399,3 +399,15 @@ pub mod deep_search_tab {
         pub fn deep_search_tab_run_saved(app: *mut AppData, saved: *const SavedDeepSearch);
     }
 }
+
+/// src/search/deep_search_list.h (C)
+pub mod deep_search_list {
+    use gtk4::ffi::GtkWidget;
+    use std::ffi::c_uint;
+
+    extern "C" {
+        pub fn deep_search_list_view(list: *mut GtkWidget) -> *mut GtkWidget;
+        pub fn deep_search_list_preview_selected(list: *mut GtkWidget);
+        pub fn deep_search_list_count(list: *mut GtkWidget) -> c_uint;
+    }
+}
