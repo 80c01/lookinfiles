@@ -274,6 +274,7 @@ pub mod debug {
     pub mod debug_config_view;
     pub mod debug_tab;
     pub mod debug_launch;
+    pub mod debug_session;
 }
 
 pub mod editor {
