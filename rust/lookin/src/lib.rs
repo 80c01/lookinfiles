@@ -26,6 +26,7 @@ pub mod code {
     pub mod code_kind_drop;
     pub mod code_goto;
     pub mod code_outline;
+    pub mod code_rename;
     pub mod code_symbols;
     pub mod code_workspace_symbols;
     pub mod code_lint;
