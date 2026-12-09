@@ -108,7 +108,6 @@ static IpynbTab* setup(GtkWidget** win, GtkWidget** kernel_button) {
     gtk_box_append(GTK_BOX(bar), *kernel_button);
     gtk_box_append(GTK_BOX(t->root), ipynb_run_input_row_new(t));
     gtk_box_append(GTK_BOX(t->root), t->kernel_state);
-    gtk_box_append(GTK_BOX(t->root), t->info);
     ipynb_test_spin(20);
     return t;
 }

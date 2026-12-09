@@ -138,21 +138,10 @@ pub use crate::jupyter::ipynb_select::{
     ipynb_select_merge, ipynb_select_move, ipynb_select_paste, ipynb_select_undo_delete,
 };
 
-// The files of the tab still in C
-extern "C" {
-    // ipynb_tab.c
-    pub fn ipynb_tab_of(root: *mut GtkWidget) -> *mut IpynbTab;
-    pub fn ipynb_tab_find(app: *mut AppData, path: *const c_char) -> *mut IpynbTab;
-    pub fn ipynb_tab_set_status(t: *mut IpynbTab, text: *const c_char, error: Gboolean);
-    pub fn ipynb_tab_update_info(t: *mut IpynbTab);
-    pub fn ipynb_tab_focus_cell(t: *mut IpynbTab, index: c_uint);
-    pub fn ipynb_tab_track_focus(t: *mut IpynbTab, widget: *mut GtkWidget, index: c_uint);
-    pub fn ipynb_tab_insert_cell(t: *mut IpynbTab, at: c_uint, kind: std::ffi::c_int);
-    pub fn ipynb_tab_refresh_cell(t: *mut IpynbTab, index: c_uint);
-    pub fn ipynb_tab_refresh_time(t: *mut IpynbTab, index: c_uint);
-    pub fn ipynb_tab_render_cell(t: *mut IpynbTab, index: c_uint);
-    pub fn ipynb_tab_rebuild_cells(t: *mut IpynbTab);
-    pub fn ipynb_tab_queue_rebuild(t: *mut IpynbTab, focus: c_uint);
-}
+pub use crate::jupyter::ipynb_tab::{ipynb_tab_find, ipynb_tab_of, ipynb_tab_set_status, ipynb_tab_update_info};
+pub use crate::jupyter::ipynb_tab_cells::{
+    ipynb_tab_focus_cell, ipynb_tab_insert_cell, ipynb_tab_queue_rebuild, ipynb_tab_rebuild_cells, ipynb_tab_refresh_cell,
+    ipynb_tab_refresh_time, ipynb_tab_render_cell, ipynb_tab_track_focus,
+};
 
 pub use crate::jupyter::ipynb_run::{ipynb_run_bar, ipynb_run_from, ipynb_run_range};

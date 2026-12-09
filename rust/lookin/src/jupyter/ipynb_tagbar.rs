@@ -66,6 +66,11 @@ unsafe extern "C" fn tagbar_free(data: *mut c_void) {
     clear_source(&mut (*tb).cursor_source);
     clear_source(&mut (*tb).scroll_source);
     clear_entries(tb);
+    // Gone before the tab let it go (its root destroyed after its children):
+    // nothing left to release
+    if !(*tb).tab.is_null() && (*(*tb).tab).tagbar == tb.cast() {
+        (*(*tb).tab).tagbar = null_mut();
+    }
     drop(Box::from_raw(tb));
 }
 

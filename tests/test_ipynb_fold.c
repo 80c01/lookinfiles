@@ -1,6 +1,6 @@
 /* Unit tests of ipynb_fold (rust/lookin/src/jupyter/ipynb_fold.rs): folding
- * over a tab made by hand (ipynb_test_tab.h), the functions of ipynb_tab.c
- * wrapped (TEST_WRAP_test_ipynb_fold): sections under headings (folded and
+ * over a tab made by hand (ipynb_test_tab.h, the effects of the tab's
+ * functions logged): sections under headings (folded and
  * unfolded by the arrow, the note, cycle_all, reveal; the current cell
  * moved to the heading; step over hidden cells), the code of a cell folded
  * to its first line (the focus going to the note and back), the outputs
@@ -8,21 +8,6 @@
  * changed. Needs a display: skipped without one. */
 #include "display_test.h"
 #include "ipynb_test_tab.h"
-
-void __wrap_ipynb_tab_focus_cell(IpynbTab* t, guint index) {
-    ipynb_test_log("focus(%u)", index);
-    if (index < t->views->len) t->current = index;
-}
-
-void __wrap_ipynb_tab_track_focus(IpynbTab* t, GtkWidget* widget, guint index) {
-    (void)t;
-    ipynb_test_log("track(%s,%u)", G_OBJECT_TYPE_NAME(widget), index);
-}
-
-void __wrap_ipynb_tab_set_status(IpynbTab* t, const gchar* text, gboolean error) {
-    (void)t;
-    ipynb_test_log("status(%s,%d)", text, error);
-}
 
 static void assert_calls(const gchar* expected) {
     gchar* calls = ipynb_test_take_calls();
@@ -115,9 +100,10 @@ static void test_sections(void) {
     g_assert_false(gtk_widget_get_visible(note));
     /* Folded by its arrow: the section up to the next heading of its level,
      * the current cell in it moved to the heading */
+    gtk_root_set_focus(GTK_ROOT(win), NULL);
     t->current = 2;
     g_signal_emit_by_name(arrow, "clicked");
-    assert_calls("status(Modified,0) focus(0)");
+    assert_calls("status(Modified,0) focus(0,0)");
     assert_shown(t, "100011");
     g_assert_true(ipynb_doc_cell_flag(t->doc, 0, IPYNB_FLAG_HEADING_COLLAPSED));
     g_assert_true(t->dirty);
@@ -153,11 +139,12 @@ static void test_sections(void) {
     ipynb_fold_toggle_section(t, 2);
     assert_shown(t, "111111");
     /* Every heading folded, then every one unfolded */
+    gtk_root_set_focus(GTK_ROOT(win), NULL);
     t->current = 3;
     ipynb_test_take_calls();
     ipynb_fold_cycle_all(t);
     assert_shown(t, "100010");
-    assert_calls("status(Modified,0) status(Modified,0) status(Modified,0) focus(0)");
+    assert_calls("status(Modified,0) focus(0,0)");
     ipynb_fold_cycle_all(t);
     assert_shown(t, "111111");
     g_assert_false(ipynb_doc_cell_flag(t->doc, 4, IPYNB_FLAG_HEADING_COLLAPSED));
@@ -169,8 +156,12 @@ static void test_source(void) {
     if (no_display()) return;
     GtkWidget* win;
     IpynbTab* t = fold_tab(&win);
-    /* Each code note tracked for the focus */
-    assert_calls("track(GtkButton,1) track(GtkButton,3) track(GtkButton,5)");
+    /* Each code note tracked for the focus (ipynb_tab_track_focus(): its cell's index kept) */
+    assert_calls("");
+    for (guint i = 1; i < 6; i += 2) {
+        GtkWidget* n = find_class(cell_of(t, i), "ipynb-src-note");
+        g_assert_cmpuint(GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(n), "lookin-ipynb-cell")), ==, i);
+    }
     GtkWidget* view = g_ptr_array_index(t->views, 1);
     GtkWidget* arrow = find_class(gtk_widget_get_first_child(cell_of(t, 1)), "ipynb-fold");
     GtkWidget* note = find_class(cell_of(t, 1), "ipynb-src-note");
@@ -183,11 +174,12 @@ static void test_source(void) {
     gtk_widget_grab_focus(view);
     g_assert_true(gtk_widget_has_focus(view));
     g_signal_emit_by_name(arrow, "clicked");
-    assert_calls("status(Modified,0)");
+    assert_calls("focus(1,0) status(Modified,0) info"); /* the note focused: the cell count shown again */
     g_assert_true(ipynb_doc_cell_flag(t->doc, 1, IPYNB_FLAG_SOURCE_HIDDEN));
     g_assert_false(gtk_widget_get_visible(view));
     g_assert_true(ipynb_fold_source_note(t, 1) == note);
     g_assert_true(gtk_widget_has_focus(note));
+    g_assert_cmpuint(t->current, ==, 1); /* the note tracked */
     g_assert_cmpstr(arrow_icon(arrow), ==, "pan-end-symbolic");
     g_assert_cmpstr(gtk_widget_get_tooltip_text(arrow), ==, "Show Code");
     GtkWidget* row = gtk_button_get_child(GTK_BUTTON(note));
@@ -206,7 +198,7 @@ static void test_source(void) {
     g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(more)), ==, "(empty)");
     /* Unfolded from the note: typing goes on in the code */
     g_signal_emit_by_name(note, "clicked");
-    assert_calls("status(Modified,0)");
+    assert_calls("status(Modified,0) focus(1,0)");
     g_assert_true(gtk_widget_get_visible(view));
     g_assert_false(gtk_widget_get_visible(note));
     g_assert_true(gtk_widget_has_focus(view));

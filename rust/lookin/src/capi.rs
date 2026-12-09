@@ -386,6 +386,10 @@ pub mod editor {
         pub fn editor_apply_language(buffer: *mut gtk4::ffi::GtkTextBuffer, name: *const c_char);
         pub fn editor_save_current(app: *mut AppData) -> Gboolean;
         pub fn editor_remove_page(app: *mut AppData, child: *mut GtkWidget);
+        pub fn editor_add_page(app: *mut AppData, child: *mut GtkWidget, label: *mut GtkWidget);
+        pub fn editor_add_page_like_file(app: *mut AppData, child: *mut GtkWidget, label: *mut GtkWidget);
+        pub fn editor_add_page_to(app: *mut AppData, nb: *mut gtk4::ffi::GtkNotebook, child: *mut GtkWidget,
+                                  label: *mut GtkWidget);
         pub fn editor_page_set_movable(page: *mut GtkWidget);
         pub fn editor_page_set_layout_key(page: *mut GtkWidget, key: *const c_char);
         pub fn editor_page_show_context_menu(app: *mut AppData, child: *mut GtkWidget, target_widget: *mut GtkWidget,

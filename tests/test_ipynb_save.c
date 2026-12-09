@@ -1,6 +1,7 @@
 /* Unit tests of ipynb_save (rust/lookin/src/jupyter/ipynb_save.rs): saving
- * a notebook tab made by hand (ipynb_test_tab.h), the functions of the
- * other files wrapped (TEST_WRAP_test_ipynb_save): saved now (only when
+ * a notebook tab made by hand (ipynb_test_tab.h; another one open on
+ * Open.ipynb), editor_page_set_file() wrapped (TEST_WRAP_test_ipynb_save):
+ * saved now (only when
  * changed; without a file it only says so; a failure said and logged),
  * saved after a pause once changed, Save As with its dialog answered (the
  * name typed, .ipynb added, problems shown in the dialog asked again, a
@@ -16,21 +17,7 @@
 #include <glib/gstdio.h>
 
 static IpynbTab* current;
-
-void __wrap_ipynb_tab_set_status(IpynbTab* t, const gchar* text, gboolean error) {
-    (void)t;
-    ipynb_test_log("status(%s,%d)", text, error);
-}
-
-IpynbTab* __wrap_ipynb_tab_find(AppData* app, const gchar* path) {
-    (void)app;
-    if (current != NULL && g_strcmp0(path, current->path) == 0) return current; /* its own file */
-    return g_str_has_suffix(path, "/Open.ipynb") ? (IpynbTab*)&ipynb_test_calls : NULL;
-}
-
-IpynbTab* __wrap_ipynb_tab_of(GtkWidget* root) {
-    return current != NULL && root == current->root ? current : NULL;
-}
+static GtkWidget* other_win;
 
 void __wrap_editor_page_set_file(GtkWidget* page, const gchar* path) {
     (void)page;
@@ -121,6 +108,14 @@ static IpynbTab* save_tab(GtkWidget** win, gchar** dir) {
     gtk_window_present(GTK_WINDOW(dialog_win));
     t->app->window = GTK_WINDOW(dialog_win);
     current = t;
+    /* The tabs open: this one, another on Open.ipynb */
+    IpynbTab* other = ipynb_test_tab(IPYNB_TEST_DOC, &other_win);
+    other->path = g_build_filename(*dir, "Open.ipynb", NULL);
+    ipynb_test_watched = t;
+    t->app->ipynb_pages = g_ptr_array_new();
+    g_ptr_array_add(t->app->ipynb_pages, t->root);
+    g_ptr_array_add(t->app->ipynb_pages, other->root);
+    g_free(ipynb_test_take_calls());
     if (seen == NULL) seen = g_string_new(NULL);
     return t;
 }
@@ -192,10 +187,12 @@ static void test_save_now(void) {
     assert_calls("status(Saved,0)");
     /* Saved now: the timer dropped */
     ipynb_tab_mark_changed(t);
+    assert_calls("status(Modified,0)");
     ipynb_tab_save_now(t);
     g_assert_cmpuint(t->save_source, ==, 0);
-    assert_calls("status(Modified,0) status(Saved,0)");
+    assert_calls("status(Saved,0)");
     gtk_window_destroy(GTK_WINDOW(dialog_win));
+    gtk_window_destroy(GTK_WINDOW(other_win));
     gtk_window_destroy(GTK_WINDOW(win));
     remove_dir(dir);
 }
@@ -274,6 +271,7 @@ static void test_save_as(void) {
     g_free(exists);
     g_free(folder);
     gtk_window_destroy(GTK_WINDOW(dialog_win));
+    gtk_window_destroy(GTK_WINDOW(other_win));
     gtk_window_destroy(GTK_WINDOW(win));
     remove_dir(dir);
 }
@@ -306,8 +304,6 @@ static void test_may_close(void) {
     g_assert_false(ipynb_save_may_close(t));
     drive_end(id);
     /* confirm_quit asks the same of every notebook page */
-    current->app->ipynb_pages = g_ptr_array_new();
-    g_ptr_array_add(current->app->ipynb_pages, t->root);
     id = drive_with((const Answer[]){{NULL, APP_RESPONSE_CANCEL}});
     g_assert_false(ipynb_tab_confirm_quit(t->app));
     drive_end(id);
@@ -328,9 +324,8 @@ static void test_may_close(void) {
     g_assert_true(file_is_notebook(kept));
     g_free(kept);
     assert_calls("page_file(Kept.ipynb) status(Saved,0)");
-    g_ptr_array_unref(t->app->ipynb_pages);
-    t->app->ipynb_pages = NULL;
     gtk_window_destroy(GTK_WINDOW(dialog_win));
+    gtk_window_destroy(GTK_WINDOW(other_win));
     gtk_window_destroy(GTK_WINDOW(win));
     remove_dir(dir);
 }

@@ -1,7 +1,6 @@
 /* Unit tests of ipynb_menu (rust/lookin/src/jupyter/ipynb_menu.rs): the
- * cell menu and Split Cell over a tab made by hand (ipynb_test_tab.h), the
- * functions of the files still in C wrapped (TEST_WRAP_test_ipynb_menu): a
- * right click opens the menu on the tab's root, its entries for one cell or
+ * cell menu and Split Cell over a tab made by hand (ipynb_test_tab.h, the
+ * effects of the tab's functions logged): a right click opens the menu on the tab's root, its entries for one cell or
  * for the selected cells, their keys, each entry closing the menu and
  * running its command on the cell clicked (the selection's commands for
  * real, Run sending the code cells to a kernel; nothing once the tab is
@@ -13,28 +12,6 @@
 #include "ipynb_test_tab.h"
 #include "jupyter/ipynb_kernel.h"
 
-#define LOG_INDEX(name)                                                                                                \
-    void __wrap_##name(IpynbTab* t, guint index) {                                                                     \
-        (void)t;                                                                                                       \
-        ipynb_test_log(#name "(%u)", index);                                                                           \
-    }
-LOG_INDEX(ipynb_tab_queue_rebuild)
-
-void __wrap_ipynb_tab_update_info(IpynbTab* t) {
-    (void)t;
-    ipynb_test_log("info");
-}
-
-void __wrap_ipynb_tab_insert_cell(IpynbTab* t, guint at, IpynbCellType type) {
-    (void)t;
-    ipynb_test_log("insert(%u,%d)", at, type);
-}
-
-void __wrap_ipynb_tab_set_status(IpynbTab* t, const gchar* text, gboolean error) {
-    (void)t;
-    ipynb_test_log("status(%s,%d)", text, error);
-}
-
 static void assert_calls(const gchar* expected) {
     gchar* calls = ipynb_test_take_calls();
     g_assert_cmpstr(calls, ==, expected);
@@ -43,6 +20,14 @@ static void assert_calls(const gchar* expected) {
 
 static GtkWidget* head_of(IpynbTab* t, guint i) {
     return gtk_widget_get_first_child(gtk_widget_get_parent(g_ptr_array_index(t->views, i)));
+}
+
+/* The cells made again (ipynb_test_tab.h): their menu and extra menu */
+static void attach_menus(IpynbTab* t) {
+    for (guint i = 0; i < t->views->len; i++) {
+        ipynb_menu_attach(t, i, head_of(t, i));
+        ipynb_menu_add_text(t, i, g_ptr_array_index(t->views, i));
+    }
 }
 
 static GtkWidget* popover_of(IpynbTab* t) {
@@ -110,7 +95,9 @@ static void test_cell_menu(void) {
     if (no_display()) return;
     GtkWidget* win;
     IpynbTab* t = ipynb_test_tab(IPYNB_TEST_DOC, &win);
-    for (guint i = 0; i < t->views->len; i++) ipynb_menu_attach(t, i, head_of(t, i));
+    ipynb_test_on_build = attach_menus;
+    ipynb_test_no_focus = TRUE;
+    attach_menus(t);
     ipynb_test_spin(50);
     right_click(t, 1);
     GtkWidget* popover = popover_of(t);
@@ -143,11 +130,17 @@ static void test_cell_menu(void) {
     ipynb_test_spin(20);
     assert_calls("");
     /* Insert drops the selection */
+    guint n = ipynb_doc_n_cells(t->doc);
     choose(t, 2, "Insert Code Cell Above");
-    assert_calls("info insert(2,0)");
+    assert_calls("status(Modified,0) rebuild(2)");
     g_assert_cmpuint(t->anchor, ==, 0);
+    g_assert_cmpuint(ipynb_doc_n_cells(t->doc), ==, n + 1);
+    g_assert_cmpint(ipynb_doc_cell_type(t->doc, 2), ==, IPYNB_CELL_CODE);
     choose(t, 2, "Insert Code Cell Below");
-    assert_calls("insert(3,0)");
+    assert_calls("status(Modified,0) rebuild(3)");
+    g_assert_cmpuint(ipynb_doc_n_cells(t->doc), ==, n + 2);
+    for (guint i = 2; i < 4; i++) ipynb_doc_remove_cell(t->doc, 2); /* as it was */
+    ipynb_test_build_cells(t);
     /* Run: the code cells sent to a kernel (one that starts and stays silent) */
     t->kernel = ipynb_kernel_new(NULL, NULL);
     const gchar* argv[] = {"sh", "-c", "cat > /dev/null", NULL};
@@ -164,26 +157,26 @@ static void test_cell_menu(void) {
     choose(t, 3, "Copy Cell");
     assert_calls("status(1 cell copied,0)");
     choose(t, 0, "Paste Cells Below");
-    assert_calls("status(Modified,0) ipynb_tab_queue_rebuild(1)");
+    assert_calls("status(Modified,0) rebuild(1)");
     t->anchor = 0;
     gchar* source = ipynb_doc_cell_source(t->doc, 1);
     g_assert_cmpstr(source, ==, "x = 1\ny = 2");
     g_free(source);
     choose(t, 1, "Cut Cell");
-    assert_calls("status(1 cell copied,0) status(Modified,0) ipynb_tab_queue_rebuild(1)");
+    assert_calls("status(1 cell copied,0) status(Modified,0) rebuild(1)");
     g_assert_cmpuint(ipynb_doc_n_cells(t->doc), ==, 4);
     choose(t, 2, "Merge with the Next Cell");
-    assert_calls("status(2 cells merged,0) status(Modified,0) ipynb_tab_queue_rebuild(2)");
+    assert_calls("status(2 cells merged,0) status(Modified,0) rebuild(2)");
     g_assert_cmpuint(ipynb_doc_n_cells(t->doc), ==, 3);
     choose(t, 1, "Move Cell Up");
-    assert_calls("status(Modified,0) ipynb_tab_queue_rebuild(0)");
+    assert_calls("status(Modified,0) rebuild(0)");
     choose(t, 1, "Move Cell Down");
-    assert_calls("status(Modified,0) ipynb_tab_queue_rebuild(2)");
+    assert_calls("status(Modified,0) rebuild(2)");
     source = ipynb_doc_cell_source(t->doc, 0);
     g_assert_cmpstr(source, ==, "print('hello')");
     g_free(source);
     choose(t, 0, "Delete Cell");
-    assert_calls("status(Modified,0) ipynb_tab_queue_rebuild(0)");
+    assert_calls("status(Modified,0) rebuild(0)");
     g_assert_cmpuint(ipynb_doc_n_cells(t->doc), ==, 2);
     /* The tab closed: no menu; closed while it shows: the entry does nothing */
     t->closed = TRUE;
@@ -221,7 +214,9 @@ static void test_split(void) {
     if (no_display()) return;
     GtkWidget* win;
     IpynbTab* t = ipynb_test_tab(IPYNB_TEST_DOC, &win);
-    for (guint i = 0; i < t->views->len; i++) ipynb_menu_add_text(t, i, g_ptr_array_index(t->views, i));
+    ipynb_test_on_build = attach_menus;
+    ipynb_test_no_focus = TRUE;
+    attach_menus(t);
     gchar* text = extra_menu(g_ptr_array_index(t->views, 3));
     g_assert_cmpstr(text, ==, "Split Cell cell.split");
     g_free(text);
@@ -240,7 +235,7 @@ static void test_split(void) {
     g_assert_cmpstr(second, ==, "y = 2");
     g_free(first);
     g_free(second);
-    assert_calls("status(Modified,0) ipynb_tab_queue_rebuild(4)");
+    assert_calls("status(Modified,0) rebuild(4)");
     g_assert_true(t->dirty);
     /* A Markdown cell being edited: no longer once split */
     g_hash_table_add(t->editing, GUINT_TO_POINTER(ipynb_doc_cell_key(t->doc, 0)));
@@ -251,7 +246,7 @@ static void test_split(void) {
     gtk_widget_activate_action(view, "cell.split", NULL);
     g_assert_false(g_hash_table_contains(t->editing, GUINT_TO_POINTER(ipynb_doc_cell_key(t->doc, 1))));
     g_assert_cmpuint(g_hash_table_size(t->editing), ==, 0);
-    assert_calls("status(Modified,0) ipynb_tab_queue_rebuild(1)");
+    assert_calls("status(Modified,0) rebuild(1)");
     /* At the very start: nothing to split */
     view = g_ptr_array_index(t->views, 2);
     buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));

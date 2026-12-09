@@ -1,20 +1,12 @@
 /* Unit tests of ipynb_tagbar (rust/lookin/src/jupyter/ipynb_tagbar.rs): the
  * tagbar of a notebook tab made by hand (ipynb_test_tab.h), its cells
- * beside it, ipynb_tab_focus_cell() wrapped (TEST_WRAP_test_ipynb_tagbar):
+ * beside it (the effects of the tab's functions logged):
  * hidden at first, shown with the headings read at once, toggled (the
  * focus in the list, then back in the current cell), read again after a
  * pause once changed, a row activated focusing its cell, released (then
  * every call does nothing). Needs a display: skipped without one. */
 #include "display_test.h"
 #include "ipynb_test_tab.h"
-
-void __wrap_ipynb_tab_focus_cell(IpynbTab* t, guint index) {
-    ipynb_test_log("focus(%u)", index);
-    if (index < t->views->len) {
-        t->current = index;
-        gtk_widget_grab_focus(g_ptr_array_index(t->views, index));
-    }
-}
 
 static void assert_calls(const gchar* expected) {
     gchar* calls = ipynb_test_take_calls();
@@ -64,7 +56,7 @@ static void test_shown(void) {
     t->current = 3;
     ipynb_tagbar_toggle(t);
     g_assert_false(ipynb_tagbar_shown(t));
-    assert_calls("focus(3)");
+    assert_calls("focus(3,0)");
     ipynb_tagbar_toggle(t);
     ipynb_test_spin(50);
     g_assert_true(ipynb_tagbar_shown(t));
@@ -119,7 +111,7 @@ static void test_go_to(void) {
     ipynb_test_spin(100);
     /* ## Part (cell 2): focused, then at the top of the view */
     g_signal_emit_by_name(ipynb_tagbar_list(t), "activate", 1);
-    assert_calls("focus(2)");
+    assert_calls("focus(2,0)");
     g_assert_cmpuint(t->current, ==, 2);
     ipynb_test_spin(100);
     GtkWidget* cell = gtk_widget_get_parent(g_ptr_array_index(t->views, 2));

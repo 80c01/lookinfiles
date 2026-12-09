@@ -193,6 +193,8 @@ pub mod jupyter {
     pub mod ipynb_run;
     pub mod ipynb_save;
     pub mod ipynb_select;
+    pub mod ipynb_tab;
+    pub mod ipynb_tab_cells;
     pub mod ipynb_tab_private;
     pub mod ipynb_tagbar;
 }

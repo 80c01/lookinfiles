@@ -1,33 +1,12 @@
 /* Unit tests of ipynb_select (rust/lookin/src/jupyter/ipynb_select.rs): the
- * cells selected together over a tab made by hand (ipynb_test_tab.h), the
- * functions of ipynb_tab.c wrapped (TEST_WRAP_test_ipynb_select): the run
+ * cells selected together over a tab made by hand (ipynb_test_tab.h, the
+ * effects of the tab's functions logged): the run
  * from the anchor to the current cell (counts, ranges, an action on another
  * cell dropping it, the cells' class), extending it, Escape; delete and
  * Undo, move, set the type, copy / cut / paste, merge and its Undo; the
  * keys; a click on a head. Needs a display: skipped without one. */
 #include "display_test.h"
 #include "ipynb_test_tab.h"
-
-void __wrap_ipynb_tab_update_info(IpynbTab* t) {
-    (void)t;
-    ipynb_test_log("info");
-}
-
-void __wrap_ipynb_tab_focus_cell(IpynbTab* t, guint index) {
-    ipynb_test_log("focus(%u,%d)", index, t->extending);
-    if (index < t->views->len) t->current = index;
-}
-
-void __wrap_ipynb_tab_queue_rebuild(IpynbTab* t, guint focus) {
-    ipynb_test_log("rebuild(%u)", focus);
-    t->current = focus;
-    ipynb_test_build_cells(t);
-}
-
-void __wrap_ipynb_tab_set_status(IpynbTab* t, const gchar* text, gboolean error) {
-    (void)t;
-    ipynb_test_log("status(%s,%d)", text, error);
-}
 
 static void assert_calls(const gchar* expected) {
     gchar* calls = ipynb_test_take_calls();

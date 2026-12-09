@@ -1,6 +1,7 @@
 /* Unit tests of ipynb_bar (rust/lookin/src/jupyter/ipynb_bar.rs): the bar
  * of a notebook tab over a tab made by hand (ipynb_test_tab.h), the
- * functions of the files still in C wrapped (TEST_WRAP_test_ipynb_bar):
+ * functions of the files still in C wrapped (TEST_WRAP_test_ipynb_bar),
+ * the effects of the tab's logged:
  * its parts and their order (the run buttons and the kernel's of
  * ipynb_run.rs first), Undo hidden and kept in t->undo_button, each
  * button calling what it should (the tagbar shown and hidden), the menu's
@@ -12,21 +13,6 @@
 #include "editor/editor.h"
 
 #include <glib/gstdio.h>
-
-void __wrap_ipynb_tab_insert_cell(IpynbTab* t, guint at, IpynbCellType type) {
-    (void)t;
-    ipynb_test_log("insert(%u,%d)", at, type);
-}
-
-void __wrap_ipynb_tab_queue_rebuild(IpynbTab* t, guint focus) {
-    (void)t;
-    ipynb_test_log("queue_rebuild(%u)", focus);
-}
-
-void __wrap_ipynb_tab_rebuild_cells(IpynbTab* t) {
-    (void)t;
-    ipynb_test_log("rebuild");
-}
 
 void __wrap_editor_open_text_file(AppData* app, const gchar* name, const gchar* full) {
     (void)app;
@@ -66,6 +52,7 @@ static void test_parts(void) {
     if (no_display()) return;
     GtkWidget* win;
     IpynbTab* t = ipynb_test_tab(IPYNB_TEST_DOC, &win);
+    ipynb_test_no_focus = TRUE; /* the focus given back by the popovers */
     GtkWidget* old_undo = t->undo_button;
     GtkWidget* bar = make_bar(t);
     g_assert_true(gtk_widget_has_css_class(bar, "ipynb-bar"));
@@ -105,12 +92,20 @@ static void test_buttons(void) {
     if (no_display()) return;
     GtkWidget* win;
     IpynbTab* t = ipynb_test_tab(IPYNB_TEST_DOC, &win);
+    ipynb_test_no_focus = TRUE; /* the focus given back by the popovers */
     GtkWidget* bar = make_bar(t);
     t->current = 2;
     click(bar, "Insert Code Cell Below (Alt+Enter)");
-    assert_calls("insert(3,0)");
+    assert_calls("status(Modified,0) rebuild(3)");
+    g_assert_cmpint(ipynb_doc_cell_type(t->doc, 3), ==, IPYNB_CELL_CODE);
+    t->current = 2;
     click(bar, "Insert Markdown Cell Below");
-    assert_calls("insert(3,1)");
+    assert_calls("status(Modified,0) rebuild(3)");
+    g_assert_cmpint(ipynb_doc_cell_type(t->doc, 3), ==, IPYNB_CELL_MARKDOWN);
+    g_assert_cmpuint(ipynb_doc_n_cells(t->doc), ==, 6);
+    ipynb_doc_remove_cell(t->doc, 3); /* as it was */
+    ipynb_doc_remove_cell(t->doc, 3);
+    ipynb_test_build_cells(t);
     /* Undo (ipynb_select.rs): the cell deleted put back, the button hidden */
     click(bar, "Undo the Last Delete, Cut or Merge");
     assert_calls("");
@@ -118,7 +113,7 @@ static void test_buttons(void) {
     t->deleted_at = 1;
     gtk_widget_set_visible(t->undo_button, TRUE);
     click(bar, "Undo the Last Delete, Cut or Merge");
-    assert_calls("queue_rebuild(1)");
+    assert_calls("status(Modified,0) rebuild(1)");
     g_assert_cmpuint(ipynb_doc_n_cells(t->doc), ==, 4);
     g_assert_cmpuint(t->deleted->len, ==, 0);
     g_assert_false(gtk_widget_get_visible(t->undo_button));
@@ -142,6 +137,7 @@ static void test_menu(void) {
     if (no_display()) return;
     GtkWidget* win;
     IpynbTab* t = ipynb_test_tab(IPYNB_TEST_DOC, &win);
+    ipynb_test_no_focus = TRUE; /* the focus given back by the popovers */
     GtkWidget* bar = make_bar(t);
     GtkWidget* more = gtk_widget_get_last_child(bar);
     GtkPopover* popover = gtk_menu_button_get_popover(GTK_MENU_BUTTON(more));
@@ -150,13 +146,12 @@ static void test_menu(void) {
     g_assert_true(gtk_widget_get_visible(GTK_WIDGET(popover)));
     /* Outputs cleared once (marked changed, saved later): the menu closes first */
     click(GTK_WIDGET(popover), "Clear the Outputs of Every Cell");
-    assert_calls("rebuild");
+    assert_calls("status(Modified,0) rebuild(0)");
     g_assert_false(gtk_widget_get_visible(GTK_WIDGET(popover)));
     GPtrArray* outputs = ipynb_doc_cell_outputs(t->doc, 1, 0);
     g_assert_cmpuint(outputs->len, ==, 0);
     g_ptr_array_unref(outputs);
     g_assert_true(t->dirty);
-    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(t->status)), ==, "Modified");
     g_assert_cmpuint(t->save_source, !=, 0);
     click(GTK_WIDGET(popover), "Clear the Outputs of Every Cell");
     assert_calls("");
@@ -170,10 +165,11 @@ static void test_menu(void) {
     t->path = g_build_filename(dir, "Saved.ipynb", NULL);
     gchar* want = g_strdup_printf("open(Test.ipynb,%s)", t->path);
     click(GTK_WIDGET(popover), "Open the File as Text in an Editor Tab");
-    assert_calls(want);
+    gchar* saved = g_strdup_printf("status(Saved,0) %s", want);
+    assert_calls(saved);
+    g_free(saved);
     g_assert_false(t->dirty);
     g_assert_cmpuint(t->save_source, ==, 0);
-    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(t->status)), ==, "Saved");
     g_assert_true(g_file_test(t->path, G_FILE_TEST_IS_REGULAR));
     click(GTK_WIDGET(popover), "Open the File as Text in an Editor Tab");
     assert_calls(want);
