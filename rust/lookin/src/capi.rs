@@ -793,26 +793,6 @@ pub mod code_intel {
     }
 }
 
-/// src/code/code_edits.h (C)
-pub mod code_edits {
-    use crate::core::app_types::AppData;
-    use crate::glib::Gboolean;
-    use gtk4::ffi::GtkTextBuffer;
-    use gtk4::glib::ffi::GPtrArray;
-    use std::ffi::{c_char, c_int, c_uint, c_void};
-
-    /// CodeEditsDoneFunc
-    pub type CodeEditsDoneFunc =
-        Option<unsafe extern "C" fn(app: *mut AppData, edits: c_uint, files: c_uint, failed: c_uint, data: *mut c_void)>;
-
-    extern "C" {
-        pub fn code_edits_line(buf: *mut GtkTextBuffer, line: c_int) -> *mut c_char;
-        pub fn code_edits_apply_buffer(buf: *mut GtkTextBuffer, edits: *const GPtrArray, utf8: Gboolean) -> c_uint;
-        pub fn code_edits_apply(app: *mut AppData, edit: *const c_void, utf8: Gboolean, done: CodeEditsDoneFunc,
-                                data: *mut c_void);
-    }
-}
-
 /// src/markup/markdown.h (C)
 pub mod markdown {
     use crate::glib::Gboolean;

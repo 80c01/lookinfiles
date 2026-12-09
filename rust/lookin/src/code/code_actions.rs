@@ -6,7 +6,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::code_edits::{code_edits_apply, code_edits_apply_buffer};
+use crate::code::code_edits::{code_edits_apply, code_edits_apply_buffer};
 use crate::capi::code_intel::{code_intel_code_actions, code_intel_execute_command, code_intel_format,
                               code_intel_resolve_action, code_intel_supports, CODE_INTEL_CODE_ACTIONS, CODE_INTEL_FORMAT,
                               CODE_INTEL_FORMAT_RANGE};
@@ -193,7 +193,7 @@ unsafe fn apply_action(from: &Job, action: &LspCodeAction, utf8: Gboolean) {
     say(from, text);
     gffi::g_free(text.cast());
     if !action.edit.is_null() {
-        code_edits_apply(from.app, action.edit, utf8, Some(on_applied), job_new(from.app, from.tab, from.message).cast());
+        code_edits_apply(from.app, action.edit.cast(), utf8, Some(on_applied), job_new(from.app, from.tab, from.message).cast());
     }
     if !action.command.is_null()
        && code_intel_execute_command(from.app, from.tab, action.command, action.arguments) == FALSE

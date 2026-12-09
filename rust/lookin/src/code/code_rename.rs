@@ -5,7 +5,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::code_edits::{code_edits_apply, code_edits_line};
+use crate::code::code_edits::{code_edits_apply, code_edits_line};
 use crate::capi::code_intel::{code_intel_prepare_rename, code_intel_rename, code_intel_supports_rename,
                               code_intel_utf8_positions};
 use crate::capi::code_nav::{code_nav_is_code, CodeNavMessageFunc};
