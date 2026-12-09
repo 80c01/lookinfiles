@@ -179,6 +179,7 @@ pub mod markup {
     pub mod html_grid;
     pub mod html_tags;
     pub mod html_text;
+    pub mod markdown;
     pub mod markdown_link;
     pub mod markdown_parse;
     pub mod markdown_table;
