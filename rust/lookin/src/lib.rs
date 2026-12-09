@@ -135,6 +135,7 @@ pub mod clock {
 
 pub mod git {
     pub mod git_code_stats;
+    pub mod git_diff_text;
     pub mod git_filter;
     pub mod git_graph;
     pub mod git_graph_cell;
