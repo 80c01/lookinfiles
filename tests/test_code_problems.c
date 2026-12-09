@@ -1,8 +1,8 @@
 /* Unit tests of code_problems (rust/lookin/src/code/code_problems.rs),
  * on the real diagnostics (code_diag) with the editor's functions faked
  * (editor_open_at, editor_remove_page, editor_page_set_movable,
- * editor_page_set_layout_key, editor_page_show_context_menu and
- * git_tab_page wrapped): the Problems tab goes after the Git and
+ * editor_page_set_layout_key and editor_page_show_context_menu wrapped,
+ * the real Git tab): the Problems tab goes after the Git and
  * References tabs, lists the workspace's files (a header per file, its
  * count, then its rows), sums them up, filters by severity and text,
  * opens a row; a workspace hidden keeps its tab aside and gets it back;
@@ -11,6 +11,7 @@
 #include "code/code_problems.h"
 #include "code/code_diag.h"
 #include "editor/editor.h"
+#include "git/git_tab.h"
 #include "display_test.h"
 
 #include <string.h>
@@ -51,12 +52,6 @@ void __wrap_editor_page_show_context_menu(AppData* app, GtkWidget* child, GtkWid
     (void)target;
     g_string_append(log_, "menu;");
     close(child, data);
-}
-
-GtkWidget* __wrap_git_tab_page(AppData* app);
-GtkWidget* __wrap_git_tab_page(AppData* app) {
-    (void)app;
-    return git_page;
 }
 
 static void on_message(EditorTab* tab, const gchar* message) {
@@ -124,8 +119,8 @@ static void test_page(void) {
     app->editors = g_list_append(NULL, tab);
     app->notebook = gtk_notebook_new();
     gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), gtk_label_new("preview"), NULL);
-    git_page = gtk_label_new("git");
-    gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), git_page, NULL);
+    git_tab_init(app); /* the real Git tab, second */
+    git_page = git_tab_page(app);
     gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), gtk_label_new("other"), NULL);
     app->viewer_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_box_append(GTK_BOX(app->viewer_box), app->notebook);

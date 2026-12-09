@@ -3,8 +3,8 @@
  * and the editor faked (code_intel_references, code_intel_server_label,
  * editor_open_at, editor_find_tab, editor_remove_page,
  * editor_page_set_movable, editor_page_set_layout_key,
- * editor_page_show_context_menu, git_tab_page and
- * remote_path_display_name wrapped): the server's references are listed
+ * editor_page_show_context_menu and remote_path_display_name wrapped, the
+ * real Git tab): the server's references are listed
  * in a References tab after the Git tab (the file of the lookup first, a
  * header per file with its count, then its lines), a row opens its place
  * (remembered first), the back key returns to the lookup; without a
@@ -20,6 +20,7 @@
 #include "code/code_nav.h"
 #include "code/lsp_protocol.h"
 #include "editor/editor.h"
+#include "git/git_tab.h"
 #include "display_test.h"
 
 #include <glib/gstdio.h>
@@ -116,12 +117,6 @@ void __wrap_editor_page_show_context_menu(AppData* app, GtkWidget* child, GtkWid
     menu_child = child;
 }
 
-GtkWidget* __wrap_git_tab_page(AppData* app);
-GtkWidget* __wrap_git_tab_page(AppData* app) {
-    (void)app;
-    return git_page;
-}
-
 gchar* __wrap_remote_path_display_name(AppData* app, const gchar* path);
 gchar* __wrap_remote_path_display_name(AppData* app, const gchar* path) {
     (void)app;
@@ -214,8 +209,8 @@ static World world_new(void) {
     open_tab = w.tab;
     w.app->notebook = gtk_notebook_new();
     gtk_notebook_append_page(GTK_NOTEBOOK(w.app->notebook), gtk_label_new("preview"), NULL);
-    git_page = gtk_label_new("git");
-    gtk_notebook_append_page(GTK_NOTEBOOK(w.app->notebook), git_page, NULL);
+    git_tab_init(w.app); /* the real Git tab, second */
+    git_page = git_tab_page(w.app);
     gtk_notebook_append_page(GTK_NOTEBOOK(w.app->notebook), gtk_label_new("other"), NULL);
     w.app->viewer_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_size_request(w.app->viewer_box, 600, 400);

@@ -686,11 +686,11 @@ TEST_WRAP_test_code_help = -Wl,--wrap=code_intel_hover -Wl,--wrap=code_intel_sig
 TEST_WRAP_test_code_diag = -Wl,--wrap=editor_find_tab
 TEST_WRAP_test_code_problems = -Wl,--wrap=editor_open_at -Wl,--wrap=editor_remove_page \
 	-Wl,--wrap=editor_page_set_movable -Wl,--wrap=editor_page_set_layout_key \
-	-Wl,--wrap=editor_page_show_context_menu -Wl,--wrap=git_tab_page
+	-Wl,--wrap=editor_page_show_context_menu
 TEST_WRAP_test_code_refs = -Wl,--wrap=code_intel_references -Wl,--wrap=code_intel_server_label \
 	-Wl,--wrap=editor_open_at -Wl,--wrap=editor_find_tab -Wl,--wrap=editor_remove_page \
 	-Wl,--wrap=editor_page_set_movable -Wl,--wrap=editor_page_set_layout_key \
-	-Wl,--wrap=editor_page_show_context_menu -Wl,--wrap=git_tab_page \
+	-Wl,--wrap=editor_page_show_context_menu \
 	-Wl,--wrap=remote_path_display_name
 TEST_WRAP_test_code_nav = -Wl,--wrap=code_intel_definition -Wl,--wrap=code_intel_server_label \
 	-Wl,--wrap=editor_open_at -Wl,--wrap=editor_find_tab
