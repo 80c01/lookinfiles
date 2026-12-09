@@ -137,6 +137,7 @@ pub mod git {
     pub mod git_code_stats;
     pub mod git_filter;
     pub mod git_graph;
+    pub mod git_graph_cell;
     pub mod git_lib;
     pub mod git_log;
     pub mod git_mirror;
