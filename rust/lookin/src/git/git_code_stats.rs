@@ -16,26 +16,26 @@ const BINARY_PROBE: usize = 8000;
 /// GitLangStats
 #[repr(C)]
 pub struct GitLangStats {
-    name: *mut c_char,
-    files: c_uint,
-    lines: u64,
-    nonblank: u64,
-    bytes: u64,
+    pub name: *mut c_char,
+    pub files: c_uint,
+    pub lines: u64,
+    pub nonblank: u64,
+    pub bytes: u64,
 }
 
 /// GitCodeStats
 #[repr(C)]
 pub struct GitCodeStats {
-    files: c_uint,
-    lines: u64,
-    nonblank: u64,
-    bytes: u64,
-    binary: c_uint,
-    generated: c_uint,
-    large: c_uint,
-    languages: *mut GPtrArray,
-    by_name: *mut GHashTable,
-    tree: *mut c_char,
+    pub files: c_uint,
+    pub lines: u64,
+    pub nonblank: u64,
+    pub bytes: u64,
+    pub binary: c_uint,
+    pub generated: c_uint,
+    pub large: c_uint,
+    pub languages: *mut GPtrArray,
+    pub by_name: *mut GHashTable,
+    pub tree: *mut c_char,
 }
 
 type Table = &'static [(&'static str, &'static CStr)];
