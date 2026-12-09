@@ -34,8 +34,8 @@ extern "C" {
 /// OrgPos (org_doc.h)
 #[repr(C)]
 pub struct OrgPos {
-    line: c_int,
-    col: c_int,
+    pub line: c_int,
+    pub col: c_int,
 }
 
 /// OrgSwap (org_doc.h)

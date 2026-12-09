@@ -343,6 +343,7 @@ pub mod preview_state {
         pub fn preview_state_zoom(app: *const AppData) -> f64;
         pub fn preview_state_set_zoom(app: *mut AppData, zoom: f64);
         pub fn preview_state_slides(app: *const AppData) -> Gboolean;
+        pub fn preview_state_name(app: *const AppData) -> *const std::ffi::c_char;
     }
 }
 

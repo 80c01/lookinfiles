@@ -260,6 +260,7 @@ pub mod org {
     pub mod org_list;
     pub mod org_table;
     pub mod org_time;
+    pub mod orgmode;
 }
 
 pub mod preview {
