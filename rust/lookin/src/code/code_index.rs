@@ -70,11 +70,11 @@ pub struct CodeQuery {
 /// CodeReference (code_index.h)
 #[repr(C)]
 pub struct CodeReference {
-    path: *mut c_char,
-    line: c_int,
-    column: c_int,
-    length: c_int,
-    text: *mut c_char,
+    pub path: *mut c_char,
+    pub line: c_int,
+    pub column: c_int,
+    pub length: c_int,
+    pub text: *mut c_char,
 }
 
 fn cancelled(cancellable: *mut c_void) -> bool {

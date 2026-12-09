@@ -1,7 +1,7 @@
 /* Unit tests of code_goto (rust/lookin/src/code/code_goto.rs), with the
  * language server faked (code_intel_provides, code_intel_request and the
- * column conversions wrapped) and the jump and the implementations list
- * wrapped: a file without code navigation, no word under the cursor, no
+ * column conversions wrapped) and the jump wrapped (the implementations
+ * list is the real References tab): a file without code navigation, no word under the cursor, no
  * server; one implementation is jumped to and named (path relative to the
  * project, the server named) in the destination tab; several are listed,
  * the word itself left out; a type definition among several goes to the
@@ -101,21 +101,20 @@ EditorTab* __wrap_code_nav_jump(AppData* app, EditorTab* from, const gchar* path
     return dest_tab;
 }
 
-void __wrap_code_refs_show_implementations(AppData* app, EditorTab* tab, CodeNavMessageFunc message,
-                                           const gchar* name, GPtrArray* locations);
-void __wrap_code_refs_show_implementations(AppData* app, EditorTab* tab, CodeNavMessageFunc message,
-                                           const gchar* name, GPtrArray* locations) {
-    (void)app;
-    (void)tab;
-    (void)message;
-    g_string_append_printf(log_, "list %s:", name);
-    for (guint i = 0; i < locations->len; i++) {
-        LspLocation* loc = g_ptr_array_index(locations, i);
-        g_string_append_c(log_, ' ');
-        log_path(loc->path);
-        g_string_append_printf(log_, ":%d:%d", loc->line, loc->column);
+/* The list view under w */
+static GtkWidget* find_list(GtkWidget* w) {
+    if (GTK_IS_LIST_VIEW(w)) return w;
+    for (GtkWidget* c = gtk_widget_get_first_child(w); c != NULL; c = gtk_widget_get_next_sibling(c)) {
+        GtkWidget* f = find_list(c);
+        if (f != NULL) return f;
     }
-    g_string_append_c(log_, ';');
+    return NULL;
+}
+
+/* The text of the visible labels under w, '|' after each */
+static void labels(GString* s, GtkWidget* w) {
+    if (GTK_IS_LABEL(w) && gtk_widget_get_visible(w)) g_string_append_printf(s, "%s|", gtk_label_get_text(GTK_LABEL(w)));
+    for (GtkWidget* c = gtk_widget_get_first_child(w); c != NULL; c = gtk_widget_get_next_sibling(c)) labels(s, c);
 }
 
 static void on_message(EditorTab* tab, const gchar* message) {
@@ -236,8 +235,21 @@ static void test_several(void) {
     code_goto_implementation(w.app, w.tab, FALSE, on_message);
     g_string_truncate(log_, 0);
     /* The word itself (line 1, bytes 11 to 21) is not a destination */
+    /* Listed in the References tab (the real one, code_refs): a header and
+     * a row per file */
+    w.app->notebook = gtk_notebook_new();
+    g_object_ref_sink(w.app->notebook);
     answer(&w, 0, "[" LOC("@P/main.c", 1, 21) "," LOC("@P/a.c", 3, 0) "," LOC("@P/b.c", 5, 2) "]");
-    g_assert_cmpstr(log_->str, ==, "list shape_area: <p>/a.c:3:0 <p>/b.c:5:2;");
+    g_assert_cmpstr(log_->str, ==, "");
+    g_assert_nonnull(w.app->refs_page);
+    GString* shown = g_string_new(NULL);
+    labels(shown, w.app->refs_page);
+    g_assert_cmpstr(shown->str, ==, "Implementations of shape_area: 2 in 2 files (clangd; Enter opens)|");
+    g_string_free(shown, TRUE);
+    GtkWidget* list = find_list(w.app->refs_page);
+    g_assert_cmpuint(g_list_model_get_n_items(G_LIST_MODEL(gtk_list_view_get_model(GTK_LIST_VIEW(list)))), ==, 4);
+    g_object_unref(w.app->notebook);
+    w.app->notebook = NULL;
     /* Only the word: nothing found */
     g_string_truncate(log_, 0);
     code_goto_implementation(w.app, w.tab, FALSE, on_message);

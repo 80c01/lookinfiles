@@ -528,28 +528,7 @@ pub mod tree_nav {
     }
 }
 
-/// src/code/code_refs.h (C)
-pub mod code_refs {
-    use crate::core::app_types::AppData;
-    use gtk4::ffi::GtkWidget;
-    use gtk4::glib::ffi::GPtrArray;
-    use std::ffi::{c_char, c_void};
-
-    extern "C" {
-        pub fn code_refs_show_searching(app: *mut AppData, query: *const c_char, root: *const c_char);
-        pub fn code_refs_show_search(app: *mut AppData, query: *const c_char, refs: *mut GPtrArray, root: *const c_char,
-                                     how: *const c_char, note: *const c_char, area: *const c_void);
-        pub fn code_refs_set_search(page: *mut GtkWidget, query: *const c_char, refs: *mut GPtrArray,
-                                    root: *const c_char, how: *const c_char, note: *const c_char, area: *const c_void);
-        pub fn code_refs_detach_search(app: *mut AppData) -> *mut GtkWidget;
-        pub fn code_refs_attach_search(app: *mut AppData, page: *mut GtkWidget);
-        pub fn code_refs_show_implementations(app: *mut AppData, tab: *mut crate::core::app_types::EditorTab,
-                                              message: crate::capi::code_nav::CodeNavMessageFunc, name: *const c_char,
-                                              locations: *mut GPtrArray);
-    }
-}
-
-/// What disk_usage_tab calls in C: src/core/remote_path.h,
+/// What disk_usage_tab calls in C: src/core/remote_path.h, src/git/git_tab.h,
 /// src/explorer/file_list.h
 pub mod disk_usage_tab {
     use crate::core::app_types::AppData;
@@ -685,6 +664,7 @@ pub mod code_nav {
         pub fn code_nav_find(app: *mut AppData, tab: *mut EditorTab, name: *const c_char, func: CodeNavFoundFunc,
                              data: *mut std::ffi::c_void) -> Gboolean;
         pub fn code_nav_is_code(tab: *mut EditorTab) -> Gboolean;
+        pub fn code_nav_remember(app: *mut AppData, path: *const c_char, line: c_int, index: c_int);
         pub fn code_nav_jump(app: *mut AppData, from: *mut EditorTab, path: *const c_char, line: c_int, index: c_int)
                              -> *mut EditorTab;
     }

@@ -33,6 +33,8 @@ pub mod code {
     pub mod code_highlight;
     pub mod code_outline;
     pub mod code_problems;
+    pub mod code_refs;
+    pub mod code_refs_find;
     pub mod code_rename;
     pub mod code_symbols;
     pub mod code_workspace_symbols;
