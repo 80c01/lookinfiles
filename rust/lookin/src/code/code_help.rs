@@ -16,7 +16,7 @@
 use crate::capi::code_intel::{code_intel_hover, code_intel_signature, code_intel_signature_triggers};
 use crate::capi::code_nav::{code_nav_find, code_nav_is_code, CodeNavMessageFunc};
 use crate::capi::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
-use crate::capi::code_diag::code_diag_at;
+use crate::code::code_diag::code_diag_at;
 use crate::code::code_highlight::{code_highlight_attach, code_highlight_detach};
 use crate::code::code_index::CodeMatch;
 use crate::code::code_lint::code_lint_source_name;

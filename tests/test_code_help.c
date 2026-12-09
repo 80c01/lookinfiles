@@ -1,7 +1,7 @@
 /* Unit tests of code_help (rust/lookin/src/code/code_help.rs), with the
  * language server and the index faked (code_intel_hover,
- * code_intel_signature, code_intel_signature_triggers, code_diag_at and
- * code_nav_find wrapped): help on a word shows the server's hover (its
+ * code_intel_signature, code_intel_signature_triggers and code_nav_find
+ * wrapped; the problems stored in code_diag): help on a word shows the server's hover (its
  * headings flattened, "#" without a space kept), or the index's declaration, documentation, kind
  * and place when the server has none; nothing found, no identifier, a text
  * file are said; a problem at the place comes first or alone; a stale
@@ -21,7 +21,6 @@
 
 static GString* log_;
 static gboolean hover_on, signature_on;
-static const gchar* diag;
 static CodeIntelTextFunc hover_func;
 static gpointer hover_data;
 static CodeIntelSignatureFunc sig_func;
@@ -58,15 +57,6 @@ const gchar* __wrap_code_intel_signature_triggers(AppData* app, EditorTab* tab) 
     (void)app;
     (void)tab;
     return "(,";
-}
-
-gchar* __wrap_code_diag_at(AppData* app, EditorTab* tab, gint line, gint index);
-gchar* __wrap_code_diag_at(AppData* app, EditorTab* tab, gint line, gint index) {
-    (void)app;
-    (void)tab;
-    (void)line;
-    (void)index;
-    return g_strdup(diag);
 }
 
 gboolean __wrap_code_nav_find(AppData* app, EditorTab* tab, const gchar* name, CodeNavFoundFunc func, gpointer data);
@@ -112,14 +102,29 @@ static void world_new(World* w, const gchar* name, const gchar* text) {
     log_ = g_string_new(NULL);
     hover_on = TRUE;
     signature_on = TRUE;
-    diag = NULL;
     hover_func = NULL;
     sig_func = NULL;
     find_func = NULL;
     code_help_attach(w->app, w->tab, on_message);
 }
 
+/* A problem over the whole first line (code_diag, the real one), or none */
+static void set_diag(World* w, LspSeverity severity, const gchar* message) {
+    if (message == NULL) {
+        code_diag_forget(w->app, w->tab->path);
+        return;
+    }
+    GPtrArray* diags = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_diagnostic_free);
+    LspDiagnostic* d = g_new0(LspDiagnostic, 1);
+    d->end_column = 40;
+    d->severity = severity;
+    d->message = g_strdup(message);
+    g_ptr_array_add(diags, d);
+    code_diag_store(w->app, w->tab->path, w->tab->buffer, diags);
+}
+
 static void world_free(World* w) {
+    code_diag_shutdown(w->app);
     code_help_detach(w->tab);
     gtk_window_destroy(GTK_WINDOW(w->win));
     g_list_free(w->app->editors);
@@ -236,19 +241,19 @@ static void test_help(void) {
     g_assert_false(shown(&w));
 
     /* A problem here comes first */
-    diag = "**error**: bad";
+    set_diag(&w, LSP_SEVERITY_ERROR, "bad");
     code_help_show(w.app, w.tab);
     f = hover_func;
     f(w.app, w.tab, "Hover", hover_data);
     ASSERT_CARD(&w, "error: bad\n\n\n \n\n\nHover"); /* then the rule */
 
     /* No identifier: said, or the problem alone */
-    diag = NULL;
+    set_diag(&w, LSP_SEVERITY_ERROR, NULL);
     g_string_truncate(log_, 0);
     cursor_at(&w, 14); /* the space after "," */
     code_help_show(w.app, w.tab);
     g_assert_cmpstr(log_->str, ==, "message No identifier under the cursor;");
-    diag = "warning: here";
+    set_diag(&w, LSP_SEVERITY_WARNING, "here");
     code_help_show(w.app, w.tab);
     g_assert_true(shown(&w));
     ASSERT_CARD(&w, "warning: here");

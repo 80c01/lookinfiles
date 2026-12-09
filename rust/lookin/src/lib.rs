@@ -26,6 +26,7 @@ pub mod code {
     pub mod code_kind_drop;
     pub mod code_actions;
     pub mod code_complete;
+    pub mod code_diag;
     pub mod code_edits;
     pub mod code_goto;
     pub mod code_help;

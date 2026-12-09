@@ -561,20 +561,12 @@ pub mod disk_usage_tab {
     }
 }
 
-/// What task_run calls in C: src/code/code_diag.h, src/editor/editor.h,
-/// src/editor/editor_modes.h, src/editor/editor_watch.h, src/latex/latex_build.h
+/// What task_run calls in C: src/editor/editor.h, src/editor/editor_modes.h,
+/// src/editor/editor_watch.h, src/latex/latex_build.h
 pub mod task_run {
-    use crate::code::lsp_protocol::LspDiagnostic;
     use crate::core::app_types::{AppData, EditorTab};
-    use gtk4::glib::ffi::{GError, GPtrArray};
+    use gtk4::glib::ffi::GError;
     use std::ffi::{c_char, c_int, c_void};
-
-    /// CodeDiagEntry
-    #[repr(C)]
-    pub struct CodeDiagEntry {
-        pub path: *mut c_char,
-        pub diag: LspDiagnostic,
-    }
 
     /// EditorWatchSaveAction
     pub const EDITOR_WATCH_SAVE_OK: c_int = 0;
@@ -585,8 +577,6 @@ pub mod task_run {
     pub type TaskRunDoneFunc = unsafe extern "C" fn(app: *mut AppData, result: c_int, data: *mut c_void);
 
     extern "C" {
-        pub fn code_diag_entry_free(entry: *mut CodeDiagEntry);
-        pub fn code_diag_set_task(app: *mut AppData, entries: *const GPtrArray);
         pub fn editor_watch_before_save(app: *mut AppData, tab: *mut EditorTab) -> c_int;
         pub fn editor_tab_write(tab: *mut EditorTab, path: *const c_char, error: *mut *mut GError) -> c_int;
         pub fn editor_tab_label_update(tab: *mut EditorTab);
@@ -790,16 +780,6 @@ pub mod code_intel {
         pub fn code_intel_server_label(app: *mut AppData, tab: *mut EditorTab) -> *mut c_char;
         pub fn code_intel_server_status(app: *mut AppData, tab: *mut EditorTab, errors: *mut c_uint, warnings: *mut c_uint)
                                         -> *mut c_char;
-    }
-}
-
-/// src/code/code_diag.h (C)
-pub mod code_diag {
-    use crate::core::app_types::{AppData, EditorTab};
-    use std::ffi::{c_char, c_int};
-
-    extern "C" {
-        pub fn code_diag_at(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int) -> *mut c_char;
     }
 }
 
