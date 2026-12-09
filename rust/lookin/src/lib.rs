@@ -177,6 +177,7 @@ pub mod latex {
 
 pub mod markup {
     pub mod html_grid;
+    pub mod html_tags;
     pub mod html_text;
     pub mod markdown_link;
     pub mod md_out;
