@@ -176,6 +176,7 @@ pub mod latex {
 }
 
 pub mod markup {
+    pub mod html;
     pub mod html_grid;
     pub mod html_tags;
     pub mod html_text;
