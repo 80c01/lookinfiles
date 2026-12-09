@@ -27,6 +27,7 @@ pub mod code {
     pub mod code_actions;
     pub mod code_edits;
     pub mod code_goto;
+    pub mod code_highlight;
     pub mod code_outline;
     pub mod code_rename;
     pub mod code_symbols;
