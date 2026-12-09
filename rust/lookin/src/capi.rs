@@ -700,25 +700,6 @@ pub mod code_nav {
     }
 }
 
-/// src/code/code_outline.h (C)
-pub mod code_outline {
-    use crate::core::app_types::{AppData, EditorTab};
-    use crate::glib::Gboolean;
-    use gtk4::gio::ffi::GCancellable;
-    use gtk4::glib::ffi::{GDestroyNotify, GPtrArray};
-    use std::ffi::{c_char, c_void};
-
-    /// CodeOutlineFunc
-    pub type CodeOutlineFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, entries: *mut GPtrArray,
-                                                           source: *const c_char, data: *mut c_void)>;
-
-    extern "C" {
-        pub fn code_outline_supported(tab: *mut EditorTab) -> Gboolean;
-        pub fn code_outline_collect(app: *mut AppData, tab: *mut EditorTab, cancellable: *mut GCancellable,
-                                    func: CodeOutlineFunc, data: *mut c_void, destroy: GDestroyNotify);
-    }
-}
-
 /// src/code/code_intel.h (C)
 pub mod code_intel {
     use crate::capi::json_value::JsonValue;
