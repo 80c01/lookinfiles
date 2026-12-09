@@ -5,7 +5,7 @@
 //! file. Scans run in a worker thread on a copy of the text.
 
 use crate::capi::code_intel::{code_intel_document_symbols, code_intel_server_label};
-use crate::capi::code_nav::code_nav_is_code;
+use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_entry_new, code_outline_markdown,
                                      code_outline_sort, CodeOutlineEntry};
 use crate::code::code_scan::code_scan_text;

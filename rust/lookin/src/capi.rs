@@ -646,30 +646,6 @@ pub mod preview_doc_view {
     }
 }
 
-/// src/code/code_nav.h (C)
-pub mod code_nav {
-    use crate::core::app_types::{AppData, EditorTab};
-    use crate::glib::Gboolean;
-    use std::ffi::{c_char, c_int};
-
-    /// CodeNavMessageFunc
-    pub type CodeNavMessageFunc = Option<unsafe extern "C" fn(tab: *mut EditorTab, message: *const c_char)>;
-    /// CodeNavFoundFunc
-    pub type CodeNavFoundFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab,
-                                                            m: *const crate::code::code_index::CodeMatch,
-                                                            doc: *const c_char, root: *const c_char,
-                                                            data: *mut std::ffi::c_void)>;
-
-    extern "C" {
-        pub fn code_nav_find(app: *mut AppData, tab: *mut EditorTab, name: *const c_char, func: CodeNavFoundFunc,
-                             data: *mut std::ffi::c_void) -> Gboolean;
-        pub fn code_nav_is_code(tab: *mut EditorTab) -> Gboolean;
-        pub fn code_nav_remember(app: *mut AppData, path: *const c_char, line: c_int, index: c_int);
-        pub fn code_nav_jump(app: *mut AppData, from: *mut EditorTab, path: *const c_char, line: c_int, index: c_int)
-                             -> *mut EditorTab;
-    }
-}
-
 /// src/code/code_intel.h (C)
 pub mod code_intel {
     use crate::capi::json_value::JsonValue;

@@ -5,7 +5,7 @@
 
 use super::code_refs::{next_refs_serial, refs_serial, show_references};
 use crate::capi::code_intel::{code_intel_references, code_intel_server_label};
-use crate::capi::code_nav::{code_nav_is_code, CodeNavMessageFunc};
+use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
 use crate::capi::editor::editor_find_tab;
 use crate::code::code_index::{code_index_project_files, code_index_project_root, code_index_references,
                               code_reference_free, CodeReference};

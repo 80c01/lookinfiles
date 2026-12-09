@@ -5,7 +5,7 @@
 //! Written on the C API of GTK, as the C was; the list items are a GObject
 //! subclass of the C type name (CodeProbItem).
 
-use crate::capi::code_nav::CodeNavMessageFunc;
+use crate::code::code_nav::CodeNavMessageFunc;
 use crate::git::git_tab::git_tab_page;
 use crate::capi::editor::{editor_open_at, editor_page_set_layout_key, editor_page_set_movable,
                           editor_page_show_context_menu, editor_remove_page};

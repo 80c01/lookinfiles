@@ -3,7 +3,7 @@
  * and the editor faked (code_intel_references, code_intel_server_label,
  * editor_open_at, editor_find_tab, editor_remove_page,
  * editor_page_set_movable, editor_page_set_layout_key,
- * editor_page_show_context_menu, git_tab_page, code_nav_remember and
+ * editor_page_show_context_menu, git_tab_page and
  * remote_path_display_name wrapped): the server's references are listed
  * in a References tab after the Git tab (the file of the lookup first, a
  * header per file with its count, then its lines), a row opens its place
@@ -17,6 +17,7 @@
 #include "code/code_refs.h"
 #include "code/code_index.h"
 #include "code/code_intel.h"
+#include "code/code_nav.h"
 #include "code/lsp_protocol.h"
 #include "editor/editor.h"
 #include "display_test.h"
@@ -119,14 +120,6 @@ GtkWidget* __wrap_git_tab_page(AppData* app);
 GtkWidget* __wrap_git_tab_page(AppData* app) {
     (void)app;
     return git_page;
-}
-
-void __wrap_code_nav_remember(AppData* app, const gchar* path, gint line, gint index);
-void __wrap_code_nav_remember(AppData* app, const gchar* path, gint line, gint index) {
-    (void)app;
-    g_string_append(log_, "remember ");
-    log_rooted(path);
-    g_string_append_printf(log_, " %d:%d;", line, index);
 }
 
 gchar* __wrap_remote_path_display_name(AppData* app, const gchar* path);
@@ -308,12 +301,22 @@ static void test_server(void) {
     g_signal_emit_by_name(list, "activate", 4);
     g_signal_emit_by_name(list, "activate", 0); /* a header: nothing */
     /* a header: its file's first occurrence; the cursor of the lookup remembered */
-    g_assert_cmpstr(log_->str, ==, "open <p>/b.c 0:11;remember <p>/a.c 1:23;open <p>/a.c 0:4;remember <p>/a.c 1:23;");
+    g_assert_cmpstr(log_->str, ==, "open <p>/b.c 0:11;open <p>/a.c 0:4;");
     /* The back key (Notepad: Ctrl+Alt+-) returns to the lookup */
     g_string_truncate(log_, 0);
     g_assert_false(list_key(page, GDK_KEY_a, GDK_CONTROL_MASK | GDK_ALT_MASK));
     g_assert_true(list_key(page, GDK_KEY_minus, GDK_CONTROL_MASK | GDK_ALT_MASK));
     g_assert_cmpstr(log_->str, ==, "open <p>/a.c 1:23;");
+    /* The cursor of the lookup was remembered in the jump history: once
+     * the cursor moved, Back returns there */
+    GtkTextIter start;
+    gtk_text_buffer_get_start_iter(w.tab->buffer, &start);
+    gtk_text_buffer_place_cursor(w.tab->buffer, &start);
+    g_string_truncate(log_, 0);
+    g_assert_true(code_nav_back(w.app, w.tab, on_message));
+    g_assert_cmpstr(log_->str, ==, "open <p>/a.c 1:23;message Back to a.c:2;");
+    gtk_text_buffer_get_iter_at_line_index(w.tab->buffer, &start, 1, 23);
+    gtk_text_buffer_place_cursor(w.tab->buffer, &start);
 
     /* None found: said in the page */
     code_refs_find(w.app, w.tab, on_message);

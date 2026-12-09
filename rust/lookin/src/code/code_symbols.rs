@@ -7,7 +7,7 @@
 //! Written on the C API of GTK, as the C was; a symbol is a GObject type of
 //! its own (CodeSymbolItem), its data read through a raw pointer.
 
-use crate::capi::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc};
+use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
 use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_key, code_kind_drop_kinds, code_kind_drop_new,
                                   code_kind_drop_set_counts, code_kind_drop_widget, CodeKindDrop};

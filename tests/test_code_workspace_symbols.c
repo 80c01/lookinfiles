@@ -1,7 +1,7 @@
 /* Unit tests of code_workspace_symbols
  * (rust/lookin/src/code/code_workspace_symbols.rs), on a small project in a
  * temporary folder, with the language server faked
- * (code_intel_workspace_symbols wrapped) and code_nav_jump wrapped (the
+ * (code_intel_workspace_symbols wrapped) and editor_open_at wrapped (the
  * jumps recorded): without a server the index lists the project's symbols
  * matching the query, Enter jumps to the selected one and closes; with a
  * server its symbols are listed (detail and container, the server named in
@@ -59,11 +59,13 @@ gchar* __wrap_code_intel_server_label(AppData* app, EditorTab* tab) {
     return g_strdup("pyright");
 }
 
-EditorTab* __wrap_code_nav_jump(AppData* app, EditorTab* from, const gchar* path, gint line, gint index);
-EditorTab* __wrap_code_nav_jump(AppData* app, EditorTab* from, const gchar* path, gint line, gint index) {
-    (void)app;
-    g_string_append_printf(jumps, "%s %s:%d:%d;", from != NULL ? from->name : "(null)", path, line, index);
-    return from;
+/* The real code_nav_jump() opens the destination with editor_open_at():
+ * recorded with the name of the (only) tab, which stays the current one */
+EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index);
+EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index) {
+    EditorTab* tab = app->editors->data;
+    g_string_append_printf(jumps, "%s %s:%d:%d;", tab->name, path, line, index);
+    return tab;
 }
 
 static void spin(gint ms) {

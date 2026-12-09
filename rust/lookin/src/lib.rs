@@ -23,6 +23,7 @@ pub mod chrome {
 
 pub mod code {
     pub mod code_index;
+    pub mod code_nav;
     pub mod code_kind_drop;
     pub mod code_actions;
     pub mod code_complete;

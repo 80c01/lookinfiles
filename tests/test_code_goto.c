@@ -1,6 +1,6 @@
 /* Unit tests of code_goto (rust/lookin/src/code/code_goto.rs), with the
  * language server faked (code_intel_provides, code_intel_request and the
- * column conversions wrapped) and the jump wrapped (the implementations
+ * column conversions wrapped) and editor_open_at wrapped (the implementations
  * list is the real References tab): a file without code navigation, no word under the cursor, no
  * server; one implementation is jumped to and named (path relative to the
  * project, the server named) in the destination tab; several are listed,
@@ -91,10 +91,10 @@ static void log_path(const gchar* path) {
     }
 }
 
-EditorTab* __wrap_code_nav_jump(AppData* app, EditorTab* from, const gchar* path, gint line, gint index);
-EditorTab* __wrap_code_nav_jump(AppData* app, EditorTab* from, const gchar* path, gint line, gint index) {
+/* The real code_nav_jump() opens the destination with editor_open_at() */
+EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index);
+EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index) {
     (void)app;
-    (void)from;
     g_string_append(log_, "jump ");
     log_path(path);
     g_string_append_printf(log_, ":%d:%d;", line, index);

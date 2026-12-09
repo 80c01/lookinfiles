@@ -9,7 +9,7 @@
 //! picker).
 
 use crate::capi::code_intel::{code_intel_cancel, code_intel_server_label, code_intel_workspace_symbols};
-use crate::capi::code_nav::{code_nav_jump, CodeNavMessageFunc};
+use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_index::{code_index_all_files, code_index_project_files, code_index_project_root,
                               code_index_search_symbols, CodeMatch};
 use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_key, code_kind_drop_kinds, code_kind_drop_new,

@@ -13,7 +13,7 @@
 //! references, the index in a worker, code_refs_find()) are in
 //! code_refs_find.rs.
 
-use crate::capi::code_nav::{code_nav_remember, CodeNavMessageFunc};
+use crate::code::code_nav::{code_nav_remember, CodeNavMessageFunc};
 use crate::git::git_tab::git_tab_page;
 use crate::capi::editor::{editor_open_at, editor_page_set_layout_key, editor_page_set_movable,
                           editor_page_show_context_menu, editor_remove_page};

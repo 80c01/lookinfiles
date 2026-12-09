@@ -8,7 +8,7 @@
 
 use crate::capi::code_intel::{code_intel_byte_index, code_intel_cancel, code_intel_provides, code_intel_request,
                               code_intel_server_column, CODE_INTEL_READY};
-use crate::capi::code_nav::code_nav_is_code;
+use crate::code::code_nav::code_nav_is_code;
 use crate::capi::json_value::JsonValue;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name, code_word_at};
 use crate::code::lsp_highlight::lsp_highlight_parse;

@@ -10,7 +10,7 @@ use crate::code::code_edits::{code_edits_apply, code_edits_apply_buffer};
 use crate::capi::code_intel::{code_intel_code_actions, code_intel_execute_command, code_intel_format,
                               code_intel_resolve_action, code_intel_supports, CODE_INTEL_CODE_ACTIONS, CODE_INTEL_FORMAT,
                               CODE_INTEL_FORMAT_RANGE};
-use crate::capi::code_nav::CodeNavMessageFunc;
+use crate::code::code_nav::CodeNavMessageFunc;
 use crate::code::lsp_actions::LspCodeAction;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::gettext::{ntr, tr_static};

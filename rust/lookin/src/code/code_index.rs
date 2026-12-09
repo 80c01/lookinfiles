@@ -59,12 +59,12 @@ pub struct CodeMatch {
 /// CodeQuery (code_index.h)
 #[repr(C)]
 pub struct CodeQuery {
-    name: *const c_char,
-    lang: c_int,
-    declaration: Gboolean,
-    origin_path: *const c_char,
-    texts: *mut GHashTable,
-    tags: *mut CodeTagsIndex,
+    pub(crate) name: *const c_char,
+    pub(crate) lang: c_int,
+    pub(crate) declaration: Gboolean,
+    pub(crate) origin_path: *const c_char,
+    pub(crate) texts: *mut GHashTable,
+    pub(crate) tags: *mut CodeTagsIndex,
 }
 
 /// CodeReference (code_index.h)

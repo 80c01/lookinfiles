@@ -8,7 +8,7 @@
 use crate::code::code_edits::{code_edits_apply, code_edits_line};
 use crate::capi::code_intel::{code_intel_prepare_rename, code_intel_rename, code_intel_supports_rename,
                               code_intel_utf8_positions};
-use crate::capi::code_nav::{code_nav_is_code, CodeNavMessageFunc};
+use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspWorkspaceEdit;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_STATUS_CHANGED};

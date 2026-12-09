@@ -1,6 +1,6 @@
 /* Unit tests of code_symbols (rust/lookin/src/code/code_symbols.rs), with
  * the built-in scanner (code_intel_document_symbols wrapped: no language
- * server) and code_nav_jump wrapped (the jumps recorded): the picker of a
+ * server) and editor_open_at wrapped (the jumps recorded): the picker of a
  * C file lists its symbols with kind and line, the one at or before the
  * cursor selected, the note counting them; the filter keeps the names
  * holding the text (any case), the kind drop-down counts and filters;
@@ -9,6 +9,7 @@
  * text file gets a message. Needs a display: skipped without one. */
 #include "code/code_symbols.h"
 #include "code/code_intel.h"
+#include "code/code_nav.h"
 #include "widgets/dialog.h"
 #include "display_test.h"
 
@@ -26,11 +27,13 @@ gboolean __wrap_code_intel_document_symbols(AppData* app, EditorTab* tab, CodeIn
     return FALSE;
 }
 
-EditorTab* __wrap_code_nav_jump(AppData* app, EditorTab* from, const gchar* path, gint line, gint index);
-EditorTab* __wrap_code_nav_jump(AppData* app, EditorTab* from, const gchar* path, gint line, gint index) {
-    (void)app;
-    g_string_append_printf(jumps, "%s %s:%d:%d;", from->name, path, line, index);
-    return from;
+/* The real code_nav_jump() opens the destination with editor_open_at():
+ * recorded with the name of the (only) tab, which stays the current one */
+EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index);
+EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index) {
+    EditorTab* tab = app->editors->data;
+    g_string_append_printf(jumps, "%s %s:%d:%d;", tab->name, path, line, index);
+    return tab;
 }
 
 static void on_message(EditorTab* tab, const gchar* message) {
@@ -253,6 +256,16 @@ static void test_markdown(void) {
     spin(20);
     g_assert_null(dialog_of(&w));
     g_assert_cmpstr(jumps->str, ==, "notes.md /nowhere/notes.md:4:3;");
+    /* The jump was remembered: once the cursor moved (the destination),
+     * Back returns to the cursor it started from */
+    GtkTextIter it;
+    gtk_text_buffer_get_iter_at_line(w.tab->buffer, &it, 4);
+    gtk_text_buffer_place_cursor(w.tab->buffer, &it);
+    g_string_truncate(jumps, 0);
+    g_string_truncate(messages, 0);
+    g_assert_true(code_nav_back(w.app, w.tab, on_message));
+    g_assert_cmpstr(jumps->str, ==, "notes.md /nowhere/notes.md:0:0;");
+    g_assert_cmpstr(messages->str, ==, "notes.md: Back to notes.md:1;");
     world_free(&w);
 }
 

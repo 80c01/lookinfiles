@@ -1,7 +1,7 @@
 /* Unit tests of code_help (rust/lookin/src/code/code_help.rs), with the
- * language server and the index faked (code_intel_hover,
- * code_intel_signature, code_intel_signature_triggers and code_nav_find
- * wrapped; the problems stored in code_diag): help on a word shows the server's hover (its
+ * language server faked (code_intel_hover, code_intel_signature and
+ * code_intel_signature_triggers wrapped; the index looks in a project on
+ * disk; the problems stored in code_diag): help on a word shows the server's hover (its
  * headings flattened, "#" without a space kept), or the index's declaration, documentation, kind
  * and place when the server has none; nothing found, no identifier, a text
  * file are said; a problem at the place comes first or alone; a stale
@@ -11,12 +11,11 @@
  * delay. Needs a display: skipped without one. */
 #include "code/code_help.h"
 #include "code/code_diag.h"
-#include "code/code_index.h"
 #include "code/code_intel.h"
-#include "code/code_nav.h"
 #include "code/lsp_protocol.h"
 #include "display_test.h"
 
+#include <glib/gstdio.h>
 #include <string.h>
 
 static GString* log_;
@@ -25,8 +24,8 @@ static CodeIntelTextFunc hover_func;
 static gpointer hover_data;
 static CodeIntelSignatureFunc sig_func;
 static gpointer sig_data;
-static CodeNavFoundFunc find_func;
-static gpointer find_data;
+/* A project on disk for the index: src/a.c defines add() */
+static gchar* project;
 
 gboolean __wrap_code_intel_hover(AppData* app, EditorTab* tab, gint line, gint index, CodeIntelTextFunc func,
                                  gpointer data);
@@ -59,16 +58,6 @@ const gchar* __wrap_code_intel_signature_triggers(AppData* app, EditorTab* tab) 
     return "(,";
 }
 
-gboolean __wrap_code_nav_find(AppData* app, EditorTab* tab, const gchar* name, CodeNavFoundFunc func, gpointer data);
-gboolean __wrap_code_nav_find(AppData* app, EditorTab* tab, const gchar* name, CodeNavFoundFunc func, gpointer data) {
-    (void)app;
-    (void)tab;
-    g_string_append_printf(log_, "find %s;", name);
-    find_func = func;
-    find_data = data;
-    return TRUE;
-}
-
 static void on_message(EditorTab* tab, const gchar* message) {
     (void)tab;
     g_string_append_printf(log_, "message %s;", message);
@@ -84,7 +73,7 @@ static void world_new(World* w, const gchar* name, const gchar* text) {
     w->app = g_new0(AppData, 1);
     w->tab = g_new0(EditorTab, 1);
     w->tab->name = g_strdup(name);
-    w->tab->path = g_strdup_printf("/proj/%s", name);
+    w->tab->path = g_build_filename(project, name, NULL);
     w->tab->buffer = gtk_text_buffer_new(NULL);
     gtk_text_buffer_set_text(w->tab->buffer, text, -1);
     w->tab->view = gtk_text_view_new_with_buffer(w->tab->buffer);
@@ -104,7 +93,6 @@ static void world_new(World* w, const gchar* name, const gchar* text) {
     signature_on = TRUE;
     hover_func = NULL;
     sig_func = NULL;
-    find_func = NULL;
     code_help_attach(w->app, w->tab, on_message);
 }
 
@@ -177,13 +165,13 @@ static gchar* card(World* w) {
 
 static const gchar* const CODE = "int add(int a, int b);\nint main(void) {\n    return add(1, 2);\n}\n";
 
-static void found(World* w, const gchar* signature, const gchar* text, gboolean declaration, const gchar* doc) {
-    CodeSymbol sym = {.name = "add", .kind = CODE_SYM_FUNCTION, .declaration = declaration, .line = 4,
-                      .text = (gchar*)text, .signature = (gchar*)signature};
-    CodeMatch m = {.path = "/proj/src/a.c", .symbol = &sym};
-    CodeNavFoundFunc f = find_func;
-    find_func = NULL;
-    f(w->app, w->tab, &m, doc, "/proj", find_data);
+/* Waits for the index (the real code_nav_find(), in a worker) to answer:
+ * the card shown or a message said */
+static void wait_index(World* w) {
+    gint64 until = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+    while (!shown(w) && strstr(log_->str, "message") == NULL && g_get_monotonic_time() < until) {
+        g_main_context_iteration(NULL, FALSE);
+    }
 }
 
 static void test_help(void) {
@@ -216,21 +204,24 @@ static void test_help(void) {
     code_help_show(w.app, w.tab);
     f = hover_func;
     f(w.app, w.tab, NULL, hover_data);
-    g_assert_cmpstr(log_->str, ==, "hover 0:4;find add;");
-    found(&w, NULL, "int add(int a, int b) {", TRUE, "Adds *two*.");
+    g_assert_cmpstr(log_->str, ==, "hover 0:4;");
+    wait_index(&w);
     g_assert_true(shown(&w));
     /* The code block keeps its padding lines */
-    ASSERT_CARD(&w, " \nint add(int a, int b)\n \n\nAdds *two*.\n\nfunction declaration · src/a.c:5");
+    ASSERT_CARD(&w, " \nint add(int a, int b)\n \n\nAdds *two*.\n\nfunction · src/a.c:5");
 
     /* Nothing found: said */
+    code_help_on_key(w.tab, GDK_KEY_Escape);
+    gtk_text_buffer_set_text(w.tab->buffer, "int x = sub(1);\n", -1);
+    cursor_at(&w, 9); /* "sub" */
     g_string_truncate(log_, 0);
     code_help_show(w.app, w.tab);
     f = hover_func;
     f(w.app, w.tab, NULL, hover_data);
-    CodeNavFoundFunc ff = find_func;
-    find_func = NULL;
-    ff(w.app, w.tab, NULL, NULL, "/proj", find_data);
-    g_assert_cmpstr(log_->str, ==, "hover 0:4;find add;message No information found for add;");
+    wait_index(&w);
+    g_assert_cmpstr(log_->str, ==, "hover 0:8;message No information found for sub;");
+    gtk_text_buffer_set_text(w.tab->buffer, CODE, -1);
+    cursor_at(&w, 5);
 
     /* A stale answer (asked again meanwhile) is ignored */
     code_help_show(w.app, w.tab);
@@ -290,12 +281,13 @@ static void test_signature(void) {
     w.tab->mode = EDITOR_MODE_NOTEPAD;
 
     /* No server: the index's signature, the argument in bold */
+    code_help_on_key(w.tab, GDK_KEY_Escape);
     signature_on = FALSE;
     g_string_truncate(log_, 0);
     code_help_signature(w.app, w.tab);
-    g_assert_cmpstr(log_->str, ==, "signature 2:18;find add;");
-    found(&w, "(int a, int b)", "", FALSE, NULL);
-    ASSERT_CARD(&w, "(int a, int b)");
+    g_assert_cmpstr(log_->str, ==, "signature 2:18;");
+    wait_index(&w);
+    ASSERT_CARD(&w, "int add(int a, int b)\n\nAdds *two*.");
 
     /* Outside a call: said */
     g_string_truncate(log_, 0);
@@ -318,5 +310,22 @@ int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/code_help/help", test_help);
     g_test_add_func("/code_help/signature", test_signature);
-    return g_test_run();
+    project = g_dir_make_tmp("code-help-XXXXXX", NULL);
+    gchar* git = g_build_filename(project, ".git", NULL);
+    g_mkdir(git, 0755);
+    gchar* src = g_build_filename(project, "src", NULL);
+    g_mkdir(src, 0755);
+    gchar* a = g_build_filename(src, "a.c", NULL);
+    g_file_set_contents(a, "#include <stdio.h>\n\nstatic int unused;\n/* Adds *two*. */\nint add(int a, int b) {\n"
+                           "    return a + b;\n}\n", -1, NULL);
+    int rc = g_test_run();
+    g_remove(a);
+    g_rmdir(src);
+    g_rmdir(git);
+    g_rmdir(project);
+    g_free(a);
+    g_free(src);
+    g_free(git);
+    g_free(project);
+    return rc;
 }
