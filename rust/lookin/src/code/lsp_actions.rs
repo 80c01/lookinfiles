@@ -8,14 +8,14 @@ use std::ptr::null_mut;
 /// LspCodeAction
 #[repr(C)]
 pub struct LspCodeAction {
-    title: *mut c_char,
-    kind: *mut c_char,
-    preferred: Gboolean,
-    disabled: *mut c_char,
-    edit: *mut c_void,
-    command: *mut c_char,
-    arguments: *mut c_char,
-    json: *mut c_char,
+    pub(crate) title: *mut c_char,
+    pub(crate) kind: *mut c_char,
+    pub(crate) preferred: Gboolean,
+    pub(crate) disabled: *mut c_char,
+    pub(crate) edit: *mut c_void,
+    pub(crate) command: *mut c_char,
+    pub(crate) arguments: *mut c_char,
+    pub(crate) json: *mut c_char,
 }
 
 /// LspDiagnostic (src/code/lsp_protocol.h)
