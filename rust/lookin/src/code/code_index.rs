@@ -52,8 +52,8 @@ extern "C" {
 /// CodeMatch (code_index.h)
 #[repr(C)]
 pub struct CodeMatch {
-    path: *mut c_char,
-    symbol: *mut CodeSymbol,
+    pub(crate) path: *mut c_char,
+    pub(crate) symbol: *mut CodeSymbol,
 }
 
 /// CodeQuery (code_index.h)
