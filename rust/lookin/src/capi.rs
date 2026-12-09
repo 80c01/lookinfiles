@@ -380,6 +380,7 @@ pub mod editor {
         pub fn editor_mode_message(tab: *mut EditorTab, msg: *const c_char);
         pub fn editor_open_file(app: *mut AppData, name: *const c_char, full: *const c_char);
         pub fn editor_current_tab(app: *mut AppData) -> *mut crate::core::app_types::EditorTab;
+        pub fn editor_find_tab(app: *mut AppData, path: *const c_char) -> *mut EditorTab;
         pub fn editor_open_at(app: *mut AppData, path: *const c_char, line: c_int, index: c_int) -> *mut EditorTab;
         pub fn editor_tab_label_update(tab: *mut EditorTab);
         pub fn editor_apply_language(buffer: *mut gtk4::ffi::GtkTextBuffer, name: *const c_char);
@@ -542,6 +543,9 @@ pub mod code_refs {
                                     root: *const c_char, how: *const c_char, note: *const c_char, area: *const c_void);
         pub fn code_refs_detach_search(app: *mut AppData) -> *mut GtkWidget;
         pub fn code_refs_attach_search(app: *mut AppData, page: *mut GtkWidget);
+        pub fn code_refs_show_implementations(app: *mut AppData, tab: *mut crate::core::app_types::EditorTab,
+                                              message: crate::capi::code_nav::CodeNavMessageFunc, name: *const c_char,
+                                              locations: *mut GPtrArray);
     }
 }
 
@@ -670,5 +674,174 @@ pub mod preview_doc_view {
 
     extern "C" {
         pub fn preview_doc_keep_top(view: *mut GtkTextView, path: *const c_char);
+    }
+}
+
+/// src/code/code_nav.h (C)
+pub mod code_nav {
+    use crate::core::app_types::{AppData, EditorTab};
+    use crate::glib::Gboolean;
+    use std::ffi::{c_char, c_int};
+
+    /// CodeNavMessageFunc
+    pub type CodeNavMessageFunc = Option<unsafe extern "C" fn(tab: *mut EditorTab, message: *const c_char)>;
+    /// CodeNavFoundFunc
+    pub type CodeNavFoundFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab,
+                                                            m: *const crate::code::code_index::CodeMatch,
+                                                            doc: *const c_char, root: *const c_char,
+                                                            data: *mut std::ffi::c_void)>;
+
+    extern "C" {
+        pub fn code_nav_find(app: *mut AppData, tab: *mut EditorTab, name: *const c_char, func: CodeNavFoundFunc,
+                             data: *mut std::ffi::c_void) -> Gboolean;
+        pub fn code_nav_is_code(tab: *mut EditorTab) -> Gboolean;
+        pub fn code_nav_jump(app: *mut AppData, from: *mut EditorTab, path: *const c_char, line: c_int, index: c_int)
+                             -> *mut EditorTab;
+    }
+}
+
+/// src/code/code_outline.h (C)
+pub mod code_outline {
+    use crate::core::app_types::{AppData, EditorTab};
+    use crate::glib::Gboolean;
+    use gtk4::gio::ffi::GCancellable;
+    use gtk4::glib::ffi::{GDestroyNotify, GPtrArray};
+    use std::ffi::{c_char, c_void};
+
+    /// CodeOutlineFunc
+    pub type CodeOutlineFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, entries: *mut GPtrArray,
+                                                           source: *const c_char, data: *mut c_void)>;
+
+    extern "C" {
+        pub fn code_outline_supported(tab: *mut EditorTab) -> Gboolean;
+        pub fn code_outline_collect(app: *mut AppData, tab: *mut EditorTab, cancellable: *mut GCancellable,
+                                    func: CodeOutlineFunc, data: *mut c_void, destroy: GDestroyNotify);
+    }
+}
+
+/// src/code/code_intel.h (C)
+pub mod code_intel {
+    use crate::capi::json_value::JsonValue;
+    use crate::core::app_types::{AppData, EditorTab};
+    use crate::glib::Gboolean;
+    use gtk4::glib::ffi::{GDestroyNotify, GPtrArray};
+    use std::ffi::{c_char, c_int, c_uint, c_void};
+
+    /// CodeIntelWhen
+    pub const CODE_INTEL_START: c_int = 0;
+    pub const CODE_INTEL_RUNNING: c_int = 1;
+    pub const CODE_INTEL_READY: c_int = 2;
+    /// CodeIntelFeature
+    pub const CODE_INTEL_FORMAT: c_int = 0;
+    pub const CODE_INTEL_FORMAT_RANGE: c_int = 1;
+    pub const CODE_INTEL_CODE_ACTIONS: c_int = 2;
+
+    pub type CodeIntelLocationsFunc =
+        Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, locations: *mut GPtrArray, data: *mut c_void)>;
+    pub type CodeIntelTextFunc =
+        Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, markdown: *const c_char, data: *mut c_void)>;
+    pub type CodeIntelSignatureFunc =
+        Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, sig: *const c_void, data: *mut c_void)>;
+    pub type CodeIntelSymbolsFunc =
+        Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, symbols: *mut GPtrArray, data: *mut c_void)>;
+    pub type CodeIntelCompletionFunc =
+        Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, list: *const c_void, data: *mut c_void)>;
+    pub type CodeIntelPrepareRenameFunc =
+        Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, ok: Gboolean, placeholder: *const c_char,
+                                    start_line: c_int, start_col: c_int, end_line: c_int, end_col: c_int,
+                                    data: *mut c_void)>;
+    pub type CodeIntelWorkspaceEditFunc =
+        Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, edit: *mut c_void, data: *mut c_void)>;
+    pub type CodeIntelEditsFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, answered: Gboolean,
+                                                              edits: *const GPtrArray, utf8: Gboolean, data: *mut c_void)>;
+    pub type CodeIntelActionsFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab,
+                                                                actions: *mut GPtrArray, utf8: Gboolean, data: *mut c_void)>;
+    pub type CodeIntelActionFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab,
+                                                               action: *const c_void, utf8: Gboolean, data: *mut c_void)>;
+    pub type CodeIntelParamsFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, path: *const c_char,
+                                                               utf8: Gboolean, data: *mut c_void) -> *mut c_char>;
+    pub type CodeIntelResultFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab,
+                                                               result: *const JsonValue, utf8: Gboolean, data: *mut c_void)>;
+
+    extern "C" {
+        pub fn code_intel_definition(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+                                     declaration: Gboolean, func: CodeIntelLocationsFunc, data: *mut c_void) -> Gboolean;
+        pub fn code_intel_references(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+                                     func: CodeIntelLocationsFunc, data: *mut c_void) -> Gboolean;
+        pub fn code_intel_hover(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int, func: CodeIntelTextFunc,
+                                data: *mut c_void) -> Gboolean;
+        pub fn code_intel_signature(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+                                    func: CodeIntelSignatureFunc, data: *mut c_void) -> Gboolean;
+        pub fn code_intel_document_symbols(app: *mut AppData, tab: *mut EditorTab, func: CodeIntelSymbolsFunc,
+                                           data: *mut c_void) -> Gboolean;
+        pub fn code_intel_workspace_symbols(app: *mut AppData, tab: *mut EditorTab, query: *const c_char,
+                                            func: CodeIntelSymbolsFunc, data: *mut c_void) -> i64;
+        pub fn code_intel_completion(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+                                     trigger_char: *const c_char, func: CodeIntelCompletionFunc, data: *mut c_void) -> i64;
+        pub fn code_intel_cancel(app: *mut AppData, tab: *mut EditorTab, req_id: i64);
+        pub fn code_intel_supports_rename(app: *mut AppData, tab: *mut EditorTab) -> Gboolean;
+        pub fn code_intel_utf8_positions(app: *mut AppData, tab: *mut EditorTab) -> Gboolean;
+        pub fn code_intel_prepare_rename(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+                                         func: CodeIntelPrepareRenameFunc, data: *mut c_void) -> Gboolean;
+        pub fn code_intel_rename(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+                                 new_name: *const c_char, func: CodeIntelWorkspaceEditFunc, data: *mut c_void) -> Gboolean;
+        pub fn code_intel_provides(app: *mut AppData, tab: *mut EditorTab, when: c_int, provider: *const c_char) -> Gboolean;
+        pub fn code_intel_request(app: *mut AppData, tab: *mut EditorTab, when: c_int, provider: *const c_char,
+                                  method: *const c_char, params: CodeIntelParamsFunc, func: CodeIntelResultFunc,
+                                  data: *mut c_void, destroy: GDestroyNotify) -> i64;
+        pub fn code_intel_server_column(app: *mut AppData, path: *const c_char, line: c_int, index: c_int, utf8: Gboolean)
+                                        -> c_int;
+        pub fn code_intel_byte_index(app: *mut AppData, path: *const c_char, line: c_int, column: c_int, utf8: Gboolean)
+                                     -> c_int;
+        pub fn code_intel_supports(app: *mut AppData, tab: *mut EditorTab, feature: c_int) -> Gboolean;
+        pub fn code_intel_format(app: *mut AppData, tab: *mut EditorTab, start_line: c_int, start_index: c_int,
+                                 end_line: c_int, end_index: c_int, tab_size: c_int, insert_spaces: Gboolean,
+                                 func: CodeIntelEditsFunc, data: *mut c_void) -> Gboolean;
+        pub fn code_intel_code_actions(app: *mut AppData, tab: *mut EditorTab, start_line: c_int, start_index: c_int,
+                                       end_line: c_int, end_index: c_int, func: CodeIntelActionsFunc, data: *mut c_void)
+                                       -> Gboolean;
+        pub fn code_intel_resolve_action(app: *mut AppData, tab: *mut EditorTab, action: *const c_void,
+                                         func: CodeIntelActionFunc, data: *mut c_void) -> Gboolean;
+        pub fn code_intel_execute_command(app: *mut AppData, tab: *mut EditorTab, command: *const c_char,
+                                          arguments: *const c_char) -> Gboolean;
+        pub fn code_intel_signature_triggers(app: *mut AppData, tab: *mut EditorTab) -> *const c_char;
+        pub fn code_intel_completion_triggers(app: *mut AppData, tab: *mut EditorTab) -> *const c_char;
+        pub fn code_intel_server_label(app: *mut AppData, tab: *mut EditorTab) -> *mut c_char;
+        pub fn code_intel_server_status(app: *mut AppData, tab: *mut EditorTab, errors: *mut c_uint, warnings: *mut c_uint)
+                                        -> *mut c_char;
+    }
+}
+
+/// src/code/code_edits.h (C)
+pub mod code_edits {
+    use crate::core::app_types::AppData;
+    use crate::glib::Gboolean;
+    use gtk4::ffi::GtkTextBuffer;
+    use gtk4::glib::ffi::GPtrArray;
+    use std::ffi::{c_char, c_int, c_uint, c_void};
+
+    /// CodeEditsDoneFunc
+    pub type CodeEditsDoneFunc =
+        Option<unsafe extern "C" fn(app: *mut AppData, edits: c_uint, files: c_uint, failed: c_uint, data: *mut c_void)>;
+
+    extern "C" {
+        pub fn code_edits_line(buf: *mut GtkTextBuffer, line: c_int) -> *mut c_char;
+        pub fn code_edits_apply_buffer(buf: *mut GtkTextBuffer, edits: *const GPtrArray, utf8: Gboolean) -> c_uint;
+        pub fn code_edits_apply(app: *mut AppData, edit: *const c_void, utf8: Gboolean, done: CodeEditsDoneFunc,
+                                data: *mut c_void);
+    }
+}
+
+/// src/markup/markdown.h (C)
+pub mod markdown {
+    use crate::glib::Gboolean;
+    use gtk4::ffi::{GtkTextBuffer, GtkTextView};
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn ensure_markdown_tags(buffer: *mut GtkTextBuffer);
+        pub fn render_markdown_to_buffer(buffer: *mut GtkTextBuffer, view: *mut GtkTextView, markdown_text: *const c_char,
+                                         doc_path: *const c_char, is_preview: Gboolean, file_name: *const c_char,
+                                         total_size: i64);
     }
 }
