@@ -793,6 +793,16 @@ pub mod code_intel {
     }
 }
 
+/// src/code/code_diag.h (C)
+pub mod code_diag {
+    use crate::core::app_types::{AppData, EditorTab};
+    use std::ffi::{c_char, c_int};
+
+    extern "C" {
+        pub fn code_diag_at(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int) -> *mut c_char;
+    }
+}
+
 /// src/markup/markdown.h (C)
 pub mod markdown {
     use crate::glib::Gboolean;

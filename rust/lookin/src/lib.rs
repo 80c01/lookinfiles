@@ -28,6 +28,7 @@ pub mod code {
     pub mod code_complete;
     pub mod code_edits;
     pub mod code_goto;
+    pub mod code_help;
     pub mod code_highlight;
     pub mod code_outline;
     pub mod code_rename;

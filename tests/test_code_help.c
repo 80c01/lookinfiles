@@ -1,0 +1,317 @@
+/* Unit tests of code_help (rust/lookin/src/code/code_help.rs), with the
+ * language server and the index faked (code_intel_hover,
+ * code_intel_signature, code_intel_signature_triggers, code_diag_at and
+ * code_nav_find wrapped): help on a word shows the server's hover (its
+ * headings flattened, "#" without a space kept), or the index's declaration, documentation, kind
+ * and place when the server has none; nothing found, no identifier, a text
+ * file are said; a problem at the place comes first or alone; a stale
+ * answer is ignored; signature help shows the label with the active
+ * parameter and the overloads, as a message in Emacs mode; outside a call
+ * it is said; Escape hides the card; a trigger character asks after the
+ * delay. Needs a display: skipped without one. */
+#include "code/code_help.h"
+#include "code/code_diag.h"
+#include "code/code_index.h"
+#include "code/code_intel.h"
+#include "code/code_nav.h"
+#include "code/lsp_protocol.h"
+#include "display_test.h"
+
+#include <string.h>
+
+static GString* log_;
+static gboolean hover_on, signature_on;
+static const gchar* diag;
+static CodeIntelTextFunc hover_func;
+static gpointer hover_data;
+static CodeIntelSignatureFunc sig_func;
+static gpointer sig_data;
+static CodeNavFoundFunc find_func;
+static gpointer find_data;
+
+gboolean __wrap_code_intel_hover(AppData* app, EditorTab* tab, gint line, gint index, CodeIntelTextFunc func,
+                                 gpointer data);
+gboolean __wrap_code_intel_hover(AppData* app, EditorTab* tab, gint line, gint index, CodeIntelTextFunc func,
+                                 gpointer data) {
+    (void)app;
+    (void)tab;
+    g_string_append_printf(log_, "hover %d:%d;", line, index);
+    hover_func = func;
+    hover_data = data;
+    return hover_on;
+}
+
+gboolean __wrap_code_intel_signature(AppData* app, EditorTab* tab, gint line, gint index,
+                                     CodeIntelSignatureFunc func, gpointer data);
+gboolean __wrap_code_intel_signature(AppData* app, EditorTab* tab, gint line, gint index,
+                                     CodeIntelSignatureFunc func, gpointer data) {
+    (void)app;
+    (void)tab;
+    g_string_append_printf(log_, "signature %d:%d;", line, index);
+    sig_func = func;
+    sig_data = data;
+    return signature_on;
+}
+
+const gchar* __wrap_code_intel_signature_triggers(AppData* app, EditorTab* tab);
+const gchar* __wrap_code_intel_signature_triggers(AppData* app, EditorTab* tab) {
+    (void)app;
+    (void)tab;
+    return "(,";
+}
+
+gchar* __wrap_code_diag_at(AppData* app, EditorTab* tab, gint line, gint index);
+gchar* __wrap_code_diag_at(AppData* app, EditorTab* tab, gint line, gint index) {
+    (void)app;
+    (void)tab;
+    (void)line;
+    (void)index;
+    return g_strdup(diag);
+}
+
+gboolean __wrap_code_nav_find(AppData* app, EditorTab* tab, const gchar* name, CodeNavFoundFunc func, gpointer data);
+gboolean __wrap_code_nav_find(AppData* app, EditorTab* tab, const gchar* name, CodeNavFoundFunc func, gpointer data) {
+    (void)app;
+    (void)tab;
+    g_string_append_printf(log_, "find %s;", name);
+    find_func = func;
+    find_data = data;
+    return TRUE;
+}
+
+static void on_message(EditorTab* tab, const gchar* message) {
+    (void)tab;
+    g_string_append_printf(log_, "message %s;", message);
+}
+
+typedef struct {
+    AppData* app;
+    EditorTab* tab;
+    GtkWidget* win;
+} World;
+
+static void world_new(World* w, const gchar* name, const gchar* text) {
+    w->app = g_new0(AppData, 1);
+    w->tab = g_new0(EditorTab, 1);
+    w->tab->name = g_strdup(name);
+    w->tab->path = g_strdup_printf("/proj/%s", name);
+    w->tab->buffer = gtk_text_buffer_new(NULL);
+    gtk_text_buffer_set_text(w->tab->buffer, text, -1);
+    w->tab->view = gtk_text_view_new_with_buffer(w->tab->buffer);
+    g_object_ref_sink(w->tab->view);
+    w->tab->container = gtk_overlay_new();
+    gtk_overlay_set_child(GTK_OVERLAY(w->tab->container), w->tab->view);
+    w->app->editors = g_list_append(NULL, w->tab);
+    w->win = display_test_window(w->tab->container);
+    gtk_widget_grab_focus(w->tab->view);
+    gint64 until = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
+    while (!gtk_widget_has_focus(w->tab->view) && g_get_monotonic_time() < until) {
+        gtk_window_present(GTK_WINDOW(w->win));
+        g_main_context_iteration(NULL, FALSE);
+    }
+    log_ = g_string_new(NULL);
+    hover_on = TRUE;
+    signature_on = TRUE;
+    diag = NULL;
+    hover_func = NULL;
+    sig_func = NULL;
+    find_func = NULL;
+    code_help_attach(w->app, w->tab, on_message);
+}
+
+static void world_free(World* w) {
+    code_help_detach(w->tab);
+    gtk_window_destroy(GTK_WINDOW(w->win));
+    g_list_free(w->app->editors);
+    g_object_unref(w->tab->view);
+    g_object_unref(w->tab->buffer);
+    /* tab and app leak: the view's data may still point at them */
+    g_string_free(log_, TRUE);
+}
+
+static void wait_ms(gint ms) {
+    gint64 end = g_get_monotonic_time() + ms * 1000;
+    while (g_get_monotonic_time() < end) g_main_context_iteration(NULL, FALSE);
+}
+
+static void cursor_at(World* w, gint offset) {
+    GtkTextIter it;
+    gtk_text_buffer_get_iter_at_offset(w->tab->buffer, &it, offset);
+    gtk_text_buffer_place_cursor(w->tab->buffer, &it);
+}
+
+static GtkWidget* popover_of(World* w) {
+    for (GtkWidget* c = gtk_widget_get_first_child(w->tab->container); c != NULL; c = gtk_widget_get_next_sibling(c)) {
+        if (GTK_IS_POPOVER(c)) return c;
+    }
+    return NULL;
+}
+
+static gboolean shown(World* w) {
+    GtkWidget* p = popover_of(w);
+    return p != NULL && gtk_widget_get_visible(p);
+}
+
+/* The card's text */
+static gchar* card(World* w) {
+    GtkWidget* scroll = gtk_popover_get_child(GTK_POPOVER(popover_of(w)));
+    GtkWidget* text = gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(scroll));
+    if (GTK_IS_VIEWPORT(text)) text = gtk_viewport_get_child(GTK_VIEWPORT(text));
+    GtkTextBuffer* b = gtk_text_view_get_buffer(GTK_TEXT_VIEW(text));
+    GtkTextIter x, y;
+    gtk_text_buffer_get_bounds(b, &x, &y);
+    return gtk_text_buffer_get_text(b, &x, &y, TRUE);
+}
+
+#define ASSERT_CARD(w, expected)                                                                                       \
+    do {                                                                                                               \
+        gchar* c_ = card(w);                                                                                           \
+        g_assert_cmpstr(c_, ==, expected);                                                                             \
+        g_free(c_);                                                                                                    \
+    } while (0)
+
+static const gchar* const CODE = "int add(int a, int b);\nint main(void) {\n    return add(1, 2);\n}\n";
+
+static void found(World* w, const gchar* signature, const gchar* text, gboolean declaration, const gchar* doc) {
+    CodeSymbol sym = {.name = "add", .kind = CODE_SYM_FUNCTION, .declaration = declaration, .line = 4,
+                      .text = (gchar*)text, .signature = (gchar*)signature};
+    CodeMatch m = {.path = "/proj/src/a.c", .symbol = &sym};
+    CodeNavFoundFunc f = find_func;
+    find_func = NULL;
+    f(w->app, w->tab, &m, doc, "/proj", find_data);
+}
+
+static void test_help(void) {
+    if (no_display()) return;
+    World w;
+    world_new(&w, "main.c", CODE);
+    cursor_at(&w, 5); /* "add" */
+    code_help_show(w.app, w.tab);
+    g_assert_cmpstr(log_->str, ==, "hover 0:4;");
+    g_assert_false(shown(&w));
+    CodeIntelTextFunc f = hover_func;
+    f(w.app, w.tab, "# Adds\ntwo *numbers*", hover_data);
+    g_assert_true(shown(&w));
+    ASSERT_CARD(&w, "Adds two numbers"); /* the heading as a bold line of the paragraph */
+    /* Escape hides; a modifier does not */
+    code_help_on_key(w.tab, GDK_KEY_Shift_L);
+    g_assert_true(shown(&w));
+    code_help_on_key(w.tab, GDK_KEY_Escape);
+    g_assert_false(shown(&w));
+    /* "#" without a space is no heading */
+    g_string_truncate(log_, 0);
+    code_help_show(w.app, w.tab);
+    f = hover_func;
+    f(w.app, w.tab, "#include it", hover_data);
+    ASSERT_CARD(&w, "#include it");
+    code_help_on_key(w.tab, GDK_KEY_Escape);
+
+    /* No hover: the index, its declaration and documentation, then what and where */
+    g_string_truncate(log_, 0);
+    code_help_show(w.app, w.tab);
+    f = hover_func;
+    f(w.app, w.tab, NULL, hover_data);
+    g_assert_cmpstr(log_->str, ==, "hover 0:4;find add;");
+    found(&w, NULL, "int add(int a, int b) {", TRUE, "Adds *two*.");
+    g_assert_true(shown(&w));
+    /* The code block keeps its padding lines */
+    ASSERT_CARD(&w, " \nint add(int a, int b)\n \n\nAdds *two*.\n\nfunction declaration · src/a.c:5");
+
+    /* Nothing found: said */
+    g_string_truncate(log_, 0);
+    code_help_show(w.app, w.tab);
+    f = hover_func;
+    f(w.app, w.tab, NULL, hover_data);
+    CodeNavFoundFunc ff = find_func;
+    find_func = NULL;
+    ff(w.app, w.tab, NULL, NULL, "/proj", find_data);
+    g_assert_cmpstr(log_->str, ==, "hover 0:4;find add;message No information found for add;");
+
+    /* A stale answer (asked again meanwhile) is ignored */
+    code_help_show(w.app, w.tab);
+    CodeIntelTextFunc stale = hover_func;
+    gpointer stale_data = hover_data;
+    code_help_show(w.app, w.tab);
+    stale(w.app, w.tab, "stale", stale_data);
+    g_assert_false(shown(&w));
+
+    /* A problem here comes first */
+    diag = "**error**: bad";
+    code_help_show(w.app, w.tab);
+    f = hover_func;
+    f(w.app, w.tab, "Hover", hover_data);
+    ASSERT_CARD(&w, "error: bad\n\n\n \n\n\nHover"); /* then the rule */
+
+    /* No identifier: said, or the problem alone */
+    diag = NULL;
+    g_string_truncate(log_, 0);
+    cursor_at(&w, 14); /* the space after "," */
+    code_help_show(w.app, w.tab);
+    g_assert_cmpstr(log_->str, ==, "message No identifier under the cursor;");
+    diag = "warning: here";
+    code_help_show(w.app, w.tab);
+    g_assert_true(shown(&w));
+    ASSERT_CARD(&w, "warning: here");
+    world_free(&w);
+
+    /* A text file */
+    world_new(&w, "notes.txt", "word\n");
+    code_help_show(w.app, w.tab);
+    g_assert_cmpstr(log_->str, ==, "message No code information for this file type;");
+    world_free(&w);
+}
+
+static void test_signature(void) {
+    if (no_display()) return;
+    World w;
+    world_new(&w, "main.c", CODE);
+    cursor_at(&w, 58); /* after "add(1, " */
+    code_help_signature(w.app, w.tab);
+    g_assert_cmpstr(log_->str, ==, "signature 2:18;");
+    LspSignature sig = {.label = "int add(int a, int b)", .documentation = NULL, .param_start = 15, .param_end = 20,
+                        .count = 2};
+    CodeIntelSignatureFunc f = sig_func;
+    f(w.app, w.tab, &sig, sig_data);
+    g_assert_true(shown(&w));
+    ASSERT_CARD(&w, "int add(int a, int b)  (1 of 2)");
+
+    /* Emacs: a message, the parameter in brackets */
+    w.tab->mode = EDITOR_MODE_EMACS;
+    g_string_truncate(log_, 0);
+    code_help_signature(w.app, w.tab);
+    f = sig_func;
+    f(w.app, w.tab, &sig, sig_data);
+    g_assert_cmpstr(log_->str, ==, "signature 2:18;message int add(int a, [int b]);");
+    w.tab->mode = EDITOR_MODE_NOTEPAD;
+
+    /* No server: the index's signature, the argument in bold */
+    signature_on = FALSE;
+    g_string_truncate(log_, 0);
+    code_help_signature(w.app, w.tab);
+    g_assert_cmpstr(log_->str, ==, "signature 2:18;find add;");
+    found(&w, "(int a, int b)", "", FALSE, NULL);
+    ASSERT_CARD(&w, "(int a, int b)");
+
+    /* Outside a call: said */
+    g_string_truncate(log_, 0);
+    cursor_at(&w, 2);
+    code_help_signature(w.app, w.tab);
+    g_assert_cmpstr(log_->str, ==, "message The cursor is not in a function call;");
+
+    /* A trigger character asks after the delay */
+    signature_on = TRUE;
+    cursor_at(&w, 58); /* after "add(1, " */
+    g_string_truncate(log_, 0);
+    gtk_text_buffer_insert_at_cursor(w.tab->buffer, ",", -1);
+    g_assert_cmpstr(log_->str, ==, "");
+    wait_ms(250);
+    g_assert_cmpstr(log_->str, ==, "signature 2:19;");
+    world_free(&w);
+}
+
+int main(int argc, char** argv) {
+    g_test_init(&argc, &argv, NULL);
+    g_test_add_func("/code_help/help", test_help);
+    g_test_add_func("/code_help/signature", test_signature);
+    return g_test_run();
+}
