@@ -32,15 +32,15 @@ type AsyncReady = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct IpynbKernelCallbacks {
-    state_changed: Option<unsafe extern "C" fn(c_int, *mut c_void)>,
-    started: Option<unsafe extern "C" fn(*const c_char, *const c_char, *const c_char, *const c_char, *const c_char, *mut c_void)>,
-    failed: Option<unsafe extern "C" fn(*const c_char, *const c_char, *mut c_void)>,
-    execute_input: Option<unsafe extern "C" fn(c_uint, c_int, *mut c_void)>,
-    output: Option<unsafe extern "C" fn(c_uint, *const c_char, *mut c_void)>,
-    clear_output: Option<unsafe extern "C" fn(c_uint, Gboolean, *mut c_void)>,
-    done: Option<unsafe extern "C" fn(c_uint, *const c_char, *mut c_void)>,
-    input_request: Option<unsafe extern "C" fn(*const c_char, Gboolean, *mut c_void)>,
-    complete: Option<unsafe extern "C" fn(c_uint, *const *const c_char, *const *const c_char, c_int, c_int, *mut c_void)>,
+    pub state_changed: Option<unsafe extern "C" fn(c_int, *mut c_void)>,
+    pub started: Option<unsafe extern "C" fn(*const c_char, *const c_char, *const c_char, *const c_char, *const c_char, *mut c_void)>,
+    pub failed: Option<unsafe extern "C" fn(*const c_char, *const c_char, *mut c_void)>,
+    pub execute_input: Option<unsafe extern "C" fn(c_uint, c_int, *mut c_void)>,
+    pub output: Option<unsafe extern "C" fn(c_uint, *const c_char, *mut c_void)>,
+    pub clear_output: Option<unsafe extern "C" fn(c_uint, Gboolean, *mut c_void)>,
+    pub done: Option<unsafe extern "C" fn(c_uint, *const c_char, *mut c_void)>,
+    pub input_request: Option<unsafe extern "C" fn(*const c_char, Gboolean, *mut c_void)>,
+    pub complete: Option<unsafe extern "C" fn(c_uint, *const *const c_char, *const *const c_char, c_int, c_int, *mut c_void)>,
 }
 
 /// IpynbKernelSpec

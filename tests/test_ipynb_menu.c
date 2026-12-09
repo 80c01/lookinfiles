@@ -4,20 +4,20 @@
  * right click opens the menu on the tab's root, its entries for one cell or
  * for the selected cells, their keys, each entry closing the menu and
  * running its command on the cell clicked (the selection's commands for
- * real; nothing once the tab is closed);
+ * real, Run sending the code cells to a kernel; nothing once the tab is
+ * closed);
  * Split Cell in the view's extra menu splitting the cell at the cursor (the
  * Markdown edit ended), or saying there is nothing to split. Needs a
  * display: skipped without one. */
 #include "display_test.h"
 #include "ipynb_test_tab.h"
+#include "jupyter/ipynb_kernel.h"
 
 #define LOG_INDEX(name)                                                                                                \
     void __wrap_##name(IpynbTab* t, guint index) {                                                                     \
         (void)t;                                                                                                       \
         ipynb_test_log(#name "(%u)", index);                                                                           \
     }
-LOG_INDEX(ipynb_run_range)
-LOG_INDEX(ipynb_run_from)
 LOG_INDEX(ipynb_tab_queue_rebuild)
 
 void __wrap_ipynb_tab_update_info(IpynbTab* t) {
@@ -148,10 +148,18 @@ static void test_cell_menu(void) {
     g_assert_cmpuint(t->anchor, ==, 0);
     choose(t, 2, "Insert Code Cell Below");
     assert_calls("insert(3,0)");
-    choose(t, 2, "Run Cell");
-    assert_calls("ipynb_run_range(2)");
+    /* Run: the code cells sent to a kernel (one that starts and stays silent) */
+    t->kernel = ipynb_kernel_new(NULL, NULL);
+    const gchar* argv[] = {"sh", "-c", "cat > /dev/null", NULL};
+    g_assert_true(ipynb_kernel_start(t->kernel, argv, NULL, "", g_get_tmp_dir(), NULL));
+    choose(t, 3, "Run Cell");
+    g_assert_cmpuint(g_hash_table_size(t->running), ==, 1);
+    g_assert_true(g_hash_table_contains(t->running, GUINT_TO_POINTER(ipynb_doc_cell_key(t->doc, 3))));
     choose(t, 0, "Run This Cell and the Ones Below");
-    assert_calls("ipynb_run_from(0)");
+    g_assert_cmpuint(g_hash_table_size(t->running), ==, 2);
+    g_assert_true(g_hash_table_contains(t->running, GUINT_TO_POINTER(ipynb_doc_cell_key(t->doc, 1))));
+    ipynb_run_stop(t);
+    g_free(ipynb_test_take_calls()); /* the cells marked changed */
     /* The commands of ipynb_select.rs on the cell clicked */
     choose(t, 3, "Copy Cell");
     assert_calls("status(1 cell copied,0)");

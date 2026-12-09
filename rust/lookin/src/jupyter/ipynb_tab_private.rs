@@ -153,9 +153,6 @@ extern "C" {
     pub fn ipynb_tab_render_cell(t: *mut IpynbTab, index: c_uint);
     pub fn ipynb_tab_rebuild_cells(t: *mut IpynbTab);
     pub fn ipynb_tab_queue_rebuild(t: *mut IpynbTab, focus: c_uint);
-
-    // ipynb_run.c
-    pub fn ipynb_run_bar(t: *mut IpynbTab, bar: *mut GtkWidget) -> *mut GtkWidget;
-    pub fn ipynb_run_range(t: *mut IpynbTab, index: c_uint);
-    pub fn ipynb_run_from(t: *mut IpynbTab, index: c_uint);
 }
+
+pub use crate::jupyter::ipynb_run::{ipynb_run_bar, ipynb_run_from, ipynb_run_range};

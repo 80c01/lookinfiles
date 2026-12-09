@@ -359,6 +359,8 @@ pub mod remote_path {
         pub fn remote_path_display_name(app: *mut AppData, path: *const c_char) -> *mut c_char;
         pub fn remote_path_display(app: *mut AppData, path: *const c_char) -> *mut c_char;
         pub fn remote_path_parse(app: *mut AppData, text: *const c_char, out_local: *mut *mut c_char) -> Gboolean;
+        pub fn remote_path_locate(app: *mut AppData, path: *const c_char, target: *mut SshTarget, remote: *mut *mut c_char,
+                                  machine: *mut *mut c_char) -> Gboolean;
     }
 }
 

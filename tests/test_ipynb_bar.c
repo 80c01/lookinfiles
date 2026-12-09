@@ -1,7 +1,8 @@
 /* Unit tests of ipynb_bar (rust/lookin/src/jupyter/ipynb_bar.rs): the bar
  * of a notebook tab over a tab made by hand (ipynb_test_tab.h), the
- * functions of the other files wrapped (TEST_WRAP_test_ipynb_bar): its
- * parts and their order, Undo hidden and kept in t->undo_button, each
+ * functions of the files still in C wrapped (TEST_WRAP_test_ipynb_bar):
+ * its parts and their order (the run buttons and the kernel's of
+ * ipynb_run.rs first), Undo hidden and kept in t->undo_button, each
  * button calling what it should (the tagbar shown and hidden), the menu's
  * items (Clear Outputs only when there are outputs, the notebook marked
  * changed; Edit as JSON saving first, nothing opened without a file).
@@ -11,13 +12,6 @@
 #include "editor/editor.h"
 
 #include <glib/gstdio.h>
-
-GtkWidget* __wrap_ipynb_run_bar(IpynbTab* t, GtkWidget* bar) {
-    (void)t;
-    ipynb_test_log("run_bar");
-    gtk_box_append(GTK_BOX(bar), gtk_button_new_with_label("Run"));
-    return gtk_button_new_with_label("Kernel");
-}
 
 void __wrap_ipynb_tab_insert_cell(IpynbTab* t, guint at, IpynbCellType type) {
     (void)t;
@@ -64,7 +58,7 @@ static void click(GtkWidget* bar, const gchar* tip) {
 static GtkWidget* make_bar(IpynbTab* t) {
     GtkWidget* bar = ipynb_bar_new(t);
     gtk_box_append(GTK_BOX(t->root), bar);
-    assert_calls("run_bar");
+    assert_calls("");
     return bar;
 }
 
@@ -88,7 +82,8 @@ static void test_parts(void) {
     g_assert_cmpint(h, ==, GTK_POLICY_EXTERNAL);
     g_assert_cmpint(v, ==, GTK_POLICY_NEVER);
     GtkWidget* kernel = gtk_widget_get_next_sibling(clip);
-    g_assert_cmpstr(gtk_button_get_label(GTK_BUTTON(kernel)), ==, "Kernel");
+    g_assert_true(kernel == t->kernel_button);
+    g_assert_cmpstr(gtk_widget_get_tooltip_text(kernel), ==, "Choose the Kernel");
     GtkWidget* headings = gtk_widget_get_next_sibling(kernel);
     g_assert_cmpstr(gtk_widget_get_tooltip_text(headings), ==, "Show / Hide the Headings (Ctrl+K Ctrl+O)");
     GtkWidget* more = gtk_widget_get_next_sibling(headings);
@@ -99,7 +94,9 @@ static void test_parts(void) {
     GtkWidget* actions = gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(clip));
     if (GTK_IS_VIEWPORT(actions)) actions = gtk_viewport_get_child(GTK_VIEWPORT(actions));
     GtkWidget* first = gtk_widget_get_first_child(actions);
-    g_assert_cmpstr(gtk_button_get_label(GTK_BUTTON(first)), ==, "Run");
+    g_assert_cmpstr(gtk_widget_get_tooltip_text(first), ==, "Run Every Code Cell");
+    g_assert_true(gtk_widget_get_next_sibling(first) == t->interrupt_button);
+    g_assert_true(gtk_widget_get_next_sibling(t->interrupt_button) == t->restart_button);
     g_assert_true(gtk_widget_get_last_child(actions) == t->undo_button);
     gtk_window_destroy(GTK_WINDOW(win));
 }
