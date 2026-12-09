@@ -180,6 +180,7 @@ pub mod markup {
     pub mod html_tags;
     pub mod html_text;
     pub mod markdown_link;
+    pub mod markdown_parse;
     pub mod markdown_table;
     pub mod math_paintable;
     pub mod md_out;
