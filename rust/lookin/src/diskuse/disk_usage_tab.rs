@@ -14,7 +14,8 @@ use super::disk_usage_list::{disk_usage_list_clear, disk_usage_list_new, disk_us
 use super::disk_usage_stats::{disk_usage_stats_new, disk_usage_stats_show};
 use super::disk_usage_views::{disk_usage_views_new, disk_usage_views_next, disk_usage_views_select,
                               disk_usage_views_show, DiskUsageViewsHandlers};
-use crate::capi::disk_usage_tab::{git_tab_page, remote_path_display, reveal_path_in_tree};
+use crate::capi::disk_usage_tab::{remote_path_display, reveal_path_in_tree};
+use crate::git::git_tab::git_tab_page;
 use crate::core::app_events::{app_emit, app_layout_begin, app_notice};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::disk_scan::{disk_scan_cancelled, disk_scan_exclude, disk_scan_free, disk_scan_new, disk_scan_root,

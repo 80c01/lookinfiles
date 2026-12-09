@@ -10,7 +10,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::git_tab::git_tab_page;
+use crate::git::git_tab::git_tab_page;
 use crate::capi::remote_path::remote_path_active;
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{AppData, VirtualLayout};

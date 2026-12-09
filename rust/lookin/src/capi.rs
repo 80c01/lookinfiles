@@ -364,16 +364,6 @@ pub mod remote_path {
     }
 }
 
-/// src/git/git_tab.h (C)
-pub mod git_tab {
-    use crate::core::app_types::AppData;
-    use gtk4::ffi::GtkWidget;
-
-    extern "C" {
-        pub fn git_tab_page(app: *mut AppData) -> *mut GtkWidget;
-    }
-}
-
 /// src/editor/editor.h, src/editor/editor_modes.h (C)
 pub mod editor {
     use crate::core::app_types::{AppData, EditorMode, EditorTab};
@@ -555,16 +545,14 @@ pub mod code_refs {
     }
 }
 
-/// What disk_usage_tab calls in C: src/core/remote_path.h, src/git/git_tab.h,
+/// What disk_usage_tab calls in C: src/core/remote_path.h,
 /// src/explorer/file_list.h
 pub mod disk_usage_tab {
     use crate::core::app_types::AppData;
-    use gtk4::ffi::GtkWidget;
     use std::ffi::c_char;
 
     extern "C" {
         pub fn remote_path_display(app: *mut AppData, path: *const c_char) -> *mut c_char;
-        pub fn git_tab_page(app: *mut AppData) -> *mut GtkWidget;
         pub fn reveal_path_in_tree(app: *mut AppData, path: *const c_char);
     }
 }
