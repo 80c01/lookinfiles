@@ -501,7 +501,7 @@ pub unsafe extern "C" fn org_todo_is_done(cfg: *const OrgTodoConfig, word: *cons
 
 // --- Headings ---
 
-fn heading_level(line: &[u8]) -> c_int {
+pub fn heading_level(line: &[u8]) -> c_int {
     if line.first() != Some(&b'*') {
         return 0;
     }
