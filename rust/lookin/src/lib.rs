@@ -184,6 +184,7 @@ pub mod markup {
     pub mod markdown_table;
     pub mod math_paintable;
     pub mod md_out;
+    pub mod md_show;
     pub mod tex_math;
     pub mod tex_symbols;
 }
