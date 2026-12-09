@@ -117,7 +117,8 @@ static inline GtkWidget* gv_nth(GtkWidget* w, GType type, gint n) {
     return gv_find(w, type, &n);
 }
 
-/* The text of every visible label under w, "|"-separated */
+/* The text of every visible label under w, each followed by "|", after
+ * a first "|" */
 static inline void gv_labels_in(GtkWidget* w, GString* s) {
     if (!gtk_widget_get_visible(w)) return;
     if (GTK_IS_LABEL(w)) g_string_append_printf(s, "%s|", gtk_label_get_text(GTK_LABEL(w)));
@@ -127,7 +128,7 @@ static inline void gv_labels_in(GtkWidget* w, GString* s) {
 }
 
 static inline gchar* gv_labels(GtkWidget* w) {
-    GString* s = g_string_new(NULL);
+    GString* s = g_string_new("|");
     gv_labels_in(w, s);
     return g_string_free(s, FALSE);
 }
@@ -139,6 +140,7 @@ static inline gboolean gv_wait_label(GtkWidget* w, const gchar* text) {
     for (;;) {
         gchar* all = gv_labels(w);
         gboolean found = strstr(all, text) != NULL;
+        if (!found && g_get_monotonic_time() >= end && g_getenv("GV_SHOW") != NULL) g_printerr("labels: %s\n", all);
         g_free(all);
         if (found) return TRUE;
         if (g_get_monotonic_time() >= end) return FALSE;
@@ -149,6 +151,7 @@ static inline gboolean gv_wait_label(GtkWidget* w, const gchar* text) {
 static inline gboolean gv_has_label(GtkWidget* w, const gchar* text) {
     gchar* all = gv_labels(w);
     gboolean found = strstr(all, text) != NULL;
+    if (!found && g_getenv("GV_SHOW") != NULL) g_printerr("labels: %s\n", all);
     g_free(all);
     return found;
 }

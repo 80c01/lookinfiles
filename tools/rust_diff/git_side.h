@@ -41,6 +41,16 @@ void __wrap_g_task_run_in_thread(GTask* task, GTaskThreadFunc func) {
 
 /* The main loop run until no task runs and nothing is pending (10 s at
  * most), then two frames of win (NULL: none) */
+/* GTK's debug message of each frame that draws a symbolic icon: their
+ * count is the frames' (as in diff_notes.c) */
+static inline void gs_drop_frame_messages(void) {
+    static const gchar NOISE[] = "[log 128 snapshot symbolic icon using mask]";
+    gchar* at;
+    while ((at = strstr(gtk_side_log->str, NOISE)) != NULL) {
+        g_string_erase(gtk_side_log, at - gtk_side_log->str, sizeof NOISE - 1);
+    }
+}
+
 static inline void gs_idle(GtkWidget* win) {
     gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
     gint quiet = 0;
@@ -58,6 +68,7 @@ static inline void gs_idle(GtkWidget* win) {
     }
     if (win != NULL) widget_dump_frames(win, 2);
     for (gint i = 0; i < 5; i++) g_main_context_iteration(NULL, FALSE);
+    gs_drop_frame_messages();
 }
 
 /* --- Tooltips */

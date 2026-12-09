@@ -30,46 +30,46 @@ type Reference = c_void;
 
 /// GitConfigItem
 #[repr(C)]
-struct GitConfigItem {
-    key: *mut c_char,
-    value: *mut c_char,
-    level: c_int,
-    overridden: Gboolean,
+pub struct GitConfigItem {
+    pub key: *mut c_char,
+    pub value: *mut c_char,
+    pub level: c_int,
+    pub overridden: Gboolean,
 }
 
 /// GitRemoteInfo
 #[repr(C)]
-struct GitRemoteInfo {
-    name: *mut c_char,
-    url: *mut c_char,
-    push_url: *mut c_char,
+pub struct GitRemoteInfo {
+    pub name: *mut c_char,
+    pub url: *mut c_char,
+    pub push_url: *mut c_char,
 }
 
 /// GitBranchState
 #[repr(C)]
-struct GitBranchState {
-    name: *mut c_char,
-    is_head: Gboolean,
-    upstream: *mut c_char,
-    gone: Gboolean,
-    ahead: c_uint,
-    behind: c_uint,
+pub struct GitBranchState {
+    pub name: *mut c_char,
+    pub is_head: Gboolean,
+    pub upstream: *mut c_char,
+    pub gone: Gboolean,
+    pub ahead: c_uint,
+    pub behind: c_uint,
 }
 
 /// GitRepoInfo
 #[repr(C)]
 pub struct GitRepoInfo {
-    user_name: *mut c_char,
-    user_name_level: c_int,
-    user_email: *mut c_char,
-    user_email_level: c_int,
-    signs: Gboolean,
-    signing_key: *mut c_char,
-    remotes: *mut GPtrArray,
-    branches: *mut GPtrArray,
-    config: *mut GPtrArray,
-    repo_config: *mut c_char,
-    global_config: *mut c_char,
+    pub user_name: *mut c_char,
+    pub user_name_level: c_int,
+    pub user_email: *mut c_char,
+    pub user_email_level: c_int,
+    pub signs: Gboolean,
+    pub signing_key: *mut c_char,
+    pub remotes: *mut GPtrArray,
+    pub branches: *mut GPtrArray,
+    pub config: *mut GPtrArray,
+    pub repo_config: *mut c_char,
+    pub global_config: *mut c_char,
 }
 
 /// git_buf
