@@ -14,6 +14,17 @@ static void spin(gint ms) {
     }
 }
 
+/* The bar at (start, top): waited for up to 3 s (a loaded machine lays
+ * the window out late) */
+static void assert_at(GtkWidget* box, gint start, gint top) {
+    for (gint i = 0; i < 150; i++) {
+        if (gtk_widget_get_margin_start(box) == start && gtk_widget_get_margin_top(box) == top) break;
+        spin(20);
+    }
+    g_assert_cmpint(gtk_widget_get_margin_start(box), ==, start);
+    g_assert_cmpint(gtk_widget_get_margin_top(box), ==, top);
+}
+
 static gint clicked;
 
 static void on_click(GtkButton* b, gpointer data) {
@@ -106,25 +117,21 @@ static void test_place(void) {
     spin(100);
     g_assert_true(gtk_widget_get_visible(x.box));
     /* Above the block (200 - 30 - 6), at its left */
-    g_assert_cmpint(gtk_widget_get_margin_start(x.box), ==, 100);
-    g_assert_cmpint(gtk_widget_get_margin_top(x.box), ==, 164);
+    assert_at(x.box, 100, 164);
     /* It follows the block */
     gtk_fixed_move(GTK_FIXED(x.page), x.block, 300, 250);
     spin(150);
-    g_assert_cmpint(gtk_widget_get_margin_start(x.box), ==, 300);
-    g_assert_cmpint(gtk_widget_get_margin_top(x.box), ==, 214);
+    assert_at(x.box, 300, 214);
     /* No room above: below the block (10 + 60 + 6) */
     gtk_fixed_move(GTK_FIXED(x.page), x.block, 2, 10);
     spin(150);
-    g_assert_cmpint(gtk_widget_get_margin_start(x.box), ==, 8);
-    g_assert_cmpint(gtk_widget_get_margin_top(x.box), ==, 76);
+    assert_at(x.box, 8, 76);
     /* An obstacle too wide to pass on its right there: below it (70 + 40 + 6) */
     gtk_widget_set_size_request(x.obstacle, 560, 40);
     gtk_widget_set_margin_top(x.obstacle, 70);
     gtk_widget_set_visible(x.obstacle, TRUE);
     spin(150);
-    g_assert_cmpint(gtk_widget_get_margin_start(x.box), ==, 8);
-    g_assert_cmpint(gtk_widget_get_margin_top(x.box), ==, 116);
+    assert_at(x.box, 8, 116);
     gtk_widget_set_visible(x.obstacle, FALSE);
     gtk_widget_set_size_request(x.obstacle, 150, 40);
     /* An obstacle in the way above: moved right of it */
@@ -132,8 +139,7 @@ static void test_place(void) {
     gtk_widget_set_margin_top(x.obstacle, 50);
     gtk_widget_set_visible(x.obstacle, TRUE);
     spin(150);
-    g_assert_cmpint(gtk_widget_get_margin_top(x.box), ==, 64);
-    g_assert_cmpint(gtk_widget_get_margin_start(x.box), ==, 156);
+    assert_at(x.box, 156, 64);
     /* The block goes: the bar hides */
     gtk_fixed_remove(GTK_FIXED(x.page), x.block);
     spin(150);
