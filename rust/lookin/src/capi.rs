@@ -667,18 +667,3 @@ pub mod file_moves {
         pub fn editor_watch_retarget(tab: *mut EditorTab);
     }
 }
-
-/// src/canvas/canvas_item.h (C)
-pub mod canvas_item {
-    use crate::canvas::canvas_page_private::CanvasItem;
-    use crate::glib::Gboolean;
-    use gtk4::ffi::GtkWidget;
-
-    // CanvasItem holds a Rust CanvasHistory pointer, opaque to C
-    #[allow(improper_ctypes)]
-    extern "C" {
-        pub fn canvas_item_of(w: *mut GtkWidget) -> *mut CanvasItem;
-        pub fn canvas_item_place(it: *mut CanvasItem);
-        pub fn canvas_item_rotatable(it: *const CanvasItem) -> Gboolean;
-    }
-}

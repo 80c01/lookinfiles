@@ -8,7 +8,7 @@ use crate::canvas::canvas_draw::{canvas_draw_get_ends, canvas_draw_get_points, c
                                  canvas_draw_set_points};
 use crate::canvas::canvas_geometry::{canvas_edge_point, canvas_rotate_point, CanvasRect};
 use crate::canvas::canvas_page_private::*;
-use crate::capi::canvas_item::{canvas_item_of, canvas_item_rotatable};
+use crate::canvas::canvas_item::{canvas_item_of, canvas_item_rotatable};
 use crate::glib::{GPtrArray, Gboolean};
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gl;

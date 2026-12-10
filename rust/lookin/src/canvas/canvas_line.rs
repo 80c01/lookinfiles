@@ -7,7 +7,7 @@ use crate::canvas::canvas_doc::CanvasPoint;
 use crate::canvas::canvas_draw::{canvas_draw_get_points, canvas_draw_is_line, canvas_draw_set_points};
 use crate::canvas::canvas_geometry::{canvas_curve_distance, canvas_curve_point};
 use crate::canvas::canvas_page_private::*;
-use crate::capi::canvas_item::canvas_item_of;
+use crate::canvas::canvas_item::canvas_item_of;
 use crate::glib::Gboolean;
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gl;

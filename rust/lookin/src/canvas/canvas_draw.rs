@@ -6,7 +6,7 @@ use crate::canvas::canvas_doc::CanvasPoint;
 use crate::canvas::canvas_geometry::{canvas_curve_bounds, canvas_drag_box, canvas_map_coord, canvas_snap_angle,
                                      CanvasRect};
 use crate::canvas::canvas_page_private::*;
-use crate::capi::canvas_item::canvas_item_place;
+use crate::canvas::canvas_item::canvas_item_place;
 use crate::glib::{GArray, Gboolean};
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gl;
