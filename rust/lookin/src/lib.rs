@@ -344,6 +344,7 @@ pub mod editor {
 pub mod explorer {
     pub mod dir_scan;
     pub mod explorer_row;
+    pub mod bookmark_icons;
     pub mod explorer_tree;
     pub mod folder_suggest;
     pub mod nav_history;
