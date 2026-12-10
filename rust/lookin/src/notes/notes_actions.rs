@@ -6,7 +6,7 @@ use crate::capi::canvas_view::{canvas_view_close_path, canvas_view_open, canvas_
 use crate::capi::editor::editor_open_file;
 use crate::explorer::explorer_tree::explorer_tree_toggle_expanded;
 use crate::capi::preview_state::preview_state_path;
-use crate::capi::tree_nav::tree_nav_selected;
+use crate::explorer::tree_nav::tree_nav_selected;
 use crate::capi::viewer::load_file_content;
 use crate::core::app_types::AppData;
 use crate::core::file_types::file_extension;

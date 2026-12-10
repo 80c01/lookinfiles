@@ -347,6 +347,7 @@ pub mod explorer {
     pub mod nav_keys;
     pub mod remote_mounts;
     pub mod trash_restore;
+    pub mod tree_nav;
 }
 
 pub mod formats {

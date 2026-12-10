@@ -457,23 +457,6 @@ pub mod media_player {
     }
 }
 
-/// src/explorer/tree_nav.h (C)
-pub mod explorer {
-    use crate::core::app_types::AppData;
-    use crate::explorer::explorer_row::ExplorerRow;
-    use crate::glib::Gboolean;
-    use std::ffi::c_int;
-
-    extern "C" {
-        pub fn tree_nav_selected(app: *mut AppData) -> *mut ExplorerRow;
-        pub fn reveal_row(app: *mut AppData, row: *mut ExplorerRow) -> Gboolean;
-        pub fn select_first_row(app: *mut AppData);
-        pub fn explorer_set_view(app: *mut AppData, view: c_int) -> Gboolean;
-        pub fn tree_nav_block_selection_handler(app: *mut AppData);
-        pub fn tree_nav_unblock_selection_handler(app: *mut AppData);
-    }
-}
-
 /// src/explorer/nav_history.h (C)
 pub mod nav_history {
     use crate::core::app_types::AppData;
@@ -494,25 +477,6 @@ pub mod file_list {
     extern "C" {
         pub fn reveal_path_in_tree(app: *mut AppData, path: *const c_char);
         pub fn reload_directory(app: *mut AppData, new_dir: *const c_char);
-    }
-}
-
-/// src/explorer/tree_nav.h (C)
-pub mod tree_nav {
-    use crate::core::app_types::AppData;
-    use crate::explorer::explorer_row::ExplorerRow;
-    use crate::glib::Gboolean;
-    use std::ffi::c_int;
-
-    extern "C" {
-        pub fn explorer_set_view(app: *mut AppData, view: c_int) -> Gboolean;
-        pub fn tree_nav_selected(app: *mut AppData) -> *mut ExplorerRow;
-        pub fn select_row(app: *mut AppData, row: *mut ExplorerRow);
-        pub fn reveal_row(app: *mut AppData, row: *mut ExplorerRow) -> Gboolean;
-        pub fn reveal_row_quietly(app: *mut AppData, row: *mut ExplorerRow) -> Gboolean;
-        pub fn select_first_row(app: *mut AppData);
-        pub fn tree_nav_block_selection_handler(app: *mut AppData);
-        pub fn tree_nav_unblock_selection_handler(app: *mut AppData);
     }
 }
 
