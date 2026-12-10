@@ -408,7 +408,7 @@ pub mod deep_search_list {
     }
 }
 
-/// src/explorer/bookmarks.h and bookmark_dialog.h (C)
+/// src/explorer/bookmarks.h (C)
 pub mod bookmarks {
     use crate::core::app_types::AppData;
     use crate::glib::Gboolean;
@@ -418,9 +418,6 @@ pub mod bookmarks {
         pub fn bookmarks_loaded(app: *const AppData) -> Gboolean;
         pub fn bookmarks_folder_names(app: *mut AppData, out_default: *mut c_uint) -> *mut *mut c_char;
         pub fn bookmarks_add_fixed_at(app: *mut AppData, name: *const c_char, target: *const c_char, folder_idx: c_uint);
-        pub fn bookmark_display_location(target: *const c_char) -> *mut c_char;
-        pub fn bookmark_message(app: *mut AppData, title: *const c_char, message: *const c_char,
-                                ok_label: *const c_char, cancel_label: *const c_char) -> Gboolean;
     }
 }
 

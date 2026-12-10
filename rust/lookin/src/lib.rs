@@ -374,6 +374,7 @@ pub mod editor {
 pub mod explorer {
     pub mod dir_scan;
     pub mod explorer_row;
+    pub mod bookmark_dialog;
     pub mod bookmark_icons;
     pub mod archive_tree;
     pub mod explorer_tree;
