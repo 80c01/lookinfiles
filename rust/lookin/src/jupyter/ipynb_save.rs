@@ -5,7 +5,7 @@
 //! Written on the C API of GTK, as the C was.
 
 use crate::capi::editor::editor_page_set_file;
-use crate::capi::remote_path::{remote_path_display, remote_path_parse};
+use crate::core::remote_path::{remote_path_display, remote_path_parse};
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::vfs::vfs_file_test;

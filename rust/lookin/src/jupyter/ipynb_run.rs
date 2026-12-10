@@ -3,7 +3,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::remote_path::{remote_path_display, remote_path_locate};
+use crate::core::remote_path::{remote_path_display, remote_path_locate};
 use crate::core::app_paths::app_config_dir;
 use crate::core::folder_complete::folder_complete_tilde;
 use crate::core::run_time::run_time_format;

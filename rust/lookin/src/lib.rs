@@ -81,6 +81,7 @@ pub mod core {
     pub mod path_copy;
     pub mod path_kind;
     pub mod proc_query;
+    pub mod remote_path;
     pub mod profile;
     pub mod remote_disks;
     pub mod settings_store;

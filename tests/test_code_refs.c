@@ -2,9 +2,10 @@
  * code_refs_find.rs) on a small project on disk, with the language server
  * and the editor faked (code_intel_references, code_intel_server_label,
  * editor_open_at, editor_find_tab, editor_remove_page,
- * editor_page_set_movable, editor_page_set_layout_key,
- * editor_page_show_context_menu and remote_path_display_name wrapped, the
- * real Git tab): the server's references are listed
+ * editor_page_set_movable, editor_page_set_layout_key and
+ * editor_page_show_context_menu wrapped, the real Git tab and
+ * remote_path_display_name: no machine, base names): the server's
+ * references are listed
  * in a References tab after the Git tab (the file of the lookup first, a
  * header per file with its count, then its lines), a row opens its place
  * (remembered first), the back key returns to the lookup; without a
@@ -115,12 +116,6 @@ void __wrap_editor_page_show_context_menu(AppData* app, GtkWidget* child, GtkWid
     menu_close = close;
     menu_data = data;
     menu_child = child;
-}
-
-gchar* __wrap_remote_path_display_name(AppData* app, const gchar* path);
-gchar* __wrap_remote_path_display_name(AppData* app, const gchar* path) {
-    (void)app;
-    return g_path_get_basename(path);
 }
 
 static void on_message(EditorTab* tab, const gchar* message) {

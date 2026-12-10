@@ -347,23 +347,6 @@ pub mod preview_state {
     }
 }
 
-/// src/core/remote_path.h (C)
-pub mod remote_path {
-    use crate::core::app_types::AppData;
-    use crate::core::ssh_session::SshTarget;
-    use crate::glib::Gboolean;
-    use std::ffi::c_char;
-
-    extern "C" {
-        pub fn remote_path_active(app: *mut AppData, target: *mut SshTarget, machine: *mut *mut c_char) -> Gboolean;
-        pub fn remote_path_display_name(app: *mut AppData, path: *const c_char) -> *mut c_char;
-        pub fn remote_path_display(app: *mut AppData, path: *const c_char) -> *mut c_char;
-        pub fn remote_path_parse(app: *mut AppData, text: *const c_char, out_local: *mut *mut c_char) -> Gboolean;
-        pub fn remote_path_locate(app: *mut AppData, path: *const c_char, target: *mut SshTarget, remote: *mut *mut c_char,
-                                  machine: *mut *mut c_char) -> Gboolean;
-    }
-}
-
 /// src/editor/editor.h, src/editor/editor_modes.h (C)
 pub mod editor {
     use crate::core::app_types::{AppData, EditorMode, EditorTab};
@@ -480,14 +463,13 @@ pub mod file_list {
     }
 }
 
-/// What disk_usage_tab calls in C: src/core/remote_path.h, src/git/git_tab.h,
+/// What disk_usage_tab calls in C: src/git/git_tab.h,
 /// src/explorer/file_list.h
 pub mod disk_usage_tab {
     use crate::core::app_types::AppData;
     use std::ffi::c_char;
 
     extern "C" {
-        pub fn remote_path_display(app: *mut AppData, path: *const c_char) -> *mut c_char;
         pub fn reveal_path_in_tree(app: *mut AppData, path: *const c_char);
     }
 }

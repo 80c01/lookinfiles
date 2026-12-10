@@ -6,7 +6,7 @@
 
 use crate::capi::editor::{editor_add_page, editor_add_page_like_file, editor_add_page_to, editor_page_set_file,
                           editor_page_show_context_menu, editor_remove_page};
-use crate::capi::remote_path::remote_path_display;
+use crate::core::remote_path::remote_path_display;
 use crate::capi::vfs::vfs_is_remote;
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::vfs::{vfs_file_test, vfs_read};
