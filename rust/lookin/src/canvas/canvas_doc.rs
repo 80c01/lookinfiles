@@ -50,58 +50,58 @@ const FILL_NAMES: [&[u8]; 3] = [b"none", b"solid", b"sketch"];
 /// CanvasPoint (canvas_doc.h)
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct CanvasPoint {
-    x: f64,
-    y: f64,
+pub struct CanvasPoint {
+    pub x: f64,
+    pub y: f64,
 }
 
 /// CanvasRun (canvas_doc.h): [start, end) in characters
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct CanvasRun {
-    start: c_int,
-    end: c_int,
-    styles: c_uint,
+pub struct CanvasRun {
+    pub start: c_int,
+    pub end: c_int,
+    pub styles: c_uint,
 }
 
 /// CanvasBlock (canvas_doc.h)
 #[repr(C)]
 pub struct CanvasBlock {
-    pub(crate) kind: c_int,
-    id: c_int,
-    locked: Gboolean,
-    group: c_int,
-    x: c_int,
-    y: c_int,
-    w: c_int,
-    h: c_int,
-    angle: f64,
-    text: *mut c_char,
-    runs: *mut GArray, // CanvasRun
-    centered: Gboolean,
-    src: *mut c_char,
-    crop_x: f64,
-    crop_y: f64,
-    crop_w: f64,
-    crop_h: f64,
-    shape_type: c_int,
-    stroke_color: *mut c_char,
-    fill_style: c_int,
-    stroke_width: c_int,
-    rough: Gboolean,
-    points: *mut GArray, // CanvasPoint
-    start_id: c_int,
-    end_id: c_int,
-    table_rows: c_int,
-    table_cols: c_int,
-    cells: *mut GPtrArray,   // gchar*, table_rows * table_cols
-    col_widths: *mut GArray, // gint
+    pub kind: c_int,
+    pub id: c_int,
+    pub locked: Gboolean,
+    pub group: c_int,
+    pub x: c_int,
+    pub y: c_int,
+    pub w: c_int,
+    pub h: c_int,
+    pub angle: f64,
+    pub text: *mut c_char,
+    pub runs: *mut GArray, // CanvasRun
+    pub centered: Gboolean,
+    pub src: *mut c_char,
+    pub crop_x: f64,
+    pub crop_y: f64,
+    pub crop_w: f64,
+    pub crop_h: f64,
+    pub shape_type: c_int,
+    pub stroke_color: *mut c_char,
+    pub fill_style: c_int,
+    pub stroke_width: c_int,
+    pub rough: Gboolean,
+    pub points: *mut GArray, // CanvasPoint
+    pub start_id: c_int,
+    pub end_id: c_int,
+    pub table_rows: c_int,
+    pub table_cols: c_int,
+    pub cells: *mut GPtrArray,   // gchar*, table_rows * table_cols
+    pub col_widths: *mut GArray, // gint
 }
 
 /// CanvasDoc (canvas_doc.h)
 #[repr(C)]
 pub struct CanvasDoc {
-    pub(crate) blocks: *mut GPtrArray, // CanvasBlock*, drawing order
+    pub blocks: *mut GPtrArray, // CanvasBlock*, drawing order
 }
 
 extern "C" {
