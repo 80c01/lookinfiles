@@ -50,10 +50,10 @@ const CHANNEL_KIND_EXEC: c_int = 0;
 /// SshTarget (ssh_target.h)
 #[repr(C)]
 pub struct SshTarget {
-    host: *const c_char,
-    user: *const c_char,
-    port: c_int,
-    identity_file: *const c_char,
+    pub host: *const c_char,
+    pub user: *const c_char,
+    pub port: c_int,
+    pub identity_file: *const c_char,
 }
 
 type GError = c_void;

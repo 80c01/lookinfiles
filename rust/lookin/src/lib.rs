@@ -346,6 +346,7 @@ pub mod explorer {
     pub mod explorer_tree;
     pub mod nav_keys;
     pub mod remote_mounts;
+    pub mod remote_store;
     pub mod trash_restore;
     pub mod tree_nav;
 }
