@@ -690,3 +690,13 @@ pub mod canvas_page {
                                        -> *mut CanvasItem;
     }
 }
+
+/// src/editor/editor_tagbar.h (C)
+pub mod editor_tagbar {
+    use crate::code::code_nav::CodeNavMessageFunc;
+    use crate::core::app_types::{AppData, EditorTab};
+
+    extern "C" {
+        pub fn editor_tagbar_toggle(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc);
+    }
+}
