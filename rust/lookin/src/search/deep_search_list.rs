@@ -10,7 +10,7 @@
 //! Written on the C API of GTK, as the C was; the row is a glib-rs
 //! subclass (DsRow).
 
-use crate::capi::path_copy::{path_copy, PATH_COPY_ABSOLUTE};
+use crate::core::path_copy::{path_copy, PATH_COPY_ABSOLUTE};
 use crate::core::app_types::AppData;
 use crate::core::date_bins::date_bins_day_of;
 use crate::gettext::tr_static;

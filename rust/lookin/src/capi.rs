@@ -399,19 +399,6 @@ pub mod editor {
     }
 }
 
-/// src/core/path_copy.h (C)
-pub mod path_copy {
-    use crate::core::app_types::AppData;
-    use std::ffi::{c_char, c_int};
-
-    /// PathCopyKind
-    pub const PATH_COPY_ABSOLUTE: c_int = 2;
-
-    extern "C" {
-        pub fn path_copy(app: *mut AppData, path: *const c_char, kind: c_int);
-    }
-}
-
 /// src/search/deep_search_tab.h (C)
 pub mod deep_search_tab {
     use crate::core::app_types::AppData;

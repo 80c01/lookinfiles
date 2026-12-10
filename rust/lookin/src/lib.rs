@@ -78,6 +78,7 @@ pub mod core {
     pub mod memory_trim;
     pub mod module_path;
     pub mod path_globs;
+    pub mod path_copy;
     pub mod path_kind;
     pub mod proc_query;
     pub mod profile;

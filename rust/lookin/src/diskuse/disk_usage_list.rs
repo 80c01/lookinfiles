@@ -8,7 +8,7 @@
 //! Written on the C API of GTK, as the C was; its rows are a GObject type
 //! of glib-rs (DuRow).
 
-use crate::capi::path_copy::{path_copy, PATH_COPY_ABSOLUTE};
+use crate::core::path_copy::{path_copy, PATH_COPY_ABSOLUTE};
 use crate::core::app_types::AppData;
 use crate::core::disk_scan::{disk_node_other_files_count, disk_node_other_files_size, disk_node_path, DiskFile,
                              DiskNode, DiskScanSnapshot};
