@@ -7,7 +7,7 @@
 //! frames after a jump, a zoom or a resize: it is placed again on each of
 //! those frames so it never stays behind.
 
-use crate::capi::editor_view::editor_view_queue_revalidate;
+use crate::editor::editor_view::editor_view_queue_revalidate;
 use crate::core::app_types::EditorTab;
 use crate::editor::editor_modes_private::{connect, mode_state, tag_strings, EditorModeState};
 use crate::glib::{Gboolean, FALSE, TRUE};

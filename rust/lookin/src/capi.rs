@@ -360,6 +360,9 @@ pub mod editor {
         pub fn editor_open_buffer(app: *mut AppData, name: *const c_char, mode: EditorMode) -> *mut EditorTab;
         pub fn editor_set_tab_mode(app: *mut AppData, tab: *mut EditorTab, mode: EditorMode);
         pub fn editor_modes_update_status(tab: *mut EditorTab);
+        pub fn editor_modes_init_tab(app: *mut AppData, tab: *mut EditorTab);
+        pub fn editor_modes_handle_key(app: *mut AppData, tab: *mut EditorTab, keyval: std::ffi::c_uint,
+                                       keycode: std::ffi::c_uint, state: std::ffi::c_uint) -> Gboolean;
         pub fn editor_mode_message(tab: *mut EditorTab, msg: *const c_char);
         pub fn editor_open_file(app: *mut AppData, name: *const c_char, full: *const c_char);
         pub fn editor_current_tab(app: *mut AppData) -> *mut crate::core::app_types::EditorTab;
@@ -393,6 +396,16 @@ pub mod editor {
         pub fn editor_page_file(page: *mut GtkWidget) -> *const c_char;
         pub fn editor_move_page_to(app: *mut AppData, child: *mut GtkWidget, to: *mut gtk4::ffi::GtkNotebook,
                                    index: c_int);
+    }
+}
+
+/// src/editor/editor_fold.h (C)
+pub mod editor_fold {
+    use crate::core::app_types::{AppData, EditorTab};
+
+    extern "C" {
+        pub fn editor_fold_attach(app: *mut AppData, tab: *mut EditorTab);
+        pub fn editor_fold_release(tab: *mut EditorTab);
     }
 }
 
@@ -777,12 +790,3 @@ pub mod browser {
     }
 }
 
-/// src/editor/editor_view.h (C)
-pub mod editor_view {
-    use gtk4::ffi::GtkWidget;
-
-    extern "C" {
-        pub fn editor_view_queue_revalidate(view: *mut GtkWidget);
-        pub fn editor_view_watch_scroll(tab: *mut crate::core::app_types::EditorTab, follow_cursor: crate::glib::Gboolean);
-    }
-}

@@ -12,7 +12,7 @@ use crate::capi::editor::{
     editor_add_view, editor_find_tab, editor_get_all_notebooks, editor_move_page_to, editor_move_tab_to,
     editor_notebook_new, editor_notebook_split, editor_open_file, editor_page_file, editor_remove_empty_notebooks,
 };
-use crate::capi::editor_view::editor_view_watch_scroll;
+use crate::editor::editor_view::editor_view_watch_scroll;
 #[cfg(have_vte)]
 use crate::capi::terminal::{terminal_add_tab, terminal_workspace_preview_tab_count};
 use crate::core::app_types::{AppData, EditorTab, VirtualLayout};

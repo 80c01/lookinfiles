@@ -367,6 +367,7 @@ pub mod editor {
     pub mod editor_remote;
     pub mod editor_request;
     pub mod editor_session;
+    pub mod editor_view;
     pub mod editor_stamp;
     pub mod editor_swap;
     pub mod editor_tagbar;

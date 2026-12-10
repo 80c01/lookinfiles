@@ -10,9 +10,10 @@
  * WebKit, Canvas notes, the page hook, a second view in another notebook,
  * a Jupyter page moved, splits refused, the panel's first notebook made,
  * current pages of each kind, the view last focused) and of older
- * sessions (the files only). The editor, browser, Canvas and terminal
- * functions it calls are wrapped by fakes over plain widgets. Needs a
- * display (GTK): skipped without one. */
+ * sessions (the files only), the views restored watched. The editor,
+ * browser, Canvas and terminal functions it calls (still C) are wrapped
+ * by fakes over plain widgets; editor_view_watch_scroll() is the real one.
+ * Needs a display (GTK): skipped without one. */
 #include "editor/editor_session.h"
 #include "canvas/canvas_view.h"
 #include "editor/editor.h"
@@ -58,6 +59,8 @@ static EditorTab* tab_new(AppData* app, const gchar* path, GtkWidget* nb) {
     t->path = g_strdup(path);
     t->name = path != NULL ? g_path_get_basename(path) : g_strdup("*scratch*");
     t->container = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    t->view = gtk_text_view_new();
+    gtk_box_append(GTK_BOX(t->container), t->view);
     t->nb = nb;
     if (nb != NULL) gtk_notebook_append_page(GTK_NOTEBOOK(nb), t->container, NULL);
     g_ptr_array_add(tabs, t);
@@ -133,10 +136,27 @@ void __wrap_editor_move_tab_to(AppData* app, EditorTab* tab, GtkNotebook* new_nb
     tab->nb = GTK_WIDGET(new_nb);
 }
 
-void __wrap_editor_view_watch_scroll(EditorTab* tab, gboolean follow_cursor);
-void __wrap_editor_view_watch_scroll(EditorTab* tab, gboolean follow_cursor) {
-    log_path("watch_scroll", tab->path);
-    g_string_append_printf(calls, "[follow %d]", follow_cursor);
+/* The tabs whose view editor_view_watch_scroll() watches (editor_view.rs:
+ * its ScrollWatch on the view), with follow_cursor, in the order made */
+typedef struct {
+    guint frames;
+    gboolean follow_cursor;
+} ScrollWatch;
+
+static gchar* watched(void) {
+    GString* s = g_string_new(NULL);
+    for (guint i = 0; i < tabs->len; i++) {
+        EditorTab* t = g_ptr_array_index(tabs, i);
+        ScrollWatch* w = t->view != NULL ? g_object_get_data(G_OBJECT(t->view), "editor-scroll-watch") : NULL;
+        if (w != NULL) g_string_append_printf(s, "%s%s:%d", s->len > 0 ? " " : "", t->name, w->follow_cursor);
+    }
+    return g_string_free(s, FALSE);
+}
+
+static void assert_watched(const gchar* expected) {
+    gchar* got = watched();
+    g_assert_cmpstr(got, ==, expected);
+    g_free(got);
 }
 
 /* A .txt file gets no second view */
@@ -613,12 +633,14 @@ static void test_restore_preview(void) {
                  "file:$D/e.ipynb,term,tab:$D/b.md!*]");
     g_assert_cmpstr(app->last_focused_editor->name, ==, "b.md");
     g_assert_cmpstr(calls->str, ==,
-                    "[hook $D/a.c][open $D/a.c][name a.c][watch_scroll $D/a.c][follow 1]"
+                    "[hook $D/a.c][open $D/a.c][name a.c]"
                     "[browser https://example.org/ok][browser https://example.org/fail]"
                     "[canvas $D/g.canvas][title g][hook $D/f.mp4]"
                     "[hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]"
                     "[hook $D/d.bin][open $D/d.bin][name d.bin][terminal]"
-                    "[hook $D/b.md][open $D/b.md][name b.md][watch_scroll $D/b.md][follow 1]");
+                    "[hook $D/b.md][open $D/b.md][name b.md]");
+    /* The views restored put back on their cursor */
+    assert_watched("a.c:1 b.md:1");
     g_string_truncate(calls, 0);
 
     /* Again: the files already open are found, not opened twice; no
@@ -671,12 +693,11 @@ static void test_restore_panel(void) {
     g_assert_true(app->last_focused_editor == g_list_first(app->editors)->data);
     g_assert_cmpstr(calls->str, ==,
                     "[notebook_new][split 0][notebook_new]"
-                    "[hook $D/a.c][open $D/a.c][name a.c][move_tab $D/a.c][pos -1 focus 0][watch_scroll $D/a.c][follow 1]"
+                    "[hook $D/a.c][open $D/a.c][name a.c][move_tab $D/a.c][pos -1 focus 0]"
                     "[hook $D/c.txt][open $D/c.txt][name c.txt][move_tab $D/c.txt][pos -1 focus 0]"
-                    "[watch_scroll $D/c.txt][follow 1]"
                     "[canvas $D/g.canvas][title g][move_page -1]"
                     "[split 1][notebook_new]"
-                    "[hook $D/b.md][open $D/b.md][name b.md][move_tab $D/b.md][pos -1 focus 0][watch_scroll $D/b.md][follow 1]"
+                    "[hook $D/b.md][open $D/b.md][name b.md][move_tab $D/b.md][pos -1 focus 0]"
                     "[hook $D/c.txt][add_view $D/c.txt]"
                     "[hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb][move_page -1]"
                     "[hook $D/f.mp4]"
@@ -684,6 +705,8 @@ static void test_restore_panel(void) {
                     "[remove_empty]"
                     "[hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]"
                     "[hook $D/c.txt]");
+    /* The views moved to the panel; not the second views */
+    assert_watched("a.c:1 c.txt:1 b.md:1");
     g_string_truncate(calls, 0);
     g_ptr_array_unref(files);
     world_clear(&w);
