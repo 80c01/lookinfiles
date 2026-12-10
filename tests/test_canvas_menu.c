@@ -86,8 +86,10 @@ static void test_menu(void) {
     CanvasDoc* doc = canvas_doc_new();
     canvas_doc_add_shape(doc, 100, 100, 50, 50, CANVAS_SHAPE_RECT);
     page_test_open(&t, doc);
-    if (!page_test_has_monitor(&t)) {
-        g_test_skip("the window is on no monitor");
+    /* GTK 4.14 under Xvfb (GitHub CI) lays this popover out on no monitor
+     * and fails a GDK assertion; 4.18 does not */
+    if (!page_test_has_monitor(&t) || gtk_get_minor_version() < 18) {
+        g_test_skip("GTK older than 4.18, or the window is on no monitor");
         page_test_close(&t);
         return;
     }
