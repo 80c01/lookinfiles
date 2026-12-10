@@ -70,6 +70,10 @@ static inline void page_test_open(PageTest* t, CanvasDoc* doc) {
         g_main_context_iteration(NULL, FALSE);
     }
     g_assert_true(gtk_widget_get_mapped(t->page->surface));
+    /* (the focus moves once the window is active) */
+    while (!gtk_window_is_active(GTK_WINDOW(t->win)) && g_get_monotonic_time() < end) {
+        g_main_context_iteration(NULL, FALSE);
+    }
     page_test_run(100);
 }
 

@@ -670,11 +670,23 @@ pub mod file_moves {
 
 /// src/canvas/canvas_page_private.h (C: canvas_page.c)
 pub mod canvas_page {
+    use crate::canvas::canvas_doc::CanvasDoc;
     use crate::canvas::canvas_page_private::{CanvasItem, CanvasPage};
+    use std::ffi::{c_char, c_int, c_uint};
 
     // (the page holds a CanvasHistory, a Rust struct, by pointer)
     #[allow(improper_ctypes)]
     extern "C" {
         pub fn canvas_page_current_item(p: *mut CanvasPage) -> *mut CanvasItem;
+        pub fn canvas_page_selected_doc(p: *mut CanvasPage) -> *mut CanvasDoc;
+        pub fn canvas_page_add_copies(p: *mut CanvasPage, doc: *mut CanvasDoc, dx: c_int, dy: c_int,
+                                      from_dir: *const c_char)
+                                      -> c_uint;
+        pub fn canvas_page_remove_selected(p: *mut CanvasPage);
+        pub fn canvas_page_new_text_box(p: *mut CanvasPage, x: c_int, y: c_int, text: *const c_char)
+                                        -> *mut CanvasItem;
+        pub fn canvas_page_new_picture(p: *mut CanvasPage, src: *const c_char, x: c_int, y: c_int, width: c_int,
+                                       height: c_int)
+                                       -> *mut CanvasItem;
     }
 }

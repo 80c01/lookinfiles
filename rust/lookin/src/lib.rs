@@ -12,6 +12,7 @@ pub mod mainloop;
 
 pub mod canvas {
     pub mod canvas_bind;
+    pub mod canvas_clip;
     pub mod canvas_crop;
     pub mod canvas_doc;
     pub mod canvas_draw;
