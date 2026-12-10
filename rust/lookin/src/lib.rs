@@ -13,6 +13,7 @@ pub mod mainloop;
 pub mod canvas {
     pub mod canvas_crop;
     pub mod canvas_doc;
+    pub mod canvas_draw;
     pub mod canvas_float;
     pub mod canvas_format_bar;
     pub mod canvas_geometry;
