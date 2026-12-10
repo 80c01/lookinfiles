@@ -18,6 +18,7 @@ pub mod canvas {
     pub mod canvas_format_bar;
     pub mod canvas_geometry;
     pub mod canvas_history;
+    pub mod canvas_line;
     pub mod canvas_media;
     pub mod canvas_page_private;
     pub mod canvas_rough_draw;
