@@ -357,6 +357,7 @@ pub mod debug {
 
 pub mod editor {
     pub mod editor_defs;
+    pub mod editor_request;
     pub mod editor_stamp;
     pub mod editor_swap;
     pub mod file_save;
