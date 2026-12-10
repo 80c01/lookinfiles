@@ -1,6 +1,6 @@
 /* Differential test of task_run (tools/rust_difftest.sh src/tasks/task_run.c,
  * EXTRA_LDFLAGS="-Wl,--wrap=code_diag_set_task -Wl,--wrap=latex_build_show_built
- * -Wl,--wrap=editor_watch_before_save -Wl,--wrap=editor_tab_write
+ * -Wl,--wrap=editor_tab_write
  * -Wl,--wrap=editor_tab_label_update -Wl,--wrap=g_get_user_config_dir
  * -Wl,--wrap=git_tab_page -Wl,--wrap=editor_open_at"), on the frame of
  * gtk_side.h.
@@ -35,7 +35,6 @@
 #include "core/app_events.h"
 #include "editor/editor.h"
 #include "editor/editor_modes.h"
-#include "editor/editor_watch.h"
 #include "latex/latex_build.h"
 #include "widgets/dialog.h"
 #include "gtk_side.h"
@@ -55,7 +54,7 @@ void c_task_run_free(AppData* app);
 static GString* calls;
 static gchar* side_dir;    /* DIFF_DIR/files<k>: "@" in what is compared */
 static gchar* config_dir;  /* DIFF_DIR/config<k> */
-static gboolean save_ok, write_ok;
+static gboolean save_ok, write_ok; /* save_ok: drawn still, to keep the seeds */
 
 const gchar* __wrap_g_get_user_config_dir(void);
 const gchar* __wrap_g_get_user_config_dir(void) {
@@ -92,11 +91,8 @@ void __wrap_latex_build_show_built(AppData* app, const gchar* pdf) {
     g_string_append_printf(calls, "[pdf %d %s]", app != NULL, pdf);
 }
 
-EditorWatchSaveAction __wrap_editor_watch_before_save(AppData* app, EditorTab* tab);
-EditorWatchSaveAction __wrap_editor_watch_before_save(AppData* app, EditorTab* tab) {
-    g_string_append_printf(calls, "[before save %d %s]", app != NULL, tab->name);
-    return save_ok ? EDITOR_WATCH_SAVE_OK : EDITOR_WATCH_SAVE_OK + 1;
-}
+/* editor_watch_before_save() is Rust called from Rust (no wrap): the real
+ * one, EDITOR_WATCH_SAVE_OK on these tabs (no disk stamp recorded) */
 
 gboolean __wrap_editor_tab_write(EditorTab* tab, const gchar* path, GError** error);
 gboolean __wrap_editor_tab_write(EditorTab* tab, const gchar* path, GError** error) {

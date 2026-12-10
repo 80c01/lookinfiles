@@ -471,16 +471,12 @@ pub mod task_run {
     use gtk4::glib::ffi::GError;
     use std::ffi::{c_char, c_int, c_void};
 
-    /// EditorWatchSaveAction
-    pub const EDITOR_WATCH_SAVE_OK: c_int = 0;
-
     pub const TASK_RUN_NO_TASK: c_int = 0;
     pub const TASK_RUN_OK: c_int = 1;
     pub const TASK_RUN_FAILED: c_int = 2;
     pub type TaskRunDoneFunc = unsafe extern "C" fn(app: *mut AppData, result: c_int, data: *mut c_void);
 
     extern "C" {
-        pub fn editor_watch_before_save(app: *mut AppData, tab: *mut EditorTab) -> c_int;
         pub fn editor_tab_write(tab: *mut EditorTab, path: *const c_char, error: *mut *mut GError) -> c_int;
         pub fn editor_tab_label_update(tab: *mut EditorTab);
         pub fn latex_build_show_built(app: *mut AppData, pdf: *const c_char);
@@ -700,5 +696,18 @@ pub mod editor_tagbar {
 
     extern "C" {
         pub fn editor_tagbar_toggle(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc);
+    }
+}
+
+/// src/preview/diff_tab.h (C)
+pub mod diff_tab {
+    use crate::core::app_types::AppData;
+    use std::ffi::c_char;
+
+    extern "C" {
+        #[allow(clippy::too_many_arguments)]
+        pub fn diff_tab_open_texts(app: *mut AppData, title: *const c_char, left_label: *const c_char,
+                                   left_path: *const c_char, left_text: *const c_char, right_label: *const c_char,
+                                   right_path: *const c_char, right_text: *const c_char, lang_hint: *const c_char);
     }
 }
