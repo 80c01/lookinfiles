@@ -4,10 +4,10 @@
 //! over SFTP.
 
 use crate::capi::editor::editor_tab_label_update;
-use crate::capi::file_moves::editor_watch_retarget;
 use crate::core::app_events::app_notice;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::{vfs_delete_tree, vfs_is_remote, vfs_rename, vfs_stat};
+use crate::editor::editor_watch::editor_watch_retarget;
 use crate::explorer::trash_restore::trash_restore;
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};

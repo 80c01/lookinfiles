@@ -667,15 +667,6 @@ pub mod markdown {
     }
 }
 
-/// What file_moves calls in C: src/editor/editor_watch.h
-pub mod file_moves {
-    use crate::core::app_types::EditorTab;
-
-    extern "C" {
-        pub fn editor_watch_retarget(tab: *mut EditorTab);
-    }
-}
-
 /// src/canvas/canvas_page_private.h (C: canvas_page.c)
 pub mod canvas_page {
     use crate::canvas::canvas_doc::CanvasDoc;
