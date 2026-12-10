@@ -10,7 +10,7 @@
 
 use crate::capi::editor::editor_open_file;
 use crate::capi::file_list::{reload_directory, reveal_path_in_tree};
-use crate::capi::nav_history::{nav_history_file_opened, nav_history_recent};
+use crate::explorer::nav_history::{nav_history_file_opened, nav_history_recent};
 use crate::core::remote_path::remote_path_display_name;
 use crate::explorer::tree_nav::explorer_set_view;
 use crate::workspace::session_store::RecentList;

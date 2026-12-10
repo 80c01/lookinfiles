@@ -345,6 +345,7 @@ pub mod explorer {
     pub mod dir_scan;
     pub mod explorer_row;
     pub mod explorer_tree;
+    pub mod nav_history;
     pub mod nav_keys;
     pub mod remote_mounts;
     pub mod remote_store;

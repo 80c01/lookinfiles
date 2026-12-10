@@ -440,18 +440,6 @@ pub mod media_player {
     }
 }
 
-/// src/explorer/nav_history.h (C)
-pub mod nav_history {
-    use crate::core::app_types::AppData;
-    use crate::workspace::session_store::RecentList;
-    use std::ffi::c_char;
-
-    extern "C" {
-        pub fn nav_history_recent(app: *mut AppData) -> *const RecentList;
-        pub fn nav_history_file_opened(app: *mut AppData, path: *const c_char);
-    }
-}
-
 /// src/explorer/file_list.h (C)
 pub mod file_list {
     use crate::core::app_types::AppData;
