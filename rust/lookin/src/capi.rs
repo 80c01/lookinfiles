@@ -667,3 +667,14 @@ pub mod file_moves {
         pub fn editor_watch_retarget(tab: *mut EditorTab);
     }
 }
+
+/// src/canvas/canvas_page_private.h (C: canvas_page.c)
+pub mod canvas_page {
+    use crate::canvas::canvas_page_private::{CanvasItem, CanvasPage};
+
+    // (the page holds a CanvasHistory, a Rust struct, by pointer)
+    #[allow(improper_ctypes)]
+    extern "C" {
+        pub fn canvas_page_current_item(p: *mut CanvasPage) -> *mut CanvasItem;
+    }
+}
