@@ -15,6 +15,7 @@ pub mod canvas {
     pub mod canvas_float;
     pub mod canvas_geometry;
     pub mod canvas_history;
+    pub mod canvas_media;
     pub mod canvas_page_private;
     pub mod canvas_rough_draw;
     pub mod canvas_table;
