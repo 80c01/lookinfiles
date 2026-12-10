@@ -97,11 +97,28 @@ static void type(GtkWidget* entry, const gchar* text) {
     gtk_editable_set_text(GTK_EDITABLE(entry), text);
     gtk_editable_set_position(GTK_EDITABLE(entry), -1);
     run_loop();
+    /* folders are listed in the background: later under load */
+    gint64 end = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
+    while (!path_suggest_is_open(entry) && g_get_monotonic_time() < end) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
+    }
+}
+
+/* What is shown once it is expected, or after 3 s (background listing) */
+static gchar* shown_when(GtkWidget* entry, const gchar* expected) {
+    gint64 end = g_get_monotonic_time() + 3 * G_USEC_PER_SEC;
+    gchar* got = shown(entry);
+    while (g_strcmp0(got, expected) != 0 && g_get_monotonic_time() < end) {
+        g_free(got);
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
+        got = shown(entry);
+    }
+    return got;
 }
 
 #define assert_shown(entry, expected)            \
     do {                                         \
-        gchar* got_ = shown(entry);              \
+        gchar* got_ = shown_when(entry, expected); \
         g_assert_cmpstr(got_, ==, expected);     \
         g_free(got_);                            \
     } while (0)
