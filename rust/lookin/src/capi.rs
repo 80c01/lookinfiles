@@ -379,6 +379,8 @@ pub mod editor {
                                              on_close: Option<EditorPageCloseFunc>, data: *mut c_void);
         pub fn editor_open_text_file(app: *mut AppData, name: *const c_char, full: *const c_char);
         pub fn editor_page_set_file(page: *mut gtk4::ffi::GtkWidget, path: *const c_char);
+        pub fn editor_open_contents(app: *mut AppData, name: *const c_char, full: *const c_char, contents: *mut c_char,
+                                    len: usize);
     }
 }
 
