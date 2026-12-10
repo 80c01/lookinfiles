@@ -417,6 +417,7 @@ pub mod terminal {
 
     extern "C" {
         pub fn terminal_open(app: *mut AppData, new_row: Gboolean, cwd: *const c_char);
+        pub fn terminal_open_command(app: *mut AppData, argv: *const *const c_char, cwd: *const c_char);
     }
 }
 
