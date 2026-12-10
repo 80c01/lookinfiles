@@ -17,6 +17,7 @@ pub mod canvas {
     pub mod canvas_history;
     pub mod canvas_page_private;
     pub mod canvas_table;
+    pub mod canvas_text;
     pub mod canvas_toolbar;
     pub mod canvas_viewport;
 }
