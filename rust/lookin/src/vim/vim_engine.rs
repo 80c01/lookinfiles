@@ -745,7 +745,7 @@ pub unsafe extern "C" fn vim_engine_free(e: E) {
         }
     }
     for i in 0..(*e).jumps.len() {
-        delete_mark(e, (*e).jumps[i]);
+        delete_mark(e, (&(*e).jumps)[i]);
     }
     if !(*e).vis_anchor.is_null() {
         delete_mark(e, (*e).vis_anchor);

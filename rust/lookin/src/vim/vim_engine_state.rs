@@ -128,7 +128,7 @@ pub unsafe fn push_jump(e: E) {
     }
     let mut i = 0;
     while i < (*e).jumps.len() {
-        let j = at_mark((*e).buf, (*e).jumps[i]);
+        let j = at_mark((*e).buf, (&(*e).jumps)[i]);
         if j.line() == it.line() {
             let m = (*e).jumps.remove(i);
             delete_mark(e, m);
@@ -164,7 +164,7 @@ pub unsafe fn jump_older(e: E, count: c_int, older: bool) {
         return;
     }
     (*e).jump_pos = target;
-    let mut it = at_mark((*e).buf, (*e).jumps[target as usize]);
+    let mut it = at_mark((*e).buf, (&(*e).jumps)[target as usize]);
     clamp_normal(&mut it);
     set_cursor(e, &it);
     remember_column(e);
@@ -178,7 +178,7 @@ pub unsafe fn reg_store(e: E, name: u32, text: Option<&[u8]>, ty: c_int) {
     if name >= 128 {
         return;
     }
-    let r = &mut (*e).regs[name as usize];
+    let r = &mut (&mut (*e).regs)[name as usize];
     r.text = text.map(Z::new);
     r.ty = ty;
 }
@@ -186,9 +186,9 @@ pub unsafe fn reg_store(e: E, name: u32, text: Option<&[u8]>, ty: c_int) {
 /// Shift "1.."8 to "2.."9 ("9 dropped, "1 emptied)
 pub unsafe fn shift_numbered(e: E) {
     for r in (b'2'..=b'9').rev() {
-        let prev = std::mem::take(&mut (*e).regs[r as usize - 1]);
-        (*e).regs[r as usize] = Reg { text: prev.text, ty: prev.ty };
-        (*e).regs[r as usize - 1].ty = prev.ty;
+        let prev = std::mem::take(&mut (&mut (*e).regs)[r as usize - 1]);
+        (&mut (*e).regs)[r as usize] = Reg { text: prev.text, ty: prev.ty };
+        (&mut (*e).regs)[r as usize - 1].ty = prev.ty;
     }
 }
 
@@ -200,7 +200,7 @@ pub unsafe fn reg_set(e: E, mut name: u32, text: &[u8], mut ty: c_int, kind: c_i
     let explicit_reg = name != 0 && name != b'"' as u32;
     if name >= b'A' as u32 && name <= b'Z' as u32 {
         let lower = name - b'A' as u32 + b'a' as u32; // ASCII: name is A..Z
-        let r = (*e).regs[lower as usize].clone();
+        let r = (&(*e).regs)[lower as usize].clone();
         if let Some(rt) = &r.text {
             let joined;
             if ty == REG_LINE && r.ty != REG_LINE {
@@ -219,15 +219,15 @@ pub unsafe fn reg_set(e: E, mut name: u32, text: &[u8], mut ty: c_int, kind: c_i
             reg_store(e, lower, Some(&text), ty);
         }
         name = lower;
-        text = (*e).regs[lower as usize].text.as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
+        text = (&(*e).regs)[lower as usize].text.as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
     } else if explicit_reg {
         reg_store(e, name, Some(&text), ty);
     }
-    if explicit_reg && name < 128 && (*e).regs[name as usize].text.is_some() {
-        ty = (*e).regs[name as usize].ty;
+    if explicit_reg && name < 128 && (&(*e).regs)[name as usize].text.is_some() {
+        ty = (&(*e).regs)[name as usize].ty;
     }
     reg_store(e, b'"' as u32, Some(&text), ty);
-    let text = (*e).regs[b'"' as usize].text.as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
+    let text = (&(*e).regs)[b'"' as usize].text.as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
     if !explicit_reg {
         if kind == REG_YANK {
             reg_store(e, b'0' as u32, Some(&text), ty);
@@ -269,7 +269,7 @@ pub unsafe fn reg_get(e: E, mut name: u32) -> Option<(Vec<u8>, c_int)> {
     if name >= 128 {
         return None;
     }
-    let r = &(*e).regs[name as usize];
+    let r = &(&(*e).regs)[name as usize];
     r.text.as_ref().map(|z| (z.b().to_vec(), r.ty))
 }
 
@@ -294,7 +294,7 @@ pub unsafe fn reg_ptr(e: E, mut name: u32) -> (*const c_char, c_int) {
     if name >= 128 {
         return (null(), REG_CHAR);
     }
-    let r = &(*e).regs[name as usize];
+    let r = &(&(*e).regs)[name as usize];
     (z(&r.text), r.ty)
 }
 

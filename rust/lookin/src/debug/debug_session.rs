@@ -278,7 +278,7 @@ unsafe fn toggle_at(s: S, path: *const c_char, buffer: *mut gtk::GtkTextBuffer, 
     }
     let mut removed = false;
     for i in 0..(*s).breakpoints.len() {
-        let bp = (*s).breakpoints[i];
+        let bp = (&(*s).breakpoints)[i];
         if libc::strcmp((*bp).path, canon) == 0 && line_of(bp) == line {
             (*s).breakpoints.remove(i);
             breakpoint_free(bp);

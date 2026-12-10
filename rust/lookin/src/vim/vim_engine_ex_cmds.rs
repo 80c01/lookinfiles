@@ -231,7 +231,7 @@ unsafe fn ex_jumps(e: E) {
     let mut out = b" jump line  col text".to_vec();
     let n = (*e).jumps.len() as c_int;
     for i in (n - 20).max(0)..n {
-        let it = at_mark((*e).buf, (*e).jumps[i as usize]);
+        let it = at_mark((*e).buf, (&(*e).jumps)[i as usize]);
         let line = line_text(e, it.line());
         let shown = display_text(strip(&line), 50);
         let row = format!("{:4} {:5} {:4} ", ((*e).jump_pos - i).abs(), it.line() + 1, it.line_off());

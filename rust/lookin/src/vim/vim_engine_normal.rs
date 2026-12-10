@@ -372,9 +372,9 @@ unsafe fn apply_undo_step(e: E, idx: usize, redo: bool) -> c_int {
     let mut first = c_int::MAX;
     (*e).undoing = true;
     (*e).self_edit += 1;
-    let n = (*e).undo_steps[idx].ops.len();
+    let n = (&(*e).undo_steps)[idx].ops.len();
     for kk in 0..n {
-        let op = &(*e).undo_steps[idx].ops[if redo { kk } else { n - 1 - kk }];
+        let op = &(&(&(*e).undo_steps)[idx].ops)[if redo { kk } else { n - 1 - kk }];
         let (op_insert, offset, chars) = (op.insert, op.offset, op.chars);
         let text = cstring(&op.text);
         let insert = if redo { op_insert } else { !op_insert };

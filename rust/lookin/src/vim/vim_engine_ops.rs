@@ -438,7 +438,7 @@ pub unsafe fn apply_operator(e: E, cmd: &VimCmd, r: &mut VimRange, numbered: boo
         if numbered && !multi && (reg == 0 || reg == b'"' as u32) {
             // %, n, `... deletes go to "1 even within a line
             reg_set(e, reg, &text, REG_CHAR, REG_DELETE);
-            (*e).regs[b'-' as usize].text = None;
+            (&mut (*e).regs)[b'-' as usize].text = None;
             shift_numbered(e);
             reg_store(e, b'1' as u32, Some(&text), REG_CHAR);
         } else {
