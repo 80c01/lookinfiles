@@ -22,6 +22,7 @@ pub mod canvas {
     pub mod canvas_line;
     pub mod canvas_media;
     pub mod canvas_page_private;
+    pub mod canvas_props;
     pub mod canvas_rough_draw;
     pub mod canvas_table;
     pub mod canvas_table_bar;
