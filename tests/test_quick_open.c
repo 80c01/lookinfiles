@@ -108,6 +108,14 @@ static const gchar* note(World* w) {
     return gtk_label_get_text(GTK_LABEL(label));
 }
 
+/* Row i once the search shows want, or what it shows after 3 s (the search
+ * runs after a delay, later under load) */
+static const gchar* wait_row(World* w, guint i, const gchar* want) {
+    gint64 end = g_get_monotonic_time() + 3 * G_USEC_PER_SEC;
+    while (g_strcmp0(row(w, i), want) != 0 && g_get_monotonic_time() < end) spin(10);
+    return row(w, i);
+}
+
 static void type(World* w, const gchar* text) {
     gtk_editable_set_text(GTK_EDITABLE(find_type(dialog_of(w), GTK_TYPE_SEARCH_ENTRY)), text);
     spin(200); /* the search delay */
@@ -150,8 +158,8 @@ static void test_list(void) {
     /* Typed: the fuzzy matches, best first */
     type(&w, "main");
     g_assert_cmpuint(rows(&w), ==, 2);
-    g_assert_cmpstr(row(&w, 0), ==, "main.c");
-    g_assert_cmpstr(row(&w, 1), ==, "src/deep/main_loop.h");
+    g_assert_cmpstr(wait_row(&w, 0, "main.c"), ==, "main.c");
+    g_assert_cmpstr(wait_row(&w, 1, "src/deep/main_loop.h"), ==, "src/deep/main_loop.h");
     g_assert_cmpstr(note(&w), ==, "2 of 5 files · Enter shows it, Ctrl+Enter edits it");
     g_assert_cmpuint(gtk_single_selection_get_selected(selection_of(&w)), ==, 0);
     /* The letters matched in bold, the folder after the name */
@@ -165,7 +173,7 @@ static void test_list(void) {
     g_assert_true(bold);
     /* Letters matched in the folder: bold there too */
     type(&w, "deep");
-    g_assert_cmpstr(row(&w, 0), ==, "src/deep/main_loop.h");
+    g_assert_cmpstr(wait_row(&w, 0, "src/deep/main_loop.h"), ==, "src/deep/main_loop.h");
     spin(50);
     bold = FALSE;
     for (GtkWidget* r = gtk_widget_get_first_child(list); r != NULL; r = gtk_widget_get_next_sibling(r)) {
@@ -207,7 +215,7 @@ static void test_gone(void) {
     quick_open_show(w.app);
     wait_listed(&w);
     type(&w, "guide");
-    g_assert_cmpstr(row(&w, 0), ==, "docs/guide.md");
+    g_assert_cmpstr(wait_row(&w, 0, "docs/guide.md"), ==, "docs/guide.md");
     gchar* path = g_build_filename(w.dir, "docs/guide.md", NULL);
     g_unlink(path);
     g_assert_true(key(&w, GDK_KEY_Return, 0));
@@ -230,8 +238,8 @@ static void test_recent(void) {
     /* Nothing typed: the recent files of the project first, most recent first */
     quick_open_show(w.app);
     wait_listed(&w);
-    g_assert_cmpstr(row(&w, 0), ==, "src/util.c");
-    g_assert_cmpstr(row(&w, 1), ==, "docs/guide.md");
+    g_assert_cmpstr(wait_row(&w, 0, "src/util.c"), ==, "src/util.c");
+    g_assert_cmpstr(wait_row(&w, 1, "docs/guide.md"), ==, "docs/guide.md");
     app_dialog_dismiss_top(GTK_WINDOW(w.win));
     spin(50);
     /* Alt+R: the recent places, folders first but the one shown */
@@ -241,15 +249,15 @@ static void test_recent(void) {
     quick_open_show_recent(NULL);
     quick_open_show_recent(w.app);
     g_assert_nonnull(dialog_of(&w));
-    g_assert_cmpstr(row(&w, 0), ==, other);
-    g_assert_cmpstr(row(&w, 1), ==, util);
-    g_assert_cmpstr(row(&w, 2), ==, guide);
+    g_assert_cmpstr(wait_row(&w, 0, other), ==, other);
+    g_assert_cmpstr(wait_row(&w, 1, util), ==, util);
+    g_assert_cmpstr(wait_row(&w, 2, guide), ==, guide);
     g_assert_cmpstr(note(&w), ==,
                     "3 of 3 recent places · Enter opens a folder or shows a file, Ctrl+Enter edits a file");
     g_free(other);
     type(&w, "guide");
     g_assert_cmpuint(rows(&w), ==, 1);
-    g_assert_cmpstr(row(&w, 0), ==, guide);
+    g_assert_cmpstr(wait_row(&w, 0, guide), ==, guide);
     g_free(guide);
     g_free(util);
     world_free(&w);
