@@ -382,6 +382,17 @@ pub mod editor {
         pub fn editor_open_contents(app: *mut AppData, name: *const c_char, full: *const c_char, contents: *mut c_char,
                                     len: usize);
         pub fn editor_center_cursor(tab: *mut EditorTab);
+        pub fn editor_get_all_notebooks(app: *mut AppData) -> *mut gtk4::glib::ffi::GPtrArray;
+        pub fn editor_add_view(app: *mut AppData, tab: *mut EditorTab, nb: *mut gtk4::ffi::GtkNotebook) -> *mut EditorTab;
+        pub fn editor_notebook_new(app: *mut AppData) -> *mut GtkWidget;
+        pub fn editor_notebook_split(app: *mut AppData, nb: *mut gtk4::ffi::GtkNotebook, vertical: Gboolean)
+                                     -> *mut GtkWidget;
+        pub fn editor_move_tab_to(app: *mut AppData, tab: *mut EditorTab, new_nb: *mut gtk4::ffi::GtkNotebook,
+                                  target_pos: c_int, focus: Gboolean);
+        pub fn editor_remove_empty_notebooks(app: *mut AppData);
+        pub fn editor_page_file(page: *mut GtkWidget) -> *const c_char;
+        pub fn editor_move_page_to(app: *mut AppData, child: *mut GtkWidget, to: *mut gtk4::ffi::GtkNotebook,
+                                   index: c_int);
     }
 }
 
@@ -411,13 +422,16 @@ pub mod deep_search_list {
 
 /// src/terminal/terminal.h (C)
 pub mod terminal {
-    use crate::core::app_types::AppData;
+    use crate::core::app_types::{AppData, VirtualLayout};
     use crate::glib::Gboolean;
-    use std::ffi::c_char;
+    use gtk4::ffi::{GtkNotebook, GtkWidget};
+    use std::ffi::{c_char, c_uint};
 
     extern "C" {
         pub fn terminal_open(app: *mut AppData, new_row: Gboolean, cwd: *const c_char);
         pub fn terminal_open_command(app: *mut AppData, argv: *const *const c_char, cwd: *const c_char);
+        pub fn terminal_workspace_preview_tab_count(ws: *const VirtualLayout) -> c_uint;
+        pub fn terminal_add_tab(app: *mut AppData, nb: *mut GtkNotebook) -> *mut GtkWidget;
     }
 }
 
@@ -503,6 +517,7 @@ pub mod canvas_view {
 
     extern "C" {
         pub fn canvas_view_open(app: *mut AppData, dir: *const c_char, title: *const c_char) -> *mut GtkWidget;
+        pub fn canvas_view_page_dir(page: *mut GtkWidget) -> *const c_char;
         pub fn canvas_view_save(app: *mut AppData);
         pub fn canvas_view_close_path(app: *mut AppData, path: *const c_char) -> Gboolean;
         pub fn canvas_view_path_moved(app: *mut AppData, old_path: *const c_char, new_path: *const c_char,
@@ -703,11 +718,26 @@ pub mod diff_tab {
     }
 }
 
+/// src/preview/browser.h (C)
+pub mod browser {
+    use crate::core::app_types::AppData;
+    use crate::glib::Gboolean;
+    use gtk4::ffi::{GtkNotebook, GtkWidget};
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn browser_available() -> Gboolean;
+        pub fn browser_page_uri(page: *mut GtkWidget) -> *const c_char;
+        pub fn browser_open_in(app: *mut AppData, uri: *const c_char, nb: *mut GtkNotebook) -> *mut GtkWidget;
+    }
+}
+
 /// src/editor/editor_view.h (C)
 pub mod editor_view {
     use gtk4::ffi::GtkWidget;
 
     extern "C" {
         pub fn editor_view_queue_revalidate(view: *mut GtkWidget);
+        pub fn editor_view_watch_scroll(tab: *mut crate::core::app_types::EditorTab, follow_cursor: crate::glib::Gboolean);
     }
 }
