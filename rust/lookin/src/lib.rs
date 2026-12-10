@@ -367,6 +367,7 @@ pub mod editor {
     pub mod editor_request;
     pub mod editor_stamp;
     pub mod editor_swap;
+    pub mod editor_tagbar;
     pub mod editor_watch;
     pub mod file_save;
     pub mod line_comment;

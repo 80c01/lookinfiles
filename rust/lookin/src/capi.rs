@@ -381,6 +381,7 @@ pub mod editor {
         pub fn editor_page_set_file(page: *mut gtk4::ffi::GtkWidget, path: *const c_char);
         pub fn editor_open_contents(app: *mut AppData, name: *const c_char, full: *const c_char, contents: *mut c_char,
                                     len: usize);
+        pub fn editor_center_cursor(tab: *mut EditorTab);
     }
 }
 
@@ -683,16 +684,6 @@ pub mod canvas_page {
         pub fn canvas_page_new_picture(p: *mut CanvasPage, src: *const c_char, x: c_int, y: c_int, width: c_int,
                                        height: c_int)
                                        -> *mut CanvasItem;
-    }
-}
-
-/// src/editor/editor_tagbar.h (C)
-pub mod editor_tagbar {
-    use crate::code::code_nav::CodeNavMessageFunc;
-    use crate::core::app_types::{AppData, EditorTab};
-
-    extern "C" {
-        pub fn editor_tagbar_toggle(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc);
     }
 }
 

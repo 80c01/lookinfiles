@@ -7,7 +7,6 @@
 //! :Implementation, :TypeDefinition).
 
 use crate::capi::editor::editor_mode_message;
-use crate::capi::editor_tagbar::editor_tagbar_toggle;
 use crate::code::code_actions::{code_actions_format, code_actions_show};
 use crate::code::code_goto::code_goto_implementation;
 use crate::code::code_nav::CodeNavMessageFunc;
@@ -17,6 +16,7 @@ use crate::code::code_rename::code_rename_start;
 use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_types::EditorTab;
+use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::glib::{cstr, Gboolean, FALSE, TRUE};
 use std::ffi::c_char;
 
