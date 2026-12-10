@@ -14,6 +14,7 @@ pub mod canvas {
     pub mod canvas_doc;
     pub mod canvas_geometry;
     pub mod canvas_history;
+    pub mod canvas_viewport;
 }
 
 pub mod chrome {
