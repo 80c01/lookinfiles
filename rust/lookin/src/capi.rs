@@ -457,17 +457,14 @@ pub mod media_player {
     }
 }
 
-/// src/explorer/explorer_tree.h, src/explorer/tree_nav.h (C)
+/// src/explorer/tree_nav.h (C)
 pub mod explorer {
     use crate::core::app_types::AppData;
     use crate::explorer::explorer_row::ExplorerRow;
     use crate::glib::Gboolean;
-    use std::ffi::{c_int, c_void};
+    use std::ffi::c_int;
 
     extern "C" {
-        pub fn explorer_tree_get_root(tree: *mut c_void) -> *mut ExplorerRow;
-        pub fn explorer_tree_clear(tree: *mut c_void);
-        pub fn explorer_tree_toggle_expanded(tree: *mut c_void, row: *mut ExplorerRow);
         pub fn tree_nav_selected(app: *mut AppData) -> *mut ExplorerRow;
         pub fn reveal_row(app: *mut AppData, row: *mut ExplorerRow) -> Gboolean;
         pub fn select_first_row(app: *mut AppData);
@@ -552,22 +549,6 @@ pub mod task_run {
         pub fn editor_tab_label_update(tab: *mut EditorTab);
         pub fn latex_build_show_built(app: *mut AppData, pdf: *const c_char);
         pub fn task_run_build_then(app: *mut AppData, done: Option<TaskRunDoneFunc>, data: *mut c_void);
-    }
-}
-
-/// src/explorer/explorer_tree.h (C)
-pub mod explorer_tree {
-    use crate::explorer::explorer_row::ExplorerRow;
-    use crate::glib::Gboolean;
-    use std::ffi::{c_double, c_void};
-
-    extern "C" {
-        pub fn explorer_tree_get_root(tree: *mut c_void) -> *mut ExplorerRow;
-        pub fn explorer_tree_clear(tree: *mut c_void);
-        pub fn explorer_tree_set_expanded(tree: *mut c_void, row: *mut ExplorerRow, expanded: Gboolean);
-        pub fn explorer_tree_toggle_expanded(tree: *mut c_void, row: *mut ExplorerRow);
-        pub fn explorer_tree_row_at(tree: *mut c_void, x: c_double, y: c_double) -> *mut ExplorerRow;
-        pub fn explorer_tree_unselect_all(tree: *mut c_void);
     }
 }
 

@@ -5,9 +5,9 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::explorer::{explorer_set_view, explorer_tree_clear, explorer_tree_get_root,
-                            explorer_tree_toggle_expanded, reveal_row, select_first_row,
-                            tree_nav_block_selection_handler, tree_nav_selected, tree_nav_unblock_selection_handler};
+use crate::capi::explorer::{explorer_set_view, reveal_row, select_first_row, tree_nav_block_selection_handler,
+                            tree_nav_selected, tree_nav_unblock_selection_handler};
+use crate::explorer::explorer_tree::{explorer_tree_clear, explorer_tree_get_root, explorer_tree_toggle_expanded};
 use crate::core::app_events::{app_emit, app_notice};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::explorer::explorer_row::{explorer_row_append, explorer_row_append_container, explorer_row_find_by_path,
