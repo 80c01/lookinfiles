@@ -94,7 +94,10 @@ static void test_colour(void) {
         for (gint x = 0; x < cairo_image_surface_get_width(s); x++) {
             guint32 px = *(guint32*)(data + y * stride + x * 4);
             if ((px >> 24) != 0xff) continue; /* opaque pixels only */
-            if ((px & 0xffffff) == 0xff0000) n_red++;
+            /* red, give or take what the font rendering does to the edges
+             * (antialiasing, subpixel order: #fe0000 on GitHub CI) */
+            guint r = (px >> 16) & 0xff, g = (px >> 8) & 0xff, b = px & 0xff;
+            if (r >= 0x80 && g <= 0x20 && b <= 0x20) n_red++;
             else n_other++;
         }
     }
