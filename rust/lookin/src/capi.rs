@@ -409,6 +409,17 @@ pub mod deep_search_list {
     }
 }
 
+/// src/terminal/terminal.h (C)
+pub mod terminal {
+    use crate::core::app_types::AppData;
+    use crate::glib::Gboolean;
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn terminal_open(app: *mut AppData, new_row: Gboolean, cwd: *const c_char);
+    }
+}
+
 /// src/explorer/bookmarks.h (C)
 pub mod bookmarks {
     use crate::core::app_types::AppData;

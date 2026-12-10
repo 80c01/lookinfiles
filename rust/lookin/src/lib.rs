@@ -384,6 +384,7 @@ pub mod explorer {
     pub mod file_moves;
     pub mod folder_suggest;
     pub mod fs_watch;
+    pub mod local_machine;
     pub mod nav_history;
     pub mod nav_keys;
     pub mod remote_mounts;
