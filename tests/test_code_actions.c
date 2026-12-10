@@ -1,7 +1,7 @@
 /* Unit tests of code_actions (rust/lookin/src/code/code_actions.rs), with
  * the language server faked (code_intel_supports, code_intel_format,
  * code_intel_code_actions, code_intel_resolve_action and
- * code_intel_execute_command wrapped) and code_edits_apply wrapped: the
+ * code_intel_execute_command wrapped), edits applied for real: the
  * indentation guessed from the buffer; formatting refused without a
  * server, a range sent for a selection (the whole file when the server
  * formats whole files only), the edits applied with the
@@ -79,15 +79,6 @@ gboolean __wrap_code_intel_execute_command(AppData* app, EditorTab* tab, const g
     return TRUE;
 }
 
-static guint apply_failed;
-void __wrap_code_edits_apply(AppData* app, const LspWorkspaceEdit* edit, gboolean utf8, CodeEditsDoneFunc done,
-                             gpointer data);
-void __wrap_code_edits_apply(AppData* app, const LspWorkspaceEdit* edit, gboolean utf8, CodeEditsDoneFunc done,
-                             gpointer data) {
-    g_string_append_printf(log_, "apply %u utf8 %d;", edit->files != NULL ? edit->files->len : 0, utf8);
-    done(app, 1, 1, apply_failed, data);
-}
-
 static void on_message(EditorTab* tab, const gchar* message) {
     g_string_append_printf(log_, "message %s: %s;", tab->name, message);
 }
@@ -124,7 +115,6 @@ static World world_new(const gchar* text) {
     spin(50);
     g_string_truncate(log_, 0);
     supports_mask = 7;
-    apply_failed = 0;
     return w;
 }
 
@@ -230,6 +220,9 @@ static void test_format(void) {
     world_free(&w);
 }
 
+/* When set, an action's edit changes this file (missing: it fails) */
+static const gchar* edit_missing;
+
 static LspCodeAction* action_new(const gchar* title, const gchar* kind, const gchar* disabled, gboolean edit,
                                  const gchar* command) {
     LspCodeAction* a = g_new0(LspCodeAction, 1);
@@ -239,6 +232,15 @@ static LspCodeAction* action_new(const gchar* title, const gchar* kind, const gc
     if (edit) {
         a->edit = g_new0(LspWorkspaceEdit, 1);
         a->edit->files = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_file_edits_free);
+        if (edit_missing != NULL) { /* one edit of a file that cannot be changed */
+            LspFileEdits* fe = g_new0(LspFileEdits, 1);
+            fe->path = g_strdup(edit_missing);
+            fe->edits = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_text_edit_free);
+            LspTextEdit* te = g_new0(LspTextEdit, 1);
+            te->new_text = g_strdup("x");
+            g_ptr_array_add(fe->edits, te);
+            g_ptr_array_add(a->edit->files, fe);
+        }
     }
     a->command = g_strdup(command);
     a->json = g_strdup("{}");
@@ -304,7 +306,7 @@ static void test_actions(void) {
     /* 1: its edit, then its command */
     g_string_truncate(log_, 0);
     g_assert_true(press(p, GDK_KEY_1));
-    g_assert_cmpstr(log_->str, ==, "message main.c: Applied: Fix;apply 0 utf8 1;execute apply.fix -;");
+    g_assert_cmpstr(log_->str, ==, "message main.c: Applied: Fix;execute apply.fix -;");
     spin(50);
     g_assert_null(popover_of(&w));
     /* 2: disabled */
@@ -321,12 +323,15 @@ static void test_actions(void) {
     g_assert_false(press(p, GDK_KEY_a));
     g_assert_true(press(p, GDK_KEY_3));
     g_assert_cmpstr(log_->str, ==, "resolve Organize;");
+    edit_missing = "/nonexistent-code-actions-test/main.c";
     LspCodeAction* resolved = action_new("Organize", NULL, NULL, TRUE, NULL);
-    apply_failed = 1;
+    edit_missing = NULL;
     resolve_func(w.app, w.tab, resolved, FALSE, resolve_data);
     lsp_code_action_free(resolved);
+    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC; /* written in the background */
+    while (strstr(log_->str, "could not") == NULL && g_get_monotonic_time() < end) spin(10);
     g_assert_cmpstr(log_->str, ==,
-                    "resolve Organize;message main.c: Applied: Organize;apply 0 utf8 0;message main.c: 1 file could "
+                    "resolve Organize;message main.c: Applied: Organize;message main.c: 1 file could "
                     "not be changed;");
     /* Resolved to nothing */
     spin(50);

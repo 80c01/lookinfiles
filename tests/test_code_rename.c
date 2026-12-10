@@ -1,7 +1,7 @@
 /* Unit tests of code_rename (rust/lookin/src/code/code_rename.rs), with
  * the language server faked (code_intel_supports_rename,
  * code_intel_utf8_positions, code_intel_prepare_rename and
- * code_intel_rename wrapped) and code_edits_apply wrapped: a file without
+ * code_intel_rename wrapped), the edits applied to real files: a file without
  * code navigation, no server, no symbol at the cursor; the dialog offers
  * the word (selected), or the server's placeholder or one-line range;
  * the new name is trimmed and sent, the edits applied and summed up in a
@@ -16,6 +16,7 @@
 #include "widgets/dialog.h"
 #include "display_test.h"
 
+#include <glib/gstdio.h>
 #include <string.h>
 
 static GString* log_;
@@ -25,7 +26,6 @@ static CodeIntelPrepareRenameFunc prepare_func;
 static gpointer prepare_data;
 static CodeIntelWorkspaceEditFunc rename_func;
 static gpointer rename_data;
-static guint done_edits, done_files, done_failed;
 
 gboolean __wrap_code_intel_supports_rename(AppData* app, EditorTab* tab);
 gboolean __wrap_code_intel_supports_rename(AppData* app, EditorTab* tab) {
@@ -64,14 +64,6 @@ gboolean __wrap_code_intel_rename(AppData* app, EditorTab* tab, gint line, gint 
     rename_func = func;
     rename_data = data;
     return TRUE;
-}
-
-void __wrap_code_edits_apply(AppData* app, const LspWorkspaceEdit* edit, gboolean utf8, CodeEditsDoneFunc done,
-                             gpointer data);
-void __wrap_code_edits_apply(AppData* app, const LspWorkspaceEdit* edit, gboolean utf8, CodeEditsDoneFunc done,
-                             gpointer data) {
-    g_string_append_printf(log_, "apply %u files utf8 %d;", edit->files->len, utf8);
-    done(app, done_edits, done_files, done_failed, data);
 }
 
 static void on_message(EditorTab* tab, const gchar* message) {
@@ -129,9 +121,6 @@ static World world_new(const gchar* name, const gchar* text, gint line, gint off
     prepare_on = FALSE;
     prepare_func = NULL;
     rename_func = NULL;
-    done_edits = 3;
-    done_files = 2;
-    done_failed = 0;
     return w;
 }
 
@@ -166,16 +155,50 @@ static void submit(World* w, const gchar* name) {
     spin(20);
 }
 
-static LspWorkspaceEdit* edit_of(guint files) {
+/* An edit of files in a new folder: file i ("count count\n") gets counts[i]
+ * edits renaming one "count" to "n"; the last is missing when missing */
+static gchar* edit_dir;
+static LspWorkspaceEdit* edit_of(const guint* counts, guint files, gboolean missing) {
+    edit_dir = g_dir_make_tmp("code-rename-XXXXXX", NULL);
+    g_assert_nonnull(edit_dir);
     LspWorkspaceEdit* e = g_new0(LspWorkspaceEdit, 1);
     e->files = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_file_edits_free);
     for (guint i = 0; i < files; i++) {
         LspFileEdits* fe = g_new0(LspFileEdits, 1);
-        fe->path = g_strdup_printf("/p/f%u.c", i);
+        fe->path = g_strdup_printf("%s/f%u.c", edit_dir, i);
+        if (!(missing && i == files - 1)) g_assert_true(g_file_set_contents(fe->path, "count count\n", -1, NULL));
         fe->edits = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_text_edit_free);
+        for (guint k = 0; k < counts[i]; k++) {
+            LspTextEdit* te = g_new0(LspTextEdit, 1);
+            te->start_col = (gint)k * 6;
+            te->end_col = (gint)k * 6 + 5;
+            te->new_text = g_strdup("n");
+            g_ptr_array_add(fe->edits, te);
+        }
         g_ptr_array_add(e->files, fe);
     }
     return e;
+}
+
+/* File i of the last edit_of() */
+static gchar* edited(guint i) {
+    gchar* path = g_strdup_printf("%s/f%u.c", edit_dir, i);
+    gchar* text = NULL;
+    if (!g_file_get_contents(path, &text, NULL, NULL)) text = NULL;
+    g_unlink(path);
+    g_free(path);
+    return text;
+}
+
+static void edit_dir_free(void) {
+    g_rmdir(edit_dir);
+    g_clear_pointer(&edit_dir, g_free);
+}
+
+/* Until the edits written on disk are reported */
+static void wait_message(void) {
+    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (strstr(log_->str, "message") == NULL && g_get_monotonic_time() < end) spin(10);
 }
 
 static const gchar* C_TEXT = "int count(void);\nint total = count();\n";
@@ -217,11 +240,19 @@ static void test_rename(void) {
     g_assert_null(dialog_of(&w));
     g_assert_cmpstr(log_->str, ==, "prepare 1:15;rename 1:15 to 'tally';");
     g_string_truncate(log_, 0);
-    LspWorkspaceEdit* e = edit_of(2);
+    LspWorkspaceEdit* e = edit_of((const guint[]){2, 1}, 2, FALSE);
     rename_func(w.app, w.tab, e, rename_data);
     lsp_workspace_edit_free(e);
+    wait_message();
+    gchar* f0 = edited(0);
+    gchar* f1 = edited(1);
+    g_assert_cmpstr(f0, ==, "n n\n");
+    g_assert_cmpstr(f1, ==, "n count\n");
+    g_free(f0);
+    g_free(f1);
+    edit_dir_free();
     const gchar* summary = "Renamed “count” to “tally” (3 edits in 2 files)";
-    gchar* want = g_strdup_printf("apply 2 files utf8 1;message main.c: %s;files changed;", summary);
+    gchar* want = g_strdup_printf("message main.c: %s;files changed;", summary);
     g_assert_cmpstr(log_->str, ==, want);
     g_free(want);
     g_assert_cmpstr(app_notice_get(w.app, NULL, NULL), ==, summary);
@@ -231,12 +262,20 @@ static void test_rename(void) {
     code_rename_start(w.app, w.tab, NULL);
     spin(20);
     submit(&w, "t");
-    done_edits = 1;
-    done_files = 1;
-    done_failed = 1;
-    e = edit_of(1);
+    e = edit_of((const guint[]){1, 1}, 2, TRUE);
     rename_func(w.app, w.tab, e, rename_data);
     lsp_workspace_edit_free(e);
+    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (strstr(app_notice_get(w.app, NULL, NULL) != NULL ? app_notice_get(w.app, NULL, NULL) : "", "“t”") == NULL &&
+           g_get_monotonic_time() < end) {
+        spin(10);
+    }
+    f0 = edited(0);
+    g_assert_cmpstr(f0, ==, "n count\n");
+    g_free(f0);
+    f1 = edited(1);
+    g_assert_null(f1);
+    edit_dir_free();
     g_assert_cmpstr(app_notice_get(w.app, NULL, NULL), ==, "Renamed “count” to “t” (1 edit in 1 file; 1 failed)");
     world_free(&w);
 }
@@ -290,7 +329,8 @@ static void test_no_edits(void) {
     spin(20);
     submit(&w, "number");
     g_string_truncate(log_, 0);
-    LspWorkspaceEdit* e = edit_of(0);
+    LspWorkspaceEdit* e = edit_of(NULL, 0, FALSE);
+    edit_dir_free();
     rename_func(w.app, w.tab, e, rename_data);
     lsp_workspace_edit_free(e);
     g_assert_cmpstr(log_->str, ==, "message main.c: No rename edits returned by language server;");

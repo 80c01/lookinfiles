@@ -52,11 +52,6 @@ void __wrap_editor_remove_page(AppData* a, GtkWidget* child) {
     gtk_notebook_remove_page(nb, gtk_notebook_page_num(nb, child));
 }
 
-gchar* __wrap_remote_path_display(AppData* a, const gchar* path) {
-    (void)a;
-    return g_strdup(path);
-}
-
 static void assert_calls(const gchar* expected) {
     gchar* calls = ipynb_test_take_calls();
     g_assert_cmpstr(calls, ==, expected);

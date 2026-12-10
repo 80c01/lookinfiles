@@ -679,10 +679,9 @@ TEST_WRAP_test_code_goto = -Wl,--wrap=code_intel_provides -Wl,--wrap=code_intel_
 	-Wl,--wrap=code_intel_server_column -Wl,--wrap=code_intel_byte_index -Wl,--wrap=code_intel_server_label \
 	-Wl,--wrap=editor_open_at
 TEST_WRAP_test_code_rename = -Wl,--wrap=code_intel_supports_rename -Wl,--wrap=code_intel_utf8_positions \
-	-Wl,--wrap=code_intel_prepare_rename -Wl,--wrap=code_intel_rename -Wl,--wrap=code_edits_apply
+	-Wl,--wrap=code_intel_prepare_rename -Wl,--wrap=code_intel_rename
 TEST_WRAP_test_code_actions = -Wl,--wrap=code_intel_supports -Wl,--wrap=code_intel_format \
-	-Wl,--wrap=code_intel_code_actions -Wl,--wrap=code_intel_resolve_action -Wl,--wrap=code_intel_execute_command \
-	-Wl,--wrap=code_edits_apply
+	-Wl,--wrap=code_intel_code_actions -Wl,--wrap=code_intel_resolve_action -Wl,--wrap=code_intel_execute_command
 TEST_WRAP_test_code_highlight = -Wl,--wrap=code_intel_provides -Wl,--wrap=code_intel_request \
 	-Wl,--wrap=code_intel_cancel -Wl,--wrap=code_intel_byte_index -Wl,--wrap=code_intel_server_column
 TEST_WRAP_test_code_complete = -Wl,--wrap=code_intel_completion -Wl,--wrap=code_intel_cancel \
@@ -707,7 +706,7 @@ TEST_WRAP_test_image_preview = -Wl,--wrap=preview_state_zoom,--wrap=preview_stat
 TEST_WRAP_test_ipynb_bar = -Wl,--wrap=editor_open_text_file
 TEST_WRAP_test_ipynb_save = -Wl,--wrap=editor_page_set_file
 TEST_WRAP_test_ipynb_tab = -Wl,--wrap=editor_add_page,--wrap=editor_add_page_like_file,--wrap=editor_add_page_to \
-	-Wl,--wrap=editor_remove_page,--wrap=remote_path_display
+	-Wl,--wrap=editor_remove_page
 TEST_WRAP_test_canvas_menu = -Wl,--wrap=gtk_gesture_set_state
 
 .SECONDEXPANSION:
