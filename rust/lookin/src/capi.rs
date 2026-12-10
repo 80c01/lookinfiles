@@ -711,3 +711,12 @@ pub mod diff_tab {
                                    right_path: *const c_char, right_text: *const c_char, lang_hint: *const c_char);
     }
 }
+
+/// src/editor/editor_view.h (C)
+pub mod editor_view {
+    use gtk4::ffi::GtkWidget;
+
+    extern "C" {
+        pub fn editor_view_queue_revalidate(view: *mut GtkWidget);
+    }
+}
