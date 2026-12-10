@@ -346,6 +346,7 @@ pub mod explorer {
     pub mod explorer_row;
     pub mod bookmark_icons;
     pub mod explorer_tree;
+    pub mod file_moves;
     pub mod folder_suggest;
     pub mod nav_history;
     pub mod nav_keys;

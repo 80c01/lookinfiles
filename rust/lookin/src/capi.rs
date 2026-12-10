@@ -658,3 +658,12 @@ pub mod markdown {
                                          total_size: i64);
     }
 }
+
+/// What file_moves calls in C: src/editor/editor_watch.h
+pub mod file_moves {
+    use crate::core::app_types::EditorTab;
+
+    extern "C" {
+        pub fn editor_watch_retarget(tab: *mut EditorTab);
+    }
+}
