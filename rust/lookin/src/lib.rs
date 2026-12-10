@@ -11,6 +11,7 @@ pub mod gtk_glue;
 pub mod mainloop;
 
 pub mod canvas {
+    pub mod canvas_crop;
     pub mod canvas_doc;
     pub mod canvas_float;
     pub mod canvas_geometry;
