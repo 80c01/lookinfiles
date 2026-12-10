@@ -29,6 +29,12 @@ out=$BUILD_DIR/difftest/$name
 mkdir -p "$out"
 if [ -f "$old" ]; then cp "$old" "$out/old.c"; else git -C "$ROOT" show "$old:$mod" > "$out/old.c"; fi
 [ -f "$BUILD_DIR/cargo/release/liblookin.a" ] || { echo "build first: make BUILD_DIR=$BUILD_DIR"; exit 1; }
+# A stale build would compare the old C with itself: the C library must not
+# hold the module any more, and the Rust library must be newer than its sources
+if ar t "$BUILD_DIR/liblookin_c.a" | grep -qx "$name.o" ||
+   [ -n "$(find "$ROOT/rust/lookin/src" -name '*.rs' -newer "$BUILD_DIR/cargo/release/liblookin.a" | head -1)" ]; then
+    echo "stale build: make BUILD_DIR=$BUILD_DIR first"; exit 1
+fi
 # The functions of the header: an identifier followed by ( in a declaration
 defs=$(grep -vE '^\s*(\*|/\*|#|typedef)' "$hdr" | grep -oE '\b[a-z_][a-z0-9_]*\s*\(' | sed 's/\s*($//' | sort -u |
        grep -vE '^(if|for|while|return|sizeof|void|G_DEFINE_AUTOPTR_CLEANUP_FUNC)$' | sed 's/.*/-D&=c_&/' | tr '\n' ' ')
