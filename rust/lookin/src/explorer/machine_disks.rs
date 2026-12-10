@@ -6,7 +6,7 @@
 //! outside the machine's remote directory, and a terminal in it.
 
 use crate::capi::file_list::reload_directory;
-use crate::capi::remote_session::remote_session_files_open;
+use crate::explorer::remote_session::remote_session_files_open;
 use crate::capi::terminal::terminal_open;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;

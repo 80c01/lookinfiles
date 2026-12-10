@@ -8,9 +8,10 @@
  * opened in the explorer or a terminal, the workspace made the machine's,
  * no private folder). The machines' folders are mounted with vfs_mount():
  * this test is the ssh they run (it answers with the output written for
- * the host). reload_directory(), terminal_open() and
- * remote_session_files_open() are replaced (-Wl,--wrap): their calls are
- * recorded. Needs a display: skipped without one. */
+ * the host). reload_directory() and terminal_open() are replaced
+ * (-Wl,--wrap): their calls are recorded; the disk's own mount
+ * (remote_session_files_open()) is seen by vfs_is_remote(). Needs a
+ * display: skipped without one. */
 #include "explorer/machine_disks.h"
 #include "core/app_events.h"
 #include "core/disk_volumes.h"
@@ -40,11 +41,6 @@ void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd);
 void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd) {
     (void)app;
     g_string_append_printf(calls, "[terminal %d %s]", new_row, cwd);
-}
-
-void __wrap_remote_session_files_open(RemoteMachine* rm);
-void __wrap_remote_session_files_open(RemoteMachine* rm) {
-    g_string_append_printf(calls, "[files_open %s]", rm->id);
 }
 
 static void on_chrome(AppData* app) {
@@ -436,21 +432,27 @@ static void test_selection_and_keys(void) {
     g_assert_true(machine_disks_owns_selected(app));
     g_assert_cmpstr(machine_disks_selected_machine(app), ==, "rem_a");
     g_assert_true(machine_disks_activate_selected(app));
-    g_assert_cmpstr(calls->str, ==, "[files_open rem_a][reload /virtual/a/data][chrome]");
+    g_assert_cmpstr(calls->str, ==, "[reload /virtual/a/data][chrome]");
     g_assert_cmpstr(app->current_remote_id, ==, "rem_a");
     g_assert_cmpstr(app->workspaces[0].remote_id, ==, "rem_a");
     g_assert_cmpint(app->sidebar_view, ==, SIDEBAR_VIEW_FILES);
     /* Its terminal */
     g_string_truncate(calls, 0);
     machine_disks_terminal_selected(app);
-    g_assert_cmpstr(calls->str, ==, "[files_open rem_a][chrome][terminal 0 /virtual/a/data]");
+    g_assert_cmpstr(calls->str, ==, "[chrome][terminal 0 /virtual/a/data]");
     /* The root disk: a mount of its own */
     g_string_truncate(calls, 0);
     g_assert_true(explorer_tree_select(tree, find_disk("rem_a", "/")));
     app->current_ws = 5; /* out of range: no workspace changed */
     g_clear_pointer(&app->workspaces[0].remote_id, g_free);
     machine_disks_terminal_selected(app);
-    g_assert_true(g_str_has_prefix(calls->str, "[files_open rem_a][chrome][terminal 0 "));
+    g_assert_true(g_str_has_prefix(calls->str, "[chrome][terminal 0 "));
+    /* its private folder mounted (remote_session_files_open()) */
+    gchar* local = g_strndup(calls->str + strlen("[chrome][terminal 0 "),
+                             strlen(calls->str) - strlen("[chrome][terminal 0 ") - 1);
+    g_assert_true(vfs_is_remote(local));
+    g_assert_false(g_str_has_prefix(local, "/virtual/a"));
+    g_free(local);
     g_assert_null(app->workspaces[0].remote_id);
     app->current_ws = 0;
     /* Disconnected: nothing */

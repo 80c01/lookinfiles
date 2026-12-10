@@ -17,15 +17,14 @@
  * connected or disconnected, a row selected (or none) and the queries
  * (owns_selected, selected_machine, find, is_expanded, any_expanded), the
  * keys (activate, terminal) with the workspaces drawn, and the listings
- * waited for. reload_directory(), terminal_open() and
- * remote_session_files_open() (C) are replaced (-Wl,--wrap) and their
- * calls recorded. Compared after each step: the rows (type, name, path,
+ * waited for. reload_directory() and terminal_open() (C) are replaced
+ * (-Wl,--wrap) and their calls recorded. Compared after each step: the rows (type, name, path,
  * glyph, badge, expanded), the returns, the calls and events, the notice,
  * the application's fields, the fake ssh's log; the side's folders
  * masked.
  *
  * usage: run <rounds> <seed> (gtk_side.h), with EXTRA_LDFLAGS="-Wl,--wrap=reload_directory
- * -Wl,--wrap=terminal_open -Wl,--wrap=remote_session_files_open" */
+ * -Wl,--wrap=terminal_open" */
 #include "explorer/machine_disks.h"
 #include "core/app_events.h"
 #include "core/app_paths.h"
@@ -87,11 +86,6 @@ void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd) {
     gchar* m = masked(cwd);
     g_string_append_printf(calls, "[terminal %d %d %s]", app != NULL, new_row, m);
     g_free(m);
-}
-
-void __wrap_remote_session_files_open(RemoteMachine* rm);
-void __wrap_remote_session_files_open(RemoteMachine* rm) {
-    g_string_append_printf(calls, "[files_open %s]", rm != NULL ? rm->id : "(null)");
 }
 
 static void on_chrome(AppData* app) {
