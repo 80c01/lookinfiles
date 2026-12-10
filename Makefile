@@ -786,6 +786,7 @@ check:
 	rm -f $(BUILD_DIR).log
 	@$(MAKE) --no-print-directory test
 	@sh tools/check_layers.sh
+	@sh tools/check_rust_wraps.sh
 
 # Fast headless UI smoke test (about a second; needs Xvfb, xdotool)
 ui-test: $(TARGET)
