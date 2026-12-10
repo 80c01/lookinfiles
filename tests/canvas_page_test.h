@@ -42,6 +42,12 @@ static inline void page_test_png(const gchar* path, gint w, gint h, guint32 rgba
 }
 
 /* The note of doc (freed) at t->dir, opened and shown */
+/* Whether the window is on a monitor (popovers need one) */
+static inline gboolean page_test_has_monitor(PageTest* t) {
+    GdkSurface* s = gtk_native_get_surface(GTK_NATIVE(t->win));
+    return s != NULL && gdk_display_get_monitor_at_surface(gtk_widget_get_display(t->win), s) != NULL;
+}
+
 static inline void page_test_open(PageTest* t, CanvasDoc* doc) {
     memset(t, 0, sizeof *t);
     t->base = g_dir_make_tmp("canvas-test-XXXXXX", NULL);
@@ -72,6 +78,11 @@ static inline void page_test_open(PageTest* t, CanvasDoc* doc) {
     g_assert_true(gtk_widget_get_mapped(t->page->surface));
     /* (the focus moves once the window is active) */
     while (!gtk_window_is_active(GTK_WINDOW(t->win)) && g_get_monotonic_time() < end) {
+        g_main_context_iteration(NULL, FALSE);
+    }
+    /* A popover is placed on the window's monitor, which a fresh X server
+     * (CI) may report late: GDK then fails a monitor assertion */
+    while (!page_test_has_monitor(t) && g_get_monotonic_time() < end) {
         g_main_context_iteration(NULL, FALSE);
     }
     page_test_run(100);

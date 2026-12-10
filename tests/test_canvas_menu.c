@@ -86,6 +86,11 @@ static void test_menu(void) {
     CanvasDoc* doc = canvas_doc_new();
     canvas_doc_add_shape(doc, 100, 100, 50, 50, CANVAS_SHAPE_RECT);
     page_test_open(&t, doc);
+    if (!page_test_has_monitor(&t)) {
+        g_test_skip("the window is on no monitor");
+        page_test_close(&t);
+        return;
+    }
     CanvasPage* p = t.page;
     GdkClipboard* clip = gtk_widget_get_clipboard(p->root);
     gdk_clipboard_set_content(clip, NULL);
