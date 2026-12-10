@@ -433,6 +433,14 @@ pub mod deep_search_list {
     }
 }
 
+/// src/explorer/remote_session.h (C)
+pub mod remote_session {
+    use crate::explorer::remote_store::RemoteMachine;
+    extern "C" {
+        pub fn remote_session_files_open(rm: *mut RemoteMachine);
+    }
+}
+
 /// src/terminal/terminal.h (C)
 pub mod terminal {
     use crate::core::app_types::{AppData, VirtualLayout};

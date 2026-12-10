@@ -389,6 +389,7 @@ pub mod explorer {
     pub mod fs_watch;
     pub mod local_machine;
     pub mod machine_containers;
+    pub mod machine_disks;
     pub mod machine_wsl;
     pub mod nav_history;
     pub mod nav_keys;
