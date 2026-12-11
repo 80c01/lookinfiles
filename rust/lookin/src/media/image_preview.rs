@@ -1,7 +1,7 @@
 //! Image preview: fitted / 1:1 / zoomed, EXIF orientation and photo details
 //! (see image_preview.h); decoded by image_decode.
 
-use crate::capi::preview_busy::preview_busy_stop;
+use crate::preview::preview_busy::preview_busy_stop;
 use crate::capi::preview_doc_view::preview_doc_keep_top;
 use crate::capi::preview_state::{preview_state_kind, preview_state_path, preview_state_raw, preview_state_set_zoom,
                                  preview_state_slides, preview_state_zoom};

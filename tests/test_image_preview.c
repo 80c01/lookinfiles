@@ -5,10 +5,13 @@
  * fit]"), a missing file's message, a stale preview dropped; the zoom keys
  * (in, out, back to 1, the snap to 1, the bounds of pictures and slides, the
  * top of slides kept, keys of no use, nothing to zoom); "Copy Image" shown
- * only for a previewed picture. Needs a display: skipped without one. */
+ * only for a previewed picture. The rendering's end is seen on the busy
+ * notice (preview_busy): shown before, hidden by the picture shown. Needs a
+ * display: skipped without one. */
 #include "media/image_preview.h"
 #include "core/app_events.h"
 #include "core/file_types.h"
+#include "preview/preview_busy.h"
 #include "display_test.h"
 
 #include <glib/gstdio.h>
@@ -23,7 +26,6 @@ static struct {
 } S;
 
 static GString* calls;
-static guint busy_stops;
 
 gdouble __wrap_preview_state_zoom(const AppData* app);
 void __wrap_preview_state_set_zoom(AppData* app, gdouble zoom);
@@ -32,7 +34,6 @@ gint __wrap_preview_state_kind(const AppData* app);
 const gchar* __wrap_preview_state_path(const AppData* app);
 gboolean __wrap_preview_state_slides(const AppData* app);
 void __wrap_search_forget_viewer_match(AppData* app);
-void __wrap_preview_busy_stop(AppData* app);
 void __wrap_preview_doc_keep_top(GtkTextView* view, const gchar* path);
 
 gdouble __wrap_preview_state_zoom(const AppData* app) {
@@ -71,11 +72,6 @@ void __wrap_search_forget_viewer_match(AppData* app) {
     g_string_append(calls, " forget");
 }
 
-void __wrap_preview_busy_stop(AppData* app) {
-    (void)app;
-    busy_stops++;
-}
-
 void __wrap_preview_doc_keep_top(GtkTextView* view, const gchar* path) {
     (void)view;
     (void)path;
@@ -98,6 +94,8 @@ typedef struct {
     GtkWidget* win;
     GtkWidget* view;
     AppData* app;
+    GtkWidget* notice; /* preview_busy's notice */
+    GCancellable* busy; /* its rendering: never cancelled */
     gchar* dir;
 } World;
 
@@ -109,8 +107,12 @@ static World world_new(void) {
     GtkWidget* scroller = gtk_scrolled_window_new();
     w.view = gtk_text_view_new();
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), w.view);
-    gtk_window_set_child(GTK_WINDOW(w.win), scroller);
     w.app = g_new0(AppData, 1);
+    GtkWidget* wrap = preview_busy_wrap(scroller);
+    gtk_window_set_child(GTK_WINDOW(w.win), wrap);
+    preview_busy_attach(w.app, wrap);
+    w.notice = gtk_widget_get_last_child(wrap);
+    w.busy = g_cancellable_new();
     w.app->text_view = w.view;
     w.app->buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(w.view));
     app_events_subscribe(w.app, APP_EVENT_PREVIEW_STALE, on_stale);
@@ -129,6 +131,7 @@ static void world_free(World* w) {
     }
     gtk_window_destroy(GTK_WINDOW(w->win));
     spin(50);
+    g_object_unref(w->busy);
     app_events_free(w->app);
     g_free(w->app);
     g_string_free(calls, TRUE);
@@ -147,16 +150,28 @@ static gchar* write_png(World* w, const gchar* name, gint width, gint height) {
     return path;
 }
 
+static gboolean no_then(gpointer data) {
+    (void)data;
+    return G_SOURCE_REMOVE;
+}
+
+/* The busy notice shown at once */
+static void busy_show(World* w) {
+    preview_busy_show_then(w->app, "x", w->busy, no_then, NULL, NULL);
+    g_assert_true(gtk_widget_get_visible(w->notice));
+}
+
 static void render_wait(World* w, const gchar* path) {
-    guint stops = busy_stops;
+    busy_show(w);
     gchar* name = g_path_get_basename(path);
     render_image_preview(w->app, name, path);
     g_free(name);
+    /* The picture shown hides the notice */
     gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
-    while (busy_stops == stops && g_get_monotonic_time() < end) {
+    while (gtk_widget_get_visible(w->notice) && g_get_monotonic_time() < end) {
         if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
     }
-    g_assert_cmpuint(busy_stops, ==, stops + 1);
+    g_assert_false(gtk_widget_get_visible(w->notice));
 }
 
 static gchar* buffer_text(World* w) {
@@ -235,24 +250,24 @@ static void test_render(void) {
     g_free(text);
 
     /* A preview replaced at once: only the last one is shown */
-    guint stops = busy_stops;
     render_image_preview(w.app, "big.png", big);
     render_wait(&w, png);
+    busy_show(&w);
     spin(300);
-    g_assert_cmpuint(busy_stops, ==, stops + 1);
+    g_assert_true(gtk_widget_get_visible(w.notice));
     text = buffer_text(&w);
     g_assert_nonnull(strstr(text, "p.png\n"));
     g_free(text);
 
     /* Another kind of preview took over (the picture's request not
      * cancelled): the picture is not shown */
-    stops = busy_stops;
+    busy_show(&w);
     render_image_preview(w.app, "big.png", big);
     g_clear_object(&w.app->preview_cancellable);
     w.app->preview_cancellable = g_cancellable_new();
     gtk_text_buffer_set_text(w.app->buffer, "other", -1);
     spin(1500);
-    g_assert_cmpuint(busy_stops, ==, stops);
+    g_assert_true(gtk_widget_get_visible(w.notice));
     text = buffer_text(&w);
     g_assert_cmpstr(text, ==, "other");
     g_free(text);

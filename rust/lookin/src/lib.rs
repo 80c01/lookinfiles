@@ -321,6 +321,7 @@ pub mod org {
 
 pub mod preview {
     pub mod dir_summary;
+    pub mod preview_busy;
     pub mod preview_cache;
     pub mod preview_doc;
     pub mod preview_formats;

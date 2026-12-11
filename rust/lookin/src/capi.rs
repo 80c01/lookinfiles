@@ -609,15 +609,6 @@ pub mod search {
     }
 }
 
-/// src/preview/preview_busy.h (C)
-pub mod preview_busy {
-    use crate::core::app_types::AppData;
-
-    extern "C" {
-        pub fn preview_busy_stop(app: *mut AppData);
-    }
-}
-
 /// src/preview/preview_doc_view.h (C)
 pub mod preview_doc_view {
     use gtk4::ffi::GtkTextView;
