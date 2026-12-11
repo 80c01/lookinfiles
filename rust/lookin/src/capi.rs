@@ -523,6 +523,7 @@ pub mod canvas_view {
     use std::ffi::c_char;
 
     extern "C" {
+        pub fn canvas_view_ensure_css();
         pub fn canvas_view_open(app: *mut AppData, dir: *const c_char, title: *const c_char) -> *mut GtkWidget;
         pub fn canvas_view_page_dir(page: *mut GtkWidget) -> *const c_char;
         pub fn canvas_view_save(app: *mut AppData);
