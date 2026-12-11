@@ -41,9 +41,9 @@ pub struct OrgPos {
 /// OrgSwap (org_doc.h)
 #[repr(C)]
 pub struct OrgSwap {
-    start: c_int,
-    mid: c_int,
-    end: c_int,
+    pub(crate) start: c_int,
+    pub(crate) mid: c_int,
+    pub(crate) end: c_int,
 }
 
 /// OrgTodoConfig (org_doc.h): GLib containers, read by org_list.rs too
@@ -61,9 +61,9 @@ pub struct OrgTodoConfig {
 #[repr(C)]
 pub struct OrgHeading {
     level: c_int,
-    keyword: *mut c_char,
+    pub(crate) keyword: *mut c_char,
     priority: c_char,
-    title: *mut c_char,
+    pub(crate) title: *mut c_char,
     tags: *mut c_char,
 }
 

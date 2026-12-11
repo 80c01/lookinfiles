@@ -18,13 +18,13 @@ const DAY_NAMES: [&std::ffi::CStr; 7] = [c"Mon", c"Tue", c"Wed", c"Thu", c"Fri",
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct OrgTimestamp {
-    active: Gboolean,
+    pub(crate) active: Gboolean,
     year: c_int,
     month: c_int,
     day: c_int,
     pub(crate) has_time: Gboolean,
-    hour: c_int,
-    minute: c_int,
+    pub(crate) hour: c_int,
+    pub(crate) minute: c_int,
     has_end: Gboolean,
     end_hour: c_int,
     end_minute: c_int,

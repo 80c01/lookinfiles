@@ -375,6 +375,7 @@ pub mod editor {
     pub mod editor_view;
     pub mod editor_fold;
     pub mod editor_latex;
+    pub mod editor_org;
     pub mod editor_tab_menu;
     pub mod editor_stamp;
     pub mod editor_swap;

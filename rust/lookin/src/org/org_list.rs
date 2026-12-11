@@ -32,8 +32,8 @@ pub struct OrgItem {
     bullet: [c_char; 12],  // "-", "+", "*", "1." or "1)" as written
     ordered: Gboolean,
     number: c_int,
-    checkbox: c_char,      // ' ', 'X', '-' or 0 when none
-    content: c_int,        // byte offset of the item text
+    pub(crate) checkbox: c_char, // ' ', 'X', '-' or 0 when none
+    pub(crate) content: c_int,   // byte offset of the item text
 }
 
 /// OrgHeading (org_doc.h)

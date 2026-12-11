@@ -439,11 +439,15 @@ pub mod editor_modes {
 pub mod editor_emacs {
     use crate::core::app_types::EditorTab;
     use crate::editor::editor_modes_private::EmacsPromptFunc;
+    use crate::glib::Gboolean;
+    use gtk4::glib::ffi::GPtrArray;
     use std::ffi::c_char;
 
     extern "C" {
         pub fn emacs_prompt(tab: *mut EditorTab, prompt: *const c_char, initial: *const c_char, cb: EmacsPromptFunc,
                             data: *mut c_char);
+        pub fn emacs_prompt_set_completions(tab: *mut EditorTab, candidates: *mut GPtrArray, last_word: Gboolean);
+        pub fn emacs_echo(tab: *mut EditorTab, msg: *const c_char);
     }
 }
 
@@ -454,6 +458,7 @@ pub mod editor_vim {
 
     extern "C" {
         pub fn vim_is_inserting(tab: *mut EditorTab) -> Gboolean;
+        pub fn vim_echo(tab: *mut EditorTab, msg: *const std::ffi::c_char);
     }
 }
 
