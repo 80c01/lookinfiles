@@ -37,11 +37,11 @@ const TEXT: c_int = 6;
 /// PreviewSummaryLine (preview_summary.h)
 #[repr(C)]
 pub struct PreviewSummaryLine {
-    kind: c_int,
-    text: *mut c_char,
-    detail: *mut c_char,    // NULL for none
-    glyph: *mut c_char,     // NULL for none
-    file_icon: *mut c_char, // NULL for none
+    pub kind: c_int,
+    pub text: *mut c_char,
+    pub detail: *mut c_char,    // NULL for none
+    pub glyph: *mut c_char,     // NULL for none
+    pub file_icon: *mut c_char, // NULL for none
 }
 
 /// RemoteMachine (remote_store.h)
