@@ -432,6 +432,12 @@ pub mod editor_modes {
     extern "C" {
         pub fn editor_mode_toggle_wrap(tab: *mut EditorTab) -> Gboolean;
         pub fn editor_mode_get_wrap(tab: *mut EditorTab) -> Gboolean;
+        pub fn editor_save_tab_as(app: *mut crate::core::app_types::AppData, tab: *mut EditorTab,
+                                  new_path: *const std::ffi::c_char) -> Gboolean;
+        pub fn editor_mode_align_text(tab: *mut EditorTab, just: gtk4::ffi::GtkJustification,
+                                      target_width: std::ffi::c_int);
+        pub fn editor_mode_goto_line(tab: *mut EditorTab, line: std::ffi::c_int);
+        pub fn editor_bar_label_shrinkable(label: *mut gtk4::ffi::GtkWidget, mode: gtk4::pango::ffi::PangoEllipsizeMode);
     }
 }
 
