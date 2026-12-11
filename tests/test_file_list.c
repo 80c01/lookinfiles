@@ -81,12 +81,6 @@ gint __wrap_preview_state_kind(const AppData* app) {
     return preview_kind;
 }
 
-void __wrap_remote_refresh(AppData* app);
-void __wrap_remote_refresh(AppData* app) {
-    (void)app;
-    g_string_append(calls, "[remote refresh]");
-}
-
 static void on_chrome(AppData* app) {
     (void)app;
     g_string_append(calls, "[chrome]");
@@ -663,7 +657,7 @@ static void test_views(void) {
     toggle_remote_view(app);
     g_assert_cmpint(app->sidebar_view, ==, SIDEBAR_VIEW_REMOTE);
     /* Back to the files from a view other than the bookmarks: the first row
-     * selected (the rows here: the files', remote_refresh() replaced), then
+     * selected, then
      * the listing read again selects the entry selected before */
     select_row(app, find("d/f.txt"));
     gulong id = g_signal_connect(tree, "selection-changed", G_CALLBACK(on_selection), NULL);

@@ -400,6 +400,8 @@ pub mod explorer {
     pub mod machine_wsl;
     pub mod nav_history;
     pub mod nav_keys;
+    pub mod remote;
+    pub mod remote_menu;
     pub mod remote_mounts;
     pub mod remote_store;
     pub mod trash_restore;

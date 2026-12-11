@@ -434,21 +434,9 @@ pub mod terminal {
     extern "C" {
         pub fn terminal_open(app: *mut AppData, new_row: Gboolean, cwd: *const c_char);
         pub fn terminal_open_command(app: *mut AppData, argv: *const *const c_char, cwd: *const c_char);
+        pub fn terminal_open_remote(app: *mut AppData, machine_id: *const c_char);
         pub fn terminal_workspace_preview_tab_count(ws: *const VirtualLayout) -> c_uint;
         pub fn terminal_add_tab(app: *mut AppData, nb: *mut GtkNotebook) -> *mut GtkWidget;
-    }
-}
-
-/// src/explorer/remote.h (C)
-pub mod remote {
-    use crate::core::app_types::AppData;
-    use crate::explorer::explorer_row::ExplorerRow;
-    use crate::glib::Gboolean;
-
-    extern "C" {
-        pub fn remote_refresh(app: *mut AppData);
-        pub fn remote_handle_row_toggled(app: *mut AppData, row: *mut ExplorerRow, expanded: Gboolean) -> Gboolean;
-        pub fn remote_activate_selected(app: *mut AppData);
     }
 }
 
