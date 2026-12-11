@@ -42,6 +42,14 @@ static void wait_ms(gint ms) {
     }
 }
 
+/* Spin until cond holds, up to 5 s: the extraction runs late on a loaded
+ * machine */
+#define WAIT_FOR(cond)                                                     \
+    do {                                                                   \
+        gint64 end_ = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;         \
+        while (!(cond) && g_get_monotonic_time() < end_) wait_ms(10);      \
+    } while (0)
+
 static gboolean busy(ExplorerRow* row) {
     return g_object_get_data(G_OBJECT(row), "arc-loading") != NULL;
 }
@@ -326,6 +334,22 @@ static gchar* contents(const gchar* path) {
     return text;
 }
 
+static gboolean buffer_starts(const gchar* prefix) {
+    GtkTextIter a, b;
+    gtk_text_buffer_get_bounds(app->buffer, &a, &b);
+    gchar* shown = gtk_text_buffer_get_text(app->buffer, &a, &b, FALSE);
+    gboolean yes = g_str_has_prefix(shown, prefix);
+    g_free(shown);
+    return yes;
+}
+
+/* Resolved once extracted (NULL while in flight) */
+static gboolean resolved(ExplorerRow* row) {
+    gchar* path = archive_tree_resolve(app, row);
+    g_free(path);
+    return path != NULL;
+}
+
 static void test_resolve(void) {
     if (no_display()) return;
     setup();
@@ -343,8 +367,13 @@ static void test_resolve(void) {
     g_assert_true(explorer_tree_select(tree, readme));
     selections = 0;
     g_assert_null(archive_tree_resolve(app, readme));
-    g_assert_null(archive_tree_resolve(app, readme)); /* in flight */
-    wait_ms(300);
+    /* In flight: NULL, not extracted twice; on a loaded machine the thread
+     * may already be done, then the cached path */
+    gchar* again = archive_tree_resolve(app, readme);
+    g_assert_true(again == NULL || g_str_has_suffix(again, "/docs/readme.txt"));
+    g_free(again);
+    WAIT_FOR(selections == 1);
+    wait_ms(50);
     g_assert_cmpint(selections, ==, 1);
     gchar* cached = archive_tree_resolve(app, readme);
     g_assert_nonnull(cached);
@@ -356,7 +385,7 @@ static void test_resolve(void) {
     /* Not selected: extracted, no signal */
     selections = 0;
     g_assert_null(archive_tree_resolve(app, deep));
-    wait_ms(300);
+    WAIT_FOR(resolved(deep));
     g_assert_cmpint(selections, ==, 0);
     cached = archive_tree_resolve(app, deep);
     text = contents(cached);
@@ -383,7 +412,7 @@ static void test_resolve(void) {
     g_assert_true(explorer_tree_select(tree, top));
     selections = 0;
     g_assert_null(archive_tree_resolve(app, top));
-    wait_ms(300);
+    WAIT_FOR(buffer_starts("top.md\n\nCannot show this entry: "));
     g_assert_cmpint(selections, ==, 0);
     gtk_text_buffer_get_bounds(app->buffer, &a, &b);
     shown = gtk_text_buffer_get_text(app->buffer, &a, &b, FALSE);
@@ -398,7 +427,7 @@ static void test_resolve(void) {
     for (gint i = 0; i < 2; i++) {
         gtk_text_buffer_set_text(app->buffer, "kept", -1);
         g_assert_null(archive_tree_resolve(app, ghost));
-        wait_ms(300);
+        WAIT_FOR(buffer_starts("ghost.txt\n\nCannot show this entry: "));
         gtk_text_buffer_get_bounds(app->buffer, &a, &b);
         shown = gtk_text_buffer_get_text(app->buffer, &a, &b, FALSE);
         g_assert_true(g_str_has_prefix(shown, "ghost.txt\n\nCannot show this entry: "));
