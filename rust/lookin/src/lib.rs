@@ -324,6 +324,7 @@ pub mod preview {
     pub mod preview_cache;
     pub mod preview_doc;
     pub mod preview_formats;
+    pub mod preview_location;
     pub mod preview_source;
     pub mod preview_summary;
     pub mod ps_convert;
