@@ -400,16 +400,6 @@ pub mod editor {
     }
 }
 
-/// src/editor/editor_fold.h (C)
-pub mod editor_fold {
-    use crate::core::app_types::{AppData, EditorTab};
-
-    extern "C" {
-        pub fn editor_fold_attach(app: *mut AppData, tab: *mut EditorTab);
-        pub fn editor_fold_release(tab: *mut EditorTab);
-    }
-}
-
 /// src/search/deep_search_tab.h (C)
 pub mod deep_search_tab {
     use crate::core::app_types::AppData;

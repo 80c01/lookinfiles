@@ -4,7 +4,7 @@
 //! view_bound).
 
 use crate::capi::editor::{editor_modes_handle_key, editor_modes_init_tab, editor_modes_update_status};
-use crate::capi::editor_fold::{editor_fold_attach, editor_fold_release};
+use crate::editor::editor_fold::{editor_fold_attach, editor_fold_release};
 use crate::editor::editor_watch::editor_watch_check_tab;
 use crate::code::code_complete::code_complete_detach;
 use crate::code::code_help::code_help_detach;

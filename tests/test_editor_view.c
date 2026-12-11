@@ -1,17 +1,18 @@
 /* Unit tests of editor_view (rust/lookin/src/editor/editor_view.rs): the
  * widgets editor_view_build() makes (scrolled text view with its margins,
  * minimap, window and status line by mode, the preferences of new tabs,
- * the mode and fold hooks), the views of a split file (one active, the
+ * the mode hook, folding attached), the views of a split file (one active, the
  * others passive with their own cursor saved and given back),
  * editor_view_active() / _twin(), the focus taken, the key controller
  * (a key claimed by the mode, a stuck drag ended without a button down),
  * the cursor kept clear of the edges, the revalidation queued once, the
  * scroll watch (follow_cursor kept), editor_view_release() (the twin takes
- * the cursor back, marks and handlers gone, NULL and twice). The modes and
- * fold functions it calls (still C) are wrapped and logged. Needs a
+ * the cursor back, marks and handlers gone, NULL and twice). The modes
+ * functions it calls (still C) are wrapped and logged, and
+ * code_intel_provides() says no (folds from the built-in scan). Needs a
  * display (GTK): skipped without one. */
 #include "editor/editor_view.h"
-#include "editor/editor_fold.h"
+#include "code/code_intel.h"
 #include "editor/editor_modes.h"
 #include "widgets/color_column.h"
 #include "widgets/diff_gutter.h"
@@ -46,15 +47,14 @@ void __wrap_editor_modes_update_status(EditorTab* tab) {
     g_string_append_printf(calls, "[status %s]", tab->name);
 }
 
-void __wrap_editor_fold_attach(AppData* app, EditorTab* tab);
-void __wrap_editor_fold_attach(AppData* app, EditorTab* tab) {
+/* No language server: the folds come from the built-in scan */
+gboolean __wrap_code_intel_provides(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider);
+gboolean __wrap_code_intel_provides(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider) {
     (void)app;
-    g_string_append_printf(calls, "[fold %s]", tab->name);
-}
-
-void __wrap_editor_fold_release(EditorTab* tab);
-void __wrap_editor_fold_release(EditorTab* tab) {
-    g_string_append_printf(calls, "[unfold %s]", tab->name);
+    (void)tab;
+    (void)when;
+    (void)provider;
+    return FALSE;
 }
 
 static GtkTextBuffer* buffer_new(const gchar* text) {
@@ -128,7 +128,8 @@ static void test_build(void) {
     GtkTextBuffer* b = buffer_new("one\ntwo\n");
     g_string_truncate(calls, 0);
     EditorTab* t = tab_new(app, "a.c", EDITOR_MODE_NOTEPAD, b);
-    g_assert_cmpstr(calls->str, ==, "[init a.c container 1][fold a.c]");
+    g_assert_cmpstr(calls->str, ==, "[init a.c container 1]");
+    g_assert_nonnull(g_object_get_data(G_OBJECT(b), "editor-fold")); /* folding attached */
     g_assert_true(t->buffer == b);
     g_assert_true(gtk_text_view_get_buffer(GTK_TEXT_VIEW(t->view)) == b);
 #ifdef HAVE_GSV
@@ -255,7 +256,7 @@ static void test_split(void) {
     g_string_truncate(calls, 0);
     app->editors = g_list_remove(app->editors, c);
     editor_view_release(c);
-    g_assert_cmpstr(calls->str, ==, "[unfold c]");
+    g_assert_cmpstr(calls->str, ==, "");
     g_assert_true(editor_view_active(a) == a);
     g_assert_false(a->view_passive);
     g_assert_cmpint(offset_of(b, gtk_text_buffer_get_insert(b)), ==, 7);

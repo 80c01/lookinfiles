@@ -35,7 +35,7 @@ const LANG_ERLANG: c_int = 22;
 const LANG_JULIA: c_int = 23;
 const LANG_R: c_int = 24;
 const LANG_TCL: c_int = 25;
-const LANG_LATEX: c_int = 26;
+pub const LANG_LATEX: c_int = 26;
 
 /// CodeSymbol (code_symbol.h)
 #[repr(C)]

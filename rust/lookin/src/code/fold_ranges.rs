@@ -41,9 +41,9 @@ const LANG_LATEX: c_int = 26;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FoldRange {
-    start: c_int,
-    end: c_int,
-    kind: c_int,
+    pub start: c_int,
+    pub end: c_int,
+    pub kind: c_int,
 }
 
 extern "C" {
