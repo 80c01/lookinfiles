@@ -5,7 +5,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::bookmarks::{bookmarks_append_rows, bookmarks_handle_row_toggled, bookmarks_reexpand};
+use crate::explorer::bookmarks::{bookmarks_append_rows, bookmarks_handle_row_toggled, bookmarks_reexpand};
 use crate::capi::remote::remote_handle_row_toggled;
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::AppData;

@@ -5,7 +5,8 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::bookmarks::{bookmarks_activate_selected, bookmarks_refresh};
+use crate::explorer::bookmarks::bookmarks_refresh;
+use crate::explorer::bookmarks_menu::bookmarks_activate_selected;
 use crate::capi::editor::editor_open_file;
 use crate::capi::media::{audio_preview_stop, video_preview_stop, video_tab_open};
 use crate::capi::preview_state::{preview_state_kind, preview_state_path, preview_state_set_file};

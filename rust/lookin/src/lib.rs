@@ -381,6 +381,8 @@ pub mod explorer {
     pub mod explorer_row;
     pub mod bookmark_dialog;
     pub mod bookmark_icons;
+    pub mod bookmarks;
+    pub mod bookmarks_menu;
     pub mod archive_tree;
     pub mod explorer_tree;
     pub mod file_actions;

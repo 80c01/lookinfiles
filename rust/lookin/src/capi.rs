@@ -449,25 +449,6 @@ pub mod terminal {
     }
 }
 
-/// src/explorer/bookmarks.h (C)
-pub mod bookmarks {
-    use crate::core::app_types::AppData;
-    use crate::glib::Gboolean;
-    use std::ffi::{c_char, c_uint};
-
-    extern "C" {
-        pub fn bookmarks_loaded(app: *const AppData) -> Gboolean;
-        pub fn bookmarks_folder_names(app: *mut AppData, out_default: *mut c_uint) -> *mut *mut c_char;
-        pub fn bookmarks_add_fixed_at(app: *mut AppData, name: *const c_char, target: *const c_char, folder_idx: c_uint);
-        pub fn bookmarks_append_rows(root: *mut crate::explorer::explorer_row::ExplorerRow, app: *mut AppData);
-        pub fn bookmarks_reexpand(app: *mut AppData);
-        pub fn bookmarks_refresh(app: *mut AppData);
-        pub fn bookmarks_handle_row_toggled(app: *mut AppData, row: *mut crate::explorer::explorer_row::ExplorerRow,
-                                            expanded: Gboolean) -> Gboolean;
-        pub fn bookmarks_activate_selected(app: *mut AppData);
-    }
-}
-
 /// src/explorer/remote.h (C)
 pub mod remote {
     use crate::core::app_types::AppData;
@@ -796,6 +777,7 @@ pub mod browser {
 
     extern "C" {
         pub fn browser_available() -> Gboolean;
+        pub fn browser_open(app: *mut AppData, uri: *const c_char);
         pub fn browser_page_uri(page: *mut GtkWidget) -> *const c_char;
         pub fn browser_open_in(app: *mut AppData, uri: *const c_char, nb: *mut GtkNotebook) -> *mut GtkWidget;
     }

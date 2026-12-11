@@ -81,24 +81,6 @@ gint __wrap_preview_state_kind(const AppData* app) {
     return preview_kind;
 }
 
-void __wrap_bookmarks_append_rows(ExplorerRow* parent, AppData* app);
-void __wrap_bookmarks_append_rows(ExplorerRow* parent, AppData* app) {
-    (void)parent;
-    (void)app;
-    g_string_append(calls, "[bookmarks]");
-}
-
-void __wrap_bookmarks_reexpand(AppData* app);
-void __wrap_bookmarks_reexpand(AppData* app) {
-    (void)app;
-}
-
-void __wrap_bookmarks_refresh(AppData* app);
-void __wrap_bookmarks_refresh(AppData* app) {
-    (void)app;
-    g_string_append(calls, "[bookmarks refresh]");
-}
-
 void __wrap_remote_refresh(AppData* app);
 void __wrap_remote_refresh(AppData* app) {
     (void)app;
