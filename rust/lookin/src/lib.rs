@@ -328,6 +328,7 @@ pub mod preview {
     pub mod preview_location;
     pub mod preview_source;
     pub mod preview_summary;
+    pub mod preview_tagbar;
     pub mod ps_convert;
     pub mod summary_view;
     pub mod web_address;
