@@ -5,7 +5,7 @@
 //! opens as from the Notes page: a Canvas note in its Canvas view, the others
 //! in an editor tab at the line.
 
-use crate::capi::canvas_view::canvas_view_open;
+use crate::canvas::canvas_view::canvas_view_open;
 use crate::capi::editor::editor_open_at;
 use crate::core::app_types::AppData;
 use crate::glib::{self, Gboolean};

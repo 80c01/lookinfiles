@@ -9,7 +9,7 @@ use crate::canvas::canvas_geometry::CanvasRect;
 use crate::canvas::canvas_item::{canvas_item_add, canvas_item_bounds};
 use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_viewport::{canvas_viewport_free, canvas_viewport_get_widget, canvas_viewport_new};
-use crate::capi::canvas_view::canvas_view_ensure_css;
+use crate::canvas::canvas_view::canvas_view_ensure_css;
 use crate::core::app_types::AppData;
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;

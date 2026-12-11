@@ -2,7 +2,7 @@
 //! move, reorder, sort, trash and restore notes and notebooks.
 
 use crate::canvas::canvas_doc::{canvas_doc_create, canvas_doc_delete, canvas_doc_export_markdown};
-use crate::capi::canvas_view::{canvas_view_close_path, canvas_view_open, canvas_view_save};
+use crate::canvas::canvas_view::{canvas_view_close_path, canvas_view_open, canvas_view_save};
 use crate::capi::editor::editor_open_file;
 use crate::explorer::explorer_tree::explorer_tree_toggle_expanded;
 use crate::capi::preview_state::preview_state_path;

@@ -4,10 +4,10 @@
  * an AppData of its own (a window, an editor notebook), a note made in
  * the side's folder with random blocks, opened with canvas_view_open().
  *
- * The editor functions canvas_view.c calls are wrapped (link with
- * CANVAS_PAGE_SIDE_WRAPS in EXTRA_LDFLAGS): the page goes into the
- * notebook and out of it, the tab menu logs; tree_nav_selected() gives no
- * row. */
+ * The editor functions canvas_view.c calls that are still C are wrapped
+ * (link with CANVAS_PAGE_SIDE_WRAPS in EXTRA_LDFLAGS): the page goes into
+ * the notebook and out of it. The tab menu (editor_tab_menu) and
+ * tree_nav_selected() are Rust: the real ones, never wrapped. */
 #ifndef CANVAS_PAGE_SIDE_H
 #define CANVAS_PAGE_SIDE_H
 
@@ -15,7 +15,6 @@
 #include "canvas/canvas_page_private.h"
 #include "canvas/canvas_view.h"
 #include "core/app_types.h"
-#include "explorer/explorer_row.h"
 #include "gtk_side.h"
 #include "widgets/dialog.h"
 
@@ -25,9 +24,6 @@ static GString* page_side_log;
 
 void __wrap_editor_add_page_like_file(AppData* app, GtkWidget* child, GtkWidget* label);
 void __wrap_editor_remove_page(AppData* app, GtkWidget* child);
-void __wrap_editor_page_show_context_menu(AppData* app, GtkWidget* child, GtkWidget* target_widget,
-                                          void (*on_close)(GtkWidget* child, gpointer data), gpointer data);
-ExplorerRow* __wrap_tree_nav_selected(AppData* app);
 
 void __wrap_editor_add_page_like_file(AppData* app, GtkWidget* child, GtkWidget* label) {
     gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), child, label);
@@ -41,24 +37,7 @@ void __wrap_editor_remove_page(AppData* app, GtkWidget* child) {
     if (page_side_log != NULL) g_string_append_printf(page_side_log, " [tab removed %d]", n);
 }
 
-void __wrap_editor_page_show_context_menu(AppData* app, GtkWidget* child, GtkWidget* target_widget,
-                                          void (*on_close)(GtkWidget* child, gpointer data), gpointer data) {
-    (void)app;
-    (void)child;
-    (void)target_widget;
-    (void)on_close;
-    (void)data;
-    if (page_side_log != NULL) g_string_append(page_side_log, " [tab menu]");
-}
-
-ExplorerRow* __wrap_tree_nav_selected(AppData* app) {
-    (void)app;
-    return NULL;
-}
-
-#define CANVAS_PAGE_SIDE_WRAPS                                                                                      \
-    "-Wl,--wrap=editor_add_page_like_file -Wl,--wrap=editor_remove_page "                                           \
-    "-Wl,--wrap=editor_page_show_context_menu -Wl,--wrap=tree_nav_selected"
+#define CANVAS_PAGE_SIDE_WRAPS "-Wl,--wrap=editor_add_page_like_file -Wl,--wrap=editor_remove_page"
 
 typedef struct {
     AppData* app;

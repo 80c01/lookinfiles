@@ -563,24 +563,6 @@ pub mod task_run {
     }
 }
 
-/// src/canvas/canvas_view.h (C)
-pub mod canvas_view {
-    use crate::core::app_types::AppData;
-    use crate::glib::Gboolean;
-    use gtk4::ffi::GtkWidget;
-    use std::ffi::c_char;
-
-    extern "C" {
-        pub fn canvas_view_ensure_css();
-        pub fn canvas_view_open(app: *mut AppData, dir: *const c_char, title: *const c_char) -> *mut GtkWidget;
-        pub fn canvas_view_page_dir(page: *mut GtkWidget) -> *const c_char;
-        pub fn canvas_view_save(app: *mut AppData);
-        pub fn canvas_view_close_path(app: *mut AppData, path: *const c_char) -> Gboolean;
-        pub fn canvas_view_path_moved(app: *mut AppData, old_path: *const c_char, new_path: *const c_char,
-                                      title: *const c_char);
-    }
-}
-
 /// src/preview/viewer.h (C)
 pub mod viewer {
     use crate::core::app_types::AppData;

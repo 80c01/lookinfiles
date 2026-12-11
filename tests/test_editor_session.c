@@ -11,10 +11,13 @@
  * a Jupyter page moved, splits refused, the panel's first notebook made,
  * current pages of each kind, the view last focused) and of older
  * sessions (the files only), the views restored watched. The editor,
- * browser, Canvas and terminal functions it calls (still C) are wrapped
- * by fakes over plain widgets; editor_view_watch_scroll() is the real one.
+ * browser and terminal functions it calls (still C) are wrapped by fakes
+ * over plain widgets; editor_view_watch_scroll() and canvas_view (Rust)
+ * are the real ones (a Canvas page captured is a label carrying a
+ * CanvasPage of its folder; a restored one is a real page).
  * Needs a display (GTK): skipped without one. */
 #include "editor/editor_session.h"
+#include "canvas/canvas_page_private.h"
 #include "canvas/canvas_view.h"
 #include "editor/editor.h"
 #include "editor/editor_view.h"
@@ -47,9 +50,23 @@ static gchar* file_of(const gchar* name) {
     return g_build_filename(root, name, NULL);
 }
 
+static void page_free(gpointer data) {
+    CanvasPage* p = data;
+    g_free(p->dir);
+    g_free(p);
+}
+
+/* A page with key set to value; "dir": a Canvas page of that note for
+ * canvas_view_page_dir() (only its folder set) */
 static GtkWidget* page_new(const gchar* key, const gchar* value) {
     GtkWidget* page = gtk_label_new(value);
-    if (key != NULL) g_object_set_data_full(G_OBJECT(page), key, g_strdup(value), g_free);
+    if (g_strcmp0(key, "dir") == 0) {
+        CanvasPage* p = g_new0(CanvasPage, 1);
+        p->dir = g_strdup(value);
+        g_object_set_data_full(G_OBJECT(page), CANVAS_PAGE_KEY, p, page_free);
+    } else if (key != NULL) {
+        g_object_set_data_full(G_OBJECT(page), key, g_strdup(value), g_free);
+    }
     return page;
 }
 
@@ -88,11 +105,6 @@ const gchar* __wrap_editor_page_file(GtkWidget* page) {
 const gchar* __wrap_browser_page_uri(GtkWidget* page);
 const gchar* __wrap_browser_page_uri(GtkWidget* page) {
     return g_object_get_data(G_OBJECT(page), "uri");
-}
-
-const gchar* __wrap_canvas_view_page_dir(GtkWidget* page);
-const gchar* __wrap_canvas_view_page_dir(GtkWidget* page) {
-    return g_object_get_data(G_OBJECT(page), "dir");
 }
 
 guint __wrap_terminal_workspace_preview_tab_count(const VirtualLayout* ws);
@@ -225,9 +237,12 @@ void __wrap_editor_move_page_to(AppData* app, GtkWidget* child, GtkNotebook* to,
 void __wrap_editor_move_page_to(AppData* app, GtkWidget* child, GtkNotebook* to, gint index) {
     (void)app;
     g_string_append_printf(calls, "[move_page %d]", index);
-    GtkNotebook* from = GTK_NOTEBOOK(gtk_widget_get_ancestor(gtk_widget_get_parent(child), GTK_TYPE_NOTEBOOK));
+    /* (a real Canvas page is in no notebook when the world has no editor
+     * box: editor_add_page_like_file() leaves it out) */
+    GtkWidget* parent = gtk_widget_get_parent(child);
+    GtkNotebook* from = parent != NULL ? GTK_NOTEBOOK(gtk_widget_get_ancestor(parent, GTK_TYPE_NOTEBOOK)) : NULL;
     g_object_ref(child);
-    gtk_notebook_remove_page(from, gtk_notebook_page_num(from, child));
+    if (from != NULL) gtk_notebook_remove_page(from, gtk_notebook_page_num(from, child));
     gtk_notebook_insert_page(to, child, NULL, index);
     g_object_unref(child);
 }
@@ -245,16 +260,6 @@ GtkWidget* __wrap_browser_open_in(AppData* app, const gchar* uri, GtkNotebook* n
     if (strstr(uri, "fail") != NULL) return NULL;
     GtkWidget* page = page_new("uri", uri);
     gtk_notebook_append_page(nb, page, NULL);
-    return page;
-}
-
-/* Opens in the preview notebook */
-GtkWidget* __wrap_canvas_view_open(AppData* app, const gchar* dir, const gchar* title);
-GtkWidget* __wrap_canvas_view_open(AppData* app, const gchar* dir, const gchar* title) {
-    log_path("canvas", dir);
-    g_string_append_printf(calls, "[title %s]", title);
-    GtkWidget* page = page_new("dir", dir);
-    gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), page, NULL);
     return page;
 }
 
@@ -348,7 +353,7 @@ static gchar* pages(AppData* app, GtkWidget* nb) {
             g_string_append(s, "term");
         } else if ((v = g_object_get_data(G_OBJECT(p), "uri")) != NULL) {
             g_string_append_printf(s, "web:%s", v);
-        } else if ((v = g_object_get_data(G_OBJECT(p), "dir")) != NULL) {
+        } else if ((v = canvas_view_page_dir(p)) != NULL) {
             g_string_append_printf(s, "canvas:%s", r = rel(v));
         } else if ((v = g_object_get_data(G_OBJECT(p), "file")) != NULL) {
             g_string_append_printf(s, "file:%s", r = rel(v));
@@ -632,10 +637,16 @@ static void test_restore_preview(void) {
                  "[preview,tab:$D/a.c,web:https://example.org/ok,canvas:$D/g.canvas,file:$D/f.mp4,"
                  "file:$D/e.ipynb,term,tab:$D/b.md!*]");
     g_assert_cmpstr(app->last_focused_editor->name, ==, "b.md");
+    /* The Canvas page is the real one, titled from its folder (no editor
+     * box here: the page comes in by editor_move_page_to()) */
+    CanvasPage* cp = g_object_get_data(G_OBJECT(gtk_notebook_get_nth_page(GTK_NOTEBOOK(app->notebook), 3)),
+                                       CANVAS_PAGE_KEY);
+    g_assert_nonnull(cp);
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(cp->title)), ==, "g");
     g_assert_cmpstr(calls->str, ==,
                     "[hook $D/a.c][open $D/a.c][name a.c]"
                     "[browser https://example.org/ok][browser https://example.org/fail]"
-                    "[canvas $D/g.canvas][title g][hook $D/f.mp4]"
+                    "[move_page -1][hook $D/f.mp4]"
                     "[hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]"
                     "[hook $D/d.bin][open $D/d.bin][name d.bin][terminal]"
                     "[hook $D/b.md][open $D/b.md][name b.md]");
@@ -685,7 +696,8 @@ static void test_restore_panel(void) {
     /* a.c last focused; c.txt has no second view (nor one in the
      * preview); the Jupyter page opened in the preview and moved to the
      * panel, opened again for the preview's own entry; a split's notebook
-     * without a current page shows its first */
+     * without a current page shows its first; the real Canvas page goes
+     * into the panel's notebook, the target of editor_add_page_like_file() */
     assert_pages(app, app->editor_notebook, "[tab:$D/a.c!,tab:$D/c.txt*,canvas:$D/g.canvas]");
     assert_pages(app, gtk_paned_get_start_child(GTK_PANED(v)), "[tab:$D/b.md,file:$D/e.ipynb,file:$D/f.mp4*]");
     assert_pages(app, gtk_paned_get_end_child(GTK_PANED(v)), "[web:https://example.org/ok*,tab:$D/a.c]");
@@ -695,7 +707,6 @@ static void test_restore_panel(void) {
                     "[notebook_new][split 0][notebook_new]"
                     "[hook $D/a.c][open $D/a.c][name a.c][move_tab $D/a.c][pos -1 focus 0]"
                     "[hook $D/c.txt][open $D/c.txt][name c.txt][move_tab $D/c.txt][pos -1 focus 0]"
-                    "[canvas $D/g.canvas][title g][move_page -1]"
                     "[split 1][notebook_new]"
                     "[hook $D/b.md][open $D/b.md][name b.md][move_tab $D/b.md][pos -1 focus 0]"
                     "[hook $D/c.txt][add_view $D/c.txt]"
@@ -804,6 +815,10 @@ int main(int argc, char** argv) {
         g_remove(f);
         g_free(f);
     }
+    /* (what the real Canvas page saved) */
+    gchar* xml = g_build_filename(canvas, "page.xml", NULL);
+    g_remove(xml);
+    g_free(xml);
     g_rmdir(canvas);
     g_rmdir(root);
     g_rmdir(tmp);
