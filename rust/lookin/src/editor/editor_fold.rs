@@ -70,6 +70,7 @@ struct Folds {
     cancel: *mut gio::GCancellable, // the built-in scan
     cursor_line: c_int,             // where the cursor was before its last move
     adjusting: bool,                // the cursor moved here
+    orphaned: bool,                 // timers stopped: no tab showed the buffer
 }
 
 type F = *mut Folds;
@@ -579,7 +580,13 @@ pub unsafe extern "C" fn editor_fold_attach(app: *mut AppData, tab: *mut EditorT
         return;
     }
     diff_gutter_set_fold_funcs((*tab).view, Some(gutter_state), Some(gutter_click), tab.cast());
-    if !gobject::g_object_get_data((*tab).buffer.cast(), FOLD_KEY.as_ptr()).is_null() {
+    let known = gobject::g_object_get_data((*tab).buffer.cast(), FOLD_KEY.as_ptr()) as F;
+    if !known.is_null() {
+        if (*known).orphaned {
+            // Shown again after its last view went: read it again
+            (*known).orphaned = false;
+            schedule(known, FOLD_FIRST_DELAY_MS);
+        }
         return;
     }
     let tag = gtk::gtk_text_buffer_create_tag((*tab).buffer, std::ptr::null(), c"invisible".as_ptr(), TRUE,
@@ -598,6 +605,7 @@ pub unsafe extern "C" fn editor_fold_attach(app: *mut AppData, tab: *mut EditorT
         cancel: null_mut(),
         cursor_line: 0,
         adjusting: false,
+        orphaned: false,
     }));
     (*f).cursor_line = cursor(f).0;
     gobject::g_object_set_data_full((*tab).buffer.cast(), FOLD_KEY.as_ptr(), f.cast(), Some(folds_free));
@@ -618,6 +626,32 @@ pub unsafe extern "C" fn editor_fold_release(tab: *mut EditorTab) {
         return;
     }
     diff_gutter_set_fold_funcs((*tab).view, None, None, null_mut());
+    // The last view of the buffer: its timers would find no tab (and do
+    // nothing), but they read f.app, which may be gone by then (the buffer
+    // can outlive it, held by a pending idle of its view)
+    let f = if (*tab).buffer.is_null() {
+        null_mut()
+    } else {
+        gobject::g_object_get_data((*tab).buffer.cast(), FOLD_KEY.as_ptr()) as F
+    };
+    if f.is_null() || (*f).app.is_null() {
+        return;
+    }
+    let mut l = (*(*f).app).editors;
+    while !l.is_null() {
+        let t = (*l).data as *mut EditorTab;
+        if !t.is_null() && t != tab && (*t).buffer == (*f).buffer {
+            return; // another view (a split) keeps it
+        }
+        l = (*l).next;
+    }
+    for timer in [&mut (*f).timer, &mut (*f).wait_timer] {
+        if *timer != 0 {
+            glib::g_source_remove(*timer);
+            *timer = 0;
+            (*f).orphaned = true;
+        }
+    }
 }
 
 // --- Commands ---

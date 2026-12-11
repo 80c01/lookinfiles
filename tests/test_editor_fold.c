@@ -823,6 +823,40 @@ static void test_split(void) {
     world_free(w);
 }
 
+/* A reading pending when a view goes: kept while another view shows the
+ * buffer; stopped with the last one (its timer read the app, which can be
+ * freed before the buffer goes), made again once the buffer is shown */
+static void test_last_view(void) {
+    if (no_display()) return;
+    World* w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    EditorTab t2;
+    EditorModeState st2;
+    view_init(w, &t2, &st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    g_object_ref_sink(t2.view);
+    editor_fold_attach(w->app, &t2);
+    GtkTextIter end;
+    gtk_text_buffer_get_end_iter(w->buffer, &end);
+    gtk_text_buffer_insert(w->buffer, &end, " ", -1);
+    gint r0 = readings;
+    editor_fold_release(&t2);
+    w->app->editors = g_list_remove(w->app->editors, &t2);
+    wait_reading();
+    g_assert_cmpint(readings, >, r0);
+    gtk_text_buffer_get_end_iter(w->buffer, &end);
+    gtk_text_buffer_insert(w->buffer, &end, " ", -1);
+    r0 = readings;
+    editor_fold_release(&w->tab);
+    wait_ms(900);
+    g_assert_cmpint(readings, ==, r0);
+    editor_fold_attach(w->app, &w->tab);
+    wait_reading();
+    g_assert_cmpint(readings, >, r0);
+    g_object_unref(t2.view);
+    g_free(t2.path);
+    g_free(t2.name);
+    world_free(w);
+}
+
 /* The main loop run until cond is set or the monotonic time until */
 static void loop_until(const gboolean* cond, gint64 until) {
     while ((cond == NULL || !*cond) && g_get_monotonic_time() < until) {
@@ -1055,6 +1089,7 @@ int main(int argc, char** argv) {
     g_test_add_func("/editor_fold/notepad_keys", test_notepad_keys);
     g_test_add_func("/editor_fold/emacs_keys", test_emacs_keys);
     g_test_add_func("/editor_fold/split", test_split);
+    g_test_add_func("/editor_fold/last_view", test_last_view);
     g_test_add_func("/editor_fold/ranges_moved", test_ranges_moved);
     g_test_add_func("/editor_fold/folds_more", test_folds_more);
     g_test_add_func("/editor_fold/reading_more", test_reading_more);
