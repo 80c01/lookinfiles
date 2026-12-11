@@ -11,7 +11,7 @@ use crate::canvas::canvas_doc::{canvas_doc_free, canvas_doc_parse, canvas_doc_to
 use crate::canvas::canvas_media::{canvas_media_clipboard_has_picture, canvas_media_clipboard_has_text,
                                   canvas_media_save_texture};
 use crate::canvas::canvas_page_private::*;
-use crate::capi::canvas_page::{canvas_page_add_copies, canvas_page_new_picture, canvas_page_new_text_box,
+use crate::canvas::canvas_page::{canvas_page_add_copies, canvas_page_new_picture, canvas_page_new_text_box,
                                canvas_page_remove_selected, canvas_page_selected_doc};
 use crate::glib::Gboolean;
 use gtk4::ffi as gtk;

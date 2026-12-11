@@ -9,7 +9,7 @@
 use crate::canvas::canvas_geometry::{canvas_handle_angle, canvas_rotate_point};
 use crate::canvas::canvas_item::{canvas_item_of, canvas_item_place, canvas_item_rotatable};
 use crate::canvas::canvas_page_private::*;
-use crate::capi::canvas_page::canvas_page_current_item;
+use crate::canvas::canvas_page::canvas_page_current_item;
 use crate::gettext::tr;
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;

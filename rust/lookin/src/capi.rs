@@ -732,61 +732,6 @@ pub mod markdown {
     }
 }
 
-/// src/canvas/canvas_page_private.h (C: canvas_page.c)
-pub mod canvas_page {
-    use crate::canvas::canvas_doc::CanvasDoc;
-    use crate::canvas::canvas_page_private::{CanvasItem, CanvasPage, CanvasTool};
-    use crate::glib::{GPtrArray, Gboolean};
-    use gtk4::ffi::GtkWidget;
-    use std::ffi::{c_char, c_int, c_uint};
-
-    // (the page holds a CanvasHistory, a Rust struct, by pointer)
-    #[allow(improper_ctypes)]
-    extern "C" {
-        pub fn canvas_page_current_item(p: *mut CanvasPage) -> *mut CanvasItem;
-        pub fn canvas_page_selected_doc(p: *mut CanvasPage) -> *mut CanvasDoc;
-        pub fn canvas_page_add_copies(p: *mut CanvasPage, doc: *mut CanvasDoc, dx: c_int, dy: c_int,
-                                      from_dir: *const c_char)
-                                      -> c_uint;
-        pub fn canvas_page_remove_selected(p: *mut CanvasPage);
-        pub fn canvas_page_new_text_box(p: *mut CanvasPage, x: c_int, y: c_int, text: *const c_char)
-                                        -> *mut CanvasItem;
-        pub fn canvas_page_new_picture(p: *mut CanvasPage, src: *const c_char, x: c_int, y: c_int, width: c_int,
-                                       height: c_int)
-                                       -> *mut CanvasItem;
-        pub fn canvas_page_deselect(p: *mut CanvasPage);
-        pub fn canvas_page_selected(p: *mut CanvasPage) -> *mut GPtrArray;
-        pub fn canvas_page_is_selected(p: *mut CanvasPage, it: *mut CanvasItem) -> Gboolean;
-        pub fn canvas_page_selected_movable(p: *mut CanvasPage) -> *mut GPtrArray;
-        pub fn canvas_page_select_alone(p: *mut CanvasPage, it: *mut CanvasItem);
-        pub fn canvas_page_select_toggle(p: *mut CanvasPage, it: *mut CanvasItem);
-        pub fn canvas_page_select_box(p: *mut CanvasPage, x: c_int, y: c_int, w: c_int, h: c_int, extend: Gboolean);
-        pub fn canvas_page_item_box(it: *mut CanvasItem, x: *mut c_int, y: *mut c_int, w: *mut c_int, h: *mut c_int);
-        pub fn canvas_page_state(p: *mut CanvasPage) -> *mut c_char;
-        pub fn canvas_page_update_extent(p: *mut CanvasPage);
-        pub fn canvas_page_schedule_save(p: *mut CanvasPage);
-        pub fn canvas_page_remove_item(it: *mut CanvasItem);
-        pub fn canvas_page_new_shape(p: *mut CanvasPage, x: c_int, y: c_int, w: c_int, h: c_int, shape: c_int)
-                                     -> *mut CanvasItem;
-        pub fn canvas_page_new_table(p: *mut CanvasPage, x: c_int, y: c_int, rows: c_int, cols: c_int)
-                                     -> *mut CanvasItem;
-        pub fn canvas_page_open_crop(p: *mut CanvasPage, it: *mut CanvasItem);
-        pub fn canvas_page_set_tool(p: *mut CanvasPage, tool: CanvasTool);
-        pub fn canvas_page_focused_widget(p: *mut CanvasPage) -> *mut GtkWidget;
-        pub fn canvas_page_focused_item(p: *mut CanvasPage) -> *mut CanvasItem;
-        pub fn canvas_page_focus_next(p: *mut CanvasPage, from: *mut CanvasItem, step: c_int);
-        pub fn canvas_page_toggle_lock(p: *mut CanvasPage);
-        pub fn canvas_page_group_selected(p: *mut CanvasPage);
-        pub fn canvas_page_ungroup_selected(p: *mut CanvasPage);
-        pub fn canvas_page_select_all(p: *mut CanvasPage);
-        pub fn canvas_page_undo(p: *mut CanvasPage, redo: Gboolean);
-        pub fn canvas_page_move_selected(p: *mut CanvasPage, dx: c_int, dy: c_int);
-        pub fn canvas_page_reorder_selected(p: *mut CanvasPage, place: c_int);
-        pub fn canvas_page_new_position(p: *mut CanvasPage, at_pointer: Gboolean, x: *mut c_int, y: *mut c_int);
-        pub fn canvas_page_update_format(p: *mut CanvasPage);
-    }
-}
-
 /// src/preview/diff_tab.h (C)
 pub mod diff_tab {
     use crate::core::app_types::AppData;

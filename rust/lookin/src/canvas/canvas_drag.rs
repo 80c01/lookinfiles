@@ -21,7 +21,7 @@ use crate::canvas::canvas_media::canvas_media_drop_files;
 use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_rotate::{canvas_rotate_drag, canvas_rotate_handle_at};
 use crate::canvas::canvas_toolbar::{canvas_tool_draws, canvas_tool_shape};
-use crate::capi::canvas_page::*;
+use crate::canvas::canvas_page::*;
 use crate::glib::{GArray, Gboolean};
 use crate::gtk_glue::adopt;
 use gtk4::ffi as gtk;

@@ -12,7 +12,7 @@ use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_text::canvas_text_key;
 use crate::canvas::canvas_toolbar::canvas_tool_for_key;
 use crate::canvas::canvas_viewport::{canvas_viewport_set_pan_key, canvas_viewport_zoom_step};
-use crate::capi::canvas_page::*;
+use crate::canvas::canvas_page::*;
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;
 use gtk4::ffi as gtk;
