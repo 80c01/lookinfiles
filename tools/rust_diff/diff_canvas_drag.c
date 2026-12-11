@@ -16,11 +16,12 @@
  * on a point then a drag from the stroke, a click on a segment middle, a
  * drag from one, double clicks on both; an end dropped on a block; a band,
  * flat or over the page top or its left edge (out of the window), cancelled
- * or not; a block focused but out of the selection moved; a block of a
- * group holding a locked one moved; a shape or stroke drawn held past the
- * save delay; the eraser on the block the furthest right, on a locked one;
- * a click and a drag on the turn handle of a turned shape; a drag from the
- * label typed in of a shape; a locked table pressed in, a locked text
+ * or not; a block focused but out of the selection moved; a click on a
+ * block selected with another one; a block of a group holding a locked
+ * one moved; a shape or stroke drawn held past the save delay; the eraser
+ * on the block the furthest right, on a locked one; a click and a drag on
+ * the turn handle of a turned shape; a drag from the label typed in of a
+ * shape, a double click in it; a locked table pressed in, a locked text
  * pressed on its border or dragged in, a locked picture or shape clicked
  * twice). The others random: a tool picked (Select
  * mostly, the shapes, pencil, text, table, eraser), a few blocks selected,
@@ -475,13 +476,15 @@ enum {
     T_BAND,        /* a band, Shift held or not, over the page top */
     T_BAND_FLAT,   /* a band no higher than a line */
     T_UNSELECTED,  /* a block focused, out of the selection, moved */
+    T_SEL_CLICK,   /* a click on a block selected with another one */
     T_GROUP_LOCK,  /* a block of a group holding a locked block moved */
     T_DRAW_HOLD,   /* a shape or a stroke drawn, held past the save delay */
     T_ERASE_FAR,   /* the eraser on the block the furthest right */
     T_ERASE_LOCK,  /* the eraser on a locked block */
     T_TURN_CLICK,  /* a click on the turn handle of a turned shape */
     T_TURN_DRAG,   /* a drag of it, Shift held or not */
-    T_LABEL,       /* a drag from the label typed in of a shape */
+    T_LABEL,       /* a drag from the label typed in of a shape, or a
+                    * double click in it */
     T_LOCKED,      /* a locked table pressed in, a locked text on its
                     * border, a locked text dragged in, a locked image
                     * (or shape) clicked twice */
@@ -699,6 +702,11 @@ static gboolean tour_step(PageSide* w, GString* s, gint kind, guint round) {
             wait_frames(w->win, 2);
             if (it->label == NULL || !centre_of(w, it->label, &x, &y)) return FALSE;
             g_string_append_printf(s, " label of %d", page_side_index(w, it));
+            /* Or a double click in it (the label keeps the press) */
+            if (gtk_side_pick(2) == 1) {
+                double_click_at(w, s, x, y);
+                return TRUE;
+            }
             const gdouble mv[] = {20, 15, 5, 5};
             drag_through(w, s, x, y, FALSE, mv, 2, 0, FALSE);
             return TRUE;
@@ -753,6 +761,38 @@ static gboolean tour_step(PageSide* w, GString* s, gint kind, guint round) {
         g_string_append_printf(s, " %d (with %d selected)", page_side_index(w, it), page_side_index(w, other));
         const gdouble mv[] = {30, 20, 5, 5};
         drag_through(w, s, it->x + it->w / 2.0, it->y + it->h / 2.0, FALSE, mv, 2, 0, FALSE);
+        return TRUE;
+    }
+    if (kind == T_SEL_CLICK) {
+        /* A block selected with another one: a click on it (no move: on
+         * the middle of a picture or shape, else on its grip) leaves it
+         * alone in the selection */
+        CanvasItem* items[64];
+        gint n = page_side_items(w, items, 64);
+        gint from = n > 0 ? gtk_side_pick(n) : 0;
+        CanvasItem* it = NULL;
+        gdouble x = 0, y = 0;
+        for (gint k = 0; k < n && it == NULL; k++) {
+            CanvasItem* c = items[(from + k) % n];
+            if (c->points != NULL || c->locked) continue;
+            gboolean body = c->kind == CANVAS_BLOCK_IMAGE || c->kind == CANVAS_BLOCK_SHAPE;
+            if (body && lands_on(w, c, c->x + c->w / 2.0, c->y + c->h / 2.0, FALSE)) {
+                it = c;
+                x = c->x + c->w / 2.0;
+                y = c->y + c->h / 2.0;
+            } else if (lands_on(w, c, c->x + c->w / 2.0, c->y + 3, FALSE)) {
+                it = c;
+                x = c->x + c->w / 2.0;
+                y = c->y + 3;
+            }
+        }
+        CanvasItem* other = it != NULL ? find_block(w, it, TRUE) : NULL;
+        if (other == NULL) return FALSE;
+        select_only(p, it);
+        canvas_page_select_toggle(p, other);
+        wait_frames(w->win, 2);
+        g_string_append_printf(s, " %d (with %d selected)", page_side_index(w, it), page_side_index(w, other));
+        click_at(w, s, x, y);
         return TRUE;
     }
     if (kind == T_GROUP_LOCK) {
