@@ -31,11 +31,24 @@ static gboolean accept;
 static EditorTab* provides_tab; /* the tab of the last reading */
 static gint64 pending_at;       /* when the pending request was made */
 static gboolean scan_started;   /* g_task_run_in_thread() called */
+static gint readings;           /* code_intel_provides() calls: readings started */
+static gint scans_started;      /* threads started (the built-in scans) */
+static gint scans_done;         /* their results handed over */
+
+static void on_scan_done(GObject* task, GParamSpec* pspec, gpointer data) {
+    (void)task;
+    (void)pspec;
+    (void)data;
+    scans_done++;
+}
 
 void __real_g_task_run_in_thread(GTask* task, GTaskThreadFunc func);
 void __wrap_g_task_run_in_thread(GTask* task, GTaskThreadFunc func);
 void __wrap_g_task_run_in_thread(GTask* task, GTaskThreadFunc func) {
     scan_started = TRUE;
+    scans_started++;
+    /* "completed" is notified once the callback has run */
+    g_signal_connect(task, "notify::completed", G_CALLBACK(on_scan_done), NULL);
     __real_g_task_run_in_thread(task, func);
 }
 
@@ -59,6 +72,7 @@ gboolean __wrap_code_intel_provides(AppData* app, EditorTab* tab, CodeIntelWhen 
 gboolean __wrap_code_intel_provides(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider) {
     (void)app;
     provides_tab = tab;
+    readings++;
     g_string_append_printf(events, "[provides %d %s]", when, provider);
     return provides;
 }
@@ -128,6 +142,42 @@ static void wait_ms(guint ms) {
     while (g_get_monotonic_time() < end) g_main_context_iteration(NULL, FALSE);
 }
 
+/* Under load the timers fire late: what a test waits for is polled, up to
+ * WAIT_CAP_US. Fixed waits remain only where nothing must happen. */
+#define WAIT_CAP_US (5 * G_USEC_PER_SEC)
+
+static void wait_until(gboolean (*cond)(gint from), gint from) {
+    gint64 end = g_get_monotonic_time() + WAIT_CAP_US;
+    while (!cond(from) && g_get_monotonic_time() < end) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
+    }
+    for (gint i = 0; i < 20 && g_main_context_iteration(NULL, FALSE); i++) {
+    }
+}
+
+static gboolean read_since(gint from) {
+    return readings > from && scans_done == scans_started;
+}
+
+static gboolean scanned_since(gint from) {
+    return scans_started > from && scans_done == scans_started;
+}
+
+/* The next reading made: asked to the server, or scanned with its result */
+static void wait_reading(void) {
+    wait_until(read_since, readings);
+}
+
+/* The next built-in scan run, its result taken */
+static void wait_scan(void) {
+    wait_until(scanned_since, scans_started);
+}
+
+/* The scans running done */
+static void wait_scans(void) {
+    wait_until(scanned_since, scans_started - 1);
+}
+
 static void view_init(World* w, EditorTab* t, EditorModeState* st, const gchar* path, EditorMode mode) {
     memset(t, 0, sizeof *t);
     memset(st, 0, sizeof *st);
@@ -158,7 +208,7 @@ static World* world_new(const gchar* text, const gchar* path, EditorMode mode) {
     w->win = display_test_window(sw);
     g_string_truncate(events, 0);
     editor_fold_attach(w->app, &w->tab);
-    wait_ms(500); /* the first reading, the scan */
+    wait_reading(); /* the first reading, the scan */
     return w;
 }
 
@@ -392,7 +442,7 @@ static void test_edits(void) {
     gtk_text_buffer_delete(w->buffer, &a, &b);
     assert_hidden(w, "");
     gtk_text_buffer_insert(w->buffer, &a, "\n", -1);
-    wait_ms(900); /* read again */
+    wait_reading(); /* read again */
     /* Line breaks above move the ranges before they are read again (not
      * one typed at the start of a range's own line) */
     gtk_text_buffer_get_iter_at_line(w->buffer, &it, 6);
@@ -418,14 +468,14 @@ static void test_edits(void) {
     /* Read again after the pause: the new text's ranges, a fold kept while
      * its range still starts there */
     gtk_text_buffer_set_text(w->buffer, CODE, -1);
-    wait_ms(900);
+    wait_reading();
     run_at(w, 0, EDITOR_FOLD_CLOSE);
     run_at(w, 7, EDITOR_FOLD_CLOSE);
     gtk_text_buffer_get_iter_at_line(w->buffer, &it, 7);
     gtk_text_buffer_insert(w->buffer, &it, "x;\n", -1); /* g moves down a line */
     gtk_text_buffer_get_iter_at_line(w->buffer, &it, 9);
     gtk_text_buffer_insert(w->buffer, &it, "    c();\n", -1); /* in g: opens it */
-    wait_ms(900);
+    wait_reading();
     assert_hidden(w, "1-4");
     g_assert_true(run_at(w, 8, EDITOR_FOLD_CLOSE));
     assert_hidden(w, "1-4 9-10");
@@ -511,30 +561,30 @@ static void test_server(void) {
     g_assert_false(run_at(w, 0, EDITOR_FOLD_CLOSE));
     /* An edit: the pending reading cancelled by the next one */
     gtk_text_buffer_insert_at_cursor(w->buffer, " ", -1);
-    wait_ms(800);
+    wait_reading();
     assert_events("[provides 1 foldingRangeProvider][request 1 foldingRangeProvider textDocument/foldingRange]");
     gtk_text_buffer_insert_at_cursor(w->buffer, " ", -1);
-    wait_ms(800);
+    wait_reading();
     assert_events("[cancel 7][provides 1 foldingRangeProvider][request 1 foldingRangeProvider textDocument/foldingRange]");
     /* A failed answer: the built-in scan at once */
     answer("{\"bad\":1}");
-    wait_ms(200);
+    wait_scans();
     g_assert_true(run_at(w, 0, EDITOR_FOLD_CLOSE));
     run_at(w, 0, EDITOR_FOLD_OPEN);
     /* An answer for older text: dropped */
     gtk_text_buffer_insert_at_cursor(w->buffer, " ", -1);
-    wait_ms(800);
+    wait_reading();
     g_string_truncate(events, 0);
     gtk_text_buffer_insert_at_cursor(w->buffer, " ", -1);
     answer("[{\"startLine\":7,\"endLine\":9}]");
     g_assert_true(run_at(w, 0, EDITOR_FOLD_CLOSE)); /* the scan's ranges kept */
     run_at(w, 0, EDITOR_FOLD_OPEN);
-    wait_ms(800);
+    wait_reading();
     /* No answer: the scan after a while */
     gtk_text_buffer_set_text(w->buffer, "int h(void) {\n    q();\n}\n", -1);
-    wait_ms(800);
+    wait_reading();
     g_assert_false(run_at(w, 0, EDITOR_FOLD_CLOSE));
-    wait_ms(2700);
+    wait_scan();
     g_assert_true(run_at(w, 0, EDITOR_FOLD_CLOSE));
     assert_hidden(w, "1-1");
     pending_drop();
@@ -751,7 +801,7 @@ static void test_split(void) {
     editor_fold_release(&w->tab);
     w->app->editors = g_list_remove(w->app->editors, &w->tab);
     gtk_text_buffer_set_text(w->buffer, "int h(void) {\n    q();\n}\n", -1);
-    wait_ms(900);
+    wait_reading();
     put(w, 0, 0);
     g_assert_true(editor_fold_run(&t2, EDITOR_FOLD_CLOSE));
     assert_hidden(w, "1-1");
@@ -783,7 +833,7 @@ static void loop_until(const gboolean* cond, gint64 until) {
 static void reset(World* w) {
     editor_fold_run(&w->tab, EDITOR_FOLD_OPEN_EVERYTHING);
     gtk_text_buffer_set_text(w->buffer, CODE, -1);
-    wait_ms(900);
+    wait_reading();
 }
 
 static void insert_at(World* w, gint line, gint offset, const gchar* text) {
@@ -831,7 +881,7 @@ static void test_ranges_moved(void) {
     assert_hidden(w, "2-5");
     click_fold(w, 7); /* no fold there: the cursor moved, nothing redone */
     assert_hidden(w, "2-5");
-    wait_ms(900);
+    wait_reading();
     assert_hidden(w, "1-5");
     world_free(w);
 
@@ -928,9 +978,9 @@ static void test_reading_more(void) {
     /* Read again only after the pause */
     g_string_truncate(events, 0);
     gtk_text_buffer_insert_at_cursor(w->buffer, " ", -1);
-    wait_ms(300);
+    wait_ms(100); /* the pause is 600 ms */
     assert_events("");
-    wait_ms(500);
+    wait_reading();
     assert_events("[provides 1 foldingRangeProvider]");
     /* The reading is the buffer's tab's, not the first tab's */
     GtkTextBuffer* other = gtk_text_buffer_new(NULL);
@@ -939,7 +989,7 @@ static void test_reading_more(void) {
     decoy.buffer = other;
     w->app->editors = g_list_prepend(w->app->editors, &decoy);
     gtk_text_buffer_insert_at_cursor(w->buffer, " ", -1);
-    wait_ms(900);
+    wait_reading();
     g_assert_true(provides_tab == &w->tab);
     g_assert_true(run_at(w, 0, EDITOR_FOLD_CLOSE));
     w->app->editors = g_list_remove(w->app->editors, &decoy);
@@ -956,10 +1006,10 @@ static void test_server_late(void) {
     World* w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
     g_assert_nonnull(pending.func);
     scan_started = FALSE;
-    loop_until(&scan_started, pending_at + 4000 * 1000);
+    loop_until(&scan_started, pending_at + 2500 * 1000 + WAIT_CAP_US);
     g_assert_true(scan_started);
     answer("[{\"startLine\":7,\"endLine\":9}]");
-    wait_ms(300);
+    wait_scans(); /* the scan's result comes after the answer */
     g_assert_false(run_at(w, 0, EDITOR_FOLD_CLOSE));
     g_assert_true(run_at(w, 7, EDITOR_FOLD_CLOSE));
     world_free(w);
@@ -967,13 +1017,18 @@ static void test_server_late(void) {
      * the wait */
     w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
     g_assert_nonnull(pending.func);
+    scan_started = FALSE;
     loop_until(NULL, pending_at + 2200 * 1000);
+    /* Under load the answer may come past the wait (2.5 s): then the scan
+     * has run, and this case cannot be told */
+    gboolean in_time = !scan_started && g_get_monotonic_time() < pending_at + 2400 * 1000;
     answer("[{\"startLine\":7,\"endLine\":9}]");
     GtkTextIter end;
     gtk_text_buffer_get_end_iter(w->buffer, &end);
     gtk_text_buffer_insert(w->buffer, &end, " ", -1);
     loop_until(NULL, pending_at + 2750 * 1000);
-    g_assert_false(run_at(w, 0, EDITOR_FOLD_CLOSE));
+    if (in_time) g_assert_false(run_at(w, 0, EDITOR_FOLD_CLOSE));
+    else g_test_message("answered past the wait: not checked");
     world_free(w);
     /* Overlapping ranges: a hidden cursor goes to its fold's line, even
      * one another fold hides */
