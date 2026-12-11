@@ -91,6 +91,31 @@ static void spin(gint ms) {
     }
 }
 
+/* A child of this process still runs: the fake docker or the ssh stand-in */
+static gboolean has_children(void) {
+    gboolean any = FALSE;
+    GDir* dir = g_dir_open("/proc/self/task", 0, NULL);
+    const gchar* tid;
+    while (dir != NULL && !any && (tid = g_dir_read_name(dir)) != NULL) {
+        gchar* p = g_strdup_printf("/proc/self/task/%s/children", tid);
+        gchar* text = NULL;
+        if (g_file_get_contents(p, &text, NULL, NULL)) any = g_strstrip(text)[0] != '\0';
+        g_free(text);
+        g_free(p);
+    }
+    if (dir != NULL) g_dir_close(dir);
+    return any;
+}
+
+/* Spin ms, then until the commands started meanwhile are done (up to 10 s)
+ * and their answers read: no fixed wait is long enough on a loaded machine */
+static void settle(gint ms) {
+    spin(ms);
+    gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+    while (has_children() && g_get_monotonic_time() < end) spin(20);
+    spin(100);
+}
+
 static void setup(void) {
     if (app == NULL) {
         calls = g_string_new(NULL);
@@ -211,7 +236,7 @@ static void test_rows(void) {
     g_free(log);
     /* Expanded: both engines asked here and there; podman absent */
     g_free(rebuild(TRUE));
-    spin(600);
+    settle(600);
     log = take_log("local");
     g_assert_cmpstr(log, ==, "docker ps -a --format " CONTAINERS_FORMAT "\n");
     g_free(log);
@@ -235,7 +260,7 @@ static void test_rows(void) {
     text = rebuild(TRUE);
     g_assert_cmpstr(text, ==, ROWS);
     g_free(text);
-    spin(500);
+    settle(500);
     log = take_log("local");
     g_assert_true(g_str_has_prefix(log, "docker ps"));
     g_free(log);
@@ -250,7 +275,7 @@ static void test_rows(void) {
     put("remote", "docker.ps.status", "1");
     machine_containers_forget("rem_r");
     g_free(rebuild(TRUE));
-    spin(500);
+    settle(500);
     text = rebuild(TRUE);
     g_assert_true(strstr(text, " remote r +{ containers Docker +{ container_hint Docker does not answer:"
                                " Cannot connect to the Docker daemon } }") != NULL);
@@ -260,7 +285,7 @@ static void test_rows(void) {
     machine_containers_forget(NULL);
     g_free(rebuild(TRUE));
     g_string_truncate(calls, 0);
-    spin(500);
+    settle(500);
     g_assert_cmpstr(calls->str, ==, "[files][files]");
     text = rebuild(TRUE);
     g_assert_true(g_str_has_prefix(text, " local_machine host remote r"));
@@ -279,7 +304,7 @@ static void test_disconnected_meanwhile(void) {
     gchar* before = rebuild(FALSE); /* the rows of the last answers */
     g_assert_false(machine_containers_row_toggled(app, find_row("remote", "rem_r", 0), TRUE));
     rm->is_connected = FALSE;
-    spin(600);
+    settle(600);
     g_assert_cmpstr(calls->str, ==, "");
     rm->is_connected = TRUE;
     gchar* text = rebuild(FALSE);
@@ -290,7 +315,7 @@ static void test_disconnected_meanwhile(void) {
     g_assert_false(machine_containers_row_toggled(app, find_row(LOCAL_MACHINE_ROW, NULL, 0), TRUE));
     g_assert_false(machine_containers_row_toggled(app, find_row("remote", "rem_r", 0), TRUE));
     app->sidebar_view = SIDEBAR_VIEW_FILES; /* not shown: no redraw */
-    spin(600);
+    settle(600);
     g_assert_cmpstr(calls->str, ==, "");
     text = rebuild(TRUE);
     g_assert_cmpstr(text, ==, ROWS);
@@ -306,7 +331,7 @@ static void test_listed_once(void) {
     g_assert_false(machine_containers_row_toggled(app, local, TRUE));
     g_assert_false(machine_containers_row_toggled(app, local, TRUE));
     machine_containers_append(local, app, NULL, TRUE);
-    spin(600);
+    settle(600);
     gchar* log = take_log("local");
     g_assert_cmpstr(log, ==, "docker ps -a --format " CONTAINERS_FORMAT "\n");
     g_free(log);
@@ -319,7 +344,7 @@ static void test_hint_keys(void) {
     setup();
     put("local", "docker.ps", "");
     g_free(rebuild(TRUE));
-    spin(600);
+    settle(600);
     gchar* text = rebuild(TRUE);
     g_assert_true(g_str_has_prefix(text, " local_machine host +{ containers Docker [0] +{ container_hint No containers } }"));
     g_free(text);
@@ -342,7 +367,7 @@ static void test_expanded(void) {
     if (no_display()) return;
     setup();
     g_free(rebuild(TRUE));
-    spin(600);
+    settle(600);
     g_free(rebuild(TRUE));
     /* The local Docker row collapsed: kept, the remote one not */
     g_assert_true(machine_containers_row_toggled(app, find_row(CONTAINERS_ROW, "docker", 0), FALSE));
@@ -377,7 +402,7 @@ static void test_selection_and_keys(void) {
     if (no_display()) return;
     setup();
     g_free(rebuild(TRUE));
-    spin(600);
+    settle(600);
     g_free(rebuild(TRUE));
     g_string_truncate(calls, 0);
     g_free(take_log("local"));
@@ -415,7 +440,7 @@ static void test_selection_and_keys(void) {
     g_string_truncate(calls, 0);
     machine_containers_toggle_selected(app);
     g_assert_cmpstr(app_notice_get(app, NULL, NULL), ==, "Stopping web…");
-    spin(600);
+    settle(600);
     g_assert_cmpstr(app_notice_get(app, NULL, NULL), ==, "web stopped");
     gchar* log = take_log("local");
     g_assert_cmpstr(log, ==, "docker stop a1\ndocker ps -a --format " CONTAINERS_FORMAT "\n");
@@ -424,7 +449,7 @@ static void test_selection_and_keys(void) {
     g_free(rebuild(TRUE));
     g_assert_true(explorer_tree_select(tree, find_row("container", "a1", 0)));
     machine_containers_action_selected(app, CONTAINER_RESTART);
-    spin(600);
+    settle(600);
     g_assert_cmpstr(app_notice_get(app, NULL, NULL), ==, "web restarted");
     put("local", "docker.act", "Error response from daemon: No such container: a1\n");
     put("local", "docker.act.status", "1");
@@ -432,7 +457,7 @@ static void test_selection_and_keys(void) {
     g_assert_true(explorer_tree_select(tree, find_row("container", "a1", 0)));
     machine_containers_action_selected(app, CONTAINER_START);
     g_assert_cmpstr(app_notice_get(app, NULL, NULL), ==, "Starting web…");
-    spin(600);
+    settle(600);
     g_assert_cmpstr(app_notice_get(app, NULL, NULL), ==, "web: Error response from daemon: No such container: a1");
     /* A stopped container: no terminal; c starts it */
     g_free(rebuild(TRUE));
@@ -443,7 +468,7 @@ static void test_selection_and_keys(void) {
     g_assert_cmpstr(app_notice_get(app, NULL, NULL), ==, "db is stopped: start it first (c)");
     put("local", "docker.act.status", NULL);
     machine_containers_toggle_selected(app);
-    spin(600);
+    settle(600);
     g_assert_cmpstr(app_notice_get(app, NULL, NULL), ==, "db started");
     /* The remote container: its machine's name, a terminal through ssh */
     g_free(rebuild(TRUE));
@@ -462,7 +487,7 @@ static void test_selection_and_keys(void) {
                                    " -t " HOST " docker exec -it 'a1' sh -c 'command -v bash >/dev/null 2>&1 && exec bash || exec sh']"));
     /* Its action runs there */
     machine_containers_action_selected(app, CONTAINER_STOP);
-    spin(800);
+    settle(800);
     log = take_log("remote");
     g_assert_true(g_str_has_prefix(log, "docker stop a1\n"));
     g_free(log);
