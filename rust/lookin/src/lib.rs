@@ -384,6 +384,8 @@ pub mod explorer {
     pub mod archive_tree;
     pub mod explorer_tree;
     pub mod file_actions;
+    pub mod file_list;
+    pub mod file_list_nav;
     pub mod file_moves;
     pub mod folder_suggest;
     pub mod fs_watch;

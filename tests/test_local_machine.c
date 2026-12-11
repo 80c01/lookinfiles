@@ -7,12 +7,14 @@
  * home), a disk (open, mount then open, unmount leaving the disk first,
  * eject and its notice, the errors as notices but a handled one, a disk
  * that cannot be unmounted), the terminals, and the view redrawn once
- * after a burst of monitor signals. reload_directory() and terminal_open()
- * are replaced (-Wl,--wrap): their calls are recorded. Needs a display:
- * skipped without one. */
+ * after a burst of monitor signals. The explorer's reload_directory() is
+ * real (HOME is a folder of the test): its search_clear_explorer() and
+ * terminal_open() are replaced (-Wl,--wrap), their calls recorded with the
+ * folder shown. Needs a display: skipped without one. */
 #include "explorer/local_machine.h"
 #include "core/app_events.h"
 #include "explorer/explorer_tree.h"
+#include "explorer/file_list.h"
 #include "explorer/remote_store.h"
 #include "fake_volumes.h"
 #include "display_test.h"
@@ -26,11 +28,33 @@ static const gchar* rel(const gchar* path) {
     return path != NULL && g_str_has_prefix(path, home) ? path + strlen(home) : path;
 }
 
-void __wrap_reload_directory(AppData* app, const gchar* dir);
-void __wrap_reload_directory(AppData* app, const gchar* dir) {
-    g_string_append_printf(calls, "[reload %s]", rel(dir));
-    g_free(app->base_dir);
-    app->base_dir = g_strdup(dir);
+/* reload_directory() clears the search first: the folder it shows then */
+void __wrap_search_clear_explorer(AppData* app);
+void __wrap_search_clear_explorer(AppData* app) {
+    g_string_append_printf(calls, "[reload %s]", rel(app->base_dir));
+}
+
+/* The rest of the right pane, not there */
+void __wrap_audio_preview_stop(AppData* app);
+void __wrap_audio_preview_stop(AppData* app) {
+    (void)app;
+}
+
+void __wrap_video_preview_stop(AppData* app);
+void __wrap_video_preview_stop(AppData* app) {
+    (void)app;
+}
+
+void __wrap_search_forget_viewer_match(AppData* app);
+void __wrap_search_forget_viewer_match(AppData* app) {
+    (void)app;
+}
+
+void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name);
+void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name) {
+    (void)app;
+    (void)path;
+    (void)name;
 }
 
 void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd);
@@ -85,6 +109,9 @@ static void setup(void) {
         gtk_window_set_child(GTK_WINDOW(win), scroll);
         gtk_window_present(GTK_WINDOW(win));
         app->tree = tree;
+        app->text_view = g_object_ref_sink(gtk_text_view_new());
+        app->buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->text_view));
+        app->expanded_paths = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     }
     fake_disk_clear();
     explorer_row_remove_children(explorer_tree_get_root(tree));
@@ -256,16 +283,17 @@ static void test_open(void) {
     app->workspaces[0].remote_id = g_strdup("rem_1");
     app->sidebar_view = SIDEBAR_VIEW_REMOTE;
     local_machine_open(app);
-    g_assert_cmpstr(calls->str, ==, "[reload ][chrome]");
+    cancel_listing_scans(app);
+    g_assert_cmpstr(calls->str, ==, "[reload ][chrome][chrome]"); /* the reload's, then the view's */
     g_assert_null(app->current_remote_id);
     g_assert_null(app->workspaces[0].remote_id);
     g_assert_cmpint(app->sidebar_view, ==, SIDEBAR_VIEW_FILES);
     /* A local folder shown: kept */
     g_string_truncate(calls, 0);
     g_free(app->base_dir);
-    app->base_dir = g_strdup("/tmp");
+    app->base_dir = g_build_filename(g_get_home_dir(), "work", NULL);
     local_machine_open_terminal(app);
-    g_assert_cmpstr(calls->str, ==, "[chrome][terminal 0 /tmp]");
+    g_assert_cmpstr(calls->str, ==, "[chrome][terminal 0 /work]");
     g_string_truncate(calls, 0);
     local_machine_open_dir(app, NULL);
     local_machine_open(NULL);
@@ -283,7 +311,8 @@ static void test_open(void) {
     local_machine_activate_selected(app);
     local_machine_terminal_selected(app);
     local_machine_toggle_selected(app); /* not a disk: as Enter */
-    g_assert_cmpstr(calls->str, ==, "[reload /tmp][chrome][chrome][terminal 0 /tmp][reload /tmp][chrome]");
+    cancel_listing_scans(app);
+    g_assert_cmpstr(calls->str, ==, "[reload /work][chrome][chrome][chrome][terminal 0 /work][reload /work][chrome][chrome]");
     /* Enter on Disks expands or collapses it */
     ExplorerRow* disks = find(LOCAL_DISKS_ROW, NULL);
     g_assert_true(explorer_tree_is_expanded(tree, disks));
@@ -305,16 +334,18 @@ static void test_disks(void) {
     /* A mounted disk opens; its terminal opens in it */
     select_row_of(LOCAL_DISK_ROW, "Data");
     local_machine_activate_selected(app);
+    cancel_listing_scans(app);
     local_machine_terminal_selected(app);
-    g_assert_cmpstr(calls->str, ==, "[reload /media/data][chrome][chrome][terminal 0 /media/data]");
+    g_assert_cmpstr(calls->str, ==, "[reload /media/data][chrome][chrome][chrome][terminal 0 /media/data]");
     /* Unmounted: the explorer leaves it first */
     g_string_truncate(calls, 0);
     g_free(app->base_dir);
     app->base_dir = g_build_filename(data, "sub", NULL);
     app->sidebar_view = SIDEBAR_VIEW_REMOTE; /* the Machines view: redrawn once it is gone */
     local_machine_toggle_selected(app);
+    cancel_listing_scans(app);
     spin(300);
-    g_assert_cmpstr(calls->str, ==, "[reload ][files]");
+    g_assert_cmpstr(calls->str, ==, "[reload ][chrome][files]");
     g_assert_cmpstr(fake_disk_log->str, ==, "[unmount Data op 1]");
     g_assert_null(app_notice_get(app, NULL, NULL));
     /* A volume mounts, then opens; no terminal while not mounted */
@@ -326,8 +357,9 @@ static void test_disks(void) {
     g_assert_cmpstr(calls->str, ==, "");
     local_machine_activate_selected(app);
     spin(300);
+    cancel_listing_scans(app);
     g_assert_cmpstr(fake_disk_log->str, ==, "[mount KEY op 1]");
-    g_assert_cmpstr(calls->str, ==, "[reload /media/key][chrome]"); /* the files view then: no redraw */
+    g_assert_cmpstr(calls->str, ==, "[reload /media/key][chrome][chrome][chrome]"); /* the files view then: no redraw; the folder read */
     /* The eject: the notice */
     g_free(rebuild());
     g_string_truncate(calls, 0);
@@ -407,6 +439,15 @@ static void test_monitor(void) {
 
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
+    /* The folders opened: in a home of the test */
+    gchar* home = g_dir_make_tmp("local-machine-XXXXXX", NULL);
+    g_setenv("HOME", home, TRUE);
+    static const gchar* const DIRS[] = {"work", "media/data", "media/key"};
+    for (guint i = 0; i < G_N_ELEMENTS(DIRS); i++) {
+        gchar* d = g_build_filename(home, DIRS[i], NULL);
+        g_mkdir_with_parents(d, 0700);
+        g_free(d);
+    }
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/local_machine/rows", test_rows);
     g_test_add_func("/local_machine/expanded", test_expanded);
@@ -415,5 +456,9 @@ int main(int argc, char** argv) {
     g_test_add_func("/local_machine/disks", test_disks);
     g_test_add_func("/local_machine/mount_errors", test_mount_errors);
     g_test_add_func("/local_machine/monitor", test_monitor);
-    return g_test_run();
+    int status = g_test_run();
+    const gchar* rm_argv[] = {"rm", "-rf", home, NULL};
+    g_spawn_sync(NULL, (gchar**)rm_argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL, NULL, NULL);
+    g_free(home);
+    return status;
 }

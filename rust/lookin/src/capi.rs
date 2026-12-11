@@ -344,6 +344,7 @@ pub mod preview_state {
         pub fn preview_state_set_zoom(app: *mut AppData, zoom: f64);
         pub fn preview_state_slides(app: *const AppData) -> Gboolean;
         pub fn preview_state_name(app: *const AppData) -> *const std::ffi::c_char;
+        pub fn preview_state_set_file(app: *mut AppData, path: *const std::ffi::c_char, name: *const std::ffi::c_char);
     }
 }
 
@@ -458,6 +459,37 @@ pub mod bookmarks {
         pub fn bookmarks_loaded(app: *const AppData) -> Gboolean;
         pub fn bookmarks_folder_names(app: *mut AppData, out_default: *mut c_uint) -> *mut *mut c_char;
         pub fn bookmarks_add_fixed_at(app: *mut AppData, name: *const c_char, target: *const c_char, folder_idx: c_uint);
+        pub fn bookmarks_append_rows(root: *mut crate::explorer::explorer_row::ExplorerRow, app: *mut AppData);
+        pub fn bookmarks_reexpand(app: *mut AppData);
+        pub fn bookmarks_refresh(app: *mut AppData);
+        pub fn bookmarks_handle_row_toggled(app: *mut AppData, row: *mut crate::explorer::explorer_row::ExplorerRow,
+                                            expanded: Gboolean) -> Gboolean;
+        pub fn bookmarks_activate_selected(app: *mut AppData);
+    }
+}
+
+/// src/explorer/remote.h (C)
+pub mod remote {
+    use crate::core::app_types::AppData;
+    use crate::explorer::explorer_row::ExplorerRow;
+    use crate::glib::Gboolean;
+
+    extern "C" {
+        pub fn remote_refresh(app: *mut AppData);
+        pub fn remote_handle_row_toggled(app: *mut AppData, row: *mut ExplorerRow, expanded: Gboolean) -> Gboolean;
+        pub fn remote_activate_selected(app: *mut AppData);
+    }
+}
+
+/// src/media/audio.h, src/media/video.h, src/media/video_tab.h (C)
+pub mod media {
+    use crate::core::app_types::AppData;
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn audio_preview_stop(app: *mut AppData);
+        pub fn video_preview_stop(app: *mut AppData);
+        pub fn video_tab_open(app: *mut AppData, name: *const c_char, path: *const c_char);
     }
 }
 
@@ -476,28 +508,6 @@ pub mod media_player {
         pub fn media_player_set_track(stream: *mut GtkMediaStream, kind: c_int, index: c_int);
         pub fn media_player_connect_tracks_changed(stream: *mut GtkMediaStream, callback: Option<unsafe extern "C" fn()>,
                                                    object: *mut c_void);
-    }
-}
-
-/// src/explorer/file_list.h (C)
-pub mod file_list {
-    use crate::core::app_types::AppData;
-    use std::ffi::c_char;
-
-    extern "C" {
-        pub fn reveal_path_in_tree(app: *mut AppData, path: *const c_char);
-        pub fn reload_directory(app: *mut AppData, new_dir: *const c_char);
-    }
-}
-
-/// What disk_usage_tab calls in C: src/git/git_tab.h,
-/// src/explorer/file_list.h
-pub mod disk_usage_tab {
-    use crate::core::app_types::AppData;
-    use std::ffi::c_char;
-
-    extern "C" {
-        pub fn reveal_path_in_tree(app: *mut AppData, path: *const c_char);
     }
 }
 
@@ -579,6 +589,7 @@ pub mod search {
 
     extern "C" {
         pub fn search_forget_viewer_match(app: *mut AppData);
+        pub fn search_clear_explorer(app: *mut AppData);
     }
 }
 

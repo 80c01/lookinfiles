@@ -4,7 +4,7 @@
 //! unmounting and ejecting a disk, a terminal on it. The view is redrawn
 //! (APP_EVENT_FILES_CHANGED) when a disk comes or goes.
 
-use crate::capi::file_list::reload_directory;
+use crate::explorer::file_list_nav::reload_directory;
 use crate::capi::terminal::terminal_open;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;

@@ -8,8 +8,10 @@
  * opened in the explorer or a terminal, the workspace made the machine's,
  * no private folder). The machines' folders are mounted with vfs_mount():
  * this test is the ssh they run (it answers with the output written for
- * the host). reload_directory() and terminal_open() are replaced
- * (-Wl,--wrap): their calls are recorded; the disk's own mount
+ * the host) and serves SFTP (sftp_test_server.h). The explorer's
+ * reload_directory() is real: its search_clear_explorer() and
+ * terminal_open() are replaced (-Wl,--wrap), their calls recorded with the
+ * folder shown; the disk's own mount
  * (remote_session_files_open()) is seen by vfs_is_remote(). Needs a
  * display: skipped without one. */
 #include "explorer/machine_disks.h"
@@ -18,7 +20,9 @@
 #include "core/ssh_session.h"
 #include "core/vfs.h"
 #include "explorer/explorer_tree.h"
+#include "explorer/file_list.h"
 #include "display_test.h"
+#include "sftp_test_server.h"
 
 #include <glib/gstdio.h>
 #include <stdio.h>
@@ -30,11 +34,33 @@
 static GString* calls;
 static gchar* fake_dir;
 
-void __wrap_reload_directory(AppData* app, const gchar* dir);
-void __wrap_reload_directory(AppData* app, const gchar* dir) {
-    g_string_append_printf(calls, "[reload %s]", dir);
-    g_free(app->base_dir);
-    app->base_dir = g_strdup(dir);
+/* reload_directory() clears the search first: the folder it shows then */
+void __wrap_search_clear_explorer(AppData* app);
+void __wrap_search_clear_explorer(AppData* app) {
+    g_string_append_printf(calls, "[reload %s]", app->base_dir);
+}
+
+/* The rest of the right pane, not there */
+void __wrap_audio_preview_stop(AppData* app);
+void __wrap_audio_preview_stop(AppData* app) {
+    (void)app;
+}
+
+void __wrap_video_preview_stop(AppData* app);
+void __wrap_video_preview_stop(AppData* app) {
+    (void)app;
+}
+
+void __wrap_search_forget_viewer_match(AppData* app);
+void __wrap_search_forget_viewer_match(AppData* app) {
+    (void)app;
+}
+
+void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name);
+void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name) {
+    (void)app;
+    (void)path;
+    (void)name;
 }
 
 void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd);
@@ -53,10 +79,27 @@ static void on_files(AppData* app) {
     g_string_append(calls, "[files]");
 }
 
-static const gchar FINDMNT[] =
-    "TARGET=\"/\" SOURCE=\"/dev/sda2\" FSTYPE=\"ext4\" SIZE=\"500000000000\" AVAIL=\"120000000000\"\n"
-    "TARGET=\"/home/u/data\" SOURCE=\"/dev/sdb1\" FSTYPE=\"xfs\" SIZE=\"0\" AVAIL=\"0\"\n"
-    "TARGET=\"/proc\" SOURCE=\"proc\" FSTYPE=\"proc\" SIZE=\"\" AVAIL=\"\"\n";
+static gchar* remote_root; /* the machines' folder: a folder of the test (SFTP serves it) */
+
+/* remote_root then rest */
+static gchar* U(const gchar* rest) {
+    static gchar* last;
+    g_free(last);
+    last = g_strconcat(remote_root, rest, NULL);
+    return last;
+}
+
+/* findmnt's answer: the root disk, a disk in the machine's folder, /proc */
+static gchar* findmnt(void) {
+    static gchar* text;
+    if (text == NULL) {
+        text = g_strdup_printf("TARGET=\"/\" SOURCE=\"/dev/sda2\" FSTYPE=\"ext4\" SIZE=\"500000000000\" AVAIL=\"120000000000\"\n"
+                               "TARGET=\"%s/data\" SOURCE=\"/dev/sdb1\" FSTYPE=\"xfs\" SIZE=\"0\" AVAIL=\"0\"\n"
+                               "TARGET=\"/proc\" SOURCE=\"proc\" FSTYPE=\"proc\" SIZE=\"\" AVAIL=\"\"\n",
+                               remote_root);
+    }
+    return text;
+}
 
 static void answer(const gchar* host, const gchar* text) {
     gchar* p = g_strdup_printf("%s/%s.out", fake_dir, host);
@@ -92,7 +135,7 @@ static RemoteMachine* add_machine(const gchar* id, const gchar* host, const gcha
     rm->id = g_strdup(id);
     rm->name = g_strdup(id);
     rm->host = g_strdup(host);
-    rm->remote_path = g_strdup("/home/u");
+    rm->remote_path = g_strdup(remote_root);
     rm->mount_point = g_strdup(mount);
     rm->is_connected = connected;
     remote_machine_add(app, rm);
@@ -122,9 +165,12 @@ static void setup(void) {
         gtk_window_set_child(GTK_WINDOW(win), scroll);
         gtk_window_present(GTK_WINDOW(win));
         app->tree = tree;
+        app->text_view = g_object_ref_sink(gtk_text_view_new());
+        app->buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->text_view));
+        app->expanded_paths = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     }
-    answer(PREFIX "a", FINDMNT);
-    answer(PREFIX "b", FINDMNT);
+    answer(PREFIX "a", findmnt());
+    answer(PREFIX "b", findmnt());
     ma->is_connected = TRUE;
     mb->is_connected = TRUE;
     machine_disks_set_expanded(app, FALSE);
@@ -149,7 +195,11 @@ static void rows_text(GString* s, ExplorerRow* row) {
         if (c->badge != NULL && c->badge[0] != '\0') {
             gchar* plain = NULL;
             pango_parse_markup(c->badge, -1, 0, NULL, &plain, NULL, NULL);
-            g_string_append_printf(s, " [%s]", plain);
+            gchar** parts = g_strsplit(plain, remote_root, -1);
+            gchar* masked = g_strjoinv("<u>", parts);
+            g_string_append_printf(s, " [%s]", masked);
+            g_free(masked);
+            g_strfreev(parts);
             g_free(plain);
         }
         if (explorer_row_n_children(c) > 0) {
@@ -232,20 +282,20 @@ static void test_rows(void) {
     text = rebuild(TRUE);
     g_assert_cmpstr(text, ==,
                     " remote a +{ remote_disks Disks [2] +{ remote_disk File System [/, 120.0\302\240GB free]"
-                    " remote_disk data [/home/u/data] } }"
+                    " remote_disk data [<u>/data] } }"
                     " remote off -{ remote_hint Not connected — Enter to connect }"
                     " remote_folder F +{ remote b -{ remote_disks Disks -{ remote_hint Loading… } } }");
     g_free(text);
     /* Their glyphs: of their kind */
     for (gint i = 0; i < 2; i++) {
-        const gchar* target = i == 0 ? "/" : "/home/u/data";
+        const gchar* target = i == 0 ? "/" : U("/data");
         const RemoteDisk* d = machine_disks_find("rem_a", target);
         g_assert_nonnull(d);
         g_assert_cmpstr(find_disk("rem_a", target)->glyph, ==, disk_volume_glyph(d->kind));
     }
     /* Found by their whole folder only */
-    g_assert_null(machine_disks_find("rem_a", "/home/u"));
-    g_assert_null(machine_disks_find("rem_a", "/home/u/data/x"));
+    g_assert_null(machine_disks_find("rem_a", U("")));
+    g_assert_null(machine_disks_find("rem_a", U("/data/x")));
     g_assert_null(machine_disks_find("rem_a", NULL));
     g_assert_null(machine_disks_find(NULL, "/"));
     spin(200);
@@ -256,7 +306,7 @@ static void test_rows(void) {
     machine_disks_append(NULL, app, ma);
     machine_disks_append(explorer_tree_get_root(tree), app, NULL);
     /* find */
-    const RemoteDisk* d = machine_disks_find("rem_a", "/home/u/data");
+    const RemoteDisk* d = machine_disks_find("rem_a", U("/data"));
     g_assert_nonnull(d);
     g_assert_cmpstr(d->source, ==, "/dev/sdb1");
     g_assert_null(machine_disks_find("rem_a", "/proc"));
@@ -289,7 +339,7 @@ static void test_rows(void) {
     g_assert_cmpstr(log, ==, "");
     g_free(log);
     machine_disks_forget(NULL);
-    answer(PREFIX "a", FINDMNT);
+    answer(PREFIX "a", findmnt());
     g_free(rebuild(TRUE));
     spin(400);
     log = take_log();
@@ -428,11 +478,14 @@ static void test_selection_and_keys(void) {
     g_assert_false(explorer_tree_is_expanded(tree, disks));
     explorer_tree_set_expanded(tree, disks, TRUE);
     /* A disk inside the machine's folder: below its mount */
-    g_assert_true(explorer_tree_select(tree, find_disk("rem_a", "/home/u/data")));
+    g_assert_true(explorer_tree_select(tree, find_disk("rem_a", U("/data"))));
     g_assert_true(machine_disks_owns_selected(app));
     g_assert_cmpstr(machine_disks_selected_machine(app), ==, "rem_a");
     g_assert_true(machine_disks_activate_selected(app));
-    g_assert_cmpstr(calls->str, ==, "[reload /virtual/a/data][chrome]");
+    cancel_listing_scans(app);
+    g_assert_cmpstr(calls->str, ==, "[reload /virtual/a/data][chrome][chrome]");
+    g_assert_cmpstr(app->base_dir, ==, "/virtual/a/data");
+
     g_assert_cmpstr(app->current_remote_id, ==, "rem_a");
     g_assert_cmpstr(app->workspaces[0].remote_id, ==, "rem_a");
     g_assert_cmpint(app->sidebar_view, ==, SIDEBAR_VIEW_FILES);
@@ -492,6 +545,11 @@ static int fake_ssh(int argc, char** argv) {
         fclose(f);
     }
     g_free(p);
+    if (argc >= 4 && strcmp(argv[argc - 1], "sftp") == 0 && strcmp(argv[argc - 3], "-s") == 0) {
+        Server s = {.fd = 0, .out_fd = 1};
+        server_main(&s);
+        return 0;
+    }
     gchar* out = g_strdup_printf("%s/%s.out", dir, host);
     gchar* text = NULL;
     if (g_file_get_contents(out, &text, NULL, NULL)) fputs(text, stdout);
@@ -512,6 +570,10 @@ int main(int argc, char** argv) {
     gchar* runtime = g_dir_make_tmp("machine-disks-XXXXXX", NULL);
     g_setenv("XDG_RUNTIME_DIR", runtime, TRUE); /* the sockets' and private folders */
     fake_dir = g_build_filename(runtime, "fake", NULL);
+    remote_root = g_build_filename(runtime, "u", NULL);
+    gchar* data = g_build_filename(remote_root, "data", NULL);
+    g_mkdir_with_parents(data, 0700); /* the disk's folder */
+    g_free(data);
     g_mkdir_with_parents(fake_dir, 0700);
     g_setenv("FAKE_DIR", fake_dir, TRUE);
     g_test_add_func("/machine_disks/rows", test_rows);

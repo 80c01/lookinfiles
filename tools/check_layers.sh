@@ -422,7 +422,8 @@ for f in $(grep -lE '#include "([a-z]+/)?ipynb_tab_private.h"' $SRC_CH); do
 done
 
 # Event subscribers are called through app_emit() (app_events.h), not directly,
-# outside their own module and main.c (where they are subscribed).
+# outside their own module and main.c (where they are subscribed). The Rust
+# file_list is in two files (file_list.rs, file_list_nav.rs).
 for pair in update_path_label:topbar update_status_bar:status_bar \
             workspace_save_current:workspace workspace_apply_positions:workspace \
             refresh_listing:file_list; do
@@ -431,6 +432,7 @@ for pair in update_path_label:topbar update_status_bar:status_bar \
     for f in $(grep -lE "\b$fn\(" $SRC_C $SRC_RS); do
         case "$(basename "$f")" in
             $owner.c|$owner.rs|main.c) ;;
+            file_list_nav.rs) [ "$owner" = file_list ] || { echo "layering: $f calls $fn() directly; use app_emit() (see app_events.h)"; status=1; } ;;
             *) echo "layering: $f calls $fn() directly; use app_emit() (see app_events.h)"; status=1 ;;
         esac
     done
