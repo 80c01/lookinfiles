@@ -126,8 +126,10 @@ static inline CanvasBlock* page_side_block(CanvasDoc* doc) {
     return b;
 }
 
-/* A note with n random blocks at dir */
+/* A note with n random blocks at dir (what a run before left there
+ * removed first: the media files are numbered after those found) */
 static inline void page_side_note(const gchar* dir, gint n) {
+    gtk_side_remove_tree(dir);
     g_mkdir_with_parents(dir, 0755);
     page_side_picture(dir, "media/0001.png", 10 + gtk_side_pick(60), 10 + gtk_side_pick(60));
     CanvasDoc* doc = canvas_doc_new();

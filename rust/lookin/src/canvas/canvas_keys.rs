@@ -5,13 +5,13 @@
 
 use crate::canvas::canvas_clip::{canvas_clip_copy, canvas_clip_duplicate, canvas_clip_paste,
                                  canvas_clip_paste_picture};
+use crate::canvas::canvas_drag::canvas_drag_remove_point;
 use crate::canvas::canvas_item::{canvas_item_edit, canvas_item_select};
 use crate::canvas::canvas_media::{canvas_media_clipboard_has_picture, canvas_media_clipboard_has_text};
 use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_text::canvas_text_key;
 use crate::canvas::canvas_toolbar::canvas_tool_for_key;
 use crate::canvas::canvas_viewport::{canvas_viewport_set_pan_key, canvas_viewport_zoom_step};
-use crate::capi::canvas_drag::canvas_drag_remove_point;
 use crate::capi::canvas_page::*;
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;

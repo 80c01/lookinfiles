@@ -502,19 +502,6 @@ pub mod task_run {
     }
 }
 
-/// src/canvas/canvas_drag.h (C)
-pub mod canvas_drag {
-    use crate::canvas::canvas_page_private::{CanvasItem, CanvasPage};
-    use crate::glib::Gboolean;
-    use std::ffi::c_uint;
-
-    // (the page holds a CanvasHistory, a Rust struct, by pointer)
-    #[allow(improper_ctypes)]
-    extern "C" {
-        pub fn canvas_drag_remove_point(p: *mut CanvasPage, it: *mut CanvasItem, index: c_uint) -> Gboolean;
-    }
-}
-
 /// src/canvas/canvas_view.h (C)
 pub mod canvas_view {
     use crate::core::app_types::AppData;
