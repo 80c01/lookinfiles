@@ -391,8 +391,20 @@ pub mod editor {
                                   label: *mut GtkWidget);
         pub fn editor_page_set_movable(page: *mut GtkWidget);
         pub fn editor_page_set_layout_key(page: *mut GtkWidget, key: *const c_char);
-        pub fn editor_page_show_context_menu(app: *mut AppData, child: *mut GtkWidget, target_widget: *mut GtkWidget,
-                                             on_close: Option<EditorPageCloseFunc>, data: *mut c_void);
+        pub fn editor_close_tab(app: *mut AppData, tab: *mut EditorTab);
+        pub fn editor_move_tab_direction(app: *mut AppData, tab: *mut EditorTab,
+                                         dir: crate::editor::editor_defs::EditorMoveDirection);
+        pub fn editor_split_tab(app: *mut AppData, tab: *mut EditorTab, dir: crate::editor::editor_defs::EditorMoveDirection);
+        pub fn editor_move_page_direction(app: *mut AppData, child: *mut GtkWidget,
+                                          dir: crate::editor::editor_defs::EditorMoveDirection) -> Gboolean;
+        pub fn editor_toggle_line_numbers(app: *mut AppData, tab: *mut EditorTab);
+        pub fn editor_tab_updates_preview(tab: *const EditorTab) -> Gboolean;
+        pub fn editor_preview_paused(app: *mut AppData, path: *const c_char) -> Gboolean;
+        pub fn editor_set_preview_paused(app: *mut AppData, tab: *mut EditorTab, paused: Gboolean);
+        pub fn editor_tab_notebook(app: *mut AppData, tab: *mut EditorTab) -> *mut gtk4::ffi::GtkNotebook;
+        pub fn editor_neighbor_notebook(app: *mut AppData, cur_nb: *mut gtk4::ffi::GtkNotebook,
+                                        dir: crate::editor::editor_defs::EditorMoveDirection) -> *mut GtkWidget;
+        pub fn editor_notebook_of_page(child: *mut GtkWidget) -> *mut gtk4::ffi::GtkNotebook;
         pub fn editor_open_text_file(app: *mut AppData, name: *const c_char, full: *const c_char);
         pub fn editor_page_set_file(page: *mut gtk4::ffi::GtkWidget, path: *const c_char);
         pub fn editor_open_contents(app: *mut AppData, name: *const c_char, full: *const c_char, contents: *mut c_char,
@@ -409,6 +421,17 @@ pub mod editor {
         pub fn editor_page_file(page: *mut GtkWidget) -> *const c_char;
         pub fn editor_move_page_to(app: *mut AppData, child: *mut GtkWidget, to: *mut gtk4::ffi::GtkNotebook,
                                    index: c_int);
+    }
+}
+
+/// src/editor/editor_modes.h (C)
+pub mod editor_modes {
+    use crate::core::app_types::EditorTab;
+    use crate::glib::Gboolean;
+
+    extern "C" {
+        pub fn editor_mode_toggle_wrap(tab: *mut EditorTab) -> Gboolean;
+        pub fn editor_mode_get_wrap(tab: *mut EditorTab) -> Gboolean;
     }
 }
 
@@ -768,14 +791,14 @@ pub mod diff_tab {
     use std::ffi::c_char;
 
     extern "C" {
-        #[allow(clippy::too_many_arguments)]
-        pub fn diff_tab_open_texts(app: *mut AppData, title: *const c_char, left_label: *const c_char,
-                                   left_path: *const c_char, left_text: *const c_char, right_label: *const c_char,
-                                   right_path: *const c_char, right_text: *const c_char, lang_hint: *const c_char);
         pub fn diff_tab_open_files(app: *mut AppData, left_path: *const c_char, right_path: *const c_char);
         pub fn diff_tab_open_head(app: *mut AppData, path: *const c_char, right_text: *const c_char);
         pub fn diff_tab_select_for_compare(app: *mut AppData, path: *const c_char);
         pub fn diff_tab_selected_for_compare(app: *mut AppData) -> *const c_char;
+        #[allow(clippy::too_many_arguments)]
+        pub fn diff_tab_open_texts(app: *mut AppData, title: *const c_char, left_label: *const c_char,
+                                   left_path: *const c_char, left_text: *const c_char, right_label: *const c_char,
+                                   right_path: *const c_char, right_text: *const c_char, lang_hint: *const c_char);
     }
 }
 

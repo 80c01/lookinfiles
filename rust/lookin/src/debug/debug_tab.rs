@@ -12,8 +12,8 @@
 //! Written on the C API of GTK, as the C was; a variable is a GObject type
 //! of its own (DebugVar), its data read through a raw pointer.
 
-use crate::capi::editor::{editor_page_set_layout_key, editor_page_set_movable, editor_page_show_context_menu,
-                          editor_remove_page};
+use crate::editor::editor_tab_menu::editor_page_show_context_menu;
+use crate::capi::editor::{editor_page_set_layout_key, editor_page_set_movable, editor_remove_page};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::debug::debug_config_view::{debug_config_view_new, debug_config_view_refresh};
 use crate::gettext::tr_static;

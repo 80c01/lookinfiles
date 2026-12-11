@@ -1,7 +1,7 @@
 /* Unit tests of code_problems (rust/lookin/src/code/code_problems.rs),
  * on the real diagnostics (code_diag) with the editor's functions faked
- * (editor_open_at, editor_remove_page, editor_page_set_movable,
- * editor_page_set_layout_key and editor_page_show_context_menu wrapped,
+ * (editor_open_at, editor_remove_page, editor_page_set_movable and
+ * editor_page_set_layout_key wrapped,
  * the real Git tab): the Problems tab goes after the Git and
  * References tabs, lists the workspace's files (a header per file, its
  * count, then its rows), sums them up, filters by severity and text,
@@ -42,16 +42,6 @@ void __wrap_editor_page_set_layout_key(GtkWidget* page, const gchar* key);
 void __wrap_editor_page_set_layout_key(GtkWidget* page, const gchar* key) {
     (void)page;
     g_string_append_printf(log_, "key %s;", key);
-}
-
-void __wrap_editor_page_show_context_menu(AppData* app, GtkWidget* child, GtkWidget* target, EditorPageCloseFunc close,
-                                          gpointer data);
-void __wrap_editor_page_show_context_menu(AppData* app, GtkWidget* child, GtkWidget* target, EditorPageCloseFunc close,
-                                          gpointer data) {
-    (void)app;
-    (void)target;
-    g_string_append(log_, "menu;");
-    close(child, data);
 }
 
 static void on_message(EditorTab* tab, const gchar* message) {

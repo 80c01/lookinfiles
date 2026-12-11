@@ -1,0 +1,643 @@
+/* Unit tests of editor_tab_menu (rust/lookin/src/editor/editor_tab_menu.rs):
+ * the menu of an editor tab (the moves that do something by notebook and
+ * side of the preview, the mode items and their dot, the toggles and their
+ * check, the shortcuts of each mode, the file items of a file in a Git work
+ * tree, outside, modified, a buffer, the file selected for compare), each
+ * item's action; the menu of a movable page (moves, extra item, Close Tab,
+ * separators, pages outside the editor); the tab label's clicks. The C
+ * functions the menus call (editor.c, editor_modes.c, diff_tab.c)
+ * are wrapped; a remote machine is a mount never reached. Needs a display (GTK): skipped without one. */
+#include "editor/editor.h"
+#include "core/app_events.h"
+#include "core/vfs.h"
+#include "editor/editor_modes.h"
+#include "editor/editor_private.h"
+#include "git/git_state.h"
+#include "widgets/diff_gutter.h"
+#include "widgets/minimap.h"
+#include "display_test.h"
+#include <glib/gstdio.h>
+#include <string.h>
+
+static GString* events;
+static GtkNotebook* tab_nb;
+static GtkNotebook* page_nb;
+static gboolean neighbor[4];
+static gboolean paused, updates, wrap;
+static const gchar* selected;
+
+void __wrap_editor_move_tab_direction(AppData* a, EditorTab* t, EditorMoveDirection d);
+void __wrap_editor_move_tab_direction(AppData* a, EditorTab* t, EditorMoveDirection d) {
+    (void)a;
+    (void)t;
+    g_string_append_printf(events, "[move %d]", d);
+}
+void __wrap_editor_split_tab(AppData* a, EditorTab* t, EditorMoveDirection d);
+void __wrap_editor_split_tab(AppData* a, EditorTab* t, EditorMoveDirection d) {
+    (void)a;
+    (void)t;
+    g_string_append_printf(events, "[split %d]", d);
+}
+void __wrap_editor_toggle_line_numbers(AppData* a, EditorTab* t);
+void __wrap_editor_toggle_line_numbers(AppData* a, EditorTab* t) {
+    (void)a;
+    (void)t;
+    g_string_append(events, "[numbers]");
+}
+void __wrap_editor_close_tab(AppData* a, EditorTab* t);
+void __wrap_editor_close_tab(AppData* a, EditorTab* t) {
+    (void)a;
+    (void)t;
+    g_string_append(events, "[close]");
+}
+void __wrap_editor_set_preview_paused(AppData* a, EditorTab* t, gboolean p);
+void __wrap_editor_set_preview_paused(AppData* a, EditorTab* t, gboolean p) {
+    (void)a;
+    (void)t;
+    g_string_append_printf(events, "[paused %d]", p);
+}
+gboolean __wrap_editor_preview_paused(AppData* a, const gchar* path);
+gboolean __wrap_editor_preview_paused(AppData* a, const gchar* path) {
+    (void)a;
+    (void)path;
+    return paused;
+}
+GtkNotebook* __wrap_editor_tab_notebook(AppData* a, EditorTab* t);
+GtkNotebook* __wrap_editor_tab_notebook(AppData* a, EditorTab* t) {
+    (void)a;
+    (void)t;
+    return tab_nb;
+}
+gboolean __wrap_editor_tab_updates_preview(const EditorTab* t);
+gboolean __wrap_editor_tab_updates_preview(const EditorTab* t) {
+    (void)t;
+    return updates;
+}
+GtkWidget* __wrap_editor_neighbor_notebook(AppData* a, GtkNotebook* nb, EditorMoveDirection d);
+GtkWidget* __wrap_editor_neighbor_notebook(AppData* a, GtkNotebook* nb, EditorMoveDirection d) {
+    (void)a;
+    return neighbor[d] ? GTK_WIDGET(nb) : NULL;
+}
+GtkNotebook* __wrap_editor_notebook_of_page(GtkWidget* child);
+GtkNotebook* __wrap_editor_notebook_of_page(GtkWidget* child) {
+    (void)child;
+    return page_nb;
+}
+gboolean __wrap_editor_move_page_direction(AppData* a, GtkWidget* child, EditorMoveDirection d);
+gboolean __wrap_editor_move_page_direction(AppData* a, GtkWidget* child, EditorMoveDirection d) {
+    (void)a;
+    (void)child;
+    g_string_append_printf(events, "[move page %d]", d);
+    return TRUE;
+}
+gboolean __wrap_editor_mode_toggle_wrap(EditorTab* t);
+gboolean __wrap_editor_mode_toggle_wrap(EditorTab* t) {
+    (void)t;
+    g_string_append(events, "[wrap]");
+    return TRUE;
+}
+gboolean __wrap_editor_mode_get_wrap(EditorTab* t);
+gboolean __wrap_editor_mode_get_wrap(EditorTab* t) {
+    (void)t;
+    return wrap;
+}
+void __wrap_editor_set_tab_mode(AppData* a, EditorTab* t, EditorMode mode);
+void __wrap_editor_set_tab_mode(AppData* a, EditorTab* t, EditorMode mode) {
+    (void)a;
+    (void)t;
+    g_string_append_printf(events, "[mode %d]", mode);
+}
+void __wrap_diff_tab_open_texts(AppData* a, const gchar* title, const gchar* ll, const gchar* lp, const gchar* lt,
+                                const gchar* rl, const gchar* rp, const gchar* rt, const gchar* hint);
+void __wrap_diff_tab_open_texts(AppData* a, const gchar* title, const gchar* ll, const gchar* lp, const gchar* lt,
+                                const gchar* rl, const gchar* rp, const gchar* rt, const gchar* hint) {
+    (void)a;
+    (void)lp;
+    (void)rp;
+    g_string_append_printf(events, "[texts %s|%s|%s|%s|%s|%s]", title, ll, lt, rl, rt, hint);
+}
+void __wrap_diff_tab_open_head(AppData* a, const gchar* path, const gchar* text);
+void __wrap_diff_tab_open_head(AppData* a, const gchar* path, const gchar* text) {
+    (void)a;
+    g_string_append_printf(events, "[head %s %s]", strrchr(path, '/') + 1, text != NULL ? text : "(null)");
+}
+void __wrap_diff_tab_select_for_compare(AppData* a, const gchar* path);
+void __wrap_diff_tab_select_for_compare(AppData* a, const gchar* path) {
+    (void)a;
+    g_string_append_printf(events, "[select %s]", strrchr(path, '/') + 1);
+}
+const gchar* __wrap_diff_tab_selected_for_compare(AppData* a);
+const gchar* __wrap_diff_tab_selected_for_compare(AppData* a) {
+    (void)a;
+    return selected;
+}
+void __wrap_diff_tab_open_files(AppData* a, const gchar* l, const gchar* r);
+void __wrap_diff_tab_open_files(AppData* a, const gchar* l, const gchar* r) {
+    (void)a;
+    g_string_append_printf(events, "[files %s %s]", l, strrchr(r, '/') + 1);
+}
+
+/* ------------------------------------------------------------------------- */
+
+typedef struct {
+    AppData* app;
+    EditorTab* tab;
+    GtkWidget* win;
+    GtkWidget* ed_nb;      /* an editor notebook (in the editor box) */
+    GtkWidget* outside_nb; /* a notebook outside it */
+    gchar* dir;
+    gchar* in_repo;
+    gchar* outside;
+} World;
+
+static void wait_ms(guint ms) {
+    gint64 end = g_get_monotonic_time() + (gint64)ms * 1000;
+    while (g_get_monotonic_time() < end) g_main_context_iteration(NULL, FALSE);
+}
+
+static World* world_new(gboolean in_repo, EditorMode mode) {
+    World* w = g_new0(World, 1);
+    w->dir = g_dir_make_tmp("tab-menu-XXXXXX", NULL);
+    gchar* git = g_build_filename(w->dir, "repo", ".git", NULL);
+    g_mkdir_with_parents(git, 0700);
+    g_free(git);
+    w->in_repo = g_build_filename(w->dir, "repo", "main.c", NULL);
+    w->outside = g_build_filename(w->dir, "notes.txt", NULL);
+    g_file_set_contents(w->in_repo, "disk text\n", -1, NULL);
+    g_file_set_contents(w->outside, "notes\n", -1, NULL);
+    AppData* app = w->app = g_new0(AppData, 1);
+    w->win = gtk_window_new();
+    app->window = GTK_WINDOW(w->win);
+    GtkWidget* root = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    app->notebook = gtk_notebook_new();
+    gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), gtk_label_new("preview"), NULL);
+    gtk_box_append(GTK_BOX(root), app->notebook);
+    app->editor_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_box_append(GTK_BOX(root), app->editor_box);
+    w->ed_nb = gtk_notebook_new();
+    gtk_box_append(GTK_BOX(app->editor_box), w->ed_nb);
+    w->outside_nb = gtk_notebook_new();
+    gtk_notebook_append_page(GTK_NOTEBOOK(w->outside_nb), gtk_label_new("x"), NULL);
+    gtk_notebook_append_page(GTK_NOTEBOOK(w->outside_nb), gtk_label_new("y"), NULL);
+    gtk_box_append(GTK_BOX(root), w->outside_nb);
+    EditorTab* t = w->tab = g_new0(EditorTab, 1);
+    t->app = app;
+    t->path = g_strdup(in_repo ? w->in_repo : w->outside);
+    t->name = g_path_get_basename(t->path);
+    t->mode = mode;
+    t->buffer = gtk_text_buffer_new(NULL);
+    gtk_text_buffer_set_text(t->buffer, "buffer text\n", -1);
+    gtk_text_buffer_set_modified(t->buffer, FALSE);
+    t->view = gtk_text_view_new_with_buffer(t->buffer);
+    diff_gutter_attach(t->view, TRUE);
+    t->tab_label = gtk_label_new("tab");
+    GtkWidget* page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_name(page, "page");
+    gtk_box_append(GTK_BOX(page), t->tab_label);
+    gtk_box_append(GTK_BOX(page), t->view);
+    gtk_notebook_append_page(GTK_NOTEBOOK(w->ed_nb), page, NULL);
+    gtk_window_set_child(GTK_WINDOW(w->win), root);
+    gtk_window_present(GTK_WINDOW(w->win));
+    wait_ms(50);
+    tab_nb = GTK_NOTEBOOK(w->ed_nb);
+    page_nb = GTK_NOTEBOOK(w->ed_nb);
+    memset(neighbor, 0, sizeof neighbor);
+    paused = updates = wrap = FALSE;
+    selected = NULL;
+    g_string_truncate(events, 0);
+    return w;
+}
+
+static void world_free(World* w) {
+    gtk_window_destroy(GTK_WINDOW(w->win));
+    wait_ms(10);
+    gchar* argv[] = {"rm", "-rf", w->dir, NULL};
+    g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL, NULL, NULL);
+    g_free(w->dir);
+    g_free(w->in_repo);
+    g_free(w->outside);
+    g_free(w);
+    /* app and tab leak: handlers may still point at them */
+}
+
+static GtkWidget* popover_of(GtkWidget* target) {
+    GtkWidget* found = NULL;
+    for (GtkWidget* c = gtk_widget_get_first_child(target); c != NULL; c = gtk_widget_get_next_sibling(c)) {
+        if (GTK_IS_POPOVER(c)) found = c;
+    }
+    return found;
+}
+
+static void collect(GtkWidget* w, GPtrArray* out) {
+    if (GTK_IS_BUTTON(w) || GTK_IS_SEPARATOR(w) ||
+        (GTK_IS_LABEL(w) && gtk_widget_has_css_class(w, "dim-label"))) {
+        g_ptr_array_add(out, w);
+        if (GTK_IS_BUTTON(w)) return;
+    }
+    for (GtkWidget* c = gtk_widget_get_first_child(w); c != NULL; c = gtk_widget_get_next_sibling(c)) collect(c, out);
+}
+
+/* The menu as text: "Label [key]" per item, "*" before a marked one (dot or
+ * check shown), "-" per separator, "(Header)" for the mode label */
+static gchar* menu_text(GtkWidget* target) {
+    GtkWidget* pop = popover_of(target);
+    if (pop == NULL) return g_strdup("(none)");
+    GPtrArray* items = g_ptr_array_new();
+    collect(pop, items);
+    GString* s = g_string_new(NULL);
+    for (guint i = 0; i < items->len; i++) {
+        GtkWidget* it = g_ptr_array_index(items, i);
+        if (s->len > 0) g_string_append_c(s, ';');
+        if (GTK_IS_SEPARATOR(it)) {
+            g_string_append_c(s, '-');
+            continue;
+        }
+        if (GTK_IS_LABEL(it)) {
+            g_string_append_printf(s, "(%s)", gtk_label_get_label(GTK_LABEL(it)));
+            continue;
+        }
+        GtkWidget* row = gtk_button_get_child(GTK_BUTTON(it));
+        GtkWidget* first = gtk_widget_get_first_child(row);
+        gboolean marker = GTK_IS_IMAGE(first) || (GTK_IS_LABEL(first) && g_strcmp0(gtk_label_get_label(GTK_LABEL(first)), "●") == 0);
+        if (marker && gtk_widget_get_opacity(first) > 0.5) g_string_append_c(s, '*');
+        for (GtkWidget* c = marker ? gtk_widget_get_next_sibling(first) : first; c != NULL; c = gtk_widget_get_next_sibling(c)) {
+            if (!GTK_IS_LABEL(c)) continue;
+            if (gtk_widget_has_css_class(c, "shortcut-badge")) {
+                g_string_append_printf(s, " [%s]", gtk_label_get_label(GTK_LABEL(c)));
+            } else {
+                g_string_append(s, gtk_label_get_label(GTK_LABEL(c)));
+            }
+        }
+    }
+    g_ptr_array_free(items, TRUE);
+    return g_string_free(s, FALSE);
+}
+
+#define assert_menu(target, expected)                                                                          \
+    do {                                                                                                       \
+        gchar* got_ = menu_text(target);                                                                       \
+        g_assert_cmpstr(got_, ==, expected);                                                                   \
+        g_free(got_);                                                                                          \
+    } while (0)
+
+/* The item whose label starts with prefix clicked; the popover then closes */
+static void click(GtkWidget* target, const gchar* prefix) {
+    GtkWidget* pop = popover_of(target);
+    g_assert_nonnull(pop);
+    GPtrArray* items = g_ptr_array_new();
+    collect(pop, items);
+    GtkWidget* hit = NULL;
+    for (guint i = 0; i < items->len && hit == NULL; i++) {
+        GtkWidget* it = g_ptr_array_index(items, i);
+        if (!GTK_IS_BUTTON(it)) continue;
+        for (GtkWidget* c = gtk_widget_get_first_child(gtk_button_get_child(GTK_BUTTON(it))); c != NULL;
+             c = gtk_widget_get_next_sibling(c)) {
+            if (GTK_IS_LABEL(c) && g_str_has_prefix(gtk_label_get_label(GTK_LABEL(c)), prefix)) hit = it;
+        }
+    }
+    g_ptr_array_free(items, TRUE);
+    g_assert_nonnull(hit);
+    g_signal_emit_by_name(hit, "clicked");
+    wait_ms(30);
+    g_assert_null(popover_of(target)); /* popped down, unparented */
+}
+
+static void close_menu(GtkWidget* target) {
+    GtkWidget* pop = popover_of(target);
+    if (pop != NULL) gtk_popover_popdown(GTK_POPOVER(pop));
+    wait_ms(20);
+}
+
+static void events_are(const gchar* expected) {
+    g_assert_cmpstr(events->str, ==, expected);
+    g_string_truncate(events, 0);
+}
+
+#define SHOW(w) editor_tab_show_context_menu((w)->app, (w)->tab, (w)->tab->tab_label)
+
+/* ------------------------------------------------------------------------- */
+
+static void test_tab_menu_items(void) {
+    if (no_display()) return;
+    World* w = world_new(TRUE, EDITOR_MODE_NOTEPAD);
+    /* Editor notebook with one page, no neighbour: Move Left (to the preview) only */
+    SHOW(w);
+    assert_menu(w->tab->tab_label,
+                "Move Left [Ctrl+Alt+Left];-;(Tab Mode);*Notepad;Emacs;Vim;-;Line Numbers [Ctrl+Alt+N];Wrap Lines;-;"
+                "Split Right;Split Down;-;Reload from Disk;Compare with HEAD;Select for Compare;Copy Name;"
+                "Copy Git Relative Path;Copy Path;-;Close Tab [Ctrl+W]");
+    GtkWidget* pop = popover_of(w->tab->tab_label);
+    g_assert_true(gtk_popover_get_has_arrow(GTK_POPOVER(pop)));
+    g_assert_cmpint(gtk_popover_get_position(GTK_POPOVER(pop)), ==, GTK_POS_BOTTOM);
+    g_assert_false(gtk_widget_get_hexpand(pop));
+    g_assert_true(gtk_widget_get_hexpand_set(pop));
+    close_menu(w->tab->tab_label);
+    g_assert_null(popover_of(w->tab->tab_label));
+
+    /* More pages and neighbours; Vim keys; toggles marked; modified; a file selected */
+    gtk_notebook_append_page(GTK_NOTEBOOK(w->ed_nb), gtk_label_new("2"), NULL);
+    neighbor[EDITOR_MOVE_UP] = TRUE;
+    w->tab->mode = EDITOR_MODE_VIM;
+    diff_gutter_set_line_numbers(w->tab->view, TRUE);
+    wrap = TRUE;
+    updates = TRUE;
+    gtk_text_buffer_set_modified(w->tab->buffer, TRUE);
+    selected = "/x/other.c";
+    w->tab->minimap = minimap_new_for_view(w->tab->view, "editor");
+    minimap_view_set_enabled(w->tab->minimap, FALSE);
+    SHOW(w);
+    assert_menu(w->tab->tab_label,
+                "Move Right [Ctrl+Alt+Right];Move Left [Ctrl+Alt+Left];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;"
+                "(Tab Mode);Notepad;Emacs;*Vim;-;*Line Numbers [Ctrl+Alt+N];*Wrap Lines;Minimap;*Update Preview;-;"
+                "Split Right [Ctrl+W v];Split Down [Ctrl+W s];-;Reload from Disk [:e!];Compare with Saved;"
+                "Compare with HEAD;Select for Compare;Compare with “other.c”;Copy Name;Copy Git Relative Path;"
+                "Copy Path;-;Close Tab [Ctrl+W]");
+    close_menu(w->tab->tab_label);
+
+    /* The preview notebook: every move but toward the preview's side; Org-mode */
+    tab_nb = GTK_NOTEBOOK(w->app->notebook);
+    w->tab->mode = EDITOR_MODE_ORGMODE;
+    paused = TRUE;
+    selected = w->tab->path; /* itself: no Compare with */
+    SHOW(w);
+    assert_menu(w->tab->tab_label,
+                "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;(Tab Mode);Notepad;"
+                "*Emacs (Org-mode);Vim;-;*Line Numbers [Ctrl+Alt+N];*Wrap Lines;Minimap;Update Preview;-;"
+                "Split Right [C-x 3];Split Down [C-x 2];-;Reload from Disk [M-x revert-buffer];Compare with Saved;"
+                "Compare with HEAD;Select for Compare;Copy Name;Copy Git Relative Path;Copy Path;-;Close Tab [Ctrl+W]");
+    close_menu(w->tab->tab_label);
+    /* The editor panel left of the preview: the preview is right */
+    w->app->num_workspaces = 1;
+    w->app->current_ws = 0;
+    w->app->workspaces[0].editor_first = TRUE;
+    w->tab->mode = EDITOR_MODE_EMACS;
+    SHOW(w);
+    gchar* t = menu_text(w->tab->tab_label);
+    g_assert_true(g_str_has_prefix(t, "Move Left [Ctrl+Alt+Left];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;"
+                                      "(Tab Mode);Notepad;*Emacs;Vim"));
+    g_free(t);
+    close_menu(w->tab->tab_label);
+    /* No notebook: no moves */
+    tab_nb = NULL;
+    SHOW(w);
+    t = menu_text(w->tab->tab_label);
+    g_assert_true(g_str_has_prefix(t, "(Tab Mode);Notepad;*Emacs;Vim;-;"));
+    g_free(t);
+    close_menu(w->tab->tab_label);
+    /* A lone page of an editor notebook moving away from the preview, no neighbour: not offered */
+    tab_nb = GTK_NOTEBOOK(w->ed_nb);
+    gtk_notebook_remove_page(GTK_NOTEBOOK(w->ed_nb), 1);
+    neighbor[EDITOR_MOVE_UP] = FALSE;
+    SHOW(w);
+    t = menu_text(w->tab->tab_label);
+    g_assert_true(g_str_has_prefix(t, "Move Right [Ctrl+Alt+Right];-;(Tab Mode)"));
+    g_free(t);
+    close_menu(w->tab->tab_label);
+    /* NULL arguments: no menu */
+    editor_tab_show_context_menu(NULL, w->tab, w->tab->tab_label);
+    editor_tab_show_context_menu(w->app, NULL, w->tab->tab_label);
+    editor_tab_show_context_menu(w->app, w->tab, NULL);
+    g_assert_null(popover_of(w->tab->tab_label));
+    world_free(w);
+
+    /* Outside a work tree: no HEAD nor relative path */
+    w = world_new(FALSE, EDITOR_MODE_NOTEPAD);
+    SHOW(w);
+    assert_menu(w->tab->tab_label,
+                "Move Left [Ctrl+Alt+Left];-;(Tab Mode);*Notepad;Emacs;Vim;-;Line Numbers [Ctrl+Alt+N];Wrap Lines;-;"
+                "Split Right;Split Down;-;Reload from Disk;Select for Compare;Copy Name;Copy Path;-;Close Tab [Ctrl+W]");
+    close_menu(w->tab->tab_label);
+    /* A remote file: Compare with HEAD when the explorer's Git state covers it */
+    g_free(w->tab->path);
+    w->tab->path = g_strdup("/virtual/tab-menu/src/x.c");
+    SHOW(w);
+    t = menu_text(w->tab->tab_label);
+    g_assert_null(strstr(t, "Compare with HEAD"));
+    g_free(t);
+    close_menu(w->tab->tab_label);
+    w->app->git_state = git_state_new(g_hash_table_new(g_str_hash, g_str_equal), "/virtual/tab-menu", FALSE, 0, 0);
+    SHOW(w);
+    t = menu_text(w->tab->tab_label);
+    g_assert_nonnull(strstr(t, "Reload from Disk;Compare with HEAD;Select for Compare;Copy Name;Copy Path;-;"));
+    g_free(t);
+    close_menu(w->tab->tab_label);
+    /* Not remote: the Git state alone does not offer it */
+    g_free(w->tab->path);
+    w->tab->path = g_strdup("/elsewhere/tab-menu/x.c");
+    git_state_free(w->app->git_state);
+    w->app->git_state = git_state_new(g_hash_table_new(g_str_hash, g_str_equal), "/elsewhere/tab-menu", FALSE, 0, 0);
+    SHOW(w);
+    t = menu_text(w->tab->tab_label);
+    g_assert_null(strstr(t, "Compare with HEAD"));
+    g_free(t);
+    close_menu(w->tab->tab_label);
+    /* A buffer: no file items */
+    w->tab->is_buffer = TRUE;
+    SHOW(w);
+    assert_menu(w->tab->tab_label,
+                "Move Left [Ctrl+Alt+Left];-;(Tab Mode);*Notepad;Emacs;Vim;-;Line Numbers [Ctrl+Alt+N];Wrap Lines;-;"
+                "Split Right;Split Down;-;Close Tab [Ctrl+W]");
+    close_menu(w->tab->tab_label);
+    world_free(w);
+}
+
+static void test_tab_menu_actions(void) {
+    if (no_display()) return;
+    World* w = world_new(TRUE, EDITOR_MODE_NOTEPAD);
+    gtk_notebook_append_page(GTK_NOTEBOOK(w->ed_nb), gtk_label_new("2"), NULL);
+    neighbor[EDITOR_MOVE_UP] = TRUE;
+    static const struct {
+        const gchar* item;
+        const gchar* events;
+    } ITEMS[] = {
+        {"Move Right", "[move 0]"}, {"Move Left", "[move 1]"},  {"Move Up", "[move 2]"},     {"Move Down", "[move 3]"},
+        {"Split Right", "[split 0]"}, {"Split Down", "[split 3]"}, {"Line Numbers", "[numbers]"},
+        {"Wrap Lines", "[wrap]"},   {"Notepad", "[mode 0]"},    {"Emacs", "[mode 2]"},       {"Vim", "[mode 1]"},
+        {"Close Tab", "[close]"},   {"Select for Compare", "[select main.c]"},
+        {"Compare with HEAD", "[head main.c (null)]"},
+    };
+    for (guint i = 0; i < G_N_ELEMENTS(ITEMS); i++) {
+        SHOW(w);
+        click(w->tab->tab_label, ITEMS[i].item);
+        events_are(ITEMS[i].events);
+    }
+    /* Copies: the notice says what */
+    SHOW(w);
+    click(w->tab->tab_label, "Copy Name");
+    g_assert_cmpstr(app_notice_get(w->app, NULL, NULL), ==, "Copied “main.c”");
+    SHOW(w);
+    click(w->tab->tab_label, "Copy Git Relative Path");
+    g_assert_cmpstr(app_notice_get(w->app, NULL, NULL), ==, "Copied “main.c”");
+    SHOW(w);
+    click(w->tab->tab_label, "Copy Path");
+    gchar* expected = g_strdup_printf("Copied “%s”", w->in_repo);
+    g_assert_cmpstr(app_notice_get(w->app, NULL, NULL), ==, expected);
+    g_free(expected);
+    /* Update Preview: paused toggled */
+    updates = TRUE;
+    paused = TRUE;
+    SHOW(w);
+    click(w->tab->tab_label, "Update Preview");
+    paused = FALSE;
+    SHOW(w);
+    click(w->tab->tab_label, "Update Preview");
+    events_are("[paused 0][paused 1]");
+    /* Minimap: this tab's toggled */
+    w->tab->minimap = minimap_new_for_view(w->tab->view, "editor");
+    minimap_view_set_enabled(w->tab->minimap, TRUE);
+    SHOW(w);
+    click(w->tab->tab_label, "Minimap");
+    g_assert_false(minimap_view_enabled(w->tab->minimap));
+    SHOW(w);
+    click(w->tab->tab_label, "Minimap");
+    g_assert_true(minimap_view_enabled(w->tab->minimap));
+    /* Compare with Saved, with HEAD on a modified buffer, with the selected file */
+    gtk_text_buffer_set_modified(w->tab->buffer, TRUE);
+    SHOW(w);
+    click(w->tab->tab_label, "Compare with Saved");
+    events_are("[texts main.c (Saved ↔ Buffer)|main.c (Saved)|disk text\n|main.c (Buffer)|buffer text\n|main.c]");
+    g_free(w->tab->name);
+    w->tab->name = NULL;
+    SHOW(w);
+    click(w->tab->tab_label, "Compare with Saved");
+    g_assert_true(g_str_has_prefix(events->str, "[texts /"));
+    g_assert_nonnull(strstr(events->str, "/repo/main.c (Saved)|disk text"));
+    g_string_truncate(events, 0);
+    SHOW(w);
+    click(w->tab->tab_label, "Compare with HEAD");
+    events_are("[head main.c buffer text\n]");
+    selected = "/x/other.c";
+    SHOW(w);
+    click(w->tab->tab_label, "Compare with “other.c”");
+    events_are("[files /x/other.c main.c]");
+    /* Saved file gone: nothing */
+    g_unlink(w->in_repo);
+    SHOW(w);
+    click(w->tab->tab_label, "Compare with Saved");
+    events_are("");
+    /* Reload from Disk: the buffer reads the file again */
+    g_file_set_contents(w->in_repo, "new disk\n", -1, NULL);
+    gtk_text_buffer_set_modified(w->tab->buffer, FALSE);
+    SHOW(w);
+    click(w->tab->tab_label, "Reload from Disk");
+    GtkTextIter a, e;
+    gtk_text_buffer_get_bounds(w->tab->buffer, &a, &e);
+    gchar* text = gtk_text_buffer_get_text(w->tab->buffer, &a, &e, TRUE);
+    g_assert_cmpstr(text, ==, "new disk"); /* the reload drops the last newline */
+    g_free(text);
+    world_free(w);
+}
+
+static void on_close(GtkWidget* child, gpointer data) {
+    g_string_append_printf(events, "[on_close %s %s]", gtk_widget_get_name(child), (const gchar*)data);
+}
+
+static void on_extra(GtkWidget* child, gpointer data) {
+    g_string_append_printf(events, "[on_extra %s %s]", gtk_widget_get_name(child), (const gchar*)data);
+}
+
+static void test_page_menu(void) {
+    if (no_display()) return;
+    World* w = world_new(TRUE, EDITOR_MODE_NOTEPAD);
+    GtkWidget* child = gtk_notebook_get_nth_page(GTK_NOTEBOOK(w->ed_nb), 0);
+    GtkWidget* target = w->tab->tab_label;
+    editor_page_show_context_menu(w->app, child, target, on_close, "d");
+    assert_menu(target, "Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
+    click(target, "Move Left");
+    editor_page_show_context_menu(w->app, child, target, on_close, "d");
+    click(target, "Close Tab");
+    events_are("[move page 1][on_close page d]");
+    /* No close: no Close Tab */
+    editor_page_show_context_menu(w->app, child, target, NULL, "d");
+    assert_menu(target, "Move Left [Ctrl+Alt+Left]");
+    close_menu(target);
+    /* An extra item first */
+    editor_page_show_context_menu_extra(w->app, child, target, on_close, "d", "Extra", on_extra);
+    assert_menu(target, "Extra;-;Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
+    click(target, "Extra");
+    events_are("[on_extra page d]");
+    /* Without its function: no extra item */
+    editor_page_show_context_menu_extra(w->app, child, target, on_close, "d", "Extra", NULL);
+    assert_menu(target, "Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
+    close_menu(target);
+    /* Outside the editor box (the terminal panel): no moves */
+    page_nb = GTK_NOTEBOOK(w->outside_nb);
+    editor_page_show_context_menu_extra(w->app, child, target, on_close, "d", "Extra", on_extra);
+    assert_menu(target, "Extra;-;Close Tab [Ctrl+W]");
+    close_menu(target);
+    page_nb = NULL;
+    editor_page_show_context_menu(w->app, child, target, on_close, "d");
+    assert_menu(target, "Close Tab [Ctrl+W]");
+    close_menu(target);
+    /* The preview notebook: away from the preview's side only */
+    page_nb = GTK_NOTEBOOK(w->app->notebook);
+    editor_page_show_context_menu(w->app, child, target, on_close, "d");
+    assert_menu(target, "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;Close Tab [Ctrl+W]");
+    click(target, "Move Up");
+    editor_page_show_context_menu(w->app, child, target, on_close, "d");
+    click(target, "Move Down");
+    editor_page_show_context_menu(w->app, child, target, on_close, "d");
+    click(target, "Move Right");
+    events_are("[move page 2][move page 3][move page 0]");
+    /* NULL arguments: no menu */
+    editor_page_show_context_menu(NULL, child, target, on_close, "d");
+    editor_page_show_context_menu(w->app, NULL, target, on_close, "d");
+    editor_page_show_context_menu(w->app, child, NULL, on_close, "d");
+    g_assert_null(popover_of(target));
+    world_free(w);
+}
+
+static void emit_click(GtkWidget* label, guint button, const gchar* signal) {
+    GListModel* ctls = gtk_widget_observe_controllers(label);
+    gint found = 0;
+    for (guint i = 0; i < g_list_model_get_n_items(ctls); i++) {
+        GtkEventController* c = g_list_model_get_item(ctls, i);
+        if (GTK_IS_GESTURE_CLICK(c) && gtk_gesture_single_get_button(GTK_GESTURE_SINGLE(c)) == button) {
+            g_signal_emit_by_name(c, signal, 1, 3.0, 4.0);
+            found++;
+        }
+        g_object_unref(c);
+    }
+    g_object_unref(ctls);
+    g_assert_cmpint(found, ==, 1);
+}
+
+static void test_label_clicks(void) {
+    if (no_display()) return;
+    World* w = world_new(TRUE, EDITOR_MODE_NOTEPAD);
+    editor_tab_label_connect(w->tab);
+    emit_click(w->tab->tab_label, GDK_BUTTON_SECONDARY, "pressed");
+    g_assert_nonnull(popover_of(w->tab->tab_label));
+    close_menu(w->tab->tab_label);
+    g_assert_null(w->app->last_focused_editor);
+    emit_click(w->tab->tab_label, GDK_BUTTON_PRIMARY, "pressed");
+    g_assert_true(w->app->last_focused_editor == w->tab);
+    wait_ms(20);
+    g_assert_true(gtk_widget_has_focus(w->tab->view));
+    events_are("");
+    emit_click(w->tab->tab_label, GDK_BUTTON_MIDDLE, "pressed");
+    events_are("");
+    emit_click(w->tab->tab_label, GDK_BUTTON_MIDDLE, "released");
+    events_are("[close]");
+    /* No app: nothing */
+    w->tab->app = NULL;
+    emit_click(w->tab->tab_label, GDK_BUTTON_MIDDLE, "released");
+    emit_click(w->tab->tab_label, GDK_BUTTON_SECONDARY, "pressed");
+    g_assert_null(popover_of(w->tab->tab_label));
+    events_are("");
+    world_free(w);
+}
+
+int main(int argc, char** argv) {
+    g_setenv("LANGUAGE", "C", TRUE);
+    g_test_init(&argc, &argv, NULL);
+    events = g_string_new(NULL);
+    /* A remote machine never reached: its paths are remote (vfs_is_remote) */
+    SshTarget dead = {.host = "tab-menu-dead-host"};
+    vfs_mount("/virtual/tab-menu", &dead, "/srv");
+    g_test_add_func("/editor_tab_menu/tab_menu_items", test_tab_menu_items);
+    g_test_add_func("/editor_tab_menu/tab_menu_actions", test_tab_menu_actions);
+    g_test_add_func("/editor_tab_menu/page_menu", test_page_menu);
+    g_test_add_func("/editor_tab_menu/label_clicks", test_label_clicks);
+    return g_test_run();
+}

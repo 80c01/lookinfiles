@@ -2,8 +2,8 @@
  * code_refs_find.rs) on a small project on disk, with the language server
  * and the editor faked (code_intel_references, code_intel_server_label,
  * editor_open_at, editor_find_tab, editor_remove_page,
- * editor_page_set_movable, editor_page_set_layout_key and
- * editor_page_show_context_menu wrapped, the real Git tab and
+ * editor_page_set_movable and editor_page_set_layout_key wrapped, the real
+ * Git tab and
  * remote_path_display_name: no machine, base names): the server's
  * references are listed
  * in a References tab after the Git tab (the file of the lookup first, a
@@ -33,9 +33,6 @@ static GtkWidget* git_page;
 static gboolean server_on;
 static CodeIntelLocationsFunc refs_func;
 static gpointer refs_data;
-static EditorPageCloseFunc menu_close;
-static gpointer menu_data;
-static GtkWidget* menu_child;
 static EditorTab* open_tab; /* what editor_open_at() gives */
 
 /* text with root as <p> */
@@ -104,18 +101,6 @@ void __wrap_editor_page_set_layout_key(GtkWidget* page, const gchar* key);
 void __wrap_editor_page_set_layout_key(GtkWidget* page, const gchar* key) {
     (void)page;
     g_string_append_printf(log_, "key %s;", key);
-}
-
-void __wrap_editor_page_show_context_menu(AppData* app, GtkWidget* child, GtkWidget* target, EditorPageCloseFunc close,
-                                          gpointer data);
-void __wrap_editor_page_show_context_menu(AppData* app, GtkWidget* child, GtkWidget* target, EditorPageCloseFunc close,
-                                          gpointer data) {
-    (void)app;
-    (void)target;
-    g_string_append(log_, "menu;");
-    menu_close = close;
-    menu_data = data;
-    menu_child = child;
 }
 
 static void on_message(EditorTab* tab, const gchar* message) {
@@ -218,7 +203,6 @@ static World world_new(void) {
     log_ = g_string_new(NULL);
     server_on = FALSE;
     refs_func = NULL;
-    menu_close = NULL;
     return w;
 }
 

@@ -9,8 +9,9 @@
 //! glib-rs (TaskMsgItem).
 
 use crate::git::git_tab::git_tab_page;
+use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::capi::editor::{editor_open_at, editor_page_set_layout_key, editor_page_set_movable,
-                          editor_page_show_context_menu, editor_remove_page};
+                          editor_remove_page};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::run_time::run_time_format;
 use crate::gettext::{ntr, tr};
