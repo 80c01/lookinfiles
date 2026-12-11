@@ -88,6 +88,16 @@ static void spin(gint ms) {
     }
 }
 
+/* Spin until cond holds, up to 5 s: the fake disk operations and the
+ * redraw timer run late on a loaded machine */
+#define WAIT_FOR(cond)                                                     \
+    do {                                                                   \
+        gint64 end_ = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;         \
+        while (!(cond) && g_get_monotonic_time() < end_) spin(10);         \
+    } while (0)
+#define CALLS_ARE(s) (g_strcmp0(calls->str, (s)) == 0)
+#define NOTICE_IS(s) (g_strcmp0(app_notice_get(app, NULL, NULL), (s)) == 0)
+
 static void setup(void) {
     if (app == NULL) {
         calls = g_string_new(NULL);
@@ -344,7 +354,7 @@ static void test_disks(void) {
     app->sidebar_view = SIDEBAR_VIEW_REMOTE; /* the Machines view: redrawn once it is gone */
     local_machine_toggle_selected(app);
     cancel_listing_scans(app);
-    spin(300);
+    WAIT_FOR(CALLS_ARE("[reload ][chrome][files]") && g_strcmp0(fake_disk_log->str, "[unmount Data op 1]") == 0);
     g_assert_cmpstr(calls->str, ==, "[reload ][chrome][files]");
     g_assert_cmpstr(fake_disk_log->str, ==, "[unmount Data op 1]");
     g_assert_null(app_notice_get(app, NULL, NULL));
@@ -356,7 +366,7 @@ static void test_disks(void) {
     local_machine_terminal_selected(app);
     g_assert_cmpstr(calls->str, ==, "");
     local_machine_activate_selected(app);
-    spin(300);
+    WAIT_FOR(CALLS_ARE("[reload /media/key][chrome][chrome][chrome]") && g_strcmp0(fake_disk_log->str, "[mount KEY op 1]") == 0);
     cancel_listing_scans(app);
     g_assert_cmpstr(fake_disk_log->str, ==, "[mount KEY op 1]");
     g_assert_cmpstr(calls->str, ==, "[reload /media/key][chrome][chrome][chrome]"); /* the files view then: no redraw; the folder read */
@@ -368,7 +378,7 @@ static void test_disks(void) {
     g_free(app->base_dir);
     app->base_dir = g_strconcat(cd, "x", NULL); /* a sibling: not left */
     local_machine_toggle_selected(app);
-    spin(300);
+    WAIT_FOR(NOTICE_IS("CD can be removed safely") && g_strcmp0(fake_disk_log->str, "[eject CD op 1]") == 0);
     g_assert_cmpstr(fake_disk_log->str, ==, "[eject CD op 1]");
     g_assert_null(strstr(calls->str, "[reload"));
     g_assert_cmpstr(app_notice_get(app, NULL, NULL), ==, "CD can be removed safely");
@@ -378,7 +388,7 @@ static void test_disks(void) {
     fake_disk_fail = 1;
     select_row_of(LOCAL_DISK_ROW, "KEY");
     local_machine_toggle_selected(app); /* mounted now: eject */
-    spin(300);
+    WAIT_FOR(NOTICE_IS("Could not eject KEY: eject: target is busy"));
     g_assert_cmpstr(app_notice_get(app, NULL, NULL), ==, "Could not eject KEY: eject: target is busy");
     app_notice(app, NULL, FALSE);
     fake_disk_fail = 2;
@@ -407,11 +417,11 @@ static void test_mount_errors(void) {
     fake_disk_fail = 1;
     select_row_of(LOCAL_DISK_ROW, "KEY");
     local_machine_toggle_selected(app);
-    spin(300);
+    WAIT_FOR(NOTICE_IS("Could not mount KEY: mount: target is busy"));
     g_assert_cmpstr(app_notice_get(app, NULL, NULL), ==, "Could not mount KEY: mount: target is busy");
     select_row_of(LOCAL_DISK_ROW, "Data");
     local_machine_toggle_selected(app);
-    spin(300);
+    WAIT_FOR(NOTICE_IS("Could not unmount Data: unmount: target is busy"));
     g_assert_cmpstr(app_notice_get(app, NULL, NULL), ==, "Could not unmount Data: unmount: target is busy");
     g_free(key);
     g_free(data);
@@ -427,7 +437,7 @@ static void test_monitor(void) {
     for (gint i = 0; i < 3; i++) g_signal_emit_by_name(fake_monitor, "volume-changed", v);
     spin(100);
     g_assert_cmpstr(calls->str, ==, "");
-    spin(300);
+    WAIT_FOR(CALLS_ARE("[files]"));
     g_assert_cmpstr(calls->str, ==, "[files]");
     /* Not shown: no redraw */
     g_string_truncate(calls, 0);
