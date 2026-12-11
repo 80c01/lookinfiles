@@ -400,6 +400,28 @@ pub mod editor {
     }
 }
 
+/// src/editor/editor_emacs.c (C, editor_modes_private.h)
+pub mod editor_emacs {
+    use crate::core::app_types::EditorTab;
+    use crate::editor::editor_modes_private::EmacsPromptFunc;
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn emacs_prompt(tab: *mut EditorTab, prompt: *const c_char, initial: *const c_char, cb: EmacsPromptFunc,
+                            data: *mut c_char);
+    }
+}
+
+/// src/editor/editor_vim.c (C, editor_modes_private.h)
+pub mod editor_vim {
+    use crate::core::app_types::EditorTab;
+    use crate::glib::Gboolean;
+
+    extern "C" {
+        pub fn vim_is_inserting(tab: *mut EditorTab) -> Gboolean;
+    }
+}
+
 /// src/search/deep_search_tab.h (C)
 pub mod deep_search_tab {
     use crate::core::app_types::AppData;
