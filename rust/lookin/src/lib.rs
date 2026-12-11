@@ -392,6 +392,7 @@ pub mod explorer {
     pub mod file_list;
     pub mod file_list_nav;
     pub mod file_moves;
+    pub mod files_menu;
     pub mod folder_suggest;
     pub mod fs_watch;
     pub mod local_machine;

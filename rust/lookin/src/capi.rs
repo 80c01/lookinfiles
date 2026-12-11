@@ -359,6 +359,8 @@ pub mod editor {
 
     extern "C" {
         pub fn editor_open_buffer(app: *mut AppData, name: *const c_char, mode: EditorMode) -> *mut EditorTab;
+        pub fn editor_open_dedicated(app: *mut AppData, name: *const c_char, full: *const c_char,
+                                     keep_focus: *mut GtkWidget) -> *mut EditorTab;
         pub fn editor_set_tab_mode(app: *mut AppData, tab: *mut EditorTab, mode: EditorMode);
         pub fn editor_modes_update_status(tab: *mut EditorTab);
         pub fn editor_modes_init_tab(app: *mut AppData, tab: *mut EditorTab);
@@ -430,6 +432,7 @@ pub mod deep_search_tab {
 
     extern "C" {
         pub fn deep_search_tab_run_saved(app: *mut AppData, saved: *const SavedDeepSearch);
+        pub fn deep_search_tab_show(app: *mut AppData, path: *const std::ffi::c_char);
         pub fn deep_search_tab_read_saved(app: *mut AppData, out: *mut SavedDeepSearch) -> Gboolean;
     }
 }
@@ -752,6 +755,10 @@ pub mod diff_tab {
         pub fn diff_tab_open_texts(app: *mut AppData, title: *const c_char, left_label: *const c_char,
                                    left_path: *const c_char, left_text: *const c_char, right_label: *const c_char,
                                    right_path: *const c_char, right_text: *const c_char, lang_hint: *const c_char);
+        pub fn diff_tab_open_files(app: *mut AppData, left_path: *const c_char, right_path: *const c_char);
+        pub fn diff_tab_open_head(app: *mut AppData, path: *const c_char, right_text: *const c_char);
+        pub fn diff_tab_select_for_compare(app: *mut AppData, path: *const c_char);
+        pub fn diff_tab_selected_for_compare(app: *mut AppData) -> *const c_char;
     }
 }
 
