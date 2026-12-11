@@ -345,6 +345,16 @@ pub mod preview_state {
         pub fn preview_state_slides(app: *const AppData) -> Gboolean;
         pub fn preview_state_name(app: *const AppData) -> *const std::ffi::c_char;
         pub fn preview_state_set_file(app: *mut AppData, path: *const std::ffi::c_char, name: *const std::ffi::c_char);
+        pub fn preview_state_set_raw(app: *mut AppData, raw: Gboolean);
+    }
+}
+
+/// src/chrome/help.h (C)
+pub mod help {
+    use crate::core::app_types::AppData;
+
+    extern "C" {
+        pub fn toggle_help_panel(app: *mut AppData);
     }
 }
 
@@ -474,6 +484,10 @@ pub mod media {
         pub fn audio_preview_stop(app: *mut AppData);
         pub fn video_preview_stop(app: *mut AppData);
         pub fn video_tab_open(app: *mut AppData, name: *const c_char, path: *const c_char);
+        pub fn video_preview_toggle_play(app: *mut AppData);
+        pub fn video_preview_seek_key(app: *mut AppData, keyval: std::ffi::c_uint, state: std::ffi::c_uint)
+                                      -> crate::glib::Gboolean;
+        pub fn audio_preview_toggle_play(app: *mut AppData);
     }
 }
 
@@ -562,6 +576,8 @@ pub mod search {
     extern "C" {
         pub fn search_forget_viewer_match(app: *mut AppData);
         pub fn search_clear_explorer(app: *mut AppData);
+        pub fn show_search(app: *mut AppData, from_viewer: crate::glib::Gboolean, backward: crate::glib::Gboolean);
+        pub fn do_search(app: *mut AppData, direction: std::ffi::c_int);
     }
 }
 

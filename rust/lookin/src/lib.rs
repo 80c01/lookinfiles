@@ -382,6 +382,7 @@ pub mod editor {
 
 pub mod explorer {
     pub mod dir_scan;
+    pub mod explorer_keys;
     pub mod explorer_row;
     pub mod bookmark_dialog;
     pub mod bookmark_icons;
