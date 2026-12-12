@@ -356,6 +356,7 @@ pub mod search {
     pub mod project_search;
     pub mod quick_open;
     pub mod remote_search;
+    pub mod search;
     pub mod text_search;
 }
 

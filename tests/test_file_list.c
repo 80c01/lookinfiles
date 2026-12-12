@@ -30,19 +30,11 @@ static const gchar* rel(const gchar* path) {
     return g_str_has_prefix(path, root) ? path + strlen(root) : path;
 }
 
-void __wrap_search_clear_explorer(AppData* app);
-void __wrap_search_clear_explorer(AppData* app) {
-    g_string_append_printf(calls, "[reload %s]", rel(app->base_dir));
-}
-
-void __wrap_search_forget_viewer_match(AppData* app);
-void __wrap_search_forget_viewer_match(AppData* app) {
-    (void)app;
-}
-
+/* reload_directory() stops the audio once it changed folders: the folder
+ * it shows then */
 void __wrap_audio_preview_stop(AppData* app);
 void __wrap_audio_preview_stop(AppData* app) {
-    (void)app;
+    g_string_append_printf(calls, "[reload %s]", rel(app->base_dir));
 }
 
 void __wrap_video_preview_stop(AppData* app);
@@ -494,7 +486,7 @@ static void test_navigation(void) {
     reload_directory(app, a);
     settle();
     g_assert_cmpstr(rel(app->base_dir), ==, "/d/a");
-    g_assert_true(g_str_has_prefix(calls->str, "[reload /d/a][chrome]"));
+    g_assert_true(g_str_has_prefix(calls->str, "[chrome][reload /d/a]"));
     assert_rows(" sub/ x.txt");
     g_assert_cmpstr(selected(), ==, "/d/a/sub");
     /* Not a folder: nothing */

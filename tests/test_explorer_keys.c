@@ -6,7 +6,8 @@
  * and deep search of the selected folder, the dedicated editor, e on a
  * text file only), the preview's (play, raw, zoom, a video's seek), help,
  * fullscreen, the key after the game mode's unlock, the other views'
- * keys. The C callees are replaced (-Wl,--wrap). Needs a display: skipped
+ * keys; the search bar opened, its text and n / N (the real search.h).
+ * The C callees are replaced (-Wl,--wrap). Needs a display: skipped
  * without one. */
 #include "explorer/explorer_keys.h"
 #include "core/app_events.h"
@@ -19,6 +20,7 @@
 #include "explorer/nav_keys.h"
 #include "explorer/tree_nav.h"
 #include "notes/notes.h"
+#include "search/search.h"
 #include "widgets/dialog.h"
 #include "display_test.h"
 
@@ -37,18 +39,6 @@ static gboolean fullscreen;
 static void note(const gchar* what, const gchar* path) {
     const gchar* rel = path != NULL && g_str_has_prefix(path, root) ? path + strlen(root) : path;
     g_string_append_printf(calls, "[%s %s]", what, rel != NULL ? rel : "-");
-}
-
-void __wrap_show_search(AppData* a, gboolean from_viewer, gboolean backward);
-void __wrap_show_search(AppData* a, gboolean from_viewer, gboolean backward) {
-    (void)a;
-    g_string_append_printf(calls, "[search bar %d %d]", from_viewer, backward);
-}
-
-void __wrap_do_search(AppData* a, gint direction);
-void __wrap_do_search(AppData* a, gint direction) {
-    (void)a;
-    g_string_append_printf(calls, "[search %d]", direction);
 }
 
 void __wrap_preview_state_set_raw(AppData* a, gboolean raw);
@@ -166,16 +156,6 @@ void __wrap_preview_state_set_zoom(AppData* a, gdouble zoom) {
     g_string_append_printf(calls, "[zoom %.2f]", zoom);
 }
 
-void __wrap_search_clear_explorer(AppData* a);
-void __wrap_search_clear_explorer(AppData* a) {
-    (void)a;
-}
-
-void __wrap_search_forget_viewer_match(AppData* a);
-void __wrap_search_forget_viewer_match(AppData* a) {
-    (void)a;
-}
-
 void __wrap_audio_preview_stop(AppData* a);
 void __wrap_audio_preview_stop(AppData* a) {
     (void)a;
@@ -215,6 +195,7 @@ gboolean __wrap_gtk_window_is_fullscreen(GtkWindow* w) {
 
 static AppData* app;
 static GtkWidget* win;
+static GtkWidget* search_bar; /* the explorer's (search.h, real) */
 
 static void spin(gint ms) {
     gint64 end = g_get_monotonic_time() + ms * 1000;
@@ -305,8 +286,14 @@ static void setup(void) {
         GtkWidget* scroll = gtk_scrolled_window_new();
         gtk_widget_set_size_request(scroll, 300, -1);
         gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), app->tree_view);
+        gtk_widget_set_vexpand(scroll, TRUE);
+        search_init(app);
+        search_bar = search_bar_new(app, FALSE);
+        GtkWidget* left = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_box_append(GTK_BOX(left), scroll);
+        gtk_box_append(GTK_BOX(left), search_bar);
         GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-        gtk_box_append(GTK_BOX(box), scroll);
+        gtk_box_append(GTK_BOX(box), left);
         gtk_box_append(GTK_BOX(box), app->viewer_box);
         win = gtk_window_new();
         gtk_window_set_default_size(GTK_WINDOW(win), 700, 600);
@@ -347,6 +334,17 @@ static gboolean key(guint keyval, GdkModifierType state) {
 static const gchar* selected(void) {
     ExplorerRow* row = tree_nav_selected(app);
     return row != NULL ? row->name : "-";
+}
+
+/* The entry and the prompt of the explorer's search bar */
+static GtkWidget* search_entry(void) {
+    GtkWidget* w = gtk_widget_get_first_child(gtk_widget_get_first_child(search_bar));
+    while (w != NULL && !GTK_IS_ENTRY(w)) w = gtk_widget_get_next_sibling(w);
+    return w;
+}
+
+static const gchar* search_prompt(void) {
+    return gtk_label_get_text(GTK_LABEL(gtk_widget_get_first_child(gtk_widget_get_first_child(search_bar))));
 }
 
 static void select_name(const gchar* name) {
@@ -443,13 +441,22 @@ static void test_navigation(void) {
     g_assert_true(key(GDK_KEY_g, 0));
     g_assert_true(key(GDK_KEY_t, 0));
     g_assert_cmpint(gtk_notebook_get_current_page(GTK_NOTEBOOK(app->notebook)), ==, 1);
-    /* / and n: the search */
+    /* / and n: the search bar opens (Vim's), its text selects, n and N move */
     g_string_truncate(calls, 0);
     g_assert_true(key(GDK_KEY_slash, 0));
+    g_assert_true(gtk_widget_get_visible(search_bar));
+    g_assert_cmpstr(search_prompt(), ==, "/");
+    gtk_editable_set_text(GTK_EDITABLE(search_entry()), "mp");
+    g_assert_cmpstr(selected(), ==, "movie.mp4");
     g_assert_true(key(GDK_KEY_n, 0));
+    g_assert_cmpstr(selected(), ==, "song.mp3");
     g_assert_true(key(GDK_KEY_N, GDK_SHIFT_MASK));
+    g_assert_cmpstr(selected(), ==, "movie.mp4");
+    hide_search(app);
+    select_name("f13.txt");
     g_assert_true(key(GDK_KEY_question, GDK_SHIFT_MASK)); /* ? the help, not a search */
-    g_assert_cmpstr(calls->str, ==, "[search bar 0 0][search 1][search -1][help]");
+    g_assert_cmpstr(calls->str, ==, "[help]");
+    g_assert_false(gtk_widget_get_visible(search_bar));
     g_assert_true(key(GDK_KEY_question, GDK_SHIFT_MASK));
     /* Emacs: C-o the dedicated editor, the focus kept; C-l in turns; C-x o */
     app->default_editor_mode = EDITOR_MODE_EMACS;
@@ -458,7 +465,9 @@ static void test_navigation(void) {
     g_assert_cmpstr(calls->str, ==, "[side f13.txt tree]");
     g_string_truncate(calls, 0);
     g_assert_true(key(GDK_KEY_r, GDK_CONTROL_MASK));
-    g_assert_cmpstr(calls->str, ==, "[search bar 0 1]");
+    g_assert_true(gtk_widget_get_visible(search_bar));
+    g_assert_cmpstr(search_prompt(), ==, "I-search backward: ");
+    hide_search(app);
     g_assert_true(key(GDK_KEY_l, GDK_CONTROL_MASK));
     g_assert_cmpint(app->nav_recenter_step, ==, 1);
     g_assert_true(key(GDK_KEY_l, GDK_CONTROL_MASK));

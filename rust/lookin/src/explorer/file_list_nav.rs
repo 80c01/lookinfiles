@@ -12,7 +12,7 @@ use crate::capi::media::{audio_preview_stop, video_preview_stop, video_tab_open}
 use crate::capi::preview_state::{preview_state_kind, preview_state_path, preview_state_set_file};
 use crate::explorer::remote::remote_refresh;
 use crate::explorer::remote_menu::remote_activate_selected;
-use crate::capi::search::{search_clear_explorer, search_forget_viewer_match};
+use crate::search::search::{search_clear_explorer, search_forget_viewer_match};
 use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::file_types::{file_kind_is_media, file_kind_of_path};

@@ -9,7 +9,7 @@
  * no private folder). The machines' folders are mounted with vfs_mount():
  * this test is the ssh they run (it answers with the output written for
  * the host) and serves SFTP (sftp_test_server.h). The explorer's
- * reload_directory() is real: its search_clear_explorer() and
+ * reload_directory() is real: its audio_preview_stop() and
  * terminal_open() are replaced (-Wl,--wrap), their calls recorded with the
  * folder shown; the disk's own mount
  * (remote_session_files_open()) is seen by vfs_is_remote(). Needs a
@@ -34,25 +34,15 @@
 static GString* calls;
 static gchar* fake_dir;
 
-/* reload_directory() clears the search first: the folder it shows then */
-void __wrap_search_clear_explorer(AppData* app);
-void __wrap_search_clear_explorer(AppData* app) {
-    g_string_append_printf(calls, "[reload %s]", app->base_dir);
-}
-
-/* The rest of the right pane, not there */
+/* The rest of the right pane, not there; reload_directory() stops the
+ * audio once it changed folders: the folder it shows then */
 void __wrap_audio_preview_stop(AppData* app);
 void __wrap_audio_preview_stop(AppData* app) {
-    (void)app;
+    g_string_append_printf(calls, "[reload %s]", app->base_dir);
 }
 
 void __wrap_video_preview_stop(AppData* app);
 void __wrap_video_preview_stop(AppData* app) {
-    (void)app;
-}
-
-void __wrap_search_forget_viewer_match(AppData* app);
-void __wrap_search_forget_viewer_match(AppData* app) {
     (void)app;
 }
 
@@ -128,6 +118,36 @@ static void spin(gint ms) {
     while (g_get_monotonic_time() < end) {
         if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
     }
+}
+
+/* The listings run in the background: up to 10 s for cond (no fixed wait,
+ * the machine may be loaded) */
+static void wait_until(gboolean (*cond)(void)) {
+    gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+    while (!cond() && g_get_monotonic_time() < end) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
+    }
+    spin(20);
+}
+
+static gboolean files_redrawn(void) {
+    return strstr(calls->str, "[files]") != NULL;
+}
+
+static gboolean a_listed(void) {
+    return machine_disks_find("rem_a", "/") != NULL;
+}
+
+static gboolean b_listed(void) {
+    return machine_disks_find("rem_b", "/") != NULL;
+}
+
+static gboolean both_listed(void) {
+    return a_listed() && b_listed();
+}
+
+static gboolean nas_listed(void) {
+    return machine_disks_find("rem_a", "/mnt/nas") != NULL;
 }
 
 static RemoteMachine* add_machine(const gchar* id, const gchar* host, const gchar* mount, gboolean connected) {
@@ -274,7 +294,7 @@ static void test_rows(void) {
     g_assert_true(machine_disks_row_toggled(app, find_row("remote", "rem_a"), TRUE));
     g_assert_true(machine_disks_row_toggled(app, find_row("remote", "rem_a"), TRUE)); /* already running */
     g_assert_true(machine_disks_any_expanded()); /* one machine */
-    spin(400);
+    wait_until(files_redrawn);
     log = take_log();
     g_assert_cmpstr(log, ==, "[" PREFIX "a]");
     g_free(log);
@@ -321,7 +341,7 @@ static void test_rows(void) {
     text = rebuild(TRUE);
     g_assert_true(g_str_has_prefix(text, " remote a +{ remote_disks Disks +{ remote_hint Loading… } }"));
     g_free(text);
-    spin(400);
+    wait_until(files_redrawn);
     g_assert_cmpstr(calls->str, ==, "[files]");
     text = rebuild(TRUE);
     g_assert_true(g_str_has_prefix(
@@ -341,7 +361,7 @@ static void test_rows(void) {
     machine_disks_forget(NULL);
     answer(PREFIX "a", findmnt());
     g_free(rebuild(TRUE));
-    spin(400);
+    wait_until(a_listed);
     log = take_log();
     g_assert_cmpstr(log, ==, "[" PREFIX "a]");
     g_free(log);
@@ -350,7 +370,7 @@ static void test_rows(void) {
     machine_disks_forget("rem_a");
     answer(PREFIX "a", "TARGET=\"/mnt/nas\" SOURCE=\"nas:/export\" FSTYPE=\"nfs4\" SIZE=\"\" AVAIL=\"\"\n");
     g_free(rebuild(TRUE));
-    spin(400);
+    wait_until(nas_listed);
     g_free(rebuild(TRUE));
     g_free(take_log());
     d = machine_disks_find("rem_a", "/mnt/nas");
@@ -372,7 +392,7 @@ static void test_disconnected_meanwhile(void) {
     mb->is_connected = TRUE;
     app->sidebar_view = SIDEBAR_VIEW_FILES;
     g_free(rebuild(TRUE));
-    spin(400);
+    wait_until(b_listed);
     g_assert_cmpstr(calls->str, ==, "");
     g_assert_nonnull(machine_disks_find("rem_b", "/"));
     /* Not connected or without a mount point: never listed */
@@ -406,7 +426,7 @@ static void test_expanded(void) {
     g_assert_true(machine_disks_is_expanded("rem_a"));
     g_assert_false(machine_disks_is_expanded("rem_off"));
     g_assert_false(machine_disks_is_expanded(NULL));
-    spin(400);
+    wait_until(both_listed);
     /* b in a closed folder: not expanded there */
     gchar* text = rebuild(FALSE);
     g_assert_true(strstr(text, " remote a +{ remote_disks Disks [2] +{") != NULL);
@@ -453,7 +473,7 @@ static void test_selection_and_keys(void) {
     if (no_display()) return;
     setup();
     machine_disks_set_expanded(app, TRUE);
-    spin(400);
+    wait_until(both_listed);
     g_free(rebuild(TRUE));
     g_string_truncate(calls, 0);
     /* Nothing selected */
@@ -483,7 +503,7 @@ static void test_selection_and_keys(void) {
     g_assert_cmpstr(machine_disks_selected_machine(app), ==, "rem_a");
     g_assert_true(machine_disks_activate_selected(app));
     cancel_listing_scans(app);
-    g_assert_cmpstr(calls->str, ==, "[reload /virtual/a/data][chrome][chrome]");
+    g_assert_cmpstr(calls->str, ==, "[chrome][reload /virtual/a/data][chrome]");
     g_assert_cmpstr(app->base_dir, ==, "/virtual/a/data");
 
     g_assert_cmpstr(app->current_remote_id, ==, "rem_a");

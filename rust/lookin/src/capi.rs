@@ -432,6 +432,7 @@ pub mod editor_modes {
     use crate::glib::Gboolean;
 
     extern "C" {
+        pub fn editor_modes_load_css();
         pub fn editor_mode_toggle_wrap(tab: *mut EditorTab) -> Gboolean;
         pub fn editor_mode_get_wrap(tab: *mut EditorTab) -> Gboolean;
         pub fn editor_save_tab_as(app: *mut crate::core::app_types::AppData, tab: *mut EditorTab,
@@ -574,18 +575,6 @@ pub mod jpeg_decode {
     extern "C" {
         pub fn jpeg_decode_file(path: *const c_char, width: c_int, height: c_int, cancellable: *mut GCancellable)
                                 -> *mut GdkPixbuf;
-    }
-}
-
-/// src/search/search.h (C)
-pub mod search {
-    use crate::core::app_types::AppData;
-
-    extern "C" {
-        pub fn search_forget_viewer_match(app: *mut AppData);
-        pub fn search_clear_explorer(app: *mut AppData);
-        pub fn show_search(app: *mut AppData, from_viewer: crate::glib::Gboolean, backward: crate::glib::Gboolean);
-        pub fn do_search(app: *mut AppData, direction: std::ffi::c_int);
     }
 }
 

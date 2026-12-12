@@ -8,7 +8,7 @@
  * eject and its notice, the errors as notices but a handled one, a disk
  * that cannot be unmounted), the terminals, and the view redrawn once
  * after a burst of monitor signals. The explorer's reload_directory() is
- * real (HOME is a folder of the test): its search_clear_explorer() and
+ * real (HOME is a folder of the test): its audio_preview_stop() and
  * terminal_open() are replaced (-Wl,--wrap), their calls recorded with the
  * folder shown. Needs a display: skipped without one. */
 #include "explorer/local_machine.h"
@@ -28,25 +28,15 @@ static const gchar* rel(const gchar* path) {
     return path != NULL && g_str_has_prefix(path, home) ? path + strlen(home) : path;
 }
 
-/* reload_directory() clears the search first: the folder it shows then */
-void __wrap_search_clear_explorer(AppData* app);
-void __wrap_search_clear_explorer(AppData* app) {
-    g_string_append_printf(calls, "[reload %s]", rel(app->base_dir));
-}
-
-/* The rest of the right pane, not there */
+/* The rest of the right pane, not there; reload_directory() stops the
+ * audio once it changed folders: the folder it shows then */
 void __wrap_audio_preview_stop(AppData* app);
 void __wrap_audio_preview_stop(AppData* app) {
-    (void)app;
+    g_string_append_printf(calls, "[reload %s]", rel(app->base_dir));
 }
 
 void __wrap_video_preview_stop(AppData* app);
 void __wrap_video_preview_stop(AppData* app) {
-    (void)app;
-}
-
-void __wrap_search_forget_viewer_match(AppData* app);
-void __wrap_search_forget_viewer_match(AppData* app) {
     (void)app;
 }
 
@@ -294,7 +284,7 @@ static void test_open(void) {
     app->sidebar_view = SIDEBAR_VIEW_REMOTE;
     local_machine_open(app);
     cancel_listing_scans(app);
-    g_assert_cmpstr(calls->str, ==, "[reload ][chrome][chrome]"); /* the reload's, then the view's */
+    g_assert_cmpstr(calls->str, ==, "[chrome][reload ][chrome]"); /* the reload's, then the view's */
     g_assert_null(app->current_remote_id);
     g_assert_null(app->workspaces[0].remote_id);
     g_assert_cmpint(app->sidebar_view, ==, SIDEBAR_VIEW_FILES);
@@ -322,7 +312,7 @@ static void test_open(void) {
     local_machine_terminal_selected(app);
     local_machine_toggle_selected(app); /* not a disk: as Enter */
     cancel_listing_scans(app);
-    g_assert_cmpstr(calls->str, ==, "[reload /work][chrome][chrome][chrome][terminal 0 /work][reload /work][chrome][chrome]");
+    g_assert_cmpstr(calls->str, ==, "[chrome][reload /work][chrome][chrome][terminal 0 /work][chrome][reload /work][chrome]");
     /* Enter on Disks expands or collapses it */
     ExplorerRow* disks = find(LOCAL_DISKS_ROW, NULL);
     g_assert_true(explorer_tree_is_expanded(tree, disks));
@@ -346,7 +336,7 @@ static void test_disks(void) {
     local_machine_activate_selected(app);
     cancel_listing_scans(app);
     local_machine_terminal_selected(app);
-    g_assert_cmpstr(calls->str, ==, "[reload /media/data][chrome][chrome][chrome][terminal 0 /media/data]");
+    g_assert_cmpstr(calls->str, ==, "[chrome][reload /media/data][chrome][chrome][terminal 0 /media/data]");
     /* Unmounted: the explorer leaves it first */
     g_string_truncate(calls, 0);
     g_free(app->base_dir);
@@ -354,8 +344,8 @@ static void test_disks(void) {
     app->sidebar_view = SIDEBAR_VIEW_REMOTE; /* the Machines view: redrawn once it is gone */
     local_machine_toggle_selected(app);
     cancel_listing_scans(app);
-    WAIT_FOR(CALLS_ARE("[reload ][chrome][files]") && g_strcmp0(fake_disk_log->str, "[unmount Data op 1]") == 0);
-    g_assert_cmpstr(calls->str, ==, "[reload ][chrome][files]");
+    WAIT_FOR(CALLS_ARE("[chrome][reload ][files]") && g_strcmp0(fake_disk_log->str, "[unmount Data op 1]") == 0);
+    g_assert_cmpstr(calls->str, ==, "[chrome][reload ][files]");
     g_assert_cmpstr(fake_disk_log->str, ==, "[unmount Data op 1]");
     g_assert_null(app_notice_get(app, NULL, NULL));
     /* A volume mounts, then opens; no terminal while not mounted */
@@ -366,10 +356,10 @@ static void test_disks(void) {
     local_machine_terminal_selected(app);
     g_assert_cmpstr(calls->str, ==, "");
     local_machine_activate_selected(app);
-    WAIT_FOR(CALLS_ARE("[reload /media/key][chrome][chrome][chrome]") && g_strcmp0(fake_disk_log->str, "[mount KEY op 1]") == 0);
+    WAIT_FOR(CALLS_ARE("[chrome][reload /media/key][chrome][chrome]") && g_strcmp0(fake_disk_log->str, "[mount KEY op 1]") == 0);
     cancel_listing_scans(app);
     g_assert_cmpstr(fake_disk_log->str, ==, "[mount KEY op 1]");
-    g_assert_cmpstr(calls->str, ==, "[reload /media/key][chrome][chrome][chrome]"); /* the files view then: no redraw; the folder read */
+    g_assert_cmpstr(calls->str, ==, "[chrome][reload /media/key][chrome][chrome]"); /* the files view then: no redraw; the folder read */
     /* The eject: the notice */
     g_free(rebuild());
     g_string_truncate(calls, 0);

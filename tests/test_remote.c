@@ -46,16 +46,6 @@ void __wrap_terminal_open_remote(AppData* app, const gchar* machine_id) {
     g_string_append_printf(calls, "[ssh terminal %s]", machine_id);
 }
 
-void __wrap_search_clear_explorer(AppData* app);
-void __wrap_search_clear_explorer(AppData* app) {
-    (void)app;
-}
-
-void __wrap_search_forget_viewer_match(AppData* app);
-void __wrap_search_forget_viewer_match(AppData* app) {
-    (void)app;
-}
-
 void __wrap_audio_preview_stop(AppData* app);
 void __wrap_audio_preview_stop(AppData* app) {
     (void)app;

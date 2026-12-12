@@ -5,7 +5,7 @@ use crate::preview::preview_busy::preview_busy_stop;
 use crate::capi::preview_doc_view::preview_doc_keep_top;
 use crate::capi::preview_state::{preview_state_kind, preview_state_path, preview_state_raw, preview_state_set_zoom,
                                  preview_state_slides, preview_state_zoom};
-use crate::capi::search::search_forget_viewer_match;
+use crate::search::search::search_forget_viewer_match;
 use crate::core::app_events::{app_emit, app_notice};
 use crate::core::app_types::AppData;
 use crate::gettext::tr_static;

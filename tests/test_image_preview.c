@@ -12,6 +12,7 @@
 #include "core/app_events.h"
 #include "core/file_types.h"
 #include "preview/preview_busy.h"
+#include "search/search.h"
 #include "display_test.h"
 
 #include <glib/gstdio.h>
@@ -33,7 +34,6 @@ gboolean __wrap_preview_state_raw(const AppData* app);
 gint __wrap_preview_state_kind(const AppData* app);
 const gchar* __wrap_preview_state_path(const AppData* app);
 gboolean __wrap_preview_state_slides(const AppData* app);
-void __wrap_search_forget_viewer_match(AppData* app);
 void __wrap_preview_doc_keep_top(GtkTextView* view, const gchar* path);
 
 gdouble __wrap_preview_state_zoom(const AppData* app) {
@@ -65,11 +65,6 @@ const gchar* __wrap_preview_state_path(const AppData* app) {
 gboolean __wrap_preview_state_slides(const AppData* app) {
     (void)app;
     return S.slides;
-}
-
-void __wrap_search_forget_viewer_match(AppData* app) {
-    (void)app;
-    g_string_append(calls, " forget");
 }
 
 void __wrap_preview_doc_keep_top(GtkTextView* view, const gchar* path) {
@@ -195,13 +190,36 @@ static void test_render(void) {
     gchar* png = write_png(&w, "p.png", 40, 20);
     S.path = png;
     S.kind = FILE_KIND_IMAGE;
+    /* A viewer search left its match at "p" (offset 2) */
+    search_init(w.app);
+    GtkWidget* bar = g_object_ref_sink(search_bar_new(w.app, TRUE));
+    gtk_text_buffer_set_text(w.app->buffer, "abp", -1);
+    show_search(w.app, TRUE, FALSE);
+    GtkWidget* entry = gtk_widget_get_first_child(gtk_widget_get_first_child(bar));
+    while (entry != NULL && !GTK_IS_ENTRY(entry)) entry = gtk_widget_get_next_sibling(entry);
+    gtk_editable_set_text(GTK_EDITABLE(entry), "p");
+    hide_search(w.app);
     render_wait(&w, png);
+    /* The render forgot it: the next "p" is the first of the text, not the
+     * one after offset 2. Offsets count the text without the picture (the
+     * search reads gtk_text_buffer_get_text()) */
+    do_viewer_search(w.app, +1);
+    GtkTextIter ms, me, first, last;
+    gtk_text_buffer_get_selection_bounds(w.app->buffer, &ms, &me);
+    gtk_text_buffer_get_bounds(w.app->buffer, &first, &last);
+    gchar* plain = gtk_text_buffer_get_text(w.app->buffer, &first, &last, FALSE);
+    glong p_at = g_utf8_pointer_to_offset(plain, strchr(plain, 'p'));
+    g_free(plain);
+    g_assert_cmpint(gtk_text_iter_get_offset(&ms), ==, p_at);
+    g_assert_cmpint(gtk_text_iter_get_offset(&me), ==, p_at + 1);
+    search_free(w.app);
+    g_object_unref(bar);
+    gtk_text_buffer_select_range(w.app->buffer, &ms, &ms);
     gchar* text = buffer_text(&w);
     g_assert_nonnull(strstr(text, "p.png\n"));
     g_assert_nonnull(strstr(text, "PNG  •  40 × 20 px  •  "));
     g_assert_nonnull(strstr(text, "  [1:1 scale]\n\n"));
     g_free(text);
-    g_assert_nonnull(strstr(calls->str, "forget"));
     GtkTextIter at;
     GdkPaintable* p = first_paintable(&w, &at);
     g_assert_nonnull(p);
