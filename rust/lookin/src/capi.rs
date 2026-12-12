@@ -466,10 +466,15 @@ pub mod preview_sync {
 /// src/preview/pdf.h (C)
 pub mod pdf {
     use crate::core::app_types::AppData;
-    use std::ffi::c_char;
+    use crate::glib::Gboolean;
+    use std::ffi::{c_char, c_int};
 
     extern "C" {
         pub fn render_pdf_preview(app: *mut AppData, name: *const c_char, full: *const c_char);
+        pub fn pdf_preview_show_point(app: *mut AppData, page: c_int, y: f64, align: f64) -> Gboolean;
+        pub fn pdf_preview_point_align(app: *mut AppData, page: c_int, y: f64) -> f64;
+        pub fn pdf_preview_page_at(app: *mut AppData, x: c_int, y: c_int, page: *mut c_int, px: *mut f64,
+                                   py: *mut f64) -> Gboolean;
     }
 }
 
