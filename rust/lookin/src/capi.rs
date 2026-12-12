@@ -442,22 +442,11 @@ pub mod editor_modes {
         pub fn editor_mode_goto_line(tab: *mut EditorTab, line: std::ffi::c_int);
         pub fn editor_bar_label_shrinkable(label: *mut gtk4::ffi::GtkWidget, mode: gtk4::pango::ffi::PangoEllipsizeMode);
         pub fn editor_modes_step_tab(tab: *mut EditorTab, step: std::ffi::c_int);
-    }
-}
-
-/// src/editor/editor_emacs.c (C, editor_modes_private.h)
-pub mod editor_emacs {
-    use crate::core::app_types::EditorTab;
-    use crate::editor::editor_modes_private::EmacsPromptFunc;
-    use crate::glib::Gboolean;
-    use gtk4::glib::ffi::GPtrArray;
-    use std::ffi::c_char;
-
-    extern "C" {
-        pub fn emacs_prompt(tab: *mut EditorTab, prompt: *const c_char, initial: *const c_char, cb: EmacsPromptFunc,
-                            data: *mut c_char);
-        pub fn emacs_prompt_set_completions(tab: *mut EditorTab, candidates: *mut GPtrArray, last_word: Gboolean);
-        pub fn emacs_echo(tab: *mut EditorTab, msg: *const c_char);
+        pub fn editor_mode_format_paragraph(tab: *mut EditorTab, target_width: std::ffi::c_int);
+        pub fn editor_mode_change_case(tab: *mut EditorTab, mode: std::ffi::c_int);
+        pub fn editor_mode_replace(tab: *mut EditorTab, query: *const std::ffi::c_char,
+                                   replacement: *const std::ffi::c_char, replace_all: Gboolean) -> std::ffi::c_int;
+        pub fn editor_bar_clip(child: *mut gtk4::ffi::GtkWidget) -> *mut gtk4::ffi::GtkWidget;
     }
 }
 

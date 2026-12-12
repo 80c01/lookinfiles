@@ -5,7 +5,7 @@
 //! \begin{name} and its \end{name}.
 
 use crate::capi::editor::editor_mode_message;
-use crate::capi::editor_emacs::emacs_prompt;
+use crate::editor::editor_emacs::emacs_prompt;
 use crate::editor::editor_vim::vim_is_inserting;
 use crate::code::code_symbol::{code_lang_from_name, LANG_LATEX};
 use crate::core::app_types::EditorTab;

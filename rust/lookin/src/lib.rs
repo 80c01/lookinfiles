@@ -375,6 +375,7 @@ pub mod debug {
 
 pub mod editor {
     pub mod editor_block_cursor;
+    pub mod editor_emacs;
     pub mod editor_defs;
     pub mod editor_expand;
     pub mod editor_info;

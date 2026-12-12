@@ -5,7 +5,8 @@
  * priorities, tags, checkboxes and cookies, tables, timestamps, templates,
  * the prompts (dates, tags, links, regexps), links opened, navigation, the
  * C-c prefixes and their messages, the keys claimed, the M-x names. The C
- * functions it calls (editor_emacs.c, editor.c) and the clock are wrapped;
+ * functions it calls (editor.c) and the clock are wrapped, the Emacs
+ * minibuffer is real;
  * Vim tabs have a real engine (Insert mode unless set otherwise). Needs a display (GTK): skipped without one. */
 #include "editor/editor.h"
 #include "editor/editor_modes.h"
@@ -16,40 +17,6 @@
 #include <string.h>
 
 static GString* events;
-static gchar* echo;
-
-typedef struct {
-    EditorTab* tab;
-    EmacsPromptFunc cb;
-    gchar* data;
-} Prompt;
-static Prompt prompt;
-
-void __wrap_emacs_echo(EditorTab* tab, const gchar* msg);
-void __wrap_emacs_echo(EditorTab* tab, const gchar* msg) {
-    (void)tab;
-    g_free(echo);
-    echo = g_strdup(msg);
-}
-
-void __wrap_emacs_prompt(EditorTab* tab, const gchar* text, const gchar* initial, EmacsPromptFunc cb, gchar* data);
-void __wrap_emacs_prompt(EditorTab* tab, const gchar* text, const gchar* initial, EmacsPromptFunc cb, gchar* data) {
-    g_string_append_printf(events, "[prompt '%s' '%s' %s]", text, initial, data != NULL ? data : "-");
-    g_free(prompt.data);
-    prompt = (Prompt){tab, cb, data};
-}
-
-void __wrap_emacs_prompt_set_completions(EditorTab* tab, GPtrArray* candidates, gboolean last_word);
-void __wrap_emacs_prompt_set_completions(EditorTab* tab, GPtrArray* candidates, gboolean last_word) {
-    (void)tab;
-    g_string_append_printf(events, "[completions %d", last_word);
-    for (guint i = 0; i < candidates->len; i++) {
-        g_string_append_printf(events, " %s", (const gchar*)g_ptr_array_index(candidates, i));
-    }
-    g_string_append(events, "]");
-    g_ptr_array_unref(candidates);
-}
-
 void __wrap_editor_tab_label_update(EditorTab* tab);
 void __wrap_editor_tab_label_update(EditorTab* tab) {
     (void)tab;
@@ -104,6 +71,42 @@ static void set_inserting(World* w, gboolean on) {
     gtk_text_buffer_place_cursor(w->tab.buffer, &it);
 }
 
+static World* cur;
+
+/* The Emacs echo area */
+static const gchar* echo_now(void) {
+    return gtk_label_get_text(GTK_LABEL(cur->st.emacs_mb_echo));
+}
+
+static void echo_clear(void) {
+    gtk_label_set_text(GTK_LABEL(cur->st.emacs_mb_echo), "");
+}
+
+/* The prompt opened since the last look, as events: emacs_prompt() sets
+ * the prompt label, emptied here once seen */
+static void flush_prompt(void) {
+    if (cur == NULL) return;
+    EditorModeState* st = &cur->st;
+    GtkLabel* l = GTK_LABEL(st->emacs_mb_prompt);
+    if (st->emacs_mini_mode != EMACS_MINI_CALLBACK || *gtk_label_get_text(l) == '\0') return;
+    g_string_append_printf(events, "[prompt '%s' '%s' %s]", gtk_label_get_text(l),
+                           gtk_editable_get_text(GTK_EDITABLE(st->emacs_mb_entry)),
+                           st->emacs_prompt_data != NULL ? st->emacs_prompt_data : "-");
+    if (st->emacs_completions != NULL) {
+        g_string_append_printf(events, "[completions %d", st->emacs_complete_word);
+        for (guint i = 0; i < st->emacs_completions->len; i++) {
+            g_string_append_printf(events, " %s", (const gchar*)g_ptr_array_index(st->emacs_completions, i));
+        }
+        g_string_append(events, "]");
+    }
+    gtk_label_set_text(l, "");
+}
+
+static const gchar* events_now(void) {
+    flush_prompt();
+    return events->str;
+}
+
 static World* world_new(const gchar* name, EditorMode mode, const gchar* text) {
     World* w = g_new0(World, 1);
     w->app = g_new0(AppData, 1);
@@ -122,8 +125,10 @@ static World* world_new(const gchar* name, EditorMode mode, const gchar* text) {
     gtk_text_buffer_place_cursor(w->tab.buffer, &s);
     w->tab.view = gtk_text_view_new_with_buffer(w->tab.buffer);
     gtk_window_set_child(GTK_WINDOW(w->win), w->tab.view);
+    emacs_build_ui(&w->tab, &w->st);
+    g_object_ref_sink(w->st.emacs_box);
+    cur = w;
     g_string_truncate(events, 0);
-    g_clear_pointer(&echo, g_free);
     w->st.vim_cl_echo = g_object_ref_sink(gtk_label_new(""));
     if (mode == EDITOR_MODE_VIM) set_inserting(w, TRUE);
     return w;
@@ -139,9 +144,11 @@ static void world_free(World* w) {
     g_free(w->tab.name);
     g_free(w->tab.path);
     g_free(w->app);
+    g_object_unref(w->st.emacs_box);
+    g_free(w->st.emacs_prompt_data);
+    if (w->st.emacs_completions != NULL) g_ptr_array_unref(w->st.emacs_completions);
     g_free(w);
-    g_clear_pointer(&prompt.data, g_free);
-    prompt = (Prompt){0};
+    cur = NULL;
 }
 
 static gchar* text_of(World* w) {
@@ -196,25 +203,28 @@ static gboolean key(World* w, guint keyval, GdkModifierType mods) {
 /* C-c then a key (with Ctrl or not) */
 static void cc(World* w, guint keyval, gboolean ctrl) {
     g_assert_true(key(w, GDK_KEY_c, GDK_CONTROL_MASK));
-    g_assert_cmpstr(echo, ==, "C-c-");
+    g_assert_cmpstr(echo_now(), ==, "C-c-");
     g_assert_true(key(w, keyval, ctrl ? GDK_CONTROL_MASK : 0));
 }
 
 static void echo_is(const gchar* expected) {
-    g_assert_cmpstr(echo, ==, expected);
+    g_assert_cmpstr(echo_now(), ==, expected);
 }
 
 static void events_are(const gchar* expected) {
+    flush_prompt();
     g_assert_cmpstr(events->str, ==, expected);
     g_string_truncate(events, 0);
 }
 
+/* The answer typed in the minibuffer (RET) */
 static void answer(const gchar* text) {
-    g_assert_nonnull(prompt.cb);
-    Prompt p = prompt;
-    prompt = (Prompt){0};
-    p.cb(p.tab, text, p.data);
-    g_free(p.data);
+    flush_prompt();
+    EditorModeState* st = &cur->st;
+    g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_CALLBACK);
+    g_assert_nonnull(st->emacs_prompt_cb);
+    gtk_editable_set_text(GTK_EDITABLE(st->emacs_mb_entry), text);
+    g_signal_emit_by_name(st->emacs_mb_entry, "activate");
 }
 
 /* ------------------------------------------------------------------------- */
@@ -488,7 +498,7 @@ static void test_todo_priority_tags(void) {
     answer("");
     /* C-c C-c on a heading: tags; on a checkbox: toggled with the cookies */
     cc(w, GDK_KEY_c, TRUE);
-    g_assert_nonnull(strstr(events->str, "[prompt 'Tags"));
+    g_assert_nonnull(strstr(events_now(), "[prompt 'Tags"));
     g_string_truncate(events, 0);
     cursor_at(w, 3, 0);
     cc(w, GDK_KEY_c, TRUE);
@@ -548,7 +558,7 @@ static void test_dates(void) {
     assert_text(w, "* Task<2026-11-04 Wed>\nAt <2026-11-02 Mon 10:00> ok");
     w->st.emacs_universal_arg = TRUE;
     cc(w, GDK_KEY_exclam, FALSE);
-    g_assert_nonnull(strstr(events->str, "'Date and time (now, +3, +2w, mon, 2026-11-02 10:00): ' '' @["));
+    g_assert_nonnull(strstr(events_now(), "'Date and time (now, +3, +2w, mon, 2026-11-02 10:00): ' '' @["));
     answer("today"); /* the cursor is on the new timestamp: replaced */
     assert_text(w, "* Task[2026-11-04 Wed 10:07]\nAt <2026-11-02 Mon 10:00> ok");
     /* On a timestamp: replaced */
@@ -667,7 +677,7 @@ static void test_links_navigation(void) {
     for (guint i = 0; i < G_N_ELEMENTS(LINKS); i++) {
         if (LINKS[i].col < 0) cursor_at(w, 5, 1);
         else cursor_at(w, 1, LINKS[i].col);
-        g_clear_pointer(&echo, g_free);
+        echo_clear();
         cc(w, GDK_KEY_o, FALSE);
         events_are(LINKS[i].events);
         if (LINKS[i].echo != NULL) echo_is(LINKS[i].echo);
@@ -731,14 +741,14 @@ static void test_sparse_prefixes(void) {
     assert_hidden(w, "01110010");
     g_assert_true(orgmode_editor_command(&w->tab, "org-occur"));
     answer("[");
-    g_assert_nonnull(echo);
+    g_assert_cmpstr(echo_now(), !=, "");
     g_assert_true(orgmode_editor_command(&w->tab, "org-sparse-tree"));
     answer("TODO|DONE");
     echo_is("3 matches found");
-    g_clear_pointer(&echo, g_free);
+    echo_clear();
     g_assert_true(orgmode_editor_command(&w->tab, "org-sparse-tree"));
     answer("");
-    g_assert_null(echo);
+    g_assert_cmpstr(echo_now(), ==, "");
     cc(w, GDK_KEY_slash, FALSE);
     g_assert_true(key(w, GDK_KEY_x, 0));
     echo_is("C-c / x is undefined");

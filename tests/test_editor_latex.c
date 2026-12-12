@@ -11,7 +11,7 @@
  * \begin and its \end (renamed while typing, the link ended by an edit
  * elsewhere or a broken name, one undo step for both, undo and redo not
  * renaming again, Vim's own undo, two views). editor_mode_message,
- * emacs_prompt (still C) is wrapped; Vim's Insert mode is the engine's. Needs a display
+ * is wrapped; the Emacs minibuffer is real; Vim's Insert mode is the engine's. Needs a display
  * (GTK): skipped without one. */
 #include "editor/editor_modes.h"
 #include "editor/editor_modes_private.h"
@@ -21,33 +21,10 @@
 #include <string.h>
 
 static GString* events;
-static EmacsPromptFunc prompt_cb;
-static EditorTab* prompt_tab;
-static gchar* prompt_data;
-
 void __wrap_editor_mode_message(EditorTab* tab, const gchar* msg);
 void __wrap_editor_mode_message(EditorTab* tab, const gchar* msg) {
     (void)tab;
     g_string_append_printf(events, "[%s]", msg);
-}
-
-void __wrap_emacs_prompt(EditorTab* tab, const gchar* text, const gchar* initial, EmacsPromptFunc cb, gchar* data);
-void __wrap_emacs_prompt(EditorTab* tab, const gchar* text, const gchar* initial, EmacsPromptFunc cb, gchar* data) {
-    g_string_append_printf(events, "[prompt %s|%s]", text, initial);
-    g_free(prompt_data);
-    prompt_cb = cb;
-    prompt_tab = tab;
-    prompt_data = data;
-}
-
-static void answer_prompt(const gchar* text) {
-    g_assert_nonnull(prompt_cb);
-    EmacsPromptFunc cb = prompt_cb;
-    gchar* data = prompt_data;
-    prompt_cb = NULL;
-    prompt_data = NULL;
-    cb(prompt_tab, text, data);
-    g_free(data);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -61,6 +38,7 @@ typedef struct {
     GtkWidget* main_win;
     VimEngine* vim;
 } World;
+static World* cur;
 
 static void wait_ms(guint ms) {
     gint64 end = g_get_monotonic_time() + (gint64)ms * 1000;
@@ -145,6 +123,9 @@ static World* world_new(const gchar* text, const gchar* path, EditorMode mode) {
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), t->view);
     gtk_widget_set_size_request(sw, 360, 200);
     w->win = display_test_window(sw);
+    emacs_build_ui(t, &w->st);
+    g_object_ref_sink(w->st.emacs_box);
+    cur = w;
     editor_latex_attach(t);
     set_text(w->buffer, text);
     g_string_truncate(events, 0);
@@ -159,9 +140,11 @@ static void world_free(World* w) {
     g_free(w->tab.path);
     g_object_unref(w->buffer);
     g_free(w->app);
+    g_object_unref(w->st.emacs_box);
+    g_free(w->st.emacs_prompt_data);
+    if (w->st.emacs_completions != NULL) g_ptr_array_unref(w->st.emacs_completions);
     g_free(w);
-    g_clear_pointer(&prompt_data, g_free);
-    prompt_cb = NULL;
+    cur = NULL;
     wait_ms(10);
 }
 
@@ -169,7 +152,41 @@ static gboolean key(World* w, guint keyval, GdkModifierType state) {
     return editor_latex_handle_key(&w->tab, keyval, state);
 }
 
+/* The prompt opened since the last look, as an event: emacs_prompt() sets
+ * the prompt label, emptied here once seen */
+static void flush_prompt(void) {
+    if (cur == NULL) return;
+    EditorModeState* st = &cur->st;
+    GtkLabel* l = GTK_LABEL(st->emacs_mb_prompt);
+    if (st->emacs_mini_mode != EMACS_MINI_CALLBACK || *gtk_label_get_text(l) == '\0') return;
+    g_string_append_printf(events, "[prompt %s|%s]", gtk_label_get_text(l),
+                           gtk_editable_get_text(GTK_EDITABLE(st->emacs_mb_entry)));
+    gtk_label_set_text(l, "");
+}
+
+/* The answer typed in the minibuffer (RET); NULL goes to the callback as is */
+static void answer_prompt(const gchar* text) {
+    flush_prompt();
+    EditorModeState* st = &cur->st;
+    g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_CALLBACK);
+    g_assert_nonnull(st->emacs_prompt_cb);
+    if (text == NULL) {
+        EmacsPromptFunc cb = st->emacs_prompt_cb;
+        gchar* data = st->emacs_prompt_data;
+        st->emacs_prompt_cb = NULL;
+        st->emacs_prompt_data = NULL;
+        emacs_close_minibuffer(&cur->tab);
+        cb(&cur->tab, NULL, data);
+        g_free(data);
+        return;
+    }
+    gtk_editable_set_text(GTK_EDITABLE(st->emacs_mb_entry), text);
+    g_signal_emit_by_name(st->emacs_mb_entry, "activate");
+    g_assert_cmpint(st->emacs_mini_mode, !=, EMACS_MINI_CALLBACK);
+}
+
 static void events_are(const gchar* expected) {
+    flush_prompt();
     g_assert_cmpstr(events->str, ==, expected);
     g_string_truncate(events, 0);
 }
