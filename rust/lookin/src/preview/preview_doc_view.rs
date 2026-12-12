@@ -276,15 +276,29 @@ unsafe fn load_font_files(view: *mut gtk::GtkWidget, files: *const glib::GPtrArr
         if LOADED.with(|l| l.borrow().contains(&key)) {
             continue;
         }
-        if pango_font_map_add_font_file(map, path, null_mut()) != 0 {
+        if add_font_file(map, path, null_mut()) != 0 {
             LOADED.with(|l| l.borrow_mut().insert(key));
         }
     }
 }
 
-extern "C" {
-    fn pango_font_map_add_font_file(map: *mut pango_ffi::PangoFontMap, filename: *const c_char,
-                                    error: *mut *mut glib::GError) -> glib::gboolean;
+type AddFontFile = unsafe extern "C" fn(*mut pango_ffi::PangoFontMap, *const c_char,
+                                        *mut *mut glib::GError) -> glib::gboolean;
+
+/// pango_font_map_add_font_file, new in Pango 1.56: looked up at run time,
+/// so the program still links against an older Pango (the C built it only
+/// with PANGO_VERSION_CHECK(1, 56, 0)); without it no font file is loaded
+unsafe fn add_font_file(map: *mut pango_ffi::PangoFontMap, path: *const c_char,
+                        error: *mut *mut glib::GError) -> glib::gboolean {
+    static FUNC: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let f = *FUNC.get_or_init(|| {
+        libc::dlsym(libc::RTLD_DEFAULT, c"pango_font_map_add_font_file".as_ptr()) as usize
+    });
+    if f == 0 {
+        return 0;
+    }
+    let f: AddFontFile = std::mem::transmute(f);
+    f(map, path, error)
 }
 
 /// Decode an image scaled down to max_width (NULL if it cannot be decoded)
