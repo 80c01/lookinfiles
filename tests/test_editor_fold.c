@@ -13,9 +13,11 @@
  * NULL tabs left alone, two views sharing the folds; the ranges moved by
  * edits at their edges, a closed fold drawn, the reading's tab and delay,
  * a server answer as the built-in scan starts or just before the wait
- * ends. code_intel_provides, _request, _cancel and editor_mode_message
- * (still C) are wrapped, and g_task_run_in_thread (to see the scan
- * start). Needs a display (GTK): skipped without one. */
+ * ends. code_intel_provides, _request and _cancel (still C) are wrapped,
+ * and g_task_run_in_thread (to see the scan start); the messages are the
+ * texts the real editor_mode_message() puts in the mode's message label
+ * (gtk_label_set_text wrapped to log them). Needs a display (GTK):
+ * skipped without one. */
 #include "editor/editor_fold.h"
 #include "code/code_intel.h"
 #include "editor/editor_modes.h"
@@ -101,10 +103,14 @@ void __wrap_code_intel_cancel(AppData* app, EditorTab* tab, gint64 id) {
     g_string_append_printf(events, "[cancel %" G_GINT64_FORMAT "]", id);
 }
 
-void __wrap_editor_mode_message(EditorTab* tab, const gchar* msg);
-void __wrap_editor_mode_message(EditorTab* tab, const gchar* msg) {
-    (void)tab;
-    g_string_append_printf(events, "[%s]", msg);
+/* The message label of the tabs' modes (Notepad's status, Emacs' echo,
+ * Vim's command line): each text put there logged */
+static GtkWidget* msg_label;
+void __real_gtk_label_set_text(GtkLabel* label, const gchar* text);
+void __wrap_gtk_label_set_text(GtkLabel* label, const gchar* text);
+void __wrap_gtk_label_set_text(GtkLabel* label, const gchar* text) {
+    __real_gtk_label_set_text(label, text);
+    if (msg_label != NULL && GTK_WIDGET(label) == msg_label) g_string_append_printf(events, "[%s]", text);
 }
 
 /* The server answers the pending request (NULL text: a null result) */
@@ -188,6 +194,8 @@ static void view_init(World* w, EditorTab* t, EditorModeState* st, const gchar* 
     t->mode = mode;
     t->mode_state = st;
     st->tab = t;
+    if (msg_label == NULL) msg_label = g_object_ref_sink(gtk_label_new(NULL));
+    st->np_status_label = st->emacs_mb_echo = st->vim_cl_echo = msg_label;
     t->view = gtk_text_view_new_with_buffer(w->buffer);
     diff_gutter_attach(t->view, TRUE);
     w->app->editors = g_list_append(w->app->editors, t);

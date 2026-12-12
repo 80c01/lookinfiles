@@ -3,8 +3,9 @@
 //! status bar, and the Windows-style keys (with the VS Code keys of code
 //! navigation and whole lines).
 
-use crate::capi::editor::{editor_mode_message, editor_save_current};
-use crate::capi::editor_modes::{editor_bar_label_shrinkable, editor_mode_align_text, editor_mode_goto_line,
+use crate::capi::editor::editor_save_current;
+use crate::editor::editor_modes::editor_mode_message;
+use crate::editor::editor_modes::{editor_bar_label_shrinkable, editor_mode_align_text, editor_mode_goto_line,
                                 editor_save_tab_as};
 use crate::code::code_actions::{code_actions_format, code_actions_show};
 use crate::code::code_complete::code_complete_trigger;

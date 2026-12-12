@@ -4,22 +4,18 @@
  * replace and replace all, the keys of the entries, go to line, save and
  * save as, the Notepad keys (undo / redo, alignments, the Ctrl+K chord,
  * whole lines, code navigation messages, Escape), notepad_reset. The C it
- * calls (editor_modes.c, editor.c) is wrapped. Needs a display (GTK):
- * skipped without one. */
+ * calls (editor.c) is wrapped; editor_modes (Rust) is real: its messages in
+ * the status label, the alignment tags, the cursor of go to line, the file
+ * written by save as. Needs a display (GTK): skipped without one. */
 #include "core/app_events.h"
 #include "editor/editor.h"
 #include "editor/editor_modes.h"
 #include "editor/editor_modes_private.h"
 #include "display_test.h"
+#include <glib/gstdio.h>
 #include <string.h>
 
 static GString* events;
-
-void __wrap_editor_mode_message(EditorTab* tab, const gchar* msg);
-void __wrap_editor_mode_message(EditorTab* tab, const gchar* msg) {
-    (void)tab;
-    g_string_append_printf(events, "[message %s]", msg);
-}
 
 gboolean __wrap_editor_save_current(AppData* app);
 gboolean __wrap_editor_save_current(AppData* app) {
@@ -28,25 +24,6 @@ gboolean __wrap_editor_save_current(AppData* app) {
     return TRUE;
 }
 
-gboolean __wrap_editor_save_tab_as(AppData* app, EditorTab* tab, const gchar* path);
-gboolean __wrap_editor_save_tab_as(AppData* app, EditorTab* tab, const gchar* path) {
-    (void)app;
-    (void)tab;
-    g_string_append_printf(events, "[save as %s]", path);
-    return TRUE;
-}
-
-void __wrap_editor_mode_align_text(EditorTab* tab, GtkJustification just, gint width);
-void __wrap_editor_mode_align_text(EditorTab* tab, GtkJustification just, gint width) {
-    (void)tab;
-    g_string_append_printf(events, "[align %d %d]", just, width);
-}
-
-void __wrap_editor_mode_goto_line(EditorTab* tab, gint line);
-void __wrap_editor_mode_goto_line(EditorTab* tab, gint line) {
-    (void)tab;
-    g_string_append_printf(events, "[goto %d]", line);
-}
 
 static void on_next_panel(AppData* app) {
     (void)app;
@@ -85,6 +62,9 @@ static World* world_new(const gchar* name, const gchar* path, const gchar* text)
     gtk_text_buffer_get_start_iter(w->tab.buffer, &s);
     gtk_text_buffer_place_cursor(w->tab.buffer, &s);
     w->tab.view = gtk_text_view_new_with_buffer(w->tab.buffer);
+    w->tab.tab_label = g_object_ref_sink(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0));
+    gtk_box_append(GTK_BOX(w->tab.tab_label), gtk_image_new());
+    gtk_box_append(GTK_BOX(w->tab.tab_label), gtk_label_new(NULL));
     notepad_build_ui(&w->tab, &w->st);
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_box_append(GTK_BOX(box), w->tab.view);
@@ -98,6 +78,7 @@ static void world_free(World* w) {
     g_signal_handlers_disconnect_matched(w->tab.buffer, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, &w->tab);
     gtk_window_destroy(GTK_WINDOW(w->win));
     g_object_unref(w->tab.buffer);
+    g_object_unref(w->tab.tab_label);
     g_free(w->tab.name);
     g_free(w->tab.path);
     g_free(w->app);
@@ -115,6 +96,41 @@ static void events_are(const gchar* expected) {
 
 static void status_is(World* w, const gchar* expected) {
     g_assert_cmpstr(gtk_label_get_label(GTK_LABEL(w->st.np_status_label)), ==, expected);
+}
+
+/* A message of editor_mode_message() in the status label, then emptied */
+static void message_is(World* w, const gchar* expected) {
+    status_is(w, expected);
+    gtk_label_set_text(GTK_LABEL(w->st.np_status_label), "");
+}
+
+/* The cursor's line after an alignment, as an event: its leading spaces
+ * (the padding of a width) and the alignment tags on it */
+static void note_align(World* w) {
+    static const gchar* const NAMES[] = {"align-left", "align-center", "align-right", "align-fill"};
+    GtkTextIter it, end;
+    gtk_text_buffer_get_iter_at_mark(w->tab.buffer, &it, gtk_text_buffer_get_insert(w->tab.buffer));
+    gtk_text_iter_set_line_offset(&it, 0);
+    end = it;
+    if (!gtk_text_iter_ends_line(&end)) gtk_text_iter_forward_to_line_end(&end);
+    gchar* line = gtk_text_iter_get_text(&it, &end);
+    gint pad = 0;
+    while (line[pad] == ' ') pad++;
+    g_string_append_printf(events, "[%d %s", pad, line + pad);
+    g_free(line);
+    GtkTextTagTable* table = gtk_text_buffer_get_tag_table(w->tab.buffer);
+    for (guint i = 0; i < G_N_ELEMENTS(NAMES); i++) {
+        GtkTextTag* t = gtk_text_tag_table_lookup(table, NAMES[i]);
+        if (t == NULL) continue;
+        GtkTextIter p = it;
+        gboolean on = FALSE;
+        while (!on && gtk_text_iter_compare(&p, &end) <= 0) {
+            on = gtk_text_iter_has_tag(&p, t);
+            if (!gtk_text_iter_forward_char(&p)) break;
+        }
+        if (on) g_string_append_printf(events, " %s", NAMES[i]);
+    }
+    g_string_append(events, "]");
 }
 
 static void text_is(World* w, const gchar* expected) {
@@ -239,10 +255,14 @@ static void test_build(void) {
     g_assert_cmpstr(gtk_button_get_label(g_ptr_array_index(b, 7)), ==, "Right");
     g_ptr_array_unref(b);
     /* The alignment buttons */
+    gtk_text_buffer_set_text(w->tab.buffer, "ab", -1);
     click(st->np_find_bar, 5);
+    note_align(w);
     click(st->np_find_bar, 6);
+    note_align(w);
     click(st->np_find_bar, 7);
-    events_are("[align 0 80][align 2 80][align 1 80]");
+    note_align(w);
+    events_are("[0 ab][39 ab][78 ab]"); /* 80 columns */
     world_free(w);
     /* NULL tabs and tabs without a mode state */
     notepad_show_find(NULL, FALSE);
@@ -546,7 +566,11 @@ static void test_goto(void) {
     events_are("");
     set_entry(st->np_goto_entry, " 3 \t");
     click(st->np_goto_bar, 0);
-    events_are("[goto 3]");
+    events_are("");
+    GtkTextIter cursor;
+    gtk_text_buffer_get_iter_at_mark(w->tab.buffer, &cursor, gtk_text_buffer_get_insert(w->tab.buffer));
+    g_assert_cmpint(gtk_text_iter_get_line(&cursor), ==, 2);
+    g_assert_true(gtk_text_iter_starts_line(&cursor));
     status_is(w, "");
     g_assert_false(gtk_widget_get_visible(st->np_goto_bar));
     /* Escape in the entry, the close button */
@@ -583,9 +607,23 @@ static void test_save(void) {
     events_are("");
     g_assert_false(gtk_widget_get_visible(st->np_save_bar));
     notepad_show_save_as(&w->tab);
-    set_entry(st->np_save_entry, "/tmp/new.txt");
+    gchar* dir = g_dir_make_tmp("test-notepad-XXXXXX", NULL);
+    gchar* target = g_build_filename(dir, "new.txt", NULL);
+    set_entry(st->np_save_entry, target);
     click(st->np_save_bar, 0);
-    events_are("[save as /tmp/new.txt]");
+    events_are("");
+    /* Written there; the tab now that file */
+    gchar* written = NULL;
+    g_assert_true(g_file_get_contents(target, &written, NULL, NULL));
+    g_assert_cmpstr(written, ==, "x");
+    g_free(written);
+    g_assert_cmpstr(w->tab.path, ==, target);
+    g_assert_cmpstr(w->tab.name, ==, "new.txt");
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(gtk_widget_get_last_child(w->tab.tab_label))), ==, "new.txt");
+    g_unlink(target);
+    g_rmdir(dir);
+    g_free(target);
+    g_free(dir);
     g_assert_false(gtk_widget_get_visible(st->np_save_bar));
     /* Cancel, Escape */
     notepad_show_save_as(&w->tab);
@@ -648,10 +686,14 @@ static void test_keys(void) {
     text_is(w, "one\ntwo\nthree!");
     /* Alignments */
     g_assert_true(key(w, GDK_KEY_l, GDK_CONTROL_MASK));
+    note_align(w);
     g_assert_true(key(w, GDK_KEY_E, GDK_CONTROL_MASK));
+    note_align(w);
     g_assert_true(key(w, GDK_KEY_r, GDK_CONTROL_MASK));
+    note_align(w);
     g_assert_true(key(w, GDK_KEY_J, GDK_CONTROL_MASK));
-    events_are("[align 0 80][align 2 80][align 1 80][align 3 80]");
+    note_align(w);
+    events_are("[0 three!][37 three!][74 three!][74 three! align-fill]"); /* 80 columns; fill keeps the spaces */
     g_assert_false(key(w, GDK_KEY_l, GDK_CONTROL_MASK | GDK_SHIFT_MASK));
     /* The Ctrl+K chord */
     g_assert_true(key(w, GDK_KEY_k, GDK_CONTROL_MASK));
@@ -674,7 +716,8 @@ static void test_keys(void) {
     g_assert_true(key(w, GDK_KEY_k, GDK_CONTROL_MASK));
     g_assert_true(key(w, GDK_KEY_r, GDK_CONTROL_MASK));
     g_assert_false(st->np_chord_k);
-    events_are("[message No code navigation for this file type]");
+    events_are("");
+    message_is(w, "No code navigation for this file type");
     /* Whole lines */
     gtk_text_buffer_set_text(w->tab.buffer, "one\ntwo\nthree", -1);
     gtk_text_buffer_get_iter_at_line(w->tab.buffer, &it, 1);
@@ -692,21 +735,25 @@ static void test_keys(void) {
     g_assert_false(key(w, GDK_KEY_Up, GDK_ALT_MASK | GDK_CONTROL_MASK));
     /* Comments: none known for a text file */
     g_assert_true(key(w, GDK_KEY_slash, GDK_CONTROL_MASK));
+    message_is(w, "No comments known for this file type");
     g_assert_true(key(w, GDK_KEY_KP_Divide, GDK_CONTROL_MASK));
-    events_are("[message No comments known for this file type][message No comments known for this file type]");
+    message_is(w, "No comments known for this file type");
     g_free(w->tab.name);
     w->tab.name = g_strdup("a.c");
     g_assert_true(key(w, GDK_KEY_slash, GDK_CONTROL_MASK));
     events_are("");
+    status_is(w, "");
     text_is(w, "two\n// one\nthree"); /* the line of the cursor */
     /* Code navigation without a language server: messages */
     g_assert_true(key(w, GDK_KEY_minus, GDK_CONTROL_MASK | GDK_ALT_MASK));
-    events_are("[message No previous location]");
+    message_is(w, "No previous location");
     g_assert_true(key(w, GDK_KEY_minus, GDK_CONTROL_MASK | GDK_SHIFT_MASK));
+    message_is(w, "No next location");
     g_assert_true(key(w, GDK_KEY_underscore, GDK_CONTROL_MASK | GDK_SHIFT_MASK));
-    events_are("[message No next location][message No next location]");
+    message_is(w, "No next location");
     g_assert_true(key(w, GDK_KEY_KP_Subtract, GDK_CONTROL_MASK | GDK_ALT_MASK));
-    events_are("[message No previous location]");
+    message_is(w, "No previous location");
+    events_are("");
     /* F6: the panels; Ctrl+F6 not taken */
     app_events_subscribe(w->app, APP_EVENT_FOCUS_NEXT_PANEL, on_next_panel);
     app_events_subscribe(w->app, APP_EVENT_FOCUS_PREV_PANEL, on_prev_panel);

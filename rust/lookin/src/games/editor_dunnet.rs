@@ -5,7 +5,8 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::editor::{editor_mode_message, editor_modes_update_status, editor_open_buffer, editor_set_tab_mode};
+use crate::capi::editor::{editor_open_buffer, editor_set_tab_mode};
+use crate::editor::editor_modes::{editor_mode_message, editor_modes_update_status};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::games::dunnet::{dunnet_command, dunnet_free, dunnet_is_over, dunnet_is_password_prompt, dunnet_new,
                            dunnet_opening_text, dunnet_prompt, dunnet_reset, DunnetState};

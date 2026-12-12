@@ -7,7 +7,8 @@
  * completion, history, Ctrl+R, Ctrl+U, Escape, BackSpace, losing the
  * focus), the Ctrl+W window commands, the engine shared by the views of a
  * split file, the scrolls (Ctrl+E / Ctrl+Y, zt / zb, H / L). The C it
- * calls (editor.c, editor_modes.c) is wrapped. Needs a display (GTK):
+ * calls (editor.c) is wrapped; editor_modes (Rust) is real: save as writes
+ * the file, :tabnext steps the tab's notebook. Needs a display (GTK):
  * skipped without one. */
 #include "core/app_events.h"
 #include "editor/editor.h"
@@ -27,13 +28,6 @@ static gboolean save_clears = TRUE; /* the fake save writes the file */
 static gint other_views;            /* views editor_close_other_views closes */
 
 static const gchar* tab_id(EditorTab* tab);
-
-gboolean __wrap_editor_save_tab_as(AppData* app, EditorTab* tab, const gchar* path);
-gboolean __wrap_editor_save_tab_as(AppData* app, EditorTab* tab, const gchar* path) {
-    (void)app;
-    g_string_append_printf(events, "[save as %s %s]", tab_id(tab), path);
-    return TRUE;
-}
 
 gboolean __wrap_editor_save_current_force(AppData* app);
 gboolean __wrap_editor_save_current_force(AppData* app) {
@@ -72,21 +66,6 @@ void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* full)
 void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* full) {
     (void)app;
     g_string_append_printf(events, "[open %s %s]", name, full);
-}
-
-void __wrap_editor_modes_update_status(EditorTab* tab);
-void __wrap_editor_modes_update_status(EditorTab* tab) {
-    (void)tab;
-}
-
-void __wrap_editor_modes_step_tab(EditorTab* tab, gint step);
-void __wrap_editor_modes_step_tab(EditorTab* tab, gint step) {
-    g_string_append_printf(events, "[step %s %d]", tab_id(tab), step);
-}
-
-void __wrap_editor_mode_message(EditorTab* tab, const gchar* msg);
-void __wrap_editor_mode_message(EditorTab* tab, const gchar* msg) {
-    g_string_append_printf(events, "[message %s %s]", tab_id(tab), msg);
 }
 
 static void on_next_panel(AppData* app) {
@@ -138,6 +117,9 @@ static void add_view(World* w, gboolean window) {
     w->holder[i] = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_box_append(GTK_BOX(w->holder[i]), color_column_wrap(t->scroll, t->view));
     t->window = window ? w->holder[i] : NULL;
+    t->tab_label = g_object_ref_sink(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0));
+    gtk_box_append(GTK_BOX(t->tab_label), gtk_image_new());
+    gtk_box_append(GTK_BOX(t->tab_label), gtk_label_new(NULL));
     vim_build_ui(t, st);
     gtk_box_append(GTK_BOX(w->box), w->holder[i]);
     gtk_box_append(GTK_BOX(w->box), st->vim_box);
@@ -171,12 +153,14 @@ static World* world_new(const gchar* path, const gchar* text) {
 }
 
 static void world_free(World* w) {
+    editor_watch_free(w->app); /* (save as watches the file) */
     for (gint i = 0; i < w->n; i++) vim_free(&w->tab[i]);
     gtk_window_destroy(GTK_WINDOW(w->win));
     while (g_main_context_iteration(NULL, FALSE)) {}
     for (gint i = 0; i < w->n; i++) {
         g_signal_handlers_disconnect_matched(w->buffer, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, &w->tab[i]);
         g_object_unref(w->tab[i].buffer);
+        g_object_unref(w->tab[i].tab_label);
         g_free(w->tab[i].name);
         g_free(w->tab[i].path);
     }
@@ -185,6 +169,20 @@ static void world_free(World* w) {
     g_free(w->app->base_dir);
     g_free(w->app);
     g_free(w);
+}
+
+/* The tab now dir/name, written with text and not modified; the file removed */
+static void saved_as(World* w, const gchar* dir, const gchar* name, const gchar* text) {
+    gchar* path = g_build_filename(dir, name, NULL);
+    gchar* written = NULL;
+    g_assert_true(g_file_get_contents(path, &written, NULL, NULL));
+    g_assert_cmpstr(written, ==, text);
+    g_assert_cmpstr(w->tab[0].path, ==, path);
+    g_assert_cmpstr(w->tab[0].name, ==, name);
+    g_assert_false(gtk_text_buffer_get_modified(w->buffer));
+    g_unlink(path);
+    g_free(written);
+    g_free(path);
 }
 
 static gboolean key_on(World* w, gint i, guint keyval, GdkModifierType mods) {
@@ -671,15 +669,24 @@ static void test_files(void) {
     ex(w, "w");
     echo_is(w, "E32: No file name", TRUE);
     events_are("");
-    ex(w, "w new.txt");
-    events_are("[save as t0 new.txt]");
+    gchar* dir = g_dir_make_tmp("test-vim-XXXXXX", NULL);
+    gchar* cmd = g_strdup_printf("w %s/new.txt", dir);
+    ex(w, cmd);
+    g_free(cmd);
+    events_are("");
+    saved_as(w, dir, "new.txt", "one\ntwo\n");
     ex(w, "saveas");
     echo_is(w, "E471: Argument required", TRUE);
-    ex(w, "saveas b.txt");
-    events_are("[save as t0 b.txt]");
+    ex(w, "saveas b.txt"); /* by the file's folder */
+    events_are("");
+    saved_as(w, dir, "b.txt", "one\ntwo\n");
     /* with a path */
     g_free(t->path);
     t->path = g_strdup("/nonexistent/dir/a.txt");
+    editor_watch_retarget(t); /* (save as watched the file written) */
+    g_free(t->name);
+    t->name = g_strdup("a.txt");
+    t->final_break = NULL; /* (set by the write: Vim's fixeol) */
     w->app->last_focused_editor = NULL;
     ex(w, "w");
     events_are("[save t0]");
@@ -765,9 +772,17 @@ static void test_files(void) {
     events_are("[save t0]");
     echo_is(w, "E212: Cannot open file for writing: /nonexistent/dir/a.txt", TRUE);
     save_clears = TRUE;
-    ex(w, "wq c.txt");
+    cmd = g_strdup_printf("wq %s/c.txt", dir);
+    ex(w, cmd);
+    g_free(cmd);
     idle();
-    events_are("[save as t0 c.txt][close t0]");
+    events_are("[close t0]");
+    saved_as(w, dir, "c.txt", "x\n");
+    g_rmdir(dir);
+    g_free(dir);
+    g_free(t->path);
+    t->path = g_strdup("/nonexistent/dir/a.txt");
+    editor_watch_retarget(t);
     /* split */
     ex(w, "split");
     events_are("");
@@ -809,11 +824,19 @@ static void test_files(void) {
     t->path = NULL;
     ex(w, "e z.txt");
     events_are("[open z.txt /base/z.txt]");
-    /* tabs */
+    /* tabs: the notebook of the tab's page steps */
+    GtkWidget* nb = g_object_ref_sink(gtk_notebook_new());
+    for (gint i = 0; i < 3; i++) gtk_notebook_append_page(GTK_NOTEBOOK(nb), gtk_label_new("p"), NULL);
+    t->container = gtk_notebook_get_nth_page(GTK_NOTEBOOK(nb), 1);
+    gtk_notebook_set_current_page(GTK_NOTEBOOK(nb), 1);
     ex(w, "tabnext");
-    events_are("[step t0 1]");
+    g_assert_cmpint(gtk_notebook_get_current_page(GTK_NOTEBOOK(nb)), ==, 2);
     ex(w, "tabprevious");
-    events_are("[step t0 -1]");
+    ex(w, "tabprevious");
+    g_assert_cmpint(gtk_notebook_get_current_page(GTK_NOTEBOOK(nb)), ==, 0);
+    events_are("");
+    t->container = NULL;
+    g_object_unref(nb);
     /* unknown; known to the engine but not done here */
     ex(w, "nosuch");
     echo_is(w, "E492: Not an editor command: nosuch", TRUE);

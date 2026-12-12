@@ -6,7 +6,7 @@
 //! :TagbarToggle, :References, :Problems, :Rename, :Format, :CodeAction,
 //! :Implementation, :TypeDefinition).
 
-use crate::capi::editor::editor_mode_message;
+use crate::editor::editor_modes::editor_mode_message;
 use crate::code::code_actions::{code_actions_format, code_actions_show};
 use crate::code::code_goto::code_goto_implementation;
 use crate::code::code_nav::CodeNavMessageFunc;

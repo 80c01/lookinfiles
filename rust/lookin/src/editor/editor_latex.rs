@@ -4,7 +4,7 @@
 //! \begin, moves between \begin and \end, and the linked names of a
 //! \begin{name} and its \end{name}.
 
-use crate::capi::editor::editor_mode_message;
+use crate::editor::editor_modes::editor_mode_message;
 use crate::editor::editor_emacs::emacs_prompt;
 use crate::editor::editor_vim::vim_is_inserting;
 use crate::code::code_symbol::{code_lang_from_name, LANG_LATEX};

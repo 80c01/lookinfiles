@@ -388,6 +388,7 @@ pub mod editor {
     pub mod editor_expand;
     pub mod editor_info;
     pub mod editor_lines;
+    pub mod editor_modes;
     pub mod editor_modes_private;
     pub mod editor_mx;
     pub mod editor_remote;

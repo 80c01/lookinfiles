@@ -10,9 +10,12 @@
  * minibuffer, modifiers, Vim outside Insert mode); the linked names of a
  * \begin and its \end (renamed while typing, the link ended by an edit
  * elsewhere or a broken name, one undo step for both, undo and redo not
- * renaming again, Vim's own undo, two views). editor_mode_message,
- * is wrapped; the Emacs minibuffer is real; Vim's Insert mode is the engine's. Needs a display
- * (GTK): skipped without one. */
+ * renaming again, Vim's own undo, two views). The messages are the texts
+ * the real editor_mode_message() puts in the mode's message label
+ * (gtk_label_set_text wrapped to log them; not the Notepad chord's
+ * "Ctrl+K" and its clearing); the Emacs minibuffer is real;
+ * Vim's Insert mode is the engine's. Needs a display (GTK): skipped without
+ * one. */
 #include "editor/editor_modes.h"
 #include "editor/editor_modes_private.h"
 #include "vim/vim_engine.h"
@@ -21,10 +24,18 @@
 #include <string.h>
 
 static GString* events;
-void __wrap_editor_mode_message(EditorTab* tab, const gchar* msg);
-void __wrap_editor_mode_message(EditorTab* tab, const gchar* msg) {
-    (void)tab;
-    g_string_append_printf(events, "[%s]", msg);
+
+/* The modes' message labels (Notepad's status, Emacs' echo, Vim's command
+ * line) are marked: each text put there is logged */
+void __real_gtk_label_set_text(GtkLabel* label, const gchar* text);
+void __wrap_gtk_label_set_text(GtkLabel* label, const gchar* text);
+void __wrap_gtk_label_set_text(GtkLabel* label, const gchar* text) {
+    __real_gtk_label_set_text(label, text);
+    /* (not Notepad's chord: its "Ctrl+K" shown, then cleared) */
+    if (g_object_get_data(G_OBJECT(label), "test-message") == NULL) return;
+    if (g_object_get_data(G_OBJECT(label), "test-chord") != NULL && (*text == '\0' || g_str_has_prefix(text, "Ctrl+K")))
+        return;
+    g_string_append_printf(events, "[%s]", text);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -125,6 +136,11 @@ static World* world_new(const gchar* text, const gchar* path, EditorMode mode) {
     w->win = display_test_window(sw);
     emacs_build_ui(t, &w->st);
     g_object_ref_sink(w->st.emacs_box);
+    w->st.vim_cl_echo = g_object_ref_sink(gtk_label_new(NULL));
+    g_object_set_data(G_OBJECT(w->st.np_status_label), "test-message", GINT_TO_POINTER(1));
+    g_object_set_data(G_OBJECT(w->st.np_status_label), "test-chord", GINT_TO_POINTER(1));
+    g_object_set_data(G_OBJECT(w->st.emacs_mb_echo), "test-message", GINT_TO_POINTER(1));
+    g_object_set_data(G_OBJECT(w->st.vim_cl_echo), "test-message", GINT_TO_POINTER(1));
     cur = w;
     editor_latex_attach(t);
     set_text(w->buffer, text);
@@ -137,6 +153,7 @@ static void world_free(World* w) {
     gtk_window_destroy(GTK_WINDOW(w->main_win));
     vim_engine_free(w->vim);
     g_object_unref(w->st.np_status_label);
+    g_object_unref(w->st.vim_cl_echo);
     g_free(w->tab.path);
     g_object_unref(w->buffer);
     g_free(w->app);

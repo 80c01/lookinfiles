@@ -6,7 +6,8 @@
 //! / org_time; this module maps keys to commands and applies their result
 //! to the buffer (one undo step, folds and cursor kept).
 
-use crate::capi::editor::{editor_open_file, editor_tab_label_update};
+use crate::capi::editor::editor_open_file;
+use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_emacs::{emacs_echo, emacs_prompt, emacs_prompt_set_completions};
 use crate::editor::editor_vim::{vim_echo, vim_is_inserting};
 use crate::core::app_types::{AppData, EditorTab};

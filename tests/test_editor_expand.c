@@ -7,7 +7,9 @@
  * answers, a stale, older or dropped answer ignored, positions clamped,
  * asked at a byte index, a failed answer falling back to the built-in
  * ranges, a refused request; the buffer let go with the view; the keys of
- * Notepad and Emacs and their messages (editor_mode_message wrapped); Vim
+ * Notepad and Emacs and their messages (the texts the real
+ * editor_mode_message() puts in the mode's message label, gtk_label_set_text
+ * wrapped to log them); Vim
  * selecting in Visual mode, each step back to the cursor (leaving Visual
  * mode), the engine left alone in another mode (and holding the buffer's
  * selection in Visual mode). Needs a display (GTK): skipped without one. */
@@ -89,10 +91,14 @@ gint __wrap_code_intel_byte_index(AppData* app, const gchar* path, gint line, gi
     return column - index_shift;
 }
 
-void __wrap_editor_mode_message(EditorTab* tab, const gchar* msg);
-void __wrap_editor_mode_message(EditorTab* tab, const gchar* msg) {
-    (void)tab;
-    g_string_append_printf(calls, "[message %s]", msg);
+/* The message label of the modes (Notepad's status, Emacs' echo, Vim's
+ * command line): each text put there logged */
+static GtkWidget* msg_label;
+void __real_gtk_label_set_text(GtkLabel* label, const gchar* text);
+void __wrap_gtk_label_set_text(GtkLabel* label, const gchar* text);
+void __wrap_gtk_label_set_text(GtkLabel* label, const gchar* text) {
+    __real_gtk_label_set_text(label, text);
+    if (msg_label != NULL && GTK_WIDGET(label) == msg_label) g_string_append_printf(calls, "[message %s]", text);
 }
 
 /* The pending answer delivered (json NULL: none), then freed */
@@ -150,6 +156,8 @@ static void world_init(World* w, EditorMode mode, const gchar* path, const gchar
     w->tab.mode = mode;
     w->tab.mode_state = &w->st;
     w->st.tab = &w->tab;
+    if (msg_label == NULL) msg_label = g_object_ref_sink(gtk_label_new(NULL));
+    w->st.np_status_label = w->st.emacs_mb_echo = w->st.vim_cl_echo = msg_label;
     static const VimHost host = {0};
     if (mode == EDITOR_MODE_VIM) w->st.vim = vim_engine_new(w->tab.buffer, &host, &w->tab);
     w->win = view_window(w);

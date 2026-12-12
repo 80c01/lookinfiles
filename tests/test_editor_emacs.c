@@ -5,7 +5,9 @@
  * with and without the mark, kill / yank, undo / redo, the case and fill
  * keys, pages and C-l, the incremental search (steps, DEL, C-w, wrapping,
  * failing, case, accepting and cancelling, other keys ending it). The C it
- * calls (editor.c, editor_modes.c) is wrapped. Needs a display (GTK):
+ * calls (editor.c) is wrapped; editor_modes (Rust) is real: the text its
+ * commands change, the alignment tags, the wrapping, the file written, the
+ * notebook stepped, its messages in the echo area. Needs a display (GTK):
  * skipped without one. */
 #include "core/app_events.h"
 #include "editor/editor.h"
@@ -17,8 +19,6 @@
 #include <string.h>
 
 static GString* events;
-static gboolean wrap_on; /* what editor_mode_toggle_wrap answers */
-static gint replaced;    /* what editor_mode_replace answers */
 
 static const gchar* tab_id(EditorTab* tab);
 
@@ -27,22 +27,6 @@ void __wrap_editor_set_tab_mode(AppData* app, EditorTab* tab, EditorMode mode) {
     (void)app;
     g_string_append_printf(events, "[mode %s %d]", tab_id(tab), mode);
     tab->mode = mode;
-}
-
-void __wrap_editor_mode_goto_line(EditorTab* tab, gint line);
-void __wrap_editor_mode_goto_line(EditorTab* tab, gint line) {
-    g_string_append_printf(events, "[goto %s %d]", tab_id(tab), line);
-}
-
-void __wrap_editor_mode_align_text(EditorTab* tab, GtkJustification just, gint width);
-void __wrap_editor_mode_align_text(EditorTab* tab, GtkJustification just, gint width) {
-    g_string_append_printf(events, "[align %s %d %d]", tab_id(tab), just, width);
-}
-
-gboolean __wrap_editor_mode_toggle_wrap(EditorTab* tab);
-gboolean __wrap_editor_mode_toggle_wrap(EditorTab* tab) {
-    g_string_append_printf(events, "[wrap %s]", tab_id(tab));
-    return wrap_on;
 }
 
 void __wrap_editor_close_tab(AppData* app, EditorTab* tab);
@@ -77,50 +61,11 @@ gboolean __wrap_editor_save_current_force(AppData* app) {
     return TRUE;
 }
 
-gboolean __wrap_editor_save_tab_as(AppData* app, EditorTab* tab, const gchar* path);
-gboolean __wrap_editor_save_tab_as(AppData* app, EditorTab* tab, const gchar* path) {
-    (void)app;
-    g_string_append_printf(events, "[save as %s %s]", tab_id(tab), path);
-    return TRUE;
-}
-
-void __wrap_editor_modes_step_tab(EditorTab* tab, gint step);
-void __wrap_editor_modes_step_tab(EditorTab* tab, gint step) {
-    g_string_append_printf(events, "[step %s %d]", tab_id(tab), step);
-}
-
-void __wrap_editor_mode_format_paragraph(EditorTab* tab, gint width);
-void __wrap_editor_mode_format_paragraph(EditorTab* tab, gint width) {
-    g_string_append_printf(events, "[fill %s %d]", tab_id(tab), width);
-}
-
-void __wrap_editor_mode_change_case(EditorTab* tab, gint mode);
-void __wrap_editor_mode_change_case(EditorTab* tab, gint mode) {
-    g_string_append_printf(events, "[case %s %d]", tab_id(tab), mode);
-}
-
-gint __wrap_editor_mode_replace(EditorTab* tab, const gchar* query, const gchar* replacement, gboolean all);
-gint __wrap_editor_mode_replace(EditorTab* tab, const gchar* query, const gchar* replacement, gboolean all) {
-    g_string_append_printf(events, "[replace %s %s %s %d]", tab_id(tab), query, replacement, all);
-    return replaced;
-}
-
-void __wrap_editor_mode_message(EditorTab* tab, const gchar* msg);
-void __wrap_editor_mode_message(EditorTab* tab, const gchar* msg) {
-    (void)tab;
-    g_string_append_printf(events, "[message %s]", msg);
-}
-
 EditorTab* __wrap_editor_open_buffer(AppData* app, const gchar* name, EditorMode mode);
 EditorTab* __wrap_editor_open_buffer(AppData* app, const gchar* name, EditorMode mode) {
     (void)app;
     g_string_append_printf(events, "[open buffer %s %d]", name, mode);
     return NULL;
-}
-
-void __wrap_editor_modes_update_status(EditorTab* tab);
-void __wrap_editor_modes_update_status(EditorTab* tab) {
-    (void)tab;
 }
 
 static void on_next_panel(AppData* app) {
@@ -169,12 +114,13 @@ static World* world_new(const gchar* name, const gchar* text) {
     gtk_widget_set_vexpand(t->scroll, TRUE);
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_box_append(GTK_BOX(box), t->scroll);
+    t->tab_label = g_object_ref_sink(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0));
+    gtk_box_append(GTK_BOX(t->tab_label), gtk_image_new());
+    gtk_box_append(GTK_BOX(t->tab_label), gtk_label_new(NULL));
     emacs_build_ui(t, &w->st);
     gtk_box_append(GTK_BOX(box), w->st.emacs_box);
     gtk_window_set_child(GTK_WINDOW(w->win), box);
     gtk_window_present(GTK_WINDOW(w->win));
-    wrap_on = TRUE;
-    replaced = 0;
     g_string_truncate(events, 0);
     return w;
 }
@@ -185,6 +131,7 @@ static void world_free(World* w) {
     while (g_main_context_iteration(NULL, FALSE)) {}
     editor_watch_free(w->app);
     g_object_unref(w->tab.buffer);
+    g_object_unref(w->tab.tab_label);
     g_free(w->tab.name);
     g_free(w->tab.path);
     g_free(st->emacs_last_search);
@@ -263,6 +210,44 @@ static const gchar* entry(World* w) {
 static void events_are(const gchar* expected) {
     g_assert_cmpstr(events->str, ==, expected);
     g_string_truncate(events, 0);
+}
+
+/* The cursor's line after an alignment, as an event: its leading spaces
+ * (the padding of a width) and the alignment tags on it */
+static void note_align(World* w) {
+    static const gchar* const NAMES[] = {"align-left", "align-center", "align-right", "align-fill"};
+    GtkTextIter it, end;
+    gtk_text_buffer_get_iter_at_mark(w->tab.buffer, &it, gtk_text_buffer_get_insert(w->tab.buffer));
+    gtk_text_iter_set_line_offset(&it, 0);
+    end = it;
+    if (!gtk_text_iter_ends_line(&end)) gtk_text_iter_forward_to_line_end(&end);
+    gchar* line = gtk_text_iter_get_text(&it, &end);
+    gint pad = 0;
+    while (line[pad] == ' ') pad++;
+    g_string_append_printf(events, "[%d %s", pad, line + pad);
+    g_free(line);
+    GtkTextTagTable* table = gtk_text_buffer_get_tag_table(w->tab.buffer);
+    for (guint i = 0; i < G_N_ELEMENTS(NAMES); i++) {
+        GtkTextTag* t = gtk_text_tag_table_lookup(table, NAMES[i]);
+        if (t == NULL) continue;
+        GtkTextIter p = it;
+        gboolean on = FALSE;
+        while (!on && gtk_text_iter_compare(&p, &end) <= 0) {
+            on = gtk_text_iter_has_tag(&p, t);
+            if (!gtk_text_iter_forward_char(&p)) break;
+        }
+        if (on) g_string_append_printf(events, " %s", NAMES[i]);
+    }
+    g_string_append(events, "]");
+}
+
+/* The text, as an event */
+static void note_text(World* w) {
+    GtkTextIter a, e;
+    gtk_text_buffer_get_bounds(w->tab.buffer, &a, &e);
+    gchar* t = gtk_text_buffer_get_text(w->tab.buffer, &a, &e, TRUE);
+    g_string_append_printf(events, "[%s]", t);
+    g_free(t);
 }
 
 static gint cursor(World* w) {
@@ -621,8 +606,11 @@ static void test_mx(void) {
     mx(w, "  Goto-Line ");
     g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_GOTO_LINE);
     g_assert_cmpstr(label(st->emacs_mb_prompt), ==, "Goto line: ");
-    activate(w, "12abc");
-    events_are("[goto t0 12]");
+    gtk_text_buffer_set_text(w->tab.buffer, "hello\nworld", -1);
+    activate(w, "12abc"); /* the last line */
+    events_are("");
+    g_assert_cmpint(cursor(w), ==, 6);
+    gtk_text_buffer_set_text(w->tab.buffer, "hello world", -1);
     g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_NONE);
     /* query-replace: the query, the replacement */
     mx(w, "query-replace");
@@ -632,43 +620,48 @@ static void test_mx(void) {
     g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_QUERY_REPLACE_REP);
     g_assert_cmpstr(label(st->emacs_mb_prompt), ==, "Query replace with: ");
     g_assert_cmpstr(entry(w), ==, "");
-    replaced = 2;
     activate(w, "0");
     g_assert_cmpstr(st->emacs_qr_rep, ==, "0");
-    events_are("[replace t0 o 0 1]");
+    events_are("");
+    assert_text(w, "hell0 w0rld"); /* all of them */
     g_assert_cmpstr(echo(w), ==, "Replaced 2 occurrence(s)");
     g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_NONE);
     /* commands of editor_modes */
+    gtk_text_buffer_set_text(w->tab.buffer, "aaaa bbbb", -1);
     mx(w, "fill-paragraph");
-    events_are("[fill t0 72]");
+    events_are("");
+    assert_text(w, "aaaa bbbb");
     g_assert_cmpstr(echo(w), ==, "Filled paragraph");
     g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_NONE);
     static const struct {
         const gchar* cmd;
         const gchar* ev;
         const gchar* echo;
-    } ALIGN[] = {{"set-justification-center", "[align t0 2 80]", "Center justified"},
-                 {"set-justification-left", "[align t0 0 80]", "Left justified"},
-                 {"set-justification-right", "[align t0 1 80]", "Right justified"},
-                 {"set-justification-full", "[align t0 3 80]", "Full justified"}};
+    } ALIGN[] = {{"set-justification-center", "[35 aaaa bbbb]", "Center justified"}, /* 80 columns */
+                 {"set-justification-left", "[0 aaaa bbbb]", "Left justified"},
+                 {"set-justification-right", "[71 aaaa bbbb]", "Right justified"},
+                 {"set-justification-full", "[71 aaaa bbbb align-fill]", "Full justified"}};
     for (guint i = 0; i < G_N_ELEMENTS(ALIGN); i++) {
         mx(w, ALIGN[i].cmd);
+        note_align(w);
         events_are(ALIGN[i].ev);
         g_assert_cmpstr(echo(w), ==, ALIGN[i].echo);
         g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_NONE);
     }
     mx(w, "visual-line-mode");
-    events_are("[wrap t0]");
+    events_are("");
+    g_assert_cmpint(gtk_text_view_get_wrap_mode(GTK_TEXT_VIEW(w->tab.view)), ==, GTK_WRAP_WORD_CHAR);
     g_assert_cmpstr(echo(w), ==, "Visual-Line mode enabled");
     g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_NONE);
-    wrap_on = FALSE;
     mx(w, "toggle-truncate-lines");
-    events_are("[wrap t0]");
+    events_are("");
+    g_assert_cmpint(gtk_text_view_get_wrap_mode(GTK_TEXT_VIEW(w->tab.view)), ==, GTK_WRAP_NONE);
     g_assert_cmpstr(echo(w), ==, "Visual-Line mode disabled");
     mx(w, "display-line-numbers-mode");
     events_are("[numbers t0]");
     g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_NONE);
     /* undo / redo */
+    gtk_text_buffer_set_text(w->tab.buffer, "hello world", -1);
     GtkTextIter it;
     gtk_text_buffer_get_end_iter(w->tab.buffer, &it);
     gtk_text_buffer_insert(w->tab.buffer, &it, "!", -1);
@@ -720,8 +713,23 @@ static void test_mx(void) {
     g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_NONE);
     mx(w, "write-file");
     g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_WRITE_FILE);
-    activate(w, "/tmp/new.txt");
-    events_are("[save as t0 /tmp/new.txt]");
+    if (w->dir == NULL) w->dir = g_dir_make_tmp("test-emacs-XXXXXX", NULL);
+    gchar* target = g_build_filename(w->dir, "new.txt", NULL);
+    gchar* text = text_of(w);
+    activate(w, target);
+    events_are("");
+    /* written there, the tab that file now */
+    gchar* written = NULL;
+    g_assert_true(g_file_get_contents(target, &written, NULL, NULL));
+    g_assert_cmpstr(written, ==, text);
+    g_assert_cmpstr(w->tab.path, ==, target);
+    g_assert_cmpstr(w->tab.name, ==, "new.txt");
+    gchar* wrote = g_strdup_printf("Wrote %s", target);
+    g_assert_cmpstr(echo(w), ==, wrote);
+    g_free(wrote);
+    g_free(written);
+    g_free(text);
+    g_free(target);
     g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_NONE);
     /* code commands: code navigation (a message without a server) */
     mx(w, "lsp-rename");
@@ -914,18 +922,27 @@ static void test_prefixes(void) {
               {GDK_KEY_0, GDK_ALT_MASK, "", "[C-x command complete]"},
               {GDK_KEY_1, GDK_CONTROL_MASK, "", "[C-x command complete]"},
               {GDK_KEY_o, 0, "[next panel]", NULL},
-              {GDK_KEY_Right, GDK_CONTROL_MASK, "[step t0 1]", ""},
-              {GDK_KEY_Left, 0, "[step t0 -1]", ""},
+              {GDK_KEY_Right, GDK_CONTROL_MASK, "", ""}, /* the notebook: page 2 */
+              {GDK_KEY_Left, 0, "", ""},                /* page 1 */
               {GDK_KEY_f, GDK_CONTROL_MASK, "", NULL},
               {GDK_KEY_z, 0, "", "[C-x command complete]"}};
+    /* The tab's page in a notebook of three, the second shown */
+    GtkWidget* nb = g_object_ref_sink(gtk_notebook_new());
+    for (gint i = 0; i < 3; i++) gtk_notebook_append_page(GTK_NOTEBOOK(nb), gtk_label_new("p"), NULL);
+    w->tab.container = gtk_notebook_get_nth_page(GTK_NOTEBOOK(nb), 1);
+    gtk_notebook_set_current_page(GTK_NOTEBOOK(nb), 1);
     for (guint i = 0; i < G_N_ELEMENTS(CX); i++) {
         g_assert_true(key(w, GDK_KEY_x, GDK_CONTROL_MASK));
         g_assert_true(key(w, CX[i].keyval, CX[i].mods));
         events_are(CX[i].ev);
+        if (CX[i].keyval == GDK_KEY_Right) g_assert_cmpint(gtk_notebook_get_current_page(GTK_NOTEBOOK(nb)), ==, 2);
+        else g_assert_cmpint(gtk_notebook_get_current_page(GTK_NOTEBOOK(nb)), ==, 1);
         if (CX[i].echo != NULL) g_assert_cmpstr(echo(w), ==, CX[i].echo);
         else g_assert_cmpstr(echo(w), ==, "C-x-");
         g_assert_cmpint(st->emacs_prefix, ==, EMACS_PREFIX_NONE);
     }
+    w->tab.container = NULL;
+    g_object_unref(nb);
     /* C-x u: undo */
     GtkTextIter it;
     gtk_text_buffer_get_end_iter(w->tab.buffer, &it);
@@ -947,10 +964,13 @@ static void test_prefixes(void) {
     static const guint MG[] = {GDK_KEY_n, GDK_KEY_N, GDK_KEY_p, GDK_KEY_P};
     for (guint i = 0; i < G_N_ELEMENTS(MG); i++) {
         g_assert_true(key(w, GDK_KEY_g, GDK_ALT_MASK));
+        emacs_echo(&w->tab, "-");
         g_assert_true(key(w, MG[i], 0));
         g_assert_cmpint(st->emacs_prefix, ==, EMACS_PREFIX_NONE);
-        g_assert_nonnull(strstr(events->str, "[message "));
-        g_string_truncate(events, 0);
+        /* a message in the echo area */
+        g_assert_cmpstr(echo(w), !=, "-");
+        g_assert_cmpstr(echo(w), !=, "");
+        events_are("");
     }
     g_assert_true(key(w, GDK_KEY_g, GDK_ALT_MASK));
     g_assert_true(key(w, GDK_KEY_z, 0));
@@ -1180,12 +1200,21 @@ static void test_kill_yank(void) {
     g_free(c);
     /* the case and fill keys */
     g_string_truncate(events, 0);
-    g_assert_true(key(w, GDK_KEY_u, GDK_ALT_MASK));
-    g_assert_true(key(w, GDK_KEY_L, GDK_ALT_MASK));
-    g_assert_true(key(w, GDK_KEY_c, GDK_ALT_MASK));
-    events_are("[case t0 1][case t0 0][case t0 3]");
-    g_assert_true(key(w, GDK_KEY_Q, GDK_ALT_MASK));
-    events_are("[fill t0 72]");
+    cursor_at(w, 0);
+    g_assert_true(key(w, GDK_KEY_u, GDK_ALT_MASK)); /* the word upcased */
+    note_text(w);
+    cursor_at(w, 0);
+    g_assert_true(key(w, GDK_KEY_L, GDK_ALT_MASK)); /* downcased */
+    note_text(w);
+    cursor_at(w, 0);
+    g_assert_true(key(w, GDK_KEY_c, GDK_ALT_MASK)); /* capitalized */
+    note_text(w);
+    events_are("[LPHA alphabeta][lpha alphabeta][Lpha alphabeta]");
+    gtk_text_buffer_set_text(w->tab.buffer, "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp", -1);
+    cursor_at(w, 0);
+    g_assert_true(key(w, GDK_KEY_Q, GDK_ALT_MASK)); /* filled at 72 columns */
+    note_text(w);
+    events_are("[aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn\noooo pppp]");
     g_assert_cmpstr(echo(w), ==, "fill-paragraph (72 cols)");
     /* M-%: query replace */
     g_assert_true(key(w, GDK_KEY_percent, GDK_ALT_MASK));
@@ -1203,9 +1232,12 @@ static void test_kill_yank(void) {
     } CODE[] = {{GDK_KEY_period, GDK_ALT_MASK}, {GDK_KEY_question, GDK_ALT_MASK}, {GDK_KEY_comma, GDK_ALT_MASK},
                 {GDK_KEY_comma, GDK_ALT_MASK | GDK_CONTROL_MASK}};
     for (guint i = 0; i < G_N_ELEMENTS(CODE); i++) {
-        g_string_truncate(events, 0);
+        emacs_echo(&w->tab, "-");
         g_assert_true(key(w, CODE[i].keyval, CODE[i].mods));
-        g_assert_nonnull(strstr(events->str, "[message "));
+        /* a message in the echo area */
+        g_assert_cmpstr(echo(w), !=, "-");
+        g_assert_cmpstr(echo(w), !=, "");
+        events_are("");
     }
     g_assert_true(key(w, GDK_KEY_slash, GDK_ALT_MASK));
     g_assert_true(key(w, GDK_KEY_I, GDK_ALT_MASK | GDK_CONTROL_MASK));

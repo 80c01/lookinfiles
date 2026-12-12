@@ -3,7 +3,7 @@
 //! following, and undo of the last one. On a remote machine (vfs.h) they go
 //! over SFTP.
 
-use crate::capi::editor::editor_tab_label_update;
+use crate::editor::editor_modes::editor_tab_label_update;
 use crate::core::app_events::app_notice;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::{vfs_delete_tree, vfs_is_remote, vfs_rename, vfs_stat};

@@ -6,7 +6,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::editor_modes::editor_modes_load_css;
+use crate::editor::editor_modes::editor_modes_load_css;
 use crate::core::app_types::AppData;
 use crate::explorer::explorer_row::ExplorerRow;
 use crate::explorer::explorer_tree::{explorer_tree_n_visible, explorer_tree_position, explorer_tree_visible_row};

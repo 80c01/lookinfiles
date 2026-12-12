@@ -8,12 +8,14 @@
  * the cursor kept clear of the edges, the revalidation queued once, the
  * scroll watch (follow_cursor kept), editor_view_release() (the twin takes
  * the cursor back, marks and handlers gone, NULL and twice). The modes
- * functions it calls (still C) are wrapped and logged, and
- * code_intel_provides() says no (folds from the built-in scan). Needs a
- * display (GTK): skipped without one. */
+ * (editor_modes, Rust) are real: their state and bars made, the status
+ * refreshed on focus, the keys they take; code_intel_provides() says no
+ * (folds from the built-in scan). Needs a display (GTK): skipped without
+ * one. */
 #include "editor/editor_view.h"
 #include "code/code_intel.h"
 #include "editor/editor_modes.h"
+#include "editor/editor_modes_private.h"
 #include "widgets/color_column.h"
 #include "widgets/diff_gutter.h"
 #include "display_test.h"
@@ -22,30 +24,6 @@
 #include <gtksourceview/gtksource.h>
 #endif
 
-static GString* calls;
-static gboolean claim_keys;
-
-gboolean __wrap_editor_modes_handle_key(AppData* app, EditorTab* tab, guint keyval, guint keycode,
-                                        GdkModifierType state);
-gboolean __wrap_editor_modes_handle_key(AppData* app, EditorTab* tab, guint keyval, guint keycode,
-                                        GdkModifierType state) {
-    (void)app;
-    (void)keycode;
-    (void)state;
-    g_string_append_printf(calls, "[key %s %s]", tab->name, gdk_keyval_name(keyval));
-    return claim_keys;
-}
-
-void __wrap_editor_modes_init_tab(AppData* app, EditorTab* tab);
-void __wrap_editor_modes_init_tab(AppData* app, EditorTab* tab) {
-    (void)app;
-    g_string_append_printf(calls, "[init %s container %d]", tab->name, tab->container != NULL);
-}
-
-void __wrap_editor_modes_update_status(EditorTab* tab);
-void __wrap_editor_modes_update_status(EditorTab* tab) {
-    g_string_append_printf(calls, "[status %s]", tab->name);
-}
 
 /* No language server: the folds come from the built-in scan */
 gboolean __wrap_code_intel_provides(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider);
@@ -82,6 +60,7 @@ static void tab_free(AppData* app, EditorTab* t) {
     app->editors = g_list_remove(app->editors, t);
     editor_view_release(t);
     g_object_unref(t->container);
+    editor_modes_free_tab(t);
     g_free(t->name);
     g_free(t);
 }
@@ -126,9 +105,11 @@ static void test_build(void) {
     if (no_display()) return;
     AppData* app = g_new0(AppData, 1);
     GtkTextBuffer* b = buffer_new("one\ntwo\n");
-    g_string_truncate(calls, 0);
     EditorTab* t = tab_new(app, "a.c", EDITOR_MODE_NOTEPAD, b);
-    g_assert_cmpstr(calls->str, ==, "[init a.c container 1]");
+    /* The modes' state made, their bars in the container */
+    g_assert_nonnull(t->mode_state);
+    g_assert_true(gtk_widget_get_parent(t->mode_state->np_box) == t->container);
+    g_assert_true(gtk_widget_get_visible(t->mode_state->np_box));
     g_assert_nonnull(g_object_get_data(G_OBJECT(b), "editor-fold")); /* folding attached */
     g_assert_true(t->buffer == b);
     g_assert_true(gtk_text_view_get_buffer(GTK_TEXT_VIEW(t->view)) == b);
@@ -243,20 +224,31 @@ static void test_split(void) {
     editor_view_activate(NULL);
 
     /* The focus taken: activated, last focused, status updated */
-    GtkEventController* focus = controller(c->view, GTK_TYPE_EVENT_CONTROLLER_FOCUS, GTK_PHASE_BUBBLE);
-    g_assert_nonnull(focus);
-    g_string_truncate(calls, 0);
-    g_signal_emit_by_name(focus, "enter");
+    GtkLabel* info = GTK_LABEL(c->mode_state->np_info_label);
+    gtk_label_set_text(info, "-");
+    /* (each focus controller of the view: the modes add theirs) */
+    GListModel* ctl = gtk_widget_observe_controllers(c->view);
+    guint focus_ctls = 0;
+    for (guint i = 0; i < g_list_model_get_n_items(ctl); i++) {
+        GtkEventController* f = g_list_model_get_item(ctl, i);
+        if (GTK_IS_EVENT_CONTROLLER_FOCUS(f) && gtk_event_controller_get_propagation_phase(f) == GTK_PHASE_BUBBLE) {
+            g_signal_emit_by_name(f, "enter");
+            focus_ctls++;
+        }
+        g_object_unref(f);
+    }
+    g_object_unref(ctl);
+    g_assert_cmpuint(focus_ctls, >=, 1);
     g_assert_true(editor_view_active(a) == c);
     g_assert_true(app->last_focused_editor == c);
-    g_assert_cmpstr(calls->str, ==, "[status c]");
+    g_assert_cmpstr(gtk_label_get_text(info), !=, "-"); /* the status refreshed */
     g_assert_cmpint(offset_of(b, gtk_text_buffer_get_insert(b)), ==, 1);
 
     /* c closed while active: a takes its cursor back */
-    g_string_truncate(calls, 0);
+    gtk_label_set_text(info, "-");
     app->editors = g_list_remove(app->editors, c);
     editor_view_release(c);
-    g_assert_cmpstr(calls->str, ==, "");
+    g_assert_cmpstr(gtk_label_get_text(info), ==, "-");
     g_assert_true(editor_view_active(a) == a);
     g_assert_false(a->view_passive);
     g_assert_cmpint(offset_of(b, gtk_text_buffer_get_insert(b)), ==, 7);
@@ -271,6 +263,7 @@ static void test_split(void) {
     editor_view_release(c);
     editor_view_release(NULL);
     g_object_unref(c->container);
+    editor_modes_free_tab(c);
     g_free(c->name);
     g_free(c);
 
@@ -303,6 +296,7 @@ static void test_handlers_released(void) {
     g_assert_cmpuint(g_signal_handlers_block_matched(b, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, a->view), ==, on_a);
     g_signal_handlers_unblock_matched(b, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, a->view);
     g_object_unref(c->container);
+    editor_modes_free_tab(c);
     g_free(c->name);
     g_free(c);
     tab_free(app, a);
@@ -317,14 +311,14 @@ static void test_keys(void) {
     EditorTab* t = tab_new(app, "k", EDITOR_MODE_NOTEPAD, b);
     GtkEventController* keys = controller(t->view, GTK_TYPE_EVENT_CONTROLLER_KEY, GTK_PHASE_CAPTURE);
     gboolean handled = FALSE;
-    g_string_truncate(calls, 0);
-    claim_keys = TRUE;
-    g_signal_emit_by_name(keys, "key-pressed", GDK_KEY_a, 0, 0, &handled);
+    /* Ctrl+F taken by Notepad (its find bar), Down not */
+    GtkWidget* find = t->mode_state->np_find_bar;
+    g_signal_emit_by_name(keys, "key-pressed", GDK_KEY_f, 0, GDK_CONTROL_MASK, &handled);
     g_assert_true(handled);
-    claim_keys = FALSE;
+    g_assert_true(gtk_widget_get_visible(find));
     g_signal_emit_by_name(keys, "key-pressed", GDK_KEY_Down, 0, 0, &handled);
     g_assert_false(handled);
-    g_assert_cmpstr(calls->str, ==, "[key k a][key k Down]");
+    gtk_widget_set_visible(find, FALSE);
     /* A key with no button down ends a press left behind; held, kept */
     g_object_set_data(G_OBJECT(t->view), "editor-pointer-down", GINT_TO_POINTER(1));
     g_signal_emit_by_name(keys, "key-pressed", GDK_KEY_Down, 0, GDK_BUTTON1_MASK, &handled);
@@ -334,11 +328,10 @@ static void test_keys(void) {
     g_signal_emit_by_name(keys, "key-pressed", GDK_KEY_Down, 0, GDK_CONTROL_MASK, &handled);
     g_assert_null(g_object_get_data(G_OBJECT(t->view), "editor-pointer-down"));
     /* A tab without app: the mode is not asked */
-    g_string_truncate(calls, 0);
     t->app = NULL;
-    g_signal_emit_by_name(keys, "key-pressed", GDK_KEY_a, 0, 0, &handled);
+    g_signal_emit_by_name(keys, "key-pressed", GDK_KEY_f, 0, GDK_CONTROL_MASK, &handled);
     g_assert_false(handled);
-    g_assert_cmpstr(calls->str, ==, "");
+    g_assert_false(gtk_widget_get_visible(find));
     t->app = app;
     tab_free(app, t);
     g_object_unref(b);
@@ -389,6 +382,10 @@ static void test_cursor_clear(void) {
     g_string_free(text, TRUE);
     EditorTab* t = tab_new(app, "long", EDITOR_MODE_NOTEPAD, b);
     EditorTab* p = tab_new(app, "passive", EDITOR_MODE_NOTEPAD, b); /* a split: passive */
+    /* (the modes' bars hidden: their labels, refreshed as the cursor moves,
+     * would change the width of the views) */
+    gtk_widget_set_visible(t->mode_state->np_box, FALSE);
+    gtk_widget_set_visible(p->mode_state->np_box, FALSE);
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_set_size_request(t->container, 400, 300);
     gtk_widget_set_size_request(p->container, 400, 300);
@@ -639,7 +636,6 @@ static void test_watch_scroll(void) {
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
-    calls = g_string_new(NULL);
     g_test_add_func("/editor_view/build", test_build);
     g_test_add_func("/editor_view/split", test_split);
     g_test_add_func("/editor_view/handlers_released", test_handlers_released);

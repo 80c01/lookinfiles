@@ -372,16 +372,10 @@ pub mod editor {
         pub fn editor_open_dedicated(app: *mut AppData, name: *const c_char, full: *const c_char,
                                      keep_focus: *mut GtkWidget) -> *mut EditorTab;
         pub fn editor_set_tab_mode(app: *mut AppData, tab: *mut EditorTab, mode: EditorMode);
-        pub fn editor_modes_update_status(tab: *mut EditorTab);
-        pub fn editor_modes_init_tab(app: *mut AppData, tab: *mut EditorTab);
-        pub fn editor_modes_handle_key(app: *mut AppData, tab: *mut EditorTab, keyval: std::ffi::c_uint,
-                                       keycode: std::ffi::c_uint, state: std::ffi::c_uint) -> Gboolean;
-        pub fn editor_mode_message(tab: *mut EditorTab, msg: *const c_char);
         pub fn editor_open_file(app: *mut AppData, name: *const c_char, full: *const c_char);
         pub fn editor_current_tab(app: *mut AppData) -> *mut crate::core::app_types::EditorTab;
         pub fn editor_find_tab(app: *mut AppData, path: *const c_char) -> *mut EditorTab;
         pub fn editor_open_at(app: *mut AppData, path: *const c_char, line: c_int, index: c_int) -> *mut EditorTab;
-        pub fn editor_tab_label_update(tab: *mut EditorTab);
         pub fn editor_apply_language(buffer: *mut gtk4::ffi::GtkTextBuffer, name: *const c_char);
         pub fn editor_save_current(app: *mut AppData) -> Gboolean;
         pub fn editor_save_current_force(app: *mut AppData) -> Gboolean;
@@ -397,30 +391,6 @@ pub mod editor {
                                     len: usize);
         pub fn editor_center_cursor(tab: *mut EditorTab);
         pub fn editor_add_view(app: *mut AppData, tab: *mut EditorTab, nb: *mut gtk4::ffi::GtkNotebook) -> *mut EditorTab;
-    }
-}
-
-/// src/editor/editor_modes.h (C)
-pub mod editor_modes {
-    use crate::core::app_types::EditorTab;
-    use crate::glib::Gboolean;
-
-    extern "C" {
-        pub fn editor_modes_load_css();
-        pub fn editor_mode_toggle_wrap(tab: *mut EditorTab) -> Gboolean;
-        pub fn editor_mode_get_wrap(tab: *mut EditorTab) -> Gboolean;
-        pub fn editor_save_tab_as(app: *mut crate::core::app_types::AppData, tab: *mut EditorTab,
-                                  new_path: *const std::ffi::c_char) -> Gboolean;
-        pub fn editor_mode_align_text(tab: *mut EditorTab, just: gtk4::ffi::GtkJustification,
-                                      target_width: std::ffi::c_int);
-        pub fn editor_mode_goto_line(tab: *mut EditorTab, line: std::ffi::c_int);
-        pub fn editor_bar_label_shrinkable(label: *mut gtk4::ffi::GtkWidget, mode: gtk4::pango::ffi::PangoEllipsizeMode);
-        pub fn editor_modes_step_tab(tab: *mut EditorTab, step: std::ffi::c_int);
-        pub fn editor_mode_format_paragraph(tab: *mut EditorTab, target_width: std::ffi::c_int);
-        pub fn editor_mode_change_case(tab: *mut EditorTab, mode: std::ffi::c_int);
-        pub fn editor_mode_replace(tab: *mut EditorTab, query: *const std::ffi::c_char,
-                                   replacement: *const std::ffi::c_char, replace_all: Gboolean) -> std::ffi::c_int;
-        pub fn editor_bar_clip(child: *mut gtk4::ffi::GtkWidget) -> *mut gtk4::ffi::GtkWidget;
     }
 }
 
@@ -539,6 +509,8 @@ pub mod code_intel {
                                                                result: *const JsonValue, utf8: Gboolean, data: *mut c_void)>;
 
     extern "C" {
+        pub fn code_intel_attach(app: *mut AppData, tab: *mut EditorTab);
+        pub fn code_intel_detach(app: *mut AppData, tab: *mut EditorTab);
         pub fn code_intel_definition(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
                                      declaration: Gboolean, func: CodeIntelLocationsFunc, data: *mut c_void) -> Gboolean;
         pub fn code_intel_references(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,

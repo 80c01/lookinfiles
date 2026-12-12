@@ -7,7 +7,7 @@
  * separators, pages outside the editor); the moves done by the real editor
  * notebooks (split, to a neighbour, to the preview, to the editor panel);
  * the tab label's clicks. The C functions the menus call (editor.c,
- * editor_modes.c, diff_tab.c) are wrapped; a remote machine is a mount never reached. Needs a display (GTK): skipped without one. */
+ * diff_tab.c) are wrapped, the wrapping is the real editor_modes one; a remote machine is a mount never reached. Needs a display (GTK): skipped without one. */
 #include "editor/editor.h"
 #include "core/app_events.h"
 #include "core/vfs.h"
@@ -21,7 +21,7 @@
 #include <string.h>
 
 static GString* events;
-static gboolean paused, updates, wrap;
+static gboolean paused, updates;
 static const gchar* selected;
 
 void __wrap_editor_split_tab(AppData* a, EditorTab* t, EditorMoveDirection d);
@@ -58,17 +58,6 @@ gboolean __wrap_editor_tab_updates_preview(const EditorTab* t);
 gboolean __wrap_editor_tab_updates_preview(const EditorTab* t) {
     (void)t;
     return updates;
-}
-gboolean __wrap_editor_mode_toggle_wrap(EditorTab* t);
-gboolean __wrap_editor_mode_toggle_wrap(EditorTab* t) {
-    (void)t;
-    g_string_append(events, "[wrap]");
-    return TRUE;
-}
-gboolean __wrap_editor_mode_get_wrap(EditorTab* t);
-gboolean __wrap_editor_mode_get_wrap(EditorTab* t) {
-    (void)t;
-    return wrap;
 }
 void __wrap_editor_set_tab_mode(AppData* a, EditorTab* t, EditorMode mode);
 void __wrap_editor_set_tab_mode(AppData* a, EditorTab* t, EditorMode mode) {
@@ -171,7 +160,7 @@ static World* world_new(gboolean in_repo, EditorMode mode) {
     gtk_window_set_child(GTK_WINDOW(w->win), root);
     gtk_window_present(GTK_WINDOW(w->win));
     wait_ms(50);
-    paused = updates = wrap = FALSE;
+    paused = updates = FALSE;
     selected = NULL;
     g_string_truncate(events, 0);
     return w;
@@ -346,7 +335,7 @@ static void test_tab_menu_items(void) {
     add_up_neighbor(w);
     w->tab->mode = EDITOR_MODE_VIM;
     diff_gutter_set_line_numbers(w->tab->view, TRUE);
-    wrap = TRUE;
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(w->tab->view), GTK_WRAP_WORD_CHAR);
     updates = TRUE;
     gtk_text_buffer_set_modified(w->tab->buffer, TRUE);
     selected = "/x/other.c";
@@ -471,7 +460,7 @@ static void test_tab_menu_actions(void) {
         const gchar* events;
     } ITEMS[] = {
         {"Split Right", "[split 0]"}, {"Split Down", "[split 3]"}, {"Line Numbers", "[numbers]"},
-        {"Wrap Lines", "[wrap]"},   {"Notepad", "[mode 0]"},    {"Emacs", "[mode 2]"},       {"Vim", "[mode 1]"},
+        {"Wrap Lines", ""},   {"Notepad", "[mode 0]"},    {"Emacs", "[mode 2]"},       {"Vim", "[mode 1]"},
         {"Close Tab", "[close]"},   {"Select for Compare", "[select main.c]"},
         {"Compare with HEAD", "[head main.c (null)]"},
     };
@@ -479,6 +468,9 @@ static void test_tab_menu_actions(void) {
         SHOW(w);
         click(w->tab->tab_label, ITEMS[i].item);
         events_are(ITEMS[i].events);
+        /* Wrap Lines: the view's wrapping toggled (editor_mode_toggle_wrap) */
+        g_assert_cmpint(gtk_text_view_get_wrap_mode(GTK_TEXT_VIEW(w->tab->view)), ==,
+                        i >= 3 ? GTK_WRAP_WORD_CHAR : GTK_WRAP_NONE);
     }
     /* Copies: the notice says what */
     SHOW(w);

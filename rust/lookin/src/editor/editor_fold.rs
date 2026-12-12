@@ -5,7 +5,7 @@
 //! gutter; the commands of each mode.
 
 use crate::capi::code_intel::{code_intel_cancel, code_intel_provides, code_intel_request, CODE_INTEL_RUNNING};
-use crate::capi::editor::editor_mode_message;
+use crate::editor::editor_modes::editor_mode_message;
 use crate::capi::json_value::JsonValue;
 use crate::code::code_symbol::code_lang_from_name;
 use crate::code::fold_ranges::{fold_ranges_compute, fold_ranges_normalize, fold_ranges_starting, fold_style_for_name,

@@ -4,9 +4,10 @@
  * demote, moves with their folds, new headings and items), TODO keywords,
  * priorities, tags, checkboxes and cookies, tables, timestamps, templates,
  * the prompts (dates, tags, links, regexps), links opened, navigation, the
- * C-c prefixes and their messages, the keys claimed, the M-x names. The C
- * functions it calls (editor.c) and the clock are wrapped, the Emacs
- * minibuffer is real;
+ * C-c prefixes and their messages, the keys claimed, the M-x names, the
+ * tab label updated (the real editor_tab_label_update()). The C functions
+ * it calls (editor.c) and the clock are wrapped, the Emacs minibuffer is
+ * real;
  * Vim tabs have a real engine (Insert mode unless set otherwise). Needs a display (GTK): skipped without one. */
 #include "editor/editor.h"
 #include "editor/editor_modes.h"
@@ -17,11 +18,6 @@
 #include <string.h>
 
 static GString* events;
-void __wrap_editor_tab_label_update(EditorTab* tab);
-void __wrap_editor_tab_label_update(EditorTab* tab) {
-    (void)tab;
-    g_string_append(events, "[label]");
-}
 
 void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* full);
 void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* full) {
@@ -102,6 +98,15 @@ static void flush_prompt(void) {
     gtk_label_set_text(l, "");
 }
 
+/* The tab label's text (set by editor_tab_label_update(): the name, a dot
+ * when modified) and its icon, then "-" again */
+static void label_was(World* w, const gchar* text) {
+    GtkWidget* label = gtk_widget_get_last_child(w->tab.tab_label);
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(label)), ==, text);
+    g_assert_cmpint(gtk_image_get_storage_type(GTK_IMAGE(gtk_widget_get_first_child(w->tab.tab_label))), !=, GTK_IMAGE_EMPTY);
+    gtk_label_set_text(GTK_LABEL(label), "-");
+}
+
 static const gchar* events_now(void) {
     flush_prompt();
     return events->str;
@@ -125,6 +130,9 @@ static World* world_new(const gchar* name, EditorMode mode, const gchar* text) {
     gtk_text_buffer_place_cursor(w->tab.buffer, &s);
     w->tab.view = gtk_text_view_new_with_buffer(w->tab.buffer);
     gtk_window_set_child(GTK_WINDOW(w->win), w->tab.view);
+    w->tab.tab_label = g_object_ref_sink(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0));
+    gtk_box_append(GTK_BOX(w->tab.tab_label), gtk_image_new());
+    gtk_box_append(GTK_BOX(w->tab.tab_label), gtk_label_new("-"));
     emacs_build_ui(&w->tab, &w->st);
     g_object_ref_sink(w->st.emacs_box);
     cur = w;
@@ -140,6 +148,7 @@ static void world_free(World* w) {
     g_object_unref(w->tab.buffer);
     g_object_unref(w->st.np_status_label);
     g_object_unref(w->st.vim_cl_echo);
+    g_object_unref(w->tab.tab_label);
     if (w->st.vim != NULL) vim_engine_free(w->st.vim);
     g_free(w->tab.name);
     g_free(w->tab.path);
@@ -374,7 +383,9 @@ static void test_structure(void) {
     g_assert_false(orgmode_editor_claims_key(&w->tab, GDK_KEY_Up, GDK_ALT_MASK));
     g_assert_true(key(w, GDK_KEY_Right, GDK_ALT_MASK));
     assert_text(w, "** A\na\n** B\n* C\nc");
-    events_are("[label]");
+    events_are("");
+    label_was(w, "a.org  \xe2\x80\xa2");
+    gtk_text_buffer_set_modified(w->tab.buffer, FALSE);
     g_assert_true(key(w, GDK_KEY_Left, GDK_ALT_MASK));
     g_assert_true(key(w, GDK_KEY_Right, GDK_ALT_MASK | GDK_SHIFT_MASK));
     assert_text(w, "** A\na\n*** B\n* C\nc");
@@ -492,7 +503,8 @@ static void test_todo_priority_tags(void) {
     g_assert_true(g_str_has_prefix(t, "intro\n* TODO Task "));
     g_assert_true(g_str_has_suffix(t, " :work:home:\n* Sum [1/2]\n- [ ] a\n- [X] b"));
     g_free(t);
-    events_are("[label]");
+    events_are("");
+    label_was(w, "a.org  \xe2\x80\xa2");
     cc(w, GDK_KEY_q, FALSE);
     events_are("[prompt 'Tags (a:b or a b): ' 'work:home' -][completions 1 home work]");
     answer("");
