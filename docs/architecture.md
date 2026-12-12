@@ -1943,7 +1943,7 @@ Layers, from bottom to top
   (`web_engine_new()` with `WebEngineCallbacks`: changes, new window, close,
   addresses for the default application, notices). With WebKitGTK 6.0
   (`HAVE_WEBKIT`) the engine is a module the program is not linked with:
-  `web_engine.c` finds `lookinfiles-webkit.so` (`module_path`; that is all
+  `web_engine.rs` finds `lookinfiles-webkit.so` (`module_path`; that is all
   `web_engine_available()` does, menus ask often), opens it at the first web
   view and calls its `WebEngineOps` table (`web_engine_module.h`, with an ABI
   number); a module that cannot be opened gives a label instead of a view and

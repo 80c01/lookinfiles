@@ -98,7 +98,7 @@ default stays `-O2 -g`. Measure again before changing it.
 - **Large optional libraries are modules**: a library only one feature uses
   is opened when that feature is first used, not linked into the program.
   WebKitGTK is `lookinfiles-webkit.so` (`web_engine_webkit.c`, opened by
-  `web_engine.c` at the first browser tab, about 35 ms once): linked in, it
+  `web_engine.rs` at the first browser tab, about 35 ms once): linked in, it
   cost every start-up 30 MB and 30 ms (77 more libraries to load).
 - **A frame draws what is on screen**: work for what is off screen (a
   render kept for scrolling, a cache) goes to an idle callback at
