@@ -9,8 +9,8 @@
  * no private folder). The machines' folders are mounted with vfs_mount():
  * this test is the ssh they run (it answers with the output written for
  * the host) and serves SFTP (sftp_test_server.h). The explorer's
- * reload_directory() is real: its audio_preview_stop() and
- * terminal_open() are replaced (-Wl,--wrap), their calls recorded with the
+ * reload_directory() is real: its preview_state_set_file() (the file
+ * shown forgotten) and terminal_open() are replaced (-Wl,--wrap), their calls recorded with the
  * folder shown; the disk's own mount
  * (remote_session_files_open()) is seen by vfs_is_remote(). Needs a
  * display: skipped without one. */
@@ -34,13 +34,8 @@
 static GString* calls;
 static gchar* fake_dir;
 
-/* The rest of the right pane, not there; reload_directory() stops the
- * audio once it changed folders: the folder it shows then */
-void __wrap_audio_preview_stop(AppData* app);
-void __wrap_audio_preview_stop(AppData* app) {
-    g_string_append_printf(calls, "[reload %s]", app->base_dir);
-}
-
+/* The rest of the right pane, not there; reload_directory() forgets the
+ * file shown once it changed folders: the folder it shows then */
 void __wrap_video_preview_stop(AppData* app);
 void __wrap_video_preview_stop(AppData* app) {
     (void)app;
@@ -48,9 +43,9 @@ void __wrap_video_preview_stop(AppData* app) {
 
 void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name);
 void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name) {
-    (void)app;
-    (void)path;
     (void)name;
+    /* A folder read again forgets the file shown */
+    if (path == NULL) g_string_append_printf(calls, "[reload %s]", app->base_dir);
 }
 
 void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd);

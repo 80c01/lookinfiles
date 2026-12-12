@@ -132,8 +132,8 @@ static inline gchar* media_test_make(const gchar* dir, MediaTestKind kind) {
                                "matroskamux ! filesink location=\"%s\"", path);
     } else if (kind == MEDIA_TEST_TONE) {
         desc = g_strdup_printf("audiotestsrc num-buffers=30 samplesperbuffer=4410 ! "
-                               "audio/x-raw,rate=44100,channels=1 ! audioconvert ! vorbisenc ! "
-                               "taginject tags=\"title=Tone,artist=Lookin,album=Tests\" ! oggmux ! "
+                               "audio/x-raw,rate=44100,channels=1 ! audioconvert ! "
+                               "taginject tags=\"title=Tone,artist=Lookin,album=Tests\" ! vorbisenc ! oggmux ! "
                                "filesink location=\"%s\"", path);
     } else {
         desc = g_strdup_printf("audiotestsrc num-buffers=30 samplesperbuffer=800 ! "

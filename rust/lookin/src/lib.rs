@@ -262,6 +262,7 @@ pub mod mail {
 pub mod media {
     pub mod exif;
     pub mod animation;
+    pub mod audio;
     pub mod gif_decoder;
     pub mod image_decode;
     pub mod image_preview;

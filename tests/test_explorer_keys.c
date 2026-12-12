@@ -4,12 +4,13 @@
  * after it), the view's keys (hidden files, sort, parent, Ctrl+Enter,
  * history, new file / rename / trash / bookmark dialogs, undo, disk usage
  * and deep search of the selected folder, the dedicated editor, e on a
- * text file only), the preview's (play, raw, zoom, a video's seek), help,
- * fullscreen, the key after the game mode's unlock, the other views'
- * keys; the search bar opened, its text and n / N (the real search.h).
+ * text file only), the preview's (play: the real audio player, raw, zoom,
+ * a video's seek), help, fullscreen, the key after the game mode's unlock,
+ * the other views' keys; the search bar opened, its text and n / N (the real search.h).
  * The C callees are replaced (-Wl,--wrap). Needs a display: skipped
  * without one. */
 #include "explorer/explorer_keys.h"
+#include "media/audio.h"
 #include "core/app_events.h"
 #include "core/file_types.h"
 #include "explorer/bookmarks.h"
@@ -53,12 +54,6 @@ void __wrap_video_preview_toggle_play(AppData* a);
 void __wrap_video_preview_toggle_play(AppData* a) {
     (void)a;
     g_string_append(calls, "[video play]");
-}
-
-void __wrap_audio_preview_toggle_play(AppData* a);
-void __wrap_audio_preview_toggle_play(AppData* a) {
-    (void)a;
-    g_string_append(calls, "[audio play]");
 }
 
 void __wrap_toggle_help_panel(AppData* a);
@@ -149,11 +144,6 @@ void __wrap_preview_state_set_zoom(AppData* a, gdouble zoom);
 void __wrap_preview_state_set_zoom(AppData* a, gdouble zoom) {
     (void)a;
     g_string_append_printf(calls, "[zoom %.2f]", zoom);
-}
-
-void __wrap_audio_preview_stop(AppData* a);
-void __wrap_audio_preview_stop(AppData* a) {
-    (void)a;
 }
 
 void __wrap_video_preview_stop(AppData* a);
@@ -335,6 +325,15 @@ static const gchar* deep_folder(void) {
     if (app->deep_search_page == NULL) return "-";
     const gchar* text = gtk_editable_get_text(GTK_EDITABLE(first_entry(app->deep_search_page)));
     return g_str_has_prefix(text, root) ? text + strlen(root) : text;
+}
+
+static GtkWidget* find_named(GtkWidget* root_widget, const gchar* name) {
+    if (g_strcmp0(gtk_widget_get_name(root_widget), name) == 0) return root_widget;
+    for (GtkWidget* c = gtk_widget_get_first_child(root_widget); c != NULL; c = gtk_widget_get_next_sibling(c)) {
+        GtkWidget* f = find_named(c, name);
+        if (f != NULL) return f;
+    }
+    return NULL;
 }
 
 static gboolean key(guint keyval, GdkModifierType state) {
@@ -704,8 +703,35 @@ static void test_preview_keys(void) {
     g_assert_cmpstr(calls->str, ==, "[video play][video play][video play]");
     preview_kind = FILE_KIND_AUDIO;
     g_string_truncate(calls, 0);
+    /* The real audio player (audio.h) in a preview stack of its own: no
+     * file loaded, nothing to play */
+    GtkWidget* stack = g_object_ref_sink(gtk_stack_new());
+    gtk_stack_add_named(GTK_STACK(stack), gtk_label_new("text"), "text");
+    app->preview_stack = stack;
+    audio_preview_init(app);
+    GtkMediaStream* stream =
+        gtk_media_controls_get_media_stream(GTK_MEDIA_CONTROLS(find_named(stack, "audio-controls")));
+    gtk_media_stream_set_muted(stream, TRUE);
     g_assert_true(key(GDK_KEY_p, 0));
-    g_assert_cmpstr(calls->str, ==, "[audio play]");
+    g_assert_false(gtk_media_stream_get_playing(stream));
+    /* A file loaded: p plays it, then pauses it (no main loop in between:
+     * the stream's own news, an error on this text, comes later) */
+    gchar* song = g_build_filename(root, "song.ogg", NULL);
+    g_file_set_contents(song, "not a song", -1, NULL);
+    render_audio_preview(app, "song.ogg", song);
+    g_assert_true(on_tree_key_press(NULL, GDK_KEY_p, 0, 0, app));
+    g_assert_true(gtk_media_stream_get_playing(stream));
+    g_assert_true(on_tree_key_press(NULL, GDK_KEY_p, 0, 0, app));
+    g_assert_false(gtk_media_stream_get_playing(stream));
+    g_assert_cmpstr(calls->str, ==, "");
+    audio_preview_free(app);
+    if (app->preview_cancellable != NULL) g_cancellable_cancel(app->preview_cancellable);
+    spin(50);
+    g_clear_object(&app->preview_cancellable);
+    app->preview_stack = NULL;
+    g_object_unref(stack);
+    g_unlink(song);
+    g_free(song);
     preview_raw = TRUE;
     g_assert_false(key(GDK_KEY_p, 0));
     preview_raw = FALSE;

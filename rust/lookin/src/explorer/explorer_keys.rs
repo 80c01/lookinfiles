@@ -5,7 +5,8 @@
 use crate::search::deep_search_tab::deep_search_tab_show;
 use crate::capi::editor::editor_open_dedicated;
 use crate::capi::help::toggle_help_panel;
-use crate::capi::media::{audio_preview_toggle_play, video_preview_seek_key, video_preview_toggle_play};
+use crate::capi::media::{video_preview_seek_key, video_preview_toggle_play};
+use crate::media::audio::audio_preview_toggle_play;
 use crate::capi::preview_state::{preview_state_kind, preview_state_name, preview_state_path, preview_state_raw,
                                  preview_state_set_raw};
 use crate::search::search::{do_search, show_search};

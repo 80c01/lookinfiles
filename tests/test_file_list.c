@@ -30,13 +30,8 @@ static const gchar* rel(const gchar* path) {
     return g_str_has_prefix(path, root) ? path + strlen(root) : path;
 }
 
-/* reload_directory() stops the audio once it changed folders: the folder
- * it shows then */
-void __wrap_audio_preview_stop(AppData* app);
-void __wrap_audio_preview_stop(AppData* app) {
-    g_string_append_printf(calls, "[reload %s]", rel(app->base_dir));
-}
-
+/* reload_directory() forgets the file shown once it changed folders: the
+ * folder it shows then (preview_state_set_file) */
 void __wrap_video_preview_stop(AppData* app);
 void __wrap_video_preview_stop(AppData* app) {
     (void)app;
@@ -56,9 +51,9 @@ void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* path)
 
 void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name);
 void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name) {
-    (void)app;
-    (void)path;
     (void)name;
+    /* A folder read again forgets the file shown */
+    if (path == NULL) g_string_append_printf(calls, "[reload %s]", rel(app->base_dir));
 }
 
 const gchar* __wrap_preview_state_path(const AppData* app);

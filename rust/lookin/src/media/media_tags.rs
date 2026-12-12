@@ -22,15 +22,15 @@ extern "C" {
 /// MediaTags (media_tags.h)
 #[repr(C)]
 pub struct MediaTags {
-    title: *mut c_char,
-    artist: *mut c_char,
-    album: *mut c_char,
+    pub title: *mut c_char,
+    pub artist: *mut c_char,
+    pub album: *mut c_char,
     album_artist: *mut c_char,
-    year: *mut c_char,
-    track: *mut c_char,
-    genre: *mut c_char,
+    pub year: *mut c_char,
+    pub track: *mut c_char,
+    pub genre: *mut c_char,
     comment: *mut c_char,
-    cover: *mut c_void,
+    pub cover: *mut c_void,
     codec: *mut c_char,
     sample_rate: c_uint,
     channels: c_uint,

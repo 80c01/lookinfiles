@@ -295,12 +295,19 @@ static void test_files(void) {
     g_assert_true(poll_for(s, is_prepared));
     g_assert_true(gtk_media_stream_has_audio(s));
     g_assert_false(gtk_media_stream_has_video(s));
-    assert_labels(s, MEDIA_TRACK_AUDIO, "Track 1");
+    /* The track named by its title tag */
+    assert_labels(s, MEDIA_TRACK_AUDIO, "Tone");
     g_assert_cmpint(media_player_get_track(s, MEDIA_TRACK_AUDIO), ==, 0);
     g_assert_false(media_player_cycle_track(s, MEDIA_TRACK_AUDIO));
     GdkPaintable* image = gdk_paintable_get_current_image(GDK_PAINTABLE(s));
     g_assert_cmpint(gdk_paintable_get_intrinsic_width(image), ==, 0);
     g_object_unref(image);
+    g_object_unref(s);
+
+    /* No tags: the track by its number */
+    s = open_new("beep.wav", NULL);
+    g_assert_true(poll_for(s, is_prepared));
+    assert_labels(s, MEDIA_TRACK_AUDIO, "Track 1");
     g_object_unref(s);
 
     /* Not a video */

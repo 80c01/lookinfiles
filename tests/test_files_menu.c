@@ -108,11 +108,6 @@ gint __wrap_preview_state_kind(const AppData* a) {
     return FILE_KIND_TEXT;
 }
 
-void __wrap_audio_preview_stop(AppData* a);
-void __wrap_audio_preview_stop(AppData* a) {
-    (void)a;
-}
-
 void __wrap_video_preview_stop(AppData* a);
 void __wrap_video_preview_stop(AppData* a) {
     (void)a;

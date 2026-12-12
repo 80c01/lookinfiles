@@ -458,13 +458,11 @@ pub mod media {
     use std::ffi::c_char;
 
     extern "C" {
-        pub fn audio_preview_stop(app: *mut AppData);
         pub fn video_preview_stop(app: *mut AppData);
         pub fn video_tab_open(app: *mut AppData, name: *const c_char, path: *const c_char);
         pub fn video_preview_toggle_play(app: *mut AppData);
         pub fn video_preview_seek_key(app: *mut AppData, keyval: std::ffi::c_uint, state: std::ffi::c_uint)
                                       -> crate::glib::Gboolean;
-        pub fn audio_preview_toggle_play(app: *mut AppData);
     }
 }
 

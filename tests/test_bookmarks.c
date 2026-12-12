@@ -48,11 +48,6 @@ void __wrap_browser_open(AppData* app, const gchar* uri) {
     g_string_append_printf(calls, "[browser %s]", uri);
 }
 
-void __wrap_audio_preview_stop(AppData* app);
-void __wrap_audio_preview_stop(AppData* app) {
-    (void)app;
-}
-
 void __wrap_video_preview_stop(AppData* app);
 void __wrap_video_preview_stop(AppData* app) {
     (void)app;
