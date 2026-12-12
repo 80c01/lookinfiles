@@ -13,6 +13,12 @@ static inline gboolean no_display(void) {
     if (state < 0) {
         /* No accessibility bus: its warning would be fatal in a test */
         g_setenv("GTK_A11Y", "none", TRUE);
+#ifndef HAVE_GSTREAMER
+        /* Built without GStreamer, a media stream is GTK's own GtkMediaFile:
+         * keep GTK's GStreamer backend (installed on CI) out of the tests, as
+         * on a machine without it; it asserts on a stream with no file */
+        g_setenv("GTK_MEDIA", "none", TRUE);
+#endif
         state = gtk_init_check();
     }
     if (state) return FALSE;

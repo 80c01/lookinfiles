@@ -19,6 +19,7 @@ static void on_changed(GtkMediaStream* stream, gpointer object) {
     changed++;
 }
 
+#ifdef HAVE_GSTREAMER /* the helpers of the tests that play media files */
 static void spin(gint ms) {
     gint64 end = g_get_monotonic_time() + (gint64)ms * 1000;
     while (g_get_monotonic_time() < end) {
@@ -64,6 +65,7 @@ static gboolean changed_enough(GtkMediaStream* s) {
     (void)s;
     return changed >= wanted;
 }
+#endif
 
 static gchar* joined(GtkMediaStream* s, MediaTrackKind kind) {
     gchar** labels = media_player_track_labels(s, kind);
@@ -94,7 +96,9 @@ static void test_no_file(void) {
     g_assert_false(media_player_cycle_track(s, MEDIA_TRACK_AUDIO));
     g_assert_false(media_player_cycle_track(s, MEDIA_TRACK_SUBTITLE));
     media_player_set_track(s, MEDIA_TRACK_AUDIO, 0);
+#ifdef HAVE_GSTREAMER /* GTK's own streams assert when played with no file */
     gtk_media_stream_play(s);
+#endif
     g_assert_false(gtk_media_stream_get_playing(s));
     g_assert_cmpint(gdk_paintable_get_intrinsic_width(GDK_PAINTABLE(s)), ==, 0);
     /* What is not a player: no choice of tracks, nothing connected */

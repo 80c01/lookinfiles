@@ -67,10 +67,22 @@ static inline void media_test_srt(const gchar* path, const gchar* text) {
 
 /* TRUE when GStreamer can make and play the files (the plugins are there):
  * sets the environment of a silent GStreamer first */
+#ifdef HAVE_GSTREAMER
+/* A race inside playbin when a track changes on a loaded machine: GStreamer
+ * warns about a pad probe it already removed; not fatal in the tests */
+static inline gboolean media_test_fatal(const gchar* domain, GLogLevelFlags level, const gchar* message,
+                                        gpointer data) {
+    (void)level;
+    (void)data;
+    return !(g_strcmp0(domain, "GStreamer") == 0 && message != NULL && strstr(message, "has no probe with id") != NULL);
+}
+#endif
+
 static inline gboolean media_test_init(void) {
 #ifdef HAVE_GSTREAMER
     static gint state = -1;
     if (state >= 0) return state;
+    g_test_log_set_fatal_handler(media_test_fatal, NULL);
     g_setenv("GST_PLUGIN_FEATURE_RANK",
              "pulsesink:NONE,alsasink:NONE,pipewiresink:NONE,jackaudiosink:NONE,osssink:NONE,oss4sink:NONE,"
              "openalsink:NONE,directsoundsink:NONE,wasapisink:NONE,wasapi2sink:NONE,osxaudiosink:NONE,"

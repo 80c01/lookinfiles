@@ -336,6 +336,17 @@ static void test_open(void) {
     fixture_free(&f);
 }
 
+/* The stream's timestamp once a seek lands on it (at most 10 s): the seek
+ * runs on, and prepared stays TRUE through it */
+static gint64 timestamp_after_seek(GtkMediaStream* s, gint64 want) {
+    gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+    while ((gtk_media_stream_is_seeking(s) || gtk_media_stream_get_timestamp(s) != want) &&
+           g_get_monotonic_time() < end) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
+    }
+    return gtk_media_stream_get_timestamp(s);
+}
+
 static void test_keys(void) {
     if (!setup()) return;
     Fixture f;
@@ -355,16 +366,13 @@ static void test_keys(void) {
     /* Seeks: 5 s held to the end, back to the start, Home */
     g_assert_true(poll_until(is_prepared, s));
     g_assert_true(key(root, GDK_KEY_Right, 0));
-    g_assert_true(poll_until(is_prepared, s));
-    g_assert_cmpint(gtk_media_stream_get_timestamp(s), ==, 4000000);
+    g_assert_cmpint(timestamp_after_seek(s, 4000000), ==, 4000000);
     g_assert_true(key(root, GDK_KEY_Left, 0));
-    g_assert_true(poll_until(is_prepared, s));
-    g_assert_cmpint(gtk_media_stream_get_timestamp(s), ==, 0);
+    g_assert_cmpint(timestamp_after_seek(s, 0), ==, 0);
     g_assert_true(key(root, GDK_KEY_Right, 0));
     g_assert_true(poll_until(is_prepared, s));
     g_assert_true(key(root, GDK_KEY_Home, 0));
-    g_assert_true(poll_until(is_prepared, s));
-    g_assert_cmpint(gtk_media_stream_get_timestamp(s), ==, 0);
+    g_assert_cmpint(timestamp_after_seek(s, 0), ==, 0);
     /* Ended: Space plays from the start */
     gtk_media_stream_seek(s, 3800000);
     g_assert_true(poll_until(is_prepared, s));

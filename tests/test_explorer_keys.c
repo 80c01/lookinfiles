@@ -694,6 +694,16 @@ static void test_view_keys(void) {
     g_assert_false(key(GDK_KEY_y, 0));
 }
 
+/* The stream plays: only built with GStreamer (the program's own player);
+ * GTK's own streams in the tests (GTK_MEDIA=none, display_test.h) never do */
+static void assert_plays(GtkMediaStream* s) {
+#ifdef HAVE_GSTREAMER
+    g_assert_true(gtk_media_stream_get_playing(s));
+#else
+    (void)s;
+#endif
+}
+
 static void test_preview_keys(void) {
     if (no_display()) return;
     setup();
@@ -708,11 +718,11 @@ static void test_preview_keys(void) {
     render_video_preview(app, "movie.mp4", shown);
     g_free(shown);
     g_assert_true(on_tree_key_press(NULL, GDK_KEY_space, 0, 0, app));
-    g_assert_true(gtk_media_stream_get_playing(video_stream()));
+    assert_plays(video_stream());
     g_assert_true(on_tree_key_press(NULL, GDK_KEY_p, 0, 0, app));
     g_assert_false(gtk_media_stream_get_playing(video_stream()));
     g_assert_true(on_tree_key_press(NULL, GDK_KEY_P, 0, GDK_SHIFT_MASK, app));
-    g_assert_true(gtk_media_stream_get_playing(video_stream()));
+    assert_plays(video_stream());
     gtk_media_stream_pause(video_stream());
     g_assert_cmpstr(calls->str, ==, "");
     preview_kind = FILE_KIND_AUDIO;
@@ -727,7 +737,7 @@ static void test_preview_keys(void) {
     g_file_set_contents(song, "not a song", -1, NULL);
     render_audio_preview(app, "song.ogg", song);
     g_assert_true(on_tree_key_press(NULL, GDK_KEY_p, 0, 0, app));
-    g_assert_true(gtk_media_stream_get_playing(stream));
+    assert_plays(stream);
     g_assert_true(on_tree_key_press(NULL, GDK_KEY_p, 0, 0, app));
     g_assert_false(gtk_media_stream_get_playing(stream));
     g_assert_false(gtk_media_stream_get_playing(video_stream()));
