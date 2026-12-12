@@ -69,12 +69,24 @@ static inline void media_test_srt(const gchar* path, const gchar* text) {
  * sets the environment of a silent GStreamer first */
 #ifdef HAVE_GSTREAMER
 /* A race inside playbin when a track changes on a loaded machine: GStreamer
- * warns about a pad probe it already removed; not fatal in the tests */
+ * warns about a pad probe it already removed. Not a failure in the tests:
+ * logged as a test message by its own handler (the test framework's default
+ * handler would report it as "not ok"), and not fatal */
+static inline gboolean media_test_ignored(const gchar* domain, const gchar* message) {
+    return g_strcmp0(domain, "GStreamer") == 0 && message != NULL && strstr(message, "has no probe with id") != NULL;
+}
 static inline gboolean media_test_fatal(const gchar* domain, GLogLevelFlags level, const gchar* message,
                                         gpointer data) {
     (void)level;
     (void)data;
-    return !(g_strcmp0(domain, "GStreamer") == 0 && message != NULL && strstr(message, "has no probe with id") != NULL);
+    return !media_test_ignored(domain, message);
+}
+static inline void media_test_log(const gchar* domain, GLogLevelFlags level, const gchar* message, gpointer data) {
+    if (media_test_ignored(domain, message)) {
+        g_test_message("ignored: %s", message);
+        return;
+    }
+    ((GLogFunc)data)(domain, level, message, NULL);
 }
 #endif
 
@@ -83,6 +95,9 @@ static inline gboolean media_test_init(void) {
     static gint state = -1;
     if (state >= 0) return state;
     g_test_log_set_fatal_handler(media_test_fatal, NULL);
+    GLogFunc prev = g_log_set_default_handler(g_log_default_handler, NULL);
+    g_log_set_default_handler(prev, NULL);
+    g_log_set_handler("GStreamer", G_LOG_LEVEL_WARNING | G_LOG_FLAG_FATAL, media_test_log, (gpointer)prev);
     g_setenv("GST_PLUGIN_FEATURE_RANK",
              "pulsesink:NONE,alsasink:NONE,pipewiresink:NONE,jackaudiosink:NONE,osssink:NONE,oss4sink:NONE,"
              "openalsink:NONE,directsoundsink:NONE,wasapisink:NONE,wasapi2sink:NONE,osxaudiosink:NONE,"
