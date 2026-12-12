@@ -152,7 +152,7 @@ mod engine {
 #[cfg(have_webkit)]
 use engine::ops;
 
-/// No engine: browser.c checks web_engine_available() before anything else
+/// No engine: browser.rs checks web_engine_available() before anything else
 #[cfg(not(have_webkit))]
 fn ops() -> Option<&'static NoOps> {
     None

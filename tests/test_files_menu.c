@@ -4,8 +4,10 @@
  * ("." and below the rows), in a git repository; the key of "open in the
  * side panel" by the editor's mode; Compare with the file chosen; Undo when
  * a move can be undone; not in another view. Its entries run (the C
- * callees replaced, -Wl,--wrap: the comparisons, the search,
- * the terminal, the browser, the launcher of the default application; the
+ * callees replaced, -Wl,--wrap: the comparisons, the search, the
+ * terminal, the launcher of the default application; built with WebKit,
+ * the browser tab's engine is the stand-in module of test_web_engine,
+ * tests/fake-webkit/ok; the
  * files opened seen by the editor's open hook);
  * the mouse's back / forward buttons (the button pressed replaced too).
  * Needs a display: skipped without one. */
@@ -20,6 +22,7 @@
 #include "explorer/file_list.h"
 #include "explorer/file_moves.h"
 #include "explorer/tree_nav.h"
+#include "preview/browser.h"
 #include "search/deep_search_tab.h"
 #include "widgets/dialog.h"
 #include "display_test.h"
@@ -30,7 +33,6 @@
 static GString* calls;
 static gchar* root;
 static const gchar* compare;
-static gboolean browser;
 static gint launch_error;
 static gint button = -1; /* the button pressed, -1: GTK's */
 
@@ -75,17 +77,6 @@ const gchar* __wrap_diff_tab_selected_for_compare(AppData* a);
 const gchar* __wrap_diff_tab_selected_for_compare(AppData* a) {
     (void)a;
     return compare;
-}
-
-gboolean __wrap_browser_available(void);
-gboolean __wrap_browser_available(void) {
-    return browser;
-}
-
-void __wrap_browser_open(AppData* a, const gchar* uri);
-void __wrap_browser_open(AppData* a, const gchar* uri) {
-    (void)a;
-    g_string_append_printf(calls, "[browser %s]", g_str_has_prefix(uri, "file:///") ? "file" : uri);
 }
 
 void __wrap_terminal_open(AppData* a, gboolean new_row, const gchar* cwd);
@@ -242,7 +233,6 @@ static void setup(void) {
     app->show_hidden = FALSE;
     app->default_editor_mode = EDITOR_MODE_NOTEPAD;
     compare = NULL;
-    browser = FALSE;
     launch_error = 0;
     show("");
     g_string_truncate(calls, 0);
@@ -380,11 +370,14 @@ static void test_menus(void) {
     g_assert_cmpstr(tree_nav_selected(app)->name, ==, "a.txt");
     gchar* binary = g_strdup_printf("|Open (Enter)|Open With Default App%s|-|Bookmark… (Ctrl+D)", TAIL);
     assert_menu("data.bin", binary);
-    assert_menu("page.html", "|Open (Enter / e)|Open in Side Panel|-|Rename… (F2)|Move to Trash… (Delete)|-|Copy Name|"
-                "Copy Path|-|Select for Compare|-|Bookmark… (Ctrl+D)");
-    browser = TRUE;
-    assert_menu("page.html", "|Open (Enter / e)|Open in Side Panel|Open in Browser Tab|-|Rename… (F2)|"
-                "Move to Trash… (Delete)|-|Copy Name|Copy Path|-|Select for Compare|-|Bookmark… (Ctrl+D)");
+    /* An HTML page: in a browser tab when there are browser tabs */
+    if (browser_available()) {
+        assert_menu("page.html", "|Open (Enter / e)|Open in Side Panel|Open in Browser Tab|-|Rename… (F2)|"
+                    "Move to Trash… (Delete)|-|Copy Name|Copy Path|-|Select for Compare|-|Bookmark… (Ctrl+D)");
+    } else {
+        assert_menu("page.html", "|Open (Enter / e)|Open in Side Panel|-|Rename… (F2)|Move to Trash… (Delete)|-|"
+                    "Copy Name|Copy Path|-|Select for Compare|-|Bookmark… (Ctrl+D)");
+    }
     assert_menu("data.bin", binary); /* not an HTML page */
     g_free(binary);
     assert_menu("sub", "|Open (Enter)|Open Terminal Here|Disk Usage (Shift+S)|Search Here (Shift+F)|-|Rename… (F2)|"
@@ -472,9 +465,18 @@ static void test_actions(void) {
     vfs_unmount(root);
     g_assert_cmpstr(calls->str, ==,
                     "[notice Opening with another application is not available on a remote machine yet]");
-    browser = TRUE;
-    click("page.html", "Open in Browser Tab");
-    g_assert_cmpstr(calls->str, ==, "[browser file]");
+    if (browser_available()) {
+        GtkNotebook* nb = GTK_NOTEBOOK(app->notebook);
+        gint n = gtk_notebook_get_n_pages(nb);
+        click("page.html", "Open in Browser Tab");
+        g_assert_cmpint(gtk_notebook_get_n_pages(nb), ==, n + 1);
+        GtkWidget* tab = gtk_notebook_get_nth_page(nb, n);
+        const gchar* uri = browser_page_uri(tab);
+        g_assert_true(g_str_has_prefix(uri, "file:///") && g_str_has_suffix(uri, "/page.html"));
+        gtk_notebook_remove_page(nb, n);
+        g_assert_cmpstr(calls->str, ==, "[notice fake view 1]"); /* the stand-in's notice */
+        g_string_truncate(calls, 0);
+    }
     click("a.txt", "Rename…");
     g_assert_cmpstr(calls->str, ==, "[dialog Rename File]");
     click("a.txt", "Move to Trash…");
@@ -587,6 +589,13 @@ int main(int argc, char** argv) {
     write_file("repo/r.txt", "r\n");
     write_file("repo/d/x.txt", "x\n");
     write_file("repo/.git/HEAD", "ref: refs/heads/main\n");
+#ifdef HAVE_WEBKIT
+    gchar* tests_dir = g_path_get_dirname(argv[0]);
+    gchar* fake = g_build_filename(tests_dir, "fake-webkit", "ok", NULL);
+    g_setenv("LOOKINFILES_MODULEDIR", fake, TRUE);
+    g_free(fake);
+    g_free(tests_dir);
+#endif
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/files_menu/menus", test_menus);
     g_test_add_func("/files_menu/actions", test_actions);

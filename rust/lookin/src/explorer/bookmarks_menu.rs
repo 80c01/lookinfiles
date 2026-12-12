@@ -3,7 +3,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::browser::{browser_available, browser_open};
+use crate::preview::browser::{browser_available, browser_open};
 use crate::core::app_events::app_emit;
 use crate::core::app_types::AppData;
 use crate::explorer::bookmark_dialog::bookmark_message;

@@ -7,11 +7,12 @@
  * pages and terminals, its panel with the share kept on the GtkPaned or
  * one half); NULL for nothing or a bad workspace; the restore of both
  * trees (files missing or not editable skipped, browser tabs only with
- * WebKit, Canvas notes, the page hook, a second view in another notebook,
+ * WebKit: built with it, the engine is the stand-in module of
+ * test_web_engine, tests/fake-webkit/ok; Canvas notes, the page hook, a second view in another notebook,
  * a Jupyter page moved, the panel's first notebook made,
  * current pages of each kind, the view last focused) and of older
- * sessions (the files only), the views restored watched. The editor,
- * browser and terminal functions it calls (still C) are wrapped by fakes
+ * sessions (the files only), the views restored watched. The editor
+ * and terminal functions it calls (still C) are wrapped by fakes
  * over plain widgets; the editor notebooks, editor_view_watch_scroll()
  * and canvas_view (Rust) are the real ones (a Canvas page captured is a label carrying a
  * CanvasPage of its folder; a restored one is a real page).
@@ -22,16 +23,29 @@
 #include "editor/editor.h"
 #include "editor/editor_view.h"
 #include "preview/browser.h"
+#include "core/app_events.h"
 #include "terminal/terminal.h"
 #include "display_test.h"
 #include <string.h>
+
+/* Browser tabs (built with WebKit): the parts of the expected texts that
+ * name them */
+#ifdef HAVE_WEBKIT
+#define WEB(x) x
+#else
+#define WEB(x) ""
+#endif
+#ifdef HAVE_VTE
+#define T ",t"
+#else
+#define T ""
+#endif
 #ifdef HAVE_GSV
 #include <gtksourceview/gtksource.h>
 #endif
 
 static GString* calls;
 static gchar* root;
-static gboolean web_ok = TRUE;
 static guint hidden_terms;
 static GPtrArray* tabs; /* EditorTab* made by a test */
 
@@ -106,11 +120,6 @@ static EditorTab* open_tab(AppData* app, const gchar* name, GtkWidget* nb) {
 /* Fakes                                                                     */
 /* ------------------------------------------------------------------------- */
 
-const gchar* __wrap_browser_page_uri(GtkWidget* page);
-const gchar* __wrap_browser_page_uri(GtkWidget* page) {
-    return g_object_get_data(G_OBJECT(page), "uri");
-}
-
 guint __wrap_terminal_workspace_preview_tab_count(const VirtualLayout* ws);
 guint __wrap_terminal_workspace_preview_tab_count(const VirtualLayout* ws) {
     (void)ws;
@@ -156,19 +165,15 @@ static void assert_watched(const gchar* expected) {
     g_free(got);
 }
 
-gboolean __wrap_browser_available(void);
-gboolean __wrap_browser_available(void) {
-    return web_ok;
-}
-
-/* An address with "fail" opens nothing */
-GtkWidget* __wrap_browser_open_in(AppData* app, const gchar* uri, GtkNotebook* nb);
-GtkWidget* __wrap_browser_open_in(AppData* app, const gchar* uri, GtkNotebook* nb) {
-    (void)app;
-    g_string_append_printf(calls, "[browser %s]", uri);
-    if (strstr(uri, "fail") != NULL) return NULL;
-    GtkWidget* page = page_new("uri", uri);
-    gtk_notebook_append_page(nb, page, gtk_label_new("tab"));
+/* A browser tab on uri out of any notebook (a ref), NULL without WebKit */
+static GtkWidget* web_page(AppData* app, const gchar* uri) {
+    GtkWidget* nb = g_object_ref_sink(gtk_notebook_new());
+    GtkWidget* page = browser_open_in(app, uri, GTK_NOTEBOOK(nb));
+    if (page != NULL) {
+        g_object_ref(page);
+        gtk_notebook_remove_page(GTK_NOTEBOOK(nb), 0);
+    }
+    g_object_unref(nb);
     return page;
 }
 
@@ -232,6 +237,7 @@ static void world_clear(World* w) {
         }
     }
     g_list_free(w->app->editors);
+    app_events_free(w->app);
     g_free(w->app);
     for (guint i = 0; i < tabs->len; i++) {
         EditorTab* t = g_ptr_array_index(tabs, i);
@@ -259,7 +265,7 @@ static gchar* pages(AppData* app, GtkWidget* nb) {
         gchar* r = NULL;
         if (g_object_get_data(G_OBJECT(p), "term") != NULL) {
             g_string_append(s, "term");
-        } else if ((v = g_object_get_data(G_OBJECT(p), "uri")) != NULL) {
+        } else if ((v = browser_page_uri(p)) != NULL) {
             g_string_append_printf(s, "web:%s", v);
         } else if ((v = canvas_view_page_dir(p)) != NULL) {
             g_string_append_printf(s, "canvas:%s", r = rel(v));
@@ -340,7 +346,11 @@ static void test_capture_shown(void) {
     AppData* app = w.app;
     GtkWidget* pnb = app->notebook;
     open_tab(app, "a.c", pnb);
-    gtk_notebook_append_page(GTK_NOTEBOOK(pnb), page_new("uri", "https://example.org/x"), NULL);
+    GtkWidget* web = web_page(app, "https://example.org/x");
+    if (web != NULL) {
+        gtk_notebook_append_page(GTK_NOTEBOOK(pnb), web, NULL);
+        g_object_unref(web);
+    }
     gchar* canvas = file_of("g.canvas");
     gchar* ipynb = file_of("e.ipynb");
     gtk_notebook_append_page(GTK_NOTEBOOK(pnb), page_new("dir", canvas), NULL);
@@ -429,17 +439,16 @@ static void test_capture_shown(void) {
     /* No panel box: no panel tree */
     GtkWidget* box = app->editor_box;
     app->editor_box = NULL;
-#ifdef HAVE_VTE
-    capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md", "[0,1,2,3,t,4]", NULL);
-#else
-    capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md", "[0,1,2,3,4]", NULL);
-#endif
+#ifdef HAVE_WEBKIT
+    capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md", "[0,1,2,3" T ",4]", NULL);
     /* A browser tab current */
     gtk_notebook_set_current_page(GTK_NOTEBOOK(pnb), 2);
-#ifdef HAVE_VTE
-    capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md", "[0,1*,2,3,t,4]", NULL);
+    capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md", "[0,1*,2,3" T ",4]", NULL);
 #else
-    capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md", "[0,1*,2,3,4]", NULL);
+    capture(app, 0, "$D/a.c $D/g.canvas $D/e.ipynb $D/b.md", "[0,1,2" T ",3]", NULL);
+    /* A Canvas page current */
+    gtk_notebook_set_current_page(GTK_NOTEBOOK(pnb), 2);
+    capture(app, 0, "$D/a.c $D/g.canvas $D/e.ipynb $D/b.md", "[0,1*,2" T ",3]", NULL);
 #endif
     app->editor_box = box;
     g_free(canvas);
@@ -467,7 +476,8 @@ static void test_capture_hidden(void) {
     ws->canvas_pages = g_ptr_array_new_with_free_func(g_object_unref);
     g_ptr_array_add(ws->canvas_pages, g_object_ref_sink(page_new("dir", canvas)));
     ws->browser_pages = g_ptr_array_new_with_free_func(g_object_unref);
-    g_ptr_array_add(ws->browser_pages, g_object_ref_sink(page_new("uri", "https://example.org/y")));
+    GtkWidget* web = web_page(app, "https://example.org/y");
+    if (web != NULL) g_ptr_array_add(ws->browser_pages, web);
     ws->video_pages = g_ptr_array_new_with_free_func(g_object_unref);
     g_ptr_array_add(ws->video_pages, g_object_ref_sink(page_new("file", mp4)));
     ws->ipynb_pages = g_ptr_array_new_with_free_func(g_object_unref);
@@ -495,13 +505,13 @@ static void test_capture_hidden(void) {
     ws->editors = g_list_append(ws->editors, z);
     gtk_notebook_append_page(GTK_NOTEBOOK(nb3), page_new("file", ipynb), NULL);
     app->last_focused_editor = y; /* of the shown workspace: not marked */
-#ifdef HAVE_VTE
-    const gchar* preview = "[0,1,2,3,4,t,t]";
-#else
-    const gchar* preview = "[0,1,2,3,4]";
-#endif
-    capture(app, 1, "$D/x.c $D/g.canvas https://example.org/y $D/f.mp4 $D/e.ipynb $D/y.c $D/z.md", preview,
+#ifdef HAVE_WEBKIT
+    capture(app, 1, "$D/x.c $D/g.canvas https://example.org/y $D/f.mp4 $D/e.ipynb $D/y.c $D/z.md", "[0,1,2,3,4" T T "]",
             "V:0.250([5*],H:0.500([6*],[4*]))");
+#else
+    capture(app, 1, "$D/x.c $D/g.canvas $D/f.mp4 $D/e.ipynb $D/y.c $D/z.md", "[0,1,2,3" T T "]",
+            "V:0.250([4*],H:0.500([5*],[3*]))");
+#endif
 
     /* A workspace with nothing */
     hidden_terms = 0;
@@ -560,20 +570,24 @@ static void test_restore_preview(void) {
     wait_ms(30);
     /* a.c and b.md opened in place; the panel stays hidden */
     assert_pages(app, app->notebook,
-                 "[preview,tab:$D/a.c,web:https://example.org/ok,canvas:$D/g.canvas,file:$D/f.mp4,"
-                 "file:$D/e.ipynb,term,tab:$D/b.md!*]");
+                 "[preview,tab:$D/a.c," WEB("web:https://example.org/ok,web:https://example.org/fail,")
+                 "canvas:$D/g.canvas,file:$D/f.mp4,file:$D/e.ipynb,term,tab:$D/b.md!*]");
     g_assert_cmpstr(app->last_focused_editor->name, ==, "b.md");
     g_assert_false(gtk_widget_get_visible(app->editor_box));
     g_assert_null(gtk_widget_get_first_child(app->editor_box));
     /* The Canvas page is the real one, titled from its folder (the editor
      * panel hidden: editor_add_page_like_file() puts it in the preview) */
-    CanvasPage* cp = g_object_get_data(G_OBJECT(gtk_notebook_get_nth_page(GTK_NOTEBOOK(app->notebook), 3)),
+#ifdef HAVE_WEBKIT
+    gint canvas_at = 4;
+#else
+    gint canvas_at = 2;
+#endif
+    CanvasPage* cp = g_object_get_data(G_OBJECT(gtk_notebook_get_nth_page(GTK_NOTEBOOK(app->notebook), canvas_at)),
                                        CANVAS_PAGE_KEY);
     g_assert_nonnull(cp);
     g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(cp->title)), ==, "g");
     g_assert_cmpstr(calls->str, ==,
                     "[hook $D/a.c][open $D/a.c][name a.c]"
-                    "[browser https://example.org/ok][browser https://example.org/fail]"
                     "[hook $D/f.mp4]"
                     "[hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]"
                     "[hook $D/d.bin][open $D/d.bin][name d.bin][terminal]"
@@ -582,15 +596,17 @@ static void test_restore_preview(void) {
     assert_watched("a.c:1 b.md:1");
     g_string_truncate(calls, 0);
 
-    /* Again: the files already open are found, not opened twice; no
-     * current page: the preview in front; no browser */
-    web_ok = FALSE;
+    /* Again: the files already open are found, not opened twice (a web
+     * page is: a tab more); no current page: the preview in front */
     editor_session_set_page_hook(NULL);
     editor_session_restore(app, (const gchar* const*)files->pdata, "[1,0,4]", NULL);
     g_assert_cmpint(gtk_notebook_get_current_page(GTK_NOTEBOOK(app->notebook)), ==, 0);
     g_assert_cmpstr(calls->str, ==, "");
-    g_assert_cmpint(gtk_notebook_get_n_pages(GTK_NOTEBOOK(app->notebook)), ==, 8);
-    web_ok = TRUE;
+#ifdef HAVE_WEBKIT
+    g_assert_cmpint(gtk_notebook_get_n_pages(GTK_NOTEBOOK(app->notebook)), ==, 10);
+#else
+    g_assert_cmpint(gtk_notebook_get_n_pages(GTK_NOTEBOOK(app->notebook)), ==, 7);
+#endif
 
     /* No app or no files: nothing */
     editor_session_restore(NULL, (const gchar* const*)files->pdata, "[0]", NULL);
@@ -628,7 +644,11 @@ static void test_restore_panel(void) {
      * panel's notebook, the target of editor_add_page_like_file() */
     assert_pages(app, app->editor_notebook, "[tab:$D/a.c!,tab:$D/c.txt*,canvas:$D/g.canvas]");
     assert_pages(app, gtk_paned_get_start_child(GTK_PANED(v)), "[tab:$D/b.md,tab:$D/c.txt,file:$D/e.ipynb,file:$D/f.mp4*]");
+#ifdef HAVE_WEBKIT
     assert_pages(app, gtk_paned_get_end_child(GTK_PANED(v)), "[web:https://example.org/ok,tab:$D/a.c*]");
+#else
+    assert_pages(app, gtk_paned_get_end_child(GTK_PANED(v)), "[tab:$D/a.c*]");
+#endif
     assert_pages(app, app->notebook, "[preview*,file:$D/e.ipynb]");
     g_assert_true(app->last_focused_editor == g_list_first(app->editors)->data);
     for (GList* l = app->editors; l != NULL; l = l->next) {
@@ -644,7 +664,7 @@ static void test_restore_panel(void) {
                     "[hook $D/c.txt]"
                     "[hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]"
                     "[hook $D/f.mp4]"
-                    "[browser https://example.org/ok][hook $D/a.c]"
+                    "[hook $D/a.c]"
                     "[hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]"
                     "[hook $D/c.txt]");
     /* The views moved to the panel; not the second views */
@@ -690,7 +710,11 @@ static void test_restore_currents(void) {
     /* A Jupyter page (opened, then found as a page of its own) */
     restore_current("[8*,0]", "[preview,other,file:$D/e.ipynb*,tab:$D/a.c]");
     /* A browser tab */
+#ifdef HAVE_WEBKIT
     restore_current("[0,4*]", "[preview,other,tab:$D/a.c,web:https://example.org/ok*]");
+#else
+    restore_current("[0,4*]", "[preview,other*,tab:$D/a.c]"); /* no browser tabs: the page in front kept */
+#endif
 #ifdef HAVE_VTE
     /* A terminal */
     restore_current("[0,t*]", "[preview,other,tab:$D/a.c,term*]");
@@ -718,6 +742,13 @@ static void test_restore_old(void) {
 
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
+#ifdef HAVE_WEBKIT
+    gchar* tests_dir = g_path_get_dirname(argv[0]);
+    gchar* fake = g_build_filename(tests_dir, "fake-webkit", "ok", NULL);
+    g_setenv("LOOKINFILES_MODULEDIR", fake, TRUE);
+    g_free(fake);
+    g_free(tests_dir);
+#endif
     g_test_init(&argc, &argv, NULL);
     calls = g_string_new(NULL);
     editor_set_open_hook(on_open);

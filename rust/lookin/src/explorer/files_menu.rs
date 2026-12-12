@@ -7,7 +7,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::browser::{browser_available, browser_open};
+use crate::preview::browser::{browser_available, browser_open};
 use crate::search::deep_search_tab::deep_search_tab_show;
 use crate::capi::diff_tab::{diff_tab_open_files, diff_tab_open_head, diff_tab_select_for_compare,
                             diff_tab_selected_for_compare};

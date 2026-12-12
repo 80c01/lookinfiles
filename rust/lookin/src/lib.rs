@@ -344,6 +344,7 @@ pub mod preview {
     pub mod preview_media;
     pub mod preview_show;
     pub mod preview_sync;
+    pub mod browser;
     pub mod web_engine;
     pub mod preview_symbols;
     pub mod preview_location;

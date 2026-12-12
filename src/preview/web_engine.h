@@ -1,7 +1,7 @@
 #ifndef WEB_ENGINE_H
 #define WEB_ENGINE_H
 
-/* The web view of a browser tab (browser.c), whatever engine shows it:
+/* The web view of a browser tab (browser.rs), whatever engine shows it:
  * WebKitGTK 6.0 (HAVE_WEBKIT, rust/lookin/src/preview/web_engine.rs) or
  * Microsoft WebView2 on Windows (HAVE_WEBVIEW2, web_engine_win.c). The view is a widget of the
  * tab; the engine tells the tab what changes through WebEngineCallbacks.

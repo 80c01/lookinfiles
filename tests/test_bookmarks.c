@@ -8,15 +8,18 @@
  * with its question answered (a saved workspace's file removed with its
  * link), edit with its dialog (renamed, moved to another folder), the keys
  * of the view, and Enter on a folder, a saved workspace, a missing
- * location and a folder on disk. The browser (C), the default application
- * and the files view's C callees are replaced (-Wl,--wrap). Needs a display: skipped without
- * one. */
+ * location and a folder on disk; built with WebKit, a web page in a
+ * browser tab (the engine the stand-in module of test_web_engine,
+ * tests/fake-webkit/ok), else with the default application. The default
+ * application and the files view's C callees are replaced (-Wl,--wrap).
+ * Needs a display: skipped without one. */
 #include "explorer/bookmarks.h"
 #include "core/app_events.h"
 #include "core/app_paths.h"
 #include "explorer/explorer_tree.h"
 #include "explorer/file_list.h"
 #include "explorer/tree_nav.h"
+#include "preview/browser.h"
 #include "widgets/dialog.h"
 #include "workspace/session_store.h"
 #include "display_test.h"
@@ -27,25 +30,12 @@
 static GString* calls;
 static gchar* root; /* the folder of the test */
 
-static gboolean browser = TRUE;
-
-gboolean __wrap_browser_available(void);
-gboolean __wrap_browser_available(void) {
-    return browser;
-}
-
 gboolean __wrap_g_app_info_launch_default_for_uri(const char* uri, GAppLaunchContext* context, GError** error);
 gboolean __wrap_g_app_info_launch_default_for_uri(const char* uri, GAppLaunchContext* context, GError** error) {
     (void)context;
     (void)error;
     g_string_append_printf(calls, "[launch %s]", uri);
     return TRUE;
-}
-
-void __wrap_browser_open(AppData* app, const gchar* uri);
-void __wrap_browser_open(AppData* app, const gchar* uri) {
-    (void)app;
-    g_string_append_printf(calls, "[browser %s]", uri);
 }
 
 void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name);
@@ -218,6 +208,7 @@ static void setup(const gchar* xml) {
         g_signal_connect(tree, "row-toggled", G_CALLBACK(on_toggled), app);
         app->text_view = gtk_text_view_new();
         app->buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->text_view));
+        app->notebook = g_object_ref_sink(gtk_notebook_new()); /* browser tabs */
         GtkWidget* scroll = gtk_scrolled_window_new();
         gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), app->tree_view);
         win = gtk_window_new();
@@ -473,11 +464,16 @@ static void test_keys_and_activate(void) {
     bookmarks_activate_selected(app);
     select_label("Web");
     bookmarks_activate_selected(app);
-    browser = FALSE; /* no browser tabs: the default application */
-    bookmarks_activate_selected(app);
-    browser = TRUE;
-    g_assert_cmpstr(calls->str, ==,
-                    "[open ws lookinfiles-session://0123abcd][browser https://example.org/][launch https://example.org/]");
+    if (browser_available()) {
+        GtkNotebook* nb = GTK_NOTEBOOK(app->notebook);
+        g_assert_cmpint(gtk_notebook_get_n_pages(nb), ==, 1);
+        g_assert_cmpstr(browser_page_uri(gtk_notebook_get_nth_page(nb, 0)), ==, "https://example.org/");
+        gtk_notebook_remove_page(nb, 0);
+        g_assert_cmpstr(calls->str, ==, "[open ws lookinfiles-session://0123abcd][chrome]");
+    } else {
+        /* No browser tabs: the default application */
+        g_assert_cmpstr(calls->str, ==, "[open ws lookinfiles-session://0123abcd][launch https://example.org/]");
+    }
     /* A missing location: removed when asked */
     select_label("Docs");
     script = "o";
@@ -502,6 +498,13 @@ int main(int argc, char** argv) {
     gchar* data = g_build_filename(root, "data", NULL);
     g_setenv("XDG_DATA_HOME", data, TRUE);
     g_setenv("XDG_CONFIG_HOME", data, TRUE);
+#ifdef HAVE_WEBKIT
+    gchar* tests_dir = g_path_get_dirname(argv[0]);
+    gchar* fake = g_build_filename(tests_dir, "fake-webkit", "ok", NULL);
+    g_setenv("LOOKINFILES_MODULEDIR", fake, TRUE);
+    g_free(fake);
+    g_free(tests_dir);
+#endif
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/bookmarks/load", test_load);
     g_test_add_func("/bookmarks/add", test_add);

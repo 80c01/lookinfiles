@@ -577,18 +577,27 @@ pub mod diff_tab {
     }
 }
 
-/// src/preview/browser.h (C)
-pub mod browser {
-    use crate::core::app_types::AppData;
+/// src/preview/web_engine_win.c (C): the web engine of Windows builds
+#[cfg(have_webview2)]
+pub mod web_engine {
     use crate::glib::Gboolean;
-    use gtk4::ffi::{GtkNotebook, GtkWidget};
-    use std::ffi::c_char;
+    use gtk4::ffi::GtkWidget;
+    use std::ffi::{c_char, c_void};
 
     extern "C" {
-        pub fn browser_available() -> Gboolean;
-        pub fn browser_open(app: *mut AppData, uri: *const c_char);
-        pub fn browser_page_uri(page: *mut GtkWidget) -> *const c_char;
-        pub fn browser_open_in(app: *mut AppData, uri: *const c_char, nb: *mut GtkNotebook) -> *mut GtkWidget;
+        pub fn web_engine_available() -> Gboolean;
+        pub fn web_engine_new(related: *mut GtkWidget, callbacks: *const c_void, data: *mut c_void) -> *mut GtkWidget;
+        pub fn web_engine_load(view: *mut GtkWidget, uri: *const c_char);
+        pub fn web_engine_reload(view: *mut GtkWidget);
+        pub fn web_engine_stop(view: *mut GtkWidget);
+        pub fn web_engine_go_back(view: *mut GtkWidget);
+        pub fn web_engine_go_forward(view: *mut GtkWidget);
+        pub fn web_engine_can_go_back(view: *mut GtkWidget) -> Gboolean;
+        pub fn web_engine_can_go_forward(view: *mut GtkWidget) -> Gboolean;
+        pub fn web_engine_is_loading(view: *mut GtkWidget) -> Gboolean;
+        pub fn web_engine_progress(view: *mut GtkWidget) -> f64;
+        pub fn web_engine_uri(view: *mut GtkWidget) -> *const c_char;
+        pub fn web_engine_title(view: *mut GtkWidget) -> *const c_char;
     }
 }
 
