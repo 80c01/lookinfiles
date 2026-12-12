@@ -4,12 +4,14 @@
  * file watched), a folder previewed with the players stopped after the
  * text page is shown and no file watched, the layout and status events, a
  * request taken and shown with the Preview page in front, nothing without
- * a buffer, a path or a request. The viewer, the folder preview and the
- * sync (C modules) are wrapped: their calls are recorded; the players are
+ * a buffer, a path or a request. The viewer and the folder preview (C
+ * modules) are wrapped: their calls are recorded, the viewer's load made
+ * as the viewer does for the line asked for (the sync, Rust); the players are
  * seen on their streams (the file they hold). Waits poll. Needs a
  * display: skipped without one. */
 #include "preview/preview_show.h"
 #include "preview/preview_state.h"
+#include "preview/preview_sync.h"
 #include "core/app_events.h"
 #include "explorer/fs_watch.h"
 #include "media/audio.h"
@@ -36,15 +38,38 @@ void __wrap_dir_preview_show(AppData* app, const gchar* name, const gchar* full)
     (void)full;
     record("dir", app, name, 0);
 }
-void __wrap_preview_sync_goto_line(AppData* app, const gchar* path, gint line);
-void __wrap_preview_sync_goto_line(AppData* app, const gchar* path, gint line) {
-    record("goto", app, strrchr(path, '/') + 1, line);
-}
 void __wrap_load_file_content(AppData* app, const gchar* name, const gchar* full);
+/* The load as the viewer makes it, for the line asked for
+ * (preview_sync_goto_line(), Rust): the sync told, a text of 200 lines
+ * shown line by line; the line asked for is then where the sync mark goes
+ * (goto_seen()) */
+static void viewer_load(AppData* app, const gchar* full) {
+    GtkTextMark* mark = gtk_text_buffer_get_mark(app->buffer, "preview-sync");
+    if (mark != NULL) gtk_text_buffer_delete_mark(app->buffer, mark);
+    preview_sync_loading(app, full);
+    GString* text = g_string_new(NULL);
+    for (gint i = 0; i < 200; i++) g_string_append_printf(text, "line %d\n", i);
+    gtk_text_buffer_set_text(app->buffer, text->str, -1);
+    g_string_free(text, TRUE);
+    preview_sync_showing(app, full, NULL, TRUE);
+    preview_sync_text_lines(app, 0);
+}
+
+/* The line the last load opened on, -1: its top (no line asked for) */
+static gint goto_seen(AppData* app) {
+    while (g_main_context_iteration(NULL, FALSE)) {
+    }
+    GtkTextMark* mark = gtk_text_buffer_get_mark(app->buffer, "preview-sync");
+    if (mark == NULL) return -1;
+    GtkTextIter it;
+    gtk_text_buffer_get_iter_at_mark(app->buffer, &it, mark);
+    return gtk_text_iter_get_line(&it);
+}
+
 static gchar* load_state; /* the preview state's file at the last load */
 void __wrap_load_file_content(AppData* app, const gchar* name, const gchar* full) {
-    (void)full;
     record("load", app, name, 0);
+    viewer_load(app, full);
     g_free(load_state);
     load_state = g_strdup(preview_state_path(app));
 }
@@ -108,6 +133,7 @@ static void setup(Fixture* f) {
 }
 
 static void teardown(Fixture* f) {
+    preview_sync_free(f->app);
     monitor_file(f->app, NULL);
     audio_preview_free(f->app);
     video_preview_free(f->app);
@@ -153,7 +179,8 @@ static void test_file(void) {
     clear();
     preview_show_path(f.app, path, 7);
     /* The page left as it was, the players untouched */
-    g_assert_cmpstr(calls->str, ==, "goto a.txt 7 @audio;load a.txt 0 @audio;");
+    g_assert_cmpstr(calls->str, ==, "load a.txt 0 @audio;");
+    g_assert_cmpint(goto_seen(f.app), ==, 7);
     assert_players(f.app, "song.ogg", "-");
     /* Loaded before the state names the new file */
     g_assert_cmpstr(load_state, ==, "/x/b.txt");
@@ -170,7 +197,8 @@ static void test_file(void) {
     preview_state_set_zoom(f.app, 2.0);
     clear();
     preview_show_path(f.app, path, -1);
-    g_assert_cmpstr(calls->str, ==, "goto a.txt -1 @audio;load a.txt 0 @audio;");
+    g_assert_cmpstr(calls->str, ==, "load a.txt 0 @audio;");
+    g_assert_cmpint(goto_seen(f.app), ==, -1);
     g_assert_true(preview_state_raw(f.app));
     g_assert_cmpfloat(preview_state_zoom(f.app), ==, 2.0);
     /* Nothing: no buffer, no path, no app */
@@ -252,7 +280,8 @@ static void test_requested(void) {
     f.app->preview_request_line = 4;
     preview_show_requested(f.app);
     g_assert_null(f.app->preview_request_path);
-    g_assert_cmpstr(calls->str, ==, "goto r.txt 4 @text;load r.txt 0 @text;page  0 @text;");
+    g_assert_cmpstr(calls->str, ==, "load r.txt 0 @text;page  0 @text;");
+    g_assert_cmpint(goto_seen(f.app), ==, 4);
     g_assert_cmpstr(preview_state_path(f.app), ==, path);
     teardown(&f);
     g_unlink(path);

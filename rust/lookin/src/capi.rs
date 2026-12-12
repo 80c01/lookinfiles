@@ -340,6 +340,7 @@ pub mod preview_state {
         pub fn preview_state_kind(app: *const AppData) -> c_int;
         pub fn preview_state_raw(app: *const AppData) -> Gboolean;
         pub fn preview_state_path(app: *const AppData) -> *const std::ffi::c_char;
+        pub fn preview_state_page(app: *const AppData) -> std::ffi::c_uint;
         pub fn preview_state_zoom(app: *const AppData) -> f64;
         pub fn preview_state_set_zoom(app: *mut AppData, zoom: f64);
         pub fn preview_state_slides(app: *const AppData) -> Gboolean;
@@ -409,16 +410,6 @@ pub mod dir_preview {
 
     extern "C" {
         pub fn dir_preview_show(app: *mut AppData, name: *const c_char, full: *const c_char);
-    }
-}
-
-/// src/preview/preview_sync.h (C)
-pub mod preview_sync {
-    use crate::core::app_types::AppData;
-    use std::ffi::{c_char, c_int};
-
-    extern "C" {
-        pub fn preview_sync_goto_line(app: *mut AppData, path: *const c_char, line: c_int);
     }
 }
 

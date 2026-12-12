@@ -7,7 +7,7 @@
 use crate::capi::dir_preview::dir_preview_show;
 use crate::capi::preview_state::{preview_state_name, preview_state_set_file, preview_state_set_from_editor,
                                  preview_state_set_raw, preview_state_set_zoom};
-use crate::capi::preview_sync::preview_sync_goto_line;
+use crate::preview::preview_sync::preview_sync_goto_line;
 use crate::capi::viewer::{load_file_content, viewer_show_preview_page};
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::AppData;

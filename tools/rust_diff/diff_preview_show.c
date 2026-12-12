@@ -1,9 +1,11 @@
 /* Differential test of preview_show (tools/rust_difftest.sh
  * src/preview/preview_show.c), on the frame of gtk_side.h, linked with
- * -Wl,--wrap=dir_preview_show,--wrap=preview_sync_goto_line,
- * --wrap=load_file_content,--wrap=viewer_show_preview_page: those C
- * modules record their calls with the preview stack's page and the preview
- * state at that time. The preview state (C) is real on both sides; the
+ * -Wl,--wrap=dir_preview_show,--wrap=load_file_content,
+ * --wrap=viewer_show_preview_page: those C modules record their calls with
+ * the preview stack's page and the preview state at that time; the load is
+ * then made as the viewer does for the line asked for (the sync, Rust:
+ * the line the sync mark goes to compared). The preview state (C) is real
+ * on both sides; the
  * players (Rust) are seen on their streams (the file they hold), the file
  * watch (Rust) on its effect: the file shown is changed after the call,
  * and what the watch does (file_dirty, events) is compared.
@@ -23,6 +25,7 @@
  * usage: run <rounds> <seed> (gtk_side.h) */
 #include "preview/preview_show.h"
 #include "preview/preview_state.h"
+#include "preview/preview_sync.h"
 #include "core/app_events.h"
 #include "explorer/fs_watch.h"
 #include "media/audio.h"
@@ -62,13 +65,30 @@ void __wrap_dir_preview_show(AppData* app, const gchar* name, const gchar* full)
 void __wrap_dir_preview_show(AppData* app, const gchar* name, const gchar* full) {
     record("dir_preview", app, name, full, 0);
 }
-void __wrap_preview_sync_goto_line(AppData* app, const gchar* path, gint line);
-void __wrap_preview_sync_goto_line(AppData* app, const gchar* path, gint line) {
-    record("goto_line", app, "", path, line);
-}
 void __wrap_load_file_content(AppData* app, const gchar* name, const gchar* full);
 void __wrap_load_file_content(AppData* app, const gchar* name, const gchar* full) {
     record("load", app, name, full, 0);
+    /* As the viewer: the sync told, a text of 200 lines shown line by line */
+    if (app->buffer == NULL) return;
+    GtkTextMark* mark = gtk_text_buffer_get_mark(app->buffer, "preview-sync");
+    if (mark != NULL) gtk_text_buffer_delete_mark(app->buffer, mark);
+    preview_sync_loading(app, full);
+    GString* text = g_string_new(NULL);
+    for (gint i = 0; i < 200; i++) g_string_append_printf(text, "line %d\n", i);
+    gtk_text_buffer_set_text(app->buffer, text->str, -1);
+    g_string_free(text, TRUE);
+    preview_sync_showing(app, full, NULL, TRUE);
+    preview_sync_text_lines(app, 0);
+}
+
+/* The line the sync mark is on (the line the last load opened on), -1:
+ * none */
+static gint goto_seen(AppData* app) {
+    GtkTextMark* mark = app->buffer != NULL ? gtk_text_buffer_get_mark(app->buffer, "preview-sync") : NULL;
+    if (mark == NULL) return -1;
+    GtkTextIter it;
+    gtk_text_buffer_get_iter_at_mark(app->buffer, &it, mark);
+    return gtk_text_iter_get_line(&it);
 }
 void __wrap_viewer_show_preview_page(AppData* app);
 void __wrap_viewer_show_preview_page(AppData* app) { record("preview_page", app, "", NULL, 0); }
@@ -104,7 +124,7 @@ static void on_stale(AppData* app) { (void)app; g_string_append(events, " stale"
 static void state(GString* s, AppData* app) {
     gchar* pa = player_file(app, FALSE);
     gchar* pv = player_file(app, TRUE);
-    g_string_append_printf(s, "players %s %s\n", pa, pv);
+    g_string_append_printf(s, "players %s %s goto seen %d\n", pa, pv, goto_seen(app));
     g_free(pa);
     g_free(pv);
     g_string_append_printf(s, "events%s\nrequest %s line %d\nstate %s/%s raw %d zoom %.2f editor %d dirty %d page %s\n",
@@ -193,6 +213,7 @@ static void run(guint rounds) {
                 g_string_append_printf(s, "show %s line %d\n", rel(path), line);
                 CALL(preview_show_path)(app, path, line);
             }
+            spin_ms(20); /* the sync's idle */
             g_string_append_printf(s, "calls:\n%s", calls->str);
             state(s, app);
             /* The files changed: what the watch sees */
@@ -210,6 +231,7 @@ static void run(guint rounds) {
         }
         g_string_free(s, TRUE);
         /* Stop watching before the AppData goes */
+        preview_sync_free(app);
         monitor_file(app, NULL);
         audio_preview_free(app);
         video_preview_free(app);
