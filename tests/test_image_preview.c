@@ -34,7 +34,6 @@ gboolean __wrap_preview_state_raw(const AppData* app);
 gint __wrap_preview_state_kind(const AppData* app);
 const gchar* __wrap_preview_state_path(const AppData* app);
 gboolean __wrap_preview_state_slides(const AppData* app);
-void __wrap_preview_doc_keep_top(GtkTextView* view, const gchar* path);
 
 gdouble __wrap_preview_state_zoom(const AppData* app) {
     (void)app;
@@ -65,12 +64,6 @@ const gchar* __wrap_preview_state_path(const AppData* app) {
 gboolean __wrap_preview_state_slides(const AppData* app) {
     (void)app;
     return S.slides;
-}
-
-void __wrap_preview_doc_keep_top(GtkTextView* view, const gchar* path) {
-    (void)view;
-    (void)path;
-    g_string_append(calls, " keep_top");
 }
 
 static void on_stale(AppData* app) {
@@ -352,8 +345,13 @@ static void test_zoom_keys(void) {
     S.kind = FILE_KIND_DOCUMENT;
     S.slides = TRUE;
     S.zoom = 2.9;
+    S.path = "/s.pptx";
+    GObject* buffer = G_OBJECT(gtk_text_view_get_buffer(GTK_TEXT_VIEW(w.view)));
+    g_assert_null(g_object_get_data(buffer, "kept_top_path"));
     g_assert_true(image_preview_zoom_key(w.app, GDK_KEY_plus));
-    g_assert_cmpstr(calls->str, ==, " keep_top zoom 3.0000 stale");
+    g_assert_cmpstr(calls->str, ==, " zoom 3.0000 stale");
+    /* The top of the slides kept for their next drawing (preview_doc_keep_top()) */
+    g_assert_cmpstr(g_object_get_data(buffer, "kept_top_path"), ==, "/s.pptx");
     world_free(&w);
 }
 

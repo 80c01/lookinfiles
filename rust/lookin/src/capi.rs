@@ -578,16 +578,6 @@ pub mod jpeg_decode {
     }
 }
 
-/// src/preview/preview_doc_view.h (C)
-pub mod preview_doc_view {
-    use gtk4::ffi::GtkTextView;
-    use std::ffi::c_char;
-
-    extern "C" {
-        pub fn preview_doc_keep_top(view: *mut GtkTextView, path: *const c_char);
-    }
-}
-
 /// src/code/code_intel.h (C)
 pub mod code_intel {
     use crate::capi::json_value::JsonValue;
