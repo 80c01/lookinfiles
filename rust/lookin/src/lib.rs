@@ -328,6 +328,7 @@ pub mod preview {
     pub mod preview_cache;
     pub mod preview_doc;
     pub mod preview_formats;
+    pub mod image_prefetch;
     pub mod preview_full;
     pub mod preview_location;
     pub mod preview_source;
