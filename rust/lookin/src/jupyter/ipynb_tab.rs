@@ -5,8 +5,7 @@
 //! Written on the C API of GTK, as the C was.
 
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
-use crate::capi::editor::{editor_add_page, editor_add_page_like_file, editor_add_page_to, editor_page_set_file,
-                          editor_remove_page};
+use crate::editor::editor_notebooks::{editor_add_page, editor_add_page_like_file, editor_add_page_to, editor_page_set_file, editor_remove_page};
 use crate::core::remote_path::remote_path_display;
 use crate::capi::vfs::vfs_is_remote;
 use crate::core::app_types::{AppData, VirtualLayout};

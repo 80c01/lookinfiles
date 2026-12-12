@@ -386,43 +386,17 @@ pub mod editor {
         pub fn editor_save_current(app: *mut AppData) -> Gboolean;
         pub fn editor_save_current_force(app: *mut AppData) -> Gboolean;
         pub fn editor_close_other_views(app: *mut AppData, tab: *mut EditorTab) -> c_int;
-        pub fn editor_remove_page(app: *mut AppData, child: *mut GtkWidget);
-        pub fn editor_add_page(app: *mut AppData, child: *mut GtkWidget, label: *mut GtkWidget);
-        pub fn editor_add_page_like_file(app: *mut AppData, child: *mut GtkWidget, label: *mut GtkWidget);
-        pub fn editor_add_page_to(app: *mut AppData, nb: *mut gtk4::ffi::GtkNotebook, child: *mut GtkWidget,
-                                  label: *mut GtkWidget);
-        pub fn editor_page_set_movable(page: *mut GtkWidget);
-        pub fn editor_page_set_layout_key(page: *mut GtkWidget, key: *const c_char);
         pub fn editor_close_tab(app: *mut AppData, tab: *mut EditorTab);
-        pub fn editor_move_tab_direction(app: *mut AppData, tab: *mut EditorTab,
-                                         dir: crate::editor::editor_defs::EditorMoveDirection);
         pub fn editor_split_tab(app: *mut AppData, tab: *mut EditorTab, dir: crate::editor::editor_defs::EditorMoveDirection);
-        pub fn editor_move_page_direction(app: *mut AppData, child: *mut GtkWidget,
-                                          dir: crate::editor::editor_defs::EditorMoveDirection) -> Gboolean;
         pub fn editor_toggle_line_numbers(app: *mut AppData, tab: *mut EditorTab);
         pub fn editor_tab_updates_preview(tab: *const EditorTab) -> Gboolean;
         pub fn editor_preview_paused(app: *mut AppData, path: *const c_char) -> Gboolean;
         pub fn editor_set_preview_paused(app: *mut AppData, tab: *mut EditorTab, paused: Gboolean);
-        pub fn editor_tab_notebook(app: *mut AppData, tab: *mut EditorTab) -> *mut gtk4::ffi::GtkNotebook;
-        pub fn editor_neighbor_notebook(app: *mut AppData, cur_nb: *mut gtk4::ffi::GtkNotebook,
-                                        dir: crate::editor::editor_defs::EditorMoveDirection) -> *mut GtkWidget;
-        pub fn editor_notebook_of_page(child: *mut GtkWidget) -> *mut gtk4::ffi::GtkNotebook;
         pub fn editor_open_text_file(app: *mut AppData, name: *const c_char, full: *const c_char);
-        pub fn editor_page_set_file(page: *mut gtk4::ffi::GtkWidget, path: *const c_char);
         pub fn editor_open_contents(app: *mut AppData, name: *const c_char, full: *const c_char, contents: *mut c_char,
                                     len: usize);
         pub fn editor_center_cursor(tab: *mut EditorTab);
-        pub fn editor_get_all_notebooks(app: *mut AppData) -> *mut gtk4::glib::ffi::GPtrArray;
         pub fn editor_add_view(app: *mut AppData, tab: *mut EditorTab, nb: *mut gtk4::ffi::GtkNotebook) -> *mut EditorTab;
-        pub fn editor_notebook_new(app: *mut AppData) -> *mut GtkWidget;
-        pub fn editor_notebook_split(app: *mut AppData, nb: *mut gtk4::ffi::GtkNotebook, vertical: Gboolean)
-                                     -> *mut GtkWidget;
-        pub fn editor_move_tab_to(app: *mut AppData, tab: *mut EditorTab, new_nb: *mut gtk4::ffi::GtkNotebook,
-                                  target_pos: c_int, focus: Gboolean);
-        pub fn editor_remove_empty_notebooks(app: *mut AppData);
-        pub fn editor_page_file(page: *mut GtkWidget) -> *const c_char;
-        pub fn editor_move_page_to(app: *mut AppData, child: *mut GtkWidget, to: *mut gtk4::ffi::GtkNotebook,
-                                   index: c_int);
     }
 }
 

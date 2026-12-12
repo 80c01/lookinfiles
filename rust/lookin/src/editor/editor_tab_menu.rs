@@ -5,10 +5,8 @@
 
 use crate::capi::diff_tab::{diff_tab_open_files, diff_tab_open_head, diff_tab_open_texts, diff_tab_select_for_compare,
                             diff_tab_selected_for_compare};
-use crate::capi::editor::{editor_close_tab, editor_move_page_direction, editor_move_tab_direction,
-                          editor_neighbor_notebook, editor_notebook_of_page, editor_preview_paused,
-                          editor_set_preview_paused, editor_set_tab_mode, editor_split_tab, editor_tab_notebook,
-                          editor_tab_updates_preview, editor_toggle_line_numbers, EditorPageCloseFunc};
+use crate::capi::editor::{editor_close_tab, editor_preview_paused, editor_set_preview_paused, editor_set_tab_mode, editor_split_tab, editor_tab_updates_preview, editor_toggle_line_numbers, EditorPageCloseFunc};
+use crate::editor::editor_notebooks::{editor_move_page_direction, editor_move_tab_direction, editor_neighbor_notebook, editor_notebook_of_page, editor_tab_notebook};
 use crate::capi::editor_modes::{editor_mode_get_wrap, editor_mode_toggle_wrap};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::path_copy::{path_copy, path_copy_has_relative};

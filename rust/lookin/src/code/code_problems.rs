@@ -8,8 +8,8 @@
 use crate::code::code_nav::CodeNavMessageFunc;
 use crate::git::git_tab::git_tab_page;
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
-use crate::capi::editor::{editor_open_at, editor_page_set_layout_key, editor_page_set_movable,
-                          editor_remove_page};
+use crate::capi::editor::editor_open_at;
+use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_set_movable, editor_remove_page};
 use crate::code::code_diag::{code_diag_all, code_diag_step, CodeDiagEntry};
 use crate::code::code_index::code_index_project_root;
 use crate::code::lsp_protocol::{lsp_diagnostic_free, LspDiagnostic};

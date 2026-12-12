@@ -8,12 +8,12 @@
  * one half); NULL for nothing or a bad workspace; the restore of both
  * trees (files missing or not editable skipped, browser tabs only with
  * WebKit, Canvas notes, the page hook, a second view in another notebook,
- * a Jupyter page moved, splits refused, the panel's first notebook made,
+ * a Jupyter page moved, the panel's first notebook made,
  * current pages of each kind, the view last focused) and of older
  * sessions (the files only), the views restored watched. The editor,
  * browser and terminal functions it calls (still C) are wrapped by fakes
- * over plain widgets; editor_view_watch_scroll() and canvas_view (Rust)
- * are the real ones (a Canvas page captured is a label carrying a
+ * over plain widgets; the editor notebooks, editor_view_watch_scroll()
+ * and canvas_view (Rust) are the real ones (a Canvas page captured is a label carrying a
  * CanvasPage of its folder; a restored one is a real page).
  * Needs a display (GTK): skipped without one. */
 #include "editor/editor_session.h"
@@ -29,9 +29,7 @@
 static GString* calls;
 static gchar* root;
 static gboolean web_ok = TRUE;
-static gboolean split_ok = TRUE;
 static guint hidden_terms;
-static gint notebooks_made;
 static GPtrArray* tabs; /* EditorTab* made by a test */
 
 static gchar* rel(const gchar* path) {
@@ -64,6 +62,8 @@ static GtkWidget* page_new(const gchar* key, const gchar* value) {
         CanvasPage* p = g_new0(CanvasPage, 1);
         p->dir = g_strdup(value);
         g_object_set_data_full(G_OBJECT(page), CANVAS_PAGE_KEY, p, page_free);
+    } else if (g_strcmp0(key, "file") == 0) {
+        editor_page_set_file(page, value);
     } else if (key != NULL) {
         g_object_set_data_full(G_OBJECT(page), key, g_strdup(value), g_free);
     }
@@ -78,8 +78,9 @@ static EditorTab* tab_new(AppData* app, const gchar* path, GtkWidget* nb) {
     t->container = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     t->view = gtk_text_view_new();
     gtk_box_append(GTK_BOX(t->container), t->view);
+    t->tab_label = gtk_label_new(t->name);
     t->nb = nb;
-    if (nb != NULL) gtk_notebook_append_page(GTK_NOTEBOOK(nb), t->container, NULL);
+    if (nb != NULL) gtk_notebook_append_page(GTK_NOTEBOOK(nb), t->container, t->tab_label);
     g_ptr_array_add(tabs, t);
     return t;
 }
@@ -96,11 +97,6 @@ static EditorTab* open_tab(AppData* app, const gchar* name, GtkWidget* nb) {
 /* ------------------------------------------------------------------------- */
 /* Fakes                                                                     */
 /* ------------------------------------------------------------------------- */
-
-const gchar* __wrap_editor_page_file(GtkWidget* page);
-const gchar* __wrap_editor_page_file(GtkWidget* page) {
-    return g_object_get_data(G_OBJECT(page), "file");
-}
 
 const gchar* __wrap_browser_page_uri(GtkWidget* page);
 const gchar* __wrap_browser_page_uri(GtkWidget* page) {
@@ -129,23 +125,10 @@ void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* full)
     g_string_append_printf(calls, "[name %s]", name);
     if (g_str_has_suffix(full, ".bin")) return;
     if (g_str_has_suffix(full, ".ipynb")) {
-        gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), page_new("file", full), NULL);
+        gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), page_new("file", full), gtk_label_new("tab"));
         return;
     }
     app->editors = g_list_append(app->editors, tab_new(app, full, app->notebook));
-}
-
-void __wrap_editor_move_tab_to(AppData* app, EditorTab* tab, GtkNotebook* new_nb, gint target_pos, gboolean focus);
-void __wrap_editor_move_tab_to(AppData* app, EditorTab* tab, GtkNotebook* new_nb, gint target_pos, gboolean focus) {
-    (void)app;
-    log_path("move_tab", tab->path);
-    g_string_append_printf(calls, "[pos %d focus %d]", target_pos, focus);
-    g_object_ref(tab->container);
-    GtkNotebook* old = GTK_NOTEBOOK(tab->nb);
-    gtk_notebook_remove_page(old, gtk_notebook_page_num(old, tab->container));
-    gtk_notebook_insert_page(new_nb, tab->container, NULL, target_pos);
-    g_object_unref(tab->container);
-    tab->nb = GTK_WIDGET(new_nb);
 }
 
 /* The tabs whose view editor_view_watch_scroll() watches (editor_view.rs:
@@ -181,72 +164,6 @@ EditorTab* __wrap_editor_add_view(AppData* app, EditorTab* tab, GtkNotebook* nb)
     return t;
 }
 
-GtkWidget* __wrap_editor_notebook_new(AppData* app);
-GtkWidget* __wrap_editor_notebook_new(AppData* app) {
-    (void)app;
-    g_string_append(calls, "[notebook_new]");
-    GtkWidget* nb = gtk_notebook_new();
-    g_object_set_data(G_OBJECT(nb), "nb-id", GINT_TO_POINTER(++notebooks_made));
-    return nb;
-}
-
-GtkWidget* __wrap_editor_notebook_split(AppData* app, GtkNotebook* nb, gboolean vertical);
-GtkWidget* __wrap_editor_notebook_split(AppData* app, GtkNotebook* nb, gboolean vertical) {
-    g_string_append_printf(calls, "[split %d]", vertical);
-    if (!split_ok) return NULL;
-    GtkWidget* parent = gtk_widget_get_parent(GTK_WIDGET(nb));
-    GtkWidget* paned = gtk_paned_new(vertical ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
-    GtkWidget* second = __wrap_editor_notebook_new(app);
-    g_object_ref(nb);
-    if (GTK_IS_PANED(parent)) {
-        if (gtk_paned_get_start_child(GTK_PANED(parent)) == GTK_WIDGET(nb)) gtk_paned_set_start_child(GTK_PANED(parent), paned);
-        else gtk_paned_set_end_child(GTK_PANED(parent), paned);
-    } else {
-        gtk_box_remove(GTK_BOX(parent), GTK_WIDGET(nb));
-        gtk_box_append(GTK_BOX(parent), paned);
-    }
-    gtk_paned_set_start_child(GTK_PANED(paned), GTK_WIDGET(nb));
-    gtk_paned_set_end_child(GTK_PANED(paned), second);
-    g_object_unref(nb);
-    return second;
-}
-
-static void collect_notebooks(GtkWidget* w, GPtrArray* out) {
-    if (GTK_IS_NOTEBOOK(w)) {
-        g_ptr_array_add(out, w);
-    } else if (GTK_IS_PANED(w)) {
-        collect_notebooks(gtk_paned_get_start_child(GTK_PANED(w)), out);
-        collect_notebooks(gtk_paned_get_end_child(GTK_PANED(w)), out);
-    }
-}
-
-GPtrArray* __wrap_editor_get_all_notebooks(AppData* app);
-GPtrArray* __wrap_editor_get_all_notebooks(AppData* app) {
-    GPtrArray* out = g_ptr_array_new();
-    if (app->editor_box != NULL) collect_notebooks(gtk_widget_get_first_child(app->editor_box), out);
-    return out;
-}
-
-void __wrap_editor_remove_empty_notebooks(AppData* app);
-void __wrap_editor_remove_empty_notebooks(AppData* app) {
-    (void)app;
-    g_string_append(calls, "[remove_empty]");
-}
-
-void __wrap_editor_move_page_to(AppData* app, GtkWidget* child, GtkNotebook* to, gint index);
-void __wrap_editor_move_page_to(AppData* app, GtkWidget* child, GtkNotebook* to, gint index) {
-    (void)app;
-    g_string_append_printf(calls, "[move_page %d]", index);
-    /* (a real Canvas page is in no notebook when the world has no editor
-     * box: editor_add_page_like_file() leaves it out) */
-    GtkWidget* parent = gtk_widget_get_parent(child);
-    GtkNotebook* from = parent != NULL ? GTK_NOTEBOOK(gtk_widget_get_ancestor(parent, GTK_TYPE_NOTEBOOK)) : NULL;
-    g_object_ref(child);
-    if (from != NULL) gtk_notebook_remove_page(from, gtk_notebook_page_num(from, child));
-    gtk_notebook_insert_page(to, child, NULL, index);
-    g_object_unref(child);
-}
-
 gboolean __wrap_browser_available(void);
 gboolean __wrap_browser_available(void) {
     return web_ok;
@@ -259,7 +176,7 @@ GtkWidget* __wrap_browser_open_in(AppData* app, const gchar* uri, GtkNotebook* n
     g_string_append_printf(calls, "[browser %s]", uri);
     if (strstr(uri, "fail") != NULL) return NULL;
     GtkWidget* page = page_new("uri", uri);
-    gtk_notebook_append_page(nb, page, NULL);
+    gtk_notebook_append_page(nb, page, gtk_label_new("tab"));
     return page;
 }
 
@@ -268,7 +185,7 @@ GtkWidget* __wrap_terminal_add_tab(AppData* app, GtkNotebook* nb) {
     (void)app;
     g_string_append(calls, "[terminal]");
     GtkWidget* page = page_new("term", "term");
-    gtk_notebook_append_page(nb, page, NULL);
+    gtk_notebook_append_page(nb, page, gtk_label_new("tab"));
     return page;
 }
 
@@ -278,7 +195,7 @@ static GtkWidget* video_hook(AppData* app, const gchar* path, GtkNotebook* nb) {
     log_path("hook", path);
     if (!g_str_has_suffix(path, ".mp4")) return NULL;
     GtkWidget* page = page_new("file", path);
-    gtk_notebook_append_page(nb, page, NULL);
+    gtk_notebook_append_page(nb, page, gtk_label_new("tab"));
     return page;
 }
 
@@ -307,7 +224,6 @@ static World world_new(gboolean panel) {
     }
     w.win = display_test_window(box);
     tabs = g_ptr_array_new();
-    notebooks_made = 0;
     g_string_truncate(calls, 0);
     return w;
 }
@@ -355,7 +271,7 @@ static gchar* pages(AppData* app, GtkWidget* nb) {
             g_string_append_printf(s, "web:%s", v);
         } else if ((v = canvas_view_page_dir(p)) != NULL) {
             g_string_append_printf(s, "canvas:%s", r = rel(v));
-        } else if ((v = g_object_get_data(G_OBJECT(p), "file")) != NULL) {
+        } else if ((v = editor_page_file(p)) != NULL) {
             g_string_append_printf(s, "file:%s", r = rel(v));
         } else {
             gboolean found = FALSE;
@@ -379,6 +295,17 @@ static void assert_pages(AppData* app, GtkWidget* nb, const gchar* expected) {
     gchar* got = pages(app, nb);
     g_assert_cmpstr(got, ==, expected);
     g_free(got);
+}
+
+/* The notebooks of the editor panel */
+static guint n_notebooks(AppData* app) {
+    GPtrArray* nbs = editor_get_all_notebooks(app);
+    guint n = nbs->len;
+    for (guint i = 0; i < n; i++) {
+        g_assert_cmpstr(gtk_widget_get_name(g_ptr_array_index(nbs, i)), ==, "editor-notebook");
+    }
+    g_ptr_array_unref(nbs);
+    return n;
 }
 
 static gchar* files_text(GPtrArray* files) {
@@ -626,19 +553,28 @@ static GPtrArray* session_files(void) {
 
 static void test_restore_preview(void) {
     if (no_display()) return;
-    World w = world_new(FALSE);
+    World w = world_new(TRUE);
     AppData* app = w.app;
+    gtk_widget_set_visible(app->editor_box, FALSE); /* the editor panel, empty */
     GPtrArray* files = session_files();
+    /* No panel box: its tree is left */
+    GtkWidget* box = app->editor_box;
+    app->editor_box = NULL;
+    editor_session_restore(app, (const gchar* const*)files->pdata, NULL, "[2]");
+    g_assert_cmpstr(calls->str, ==, "");
+    app->editor_box = box;
     editor_session_set_page_hook(video_hook);
-    editor_session_restore(app, (const gchar* const*)files->pdata, "[0,4,5,6,7,8,9,3,t,40,o,1*!]", "[2]");
+    editor_session_restore(app, (const gchar* const*)files->pdata, "[0,4,5,6,7,8,9,3,t,40,o,1*!]", NULL);
     wait_ms(30);
-    /* No panel box: its tree is left; a.c and b.md opened in place */
+    /* a.c and b.md opened in place; the panel stays hidden */
     assert_pages(app, app->notebook,
                  "[preview,tab:$D/a.c,web:https://example.org/ok,canvas:$D/g.canvas,file:$D/f.mp4,"
                  "file:$D/e.ipynb,term,tab:$D/b.md!*]");
     g_assert_cmpstr(app->last_focused_editor->name, ==, "b.md");
-    /* The Canvas page is the real one, titled from its folder (no editor
-     * box here: the page comes in by editor_move_page_to()) */
+    g_assert_false(gtk_widget_get_visible(app->editor_box));
+    g_assert_null(gtk_widget_get_first_child(app->editor_box));
+    /* The Canvas page is the real one, titled from its folder (the editor
+     * panel hidden: editor_add_page_like_file() puts it in the preview) */
     CanvasPage* cp = g_object_get_data(G_OBJECT(gtk_notebook_get_nth_page(GTK_NOTEBOOK(app->notebook), 3)),
                                        CANVAS_PAGE_KEY);
     g_assert_nonnull(cp);
@@ -646,7 +582,7 @@ static void test_restore_preview(void) {
     g_assert_cmpstr(calls->str, ==,
                     "[hook $D/a.c][open $D/a.c][name a.c]"
                     "[browser https://example.org/ok][browser https://example.org/fail]"
-                    "[move_page -1][hook $D/f.mp4]"
+                    "[hook $D/f.mp4]"
                     "[hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]"
                     "[hook $D/d.bin][open $D/d.bin][name d.bin][terminal]"
                     "[hook $D/b.md][open $D/b.md][name b.md]");
@@ -682,7 +618,7 @@ static void test_restore_panel(void) {
                            "H:0.300([0!,2*,6],V:0.700([1,2,8,7*],[4,0]))");
     wait_ms(30);
     /* The panel's first notebook made, split twice */
-    g_assert_cmpint(notebooks_made, ==, 3);
+    g_assert_cmpint(n_notebooks(app), ==, 3);
     GtkWidget* h = gtk_widget_get_first_child(app->editor_box);
     g_assert_true(GTK_IS_PANED(h));
     g_assert_true(app->editor_notebook == gtk_paned_get_start_child(GTK_PANED(h)));
@@ -704,16 +640,13 @@ static void test_restore_panel(void) {
     assert_pages(app, app->notebook, "[preview*,file:$D/e.ipynb]");
     g_assert_true(app->last_focused_editor == g_list_first(app->editors)->data);
     g_assert_cmpstr(calls->str, ==,
-                    "[notebook_new][split 0][notebook_new]"
-                    "[hook $D/a.c][open $D/a.c][name a.c][move_tab $D/a.c][pos -1 focus 0]"
-                    "[hook $D/c.txt][open $D/c.txt][name c.txt][move_tab $D/c.txt][pos -1 focus 0]"
-                    "[split 1][notebook_new]"
-                    "[hook $D/b.md][open $D/b.md][name b.md][move_tab $D/b.md][pos -1 focus 0]"
+                    "[hook $D/a.c][open $D/a.c][name a.c]"
+                    "[hook $D/c.txt][open $D/c.txt][name c.txt]"
+                    "[hook $D/b.md][open $D/b.md][name b.md]"
                     "[hook $D/c.txt][add_view $D/c.txt]"
-                    "[hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb][move_page -1]"
+                    "[hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]"
                     "[hook $D/f.mp4]"
                     "[browser https://example.org/ok][hook $D/a.c][add_view $D/a.c]"
-                    "[remove_empty]"
                     "[hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]"
                     "[hook $D/c.txt]");
     /* The views moved to the panel; not the second views */
@@ -722,21 +655,19 @@ static void test_restore_panel(void) {
     g_ptr_array_unref(files);
     world_clear(&w);
 
-    /* Splits refused: every tab in the first notebook */
+    /* A panel there: its first notebook used, a.c moved into it (the tab
+     * moved last is the one last focused: the tree marks none) */
     w = world_new(TRUE);
     app = w.app;
     files = session_files();
-    split_ok = FALSE;
-    editor_session_restore(app, (const gchar* const*)files->pdata, NULL, "H:0.300([0],V:0.700([1*],[2!]))");
-    split_ok = TRUE;
-    g_assert_true(gtk_widget_get_first_child(app->editor_box) == app->editor_notebook);
-    assert_pages(app, app->editor_notebook, "[tab:$D/a.c,tab:$D/b.md*,tab:$D/c.txt!]");
-    g_assert_cmpstr(app->last_focused_editor->name, ==, "c.txt");
-    /* A panel there: its first notebook used */
+    editor_session_restore(app, (const gchar* const*)files->pdata, NULL, "[1]");
+    assert_pages(app, app->editor_notebook, "[tab:$D/b.md!*]");
     g_string_truncate(calls, 0);
     editor_session_restore(app, (const gchar* const*)files->pdata, NULL, "[9,0]");
-    g_assert_cmpint(notebooks_made, ==, 1);
-    g_assert_cmpstr(calls->str, ==, "[hook $D/d.bin][open $D/d.bin][name d.bin][hook $D/a.c][remove_empty]");
+    g_assert_cmpint(n_notebooks(app), ==, 1);
+    g_assert_cmpstr(calls->str, ==, "[hook $D/d.bin][open $D/d.bin][name d.bin][hook $D/a.c][open $D/a.c][name a.c]");
+    assert_pages(app, app->editor_notebook, "[tab:$D/b.md,tab:$D/a.c!*]");
+    g_assert_true(gtk_widget_get_visible(app->editor_box));
     editor_session_set_page_hook(NULL);
     g_ptr_array_unref(files);
     world_clear(&w);

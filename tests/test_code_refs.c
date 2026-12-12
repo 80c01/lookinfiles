@@ -1,8 +1,7 @@
 /* Unit tests of code_refs (rust/lookin/src/code/code_refs.rs and
  * code_refs_find.rs) on a small project on disk, with the language server
  * and the editor faked (code_intel_references, code_intel_server_label,
- * editor_open_at, editor_find_tab, editor_remove_page,
- * editor_page_set_movable and editor_page_set_layout_key wrapped, the real
+ * editor_open_at and editor_find_tab wrapped, the real editor notebooks,
  * Git tab and
  * remote_path_display_name: no machine, base names): the server's
  * references are listed
@@ -83,24 +82,6 @@ EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gin
     log_rooted(path);
     g_string_append_printf(log_, " %d:%d;", line, index);
     return open_tab;
-}
-
-void __wrap_editor_remove_page(AppData* app, GtkWidget* page);
-void __wrap_editor_remove_page(AppData* app, GtkWidget* page) {
-    (void)app;
-    (void)page;
-    g_string_append(log_, "editor remove;");
-}
-
-void __wrap_editor_page_set_movable(GtkWidget* page);
-void __wrap_editor_page_set_movable(GtkWidget* page) {
-    (void)page;
-}
-
-void __wrap_editor_page_set_layout_key(GtkWidget* page, const gchar* key);
-void __wrap_editor_page_set_layout_key(GtkWidget* page, const gchar* key) {
-    (void)page;
-    g_string_append_printf(log_, "key %s;", key);
 }
 
 static void on_message(EditorTab* tab, const gchar* message) {
@@ -264,6 +245,8 @@ static void test_server(void) {
     GtkNotebook* nb = GTK_NOTEBOOK(w.app->notebook);
     g_assert_cmpint(gtk_notebook_page_num(nb, page), ==, 2); /* after Git */
     g_assert_cmpint(gtk_notebook_get_current_page(nb), ==, 2);
+    g_assert_cmpstr(editor_page_layout_key(page), ==, "references");
+    g_assert_true(editor_page_is_movable(page));
     g_assert_cmpuint(n_rows(page), ==, 6);
     ASSERT_LABELS(page, "References to count: 4 in 2 files (clangd; Enter opens)|"
                         "a.c  a.c · 2|    1  int count;|    2  int f(void) { return count + 1; }|" /* the tab's text */
@@ -317,7 +300,7 @@ static void test_index(void) {
                         "b.c  b.c · 2|    1  extern int count;|    3  int g(void) { return count; }|" /* not counter */
                         "c.h  c.h · 1|    1  int count(void);|");
     g_assert_cmpstr(log_->str, ==,
-                    "message Searching the references of count...;references 1:21;key references;"
+                    "message Searching the references of count...;references 1:21;"
                     "message 5 references to count (References tab);");
 
     /* Not on a word; not code */

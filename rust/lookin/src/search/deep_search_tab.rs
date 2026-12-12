@@ -6,13 +6,14 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::editor::{editor_move_page_direction, editor_open_at, editor_page_set_layout_key,
-                          editor_page_set_movable, editor_remove_page};
+use crate::capi::editor::editor_open_at;
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::remote_path::remote_path_display;
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor_defs::{EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
+use crate::editor::editor_notebooks::{editor_move_page_direction, editor_page_set_layout_key, editor_page_set_movable,
+                                      editor_remove_page};
 use crate::editor::editor_swap::{editor_swap_active, editor_swap_preview_side, editor_swap_toggle};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu_extra;
 use crate::explorer::file_list_nav::reveal_path_in_tree;

@@ -1,12 +1,12 @@
 /* Unit tests of code_problems (rust/lookin/src/code/code_problems.rs),
- * on the real diagnostics (code_diag) with the editor's functions faked
- * (editor_open_at, editor_remove_page, editor_page_set_movable and
- * editor_page_set_layout_key wrapped,
- * the real Git tab): the Problems tab goes after the Git and
+ * on the real diagnostics (code_diag) with editor_open_at faked (wrapped;
+ * the real editor notebooks and Git tab): the Problems tab, movable with
+ * its layout key, goes after the Git and
  * References tabs, lists the workspace's files (a header per file, its
  * count, then its rows), sums them up, filters by severity and text,
  * opens a row; a workspace hidden keeps its tab aside and gets it back;
- * stepping moves the cursor and says the problem; close and close_shown.
+ * stepping moves the cursor and says the problem; close and close_shown
+ * (also from an editor notebook, which then goes).
  * Needs a display: skipped without one. */
 #include "code/code_problems.h"
 #include "code/code_diag.h"
@@ -24,24 +24,6 @@ EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gin
     (void)app;
     g_string_append_printf(log_, "open %s %d:%d;", path, line, index);
     return NULL;
-}
-
-void __wrap_editor_remove_page(AppData* app, GtkWidget* page);
-void __wrap_editor_remove_page(AppData* app, GtkWidget* page) {
-    (void)app;
-    (void)page;
-    g_string_append(log_, "editor remove;");
-}
-
-void __wrap_editor_page_set_movable(GtkWidget* page);
-void __wrap_editor_page_set_movable(GtkWidget* page) {
-    (void)page;
-}
-
-void __wrap_editor_page_set_layout_key(GtkWidget* page, const gchar* key);
-void __wrap_editor_page_set_layout_key(GtkWidget* page, const gchar* key) {
-    (void)page;
-    g_string_append_printf(log_, "key %s;", key);
 }
 
 static void on_message(EditorTab* tab, const gchar* message) {
@@ -96,6 +78,13 @@ static gchar* page_text(AppData* app) {
         g_free(t_);                                                                                                    \
     } while (0)
 
+/* The notebook holding child as a page, or NULL */
+static GtkNotebook* page_notebook(GtkWidget* child) {
+    GtkWidget* parent = gtk_widget_get_parent(child);
+    GtkWidget* nb = parent != NULL ? gtk_widget_get_ancestor(parent, GTK_TYPE_NOTEBOOK) : NULL;
+    return nb != NULL && gtk_notebook_page_num(GTK_NOTEBOOK(nb), child) >= 0 ? GTK_NOTEBOOK(nb) : NULL;
+}
+
 static void test_page(void) {
     if (no_display()) return;
     log_ = g_string_new(NULL);
@@ -138,7 +127,9 @@ static void test_page(void) {
     GtkNotebook* nb = GTK_NOTEBOOK(app->notebook);
     g_assert_cmpint(gtk_notebook_page_num(nb, app->problems_page), ==, 2); /* after Git */
     g_assert_cmpint(gtk_notebook_get_current_page(nb), ==, 2);
-    g_assert_cmpstr(log_->str, ==, "key problems;");
+    g_assert_cmpstr(log_->str, ==, "");
+    g_assert_cmpstr(editor_page_layout_key(app->problems_page), ==, "problems");
+    g_assert_true(editor_page_is_movable(app->problems_page));
     ASSERT_PAGE(app, "1 error · 1 warning · 1 info|Errors|Warnings|Info|Filter…|"
                      "sub/b.py  (1)|info  note   (3:1)|"
                      "open.c  (2)|warning  unused x   (1:5)|error  expected ';' here   [clang] (2:6)|");
@@ -230,6 +221,22 @@ static void test_page(void) {
     code_problems_open(app);
     code_problems_workspace_removed(app, &app->workspaces[0]);
     g_assert_null(app->problems_page);
+    g_assert_cmpint(gtk_notebook_get_n_pages(nb), ==, 3);
+
+    /* In an editor notebook (the real editor_remove_page): closed, the
+     * notebook left empty goes and the editor panel hides */
+    app->editor_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_box_append(GTK_BOX(box), app->editor_box);
+    GtkWidget* enb = gtk_notebook_new();
+    gtk_box_append(GTK_BOX(app->editor_box), enb);
+    page = code_problems_open(app);
+    editor_move_page_to(app, page, GTK_NOTEBOOK(enb), -1);
+    g_assert_true(page_notebook(page) == GTK_NOTEBOOK(enb));
+    g_assert_cmpint(gtk_notebook_get_n_pages(nb), ==, 3);
+    code_problems_close(app);
+    g_assert_null(app->problems_page);
+    g_assert_null(gtk_widget_get_first_child(app->editor_box));
+    g_assert_false(gtk_widget_get_visible(app->editor_box));
     g_assert_cmpint(gtk_notebook_get_n_pages(nb), ==, 3);
 
     gtk_window_destroy(GTK_WINDOW(win));

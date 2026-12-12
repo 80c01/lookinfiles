@@ -392,6 +392,7 @@ pub mod editor {
     pub mod editor_view;
     pub mod editor_fold;
     pub mod editor_latex;
+    pub mod editor_notebooks;
     pub mod editor_notepad;
     pub mod editor_org;
     pub mod editor_tab_menu;

@@ -1,8 +1,7 @@
 /* Unit tests of ipynb_tab (rust/lookin/src/jupyter/ipynb_tab.rs and
  * ipynb_tab_cells.rs): notebook tabs in a window made by hand (an AppData
- * with the preview notebook), the editor's functions that need the whole
- * application wrapped (TEST_WRAP_test_ipynb_tab: pages appended to the
- * notebook and logged). Opening (not a notebook, not JSON, empty, the same
+ * with the preview notebook and an editor panel, hidden while empty; the
+ * real editor notebooks place the pages). Opening (not a notebook, not JSON, empty, the same
  * file again, a name given), the cells built (prompts, Markdown rendered,
  * the cell with the focus), shown again after a run, rendered or edited,
  * typed in, inserted; the tab's keys (Alt+Enter, Alt+Delete, Ctrl+Down,
@@ -20,36 +19,19 @@ static AppData* app;
 static GtkWidget* win;
 static gchar* folder;
 
-static void log_page(const gchar* what, GtkWidget* child) {
-    IpynbTab* t = ipynb_tab_of(child);
-    ipynb_test_log("%s(%s)", what, t != NULL ? t->name : "?");
+/* The notebook holding child as a page, or NULL */
+static GtkNotebook* page_notebook(GtkWidget* child) {
+    GtkWidget* parent = gtk_widget_get_parent(child);
+    GtkWidget* nb = parent != NULL ? gtk_widget_get_ancestor(parent, GTK_TYPE_NOTEBOOK) : NULL;
+    return nb != NULL && gtk_notebook_page_num(GTK_NOTEBOOK(nb), child) >= 0 ? GTK_NOTEBOOK(nb) : NULL;
 }
 
-static void append_page(GtkNotebook* nb, GtkWidget* child, GtkWidget* label) {
-    gint page = gtk_notebook_append_page(nb, child, label);
-    gtk_notebook_set_current_page(nb, page);
-}
-
-void __wrap_editor_add_page(AppData* a, GtkWidget* child, GtkWidget* label) {
-    log_page("add_page", child);
-    append_page(GTK_NOTEBOOK(a->notebook), child, label);
-}
-
-void __wrap_editor_add_page_like_file(AppData* a, GtkWidget* child, GtkWidget* label) {
-    log_page("add_page_like_file", child);
-    append_page(GTK_NOTEBOOK(a->notebook), child, label);
-}
-
-void __wrap_editor_add_page_to(AppData* a, GtkNotebook* nb, GtkWidget* child, GtkWidget* label) {
-    (void)a;
-    log_page("add_page_to", child);
-    append_page(nb, child, label);
-}
-
-void __wrap_editor_remove_page(AppData* a, GtkWidget* child) {
-    log_page("remove_page", child);
-    GtkNotebook* nb = GTK_NOTEBOOK(a->notebook);
-    gtk_notebook_remove_page(nb, gtk_notebook_page_num(nb, child));
+/* t's page is the current, movable page of nb (the real editor notebooks) */
+static void assert_page_in(IpynbTab* t, GtkNotebook* nb) {
+    g_assert_nonnull(nb);
+    g_assert_true(page_notebook(t->root) == nb);
+    g_assert_cmpint(gtk_notebook_get_current_page(nb), ==, gtk_notebook_page_num(nb, t->root));
+    g_assert_true(editor_page_is_movable(t->root));
 }
 
 static void assert_calls(const gchar* expected) {
@@ -87,7 +69,12 @@ static void setup(void) {
     app->notebook = gtk_notebook_new();
     /* (its tabs left empty warn under Xvfb: GtkGizmo's min height -3) */
     gtk_notebook_set_show_tabs(GTK_NOTEBOOK(app->notebook), FALSE);
-    gtk_window_set_child(GTK_WINDOW(win), app_dialog_window_overlay_new(app->notebook));
+    app->editor_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_visible(app->editor_box, FALSE);
+    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_box_append(GTK_BOX(box), app->notebook);
+    gtk_box_append(GTK_BOX(box), app->editor_box);
+    gtk_window_set_child(GTK_WINDOW(win), app_dialog_window_overlay_new(box));
     gtk_window_present(GTK_WINDOW(win));
     ipynb_test_spin(30);
 }
@@ -168,7 +155,8 @@ static void test_open(void) {
     /* A notebook: its cells, in a page like a file's */
     IpynbTab* t = open_file("doc.ipynb", NULL, FALSE, TRUE);
     g_assert_nonnull(t);
-    assert_calls("add_page_like_file(doc.ipynb)");
+    assert_calls("");
+    assert_page_in(t, GTK_NOTEBOOK(app->notebook)); /* the editor panel is hidden */
     g_assert_true(ipynb_tab_of(gtk_notebook_get_nth_page(GTK_NOTEBOOK(app->notebook), 0)) == t);
     g_assert_cmpuint(t->views->len, ==, 4);
     g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(t->status)), ==, "Saved");
@@ -197,11 +185,20 @@ static void test_open(void) {
     /* A blank file: a new notebook; the name given, a page of its own */
     IpynbTab* e = open_file("empty.ipynb", "Given.ipynb", TRUE, TRUE);
     g_assert_nonnull(e);
-    assert_calls("add_page(Given.ipynb)");
+    assert_calls("");
+    assert_page_in(e, GTK_NOTEBOOK(app->editor_notebook)); /* in the editor panel, then shown */
+    g_assert_true(gtk_widget_get_parent(app->editor_notebook) == app->editor_box);
+    g_assert_true(gtk_widget_get_visible(app->editor_box));
+    g_assert_true(app->editor_dedicated);
     g_assert_cmpuint(e->views->len, ==, 1); /* one empty code cell */
     g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(e->info)), ==, "1 cell");
-    g_assert_cmpint(gtk_notebook_get_n_pages(GTK_NOTEBOOK(app->notebook)), ==, 2);
-    g_assert_cmpuint(app->ipynb_pages->len, ==, 2);
+    g_assert_cmpint(gtk_notebook_get_n_pages(GTK_NOTEBOOK(app->notebook)), ==, 1);
+    /* Another one like a file: now the editor panel shows, there */
+    write_file("empty2.ipynb", "");
+    IpynbTab* e2 = open_file("empty2.ipynb", NULL, FALSE, TRUE);
+    assert_page_in(e2, GTK_NOTEBOOK(app->editor_notebook));
+    g_assert_cmpint(gtk_notebook_get_n_pages(GTK_NOTEBOOK(app->editor_notebook)), ==, 2);
+    g_assert_cmpuint(app->ipynb_pages->len, ==, 3);
     teardown();
 }
 
@@ -325,7 +322,16 @@ static void test_untitled(void) {
     write_file("Untitled2.ipynb", "");
     ipynb_tab_new_untitled(app, nb);
     ipynb_test_spin(30);
-    assert_calls("add_page_to(Untitled.ipynb) add_page_to(Untitled1.ipynb) add_page_to(Untitled3.ipynb)");
+    assert_calls("");
+    g_assert_cmpint(gtk_notebook_get_n_pages(nb), ==, 3);
+    const gchar* names[] = {"Untitled.ipynb", "Untitled1.ipynb", "Untitled3.ipynb"};
+    for (gint i = 0; i < 3; i++) {
+        IpynbTab* u = ipynb_tab_of(gtk_notebook_get_nth_page(nb, i));
+        g_assert_cmpstr(u->name, ==, names[i]);
+        g_assert_true(editor_page_is_movable(u->root));
+    }
+    g_assert_cmpint(gtk_notebook_get_current_page(nb), ==, 2);
+    g_assert_false(gtk_widget_get_visible(app->editor_box)); /* the preview notebook's: no panel */
     IpynbTab* t = ipynb_tab_of(gtk_notebook_get_nth_page(nb, 0));
     g_assert_null(t->path);
     g_assert_cmpstr(t->dir, ==, folder);
@@ -351,9 +357,13 @@ static void test_untitled(void) {
     /* Closing the page shown (nothing to save) */
     gtk_notebook_set_current_page(nb, 1);
     ipynb_test_spin(30);
+    IpynbTab* closed = ipynb_tab_of(gtk_notebook_get_nth_page(nb, 1));
     g_assert_true(ipynb_tab_close_shown(app));
-    assert_calls("remove_page(Untitled1.ipynb)");
+    assert_calls("");
     g_assert_cmpint(gtk_notebook_get_n_pages(nb), ==, 2);
+    g_assert_cmpstr(ipynb_tab_of(gtk_notebook_get_nth_page(nb, 0))->name, ==, "Untitled.ipynb");
+    g_assert_cmpstr(ipynb_tab_of(gtk_notebook_get_nth_page(nb, 1))->name, ==, "Untitled3.ipynb");
+    (void)closed;
     g_assert_cmpuint(app->ipynb_pages->len, ==, 2);
     /* A workspace removed: its tabs go */
     ipynb_tab_workspace_removed(app, &app->workspaces[0]);
@@ -369,7 +379,8 @@ static void test_save(void) {
     if (no_display()) return;
     setup();
     IpynbTab* t = open_file("doc.ipynb", NULL, FALSE, TRUE);
-    assert_calls("add_page_like_file(doc.ipynb)");
+    assert_calls("");
+    assert_page_in(t, GTK_NOTEBOOK(app->notebook));
     /* No focus in a tab: not this one's Ctrl+S */
     gtk_root_set_focus(GTK_ROOT(win), NULL);
     g_assert_false(ipynb_tab_save_focused(app));
@@ -395,7 +406,7 @@ static void test_save(void) {
     g_free(text);
     /* Closed with the focus in it: gone, found no more */
     g_assert_true(ipynb_tab_close_shown(app));
-    assert_calls("remove_page(doc.ipynb)");
+    assert_calls("");
     g_assert_null(ipynb_tab_find(app, path));
     g_assert_cmpint(gtk_notebook_get_n_pages(GTK_NOTEBOOK(app->notebook)), ==, 0);
     g_free(path);

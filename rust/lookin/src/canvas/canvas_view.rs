@@ -27,7 +27,7 @@ use crate::canvas::canvas_text::{canvas_text_apply_preset, canvas_text_indent, c
 use crate::canvas::canvas_toolbar::{canvas_tool_draws, canvas_toolbar_get_widget, canvas_toolbar_new};
 use crate::canvas::canvas_viewport::{canvas_viewport_get_widget, canvas_viewport_new, canvas_viewport_set_pan_key,
                                      canvas_viewport_set_top_inset, canvas_viewport_zoom_step};
-use crate::capi::editor::{editor_add_page_like_file, editor_remove_page};
+use crate::editor::editor_notebooks::{editor_add_page_like_file, editor_remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::core::app_events::app_notice;
 use crate::core::app_types::{AppData, VirtualLayout};

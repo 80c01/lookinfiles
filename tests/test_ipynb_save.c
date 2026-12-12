@@ -1,7 +1,6 @@
 /* Unit tests of ipynb_save (rust/lookin/src/jupyter/ipynb_save.rs): saving
  * a notebook tab made by hand (ipynb_test_tab.h; another one open on
- * Open.ipynb), editor_page_set_file() wrapped (TEST_WRAP_test_ipynb_save):
- * saved now (only when
+ * Open.ipynb), the file of its page (editor_page_file()) checked: saved now (only when
  * changed; without a file it only says so; a failure said and logged),
  * saved after a pause once changed, Save As with its dialog answered (the
  * name typed, .ipynb added, problems shown in the dialog asked again, a
@@ -11,6 +10,7 @@
  * one. */
 #include "display_test.h"
 #include "ipynb_test_tab.h"
+#include "editor/editor.h"
 #include "jupyter/ipynb_tab.h"
 #include "widgets/dialog.h"
 
@@ -19,10 +19,11 @@
 static IpynbTab* current;
 static GtkWidget* other_win;
 
-void __wrap_editor_page_set_file(GtkWidget* page, const gchar* path) {
-    (void)page;
-    gchar* base = g_path_get_basename(path);
-    ipynb_test_log("page_file(%s)", base);
+/* The file name of t's page (editor_page_file()), or "-" */
+static void assert_page_file(IpynbTab* t, const gchar* expected) {
+    const gchar* path = editor_page_file(t->root);
+    gchar* base = path != NULL ? g_path_get_basename(path) : g_strdup("-");
+    g_assert_cmpstr(base, ==, expected);
     g_free(base);
 }
 
@@ -210,6 +211,7 @@ static void test_save_as(void) {
     guint id = drive_with((const Answer[]){{"Other", APP_RESPONSE_CANCEL}});
     g_assert_false(ipynb_save_as(t));
     drive_end(id);
+    assert_page_file(t, "-");
     g_assert_cmpstr(seen->str, ==, "[Save Notebook;File name (from the notebook's folder):;entry Test.ipynb]");
     g_assert_null(t->path);
     /* Empty, a folder, open elsewhere, a file that exists (not replaced, then
@@ -241,8 +243,11 @@ static void test_save_as(void) {
     g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(t->label_text)), ==, "Exists.ipynb");
     g_assert_cmpint(gtk_label_get_width_chars(GTK_LABEL(t->label_text)), ==, 12);
     g_assert_cmpstr(gtk_widget_get_tooltip_text(t->tab_label), ==, exists);
-    assert_calls("page_file(Exists.ipynb) status(Saved,0)");
-    /* Its own file: not open in another tab, replaced once confirmed */
+    assert_page_file(t, "Exists.ipynb");
+    assert_calls("status(Saved,0)");
+    /* Its own file: not open in another tab, replaced once confirmed (the
+     * page's file cleared first, to see it set again) */
+    editor_page_set_file(t->root, NULL);
     id = drive_with((const Answer[]){{"Exists", APP_RESPONSE_OK}, {NULL, APP_RESPONSE_OK}});
     g_assert_true(ipynb_save_as(t));
     drive_end(id);
@@ -251,14 +256,16 @@ static void test_save_as(void) {
                            exists);
     g_assert_cmpstr(seen->str, ==, want);
     g_free(want);
-    assert_calls("page_file(Exists.ipynb) status(Saved,0)");
+    assert_page_file(t, "Exists.ipynb");
+    assert_calls("status(Saved,0)");
     /* A long name, .IPYNB kept, the label's width capped */
     id = drive_with((const Answer[]){{"A notebook with a long name.IPYNB", APP_RESPONSE_OK}});
     g_assert_true(ipynb_save_as(t));
     drive_end(id);
     g_assert_cmpstr(t->name, ==, "A notebook with a long name.IPYNB");
     g_assert_cmpint(gtk_label_get_width_chars(GTK_LABEL(t->label_text)), ==, IPYNB_TAB_MAX_CHARS);
-    assert_calls("page_file(A notebook with a long name.IPYNB) status(Saved,0)");
+    assert_page_file(t, "A notebook with a long name.IPYNB");
+    assert_calls("status(Saved,0)");
     /* Dismissed (Escape); a closed tab or none: nothing asked */
     id = drive_with((const Answer[]){{"X", 0}});
     g_assert_false(ipynb_save_as(t));
@@ -268,6 +275,7 @@ static void test_save_as(void) {
     t->closed = FALSE;
     g_assert_false(ipynb_save_as(NULL));
     assert_calls("");
+    assert_page_file(t, "A notebook with a long name.IPYNB");
     g_free(exists);
     g_free(folder);
     gtk_window_destroy(GTK_WINDOW(dialog_win));
@@ -323,7 +331,8 @@ static void test_may_close(void) {
     g_assert_cmpstr(t->path, ==, kept);
     g_assert_true(file_is_notebook(kept));
     g_free(kept);
-    assert_calls("page_file(Kept.ipynb) status(Saved,0)");
+    assert_page_file(t, "Kept.ipynb");
+    assert_calls("status(Saved,0)");
     gtk_window_destroy(GTK_WINDOW(dialog_win));
     gtk_window_destroy(GTK_WINDOW(other_win));
     gtk_window_destroy(GTK_WINDOW(win));
