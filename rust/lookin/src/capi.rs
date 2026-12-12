@@ -461,19 +461,6 @@ pub mod editor_emacs {
     }
 }
 
-/// src/search/deep_search_tab.h (C)
-pub mod deep_search_tab {
-    use crate::core::app_types::AppData;
-    use crate::glib::Gboolean;
-    use crate::search::deep_search_store::SavedDeepSearch;
-
-    extern "C" {
-        pub fn deep_search_tab_run_saved(app: *mut AppData, saved: *const SavedDeepSearch);
-        pub fn deep_search_tab_show(app: *mut AppData, path: *const std::ffi::c_char);
-        pub fn deep_search_tab_read_saved(app: *mut AppData, out: *mut SavedDeepSearch) -> Gboolean;
-    }
-}
-
 /// src/search/deep_search_list.h (C)
 pub mod deep_search_list {
     use gtk4::ffi::GtkWidget;

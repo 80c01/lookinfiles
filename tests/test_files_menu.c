@@ -18,6 +18,7 @@
 #include "explorer/file_list.h"
 #include "explorer/file_moves.h"
 #include "explorer/tree_nav.h"
+#include "search/deep_search_tab.h"
 #include "widgets/dialog.h"
 #include "display_test.h"
 
@@ -50,12 +51,6 @@ void __wrap_editor_open_file(AppData* a, const gchar* name, const gchar* full) {
     (void)a;
     (void)full;
     g_string_append_printf(calls, "[editor %s]", name);
-}
-
-void __wrap_deep_search_tab_show(AppData* a, const gchar* path);
-void __wrap_deep_search_tab_show(AppData* a, const gchar* path) {
-    (void)a;
-    note("search", path);
 }
 
 void __wrap_diff_tab_open_files(AppData* a, const gchar* left, const gchar* right);
@@ -340,6 +335,23 @@ static void assert_menu(const gchar* name, const gchar* expected) {
 }
 
 /* The entry n of the menu at name clicked: what it did */
+/* The folder field of the Deep Search tab (search/deep_search_tab.h, real),
+ * relative to the test's folder; "-" without the tab */
+static GtkWidget* first_entry(GtkWidget* w) {
+    if (GTK_IS_ENTRY(w)) return w;
+    for (GtkWidget* c = gtk_widget_get_first_child(w); c != NULL; c = gtk_widget_get_next_sibling(c)) {
+        GtkWidget* e = first_entry(c);
+        if (e != NULL) return e;
+    }
+    return NULL;
+}
+
+static const gchar* deep_folder(void) {
+    if (app->deep_search_page == NULL) return "-";
+    const gchar* text = gtk_editable_get_text(GTK_EDITABLE(first_entry(app->deep_search_page)));
+    return g_str_has_prefix(text, root) ? text + strlen(root) : text;
+}
+
 static void click(const gchar* name, const gchar* label) {
     g_free(menu_at(name));
     GtkWidget* pop = popover();
@@ -494,7 +506,8 @@ static void test_actions(void) {
     click("sub", "Open Terminal Here");
     g_assert_cmpstr(calls->str, ==, "[terminal 0][in /sub]");
     click("sub", "Search Here");
-    g_assert_cmpstr(calls->str, ==, "[search /sub]");
+    g_assert_cmpstr(calls->str, ==, "");
+    g_assert_cmpstr(deep_folder(), ==, "/sub");
     click("sub", "Open");
     g_assert_true(explorer_tree_is_expanded(app->tree, tree_nav_selected(app)));
     gint pages = gtk_notebook_get_n_pages(GTK_NOTEBOOK(app->notebook));
@@ -506,7 +519,8 @@ static void test_actions(void) {
     g_assert_cmpstr(calls->str, ==, expected);
     g_free(expected);
     click(NULL, "Search Here");
-    g_assert_cmpstr(calls->str, ==, "[search ]");
+    g_assert_cmpstr(calls->str, ==, "");
+    g_assert_cmpstr(deep_folder(), ==, "");
     click(NULL, "Copy Name");
     gchar* base = g_path_get_basename(root);
     expected = g_strdup_printf("[notice Copied “%s”]", base);

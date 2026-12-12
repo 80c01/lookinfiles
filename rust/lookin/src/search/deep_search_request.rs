@@ -1,6 +1,6 @@
 //! A Deep Search asked by another tab (src/search/deep_search_request.h)
 
-use crate::capi::deep_search_tab::deep_search_tab_run_saved;
+use crate::search::deep_search_tab::deep_search_tab_run_saved;
 use crate::core::app_types::AppData;
 use crate::search::deep_search_store::{saved_deep_search_clear, saved_deep_search_init, SavedDeepSearch};
 use gtk4::glib::ffi as glib;

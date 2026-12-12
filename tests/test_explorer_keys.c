@@ -19,6 +19,7 @@
 #include "explorer/file_moves.h"
 #include "explorer/nav_keys.h"
 #include "explorer/tree_nav.h"
+#include "search/deep_search_tab.h"
 #include "notes/notes.h"
 #include "search/search.h"
 #include "widgets/dialog.h"
@@ -93,12 +94,6 @@ void __wrap_video_tab_open(AppData* a, const gchar* name, const gchar* path) {
     (void)a;
     (void)path;
     g_string_append_printf(calls, "[video tab %s]", name);
-}
-
-void __wrap_deep_search_tab_show(AppData* a, const gchar* path);
-void __wrap_deep_search_tab_show(AppData* a, const gchar* path) {
-    (void)a;
-    note("deep search", path);
 }
 
 void __wrap_terminal_open(AppData* a, gboolean new_row, const gchar* cwd);
@@ -323,6 +318,23 @@ static void setup(void) {
     gtk_widget_set_visible(app->help_window, FALSE);
     show("");
     g_string_truncate(calls, 0);
+}
+
+/* The folder field of the Deep Search tab (search/deep_search_tab.h, real),
+ * relative to the test's folder; "-" without the tab */
+static GtkWidget* first_entry(GtkWidget* w) {
+    if (GTK_IS_ENTRY(w)) return w;
+    for (GtkWidget* c = gtk_widget_get_first_child(w); c != NULL; c = gtk_widget_get_next_sibling(c)) {
+        GtkWidget* e = first_entry(c);
+        if (e != NULL) return e;
+    }
+    return NULL;
+}
+
+static const gchar* deep_folder(void) {
+    if (app->deep_search_page == NULL) return "-";
+    const gchar* text = gtk_editable_get_text(GTK_EDITABLE(first_entry(app->deep_search_page)));
+    return g_str_has_prefix(text, root) ? text + strlen(root) : text;
 }
 
 static gboolean key(guint keyval, GdkModifierType state) {
@@ -589,7 +601,8 @@ static void test_view_keys(void) {
     select_row(app, o);
     g_string_truncate(calls, 0);
     g_assert_true(key(GDK_KEY_F, GDK_SHIFT_MASK));
-    g_assert_cmpstr(calls->str, ==, "[deep search /other]");
+    g_assert_cmpstr(calls->str, ==, "");
+    g_assert_cmpstr(deep_folder(), ==, "/other");
     g_assert_false(key(GDK_KEY_F, GDK_SHIFT_MASK | GDK_ALT_MASK));
     /* Enter: open; on a folder Ctrl+Enter shows it */
     select_name("sub");
@@ -599,7 +612,8 @@ static void test_view_keys(void) {
     select_name("s.txt");
     g_string_truncate(calls, 0);
     g_assert_true(key(GDK_KEY_F, GDK_SHIFT_MASK));
-    g_assert_cmpstr(calls->str, ==, "[deep search /sub]");
+    g_assert_cmpstr(calls->str, ==, "");
+    g_assert_cmpstr(deep_folder(), ==, "/sub");
     g_assert_false(key(GDK_KEY_F, GDK_SHIFT_MASK | GDK_CONTROL_MASK));
     gint pages = gtk_notebook_get_n_pages(GTK_NOTEBOOK(app->notebook));
     g_assert_true(key(GDK_KEY_S, GDK_SHIFT_MASK));
@@ -608,7 +622,8 @@ static void test_view_keys(void) {
     select_name("deep");
     g_string_truncate(calls, 0);
     g_assert_true(key(GDK_KEY_F, GDK_SHIFT_MASK));
-    g_assert_cmpstr(calls->str, ==, "[deep search /sub/deep]");
+    g_assert_cmpstr(calls->str, ==, "");
+    g_assert_cmpstr(deep_folder(), ==, "/sub/deep");
     /* BackSpace and Alt+Up: the parent; H and L: the history */
     g_assert_true(key(GDK_KEY_BackSpace, 0));
     g_assert_cmpstr(app->base_dir, ==, root);

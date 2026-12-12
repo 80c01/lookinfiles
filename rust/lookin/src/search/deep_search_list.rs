@@ -122,10 +122,10 @@ struct DsList {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Handlers {
-    reveal: Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char)>,
-    open: Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char, line: c_int, column: c_int)>,
-    preview: Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char, line: c_int, asked: Gboolean)>,
-    data: *mut c_void,
+    pub reveal: Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char)>,
+    pub open: Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char, line: c_int, column: c_int)>,
+    pub preview: Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char, line: c_int, asked: Gboolean)>,
+    pub data: *mut c_void,
 }
 
 unsafe fn path_bytes<'a>(r: &RowData) -> &'a [u8] {

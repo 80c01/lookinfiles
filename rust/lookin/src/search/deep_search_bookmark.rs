@@ -6,7 +6,7 @@
 //! Written on the C API of GTK, as the C was.
 
 use crate::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_folder_names, bookmarks_loaded};
-use crate::capi::deep_search_tab::{deep_search_tab_read_saved, deep_search_tab_run_saved};
+use crate::search::deep_search_tab::{deep_search_tab_read_saved, deep_search_tab_run_saved};
 use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::explorer::bookmark_dialog::{bookmark_display_location, bookmark_message};
