@@ -442,6 +442,16 @@ pub mod task_run {
     }
 }
 
+/// src/preview/pdf.h (C)
+pub mod pdf {
+    use crate::core::app_types::AppData;
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn render_pdf_preview(app: *mut AppData, name: *const c_char, full: *const c_char);
+    }
+}
+
 /// src/preview/viewer.h (C)
 pub mod viewer {
     use crate::core::app_types::AppData;
