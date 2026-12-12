@@ -500,6 +500,8 @@ pub mod tasks {
 }
 
 pub mod terminal {
+    #[cfg(have_vte)]
+    pub mod term_layout;
     pub mod vt_pty;
     pub mod vt_screen;
 }

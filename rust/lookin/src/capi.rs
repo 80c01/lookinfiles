@@ -601,3 +601,21 @@ pub mod browser {
     }
 }
 
+/// src/terminal/terminal_private.h, src/terminal/terminal.h (C)
+#[cfg(have_vte)]
+pub mod terminal_private {
+    use crate::core::app_types::AppData;
+    use gtk4::ffi::{GtkNotebook, GtkWidget};
+    use gtk4::glib::ffi::GPtrArray;
+    use std::ffi::{c_char, c_int};
+
+    extern "C" {
+        pub fn term_current_box(app: *mut AppData) -> *mut GtkWidget;
+        pub fn term_all_panes(app: *mut AppData) -> *mut GPtrArray;
+        pub fn term_notebook_of(vte: *mut GtkWidget) -> *mut GtkNotebook;
+        pub fn term_notebook_add(nb: *mut GtkNotebook, vte: *mut GtkWidget, label: *mut GtkWidget, pos: c_int);
+        pub fn term_notebook_new(app: *mut AppData) -> *mut GtkWidget;
+        pub fn term_new_pane(app: *mut AppData, cwd: *const c_char) -> *mut GtkWidget;
+        pub fn terminal_forget(app: *mut AppData, vte: *mut GtkWidget);
+    }
+}
