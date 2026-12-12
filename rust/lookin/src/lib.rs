@@ -340,6 +340,7 @@ pub mod preview {
     pub mod preview_menu;
     pub mod preview_folding;
     pub mod preview_media;
+    pub mod preview_show;
     pub mod preview_symbols;
     pub mod preview_location;
     pub mod preview_source;

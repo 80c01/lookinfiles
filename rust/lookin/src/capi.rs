@@ -346,6 +346,7 @@ pub mod preview_state {
         pub fn preview_state_name(app: *const AppData) -> *const std::ffi::c_char;
         pub fn preview_state_set_file(app: *mut AppData, path: *const std::ffi::c_char, name: *const std::ffi::c_char);
         pub fn preview_state_set_raw(app: *mut AppData, raw: Gboolean);
+        pub fn preview_state_set_from_editor(app: *mut AppData);
     }
 }
 
@@ -442,6 +443,26 @@ pub mod task_run {
     }
 }
 
+/// src/preview/dir_preview.h (C)
+pub mod dir_preview {
+    use crate::core::app_types::AppData;
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn dir_preview_show(app: *mut AppData, name: *const c_char, full: *const c_char);
+    }
+}
+
+/// src/preview/preview_sync.h (C)
+pub mod preview_sync {
+    use crate::core::app_types::AppData;
+    use std::ffi::{c_char, c_int};
+
+    extern "C" {
+        pub fn preview_sync_goto_line(app: *mut AppData, path: *const c_char, line: c_int);
+    }
+}
+
 /// src/preview/pdf.h (C)
 pub mod pdf {
     use crate::core::app_types::AppData;
@@ -459,6 +480,7 @@ pub mod viewer {
 
     extern "C" {
         pub fn load_file_content(app: *mut AppData, name: *const c_char, full: *const c_char);
+        pub fn viewer_show_preview_page(app: *mut AppData);
     }
 }
 
