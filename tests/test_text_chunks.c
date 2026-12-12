@@ -272,6 +272,7 @@ static void test_cuts(void) {
     settle(&f);
     g_assert_cmpint(gtk_text_buffer_get_char_count(f.app->buffer), ==, 5);
     scroll_end(&f);
+    g_assert_true(wait_more(&f, 5));
     settle(&f);
     /* The next chunk read from the NUL on, not from the first chunk's
      * last break (whole lines of "after the nul" would follow) */
