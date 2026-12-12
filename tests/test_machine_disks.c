@@ -36,11 +36,6 @@ static gchar* fake_dir;
 
 /* The rest of the right pane, not there; reload_directory() forgets the
  * file shown once it changed folders: the folder it shows then */
-void __wrap_video_preview_stop(AppData* app);
-void __wrap_video_preview_stop(AppData* app) {
-    (void)app;
-}
-
 void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name);
 void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name) {
     (void)name;

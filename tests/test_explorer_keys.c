@@ -4,13 +4,14 @@
  * after it), the view's keys (hidden files, sort, parent, Ctrl+Enter,
  * history, new file / rename / trash / bookmark dialogs, undo, disk usage
  * and deep search of the selected folder, the dedicated editor, e on a
- * text file only), the preview's (play: the real audio player, raw, zoom,
- * a video's seek), help, fullscreen, the key after the game mode's unlock,
- * the other views' keys; the search bar opened, its text and n / N (the real search.h).
- * The C callees are replaced (-Wl,--wrap). Needs a display: skipped
- * without one. */
+ * text file only), the preview's (play and a video's seek: the real
+ * audio and video players, raw, zoom), help, fullscreen, the key after
+ * the game mode's unlock, the other views' keys; the search bar opened,
+ * its text and n / N (the real search.h). The C callees are replaced
+ * (-Wl,--wrap). Needs a display: skipped without one. */
 #include "explorer/explorer_keys.h"
 #include "media/audio.h"
+#include "media/video.h"
 #include "core/app_events.h"
 #include "core/file_types.h"
 #include "explorer/bookmarks.h"
@@ -35,7 +36,6 @@ static const gchar* preview_path;
 static const gchar* preview_name;
 static gint preview_kind;
 static gboolean preview_raw;
-static gboolean seek;
 static gboolean fullscreen;
 
 static void note(const gchar* what, const gchar* path) {
@@ -50,24 +50,10 @@ void __wrap_preview_state_set_raw(AppData* a, gboolean raw) {
     preview_raw = raw;
 }
 
-void __wrap_video_preview_toggle_play(AppData* a);
-void __wrap_video_preview_toggle_play(AppData* a) {
-    (void)a;
-    g_string_append(calls, "[video play]");
-}
-
 void __wrap_toggle_help_panel(AppData* a);
 void __wrap_toggle_help_panel(AppData* a) {
     g_string_append(calls, "[help]");
     gtk_widget_set_visible(a->help_window, !gtk_widget_get_visible(a->help_window));
-}
-
-gboolean __wrap_video_preview_seek_key(AppData* a, guint keyval, GdkModifierType state);
-gboolean __wrap_video_preview_seek_key(AppData* a, guint keyval, GdkModifierType state) {
-    (void)a;
-    (void)state;
-    g_string_append(calls, "[seek]");
-    return seek && (keyval == GDK_KEY_Left || keyval == GDK_KEY_Right);
 }
 
 EditorTab* __wrap_editor_open_dedicated(AppData* a, const gchar* name, const gchar* full, GtkWidget* keep_focus);
@@ -144,11 +130,6 @@ void __wrap_preview_state_set_zoom(AppData* a, gdouble zoom);
 void __wrap_preview_state_set_zoom(AppData* a, gdouble zoom) {
     (void)a;
     g_string_append_printf(calls, "[zoom %.2f]", zoom);
-}
-
-void __wrap_video_preview_stop(AppData* a);
-void __wrap_video_preview_stop(AppData* a) {
-    (void)a;
 }
 
 void __wrap_preview_state_set_file(AppData* a, const gchar* path, const gchar* name);
@@ -304,7 +285,6 @@ static void setup(void) {
     preview_name = NULL;
     preview_kind = FILE_KIND_TEXT;
     preview_raw = FALSE;
-    seek = FALSE;
     gtk_widget_set_visible(app->help_window, FALSE);
     show("");
     g_string_truncate(calls, 0);
@@ -334,6 +314,37 @@ static GtkWidget* find_named(GtkWidget* root_widget, const gchar* name) {
         if (f != NULL) return f;
     }
     return NULL;
+}
+
+static GtkWidget* media_stack;
+
+/* The real audio and video players (audio.h, video.h) in a preview stack
+ * of their own, muted */
+static void media_begin(void) {
+    media_stack = g_object_ref_sink(gtk_stack_new());
+    gtk_stack_add_named(GTK_STACK(media_stack), gtk_label_new("text"), "text");
+    app->preview_stack = media_stack;
+    audio_preview_init(app);
+    video_preview_init(app);
+    gtk_media_stream_set_muted(
+        gtk_media_controls_get_media_stream(GTK_MEDIA_CONTROLS(find_named(media_stack, "audio-controls"))), TRUE);
+    gtk_media_stream_set_muted(gtk_video_get_media_stream(GTK_VIDEO(find_named(media_stack, "video-player"))), TRUE);
+}
+
+static GtkMediaStream* video_stream(void) {
+    return gtk_video_get_media_stream(GTK_VIDEO(find_named(media_stack, "video-player")));
+}
+
+static void media_end(void) {
+    audio_preview_free(app);
+    GtkMediaStream* v = video_stream();
+    video_preview_free(app);
+    gtk_media_file_clear(GTK_MEDIA_FILE(v));
+    if (app->preview_cancellable != NULL) g_cancellable_cancel(app->preview_cancellable);
+    spin(50);
+    g_clear_object(&app->preview_cancellable);
+    app->preview_stack = NULL;
+    g_clear_object(&media_stack);
 }
 
 static gboolean key(guint keyval, GdkModifierType state) {
@@ -578,7 +589,7 @@ static void test_view_keys(void) {
     preview_kind = FILE_KIND_TEXT;
     g_string_truncate(calls, 0);
     g_assert_true(key(GDK_KEY_e, 0));
-    g_assert_cmpstr(calls->str, ==, "[seek][editor pic.png]"); /* the seek asked first: not taken */
+    g_assert_cmpstr(calls->str, ==, "[editor pic.png]"); /* no seek: no video shown */
     preview_path = NULL;
     g_free(pic);
     /* Not a folder */
@@ -694,24 +705,27 @@ static void test_preview_keys(void) {
     if (no_display()) return;
     setup();
     select_name("movie.mp4");
-    /* A video shown: space and p play it; not raw, not without a name */
+    media_begin();
+    /* A video shown: space and p play it and pause it (no main loop in
+     * between: the stream's own news, an error on this file, comes later);
+     * not raw, not without a name */
     preview_name = "movie.mp4";
     preview_kind = FILE_KIND_VIDEO;
-    g_assert_true(key(GDK_KEY_space, 0));
-    g_assert_true(key(GDK_KEY_p, 0));
-    g_assert_true(key(GDK_KEY_P, GDK_SHIFT_MASK));
-    g_assert_cmpstr(calls->str, ==, "[video play][video play][video play]");
+    gchar* shown = g_build_filename(root, "movie.mp4", NULL);
+    render_video_preview(app, "movie.mp4", shown);
+    g_free(shown);
+    g_assert_true(on_tree_key_press(NULL, GDK_KEY_space, 0, 0, app));
+    g_assert_true(gtk_media_stream_get_playing(video_stream()));
+    g_assert_true(on_tree_key_press(NULL, GDK_KEY_p, 0, 0, app));
+    g_assert_false(gtk_media_stream_get_playing(video_stream()));
+    g_assert_true(on_tree_key_press(NULL, GDK_KEY_P, 0, GDK_SHIFT_MASK, app));
+    g_assert_true(gtk_media_stream_get_playing(video_stream()));
+    gtk_media_stream_pause(video_stream());
+    g_assert_cmpstr(calls->str, ==, "");
     preview_kind = FILE_KIND_AUDIO;
-    g_string_truncate(calls, 0);
-    /* The real audio player (audio.h) in a preview stack of its own: no
-     * file loaded, nothing to play */
-    GtkWidget* stack = g_object_ref_sink(gtk_stack_new());
-    gtk_stack_add_named(GTK_STACK(stack), gtk_label_new("text"), "text");
-    app->preview_stack = stack;
-    audio_preview_init(app);
+    /* The audio player: no file loaded, nothing to play */
     GtkMediaStream* stream =
-        gtk_media_controls_get_media_stream(GTK_MEDIA_CONTROLS(find_named(stack, "audio-controls")));
-    gtk_media_stream_set_muted(stream, TRUE);
+        gtk_media_controls_get_media_stream(GTK_MEDIA_CONTROLS(find_named(media_stack, "audio-controls")));
     g_assert_true(key(GDK_KEY_p, 0));
     g_assert_false(gtk_media_stream_get_playing(stream));
     /* A file loaded: p plays it, then pauses it (no main loop in between:
@@ -723,13 +737,9 @@ static void test_preview_keys(void) {
     g_assert_true(gtk_media_stream_get_playing(stream));
     g_assert_true(on_tree_key_press(NULL, GDK_KEY_p, 0, 0, app));
     g_assert_false(gtk_media_stream_get_playing(stream));
+    g_assert_false(gtk_media_stream_get_playing(video_stream()));
     g_assert_cmpstr(calls->str, ==, "");
-    audio_preview_free(app);
-    if (app->preview_cancellable != NULL) g_cancellable_cancel(app->preview_cancellable);
-    spin(50);
-    g_clear_object(&app->preview_cancellable);
-    app->preview_stack = NULL;
-    g_object_unref(stack);
+    media_end();
     g_unlink(song);
     g_free(song);
     preview_raw = TRUE;
@@ -765,17 +775,33 @@ static void test_preview_keys(void) {
     g_assert_true(key(GDK_KEY_plus, 0));
     g_assert_cmpstr(calls->str, ==, "");
     app->default_editor_mode = EDITOR_MODE_NOTEPAD;
-    /* Left on the video shown, the selected row's: a seek, taken or not */
+    /* Left on the video shown, the selected row's (sub/s.txt, a video for
+     * the preview): a seek, taken by the real player with the file loaded
+     * (seekable or not); without it, Left goes up to the folder */
     gchar* movie = g_build_filename(root, "movie.mp4", NULL);
-    preview_path = movie;
-    seek = TRUE;
+    select_name("sub");
+    g_assert_true(key(GDK_KEY_Right, 0));
+    wait_children(tree_nav_selected(app));
+    g_assert_true(key(GDK_KEY_Right, 0));
+    g_assert_true(key(GDK_KEY_Down, 0));
+    g_assert_cmpstr(selected(), ==, "s.txt");
+    gchar* nested = g_build_filename(root, "sub", "s.txt", NULL);
+    preview_path = nested;
+    media_begin();
+    preview_kind = FILE_KIND_VIDEO;
+    render_video_preview(app, "s.txt", nested);
     g_string_truncate(calls, 0);
     g_assert_true(key(GDK_KEY_Left, 0));
-    g_assert_cmpstr(calls->str, ==, "[seek]");
-    g_assert_cmpstr(selected(), ==, "movie.mp4");
-    seek = FALSE; /* not taken: Left navigates */
+    g_assert_cmpstr(selected(), ==, "s.txt");
+    video_preview_stop(app); /* no file: not taken */
     g_assert_true(key(GDK_KEY_Left, 0));
-    g_assert_cmpstr(calls->str, ==, "[seek][seek]");
+    g_assert_cmpstr(selected(), ==, "sub");
+    g_assert_cmpstr(calls->str, ==, "");
+    g_assert_true(key(GDK_KEY_Left, 0)); /* folded again */
+    g_assert_false(explorer_tree_is_expanded(app->tree, tree_nav_selected(app)));
+    media_end();
+    preview_path = movie;
+    g_free(nested);
     /* Not the row shown, or a prefix pending: no seek */
     select_name("a.txt");
     g_string_truncate(calls, 0);

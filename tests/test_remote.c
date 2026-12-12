@@ -46,11 +46,6 @@ void __wrap_terminal_open_remote(AppData* app, const gchar* machine_id) {
     g_string_append_printf(calls, "[ssh terminal %s]", machine_id);
 }
 
-void __wrap_video_preview_stop(AppData* app);
-void __wrap_video_preview_stop(AppData* app) {
-    (void)app;
-}
-
 void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name);
 void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name) {
     (void)app;

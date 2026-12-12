@@ -8,7 +8,8 @@
 use crate::explorer::bookmarks::bookmarks_refresh;
 use crate::explorer::bookmarks_menu::bookmarks_activate_selected;
 use crate::capi::editor::editor_open_file;
-use crate::capi::media::{video_preview_stop, video_tab_open};
+use crate::capi::media::video_tab_open;
+use crate::media::video::video_preview_stop;
 use crate::media::audio::audio_preview_stop;
 use crate::capi::preview_state::{preview_state_kind, preview_state_path, preview_state_set_file};
 use crate::explorer::remote::remote_refresh;

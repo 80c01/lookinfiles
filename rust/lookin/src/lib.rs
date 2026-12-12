@@ -273,6 +273,7 @@ pub mod media {
     pub mod media_tags;
     pub mod media_tracks;
     pub mod track_menu;
+    pub mod video;
     pub mod webp_decoder;
 }
 

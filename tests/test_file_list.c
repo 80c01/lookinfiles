@@ -32,11 +32,6 @@ static const gchar* rel(const gchar* path) {
 
 /* reload_directory() forgets the file shown once it changed folders: the
  * folder it shows then (preview_state_set_file) */
-void __wrap_video_preview_stop(AppData* app);
-void __wrap_video_preview_stop(AppData* app) {
-    (void)app;
-}
-
 void __wrap_video_tab_open(AppData* app, const gchar* name, const gchar* path);
 void __wrap_video_tab_open(AppData* app, const gchar* name, const gchar* path) {
     (void)app;
