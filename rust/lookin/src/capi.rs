@@ -452,16 +452,6 @@ pub mod terminal {
     }
 }
 
-/// src/media/audio.h, src/media/video.h, src/media/video_tab.h (C)
-pub mod media {
-    use crate::core::app_types::AppData;
-    use std::ffi::c_char;
-
-    extern "C" {
-        pub fn video_tab_open(app: *mut AppData, name: *const c_char, path: *const c_char);
-    }
-}
-
 /// What task_run calls in C: src/editor/editor.h, src/editor/editor_modes.h,
 /// src/editor/editor_watch.h, src/latex/latex_build.h
 pub mod task_run {

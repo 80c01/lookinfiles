@@ -70,13 +70,6 @@ void __wrap_editor_open_file(AppData* a, const gchar* name, const gchar* full) {
     g_string_append_printf(calls, "[editor %s]", name);
 }
 
-void __wrap_video_tab_open(AppData* a, const gchar* name, const gchar* path);
-void __wrap_video_tab_open(AppData* a, const gchar* name, const gchar* path) {
-    (void)a;
-    (void)path;
-    g_string_append_printf(calls, "[video tab %s]", name);
-}
-
 void __wrap_terminal_open(AppData* a, gboolean new_row, const gchar* cwd);
 void __wrap_terminal_open(AppData* a, gboolean new_row, const gchar* cwd) {
     (void)a;

@@ -6,11 +6,11 @@
  * selection too), the hidden entries and the sort order, reload and
  * navigate (a file: its folder with it selected), the parent folder and the
  * history, reveal (inside: its folders expanded; outside: its folder
- * shown), Enter on each kind of row, the collapse / expand toggle, the
- * other views, and the Git badges (read after the listing, updated in
- * place). The other modules' functions it calls in C are replaced
- * (-Wl,--wrap): their calls are recorded. Needs a display: skipped without
- * one. */
+ * shown), Enter on each kind of row (a video: its tab in the real editor
+ * panel), the collapse / expand toggle, the other views, and the Git
+ * badges (read after the listing, updated in place). The other modules'
+ * functions it calls in C are replaced (-Wl,--wrap): their calls are
+ * recorded. Needs a display: skipped without one. */
 #include "explorer/file_list.h"
 #include "core/app_events.h"
 #include "explorer/explorer_tree.h"
@@ -32,12 +32,6 @@ static const gchar* rel(const gchar* path) {
 
 /* reload_directory() forgets the file shown once it changed folders: the
  * folder it shows then (preview_state_set_file) */
-void __wrap_video_tab_open(AppData* app, const gchar* name, const gchar* path);
-void __wrap_video_tab_open(AppData* app, const gchar* name, const gchar* path) {
-    (void)app;
-    g_string_append_printf(calls, "[video %s %s]", name, rel(path));
-}
-
 void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* path);
 void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* path) {
     (void)app;
@@ -254,6 +248,19 @@ static void make_tree(void) {
     write_file("repo/new.txt", "new\n");
 }
 
+/* The video tab shown in the editor panel (the real video_tab and
+ * editor_notebooks): its name and path, read from its label (icon, name;
+ * the path as tooltip) */
+static gchar* video_tab_shown(void) {
+    GtkWidget* nb = gtk_widget_get_first_child(app->editor_box);
+    if (nb == NULL || !GTK_IS_NOTEBOOK(nb)) return g_strdup("none");
+    GtkWidget* page = gtk_notebook_get_nth_page(GTK_NOTEBOOK(nb), gtk_notebook_get_current_page(GTK_NOTEBOOK(nb)));
+    GtkWidget* label = gtk_notebook_get_tab_label(GTK_NOTEBOOK(nb), page);
+    GtkWidget* name = gtk_widget_get_next_sibling(gtk_widget_get_first_child(label));
+    return g_strdup_printf("[video %s %s] of %d", gtk_label_get_label(GTK_LABEL(name)),
+                           rel(gtk_widget_get_tooltip_text(label)), gtk_notebook_get_n_pages(GTK_NOTEBOOK(nb)));
+}
+
 static void setup(const gchar* dir) {
     if (app == NULL) {
         calls = g_string_new(NULL);
@@ -279,6 +286,8 @@ static void setup(const gchar* dir) {
         GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
         gtk_box_append(GTK_BOX(box), scroll);
         gtk_box_append(GTK_BOX(box), app->viewer_box);
+        app->editor_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0); /* video tabs */
+        gtk_box_append(GTK_BOX(box), app->editor_box);
         GtkWidget* win = gtk_window_new();
         gtk_window_set_default_size(GTK_WINDOW(win), 600, 900);
         gtk_window_set_child(GTK_WINDOW(win), box);
@@ -598,14 +607,20 @@ static void test_activate(void) {
     g_string_truncate(calls, 0);
     select_row(app, find("d/movie.mp4"));
     activate_selected_entry(app);
-    g_assert_cmpstr(calls->str, ==, "[video movie.mp4 /d/movie.mp4]");
+    g_assert_cmpstr(calls->str, ==, "[layout][chrome][rebuilt]"); /* the editor panel shown */
+    gchar* shown = video_tab_shown();
+    g_assert_cmpstr(shown, ==, "[video movie.mp4 /d/movie.mp4] of 1");
+    g_free(shown);
     /* as the preview knows it (the file's kind not read again) */
     g_string_truncate(calls, 0);
     preview_path = at("d/f.txt");
     preview_kind = 6; /* FILE_KIND_VIDEO */
     select_row(app, find("d/f.txt"));
     activate_selected_entry(app);
-    g_assert_cmpstr(calls->str, ==, "[video f.txt /d/f.txt]");
+    g_assert_cmpstr(calls->str, ==, "[layout][chrome][rebuilt]");
+    shown = video_tab_shown();
+    g_assert_cmpstr(shown, ==, "[video f.txt /d/f.txt] of 2");
+    g_free(shown);
     preview_kind = 0;
     /* An image: the viewer shown, the preview in front */
     g_string_truncate(calls, 0);
