@@ -337,6 +337,7 @@ pub mod preview {
     pub mod preview_full;
     pub mod text_chunks;
     pub mod preview_menu;
+    pub mod preview_folding;
     pub mod preview_symbols;
     pub mod preview_location;
     pub mod preview_source;
