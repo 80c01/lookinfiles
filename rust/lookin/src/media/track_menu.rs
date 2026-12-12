@@ -3,7 +3,7 @@
 //! media_player.h stream, the current one marked. A button shows only when
 //! there is a choice: two audio tracks or more, one subtitle track or more.
 
-use crate::capi::media_player::{media_player_connect_tracks_changed, media_player_get_track,
+use crate::media::media_player::{media_player_connect_tracks_changed, media_player_get_track,
                                 media_player_set_track, media_player_track_labels, MEDIA_TRACK_AUDIO,
                                 MEDIA_TRACK_SUBTITLE};
 use crate::gettext::tr_static;

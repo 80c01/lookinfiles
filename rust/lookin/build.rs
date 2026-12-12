@@ -61,7 +61,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("WEBKIT", &[]),
     ("WEBVIEW2", &[]),
     ("LIBARCHIVE", &["archive"]),
-    ("GSTREAMER", &[]),
+    ("GSTREAMER", &["gstreamer-1.0", "gstapp-1.0", "gstvideo-1.0", "gsttag-1.0"]),
     ("LIBSSH", &[]),
 ];
 

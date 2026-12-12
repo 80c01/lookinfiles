@@ -267,6 +267,8 @@ pub mod media {
     pub mod image_preview;
     pub mod image_utils;
     pub mod inline_animation;
+    pub mod media_player;
+    pub mod media_player_gst;
     pub mod media_tags;
     pub mod media_tracks;
     pub mod track_menu;
