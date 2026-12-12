@@ -706,7 +706,7 @@ TEST_WRAP_test_latex_build = -Wl,--wrap=load_file_content
 TEST_WRAP_test_editor_latex = -Wl,--wrap=gtk_label_set_text
 TEST_WRAP_test_editor_vim = -Wl,--wrap=code_intel_attach -Wl,--wrap=code_intel_detach
 TEST_WRAP_test_editor_emacs = -Wl,--wrap=code_intel_attach -Wl,--wrap=code_intel_detach
-TEST_WRAP_test_editor = -Wl,--wrap=code_intel_attach -Wl,--wrap=code_intel_detach -Wl,--wrap=preview_state_path -Wl,--wrap=preview_state_kind -Wl,--wrap=preview_state_set_file -Wl,--wrap=preview_state_set_raw -Wl,--wrap=preview_state_set_zoom -Wl,--wrap=preview_state_set_from_editor -Wl,--wrap=latex_build_saved -Wl,--wrap=latex_build_show_pdf
+TEST_WRAP_test_editor = -Wl,--wrap=code_intel_attach -Wl,--wrap=code_intel_detach -Wl,--wrap=preview_state_path -Wl,--wrap=preview_state_kind -Wl,--wrap=preview_state_set_file -Wl,--wrap=preview_state_set_raw -Wl,--wrap=preview_state_set_zoom -Wl,--wrap=preview_state_set_from_editor
 TEST_WRAP_test_editor_tagbar = -Wl,--wrap=code_intel_document_symbols
 TEST_WRAP_test_editor_session = -Wl,--wrap=browser_page_uri -Wl,--wrap=terminal_workspace_preview_tab_count -Wl,--wrap=browser_available -Wl,--wrap=browser_open_in -Wl,--wrap=terminal_add_tab
 TEST_WRAP_test_editor_expand = -Wl,--wrap=code_intel_provides -Wl,--wrap=code_intel_request -Wl,--wrap=code_intel_server_column -Wl,--wrap=code_intel_byte_index -Wl,--wrap=gtk_label_set_text

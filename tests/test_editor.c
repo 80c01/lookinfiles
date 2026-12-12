@@ -13,7 +13,7 @@
  * page / current, the workspace's tabs detached, attached and freed, the
  * workspace's question, saves (written, the preview updated, LaTeX told,
  * the disk changed), buffers saved, the preview paused, tab_write. The C
- * it calls is wrapped (preview_state, latex_build, code_intel). Needs a
+ * it calls is wrapped (preview_state, code_intel); latex_build is real. Needs a
  * display: skipped without one. */
 #include "editor/editor.h"
 #include "core/app_events.h"
@@ -66,20 +66,6 @@ void __wrap_preview_state_set_from_editor(AppData* app) {
     (void)app;
     g_string_append(events, "[from editor]");
 }
-void __wrap_latex_build_saved(AppData* app, const gchar* path);
-void __wrap_latex_build_saved(AppData* app, const gchar* path) {
-    (void)app;
-    gchar* base = g_path_get_basename(path);
-    g_string_append_printf(events, "[latex saved %s]", base);
-    g_free(base);
-}
-void __wrap_latex_build_show_pdf(AppData* app, const gchar* path);
-void __wrap_latex_build_show_pdf(AppData* app, const gchar* path) {
-    (void)app;
-    gchar* base = g_path_get_basename(path);
-    g_string_append_printf(events, "[latex pdf %s]", base);
-    g_free(base);
-}
 void __wrap_code_intel_attach(AppData* app, EditorTab* tab);
 void __wrap_code_intel_attach(AppData* app, EditorTab* tab) {
     (void)app;
@@ -109,6 +95,12 @@ static void on_stale(AppData* app) {
 }
 static void on_files(AppData* app) {
     on_event(app, "files");
+}
+/* latex_build (Rust) on a save with compile-on-save: the file it keeps */
+static void on_latex_saved(AppData* app) {
+    gchar* base = g_path_get_basename(app->latex_saved_path);
+    g_string_append_printf(events, "[latex saved %s]", base);
+    g_free(base);
 }
 static gboolean quiet_status; /* the status refreshes not logged */
 static void on_status(AppData* app) {
@@ -204,6 +196,8 @@ static AppData* world_new(void) {
     app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, on_stale);
     app_events_subscribe(app, APP_EVENT_FILES_CHANGED, on_files);
     app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, on_status);
+    app_events_subscribe(app, APP_EVENT_LATEX_SAVED, on_latex_saved);
+    app->settings.latex_on_save = TRUE;
     the.dir = g_dir_make_tmp("test_editor-XXXXXX", NULL);
     g_free(preview_path);
     preview_path = NULL;
@@ -974,10 +968,10 @@ static void test_save(void) {
     g_assert_cmpstr(text, ==, "new\nlines\r\n"); /* the lines as they are, the final break kept */
     g_free(text);
     g_assert_false(gtk_text_buffer_get_modified(t->buffer));
-    events_are("[files][raw 0][zoom 1.0][preview a.md a.md][from editor][stale][status][latex saved a.md]");
+    events_are("[files][raw 0][zoom 1.0][preview a.md a.md][from editor][stale][status]");
     /* Shown already: stale only */
     g_assert_true(editor_save_current_force(app));
-    events_are("[files][stale][status][latex saved a.md]");
+    events_are("[files][stale][status]");
     /* Focused again, its file shown already: nothing; another file shown:
      * this one shown */
     gtk_widget_grab_focus(app->text_view);
@@ -989,7 +983,7 @@ static void test_save(void) {
     g_free(preview_path);
     preview_path = g_strdup(tex);
     gtk_widget_grab_focus(t->view);
-    events_are("[raw 0][zoom 1.0][preview a.md a.md][from editor][stale][status][latex saved a.md][status]");
+    events_are("[raw 0][zoom 1.0][preview a.md a.md][from editor][stale][status][status]");
     /* Paused: no preview */
     editor_set_preview_paused(app, t, TRUE);
     g_assert_true(editor_preview_paused(app, a));
@@ -997,7 +991,7 @@ static void test_save(void) {
     events_are("[files]");
     g_string_truncate(events, 0);
     editor_set_preview_paused(app, t, FALSE); /* what was saved meanwhile shown */
-    events_are("[stale][status][latex saved a.md]");
+    events_are("[stale][status]");
     /* Changed on disk: asked (Cancel: not written) */
     g_assert_true(g_file_set_contents(a, "other\n", -1, NULL));
     g_usleep(20000);
@@ -1018,8 +1012,9 @@ static void test_save(void) {
     g_free(text);
     /* A LaTeX document: its PDF built, not previewed */
     g_string_truncate(events, 0);
+    g_assert_null(app->latex_build);
     editor_open_file(app, "doc.tex", tex);
-    g_assert_nonnull(strstr(events->str, "[latex pdf doc.tex]")); /* its PDF shown */
+    g_assert_nonnull(app->latex_build); /* its PDF looked for */
     spin(30); /* (the status refreshed after the switch) */
     g_string_truncate(events, 0);
     g_assert_true(editor_save_current(app));
@@ -1033,7 +1028,7 @@ static void test_save(void) {
     g_assert_true(editor_tab_updates_preview(t));
     g_string_truncate(events, 0);
     g_assert_true(editor_save_current(app));
-    events_are("[files][latex saved code.c]");
+    events_are("[files]"); /* (not a .tex file: nothing compiled) */
     /* Cannot write: a notice */
     gchar* gone = g_build_filename(the.dir, "no", "where.c", NULL);
     g_free(tc->path);
