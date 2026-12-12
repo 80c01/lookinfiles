@@ -331,6 +331,7 @@ pub mod preview {
     pub mod image_prefetch;
     pub mod preview_doc_view;
     pub mod preview_full;
+    pub mod text_chunks;
     pub mod preview_symbols;
     pub mod preview_location;
     pub mod preview_source;
