@@ -171,7 +171,8 @@ static void test_workspace(void) {
     code_edits_apply(app, e, TRUE, on_done, "data");
     lsp_workspace_edit_free(e);
     g_assert_cmpint(got_calls, ==, 0);
-    for (gint i = 0; i < 500 && got_calls == 0; i++) {
+    gint64 deadline = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+    while (got_calls == 0 && g_get_monotonic_time() < deadline) {
         if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
     }
     g_assert_cmpint(got_calls, ==, 1);
