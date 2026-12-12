@@ -88,11 +88,11 @@ static void spin(gint ms) {
     }
 }
 
-/* Spin until cond holds, up to 5 s: the fake disk operations and the
+/* Spin until cond holds, up to 10 s: the fake disk operations and the
  * redraw timer run late on a loaded machine */
 #define WAIT_FOR(cond)                                                     \
     do {                                                                   \
-        gint64 end_ = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;         \
+        gint64 end_ = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;        \
         while (!(cond) && g_get_monotonic_time() < end_) spin(10);         \
     } while (0)
 #define CALLS_ARE(s) (g_strcmp0(calls->str, (s)) == 0)

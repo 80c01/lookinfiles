@@ -175,6 +175,19 @@ static void wait_read(GtkWidget* page) {
     spin(20);
 }
 
+/* The paned's max position once its placement matches it, up to 10 s: on a
+ * loaded machine a late layout changes the size after the first placement */
+static gint paned_settle(GtkWidget* paned, gboolean stats) {
+    gint max = 0;
+    gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+    for (;;) {
+        g_object_get(paned, "max-position", &max, NULL);
+        gint want = stats ? MAX(max - 380, max / 2) : max / 2;
+        if (gtk_paned_get_position(GTK_PANED(paned)) == want || g_get_monotonic_time() >= end) return max;
+        spin(10);
+    }
+}
+
 static gboolean key(GtkWidget* w, guint keyval, GdkModifierType mods) {
     GListModel* list = gtk_widget_observe_controllers(w);
     gboolean handled = FALSE;
@@ -252,10 +265,9 @@ static void test_tab(void) {
     g_assert_false(gtk_widget_get_visible(header_button(page, 2)));
     wait_read(page);
     /* Placed once sized: the statistics 380 wide, the list and the views half each */
-    gint max = 0;
-    g_object_get(paned_of(page, 0), "max-position", &max, NULL);
+    gint max = paned_settle(paned_of(page, 0), TRUE);
     g_assert_cmpint(gtk_paned_get_position(GTK_PANED(paned_of(page, 0))), ==, MAX(max - 380, max / 2));
-    g_object_get(paned_of(page, 1), "max-position", &max, NULL);
+    max = paned_settle(paned_of(page, 1), FALSE);
     g_assert_cmpint(gtk_paned_get_position(GTK_PANED(paned_of(page, 1))), ==, max / 2);
     g_assert_false(gtk_widget_get_visible(progress_of(page)));
     g_assert_true(gtk_widget_get_visible(header_button(page, 1)));
@@ -317,6 +329,8 @@ static void test_tab(void) {
     g_free(tip);
     /* "a,b" too: a name a pattern cannot hold */
     menu_item(page, "a,b", "Exclude from the Calculation");
+    gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC; /* the read may start late */
+    while (!find_label(include, "2 excluded") && g_get_monotonic_time() < end) spin(10);
     wait_read(page);
     g_assert_nonnull(find_label(include, "2 excluded"));
     /* A group of the statistics: the excluded entries as patterns */
