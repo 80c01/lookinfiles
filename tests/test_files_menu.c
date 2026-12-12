@@ -4,14 +4,16 @@
  * ("." and below the rows), in a git repository; the key of "open in the
  * side panel" by the editor's mode; Compare with the file chosen; Undo when
  * a move can be undone; not in another view. Its entries run (the C
- * callees replaced, -Wl,--wrap: the editor, the comparisons, the search,
- * the terminal, the browser, the launcher of the default application);
+ * callees replaced, -Wl,--wrap: the comparisons, the search,
+ * the terminal, the browser, the launcher of the default application; the
+ * files opened seen by the editor's open hook);
  * the mouse's back / forward buttons (the button pressed replaced too).
  * Needs a display: skipped without one. */
 #include "explorer/files_menu.h"
 #include "core/app_events.h"
 #include "core/vfs.h"
 #include "core/file_types.h"
+#include "editor/editor.h"
 #include "explorer/bookmarks.h"
 #include "explorer/explorer_row.h"
 #include "explorer/explorer_tree.h"
@@ -37,20 +39,17 @@ static void note(const gchar* what, const gchar* path) {
     g_string_append_printf(calls, "[%s %s]", what, rel != NULL ? rel : "-");
 }
 
-EditorTab* __wrap_editor_open_dedicated(AppData* a, const gchar* name, const gchar* full, GtkWidget* keep_focus);
-EditorTab* __wrap_editor_open_dedicated(AppData* a, const gchar* name, const gchar* full, GtkWidget* keep_focus) {
+/* The editor's open hook (a file without a tab): the file opened, as a
+ * page of its own (nothing else done) */
+static gboolean on_open(AppData* a, const gchar* name, const gchar* full, gboolean dedicated) {
     (void)a;
-    (void)keep_focus;
-    g_string_append_printf(calls, "[side %s]", name);
-    note("at", full);
-    return NULL;
-}
-
-void __wrap_editor_open_file(AppData* a, const gchar* name, const gchar* full);
-void __wrap_editor_open_file(AppData* a, const gchar* name, const gchar* full) {
-    (void)a;
-    (void)full;
-    g_string_append_printf(calls, "[editor %s]", name);
+    if (dedicated) {
+        g_string_append_printf(calls, "[side %s]", name);
+        note("at", full);
+    } else {
+        g_string_append_printf(calls, "[editor %s]", name);
+    }
+    return TRUE;
 }
 
 void __wrap_diff_tab_open_files(AppData* a, const gchar* left, const gchar* right);
@@ -205,6 +204,7 @@ static void show(const gchar* rel) {
 static void setup(void) {
     if (app == NULL) {
         calls = g_string_new(NULL);
+        editor_set_open_hook(on_open);
         app = g_new0(AppData, 1);
         app->expanded_paths = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
         app->num_workspaces = 1; /* the folders' history */

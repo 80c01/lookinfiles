@@ -1,8 +1,8 @@
 /* Unit tests of editor_notebooks (rust/lookin/src/editor/editor_notebooks.rs)
  * in a window made by hand: the explorer box, the preview box and the
  * editor panel in a GtkPaned, a terminal box; editor tabs (a box with a
- * text view and a tab label) and movable pages. editor_current_tab and the
- * switch-page handler (editor.c) are wrapped. The page data; the notebook
+ * text view and a tab label) and movable pages; the editor's current tab
+ * and switch-page handler are real. The page data; the notebook
  * tree; new notebooks (their setup, the hook, the tab drop); the target
  * notebook; splits on each side; the cleanup of an empty notebook (in a
  * box, in a paned in a box or a paned, the focus kept); the panel's
@@ -23,21 +23,6 @@
 #include <string.h>
 
 static GString* log_;
-static EditorTab* current;
-
-EditorTab* __wrap_editor_current_tab(AppData* app);
-EditorTab* __wrap_editor_current_tab(AppData* app) {
-    (void)app;
-    return current;
-}
-
-void __wrap_on_editor_switch_page_changed(GtkNotebook* nb, GtkWidget* page, guint num, gpointer data);
-void __wrap_on_editor_switch_page_changed(GtkNotebook* nb, GtkWidget* page, guint num, gpointer data) {
-    (void)nb;
-    (void)data;
-    g_string_append_printf(log_, "switch %s %u;", gtk_widget_get_name(page), num);
-}
-
 static void on_chrome(AppData* app) {
     (void)app;
     g_string_append(log_, "chrome;");
@@ -113,7 +98,6 @@ static World world_new(void) {
     app->window = GTK_WINDOW(w.win);
     editor_notebook_enable_tab_drop(app, app->notebook);
     editor_notebook_enable_tab_drop(app, w.term_nb); /* as the terminal panel's */
-    current = NULL;
     g_string_truncate(log_, 0);
     spin(50);
     return w;
@@ -257,12 +241,19 @@ static void test_notebooks(void) {
     g_object_ref_sink(nb2);
     g_assert_cmpint(hooked, ==, 1);
     g_object_unref(nb2);
-    /* The switch-page handler connected */
+    /* The switch-page handler connected (the real one: the tab shown is the
+     * last focused one) */
     page_new("x", nb);
-    page_new("y", nb);
+    EditorTab* ty = tab_new(app, "y", nb);
+    app->last_focused_editor = NULL;
     g_string_truncate(log_, 0);
     gtk_notebook_set_current_page(GTK_NOTEBOOK(nb), 1);
-    assert_log("switch y 1;");
+    g_assert_true(app->last_focused_editor == ty);
+    assert_log("");
+    gtk_notebook_remove_page(GTK_NOTEBOOK(nb), 1);
+    app->editors = g_list_remove(app->editors, ty);
+    app->last_focused_editor = NULL;
+    page_new("y", nb);
     /* The tree: boxes and paneds walked, in order */
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     GtkWidget* paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
@@ -669,10 +660,14 @@ static void test_dedicated(void) {
     EditorTab* t = tab_new(app, "t", app->notebook);
     EditorTab* u = tab_new(app, "u", app->notebook);
     editor_move_tab_dedicated(NULL, t);
-    editor_move_tab_dedicated(app, NULL); /* no current tab */
+    GList* editors = app->editors;
+    app->editors = NULL;
+    editor_move_tab_dedicated(app, NULL); /* no current tab (no tab at all) */
+    app->editors = editors;
     g_assert_cmpuint(n_notebooks(app), ==, 0);
-    /* To the panel: its notebook made, the preview back on its first page */
-    current = t;
+    /* To the panel: its notebook made, the preview back on its first page;
+     * the current tab (the real editor_current_tab(): the last focused) */
+    app->last_focused_editor = t;
     editor_move_tab_dedicated(app, NULL);
     g_assert_nonnull(app->editor_notebook);
     g_assert_true(gtk_widget_get_parent(app->editor_notebook) == app->editor_box);
@@ -709,11 +704,14 @@ static void test_directions(void) {
     EditorTab* u = tab_new(app, "u", app->notebook);
     spin(30);
     editor_move_tab_direction(NULL, t, EDITOR_MOVE_RIGHT);
+    GList* editors = app->editors;
+    app->editors = NULL;
     editor_move_tab_direction(app, NULL, EDITOR_MOVE_RIGHT); /* no current tab */
+    app->editors = editors;
     /* From the preview: toward it nothing, else the panel */
     editor_move_tab_direction(app, t, EDITOR_MOVE_LEFT);
     g_assert_true(t->nb == app->notebook);
-    current = t;
+    app->last_focused_editor = t;
     editor_move_tab_direction(app, NULL, EDITOR_MOVE_UP);
     GtkWidget* a = app->editor_notebook;
     g_assert_true(t->nb == a);

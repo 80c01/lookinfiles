@@ -1,5 +1,5 @@
 /* Unit tests of code_diag (rust/lookin/src/code/code_diag.rs), with
- * editor_find_tab() faked (wrapped): diagnostics stored for a file are
+ * the tabs found by editor_find_tab(): diagnostics stored for a file are
  * known, listed, counted, found at a position (Markdown, escaped) and on a
  * line (one plain line, the most severe), stepped through (wrapping);
  * underlines cover their range, a word for an empty range, the line of an
@@ -14,18 +14,6 @@
 #include <string.h>
 
 static GString* log_;
-
-EditorTab* __wrap_editor_find_tab(AppData* app, const gchar* path);
-EditorTab* __wrap_editor_find_tab(AppData* app, const gchar* path) {
-    gchar* want = g_canonicalize_filename(path, NULL);
-    EditorTab* found = NULL;
-    for (GList* l = app->editors; l != NULL && found == NULL; l = l->next) {
-        EditorTab* t = l->data;
-        if (g_strcmp0(t->path, want) == 0) found = t;
-    }
-    g_free(want);
-    return found;
-}
 
 static void on_status(AppData* app) {
     (void)app;

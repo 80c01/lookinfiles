@@ -6,7 +6,8 @@
  * ipynb_run.rs first), Undo hidden and kept in t->undo_button, each
  * button calling what it should (the tagbar shown and hidden), the menu's
  * items (Clear Outputs only when there are outputs, the notebook marked
- * changed; Edit as JSON saving first, nothing opened without a file).
+ * changed; Edit as JSON saving first, then the file opened as text in
+ * an editor tab, nothing opened without a file).
  * Needs a display: skipped without one. */
 #include "display_test.h"
 #include "ipynb_test_tab.h"
@@ -14,9 +15,11 @@
 
 #include <glib/gstdio.h>
 
-void __wrap_editor_open_text_file(AppData* app, const gchar* name, const gchar* full) {
-    (void)app;
-    ipynb_test_log("open(%s,%s)", name, full);
+/* The editor tab of path (opened by editor_open_text_file()) and how many
+ * tabs app has */
+static EditorTab* text_tab(AppData* app, const gchar* path, guint* n_tabs) {
+    *n_tabs = g_list_length(app->editors);
+    return editor_find_tab(app, path);
 }
 
 static void assert_calls(const gchar* expected) {
@@ -160,20 +163,35 @@ static void test_menu(void) {
     click(GTK_WIDGET(popover), "Open the File as Text in an Editor Tab");
     assert_calls("");
     t->closed = FALSE;
-    /* With a file: saved first, then opened */
+    /* With a file: saved first, then opened as text in an editor tab of the
+     * preview notebook (the real editor_open_text_file()); again: the same
+     * tab */
+    GtkWidget* preview_nb = g_object_ref_sink(gtk_notebook_new());
+    gtk_notebook_append_page(GTK_NOTEBOOK(preview_nb), gtk_label_new("preview"), NULL);
+    t->app->notebook = preview_nb;
     gchar* dir = g_dir_make_tmp("test_ipynb_bar-XXXXXX", NULL);
     t->path = g_build_filename(dir, "Saved.ipynb", NULL);
-    gchar* want = g_strdup_printf("open(Test.ipynb,%s)", t->path);
     click(GTK_WIDGET(popover), "Open the File as Text in an Editor Tab");
-    gchar* saved = g_strdup_printf("status(Saved,0) %s", want);
-    assert_calls(saved);
-    g_free(saved);
+    assert_calls("status(Saved,0)");
     g_assert_false(t->dirty);
     g_assert_cmpuint(t->save_source, ==, 0);
     g_assert_true(g_file_test(t->path, G_FILE_TEST_IS_REGULAR));
+    guint n_tabs = 0;
+    EditorTab* text = text_tab(t->app, t->path, &n_tabs);
+    g_assert_nonnull(text);
+    g_assert_cmpuint(n_tabs, ==, 1);
+    g_assert_cmpstr(text->name, ==, "Test.ipynb");
+    g_assert_cmpint(gtk_notebook_page_num(GTK_NOTEBOOK(preview_nb), text->container), ==, 1);
+    gtk_notebook_set_current_page(GTK_NOTEBOOK(preview_nb), 0);
     click(GTK_WIDGET(popover), "Open the File as Text in an Editor Tab");
-    assert_calls(want);
-    g_free(want);
+    assert_calls("");
+    g_assert_true(text_tab(t->app, t->path, &n_tabs) == text);
+    g_assert_cmpuint(n_tabs, ==, 1);
+    g_assert_cmpint(gtk_notebook_get_current_page(GTK_NOTEBOOK(preview_nb)), ==, 1);
+    editor_free_tabs(t->app, t->app->editors, TRUE);
+    t->app->editors = NULL;
+    t->app->notebook = NULL;
+    g_object_unref(preview_nb);
     g_unlink(t->path);
     g_rmdir(dir);
     g_free(dir);

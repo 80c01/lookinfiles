@@ -9,7 +9,7 @@
 //! The tables are GHashTables and the sorts g_ptr_array_sort(), as in the
 //! C: the order of the entries (equal ones too) stays the same.
 
-use crate::capi::editor::editor_find_tab;
+use crate::editor::editor::editor_find_tab;
 use crate::code::lsp_protocol::{lsp_diagnostic_free, LspDiagnostic};
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};

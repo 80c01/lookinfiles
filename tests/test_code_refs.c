@@ -1,8 +1,8 @@
 /* Unit tests of code_refs (rust/lookin/src/code/code_refs.rs and
  * code_refs_find.rs) on a small project on disk, with the language server
- * and the editor faked (code_intel_references, code_intel_server_label,
- * editor_open_at and editor_find_tab wrapped, the real editor notebooks,
- * Git tab and
+ * faked (code_intel_references, code_intel_server_label wrapped), the real
+ * editor (the files opened as tabs made by hand by its open hook, the tab
+ * focused and its cursor recorded), editor notebooks, Git tab and
  * remote_path_display_name: no machine, base names): the server's
  * references are listed
  * in a References tab after the Git tab (the file of the lookup first, a
@@ -32,7 +32,7 @@ static GtkWidget* git_page;
 static gboolean server_on;
 static CodeIntelLocationsFunc refs_func;
 static gpointer refs_data;
-static EditorTab* open_tab; /* what editor_open_at() gives */
+static AppData* the_app;
 
 /* text with root as <p> */
 static void log_rooted(const gchar* text) {
@@ -63,29 +63,45 @@ gchar* __wrap_code_intel_server_label(AppData* app, EditorTab* tab) {
     return server_on ? g_strdup("clangd") : NULL;
 }
 
-EditorTab* __wrap_editor_find_tab(AppData* app, const gchar* path);
-EditorTab* __wrap_editor_find_tab(AppData* app, const gchar* path) {
-    gchar* want = g_canonicalize_filename(path, NULL);
-    EditorTab* found = NULL;
-    for (GList* l = app->editors; l != NULL && found == NULL; l = l->next) {
-        EditorTab* t = l->data;
-        if (t->path != NULL && g_strcmp0(t->path, want) == 0) found = t;
-    }
-    g_free(want);
-    return found;
+/* The editor's open hook (the real editor_open_at() opening a file without
+ * a tab): a tab made by hand on it, its text read from the file */
+static gboolean on_open(AppData* app, const gchar* name, const gchar* full, gboolean dedicated) {
+    (void)dedicated;
+    EditorTab* t = g_new0(EditorTab, 1);
+    t->app = app;
+    t->name = g_strdup(name);
+    t->path = g_strdup(full);
+    gchar* text = NULL;
+    g_assert_true(g_file_get_contents(full, &text, NULL, NULL));
+    t->buffer = gtk_text_buffer_new(NULL);
+    gtk_text_buffer_set_text(t->buffer, text, -1);
+    g_free(text);
+    t->view = g_object_ref_sink(gtk_text_view_new_with_buffer(t->buffer));
+    app->editors = g_list_append(app->editors, t);
+    return TRUE;
 }
 
-EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index);
-EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index) {
-    (void)app;
+/* The place editor_open_at() went to: the tab it focused, its cursor */
+static void log_opened(void) {
+    EditorTab* t = the_app != NULL ? the_app->last_focused_editor : NULL;
+    if (t == NULL) return;
+    GtkTextIter it;
+    gtk_text_buffer_get_iter_at_mark(t->buffer, &it, gtk_text_buffer_get_insert(t->buffer));
     g_string_append(log_, "open ");
-    log_rooted(path);
-    g_string_append_printf(log_, " %d:%d;", line, index);
-    return open_tab;
+    log_rooted(t->path);
+    g_string_append_printf(log_, " %d:%d;", gtk_text_iter_get_line(&it), gtk_text_iter_get_line_index(&it));
+    the_app->last_focused_editor = NULL;
+}
+
+/* The log, the places opened first */
+static const gchar* logged(void) {
+    log_opened();
+    return log_->str;
 }
 
 static void on_message(EditorTab* tab, const gchar* message) {
     (void)tab;
+    log_opened();
     g_string_append(log_, "message ");
     log_rooted(message);
     g_string_append_c(log_, ';');
@@ -167,7 +183,7 @@ static World world_new(void) {
     gtk_text_buffer_place_cursor(w.tab->buffer, &it);
     w.tab->view = gtk_text_view_new_with_buffer(w.tab->buffer);
     w.app->editors = g_list_append(NULL, w.tab);
-    open_tab = w.tab;
+    the_app = w.app;
     w.app->notebook = gtk_notebook_new();
     gtk_notebook_append_page(GTK_NOTEBOOK(w.app->notebook), gtk_label_new("preview"), NULL);
     git_tab_init(w.app); /* the real Git tab, second */
@@ -189,6 +205,7 @@ static World world_new(void) {
 
 static void world_free(World* w) {
     gtk_window_destroy(GTK_WINDOW(w->win));
+    the_app = NULL;
     gchar* argv[] = {"rm", "-rf", root, NULL};
     g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL, NULL, NULL);
     g_free(root);
@@ -229,7 +246,7 @@ static void test_server(void) {
     World w = world_new();
     server_on = TRUE;
     g_assert_true(code_refs_find(w.app, w.tab, on_message));
-    g_assert_cmpstr(log_->str, ==, "message Searching the references of count...;references 1:21;"); /* the word's start */
+    g_assert_cmpstr(logged(), ==, "message Searching the references of count...;references 1:21;"); /* the word's start */
     g_assert_null(code_refs_page(w.app));
     /* Answered: b.c's then the tab's own; the lookup's file comes first */
     GPtrArray* locs = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_location_free);
@@ -256,14 +273,16 @@ static void test_server(void) {
     GtkWidget* list = find_type(page, GTK_TYPE_LIST_VIEW);
     g_string_truncate(log_, 0);
     g_signal_emit_by_name(list, "activate", 4);
+    log_opened();
     g_signal_emit_by_name(list, "activate", 0); /* a header: nothing */
+    log_opened();
     /* a header: its file's first occurrence; the cursor of the lookup remembered */
-    g_assert_cmpstr(log_->str, ==, "open <p>/b.c 0:11;open <p>/a.c 0:4;");
+    g_assert_cmpstr(logged(), ==, "open <p>/b.c 0:11;open <p>/a.c 0:4;");
     /* The back key (Notepad: Ctrl+Alt+-) returns to the lookup */
     g_string_truncate(log_, 0);
     g_assert_false(list_key(page, GDK_KEY_a, GDK_CONTROL_MASK | GDK_ALT_MASK));
     g_assert_true(list_key(page, GDK_KEY_minus, GDK_CONTROL_MASK | GDK_ALT_MASK));
-    g_assert_cmpstr(log_->str, ==, "open <p>/a.c 1:23;");
+    g_assert_cmpstr(logged(), ==, "open <p>/a.c 1:23;");
     /* The cursor of the lookup was remembered in the jump history: once
      * the cursor moved, Back returns there */
     GtkTextIter start;
@@ -271,7 +290,7 @@ static void test_server(void) {
     gtk_text_buffer_place_cursor(w.tab->buffer, &start);
     g_string_truncate(log_, 0);
     g_assert_true(code_nav_back(w.app, w.tab, on_message));
-    g_assert_cmpstr(log_->str, ==, "open <p>/a.c 1:23;message Back to a.c:2;");
+    g_assert_cmpstr(logged(), ==, "open <p>/a.c 1:23;message Back to a.c:2;");
     gtk_text_buffer_get_iter_at_line_index(w.tab->buffer, &start, 1, 23);
     gtk_text_buffer_place_cursor(w.tab->buffer, &start);
 
@@ -281,7 +300,7 @@ static void test_server(void) {
     g_string_truncate(log_, 0);
     refs_func(w.app, w.tab, locs, refs_data);
     g_ptr_array_unref(locs);
-    g_assert_cmpstr(log_->str, ==, "message 0 references to count (References tab);");
+    g_assert_cmpstr(logged(), ==, "message 0 references to count (References tab);");
     ASSERT_LABELS(page, "No references to count found (clangd)|");
     world_free(&w);
 }
@@ -299,7 +318,7 @@ static void test_index(void) {
                         "a.c  a.c · 2|    1  int count;|    2  int f(void) { return count + 1; }|"
                         "b.c  b.c · 2|    1  extern int count;|    3  int g(void) { return count; }|" /* not counter */
                         "c.h  c.h · 1|    1  int count(void);|");
-    g_assert_cmpstr(log_->str, ==,
+    g_assert_cmpstr(logged(), ==,
                     "message Searching the references of count...;references 1:21;"
                     "message 5 references to count (References tab);");
 
@@ -312,7 +331,7 @@ static void test_index(void) {
     g_free(w.tab->path);
     w.tab->path = g_build_filename(root, "notes.txt", NULL);
     g_assert_false(code_refs_find(w.app, w.tab, on_message));
-    g_assert_cmpstr(log_->str, ==, "message No identifier under the cursor;message No code navigation for this file type;");
+    g_assert_cmpstr(logged(), ==, "message No identifier under the cursor;message No code navigation for this file type;");
     world_free(&w);
 }
 
@@ -367,7 +386,7 @@ static void test_search(void) {
     /* The area opens its files its own way */
     g_string_truncate(log_, 0);
     g_signal_emit_by_name(find_type(page, GTK_TYPE_LIST_VIEW), "activate", 3);
-    g_assert_cmpstr(log_->str, ==, "area open <p>/c.h 0:4;");
+    g_assert_cmpstr(logged(), ==, "area open <p>/c.h 0:4;");
 
     /* Set aside with its workspace's results, then back */
     GtkWidget* aside = code_refs_detach_search(w.app);
@@ -426,6 +445,7 @@ static void test_pages(void) {
 
 int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
+    editor_set_open_hook(on_open);
     g_test_add_func("/code_refs/server", test_server);
     g_test_add_func("/code_refs/index", test_index);
     g_test_add_func("/code_refs/search", test_search);

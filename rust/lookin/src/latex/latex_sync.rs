@@ -2,7 +2,7 @@
 //!
 //! Written on the C API of GTK and GIO, as the C was.
 
-use crate::capi::editor::editor_open_at;
+use crate::editor::editor::editor_open_at;
 use crate::capi::pdf::{pdf_preview_page_at, pdf_preview_point_align, pdf_preview_show_point};
 use crate::capi::preview_state::{preview_state_path, preview_state_raw};
 use crate::core::app_types::{AppData, EditorTab};

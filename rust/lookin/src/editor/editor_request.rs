@@ -2,7 +2,7 @@
 //! depend on the editor, through the event bus (src/editor/editor_request.h,
 //! APP_EVENT_EDIT_PATH).
 
-use crate::capi::editor::editor_open_at;
+use crate::editor::editor::editor_open_at;
 use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::gettext::tr;

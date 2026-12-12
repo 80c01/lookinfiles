@@ -25,6 +25,9 @@
 #include "terminal/terminal.h"
 #include "display_test.h"
 #include <string.h>
+#ifdef HAVE_GSV
+#include <gtksourceview/gtksource.h>
+#endif
 
 static GString* calls;
 static gchar* root;
@@ -76,7 +79,12 @@ static EditorTab* tab_new(AppData* app, const gchar* path, GtkWidget* nb) {
     t->path = g_strdup(path);
     t->name = path != NULL ? g_path_get_basename(path) : g_strdup("*scratch*");
     t->container = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    t->view = gtk_text_view_new();
+#ifdef HAVE_GSV
+    t->buffer = GTK_TEXT_BUFFER(gtk_source_buffer_new(NULL)); /* a second view shares it */
+#else
+    t->buffer = gtk_text_buffer_new(NULL);
+#endif
+    t->view = gtk_text_view_new_with_buffer(t->buffer);
     gtk_box_append(GTK_BOX(t->container), t->view);
     t->tab_label = gtk_label_new(t->name);
     t->nb = nb;
@@ -109,26 +117,20 @@ guint __wrap_terminal_workspace_preview_tab_count(const VirtualLayout* ws) {
     return hidden_terms;
 }
 
-EditorTab* __wrap_editor_find_tab(AppData* app, const gchar* path);
-EditorTab* __wrap_editor_find_tab(AppData* app, const gchar* path) {
-    for (GList* l = app->editors; l != NULL; l = l->next) {
-        EditorTab* t = l->data;
-        if (g_strcmp0(t->path, path) == 0) return t;
-    }
-    return NULL;
-}
-
-/* A .bin file is not editable, a .ipynb file opens as a page of its own */
-void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* full);
-void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* full) {
+/* The editor's open hook (the real editor_open_file() of a file without a
+ * tab): a tab made by hand; a .bin file is not editable, a .ipynb file
+ * opens as a page of its own */
+static gboolean on_open(AppData* app, const gchar* name, const gchar* full, gboolean dedicated) {
+    g_assert_false(dedicated);
     log_path("open", full);
     g_string_append_printf(calls, "[name %s]", name);
-    if (g_str_has_suffix(full, ".bin")) return;
+    if (g_str_has_suffix(full, ".bin")) return TRUE;
     if (g_str_has_suffix(full, ".ipynb")) {
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), page_new("file", full), gtk_label_new("tab"));
-        return;
+        return TRUE;
     }
     app->editors = g_list_append(app->editors, tab_new(app, full, app->notebook));
+    return TRUE;
 }
 
 /* The tabs whose view editor_view_watch_scroll() watches (editor_view.rs:
@@ -152,16 +154,6 @@ static void assert_watched(const gchar* expected) {
     gchar* got = watched();
     g_assert_cmpstr(got, ==, expected);
     g_free(got);
-}
-
-/* A .txt file gets no second view */
-EditorTab* __wrap_editor_add_view(AppData* app, EditorTab* tab, GtkNotebook* nb);
-EditorTab* __wrap_editor_add_view(AppData* app, EditorTab* tab, GtkNotebook* nb) {
-    log_path("add_view", tab->path);
-    if (g_str_has_suffix(tab->path, ".txt")) return NULL;
-    EditorTab* t = tab_new(app, tab->path, GTK_WIDGET(nb));
-    app->editors = g_list_append(app->editors, t);
-    return t;
 }
 
 gboolean __wrap_browser_available(void);
@@ -629,24 +621,30 @@ static void test_restore_panel(void) {
     g_assert_true(gtk_orientable_get_orientation(GTK_ORIENTABLE(v)) == GTK_ORIENTATION_VERTICAL);
     frac = g_object_get_data(G_OBJECT(v), "term-paned-frac");
     g_assert_cmpfloat(*frac, ==, 0.7);
-    /* a.c last focused; c.txt has no second view (nor one in the
-     * preview); the Jupyter page opened in the preview and moved to the
-     * panel, opened again for the preview's own entry; a split's notebook
-     * without a current page shows its first; the real Canvas page goes
-     * into the panel's notebook, the target of editor_add_page_like_file() */
+    /* a.c last focused; c.txt and a.c get second views (the real
+     * editor_add_view(): the same buffer, their page made current); the
+     * Jupyter page opened in the preview and moved to the panel, opened
+     * again for the preview's own entry; the real Canvas page goes into the
+     * panel's notebook, the target of editor_add_page_like_file() */
     assert_pages(app, app->editor_notebook, "[tab:$D/a.c!,tab:$D/c.txt*,canvas:$D/g.canvas]");
-    assert_pages(app, gtk_paned_get_start_child(GTK_PANED(v)), "[tab:$D/b.md,file:$D/e.ipynb,file:$D/f.mp4*]");
-    assert_pages(app, gtk_paned_get_end_child(GTK_PANED(v)), "[web:https://example.org/ok*,tab:$D/a.c]");
+    assert_pages(app, gtk_paned_get_start_child(GTK_PANED(v)), "[tab:$D/b.md,tab:$D/c.txt,file:$D/e.ipynb,file:$D/f.mp4*]");
+    assert_pages(app, gtk_paned_get_end_child(GTK_PANED(v)), "[web:https://example.org/ok,tab:$D/a.c*]");
     assert_pages(app, app->notebook, "[preview*,file:$D/e.ipynb]");
     g_assert_true(app->last_focused_editor == g_list_first(app->editors)->data);
+    for (GList* l = app->editors; l != NULL; l = l->next) {
+        EditorTab* t = l->data;
+        EditorTab* first = editor_find_tab(app, t->path);
+        g_assert_nonnull(first);
+        g_assert_true(t->buffer == first->buffer);
+    }
     g_assert_cmpstr(calls->str, ==,
                     "[hook $D/a.c][open $D/a.c][name a.c]"
                     "[hook $D/c.txt][open $D/c.txt][name c.txt]"
                     "[hook $D/b.md][open $D/b.md][name b.md]"
-                    "[hook $D/c.txt][add_view $D/c.txt]"
+                    "[hook $D/c.txt]"
                     "[hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]"
                     "[hook $D/f.mp4]"
-                    "[browser https://example.org/ok][hook $D/a.c][add_view $D/a.c]"
+                    "[browser https://example.org/ok][hook $D/a.c]"
                     "[hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]"
                     "[hook $D/c.txt]");
     /* The views moved to the panel; not the second views */
@@ -722,6 +720,7 @@ int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
     calls = g_string_new(NULL);
+    editor_set_open_hook(on_open);
     gchar* tmp = g_dir_make_tmp("editor_session-XXXXXX", NULL);
     root = g_build_filename(tmp, "files", NULL);
     g_mkdir_with_parents(root, 0700);

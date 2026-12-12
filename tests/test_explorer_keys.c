@@ -8,7 +8,8 @@
  * audio and video players, raw, zoom), help, fullscreen, the key after
  * the game mode's unlock, the other views' keys; the search bar opened,
  * its text and n / N (the real search.h). The C callees are replaced
- * (-Wl,--wrap). Needs a display: skipped without one. */
+ * (-Wl,--wrap); the files opened are seen by the editor's open hook.
+ * Needs a display: skipped without one. */
 #include "explorer/explorer_keys.h"
 #include "media/audio.h"
 #include "media/video.h"
@@ -25,6 +26,7 @@
 #include "notes/notes.h"
 #include "search/search.h"
 #include "widgets/dialog.h"
+#include "editor/editor.h"
 #include "display_test.h"
 
 #include <glib/gstdio.h>
@@ -56,18 +58,23 @@ void __wrap_toggle_help_panel(AppData* a) {
     gtk_widget_set_visible(a->help_window, !gtk_widget_get_visible(a->help_window));
 }
 
-EditorTab* __wrap_editor_open_dedicated(AppData* a, const gchar* name, const gchar* full, GtkWidget* keep_focus);
-EditorTab* __wrap_editor_open_dedicated(AppData* a, const gchar* name, const gchar* full, GtkWidget* keep_focus) {
-    (void)full;
-    g_string_append_printf(calls, "[side %s %s]", name, keep_focus == NULL ? "focus" : keep_focus == a->tree_view ? "tree" : "?");
-    return NULL;
-}
-
-void __wrap_editor_open_file(AppData* a, const gchar* name, const gchar* full);
-void __wrap_editor_open_file(AppData* a, const gchar* name, const gchar* full) {
+/* The editor's open hook (a file without a tab): the file opened, as a
+ * page of its own. In the side panel, the focus first given to a decoy:
+ * key() then tells whether the editor gave it back to the tree (C-o keeps
+ * the focus) or left it ("focus": the editor takes it) */
+static GtkWidget* decoy;
+static gboolean side_open;
+static gboolean on_open(AppData* a, const gchar* name, const gchar* full, gboolean dedicated) {
     (void)a;
     (void)full;
-    g_string_append_printf(calls, "[editor %s]", name);
+    if (dedicated) {
+        g_string_append_printf(calls, "[side %s", name);
+        gtk_widget_grab_focus(decoy);
+        side_open = TRUE;
+    } else {
+        g_string_append_printf(calls, "[editor %s]", name);
+    }
+    return TRUE;
 }
 
 void __wrap_terminal_open(AppData* a, gboolean new_row, const gchar* cwd);
@@ -254,6 +261,9 @@ static void setup(void) {
         GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
         gtk_box_append(GTK_BOX(box), left);
         gtk_box_append(GTK_BOX(box), app->viewer_box);
+        decoy = gtk_entry_new();
+        gtk_box_append(GTK_BOX(box), decoy);
+        editor_set_open_hook(on_open);
         win = gtk_window_new();
         gtk_window_set_default_size(GTK_WINDOW(win), 700, 600);
         gtk_window_set_child(GTK_WINDOW(win), app_dialog_window_overlay_new(box));
@@ -343,6 +353,12 @@ static void media_end(void) {
 static gboolean key(guint keyval, GdkModifierType state) {
     gboolean taken = on_tree_key_press(NULL, keyval, 0, state, app);
     spin(40);
+    if (side_open) {
+        GtkWidget* focus = gtk_root_get_focus(GTK_ROOT(win));
+        gboolean tree = focus != NULL && (focus == app->tree_view || gtk_widget_is_ancestor(focus, app->tree_view));
+        g_string_append(calls, tree ? " tree]" : " focus]");
+        side_open = FALSE;
+    }
     return taken;
 }
 

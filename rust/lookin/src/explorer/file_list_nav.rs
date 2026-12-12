@@ -7,7 +7,7 @@
 
 use crate::explorer::bookmarks::bookmarks_refresh;
 use crate::explorer::bookmarks_menu::bookmarks_activate_selected;
-use crate::capi::editor::editor_open_file;
+use crate::editor::editor::editor_open_file;
 use crate::media::video::video_preview_stop;
 use crate::media::video_tab::video_tab_open;
 use crate::media::audio::audio_preview_stop;

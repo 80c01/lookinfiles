@@ -1,7 +1,7 @@
 //! Emacs editor mode (src/editor/editor_modes_private.h), a visual clone:
 //! modeline, minibuffer, prefix keys and commands.
 
-use crate::capi::editor::{editor_close_other_views, editor_close_tab, editor_save_current_force, editor_set_tab_mode, editor_split_tab, editor_toggle_line_numbers};
+use crate::editor::editor::{editor_close_other_views, editor_close_tab, editor_save_current_force, editor_set_tab_mode, editor_split_tab, editor_toggle_line_numbers};
 use crate::editor::editor_modes::editor_mode_message;
 use crate::editor::editor_modes::{editor_bar_clip, editor_bar_label_shrinkable, editor_mode_align_text,
                                 editor_mode_change_case, editor_mode_format_paragraph, editor_mode_goto_line,

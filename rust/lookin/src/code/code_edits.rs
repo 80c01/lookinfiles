@@ -4,7 +4,7 @@
 //! step), a file not open is rewritten on a worker thread (vfs: remote
 //! files too).
 
-use crate::capi::editor::editor_find_tab;
+use crate::editor::editor::editor_find_tab;
 use crate::code::lsp_edit::lsp_edit_apply;
 use crate::code::lsp_protocol::lsp_column_to_byte;
 use crate::code::lsp_protocol::{lsp_file_edits_free, lsp_text_edit_free, LspFileEdits, LspTextEdit,

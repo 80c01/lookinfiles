@@ -2,7 +2,7 @@
 //! (src/editor/editor_remote.h): read over SFTP on a worker thread, the tab
 //! opened once the text is there.
 
-use crate::capi::editor::{editor_open_contents, editor_open_text_file};
+use crate::editor::editor::{editor_open_contents, editor_open_text_file};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::{vfs_is_remote, vfs_read};
 use crate::editor::editor_defs::EDIT_MAX_BYTES;

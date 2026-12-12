@@ -6,66 +6,58 @@
  * quit, split, only, edit, tabnext), the command line entry (Tab
  * completion, history, Ctrl+R, Ctrl+U, Escape, BackSpace, losing the
  * focus), the Ctrl+W window commands, the engine shared by the views of a
- * split file, the scrolls (Ctrl+E / Ctrl+Y, zt / zb, H / L). The C it
- * calls (editor.c) is wrapped; editor_modes (Rust) is real: save as writes
- * the file, :tabnext steps the tab's notebook. Needs a display (GTK):
+ * split file, the scrolls (Ctrl+E / Ctrl+Y, zt / zb, H / L). The editor
+ * and editor_modes (Rust) are real: saves and save as write the file (the
+ * files-changed event seen), a close asks for a modified file (answered
+ * Cancel), splits make a second view (closed), :only closes the other
+ * views, :set number toggles the view's numbers, :e opens through the
+ * open hook, :tabnext steps the tab's notebook. Needs a display (GTK):
  * skipped without one. */
 #include "core/app_events.h"
 #include "editor/editor.h"
 #include "editor/editor_modes.h"
 #include "editor/editor_modes_private.h"
 #include "editor/editor_watch.h"
+#include "widgets/dialog.h"
 #include "vim/vim_engine.h"
 #include "widgets/color_column.h"
 #include "widgets/diff_gutter.h"
 #include "display_test.h"
 #include <glib/gstdio.h>
+#ifdef HAVE_GSV
+#include <gtksourceview/gtksource.h>
+#endif
 #include <math.h>
 #include <string.h>
 
 static GString* events;
-static gboolean save_clears = TRUE; /* the fake save writes the file */
-static gint other_views;            /* views editor_close_other_views closes */
 
 static const gchar* tab_id(EditorTab* tab);
 
-gboolean __wrap_editor_save_current_force(AppData* app);
-gboolean __wrap_editor_save_current_force(AppData* app) {
-    g_string_append_printf(events, "[save %s]", tab_id(app->last_focused_editor));
-    if (save_clears) gtk_text_buffer_set_modified(app->last_focused_editor->buffer, FALSE);
+/* The language servers of the views a split makes: none */
+void __wrap_code_intel_attach(AppData* app, EditorTab* tab);
+void __wrap_code_intel_attach(AppData* app, EditorTab* tab) {
+    (void)app;
+    (void)tab;
+}
+void __wrap_code_intel_detach(AppData* app, EditorTab* tab);
+void __wrap_code_intel_detach(AppData* app, EditorTab* tab) {
+    (void)app;
+    (void)tab;
+}
+
+/* The editor's open hook (the real editor_open_file() of a file without a
+ * tab): the file opened */
+static gboolean on_open(AppData* app, const gchar* name, const gchar* full, gboolean dedicated) {
+    (void)app;
+    (void)dedicated;
+    g_string_append_printf(events, "[open %s %s]", name, full);
     return TRUE;
 }
 
-void __wrap_editor_close_tab(AppData* app, EditorTab* tab);
-void __wrap_editor_close_tab(AppData* app, EditorTab* tab) {
-    (void)app;
-    g_string_append_printf(events, "[close %s]", tab_id(tab));
-}
-
-void __wrap_editor_split_tab(AppData* app, EditorTab* tab, EditorMoveDirection dir);
-void __wrap_editor_split_tab(AppData* app, EditorTab* tab, EditorMoveDirection dir) {
-    (void)app;
-    g_string_append_printf(events, "[split %s %s]", tab_id(tab),
-                           dir == EDITOR_MOVE_RIGHT ? "right" : dir == EDITOR_MOVE_DOWN ? "down" : "?");
-}
-
-gint __wrap_editor_close_other_views(AppData* app, EditorTab* tab);
-gint __wrap_editor_close_other_views(AppData* app, EditorTab* tab) {
-    (void)app;
-    g_string_append_printf(events, "[only %s]", tab_id(tab));
-    return other_views;
-}
-
-void __wrap_editor_toggle_line_numbers(AppData* app, EditorTab* tab);
-void __wrap_editor_toggle_line_numbers(AppData* app, EditorTab* tab) {
-    (void)app;
-    g_string_append_printf(events, "[numbers %s]", tab_id(tab));
-}
-
-void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* full);
-void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* full) {
-    (void)app;
-    g_string_append_printf(events, "[open %s %s]", name, full);
+/* A save by the real editor_save_current_force(): the files changed */
+static void on_files_changed(AppData* app) {
+    g_string_append_printf(events, "[save %s]", tab_id(app->last_focused_editor));
 }
 
 static void on_next_panel(AppData* app) {
@@ -87,6 +79,7 @@ typedef struct {
     GtkWidget* holder[3];
     GtkWidget* box;
     GtkWidget* win;
+    GtkWidget* ed_nb; /* the editor panel's notebook of t0, when asked */
     const gchar* path;
     gint n;
 } World;
@@ -111,6 +104,12 @@ static void add_view(World* w, gboolean window) {
     st->tab = t;
     st->app = w->app;
     t->view = gtk_text_view_new_with_buffer(w->buffer);
+    /* the view's own cursor, as editor_view_build() keeps it (a split's
+     * view closed gives it back) */
+    GtkTextIter start;
+    gtk_text_buffer_get_start_iter(w->buffer, &start);
+    t->view_insert = gtk_text_buffer_create_mark(w->buffer, NULL, &start, FALSE);
+    t->view_bound = gtk_text_buffer_create_mark(w->buffer, NULL, &start, FALSE);
     t->scroll = gtk_scrolled_window_new();
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(t->scroll), t->view);
     gtk_widget_set_size_request(t->scroll, 300, 80);
@@ -135,9 +134,14 @@ static World* world_new(const gchar* path, const gchar* text) {
     app_events_subscribe(w->app, APP_EVENT_FOCUS_PREV_PANEL, on_prev_panel);
     w->win = gtk_window_new();
     w->app->window = GTK_WINDOW(w->win);
+    app_events_subscribe(w->app, APP_EVENT_FILES_CHANGED, on_files_changed);
     w->box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_window_set_child(GTK_WINDOW(w->win), w->box);
+    gtk_window_set_child(GTK_WINDOW(w->win), app_dialog_window_overlay_new(w->box));
+#ifdef HAVE_GSV
+    w->buffer = GTK_TEXT_BUFFER(gtk_source_buffer_new(NULL)); /* a split's view shares it */
+#else
     w->buffer = gtk_text_buffer_new(NULL);
+#endif
     gtk_text_buffer_set_text(w->buffer, text, -1);
     GtkTextIter s;
     gtk_text_buffer_get_start_iter(w->buffer, &s);
@@ -146,15 +150,40 @@ static World* world_new(const gchar* path, const gchar* text) {
     w->path = path;
     add_view(w, TRUE);
     gtk_window_present(GTK_WINDOW(w->win));
-    save_clears = TRUE;
-    other_views = 0;
     g_string_truncate(events, 0);
     return w;
 }
 
+/* t0's page in a notebook of the editor panel (the real editor_split_tab()
+ * splits it) */
+static void in_panel(World* w) {
+    gtk_window_set_default_size(GTK_WINDOW(w->win), 1000, 700);
+    w->app->editor_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_box_prepend(GTK_BOX(w->box), w->app->editor_box);
+    w->ed_nb = gtk_notebook_new();
+    gtk_box_append(GTK_BOX(w->app->editor_box), w->ed_nb);
+    g_object_ref(w->holder[0]);
+    gtk_box_remove(GTK_BOX(w->box), w->holder[0]);
+    gtk_notebook_append_page(GTK_NOTEBOOK(w->ed_nb), w->holder[0], NULL);
+    g_object_unref(w->holder[0]);
+    w->tab[0].container = w->holder[0];
+    w->tab[0].nb = w->ed_nb;
+}
+
+/* The views the real editor makes (a split's), not the test's */
+static EditorTab* made_view(World* w) {
+    for (GList* l = w->app->editors; l != NULL; l = l->next) {
+        EditorTab* t = l->data;
+        if (t != &w->tab[0] && t != &w->tab[1] && t != &w->tab[2]) return t;
+    }
+    return NULL;
+}
+
 static void world_free(World* w) {
+    for (EditorTab* t = made_view(w); t != NULL; t = made_view(w)) editor_close_tab(w->app, t);
     editor_watch_free(w->app); /* (save as watches the file) */
     for (gint i = 0; i < w->n; i++) vim_free(&w->tab[i]);
+    the_world = NULL; /* (no dialog to answer any more) */
     gtk_window_destroy(GTK_WINDOW(w->win));
     while (g_main_context_iteration(NULL, FALSE)) {}
     for (gint i = 0; i < w->n; i++) {
@@ -197,8 +226,67 @@ static void keys(World* w, const gchar* s) {
     for (const gchar* p = s; *p != '\0'; p++) key(w, gdk_unicode_to_keyval((guchar)*p), 0);
 }
 
+/* The main loop run; a split made meanwhile (the real editor_split_tab():
+ * a second view of the file in a notebook of its own, right of or below
+ * t0's) logged and closed */
 static void idle(void) {
     while (g_main_context_iteration(NULL, FALSE)) {}
+    World* w = the_world;
+    EditorTab* twin = w != NULL ? made_view(w) : NULL;
+    if (twin == NULL) return;
+    g_assert_true(twin->buffer == w->buffer);
+    GtkWidget* paned = gtk_widget_get_parent(twin->nb);
+    g_assert_true(GTK_IS_PANED(paned));
+    g_assert_true(gtk_paned_get_end_child(GTK_PANED(paned)) == twin->nb);
+    gboolean right = gtk_orientable_get_orientation(GTK_ORIENTABLE(paned)) == GTK_ORIENTATION_HORIZONTAL;
+    g_string_append_printf(events, "[split t0 %s]", right ? "right" : "down");
+    editor_close_tab(w->app, twin);
+    g_assert_null(made_view(w));
+    while (g_main_context_iteration(NULL, FALSE)) {}
+}
+
+/* The question the real editor_close_tab() asks for a modified file
+ * without another view: logged as [close <name>], answered Cancel (the
+ * tab kept) */
+static GtkWidget* find_label_ending(GtkWidget* w, const gchar* end) {
+    if (GTK_IS_LABEL(w) && g_str_has_suffix(gtk_label_get_text(GTK_LABEL(w)), end)) return w;
+    for (GtkWidget* c = gtk_widget_get_first_child(w); c != NULL; c = gtk_widget_get_next_sibling(c)) {
+        GtkWidget* f = find_label_ending(c, end);
+        if (f != NULL) return f;
+    }
+    return NULL;
+}
+
+static gboolean answer_close(gpointer data) {
+    (void)data;
+    World* w = the_world;
+    if (w == NULL || !app_dialog_is_open(GTK_WINDOW(w->win))) return G_SOURCE_CONTINUE;
+    static const gchar* const END = " has unsaved changes. Close anyway?";
+    GtkWidget* l = find_label_ending(w->win, END);
+    g_assert_nonnull(l);
+    const gchar* text = gtk_label_get_text(GTK_LABEL(l));
+    g_string_append_printf(events, "[close %.*s]", (gint)(strlen(text) - strlen(END)), text);
+    app_dialog_dismiss_top(GTK_WINDOW(w->win));
+    return G_SOURCE_CONTINUE;
+}
+
+/* idle() with t0's close asking (its buffer modified, not a buffer tab,
+ * the other views out of the list meanwhile), their states put back */
+static void idle_asking(World* w) {
+    EditorTab* t = &w->tab[0];
+    gboolean modified = gtk_text_buffer_get_modified(w->buffer), is_buffer = t->is_buffer;
+    GList* editors = w->app->editors;
+    gboolean listed = g_list_find(editors, t) != NULL;
+    w->app->editors = listed ? g_list_append(NULL, t) : NULL;
+    gtk_text_buffer_set_modified(w->buffer, TRUE);
+    t->is_buffer = FALSE;
+    gint64 end = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
+    while (g_get_monotonic_time() < end && strstr(events->str, "[close ") == NULL) g_main_context_iteration(NULL, FALSE);
+    while (g_main_context_iteration(NULL, FALSE)) {}
+    g_list_free(w->app->editors);
+    w->app->editors = editors;
+    t->is_buffer = is_buffer;
+    gtk_text_buffer_set_modified(w->buffer, modified);
 }
 
 #define events_are(expected)                         \
@@ -576,23 +664,26 @@ static void test_set(void) {
     EditorTab* t = &w->tab[0];
     GtkTextView* v = GTK_TEXT_VIEW(t->view);
     vim_activate(t);
-    /* number: the line numbers are off in the view */
+    /* number: the line numbers are off in the view; toggled by the real
+     * editor_toggle_line_numbers() */
+    diff_gutter_attach(t->view, TRUE);
+    g_assert_false(diff_gutter_get_line_numbers(t->view));
     ex(w, "set nu");
-    events_are("[numbers t0]");
-    ex(w, "set number");
-    events_are("[numbers t0]");
+    g_assert_true(diff_gutter_get_line_numbers(t->view));
+    ex(w, "set number"); /* on: kept */
+    g_assert_true(diff_gutter_get_line_numbers(t->view));
     ex(w, "set nonu");
-    events_are("");
+    g_assert_false(diff_gutter_get_line_numbers(t->view));
     ex(w, "set nonumber");
-    events_are("");
+    g_assert_false(diff_gutter_get_line_numbers(t->view));
     ex(w, "set nu!");
-    events_are("[numbers t0]");
+    g_assert_true(diff_gutter_get_line_numbers(t->view));
     ex(w, "set number!");
-    events_are("[numbers t0]");
+    g_assert_false(diff_gutter_get_line_numbers(t->view));
     ex(w, "set invnumber");
-    events_are("[numbers t0]");
+    g_assert_true(diff_gutter_get_line_numbers(t->view));
     ex(w, "set invnu");
-    events_are("[numbers t0]");
+    g_assert_false(diff_gutter_get_line_numbers(t->view));
     ex(w, "set nu?");
     echo_is(w, "  nonumber", FALSE);
     ex(w, "set number?");
@@ -646,17 +737,17 @@ static void test_set(void) {
     ex(w, "set nosuchoption");
     echo_is(w, "E518: Unknown option: nosuchoption", TRUE);
     /* line numbers shown */
-    diff_gutter_attach(t->view, TRUE);
     diff_gutter_set_line_numbers(t->view, 0);
     g_assert_true(diff_gutter_get_line_numbers(t->view));
     ex(w, "set nu");
-    events_are("");
+    g_assert_true(diff_gutter_get_line_numbers(t->view));
     ex(w, "set nonu");
-    events_are("[numbers t0]");
+    g_assert_false(diff_gutter_get_line_numbers(t->view));
     ex(w, "set nu!");
-    events_are("[numbers t0]");
+    g_assert_true(diff_gutter_get_line_numbers(t->view));
     ex(w, "set nu?");
     echo_is(w, "  number", FALSE);
+    events_are("");
     world_free(w);
 }
 
@@ -673,16 +764,17 @@ static void test_files(void) {
     gchar* cmd = g_strdup_printf("w %s/new.txt", dir);
     ex(w, cmd);
     g_free(cmd);
-    events_are("");
+    events_are("[save ?]"); /* (written by save as: the files changed) */
     saved_as(w, dir, "new.txt", "one\ntwo\n");
     ex(w, "saveas");
     echo_is(w, "E471: Argument required", TRUE);
     ex(w, "saveas b.txt"); /* by the file's folder */
-    events_are("");
+    events_are("[save ?]");
     saved_as(w, dir, "b.txt", "one\ntwo\n");
-    /* with a path */
+    /* with a path (the real save writes it) */
+    gchar* a_path = g_build_filename(dir, "a.txt", NULL);
     g_free(t->path);
-    t->path = g_strdup("/nonexistent/dir/a.txt");
+    t->path = g_strdup(a_path);
     editor_watch_retarget(t); /* (save as watched the file written) */
     g_free(t->name);
     t->name = g_strdup("a.txt");
@@ -691,18 +783,27 @@ static void test_files(void) {
     ex(w, "w");
     events_are("[save t0]");
     g_assert_true(w->app->last_focused_editor == t);
-    echo_is(w, "\"a.txt\" 2L, 7B written", FALSE);
+    echo_is(w, "\"a.txt\" 2L, 8B written", FALSE);
+    gchar* written = NULL;
+    g_assert_true(g_file_get_contents(a_path, &written, NULL, NULL));
+    g_assert_cmpstr(written, ==, "one\ntwo\n");
+    g_free(written);
     t->final_break = "\r\n";
     ex(w, "w!");
     echo_is(w, "\"a.txt\" 2L, 9B written", FALSE);
     events_are("[save t0]");
     t->final_break = NULL;
-    save_clears = FALSE;
+    /* in a folder that does not exist: not written, the buffer still modified */
+    g_free(t->path);
+    t->path = g_strdup("/nonexistent/dir/a.txt");
+    editor_watch_retarget(t);
     gtk_text_buffer_set_modified(w->buffer, TRUE);
     ex(w, "write");
     echo_is(w, "E212: Cannot open file for writing: /nonexistent/dir/a.txt", TRUE);
-    events_are("[save t0]");
-    save_clears = TRUE;
+    events_are("");
+    g_free(t->path);
+    t->path = g_strdup(a_path);
+    editor_watch_retarget(t);
     ex(w, "wall");
     events_are("[save t0]");
     /* update: only when modified */
@@ -711,18 +812,20 @@ static void test_files(void) {
     gtk_text_buffer_set_modified(w->buffer, TRUE);
     ex(w, "update");
     events_are("[save t0]");
-    /* an empty file */
+    /* an empty file (no final line break: the write set one) */
     replace_text(w, "");
+    t->final_break = NULL;
     ex(w, "w");
     echo_is(w, "\"a.txt\" 0L, 0B written", FALSE);
     events_are("[save t0]");
     replace_text(w, "x");
     gtk_text_buffer_set_modified(w->buffer, FALSE);
-    /* quit: closed from the main loop */
+    /* quit: closed from the main loop (the real editor_close_tab(): it asks
+     * for the buffer made modified meanwhile, answered Cancel) */
     ex(w, "q");
     events_are("");
-    idle();
-    events_are("[close t0]");
+    idle_asking(w);
+    events_are("[close a.txt]");
     gtk_text_buffer_set_modified(w->buffer, TRUE);
     ex(w, "q");
     echo_is(w, "E37: No write since last change (add ! to override)", TRUE);
@@ -733,14 +836,14 @@ static void test_files(void) {
     /* a buffer tab (no file) closes */
     t->is_buffer = TRUE;
     ex(w, "qall");
-    idle();
-    events_are("[close t0]");
+    idle_asking(w);
+    events_are("[close a.txt]");
     t->is_buffer = FALSE;
     g_assert_true(gtk_text_buffer_get_modified(w->buffer));
     ex(w, "q!");
     g_assert_false(gtk_text_buffer_get_modified(w->buffer));
-    idle();
-    events_are("[close t0]");
+    idle_asking(w);
+    events_are("[close a.txt]");
     /* closed in the meantime: nothing */
     ex(w, "q");
     w->app->editors = g_list_remove(w->app->editors, t);
@@ -749,41 +852,46 @@ static void test_files(void) {
     w->app->editors = g_list_append(w->app->editors, t);
     /* wq / x */
     ex(w, "x");
-    idle();
-    events_are("[close t0]");
+    idle_asking(w);
+    events_are("[close a.txt]");
     ex(w, "wq");
-    idle();
-    events_are("[save t0][close t0]");
+    idle_asking(w);
+    events_are("[save t0][close a.txt]");
     gtk_text_buffer_set_modified(w->buffer, TRUE);
     ex(w, "xit");
-    idle();
-    events_are("[save t0][close t0]");
+    idle_asking(w);
+    events_are("[save t0][close a.txt]");
     gtk_text_buffer_set_modified(w->buffer, TRUE);
     ex(w, "xall");
-    idle();
-    events_are("[save t0][close t0]");
+    idle_asking(w);
+    events_are("[save t0][close a.txt]");
     ex(w, "wqall");
-    idle();
-    events_are("[save t0][close t0]");
-    save_clears = FALSE;
+    idle_asking(w);
+    events_are("[save t0][close a.txt]");
+    /* not written: not closed */
+    g_free(t->path);
+    t->path = g_strdup("/nonexistent/dir/a.txt");
+    editor_watch_retarget(t);
     gtk_text_buffer_set_modified(w->buffer, TRUE);
     ex(w, "wq");
-    idle();
-    events_are("[save t0]");
+    idle_asking(w);
+    events_are("");
     echo_is(w, "E212: Cannot open file for writing: /nonexistent/dir/a.txt", TRUE);
-    save_clears = TRUE;
     cmd = g_strdup_printf("wq %s/c.txt", dir);
     ex(w, cmd);
     g_free(cmd);
-    idle();
-    events_are("[close t0]");
+    idle_asking(w);
+    events_are("[save t0][close c.txt]"); /* (save as: the files changed) */
     saved_as(w, dir, "c.txt", "x\n");
+    g_unlink(a_path);
+    g_free(a_path);
     g_rmdir(dir);
     g_free(dir);
     g_free(t->path);
     t->path = g_strdup("/nonexistent/dir/a.txt");
     editor_watch_retarget(t);
-    /* split */
+    /* split (the real editor_split_tab(): t0's notebook in the editor panel) */
+    in_panel(w);
     ex(w, "split");
     events_are("");
     idle();
@@ -800,16 +908,22 @@ static void test_files(void) {
     idle();
     events_are("");
     w->app->editors = g_list_append(w->app->editors, t);
-    /* only */
+    /* only (the real editor_close_other_views()): none; two views made by
+     * the editor, closed */
     vim_echo(t, "");
     ex(w, "only");
-    events_are("[only t0]");
+    events_are("");
     echo_is(w, "Already only one window", FALSE);
-    other_views = 2;
+    editor_add_view(w->app, t, GTK_NOTEBOOK(w->ed_nb));
+    editor_add_view(w->app, t, GTK_NOTEBOOK(w->ed_nb));
+    g_assert_cmpuint(g_list_length(w->app->editors), ==, 3);
+    gtk_widget_grab_focus(t->view); /* (the engine back in t0's view) */
+    w->app->last_focused_editor = t;
     vim_echo(t, "");
     ex(w, "only");
-    events_are("[only t0]");
+    events_are("");
     echo_is(w, "", FALSE);
+    g_assert_null(made_view(w));
     /* edit */
     gtk_text_buffer_set_modified(w->buffer, TRUE);
     ex(w, "e");
@@ -1043,6 +1157,7 @@ static void test_window_keys(void) {
     World* w = world_new("/nonexistent/a.txt", "abc");
     EditorTab* t = &w->tab[0];
     EditorModeState* st = &w->st[0];
+    in_panel(w); /* (splits) */
     vim_activate(t);
     /* Ctrl+W: only in Normal mode with nothing pending */
     keys(w, "d");
@@ -1079,13 +1194,13 @@ static void test_window_keys(void) {
     events_are("[split t0 right]");
     key(w, GDK_KEY_w, GDK_CONTROL_MASK);
     key(w, GDK_KEY_o, 0);
-    events_are("[only t0]");
+    events_are("");
     echo_is(w, "Already only one window", FALSE);
     /* q: like :q */
     key(w, GDK_KEY_w, GDK_CONTROL_MASK);
     key(w, GDK_KEY_q, 0);
-    idle();
-    events_are("[close t0]");
+    idle_asking(w);
+    events_are("[close a.txt]");
     gtk_text_buffer_set_modified(w->buffer, TRUE);
     key(w, GDK_KEY_w, GDK_CONTROL_MASK);
     key(w, GDK_KEY_q, GDK_CONTROL_MASK);
@@ -1108,8 +1223,8 @@ static void test_window_keys(void) {
     key(w, GDK_KEY_w, GDK_CONTROL_MASK);
     key(w, GDK_KEY_c, 0);
     events_are("");
-    idle();
-    events_are("[close t0]"); /* asks itself, modified or not */
+    idle_asking(w);
+    events_are("[close a.txt]"); /* asks itself, modified or not */
     /* an unknown key ends it */
     key(w, GDK_KEY_w, GDK_CONTROL_MASK);
     vim_echo(t, "^W");
@@ -1156,12 +1271,12 @@ static void test_shared(void) {
     gtk_text_buffer_set_modified(w->buffer, TRUE);
     ex(w, "q");
     g_assert_true(gtk_text_buffer_get_modified(w->buffer));
-    idle();
-    events_are("[close t0]");
+    idle_asking(w); /* (the other view out of the list: it asks) */
+    events_are("[close a.txt]");
     ex(w, "q!");
     g_assert_true(gtk_text_buffer_get_modified(w->buffer)); /* the other view keeps the changes */
-    idle();
-    events_are("[close t0]");
+    idle_asking(w);
+    events_are("[close a.txt]");
     /* activating a view again keeps the shared engine */
     vim_activate(t0);
     g_assert_true(w->st[0].vim == e);
@@ -1389,12 +1504,14 @@ static void test_disk_changed(void) {
     ex(w, "w!");
     events_are("[save t0]");
     echo_is(w, "\"a.txt\" 2L, 8B written", FALSE);
+    /* (written: the disk matches; changed again) */
+    g_file_set_contents(path, "changed again\n", -1, NULL);
     ex(w, "wq");
     idle();
     events_are("");
     ex(w, "wq!");
-    idle();
-    events_are("[save t0][close t0]");
+    idle_asking(w);
+    events_are("[save t0][close a.txt]");
     editor_watch_free(w->app);
     world_free(w);
     g_unlink(path);
@@ -1489,6 +1606,8 @@ int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
     events = g_string_new(NULL);
+    editor_set_open_hook(on_open);
+    g_timeout_add(5, answer_close, NULL);
     g_test_add_func("/editor_vim/build", test_build);
     g_test_add_func("/editor_vim/modes", test_modes);
     g_test_add_func("/editor_vim/echo", test_echo);

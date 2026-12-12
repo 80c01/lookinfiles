@@ -386,6 +386,8 @@ pub mod debug {
 }
 
 pub mod editor {
+    #[allow(clippy::module_inception)]
+    pub mod editor;
     pub mod editor_block_cursor;
     pub mod editor_emacs;
     pub mod editor_defs;

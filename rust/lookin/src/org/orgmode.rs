@@ -5,7 +5,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::editor::editor_open_file;
+use crate::editor::editor::editor_open_file;
 use crate::capi::preview_state::{preview_state_name, preview_state_path, preview_state_raw};
 use crate::core::app_events::app_emit;
 use crate::core::app_types::AppData;

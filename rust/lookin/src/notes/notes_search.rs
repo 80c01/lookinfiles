@@ -6,7 +6,7 @@
 //! in an editor tab at the line.
 
 use crate::canvas::canvas_view::canvas_view_open;
-use crate::capi::editor::editor_open_at;
+use crate::editor::editor::editor_open_at;
 use crate::core::app_types::AppData;
 use crate::glib::{self, Gboolean};
 use crate::notes::notes_store::{notes_store_find_path, NoteItem, NotebookItem, NotesManager};

@@ -1,8 +1,9 @@
 /* Unit tests of code_nav (rust/lookin/src/code/code_nav.rs), on a small
  * project in a temporary folder searched by the real built-in index, with
  * the language server faked (code_intel_definition and
- * code_intel_server_label wrapped) and editor_open_at / editor_find_tab
- * wrapped (the places opened recorded): which tabs are code; go to the
+ * code_intel_server_label wrapped) and the real editor_open_at() (the files
+ * opened as tabs made by hand by the editor's open hook, the tab focused
+ * and its cursor recorded): which tabs are code; go to the
  * definition or declaration found by the index (the kind and the place
  * relative to the project said, "1 of n" when several), the word itself
  * left out, the first use in the scope, nothing found, no identifier;
@@ -27,7 +28,7 @@ static GString* log_;
 static gboolean server_on;
 static CodeIntelLocationsFunc server_func;
 static gpointer server_data;
-static gboolean open_fails; /* editor_open_at() gives NULL */
+static gboolean open_fails; /* the open hook makes no tab: editor_open_at() gives NULL */
 static AppData* app;
 static EditorTab* tab;
 
@@ -64,24 +65,59 @@ gchar* __wrap_code_intel_server_label(AppData* a, EditorTab* t) {
     return g_strdup("clangd");
 }
 
-EditorTab* __wrap_editor_open_at(AppData* a, const gchar* path, gint line, gint index);
-EditorTab* __wrap_editor_open_at(AppData* a, const gchar* path, gint line, gint index) {
-    (void)a;
-    g_string_append(log_, "open ");
-    log_rooted(path);
-    g_string_append_printf(log_, ":%d:%d;", line, index);
-    return open_fails ? NULL : tab;
+/* A tab made by hand on path (its text read from the file, a view) */
+static EditorTab* tab_on(const gchar* path, const gchar* text) {
+    EditorTab* t = g_new0(EditorTab, 1);
+    t->app = app;
+    t->name = g_path_get_basename(path);
+    t->path = g_strdup(path);
+    t->buffer = gtk_text_buffer_new(NULL);
+    gtk_text_buffer_set_text(t->buffer, text, -1);
+    t->view = g_object_ref_sink(gtk_text_view_new_with_buffer(t->buffer));
+    app->editors = g_list_append(app->editors, t);
+    return t;
 }
 
-EditorTab* __wrap_editor_find_tab(AppData* a, const gchar* path);
-EditorTab* __wrap_editor_find_tab(AppData* a, const gchar* path) {
+/* The editor's open hook (the real editor_open_at() opening a file without
+ * a tab): a tab made by hand on it, none when open_fails ("refused") */
+static gboolean on_open(AppData* a, const gchar* name, const gchar* full, gboolean dedicated) {
     (void)a;
-    (void)path;
-    return tab;
+    (void)name;
+    (void)dedicated;
+    if (open_fails) {
+        g_string_append(log_, "refused ");
+        log_rooted(full);
+        g_string_append_c(log_, ';');
+        return TRUE;
+    }
+    gchar* text = NULL;
+    g_assert_true(g_file_get_contents(full, &text, NULL, NULL));
+    tab_on(full, text);
+    g_free(text);
+    return TRUE;
+}
+
+/* The place editor_open_at() went to: the tab it focused, its cursor */
+static void log_opened(void) {
+    EditorTab* t = app->last_focused_editor;
+    if (t == NULL) return;
+    GtkTextIter it;
+    gtk_text_buffer_get_iter_at_mark(t->buffer, &it, gtk_text_buffer_get_insert(t->buffer));
+    g_string_append(log_, "open ");
+    log_rooted(t->path);
+    g_string_append_printf(log_, ":%d:%d;", gtk_text_iter_get_line(&it), gtk_text_iter_get_line_index(&it));
+    app->last_focused_editor = NULL;
+}
+
+/* The log, the places opened first */
+static const gchar* logged(void) {
+    log_opened();
+    return log_->str;
 }
 
 static void on_message(EditorTab* t, const gchar* message) {
-    g_assert_true(t == tab);
+    g_assert_nonnull(g_list_find(app->editors, t));
+    log_opened();
     g_string_append(log_, "message ");
     log_rooted(message);
     g_string_append_c(log_, ';');
@@ -134,15 +170,12 @@ static void spin_until_logged(const gchar* what) {
 /* The tab on rel, its text, the cursor at line:index */
 static void world_new(const gchar* rel, const gchar* text, gint line, gint index) {
     app = g_new0(AppData, 1);
-    tab = g_new0(EditorTab, 1);
-    tab->name = g_path_get_basename(rel);
-    tab->path = g_build_filename(project, rel, NULL);
-    tab->buffer = gtk_text_buffer_new(NULL);
-    gtk_text_buffer_set_text(tab->buffer, text, -1);
+    gchar* path = g_build_filename(project, rel, NULL);
+    tab = tab_on(path, text);
+    g_free(path);
     GtkTextIter it;
     gtk_text_buffer_get_iter_at_line_index(tab->buffer, &it, line, index);
     gtk_text_buffer_place_cursor(tab->buffer, &it);
-    app->editors = g_list_append(NULL, tab);
     log_ = g_string_new(NULL);
     server_on = FALSE;
     open_fails = FALSE;
@@ -155,11 +188,17 @@ static void cursor_at(gint line, gint index) {
 }
 
 static void world_free(void) {
+    while (g_main_context_iteration(NULL, FALSE)) {
+    }
+    for (GList* l = app->editors; l != NULL; l = l->next) {
+        EditorTab* t = l->data;
+        g_object_unref(t->view);
+        g_object_unref(t->buffer);
+        g_free(t->path);
+        g_free(t->name);
+        g_free(t);
+    }
     g_list_free(app->editors);
-    g_object_unref(tab->buffer);
-    g_free(tab->path);
-    g_free(tab->name);
-    g_free(tab);
     /* app leaks: the navigation state has no free function */
     g_string_free(log_, TRUE);
 }
@@ -189,7 +228,7 @@ static void test_is_code(void) {
     g_assert_false(code_nav_is_code(NULL));
     /* Not code: said */
     g_assert_false(code_nav_goto_definition(app, tab, FALSE, on_message));
-    g_assert_cmpstr(log_->str, ==, "message No code navigation for this file type;");
+    g_assert_cmpstr(logged(), ==, "message No code navigation for this file type;");
     world_free();
 }
 
@@ -199,13 +238,13 @@ static void test_index(void) {
     g_assert_true(code_nav_goto_definition(app, tab, FALSE, on_message));
     spin_until_logged("message");
     /* the declaration counted as well */
-    g_assert_cmpstr(log_->str, ==,
+    g_assert_cmpstr(logged(), ==,
                     "open <p>/src/list.c:3:4;message Definition of list_count (function): src/list.c:4, 1 of 2;");
     /* The declaration */
     g_string_truncate(log_, 0);
     g_assert_true(code_nav_goto_definition(app, tab, TRUE, on_message));
     spin_until_logged("message");
-    g_assert_cmpstr(log_->str, ==,
+    g_assert_cmpstr(logged(), ==,
                     "open <p>/src/list.h:1:4;message Declaration of list_count (function): src/list.h:2, 1 of 2;");
     /* Several: the first, counted */
     g_string_truncate(log_, 0);
@@ -217,33 +256,43 @@ static void test_index(void) {
     cursor_at(3, 6); /* "local" */
     g_assert_true(code_nav_goto_definition(app, tab, FALSE, on_message));
     spin_until_logged("message");
-    g_assert_cmpstr(log_->str, ==, "open <p>/src/main.c:2:8;message No definition of local found: first use in this scope;");
+    g_assert_cmpstr(logged(), ==, "open <p>/src/main.c:2:8;message No definition of local found: first use in this scope;");
     /* Nothing */
     g_string_truncate(log_, 0);
     cursor_at(4, 12); /* "missing" */
     g_assert_true(code_nav_goto_definition(app, tab, FALSE, on_message));
     spin_until_logged("message");
-    g_assert_cmpstr(log_->str, ==, "message No definition found for missing;");
+    g_assert_cmpstr(logged(), ==, "message No definition found for missing;");
     /* The definition is the word itself */
     g_string_truncate(log_, 0);
     cursor_at(1, 5); /* "main" */
     g_assert_true(code_nav_goto_definition(app, tab, FALSE, on_message));
     spin_until_logged("message");
-    g_assert_cmpstr(log_->str, ==, "message main is defined here (no other definition found);");
+    g_assert_cmpstr(logged(), ==, "message main is defined here (no other definition found);");
     /* No identifier; no name typed */
     g_string_truncate(log_, 0);
     cursor_at(3, 10); /* "+=" */
     g_assert_false(code_nav_goto_definition(app, tab, FALSE, on_message));
     g_assert_false(code_nav_goto_symbol(app, tab, "  ", FALSE, on_message));
-    g_assert_cmpstr(log_->str, ==,
+    g_assert_cmpstr(logged(), ==,
                     "message No identifier under the cursor;message Argument required: the name to look up;");
-    /* It cannot be opened */
+    /* It cannot be opened (its tab closed first) */
     g_string_truncate(log_, 0);
+    gchar* list_path = g_build_filename(project, "src/list.c", NULL);
+    EditorTab* list_tab = editor_find_tab(app, list_path);
+    g_assert_nonnull(list_tab);
+    app->editors = g_list_remove(app->editors, list_tab);
+    g_object_unref(list_tab->view);
+    g_object_unref(list_tab->buffer);
+    g_free(list_tab->path);
+    g_free(list_tab->name);
+    g_free(list_tab);
+    g_free(list_path);
     open_fails = TRUE;
     g_assert_true(code_nav_goto_symbol(app, tab, "list_count", FALSE, on_message));
     spin_until_logged("message");
-    g_assert_cmpstr(log_->str, ==, "open <p>/src/list.c:3:4;message Definition of list_count is in src/list.c:4, "
-                                   "which cannot be opened in an editor tab;");
+    g_assert_cmpstr(logged(), ==, "refused <p>/src/list.c;message Definition of list_count is in src/list.c:4, "
+                                  "which cannot be opened in an editor tab;");
     world_free();
 }
 
@@ -260,7 +309,7 @@ static void test_server(void) {
     world_new("src/main.c", MAIN_C, 2, 20); /* in "list_count" */
     server_on = TRUE;
     g_assert_true(code_nav_goto_definition(app, tab, TRUE, on_message));
-    g_assert_cmpstr(log_->str, ==, "server 2:16 1;");
+    g_assert_cmpstr(logged(), ==, "server 2:16 1;");
     /* The word itself is left out; the others counted */
     GPtrArray* locs = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_location_free);
     g_ptr_array_add(locs, location("src/../src/main.c", 2, 26));
@@ -268,7 +317,7 @@ static void test_server(void) {
     g_ptr_array_add(locs, location("src/list.c", 3, 4));
     g_string_truncate(log_, 0);
     server_func(app, tab, locs, server_data);
-    g_assert_cmpstr(log_->str, ==, "open <p>/src/list.h:1:4;message Declaration of list_count: src/list.h:2, 1 of 2 (clangd);");
+    g_assert_cmpstr(logged(), ==, "open <p>/src/list.h:1:4;message Declaration of list_count: src/list.h:2, 1 of 2 (clangd);");
     g_ptr_array_unref(locs);
     /* Only the word itself: the index looks */
     g_string_truncate(log_, 0);
@@ -278,7 +327,7 @@ static void test_server(void) {
     server_func(app, tab, locs, server_data);
     g_ptr_array_unref(locs);
     spin_until_logged("message");
-    g_assert_cmpstr(log_->str, ==, "server 2:16 0;open <p>/src/list.c:3:4;message Definition of list_count (function): "
+    g_assert_cmpstr(logged(), ==, "server 2:16 0;open <p>/src/list.c:3:4;message Definition of list_count (function): "
                                    "src/list.c:4, 1 of 2;");
     /* A stale answer is dropped */
     g_string_truncate(log_, 0);
@@ -289,17 +338,17 @@ static void test_server(void) {
     locs = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_location_free);
     g_ptr_array_add(locs, location("src/list.c", 3, 4));
     stale(app, tab, locs, stale_data);
-    g_assert_cmpstr(log_->str, ==, "server 2:16 0;server 2:16 0;");
+    g_assert_cmpstr(logged(), ==, "server 2:16 0;server 2:16 0;");
     /* Outside the project; cannot be opened */
     open_fails = TRUE;
     LspLocation* far = g_new0(LspLocation, 1);
-    far->path = g_strdup("/usr/include/stdio.h");
+    far->path = g_strdup("/nonexistent/stdio.h");
     far->line = 9;
     g_ptr_array_insert(locs, 0, far);
     server_func(app, tab, locs, server_data);
     g_ptr_array_unref(locs);
-    g_assert_cmpstr(log_->str, ==, "server 2:16 0;server 2:16 0;open /usr/include/stdio.h:9:0;message Definition of "
-                                   "list_count is in /usr/include/stdio.h:10, which cannot be opened in an editor tab;");
+    g_assert_cmpstr(logged(), ==, "server 2:16 0;server 2:16 0;message Definition of "
+                                  "list_count is in /nonexistent/stdio.h:10, which cannot be opened in an editor tab;");
     world_free();
 }
 
@@ -308,19 +357,19 @@ static void test_find(void) {
     world_new("src/main.c", MAIN_C, 0, 0);
     g_assert_true(code_nav_find(app, tab, "list_count", on_found, GINT_TO_POINTER(1)));
     spin_until_logged("found");
-    g_assert_cmpstr(log_->str, ==, "found 1 <p>/src/list.c:3 list_count decl 0 doc Counts the nodes. root <p>;");
+    g_assert_cmpstr(logged(), ==, "found 1 <p>/src/list.c:3 list_count decl 0 doc Counts the nodes. root <p>;");
     /* A newer lookup replaces the first */
     g_string_truncate(log_, 0);
     g_assert_true(code_nav_find(app, tab, "list_count", on_found, GINT_TO_POINTER(2)));
     g_assert_true(code_nav_find(app, tab, "nothing_here", on_found, GINT_TO_POINTER(3)));
     spin_until_logged("found");
-    g_assert_cmpstr(log_->str, ==, "found 3 nothing doc - root <p>;");
+    g_assert_cmpstr(logged(), ==, "found 3 nothing doc - root <p>;");
     /* An edited buffer is searched as edited */
     g_string_truncate(log_, 0);
     gtk_text_buffer_set_text(tab->buffer, "int list_count(void) { return 0; }\n", -1);
     g_assert_true(code_nav_find(app, tab, "list_count", on_found, GINT_TO_POINTER(4)));
     spin_until_logged("found");
-    g_assert_cmpstr(log_->str, ==, "found 4 <p>/src/main.c:0 list_count decl 0 doc - root <p>;");
+    g_assert_cmpstr(logged(), ==, "found 4 <p>/src/main.c:0 list_count decl 0 doc - root <p>;");
     /* Not code; no function */
     g_free(tab->path);
     tab->path = g_build_filename(project, "notes.txt", NULL);
@@ -334,36 +383,42 @@ static void test_history(void) {
     world_new("src/main.c", MAIN_C, 1, 4);
     g_assert_false(code_nav_back(app, tab, on_message));
     g_assert_false(code_nav_forward(app, tab, on_message));
-    g_assert_cmpstr(log_->str, ==, "message No previous location;message No next location;");
+    g_assert_cmpstr(logged(), ==, "message No previous location;message No next location;");
     /* Two jumps, from main.c:1:4 then gone.c:5:0 */
     g_string_truncate(log_, 0);
     gchar* list = g_build_filename(project, "src/list.c", NULL);
-    g_assert_true(code_nav_jump(app, tab, list, 3, 4) == tab);
+    EditorTab* list_tab = code_nav_jump(app, tab, list, 3, 4);
+    g_assert_nonnull(list_tab);
+    g_assert_cmpstr(list_tab->path, ==, list);
     code_nav_remember(app, "/nonexistent/gone.c", 5, 0);
     cursor_at(4, 2);
     g_assert_null(code_nav_jump(NULL, tab, list, 3, 4));
     g_assert_null(code_nav_jump(app, tab, NULL, 3, 4));
-    g_assert_cmpstr(log_->str, ==, "open <p>/src/list.c:3:4;");
-    /* Back: gone.c cannot be opened, forgotten; then main.c */
+    g_assert_cmpstr(logged(), ==, "open <p>/src/list.c:3:4;");
+    /* Back: gone.c cannot be opened, forgotten; then main.c; then nothing */
     g_string_truncate(log_, 0);
     open_fails = TRUE;
+    g_assert_true(code_nav_back(app, tab, on_message));
+    g_assert_cmpstr(logged(), ==, "open <p>/src/main.c:1:4;message Back to main.c:2;");
     g_assert_false(code_nav_back(app, tab, on_message));
-    g_assert_cmpstr(log_->str, ==, "open /nonexistent/gone.c:5:0;open <p>/src/main.c:1:4;message No previous location;");
+    g_assert_cmpstr(logged(), ==, "open <p>/src/main.c:1:4;message Back to main.c:2;message No previous location;");
+    cursor_at(4, 2);
     open_fails = FALSE;
     g_string_truncate(log_, 0);
     code_nav_remember(app, "/nonexistent/gone.c", 5, 0);
     code_nav_remember(app, list, 7, 1);
     g_assert_true(code_nav_back(app, tab, on_message));
-    g_assert_cmpstr(log_->str, ==, "open <p>/src/list.c:7:1;message Back to list.c:8;");
+    g_assert_cmpstr(logged(), ==, "open <p>/src/list.c:7:1;message Back to list.c:8;");
     g_string_truncate(log_, 0);
     g_assert_true(code_nav_forward(app, tab, on_message));
-    g_assert_cmpstr(log_->str, ==, "open <p>/src/main.c:4:2;message Forward to main.c:5;");
+    g_assert_cmpstr(logged(), ==, "open <p>/src/main.c:4:2;message Forward to main.c:5;");
     g_free(list);
     world_free();
 }
 
 int main(int argc, char** argv) {
     gtk_test_init(&argc, &argv, NULL);
+    editor_set_open_hook(on_open);
     project = g_dir_make_tmp("code-nav-XXXXXX", NULL);
     write_file(".git/HEAD", "ref: refs/heads/main\n");
     write_file("src/list.h", LIST_H);

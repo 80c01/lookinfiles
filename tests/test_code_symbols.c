@@ -1,6 +1,6 @@
 /* Unit tests of code_symbols (rust/lookin/src/code/code_symbols.rs), with
  * the built-in scanner (code_intel_document_symbols wrapped: no language
- * server) and editor_open_at wrapped (the jumps recorded): the picker of a
+ * server) and the real editor_open_at (the cursor put in the tab): the picker of a
  * C file lists its symbols with kind and line, the one at or before the
  * cursor selected, the note counting them; the filter keeps the names
  * holding the text (any case), the kind drop-down counts and filters;
@@ -15,7 +15,6 @@
 
 #include <string.h>
 
-static GString* jumps;
 static GString* messages;
 
 gboolean __wrap_code_intel_document_symbols(AppData* app, EditorTab* tab, CodeIntelSymbolsFunc func, gpointer data);
@@ -29,12 +28,22 @@ gboolean __wrap_code_intel_document_symbols(AppData* app, EditorTab* tab, CodeIn
 
 /* The real code_nav_jump() opens the destination with editor_open_at():
  * recorded with the name of the (only) tab, which stays the current one */
-EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index);
-EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index) {
-    EditorTab* tab = app->editors->data;
-    g_string_append_printf(jumps, "%s %s:%d:%d;", tab->name, path, line, index);
-    return tab;
+/* Where editor_open_at put the cursor ("line:index") when it took the tab
+ * (the last focused one), else ""; the tab not focused any more */
+static gchar* jumped(AppData* app, EditorTab* tab) {
+    if (app->last_focused_editor != tab) return g_strdup("");
+    app->last_focused_editor = NULL;
+    GtkTextIter it;
+    gtk_text_buffer_get_iter_at_mark(tab->buffer, &it, gtk_text_buffer_get_insert(tab->buffer));
+    return g_strdup_printf("%d:%d", gtk_text_iter_get_line(&it), gtk_text_iter_get_line_index(&it));
 }
+
+#define ASSERT_JUMP(w, expected)                                                                                       \
+    do {                                                                                                               \
+        gchar* j_ = jumped((w)->app, (w)->tab);                                                                        \
+        g_assert_cmpstr(j_, ==, expected);                                                                             \
+        g_free(j_);                                                                                                    \
+    } while (0)
 
 static void on_message(EditorTab* tab, const gchar* message) {
     g_string_append_printf(messages, "%s: %s;", tab->name, message);
@@ -81,7 +90,6 @@ static World world_new(const gchar* path, const gchar* text, gint cursor_line) {
     gtk_window_set_child(GTK_WINDOW(w.win), app_dialog_window_overlay_new(gtk_label_new("editor")));
     w.app->window = GTK_WINDOW(w.win);
     gtk_window_present(GTK_WINDOW(w.win));
-    g_string_truncate(jumps, 0);
     g_string_truncate(messages, 0);
     return w;
 }
@@ -222,11 +230,12 @@ static void test_c_file(void) {
     g_signal_emit_by_name(entry, "activate");
     spin(20);
     g_assert_null(dialog_of(&w));
-    g_assert_true(g_str_has_prefix(jumps->str, "list.c /nowhere/proj/list.c:"));
+    gchar* at = jumped(w.app, w.tab);
+    g_assert_cmpstr(at, !=, "");
+    g_free(at);
     g_assert_cmpstr(messages->str, ==, "");
 
     /* Escape closes without a jump; the kind is remembered */
-    g_string_truncate(jumps, 0);
     code_symbols_show(w.app, w.tab, on_message);
     d = wait_dialog(&w);
     g_assert_nonnull(d);
@@ -234,7 +243,7 @@ static void test_c_file(void) {
     g_assert_true(key(entry, GDK_KEY_Escape, 0));
     spin(20);
     g_assert_null(dialog_of(&w));
-    g_assert_cmpstr(jumps->str, ==, "");
+    ASSERT_JUMP(&w, "");
     world_free(&w);
 }
 
@@ -255,16 +264,15 @@ static void test_markdown(void) {
     g_signal_emit_by_name(find_type(d, GTK_TYPE_LIST_VIEW), "activate", 1);
     spin(20);
     g_assert_null(dialog_of(&w));
-    g_assert_cmpstr(jumps->str, ==, "notes.md /nowhere/notes.md:4:3;");
+    ASSERT_JUMP(&w, "4:3");
     /* The jump was remembered: once the cursor moved (the destination),
      * Back returns to the cursor it started from */
     GtkTextIter it;
     gtk_text_buffer_get_iter_at_line(w.tab->buffer, &it, 4);
     gtk_text_buffer_place_cursor(w.tab->buffer, &it);
-    g_string_truncate(jumps, 0);
     g_string_truncate(messages, 0);
     g_assert_true(code_nav_back(w.app, w.tab, on_message));
-    g_assert_cmpstr(jumps->str, ==, "notes.md /nowhere/notes.md:0:0;");
+    ASSERT_JUMP(&w, "0:0");
     g_assert_cmpstr(messages->str, ==, "notes.md: Back to notes.md:1;");
     world_free(&w);
 }
@@ -291,7 +299,6 @@ static void test_not_code(void) {
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
-    jumps = g_string_new(NULL);
     messages = g_string_new(NULL);
     g_test_add_func("/code_symbols/c_file", test_c_file);
     g_test_add_func("/code_symbols/markdown", test_markdown);

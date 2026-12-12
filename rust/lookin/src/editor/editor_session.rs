@@ -8,7 +8,7 @@
 
 use crate::capi::browser::{browser_available, browser_open_in, browser_page_uri};
 use crate::canvas::canvas_view::{canvas_view_open, canvas_view_page_dir};
-use crate::capi::editor::{editor_add_view, editor_find_tab, editor_open_file};
+use crate::editor::editor::{editor_add_view, editor_find_tab, editor_open_file};
 use crate::editor::editor_notebooks::{editor_get_all_notebooks, editor_move_page_to, editor_move_tab_to, editor_notebook_new, editor_notebook_split, editor_page_file, editor_remove_empty_notebooks};
 use crate::editor::editor_view::editor_view_watch_scroll;
 #[cfg(have_vte)]

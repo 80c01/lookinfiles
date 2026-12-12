@@ -359,42 +359,6 @@ pub mod help {
     }
 }
 
-/// src/editor/editor.h, src/editor/editor_modes.h (C)
-pub mod editor {
-    use crate::core::app_types::{AppData, EditorMode, EditorTab};
-    use crate::glib::Gboolean;
-    use gtk4::ffi::GtkWidget;
-    use std::ffi::{c_char, c_int, c_void};
-
-    pub type EditorPageCloseFunc = unsafe extern "C" fn(child: *mut GtkWidget, data: *mut c_void);
-
-    extern "C" {
-        pub fn editor_open_buffer(app: *mut AppData, name: *const c_char, mode: EditorMode) -> *mut EditorTab;
-        pub fn editor_open_dedicated(app: *mut AppData, name: *const c_char, full: *const c_char,
-                                     keep_focus: *mut GtkWidget) -> *mut EditorTab;
-        pub fn editor_set_tab_mode(app: *mut AppData, tab: *mut EditorTab, mode: EditorMode);
-        pub fn editor_open_file(app: *mut AppData, name: *const c_char, full: *const c_char);
-        pub fn editor_current_tab(app: *mut AppData) -> *mut crate::core::app_types::EditorTab;
-        pub fn editor_find_tab(app: *mut AppData, path: *const c_char) -> *mut EditorTab;
-        pub fn editor_open_at(app: *mut AppData, path: *const c_char, line: c_int, index: c_int) -> *mut EditorTab;
-        pub fn editor_apply_language(buffer: *mut gtk4::ffi::GtkTextBuffer, name: *const c_char);
-        pub fn editor_save_current(app: *mut AppData) -> Gboolean;
-        pub fn editor_save_current_force(app: *mut AppData) -> Gboolean;
-        pub fn editor_close_other_views(app: *mut AppData, tab: *mut EditorTab) -> c_int;
-        pub fn editor_close_tab(app: *mut AppData, tab: *mut EditorTab);
-        pub fn editor_split_tab(app: *mut AppData, tab: *mut EditorTab, dir: crate::editor::editor_defs::EditorMoveDirection);
-        pub fn editor_toggle_line_numbers(app: *mut AppData, tab: *mut EditorTab);
-        pub fn editor_tab_updates_preview(tab: *const EditorTab) -> Gboolean;
-        pub fn editor_preview_paused(app: *mut AppData, path: *const c_char) -> Gboolean;
-        pub fn editor_set_preview_paused(app: *mut AppData, tab: *mut EditorTab, paused: Gboolean);
-        pub fn editor_open_text_file(app: *mut AppData, name: *const c_char, full: *const c_char);
-        pub fn editor_open_contents(app: *mut AppData, name: *const c_char, full: *const c_char, contents: *mut c_char,
-                                    len: usize);
-        pub fn editor_center_cursor(tab: *mut EditorTab);
-        pub fn editor_add_view(app: *mut AppData, tab: *mut EditorTab, nb: *mut gtk4::ffi::GtkNotebook) -> *mut EditorTab;
-    }
-}
-
 /// src/search/deep_search_list.h (C)
 pub mod deep_search_list {
     use gtk4::ffi::GtkWidget;
@@ -423,11 +387,9 @@ pub mod terminal {
     }
 }
 
-/// What task_run calls in C: src/editor/editor.h, src/editor/editor_modes.h,
-/// src/editor/editor_watch.h, src/latex/latex_build.h
+/// What task_run calls in C: src/latex/latex_build.h
 pub mod task_run {
-    use crate::core::app_types::{AppData, EditorTab};
-    use gtk4::glib::ffi::GError;
+    use crate::core::app_types::AppData;
     use std::ffi::{c_char, c_int, c_void};
 
     pub const TASK_RUN_NO_TASK: c_int = 0;
@@ -436,10 +398,19 @@ pub mod task_run {
     pub type TaskRunDoneFunc = unsafe extern "C" fn(app: *mut AppData, result: c_int, data: *mut c_void);
 
     extern "C" {
-        pub fn editor_tab_write(tab: *mut EditorTab, path: *const c_char, error: *mut *mut GError) -> c_int;
-        pub fn editor_tab_label_update(tab: *mut EditorTab);
         pub fn latex_build_show_built(app: *mut AppData, pdf: *const c_char);
         pub fn task_run_build_then(app: *mut AppData, done: Option<TaskRunDoneFunc>, data: *mut c_void);
+    }
+}
+
+/// src/latex/latex_build.h (C)
+pub mod latex_build {
+    use crate::core::app_types::AppData;
+    use std::ffi::c_char;
+
+    extern "C" {
+        pub fn latex_build_saved(app: *mut AppData, path: *const c_char);
+        pub fn latex_build_show_pdf(app: *mut AppData, path: *const c_char);
     }
 }
 

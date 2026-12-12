@@ -16,7 +16,7 @@
 use crate::code::code_nav::{code_nav_remember, CodeNavMessageFunc};
 use crate::git::git_tab::git_tab_page;
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
-use crate::capi::editor::editor_open_at;
+use crate::editor::editor::editor_open_at;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_set_movable, editor_remove_page};
 use crate::core::remote_path::remote_path_display_name;
 use crate::code::code_index::CodeReference;

@@ -3,26 +3,20 @@
  * the match tags, a selection as the query, closing selects the match),
  * replace and replace all, the keys of the entries, go to line, save and
  * save as, the Notepad keys (undo / redo, alignments, the Ctrl+K chord,
- * whole lines, code navigation messages, Escape), notepad_reset. The C it
- * calls (editor.c) is wrapped; editor_modes (Rust) is real: its messages in
- * the status label, the alignment tags, the cursor of go to line, the file
- * written by save as. Needs a display (GTK): skipped without one. */
+ * whole lines, code navigation messages, Escape), notepad_reset. The
+ * editor and editor_modes (Rust) are real: the modes' messages in the
+ * status label, the alignment tags, the cursor of go to line, the files
+ * written by save and save as. Needs a display (GTK): skipped without one. */
 #include "core/app_events.h"
 #include "editor/editor.h"
 #include "editor/editor_modes.h"
 #include "editor/editor_modes_private.h"
+#include "editor/editor_watch.h"
 #include "display_test.h"
 #include <glib/gstdio.h>
 #include <string.h>
 
 static GString* events;
-
-gboolean __wrap_editor_save_current(AppData* app);
-gboolean __wrap_editor_save_current(AppData* app) {
-    (void)app;
-    g_string_append(events, "[save]");
-    return TRUE;
-}
 
 
 static void on_next_panel(AppData* app) {
@@ -641,11 +635,36 @@ static void test_save(void) {
     g_assert_true(key(w, GDK_KEY_S, GDK_CONTROL_MASK));
     g_assert_cmpstr(gtk_editable_get_text(GTK_EDITABLE(st->np_save_entry)), ==, "untitled.txt");
     notepad_hide_save_as(&w->tab);
-    /* A path: saved; Ctrl+Shift+S asks */
+    /* A path: saved (the real editor_save_current(): the current tab
+     * written over the file, unmodified); Ctrl+Shift+S asks */
+    gchar* save_dir = g_dir_make_tmp("test_editor_notepad-XXXXXX", NULL);
     g_free(w->tab.path);
-    w->tab.path = g_strdup("/tmp/doc.txt");
+    w->tab.path = g_build_filename(save_dir, "doc.txt", NULL);
+    w->tab.final_break = "\n";
+    w->tab.line_ending = "Unix (LF)";
+    w->app->editors = g_list_append(NULL, &w->tab);
+    g_assert_true(g_file_set_contents(w->tab.path, "older text\n", -1, NULL));
+    editor_watch_record(&w->tab); /* as opened from it: no conflict */
+    gtk_text_buffer_set_modified(w->tab.buffer, TRUE);
     g_assert_true(key(w, GDK_KEY_s, GDK_CONTROL_MASK));
-    events_are("[save]");
+    gchar* saved = NULL;
+    GtkTextIter ws, we;
+    gtk_text_buffer_get_bounds(w->tab.buffer, &ws, &we);
+    gchar* want = gtk_text_buffer_get_text(w->tab.buffer, &ws, &we, FALSE);
+    gchar* want_file = g_strconcat(want, "\n", NULL);
+    g_assert_true(g_file_get_contents(w->tab.path, &saved, NULL, NULL));
+    g_assert_cmpstr(saved, ==, want_file);
+    g_assert_false(gtk_text_buffer_get_modified(w->tab.buffer));
+    g_free(saved);
+    g_free(want);
+    g_free(want_file);
+    editor_watch_free(w->app);
+    g_list_free(w->app->editors);
+    w->app->editors = NULL;
+    g_unlink(w->tab.path);
+    g_rmdir(save_dir);
+    g_free(save_dir);
+    events_are("");
     g_assert_false(gtk_widget_get_visible(st->np_save_bar));
     g_assert_true(key(w, GDK_KEY_S, GDK_CONTROL_MASK | GDK_SHIFT_MASK));
     g_assert_true(gtk_widget_get_visible(st->np_save_bar));

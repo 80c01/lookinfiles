@@ -5,7 +5,7 @@
 //! dialogs in notes_dialogs.rs.
 
 use crate::canvas::canvas_view::canvas_view_path_moved;
-use crate::capi::editor::editor_apply_language;
+use crate::editor::editor::editor_apply_language;
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::explorer::explorer_tree::{explorer_tree_clear, explorer_tree_get_root, explorer_tree_row_at, explorer_tree_set_expanded,
                                      explorer_tree_unselect_all};

@@ -2,7 +2,7 @@
 //! dedicated panel, moving, splitting and dropping editor tabs and movable
 //! pages.
 
-use crate::capi::editor::editor_current_tab;
+use crate::editor::editor::{editor_current_tab, on_editor_switch_page_changed};
 use crate::core::app_events::{app_emit, app_layout_begin, app_layout_hold, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{AppData, EditorTab};
@@ -45,11 +45,6 @@ pub type EditorNotebookHook = Option<unsafe extern "C" fn(app: *mut AppData, nb:
 
 static mut NOTEBOOK_HOOK: EditorNotebookHook = None;
 
-extern "C" {
-    // editor.c (C)
-    fn on_editor_switch_page_changed(notebook: *mut GtkNotebook, page: *mut GtkWidget, page_num: c_uint,
-                                     data: *mut c_void);
-}
 
 #[cfg(have_vte)]
 extern "C" {

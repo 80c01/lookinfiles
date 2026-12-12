@@ -7,9 +7,10 @@
  * preview's changes followed; Ctrl+Click on the preview ("synctex edit",
  * the source opened at the line and followed; no Ctrl, Shift, outside a
  * page: nothing); free at any time. A fake "synctex" is first in PATH;
- * pdf_preview_show_point / point_align / page_at, editor_open_at() and
+ * pdf_preview_show_point / point_align / page_at and
  * gtk_event_controller_get_current_event_state() (the Ctrl key) are
- * wrapped. Needs a display (GTK): skipped without one. */
+ * wrapped; the source opens in its tab with the real editor_open_at().
+ * Needs a display (GTK): skipped without one. */
 #include "latex/latex_sync.h"
 #include "preview/pdf.h"
 #include "preview/preview_state.h"
@@ -48,15 +49,6 @@ gboolean __wrap_pdf_preview_page_at(AppData* a, gint x, gint y, gint* page, gdou
     *px = 10.5;
     *py = 20.25;
     return TRUE;
-}
-
-EditorTab* __wrap_editor_open_at(AppData* a, const gchar* path, gint line, gint index);
-EditorTab* __wrap_editor_open_at(AppData* a, const gchar* path, gint line, gint index) {
-    (void)a;
-    gchar* base = g_path_get_basename(path);
-    g_string_append_printf(calls, "[open %s %d %d]", base, line, index);
-    g_free(base);
-    return g_str_has_suffix(path, "ch.tex") ? &tabs[1] : NULL;
 }
 
 GdkModifierType __wrap_gtk_event_controller_get_current_event_state(GtkEventController* c);
@@ -152,7 +144,14 @@ static void setup(void) {
         GtkWidget* sw = gtk_scrolled_window_new();
         gtk_widget_set_size_request(sw, 100, 300);
         gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), tabs[i].view);
-        gtk_box_append(GTK_BOX(box), sw);
+        /* a page of a notebook of its own (editor_open_at() shows it) */
+        GtkWidget* nb = gtk_notebook_new();
+        gtk_notebook_set_show_tabs(GTK_NOTEBOOK(nb), FALSE);
+        gtk_notebook_set_show_border(GTK_NOTEBOOK(nb), FALSE);
+        gtk_notebook_append_page(GTK_NOTEBOOK(nb), sw, NULL);
+        tabs[i].nb = nb;
+        tabs[i].container = sw;
+        gtk_box_append(GTK_BOX(box), nb);
         app->editors = g_list_append(app->editors, &tabs[i]);
     }
     app->text_view = gtk_text_view_new();
@@ -350,17 +349,27 @@ static void test_ctrl_click(void) {
     spin(200);
     g_assert_cmpstr(calls->str, ==, "");
     press(10);
-    wait_calls("[align 1 20.2][open ch.tex 6 0]");
+    wait_calls("[align 1 20.2]");
+    /* ch.tex opened at line 6 (the real editor_open_at()) */
+    GtkTextIter at;
+    gint64 until = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    do {
+        g_main_context_iteration(NULL, FALSE);
+        gtk_text_buffer_get_iter_at_mark(tabs[1].buffer, &at, gtk_text_buffer_get_insert(tabs[1].buffer));
+    } while (gtk_text_iter_get_line(&at) != 6 && g_get_monotonic_time() < until);
+    g_assert_cmpint(gtk_text_iter_get_line(&at), ==, 6);
+    g_assert_cmpint(gtk_text_iter_get_line_offset(&at), ==, 0);
+    g_assert_true(app->last_focused_editor == &tabs[1]);
     gchar* r = runs();
     g_assert_cmpstr(r, ==, "edit -o 2:10.50:20.25:D/doc.pdf\n");
     g_free(r);
     /* ch.tex is followed now (doc.tex had the focus): a compilation asks
-     * for its cursor's line (the last, set_text() put it there), at the
-     * height of the place clicked */
+     * for its cursor's line (7, where the click opened it), at the height
+     * of the place clicked */
     latex_sync_after_build(app);
-    wait_calls("[align 1 20.2][show 10 100.5 0.75][show 10 100.5 0.75][show 10 100.5 0.75][show 10 100.5 0.75]");
+    wait_calls("[align 1 20.2][show 7 70.5 0.75][show 7 70.5 0.75][show 7 70.5 0.75][show 7 70.5 0.75]");
     r = runs();
-    g_assert_cmpstr(r, ==, "view -i 10:0:D/ch.tex -o D/doc.pdf\n");
+    g_assert_cmpstr(r, ==, "view -i 7:0:D/ch.tex -o D/doc.pdf\n");
     g_free(r);
     /* Freed while a click's run is under way */
     mods = GDK_CONTROL_MASK;

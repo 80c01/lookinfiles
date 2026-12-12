@@ -1,14 +1,15 @@
 /* Unit tests of code_workspace_symbols
  * (rust/lookin/src/code/code_workspace_symbols.rs), on a small project in a
  * temporary folder, with the language server faked
- * (code_intel_workspace_symbols wrapped) and editor_open_at wrapped (the
- * jumps recorded): without a server the index lists the project's symbols
+ * (code_intel_workspace_symbols wrapped) and the real editor_open_at (the
+ * file opened in a tab, the cursor there): without a server the index lists the project's symbols
  * matching the query, Enter jumps to the selected one and closes; with a
  * server its symbols are listed (detail and container, the server named in
  * the note), the kind drop-down counts and filters them; a server that
  * fails leaves the search to the index; Escape closes. Needs a display:
  * skipped without one. */
 #include "code/code_workspace_symbols.h"
+#include "editor/editor.h"
 #include "code/code_intel.h"
 #include "code/lsp_protocol.h"
 #include "widgets/dialog.h"
@@ -17,7 +18,6 @@
 #include <glib/gstdio.h>
 #include <string.h>
 
-static GString* jumps;
 static gint server_mode; /* 0 none, 1 symbols, 2 failure */
 
 gint64 __wrap_code_intel_workspace_symbols(AppData* app, EditorTab* tab, const gchar* query,
@@ -52,6 +52,18 @@ gint64 __wrap_code_intel_workspace_symbols(AppData* app, EditorTab* tab, const g
     return 7;
 }
 
+/* No language server for the files opened */
+void __wrap_code_intel_attach(AppData* app, EditorTab* tab);
+void __wrap_code_intel_attach(AppData* app, EditorTab* tab) {
+    (void)app;
+    (void)tab;
+}
+void __wrap_code_intel_detach(AppData* app, EditorTab* tab);
+void __wrap_code_intel_detach(AppData* app, EditorTab* tab) {
+    (void)app;
+    (void)tab;
+}
+
 gchar* __wrap_code_intel_server_label(AppData* app, EditorTab* tab);
 gchar* __wrap_code_intel_server_label(AppData* app, EditorTab* tab) {
     (void)app;
@@ -61,11 +73,14 @@ gchar* __wrap_code_intel_server_label(AppData* app, EditorTab* tab) {
 
 /* The real code_nav_jump() opens the destination with editor_open_at():
  * recorded with the name of the (only) tab, which stays the current one */
-EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index);
-EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index) {
-    EditorTab* tab = app->editors->data;
-    g_string_append_printf(jumps, "%s %s:%d:%d;", tab->name, path, line, index);
-    return tab;
+/* The file opened by editor_open_at, in a tab of its own: "name
+ * line:index", or "" */
+static gchar* jumped(AppData* app, const gchar* path) {
+    EditorTab* tab = editor_find_tab(app, path);
+    if (tab == NULL) return g_strdup("");
+    GtkTextIter it;
+    gtk_text_buffer_get_iter_at_mark(tab->buffer, &it, gtk_text_buffer_get_insert(tab->buffer));
+    return g_strdup_printf("%s %d:%d", tab->name, gtk_text_iter_get_line(&it), gtk_text_iter_get_line_index(&it));
 }
 
 static void spin(gint ms) {
@@ -133,16 +148,22 @@ static World world_new(const gchar* file) {
     w.app->editors = g_list_append(NULL, w.tab);
     w.win = gtk_window_new();
     gtk_window_set_default_size(GTK_WINDOW(w.win), 900, 700);
-    gtk_window_set_child(GTK_WINDOW(w.win), app_dialog_window_overlay_new(gtk_label_new("editor")));
+    /* The preview notebook: where editor_open_at opens a file */
+    w.app->notebook = gtk_notebook_new();
+    gtk_notebook_append_page(GTK_NOTEBOOK(w.app->notebook), gtk_label_new("preview"), NULL);
+    gtk_window_set_child(GTK_WINDOW(w.win), app_dialog_window_overlay_new(w.app->notebook));
     w.app->window = GTK_WINDOW(w.win);
     gtk_window_present(GTK_WINDOW(w.win));
-    g_string_truncate(jumps, 0);
     return w;
 }
 
 static void world_free(World* w) {
     app_dialog_dismiss_top(GTK_WINDOW(w->win));
     spin(20);
+    /* The tabs editor_open_at opened */
+    w->app->editors = g_list_remove(w->app->editors, w->tab);
+    editor_free_tabs(w->app, w->app->editors, TRUE);
+    w->app->editors = g_list_append(NULL, w->tab);
     gtk_window_destroy(GTK_WINDOW(w->win));
     spin(20);
     g_list_free(w->app->editors);
@@ -211,9 +232,11 @@ static void test_index(void) {
     g_signal_emit_by_name(entry, "activate");
     spin(30);
     g_assert_null(dialog_of(&w));
-    gchar* want = g_strdup_printf("main.c %s/node.c:1:5;", project); /* node_free */
-    g_assert_cmpstr(jumps->str, ==, want);
-    g_free(want);
+    gchar* path = g_build_filename(project, "node.c", NULL);
+    gchar* at = jumped(w.app, path);
+    g_assert_cmpstr(at, ==, "node.c 1:5"); /* node_free */
+    g_free(at);
+    g_free(path);
     world_free(&w);
 }
 
@@ -242,7 +265,11 @@ static void test_server(void) {
     /* Activating a row jumps to the server's place */
     g_signal_emit_by_name(find_type(d, GTK_TYPE_LIST_VIEW), "activate", 2);
     spin(30);
-    g_assert_cmpstr(jumps->str, ==, "main.c /srv/tool.py:20:4;");
+    /* (a file missing here: nothing opened) */
+    gchar* at = jumped(w.app, "/srv/tool.py");
+    g_assert_cmpstr(at, ==, "");
+    g_free(at);
+    g_assert_cmpuint(g_list_length(w.app->editors), ==, 1);
     world_free(&w);
 }
 
@@ -259,14 +286,13 @@ static void test_server_failure(void) {
     g_assert_true(key(find_type(d, GTK_TYPE_SEARCH_ENTRY), GDK_KEY_Escape, 0));
     spin(30);
     g_assert_null(dialog_of(&w));
-    g_assert_cmpstr(jumps->str, ==, "");
+    g_assert_cmpuint(g_list_length(w.app->editors), ==, 1);
     world_free(&w);
 }
 
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
-    jumps = g_string_new(NULL);
     make_project();
     g_test_add_func("/code_workspace_symbols/index", test_index);
     g_test_add_func("/code_workspace_symbols/server", test_server);

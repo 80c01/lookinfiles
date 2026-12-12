@@ -11,7 +11,7 @@ use crate::capi::browser::{browser_available, browser_open};
 use crate::search::deep_search_tab::deep_search_tab_show;
 use crate::capi::diff_tab::{diff_tab_open_files, diff_tab_open_head, diff_tab_select_for_compare,
                             diff_tab_selected_for_compare};
-use crate::capi::editor::editor_open_dedicated;
+use crate::editor::editor::editor_open_dedicated;
 use crate::capi::preview_state::{preview_state_kind, preview_state_path};
 use crate::capi::terminal::terminal_open;
 use crate::core::vfs::vfs_is_remote;

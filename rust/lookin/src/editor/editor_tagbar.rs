@@ -7,7 +7,7 @@
 //! history). Shown or hidden in each tab on its own; a new tab follows
 //! Preferences → Editor (settings.ini: tagbar). One width for all.
 
-use crate::capi::editor::editor_center_cursor;
+use crate::editor::editor::editor_center_cursor;
 use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
 use crate::code::code_outline_tree::CodeOutlineEntry;

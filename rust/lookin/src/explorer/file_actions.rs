@@ -5,7 +5,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::editor::editor_open_file;
+use crate::editor::editor::editor_open_file;
 use crate::core::app_types::AppData;
 use crate::core::remote_path::{remote_path_display, remote_path_parse};
 use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_mkdir_with_parents, vfs_write};

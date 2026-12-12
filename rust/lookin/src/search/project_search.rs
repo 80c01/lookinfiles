@@ -10,7 +10,7 @@
 
 use crate::code::code_refs::{code_refs_attach_search, code_refs_detach_search, code_refs_set_search,
                              code_refs_show_search, code_refs_show_searching};
-use crate::capi::editor::editor_current_tab;
+use crate::editor::editor::editor_current_tab;
 use crate::code::code_index::{code_index_project_root, code_index_some_files, code_reference_free, CodeReference};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::path_globs::{path_globs_free, path_globs_match, path_globs_new, PathGlobs};

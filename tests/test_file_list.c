@@ -10,9 +10,11 @@
  * panel), the collapse / expand toggle, the other views, and the Git
  * badges (read after the listing, updated in place). The other modules'
  * functions it calls in C are replaced (-Wl,--wrap): their calls are
- * recorded. Needs a display: skipped without one. */
+ * recorded; the files opened are seen by the editor's open hook. Needs a
+ * display: skipped without one. */
 #include "explorer/file_list.h"
 #include "core/app_events.h"
+#include "editor/editor.h"
 #include "explorer/explorer_tree.h"
 #include "explorer/tree_nav.h"
 #include "display_test.h"
@@ -32,10 +34,12 @@ static const gchar* rel(const gchar* path) {
 
 /* reload_directory() forgets the file shown once it changed folders: the
  * folder it shows then (preview_state_set_file) */
-void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* path);
-void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* path) {
+/* The editor's open hook (a file without a tab): the file opened */
+static gboolean on_open(AppData* app, const gchar* name, const gchar* path, gboolean dedicated) {
     (void)app;
+    (void)dedicated;
     g_string_append_printf(calls, "[editor %s %s]", name, rel(path));
+    return TRUE;
 }
 
 void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name);
@@ -264,6 +268,7 @@ static gchar* video_tab_shown(void) {
 static void setup(const gchar* dir) {
     if (app == NULL) {
         calls = g_string_new(NULL);
+        editor_set_open_hook(on_open);
         app = g_new0(AppData, 1);
         app->expanded_paths = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
         app->num_workspaces = 1;

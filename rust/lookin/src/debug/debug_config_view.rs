@@ -8,7 +8,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::editor::editor_current_tab;
+use crate::editor::editor::editor_current_tab;
 use crate::code::code_index::code_index_project_root;
 use crate::core::app_events::app_notice;
 use crate::core::app_paths::app_config_dir;

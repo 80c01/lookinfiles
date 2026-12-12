@@ -6,7 +6,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::editor::editor_open_at;
+use crate::editor::editor::editor_open_at;
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::remote_path::remote_path_display;

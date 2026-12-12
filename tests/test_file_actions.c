@@ -9,12 +9,13 @@
  * Cancel by default); only a file or folder of the files view, not
  * base_dir; on a remote machine (this program is the ssh it runs, SFTP
  * served from a folder of the test): new file and folder over SFTP, a
- * delete for good. editor_open_file() is replaced (-Wl,--wrap). Needs a
- * display: skipped without one. */
+ * delete for good. The files opened are seen by the editor's open hook.
+ * Needs a display: skipped without one. */
 #include "explorer/file_actions.h"
 #include "core/app_events.h"
 #include "core/ssh_session.h"
 #include "core/vfs.h"
+#include "editor/editor.h"
 #include "explorer/explorer_row.h"
 #include "explorer/explorer_tree.h"
 #include "widgets/dialog.h"
@@ -32,10 +33,12 @@ static gchar* self;
 static GString* seen; /* the dialogs and the files opened */
 static GtkWidget* win;
 
-void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* full);
-void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* full) {
+/* The editor's open hook (a file without a tab): the file opened */
+static gboolean on_open(AppData* app, const gchar* name, const gchar* full, gboolean dedicated) {
     (void)app;
+    (void)dedicated;
     g_string_append_printf(seen, "[open %s %s]", name, g_str_has_prefix(full, root) ? full + strlen(root) : full);
+    return TRUE;
 }
 
 /* An answer: the texts typed (NULL: as they are) and the response
@@ -496,6 +499,7 @@ int main(int argc, char** argv) {
     g_setenv("XDG_DATA_HOME", data, TRUE);
     g_free(data);
     seen = g_string_new(NULL);
+    editor_set_open_hook(on_open);
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/file_actions/create", test_create);
     g_test_add_func("/file_actions/rename", test_rename);

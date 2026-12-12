@@ -14,7 +14,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::editor::{editor_current_tab, editor_open_at, editor_save_current};
+use crate::editor::editor::{editor_current_tab, editor_open_at, editor_save_current};
 use crate::capi::json_value::JsonValue;
 use crate::capi::task_run::{task_run_build_then, TASK_RUN_FAILED, TASK_RUN_NO_TASK};
 use crate::code::code_index::code_index_project_root;

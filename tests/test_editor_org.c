@@ -5,9 +5,9 @@
  * priorities, tags, checkboxes and cookies, tables, timestamps, templates,
  * the prompts (dates, tags, links, regexps), links opened, navigation, the
  * C-c prefixes and their messages, the keys claimed, the M-x names, the
- * tab label updated (the real editor_tab_label_update()). The C functions
- * it calls (editor.c) and the clock are wrapped, the Emacs minibuffer is
- * real;
+ * tab label updated (the real editor_tab_label_update()). The files opened
+ * are seen by the editor's open hook, the clock is wrapped, the Emacs
+ * minibuffer is real;
  * Vim tabs have a real engine (Insert mode unless set otherwise). Needs a display (GTK): skipped without one. */
 #include "editor/editor.h"
 #include "editor/editor_modes.h"
@@ -19,10 +19,12 @@
 
 static GString* events;
 
-void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* full);
-void __wrap_editor_open_file(AppData* app, const gchar* name, const gchar* full) {
+/* The editor's open hook (a file without a tab): the file opened */
+static gboolean on_open(AppData* app, const gchar* name, const gchar* full, gboolean dedicated) {
     (void)app;
+    (void)dedicated;
     g_string_append_printf(events, "[open %s %s]", name, strrchr(full, '/') + 1);
+    return TRUE;
 }
 
 void __wrap_gtk_uri_launcher_launch(GtkUriLauncher* self, GtkWindow* parent, GCancellable* cancellable,
@@ -795,6 +797,7 @@ int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
     events = g_string_new(NULL);
+    editor_set_open_hook(on_open);
     g_test_add_func("/editor_org/is_org", test_is_org);
     g_test_add_func("/editor_org/folding", test_folding);
     g_test_add_func("/editor_org/structure", test_structure);

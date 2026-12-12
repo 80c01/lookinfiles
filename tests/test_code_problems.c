@@ -1,6 +1,7 @@
 /* Unit tests of code_problems (rust/lookin/src/code/code_problems.rs),
- * on the real diagnostics (code_diag) with editor_open_at faked (wrapped;
- * the real editor notebooks and Git tab): the Problems tab, movable with
+ * on the real diagnostics (code_diag) and editor_open_at (the cursor put
+ * in the open tab of the file; the real editor notebooks and Git tab):
+ * the Problems tab, movable with
  * its layout key, goes after the Git and
  * References tabs, lists the workspace's files (a header per file, its
  * count, then its rows), sums them up, filters by severity and text,
@@ -18,13 +19,6 @@
 
 static GString* log_;
 static GtkWidget* git_page;
-
-EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index);
-EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index) {
-    (void)app;
-    g_string_append_printf(log_, "open %s %d:%d;", path, line, index);
-    return NULL;
-}
 
 static void on_message(EditorTab* tab, const gchar* message) {
     (void)tab;
@@ -137,11 +131,21 @@ static void test_page(void) {
     GtkSelectionModel* sel = gtk_list_view_get_model(GTK_LIST_VIEW(list));
     g_assert_cmpuint(gtk_single_selection_get_selected(GTK_SINGLE_SELECTION(sel)), ==, 1); /* the first row */
 
-    /* Rows open their place; headers nothing */
+    /* Rows open their place (the open tab of the file: the cursor there);
+     * headers nothing */
     g_string_truncate(log_, 0);
     g_signal_emit_by_name(list, "activate", 4);
+    GtkTextIter at;
+    gtk_text_buffer_get_iter_at_mark(tab->buffer, &at, gtk_text_buffer_get_insert(tab->buffer));
+    g_assert_cmpint(gtk_text_iter_get_line(&at), ==, 1);
+    g_assert_cmpint(gtk_text_iter_get_line_index(&at), ==, 5);
+    g_assert_true(app->last_focused_editor == tab);
+    gtk_text_buffer_get_start_iter(tab->buffer, &at);
+    gtk_text_buffer_place_cursor(tab->buffer, &at);
     g_signal_emit_by_name(list, "activate", 0);
-    g_assert_cmpstr(log_->str, ==, "open /q/open.c 1:5;");
+    gtk_text_buffer_get_iter_at_mark(tab->buffer, &at, gtk_text_buffer_get_insert(tab->buffer));
+    g_assert_cmpint(gtk_text_iter_get_offset(&at), ==, 0);
+    g_assert_cmpstr(log_->str, ==, "");
 
     /* Filters: the warnings off, then a text */
     GtkWidget* warn = gtk_widget_get_next_sibling(find_type(app->problems_page, GTK_TYPE_TOGGLE_BUTTON));

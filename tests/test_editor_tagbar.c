@@ -5,14 +5,13 @@
  * set_width moving the handles; the outline read again after a pause in
  * the edits, a hidden tagbar shown when the file gets an outline; the
  * cursor followed (not while the list has the focus); a row activated
- * (the jump through editor_open_at, or the cursor placed and centred in a
- * buffer without a file), Escape and q in the list, the close button; Vim
+ * (the jump through the real editor_open_at, or the cursor placed and
+ * centred by the real editor_center_cursor in a buffer without a file), Escape and q in the list, the close button; Vim
  * mode (the status line, its sort and file, the inactive class by the
  * focus, the command line hidden while the search bar shows); Markdown
  * headings without a sort button; release (the list left takes no key);
- * the states taken, compared (the preference alone too) and restored. editor_open_at(),
- * editor_center_cursor() and code_intel_document_symbols() (no server)
- * are wrapped. Needs a display (GTK): skipped without one. */
+ * the states taken, compared (the preference alone too) and restored.
+ * code_intel_document_symbols() (no server) is wrapped. Needs a display (GTK): skipped without one. */
 #include "editor/editor_tagbar.h"
 #include "code/code_intel.h"
 #include "core/app_events.h"
@@ -21,21 +20,6 @@
 #include <string.h>
 
 static GString* calls;
-
-EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index);
-EditorTab* __wrap_editor_open_at(AppData* app, const gchar* path, gint line, gint index) {
-    g_string_append_printf(calls, "[open_at %s %d %d]", path, line, index);
-    for (GList* l = app->editors; l != NULL; l = l->next) {
-        EditorTab* t = l->data;
-        if (g_strcmp0(t->path, path) == 0) return t;
-    }
-    return NULL;
-}
-
-void __wrap_editor_center_cursor(EditorTab* tab);
-void __wrap_editor_center_cursor(EditorTab* tab) {
-    g_string_append_printf(calls, "[center %s]", tab->name);
-}
 
 gboolean __wrap_code_intel_document_symbols(AppData* app, EditorTab* tab, CodeIntelSymbolsFunc func, gpointer data);
 gboolean __wrap_code_intel_document_symbols(AppData* app, EditorTab* tab, CodeIntelSymbolsFunc func, gpointer data) {
@@ -411,33 +395,52 @@ static void test_activate(void) {
     world_init(&w, TRUE);
     Tab c, md;
     tab_init(&w, &c, "/p/main.c", "main.c", C_TEXT);
-    tab_init(&w, &md, NULL, "scratch.md", MD_TEXT);
+    /* A long scratch text: its heading far down, the view scrolled to it */
+    GString* long_md = g_string_new("# Title\n");
+    for (gint i = 0; i < 200; i++) g_string_append(long_md, "line\n");
+    g_string_append(long_md, "## Sub part\n\nmore\n");
+    tab_init(&w, &md, NULL, "scratch.md", long_md->str);
+    g_string_free(long_md, TRUE);
     wait_rows(&c, 7);
     wait_rows(&md, 2);
     check_calls("[symbols main.c]");
     /* Markdown: headings, no sort button */
     g_assert_true(gtk_widget_get_visible(find(c.paned, GTK_TYPE_BUTTON)));
     g_assert_false(gtk_widget_get_visible(find(md.paned, GTK_TYPE_BUTTON)));
-    /* A file: the jump */
+    /* A file: the jump (the real editor_open_at(): the tab of the file
+     * focused, its cursor on the symbol) */
     g_signal_emit_by_name(editor_tagbar_list(&c.tab), "activate", 4);
     spin(30);
-    check_calls("[open_at /p/main.c 8 5]");
-    g_assert_true(focus_of(&w) == c.tab.view);
-    /* No file: the cursor placed and centred */
-    g_signal_emit_by_name(editor_tagbar_list(&md.tab), "activate", 1);
-    spin(30);
-    check_calls("[center scratch.md]");
+    check_calls("");
     GtkTextIter it;
+    gtk_text_buffer_get_iter_at_mark(c.tab.buffer, &it, gtk_text_buffer_get_insert(c.tab.buffer));
+    g_assert_cmpint(gtk_text_iter_get_line(&it), ==, 8);
+    g_assert_cmpint(gtk_text_iter_get_line_index(&it), ==, 5);
+    g_assert_true(w.app->last_focused_editor == &c.tab);
+    g_assert_true(focus_of(&w) == c.tab.view);
+    /* No file: the cursor placed and centred (the real
+     * editor_center_cursor(): the view scrolled down to it) */
+    GtkAdjustment* vadj = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(md.tab.view));
+    gtk_adjustment_set_value(vadj, 0);
+    spin(30);
+    g_assert_cmpfloat(gtk_adjustment_get_value(vadj), ==, 0);
+    g_signal_emit_by_name(editor_tagbar_list(&md.tab), "activate", 1);
+    spin(60);
+    check_calls("");
     gtk_text_buffer_get_iter_at_mark(md.tab.buffer, &it, gtk_text_buffer_get_insert(md.tab.buffer));
-    g_assert_cmpint(gtk_text_iter_get_line(&it), ==, 4);
+    g_assert_cmpint(gtk_text_iter_get_line(&it), ==, 201);
+    for (gint i = 0; i < 100 && gtk_adjustment_get_value(vadj) == 0; i++) spin(20);
+    g_assert_cmpfloat(gtk_adjustment_get_value(vadj), >, 0);
     g_assert_true(focus_of(&w) == md.tab.view);
-    /* An empty path is no file either */
+    /* An empty path is no file either: back to the top */
     md.tab.path = g_strdup("");
     g_signal_emit_by_name(editor_tagbar_list(&md.tab), "activate", 0);
-    spin(30);
-    check_calls("[center scratch.md]");
+    spin(60);
+    check_calls("");
     gtk_text_buffer_get_iter_at_mark(md.tab.buffer, &it, gtk_text_buffer_get_insert(md.tab.buffer));
     g_assert_cmpint(gtk_text_iter_get_line(&it), ==, 0);
+    for (gint i = 0; i < 100 && gtk_adjustment_get_value(vadj) > 0; i++) spin(20);
+    g_assert_cmpfloat(gtk_adjustment_get_value(vadj), ==, 0);
     /* Escape: back to the view; q: closed */
     gtk_widget_grab_focus(editor_tagbar_list(&c.tab));
     g_assert_true(key(focus_of(&w), GDK_KEY_Escape));

@@ -6,8 +6,9 @@
  * item's action; the menu of a movable page (moves, extra item, Close Tab,
  * separators, pages outside the editor); the moves done by the real editor
  * notebooks (split, to a neighbour, to the preview, to the editor panel);
- * the tab label's clicks. The C functions the menus call (editor.c,
- * diff_tab.c) are wrapped, the wrapping is the real editor_modes one; a remote machine is a mount never reached. Needs a display (GTK): skipped without one. */
+ * the tab label's clicks. The C functions the menus call (diff_tab.c) are
+ * wrapped; the editor's (split, line numbers, modes, preview pause, close)
+ * and the wrapping (editor_modes) are the real ones, their effects checked; a remote machine is a mount never reached. Needs a display (GTK): skipped without one. */
 #include "editor/editor.h"
 #include "core/app_events.h"
 #include "core/vfs.h"
@@ -18,52 +19,24 @@
 #include "widgets/minimap.h"
 #include "display_test.h"
 #include <glib/gstdio.h>
+#ifdef HAVE_GSV
+#include <gtksourceview/gtksource.h>
+#endif
 #include <string.h>
 
 static GString* events;
-static gboolean paused, updates;
 static const gchar* selected;
 
-void __wrap_editor_split_tab(AppData* a, EditorTab* t, EditorMoveDirection d);
-void __wrap_editor_split_tab(AppData* a, EditorTab* t, EditorMoveDirection d) {
-    (void)a;
-    (void)t;
-    g_string_append_printf(events, "[split %d]", d);
+/* The language servers of the tabs: none */
+void __wrap_code_intel_attach(AppData* app, EditorTab* tab);
+void __wrap_code_intel_attach(AppData* app, EditorTab* tab) {
+    (void)app;
+    (void)tab;
 }
-void __wrap_editor_toggle_line_numbers(AppData* a, EditorTab* t);
-void __wrap_editor_toggle_line_numbers(AppData* a, EditorTab* t) {
-    (void)a;
-    (void)t;
-    g_string_append(events, "[numbers]");
-}
-void __wrap_editor_close_tab(AppData* a, EditorTab* t);
-void __wrap_editor_close_tab(AppData* a, EditorTab* t) {
-    (void)a;
-    (void)t;
-    g_string_append(events, "[close]");
-}
-void __wrap_editor_set_preview_paused(AppData* a, EditorTab* t, gboolean p);
-void __wrap_editor_set_preview_paused(AppData* a, EditorTab* t, gboolean p) {
-    (void)a;
-    (void)t;
-    g_string_append_printf(events, "[paused %d]", p);
-}
-gboolean __wrap_editor_preview_paused(AppData* a, const gchar* path);
-gboolean __wrap_editor_preview_paused(AppData* a, const gchar* path) {
-    (void)a;
-    (void)path;
-    return paused;
-}
-gboolean __wrap_editor_tab_updates_preview(const EditorTab* t);
-gboolean __wrap_editor_tab_updates_preview(const EditorTab* t) {
-    (void)t;
-    return updates;
-}
-void __wrap_editor_set_tab_mode(AppData* a, EditorTab* t, EditorMode mode);
-void __wrap_editor_set_tab_mode(AppData* a, EditorTab* t, EditorMode mode) {
-    (void)a;
-    (void)t;
-    g_string_append_printf(events, "[mode %d]", mode);
+void __wrap_code_intel_detach(AppData* app, EditorTab* tab);
+void __wrap_code_intel_detach(AppData* app, EditorTab* tab) {
+    (void)app;
+    (void)tab;
 }
 void __wrap_diff_tab_open_texts(AppData* a, const gchar* title, const gchar* ll, const gchar* lp, const gchar* lt,
                                 const gchar* rl, const gchar* rp, const gchar* rt, const gchar* hint);
@@ -144,9 +117,19 @@ static World* world_new(gboolean in_repo, EditorMode mode) {
     t->path = g_strdup(in_repo ? w->in_repo : w->outside);
     t->name = g_path_get_basename(t->path);
     t->mode = mode;
+#ifdef HAVE_GSV
+    t->buffer = GTK_TEXT_BUFFER(gtk_source_buffer_new(NULL)); /* a split's second view shares it */
+#else
     t->buffer = gtk_text_buffer_new(NULL);
+#endif
     gtk_text_buffer_set_text(t->buffer, "buffer text\n", -1);
     gtk_text_buffer_set_modified(t->buffer, FALSE);
+    /* The view's own cursor, as editor_view_build() keeps it (a split's
+     * second view closed gives it back) */
+    GtkTextIter start;
+    gtk_text_buffer_get_start_iter(t->buffer, &start);
+    t->view_insert = gtk_text_buffer_create_mark(t->buffer, NULL, &start, FALSE);
+    t->view_bound = gtk_text_buffer_create_mark(t->buffer, NULL, &start, FALSE);
     t->view = gtk_text_view_new_with_buffer(t->buffer);
     diff_gutter_attach(t->view, TRUE);
     t->tab_label = gtk_label_new("tab");
@@ -154,13 +137,13 @@ static World* world_new(gboolean in_repo, EditorMode mode) {
     gtk_widget_set_name(page, "page");
     gtk_box_append(GTK_BOX(page), t->view);
     gtk_notebook_append_page(GTK_NOTEBOOK(w->ed_nb), page, t->tab_label);
-    t->container = page;
+    t->container = g_object_ref(page); /* the editor's refs: editor_close_tab() drops them */
+    g_object_ref(t->tab_label);
     t->nb = w->ed_nb;
     app->editors = g_list_append(NULL, t);
     gtk_window_set_child(GTK_WINDOW(w->win), root);
     gtk_window_present(GTK_WINDOW(w->win));
     wait_ms(50);
-    paused = updates = FALSE;
     selected = NULL;
     g_string_truncate(events, 0);
     return w;
@@ -336,7 +319,8 @@ static void test_tab_menu_items(void) {
     w->tab->mode = EDITOR_MODE_VIM;
     diff_gutter_set_line_numbers(w->tab->view, TRUE);
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(w->tab->view), GTK_WRAP_WORD_CHAR);
-    updates = TRUE;
+    g_free(w->tab->name);
+    w->tab->name = g_strdup("main.md"); /* renderable: its saves update the preview */
     gtk_text_buffer_set_modified(w->tab->buffer, TRUE);
     selected = "/x/other.c";
     w->tab->minimap = minimap_new_for_view(w->tab->view, "editor");
@@ -353,7 +337,7 @@ static void test_tab_menu_items(void) {
     /* The preview notebook: every move but toward the preview's side; Org-mode */
     w->tab->nb = w->app->notebook;
     w->tab->mode = EDITOR_MODE_ORGMODE;
-    paused = TRUE;
+    w->tab->preview_paused = TRUE;
     selected = w->tab->path; /* itself: no Compare with */
     SHOW(w);
     assert_menu(w->tab->tab_label,
@@ -453,21 +437,46 @@ static void test_tab_menu_items(void) {
 static void test_tab_menu_actions(void) {
     if (no_display()) return;
     World* w = world_new(TRUE, EDITOR_MODE_NOTEPAD);
+    editor_modes_init_tab(w->app, w->tab); /* its modes' state: the modes switch */
     gtk_notebook_append_page(GTK_NOTEBOOK(w->ed_nb), gtk_label_new("2"), NULL);
     add_up_neighbor(w);
     static const struct {
         const gchar* item;
         const gchar* events;
     } ITEMS[] = {
-        {"Split Right", "[split 0]"}, {"Split Down", "[split 3]"}, {"Line Numbers", "[numbers]"},
-        {"Wrap Lines", ""},   {"Notepad", "[mode 0]"},    {"Emacs", "[mode 2]"},       {"Vim", "[mode 1]"},
-        {"Close Tab", "[close]"},   {"Select for Compare", "[select main.c]"},
+        {"Split Right", ""}, {"Split Down", ""}, {"Line Numbers", ""},
+        {"Wrap Lines", ""},   {"Emacs", ""},    {"Vim", ""},       {"Notepad", ""},
+        {"Select for Compare", "[select main.c]"},
         {"Compare with HEAD", "[head main.c (null)]"},
     };
     for (guint i = 0; i < G_N_ELEMENTS(ITEMS); i++) {
+        gboolean numbers = diff_gutter_get_line_numbers(w->tab->view);
         SHOW(w);
         click(w->tab->tab_label, ITEMS[i].item);
         events_are(ITEMS[i].events);
+        if (i <= 1) {
+            /* A split (the real editor_split_tab()): a second view of the
+             * file in a notebook of its own, right of or below ed_nb; closed */
+            g_assert_cmpuint(g_list_length(w->app->editors), ==, 2);
+            EditorTab* twin = g_list_last(w->app->editors)->data;
+            g_assert_cmpstr(twin->path, ==, w->tab->path);
+            g_assert_true(twin->buffer == w->tab->buffer);
+            GtkWidget* paned = gtk_widget_get_parent(twin->nb);
+            g_assert_true(GTK_IS_PANED(paned));
+            g_assert_true(gtk_paned_get_end_child(GTK_PANED(paned)) == twin->nb);
+            g_assert_true(gtk_orientable_get_orientation(GTK_ORIENTABLE(paned)) ==
+                          (i == 0 ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL));
+            editor_close_tab(w->app, twin);
+            g_assert_cmpuint(g_list_length(w->app->editors), ==, 1);
+            wait_ms(20);
+        }
+        /* Line Numbers: the view's numbers toggled (the real
+         * editor_toggle_line_numbers()) */
+        g_assert_cmpint(diff_gutter_get_line_numbers(w->tab->view), ==, i == 2 ? !numbers : numbers);
+        /* The modes: the tab's (the real editor_set_tab_mode()) */
+        if (i >= 4 && i <= 6) {
+            g_assert_cmpint(w->tab->mode, ==, i == 4 ? EDITOR_MODE_EMACS : i == 5 ? EDITOR_MODE_VIM : EDITOR_MODE_NOTEPAD);
+        }
         /* Wrap Lines: the view's wrapping toggled (editor_mode_toggle_wrap) */
         g_assert_cmpint(gtk_text_view_get_wrap_mode(GTK_TEXT_VIEW(w->tab->view)), ==,
                         i >= 3 ? GTK_WRAP_WORD_CHAR : GTK_WRAP_NONE);
@@ -484,15 +493,20 @@ static void test_tab_menu_actions(void) {
     gchar* expected = g_strdup_printf("Copied “%s”", w->in_repo);
     g_assert_cmpstr(app_notice_get(w->app, NULL, NULL), ==, expected);
     g_free(expected);
-    /* Update Preview: paused toggled */
-    updates = TRUE;
-    paused = TRUE;
+    /* Update Preview (a renderable file): paused toggled (the real
+     * editor_set_preview_paused()) */
+    g_free(w->tab->name);
+    w->tab->name = g_strdup("main.md");
+    w->tab->preview_paused = TRUE;
     SHOW(w);
     click(w->tab->tab_label, "Update Preview");
-    paused = FALSE;
+    g_assert_false(w->tab->preview_paused);
     SHOW(w);
     click(w->tab->tab_label, "Update Preview");
-    events_are("[paused 0][paused 1]");
+    g_assert_true(w->tab->preview_paused);
+    events_are("");
+    g_free(w->tab->name);
+    w->tab->name = g_strdup("main.c");
     /* Minimap: this tab's toggled */
     w->tab->minimap = minimap_new_for_view(w->tab->view, "editor");
     minimap_view_set_enabled(w->tab->minimap, TRUE);
@@ -536,6 +550,15 @@ static void test_tab_menu_actions(void) {
     gchar* text = gtk_text_buffer_get_text(w->tab->buffer, &a, &e, TRUE);
     g_assert_cmpstr(text, ==, "new disk"); /* the reload drops the last newline */
     g_free(text);
+    /* Close Tab: the real editor_close_tab(), its page gone */
+    gtk_text_buffer_set_modified(w->tab->buffer, FALSE);
+    GtkWidget* page = w->tab->container;
+    g_assert_cmpint(gtk_notebook_page_num(GTK_NOTEBOOK(w->ed_nb), page), >=, 0);
+    SHOW(w);
+    click(w->tab->tab_label, "Close Tab");
+    g_assert_null(w->app->editors);
+    g_assert_cmpint(gtk_notebook_page_num(GTK_NOTEBOOK(w->ed_nb), page), ==, -1);
+    events_are("");
     world_free(w);
 }
 
@@ -697,15 +720,18 @@ static void test_label_clicks(void) {
     wait_ms(20);
     g_assert_true(gtk_widget_has_focus(w->tab->view));
     events_are("");
-    emit_click(w->tab->tab_label, GDK_BUTTON_MIDDLE, "pressed");
-    events_are("");
-    emit_click(w->tab->tab_label, GDK_BUTTON_MIDDLE, "released");
-    events_are("[close]");
     /* No app: nothing */
     w->tab->app = NULL;
     emit_click(w->tab->tab_label, GDK_BUTTON_MIDDLE, "released");
     emit_click(w->tab->tab_label, GDK_BUTTON_SECONDARY, "pressed");
     g_assert_null(popover_of(w->tab->tab_label));
+    g_assert_nonnull(w->app->editors);
+    w->tab->app = w->app;
+    /* The middle button released: closed (the real editor_close_tab()) */
+    emit_click(w->tab->tab_label, GDK_BUTTON_MIDDLE, "pressed");
+    g_assert_nonnull(w->app->editors);
+    emit_click(w->tab->tab_label, GDK_BUTTON_MIDDLE, "released");
+    g_assert_null(w->app->editors);
     events_are("");
     world_free(w);
 }

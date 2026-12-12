@@ -6,7 +6,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::editor::editor_open_text_file;
+use crate::editor::editor::editor_open_text_file;
 use crate::gettext::tr_static;
 use crate::jupyter::ipynb_doc::ipynb_doc_clear_outputs;
 use crate::jupyter::ipynb_tab_private::*;

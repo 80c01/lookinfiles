@@ -4,68 +4,46 @@
  * (with a file changed on disk), the prefixes (C-x, M-g, C-h, C-g), moves
  * with and without the mark, kill / yank, undo / redo, the case and fill
  * keys, pages and C-l, the incremental search (steps, DEL, C-w, wrapping,
- * failing, case, accepting and cancelling, other keys ending it). The C it
- * calls (editor.c) is wrapped; editor_modes (Rust) is real: the text its
- * commands change, the alignment tags, the wrapping, the file written, the
- * notebook stepped, its messages in the echo area. Needs a display (GTK):
+ * failing, case, accepting and cancelling, other keys ending it). The
+ * editor and editor_modes (Rust) are real: the text the commands change,
+ * the alignment tags, the wrapping, the files written (the files-changed
+ * event seen), the closes asking (answered Cancel), the splits (closed),
+ * the line numbers, the modes switched, the buffer opened, the notebook
+ * stepped, the messages in the echo area. Needs a display (GTK):
  * skipped without one. */
 #include "core/app_events.h"
 #include "editor/editor.h"
 #include "editor/editor_modes.h"
 #include "editor/editor_modes_private.h"
 #include "editor/editor_watch.h"
+#include "widgets/dialog.h"
+#include "widgets/diff_gutter.h"
 #include "display_test.h"
 #include <glib/gstdio.h>
+#ifdef HAVE_GSV
+#include <gtksourceview/gtksource.h>
+#endif
 #include <string.h>
 
 static GString* events;
 
 static const gchar* tab_id(EditorTab* tab);
 
-void __wrap_editor_set_tab_mode(AppData* app, EditorTab* tab, EditorMode mode);
-void __wrap_editor_set_tab_mode(AppData* app, EditorTab* tab, EditorMode mode) {
+/* The language servers of the views a split makes: none */
+void __wrap_code_intel_attach(AppData* app, EditorTab* tab);
+void __wrap_code_intel_attach(AppData* app, EditorTab* tab) {
     (void)app;
-    g_string_append_printf(events, "[mode %s %d]", tab_id(tab), mode);
-    tab->mode = mode;
+    (void)tab;
+}
+void __wrap_code_intel_detach(AppData* app, EditorTab* tab);
+void __wrap_code_intel_detach(AppData* app, EditorTab* tab) {
+    (void)app;
+    (void)tab;
 }
 
-void __wrap_editor_close_tab(AppData* app, EditorTab* tab);
-void __wrap_editor_close_tab(AppData* app, EditorTab* tab) {
-    (void)app;
-    g_string_append_printf(events, "[close %s]", tab_id(tab));
-}
-
-void __wrap_editor_split_tab(AppData* app, EditorTab* tab, EditorMoveDirection dir);
-void __wrap_editor_split_tab(AppData* app, EditorTab* tab, EditorMoveDirection dir) {
-    (void)app;
-    g_string_append_printf(events, "[split %s %s]", tab_id(tab),
-                           dir == EDITOR_MOVE_RIGHT ? "right" : dir == EDITOR_MOVE_DOWN ? "down" : "?");
-}
-
-gint __wrap_editor_close_other_views(AppData* app, EditorTab* tab);
-gint __wrap_editor_close_other_views(AppData* app, EditorTab* tab) {
-    (void)app;
-    g_string_append_printf(events, "[only %s]", tab_id(tab));
-    return 0;
-}
-
-void __wrap_editor_toggle_line_numbers(AppData* app, EditorTab* tab);
-void __wrap_editor_toggle_line_numbers(AppData* app, EditorTab* tab) {
-    (void)app;
-    g_string_append_printf(events, "[numbers %s]", tab_id(tab));
-}
-
-gboolean __wrap_editor_save_current_force(AppData* app);
-gboolean __wrap_editor_save_current_force(AppData* app) {
+/* A save by the real editor_save_current_force(): the files changed */
+static void on_files_changed(AppData* app) {
     g_string_append_printf(events, "[save %s]", tab_id(app->last_focused_editor));
-    return TRUE;
-}
-
-EditorTab* __wrap_editor_open_buffer(AppData* app, const gchar* name, EditorMode mode);
-EditorTab* __wrap_editor_open_buffer(AppData* app, const gchar* name, EditorMode mode) {
-    (void)app;
-    g_string_append_printf(events, "[open buffer %s %d]", name, mode);
-    return NULL;
 }
 
 static void on_next_panel(AppData* app) {
@@ -78,6 +56,7 @@ typedef struct {
     EditorTab tab;
     EditorModeState st;
     GtkWidget* win;
+    GtkWidget* box;
     gchar* dir;
 } World;
 
@@ -92,6 +71,7 @@ static World* world_new(const gchar* name, const gchar* text) {
     the_world = w;
     w->app = g_new0(AppData, 1);
     app_events_subscribe(w->app, APP_EVENT_FOCUS_NEXT_PANEL, on_next_panel);
+    app_events_subscribe(w->app, APP_EVENT_FILES_CHANGED, on_files_changed);
     w->win = gtk_window_new();
     gtk_window_set_default_size(GTK_WINDOW(w->win), 400, 300);
     w->app->window = GTK_WINDOW(w->win);
@@ -100,11 +80,19 @@ static World* world_new(const gchar* name, const gchar* text) {
     t->name = g_strdup(name);
     t->mode = name != NULL && g_str_has_suffix(name, ".org") ? EDITOR_MODE_ORGMODE : EDITOR_MODE_EMACS;
     t->mode_state = &w->st;
+#ifdef HAVE_GSV
+    t->buffer = GTK_TEXT_BUFFER(gtk_source_buffer_new(NULL)); /* a split's view shares it */
+#else
     t->buffer = gtk_text_buffer_new(NULL);
+#endif
     gtk_text_buffer_set_text(t->buffer, text, -1);
     GtkTextIter s;
     gtk_text_buffer_get_start_iter(t->buffer, &s);
     gtk_text_buffer_place_cursor(t->buffer, &s);
+    /* the view's own cursor, as editor_view_build() keeps it (a split's
+     * view closed gives it back) */
+    t->view_insert = gtk_text_buffer_create_mark(t->buffer, NULL, &s, FALSE);
+    t->view_bound = gtk_text_buffer_create_mark(t->buffer, NULL, &s, FALSE);
     gtk_text_buffer_set_modified(t->buffer, FALSE);
     w->st.tab = t;
     w->st.app = w->app;
@@ -118,15 +106,37 @@ static World* world_new(const gchar* name, const gchar* text) {
     gtk_box_append(GTK_BOX(t->tab_label), gtk_image_new());
     gtk_box_append(GTK_BOX(t->tab_label), gtk_label_new(NULL));
     emacs_build_ui(t, &w->st);
+    /* the other modes' bars too: the real editor_set_tab_mode() switches */
+    notepad_build_ui(t, &w->st);
+    vim_build_ui(t, &w->st);
     gtk_box_append(GTK_BOX(box), w->st.emacs_box);
-    gtk_window_set_child(GTK_WINDOW(w->win), box);
+    gtk_box_append(GTK_BOX(box), w->st.np_box);
+    gtk_box_append(GTK_BOX(box), w->st.vim_box);
+    gtk_widget_set_visible(w->st.np_box, FALSE);
+    gtk_widget_set_visible(w->st.vim_box, FALSE);
+    w->box = box;
+    gtk_window_set_child(GTK_WINDOW(w->win), app_dialog_window_overlay_new(box));
+    w->app->editors = g_list_append(NULL, t);
     gtk_window_present(GTK_WINDOW(w->win));
     g_string_truncate(events, 0);
     return w;
 }
 
+/* The views the real editor makes (a split's, a buffer's), not the test's */
+static EditorTab* made_view(World* w) {
+    for (GList* l = w->app->editors; l != NULL; l = l->next) {
+        if (l->data != &w->tab) return l->data;
+    }
+    return NULL;
+}
+
 static void world_free(World* w) {
     EditorModeState* st = &w->st;
+    for (EditorTab* t = made_view(w); t != NULL; t = made_view(w)) editor_close_tab(w->app, t);
+    editor_watch_free(w->app); /* (save watches the file) */
+    g_clear_pointer(&w->app->editors, g_list_free);
+    vim_free(&w->tab);
+    the_world = NULL; /* (no dialog to answer any more) */
     gtk_window_destroy(GTK_WINDOW(w->win));
     while (g_main_context_iteration(NULL, FALSE)) {}
     editor_watch_free(w->app);
@@ -147,7 +157,48 @@ static void world_free(World* w) {
     }
     g_free(w->app);
     g_free(w);
-    the_world = NULL;
+}
+
+/* The question the real editor_close_tab() asks for a modified file
+ * without another view: logged as [close <name>], answered Cancel (the
+ * tab kept) */
+static GtkWidget* find_label_ending(GtkWidget* w, const gchar* end) {
+    if (GTK_IS_LABEL(w) && g_str_has_suffix(gtk_label_get_text(GTK_LABEL(w)), end)) return w;
+    for (GtkWidget* c = gtk_widget_get_first_child(w); c != NULL; c = gtk_widget_get_next_sibling(c)) {
+        GtkWidget* f = find_label_ending(c, end);
+        if (f != NULL) return f;
+    }
+    return NULL;
+}
+
+static gboolean answer_close(gpointer data) {
+    (void)data;
+    World* w = the_world;
+    if (w == NULL || !app_dialog_is_open(GTK_WINDOW(w->win))) return G_SOURCE_CONTINUE;
+    static const gchar* const END = " has unsaved changes. Close anyway?";
+    GtkWidget* l = find_label_ending(w->win, END);
+    g_assert_nonnull(l);
+    const gchar* text = gtk_label_get_text(GTK_LABEL(l));
+    g_string_append_printf(events, "[close %.*s]", (gint)(strlen(text) - strlen(END)), text);
+    app_dialog_dismiss_top(GTK_WINDOW(w->win));
+    return G_SOURCE_CONTINUE;
+}
+
+/* A split made (the real editor_split_tab(): a second view of the file in
+ * a notebook of its own, right of or below the tab's) logged and closed */
+static void log_split(World* w) {
+    EditorTab* twin = made_view(w);
+    if (twin == NULL) return;
+    g_assert_true(twin->buffer == w->tab.buffer);
+    GtkWidget* paned = gtk_widget_get_parent(twin->nb);
+    g_assert_true(GTK_IS_PANED(paned));
+    g_assert_true(gtk_paned_get_end_child(GTK_PANED(paned)) == twin->nb);
+    gboolean right = gtk_orientable_get_orientation(GTK_ORIENTABLE(paned)) == GTK_ORIENTATION_HORIZONTAL;
+    g_string_append_printf(events, "[split t0 %s]", right ? "right" : "down");
+    editor_close_tab(w->app, twin);
+    g_assert_null(made_view(w));
+    gtk_widget_grab_focus(w->tab.view);
+    w->app->last_focused_editor = &w->tab;
 }
 
 static void settle(World* w, gint ms) {
@@ -657,8 +708,12 @@ static void test_mx(void) {
     events_are("");
     g_assert_cmpint(gtk_text_view_get_wrap_mode(GTK_TEXT_VIEW(w->tab.view)), ==, GTK_WRAP_NONE);
     g_assert_cmpstr(echo(w), ==, "Visual-Line mode disabled");
+    /* the view's numbers toggled (the real editor_toggle_line_numbers()) */
+    diff_gutter_attach(w->tab.view, TRUE);
+    g_assert_false(diff_gutter_get_line_numbers(w->tab.view));
     mx(w, "display-line-numbers-mode");
-    events_are("[numbers t0]");
+    events_are("");
+    g_assert_true(diff_gutter_get_line_numbers(w->tab.view));
     g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_NONE);
     /* undo / redo */
     gtk_text_buffer_set_text(w->tab.buffer, "hello world", -1);
@@ -675,22 +730,37 @@ static void test_mx(void) {
     g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_NONE);
     /* major modes */
     mx(w, "Org-Mode");
-    events_are("[mode t0 3]");
+    events_are("");
+    g_assert_cmpint(w->tab.mode, ==, EDITOR_MODE_ORGMODE); /* the real editor_set_tab_mode() */
     g_assert_false(w->tab.text_mode);
     g_assert_cmpstr(echo(w), ==, "Org-mode enabled");
-    /* left open: the new mode builds its own bars (editor_set_tab_mode) */
-    g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_MX);
+    /* the minibuffer closed by the new mode's bars (editor_set_tab_mode) */
+    g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_NONE);
     mx(w, "text-mode");
-    events_are("[mode t0 2]");
+    events_are("");
+    g_assert_cmpint(w->tab.mode, ==, EDITOR_MODE_EMACS);
     g_assert_true(w->tab.text_mode);
     g_assert_cmpstr(echo(w), ==, "Text mode enabled");
     w->tab.text_mode = FALSE;
     /* Org commands only on Org tabs */
     mx(w, "org-cycle");
     g_assert_cmpstr(echo(w), ==, "[Undefined command: org-cycle]");
-    /* dunnet: its buffer opened (here: none) */
+    /* dunnet: its buffer opened (the real editor_open_buffer(): an Emacs
+     * buffer tab in the preview notebook), closed */
+    w->app->notebook = g_object_ref_sink(gtk_notebook_new());
     mx(w, " Dunnet ");
-    events_are("[open buffer *dungeon* 2]");
+    events_are("");
+    EditorTab* dungeon = made_view(w);
+    g_assert_nonnull(dungeon);
+    g_assert_cmpstr(dungeon->name, ==, "*dungeon*");
+    g_assert_cmpint(dungeon->mode, ==, EDITOR_MODE_EMACS);
+    g_assert_true(dungeon->is_buffer);
+    g_assert_true(dungeon->nb == w->app->notebook);
+    editor_close_tab(w->app, dungeon);
+    g_assert_null(made_view(w));
+    g_clear_object(&w->app->notebook);
+    w->app->last_focused_editor = &w->tab;
+    gtk_widget_grab_focus(w->tab.view);
     g_assert_cmpint(st->emacs_mini_mode, ==, EMACS_MINI_NONE);
     /* auto-revert-mode toggles */
     mx(w, "auto-revert-mode");
@@ -717,7 +787,7 @@ static void test_mx(void) {
     gchar* target = g_build_filename(w->dir, "new.txt", NULL);
     gchar* text = text_of(w);
     activate(w, target);
-    events_are("");
+    events_are("[save t0]"); /* (written: the files changed) */
     /* written there, the tab that file now */
     gchar* written = NULL;
     g_assert_true(g_file_get_contents(target, &written, NULL, NULL));
@@ -912,12 +982,12 @@ static void test_prefixes(void) {
         GdkModifierType mods;
         const gchar* ev;
         const gchar* echo;
-    } CX[] = {{GDK_KEY_c, GDK_CONTROL_MASK, "[close t0]", NULL},
-              {GDK_KEY_C, GDK_CONTROL_MASK, "[close t0]", NULL},
+    } CX[] = {{GDK_KEY_c, GDK_CONTROL_MASK, "[close a.txt]", NULL},
+              {GDK_KEY_C, GDK_CONTROL_MASK, "[close a.txt]", NULL},
               {GDK_KEY_2, 0, "[split t0 down]", ""},
               {GDK_KEY_3, 0, "[split t0 right]", ""},
-              {GDK_KEY_0, 0, "[close t0]", NULL},
-              {GDK_KEY_1, 0, "[only t0]", ""},
+              {GDK_KEY_0, 0, "[close a.txt]", NULL},
+              {GDK_KEY_1, 0, "", ""},
               {GDK_KEY_2, GDK_CONTROL_MASK, "", "[C-x command complete]"},
               {GDK_KEY_0, GDK_ALT_MASK, "", "[C-x command complete]"},
               {GDK_KEY_1, GDK_CONTROL_MASK, "", "[C-x command complete]"},
@@ -926,14 +996,26 @@ static void test_prefixes(void) {
               {GDK_KEY_Left, 0, "", ""},                /* page 1 */
               {GDK_KEY_f, GDK_CONTROL_MASK, "", NULL},
               {GDK_KEY_z, 0, "", "[C-x command complete]"}};
-    /* The tab's page in a notebook of three, the second shown */
-    GtkWidget* nb = g_object_ref_sink(gtk_notebook_new());
+    /* The tab's page in a notebook of three of the editor panel, the second
+     * shown (the real editor: closes ask, answered Cancel, for the buffer
+     * made modified; splits make a second view, closed; C-x 1 has no other
+     * view to close) */
+    w->app->editor_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_box_append(GTK_BOX(w->box), w->app->editor_box);
+    gtk_window_set_default_size(GTK_WINDOW(w->win), 1000, 700);
+    GtkWidget* nb = g_object_ref(gtk_notebook_new());
+    gtk_box_append(GTK_BOX(w->app->editor_box), nb);
     for (gint i = 0; i < 3; i++) gtk_notebook_append_page(GTK_NOTEBOOK(nb), gtk_label_new("p"), NULL);
     w->tab.container = gtk_notebook_get_nth_page(GTK_NOTEBOOK(nb), 1);
+    w->tab.nb = nb;
     gtk_notebook_set_current_page(GTK_NOTEBOOK(nb), 1);
     for (guint i = 0; i < G_N_ELEMENTS(CX); i++) {
+        gboolean modified = gtk_text_buffer_get_modified(w->tab.buffer);
+        gtk_text_buffer_set_modified(w->tab.buffer, TRUE);
         g_assert_true(key(w, GDK_KEY_x, GDK_CONTROL_MASK));
         g_assert_true(key(w, CX[i].keyval, CX[i].mods));
+        log_split(w);
+        gtk_text_buffer_set_modified(w->tab.buffer, modified);
         events_are(CX[i].ev);
         if (CX[i].keyval == GDK_KEY_Right) g_assert_cmpint(gtk_notebook_get_current_page(GTK_NOTEBOOK(nb)), ==, 2);
         else g_assert_cmpint(gtk_notebook_get_current_page(GTK_NOTEBOOK(nb)), ==, 1);
@@ -942,6 +1024,7 @@ static void test_prefixes(void) {
         g_assert_cmpint(st->emacs_prefix, ==, EMACS_PREFIX_NONE);
     }
     w->tab.container = NULL;
+    w->tab.nb = NULL;
     g_object_unref(nb);
     /* C-x u: undo */
     GtkTextIter it;
@@ -1607,6 +1690,7 @@ int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
     events = g_string_new(NULL);
+    g_timeout_add(5, answer_close, NULL);
     g_test_add_func("/editor_emacs/build", test_build);
     g_test_add_func("/editor_emacs/echo", test_echo);
     g_test_add_func("/editor_emacs/prompt", test_prompt);
