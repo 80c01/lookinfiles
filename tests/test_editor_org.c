@@ -5,18 +5,18 @@
  * priorities, tags, checkboxes and cookies, tables, timestamps, templates,
  * the prompts (dates, tags, links, regexps), links opened, navigation, the
  * C-c prefixes and their messages, the keys claimed, the M-x names. The C
- * functions it calls (editor_emacs.c, editor_vim.c, editor.c) and the
- * clock are wrapped. Needs a display (GTK): skipped without one. */
+ * functions it calls (editor_emacs.c, editor.c) and the clock are wrapped;
+ * Vim tabs have a real engine (Insert mode unless set otherwise). Needs a display (GTK): skipped without one. */
 #include "editor/editor.h"
 #include "editor/editor_modes.h"
 #include "editor/editor_modes_private.h"
+#include "vim/vim_engine.h"
 #include "display_test.h"
 #include <glib/gstdio.h>
 #include <string.h>
 
 static GString* events;
 static gchar* echo;
-static gboolean inserting;
 
 typedef struct {
     EditorTab* tab;
@@ -30,13 +30,6 @@ void __wrap_emacs_echo(EditorTab* tab, const gchar* msg) {
     (void)tab;
     g_free(echo);
     echo = g_strdup(msg);
-}
-
-void __wrap_vim_echo(EditorTab* tab, const gchar* msg);
-void __wrap_vim_echo(EditorTab* tab, const gchar* msg) {
-    (void)tab;
-    g_free(echo);
-    echo = g_strdup_printf("vim: %s", msg);
 }
 
 void __wrap_emacs_prompt(EditorTab* tab, const gchar* text, const gchar* initial, EmacsPromptFunc cb, gchar* data);
@@ -55,12 +48,6 @@ void __wrap_emacs_prompt_set_completions(EditorTab* tab, GPtrArray* candidates, 
     }
     g_string_append(events, "]");
     g_ptr_array_unref(candidates);
-}
-
-gboolean __wrap_vim_is_inserting(EditorTab* tab);
-gboolean __wrap_vim_is_inserting(EditorTab* tab) {
-    (void)tab;
-    return inserting;
 }
 
 void __wrap_editor_tab_label_update(EditorTab* tab);
@@ -103,6 +90,20 @@ typedef struct {
     GtkWidget* win;
 } World;
 
+/* Vim's Insert mode on or off: the engine of the tab (made the first
+ * time), the cursor left where it is */
+static void set_inserting(World* w, gboolean on) {
+    static const VimHost HOST = {0};
+    if (w->st.vim == NULL) w->st.vim = vim_engine_new(w->tab.buffer, &HOST, &w->tab);
+    GtkTextIter it;
+    gtk_text_buffer_get_iter_at_mark(w->tab.buffer, &it, gtk_text_buffer_get_insert(w->tab.buffer));
+    gint at = gtk_text_iter_get_offset(&it);
+    vim_engine_reset(w->st.vim);
+    if (on) vim_engine_feed(w->st.vim, 'i');
+    gtk_text_buffer_get_iter_at_offset(w->tab.buffer, &it, at);
+    gtk_text_buffer_place_cursor(w->tab.buffer, &it);
+}
+
 static World* world_new(const gchar* name, EditorMode mode, const gchar* text) {
     World* w = g_new0(World, 1);
     w->app = g_new0(AppData, 1);
@@ -123,7 +124,8 @@ static World* world_new(const gchar* name, EditorMode mode, const gchar* text) {
     gtk_window_set_child(GTK_WINDOW(w->win), w->tab.view);
     g_string_truncate(events, 0);
     g_clear_pointer(&echo, g_free);
-    inserting = TRUE;
+    w->st.vim_cl_echo = g_object_ref_sink(gtk_label_new(""));
+    if (mode == EDITOR_MODE_VIM) set_inserting(w, TRUE);
     return w;
 }
 
@@ -132,6 +134,8 @@ static void world_free(World* w) {
     gtk_window_destroy(GTK_WINDOW(w->win));
     g_object_unref(w->tab.buffer);
     g_object_unref(w->st.np_status_label);
+    g_object_unref(w->st.vim_cl_echo);
+    if (w->st.vim != NULL) vim_engine_free(w->st.vim);
     g_free(w->tab.name);
     g_free(w->tab.path);
     g_free(w->app);
@@ -331,7 +335,7 @@ static void test_folding(void) {
     assert_hidden(w, "000101");
     cursor_at(w, 1, 0);
     g_assert_true(key(w, GDK_KEY_Tab, 0));
-    echo_is("vim: EMPTY ENTRY");
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(w->st.vim_cl_echo)), ==, "EMPTY ENTRY"); /* vim_echo */
     w->tab.mode = EDITOR_MODE_NOTEPAD;
     cursor_at(w, 2, 0);
     g_assert_true(key(w, GDK_KEY_Tab, 0));
@@ -617,15 +621,15 @@ static void test_tables_templates(void) {
     g_assert_false(key(w, GDK_KEY_Return, 0));
     /* RET in a table in Vim's normal mode: not taken */
     w->tab.mode = EDITOR_MODE_VIM;
-    inserting = FALSE;
+    set_inserting(w, FALSE);
     cursor_at(w, 0, 2);
     g_assert_false(key(w, GDK_KEY_Return, 0));
     cursor_at(w, gtk_text_buffer_get_line_count(w->tab.buffer) - 1, 2);
     /* The template: TAB expands it (not in Vim's normal mode) */
     w->tab.mode = EDITOR_MODE_VIM;
-    inserting = FALSE;
+    set_inserting(w, FALSE);
     g_assert_false(key(w, GDK_KEY_Tab, 0));
-    inserting = TRUE;
+    set_inserting(w, TRUE);
     g_assert_true(key(w, GDK_KEY_Tab, 0));
     t = text_of(w);
     g_assert_true(g_str_has_suffix(t, "\n#+begin_src \n\n#+end_src"));

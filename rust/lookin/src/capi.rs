@@ -384,6 +384,8 @@ pub mod editor {
         pub fn editor_tab_label_update(tab: *mut EditorTab);
         pub fn editor_apply_language(buffer: *mut gtk4::ffi::GtkTextBuffer, name: *const c_char);
         pub fn editor_save_current(app: *mut AppData) -> Gboolean;
+        pub fn editor_save_current_force(app: *mut AppData) -> Gboolean;
+        pub fn editor_close_other_views(app: *mut AppData, tab: *mut EditorTab) -> c_int;
         pub fn editor_remove_page(app: *mut AppData, child: *mut GtkWidget);
         pub fn editor_add_page(app: *mut AppData, child: *mut GtkWidget, label: *mut GtkWidget);
         pub fn editor_add_page_like_file(app: *mut AppData, child: *mut GtkWidget, label: *mut GtkWidget);
@@ -438,6 +440,7 @@ pub mod editor_modes {
                                       target_width: std::ffi::c_int);
         pub fn editor_mode_goto_line(tab: *mut EditorTab, line: std::ffi::c_int);
         pub fn editor_bar_label_shrinkable(label: *mut gtk4::ffi::GtkWidget, mode: gtk4::pango::ffi::PangoEllipsizeMode);
+        pub fn editor_modes_step_tab(tab: *mut EditorTab, step: std::ffi::c_int);
     }
 }
 
@@ -454,17 +457,6 @@ pub mod editor_emacs {
                             data: *mut c_char);
         pub fn emacs_prompt_set_completions(tab: *mut EditorTab, candidates: *mut GPtrArray, last_word: Gboolean);
         pub fn emacs_echo(tab: *mut EditorTab, msg: *const c_char);
-    }
-}
-
-/// src/editor/editor_vim.c (C, editor_modes_private.h)
-pub mod editor_vim {
-    use crate::core::app_types::EditorTab;
-    use crate::glib::Gboolean;
-
-    extern "C" {
-        pub fn vim_is_inserting(tab: *mut EditorTab) -> Gboolean;
-        pub fn vim_echo(tab: *mut EditorTab, msg: *const std::ffi::c_char);
     }
 }
 

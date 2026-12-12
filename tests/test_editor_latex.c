@@ -11,7 +11,7 @@
  * \begin and its \end (renamed while typing, the link ended by an edit
  * elsewhere or a broken name, one undo step for both, undo and redo not
  * renaming again, Vim's own undo, two views). editor_mode_message,
- * emacs_prompt and vim_is_inserting (still C) are wrapped. Needs a display
+ * emacs_prompt (still C) is wrapped; Vim's Insert mode is the engine's. Needs a display
  * (GTK): skipped without one. */
 #include "editor/editor_modes.h"
 #include "editor/editor_modes_private.h"
@@ -21,7 +21,6 @@
 #include <string.h>
 
 static GString* events;
-static gboolean inserting;
 static EmacsPromptFunc prompt_cb;
 static EditorTab* prompt_tab;
 static gchar* prompt_data;
@@ -39,12 +38,6 @@ void __wrap_emacs_prompt(EditorTab* tab, const gchar* text, const gchar* initial
     prompt_cb = cb;
     prompt_tab = tab;
     prompt_data = data;
-}
-
-gboolean __wrap_vim_is_inserting(EditorTab* tab);
-gboolean __wrap_vim_is_inserting(EditorTab* tab) {
-    (void)tab;
-    return inserting;
 }
 
 static void answer_prompt(const gchar* text) {
@@ -155,7 +148,6 @@ static World* world_new(const gchar* text, const gchar* path, EditorMode mode) {
     editor_latex_attach(t);
     set_text(w->buffer, text);
     g_string_truncate(events, 0);
-    inserting = FALSE;
     return w;
 }
 
@@ -338,11 +330,12 @@ static void test_enter(void) {
     w->tab.mode = EDITOR_MODE_VIM;
     set_text(w->buffer, "\\begin{a}|");
     g_assert_false(key(w, GDK_KEY_Return, 0));
-    inserting = TRUE;
+    vim_engine_feed(w->vim, 'A'); /* Insert mode, at the line end */
     g_assert_false(key(w, GDK_KEY_Return, SHF));
     g_assert_false(key(w, GDK_KEY_b, CTL));
     g_assert_true(key(w, GDK_KEY_Return, 0));
     assert_text(w, "\\begin{a}\n    |\n\\end{a}");
+    vim_engine_reset(w->vim); /* Insert mode left: its change closed */
     gtk_text_buffer_undo(w->buffer);
     assert_text(w, "\\begin{a}|");
     world_free(w);

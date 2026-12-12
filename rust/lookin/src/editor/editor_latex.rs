@@ -6,7 +6,7 @@
 
 use crate::capi::editor::editor_mode_message;
 use crate::capi::editor_emacs::emacs_prompt;
-use crate::capi::editor_vim::vim_is_inserting;
+use crate::editor::editor_vim::vim_is_inserting;
 use crate::code::code_symbol::{code_lang_from_name, LANG_LATEX};
 use crate::core::app_types::EditorTab;
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
