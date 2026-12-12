@@ -387,10 +387,10 @@ pub mod terminal {
     }
 }
 
-/// What task_run calls in C: src/latex/latex_build.h
+/// src/tasks/task_run.h
 pub mod task_run {
     use crate::core::app_types::AppData;
-    use std::ffi::{c_char, c_int, c_void};
+    use std::ffi::{c_int, c_void};
 
     pub const TASK_RUN_NO_TASK: c_int = 0;
     pub const TASK_RUN_OK: c_int = 1;
@@ -398,19 +398,7 @@ pub mod task_run {
     pub type TaskRunDoneFunc = unsafe extern "C" fn(app: *mut AppData, result: c_int, data: *mut c_void);
 
     extern "C" {
-        pub fn latex_build_show_built(app: *mut AppData, pdf: *const c_char);
         pub fn task_run_build_then(app: *mut AppData, done: Option<TaskRunDoneFunc>, data: *mut c_void);
-    }
-}
-
-/// src/latex/latex_build.h (C)
-pub mod latex_build {
-    use crate::core::app_types::AppData;
-    use std::ffi::c_char;
-
-    extern "C" {
-        pub fn latex_build_saved(app: *mut AppData, path: *const c_char);
-        pub fn latex_build_show_pdf(app: *mut AppData, path: *const c_char);
     }
 }
 

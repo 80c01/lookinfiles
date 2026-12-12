@@ -10,9 +10,9 @@
 //!
 //! Written on the C API of GLib and GIO, as the C was.
 
-use crate::capi::task_run::latex_build_show_built;
 use crate::editor::editor::editor_tab_write;
 use crate::editor::editor_modes::editor_tab_label_update;
+use crate::latex::latex_build::latex_build_show_built;
 use crate::editor::editor_watch::{editor_watch_before_save, EDITOR_WATCH_SAVE_OK};
 use crate::code::code_diag::{code_diag_entry_free, code_diag_set_task, CodeDiagEntry};
 use crate::code::lsp_protocol::LspDiagnostic;

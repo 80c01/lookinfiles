@@ -227,6 +227,7 @@ pub mod jupyter {
 }
 
 pub mod latex {
+    pub mod latex_build;
     pub mod latex_edit;
     pub mod latex_log;
     pub mod latex_root;
