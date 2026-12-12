@@ -175,17 +175,33 @@ static void wait_read(GtkWidget* page) {
     spin(20);
 }
 
-/* The paned's max position once its placement matches it, up to 10 s: on a
- * loaded machine a late layout changes the size after the first placement */
-static gint paned_settle(GtkWidget* paned, gboolean stats) {
-    gint max = 0;
+/* A paned's first placement and its max position then: the tab places it
+ * once, at its first width; on a loaded machine a later layout can change
+ * the width after that, and the placement stays */
+typedef struct {
+    gint pos;
+    gint max;
+} Placed;
+
+static void on_placed(GObject* paned, GParamSpec* pspec, gpointer data) {
+    (void)pspec;
+    Placed* p = data;
+    gboolean set = FALSE;
+    g_object_get(paned, "position-set", &set, NULL);
+    if (p->max >= 0 || !set) return; /* GTK's own placement before the tab's */
+    p->pos = gtk_paned_get_position(GTK_PANED(paned));
+    g_object_get(paned, "max-position", &p->max, NULL);
+}
+
+static void watch_placed(GtkWidget* paned, Placed* p) {
+    p->pos = p->max = -1;
+    g_signal_connect(paned, "notify::position", G_CALLBACK(on_placed), p);
+}
+
+static void wait_placed(Placed* p) {
     gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
-    for (;;) {
-        g_object_get(paned, "max-position", &max, NULL);
-        gint want = stats ? MAX(max - 380, max / 2) : max / 2;
-        if (gtk_paned_get_position(GTK_PANED(paned)) == want || g_get_monotonic_time() >= end) return max;
-        spin(10);
-    }
+    while (p->max < 0 && g_get_monotonic_time() < end) spin(10);
+    g_assert_cmpint(p->max, >=, 100);
 }
 
 static gboolean key(GtkWidget* w, guint keyval, GdkModifierType mods) {
@@ -248,6 +264,9 @@ static void test_tab(void) {
     disk_usage_tab_show(app, w.root);
     GtkWidget* page = app->disk_usage_page;
     g_assert_nonnull(page);
+    Placed body, split;
+    watch_placed(paned_of(page, 0), &body);
+    watch_placed(paned_of(page, 1), &split);
     g_assert_true(gtk_widget_has_css_class(page, "disk-usage"));
     g_assert_cmpint(gtk_notebook_page_num(nb, page), ==, 2); /* after the help */
     g_assert_cmpint(gtk_notebook_get_current_page(nb), ==, 2);
@@ -265,10 +284,10 @@ static void test_tab(void) {
     g_assert_false(gtk_widget_get_visible(header_button(page, 2)));
     wait_read(page);
     /* Placed once sized: the statistics 380 wide, the list and the views half each */
-    gint max = paned_settle(paned_of(page, 0), TRUE);
-    g_assert_cmpint(gtk_paned_get_position(GTK_PANED(paned_of(page, 0))), ==, MAX(max - 380, max / 2));
-    max = paned_settle(paned_of(page, 1), FALSE);
-    g_assert_cmpint(gtk_paned_get_position(GTK_PANED(paned_of(page, 1))), ==, max / 2);
+    wait_placed(&body);
+    g_assert_cmpint(body.pos, ==, MAX(body.max - 380, body.max / 2));
+    wait_placed(&split);
+    g_assert_cmpint(split.pos, ==, split.max / 2);
     g_assert_false(gtk_widget_get_visible(progress_of(page)));
     g_assert_true(gtk_widget_get_visible(header_button(page, 1)));
     gchar* size = g_format_size(23015);
