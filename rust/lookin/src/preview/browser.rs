@@ -107,7 +107,11 @@ unsafe fn launch_external(app: *mut AppData, uri: *const c_char) {
 /// TRUE when built with a web engine (browser tabs available)
 #[no_mangle]
 pub extern "C" fn browser_available() -> Gboolean {
-    web_engine_available()
+    // the C engine of Windows builds (capi) is an unsafe extern
+    #[allow(unused_unsafe)]
+    unsafe {
+        web_engine_available()
+    }
 }
 
 unsafe fn ensure_css() {

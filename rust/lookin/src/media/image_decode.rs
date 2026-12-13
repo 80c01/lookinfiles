@@ -24,8 +24,6 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::io::Read;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
 use std::ptr::null_mut;
 use std::sync::Mutex;
 
@@ -174,8 +172,13 @@ struct Stat {
 }
 
 unsafe fn stat_of(path: *const c_char) -> Option<Stat> {
-    let p = std::ffi::OsStr::from_bytes(CStr::from_ptr(path).to_bytes());
-    std::fs::metadata(p).ok().map(|m| Stat { mtime: m.mtime(), size: m.size() as i64 })
+    let p = crate::glib::path_from_bytes(CStr::from_ptr(path).to_bytes());
+    let m = std::fs::metadata(p).ok()?;
+    #[cfg(unix)]
+    let mtime = std::os::unix::fs::MetadataExt::mtime(&m);
+    #[cfg(not(unix))]
+    let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+    Some(Stat { mtime, size: m.len() as i64 })
 }
 
 /// The last image decoded whole, upright, for the zoom: a step scales it
@@ -265,8 +268,8 @@ unsafe fn apply_orientation(pix: *mut GdkPixbuf, orientation: c_int) -> *mut Gdk
 
 /// First bytes of a file
 unsafe fn read_head(path: *const c_char, buf: &mut [u8]) -> usize {
-    let p = std::ffi::OsStr::from_bytes(CStr::from_ptr(path).to_bytes());
-    let Ok(mut f) = std::fs::File::open(p) else { return 0 };
+    let p = crate::glib::path_from_bytes(CStr::from_ptr(path).to_bytes());
+    let Ok(mut f) = std::fs::File::open(&p) else { return 0 };
     let mut n = 0;
     while n < buf.len() {
         match f.read(&mut buf[n..]) {
@@ -279,12 +282,12 @@ unsafe fn read_head(path: *const c_char, buf: &mut [u8]) -> usize {
 
 /// Embedded JPEG preview of a camera RAW file, and its EXIF details
 unsafe fn raw_preview(path: *const c_char, exif: &mut *mut ExifInfo) -> *mut GdkPixbuf {
-    let p = std::ffi::OsStr::from_bytes(CStr::from_ptr(path).to_bytes());
-    match std::fs::metadata(p) {
-        Ok(m) if m.size() <= MAX_RAW_FILE => {}
+    let p = crate::glib::path_from_bytes(CStr::from_ptr(path).to_bytes());
+    match std::fs::metadata(&p) {
+        Ok(m) if m.len() <= MAX_RAW_FILE => {}
         _ => return null_mut(),
     }
-    let Ok(data) = std::fs::read(p) else { return null_mut() };
+    let Ok(data) = std::fs::read(&p) else { return null_mut() };
     *exif = exif_parse(data.as_ptr(), data.len());
     let (mut off, mut n) = (0usize, 0usize);
     if exif_find_preview(data.as_ptr(), data.len(), &mut off, &mut n) != FALSE {

@@ -37,7 +37,7 @@ type SetInt = unsafe extern "C" fn(*mut gtk::GtkCalendar, c_int);
 /// with 4.14 or later), looked up in the GTK the program runs with: the
 /// build only asks for 4.12
 unsafe fn calendar_setters() -> Option<[SetInt; 3]> {
-    let look = |name: &CStr| libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr());
+    let look = |name: &CStr| crate::glib::library_symbol(c"libgtk-4-1.dll", name);
     let (day, year, month) = (look(c"gtk_calendar_set_day"), look(c"gtk_calendar_set_year"),
                               look(c"gtk_calendar_set_month"));
     if day.is_null() || year.is_null() || month.is_null() {

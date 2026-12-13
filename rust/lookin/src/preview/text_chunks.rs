@@ -113,7 +113,16 @@ unsafe fn read_chunk(path: *const c_char, offset: i64, cancel: *mut gio::GCancel
     }
     let mut buf = vec![0u8; PREVIEW_BYTES];
     let mut n = 0;
-    if libc::fseeko(fp, offset as libc::off_t, libc::SEEK_SET) == 0 {
+    #[cfg(unix)]
+    let seeked = libc::fseeko(fp, offset as libc::off_t, libc::SEEK_SET) == 0;
+    #[cfg(windows)]
+    let seeked = {
+        extern "C" {
+            fn _fseeki64(fp: *mut libc::FILE, offset: i64, whence: std::ffi::c_int) -> std::ffi::c_int;
+        }
+        _fseeki64(fp, offset as i64, libc::SEEK_SET) == 0
+    };
+    if seeked {
         n = libc::fread(buf.as_mut_ptr().cast(), 1, PREVIEW_BYTES, fp);
     }
     libc::fclose(fp);

@@ -292,7 +292,7 @@ unsafe fn add_font_file(map: *mut pango_ffi::PangoFontMap, path: *const c_char,
                         error: *mut *mut glib::GError) -> glib::gboolean {
     static FUNC: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     let f = *FUNC.get_or_init(|| {
-        libc::dlsym(libc::RTLD_DEFAULT, c"pango_font_map_add_font_file".as_ptr()) as usize
+        crate::glib::library_symbol(c"libpango-1.0-0.dll", c"pango_font_map_add_font_file") as usize
     });
     if f == 0 {
         return 0;

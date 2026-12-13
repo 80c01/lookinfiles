@@ -513,7 +513,7 @@ unsafe fn load(path: *const c_char) -> *mut IpynbDoc {
     } else {
         let mut st: libc::stat = std::mem::zeroed();
         if libc::stat(path, &mut st) != 0
-            || (st.st_mode & libc::S_IFMT) != libc::S_IFREG
+            || (st.st_mode as u32 & libc::S_IFMT as u32) != libc::S_IFREG as u32
             || st.st_size as u64 > MAX_NOTEBOOK_BYTES
         {
             return null_mut();

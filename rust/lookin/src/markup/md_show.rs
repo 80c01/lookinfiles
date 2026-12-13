@@ -15,9 +15,12 @@ use crate::media::inline_animation::inline_image_new;
 use crate::theme::fonts::fonts_size;
 use crate::theme::icons::glyph_paintable;
 use gtk4::ffi as gtk;
+#[cfg(have_gsv)]
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, CStr, CString};
+#[cfg(have_gsv)]
+use std::ffi::CStr;
+use std::ffi::{c_char, c_int, CString};
 use std::ptr::null;
 
 // MdObjectKind

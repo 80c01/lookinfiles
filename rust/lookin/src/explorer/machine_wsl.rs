@@ -123,7 +123,7 @@ mod listing {
         mw.listed = true;
         let had = !mw.distros.is_null() && (*mw.distros).len > 0;
         if !mw.distros.is_null() {
-            gffi::g_ptr_array_unref(std::mem::replace(&mut mw.distros, null_mut()));
+            gffi::g_ptr_array_unref(std::mem::replace(&mut mw.distros, null_mut()).cast());
         }
         mw.distros = gio::g_task_propagate_pointer(res.cast(), null_mut()).cast();
         if had || (!mw.distros.is_null() && (*mw.distros).len > 0) {

@@ -109,6 +109,30 @@ pub fn path_from_bytes(b: &[u8]) -> std::path::PathBuf {
     }
 }
 
+/// A function of a loaded library looked up at run time (NULL when the
+/// library has none), for API newer than the oldest library the program
+/// supports. dll: the library's Windows file name; on Unix any loaded
+/// library is searched
+pub unsafe fn library_symbol(dll: &CStr, name: &CStr) -> *mut c_void {
+    #[cfg(unix)]
+    {
+        let _ = dll;
+        libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr())
+    }
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn GetModuleHandleA(name: *const c_char) -> *mut c_void;
+            fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
+        }
+        let module = GetModuleHandleA(dll.as_ptr());
+        if module.is_null() {
+            return std::ptr::null_mut();
+        }
+        GetProcAddress(module, name.as_ptr())
+    }
+}
+
 /// The bytes of a path in GLib's file name encoding
 pub fn path_bytes(p: &std::path::Path) -> std::borrow::Cow<'_, [u8]> {
     #[cfg(unix)]
