@@ -6,6 +6,7 @@ use crate::glib::{self, cstr, Gboolean, GArray, GHashTable, GHashTableIter};
 use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_long, c_void, CStr};
 use std::ptr::null_mut;
+use crate::core::file_types::file_kind_from_name;
 
 const SCAN_LIMIT: u32 = 5000;
 // DirSummarySort
@@ -22,7 +23,6 @@ const KIND_AUDIO: usize = 7;
 const DOC_KINDS: [usize; 10] = [1, 2, 3, 5, 10, 11, 12, 13, 23, 30];
 
 extern "C" {
-    fn file_kind_from_name(name: *const c_char) -> c_int;
     fn g_utf8_collate(a: *const c_char, b: *const c_char) -> c_int;
     fn g_utf8_offset_to_pointer(s: *const c_char, offset: c_long) -> *const c_char;
     fn g_date_time_format(datetime: *mut glib::GDateTime, format: *const c_char) -> *mut c_char;

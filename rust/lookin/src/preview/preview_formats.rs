@@ -9,6 +9,8 @@ use crate::gettext::{ntr, tr};
 use crate::glib::{self, Gboolean, GPtrArray, GString};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::{null, null_mut};
+use crate::core::file_types::{file_content_is_text, file_kind_detect, file_kind_is_text, file_kind_label};
+use crate::preview::preview_doc::{preview_doc_count, preview_doc_new_source};
 
 #[path = "preview_formats_docs.rs"]
 mod docs;
@@ -141,15 +143,6 @@ extern "C" {
         cancellable: *mut c_void,
         error: *mut *mut c_void,
     ) -> Gboolean;
-
-    fn preview_doc_count(n: u64) -> *mut c_char;
-    fn preview_doc_new_source(format: c_int, source: *mut c_char) -> *mut PreviewDoc;
-
-    fn file_kind_detect(name: *const c_char, head: *const u8, len: usize) -> c_int;
-    fn file_kind_is_text(kind: c_int) -> Gboolean;
-    fn file_content_is_text(head: *const u8, len: usize) -> Gboolean;
-    fn file_kind_label(kind: c_int) -> *const c_char;
-
 }
 
 /// ARCHIVE_ENTRY_DIR
@@ -202,8 +195,7 @@ pub(crate) fn format_size(n: u64) -> GStr {
 
 /// preview_doc_count()
 pub(crate) fn count(n: u64) -> GStr {
-    // SAFETY: returns a new string
-    GStr(unsafe { preview_doc_count(n) })
+    GStr(preview_doc_count(n))
 }
 
 /// g_set_error() of the GIO domain
@@ -954,7 +946,6 @@ pub(crate) unsafe fn new_source_take(format: c_int, source: *mut c_char) -> *mut
         preview_doc_new_source(format, source)
     }
 }
-
 
 /// The PreviewDoc fields the document builders set
 pub(crate) unsafe fn set_label_width(doc: *mut PreviewDoc, width: c_int) {

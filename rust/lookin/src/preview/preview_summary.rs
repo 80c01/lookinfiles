@@ -14,6 +14,8 @@ use crate::notes::note_types::{note_type_from_badge, note_type_from_filename, no
 use crate::search::deep_search_store::{deep_search_store_load, deep_search_store_path, deep_search_target_id, saved_deep_search_free, SavedDeepSearch, TextSearchOptions};
 use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
+use crate::core::file_types::file_family_name;
+use crate::explorer::explorer_row::{explorer_row_child, explorer_row_is, explorer_row_n_children};
 
 const NAME_MAX: c_long = 40; // PREVIEW_SUMMARY_NAME_MAX
 const FIELD_WIDTH: c_long = 14; // label column of "Label: value" lines
@@ -83,10 +85,6 @@ pub struct ExplorerRow {
 }
 
 extern "C" {
-    fn explorer_row_n_children(row: *mut ExplorerRow) -> c_uint;
-    fn explorer_row_child(row: *mut ExplorerRow, i: c_uint) -> *mut ExplorerRow;
-    fn explorer_row_is(row: *mut ExplorerRow, kind: *const c_char) -> Gboolean;
-    fn file_family_name(family: c_int) -> *const c_char;
     fn pango_parse_markup(markup: *const c_char, length: c_int, accel_marker: u32, attr_list: *mut *mut c_void, text: *mut *mut c_char, accel_char: *mut u32, error: *mut *mut c_void) -> Gboolean;
     fn g_format_size(size: u64) -> *mut c_char;
     fn g_utf8_strlen(p: *const c_char, max: isize) -> c_long;
@@ -362,12 +360,12 @@ pub unsafe extern "C" fn preview_summary_disk_lines(v: *const DiskVolume) -> *mu
 }
 
 unsafe fn is(row: *mut ExplorerRow, kind: &CStr) -> bool {
-    explorer_row_is(row, kind.as_ptr()) != 0
+    explorer_row_is(row.cast(), kind.as_ptr()) != 0
 }
 
 /// Children of a row, placeholders (type "-") excluded
 unsafe fn children(row: *mut ExplorerRow) -> impl Iterator<Item = *mut ExplorerRow> {
-    (0..explorer_row_n_children(row)).map(move |i| explorer_row_child(row, i)).filter(|&c| !is(c, c"-"))
+    (0..explorer_row_n_children(row.cast())).map(move |i| explorer_row_child(row.cast(), i).cast()).filter(|&c| !is(c, c"-"))
 }
 
 unsafe fn add_count(lines: *mut GPtrArray, label: *const c_char, n: usize) {

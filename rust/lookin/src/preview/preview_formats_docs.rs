@@ -18,6 +18,12 @@ use crate::mail::mail_view::MAIL_VIEW_MAX_PART;
 use crate::office::{docx, epub, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::mail::mail_box::{mail_box_free, mail_box_looks_like, mail_box_message, mail_box_scan};
+use crate::mail::mail_message::{mail_message_free, mail_message_parse};
+use crate::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
+use crate::mail::mail_view::{mail_view_format_date, mail_view_message};
+use crate::office::office97::office97_preview;
+use crate::preview::preview_doc::{preview_doc_add_font_file, preview_doc_add_font_span};
 
 /// ODP_MAX_DRAWN, PPTX_MAX_DRAWN, OFFICE97_MAX_DRAWN
 const MAX_DRAWN: c_uint = 20;
@@ -46,31 +52,6 @@ extern "C" {
     fn g_mapped_file_get_length(file: *mut c_void) -> usize;
     fn g_mapped_file_get_contents(file: *mut c_void) -> *const u8;
     fn g_mapped_file_unref(file: *mut c_void);
-
-    fn preview_doc_add_font_file(doc: *mut PreviewDoc, path: *const c_char);
-    fn preview_doc_add_font_span(doc: *mut PreviewDoc, start: c_int, end: c_int, description: *const c_char);
-
-    fn office97_preview(
-        path: *const c_char,
-        name: *const c_char,
-        size: i64,
-        max_text: usize,
-        zoom: f64,
-        max_drawn: c_uint,
-        raw: Gboolean,
-        error: *mut *mut c_void,
-    ) -> *mut PreviewDoc;
-
-    fn mail_box_looks_like(data: *const c_char, len: usize) -> Gboolean;
-    fn mail_box_scan(data: *const c_char, len: usize) -> *mut MailBox;
-    fn mail_box_free(mailbox: *mut MailBox);
-    fn mail_box_message(mailbox: *const MailBox, i: c_uint, data: *const c_char, len: usize, max_part: usize) -> *mut c_void;
-    fn mail_message_parse(data: *const c_char, len: usize, max_part: usize) -> *mut c_void;
-    fn mail_message_free(msg: *mut c_void);
-    fn mail_tnef_looks_like(data: *const u8, len: usize) -> Gboolean;
-    fn mail_tnef_read(data: *const u8, len: usize, max_part: usize, error: *mut *mut c_void) -> *mut c_void;
-    fn mail_view_message(msg: *const c_void, subtitle: *const c_char) -> *mut PreviewDoc;
-    fn mail_view_format_date(t: i64) -> *mut c_char;
 }
 
 /// G_ZLIB_COMPRESSOR_FORMAT_GZIP
@@ -85,14 +66,6 @@ struct MailBoxEntry {
     subject: *mut c_char,
     date: i64,
     attachments: Gboolean,
-}
-
-/// MailBox (mail_box.h)
-#[repr(C)]
-struct MailBox {
-    entries: *mut glib::GPtrArray,
-    complete: Gboolean,
-    head_count: c_uint,
 }
 
 // --- Certificates and keys ---
@@ -466,7 +439,7 @@ unsafe fn build_mailbox(input: &PreviewInput, data: *const c_char, len: usize) -
         let subtitle = cprintf!(tr("Message %1$u of %2$u%3$s · %4$s · PgUp / PgDn"), input.page, n, more, input.name);
         doc = mail_view_message(msg, subtitle.ptr());
         if !msg.is_null() {
-            mail_message_free(msg);
+            mail_message_free(msg.cast());
         }
     } else {
         doc = new_mono();
@@ -544,7 +517,7 @@ pub(super) unsafe fn build_mail(input: &PreviewInput, _cancellable: *mut c_void,
     let size = super::size_text(input.size);
     let kind = if tnef { c"Outlook TNEF (winmail.dat)".to_owned() } else { tr("Mail message") };
     let subtitle = cprintf!(c"%s · %s", kind.as_ptr(), size.ptr());
-    let doc = mail_view_message(msg, subtitle.ptr());
+    let doc = mail_view_message(msg.cast(), subtitle.ptr());
     if !msg.is_null() {
         mail_message_free(msg);
     }
