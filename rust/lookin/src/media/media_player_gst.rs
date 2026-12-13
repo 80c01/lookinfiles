@@ -21,6 +21,7 @@ pub const GST_STATE_NULL: c_int = 1;
 pub const GST_STATE_READY: c_int = 2;
 pub const GST_STATE_PAUSED: c_int = 3;
 pub const GST_STATE_PLAYING: c_int = 4;
+pub const GST_STATE_CHANGE_ASYNC: c_int = 2;
 pub const GST_FORMAT_TIME: c_int = 3;
 pub const GST_SEEK_FLAG_FLUSH: c_uint = 1 << 0;
 pub const GST_SEEK_FLAG_ACCURATE: c_uint = 1 << 1;
@@ -148,6 +149,8 @@ extern "C" {
                                flags: c_uint) -> gboolean;
     pub fn gst_video_frame_unmap(frame: *mut GstVideoFrame);
     pub fn gst_element_set_state(element: *mut GstElement, state: c_int) -> c_int;
+    pub fn gst_element_get_state(element: *mut GstElement, state: *mut c_int, pending: *mut c_int, timeout: u64)
+                                 -> c_int;
     pub fn gst_element_get_bus(element: *mut GstElement) -> *mut GstBus;
     pub fn gst_bus_add_watch(bus: *mut GstBus, func: BusFunc, data: *mut c_void) -> c_uint;
     pub fn gst_bus_set_flushing(bus: *mut GstBus, flushing: gboolean);

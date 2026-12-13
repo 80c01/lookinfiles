@@ -542,7 +542,7 @@ mod player {
     unsafe fn redraw_paused(p: &Imp) {
         let mut pos: i64 = 0;
         if gtk::gtk_media_stream_get_playing(stream(p)) != FALSE || p.seeking.get() || p.reloading.get() ||
-           gst_element_query_position(p.playbin.get(), GST_FORMAT_TIME, &mut pos) == FALSE
+           gst_element_query_position(p.playbin.get(), GST_FORMAT_TIME, &mut pos) == FALSE || pos < 0
         {
             return;
         }
@@ -557,7 +557,11 @@ mod player {
     /// reopened, at the same place
     unsafe fn reload_with_sub_file(p: &Imp, file_index: c_int) {
         let mut pos: i64 = 0;
-        gst_element_query_position(p.playbin.get(), GST_FORMAT_TIME, &mut pos);
+        // (no position while a seek flushes: where the stream was last
+        // shown, a seek to -1 being refused)
+        if gst_element_query_position(p.playbin.get(), GST_FORMAT_TIME, &mut pos) == FALSE || pos < 0 {
+            pos = gtk::gtk_media_stream_get_timestamp(stream(p)).max(0) * GST_USECOND;
+        }
         p.restore_pos.set(pos);
         p.restore_play.set(gtk::gtk_media_stream_get_playing(stream(p)) != FALSE);
         stop_tick(p);
@@ -597,8 +601,29 @@ mod player {
         emit_tracks_changed(p);
     }
 
+    /// An ASYNC_DONE that cannot end a seek: one left from an earlier
+    /// state change (the preroll of a pause) can come after the seek
+    /// started. The seek is done once the pipeline is no longer on its way
+    /// to PAUSED (prerolled) and tells a position; its own ASYNC_DONE
+    /// follows otherwise
+    unsafe fn seek_in_flight(p: &Imp) -> bool {
+        let playbin = p.playbin.get();
+        let mut pending: c_int = 0;
+        if gst_element_get_state(playbin, null_mut(), &mut pending, 0) != GST_STATE_CHANGE_ASYNC {
+            return false;
+        }
+        let mut pos: i64 = 0;
+        pending == GST_STATE_PAUSED ||
+            gst_element_query_position(playbin, GST_FORMAT_TIME, &mut pos) == FALSE || pos < 0
+    }
+
     unsafe fn on_async_done(p: &Imp) {
         let s = stream(p);
+        if (p.seeking.get() || p.restore_seek.get()) && !p.reloading.get() &&
+           gtk::gtk_media_stream_is_prepared(s) != FALSE && seek_in_flight(p)
+        {
+            return;
+        }
         if gtk::gtk_media_stream_is_prepared(s) == FALSE {
             on_prepared(p);
         } else if p.reloading.get() {
