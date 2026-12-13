@@ -10,16 +10,17 @@
  * (a CSS class), emacs_block_cursor_free() (the tab's state kept, set again
  * later), the cursor to a line end then at once freed, made passive or
  * another tag created, a tag created alone, the tab's state detached while
- * the window is resized. editor_view_queue_revalidate() is a fake (wrapped,
- * still C) counting its calls. Compared after each step and a wait past the
+ * the window is resized. editor_view_queue_revalidate() is the real one
+ * (Rust, never wrapped): its revalidations are counted, the "value-changed"
+ * of a view's vertical adjustment emitted from a low-priority idle (GTK
+ * emits its own from other priorities). Compared after each step and a wait past the
  * settling frames: the ranges of the block cursor tag and its priority, the
  * views' CSS classes, each state's block fields (on, line-end box shown, its
  * size request and place in the view, tick running, frames counted, view
- * kept), the calls of the fake; every message logged.
+ * kept), the revalidations counted; every message logged.
  *
  * Build: EXTRA_CFLAGS="-Demacs_block_cursor_set=c_emacs_block_cursor_set
  *   -Demacs_block_cursor_free=c_emacs_block_cursor_free" (no header of its own)
- *   EXTRA_LDFLAGS="-Wl,--wrap=editor_view_queue_revalidate"
  * usage: run <rounds> <seed> (gtk_side.h) */
 #include "editor/editor_modes_private.h"
 #include "editor/editor_view.h"
@@ -33,10 +34,13 @@ void c_emacs_block_cursor_free(EditorTab* tab);
 
 static gint revalidates;
 
-void __wrap_editor_view_queue_revalidate(GtkWidget* view);
-void __wrap_editor_view_queue_revalidate(GtkWidget* view) {
-    (void)view;
-    revalidates++;
+/* A revalidation done (editor_view_queue_revalidate()'s idle, at
+ * G_PRIORITY_LOW, emits "value-changed" on the view's adjustment) */
+static void on_value_changed(GtkAdjustment* adj, gpointer data) {
+    (void)adj;
+    (void)data;
+    GSource* src = g_main_current_source();
+    if (src != NULL && g_source_get_priority(src) == G_PRIORITY_LOW) revalidates++;
 }
 
 typedef struct {
@@ -123,6 +127,8 @@ static void run(guint rounds) {
             GtkWidget* scroll = gtk_scrolled_window_new();
             gtk_widget_set_hexpand(scroll, TRUE);
             gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), sides[i].tab.view);
+            g_signal_connect(gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(sides[i].tab.view)), "value-changed",
+                             G_CALLBACK(on_value_changed), NULL);
             gtk_box_append(GTK_BOX(box), scroll);
         }
         gtk_window_set_child(GTK_WINDOW(win), box);
