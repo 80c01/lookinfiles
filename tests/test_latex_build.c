@@ -7,8 +7,10 @@
  * worker (the main document of a chapter) and shown, not when it was not
  * built, when another tab was selected meanwhile, when shown already, when
  * freed meanwhile, when another tab's search came at once (not cut by a
- * non-LaTeX one); latex_sync told after a build; free. load_file_content() is wrapped. Needs a display
- * (GTK): skipped without one. */
+ * non-LaTeX one); latex_sync told after a build; free. A load of the
+ * preview is seen at the status that follows it (a new preview job, then
+ * cancelled: there is no viewer here). Needs a display (GTK): skipped
+ * without one. */
 #include "latex/latex_build.h"
 #include "core/app_events.h"
 #include "explorer/fs_watch.h"
@@ -23,12 +25,17 @@ static gchar* dir;
 static AppData* app;
 static EditorTab tabs[2];
 
-void __wrap_load_file_content(AppData* a, const gchar* name, const gchar* full);
-void __wrap_load_file_content(AppData* a, const gchar* name, const gchar* full) {
-    (void)a;
-    gchar* base = g_path_get_basename(full);
-    g_string_append_printf(calls, "[load %s %s]", name, base);
+static GCancellable* seen_load; /* the preview job seen last (a reference) */
+
+/* A new preview job since the last status: the file loaded (the state names
+ * it then), its job cancelled (its result dropped, there is no viewer) */
+static void note_load(AppData* a) {
+    if (a->preview_cancellable == NULL || a->preview_cancellable == seen_load) return;
+    g_set_object(&seen_load, a->preview_cancellable);
+    gchar* base = g_path_get_basename(preview_state_path(a));
+    g_string_append_printf(calls, "[load %s %s]", preview_state_name(a), base);
     g_free(base);
+    g_cancellable_cancel(a->preview_cancellable);
 }
 
 static void on_saved(AppData* a) {
@@ -41,7 +48,7 @@ static void on_stale(AppData* a) {
     g_string_append(calls, "[stale]");
 }
 static void on_status(AppData* a) {
-    (void)a;
+    note_load(a);
     g_string_append(calls, "[status]");
 }
 
@@ -95,8 +102,9 @@ static void teardown(void) {
     g_assert_null(app->latex_saved_path);
     spin(50);
     monitor_file(app, NULL);
-    preview_state_set_file(app, NULL, NULL);
-    g_free(app->preview_state);
+    preview_state_free(app);
+    g_clear_object(&app->preview_cancellable);
+    g_clear_object(&seen_load);
     app_events_free(app);
     g_free(app);
     for (gint i = 0; i < 2; i++) g_free(tabs[i].path);

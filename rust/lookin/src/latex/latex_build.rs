@@ -4,7 +4,7 @@
 
 use crate::preview::preview_state::{preview_state_path, preview_state_set_file, preview_state_set_from_editor,
                                  preview_state_set_raw, preview_state_set_zoom};
-use crate::capi::viewer::load_file_content;
+use crate::preview::viewer_text::load_file_content;
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::vfs::vfs_file_test;

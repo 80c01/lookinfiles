@@ -4,9 +4,10 @@
  * file watched), a folder previewed with the players stopped after the
  * text page is shown and no file watched, the layout and status events, a
  * request taken and shown with the Preview page in front, nothing without
- * a buffer, a path or a request. The viewer (C) is wrapped: its calls are
- * recorded, its load made as the viewer does for the line asked for (the
- * sync, Rust); the folder preview is real (its overview polled); the players are
+ * a buffer, a path or a request. The viewer and the folder preview are
+ * real: their text is polled in the buffer (the job done), the line opened
+ * on is where the sync's mark is, the Preview page in front is the
+ * notebook's first; the players are
  * seen on their streams (the file they hold). Waits poll. Needs a
  * display: skipped without one. */
 #include "preview/preview_show.h"
@@ -22,32 +23,10 @@
 #include <glib/gstdio.h>
 #include <string.h>
 
-static GString* calls;
 static GString* events;
 
 static const gchar* page(AppData* app) {
     return app->preview_stack != NULL ? gtk_stack_get_visible_child_name(GTK_STACK(app->preview_stack)) : "-";
-}
-
-static void record(const gchar* what, AppData* app, const gchar* a, gint line) {
-    g_string_append_printf(calls, "%s %s %d @%s;", what, a != NULL ? a : "NULL", line, page(app));
-}
-
-void __wrap_load_file_content(AppData* app, const gchar* name, const gchar* full);
-/* The load as the viewer makes it, for the line asked for
- * (preview_sync_goto_line(), Rust): the sync told, a text of 200 lines
- * shown line by line; the line asked for is then where the sync mark goes
- * (goto_seen()) */
-static void viewer_load(AppData* app, const gchar* full) {
-    GtkTextMark* mark = gtk_text_buffer_get_mark(app->buffer, "preview-sync");
-    if (mark != NULL) gtk_text_buffer_delete_mark(app->buffer, mark);
-    preview_sync_loading(app, full);
-    GString* text = g_string_new(NULL);
-    for (gint i = 0; i < 200; i++) g_string_append_printf(text, "line %d\n", i);
-    gtk_text_buffer_set_text(app->buffer, text->str, -1);
-    g_string_free(text, TRUE);
-    preview_sync_showing(app, full, NULL, TRUE);
-    preview_sync_text_lines(app, 0);
 }
 
 /* The line the last load opened on, -1: its top (no line asked for) */
@@ -61,15 +40,13 @@ static gint goto_seen(AppData* app) {
     return gtk_text_iter_get_line(&it);
 }
 
-static gchar* load_state; /* the preview state's file at the last load */
-void __wrap_load_file_content(AppData* app, const gchar* name, const gchar* full) {
-    record("load", app, name, 0);
-    viewer_load(app, full);
-    g_free(load_state);
-    load_state = g_strdup(preview_state_path(app));
+/* A text of n lines "<word> <i>" in path */
+static void write_lines(const gchar* path, const gchar* word, gint n) {
+    GString* text = g_string_new(NULL);
+    for (gint i = 0; i < n; i++) g_string_append_printf(text, "%s %d\n", word, i);
+    g_assert_true(g_file_set_contents(path, text->str, (gssize)text->len, NULL));
+    g_string_free(text, TRUE);
 }
-void __wrap_viewer_show_preview_page(AppData* app);
-void __wrap_viewer_show_preview_page(AppData* app) { record("page", app, "", 0); }
 
 static void on_layout(AppData* app) { (void)app; g_string_append(events, "layout;"); }
 static void on_status(AppData* app) { (void)app; g_string_append(events, "status;"); }
@@ -123,7 +100,6 @@ static void setup(Fixture* f) {
     video_preview_init(f->app);
     app_events_subscribe(f->app, APP_EVENT_LAYOUT_CHANGED, on_layout);
     app_events_subscribe(f->app, APP_EVENT_STATUS_CHANGED, on_status);
-    calls = g_string_new(NULL);
     events = g_string_new(NULL);
 }
 
@@ -140,7 +116,6 @@ static void teardown(Fixture* f) {
     g_object_unref(f->stack);
     g_object_unref(f->buffer);
     app_events_free(f->app);
-    g_string_free(calls, TRUE);
     g_string_free(events, TRUE);
     /* The AppData kept: a watch's source may still hold it */
 }
@@ -166,8 +141,25 @@ static gboolean overview_of(Fixture* f, const gchar* name) {
 }
 
 static void clear(void) {
-    g_string_truncate(calls, 0);
     g_string_truncate(events, 0);
+}
+
+/* The preview's job done and the buffer starting with text (5 s at most) */
+static gboolean loaded(Fixture* f, const gchar* text) {
+    gint64 cap = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (g_get_monotonic_time() < cap) {
+        GCancellable* c = f->app->preview_cancellable;
+        if (c == NULL || G_OBJECT(c)->ref_count == 1) {
+            GtkTextIter a, b;
+            gtk_text_buffer_get_bounds(f->buffer, &a, &b);
+            gchar* got = gtk_text_buffer_get_text(f->buffer, &a, &b, TRUE);
+            gboolean done = g_str_has_prefix(got, text);
+            g_free(got);
+            if (done) return TRUE;
+        }
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
+    }
+    return FALSE;
 }
 
 /* TRUE once the watched file's change set file_dirty (5 s at most) */
@@ -187,22 +179,23 @@ static void test_file(void) {
     Fixture f;
     setup(&f);
     gchar* path = g_build_filename(dir, "a.txt", NULL);
-    g_file_set_contents(path, "a\n", -1, NULL);
+    write_lines(path, "line", 200);
     gchar* song = g_build_filename(dir, "song.ogg", NULL);
     g_file_set_contents(song, "not audio", -1, NULL);
     render_audio_preview(f.app, "song.ogg", song);
     preview_state_set_file(f.app, "/x/b.txt", "b.txt");
+    preview_state_set_page(f.app, 3, 9);
     preview_state_set_raw(f.app, TRUE);
     preview_state_set_zoom(f.app, 2.0);
     f.app->file_dirty = TRUE;
     clear();
     preview_show_path(f.app, path, 7);
-    /* The page left as it was, the players untouched */
-    g_assert_cmpstr(calls->str, ==, "load a.txt 0 @audio;");
-    g_assert_cmpint(goto_seen(f.app), ==, 7);
+    /* Loaded before the state names the new file: the other file's page
+     * dropped */
+    g_assert_cmpuint(preview_state_page(f.app), ==, 0);
+    /* The page left as it was, the players untouched, until the text is in */
+    g_assert_cmpstr(page(f.app), ==, "audio");
     assert_players(f.app, "song.ogg", "-");
-    /* Loaded before the state names the new file */
-    g_assert_cmpstr(load_state, ==, "/x/b.txt");
     g_assert_cmpstr(events->str, ==, "layout;status;");
     g_assert_cmpstr(preview_state_path(f.app), ==, path);
     g_assert_cmpstr(preview_state_name(f.app), ==, "a.txt");
@@ -210,18 +203,22 @@ static void test_file(void) {
     g_assert_cmpfloat(preview_state_zoom(f.app), ==, 1.0);
     g_assert_true(preview_state_from_editor(f.app));
     g_assert_false(f.app->file_dirty);
+    g_assert_true(loaded(&f, "line 0\nline 1\n"));
+    g_assert_cmpint(goto_seen(f.app), ==, 7);
     g_assert_true(watched(&f, path));
     /* The same name again: raw and zoom kept */
     preview_state_set_raw(f.app, TRUE);
     preview_state_set_zoom(f.app, 2.0);
+    write_lines(path, "again", 20);
     clear();
     preview_show_path(f.app, path, -1);
-    g_assert_cmpstr(calls->str, ==, "load a.txt 0 @audio;");
-    g_assert_cmpint(goto_seen(f.app), ==, -1);
+    g_assert_true(loaded(&f, "again 0\n"));
+    g_assert_cmpint(goto_seen(f.app), <=, 0); /* at the top */
     g_assert_true(preview_state_raw(f.app));
     g_assert_cmpfloat(preview_state_zoom(f.app), ==, 2.0);
-    /* Nothing: no buffer, no path, no app */
+    /* Nothing: no buffer, no path, no app (no new job) */
     clear();
+    GCancellable* job = f.app->preview_cancellable;
     f.app->buffer = NULL;
     preview_show_path(f.app, path, 1);
     f.app->buffer = f.buffer;
@@ -229,7 +226,7 @@ static void test_file(void) {
     preview_show_path(NULL, path, 1);
     preview_show_requested(NULL);
     preview_show_requested(f.app);
-    g_assert_cmpstr(calls->str, ==, "");
+    g_assert_true(f.app->preview_cancellable == job);
     g_assert_cmpstr(events->str, ==, "");
     teardown(&f);
     g_unlink(song);
@@ -255,7 +252,6 @@ static void test_folder(void) {
     gchar* base = g_path_get_basename(dir);
     assert_players(f.app, "-", "-");
     g_assert_cmpstr(page(f.app), ==, "text");
-    g_assert_cmpstr(calls->str, ==, "");
     g_assert_true(overview_of(&f, base));
     g_assert_cmpstr(events->str, ==, "layout;status;");
     g_assert_null(preview_state_path(f.app));
@@ -276,7 +272,6 @@ static void test_folder(void) {
     render_audio_preview(f.app, "movie.mkv", movie);
     assert_players(f.app, "movie.mkv", "-");
     f.app->preview_stack = NULL;
-    clear();
     gtk_text_buffer_set_text(f.buffer, "", 0);
     preview_show_path(f.app, dir, 3);
     g_assert_true(overview_of(&f, base));
@@ -295,14 +290,27 @@ static void test_requested(void) {
     Fixture f;
     setup(&f);
     gchar* path = g_build_filename(dir, "r.txt", NULL);
-    g_file_set_contents(path, "r\n", -1, NULL);
+    write_lines(path, "r", 10);
+    /* Another page of the notebook in front */
+    GtkWidget* nb = g_object_ref_sink(gtk_notebook_new());
+    gtk_notebook_append_page(GTK_NOTEBOOK(nb), gtk_label_new("preview"), NULL);
+    gtk_notebook_append_page(GTK_NOTEBOOK(nb), gtk_label_new("other"), NULL);
+    gtk_notebook_set_current_page(GTK_NOTEBOOK(nb), 1);
+    f.app->notebook = nb;
     f.app->preview_request_path = g_strdup(path);
     f.app->preview_request_line = 4;
     preview_show_requested(f.app);
     g_assert_null(f.app->preview_request_path);
-    g_assert_cmpstr(calls->str, ==, "load r.txt 0 @text;page  0 @text;");
+    g_assert_cmpint(gtk_notebook_get_current_page(GTK_NOTEBOOK(nb)), ==, 0);
+    g_assert_true(loaded(&f, "r 0\nr 1\n"));
     g_assert_cmpint(goto_seen(f.app), ==, 4);
     g_assert_cmpstr(preview_state_path(f.app), ==, path);
+    /* A file shown otherwise: the page in front stays */
+    gtk_notebook_set_current_page(GTK_NOTEBOOK(nb), 1);
+    preview_show_path(f.app, path, 2);
+    g_assert_cmpint(gtk_notebook_get_current_page(GTK_NOTEBOOK(nb)), ==, 1);
+    f.app->notebook = NULL;
+    g_object_unref(nb);
     teardown(&f);
     g_unlink(path);
     g_free(path);

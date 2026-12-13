@@ -355,6 +355,8 @@ pub mod preview {
     pub mod preview_tagbar;
     pub mod ps_convert;
     pub mod summary_view;
+    pub mod viewer;
+    pub mod viewer_text;
     pub mod web_address;
     pub mod web_keys;
 }

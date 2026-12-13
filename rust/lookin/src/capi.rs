@@ -390,21 +390,11 @@ pub mod pdf {
 
     extern "C" {
         pub fn render_pdf_preview(app: *mut AppData, name: *const c_char, full: *const c_char);
+        pub fn pdf_preview_jump(app: *mut AppData, direction: c_int) -> Gboolean;
         pub fn pdf_preview_show_point(app: *mut AppData, page: c_int, y: f64, align: f64) -> Gboolean;
         pub fn pdf_preview_point_align(app: *mut AppData, page: c_int, y: f64) -> f64;
         pub fn pdf_preview_page_at(app: *mut AppData, x: c_int, y: c_int, page: *mut c_int, px: *mut f64,
                                    py: *mut f64) -> Gboolean;
-    }
-}
-
-/// src/preview/viewer.h (C)
-pub mod viewer {
-    use crate::core::app_types::AppData;
-    use std::ffi::c_char;
-
-    extern "C" {
-        pub fn load_file_content(app: *mut AppData, name: *const c_char, full: *const c_char);
-        pub fn viewer_show_preview_page(app: *mut AppData);
     }
 }
 

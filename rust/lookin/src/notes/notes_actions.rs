@@ -7,7 +7,7 @@ use crate::editor::editor::editor_open_file;
 use crate::explorer::explorer_tree::explorer_tree_toggle_expanded;
 use crate::preview::preview_state::preview_state_path;
 use crate::explorer::tree_nav::tree_nav_selected;
-use crate::capi::viewer::load_file_content;
+use crate::preview::viewer_text::load_file_content;
 use crate::core::app_types::AppData;
 use crate::core::file_types::file_extension;
 use crate::gettext::{ntr, tr_static};
