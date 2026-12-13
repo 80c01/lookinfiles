@@ -50,6 +50,7 @@ pub mod chrome {
     pub mod new_tab_menu;
     pub mod help;
     pub mod themes;
+    pub mod help_guide;
     pub mod user_guide;
     pub mod user_guide_search;
 }
