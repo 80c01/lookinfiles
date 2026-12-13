@@ -492,6 +492,16 @@ static void test_navigation(void) {
     g_assert_true(g_str_has_prefix(calls->str, "[chrome][reload /d/a]"));
     assert_rows(" sub/ x.txt");
     g_assert_cmpstr(selected(), ==, "/d/a/sub");
+    /* The folder shown, given as app->base_dir (which the reload frees):
+     * read again */
+    write_file("d/a/y.txt", "y\n");
+    reload_directory(app, app->base_dir);
+    settle();
+    g_assert_cmpstr(rel(app->base_dir), ==, "/d/a");
+    assert_rows(" sub/ x.txt y.txt");
+    gchar* y = at("d/a/y.txt");
+    g_unlink(y);
+    g_free(y);
     /* Not a folder: nothing */
     gchar* missing = at("d/missing");
     reload_directory(app, missing);

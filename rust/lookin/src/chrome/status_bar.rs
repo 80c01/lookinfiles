@@ -211,8 +211,6 @@ unsafe extern "C" fn on_branch_switched(_source: *mut gobject::GObject, res: *mu
         // The explorer may have moved elsewhere meanwhile: only reload the
         // listing that showed the repository
         if glib::g_strcmp0((*app).base_dir, bd.dir) == 0 {
-            // bd.dir: reload_directory() frees app->base_dir before its scan
-            // reads the folder it was given
             reload_directory(app, bd.dir);
         }
         app_emit(app, APP_EVENT_GIT_STATUS_CHANGED);

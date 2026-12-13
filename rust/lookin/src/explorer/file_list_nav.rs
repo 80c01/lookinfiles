@@ -67,6 +67,9 @@ unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: *const c_c
         (*app).preview_cancellable = null_mut();
     }
 
+    // A copy: new_dir may be app->base_dir (or a string the reload frees,
+    // such as a row's path), which is freed below before the scan reads it
+    let new_dir = gffi::g_strdup(new_dir);
     let old_dir = (*app).base_dir;
     (*app).base_dir = gffi::g_canonicalize_filename(new_dir, null());
     if (*app).switching_ws == FALSE {
@@ -113,6 +116,7 @@ unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: *const c_c
 
     // Scan directory asynchronously off the UI thread
     start_async_dir_scan(app, new_dir, null(), select_name, false, false, false);
+    gffi::g_free(new_dir.cast());
 }
 
 /// Navigate to a new directory (Enter / Backspace)
