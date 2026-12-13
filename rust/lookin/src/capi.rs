@@ -18,10 +18,13 @@ pub mod layout_history {
 pub mod workspace {
     use crate::core::app_types::AppData;
     use crate::glib::Gboolean;
+    use std::ffi::c_int;
 
     extern "C" {
         pub fn workspace_set_preview_tagbar(app: *mut AppData, shown: Gboolean);
         pub fn workspace_set_preview_minimap(app: *mut AppData, enabled: Gboolean);
+        pub fn workspace_switch(app: *mut AppData, idx: c_int);
+        pub fn workspace_show_panels(app: *mut AppData);
     }
 }
 
@@ -60,3 +63,4 @@ pub mod web_engine {
         pub fn web_engine_title(view: *mut GtkWidget) -> *const c_char;
     }
 }
+
