@@ -119,6 +119,15 @@ static guint position(gint w) {
     return layout_history_stack_position(*(LayoutHistoryStack**)app->workspaces[w].layout_history);
 }
 
+/* Wait for the debounced recording (however loaded the machine): until
+ * workspace w's history has n entries, up to 5 s */
+static void wait_length(gint w, guint n) {
+    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (length(w) != n && g_get_monotonic_time() < end) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
+    }
+}
+
 /* The explorer shown or hidden by hand, then the change announced */
 static void toggle_files(void) {
     VirtualLayout* ws = &app->workspaces[app->current_ws];
@@ -142,7 +151,7 @@ static void test_record_step(void) {
     /* Recorded once settled, the same arrangement not twice */
     toggle_files();
     g_assert_cmpuint(length(0), ==, 1);
-    spin(250);
+    wait_length(0, 2);
     g_assert_cmpuint(length(0), ==, 2);
     g_assert_cmpint(chrome, ==, 2);
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
@@ -152,14 +161,16 @@ static void test_record_step(void) {
     g_assert_true(layout_history_can_go(app, TRUE));
     g_assert_false(layout_history_can_go(app, FALSE));
     /* An editor split is a step */
+    guint plain = length(0);
     EditorTab* a = editor_open_untitled(app, GTK_NOTEBOOK(app->editor_notebook), EDITOR_MODE_NOTEPAD);
     EditorTab* b = editor_open_untitled(app, GTK_NOTEBOOK(app->editor_notebook), EDITOR_MODE_NOTEPAD);
     app_emit(app, APP_EVENT_LAYOUT_CHANGED); /* the tabs in the panel: a step */
-    spin(250);
+    wait_length(0, plain + 1);
     guint before = length(0);
+    g_assert_cmpuint(before, ==, plain + 1);
     editor_layout_apply(app, "H:0.500([0],[0])");
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-    spin(250);
+    wait_length(0, before + 1);
     g_assert_cmpuint(length(0), ==, before + 1);
     g_assert_true(GTK_IS_PANED(gtk_widget_get_first_child(app->editor_box)));
     GtkWidget* holder_b = gtk_widget_get_ancestor(b->container, GTK_TYPE_NOTEBOOK);
@@ -184,13 +195,15 @@ static void test_record_step(void) {
     g_assert_cmpint(shows, ==, 2);
     /* A tab moved to the other pane, the panel's shape the same: a step */
     GtkWidget* left = gtk_widget_get_ancestor(a->container, GTK_TYPE_NOTEBOOK);
+    guint without_c = length(0);
     EditorTab* c = editor_open_untitled(app, GTK_NOTEBOOK(left), EDITOR_MODE_NOTEPAD);
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-    spin(250);
+    wait_length(0, without_c + 1);
     guint with_c = length(0);
+    g_assert_cmpuint(with_c, ==, without_c + 1);
     editor_move_tab_to(app, c, GTK_NOTEBOOK(gtk_widget_get_ancestor(b->container, GTK_TYPE_NOTEBOOK)), -1, FALSE);
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-    spin(250);
+    wait_length(0, with_c + 1);
     g_assert_cmpuint(length(0), ==, with_c + 1);
     layout_history_back(app);
     g_assert_true(gtk_widget_get_ancestor(c->container, GTK_TYPE_NOTEBOOK) == left);
@@ -204,7 +217,7 @@ static void test_record_step(void) {
     g_assert_cmpuint(position(0), ==, 0);
     /* A change after stepping back drops the forward entries */
     toggle_files();
-    spin(250);
+    wait_length(0, 2);
     g_assert_cmpuint(length(0), ==, 2);
     g_assert_false(layout_history_can_go(app, FALSE));
     teardown();
@@ -227,7 +240,7 @@ static void test_held(void) {
     spin(250);
     g_assert_cmpuint(length(0), ==, 1);
     app_layout_release(app);
-    spin(250);
+    wait_length(0, 2);
     g_assert_cmpuint(length(0), ==, 2);
     /* During a preview: nothing, not even a step */
     LayoutsPreview* p = layouts_preview_begin(app);
@@ -264,7 +277,7 @@ static void test_workspaces(void) {
     g_assert_null(app->workspaces[0].layout_history);
     layout_history_init(app);
     toggle_files();
-    spin(250);
+    wait_length(0, 2);
     g_assert_cmpuint(length(0), ==, 2);
     /* Another workspace: seeded once */
     app->current_ws = 1;
@@ -274,7 +287,7 @@ static void test_workspaces(void) {
     g_assert_cmpuint(length(1), ==, 1);
     g_assert_cmpint(chrome, ==, c + 1);
     toggle_files();
-    spin(250);
+    wait_length(1, 2);
     layout_history_workspace_changed(app);
     g_assert_cmpuint(length(1), ==, 2);
     /* Reset: one entry */
