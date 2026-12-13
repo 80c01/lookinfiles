@@ -47,6 +47,7 @@ pub mod chrome {
     pub mod status_bar;
     pub mod launcher_tab;
     pub mod welcome_tab;
+    pub mod new_tab_menu;
     pub mod user_guide;
     pub mod user_guide_search;
 }
