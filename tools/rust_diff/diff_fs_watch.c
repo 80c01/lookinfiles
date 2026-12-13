@@ -5,9 +5,10 @@
  * Each side has a tree in its HOME (folders, files, a Git repository with
  * refs/heads, refs/tags and refs/remotes/origin, a second repository) and
  * one AppData for the run. Files are written in place (fopen()), not
- * through a temporary name as g_file_set_contents() does. preview_state_path() is replaced (-Wl,--wrap): the harness says
- * which file the preview shows (a file of the tree, one in the
- * configuration folder, a missing one, none). Random steps: base_dir set
+ * through a temporary name as g_file_set_contents() does. The harness
+ * sets which file the preview shows (preview_state_set_file(), Rust: the
+ * real preview state, never wrapped): a file of the tree, one in the
+ * configuration folder, a missing one, none. Random steps: base_dir set
  * (a folder, the repository or below it, a missing folder, NULL),
  * expanded folders set (some missing: pruned), sync_directory_monitors()
  * and monitor_directory() (NULL app too), monitor_file() (a file, a
@@ -32,10 +33,10 @@
  * (files changed, git status changed, preview stale) in order, file_dirty,
  * whether app->fs_watch is set, the expanded folders left; the side's HOME masked.
  *
- * usage: run <rounds> <seed> (gtk_side.h), with
- * EXTRA_LDFLAGS="-Wl,--wrap=preview_state_path" */
+ * usage: run <rounds> <seed> (gtk_side.h) */
 #include "explorer/fs_watch.h"
 #include "core/app_events.h"
+#include "preview/preview_state.h"
 #include "gtk_side.h"
 
 #include <glib/gstdio.h>
@@ -54,14 +55,8 @@ void c_fs_watch_forget_dir_changes(AppData* app);
 static const gchar* const DIRS[] = {"w", "w/a", "w/a/c", "w/b", "repo", "repo/src", "repo2", "gone"};
 static const gchar* const FILES[] = {"w/f.txt", "w/a/g.c", "w/b/h", "repo/README", "repo/src/main.c", "w/gone.txt"};
 static gchar* home;
-static gchar* preview; /* what preview_state_path() answers */
+static gchar* preview; /* the file the preview shows (preview_state_set_file()) */
 static GString* events;
-
-const gchar* __wrap_preview_state_path(const AppData* app);
-const gchar* __wrap_preview_state_path(const AppData* app) {
-    (void)app;
-    return preview;
-}
 
 static gchar* masked(const gchar* text) {
     if (text == NULL) return g_strdup("(null)");
@@ -370,6 +365,7 @@ static void run(guint rounds) {
             case 5: {
                 g_free(preview);
                 preview = some_file();
+                preview_state_set_file(app, preview, NULL);
                 gchar* m = masked(preview);
                 g_string_append_printf(r, " preview %s", m);
                 g_free(m);
@@ -417,6 +413,7 @@ static void run(guint rounds) {
             case 17: { /* the file previewed, watched, its tabs, then written */
                 g_free(preview);
                 preview = gtk_side_pick(3) == 0 ? at("cfg/lookinfiles/buffer.txt") : at(GTK_SIDE_SOME(FILES));
+                preview_state_set_file(app, preview, NULL);
                 CALL(monitor_file)(app, preview);
                 free_tabs(app);
                 gint n = gtk_side_pick(3);
@@ -487,6 +484,7 @@ static void run(guint rounds) {
                 g_free(preview);
                 const gchar* rel = GTK_SIDE_SOME(FILES);
                 preview = at(rel);
+                preview_state_set_file(app, preview, NULL);
                 if (!g_file_test(preview, G_FILE_TEST_EXISTS)) write_file(rel, "x");
                 CALL(monitor_file)(app, preview);
                 gtk_side_wait(NULL, 50);
