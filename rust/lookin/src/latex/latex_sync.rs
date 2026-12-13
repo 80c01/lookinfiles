@@ -3,7 +3,7 @@
 //! Written on the C API of GTK and GIO, as the C was.
 
 use crate::editor::editor::editor_open_at;
-use crate::capi::pdf::{pdf_preview_page_at, pdf_preview_point_align, pdf_preview_show_point};
+use crate::preview::pdf::{pdf_preview_page_at, pdf_preview_point_align, pdf_preview_show_point};
 use crate::preview::preview_state::{preview_state_path, preview_state_raw};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::latex::latex_synctex::{latex_synctex_edit_arg, latex_synctex_file, latex_synctex_parse_edit,

@@ -53,7 +53,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("VTE", &[]),
     ("BUILTIN_TERM", &[]),
     ("GSV", &[]),
-    ("POPPLER", &[]),
+    ("POPPLER", &["poppler-glib"]),
     ("SQLITE", &["sqlite3"]),
     ("ZSTD", &["zstd"]),
     ("LIBJPEG", &[]),

@@ -6,7 +6,6 @@
 
 use crate::canvas::canvas_preview::canvas_preview_show;
 use crate::capi::help::toggle_help_panel;
-use crate::capi::pdf::pdf_preview_jump;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
@@ -41,6 +40,7 @@ use crate::media::video::{video_preview_seek_key, video_preview_toggle_play};
 use crate::notes::note_types::note_type_from_filename;
 use crate::org::orgmode::orgmode_handle_viewer_key;
 use crate::preview::dir_preview::dir_preview_show;
+use crate::preview::pdf::pdf_preview_jump;
 use crate::preview::preview_folding::preview_folding_key;
 use crate::preview::preview_full::preview_full_reset;
 use crate::preview::preview_location::preview_location_key;

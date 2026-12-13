@@ -5,12 +5,12 @@
  * Each side: a window with three editor tabs (text views of LaTeX lines in
  * scrolled windows: doc.tex, ch.tex, at times a second view of doc.tex's
  * buffer marked passive, notes.txt) and the preview (a text view, its
- * buffer app->buffer). A fake "synctex" first in PATH logs its folder and
- * arguments, answers "view" with a page and height from the line asked
+ * buffer app->buffer) showing the real PDF preview (pdf.h, Rust on both
+ * sides) of a PDF of six pages drawn with cairo. A fake "synctex" first
+ * in PATH logs its folder and arguments, answers "view" with a page and height from the line asked
  * (nothing for some lines, slowly for others) and "edit" with an input
  * file (doc.tex, ch.tex, a missing file, none) and a line from the page.
- * pdf_preview_show_point / point_align / page_at and editor_open_at are
- * fakes recording their calls (-Wl,--wrap).
+ * editor_open_at is a fake recording its calls (-Wl,--wrap).
  *
  * Random steps: the focus put into a tab's view, the explorer or nowhere;
  * the cursor moved (at times twice, the second while "synctex view" runs);
@@ -22,17 +22,18 @@
  * latex_sync_free() then init again (with a new preview view: the old
  * gesture would point at the freed state), init twice, attach with a NULL
  * app or text view.
- * Compared after each step: the fakes' calls (pages, heights, alignments to
- * 3 decimals), the synctex runs (folder, arguments), the focus and the
- * messages logged.
+ * Compared after each step: the fake's calls, the preview's scroll position
+ * (the places shown), the synctex runs (folder, arguments: the page and
+ * point clicked), the focus and the messages logged.
  *
- * Build: EXTRA_LDFLAGS="-Wl,--wrap=pdf_preview_show_point
- *   -Wl,--wrap=pdf_preview_point_align -Wl,--wrap=pdf_preview_page_at
- *   -Wl,--wrap=editor_open_at"
+ * Build: EXTRA_LDFLAGS="-Wl,--wrap=editor_open_at"
  * usage: run <rounds> <seed> (gtk_side.h) */
 #include "latex/latex_sync.h"
+#include "preview/pdf.h"
 #include "preview/preview_state.h"
 #include "gtk_side.h"
+
+#include <cairo-pdf.h>
 
 void c_latex_sync_init(AppData* app);
 void c_latex_sync_attach_preview(AppData* app);
@@ -105,34 +106,6 @@ static const gchar* rel(const gchar* path) {
     return strncmp(path, work, n) == 0 ? path + n : path;
 }
 
-gboolean __wrap_pdf_preview_show_point(AppData* a, gint page, gdouble y, gdouble align);
-gboolean __wrap_pdf_preview_show_point(AppData* a, gint page, gdouble y, gdouble align) {
-    (void)a;
-    event_add(g_strdup_printf("[show %d %.3f %.3f]", page, y, align));
-    return page % 2 == 0;
-}
-
-gdouble __wrap_pdf_preview_point_align(AppData* a, gint page, gdouble y);
-gdouble __wrap_pdf_preview_point_align(AppData* a, gint page, gdouble y) {
-    (void)a;
-    gdouble align = (page % 4) * 0.2 + (y < 50 ? 0.05 : 0.1);
-    event_add(g_strdup_printf("[align %d %.3f -> %.3f]", page, y, align));
-    return align;
-}
-
-gboolean __wrap_pdf_preview_page_at(AppData* a, gint x, gint y, gint* page, gdouble* px, gdouble* py);
-gboolean __wrap_pdf_preview_page_at(AppData* a, gint x, gint y, gint* page, gdouble* px, gdouble* py) {
-    (void)a;
-    gboolean ok = y >= 20;
-    if (ok) {
-        *page = y / 60;
-        *px = x * 1.5;
-        *py = (y % 60) * 2.25;
-    }
-    event_add(g_strdup_printf("[page_at %s]", ok ? "yes" : "no"));
-    return ok;
-}
-
 EditorTab* __wrap_editor_open_at(AppData* a, const gchar* path, gint line, gint index);
 EditorTab* __wrap_editor_open_at(AppData* a, const gchar* path, gint line, gint index) {
     (void)a;
@@ -174,10 +147,11 @@ static void run_counts(gint* started, gint* ended) {
 static GtkWidget* win;
 
 /* Until nothing is under way: every synctex run ended and nothing new
- * started for 500 ms (the pause before asking and the settling shows of a
- * place are shorter); at most 8 s */
+ * started for 1 s (the pause before asking and the settling shows of a
+ * place are shorter, a run can take its time to start on a loaded
+ * machine); at most 10 s */
 static void wait_quiet(void) {
-    gint64 cap = g_get_monotonic_time() + 8 * G_USEC_PER_SEC;
+    gint64 cap = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
     gint last_started = -1, quiet = 0;
     while (g_get_monotonic_time() < cap) {
         gtk_side_wait(win, 250);
@@ -185,7 +159,7 @@ static void wait_quiet(void) {
         run_counts(&started, &ended);
         quiet = started == ended && started == last_started ? quiet + 1 : 0;
         last_started = started;
-        if (quiet >= 2) return;
+        if (quiet >= 4) return;
     }
 }
 
@@ -249,7 +223,20 @@ static void setup_files(void) {
     write_file("doc.tex", "x");
     write_file("ch.tex", "x");
     write_file("notes.txt", "x");
-    write_file("doc.pdf", "%PDF");
+    /* doc.pdf: six A4 pages */
+    gchar* pdf = g_build_filename(work, "doc.pdf", NULL);
+    cairo_surface_t* surface = cairo_pdf_surface_create(pdf, 595, 842);
+    cairo_pdf_surface_set_metadata(surface, CAIRO_PDF_METADATA_CREATE_DATE, "2020-01-01T00:00:00");
+    cairo_t* cr = cairo_create(surface);
+    for (gint p = 0; p < 6; p++) {
+        cairo_rectangle(cr, 50, 50 + p * 100, 300, 60);
+        cairo_fill(cr);
+        cairo_show_page(cr);
+    }
+    cairo_destroy(cr);
+    cairo_surface_finish(surface);
+    cairo_surface_destroy(surface);
+    g_free(pdf);
     write_file("doc.synctex.gz", "x");
     write_file("nosync.pdf", "%PDF");
 }
@@ -293,18 +280,34 @@ static void view_free(gint i) {
     listed[i] = FALSE;
 }
 
+/* The preview's text */
+static gchar* preview_text(void) {
+    GtkTextIter a, b;
+    gtk_text_buffer_get_bounds(app->buffer, &a, &b);
+    return gtk_text_buffer_get_text(app->buffer, &a, &b, FALSE);
+}
+
+/* A new preview view showing doc.pdf, its six pages rendered (10 s at most) */
 static void preview_new(void) {
     if (preview_sw != NULL) gtk_box_remove(GTK_BOX(box), preview_sw);
     app->text_view = gtk_text_view_new();
     app->buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->text_view));
-    GString* s = g_string_new(NULL);
-    for (gint k = 0; k < 30; k++) g_string_append_printf(s, "page text %d\n", k);
-    gtk_text_buffer_set_text(app->buffer, s->str, -1);
-    g_string_free(s, TRUE);
     preview_sw = gtk_scrolled_window_new();
     gtk_widget_set_size_request(preview_sw, 200, 300);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(preview_sw), app->text_view);
     gtk_box_append(GTK_BOX(box), preview_sw);
+    gchar* pdf = g_build_filename(work, "doc.pdf", NULL);
+    render_pdf_preview(app, "doc.pdf", pdf);
+    g_free(pdf);
+    gint64 cap = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+    gchar* text = preview_text();
+    while (strstr(text, "Page 6 of 6") == NULL && g_get_monotonic_time() < cap) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
+        g_free(text);
+        text = preview_text();
+    }
+    g_free(text);
+    if (win != NULL) gtk_side_wait(win, 50);
 }
 
 static void state(GString* s) {
@@ -336,6 +339,8 @@ static void state(GString* s) {
     event_flush(NULL);
     g_string_append_printf(s, " %s", events->str);
     events_clear();
+    GtkAdjustment* vadj = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(app->text_view));
+    g_string_append_printf(s, " scroll %.0f of %.0f", gtk_adjustment_get_value(vadj), gtk_adjustment_get_upper(vadj));
 }
 
 static void click_preview(GString* s) {
@@ -572,14 +577,15 @@ static void run(guint rounds) {
         gtk_box_append(GTK_BOX(box), explorer);
         gtk_window_set_child(GTK_WINDOW(win), box);
         preview_sw = NULL;
+        preview_state_set_detected(app, FILE_KIND_PDF, NULL, NULL);
         for (gint i = 0; i < N_TABS; i++) {
             views[i].tab.view = NULL;
             if (i == 2 && gtk_side_pick(2)) continue;
             view_new(i, i == 2 ? views[0].tab.buffer : NULL);
         }
-        preview_new();
         gtk_window_present(GTK_WINDOW(win));
         gtk_side_wait(win, 100);
+        preview_new();
         GString* s = g_string_new(NULL);
         if (gtk_side_pick(6) == 0) {
             CALL(latex_sync_init)(app); /* no window yet: nothing */
@@ -614,7 +620,11 @@ static void run(guint rounds) {
             if (views[i].tab.view != NULL && !listed[i]) app->editors = g_list_append(app->editors, &views[i].tab);
             view_free(i);
         }
+        if (app->preview_cancellable != NULL) g_cancellable_cancel(app->preview_cancellable);
+        gtk_side_wait(win, 50);
         gtk_window_destroy(GTK_WINDOW(win));
+        win = NULL;
+        g_clear_object(&app->preview_cancellable);
         preview_state_set_file(app, NULL, NULL);
         g_list_free(app->editors);
         g_free(app->preview_state);

@@ -333,6 +333,9 @@ pub mod preview {
     pub mod diff_tab_render;
     pub mod dir_preview;
     pub mod dir_summary;
+    pub mod pdf;
+    #[cfg(have_poppler)]
+    pub mod pdf_worker;
     pub mod preview_busy;
     pub mod preview_cache;
     pub mod preview_doc;

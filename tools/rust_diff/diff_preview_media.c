@@ -1,11 +1,9 @@
 /* Differential test of preview_media (tools/rust_difftest.sh
  * src/preview/preview_media.c), on the frame of gtk_side.h, with
- * GStreamer (silent: tests/media_test_files.h), linked with
- * -Wl,--wrap=render_pdf_preview: the PDF preview (C) records its calls
- * with the page the preview stack shows at that time.
+ * GStreamer (silent: tests/media_test_files.h).
  *
- * The players, the image preview and the prefetch (Rust on both sides)
- * are seen on their effects: the stack's page, each player's stream (its
+ * The players, the image preview, the PDF preview and the prefetch (Rust
+ * on both sides) are seen on their effects: the stack's page, each player's stream (its
  * file, playing), the image's text in the buffer once decoded, and the
  * neighbours decoded ahead seen on the named pipes they open (each row
  * next to the selection is a fresh pipe each step: a decoding thread
@@ -19,9 +17,10 @@
  * preview_media_show() with a kind (image, PDF, video, audio, others) and
  * a file (the tone, the WAV, the video, a small PNG, a missing file, a
  * text file), preview_media_leave_players(), or a player started. Compared
- * after each step, once the players and the decoding are done: the PDF
- * calls, the stack's page, the players' streams, the buffer's text, the
- * pipes opened, messages.
+ * after each step, once the players and the decoding are done: the stack's
+ * page right after the call and then, the players' streams, the buffer's
+ * text (the PDF preview's message: none of the files opens as a PDF), the
+ * pipes opened, messages (the side's folder masked).
  *
  * usage: run <rounds> <seed> (gtk_side.h) */
 #include "preview/preview_media.h"
@@ -44,24 +43,12 @@ void c_preview_media_leave_players(AppData* app);
 #define C (gtk_side_me == 0)
 #define CALL(f) (C ? c_##f : f)
 
-static GString* calls;
 static AppData* cur;
 
 static const gchar* page(AppData* app) {
     if (app->preview_stack == NULL) return "(no stack)";
     const gchar* n = gtk_stack_get_visible_child_name(GTK_STACK(app->preview_stack));
     return n != NULL ? n : "(none)";
-}
-
-static void record(const gchar* what, AppData* app, const gchar* name, const gchar* full) {
-    const gchar* base = full != NULL ? strrchr(full, '/') : NULL;
-    g_string_append_printf(calls, "%s(%s, %s) on %s%s\n", what, name != NULL ? name : "NULL",
-                           base != NULL ? base + 1 : "NULL", page(app), app == cur ? "" : " OTHER APP");
-}
-
-void __wrap_render_pdf_preview(AppData* app, const gchar* name, const gchar* full);
-void __wrap_render_pdf_preview(AppData* app, const gchar* name, const gchar* full) {
-    record("pdf", app, name, full);
 }
 
 /* Pipes: path -> row name; opened since the last look */
@@ -176,7 +163,6 @@ static void run(guint rounds) {
     g_mkdir_with_parents(dir, 0700);
     pipes = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
     opened = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    calls = g_string_new(NULL);
     /* The files shown */
     gchar* png = g_build_filename(dir, "shown.png", NULL);
     GdkPixbuf* pb = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 30, 20);
@@ -238,7 +224,6 @@ static void run(guint rounds) {
         GString* s = g_string_new(NULL);
         for (gint i = 0; i < steps; i++) {
             g_string_truncate(s, 0);
-            g_string_truncate(calls, 0);
 
             if (tree != NULL) {
                 /* Fresh pipes for the neighbours; the selection moved at times */
@@ -267,7 +252,7 @@ static void run(guint rounds) {
                 g_string_append_printf(s, "show kind %d %s\n", kind, names[f]);
                 CALL(preview_media_show)(app, kind, names[f], fulls[f]);
             }
-            g_string_append_printf(s, "calls:\n%safter on %s\n", calls->str, page(app));
+            g_string_append_printf(s, "after on %s\n", page(app));
             settle(app->buffer, 300);
             gchar* names_opened = opened_names();
             g_string_append_printf(s, "%s\npage %s\n", names_opened, page(app));
@@ -276,6 +261,17 @@ static void run(guint rounds) {
             g_string_append(s, "text ");
             text_dump_text(s, app->buffer);
             g_free(names_opened);
+            /* The PDF preview's messages name the side's files; GTK's debug
+             * messages come with each frame drawn */
+            gchar** parts = g_strsplit(gtk_side_logged(), dir, -1);
+            gchar* logged = g_strjoinv("DIR", parts);
+            static GRegex* debug;
+            if (debug == NULL) debug = g_regex_new("\\[log 128 [^]]*\\]", 0, 0, NULL);
+            gchar* kept = g_regex_replace_literal(debug, logged, -1, 0, "", 0, NULL);
+            g_string_assign(gtk_side_log, kept);
+            g_free(kept);
+            g_free(logged);
+            g_strfreev(parts);
             gchar* label = g_strdup_printf("round %u step %d", round, i);
             gtk_side_record(label, s->str);
             g_free(label);

@@ -3,8 +3,9 @@
  * plays its file, a PDF or an image shows the text page and stops both
  * players; an image is decoded into the buffer and its neighbours in the
  * explorer are decoded ahead; leaving the players shows the text page and
- * stops both. The PDF preview (C) is wrapped: its calls are recorded with
- * the stack's page at that time. The players are seen on their streams
+ * stops both. The PDF preview is the real one, on a missing file: the text
+ * page shown when it starts, its message in the buffer (cannot open it, or
+ * no poppler) after. The players are seen on their streams
  * (the file they hold), the neighbours decoded ahead on the named pipes
  * they open. Waits poll. Needs a display: skipped without one. */
 #include "preview/preview_media.h"
@@ -22,21 +23,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static GString* calls;
-
 static const gchar* page(AppData* app) {
     if (app->preview_stack == NULL) return "-";
     return gtk_stack_get_visible_child_name(GTK_STACK(app->preview_stack));
-}
-
-static void record(const gchar* what, AppData* app, const gchar* name, const gchar* full) {
-    g_string_append_printf(calls, "%s%s%s%s%s@%s;", what, name != NULL ? " " : "", name != NULL ? name : "",
-                           full != NULL ? " " : "", full != NULL ? full : "", page(app));
-}
-
-void __wrap_render_pdf_preview(AppData* app, const gchar* name, const gchar* full);
-void __wrap_render_pdf_preview(AppData* app, const gchar* name, const gchar* full) {
-    record("pdf", app, name, full);
 }
 
 typedef struct {
@@ -87,7 +76,6 @@ static void setup(Fixture* f) {
     audio_preview_init(f->app);
     video_preview_init(f->app);
     gtk_window_present(GTK_WINDOW(f->win));
-    calls = g_string_new(NULL);
 }
 
 static void teardown(Fixture* f) {
@@ -99,12 +87,46 @@ static void teardown(Fixture* f) {
         g_clear_object(&f->app->preview_cancellable);
     }
     gtk_window_destroy(GTK_WINDOW(f->win));
-    g_string_free(calls, TRUE);
     g_free(f->app);
 }
 
 static const gchar* label_text(Fixture* f, const gchar* name) {
     return gtk_label_get_text(GTK_LABEL(find_named(f->app->preview_stack, name)));
+}
+
+static gchar* buffer_text(AppData* app) {
+    GtkTextIter a, b;
+    gtk_text_buffer_get_bounds(app->buffer, &a, &b);
+    return gtk_text_buffer_get_text(app->buffer, &a, &b, FALSE);
+}
+
+/* The PDF preview's message about name: cannot open it (a missing file),
+ * or no poppler (10 s at most) */
+static gboolean pdf_message(AppData* app, const gchar* name) {
+    gchar* open = g_strdup_printf("[ Cannot open PDF: %s (", name);
+    gchar* disabled = g_strdup_printf("[ PDF preview disabled for %s:", name);
+    gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+    gboolean found = FALSE;
+    while (!found && g_get_monotonic_time() < end) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
+        gchar* text = buffer_text(app);
+        found = g_str_has_prefix(text, open) || g_str_has_prefix(text, disabled);
+        g_free(text);
+    }
+    g_free(open);
+    g_free(disabled);
+    return found;
+}
+
+/* No PDF message about name in the next 300 ms (an absence: a bounded wait) */
+static void no_pdf_message(AppData* app, const gchar* name) {
+    gint64 end = g_get_monotonic_time() + 300 * 1000;
+    while (g_get_monotonic_time() < end) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
+        gchar* text = buffer_text(app);
+        g_assert_null(strstr(text, name));
+        g_free(text);
+    }
 }
 
 static void test_players(void) {
@@ -131,10 +153,11 @@ static void test_players(void) {
     g_assert_cmpstr(label_text(&f, "video-title"), ==, "Movie.mkv");
     /* PDF: the text page shown, both stopped, then the PDF */
     preview_media_show(f.app, FILE_KIND_AUDIO, "a.ogg", a);
-    g_string_truncate(calls, 0);
     preview_media_show(f.app, FILE_KIND_PDF, "Doc.pdf", "/x/d.pdf");
-    g_assert_cmpstr(calls->str, ==, "pdf Doc.pdf /x/d.pdf@text;");
+    g_assert_cmpstr(page(f.app), ==, "text");
     assert_files(&f, "-", "-");
+    g_assert_true(pdf_message(f.app, "Doc.pdf"));
+    gtk_text_buffer_set_text(f.app->buffer, "", -1);
     /* Leaving: the text page, both stopped */
     preview_media_show(f.app, FILE_KIND_VIDEO, "v.mkv", v);
     preview_media_leave_players(f.app);
@@ -144,7 +167,7 @@ static void test_players(void) {
     preview_media_leave_players(f.app);
     g_assert_cmpstr(page(f.app), ==, "text");
     assert_files(&f, "-", "-");
-    g_assert_cmpstr(calls->str, ==, "pdf Doc.pdf /x/d.pdf@text;");
+    no_pdf_message(f.app, "Doc.pdf"); /* the PDF not previewed again */
     /* Without a stack: the players stop all the same */
     preview_media_show(f.app, FILE_KIND_VIDEO, "v.mkv", v);
     GtkWidget* stack = f.app->preview_stack;
@@ -160,12 +183,6 @@ static void test_players(void) {
     g_free(v);
     g_free(dir);
     teardown(&f);
-}
-
-static gchar* buffer_text(AppData* app) {
-    GtkTextIter a, b;
-    gtk_text_buffer_get_bounds(app->buffer, &a, &b);
-    return gtk_text_buffer_get_text(app->buffer, &a, &b, FALSE);
 }
 
 static void test_image(void) {
@@ -206,7 +223,7 @@ static void test_image(void) {
         }
         g_usleep(2000);
     }
-    g_string_truncate(calls, 0);
+    g_assert_true(pdf_message(f.app, "d.pdf"));
 
     gchar* a = g_build_filename(dir, "a.ogg", NULL);
     g_file_set_contents(a, "not audio", -1, NULL);
@@ -215,7 +232,6 @@ static void test_image(void) {
     preview_media_show(f.app, FILE_KIND_IMAGE, "Shown Picture.png", png);
     g_assert_cmpstr(page(f.app), ==, "text");
     assert_files(&f, "-", "-");
-    g_assert_cmpstr(calls->str, ==, "");
     g_unlink(a);
     g_free(a);
     /* Each neighbour opened, the image shown with its name */
