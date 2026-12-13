@@ -14,6 +14,10 @@ use std::collections::{HashSet, VecDeque};
 use std::ffi::{c_char, c_int, c_uint, c_void, CString};
 use std::ptr::null_mut;
 use std::sync::Mutex;
+use crate::core::ssh_process::{
+    ssh_process_force_exit, ssh_process_free, ssh_process_get_stdin, ssh_process_get_stdout, ssh_process_wait,
+};
+use crate::core::vfs::{vfs_exec, vfs_is_remote, vfs_spawn};
 
 const MAX_HITS: u64 = 1_000_000; // DEEP_SEARCH_MAX_HITS
 const MAX_COUNT: c_uint = 9999; // DEEP_SEARCH_MAX_COUNT
@@ -49,24 +53,6 @@ extern "C" {
     fn g_data_input_stream_read_byte(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> u8;
     fn g_output_stream_close(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn g_object_unref(object: *mut c_void);
-    // src/core/vfs.h
-    fn vfs_is_remote(path: *const c_char) -> Gboolean;
-    fn vfs_exec(
-        path: *const c_char,
-        command: *const c_char,
-        input: *mut c_void,
-        cancel: *mut c_void,
-        status: *mut c_int,
-        out: *mut *mut c_void,
-        error: *mut *mut c_void,
-    ) -> Gboolean;
-    fn vfs_spawn(path: *const c_char, command: *const c_char, error: *mut *mut c_void) -> *mut c_void;
-    // src/core/ssh_process.h
-    fn ssh_process_get_stdin(p: *mut c_void) -> *mut c_void;
-    fn ssh_process_get_stdout(p: *mut c_void) -> *mut c_void;
-    fn ssh_process_force_exit(p: *mut c_void);
-    fn ssh_process_wait(p: *mut c_void) -> c_int;
-    fn ssh_process_free(p: *mut c_void);
 }
 
 /// DeepHit
@@ -570,8 +556,8 @@ unsafe fn run_remote(s: &DeepSearch) -> c_int {
     if proc_.is_null() {
         return NO_FOLDER;
     }
-    g_output_stream_close(ssh_process_get_stdin(proc_), null_mut(), null_mut());
-    let input = g_data_input_stream_new(ssh_process_get_stdout(proc_));
+    g_output_stream_close(ssh_process_get_stdin(proc_.cast()), null_mut(), null_mut());
+    let input = g_data_input_stream_new(ssh_process_get_stdout(proc_.cast()));
     let mut excluded = HashSet::new();
     let mut batch: Vec<Pending> = Vec::new();
     let mut go_on = true;
@@ -599,10 +585,10 @@ unsafe fn run_remote(s: &DeepSearch) -> c_int {
     drop(batch);
     g_object_unref(input);
     if !go_on || s.cancelled() {
-        ssh_process_force_exit(proc_);
+        ssh_process_force_exit(proc_.cast());
     }
-    ssh_process_wait(proc_);
-    ssh_process_free(proc_);
+    ssh_process_wait(proc_.cast());
+    ssh_process_free(proc_.cast());
     if s.cancelled() {
         STOPPED
     } else if !go_on {

@@ -5,6 +5,8 @@ use crate::gettext::tr;
 use crate::glib::{self, cstr, cstring, Gboolean, GDateTime};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
+use crate::core::file_types::file_family_from_name;
+use crate::search::text_search::text_search_check;
 
 // DeepKind
 const KIND_FILES: c_int = 1;
@@ -13,8 +15,6 @@ const FILE_FAMILY_COUNT: c_int = 8;
 
 extern "C" {
     fn sscanf(s: *const c_char, format: *const c_char, ...) -> c_int;
-    fn file_family_from_name(name: *const c_char) -> c_int;
-    fn text_search_check(query: *const c_char, opts: *const TextSearchOptions) -> *mut c_char;
     fn g_date_time_add_months(dt: *mut GDateTime, months: c_int) -> *mut GDateTime;
     fn g_date_time_add_years(dt: *mut GDateTime, years: c_int) -> *mut GDateTime;
     fn g_date_time_add_seconds(dt: *mut GDateTime, seconds: f64) -> *mut GDateTime;
@@ -281,7 +281,7 @@ pub unsafe extern "C" fn deep_query_check(q: *const DeepQuery) -> *mut c_char {
         return glib::strdup(tr("The first date is not before the second").as_bytes());
     }
     if !blank(q.content) {
-        let why = text_search_check(q.content, &q.content_opts);
+        let why = text_search_check(q.content, std::ptr::from_ref(&q.content_opts).cast());
         if !why.is_null() {
             // TRANSLATORS: %s is the error of the regular expression
             let text = glib::g_strdup_printf(tr("Invalid regular expression: %s").as_ptr(), why);

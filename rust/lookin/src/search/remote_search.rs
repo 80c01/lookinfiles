@@ -5,6 +5,10 @@ use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray};
 use crate::search::deep_query::TextSearchOptions;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::code::code_index::code_reference_free;
+use crate::core::ssh_session::ssh_session_quote;
+use crate::core::vfs::vfs_exec;
+use crate::search::text_search::{text_matcher_free, text_matcher_new, text_matcher_search_text};
 
 /// Bytes of output read at most
 const MAX_OUTPUT: usize = 32 * 1024 * 1024;
@@ -33,12 +37,6 @@ struct CodeReference {
 }
 
 extern "C" {
-    fn ssh_session_quote(arg: *const c_char) -> *mut c_char;
-    fn vfs_exec(path: *const c_char, command: *const c_char, input: *mut c_void, cancel: *mut c_void, status: *mut c_int, out: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn text_matcher_new(query: *const c_char, opts: *const TextSearchOptions) -> *mut c_void;
-    fn text_matcher_free(tm: *mut c_void);
-    fn text_matcher_search_text(tm: *mut c_void, path: *const c_char, first_line: c_int, text: *const c_char, len: usize, out: *mut GPtrArray) -> Gboolean;
-    fn code_reference_free(r: *mut c_void);
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
     fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
     fn g_bytes_unref(bytes: *mut c_void);
@@ -177,7 +175,7 @@ pub unsafe extern "C" fn remote_search_parse_list(root: *const c_char, data: *co
 }
 
 unsafe extern "C" fn reference_free(p: *mut c_void) {
-    code_reference_free(p);
+    code_reference_free(p.cast());
 }
 
 /// # Safety
@@ -190,7 +188,7 @@ pub unsafe extern "C" fn remote_search_parse_lines(root: *const c_char, data: *c
     let mut unused = TextSearchStats { stop: 0, searched: 0, skipped_large: 0, too_complex: 0 };
     let stats = if stats.is_null() { &mut unused } else { &mut *stats };
     *stats = TextSearchStats { stop: 0, searched: 0, skipped_large: 0, too_complex: 0 };
-    let tm = text_matcher_new(query, opts);
+    let tm = text_matcher_new(query, opts.cast());
     if tm.is_null() {
         return out;
     }

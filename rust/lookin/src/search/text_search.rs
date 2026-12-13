@@ -5,6 +5,7 @@ use crate::glib::{self, cstr, cstring, strdup, Gboolean, GErrorHead, GPtrArray};
 use std::ffi::{c_char, c_int, c_void};
 use std::io::Read;
 use std::ptr::null_mut;
+use crate::code::code_index::code_reference_free;
 
 /// Limits (text_search.h, code_index.h)
 const MAX_BYTES: usize = 512 * 1024 * 1024;
@@ -78,7 +79,6 @@ struct CodeReference {
 }
 
 extern "C" {
-    fn code_reference_free(r: *mut c_void);
     fn g_regex_new(pattern: *const c_char, compile: c_int, matching: c_int, error: *mut *mut c_void) -> *mut c_void;
     fn g_regex_unref(regex: *mut c_void);
     fn g_regex_escape_string(string: *const c_char, length: c_int) -> *mut c_char;
@@ -493,12 +493,16 @@ fn regular_size(path: &[u8]) -> Option<u64> {
     meta.is_file().then(|| meta.len())
 }
 
+unsafe extern "C" fn reference_free(p: *mut c_void) {
+    code_reference_free(p.cast());
+}
+
 /// # Safety
 /// `query` is NULL or a C string; `opts` NULL or TextSearchOptions; `files`
 /// NULL or a GPtrArray of C strings; `stats` NULL or TextSearchStats.
 #[no_mangle]
 pub unsafe extern "C" fn text_search_files(query: *const c_char, opts: *const TextSearchOptions, files: *mut GPtrArray, cancellable: *mut c_void, stats: *mut TextSearchStats) -> *mut GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(code_reference_free));
+    let out = glib::g_ptr_array_new_with_free_func(Some(reference_free));
     let mut unused = TextSearchStats { stop: 0, searched: 0, skipped_large: 0, too_complex: 0 };
     let stats = stats.as_mut().unwrap_or(&mut unused);
     *stats = TextSearchStats { stop: 0, searched: 0, skipped_large: 0, too_complex: 0 };
@@ -625,7 +629,7 @@ pub unsafe extern "C" fn text_matcher_search_file(tm: *mut TextMatcher, path: *c
     m.max_count = max_count.max(1);
     m.count = 0;
     m.line_base = 0;
-    let refs = glib::g_ptr_array_new_with_free_func(Some(code_reference_free));
+    let refs = glib::g_ptr_array_new_with_free_func(Some(reference_free));
     let mut buf: Vec<u8> = Vec::with_capacity(FILE_BLOCK);
     let (mut first, mut eof, mut go_on) = (true, false, true);
     while go_on && !eof {

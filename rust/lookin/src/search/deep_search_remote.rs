@@ -6,12 +6,10 @@ use crate::search::deep_query::{DeepQuery, TextSearchOptions};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::code::code_index::code_reference_free;
+use crate::search::text_search::{text_matcher_free, text_matcher_new, text_matcher_search_text};
 
 extern "C" {
-    fn text_matcher_new(query: *const c_char, opts: *const TextSearchOptions) -> *mut c_void;
-    fn text_matcher_free(tm: *mut c_void);
-    fn text_matcher_search_text(tm: *mut c_void, path: *const c_char, first_line: c_int, text: *const c_char, len: usize, out: *mut GPtrArray) -> Gboolean;
-    fn code_reference_free(r: *mut c_void);
     fn g_ptr_array_set_size(array: *mut GPtrArray, length: c_int);
 }
 
@@ -104,17 +102,21 @@ pub unsafe extern "C" fn deep_remote_match_free(data: *mut c_void) {
     glib::g_free(data);
 }
 
+unsafe extern "C" fn reference_free(p: *mut c_void) {
+    code_reference_free(p.cast());
+}
+
 /// # Safety
 /// `data` holds len bytes; `query` a C string; `opts` TextSearchOptions.
 #[no_mangle]
 pub unsafe extern "C" fn deep_remote_parse_matches(data: *const c_char, len: usize, query: *const c_char, opts: *const TextSearchOptions, max_count: c_uint) -> *mut GHashTable {
     let out = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(deep_remote_match_free));
-    let tm = text_matcher_new(query, opts);
+    let tm = text_matcher_new(query, opts.cast());
     if tm.is_null() {
         return out;
     }
     let d: &[u8] = if len == 0 { &[] } else { std::slice::from_raw_parts(data.cast(), len) };
-    let refs = glib::g_ptr_array_new_with_free_func(Some(code_reference_free));
+    let refs = glib::g_ptr_array_new_with_free_func(Some(reference_free));
     // The matches by path, as the table holds them
     let mut found: HashMap<&[u8], *mut DeepRemoteMatch> = HashMap::new();
     let mut p = 0;

@@ -5,6 +5,7 @@ use crate::gettext::tr;
 use crate::glib::{self, cstr, cstring, strdup, Gboolean, KeyFile};
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::null_mut;
+use crate::core::file_types::file_family_name;
 
 const GROUP: &CStr = c"DeepSearch";
 const SEARCH_ID_MAX: usize = 32;
@@ -48,7 +49,6 @@ pub struct SavedDeepSearch {
 }
 
 extern "C" {
-    fn file_family_name(family: c_int) -> *const c_char;
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
     fn g_random_int() -> u32;
     fn g_path_get_basename(file_name: *const c_char) -> *mut c_char;
