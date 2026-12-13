@@ -6,6 +6,7 @@
 use crate::glib::{self, cstr, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::mail::mail_message::{mail_message_free, mail_message_header, mail_message_parse, mail_parse_date};
 
 /// Files up to this size are scanned whole
 const FULL_SCAN: usize = 16 * 1024 * 1024;
@@ -46,10 +47,6 @@ struct MailMessage {
 
 extern "C" {
     // MailMessage* as c_void, as preview_formats_docs and capi declare them
-    fn mail_message_parse(data: *const c_char, len: usize, max_part: usize) -> *mut c_void;
-    fn mail_message_free(msg: *mut c_void);
-    fn mail_message_header(msg: *const c_void, name: *const c_char) -> *const c_char;
-    fn mail_parse_date(text: *const c_char) -> i64;
     fn g_ptr_array_steal_index(array: *mut GPtrArray, index: c_uint) -> *mut c_void;
 }
 
@@ -313,5 +310,5 @@ pub unsafe extern "C" fn mail_box_message(mailbox: *const MailBox, i: c_uint, da
     }
     // A NUL after the text, as a GString has
     text.push(0);
-    mail_message_parse(text.as_ptr().cast(), text.len() - 1, max_part)
+    mail_message_parse(text.as_ptr().cast(), text.len() - 1, max_part).cast()
 }

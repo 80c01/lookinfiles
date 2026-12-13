@@ -8,6 +8,7 @@ use crate::preview::preview_doc as pd;
 use crate::preview::preview_doc::PreviewDoc;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::mail::mail_message::{mail_message_free, mail_message_parse};
 
 const HEADER_BYTES: usize = 64 * 1024;
 const MAX_FILES: usize = 100000;
@@ -30,8 +31,6 @@ struct MailMessage {
 
 extern "C" {
     // MailMessage* as c_void, as the other modules declare them
-    fn mail_message_parse(data: *const c_char, len: usize, max_part: usize) -> *mut c_void;
-    fn mail_message_free(msg: *mut c_void);
     fn g_date_time_format(datetime: *mut glib::GDateTime, format: *const c_char) -> *mut c_char;
     fn g_cancellable_is_cancelled(cancellable: *mut c_void) -> Gboolean;
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;

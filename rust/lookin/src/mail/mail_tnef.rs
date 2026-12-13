@@ -8,6 +8,7 @@ use crate::gettext::tr;
 use crate::glib::{self, GDateTime};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
+use crate::mail::mail_message::mail_to_utf8;
 
 const MAIL_TNEF_SIGNATURE: u32 = 0x223E_9F78;
 
@@ -39,7 +40,6 @@ const MAX_PROPS: u32 = 10000;
 const G_IO_ERROR_INVALID_DATA: c_int = 35;
 
 extern "C" {
-    fn mail_to_utf8(data: *const c_char, len: usize, charset: *const c_char) -> *mut c_char;
     fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;
     fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
     fn g_io_error_quark() -> u32;

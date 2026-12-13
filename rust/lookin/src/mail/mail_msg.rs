@@ -8,6 +8,7 @@ use crate::glib::{self, cstr};
 use crate::office::ole_reader::{self as ole_r, OleEntryInfo, OleReader};
 use std::ffi::{c_char, c_int, c_long, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::mail::mail_message::{mail_message_free, mail_message_parse, mail_to_utf8};
 
 const PROP_MAX: usize = 4 * 1024 * 1024;
 
@@ -21,9 +22,6 @@ const G_IO_ERROR_INVALID_DATA: c_int = 35;
 
 extern "C" {
     // MailMessage* as c_void, as the other modules declare them
-    fn mail_message_parse(data: *const c_char, len: usize, max_part: usize) -> *mut c_void;
-    fn mail_message_free(msg: *mut c_void);
-    fn mail_to_utf8(data: *const c_char, len: usize, charset: *const c_char) -> *mut c_char;
     fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
     fn g_bytes_get_size(bytes: *mut c_void) -> usize;
     fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;
