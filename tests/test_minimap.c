@@ -23,6 +23,14 @@ static void spin(gint ms) {
     }
 }
 
+/* The minimap shows or hides once the text is laid out, later under load
+ * (make check): wait up to 5 s for the expected state */
+static gboolean visible_soon(GtkWidget* m, gboolean want) {
+    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (gtk_widget_get_visible(m) != want && g_get_monotonic_time() < end) spin(10);
+    return gtk_widget_get_visible(m);
+}
+
 static void set_lines(World* w, gint n) {
     GString* s = g_string_new(NULL);
     for (gint i = 0; i < n; i++) g_string_append_printf(s, "line %d of the text, some words\n", i);
@@ -71,12 +79,12 @@ static gdouble value(World* w) {
 static void test_shown(void) {
     if (no_display()) return;
     World* w = world();
-    g_assert_false(gtk_widget_get_visible(w->minimap));
+    g_assert_false(visible_soon(w->minimap, FALSE));
     set_lines(w, 300);
-    g_assert_true(gtk_widget_get_visible(w->minimap));
+    g_assert_true(visible_soon(w->minimap, TRUE));
     g_assert_cmpint(vpolicy(w), ==, GTK_POLICY_EXTERNAL);
     set_lines(w, 2);
-    g_assert_false(gtk_widget_get_visible(w->minimap));
+    g_assert_false(visible_soon(w->minimap, FALSE));
     g_assert_cmpint(vpolicy(w), ==, GTK_POLICY_AUTOMATIC);
     world_free(w);
 }
@@ -92,15 +100,15 @@ static void test_enabled(void) {
     g_assert_true(minimap_view_enabled(w->minimap));
     minimap_view_set_enabled(w->minimap, FALSE);
     spin(50);
-    g_assert_false(gtk_widget_get_visible(w->minimap));
+    g_assert_false(visible_soon(w->minimap, FALSE));
     g_assert_cmpint(vpolicy(w), ==, GTK_POLICY_AUTOMATIC);
     minimap_view_set_enabled(w->minimap, TRUE);
     spin(100);
-    g_assert_true(gtk_widget_get_visible(w->minimap));
+    g_assert_true(visible_soon(w->minimap, TRUE));
     /* All of them, and the next ones */
     minimap_set_enabled(FALSE);
     spin(50);
-    g_assert_false(gtk_widget_get_visible(w->minimap));
+    g_assert_false(visible_soon(w->minimap, FALSE));
     GtkWidget* view = gtk_text_view_new();
     g_object_ref_sink(view);
     GtkWidget* next = minimap_new_for_view(view, "next");
@@ -110,17 +118,17 @@ static void test_enabled(void) {
     g_object_unref(view);
     minimap_set_enabled(TRUE);
     spin(100);
-    g_assert_true(gtk_widget_get_visible(w->minimap));
+    g_assert_true(visible_soon(w->minimap, TRUE));
     /* The extra condition */
     w->allowed = FALSE;
     minimap_view_set_shown_if(w->minimap, shown_if, w);
     minimap_view_update_visibility(w->minimap);
     spin(100);
-    g_assert_false(gtk_widget_get_visible(w->minimap));
+    g_assert_false(visible_soon(w->minimap, FALSE));
     w->allowed = TRUE;
     minimap_view_update_visibility(w->minimap);
     spin(100);
-    g_assert_true(gtk_widget_get_visible(w->minimap));
+    g_assert_true(visible_soon(w->minimap, TRUE));
     /* NULL is refused quietly */
     g_assert_false(minimap_view_enabled(NULL));
     minimap_view_update_visibility(NULL);
@@ -145,18 +153,18 @@ static void test_viewer(void) {
     gtk_box_append(GTK_BOX(row), w.minimap);
     w.win = display_test_window(nb);
     set_lines(&w, 300);
-    g_assert_true(gtk_widget_get_visible(w.minimap));
+    g_assert_true(visible_soon(w.minimap, TRUE));
     g_assert_false(minimap_viewer_is_hidden(app));
     /* Another page: hidden */
     gtk_notebook_set_current_page(GTK_NOTEBOOK(nb), 1);
     minimap_update_visibility(app);
     spin(100);
-    g_assert_false(gtk_widget_get_visible(w.minimap));
+    g_assert_false(visible_soon(w.minimap, FALSE));
     g_assert_true(minimap_viewer_is_hidden(app));
     gtk_notebook_set_current_page(GTK_NOTEBOOK(nb), 0);
     minimap_update_visibility(app);
     spin(100);
-    g_assert_true(gtk_widget_get_visible(w.minimap));
+    g_assert_true(visible_soon(w.minimap, TRUE));
     /* Turned off: not "hidden" (it would not show) */
     minimap_viewer_set_enabled(app, FALSE);
     spin(50);
@@ -166,7 +174,7 @@ static void test_viewer(void) {
     minimap_viewer_cache_clear(app);
     minimap_invalidate(app);
     spin(100);
-    g_assert_true(gtk_widget_get_visible(w.minimap));
+    g_assert_true(visible_soon(w.minimap, TRUE));
     gtk_window_destroy(GTK_WINDOW(w.win));
     spin(50);
     g_free(app);
@@ -190,10 +198,14 @@ static void test_scrolling(void) {
     g_object_unref(controllers);
     g_assert_nonnull(click);
     g_assert_nonnull(wheel);
+    /* Under load (make check) the layout and the scroll come late: poll */
+    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (gtk_widget_get_height(w->minimap) <= 0 && g_get_monotonic_time() < end) spin(10);
     gint h = gtk_widget_get_height(w->minimap);
     g_signal_emit_by_name(click, "pressed", 1, 10.0, (gdouble)h - 5.0);
     g_signal_emit_by_name(click, "released", 1, 10.0, (gdouble)h - 5.0);
     spin(30);
+    while (value(w) <= 0.0 && g_get_monotonic_time() < end) spin(10);
     gdouble pressed = value(w);
     g_assert_cmpfloat(pressed, >, 0.0);
     /* The wheel: up scrolls back */
