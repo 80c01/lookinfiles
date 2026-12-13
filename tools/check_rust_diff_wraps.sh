@@ -8,10 +8,11 @@
 #
 # The wraps of a harness: its __wrap_ functions and --wrap= flags (in the
 # harness, the headers of tools/rust_diff it includes, and its replay
-# command in docs/rust-port-status.md). Many harnesses were written while
-# the functions they wrap were still C: their replay at the port's commit
-# is sound, at HEAD it is not. So this script reports them and fails only
-# with STRICT=1 (make check runs it without).
+# command in docs/rust-port-status.md: the row starting with a backquote,
+# not the log row, whose text tells the harness's history). Many harnesses
+# were written while the functions they wrap were still C: their replay at
+# the port's commit is sound, at HEAD it is not. So this script reports
+# them and fails only with STRICT=1 (make check runs it without).
 cd "$(dirname "$0")/.." || exit 1
 rust=$(grep -rhoE 'pub (unsafe )?extern "C" fn [a-z_0-9]+' rust/lookin/src | sed -n 's/.*fn //p' | sort -u)
 headers() { # the headers of tools/rust_diff a file includes, two levels down
@@ -28,7 +29,7 @@ n=0
 for f in tools/rust_diff/diff_*.c; do
     m=$(basename "$f" .c)
     m=${m#diff_}
-    names=$({ cat "$f" $(headers "$f"); grep "^| $m | " docs/rust-port-status.md; } |
+    names=$({ cat "$f" $(headers "$f"); grep "^| $m | \`" docs/rust-port-status.md; } |
             grep -oE '__wrap_[a-z_0-9]+|--wrap=[a-z_0-9]+' | sed 's/^__wrap_//; s/^--wrap=//' | sort -u)
     hits=
     for w in $names; do
