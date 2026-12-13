@@ -25,6 +25,8 @@ pub const APP_EVENT_FOCUS_NEXT_PANEL: c_int = 8;
 pub const APP_EVENT_FOCUS_PREV_PANEL: c_int = 9;
 /// A panel asks to close the focused editor tab
 pub const APP_EVENT_CLOSE_TAB: c_int = 10;
+/// APP_EVENT_QUIT
+pub const APP_EVENT_QUIT: c_int = 20;
 const MAX_HANDLERS: usize = 4; // APP_EVENT_MAX_HANDLERS
 
 /// AppEventHandler

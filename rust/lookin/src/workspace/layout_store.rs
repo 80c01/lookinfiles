@@ -46,11 +46,11 @@ pub struct SavedLayout {
 /// AutoRules (layout_store.h)
 #[repr(C)]
 pub struct AutoRules {
-    show_terminal: c_int,
-    show_preview: c_int,
-    terminal_below: c_int,
-    explorer_frac: f64,
-    show_tagbar: c_int,
+    pub(crate) show_terminal: c_int,
+    pub(crate) show_preview: c_int,
+    pub(crate) terminal_below: c_int,
+    pub(crate) explorer_frac: f64,
+    pub(crate) show_tagbar: c_int,
 }
 
 /// TermLayoutNode (layout_store.h)
