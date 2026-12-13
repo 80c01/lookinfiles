@@ -14,6 +14,10 @@ use std::sync::{Mutex, MutexGuard};
 #[path = "disk_scan_tree.rs"]
 mod tree;
 pub use tree::*;
+use crate::core::ssh_process::{
+    ssh_process_force_exit, ssh_process_free, ssh_process_get_stdin, ssh_process_get_stdout, ssh_process_wait,
+};
+use crate::core::vfs::{vfs_is_remote, vfs_spawn};
 
 /// GStatBuf (see disk_remote.rs)
 type GStatBuf = libc::stat;
@@ -196,14 +200,6 @@ extern "C" {
         error: *mut *mut c_void,
     ) -> *mut c_char;
     fn g_data_input_stream_read_byte(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> u8;
-    // src/core/vfs.h and ssh_process.h, called by name
-    fn vfs_is_remote(path: *const c_char) -> Gboolean;
-    fn vfs_spawn(path: *const c_char, command: *const c_char, error: *mut *mut c_void) -> *mut c_void;
-    fn ssh_process_get_stdin(p: *mut c_void) -> *mut c_void;
-    fn ssh_process_get_stdout(p: *mut c_void) -> *mut c_void;
-    fn ssh_process_force_exit(p: *mut c_void);
-    fn ssh_process_wait(p: *mut c_void) -> c_int;
-    fn ssh_process_free(p: *mut c_void);
 }
 
 fn is_cancelled(cancel: *mut c_void) -> bool {
@@ -885,8 +881,8 @@ unsafe fn list_remote(s: &DiskScan, w: &mut Work) -> *mut DiskRemoteListing {
     if proc.is_null() {
         return null_mut();
     }
-    g_output_stream_close(ssh_process_get_stdin(proc), null_mut(), null_mut());
-    let input = g_data_input_stream_new(ssh_process_get_stdout(proc));
+    g_output_stream_close(ssh_process_get_stdin(proc.cast()), null_mut(), null_mut());
+    let input = g_data_input_stream_new(ssh_process_get_stdout(proc.cast()));
     let l = disk_remote::disk_remote_listing_new();
     let mut n: u64 = 0;
     let mut len: usize = 0;
@@ -910,11 +906,11 @@ unsafe fn list_remote(s: &DiskScan, w: &mut Work) -> *mut DiskRemoteListing {
     }
     glib::g_object_unref(input);
     if is_cancelled(w.cancel) {
-        ssh_process_force_exit(proc);
+        ssh_process_force_exit(proc.cast());
         w.cancelled = true;
     }
-    ssh_process_wait(proc);
-    ssh_process_free(proc);
+    ssh_process_wait(proc.cast());
+    ssh_process_free(proc.cast());
     l
 }
 

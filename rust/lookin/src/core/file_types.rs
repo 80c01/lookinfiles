@@ -4,6 +4,7 @@
 use crate::gettext::tr_static;
 use crate::glib::{self, cstr, is_space, Gboolean};
 use std::ffi::{c_char, c_int, CStr};
+use crate::core::text_encoding::text_encoding_detect;
 
 // FileKind
 const TEXT: c_int = 0;
@@ -63,8 +64,6 @@ const SNIFF_BYTES: usize = 4096;
 
 extern "C" {
     fn g_path_get_basename(file_name: *const c_char) -> *mut c_char;
-    // src/core/text_encoding.h, called by name
-    fn text_encoding_detect(d: *const u8, len: usize) -> *const c_char;
 }
 
 /// The extension of name (after its last dot, a dot-file's leading dot not

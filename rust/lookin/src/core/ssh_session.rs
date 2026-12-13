@@ -12,6 +12,12 @@ use std::sync::Mutex;
 use super::ssh_link::{ssh_link_enabled, ssh_link_lookup, ssh_link_open_channel_sync, ssh_link_set_enabled, ssh_link_unref, SshLink};
 #[cfg(have_libssh)]
 use super::ssh_relay::ssh_relay_argv;
+use crate::core::app_paths::app_runtime_dir;
+use crate::core::ssh_process::ssh_process_new_subprocess;
+#[cfg(have_libssh)]
+use crate::core::ssh_link_exec::ssh_link_exec;
+#[cfg(have_libssh)]
+use crate::core::ssh_process::ssh_process_new_channel;
 
 #[cfg(windows)]
 const SSH_DEFAULT_PROGRAM: &[u8] = b"ssh.exe";
@@ -69,7 +75,6 @@ type SshExecFunc = Option<unsafe extern "C" fn(c_int, *const c_char, *const c_ch
 type TaskThreadFunc = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void);
 
 extern "C" {
-    fn app_runtime_dir() -> *mut c_char;
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
     fn g_mkdir_with_parents(pathname: *const c_char, mode: c_int) -> c_int;
     fn g_file_test(filename: *const c_char, test: c_int) -> Gboolean;
@@ -102,11 +107,6 @@ extern "C" {
     #[cfg(unix)]
     fn g_subprocess_send_signal(p: *mut c_void, signal_num: c_int);
     fn g_subprocess_force_exit(p: *mut c_void);
-    fn ssh_process_new_subprocess(p: *mut c_void) -> *mut c_void;
-    #[cfg(have_libssh)]
-    fn ssh_process_new_channel(channel: *mut c_void) -> *mut c_void;
-    #[cfg(have_libssh)]
-    fn ssh_link_exec(link: *mut c_void, command: *const c_char, input: *mut c_void, cancel: *mut c_void, status: *mut c_int, out: *mut *mut c_void, err: *mut *mut c_void, error: *mut *mut GError) -> Gboolean;
     #[cfg(have_libssh)]
     fn g_main_context_is_owner(context: *mut c_void) -> Gboolean;
     #[cfg(have_libssh)]
@@ -865,7 +865,7 @@ pub unsafe extern "C" fn ssh_spawn(t: *const SshTarget, command: *const c_char, 
         }
         let p = ssh_process_new_channel(ch.cast());
         glib::g_object_unref(ch.cast());
-        return p;
+        return p.cast();
     }
     let sp = spawn_command(t, command, STDIN_PIPE | STDOUT_PIPE | STDERR_SILENCE, error);
     if sp.is_null() {
@@ -873,7 +873,7 @@ pub unsafe extern "C" fn ssh_spawn(t: *const SshTarget, command: *const c_char, 
     }
     let p = ssh_process_new_subprocess(sp);
     glib::g_object_unref(sp);
-    p
+    p.cast()
 }
 
 /// # Safety

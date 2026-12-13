@@ -8,6 +8,7 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::io::Write;
 use std::ptr::null_mut;
 use std::sync::Mutex;
+use crate::core::ssh_session::ssh_session_set_env;
 
 const ASKPASS_ENV: &CStr = c"LOOKINFILES_ASKPASS";
 
@@ -60,7 +61,6 @@ extern "C" {
     fn g_socket_client_new() -> *mut c_void;
     fn g_socket_client_set_enable_proxy(client: *mut c_void, enable: Gboolean);
     fn g_socket_client_connect_to_host(client: *mut c_void, host: *const c_char, port: u16, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut c_void;
-    fn ssh_session_set_env(name: *const c_char, value: *const c_char);
 }
 
 /// What the instance serves with

@@ -10,6 +10,16 @@ use std::ptr::null_mut;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::thread::ThreadId;
+use crate::core::sftp_client::{
+    sftp_client_finish, sftp_client_free, sftp_client_is_open, sftp_client_is_ready, sftp_client_list_async,
+    sftp_client_list_finish, sftp_client_mkdir_async, sftp_client_read_finish, sftp_client_read_range_async,
+    sftp_client_remove_async, sftp_client_rename_async, sftp_client_rmdir_async, sftp_client_spawn,
+    sftp_client_stat_async, sftp_client_stat_finish, sftp_client_write_async,
+};
+use crate::core::sftp_proto::{sftp_attrs_is_dir, sftp_attrs_is_link};
+use crate::core::ssh_session::{
+    ssh_exec_sync, ssh_session_argv, ssh_session_quote, ssh_session_shares_connection, ssh_spawn,
+};
 
 const TIMEOUT_US: i64 = 60 * 1_000_000; // a call gives up after that
 const POLL_US: i64 = 100 * 1000; // how often a waiting call looks at its cancellable
@@ -32,30 +42,11 @@ const IO_ERROR_NOT_CONNECTED: c_int = 45;
 const SFTP_ATTR_SIZE: u32 = 0x01;
 const SFTP_ATTR_ACMODTIME: u32 = 0x08;
 
-type AsyncReady = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
 type SourceFunc = unsafe extern "C" fn(*mut c_void) -> Gboolean;
 
-/// SshTarget (ssh_target.h)
-#[repr(C)]
-pub struct SshTarget {
-    pub host: *const c_char,
-    pub user: *const c_char,
-    pub port: c_int,
-    pub identity_file: *const c_char,
-}
-
-/// SftpAttrs (sftp_proto.h)
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct SftpAttrs {
-    flags: u32,
-    size: u64,
-    uid: u32,
-    gid: u32,
-    permissions: u32,
-    atime: u32,
-    mtime: u32,
-}
+/// SshTarget (ssh_target.h), SftpAttrs (sftp_proto.h)
+pub use crate::core::ssh_session::SshTarget;
+use crate::core::sftp_proto::SftpAttrs;
 
 /// SftpEntry (sftp_client.h)
 #[repr(C)]
@@ -98,25 +89,6 @@ extern "C" {
     fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
     fn g_bytes_unref(bytes: *mut c_void);
     fn g_ptr_array_new_full(reserved: c_uint, free_func: Option<unsafe extern "C" fn(*mut c_void)>) -> *mut GPtrArray;
-    // sftp_client.h, sftp_proto.h
-    fn sftp_client_spawn(target: *const SshTarget, error: *mut *mut c_void) -> *mut c_void;
-    fn sftp_client_free(client: *mut c_void);
-    fn sftp_client_is_open(client: *const c_void) -> Gboolean;
-    fn sftp_client_is_ready(client: *const c_void) -> Gboolean;
-    fn sftp_client_stat_async(client: *mut c_void, path: *const c_char, follow: Gboolean, cancel: *mut c_void, callback: AsyncReady, data: *mut c_void);
-    fn sftp_client_stat_finish(result: *mut c_void, attrs: *mut SftpAttrs, error: *mut *mut c_void) -> Gboolean;
-    fn sftp_client_list_async(client: *mut c_void, path: *const c_char, cancel: *mut c_void, callback: AsyncReady, data: *mut c_void);
-    fn sftp_client_list_finish(result: *mut c_void, error: *mut *mut c_void) -> *mut GPtrArray;
-    fn sftp_client_read_range_async(client: *mut c_void, path: *const c_char, offset: u64, max: u64, cancel: *mut c_void, callback: AsyncReady, data: *mut c_void);
-    fn sftp_client_read_finish(result: *mut c_void, size: *mut u64, error: *mut *mut c_void) -> *mut c_void;
-    fn sftp_attrs_is_dir(a: *const SftpAttrs) -> Gboolean;
-    fn sftp_attrs_is_link(a: *const SftpAttrs) -> Gboolean;
-    // ssh_session.h
-    fn ssh_session_shares_connection() -> Gboolean;
-    fn ssh_session_quote(arg: *const c_char) -> *mut c_char;
-    fn ssh_session_argv(target: *const SshTarget, flags: c_int) -> *mut GPtrArray;
-    fn ssh_exec_sync(target: *const SshTarget, command: *const c_char, input: *mut c_void, cancel: *mut c_void, status: *mut c_int, out: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn ssh_spawn(target: *const SshTarget, command: *const c_char, error: *mut *mut c_void) -> *mut c_void;
 }
 
 unsafe fn set_error(error: *mut *mut c_void, code: c_int, message: &CStr) {
@@ -148,7 +120,7 @@ unsafe fn mount_unref(m: *mut Mount) {
     }
     let m = Box::from_raw(m);
     if !m.client.is_null() {
-        sftp_client_free(m.client); // NULL once closed on the thread
+        sftp_client_free(m.client.cast()); // NULL once closed on the thread
     }
 }
 
@@ -256,7 +228,7 @@ unsafe extern "C" fn close_mount(data: *mut c_void) -> Gboolean {
     let m = data.cast::<Mount>();
     (*m).closed = true;
     if !(*m).client.is_null() {
-        sftp_client_free((*m).client);
+        sftp_client_free((*m).client.cast());
         (*m).client = null_mut();
     }
     mount_unref(m);
@@ -482,15 +454,15 @@ unsafe fn mount_client(m: *mut Mount, no_login: bool, error: *mut *mut c_void) -
         set_error(error, IO_ERROR_NOT_CONNECTED, &tr("the machine is disconnected"));
         return null_mut();
     }
-    if !(*m).client.is_null() && sftp_client_is_open((*m).client) == 0 {
-        sftp_client_free((*m).client);
+    if !(*m).client.is_null() && sftp_client_is_open((*m).client.cast()) == 0 {
+        sftp_client_free((*m).client.cast());
         (*m).client = null_mut();
     }
     if (*m).client.is_null() {
         let t = mount_target(m);
-        (*m).client = sftp_client_spawn(&t, error);
+        (*m).client = sftp_client_spawn(&t, error).cast();
     }
-    if !(*m).client.is_null() && no_login && sftp_client_is_ready((*m).client) == 0 {
+    if !(*m).client.is_null() && no_login && sftp_client_is_ready((*m).client.cast()) == 0 {
         set_error(error, IO_ERROR_NOT_CONNECTED, &tr("the SSH connection to the machine is being opened"));
         return null_mut();
     }
@@ -623,7 +595,7 @@ unsafe extern "C" fn on_listed(_src: *mut c_void, res: *mut c_void, data: *mut c
                 _ => [remote, b"/", name].concat(),
             };
             let full = glib::cstring(&full);
-            sftp_client_stat_async((*(*j).m).client, full.as_ptr(), 1, null_mut(), on_link_stat, ls.cast());
+            sftp_client_stat_async((*(*j).m).client.cast(), full.as_ptr(), 1, null_mut(), Some(on_link_stat), ls.cast());
         }
     }
     glib::g_ptr_array_unref(list);
@@ -640,7 +612,7 @@ unsafe extern "C" fn run_list(data: *mut c_void) -> Gboolean {
     if c.is_null() {
         job_done(j, error);
     } else {
-        sftp_client_list_async(c, (*j).remote.as_ptr(), null_mut(), on_listed, j.cast());
+        sftp_client_list_async(c.cast(), (*j).remote.as_ptr(), null_mut(), Some(on_listed), j.cast());
     }
     0
 }
@@ -819,7 +791,7 @@ unsafe extern "C" fn run_stat(data: *mut c_void) -> Gboolean {
     if c.is_null() {
         job_done(j, error);
     } else {
-        sftp_client_stat_async(c, (*j).remote.as_ptr(), 1, null_mut(), on_stat, j.cast());
+        sftp_client_stat_async(c.cast(), (*j).remote.as_ptr(), 1, null_mut(), Some(on_stat), j.cast());
     }
     0
 }
@@ -860,7 +832,7 @@ unsafe extern "C" fn run_read(data: *mut c_void) -> Gboolean {
     if c.is_null() {
         job_done(j, error);
     } else {
-        sftp_client_read_range_async(c, (*j).remote.as_ptr(), (*j).offset, (*j).max, null_mut(), on_read, j.cast());
+        sftp_client_read_range_async(c.cast(), (*j).remote.as_ptr(), (*j).offset, (*j).max, null_mut(), Some(on_read), j.cast());
     }
     0
 }
@@ -934,12 +906,6 @@ const FILE_TEST_IS_DIR: c_int = 4;
 const FILE_TEST_EXISTS: c_int = 16;
 
 extern "C" {
-    fn sftp_client_finish(result: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn sftp_client_write_async(client: *mut c_void, path: *const c_char, contents: *mut c_void, mode: u32, cancel: *mut c_void, callback: AsyncReady, data: *mut c_void);
-    fn sftp_client_mkdir_async(client: *mut c_void, path: *const c_char, mode: u32, cancel: *mut c_void, callback: AsyncReady, data: *mut c_void);
-    fn sftp_client_remove_async(client: *mut c_void, path: *const c_char, cancel: *mut c_void, callback: AsyncReady, data: *mut c_void);
-    fn sftp_client_rmdir_async(client: *mut c_void, path: *const c_char, cancel: *mut c_void, callback: AsyncReady, data: *mut c_void);
-    fn sftp_client_rename_async(client: *mut c_void, from: *const c_char, to: *const c_char, replace: Gboolean, cancel: *mut c_void, callback: AsyncReady, data: *mut c_void);
     fn g_bytes_ref(bytes: *mut c_void) -> *mut c_void;
     fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;
     fn g_file_get_contents(path: *const c_char, contents: *mut *mut c_char, len: *mut usize, error: *mut *mut c_void) -> Gboolean;
@@ -963,11 +929,11 @@ unsafe extern "C" fn run_plain(data: *mut c_void) -> Gboolean {
     }
     let remote = (*j).remote.as_ptr();
     match (*j).op {
-        OP_WRITE => sftp_client_write_async(c, remote, (*j).bytes, (*j).mode, null_mut(), on_plain, data),
-        OP_MKDIR => sftp_client_mkdir_async(c, remote, (*j).mode, null_mut(), on_plain, data),
-        OP_REMOVE => sftp_client_remove_async(c, remote, null_mut(), on_plain, data),
-        OP_RMDIR => sftp_client_rmdir_async(c, remote, null_mut(), on_plain, data),
-        _ => sftp_client_rename_async(c, remote, opt_ptr(&(*j).remote2), (*j).replace as Gboolean, null_mut(), on_plain, data),
+        OP_WRITE => sftp_client_write_async(c.cast(), remote, (*j).bytes, (*j).mode, null_mut(), Some(on_plain), data),
+        OP_MKDIR => sftp_client_mkdir_async(c.cast(), remote, (*j).mode, null_mut(), Some(on_plain), data),
+        OP_REMOVE => sftp_client_remove_async(c.cast(), remote, null_mut(), Some(on_plain), data),
+        OP_RMDIR => sftp_client_rmdir_async(c.cast(), remote, null_mut(), Some(on_plain), data),
+        _ => sftp_client_rename_async(c.cast(), remote, opt_ptr(&(*j).remote2), (*j).replace as Gboolean, null_mut(), Some(on_plain), data),
     }
     0
 }
