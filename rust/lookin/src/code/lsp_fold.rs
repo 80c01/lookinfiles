@@ -4,6 +4,8 @@ use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, GArray};
 use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
+use crate::code::fold_ranges::fold_ranges_normalize;
+use crate::code::lsp_protocol::lsp_params_document;
 
 // FoldKind
 const KIND_REGION: c_int = 0;
@@ -17,11 +19,6 @@ struct FoldRange {
     start: c_int,
     end: c_int,
     kind: c_int,
-}
-
-extern "C" {
-    fn lsp_params_document(path: *const c_char) -> *mut c_char;
-    fn fold_ranges_normalize(ranges: *mut GArray, n_lines: c_int);
 }
 
 /// # Safety

@@ -1,7 +1,9 @@
 //! The built-in scanner of LaTeX and BibTeX (src/code/code_scan_tex.h)
 
-use crate::glib::{self, cstr, cstring, Gboolean, GPtrArray};
+use crate::glib::{self, cstr, cstring, GPtrArray};
 use std::ffi::{c_char, c_int, c_void};
+use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_entry_new, code_outline_heading_new};
+use crate::code::code_symbol::{code_symbol_free, code_symbol_new};
 
 /// The longest argument read ({title}, {key}): an unclosed brace stops there
 const GROUP_MAX: usize = 4096;
@@ -12,27 +14,6 @@ const SYM_MACRO: c_int = 2;
 const SYM_TYPE: c_int = 3;
 const SYM_LABEL: c_int = 10;
 const SYM_REFERENCE: c_int = 11;
-
-extern "C" {
-    fn code_symbol_new(name: *const c_char, name_len: usize, kind: c_int, declaration: Gboolean, line: c_int, column: c_int, line_text: *const c_char, line_len: usize) -> *mut c_void;
-    fn code_symbol_free(sym: *mut c_void);
-    fn code_outline_entry_new(name: *const c_char, detail: *const c_char, container: *const c_char, kind: c_int, line: c_int, column: c_int) -> *mut c_void;
-    fn code_outline_heading_new(text: *const c_char, level: c_int, line: c_int) -> *mut OutlineHead;
-    fn code_outline_entries_new() -> *mut GPtrArray;
-}
-
-/// CodeOutlineEntry (code_outline_tree.h)
-#[repr(C)]
-struct OutlineHead {
-    name: *mut c_char,
-    detail: *mut c_char,
-    container: *mut c_char,
-    kind: c_int,
-    level: c_int,
-    declaration: Gboolean,
-    line: c_int,
-    column: c_int,
-}
 
 struct Scan<'a> {
     t: &'a [u8],
@@ -211,11 +192,11 @@ impl Scan<'_> {
         let column = (start - place.line_start) as c_int;
         if !self.symbols.is_null() {
             let line_text = &self.t[place.line_start..le];
-            glib::g_ptr_array_add(self.symbols, code_symbol_new(name.as_ptr().cast(), name.len(), kind, 0, place.line, column, line_text.as_ptr().cast(), line_text.len()));
+            glib::g_ptr_array_add(self.symbols, code_symbol_new(name.as_ptr().cast(), name.len(), kind, 0, place.line, column, line_text.as_ptr().cast(), line_text.len()).cast());
         }
         if !self.outline.is_null() {
             let valid = cstring(&glib::make_valid(name));
-            glib::g_ptr_array_add(self.outline, code_outline_entry_new(valid.as_ptr(), std::ptr::null(), std::ptr::null(), kind, place.line, column));
+            glib::g_ptr_array_add(self.outline, code_outline_entry_new(valid.as_ptr(), std::ptr::null(), std::ptr::null(), kind, place.line, column).cast());
         }
     }
 
@@ -441,11 +422,15 @@ unsafe fn text<'a>(text: *const c_char, len: usize) -> &'a [u8] {
     }
 }
 
+unsafe extern "C" fn symbol_free(p: *mut c_void) {
+    code_symbol_free(p.cast());
+}
+
 /// # Safety
 /// `t` is NULL or holds len bytes; `only_name` NULL or a C string.
 #[no_mangle]
 pub unsafe extern "C" fn code_scan_tex(t: *const c_char, len: usize, only_name: *const c_char) -> *mut GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(code_symbol_free));
+    let out = glib::g_ptr_array_new_with_free_func(Some(symbol_free));
     if t.is_null() {
         return out;
     }

@@ -3,6 +3,7 @@
 
 use crate::glib::{self, GArray};
 use std::ffi::{c_char, c_int};
+use crate::code::code_symbol::code_is_word_char;
 
 /// SelectionRange: byte offsets, end excluded
 #[repr(C)]
@@ -13,7 +14,6 @@ pub struct SelectionRange {
 }
 
 extern "C" {
-    fn code_is_word_char(lang: c_int, c: u32) -> glib::Gboolean;
     fn g_utf8_get_char(p: *const c_char) -> u32;
 }
 

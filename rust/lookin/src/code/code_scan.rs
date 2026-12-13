@@ -4,13 +4,10 @@ use crate::glib::{self, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 use std::sync::OnceLock;
+use crate::code::code_scan_c::code_scan_c;
+use crate::code::code_symbol::{code_is_word_char, code_symbol_free, code_symbol_new, code_text_has_word};
 
 extern "C" {
-    fn code_symbol_new(name: *const c_char, name_len: usize, kind: c_int, declaration: Gboolean, line: c_int, column: c_int, line_text: *const c_char, line_len: usize) -> *mut c_void;
-    fn code_symbol_free(sym: *mut c_void);
-    fn code_text_has_word(text: *const c_char, len: usize, word: *const c_char, lang: c_int) -> Gboolean;
-    fn code_is_word_char(lang: c_int, c: u32) -> Gboolean;
-    fn code_scan_c(text: *const c_char, len: usize, lang: c_int, only_name: *const c_char, out: *mut GPtrArray);
     fn g_regex_new(pattern: *const c_char, compile: c_int, matching: c_int, error: *mut *mut c_void) -> *mut c_void;
     fn g_regex_match_full(regex: *const c_void, string: *const c_char, len: isize, start: c_int, options: c_int, info: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn g_match_info_fetch_named_pos(info: *const c_void, name: *const c_char, start: *mut c_int, end: *mut c_int) -> Gboolean;
@@ -198,8 +195,7 @@ fn match_name(re: *mut c_void, line: &[u8]) -> Option<(c_int, c_int)> {
 }
 
 fn is_word_char(lang: c_int, c: u8) -> bool {
-    // SAFETY: a plain call
-    unsafe { code_is_word_char(lang, c as u32) != 0 }
+    code_is_word_char(lang, c as u32) != 0
 }
 
 #[no_mangle]
@@ -237,7 +233,7 @@ fn add(sink: &Sink, line: &[u8], line_no: c_int, s: usize, e: usize, kind: c_int
     // SAFETY: pointers into line with their lengths
     unsafe {
         let sym = code_symbol_new(line[s..].as_ptr().cast(), e - s, kind, decl as Gboolean, line_no, s as c_int, line.as_ptr().cast(), line.len());
-        glib::g_ptr_array_add(sink.out, sym);
+        glib::g_ptr_array_add(sink.out, sym.cast());
     }
 }
 
@@ -424,11 +420,15 @@ fn scan_lines(text: &[u8], lang: c_int, sink: &Sink) {
     }
 }
 
+unsafe extern "C" fn symbol_free(p: *mut c_void) {
+    code_symbol_free(p.cast());
+}
+
 /// # Safety
 /// `text` holds len bytes (or is NULL), `only_name` is NULL or a C string.
 #[no_mangle]
 pub unsafe extern "C" fn code_scan_text(text: *const c_char, len: usize, lang: c_int, only_name: *const c_char) -> *mut GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(code_symbol_free));
+    let out = glib::g_ptr_array_new_with_free_func(Some(symbol_free));
     if text.is_null() || code_scan_supported(lang) == 0 {
         return out;
     }

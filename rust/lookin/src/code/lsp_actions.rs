@@ -2,9 +2,10 @@
 
 use crate::code::lsp_protocol::lsp_parse_workspace_edit;
 use crate::formats::json_view::{self as jv, JsonValue};
-use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray, GString};
+use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::null_mut;
+use crate::code::lsp_protocol::{lsp_json_append_string, lsp_path_to_uri, lsp_text_edit_free, lsp_workspace_edit_free};
 
 /// LspCodeAction
 #[repr(C)]
@@ -41,13 +42,6 @@ struct LspTextEdit {
     new_text: *mut c_char,
 }
 
-extern "C" {
-    fn lsp_json_append_string(out: *mut GString, s: *const c_char);
-    fn lsp_path_to_uri(path: *const c_char) -> *mut c_char;
-    fn lsp_text_edit_free(edit: *mut c_void);
-    fn lsp_workspace_edit_free(edit: *mut c_void);
-}
-
 /// s as a JSON string (lsp_json_append_string())
 fn json_string(s: *const c_char) -> Vec<u8> {
     // SAFETY: a new GString, s a C string
@@ -66,7 +60,7 @@ pub unsafe extern "C" fn lsp_code_action_free(action: *mut LspCodeAction) {
     for p in [a.title, a.kind, a.disabled] {
         glib::g_free(p.cast());
     }
-    lsp_workspace_edit_free(a.edit);
+    lsp_workspace_edit_free(a.edit.cast());
     for p in [a.command, a.arguments, a.json] {
         glib::g_free(p.cast());
     }
@@ -189,6 +183,10 @@ unsafe fn read_position(pos: *const JsonValue) -> Option<(c_int, c_int)> {
     Some((glib::c_int_of(jv::json_value_get_number(l)), glib::c_int_of(jv::json_value_get_number(c))))
 }
 
+unsafe extern "C" fn text_edit_free(p: *mut c_void) {
+    lsp_text_edit_free(p.cast());
+}
+
 /// # Safety
 /// `result` is NULL or a JsonValue.
 #[no_mangle]
@@ -196,7 +194,7 @@ pub unsafe extern "C" fn lsp_parse_text_edits(result: *const JsonValue) -> *mut 
     if !is_type(result, jv::ARRAY) {
         return null_mut();
     }
-    let out = glib::g_ptr_array_new_with_free_func(Some(lsp_text_edit_free));
+    let out = glib::g_ptr_array_new_with_free_func(Some(text_edit_free));
     for i in 0..jv::json_value_get_length(result) {
         let item = jv::json_value_get_item(result, i);
         let range = if is_type(item, jv::OBJECT) { jv::json_value_get(item, c"range".as_ptr()) } else { std::ptr::null() };

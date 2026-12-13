@@ -5,6 +5,7 @@ use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, cstr, strdup, GArray};
 use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
+use crate::code::lsp_protocol::lsp_params_document;
 
 const SELECTION_DEPTH_MAX: usize = 200;
 
@@ -16,10 +17,6 @@ struct LspSelection {
     column: c_int,
     end_line: c_int,
     end_column: c_int,
-}
-
-extern "C" {
-    fn lsp_params_document(path: *const c_char) -> *mut c_char;
 }
 
 /// # Safety

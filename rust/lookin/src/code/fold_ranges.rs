@@ -2,6 +2,7 @@
 
 use crate::glib::{self, cstr, GArray};
 use std::ffi::{c_char, c_int, c_void};
+use crate::code::code_symbol::code_lang_from_name;
 
 /// At most this many ranges are kept (the outermost first)
 const MAX: usize = 5000;
@@ -47,7 +48,6 @@ pub struct FoldRange {
 }
 
 extern "C" {
-    fn code_lang_from_name(name: *const c_char) -> c_int;
     fn g_array_sort(array: *mut GArray, compare: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int);
     fn g_array_set_size(array: *mut GArray, length: u32) -> *mut GArray;
 }

@@ -4,6 +4,8 @@ use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
 use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::code::code_symbol::code_is_word_char;
+use crate::code::lsp_protocol::lsp_column_to_byte;
 
 // GIOErrorEnum
 const IO_ERROR_INVALID_ARGUMENT: c_int = 13;
@@ -19,8 +21,6 @@ struct LspTextEdit {
 }
 
 extern "C" {
-    fn lsp_column_to_byte(line: *const c_char, len: isize, column: c_int, utf8: Gboolean) -> c_int;
-    fn code_is_word_char(lang: c_int, c: u32) -> Gboolean;
     fn g_io_error_quark() -> u32;
     fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
 }

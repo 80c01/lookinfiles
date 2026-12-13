@@ -29,6 +29,9 @@ const STDERR_SILENCE: c_int = 1 << 5;
 
 pub use super::code_symbol::CodeSymbol;
 use super::code_symbol::{code_symbol_copy, code_symbol_free, code_symbol_kind_in, code_symbol_new};
+use crate::formats::json_view::{
+    json_value_dup_string, json_value_free, json_value_get, json_value_get_number, json_value_parse,
+};
 
 /// CodeTagsHit (code_tags.h)
 #[repr(C)]
@@ -38,11 +41,6 @@ pub struct CodeTagsHit {
 }
 
 extern "C" {
-    fn json_value_parse(text: *const c_char, len: usize, error: *mut *mut c_void) -> *mut c_void;
-    fn json_value_free(value: *mut c_void);
-    fn json_value_get(value: *const c_void, key: *const c_char) -> *const c_void;
-    fn json_value_dup_string(value: *const c_void) -> *mut c_char;
-    fn json_value_get_number(value: *const c_void) -> f64;
     fn g_hash_table_iter_remove(iter: *mut GHashTableIter);
     fn g_hash_table_iter_steal(iter: *mut GHashTableIter);
     fn g_hash_table_remove_all(table: *mut GHashTable);
@@ -185,7 +183,7 @@ fn pattern_text(pattern: Option<&[u8]>) -> Vec<u8> {
 fn member_string(obj: *const c_void, key: &CStr) -> Option<Vec<u8>> {
     // SAFETY: a parsed JSON value and a C string
     unsafe {
-        let v = json_value_get(obj, key.as_ptr());
+        let v = json_value_get(obj.cast(), key.as_ptr());
         if v.is_null() {
             None
         } else {
@@ -248,25 +246,25 @@ fn parse_line(line: &[u8]) -> Option<(Vec<u8>, *mut CodeSymbol)> {
         return None;
     }
     let result = (|| {
-        let kind = member_string(obj, c"kind");
-        let name = member_string(obj, c"name").filter(|n| !n.is_empty())?;
-        let file = member_string(obj, c"path")?;
+        let kind = member_string(obj.cast(), c"kind");
+        let name = member_string(obj.cast(), c"name").filter(|n| !n.is_empty())?;
+        let file = member_string(obj.cast(), c"path")?;
         // SAFETY: a parsed JSON value
         let line_v = unsafe { json_value_get(obj, c"line".as_ptr()) };
-        if member_string(obj, c"_type").as_deref() != Some(b"tag") || line_v.is_null() {
+        if member_string(obj.cast(), c"_type").as_deref() != Some(b"tag") || line_v.is_null() {
             return None;
         }
         let (k, decl) = map_kind(kind.as_deref())?;
         if name.starts_with(b"__anon") {
             return None;
         }
-        let text = pattern_text(member_string(obj, c"pattern").as_deref());
+        let text = pattern_text(member_string(obj.cast(), c"pattern").as_deref());
         // (gint) of the number, minus 1 as the C int wrapped
         // SAFETY: a JSON value
         let lineno = glib::c_int_of(unsafe { json_value_get_number(line_v) }).wrapping_sub(1);
         // SAFETY: the pointers hold their lengths
         let sym = unsafe { code_symbol_new(name.as_ptr().cast(), name.len(), k, decl as Gboolean, lineno.max(0), name_column(&text, &name), text.as_ptr().cast(), text.len()) }.cast::<CodeSymbol>();
-        if let Some(sig) = tag_signature(&name, member_string(obj, c"signature"), member_string(obj, c"typeref")) {
+        if let Some(sig) = tag_signature(&name, member_string(obj.cast(), c"signature"), member_string(obj.cast(), c"typeref")) {
             // SAFETY: a new symbol
             unsafe { (*sym).signature = glib::strdup(&sig) };
         }

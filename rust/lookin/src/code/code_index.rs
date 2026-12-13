@@ -7,6 +7,11 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::code::code_symbol::{
+    code_is_word_char, code_lang_family, code_lang_from_name, code_symbol_copy, code_symbol_free, code_symbol_kind_in,
+    code_text_has_word,
+};
+use crate::git::git_utils::{find_git_root, git_list_files};
 
 const MAX_FILES: c_uint = 20000;
 const MAX_BYTES: usize = 96 * 1024 * 1024;
@@ -21,19 +26,8 @@ const TEST_IS_DIR: c_int = 1 << 2;
 
 /// CodeIndexKeepFunc
 type KeepFunc = unsafe extern "C" fn(rel: *const c_char, data: *mut c_void) -> Gboolean;
-/// GitFileFunc
-type GitFileFunc = unsafe extern "C" fn(rel: *const c_char, data: *mut c_void) -> Gboolean;
 
 extern "C" {
-    fn find_git_root(start_dir: *const c_char) -> *mut c_char;
-    fn git_list_files(root: *const c_char, with_ignored: Gboolean, func: GitFileFunc, data: *mut c_void) -> Gboolean;
-    fn code_lang_from_name(name: *const c_char) -> c_int;
-    fn code_lang_family(lang: c_int) -> c_int;
-    fn code_symbol_copy(sym: *const CodeSymbol) -> *mut CodeSymbol;
-    fn code_symbol_free(sym: *mut c_void);
-    fn code_symbol_kind_in(kind: c_int, kinds: c_uint) -> Gboolean;
-    fn code_is_word_char(lang: c_int, c: u32) -> Gboolean;
-    fn code_text_has_word(text: *const c_char, len: usize, word: *const c_char, lang: c_int) -> Gboolean;
     fn g_canonicalize_filename(path: *const c_char, relative_to: *const c_char) -> *mut c_char;
     fn g_file_test(path: *const c_char, test: c_int) -> Gboolean;
     fn g_path_get_dirname(path: *const c_char) -> *mut c_char;
@@ -487,8 +481,7 @@ unsafe extern "C" fn reference_free(p: *mut c_void) {
 }
 
 fn word_byte(lang: c_int, b: u8) -> bool {
-    // SAFETY: a plain call
-    b >= 0x80 || unsafe { code_is_word_char(lang, b as u32) != 0 }
+    b >= 0x80 || code_is_word_char(lang, b as u32) != 0
 }
 
 /// The line text of a reference: up to a NUL (g_strndup()), tabs and CR

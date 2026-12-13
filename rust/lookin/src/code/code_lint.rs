@@ -1,10 +1,17 @@
 //! Built-in syntax diagnostics for structured formats (JSON, TOML, YAML,
 //! XML) (src/code/code_lint.h)
 
-use crate::preview::preview_doc::{preview_doc_new, PreviewDoc};
-use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
+use crate::preview::preview_doc::preview_doc_new;
+use crate::glib::{self, cstr, strdup, GPtrArray};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
+use crate::code::lsp_protocol::lsp_diagnostic_free;
+use crate::core::file_types::file_kind_from_name;
+use crate::formats::json_view::json_view_append;
+use crate::formats::toml_view::toml_view_append;
+use crate::formats::xml_view::xml_view_append;
+use crate::formats::yaml_view::yaml_view_append;
+use crate::preview::preview_doc::preview_doc_free;
 
 const MAX_BYTES: usize = 512 * 1024;
 // FileKind
@@ -33,16 +40,6 @@ struct GErrorHead {
     domain: u32,
     code: c_int,
     message: *mut c_char,
-}
-
-extern "C" {
-    fn file_kind_from_name(name: *const c_char) -> c_int;
-    fn lsp_diagnostic_free(diag: *mut c_void);
-    fn preview_doc_free(doc: *mut PreviewDoc);
-    fn json_view_append(doc: *mut PreviewDoc, text: *const c_char, len: usize, info: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn toml_view_append(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const c_void, info: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn yaml_view_append(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const c_void, info: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn xml_view_append(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const c_void, info: *mut c_void, error: *mut *mut c_void) -> Gboolean;
 }
 
 fn source_name(kind: c_int) -> Option<&'static std::ffi::CStr> {
@@ -154,7 +151,7 @@ fn resolve_span(text: &[u8], line: c_int, char_col: c_int) -> (c_int, c_int) {
 }
 
 unsafe extern "C" fn diagnostic_free(p: *mut c_void) {
-    lsp_diagnostic_free(p);
+    lsp_diagnostic_free(p.cast());
 }
 
 /// # Safety

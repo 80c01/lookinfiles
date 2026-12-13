@@ -12,13 +12,13 @@ use std::ptr::{null, null_mut};
 #[path = "lsp_protocol_parse.rs"]
 mod parse;
 pub use parse::*;
+use crate::code::code_symbol::code_lang_from_name;
 
 extern "C" {
     fn g_filename_from_uri(uri: *const c_char, hostname: *mut *mut c_char, error: *mut *mut c_void) -> *mut c_char;
     fn g_path_get_basename(file_name: *const c_char) -> *mut c_char;
     fn g_ascii_strtoll(nptr: *const c_char, endptr: *mut *mut c_char, base: u32) -> i64;
     fn g_utf8_get_char_validated(p: *const c_char, max_len: isize) -> u32;
-    fn code_lang_from_name(name: *const c_char) -> c_int;
 }
 
 /// The bytes of s (empty for NULL)
