@@ -10,16 +10,12 @@ use std::cell::Cell;
 #[cfg(have_gsv)]
 use std::ffi::c_void;
 use std::ffi::{c_char, c_int, CStr};
+use crate::theme::theme::theme_add_css;
 
 /// PREVIEW_TEXT_PADDING_X, _Y and TEXT_SCROLLBAR_CLEARANCE of app_types.h
 const PADDING_X: c_int = 10;
 const PADDING_Y: c_int = 6;
 const SCROLLBAR_CLEARANCE: c_int = 14;
-
-extern "C" {
-    // src/theme/theme.h (C)
-    fn theme_add_css(css: *const c_char);
-}
 
 thread_local! {
     /// The display the #viewer rule was added for
