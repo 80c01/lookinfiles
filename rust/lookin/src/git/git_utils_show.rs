@@ -4,6 +4,7 @@ use super::DiffDelta;
 use crate::glib::{self, cstr, GString};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::git::git_lib::{git_lib_open, git_lib_patch_line, git_lib_short_id, git_lib_signature_date};
 
 type Repo = c_void;
 type Object = c_void;
@@ -76,10 +77,6 @@ const DIFF_FORMAT_PATCH: c_int = 1;
 type LineCb = unsafe extern "C" fn(*const c_void, *const c_void, *const c_void, *mut c_void) -> c_int;
 
 extern "C" {
-    fn git_lib_open(root: *const c_char) -> *mut Repo;
-    fn git_lib_short_id(obj: *const Object) -> *mut c_char;
-    fn git_lib_signature_date(when: *const GitTime) -> *mut c_char;
-    fn git_lib_patch_line(delta: *const c_void, hunk: *const c_void, line: *const c_void, data: *mut c_void) -> c_int;
     fn git_repository_free(repo: *mut Repo);
     fn git_revparse_single(out: *mut *mut Object, repo: *mut Repo, spec: *const c_char) -> c_int;
     fn git_object_peel(out: *mut *mut Object, obj: *const Object, kind: c_int) -> c_int;
@@ -155,7 +152,7 @@ unsafe fn append_commit_header(out: &mut Vec<u8>, c: *mut Object) {
         out.push(b'\n');
     }
     if let Some(author) = git_commit_author(c).as_ref() {
-        let date = glib::take(git_lib_signature_date(&author.when)).unwrap_or_default();
+        let date = glib::take(git_lib_signature_date(std::ptr::from_ref(&author.when).cast())).unwrap_or_default();
         let field = |p: *mut c_char| cstr(p).unwrap_or(b"(null)");
         out.extend_from_slice(&[b"Author: ", field(author.name), b" <", field(author.email), b">\n"].concat());
         out.extend_from_slice(&[&b"Date:   "[..], &date, b"\n"].concat());

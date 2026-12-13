@@ -4,6 +4,8 @@ use crate::glib::{self, cstr, Gboolean};
 use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
+use crate::core::disk_scan::disk_scan_set_filter;
+use crate::git::git_utils::{find_git_root, git_list_files_by_kind, git_path_prefix};
 
 // GitFilterMode
 const MODE_NONE: c_int = 0;
@@ -13,16 +15,9 @@ const KEEP: c_int = 0;
 const SKIP: c_int = 1;
 const ALL: c_int = 2;
 
-type DiskScanFilter = unsafe extern "C" fn(*const c_char, Gboolean, *mut c_void) -> c_int;
-type GitKindFunc = unsafe extern "C" fn(*const c_char, c_int, *mut c_void) -> Gboolean;
-
 extern "C" {
     fn g_canonicalize_filename(filename: *const c_char, relative_to: *const c_char) -> *mut c_char;
     fn g_cancellable_is_cancelled(cancellable: *mut c_void) -> Gboolean;
-    fn find_git_root(start_dir: *const c_char) -> *mut c_char;
-    fn git_path_prefix(top: *const c_char, path: *const c_char) -> *mut c_char;
-    fn git_list_files_by_kind(root: *const c_char, with_ignored: Gboolean, func: GitKindFunc, data: *mut c_void) -> Gboolean;
-    fn disk_scan_set_filter(scan: *mut c_void, filter: DiskScanFilter, data: *mut c_void);
 }
 
 /// GitFilter (opaque to C)
@@ -146,6 +141,6 @@ pub unsafe extern "C" fn git_filter_check(rel: *const c_char, dir: Gboolean, fil
 #[no_mangle]
 pub unsafe extern "C" fn git_filter_apply(filter: *mut GitFilter, scan: *mut c_void) {
     if !filter.is_null() {
-        disk_scan_set_filter(scan, git_filter_check, filter.cast());
+        disk_scan_set_filter(scan.cast(), Some(git_filter_check), filter.cast());
     }
 }

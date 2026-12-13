@@ -5,6 +5,7 @@ use crate::gettext::tr_static;
 use crate::glib::{self, GPtrArray, GString, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::git::git_lib::{git_lib_open, git_lib_patch_line};
 
 /// GitChangeGroup
 const GIT_CHANGE_STAGED: c_int = 0;
@@ -139,8 +140,6 @@ const STATUS_CONFLICTED: c_uint = 0x8000;
 type LineCb = unsafe extern "C" fn(*const c_void, *const c_void, *const c_void, *mut c_void) -> c_int;
 
 extern "C" {
-    fn git_lib_open(root: *const c_char) -> *mut Repo;
-    fn git_lib_patch_line(delta: *const c_void, hunk: *const c_void, line: *const c_void, data: *mut c_void) -> c_int;
     fn git_repository_free(repo: *mut Repo);
     fn git_repository_index(out: *mut *mut Index, repo: *mut Repo) -> c_int;
     fn git_index_free(index: *mut Index);

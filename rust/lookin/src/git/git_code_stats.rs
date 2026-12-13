@@ -5,6 +5,7 @@ use crate::glib::{self, cstr, strdup, Gboolean, GHashTable, GPtrArray};
 use std::cmp::Ordering;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
+use crate::git::git_lib::git_lib_open;
 
 /// Files larger than this are left out
 const MAX_BYTES: usize = 8 * 1024 * 1024;
@@ -362,7 +363,6 @@ const ATTR_VALUE_TRUE: c_int = 1;
 type TreeWalkCb = unsafe extern "C" fn(root: *const c_char, entry: *const Entry, payload: *mut c_void) -> c_int;
 
 extern "C" {
-    fn git_lib_open(root: *const c_char) -> *mut Repo;
     fn git_repository_free(repo: *mut Repo);
     fn git_repository_path(repo: *mut Repo) -> *const c_char;
     fn git_repository_odb(out: *mut *mut c_void, repo: *mut Repo) -> c_int;

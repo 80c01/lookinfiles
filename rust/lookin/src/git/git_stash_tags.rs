@@ -4,6 +4,8 @@
 use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::git::git_lib::{git_lib_open, git_lib_short_id, git_lib_signature_date};
+use crate::git::git_utils::git_show_commit;
 
 // libgit2 (git2.h)
 type Repo = c_void;
@@ -36,10 +38,6 @@ type StashCb = unsafe extern "C" fn(usize, *const c_char, *const Oid, *mut c_voi
 type TagCb = unsafe extern "C" fn(*const c_char, *mut Oid, *mut c_void) -> c_int;
 
 extern "C" {
-    fn git_lib_open(root: *const c_char) -> *mut Repo;
-    fn git_lib_short_id(obj: *const Object) -> *mut c_char;
-    fn git_lib_signature_date(when: *const GitTime) -> *mut c_char;
-    fn git_show_commit(root: *const c_char, hash: *const c_char) -> *mut c_char;
     fn git_repository_free(repo: *mut Repo);
     fn git_oid_tostr_s(id: *const c_void) -> *mut c_char;
     fn git_commit_lookup(out: *mut *mut Object, repo: *mut Repo, id: *const Oid) -> c_int;
@@ -269,7 +267,7 @@ unsafe fn append_tag_header(out: &mut Vec<u8>, tag: *const Object) {
     out.extend_from_slice(cstr(git_tag_name(tag)).unwrap_or(b"(null)"));
     out.push(b'\n');
     if let Some(tagger) = git_tag_tagger(tag).as_ref() {
-        let date = glib::take(git_lib_signature_date(&tagger.when)).unwrap_or_default();
+        let date = glib::take(git_lib_signature_date(std::ptr::from_ref(&tagger.when).cast())).unwrap_or_default();
         out.extend_from_slice(b"Tagger: ");
         out.extend_from_slice(cstr(tagger.name).unwrap_or(b"(null)"));
         out.extend_from_slice(b" <");

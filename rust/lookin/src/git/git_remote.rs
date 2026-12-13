@@ -2,10 +2,13 @@
 //! (src/git/git_remote.h)
 
 use crate::git::git_state::{git_state_badges, git_state_free, git_state_new, git_state_set_branch, GitState};
-use crate::glib::{self, cstr, cstring, strdup, Gboolean, GHashTable, GPtrArray};
+use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray};
 use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
+use crate::core::ssh_session::ssh_session_quote;
+use crate::core::vfs::vfs_exec;
+use crate::git::git_utils::{git_branch_info_free, git_parse_porcelain};
 
 // GitFileKind
 const FILE_TRACKED: c_int = 0;
@@ -38,10 +41,6 @@ struct GErrorHead {
 }
 
 extern "C" {
-    fn git_parse_porcelain(git_root: *const c_char, data: *const c_char, len: usize, branch: *mut *mut c_char, has_upstream: *mut Gboolean, ahead: *mut c_uint, behind: *mut c_uint) -> *mut GHashTable;
-    fn git_branch_info_free(info: *mut c_void);
-    fn ssh_session_quote(arg: *const c_char) -> *mut c_char;
-    fn vfs_exec(path: *const c_char, command: *const c_char, input: *mut c_void, cancel: *mut c_void, status: *mut c_int, out: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
     fn g_bytes_unref(bytes: *mut c_void);
     fn g_cancellable_is_cancelled(cancel: *mut c_void) -> Gboolean;

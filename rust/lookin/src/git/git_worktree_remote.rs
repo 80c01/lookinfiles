@@ -5,6 +5,9 @@ use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::core::ssh_session::ssh_session_quote;
+use crate::core::vfs::vfs_exec;
+use crate::git::git_worktree::git_change_free;
 
 // GitChangeGroup
 const STAGED: c_int = 0;
@@ -28,9 +31,6 @@ struct GitChange {
 }
 
 extern "C" {
-    fn git_change_free(change: *mut c_void);
-    fn ssh_session_quote(arg: *const c_char) -> *mut c_char;
-    fn vfs_exec(path: *const c_char, command: *const c_char, input: *mut c_void, cancel: *mut c_void, status: *mut c_int, out: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
     fn g_bytes_unref(bytes: *mut c_void);
     fn g_cancellable_is_cancelled(cancel: *mut c_void) -> Gboolean;

@@ -6,6 +6,8 @@ use crate::glib::{self, cstr, GArray, Gboolean};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::{null, null_mut};
+use crate::core::vfs::vfs_is_remote;
+use crate::git::git_utils::{find_git_root, git_list_files_by_kind, git_path_prefix};
 
 /// GIT_SPACE_TOP
 const TOP: usize = 10;
@@ -18,8 +20,6 @@ const IFREG: u32 = 0o10_0000;
 #[cfg(not(windows))]
 const IFLNK: u32 = 0o12_0000;
 
-type GitKindFunc = unsafe extern "C" fn(*const c_char, c_int, *mut c_void) -> Gboolean;
-
 extern "C" {
     fn g_canonicalize_filename(filename: *const c_char, relative_to: *const c_char) -> *mut c_char;
     fn g_cancellable_is_cancelled(cancellable: *mut c_void) -> Gboolean;
@@ -27,11 +27,6 @@ extern "C" {
     fn g_array_set_clear_func(array: *mut GArray, clear: unsafe extern "C" fn(*mut c_void));
     fn g_array_insert_vals(array: *mut GArray, index: c_uint, data: *const c_void, len: c_uint) -> *mut GArray;
     fn g_array_remove_index(array: *mut GArray, index: c_uint) -> *mut GArray;
-    // src/core/vfs.h and src/git/git_utils.h, called by name
-    fn vfs_is_remote(path: *const c_char) -> Gboolean;
-    fn find_git_root(start_dir: *const c_char) -> *mut c_char;
-    fn git_path_prefix(top: *const c_char, path: *const c_char) -> *mut c_char;
-    fn git_list_files_by_kind(root: *const c_char, with_ignored: Gboolean, func: GitKindFunc, data: *mut c_void) -> Gboolean;
 }
 
 /// GitSpaceEntry

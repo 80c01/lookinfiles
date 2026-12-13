@@ -11,6 +11,11 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::io::Write;
 use std::ptr::null_mut;
 use std::sync::{Condvar, Mutex};
+use crate::core::ssh_process::{
+    ssh_process_force_exit, ssh_process_free, ssh_process_get_stdin, ssh_process_get_stdout, ssh_process_wait,
+};
+use crate::core::vfs::{vfs_exec, vfs_spawn};
+use crate::git::git_utils::git_read_head_blob;
 
 const MANIFEST_FILE: &[u8] = b".lookin-manifest"; // the listing the copy was made from, beside .git
 const TAR_BLOCK: usize = 512;
@@ -35,17 +40,6 @@ extern "C" {
     fn g_bytes_unref(bytes: *mut c_void);
     fn g_file_get_contents(filename: *const c_char, contents: *mut *mut c_char, length: *mut usize, error: *mut *mut c_void) -> Gboolean;
     fn g_file_set_contents(filename: *const c_char, contents: *const c_char, length: isize, error: *mut *mut c_void) -> Gboolean;
-    // src/core/vfs.h
-    fn vfs_exec(path: *const c_char, command: *const c_char, input: *mut c_void, cancel: *mut c_void, status: *mut c_int, out: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn vfs_spawn(path: *const c_char, command: *const c_char, error: *mut *mut c_void) -> *mut c_void;
-    // src/core/ssh_process.h
-    fn ssh_process_get_stdin(p: *mut c_void) -> *mut c_void;
-    fn ssh_process_get_stdout(p: *mut c_void) -> *mut c_void;
-    fn ssh_process_force_exit(p: *mut c_void);
-    fn ssh_process_wait(p: *mut c_void) -> c_int;
-    fn ssh_process_free(p: *mut c_void);
-    // src/git/git_utils.h
-    fn git_read_head_blob(path: *const c_char, len: *mut usize) -> *mut c_char;
 }
 
 unsafe fn set_error(error: *mut *mut c_void, code: c_int, message: &CStr) {
@@ -302,7 +296,7 @@ unsafe fn copy_files(top: *const c_char, names: Vec<u8>, gitdir: *const c_char, 
         return false;
     }
     // The names to tar, written while its output is read (both pipes can fill)
-    let feed = Feed(ssh_process_get_stdin(p));
+    let feed = Feed(ssh_process_get_stdin(p.cast()));
     let t = std::thread::Builder::new()
         .name("git-mirror-names".into())
         .spawn(move || {
@@ -314,13 +308,13 @@ unsafe fn copy_files(top: *const c_char, names: Vec<u8>, gitdir: *const c_char, 
             }
         })
         .expect("git-mirror-names thread");
-    let ok = git_mirror_extract(ssh_process_get_stdout(p), gitdir, cancel, copied, error) != 0;
+    let ok = git_mirror_extract(ssh_process_get_stdout(p.cast()), gitdir, cancel, copied, error) != 0;
     if !ok {
-        ssh_process_force_exit(p);
+        ssh_process_force_exit(p.cast());
     }
     let _ = t.join();
-    ssh_process_wait(p);
-    ssh_process_free(p);
+    ssh_process_wait(p.cast());
+    ssh_process_free(p.cast());
     ok
 }
 

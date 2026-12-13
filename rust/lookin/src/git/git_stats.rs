@@ -3,6 +3,7 @@
 use crate::glib::{self, cstr, strdup, GArray, GHashTable, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::git::git_lib::git_lib_open;
 
 /// Commits looked at between two checks of the cancellable
 const CANCEL_STEP: u32 = 256;
@@ -55,7 +56,6 @@ struct Signature {
 }
 
 extern "C" {
-    fn git_lib_open(root: *const c_char) -> *mut Repo;
     fn git_repository_free(repo: *mut Repo);
     fn git_revwalk_new(out: *mut *mut Revwalk, repo: *mut Repo) -> c_int;
     fn git_revwalk_push_head(walk: *mut Revwalk) -> c_int;

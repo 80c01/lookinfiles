@@ -6,6 +6,7 @@ use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::git::git_lib::git_lib_open;
 
 const MASK: &[u8] = "•••".as_bytes();
 /// A user name in a URL this long is taken for a token
@@ -112,7 +113,6 @@ struct ConfigEntryOld {
 struct Oid([u8; 64]);
 
 extern "C" {
-    fn git_lib_open(root: *const c_char) -> *mut Repo;
     fn git_repository_free(repo: *mut Repo);
     fn git_repository_path(repo: *mut Repo) -> *const c_char;
     fn git_repository_config_snapshot(out: *mut *mut c_void, repo: *mut Repo) -> c_int;

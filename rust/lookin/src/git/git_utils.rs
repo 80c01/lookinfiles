@@ -13,6 +13,7 @@ use std::ptr::{null, null_mut};
 #[path = "git_utils_show.rs"]
 mod show;
 pub use show::git_show_commit;
+use crate::git::git_lib::git_lib_open;
 
 type Repo = c_void;
 type Reference = c_void;
@@ -182,7 +183,6 @@ extern "C" {
     fn g_dir_close(dir: *mut c_void);
     fn g_ptr_array_sort(array: *mut GPtrArray, compare: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int);
     // src/git/git_lib.h
-    fn git_lib_open(root: *const c_char) -> *mut Repo;
     fn git_error_last() -> *const GitError;
     fn git_repository_free(repo: *mut Repo);
     fn git_repository_index(out: *mut *mut c_void, repo: *mut Repo) -> c_int;

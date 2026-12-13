@@ -6,6 +6,8 @@ use crate::gettext::tr;
 use crate::glib::{self, cstr, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::vfs::{vfs_exec, vfs_is_remote};
+use crate::git::git_lib::{git_lib_open, git_lib_ready, git_lib_short_id};
 
 /// GitWriteOp
 const WRITE_STAGE: c_int = 0;
@@ -86,12 +88,7 @@ type MergeHeadCb = unsafe extern "C" fn(*const Oid, *mut c_void) -> c_int;
 
 extern "C" {
     // vfs.h, called by name (a test can replace them with -Wl,--wrap)
-    fn vfs_is_remote(path: *const c_char) -> Gboolean;
-    fn vfs_exec(path: *const c_char, command: *const c_char, input: *mut c_void, cancel: *mut c_void, status: *mut c_int, out: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn git_lib_ready();
-    fn git_lib_open(root: *const c_char) -> *mut Repo;
-    fn git_lib_short_id(obj: *const Object) -> *mut c_char;
     fn git_error_last() -> *const GitError;
     fn git_repository_free(repo: *mut Repo);
     fn git_repository_index(out: *mut *mut Index, repo: *mut Repo) -> c_int;
