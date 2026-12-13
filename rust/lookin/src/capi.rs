@@ -2,6 +2,18 @@
 //! header (once a module is ported, its callers use its Rust functions and
 //! its block here goes)
 
+/// src/workspace/layout_history.h (C)
+pub mod layout_history {
+    use crate::core::app_types::AppData;
+    use crate::glib::Gboolean;
+
+    extern "C" {
+        pub fn layout_history_back(app: *mut AppData);
+        pub fn layout_history_forward(app: *mut AppData);
+        pub fn layout_history_can_go(app: *mut AppData, back: Gboolean) -> Gboolean;
+    }
+}
+
 /// src/media/jpeg_decode.h (C)
 pub mod jpeg_decode {
     use gtk4::gdk_pixbuf::ffi::GdkPixbuf;
