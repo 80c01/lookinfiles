@@ -585,6 +585,7 @@ pub mod workspace {
     pub mod layout_store;
     pub mod session_store;
     pub mod tab_tree;
+    pub mod workspace_menu;
 }
 
 /// Called by the program so that the library is linked: its functions are
