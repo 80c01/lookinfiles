@@ -14,6 +14,17 @@ pub mod layout_history {
     }
 }
 
+/// src/workspace/workspace.h (C)
+pub mod workspace {
+    use crate::core::app_types::AppData;
+    use crate::glib::Gboolean;
+
+    extern "C" {
+        pub fn workspace_set_preview_tagbar(app: *mut AppData, shown: Gboolean);
+        pub fn workspace_set_preview_minimap(app: *mut AppData, enabled: Gboolean);
+    }
+}
+
 /// src/media/jpeg_decode.h (C)
 pub mod jpeg_decode {
     use gtk4::gdk_pixbuf::ffi::GdkPixbuf;
