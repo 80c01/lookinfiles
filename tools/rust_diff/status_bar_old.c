@@ -1,7 +1,12 @@
 /* Panel status bars: the explorer bar (Git branch, app_notice() messages,
  * shown in the top bar while the explorer is hidden, sort order) and the preview bar
  * (name, size, modification date, type and encoding of the previewed entry). Editor tabs have
- * their own bar (editor_modes). */
+ * their own bar (editor_modes).
+ *
+ * The C before its port to Rust, for tools/rust_diff/diff_status_bar.c,
+ * with the fix of the port: after a branch checkout the listing is reloaded
+ * from the task's folder, not app->base_dir (reload_directory() frees it
+ * before its scan reads the folder it was given). */
 #include "chrome/status_bar.h"
 #include "git/git_state.h"
 #include "preview/preview_state.h"
@@ -149,7 +154,7 @@ static void on_branch_switched(GObject* source, GAsyncResult* res, gpointer user
         /* The explorer may have moved elsewhere meanwhile: only reload the
          * listing that showed the repository */
         if (g_strcmp0(app->base_dir, bd->dir) == 0) {
-            reload_directory(app, app->base_dir);
+            reload_directory(app, bd->dir);
         }
         app_emit(app, APP_EVENT_GIT_STATUS_CHANGED);
         app_emit(app, APP_EVENT_STATUS_CHANGED);
