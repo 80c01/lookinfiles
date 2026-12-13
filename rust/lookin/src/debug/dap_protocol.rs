@@ -1,9 +1,10 @@
 //! The Debug Adapter Protocol (src/debug/dap_protocol.h)
 
 use crate::formats::json_view::{self as jv, JsonValue};
-use crate::glib::{self, c_i64_of, cstr, g_array_append_vals, g_array_new, strdup, Gboolean, GArray, GPtrArray, GString};
+use crate::glib::{self, c_i64_of, cstr, g_array_append_vals, g_array_new, strdup, Gboolean, GArray, GPtrArray};
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::code::lsp_protocol::lsp_json_append_string;
 
 // DapMessageType
 const MSG_RESPONSE: c_int = 0;
@@ -79,7 +80,6 @@ pub struct DapStopped {
 }
 
 extern "C" {
-    fn lsp_json_append_string(out: *mut GString, s: *const c_char);
     fn g_path_get_basename(file_name: *const c_char) -> *mut c_char;
 }
 

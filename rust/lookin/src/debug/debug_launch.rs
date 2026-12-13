@@ -1,10 +1,11 @@
 //! What to start to debug a file (src/debug/debug_launch.h)
 
 use crate::debug::debug_config::debug_config_path;
-use crate::glib::{self, cstr, cstring, strdup, strv, Gboolean, GPtrArray, GString};
+use crate::glib::{self, cstr, cstring, strdup, strv, Gboolean, GPtrArray};
 use crate::jupyter::ipynb_python::{ipynb_python_chosen, ipynb_python_find_venv, ipynb_python_venv_of, ipynb_python_venv_python};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
+use crate::code::lsp_protocol::lsp_json_append_string;
 
 // DebugKind
 const KIND_NONE: c_int = 0;
@@ -41,7 +42,6 @@ pub struct DebugLaunch {
 }
 
 extern "C" {
-    fn lsp_json_append_string(out: *mut GString, s: *const c_char);
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
     fn g_file_test(filename: *const c_char, test: c_int) -> Gboolean;
     fn g_dir_open(path: *const c_char, flags: u32, error: *mut *mut c_void) -> *mut c_void;
