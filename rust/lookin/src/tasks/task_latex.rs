@@ -5,6 +5,7 @@ use crate::latex::latex_root::{latex_root_choose, latex_root_engine, latex_root_
 use crate::tasks::task_def::{task_def_free, task_def_new};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::null_mut;
+use crate::core::vfs::{vfs_file_get_contents, vfs_file_test, vfs_is_remote, vfs_list, vfs_mount_of};
 
 /// Candidate main documents read at most, and their size
 const ROOT_CANDIDATES: usize = 64;
@@ -27,11 +28,6 @@ struct VfsEntry {
 }
 
 extern "C" {
-    fn vfs_file_get_contents(path: *const c_char, max: u64, contents: *mut *mut c_char, len: *mut usize, error: *mut *mut c_void) -> Gboolean;
-    fn vfs_is_remote(path: *const c_char) -> Gboolean;
-    fn vfs_list(path: *const c_char, cancel: *mut c_void, error: *mut *mut c_void) -> *mut GPtrArray;
-    fn vfs_file_test(path: *const c_char, test: c_int) -> Gboolean;
-    fn vfs_mount_of(path: *const c_char) -> *mut c_char;
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
     fn g_canonicalize_filename(filename: *const c_char, relative_to: *const c_char) -> *mut c_char;
     fn g_find_program_in_path(program: *const c_char) -> *mut c_char;

@@ -7,6 +7,11 @@ use std::ffi::{c_char, c_int, c_void, CString};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use crate::core::ssh_process::{
+    ssh_process_force_exit, ssh_process_free, ssh_process_get_stdin, ssh_process_get_stdout, ssh_process_wait,
+};
+use crate::core::ssh_session::ssh_session_quote;
+use crate::core::vfs::{vfs_exec, vfs_mount_of, vfs_remote_absolute, vfs_spawn};
 
 const PID_MARK: &[u8] = b"@@lookinfiles-task ";
 /// Output read at a time
@@ -26,16 +31,6 @@ pub struct TaskRemoteFuncs {
 }
 
 extern "C" {
-    fn ssh_session_quote(arg: *const c_char) -> *mut c_char;
-    fn vfs_mount_of(path: *const c_char) -> *mut c_char;
-    fn vfs_remote_absolute(path: *const c_char, cancel: *mut c_void, error: *mut *mut c_void) -> *mut c_char;
-    fn vfs_spawn(path: *const c_char, command: *const c_char, error: *mut *mut c_void) -> *mut SshProcess;
-    fn vfs_exec(path: *const c_char, command: *const c_char, input: *mut c_void, cancel: *mut c_void, status: *mut c_int, out: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn ssh_process_get_stdin(p: *mut SshProcess) -> *mut c_void;
-    fn ssh_process_get_stdout(p: *mut SshProcess) -> *mut c_void;
-    fn ssh_process_force_exit(p: *mut SshProcess);
-    fn ssh_process_wait(p: *mut SshProcess) -> c_int;
-    fn ssh_process_free(p: *mut SshProcess);
     fn g_output_stream_close(stream: *mut c_void, cancel: *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn g_input_stream_read(stream: *mut c_void, buffer: *mut c_void, count: usize, cancel: *mut c_void, error: *mut *mut c_void) -> isize;
     fn g_bytes_unref(bytes: *mut c_void);
@@ -314,8 +309,8 @@ unsafe fn remote_thread(t: Arc<TaskRemote>) {
     t.running.lock().unwrap_or_else(|e| e.into_inner()).proc = proc;
     post(&t, EventKind::Ready(dir));
     // No input: a question asked would wait forever
-    g_output_stream_close(ssh_process_get_stdin(proc), null_mut(), null_mut());
-    let input = ssh_process_get_stdout(proc);
+    g_output_stream_close(ssh_process_get_stdin(proc.cast()), null_mut(), null_mut());
+    let input = ssh_process_get_stdout(proc.cast());
     let mut buf = vec![0u8; READ_BYTES];
     let mut first = Vec::new();
     let mut first_done = false;
@@ -329,9 +324,9 @@ unsafe fn remote_thread(t: Arc<TaskRemote>) {
     if !first.is_empty() {
         post(&t, EventKind::Output(first));
     }
-    let status = ssh_process_wait(proc);
+    let status = ssh_process_wait(proc.cast());
     t.running.lock().unwrap_or_else(|e| e.into_inner()).proc = null_mut();
-    ssh_process_free(proc);
+    ssh_process_free(proc.cast());
     post(&t, EventKind::Done(status, None));
 }
 
@@ -373,7 +368,7 @@ pub unsafe extern "C" fn task_remote_stop(t: *const TaskRemote, kill_now: Gboole
         let r = t.running.lock().unwrap_or_else(|e| e.into_inner());
         let running = !r.proc.is_null();
         if running && (kill_now != 0 || r.pid == 0) {
-            ssh_process_force_exit(r.proc);
+            ssh_process_force_exit(r.proc.cast());
         }
         (r.pid, running)
     };
