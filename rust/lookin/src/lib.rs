@@ -42,6 +42,7 @@ pub mod canvas {
 }
 
 pub mod chrome {
+    pub mod command_palette;
     pub mod diagnostics_tab;
     pub mod sidebar;
     pub mod status_bar;
