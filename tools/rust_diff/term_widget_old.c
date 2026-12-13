@@ -1,4 +1,8 @@
-/* Built-in terminal widget (VTE API subset) drawing a vt_screen fed by a vt_pty. */
+/* Built-in terminal widget (VTE API subset) drawing a vt_screen fed by a vt_pty.
+ * The C of term_widget before its port, for tools/rust_diff/diff_term_widget.c,
+ * patched as the port behaves: a spawn refused (a program already runs) no
+ * longer watches pid 0 in place of the running program (a critical, and its
+ * child-exited lost). */
 #ifdef HAVE_BUILTIN_TERM
 
 #include "terminal/term_widget.h"
@@ -773,11 +777,13 @@ void vte_terminal_spawn_async(VteTerminal* t, VtePtyFlags pty_flags, const char*
     }
     GError* error = NULL;
     GPid pid = 0;
+    gboolean spawned = FALSE;
     if (t->pty != NULL) {
         g_set_error(&error, G_IO_ERROR, G_IO_ERROR_BUSY, "The terminal already runs a program");
     } else {
         t->pty = vt_pty_spawn(argv, working_directory, envv, (spawn_flags & G_SPAWN_SEARCH_PATH) != 0,
                               vt_screen_cols(t->screen), vt_screen_rows(t->screen), on_output, t, &pid, &error);
+        spawned = t->pty != NULL;
     }
     if (t->pty == NULL && error != NULL) {
         gchar* msg = g_strdup_printf("[ %s ]\r\n", error->message);
@@ -786,7 +792,7 @@ void vte_terminal_spawn_async(VteTerminal* t, VtePtyFlags pty_flags, const char*
         gtk_widget_queue_draw(GTK_WIDGET(t));
     }
     /* As VTE: the child is watched here, the error stays ours */
-    if (t->pty != NULL) {
+    if (spawned) { /* (the port: busy, the running program stays watched) */
         vte_terminal_watch_child(t, pid);
     }
     if (callback != NULL) {
