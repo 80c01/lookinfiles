@@ -89,8 +89,20 @@ unsafe fn menu_item(b: *mut Widget, app: *mut AppData, nb: *mut gtk::GtkNotebook
     gtk::gtk_box_append(b.cast(), item);
 }
 
+unsafe extern "C" fn unparent_popover(popover: *mut c_void) -> Gboolean {
+    let popover = popover as *mut Widget;
+    if !gtk::gtk_widget_get_parent(popover).is_null() {
+        gtk::gtk_widget_unparent(popover);
+    }
+    gobject::g_object_unref(popover.cast());
+    FALSE
+}
+
 unsafe extern "C" fn on_popover_closed(popover: *mut Widget) {
-    gtk::gtk_widget_unparent(popover);
+    // At idle: "closed" comes from inside gtk_popover_popdown(), which still
+    // uses the popover after it (an item's click pops it down)
+    gobject::g_object_ref(popover.cast());
+    gffi::g_idle_add(Some(unparent_popover), popover.cast());
 }
 
 unsafe extern "C" fn on_plus_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {

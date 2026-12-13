@@ -71,15 +71,10 @@ static GtkWidget* item_at(GtkWidget* menu, gint k) {
     return c;
 }
 
-/* Click item k of menu. The popover is held meanwhile: its "closed"
- * handler unparents it, which frees it inside gtk_popover_popdown() when
- * nothing else holds it (the same in the C; GTK then warns about a freed
- * popover) */
+/* Click item k of menu (nothing else holds the popover: it must outlive
+ * its gtk_popover_popdown()) */
 static void click_item(GtkWidget* menu, gint k) {
-    GtkWidget* popover = gtk_widget_get_ancestor(menu, GTK_TYPE_POPOVER);
-    if (popover != NULL) g_object_ref(popover);
     g_signal_emit_by_name(item_at(menu, k), "clicked");
-    if (popover != NULL) g_object_unref(popover);
 }
 
 static const gchar* item_text(GtkWidget* item) {
