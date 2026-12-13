@@ -4,7 +4,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::session::{session_open_workspace, session_save_workspace};
+use crate::workspace::session::{session_open_workspace, session_save_workspace};
 use crate::core::app_types::AppData;
 use crate::explorer::bookmark_dialog::bookmark_message;
 use crate::explorer::bookmarks::{bookmarks_add_session, bookmarks_loaded};

@@ -6,13 +6,16 @@
 pub mod workspace {
     use crate::core::app_types::AppData;
     use crate::glib::Gboolean;
-    use std::ffi::c_int;
+    use std::ffi::{c_char, c_int};
 
     extern "C" {
         pub fn workspace_set_preview_tagbar(app: *mut AppData, shown: Gboolean);
         pub fn workspace_set_preview_minimap(app: *mut AppData, enabled: Gboolean);
         pub fn workspace_switch(app: *mut AppData, idx: c_int);
         pub fn workspace_show_panels(app: *mut AppData);
+        pub fn workspace_add(app: *mut AppData);
+        pub fn workspace_restore_state(app: *mut AppData, idx: c_int, dir: *const c_char, expanded: *const *const c_char,
+                                       selected: *const c_char, show_hidden: Gboolean, sort_mode: c_int, view: c_int);
     }
 }
 
@@ -49,19 +52,5 @@ pub mod web_engine {
         pub fn web_engine_progress(view: *mut GtkWidget) -> f64;
         pub fn web_engine_uri(view: *mut GtkWidget) -> *const c_char;
         pub fn web_engine_title(view: *mut GtkWidget) -> *const c_char;
-    }
-}
-
-/// src/workspace/session.h (C)
-pub mod session {
-    use crate::core::app_types::AppData;
-    use crate::glib::Gboolean;
-    use gtk4::glib::ffi::GError;
-    use std::ffi::{c_char, c_int};
-
-    extern "C" {
-        pub fn session_save_workspace(app: *mut AppData, idx: c_int, path: *const c_char, error: *mut *mut GError)
-                                      -> Gboolean;
-        pub fn session_open_workspace(app: *mut AppData, path: *const c_char, error: *mut *mut GError) -> Gboolean;
     }
 }
