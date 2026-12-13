@@ -1041,6 +1041,12 @@ static void drag(GtkWidget* from, GtkWidget* child, GtkWidget* to, gdouble fx, g
     GtkGesture* g = drag_gesture(from);
     g_assert_nonnull(g);
     GtkWidget* tab = gtk_notebook_get_tab_label(GTK_NOTEBOOK(from), child);
+    /* A page just added or moved: wait for its tab's layout (slow under load) */
+    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while ((gtk_widget_get_width(tab) == 0 || gtk_widget_get_height(to) == 0 || !gtk_widget_get_mapped(tab))
+           && g_get_monotonic_time() < end) {
+        spin(20);
+    }
     graphene_point_t start, at;
     g_assert_true(gtk_widget_compute_point(tab, from,
                                            &GRAPHENE_POINT_INIT(gtk_widget_get_width(tab) / 2.0f,
