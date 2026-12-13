@@ -4,9 +4,9 @@
  * file watched), a folder previewed with the players stopped after the
  * text page is shown and no file watched, the layout and status events, a
  * request taken and shown with the Preview page in front, nothing without
- * a buffer, a path or a request. The viewer and the folder preview (C
- * modules) are wrapped: their calls are recorded, the viewer's load made
- * as the viewer does for the line asked for (the sync, Rust); the players are
+ * a buffer, a path or a request. The viewer (C) is wrapped: its calls are
+ * recorded, its load made as the viewer does for the line asked for (the
+ * sync, Rust); the folder preview is real (its overview polled); the players are
  * seen on their streams (the file they hold). Waits poll. Needs a
  * display: skipped without one. */
 #include "preview/preview_show.h"
@@ -33,11 +33,6 @@ static void record(const gchar* what, AppData* app, const gchar* a, gint line) {
     g_string_append_printf(calls, "%s %s %d @%s;", what, a != NULL ? a : "NULL", line, page(app));
 }
 
-void __wrap_dir_preview_show(AppData* app, const gchar* name, const gchar* full);
-void __wrap_dir_preview_show(AppData* app, const gchar* name, const gchar* full) {
-    (void)full;
-    record("dir", app, name, 0);
-}
 void __wrap_load_file_content(AppData* app, const gchar* name, const gchar* full);
 /* The load as the viewer makes it, for the line asked for
  * (preview_sync_goto_line(), Rust): the sync told, a text of 200 lines
@@ -133,6 +128,10 @@ static void setup(Fixture* f) {
 }
 
 static void teardown(Fixture* f) {
+    if (f->app->preview_cancellable != NULL) { /* a folder preview's job: told to stop */
+        g_cancellable_cancel(f->app->preview_cancellable);
+        g_clear_object(&f->app->preview_cancellable);
+    }
     preview_sync_free(f->app);
     monitor_file(f->app, NULL);
     audio_preview_free(f->app);
@@ -144,6 +143,26 @@ static void teardown(Fixture* f) {
     g_string_free(calls, TRUE);
     g_string_free(events, TRUE);
     /* The AppData kept: a watch's source may still hold it */
+}
+
+/* The folder preview's overview of name in the buffer, its job done (5 s
+ * at most) */
+static gboolean overview_of(Fixture* f, const gchar* name) {
+    gchar* title = g_strdup_printf("%s\n", name);
+    gboolean found = FALSE;
+    gint64 cap = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (!found && g_get_monotonic_time() < cap) {
+        g_main_context_iteration(NULL, FALSE);
+        GCancellable* c = f->app->preview_cancellable;
+        if (c != NULL && G_OBJECT(c)->ref_count > 1) continue; /* its job running */
+        GtkTextIter a, b;
+        gtk_text_buffer_get_bounds(f->buffer, &a, &b);
+        gchar* text = gtk_text_buffer_get_text(f->buffer, &a, &b, TRUE);
+        found = strstr(text, title) != NULL;
+        g_free(text);
+    }
+    g_free(title);
+    return found;
 }
 
 static void clear(void) {
@@ -232,11 +251,12 @@ static void test_folder(void) {
     assert_players(f.app, "-", "movie.mkv");
     clear();
     preview_show_path(f.app, dir, 3);
-    /* The text page shown, the players stopped, then the folder */
+    /* The text page shown, the players stopped, the folder's overview */
     gchar* base = g_path_get_basename(dir);
-    gchar* want = g_strdup_printf("dir %s 0 @text;", base);
     assert_players(f.app, "-", "-");
-    g_assert_cmpstr(calls->str, ==, want);
+    g_assert_cmpstr(page(f.app), ==, "text");
+    g_assert_cmpstr(calls->str, ==, "");
+    g_assert_true(overview_of(&f, base));
     g_assert_cmpstr(events->str, ==, "layout;status;");
     g_assert_null(preview_state_path(f.app));
     g_assert_true(preview_state_from_editor(f.app));
@@ -257,13 +277,13 @@ static void test_folder(void) {
     assert_players(f.app, "movie.mkv", "-");
     f.app->preview_stack = NULL;
     clear();
+    gtk_text_buffer_set_text(f.buffer, "", 0);
     preview_show_path(f.app, dir, 3);
-    g_assert_true(g_str_has_prefix(calls->str, "dir "));
+    g_assert_true(overview_of(&f, base));
     f.app->preview_stack = f.stack;
     assert_players(f.app, "-", "-");
     g_unlink(movie);
     g_free(movie);
-    g_free(want);
     g_free(base);
     teardown(&f);
     g_unlink(path);
