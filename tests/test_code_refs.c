@@ -1,6 +1,6 @@
 /* Unit tests of code_refs (rust/lookin/src/code/code_refs.rs and
- * code_refs_find.rs) on a small project on disk, with the language server
- * faked (code_intel_references, code_intel_server_label wrapped), the real
+ * code_refs_find.rs) on a small project on disk, with the real code_intel
+ * and a fake language server (fake_lsp.h), the real
  * editor (the files opened as tabs made by hand by its open hook, the tab
  * focused and its cursor recorded), editor notebooks, Git tab and
  * remote_path_display_name: no machine, base names): the server's
@@ -18,10 +18,10 @@
 #include "code/code_index.h"
 #include "code/code_intel.h"
 #include "code/code_nav.h"
-#include "code/lsp_protocol.h"
 #include "editor/editor.h"
 #include "git/git_tab.h"
 #include "display_test.h"
+#include "fake_lsp.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
@@ -29,9 +29,6 @@
 static GString* log_;
 static gchar* root;
 static GtkWidget* git_page;
-static gboolean server_on;
-static CodeIntelLocationsFunc refs_func;
-static gpointer refs_data;
 static AppData* the_app;
 
 /* text with root as <p> */
@@ -43,24 +40,13 @@ static void log_rooted(const gchar* text) {
     g_strfreev(parts);
 }
 
-gboolean __wrap_code_intel_references(AppData* app, EditorTab* tab, gint line, gint index,
-                                      CodeIntelLocationsFunc func, gpointer data);
-gboolean __wrap_code_intel_references(AppData* app, EditorTab* tab, gint line, gint index,
-                                      CodeIntelLocationsFunc func, gpointer data) {
-    (void)app;
-    (void)tab;
-    g_string_append_printf(log_, "references %d:%d;", line, index);
-    if (!server_on) return FALSE;
-    refs_func = func;
-    refs_data = data;
-    return TRUE;
-}
+#define REFERENCES "textDocument/references"
 
-gchar* __wrap_code_intel_server_label(AppData* app, EditorTab* tab);
-gchar* __wrap_code_intel_server_label(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-    return server_on ? g_strdup("clangd") : NULL;
+/* A location of the project in JSON */
+static gchar* loc(const gchar* name, gint line, gint column) {
+    return g_strdup_printf("{\"uri\":\"file://%s/%s\",\"range\":{\"start\":{\"line\":%d,\"character\":%d},"
+                           "\"end\":{\"line\":%d,\"character\":%d}}}",
+                           root, name, line, column, line, column);
 }
 
 /* The editor's open hook (the real editor_open_at() opening a file without
@@ -161,9 +147,13 @@ static void write_file(const gchar* name, const gchar* text) {
 }
 
 /* A project (a.c open in a tab, cursor in "count" on line 1; b.c and a
- * header on disk), a window with the preview notebook: preview, Git, other */
-static World world_new(void) {
+ * header on disk), a window with the preview notebook: preview, Git, other;
+ * the fake language server serves C when server */
+static World world_new(gboolean server) {
     World w;
+    fake_lsp_reset();
+    fake_lsp_serve(server ? "c" : NULL);
+    fake_lsp_caps("{\"positionEncoding\":\"utf-8\",\"referencesProvider\":true}");
     root = g_dir_make_tmp("lookin-refs-XXXXXX", NULL);
     gchar* git = g_build_filename(root, ".git", NULL);
     g_mkdir(git, 0700);
@@ -198,12 +188,11 @@ static World world_new(void) {
     w.win = display_test_window(box);
     w.app->window = GTK_WINDOW(w.win);
     log_ = g_string_new(NULL);
-    server_on = FALSE;
-    refs_func = NULL;
     return w;
 }
 
 static void world_free(World* w) {
+    code_intel_shutdown(w->app);
     gtk_window_destroy(GTK_WINDOW(w->win));
     the_app = NULL;
     gchar* argv[] = {"rm", "-rf", root, NULL};
@@ -212,14 +201,6 @@ static void world_free(World* w) {
     root = NULL;
     g_string_free(log_, TRUE);
     /* app and tab leak: pages may still point at them */
-}
-
-static LspLocation* loc(const gchar* name, gint line, gint column) {
-    LspLocation* l = g_new0(LspLocation, 1);
-    l->path = g_build_filename(root, name, NULL);
-    l->line = line;
-    l->column = column;
-    return l;
 }
 
 static guint n_rows(GtkWidget* page) {
@@ -243,20 +224,29 @@ static gboolean list_key(GtkWidget* page, guint keyval, GdkModifierType state) {
 
 static void test_server(void) {
     if (no_display()) return;
-    World w = world_new();
-    server_on = TRUE;
+    World w = world_new(TRUE);
     g_assert_true(code_refs_find(w.app, w.tab, on_message));
-    g_assert_cmpstr(logged(), ==, "message Searching the references of count...;references 1:21;"); /* the word's start */
+    g_assert_cmpstr(logged(), ==, "message Searching the references of count...;");
+    gchar* params = NULL;
+    gint64 id = fake_lsp_wait(REFERENCES, 0, &params);
+    g_assert_nonnull(strstr(params, "\"position\":{\"line\":1,\"character\":21}")); /* the word's start */
+    g_assert_nonnull(strstr(params, "\"includeDeclaration\":true"));
+    g_free(params);
     g_assert_null(code_refs_page(w.app));
     /* Answered: b.c's then the tab's own; the lookup's file comes first */
-    GPtrArray* locs = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_location_free);
-    g_ptr_array_add(locs, loc("b.c", 2, 21));
-    g_ptr_array_add(locs, loc("a.c", 1, 23));
-    g_ptr_array_add(locs, loc("b.c", 0, 11));
-    g_ptr_array_add(locs, loc("a.c", 0, 4));
+    gchar* l1 = loc("b.c", 2, 21);
+    gchar* l2 = loc("a.c", 1, 23);
+    gchar* l3 = loc("b.c", 0, 11);
+    gchar* l4 = loc("a.c", 0, 4);
+    gchar* locs = g_strdup_printf("[%s,%s,%s,%s]", l1, l2, l3, l4);
     g_string_truncate(log_, 0);
-    refs_func(w.app, w.tab, locs, refs_data);
-    g_ptr_array_unref(locs);
+    fake_lsp_reply(id, locs);
+    FAKE_LSP_SPIN_UNTIL(code_refs_page(w.app) != NULL);
+    g_free(locs);
+    g_free(l1);
+    g_free(l2);
+    g_free(l3);
+    g_free(l4);
     GtkWidget* page = code_refs_page(w.app);
     g_assert_nonnull(page);
     GtkNotebook* nb = GTK_NOTEBOOK(w.app->notebook);
@@ -296,10 +286,9 @@ static void test_server(void) {
 
     /* None found: said in the page */
     code_refs_find(w.app, w.tab, on_message);
-    locs = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_location_free);
     g_string_truncate(log_, 0);
-    refs_func(w.app, w.tab, locs, refs_data);
-    g_ptr_array_unref(locs);
+    fake_lsp_reply(fake_lsp_wait(REFERENCES, 1, NULL), "[]");
+    FAKE_LSP_SPIN_UNTIL(log_->len > 0);
     g_assert_cmpstr(logged(), ==, "message 0 references to count (References tab);");
     ASSERT_LABELS(page, "No references to count found (clangd)|");
     world_free(&w);
@@ -307,7 +296,7 @@ static void test_server(void) {
 
 static void test_index(void) {
     if (no_display()) return;
-    World w = world_new();
+    World w = world_new(FALSE);
     /* No server: whole words of the project, the tab's unsaved text */
     g_assert_true(code_refs_find(w.app, w.tab, on_message));
     GtkWidget* page = NULL;
@@ -319,7 +308,7 @@ static void test_index(void) {
                         "b.c  b.c · 2|    1  extern int count;|    3  int g(void) { return count; }|" /* not counter */
                         "c.h  c.h · 1|    1  int count(void);|");
     g_assert_cmpstr(logged(), ==,
-                    "message Searching the references of count...;references 1:21;"
+                    "message Searching the references of count...;"
                     "message 5 references to count (References tab);");
 
     /* Not on a word; not code */
@@ -373,7 +362,7 @@ static GPtrArray* some_refs(void) {
 
 static void test_search(void) {
     if (no_display()) return;
-    World w = world_new();
+    World w = world_new(FALSE);
     code_refs_show_searching(w.app, "count", root);
     GtkWidget* page = code_refs_search_page(w.app);
     g_assert_nonnull(page);
@@ -404,7 +393,7 @@ static void test_search(void) {
 
 static void test_pages(void) {
     if (no_display()) return;
-    World w = world_new();
+    World w = world_new(FALSE);
     GtkNotebook* nb = GTK_NOTEBOOK(w.app->notebook);
     GtkWidget* refs = code_refs_open(w.app, FALSE);
     GtkWidget* search = code_refs_open(w.app, TRUE);
@@ -445,10 +434,13 @@ static void test_pages(void) {
 
 int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
+    fake_lsp_init("clangd", NULL);
     editor_set_open_hook(on_open);
     g_test_add_func("/code_refs/server", test_server);
     g_test_add_func("/code_refs/index", test_index);
     g_test_add_func("/code_refs/search", test_search);
     g_test_add_func("/code_refs/pages", test_pages);
-    return g_test_run();
+    gint rc = g_test_run();
+    fake_lsp_cleanup();
+    return rc;
 }

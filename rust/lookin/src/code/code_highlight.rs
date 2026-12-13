@@ -6,7 +6,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::code_intel::{code_intel_byte_index, code_intel_cancel, code_intel_provides, code_intel_request,
+use crate::code::code_intel::{code_intel_byte_index, code_intel_cancel, code_intel_provides, code_intel_request,
                               code_intel_server_column, CODE_INTEL_READY};
 use crate::code::code_nav::code_nav_is_code;
 use crate::capi::json_value::JsonValue;

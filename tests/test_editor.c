@@ -13,8 +13,8 @@
  * page / current, the workspace's tabs detached, attached and freed, the
  * workspace's question, saves (written, the preview updated, LaTeX told,
  * the disk changed), buffers saved, the preview paused, tab_write. The C
- * it calls is wrapped (code_intel); preview_state and latex_build are real. Needs a
- * display: skipped without one. */
+ * it calls is the real one (preview_state, latex_build); no language server
+ * (fake_lsp.h turns them off). Needs a display: skipped without one. */
 #include "editor/editor.h"
 #include "core/app_events.h"
 #include "core/file_types.h"
@@ -24,6 +24,7 @@
 #include "widgets/diff_gutter.h"
 #include "widgets/dialog.h"
 #include "display_test.h"
+#include "fake_lsp.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
@@ -31,17 +32,6 @@
 static GString* events;
 static gchar* seen_path; /* the preview's file at the last [stale] */
 static gint answer = -1; /* the response to the next question (-1: none expected) */
-
-void __wrap_code_intel_attach(AppData* app, EditorTab* tab);
-void __wrap_code_intel_attach(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-}
-void __wrap_code_intel_detach(AppData* app, EditorTab* tab);
-void __wrap_code_intel_detach(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-}
 
 static void on_event(AppData* app, const gchar* what) {
     (void)app;
@@ -1110,6 +1100,7 @@ static void test_modes_and_language(void) {
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
+    fake_lsp_init(NULL, NULL);
     events = g_string_new(NULL);
     g_test_add_func("/editor/open", test_open);
     g_test_add_func("/editor/hook_and_dedicated", test_hook_and_dedicated);
@@ -1121,5 +1112,7 @@ int main(int argc, char** argv) {
     g_test_add_func("/editor/workspace", test_workspace);
     g_test_add_func("/editor/save", test_save);
     g_test_add_func("/editor/modes_and_language", test_modes_and_language);
-    return g_test_run();
+    gint rc = g_test_run();
+    fake_lsp_cleanup();
+    return rc;
 }

@@ -1,6 +1,6 @@
 /* Unit tests of code_complete (rust/lookin/src/code/code_complete.rs), with
- * the language server faked (code_intel_completion, code_intel_cancel and
- * code_intel_completion_triggers wrapped): without a server, Ctrl+Space
+ * the real code_intel and a fake language server (fake_lsp.h): without a
+ * server, Ctrl+Space
  * lists the buffer's identifiers with the prefix and Tab inserts the
  * chosen one; typing two word characters asks after the delay; the
  * server's items are ranked (prefix, then case-insensitive prefix, then
@@ -11,45 +11,15 @@
  * display: skipped without one. */
 #include "code/code_complete.h"
 #include "code/code_intel.h"
-#include "code/lsp_protocol.h"
 #include "display_test.h"
+#include "fake_lsp.h"
 
 #include <string.h>
 
-static GString* log_;
-static gboolean completion_on;
-static const gchar* triggers;
 static gboolean auto_ok = TRUE;
-static CodeIntelCompletionFunc pending_func;
-static gpointer pending_data;
-static gint64 next_id;
+static gchar* project;
 
-gint64 __wrap_code_intel_completion(AppData* app, EditorTab* tab, gint line, gint index, const gchar* trigger_char,
-                                    CodeIntelCompletionFunc func, gpointer data);
-gint64 __wrap_code_intel_completion(AppData* app, EditorTab* tab, gint line, gint index, const gchar* trigger_char,
-                                    CodeIntelCompletionFunc func, gpointer data) {
-    (void)app;
-    (void)tab;
-    g_string_append_printf(log_, "completion %d:%d %s;", line, index, trigger_char != NULL ? trigger_char : "-");
-    if (!completion_on) return 0;
-    pending_func = func;
-    pending_data = data;
-    return ++next_id;
-}
-
-void __wrap_code_intel_cancel(AppData* app, EditorTab* tab, gint64 req_id);
-void __wrap_code_intel_cancel(AppData* app, EditorTab* tab, gint64 req_id) {
-    (void)app;
-    (void)tab;
-    g_string_append_printf(log_, "cancel %" G_GINT64_FORMAT ";", req_id);
-}
-
-const gchar* __wrap_code_intel_completion_triggers(AppData* app, EditorTab* tab);
-const gchar* __wrap_code_intel_completion_triggers(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-    return triggers;
-}
+#define COMPLETION "textDocument/completion"
 
 static gboolean can_auto(EditorTab* tab) {
     (void)tab;
@@ -66,7 +36,7 @@ static void world_new(World* w, const gchar* text) {
     w->app = g_new0(AppData, 1);
     w->tab = g_new0(EditorTab, 1);
     w->tab->name = g_strdup("main.c");
-    w->tab->path = g_strdup("/p/main.c");
+    w->tab->path = g_build_filename(project, "main.c", NULL);
     w->tab->buffer = gtk_text_buffer_new(NULL);
     gtk_text_buffer_set_text(w->tab->buffer, text, -1);
     GtkTextIter end;
@@ -86,16 +56,15 @@ static void world_new(World* w, const gchar* text) {
         g_main_context_iteration(NULL, FALSE);
     }
     g_assert_true(gtk_widget_has_focus(w->tab->view));
-    log_ = g_string_new(NULL);
-    completion_on = FALSE;
-    triggers = NULL;
+    fake_lsp_reset();
+    fake_lsp_caps("{\"positionEncoding\":\"utf-8\",\"completionProvider\":{\"triggerCharacters\":[\".\"]}}");
     auto_ok = TRUE;
-    pending_func = NULL;
     code_complete_attach(w->app, w->tab, can_auto);
 }
 
 static void world_free(World* w) {
     code_complete_detach(w->tab);
+    code_intel_shutdown(w->app);
     gtk_window_destroy(GTK_WINDOW(w->win));
     g_list_free(w->app->editors);
     g_object_unref(w->tab->view);
@@ -103,7 +72,6 @@ static void world_free(World* w) {
     g_free(w->tab->path);
     g_free(w->tab->name);
     /* tab and app leak: the view's data may still point at them */
-    g_string_free(log_, TRUE);
 }
 
 static void wait_ms(gint ms) {
@@ -182,8 +150,7 @@ static void test_fallback(void) {
     World w;
     world_new(&w, "int counter;\nint count_all;\nint xcount;\nco");
     code_complete_trigger(w.app, w.tab);
-    g_assert_cmpstr(log_->str, ==, "completion 3:2 -;");
-    g_assert_true(shown(&w));
+    g_assert_true(shown(&w)); /* no server running: the buffer's words */
     ASSERT_STR(rows(&w), "var count_all,var counter,var xcount"); /* not "co" itself; "xcount" last */
     g_assert_true(code_complete_handle_key(w.tab, GDK_KEY_Down, 0));
     g_assert_true(code_complete_handle_key(w.tab, GDK_KEY_Down, 0));
@@ -201,13 +168,11 @@ static void test_fallback(void) {
     g_assert_false(code_complete_handle_key(w.tab, GDK_KEY_Tab, 0)); /* hidden: not consumed */
 
     /* Typing two word characters asks after the delay */
-    g_string_truncate(log_, 0);
     gtk_text_buffer_insert_at_cursor(w.tab->buffer, "\n", -1);
     gtk_text_buffer_insert_at_cursor(w.tab->buffer, "i", -1);
     gtk_text_buffer_insert_at_cursor(w.tab->buffer, "n", -1);
-    g_assert_cmpstr(log_->str, ==, "");
+    g_assert_false(shown(&w));
     wait_ms(250);
-    g_assert_cmpstr(log_->str, ==, "completion 4:2 -;");
     g_assert_true(shown(&w));
     ASSERT_STR(rows(&w), "var int");
     /* Escape hides; a newline hides */
@@ -220,53 +185,43 @@ static void test_fallback(void) {
 
     /* can_auto FALSE: typing asks nothing */
     auto_ok = FALSE;
-    g_string_truncate(log_, 0);
     gtk_text_buffer_insert_at_cursor(w.tab->buffer, "cou", -1);
     wait_ms(250);
-    g_assert_cmpstr(log_->str, ==, "");
+    g_assert_false(shown(&w));
+    g_assert_cmpuint(fake_lsp_count("initialize"), ==, 0); /* never a server */
     world_free(&w);
 }
 
-static LspCompletionItem* item(const gchar* label, const gchar* sort, CodeSymbolKind kind) {
-    LspCompletionItem* it = g_new0(LspCompletionItem, 1);
-    it->label = g_strdup(label);
-    it->sort_text = g_strdup(sort);
-    it->kind = kind;
-    return it;
-}
-
-static void answer(World* w, LspCompletionList* list) {
-    CodeIntelCompletionFunc f = pending_func;
-    g_assert_nonnull(f);
-    pending_func = NULL;
-    f(w->app, w->tab, list, pending_data);
+/* The nth completion request: its parameters hold part (and no trigger
+ * character unless trigger), answered with result (NULL: an error) */
+static void answer(guint nth, const gchar* part, gboolean trigger, const gchar* result) {
+    gchar* params = NULL;
+    gint64 id = fake_lsp_wait(COMPLETION, nth, &params);
+    if (strstr(params, part) == NULL) g_error("%s not in %s", part, params);
+    g_assert_true((strstr(params, "triggerCharacter\"") != NULL) == trigger);
+    g_free(params);
+    fake_lsp_reply(id, result);
+    fake_lsp_barrier();
 }
 
 static void test_server(void) {
     if (no_display()) return;
     World w;
     world_new(&w, "x.Co");
-    completion_on = TRUE;
+    fake_lsp_ready(w.app, w.tab);
     code_complete_trigger(w.app, w.tab);
-    g_assert_cmpstr(log_->str, ==, "completion 0:4 -;");
     g_assert_false(shown(&w));
-    LspCompletionList list = {g_ptr_array_new_with_free_func((GDestroyNotify)lsp_completion_item_free), FALSE};
-    g_ptr_array_add(list.items, item("color", NULL, CODE_SYM_VARIABLE));      /* case-insensitive prefix: 1 */
-    g_ptr_array_add(list.items, item("Count", "b", CODE_SYM_FUNCTION));       /* prefix: 0 */
-    g_ptr_array_add(list.items, item("Code", "a", CODE_SYM_CLASS));           /* prefix: 0, sorted first */
-    g_ptr_array_add(list.items, item("decode", NULL, CODE_SYM_METHOD));       /* substring: 2 */
-    g_ptr_array_add(list.items, item("other", NULL, CODE_SYM_FIELD));         /* left out */
-    LspCompletionItem* doc = g_ptr_array_index(list.items, 2);
-    doc->documentation = g_strdup("  Line one\nline two  ");
-    LspCompletionItem* edit = g_ptr_array_index(list.items, 1);
-    edit->has_edit = TRUE;
-    edit->edit_start_line = 0;
-    edit->edit_start_col = 2;
-    edit->edit_end_line = 0;
-    edit->edit_end_col = 3; /* "C": extended to the cursor */
-    edit->edit_text = g_strdup("Counted");
-    answer(&w, &list);
-    g_assert_true(shown(&w));
+    answer(0, "\"position\":{\"line\":0,\"character\":4}", FALSE,
+           "{\"isIncomplete\":false,\"items\":["
+           "{\"label\":\"color\",\"kind\":6},"                                  /* case-insensitive prefix: 1 */
+           "{\"label\":\"Count\",\"sortText\":\"b\",\"kind\":3,"                  /* prefix: 0 */
+           "\"textEdit\":{\"range\":{\"start\":{\"line\":0,\"character\":2},"
+           "\"end\":{\"line\":0,\"character\":3}},\"newText\":\"Counted\"}},"     /* "C": extended to the cursor */
+           "{\"label\":\"Code\",\"sortText\":\"a\",\"kind\":7,"                   /* prefix: 0, sorted first */
+           "\"documentation\":\"  Line one\\nline two  \"},"
+           "{\"label\":\"decode\",\"kind\":2},"                                 /* substring: 2 */
+           "{\"label\":\"other\",\"kind\":5}]}");                               /* left out */
+    FAKE_LSP_SPIN_UNTIL(shown(&w));
     ASSERT_STR(rows(&w), "cls Code,fn Count,var color,mtd decode");
     GtkWidget* doc_label = gtk_widget_get_last_child(gtk_popover_get_child(GTK_POPOVER(popover_of(&w))));
     g_assert_true(gtk_widget_get_visible(doc_label));
@@ -279,38 +234,40 @@ static void test_server(void) {
     g_assert_true(code_complete_handle_key(w.tab, GDK_KEY_n, GDK_CONTROL_MASK));
     g_assert_true(code_complete_handle_key(w.tab, GDK_KEY_Return, 0));
     ASSERT_STR(text_of(&w), "x.Counted");
-    g_ptr_array_unref(list.items);
 
     /* A trigger character asks at once with it */
-    triggers = ".";
-    g_string_truncate(log_, 0);
     gtk_text_buffer_insert_at_cursor(w.tab->buffer, ".", -1);
-    wait_ms(100);
-    g_assert_cmpstr(log_->str, ==, "completion 0:10 .;");
+    gchar* params = NULL;
+    fake_lsp_wait(COMPLETION, 1, &params);
+    g_assert_nonnull(strstr(params, "\"position\":{\"line\":0,\"character\":10}"));
+    g_assert_nonnull(strstr(params, "\"triggerCharacter\":\".\""));
+    g_free(params);
 
     /* A stale answer (asked again meanwhile) is ignored */
-    CodeIntelCompletionFunc f = pending_func;
-    gpointer d = pending_data;
     code_complete_trigger(w.app, w.tab);
-    LspCompletionList one = {g_ptr_array_new_with_free_func((GDestroyNotify)lsp_completion_item_free), FALSE};
-    g_ptr_array_add(one.items, item("member", NULL, CODE_SYM_FIELD));
-    f(w.app, w.tab, &one, d);
+    fake_lsp_wait(COMPLETION, 2, NULL);
+    const gchar* one = "{\"isIncomplete\":false,\"items\":[{\"label\":\"member\",\"kind\":5}]}";
+    answer(1, "\"character\":10", TRUE, one);
     g_assert_false(shown(&w));
-    answer(&w, &one);
-    g_assert_true(shown(&w));
+    answer(2, "\"character\":10", FALSE, one);
+    FAKE_LSP_SPIN_UNTIL(shown(&w));
     ASSERT_STR(rows(&w), "fld member");
-    g_ptr_array_unref(one.items);
     /* No item from the server and a manual request without prefix: hidden */
     code_complete_trigger(w.app, w.tab);
-    answer(&w, NULL);
+    answer(3, "\"character\":10", FALSE, NULL);
     g_assert_false(shown(&w));
     world_free(&w);
 }
 
 int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
+    fake_lsp_init("clangd", "c");
+    project = g_dir_make_tmp("complete-test-XXXXXX", NULL);
     g_test_add_func("/code_complete/fallback", test_fallback);
     g_test_add_func("/code_complete/rank", test_rank);
     g_test_add_func("/code_complete/server", test_server);
-    return g_test_run();
+    gint rc = g_test_run();
+    fake_lsp_cleanup();
+    g_rmdir(project);
+    return rc;
 }

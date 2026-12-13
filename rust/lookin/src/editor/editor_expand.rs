@@ -6,7 +6,7 @@
 //! expanded from; an edit or another selection starts afresh. Notepad
 //! Shift+Alt+Right / Left, Emacs C-= / C--, Vim an / in.
 
-use crate::capi::code_intel::{code_intel_byte_index, code_intel_provides, code_intel_request, code_intel_server_column,
+use crate::code::code_intel::{code_intel_byte_index, code_intel_provides, code_intel_request, code_intel_server_column,
                               CODE_INTEL_READY};
 use crate::editor::editor_modes::editor_mode_message;
 use crate::capi::json_value::JsonValue;

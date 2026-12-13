@@ -11,23 +11,27 @@
  * focus, the command line hidden while the search bar shows); Markdown
  * headings without a sort button; release (the list left takes no key);
  * the states taken, compared (the preference alone too) and restored.
- * code_intel_document_symbols() (no server) is wrapped. Needs a display (GTK): skipped without one. */
+ * The real code_intel asks a fake language server (fake_lsp.h) for C files,
+ * which has no symbols: the outline comes from the scanner, each reading
+ * seen as a request of the server. Needs a display (GTK): skipped without
+ * one. */
 #include "editor/editor_tagbar.h"
 #include "code/code_intel.h"
 #include "core/app_events.h"
 #include "editor/editor.h"
 #include "display_test.h"
+#include "fake_lsp.h"
 #include <string.h>
 
 static GString* calls;
 
-gboolean __wrap_code_intel_document_symbols(AppData* app, EditorTab* tab, CodeIntelSymbolsFunc func, gpointer data);
-gboolean __wrap_code_intel_document_symbols(AppData* app, EditorTab* tab, CodeIntelSymbolsFunc func, gpointer data) {
-    (void)app;
-    (void)func;
-    (void)data;
-    g_string_append_printf(calls, "[symbols %s]", tab->name);
-    return FALSE;
+static gchar* project;
+static guint symbols_seen; /* the outline requests of the server checked */
+
+/* A tab's path: "/p/" is the project folder */
+static gchar* path_of(const gchar* path) {
+    if (path == NULL || !g_str_has_prefix(path, "/p/")) return g_strdup(path);
+    return g_build_filename(project, path + 3, NULL);
 }
 
 static void message(EditorTab* tab, const gchar* text) {
@@ -39,9 +43,44 @@ static void on_layout(AppData* app) {
     g_string_append(calls, "[layout]");
 }
 
+/* The calls since the last check: the outline read for a file ("[symbols
+ * name]", in this order, a request of the server) then the other calls */
 static void check_calls(const gchar* want) {
-    g_assert_cmpstr(calls->str, ==, want);
+    GString* others = g_string_new(NULL);
+    GString* symbols = g_string_new(NULL);
+    guint n = 0;
+    for (const gchar* p = want; *p != '\0';) {
+        const gchar* end = strchr(p, ']');
+        g_assert_nonnull(end);
+        if (g_str_has_prefix(p, "[symbols ")) {
+            g_string_append_len(symbols, p, end + 1 - p);
+            n++;
+        } else {
+            g_string_append_len(others, p, end + 1 - p);
+        }
+        p = end + 1;
+    }
+    if (n > 0) {
+        FAKE_LSP_SPIN_UNTIL(fake_lsp_count("textDocument/documentSymbol") >= symbols_seen + n);
+        fake_lsp_barrier(); /* and no more */
+    }
+    GString* got = g_string_new(NULL);
+    for (guint i = symbols_seen; i < fake_lsp_count("textDocument/documentSymbol"); i++) {
+        gchar* params = NULL;
+        fake_lsp_find("textDocument/documentSymbol", i, &params);
+        gchar* uri_end = strstr(params, "\"}");
+        g_assert_nonnull(uri_end);
+        *uri_end = '\0';
+        g_string_append_printf(got, "[symbols %s]", strrchr(params, '/') + 1);
+        g_free(params);
+        symbols_seen++;
+    }
+    g_assert_cmpstr(got->str, ==, symbols->str);
+    g_assert_cmpstr(calls->str, ==, others->str);
     g_string_truncate(calls, 0);
+    g_string_free(got, TRUE);
+    g_string_free(symbols, TRUE);
+    g_string_free(others, TRUE);
 }
 
 static void spin(gint ms) {
@@ -70,6 +109,10 @@ typedef struct {
 } World;
 
 static void world_init(World* w, gboolean pref) {
+    fake_lsp_reset();
+    fake_lsp_caps("{\"documentSymbolProvider\":true}");
+    fake_lsp_auto("textDocument/documentSymbol", "[]");
+    symbols_seen = 0;
     w->app = g_new0(AppData, 1);
     app_events_subscribe(w->app, APP_EVENT_LAYOUT_CHANGED, on_layout);
     w->app->settings.tagbar = pref;
@@ -82,7 +125,7 @@ static void world_init(World* w, gboolean pref) {
 static void tab_init(World* w, Tab* t, const gchar* path, const gchar* name, const gchar* text) {
     memset(t, 0, sizeof *t);
     t->tab.app = w->app;
-    t->tab.path = g_strdup(path);
+    t->tab.path = path_of(path);
     t->tab.name = g_strdup(name);
     t->tab.buffer = gtk_text_buffer_new(NULL);
     gtk_text_buffer_set_text(t->tab.buffer, text, -1);
@@ -113,6 +156,7 @@ static void tab_clear(Tab* t) {
 }
 
 static void world_clear(World* w) {
+    code_intel_shutdown(w->app);
     gtk_window_destroy(GTK_WINDOW(w->win));
     spin(30);
     g_list_free(w->app->editors);
@@ -359,7 +403,7 @@ static void test_follow(void) {
     check_calls("[layout][layout]");
     /* A text file renamed to a C file: shown at its next edit */
     g_free(txt.tab.path);
-    txt.tab.path = g_strdup("/p/plain.c");
+    txt.tab.path = path_of("/p/plain.c");
     g_free(txt.tab.name);
     txt.tab.name = g_strdup("plain.c");
     g_assert_false(editor_tagbar_shown(&txt.tab));
@@ -605,11 +649,16 @@ static void test_states(void) {
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
+    fake_lsp_init("clangd", "c");
+    project = g_dir_make_tmp("tagbar-test-XXXXXX", NULL);
     calls = g_string_new(NULL);
     g_test_add_func("/editor_tagbar/show", test_show);
     g_test_add_func("/editor_tagbar/follow", test_follow);
     g_test_add_func("/editor_tagbar/activate", test_activate);
     g_test_add_func("/editor_tagbar/vim", test_vim);
     g_test_add_func("/editor_tagbar/states", test_states);
-    return g_test_run();
+    gint rc = g_test_run();
+    fake_lsp_cleanup();
+    g_rmdir(project);
+    return rc;
 }

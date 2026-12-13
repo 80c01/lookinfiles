@@ -9,7 +9,7 @@
 //! changed meanwhile is dropped. Messages go through the caller's message
 //! function (editor_mode_message()), to the tab of the result.
 
-use crate::capi::code_intel::{code_intel_definition, code_intel_server_label};
+use crate::code::code_intel::{code_intel_definition, code_intel_server_label};
 use crate::editor::editor::{editor_find_tab, editor_open_at};
 use crate::preview::preview_state::{preview_state_kind, preview_state_path};
 use crate::code::code_index::{code_index_find, code_index_project_files, code_index_project_root, CodeMatch, CodeQuery};

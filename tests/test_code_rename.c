@@ -1,7 +1,6 @@
 /* Unit tests of code_rename (rust/lookin/src/code/code_rename.rs), with
- * the language server faked (code_intel_supports_rename,
- * code_intel_utf8_positions, code_intel_prepare_rename and
- * code_intel_rename wrapped), the edits applied to real files: a file without
+ * the real code_intel and a fake language server (fake_lsp.h), the edits
+ * applied to real files: a file without
  * code navigation, no server, no symbol at the cursor; the dialog offers
  * the word (selected), or the server's placeholder or one-line range;
  * the new name is trimmed and sent, the edits applied and summed up in a
@@ -15,56 +14,18 @@
 #include "core/app_events.h"
 #include "widgets/dialog.h"
 #include "display_test.h"
+#include "fake_lsp.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
 
 static GString* log_;
-static gboolean supports;
-static gboolean prepare_on;
-static CodeIntelPrepareRenameFunc prepare_func;
-static gpointer prepare_data;
-static CodeIntelWorkspaceEditFunc rename_func;
-static gpointer rename_data;
+static gchar* project;
 
-gboolean __wrap_code_intel_supports_rename(AppData* app, EditorTab* tab);
-gboolean __wrap_code_intel_supports_rename(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-    return supports;
-}
-
-gboolean __wrap_code_intel_utf8_positions(AppData* app, EditorTab* tab);
-gboolean __wrap_code_intel_utf8_positions(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-    return TRUE;
-}
-
-gboolean __wrap_code_intel_prepare_rename(AppData* app, EditorTab* tab, gint line, gint index,
-                                          CodeIntelPrepareRenameFunc func, gpointer data);
-gboolean __wrap_code_intel_prepare_rename(AppData* app, EditorTab* tab, gint line, gint index,
-                                          CodeIntelPrepareRenameFunc func, gpointer data) {
-    (void)app;
-    (void)tab;
-    g_string_append_printf(log_, "prepare %d:%d;", line, index);
-    if (!prepare_on) return FALSE;
-    prepare_func = func;
-    prepare_data = data;
-    return TRUE;
-}
-
-gboolean __wrap_code_intel_rename(AppData* app, EditorTab* tab, gint line, gint index, const gchar* new_name,
-                                  CodeIntelWorkspaceEditFunc func, gpointer data);
-gboolean __wrap_code_intel_rename(AppData* app, EditorTab* tab, gint line, gint index, const gchar* new_name,
-                                  CodeIntelWorkspaceEditFunc func, gpointer data) {
-    (void)app;
-    (void)tab;
-    g_string_append_printf(log_, "rename %d:%d to '%s';", line, index, new_name);
-    rename_func = func;
-    rename_data = data;
-    return TRUE;
-}
+#define CAPS_RENAME "{\"positionEncoding\":\"utf-8\",\"renameProvider\":true}"
+#define CAPS_PREPARE "{\"positionEncoding\":\"utf-8\",\"renameProvider\":{\"prepareProvider\":true}}"
+#define RENAME "textDocument/rename"
+#define PREPARE "textDocument/prepareRename"
 
 static void on_message(EditorTab* tab, const gchar* message) {
     g_string_append_printf(log_, "message %s: %s;", tab->name, message);
@@ -98,12 +59,14 @@ typedef struct {
     GtkWidget* win;
 } World;
 
-static World world_new(const gchar* name, const gchar* text, gint line, gint offset) {
+/* A tab on name in the project, its server ready with caps (NULL: none
+ * started) */
+static World world_new(const gchar* name, const gchar* text, gint line, gint offset, const gchar* caps) {
     World w;
     w.app = g_new0(AppData, 1);
     app_events_subscribe(w.app, APP_EVENT_FILES_CHANGED, on_files);
     w.tab = g_new0(EditorTab, 1);
-    w.tab->path = g_strdup_printf("/p/%s", name);
+    w.tab->path = g_build_filename(project, name, NULL);
     w.tab->name = g_strdup(name);
     w.tab->buffer = gtk_text_buffer_new(NULL);
     gtk_text_buffer_set_text(w.tab->buffer, text, -1);
@@ -117,14 +80,16 @@ static World world_new(const gchar* name, const gchar* text, gint line, gint off
     w.app->window = GTK_WINDOW(w.win);
     gtk_window_present(GTK_WINDOW(w.win));
     g_string_truncate(log_, 0);
-    supports = TRUE;
-    prepare_on = FALSE;
-    prepare_func = NULL;
-    rename_func = NULL;
+    fake_lsp_reset();
+    if (caps != NULL) {
+        fake_lsp_caps(caps);
+        fake_lsp_ready(w.app, w.tab);
+    }
     return w;
 }
 
 static void world_free(World* w) {
+    code_intel_shutdown(w->app);
     app_dialog_dismiss_top(GTK_WINDOW(w->win));
     spin(20);
     gtk_window_destroy(GTK_WINDOW(w->win));
@@ -155,29 +120,49 @@ static void submit(World* w, const gchar* name) {
     spin(20);
 }
 
-/* An edit of files in a new folder: file i ("count count\n") gets counts[i]
- * edits renaming one "count" to "n"; the last is missing when missing */
+/* An edit of files in a new folder (JSON WorkspaceEdit): file i ("count
+ * count\n") gets counts[i] edits renaming one "count" to "n"; the last is
+ * missing when missing */
 static gchar* edit_dir;
-static LspWorkspaceEdit* edit_of(const guint* counts, guint files, gboolean missing) {
+static gchar* edit_of(const guint* counts, guint files, gboolean missing) {
     edit_dir = g_dir_make_tmp("code-rename-XXXXXX", NULL);
     g_assert_nonnull(edit_dir);
-    LspWorkspaceEdit* e = g_new0(LspWorkspaceEdit, 1);
-    e->files = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_file_edits_free);
+    GString* e = g_string_new("{\"changes\":{");
     for (guint i = 0; i < files; i++) {
-        LspFileEdits* fe = g_new0(LspFileEdits, 1);
-        fe->path = g_strdup_printf("%s/f%u.c", edit_dir, i);
-        if (!(missing && i == files - 1)) g_assert_true(g_file_set_contents(fe->path, "count count\n", -1, NULL));
-        fe->edits = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_text_edit_free);
+        gchar* path = g_strdup_printf("%s/f%u.c", edit_dir, i);
+        if (!(missing && i == files - 1)) g_assert_true(g_file_set_contents(path, "count count\n", -1, NULL));
+        g_string_append_printf(e, "%s\"file://%s\":[", i > 0 ? "," : "", path);
         for (guint k = 0; k < counts[i]; k++) {
-            LspTextEdit* te = g_new0(LspTextEdit, 1);
-            te->start_col = (gint)k * 6;
-            te->end_col = (gint)k * 6 + 5;
-            te->new_text = g_strdup("n");
-            g_ptr_array_add(fe->edits, te);
+            g_string_append_printf(e,
+                                   "%s{\"range\":{\"start\":{\"line\":0,\"character\":%u},\"end\":{\"line\":0,"
+                                   "\"character\":%u}},\"newText\":\"n\"}",
+                                   k > 0 ? "," : "", k * 6, k * 6 + 5);
         }
-        g_ptr_array_add(e->files, fe);
+        g_string_append(e, "]");
+        g_free(path);
     }
-    return e;
+    g_string_append(e, "}}");
+    return g_string_free(e, FALSE);
+}
+
+/* The nth rename request, which must hold part, answered with edit (freed) */
+static void answer_rename(guint nth, const gchar* part, gchar* edit) {
+    gchar* params = NULL;
+    gint64 id = fake_lsp_wait(RENAME, nth, &params);
+    if (strstr(params, part) == NULL) g_error("%s not in %s", part, params);
+    g_free(params);
+    fake_lsp_reply(id, edit);
+    g_free(edit);
+}
+
+/* The nth prepareRename request answered with result, read by the client */
+static void answer_prepare(guint nth, const gchar* result) {
+    gchar* params = NULL;
+    gint64 id = fake_lsp_wait(PREPARE, nth, &params);
+    g_assert_nonnull(strstr(params, "\"position\":{\"line\":1,\"character\":15}"));
+    g_free(params);
+    fake_lsp_reply(id, result);
+    fake_lsp_barrier();
 }
 
 /* File i of the last edit_of() */
@@ -197,26 +182,24 @@ static void edit_dir_free(void) {
 
 /* Until the edits written on disk are reported */
 static void wait_message(void) {
-    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
-    while (strstr(log_->str, "message") == NULL && g_get_monotonic_time() < end) spin(10);
+    FAKE_LSP_SPIN_UNTIL(strstr(log_->str, "message") != NULL);
 }
 
 static const gchar* C_TEXT = "int count(void);\nint total = count();\n";
 
 static void test_refusals(void) {
     if (no_display()) return;
-    World w = world_new("notes.txt", C_TEXT, 0, 5);
+    World w = world_new("notes.txt", C_TEXT, 0, 5, NULL);
     code_rename_start(w.app, w.tab, on_message);
     g_assert_cmpstr(log_->str, ==, "message notes.txt: No code navigation for this file type;");
     world_free(&w);
 
-    w = world_new("main.c", C_TEXT, 0, 5);
-    supports = FALSE;
+    w = world_new("main.c", C_TEXT, 0, 5, "{}");
     code_rename_start(w.app, w.tab, on_message);
     g_assert_cmpstr(log_->str, ==, "message main.c: Rename requires a running language server;");
     world_free(&w);
 
-    w = world_new("main.c", "int x;\n\n", 1, 0);
+    w = world_new("main.c", "int x;\n\n", 1, 0, CAPS_RENAME);
     code_rename_start(w.app, w.tab, on_message);
     g_assert_cmpstr(log_->str, ==, "message main.c: No symbol at the cursor;");
     g_assert_null(dialog_of(&w));
@@ -225,7 +208,7 @@ static void test_refusals(void) {
 
 static void test_rename(void) {
     if (no_display()) return;
-    World w = world_new("main.c", C_TEXT, 1, 15);
+    World w = world_new("main.c", C_TEXT, 1, 15, CAPS_RENAME);
     code_rename_start(w.app, w.tab, on_message);
     spin(20);
     /* No prepare: the word under the cursor, selected */
@@ -238,11 +221,10 @@ static void test_rename(void) {
     g_assert_cmpint(b, ==, 5);
     submit(&w, "  tally ");
     g_assert_null(dialog_of(&w));
-    g_assert_cmpstr(log_->str, ==, "prepare 1:15;rename 1:15 to 'tally';");
-    g_string_truncate(log_, 0);
-    LspWorkspaceEdit* e = edit_of((const guint[]){2, 1}, 2, FALSE);
-    rename_func(w.app, w.tab, e, rename_data);
-    lsp_workspace_edit_free(e);
+    g_assert_cmpstr(log_->str, ==, "");
+    answer_rename(0, "\"position\":{\"line\":1,\"character\":15},\"newName\":\"tally\"",
+                  edit_of((const guint[]){2, 1}, 2, FALSE));
+    g_assert_cmpuint(fake_lsp_count(PREPARE), ==, 0); /* the server does not prepare */
     wait_message();
     gchar* f0 = edited(0);
     gchar* f1 = edited(1);
@@ -262,14 +244,9 @@ static void test_rename(void) {
     code_rename_start(w.app, w.tab, NULL);
     spin(20);
     submit(&w, "t");
-    e = edit_of((const guint[]){1, 1}, 2, TRUE);
-    rename_func(w.app, w.tab, e, rename_data);
-    lsp_workspace_edit_free(e);
-    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
-    while (strstr(app_notice_get(w.app, NULL, NULL) != NULL ? app_notice_get(w.app, NULL, NULL) : "", "“t”") == NULL &&
-           g_get_monotonic_time() < end) {
-        spin(10);
-    }
+    answer_rename(1, "\"newName\":\"t\"", edit_of((const guint[]){1, 1}, 2, TRUE));
+    FAKE_LSP_SPIN_UNTIL(strstr(app_notice_get(w.app, NULL, NULL) != NULL ? app_notice_get(w.app, NULL, NULL) : "",
+                               "“t”") != NULL);
     f0 = edited(0);
     g_assert_cmpstr(f0, ==, "n count\n");
     g_free(f0);
@@ -282,31 +259,32 @@ static void test_rename(void) {
 
 static void test_prepare(void) {
     if (no_display()) return;
-    World w = world_new("main.c", C_TEXT, 1, 15);
-    prepare_on = TRUE;
+    World w = world_new("main.c", C_TEXT, 1, 15, CAPS_PREPARE);
     code_rename_start(w.app, w.tab, on_message);
     g_assert_null(dialog_of(&w));
     /* Not renamable here */
-    prepare_func(w.app, w.tab, FALSE, NULL, -1, -1, -1, -1, prepare_data);
+    answer_prepare(0, "null");
     g_assert_null(dialog_of(&w));
-    g_assert_cmpstr(log_->str, ==, "prepare 1:15;message main.c: Cannot rename the symbol at the cursor;");
+    g_assert_cmpstr(log_->str, ==, "message main.c: Cannot rename the symbol at the cursor;");
     /* The server's placeholder */
     code_rename_start(w.app, w.tab, on_message);
-    prepare_func(w.app, w.tab, TRUE, "Counter", 1, 12, 1, 17, prepare_data);
+    answer_prepare(1, "{\"range\":{\"start\":{\"line\":1,\"character\":12},\"end\":{\"line\":1,\"character\":17}},"
+                      "\"placeholder\":\"Counter\"}");
     spin(20);
     g_assert_cmpstr(entry_text(&w), ==, "Counter");
     app_dialog_dismiss_top(GTK_WINDOW(w.win));
     spin(20);
     /* An empty placeholder: the range on one line */
     code_rename_start(w.app, w.tab, on_message);
-    prepare_func(w.app, w.tab, TRUE, "", 1, 4, 1, 9, prepare_data);
+    answer_prepare(2, "{\"range\":{\"start\":{\"line\":1,\"character\":4},\"end\":{\"line\":1,\"character\":9}},"
+                      "\"placeholder\":\"\"}");
     spin(20);
     g_assert_cmpstr(entry_text(&w), ==, "total");
     app_dialog_dismiss_top(GTK_WINDOW(w.win));
     spin(20);
     /* A range over two lines: the word stays */
     code_rename_start(w.app, w.tab, on_message);
-    prepare_func(w.app, w.tab, TRUE, NULL, 0, 2, 1, 9, prepare_data);
+    answer_prepare(3, "{\"start\":{\"line\":0,\"character\":2},\"end\":{\"line\":1,\"character\":9}}");
     spin(20);
     g_assert_cmpstr(entry_text(&w), ==, "count");
     /* The same name, or nothing: closed, no request */
@@ -314,25 +292,26 @@ static void test_prepare(void) {
     submit(&w, " count ");
     g_assert_null(dialog_of(&w));
     code_rename_start(w.app, w.tab, on_message);
-    prepare_func(w.app, w.tab, TRUE, NULL, -1, -1, -1, -1, prepare_data);
+    answer_prepare(4, "{\"defaultBehavior\":true}");
     spin(20);
     submit(&w, "   ");
     g_assert_null(dialog_of(&w));
-    g_assert_cmpstr(log_->str, ==, "prepare 1:15;");
+    g_assert_cmpstr(log_->str, ==, "");
+    fake_lsp_barrier();
+    g_assert_cmpuint(fake_lsp_count(RENAME), ==, 0);
     world_free(&w);
 }
 
 static void test_no_edits(void) {
     if (no_display()) return;
-    World w = world_new("main.c", C_TEXT, 0, 5);
+    World w = world_new("main.c", C_TEXT, 0, 5, CAPS_RENAME);
     code_rename_start(w.app, w.tab, on_message);
     spin(20);
     submit(&w, "number");
     g_string_truncate(log_, 0);
-    LspWorkspaceEdit* e = edit_of(NULL, 0, FALSE);
+    answer_rename(0, "\"newName\":\"number\"", edit_of(NULL, 0, FALSE));
     edit_dir_free();
-    rename_func(w.app, w.tab, e, rename_data);
-    lsp_workspace_edit_free(e);
+    FAKE_LSP_SPIN_UNTIL(log_->len > 0);
     g_assert_cmpstr(log_->str, ==, "message main.c: No rename edits returned by language server;");
     g_assert_null(app_notice_get(w.app, NULL, NULL));
     world_free(&w);
@@ -341,10 +320,15 @@ static void test_no_edits(void) {
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
+    fake_lsp_init("clangd", "c");
+    project = g_dir_make_tmp("rename-test-XXXXXX", NULL);
     log_ = g_string_new(NULL);
     g_test_add_func("/code_rename/refusals", test_refusals);
     g_test_add_func("/code_rename/rename", test_rename);
     g_test_add_func("/code_rename/prepare", test_prepare);
     g_test_add_func("/code_rename/no_edits", test_no_edits);
-    return g_test_run();
+    gint rc = g_test_run();
+    fake_lsp_cleanup();
+    g_rmdir(project);
+    return rc;
 }

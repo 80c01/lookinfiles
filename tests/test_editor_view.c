@@ -9,8 +9,8 @@
  * scroll watch (follow_cursor kept), editor_view_release() (the twin takes
  * the cursor back, marks and handlers gone, NULL and twice). The modes
  * (editor_modes, Rust) are real: their state and bars made, the status
- * refreshed on focus, the keys they take; code_intel_provides() says no
- * (folds from the built-in scan). Needs a display (GTK): skipped without
+ * refreshed on focus, the keys they take; no language server (fake_lsp.h
+ * turns them off: folds from the built-in scan). Needs a display (GTK): skipped without
  * one. */
 #include "editor/editor_view.h"
 #include "code/code_intel.h"
@@ -19,21 +19,12 @@
 #include "widgets/color_column.h"
 #include "widgets/diff_gutter.h"
 #include "display_test.h"
+#include "fake_lsp.h"
 #include <math.h>
 #ifdef HAVE_GSV
 #include <gtksourceview/gtksource.h>
 #endif
 
-
-/* No language server: the folds come from the built-in scan */
-gboolean __wrap_code_intel_provides(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider);
-gboolean __wrap_code_intel_provides(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider) {
-    (void)app;
-    (void)tab;
-    (void)when;
-    (void)provider;
-    return FALSE;
-}
 
 static GtkTextBuffer* buffer_new(const gchar* text) {
 #ifdef HAVE_GSV
@@ -636,6 +627,7 @@ static void test_watch_scroll(void) {
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
+    fake_lsp_init(NULL, NULL);
     g_test_add_func("/editor_view/build", test_build);
     g_test_add_func("/editor_view/split", test_split);
     g_test_add_func("/editor_view/handlers_released", test_handlers_released);
@@ -643,5 +635,7 @@ int main(int argc, char** argv) {
     g_test_add_func("/editor_view/cursor_clear", test_cursor_clear);
     g_test_add_func("/editor_view/revalidate", test_revalidate);
     g_test_add_func("/editor_view/watch_scroll", test_watch_scroll);
-    return g_test_run();
+    gint rc = g_test_run();
+    fake_lsp_cleanup();
+    return rc;
 }

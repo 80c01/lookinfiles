@@ -1,7 +1,7 @@
 /* Unit tests of code_workspace_symbols
  * (rust/lookin/src/code/code_workspace_symbols.rs), on a small project in a
- * temporary folder, with the language server faked
- * (code_intel_workspace_symbols wrapped) and the real editor_open_at (the
+ * temporary folder, with the real code_intel and a fake language server
+ * (fake_lsp.h) and the real editor_open_at (the
  * file opened in a tab, the cursor there): without a server the index lists the project's symbols
  * matching the query, Enter jumps to the selected one and closes; with a
  * server its symbols are listed (detail and container, the server named in
@@ -11,64 +11,35 @@
 #include "code/code_workspace_symbols.h"
 #include "editor/editor.h"
 #include "code/code_intel.h"
-#include "code/lsp_protocol.h"
 #include "widgets/dialog.h"
 #include "display_test.h"
+#include "fake_lsp.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
 
 static gint server_mode; /* 0 none, 1 symbols, 2 failure */
 
-gint64 __wrap_code_intel_workspace_symbols(AppData* app, EditorTab* tab, const gchar* query,
-                                           CodeIntelSymbolsFunc func, gpointer data);
-gint64 __wrap_code_intel_workspace_symbols(AppData* app, EditorTab* tab, const gchar* query,
-                                           CodeIntelSymbolsFunc func, gpointer data) {
-    (void)query;
-    if (server_mode == 0) return 0;
-    GPtrArray* syms = NULL;
-    if (server_mode == 1) {
-        syms = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_symbol_free);
-        static const struct { const gchar* name; const gchar* detail; const gchar* container; CodeSymbolKind kind; } S[] = {
-            {"run", "void ()", "Tool", CODE_SYM_METHOD},
-            {"Tool", NULL, NULL, CODE_SYM_CLASS},
-            {"helper", "int (int)", NULL, CODE_SYM_FUNCTION},
-            {"LIMIT", NULL, NULL, CODE_SYM_CONSTANT},
-        };
-        for (guint i = 0; i < G_N_ELEMENTS(S); i++) {
-            LspSymbol* s = g_new0(LspSymbol, 1);
-            s->name = g_strdup(S[i].name);
-            s->detail = g_strdup(S[i].detail);
-            s->container = g_strdup(S[i].container);
-            s->path = g_strdup("/srv/tool.py");
-            s->kind = S[i].kind;
-            s->line = (gint)i * 10;
-            s->column = 4;
-            g_ptr_array_add(syms, s);
-        }
+/* The fake server's symbols (JSON) */
+static gchar* server_symbols(void) {
+    static const struct { const gchar* name; const gchar* detail; const gchar* container; gint kind; } S[] = {
+        {"run", "void ()", "Tool", 6},     /* method */
+        {"Tool", NULL, NULL, 5},           /* class */
+        {"helper", "int (int)", NULL, 12}, /* function */
+        {"LIMIT", NULL, NULL, 14},         /* constant */
+    };
+    GString* out = g_string_new("[");
+    for (guint i = 0; i < G_N_ELEMENTS(S); i++) {
+        g_string_append_printf(out, "%s{\"name\":\"%s\",\"kind\":%d,", i > 0 ? "," : "", S[i].name, S[i].kind);
+        if (S[i].detail != NULL) g_string_append_printf(out, "\"detail\":\"%s\",", S[i].detail);
+        if (S[i].container != NULL) g_string_append_printf(out, "\"containerName\":\"%s\",", S[i].container);
+        g_string_append_printf(out,
+                               "\"location\":{\"uri\":\"file:///srv/tool.py\",\"range\":{\"start\":{\"line\":%u,"
+                               "\"character\":4},\"end\":{\"line\":%u,\"character\":4}}}}",
+                               i * 10, i * 10);
     }
-    func(app, tab, syms, data);
-    if (syms != NULL) g_ptr_array_unref(syms);
-    return 7;
-}
-
-/* No language server for the files opened */
-void __wrap_code_intel_attach(AppData* app, EditorTab* tab);
-void __wrap_code_intel_attach(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-}
-void __wrap_code_intel_detach(AppData* app, EditorTab* tab);
-void __wrap_code_intel_detach(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-}
-
-gchar* __wrap_code_intel_server_label(AppData* app, EditorTab* tab);
-gchar* __wrap_code_intel_server_label(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-    return g_strdup("pyright");
+    g_string_append(out, "]");
+    return g_string_free(out, FALSE);
 }
 
 /* The real code_nav_jump() opens the destination with editor_open_at():
@@ -137,8 +108,19 @@ static void make_project(void) {
     g_free(p);
 }
 
+/* A tab on file; the fake server serves C as server_mode says */
 static World world_new(const gchar* file) {
     World w;
+    fake_lsp_reset();
+    fake_lsp_serve(server_mode != 0 ? "c" : NULL);
+    fake_lsp_caps("{\"positionEncoding\":\"utf-8\",\"workspaceSymbolProvider\":true}");
+    if (server_mode == 1) {
+        gchar* syms = server_symbols();
+        fake_lsp_auto("workspace/symbol", syms);
+        g_free(syms);
+    } else if (server_mode == 2) {
+        fake_lsp_auto("workspace/symbol", NULL);
+    }
     w.app = g_new0(AppData, 1);
     w.app->base_dir = g_strdup(project);
     w.tab = g_new0(EditorTab, 1);
@@ -160,6 +142,7 @@ static World world_new(const gchar* file) {
 static void world_free(World* w) {
     app_dialog_dismiss_top(GTK_WINDOW(w->win));
     spin(20);
+    code_intel_shutdown(w->app);
     /* The tabs editor_open_at opened */
     w->app->editors = g_list_remove(w->app->editors, w->tab);
     editor_free_tabs(w->app, w->app->editors, TRUE);
@@ -181,7 +164,7 @@ static GtkWidget* dialog_of(World* w) {
 
 /* Until the search answered */
 static void wait_search(World* w) {
-    for (gint i = 0; i < 500 && label_with(dialog_of(w), "Searching") != NULL; i++) spin(10);
+    FAKE_LSP_SPIN_UNTIL(label_with(dialog_of(w), "Searching") == NULL);
     spin(30);
 }
 
@@ -293,6 +276,7 @@ static void test_server_failure(void) {
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
+    fake_lsp_init("pyright", NULL);
     make_project();
     g_test_add_func("/code_workspace_symbols/index", test_index);
     g_test_add_func("/code_workspace_symbols/server", test_server);
@@ -305,5 +289,6 @@ int main(int argc, char** argv) {
         g_free(p);
     }
     g_rmdir(project);
+    fake_lsp_cleanup();
     return rc;
 }

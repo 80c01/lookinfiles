@@ -6,7 +6,7 @@
 //! Written on the C API of GTK, as the C was; an item is a GObject type of
 //! its own (CodeCompItem), its data read through a raw pointer.
 
-use crate::capi::code_intel::{code_intel_cancel, code_intel_completion, code_intel_completion_triggers};
+use crate::code::code_intel::{code_intel_cancel, code_intel_completion, code_intel_completion_triggers};
 use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name};
 use crate::code::lsp_edit::lsp_edit_buffer_identifiers;

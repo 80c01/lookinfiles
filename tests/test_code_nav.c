@@ -1,7 +1,7 @@
 /* Unit tests of code_nav (rust/lookin/src/code/code_nav.rs), on a small
  * project in a temporary folder searched by the real built-in index, with
- * the language server faked (code_intel_definition and
- * code_intel_server_label wrapped) and the real editor_open_at() (the files
+ * the real code_intel and a fake language server (fake_lsp.h) and the
+ * real editor_open_at() (the files
  * opened as tabs made by hand by the editor's open hook, the tab focused
  * and its cursor recorded): which tabs are code; go to the
  * definition or declaration found by the index (the kind and the place
@@ -16,18 +16,15 @@
 #include "code/code_nav.h"
 #include "code/code_index.h"
 #include "code/code_intel.h"
-#include "code/lsp_protocol.h"
 #include "editor/editor.h"
 #include "display_test.h"
+#include "fake_lsp.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
 
 static gchar* project;
 static GString* log_;
-static gboolean server_on;
-static CodeIntelLocationsFunc server_func;
-static gpointer server_data;
 static gboolean open_fails; /* the open hook makes no tab: editor_open_at() gives NULL */
 static AppData* app;
 static EditorTab* tab;
@@ -45,24 +42,35 @@ static void log_rooted(const gchar* text) {
     }
 }
 
-gboolean __wrap_code_intel_definition(AppData* a, EditorTab* t, gint line, gint index, gboolean declaration,
-                                      CodeIntelLocationsFunc func, gpointer data);
-gboolean __wrap_code_intel_definition(AppData* a, EditorTab* t, gint line, gint index, gboolean declaration,
-                                      CodeIntelLocationsFunc func, gpointer data) {
-    (void)a;
-    (void)t;
-    if (!server_on) return FALSE;
-    g_string_append_printf(log_, "server %d:%d %d;", line, index, declaration);
-    server_func = func;
-    server_data = data;
-    return TRUE;
+/* The nth definition / declaration request: logged as "server line:char
+ * declaration;", its id returned */
+static gint64 server_asked(gboolean declaration, guint nth) {
+    gchar* params = NULL;
+    gint64 id = fake_lsp_wait(declaration ? "textDocument/declaration" : "textDocument/definition", nth, &params);
+    gint line, character;
+    fake_lsp_position(params, &line, &character);
+    g_free(params);
+    g_string_append_printf(log_, "server %d:%d %d;", line, character, declaration);
+    return id;
 }
 
-gchar* __wrap_code_intel_server_label(AppData* a, EditorTab* t);
-gchar* __wrap_code_intel_server_label(AppData* a, EditorTab* t) {
-    (void)a;
-    (void)t;
-    return g_strdup("clangd");
+/* A location of the project in JSON */
+static gchar* location(const gchar* rel, gint line, gint column) {
+    return g_strdup_printf("{\"uri\":\"file://%s/%s\",\"range\":{\"start\":{\"line\":%d,\"character\":%d},"
+                           "\"end\":{\"line\":%d,\"character\":%d}}}",
+                           project, rel, line, column, line, column);
+}
+
+/* The reply to request id: the locations (JSON, freed), read by the client */
+static void reply_locations(gint64 id, gchar* a, gchar* b, gchar* c) {
+    gchar* json = g_strdup_printf("[%s%s%s%s%s]", a, b != NULL ? "," : "", b != NULL ? b : "", c != NULL ? "," : "",
+                                  c != NULL ? c : "");
+    fake_lsp_reply(id, json);
+    fake_lsp_barrier();
+    g_free(json);
+    g_free(a);
+    g_free(b);
+    g_free(c);
 }
 
 /* A tab made by hand on path (its text read from the file, a view) */
@@ -167,8 +175,12 @@ static void spin_until_logged(const gchar* what) {
     }
 }
 
-/* The tab on rel, its text, the cursor at line:index */
-static void world_new(const gchar* rel, const gchar* text, gint line, gint index) {
+/* The tab on rel, its text, the cursor at line:index; no language
+ * server unless server */
+static void world_new(const gchar* rel, const gchar* text, gint line, gint index, gboolean server) {
+    fake_lsp_reset();
+    fake_lsp_serve(server ? "c" : NULL);
+    fake_lsp_caps("{\"positionEncoding\":\"utf-8\",\"definitionProvider\":true,\"declarationProvider\":true}");
     app = g_new0(AppData, 1);
     gchar* path = g_build_filename(project, rel, NULL);
     tab = tab_on(path, text);
@@ -177,7 +189,6 @@ static void world_new(const gchar* rel, const gchar* text, gint line, gint index
     gtk_text_buffer_get_iter_at_line_index(tab->buffer, &it, line, index);
     gtk_text_buffer_place_cursor(tab->buffer, &it);
     log_ = g_string_new(NULL);
-    server_on = FALSE;
     open_fails = FALSE;
 }
 
@@ -188,6 +199,7 @@ static void cursor_at(gint line, gint index) {
 }
 
 static void world_free(void) {
+    code_intel_shutdown(app);
     while (g_main_context_iteration(NULL, FALSE)) {
     }
     for (GList* l = app->editors; l != NULL; l = l->next) {
@@ -205,7 +217,7 @@ static void world_free(void) {
 
 static void test_is_code(void) {
     if (no_display()) return;
-    world_new("src/main.c", MAIN_C, 0, 0);
+    world_new("src/main.c", MAIN_C, 0, 0, FALSE);
     g_assert_true(code_nav_is_code(tab));
     g_assert_cmpstr(code_nav_backend_label(tab), ==, g_find_program_in_path("ctags") ? "ctags" : "built-in index");
     tab->mode = EDITOR_MODE_ORGMODE;
@@ -234,7 +246,7 @@ static void test_is_code(void) {
 
 static void test_index(void) {
     if (no_display()) return;
-    world_new("src/main.c", MAIN_C, 2, 18); /* "list_count" */
+    world_new("src/main.c", MAIN_C, 2, 18, FALSE); /* "list_count" */
     g_assert_true(code_nav_goto_definition(app, tab, FALSE, on_message));
     spin_until_logged("message");
     /* the declaration counted as well */
@@ -296,57 +308,38 @@ static void test_index(void) {
     world_free();
 }
 
-static LspLocation* location(const gchar* rel, gint line, gint column) {
-    LspLocation* loc = g_new0(LspLocation, 1);
-    loc->path = g_build_filename(project, rel, NULL);
-    loc->line = line;
-    loc->column = column;
-    return loc;
-}
-
 static void test_server(void) {
     if (no_display()) return;
-    world_new("src/main.c", MAIN_C, 2, 20); /* in "list_count" */
-    server_on = TRUE;
+    world_new("src/main.c", MAIN_C, 2, 20, TRUE); /* in "list_count" */
     g_assert_true(code_nav_goto_definition(app, tab, TRUE, on_message));
+    gint64 id = server_asked(TRUE, 0);
     g_assert_cmpstr(logged(), ==, "server 2:16 1;");
     /* The word itself is left out; the others counted */
-    GPtrArray* locs = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_location_free);
-    g_ptr_array_add(locs, location("src/../src/main.c", 2, 26));
-    g_ptr_array_add(locs, location("src/list.h", 1, 4));
-    g_ptr_array_add(locs, location("src/list.c", 3, 4));
     g_string_truncate(log_, 0);
-    server_func(app, tab, locs, server_data);
+    reply_locations(id, location("src/../src/main.c", 2, 26), location("src/list.h", 1, 4),
+                    location("src/list.c", 3, 4));
     g_assert_cmpstr(logged(), ==, "open <p>/src/list.h:1:4;message Declaration of list_count: src/list.h:2, 1 of 2 (clangd);");
-    g_ptr_array_unref(locs);
     /* Only the word itself: the index looks */
     g_string_truncate(log_, 0);
     g_assert_true(code_nav_goto_definition(app, tab, FALSE, on_message));
-    locs = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_location_free);
-    g_ptr_array_add(locs, location("src/main.c", 2, 16));
-    server_func(app, tab, locs, server_data);
-    g_ptr_array_unref(locs);
+    reply_locations(server_asked(FALSE, 0), location("src/main.c", 2, 16), NULL, NULL);
     spin_until_logged("message");
     g_assert_cmpstr(logged(), ==, "server 2:16 0;open <p>/src/list.c:3:4;message Definition of list_count (function): "
                                    "src/list.c:4, 1 of 2;");
     /* A stale answer is dropped */
     g_string_truncate(log_, 0);
     g_assert_true(code_nav_goto_definition(app, tab, FALSE, on_message));
-    CodeIntelLocationsFunc stale = server_func;
-    gpointer stale_data = server_data;
+    gint64 stale = server_asked(FALSE, 1);
     g_assert_true(code_nav_goto_definition(app, tab, FALSE, on_message));
-    locs = g_ptr_array_new_with_free_func((GDestroyNotify)lsp_location_free);
-    g_ptr_array_add(locs, location("src/list.c", 3, 4));
-    stale(app, tab, locs, stale_data);
+    id = server_asked(FALSE, 2);
+    reply_locations(stale, location("src/list.c", 3, 4), NULL, NULL);
     g_assert_cmpstr(logged(), ==, "server 2:16 0;server 2:16 0;");
     /* Outside the project; cannot be opened */
     open_fails = TRUE;
-    LspLocation* far = g_new0(LspLocation, 1);
-    far->path = g_strdup("/nonexistent/stdio.h");
-    far->line = 9;
-    g_ptr_array_insert(locs, 0, far);
-    server_func(app, tab, locs, server_data);
-    g_ptr_array_unref(locs);
+    reply_locations(id,
+                    g_strdup("{\"uri\":\"file:///nonexistent/stdio.h\",\"range\":{\"start\":{\"line\":9,"
+                             "\"character\":0},\"end\":{\"line\":9,\"character\":0}}}"),
+                    location("src/list.c", 3, 4), NULL);
     g_assert_cmpstr(logged(), ==, "server 2:16 0;server 2:16 0;message Definition of "
                                   "list_count is in /nonexistent/stdio.h:10, which cannot be opened in an editor tab;");
     world_free();
@@ -354,7 +347,7 @@ static void test_server(void) {
 
 static void test_find(void) {
     if (no_display()) return;
-    world_new("src/main.c", MAIN_C, 0, 0);
+    world_new("src/main.c", MAIN_C, 0, 0, FALSE);
     g_assert_true(code_nav_find(app, tab, "list_count", on_found, GINT_TO_POINTER(1)));
     spin_until_logged("found");
     g_assert_cmpstr(logged(), ==, "found 1 <p>/src/list.c:3 list_count decl 0 doc Counts the nodes. root <p>;");
@@ -380,7 +373,7 @@ static void test_find(void) {
 
 static void test_history(void) {
     if (no_display()) return;
-    world_new("src/main.c", MAIN_C, 1, 4);
+    world_new("src/main.c", MAIN_C, 1, 4, FALSE);
     g_assert_false(code_nav_back(app, tab, on_message));
     g_assert_false(code_nav_forward(app, tab, on_message));
     g_assert_cmpstr(logged(), ==, "message No previous location;message No next location;");
@@ -418,6 +411,7 @@ static void test_history(void) {
 
 int main(int argc, char** argv) {
     gtk_test_init(&argc, &argv, NULL);
+    fake_lsp_init("clangd", NULL);
     editor_set_open_hook(on_open);
     project = g_dir_make_tmp("code-nav-XXXXXX", NULL);
     write_file(".git/HEAD", "ref: refs/heads/main\n");
@@ -440,5 +434,6 @@ int main(int argc, char** argv) {
         g_free(p);
     }
     g_free(project);
+    fake_lsp_cleanup();
     return rc;
 }

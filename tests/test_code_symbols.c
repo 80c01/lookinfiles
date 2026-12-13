@@ -1,6 +1,6 @@
 /* Unit tests of code_symbols (rust/lookin/src/code/code_symbols.rs), with
- * the built-in scanner (code_intel_document_symbols wrapped: no language
- * server) and the real editor_open_at (the cursor put in the tab): the picker of a
+ * the built-in scanner (the real code_intel, no language server: fake_lsp.h
+ * turns them all off) and the real editor_open_at (the cursor put in the tab): the picker of a
  * C file lists its symbols with kind and line, the one at or before the
  * cursor selected, the note counting them; the filter keeps the names
  * holding the text (any case), the kind drop-down counts and filters;
@@ -12,19 +12,11 @@
 #include "code/code_nav.h"
 #include "widgets/dialog.h"
 #include "display_test.h"
+#include "fake_lsp.h"
 
 #include <string.h>
 
 static GString* messages;
-
-gboolean __wrap_code_intel_document_symbols(AppData* app, EditorTab* tab, CodeIntelSymbolsFunc func, gpointer data);
-gboolean __wrap_code_intel_document_symbols(AppData* app, EditorTab* tab, CodeIntelSymbolsFunc func, gpointer data) {
-    (void)app;
-    (void)tab;
-    (void)func;
-    (void)data;
-    return FALSE;
-}
 
 /* The real code_nav_jump() opens the destination with editor_open_at():
  * recorded with the name of the (only) tab, which stays the current one */
@@ -95,6 +87,7 @@ static World world_new(const gchar* path, const gchar* text, gint cursor_line) {
 }
 
 static void world_free(World* w) {
+    code_intel_shutdown(w->app);
     app_dialog_dismiss_top(GTK_WINDOW(w->win));
     spin(20);
     gtk_window_destroy(GTK_WINDOW(w->win));
@@ -299,9 +292,12 @@ static void test_not_code(void) {
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
+    fake_lsp_init(NULL, NULL);
     messages = g_string_new(NULL);
     g_test_add_func("/code_symbols/c_file", test_c_file);
     g_test_add_func("/code_symbols/markdown", test_markdown);
     g_test_add_func("/code_symbols/not_code", test_not_code);
-    return g_test_run();
+    gint rc = g_test_run();
+    fake_lsp_cleanup();
+    return rc;
 }

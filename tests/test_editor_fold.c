@@ -6,15 +6,16 @@
  * into one opening it, a hidden cursor moved to its fold's line), edits
  * in a fold opening it and line breaks moving the ranges, a click in the
  * gutter's fold column, the language server (ranges taken, a failed
- * answer, a refused request, a late answer, the request cancelled by the
- * next reading), the Notepad keys (Ctrl+Shift+[ ], Ctrl+K chords) and the
+ * answer, one without folding ranges, a late answer, the request cancelled
+ * by the next reading), the Notepad keys (Ctrl+Shift+[ ], Ctrl+K chords) and the
  * Emacs ones (C-c @ sequences, C-g, LaTeX keeping C-c, a .bib file not,
  * editor_fold_emacs_prefix()), keys claimed, Ctrl+Q never, Org-mode and
  * NULL tabs left alone, two views sharing the folds; the ranges moved by
  * edits at their edges, a closed fold drawn, the reading's tab and delay,
  * a server answer as the built-in scan starts or just before the wait
- * ends. code_intel_provides, _request and _cancel (still C) are wrapped,
- * and g_task_run_in_thread (to see the scan start); the messages are the
+ * ends. The language server is a fake one (fake_lsp.h) asked by the real
+ * code_intel; g_task_run_in_thread is wrapped (to see the scan start); the
+ * messages are the
  * texts the real editor_mode_message() puts in the mode's message label
  * (gtk_label_set_text wrapped to log them). Needs a display (GTK):
  * skipped without one. */
@@ -22,18 +23,15 @@
 #include "code/code_intel.h"
 #include "editor/editor_modes.h"
 #include "editor/editor_modes_private.h"
-#include "formats/json_view.h"
 #include "widgets/diff_gutter.h"
 #include "display_test.h"
+#include "fake_lsp.h"
 #include <string.h>
 
 static GString* events;
-static gboolean provides;
-static gboolean accept;
-static EditorTab* provides_tab; /* the tab of the last reading */
-static gint64 pending_at;       /* when the pending request was made */
+static gchar* project;
+static gint64 pending_at;       /* when the server got the last request */
 static gboolean scan_started;   /* g_task_run_in_thread() called */
-static gint readings;           /* code_intel_provides() calls: readings started */
 static gint scans_started;      /* threads started (the built-in scans) */
 static gint scans_done;         /* their results handed over */
 
@@ -54,53 +52,11 @@ void __wrap_g_task_run_in_thread(GTask* task, GTaskThreadFunc func) {
     __real_g_task_run_in_thread(task, func);
 }
 
-typedef struct {
-    AppData* app;
-    EditorTab* tab;
-    CodeIntelResultFunc func;
-    gpointer data;
-    GDestroyNotify destroy;
-    gchar* params;
-} Pending;
-static Pending pending;
+#define FOLDING "textDocument/foldingRange"
 
-static void pending_drop(void) {
-    if (pending.destroy != NULL) pending.destroy(pending.data);
-    g_free(pending.params);
-    memset(&pending, 0, sizeof pending);
-}
-
-gboolean __wrap_code_intel_provides(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider);
-gboolean __wrap_code_intel_provides(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider) {
-    (void)app;
-    provides_tab = tab;
-    readings++;
-    g_string_append_printf(events, "[provides %d %s]", when, provider);
-    return provides;
-}
-
-gint64 __wrap_code_intel_request(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider,
-                                 const gchar* method, CodeIntelParamsFunc params, CodeIntelResultFunc func,
-                                 gpointer data, GDestroyNotify destroy);
-gint64 __wrap_code_intel_request(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider,
-                                 const gchar* method, CodeIntelParamsFunc params, CodeIntelResultFunc func,
-                                 gpointer data, GDestroyNotify destroy) {
-    g_string_append_printf(events, "[request %d %s %s]", when, provider, method);
-    if (!accept) {
-        if (destroy != NULL) destroy(data);
-        return 0;
-    }
-    pending_drop();
-    pending = (Pending){app, tab, func, data, destroy, params(app, tab, "/canon/main.c", TRUE, data)};
-    pending_at = g_get_monotonic_time();
-    return 7;
-}
-
-void __wrap_code_intel_cancel(AppData* app, EditorTab* tab, gint64 id);
-void __wrap_code_intel_cancel(AppData* app, EditorTab* tab, gint64 id) {
-    (void)app;
-    (void)tab;
-    g_string_append_printf(events, "[cancel %" G_GINT64_FORMAT "]", id);
+/* The readings started: the built-in scans and the requests of the server */
+static gint readings(void) {
+    return scans_started + (gint)fake_lsp_count(FOLDING);
 }
 
 /* The message label of the tabs' modes (Notepad's status, Emacs' echo,
@@ -113,13 +69,18 @@ void __wrap_gtk_label_set_text(GtkLabel* label, const gchar* text) {
     if (msg_label != NULL && GTK_WIDGET(label) == msg_label) g_string_append_printf(events, "[%s]", text);
 }
 
-/* The server answers the pending request (NULL text: a null result) */
+/* The server answers its last request (JSON), read by the client */
 static void answer(const gchar* json) {
-    g_assert_nonnull(pending.func);
-    JsonValue* jv = json != NULL ? json_value_parse(json, strlen(json), NULL) : NULL;
-    pending.func(pending.app, pending.tab, jv, TRUE, pending.data);
-    json_value_free(jv);
-    pending_drop();
+    guint n = fake_lsp_count(FOLDING);
+    g_assert_cmpuint(n, >, 0);
+    fake_lsp_reply(fake_lsp_find(FOLDING, n - 1, NULL), json);
+    fake_lsp_barrier();
+}
+
+/* The server's last request seen: when it came */
+static void wait_request(guint nth) {
+    fake_lsp_wait(FOLDING, nth, NULL);
+    pending_at = g_get_monotonic_time();
 }
 
 /* ------------------------------------------------------------------------- */
@@ -162,7 +123,7 @@ static void wait_until(gboolean (*cond)(gint from), gint from) {
 }
 
 static gboolean read_since(gint from) {
-    return readings > from && scans_done == scans_started;
+    return readings() > from && scans_done == scans_started;
 }
 
 static gboolean scanned_since(gint from) {
@@ -171,7 +132,9 @@ static gboolean scanned_since(gint from) {
 
 /* The next reading made: asked to the server, or scanned with its result */
 static void wait_reading(void) {
-    wait_until(read_since, readings);
+    gint from = readings();
+    wait_until(read_since, from);
+    g_assert_cmpint(readings(), >, from);
 }
 
 /* The next built-in scan run, its result taken */
@@ -188,7 +151,7 @@ static void view_init(World* w, EditorTab* t, EditorModeState* st, const gchar* 
     memset(t, 0, sizeof *t);
     memset(st, 0, sizeof *st);
     t->app = w->app;
-    t->path = g_strdup(path);
+    t->path = g_str_has_prefix(path, "/p/") ? g_build_filename(project, path + 3, NULL) : g_strdup(path);
     t->name = g_path_get_basename(path);
     t->buffer = w->buffer;
     t->mode = mode;
@@ -201,7 +164,12 @@ static void view_init(World* w, EditorTab* t, EditorModeState* st, const gchar* 
     w->app->editors = g_list_append(w->app->editors, t);
 }
 
-static World* world_new(const gchar* text, const gchar* path, EditorMode mode) {
+/* The tab on path ("/p/": the project), its folds attached and read; the
+ * fake server serves C, ready, when server (with caps), else none */
+static World* world_server(const gchar* text, const gchar* path, EditorMode mode, const gchar* caps) {
+    fake_lsp_reset();
+    fake_lsp_serve(caps != NULL ? "c" : NULL);
+    if (caps != NULL) fake_lsp_caps(caps);
     World* w = g_new0(World, 1);
     w->app = g_new0(AppData, 1);
     w->buffer = gtk_text_buffer_new(NULL);
@@ -214,13 +182,21 @@ static World* world_new(const gchar* text, const gchar* path, EditorMode mode) {
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), w->tab.view);
     gtk_widget_set_size_request(sw, 360, 400);
     w->win = display_test_window(sw);
+    if (caps != NULL) fake_lsp_ready(w->app, &w->tab);
     g_string_truncate(events, 0);
     editor_fold_attach(w->app, &w->tab);
-    wait_reading(); /* the first reading, the scan */
+    wait_reading(); /* the first reading, the scan or the server's */
     return w;
 }
 
+static World* world_new(const gchar* text, const gchar* path, EditorMode mode) {
+    return world_server(text, path, mode, NULL);
+}
+
+#define CAPS_FOLDING "{\"positionEncoding\":\"utf-8\",\"foldingRangeProvider\":true}"
+
 static void world_free(World* w) {
+    code_intel_shutdown(w->app);
     editor_fold_release(&w->tab);
     gtk_window_destroy(GTK_WINDOW(w->win));
     g_list_free(w->app->editors);
@@ -229,7 +205,6 @@ static void world_free(World* w) {
     g_object_unref(w->buffer);
     g_free(w->app);
     g_free(w);
-    pending_drop();
     wait_ms(20);
 }
 
@@ -300,7 +275,7 @@ static void test_commands(void) {
     if (no_display()) return;
     World* w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
     /* No server: the built-in scan after the first delay */
-    assert_events("[provides 1 foldingRangeProvider]");
+    assert_events("");
     assert_hidden(w, "");
     /* Toggle: closed then opened */
     g_assert_true(run_at(w, 0, EDITOR_FOLD_TOGGLE));
@@ -553,11 +528,15 @@ static void test_gutter(void) {
 
 static void test_server(void) {
     if (no_display()) return;
-    provides = TRUE;
-    accept = TRUE;
-    World* w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
-    assert_events("[provides 1 foldingRangeProvider][request 1 foldingRangeProvider textDocument/foldingRange]");
-    g_assert_nonnull(strstr(pending.params, "/canon/main.c"));
+    gint s0 = scans_started;
+    World* w = world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, CAPS_FOLDING);
+    gchar* params = NULL;
+    fake_lsp_find(FOLDING, 0, &params);
+    gchar* uri = g_strdup_printf("\"uri\":\"file://%s/main.c\"", project);
+    g_assert_nonnull(strstr(params, uri));
+    g_free(uri);
+    g_free(params);
+    g_assert_cmpint(scans_started, ==, s0);
     /* Nothing until it answers: its ranges taken */
     g_assert_false(run_at(w, 0, EDITOR_FOLD_CLOSE));
     answer("[{\"startLine\":2,\"endLine\":4}]");
@@ -567,13 +546,16 @@ static void test_server(void) {
     /* Not replaced by a late scan */
     wait_ms(2800);
     g_assert_false(run_at(w, 0, EDITOR_FOLD_CLOSE));
+    g_assert_cmpint(scans_started, ==, s0);
     /* An edit: the pending reading cancelled by the next one */
     gtk_text_buffer_insert_at_cursor(w->buffer, " ", -1);
     wait_reading();
-    assert_events("[provides 1 foldingRangeProvider][request 1 foldingRangeProvider textDocument/foldingRange]");
+    g_assert_cmpuint(fake_lsp_count(FOLDING), ==, 2);
     gtk_text_buffer_insert_at_cursor(w->buffer, " ", -1);
     wait_reading();
-    assert_events("[cancel 7][provides 1 foldingRangeProvider][request 1 foldingRangeProvider textDocument/foldingRange]");
+    g_assert_cmpuint(fake_lsp_count(FOLDING), ==, 3);
+    g_assert_cmpuint(fake_lsp_count("$/cancelRequest"), ==, 1);
+    assert_events("");
     /* A failed answer: the built-in scan at once */
     answer("{\"bad\":1}");
     wait_scans();
@@ -595,16 +577,13 @@ static void test_server(void) {
     wait_scan();
     g_assert_true(run_at(w, 0, EDITOR_FOLD_CLOSE));
     assert_hidden(w, "1-1");
-    pending_drop();
     world_free(w);
 
-    /* Refused: the scan at once */
-    accept = FALSE;
-    w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
-    assert_events("[provides 1 foldingRangeProvider][request 1 foldingRangeProvider textDocument/foldingRange]");
+    /* A server without folding ranges: the scan at once */
+    w = world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, "{\"hoverProvider\":true}");
+    g_assert_cmpuint(fake_lsp_count(FOLDING), ==, 0);
     g_assert_true(run_at(w, 0, EDITOR_FOLD_CLOSE));
     world_free(w);
-    provides = FALSE;
 }
 
 static gboolean key(World* w, guint keyval, GdkModifierType state) {
@@ -845,20 +824,20 @@ static void test_last_view(void) {
     GtkTextIter end;
     gtk_text_buffer_get_end_iter(w->buffer, &end);
     gtk_text_buffer_insert(w->buffer, &end, " ", -1);
-    gint r0 = readings;
+    gint r0 = readings();
     editor_fold_release(&t2);
     w->app->editors = g_list_remove(w->app->editors, &t2);
     wait_reading();
-    g_assert_cmpint(readings, >, r0);
+    g_assert_cmpint(readings(), >, r0);
     gtk_text_buffer_get_end_iter(w->buffer, &end);
     gtk_text_buffer_insert(w->buffer, &end, " ", -1);
-    r0 = readings;
+    r0 = readings();
     editor_fold_release(&w->tab);
     wait_ms(900);
-    g_assert_cmpint(readings, ==, r0);
+    g_assert_cmpint(readings(), ==, r0);
     editor_fold_attach(w->app, &w->tab);
     wait_reading();
-    g_assert_cmpint(readings, >, r0);
+    g_assert_cmpint(readings(), >, r0);
     g_object_unref(t2.view);
     g_free(t2.path);
     g_free(t2.name);
@@ -1023,8 +1002,8 @@ static void test_reading_more(void) {
     wait_ms(100); /* the pause is 600 ms */
     assert_events("");
     wait_reading();
-    assert_events("[provides 1 foldingRangeProvider]");
-    /* The reading is the buffer's tab's, not the first tab's */
+    assert_events("");
+    /* The reading is the buffer's tab's (a C file), not the first tab's */
     GtkTextBuffer* other = gtk_text_buffer_new(NULL);
     EditorTab decoy = {0};
     decoy.path = (gchar*)"/p/notes.md";
@@ -1032,7 +1011,6 @@ static void test_reading_more(void) {
     w->app->editors = g_list_prepend(w->app->editors, &decoy);
     gtk_text_buffer_insert_at_cursor(w->buffer, " ", -1);
     wait_reading();
-    g_assert_true(provides_tab == &w->tab);
     g_assert_true(run_at(w, 0, EDITOR_FOLD_CLOSE));
     w->app->editors = g_list_remove(w->app->editors, &decoy);
     g_object_unref(other);
@@ -1041,12 +1019,10 @@ static void test_reading_more(void) {
 
 static void test_server_late(void) {
     if (no_display()) return;
-    provides = TRUE;
-    accept = TRUE;
     /* The built-in scan started past the wait, the answer before its
      * result: the answer kept */
-    World* w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
-    g_assert_nonnull(pending.func);
+    World* w = world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, CAPS_FOLDING);
+    wait_request(0);
     scan_started = FALSE;
     loop_until(&scan_started, pending_at + 2500 * 1000 + WAIT_CAP_US);
     g_assert_true(scan_started);
@@ -1057,14 +1033,14 @@ static void test_server_late(void) {
     world_free(w);
     /* Answered before the wait ends, then an edit: no scan at the end of
      * the wait */
-    w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
-    g_assert_nonnull(pending.func);
+    w = world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, CAPS_FOLDING);
+    wait_request(0);
     scan_started = FALSE;
     loop_until(NULL, pending_at + 2200 * 1000);
+    answer("[{\"startLine\":7,\"endLine\":9}]");
     /* Under load the answer may come past the wait (2.5 s): then the scan
      * has run, and this case cannot be told */
-    gboolean in_time = !scan_started && g_get_monotonic_time() < pending_at + 2400 * 1000;
-    answer("[{\"startLine\":7,\"endLine\":9}]");
+    gboolean in_time = !scan_started;
     GtkTextIter end;
     gtk_text_buffer_get_end_iter(w->buffer, &end);
     gtk_text_buffer_insert(w->buffer, &end, " ", -1);
@@ -1074,20 +1050,20 @@ static void test_server_late(void) {
     world_free(w);
     /* Overlapping ranges: a hidden cursor goes to its fold's line, even
      * one another fold hides */
-    w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    w = world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, CAPS_FOLDING);
     answer("[{\"startLine\":0,\"endLine\":2},{\"startLine\":1,\"endLine\":5}]");
     put(w, 4, 0);
     g_assert_true(editor_fold_run(&w->tab, EDITOR_FOLD_CLOSE_EVERYTHING));
     assert_hidden(w, "1-5");
     g_assert_cmpint(cursor_line(w), ==, 1);
     world_free(w);
-    provides = FALSE;
-    accept = FALSE;
 }
 
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
+    fake_lsp_init("clangd", NULL);
+    project = g_dir_make_tmp("fold-test-XXXXXX", NULL);
     events = g_string_new(NULL);
     g_test_add_func("/editor_fold/commands", test_commands);
     g_test_add_func("/editor_fold/cursor", test_cursor);
@@ -1102,5 +1078,8 @@ int main(int argc, char** argv) {
     g_test_add_func("/editor_fold/folds_more", test_folds_more);
     g_test_add_func("/editor_fold/reading_more", test_reading_more);
     g_test_add_func("/editor_fold/server_late", test_server_late);
-    return g_test_run();
+    gint rc = g_test_run();
+    fake_lsp_cleanup();
+    g_rmdir(project);
+    return rc;
 }

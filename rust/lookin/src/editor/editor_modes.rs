@@ -5,7 +5,7 @@
 //! line, wrap), save as, the text written to the file, the file watch's
 //! hooks and the keys dispatched to the mode of the tab.
 
-use crate::capi::code_intel::{code_intel_attach, code_intel_detach};
+use crate::code::code_intel::{code_intel_attach, code_intel_detach};
 use crate::code::code_complete::{code_complete_attach, code_complete_handle_key};
 use crate::code::code_help::{code_help_attach, code_help_on_key};
 use crate::code::code_nav::{code_nav_goto_definition, code_nav_is_code};

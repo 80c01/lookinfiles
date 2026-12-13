@@ -8,7 +8,8 @@
  * notebooks (split, to a neighbour, to the preview, to the editor panel);
  * the tab label's clicks. The C functions the menus call (diff_tab.c) are
  * wrapped; the editor's (split, line numbers, modes, preview pause, close)
- * and the wrapping (editor_modes) are the real ones, their effects checked; a remote machine is a mount never reached. Needs a display (GTK): skipped without one. */
+ * and the wrapping (editor_modes) are the real ones, their effects checked; a remote machine is a mount never reached;
+ * no language server (fake_lsp.h turns them off). Needs a display (GTK): skipped without one. */
 #include "editor/editor.h"
 #include "core/app_events.h"
 #include "core/vfs.h"
@@ -18,6 +19,7 @@
 #include "widgets/diff_gutter.h"
 #include "widgets/minimap.h"
 #include "display_test.h"
+#include "fake_lsp.h"
 #include <glib/gstdio.h>
 #ifdef HAVE_GSV
 #include <gtksourceview/gtksource.h>
@@ -27,17 +29,6 @@
 static GString* events;
 static const gchar* selected;
 
-/* The language servers of the tabs: none */
-void __wrap_code_intel_attach(AppData* app, EditorTab* tab);
-void __wrap_code_intel_attach(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-}
-void __wrap_code_intel_detach(AppData* app, EditorTab* tab);
-void __wrap_code_intel_detach(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-}
 void __wrap_diff_tab_open_texts(AppData* a, const gchar* title, const gchar* ll, const gchar* lp, const gchar* lt,
                                 const gchar* rl, const gchar* rp, const gchar* rt, const gchar* hint);
 void __wrap_diff_tab_open_texts(AppData* a, const gchar* title, const gchar* ll, const gchar* lp, const gchar* lt,
@@ -739,6 +730,7 @@ static void test_label_clicks(void) {
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
+    fake_lsp_init(NULL, NULL);
     events = g_string_new(NULL);
     /* A remote machine never reached: its paths are remote (vfs_is_remote) */
     SshTarget dead = {.host = "tab-menu-dead-host"};
@@ -748,5 +740,7 @@ int main(int argc, char** argv) {
     g_test_add_func("/editor_tab_menu/tab_menu_moves", test_tab_menu_moves);
     g_test_add_func("/editor_tab_menu/page_menu", test_page_menu);
     g_test_add_func("/editor_tab_menu/label_clicks", test_label_clicks);
-    return g_test_run();
+    gint rc = g_test_run();
+    fake_lsp_cleanup();
+    return rc;
 }

@@ -4,7 +4,7 @@
 //! the folded lines hidden by an invisible tag; the fold column of the
 //! gutter; the commands of each mode.
 
-use crate::capi::code_intel::{code_intel_cancel, code_intel_provides, code_intel_request, CODE_INTEL_RUNNING};
+use crate::code::code_intel::{code_intel_cancel, code_intel_provides, code_intel_request, CODE_INTEL_RUNNING};
 use crate::editor::editor_modes::editor_mode_message;
 use crate::capi::json_value::JsonValue;
 use crate::code::code_symbol::code_lang_from_name;

@@ -57,6 +57,7 @@ pub mod code {
     pub mod code_goto;
     pub mod code_help;
     pub mod code_highlight;
+    pub mod code_intel;
     pub mod code_outline;
     pub mod code_problems;
     pub mod code_refs;

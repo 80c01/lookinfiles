@@ -1,6 +1,5 @@
 /* Unit tests of code_goto (rust/lookin/src/code/code_goto.rs), with the
- * language server faked (code_intel_provides, code_intel_request and the
- * column conversions wrapped), the real editor_open_at() (the files opened
+ * real code_intel and a fake language server (fake_lsp.h), the real editor_open_at() (the files opened
  * as tabs made by hand by the editor's open hook, the tab focused and its
  * cursor recorded) and the real References tab (the implementations
  * list): a file without code navigation, no word under the cursor, no
@@ -16,71 +15,13 @@
 #include "editor/editor.h"
 #include "formats/json_view.h"
 #include "display_test.h"
+#include "fake_lsp.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
 
 static GString* log_;
-static gboolean provides;
-static gchar* params_json;
-static CodeIntelResultFunc pending_func[8];
-static gpointer pending_data[8];
-static GDestroyNotify pending_destroy[8];
-static gint n_pending;
 static AppData* the_app;
-
-gboolean __wrap_code_intel_provides(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider);
-gboolean __wrap_code_intel_provides(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider) {
-    (void)app;
-    (void)tab;
-    (void)when;
-    g_string_append_printf(log_, "provides %s;", provider);
-    return provides;
-}
-
-gint64 __wrap_code_intel_request(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider,
-                                 const gchar* method, CodeIntelParamsFunc params, CodeIntelResultFunc func,
-                                 gpointer data, GDestroyNotify destroy);
-gint64 __wrap_code_intel_request(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider,
-                                 const gchar* method, CodeIntelParamsFunc params, CodeIntelResultFunc func,
-                                 gpointer data, GDestroyNotify destroy) {
-    (void)when;
-    (void)provider;
-    g_assert_cmpint(n_pending, <, 8);
-    g_string_append_printf(log_, "request %s;", method);
-    g_free(params_json);
-    params_json = params(app, tab, tab->path, TRUE, data);
-    pending_func[n_pending] = func;
-    pending_data[n_pending] = data;
-    pending_destroy[n_pending] = destroy;
-    n_pending++;
-    return n_pending;
-}
-
-gint __wrap_code_intel_server_column(AppData* app, const gchar* path, gint line, gint index, gboolean utf8);
-gint __wrap_code_intel_server_column(AppData* app, const gchar* path, gint line, gint index, gboolean utf8) {
-    (void)app;
-    (void)path;
-    (void)line;
-    (void)utf8;
-    return index;
-}
-
-gint __wrap_code_intel_byte_index(AppData* app, const gchar* path, gint line, gint column, gboolean utf8);
-gint __wrap_code_intel_byte_index(AppData* app, const gchar* path, gint line, gint column, gboolean utf8) {
-    (void)app;
-    (void)path;
-    (void)line;
-    (void)utf8;
-    return column;
-}
-
-gchar* __wrap_code_intel_server_label(AppData* app, EditorTab* tab);
-gchar* __wrap_code_intel_server_label(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-    return g_strdup("clangd");
-}
 
 static gchar* project;
 
@@ -164,17 +105,15 @@ static World world_new(const gchar* name, const gchar* text, gint line, gint off
     gtk_text_buffer_get_iter_at_line_offset(w.tab->buffer, &it, line, offset);
     gtk_text_buffer_place_cursor(w.tab->buffer, &it);
     g_string_truncate(log_, 0);
-    provides = TRUE;
-    n_pending = 0;
     w.app->editors = g_list_append(NULL, w.tab);
+    fake_lsp_reset();
+    fake_lsp_caps("{\"positionEncoding\":\"utf-8\",\"implementationProvider\":true,"
+                  "\"typeDefinitionProvider\":true}");
     return w;
 }
 
 static void world_free(World* w) {
-    for (gint i = 0; i < n_pending; i++) {
-        if (pending_destroy[i] != NULL) pending_destroy[i](pending_data[i]);
-    }
-    n_pending = 0;
+    code_intel_shutdown(w->app);
     while (g_main_context_iteration(NULL, FALSE)) {
     }
     for (GList* l = w->app->editors; l != NULL; l = l->next) {
@@ -190,22 +129,22 @@ static void world_free(World* w) {
     g_free(w->app);
 }
 
-/* The answer to request i: JSON (NULL: the server failed) */
-static void answer(World* w, gint i, const gchar* json) {
-    gchar* text = json != NULL ? g_strdup(json) : NULL;
-    if (text != NULL) {
-        gchar* fixed = NULL;
+/* The answer to the nth request of method: JSON (NULL: the server
+ * failed); then wait for what the answer did (wait) */
+static void answer(const gchar* method, guint nth, const gchar* json, gboolean wait) {
+    gchar* text = NULL;
+    if (json != NULL) {
         GRegex* re = g_regex_new("@P", 0, 0, NULL);
-        fixed = g_regex_replace_literal(re, text, -1, 0, project, 0, NULL);
+        text = g_regex_replace_literal(re, json, -1, 0, project, 0, NULL);
         g_regex_unref(re);
-        g_free(text);
-        text = fixed;
     }
-    JsonValue* v = text != NULL ? json_value_parse(text, strlen(text), NULL) : NULL;
-    pending_func[i](w->app, w->tab, v, TRUE, pending_data[i]);
-    if (v != NULL) json_value_free(v);
+    fake_lsp_reply(fake_lsp_wait(method, nth, NULL), text);
     g_free(text);
+    if (wait) FAKE_LSP_SPIN_UNTIL(log_->len > 0);
 }
+
+#define IMPL "textDocument/implementation"
+#define TYPE "textDocument/typeDefinition"
 
 #define LOC(path, line, col) \
     "{\"uri\":\"file://" path "\",\"range\":{\"start\":{\"line\":" #line ",\"character\":" #col "}," \
@@ -226,11 +165,11 @@ static void test_refusals(void) {
     world_free(&w);
 
     w = world_new("main.c", C_TEXT, 1, 12);
-    provides = FALSE;
+    fake_lsp_caps("{\"implementationProvider\":true}");
+    fake_lsp_ready(w.app, w.tab);
     g_assert_true(code_goto_implementation(w.app, w.tab, TRUE, on_message));
     g_assert_cmpstr(log_->str, ==,
-                    "provides typeDefinitionProvider;message main.c: No language server gives type definitions for "
-                    "this file;");
+                    "message main.c: No language server gives type definitions for this file;");
     g_assert_false(code_goto_implementation(NULL, w.tab, TRUE, on_message));
     world_free(&w);
 }
@@ -239,18 +178,20 @@ static void test_one(void) {
     if (no_display()) return;
     World w = world_new("main.c", C_TEXT, 1, 12);
     g_assert_true(code_goto_implementation(w.app, w.tab, FALSE, on_message));
-    g_assert_cmpstr(log_->str, ==, "provides implementationProvider;request textDocument/implementation;");
+    g_assert_cmpstr(log_->str, ==, "");
     /* The start of the word, in the server's columns */
+    gchar* params_json = NULL;
+    fake_lsp_wait(IMPL, 0, &params_json);
     g_assert_nonnull(strstr(params_json, "\"line\":1,\"character\":11"));
-    g_string_truncate(log_, 0);
-    answer(&w, 0, "[" LOC("@P/src/shape.c", 9, 4) "]");
+    g_free(params_json);
+    answer(IMPL, 0, "[" LOC("@P/src/shape.c", 9, 4) "]", TRUE);
     g_assert_cmpstr(log_->str, ==,
                     "jump <p>/src/shape.c:9:4;message shape.c: Implementation of shape_area: src/shape.c:10 (clangd);");
     /* The jump fails (no such file) */
     g_string_truncate(log_, 0);
     code_goto_implementation(w.app, w.tab, TRUE, on_message);
     g_string_truncate(log_, 0);
-    answer(&w, 1, LOC("/nonexistent/shape.h", 2, 0));
+    answer(TYPE, 0, LOC("/nonexistent/shape.h", 2, 0), TRUE);
     g_assert_cmpstr(log_->str, ==,
                     "message main.c: /nonexistent/shape.h:3 cannot be opened in an editor tab;");
     world_free(&w);
@@ -266,7 +207,7 @@ static void test_several(void) {
      * a row per file */
     w.app->notebook = gtk_notebook_new();
     g_object_ref_sink(w.app->notebook);
-    answer(&w, 0, "[" LOC("@P/main.c", 1, 21) "," LOC("@P/a.c", 3, 0) "," LOC("@P/b.c", 5, 2) "]");
+    answer(IMPL, 0, "[" LOC("@P/main.c", 1, 21) "," LOC("@P/a.c", 3, 0) "," LOC("@P/b.c", 5, 2) "]", TRUE);
     g_assert_cmpstr(log_->str, ==, "message main.c: 2 implementations of shape_area (References tab);");
     g_assert_nonnull(w.app->refs_page);
     GString* shown = g_string_new(NULL);
@@ -281,13 +222,13 @@ static void test_several(void) {
     g_string_truncate(log_, 0);
     code_goto_implementation(w.app, w.tab, FALSE, on_message);
     g_string_truncate(log_, 0);
-    answer(&w, 1, "[" LOC("@P/main.c", 1, 11) "]");
+    answer(IMPL, 1, "[" LOC("@P/main.c", 1, 11) "]", TRUE);
     g_assert_cmpstr(log_->str, ==, "message main.c: No implementation of shape_area found;");
     /* A type definition among several: the first */
     g_string_truncate(log_, 0);
     code_goto_implementation(w.app, w.tab, TRUE, on_message);
     g_string_truncate(log_, 0);
-    answer(&w, 2, "[" LOC("@P/a.c", 3, 0) "," LOC("@P/b.c", 5, 2) "]");
+    answer(TYPE, 0, "[" LOC("@P/a.c", 3, 0) "," LOC("@P/b.c", 5, 2) "]", TRUE);
     g_assert_cmpstr(log_->str, ==, "jump <p>/a.c:3:0;message a.c: Type of shape_area: a.c:4 (clangd);");
     world_free(&w);
 }
@@ -297,15 +238,14 @@ static void test_failure_and_stale(void) {
     World w = world_new("main.c", C_TEXT, 1, 12);
     code_goto_implementation(w.app, w.tab, FALSE, on_message);
     g_string_truncate(log_, 0);
-    answer(&w, 0, NULL);
+    answer(IMPL, 0, NULL, TRUE);
     g_assert_cmpstr(log_->str, ==, "message main.c: The language server did not answer;");
     /* Two requests: the first one's answer comes too late */
     code_goto_implementation(w.app, w.tab, FALSE, on_message);
     code_goto_implementation(w.app, w.tab, TRUE, on_message);
     g_string_truncate(log_, 0);
-    answer(&w, 1, "[" LOC("@P/a.c", 3, 0) "]");
-    g_assert_cmpstr(log_->str, ==, "");
-    answer(&w, 2, "[]");
+    answer(IMPL, 1, "[" LOC("@P/a.c", 3, 0) "]", FALSE);
+    answer(TYPE, 0, "[]", TRUE);
     g_assert_cmpstr(log_->str, ==, "message main.c: No type definition found for shape_area;");
     world_free(&w);
 }
@@ -313,6 +253,7 @@ static void test_failure_and_stale(void) {
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
+    fake_lsp_init("clangd", "c");
     log_ = g_string_new(NULL);
     project = g_dir_make_tmp("goto-test-XXXXXX", NULL);
     gchar* git = g_build_filename(project, ".git", NULL);
@@ -329,6 +270,7 @@ int main(int argc, char** argv) {
     g_test_add_func("/code_goto/several", test_several);
     g_test_add_func("/code_goto/failure_and_stale", test_failure_and_stale);
     gint rc = g_test_run();
+    fake_lsp_cleanup();
     g_unlink(shape_c);
     g_unlink(a_c);
     g_rmdir(src);

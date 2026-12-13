@@ -7,7 +7,7 @@
 //! Written on the C API of GTK, as the C was.
 
 use crate::code::code_edits::{code_edits_apply, code_edits_apply_buffer};
-use crate::capi::code_intel::{code_intel_code_actions, code_intel_execute_command, code_intel_format,
+use crate::code::code_intel::{code_intel_code_actions, code_intel_execute_command, code_intel_format,
                               code_intel_resolve_action, code_intel_supports, CODE_INTEL_CODE_ACTIONS, CODE_INTEL_FORMAT,
                               CODE_INTEL_FORMAT_RANGE};
 use crate::code::code_nav::CodeNavMessageFunc;

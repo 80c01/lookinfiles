@@ -34,18 +34,6 @@ static GString* events;
 
 static const gchar* tab_id(EditorTab* tab);
 
-/* The language servers of the views a split makes: none */
-void __wrap_code_intel_attach(AppData* app, EditorTab* tab);
-void __wrap_code_intel_attach(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-}
-void __wrap_code_intel_detach(AppData* app, EditorTab* tab);
-void __wrap_code_intel_detach(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-}
-
 /* The editor's open hook (the real editor_open_file() of a file without a
  * tab): the file opened */
 static gboolean on_open(AppData* app, const gchar* name, const gchar* full, gboolean dedicated) {

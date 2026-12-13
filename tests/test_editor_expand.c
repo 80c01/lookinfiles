@@ -1,12 +1,13 @@
 /* Unit tests of editor_expand (rust/lookin/src/editor/editor_expand.rs):
  * growing with the built-in ranges (word, brackets, line, whole text) and
  * shrinking back to the cursor, counts, an edit or another selection
- * starting afresh, Org-mode and NULL refused; a ready language server
- * (code_intel_provides / code_intel_request wrapped): the params asked,
+ * starting afresh, Org-mode and NULL refused; a ready language server (a
+ * fake one, fake_lsp.h, asked by the real code_intel): the params asked,
  * the answer's ranges then the whole text, growths and shrinks while it
  * answers, a stale, older or dropped answer ignored, positions clamped,
  * asked at a byte index, a failed answer falling back to the built-in
- * ranges, a refused request; the buffer let go with the view; the keys of
+ * ranges, a server without selection ranges; the buffer let go with the
+ * view; the keys of
  * Notepad and Emacs and their messages (the texts the real
  * editor_mode_message() puts in the mode's message label, gtk_label_set_text
  * wrapped to log them); Vim
@@ -17,79 +18,18 @@
 #include "code/code_intel.h"
 #include "editor/editor_modes.h"
 #include "editor/editor_modes_private.h"
-#include "formats/json_view.h"
 #include "vim/vim_engine.h"
 #include "vim/vim_keys.h"
 #include "display_test.h"
+#include "fake_lsp.h"
 #include <string.h>
 
-static gboolean provides;
-static gboolean accept;
 static GString* calls;
-static CodeIntelResultFunc pending_func;
-static gpointer pending_data;
-static GDestroyNotify pending_destroy;
-static AppData* pending_app;
-/* An older request still waiting when a newer one came */
-static CodeIntelResultFunc older_func;
-static gpointer older_data;
-static GDestroyNotify older_destroy;
-/* Subtracted from the byte indexes of the server's positions */
-static gint index_shift;
-static gint index_calls;
+static gchar* project;
+static guint answered; /* the requests of the server answered, as bits */
 
-gboolean __wrap_code_intel_provides(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider);
-gboolean __wrap_code_intel_provides(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider) {
-    (void)app;
-    (void)tab;
-    g_string_append_printf(calls, "[provides %d %s]", when, provider);
-    return provides;
-}
-
-gint64 __wrap_code_intel_request(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider,
-                                 const gchar* method, CodeIntelParamsFunc params, CodeIntelResultFunc func,
-                                 gpointer data, GDestroyNotify destroy);
-gint64 __wrap_code_intel_request(AppData* app, EditorTab* tab, CodeIntelWhen when, const gchar* provider,
-                                 const gchar* method, CodeIntelParamsFunc params, CodeIntelResultFunc func,
-                                 gpointer data, GDestroyNotify destroy) {
-    g_string_append_printf(calls, "[request %d %s %s", when, provider, method);
-    if (!accept) {
-        g_string_append(calls, " refused]");
-        destroy(data);
-        return 0;
-    }
-    gchar* p = params(app, tab, "/p/main.c", TRUE, data);
-    g_string_append_printf(calls, " %s]", p);
-    g_free(p);
-    g_assert_null(older_func);
-    older_func = pending_func;
-    older_data = pending_data;
-    older_destroy = pending_destroy;
-    pending_app = app;
-    pending_func = func;
-    pending_data = data;
-    pending_destroy = destroy;
-    return 3;
-}
-
-gint __wrap_code_intel_server_column(AppData* app, const gchar* path, gint line, gint index, gboolean utf8);
-gint __wrap_code_intel_server_column(AppData* app, const gchar* path, gint line, gint index, gboolean utf8) {
-    (void)app;
-    (void)path;
-    (void)utf8;
-    (void)line;
-    return index;
-}
-
-gint __wrap_code_intel_byte_index(AppData* app, const gchar* path, gint line, gint column, gboolean utf8);
-gint __wrap_code_intel_byte_index(AppData* app, const gchar* path, gint line, gint column, gboolean utf8) {
-    (void)app;
-    (void)path;
-    (void)line;
-    (void)utf8;
-    index_calls++;
-    return column - index_shift;
-}
+#define SELECTION "textDocument/selectionRange"
+#define CAPS_SELECTION "{\"positionEncoding\":\"utf-8\",\"selectionRangeProvider\":true}"
 
 /* The message label of the modes (Notepad's status, Emacs' echo, Vim's
  * command line): each text put there logged */
@@ -101,33 +41,46 @@ void __wrap_gtk_label_set_text(GtkLabel* label, const gchar* text) {
     if (msg_label != NULL && GTK_WIDGET(label) == msg_label) g_string_append_printf(calls, "[message %s]", text);
 }
 
-/* The pending answer delivered (json NULL: none), then freed */
+/* The newest request not answered yet, waited for (older: the one
+ * before it), answered with json (NULL: an error), read by the client */
+static void reply(gboolean older, const gchar* json) {
+    gint index = -1;
+    gint64 end = g_get_monotonic_time() + FAKE_LSP_WAIT_US;
+    while (index < 0) {
+        gint skip = older ? 1 : 0;
+        for (gint i = (gint)fake_lsp_count(SELECTION) - 1; i >= 0 && index < 0; i--) {
+            if ((answered & (1u << i)) == 0 && skip-- == 0) index = i;
+        }
+        if (index >= 0) break;
+        g_assert_cmpint(g_get_monotonic_time(), <, end);
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(2000);
+    }
+    answered |= 1u << index;
+    fake_lsp_reply(fake_lsp_find(SELECTION, (guint)index, NULL), json);
+    fake_lsp_barrier();
+}
+
 static void answer(EditorTab* tab, const gchar* json) {
-    g_assert_nonnull(pending_func);
-    JsonValue* v = json ? json_value_parse(json, strlen(json), NULL) : NULL;
-    CodeIntelResultFunc f = pending_func;
-    pending_func = NULL;
-    f(pending_app, tab, v, TRUE, pending_data);
-    pending_destroy(pending_data);
-    if (v) json_value_free(v);
+    (void)tab;
+    reply(FALSE, json);
 }
 
-/* The older pending answer delivered, then freed */
 static void answer_older(EditorTab* tab, const gchar* json) {
-    g_assert_nonnull(older_func);
-    JsonValue* v = json_value_parse(json, strlen(json), NULL);
-    CodeIntelResultFunc f = older_func;
-    older_func = NULL;
-    f(pending_app, tab, v, TRUE, older_data);
-    older_destroy(older_data);
-    json_value_free(v);
+    (void)tab;
+    reply(TRUE, json);
 }
 
-static void drop_pending(void) {
-    if (pending_func != NULL) pending_destroy(pending_data);
-    pending_func = NULL;
-    if (older_func != NULL) older_destroy(older_data);
-    older_func = NULL;
+/* The parameters of the nth request, which must be want (with "@P" the
+ * project) */
+static void check_request(guint nth, const gchar* want) {
+    gchar* params = NULL;
+    fake_lsp_wait(SELECTION, nth, &params);
+    gchar** parts = g_strsplit(want, "@P", -1);
+    gchar* full = g_strjoinv(project, parts);
+    g_assert_cmpstr(params, ==, full);
+    g_free(full);
+    g_strfreev(parts);
+    g_free(params);
 }
 
 static void check_calls(const gchar* want) {
@@ -150,7 +103,8 @@ static GtkWidget* view_window(World* w) {
 static void world_init(World* w, EditorMode mode, const gchar* path, const gchar* text) {
     memset(w, 0, sizeof *w);
     w->tab.app = &w->app;
-    w->tab.path = (gchar*)path;
+    w->tab.path = g_build_filename(project, path + 3, NULL); /* "/p/": the project */
+    w->app.editors = g_list_append(NULL, &w->tab);
     w->tab.buffer = gtk_text_buffer_new(NULL);
     gtk_text_buffer_set_text(w->tab.buffer, text, -1);
     w->tab.mode = mode;
@@ -161,12 +115,23 @@ static void world_init(World* w, EditorMode mode, const gchar* path, const gchar
     static const VimHost host = {0};
     if (mode == EDITOR_MODE_VIM) w->st.vim = vim_engine_new(w->tab.buffer, &host, &w->tab);
     w->win = view_window(w);
-    provides = FALSE;
-    accept = TRUE;
+    fake_lsp_reset();
+    answered = 0;
+}
+
+/* The fake server started for the tab, ready, with caps */
+static void server_start(World* w, const gchar* caps) {
+    code_intel_shutdown(&w->app);
+    fake_lsp_reset();
+    answered = 0;
+    fake_lsp_caps(caps);
+    fake_lsp_ready(&w->app, &w->tab);
 }
 
 static void world_clear(World* w) {
-    drop_pending();
+    code_intel_shutdown(&w->app);
+    g_list_free(w->app.editors);
+    g_free(w->tab.path);
     if (w->st.vim) vim_engine_free(w->st.vim);
     gtk_window_destroy(GTK_WINDOW(w->win));
     while (g_main_context_iteration(NULL, FALSE)) {
@@ -232,7 +197,7 @@ static void test_builtin(void) {
     while (editor_expand_run(&w.tab, TRUE, 1)) {
     }
     CHECK_SEL(&w, "0-23");
-    check_calls("[provides 2 selectionRangeProvider]");
+    check_calls("");
     /* Shrinking goes back, two at once, then to the cursor */
     g_assert_true(editor_expand_run(&w.tab, FALSE, 2));
     g_assert_true(editor_expand_run(&w.tab, FALSE, 1));
@@ -267,12 +232,12 @@ static void test_server(void) {
     if (no_display()) return;
     World w;
     world_init(&w, EDITOR_MODE_NOTEPAD, "/p/main.c", CODE);
-    provides = TRUE;
+    server_start(&w, CAPS_SELECTION);
     place(&w, 11, 11);
     /* Asked; the selection waits for the answer */
     g_assert_true(editor_expand_run(&w.tab, TRUE, 1));
-    check_calls("[provides 2 selectionRangeProvider][request 2 selectionRangeProvider textDocument/selectionRange "
-                "{\"textDocument\":{\"uri\":\"file:///p/main.c\"},\"positions\":[{\"line\":0,\"character\":11}]}]");
+    check_request(0, "{\"textDocument\":{\"uri\":\"file://@P/main.c\"},\"positions\":[{\"line\":0,\"character\":11}]}");
+    check_calls("");
     CHECK_SEL(&w, "@11");
     /* Two more growths, one shrink while it answers: grown twice */
     g_assert_true(editor_expand_run(&w.tab, TRUE, 2));
@@ -290,8 +255,7 @@ static void test_server(void) {
     place(&w, 12, 12);
     g_assert_true(editor_expand_run(&w.tab, TRUE, 1));
     g_assert_true(editor_expand_run(&w.tab, FALSE, 3));
-    check_calls("[provides 2 selectionRangeProvider][request 2 selectionRangeProvider textDocument/selectionRange "
-                "{\"textDocument\":{\"uri\":\"file:///p/main.c\"},\"positions\":[{\"line\":0,\"character\":12}]}]");
+    check_request(1, "{\"textDocument\":{\"uri\":\"file://@P/main.c\"},\"positions\":[{\"line\":0,\"character\":12}]}");
     answer(&w.tab, ANSWER);
     CHECK_SEL(&w, "@12");
     check_calls("");
@@ -330,15 +294,10 @@ static void test_server(void) {
     CHECK_SEL(&w, "21-22");
     g_assert_true(editor_expand_run(&w.tab, TRUE, 1));
     CHECK_SEL(&w, "20-25");
-    /* Byte indexes before the line's start: at its start; the line after
-     * the last one: the end */
+    /* The line after the last one: the end */
     place(&w, 21, 21);
     g_assert_true(editor_expand_run(&w.tab, TRUE, 1));
-    index_shift = 30;
-    index_calls = 0;
-    answer(&w.tab, "[{\"range\":{\"start\":{\"line\":1,\"character\":1},\"end\":{\"line\":3,\"character\":2}}}]");
-    index_shift = 0;
-    g_assert_cmpint(index_calls, ==, 1); /* none asked past the last line */
+    answer(&w.tab, "[{\"range\":{\"start\":{\"line\":1,\"character\":0},\"end\":{\"line\":3,\"character\":2}}}]");
     CHECK_SEL(&w, "20-25");
     /* Nothing larger in the answer: the message */
     place(&w, 0, 25);
@@ -356,13 +315,12 @@ static void test_server(void) {
     w.win = view_window(&w);
     answer(&w.tab, ANSWER);
     CHECK_SEL(&w, "@11");
-    check_calls("[provides 2 selectionRangeProvider][request 2 selectionRangeProvider textDocument/selectionRange "
-                "{\"textDocument\":{\"uri\":\"file:///p/main.c\"},\"positions\":[{\"line\":0,\"character\":11}]}]");
-    /* Refused: the built-in ranges at once */
-    accept = FALSE;
+    check_calls("");
+    /* A server without selection ranges: the built-in ranges at once */
+    server_start(&w, "{\"hoverProvider\":true}");
     g_assert_true(editor_expand_run(&w.tab, TRUE, 1));
     CHECK_SEL(&w, "10-12");
-    check_calls("[provides 2 selectionRangeProvider][request 2 selectionRangeProvider textDocument/selectionRange refused]");
+    g_assert_cmpuint(fake_lsp_count(SELECTION), ==, 0);
     g_assert_true(editor_expand_run(&w.tab, FALSE, 1));
     CHECK_SEL(&w, "@11");
     /* The view destroyed: the buffer no longer followed */
@@ -374,10 +332,10 @@ static void test_server(void) {
     world_clear(&w);
     /* Asked at a byte index (a wide character before) */
     world_init(&w, EDITOR_MODE_NOTEPAD, "/p/main.c", "s = \"\xc3\xa9\xc3\xa9\" + f(ab)\n");
-    provides = TRUE;
+    server_start(&w, CAPS_SELECTION);
     place(&w, 13, 13);
     g_assert_true(editor_expand_run(&w.tab, TRUE, 1));
-    g_assert_true(strstr(calls->str, "\"character\":15") != NULL);
+    check_request(0, "{\"textDocument\":{\"uri\":\"file://@P/main.c\"},\"positions\":[{\"line\":0,\"character\":15}]}");
     world_clear(&w);
 }
 
@@ -405,7 +363,7 @@ static void test_keys(void) {
     CHECK_SEL(&w, "10-12");
     g_assert_true(editor_expand_handle_key(&w.tab, GDK_KEY_Left, as));
     CHECK_SEL(&w, "@11");
-    check_calls("[provides 2 selectionRangeProvider]");
+    check_calls("");
     /* Emacs: C-= / C-- */
     w.tab.mode = EDITOR_MODE_EMACS;
     g_assert_false(editor_expand_claims_key(&w.tab, GDK_KEY_Right, as));
@@ -418,7 +376,7 @@ static void test_keys(void) {
     place(&w, 0, 24);
     g_string_truncate(calls, 0);
     g_assert_true(editor_expand_handle_key(&w.tab, GDK_KEY_equal, GDK_CONTROL_MASK));
-    check_calls("[provides 2 selectionRangeProvider][message No larger selection]");
+    check_calls("[message No larger selection]");
     /* Other modes: no key */
     w.tab.mode = EDITOR_MODE_VIM;
     g_assert_false(editor_expand_claims_key(&w.tab, GDK_KEY_equal, GDK_CONTROL_MASK));
@@ -484,10 +442,15 @@ static void test_vim(void) {
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     g_test_init(&argc, &argv, NULL);
+    fake_lsp_init("clangd", "c");
+    project = g_dir_make_tmp("expand-test-XXXXXX", NULL);
     calls = g_string_new(NULL);
     g_test_add_func("/editor_expand/builtin", test_builtin);
     g_test_add_func("/editor_expand/server", test_server);
     g_test_add_func("/editor_expand/keys", test_keys);
     g_test_add_func("/editor_expand/vim", test_vim);
-    return g_test_run();
+    gint rc = g_test_run();
+    fake_lsp_cleanup();
+    g_rmdir(project);
+    return rc;
 }

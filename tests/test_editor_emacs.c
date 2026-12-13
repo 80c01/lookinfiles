@@ -30,18 +30,6 @@ static GString* events;
 
 static const gchar* tab_id(EditorTab* tab);
 
-/* The language servers of the views a split makes: none */
-void __wrap_code_intel_attach(AppData* app, EditorTab* tab);
-void __wrap_code_intel_attach(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-}
-void __wrap_code_intel_detach(AppData* app, EditorTab* tab);
-void __wrap_code_intel_detach(AppData* app, EditorTab* tab) {
-    (void)app;
-    (void)tab;
-}
-
 /* A save by the real editor_save_current_force(): the files changed */
 static void on_files_changed(AppData* app) {
     g_string_append_printf(events, "[save %s]", tab_id(app->last_focused_editor));

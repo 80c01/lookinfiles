@@ -432,6 +432,9 @@ pub unsafe extern "C" fn lsp_client_new_mapped(
 }
 
 unsafe extern "C" fn force_exit(data: *mut c_void) -> Gboolean {
+    // This source ends here: on_exited must not remove it (the C did, a
+    // critical warning each time a server had to be killed)
+    g_object_set_data(data, c"lsp-exit-timeout".as_ptr(), null_mut());
     g_subprocess_force_exit(data);
     0 // G_SOURCE_REMOVE
 }
