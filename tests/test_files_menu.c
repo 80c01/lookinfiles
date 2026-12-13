@@ -4,8 +4,9 @@
  * ("." and below the rows), in a git repository; the key of "open in the
  * side panel" by the editor's mode; Compare with the file chosen; Undo when
  * a move can be undone; a file's kind as the preview read it; not in
- * another view. Its entries run (the C callees replaced, -Wl,--wrap: the
- * comparisons, the search, the launcher of the default application; built
+ * another view. Its entries run (the comparisons open real Diff tabs,
+ * diff_tab_spy.h; the C callees replaced, -Wl,--wrap: the search, the
+ * launcher of the default application; built
  * with WebKit, the browser tab's engine is the stand-in module of
  * test_web_engine, tests/fake-webkit/ok; the terminal real, its shell a
  * fake, terminal_spy.h; the files opened seen by the editor's open hook);
@@ -28,13 +29,13 @@
 #include "widgets/dialog.h"
 #include "display_test.h"
 #include "terminal_spy.h"
+#include "diff_tab_spy.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
 
 static GString* calls;
 static gchar* root;
-static const gchar* compare;
 static gint launch_error;
 static gint button = -1; /* the button pressed, -1: GTK's */
 
@@ -56,29 +57,9 @@ static gboolean on_open(AppData* a, const gchar* name, const gchar* full, gboole
     return TRUE;
 }
 
-void __wrap_diff_tab_open_files(AppData* a, const gchar* left, const gchar* right);
-void __wrap_diff_tab_open_files(AppData* a, const gchar* left, const gchar* right) {
-    (void)a;
-    note("compare", left);
-    note("with", right);
-}
-
-void __wrap_diff_tab_open_head(AppData* a, const gchar* path, const gchar* right_text);
-void __wrap_diff_tab_open_head(AppData* a, const gchar* path, const gchar* right_text) {
-    (void)a;
-    note(right_text == NULL ? "head" : "head with text", path);
-}
-
-void __wrap_diff_tab_select_for_compare(AppData* a, const gchar* path);
-void __wrap_diff_tab_select_for_compare(AppData* a, const gchar* path) {
-    (void)a;
-    note("select", path);
-}
-
-const gchar* __wrap_diff_tab_selected_for_compare(AppData* a);
-const gchar* __wrap_diff_tab_selected_for_compare(AppData* a) {
-    (void)a;
-    return compare;
+/* The file selected for compare (the real one, no notice) */
+static void select_compare(const gchar* path) {
+    diff_tab_select_for_compare(NULL, path);
 }
 
 void __wrap_gtk_file_launcher_launch(GtkFileLauncher* launcher, GtkWindow* parent, GCancellable* cancellable,
@@ -184,6 +165,10 @@ static void setup(void) {
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), gtk_label_new("p"), gtk_label_new("Preview"));
         app->viewer_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_box_append(GTK_BOX(app->viewer_box), app->notebook);
+        /* A hidden editor panel: Diff tabs open in the preview notebook */
+        app->editor_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_widget_set_visible(app->editor_box, FALSE);
+        gtk_box_append(GTK_BOX(app->viewer_box), app->editor_box);
         GtkWidget* scroll = gtk_scrolled_window_new();
         gtk_widget_set_size_request(scroll, 300, -1);
         gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), app->tree_view);
@@ -209,7 +194,7 @@ static void setup(void) {
     app->sidebar_view = SIDEBAR_VIEW_FILES;
     app->show_hidden = FALSE;
     app->default_editor_mode = EDITOR_MODE_NOTEPAD;
-    compare = NULL;
+    select_compare(NULL);
     launch_error = 0;
     show("");
     g_string_truncate(calls, 0);
@@ -387,18 +372,18 @@ static void test_menus(void) {
     gtk_popover_popdown(GTK_POPOVER(popover()));
     /* Compare with the file chosen, not itself */
     gchar* other = g_build_filename(root, "sub", "s.txt", NULL);
-    compare = other;
+    select_compare(other);
     menu = menu_at("a.txt");
     g_assert_nonnull(strstr(menu, "|Select for Compare|Compare with “s.txt”|-|"));
     g_free(menu);
     gtk_popover_popdown(GTK_POPOVER(popover()));
     gchar* self = g_build_filename(root, "a.txt", NULL);
-    compare = self;
+    select_compare(self);
     menu = menu_at("a.txt");
     g_assert_null(strstr(menu, "Compare with"));
     g_free(menu);
     gtk_popover_popdown(GTK_POPOVER(popover()));
-    compare = NULL;
+    select_compare(NULL);
     /* In a git repository */
     show("repo");
     assert_menu("r.txt", "|Open (Enter / e)|Open in Side Panel (C-o)|-|Rename… (F2)|Move to Trash… (Delete)|-|"
@@ -475,11 +460,17 @@ static void test_actions(void) {
     click("a.txt", "Bookmark…");
     g_assert_cmpstr(calls->str, ==, "[dialog Add Bookmark]");
     click("a.txt", "Select for Compare");
-    g_assert_cmpstr(calls->str, ==, "[select /a.txt]");
+    g_assert_cmpstr(calls->str, ==, "[notice Selected “a.txt” for compare]");
+    gchar* self = g_build_filename(root, "a.txt", NULL);
+    g_assert_cmpstr(diff_tab_selected_for_compare(app), ==, self);
     gchar* other = g_build_filename(root, "sub", "s.txt", NULL);
-    compare = other;
+    select_compare(other);
     click("a.txt", "Compare with “s.txt”");
-    g_assert_cmpstr(calls->str, ==, "[compare /sub/s.txt][with /a.txt]");
+    g_assert_true(diff_tab_spy_take(win, calls));
+    expected = g_strdup_printf("[diff s.txt ↔ a.txt|%s|%s|+1  -1  · 1 hunk|s|text]", other, self);
+    g_assert_cmpstr(calls->str, ==, expected);
+    g_free(expected);
+    g_free(self);
     click("sub", "Open Terminal Here");
     g_assert_cmpstr(calls->str, ==, "");
 #ifdef HAVE_VTE
@@ -521,7 +512,8 @@ static void test_actions(void) {
     /* In the repository */
     show("repo");
     click("r.txt", "Compare with HEAD");
-    g_assert_cmpstr(calls->str, ==, "[head /repo/r.txt]");
+    g_assert_true(diff_tab_spy_take(win, calls));
+    g_assert_cmpstr(calls->str, ==, "[diff r.txt (HEAD)|r.txt (HEAD)|r.txt (Working Tree)|+1  -0  · 1 hunk||r]");
     click("r.txt", "Copy Git Relative Path");
     g_assert_cmpstr(calls->str, ==, "[notice Copied “r.txt”]");
     show("repo/d");

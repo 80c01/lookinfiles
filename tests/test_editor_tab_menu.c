@@ -6,8 +6,8 @@
  * item's action; the menu of a movable page (moves, extra item, Close Tab,
  * separators, pages outside the editor); the moves done by the real editor
  * notebooks (split, to a neighbour, to the preview, to the editor panel);
- * the tab label's clicks. The C functions the menus call (diff_tab.c) are
- * wrapped; the editor's (split, line numbers, modes, preview pause, close)
+ * the tab label's clicks. The comparisons open real Diff tabs
+ * (diff_tab_spy.h); the editor's (split, line numbers, modes, preview pause, close)
  * and the wrapping (editor_modes) are the real ones, their effects checked; a remote machine is a mount never reached;
  * no language server (fake_lsp.h turns them off). Needs a display (GTK): skipped without one. */
 #include "editor/editor.h"
@@ -20,6 +20,7 @@
 #include "widgets/minimap.h"
 #include "display_test.h"
 #include "fake_lsp.h"
+#include "diff_tab_spy.h"
 #include <glib/gstdio.h>
 #ifdef HAVE_GSV
 #include <gtksourceview/gtksource.h>
@@ -27,36 +28,10 @@
 #include <string.h>
 
 static GString* events;
-static const gchar* selected;
 
-void __wrap_diff_tab_open_texts(AppData* a, const gchar* title, const gchar* ll, const gchar* lp, const gchar* lt,
-                                const gchar* rl, const gchar* rp, const gchar* rt, const gchar* hint);
-void __wrap_diff_tab_open_texts(AppData* a, const gchar* title, const gchar* ll, const gchar* lp, const gchar* lt,
-                                const gchar* rl, const gchar* rp, const gchar* rt, const gchar* hint) {
-    (void)a;
-    (void)lp;
-    (void)rp;
-    g_string_append_printf(events, "[texts %s|%s|%s|%s|%s|%s]", title, ll, lt, rl, rt, hint);
-}
-void __wrap_diff_tab_open_head(AppData* a, const gchar* path, const gchar* text);
-void __wrap_diff_tab_open_head(AppData* a, const gchar* path, const gchar* text) {
-    (void)a;
-    g_string_append_printf(events, "[head %s %s]", strrchr(path, '/') + 1, text != NULL ? text : "(null)");
-}
-void __wrap_diff_tab_select_for_compare(AppData* a, const gchar* path);
-void __wrap_diff_tab_select_for_compare(AppData* a, const gchar* path) {
-    (void)a;
-    g_string_append_printf(events, "[select %s]", strrchr(path, '/') + 1);
-}
-const gchar* __wrap_diff_tab_selected_for_compare(AppData* a);
-const gchar* __wrap_diff_tab_selected_for_compare(AppData* a) {
-    (void)a;
-    return selected;
-}
-void __wrap_diff_tab_open_files(AppData* a, const gchar* l, const gchar* r);
-void __wrap_diff_tab_open_files(AppData* a, const gchar* l, const gchar* r) {
-    (void)a;
-    g_string_append_printf(events, "[files %s %s]", l, strrchr(r, '/') + 1);
+/* The file selected for compare (the real one, no notice) */
+static void select_compare(const gchar* path) {
+    diff_tab_select_for_compare(NULL, path);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -135,7 +110,7 @@ static World* world_new(gboolean in_repo, EditorMode mode) {
     gtk_window_set_child(GTK_WINDOW(w->win), root);
     gtk_window_present(GTK_WINDOW(w->win));
     wait_ms(50);
-    selected = NULL;
+    select_compare(NULL);
     g_string_truncate(events, 0);
     return w;
 }
@@ -188,6 +163,11 @@ static void world_free(World* w) {
     g_free(w->outside);
     g_free(w);
     /* app and tab leak: handlers may still point at them */
+}
+
+/* The Diff tabs opened since the last call (described, closed) as events */
+static void take_diffs(World* w) {
+    diff_tab_spy_take(w->win, events);
 }
 
 static GtkWidget* popover_of(GtkWidget* target) {
@@ -313,7 +293,7 @@ static void test_tab_menu_items(void) {
     g_free(w->tab->name);
     w->tab->name = g_strdup("main.md"); /* renderable: its saves update the preview */
     gtk_text_buffer_set_modified(w->tab->buffer, TRUE);
-    selected = "/x/other.c";
+    select_compare("/x/other.c");
     w->tab->minimap = minimap_new_for_view(w->tab->view, "editor");
     minimap_view_set_enabled(w->tab->minimap, FALSE);
     SHOW(w);
@@ -329,7 +309,7 @@ static void test_tab_menu_items(void) {
     w->tab->nb = w->app->notebook;
     w->tab->mode = EDITOR_MODE_ORGMODE;
     w->tab->preview_paused = TRUE;
-    selected = w->tab->path; /* itself: no Compare with */
+    select_compare(w->tab->path); /* itself: no Compare with */
     SHOW(w);
     assert_menu(w->tab->tab_label,
                 "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;(Tab Mode);Notepad;"
@@ -437,14 +417,19 @@ static void test_tab_menu_actions(void) {
     } ITEMS[] = {
         {"Split Right", ""}, {"Split Down", ""}, {"Line Numbers", ""},
         {"Wrap Lines", ""},   {"Emacs", ""},    {"Vim", ""},       {"Notepad", ""},
-        {"Select for Compare", "[select main.c]"},
-        {"Compare with HEAD", "[head main.c (null)]"},
+        {"Select for Compare", ""},
+        {"Compare with HEAD", "[diff main.c (HEAD)|main.c (HEAD)|main.c (Working Tree)|+1  -0  · 1 hunk||disk text]"},
     };
     for (guint i = 0; i < G_N_ELEMENTS(ITEMS); i++) {
         gboolean numbers = diff_gutter_get_line_numbers(w->tab->view);
         SHOW(w);
         click(w->tab->tab_label, ITEMS[i].item);
+        take_diffs(w);
         events_are(ITEMS[i].events);
+        if (i == 7) { /* Select for Compare: the file selected, noticed */
+            g_assert_cmpstr(diff_tab_selected_for_compare(NULL), ==, w->tab->path);
+            g_assert_cmpstr(app_notice_get(w->app, NULL, NULL), ==, "Selected “main.c” for compare");
+        }
         if (i <= 1) {
             /* A split (the real editor_split_tab()): a second view of the
              * file in a notebook of its own, right of or below ed_nb; closed */
@@ -511,25 +496,34 @@ static void test_tab_menu_actions(void) {
     gtk_text_buffer_set_modified(w->tab->buffer, TRUE);
     SHOW(w);
     click(w->tab->tab_label, "Compare with Saved");
-    events_are("[texts main.c (Saved ↔ Buffer)|main.c (Saved)|disk text\n|main.c (Buffer)|buffer text\n|main.c]");
+    take_diffs(w);
+    events_are("[diff main.c (Saved ↔ Buffer)|main.c (Saved)|main.c (Buffer)|+1  -1  · 1 hunk|disk text|buffer text]");
     g_free(w->tab->name);
     w->tab->name = NULL;
     SHOW(w);
     click(w->tab->tab_label, "Compare with Saved");
-    g_assert_true(g_str_has_prefix(events->str, "[texts /"));
-    g_assert_nonnull(strstr(events->str, "/repo/main.c (Saved)|disk text"));
+    take_diffs(w);
+    g_assert_true(g_str_has_prefix(events->str, "[diff /"));
+    g_assert_nonnull(strstr(events->str, "/repo/main.c (Saved)|/"));
+    g_assert_true(g_str_has_suffix(events->str, "|disk text|buffer text]"));
     g_string_truncate(events, 0);
     SHOW(w);
     click(w->tab->tab_label, "Compare with HEAD");
-    events_are("[head main.c buffer text\n]");
-    selected = "/x/other.c";
+    take_diffs(w);
+    events_are("[diff main.c (HEAD)|main.c (HEAD)|main.c (Buffer)|+1  -0  · 1 hunk||buffer text]");
+    select_compare(w->outside);
     SHOW(w);
-    click(w->tab->tab_label, "Compare with “other.c”");
-    events_are("[files /x/other.c main.c]");
+    click(w->tab->tab_label, "Compare with “notes.txt”");
+    take_diffs(w);
+    gchar* both = g_strdup_printf("[diff notes.txt ↔ main.c|%s|%s|+1  -1  · 1 hunk|notes|disk text]", w->outside,
+                                  w->in_repo);
+    events_are(both);
+    g_free(both);
     /* Saved file gone: nothing */
     g_unlink(w->in_repo);
     SHOW(w);
     click(w->tab->tab_label, "Compare with Saved");
+    take_diffs(w);
     events_are("");
     /* Reload from Disk: the buffer reads the file again */
     g_file_set_contents(w->in_repo, "new disk\n", -1, NULL);

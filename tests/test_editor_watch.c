@@ -6,12 +6,13 @@
  * conflicts with the banner in Notepad and messages in Vim and Emacs,
  * reported once unless forced, the active view of a split preferred, the
  * file monitor's debounced check), the banner's buttons, the save and
- * reload dialogs answered, editor_watch_free(). diff_tab_open_texts() is
- * wrapped (C). Needs a display: skipped without one. */
+ * reload dialogs answered, editor_watch_free(). The comparison is a real
+ * Diff tab (diff_tab_spy.h). Needs a display: skipped without one. */
 #include "editor/editor_watch.h"
 #include "core/app_events.h"
 #include "widgets/dialog.h"
 #include "display_test.h"
+#include "diff_tab_spy.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
@@ -20,19 +21,6 @@ static gchar* tmp;
 static GString* calls;
 static gint auto_answer = -1; /* -1: no hooks */
 static gint answer;           /* button of the next dialog; -1 Escape */
-
-void __wrap_diff_tab_open_texts(AppData* app, const gchar* title, const gchar* left_label, const gchar* left_path,
-                                const gchar* left_text, const gchar* right_label, const gchar* right_path,
-                                const gchar* right_text, const gchar* lang_hint);
-void __wrap_diff_tab_open_texts(AppData* app, const gchar* title, const gchar* left_label, const gchar* left_path,
-                                const gchar* left_text, const gchar* right_label, const gchar* right_path,
-                                const gchar* right_text, const gchar* lang_hint) {
-    (void)app;
-    (void)left_path;
-    (void)right_path;
-    g_string_append_printf(calls, "[diff %s|%s|%s|%s|%s|%s]", title, left_label, left_text, right_label, right_text,
-                           lang_hint);
-}
 
 static gboolean hook_auto(EditorTab* tab) {
     (void)tab;
@@ -106,6 +94,7 @@ static void world_free(World* w) {
     editor_watch_free(w->app);
     g_assert_null(w->app->editor_watch);
     gtk_window_destroy(GTK_WINDOW(w->win));
+    g_clear_pointer(&w->app->diff_pages, g_ptr_array_unref);
     for (GList* l = w->app->editors; l != NULL; l = l->next) {
         EditorTab* t = l->data;
         g_object_unref(t->buffer);
@@ -423,6 +412,12 @@ static void test_check(void) {
 static void test_banner_buttons(void) {
     if (no_display()) return;
     World w = world();
+    /* Where Diff tabs open: the preview notebook (the editor panel hidden) */
+    w.app->notebook = gtk_notebook_new();
+    gtk_box_append(GTK_BOX(w.box), w.app->notebook);
+    w.app->editor_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_visible(w.app->editor_box, FALSE);
+    gtk_box_append(GTK_BOX(w.box), w.app->editor_box);
     put("b.txt", "disk\n", -1);
     EditorTab* t = tab_new(&w, "b.txt", NULL, "mine");
     editor_watch_record(t);
@@ -433,7 +428,9 @@ static void test_banner_buttons(void) {
     g_assert_nonnull(banner_text(t, shown));
     g_signal_emit_by_name(button(t, 0), "clicked"); /* Compare */
     /* Not UTF-8: converted (too short to tell Latin-1: a replacement character) */
-    check_calls("[diff b.txt (Disk ↔ Buffer)|b.txt (On Disk)|disk \357\277\275\n|b.txt (Current Buffer)|mine|b.txt]");
+    g_assert_true(diff_tab_spy_take(w.win, calls));
+    check_calls("[diff b.txt (Disk ↔ Buffer)|b.txt (On Disk)|b.txt (Current Buffer)|+1  -1  · 1 hunk|"
+                "disk \357\277\275|mine]");
     g_signal_emit_by_name(button(t, 2), "clicked"); /* Keep Mine */
     g_assert_null(banner_text(t, shown));
     editor_watch_check_tab(w.app, t, FALSE);

@@ -408,23 +408,6 @@ pub mod markdown {
     }
 }
 
-/// src/preview/diff_tab.h (C)
-pub mod diff_tab {
-    use crate::core::app_types::AppData;
-    use std::ffi::c_char;
-
-    extern "C" {
-        pub fn diff_tab_open_files(app: *mut AppData, left_path: *const c_char, right_path: *const c_char);
-        pub fn diff_tab_open_head(app: *mut AppData, path: *const c_char, right_text: *const c_char);
-        pub fn diff_tab_select_for_compare(app: *mut AppData, path: *const c_char);
-        pub fn diff_tab_selected_for_compare(app: *mut AppData) -> *const c_char;
-        #[allow(clippy::too_many_arguments)]
-        pub fn diff_tab_open_texts(app: *mut AppData, title: *const c_char, left_label: *const c_char,
-                                   left_path: *const c_char, left_text: *const c_char, right_label: *const c_char,
-                                   right_path: *const c_char, right_text: *const c_char, lang_hint: *const c_char);
-    }
-}
-
 /// src/preview/web_engine_win.c (C): the web engine of Windows builds
 #[cfg(have_webview2)]
 pub mod web_engine {

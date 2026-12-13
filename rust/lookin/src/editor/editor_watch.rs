@@ -5,7 +5,7 @@
 //! banner in Notepad mode and messages in Vim and Emacs, a confirmation
 //! before saving over a file changed on disk.
 
-use crate::capi::diff_tab::diff_tab_open_texts;
+use crate::preview::diff_tab::diff_tab_open_texts;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::file_content_is_text;

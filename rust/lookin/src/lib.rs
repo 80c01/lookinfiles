@@ -330,6 +330,7 @@ pub mod org {
 }
 
 pub mod preview {
+    pub mod diff_tab;
     pub mod diff_tab_render;
     pub mod dir_preview;
     pub mod dir_summary;
