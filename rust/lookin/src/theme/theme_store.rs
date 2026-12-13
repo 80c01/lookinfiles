@@ -190,12 +190,12 @@ const BUILTIN_THEMES: [&str; 3] = [
 /// Theme (theme_store.h)
 #[repr(C)]
 pub struct Theme {
-    name: *mut c_char,
+    pub(crate) name: *mut c_char,
     inherits: *mut c_char, // NULL: starts from the defaults
     dark: Gboolean,
     has_dark: Gboolean,
     icon_set: *mut c_char, // "default" or a set name; NULL: inherited
-    path: *mut c_char,     // NULL for a built-in theme
+    pub(crate) path: *mut c_char, // NULL for a built-in theme
     colors: *mut GHashTable, // role name -> "#rrggbb"
     font_family: [*mut c_char; FONT_COUNT],
     font_size: [c_int; FONT_COUNT],
@@ -204,8 +204,8 @@ pub struct Theme {
 /// FontChoice (theme_store.h)
 #[repr(C)]
 pub struct FontChoice {
-    family: [*mut c_char; FONT_COUNT],
-    size: [c_int; FONT_COUNT],
+    pub(crate) family: [*mut c_char; FONT_COUNT],
+    pub(crate) size: [c_int; FONT_COUNT],
 }
 
 /// The public part of a GError

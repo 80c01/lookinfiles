@@ -11,9 +11,9 @@ const COUNT: usize = ROLES.len();
 #[repr(C)]
 pub struct ImageTheme {
     /// "#rrggbb" by role
-    colors: [[u8; 8]; COUNT],
+    pub(crate) colors: [[u8; 8]; COUNT],
     /// Dark interface
-    dark: Gboolean,
+    pub(crate) dark: Gboolean,
 }
 
 /// The index of a palette role by its name (bg_view: PAL_BG_VIEW)

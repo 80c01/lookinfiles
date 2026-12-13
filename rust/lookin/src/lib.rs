@@ -49,6 +49,7 @@ pub mod chrome {
     pub mod welcome_tab;
     pub mod new_tab_menu;
     pub mod help;
+    pub mod themes;
     pub mod user_guide;
     pub mod user_guide_search;
 }
