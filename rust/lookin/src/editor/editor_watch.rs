@@ -115,10 +115,17 @@ unsafe fn cancel_monitor(bw: B) {
     (*bw).monitored_path = null_mut();
 }
 
+thread_local! {
+    // Every live buffer watch, so that editor_watch_free also detaches the
+    // buffers no tab list holds any more (closed tabs, a buffer kept alive)
+    static LIVE_WATCHES: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 unsafe extern "C" fn buffer_watch_free(data: *mut c_void) {
     if data.is_null() {
         return;
     }
+    LIVE_WATCHES.with(|w| w.borrow_mut().retain(|&p| p != data as usize));
     cancel_monitor(data as B);
     drop(Box::from_raw(data as B));
 }
@@ -148,6 +155,7 @@ unsafe fn buffer_watch_ensure(app: *mut AppData, buffer: *mut GtkTextBuffer) -> 
             reloading: false,
             prompt_open: false,
         }));
+        LIVE_WATCHES.with(|w| w.borrow_mut().push(bw as usize));
         gobject::g_object_set_data_full(buffer.cast(), BUFFER_WATCH_KEY.as_ptr(), bw.cast(), Some(buffer_watch_free));
     } else if !app.is_null() {
         (*bw).app = app;
@@ -994,6 +1002,14 @@ pub unsafe extern "C" fn editor_watch_free(app: *mut AppData) {
     detach_editors_list((*app).editors);
     for i in 0..(*app).num_workspaces.max(0) as usize {
         detach_editors_list((*app).workspaces[i].editors);
+    }
+    let live: Vec<usize> = LIVE_WATCHES.with(|w| w.borrow().clone());
+    for p in live {
+        let bw = p as B;
+        if (*bw).app == app {
+            (*bw).app = null_mut();
+            cancel_monitor(bw);
+        }
     }
     let ew = (*app).editor_watch as *mut EditorWatch;
     if !ew.is_null() {
