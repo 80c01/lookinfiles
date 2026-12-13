@@ -1,6 +1,6 @@
 /* Differential test of deep_search_list (tools/rust_difftest.sh
  * src/search/deep_search_list.c), on the frame of gtk_side.h, linked with
- * -Wl,--wrap=path_copy (the clipboard: the path copied recorded).
+ * -Wl,--wrap=gdk_clipboard_set_text (the text path_copy() copies recorded).
  *
  * Each round: a window holding the list (handlers set, some of them, or
  * none). Random steps: reset (a root, "/r", "/r/", "", NULL; with or
@@ -14,7 +14,7 @@
  * modifiers), a row activated, a right click on a cell then a menu item
  * clicked (Show in Explorer, Open in Editor, Copy Path) or the menu closed,
  * deep_search_list_preview_selected(), calls with NULL. Compared after each
- * step: the handlers' calls (path, line, column, asked), the path copied,
+ * step: the handlers' calls (path, line, column, asked), the text copied,
  * count, shown, the view returned, the rows in the view's order with their
  * cell texts and tooltips (the column view's tree), the row selected, the
  * menu's tree when open; every message logged.
@@ -38,9 +38,13 @@ guint c_deep_search_list_shown(GtkWidget* list);
 
 static GString* events;
 
-void __wrap_path_copy(AppData* app, const gchar* path, PathCopyKind mode);
-void __wrap_path_copy(AppData* app, const gchar* path, PathCopyKind mode) {
-    g_string_append_printf(events, "[copy %d %s %d]", app != NULL, path, mode);
+/* path_copy() is Rust, the real one (never wrapped): the text it puts on
+ * the clipboard is recorded (gdk_clipboard_set_text(), C, wrapped) */
+void __real_gdk_clipboard_set_text(GdkClipboard* clipboard, const char* text);
+void __wrap_gdk_clipboard_set_text(GdkClipboard* clipboard, const char* text);
+void __wrap_gdk_clipboard_set_text(GdkClipboard* clipboard, const char* text) {
+    g_string_append_printf(events, "[copy %s]", text);
+    __real_gdk_clipboard_set_text(clipboard, text);
 }
 
 static void on_reveal(gpointer data, const gchar* path) {
