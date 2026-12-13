@@ -596,6 +596,7 @@ pub mod workspace {
     pub mod layouts;
     pub mod layout_store;
     pub mod layout_switcher;
+    pub mod session_bookmark;
     pub mod session_store;
     pub mod tab_tree;
     pub mod workspace_menu;

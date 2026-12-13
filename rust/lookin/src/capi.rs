@@ -64,3 +64,16 @@ pub mod web_engine {
     }
 }
 
+/// src/workspace/session.h (C)
+pub mod session {
+    use crate::core::app_types::AppData;
+    use crate::glib::Gboolean;
+    use gtk4::glib::ffi::GError;
+    use std::ffi::{c_char, c_int};
+
+    extern "C" {
+        pub fn session_save_workspace(app: *mut AppData, idx: c_int, path: *const c_char, error: *mut *mut GError)
+                                      -> Gboolean;
+        pub fn session_open_workspace(app: *mut AppData, path: *const c_char, error: *mut *mut GError) -> Gboolean;
+    }
+}
