@@ -6,6 +6,10 @@
 use crate::glib::{self, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::{null, null_mut};
+use crate::markup::tex_symbols::{
+    tex_symbol_accent, tex_symbol_big_op, tex_symbol_find, tex_symbol_find_text, tex_symbol_function,
+    tex_symbol_negated,
+};
 
 const MAX_DEPTH: i32 = 64;
 
@@ -80,22 +84,7 @@ pub struct TexNode {
     em: f64,
 }
 
-/// TexSymbol (tex_symbols.h)
-#[repr(C)]
-struct TexSymbol {
-    name: *const c_char,
-    text: *const c_char,
-    cls: c_int,
-    italic: glib::Gboolean,
-}
-
 extern "C" {
-    fn tex_symbol_find(name: *const c_char) -> *const TexSymbol;
-    fn tex_symbol_find_text(text: *const c_char) -> *const TexSymbol;
-    fn tex_symbol_big_op(name: *const c_char, text: *mut *const c_char, limits: *mut c_int) -> glib::Gboolean;
-    fn tex_symbol_function(name: *const c_char, text: *mut *const c_char, limits: *mut c_int) -> glib::Gboolean;
-    fn tex_symbol_accent(name: *const c_char, kind: *mut c_int, glyph: *mut *const c_char) -> glib::Gboolean;
-    fn tex_symbol_negated(rel: *const c_char) -> *const c_char;
     fn g_utf8_get_char_validated(p: *const c_char, max_len: isize) -> u32;
     fn g_unichar_to_utf8(c: u32, outbuf: *mut c_char) -> c_int;
     fn g_ascii_strtod(nptr: *const c_char, endptr: *mut *mut c_char) -> f64;

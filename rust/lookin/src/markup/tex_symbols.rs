@@ -35,9 +35,9 @@ const ACCENT_UNDERBRACE: c_int = 8;
 #[repr(C)]
 pub struct TexSymbol {
     name: *const c_char, // without its backslash
-    text: *const c_char,
-    cls: c_int,
-    italic: Gboolean, // lowercase Greek: italic, as TeX sets it
+    pub(crate) text: *const c_char,
+    pub(crate) cls: c_int,
+    pub(crate) italic: Gboolean, // lowercase Greek: italic, as TeX sets it
 }
 
 // SAFETY: the pointers are to static strings, never written
