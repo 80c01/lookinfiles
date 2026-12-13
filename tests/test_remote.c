@@ -10,8 +10,9 @@
  * disconnected, a refused connection's message, the keys of the view and
  * the right-click menu. This program is also the ssh the module runs (its
  * master and its SFTP server, tests/sftp_test_server.h); the disks are
- * fakes (tests/fake_volumes.h); the terminals are replaced
- * (-Wl,--wrap). Needs a display: skipped without one. */
+ * fakes (tests/fake_volumes.h); the terminals are real (terminal_spy.h: a
+ * local one's shell logs its folder, a remote one's ssh, this program, its
+ * host). Needs a display: skipped without one. */
 #include "explorer/remote.h"
 #include "core/app_events.h"
 #include "core/app_paths.h"
@@ -23,6 +24,7 @@
 #include "fake_volumes.h"
 #include "sftp_test_server.h"
 #include "display_test.h"
+#include "terminal_spy.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
@@ -32,19 +34,6 @@
 
 static GString* calls;
 static gchar* root; /* the folder of the test */
-
-void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd);
-void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd) {
-    (void)app;
-    (void)new_row;
-    g_string_append_printf(calls, "[terminal %s]", cwd != NULL ? cwd : "-");
-}
-
-void __wrap_terminal_open_remote(AppData* app, const gchar* machine_id);
-void __wrap_terminal_open_remote(AppData* app, const gchar* machine_id) {
-    (void)app;
-    g_string_append_printf(calls, "[ssh terminal %s]", machine_id);
-}
 
 static void on_chrome(AppData* app) {
     (void)app;
@@ -58,6 +47,33 @@ static GtkWidget* win;
  * typed first in the entry n with "e<n>=<text>;", a folder chosen with
  * "f<index>;". Each dialog's title is noted in calls, a message's text too. */
 static const gchar* script;
+
+static void spin(gint ms);
+
+/* The terminal opened last, recorded: "[terminal <folder>]" for a local
+ * shell, "[ssh terminal <host>]" for a remote one (fake_ssh() logs the
+ * host of an ssh with -t to SSH_TERM_LOG); waited for up to 10 s */
+static void took_terminal(gboolean remote) {
+    if (!remote) {
+        gchar* in = term_spy_next();
+        g_string_append_printf(calls, "[terminal %s]", in != NULL ? in : "-");
+        g_free(in);
+        return;
+    }
+    gchar* text = NULL;
+    gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+    while (!g_file_get_contents(g_getenv("SSH_TERM_LOG"), &text, NULL, NULL) && g_get_monotonic_time() < end) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(2000);
+    }
+    g_unlink(g_getenv("SSH_TERM_LOG"));
+    /* its ssh ended (no command here): the terminal closed with the panel */
+    while (gtk_widget_get_visible(app->term_scroll) && g_get_monotonic_time() < end) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(2000);
+    }
+    spin(50);
+    g_string_append_printf(calls, "[ssh terminal %s]", text != NULL ? text : "-");
+    g_free(text);
+}
 
 static void spin(gint ms) {
     gint64 end = g_get_monotonic_time() + ms * 1000;
@@ -232,6 +248,7 @@ static void setup(gboolean sample) {
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, on_chrome);
         remote_attach_context_menu(app);
         g_timeout_add(20, answer, NULL);
+        term_spy_setup(app);
     }
     for (GList* l = remote_machine_list(app); l != NULL; l = l->next) {
         RemoteMachine* rm = l->data;
@@ -514,7 +531,11 @@ static void test_keys_and_menu(void) {
     app->sidebar_view = SIDEBAR_VIEW_REMOTE;
     g_assert_false(remote_handle_key(NULL, GDK_KEY_t, 0));
     g_assert_true(remote_handle_key(app, GDK_KEY_t, 0));
-    g_assert_cmpstr(calls->str, ==, "[ssh terminal rem_b]");
+#ifdef HAVE_VTE
+    g_string_truncate(calls, 0);
+    took_terminal(TRUE);
+    g_assert_true(g_str_has_suffix(calls->str, "[ssh terminal " PREFIX "bad]"));
+#endif
     /* r, d, a, A with their dialogs (Cancel) */
     g_string_truncate(calls, 0);
     script = "cccc";
@@ -554,7 +575,11 @@ static void test_keys_and_menu(void) {
     g_free(menu);
     g_string_truncate(calls, 0);
     click_menu(2);
-    g_assert_cmpstr(calls->str, ==, "[ssh terminal rem_b]");
+#ifdef HAVE_VTE
+    g_string_truncate(calls, 0);
+    took_terminal(TRUE);
+    g_assert_true(g_str_has_suffix(calls->str, "[ssh terminal " PREFIX "bad]"));
+#endif
     select_label("Spare");
     menu = menu_text();
     g_assert_cmpstr(menu, ==, "Expand / Collapse (Enter)|Edit Folder… (F2)|Delete Folder (Delete)|Add Machine Here… (a)|"
@@ -569,9 +594,12 @@ static void test_keys_and_menu(void) {
     g_free(menu);
     g_string_truncate(calls, 0);
     click_menu(1);
+#ifdef HAVE_VTE
+    took_terminal(FALSE);
     gchar* expected = g_strdup_printf("[terminal %s]", root); /* the home folder */
     g_assert_nonnull(strstr(calls->str, expected));
     g_free(expected);
+#endif
     explorer_tree_unselect_all(tree);
     menu = menu_text();
     g_assert_cmpstr(menu, ==, "Add Remote Machine… (a)|New Folder… (Shift+A)|Re-scan ~/.ssh/config (F5)|"
@@ -601,6 +629,14 @@ static int fake_ssh(int argc, char** argv) {
         if (g_str_has_prefix(argv[i], "ControlPath=")) control = argv[i] + strlen("ControlPath=");
     }
     gboolean sftp = argc >= 4 && strcmp(argv[argc - 1], "sftp") == 0 && strcmp(argv[argc - 3], "-s") == 0;
+    for (int i = 1; i < argc - 1 && !master && !sftp; i++) {
+        if (strcmp(argv[i], "-t") == 0) { /* a terminal: its host logged */
+            gchar* t = g_strconcat(g_getenv("SSH_TERM_LOG"), ".new", NULL);
+            g_file_set_contents(t, host, -1, NULL);
+            g_rename(t, g_getenv("SSH_TERM_LOG"));
+            g_free(t);
+        }
+    }
     if (!master && !sftp) return 1; /* no command here */
     if (g_str_has_prefix(host + strlen(PREFIX), "bad")) {
         fprintf(stderr, "ssh: connect to host %s port 22: Connection refused\r\n", host);
@@ -631,6 +667,9 @@ int main(int argc, char** argv) {
     gchar* run = g_build_filename(root, "run", NULL);
     g_mkdir_with_parents(run, 0700);
     g_setenv("XDG_RUNTIME_DIR", run, TRUE);
+    gchar* term_log = g_build_filename(run, "ssh-term.log", NULL);
+    g_setenv("SSH_TERM_LOG", term_log, TRUE);
+    g_free(term_log);
     gchar* rmt = g_build_filename(root, "rmt", "sub", NULL);
     g_mkdir_with_parents(rmt, 0700);
     gchar* self = g_canonicalize_filename(argv[0], NULL);

@@ -10,10 +10,10 @@
  * this test is the ssh they run (it answers with the output written for
  * the host) and serves SFTP (sftp_test_server.h). The explorer's
  * reload_directory() is real, the file shown it forgets (preview_state)
- * logged with the folder shown; terminal_open() is replaced (-Wl,--wrap),
- * its calls recorded; the disk's own mount
- * (remote_session_files_open()) is seen by vfs_is_remote(). Needs a
- * display: skipped without one. */
+ * logged with the folder shown; the disk's own mount
+ * (remote_session_files_open()) is seen by vfs_is_remote(); the terminals
+ * are real (terminal_spy.h), their ssh this test logging the command. Needs
+ * a display: skipped without one. */
 #include "explorer/machine_disks.h"
 #include "core/app_events.h"
 #include "core/disk_volumes.h"
@@ -24,6 +24,7 @@
 #include "preview/preview_state.h"
 #include "display_test.h"
 #include "sftp_test_server.h"
+#include "terminal_spy.h"
 
 #include <glib/gstdio.h>
 #include <stdio.h>
@@ -46,10 +47,18 @@ static void note_reload(AppData* app) {
     }
 }
 
-void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd);
-void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd) {
-    (void)app;
-    g_string_append_printf(calls, "[terminal %d %s]", new_row, cwd);
+/* What the terminal opened last ran there (fake_ssh() logs a terminal's
+ * remote command: "-t" in its arguments), waited for up to 10 s */
+static gchar* took_terminal(void) {
+    gchar* p = g_build_filename(fake_dir, "term.log", NULL);
+    gchar* text = NULL;
+    gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+    while (!g_file_get_contents(p, &text, NULL, NULL) && g_get_monotonic_time() < end) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(2000);
+    }
+    g_unlink(p);
+    g_free(p);
+    return text;
 }
 
 static void on_chrome(AppData* app) {
@@ -168,6 +177,7 @@ static void setup(void) {
         app = g_new0(AppData, 1);
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, on_chrome);
         app_events_subscribe(app, APP_EVENT_FILES_CHANGED, on_files);
+        term_spy_setup(app);
         ma = add_machine("rem_a", PREFIX "a", "/virtual/a", TRUE);
         mb = add_machine("rem_b", PREFIX "b", "/virtual/b", TRUE);
         moff = add_machine("rem_off", PREFIX "off", "/virtual/off", FALSE);
@@ -503,25 +513,36 @@ static void test_selection_and_keys(void) {
     g_assert_cmpstr(app->current_remote_id, ==, "rem_a");
     g_assert_cmpstr(app->workspaces[0].remote_id, ==, "rem_a");
     g_assert_cmpint(app->sidebar_view, ==, SIDEBAR_VIEW_FILES);
-    /* Its terminal */
+    /* Its terminal: through the machine's ssh, in the disk's folder */
     g_string_truncate(calls, 0);
     machine_disks_terminal_selected(app);
-    g_assert_cmpstr(calls->str, ==, "[chrome][terminal 0 /virtual/a/data]");
+    g_assert_true(g_str_has_prefix(calls->str, "[chrome][chrome]")); /* the module's, the terminal's */
+#ifdef HAVE_VTE
+    gchar* ran = took_terminal();
+    gchar* want = g_strdup_printf("cd '%s/data' 2>/dev/null; exec $SHELL -l", remote_root);
+    g_assert_cmpstr(ran, ==, want);
+    g_free(want);
+    g_free(ran);
+#endif
     /* The root disk: a mount of its own */
     g_string_truncate(calls, 0);
     g_assert_true(explorer_tree_select(tree, find_disk("rem_a", "/")));
     app->current_ws = 5; /* out of range: no workspace changed */
     g_clear_pointer(&app->workspaces[0].remote_id, g_free);
-    machine_disks_terminal_selected(app);
-    g_assert_true(g_str_has_prefix(calls->str, "[chrome][terminal 0 "));
+    g_assert_true(machine_disks_activate_selected(app));
+    cancel_listing_scans(app);
     /* its private folder mounted (remote_session_files_open()) */
-    gchar* local = g_strndup(calls->str + strlen("[chrome][terminal 0 "),
-                             strlen(calls->str) - strlen("[chrome][terminal 0 ") - 1);
-    g_assert_true(vfs_is_remote(local));
-    g_assert_false(g_str_has_prefix(local, "/virtual/a"));
-    g_free(local);
+    g_assert_true(vfs_is_remote(app->base_dir));
+    g_assert_false(g_str_has_prefix(app->base_dir, "/virtual/a"));
     g_assert_null(app->workspaces[0].remote_id);
     app->current_ws = 0;
+#ifdef HAVE_VTE
+    /* Its terminal: at the machine's root */
+    machine_disks_terminal_selected(app);
+    ran = took_terminal();
+    g_assert_cmpstr(ran, ==, "cd '/' 2>/dev/null; exec $SHELL -l");
+    g_free(ran);
+#endif
     /* Disconnected: nothing */
     g_string_truncate(calls, 0);
     ma->is_connected = FALSE;
@@ -559,6 +580,17 @@ static int fake_ssh(int argc, char** argv) {
         fclose(f);
     }
     g_free(p);
+    for (int i = 1; i < argc - 1; i++) {
+        if (strcmp(argv[i], "-t") == 0) { /* a terminal: its command */
+            gchar* t = g_build_filename(dir, "term.log.new", NULL);
+            gchar* to = g_build_filename(dir, "term.log", NULL);
+            g_file_set_contents(t, argv[argc - 1], -1, NULL);
+            g_rename(t, to);
+            g_free(t);
+            g_free(to);
+            return 0;
+        }
+    }
     if (argc >= 4 && strcmp(argv[argc - 1], "sftp") == 0 && strcmp(argv[argc - 3], "-s") == 0) {
         Server s = {.fd = 0, .out_fd = 1};
         server_main(&s);

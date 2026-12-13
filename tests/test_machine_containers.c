@@ -8,9 +8,9 @@
  * running container here or through ssh, a stopped one, start / stop /
  * restart with their notices, Enter and c on a Docker row). docker and
  * podman are fake scripts in folders put in PATH (here) or in the PATH of
- * the commands this test runs as the machine's ssh. terminal_open_command()
- * is replaced (-Wl,--wrap): its calls are recorded. Needs a display:
- * skipped without one. */
+ * the commands this test runs as the machine's ssh; the terminals are real
+ * (terminal_spy.h), their docker the fake one. Needs a display: skipped
+ * without one. */
 #include "explorer/machine_containers.h"
 #include "core/app_events.h"
 #include "core/ssh_session.h"
@@ -18,6 +18,7 @@
 #include "explorer/explorer_tree.h"
 #include "explorer/local_machine.h"
 #include "display_test.h"
+#include "terminal_spy.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
@@ -27,15 +28,6 @@
 
 static GString* calls;
 static gchar* fake_dir;
-
-void __wrap_terminal_open_command(AppData* app, const gchar* const* argv, const gchar* cwd);
-void __wrap_terminal_open_command(AppData* app, const gchar* const* argv, const gchar* cwd) {
-    (void)app;
-    (void)cwd;
-    gchar* joined = g_strjoinv(" ", (gchar**)argv);
-    g_string_append_printf(calls, "[terminal %s]", joined);
-    g_free(joined);
-}
 
 static void on_files(AppData* app) {
     (void)app;
@@ -141,6 +133,7 @@ static void setup(void) {
         gtk_window_set_child(GTK_WINDOW(win), scroll);
         gtk_window_present(GTK_WINDOW(win));
         app->tree = tree;
+        term_spy_setup(app);
     }
     for (gint i = 0; i < 2; i++) {
         const gchar* host = i == 0 ? "local" : "remote";
@@ -433,9 +426,16 @@ static void test_selection_and_keys(void) {
     g_assert_null(machine);
     machine_containers_activate_selected(app);
     machine_containers_terminal_selected(app);
-    g_assert_cmpstr(calls->str, ==,
-                    "[terminal docker exec -it a1 sh -c command -v bash >/dev/null 2>&1 && exec bash || exec sh]"
-                    "[terminal docker exec -it a1 sh -c command -v bash >/dev/null 2>&1 && exec bash || exec sh]");
+    g_assert_cmpstr(calls->str, ==, "");
+#ifdef HAVE_VTE
+    /* (the fake docker of the terminals: run, then closed) */
+    settle(100);
+    gchar* ran = take_log("local");
+    g_assert_cmpstr(ran, ==,
+                    "docker exec -it a1 sh -c command -v bash >/dev/null 2>&1 && exec bash || exec sh\n"
+                    "docker exec -it a1 sh -c command -v bash >/dev/null 2>&1 && exec bash || exec sh\n");
+    g_free(ran);
+#endif
     /* c: stopped, its notice, listed again */
     g_string_truncate(calls, 0);
     machine_containers_toggle_selected(app);
@@ -482,9 +482,13 @@ static void test_selection_and_keys(void) {
     g_assert_true(machine_containers_selected_machine_row(app) == find_row("remote", "rem_r", 0));
     g_string_truncate(calls, 0);
     machine_containers_terminal_selected(app);
-    g_assert_true(strstr(calls->str, HOST) != NULL);
-    g_assert_true(g_str_has_suffix(calls->str,
-                                   " -t " HOST " docker exec -it 'a1' sh -c 'command -v bash >/dev/null 2>&1 && exec bash || exec sh']"));
+#ifdef HAVE_VTE
+    /* (the terminal's ssh is this program, run there: the remote fake docker) */
+    settle(100);
+    log = take_log("remote");
+    g_assert_cmpstr(log, ==, "docker exec -it a1 sh -c command -v bash >/dev/null 2>&1 && exec bash || exec sh\n");
+    g_free(log);
+#endif
     /* Its action runs there */
     machine_containers_action_selected(app, CONTAINER_STOP);
     settle(800);

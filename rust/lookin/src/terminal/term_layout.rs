@@ -4,7 +4,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::terminal_private::{term_all_panes, term_current_box, term_notebook_add, term_notebook_new,
+use crate::terminal::terminal::{term_all_panes, term_current_box, term_notebook_add, term_notebook_new,
                                     term_notebook_of, term_new_pane, terminal_forget};
 use crate::core::app_types::AppData;
 use crate::widgets::panels::wire_paned_controllers;

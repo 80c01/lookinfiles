@@ -4,12 +4,11 @@
  * ("." and below the rows), in a git repository; the key of "open in the
  * side panel" by the editor's mode; Compare with the file chosen; Undo when
  * a move can be undone; a file's kind as the preview read it; not in
- * another view. Its entries run (the C
- * callees replaced, -Wl,--wrap: the comparisons, the search, the
- * terminal, the launcher of the default application; built with WebKit,
- * the browser tab's engine is the stand-in module of test_web_engine,
- * tests/fake-webkit/ok; the
- * files opened seen by the editor's open hook);
+ * another view. Its entries run (the C callees replaced, -Wl,--wrap: the
+ * comparisons, the search, the launcher of the default application; built
+ * with WebKit, the browser tab's engine is the stand-in module of
+ * test_web_engine, tests/fake-webkit/ok; the terminal real, its shell a
+ * fake, terminal_spy.h; the files opened seen by the editor's open hook);
  * the mouse's back / forward buttons (the button pressed replaced too).
  * Needs a display: skipped without one. */
 #include "explorer/files_menu.h"
@@ -28,6 +27,7 @@
 #include "search/deep_search_tab.h"
 #include "widgets/dialog.h"
 #include "display_test.h"
+#include "terminal_spy.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
@@ -79,13 +79,6 @@ const gchar* __wrap_diff_tab_selected_for_compare(AppData* a);
 const gchar* __wrap_diff_tab_selected_for_compare(AppData* a) {
     (void)a;
     return compare;
-}
-
-void __wrap_terminal_open(AppData* a, gboolean new_row, const gchar* cwd);
-void __wrap_terminal_open(AppData* a, gboolean new_row, const gchar* cwd) {
-    (void)a;
-    g_string_append_printf(calls, "[terminal %d]", new_row);
-    note("in", cwd);
 }
 
 void __wrap_gtk_file_launcher_launch(GtkFileLauncher* launcher, GtkWindow* parent, GCancellable* cancellable,
@@ -202,6 +195,7 @@ static void setup(void) {
         gtk_window_set_child(GTK_WINDOW(win), app_dialog_window_overlay_new(box));
         gtk_window_present(GTK_WINDOW(win));
         app->window = GTK_WINDOW(win);
+        term_spy_setup(app);
         app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, on_status);
         bookmarks_init(app); /* Bookmark…: its dialog */
         files_menu_attach(NULL);
@@ -487,7 +481,13 @@ static void test_actions(void) {
     click("a.txt", "Compare with “s.txt”");
     g_assert_cmpstr(calls->str, ==, "[compare /sub/s.txt][with /a.txt]");
     click("sub", "Open Terminal Here");
-    g_assert_cmpstr(calls->str, ==, "[terminal 0][in /sub]");
+    g_assert_cmpstr(calls->str, ==, "");
+#ifdef HAVE_VTE
+    gchar* in = term_spy_next();
+    note("terminal in", in);
+    g_free(in);
+    g_assert_cmpstr(calls->str, ==, "[terminal in /sub]");
+#endif
     click("sub", "Search Here");
     g_assert_cmpstr(calls->str, ==, "");
     g_assert_cmpstr(deep_folder(), ==, "/sub");
@@ -498,9 +498,13 @@ static void test_actions(void) {
     g_assert_cmpint(gtk_notebook_get_n_pages(GTK_NOTEBOOK(app->notebook)), ==, pages + 1);
     /* The folder shown's menu: on the folder */
     click(NULL, "Open Terminal Here");
-    expected = g_strdup_printf("[terminal 0][in %s]", "");
-    g_assert_cmpstr(calls->str, ==, expected);
-    g_free(expected);
+    g_assert_cmpstr(calls->str, ==, "");
+#ifdef HAVE_VTE
+    in = term_spy_next();
+    note("terminal in", in);
+    g_free(in);
+    g_assert_cmpstr(calls->str, ==, "[terminal in ]");
+#endif
     click(NULL, "Search Here");
     g_assert_cmpstr(calls->str, ==, "");
     g_assert_cmpstr(deep_folder(), ==, "");

@@ -12,8 +12,9 @@
  * a Jupyter page moved, the panel's first notebook made,
  * current pages of each kind, the view last focused) and of older
  * sessions (the files only), the views restored watched. The editor
- * and terminal functions it calls (still C) are wrapped by fakes
- * over plain widgets; the editor notebooks, editor_view_watch_scroll()
+ * functions it calls (still C) are wrapped by fakes over plain
+ * widgets; the terminals are real (VTE, $SHELL a quiet program: terminals
+ * set aside with a workspace, terminals restored); the editor notebooks, editor_view_watch_scroll()
  * and canvas_view (Rust) are the real ones (a Canvas page captured is a label carrying a
  * CanvasPage of its folder; a restored one is a real page).
  * Needs a display (GTK): skipped without one. */
@@ -46,7 +47,6 @@
 
 static GString* calls;
 static gchar* root;
-static guint hidden_terms;
 static GPtrArray* tabs; /* EditorTab* made by a test */
 
 static gchar* rel(const gchar* path) {
@@ -120,11 +120,6 @@ static EditorTab* open_tab(AppData* app, const gchar* name, GtkWidget* nb) {
 /* Fakes                                                                     */
 /* ------------------------------------------------------------------------- */
 
-guint __wrap_terminal_workspace_preview_tab_count(const VirtualLayout* ws);
-guint __wrap_terminal_workspace_preview_tab_count(const VirtualLayout* ws) {
-    (void)ws;
-    return hidden_terms;
-}
 
 /* The editor's open hook (the real editor_open_file() of a file without a
  * tab): a tab made by hand; a .bin file is not editable, a .ipynb file
@@ -174,15 +169,6 @@ static GtkWidget* web_page(AppData* app, const gchar* uri) {
         gtk_notebook_remove_page(GTK_NOTEBOOK(nb), 0);
     }
     g_object_unref(nb);
-    return page;
-}
-
-GtkWidget* __wrap_terminal_add_tab(AppData* app, GtkNotebook* nb);
-GtkWidget* __wrap_terminal_add_tab(AppData* app, GtkNotebook* nb) {
-    (void)app;
-    g_string_append(calls, "[terminal]");
-    GtkWidget* page = page_new("term", "term");
-    gtk_notebook_append_page(nb, page, gtk_label_new("tab"));
     return page;
 }
 
@@ -256,6 +242,15 @@ static void wait_ms(guint ms) {
 /* The pages of nb: "tab:<file>" (an editor tab of app, "!" when last
  * focused), "web:", "canvas:", "file:", "term", or the label; "*" marks the
  * current page */
+static gboolean is_terminal(GtkWidget* p) {
+#ifdef HAVE_VTE
+    return VTE_IS_TERMINAL(p);
+#else
+    (void)p;
+    return FALSE;
+#endif
+}
+
 static gchar* pages(AppData* app, GtkWidget* nb) {
     GString* s = g_string_new("[");
     for (gint i = 0; i < gtk_notebook_get_n_pages(GTK_NOTEBOOK(nb)); i++) {
@@ -263,7 +258,7 @@ static gchar* pages(AppData* app, GtkWidget* nb) {
         if (i > 0) g_string_append_c(s, ',');
         const gchar* v = NULL;
         gchar* r = NULL;
-        if (g_object_get_data(G_OBJECT(p), "term") != NULL) {
+        if (is_terminal(p)) {
             g_string_append(s, "term");
         } else if ((v = browser_page_uri(p)) != NULL) {
             g_string_append_printf(s, "web:%s", v);
@@ -482,7 +477,14 @@ static void test_capture_hidden(void) {
     g_ptr_array_add(ws->video_pages, g_object_ref_sink(page_new("file", mp4)));
     ws->ipynb_pages = g_ptr_array_new_with_free_func(g_object_unref);
     g_ptr_array_add(ws->ipynb_pages, g_object_ref_sink(page_new("file", ipynb)));
-    hidden_terms = 2;
+#ifdef HAVE_VTE
+    /* Two terminal tabs set aside with it (the real terminal_workspace_hidden()) */
+    terminal_workspace_init(app, ws);
+    for (gint i = 0; i < 2; i++) {
+        gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), vte_terminal_new(), gtk_label_new("t"));
+    }
+    terminal_workspace_hidden(app, ws);
+#endif
     /* Its panel, set aside (not allocated): the share kept, or one half */
     GtkWidget* v = gtk_paned_new(GTK_ORIENTATION_VERTICAL);
     GtkWidget* h = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
@@ -514,7 +516,6 @@ static void test_capture_hidden(void) {
 #endif
 
     /* A workspace with nothing */
-    hidden_terms = 0;
     capture(app, 2, "", NULL, NULL);
     /* Outside the workspaces, or no app */
     capture(app, -1, "", NULL, NULL);
@@ -590,7 +591,7 @@ static void test_restore_preview(void) {
                     "[hook $D/a.c][open $D/a.c][name a.c]"
                     "[hook $D/f.mp4]"
                     "[hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]"
-                    "[hook $D/d.bin][open $D/d.bin][name d.bin][terminal]"
+                    "[hook $D/d.bin][open $D/d.bin][name d.bin]"
                     "[hook $D/b.md][open $D/b.md][name b.md]");
     /* The views restored put back on their cursor */
     assert_watched("a.c:1 b.md:1");
@@ -742,6 +743,7 @@ static void test_restore_old(void) {
 
 int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
+    g_setenv("SHELL", "/bin/cat", TRUE); /* the terminals restored: a quiet program, not a login shell */
 #ifdef HAVE_WEBKIT
     gchar* tests_dir = g_path_get_dirname(argv[0]);
     gchar* fake = g_build_filename(tests_dir, "fake-webkit", "ok", NULL);

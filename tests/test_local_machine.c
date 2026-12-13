@@ -9,8 +9,9 @@
  * that cannot be unmounted), the terminals, and the view redrawn once
  * after a burst of monitor signals. The explorer's reload_directory() is
  * real (HOME is a folder of the test), the file shown it forgets
- * (preview_state) logged with the folder shown; terminal_open() is
- * replaced (-Wl,--wrap), its calls recorded. Needs a display: skipped without one. */
+ * (preview_state) logged with the folder shown; the terminals are real,
+ * their shell a fake that logs its folder (terminal_spy.h). Needs a
+ * display: skipped without one. */
 #include "explorer/local_machine.h"
 #include "core/app_events.h"
 #include "explorer/explorer_tree.h"
@@ -19,6 +20,7 @@
 #include "preview/preview_state.h"
 #include "fake_volumes.h"
 #include "display_test.h"
+#include "terminal_spy.h"
 
 #include <string.h>
 
@@ -41,10 +43,11 @@ static void note_reload(AppData* app) {
     }
 }
 
-void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd);
-void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd) {
-    (void)app;
-    g_string_append_printf(calls, "[terminal %d %s]", new_row, rel(cwd));
+/* The folder of the terminal just opened (its shell's), recorded */
+static void took_terminal(void) {
+    gchar* in = term_spy_next();
+    g_string_append_printf(calls, "[terminal %s]", in != NULL ? rel(in) : "-");
+    g_free(in);
 }
 
 static void on_chrome(AppData* app) {
@@ -106,6 +109,8 @@ static void setup(void) {
         app->text_view = g_object_ref_sink(gtk_text_view_new());
         app->buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->text_view));
         app->expanded_paths = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+        app->num_workspaces = 1;
+        term_spy_setup(app);
     }
     fake_disk_clear();
     explorer_row_remove_children(explorer_tree_get_root(tree));
@@ -289,7 +294,8 @@ static void test_open(void) {
     g_free(app->base_dir);
     app->base_dir = g_build_filename(g_get_home_dir(), "work", NULL);
     local_machine_open_terminal(app);
-    g_assert_cmpstr(calls->str, ==, "[chrome][terminal 0 /work]");
+    took_terminal();
+    g_assert_cmpstr(calls->str, ==, "[chrome][chrome][terminal /work]"); /* the module's, the terminal's */
     note_reload(app);
     g_string_truncate(calls, 0);
     local_machine_open_dir(app, NULL);
@@ -306,10 +312,13 @@ static void test_open(void) {
     g_free(rebuild());
     select_row_of(LOCAL_MACHINE_ROW, NULL);
     local_machine_activate_selected(app);
+    app->current_ws = 0; /* (a terminal goes to the workspace shown) */
     local_machine_terminal_selected(app);
+    app->current_ws = 3;
     local_machine_toggle_selected(app); /* not a disk: as Enter */
     cancel_listing_scans(app);
-    g_assert_cmpstr(calls->str, ==, "[chrome][reload /work][chrome][chrome][terminal 0 /work][chrome][reload /work][chrome]");
+    took_terminal();
+    g_assert_cmpstr(calls->str, ==, "[chrome][reload /work][chrome][chrome][chrome][chrome][reload /work][chrome][terminal /work]");
     /* Enter on Disks expands or collapses it */
     ExplorerRow* disks = find(LOCAL_DISKS_ROW, NULL);
     g_assert_true(explorer_tree_is_expanded(tree, disks));
@@ -333,7 +342,8 @@ static void test_disks(void) {
     local_machine_activate_selected(app);
     cancel_listing_scans(app);
     local_machine_terminal_selected(app);
-    g_assert_cmpstr(calls->str, ==, "[chrome][reload /media/data][chrome][chrome][terminal 0 /media/data]");
+    took_terminal();
+    g_assert_cmpstr(calls->str, ==, "[chrome][reload /media/data][chrome][chrome][chrome][terminal /media/data]");
     /* Unmounted: the explorer leaves it first */
     note_reload(app);
     g_string_truncate(calls, 0);

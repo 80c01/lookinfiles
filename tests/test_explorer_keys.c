@@ -37,11 +37,6 @@ static GString* calls;
 static gchar* root;
 static gboolean fullscreen;
 
-static void note(const gchar* what, const gchar* path) {
-    const gchar* rel = path != NULL && g_str_has_prefix(path, root) ? path + strlen(root) : path;
-    g_string_append_printf(calls, "[%s %s]", what, rel != NULL ? rel : "-");
-}
-
 void __wrap_toggle_help_panel(AppData* a);
 void __wrap_toggle_help_panel(AppData* a) {
     g_string_append(calls, "[help]");
@@ -65,19 +60,6 @@ static gboolean on_open(AppData* a, const gchar* name, const gchar* full, gboole
         g_string_append_printf(calls, "[editor %s]", name);
     }
     return TRUE;
-}
-
-void __wrap_terminal_open(AppData* a, gboolean new_row, const gchar* cwd);
-void __wrap_terminal_open(AppData* a, gboolean new_row, const gchar* cwd) {
-    (void)a;
-    (void)new_row;
-    note("terminal", cwd);
-}
-
-void __wrap_terminal_open_remote(AppData* a, const gchar* machine_id);
-void __wrap_terminal_open_remote(AppData* a, const gchar* machine_id) {
-    (void)a;
-    g_string_append_printf(calls, "[ssh terminal %s]", machine_id);
 }
 
 static AppData* app;

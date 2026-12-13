@@ -3,7 +3,6 @@
  * row's expanded state remembered and restored below expanded local
  * machines only, the selection queries, Enter on the WSL row expanding or
  * collapsing it, the keys doing nothing on a distribution never listed.
- * terminal_open_command() is replaced (-Wl,--wrap): its calls recorded.
  * Needs a display: skipped without one. */
 #include "explorer/machine_wsl.h"
 #include "core/app_events.h"
@@ -12,14 +11,6 @@
 #include "display_test.h"
 
 static GString* calls;
-
-void __wrap_terminal_open_command(AppData* app, const gchar* const* argv, const gchar* cwd);
-void __wrap_terminal_open_command(AppData* app, const gchar* const* argv, const gchar* cwd) {
-    (void)app;
-    (void)argv;
-    (void)cwd;
-    g_string_append(calls, "[terminal]");
-}
 
 static void on_event(AppData* app) {
     (void)app;
