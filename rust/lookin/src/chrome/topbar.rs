@@ -9,7 +9,7 @@
 
 use crate::chrome::help::toggle_help_panel;
 use crate::chrome::help_guide::{help_guide_close_shown, help_guide_is_open, help_guide_show};
-use crate::capi::layout_history::{layout_history_back, layout_history_can_go, layout_history_forward};
+use crate::workspace::layout_history::{layout_history_back, layout_history_can_go, layout_history_forward};
 use crate::chrome::sidebar::sidebar_header_update;
 use crate::chrome::status_bar::create_topbar_notice;
 use crate::clock::clock_pill::{clock_pill_new, clock_pill_set_display, clock_pill_set_expiry, clock_pill_set_timer};
