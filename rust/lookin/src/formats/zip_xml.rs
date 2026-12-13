@@ -3,6 +3,7 @@
 use crate::glib::{self, cstr, cstring, g_markup_parse_context_end_parse, g_markup_parse_context_free, g_markup_parse_context_new, g_markup_parse_context_parse, Gboolean, GHashTable, GMarkupParser};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
+use crate::formats::zip_reader::{zip_reader_has, zip_reader_read};
 
 /// GError (the public part of its structure)
 #[repr(C)]
@@ -20,8 +21,6 @@ extern "C" {
     fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
     fn g_bytes_unref(bytes: *mut c_void);
     fn g_uri_unescape_string(escaped: *const c_char, illegal: *const c_char) -> *mut c_char;
-    fn zip_reader_has(zip: *mut c_void, path: *const c_char) -> Gboolean;
-    fn zip_reader_read(zip: *mut c_void, path: *const c_char, max_size: usize, error: *mut *mut c_void) -> *mut c_void;
 }
 
 #[no_mangle]
@@ -42,10 +41,10 @@ pub unsafe extern "C" fn zip_xml_stop(error: *mut *mut c_void) {
 /// `data`; `error` NULL or a GError location.
 #[no_mangle]
 pub unsafe extern "C" fn zip_xml_parse(zip: *mut c_void, part: *const c_char, max_size: usize, optional: Gboolean, parser: *const GMarkupParser, data: *mut c_void, error: *mut *mut c_void) -> Gboolean {
-    if optional != 0 && zip_reader_has(zip, part) == 0 {
+    if optional != 0 && zip_reader_has(zip.cast(), part) == 0 {
         return 0;
     }
-    let bytes = zip_reader_read(zip, part, max_size, error);
+    let bytes = zip_reader_read(zip.cast(), part, max_size, error);
     if bytes.is_null() {
         return 0;
     }

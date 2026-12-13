@@ -7,6 +7,7 @@ use crate::gettext::{ctr_static, ntr, tr};
 use crate::glib::{self, cstr, cstring, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
+use crate::preview::preview_doc::preview_doc_count;
 
 /// Rows shown
 const ROWS: u32 = 100;
@@ -32,7 +33,6 @@ extern "C" {
     fn g_file_info_get_size(info: *mut c_void) -> i64;
     fn g_seekable_seek(seekable: *mut c_void, offset: i64, kind: c_int, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn g_input_stream_read_all(stream: *mut c_void, buffer: *mut c_void, count: usize, read: *mut usize, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn preview_doc_count(n: u64) -> *mut c_char;
 }
 
 struct Source {

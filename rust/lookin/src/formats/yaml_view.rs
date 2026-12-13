@@ -7,6 +7,7 @@ use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
+use crate::preview::preview_doc::{preview_doc_append_doc, preview_doc_count};
 
 const NO_BLOCK: c_uint = c_uint::MAX;
 const MAX_DEPTH: usize = 128;
@@ -38,8 +39,6 @@ pub struct YamlViewInfo {
 extern "C" {
     fn g_io_error_quark() -> u32;
     fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn preview_doc_count(n: u64) -> *mut c_char;
-    fn preview_doc_append_doc(doc: *mut PreviewDoc, other: *const PreviewDoc);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

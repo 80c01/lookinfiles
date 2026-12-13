@@ -5,6 +5,7 @@ use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, strdup, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
+use crate::preview::preview_doc::{preview_doc_field_styled, preview_doc_item};
 
 /// Most certificates described in detail (a CA bundle has 140)
 const MAX_DETAILED: u32 = 20;
@@ -62,8 +63,6 @@ extern "C" {
     fn g_checksum_get_digest(sum: *mut c_void, buffer: *mut u8, len: *mut usize);
     fn g_checksum_free(sum: *mut c_void);
     fn g_base64_decode(text: *const c_char, out_len: *mut usize) -> *mut u8;
-    fn preview_doc_field_styled(doc: *mut PreviewDoc, label: *const c_char, value: *const c_char, style: c_int);
-    fn preview_doc_item(doc: *mut PreviewDoc, text: *const c_char);
 }
 
 // --- DER reading ---

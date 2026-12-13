@@ -6,6 +6,7 @@ use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, strdup, GArray, GDateTime, Gboolean, KeyFile};
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::preview::preview_doc::{preview_doc_add_image, preview_doc_field_styled};
 
 /// Most events, to-dos or contacts shown
 const MAX_ITEMS: usize = 300;
@@ -37,8 +38,6 @@ extern "C" {
     fn g_key_file_get_locale_string(kf: *mut c_void, group: *const c_char, key: *const c_char, locale: *const c_char, error: *mut *mut c_void) -> *mut c_char;
     fn g_key_file_get_locale_string_list(kf: *mut c_void, group: *const c_char, key: *const c_char, locale: *const c_char, length: *mut usize, error: *mut *mut c_void) -> *mut *mut c_char;
     fn g_key_file_get_groups(kf: *mut c_void, length: *mut usize) -> *mut *mut c_char;
-    fn preview_doc_field_styled(doc: *mut PreviewDoc, label: *const c_char, value: *const c_char, style: c_int);
-    fn preview_doc_add_image(doc: *mut PreviewDoc, data: *mut c_void, max_width: c_int);
 }
 
 // --- Content lines ---

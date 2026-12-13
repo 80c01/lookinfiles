@@ -6,6 +6,7 @@ use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::preview::preview_doc::{preview_doc_append_doc, preview_doc_count};
 
 /// Most lines written; the rest is replaced by a note
 const MAX_LINES: u32 = 10000;
@@ -26,8 +27,6 @@ extern "C" {
     fn g_ascii_strtoull(nptr: *const c_char, endptr: *mut *mut c_char, base: c_uint) -> u64;
     fn g_ascii_strtod(nptr: *const c_char, endptr: *mut *mut c_char) -> f64;
     fn g_unichar_validate(ch: u32) -> Gboolean;
-    fn preview_doc_count(n: u64) -> *mut c_char;
-    fn preview_doc_append_doc(doc: *mut PreviewDoc, other: *const PreviewDoc);
 }
 
 /// JsonViewInfo
