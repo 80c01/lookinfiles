@@ -21,10 +21,9 @@ const STARTUP_OVERVIEW: c_int = 1;
 const STARTUP_CONTENTS: c_int = 2;
 
 use crate::glib::GDateTime;
+use crate::org::org_list::{org_item_parse, org_update_statistics, OrgItem};
 
 extern "C" {
-    fn org_item_parse(line: *const c_char, it: *mut OrgItem) -> Gboolean;
-    fn org_update_statistics(lines: *mut GPtrArray, cfg: *const OrgTodoConfig) -> Gboolean;
     fn g_ptr_array_insert(array: *mut GPtrArray, index: c_int, data: *mut c_void);
     fn g_ptr_array_remove_index(array: *mut GPtrArray, index: u32) -> *mut c_void;
     fn g_hash_table_add(table: *mut c_void, key: *mut c_void) -> Gboolean;
@@ -60,22 +59,11 @@ pub struct OrgTodoConfig {
 /// OrgHeading (org_doc.h)
 #[repr(C)]
 pub struct OrgHeading {
-    level: c_int,
+    pub(crate) level: c_int,
     pub(crate) keyword: *mut c_char,
-    priority: c_char,
+    pub(crate) priority: c_char,
     pub(crate) title: *mut c_char,
-    tags: *mut c_char,
-}
-
-/// OrgItem (org_doc.h)
-#[repr(C)]
-struct OrgItem {
-    indent: c_int,
-    bullet: [c_char; 12],
-    ordered: Gboolean,
-    number: c_int,
-    checkbox: c_char,
-    content: c_int,
+    pub(crate) tags: *mut c_char,
 }
 
 /// A parsed heading
@@ -1270,7 +1258,7 @@ unsafe fn todo_set(lines: *mut GPtrArray, pos: &mut OrgPos, h: c_int, cfg: *cons
         heading_store(lines, Some(&mut *pos), h, old_tc, &hd);
     }
     log_state_change(lines, pos, h, cfg, old.as_deref(), keyword, now);
-    org_update_statistics(lines, cfg);
+    org_update_statistics(lines, cfg.cast());
     true
 }
 

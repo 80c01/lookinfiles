@@ -3,6 +3,7 @@
 
 use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int};
+use crate::org::org_doc::{org_byte_to_col, org_col_to_byte, org_line, org_utf8_width};
 
 /// OrgPos (org_doc.h)
 #[repr(C)]
@@ -12,10 +13,6 @@ pub struct OrgPos {
 }
 
 extern "C" {
-    fn org_line(lines: *mut GPtrArray, i: c_int) -> *const c_char;
-    fn org_utf8_width(s: *const c_char) -> c_int;
-    fn org_col_to_byte(s: *const c_char, col: c_int) -> c_int;
-    fn org_byte_to_col(s: *const c_char, byte: c_int) -> c_int;
     fn g_ptr_array_remove_index(array: *mut GPtrArray, index: u32) -> *mut std::ffi::c_void;
     fn g_ptr_array_insert(array: *mut GPtrArray, index: c_int, data: *mut std::ffi::c_void);
 }

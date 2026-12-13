@@ -7,6 +7,7 @@ use super::org_doc::{org_col_to_byte, org_entry_end, org_heading_level, org_head
 use crate::glib::{self, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::null_mut;
+use crate::org::org_doc::{org_heading_build, org_heading_clear, org_heading_parse, org_todo_is_done, OrgHeading};
 
 /// OrgPos (org_doc.h)
 #[repr(C)]
@@ -36,24 +37,10 @@ pub struct OrgItem {
     pub(crate) content: c_int,   // byte offset of the item text
 }
 
-/// OrgHeading (org_doc.h)
-#[repr(C)]
-struct OrgHeading {
-    level: c_int,
-    keyword: *mut c_char,
-    priority: c_char,
-    title: *mut c_char,
-    tags: *mut c_char,
-}
-
 /// OrgTodoConfig (org_doc.h): only passed through
 type OrgTodoConfig = c_void;
 
 extern "C" {
-    fn org_heading_parse(line: *const c_char, cfg: *const OrgTodoConfig, h: *mut OrgHeading) -> Gboolean;
-    fn org_heading_clear(h: *mut OrgHeading);
-    fn org_heading_build(h: *const OrgHeading) -> *mut c_char;
-    fn org_todo_is_done(cfg: *const OrgTodoConfig, word: *const c_char) -> Gboolean;
     fn g_ptr_array_insert(array: *mut GPtrArray, index: c_int, data: *mut c_void);
 }
 
@@ -766,10 +753,10 @@ unsafe fn heading_stats(lines: *mut GPtrArray, h: c_int, cfg: *const OrgTodoConf
             continue;
         }
         let mut c = OrgHeading { level: 0, keyword: null_mut(), priority: 0, title: null_mut(), tags: null_mut() };
-        org_heading_parse(org_line(lines, j), cfg, &mut c);
+        org_heading_parse(org_line(lines, j), cfg.cast(), &mut c);
         if !c.keyword.is_null() {
             total += 1;
-            if org_todo_is_done(cfg, c.keyword) != 0 {
+            if org_todo_is_done(cfg.cast(), c.keyword) != 0 {
                 done += 1;
             }
         }
@@ -817,7 +804,7 @@ pub unsafe extern "C" fn org_update_statistics(lines: *mut GPtrArray, cfg: *cons
             if heading {
                 let mut hd = OrgHeading { level: 0, keyword: null_mut(), priority: 0, title: null_mut(), tags: null_mut() };
                 let text = glib::cstring(&out);
-                org_heading_parse(text.as_ptr(), cfg, &mut hd);
+                org_heading_parse(text.as_ptr(), cfg.cast(), &mut hd);
                 if !hd.tags.is_null() {
                     rebuilt = org_heading_build(&hd);
                 }
