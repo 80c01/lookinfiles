@@ -581,6 +581,7 @@ pub mod widgets {
 }
 
 pub mod workspace {
+    pub mod editor_layout;
     pub mod layout_history_stack;
     pub mod layout_store;
     pub mod session_store;
