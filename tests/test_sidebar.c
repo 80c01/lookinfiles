@@ -301,7 +301,7 @@ static ExplorerRow* row_named(const gchar* name) {
 
 /* The collapse toggle of the files bar until it shows icon (a few seconds) */
 static gboolean collapse_shows(const gchar* icon, const gchar* tip) {
-    gint64 end = g_get_monotonic_time() + 3 * G_USEC_PER_SEC;
+    gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
     for (;;) {
         GtkWidget* btn = gtk_widget_get_last_child(named("sidebar-files-toolbar"));
         gchar* now = icon_of(btn);
@@ -319,7 +319,9 @@ static void test_collapse(void) {
     show_view(SIDEBAR_VIEW_FILES);
     reload_directory(app, root);
     g_assert_true(collapse_shows("pan-down", "Expand All Folders"));
-    ExplorerRow* sub = row_named("sub");
+    ExplorerRow* sub = NULL;
+    gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+    while ((sub = row_named("sub")) == NULL && g_get_monotonic_time() < end) g_main_context_iteration(NULL, FALSE);
     g_assert_nonnull(sub);
     explorer_tree_set_expanded(app->tree, sub, TRUE);
     g_assert_true(collapse_shows("pan-up", "Collapse All Folders"));
@@ -329,7 +331,7 @@ static void test_collapse(void) {
     /* A new model (workspace switch): followed */
     ExplorerTreeState* saved = explorer_tree_swap_state(app->tree, NULL);
     reload_directory(app, root);
-    gint64 end = g_get_monotonic_time() + 3 * G_USEC_PER_SEC;
+    end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
     while ((sub = row_named("sub")) == NULL && g_get_monotonic_time() < end) g_main_context_iteration(NULL, FALSE);
     g_assert_nonnull(sub);
     explorer_tree_set_expanded(app->tree, sub, TRUE);

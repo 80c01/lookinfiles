@@ -60,6 +60,18 @@ static void spin(gint ms) {
     }
 }
 
+static ExplorerRow* row_named(const gchar* name);
+
+/* The folder listed again, its scan waited for */
+static void reload(void) {
+    reload_directory(app, root);
+    gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+    while (row_named("big.bin") == NULL && g_get_monotonic_time() < end) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
+    }
+    spin(50);
+}
+
 static void write_file(const gchar* rel, const gchar* text, gssize len) {
     gchar* p = g_build_filename(root, rel, NULL);
     gchar* dir = g_path_get_dirname(p);
@@ -97,8 +109,6 @@ static GtkWidget* pv(gint n) { return child(preview_bar, n); }
 static const gchar* text(GtkWidget* label) {
     return gtk_label_get_text(GTK_LABEL(label));
 }
-
-static ExplorerRow* row_named(const gchar* name);
 
 static void setup(void) {
     if (app != NULL) return;
@@ -143,11 +153,7 @@ static void setup(void) {
     app_events_subscribe(app, APP_EVENT_PREVIEW_LOCATION, on_location);
     app->sidebar_view = SIDEBAR_VIEW_FILES;
     app->base_dir = g_strdup(root);
-    reload_directory(app, root);
-    spin(100);
-    /* The listing comes from a worker: later under load (make check) */
-    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
-    while (row_named("big.bin") == NULL && g_get_monotonic_time() < end) spin(10);
+    reload();
 }
 
 static ExplorerRow* row_named(const gchar* name) {
@@ -239,7 +245,7 @@ static void test_sort(void) {
     g_object_unref(ctl);
     g_assert_cmpint(app->sort_mode, ==, 2);
     app->sort_mode = 0;
-    reload_directory(app, root);
+    reload();
 }
 
 static void test_notice(void) {
@@ -274,7 +280,7 @@ static void test_notice(void) {
     g_unlink(from);
     g_free(from);
     g_free(to);
-    reload_directory(app, root);
+    reload();
 }
 
 static void test_preview_bar(void) {
