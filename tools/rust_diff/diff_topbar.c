@@ -1,7 +1,8 @@
 /* Differential test of topbar (tools/rust_difftest.sh src/chrome/topbar.c),
  * on the frame of gtk_side.h. The explorer, nav_history, sidebar,
  * status_bar, search, clock_pill, sysmon_indicator and icons are Rust on both
- * sides; help_guide, help and layout_history (C) are wrapped
+ * sides, help too (the real one: the help panel shown or hidden is
+ * compared); help_guide and layout_history (C) are wrapped
  * (-Wl,--wrap: the calls noted, their answers set by the test).
  *
  * One application in a window: an explorer tree in the files panel, a
@@ -81,10 +82,6 @@ gboolean __wrap_help_guide_is_open(AppData* a) {
     (void)a;
     return guide_open;
 }
-void __wrap_toggle_help_panel(AppData* a) {
-    (void)a;
-    g_string_append(calls, "[help panel]");
-}
 void __wrap_layout_history_back(AppData* a) {
     (void)a;
     g_string_append(calls, "[layout back]");
@@ -155,6 +152,7 @@ static gchar* state(gpointer data) {
                            gtk_widget_get_visible(app->left_vbox), gtk_widget_get_visible(app->viewer_box),
                            gtk_widget_get_visible(app->editor_box), gtk_widget_get_visible(app->editor_paned),
                            gtk_widget_get_visible(app->right_paned), gtk_widget_get_visible(app->term_scroll));
+    g_string_append_printf(s, " help %d", app->help_window != NULL && gtk_widget_get_visible(app->help_window));
     gchar* d = masked(widget_dump(bar));
     g_string_append_printf(s, "\n%s", d);
     g_free(d);
