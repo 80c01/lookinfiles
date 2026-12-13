@@ -1,5 +1,6 @@
 /* Differential test of disk_usage_list (tools/rust_difftest.sh
- * src/diskuse/disk_usage_list.c, EXTRA_LDFLAGS=-Wl,--wrap=path_copy), on
+ * src/diskuse/disk_usage_list.c, EXTRA_LDFLAGS="-Wl,--wrap=gtk_tooltip_set_text
+ * -Wl,--wrap=gdk_clipboard_set_text"), on
  * the frame of gtk_side.h and disk_usage_side.h.
  *
  * Each round: a random tree of DiskNode (disk_usage_side.h), the list made
@@ -15,7 +16,8 @@
  * closed); the window resized; calls on NULL and on a widget that is not
  * the list. Compared after each step: the widget tree (the rows shown, the
  * popover), the level bars' values, the rows of the model in order with
- * the one selected, selected_name(), the handlers' and path_copy()'s calls;
+ * the one selected, selected_name(), the handlers' calls, the text
+ * path_copy() puts on the clipboard;
  * every message logged.
  *
  * usage: run <rounds> <seed> (gtk_side.h) */
@@ -36,9 +38,13 @@ void c_disk_usage_list_select(GtkWidget* list, const gchar* name);
 
 static GString* calls;
 
-void __wrap_path_copy(AppData* app, const gchar* path, PathCopyKind kind);
-void __wrap_path_copy(AppData* app, const gchar* path, PathCopyKind kind) {
-    g_string_append_printf(calls, "[copy %d %s %d]", app != NULL, path, kind);
+/* path_copy() is Rust, the real one (never wrapped): the text it puts on
+ * the clipboard is recorded (gdk_clipboard_set_text(), C, wrapped) */
+void __real_gdk_clipboard_set_text(GdkClipboard* clipboard, const char* text);
+void __wrap_gdk_clipboard_set_text(GdkClipboard* clipboard, const char* text);
+void __wrap_gdk_clipboard_set_text(GdkClipboard* clipboard, const char* text) {
+    g_string_append_printf(calls, "[copy %s]", text);
+    __real_gdk_clipboard_set_text(clipboard, text);
 }
 
 typedef struct {
