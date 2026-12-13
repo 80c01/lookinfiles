@@ -1,6 +1,6 @@
 /* Differential test of debug_session (tools/rust_difftest.sh
  * src/debug/debug_session.c HEAD, with EXTRA_LDFLAGS="-Wl,--wrap=editor_open_at
- * -Wl,--wrap=editor_save_current -Wl,--wrap=task_run_build_then"), on the
+ * -Wl,--wrap=editor_save_current"), on the
  * frame of gtk_side.h, against a fake debug adapter.
  *
  * Each side has its folder: bin/ (the fake adapter, a Python script written
@@ -28,8 +28,9 @@
  * answered: the program typed (right, missing, a folder), the arguments
  * (an open quote), OK or Cancel, then Cancel when it stays open.
  * editor_open_at() finds the fake tab of the path (logged),
- * editor_save_current() and task_run_build_then() log (the build ends a
- * moment later with the result chosen).
+ * editor_save_current() logs. The build is the real task runner's
+ * (task_run_build_then() is Rust: not wrapped) on the project's
+ * .lookinfiles/tasks.toml: /bin/true, /bin/false or no task, as chosen.
  *
  * After each step the adapter and the session are let settle (the session
  * ended, or its adapter, a running child of the side, waiting in its state
@@ -343,30 +344,15 @@ gboolean __wrap_editor_save_current(AppData* app) {
     return TRUE;
 }
 
-typedef struct {
-    AppData* app;
-    TaskRunDoneFunc done;
-    gpointer data;
-    gint result;
-} Build;
-
-static gboolean build_ends(gpointer data) {
-    Build* b = data;
-    g_string_append_printf(calls, "[built %d]", b->result);
-    b->done(b->app, b->result, b->data);
-    g_free(b);
-    return G_SOURCE_REMOVE;
-}
-
-void __real_task_run_build_then(AppData* app, TaskRunDoneFunc done, gpointer data);
-void __wrap_task_run_build_then(AppData* app, TaskRunDoneFunc done, gpointer data) {
-    g_string_append_printf(calls, "[build %d]", build_result);
-    Build* b = g_new0(Build, 1);
-    b->app = app;
-    b->done = done;
-    b->data = data;
-    b->result = build_result;
-    g_timeout_add(40, build_ends, b);
+/* The build (task_run_build_then(), Rust: the real one, never wrapped):
+ * the project's .lookinfiles/tasks.toml runs /bin/true or /bin/false, or
+ * there is none (no task: nothing else in the project makes one) */
+static void write_tasks(void) {
+    gchar* path = in_work("proj/.lookinfiles/tasks.toml");
+    g_unlink(path);
+    g_free(path);
+    if (build_result == TASK_RUN_OK) put("proj/.lookinfiles/tasks.toml", "[[task]]\nname = \"build\"\nargs = [\"/bin/true\"]\n");
+    if (build_result == TASK_RUN_FAILED) put("proj/.lookinfiles/tasks.toml", "[[task]]\nname = \"build\"\nargs = [\"/bin/false\"]\n");
 }
 
 /* --- The dialog --- */
@@ -505,10 +491,14 @@ static void settle(World* w, gint cap_ms) {
         GStatBuf sb;
         gint64 log_size = g_stat(log, &sb) == 0 ? (gint64)sb.st_size : -1;
         g_free(log);
-        gchar* now = g_strdup_printf("%s %d %u %" G_GINT64_FORMAT, st, active, (guint)calls->len, log_size);
+        /* the notice too: a build waited for says so until it ends */
+        const gchar* notice = app_notice_get(w->app, NULL, NULL);
+        if (notice == NULL) notice = "";
+        gboolean building = strcmp(notice, "Building before debugging…") == 0 || g_str_has_prefix(notice, "Running ");
+        gchar* now = g_strdup_printf("%s %d %u %" G_GINT64_FORMAT " %s", st, active, (guint)calls->len, log_size, notice);
         /* exited: a new one may come (restart) */
-        gboolean quiet = !active || (strcmp(st, "idle") == 0 && unread_requests() == 0 && !disconnecting()
-                                       && adapter_running());
+        gboolean quiet = !building && (!active || (strcmp(st, "idle") == 0 && unread_requests() == 0 && !disconnecting()
+                                       && adapter_running()));
         if (last == NULL || strcmp(last, now) != 0 || !quiet) stable_since = g_get_monotonic_time();
         g_free(last);
         last = now;
@@ -652,6 +642,7 @@ static gchar* state_of(World* w) {
     gchar* m = masked(notice);
     g_string_append_printf(s, "notice %s\n", m);
     g_free(m);
+    g_string_append_printf(s, "build page %d\n", app->build_page != NULL);
     gchar* log = new_log(w);
     g_string_append_printf(s, "adapter:\n%s", log);
     g_free(log);
@@ -989,6 +980,7 @@ static void step(World* w, gint what, GString* s) {
         break;
     case 14:
         build_result = pick_build();
+        write_tasks();
         g_string_append_printf(s, "build result %d", build_result);
         break;
     case 15: { /* a tab modified */
@@ -1053,8 +1045,10 @@ static void run(guint rounds) {
         make_folders();
         write_config();
         build_result = pick_build();
+        write_tasks();
         AppData* app = g_new0(AppData, 1);
         w.app = app;
+        app->base_dir = in_work("proj"); /* the project F7 builds when no tab has the focus */
         app->num_workspaces = 1;
         w.win = gtk_window_new();
         gtk_window_set_default_size(GTK_WINDOW(w.win), 1200, 900);
@@ -1108,6 +1102,7 @@ static void run(guint rounds) {
         }
         CALL(debug_free)(app);
         CALL(debug_free)(app); /* nothing left */
+        task_run_free(app);
         settle(&w, 1500);
         g_source_remove(answering);
         gchar* ini = read_config();
