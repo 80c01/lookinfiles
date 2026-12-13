@@ -17,6 +17,7 @@ use std::rc::{Rc, Weak};
 
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::gobject_ffi as gobject;
+use crate::theme::icons::{file_type_image_set, glyph_image_new, glyph_image_set, icon_image_new};
 
 const SUGGEST_KEY: &CStr = c"lookin-path-suggest";
 /// Entries read from one folder
@@ -31,10 +32,6 @@ type Extra = unsafe extern "C" fn(text: *const c_char, is_path: c_int, out: *mut
 
 extern "C" {
     // src/theme/icons.h (C)
-    fn icon_image_new(icon_name: *const c_char) -> *mut GtkWidget;
-    fn glyph_image_new(glyph: *const c_char) -> *mut GtkWidget;
-    fn glyph_image_set(image: *mut GtkWidget, glyph: *const c_char);
-    fn file_type_image_set(image: *mut GtkWidget, name: *const c_char, is_dir: c_int);
     fn g_markup_printf_escaped(format: *const c_char, ...) -> *mut c_char;
     fn g_utf8_collate(a: *const c_char, b: *const c_char) -> c_int;
 }

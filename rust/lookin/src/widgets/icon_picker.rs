@@ -4,15 +4,12 @@
 use crate::gtk_glue::{self, GtkWidget};
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_void, CStr};
+use crate::theme::icons::glyph_image_new;
 
 const PER_ROW: i32 = 11;
 
 /// IconPickerChanged
 type Changed = unsafe extern "C" fn(icon: *const c_char, data: *mut c_void);
-
-extern "C" {
-    fn glyph_image_new(name: *const c_char) -> *mut GtkWidget;
-}
 
 /// The callback of a picker, freed with its grid ("callback")
 #[repr(C)]
