@@ -677,6 +677,20 @@ mod with_poppler {
         >(on_viewport_resized);
         gobject::g_signal_connect_data(hadj.cast(), c"notify::page-size".as_ptr(), Some(handler), app.cast(), None,
                                        0);
+        // Gone with its window (tests build one per case): a pending refit
+        // would reach the freed view, and the next scroller gets watched
+        let destroyed = std::mem::transmute::<unsafe extern "C" fn(*mut gtk::GtkWidget, *mut c_void),
+                                              unsafe extern "C" fn()>(on_scroller_destroyed);
+        gobject::g_signal_connect_data(scroller.cast(), c"destroy".as_ptr(), Some(destroyed), null_mut(), None, 0);
+    }
+
+    unsafe extern "C" fn on_scroller_destroyed(_scroller: *mut gtk::GtkWidget, _data: *mut c_void) {
+        let ui = ui();
+        if ui.refit_timeout_id != 0 {
+            glib::g_source_remove(ui.refit_timeout_id);
+            ui.refit_timeout_id = 0;
+        }
+        ui.watched = false;
     }
 
     /// Re-render the shown PDF if the viewport width changed since it was fitted.
