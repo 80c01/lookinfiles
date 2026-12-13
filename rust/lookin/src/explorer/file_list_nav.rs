@@ -11,7 +11,7 @@ use crate::editor::editor::editor_open_file;
 use crate::media::video::video_preview_stop;
 use crate::media::video_tab::video_tab_open;
 use crate::media::audio::audio_preview_stop;
-use crate::capi::preview_state::{preview_state_kind, preview_state_path, preview_state_set_file};
+use crate::preview::preview_state::{preview_state_kind, preview_state_path, preview_state_set_file};
 use crate::explorer::remote::remote_refresh;
 use crate::explorer::remote_menu::remote_activate_selected;
 use crate::search::search::{search_clear_explorer, search_forget_viewer_match};

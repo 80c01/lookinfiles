@@ -1,8 +1,7 @@
-/* Unit tests of image_preview (rust/lookin/src/media/image_preview.rs), the
- * preview state and the C modules it calls wrapped (TEST_WRAP_test_image_preview
- * in the Makefile): a PNG rendered (its title, the format, size and mode
- * line, the picture centred, the tags), a zoomed one ("[200 %, press 0 to
- * fit]"), a missing file's message, a stale preview dropped; the zoom keys
+/* Unit tests of image_preview (rust/lookin/src/media/image_preview.rs) on
+ * the real preview_state, set by the test: a PNG rendered (its title, the
+ * format, size and mode line, the picture centred, the tags), a zoomed
+ * one ("[200 %, press 0 to fit]"), a missing file's message, a stale preview dropped; the zoom keys
  * (in, out, back to 1, the snap to 1, the bounds of pictures and slides, the
  * top of slides kept, keys of no use, nothing to zoom); "Copy Image" shown
  * only for a previewed picture. The rendering's end is seen on the busy
@@ -12,62 +11,28 @@
 #include "core/app_events.h"
 #include "core/file_types.h"
 #include "preview/preview_busy.h"
+#include "preview/preview_state.h"
 #include "search/search.h"
 #include "display_test.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
 
-static struct {
-    const gchar* path;
-    gint kind;
-    gboolean raw;
-    gdouble zoom;
-    gboolean slides;
-} S;
-
 static GString* calls;
+static gdouble seen_zoom; /* the zoom at the last stale (or set by the test) */
 
-gdouble __wrap_preview_state_zoom(const AppData* app);
-void __wrap_preview_state_set_zoom(AppData* app, gdouble zoom);
-gboolean __wrap_preview_state_raw(const AppData* app);
-gint __wrap_preview_state_kind(const AppData* app);
-const gchar* __wrap_preview_state_path(const AppData* app);
-gboolean __wrap_preview_state_slides(const AppData* app);
-
-gdouble __wrap_preview_state_zoom(const AppData* app) {
-    (void)app;
-    return S.zoom;
+/* The zoom set by the test */
+static void set_zoom(AppData* app, gdouble zoom) {
+    preview_state_set_zoom(app, zoom);
+    seen_zoom = zoom;
 }
 
-void __wrap_preview_state_set_zoom(AppData* app, gdouble zoom) {
-    (void)app;
-    g_string_append_printf(calls, " zoom %.4f", zoom);
-    S.zoom = zoom;
-}
-
-gboolean __wrap_preview_state_raw(const AppData* app) {
-    (void)app;
-    return S.raw;
-}
-
-gint __wrap_preview_state_kind(const AppData* app) {
-    (void)app;
-    return S.kind;
-}
-
-const gchar* __wrap_preview_state_path(const AppData* app) {
-    (void)app;
-    return S.path;
-}
-
-gboolean __wrap_preview_state_slides(const AppData* app) {
-    (void)app;
-    return S.slides;
-}
-
+/* The preview made stale; its zoom (the real preview_state) when changed */
 static void on_stale(AppData* app) {
-    (void)app;
+    if (preview_state_zoom(app) != seen_zoom) {
+        seen_zoom = preview_state_zoom(app);
+        g_string_append_printf(calls, " zoom %.4f", seen_zoom);
+    }
     g_string_append(calls, " stale");
 }
 
@@ -107,8 +72,7 @@ static World world_new(void) {
     gtk_window_present(GTK_WINDOW(w.win));
     spin(100);
     calls = g_string_new(NULL);
-    memset(&S, 0, sizeof(S));
-    S.zoom = 1.0;
+    seen_zoom = 1.0;
     return w;
 }
 
@@ -121,6 +85,7 @@ static void world_free(World* w) {
     spin(50);
     g_object_unref(w->busy);
     app_events_free(w->app);
+    preview_state_free(w->app);
     g_free(w->app);
     g_string_free(calls, TRUE);
     gchar* cmd = g_strdup_printf("rm -rf '%s'", w->dir);
@@ -181,8 +146,8 @@ static void test_render(void) {
     if (no_display()) return;
     World w = world_new();
     gchar* png = write_png(&w, "p.png", 40, 20);
-    S.path = png;
-    S.kind = FILE_KIND_IMAGE;
+    preview_state_set_file(w.app, png, png);
+    preview_state_set_detected(w.app, FILE_KIND_IMAGE, NULL, NULL);
     /* A viewer search left its match at "p" (offset 2) */
     search_init(w.app);
     GtkWidget* bar = g_object_ref_sink(search_bar_new(w.app, TRUE));
@@ -231,12 +196,12 @@ static void test_render(void) {
     g_assert_cmpint(gtk_text_view_get_wrap_mode(GTK_TEXT_VIEW(w.view)), ==, GTK_WRAP_NONE);
 
     /* Zoomed twice: the share of the picture and how to fit it again */
-    S.zoom = 2.0;
+    set_zoom(w.app, 2.0);
     render_wait(&w, png);
     text = buffer_text(&w);
     g_assert_nonnull(strstr(text, "  [200 %, press 0 to fit]"));
     g_free(text);
-    S.zoom = 1.0;
+    set_zoom(w.app, 1.0);
 
     /* Larger than the view: fitted */
     gchar* big = write_png(&w, "big.png", 3000, 2000);
@@ -245,12 +210,12 @@ static void test_render(void) {
     g_assert_nonnull(strstr(text, "  [fitted, press m for 1:1, + / - to zoom]"));
     g_free(text);
     /* 1:1 asked (m), shown smaller than the file: how to fit it again */
-    S.raw = TRUE;
+    preview_state_set_raw(w.app, TRUE);
     render_wait(&w, big);
     text = buffer_text(&w);
     g_assert_nonnull(strstr(text, "3000 × 2000 px"));
     g_free(text);
-    S.raw = FALSE;
+    preview_state_set_raw(w.app, FALSE);
 
     /* A missing file: its message alone */
     gchar* missing = g_build_filename(w.dir, "none.png", NULL);
@@ -293,59 +258,59 @@ static void test_zoom_keys(void) {
     if (no_display()) return;
     World w = world_new();
     /* Nothing previewed, or not a picture: the keys are not used */
-    S.kind = FILE_KIND_IMAGE;
+    preview_state_set_detected(w.app, FILE_KIND_IMAGE, NULL, NULL);
     g_assert_false(image_preview_zoom_key(w.app, GDK_KEY_plus));
-    S.path = "/x.txt";
-    S.kind = FILE_KIND_TEXT;
+    preview_state_set_file(w.app, "/x.txt", "/x.txt");
+    preview_state_set_detected(w.app, FILE_KIND_TEXT, NULL, NULL);
     g_assert_false(image_preview_zoom_key(w.app, GDK_KEY_plus));
     g_assert_cmpstr(calls->str, ==, "");
 
-    S.path = "/x.png";
-    S.kind = FILE_KIND_IMAGE;
+    preview_state_set_file(w.app, "/x.png", "/x.png");
+    preview_state_set_detected(w.app, FILE_KIND_IMAGE, NULL, NULL);
     g_assert_false(image_preview_zoom_key(w.app, GDK_KEY_m));
     g_assert_true(image_preview_zoom_key(w.app, GDK_KEY_plus));
     g_assert_cmpstr(calls->str, ==, " zoom 1.2500 stale");
     g_assert_true(image_preview_zoom_key(w.app, GDK_KEY_KP_Subtract));
-    g_assert_cmpfloat(S.zoom, ==, 1.0);
+    g_assert_cmpfloat(preview_state_zoom(w.app), ==, 1.0);
     g_string_truncate(calls, 0);
-    S.zoom = 0.995;
+    set_zoom(w.app, 0.995);
     g_assert_true(image_preview_zoom_key(w.app, GDK_KEY_equal));
     g_assert_cmpstr(calls->str, ==, " zoom 1.2437 stale");
     g_string_truncate(calls, 0);
     /* Back to 1 (snapped near it); already 1: nothing done */
-    S.zoom = 1.005;
+    set_zoom(w.app, 1.005);
     g_assert_true(image_preview_zoom_key(w.app, GDK_KEY_KP_0));
     g_assert_cmpstr(calls->str, ==, " zoom 1.0000 stale");
     g_string_truncate(calls, 0);
     g_assert_true(image_preview_zoom_key(w.app, GDK_KEY_0));
     g_assert_cmpstr(calls->str, ==, "");
     /* Within 1 % of 1 after a step: 1 */
-    S.zoom = 0.7992;
+    set_zoom(w.app, 0.7992);
     g_assert_true(image_preview_zoom_key(w.app, GDK_KEY_plus));
     g_assert_cmpstr(calls->str, ==, " zoom 1.0000 stale");
     g_string_truncate(calls, 0);
     /* The bounds of pictures */
-    S.zoom = 7.5;
+    set_zoom(w.app, 7.5);
     g_assert_true(image_preview_zoom_key(w.app, GDK_KEY_KP_Add));
-    g_assert_cmpfloat(S.zoom, ==, PREVIEW_ZOOM_MAX);
+    g_assert_cmpfloat(preview_state_zoom(w.app), ==, PREVIEW_ZOOM_MAX);
     g_string_truncate(calls, 0);
     g_assert_true(image_preview_zoom_key(w.app, GDK_KEY_plus));
     g_assert_cmpstr(calls->str, ==, "");
-    S.zoom = 0.11;
+    set_zoom(w.app, 0.11);
     g_assert_true(image_preview_zoom_key(w.app, GDK_KEY_minus));
-    g_assert_cmpfloat(S.zoom, ==, PREVIEW_ZOOM_MIN);
+    g_assert_cmpfloat(preview_state_zoom(w.app), ==, PREVIEW_ZOOM_MIN);
     g_string_truncate(calls, 0);
 
     /* A PDF zooms too; slides up to 3, their top kept */
-    S.kind = FILE_KIND_PDF;
-    S.zoom = 1.0;
+    preview_state_set_detected(w.app, FILE_KIND_PDF, NULL, NULL);
+    set_zoom(w.app, 1.0);
     g_assert_true(image_preview_zoom_key(w.app, GDK_KEY_plus));
     g_assert_cmpstr(calls->str, ==, " zoom 1.2500 stale");
     g_string_truncate(calls, 0);
-    S.kind = FILE_KIND_DOCUMENT;
-    S.slides = TRUE;
-    S.zoom = 2.9;
-    S.path = "/s.pptx";
+    preview_state_set_detected(w.app, FILE_KIND_DOCUMENT, NULL, NULL);
+    preview_state_set_slides(w.app, TRUE);
+    set_zoom(w.app, 2.9);
+    preview_state_set_file(w.app, "/s.pptx", "/s.pptx");
     GObject* buffer = G_OBJECT(gtk_text_view_get_buffer(GTK_TEXT_VIEW(w.view)));
     g_assert_null(g_object_get_data(buffer, "kept_top_path"));
     g_assert_true(image_preview_zoom_key(w.app, GDK_KEY_plus));
@@ -375,20 +340,20 @@ static void test_copy_menu(void) {
     /* Disabled at first, and while a text file is shown: nothing copied
      * (the path is a picture's, so an enabled action would copy it) */
     gchar* png = write_png(&w, "c.png", 12, 7);
-    S.path = png;
-    S.kind = FILE_KIND_IMAGE;
+    preview_state_set_file(w.app, png, png);
+    preview_state_set_detected(w.app, FILE_KIND_IMAGE, NULL, NULL);
     gtk_widget_activate_action(w.view, "image.copy-image", NULL);
     spin(300);
     g_assert_null(app_notice_get(w.app, NULL, NULL));
-    S.kind = FILE_KIND_TEXT;
+    preview_state_set_detected(w.app, FILE_KIND_TEXT, NULL, NULL);
     g_signal_emit_by_name(right, "pressed", 1, 1.0, 1.0);
-    S.kind = FILE_KIND_IMAGE;
+    preview_state_set_detected(w.app, FILE_KIND_IMAGE, NULL, NULL);
     gtk_widget_activate_action(w.view, "image.copy-image", NULL);
     spin(300);
     g_assert_null(app_notice_get(w.app, NULL, NULL));
     /* A picture: copied to the clipboard */
-    S.path = png;
-    S.kind = FILE_KIND_IMAGE;
+    preview_state_set_file(w.app, png, png);
+    preview_state_set_detected(w.app, FILE_KIND_IMAGE, NULL, NULL);
     g_signal_emit_by_name(right, "pressed", 1, 1.0, 1.0);
     guint serial0 = 0, serial = 0;
     app_notice_get(w.app, NULL, &serial0);
@@ -403,7 +368,7 @@ static void test_copy_menu(void) {
     /* A file that is not a picture after all */
     gchar* bad = g_build_filename(w.dir, "bad.png", NULL);
     g_assert_true(g_file_set_contents(bad, "no", 2, NULL));
-    S.path = bad;
+    preview_state_set_file(w.app, bad, bad);
     app_notice_get(w.app, NULL, &serial0);
     gtk_widget_activate_action(w.view, "image.copy-image", NULL);
     end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;

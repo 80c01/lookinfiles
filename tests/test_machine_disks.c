@@ -9,9 +9,9 @@
  * no private folder). The machines' folders are mounted with vfs_mount():
  * this test is the ssh they run (it answers with the output written for
  * the host) and serves SFTP (sftp_test_server.h). The explorer's
- * reload_directory() is real: its preview_state_set_file() (the file
- * shown forgotten) and terminal_open() are replaced (-Wl,--wrap), their calls recorded with the
- * folder shown; the disk's own mount
+ * reload_directory() is real, the file shown it forgets (preview_state)
+ * logged with the folder shown; terminal_open() is replaced (-Wl,--wrap),
+ * its calls recorded; the disk's own mount
  * (remote_session_files_open()) is seen by vfs_is_remote(). Needs a
  * display: skipped without one. */
 #include "explorer/machine_disks.h"
@@ -21,6 +21,7 @@
 #include "core/vfs.h"
 #include "explorer/explorer_tree.h"
 #include "explorer/file_list.h"
+#include "preview/preview_state.h"
 #include "display_test.h"
 #include "sftp_test_server.h"
 
@@ -34,13 +35,15 @@
 static GString* calls;
 static gchar* fake_dir;
 
-/* The rest of the right pane, not there; reload_directory() forgets the
- * file shown once it changed folders: the folder it shows then */
-void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name);
-void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name) {
-    (void)name;
-    /* A folder read again forgets the file shown */
-    if (path == NULL) g_string_append_printf(calls, "[reload %s]", app->base_dir);
+/* The rest of the right pane, not there. reload_directory() forgets the
+ * file shown (the real preview_state): a marker file is put in the preview,
+ * and the next event logs its loss with the folder shown then */
+#define MARK "/mdtest-mark"
+static void note_reload(AppData* app) {
+    if (preview_state_path(app) == NULL) {
+        g_string_append_printf(calls, "[reload %s]", app->base_dir);
+        preview_state_set_file(app, MARK, "mark");
+    }
 }
 
 void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd);
@@ -50,12 +53,12 @@ void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd) {
 }
 
 static void on_chrome(AppData* app) {
-    (void)app;
+    note_reload(app);
     g_string_append(calls, "[chrome]");
 }
 
 static void on_files(AppData* app) {
-    (void)app;
+    note_reload(app);
     g_string_append(calls, "[files]");
 }
 
@@ -193,6 +196,7 @@ static void setup(void) {
     g_clear_pointer(&app->current_remote_id, g_free);
     g_clear_pointer(&app->workspaces[0].remote_id, g_free);
     app_notice(app, NULL, FALSE);
+    preview_state_set_file(app, MARK, "mark");
     g_string_truncate(calls, 0);
     g_free(take_log());
 }

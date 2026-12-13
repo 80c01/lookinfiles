@@ -7,7 +7,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::preview_state::preview_state_path;
+use crate::preview::preview_state::preview_state_path;
 use crate::core::app_types::AppData;
 use crate::core::path_copy::{path_copy, path_copy_has_relative, PATH_COPY_ABSOLUTE};
 use crate::gettext::tr_static;

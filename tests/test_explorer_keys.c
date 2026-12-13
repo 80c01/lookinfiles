@@ -5,7 +5,7 @@
  * history, new file / rename / trash / bookmark dialogs, undo, disk usage
  * and deep search of the selected folder, the dedicated editor, e on a
  * text file only), the preview's (play and a video's seek: the real
- * audio and video players, raw, zoom), help, fullscreen, the key after
+ * audio and video players, raw, zoom: the real preview_state), help, fullscreen, the key after
  * the game mode's unlock, the other views' keys; the search bar opened,
  * its text and n / N (the real search.h). The C callees are replaced
  * (-Wl,--wrap); the files opened are seen by the editor's open hook.
@@ -24,6 +24,7 @@
 #include "explorer/tree_nav.h"
 #include "search/deep_search_tab.h"
 #include "notes/notes.h"
+#include "preview/preview_state.h"
 #include "search/search.h"
 #include "widgets/dialog.h"
 #include "editor/editor.h"
@@ -34,22 +35,11 @@
 
 static GString* calls;
 static gchar* root;
-static const gchar* preview_path;
-static const gchar* preview_name;
-static gint preview_kind;
-static gboolean preview_raw;
 static gboolean fullscreen;
 
 static void note(const gchar* what, const gchar* path) {
     const gchar* rel = path != NULL && g_str_has_prefix(path, root) ? path + strlen(root) : path;
     g_string_append_printf(calls, "[%s %s]", what, rel != NULL ? rel : "-");
-}
-
-void __wrap_preview_state_set_raw(AppData* a, gboolean raw);
-void __wrap_preview_state_set_raw(AppData* a, gboolean raw) {
-    (void)a;
-    g_string_append_printf(calls, "[raw %d]", raw);
-    preview_raw = raw;
 }
 
 void __wrap_toggle_help_panel(AppData* a);
@@ -90,53 +80,12 @@ void __wrap_terminal_open_remote(AppData* a, const gchar* machine_id) {
     g_string_append_printf(calls, "[ssh terminal %s]", machine_id);
 }
 
-const gchar* __wrap_preview_state_path(const AppData* a);
-const gchar* __wrap_preview_state_path(const AppData* a) {
-    (void)a;
-    return preview_path;
-}
+static AppData* app;
 
-const gchar* __wrap_preview_state_name(const AppData* a);
-const gchar* __wrap_preview_state_name(const AppData* a) {
-    (void)a;
-    return preview_name;
-}
-
-gint __wrap_preview_state_kind(const AppData* a);
-gint __wrap_preview_state_kind(const AppData* a) {
-    (void)a;
-    return preview_kind;
-}
-
-gboolean __wrap_preview_state_raw(const AppData* a);
-gboolean __wrap_preview_state_raw(const AppData* a) {
-    (void)a;
-    return preview_raw;
-}
-
-gboolean __wrap_preview_state_slides(const AppData* a);
-gboolean __wrap_preview_state_slides(const AppData* a) {
-    (void)a;
-    return FALSE;
-}
-
-gdouble __wrap_preview_state_zoom(const AppData* a);
-gdouble __wrap_preview_state_zoom(const AppData* a) {
-    (void)a;
-    return 1.0;
-}
-
-void __wrap_preview_state_set_zoom(AppData* a, gdouble zoom);
-void __wrap_preview_state_set_zoom(AppData* a, gdouble zoom) {
-    (void)a;
-    g_string_append_printf(calls, "[zoom %.2f]", zoom);
-}
-
-void __wrap_preview_state_set_file(AppData* a, const gchar* path, const gchar* name);
-void __wrap_preview_state_set_file(AppData* a, const gchar* path, const gchar* name) {
-    (void)a;
-    (void)path;
-    (void)name;
+/* What the preview shows (the real preview_state): path named name, of kind */
+static void shows(const gchar* path, const gchar* name, gint kind) {
+    preview_state_set_file(app, path, name);
+    preview_state_set_detected(app, (FileKind)kind, NULL, NULL);
 }
 
 void __wrap_gtk_window_fullscreen(GtkWindow* w);
@@ -159,7 +108,6 @@ gboolean __wrap_gtk_window_is_fullscreen(GtkWindow* w) {
     return fullscreen;
 }
 
-static AppData* app;
 static GtkWidget* win;
 static GtkWidget* search_bar; /* the explorer's (search.h, real) */
 
@@ -284,10 +232,7 @@ static void setup(void) {
     app->nav_prefix = 0;
     app->nav_recenter_step = 0;
     app->default_editor_mode = EDITOR_MODE_NOTEPAD;
-    preview_path = NULL;
-    preview_name = NULL;
-    preview_kind = FILE_KIND_TEXT;
-    preview_raw = FALSE;
+    preview_state_free(app); /* nothing shown, rendered, zoom 1 */
     gtk_widget_set_visible(app->help_window, FALSE);
     show("");
     g_string_truncate(calls, 0);
@@ -594,12 +539,11 @@ static void test_view_keys(void) {
     g_assert_false(key(GDK_KEY_e, 0));
     /* The preview's kind when it shows the row */
     gchar* pic = g_build_filename(root, "pic.png", NULL);
-    preview_path = pic;
-    preview_kind = FILE_KIND_TEXT;
+    shows(pic, "pic.png", FILE_KIND_TEXT);
     g_string_truncate(calls, 0);
     g_assert_true(key(GDK_KEY_e, 0));
     g_assert_cmpstr(calls->str, ==, "[editor pic.png]"); /* no seek: no video shown */
-    preview_path = NULL;
+    shows(NULL, NULL, FILE_KIND_TEXT);
     g_free(pic);
     /* Not a folder */
     select_name("other");
@@ -728,9 +672,8 @@ static void test_preview_keys(void) {
     /* A video shown: space and p play it and pause it (no main loop in
      * between: the stream's own news, an error on this file, comes later);
      * not raw, not without a name */
-    preview_name = "movie.mp4";
-    preview_kind = FILE_KIND_VIDEO;
     gchar* shown = g_build_filename(root, "movie.mp4", NULL);
+    shows(shown, "movie.mp4", FILE_KIND_VIDEO);
     render_video_preview(app, "movie.mp4", shown);
     g_free(shown);
     g_assert_true(on_tree_key_press(NULL, GDK_KEY_space, 0, 0, app));
@@ -741,7 +684,7 @@ static void test_preview_keys(void) {
     assert_plays(video_stream());
     gtk_media_stream_pause(video_stream());
     g_assert_cmpstr(calls->str, ==, "");
-    preview_kind = FILE_KIND_AUDIO;
+    preview_state_set_detected(app, FILE_KIND_AUDIO, NULL, NULL);
     /* The audio player: no file loaded, nothing to play */
     GtkMediaStream* stream =
         gtk_media_controls_get_media_stream(GTK_MEDIA_CONTROLS(find_named(media_stack, "audio-controls")));
@@ -761,30 +704,34 @@ static void test_preview_keys(void) {
     media_end();
     g_unlink(song);
     g_free(song);
-    preview_raw = TRUE;
+    preview_state_set_raw(app, TRUE);
     g_assert_false(key(GDK_KEY_p, 0));
-    preview_raw = FALSE;
-    preview_name = NULL;
+    preview_state_set_raw(app, FALSE);
+    shows("/x/song.ogg", NULL, FILE_KIND_AUDIO); /* no name */
     g_assert_false(key(GDK_KEY_p, 0));
     g_assert_true(key(GDK_KEY_space, 0)); /* taken all the same */
-    /* m: raw, on a renderable kind only */
-    preview_name = "b.md";
-    preview_kind = FILE_KIND_MARKDOWN;
+    /* m: raw, on a renderable kind only, the preview rendered again */
+    shows("/x/b.md", "b.md", FILE_KIND_MARKDOWN);
     g_string_truncate(calls, 0);
     g_assert_true(key(GDK_KEY_m, 0));
-    g_assert_cmpstr(calls->str, ==, "[raw 1][layout]");
-    preview_path = "/x/b.md";
+    g_assert_cmpstr(calls->str, ==, "[layout][stale]");
+    g_assert_true(preview_state_raw(app));
     g_string_truncate(calls, 0);
     g_assert_true(key(GDK_KEY_M, GDK_SHIFT_MASK));
-    g_assert_cmpstr(calls->str, ==, "[raw 0][layout][stale]");
-    preview_kind = FILE_KIND_BINARY;
+    g_assert_cmpstr(calls->str, ==, "[layout][stale]");
+    g_assert_false(preview_state_raw(app));
+    shows("/x/b.md", NULL, FILE_KIND_MARKDOWN); /* no name */
     g_assert_false(key(GDK_KEY_m, 0));
+    shows("/x/b.bin", "b.bin", FILE_KIND_BINARY);
+    g_assert_false(key(GDK_KEY_m, 0));
+    g_assert_false(preview_state_raw(app));
     /* + on a picture: its zoom */
-    preview_kind = FILE_KIND_IMAGE;
+    preview_state_set_detected(app, FILE_KIND_IMAGE, NULL, NULL);
     g_string_truncate(calls, 0);
     app->nav_prefix = 1;
     g_assert_true(key(GDK_KEY_plus, 0));
-    g_assert_cmpstr(calls->str, ==, "[zoom 1.25][stale]");
+    g_assert_cmpstr(calls->str, ==, "[stale]");
+    g_assert_cmpfloat(preview_state_zoom(app), ==, 1.25);
     g_assert_cmpint(app->nav_prefix, ==, 0);
     g_assert_false(key(GDK_KEY_plus, GDK_CONTROL_MASK));
     /* After Vim's Ctrl+W, + is the prefix's: no zoom */
@@ -793,6 +740,7 @@ static void test_preview_keys(void) {
     g_string_truncate(calls, 0);
     g_assert_true(key(GDK_KEY_plus, 0));
     g_assert_cmpstr(calls->str, ==, "");
+    g_assert_cmpfloat(preview_state_zoom(app), ==, 1.25);
     app->default_editor_mode = EDITOR_MODE_NOTEPAD;
     /* Left on the video shown, the selected row's (sub/s.txt, a video for
      * the preview): a seek, taken by the real player with the file loaded
@@ -805,9 +753,8 @@ static void test_preview_keys(void) {
     g_assert_true(key(GDK_KEY_Down, 0));
     g_assert_cmpstr(selected(), ==, "s.txt");
     gchar* nested = g_build_filename(root, "sub", "s.txt", NULL);
-    preview_path = nested;
+    shows(nested, "s.txt", FILE_KIND_VIDEO);
     media_begin();
-    preview_kind = FILE_KIND_VIDEO;
     render_video_preview(app, "s.txt", nested);
     g_string_truncate(calls, 0);
     g_assert_true(key(GDK_KEY_Left, 0));
@@ -819,14 +766,14 @@ static void test_preview_keys(void) {
     g_assert_true(key(GDK_KEY_Left, 0)); /* folded again */
     g_assert_false(explorer_tree_is_expanded(app->tree, tree_nav_selected(app)));
     media_end();
-    preview_path = movie;
+    shows(movie, "movie.mp4", FILE_KIND_VIDEO);
     g_free(nested);
     /* Not the row shown, or a prefix pending: no seek */
     select_name("a.txt");
     g_string_truncate(calls, 0);
     g_assert_true(key(GDK_KEY_Right, 0));
     g_assert_cmpstr(calls->str, ==, "");
-    preview_path = NULL;
+    shows(NULL, NULL, FILE_KIND_TEXT);
     g_free(movie);
 }
 

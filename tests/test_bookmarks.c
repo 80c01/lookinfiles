@@ -11,7 +11,7 @@
  * location and a folder on disk; built with WebKit, a web page in a
  * browser tab (the engine the stand-in module of test_web_engine,
  * tests/fake-webkit/ok), else with the default application. The default
- * application and the files view's C callees are replaced (-Wl,--wrap).
+ * application is replaced (-Wl,--wrap).
  * Needs a display: skipped without one. */
 #include "explorer/bookmarks.h"
 #include "core/app_events.h"
@@ -36,13 +36,6 @@ gboolean __wrap_g_app_info_launch_default_for_uri(const char* uri, GAppLaunchCon
     (void)error;
     g_string_append_printf(calls, "[launch %s]", uri);
     return TRUE;
-}
-
-void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name);
-void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name) {
-    (void)app;
-    (void)path;
-    (void)name;
 }
 
 static void on_chrome(AppData* app) {

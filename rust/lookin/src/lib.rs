@@ -349,6 +349,7 @@ pub mod preview {
     pub mod preview_symbols;
     pub mod preview_location;
     pub mod preview_source;
+    pub mod preview_state;
     pub mod preview_summary;
     pub mod preview_tagbar;
     pub mod ps_convert;

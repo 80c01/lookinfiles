@@ -4,7 +4,7 @@
 //! knows neither the tree nor the viewer. A remote machine's folders and
 //! file have their date polled over SFTP (vfs_watch).
 
-use crate::capi::preview_state::preview_state_path;
+use crate::preview::preview_state::preview_state_path;
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::vfs_is_remote;

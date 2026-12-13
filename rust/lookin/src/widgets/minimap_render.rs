@@ -8,7 +8,7 @@
 //!
 //! Written on the C API of GTK, cairo and Pango, as the C was.
 
-use crate::capi::preview_state::{preview_state_kind, preview_state_raw};
+use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
 use crate::core::app_types::AppData;
 use crate::core::line_diff;
 use crate::theme::palette::{self, PAL_BG_VIEW, PAL_BORDER, PAL_FG, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED,

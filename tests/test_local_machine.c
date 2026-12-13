@@ -8,14 +8,15 @@
  * eject and its notice, the errors as notices but a handled one, a disk
  * that cannot be unmounted), the terminals, and the view redrawn once
  * after a burst of monitor signals. The explorer's reload_directory() is
- * real (HOME is a folder of the test): its preview_state_set_file() (the
- * file shown forgotten) and terminal_open() are replaced (-Wl,--wrap), their calls recorded with the
- * folder shown. Needs a display: skipped without one. */
+ * real (HOME is a folder of the test), the file shown it forgets
+ * (preview_state) logged with the folder shown; terminal_open() is
+ * replaced (-Wl,--wrap), its calls recorded. Needs a display: skipped without one. */
 #include "explorer/local_machine.h"
 #include "core/app_events.h"
 #include "explorer/explorer_tree.h"
 #include "explorer/file_list.h"
 #include "explorer/remote_store.h"
+#include "preview/preview_state.h"
 #include "fake_volumes.h"
 #include "display_test.h"
 
@@ -28,13 +29,16 @@ static const gchar* rel(const gchar* path) {
     return path != NULL && g_str_has_prefix(path, home) ? path + strlen(home) : path;
 }
 
-/* The rest of the right pane, not there; reload_directory() forgets the
- * file shown once it changed folders: the folder it shows then */
-void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name);
-void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name) {
-    (void)name;
-    /* A folder read again forgets the file shown */
-    if (path == NULL) g_string_append_printf(calls, "[reload %s]", rel(app->base_dir));
+/* The rest of the right pane, not there. reload_directory() forgets the
+ * file shown (the real preview_state): a marker file is put in the preview,
+ * and the next event (or the calls cleared) logs its loss with the folder
+ * shown then */
+#define MARK "/lmtest-mark"
+static void note_reload(AppData* app) {
+    if (preview_state_path(app) == NULL) {
+        g_string_append_printf(calls, "[reload %s]", rel(app->base_dir));
+        preview_state_set_file(app, MARK, "mark");
+    }
 }
 
 void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd);
@@ -44,12 +48,12 @@ void __wrap_terminal_open(AppData* app, gboolean new_row, const gchar* cwd) {
 }
 
 static void on_chrome(AppData* app) {
-    (void)app;
+    note_reload(app);
     g_string_append(calls, "[chrome]");
 }
 
 static void on_files(AppData* app) {
-    (void)app;
+    note_reload(app);
     g_string_append(calls, "[files]");
 }
 
@@ -113,6 +117,7 @@ static void setup(void) {
     g_clear_pointer(&app->workspaces[0].remote_id, g_free);
     app_notice(app, NULL, FALSE);
     local_machine_set_expanded(TRUE);
+    note_reload(app);
     g_string_truncate(calls, 0);
 }
 
@@ -279,11 +284,13 @@ static void test_open(void) {
     g_assert_null(app->workspaces[0].remote_id);
     g_assert_cmpint(app->sidebar_view, ==, SIDEBAR_VIEW_FILES);
     /* A local folder shown: kept */
+    note_reload(app);
     g_string_truncate(calls, 0);
     g_free(app->base_dir);
     app->base_dir = g_build_filename(g_get_home_dir(), "work", NULL);
     local_machine_open_terminal(app);
     g_assert_cmpstr(calls->str, ==, "[chrome][terminal 0 /work]");
+    note_reload(app);
     g_string_truncate(calls, 0);
     local_machine_open_dir(app, NULL);
     local_machine_open(NULL);
@@ -328,6 +335,7 @@ static void test_disks(void) {
     local_machine_terminal_selected(app);
     g_assert_cmpstr(calls->str, ==, "[chrome][reload /media/data][chrome][chrome][terminal 0 /media/data]");
     /* Unmounted: the explorer leaves it first */
+    note_reload(app);
     g_string_truncate(calls, 0);
     g_free(app->base_dir);
     app->base_dir = g_build_filename(data, "sub", NULL);
@@ -340,6 +348,7 @@ static void test_disks(void) {
     g_assert_null(app_notice_get(app, NULL, NULL));
     /* A volume mounts, then opens; no terminal while not mounted */
     g_free(rebuild());
+    note_reload(app);
     g_string_truncate(calls, 0);
     g_string_truncate(fake_disk_log, 0);
     select_row_of(LOCAL_DISK_ROW, "KEY");
@@ -352,6 +361,7 @@ static void test_disks(void) {
     g_assert_cmpstr(calls->str, ==, "[chrome][reload /media/key][chrome][chrome]"); /* the files view then: no redraw; the folder read */
     /* The eject: the notice */
     g_free(rebuild());
+    note_reload(app);
     g_string_truncate(calls, 0);
     g_string_truncate(fake_disk_log, 0);
     select_row_of(LOCAL_DISK_ROW, "CD");
@@ -412,6 +422,7 @@ static void test_monitor(void) {
     setup();
     FakeVolume* v = fake_disk_add_volume("KEY", NULL, NULL, "drive-removable-media-usb", "/x", TRUE, FALSE);
     g_free(rebuild());
+    note_reload(app);
     g_string_truncate(calls, 0);
     /* A burst of signals: one redraw, 200 ms later */
     for (gint i = 0; i < 3; i++) g_signal_emit_by_name(fake_monitor, "volume-changed", v);
@@ -420,6 +431,7 @@ static void test_monitor(void) {
     WAIT_FOR(CALLS_ARE("[files]"));
     g_assert_cmpstr(calls->str, ==, "[files]");
     /* Not shown: no redraw */
+    note_reload(app);
     g_string_truncate(calls, 0);
     app->sidebar_view = SIDEBAR_VIEW_FILES;
     g_signal_emit_by_name(fake_monitor, "volume-removed", v);

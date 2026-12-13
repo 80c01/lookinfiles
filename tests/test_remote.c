@@ -10,8 +10,8 @@
  * disconnected, a refused connection's message, the keys of the view and
  * the right-click menu. This program is also the ssh the module runs (its
  * master and its SFTP server, tests/sftp_test_server.h); the disks are
- * fakes (tests/fake_volumes.h); the terminals and the files view's C
- * callees are replaced (-Wl,--wrap). Needs a display: skipped without one. */
+ * fakes (tests/fake_volumes.h); the terminals are replaced
+ * (-Wl,--wrap). Needs a display: skipped without one. */
 #include "explorer/remote.h"
 #include "core/app_events.h"
 #include "core/app_paths.h"
@@ -44,25 +44,6 @@ void __wrap_terminal_open_remote(AppData* app, const gchar* machine_id);
 void __wrap_terminal_open_remote(AppData* app, const gchar* machine_id) {
     (void)app;
     g_string_append_printf(calls, "[ssh terminal %s]", machine_id);
-}
-
-void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name);
-void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name) {
-    (void)app;
-    (void)path;
-    (void)name;
-}
-
-const gchar* __wrap_preview_state_path(const AppData* app);
-const gchar* __wrap_preview_state_path(const AppData* app) {
-    (void)app;
-    return NULL;
-}
-
-gint __wrap_preview_state_kind(const AppData* app);
-gint __wrap_preview_state_kind(const AppData* app) {
-    (void)app;
-    return 0;
 }
 
 static void on_chrome(AppData* app) {

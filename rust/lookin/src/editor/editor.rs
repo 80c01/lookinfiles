@@ -3,7 +3,7 @@
 //! dedicated editor panel, saving and the preview the saves update.
 
 use crate::latex::latex_build::{latex_build_saved, latex_build_show_pdf};
-use crate::capi::preview_state::{preview_state_kind, preview_state_path, preview_state_set_file,
+use crate::preview::preview_state::{preview_state_kind, preview_state_path, preview_state_set_file,
                                  preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom};
 use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_FILES_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,

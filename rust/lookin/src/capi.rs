@@ -330,27 +330,6 @@ pub mod office_readers {
     }
 }
 
-/// src/preview/preview_state.h
-pub mod preview_state {
-    use crate::core::app_types::AppData;
-    use crate::glib::Gboolean;
-    use std::ffi::c_int;
-
-    extern "C" {
-        pub fn preview_state_kind(app: *const AppData) -> c_int;
-        pub fn preview_state_raw(app: *const AppData) -> Gboolean;
-        pub fn preview_state_path(app: *const AppData) -> *const std::ffi::c_char;
-        pub fn preview_state_page(app: *const AppData) -> std::ffi::c_uint;
-        pub fn preview_state_zoom(app: *const AppData) -> f64;
-        pub fn preview_state_set_zoom(app: *mut AppData, zoom: f64);
-        pub fn preview_state_slides(app: *const AppData) -> Gboolean;
-        pub fn preview_state_name(app: *const AppData) -> *const std::ffi::c_char;
-        pub fn preview_state_set_file(app: *mut AppData, path: *const std::ffi::c_char, name: *const std::ffi::c_char);
-        pub fn preview_state_set_raw(app: *mut AppData, raw: Gboolean);
-        pub fn preview_state_set_from_editor(app: *mut AppData);
-    }
-}
-
 /// src/chrome/help.h (C)
 pub mod help {
     use crate::core::app_types::AppData;

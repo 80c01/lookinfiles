@@ -7,7 +7,7 @@ use crate::editor::editor::editor_open_dedicated;
 use crate::capi::help::toggle_help_panel;
 use crate::media::video::{video_preview_seek_key, video_preview_toggle_play};
 use crate::media::audio::audio_preview_toggle_play;
-use crate::capi::preview_state::{preview_state_kind, preview_state_name, preview_state_path, preview_state_raw,
+use crate::preview::preview_state::{preview_state_kind, preview_state_name, preview_state_path, preview_state_raw,
                                  preview_state_set_raw};
 use crate::search::search::{do_search, show_search};
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,

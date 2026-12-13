@@ -3,7 +3,8 @@
  * binary, an HTML page (with a browser or not), a folder, the folder shown
  * ("." and below the rows), in a git repository; the key of "open in the
  * side panel" by the editor's mode; Compare with the file chosen; Undo when
- * a move can be undone; not in another view. Its entries run (the C
+ * a move can be undone; a file's kind as the preview read it; not in
+ * another view. Its entries run (the C
  * callees replaced, -Wl,--wrap: the comparisons, the search, the
  * terminal, the launcher of the default application; built with WebKit,
  * the browser tab's engine is the stand-in module of test_web_engine,
@@ -23,6 +24,7 @@
 #include "explorer/file_moves.h"
 #include "explorer/tree_nav.h"
 #include "preview/browser.h"
+#include "preview/preview_state.h"
 #include "search/deep_search_tab.h"
 #include "widgets/dialog.h"
 #include "display_test.h"
@@ -84,25 +86,6 @@ void __wrap_terminal_open(AppData* a, gboolean new_row, const gchar* cwd) {
     (void)a;
     g_string_append_printf(calls, "[terminal %d]", new_row);
     note("in", cwd);
-}
-
-const gchar* __wrap_preview_state_path(const AppData* a);
-const gchar* __wrap_preview_state_path(const AppData* a) {
-    (void)a;
-    return NULL;
-}
-
-gint __wrap_preview_state_kind(const AppData* a);
-gint __wrap_preview_state_kind(const AppData* a) {
-    (void)a;
-    return FILE_KIND_TEXT;
-}
-
-void __wrap_preview_state_set_file(AppData* a, const gchar* path, const gchar* name);
-void __wrap_preview_state_set_file(AppData* a, const gchar* path, const gchar* name) {
-    (void)a;
-    (void)path;
-    (void)name;
 }
 
 void __wrap_gtk_file_launcher_launch(GtkFileLauncher* launcher, GtkWindow* parent, GCancellable* cancellable,
@@ -370,6 +353,14 @@ static void test_menus(void) {
     g_assert_cmpstr(tree_nav_selected(app)->name, ==, "a.txt");
     gchar* binary = g_strdup_printf("|Open (Enter)|Open With Default App%s|-|Bookmark… (Ctrl+D)", TAIL);
     assert_menu("data.bin", binary);
+    /* The kind the preview read for the file it shows (the real
+     * preview_state): a text */
+    preview_state_set_file(app, tree_nav_selected(app)->path, "data.bin");
+    preview_state_set_detected(app, FILE_KIND_TEXT, NULL, NULL);
+    gchar* shown = g_strdup_printf("|Open (Enter / e)|Open in Side Panel%s|-|Select for Compare|-|Bookmark… (Ctrl+D)", TAIL);
+    assert_menu("data.bin", shown);
+    g_free(shown);
+    preview_state_set_file(app, NULL, NULL);
     /* An HTML page: in a browser tab when there are browser tabs */
     if (browser_available()) {
         assert_menu("page.html", "|Open (Enter / e)|Open in Side Panel|Open in Browser Tab|-|Rename… (F2)|"

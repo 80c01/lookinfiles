@@ -11,7 +11,7 @@
 
 use crate::capi::code_intel::{code_intel_definition, code_intel_server_label};
 use crate::editor::editor::{editor_find_tab, editor_open_at};
-use crate::capi::preview_state::{preview_state_kind, preview_state_path};
+use crate::preview::preview_state::{preview_state_kind, preview_state_path};
 use crate::code::code_index::{code_index_find, code_index_project_files, code_index_project_root, CodeMatch, CodeQuery};
 use crate::code::code_scan::{code_scan_doc_comment, code_scan_local_definition, code_scan_preferred};
 use crate::code::code_symbol::{code_lang_detect, code_lang_family, code_lang_from_name, code_symbol_kind_name,

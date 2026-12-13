@@ -9,7 +9,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::preview_state::preview_state_path;
+use crate::preview::preview_state::preview_state_path;
 use crate::core::app_events::app_emit;
 use crate::core::app_types::AppData;
 use crate::markup::html_tags::{tag_make, TagVal::S};

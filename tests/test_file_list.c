@@ -8,15 +8,16 @@
  * history, reveal (inside: its folders expanded; outside: its folder
  * shown), Enter on each kind of row (a video: its tab in the real editor
  * panel), the collapse / expand toggle, the other views, and the Git
- * badges (read after the listing, updated in place). The other modules'
- * functions it calls in C are replaced (-Wl,--wrap): their calls are
- * recorded; the files opened are seen by the editor's open hook. Needs a
+ * badges (read after the listing, updated in place). The file shown it
+ * forgets is seen in the real preview_state; the files opened are seen by
+ * the editor's open hook. Needs a
  * display: skipped without one. */
 #include "explorer/file_list.h"
 #include "core/app_events.h"
 #include "editor/editor.h"
 #include "explorer/explorer_tree.h"
 #include "explorer/tree_nav.h"
+#include "preview/preview_state.h"
 #include "display_test.h"
 
 #include <glib/gstdio.h>
@@ -24,16 +25,23 @@
 
 static GString* calls;
 static gchar* root; /* the folder of the test */
-static gchar* preview_path;
-static gint preview_kind;
 
 static const gchar* rel(const gchar* path) {
     if (path == NULL) return "(null)";
     return g_str_has_prefix(path, root) ? path + strlen(root) : path;
 }
 
-/* reload_directory() forgets the file shown once it changed folders: the
- * folder it shows then (preview_state_set_file) */
+/* reload_directory() forgets the file shown (the real preview_state): a
+ * marker file is put in the preview, and the next event (or the calls
+ * cleared) logs its loss with the folder shown then */
+#define MARK "/fltest-mark"
+static void note_reload(AppData* app) {
+    if (preview_state_path(app) == NULL) {
+        g_string_append_printf(calls, "[reload %s]", rel(app->base_dir));
+        preview_state_set_file(app, MARK, "mark");
+    }
+}
+
 /* The editor's open hook (a file without a tab): the file opened */
 static gboolean on_open(AppData* app, const gchar* name, const gchar* path, gboolean dedicated) {
     (void)app;
@@ -42,27 +50,8 @@ static gboolean on_open(AppData* app, const gchar* name, const gchar* path, gboo
     return TRUE;
 }
 
-void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name);
-void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name) {
-    (void)name;
-    /* A folder read again forgets the file shown */
-    if (path == NULL) g_string_append_printf(calls, "[reload %s]", rel(app->base_dir));
-}
-
-const gchar* __wrap_preview_state_path(const AppData* app);
-const gchar* __wrap_preview_state_path(const AppData* app) {
-    (void)app;
-    return preview_path;
-}
-
-gint __wrap_preview_state_kind(const AppData* app);
-gint __wrap_preview_state_kind(const AppData* app) {
-    (void)app;
-    return preview_kind;
-}
-
 static void on_chrome(AppData* app) {
-    (void)app;
+    note_reload(app);
     g_string_append(calls, "[chrome]");
 }
 
@@ -316,8 +305,7 @@ static void setup(const gchar* dir) {
     g_free(d);
     settle();
     app_notice(app, NULL, FALSE);
-    g_clear_pointer(&preview_path, g_free);
-    preview_kind = 0;
+    note_reload(app);
     g_string_truncate(calls, 0);
 }
 
@@ -397,6 +385,7 @@ static void test_hidden_and_sort(void) {
     toggle_hidden_files(app);
     settle();
     assert_rows(" a/ b/ locked/ f.txt movie.mp4 pic.png z.zip");
+    note_reload(app);
     g_string_truncate(calls, 0);
     gint before = app->sort_mode;
     cycle_sort_mode(app);
@@ -423,6 +412,7 @@ static void test_merge(void) {
     g_assert_true(find("d/a") == folder);
     g_assert_cmpstr(selected(), ==, "/d/f.txt");
     /* Nothing changed: a check leaves everything */
+    note_reload(app);
     g_string_truncate(calls, 0);
     check_listing(app);
     settle();
@@ -447,6 +437,7 @@ static void test_merge(void) {
      * kept: the selection told again (the preview shows this workspace's) */
     write_file("d/n.txt", "");
     gulong id = g_signal_connect(tree, "selection-changed", G_CALLBACK(on_selection), NULL);
+    note_reload(app);
     g_string_truncate(calls, 0);
     x = at("d/a/x.txt");
     app->switching_ws = TRUE;
@@ -609,6 +600,7 @@ static void test_activate(void) {
     settle();
     g_assert_true(explorer_tree_is_expanded(tree, find("d/z.zip")));
     /* A video: a tab of its own */
+    note_reload(app);
     g_string_truncate(calls, 0);
     select_row(app, find("d/movie.mp4"));
     activate_selected_entry(app);
@@ -617,17 +609,21 @@ static void test_activate(void) {
     g_assert_cmpstr(shown, ==, "[video movie.mp4 /d/movie.mp4] of 1");
     g_free(shown);
     /* as the preview knows it (the file's kind not read again) */
+    note_reload(app);
     g_string_truncate(calls, 0);
-    preview_path = at("d/f.txt");
-    preview_kind = 6; /* FILE_KIND_VIDEO */
+    gchar* f = at("d/f.txt");
+    preview_state_set_file(app, f, "f.txt");
+    g_free(f);
+    preview_state_set_detected(app, FILE_KIND_VIDEO, NULL, NULL);
     select_row(app, find("d/f.txt"));
     activate_selected_entry(app);
     g_assert_cmpstr(calls->str, ==, "[layout][chrome][rebuilt]");
     shown = video_tab_shown();
     g_assert_cmpstr(shown, ==, "[video f.txt /d/f.txt] of 2");
     g_free(shown);
-    preview_kind = 0;
+    preview_state_set_detected(app, FILE_KIND_TEXT, NULL, NULL);
     /* An image: the viewer shown, the preview in front */
+    note_reload(app);
     g_string_truncate(calls, 0);
     gtk_widget_set_visible(app->viewer_box, FALSE);
     gtk_notebook_set_current_page(GTK_NOTEBOOK(app->notebook), 1);
@@ -637,12 +633,14 @@ static void test_activate(void) {
     g_assert_cmpint(gtk_notebook_get_current_page(GTK_NOTEBOOK(app->notebook)), ==, 0);
     g_assert_cmpstr(calls->str, ==, "[layout][chrome][rebuilt]");
     /* A text: the editor (a double click as Enter) */
+    note_reload(app);
     g_string_truncate(calls, 0);
     g_signal_emit_by_name(tree, "row-activated", find("d/f.txt"));
     g_assert_cmpstr(calls->str, ==, "[editor f.txt /d/f.txt]");
     g_assert_cmpstr(selected(), ==, "/d/f.txt");
     /* Nothing selected: nothing */
     explorer_tree_unselect_all(tree);
+    note_reload(app);
     g_string_truncate(calls, 0);
     activate_selected_entry(app);
     g_assert_cmpstr(calls->str, ==, "");
@@ -663,6 +661,7 @@ static void test_views(void) {
      * the listing read again selects the entry selected before */
     select_row(app, find("d/f.txt"));
     gulong id = g_signal_connect(tree, "selection-changed", G_CALLBACK(on_selection), NULL);
+    note_reload(app);
     g_string_truncate(calls, 0);
     toggle_remote_view(app);
     settle();

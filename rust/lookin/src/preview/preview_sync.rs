@@ -8,7 +8,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::preview_state::{preview_state_page, preview_state_path};
+use crate::preview::preview_state::{preview_state_page, preview_state_path};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::markup::md_out::{md_source_line, md_source_offset, MdOut};
 use crate::preview::preview_folding::preview_folding_restoring;

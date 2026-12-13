@@ -666,33 +666,21 @@ preview-coverage: $(BUILD_DIR)/preview_tool
 
 # TEST_WRAP_<test>: -Wl,--wrap=<function> flags, the test giving
 # __wrap_<function> in place of a module it does not run for real
-TEST_WRAP_test_machine_disks = -Wl,--wrap=terminal_open \
-	-Wl,--wrap=preview_state_set_file
+TEST_WRAP_test_machine_disks = -Wl,--wrap=terminal_open
 TEST_WRAP_test_preview_media = -Wl,--wrap=render_pdf_preview
 TEST_WRAP_test_preview_show = -Wl,--wrap=dir_preview_show \
 	-Wl,--wrap=load_file_content,--wrap=viewer_show_preview_page
 TEST_WRAP_test_machine_containers = -Wl,--wrap=terminal_open_command
 TEST_WRAP_test_machine_wsl = -Wl,--wrap=terminal_open_command
-TEST_WRAP_test_local_machine = -Wl,--wrap=g_volume_monitor_get -Wl,--wrap=terminal_open \
-	-Wl,--wrap=preview_state_set_file
-TEST_WRAP_test_file_list = \
-	-Wl,--wrap=preview_state_set_file -Wl,--wrap=preview_state_path -Wl,--wrap=preview_state_kind
-TEST_WRAP_test_bookmarks = -Wl,--wrap=g_app_info_launch_default_for_uri \
-	-Wl,--wrap=preview_state_set_file
-TEST_WRAP_test_remote = -Wl,--wrap=g_volume_monitor_get -Wl,--wrap=terminal_open -Wl,--wrap=terminal_open_remote \
-	-Wl,--wrap=preview_state_set_file -Wl,--wrap=preview_state_path \
-	-Wl,--wrap=preview_state_kind
+TEST_WRAP_test_local_machine = -Wl,--wrap=g_volume_monitor_get -Wl,--wrap=terminal_open
+TEST_WRAP_test_bookmarks = -Wl,--wrap=g_app_info_launch_default_for_uri
+TEST_WRAP_test_remote = -Wl,--wrap=g_volume_monitor_get -Wl,--wrap=terminal_open \
+	-Wl,--wrap=terminal_open_remote
 TEST_WRAP_test_files_menu = -Wl,--wrap=diff_tab_open_files -Wl,--wrap=diff_tab_open_head \
 	-Wl,--wrap=diff_tab_select_for_compare -Wl,--wrap=diff_tab_selected_for_compare \
-	-Wl,--wrap=terminal_open -Wl,--wrap=preview_state_path -Wl,--wrap=preview_state_kind \
-	-Wl,--wrap=preview_state_set_file -Wl,--wrap=gtk_file_launcher_launch \
+	-Wl,--wrap=terminal_open -Wl,--wrap=gtk_file_launcher_launch \
 	-Wl,--wrap=gtk_file_launcher_launch_finish -Wl,--wrap=gtk_gesture_single_get_current_button
-TEST_WRAP_test_explorer_keys = -Wl,--wrap=preview_state_set_raw \
-	-Wl,--wrap=toggle_help_panel \
-	-Wl,--wrap=preview_state_path \
-	-Wl,--wrap=preview_state_kind -Wl,--wrap=preview_state_name -Wl,--wrap=preview_state_raw \
-	-Wl,--wrap=preview_state_slides -Wl,--wrap=preview_state_zoom -Wl,--wrap=preview_state_set_zoom \
-	-Wl,--wrap=preview_state_set_file -Wl,--wrap=gtk_window_fullscreen \
+TEST_WRAP_test_explorer_keys = -Wl,--wrap=toggle_help_panel -Wl,--wrap=gtk_window_fullscreen \
 	-Wl,--wrap=gtk_window_unfullscreen -Wl,--wrap=gtk_window_is_fullscreen -Wl,--wrap=terminal_open \
 	-Wl,--wrap=terminal_open_remote
 TEST_WRAP_test_editor_watch = -Wl,--wrap=diff_tab_open_texts
@@ -706,7 +694,7 @@ TEST_WRAP_test_latex_build = -Wl,--wrap=load_file_content
 TEST_WRAP_test_editor_latex = -Wl,--wrap=gtk_label_set_text
 TEST_WRAP_test_editor_vim = -Wl,--wrap=code_intel_attach -Wl,--wrap=code_intel_detach
 TEST_WRAP_test_editor_emacs = -Wl,--wrap=code_intel_attach -Wl,--wrap=code_intel_detach
-TEST_WRAP_test_editor = -Wl,--wrap=code_intel_attach -Wl,--wrap=code_intel_detach -Wl,--wrap=preview_state_path -Wl,--wrap=preview_state_kind -Wl,--wrap=preview_state_set_file -Wl,--wrap=preview_state_set_raw -Wl,--wrap=preview_state_set_zoom -Wl,--wrap=preview_state_set_from_editor
+TEST_WRAP_test_editor = -Wl,--wrap=code_intel_attach -Wl,--wrap=code_intel_detach
 TEST_WRAP_test_editor_tagbar = -Wl,--wrap=code_intel_document_symbols
 TEST_WRAP_test_editor_session = -Wl,--wrap=terminal_workspace_preview_tab_count -Wl,--wrap=terminal_add_tab
 TEST_WRAP_test_editor_expand = -Wl,--wrap=code_intel_provides -Wl,--wrap=code_intel_request -Wl,--wrap=code_intel_server_column -Wl,--wrap=code_intel_byte_index -Wl,--wrap=gtk_label_set_text
@@ -728,8 +716,6 @@ TEST_WRAP_test_code_help = -Wl,--wrap=code_intel_hover -Wl,--wrap=code_intel_sig
 	-Wl,--wrap=code_intel_signature_triggers
 TEST_WRAP_test_code_refs = -Wl,--wrap=code_intel_references -Wl,--wrap=code_intel_server_label
 TEST_WRAP_test_code_nav = -Wl,--wrap=code_intel_definition -Wl,--wrap=code_intel_server_label
-TEST_WRAP_test_image_preview = -Wl,--wrap=preview_state_zoom,--wrap=preview_state_set_zoom,--wrap=preview_state_raw \
-	-Wl,--wrap=preview_state_kind,--wrap=preview_state_path,--wrap=preview_state_slides
 TEST_WRAP_test_canvas_menu = -Wl,--wrap=gtk_gesture_set_state
 TEST_WRAP_test_browser = -Wl,--wrap=gtk_uri_launcher_launch -Wl,--wrap=gtk_gesture_single_get_current_button
 

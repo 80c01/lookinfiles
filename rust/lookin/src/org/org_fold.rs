@@ -5,7 +5,7 @@
 //! The state is the C's struct OrgFold, allocated with g_new0() and kept
 //! behind app->org_fold.
 
-use crate::capi::preview_state::preview_state_path;
+use crate::preview::preview_state::preview_state_path;
 use crate::core::app_events::app_emit;
 use crate::core::app_types::AppData;
 use crate::core::file_types::is_org_file;

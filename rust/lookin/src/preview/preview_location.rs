@@ -3,7 +3,7 @@
 //! moves: the preview bar shows it (APP_EVENT_PREVIEW_LOCATION when it
 //! changes), y and Copy Path in the right-click menu copy it.
 
-use crate::capi::preview_state::preview_state_path;
+use crate::preview::preview_state::preview_state_path;
 use crate::core::app_events::{app_emit, app_notice};
 use crate::core::app_types::AppData;
 use crate::gettext::tr;

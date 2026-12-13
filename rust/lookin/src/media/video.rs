@@ -2,7 +2,7 @@
 //! media_player stream, its title, a metadata line and the track menus; in
 //! the raw view, the file's details and a hex dump of its header.
 
-use crate::capi::preview_state::{preview_state_kind, preview_state_raw};
+use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
 use crate::core::app_types::AppData;
 use crate::core::file_types::file_extension;
 use crate::gettext::tr_static;

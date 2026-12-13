@@ -13,13 +13,14 @@
  * page / current, the workspace's tabs detached, attached and freed, the
  * workspace's question, saves (written, the preview updated, LaTeX told,
  * the disk changed), buffers saved, the preview paused, tab_write. The C
- * it calls is wrapped (preview_state, code_intel); latex_build is real. Needs a
+ * it calls is wrapped (code_intel); preview_state and latex_build are real. Needs a
  * display: skipped without one. */
 #include "editor/editor.h"
 #include "core/app_events.h"
 #include "core/file_types.h"
 #include "editor/editor_private.h"
 #include "editor/editor_watch.h"
+#include "preview/preview_state.h"
 #include "widgets/diff_gutter.h"
 #include "widgets/dialog.h"
 #include "display_test.h"
@@ -28,44 +29,9 @@
 #include <string.h>
 
 static GString* events;
-static gchar* preview_path; /* what preview_state_path() gives */
-static gint preview_kind;
+static gchar* seen_path; /* the preview's file at the last [stale] */
 static gint answer = -1; /* the response to the next question (-1: none expected) */
 
-const gchar* __wrap_preview_state_path(const AppData* app);
-const gchar* __wrap_preview_state_path(const AppData* app) {
-    (void)app;
-    return preview_path;
-}
-gint __wrap_preview_state_kind(const AppData* app);
-gint __wrap_preview_state_kind(const AppData* app) {
-    (void)app;
-    return preview_kind;
-}
-void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name);
-void __wrap_preview_state_set_file(AppData* app, const gchar* path, const gchar* name) {
-    (void)app;
-    gchar* base = g_path_get_basename(path);
-    g_string_append_printf(events, "[preview %s %s]", base, name);
-    g_free(base);
-    g_free(preview_path);
-    preview_path = g_strdup(path);
-}
-void __wrap_preview_state_set_raw(AppData* app, gboolean raw);
-void __wrap_preview_state_set_raw(AppData* app, gboolean raw) {
-    (void)app;
-    g_string_append_printf(events, "[raw %d]", raw);
-}
-void __wrap_preview_state_set_zoom(AppData* app, gdouble zoom);
-void __wrap_preview_state_set_zoom(AppData* app, gdouble zoom) {
-    (void)app;
-    g_string_append_printf(events, "[zoom %.1f]", zoom);
-}
-void __wrap_preview_state_set_from_editor(AppData* app);
-void __wrap_preview_state_set_from_editor(AppData* app) {
-    (void)app;
-    g_string_append(events, "[from editor]");
-}
 void __wrap_code_intel_attach(AppData* app, EditorTab* tab);
 void __wrap_code_intel_attach(AppData* app, EditorTab* tab) {
     (void)app;
@@ -90,7 +56,19 @@ static void on_rebuilt(AppData* app) {
 static void on_layout(AppData* app) {
     on_event(app, "layout");
 }
+/* The preview (the real preview_state) made stale: its file, when another
+ * than at the last one, with the view the editor gave it */
 static void on_stale(AppData* app) {
+    const gchar* path = preview_state_path(app);
+    if (g_strcmp0(path, seen_path) != 0) {
+        gchar* base = path != NULL ? g_path_get_basename(path) : g_strdup("-");
+        g_string_append_printf(events, "[preview %s %s raw %d zoom %.1f%s]", base, preview_state_name(app),
+                               preview_state_raw(app), preview_state_zoom(app),
+                               preview_state_from_editor(app) ? " from editor" : "");
+        g_free(base);
+        g_free(seen_path);
+        seen_path = g_strdup(path);
+    }
     on_event(app, "stale");
 }
 static void on_files(AppData* app) {
@@ -165,6 +143,19 @@ static gchar* file_in(const gchar* name, const gchar* text) {
     return path;
 }
 
+/* The preview shows path (the real preview_state), as kind, raw and zoomed
+ * (an editor's file shown resets both) */
+static void shows(AppData* app, const gchar* path, gint kind) {
+    gchar* name = path != NULL ? g_path_get_basename(path) : NULL;
+    preview_state_set_file(app, path, name);
+    g_free(name);
+    preview_state_set_detected(app, (FileKind)kind, NULL, NULL);
+    preview_state_set_raw(app, TRUE);
+    preview_state_set_zoom(app, 3.0);
+    g_free(seen_path);
+    seen_path = g_strdup(path);
+}
+
 static AppData* world_new(void) {
     AppData* app = g_new0(AppData, 1);
     the.app = app;
@@ -199,9 +190,8 @@ static AppData* world_new(void) {
     app_events_subscribe(app, APP_EVENT_LATEX_SAVED, on_latex_saved);
     app->settings.latex_on_save = TRUE;
     the.dir = g_dir_make_tmp("test_editor-XXXXXX", NULL);
-    g_free(preview_path);
-    preview_path = NULL;
-    preview_kind = FILE_KIND_TEXT;
+    preview_state_free(app);
+    g_clear_pointer(&seen_path, g_free);
     answer = -1;
     spin(20);
     g_string_truncate(events, 0);
@@ -224,6 +214,7 @@ static void world_free(void) {
     g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL, NULL, NULL);
     g_free(the.dir);
     g_object_unref(app->buffer);
+    preview_state_free(app);
     g_free(app);
     the.app = NULL;
     g_string_truncate(events, 0);
@@ -344,17 +335,15 @@ static void test_open(void) {
     /* The preview's kind when it shows the file: an image kind previews a
      * text file, a text kind opens */
     gchar* txt = file_in("shown.txt", "text\n");
-    preview_path = g_strdup(txt);
-    preview_kind = FILE_KIND_IMAGE;
+    shows(app, txt, FILE_KIND_IMAGE);
     gtk_notebook_set_current_page(GTK_NOTEBOOK(app->notebook), 1);
     editor_open_file(app, "shown.txt", txt);
     g_assert_null(editor_find_tab(app, txt));
     g_assert_cmpint(gtk_notebook_get_current_page(GTK_NOTEBOOK(app->notebook)), ==, 0);
-    preview_kind = FILE_KIND_TEXT;
+    preview_state_set_detected(app, FILE_KIND_TEXT, NULL, NULL);
     editor_open_file(app, "shown.txt", txt);
     g_assert_nonnull(editor_find_tab(app, txt));
-    g_free(preview_path);
-    preview_path = NULL;
+    shows(app, NULL, FILE_KIND_TEXT);
     g_free(txt);
     /* A binary file: refused (a notice); another encoding: converted */
     gchar* bin = g_build_filename(the.dir, "data.bin", NULL);
@@ -784,7 +773,7 @@ static void test_current_and_switch(void) {
     gtk_notebook_set_current_page(GTK_NOTEBOOK(app->notebook), page_of(app->notebook, ta));
     /* Back to the preview showing a modified tab's file: written, the
      * preview made stale; paused: not */
-    preview_path = g_strdup(a);
+    shows(app, a, FILE_KIND_TEXT);
     gtk_text_buffer_set_text(ta->buffer, "edited", -1);
     g_string_truncate(events, 0);
     gtk_notebook_set_current_page(GTK_NOTEBOOK(app->notebook), 0);
@@ -869,7 +858,7 @@ static void test_close(void) {
     g_free(text);
     /* The current tab; the preview's file closed: the preview stale */
     editor_open_file(app, "b.txt", b);
-    preview_path = g_strdup(b);
+    shows(app, b, FILE_KIND_TEXT);
     app->file_dirty = TRUE;
     g_string_truncate(events, 0);
     editor_close_current(app);
@@ -958,7 +947,7 @@ static void test_save(void) {
     spin(30); /* (the status refreshed after the switch) */
     EditorTab* t = editor_find_tab(app, a);
     gtk_text_buffer_set_text(t->buffer, "new\nlines", -1);
-    g_clear_pointer(&preview_path, g_free); /* (the preview elsewhere) */
+    shows(app, NULL, FILE_KIND_TEXT); /* (the preview elsewhere) */
     g_string_truncate(events, 0);
     /* Written with the file's final break; the preview of
      * a renderable file updated */
@@ -968,7 +957,7 @@ static void test_save(void) {
     g_assert_cmpstr(text, ==, "new\nlines\r\n"); /* the lines as they are, the final break kept */
     g_free(text);
     g_assert_false(gtk_text_buffer_get_modified(t->buffer));
-    events_are("[files][raw 0][zoom 1.0][preview a.md a.md][from editor][stale][status]");
+    events_are("[files][preview a.md a.md raw 0 zoom 1.0 from editor][stale][status]");
     /* Shown already: stale only */
     g_assert_true(editor_save_current_force(app));
     events_are("[files][stale][status]");
@@ -980,10 +969,9 @@ static void test_save(void) {
     gtk_widget_grab_focus(t->view);
     events_are("[status]"); /* (the status follows the focus) */
     gtk_widget_grab_focus(app->text_view);
-    g_free(preview_path);
-    preview_path = g_strdup(tex);
+    shows(app, tex, FILE_KIND_TEXT);
     gtk_widget_grab_focus(t->view);
-    events_are("[raw 0][zoom 1.0][preview a.md a.md][from editor][stale][status][status]");
+    events_are("[preview a.md a.md raw 0 zoom 1.0 from editor][stale][status][status]");
     /* Paused: no preview */
     editor_set_preview_paused(app, t, TRUE);
     g_assert_true(editor_preview_paused(app, a));
