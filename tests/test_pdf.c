@@ -220,7 +220,8 @@ static void test_pages(void) {
     wait_text(&w, "─── Page 5 of 5 ───");
     gchar* text = buffer_text(&w);
     g_assert_nonnull(strstr(text, "A Title (doc.pdf)\n"));
-    g_assert_nonnull(strstr(text, "By Ann Author  •  PDF PDF-1."));
+    g_assert_nonnull(strstr(text, "By Ann Author  •  PDF 1."));
+    g_assert_null(strstr(text, "PDF PDF"));
     g_assert_nonnull(strstr(text, "  •  5 pages  •  "));
     g_assert_nonnull(strstr(text, "  [rendered pages, press m for text]\n\n"));
     g_assert_nonnull(strstr(text, "─── Page 1 of 5 ───\n\n"));
@@ -273,7 +274,7 @@ static void test_navigation(void) {
     show(&w, "doc.pdf", FALSE);
     wait_text(&w, "─── Page 4 of 4 ───");
     gchar* text = buffer_text(&w);
-    g_assert_true(g_str_has_prefix(text, "\n doc.pdf\nPDF PDF-1.")); /* the icon, then the name */
+    g_assert_true(g_str_has_prefix(text, "\n doc.pdf\nPDF 1.")); /* the icon, then the name */
     g_free(text);
     spin(200); /* laid out */
     GArray* offsets = g_array_new(FALSE, FALSE, sizeof(gint));

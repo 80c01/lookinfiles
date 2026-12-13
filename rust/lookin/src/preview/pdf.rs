@@ -389,7 +389,12 @@ mod with_poppler {
         let type_text = if td.converted {
             glib::g_strdup(if td.is_dvi { c"DVI".as_ptr() } else { c"PostScript".as_ptr() })
         } else {
-            glib::g_strdup_printf(c"PDF %s".as_ptr(), if !td.doc_ver.is_null() { td.doc_ver } else { c"1.x".as_ptr() })
+            // poppler's version string already starts with "PDF-"
+            let mut ver = if !td.doc_ver.is_null() { td.doc_ver as *const c_char } else { c"1.x".as_ptr() };
+            if CStr::from_ptr(ver).to_bytes().starts_with(b"PDF-") {
+                ver = ver.add(4);
+            }
+            glib::g_strdup_printf(c"PDF %s".as_ptr(), ver)
         };
         let pages_text = if td.converted && td.total_pages >= MAX_RENDER_PAGES {
             glib::g_strdup_printf(tr("first %d pages").as_ptr(), MAX_RENDER_PAGES)
