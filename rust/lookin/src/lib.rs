@@ -45,6 +45,7 @@ pub mod chrome {
     pub mod diagnostics_tab;
     pub mod sidebar;
     pub mod status_bar;
+    pub mod launcher_tab;
     pub mod user_guide;
     pub mod user_guide_search;
 }
