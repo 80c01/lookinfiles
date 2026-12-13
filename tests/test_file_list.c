@@ -148,8 +148,16 @@ static gchar* rows(void) {
     return g_string_free(s, FALSE);
 }
 
+/* Listings and git badges arrive asynchronously: under load (make check)
+ * they may land after settle(), so poll up to 5 s before comparing */
 static void assert_rows(const gchar* expected) {
     gchar* text = rows();
+    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (g_strcmp0(text, expected) != 0 && g_get_monotonic_time() < end) {
+        spin(50);
+        g_free(text);
+        text = rows();
+    }
     g_assert_cmpstr(text, ==, expected);
     g_free(text);
 }
