@@ -14,6 +14,8 @@ use crate::office::doc_writer::{
 };
 use std::ffi::{c_char, c_int, c_uint, c_void, CString};
 use std::ptr::{null, null_mut};
+use crate::office::doc_pages::doc_pages_or_text;
+use crate::preview::preview_doc::preview_symbol_text;
 
 const MAX_XML: usize = 64 * 1024 * 1024; // DOCX_MAX_XML
 const MAX_PART: usize = 16 * 1024 * 1024; // relationships, headers, properties
@@ -34,8 +36,6 @@ fn zeroed<T>() -> T {
 type Names = *mut *const c_char;
 
 extern "C" {
-    fn doc_pages_or_text(pages: Gboolean, title: *const c_char, subtitle: *const c_char, setup: *const DocPageSetup, header: *const DocModel, body: *const DocModel, footer: *const DocModel, note: *const c_char, zoom: f64) -> *mut PreviewDoc;
-    fn preview_symbol_text(text: *const c_char, font: *const c_char) -> *mut c_char;
     fn g_unichar_to_utf8(c: u32, out: *mut c_char) -> c_int;
     fn g_bytes_get_size(bytes: *mut c_void) -> usize;
     fn g_bytes_unref(bytes: *mut c_void);

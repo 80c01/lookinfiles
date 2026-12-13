@@ -6,9 +6,10 @@
 use crate::office::odp_styles::{odp_cascade_add, odp_cascade_append, odp_cascade_font_size, odp_cascade_get, odp_cascade_get_either, odp_color, odp_first_family, odp_length, odp_list_label, odp_node_attr, odp_node_is, odp_percent, odp_styles_font, odp_styles_list, odp_styles_template_part};
 use crate::glib::{self, cstr, GPtrArray, Gboolean};
 use crate::office::odt_reader::{OdpCascade, OdpList, OdpListLevel, OdpNode, OdpStyles, LIST_LEVELS};
-use crate::office::pptx_build::{SlideCell, SlideParagraph, SlideRun, SlideTable};
+use crate::office::pptx_build::{SlideParagraph, SlideRun, SlideTable};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::office::slide_render::{slide_paragraph_add_run, slide_paragraph_new, slide_table_cell, slide_table_new};
 
 const DEFAULT_SIZE: f64 = 18.0;
 const DEFAULT_LABEL_WIDTH: f64 = 17.0; // 0.6 cm
@@ -44,10 +45,6 @@ pub(crate) struct OdpTextContext {
 
 extern "C" {
     // As odt_reader.rs and odp_reader.rs declare them
-    fn slide_paragraph_new() -> *mut SlideParagraph;
-    fn slide_paragraph_add_run(para: *mut SlideParagraph, text: *const c_char, len: isize) -> *mut SlideRun;
-    fn slide_table_new(rows: c_uint, cols: c_uint) -> *mut SlideTable;
-    fn slide_table_cell(table: *mut SlideTable, row: c_uint, col: c_uint) -> *mut SlideCell;
     fn g_utf8_strup(s: *const c_char, len: isize) -> *mut c_char;
     fn g_utf8_strdown(s: *const c_char, len: isize) -> *mut c_char;
 }

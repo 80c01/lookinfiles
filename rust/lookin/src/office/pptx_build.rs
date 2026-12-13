@@ -9,6 +9,11 @@ use crate::office::pptx_theme::{pptx_body_merge, pptx_ls_clear, pptx_ls_merge, p
 use crate::preview::preview_doc::preview_symbol_text;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::{null, null_mut};
+use crate::office::slide_render::{
+    slide_new, slide_paragraph_add_run, slide_paragraph_new, slide_shape_new, slide_shape_text, slide_table_cell,
+    slide_table_new,
+};
+use crate::office::pptx::Slide;
 
 const MAX_TABLE_CELLS: u32 = 4096;
 const MAX_LEVELS: usize = 9;
@@ -238,27 +243,7 @@ pub struct SlideShape {
     pub(crate) table: *mut c_void, // SlideTable, as odp_reader.rs declares it
 }
 
-/// Slide (slide_render.h)
-#[repr(C)]
-pub struct Slide {
-    title: *mut c_char,
-    background: u32,
-    background_end: u32,
-    background_picture: *mut c_void,
-    background_tile_w: f64,
-    background_tile_h: f64,
-    shapes: *mut GPtrArray,
-    notes: *mut c_char,
-}
-
 extern "C" {
-    fn slide_new() -> *mut Slide;
-    fn slide_shape_new() -> *mut SlideShape;
-    fn slide_paragraph_new() -> *mut SlideParagraph;
-    fn slide_paragraph_add_run(para: *mut SlideParagraph, text: *const c_char, len: isize) -> *mut SlideRun;
-    fn slide_table_new(rows: c_uint, cols: c_uint) -> *mut SlideTable;
-    fn slide_table_cell(table: *mut SlideTable, row: c_uint, col: c_uint) -> *mut SlideCell;
-    fn slide_shape_text(shape: *const SlideShape) -> *mut c_char;
     fn g_array_copy(array: *mut GArray) -> *mut GArray;
     fn g_bytes_ref(bytes: *mut c_void) -> *mut c_void;
 }

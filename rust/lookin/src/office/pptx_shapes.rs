@@ -7,10 +7,11 @@ use crate::formats::zip_reader::{zip_reader_read, ZipReader};
 use crate::formats::zip_xml::{zip_xml_parse, zip_xml_relationships};
 use crate::glib::{self, cstr, GMarkupParser, GPtrArray, Gboolean};
 use crate::office::odp_geometry::SlidePathStep;
-use crate::office::pptx_build::{LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun, SlideShape};
+use crate::office::pptx_build::{LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun};
 use crate::office::pptx_theme::{Attrs, B_ANCHOR, B_BOTTOM, B_LEFT, B_RIGHT, B_SCALE, B_TOP, B_WRAP, LS_AFTER, LS_ALIGN, LS_BASELINE, LS_BEFORE, LS_BOLD, LS_BULLET, LS_BULLET_COLOR, LS_BULLET_FONT, LS_BULLET_SCALE, LS_COLOR, LS_FONT, LS_INDENT, LS_ITALIC, LS_LINE, LS_MARL, LS_SIZE, LS_STRIKE, LS_UNDERLINE, SCHEME_NAMES, add_c, change_luminance, clamp_c, local, mul_c, parse_color, pptx_ls_clear, pptx_tint, shade, sub_c, u32_of};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::office::slide_render::{slide_shape_free, slide_shape_new};
 
 const MAX_PART: usize = 32 * 1024 * 1024;
 const MAX_PICTURE: usize = 16 * 1024 * 1024;
@@ -58,8 +59,6 @@ const PATH_CURVE: c_int = 2;
 const PATH_CLOSE: c_int = 3;
 
 extern "C" {
-    fn slide_shape_new() -> *mut SlideShape;
-    fn slide_shape_free(shape: *mut SlideShape);
     fn g_ptr_array_free(array: *mut GPtrArray, free_segment: Gboolean) -> *mut *mut c_void;
     fn g_array_free(array: *mut glib::GArray, free_segment: Gboolean) -> *mut c_char;
     fn g_bytes_unref(bytes: *mut c_void);

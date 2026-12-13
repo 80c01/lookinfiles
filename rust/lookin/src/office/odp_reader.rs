@@ -6,7 +6,7 @@ use crate::office::odp_styles::{OdpGradient, odp_cascade_add, odp_cascade_add_de
 use crate::preview::preview_doc::PreviewDoc;
 use crate::formats::zip_reader::{zip_reader_free, zip_reader_has, zip_reader_open, zip_reader_read, ZipReader};
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstr, cstring, GArray, GHashTable, GPtrArray, Gboolean};
+use crate::glib::{self, cstr, cstring, GArray, GHashTable, Gboolean};
 use crate::office::odp_geometry::{odp_geometry_enhanced, odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox, OdpEnhanced, SlidePathStep};
 use crate::office::odp_text::{odp_text_paragraphs, odp_text_table, OdpTextContext};
 use crate::office::odt_reader::{OdpCascade, OdpNode, OdpStyles};
@@ -14,6 +14,10 @@ use crate::office::pptx::{Slide, SlideDeck};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
+use crate::office::slide_render::{
+    slide_deck_free, slide_deck_new, slide_deck_preview, slide_new, slide_shape_free, slide_shape_new,
+};
+use crate::office::pptx_build::SlideShape;
 
 const MAX_PART: usize = 64 * 1024 * 1024;
 const MAX_PICTURE: usize = 16 * 1024 * 1024;
@@ -38,54 +42,7 @@ const GEOM_PATH: c_int = 15;
 // SlidePathOp
 const PATH_CLOSE: c_int = 3;
 
-/// SlideShape (slide_render.h)
-#[repr(C)]
-struct SlideShape {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    rotation: f64,
-    flip_h: Gboolean,
-    flip_v: Gboolean,
-    geometry: c_int,
-    path: *mut GArray,
-    path_w: f64,
-    path_h: f64,
-    fill: u32,
-    fill_end: u32,
-    gradient_angle: f64,
-    line: u32,
-    line_width: f64,
-    fill_opacity: f64,
-    line_opacity: f64,
-    line_dashed: Gboolean,
-    shadow: u32,
-    shadow_dx: f64,
-    shadow_dy: f64,
-    shadow_opacity: f64,
-    picture: *mut c_void,
-    picture_tile_w: f64,
-    picture_tile_h: f64,
-    paragraphs: *mut GPtrArray,
-    anchor: c_int,
-    inset_left: f64,
-    inset_top: f64,
-    inset_right: f64,
-    inset_bottom: f64,
-    no_wrap: Gboolean,
-    font_scale: f64,
-    shrink_to_fit: Gboolean,
-    table: *mut c_void,
-}
-
 extern "C" {
-    fn slide_deck_new(width: f64, height: f64) -> *mut SlideDeck;
-    fn slide_deck_free(deck: *mut SlideDeck);
-    fn slide_deck_preview(deck: *const SlideDeck, title: *const c_char, subtitle: *const c_char, max_drawn: c_uint, zoom: f64) -> *mut PreviewDoc;
-    fn slide_new() -> *mut Slide;
-    fn slide_shape_new() -> *mut SlideShape;
-    fn slide_shape_free(shape: *mut SlideShape);
     fn g_hash_table_contains(table: *mut GHashTable, key: *const c_void) -> Gboolean;
     fn g_bytes_ref(bytes: *mut c_void) -> *mut c_void;
     fn g_bytes_unref(bytes: *mut c_void);

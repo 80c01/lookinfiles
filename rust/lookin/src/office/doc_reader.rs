@@ -12,6 +12,7 @@ use crate::office::doc_writer::{
 use crate::office::ole_reader::{ole_reader_read, OleReader};
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::ptr::{null, null_mut};
+use crate::office::doc_pages::doc_pages_or_text;
 
 const WORD_MAX_STREAM: usize = 64 * 1024 * 1024;
 const TABLE_MAX_STREAM: usize = 32 * 1024 * 1024;
@@ -32,7 +33,6 @@ const ALIGN_RIGHT: c_int = 2;
 const ALIGN_JUSTIFY: c_int = 3;
 
 extern "C" {
-    fn doc_pages_or_text(pages: Gboolean, title: *const c_char, subtitle: *const c_char, setup: *const DocPageSetup, header: *const DocModel, body: *const DocModel, footer: *const DocModel, note: *const c_char, zoom: f64) -> *mut PreviewDoc;
     fn g_bytes_unref(bytes: *mut c_void);
     fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
     fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);

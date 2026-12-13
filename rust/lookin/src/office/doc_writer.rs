@@ -6,6 +6,11 @@ use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::glib::{self, cstr, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::preview::preview_doc::{
+    preview_color_format, preview_doc_add_arg_span, preview_doc_add_image, preview_doc_add_paragraph_span,
+    preview_doc_append_doc,
+};
+use crate::preview::preview_doc::PreviewParagraph;
 
 const PX_PER_PT: f64 = 4.0 / 3.0; // 96 dpi
 const MAX_INDENT_PX: c_int = 400;
@@ -52,22 +57,6 @@ extern "C" {
     fn g_utf8_strup(s: *const c_char, len: isize) -> *mut c_char;
     fn g_unichar_iswide(c: u32) -> Gboolean;
     fn g_unichar_iszerowidth(c: u32) -> Gboolean;
-    fn preview_doc_add_arg_span(doc: *mut PreviewDoc, start: c_int, end: c_int, style: c_int, arg: *const c_char);
-    fn preview_doc_add_paragraph_span(doc: *mut PreviewDoc, start: c_int, end: c_int, para: *const PreviewParagraph);
-    fn preview_doc_add_image(doc: *mut PreviewDoc, data: *mut c_void, max_width: c_int);
-    fn preview_doc_append_doc(doc: *mut PreviewDoc, other: *const PreviewDoc);
-    fn preview_color_format(rgb: u32) -> *mut c_char;
-}
-
-/// PreviewParagraph (preview_doc.h)
-#[repr(C)]
-struct PreviewParagraph {
-    align: c_int,
-    left: c_int,
-    right: c_int,
-    indent: c_int,
-    above: c_int,
-    below: c_int,
 }
 
 /// DocRun (doc_writer.h)

@@ -13,6 +13,7 @@ use crate::office::doc_writer::{
 };
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
+use crate::office::doc_pages::doc_pages_preview;
 
 const MAX_PART: usize = 64 * 1024 * 1024;
 const MAX_IMAGE: usize = 16 * 1024 * 1024; // one picture
@@ -98,7 +99,6 @@ impl OdpCascade {
 }
 
 extern "C" {
-    fn doc_pages_preview(title: *const c_char, subtitle: *const c_char, setup: *const DocPageSetup, header: *const DocModel, body: *const DocModel, footer: *const DocModel, note: *const c_char, zoom: f64) -> *mut PreviewDoc;
     fn g_hash_table_contains(table: *mut GHashTable, key: *const c_void) -> Gboolean;
     fn g_bytes_get_size(bytes: *mut c_void) -> usize;
     fn g_bytes_unref(bytes: *mut c_void);

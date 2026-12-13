@@ -9,12 +9,16 @@ use crate::gettext::tr;
 use crate::glib::{self, Gboolean, GPtrArray};
 use crate::office::ole_reader::{ole_reader_has, ole_reader_read, OleReader};
 use crate::office::pptx::{Slide, SlideDeck};
-use crate::office::pptx_build::{SlideParagraph, SlideRun, SlideShape};
+use crate::office::pptx_build::{SlideParagraph, SlideShape};
 use crate::office::ppt_text::{CRun, Cf, LEVELS, Look, MASTER_PER_PT, PRun, Pf, RT_TEXT_BYTES, RT_TEXT_CHARS, TEXT_TYPES, TT_CENTER_TITLE, TT_OTHER, TT_TITLE, apply_cf, apply_pf, atom_chars, default_styles, parse_cf, parse_pf, read_master_style, rec_at, records, style_type, u16_at, u32_at, unichar_utf8};
 use crate::preview::preview_doc::preview_symbol_text;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::ptr::{null, null_mut};
+use crate::office::slide_render::{
+    slide_deck_new, slide_free, slide_new, slide_paragraph_add_run, slide_paragraph_new, slide_shape_free,
+    slide_shape_new, slide_shape_text,
+};
 
 const PPT_MAX_STREAM: usize = 64 * 1024 * 1024;
 const PICTURES_MAX_STREAM: usize = 64 * 1024 * 1024;
@@ -89,14 +93,6 @@ const GEOM_CHEVRON: c_int = 13;
 const GEOM_PENTAGON: c_int = 14;
 
 extern "C" {
-    fn slide_deck_new(width: f64, height: f64) -> *mut SlideDeck;
-    fn slide_new() -> *mut Slide;
-    fn slide_free(slide: *mut Slide);
-    fn slide_shape_new() -> *mut SlideShape;
-    fn slide_shape_free(shape: *mut SlideShape);
-    fn slide_shape_text(shape: *const SlideShape) -> *mut c_char;
-    fn slide_paragraph_new() -> *mut SlideParagraph;
-    fn slide_paragraph_add_run(para: *mut SlideParagraph, text: *const c_char, len: isize) -> *mut SlideRun;
     fn g_ptr_array_remove_index(array: *mut GPtrArray, index: u32) -> *mut c_void;
     fn g_ptr_array_steal_index(array: *mut GPtrArray, index: u32) -> *mut c_void;
     fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
