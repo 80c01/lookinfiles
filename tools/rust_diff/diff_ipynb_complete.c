@@ -1,9 +1,9 @@
 /* Differential test of ipynb_complete (tools/rust_difftest.sh
- * src/jupyter/ipynb_complete.c, with EXTRA_CFLAGS of the renames below and
- * --wrap=ipynb_tab_set_status in EXTRA_LDFLAGS), on the frame of
- * gtk_side.h and ipynb_side.h.
+ * src/jupyter/ipynb_complete.c, with EXTRA_CFLAGS of the renames below), on
+ * the frame of gtk_side.h and ipynb_side.h.
  *
- * ipynb_tab_set_status() is wrapped and logs. Each round: a tab over one of
+ * ipynb_tab_set_status() is the real one (Rust, never wrapped): the status
+ * label's text and error class are compared. Each round: a tab over one of
  * the notebooks of ipynb_side.h (code cells added at times), the side's
  * ipynb_complete_attach() on each code cell's view, and a kernel: none, or
  * a real one (ipynb_kernel.h) running a bridge that says it is idle, busy,
@@ -55,11 +55,6 @@ struct IpynbComplete {
     gint start, end;
 };
 typedef IpynbComplete Complete;
-
-void __wrap_ipynb_tab_set_status(IpynbTab* t, const gchar* text, gboolean error) {
-    (void)t;
-    IPYNB_LOG("status(%s, %d) ", text, error);
-}
 
 static void attach_all(IpynbTab* t) {
     for (guint i = 0; i < t->views->len; i++) {
