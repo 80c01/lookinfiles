@@ -19,6 +19,10 @@ use gtk4::glib::ffi as gl;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CString};
 use std::mem::MaybeUninit;
+use crate::markup::html::render_html_to_buffer;
+use crate::markup::html_tags::ensure_html_tags;
+use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
+use crate::markup::math_paintable::math_paintable_new;
 
 type Widget = gtk::GtkWidget;
 
@@ -44,19 +48,6 @@ pub struct IpynbOutput {
     pub text: *mut c_char,
     pub image: *mut gl::GBytes,
     pub mime: *mut c_char,
-}
-
-extern "C" {
-    // markup/html_tags.h, markup/html.h, markup/markdown.h, markup/math_paintable.h (C)
-    fn ensure_html_tags(buffer: *mut gtk::GtkTextBuffer);
-    fn render_html_to_buffer(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView, html_text: *const c_char,
-                             doc_path: *const c_char, is_preview: Gboolean, file_name: *const c_char, total_size: i64);
-    fn ensure_markdown_tags(buffer: *mut gtk::GtkTextBuffer);
-    fn render_markdown_to_buffer(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView,
-                                 markdown_text: *const c_char, doc_path: *const c_char, is_preview: Gboolean,
-                                 file_name: *const c_char, total_size: i64);
-    fn math_paintable_new(pc: *mut gtk4::pango::ffi::PangoContext, tex: *const c_char, display: Gboolean,
-                          size_px: c_double, descent: *mut c_int) -> *mut gdk::GdkPaintable;
 }
 
 static mut CSS_DONE: bool = false;

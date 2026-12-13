@@ -32,6 +32,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
 use std::mem::MaybeUninit;
 use std::ptr::{null, null_mut};
+use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 
 type Widget = gtk::GtkWidget;
 type Clicked = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
@@ -48,14 +49,6 @@ const MAX_OUTPUT_LINES: c_uint = 200;
 extern "C" {
     fn gtk_source_buffer_new(table: *mut gtk::GtkTextTagTable) -> *mut gtk::GtkTextBuffer;
     fn gtk_source_view_new_with_buffer(buffer: *mut gtk::GtkTextBuffer) -> *mut Widget;
-}
-
-extern "C" {
-    // markup/markdown.h (C)
-    fn ensure_markdown_tags(buffer: *mut gtk::GtkTextBuffer);
-    fn render_markdown_to_buffer(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView,
-                                 markdown_text: *const c_char, doc_path: *const c_char, is_preview: Gboolean,
-                                 file_name: *const c_char, total_size: i64);
 }
 
 unsafe fn doc(t: *mut IpynbTab) -> *mut IpynbDoc {

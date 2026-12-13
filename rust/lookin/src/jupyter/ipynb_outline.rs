@@ -3,15 +3,12 @@
 
 use crate::glib::{self, cstr, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void};
+use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_markdown};
+use crate::jupyter::ipynb_doc::{ipynb_doc_cell_source, ipynb_doc_cell_type, ipynb_doc_n_cells};
 
 const CELL_MARKDOWN: c_int = 1;
 
 extern "C" {
-    fn ipynb_doc_n_cells(doc: *const c_void) -> c_uint;
-    fn ipynb_doc_cell_type(doc: *const c_void, index: c_uint) -> c_int;
-    fn ipynb_doc_cell_source(doc: *const c_void, index: c_uint) -> *mut c_char;
-    fn code_outline_entries_new() -> *mut GPtrArray;
-    fn code_outline_markdown(text: *const c_char, len: usize) -> *mut GPtrArray;
     fn g_ptr_array_extend_and_steal(array: *mut GPtrArray, other: *mut GPtrArray);
 }
 
@@ -30,7 +27,7 @@ struct CodeOutlineEntry {
 
 /// The headings of the Markdown cell at index (a new array)
 unsafe fn cell_headings(doc: *const c_void, index: c_uint) -> *mut GPtrArray {
-    let source = ipynb_doc_cell_source(doc, index);
+    let source = ipynb_doc_cell_source(doc.cast(), index);
     let len = cstr(source).map_or(0, <[u8]>::len);
     let headings = code_outline_markdown(source, len);
     glib::g_free(source.cast());
@@ -42,9 +39,9 @@ unsafe fn cell_headings(doc: *const c_void, index: c_uint) -> *mut GPtrArray {
 #[no_mangle]
 pub unsafe extern "C" fn ipynb_outline_headings(doc: *const c_void) -> *mut GPtrArray {
     let out = code_outline_entries_new();
-    let n = if doc.is_null() { 0 } else { ipynb_doc_n_cells(doc) };
+    let n = if doc.is_null() { 0 } else { ipynb_doc_n_cells(doc.cast()) };
     for i in 0..n {
-        if ipynb_doc_cell_type(doc, i) != CELL_MARKDOWN {
+        if ipynb_doc_cell_type(doc.cast(), i) != CELL_MARKDOWN {
             continue;
         }
         let headings = cell_headings(doc, i);
@@ -73,7 +70,7 @@ pub unsafe extern "C" fn ipynb_outline_same(a: *const GPtrArray, b: *const GPtrA
 /// `doc` is NULL or an IpynbDoc.
 #[no_mangle]
 pub unsafe extern "C" fn ipynb_outline_cell_level(doc: *const c_void, index: c_uint) -> c_uint {
-    if doc.is_null() || ipynb_doc_cell_type(doc, index) != CELL_MARKDOWN {
+    if doc.is_null() || ipynb_doc_cell_type(doc.cast(), index) != CELL_MARKDOWN {
         return 0;
     }
     let headings = cell_headings(doc, index);
