@@ -6,6 +6,8 @@ use crate::glib::{self, cstr, GArray, GHashTable, GPtrArray, Gboolean};
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::file_types::file_extension;
+use crate::core::vfs::{vfs_is_remote, vfs_list};
 
 /// DirScanSort (SORT_NAME 0: by name only)
 const SORT_DATE: c_int = 1;
@@ -42,9 +44,6 @@ type TaskThreadFunc = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void
 
 extern "C" {
     // vfs.h, called by name (a test can replace them with -Wl,--wrap)
-    fn vfs_is_remote(path: *const c_char) -> Gboolean;
-    fn vfs_list(path: *const c_char, cancel: *mut c_void, error: *mut *mut c_void) -> *mut GPtrArray;
-    fn file_extension(name: *const c_char) -> *const c_char;
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
     fn g_dir_open(path: *const c_char, flags: c_uint, error: *mut *mut c_void) -> *mut c_void;
     fn g_dir_read_name(dir: *mut c_void) -> *const c_char;
