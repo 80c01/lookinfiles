@@ -1,5 +1,6 @@
 /* Differential test of text_style (tools/rust_difftest.sh
- * src/theme/text_style.c, with EXTRA_LDFLAGS=-Wl,--wrap=theme_add_css),
+ * src/theme/text_style.c, with
+ * EXTRA_LDFLAGS=-Wl,--wrap=gtk_css_provider_load_from_string),
  * run under xvfb-run. The state is the process's (the scheme loaded, its
  * buffers, the display styled) and GtkSourceView's scheme manager, so each
  * round runs each side in a child process of its own, the old C (c_*) then
@@ -15,8 +16,10 @@
  * made. Compared: everything the child logs: results, each view's name,
  * classes, monospace and margins, each buffer's language, highlighting and
  * scheme (its id and styles of its own and of its parent scheme), the
- * scheme file written, the CSS added (theme_add_css() wrapped) and what
- * is printed to stderr.
+ * scheme file written, the CSS added (theme_add_css() is Rust: the real
+ * one, never wrapped; the CSS it loads is noted, from the GTK call
+ * gtk_css_provider_load_from_string(), wrapped, without the palette's
+ * @define-color lines) and what is printed to stderr.
  *
  * usage: run <rounds> <seed> */
 #include "theme/text_style.h"
@@ -44,9 +47,17 @@ static gint pick(gint n) {
     return g_rand_int_range(rnd, 0, n);
 }
 
-void __wrap_theme_add_css(const gchar* css);
-void __wrap_theme_add_css(const gchar* css) {
+void __real_gtk_css_provider_load_from_string(GtkCssProvider* provider, const char* string);
+void __wrap_gtk_css_provider_load_from_string(GtkCssProvider* provider, const char* string);
+void __wrap_gtk_css_provider_load_from_string(GtkCssProvider* provider, const char* string) {
+    const gchar* css = string;
+    for (const gchar* p = string; p != NULL && *p != '\0';) { /* after the palette's colours */
+        const gchar* nl = strchr(p, '\n');
+        if (!g_str_has_prefix(p, "@define-color ") || nl == NULL) break;
+        p = css = nl + 1;
+    }
     g_string_append_printf(out, "  css %s\n", css);
+    __real_gtk_css_provider_load_from_string(provider, string);
 }
 
 static void on_printerr(const gchar* text) {
