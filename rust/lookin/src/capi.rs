@@ -2,15 +2,6 @@
 //! header (once a module is ported, its callers use its Rust functions and
 //! its block here goes)
 
-/// src/chrome/help.h (C)
-pub mod help {
-    use crate::core::app_types::AppData;
-
-    extern "C" {
-        pub fn toggle_help_panel(app: *mut AppData);
-    }
-}
-
 /// src/media/jpeg_decode.h (C)
 pub mod jpeg_decode {
     use gtk4::gdk_pixbuf::ffi::GdkPixbuf;

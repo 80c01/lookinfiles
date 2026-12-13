@@ -5,7 +5,7 @@
 //! Written on the C API of GTK, as the C was (src/preview/viewer.c).
 
 use crate::canvas::canvas_preview::canvas_preview_show;
-use crate::capi::help::toggle_help_panel;
+use crate::chrome::help::toggle_help_panel;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};

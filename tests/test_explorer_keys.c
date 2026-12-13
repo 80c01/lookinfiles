@@ -11,6 +11,7 @@
  * (-Wl,--wrap); the files opened are seen by the editor's open hook.
  * Needs a display: skipped without one. */
 #include "explorer/explorer_keys.h"
+#include "chrome/help.h"
 #include "media/audio.h"
 #include "media/video.h"
 #include "core/app_events.h"
@@ -36,12 +37,6 @@
 static GString* calls;
 static gchar* root;
 static gboolean fullscreen;
-
-void __wrap_toggle_help_panel(AppData* a);
-void __wrap_toggle_help_panel(AppData* a) {
-    g_string_append(calls, "[help]");
-    gtk_widget_set_visible(a->help_window, !gtk_widget_get_visible(a->help_window));
-}
 
 /* The editor's open hook (a file without a tab): the file opened, as a
  * page of its own. In the side panel, the focus first given to a decoy:
@@ -177,7 +172,7 @@ static void setup(void) {
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), gtk_label_new("2"), gtk_label_new("Two"));
         app->viewer_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_box_append(GTK_BOX(app->viewer_box), app->notebook);
-        app->help_window = gtk_label_new("help");
+        create_help_panel(NULL, app); /* the real cheat sheet (Rust: not wrapped) */
         gtk_box_append(GTK_BOX(app->viewer_box), app->help_window);
         GtkWidget* scroll = gtk_scrolled_window_new();
         gtk_widget_set_size_request(scroll, 300, -1);
@@ -413,7 +408,7 @@ static void test_navigation(void) {
     hide_search(app);
     select_name("f13.txt");
     g_assert_true(key(GDK_KEY_question, GDK_SHIFT_MASK)); /* ? the help, not a search */
-    g_assert_cmpstr(calls->str, ==, "[help]");
+    g_assert_true(gtk_widget_get_visible(app->help_window));
     g_assert_false(gtk_widget_get_visible(search_bar));
     g_assert_true(key(GDK_KEY_question, GDK_SHIFT_MASK));
     /* Emacs: C-o the dedicated editor, the focus kept; C-l in turns; C-x o */
