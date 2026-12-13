@@ -13,6 +13,7 @@
  * skipped without one. */
 #include "core/app_events.h"
 #include "editor/editor.h"
+#include "editor/editor_fold.h"
 #include "editor/editor_modes.h"
 #include "editor/editor_modes_private.h"
 #include "editor/editor_watch.h"
@@ -134,6 +135,9 @@ static void world_free(World* w) {
     EditorModeState* st = &w->st;
     for (EditorTab* t = made_view(w); t != NULL; t = made_view(w)) editor_close_tab(w->app, t);
     editor_watch_free(w->app); /* (save watches the file) */
+    /* The test's own tab: its fold timers stopped, or they would read this
+     * world's app in a later test's loop */
+    editor_fold_release(&w->tab);
     g_clear_pointer(&w->app->editors, g_list_free);
     vim_free(&w->tab);
     the_world = NULL; /* (no dialog to answer any more) */
