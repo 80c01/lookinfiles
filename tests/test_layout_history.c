@@ -1,9 +1,8 @@
 /* Unit tests of layout_history (rust/lookin/src/workspace/layout_history.rs)
  * on the real editor, terminal (VTE terminals, their "shell" a fake that
- * waits), editor_layout and layouts modules; workspace.c (C) replaced:
- * workspace_switch() and workspace_show_panels() counted
- * (TEST_WRAP_test_layout_history). The first entry at init, a change
- * recorded once settled (the same arrangement not twice, a tab moved to
+ * waits), editor_layout, layouts and workspace modules
+ * (workspace_show_panels() counted through its chrome event). The first
+ * entry at init, a change recorded once settled (the same arrangement not twice, a tab moved to
  * another pane a step), back and forward putting the panels and the editor
  * tabs back, what holds recording
  * (switching workspace, a held layout, a preview), flush, another
@@ -27,21 +26,30 @@ static GtkWidget* win;
 static gchar* dir;
 static gint shows, chrome;
 
-void __wrap_workspace_switch(AppData* a, gint idx);
-void __wrap_workspace_switch(AppData* a, gint idx) {
-    (void)a;
-    (void)idx;
-}
+/* The real workspace: workspace_show_panels() seen by the chrome event it
+ * emits while switching_ws is set, once per call (until an event comes
+ * with switching_ws unset). workspace_switch() clears
+ * game_mode_just_unlocked before its event, showing the panels does not:
+ * the test keeps it set. */
+static gint period; /* 0, or the call seen: 1 show, 2 switch */
 
-void __wrap_workspace_show_panels(AppData* a);
-void __wrap_workspace_show_panels(AppData* a) {
+static void on_any_event(AppData* a) {
     g_assert_true(a == app);
-    shows++;
+    if (!app->switching_ws) period = 0;
 }
 
 static void on_chrome(AppData* a) {
-    (void)a;
-    chrome++;
+    on_any_event(a);
+    if (!app->switching_ws) {
+        chrome++;
+        return;
+    }
+    gint kind = app->game_mode_just_unlocked ? 1 : 2;
+    app->game_mode_just_unlocked = TRUE;
+    if (kind <= period) return; /* (a show seen first was the switch's) */
+    if (period == 1) shows--;
+    if (kind == 1) shows++;
+    period = kind;
 }
 
 static void spin(gint ms) {
@@ -88,11 +96,17 @@ static void setup(void) {
     app->editor_notebook = editor_notebook_new(app);
     gtk_box_append(GTK_BOX(app->editor_box), app->editor_notebook);
     app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, layout_history_on_change);
+    for (gint e = 0; e < APP_EVENT_COUNT; e++) {
+        if (e != APP_EVENT_CHROME_CHANGED) app_events_subscribe(app, e, on_any_event);
+    }
     app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, on_chrome);
-    shows = chrome = 0;
+    shows = chrome = period = 0;
+    app->game_mode_just_unlocked = TRUE;
 }
 
 static void teardown(void) {
+    /* A listing the real workspace started ends with the window */
+    if (app->dir_cancellable != NULL) g_cancellable_cancel(app->dir_cancellable);
     layout_history_free(app);
     g_assert_null(app->layout_history_state);
     g_assert_null(app->workspaces[0].layout_history);

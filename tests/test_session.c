@@ -1,9 +1,7 @@
 /* Unit tests of session (rust/lookin/src/workspace/session.rs) on the real
- * session_store, layout_store, editor and editor_session modules;
- * workspace.c (C) replaced (TEST_WRAP_test_session): workspace_switch()
- * makes the workspace current, workspace_add() adds one,
- * workspace_restore_state() records its arguments and gives the workspace
- * its folder. Saving at quit (workspaces without a folder skipped, the
+ * session_store, layout_store, editor, editor_session and workspace modules
+ * (an explorer tree outside the window; the workspaces' state checked:
+ * folder, expanded folders, selection, hidden files, sort, view). Saving at quit (workspaces without a folder skipped, the
  * current one, the selection of the files view only, an unknown machine
  * dropped, expanded folders sorted, the panels; a failure printed), a
  * workspace saved on its own (out of range, no folder), opened in a new
@@ -14,6 +12,8 @@
 #include "workspace/session.h"
 #include "core/app_events.h"
 #include "editor/editor.h"
+#include "explorer/explorer_tree.h"
+#include "workspace/workspace.h"
 #include "widgets/dialog.h"
 #include "workspace/session_store.h"
 #include "display_test.h"
@@ -22,7 +22,6 @@
 static AppData* app;
 static GtkWidget* win;
 static gchar* dir;
-static GString* calls;
 static gint changed;
 
 static void init_workspace(VirtualLayout* ws) {
@@ -33,34 +32,23 @@ static void init_workspace(VirtualLayout* ws) {
     ws->expanded_paths = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 }
 
-void __wrap_workspace_switch(AppData* a, gint idx);
-void __wrap_workspace_switch(AppData* a, gint idx) {
-    g_assert_true(a == app);
-    g_string_append_printf(calls, "switch %d;", idx);
-    app->current_ws = idx;
-}
-
-void __wrap_workspace_add(AppData* a);
-void __wrap_workspace_add(AppData* a) {
-    g_assert_true(a == app);
-    g_string_append(calls, "add;");
-    init_workspace(&app->workspaces[app->num_workspaces]);
-    app->current_ws = app->num_workspaces++;
-}
-
-void __wrap_workspace_restore_state(AppData* a, gint idx, const gchar* d, const gchar* const* expanded,
-                                    const gchar* selected, gboolean show_hidden, gint sort_mode, gint view);
-void __wrap_workspace_restore_state(AppData* a, gint idx, const gchar* d, const gchar* const* expanded,
-                                    const gchar* selected, gboolean show_hidden, gint sort_mode, gint view) {
-    g_assert_true(a == app);
-    gchar* base = g_path_get_basename(d);
-    gchar* sel = selected != NULL ? g_path_get_basename(selected) : g_strdup("-");
-    g_string_append_printf(calls, "restore %d %s %u %s %d %d %d;", idx, base,
-                           expanded != NULL ? g_strv_length((gchar**)expanded) : 0, sel, show_hidden, sort_mode, view);
+/* Workspace i as restored: folder (base name), expanded folders,
+ * selection (base name), hidden files, sort, view */
+static gchar* ws_state(gint i) {
+    VirtualLayout* ws = &app->workspaces[i];
+    gchar* base = ws->base_dir != NULL ? g_path_get_basename(ws->base_dir) : g_strdup("-");
+    gchar* sel = ws->selected_path != NULL ? g_path_get_basename(ws->selected_path) : g_strdup("-");
+    gchar* r = g_strdup_printf("%s %u %s %d %d %d", base, g_hash_table_size(ws->expanded_paths), sel, ws->show_hidden,
+                               ws->sort_mode, ws->sidebar_view);
     g_free(sel);
     g_free(base);
-    g_free(app->workspaces[idx].base_dir);
-    app->workspaces[idx].base_dir = g_strdup(d);
+    return r;
+}
+
+static void assert_ws(gint i, const gchar* want) {
+    gchar* got = ws_state(i);
+    g_assert_cmpstr(got, ==, want);
+    g_free(got);
 }
 
 static void on_changed(AppData* a) {
@@ -79,7 +67,11 @@ static void setup(gint n) {
     app->buffer = g_object_ref(gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->text_view)));
     app->notebook = gtk_notebook_new();
     app->left_vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    app->tree_view = gtk_button_new_with_label("tree");
+    app->base_dir = g_strdup(dir);
+    app->start_dir = g_strdup(dir);
+    app->expanded_paths = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    app->tree = explorer_tree_new();
+    app->tree_view = explorer_tree_get_widget(app->tree);
     gtk_box_append(GTK_BOX(app->left_vbox), app->tree_view);
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_box_append(GTK_BOX(box), app->left_vbox);
@@ -89,7 +81,6 @@ static void setup(gint n) {
     app->window = GTK_WINDOW(win);
     for (gint i = 0; i < n; i++) init_workspace(&app->workspaces[i]);
     app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, on_changed);
-    g_string_truncate(calls, 0);
     changed = 0;
     gchar* p = session_default_path();
     g_unlink(p);
@@ -97,6 +88,8 @@ static void setup(gint n) {
 }
 
 static void teardown(void) {
+    /* The listing the real workspace started ends with the window */
+    if (app->dir_cancellable != NULL) g_cancellable_cancel(app->dir_cancellable);
     gtk_window_destroy(GTK_WINDOW(win));
     app_events_free(app);
     g_object_unref(app->buffer);
@@ -254,7 +247,7 @@ static void test_open_workspace(void) {
     g_free(want);
     g_clear_error(&err);
     g_free(gone);
-    g_assert_cmpstr(calls->str, ==, "");
+    g_assert_cmpint(app->num_workspaces, ==, 1);
     /* Everything hidden in the file: the preview shown */
     write_file("ok.ini", "[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=%s/b\nselected=%s/b/two.c\nexpanded=%s/b/x;\n"
                          "hidden=true\nsort=3\nview=2\nExplorer=false\nPreview=false\nTerminal=false\n"
@@ -262,8 +255,9 @@ static void test_open_workspace(void) {
     gchar* ok = path_in("ok.ini");
     g_assert_true(session_open_workspace(app, ok, &err));
     g_assert_null(err);
-    g_assert_cmpstr(calls->str, ==, "add;restore 1 b 1 two.c 1 3 2;switch 1;");
     g_assert_cmpint(app->num_workspaces, ==, 2);
+    g_assert_cmpint(app->current_ws, ==, 1);
+    assert_ws(1, "b 1 two.c 1 3 2");
     VirtualLayout* ws = &app->workspaces[1];
     g_assert_false(ws->files_vis);
     g_assert_true(ws->preview_vis);
@@ -272,27 +266,29 @@ static void test_open_workspace(void) {
     /* A missing selection is not given */
     write_file("nosel.ini", "[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=%s/a\nselected=%s/a/none\n");
     gchar* nosel = path_in("nosel.ini");
-    g_string_truncate(calls, 0);
     g_assert_true(session_open_workspace(app, nosel, NULL));
-    g_assert_cmpstr(calls->str, ==, "add;restore 2 a 0 - 0 0 0;");
+    g_assert_cmpint(app->num_workspaces, ==, 3);
+    g_assert_cmpint(app->current_ws, ==, 2);
+    assert_ws(2, "a 0 - 0 0 0");
     /* A machine unknown: added, not restored */
     write_file("remote.ini", "[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=/remote/x\nremote=m1\n");
     gchar* remote = path_in("remote.ini");
-    g_string_truncate(calls, 0);
     g_assert_false(session_open_workspace(app, remote, &err));
     g_assert_null(err);
-    g_assert_cmpstr(calls->str, ==, "add;");
+    g_assert_cmpint(app->num_workspaces, ==, 4); /* added in the start folder */
+    g_assert_cmpstr(app->workspaces[3].base_dir, ==, dir);
     g_free(remote);
     /* All in use */
-    app->num_workspaces = MAX_VIRTUAL_LAYOUTS;
-    g_string_truncate(calls, 0);
+    while (app->num_workspaces < MAX_VIRTUAL_LAYOUTS) workspace_add(app);
+    gint current = app->current_ws;
     g_assert_false(session_open_workspace(app, ok, &err));
     g_assert_error(err, G_IO_ERROR, G_IO_ERROR_FAILED);
     want = g_strdup_printf("All %d workspaces are in use", MAX_VIRTUAL_LAYOUTS);
     g_assert_cmpstr(err->message, ==, want);
     g_free(want);
     g_clear_error(&err);
-    g_assert_cmpstr(calls->str, ==, "");
+    g_assert_cmpint(app->num_workspaces, ==, MAX_VIRTUAL_LAYOUTS);
+    g_assert_cmpint(app->current_ws, ==, current);
     g_free(nosel);
     g_free(ok);
     g_free(missing);
@@ -317,34 +313,40 @@ static void test_restore(void) {
     g_assert_false(session_restore(app));
     write_session("[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=%s/gone\n");
     g_assert_false(session_restore(app));
-    g_assert_cmpstr(calls->str, ==, "");
+    g_assert_cmpint(app->num_workspaces, ==, 1);
     /* The gone one skipped, the third current */
     write_session("[Session]\nworkspaces=3\ncurrent=3\n\n[Workspace 1]\ndir=%s/a\n\n[Workspace 2]\ndir=%s/gone\n\n"
                   "[Workspace 3]\ndir=%s/b\n");
     g_assert_true(session_restore(app));
-    g_assert_cmpstr(calls->str, ==, "restore 0 a 0 - 0 0 0;add;restore 1 b 0 - 0 0 0;");
     g_assert_cmpint(app->num_workspaces, ==, 2);
     g_assert_cmpint(app->current_ws, ==, 1);
+    assert_ws(0, "a 0 - 0 0 0");
+    assert_ws(1, "b 0 - 0 0 0");
     g_assert_true(gtk_window_get_focus(GTK_WINDOW(win)) == app->tree_view);
     teardown();
     /* The first current: shown again; the explorer hidden keeps the focus */
     setup(1);
-    write_session("[Session]\nworkspaces=2\ncurrent=1\n\n[Workspace 1]\ndir=%s/a\n\n[Workspace 2]\ndir=%s/b\n");
+    write_session("[Session]\nworkspaces=2\ncurrent=1\n\n[Workspace 1]\ndir=%s/a\nExplorer=false\n\n[Workspace 2]\n"
+                  "dir=%s/b\n");
     gtk_widget_set_visible(app->left_vbox, FALSE);
     gtk_widget_grab_focus(app->text_view);
     g_assert_true(session_restore(app));
-    g_assert_cmpstr(calls->str, ==, "restore 0 a 0 - 0 0 0;add;restore 1 b 0 - 0 0 0;switch 0;");
+    g_assert_cmpint(app->num_workspaces, ==, 2);
     g_assert_cmpint(app->current_ws, ==, 0);
+    assert_ws(0, "a 0 - 0 0 0");
+    assert_ws(1, "b 0 - 0 0 0");
     g_assert_true(gtk_window_get_focus(GTK_WINDOW(win)) == app->text_view);
     teardown();
     /* A machine unknown counts as shown */
     setup(1);
     write_session("[Session]\nworkspaces=2\ncurrent=2\n\n[Workspace 1]\ndir=/remote/x\nremote=m1\n\n[Workspace 2]\n"
-                  "dir=%s/b\n");
+                  "dir=%s/b\nExplorer=false\n");
     gtk_widget_set_visible(app->left_vbox, FALSE); /* the current one shown: the focus stays */
     gtk_widget_grab_focus(app->text_view);
     g_assert_true(session_restore(app));
-    g_assert_cmpstr(calls->str, ==, "add;restore 1 b 0 - 0 0 0;");
+    g_assert_cmpint(app->num_workspaces, ==, 2);
+    g_assert_cmpint(app->current_ws, ==, 1);
+    assert_ws(1, "b 0 - 0 0 0");
     g_assert_true(gtk_window_get_focus(GTK_WINDOW(win)) == app->text_view);
     teardown();
     /* At most MAX_VIRTUAL_LAYOUTS */
@@ -362,14 +364,13 @@ int main(int argc, char** argv) {
     g_setenv("LANGUAGE", "C", TRUE);
     dir = g_dir_make_tmp("test-session-XXXXXX", NULL);
     g_setenv("XDG_CONFIG_HOME", dir, TRUE);
-    static const gchar* const MK[] = {"a", "b"};
+    static const gchar* const MK[] = {"a", "b", "b/x"};
     for (guint i = 0; i < G_N_ELEMENTS(MK); i++) {
         gchar* p = path_in(MK[i]);
         g_mkdir(p, 0700);
         g_free(p);
     }
     write_file("b/two.c", "text\n");
-    calls = g_string_new(NULL);
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/session/save_now", test_save_now);
     g_test_add_func("/session/save_workspace", test_save_workspace);

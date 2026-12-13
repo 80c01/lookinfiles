@@ -8,7 +8,8 @@
 
 use super::main_window::{main_window_build, APP_NAME, APP_VERSION};
 use crate::canvas::canvas_view::canvas_view_open;
-use crate::capi::{ui, workspace};
+use crate::capi::ui;
+use crate::workspace::workspace;
 use crate::workspace::session;
 use crate::chrome::{preferences, topbar};
 use crate::workspace::layout_history;

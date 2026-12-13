@@ -5,7 +5,8 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::{ui, workspace};
+use crate::capi::ui;
+use crate::workspace::workspace;
 use crate::chrome::topbar;
 use crate::workspace::{layout_history, layout_switcher, session_bookmark};
 use crate::chrome::help::create_help_panel;
@@ -409,7 +410,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
         profile_mark(c"terminal".as_ptr());
     }
     workspace::workspaces_init(app);
-    let ws_minimap = workspace::create_workspace_minimap(app);
+    let ws_minimap = crate::workspace::workspace_minimap::create_workspace_minimap(app);
     let layouts_btn = icon_button_new(c"view-grid".as_ptr(), crate::gettext::tr("Workspace Layouts (Alt+L)").as_ptr());
     gtk::gtk_widget_add_css_class(layouts_btn, c"status-pill".as_ptr());
     connect_swapped(layouts_btn.cast(), c"clicked", layout_switcher::layout_switcher_show as *const (), app.cast());

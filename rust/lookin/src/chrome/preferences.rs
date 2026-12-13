@@ -5,7 +5,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::workspace::{workspace_set_preview_minimap, workspace_set_preview_tagbar};
+use crate::workspace::workspace::{workspace_set_preview_minimap, workspace_set_preview_tagbar};
 use crate::chrome::themes::{
     themes_page_finish, themes_page_focus, themes_page_free, themes_page_handle, themes_page_new, themes_page_widget,
     ThemesPage,

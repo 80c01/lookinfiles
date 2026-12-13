@@ -29,7 +29,7 @@ use crate::workspace::editor_layout::{editor_layout_apply_spare, editor_layout_c
 #[cfg(have_vte)]
 use crate::workspace::layout_store::{term_layout_count, term_layout_free, term_layout_parse};
 use crate::workspace::layout_store::{layout_store_tool_tab_place, saved_layout_free, saved_layout_new, SavedLayout};
-use crate::capi::workspace::{workspace_show_panels, workspace_switch};
+use crate::workspace::workspace::{workspace_show_panels, workspace_switch};
 use gtk4::ffi as gtk;
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gl;

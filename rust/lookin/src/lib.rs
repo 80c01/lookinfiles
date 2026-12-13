@@ -606,7 +606,9 @@ pub mod workspace {
     pub mod session_bookmark;
     pub mod session_store;
     pub mod tab_tree;
+    pub mod workspace;
     pub mod workspace_menu;
+    pub mod workspace_minimap;
 }
 
 /// Called by the program so that the library is linked: its functions are

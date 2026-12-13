@@ -1,8 +1,8 @@
 /* Unit tests of layout_switcher (rust/lookin/src/workspace/layout_switcher.rs)
  * on the real editor, terminal (VTE terminals, their "shell" a fake that
- * waits), editor_layout, layout_store and layouts modules; workspace.c (C)
- * replaced: workspace_switch() and workspace_show_panels() counted
- * (TEST_WRAP_test_layout_switcher). Without the top-bar button shown, the
+ * waits), editor_layout, layout_store, layouts and workspace modules
+ * (workspace_switch() and workspace_show_panels() counted through their
+ * chrome event). Without the top-bar button shown, the
  * Edit Layouts dialog; the rows (current, default, saved, Auto with open
  * files, the presets), the first selected; Alt+L or a second show selecting
  * the next (wrapping); a selected row previewed after the delay and put back
@@ -11,6 +11,7 @@
  * Needs a display and VTE: skipped without. */
 #include "workspace/layout_switcher.h"
 #include "core/app_events.h"
+#include "explorer/explorer_tree.h"
 #include "editor/editor.h"
 #include "terminal/terminal.h"
 #include "widgets/dialog.h"
@@ -27,17 +28,29 @@ static gchar* dir;
 static gint shows, switches, quits, dialogs;
 static guint dismisser;
 
-void __wrap_workspace_switch(AppData* a, gint idx);
-void __wrap_workspace_switch(AppData* a, gint idx) {
+/* The real workspace: workspace_switch() and workspace_show_panels() seen
+ * by the chrome event each emits while switching_ws is set, one per call
+ * (until an event comes with switching_ws unset; a terminal spawned for the
+ * panel emits one before, the rows selected after). A switch clears
+ * game_mode_just_unlocked before its event, showing the panels does not:
+ * the test keeps it set. */
+static gint period; /* 0, or the call seen: 1 show, 2 switch */
+
+static void on_any_event(AppData* a) {
     g_assert_true(a == app);
-    g_assert_cmpint(idx, ==, app->current_ws);
-    switches++;
+    if (!app->switching_ws) period = 0;
 }
 
-void __wrap_workspace_show_panels(AppData* a);
-void __wrap_workspace_show_panels(AppData* a) {
-    g_assert_true(a == app);
-    shows++;
+static void on_workspace_chrome(AppData* a) {
+    on_any_event(a);
+    if (!app->switching_ws) return;
+    gint kind = app->game_mode_just_unlocked ? 1 : 2;
+    app->game_mode_just_unlocked = TRUE;
+    if (kind <= period) return; /* (a show seen first was the switch's) */
+    if (period == 1) shows--;
+    if (kind == 1) shows++;
+    if (kind == 2) switches++;
+    period = kind;
 }
 
 static void on_quit(AppData* a) {
@@ -89,6 +102,10 @@ static void setup(gboolean button) {
     win = display_test_window(app_dialog_window_overlay_new(top));
     gtk_window_set_default_size(GTK_WINDOW(win), 900, 500);
     app->window = GTK_WINDOW(win);
+    /* The explorer the real workspace lists into (outside the window) */
+    app->tree = explorer_tree_new();
+    app->tree_view = g_object_ref_sink(explorer_tree_get_widget(app->tree));
+    app->expanded_paths = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     terminal_init(app, app->term_scroll);
     for (gint w = 0; w < 2; w++) {
         VirtualLayout* ws = &app->workspaces[w];
@@ -104,12 +121,19 @@ static void setup(gboolean button) {
     app->editor_notebook = editor_notebook_new(app);
     gtk_box_append(GTK_BOX(app->editor_box), app->editor_notebook);
     app_events_subscribe(app, APP_EVENT_QUIT, on_quit);
-    shows = switches = quits = dialogs = 0;
+    for (gint e = 0; e < APP_EVENT_COUNT; e++) {
+        if (e != APP_EVENT_CHROME_CHANGED) app_events_subscribe(app, e, on_any_event);
+    }
+    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, on_workspace_chrome);
+    shows = switches = quits = dialogs = period = 0;
+    app->game_mode_just_unlocked = TRUE;
     dismisser = g_timeout_add(20, dismiss, NULL);
     spin(50);
 }
 
 static void teardown(void) {
+    /* The listing the real workspace started ends with the window */
+    if (app->dir_cancellable != NULL) g_cancellable_cancel(app->dir_cancellable);
     spin(30);
     g_source_remove(dismisser);
     editor_free_tabs(app, app->editors, TRUE);

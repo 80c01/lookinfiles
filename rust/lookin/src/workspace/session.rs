@@ -6,7 +6,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::workspace::{workspace_add, workspace_restore_state, workspace_switch};
+use crate::workspace::workspace::{workspace_add, workspace_restore_state, workspace_switch};
 #[cfg(have_vte)]
 use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};

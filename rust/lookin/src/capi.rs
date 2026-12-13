@@ -2,30 +2,6 @@
 //! header (once a module is ported, its callers use its Rust functions and
 //! its block here goes)
 
-/// src/workspace/workspace.h (C)
-pub mod workspace {
-    use crate::core::app_types::AppData;
-    use crate::glib::Gboolean;
-    use gtk4::ffi::GtkWidget;
-    use std::ffi::{c_char, c_int};
-
-    extern "C" {
-        pub fn workspace_set_preview_tagbar(app: *mut AppData, shown: Gboolean);
-        pub fn workspace_set_preview_minimap(app: *mut AppData, enabled: Gboolean);
-        pub fn workspace_switch(app: *mut AppData, idx: c_int);
-        pub fn workspace_show_panels(app: *mut AppData);
-        pub fn workspace_add(app: *mut AppData);
-        pub fn workspace_restore_state(app: *mut AppData, idx: c_int, dir: *const c_char, expanded: *const *const c_char,
-                                       selected: *const c_char, show_hidden: Gboolean, sort_mode: c_int, view: c_int);
-        pub fn workspaces_init(app: *mut AppData);
-        pub fn workspace_save_current(app: *mut AppData);
-        pub fn workspace_apply_positions(app: *mut AppData);
-        pub fn workspace_apply_default_layout(app: *mut AppData);
-        pub fn create_workspace_minimap(app: *mut AppData) -> *mut GtkWidget;
-        pub fn workspace_view_free(app: *mut AppData);
-    }
-}
-
 /// src/media/jpeg_decode.h (C)
 pub mod jpeg_decode {
     use gtk4::gdk_pixbuf::ffi::GdkPixbuf;
