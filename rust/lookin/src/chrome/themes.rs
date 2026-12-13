@@ -15,7 +15,7 @@ use crate::media::image_utils::pixbuf_from_file;
 use crate::theme::fonts::{fonts_family, fonts_mark_base, fonts_size, fonts_valid_family};
 use crate::theme::icon_sets::icon_sets_use;
 use crate::theme::image_theme::{image_theme_derive, ImageTheme};
-use crate::theme::palette::{palette_color, palette_rgb, palette_set};
+use crate::theme::palette::{palette_color, palette_rgb, palette_set, PAL_BORDER_STRONG};
 use crate::theme::text_tags::text_tags_refresh_all;
 #[cfg(have_gsv)]
 use crate::theme::text_style::text_style_refresh_scheme;
@@ -52,7 +52,6 @@ const FONT_COUNT: usize = 2; // FONT_UI, FONT_CODE
 const FONTS_MIN_SIZE: c_int = 6;
 const FONTS_MAX_SIZE: c_int = 72;
 const PAL_COUNT: c_int = crate::theme::palette::ROLES.len() as c_int;
-const PAL_BORDER_STRONG: c_int = 16;
 /// Colours shown for each theme in the list: bg_view, fg_text, accent,
 /// syn_keyword, syn_string, syn_function
 const SWATCHES: [c_int; 6] = [3, 19, 25, 67, 69, 72];
@@ -476,7 +475,7 @@ unsafe extern "C" fn draw_swatch(area: *mut gtk::GtkDrawingArea, cr: *mut cairo:
     cairo::cairo_rectangle(cr, 0.5, 0.5, (width - 1) as f64, (height - 1) as f64);
     cairo::cairo_fill_preserve(cr);
     let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    palette_rgb(PAL_BORDER_STRONG, &mut r, &mut g, &mut b);
+    palette_rgb(PAL_BORDER_STRONG as c_int, &mut r, &mut g, &mut b);
     cairo::cairo_set_source_rgb(cr, r, g, b);
     cairo::cairo_set_line_width(cr, 1.0);
     cairo::cairo_stroke(cr);
