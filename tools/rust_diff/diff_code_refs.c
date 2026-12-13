@@ -10,8 +10,9 @@
  * lines), code_intel_server_label(), editor_open_at() (a tab or none),
  * editor_find_tab(), editor_remove_page(), editor_page_set_movable(),
  * editor_page_set_layout_key(), editor_page_show_context_menu(),
- * git_tab_page(), code_nav_remember(), remote_path_display_name(). The
- * index lookup (a worker) is real. Steps: find at the cursor (on a word or
+ * code_nav_remember(), remote_path_display_name(). The Git page is the
+ * real Git tab's (Rust: git_tab_page() is not wrapped). The index lookup
+ * (a worker) is real. Steps: find at the cursor (on a word or
  * not, a text tab), the server's answer, implementations shown, a search
  * shown (results with lengths, notes, an area that describes and opens
  * its files) or set in a page set aside, searching, the Search page
@@ -30,7 +31,7 @@
  * Build: EXTRA_LDFLAGS="-Wl,--wrap=code_intel_references -Wl,--wrap=code_intel_server_label
  *   -Wl,--wrap=editor_open_at -Wl,--wrap=editor_find_tab -Wl,--wrap=editor_remove_page
  *   -Wl,--wrap=editor_page_set_movable -Wl,--wrap=editor_page_set_layout_key
- *   -Wl,--wrap=editor_page_show_context_menu -Wl,--wrap=git_tab_page
+ *   -Wl,--wrap=editor_page_show_context_menu
  *   -Wl,--wrap=code_nav_remember -Wl,--wrap=remote_path_display_name"
  * usage: run <rounds> <seed> (gtk_side.h) */
 #include "code/code_refs.h"
@@ -38,6 +39,7 @@
 #include "code/code_intel.h"
 #include "code/lsp_protocol.h"
 #include "editor/editor.h"
+#include "git/git_tab.h"
 #include "gtk_side.h"
 
 #include <glib/gstdio.h>
@@ -69,7 +71,6 @@ gboolean c_code_refs_close_shown(AppData* app);
 static GString* events;
 static gchar* root;      /* the project folder of this side */
 static gchar* outside;   /* a file out of it */
-static GtkWidget* git_page;
 static gboolean server_on;
 static const gchar* server_label;
 static CodeIntelLocationsFunc refs_func;
@@ -179,12 +180,6 @@ void __wrap_editor_page_show_context_menu(AppData* app, GtkWidget* child, GtkWid
     menu_close = close;
     menu_data = data;
     menu_child = child;
-}
-
-GtkWidget* __wrap_git_tab_page(AppData* app);
-GtkWidget* __wrap_git_tab_page(AppData* app) {
-    (void)app;
-    return git_page;
 }
 
 void __wrap_code_nav_remember(AppData* app, const gchar* path, gint line, gint index);
@@ -360,6 +355,18 @@ static void wait_lookup(World* w) {
     g_free(before);
 }
 
+/* The real Git tab (Rust: never wrapped), its page named "git": built in
+ * the Bookmarks view so that it reads no repository, then shown */
+static void real_git_page(AppData* app) {
+    gint view = app->sidebar_view;
+    app->sidebar_view = SIDEBAR_VIEW_BOOKMARKS;
+    git_tab_init(app);
+    app->sidebar_view = view;
+    GtkWidget* p = git_tab_page(app);
+    gtk_widget_set_name(p, "git");
+    gtk_widget_set_visible(p, TRUE);
+}
+
 static void run(guint rounds) {
     events = g_string_new(NULL);
     root = g_strdup_printf("%s/lookin-refs-%d-%d", g_get_tmp_dir(), gtk_side_me, (gint)getpid());
@@ -396,11 +403,7 @@ static void run(guint rounds) {
         app->notebook = gtk_notebook_new();
         gtk_widget_set_vexpand(app->notebook, TRUE);
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), named_page("preview"), NULL);
-        git_page = NULL;
-        if (gtk_side_pick(2)) {
-            git_page = named_page("git");
-            gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), git_page, NULL);
-        }
+        if (gtk_side_pick(2)) real_git_page(app);
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), named_page("last"), NULL);
         app->viewer_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_box_append(GTK_BOX(app->viewer_box), app->notebook);
@@ -662,6 +665,7 @@ static void run(guint rounds) {
         if (aside != NULL) g_object_unref(aside);
         CALL(code_refs_close)(app, FALSE);
         CALL(code_refs_close)(app, TRUE);
+        git_tab_cleanup(app);
         gtk_window_destroy(app->window);
         gtk_side_wait(NULL, 30);
         /* app and its tabs leak: a late answer may still read them */

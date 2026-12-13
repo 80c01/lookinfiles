@@ -8,7 +8,8 @@
  * workspace folder, open in a tab, or elsewhere; a task's too). Fakes
  * (wrapped, still C): editor_open_at(), editor_remove_page(),
  * editor_page_set_movable(), editor_page_set_layout_key(),
- * editor_page_show_context_menu(), git_tab_page(). Steps: show, open,
+ * editor_page_show_context_menu(); the Git page is the real Git tab's
+ * (Rust: git_tab_page() is not wrapped). Steps: show, open,
  * refresh, folder changed (base_dir set, changed, relative, NULL), close,
  * close the shown page (focus in it, in the entry, another page current),
  * the page dragged to an editor notebook (focus in it or not; then
@@ -23,11 +24,12 @@
  *
  * Build: EXTRA_LDFLAGS="-Wl,--wrap=editor_open_at -Wl,--wrap=editor_remove_page
  *   -Wl,--wrap=editor_page_set_movable -Wl,--wrap=editor_page_set_layout_key
- *   -Wl,--wrap=editor_page_show_context_menu -Wl,--wrap=git_tab_page"
+ *   -Wl,--wrap=editor_page_show_context_menu"
  * usage: run <rounds> <seed> (gtk_side.h) */
 #include "code/code_problems.h"
 #include "code/code_diag.h"
 #include "editor/editor.h"
+#include "git/git_tab.h"
 #include "gtk_side.h"
 
 void c_code_problems_show(AppData* app, EditorTab* tab);
@@ -45,7 +47,6 @@ gboolean c_code_problems_step(AppData* app, EditorTab* tab, gboolean forward, Co
 #define CALL(f) (C ? c_##f : f)
 
 static GString* events;
-static GtkWidget* git_page;
 typedef EditorPageCloseFunc MenuCloseFunc;
 static MenuCloseFunc menu_close;
 static gpointer menu_data;
@@ -88,12 +89,6 @@ void __wrap_editor_page_show_context_menu(AppData* app, GtkWidget* page, GtkWidg
     menu_close = close;
     menu_data = data;
     menu_child = page;
-}
-
-GtkWidget* __wrap_git_tab_page(AppData* app);
-GtkWidget* __wrap_git_tab_page(AppData* app) {
-    (void)app;
-    return git_page;
 }
 
 static void on_message(EditorTab* tab, const gchar* message) {
@@ -195,6 +190,18 @@ static GtkWidget* named_page(const gchar* name) {
     return p;
 }
 
+/* The real Git tab (Rust: never wrapped), its page named "git": built in
+ * the Bookmarks view so that it reads no repository, then shown */
+static void real_git_page(AppData* app) {
+    gint view = app->sidebar_view;
+    app->sidebar_view = SIDEBAR_VIEW_BOOKMARKS;
+    git_tab_init(app);
+    app->sidebar_view = view;
+    GtkWidget* p = git_tab_page(app);
+    gtk_widget_set_name(p, "git");
+    gtk_widget_set_visible(p, TRUE);
+}
+
 static void run(guint rounds) {
     events = g_string_new(NULL);
     for (guint round = 0; round < rounds; round++) {
@@ -210,11 +217,7 @@ static void run(guint rounds) {
         app->notebook = gtk_notebook_new();
         gtk_widget_set_vexpand(app->notebook, TRUE);
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), named_page("preview"), NULL);
-        git_page = NULL;
-        if (gtk_side_pick(2)) {
-            git_page = named_page("git");
-            gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), git_page, NULL);
-        }
+        if (gtk_side_pick(2)) real_git_page(app);
         if (gtk_side_pick(2)) {
             app->refs_page = named_page("refs");
             gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), app->refs_page, NULL);
@@ -473,6 +476,7 @@ static void run(guint rounds) {
         gtk_side_set_state(NULL, NULL);
         for (gint k = 0; k < app->num_workspaces; k++) g_clear_object(&app->workspaces[k].problems_page);
         CALL(code_problems_close)(app);
+        git_tab_cleanup(app);
         gtk_window_destroy(app->window);
         gtk_side_wait(NULL, 30);
         code_diag_shutdown(app);
