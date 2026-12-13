@@ -3,7 +3,7 @@
  * file name, the metadata line, a picture per page carrying its scale and
  * its minimap copy), the bookmarks in the tagbar (a group without a page
  * on the page of the next bookmark), PgUp / PgDn from badge to badge,
- * show_point / point_align / page_at on the pictures (and FALSE for a page
+ * show_point / point_align / page_at on the pictures (both halves; FALSE for a page
  * not shown, a raw preview, another kind), the text mode (the text of each
  * page, a blank page, the 64 KB cut), more than 20 pages (the notice, the
  * "Load Whole File" bar, then all of them), files that do not open, a
@@ -331,10 +331,14 @@ static void test_navigation(void) {
     g_assert_cmpint(page, ==, 2);
     g_assert_cmpfloat_with_epsilon(px, 30 / *scale, 1e-9);
     g_assert_cmpfloat_with_epsilon(py, 50 / *scale, 1e-9);
-    /* (the left half of a picture: gtk_text_view_get_iter_at_location() gives
-     * the iter after it on its right half, where no page is found) */
     g_assert_true(pdf_preview_page_at(w.app, pic.x + 1, pic.y + pic.height - 1, &page, &px, &py));
     g_assert_cmpint(page, ==, 2);
+    /* The right half of the picture too */
+    page = -1;
+    g_assert_true(pdf_preview_page_at(w.app, pic.x + pic.width - 2, pic.y + 50, &page, &px, &py));
+    g_assert_cmpint(page, ==, 2);
+    g_assert_cmpfloat_with_epsilon(px, (pic.width - 2) / *scale, 1e-9);
+    g_assert_cmpfloat_with_epsilon(py, 50 / *scale, 1e-9);
     page = -1;
     g_assert_false(pdf_preview_page_at(w.app, pic.x - 1, pic.y + 50, &page, &px, &py));
     g_assert_false(pdf_preview_page_at(w.app, 5, 5, &page, &px, &py)); /* the header */

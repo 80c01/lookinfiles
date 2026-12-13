@@ -594,8 +594,11 @@ mod with_poppler {
             return FALSE;
         }
         let view = (*app).text_view as *mut gtk::GtkTextView;
+        // The character under the point: get_iter_at_location() gives the
+        // iter after the picture on its right half
         let mut it: gtk::GtkTextIter = std::mem::zeroed();
-        if gtk::gtk_text_view_get_iter_at_location(view, &mut it, x, y) == FALSE {
+        let mut trailing: c_int = 0;
+        if gtk::gtk_text_view_get_iter_at_position(view, &mut it, &mut trailing, x, y) == FALSE {
             return FALSE;
         }
         let picture = gtk::gtk_text_iter_get_paintable(&it);
