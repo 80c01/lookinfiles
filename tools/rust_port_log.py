@@ -32,8 +32,8 @@ def main():
     module, prev, log, replay = sys.argv[1:]
     t = open(DOC, encoding="utf-8").read()
     rust = int(sh("cat rust/lookin/src/*/*.rs | wc -l"))
-    n_c = int(sh("ls src/*/*.c src/main.c | wc -l"))
-    lines_c = int(sh("cat src/*/*.c src/main.c | wc -l"))
+    n_c = int(sh("ls src/*/*.c src/*.c 2>/dev/null | wc -l"))
+    lines_c = int(sh("cat src/*/*.c src/*.c 2>/dev/null | wc -l"))
     prev_hash = sh(f"git log --format=%h -1 --grep='^Port {prev} to Rust$'")[:8]
     if not prev_hash:
         sys.exit(f"no commit 'Port {prev} to Rust'")

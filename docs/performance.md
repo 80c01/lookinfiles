@@ -39,7 +39,7 @@ event, all starting with `profile: `:
 
 | Line | Written by |
 |---|---|
-| `mark <total ms> +<since last> <label>` | start-up steps of `main.c` (`profile_mark()`); `first frame` and `startup done` (window drawn, main loop idle) by `widgets/frame_watch` |
+| `mark <total ms> +<since last> <label>` | start-up steps of the entry point (`app/main_app.rs`, `main_window.rs`: `profile_mark()`); `first frame` and `startup done` (window drawn, main loop idle) by `widgets/frame_watch` |
 | `time <ms> <label>` | timed operations (`profile_start()` / `profile_done()`, also from worker threads): directory scans and rows (`file_list.c`), git status |
 | `preview <file> [<kind>]: <ms> (worker, display)` | the viewer and the folder overview (`dir_preview.c`, its 50 ms debounce included), from the selection to the preview on screen (the viewer's also with `LOOKIN_DEBUG_PREVIEW=1`, on stderr) |
 | `frame <ms> at <total ms>[ slow][ unpainted][ (update, layout, paint)]` | each frame, from the frame clock's `before-paint` to `after-paint`; `slow` over 16.7 ms (one frame at 60 Hz), with its phases: animations and tick callbacks, measuring and allocating, drawing and rendering; `unpainted` when nothing was drawn |

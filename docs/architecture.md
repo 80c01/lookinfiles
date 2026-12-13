@@ -4,8 +4,8 @@ Module reference for LookinFiles. The short rules are in [AGENTS.md](../AGENTS.m
 
 ## Architecture (keep it when editing)
 
-Modules live in `src/<dir>/<module>.c` + `src/<dir>/<module>.h`; only
-`main.c` is at the top of `src/`. Module names are unique across directories
+Modules live in `src/<dir>/<module>.c` + `src/<dir>/<module>.h`; none is
+at the top of `src/` (the entry point is `rust/lookin/src/app/`). Module names are unique across directories
 (the objects are flat in `build/`), and a header is included by its path from
 `src/`: `#include "canvas/canvas_doc.h"`, also from the same directory.
 The directories group modules by feature, not by layer:
@@ -65,7 +65,7 @@ Layers, from bottom to top
   (`app_runtime_dir()/remotes/<id>`, empty: nothing is mounted there; never
   under `~/.cache`), and the startup cleanup of the sshfs mounts earlier
   versions made (owner files, `/proc/self/mounts` parsing, unmount:
-  `remote_mounts_cleanup_stale()`, called by `main.c`). What remote
+  `remote_mounts_cleanup_stale()`, called by the entry point). What remote
   machines do not do yet: [remote-todo.md](remote-todo.md).
 - `ssh_session` — every ssh run goes through the OpenSSH client with the
   command line of `ssh_session_argv()` (`ssh_session_options()`): keep-alive, `accept-new` host keys and, except on Windows, a master
@@ -946,7 +946,7 @@ Layers, from bottom to top
   (subfolders only, or subfolders and programs with the Pythons first),
   then the caller's extra suggestions; keys in the field's capture phase.
 - `dialog` — `AppDialog`, the modal dialog drawn inside the main window: a
-  card over a dimmed layer (window-level `GtkOverlay` made in `main.c` with
+  card over a dimmed layer (window-level `GtkOverlay` made by the entry point with
   `app_dialog_window_overlay_new()`). GtkDialog-like API: `app_dialog_new()`,
   `"response"`, `app_dialog_run()`, `app_dialog_present()`. Escape answers
   `APP_RESPONSE_DELETE_EVENT`; the caller removes it with
@@ -1233,10 +1233,10 @@ Layers, from bottom to top
   through `video_tab_workspace_hidden()` / `_shown()` / `_removed()`. Its
   file is the page's `editor_page_file()`, saved with the session and
   workspace bookmarks; `video_tab_open_in()` (the `editor_session` page
-  hook, wired in `main.c`) reopens it paused.
+  hook, wired by the entry point) reopens it paused.
 - `ipynb_tab` — the Jupyter notebook tabs (`app->ipynb_pages`, every
   workspace): `ipynb_tab_open()` is the `EditorOpenHook` of `editor`
-  (`editor_set_open_hook()`, set in `main.c`), so a `.ipynb` file opened as
+  (`editor_set_open_hook()`, set by the entry point), so a `.ipynb` file opened as
   an editor file gets this tab instead (an nbformat 3 or broken one stays
   text; `editor_open_text_file()` skips the hook: **Edit as JSON**). One box
   per cell (type menu, source view highlighted with the kernel's language,
@@ -1345,7 +1345,7 @@ Layers, from bottom to top
   stops it for the UI tests), whose click opens or closes the tab.
 - `welcome_tab` — the Welcome tab in the preview notebook (one per
   workspace, kept like the Diagnostics tab, not saved with the session):
-  opened by `main.c` at the first launch (no `app_config_dir()` yet, which
+  opened by the entry point at the first launch (no `app_config_dir()` yet, which
   it then creates) or when `[Window] welcome` is set, and from the
   `lookinfiles:welcome` links (`APP_EVENT_SHOW_WELCOME`, which keeps
   `help_guide` out of an include cycle). A passive page: it changes nothing
@@ -1996,7 +1996,7 @@ Layers, from bottom to top
   private (`struct TopBar`).
 - `new_tab_menu` — the **+** button (`add_button_new()`, the + of the
   workspace switcher) at the end of the tab bar of the preview
-  notebook and of every editor notebook (`new_tab_menu_attach()` in `main.c`,
+  notebook and of every editor notebook (`new_tab_menu_attach()` in `main_window`,
   then `editor_set_notebook_hook()`): its popover opens, in the notebook of
   the button, the Applications tab (`launcher_tab_open()`), an empty editor
   tab in the global mode (`editor_open_untitled()` with
@@ -2067,7 +2067,7 @@ Layers, from bottom to top
   handled by `themes_page_handle()`), and re-applying the current theme file when it is saved
   (`APP_EVENT_FILES_CHANGED`).
 - `session` — saves the workspaces at quit (`session_save_now()`: Ctrl+Q
-  in `ui`, window close in `main.c`) and restores them at a launch without
+  in `ui`, window close in `main_app`) and restores them at a launch without
   argument (`session_restore()`: `workspace_add()` +
   `workspace_restore_state()` per workspace, then its editor tabs at their
   place (`editor_session`), then its panels, split sizes and terminal panes,
@@ -2087,7 +2087,7 @@ Layers, from bottom to top
   `Alt+T` opens Appearance): a `GtkStack` with a `GtkStackSidebar` in an
   `AppDialog` (Appearance = `ThemesPage`, Editor, Window, Code navigation),
   Apply saves `settings.ini` and applies the editor mode at once, Cancel
-  restores the theme. Reads `settings.ini` at startup for `main.c`
+  restores the theme. Reads `settings.ini` at startup for the entry point
   (`preferences_editor_mode()`, `preferences_apply_startup()`).
 - `layout_switcher` — the Alt+L layout list (top-bar grid button): a
   `GtkPopover` listing the current arrangement, the default, the saved
@@ -2124,7 +2124,8 @@ Layers, from bottom to top
 - `ui` — focus tracking and cycling, global key handler
   (`on_window_key_press()`, incl. `Ctrl+Q`), layout toggle.
 
-**5. Entry point:** `main.c` — CLI (`-f`/`--fullscreen`, `-s`/`--size WxH`,
+**5. Entry point:** `main_app` and `main_window` (`rust/lookin/src/app/`, in
+Rust; `lookin_main()`, called by the program `rust/lookinfiles`) — CLI (`-f`/`--fullscreen`, `-s`/`--size WxH`,
 `-V`/`--version`, start directory), widget creation and assembly, signal wiring, event
 subscriptions, `GMainLoop`.
 
@@ -2132,7 +2133,7 @@ subscriptions, `GMainLoop`.
 
 Lower layers never call the chrome or the workspace directly. They emit:
 
-| Emit (`app_emit(app, ...)`)      | When                                         | Subscriber (main.c)            |
+| Emit (`app_emit(app, ...)`)      | When                                         | Subscriber (main_window)       |
 |----------------------------------|----------------------------------------------|--------------------------------|
 | `APP_EVENT_CHROME_CHANGED`       | dir, sort, hidden, panels, view, remote changed | `update_path_label()`       |
 | `APP_EVENT_STATUS_CHANGED`       | selection / file info / editor mode changed  | `update_status_bar()`, `editor_modes_refresh_bars()` |
@@ -2153,8 +2154,8 @@ Lower layers never call the chrome or the workspace directly. They emit:
 | `APP_EVENT_SHOW_WELCOME`         | Help tab: a `lookinfiles:welcome` link | `welcome_tab_show()` |
 
 Handlers run synchronously inside `app_emit()`. `make check` rejects direct
-calls to the first five subscribers outside their module and `main.c`. A new
-upward notification = a new `AppEvent` + one `app_events_subscribe()` in `main.c`.
+calls to the first five subscribers outside their module and `main_window.rs`. A new
+upward notification = a new `AppEvent` + one `app_events_subscribe()` in `main_window.rs`.
 
 To show or hide a panel, call `app_layout_begin()` (snapshot + hold), change
 the widgets, then emit `APP_EVENT_LAYOUT_REBUILT`. While the layout is held

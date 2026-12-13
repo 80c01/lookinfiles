@@ -10,6 +10,12 @@ pub mod glib;
 pub mod gtk_glue;
 pub mod mainloop;
 
+/// The entry point (src/main.c until its port)
+pub mod app {
+    pub mod main_app;
+    pub mod main_window;
+}
+
 pub mod canvas {
     pub mod canvas_bind;
     pub mod canvas_clip;

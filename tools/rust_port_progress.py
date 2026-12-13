@@ -101,7 +101,7 @@ def main():
     if text.count(BEGIN) != 1 or text.count(END) != 1:
         sys.exit(f"{DOC}: one {BEGIN} and one {END} expected")
 
-    c_files = [p for p in sorted(glob.glob("src/*/*.c") + ["src/main.c"]) if p not in KEPT_IN_C]
+    c_files = [p for p in sorted(glob.glob("src/*/*.c") + glob.glob("src/*.c")) if p not in KEPT_IN_C]
     c_lines = sum(lines_of(p) for p in c_files)
     rs_files = glob.glob("rust/lookin/src/*/*.rs")
     rs_lines = sum(lines_of(p) for p in rs_files)

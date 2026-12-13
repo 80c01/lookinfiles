@@ -6,6 +6,7 @@
 pub mod workspace {
     use crate::core::app_types::AppData;
     use crate::glib::Gboolean;
+    use gtk4::ffi::GtkWidget;
     use std::ffi::{c_char, c_int};
 
     extern "C" {
@@ -16,6 +17,12 @@ pub mod workspace {
         pub fn workspace_add(app: *mut AppData);
         pub fn workspace_restore_state(app: *mut AppData, idx: c_int, dir: *const c_char, expanded: *const *const c_char,
                                        selected: *const c_char, show_hidden: Gboolean, sort_mode: c_int, view: c_int);
+        pub fn workspaces_init(app: *mut AppData);
+        pub fn workspace_save_current(app: *mut AppData);
+        pub fn workspace_apply_positions(app: *mut AppData);
+        pub fn workspace_apply_default_layout(app: *mut AppData);
+        pub fn create_workspace_minimap(app: *mut AppData) -> *mut GtkWidget;
+        pub fn workspace_view_free(app: *mut AppData);
     }
 }
 
@@ -54,3 +61,24 @@ pub mod web_engine {
         pub fn web_engine_title(view: *mut GtkWidget) -> *const c_char;
     }
 }
+
+/// src/chrome/ui.h (C)
+pub mod ui {
+    use crate::core::app_types::AppData;
+    use crate::glib::Gboolean;
+    use gtk4::ffi::GtkEventControllerKey;
+    use std::ffi::{c_int, c_uint, c_void};
+
+    extern "C" {
+        pub fn close_shown_tab(app: *mut AppData);
+        pub fn focus_next_panel(app: *mut AppData);
+        pub fn focus_prev_panel(app: *mut AppData);
+        pub fn ui_confirm_quit(app: *mut AppData) -> Gboolean;
+        pub fn ui_quit(app: *mut AppData);
+        pub fn on_window_key_press(controller: *mut GtkEventControllerKey, keyval: c_uint, keycode: c_uint,
+                                   state: c_uint, data: *mut c_void) -> Gboolean;
+        pub fn wire_focus_tracking(app: *mut AppData);
+        pub fn layout_build(app: *mut AppData, orientation: c_int);
+    }
+}
+

@@ -83,10 +83,32 @@ fn build_options() {
     }
 }
 
+/// APP_VERSION of the entry point (app/main_window.rs): the release version
+/// the Makefile passes (LOOKIN_VERSION, from tools/version.sh), else the
+/// default of src/core/app_paths.h, as the C had it
+fn app_version() {
+    println!("cargo:rerun-if-env-changed=LOOKIN_VERSION");
+    let header = "../../src/core/app_paths.h";
+    println!("cargo:rerun-if-changed={header}");
+    let version = std::env::var("LOOKIN_VERSION").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| {
+        std::fs::read_to_string(header)
+            .ok()
+            .and_then(|text| {
+                text.lines().find_map(|line| {
+                    let rest = line.trim_start().strip_prefix("#define APP_VERSION")?;
+                    Some(rest.trim().trim_matches('"').to_string())
+                })
+            })
+            .unwrap_or_else(|| "0.6.0".to_string())
+    });
+    println!("cargo:rustc-env=LOOKIN_APP_VERSION={version}");
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=LOOKIN_LOCALEDIR"); // i18n.rs: option_env!
     println!("cargo:rerun-if-env-changed=LOOKIN_MODULEDIR"); // preview/web_engine.rs: option_env!
+    app_version();
     println!("cargo:rustc-link-lib=glib-2.0");
     println!("cargo:rustc-link-lib=gobject-2.0");
     println!("cargo:rustc-link-lib=gio-2.0");

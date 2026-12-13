@@ -1,11 +1,7 @@
 //! The LookinFiles program: hands its arguments to the entry point of the
-//! application (lookin_main, src/main.c until it is ported).
+//! application (lookin_main, rust/lookin/src/app/main_app.rs).
 
 use std::ffi::{c_char, c_int, CString};
-
-extern "C" {
-    fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_int;
-}
 
 fn main() {
     // The ported modules are reached from C: keep the library linked
@@ -24,6 +20,6 @@ fn main() {
     argv.push(std::ptr::null_mut());
     // SAFETY: argv holds argc NUL-terminated strings and a final NULL, alive
     // until the process exits (std::process::exit does not drop them)
-    let status = unsafe { lookin_main(argc, argv.as_mut_ptr()) };
+    let status = unsafe { lookin::app::main_app::lookin_main(argc, argv.as_mut_ptr()) };
     std::process::exit(status);
 }

@@ -44,7 +44,7 @@ Check these before adding or changing an action, a tooltip or a dialog:
   the window); panels such as the help cheat sheet are overlays or panes;
   menus are `GtkPopover`s anchored to a widget of the window. Never open a
   top-level window (`gtk_window_new()`, `GtkAlertDialog`, `GtkFileDialog`,
-  file choosers...): `make check` rejects it outside `main.c`.
+  file choosers...): `make check` rejects it outside the entry point (`rust/lookin/src/app/main_window.rs`).
 - **Dialogs**: every button has a mnemonic (`_Cancel`, `_Save`); the confirm
   button is a verb (`_Create`, `_Rename`, `_Move to Trash`), never `OK`;
   information-only messages have a single `_Close` button; destructive

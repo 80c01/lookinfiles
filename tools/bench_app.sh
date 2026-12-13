@@ -55,7 +55,7 @@ for d in 1 2 3 4 5 6 7 8 9 10; do
     mkdir -p "$W/dir$d"
     for f in $(seq 1 200); do : > "$W/dir$d/file$f.txt"; done
 done
-cp "$ROOT"/src/preview/viewer.c "$ROOT"/src/explorer/file_list.c "$ROOT"/src/main.c "$W/"
+cp "$ROOT"/rust/lookin/src/preview/viewer.rs "$ROOT"/rust/lookin/src/explorer/file_list.rs "$ROOT"/rust/lookin/src/app/main_app.rs "$W/"
 cp "$ROOT"/AGENTS.md "$ROOT"/docs/architecture.md "$ROOT"/docs/previews.md "$W/"
 seq -f 'plain line %g of a long text file' 1 20000 > "$W/long.txt"
 awk 'BEGIN { print "["; for (i = 1; i <= 2000; i++) printf "  {\"id\": %d, \"name\": \"item %d\"}%s\n", i, i, (i < 2000 ? "," : ""); print "]" }' > "$W/data.json"

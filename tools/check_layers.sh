@@ -10,7 +10,8 @@ cd "$(dirname "$0")/.."
 
 status=0
 
-# Modules live in src/<dir>/<module>.c + .h (main.c at the top of src/).
+# Modules live in src/<dir>/<module>.c + .h; the entry point is in Rust
+# (rust/lookin/src/app/main_app.rs, main_window.rs).
 # A module is named by its file name, wherever its directory is.
 SRC_C=$(find src -name '*.c' | sort)
 SRC_CH=$(find src -name '*.[ch]' | sort)
@@ -30,9 +31,9 @@ included() {
     sed -n 's/^#include "\([a-z_0-9/]*\)\.h".*/\1/p' "$1" | sed 's|.*/||'
 }
 
-# Modules are in the directories of src/: only main.c is at the top
+# Modules are in the directories of src/: none at the top
 for f in src/*.[ch]; do
-    [ "$f" = src/main.c ] && continue
+    [ -e "$f" ] || continue
     echo "layout: $f is at the top of src/ (put the module in a directory, docs/architecture.md)"
     status=1
 done
@@ -422,8 +423,9 @@ for f in $(grep -lE '#include "([a-z]+/)?ipynb_tab_private.h"' $SRC_CH); do
 done
 
 # Event subscribers are called through app_emit() (app_events.h), not directly,
-# outside their own module and main.c (where they are subscribed). The Rust
-# file_list is in two files (file_list.rs, file_list_nav.rs).
+# outside their own module and the entry point (main_window.rs, where they are
+# subscribed; capi.rs declares those of C modules). The Rust file_list is in
+# two files (file_list.rs, file_list_nav.rs).
 for pair in update_path_label:topbar update_status_bar:status_bar \
             workspace_save_current:workspace workspace_apply_positions:workspace \
             refresh_listing:file_list; do
@@ -431,7 +433,7 @@ for pair in update_path_label:topbar update_status_bar:status_bar \
     owner=${pair#*:}
     for f in $(grep -lE "\b$fn\(" $SRC_C $SRC_RS); do
         case "$(basename "$f")" in
-            $owner.c|$owner.rs|main.c) ;;
+            $owner.c|$owner.rs|main_window.rs|capi.rs) ;;
             file_list_nav.rs) [ "$owner" = file_list ] || { echo "layering: $f calls $fn() directly; use app_emit() (see app_events.h)"; status=1; } ;;
             *) echo "layering: $f calls $fn() directly; use app_emit() (see app_events.h)"; status=1 ;;
         esac
@@ -450,16 +452,16 @@ done
 # Every interaction stays inside the main window: no other top-level window
 # (dialogs are AppDialog overlays, menus are popovers anchored in the window).
 for f in $(grep -lE 'gtk_window_new|gtk_(alert|file|color|font)_dialog_new|gtk_file_chooser|gtk_message_dialog|gtk_dialog_new|gtk_app_chooser_dialog|GTK_TYPE_WINDOW|GTK_TYPE_DIALOG' $SRC_C); do
-    case "$(basename "$f")" in
-        main.c) ;;
-        *) echo "layering: $f opens a separate window; use AppDialog (dialog.h) inside the main window"; status=1 ;;
-    esac
-done
-# The same in the Rust modules, by their C names and their gtk4-rs names
-# (the window of the program is made in main.c, then rust/lookinfiles)
-for f in $(grep -lE 'gtk_window_new|gtk_(alert|file|color|font)_dialog_new|gtk_file_chooser|gtk_message_dialog|gtk_dialog_new|gtk_app_chooser_dialog|GTK_TYPE_WINDOW|GTK_TYPE_DIALOG|\bWindow::(new|builder)\b|ApplicationWindow|\b(Alert|File|Color|Font|Message|AppChooser)Dialog\b|FileChooser|gtk4?::Dialog\b' $SRC_RS); do
     echo "layering: $f opens a separate window; use AppDialog (dialog.h) inside the main window"
     status=1
+done
+# The same in the Rust modules, by their C names and their gtk4-rs names:
+# only the entry point makes the window of the program (main_window.rs)
+for f in $(grep -lE 'gtk_window_new|gtk_(alert|file|color|font)_dialog_new|gtk_file_chooser|gtk_message_dialog|gtk_dialog_new|gtk_app_chooser_dialog|GTK_TYPE_WINDOW|GTK_TYPE_DIALOG|\bWindow::(new|builder)\b|ApplicationWindow|\b(Alert|File|Color|Font|Message|AppChooser)Dialog\b|FileChooser|gtk4?::Dialog\b' $SRC_RS); do
+    case "$f" in
+        rust/lookin/src/app/main_window.rs) ;;
+        *) echo "layering: $f opens a separate window; use AppDialog (dialog.h) inside the main window"; status=1 ;;
+    esac
 done
 
 # Dependencies between the directories of src/ (dir:included-dirs), frozen at

@@ -10,7 +10,7 @@ of its header, so its C callers and its unit test do not change.
 | Path | What |
 |---|---|
 | `rust/Cargo.toml` | The workspace; its crates are pinned by `Cargo.lock` (see Crates below) |
-| `rust/lookinfiles/` | The program: `main()` hands its arguments to `lookin_main()` (`src/main.c` until it is ported); `build.rs` links `build/liblookin_c.a` and the libraries of pkg-config |
+| `rust/lookinfiles/` | The program: `main()` hands its arguments to `lookin_main()` (`rust/lookin/src/app/main_app.rs`); `build.rs` links `build/liblookin_c.a` and the libraries of pkg-config |
 | `rust/lookin/` | The ported modules, `src/<dir>/<module>.rs` as in `src/`; a static library (`liblookin.a`) for the C unit tests and tools, and a Rust library for the program |
 | `rust/lookin/src/glib.rs` | The GLib functions the ported modules call (memory handed to C comes from `g_malloc()`) |
 

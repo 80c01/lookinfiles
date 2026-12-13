@@ -299,7 +299,7 @@ Settled here so that every step is written the same way.
   `ssh_relay:ssh_target,ssh_link,ssh_channel,ssh_trace,app_paths,i18n`,
   `ssh_relay_helper:ssh_relay,app_paths`;
   `ssh_session` includes `ssh_relay` (for the argv), never the opposite.
-  `main.c` checks `ssh_relay_is_helper(argc, argv)` before any GTK call and
+  `lookin_main()` (`app/main_app.rs`) checks `ssh_relay_is_helper(argc, argv)` before any GTK call and
   returns `ssh_relay_helper_main(argc, argv)`, as it does for askpass. The
   program path is the one given to `ssh_askpass_serve()`.
 - **Ticket in a private file, never on the command line.** Language

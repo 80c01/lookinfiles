@@ -54,6 +54,7 @@ def main():
         if open(os.path.join(ROOT, path)).read().count(old) != 1:
             sys.exit(f"{name}: the text to replace is not once in {path}")
     have, localedir = make_var(main_build, "LOOKIN_HAVE"), make_var(main_build, "LOCALEDIR")
+    version = make_var(main_build, "VERSION")  # APP_VERSION of the entry point (app/main_window.rs)
     jobs = max(2, (os.cpu_count() or 4) // a.lanes)
     todo = queue.Queue()
     for m in mutants:
@@ -93,7 +94,7 @@ def main():
         return lane
 
     def build(lane):
-        env = dict(os.environ, LOOKIN_HAVE=have, LOOKIN_LOCALEDIR=localedir)
+        env = dict(os.environ, LOOKIN_HAVE=have, LOOKIN_LOCALEDIR=localedir, LOOKIN_VERSION=version)
         return subprocess.run(["cargo", "build", "--locked", "--release", "-j", str(jobs), "--manifest-path",
                                os.path.join(lane, "rust", "Cargo.toml"), "--target-dir",
                                os.path.join(lane, "build", "cargo"), "-p", "lookin"],
