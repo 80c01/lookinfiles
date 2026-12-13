@@ -98,6 +98,8 @@ static const gchar* text(GtkWidget* label) {
     return gtk_label_get_text(GTK_LABEL(label));
 }
 
+static ExplorerRow* row_named(const gchar* name);
+
 static void setup(void) {
     if (app != NULL) return;
     events = g_string_new(NULL);
@@ -143,6 +145,9 @@ static void setup(void) {
     app->base_dir = g_strdup(root);
     reload_directory(app, root);
     spin(100);
+    /* The listing comes from a worker: later under load (make check) */
+    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (row_named("big.bin") == NULL && g_get_monotonic_time() < end) spin(10);
 }
 
 static ExplorerRow* row_named(const gchar* name) {
