@@ -210,6 +210,16 @@ static void world_free(void) {
     g_string_truncate(events, 0);
 }
 
+/* Run the loop until an event is logged (5 s at most), then 20 ms more for
+ * any that follow (deferred refreshes come late on a loaded machine) */
+static void spin_events(void) {
+    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (events->len == 0 && g_get_monotonic_time() < end) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
+    }
+    spin(20);
+}
+
 static void events_are(const gchar* expected) {
     g_assert_cmpstr(events->str, ==, expected);
     g_string_truncate(events, 0);
@@ -752,7 +762,7 @@ static void test_current_and_switch(void) {
     g_assert_true(app->last_focused_editor == tb);
     g_assert_cmpint(app->workspaces[0].notebook_page, ==, page_of(app->notebook, tb));
     gtk_notebook_set_current_page(GTK_NOTEBOOK(app->notebook), page_of(app->notebook, ta));
-    spin(20);
+    spin_events();
     g_assert_cmpstr(events->str, ==, "[status]");
     g_string_truncate(events, 0);
     /* Not while a workspace switches */
