@@ -7,7 +7,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::deep_search_list::{deep_search_list_count, deep_search_list_preview_selected, deep_search_list_view};
+use crate::search::deep_search_list::{deep_search_list_count, deep_search_list_preview_selected, deep_search_list_view};
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::AppData;
 use crate::widgets::after_frame::{after_frame_cancel, after_frame_new, AfterFrame};

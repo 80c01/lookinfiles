@@ -1,6 +1,6 @@
 //! The task chosen last in each project (src/tasks/task_choice.h)
 
-use crate::capi::task_def::{task_def_free, task_def_new, TaskDef};
+use crate::tasks::task_def::{task_def_free, task_def_new, TaskDef};
 use crate::core::app_paths::app_config_dir;
 use crate::glib::{self, cstr, GHashTable, Gboolean};
 use std::ffi::{c_char, c_int, c_void};

@@ -43,6 +43,7 @@ use std::ptr::{null, null_mut};
 
 #[path = "task_run_find.rs"]
 mod find;
+pub use find::task_run_build_then;
 
 type Widget = gtk::GtkWidget;
 type Gboolean = gffi::gboolean;

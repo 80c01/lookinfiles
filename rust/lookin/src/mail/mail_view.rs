@@ -13,6 +13,8 @@ use crate::preview::preview_doc::{
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::null_mut;
 
+/// MAIL_VIEW_MAX_PART: the largest part read from a message
+pub const MAIL_VIEW_MAX_PART: usize = 8 * 1024 * 1024;
 const MAX_FORWARD_DEPTH: c_int = 3;
 const MAX_BODY_CHARS: usize = 256 * 1024;
 const STYLE_DIM: c_int = 2;

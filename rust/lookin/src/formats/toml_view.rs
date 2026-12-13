@@ -1,6 +1,6 @@
 //! TOML preview (src/formats/toml_view.h)
 
-use crate::capi::preview_doc::{self as pd, PreviewDoc, PreviewFold};
+use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
 use crate::formats::data_tree::{self as dt, DataTree, DataTreeNode};
 use crate::formats::text_outline::{self as to, TextOutline};
 use crate::gettext::{ntr, tr};

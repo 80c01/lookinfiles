@@ -2,7 +2,7 @@
 //! with SQLite (`have_sqlite`) the tables, their row counts and columns and
 //! the first rows of the first tables.
 
-use crate::capi::preview_doc::{self as pd, PreviewDoc};
+use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::tr;
 use crate::glib::{self, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
@@ -114,7 +114,7 @@ unsafe fn append_header(doc: *mut PreviewDoc, h: &SqliteHeader) {
 #[cfg(have_sqlite)]
 mod database {
     use super::{set_error, IO_ERROR_FAILED, IO_ERROR_INVALID_DATA, VIEW_ROWS, VIEW_TABLES};
-    use crate::capi::preview_doc::{self as pd, PreviewDoc};
+    use crate::preview::preview_doc::{self as pd, PreviewDoc};
     use crate::gettext::tr;
     use crate::glib;
     use std::ffi::{c_char, c_int, c_uint, c_void};
@@ -162,7 +162,6 @@ mod database {
         fn g_get_monotonic_time() -> i64;
         fn g_format_size(size: u64) -> *mut c_char;
         fn g_utf8_substring(s: *const c_char, start: std::ffi::c_long, end: std::ffi::c_long) -> *mut c_char;
-        fn preview_table_get_n_rows(table: *const pd::PreviewTable) -> c_uint;
     }
 
     unsafe extern "C" fn progress(data: *mut c_void) -> c_int {
@@ -261,7 +260,7 @@ mod database {
             pd::preview_table_add_row(table, row.as_ptr(), n_cols as c_uint);
         }
         drop(st);
-        if preview_table_get_n_rows(table) == 0 {
+        if pd::preview_table_get_n_rows(table) == 0 {
             pd::preview_doc_note(doc, tr("(empty)").as_ptr());
         } else {
             pd::preview_doc_add_table(doc, table);

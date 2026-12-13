@@ -1,6 +1,6 @@
 //! gettext catalogs for the preview (src/formats/gettext_view.h)
 
-use crate::capi::preview_doc::{
+use crate::preview::preview_doc::{
     self as pd, preview_doc_add_table, preview_doc_field, preview_doc_note, preview_table_add_row, preview_table_free, preview_table_new,
     preview_table_set_header, preview_table_set_max_cell_width, PreviewDoc,
 };

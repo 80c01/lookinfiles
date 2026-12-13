@@ -1,6 +1,6 @@
 //! WebAssembly (.wasm) binary parser and preview (src/formats/wasm_info.h)
 
-use crate::capi::preview_doc::{self as pd, PreviewDoc, STYLE_PLAIN};
+use crate::preview::preview_doc::{self as pd, PreviewDoc, STYLE_PLAIN};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, strdup, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};

@@ -1,6 +1,6 @@
 //! Saving edited text in place (src/editor/file_save.h)
 
-use crate::capi::vfs;
+use crate::core::vfs;
 use crate::glib::{self, cstr, Gboolean};
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::path::PathBuf;

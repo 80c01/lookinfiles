@@ -2,7 +2,7 @@
 //! (src/office/doc_writer.h). The model (DocModel and what it holds) keeps
 //! the C layout and GLib allocations: doc_pages and the readers read it.
 
-use crate::capi::preview_doc::{self as pd, PreviewDoc};
+use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::glib::{self, cstr, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;

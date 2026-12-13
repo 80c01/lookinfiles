@@ -3,7 +3,7 @@
 //! PreviewDoc; the hex dump of the files without one.
 
 use crate::formats::archive_listing::{archive_list, archive_listing_format_label, archive_listing_format_name, archive_listing_free, ArchiveEntry, ArchiveListing};
-use crate::capi::preview_doc::{self as pd, PreviewDoc, PreviewFold};
+use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
 use crate::formats::{card_view, csv, diff_view, hex_dump, json_view, log_view, toml_view, xml_view, yaml_view};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Gboolean, GPtrArray, GString};
@@ -144,7 +144,6 @@ extern "C" {
 
     fn preview_doc_count(n: u64) -> *mut c_char;
     fn preview_doc_new_source(format: c_int, source: *mut c_char) -> *mut PreviewDoc;
-    fn preview_table_set_row_numbers(table: *mut pd::PreviewTable, row_numbers: Gboolean);
 
     fn file_kind_detect(name: *const c_char, head: *const u8, len: usize) -> c_int;
     fn file_kind_is_text(kind: c_int) -> Gboolean;
@@ -191,7 +190,7 @@ pub(crate) use cprintf;
 macro_rules! appendf {
     ($doc:expr, $style:expr, $format:expr $(, $arg:expr)* $(,)?) => {{
         let text = crate::preview::preview_formats::GStr(crate::glib::g_strdup_printf($format $(, $arg)*));
-        crate::capi::preview_doc::preview_doc_append($doc, $style, text.ptr());
+        crate::preview::preview_doc::preview_doc_append($doc, $style, text.ptr());
     }};
 }
 pub(crate) use appendf;
@@ -218,7 +217,7 @@ pub(crate) struct Table(pub(crate) *mut pd::PreviewTable);
 impl Table {
     pub(crate) fn new(n_cols: c_uint) -> Table {
         // SAFETY: returns a new table
-        Table(unsafe { pd::preview_table_new(n_cols) })
+        Table(pd::preview_table_new(n_cols))
     }
 
     pub(crate) unsafe fn header(&self, cells: &[*const c_char]) {
@@ -319,7 +318,7 @@ pub(crate) struct Doc(pub(crate) *mut PreviewDoc);
 impl Doc {
     pub(crate) fn new() -> Doc {
         // SAFETY: returns a new document
-        Doc(unsafe { pd::preview_doc_new() })
+        Doc(pd::preview_doc_new())
     }
 
     pub(crate) fn take(mut self) -> *mut PreviewDoc {
@@ -378,7 +377,7 @@ unsafe fn build_csv_table(input: &PreviewInput, data: &csv::CsvData, sep: c_char
     pd::append(doc, b"\n");
 
     let table = Table::new(n_cols);
-    preview_table_set_row_numbers(table.0, 1);
+    pd::preview_table_set_row_numbers(table.0, 1);
     let all = glib::ptr_array_items::<*mut c_char>(data.rows);
     let first = header as usize;
     if header {

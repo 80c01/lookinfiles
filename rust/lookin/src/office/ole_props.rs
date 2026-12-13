@@ -350,11 +350,9 @@ unsafe fn field(doc: *mut PreviewDoc, label: &CStr, value: &[u8]) {
 }
 
 /// # Safety
-/// `doc` is NULL or a PreviewDoc (c_void: capi::preview_doc keeps it
-/// opaque for its callers); `p` NULL or an OleProperties
+/// `doc` is NULL or a PreviewDoc; `p` NULL or an OleProperties
 #[no_mangle]
-pub unsafe extern "C" fn ole_properties_card(doc: *mut c_void, p: *const OleProperties) {
-    let doc = doc.cast::<PreviewDoc>();
+pub unsafe extern "C" fn ole_properties_card(doc: *mut PreviewDoc, p: *const OleProperties) {
     let Some(p) = p.as_ref() else { return };
     if doc.is_null() {
         return;

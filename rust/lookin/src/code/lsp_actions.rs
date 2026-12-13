@@ -1,6 +1,7 @@
 //! The LSP messages of formatting and code actions (src/code/lsp_actions.h)
 
-use crate::capi::json_value::{self as jv, JsonValue};
+use crate::code::lsp_protocol::lsp_parse_workspace_edit;
+use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray, GString};
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::null_mut;
@@ -45,8 +46,6 @@ extern "C" {
     fn lsp_path_to_uri(path: *const c_char) -> *mut c_char;
     fn lsp_text_edit_free(edit: *mut c_void);
     fn lsp_workspace_edit_free(edit: *mut c_void);
-    fn lsp_parse_workspace_edit(result: *const JsonValue) -> *mut c_void;
-    fn json_value_to_json(value: *const JsonValue) -> *mut c_char;
 }
 
 /// s as a JSON string (lsp_json_append_string())
@@ -226,7 +225,7 @@ unsafe fn read_command(a: &mut LspCodeAction, cmd: *const JsonValue) {
     a.command = name;
     let args = jv::json_value_get(cmd, c"arguments".as_ptr());
     glib::g_free(a.arguments.cast());
-    a.arguments = if is_type(args, jv::ARRAY) { json_value_to_json(args) } else { null_mut() };
+    a.arguments = if is_type(args, jv::ARRAY) { jv::json_value_to_json(args) } else { null_mut() };
 }
 
 /// # Safety
@@ -243,7 +242,7 @@ pub unsafe extern "C" fn lsp_parse_code_action(item: *const JsonValue) -> *mut L
     let ap = glib::g_malloc0(std::mem::size_of::<LspCodeAction>()) as *mut LspCodeAction;
     let a = &mut *ap;
     a.title = title;
-    a.json = json_value_to_json(item);
+    a.json = jv::json_value_to_json(item);
     let command = jv::json_value_get(item, c"command".as_ptr());
     if is_type(command, jv::STRING) {
         // A bare Command
@@ -259,7 +258,7 @@ pub unsafe extern "C" fn lsp_parse_code_action(item: *const JsonValue) -> *mut L
             a.disabled = strdup(b"");
         }
     }
-    a.edit = lsp_parse_workspace_edit(jv::json_value_get(item, c"edit".as_ptr()));
+    a.edit = lsp_parse_workspace_edit(jv::json_value_get(item, c"edit".as_ptr())).cast();
     if is_type(command, jv::OBJECT) {
         read_command(a, command);
     }
@@ -310,7 +309,7 @@ pub unsafe extern "C" fn lsp_parse_code_actions(result: *const JsonValue) -> *mu
 #[no_mangle]
 pub unsafe extern "C" fn lsp_parse_apply_edit(params: *const JsonValue) -> *mut c_void {
     if is_type(params, jv::OBJECT) {
-        lsp_parse_workspace_edit(jv::json_value_get(params, c"edit".as_ptr()))
+        lsp_parse_workspace_edit(jv::json_value_get(params, c"edit".as_ptr())).cast()
     } else {
         null_mut()
     }

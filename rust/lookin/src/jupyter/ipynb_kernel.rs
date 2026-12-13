@@ -3,7 +3,7 @@
 //! written with GIO, its stderr's end kept to say why it stopped; the
 //! installed kernels listed by another run of the bridge.
 
-use crate::capi::json_value::{self as jv, JsonValue};
+use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, c_int_of, cstr, strdup, Gboolean, GPtrArray};
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};

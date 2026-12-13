@@ -1,7 +1,7 @@
 //! TeX font metric (.tfm), virtual font (.vf) and PostScript Type 1 (.pfb)
 //! parser and preview (src/formats/tfm_info.h)
 
-use crate::capi::preview_doc::{self as pd, PreviewDoc};
+use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::tr;
 use crate::glib::{self, cstr, cstring, strdup, Gboolean};
 use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};

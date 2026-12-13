@@ -1,7 +1,7 @@
 //! A text shown as written, with what a parser found in it
 //! (src/formats/text_outline.h)
 
-use crate::capi::preview_doc::{
+use crate::preview::preview_doc::{
     self as pd, preview_doc_add_fold, preview_doc_add_path, preview_doc_note, preview_fold_is_folded, PreviewDoc, PreviewFold, FOLD_AUTO, FOLD_OPEN, STYLE_COMMENT,
     STYLE_OUTLINE1,
 };

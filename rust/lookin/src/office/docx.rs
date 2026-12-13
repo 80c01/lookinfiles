@@ -1,7 +1,7 @@
 //! Word documents (.docx) shown like Word (src/office/docx.h): the parts are
 //! parsed into a doc_writer; docx_styles.c (styles, numbering) stays in C.
 
-use crate::capi::preview_doc::PreviewDoc;
+use crate::preview::preview_doc::PreviewDoc;
 use crate::formats::zip_reader::{zip_reader_free, zip_reader_get_size, zip_reader_has, zip_reader_open, zip_reader_read, ZipReader};
 use crate::formats::zip_xml::{zip_xml_dirname, zip_xml_parse, zip_xml_resolve, zip_xml_stop};
 use crate::gettext::tr;

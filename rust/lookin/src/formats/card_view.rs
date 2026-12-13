@@ -1,7 +1,7 @@
 //! Calendars, contacts and desktop entries for the preview
 //! (src/formats/card_view.h)
 
-use crate::capi::preview_doc::{self as pd, PreviewDoc};
+use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, strdup, GArray, GDateTime, Gboolean, KeyFile};
 use std::ffi::{c_char, c_int, c_void, CStr};

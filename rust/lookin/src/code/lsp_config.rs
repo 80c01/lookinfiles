@@ -1,6 +1,6 @@
 //! Language server commands (src/code/lsp_config.h)
 
-use crate::capi::code_symbol::*;
+use crate::code::code_symbol::*;
 use crate::glib::{self, cstr, strdup};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::null_mut;
@@ -118,7 +118,7 @@ fn configured(config_path: Option<&[u8]>, key: &CStr) -> Option<Vec<u8>> {
 fn configured_line(d: &ServerDefaults, lang: c_int, config_path: Option<&[u8]>) -> Option<Vec<u8>> {
     configured(config_path, d.key).or_else(|| {
         // SAFETY: a pure function of the language
-        let c_family = unsafe { code_lang_family(lang) } == LANG_C && lang != LANG_C;
+        let c_family = code_lang_family(lang) == LANG_C && lang != LANG_C;
         if c_family {
             configured(config_path, c"c")
         } else {

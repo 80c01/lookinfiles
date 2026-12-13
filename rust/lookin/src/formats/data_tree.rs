@@ -1,6 +1,6 @@
 //! A data document as a tree of keys and values (src/formats/data_tree.h)
 
-use crate::capi::preview_doc::{
+use crate::preview::preview_doc::{
     self as pd, preview_doc_add_fold, preview_doc_add_path, preview_doc_note, preview_fold_is_folded, preview_text_width, PreviewDoc, PreviewFold,
     FOLD_AUTO, FOLD_MARK_CLOSED, FOLD_MARK_OPEN, FOLD_OPEN, STYLE_COMMENT, STYLE_DIM, STYLE_KEY, STYLE_OUTLINE1,
 };

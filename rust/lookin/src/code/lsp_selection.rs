@@ -1,7 +1,7 @@
 //! textDocument/selectionRange: the ranges around one position, smallest
 //! first (src/code/lsp_selection.h)
 
-use crate::capi::json_value::{self as jv, JsonValue};
+use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, cstr, strdup, GArray};
 use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;

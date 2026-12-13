@@ -1,6 +1,6 @@
 //! System statistics of a remote Linux machine (src/core/sysstat_remote.h)
 
-use crate::capi::sysstat::*;
+use crate::core::sysstat::*;
 use crate::glib::{self, cstr, cstring, strdup, Gboolean};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CString};

@@ -3,7 +3,7 @@
 //! font table written with doc_writer; header and footer stories; the page
 //! of the first section; the single 8-bit piece of Word 6 / 95 files.
 
-use crate::capi::preview_doc::PreviewDoc;
+use crate::preview::preview_doc::PreviewDoc;
 use crate::gettext::tr;
 use crate::glib::{self, Gboolean};
 use crate::office::doc_writer::{

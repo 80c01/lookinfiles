@@ -2,7 +2,7 @@
 
 use super::parquet_meta::{parquet_codec_name, parquet_encoding_name, parquet_leaf_type, parquet_meta_free, parquet_meta_parse, ParquetMeta};
 use super::parquet_pages::{parquet_column_read, ParquetReadFunc};
-use crate::capi::preview_doc::{self as pd, PreviewDoc, PreviewTable};
+use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::{ctr_static, ntr, tr};
 use crate::glib::{self, cstr, cstring, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
@@ -33,7 +33,6 @@ extern "C" {
     fn g_seekable_seek(seekable: *mut c_void, offset: i64, kind: c_int, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn g_input_stream_read_all(stream: *mut c_void, buffer: *mut c_void, count: usize, read: *mut usize, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn preview_doc_count(n: u64) -> *mut c_char;
-    fn preview_table_set_row_numbers(table: *mut PreviewTable, row_numbers: Gboolean);
 }
 
 struct Source {
@@ -173,7 +172,7 @@ unsafe fn append_rows(doc: *mut PreviewDoc, meta: *const ParquetMeta, src: &Sour
         cells[c] = leaves[c].label;
     }
     pd::preview_table_set_header(table, cells.as_ptr());
-    preview_table_set_row_numbers(table, 1);
+    pd::preview_table_set_row_numbers(table, 1);
     for r in 0..n_rows as usize {
         for c in 0..n_cols as usize {
             let column = glib::ptr_array_items::<c_char>(columns[c]);

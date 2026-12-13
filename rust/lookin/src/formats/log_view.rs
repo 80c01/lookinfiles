@@ -1,6 +1,6 @@
 //! Log file preview (src/formats/log_view.h)
 
-use crate::capi::preview_doc::{self as doc, PreviewDoc};
+use crate::preview::preview_doc::{self as doc, PreviewDoc};
 use crate::glib;
 use std::ffi::{c_char, c_int, c_uint};
 

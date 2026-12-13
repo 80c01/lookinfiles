@@ -1,7 +1,7 @@
 //! BitTorrent metainfo (.torrent) parser and preview
 //! (src/formats/torrent_info.h)
 
-use crate::capi::preview_doc::{self as pd, PreviewDoc, STYLE_PLAIN};
+use crate::preview::preview_doc::{self as pd, PreviewDoc, STYLE_PLAIN};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, strdup, GArray, GPtrArray, Gboolean};
 use std::collections::HashMap;

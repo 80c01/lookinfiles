@@ -1,7 +1,7 @@
 //! Mail stores: Outlook .pst / .ost and Outlook Express .dbx headers
 //! (src/mail/mail_store.h)
 
-use crate::capi::preview_doc::{self as pd, PreviewDoc};
+use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, Gboolean};
 use std::ffi::{c_char, CStr};

@@ -7,21 +7,20 @@ use super::{
     appendf, count, cprintf, get_contents, is_opendocument, new_mono, new_source, new_source_take, note_truncated_text, set_error, set_label_width, set_pages,
     titled_body, Doc, GStr, PreviewInput, Table, IO_ERROR_INVALID_DATA, IO_ERROR_NOT_SUPPORTED, MAX_TEXT, SOURCE_HTML, SOURCE_MARKDOWN,
 };
-use crate::capi::preview_doc::{self as pd, PreviewDoc};
+use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::formats::{
     cert_view, class_info, elf_info, sqlite_view, font_info, gettext_view, man_view, notebook, parquet_view, pcap_info, pyc_info, tfm_info, torrent_info, wasm_info,
 };
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Gboolean};
 use crate::mail::mail_store;
+use crate::mail::mail_view::MAIL_VIEW_MAX_PART;
 use crate::office::{docx, epub, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
 
 /// ODP_MAX_DRAWN, PPTX_MAX_DRAWN, OFFICE97_MAX_DRAWN
 const MAX_DRAWN: c_uint = 20;
-/// MAIL_VIEW_MAX_PART (mail_view.h)
-const MAIL_VIEW_MAX_PART: usize = 8 * 1024 * 1024;
 /// MAIL_STORE_HEADER_BYTES (mail_store.h)
 const MAIL_STORE_HEADER_BYTES: usize = 1024;
 /// ELF_INFO_LABEL_WIDTH (elf_info.h)

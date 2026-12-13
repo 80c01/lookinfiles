@@ -1,12 +1,16 @@
 //! Previews of OLE2 compound files (see office97.h): the format comes from
-//! the stream names, then its reader (still in C, through capi) builds the
-//! preview; encrypted files, reader failures and other compound files show
+//! the stream names, then its reader builds the preview; encrypted files, reader failures and other compound files show
 //! the property card and the stream list.
 
-use crate::capi::mail::{mail_message_free, mail_msg_read, mail_view_message, MAIL_VIEW_MAX_PART};
-use crate::capi::office_readers::{doc_reader_preview, ppt_reader_read, slide_deck_free, slide_deck_preview, xls_reader_read};
-use crate::capi::ole_props::{ole_properties_card, ole_properties_free, ole_properties_new, ole_properties_read, ole_properties_subtitle, OleProperties};
-use crate::capi::preview_doc::{self, preview_doc_add_table, preview_doc_append_len, preview_doc_field, preview_doc_new, preview_doc_note, preview_doc_section, preview_doc_title, preview_table_add_row, preview_table_free, preview_table_new, preview_table_set_header, preview_table_set_right_aligned, PreviewDoc};
+use crate::mail::mail_message::mail_message_free;
+use crate::mail::mail_msg::mail_msg_read;
+use crate::mail::mail_view::{mail_view_message, MAIL_VIEW_MAX_PART};
+use crate::office::doc_reader::doc_reader_preview;
+use crate::office::ppt_reader::ppt_reader_read;
+use crate::office::slide_render::{slide_deck_free, slide_deck_preview};
+use crate::office::xls_reader::xls_reader_read;
+use crate::office::ole_props::{ole_properties_card, ole_properties_free, ole_properties_new, ole_properties_read, ole_properties_subtitle, OleProperties};
+use crate::preview::preview_doc::{self, preview_doc_add_table, preview_doc_append_len, preview_doc_field, preview_doc_new, preview_doc_note, preview_doc_section, preview_doc_title, preview_table_add_row, preview_table_free, preview_table_new, preview_table_set_header, preview_table_set_right_aligned, PreviewDoc};
 use crate::gettext::{ntr, tr, tr_static};
 use crate::glib::{self, GErrorHead, Gboolean};
 use crate::office::ole_reader::{ole_reader_free, ole_reader_get_info, ole_reader_get_n_entries, ole_reader_has, ole_reader_open, OleEntryInfo, OleReader};
@@ -45,6 +49,11 @@ impl<T> Drop for Owned<T> {
             unsafe { (self.1)(self.0) }
         }
     }
+}
+
+/// A GError location as the readers take it
+fn err_out(e: &mut *mut GErrorHead) -> *mut *mut c_void {
+    (e as *mut *mut GErrorHead).cast()
 }
 
 unsafe extern "C" fn free(p: *mut c_char) {
@@ -236,26 +245,26 @@ pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_ch
     let mut encrypted: Gboolean = 0;
     match format {
         OFFICE97_OUTLOOK_MSG => {
-            let msg = Owned(mail_msg_read(ole.cast(), MAIL_VIEW_MAX_PART, &mut err), mail_message_free);
+            let msg = Owned(mail_msg_read(ole.cast(), MAIL_VIEW_MAX_PART, err_out(&mut err)), mail_message_free);
             if msg.0.is_null() {
                 return summary_because(ole, name, size, 0, &tr("The message cannot be read: %s."), &mut err);
             }
             let size_text = glib::cstring(&size_text(size));
             let subtitle = owned(glib::g_strdup_printf(tr("Outlook message · %s").as_ptr(), size_text.as_ptr()));
-            mail_view_message(msg.0, subtitle.0)
+            mail_view_message(msg.0.cast(), subtitle.0)
         }
         OFFICE97_WORD => {
             let props = Owned(ole_properties_read(ole.cast()), ole_properties_free);
             let subtitle = glib::cstring(&subtitle_with_size(props.0, format, size));
             let title = if !props.0.is_null() && !(*props.0).title.is_null() { (*props.0).title.cast_const() } else { name };
-            let text = doc_reader_preview(ole.cast(), title, subtitle.as_ptr(), max_text, (raw == 0) as Gboolean, zoom, &mut encrypted, &mut err);
+            let text = doc_reader_preview(ole.cast(), title, subtitle.as_ptr(), max_text, (raw == 0) as Gboolean, zoom, &mut encrypted, err_out(&mut err));
             if !text.is_null() {
                 return text;
             }
             summary_because(ole, name, size, encrypted, &tr("The text cannot be read: %s."), &mut err)
         }
         OFFICE97_EXCEL | OFFICE97_EXCEL5 => {
-            let book = Owned(xls_reader_read(ole.cast(), SHEETS_SHOWN, SHEET_ROWS, &mut encrypted, &mut err), workbook_free);
+            let book = Owned(xls_reader_read(ole.cast(), SHEETS_SHOWN, SHEET_ROWS, &mut encrypted, err_out(&mut err)), workbook_free);
             if book.0.is_null() {
                 return summary_because(ole, name, size, encrypted, &tr("The cells cannot be read: %s."), &mut err);
             }
@@ -286,7 +295,7 @@ pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_ch
             doc
         }
         OFFICE97_POWERPOINT => {
-            let deck = Owned(ppt_reader_read(ole.cast(), &mut encrypted, &mut err), slide_deck_free);
+            let deck = Owned(ppt_reader_read(ole.cast(), &mut encrypted, err_out(&mut err)), slide_deck_free);
             if deck.0.is_null() {
                 return summary_because(ole, name, size, encrypted, &tr("The slides cannot be read: %s."), &mut err);
             }

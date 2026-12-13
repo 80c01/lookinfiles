@@ -8,7 +8,7 @@
 //! folder it had before a dialog once the dialog was answered (its main
 //! loop runs the interface meanwhile): here it is found again by its id.
 
-use crate::capi::terminal::terminal_open_remote;
+use crate::terminal::terminal::terminal_open_remote;
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
 use crate::core::app_types::AppData;
 use crate::explorer::explorer_row::{

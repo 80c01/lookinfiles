@@ -1,20 +1,35 @@
 //! Styled preview documents built in worker threads (see
 //! src/preview/preview_doc.h). preview_doc_appendf() takes a printf format:
 //! it is static inline in the header (Rust cannot define C-variadic
-//! functions) and gives its text to preview_doc_append(). The ported modules
-//! call these through the bindings of capi::preview_doc.
+//! functions) and gives its text to preview_doc_append().
 
 use crate::glib::{self, cstr, GArray, GHashTable, GPtrArray, GString, Gboolean};
 use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
-/// PreviewStyle values used here
-const STYLE_PLAIN: c_int = 0;
-const STYLE_TITLE: c_int = 1;
-const STYLE_DIM: c_int = 2;
-const STYLE_SECTION: c_int = 3;
-const STYLE_FONT: c_int = 33;
-const STYLE_PARAGRAPH: c_int = 41;
+// PreviewStyle (the values used in Rust)
+pub const STYLE_PLAIN: c_int = 0;
+pub const STYLE_TITLE: c_int = 1;
+pub const STYLE_DIM: c_int = 2;
+pub const STYLE_SECTION: c_int = 3;
+pub const STYLE_BOLD: c_int = 4;
+pub const STYLE_ITALIC: c_int = 5;
+pub const STYLE_KEY: c_int = 11;
+pub const STYLE_COMMENT: c_int = 15;
+pub const STYLE_ADDED: c_int = 16;
+pub const STYLE_REMOVED: c_int = 17;
+pub const STYLE_HUNK: c_int = 18;
+pub const STYLE_FILE: c_int = 19;
+pub const STYLE_ERROR: c_int = 20;
+pub const STYLE_WARNING: c_int = 21;
+pub const STYLE_INFO: c_int = 22;
+pub const STYLE_SUCCESS: c_int = 23;
+pub const STYLE_INDENT: c_int = 30;
+pub const STYLE_INDENT2: c_int = 31;
+pub const STYLE_INDENT3: c_int = 32;
+pub const STYLE_FONT: c_int = 33;
+pub const STYLE_PARAGRAPH: c_int = 41;
+pub const STYLE_OUTLINE1: c_int = 42;
 const STYLE_COUNT: c_int = 48;
 
 /// PreviewDocFormat
@@ -23,8 +38,12 @@ const DOC_TEXT: c_int = 0;
 const LABEL_WIDTH: c_int = 14;
 /// PREVIEW_DOC_IMAGE_CHAR
 const IMAGE_CHAR: &[u8] = "\u{fffc}".as_bytes();
-/// PREVIEW_FOLD_AUTO
-const FOLD_AUTO: c_int = 0;
+/// PREVIEW_FOLD_AUTO, PREVIEW_FOLD_OPEN
+pub const FOLD_AUTO: c_int = 0;
+pub const FOLD_OPEN: c_int = c_int::MAX;
+/// PREVIEW_FOLD_MARK_OPEN, PREVIEW_FOLD_MARK_CLOSED
+pub const FOLD_MARK_OPEN: &str = "\u{25be}";
+pub const FOLD_MARK_CLOSED: &str = "\u{25b8}";
 /// PreviewAlign: LEFT .. JUSTIFY
 const ALIGN_JUSTIFY: c_int = 3;
 
@@ -154,6 +173,52 @@ unsafe fn strlen_chars(p: *const c_char, len: isize) -> c_int {
 
 // ---------------------------------------------------------------------------
 // The document
+
+/// doc->monospace and doc->wrap
+///
+/// # Safety
+/// `doc` is a PreviewDoc.
+pub unsafe fn set_layout(doc: *mut PreviewDoc, monospace: bool, wrap: bool) {
+    (*doc).monospace = monospace as Gboolean;
+    (*doc).wrap = wrap as Gboolean;
+}
+
+/// doc->monospace only (wrap kept)
+///
+/// # Safety
+/// `doc` is a PreviewDoc.
+pub unsafe fn set_monospace(doc: *mut PreviewDoc) {
+    (*doc).monospace = 1;
+}
+
+/// doc->text
+///
+/// # Safety
+/// `doc` is a PreviewDoc, not changed while the result is used.
+pub unsafe fn text<'a>(doc: *mut PreviewDoc) -> &'a [u8] {
+    let t = (*doc).text;
+    if (*t).len == 0 {
+        &[]
+    } else {
+        std::slice::from_raw_parts((*t).str.cast(), (*t).len)
+    }
+}
+
+/// doc->spans
+///
+/// # Safety
+/// `doc` is a PreviewDoc, not changed while the result is used.
+pub unsafe fn spans<'a>(doc: *mut PreviewDoc) -> &'a [PreviewSpan] {
+    glib::array_items((*doc).spans)
+}
+
+/// Appends bytes (valid UTF-8 or not: the document checks)
+///
+/// # Safety
+/// `doc` is a PreviewDoc.
+pub unsafe fn append(doc: *mut PreviewDoc, text: &[u8]) {
+    preview_doc_append_len(doc, text.as_ptr().cast(), text.len() as isize);
+}
 
 #[no_mangle]
 pub extern "C" fn preview_doc_new() -> *mut PreviewDoc {

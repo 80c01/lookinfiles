@@ -2,7 +2,7 @@
 //! read and written asynchronously with GIO on the thread-default main
 //! context, messages of lsp_protocol.
 
-use crate::capi::json_value as jv;
+use crate::formats::json_view as jv;
 use crate::code::lsp_protocol::{
     lsp_capabilities_free, lsp_frame, lsp_language_id, lsp_map_paths, lsp_message_free, lsp_message_parse, lsp_notification,
     lsp_params_cancel, lsp_params_did_change, lsp_params_did_close, lsp_params_did_open, lsp_params_initialize,

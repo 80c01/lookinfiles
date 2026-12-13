@@ -3,7 +3,7 @@
 //! and styles of odp_styles.
 
 use crate::office::odp_styles::{OdpGradient, odp_cascade_add, odp_cascade_add_default, odp_cascade_get, odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_node_attr, odp_node_child, odp_node_free, odp_node_is, odp_node_parse, odp_node_text, odp_percent, odp_styles_add, odp_styles_font, odp_styles_free, odp_styles_new, odp_styles_page_size, odp_styles_style_list};
-use crate::capi::preview_doc::PreviewDoc;
+use crate::preview::preview_doc::PreviewDoc;
 use crate::formats::zip_reader::{zip_reader_free, zip_reader_has, zip_reader_open, zip_reader_read, ZipReader};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstr, cstring, GArray, GHashTable, GPtrArray, Gboolean};

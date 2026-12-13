@@ -1,6 +1,6 @@
 //! The Debug Adapter Protocol (src/debug/dap_protocol.h)
 
-use crate::capi::json_value::{self as jv, JsonValue};
+use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, c_i64_of, cstr, g_array_append_vals, g_array_new, strdup, Gboolean, GArray, GPtrArray, GString};
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
@@ -80,8 +80,6 @@ pub struct DapStopped {
 
 extern "C" {
     fn lsp_json_append_string(out: *mut GString, s: *const c_char);
-    fn json_value_parse(text: *const c_char, len: usize, error: *mut *mut c_void) -> *mut JsonValue;
-    fn json_value_free(value: *mut JsonValue);
     fn g_path_get_basename(file_name: *const c_char) -> *mut c_char;
 }
 
@@ -257,10 +255,10 @@ pub unsafe extern "C" fn dap_message_parse(body: *mut c_char, len: usize) -> *mu
     if body.is_null() {
         return null_mut();
     }
-    let root = json_value_parse(body, len, null_mut());
+    let root = jv::json_value_parse(body, len, null_mut());
     if root.is_null() || !is_type(root, jv::OBJECT) {
         if !root.is_null() {
-            json_value_free(root);
+            jv::json_value_free(root);
         }
         glib::g_free(body.cast());
         return null_mut();
@@ -313,7 +311,7 @@ pub unsafe extern "C" fn dap_message_parse(body: *mut c_char, len: usize) -> *mu
 pub unsafe extern "C" fn dap_message_free(msg: *mut DapMessage) {
     let Some(m) = msg.as_ref() else { return };
     if !m.root.is_null() {
-        json_value_free(m.root);
+        jv::json_value_free(m.root);
     }
     for p in [m.text, m.command, m.event, m.message] {
         glib::g_free(p.cast());

@@ -4,7 +4,7 @@
 //! listed with wsl.exe on a worker thread the first time and again on F5;
 //! opening a distribution's files, a terminal in it, stopping it.
 
-use crate::capi::terminal::terminal_open_command;
+use crate::terminal::terminal::terminal_open_command;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::wsl_distros::{wsl_distro_path, wsl_distros_find, WslDistro};

@@ -1,7 +1,7 @@
 //! PowerPoint presentations (.pptx) drawn like PowerPoint
 //! (src/office/pptx.h)
 
-use crate::capi::preview_doc::PreviewDoc;
+use crate::preview::preview_doc::PreviewDoc;
 use crate::formats::zip_xml::{zip_xml_attr, zip_xml_dirname, zip_xml_local, zip_xml_parse, zip_xml_relationships, zip_xml_resolve};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstr, cstring, Gboolean, GMarkupParser, GPtrArray};

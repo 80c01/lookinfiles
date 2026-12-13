@@ -1,6 +1,6 @@
 //! What LookinFiles remembers between launches (src/workspace/session_store.h)
 
-use crate::capi::layout_store::{saved_layout_free, saved_layout_read, saved_layout_write, SavedLayout};
+use crate::workspace::layout_store::{saved_layout_free, saved_layout_read, saved_layout_write, SavedLayout};
 use crate::core::app_paths::app_config_dir;
 use crate::glib::{self, cstr, cstring, strdup, strv, strv_items, GPtrArray, Gboolean, KeyFile};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};

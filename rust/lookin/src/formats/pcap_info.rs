@@ -1,7 +1,7 @@
 //! PCAP / PCAPNG packet captures: their summary and first packets
 //! (src/formats/pcap_info.h)
 
-use crate::capi::preview_doc::{self as pd, PreviewDoc};
+use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::{ntr, tr, tr_static};
 use crate::glib::{self, cstring, strdup, Gboolean, GArray};
 use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CString};

@@ -7,7 +7,7 @@
 //! applied (code_edits); the built-in checker (code_lint) on files with no
 //! server; the status bar's server label.
 
-use crate::capi::json_value::JsonValue;
+use crate::formats::json_view::JsonValue;
 use crate::code::code_diag::{code_diag_apply_buffer, code_diag_count, code_diag_file, code_diag_forget, code_diag_known,
                              code_diag_store};
 use crate::code::code_edits::code_edits_apply;

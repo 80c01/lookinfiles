@@ -2,7 +2,7 @@
 //! and OpenDocument (.ods) workbooks read into the Workbook model that
 //! xls_reader.c also fills, and their sheets shown as tables.
 
-use crate::capi::preview_doc::{preview_doc_add_table, preview_doc_append_len, preview_doc_note, preview_doc_section, preview_table_add_row, preview_table_free, preview_table_new, preview_table_set_header, PreviewDoc, PreviewTable};
+use crate::preview::preview_doc::{preview_doc_add_table, preview_doc_append_len, preview_doc_note, preview_doc_section, preview_table_add_row, preview_table_free, preview_table_new, preview_table_set_header, preview_table_set_row_numbers, PreviewDoc};
 use crate::formats::zip_reader::{zip_reader_free, zip_reader_has, zip_reader_open, ZipReader};
 use crate::formats::zip_xml::{zip_xml_parse, zip_xml_relationships, zip_xml_stop};
 use crate::gettext::{tr, tr_static};
@@ -44,7 +44,6 @@ extern "C" {
     fn g_date_time_unref(dt: *mut glib::GDateTime);
     fn g_io_error_quark() -> u32;
     fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn preview_table_set_row_numbers(table: *mut PreviewTable, row_numbers: Gboolean);
 }
 
 unsafe extern "C" fn sheet_free(data: *mut c_void) {

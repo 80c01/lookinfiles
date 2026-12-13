@@ -9,7 +9,7 @@ use crate::code::code_intel::{code_intel_byte_index, code_intel_provides, code_i
                               code_intel_server_label, CODE_INTEL_START};
 use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_refs_find::code_refs_show_implementations;
-use crate::capi::json_value::JsonValue;
+use crate::formats::json_view::JsonValue;
 use crate::code::code_index::code_index_project_root;
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::lsp_params_position;

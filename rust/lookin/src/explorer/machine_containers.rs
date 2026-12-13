@@ -6,7 +6,7 @@
 //! or after an action; starting, stopping, restarting a container and a
 //! terminal in it (`docker exec -it`, through ssh on a remote machine).
 
-use crate::capi::terminal::terminal_open_command;
+use crate::terminal::terminal::terminal_open_command;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::containers::{

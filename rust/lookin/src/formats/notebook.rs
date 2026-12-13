@@ -1,6 +1,6 @@
 //! Jupyter notebooks to Markdown (src/formats/notebook.h)
 
-use crate::capi::json_value as jv;
+use crate::formats::json_view as jv;
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstr, cstring, strdup, take};
 use crate::markup::html_grid;

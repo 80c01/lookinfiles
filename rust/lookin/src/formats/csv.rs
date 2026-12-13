@@ -1,6 +1,6 @@
 //! CSV / TSV parsing (src/formats/csv.h)
 
-use crate::capi::preview_doc::preview_cell_is_number;
+use crate::preview::preview_doc::preview_cell_is_number;
 use crate::gettext::nc;
 use crate::glib::{self, cstr, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_uint};

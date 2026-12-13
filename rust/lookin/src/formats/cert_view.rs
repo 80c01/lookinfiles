@@ -1,6 +1,6 @@
 //! X.509 certificates and keys for the preview (src/formats/cert_view.h)
 
-use crate::capi::preview_doc::{self as pd, PreviewDoc};
+use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, strdup, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};

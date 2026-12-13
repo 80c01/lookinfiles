@@ -1,7 +1,7 @@
 //! Python compiled bytecode (.pyc, .pyo) parser and preview builder
 //! (src/formats/pyc_info.h)
 
-use crate::capi::preview_doc::{self as pd, PreviewDoc};
+use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::tr;
 use crate::glib::{self, cstring, strdup, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int, c_void, CStr};

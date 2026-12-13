@@ -4,7 +4,7 @@
 //! repr(C) mirrors allocated with g_malloc0 (C callers and other modules
 //! fill and free them too).
 
-use crate::capi::json_value::{self as jv, JsonValue};
+use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, c_i64_of, cstr, strdup, Gboolean, GString};
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};

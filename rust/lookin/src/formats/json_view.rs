@@ -1,6 +1,6 @@
 //! JSON pretty-printing for the preview (src/formats/json_view.h)
 
-use crate::capi::preview_doc::{self as pd, PreviewDoc, PreviewFold};
+use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
 use crate::formats::data_tree::{self as dt, DataTreeNode};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, Gboolean};
@@ -1000,6 +1000,38 @@ pub unsafe extern "C" fn json_value_get_number(value: *const JsonValue) -> f64 {
     match value.as_ref() {
         Some(v) if v.kind == Kind::Number => g_ascii_strtod(cstring(v.token()).as_ptr(), null_mut()),
         _ => 0.0,
+    }
+}
+
+/// json_value_get_type() values (JsonValueType)
+pub const OBJECT: c_int = Kind::Object as c_int;
+pub const ARRAY: c_int = Kind::Array as c_int;
+pub const STRING: c_int = Kind::String as c_int;
+pub const NUMBER: c_int = Kind::Number as c_int;
+pub const KEYWORD: c_int = Kind::Keyword as c_int;
+
+/// The member key of v (NULL when v is NULL or has none)
+///
+/// # Safety
+/// `v` is NULL or a JsonValue.
+pub unsafe fn member(v: *const JsonValue, key: &CStr) -> *const JsonValue {
+    json_value_get(v, key.as_ptr())
+}
+
+/// A whole number >= 0 member of v, or -1
+///
+/// # Safety
+/// `v` is NULL or a JsonValue.
+pub unsafe fn whole_member(v: *const JsonValue, key: &CStr) -> c_int {
+    let m = member(v, key);
+    if m.is_null() || json_value_get_type(m) != NUMBER {
+        return -1;
+    }
+    let d = json_value_get_number(m);
+    if d >= 0.0 && d < c_int::MAX as f64 {
+        d as c_int
+    } else {
+        -1
     }
 }
 

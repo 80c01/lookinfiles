@@ -3,7 +3,7 @@
 //! completions, rename and workspace edits.
 
 use super::{bytes, dup_member, gstr, lsp_column_to_byte, lsp_uri_to_path};
-use crate::capi::json_value::{self as jv, JsonValue};
+use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, c_i64_of, c_int_of, cstr, g_ptr_array_add, g_ptr_array_new_with_free_func, Gboolean, GDestroyNotify, GHashTable, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;

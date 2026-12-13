@@ -1,6 +1,6 @@
 //! Disk version tracking for open editor buffers (src/editor/editor_stamp.h)
 
-use crate::capi::vfs;
+use crate::core::{vfs, vfs_watch};
 use crate::glib::{cstr, Gboolean};
 use crate::preview::preview_cache::{stamp_of, FileStamp};
 use std::ffi::c_char;
@@ -24,7 +24,7 @@ unsafe fn read(path: *const c_char) -> EditorStamp {
         // The last reading over SFTP (no wait): seconds, no inode. Unknown
         // (no SFTP session): not valid, so nothing is taken as changed
         let (mut exists, mut size, mut mtime) = (0, 0i64, 0i64);
-        if vfs::vfs_watch_stamp(path, &mut exists, &mut size, &mut mtime) == 0 {
+        if vfs_watch::vfs_watch_stamp(path, &mut exists, &mut size, &mut mtime) == 0 {
             out.valid = 0;
             return out;
         }

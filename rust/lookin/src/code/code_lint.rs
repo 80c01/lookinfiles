@@ -1,7 +1,7 @@
 //! Built-in syntax diagnostics for structured formats (JSON, TOML, YAML,
 //! XML) (src/code/code_lint.h)
 
-use crate::capi::preview_doc::{preview_doc_new, PreviewDoc};
+use crate::preview::preview_doc::{preview_doc_new, PreviewDoc};
 use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;

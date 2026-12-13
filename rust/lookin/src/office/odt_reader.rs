@@ -3,7 +3,7 @@
 //! doc_writer.
 
 use crate::office::odp_styles::{odp_cascade_add, odp_cascade_add_default, odp_cascade_append, odp_cascade_font_size, odp_cascade_get, odp_cascade_get_either, odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_list_label, odp_node_attr, odp_node_child, odp_node_find, odp_node_free, odp_node_is, odp_node_parse, odp_node_text, odp_styles_add, odp_styles_font, odp_styles_free, odp_styles_list, odp_styles_new, odp_styles_page_margins, odp_styles_page_size};
-use crate::capi::preview_doc::PreviewDoc;
+use crate::preview::preview_doc::PreviewDoc;
 use crate::formats::zip_reader::{zip_reader_free, zip_reader_get_size, zip_reader_has, zip_reader_open, zip_reader_read, ZipReader};
 use crate::formats::zip_xml::zip_xml_resolve;
 use crate::gettext::tr;

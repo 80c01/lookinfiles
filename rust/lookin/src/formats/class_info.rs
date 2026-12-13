@@ -1,7 +1,7 @@
 //! Java bytecode (.class): the class, its fields and methods
 //! (src/formats/class_info.h)
 
-use crate::capi::preview_doc::{self as pd, PreviewDoc, STYLE_PLAIN};
+use crate::preview::preview_doc::{self as pd, PreviewDoc, STYLE_PLAIN};
 use crate::gettext::tr;
 use crate::glib::{self, cstring, strdup, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void, CString};
