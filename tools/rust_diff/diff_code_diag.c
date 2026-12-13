@@ -3,8 +3,8 @@
  *
  * Three files open in tabs (one twice: a split, the same buffer) and one
  * closed, with random text (ASCII and multi-byte, empty lines, no final
- * newline); editor_find_tab() is a fake (wrapped: the tab of the canonical
- * path). Steps: a server's diagnostics stored (random ranges, in and out
+ * newline); editor_find_tab() is the real one (Rust, never wrapped: the
+ * first tab of the list on the canonical path). Steps: a server's diagnostics stored (random ranges, in and out
  * of the text, empty, on line ends, every severity, sources, messages
  * with Markdown characters and line breaks; with the buffer, without, or
  * NULL diagnostics; twins at the same place; columns at a character's
@@ -17,7 +17,6 @@
  * after each step: the answers, the tags of the buffers (ranges and
  * priorities) and the events emitted.
  *
- * Build: EXTRA_LDFLAGS="-Wl,--wrap=editor_find_tab"
  * usage: run <rounds> <seed> (gtk_side.h) */
 #include "code/code_diag.h"
 #include "core/app_events.h"
@@ -47,19 +46,6 @@ void c_code_diag_shutdown(AppData* app);
 static GString* events;
 static AppData* app;
 static EditorTab* tabs[N_TABS];
-
-EditorTab* __wrap_editor_find_tab(AppData* a, const gchar* path);
-EditorTab* __wrap_editor_find_tab(AppData* a, const gchar* path) {
-    if (a == NULL || path == NULL) return NULL;
-    gchar* want = g_canonicalize_filename(path, NULL);
-    EditorTab* found = NULL;
-    for (GList* l = a->editors; l != NULL && found == NULL; l = l->next) {
-        EditorTab* t = l->data;
-        if (t->path != NULL && g_strcmp0(t->path, want) == 0) found = t;
-    }
-    g_free(want);
-    return found;
-}
 
 static void on_status(AppData* a) {
     (void)a;
