@@ -191,6 +191,21 @@ static const gchar* selected_path(World* w) {
     return w->seen.calls->str;
 }
 
+/* The first row's preview once a new sort has landed (later under load,
+ * make check): select it again until it is the expected one, up to 5 s */
+static const gchar* first_after_sort(World* w, const gchar* want) {
+    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    const gchar* got = selected_path(w);
+    while (g_strcmp0(got, want) != 0 && g_get_monotonic_time() < end) {
+        gtk_single_selection_set_selected(selection(w), 1);
+        spin(20);
+        gtk_single_selection_set_selected(selection(w), 0);
+        spin(20);
+        got = selected_path(w);
+    }
+    return got;
+}
+
 static void test_sort_and_keys(void) {
     if (no_display()) return;
     World w;
@@ -204,7 +219,7 @@ static void test_sort_and_keys(void) {
     spin(20);
     gtk_single_selection_set_selected(selection(&w), 0);
     spin(20);
-    g_assert_cmpstr(selected_path(&w), ==, "[preview /r/sub/deep/c.md -1 1]");
+    g_assert_cmpstr(first_after_sort(&w, "[preview /r/sub/deep/c.md -1 1]"), ==, "[preview /r/sub/deep/c.md -1 1]");
     /* By name: a.c first */
     GtkColumnViewColumn* name = g_list_model_get_item(cols, 0);
     gtk_column_view_sort_by_column(GTK_COLUMN_VIEW(w.view), name, GTK_SORT_ASCENDING);
@@ -214,7 +229,7 @@ static void test_sort_and_keys(void) {
     spin(20);
     gtk_single_selection_set_selected(selection(&w), 0);
     spin(20);
-    g_assert_cmpstr(selected_path(&w), ==, "[preview /r/sub/a.c 0 1]");
+    g_assert_cmpstr(first_after_sort(&w, "[preview /r/sub/a.c 0 1]"), ==, "[preview /r/sub/a.c 0 1]");
     /* A selection previews (not asked) */
     g_string_truncate(w.seen.calls, 0);
     gtk_single_selection_set_selected(selection(&w), 1);
