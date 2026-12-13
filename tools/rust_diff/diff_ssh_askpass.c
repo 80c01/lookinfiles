@@ -1,10 +1,11 @@
-/* Differential test of ssh_askpass (tools/rust_difftest.sh, with
- * EXTRA_LDFLAGS=-Wl,--wrap=ssh_session_set_env): the old C (c_ssh_askpass_*)
- * and the Rust (ssh_askpass_*).
+/* Differential test of ssh_askpass (tools/rust_difftest.sh): the old C
+ * (c_ssh_askpass_*) and the Rust (ssh_askpass_*).
  * - The instance: both serve; random raw messages (right, wrong, cut
  *   tokens, kinds, escaped prompts, bytes not UTF-8, lines missing) are sent
  *   to each; the answers read back, what their ask functions saw and the
- *   variables they gave ssh must be the same (the token and port aside).
+ *   variables they gave ssh must be the same (the token and port aside):
+ *   ssh_session_set_env() is Rust, the real one (never wrapped), so the
+ *   variables are read back from a launcher of ssh_session_launcher().
  * - The helper's request against a fake instance of the test answering at
  *   random (OK, NO, garbage, nothing): the bytes sent, results, errors.
  * - The helper program (this program again: "helper-c" / "helper-rust"):
@@ -12,6 +13,7 @@
  *
  * usage: run <rounds> <seed> */
 #include "core/ssh_askpass.h"
+#include "core/ssh_session.h"
 
 #include <gio/gio.h>
 #include <string.h>
@@ -46,25 +48,27 @@ static guint64 comparisons, differences, counts[4];
 static gchar* self;
 
 /* ------------------------------------------------------------------------- */
-/* ssh_session_set_env() recorded                                            */
+/* The variables set for ssh (ssh_session_set_env()), read back            */
 /* ------------------------------------------------------------------------- */
 
-void __real_ssh_session_set_env(const gchar* name, const gchar* value);
-static GString* env_log;
-
-void __wrap_ssh_session_set_env(const gchar* name, const gchar* value) {
-    if (env_log != NULL) {
+static gchar* env_now(void) {
+    static const gchar* const NAMES[] = {SSH_ASKPASS_ENV, "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "DISPLAY"};
+    GSubprocessLauncher* l = ssh_session_launcher(G_SUBPROCESS_FLAGS_NONE);
+    GString* s = g_string_new(NULL);
+    for (gsize i = 0; i < G_N_ELEMENTS(NAMES); i++) {
+        const gchar* value = g_subprocess_launcher_getenv(l, NAMES[i]);
         gchar* v = g_strdup(value != NULL ? value : "(null)");
-        if (g_strcmp0(name, SSH_ASKPASS_ENV) == 0 && value != NULL) {
+        if (i == 0 && value != NULL) {
             const gchar* colon = strchr(value, ':');
             g_free(v);
             v = g_strdup_printf("PORT:%s(%zu hex)", colon != NULL && strspn(colon + 1, "0123456789abcdef") == 32 ? "TOKEN" : colon,
                                 colon != NULL ? strlen(colon + 1) : 0);
         }
-        g_string_append_printf(env_log, " %s=%s", name, v);
+        g_string_append_printf(s, " %s=%s", NAMES[i], v);
         g_free(v);
     }
-    __real_ssh_session_set_env(name, value);
+    g_object_unref(l);
+    return g_string_free(s, FALSE);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -244,27 +248,25 @@ static void serve_round(GRand* r, guint round) {
     gboolean stop_first = g_rand_int_range(r, 0, 10) == 0; /* no longer serving when it comes */
     for (int side = 0; side < 2; side++) {
         res[side] = g_string_new(NULL);
-        env_log = g_string_new(NULL);
         as[side] = (AskState){ .side = side, .seen = g_string_new(NULL), .how = how, .answer = answer };
         GError* e = NULL;
         gboolean ok = SIDES[side].serve("/path/of/prog", with_ask ? on_ask : NULL, &as[side], &e);
         g_string_append_printf(res[side], "serve%d", ok);
         put_error(res[side], e);
-        g_string_append_printf(res[side], " env[%s]", env_log->str);
-        g_string_free(env_log, TRUE);
-        env_log = NULL;
+        gchar* env = env_now();
+        g_string_append_printf(res[side], " env[%s]", env);
+        g_free(env);
         const gchar* addr = SIDES[side].address();
         gchar* token = token_of(addr);
         g_string_append_printf(res[side], " address %s", addr != NULL && port_of(addr) > 0 ? "set" : "unset");
         GBytes* msg = make_message(shape, token, kind, prompt);
         Client c = { .port = port_of(addr), .msg = msg, .close_early = close_early, .got = g_string_new(NULL) };
         if (stop_first) {
-            env_log = g_string_new(NULL);
             SIDES[side].stop();
-            g_string_append_printf(res[side], " stopped env[%s] address %s", env_log->str,
+            gchar* env = env_now();
+            g_string_append_printf(res[side], " stopped env[%s] address %s", env,
                                    SIDES[side].address() == NULL ? "NULL" : "set");
-            g_string_free(env_log, TRUE);
-            env_log = NULL;
+            g_free(env);
         }
         GThread* th = g_thread_new("client", client_thread, &c);
         gint64 deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
@@ -284,12 +286,11 @@ static void serve_round(GRand* r, guint round) {
         g_string_free(c.got, TRUE);
         g_bytes_unref(msg);
         g_free(token);
-        env_log = g_string_new(NULL);
         SIDES[side].stop();
-        g_string_append_printf(res[side], " stop env[%s] address %s", env_log->str,
+        env = env_now();
+        g_string_append_printf(res[side], " stop env[%s] address %s", env,
                                SIDES[side].address() == NULL ? "NULL" : "set");
-        g_string_free(env_log, TRUE);
-        env_log = NULL;
+        g_free(env);
         g_string_free(as[side].seen, TRUE);
     }
     gchar* what = g_strdup_printf("serve(shape %d, kind \"%s\", how %d)", shape, kind, how);
