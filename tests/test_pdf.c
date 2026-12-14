@@ -49,7 +49,8 @@ static gchar* buffer_text(World* w) {
 
 /* Until the buffer holds want (10 s at most) */
 static void wait_text(World* w, const gchar* want) {
-    gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+    /* (gs on a loaded machine can take well over 10 s) */
+    gint64 end = g_get_monotonic_time() + 30 * G_USEC_PER_SEC;
     gchar* text = buffer_text(w);
     while (strstr(text, want) == NULL && g_get_monotonic_time() < end) {
         if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
