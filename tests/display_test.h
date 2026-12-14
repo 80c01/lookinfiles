@@ -13,6 +13,9 @@ static inline gboolean no_display(void) {
     if (state < 0) {
         /* No accessibility bus: its warning would be fatal in a test */
         g_setenv("GTK_A11Y", "none", TRUE);
+        /* Mesa warns on stderr under an X server without DRI3 (Xvfb on CI):
+         * keep it out of the tests that compare stderr */
+        g_setenv("EGL_LOG_LEVEL", "fatal", TRUE);
 #ifndef HAVE_GSTREAMER
         /* Built without GStreamer, a media stream is GTK's own GtkMediaFile:
          * keep GTK's GStreamer backend (installed on CI) out of the tests, as
