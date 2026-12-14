@@ -239,7 +239,10 @@ static void test_record_step(void) {
     wait_length(0, with_c + 1);
     g_assert_cmpuint(length(0), ==, with_c + 1);
     layout_history_back(app);
-    g_assert_true(gtk_widget_get_ancestor(c->container, GTK_TYPE_NOTEBOOK) == left);
+    /* With a again, not with b (the step makes new notebooks: left is gone) */
+    GtkWidget* holder_c = gtk_widget_get_ancestor(c->container, GTK_TYPE_NOTEBOOK);
+    g_assert_true(holder_c == gtk_widget_get_ancestor(a->container, GTK_TYPE_NOTEBOOK));
+    g_assert_true(holder_c != gtk_widget_get_ancestor(b->container, GTK_TYPE_NOTEBOOK));
     layout_history_forward(app);
     g_assert_false(layout_history_can_go(app, FALSE));
     /* Back to the first: the explorer as it was */
