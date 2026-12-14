@@ -60,6 +60,7 @@ pub mod chrome {
     pub mod themes;
     pub mod help_guide;
     pub mod topbar;
+    pub mod ui;
     pub mod user_guide;
     pub mod user_guide_search;
 }

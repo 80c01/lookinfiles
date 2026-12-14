@@ -38,23 +38,3 @@ pub mod web_engine {
     }
 }
 
-/// src/chrome/ui.h (C)
-pub mod ui {
-    use crate::core::app_types::AppData;
-    use crate::glib::Gboolean;
-    use gtk4::ffi::GtkEventControllerKey;
-    use std::ffi::{c_int, c_uint, c_void};
-
-    extern "C" {
-        pub fn close_shown_tab(app: *mut AppData);
-        pub fn focus_next_panel(app: *mut AppData);
-        pub fn focus_prev_panel(app: *mut AppData);
-        pub fn ui_confirm_quit(app: *mut AppData) -> Gboolean;
-        pub fn ui_quit(app: *mut AppData);
-        pub fn on_window_key_press(controller: *mut GtkEventControllerKey, keyval: c_uint, keycode: c_uint,
-                                   state: c_uint, data: *mut c_void) -> Gboolean;
-        pub fn wire_focus_tracking(app: *mut AppData);
-        pub fn layout_build(app: *mut AppData, orientation: c_int);
-    }
-}
-

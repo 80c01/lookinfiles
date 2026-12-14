@@ -5,7 +5,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::capi::ui;
+use crate::chrome::ui;
 use crate::workspace::workspace;
 use crate::chrome::topbar;
 use crate::workspace::{layout_history, layout_switcher, session_bookmark};
