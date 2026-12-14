@@ -366,7 +366,11 @@ unsafe extern "C" fn on_state_changed(data: *mut c_void) {
         emacs_block_cursor_set(tab, (!inserting) as Gboolean);
     }
     gtk::gtk_text_view_set_overwrite((*tab).view.cast(), (m == VIM_MODE_REPLACE) as Gboolean);
-    if m != VIM_MODE_CMDLINE {
+    // After zt, zz or zb the cursor is on screen; their scroll may still wait
+    // for the text to be measured, and this one would replace it
+    let placed = (*st).vim_cursor_placed != FALSE;
+    (*st).vim_cursor_placed = FALSE;
+    if m != VIM_MODE_CMDLINE && !placed {
         gtk::gtk_text_view_scroll_mark_onscreen((*tab).view.cast(), gtk::gtk_text_buffer_get_insert((*tab).buffer));
     }
     editor_modes_update_status(tab);
@@ -771,6 +775,10 @@ unsafe extern "C" fn on_scroll(data: *mut c_void, how: c_int, lines: c_int) {
     let tab: *mut EditorTab = data.cast();
     let v: *mut gtk::GtkTextView = (*tab).view.cast();
     let ins = gtk::gtk_text_buffer_get_insert((*tab).buffer);
+    let st = state_of(tab);
+    if !st.is_null() {
+        (*st).vim_cursor_placed = (how != VIM_SCROLL_LINES) as Gboolean;
+    }
     match how {
         VIM_SCROLL_CURSOR_CENTER => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 0.5),
         VIM_SCROLL_CURSOR_TOP => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 0.0),

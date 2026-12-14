@@ -1587,6 +1587,18 @@ static void test_scroll(void) {
     keys(w, "zb");
     gdouble page = gtk_adjustment_get_page_size(adj);
     g_assert_cmpfloat_with_epsilon(value_near(adj, top + h - page) + page, top + h, 1.0);
+    /* Text not measured again yet: the scroll waits, and is not lost to the
+     * one that keeps the cursor on screen after each command */
+    settle();
+    gtk_text_buffer_get_end_iter(w->buffer, &it);
+    gtk_text_buffer_insert(w->buffer, &it, " end", -1);
+    keys(w, "zt");
+    g_assert_cmpfloat_with_epsilon(value_near(adj, top), top, 1.0);
+    settle();
+    gtk_text_buffer_get_end_iter(w->buffer, &it);
+    gtk_text_buffer_insert(w->buffer, &it, " end", -1);
+    keys(w, "zb");
+    g_assert_cmpfloat_with_epsilon(value_near(adj, top + h - page) + page, top + h, 1.0);
     world_free(w);
 }
 

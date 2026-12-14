@@ -146,6 +146,7 @@ pub struct EditorModeState {
     pub vim_wild_at: usize,
     pub vim_wild_index: c_int,
     pub vim_wild_first: c_int,
+    pub vim_cursor_placed: Gboolean,
     pub diag_shown: Gboolean,
 }
 
@@ -190,7 +191,7 @@ fn layout() -> Vec<(&'static str, usize, usize)> {
         emacs_auto_revert, org_prefix, org_revealing, vim_box, vim_statusline, vim_sl_mode, vim_sl_file,
         vim_sl_ruler, vim_sl_info, vim_commandline, vim_cl_prompt, vim_cl_entry, vim_cl_echo, vim_sl_showcmd, vim,
         vim_cl_setting, vim_cl_ctrl_r, vim_echo_sticky, vim_ctrl_w, vim_hist_prefix, vim_wild_label, vim_wild,
-        vim_wild_orig, vim_wild_at, vim_wild_index, vim_wild_first, diag_shown)
+        vim_wild_orig, vim_wild_at, vim_wild_index, vim_wild_first, vim_cursor_placed, diag_shown)
 }
 
 /// The offset of a field of EditorModeState in the Rust mirror, -1 if it

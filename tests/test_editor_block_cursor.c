@@ -112,6 +112,7 @@ static void test_layout(void) {
     F(vim_wild_at);
     F(vim_wild_index);
     F(vim_wild_first);
+    F(vim_cursor_placed);
     F(diag_shown);
 #undef F
     g_assert_cmpuint(n, ==, editor_mode_state_rust_fields());
