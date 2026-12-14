@@ -3,6 +3,7 @@
 #include "code/lsp_client.h"
 #include "formats/json_view.h"
 
+#include <glib/gstdio.h>
 #include <string.h>
 
 typedef struct {
@@ -292,6 +293,40 @@ static void test_mapped(void) {
     g_strfreev(argv);
 }
 
+/* Freed while a message is being written: the server still gets it, then
+ * shutdown and exit, in order (it is not left to be killed) */
+static void test_freed_writing(void) {
+    g_autofree gchar* python = g_find_program_in_path("python3");
+    if (python == NULL) {
+        g_test_skip("python3 is not installed");
+        return;
+    }
+    g_autofree gchar* dir = g_dir_make_tmp("lsp-client-XXXXXX", NULL);
+    g_autofree gchar* log = g_build_filename(dir, "log", NULL);
+    g_autofree gchar* current = g_build_filename(dir, "current", NULL);
+    g_autofree gchar* cwd = g_get_current_dir();
+    g_autofree gchar* script = g_build_filename(cwd, "tests", "fixtures", "fake_lsp_script.py", NULL);
+    gchar* argv[] = {python, script, dir, NULL};
+    Ctx ctx = {0};
+    LspClient* c = lsp_client_new(argv, dir, on_state, &ctx, NULL);
+    g_assert_nonnull(c);
+    WAIT_FOR(ctx.state == LSP_CLIENT_READY);
+    lsp_client_request(c, "x/last", "{}", on_definition, &ctx, count_destroy);
+    lsp_client_free(c); /* the main loop has not run since the request */
+    g_assert_cmpint(ctx.destroyed, ==, 1);
+    gchar* text = NULL;
+    WAIT_FOR((g_free(text), text = NULL, g_file_get_contents(log, &text, NULL, NULL)) && strstr(text, "\nexit ") != NULL);
+    const gchar* last = strstr(text, "\nx/last ");
+    const gchar* shutdown = strstr(text, "\nshutdown ");
+    g_assert_true(last != NULL && shutdown != NULL);
+    g_assert_true(last < shutdown && shutdown < strstr(text, "\nexit "));
+    g_assert_cmpint(ctx.answers + ctx.failures, ==, 0);
+    g_free(text);
+    g_unlink(log);
+    g_unlink(current);
+    g_rmdir(dir);
+}
+
 static void test_missing_program(void) {
     gchar* argv[] = {"lookin-no-such-language-server", NULL};
     GError* err = NULL;
@@ -307,5 +342,6 @@ int main(int argc, char** argv) {
     g_test_add_func("/lsp_client/server_dies", test_server_dies);
     g_test_add_func("/lsp_client/missing_program", test_missing_program);
     g_test_add_func("/lsp_client/mapped", test_mapped);
+    g_test_add_func("/lsp_client/freed_writing", test_freed_writing);
     return g_test_run();
 }
