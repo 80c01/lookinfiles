@@ -132,6 +132,7 @@ const APP_EVENT_SHOW_WELCOME: c_int = 22;
 
 // Ported modules whose functions sit in a private submodule (no Rust path)
 extern "C" {
+    #[cfg(have_vte)]
     fn terminal_init(app: *mut AppData, panel: *mut Widget);
     fn task_run_latex_saved(app: *mut AppData);
 }
