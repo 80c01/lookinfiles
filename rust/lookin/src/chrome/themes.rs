@@ -15,7 +15,8 @@ use crate::media::image_utils::pixbuf_from_file;
 use crate::theme::fonts::{fonts_family, fonts_mark_base, fonts_size, fonts_valid_family};
 use crate::theme::icon_sets::icon_sets_use;
 use crate::theme::image_theme::{image_theme_derive, ImageTheme};
-use crate::theme::palette::{palette_color, palette_rgb, palette_set, PAL_BORDER_STRONG};
+use crate::theme::palette::{palette_color, palette_rgb, palette_set, PAL_ACCENT, PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG_TEXT,
+                            PAL_SYN_FUNCTION, PAL_SYN_KEYWORD, PAL_SYN_STRING};
 use crate::theme::text_tags::text_tags_refresh_all;
 #[cfg(have_gsv)]
 use crate::theme::text_style::text_style_refresh_scheme;
@@ -54,7 +55,8 @@ const FONTS_MAX_SIZE: c_int = 72;
 const PAL_COUNT: c_int = crate::theme::palette::ROLES.len() as c_int;
 /// Colours shown for each theme in the list: bg_view, fg_text, accent,
 /// syn_keyword, syn_string, syn_function
-const SWATCHES: [c_int; 6] = [3, 19, 25, 67, 69, 72];
+const SWATCHES: [c_int; 6] = [PAL_BG_VIEW as c_int, PAL_FG_TEXT as c_int, PAL_ACCENT as c_int, PAL_SYN_KEYWORD as c_int,
+                               PAL_SYN_STRING as c_int, PAL_SYN_FUNCTION as c_int];
 const THEME_DEFAULT_NAME: &CStr = c"Dark Modern";
 
 const APP_EVENT_PREVIEW_STALE: c_int = 6;
