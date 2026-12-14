@@ -246,7 +246,9 @@ static void test_file_edited(void) {
     g_string_truncate(dialogs, 0);
     themes_on_files_changed(app);
     g_assert_cmpstr(dialogs->str, ==, "");
-    spin(200);
+    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC; /* from an idle: late under load */
+    while (dialogs->len == 0 && g_get_monotonic_time() < end) spin(10);
+    spin(50); /* the dialog answered */
     gchar* p = g_build_filename(udir, "mine.ini", NULL);
     g_assert_true(g_str_has_prefix(dialogs->str, "[Theme Not Applied|"));
     g_assert_nonnull(strstr(dialogs->str, p));

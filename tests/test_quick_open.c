@@ -116,9 +116,24 @@ static const gchar* wait_row(World* w, guint i, const gchar* want) {
     return row(w, i);
 }
 
+/* *data: the text waited for, NULL once searched */
+static void on_searched(GtkSearchEntry* entry, gpointer data) {
+    const gchar** want = data;
+    if (g_strcmp0(gtk_editable_get_text(GTK_EDITABLE(entry)), *want) == 0) *want = NULL;
+}
+
+/* Typed, until the list is filtered: the entry's search-changed comes after
+ * its delay (later under load), the list's own handler first; 5 s at most.
+ * (Replacing a text empties the entry first, which is searched at once.) */
 static void type(World* w, const gchar* text) {
-    gtk_editable_set_text(GTK_EDITABLE(find_type(dialog_of(w), GTK_TYPE_SEARCH_ENTRY)), text);
-    spin(200); /* the search delay */
+    GtkWidget* entry = find_type(dialog_of(w), GTK_TYPE_SEARCH_ENTRY);
+    const gchar* want = text;
+    gulong id = g_signal_connect(entry, "search-changed", G_CALLBACK(on_searched), &want);
+    gtk_editable_set_text(GTK_EDITABLE(entry), text);
+    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (want != NULL && g_get_monotonic_time() < end) spin(10);
+    g_signal_handler_disconnect(entry, id);
+    g_assert_null(want);
 }
 
 static gboolean key(World* w, guint keyval, GdkModifierType mods) {
