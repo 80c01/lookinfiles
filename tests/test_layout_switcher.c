@@ -155,6 +155,12 @@ static GtkWidget* popover(void) {
     return NULL;
 }
 
+/* The switcher closed (polled: the workspace re-applied under load) */
+static void wait_closed(void) {
+    spin(30);
+    for (gint i = 0; i < 300 && popover() != NULL; i++) spin(10);
+}
+
 static GtkListBox* list(void) {
     GtkWidget* p = popover();
     g_assert_nonnull(p);
@@ -212,7 +218,7 @@ static gboolean key(guint keyval, GdkModifierType mods) {
 
 static void close_switcher(void) {
     gtk_popover_popdown(GTK_POPOVER(popover()));
-    spin(30);
+    wait_closed();
     g_assert_null(popover());
 }
 
@@ -247,7 +253,7 @@ static void test_no_button(void) {
     g_assert_cmpint(dialogs, ==, 0);
     /* Hidden button: the dialog instead of the popover */
     layout_switcher_show(app);
-    spin(30);
+    wait_closed();
     g_assert_null(popover());
     g_assert_cmpint(dialogs, ==, 1);
     /* No button at all */
@@ -268,7 +274,7 @@ static void test_rows_next(void) {
     app->current_ws = 2;
     layout_switcher_show(app);
     app->current_ws = 0;
-    spin(30);
+    wait_closed();
     g_assert_null(popover());
     g_assert_cmpint(dialogs, ==, 0);
     layout_switcher_show(app);
@@ -393,7 +399,7 @@ static void test_activate_quit_edit(void) {
     layout_switcher_show(app);
     spin(30);
     g_signal_emit_by_name(gtk_list_box_get_row_at_index(list(), 4), "activate");
-    spin(30);
+    wait_closed();
     g_assert_null(popover());
     g_assert_false(ws()->files_vis);
     g_assert_cmpint(switches, ==, 1);
@@ -401,7 +407,7 @@ static void test_activate_quit_edit(void) {
     layout_switcher_show(app);
     spin(30);
     g_signal_emit_by_name(gtk_list_box_get_row_at_index(list(), 0), "activate");
-    spin(30);
+    wait_closed();
     g_assert_null(popover());
     g_assert_false(ws()->files_vis);
     g_assert_cmpint(switches, ==, 1);
@@ -431,7 +437,7 @@ static void test_activate_quit_edit(void) {
     }
     g_assert_nonnull(edit);
     g_signal_emit_by_name(edit, "clicked");
-    spin(30);
+    wait_closed();
     g_assert_null(popover());
     spin(60);
     g_assert_cmpint(dialogs, ==, 1);
