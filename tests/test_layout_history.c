@@ -142,6 +142,23 @@ static void wait_length(gint w, guint n) {
     }
 }
 
+/* Let any late recording land (a split settles its panes after the call
+ * that made it), then record what is pending: the length read next is the
+ * length of the history as it stands */
+static void settle_history(void) {
+    gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    guint n = length(0);
+    gint64 stable_since = g_get_monotonic_time();
+    while (g_get_monotonic_time() < end && g_get_monotonic_time() - stable_since < 500 * 1000) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
+        if (length(0) != n) {
+            n = length(0);
+            stable_since = g_get_monotonic_time();
+        }
+    }
+    layout_history_flush(app);
+}
+
 /* The explorer shown or hidden by hand, then the change announced */
 static void toggle_files(void) {
     VirtualLayout* ws = &app->workspaces[app->current_ws];
@@ -209,10 +226,12 @@ static void test_record_step(void) {
     g_assert_cmpint(shows, ==, 2);
     /* A tab moved to the other pane, the panel's shape the same: a step */
     GtkWidget* left = gtk_widget_get_ancestor(a->container, GTK_TYPE_NOTEBOOK);
+    settle_history();
     guint without_c = length(0);
     EditorTab* c = editor_open_untitled(app, GTK_NOTEBOOK(left), EDITOR_MODE_NOTEPAD);
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
     wait_length(0, without_c + 1);
+    settle_history();
     guint with_c = length(0);
     g_assert_cmpuint(with_c, ==, without_c + 1);
     editor_move_tab_to(app, c, GTK_NOTEBOOK(gtk_widget_get_ancestor(b->container, GTK_TYPE_NOTEBOOK)), -1, FALSE);
