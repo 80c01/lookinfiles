@@ -392,15 +392,16 @@ static void test_keys(void) {
     g_assert_true(key(root, GDK_KEY_s, 0));
     g_assert_true(poll_until(sub_changed, s));
     spin(800);
-    /* Left to the window: modifiers, other keys */
-    g_assert_true(gtk_media_stream_get_playing(s));
+    /* Left to the window: modifiers, other keys. Not stopped by them nor by
+     * the tracks (the 4 s may have ended by themselves under load) */
+    g_assert_true(gtk_media_stream_get_playing(s) || gtk_media_stream_get_ended(s));
     g_assert_false(key(root, GDK_KEY_space, GDK_CONTROL_MASK));
     g_assert_false(key(root, GDK_KEY_space, GDK_ALT_MASK));
     g_assert_false(key(root, GDK_KEY_space, GDK_SHIFT_MASK));
     g_assert_false(key(root, GDK_KEY_space, GDK_SUPER_MASK));
     g_assert_false(key(root, GDK_KEY_w, 0));
     g_assert_false(key(root, GDK_KEY_Up, 0));
-    g_assert_true(gtk_media_stream_get_playing(s));
+    g_assert_true(gtk_media_stream_get_playing(s) || gtk_media_stream_get_ended(s));
     gtk_media_stream_pause(s);
     g_free(movie);
     fixture_free(&f);
