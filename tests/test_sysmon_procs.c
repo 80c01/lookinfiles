@@ -138,6 +138,7 @@ static void test_filter(void) {
     AppData* app = g_new0(AppData, 1);
     GtkWidget* procs = sysmon_procs_new(app);
     GtkWidget* win = display_test_window(procs);
+    gtk_window_set_default_size(GTK_WINDOW(win), 800, 600); /* every row on screen, whatever the fonts */
     GPtrArray* list = list_new();
     add(list, 10, "bash", "alice", 5.0, 3, 1);
     add(list, 20, "make", "bob", 50.0, 1, 4);
@@ -268,6 +269,7 @@ static void test_ties(void) {
     AppData* app = g_new0(AppData, 1);
     GtkWidget* procs = sysmon_procs_new(app);
     GtkWidget* win = display_test_window(procs);
+    gtk_window_set_default_size(GTK_WINDOW(win), 800, 600); /* every row on screen, whatever the fonts */
     GPtrArray* list = list_new();
     add(list, 30, "a", "alice", 5.0, 10000, 1);
     add(list, 10, "b", "alice", 5.0, 20000, 1);
