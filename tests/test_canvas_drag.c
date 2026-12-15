@@ -302,10 +302,12 @@ static void test_move(void) {
     centre(&t, grip_of(text->frame), &gx, &gy);
     begin(&t, gx, gy);
     g_assert_true(p->drag_item == text);
-    update(&t, 24, 8);
-    end(&t, 24, 8);
+    /* (up to y 200: no edge nor centre of another block within the snap
+     * distance, whatever the text's height in the fonts installed) */
+    update(&t, 24, -200);
+    end(&t, 24, -200);
     g_assert_cmpint(text->x, ==, 124);
-    g_assert_cmpint(text->y, ==, 408);
+    g_assert_cmpint(text->y, ==, 200);
     begin(&t, text->x + 50, text->y + 30);
     g_assert_null(p->drag_item);
     end(&t, 0, 0);
