@@ -410,7 +410,7 @@ static void test_history(void) {
 }
 
 int main(int argc, char** argv) {
-    gtk_test_init(&argc, &argv, NULL);
+    g_test_init(&argc, &argv, NULL);
     fake_lsp_init("clangd", NULL);
     editor_set_open_hook(on_open);
     project = g_dir_make_tmp("code-nav-XXXXXX", NULL);
