@@ -196,7 +196,8 @@ RUST_OBJS = $(RUST_MODULES:%=$(BUILD_DIR)/%.o)
 # --gc-sections drops the Rust functions a test does not reach, and the C
 # functions they would call
 ifeq ($(OS),Windows_NT)
-RUST_SYSLIBS = -Wl,--gc-sections -lkernel32 -ladvapi32 -lntdll -luserenv -lws2_32 -lbcrypt
+# (-lsynchronization: WaitOnAddress, which the std of Rust uses for its locks)
+RUST_SYSLIBS = -Wl,--gc-sections -lkernel32 -ladvapi32 -lntdll -luserenv -lws2_32 -lbcrypt -lsynchronization
 else
 RUST_SYSLIBS = -Wl,--gc-sections -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc
 endif
