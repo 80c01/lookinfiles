@@ -267,8 +267,11 @@ $(TARGET): $(C_LIB) $(RUST_LIB) $(RUST_SRCS) $(FLAGS_STAMP)
 	@ls -lh $(TARGET)
 	@PKG_CONFIG=$(PKG_CONFIG) CARGO=$(CARGO) WEBVIEW2_DIR=$(WEBVIEW2_DIR) sh tools/check_deps.sh || true
 
-lookinfiles-relay.exe: $(filter-out $(RUST_OBJS),$(RELAY_OBJS)) $(RUST_LIB) $(FLAGS_STAMP)
-	$(CC) $(CFLAGS) $(CFLAGS_EXTRA) $(LDFLAGS) -mconsole -o $@ $(filter-out $(RUST_OBJS),$(RELAY_OBJS)) $(RUST_LIB) $(RELAY_LIBS) $(RUST_SYSLIBS)
+# Linked as the tests are: the Rust library with the C modules it calls
+# (jpeg_decode.c...) and their libraries; --gc-sections keeps only what the
+# relay reaches, and a DLL is imported only for the functions it calls
+lookinfiles-relay.exe: $(filter-out $(RUST_OBJS),$(RELAY_OBJS)) $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP)
+	$(CC) $(CFLAGS) $(CFLAGS_EXTRA) $(LDFLAGS) -mconsole -o $@ $(filter-out $(RUST_OBJS),$(RELAY_OBJS)) -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(RELAY_LIBS) $(LIBS) $(RUST_SYSLIBS)
 
 # The WebKit engine module: its own position-independent objects, only the
 # table of web_engine_module.h exported (src/preview/web_engine_module.h)
@@ -288,7 +291,9 @@ define module_dir_rule
 $(patsubst $(1)%.c,$(BUILD_DIR)/%.o,$(wildcard $(1)*.c)): $(BUILD_DIR)/%.o: $(1)%.c $(FLAGS_STAMP) | $(BUILD_DIR)
 	$$(CC) $$(ALL_CFLAGS) $$(DEPFLAGS) -c -o $$@ $$<
 endef
-$(foreach d,$(sort $(dir $(SRCS))),$(eval $(call module_dir_rule,$(d))))
+# (the relay's main too: its folder may hold no other C file, src/core/ since
+# the port to Rust)
+$(foreach d,$(sort $(dir $(SRCS) $(RELAY_MAIN_SRC))),$(eval $(call module_dir_rule,$(d))))
 
 # A source moved to another directory of src/ keeps its old path in build/*.d
 # until it is rebuilt: the old path is not an error (-MP does the same for headers)
