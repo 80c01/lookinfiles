@@ -202,7 +202,10 @@ RUST_SYSLIBS = -Wl,--gc-sections -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc
 endif
 HAVE_CARGO != command -v $(CARGO) >/dev/null 2>&1 && echo yes || echo no
 
-ALL_CFLAGS = $(APP_CFLAGS) $(CPPFLAGS) $(CFLAGS) $(CFLAGS_EXTRA)
+# -fno-lto last: a distribution's -flto=auto (Arch, Fedora) would leave GCC's
+# intermediate code in liblookin_c.a, which the linker of rustc (ld.lld)
+# cannot read; the Rust link then misses the C functions
+ALL_CFLAGS = $(APP_CFLAGS) $(CPPFLAGS) $(CFLAGS) $(CFLAGS_EXTRA) -fno-lto
 ALL_LDFLAGS = $(CFLAGS) $(CFLAGS_EXTRA) $(LDFLAGS)
 ifeq ($(OS),Windows_NT)
 ALL_LDFLAGS += $(WINDOWS_SUBSYSTEM)
