@@ -172,6 +172,7 @@ jobs:
             mingw-w64-ucrt-x86_64-libwebp
             mingw-w64-ucrt-x86_64-libssh
             diffutils
+            git
             make
             unzip
             zip

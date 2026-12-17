@@ -31,7 +31,7 @@ if [ -n "${V}" ]; then
     exit 0
 fi
 
-V=$(sed -n 's/^\#define APP_VERSION *"\(.*\)"/\1/p' "${ROOT_DIR}/src/app_paths.h" 2>/dev/null || true)
+V=$(sed -n 's/^\#define APP_VERSION *"\(.*\)"/\1/p' "${ROOT_DIR}/src/core/app_paths.h" 2>/dev/null || true)
 if [ -n "${V}" ]; then
     echo "${V}"
     exit 0
