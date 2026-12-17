@@ -1,5 +1,7 @@
 #!/usr/bin/make -f
 export DH_VERBOSE = 1
+# cargo keeps its cache in the build tree, not in a HOME the builder may lack
+export CARGO_HOME = $(CURDIR)/debian/cargo-home
 
 %:
 	dh $@

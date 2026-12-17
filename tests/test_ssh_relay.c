@@ -1,7 +1,7 @@
 #define _XOPEN_SOURCE 600
 #define _DEFAULT_SOURCE
 
-/* Unit tests for src/core/ssh_relay.c and src/core/ssh_relay_helper.c
+/* Unit tests for ssh_relay and ssh_relay_helper (rust/lookin/src/core/)
  * against the in-process libssh test server (tests/ssh_test_server.h).
  * Also runs this test binary itself in --ssh-channel helper mode so every
  * end-to-end test exercises real subprocess spawning, ticket file handling,
@@ -780,6 +780,157 @@ static void test_session_argv_dispatch(void) {
     fixture_teardown(&f);
 }
 
+/* A fake instance for the helper alone: reads the handshake, replies,
+ * reads the helper's frames up to E, then sends frames and closes */
+typedef struct {
+    GSocketListener* listener;
+    const gchar* reply;
+    GBytes* frames;
+    GString* handshake;
+    GString* input;
+} FakeInstance;
+
+static gpointer fake_instance_thread(gpointer data) {
+    FakeInstance* fi = data;
+    GSocketConnection* conn = g_socket_listener_accept(fi->listener, NULL, NULL, NULL);
+    g_assert_nonnull(conn);
+    GDataInputStream* in = g_data_input_stream_new(g_io_stream_get_input_stream(G_IO_STREAM(conn)));
+    g_data_input_stream_set_newline_type(in, G_DATA_STREAM_NEWLINE_TYPE_LF);
+    for (gint i = 0; i < 4; i++) {
+        gchar* line = g_data_input_stream_read_line(in, NULL, NULL, NULL);
+        g_assert_nonnull(line);
+        g_string_append_printf(fi->handshake, "%s\n", line);
+        g_free(line);
+    }
+    GOutputStream* out = g_io_stream_get_output_stream(G_IO_STREAM(conn));
+    g_assert_true(g_output_stream_write_all(out, fi->reply, strlen(fi->reply), NULL, NULL, NULL));
+    if (g_str_has_prefix(fi->reply, "OK")) {
+        for (;;) {
+            guint8 hdr[5], body[65536];
+            gsize got = 0;
+            if (!g_input_stream_read_all(G_INPUT_STREAM(in), hdr, 5, &got, NULL, NULL) || got < 5) break;
+            guint32 len = read_be32(hdr + 1);
+            g_assert_cmpuint(len, <=, sizeof body);
+            g_assert_true(g_input_stream_read_all(G_INPUT_STREAM(in), body, len, &got, NULL, NULL) && got == len);
+            if (hdr[0] == 'E') break;
+            if (hdr[0] == 'I') g_string_append_len(fi->input, (const gchar*)body, len);
+        }
+        gsize n = 0;
+        const guint8* frames = g_bytes_get_data(fi->frames, &n);
+        g_output_stream_write_all(out, frames, n, NULL, NULL, NULL);
+    }
+    g_object_unref(in);
+    g_io_stream_close(G_IO_STREAM(conn), NULL, NULL);
+    g_object_unref(conn);
+    return NULL;
+}
+
+/* Run the helper with args (port_text NULL: the fake instance's port)
+ * against reply and frames; the exit status, its output in *out / *err */
+static gint run_helper_fake(const gchar* port_text, const gchar* reply, GBytes* frames, FakeInstance* fi,
+                            gchar** out, gchar** err) {
+    fi->listener = g_socket_listener_new();
+    guint16 port = g_socket_listener_add_any_inet_port(fi->listener, NULL, NULL);
+    g_assert_cmpuint(port, >, 0);
+    fi->reply = reply;
+    fi->frames = frames;
+    fi->handshake = g_string_new(NULL);
+    fi->input = g_string_new(NULL);
+    gchar* port_arg = port_text != NULL ? g_strdup(port_text) : g_strdup_printf("%u", port);
+    const gchar* argv[] = { self_exe, "--ssh-channel", port_arg, "9-9", "a b", "c\"d", NULL };
+    GSubprocess* proc = g_subprocess_newv(argv, G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+                                                    G_SUBPROCESS_FLAGS_STDERR_PIPE, NULL);
+    g_assert_nonnull(proc);
+    GThread* th = port_text == NULL ? g_thread_new("fake-instance", fake_instance_thread, fi) : NULL;
+    GBytes* in = g_bytes_new_static("hello", 5);
+    GBytes *bo = NULL, *be = NULL;
+    g_assert_true(g_subprocess_communicate(proc, in, NULL, &bo, &be, NULL));
+    if (th != NULL) g_thread_join(th);
+    *out = g_strndup(g_bytes_get_size(bo) > 0 ? g_bytes_get_data(bo, NULL) : "", g_bytes_get_size(bo));
+    *err = g_strndup(g_bytes_get_size(be) > 0 ? g_bytes_get_data(be, NULL) : "", g_bytes_get_size(be));
+    gint status = g_subprocess_get_exit_status(proc);
+    g_bytes_unref(in);
+    g_bytes_unref(bo);
+    g_bytes_unref(be);
+    g_object_unref(proc);
+    g_socket_listener_close(fi->listener);
+    g_object_unref(fi->listener);
+    g_free(port_arg);
+    return status;
+}
+
+static gchar* write_helper_ticket(const gchar* text) {
+    gchar* runtime = app_runtime_dir();
+    gchar* dir = g_build_filename(runtime, "relay", NULL);
+    g_mkdir_with_parents(dir, 0700);
+    gchar* path = g_build_filename(dir, "9-9", NULL);
+    g_assert_true(g_file_set_contents(path, text, -1, NULL));
+    g_free(dir);
+    g_free(runtime);
+    return path;
+}
+
+static void fake_instance_clear(FakeInstance* fi) {
+    g_string_free(fi->handshake, TRUE);
+    g_string_free(fi->input, TRUE);
+}
+
+/* The helper's side of the protocol against a fake instance: handshake
+ * text (ticket stripped, command escaped), input, output, a negative exit
+ * status, an oversized frame, a refusal, a bad port */
+static void test_helper_fake_instance(void) {
+    FakeInstance fi;
+    gchar *out = NULL, *err = NULL;
+    static const guint8 frames[] = { 'O', 0, 0, 0, 3, 'o', 'u', 't', 'R', 0, 0, 0, 3, 'e', 'r', 'r',
+                                     'X', 0, 0, 0, 4, 0xff, 0xff, 0xff, 0xff };
+    GBytes* b = g_bytes_new_static(frames, sizeof frames);
+    gchar* ticket = write_helper_ticket("  tk \n");
+    g_assert_cmpint(run_helper_fake(NULL, "OK\n", b, &fi, &out, &err), ==, 255);
+    g_bytes_unref(b);
+    g_assert_cmpstr(fi.handshake->str, ==, "LOOKIN-RELAY 1\ntk\n0 0\na b c\\\"d\n");
+    g_assert_cmpstr(fi.input->str, ==, "hello");
+    g_assert_cmpstr(out, ==, "out");
+    g_assert_cmpstr(err, ==, "err");
+    g_assert_false(g_file_test(ticket, G_FILE_TEST_EXISTS));
+    fake_instance_clear(&fi);
+    g_free(out);
+    g_free(err);
+    g_free(ticket);
+
+    /* A frame over 32768 bytes ends the session (its body sent whole) */
+    guint8* big = g_malloc(5 + 32769);
+    memset(big, 'x', 5 + 32769);
+    memcpy(big, "O\0\0\x80\x01", 5);
+    b = g_bytes_new_take(big, 5 + 32769);
+    g_free(write_helper_ticket("tk"));
+    g_assert_cmpint(run_helper_fake(NULL, "OK\n", b, &fi, &out, &err), ==, 255);
+    g_assert_cmpstr(out, ==, "");
+    g_assert_cmpstr(err, ==, "lookinfiles relay: connection lost\n");
+    fake_instance_clear(&fi);
+    g_free(out);
+    g_free(err);
+
+    g_free(write_helper_ticket("tk"));
+    g_assert_cmpint(run_helper_fake(NULL, "ERR nope\n", b, &fi, &out, &err), ==, 255);
+    g_assert_cmpstr(err, ==, "lookinfiles relay: nope\n");
+    fake_instance_clear(&fi);
+    g_free(out);
+    g_free(err);
+    g_bytes_unref(b);
+
+    /* A bad port: the ticket stays unread */
+    ticket = write_helper_ticket("tk");
+    fi.listener = NULL;
+    g_assert_cmpint(run_helper_fake("0", "OK\n", NULL, &fi, &out, &err), ==, 255);
+    g_assert_cmpstr(err, ==, "lookinfiles relay: bad port\n");
+    g_assert_true(g_file_test(ticket, G_FILE_TEST_EXISTS));
+    g_remove(ticket);
+    fake_instance_clear(&fi);
+    g_free(out);
+    g_free(err);
+    g_free(ticket);
+}
+
 int main(int argc, char** argv) {
     /* Helper mode: spawned by the tests above as the relay executable */
     if (ssh_relay_is_helper(argc, argv)) {
@@ -793,6 +944,7 @@ int main(int argc, char** argv) {
 
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/ssh_relay/is_helper", test_is_helper);
+    g_test_add_func("/ssh_relay/helper_fake_instance", test_helper_fake_instance);
     g_test_add_func("/ssh_relay/roundtrip_status_stderr_and_ticket_file",
                     test_roundtrip_status_stderr_and_ticket_file);
     g_test_add_func("/ssh_relay/ticket_refusals_and_cleanup", test_ticket_refusals_and_cleanup);

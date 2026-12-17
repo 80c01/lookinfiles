@@ -1,0 +1,916 @@
+//! The few GLib functions the ported modules need (the program and the tests
+//! link GLib already): memory handed to C is allocated by GLib, so that C
+//! frees it with g_free().
+
+use std::ffi::{c_char, c_void, CStr};
+
+pub type Gboolean = i32;
+pub const TRUE: Gboolean = 1;
+pub const FALSE: Gboolean = 0;
+
+extern "C" {
+    pub fn g_malloc(n: usize) -> *mut c_void;
+    pub fn g_malloc0(n: usize) -> *mut c_void;
+    pub fn g_free(p: *mut c_void);
+}
+
+/// A copy of `s` for C (NUL-terminated, freed with g_free)
+pub fn strdup(s: &[u8]) -> *mut c_char {
+    // SAFETY: g_malloc never returns NULL (it aborts), and the copy stays
+    // within the s.len() + 1 bytes allocated
+    unsafe {
+        let p = g_malloc(s.len() + 1) as *mut u8;
+        std::ptr::copy_nonoverlapping(s.as_ptr(), p, s.len());
+        *p.add(s.len()) = 0;
+        p as *mut c_char
+    }
+}
+
+/// The bytes of a C string (without its NUL), or None for NULL
+///
+/// # Safety
+/// `p` is NULL or a NUL-terminated string that outlives the result.
+pub unsafe fn cstr<'a>(p: *const c_char) -> Option<&'a [u8]> {
+    if p.is_null() {
+        None
+    } else {
+        Some(std::ffi::CStr::from_ptr(p).to_bytes())
+    }
+}
+
+/// GDateTime (opaque)
+#[repr(C)]
+pub struct GDateTime {
+    _private: [u8; 0],
+}
+
+extern "C" {
+    pub fn g_date_time_new_from_unix_local(t: i64) -> *mut GDateTime;
+    pub fn g_date_time_new_local(y: i32, m: i32, d: i32, h: i32, min: i32, s: f64) -> *mut GDateTime;
+    pub fn g_date_time_add_days(dt: *mut GDateTime, days: i32) -> *mut GDateTime;
+    pub fn g_date_time_get_ymd(dt: *mut GDateTime, y: *mut i32, m: *mut i32, d: *mut i32);
+    pub fn g_date_time_to_unix(dt: *mut GDateTime) -> i64;
+    pub fn g_date_time_unref(dt: *mut GDateTime);
+}
+
+/// A GDateTime owned by Rust: unreferenced when dropped
+pub struct DateTime(*mut GDateTime);
+
+impl DateTime {
+    /// The local time of t (Unix seconds), None out of range
+    pub fn from_unix_local(t: i64) -> Option<DateTime> {
+        // SAFETY: GLib returns a new reference or NULL
+        let p = unsafe { g_date_time_new_from_unix_local(t) };
+        (!p.is_null()).then_some(DateTime(p))
+    }
+
+    /// Local midnight... or any local time; None when it does not exist
+    pub fn new_local(y: i32, m: i32, d: i32, h: i32, min: i32, s: f64) -> Option<DateTime> {
+        // SAFETY: as above
+        let p = unsafe { g_date_time_new_local(y, m, d, h, min, s) };
+        (!p.is_null()).then_some(DateTime(p))
+    }
+
+    pub fn add_days(&self, days: i32) -> Option<DateTime> {
+        // SAFETY: self.0 is a valid GDateTime
+        let p = unsafe { g_date_time_add_days(self.0, days) };
+        (!p.is_null()).then_some(DateTime(p))
+    }
+
+    pub fn ymd(&self) -> (i32, i32, i32) {
+        let (mut y, mut m, mut d) = (0, 0, 0);
+        // SAFETY: self.0 is valid, the pointers are to locals
+        unsafe { g_date_time_get_ymd(self.0, &mut y, &mut m, &mut d) };
+        (y, m, d)
+    }
+
+    pub fn to_unix(&self) -> i64 {
+        // SAFETY: self.0 is valid
+        unsafe { g_date_time_to_unix(self.0) }
+    }
+}
+
+impl Drop for DateTime {
+    fn drop(&mut self) {
+        // SAFETY: we own one reference
+        unsafe { g_date_time_unref(self.0) }
+    }
+}
+
+/// A path from GLib's file name encoding (bytes on Unix, UTF-8 on Windows)
+pub fn path_from_bytes(b: &[u8]) -> std::path::PathBuf {
+    #[cfg(unix)]
+    {
+        std::path::PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b))
+    }
+    #[cfg(not(unix))]
+    {
+        std::path::PathBuf::from(String::from_utf8_lossy(b).into_owned())
+    }
+}
+
+/// A function of a loaded library looked up at run time (NULL when the
+/// library has none), for API newer than the oldest library the program
+/// supports. dll: the library's Windows file name; on Unix any loaded
+/// library is searched
+pub unsafe fn library_symbol(dll: &CStr, name: &CStr) -> *mut c_void {
+    #[cfg(unix)]
+    {
+        let _ = dll;
+        libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr())
+    }
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn GetModuleHandleA(name: *const c_char) -> *mut c_void;
+            fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
+        }
+        let module = GetModuleHandleA(dll.as_ptr());
+        if module.is_null() {
+            return std::ptr::null_mut();
+        }
+        GetProcAddress(module, name.as_ptr())
+    }
+}
+
+/// The bytes of a path in GLib's file name encoding
+pub fn path_bytes(p: &std::path::Path) -> std::borrow::Cow<'_, [u8]> {
+    #[cfg(unix)]
+    {
+        std::borrow::Cow::Borrowed(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::as_bytes(p.as_os_str()))
+    }
+    #[cfg(not(unix))]
+    {
+        std::borrow::Cow::Owned(p.to_string_lossy().into_owned().into_bytes())
+    }
+}
+
+extern "C" {
+    pub fn g_get_user_config_dir() -> *const c_char;
+    pub fn g_get_user_cache_dir() -> *const c_char;
+    pub fn g_get_user_runtime_dir() -> *const c_char;
+    pub fn g_get_tmp_dir() -> *const c_char;
+    pub fn g_utf8_casefold(s: *const c_char, len: isize) -> *mut c_char;
+}
+
+/// Takes a GLib string (freed here) as bytes
+///
+/// # Safety
+/// `p` is NULL or a string allocated by GLib, not used afterwards.
+pub unsafe fn take(p: *mut c_char) -> Option<Vec<u8>> {
+    let v = cstr(p).map(<[u8]>::to_vec);
+    g_free(p.cast());
+    v
+}
+
+/// g_utf8_casefold() of s (GLib's case folding, not Rust's lowercase)
+pub fn casefold(s: &[u8]) -> Vec<u8> {
+    // SAFETY: the pointer and length describe s; GLib returns a new string
+    unsafe { take(g_utf8_casefold(s.as_ptr().cast(), s.len() as isize)).unwrap_or_default() }
+}
+
+/// A static GLib string (g_get_user_config_dir()...) as bytes
+pub fn static_str(p: *const c_char) -> Vec<u8> {
+    // SAFETY: GLib returns a string it keeps for the life of the process
+    unsafe { cstr(p).unwrap_or_default().to_vec() }
+}
+
+extern "C" {
+    pub fn g_canonicalize_filename(filename: *const c_char, relative_to: *const c_char) -> *mut c_char;
+    pub fn g_ascii_strtod(s: *const c_char, end: *mut *mut c_char) -> f64;
+    pub fn g_ascii_formatd(buf: *mut c_char, len: i32, format: *const c_char, d: f64) -> *mut c_char;
+}
+
+/// g_ascii_strtod() of the start of s: the value and the bytes read
+pub fn ascii_strtod(s: &[u8]) -> (f64, usize) {
+    let c = std::ffi::CString::new(s.split(|&b| b == 0).next().unwrap_or_default()).unwrap_or_default();
+    let mut end: *mut c_char = std::ptr::null_mut();
+    // SAFETY: c is a C string; end points into it
+    let v = unsafe { g_ascii_strtod(c.as_ptr(), &mut end) };
+    (v, end as usize - c.as_ptr() as usize)
+}
+
+/// g_ascii_formatd() with a printf format of one double ("%.2f")
+pub fn ascii_formatd(format: &std::ffi::CStr, d: f64) -> String {
+    let mut buf = [0 as c_char; 39]; // G_ASCII_DTOSTR_BUF_SIZE
+    // SAFETY: buf has the size given
+    unsafe {
+        g_ascii_formatd(buf.as_mut_ptr(), buf.len() as i32, format.as_ptr(), d);
+        String::from_utf8_lossy(cstr(buf.as_ptr()).unwrap_or_default()).into_owned()
+    }
+}
+
+/// g_ascii_strtoll() base 10 of the start of s: the value and the bytes read
+pub fn ascii_strtoll(s: &[u8]) -> (i64, usize) {
+    let mut i = 0;
+    while i < s.len() && c_isspace(s[i]) {
+        i += 1;
+    }
+    let negative = s.get(i) == Some(&b'-');
+    if matches!(s.get(i), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    let start = i;
+    let mut v: i128 = 0;
+    while let Some(&c) = s.get(i).filter(|c| c.is_ascii_digit()) {
+        v = (v * 10 + (c - b'0') as i128).min(i64::MAX as i128 + 1);
+        i += 1;
+    }
+    if i == start {
+        return (0, 0);
+    }
+    let v = if negative { (-v).max(i64::MIN as i128) } else { v.min(i64::MAX as i128) };
+    (v as i64, i)
+}
+
+/// GArray (the public part of its structure)
+#[repr(C)]
+pub struct GArray {
+    pub data: *mut c_char,
+    pub len: u32,
+}
+
+extern "C" {
+    pub fn g_array_new(zero_terminated: Gboolean, clear: Gboolean, element_size: u32) -> *mut GArray;
+    pub fn g_array_append_vals(array: *mut GArray, data: *const c_void, len: u32) -> *mut GArray;
+}
+
+/// A new GArray holding a copy of items
+pub fn array_from<T: Copy>(items: &[T]) -> *mut GArray {
+    // SAFETY: the element size matches T and items holds items.len() of them
+    unsafe {
+        let a = g_array_new(FALSE, FALSE, std::mem::size_of::<T>() as u32);
+        if !items.is_empty() {
+            g_array_append_vals(a, items.as_ptr().cast(), items.len() as u32);
+        }
+        a
+    }
+}
+
+/// The items of a GArray of T
+///
+/// # Safety
+/// `a` is NULL or a GArray of T that outlives the result.
+pub unsafe fn array_items<'a, T>(a: *const GArray) -> &'a [T] {
+    match a.as_ref() {
+        Some(a) if a.len > 0 => std::slice::from_raw_parts(a.data as *const T, a.len as usize),
+        _ => &[],
+    }
+}
+
+extern "C" {
+    pub fn g_get_home_dir() -> *const c_char;
+    pub fn g_filename_to_uri(filename: *const c_char, hostname: *const c_char, error: *mut *mut c_void) -> *mut c_char;
+    pub fn g_uri_escape_string(s: *const c_char, reserved: *const c_char, allow_utf8: Gboolean) -> *mut c_char;
+    pub fn g_uri_peek_scheme(uri: *const c_char) -> *const c_char;
+}
+
+/// A C string of bytes (cut at a NUL byte, which C strings cannot hold)
+pub fn cstring(b: &[u8]) -> std::ffi::CString {
+    let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    std::ffi::CString::new(&b[..end]).unwrap_or_default()
+}
+
+/// g_path_get_basename() of bytes: "." for "", "/" for separators only
+pub fn basename(path: &[u8]) -> &[u8] {
+    let sep = |c: &u8| *c == b'/' || (cfg!(windows) && *c == b'\\');
+    if path.is_empty() {
+        return b".";
+    }
+    let Some(last) = path.iter().rposition(|c| !sep(c)) else { return &path[..1] };
+    let trimmed = &path[..=last];
+    trimmed.iter().rposition(sep).map_or(trimmed, |s| &trimmed[s + 1..])
+}
+
+extern "C" {
+    pub fn g_utf8_validate(s: *const c_char, max_len: isize, end: *mut *const c_char) -> Gboolean;
+    pub fn g_utf8_make_valid(s: *const c_char, len: isize) -> *mut c_char;
+    pub fn g_convert(s: *const c_char, len: isize, to: *const c_char, from: *const c_char, read: *mut usize, written: *mut usize, error: *mut *mut c_void) -> *mut c_char;
+    pub fn g_convert_with_fallback(
+        s: *const c_char,
+        len: isize,
+        to: *const c_char,
+        from: *const c_char,
+        fallback: *const c_char,
+        read: *mut usize,
+        written: *mut usize,
+        error: *mut *mut c_void,
+    ) -> *mut c_char;
+    pub fn g_bytes_new_take(data: *mut c_void, size: usize) -> *mut c_void;
+    pub fn g_object_unref(object: *mut c_void);
+    pub fn g_error_free(error: *mut c_void);
+}
+
+/// A new GBytes holding a copy of data
+pub fn bytes_new(data: &[u8]) -> *mut c_void {
+    // SAFETY: the block holds data.len() bytes, the GBytes takes it
+    unsafe {
+        let p = g_malloc(data.len().max(1)) as *mut u8;
+        std::ptr::copy_nonoverlapping(data.as_ptr(), p, data.len());
+        g_bytes_new_take(p.cast(), data.len())
+    }
+}
+
+extern "C" {
+    pub fn g_utf8_strlen(p: *const c_char, max: isize) -> std::ffi::c_long;
+}
+
+/// g_utf8_strlen() of bytes (characters, as GLib counts them in invalid text)
+pub fn utf8_strlen(b: &[u8]) -> usize {
+    // SAFETY: b holds b.len() bytes
+    unsafe { g_utf8_strlen(b.as_ptr().cast(), b.len() as isize) as usize }
+}
+
+/// GPtrArray (the public part of its structure)
+#[repr(C)]
+pub struct GPtrArray {
+    pub pdata: *mut *mut c_void,
+    pub len: u32,
+}
+
+pub type GDestroyNotify = unsafe extern "C" fn(*mut c_void);
+
+extern "C" {
+    pub fn g_ptr_array_new_with_free_func(free: Option<GDestroyNotify>) -> *mut GPtrArray;
+    pub fn g_ptr_array_add(array: *mut GPtrArray, data: *mut c_void);
+    pub fn g_shell_quote(s: *const c_char) -> *mut c_char;
+    pub fn g_utf16_to_utf8(s: *const u16, len: std::ffi::c_long, read: *mut std::ffi::c_long, written: *mut std::ffi::c_long, error: *mut *mut c_void) -> *mut c_char;
+}
+
+/// A new GPtrArray of items, freed with free
+pub fn ptr_array_from<T>(items: &[*mut T], free: GDestroyNotify) -> *mut GPtrArray {
+    // SAFETY: GLib takes the pointers
+    unsafe {
+        let a = g_ptr_array_new_with_free_func(Some(free));
+        for &i in items {
+            g_ptr_array_add(a, i.cast());
+        }
+        a
+    }
+}
+
+/// The items of a GPtrArray of T
+///
+/// # Safety
+/// `a` is NULL or a GPtrArray of T pointers that outlives the result.
+pub unsafe fn ptr_array_items<'a, T>(a: *const GPtrArray) -> &'a [*mut T] {
+    match a.as_ref() {
+        Some(a) if a.len > 0 => std::slice::from_raw_parts(a.pdata as *const *mut T, a.len as usize),
+        _ => &[],
+    }
+}
+
+/// g_shell_quote() of bytes
+pub fn shell_quote(s: &[u8]) -> Vec<u8> {
+    let c = cstring(s);
+    // SAFETY: a C string; GLib returns a new string
+    unsafe { take(g_shell_quote(c.as_ptr())).unwrap_or_default() }
+}
+
+/// A NULL-terminated vector of new strings (g_strfreev())
+pub fn strv(items: &[&[u8]]) -> *mut *mut c_char {
+    // SAFETY: items.len() + 1 pointers allocated, each set
+    unsafe {
+        let v = g_malloc(std::mem::size_of::<*mut c_char>() * (items.len() + 1)) as *mut *mut c_char;
+        for (i, s) in items.iter().enumerate() {
+            *v.add(i) = strdup(s);
+        }
+        *v.add(items.len()) = std::ptr::null_mut();
+        v
+    }
+}
+
+/// g_strstrip(): without its leading and trailing ASCII white space
+pub fn strip(s: &[u8]) -> &[u8] {
+    let start = s.iter().position(|&c| !is_space(c)).unwrap_or(s.len());
+    let end = s.iter().rposition(|&c| !is_space(c)).map_or(start, |e| e + 1);
+    &s[start..end]
+}
+
+/// g_ascii_isspace(): space, \t, \n, \f, \r (not \v)
+pub fn is_space(c: u8) -> bool {
+    c.is_ascii_whitespace()
+}
+
+/// isspace() of <ctype.h> in the C locale: g_ascii_isspace() and \v
+pub fn c_isspace(c: u8) -> bool {
+    c.is_ascii_whitespace() || c == 0x0b
+}
+
+/// g_ascii_strcasecmp() as an ordering
+pub fn ascii_casecmp(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
+    a.iter().map(u8::to_ascii_lowercase).cmp(b.iter().map(u8::to_ascii_lowercase))
+}
+
+/// g_utf8_make_valid() of bytes
+pub fn make_valid(b: &[u8]) -> Vec<u8> {
+    // SAFETY: b holds b.len() bytes; GLib returns a new string
+    unsafe { take(g_utf8_make_valid(b.as_ptr().cast(), b.len() as isize)).unwrap_or_default() }
+}
+
+/// GHashTable (opaque)
+pub type GHashTable = c_void;
+
+/// GHashTableIter (its storage: six pointers' worth, as in ghash.h)
+#[repr(C)]
+pub struct GHashTableIter {
+    _private: [*mut c_void; 6],
+}
+
+impl GHashTableIter {
+    /// Storage for g_hash_table_iter_init()
+    pub fn new() -> GHashTableIter {
+        GHashTableIter { _private: [std::ptr::null_mut(); 6] }
+    }
+}
+
+extern "C" {
+    pub fn g_hash_table_destroy(table: *mut GHashTable);
+    pub fn g_hash_table_new_full(
+        hash: unsafe extern "C" fn(*const c_void) -> u32,
+        equal: unsafe extern "C" fn(*const c_void, *const c_void) -> Gboolean,
+        key_destroy: Option<GDestroyNotify>,
+        value_destroy: Option<GDestroyNotify>,
+    ) -> *mut GHashTable;
+    pub fn g_hash_table_insert(table: *mut GHashTable, key: *mut c_void, value: *mut c_void) -> Gboolean;
+    pub fn g_hash_table_replace(table: *mut GHashTable, key: *mut c_void, value: *mut c_void) -> Gboolean;
+    pub fn g_str_hash(v: *const c_void) -> u32;
+    pub fn g_str_equal(a: *const c_void, b: *const c_void) -> Gboolean;
+    pub fn g_ptr_array_unref(array: *mut GPtrArray);
+    pub fn g_array_unref(array: *mut GArray);
+    pub fn g_hash_table_lookup(table: *mut GHashTable, key: *const c_void) -> *mut c_void;
+    pub fn g_hash_table_size(table: *mut GHashTable) -> u32;
+    pub fn g_hash_table_iter_init(iter: *mut GHashTableIter, table: *mut GHashTable);
+    pub fn g_hash_table_iter_next(iter: *mut GHashTableIter, key: *mut *mut c_void, value: *mut *mut c_void) -> Gboolean;
+}
+
+/// The (key, value) pairs of a GHashTable
+///
+/// # Safety
+/// `table` is a GHashTable not changed while the result is in use.
+pub unsafe fn hash_table_pairs(table: *mut GHashTable) -> Vec<(*mut c_void, *mut c_void)> {
+    let mut out = Vec::new();
+    let mut iter = GHashTableIter { _private: [std::ptr::null_mut(); 6] };
+    g_hash_table_iter_init(&mut iter, table);
+    let (mut k, mut v) = (std::ptr::null_mut(), std::ptr::null_mut());
+    while g_hash_table_iter_next(&mut iter, &mut k, &mut v) != 0 {
+        out.push((k, v));
+    }
+    out
+}
+
+extern "C" {
+    pub fn g_return_if_fail_warning(domain: *const c_char, function: *const c_char, expression: *const c_char);
+}
+
+/// The critical warning of g_return_val_if_fail()
+pub fn return_if_fail_warning(function: &std::ffi::CStr, expression: &std::ffi::CStr) {
+    // SAFETY: C strings
+    unsafe { g_return_if_fail_warning(std::ptr::null(), function.as_ptr(), expression.as_ptr()) }
+}
+
+/// Storage C reads through pointers while the main thread changes it
+/// (the static arrays of C modules: main thread only, as there)
+pub struct MainThreadCell<T>(pub std::cell::UnsafeCell<T>);
+// SAFETY: written on the main thread only, as the C storage it replaces
+unsafe impl<T> Sync for MainThreadCell<T> {}
+
+extern "C" {
+    /// g_strfreev() as a GDestroyNotify
+    #[link_name = "g_strfreev"]
+    pub fn g_strfreev_notify(v: *mut c_void);
+    pub fn g_strdup(s: *const c_char) -> *mut c_char;
+}
+
+/// atoi() as glibc does it: strtol() (saturated to the long range) cast to int
+pub fn atoi(s: &[u8]) -> i32 {
+    let mut i = 0;
+    while i < s.len() && c_isspace(s[i]) {
+        i += 1;
+    }
+    let negative = s.get(i) == Some(&b'-');
+    if matches!(s.get(i), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    let mut v: i128 = 0;
+    while let Some(&c) = s.get(i).filter(|c| c.is_ascii_digit()) {
+        v = (v * 10 + (c - b'0') as i128).min(i64::MAX as i128 + 1);
+        i += 1;
+    }
+    let v = if negative { (-v).max(i64::MIN as i128) } else { v.min(i64::MAX as i128) };
+    v as i64 as i32
+}
+
+/// The bytes of s up to its first NUL (what C sees of it)
+pub fn until_nul(s: &[u8]) -> &[u8] {
+    &s[..s.iter().position(|&c| c == 0).unwrap_or(s.len())]
+}
+
+/// Valid UTF-8 (by GLib's rules: no NUL byte)
+pub fn utf8_valid(s: &[u8]) -> bool {
+    // SAFETY: s holds s.len() bytes
+    s.is_empty() || unsafe { g_utf8_validate(s.as_ptr().cast(), s.len() as isize, std::ptr::null_mut()) != 0 }
+}
+
+/// g_ascii_strtoull(): the value and the bytes read (0 when no digit)
+pub fn ascii_strtoull(s: &[u8], base: u32) -> (u64, usize) {
+    let mut i = 0;
+    while i < s.len() && c_isspace(s[i]) {
+        i += 1;
+    }
+    let negative = s.get(i) == Some(&b'-');
+    if matches!(s.get(i), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    if base == 16 && s.get(i) == Some(&b'0') && matches!(s.get(i + 1), Some(b'x' | b'X')) && s.get(i + 2).is_some_and(|c| c.is_ascii_hexdigit()) {
+        i += 2;
+    }
+    let start = i;
+    let mut v: u64 = 0;
+    let mut overflow = false;
+    while let Some(d) = s.get(i).and_then(|&c| (c as char).to_digit(base)) {
+        match v.checked_mul(base as u64).and_then(|x| x.checked_add(d as u64)) {
+            Some(x) => v = x,
+            None => overflow = true,
+        }
+        i += 1;
+    }
+    if i == start {
+        return (0, 0);
+    }
+    if overflow {
+        return (u64::MAX, i);
+    }
+    (if negative { v.wrapping_neg() } else { v }, i)
+}
+
+/// GString (its public structure)
+#[repr(C)]
+pub struct GString {
+    pub str: *mut c_char,
+    pub len: usize,
+    pub allocated_len: usize,
+}
+
+extern "C" {
+    pub fn g_string_new(init: *const c_char) -> *mut GString;
+    pub fn g_string_free(string: *mut GString, free_segment: Gboolean) -> *mut c_char;
+    pub fn g_string_append_len(string: *mut GString, val: *const c_char, len: isize) -> *mut GString;
+}
+
+extern "C" {
+    pub fn g_path_get_dirname(file_name: *const c_char) -> *mut c_char;
+}
+
+/// g_path_get_dirname()
+pub fn dirname(path: &[u8]) -> Vec<u8> {
+    let p = std::ffi::CString::new(until_nul(path)).unwrap_or_default();
+    // SAFETY: p is a C string; the result is copied then freed
+    unsafe {
+        let d = g_path_get_dirname(p.as_ptr());
+        let v = cstr(d).unwrap_or_default().to_vec();
+        g_free(d.cast());
+        v
+    }
+}
+
+extern "C" {
+    pub fn g_strdup_printf(format: *const c_char, ...) -> *mut c_char;
+}
+
+/// g_strdup_printf() of a format taking one to three unsigned ints (a
+/// translated format may reorder them: "%2$u ... %1$u")
+pub fn printf_u(format: &std::ffi::CStr, args: &[u32]) -> Vec<u8> {
+    // SAFETY: the format takes args.len() unsigned ints; the result is
+    // copied then freed
+    unsafe {
+        let p = match *args {
+            [a] => g_strdup_printf(format.as_ptr(), a),
+            [a, b] => g_strdup_printf(format.as_ptr(), a, b),
+            [a, b, c] => g_strdup_printf(format.as_ptr(), a, b, c),
+            _ => g_strdup_printf(format.as_ptr()),
+        };
+        take(p).unwrap_or_default()
+    }
+}
+
+/// strtol() base 10 of the C library: the value (saturated to the range of
+/// long, as the platform has it) and the bytes read (0 when no digit)
+pub fn strtol(s: &[u8]) -> (std::ffi::c_long, usize) {
+    let mut i = 0;
+    while i < s.len() && c_isspace(s[i]) {
+        i += 1;
+    }
+    let negative = s.get(i) == Some(&b'-');
+    if matches!(s.get(i), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    let start = i;
+    let mut v: i128 = 0;
+    while let Some(&c) = s.get(i).filter(|c| c.is_ascii_digit()) {
+        v = (v * 10 + (c - b'0') as i128).min(i128::from(std::ffi::c_long::MAX) + 1);
+        i += 1;
+    }
+    if i == start {
+        return (0, 0);
+    }
+    let v = if negative { -v } else { v };
+    (v.clamp(std::ffi::c_long::MIN.into(), std::ffi::c_long::MAX.into()) as std::ffi::c_long, i)
+}
+
+extern "C" {
+    fn g_key_file_new() -> *mut c_void;
+    fn g_key_file_free(kf: *mut c_void);
+    fn g_key_file_load_from_file(kf: *mut c_void, file: *const c_char, flags: std::ffi::c_int, error: *mut *mut c_void) -> Gboolean;
+    fn g_key_file_has_key(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> Gboolean;
+    fn g_key_file_get_string(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> *mut c_char;
+    fn g_key_file_get_boolean(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> Gboolean;
+    fn g_key_file_get_integer(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> std::ffi::c_int;
+    fn g_key_file_set_string(kf: *mut c_void, group: *const c_char, key: *const c_char, string: *const c_char);
+    fn g_key_file_set_boolean(kf: *mut c_void, group: *const c_char, key: *const c_char, value: Gboolean);
+    fn g_key_file_set_integer(kf: *mut c_void, group: *const c_char, key: *const c_char, value: std::ffi::c_int);
+    fn g_key_file_get_string_list(kf: *mut c_void, group: *const c_char, key: *const c_char, length: *mut usize, error: *mut *mut c_void) -> *mut *mut c_char;
+    fn g_key_file_set_string_list(kf: *mut c_void, group: *const c_char, key: *const c_char, list: *const *const c_char, length: usize);
+    fn g_key_file_remove_key(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> Gboolean;
+    fn g_key_file_save_to_file(kf: *mut c_void, filename: *const c_char, error: *mut *mut c_void) -> Gboolean;
+    pub fn g_mkdir_with_parents(pathname: *const c_char, mode: std::ffi::c_int) -> std::ffi::c_int;
+}
+
+/// G_KEY_FILE_KEEP_COMMENTS
+pub const KEY_FILE_KEEP_COMMENTS: std::ffi::c_int = 1;
+
+/// A GKeyFile, freed when dropped
+pub struct KeyFile(*mut c_void);
+
+impl KeyFile {
+    pub fn new() -> Self {
+        // SAFETY: a new key file, owned
+        KeyFile(unsafe { g_key_file_new() })
+    }
+
+    /// g_key_file_load_from_file()
+    pub fn load(&self, path: &CStr, flags: std::ffi::c_int) -> bool {
+        // SAFETY: a C string path
+        unsafe { g_key_file_load_from_file(self.0, path.as_ptr(), flags, std::ptr::null_mut()) != 0 }
+    }
+
+    /// The GKeyFile, for the C functions that take one
+    pub fn as_ptr(&self) -> *mut c_void {
+        self.0
+    }
+
+    /// g_key_file_get_string_list(): None when missing
+    pub fn string_list(&self, group: &CStr, key: &CStr) -> Option<Vec<Vec<u8>>> {
+        // SAFETY: C strings; the list is copied, then freed
+        unsafe {
+            let v = g_key_file_get_string_list(self.0, group.as_ptr(), key.as_ptr(), std::ptr::null_mut(), std::ptr::null_mut());
+            if v.is_null() {
+                return None;
+            }
+            let items = strv_items(v);
+            g_strfreev_notify(v.cast());
+            Some(items)
+        }
+    }
+
+    /// g_key_file_set_string_list() of n C strings at list
+    ///
+    /// # Safety
+    /// `list` holds n C strings.
+    pub unsafe fn set_string_list(&self, group: &CStr, key: &CStr, list: *const *const c_char, n: usize) {
+        g_key_file_set_string_list(self.0, group.as_ptr(), key.as_ptr(), list, n)
+    }
+
+    pub fn has_key(&self, group: &CStr, key: &CStr) -> bool {
+        // SAFETY: C strings
+        unsafe { g_key_file_has_key(self.0, group.as_ptr(), key.as_ptr(), std::ptr::null_mut()) != 0 }
+    }
+
+    /// g_key_file_get_string(): None when missing or invalid
+    pub fn string(&self, group: &CStr, key: &CStr) -> Option<Vec<u8>> {
+        // SAFETY: C strings; the value is copied, then freed
+        unsafe { take(g_key_file_get_string(self.0, group.as_ptr(), key.as_ptr(), std::ptr::null_mut())) }
+    }
+
+    /// g_key_file_get_boolean(): None when missing or invalid
+    pub fn boolean(&self, group: &CStr, key: &CStr) -> Option<bool> {
+        let mut err: *mut c_void = std::ptr::null_mut();
+        // SAFETY: C strings; the error is freed
+        unsafe {
+            let v = g_key_file_get_boolean(self.0, group.as_ptr(), key.as_ptr(), &mut err);
+            if err.is_null() {
+                Some(v != 0)
+            } else {
+                g_error_free(err);
+                None
+            }
+        }
+    }
+
+    /// g_key_file_get_integer(): None when missing or invalid
+    pub fn integer(&self, group: &CStr, key: &CStr) -> Option<std::ffi::c_int> {
+        let mut err: *mut c_void = std::ptr::null_mut();
+        // SAFETY: C strings; the error is freed
+        unsafe {
+            let v = g_key_file_get_integer(self.0, group.as_ptr(), key.as_ptr(), &mut err);
+            if err.is_null() {
+                Some(v)
+            } else {
+                g_error_free(err);
+                None
+            }
+        }
+    }
+
+    pub fn set_string(&self, group: &CStr, key: &CStr, value: &CStr) {
+        // SAFETY: C strings
+        unsafe { g_key_file_set_string(self.0, group.as_ptr(), key.as_ptr(), value.as_ptr()) }
+    }
+
+    pub fn set_boolean(&self, group: &CStr, key: &CStr, value: bool) {
+        // SAFETY: C strings
+        unsafe { g_key_file_set_boolean(self.0, group.as_ptr(), key.as_ptr(), value as Gboolean) }
+    }
+
+    pub fn set_integer(&self, group: &CStr, key: &CStr, value: std::ffi::c_int) {
+        // SAFETY: C strings
+        unsafe { g_key_file_set_integer(self.0, group.as_ptr(), key.as_ptr(), value) }
+    }
+
+    pub fn remove_key(&self, group: &CStr, key: &CStr) {
+        // SAFETY: C strings
+        unsafe { g_key_file_remove_key(self.0, group.as_ptr(), key.as_ptr(), std::ptr::null_mut()) };
+    }
+
+    /// Creates the file's folder (0700), then g_key_file_save_to_file()
+    ///
+    /// # Safety
+    /// `error` is NULL or a GError location.
+    pub unsafe fn save(&self, path: &CStr, error: *mut *mut c_void) -> Gboolean {
+        let dir = g_path_get_dirname(path.as_ptr());
+        g_mkdir_with_parents(dir, 0o700);
+        g_free(dir.cast());
+        g_key_file_save_to_file(self.0, path.as_ptr(), error)
+    }
+}
+
+impl Default for KeyFile {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for KeyFile {
+    fn drop(&mut self) {
+        // SAFETY: owned
+        unsafe { g_key_file_free(self.0) }
+    }
+}
+
+/// The strings of a NULL-terminated vector (NULL: none)
+///
+/// # Safety
+/// `v` is NULL or a NULL-terminated vector of C strings.
+pub unsafe fn strv_items(v: *const *mut c_char) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut p = v;
+    while !p.is_null() && !(*p).is_null() {
+        out.push(cstr(*p).unwrap_or_default().to_vec());
+        p = p.add(1);
+    }
+    out
+}
+
+/// GMarkupParser: the callbacks of a GMarkup parse
+#[repr(C)]
+pub struct GMarkupParser {
+    pub start_element: Option<unsafe extern "C" fn(*mut c_void, *const c_char, *mut *const c_char, *mut *const c_char, *mut c_void, *mut *mut c_void)>,
+    pub end_element: Option<unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_void, *mut *mut c_void)>,
+    pub text: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize, *mut c_void, *mut *mut c_void)>,
+    pub passthrough: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize, *mut c_void, *mut *mut c_void)>,
+    pub error: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void)>,
+}
+
+impl GMarkupParser {
+    /// No callback
+    pub const NONE: GMarkupParser = GMarkupParser { start_element: None, end_element: None, text: None, passthrough: None, error: None };
+}
+
+extern "C" {
+    pub fn g_markup_parse_context_new(parser: *const GMarkupParser, flags: std::ffi::c_int, data: *mut c_void, destroy: *mut c_void) -> *mut c_void;
+    pub fn g_markup_parse_context_parse(ctx: *mut c_void, text: *const c_char, len: isize, error: *mut *mut c_void) -> Gboolean;
+    pub fn g_markup_parse_context_end_parse(ctx: *mut c_void, error: *mut *mut c_void) -> Gboolean;
+    pub fn g_markup_parse_context_free(ctx: *mut c_void);
+}
+
+/// The head of a GError (domain, code, message)
+#[repr(C)]
+pub struct GErrorHead {
+    pub domain: u32,
+    pub code: std::ffi::c_int,
+    pub message: *mut c_char,
+}
+
+/// (gint64)d as x86-64 converts it: INT64_MIN when out of range or NaN
+/// (Rust's `as` saturates instead)
+pub fn c_i64_of(d: f64) -> i64 {
+    if (-9223372036854775808.0..9223372036854775808.0).contains(&d) {
+        d as i64
+    } else {
+        i64::MIN
+    }
+}
+
+extern "C" {
+    fn g_regex_new(pattern: *const c_char, compile: std::ffi::c_int, matching: std::ffi::c_int, error: *mut *mut c_void) -> *mut c_void;
+    fn g_regex_unref(regex: *mut c_void);
+    fn g_regex_match(regex: *const c_void, string: *const c_char, match_options: std::ffi::c_int, match_info: *mut *mut c_void) -> Gboolean;
+    fn g_regex_get_string_number(regex: *const c_void, name: *const c_char) -> std::ffi::c_int;
+    fn g_match_info_fetch(match_info: *const c_void, match_num: std::ffi::c_int) -> *mut c_char;
+    fn g_match_info_fetch_named(match_info: *const c_void, name: *const c_char) -> *mut c_char;
+    fn g_match_info_free(match_info: *mut c_void);
+}
+
+/// GRegexCompileFlags G_REGEX_OPTIMIZE
+pub const REGEX_OPTIMIZE: std::ffi::c_int = 1 << 13;
+
+/// A GRegex (PCRE2, as the C code matched)
+pub struct Regex(*mut c_void);
+
+impl Regex {
+    /// g_regex_new(), None when the pattern does not compile
+    pub fn new(pattern: &[u8], flags: std::ffi::c_int) -> Option<Regex> {
+        let p = cstring(pattern);
+        // SAFETY: a C string; GLib returns a new regex or NULL
+        let re = unsafe { g_regex_new(p.as_ptr(), flags, 0, std::ptr::null_mut()) };
+        (!re.is_null()).then(|| Regex(re))
+    }
+
+    /// The number of the named group, -1 when there is none
+    pub fn string_number(&self, name: &CStr) -> std::ffi::c_int {
+        // SAFETY: a regex and a C string
+        unsafe { g_regex_get_string_number(self.0, name.as_ptr()) }
+    }
+
+    /// The match of text, None when it does not match
+    pub fn find<'a>(&self, text: &'a CStr) -> Option<RegexMatch<'a>> {
+        let mut mi = std::ptr::null_mut();
+        // SAFETY: the match info points into text, which outlives it
+        unsafe {
+            if g_regex_match(self.0, text.as_ptr(), 0, &mut mi) != 0 {
+                Some(RegexMatch(mi, std::marker::PhantomData))
+            } else {
+                g_match_info_free(mi);
+                None
+            }
+        }
+    }
+}
+
+impl Drop for Regex {
+    fn drop(&mut self) {
+        // SAFETY: the regex is ours
+        unsafe { g_regex_unref(self.0) }
+    }
+}
+
+/// A GMatchInfo, over the text matched
+pub struct RegexMatch<'a>(*mut c_void, std::marker::PhantomData<&'a CStr>);
+
+impl RegexMatch<'_> {
+    /// g_match_info_fetch(): None when n is no group ("" for a group that
+    /// took no part)
+    pub fn fetch(&self, n: std::ffi::c_int) -> Option<Vec<u8>> {
+        // SAFETY: a match info; GLib returns a new string or NULL
+        unsafe { take(g_match_info_fetch(self.0, n)) }
+    }
+
+    /// g_match_info_fetch_named()
+    pub fn fetch_named(&self, name: &CStr) -> Option<Vec<u8>> {
+        // SAFETY: a match info and a C string
+        unsafe { take(g_match_info_fetch_named(self.0, name.as_ptr())) }
+    }
+}
+
+impl Drop for RegexMatch<'_> {
+    fn drop(&mut self) {
+        // SAFETY: the match info is ours
+        unsafe { g_match_info_free(self.0) }
+    }
+}
+
+/// (gint)d as x86-64 converts it: INT_MIN when out of range or NaN
+pub fn c_int_of(d: f64) -> std::ffi::c_int {
+    if d > -2147483649.0 && d < 2147483648.0 {
+        d as std::ffi::c_int
+    } else {
+        std::ffi::c_int::MIN
+    }
+}
+
+/// g_strdup_printf() of a format taking one string
+pub fn printf_s(format: &std::ffi::CStr, s: &[u8]) -> Vec<u8> {
+    let s = cstring(s);
+    // SAFETY: a format taking one string; the result is copied then freed
+    unsafe { take(g_strdup_printf(format.as_ptr(), s.as_ptr())).unwrap_or_default() }
+}

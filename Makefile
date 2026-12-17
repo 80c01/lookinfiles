@@ -14,13 +14,13 @@ CFLAGS ?= -O2 -g
 LDFLAGS ?=
 CFLAGS_EXTRA ?=
 
-# Required: GTK 4 and libgit2 (git status, history and file lists, src/git/git_utils.c)
+# Required: GTK 4 and libgit2 (git status, history and file lists, git_utils, rust/lookin/src/git/git_utils.rs)
 APP_CFLAGS = -Wall -Wextra -Isrc `$(PKG_CONFIG) --cflags gtk4 libgit2`
 LIBS = `$(PKG_CONFIG) --libs gtk4 libgit2` -lm
 DEPFLAGS = -MMD -MP
 
 # Optional embedded terminal: enabled automatically when vte-2.91-gtk4 is installed.
-# On Windows (no VTE) the built-in terminal is used instead (src/terminal/term_widget.c
+# On Windows (no VTE) the built-in terminal is used instead (rust/lookin/src/terminal/term_widget.rs
 # on ConPTY, under the VTE API: HAVE_VTE means "a terminal is available");
 # BUILTIN_TERM=yes uses it on other systems too.
 HAVE_VTE != $(PKG_CONFIG) --exists vte-2.91-gtk4 2>/dev/null && echo yes || echo no
@@ -83,7 +83,7 @@ endif
 # Optional browser tabs: enabled automatically when webkitgtk-6.0 is installed.
 # WebKit is not linked into the program: src/preview/web_engine_webkit.c is
 # built as a module, build/lookinfiles-webkit.so, opened at the first browser
-# tab (src/preview/web_engine.c; about 30 MB and 30 ms of start-up saved).
+# tab (rust/lookin/src/preview/web_engine.rs; about 30 MB and 30 ms of start-up saved).
 HAVE_WEBKIT != $(PKG_CONFIG) --exists webkitgtk-6.0 2>/dev/null && echo yes || echo no
 MODULE_SRCS = src/preview/web_engine_webkit.c
 WEBKIT_MODULE =
@@ -130,7 +130,7 @@ endif
 # Optional shared SSH connections (libssh, src/core/ssh_link.c):
 # enabled automatically when libssh is installed
 HAVE_LIBSSH != $(PKG_CONFIG) --exists libssh 2>/dev/null && echo yes || echo no
-LIBSSH_SRCS = src/core/ssh_link.c src/core/ssh_channel.c src/core/ssh_trace.c src/core/ssh_link_exec.c src/core/ssh_relay.c src/core/ssh_relay_helper.c
+LIBSSH_SRCS = src/core/ssh_trace.c src/core/ssh_link_exec.c src/core/ssh_relay_helper.c
 RELAY_MAIN_SRC = src/core/ssh_relay_main.c
 ifeq ($(HAVE_LIBSSH),yes)
 APP_CFLAGS += -DHAVE_LIBSSH `$(PKG_CONFIG) --cflags libssh`
@@ -161,9 +161,9 @@ EXE = .exe
 # -mwindows suppresses the background cmd terminal window in release builds
 # (added to ALL_LDFLAGS below, once it is defined)
 WINDOWS_SUBSYSTEM ?= -mwindows
-# System Monitor (sysstat_host.c): network table, process memory, accounts
+# System Monitor (sysstat_host_windows.rs): network table, process memory, accounts
 LIBS += -liphlpapi -lpsapi -ladvapi32
-# Socket watch of the libssh link (ssh_watch.c): WSAPoll, WSAEventSelect
+# Socket watch of the libssh link (ssh_watch_windows.rs): WSAPoll
 LIBS += -lws2_32
 else
 EXE =
@@ -172,7 +172,41 @@ endif
 TARGET = lookinfiles$(EXE)
 BUILD_DIR = build
 
-ALL_CFLAGS = $(APP_CFLAGS) $(CPPFLAGS) $(CFLAGS) $(CFLAGS_EXTRA)
+# Rust (rust/, docs/rust.md): the program is the Rust binary of
+# rust/lookinfiles, linked with the C modules (liblookin_c.a). The modules
+# ported to Rust (rust/lookin/src/<dir>/<module>.rs) replace their C file and
+# keep its header; the C unit tests and tools link them from liblookin.a.
+# Every cargo command starts with +: make hands it its jobserver (with make 4.3,
+# else cargo warns "failed to connect to jobserver" and make check fails).
+# --locked: the crates of rust/Cargo.lock and no other version, downloaded
+# once into ~/.cargo, or taken from rust/vendor in a `make dist` archive.
+CARGO ?= cargo
+CARGO_TARGET_DIR = $(abspath $(BUILD_DIR))/cargo
+CARGO_FLAGS = --locked --release --manifest-path rust/Cargo.toml --target-dir $(CARGO_TARGET_DIR)
+RUST_LIB = $(CARGO_TARGET_DIR)/release/liblookin.a
+RUST_BIN = $(CARGO_TARGET_DIR)/release/lookinfiles$(EXE)
+# The C headers rust/lookin/build.rs generates tables from count too
+RUST_SRCS = $(shell find rust -name '*.rs' -o -name '*.css' -o -name '*.xml' -o -name 'Cargo.*') src/theme/palette.h
+# The build options of the C (-DHAVE_SQLITE...), for the Rust: build.rs makes
+# them cfgs (have_sqlite...), rust/lookin/build.rs
+LOOKIN_HAVE = $(patsubst -DHAVE_%,%,$(filter -DHAVE_%,$(APP_CFLAGS)))
+RUST_MODULES = $(filter-out mod,$(basename $(notdir $(wildcard rust/lookin/src/*/*.rs))))
+RUST_OBJS = $(RUST_MODULES:%=$(BUILD_DIR)/%.o)
+# What a Rust static library needs from the system (rustc --print native-static-libs);
+# --gc-sections drops the Rust functions a test does not reach, and the C
+# functions they would call
+ifeq ($(OS),Windows_NT)
+# (-lsynchronization: WaitOnAddress, which the std of Rust uses for its locks)
+RUST_SYSLIBS = -Wl,--gc-sections -lkernel32 -ladvapi32 -lntdll -luserenv -lws2_32 -lbcrypt -lsynchronization
+else
+RUST_SYSLIBS = -Wl,--gc-sections -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc
+endif
+HAVE_CARGO != command -v $(CARGO) >/dev/null 2>&1 && echo yes || echo no
+
+# -fno-lto last: a distribution's -flto=auto (Arch, Fedora) would leave GCC's
+# intermediate code in liblookin_c.a, which the linker of rustc (ld.lld)
+# cannot read; the Rust link then misses the C functions
+ALL_CFLAGS = $(APP_CFLAGS) $(CPPFLAGS) $(CFLAGS) $(CFLAGS_EXTRA) -fno-lto
 ALL_LDFLAGS = $(CFLAGS) $(CFLAGS_EXTRA) $(LDFLAGS)
 ifeq ($(OS),Windows_NT)
 ALL_LDFLAGS += $(WINDOWS_SUBSYSTEM)
@@ -200,6 +234,9 @@ endif
 # so the objects stay flat in build/ (build/<module>.o).
 EXCLUDE_SRCS = $(MODULE_SRCS) $(RELAY_MAIN_SRC) $(if $(filter yes,$(HAVE_LIBSSH)),,$(LIBSSH_SRCS))
 SRCS = $(filter-out $(EXCLUDE_SRCS),$(sort $(wildcard src/*.c src/*/*.c)))
+ifneq ($(filter $(RUST_MODULES),$(notdir $(basename $(SRCS)))),)
+$(error modules both in C and in Rust: $(filter $(RUST_MODULES),$(notdir $(basename $(SRCS)))))
+endif
 OBJS = $(addprefix $(BUILD_DIR)/,$(notdir $(SRCS:.c=.o))) $(BUILD_DIR)/icon_resources.o $(BUILD_DIR)/guide_resources.o $(BUILD_DIR)/theme_resources.o $(BUILD_DIR)/jupyter_resources.o
 
 # Toolbar icons bundled into the binary (icons/, see icons/COPYING and src/theme/icons.c)
@@ -209,25 +246,45 @@ DEPS = $(OBJS:.o=.d)
 
 all: $(TARGET) $(RELAY_TARGET) $(WEBKIT_MODULE) translations
 
-$(TARGET): $(OBJS) $(FLAGS_STAMP)
-	$(CC) $(ALL_LDFLAGS) -o $@ $(OBJS) $(LIBS)
+# The C modules not ported yet (some stay C: jpeg_decode.c, the web engines) and
+# the resource objects (icons, guide, themes, Jupyter); the entry point,
+# lookin_main, is Rust (rust/lookin/src/app/).
+# ar is given a new archive each time (a removed object must not stay in it).
+# The list of objects is a prerequisite too: a module ported to Rust leaves it.
+C_LIB = $(BUILD_DIR)/liblookin_c.a
+OBJS_STAMP = $(BUILD_DIR)/objs
+$(shell mkdir -p $(BUILD_DIR); printf '%s\n' $(OBJS) | cmp -s - $(OBJS_STAMP) 2>/dev/null || printf '%s\n' $(OBJS) > $(OBJS_STAMP))
+$(C_LIB): $(OBJS) $(OBJS_STAMP)
+	$(AR) rcs $@.new $(OBJS) && mv -f $@.new $@
+
+$(RUST_LIB): $(RUST_SRCS) $(FLAGS_STAMP) | $(BUILD_DIR)
+	@[ "$(HAVE_CARGO)" = yes ] || { echo "Rust 1.83 or later is required: sudo apt install cargo, or https://rustup.rs"; exit 1; }
+	+LOOKIN_HAVE="$(LOOKIN_HAVE)" LOOKIN_LOCALEDIR="$(LOCALEDIR)" LOOKIN_MODULEDIR="$(MODULEDIR)" LOOKIN_VERSION="$(VERSION)" $(CARGO) build $(CARGO_FLAGS) -p lookin
+
+$(TARGET): $(C_LIB) $(RUST_LIB) $(RUST_SRCS) $(FLAGS_STAMP)
+	+LOOKIN_HAVE="$(LOOKIN_HAVE)" LOOKIN_LOCALEDIR="$(LOCALEDIR)" LOOKIN_MODULEDIR="$(MODULEDIR)" LOOKIN_VERSION="$(VERSION)" LOOKIN_C_LIB_DIR=$(abspath $(BUILD_DIR)) LOOKIN_LINK="$(LDFLAGS) $(WINDOWS_SUBSYSTEM) $(LIBS)" $(CARGO) build $(CARGO_FLAGS) -p lookinfiles
+	cp $(RUST_BIN) $@
 	@echo "Build succeeded!"
 	@ls -lh $(TARGET)
-	@PKG_CONFIG=$(PKG_CONFIG) WEBVIEW2_DIR=$(WEBVIEW2_DIR) sh tools/check_deps.sh || true
+	@PKG_CONFIG=$(PKG_CONFIG) CARGO=$(CARGO) WEBVIEW2_DIR=$(WEBVIEW2_DIR) sh tools/check_deps.sh || true
 
-lookinfiles-relay.exe: $(RELAY_OBJS) $(FLAGS_STAMP)
-	$(CC) $(CFLAGS) $(CFLAGS_EXTRA) $(LDFLAGS) -mconsole -o $@ $(RELAY_OBJS) $(RELAY_LIBS)
+# Linked as the tests are: the Rust library with the C modules it calls
+# (jpeg_decode.c...) and their libraries; --gc-sections keeps only what the
+# relay reaches, and a DLL is imported only for the functions it calls
+lookinfiles-relay.exe: $(filter-out $(RUST_OBJS),$(RELAY_OBJS)) $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP)
+	$(CC) $(CFLAGS) $(CFLAGS_EXTRA) $(LDFLAGS) -mconsole -o $@ $(filter-out $(RUST_OBJS),$(RELAY_OBJS)) -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(RELAY_LIBS) $(LIBS) $(RUST_SYSLIBS)
 
 # The WebKit engine module: its own position-independent objects, only the
 # table of web_engine_module.h exported (src/preview/web_engine_module.h)
-WEBKIT_MODULE_SRCS = src/preview/web_engine_webkit.c src/preview/web_address.c
+# web_address is in Rust: the module links liblookin.a, its symbols hidden
+WEBKIT_MODULE_SRCS = src/preview/web_engine_webkit.c
 WEBKIT_MODULE_HDRS = src/preview/web_engine_module.h src/preview/web_engine.h src/preview/web_address.h src/core/i18n.h
-$(BUILD_DIR)/lookinfiles-webkit.so: $(WEBKIT_MODULE_SRCS) $(WEBKIT_MODULE_HDRS) $(FLAGS_STAMP) | $(BUILD_DIR)
-	$(CC) $(ALL_CFLAGS) $(WEBKIT_CFLAGS) -fPIC -fvisibility=hidden -shared -o $@ $(WEBKIT_MODULE_SRCS) $(ALL_LDFLAGS) $(WEBKIT_LIBS)
+$(BUILD_DIR)/lookinfiles-webkit.so: $(WEBKIT_MODULE_SRCS) $(WEBKIT_MODULE_HDRS) $(RUST_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
+	$(CC) $(ALL_CFLAGS) $(WEBKIT_CFLAGS) -fPIC -fvisibility=hidden -shared -o $@ $(WEBKIT_MODULE_SRCS) $(RUST_LIB) -Wl,--exclude-libs,ALL $(ALL_LDFLAGS) $(WEBKIT_LIBS) $(RUST_SYSLIBS)
 
 # Lists the required and optional libraries found (tools/check_deps.sh)
 deps:
-	@PKG_CONFIG=$(PKG_CONFIG) WEBVIEW2_DIR=$(WEBVIEW2_DIR) sh tools/check_deps.sh
+	@PKG_CONFIG=$(PKG_CONFIG) CARGO=$(CARGO) WEBVIEW2_DIR=$(WEBVIEW2_DIR) sh tools/check_deps.sh
 
 # One static pattern rule per directory of src/: each object is bound to its
 # own source (no search path, so an old path in build/*.d cannot win)
@@ -235,7 +292,9 @@ define module_dir_rule
 $(patsubst $(1)%.c,$(BUILD_DIR)/%.o,$(wildcard $(1)*.c)): $(BUILD_DIR)/%.o: $(1)%.c $(FLAGS_STAMP) | $(BUILD_DIR)
 	$$(CC) $$(ALL_CFLAGS) $$(DEPFLAGS) -c -o $$@ $$<
 endef
-$(foreach d,$(sort $(dir $(SRCS))),$(eval $(call module_dir_rule,$(d))))
+# (the relay's main too: its folder may hold no other C file, src/core/ since
+# the port to Rust)
+$(foreach d,$(sort $(dir $(SRCS) $(RELAY_MAIN_SRC))),$(eval $(call module_dir_rule,$(d))))
 
 # A source moved to another directory of src/ keeps its old path in build/*.d
 # until it is rebuilt: the old path is not an error (-MP does the same for headers)
@@ -313,6 +372,7 @@ $(BUILD_DIR):
 # Translations (src/core/i18n.h, po/): po/<lang>.po compiled to
 # build/locale/<lang>/LC_MESSAGES/lookinfiles.mo, where ./lookinfiles finds
 # them. Without msgfmt (gettext tools) the build goes on in English.
+# Rust files are read as C: tr("...") and nc("context", c"...") mark their strings (rust/lookin/src/gettext.rs).
 # make pot rebuilds the template from the marked strings; make po-update merges
 # it into every po/<lang>.po.
 XGETTEXT ?= xgettext
@@ -325,7 +385,7 @@ MO_FILES = $(LINGUAS:%=$(BUILD_DIR)/locale/%/LC_MESSAGES/$(GETTEXT_DOMAIN).mo)
 HAVE_MSGFMT != command -v $(MSGFMT) >/dev/null 2>&1 && echo yes || echo no
 XGETTEXT_FLAGS = --from-code=UTF-8 --language=C --add-comments=TRANSLATORS: \
 	--keyword=_ --keyword=N_ --keyword=C_:1c,2 --keyword=NC_:1c,2 \
-	--keyword=ngettext:1,2 --keyword=g_dngettext:2,3 \
+	--keyword=ngettext:1,2 --keyword=g_dngettext:2,3 --keyword=tr --keyword=tr_static --keyword=ctr_static:1c,2 --keyword=ntr:1,2 --keyword=nc:1c,2 \
 	--package-name=$(TARGET) --package-version=$(VERSION) --msgid-bugs-address=https://github.com/80c01/lookinfiles/issues
 
 ifeq ($(HAVE_MSGFMT),yes)
@@ -341,7 +401,7 @@ $(BUILD_DIR)/locale/%/LC_MESSAGES/$(GETTEXT_DOMAIN).mo: po/%.po
 
 pot:
 	@echo "xgettext -> po/$(GETTEXT_DOMAIN).pot"
-	@$(XGETTEXT) $(XGETTEXT_FLAGS) -o po/$(GETTEXT_DOMAIN).pot $(sort $(wildcard src/*.c src/*.h src/*/*.c src/*/*.h))
+	@$(XGETTEXT) $(XGETTEXT_FLAGS) -o po/$(GETTEXT_DOMAIN).pot $(sort $(wildcard src/*.c src/*.h src/*/*.c src/*/*.h rust/lookin/src/*/*.rs))
 
 po-update: pot
 	@for po in $(PO_FILES); do echo "== $$po"; $(MSGMERGE) --update --backup=none $$po po/$(GETTEXT_DOMAIN).pot || exit 1; done
@@ -351,13 +411,17 @@ po-update: pot
 # Tests use the application CFLAGS so that AppData has the same layout as in
 # the objects under test. Register new tests in TESTS and TEST_DEPS_<name>.
 TEST_CFLAGS = $(ALL_CFLAGS)
-TEST_LDFLAGS = $(ALL_LDFLAGS) $(LIBS)
-TESTS = test_app_paths test_i18n test_file_types test_file_type_icons test_notebook_icons test_git_utils test_git_remote test_git_mirror test_git_worktree_remote test_git_refs test_git_worktree test_git_stage test_git_stats test_git_code_stats test_git_repo_info test_git_stash_tags test_remote_store test_remote_path test_ssh_session test_ssh_watch test_ssh_askpass test_sftp_client test_vfs test_remote_mounts test_preview_summary test_explorer_row test_layout_store test_layout_history_stack test_line_diff test_latex_log test_latex_root test_latex_synctex test_latex_edit test_task_parse test_task_detect test_task_config test_task_choice test_task_remote test_task_latex test_pane_geometry test_split_ratio test_minimap_geometry test_dir_summary test_dir_scan test_file_save test_line_comment test_editor_stamp test_hex_dump test_elf_info test_zip_reader test_docx test_doc_writer test_doc_pages test_odt_reader test_preview_doc test_csv test_json_view test_data_tree test_xml_view test_text_outline test_toml_view test_yaml_view test_diff_view test_side_diff test_archive_listing test_archive_extract test_cert_view test_card_view test_log_view test_exif test_font_info test_man_view test_notebook test_ipynb_doc test_html_grid test_ipynb_kernel test_ipynb_python test_ipynb_outline test_spreadsheet test_odf test_pptx test_slide_render test_odp_reader test_epub test_rtf test_sqlite_view test_gettext_view test_class_info test_wasm_info test_torrent_info test_pyc_info test_tfm_info test_pcap_info test_parquet_view test_media_tags test_media_tracks test_text_encoding test_preview_formats test_org_time test_org_doc test_org_table test_dunnet test_vim_engine test_vim_parse test_vim_regex test_vim_ex test_code_scan test_code_scan_tex test_code_outline_tree test_code_index test_code_tags test_jump_list test_lsp_protocol test_lsp_edit test_lsp_actions test_lsp_fold test_lsp_highlight test_lsp_selection test_selection_ranges test_fold_ranges test_dap_protocol test_dap_client test_debug_config test_debug_launch test_code_lint test_lsp_client test_lsp_config test_ole_reader test_office97 test_mail test_gif_decoder test_webp_decoder test_palette test_image_theme test_fonts test_theme_store test_text_tags test_preview_cache test_path_kind test_nav_keys test_trash_restore test_fuzzy_match test_text_search test_remote_search test_path_globs test_session_store test_tab_tree test_settings_store test_note_types test_html_text test_tex_math test_md_out test_rich_parse test_notes_store test_canvas_doc test_canvas_geometry test_canvas_history test_user_guide test_user_guide_search test_web_address test_web_keys test_ps_convert test_vt_screen test_vt_pty test_ui_probe test_preview_state test_git_state test_sysstat test_sysstat_host test_sysstat_remote test_diagnostics test_proc_query test_countdown test_run_time test_jpeg_decode test_profile test_module_path test_memory_trim test_png_encode test_disk_scan test_disk_remote test_disk_volumes test_remote_disks test_wsl_distros test_containers test_git_space test_git_filter test_git_graph test_treemap_layout test_date_bins test_sunburst_layout test_deep_query test_deep_search test_deep_search_remote test_deep_search_store test_folder_complete test_xml_text
+# The Rust library comes with the C modules it calls (liblookin_c.a, in a
+# group: a member pulled in may call Rust in turn)
+TEST_LDFLAGS = -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(ALL_LDFLAGS) $(LIBS) $(RUST_SYSLIBS)
+TESTS = test_app_paths test_app_types test_app_events test_icon_picker test_add_button test_after_frame test_frame_watch test_filler_lines test_color_column test_sparkline test_icon_sets test_text_style test_dialog test_histogram test_path_suggest test_icons test_panels test_diff_gutter test_focus_route test_split_menu test_tab_drop test_outline_pane test_theme test_minimap test_sysmon_indicator test_main_app test_session_bookmark test_workspace test_ui test_workspace_menu test_editor_layout test_layouts test_layout_history test_layout_switcher test_session test_sidebar test_status_bar test_themes test_topbar test_preferences test_command_palette test_diagnostics_tab test_launcher_tab test_welcome_tab test_new_tab_menu test_help test_help_guide test_diff_tab test_latex_sync test_latex_build test_term_layout test_media_player test_audio test_video test_video_tab test_search test_canvas_page test_canvas_view test_summary_view test_preview_location test_preview_busy test_preview_tagbar test_diff_tab_render test_preview_full test_image_prefetch test_preview_symbols test_preview_doc_view test_text_chunks test_preview_menu test_preview_folding test_preview_media test_preview_show test_dir_preview test_viewer test_web_engine test_preview_sync test_browser test_pdf test_canvas_preview test_bookmark_dialog test_local_machine test_machine_wsl test_machine_containers test_machine_disks test_remote_session test_file_list test_bookmarks test_remote test_files_menu test_explorer_keys test_editor_session test_editor_view test_editor_fold test_editor_latex test_editor_notepad test_editor_vim test_editor_emacs test_editor_notebooks test_editor_modes test_editor test_editor_org test_editor_tab_menu test_editor_expand test_editor_tagbar test_editor_block_cursor test_editor_watch test_editor_lines test_editor_info test_editor_remote test_editor_mx test_editor_request test_editor_swap test_canvas_viewport test_canvas_float test_canvas_table test_canvas_toolbar test_canvas_text test_canvas_rough_draw test_canvas_media test_canvas_crop test_canvas_format_bar test_canvas_table_bar test_canvas_draw test_canvas_line test_canvas_bind test_canvas_props test_canvas_item test_canvas_export test_canvas_rotate test_canvas_clip test_canvas_menu test_canvas_drag test_canvas_keys test_archive_tree test_file_actions test_fs_watch test_file_moves test_bookmark_icons test_folder_suggest test_nav_history test_tree_nav test_path_copy test_explorer_tree test_code_kind_drop test_code_symbols test_code_workspace_symbols test_code_outline test_code_goto test_code_rename test_code_actions test_code_edits test_code_highlight test_code_complete test_code_help test_code_diag test_code_problems test_code_refs test_code_nav test_code_intel test_git_graph_cell test_git_diff_text test_git_stats_charts test_git_commit_box test_git_code_view test_git_stats_view test_git_repo_view test_git_stash_view test_git_history test_git_changes test_git_tab test_markdown_link test_html_tags test_markdown_table test_math_paintable test_markdown_parse test_md_show test_markdown test_html test_org_fold test_org_render test_orgmode test_vim_keys test_vim_motion test_ipynb_bar test_ipynb_menu test_ipynb_tagbar test_ipynb_output test_ipynb_save test_ipynb_select test_ipynb_fold test_ipynb_complete test_ipynb_run test_ipynb_tab test_debug_config_view test_debug_tab test_debug_session test_notes_search test_notes test_disk_usage_charts test_disk_usage_map test_disk_usage_wheel test_disk_usage_views test_disk_usage_stats test_disk_usage_list test_disk_usage_tab test_task_picker test_task_page test_task_run test_editor_dunnet test_game_tetris test_game_space test_game_zork test_game_pacman test_game_fighter test_game_chess test_game_cards test_games test_clock_pill test_sysmon_procs test_sysmon_tab test_deep_search_tab test_deep_search_request test_deep_search_date test_deep_search_preview test_deep_search_bookmark test_deep_search_charts test_quick_open test_deep_search_list test_project_search test_image_utils test_animation test_inline_animation test_track_menu test_image_decode test_image_preview test_i18n test_file_types test_file_type_icons test_notebook_icons test_git_utils test_git_lib test_git_remote test_git_mirror test_git_worktree_remote test_git_refs test_git_worktree test_git_stage test_git_stats test_git_code_stats test_git_repo_info test_git_stash_tags test_remote_store test_remote_path test_ssh_session test_ssh_watch test_ssh_askpass test_sftp_client test_sftp_proto test_vfs test_preview_source test_remote_mounts test_preview_summary test_explorer_row test_layout_store test_layout_history_stack test_line_diff test_latex_log test_latex_root test_latex_synctex test_latex_edit test_task_parse test_task_detect test_task_config test_task_choice test_task_remote test_task_latex test_pane_geometry test_split_ratio test_minimap_geometry test_dir_summary test_dir_scan test_file_save test_line_comment test_editor_stamp test_hex_dump test_elf_info test_zip_reader test_docx test_doc_writer test_doc_pages test_odt_reader test_preview_doc test_csv test_json_view test_data_tree test_xml_view test_text_outline test_toml_view test_yaml_view test_diff_view test_side_diff test_archive_listing test_archive_extract test_cert_view test_card_view test_log_view test_exif test_font_info test_man_view test_notebook test_ipynb_doc test_html_grid test_ipynb_kernel test_ipynb_python test_ipynb_outline test_spreadsheet test_odf test_pptx test_slide_render test_odp_reader test_epub test_rtf test_sqlite_view test_gettext_view test_class_info test_wasm_info test_torrent_info test_pyc_info test_tfm_info test_pcap_info test_parquet_view test_media_tags test_media_tracks test_text_encoding test_preview_formats test_org_time test_org_doc test_org_table test_dunnet test_vim_engine test_vim_parse test_vim_regex test_vim_ex test_code_scan test_code_scan_tex test_code_outline_tree test_code_index test_code_tags test_jump_list test_lsp_protocol test_lsp_edit test_lsp_actions test_lsp_fold test_lsp_highlight test_lsp_selection test_selection_ranges test_fold_ranges test_dap_protocol test_dap_client test_debug_config test_debug_launch test_code_lint test_lsp_client test_lsp_config test_ole_reader test_office97 test_doc_reader test_ppt_reader test_mail test_gif_decoder test_webp_decoder test_palette test_image_theme test_fonts test_theme_store test_text_tags test_preview_cache test_path_kind test_nav_keys test_trash_restore test_fuzzy_match test_text_search test_remote_search test_path_globs test_session_store test_tab_tree test_settings_store test_note_types test_html_text test_tex_math test_tex_symbols test_md_out test_rich_parse test_notes_store test_canvas_doc test_canvas_geometry test_canvas_history test_user_guide test_user_guide_search test_web_address test_web_keys test_ps_convert test_vt_screen test_vt_pty test_ui_probe test_preview_state test_git_state test_sysstat test_sysstat_host test_sysstat_remote test_diagnostics test_proc_query test_countdown test_run_time test_jpeg_decode test_profile test_module_path test_memory_trim test_png_encode test_disk_scan test_disk_remote test_disk_volumes test_remote_disks test_wsl_distros test_containers test_git_space test_git_filter test_git_graph test_treemap_layout test_date_bins test_sunburst_layout test_deep_query test_deep_search test_deep_search_remote test_deep_search_store test_folder_complete test_xml_text test_terminal test_term_widget
 ifeq ($(HAVE_LIBSSH),yes)
-TESTS += test_ssh_link test_ssh_channel test_ssh_relay
+TESTS += test_ssh_link test_ssh_channel test_ssh_relay test_ssh_trace
 endif
 TEST_BINS = $(TESTS:%=$(BUILD_DIR)/tests/%)
 TEST_DEPS_test_app_paths = $(BUILD_DIR)/app_paths.o
+TEST_DEPS_test_app_types = $(BUILD_DIR)/app_types.o
+TEST_DEPS_test_app_events = $(BUILD_DIR)/app_events.o
 TEST_DEPS_test_i18n = $(BUILD_DIR)/i18n.o
 TEST_DEPS_test_file_types = $(BUILD_DIR)/file_types.o $(BUILD_DIR)/text_encoding.o
 TEST_DEPS_test_file_type_icons = $(BUILD_DIR)/file_type_icons.o
@@ -377,6 +441,7 @@ TEST_DEPS_test_ssh_link = $(LIBSSH_OBJS) $(BUILD_DIR)/sftp_client.o $(BUILD_DIR)
 TEST_DEPS_test_ssh_watch = $(BUILD_DIR)/ssh_watch.o
 TEST_DEPS_test_ssh_channel = $(BUILD_DIR)/ssh_link.o $(BUILD_DIR)/ssh_watch.o $(BUILD_DIR)/ssh_trace.o $(BUILD_DIR)/ssh_channel.o $(BUILD_DIR)/i18n.o
 TEST_DEPS_test_ssh_relay = $(LIBSSH_OBJS) $(BUILD_DIR)/ssh_session.o $(BUILD_DIR)/ssh_process.o $(BUILD_DIR)/app_paths.o $(BUILD_DIR)/i18n.o
+TEST_DEPS_test_ssh_trace = $(BUILD_DIR)/ssh_trace.o
 TEST_DEPS_test_sftp_client = $(BUILD_DIR)/sftp_client.o $(BUILD_DIR)/sftp_proto.o $(BUILD_DIR)/ssh_session.o $(BUILD_DIR)/ssh_process.o $(LIBSSH_OBJS) $(BUILD_DIR)/app_paths.o $(BUILD_DIR)/i18n.o
 TEST_DEPS_test_vfs = $(BUILD_DIR)/vfs_watch.o $(BUILD_DIR)/vfs_cache.o $(BUILD_DIR)/preview_source.o $(BUILD_DIR)/preview_cache.o $(BUILD_DIR)/dir_scan.o $(BUILD_DIR)/file_types.o $(BUILD_DIR)/text_encoding.o $(BUILD_DIR)/vfs.o $(BUILD_DIR)/sftp_client.o $(BUILD_DIR)/sftp_proto.o $(BUILD_DIR)/ssh_session.o $(BUILD_DIR)/ssh_process.o $(LIBSSH_OBJS) $(BUILD_DIR)/app_paths.o $(BUILD_DIR)/i18n.o
 TEST_DEPS_test_remote_mounts = $(BUILD_DIR)/remote_mounts.o $(BUILD_DIR)/app_paths.o
@@ -384,6 +449,7 @@ TEST_DEPS_test_preview_summary = $(BUILD_DIR)/preview_summary.o $(BUILD_DIR)/dis
 TEST_DEPS_test_note_types = $(BUILD_DIR)/note_types.o
 TEST_DEPS_test_html_text = $(BUILD_DIR)/html_text.o
 TEST_DEPS_test_tex_math = $(BUILD_DIR)/tex_math.o $(BUILD_DIR)/tex_symbols.o
+TEST_DEPS_test_tex_symbols = $(BUILD_DIR)/tex_symbols.o
 TEST_DEPS_test_md_out = $(BUILD_DIR)/md_out.o $(BUILD_DIR)/markdown_parse.o $(BUILD_DIR)/markdown_table.o $(BUILD_DIR)/markdown_link.o $(BUILD_DIR)/image_utils.o $(BUILD_DIR)/webp_decoder.o $(BUILD_DIR)/i18n.o $(BUILD_DIR)/palette.o $(BUILD_DIR)/fonts.o
 TEST_DEPS_test_rich_parse = $(TEST_DEPS_test_md_out) $(BUILD_DIR)/md_show.o $(BUILD_DIR)/inline_animation.o $(BUILD_DIR)/animation.o $(BUILD_DIR)/gif_decoder.o $(BUILD_DIR)/math_paintable.o $(BUILD_DIR)/tex_math.o $(BUILD_DIR)/tex_symbols.o $(BUILD_DIR)/html.o $(BUILD_DIR)/html_text.o $(BUILD_DIR)/org_render.o $(BUILD_DIR)/org_doc.o $(BUILD_DIR)/org_list.o $(BUILD_DIR)/org_time.o $(BUILD_DIR)/file_types.o $(BUILD_DIR)/text_encoding.o $(BUILD_DIR)/icons.o $(BUILD_DIR)/file_type_icons.o
 TEST_DEPS_test_notes_store = $(BUILD_DIR)/notes_store.o $(BUILD_DIR)/note_types.o $(BUILD_DIR)/notebook_icons.o
@@ -392,6 +458,7 @@ TEST_DEPS_test_canvas_geometry = $(BUILD_DIR)/canvas_geometry.o
 TEST_DEPS_test_canvas_history = $(BUILD_DIR)/canvas_history.o
 TEST_DEPS_test_user_guide = $(BUILD_DIR)/user_guide.o $(BUILD_DIR)/guide_resources.o $(BUILD_DIR)/diagnostics.o
 TEST_DEPS_test_user_guide_search = $(BUILD_DIR)/user_guide_search.o $(BUILD_DIR)/user_guide.o $(BUILD_DIR)/guide_resources.o
+TEST_DEPS_test_help_guide = $(BUILD_DIR)/guide_resources.o
 TEST_DEPS_test_explorer_row = $(BUILD_DIR)/explorer_row.o
 TEST_DEPS_test_layout_store = $(BUILD_DIR)/layout_store.o $(BUILD_DIR)/tab_tree.o $(BUILD_DIR)/app_paths.o
 TEST_DEPS_test_layout_history_stack = $(BUILD_DIR)/layout_history_stack.o $(BUILD_DIR)/layout_store.o $(BUILD_DIR)/tab_tree.o $(BUILD_DIR)/app_paths.o
@@ -440,6 +507,8 @@ TEST_DEPS_test_preview_state = $(BUILD_DIR)/preview_state.o
 TEST_DEPS_test_git_state = $(BUILD_DIR)/git_state.o
 TEST_DEPS_test_git_stage = $(BUILD_DIR)/git_stage.o $(TEST_DEPS_test_git_worktree) $(BUILD_DIR)/vfs.o $(BUILD_DIR)/sftp_client.o $(BUILD_DIR)/sftp_proto.o $(BUILD_DIR)/ssh_session.o $(BUILD_DIR)/ssh_process.o $(LIBSSH_OBJS) $(BUILD_DIR)/app_paths.o $(BUILD_DIR)/i18n.o
 TEST_DEPS_test_git_worktree_remote = $(BUILD_DIR)/git_worktree_remote.o $(TEST_DEPS_test_git_worktree) $(BUILD_DIR)/vfs.o $(BUILD_DIR)/sftp_client.o $(BUILD_DIR)/sftp_proto.o $(BUILD_DIR)/ssh_session.o $(BUILD_DIR)/ssh_process.o $(LIBSSH_OBJS) $(BUILD_DIR)/app_paths.o $(BUILD_DIR)/i18n.o
+TEST_DEPS_test_git_lib = $(BUILD_DIR)/git_lib.o
+TEST_DEPS_test_sftp_proto = $(BUILD_DIR)/sftp_proto.o $(BUILD_DIR)/i18n.o
 TEST_DEPS_test_git_mirror = $(BUILD_DIR)/git_mirror.o $(BUILD_DIR)/git_remote.o $(BUILD_DIR)/git_state.o $(TEST_DEPS_test_git_utils) $(BUILD_DIR)/vfs.o $(BUILD_DIR)/sftp_client.o $(BUILD_DIR)/sftp_proto.o $(BUILD_DIR)/ssh_session.o $(BUILD_DIR)/ssh_process.o $(LIBSSH_OBJS) $(BUILD_DIR)/app_paths.o $(BUILD_DIR)/i18n.o
 TEST_DEPS_test_git_remote = $(BUILD_DIR)/git_remote.o $(BUILD_DIR)/git_state.o $(TEST_DEPS_test_git_utils) $(BUILD_DIR)/vfs.o $(BUILD_DIR)/sftp_client.o $(BUILD_DIR)/sftp_proto.o $(BUILD_DIR)/ssh_session.o $(BUILD_DIR)/ssh_process.o $(LIBSSH_OBJS) $(BUILD_DIR)/app_paths.o $(BUILD_DIR)/i18n.o
 TEST_DEPS_test_dir_summary = $(BUILD_DIR)/dir_summary.o $(BUILD_DIR)/file_types.o $(BUILD_DIR)/text_encoding.o
@@ -477,6 +546,7 @@ TEST_DEPS_test_man_view = $(BUILD_DIR)/man_view.o $(BUILD_DIR)/preview_doc.o
 TEST_DEPS_test_notebook = $(BUILD_DIR)/notebook.o $(BUILD_DIR)/html_grid.o $(BUILD_DIR)/html_text.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/data_tree.o $(BUILD_DIR)/preview_doc.o
 TEST_DEPS_test_ipynb_kernel = $(BUILD_DIR)/ipynb_kernel.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/data_tree.o $(BUILD_DIR)/preview_doc.o
 TEST_DEPS_test_ipynb_python = $(BUILD_DIR)/ipynb_python.o
+TEST_DEPS_test_ipynb_run = $(BUILD_DIR)/jupyter_resources.o
 TEST_DEPS_test_ipynb_outline = $(BUILD_DIR)/ipynb_outline.o $(BUILD_DIR)/ipynb_doc.o $(BUILD_DIR)/html_grid.o $(BUILD_DIR)/html_text.o $(BUILD_DIR)/code_outline_tree.o $(BUILD_DIR)/notebook.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/data_tree.o $(BUILD_DIR)/preview_doc.o
 TEST_DEPS_test_html_grid = $(BUILD_DIR)/html_grid.o $(BUILD_DIR)/html_text.o
 TEST_DEPS_test_ipynb_doc = $(BUILD_DIR)/ipynb_doc.o $(BUILD_DIR)/html_grid.o $(BUILD_DIR)/html_text.o $(BUILD_DIR)/notebook.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/data_tree.o $(BUILD_DIR)/preview_doc.o
@@ -510,6 +580,8 @@ TEST_DEPS_test_org_table = $(BUILD_DIR)/org_table.o $(BUILD_DIR)/org_doc.o $(BUI
 TEST_DEPS_test_dunnet = $(BUILD_DIR)/dunnet.o
 VIM_OBJS = $(BUILD_DIR)/vim_engine.o $(BUILD_DIR)/vim_engine_motions.o $(BUILD_DIR)/vim_engine_insert.o $(BUILD_DIR)/vim_engine_ops.o $(BUILD_DIR)/vim_engine_normal.o $(BUILD_DIR)/vim_engine_visual.o $(BUILD_DIR)/vim_engine_ex.o $(BUILD_DIR)/vim_parse.o $(BUILD_DIR)/vim_motion.o $(BUILD_DIR)/vim_regex.o $(BUILD_DIR)/vim_ex.o $(BUILD_DIR)/vim_keys.o
 TEST_DEPS_test_vim_engine = $(VIM_OBJS) $(BUILD_DIR)/text_tags.o $(BUILD_DIR)/palette.o $(BUILD_DIR)/fonts.o
+TEST_DEPS_test_vim_keys = $(BUILD_DIR)/vim_keys.o
+TEST_DEPS_test_vim_motion = $(BUILD_DIR)/vim_motion.o
 TEST_DEPS_test_vim_parse = $(BUILD_DIR)/vim_parse.o $(BUILD_DIR)/vim_keys.o
 TEST_DEPS_test_vim_regex = $(BUILD_DIR)/vim_regex.o $(BUILD_DIR)/vim_motion.o
 TEST_DEPS_test_vim_ex = $(BUILD_DIR)/vim_ex.o
@@ -541,6 +613,11 @@ TEST_DEPS_test_palette = $(BUILD_DIR)/palette.o
 TEST_DEPS_test_image_theme = $(BUILD_DIR)/image_theme.o $(BUILD_DIR)/palette.o
 TEST_DEPS_test_fonts = $(BUILD_DIR)/fonts.o
 TEST_DEPS_test_theme_store = $(BUILD_DIR)/theme_store.o $(BUILD_DIR)/theme_resources.o $(BUILD_DIR)/palette.o $(BUILD_DIR)/fonts.o $(BUILD_DIR)/app_paths.o
+TEST_DEPS_test_icon_sets = $(BUILD_DIR)/icon_resources.o
+TEST_DEPS_test_path_suggest = $(BUILD_DIR)/icon_resources.o
+TEST_DEPS_test_icons = $(BUILD_DIR)/icon_resources.o
+# The entry point: the resources the program links (icons, guide, themes, Jupyter)
+TEST_DEPS_test_main_app = $(BUILD_DIR)/icon_resources.o $(BUILD_DIR)/guide_resources.o $(BUILD_DIR)/theme_resources.o $(BUILD_DIR)/jupyter_resources.o
 TEST_DEPS_test_text_tags = $(BUILD_DIR)/text_tags.o $(BUILD_DIR)/palette.o $(BUILD_DIR)/fonts.o
 LSP_PROTOCOL_OBJS = $(BUILD_DIR)/lsp_protocol.o $(BUILD_DIR)/code_symbol.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/data_tree.o $(BUILD_DIR)/preview_doc.o
 TEST_DEPS_test_lsp_protocol = $(LSP_PROTOCOL_OBJS)
@@ -561,13 +638,15 @@ TEST_DEPS_test_gif_decoder = $(BUILD_DIR)/gif_decoder.o
 TEST_DEPS_test_webp_decoder = $(BUILD_DIR)/webp_decoder.o
 TEST_DEPS_test_jpeg_decode = $(BUILD_DIR)/jpeg_decode.o
 TEST_DEPS_test_office97 = $(PREVIEW_FORMAT_OBJS)
+TEST_DEPS_test_doc_reader = $(PREVIEW_FORMAT_OBJS)
+TEST_DEPS_test_ppt_reader = $(PREVIEW_FORMAT_OBJS)
 TEST_DEPS_test_mail = $(PREVIEW_FORMAT_OBJS)
 TEST_DEPS_test_lsp_config = $(BUILD_DIR)/lsp_config.o $(BUILD_DIR)/code_symbol.o
 TEST_DEPS_test_lsp_client = $(BUILD_DIR)/lsp_client.o $(LSP_PROTOCOL_OBJS)
 
 # Preview benchmark and coverage report (tools/preview_tool.c, docs/previews.md)
-$(BUILD_DIR)/preview_tool: tools/preview_tool.c $(PREVIEW_FORMAT_OBJS) $(FLAGS_STAMP) | $(BUILD_DIR)
-	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(PREVIEW_FORMAT_OBJS) $(TEST_LDFLAGS)
+$(BUILD_DIR)/preview_tool: tools/preview_tool.c $(filter-out $(RUST_OBJS),$(PREVIEW_FORMAT_OBJS)) $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
+	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(filter-out $(RUST_OBJS),$(PREVIEW_FORMAT_OBJS)) $(TEST_LDFLAGS)
 
 # Times every structured preview on the fixtures and large generated files
 bench-preview: $(BUILD_DIR)/preview_tool
@@ -576,8 +655,8 @@ bench-preview: $(BUILD_DIR)/preview_tool
 # Explorer and application benchmarks (docs/performance.md): make bench runs
 # them all with the preview one; each fails when a result exceeds its budget
 BENCH_TOOL_OBJS = $(BUILD_DIR)/dir_scan.o $(BUILD_DIR)/file_types.o $(BUILD_DIR)/text_encoding.o $(BUILD_DIR)/explorer_row.o $(BUILD_DIR)/profile.o $(BUILD_DIR)/slide_render.o $(BUILD_DIR)/png_encode.o $(BUILD_DIR)/preview_doc.o
-$(BUILD_DIR)/bench_tool: tools/bench_tool.c $(BENCH_TOOL_OBJS) $(FLAGS_STAMP) | $(BUILD_DIR)
-	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(BENCH_TOOL_OBJS) $(TEST_LDFLAGS)
+$(BUILD_DIR)/bench_tool: tools/bench_tool.c $(filter-out $(RUST_OBJS),$(BENCH_TOOL_OBJS)) $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
+	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(filter-out $(RUST_OBJS),$(BENCH_TOOL_OBJS)) $(TEST_LDFLAGS)
 
 # Listing and rows of a folder of 100 000 entries (BENCH_ENTRIES to change it)
 bench-scan: $(BUILD_DIR)/bench_tool
@@ -599,13 +678,127 @@ bench:
 preview-coverage: $(BUILD_DIR)/preview_tool
 	@$(BUILD_DIR)/preview_tool coverage $${DIR:-$$HOME}
 
+# TEST_WRAP_<test>: -Wl,--wrap=<function> flags, the test giving
+# __wrap_<function> in place of a module it does not run for real
+TEST_WRAP_test_local_machine = -Wl,--wrap=g_volume_monitor_get
+TEST_WRAP_test_bookmarks = -Wl,--wrap=g_app_info_launch_default_for_uri
+TEST_WRAP_test_remote = -Wl,--wrap=g_volume_monitor_get
+TEST_WRAP_test_files_menu = -Wl,--wrap=gtk_file_launcher_launch \
+	-Wl,--wrap=gtk_file_launcher_launch_finish -Wl,--wrap=gtk_gesture_single_get_current_button
+TEST_WRAP_test_explorer_keys = -Wl,--wrap=gtk_window_fullscreen \
+	-Wl,--wrap=gtk_window_unfullscreen -Wl,--wrap=gtk_window_is_fullscreen
+TEST_WRAP_test_editor_fold = -Wl,--wrap=gtk_label_set_text -Wl,--wrap=g_task_run_in_thread
+TEST_WRAP_test_editor_org = -Wl,--wrap=gtk_uri_launcher_launch -Wl,--wrap=g_date_time_new_now_local
+TEST_WRAP_test_latex_sync = -Wl,--wrap=gtk_event_controller_get_current_event_state
+TEST_WRAP_test_editor_latex = -Wl,--wrap=gtk_label_set_text
+TEST_WRAP_test_editor_expand = -Wl,--wrap=gtk_label_set_text
+TEST_WRAP_test_canvas_menu = -Wl,--wrap=gtk_gesture_set_state
+TEST_WRAP_test_browser = -Wl,--wrap=gtk_uri_launcher_launch -Wl,--wrap=gtk_gesture_single_get_current_button
+
 .SECONDEXPANSION:
-$(BUILD_DIR)/tests/%: tests/%.c $$(TEST_DEPS_%) $(FLAGS_STAMP) | $(BUILD_DIR)
+# test_web_engine opens stand-ins of the WebKit module (tests/web_engine_fake.c):
+# the table, a table of another ABI, none; the tests of browser tabs the table
+ifeq ($(HAVE_WEBKIT),yes)
+WEB_ENGINE_FAKES = $(foreach f,ok abi none,$(BUILD_DIR)/tests/fake-webkit/$(f)/lookinfiles-webkit.so)
+endif
+$(BUILD_DIR)/tests/fake-webkit/%/lookinfiles-webkit.so: tests/web_engine_fake.c src/preview/web_engine_module.h src/preview/web_engine.h $(FLAGS_STAMP)
+	@mkdir -p $(dir $@)
+	$(CC) $(TEST_CFLAGS) -fPIC -shared -DFAKE_$* -o $@ $<
+$(BUILD_DIR)/tests/test_web_engine $(BUILD_DIR)/tests/test_browser $(BUILD_DIR)/tests/test_bookmarks \
+	$(BUILD_DIR)/tests/test_files_menu $(BUILD_DIR)/tests/test_editor_session: $(WEB_ENGINE_FAKES)
+$(BUILD_DIR)/tests/%: tests/%.c $$(filter-out $$(RUST_OBJS),$$(TEST_DEPS_$$*)) $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/tests
-	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(TEST_DEPS_$*) $(TEST_LDFLAGS)
+	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(filter-out $(RUST_OBJS),$(TEST_DEPS_$*)) $(TEST_LDFLAGS) $(TEST_WRAP_$*)
+
+# Tests of widget modules: they need a display, under xvfb-run when there
+# is none (skipped when xvfb-run is missing too)
+DISPLAY_TESTS = $(BUILD_DIR)/tests/test_icon_picker $(BUILD_DIR)/tests/test_add_button \
+	$(BUILD_DIR)/tests/test_after_frame $(BUILD_DIR)/tests/test_frame_watch \
+	$(BUILD_DIR)/tests/test_filler_lines $(BUILD_DIR)/tests/test_color_column \
+	$(BUILD_DIR)/tests/test_sparkline $(BUILD_DIR)/tests/test_icon_sets \
+	$(BUILD_DIR)/tests/test_text_style $(BUILD_DIR)/tests/test_dialog \
+	$(BUILD_DIR)/tests/test_histogram $(BUILD_DIR)/tests/test_path_suggest $(BUILD_DIR)/tests/test_icons $(BUILD_DIR)/tests/test_panels \
+	$(BUILD_DIR)/tests/test_diff_gutter $(BUILD_DIR)/tests/test_focus_route \
+	$(BUILD_DIR)/tests/test_split_menu $(BUILD_DIR)/tests/test_tab_drop \
+	$(BUILD_DIR)/tests/test_outline_pane $(BUILD_DIR)/tests/test_theme \
+	$(BUILD_DIR)/tests/test_minimap $(BUILD_DIR)/tests/test_sysmon_indicator $(BUILD_DIR)/tests/test_main_app $(BUILD_DIR)/tests/test_diagnostics_tab $(BUILD_DIR)/tests/test_launcher_tab $(BUILD_DIR)/tests/test_welcome_tab $(BUILD_DIR)/tests/test_new_tab_menu $(BUILD_DIR)/tests/test_help $(BUILD_DIR)/tests/test_help_guide \
+	$(BUILD_DIR)/tests/test_latex_sync $(BUILD_DIR)/tests/test_latex_build $(BUILD_DIR)/tests/test_term_layout \
+	$(BUILD_DIR)/tests/test_terminal $(BUILD_DIR)/tests/test_term_widget $(BUILD_DIR)/tests/test_media_player \
+	$(BUILD_DIR)/tests/test_audio $(BUILD_DIR)/tests/test_video $(BUILD_DIR)/tests/test_video_tab \
+	$(BUILD_DIR)/tests/test_search $(BUILD_DIR)/tests/test_canvas_page $(BUILD_DIR)/tests/test_canvas_view \
+	$(BUILD_DIR)/tests/test_sidebar $(BUILD_DIR)/tests/test_status_bar $(BUILD_DIR)/tests/test_themes \
+	$(BUILD_DIR)/tests/test_topbar $(BUILD_DIR)/tests/test_preferences $(BUILD_DIR)/tests/test_command_palette \
+	$(BUILD_DIR)/tests/test_workspace_menu $(BUILD_DIR)/tests/test_session_bookmark $(BUILD_DIR)/tests/test_workspace $(BUILD_DIR)/tests/test_ui \
+	$(BUILD_DIR)/tests/test_editor_layout \
+	$(BUILD_DIR)/tests/test_layouts \
+	$(BUILD_DIR)/tests/test_layout_history \
+	$(BUILD_DIR)/tests/test_layout_switcher \
+	$(BUILD_DIR)/tests/test_session \
+	$(BUILD_DIR)/tests/test_summary_view $(BUILD_DIR)/tests/test_preview_location $(BUILD_DIR)/tests/test_preview_busy \
+	$(BUILD_DIR)/tests/test_preview_tagbar $(BUILD_DIR)/tests/test_diff_tab_render $(BUILD_DIR)/tests/test_diff_tab $(BUILD_DIR)/tests/test_canvas_preview \
+	$(BUILD_DIR)/tests/test_archive_tree $(BUILD_DIR)/tests/test_preview_full $(BUILD_DIR)/tests/test_image_prefetch $(BUILD_DIR)/tests/test_preview_symbols $(BUILD_DIR)/tests/test_preview_doc_view $(BUILD_DIR)/tests/test_text_chunks $(BUILD_DIR)/tests/test_preview_menu $(BUILD_DIR)/tests/test_preview_folding $(BUILD_DIR)/tests/test_preview_media $(BUILD_DIR)/tests/test_preview_show $(BUILD_DIR)/tests/test_dir_preview $(BUILD_DIR)/tests/test_viewer $(BUILD_DIR)/tests/test_web_engine $(BUILD_DIR)/tests/test_preview_sync $(BUILD_DIR)/tests/test_browser $(BUILD_DIR)/tests/test_pdf \
+	$(BUILD_DIR)/tests/test_file_actions $(BUILD_DIR)/tests/test_file_moves $(BUILD_DIR)/tests/test_bookmark_icons \
+	$(BUILD_DIR)/tests/test_folder_suggest $(BUILD_DIR)/tests/test_tree_nav $(BUILD_DIR)/tests/test_path_copy \
+	$(BUILD_DIR)/tests/test_explorer_tree $(BUILD_DIR)/tests/test_canvas_viewport $(BUILD_DIR)/tests/test_canvas_float \
+	$(BUILD_DIR)/tests/test_canvas_table $(BUILD_DIR)/tests/test_canvas_toolbar $(BUILD_DIR)/tests/test_canvas_text \
+	$(BUILD_DIR)/tests/test_canvas_rough_draw $(BUILD_DIR)/tests/test_canvas_media $(BUILD_DIR)/tests/test_canvas_crop \
+	$(BUILD_DIR)/tests/test_canvas_format_bar $(BUILD_DIR)/tests/test_canvas_table_bar $(BUILD_DIR)/tests/test_canvas_draw \
+	$(BUILD_DIR)/tests/test_canvas_line $(BUILD_DIR)/tests/test_canvas_bind $(BUILD_DIR)/tests/test_canvas_props \
+	$(BUILD_DIR)/tests/test_canvas_item $(BUILD_DIR)/tests/test_canvas_export $(BUILD_DIR)/tests/test_canvas_rotate \
+	$(BUILD_DIR)/tests/test_canvas_clip $(BUILD_DIR)/tests/test_canvas_menu $(BUILD_DIR)/tests/test_canvas_drag \
+	$(BUILD_DIR)/tests/test_canvas_keys \
+	$(BUILD_DIR)/tests/test_editor_swap \
+	$(BUILD_DIR)/tests/test_editor_request $(BUILD_DIR)/tests/test_editor_mx $(BUILD_DIR)/tests/test_editor_remote \
+	$(BUILD_DIR)/tests/test_editor_info $(BUILD_DIR)/tests/test_editor_lines $(BUILD_DIR)/tests/test_editor_watch \
+	$(BUILD_DIR)/tests/test_editor_block_cursor $(BUILD_DIR)/tests/test_bookmark_dialog $(BUILD_DIR)/tests/test_editor_expand \
+	$(BUILD_DIR)/tests/test_editor_tagbar $(BUILD_DIR)/tests/test_editor_session $(BUILD_DIR)/tests/test_editor_view $(BUILD_DIR)/tests/test_editor_fold $(BUILD_DIR)/tests/test_editor_latex $(BUILD_DIR)/tests/test_editor_notepad $(BUILD_DIR)/tests/test_editor_vim $(BUILD_DIR)/tests/test_editor_notebooks $(BUILD_DIR)/tests/test_editor_modes $(BUILD_DIR)/tests/test_editor $(BUILD_DIR)/tests/test_editor_emacs $(BUILD_DIR)/tests/test_editor_org $(BUILD_DIR)/tests/test_editor_tab_menu \
+	$(BUILD_DIR)/tests/test_local_machine \
+	$(BUILD_DIR)/tests/test_machine_wsl \
+	$(BUILD_DIR)/tests/test_machine_containers \
+	$(BUILD_DIR)/tests/test_machine_disks \
+	$(BUILD_DIR)/tests/test_remote_session \
+	$(BUILD_DIR)/tests/test_file_list \
+	$(BUILD_DIR)/tests/test_bookmarks \
+	$(BUILD_DIR)/tests/test_remote \
+	$(BUILD_DIR)/tests/test_files_menu \
+	$(BUILD_DIR)/tests/test_explorer_keys \
+	$(BUILD_DIR)/tests/test_ipynb_bar $(BUILD_DIR)/tests/test_ipynb_menu $(BUILD_DIR)/tests/test_ipynb_tagbar \
+	$(BUILD_DIR)/tests/test_ipynb_output $(BUILD_DIR)/tests/test_ipynb_save $(BUILD_DIR)/tests/test_ipynb_select \
+	$(BUILD_DIR)/tests/test_ipynb_fold $(BUILD_DIR)/tests/test_ipynb_complete $(BUILD_DIR)/tests/test_ipynb_run \
+	$(BUILD_DIR)/tests/test_ipynb_tab \
+	$(BUILD_DIR)/tests/test_clock_pill $(BUILD_DIR)/tests/test_sysmon_procs $(BUILD_DIR)/tests/test_sysmon_tab \
+	$(BUILD_DIR)/tests/test_image_utils $(BUILD_DIR)/tests/test_editor_dunnet $(BUILD_DIR)/tests/test_game_tetris \
+	$(BUILD_DIR)/tests/test_game_space $(BUILD_DIR)/tests/test_animation $(BUILD_DIR)/tests/test_game_zork \
+	$(BUILD_DIR)/tests/test_game_pacman $(BUILD_DIR)/tests/test_game_fighter $(BUILD_DIR)/tests/test_disk_usage_charts \
+	$(BUILD_DIR)/tests/test_disk_usage_map $(BUILD_DIR)/tests/test_disk_usage_wheel $(BUILD_DIR)/tests/test_disk_usage_views \
+	$(BUILD_DIR)/tests/test_disk_usage_stats $(BUILD_DIR)/tests/test_disk_usage_list $(BUILD_DIR)/tests/test_deep_search_tab $(BUILD_DIR)/tests/test_deep_search_request \
+	$(BUILD_DIR)/tests/test_deep_search_date $(BUILD_DIR)/tests/test_deep_search_preview $(BUILD_DIR)/tests/test_deep_search_bookmark \
+	$(BUILD_DIR)/tests/test_deep_search_charts $(BUILD_DIR)/tests/test_inline_animation $(BUILD_DIR)/tests/test_track_menu $(BUILD_DIR)/tests/test_image_preview \
+	$(BUILD_DIR)/tests/test_game_chess $(BUILD_DIR)/tests/test_game_cards $(BUILD_DIR)/tests/test_games \
+	$(BUILD_DIR)/tests/test_quick_open $(BUILD_DIR)/tests/test_deep_search_list $(BUILD_DIR)/tests/test_project_search \
+	$(BUILD_DIR)/tests/test_disk_usage_tab $(BUILD_DIR)/tests/test_task_picker $(BUILD_DIR)/tests/test_task_page \
+	$(BUILD_DIR)/tests/test_task_run $(BUILD_DIR)/tests/test_debug_config_view $(BUILD_DIR)/tests/test_debug_tab \
+	$(BUILD_DIR)/tests/test_debug_session $(BUILD_DIR)/tests/test_notes \
+	$(BUILD_DIR)/tests/test_markdown_link $(BUILD_DIR)/tests/test_html_tags $(BUILD_DIR)/tests/test_markdown_table \
+	$(BUILD_DIR)/tests/test_math_paintable $(BUILD_DIR)/tests/test_md_show $(BUILD_DIR)/tests/test_markdown \
+	$(BUILD_DIR)/tests/test_html $(BUILD_DIR)/tests/test_orgmode $(BUILD_DIR)/tests/test_git_graph_cell \
+	$(BUILD_DIR)/tests/test_git_diff_text $(BUILD_DIR)/tests/test_git_stats_charts $(BUILD_DIR)/tests/test_git_commit_box \
+	$(BUILD_DIR)/tests/test_git_code_view $(BUILD_DIR)/tests/test_git_stats_view $(BUILD_DIR)/tests/test_git_repo_view \
+	$(BUILD_DIR)/tests/test_git_stash_view $(BUILD_DIR)/tests/test_git_history $(BUILD_DIR)/tests/test_git_changes \
+	$(BUILD_DIR)/tests/test_git_tab $(BUILD_DIR)/tests/test_code_kind_drop $(BUILD_DIR)/tests/test_code_symbols \
+	$(BUILD_DIR)/tests/test_code_workspace_symbols $(BUILD_DIR)/tests/test_code_outline $(BUILD_DIR)/tests/test_code_goto \
+	$(BUILD_DIR)/tests/test_code_rename $(BUILD_DIR)/tests/test_code_actions $(BUILD_DIR)/tests/test_code_edits \
+	$(BUILD_DIR)/tests/test_code_highlight $(BUILD_DIR)/tests/test_code_complete $(BUILD_DIR)/tests/test_code_help \
+	$(BUILD_DIR)/tests/test_code_diag $(BUILD_DIR)/tests/test_code_problems $(BUILD_DIR)/tests/test_code_refs \
+	$(BUILD_DIR)/tests/test_code_nav $(BUILD_DIR)/tests/test_code_intel
 
 test: $(TEST_BINS)
-	@for t in $(TEST_BINS); do echo "== $$t"; $$t || exit 1; done
+	@for t in $(TEST_BINS); do echo "== $$t"; run=; \
+	  case " $(DISPLAY_TESTS) " in *" $$t "*) \
+	    [ -z "$$DISPLAY$$WAYLAND_DISPLAY" ] && command -v xvfb-run >/dev/null && run="xvfb-run -a";; esac; \
+	  $$run $$t || exit 1; done
+	@echo "== Rust unit tests (rust/lookin)"
+	+@LOOKIN_HAVE="$(LOOKIN_HAVE)" LOOKIN_LOCALEDIR="$(LOCALEDIR)" LOOKIN_MODULEDIR="$(MODULEDIR)" LOOKIN_VERSION="$(VERSION)" $(CARGO) test $(CARGO_FLAGS) -p lookin -q
 	@echo "All tests passed."
 
 # Full validation for agents: zero-warning build, unit tests, module layering
@@ -616,6 +809,8 @@ check:
 	rm -f $(BUILD_DIR).log
 	@$(MAKE) --no-print-directory test
 	@sh tools/check_layers.sh
+	@sh tools/check_rust_wraps.sh
+	@sh tools/check_rust_diff_wraps.sh
 
 # Fast headless UI smoke test (about a second; needs Xvfb, xdotool)
 ui-test: $(TARGET)
@@ -656,10 +851,22 @@ install: $(TARGET) $(WEBKIT_MODULE) translations
 	install -Dm644 data/icons/hicolor/scalable/apps/$(APP_ID).svg $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/$(APP_ID).svg
 	install -Dm644 data/icons/hicolor/256x256/apps/$(APP_ID).png $(DESTDIR)$(DATADIR)/icons/hicolor/256x256/apps/$(APP_ID).png
 
-# Source archive of the last commit (uncommitted changes are left out)
+# Source archive of the last commit (uncommitted changes are left out), with
+# the crates of rust/Cargo.lock in rust/vendor and a .cargo/config.toml taking
+# them from there: the packages build it with no network (cargo downloads
+# the crates here, once)
 DIST = $(TARGET)-$(VERSION)
+DIST_TREE = $(abspath $(BUILD_DIR))/dist/$(DIST)
 dist:
-	git archive --format=tar.gz --prefix=$(DIST)/ -o $(DIST).tar.gz HEAD
+	rm -rf $(abspath $(BUILD_DIR))/dist && mkdir -p $(abspath $(BUILD_DIR))/dist
+	git archive --format=tar --prefix=$(DIST)/ HEAD | tar -x -C $(abspath $(BUILD_DIR))/dist
+	+$(CARGO) vendor --locked --versioned-dirs --manifest-path $(DIST_TREE)/rust/Cargo.toml $(DIST_TREE)/rust/vendor > /dev/null
+	mkdir -p $(DIST_TREE)/.cargo
+	printf '%s\n' '# The crates of rust/ come from rust/vendor (make dist): no network needed' \
+	  '[source.crates-io]' 'replace-with = "vendored-sources"' '' \
+	  '[source.vendored-sources]' 'directory = "rust/vendor"' > $(DIST_TREE)/.cargo/config.toml
+	tar -czf $(DIST).tar.gz -C $(abspath $(BUILD_DIR))/dist $(DIST)
+	rm -rf $(abspath $(BUILD_DIR))/dist
 	@echo "Created $(DIST).tar.gz"
 
 # Package shortcuts (packaging/): builds a .deb or AppImage in build/

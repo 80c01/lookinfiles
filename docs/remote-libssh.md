@@ -19,11 +19,11 @@ the loopback relay over the link (terminals with the `-mconsole`
 | `core/ssh_trace`      | debug log to the file named by `LOOKINFILES_SSH_LOG`              |
 | `core/ssh_link_exec`  | `ssh_link_exec()`: a command's stdout, stderr, status             |
 | `core/ssh_process`    | `SshProcess`: a streamed command, `GSubprocess` or channel        |
-| `core/ssh_relay`      | loopback TCP relay server + single-use ticket registry            |
+| `core/ssh_relay`      | loopback TCP relay server + single-use ticket registry (Rust)     |
 | `core/ssh_relay_helper` | `--ssh-channel` helper process (stdio <-> framed relay socket)  |
 | `core/ssh_relay_main` | `-mconsole` entry point for Windows `lookinfiles-relay.exe`       |
 | `core/ssh_session`    | dispatch: link or `ssh` program (`ssh_exec_*`, `ssh_spawn`, argv) |
-| `core/sftp_client`    | `sftp_client_spawn()`: an `sftp` subsystem channel on the link    |
+| `core/sftp_client`    | `sftp_client_spawn()`: an `sftp` subsystem channel on the link (Rust) |
 | `explorer/remote_session` | opens / closes the link, its prompts (`on_link_ask()`)        |
 
 - **Switch**: `ssh_link_enabled()`: on by default on Windows, off on Linux;
@@ -32,12 +32,17 @@ the loopback relay over the link (terminals with the `-mconsole`
   Linux, run with `LOOKINFILES_SSH_LIBSSH=1`.
 - **No link, no login**: when libssh is in use and the machine has no open
   link, the commands fail at once with `G_IO_ERROR_NOT_CONNECTED` and the
-  application is told (`report_missing()` in `ssh_session.c`); they never
-  start an `ssh` program that would log in by itself.
-- **Size**: `ssh_link.c` (≈1 190 lines) and `ssh_channel.c` (≈1 160) are at
-  the 1 200-line limit of `AGENTS.md`. Put new code in new modules
-  (`ssh_relay`...); if a change to them is needed, split them first, in a
-  commit of its own that changes no behaviour.
+  application is told (`report_missing()` in `ssh_session`, in Rust:
+  `rust/lookin/src/core/ssh_session.rs`); they never start an `ssh`
+  program that would log in by itself.
+- **Size**: the link and the channel are in Rust, each near the 1 200-line
+  limit of `AGENTS.md` per file: `rust/lookin/src/core/ssh_link.rs` (with
+  `ssh_link_auth.rs`, connecting and authenticating, and
+  `ssh_link_open.rs`, opening channels) and `ssh_channel.rs` (with
+  `ssh_channel_types.rs`, its GObject types, glib-rs subclasses); built with
+  the `have_libssh` cfg. Put new code in new modules (`ssh_relay`...); if a
+  change to them is needed, split them first, in a commit of its own that
+  changes no behaviour.
 
 ### Lessons from the Windows tests (keep them)
 
@@ -70,7 +75,7 @@ the loopback relay over the link (terminals with the `-mconsole`
 ## The problem
 
 On Linux every remote command goes through one OpenSSH master connection
-per machine (`ControlMaster`, `core/ssh_session.c`): the password is asked
+per machine (`ControlMaster`, `core/ssh_session`): the password is asked
 once. The Windows OpenSSH client (`ssh.exe`) has no multiplexing, so every
 SFTP session and every remote command is a connection of its own, and each
 one may ask for the password again:
@@ -192,7 +197,7 @@ The link must never repeat this: one channel's full buffer stops reading
      `lookinfiles-relay.exe` when `tty` is true and keeps `lookinfiles.exe`
      for non-tty relays (so kernels and language servers never flash a
      console window).
-   - *Console settings in tty mode* (`ssh_relay_helper.c`): stdin, stdout
+   - *Console settings in tty mode* (`ssh_relay_helper_windows.rs`): stdin, stdout
      and stderr are switched to `_O_BINARY`; in tty mode input sets
      `ENABLE_VIRTUAL_TERMINAL_INPUT` (clearing line input, echo and
      processed input), output sets `ENABLE_PROCESSED_OUTPUT |
@@ -279,8 +284,8 @@ Settled here so that every step is written the same way.
   `ssh_send_keepalive()`; a missing reply counts as a miss, 3 misses = lost
   (libssh has no keep-alive of its own).
 - **Build.** The Makefile detects `pkg-config --exists libssh` like
-  `HAVE_POPPLER` and defines `HAVE_LIBSSH`. Without it `ssh_link.c` and
-  `ssh_channel.c` are not built, the dispatch code is under `#ifdef`, and
+  `HAVE_POPPLER` and defines `HAVE_LIBSSH`. Without it the link and
+  the channel (`have_libssh` in the Rust) are not built, the dispatch code is under `#ifdef`, and
   `test_ssh_link` / `test_ssh_channel` are not in `TESTS` (the test server
   needs `libssh/server.h`, part of `libssh-dev` and the MSYS2 package).
 
@@ -288,11 +293,13 @@ Settled here so that every step is written the same way.
 
 - **Module.** `core/ssh_relay` + `core/ssh_relay_helper` (layer 1, sharing
   `core/ssh_relay.h` to stay under the 1 200-line limit): the server in the
-  instance and the helper. Rules:
+  instance, in Rust (`rust/lookin/src/core/ssh_relay.rs`: tickets, command
+  lines, the relay thread; `ssh_relay_conn.rs`: one connection), and the
+  helper, in C. Rules:
   `ssh_relay:ssh_target,ssh_link,ssh_channel,ssh_trace,app_paths,i18n`,
   `ssh_relay_helper:ssh_relay,app_paths`;
   `ssh_session` includes `ssh_relay` (for the argv), never the opposite.
-  `main.c` checks `ssh_relay_is_helper(argc, argv)` before any GTK call and
+  `lookin_main()` (`app/main_app.rs`) checks `ssh_relay_is_helper(argc, argv)` before any GTK call and
   returns `ssh_relay_helper_main(argc, argv)`, as it does for askpass. The
   program path is the one given to `ssh_askpass_serve()`.
 - **Ticket in a private file, never on the command line.** Language
@@ -332,7 +339,7 @@ Settled here so that every step is written the same way.
 - **Server.** `ssh_relay_serve()` listens on `127.0.0.1`, port 0 (chosen
   by the system), started with the first link, stopped with the last. It
   runs on a thread of its own with its own `GMainContext` (as `vfs`), not
-  in `ssh_link.c`: the channels' async calls complete in that context.
+  in the link's: the channels' async calls complete in that context.
   Accepting, reading and writing are async, and no write ever blocks.
 - **Handshake.** The relay connects and sends four text lines:
   `LOOKIN-RELAY 1`, the ticket, `<rows> <cols>` (the size of its

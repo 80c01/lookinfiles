@@ -1,0 +1,19 @@
+[package]
+name = "lookin"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+# staticlib: linked into the C unit tests and tools; rlib: into the program
+[lib]
+crate-type = ["staticlib", "rlib"]
+path = "src/lib.rs"
+
+
+# Pinned by rust/Cargo.lock (docs/rust.md, Crates)
+[dependencies]
+glib = "0.21"
+gtk4 = { version = "0.10", features = ["v4_12"] }
+gio = "0.21"
+libc = "0.2"

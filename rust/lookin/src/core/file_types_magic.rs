@@ -1,0 +1,398 @@
+//! file_kind_detect(): the kind of a file from its name and its first bytes
+//! (see src/core/file_types.h)
+
+use super::*;
+
+/// Magic numbers that cannot be mistaken for text
+fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: c_int) -> c_int {
+    let h = |off: usize, lit: &[u8]| has(head, off, lit);
+    let len = head.len();
+    let ci = |needle: &[u8]| find_ci(head, needle).is_some();
+    let name_media_av = by_name == AUDIO || by_name == VIDEO;
+
+    if h(0, b"\x89PNG\r\n\x1a\n")
+        || h(0, b"\xFF\xD8\xFF")
+        || h(0, b"GIF87a")
+        || h(0, b"GIF89a")
+        || (h(0, b"RIFF") && h(8, b"WEBP"))
+        || h(0, b"II*\0")
+        || h(0, b"MM\0*")
+        || ((h(0, b"\0\0\x01\0") || h(0, b"\0\0\x02\0")) && len >= 6 && (head[4] | head[5]) != 0) // ICO, CUR
+        || h(0, b"icns")
+        || (h(0, b"\x1F\x8B") && by_name == IMAGE) // svgz
+        || (h(4, b"ftyp") && (h(8, b"avif") || h(8, b"avis") || h(8, b"heic") || h(8, b"mif1")))
+        || h(0, b"\xFF\x0A")
+        || h(0, b"\0\0\0\x0CJXL ")
+    {
+        return IMAGE;
+    }
+    if h(0, b"FUJIFILMCCD-RAW") || h(0, b"IIRO") || (h(0, b"IIU\0") && by_name == IMAGE) {
+        return IMAGE; // camera RAW photos
+    }
+    if h(0, b"\x7FELF") {
+        return EXECUTABLE;
+    }
+    if h(0, b"%PDF-") || head_is_ps(head) || head_is_dvi_of(name, head) {
+        return PDF; // PostScript and DVI are converted to PDF
+    }
+    // ZIP: an office document or e-book if the name says so, or if its
+    // first entries (local file names are not compressed) show the parts
+    if h(0, b"PK\x03\x04") || h(0, b"PK\x05\x06") {
+        if matches!(by_name, DOCUMENT | SPREADSHEET | PRESENTATION | EBOOK) {
+            return by_name;
+        }
+        if ci(b"application/epub+zip") {
+            return EBOOK;
+        }
+        if ci(b"application/vnd.oasis.opendocument.text") {
+            return DOCUMENT;
+        }
+        if ci(b"application/vnd.oasis.opendocument.spreadsheet") {
+            return SPREADSHEET;
+        }
+        if ci(b"application/vnd.oasis.opendocument.presentation") {
+            return PRESENTATION;
+        }
+        let ooxml = ci(b"[Content_Types].xml");
+        if ci(b"word/document.xml") || (ooxml && ci(b"word/")) {
+            return DOCUMENT;
+        }
+        if ci(b"xl/workbook.xml") || (ooxml && ci(b"xl/")) {
+            return SPREADSHEET;
+        }
+        if ci(b"ppt/presentation.xml") || (ooxml && ci(b"ppt/")) {
+            return PRESENTATION;
+        }
+        return ARCHIVE;
+    }
+    if h(0, b"SQLite format 3") {
+        return DATABASE;
+    }
+    if h(0, b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1") {
+        return OLE; // compound file: the preview reads its streams
+    }
+    if h(0, b"\x78\x9F\x3E\x22") {
+        return MAIL; // TNEF winmail.dat
+    }
+    if h(0, b"!BDN") || h(0, b"\xCF\xAD\x12\xFE") {
+        return MAIL; // Outlook PST / OST, Outlook Express DBX
+    }
+    if h(0, b"\xDE\x12\x04\x95") || h(0, b"\x95\x04\x12\xDE") {
+        return TRANSLATION; // gettext .mo
+    }
+    if h(0, b"\xCA\xFE\xBA\xBE") && (by_name == CLASS || (len >= 8 && head[4] == 0 && head[6] == 0 && head[7] >= 45)) {
+        return CLASS; // Java bytecode
+    }
+    if h(0, b"\0asm") && (by_name == WASM || len >= 8) {
+        return WASM; // WebAssembly binary
+    }
+    if h(0, b"d") && (by_name == TORRENT || ci(b"8:announce") || ci(b"4:info")) {
+        return TORRENT; // BitTorrent metainfo
+    }
+    if h(0, b"\xA1\xB2\xC3\xD4") || h(0, b"\xD4\xC3\xB2\xA1") || h(0, b"\xA1\xB2\x3C\x4D") || h(0, b"\x4D\x3C\xB2\xA1") {
+        return PCAP; // libpcap capture
+    }
+    if h(0, b"\x0A\x0D\x0D\x0A") && (by_name == PCAP || len >= 12) {
+        return PCAP; // pcapng capture
+    }
+    if h(0, b"PAR1") || (h(0, b"PARE") && by_name == PARQUET) {
+        return PARQUET; // Apache Parquet (the footer is encrypted with PARE)
+    }
+    if len >= 4 && head[2] == b'\r' && head[3] == b'\n' {
+        let pym = u16::from(head[0]) | (u16::from(head[1]) << 8);
+        if by_name == PYC || (3000..=4000).contains(&pym) || pym == 62211 {
+            return PYC; // Python bytecode
+        }
+    }
+    if h(0, b"\x80\x01") && (by_name == TFM || len >= 6) {
+        return TFM; // PostScript Type 1 binary font (.pfb)
+    }
+    if h(0, b"\xF7\xCA") && (by_name == TFM || len >= 11) {
+        return TFM; // TeX virtual font (.vf)
+    }
+    if by_name == TFM && len >= 24 {
+        let word = |i: usize| (i32::from(head[i]) << 8) | i32::from(head[i + 1]);
+        let (lf, lh, bc, ec) = (word(0), word(2), word(4), word(6));
+        if lf >= 6 + lh && ec + 1 >= bc {
+            return TFM; // TeX font metric (.tfm)
+        }
+    }
+    if h(0, b"OTTO") || h(0, b"ttcf") || h(0, b"wOFF") || h(0, b"wOF2") || ((h(0, b"\0\x01\0\0") || h(0, b"true")) && by_name == FONT) {
+        return FONT;
+    }
+    if h(0, b"\x1F\x8B") {
+        // gzip: a compressed manual page, image (svgz, above) or anything else
+        return if by_name == MANPAGE { MANPAGE } else { ARCHIVE };
+    }
+    if h(257, b"ustar")
+        || h(0, b"\xFD7zXZ")
+        || h(0, b"\x28\xB5\x2F\xFD")
+        || h(0, b"7z\xBC\xAF\x27\x1C")
+        || h(0, b"Rar!\x1A\x07")
+        || h(0, b"LZIP")
+        || h(0, b"!<arch>\n")
+        || h(0, b"\xED\xAB\xEE\xDB")
+        || h(0, b"MSCF\0\0\0\0")
+        || h(0, b"\x04\x22\x4D\x18")
+        || (h(0, b"BZh") && len > 3 && (b'1'..=b'9').contains(&head[3]))
+    {
+        return ARCHIVE;
+    }
+    if h(0, b"fLaC")
+        || h(0, b"ID3")
+        || h(0, b"MThd")
+        || (h(0, b"RIFF") && h(8, b"WAVE"))
+        || (h(0, b"FORM") && (h(8, b"AIFF") || h(8, b"AIFC")))
+        || (h(4, b"ftyp") && (h(8, b"M4A ") || h(8, b"M4B ") || h(8, b"M4P ") || h(8, b"F4A ")))
+    {
+        return AUDIO;
+    }
+    if (h(0, b"RIFF") && h(8, b"AVI ")) || h(0, b"FLV\x01") || h(0, b"\0\0\x01\xBA") || h(0, b"\0\0\x01\xB3") {
+        return VIDEO;
+    }
+    // Containers that hold audio or video: trust the name if it says which
+    let ogg = h(0, b"OggS");
+    if ogg || h(0, b"\x1A\x45\xDF\xA3") || h(4, b"ftyp") || h(0, b"\x30\x26\xB2\x75\x8E\x66\xCF\x11") {
+        if name_media_av {
+            return by_name;
+        }
+        if ogg {
+            return if ci(b"theora") || ci(b"\x01video") { VIDEO } else { AUDIO };
+        }
+        return VIDEO;
+    }
+    TEXT // no match
+}
+
+/// Weak signatures, only checked on content that is not text
+fn detect_weak_magic(head: &[u8], by_name: c_int) -> c_int {
+    let len = head.len();
+    // DER certificate: an ASN.1 SEQUENCE, known by its name
+    if by_name == CERTIFICATE && head[0] == 0x30 {
+        return CERTIFICATE;
+    }
+    // MPEG transport stream: a sync byte every 188 bytes
+    if len > 376 && head[0] == 0x47 && head[188] == 0x47 && head[376] == 0x47 {
+        return VIDEO;
+    }
+    // MPEG audio frame or AAC ADTS header
+    if len >= 2 && head[0] == 0xFF && (head[1] & 0xE0) == 0xE0 {
+        return AUDIO;
+    }
+    if has(head, 0, b"BM") && len >= 14 {
+        return IMAGE;
+    }
+    BINARY
+}
+
+/// g_strstr_len(head + i, len - i, needle): the first match, a NUL ends
+/// the search
+fn strstr_len(head: &[u8], i: usize, needle: &[u8]) -> Option<usize> {
+    let hay = &head[i..];
+    if hay.len() < needle.len() {
+        return None;
+    }
+    let mut p = 0;
+    while p + needle.len() <= hay.len() && hay[p] != 0 {
+        if hay[p..].starts_with(needle) {
+            return Some(i + p);
+        }
+        p += 1;
+    }
+    None
+}
+
+/// The root element of an XML document is <svg>: skips the XML
+/// declaration, comments and the doctype before the first element
+fn is_svg_document(head: &[u8], mut i: usize) -> bool {
+    let len = head.len();
+    while i < len && head[i] == b'<' {
+        let close: &[u8] = if has(head, i, b"<?") {
+            b"?>"
+        } else if has(head, i, b"<!--") {
+            b"-->"
+        } else if has(head, i, b"<!") {
+            b">"
+        } else {
+            return has(head, i, b"<svg") && i + 4 < len && (is_space(head[i + 4]) || head[i + 4] == b'>');
+        };
+        let Some(end) = strstr_len(head, i, close) else { return false };
+        i = end + close.len();
+        while i < len && is_space(head[i]) {
+            i += 1;
+        }
+    }
+    false
+}
+
+/// Text images: SVG (any name), XPM / XBM / ASCII PNM (when the name says image)
+fn is_text_image(head: &[u8], start: usize, by_name: c_int) -> bool {
+    if is_svg_document(head, start) {
+        return true;
+    }
+    if by_name != IMAGE {
+        return false;
+    }
+    has(head, start, b"/* XPM */")
+        || has(head, start, b"#define")
+        || (head.len() >= start + 3 && head[start] == b'P' && (b'1'..=b'3').contains(&head[start + 1]) && is_space(head[start + 2]))
+}
+
+/// A line of head starts with prefix
+fn has_line_prefix(head: &[u8], prefix: &[u8]) -> bool {
+    (0..head.len()).any(|i| (i == 0 || head[i - 1] == b'\n') && head[i..].starts_with(prefix))
+}
+
+/// First non-blank byte from offset i, or 0
+fn next_non_blank(head: &[u8], mut i: usize) -> u8 {
+    while i < head.len() && is_space(head[i]) {
+        i += 1;
+    }
+    head.get(i).copied().unwrap_or(0)
+}
+
+/// A mail message: header lines up to a blank line, with at least two
+/// headers mail clients write (an emlx file starts with a byte count line)
+fn looks_like_message(head: &[u8], start: usize) -> bool {
+    const KNOWN: &[&[u8]] =
+        &[b"from:", b"to:", b"subject:", b"date:", b"received:", b"return-path:", b"mime-version:", b"message-id:", b"delivered-to:", b"x-mailer:", b"reply-to:"];
+    let len = head.len();
+    let mut p = start;
+    let digits = head[p..].iter().take_while(|c| c.is_ascii_digit()).count();
+    if digits > 0 && p + digits < len && head[p + digits] == b'\n' {
+        p += digits + 1;
+    }
+    // mbox: a "From " separator line first
+    if len - p > 5 && head[p..].starts_with(b"From ") {
+        let Some(nl) = head[p..].iter().position(|&c| c == b'\n') else { return false };
+        p += nl + 1;
+    }
+    let (mut known, mut lines) = (0, 0);
+    while p < len {
+        let nl = head[p..].iter().position(|&c| c == b'\n');
+        let mut ll = nl.unwrap_or(len - p);
+        if ll > 0 && head[p + ll - 1] == b'\r' {
+            ll -= 1;
+        }
+        if ll == 0 {
+            break; // end of the headers
+        }
+        if head[p] != b' ' && head[p] != b'\t' {
+            let line = &head[p..p + ll];
+            let colon = match line.iter().position(|&c| c == b':') {
+                Some(c) if c > 0 => c,
+                _ => return false,
+            };
+            if line[..colon].iter().any(|&c| c <= b' ' || c > b'~') {
+                return false;
+            }
+            let field = &line[..=colon];
+            known += KNOWN.iter().filter(|k| field.eq_ignore_ascii_case(k)).count();
+            lines += 1;
+        }
+        let Some(nl) = nl else { break };
+        p += nl + 1;
+    }
+    known >= 2 && lines >= 2
+}
+
+/// Text formats recognized by their content (start: the first non-blank byte)
+fn detect_text_format(name: Option<&[u8]>, head: &[u8], start: usize, by_name: c_int) -> c_int {
+    let h = |off: usize, lit: &[u8]| has(head, off, lit);
+    let len = head.len();
+    // A name that already says which text format wins over content guesses
+    if matches!(by_name, MARKDOWN | ORG | HTML | CSV | JSON | LOG | XML | TOML | YAML) {
+        return by_name;
+    }
+    // An XML declaration: any name (HTML and SVG are recognised before)
+    if h(start, b"<?xml") && start + 5 < len && is_space(head[start + 5]) {
+        return XML;
+    }
+    // A YAML directive: any name
+    if h(start, b"%YAML ") {
+        return YAML;
+    }
+    if h(start, b"-----BEGIN ") {
+        return CERTIFICATE;
+    }
+    if h(start, b"{\\rtf") {
+        return RTF;
+    }
+    let rest = &head[start..];
+    if rest.len() >= 15 && rest[..15].eq_ignore_ascii_case(b"BEGIN:VCALENDAR") {
+        return CALENDAR;
+    }
+    if rest.len() >= 11 && rest[..11].eq_ignore_ascii_case(b"BEGIN:VCARD") {
+        return CONTACT;
+    }
+    if by_name == DESKTOP || h(start, b"[Desktop Entry]") {
+        return if h(start, b"[") || h(start, b"#") { DESKTOP } else { TEXT };
+    }
+    if by_name == NOTEBOOK && h(start, b"{") {
+        return NOTEBOOK;
+    }
+    // Manual page: roff requests (a manN name, or a .TH title line)
+    if (by_name == MANPAGE && (h(start, b".") || h(start, b"'\\\""))) || has_line_prefix(head, b".TH ") {
+        return MANPAGE;
+    }
+    // Unified diff, git diff / format-patch, svn diff
+    if h(start, b"diff --git ")
+        || h(start, b"diff -")
+        || (h(start, b"From ") && find_ci(&head[..len.min(80)], b" Mon Sep 17 00:00:00 2001").is_some())
+        || (h(start, b"--- ") && has_line_prefix(head, b"+++ "))
+        || (h(start, b"Index: ") && has_line_prefix(head, b"===="))
+    {
+        return DIFF;
+    }
+    if by_name == MAIL || looks_like_message(head, start) {
+        return MAIL;
+    }
+    // JSON without a JSON name: only for names without an extension
+    if by_name == TEXT && ext_of(name.unwrap_or_default()).is_empty() {
+        let next = next_non_blank(head, start + 1);
+        if (h(start, b"{") && (next == b'"' || next == b'}')) || (h(start, b"[") && matches!(next, b'{' | b'[' | b'"' | b']')) {
+            return JSON;
+        }
+    }
+    TEXT
+}
+
+pub(super) fn detect(name: Option<&[u8]>, head: Option<&[u8]>) -> c_int {
+    let by_name = kind_from_name(name);
+    let head = match head {
+        Some(h) if !h.is_empty() => h,
+        // Empty file: nothing to show but text
+        _ => return if is_text_kind(by_name) { by_name } else { TEXT },
+    };
+    let magic = detect_binary_magic(name, head, by_name);
+    if magic != TEXT {
+        return magic;
+    }
+    if !looks_like_text(head) {
+        let weak = detect_weak_magic(head, by_name);
+        if weak == BINARY && (is_media(by_name) || by_name == ARCHIVE) {
+            return by_name; // a format without a signature at its start (TGA, WMA, ISO...)
+        }
+        return weak;
+    }
+
+    let start = skip_blank(head);
+    if is_text_image(head, start, by_name) {
+        return IMAGE;
+    }
+    let rest = &head[start..];
+    let ci_prefix = |needle: &[u8]| rest.len() >= needle.len() && rest[..needle.len()].eq_ignore_ascii_case(needle);
+    if has(head, start, b"<") && (ci_prefix(b"<!doctype html") || ci_prefix(b"<html") || (has(head, start, b"<?xml") && find_ci(head, b"<html").is_some())) {
+        return HTML;
+    }
+    let text_kind = detect_text_format(name, head, start, by_name);
+    if text_kind != TEXT {
+        return text_kind;
+    }
+    // Markdown, Org, HTML fragments and the other text formats below are
+    // only known by their name
+    match by_name {
+        MARKDOWN | ORG | HTML | CSV | JSON | XML | TOML | YAML | DIFF | LOG | TRANSLATION => by_name,
+        _ => TEXT,
+    }
+}

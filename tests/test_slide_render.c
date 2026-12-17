@@ -1,4 +1,5 @@
-/* Unit tests for src/office/slide_render.c: slides drawn as pictures, deck previews. */
+/* Unit tests for slide_render (rust/lookin/src/office/slide_render.rs): the
+ * model, slides drawn as pictures, deck previews. */
 #include "office/slide_render.h"
 
 #include <gdk-pixbuf/gdk-pixbuf.h>
@@ -207,8 +208,96 @@ static void test_preview_zoom(void) {
     g_assert_cmpstr(zoomed->text->str, ==, fitted->text->str);
 }
 
+/* The fields the constructors set, runs made valid, cells in range, text */
+static void test_model(void) {
+    g_autoptr(SlideDeck) deck = slide_deck_new(-1, 300);
+    g_assert_cmpfloat(deck->width, ==, 720);
+    g_assert_cmpfloat(deck->height, ==, 300);
+    Slide* slide = slide_new();
+    g_assert_cmphex(slide->background, ==, 0xFFFFFF);
+    g_assert_cmphex(slide->background_end, ==, SLIDE_NO_COLOR);
+    slide_free(slide);
+    SlideShape* s = slide_shape_new();
+    g_assert_cmphex(s->fill, ==, SLIDE_NO_COLOR);
+    g_assert_cmphex(s->line, ==, SLIDE_NO_COLOR);
+    g_assert_cmphex(s->shadow, ==, SLIDE_NO_COLOR);
+    g_assert_cmpfloat(s->line_width, ==, 0.75);
+    g_assert_cmpfloat(s->fill_opacity, ==, 1);
+    g_assert_cmpfloat(s->inset_left, ==, 7.2);
+    g_assert_cmpfloat(s->inset_top, ==, 3.6);
+    g_assert_cmpfloat(s->font_scale, ==, 1);
+    SlideParagraph* p = slide_paragraph_new();
+    g_assert_cmpfloat(p->size, ==, 18);
+    p->size = 24;
+    SlideRun* r = slide_paragraph_add_run(p, "  ab\xff" "cd", 6);
+    g_assert_cmpstr(r->text, ==, "  ab\xef\xbf\xbd" "c");
+    g_assert_cmpfloat(r->size, ==, 24);
+    g_assert_cmpstr(slide_paragraph_add_run(p, NULL, -1)->text, ==, "");
+    slide_paragraph_add_run(p, " \t", -1);
+    g_ptr_array_add(s->paragraphs, p);
+    g_ptr_array_add(s->paragraphs, slide_paragraph_new()); /* empty: no line */
+    s->table = slide_table_new(2, 3);
+    g_assert_cmphex(s->table->border, ==, 0);
+    g_assert_null(slide_table_cell(s->table, 2, 0));
+    g_assert_null(slide_table_cell(s->table, 0, 3));
+    SlideCell* last = slide_table_cell(s->table, 1, 2);
+    g_assert_true(last == &s->table->cells[5]);
+    g_assert_cmpuint(last->col_span, ==, 1);
+    g_assert_cmphex(last->fill, ==, SLIDE_NO_COLOR);
+    SlideParagraph* q = slide_paragraph_new();
+    slide_paragraph_add_run(q, "\nlast cell ", -1);
+    g_ptr_array_add(last->paragraphs, q);
+    gchar* text = slide_shape_text(s);
+    g_assert_cmpstr(text, ==, "ab\xef\xbf\xbd" "c\nlast cell");
+    g_free(text);
+    slide_shape_free(s);
+}
+
+/* Width from 16 to 4096 pixels, height in proportion, text anchored */
+static void test_pixels(void) {
+    g_autoptr(SlideDeck) deck = slide_deck_new(100, 50);
+    Slide* slide = slide_new();
+    SlideShape* text = box(0, 0, 100, 50, SLIDE_NO_COLOR);
+    text->anchor = SLIDE_ANCHOR_BOTTOM;
+    SlideParagraph* p = slide_paragraph_new();
+    SlideRun* r = slide_paragraph_add_run(p, "Low", -1);
+    r->size = 10;
+    g_ptr_array_add(text->paragraphs, p);
+    g_ptr_array_add(slide->shapes, text);
+    g_ptr_array_add(deck->slides, slide);
+    gint w = 0, h = 0, stride = 0;
+    GBytes* px = slide_render_pixels(deck, slide, 5, &w, &h, &stride);
+    g_assert_cmpint(w, ==, 16);
+    g_assert_cmpint(h, ==, 8);
+    g_bytes_unref(px);
+    px = slide_render_pixels(deck, slide, 9000, &w, &h, &stride);
+    g_assert_cmpint(w, ==, 4096);
+    g_assert_cmpint(h, ==, 2048);
+    g_bytes_unref(px);
+    px = slide_render_pixels(deck, slide, 200, &w, &h, &stride);
+    g_assert_cmpint(h, ==, 100);
+    g_assert_cmpint(stride, >=, 4 * w);
+    /* Ink only in the lower half */
+    const guint8* data = g_bytes_get_data(px, NULL);
+    guint upper = 0, lower = 0;
+    for (gint y = 0; y < h; y++) {
+        const guint32* row = (const guint32*)(data + (gsize)y * stride);
+        for (gint x = 0; x < w; x++) {
+            if ((row[x] & 0xFFFFFF) != 0xFFFFFF) {
+                if (y < h / 2) upper++;
+                else lower++;
+            }
+        }
+    }
+    g_assert_cmpuint(upper, ==, 0);
+    g_assert_cmpuint(lower, >, 20);
+    g_bytes_unref(px);
+}
+
 int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
+    g_test_add_func("/slide_render/model", test_model);
+    g_test_add_func("/slide_render/pixels", test_pixels);
     g_test_add_func("/slide_render/draw", test_draw);
     g_test_add_func("/slide_render/effects", test_effects);
     g_test_add_func("/slide_render/table", test_table);

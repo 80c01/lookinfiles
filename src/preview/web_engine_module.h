@@ -3,7 +3,7 @@
 
 /* The WebKit engine as a module (docs/performance.md): web_engine_webkit.c
  * is built as WEB_ENGINE_MODULE_FILE, linked against WebKitGTK; the program
- * is not, and web_engine.c opens the module at the first web view. The
+ * is not, and web_engine.rs opens the module at the first web view. The
  * module exports one table of functions, WEB_ENGINE_MODULE_SYMBOL, the calls
  * of web_engine.h. A module of another version is refused (abi). */
 #include "preview/web_engine.h"

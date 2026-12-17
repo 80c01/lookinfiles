@@ -25,6 +25,7 @@
 #define PROFILE_H
 
 #include <glib.h>
+#include <stdarg.h>
 
 /* Frames longer than this count as slow (one frame at 60 Hz) */
 #define PROFILE_SLOW_FRAME_US 16667
@@ -48,12 +49,38 @@ void profile_startup_done(void);
 /* Seconds between two sample lines */
 #define PROFILE_SAMPLE_SECONDS 60
 
+/* The lines of profile_done() and profile_log() once their text is
+ * formatted (elapsed_us: the time taken, before the formatting). The module
+ * is in Rust, which cannot define C-variadic functions: the two below are
+ * inline and call these. */
+void profile_done_text(gint64 elapsed_us, const gchar* label);
+void profile_log_text(const gchar* text);
+
 /* Time an operation: start = profile_start(); ...; profile_done(start, ...) */
 gint64 profile_start(void);
-void profile_done(gint64 start_us, const gchar* format, ...) G_GNUC_PRINTF(2, 3);
+static inline void profile_done(gint64 start_us, const gchar* format, ...) G_GNUC_PRINTF(2, 3);
+static inline void profile_done(gint64 start_us, const gchar* format, ...) {
+    if (start_us == 0 || !profile_enabled()) return;
+    gint64 elapsed = g_get_monotonic_time() - start_us;
+    va_list args;
+    va_start(args, format);
+    gchar* label = g_strdup_vprintf(format, args);
+    va_end(args);
+    profile_done_text(elapsed, label);
+    g_free(label);
+}
 
 /* A free-form line ("profile: " + text) */
-void profile_log(const gchar* format, ...) G_GNUC_PRINTF(1, 2);
+static inline void profile_log(const gchar* format, ...) G_GNUC_PRINTF(1, 2);
+static inline void profile_log(const gchar* format, ...) {
+    if (!profile_enabled()) return;
+    va_list args;
+    va_start(args, format);
+    gchar* text = g_strdup_vprintf(format, args);
+    va_end(args);
+    profile_log_text(text);
+    g_free(text);
+}
 
 /* Where a frame's time went: animations and tick callbacks, measuring and
  * allocating the widgets, drawing and rendering them (-1: phase not run) */

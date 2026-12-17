@@ -1,0 +1,603 @@
+//! Vim engine: Visual mode selection and its commands (vim_engine_visual.c)
+
+use super::vim_engine::*;
+use super::vim_engine_ex::cmdline_open;
+use super::vim_engine_insert::start_insert;
+use super::vim_engine_motions::{do_motion, move_cursor};
+use super::vim_engine_normal::{increment_at, open_cmdline_for, put_over_selection, scroll_page};
+use super::vim_engine_ops::{apply_operator, join_lines, range_iters};
+use super::vim_keys::{ctrl, KEY_ESC};
+use super::vim_motion::{clamp_normal, line_end, set_vcol, vcol, vcol_end};
+use super::vim_motion_textobj::textobj;
+use super::vim_parse::VimCmd;
+use super::vim_text::{at_mark, end_of, push_char, It};
+use gtk4::ffi as gtk;
+use std::ffi::c_int;
+
+// ---------------------------------------------------------------------------
+// Visual mode
+// ---------------------------------------------------------------------------
+
+/// # Safety (every function)
+/// `e` is a live engine (in Visual mode where an anchor is used).
+unsafe fn visual_anchor(e: E) -> It {
+    at_mark((*e).buf, (*e).vis_anchor)
+}
+
+/// Block columns of the selection, inclusive: (l1, l2, c1, c2)
+unsafe fn block_cols(e: E) -> (c_int, c_int, c_int, c_int) {
+    let a = visual_anchor(e);
+    let c = cursor(e);
+    let ts = (*e).opt.tabstop;
+    let (la, lc) = (a.line(), c.line());
+    let (va, vc) = (vcol(&a, ts), vcol(&c, ts));
+    let (ea, ec) = (vcol_end(&a, ts) - 1, vcol_end(&c, ts) - 1);
+    let c2 = if (*e).vis_eol { VIM_MAXCOL } else { ea.max(ec) };
+    (la.min(lc), la.max(lc), va.min(vc), c2)
+}
+
+/// Characters of line covered by block columns [c1, c2]
+pub unsafe fn block_line_span(e: E, line: c_int, c1: c_int, c2: c_int) -> Option<(It, It)> {
+    let ts = (*e).opt.tabstop;
+    let mut s = iter_line(e, line);
+    set_vcol(&mut s, c1, ts);
+    if vcol(&s, ts) < c1 && s.ends_line() {
+        return None; // line shorter than the block
+    }
+    let mut t = s;
+    if c2 == VIM_MAXCOL {
+        line_end(&mut t);
+    } else {
+        while !t.ends_line() && vcol(&t, ts) <= c2 {
+            t.fwd();
+        }
+    }
+    Some((s, t))
+}
+
+pub unsafe fn visual_bounds(e: E) -> (It, It) {
+    let a = visual_anchor(e);
+    let c = cursor(e);
+    let (mut start, mut end) = if a.cmp(&c) <= 0 { (a, c) } else { (c, a) };
+    if (*e).mode == MODE_VISUAL_LINE || (*e).mode == MODE_VISUAL_BLOCK {
+        start.set_line_off(0);
+        if !end.fwd_line() {
+            end = end_of((*e).buf);
+        }
+    } else if !end.is_end() {
+        end.fwd();
+    }
+    (start, end)
+}
+
+pub unsafe fn update_visual(e: E) {
+    if (*e).updating_visual {
+        return;
+    }
+    (*e).updating_visual = true;
+    remove_tag_everywhere(e, (*e).tag_visual);
+    if is_visual((*e).mode) && !(*e).vis_anchor.is_null() {
+        // Our highlight replaces GTK's selection
+        let cur = cursor(e);
+        let bound = at_mark((*e).buf, gtk::gtk_text_buffer_get_selection_bound((*e).buf));
+        if !cur.same(&bound) {
+            place_cursor(e, &cur);
+        }
+        if (*e).mode == MODE_VISUAL_BLOCK {
+            let (l1, l2, c1, c2) = block_cols(e);
+            for l in l1..=l2 {
+                if let Some((a, b)) = block_line_span(e, l, c1, c2) {
+                    gtk::gtk_text_buffer_apply_tag((*e).buf, (*e).tag_visual, a.p(), b.p());
+                }
+            }
+        } else {
+            let (s, t) = visual_bounds(e);
+            gtk::gtk_text_buffer_apply_tag((*e).buf, (*e).tag_visual, s.p(), t.p());
+        }
+    }
+    (*e).updating_visual = false;
+}
+
+pub unsafe fn enter_visual(e: E, mode: c_int) {
+    let it = cursor(e);
+    if !is_visual((*e).mode) {
+        if (*e).vis_anchor.is_null() {
+            (*e).vis_anchor = create_mark(e, &it);
+        } else {
+            move_mark(e, (*e).vis_anchor, &it);
+        }
+        (*e).vis_eol = false;
+    }
+    set_mode(e, mode);
+    update_visual(e);
+}
+
+/// Leave Visual mode, remembering the selection for gv and '< '>
+pub unsafe fn exit_visual(e: E) {
+    if !is_visual((*e).mode) {
+        return;
+    }
+    let a = visual_anchor(e);
+    let c = cursor(e);
+    let (s, mut t) = visual_bounds(e);
+    if (*e).mode == MODE_VISUAL {
+        if t.cmp(&s) > 0 {
+            t.back();
+        }
+        set_mark(e, b'<' as u32, &s);
+        set_mark(e, b'>' as u32, &t);
+    } else {
+        let (mut first, mut last) = if a.cmp(&c) <= 0 { (a, c) } else { (c, a) };
+        if (*e).mode == MODE_VISUAL_LINE {
+            first.set_line_off(0);
+            line_end(&mut last);
+            clamp_normal(&mut last);
+        }
+        set_mark(e, b'<' as u32, &first);
+        set_mark(e, b'>' as u32, &last);
+    }
+    (*e).last_vis_mode = (*e).mode;
+    (*e).last_vis_eol = (*e).vis_eol;
+    (*e).last_vis_anchor_off = a.off();
+    (*e).last_vis_cursor_off = c.off();
+    set_mode(e, MODE_NORMAL);
+    update_visual(e);
+}
+
+pub unsafe fn reselect_visual(e: E) {
+    if (*e).last_vis_mode == MODE_NORMAL {
+        beep(e);
+        return;
+    }
+    let m = (*e).last_vis_mode;
+    let (a, c) = ((*e).last_vis_anchor_off, (*e).last_vis_cursor_off);
+    let eol = (*e).last_vis_eol;
+    if is_visual((*e).mode) {
+        let ca = visual_anchor(e);
+        let cc = cursor(e);
+        (*e).last_vis_mode = (*e).mode;
+        (*e).last_vis_anchor_off = ca.off();
+        (*e).last_vis_cursor_off = cc.off();
+        (*e).last_vis_eol = (*e).vis_eol;
+    }
+    let it = iter_at(e, a);
+    if (*e).vis_anchor.is_null() {
+        (*e).vis_anchor = create_mark(e, &it);
+    } else {
+        move_mark(e, (*e).vis_anchor, &it);
+    }
+    let it = iter_at(e, c);
+    place_cursor(e, &it);
+    (*e).vis_eol = eol;
+    set_mode(e, m);
+    update_visual(e);
+}
+
+/// The selection as an operator range
+pub unsafe fn visual_range(e: E) -> VimRange {
+    let mut r = VimRange::default();
+    if (*e).mode == MODE_VISUAL_BLOCK {
+        (r.line1, r.line2, r.vcol1, r.vcol2) = block_cols(e);
+        r.ty = REG_BLOCK;
+        let s = iter_line(e, r.line1);
+        let mut t = iter_line(e, r.line2);
+        line_end(&mut t);
+        r.start = s.off();
+        r.end = t.off();
+    } else {
+        let (s, t) = visual_bounds(e);
+        r.start = s.off();
+        r.end = t.off();
+        r.ty = if (*e).mode == MODE_VISUAL_LINE { REG_LINE } else { REG_CHAR };
+        r.line1 = s.line();
+        let mut last = t;
+        if last.cmp(&s) > 0 {
+            last.back();
+        }
+        r.line2 = last.line();
+        if r.ty == REG_LINE && t.is_end() && !t.starts_line() {
+            r.line2 = t.line();
+        }
+    }
+    r
+}
+
+// ---------------------------------------------------------------------------
+// Visual mode commands
+// ---------------------------------------------------------------------------
+
+unsafe fn record_visual_dot(e: E, cmd: &VimCmd, r: &VimRange, mode: c_int) {
+    let mut s = Vec::new();
+    for k in [cmd.key[0], cmd.key[1], cmd.arg] {
+        if k != 0 {
+            push_char(&mut s, k);
+        }
+    }
+    (*e).dot_vis_mode = mode;
+    (*e).dot_vis_lines = r.line2 - r.line1;
+    (*e).dot_vis_cols = if mode == MODE_VISUAL_BLOCK {
+        if r.vcol2 == VIM_MAXCOL {
+            1
+        } else {
+            r.vcol2 - r.vcol1 + 1
+        }
+    } else if mode == MODE_VISUAL && r.line1 == r.line2 {
+        r.end - r.start
+    } else {
+        iter_at(e, r.end).line_off()
+    };
+    (*e).dot_count = 0;
+    (*e).dot_reg = cmd.reg;
+    if is_insert((*e).mode) {
+        (*e).dot_pending = Some(s);
+        (*e).dot_pending_visual = true;
+    } else {
+        (*e).dot = s;
+        (*e).dot_visual = true;
+    }
+}
+
+/// # Safety
+/// `e` NULL or an engine; `start` and `end` GtkTextIters.
+#[no_mangle]
+pub unsafe extern "C" fn vim_engine_visual_range(e: E, start: *mut gtk::GtkTextIter, end: *mut gtk::GtkTextIter) -> crate::glib::Gboolean {
+    if e.is_null() || !is_visual((*e).mode) || (*e).vis_anchor.is_null() {
+        return 0;
+    }
+    let (s, t) = visual_bounds(e);
+    *start = s.0;
+    *end = t.0;
+    1
+}
+
+/// # Safety
+/// `e` NULL or an engine; `start` and `end` iterators of its buffer.
+#[no_mangle]
+pub unsafe extern "C" fn vim_engine_select(e: E, start: *const gtk::GtkTextIter, end: *const gtk::GtkTextIter) {
+    if e.is_null() || gtk::gtk_text_iter_compare(start, end) >= 0 {
+        return;
+    }
+    let s = It(*start);
+    let mut t = It(*end);
+    t.back(); // Visual mode includes the cursor
+    if !is_visual((*e).mode) {
+        enter_visual(e, MODE_VISUAL);
+    } else if (*e).mode != MODE_VISUAL {
+        set_mode(e, MODE_VISUAL);
+    }
+    move_mark(e, (*e).vis_anchor, &s);
+    place_cursor(e, &t);
+    update_visual(e);
+    remember_column(e);
+}
+
+unsafe fn visual_text_object(e: E, cmd: &VimCmd) {
+    if cmd.key[1] == b'n' as u32 {
+        // an / in: the syntax node around the selection, or back (host)
+        let done = match (*e).host.select_node {
+            Some(f) => f((*e).hd, (cmd.key[0] == b'a' as u32) as crate::glib::Gboolean, count1(cmd)) != 0,
+            None => false,
+        };
+        if !done {
+            beep(e);
+        }
+        return;
+    }
+    let a = visual_anchor(e);
+    let c = cursor(e);
+    let (mut s, mut t) = if a.same(&c) { (c, c) } else { visual_bounds(e) };
+    let mut lw = false;
+    if !textobj((*e).buf, cmd.key[1], cmd.key[0] == b'a' as u32, count1(cmd), &mut s, &mut t, &mut lw) || s.cmp(&t) >= 0 {
+        beep(e);
+        return;
+    }
+    if lw && (*e).mode == MODE_VISUAL {
+        set_mode(e, MODE_VISUAL_LINE);
+    }
+    move_mark(e, (*e).vis_anchor, &s);
+    t.back();
+    place_cursor(e, &t);
+    update_visual(e);
+    remember_column(e);
+}
+
+unsafe fn visual_block_insert(e: E, append: bool, to_eol: bool) {
+    let r = visual_range(e);
+    let mode = (*e).mode;
+    exit_visual(e);
+    let ts = (*e).opt.tabstop;
+    (*e).blk_active = true;
+    (*e).blk_first = r.line1;
+    (*e).blk_last = r.line2;
+    (*e).blk_append = append;
+    (*e).blk_eol = to_eol || (append && r.vcol2 == VIM_MAXCOL);
+    let mut it = iter_line(e, r.line1);
+    if mode == MODE_VISUAL_LINE {
+        (*e).blk_vcol = 0;
+        if append {
+            line_end(&mut it);
+        }
+    } else if (*e).blk_eol {
+        line_end(&mut it);
+        (*e).blk_vcol = vcol(&it, ts);
+    } else {
+        (*e).blk_vcol = if append { r.vcol2 + 1 } else { r.vcol1 };
+        set_vcol(&mut it, (*e).blk_vcol, ts);
+        let v = vcol(&it, ts);
+        if append && v < (*e).blk_vcol {
+            let pad = vec![b' '; ((*e).blk_vcol - v) as usize];
+            insert_text(e, &mut it, &pad);
+        }
+    }
+    place_cursor(e, &it);
+    start_insert(e, if append { b'A' as u32 } else { b'I' as u32 }, 1, MODE_INSERT);
+}
+
+const fn k(c: u8) -> u32 {
+    c as u32
+}
+
+pub unsafe fn exec_visual(e: E, cmd: &VimCmd) {
+    if cmd.kind == CMD_MOTION {
+        if cmd.key[0] == k(b'/') || cmd.key[0] == k(b'?') {
+            open_cmdline_for(e, cmd.key[0], None);
+            return;
+        }
+        let cur = cursor(e);
+        let Some(m) = do_motion(e, cmd, false, &cur) else {
+            beep(e);
+            return;
+        };
+        if (*e).mode == MODE_VISUAL_BLOCK && !m.want_eol && !m.keep_want {
+            (*e).vis_eol = false;
+        }
+        move_cursor(e, &m);
+        return;
+    }
+    if cmd.kind == CMD_TEXTOBJ {
+        visual_text_object(e, cmd);
+        return;
+    }
+    let (kk, k1) = (cmd.key[0], cmd.key[1]);
+    let n = count1(cmd);
+    let mode = (*e).mode;
+
+    if kk == KEY_ESC || kk == ctrl(b'c') {
+        exit_visual(e);
+        return;
+    }
+    if kk == k(b'v') || kk == k(b'V') || kk == ctrl(b'v') {
+        let want = if kk == k(b'v') {
+            MODE_VISUAL
+        } else if kk == k(b'V') {
+            MODE_VISUAL_LINE
+        } else {
+            MODE_VISUAL_BLOCK
+        };
+        if want == mode {
+            exit_visual(e);
+        } else {
+            enter_visual(e, want);
+        }
+        return;
+    }
+    if kk == k(b'o') || kk == k(b'O') {
+        let a = visual_anchor(e);
+        let c = cursor(e);
+        if kk == k(b'O') && mode == MODE_VISUAL_BLOCK {
+            let ts = (*e).opt.tabstop;
+            let (va, vc) = (vcol(&a, ts), vcol(&c, ts));
+            let (mut na, mut nc) = (a, c);
+            set_vcol(&mut na, vc, ts);
+            set_vcol(&mut nc, va, ts);
+            move_mark(e, (*e).vis_anchor, &na);
+            place_cursor(e, &nc);
+        } else {
+            move_mark(e, (*e).vis_anchor, &c);
+            place_cursor(e, &a);
+        }
+        update_visual(e);
+        remember_column(e);
+        return;
+    }
+    if kk == k(b'g') && k1 == k(b'v') {
+        reselect_visual(e);
+        return;
+    }
+    if kk == k(b':') {
+        exit_visual(e);
+        cmdline_open(e, k(b':'), Some(b"'<,'>"));
+        return;
+    }
+    if kk == k(b'm') {
+        let c = cursor(e);
+        set_mark(e, cmd.arg, &c);
+        return;
+    }
+    if kk == k(b'z') {
+        if let Some(f) = (*e).host.scroll {
+            let how = if k1 == k(b't') {
+                SCROLL_CURSOR_TOP
+            } else if k1 == k(b'b') {
+                SCROLL_CURSOR_BOTTOM
+            } else {
+                SCROLL_CURSOR_CENTER
+            };
+            f((*e).hd, how, 0);
+        }
+        return;
+    }
+    if [b'e', b'y', b'd', b'u', b'f', b'b'].iter().any(|&c| kk == ctrl(c)) {
+        scroll_page(e, kk, cmd.count);
+        return;
+    }
+    if kk == k(b'I') || kk == k(b'A') {
+        if mode == MODE_VISUAL {
+            // Character selection: insert at its start / append after its end
+            let (s, t) = visual_bounds(e);
+            let at = if kk == k(b'I') { s.off() } else { t.off() };
+            exit_visual(e);
+            let it = iter_at(e, at);
+            place_cursor(e, &it);
+            start_insert(e, kk, 1, MODE_INSERT);
+            return;
+        }
+        let r = visual_range(e);
+        visual_block_insert(e, kk == k(b'A'), false);
+        record_visual_dot(e, cmd, &r, mode);
+        return;
+    }
+
+    // Commands acting on the selection
+    let mut r = visual_range(e);
+    let mut op = *cmd;
+    op.kind = CMD_VISUAL_OP;
+    op.op = [0, 0];
+    let mut change = true;
+    match char::from_u32(kk).unwrap_or('\0') {
+        'd' | 'x' => op.op[0] = k(b'd'),
+        'X' | 'D' => {
+            op.op[0] = k(b'd');
+            if mode == MODE_VISUAL_BLOCK {
+                r.vcol2 = VIM_MAXCOL;
+            } else {
+                r.ty = REG_LINE;
+            }
+        }
+        'y' => {
+            op.op[0] = k(b'y');
+            change = false;
+        }
+        'Y' => {
+            op.op[0] = k(b'y');
+            change = false;
+            if mode != MODE_VISUAL_BLOCK {
+                r.ty = REG_LINE;
+            }
+        }
+        'c' | 's' => op.op[0] = k(b'c'),
+        'C' | 'S' | 'R' => {
+            op.op[0] = k(b'c');
+            if mode == MODE_VISUAL_BLOCK && kk == k(b'C') {
+                r.vcol2 = VIM_MAXCOL;
+            } else {
+                r.ty = REG_LINE;
+            }
+        }
+        '<' | '>' | '=' => op.op[0] = kk,
+        '~' => op.op = [k(b'g'), k(b'~')],
+        'u' => op.op = [k(b'g'), k(b'u')],
+        'U' => op.op = [k(b'g'), k(b'U')],
+        'g' => {
+            if [b'~', b'u', b'U', b'?', b'q', b'w'].iter().any(|&c| k1 == k(c)) {
+                op.op = [k(b'g'), k1];
+            }
+        }
+        _ => {}
+    }
+    if r.ty == REG_LINE && mode != MODE_VISUAL_LINE {
+        let (s, t) = range_iters(e, &r);
+        r.start = s.off();
+        r.end = t.off();
+    }
+    if op.op[0] != 0 {
+        exit_visual(e);
+        apply_operator(e, &op, &mut r, false);
+        if change {
+            record_visual_dot(e, cmd, &r, mode);
+        }
+        return;
+    }
+    if kk == k(b'r') {
+        exit_visual(e);
+        let rch = utf8(cmd.arg);
+        if r.ty == REG_BLOCK {
+            for l in r.line1..=r.line2 {
+                let Some((mut a, mut b)) = block_line_span(e, l, r.vcol1, r.vcol2) else { continue };
+                let na = b.off() - a.off();
+                let mut rep = Vec::new();
+                for _ in 0..na {
+                    rep.extend_from_slice(crate::glib::until_nul(&rch));
+                }
+                delete(e, &mut a, &mut b);
+                insert_text(e, &mut a, &rep);
+            }
+        } else {
+            let (mut s, mut t) = range_iters(e, &r);
+            let text = s.slice(&t);
+            let mut rep = Vec::new();
+            let mut i = 0;
+            while i < text.len() && text[i] != 0 {
+                if text[i] == b'\n' {
+                    rep.push(b'\n');
+                } else {
+                    rep.extend_from_slice(crate::glib::until_nul(&rch));
+                }
+                i = super::vim_text::next(&text, i);
+            }
+            delete(e, &mut s, &mut t);
+            insert_text(e, &mut s, &rep);
+        }
+        let mut it = iter_at(e, r.start);
+        if r.ty == REG_BLOCK {
+            it = iter_line(e, r.line1);
+            set_vcol(&mut it, r.vcol1, (*e).opt.tabstop);
+        }
+        set_cursor(e, &it);
+        record_visual_dot(e, cmd, &r, mode);
+        return;
+    }
+    if kk == k(b'J') {
+        exit_visual(e);
+        join_lines(e, r.line1, r.line2.max(r.line1 + 1), true);
+        record_visual_dot(e, cmd, &r, mode);
+        return;
+    }
+    if kk == k(b'g') {
+        if k1 == k(b'J') {
+            exit_visual(e);
+            join_lines(e, r.line1, r.line2.max(r.line1 + 1), false);
+            record_visual_dot(e, cmd, &r, mode);
+            return;
+        }
+        if k1 == ctrl(b'a') || k1 == ctrl(b'x') {
+            exit_visual(e);
+            let step = if k1 == ctrl(b'a') { 1 } else { -1 } * n as i64;
+            let mut delta = step;
+            for l in r.line1..=r.line2 {
+                let mut p = iter_line(e, l);
+                let mut le = p;
+                line_end(&mut le);
+                if increment_at(e, &mut p, le.off(), delta) {
+                    delta += step;
+                }
+            }
+            set_cursor_line(e, r.line1, false);
+            return;
+        }
+        exit_visual(e);
+        return;
+    }
+    if kk == k(b'p') || kk == k(b'P') {
+        put_over_selection(e, cmd.reg, n, kk == k(b'P'));
+        record_visual_dot(e, cmd, &r, mode);
+        return;
+    }
+    if kk == ctrl(b'a') || kk == ctrl(b'x') {
+        exit_visual(e);
+        let delta = if kk == ctrl(b'a') { 1 } else { -1 } * n as i64;
+        for l in r.line1..=r.line2 {
+            let mut p = iter_line(e, l);
+            if l == r.line1 && r.ty == REG_CHAR {
+                p = iter_at(e, r.start);
+            }
+            let mut le = p;
+            line_end(&mut le);
+            increment_at(e, &mut p, le.off(), delta);
+        }
+        set_cursor_line(e, r.line1, false);
+        record_visual_dot(e, cmd, &r, mode);
+        return;
+    }
+    beep(e);
+}

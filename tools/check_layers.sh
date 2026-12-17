@@ -10,10 +10,13 @@ cd "$(dirname "$0")/.."
 
 status=0
 
-# Modules live in src/<dir>/<module>.c + .h (main.c at the top of src/).
+# Modules live in src/<dir>/<module>.c + .h; the entry point is in Rust
+# (rust/lookin/src/app/main_app.rs, main_window.rs).
 # A module is named by its file name, wherever its directory is.
 SRC_C=$(find src -name '*.c' | sort)
 SRC_CH=$(find src -name '*.[ch]' | sort)
+# The modules ported to Rust (docs/rust.md) follow the same colour and font rules
+SRC_RS=$(find rust/lookin/src -name '*.rs' | sort)
 
 # The file of a module ($1: name, $2: c or h), empty if there is none
 mod_file() {
@@ -28,9 +31,9 @@ included() {
     sed -n 's/^#include "\([a-z_0-9/]*\)\.h".*/\1/p' "$1" | sed 's|.*/||'
 }
 
-# Modules are in the directories of src/: only main.c is at the top
+# Modules are in the directories of src/: none at the top
 for f in src/*.[ch]; do
-    [ "$f" = src/main.c ] && continue
+    [ -e "$f" ] || continue
     echo "layout: $f is at the top of src/ (put the module in a directory, docs/architecture.md)"
     status=1
 done
@@ -79,7 +82,7 @@ vfs_cache:vfs,app_paths,i18n
 vfs_watch:vfs
 i18n:
 file_types:text_encoding,i18n
-file_type_icons:file_type_icons_table
+file_type_icons:
 git_utils:palette,i18n,git_lib
 git_remote:git_state,git_utils,ssh_session,vfs
 git_worktree_remote:git_worktree,ssh_session,vfs
@@ -223,8 +226,8 @@ vt_pty:i18n
 term_widget:vt_screen,vt_pty
 preview_formats:i18n,odp_reader,odt_reader,mail_box,mail_message,mail_store,mail_tnef,mail_view,office97,file_types,text_encoding,preview_doc,docx,zip_reader,elf_info,hex_dump,csv,json_view,xml_view,toml_view,yaml_view,diff_view,archive_listing,cert_view,card_view,log_view,font_info,man_view,notebook,zip_xml,spreadsheet,odf,pptx,epub,rtf,sqlite_view,gettext_view,class_info,wasm_info,torrent_info,pyc_info,tfm_info,pcap_info,parquet_view
 org_time:
-org_doc:org_doc_private,org_time
-org_list:org_doc,org_doc_private
+org_doc:org_time
+org_list:org_doc
 org_table:org_doc
 dunnet:
 vim_keys:
@@ -420,15 +423,18 @@ for f in $(grep -lE '#include "([a-z]+/)?ipynb_tab_private.h"' $SRC_CH); do
 done
 
 # Event subscribers are called through app_emit() (app_events.h), not directly,
-# outside their own module and main.c (where they are subscribed).
+# outside their own module and the entry point (main_window.rs, where they are
+# subscribed; capi.rs declares those of C modules). The Rust file_list is in
+# two files (file_list.rs, file_list_nav.rs).
 for pair in update_path_label:topbar update_status_bar:status_bar \
             workspace_save_current:workspace workspace_apply_positions:workspace \
             refresh_listing:file_list; do
     fn=${pair%%:*}
     owner=${pair#*:}
-    for f in $(grep -lE "\b$fn\(" $SRC_C); do
+    for f in $(grep -lE "\b$fn\(" $SRC_C $SRC_RS); do
         case "$(basename "$f")" in
-            $owner.c|main.c) ;;
+            $owner.c|$owner.rs|main_window.rs|capi.rs) ;;
+            file_list_nav.rs) [ "$owner" = file_list ] || { echo "layering: $f calls $fn() directly; use app_emit() (see app_events.h)"; status=1; } ;;
             *) echo "layering: $f calls $fn() directly; use app_emit() (see app_events.h)"; status=1 ;;
         esac
     done
@@ -436,9 +442,9 @@ done
 
 # The explorer view changes through explorer_set_view() (tree_nav.c); only the
 # workspace switch restores it directly.
-for f in $(grep -lE 'app->sidebar_view = ' $SRC_C); do
+for f in $(grep -lE 'app->sidebar_view = ' $SRC_C) $(grep -lE '(\(\*app\)|\bapp)\.sidebar_view = ' $SRC_RS); do
     case "$(basename "$f")" in
-        tree_nav.c|workspace.c) ;;
+        tree_nav.c|workspace.c|tree_nav.rs|workspace.rs) ;;
         *) echo "layering: $f sets app->sidebar_view; use explorer_set_view() (tree_nav.h)"; status=1 ;;
     esac
 done
@@ -446,8 +452,14 @@ done
 # Every interaction stays inside the main window: no other top-level window
 # (dialogs are AppDialog overlays, menus are popovers anchored in the window).
 for f in $(grep -lE 'gtk_window_new|gtk_(alert|file|color|font)_dialog_new|gtk_file_chooser|gtk_message_dialog|gtk_dialog_new|gtk_app_chooser_dialog|GTK_TYPE_WINDOW|GTK_TYPE_DIALOG' $SRC_C); do
-    case "$(basename "$f")" in
-        main.c) ;;
+    echo "layering: $f opens a separate window; use AppDialog (dialog.h) inside the main window"
+    status=1
+done
+# The same in the Rust modules, by their C names and their gtk4-rs names:
+# only the entry point makes the window of the program (main_window.rs)
+for f in $(grep -lE 'gtk_window_new|gtk_(alert|file|color|font)_dialog_new|gtk_file_chooser|gtk_message_dialog|gtk_dialog_new|gtk_app_chooser_dialog|GTK_TYPE_WINDOW|GTK_TYPE_DIALOG|\bWindow::(new|builder)\b|ApplicationWindow|\b(Alert|File|Color|Font|Message|AppChooser)Dialog\b|FileChooser|gtk4?::Dialog\b' $SRC_RS); do
+    case "$f" in
+        rust/lookin/src/app/main_window.rs) ;;
         *) echo "layering: $f opens a separate window; use AppDialog (dialog.h) inside the main window"; status=1 ;;
     esac
 done
@@ -529,18 +541,18 @@ done
 # Colours come from the palette (palette.h: palette_color(), @role in CSS;
 # theme values in theme_store),
 # so that a theme can change them all: no colour literal elsewhere
-for f in $(grep -lE '#[0-9a-fA-F]{6}\b' $SRC_CH); do
+for f in $(grep -lE '#[0-9a-fA-F]{6}\b' $SRC_CH $SRC_RS); do
     case "$(basename "$f")" in
-        palette.c|palette.h|theme_store.c|theme_store.h) ;;
+        palette.c|palette.h|palette.rs|theme_store.c|theme_store.h|theme_store.rs) ;;
         *) echo "colours: $f has a colour literal; use a palette role (palette.h)"; status=1 ;;
     esac
 done
 
 # Fonts come from the font roles (fonts.h: @font_ui / @size_... in CSS,
 # fonts_family() in C): no font family or pixel size written elsewhere
-for f in $(grep -lE "font-family: *[^@ ]|font-size: *[0-9.]+px|\"family\", *\"[^@]|font_family=\\\\\"[a-zA-Z]|<tt>" $SRC_C); do
+for f in $(grep -lE "font-family: *[^@ ]|font-size: *[0-9.]+px|\"family\", *\"[^@]|font_family=\\\\\"[a-zA-Z]|<tt>" $SRC_C $SRC_RS); do
     case "$(basename "$f")" in
-        fonts.c) ;;
+        fonts.c|fonts.rs) ;;
         *) echo "fonts: $f sets a font family or size; use the font roles (fonts.h)"; status=1 ;;
     esac
 done

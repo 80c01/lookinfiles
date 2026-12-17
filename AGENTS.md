@@ -2,8 +2,12 @@
 
 Guidelines for AI coding agents working in this repository.
 
-`LookinFiles` ("look in your files") is a file explorer in C with GTK 4 (4.12+,
-no deprecated API). Optional deps: VTE for GTK 4, GtkSourceView 5,
+`LookinFiles` ("look in your files") is a file explorer in Rust with GTK 4
+(4.12+, no deprecated API), ported from C in December 2026 (tag `c-final`:
+the last C version). The program is the Rust binary of `rust/lookinfiles`, its
+modules are in `rust/lookin` and keep a C header in `src/`; four files stay in
+C: `ssh_relay_main.c`, `jpeg_decode.c` and the two web engines
+([docs/rust.md](docs/rust.md)). Optional deps: VTE for GTK 4, GtkSourceView 5,
 poppler-glib. Left = explorer panel (`GtkListView` over a `GtkTreeListModel`
 of `ExplorerRow`); right = preview notebook and terminal panes; all inside
 resizable `GtkPaned`s.
@@ -58,9 +62,10 @@ make ui-shots   # full UI scenario under Xvfb, screenshots in build/ui/shots/
 
 ## Architecture
 
-Modules are `src/<dir>/<module>.c` + `.h`, grouped by feature (`canvas/`,
-`editor/`, `preview/`...; list in docs/architecture.md); only `main.c` is at
-the top of `src/`. Module names are unique, and headers are included by their
+Modules are `rust/lookin/src/<dir>/<module>.rs` with their header
+`src/<dir>/<module>.h` (the C unit tests and tools call them through it),
+grouped by feature (`canvas/`, `editor/`, `preview/`...; list in
+docs/architecture.md). Module names are unique, and headers are included by their
 path from `src/` (`#include "core/i18n.h"`). A module may depend only on its
 own layer or below (`tools/check_layers.sh` enforces it):
 

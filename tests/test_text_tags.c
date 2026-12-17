@@ -1,5 +1,6 @@
-/* Unit tests for src/theme/text_tags.c: text tags whose colours and fonts are
- * palette / font roles, set again after a theme change. Headless. */
+/* Unit tests for text_tags (rust/lookin/src/theme/text_tags.rs, its
+ * C-variadic wrappers in text_tags.h): text tags whose colours and fonts
+ * are palette / font roles, set again after a theme change. Headless. */
 #include "theme/text_tags.h"
 #include "theme/fonts.h"
 #include "theme/palette.h"
@@ -80,9 +81,54 @@ static void test_create_and_refresh(void) {
     fonts_reset();
 }
 
+static void test_bindings(void) {
+    palette_reset();
+    fonts_reset();
+    GtkTextBuffer* buf = gtk_text_buffer_new(NULL);
+    /* The same property twice: the last role is the one refreshed */
+    GtkTextTag* twice = text_tag_create(buf, NULL, "foreground", "@accent", "foreground", "@error", NULL);
+    /* A literal after a role: set now, but the role is still remembered */
+    GtkTextTag* literal = text_tag_create(buf, NULL, "background", "@accent", "background", "#010203", NULL);
+    gchar* s = tag_color(literal, "background-rgba");
+    g_assert_cmpstr(s, ==, "#010203");
+    g_free(s);
+    palette_set(PAL_ACCENT, "#0000ff");
+    palette_set(PAL_ERROR, "#00ff00");
+    text_tags_refresh_all();
+    s = tag_color(twice, "foreground-rgba");
+    g_assert_cmpstr(s, ==, "#00ff00");
+    g_free(s);
+    s = tag_color(literal, "background-rgba");
+    g_assert_cmpstr(s, ==, "#0000ff");
+    g_free(s);
+    /* A colour that does not parse leaves a GdkRGBA property unset */
+    GtkTextTag* bad = text_tag_create(buf, NULL, "underline-rgba", "not a colour", "scale", 2.0, NULL);
+    gboolean set = TRUE;
+    gdouble scale = 0;
+    g_object_get(bad, "underline-rgba-set", &set, "scale", &scale, NULL);
+    g_assert_false(set);
+    g_assert_cmpfloat(scale, ==, 2.0);
+    g_object_unref(buf);
+    palette_reset();
+}
+
+static void test_unknown_property(void) {
+    GtkTextBuffer* buf = gtk_text_buffer_new(NULL);
+    /* Warned about; the list ends there */
+    g_test_expect_message(NULL, G_LOG_LEVEL_WARNING, "text_tag_create: no property \"nosuch\"");
+    GtkTextTag* tag = text_tag_create(buf, "w", "weight", 800, "nosuch", "x", "weight", 300, NULL);
+    g_test_assert_expected_messages();
+    gint weight = 0;
+    g_object_get(tag, "weight", &weight, NULL);
+    g_assert_cmpint(weight, ==, 800);
+    g_object_unref(buf);
+}
+
 int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/text_tags/resolve", test_resolve);
     g_test_add_func("/text_tags/create_and_refresh", test_create_and_refresh);
+    g_test_add_func("/text_tags/bindings", test_bindings);
+    g_test_add_func("/text_tags/unknown_property", test_unknown_property);
     return g_test_run();
 }

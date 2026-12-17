@@ -127,5 +127,8 @@ gboolean app_layout_held(AppData* app);
 
 /* Free the subscriptions and the message (main.c, at exit) */
 void app_events_free(AppData* app);
+/* APP_EVENT_COUNT as the Rust port knows it (rust/lookin/src/core/
+ * app_events.rs), checked by tests/test_app_events.c */
+gint app_events_rust_count(void);
 
 #endif /* APP_EVENTS_H */

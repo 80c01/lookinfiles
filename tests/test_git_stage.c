@@ -269,6 +269,18 @@ static void test_clean_message(void) {
     g_free(m);
 }
 
+/* The first libgit2 call of a process (libgit2 not set up yet) */
+static void test_clean_message_first(void) {
+    if (g_test_subprocess()) {
+        gchar* m = git_stage_clean_message("subject\n");
+        g_assert_cmpstr(m, ==, "subject\n");
+        g_free(m);
+        return;
+    }
+    g_test_trap_subprocess(NULL, 0, G_TEST_SUBPROCESS_DEFAULT);
+    g_test_trap_assert_passed();
+}
+
 static void test_remote_commands(void) {
     const gchar* paths[] = { "a b.txt", "it's", NULL };
     gchar* s = git_stage_remote_command(paths);
@@ -323,6 +335,7 @@ int main(int argc, char** argv) {
     g_test_add("/git_stage/async", Fixture, NULL, fixture_setup, test_async, fixture_teardown);
     g_test_add("/git_stage/no_identity", Fixture, "anonymous", fixture_setup, test_no_identity, fixture_teardown);
     g_test_add_func("/git_stage/clean_message", test_clean_message);
+    g_test_add_func("/git_stage/clean_message_first", test_clean_message_first);
     g_test_add_func("/git_stage/remote_commands", test_remote_commands);
     return g_test_run();
 }

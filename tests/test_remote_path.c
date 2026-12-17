@@ -1,6 +1,9 @@
-/* Unit tests for src/core/remote_path.c: paths of a mounted remote machine
- * shown as "<machine>:<remote path>" and read back. */
+/* Unit tests for remote_path (rust/lookin/src/core/remote_path.rs): paths
+ * of a mounted remote machine shown as "<machine>:<remote path>" and read
+ * back. */
 #include "core/remote_path.h"
+#include "core/app_events.h"
+#include "core/vfs.h"
 #include "explorer/remote_store.h"
 
 #include <glib/gstdio.h>
@@ -225,11 +228,126 @@ static void test_disk_mounts(void) {
     g_free(runtime);
 }
 
+/* Edge cases: roots and mounts written in other ways, empty names, a
+ * machine named "" or without host, a disk's folder, remote_path_refuse() */
+static void test_edges(void) {
+    check_display(MOUNT "/x", "~/", "srv:~/x");
+    check_display(MOUNT "//x", NULL, "srv:~/x");
+    gchar* shown = remote_path_map_to_display("/x", "", "srv", NULL);
+    g_assert_null(shown);
+    /* A mount at "/" holds only "/" itself (as the C did: what follows the
+     * mount's one byte must be '/') */
+    shown = remote_path_map_to_display("//", "/", "srv", "/srv");
+    g_assert_cmpstr(shown, ==, "srv:/srv");
+    g_free(shown);
+    g_assert_null(remote_path_map_to_display("/x/y", "/", "srv", "/srv"));
+    gchar* out = (gchar*)"unset";
+    g_assert_true(remote_path_map_from_display("srv:/srv", "/", "srv", "/srv", &out));
+    g_assert_cmpstr(out, ==, "/");
+    g_free(out);
+    g_assert_true(remote_path_map_from_display("srv:x", "/", "srv", "/srv", &out));
+    g_assert_null(out);
+    g_assert_false(remote_path_map_from_display("srv:x", MOUNT, "", NULL, &out));
+    g_assert_null(out);
+    g_assert_false(remote_path_map_from_display(":x", MOUNT, "", NULL, &out));
+    check_parse("srv:~/x", "/srv/data", TRUE, NULL); /* "~" is not the mounted /srv/data */
+
+    gchar* runtime = g_dir_make_tmp("lookin-rp-XXXXXX", NULL);
+    g_setenv("XDG_RUNTIME_DIR", runtime, TRUE);
+    AppData* app = g_new0(AppData, 1);
+    RemoteMachine* blank = g_new0(RemoteMachine, 1); /* named "": its host */
+    blank->id = g_strdup("rem_b");
+    blank->name = g_strdup("");
+    blank->host = g_strdup("h.example");
+    blank->remote_path = g_strdup("~");
+    blank->mount_point = g_strdup(MOUNT);
+    blank->is_connected = TRUE;
+    remote_machine_add(app, blank);
+    RemoteMachine* nohost = g_new0(RemoteMachine, 1); /* no host: never located */
+    nohost->id = g_strdup("rem_n");
+    nohost->name = g_strdup("nh");
+    nohost->mount_point = g_strdup("/mnt/nh");
+    nohost->is_connected = TRUE;
+    remote_machine_add(app, nohost);
+    shown = remote_path_display(app, MOUNT "/a");
+    g_assert_cmpstr(shown, ==, "h.example:~/a");
+    g_free(shown);
+    gchar* name = remote_path_display_name(app, MOUNT);
+    g_assert_cmpstr(name, ==, "h.example");
+    g_free(name);
+    gchar* remote = NULL;
+    gchar* machine = NULL;
+    g_assert_false(remote_path_locate(app, "/mnt/nh/a", NULL, &remote, &machine));
+    g_assert_null(remote);
+    g_assert_null(machine);
+    /* A disk's own folder: its parent is where the disk is */
+    gchar* disk = remote_machine_disk_local(blank, "/mnt/data");
+    gchar* parent = remote_path_display_parent(app, disk);
+    g_assert_cmpstr(parent, ==, "h.example:/mnt");
+    g_free(parent);
+    /* The workspace machine needs a host */
+    app->current_remote_id = g_strdup("rem_b");
+    g_free(blank->host);
+    blank->host = g_strdup("");
+    g_assert_false(remote_path_active(app, NULL, &machine));
+    g_assert_null(machine);
+
+    /* Refused on a vfs mount (a remote path), with the message shown */
+    SshTarget fake = { "fakehost", "u", 22, "" };
+    vfs_mount("/vfs-rp", &fake, "/srv");
+    g_assert_false(remote_path_refuse(app, "/tmp/x", "No"));
+    g_assert_false(remote_path_refuse(app, NULL, "No"));
+    g_assert_null(app_notice_get(app, NULL, NULL));
+    g_assert_true(remote_path_refuse(app, "/vfs-rp/a", "Not on remote machines"));
+    g_assert_cmpstr(app_notice_get(app, NULL, NULL), ==, "Not on remote machines");
+    vfs_unmount("/vfs-rp");
+
+    /* A machine without name nor host holds the path first: written by
+     * the next one, at its own folder ("s:~" has no '/': its parent "s:") */
+    AppData* app2 = g_new0(AppData, 1);
+    RemoteMachine* anon = g_new0(RemoteMachine, 1);
+    anon->id = g_strdup("rem_a");
+    anon->mount_point = g_strdup("/run");
+    anon->is_connected = TRUE;
+    remote_machine_add(app2, anon);
+    RemoteMachine* named = g_new0(RemoteMachine, 1);
+    named->id = g_strdup("rem_s");
+    named->name = g_strdup("s");
+    named->host = g_strdup("h");
+    named->mount_point = g_strdup(MOUNT);
+    named->is_connected = TRUE;
+    remote_machine_add(app2, named);
+    parent = remote_path_display_parent(app2, MOUNT);
+    g_assert_cmpstr(parent, ==, "s:");
+    g_free(parent);
+    anon->is_connected = FALSE;
+    named->is_connected = FALSE;
+    remote_free(app2);
+    g_free(app2);
+
+    remote_machine_clear_disk_mounts(blank);
+    g_free(disk);
+    blank->is_connected = FALSE;
+    nohost->is_connected = FALSE;
+    remote_free(app);
+    app_events_free(app);
+    g_free(app);
+    gchar* rt_app = g_build_filename(runtime, "lookinfiles", "remotes", NULL);
+    g_rmdir(rt_app);
+    g_free(rt_app);
+    rt_app = g_build_filename(runtime, "lookinfiles", NULL);
+    g_rmdir(rt_app);
+    g_free(rt_app);
+    g_rmdir(runtime);
+    g_free(runtime);
+}
+
 int main(int argc, char** argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/remote_path/disk_mounts", test_disk_mounts);
     g_test_add_func("/remote_path/to_display", test_to_display);
     g_test_add_func("/remote_path/from_display", test_from_display);
     g_test_add_func("/remote_path/connected_machines", test_connected_machines);
+    g_test_add_func("/remote_path/edges", test_edges);
     return g_test_run();
 }

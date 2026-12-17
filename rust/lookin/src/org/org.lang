@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<language id="org" name="Org" version="2.0" _section="Markup">
+  <metadata>
+    <property name="mimetypes">text/x-org;text/org</property>
+    <property name="globs">*.org;*.org_archive</property>
+    <property name="line-comment-start"># </property>
+  </metadata>
+  <styles>
+    <style id="header1" name="Heading 1" map-to="def:type"/>
+    <style id="header2" name="Heading 2" map-to="def:function"/>
+    <style id="header3" name="Heading 3" map-to="def:type"/>
+    <style id="header4" name="Heading 4+" map-to="def:preprocessor"/>
+    <style id="todo" name="TODO keyword" map-to="def:error"/>
+    <style id="running" name="RUNNING keyword" map-to="def:special-char"/>
+    <style id="done" name="DONE keyword" map-to="def:comment"/>
+    <style id="priority" name="Priority" map-to="def:special-char"/>
+    <style id="tag" name="Tag" map-to="def:identifier"/>
+    <style id="cookie" name="Statistics cookie" map-to="def:decimal"/>
+    <style id="comment" name="Comment" map-to="def:comment"/>
+    <style id="keyword" name="Keyword line" map-to="def:preprocessor"/>
+    <style id="drawer" name="Drawer" map-to="def:comment"/>
+    <style id="planning" name="Planning keyword" map-to="def:keyword"/>
+    <style id="timestamp" name="Timestamp" map-to="def:special-char"/>
+    <style id="link" name="Link" map-to="def:underlined"/>
+    <style id="checkbox" name="Checkbox" map-to="def:keyword"/>
+    <style id="checkbox-done" name="Checked checkbox" map-to="def:comment"/>
+    <style id="bullet" name="List bullet" map-to="def:keyword"/>
+    <style id="table" name="Table" map-to="def:decimal"/>
+    <style id="bold" name="Bold" map-to="def:strong-emphasis"/>
+    <style id="italic" name="Italic" map-to="def:emphasis"/>
+    <style id="code" name="Code" map-to="def:string"/>
+    <style id="strike" name="Strike-through" map-to="def:comment"/>
+    <style id="underline" name="Underline" map-to="def:underlined"/>
+    <style id="block" name="Block delimiter" map-to="def:comment"/>
+    <style id="block-content" name="Block content" map-to="def:string"/>
+  </styles>
+  <definitions>
+    <context id="todo" style-ref="todo">
+      <match>(?&lt;=\s)(TODO|NEXT|WAITING|WAIT|HOLD|STARTED|BUG)(?=\s|$)</match>
+    </context>
+    <context id="running" style-ref="running">
+      <match>(?&lt;=\s)RUNNING(?=\s|$)</match>
+    </context>
+    <context id="done" style-ref="done">
+      <match>(?&lt;=\s)(DONE|CANCELLED|CANCELED|FIXED)(?=\s|$)</match>
+    </context>
+    <context id="priority" style-ref="priority">
+      <match>\[#[A-Z0-9]\]</match>
+    </context>
+    <context id="tags" style-ref="tag">
+      <match>(?&lt;=\s):[A-Za-z0-9_@#%:]+:\s*$</match>
+    </context>
+    <context id="cookie" style-ref="cookie">
+      <match>\[[0-9]*(/[0-9]*|%)\]</match>
+    </context>
+    <context id="timestamp" style-ref="timestamp">
+      <match>[&lt;\[][0-9]{4}-[0-9]{2}-[0-9]{2}[^&gt;\]\n]*[&gt;\]](--[&lt;\[][0-9]{4}-[0-9]{2}-[0-9]{2}[^&gt;\]\n]*[&gt;\]])?</match>
+    </context>
+    <context id="link" style-ref="link">
+      <match>\[\[[^\]\n]+\](\[[^\]\n]+\])?\]|\b(https?|file|mailto):[^\s\]&gt;)"]+</match>
+    </context>
+    <context id="emphasis">
+      <include>
+        <context id="bold" style-ref="bold">
+          <match>(?&lt;![\w*])\*[^\s*](?:[^*\n]*[^\s*])?\*(?![\w*])</match>
+        </context>
+        <context id="italic" style-ref="italic">
+          <match>(?&lt;![\w/:])/[^\s/](?:[^/\n]*[^\s/])?/(?![\w/])</match>
+        </context>
+        <context id="verbatim" style-ref="code">
+          <match>(?&lt;![\w=])=[^\s=](?:[^=\n]*[^\s=])?=(?![\w=])</match>
+        </context>
+        <context id="code" style-ref="code">
+          <match>(?&lt;![\w~])~[^\s~](?:[^~\n]*[^\s~])?~(?![\w~])</match>
+        </context>
+        <context id="strike" style-ref="strike">
+          <match>(?&lt;![\w+])\+[^\s+](?:[^+\n]*[^\s+])?\+(?![\w+])</match>
+        </context>
+        <context id="underline" style-ref="underline">
+          <match>(?&lt;![\w_])_[^\s_](?:[^_\n]*[^\s_])?_(?![\w_])</match>
+        </context>
+      </include>
+    </context>
+    <context id="inline">
+      <include>
+        <context ref="timestamp"/>
+        <context ref="link"/>
+        <context ref="cookie"/>
+        <context ref="emphasis"/>
+      </include>
+    </context>
+    <context id="org">
+      <include>
+        <context id="header1" style-ref="header1" end-at-line-end="true">
+          <start>^\*(?=\s)</start>
+          <include><context ref="todo"/><context ref="running"/><context ref="done"/><context ref="priority"/><context ref="tags"/><context ref="inline"/></include>
+        </context>
+        <context id="header2" style-ref="header2" end-at-line-end="true">
+          <start>^\*{2}(?=\s)</start>
+          <include><context ref="todo"/><context ref="running"/><context ref="done"/><context ref="priority"/><context ref="tags"/><context ref="inline"/></include>
+        </context>
+        <context id="header3" style-ref="header3" end-at-line-end="true">
+          <start>^\*{3}(?=\s)</start>
+          <include><context ref="todo"/><context ref="running"/><context ref="done"/><context ref="priority"/><context ref="tags"/><context ref="inline"/></include>
+        </context>
+        <context id="header4" style-ref="header4" end-at-line-end="true">
+          <start>^\*{4,}(?=\s)</start>
+          <include><context ref="todo"/><context ref="running"/><context ref="done"/><context ref="priority"/><context ref="tags"/><context ref="inline"/></include>
+        </context>
+        <context id="block" style-inside="true" style-ref="block-content">
+          <start>(?i)^\s*#\+begin_(\w+).*$</start>
+          <end>(?i)^\s*#\+end_\%{1@start}\s*$</end>
+          <include>
+            <context sub-pattern="0" where="start" style-ref="block"/>
+            <context sub-pattern="0" where="end" style-ref="block"/>
+          </include>
+        </context>
+        <context id="keyword-line" style-ref="keyword">
+          <match>^\s*#\+\w+:.*$</match>
+        </context>
+        <context id="comment" style-ref="comment">
+          <match>^\s*#(\s.*)?$</match>
+        </context>
+        <context id="drawer" style-ref="drawer">
+          <match>^\s*:[A-Za-z0-9_-]+:(?=\s|$)</match>
+        </context>
+        <context id="planning" style-ref="planning">
+          <match>\b(SCHEDULED|DEADLINE|CLOSED|CLOCK):</match>
+        </context>
+        <context id="table" style-ref="table">
+          <match>^\s*\|.*$</match>
+        </context>
+        <context id="checkbox-done" style-ref="checkbox-done">
+          <match>(?&lt;=\s)\[[Xx]\](?=\s|$)</match>
+        </context>
+        <context id="checkbox" style-ref="checkbox">
+          <match>(?&lt;=\s)\[[ -]\](?=\s|$)</match>
+        </context>
+        <context id="bullet" style-ref="bullet">
+          <match>^\s*([-+]|[0-9]+[.)])(?=\s|$)|^\s+\*(?=\s)</match>
+        </context>
+        <context ref="inline"/>
+      </include>
+    </context>
+  </definitions>
+</language>

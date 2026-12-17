@@ -1,0 +1,55 @@
+//! Decoding ahead the images next to the previewed one
+//! (src/preview/image_prefetch.h): while an image is previewed, the images
+//! next to it in the explorer (the two below, the one above) are decoded
+//! ahead, so moving to them with the arrow keys shows them at once.
+//! Animated GIFs and archive entries are not.
+
+use crate::core::app_types::AppData;
+use crate::core::file_types::{file_extension, file_kind_from_name};
+use crate::explorer::archive_tree::archive_tree_is_entry;
+use crate::explorer::explorer_row::ExplorerRow;
+use crate::explorer::explorer_tree::{explorer_tree_get_selected, explorer_tree_n_visible, explorer_tree_position,
+                                     explorer_tree_visible_row};
+use crate::media::image_preview::image_preview_prefetch;
+use gtk4::glib::ffi as glib;
+use std::ffi::{c_char, c_int};
+use std::ptr::null;
+
+/// FileKind (file_types.h)
+const FILE_KIND_IMAGE: c_int = 4;
+
+/// Rows decoded ahead, from the selection: going down first
+const NEIGHBOUR_OFFSETS: [c_int; 3] = [1, -1, 2];
+
+unsafe fn prefetchable(row: *mut ExplorerRow) -> bool {
+    !row.is_null()
+        && glib::g_strcmp0((*row).type_, c"file".as_ptr()) == 0
+        && *(*row).path != 0
+        && file_kind_from_name((*row).name) == FILE_KIND_IMAGE
+        && glib::g_ascii_strcasecmp(file_extension((*row).name), c"gif".as_ptr()) != 0
+        && archive_tree_is_entry(row) == 0
+}
+
+/// Decode ahead the images next to the selected row
+///
+/// # Safety
+/// `app` the application's data.
+#[no_mangle]
+pub unsafe extern "C" fn image_prefetch_neighbours(app: *mut AppData) {
+    let tree = (*app).tree;
+    let sel = if tree.is_null() { std::ptr::null_mut() } else { explorer_tree_get_selected(tree) };
+    let pos = if sel.is_null() { -1 } else { explorer_tree_position(tree, sel) };
+    let mut paths: Vec<*const c_char> = Vec::with_capacity(NEIGHBOUR_OFFSETS.len() + 1);
+    if pos >= 0 {
+        let n = explorer_tree_n_visible(tree) as c_int;
+        for offset in NEIGHBOUR_OFFSETS {
+            let p = pos + offset;
+            let row = if p >= 0 && p < n { explorer_tree_visible_row(tree, p as u32) } else { std::ptr::null_mut() };
+            if prefetchable(row) {
+                paths.push((*row).path);
+            }
+        }
+    }
+    paths.push(null());
+    image_preview_prefetch(app, paths.as_ptr());
+}

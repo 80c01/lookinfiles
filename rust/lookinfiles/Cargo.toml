@@ -1,0 +1,13 @@
+[package]
+name = "lookinfiles"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "lookinfiles"
+path = "src/main.rs"
+
+[dependencies]
+lookin = { path = "../lookin" }

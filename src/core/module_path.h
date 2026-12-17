@@ -1,5 +1,5 @@
 /* Where the optional modules loaded at run time are (the WebKit browser
- * engine, web_engine.c): a module is a shared library the application opens
+ * engine, web_engine.rs): a module is a shared library the application opens
  * only when a feature needs it, so its libraries cost nothing before. */
 #ifndef MODULE_PATH_H
 #define MODULE_PATH_H

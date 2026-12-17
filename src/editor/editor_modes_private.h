@@ -147,6 +147,7 @@ typedef struct EditorModeState {
     gsize vim_wild_at;               /* byte offset of the completed word in it */
     gint vim_wild_index;             /* shown completion, -1 for the original text */
     gint vim_wild_first;             /* first completion visible in the wildmenu */
+    gboolean vim_cursor_placed;      /* zt, zz or zb just asked for a scroll: not replaced by another */
     gboolean diag_shown;             /* status/echo area currently shows a line diagnostic */
 } EditorModeState;
 

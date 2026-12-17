@@ -2,6 +2,7 @@
 #define PREVIEW_DOC_H
 
 #include <glib.h>
+#include <stdarg.h>
 
 /* A preview built in a worker thread, shown by the viewer on the UI thread.
  *
@@ -137,8 +138,18 @@ gint preview_doc_offset(const PreviewDoc* doc);
 /* Append text (len -1: NUL-terminated); invalid UTF-8 is repaired */
 void preview_doc_append_len(PreviewDoc* doc, const gchar* text, gssize len);
 void preview_doc_append(PreviewDoc* doc, PreviewStyle style, const gchar* text);
-void preview_doc_appendf(PreviewDoc* doc, PreviewStyle style, const gchar* format, ...)
+/* The module is in Rust, which cannot define C-variadic functions: this one
+ * is inline and formats the text for preview_doc_append() */
+static inline void preview_doc_appendf(PreviewDoc* doc, PreviewStyle style, const gchar* format, ...)
     G_GNUC_PRINTF(3, 4);
+static inline void preview_doc_appendf(PreviewDoc* doc, PreviewStyle style, const gchar* format, ...) {
+    va_list args;
+    va_start(args, format);
+    gchar* text = g_strdup_vprintf(format, args);
+    va_end(args);
+    preview_doc_append(doc, style, text);
+    g_free(text);
+}
 
 /* Style a range of characters (empty ranges and PLAIN are ignored) */
 void preview_doc_add_span(PreviewDoc* doc, gint start, gint end, PreviewStyle style);
