@@ -2,7 +2,7 @@
 #define WEB_ADDRESS_H
 
 /* What is typed in the address bar of a browser tab (browser.h), turned
- * into the URI to load. Pure, tested in tests/test_web_address.c. */
+ * into the URI to load. Pure, tested in rust/lookin/tests/unit/preview/web_address.rs. */
 #include <glib.h>
 
 /* Search engine of the words typed in the address bar */
