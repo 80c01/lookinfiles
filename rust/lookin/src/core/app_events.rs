@@ -8,7 +8,7 @@ use crate::glib::{self, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
 
-/// APP_EVENT_COUNT (tests/test_app_events.c checks it against the C enum)
+/// APP_EVENT_COUNT (rust/lookin/tests/unit/core/app_events.rs checks it against the C enum)
 pub const APP_EVENT_COUNT: usize = 23;
 /// APP_EVENT_CHROME_CHANGED
 pub const APP_EVENT_CHROME_CHANGED: c_int = 0;
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn app_layout_held(app: *mut AppData) -> Gboolean {
     (!ev.is_null() && (*ev).layout_held) as Gboolean
 }
 
-/// APP_EVENT_COUNT of the Rust, for tests/test_app_events.c
+/// APP_EVENT_COUNT of the Rust, for rust/lookin/tests/unit/core/app_events.rs
 #[no_mangle]
 pub extern "C" fn app_events_rust_count() -> c_int {
     APP_EVENT_COUNT as c_int
