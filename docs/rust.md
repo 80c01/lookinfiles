@@ -117,5 +117,8 @@ modules it calls are, or calls the C ones through their header.
 ## Progress
 
 The port is finished (2026-12-14). How it went, module by module, the
-differential tests (`tools/rust_diff/`), how a port was checked and the
-points left open: [docs/rust-port-status.md](rust-port-status.md).
+differential tests, how a port was checked and the points left open:
+[docs/rust-port-status.md](rust-port-status.md). The port's tooling
+(`tools/rust_diff/`, `rust_difftest.sh`, the mutant and seed scripts) was
+removed once the port was done; it stays in the git history (`ed2c5141`,
+the merge of the port).

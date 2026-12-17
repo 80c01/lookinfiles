@@ -1,4 +1,4 @@
-/* Minimal GIF writer for the differential tests (palette of 4 colours,
+/* Minimal GIF writer for the unit tests (palette of 4 colours,
  * literal LZW codes), from tests/test_gif_decoder.c */
 #ifndef GIF_WRITER_H
 #define GIF_WRITER_H

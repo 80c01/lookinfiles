@@ -4,7 +4,7 @@
  * on the last frame after its plays, a frame at least 20 ms. Needs a
  * display: skipped without one. */
 #include "media/animation.h"
-#include "../tools/rust_diff/gif_writer.h"
+#include "gif_writer.h"
 #include "display_test.h"
 
 #include <glib/gstdio.h>

@@ -1,7 +1,7 @@
-/* Fake disks for the tests of local_machine (tests/test_local_machine.c,
- * tools/rust_diff/diff_local_machine.c): a GVolumeMonitor whose mounts and
- * volumes the test sets (fake_disk_add()), handed out by the test's
- * __wrap_g_volume_monitor_get() (-Wl,--wrap=g_volume_monitor_get), and
+/* Fake disks for the tests of local_machine (tests/test_local_machine.c):
+ * a GVolumeMonitor whose mounts and volumes the test sets (fake_disk_add()),
+ * handed out by the test's __wrap_g_volume_monitor_get()
+ * (-Wl,--wrap=g_volume_monitor_get), and
  * GMount / GVolume objects that mount, unmount and eject in the main loop,
  * or fail (fake_disk_fail: 1 an error, 2 G_IO_ERROR_FAILED_HANDLED). What
  * they were asked is appended to fake_disk_log. */

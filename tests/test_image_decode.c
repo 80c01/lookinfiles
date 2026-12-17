@@ -6,7 +6,7 @@
  * decoding (the last one taking the animation), a rewritten file decoded
  * again, a prefetch, image_decode_whole(). */
 #include "media/image_decode.h"
-#include "../tools/rust_diff/gif_writer.h"
+#include "gif_writer.h"
 
 #include <glib/gstdio.h>
 #include <string.h>

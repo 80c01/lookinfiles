@@ -5,7 +5,7 @@
  * display: skipped without one. */
 #include "media/inline_animation.h"
 #include "media/image_utils.h"
-#include "../tools/rust_diff/gif_writer.h"
+#include "gif_writer.h"
 #include "display_test.h"
 
 #include <glib/gstdio.h>
