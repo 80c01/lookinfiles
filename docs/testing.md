@@ -6,7 +6,9 @@ Details behind the test rules of [AGENTS.md](../AGENTS.md).
 
 ```bash
 make              # incremental build into build/ (gcc -Wall -Wextra, pkg-config gtk4)
-make test         # GLib unit tests (headless, no display needed)
+make test         # unit tests (headless, no display needed)
+make test T="a b" # only the unit test suites a and b
+make unit         # only the unit test suites (no C test), T="..." too
 make check        # zero-warning build + unit tests + module layering rules
 make ui-test      # fast headless UI smoke test, about a second (needs xvfb xdotool)
 make ui-shots     # full UI scenario with screenshots (needs xvfb xdotool imagemagick)
@@ -25,10 +27,31 @@ make clean        # remove binary, build/ and build-asan/
   `make check` fails on any compiler warning, failing test, or layering violation (`tools/check_layers.sh`).
 - The build compiles every `src/*/*.c` automatically (no file list to maintain)
   and tracks header dependencies, so editing a header rebuilds its users.
-- The unit tests of widget modules need a display: they are listed in
-  `DISPLAY_TESTS` (Makefile), which `make test` runs under `xvfb-run -a`
-  when there is no display; they skip without one (`g_test_skip()`,
-  `no_display()` of `tests/display_test.h`).
+- **The unit tests** are one binary, `rust/lookin/tests/unit/` (its own
+  runner, `harness = false`; the C tests `tests/test_*.c` are being ported
+  to it and still run first in `make test`). A suite is a file
+  `rust/lookin/tests/unit/<dir>/<module>.rs` (the `<dir>` of its module)
+  defining `pub const SUITE: Suite` (name, `display`, cases, optional
+  `init` / `fini` run before / after the cases); build.rs finds the files.
+  Each suite runs in a process of its own, from the root of the repository
+  (`tests/fixtures/...` paths work), through GLib's test framework
+  (`g_test_init()`: warnings and criticals fatal; `g_test_skip()`,
+  `g_test_expect_message()`, `g_test_trap_subprocess()` work), its cases
+  in order on the main thread; the suites run in parallel. A failing
+  assertion (a panic) ends the suite's process: `FAILED: <message and
+  place>`. What the suites share is in `support/` (C string helpers, the
+  main loop, `display`, the fakes and spies of the old `tests/*.h`).
+- A library function a test replaces goes through `lookin::test_hooks`
+  (a `Hook` the suite sets), never `-Wl,--wrap`: in one binary a wrap would
+  change the function for every suite.
+- Mutants: `tools/rust_hand_mutants.py --build <dir> <suite> < mutants.py`
+  runs each mutant (one text replacement) against a suite, puts the file
+  back after each, and says whether the suite caught it.
+- The unit tests of widget modules need a display: the `display: true`
+  suites, and the C tests listed in `DISPLAY_TESTS` (Makefile). Without a
+  display, they run under `xvfb-run -a` (one X server per parallel slot
+  for the suites); they skip without one (`g_test_skip()`, `no_display()`
+  of `support::display`, or of `tests/display_test.h` in C).
 - There is no real display in the sandbox (`Gtk-WARNING: cannot open display`
   is expected when running the binary directly). Logic that can be tested
   without widgets belongs in a foundation module with unit tests.

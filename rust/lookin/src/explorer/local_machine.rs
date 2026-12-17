@@ -86,7 +86,7 @@ unsafe fn ensure_monitor(app: *mut AppData) {
     if !lm.monitor.is_null() {
         return;
     }
-    lm.monitor = gio::g_volume_monitor_get();
+    lm.monitor = crate::test_hooks::g_volume_monitor_get().cast();
     for signal in [c"mount-added", c"mount-removed", c"mount-changed", c"volume-added", c"volume-removed", c"volume-changed"] {
         let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void), unsafe extern "C" fn()>(
             on_monitor_changed,

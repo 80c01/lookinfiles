@@ -42,7 +42,8 @@ More detail, read when the task touches it:
 ```bash
 make            # build into build/ (then lists the libraries found)
 make deps       # list required / optional libraries and what to install
-make test       # GLib unit tests (headless)
+make test       # unit tests (headless; T="suite ..." for some suites)
+make unit       # the Rust unit test suites only (T="suite ..." too)
 make check      # zero warnings + unit tests + layering rules
 make ui-test    # fast headless UI smoke test under Xvfb (about a second)
 make ui-shots   # full UI scenario under Xvfb, screenshots in build/ui/shots/
@@ -78,9 +79,11 @@ own layer or below (`tools/check_layers.sh` enforces it):
 - Lower layers never call the chrome: they `app_emit()` an `AppEvent`
   (subscribers wired in `main.c`). To re-render the preview, emit
   `APP_EVENT_PREVIEW_STALE`; to select a row, use `select_row()`.
-- Logic without widgets goes in a layer 1–2 module with
-  `tests/test_<module>.c` (register it in the Makefile `TESTS` / `TEST_DEPS_*`
-  and in `tools/check_layers.sh`).
+- Logic without widgets goes in a layer 1–2 module with a unit test suite
+  `rust/lookin/tests/unit/<dir>/<module>.rs` (found by build.rs: nothing to
+  register; see docs/testing.md) and an entry in `tools/check_layers.sh`.
+  The C unit tests (`tests/test_*.c`) are being ported to such suites: add
+  no new one.
 - A new feature gets its own module; do not grow files over 1200 lines
   (`notes.c`, `html.c`, `orgmode.c`, `viewer.c`).
 - Include the header of every module you call; drop unused includes.

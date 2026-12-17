@@ -1,0 +1,144 @@
+//! What the suites share (the Rust side of the old tests/*.h): the suite
+//! type, C string helpers, the main loop, the display.
+
+#![allow(dead_code)] // each suite uses a part
+
+pub mod display;
+pub mod fake_volumes;
+pub mod terminal_spy;
+pub mod runner;
+
+use std::ffi::{c_char, CStr, CString};
+use std::time::{Duration, Instant};
+
+/// A test suite: what an old tests/test_<module>.c was
+pub struct Suite {
+    /// The first part of the test paths (`/<name>/<case>`), unique
+    pub name: &'static str,
+    /// Needs a display (run under xvfb-run when there is none); each case
+    /// starts with `if no_display() { return; }`
+    pub display: bool,
+    /// The cases, in order: (name, function)
+    pub cases: &'static [(&'static str, fn())],
+    /// Run before g_test_init() (what an old main() did first: the
+    /// environment, a home of the test...)
+    pub init: Option<fn()>,
+    /// Run after the cases (an old main()'s cleanup)
+    pub fini: Option<fn()>,
+}
+
+impl Suite {
+    /// The defaults of the optional fields: `Suite { name, display, cases,
+    /// ..Suite::BASE }`
+    pub const BASE: Suite = Suite { name: "", display: false, cases: &[], init: None, fini: None };
+}
+
+/// A C string of s (panics on a NUL byte); keep it alive while its
+/// pointer is used: `let p = cstr("a"); f(p.as_ptr())`
+pub fn cstr(s: &str) -> CString {
+    CString::new(s).expect("no NUL byte in a test string")
+}
+
+/// The text of a C string the callee keeps (NULL: None)
+///
+/// # Safety
+/// p is NULL or a valid NUL-terminated string living as long as 'a
+pub unsafe fn borrowed<'a>(p: *const c_char) -> Option<&'a str> {
+    if p.is_null() {
+        None
+    } else {
+        Some(unsafe { CStr::from_ptr(p) }.to_str().expect("UTF-8"))
+    }
+}
+
+/// The text of a C string handed over (freed with g_free; NULL: None)
+///
+/// # Safety
+/// p is NULL or a string from g_malloc the caller owns
+pub unsafe fn owned(p: *mut c_char) -> Option<String> {
+    if p.is_null() {
+        return None;
+    }
+    let s = unsafe { CStr::from_ptr(p) }.to_str().expect("UTF-8").to_string();
+    unsafe { glib::ffi::g_free(p.cast()) };
+    Some(s)
+}
+
+/// A NULL-terminated array of C strings (`const gchar* const*`), its
+/// strings kept with it
+pub struct CStrv {
+    strings: Vec<CString>,
+    ptrs: Vec<*const c_char>,
+}
+
+impl CStrv {
+    pub fn new(items: &[&str]) -> Self {
+        let strings: Vec<CString> = items.iter().map(|s| cstr(s)).collect();
+        let mut ptrs: Vec<*const c_char> = strings.iter().map(|s| s.as_ptr()).collect();
+        ptrs.push(std::ptr::null());
+        CStrv { strings, ptrs }
+    }
+    pub fn as_ptr(&self) -> *const *const c_char {
+        self.ptrs.as_ptr()
+    }
+    /// The pointer of item i (to compare a returned pointer with)
+    pub fn item(&self, i: usize) -> *const c_char {
+        self.ptrs[i]
+    }
+}
+
+/// One iteration of the default main context (`g_main_context_iteration`)
+pub fn iterate(may_block: bool) -> bool {
+    // SAFETY: the default context, on the main thread
+    unsafe { glib::ffi::g_main_context_iteration(std::ptr::null_mut(), may_block.into()) != 0 }
+}
+
+/// Iterate the main context (blocking) until done() holds
+pub fn wait_until(mut done: impl FnMut() -> bool) {
+    while !done() {
+        iterate(true);
+    }
+}
+
+/// Iterate the main context (without blocking) until done() holds or the
+/// time is up; the last value of done()
+pub fn wait_for(timeout: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + timeout;
+    while !done() {
+        if Instant::now() >= end {
+            return done();
+        }
+        iterate(false);
+    }
+    true
+}
+
+/// A new directory under the temporary one (`g_dir_make_tmp`), its path
+pub fn tmp_dir(template: &str) -> std::path::PathBuf {
+    let t = cstr(template);
+    // SAFETY: a valid template; the result is a g_malloc'd path
+    let p = unsafe { owned(glib::ffi::g_dir_make_tmp(t.as_ptr(), std::ptr::null_mut())) };
+    p.expect("temporary directory").into()
+}
+
+/// `g_setenv(name, value, TRUE)`: GLib's own environment, read by C and Rust
+/// alike (the suite runs in a process of its own)
+pub fn setenv(name: &str, value: &str) {
+    let (n, v) = (cstr(name), cstr(value));
+    // SAFETY: valid strings; the suite runs on one thread
+    unsafe { glib::ffi::g_setenv(n.as_ptr(), v.as_ptr(), 1) };
+}
+
+/// `g_unsetenv(name)`
+pub fn unsetenv(name: &str) {
+    let n = cstr(name);
+    // SAFETY: a valid string; the suite runs on one thread
+    unsafe { glib::ffi::g_unsetenv(n.as_ptr()) };
+}
+
+/// `g_test_skip(msg)`: the case then returns
+pub fn skip(msg: &str) {
+    let m = cstr(msg);
+    // SAFETY: a valid string, inside a GLib test
+    unsafe { glib::ffi::g_test_skip(m.as_ptr()) };
+}

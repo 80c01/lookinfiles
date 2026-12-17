@@ -1,4 +1,4 @@
-/* Fake disks for the tests of local_machine (tests/test_local_machine.c):
+/* Fake disks for the tests of tests/test_remote.c:
  * a GVolumeMonitor whose mounts and volumes the test sets (fake_disk_add()),
  * handed out by the test's __wrap_g_volume_monitor_get()
  * (-Wl,--wrap=g_volume_monitor_get), and

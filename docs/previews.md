@@ -398,9 +398,10 @@ the sender and subject), mail client databases (previewed as SQLite).
 
 - [ ] Detected by content (magic number) and by extension; unit test in
       `tests/test_file_types.c`.
-- [ ] Parser in a layer 1 module with `tests/test_<module>.c`, including
-      truncated and corrupted fixtures (registered in the Makefile `TESTS`
-      / `TEST_DEPS_*` and in `tools/check_layers.sh`).
+- [ ] Parser in a layer 1 module with a unit test suite
+      (`rust/lookin/tests/unit/<dir>/<module>.rs`, docs/testing.md),
+      including truncated and corrupted fixtures, and an entry in
+      `tools/check_layers.sh`.
 - [ ] One case in `builder_for()` (`preview_formats`).
 - [ ] Bounded read, worker thread, cancellation honoured.
 - [ ] Falls back one level down on parse failure.

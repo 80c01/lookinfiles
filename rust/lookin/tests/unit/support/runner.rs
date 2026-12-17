@@ -1,0 +1,176 @@
+//! The runner of the unit test binary (see main.rs): the parent, which runs
+//! the suites in parallel, each in a child process, and the child, which runs
+//! one suite through GLib's test framework.
+
+use super::Suite;
+use std::ffi::{c_char, c_int, c_void, CString};
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitCode, Stdio};
+use std::time::{Duration, Instant};
+
+/// A suite still running after this long is killed and fails
+const TIMEOUT: Duration = Duration::from_secs(600);
+
+/// The first display number tried by the xvfb-run of each parallel slot
+/// (`-n`, slot added): parallel `xvfb-run -a` may otherwise pick the same
+const XVFB_BASE: usize = 120;
+
+pub fn main(suites: &[&'static Suite]) -> ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    // A child: GLib test arguments (-p /suite, or GLib's own for a subprocess)
+    if args.iter().skip(1).any(|a| a == "-p" || a.starts_with("--GTest")) {
+        child(&args, suites);
+    }
+    parent(&args[0], &args[1..], suites)
+}
+
+/// The root of the repository (rust/lookin/../..)
+pub fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().expect("repository root")
+}
+
+struct Running {
+    suite: &'static Suite,
+    child: Child,
+    log: PathBuf,
+    start: Instant,
+    slot: usize,
+}
+
+fn parent(exe: &str, names: &[String], suites: &[&'static Suite]) -> ExitCode {
+    // cargo test passes no arguments; libtest's own (--quiet...) are ignored
+    let names: Vec<&str> = names.iter().map(String::as_str).filter(|n| !n.starts_with('-')).collect();
+    for n in &names {
+        if !suites.iter().any(|s| s.name == *n) {
+            eprintln!("unit: no suite named {n}");
+            return ExitCode::FAILURE;
+        }
+    }
+    let mut todo: Vec<&'static Suite> =
+        suites.iter().copied().filter(|s| names.is_empty() || names.contains(&s.name)).collect();
+    todo.reverse();
+    if todo.is_empty() {
+        println!("unit: no suite");
+        return ExitCode::SUCCESS;
+    }
+    let exe = std::fs::canonicalize(exe).expect("test binary");
+    let root = repo_root();
+    let logs = std::env::temp_dir().join(format!("lookin-unit-{}", std::process::id()));
+    std::fs::create_dir_all(&logs).expect("log directory");
+    let headless = std::env::var_os("DISPLAY").is_none_or(|d| d.is_empty())
+        && std::env::var_os("WAYLAND_DISPLAY").is_none_or(|d| d.is_empty());
+    let xvfb = headless && Command::new("sh").args(["-c", "command -v xvfb-run"]).stdout(Stdio::null()).status().is_ok_and(|s| s.success());
+    let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let mut running: Vec<Running> = Vec::new();
+    let mut free: Vec<usize> = (0..jobs).rev().collect();
+    let (mut passed, mut failed) = (0, Vec::new());
+    let total = todo.len();
+    while !todo.is_empty() || !running.is_empty() {
+        while let (Some(_), Some(&slot)) = (todo.last(), free.last()) {
+            let suite = todo.pop().unwrap();
+            free.pop();
+            let log = logs.join(format!("{}.log", suite.name));
+            let out = File::create(&log).expect("log file");
+            let err = out.try_clone().expect("log file");
+            let mut cmd = if suite.display && xvfb {
+                let mut c = Command::new("xvfb-run");
+                c.args(["-a", "-n", &(XVFB_BASE + slot).to_string()]).arg(&exe);
+                c
+            } else {
+                Command::new(&exe)
+            };
+            cmd.args(["-p", &format!("/{}", suite.name)]).current_dir(&root).stdout(out).stderr(err).stdin(Stdio::null());
+            let child = cmd.spawn().expect("start a suite");
+            running.push(Running { suite, child, log, start: Instant::now(), slot });
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        let mut i = 0;
+        while i < running.len() {
+            let r = &mut running[i];
+            let status = match r.child.try_wait().expect("wait for a suite") {
+                Some(status) => Some(status.success()),
+                None if r.start.elapsed() > TIMEOUT => {
+                    let _ = r.child.kill();
+                    let _ = r.child.wait();
+                    Some(false)
+                }
+                None => None,
+            };
+            let Some(ok) = status else {
+                i += 1;
+                continue;
+            };
+            let r = running.swap_remove(i);
+            free.push(r.slot);
+            let secs = r.start.elapsed().as_secs_f64();
+            let text = std::fs::read_to_string(&r.log).unwrap_or_default();
+            let skipped = text.lines().filter(|l| l.contains("# SKIP")).count();
+            if ok {
+                passed += 1;
+                let note = if skipped > 0 { format!(", {skipped} skipped") } else { String::new() };
+                println!("ok {} ({secs:.1} s{note})", r.suite.name);
+            } else {
+                let why = if secs > TIMEOUT.as_secs_f64() { " (timed out)" } else { "" };
+                println!("FAIL {}{why}\n{text}", r.suite.name);
+                failed.push(r.suite.name);
+            }
+            let _ = std::fs::remove_file(&r.log);
+        }
+    }
+    let _ = std::fs::remove_dir(&logs);
+    if failed.is_empty() {
+        println!("unit: {passed} suites passed");
+        ExitCode::SUCCESS
+    } else {
+        println!("unit: {} of {total} suites failed: {}", failed.len(), failed.join(" "));
+        ExitCode::FAILURE
+    }
+}
+
+unsafe extern "C" fn run_case(data: *const c_void) {
+    // SAFETY: data is the fn() registered by child()
+    let case: fn() = unsafe { std::mem::transmute::<*const c_void, fn()>(data) };
+    case();
+}
+
+/// Run the suites' cases the GLib way: every case is registered, the GLib
+/// arguments (-p /suite...) choose which run
+fn child(args: &[String], suites: &[&Suite]) -> ! {
+    let owned: Vec<CString> = args.iter().map(|a| CString::new(a.as_str()).unwrap()).collect();
+    let mut argv: Vec<*mut c_char> = owned.iter().map(|a| a.as_ptr() as *mut c_char).collect();
+    argv.push(std::ptr::null_mut());
+    let mut argc = args.len() as c_int;
+    let mut argv_ptr = argv.as_mut_ptr();
+    let mut paths = Vec::new();
+    // A failing assertion: its message and place, then the end of the
+    // process, as g_assert() (the case runs inside a C callback, which a
+    // panic may not unwind through)
+    std::panic::set_hook(Box::new(|info| {
+        eprintln!("FAILED: {info}");
+        std::process::abort();
+    }));
+    // SAFETY: argc/argv as main() receives them, kept alive until exit;
+    // each case is a fn() passed as the data of its GLib test
+    // The suite chosen (-p /<suite>...): its init before g_test_init()
+    let chosen = args.iter().position(|a| a == "-p").and_then(|i| args.get(i + 1)).and_then(|p| p.split('/').nth(1));
+    let suite = suites.iter().find(|s| Some(s.name) == chosen);
+    if let Some(init) = suite.and_then(|s| s.init) {
+        init();
+    }
+    unsafe {
+        glib::ffi::g_test_init(&mut argc, &mut argv_ptr, std::ptr::null::<c_char>());
+        for suite in suites {
+            for (case, f) in suite.cases {
+                let path = CString::new(format!("/{}/{}", suite.name, case)).unwrap();
+                glib::ffi::g_test_add_data_func(path.as_ptr(), *f as *const c_void, Some(run_case));
+                paths.push(path);
+            }
+        }
+        let status = glib::ffi::g_test_run();
+        if let Some(fini) = suite.and_then(|s| s.fini) {
+            fini();
+        }
+        std::process::exit(status);
+    }
+}

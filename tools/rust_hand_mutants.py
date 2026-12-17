@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Hand mutants of a Rust port, caught (or not) by its unit test.
+"""Hand mutants of a module, caught (or not) by its unit test.
 
 Each mutant is one replacement in a file of the working tree; the unit test
 is rebuilt and run, and must fail. The file is put back after each mutant
 (and the build made again from it at the end), whatever happens.
 
-usage: tools/rust_hand_mutants.py --build DIR <test name, e.g. test_panels> < mutants.py
+usage: tools/rust_hand_mutants.py --build DIR <test> < mutants.py
+
+<test>: a suite of the unit test binary (rust/lookin/tests/unit, e.g.
+local_machine), run by `make unit T=<suite>`; or a C unit test still there
+(test_<module>), run under xvfb-run without a display.
 
 mutants.py: a Python list of (name, file under the repository, old, new);
-`old` must occur once in the file. The test runs under xvfb-run when it is
-one of DISPLAY_TESTS (it may need a display).
+`old` must occur once in the file.
 """
 import argparse
 import os
@@ -26,12 +29,18 @@ def main():
     a = ap.parse_args()
     build = os.path.abspath(a.build)
     target = os.path.join(build, "tests", a.test)
-    mk = ["make", "-s", f"-j{os.cpu_count() or 4}", "BUILD_DIR=" + build, target]
+    suite = not os.path.exists(os.path.join(ROOT, "tests", a.test + ".c"))
+    jobs = f"-j{os.cpu_count() or 4}"
+    # A suite: make unit builds it; a C test: its binary first
+    mk = ["true"] if suite else ["make", "-s", jobs, "BUILD_DIR=" + build, target]
     mutants = eval(sys.stdin.read())
     for name, path, old, _ in mutants:
         if open(os.path.join(ROOT, path)).read().count(old) != 1:
             sys.exit(f"{name}: the text to replace is not once in {path}")
-    run = ["xvfb-run", "-a", target] if os.environ.get("DISPLAY") is None else [target]
+    if suite:
+        run = ["make", "-s", jobs, "BUILD_DIR=" + build, "unit", "T=" + a.test]
+    else:
+        run = ["xvfb-run", "-a", target] if os.environ.get("DISPLAY") is None else [target]
     try:
         for name, path, old, new in mutants:
             f = os.path.join(ROOT, path)
@@ -44,7 +53,11 @@ def main():
                     continue
                 r = subprocess.run(["timeout", "600"] + run, cwd=ROOT, capture_output=True, text=True,
                                    errors="replace")
-                failed = [line for line in r.stdout.splitlines() if line.startswith("not ok")]
+                if suite and "could not compile" in r.stderr:
+                    print(f"{name}: BUILD FAIL {r.stderr[-300:]}", flush=True)
+                    continue
+                failed = [line for line in r.stdout.splitlines() + r.stderr.splitlines()
+                          if line.startswith("not ok") or line.startswith("FAILED:")]
                 verdict = "CAUGHT" if r.returncode != 0 else "not caught"
                 print(f"{name}: {verdict} {failed[0][:120] if failed else ''}", flush=True)
             finally:

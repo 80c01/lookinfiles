@@ -47,7 +47,6 @@ extern "C" {
     fn g_themed_icon_get_names(icon: *mut c_void) -> *const *const c_char;
     fn g_file_get_path(file: *mut c_void) -> *mut c_char;
     fn g_utf8_collate_key_for_filename(s: *const c_char, len: isize) -> *mut c_char;
-    fn g_volume_monitor_get() -> *mut c_void;
     fn g_volume_monitor_get_mounts(monitor: *mut c_void) -> *mut GList;
     fn g_volume_monitor_get_volumes(monitor: *mut c_void) -> *mut GList;
     fn g_mount_is_shadowed(mount: *mut c_void) -> Gboolean;
@@ -281,7 +280,7 @@ pub unsafe extern "C" fn disk_volumes_list(monitor: *mut c_void) -> *mut GPtrArr
         root.kind = SYSTEM;
         glib::g_ptr_array_add(out, (root as *mut DiskVolume).cast());
     }
-    let own = if monitor.is_null() { g_volume_monitor_get() } else { null_mut() };
+    let own = if monitor.is_null() { crate::test_hooks::g_volume_monitor_get() } else { null_mut() };
     let monitor = if monitor.is_null() { own } else { monitor };
     let mounts = g_volume_monitor_get_mounts(monitor);
     for m in list_items(mounts) {

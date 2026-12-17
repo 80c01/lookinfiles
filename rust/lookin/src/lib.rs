@@ -9,6 +9,7 @@ pub mod gettext;
 pub mod glib;
 pub mod gtk_glue;
 pub mod mainloop;
+pub mod test_hooks;
 
 /// The entry point (src/main.c until its port)
 pub mod app {

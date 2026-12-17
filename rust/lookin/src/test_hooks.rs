@@ -1,0 +1,65 @@
+//! Seams for the unit tests (rust/lookin/tests/unit): a library function a
+//! test replaces, where the C tests linked a wrap (`-Wl,--wrap=`). The
+//! unit tests are one binary, so a wrap would change the function for every
+//! suite; a hook changes it for the suite that sets it, in its own process.
+//!
+//! A hook is unset in the program: the call goes to the library. The code
+//! calls the function of this module instead of the library's, e.g.
+//! `test_hooks::g_volume_monitor_get()`; a test sets the hook with
+//! `test_hooks::VOLUME_MONITOR_GET.set(Some(fake))`.
+
+use std::ffi::c_void;
+use std::marker::PhantomData;
+use std::sync::atomic::{AtomicPtr, Ordering};
+
+/// A function a test may put in place of a library one: F is a function
+/// pointer type
+pub struct Hook<F: Copy> {
+    f: AtomicPtr<()>,
+    _type: PhantomData<F>,
+}
+
+impl<F: Copy> Hook<F> {
+    pub const fn new() -> Self {
+        Hook { f: AtomicPtr::new(std::ptr::null_mut()), _type: PhantomData }
+    }
+
+    /// Put f in place (None: the library's again)
+    pub fn set(&self, f: Option<F>) {
+        assert_eq!(std::mem::size_of::<F>(), std::mem::size_of::<*mut ()>(), "a hook holds a function pointer");
+        // SAFETY: F is a function pointer (checked size), stored as a pointer
+        let p = f.map_or(std::ptr::null_mut(), |f| unsafe { std::mem::transmute_copy::<F, *mut ()>(&f) });
+        self.f.store(p, Ordering::SeqCst);
+    }
+
+    /// The function put in place, if any
+    pub fn get(&self) -> Option<F> {
+        let p = self.f.load(Ordering::SeqCst);
+        // SAFETY: p was stored by set() from an F
+        (!p.is_null()).then(|| unsafe { std::mem::transmute_copy::<*mut (), F>(&p) })
+    }
+}
+
+impl<F: Copy> Default for Hook<F> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+extern "C" {
+    #[link_name = "g_volume_monitor_get"]
+    fn real_g_volume_monitor_get() -> *mut c_void;
+}
+
+/// The volume monitor (a new reference): local_machine and disk_volumes;
+/// the tests give fake disks (tests/unit/support/fake_volumes.rs)
+pub static VOLUME_MONITOR_GET: Hook<unsafe fn() -> *mut c_void> = Hook::new();
+
+/// # Safety
+/// As g_volume_monitor_get()
+pub unsafe fn g_volume_monitor_get() -> *mut c_void {
+    match VOLUME_MONITOR_GET.get() {
+        Some(f) => unsafe { f() },
+        None => unsafe { real_g_volume_monitor_get() },
+    }
+}
