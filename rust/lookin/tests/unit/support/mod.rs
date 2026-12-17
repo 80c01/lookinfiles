@@ -7,6 +7,7 @@ pub mod display;
 pub mod fake_volumes;
 pub mod garray;
 pub mod preview_doc;
+pub mod md_out;
 pub mod terminal_spy;
 pub mod runner;
 
@@ -167,4 +168,24 @@ pub unsafe fn strv(p: *mut *mut c_char) -> Vec<String> {
     }
     unsafe { glib::ffi::g_strfreev(p) };
     out
+}
+
+/// `g_test_expect_message(domain, level, pattern)`: the next message logged
+/// matching it is expected (not fatal), checked by
+/// `assert_expected_messages()`
+pub fn expect_message(domain: Option<&str>, level: glib::ffi::GLogLevelFlags, pattern: &str) {
+    let (d, p) = (domain.map(cstr), cstr(pattern));
+    // SAFETY: valid strings (GLib copies them), inside a GLib test
+    unsafe { glib::ffi::g_test_expect_message(d.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()), level, p.as_ptr()) };
+}
+
+/// `g_test_assert_expected_messages()`: every expected message came
+#[track_caller]
+pub fn assert_expected_messages() {
+    let at = std::panic::Location::caller();
+    let file = cstr(at.file());
+    // SAFETY: valid strings, inside a GLib test
+    unsafe {
+        glib::ffi::g_test_assert_expected_messages_internal(std::ptr::null(), file.as_ptr(), at.line() as i32, c"".as_ptr())
+    };
 }
