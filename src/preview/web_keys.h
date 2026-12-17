@@ -6,7 +6,7 @@
  * through GTK, so the tab and window shortcuts reach the application as for
  * any widget; a native view takes them all, so it asks here for each key
  * pressed with Ctrl or Alt held, or a function key. Pure, tested in
- * tests/test_web_keys.c. */
+ * rust/lookin/tests/unit/preview/web_keys.rs. */
 #include <gdk/gdk.h>
 
 /* TRUE when keyval with mods (GDK_CONTROL_MASK, GDK_ALT_MASK and
