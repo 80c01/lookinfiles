@@ -666,7 +666,7 @@ Layers, from bottom to top
   next / previous tab: `gt` / `gT`, `C-x <right>` / `<left>` with
   `nav_keys_ctrl_x()`, `Ctrl+Tab`, `Ctrl+PgDn` / `Ctrl+PgUp`, also used by
   the editor modes), `nav_keys_search_lookup()` the keys of the search bar. Pure, tested in
-  `tests/test_nav_keys.c`.
+  `rust/lookin/tests/unit/explorer/nav_keys.rs`.
 - `vim_keys`, `vim_parse`, `vim_motion`, `vim_regex`, `vim_ex` — Vim pieces:
   key codes and `<notation>` (keys are Unicode code points, special keys in
   the private use area), the `["x][count]op[count]motion` grammar
