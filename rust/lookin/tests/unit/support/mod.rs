@@ -5,6 +5,8 @@
 
 pub mod display;
 pub mod fake_volumes;
+pub mod garray;
+pub mod preview_doc;
 pub mod terminal_spy;
 pub mod runner;
 
