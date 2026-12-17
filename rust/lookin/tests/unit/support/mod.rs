@@ -142,3 +142,27 @@ pub fn skip(msg: &str) {
     // SAFETY: a valid string, inside a GLib test
     unsafe { glib::ffi::g_test_skip(m.as_ptr()) };
 }
+
+/// The strings of a NULL-terminated array handed over (freed with
+/// g_strfreev; NULL: empty)
+///
+/// # Safety
+/// p is NULL or a `gchar**` from g_malloc the caller owns
+pub unsafe fn strv(p: *mut *mut c_char) -> Vec<String> {
+    let mut out = Vec::new();
+    if p.is_null() {
+        return out;
+    }
+    let mut i = 0;
+    loop {
+        // SAFETY: a NULL-terminated array
+        let s = unsafe { *p.add(i) };
+        if s.is_null() {
+            break;
+        }
+        out.push(unsafe { CStr::from_ptr(s) }.to_str().expect("UTF-8").to_string());
+        i += 1;
+    }
+    unsafe { glib::ffi::g_strfreev(p) };
+    out
+}
