@@ -3,6 +3,8 @@
 
 #![allow(dead_code)] // each suite uses a part
 
+pub mod app;
+pub mod canvas_page_test;
 pub mod display;
 pub mod fake_volumes;
 pub mod garray;
@@ -10,6 +12,7 @@ pub mod preview_doc;
 pub mod md_out;
 pub mod terminal_spy;
 pub mod runner;
+pub mod widget_tree;
 
 use std::ffi::{c_char, CStr, CString};
 use std::time::{Duration, Instant};
@@ -188,4 +191,34 @@ pub fn assert_expected_messages() {
     unsafe {
         glib::ffi::g_test_assert_expected_messages_internal(std::ptr::null(), file.as_ptr(), at.line() as i32, c"".as_ptr())
     };
+/// The strings of a NULL-terminated vector handed over (freed with
+/// g_strfreev; NULL: None)
+///
+/// # Safety
+/// v is NULL or a vector of g_malloc'd UTF-8 strings the caller owns
+pub unsafe fn owned_strv(v: *mut *mut c_char) -> Option<Vec<String>> {
+    if v.is_null() {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut i = 0;
+    loop {
+        let p = unsafe { *v.add(i) };
+        if p.is_null() {
+            break;
+        }
+        out.push(unsafe { CStr::from_ptr(p) }.to_str().expect("UTF-8").to_string());
+        i += 1;
+    }
+    unsafe { glib::ffi::g_strfreev(v) };
+    Some(out)
+}
+
+/// `g_file_set_contents(path, text)` (a new file put in place, as the C
+/// tests wrote their files), asserted
+pub fn set_contents(path: impl AsRef<std::path::Path>, text: &str) {
+    let p = cstr(path.as_ref().to_str().expect("UTF-8 path"));
+    // SAFETY: a C string, text holding text.len() bytes
+    let ok = unsafe { glib::ffi::g_file_set_contents(p.as_ptr(), text.as_ptr().cast(), text.len() as isize, std::ptr::null_mut()) };
+    assert!(ok != 0, "g_file_set_contents({})", path.as_ref().display());
 }
