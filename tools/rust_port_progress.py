@@ -20,7 +20,9 @@ BEGIN, END = "<!-- progress:begin -->", "<!-- progress:end -->"
 # The first stage-3 commit (step 0, the gtk4 crate)
 STAGE3_START = "174a7ee4"
 # Stays in C by the owner's choice (see the page)
-KEPT_IN_C = {"src/media/jpeg_decode.c", "src/core/ssh_relay_main.c"}
+KEPT_IN_C = {"src/media/jpeg_decode.c", "src/core/ssh_relay_main.c",
+             # the web engines: WebKitGTK and WebView2 cannot be checked here
+             "src/preview/web_engine_webkit.c", "src/preview/web_engine_win.c"}
 # Stage 3 steps by folder of src/ (docs/architecture.md layers)
 STEPS = [
     ("1", "Leaf widgets and theme", ["widgets", "theme"]),
@@ -103,6 +105,7 @@ def main():
 
     c_files = [p for p in sorted(glob.glob("src/*/*.c") + glob.glob("src/*.c")) if p not in KEPT_IN_C]
     c_lines = sum(lines_of(p) for p in c_files)
+    kept_lines = sum(lines_of(p) for p in KEPT_IN_C if os.path.exists(p))
     rs_files = glob.glob("rust/lookin/src/*/*.rs")
     rs_lines = sum(lines_of(p) for p in rs_files)
     stage3 = ported_commits()
@@ -123,16 +126,18 @@ def main():
            "below: do not edit by hand._", "",
            f"**Whole port** (lines): {bar(rs_lines, rs_lines + c_lines)}  ",
            f"{rs_lines:,} lines of Rust, {c_lines:,} lines of C left in {len(c_files)} files "
-           f"(jpeg_decode and ssh_relay_main stay in C).", "",
+           f"(jpeg_decode, ssh_relay_main and the two web engines stay in C: {kept_lines:,} lines).", "",
            "```mermaid",
            "pie showData title Lines of code",
            f'    "Rust" : {rs_lines}',
            f'    "C left" : {c_lines}',
+           f'    "C kept" : {kept_lines}',
            "```", "",
            "| Stage | Scope | State |", "|---|---|---|",
            "| 1 | Modules with a unit test, no GTK | ✅ done |",
            "| 2 | No unit test, no widgets | ✅ done |",
-           "| 3 | Widgets and the window (gtk4-rs) | 🔄 in progress |", "",
+           "| 3 | Widgets and the window (gtk4-rs) | "
+           + ("✅ done" if current is None else "🔄 in progress") + " |", "",
            "### Stage 3 by step", "",
            "| Step | Scope | Modules ported | C files left | C lines left | Progress |",
            "|---|---|---|---|---|---|",
@@ -144,21 +149,24 @@ def main():
         out.append(f"| {key} {mark} | {name} | {n_done} | {n_left} | "
                    f"{sum(lines_of(p) for p in left[key]):,} | {bar(n_done, n_done + n_left)} |")
 
-    if current is not None:
-        out += ["", f"### Step {current}, module by module", "",
+    # The step in progress; once the port is done, every step (the record of
+    # each module's commit and checks)
+    listed = [current] if current is not None else [k for k, _, _ in STEPS if done[k]]
+    head = sh("git", "rev-parse", "--short=8", "HEAD").strip()
+    for step in listed:
+        out += ["", f"### Step {step}, module by module", "",
                 "✅ ported · ▶ next · ⏳ to do. Seeds: differential test seeds × rounds; "
                 "mutants: caught / made.", "",
                 "| | Module | C lines | Commit | Date | Seeds | Mutants |",
                 "|---|---|---|---|---|---|---|"]
-        head = sh("git", "rev-parse", "--short=8", "HEAD").strip()
-        for m in done[current]:
+        for m in done[step]:
             h, date, removed, _ = stage3[m]
             # The commit of the port holds this page: its own hash would change it
             if h == head[:len(h)]:
                 h = "this commit"
             seeds, mutants = checks(rows.get(m))
             out.append(f"| ✅ | {m} | {removed:,} | {h} | {date} | {seeds} | {mutants} |")
-        todo = sorted(left[current], key=lines_of)
+        todo = sorted(left[step], key=lines_of)
         for i, p in enumerate(todo):
             name = os.path.basename(p)[:-2]
             out.append(f"| {'▶' if i == 0 else '⏳'} | {name} | {lines_of(p):,} | | | | |")

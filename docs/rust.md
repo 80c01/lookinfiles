@@ -1,9 +1,14 @@
 # LookinFiles in Rust
 
-The `rust-port` branch moves LookinFiles from C to Rust one module at a time. The
-application works at every commit: the program is a Rust binary that links
-the C modules not ported yet, and each ported module keeps the C interface
-of its header, so its C callers and its unit test do not change.
+LookinFiles is written in Rust since December 2026. It was ported from C one
+module at a time, the application working at every commit; the tag `c-final`
+is the last C version. The program is a Rust binary; each module keeps the C
+interface of its header, so the C unit tests and tools call it unchanged.
+Four files stay in C, by choice: `src/core/ssh_relay_main.c` (the `main` of
+the Windows relay), `src/media/jpeg_decode.c` (libjpeg's `longjmp` error
+handling and version-dependent structures) and the two web engines
+`src/preview/web_engine_webkit.c` and `web_engine_win.c` (WebKitGTK and
+WebView2, which cannot be checked here).
 
 ## Layout
 
@@ -25,6 +30,9 @@ the CI builds the code with that version: raise both together.
 
 ## Porting a module
 
+How each module was ported (kept for the C files left, should one of them be
+ported one day).
+
 1. Write `rust/lookin/src/<dir>/<module>.rs` with the functions of
    `src/<dir>/<module>.h`, `#[no_mangle] pub extern "C"`, same names and
    types (`#[repr(C)]` for the structures of the header). Declare it in the
@@ -43,7 +51,7 @@ the CI builds the code with that version: raise both together.
 Memory: a string or block C frees with `g_free()` is allocated with
 `glib::strdup()` / `g_malloc()`; never hand C a `Box` or a `CString`.
 
-Calls into C modules not ported yet go through their bindings in
+Calls into the C files left go through their bindings in
 `rust/lookin/src/capi.rs` (a file at the top of `src/` is never taken for a
 ported module). User-visible strings are translated with
 `gettext::tr("...")`, the `_("...")` of C: `make pot` reads the Rust files
@@ -108,6 +116,6 @@ modules it calls are, or calls the C ones through their header.
 
 ## Progress
 
-The list of ported modules is `rust/lookin/src/*/*.rs`. Where the port stands,
-what is left, the differential tests (`tools/rust_diff/`) and how a port is
-checked: [docs/rust-port-status.md](rust-port-status.md).
+The port is finished (2026-12-14). How it went, module by module, the
+differential tests (`tools/rust_diff/`), how a port was checked and the
+points left open: [docs/rust-port-status.md](rust-port-status.md).
