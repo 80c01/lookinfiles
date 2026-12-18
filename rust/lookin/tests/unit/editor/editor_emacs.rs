@@ -1,0 +1,2038 @@
+//! editor_emacs: the modeline and minibuffer built, the echo area, the
+//! prompts with their callbacks and Tab completion, the M-x commands,
+//! saving and reverting (with a file changed on disk), the prefixes (C-x,
+//! M-g, C-h, C-g), moves with and without the mark, kill / yank, undo /
+//! redo, the case and fill keys, pages and C-l, the incremental search
+//! (steps, DEL, C-w, wrapping, failing, case, accepting and cancelling,
+//! other keys ending it). The editor and editor_modes (Rust) are real: the
+//! text the commands change, the alignment tags, the wrapping, the files
+//! written (the files-changed event seen), the closes asking (answered
+//! Cancel), the splits (closed), the line numbers, the modes switched, the
+//! buffer opened, the notebook stepped, the messages in the echo area.
+
+use crate::support::app::gstr;
+use crate::support::display::no_display;
+use crate::support::{borrowed, cstr, owned, setenv, set_contents, tmp_dir, Suite};
+use glib::ffi::{gboolean, gpointer, GList, GPtrArray};
+use glib::gobject_ffi as go;
+use gtk4::ffi as g;
+use gtk4::ffi::GtkWidget;
+use gtk4::gdk::ffi as gdk;
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL};
+use lookin::core::app_types::{AppData, EditorTab};
+use lookin::editor::editor::editor_close_tab;
+use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE};
+use lookin::editor::editor_emacs::*;
+use lookin::editor::editor_fold::editor_fold_release;
+use lookin::editor::editor_modes_private::*;
+use lookin::editor::editor_notepad::notepad_build_ui;
+use lookin::editor::editor_vim::{vim_build_ui, vim_free};
+use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record, editor_watch_set_hooks, EditorWatchHooks};
+use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers};
+use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_is_open, app_dialog_window_overlay_new};
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_char, c_int, c_uint, CStr};
+use std::path::PathBuf;
+use std::ptr::{null, null_mut};
+
+pub const SUITE: Suite = Suite {
+    name: "editor_emacs",
+    display: true,
+    cases: &[
+        ("build", build),
+        ("echo", echo_case),
+        ("prompt", prompt),
+        ("completion", completion),
+        ("mx", mx_case),
+        ("save_revert", save_revert),
+        ("prefixes", prefixes),
+        ("moves", moves),
+        ("kill_yank", kill_yank),
+        ("pages", pages),
+        ("isearch", isearch),
+        ("isearch_exit", isearch_exit),
+        ("isearch_many", isearch_many),
+    ],
+    init: Some(init),
+    ..Suite::BASE
+};
+
+thread_local! {
+    static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
+    static THE_WORLD: Cell<*mut World> = const { Cell::new(null_mut()) };
+    static ANSWERS: Cell<c_int> = const { Cell::new(0) };
+    static CLIP_TEXT: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+fn init() {
+    setenv("LANGUAGE", "C");
+    // SAFETY: a timeout of the default main context, kept for the run (as
+    // the C did)
+    unsafe { glib::ffi::g_timeout_add(5, Some(answer_close), null_mut()) };
+}
+
+fn events_push(s: &str) {
+    EVENTS.with(|e| e.borrow_mut().push_str(s));
+}
+
+fn events_clear() {
+    EVENTS.with(|e| e.borrow_mut().clear());
+}
+
+#[track_caller]
+fn events_are(expected: &str) {
+    EVENTS.with(|e| {
+        assert_eq!(*e.borrow(), expected);
+        e.borrow_mut().clear();
+    });
+}
+
+#[repr(C)]
+struct World {
+    app: *mut AppData,
+    tab: EditorTab,
+    st: EditorModeState,
+    win: *mut GtkWidget,
+    bx: *mut GtkWidget,
+    dir: Option<PathBuf>,
+}
+
+fn the_world() -> *mut World {
+    THE_WORLD.with(Cell::get)
+}
+
+fn tab_id(tab: *mut EditorTab) -> &'static str {
+    let w = the_world();
+    // SAFETY: the world live while set
+    if !w.is_null() && tab == unsafe { &raw mut (*w).tab } {
+        "t0"
+    } else if tab.is_null() {
+        "null"
+    } else {
+        "?"
+    }
+}
+
+/// A save by the real editor_save_current_force(): the files changed
+unsafe extern "C" fn on_files_changed(app: *mut AppData) {
+    events_push(&format!("[save {}]", tab_id((*app).last_focused_editor)));
+}
+
+unsafe extern "C" fn on_next_panel(_app: *mut AppData) {
+    events_push("[next panel]");
+}
+
+fn iter() -> g::GtkTextIter {
+    // SAFETY: a plain struct, filled by GTK before use
+    unsafe { std::mem::zeroed() }
+}
+
+fn world_new(name: Option<&str>, text: &str) -> *mut World {
+    // SAFETY: GTK started; a zeroed World (pointers, integers: valid zeroed)
+    unsafe {
+        let w = Box::into_raw(Box::new(std::mem::zeroed::<World>()));
+        std::ptr::write(&raw mut (*w).dir, None);
+        THE_WORLD.with(|c| c.set(w));
+        (*w).app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        app_events_subscribe((*w).app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
+        app_events_subscribe((*w).app, APP_EVENT_FILES_CHANGED, Some(on_files_changed));
+        (*w).win = g::gtk_window_new();
+        g::gtk_window_set_default_size((*w).win.cast(), 400, 300);
+        (*(*w).app).window = (*w).win.cast();
+        let t: *mut EditorTab = &raw mut (*w).tab;
+        (*t).app = (*w).app;
+        (*t).name = name.map_or(null_mut(), gstr);
+        (*t).mode = if name.is_some_and(|n| n.ends_with(".org")) { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS };
+        (*t).mode_state = (&raw mut (*w).st).cast();
+        #[cfg(have_gsv)]
+        {
+            extern "C" {
+                fn gtk_source_buffer_new(table: *mut std::ffi::c_void) -> *mut g::GtkTextBuffer;
+            }
+            (*t).buffer = gtk_source_buffer_new(null_mut()); // a split's view shares it
+        }
+        #[cfg(not(have_gsv))]
+        {
+            (*t).buffer = g::gtk_text_buffer_new(null_mut());
+        }
+        let c = cstr(text);
+        g::gtk_text_buffer_set_text((*t).buffer, c.as_ptr(), -1);
+        let mut s = iter();
+        g::gtk_text_buffer_get_start_iter((*t).buffer, &mut s);
+        g::gtk_text_buffer_place_cursor((*t).buffer, &s);
+        // the view's own cursor, as editor_view_build() keeps it (a split's
+        // view closed gives it back)
+        (*t).view_insert = g::gtk_text_buffer_create_mark((*t).buffer, null(), &s, 0);
+        (*t).view_bound = g::gtk_text_buffer_create_mark((*t).buffer, null(), &s, 0);
+        g::gtk_text_buffer_set_modified((*t).buffer, 0);
+        (*w).st.tab = t;
+        (*w).st.app = (*w).app;
+        (*t).view = g::gtk_text_view_new_with_buffer((*t).buffer);
+        (*t).scroll = g::gtk_scrolled_window_new();
+        g::gtk_scrolled_window_set_child((*t).scroll.cast(), (*t).view);
+        g::gtk_widget_set_vexpand((*t).scroll, 1);
+        let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        g::gtk_box_append(bx.cast(), (*t).scroll);
+        (*t).tab_label = go::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast();
+        g::gtk_box_append((*t).tab_label.cast(), g::gtk_image_new());
+        g::gtk_box_append((*t).tab_label.cast(), g::gtk_label_new(null()));
+        let st: *mut EditorModeState = &raw mut (*w).st;
+        emacs_build_ui(t, st);
+        // the other modes' bars too: the real editor_set_tab_mode() switches
+        notepad_build_ui(t, st);
+        vim_build_ui(t, st);
+        g::gtk_box_append(bx.cast(), (*w).st.emacs_box);
+        g::gtk_box_append(bx.cast(), (*w).st.np_box);
+        g::gtk_box_append(bx.cast(), (*w).st.vim_box);
+        g::gtk_widget_set_visible((*w).st.np_box, 0);
+        g::gtk_widget_set_visible((*w).st.vim_box, 0);
+        (*w).bx = bx;
+        g::gtk_window_set_child((*w).win.cast(), app_dialog_window_overlay_new(bx));
+        (*(*w).app).editors = glib::ffi::g_list_append(null_mut(), t.cast());
+        g::gtk_window_present((*w).win.cast());
+        events_clear();
+        w
+    }
+}
+
+/// The views the real editor makes (a split's, a buffer's), not the test's
+fn made_view(w: *mut World) -> *mut EditorTab {
+    // SAFETY: the world's editor list
+    unsafe {
+        let mut l: *mut GList = (*(*w).app).editors;
+        while !l.is_null() {
+            if (*l).data != (&raw mut (*w).tab).cast() {
+                return (*l).data.cast();
+            }
+            l = (*l).next;
+        }
+    }
+    null_mut()
+}
+
+fn world_free(w: *mut World) {
+    // SAFETY: a world of world_new(), freed once
+    unsafe {
+        let st: *mut EditorModeState = &raw mut (*w).st;
+        let mut t = made_view(w);
+        while !t.is_null() {
+            editor_close_tab((*w).app, t);
+            t = made_view(w);
+        }
+        editor_watch_free((*w).app); // (save watches the file)
+        // The test's own tab: its fold timers stopped, or they would read this
+        // world's app in a later test's loop
+        editor_fold_release(&raw mut (*w).tab);
+        glib::ffi::g_list_free((*(*w).app).editors);
+        (*(*w).app).editors = null_mut();
+        vim_free(&raw mut (*w).tab);
+        THE_WORLD.with(|c| c.set(null_mut())); // (no dialog to answer any more)
+        g::gtk_window_destroy((*w).win.cast());
+        while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
+        editor_watch_free((*w).app);
+        go::g_object_unref((*w).tab.buffer.cast());
+        go::g_object_unref((*w).tab.tab_label.cast());
+        glib::ffi::g_free((*w).tab.name.cast());
+        glib::ffi::g_free((*w).tab.path.cast());
+        glib::ffi::g_free((*st).emacs_last_search.cast());
+        glib::ffi::g_free((*st).emacs_qr_find.cast());
+        glib::ffi::g_free((*st).emacs_qr_rep.cast());
+        glib::ffi::g_free((*st).emacs_prompt_data.cast());
+        if !(*st).emacs_completions.is_null() {
+            glib::ffi::g_ptr_array_unref((*st).emacs_completions);
+        }
+        if !(*st).emacs_is_steps.is_null() {
+            glib::ffi::g_array_unref((*st).emacs_is_steps);
+        }
+        if let Some(dir) = &(*w).dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        glib::ffi::g_free((*w).app.cast());
+        drop(Box::from_raw(w));
+    }
+}
+
+/// The question the real editor_close_tab() asks for a modified file
+/// without another view: logged as [close <name>], answered Cancel (the
+/// tab kept)
+unsafe fn find_label_ending(w: *mut GtkWidget, end: &str) -> *mut GtkWidget {
+    if go::g_type_check_instance_is_a(w.cast(), g::gtk_label_get_type()) != 0
+        && borrowed(g::gtk_label_get_text(w.cast())).unwrap_or("").ends_with(end)
+    {
+        return w;
+    }
+    let mut c = g::gtk_widget_get_first_child(w);
+    while !c.is_null() {
+        let f = find_label_ending(c, end);
+        if !f.is_null() {
+            return f;
+        }
+        c = g::gtk_widget_get_next_sibling(c);
+    }
+    null_mut()
+}
+
+unsafe extern "C" fn answer_close(_data: gpointer) -> gboolean {
+    let w = the_world();
+    if w.is_null() || app_dialog_is_open((*w).win.cast()) == 0 {
+        return glib::ffi::G_SOURCE_CONTINUE;
+    }
+    const END: &str = " has unsaved changes. Close anyway?";
+    let l = find_label_ending((*w).win, END);
+    assert!(!l.is_null());
+    let text = borrowed(g::gtk_label_get_text(l.cast())).unwrap_or("").to_string();
+    events_push(&format!("[close {}]", &text[..text.len() - END.len()]));
+    app_dialog_dismiss_top((*w).win.cast());
+    glib::ffi::G_SOURCE_CONTINUE
+}
+
+/// A split made (the real editor_split_tab(): a second view of the file in
+/// a notebook of its own, right of or below the tab's) logged and closed
+fn log_split(w: *mut World) {
+    let twin = made_view(w);
+    if twin.is_null() {
+        return;
+    }
+    // SAFETY: the world and the view the editor made
+    unsafe {
+        assert!((*twin).buffer == (*w).tab.buffer);
+        let paned = g::gtk_widget_get_parent((*twin).nb);
+        assert!(go::g_type_check_instance_is_a(paned.cast(), g::gtk_paned_get_type()) != 0);
+        assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb);
+        let right = g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_HORIZONTAL;
+        events_push(&format!("[split t0 {}]", if right { "right" } else { "down" }));
+        editor_close_tab((*w).app, twin);
+        assert!(made_view(w).is_null());
+        g::gtk_widget_grab_focus((*w).tab.view);
+        (*(*w).app).last_focused_editor = &raw mut (*w).tab;
+    }
+}
+
+fn settle(_w: *mut World, ms: i64) {
+    // SAFETY: the default main context
+    unsafe {
+        let end = glib::ffi::g_get_monotonic_time() + ms * 1000;
+        while glib::ffi::g_get_monotonic_time() < end {
+            while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
+            glib::ffi::g_usleep(1000);
+        }
+    }
+}
+
+fn st(w: *mut World) -> *mut EditorModeState {
+    // SAFETY: a world
+    unsafe { &raw mut (*w).st }
+}
+
+fn tabp(w: *mut World) -> *mut EditorTab {
+    // SAFETY: a world
+    unsafe { &raw mut (*w).tab }
+}
+
+fn buf(w: *mut World) -> *mut g::GtkTextBuffer {
+    // SAFETY: a world
+    unsafe { (*w).tab.buffer }
+}
+
+fn key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
+    // SAFETY: the world's tab and state
+    unsafe { emacs_handle_key(tabp(w), st(w), keyval as c_uint, mods as c_uint) != 0 }
+}
+
+/// Feed the minibuffer's key controller
+fn mb_key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
+    let mut r: gboolean = 0;
+    let mut fed = false;
+    // SAFETY: the entry's controllers, each a new reference dropped here
+    unsafe {
+        let ctrls = g::gtk_widget_observe_controllers((*st(w)).emacs_mb_entry);
+        let n = gtk4::gio::ffi::g_list_model_get_n_items(ctrls);
+        let mut i = 0;
+        while i < n && !fed {
+            let c = gtk4::gio::ffi::g_list_model_get_item(ctrls, i) as *mut go::GObject;
+            if go::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0
+                && g::gtk_event_controller_get_propagation_phase(c.cast()) == g::GTK_PHASE_CAPTURE
+            {
+                go::g_signal_emit_by_name(c, c"key-pressed".as_ptr(), keyval as c_uint, 0 as c_uint, mods as c_uint,
+                                          &mut r as *mut gboolean);
+                fed = true;
+            }
+            go::g_object_unref(c);
+            i += 1;
+        }
+        go::g_object_unref(ctrls.cast());
+    }
+    assert!(fed);
+    r != 0
+}
+
+/// Characters typed in the minibuffer, one at a time
+fn type_(w: *mut World, text: &str) {
+    for ch in text.chars() {
+        let mut b = [0u8; 4];
+        let s = ch.encode_utf8(&mut b);
+        let mut pos: c_int = -1;
+        // SAFETY: the entry; s.len() bytes of UTF-8
+        unsafe {
+            g::gtk_editable_insert_text((*st(w)).emacs_mb_entry.cast(), s.as_ptr().cast(), s.len() as c_int, &mut pos)
+        };
+    }
+}
+
+fn set_entry(w: *mut World, text: &str) {
+    let c = cstr(text);
+    // SAFETY: the entry
+    unsafe { g::gtk_editable_set_text((*st(w)).emacs_mb_entry.cast(), c.as_ptr()) };
+}
+
+fn activate(w: *mut World, text: &str) {
+    set_entry(w, text);
+    // SAFETY: the entry
+    unsafe { go::g_signal_emit_by_name((*st(w)).emacs_mb_entry.cast(), c"activate".as_ptr()) };
+}
+
+fn label(l: *mut GtkWidget) -> String {
+    // SAFETY: a label
+    unsafe { borrowed(g::gtk_label_get_text(l.cast())).unwrap_or("").to_string() }
+}
+
+fn echo(w: *mut World) -> String {
+    // SAFETY: the world's state
+    label(unsafe { (*st(w)).emacs_mb_echo })
+}
+
+fn entry(w: *mut World) -> String {
+    // SAFETY: the entry
+    unsafe { borrowed(g::gtk_editable_get_text((*st(w)).emacs_mb_entry.cast())).unwrap_or("").to_string() }
+}
+
+fn visible(w: *mut GtkWidget) -> bool {
+    // SAFETY: a widget
+    unsafe { g::gtk_widget_get_visible(w) != 0 }
+}
+
+fn has_class(w: *mut GtkWidget, class: &CStr) -> bool {
+    // SAFETY: a widget, a C string
+    unsafe { g::gtk_widget_has_css_class(w, class.as_ptr()) != 0 }
+}
+
+fn mini_mode(w: *mut World) -> EmacsMiniMode {
+    // SAFETY: the world's state
+    unsafe { (*st(w)).emacs_mini_mode }
+}
+
+fn emacs_echo_(w: *mut World, msg: Option<&str>) {
+    let c = msg.map(cstr);
+    // SAFETY: the world's tab, a string or NULL
+    unsafe { emacs_echo(tabp(w), c.as_ref().map_or(null(), |c| c.as_ptr())) };
+}
+
+/// The cursor's line after an alignment, as an event: its leading spaces
+/// (the padding of a width) and the alignment tags on it
+fn note_align(w: *mut World) {
+    const NAMES: [&str; 4] = ["align-left", "align-center", "align-right", "align-fill"];
+    // SAFETY: the world's buffer, its tags
+    unsafe {
+        let mut it = iter();
+        g::gtk_text_buffer_get_iter_at_mark(buf(w), &mut it, g::gtk_text_buffer_get_insert(buf(w)));
+        g::gtk_text_iter_set_line_offset(&mut it, 0);
+        let mut end = it;
+        if g::gtk_text_iter_ends_line(&end) == 0 {
+            g::gtk_text_iter_forward_to_line_end(&mut end);
+        }
+        let line = owned(g::gtk_text_iter_get_text(&it, &end)).unwrap_or_default();
+        let pad = line.bytes().take_while(|&b| b == b' ').count();
+        events_push(&format!("[{} {}", pad, &line[pad..]));
+        let table = g::gtk_text_buffer_get_tag_table(buf(w));
+        for name in NAMES {
+            let c = cstr(name);
+            let t = g::gtk_text_tag_table_lookup(table, c.as_ptr());
+            if t.is_null() {
+                continue;
+            }
+            let mut p = it;
+            let mut on = false;
+            while !on && g::gtk_text_iter_compare(&p, &end) <= 0 {
+                on = g::gtk_text_iter_has_tag(&p, t) != 0;
+                if g::gtk_text_iter_forward_char(&mut p) == 0 {
+                    break;
+                }
+            }
+            if on {
+                events_push(&format!(" {name}"));
+            }
+        }
+        events_push("]");
+    }
+}
+
+/// The text, as an event
+fn note_text(w: *mut World) {
+    let t = text_of(w);
+    events_push(&format!("[{t}]"));
+}
+
+fn cursor(w: *mut World) -> c_int {
+    // SAFETY: the world's buffer
+    unsafe {
+        let mut it = iter();
+        g::gtk_text_buffer_get_iter_at_mark(buf(w), &mut it, g::gtk_text_buffer_get_insert(buf(w)));
+        g::gtk_text_iter_get_offset(&it)
+    }
+}
+
+fn bound(w: *mut World) -> c_int {
+    // SAFETY: the world's buffer
+    unsafe {
+        let mut it = iter();
+        g::gtk_text_buffer_get_iter_at_mark(buf(w), &mut it, g::gtk_text_buffer_get_selection_bound(buf(w)));
+        g::gtk_text_iter_get_offset(&it)
+    }
+}
+
+fn cursor_at(w: *mut World, offset: c_int) {
+    // SAFETY: the world's buffer
+    unsafe {
+        let mut it = iter();
+        g::gtk_text_buffer_get_iter_at_offset(buf(w), &mut it, offset);
+        g::gtk_text_buffer_place_cursor(buf(w), &it);
+    }
+}
+
+fn mark_of(w: *mut World) -> c_int {
+    // SAFETY: the world's buffer and mark
+    unsafe {
+        assert!(!(*st(w)).emacs_mark.is_null());
+        let mut it = iter();
+        g::gtk_text_buffer_get_iter_at_mark(buf(w), &mut it, (*st(w)).emacs_mark);
+        g::gtk_text_iter_get_offset(&it)
+    }
+}
+
+fn text_of(w: *mut World) -> String {
+    // SAFETY: the world's buffer
+    unsafe {
+        let (mut a, mut e) = (iter(), iter());
+        g::gtk_text_buffer_get_bounds(buf(w), &mut a, &mut e);
+        owned(g::gtk_text_buffer_get_text(buf(w), &a, &e, 1)).unwrap_or_default()
+    }
+}
+
+#[track_caller]
+fn assert_text(w: *mut World, expected: &str) {
+    assert_eq!(text_of(w), expected);
+}
+
+fn set_text(w: *mut World, text: &str) {
+    let c = cstr(text);
+    // SAFETY: the world's buffer
+    unsafe { g::gtk_text_buffer_set_text(buf(w), c.as_ptr(), -1) };
+}
+
+/// The ranges of a tag, as "[a b] [c d]"
+fn tag_ranges(w: *mut World, name: &str) -> String {
+    let mut s = String::new();
+    let c = cstr(name);
+    // SAFETY: the world's buffer, its tags
+    unsafe {
+        let t = g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table(buf(w)), c.as_ptr());
+        if t.is_null() {
+            return s;
+        }
+        let mut it = iter();
+        g::gtk_text_buffer_get_start_iter(buf(w), &mut it);
+        loop {
+            if g::gtk_text_iter_starts_tag(&it, t) != 0 {
+                let sep = if !s.is_empty() { " " } else { "" };
+                s.push_str(&format!("{sep}[{}", g::gtk_text_iter_get_offset(&it)));
+            }
+            if g::gtk_text_iter_ends_tag(&it, t) != 0 {
+                s.push_str(&format!(" {}]", g::gtk_text_iter_get_offset(&it)));
+            }
+            if g::gtk_text_iter_forward_char(&mut it) == 0 {
+                break;
+            }
+        }
+        if g::gtk_text_iter_ends_tag(&it, t) != 0 {
+            s.push_str(&format!(" {}]", g::gtk_text_iter_get_offset(&it)));
+        }
+    }
+    s
+}
+
+#[track_caller]
+fn assert_tag(w: *mut World, name: &str, expected: &str) {
+    assert_eq!(tag_ranges(w, name), expected);
+}
+
+/// The strings of a GPtrArray of strings
+unsafe fn strings(a: *mut GPtrArray) -> Vec<String> {
+    (0..(*a).len as usize)
+        .map(|i| borrowed(*(*a).pdata.add(i) as *const c_char).unwrap_or("").to_string())
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+
+fn build() {
+    if no_display() {
+        return;
+    }
+    let w = world_new(Some("notes.txt"), "x");
+    let s = st(w);
+    // SAFETY: the world's state and widgets
+    unsafe {
+        assert!(g::gtk_widget_get_parent((*s).emacs_modeline) == (*s).emacs_box);
+        assert!(g::gtk_widget_get_next_sibling((*s).emacs_modeline) == (*s).emacs_minibuffer);
+        assert!(has_class((*s).emacs_modeline, c"emacs-modeline"));
+        assert!(has_class((*s).emacs_minibuffer, c"emacs-minibuffer"));
+        assert_eq!(g::gtk_orientable_get_orientation((*s).emacs_box.cast()), g::GTK_ORIENTATION_VERTICAL);
+        assert_eq!(g::gtk_box_get_spacing((*s).emacs_modeline.cast()), 6);
+        assert_eq!(g::gtk_box_get_spacing((*s).emacs_minibuffer.cast()), 0);
+        // the modeline: status, name, position, line / column, VC, modes, dashes
+        let order = [(*s).emacs_ml_status, (*s).emacs_ml_bufname, (*s).emacs_ml_pos, (*s).emacs_ml_linecol,
+                     (*s).emacs_ml_vc, (*s).emacs_ml_modes];
+        let mut c = g::gtk_widget_get_first_child((*s).emacs_modeline);
+        for o in order {
+            assert!(c == o);
+            c = g::gtk_widget_get_next_sibling(c);
+        }
+        assert!(!c.is_null());
+        assert!(g::gtk_widget_get_next_sibling(c).is_null());
+        assert_eq!(label((*s).emacs_ml_status), "-U:--- ");
+        assert!(has_class((*s).emacs_ml_status, c"emacs-modeline-status"));
+        assert_eq!(label((*s).emacs_ml_bufname), "notes.txt");
+        assert!(has_class((*s).emacs_ml_bufname, c"emacs-modeline-bufname"));
+        assert_eq!(g::gtk_label_get_ellipsize((*s).emacs_ml_bufname.cast()), gtk4::pango::ffi::PANGO_ELLIPSIZE_MIDDLE);
+        assert_eq!(label((*s).emacs_ml_modes), "  (Text Fill)  ");
+        assert!(has_class((*s).emacs_ml_modes, c"emacs-modeline-mode"));
+        assert_eq!(g::gtk_label_get_ellipsize((*s).emacs_ml_modes.cast()), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
+        let cur = g::gtk_widget_get_cursor((*s).emacs_ml_modes);
+        assert_eq!(if !cur.is_null() { borrowed(gdk::gdk_cursor_get_name(cur)) } else { None }, Some("pointer"));
+        let mut click = false;
+        let ctrls = g::gtk_widget_observe_controllers((*s).emacs_ml_modes);
+        for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(ctrls) {
+            let o = gtk4::gio::ffi::g_list_model_get_item(ctrls, i) as *mut go::GObject;
+            if go::g_type_check_instance_is_a(o.cast(), g::gtk_gesture_click_get_type()) != 0 {
+                let t = (*(*o).g_type_instance.g_class).g_type;
+                click = go::g_signal_has_handler_pending(o.cast(), go::g_signal_lookup(c"released".as_ptr(), t), 0, 0)
+                    != 0;
+            }
+            go::g_object_unref(o);
+        }
+        go::g_object_unref(ctrls.cast());
+        assert!(click);
+        assert_eq!(label((*s).emacs_ml_pos), "Top");
+        assert_eq!(label((*s).emacs_ml_linecol), "L1 C1");
+        assert_eq!(label((*s).emacs_ml_vc), "");
+        assert_eq!(g::gtk_label_get_ellipsize((*s).emacs_ml_vc.cast()), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
+        for l in [(*s).emacs_ml_pos, (*s).emacs_ml_linecol, (*s).emacs_ml_vc] {
+            assert!(has_class(l, c"emacs-modeline-pos"));
+        }
+        // the dashes, clipped, fill the rest
+        assert!(go::g_type_check_instance_is_a(c.cast(), g::gtk_scrolled_window_get_type()) != 0);
+        let dash = g::gtk_viewport_get_child(g::gtk_scrolled_window_get_child(c.cast()).cast());
+        assert!(go::g_type_check_instance_is_a(dash.cast(), g::gtk_label_get_type()) != 0);
+        assert_eq!(label(dash).len(), 80);
+        assert_ne!(g::gtk_widget_get_hexpand(dash), 0);
+        assert_eq!(g::gtk_label_get_xalign(dash.cast()), 0.0);
+        assert!(has_class(dash, c"emacs-modeline-pos"));
+        // the minibuffer: prompt, entry (hidden), echo
+        let c = g::gtk_widget_get_first_child((*s).emacs_minibuffer);
+        assert!(c == (*s).emacs_mb_prompt);
+        assert!(g::gtk_widget_get_next_sibling(c) == (*s).emacs_mb_entry);
+        assert!(g::gtk_widget_get_next_sibling((*s).emacs_mb_entry) == (*s).emacs_mb_echo);
+        assert!(!visible((*s).emacs_mb_prompt));
+        assert!(has_class((*s).emacs_mb_prompt, c"emacs-minibuffer-prompt"));
+        assert!(!visible((*s).emacs_mb_entry));
+        assert!(has_class((*s).emacs_mb_entry, c"emacs-minibuffer-entry"));
+        assert!(has_class((*s).emacs_mb_entry, c"flat"));
+        assert_eq!(g::gtk_widget_get_margin_end((*s).emacs_mb_entry), 8);
+        assert_ne!(g::gtk_widget_get_hexpand((*s).emacs_mb_entry), 0);
+        assert_eq!(echo(w), "Emacs mode ready");
+        assert!(visible((*s).emacs_mb_echo));
+        assert_ne!(g::gtk_widget_get_hexpand((*s).emacs_mb_echo), 0);
+        assert_eq!(g::gtk_label_get_xalign((*s).emacs_mb_echo.cast()), 0.0);
+        assert_eq!(g::gtk_label_get_ellipsize((*s).emacs_mb_echo.cast()), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
+        assert!(has_class((*s).emacs_mb_echo, c"emacs-minibuffer-echo"));
+    }
+    world_free(w);
+    // no name: *scratch*
+    let w = world_new(None, "");
+    // SAFETY: the world's state
+    assert_eq!(label(unsafe { (*st(w)).emacs_ml_bufname }), "*scratch*");
+    world_free(w);
+}
+
+fn echo_case() {
+    if no_display() {
+        return;
+    }
+    let w = world_new(Some("a.txt"), "x");
+    // SAFETY: the world's tab, state and widgets
+    unsafe {
+        emacs_echo(null_mut(), c"x".as_ptr()); // nothing
+        g::gtk_widget_add_css_class((*w).st.emacs_mb_echo, c"editor-diag-error".as_ptr());
+        (*w).st.diag_shown = 1;
+        emacs_echo_(w, Some("hello"));
+        assert_eq!(echo(w), "hello");
+        assert_eq!((*w).st.diag_shown, 0);
+        assert!(!has_class((*w).st.emacs_mb_echo, c"editor-diag-error"));
+        assert!(has_class((*w).st.emacs_mb_echo, c"emacs-minibuffer-echo"));
+        emacs_echo_(w, None);
+        assert_eq!(echo(w), "");
+        // no widgets yet: the state only
+        let l = (*w).st.emacs_mb_echo;
+        (*w).st.emacs_mb_echo = null_mut();
+        (*w).st.diag_shown = 1;
+        emacs_echo_(w, Some("x"));
+        assert_eq!((*w).st.diag_shown, 0);
+        (*w).st.emacs_mb_echo = l;
+        // no mode state
+        (*w).tab.mode_state = null_mut();
+        emacs_echo_(w, Some("y"));
+        (*w).tab.mode_state = st(w).cast();
+        assert_eq!(echo(w), "");
+    }
+    world_free(w);
+}
+
+unsafe extern "C" fn on_answer(tab: *mut EditorTab, text: *const c_char, data: *mut c_char) {
+    let w = the_world();
+    ANSWERS.with(|a| a.set(a.get() + 1));
+    // closed before the callback
+    assert_eq!((*w).st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert!((*w).st.emacs_prompt_cb.is_none());
+    assert!((*w).st.emacs_prompt_data.is_null());
+    let d = borrowed(data);
+    events_push(&format!("[answer {} '{}' {}]", tab_id(tab), borrowed(text).unwrap_or("(null)"), d.unwrap_or("-")));
+    if d == Some("again") {
+        emacs_prompt(tab, c"Next: ".as_ptr(), null(), Some(on_answer), gstr("next"));
+    }
+}
+
+fn names(items: &[&str]) -> *mut GPtrArray {
+    // SAFETY: a new array owning its g_malloc'd strings
+    unsafe {
+        let a = glib::ffi::g_ptr_array_new_with_free_func(Some(glib::ffi::g_free));
+        for s in items {
+            glib::ffi::g_ptr_array_add(a, gstr(s).cast());
+        }
+        a
+    }
+}
+
+fn prompt_(w: *mut World, prompt: &str, initial: Option<&str>, cb: EmacsPromptFunc, data: Option<&str>) {
+    let p = cstr(prompt);
+    let i = initial.map(cstr);
+    // SAFETY: the world's tab; data given over
+    unsafe {
+        emacs_prompt(tabp(w), p.as_ptr(), i.as_ref().map_or(null(), |c| c.as_ptr()), cb, data.map_or(null_mut(), gstr))
+    };
+}
+
+fn set_completions(w: *mut World, a: *mut GPtrArray, word: bool) {
+    // SAFETY: the world's tab; the array given over
+    unsafe { emacs_prompt_set_completions(tabp(w), a.cast(), word as c_int) };
+}
+
+fn close_mb(w: *mut World) {
+    // SAFETY: the world's tab
+    unsafe { emacs_close_minibuffer(tabp(w)) };
+}
+
+fn prompt() {
+    if no_display() {
+        return;
+    }
+    let w = world_new(Some("a.txt"), "x");
+    let st = st(w);
+    // SAFETY: the world's state and widgets
+    unsafe {
+        g::gtk_widget_grab_focus((*w).tab.view);
+        prompt_(w, "Question: ", Some("init"), Some(on_answer), Some("d1"));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_CALLBACK);
+        assert_eq!(label((*st).emacs_mb_prompt), "Question: ");
+        assert_eq!(entry(w), "init");
+        assert_eq!(g::gtk_editable_get_position((*st).emacs_mb_entry.cast()), 4);
+        assert!(visible((*st).emacs_mb_prompt));
+        assert!(visible((*st).emacs_mb_entry));
+        assert!(!visible((*st).emacs_mb_echo));
+        assert!(g::gtk_widget_has_focus((*st).emacs_mb_entry) != 0
+            || g::gtk_widget_is_focus((*st).emacs_mb_entry) != 0
+            || g::gtk_widget_is_ancestor(g::gtk_root_get_focus((*w).win.cast()), (*st).emacs_mb_entry) != 0);
+        assert_eq!(borrowed((*st).emacs_prompt_data), Some("d1"));
+        assert!((*st).emacs_completions.is_null()); // none for a prompt
+        // another prompt replaces it (its data freed)
+        prompt_(w, "Other: ", None, Some(on_answer), Some("again"));
+        assert_eq!(entry(w), "");
+        activate(w, "yes");
+        assert_eq!(ANSWERS.with(Cell::get), 1);
+        // the callback asked again
+        events_are("[answer t0 'yes' again]");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_CALLBACK);
+        assert_eq!(label((*st).emacs_mb_prompt), "Next: ");
+        assert_eq!(borrowed((*st).emacs_prompt_data), Some("next"));
+        activate(w, "");
+        events_are("[answer t0 '' next]");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        assert!(!visible((*st).emacs_mb_prompt));
+        assert!(!visible((*st).emacs_mb_entry));
+        assert!(visible((*st).emacs_mb_echo));
+        assert_ne!(g::gtk_widget_is_focus((*w).tab.view), 0);
+        // no callback: closed only
+        prompt_(w, "Q: ", Some(""), None, None);
+        activate(w, "x");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        events_are("");
+        // typing hides the hint; C-g and Escape quit; Ctrl+Tab does nothing
+        prompt_(w, "Q: ", Some(""), Some(on_answer), None);
+        g::gtk_widget_set_visible((*st).emacs_mb_echo, 1);
+        type_(w, "a");
+        assert!(!visible((*st).emacs_mb_echo));
+        assert!(mb_key(w, gdk::GDK_KEY_Tab, gdk::GDK_CONTROL_MASK));
+        assert!(!visible((*st).emacs_mb_echo));
+        assert!(mb_key(w, gdk::GDK_KEY_Tab, gdk::GDK_ALT_MASK));
+        assert!(!visible((*st).emacs_mb_echo));
+        assert!(!mb_key(w, gdk::GDK_KEY_a, 0));
+        assert!(!mb_key(w, gdk::GDK_KEY_g, 0));
+        assert!(mb_key(w, gdk::GDK_KEY_G, gdk::GDK_CONTROL_MASK));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        assert_eq!(echo(w), "Quit");
+        prompt_(w, "Q: ", Some(""), Some(on_answer), None);
+        emacs_echo_(w, Some(""));
+        assert!(mb_key(w, gdk::GDK_KEY_Escape, 0));
+        assert_eq!(echo(w), "Quit");
+        assert_eq!(ANSWERS.with(Cell::get), 2);
+    }
+    world_free(w);
+}
+
+#[track_caller]
+fn complete(w: *mut World, text: &str, entry_after: &str, hint: Option<&str>) {
+    set_entry(w, text);
+    // SAFETY: the entry
+    unsafe { g::gtk_editable_set_position((*st(w)).emacs_mb_entry.cast(), 0) };
+    assert!(mb_key(w, gdk::GDK_KEY_Tab, 0));
+    assert_eq!(entry(w), entry_after);
+    if let Some(hint) = hint {
+        assert_eq!(echo(w), hint);
+    }
+    // SAFETY: the world's state
+    assert!(visible(unsafe { (*st(w)).emacs_mb_echo }));
+}
+
+fn completion() {
+    if no_display() {
+        return;
+    }
+    let w = world_new(Some("a.txt"), "x");
+    let st = st(w);
+    // SAFETY: the world's state and widgets
+    unsafe {
+        prompt_(w, "Tags: ", Some(""), Some(on_answer), None);
+        complete(w, "x", "x", Some("[No completions]"));
+        set_completions(w, names(&[]), false);
+        complete(w, "x", "x", Some("[No completions]"));
+        set_completions(w, names(&["alpha", "alpine", "beta"]), false);
+        assert_eq!((*st).emacs_complete_word, 0);
+        complete(w, "a", "alp", Some("{alpha | alpine}"));
+        assert_eq!(g::gtk_editable_get_position((*st).emacs_mb_entry.cast()), 3);
+        complete(w, "alp", "alp", Some("{alpha | alpine}"));
+        g::gtk_editable_set_position((*st).emacs_mb_entry.cast(), 1);
+        complete(w, "b", "beta", Some("[Sole completion]"));
+        assert_eq!(g::gtk_editable_get_position((*st).emacs_mb_entry.cast()), 4);
+        complete(w, "beta", "beta", Some("[Sole completion]"));
+        complete(w, "z", "z", Some("[No match]"));
+        complete(w, "", "", Some("{alpha | alpine | beta}"));
+        // the whole text, not the last word
+        complete(w, "x b", "x b", Some("[No match]"));
+        // the last word (after ':' or ' ')
+        set_completions(w, names(&["work", "home", "worm"]), true);
+        assert_ne!((*st).emacs_complete_word, 0);
+        complete(w, "home:wo", "home:wor", Some("{work | worm}"));
+        complete(w, "a b:h", "a b:home", Some("[Sole completion]"));
+        complete(w, "x h", "x home", Some("[Sole completion]"));
+        complete(w, "h:", "h:", Some("{work | home | worm}"));
+        // never half a character: é and è share their first byte
+        set_completions(w, names(&["éa", "èb"]), false);
+        complete(w, "", "", Some("{éa | èb}"));
+        set_completions(w, names(&["été", "étage"]), false);
+        complete(w, "", "ét", Some("{été | étage}"));
+        // at most 30 listed
+        let many: Vec<String> = (0..31).map(|i| format!("n{i:02}")).collect();
+        set_completions(w, names(&many.iter().map(String::as_str).collect::<Vec<_>>()), false);
+        complete(w, "n", "n", None);
+        assert!(echo(w).starts_with("{n00 | n01 | "));
+        assert!(echo(w).ends_with(" | n29 | ...}"));
+        assert!(!echo(w).contains("n30"));
+        let many: Vec<String> = (0..30).map(|i| format!("n{i:02}")).collect();
+        set_completions(w, names(&many.iter().map(String::as_str).collect::<Vec<_>>()), false);
+        complete(w, "n", "n", None);
+        assert!(echo(w).ends_with(" | n29}"));
+        // Shift+Tab and the keypad's Tab complete too
+        set_completions(w, names(&["zeta"]), false);
+        set_entry(w, "z");
+        assert!(mb_key(w, gdk::GDK_KEY_ISO_Left_Tab, gdk::GDK_SHIFT_MASK));
+        assert_eq!(entry(w), "zeta");
+        set_entry(w, "z");
+        assert!(mb_key(w, gdk::GDK_KEY_KP_Tab, 0));
+        assert_eq!(entry(w), "zeta");
+        // a prompt drops the completions; closing too
+        prompt_(w, "Again: ", Some(""), Some(on_answer), None);
+        assert!((*st).emacs_completions.is_null());
+        set_completions(w, names(&["a"]), true);
+        close_mb(w);
+        assert!((*st).emacs_completions.is_null());
+        assert!((*st).emacs_prompt_cb.is_none());
+        assert_eq!((*st).emacs_prefix, EMACS_PREFIX_NONE);
+    }
+    world_free(w);
+}
+
+#[track_caller]
+fn mx(w: *mut World, cmd: &str) {
+    assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_ALT_MASK));
+    assert_eq!(mini_mode(w), EMACS_MINI_MX);
+    activate(w, cmd);
+}
+
+fn mx_case() {
+    if no_display() {
+        return;
+    }
+    let mut w = world_new(Some("a.txt"), "hello world");
+    let mut st = st(w);
+    // SAFETY: the world's app, tab, state and widgets
+    unsafe {
+        assert!(key(w, gdk::GDK_KEY_X, gdk::GDK_ALT_MASK));
+        assert_eq!(label((*st).emacs_mb_prompt), "M-x ");
+        assert!(!(*st).emacs_completions.is_null());
+        assert_eq!((*(*st).emacs_completions).len, 29);
+        assert_eq!((*st).emacs_complete_word, 0);
+        let names = strings((*st).emacs_completions);
+        assert_eq!(names[0], "auto-revert-mode");
+        assert_eq!(names[28], "write-file");
+        for i in 1..names.len() {
+            assert!(names[i - 1].as_bytes() < names[i].as_bytes());
+        }
+        complete(w, "set-justification-c", "set-justification-center", Some("[Sole completion]"));
+        close_mb(w);
+        // unknown: the text as typed
+        mx(w, "Nosuch Thing");
+        assert_eq!(echo(w), "[Undefined command: Nosuch Thing]");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        // goto-line: a second prompt, then the line
+        mx(w, "  Goto-Line ");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_GOTO_LINE);
+        assert_eq!(label((*st).emacs_mb_prompt), "Goto line: ");
+        set_text(w, "hello\nworld");
+        activate(w, "12abc"); // the last line
+        events_are("");
+        assert_eq!(cursor(w), 6);
+        set_text(w, "hello world");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        // query-replace: the query, the replacement
+        mx(w, "query-replace");
+        assert_eq!(label((*st).emacs_mb_prompt), "Query replace: ");
+        activate(w, "o");
+        assert_eq!(borrowed((*st).emacs_qr_find), Some("o"));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_QUERY_REPLACE_REP);
+        assert_eq!(label((*st).emacs_mb_prompt), "Query replace with: ");
+        assert_eq!(entry(w), "");
+        activate(w, "0");
+        assert_eq!(borrowed((*st).emacs_qr_rep), Some("0"));
+        events_are("");
+        assert_text(w, "hell0 w0rld"); // all of them
+        assert_eq!(echo(w), "Replaced 2 occurrence(s)");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        // commands of editor_modes
+        set_text(w, "aaaa bbbb");
+        mx(w, "fill-paragraph");
+        events_are("");
+        assert_text(w, "aaaa bbbb");
+        assert_eq!(echo(w), "Filled paragraph");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        const ALIGN: [(&str, &str, &str); 4] = [
+            ("set-justification-center", "[35 aaaa bbbb]", "Center justified"), // 80 columns
+            ("set-justification-left", "[0 aaaa bbbb]", "Left justified"),
+            ("set-justification-right", "[71 aaaa bbbb]", "Right justified"),
+            ("set-justification-full", "[71 aaaa bbbb align-fill]", "Full justified"),
+        ];
+        for (cmd, ev, e) in ALIGN {
+            mx(w, cmd);
+            note_align(w);
+            events_are(ev);
+            assert_eq!(echo(w), e);
+            assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        }
+        mx(w, "visual-line-mode");
+        events_are("");
+        assert_eq!(g::gtk_text_view_get_wrap_mode((*w).tab.view.cast()), g::GTK_WRAP_WORD_CHAR);
+        assert_eq!(echo(w), "Visual-Line mode enabled");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        mx(w, "toggle-truncate-lines");
+        events_are("");
+        assert_eq!(g::gtk_text_view_get_wrap_mode((*w).tab.view.cast()), g::GTK_WRAP_NONE);
+        assert_eq!(echo(w), "Visual-Line mode disabled");
+        // the view's numbers toggled (the real editor_toggle_line_numbers())
+        diff_gutter_attach((*w).tab.view, 1);
+        assert_eq!(diff_gutter_get_line_numbers((*w).tab.view), 0);
+        mx(w, "display-line-numbers-mode");
+        events_are("");
+        assert_ne!(diff_gutter_get_line_numbers((*w).tab.view), 0);
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        // undo / redo
+        set_text(w, "hello world");
+        let mut it = iter();
+        g::gtk_text_buffer_get_end_iter(buf(w), &mut it);
+        g::gtk_text_buffer_insert(buf(w), &mut it, c"!".as_ptr(), -1);
+        mx(w, "undo");
+        assert_text(w, "hello world");
+        assert_eq!(echo(w), "Undo!");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        mx(w, "redo");
+        assert_text(w, "hello world!");
+        assert_eq!(echo(w), "Redo!");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        // major modes
+        mx(w, "Org-Mode");
+        events_are("");
+        assert_eq!((*w).tab.mode, EDITOR_MODE_ORGMODE); // the real editor_set_tab_mode()
+        assert_eq!((*w).tab.text_mode, 0);
+        assert_eq!(echo(w), "Org-mode enabled");
+        // the minibuffer closed by the new mode's bars (editor_set_tab_mode)
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        mx(w, "text-mode");
+        events_are("");
+        assert_eq!((*w).tab.mode, EDITOR_MODE_EMACS);
+        assert_ne!((*w).tab.text_mode, 0);
+        assert_eq!(echo(w), "Text mode enabled");
+        (*w).tab.text_mode = 0;
+        // Org commands only on Org tabs
+        mx(w, "org-cycle");
+        assert_eq!(echo(w), "[Undefined command: org-cycle]");
+        // dunnet: its buffer opened (the real editor_open_buffer(): an Emacs
+        // buffer tab in the preview notebook), closed
+        (*(*w).app).notebook = go::g_object_ref_sink(g::gtk_notebook_new().cast()).cast();
+        mx(w, " Dunnet ");
+        events_are("");
+        let dungeon = made_view(w);
+        assert!(!dungeon.is_null());
+        assert_eq!(borrowed((*dungeon).name), Some("*dungeon*"));
+        assert_eq!((*dungeon).mode, EDITOR_MODE_EMACS);
+        assert_ne!((*dungeon).is_buffer, 0);
+        assert!((*dungeon).nb == (*(*w).app).notebook);
+        editor_close_tab((*w).app, dungeon);
+        assert!(made_view(w).is_null());
+        go::g_object_unref((*(*w).app).notebook.cast());
+        (*(*w).app).notebook = null_mut();
+        (*(*w).app).last_focused_editor = tabp(w);
+        g::gtk_widget_grab_focus((*w).tab.view);
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        // auto-revert-mode toggles
+        mx(w, "auto-revert-mode");
+        assert_ne!((*st).emacs_auto_revert, 0);
+        assert_eq!(echo(w), "Auto-Revert mode enabled in current buffer");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        mx(w, "auto-revert-mode");
+        assert_eq!((*st).emacs_auto_revert, 0);
+        assert_eq!(echo(w), "Auto-Revert mode disabled in current buffer");
+        // without a file
+        mx(w, "revert-buffer");
+        assert_eq!(echo(w), "Buffer does not seem to be associated with any file");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        mx(w, "save-buffer");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_WRITE_FILE);
+        assert_eq!(label((*st).emacs_mb_prompt), "Write file: ");
+        assert_eq!(entry(w), "");
+        activate(w, "");
+        events_are("");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        mx(w, "write-file");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_WRITE_FILE);
+        if (*w).dir.is_none() {
+            (*w).dir = Some(tmp_dir("test-emacs-XXXXXX"));
+        }
+        let target = (*w).dir.as_ref().unwrap().join("new.txt").to_string_lossy().into_owned();
+        let text = text_of(w);
+        activate(w, &target);
+        events_are("[save t0]"); // (written: the files changed)
+        // written there, the tab that file now
+        let written = std::fs::read_to_string(&target).expect("written");
+        assert_eq!(written, text);
+        assert_eq!(borrowed((*w).tab.path), Some(target.as_str()));
+        assert_eq!(borrowed((*w).tab.name), Some("new.txt"));
+        assert_eq!(echo(w), format!("Wrote {target}"));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        // code commands: code navigation (a message without a server)
+        mx(w, "lsp-rename");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        // "redo-x" is redo, "xundo" undo (a part of the name)
+        mx(w, "xundo");
+        assert_eq!(echo(w), "Undo!");
+        mx(w, "revert-buffer-x");
+        assert_eq!(echo(w), "[Undefined command: revert-buffer-x]");
+    }
+    world_free(w);
+    // on an Org tab: its names offered and its commands
+    w = world_new(Some("a.org"), "* A\nx\n* B");
+    st = self::st(w);
+    // SAFETY: the world's state
+    unsafe {
+        assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_ALT_MASK));
+        assert!((*(*st).emacs_completions).len > 29);
+        let names = strings((*st).emacs_completions);
+        let mut found = false;
+        for i in 0..names.len() {
+            if names[i] == "org-cycle" {
+                found = true;
+            }
+            if i > 0 {
+                assert!(names[i - 1].as_bytes() < names[i].as_bytes());
+            }
+        }
+        assert!(found);
+        close_mb(w);
+        mx(w, "org-nosuch");
+        assert_eq!(echo(w), "[Undefined command: org-nosuch]");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        emacs_echo_(w, Some(""));
+        mx(w, "ORG-SHOW-ALL");
+        assert_ne!(echo(w), "[Undefined command: org-show-all]");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+    }
+    world_free(w);
+}
+
+fn write_file(path: &str, text: &str, mtime_s: i64) {
+    set_contents(path, text);
+    let c = cstr(path);
+    // SAFETY: a new GFile dropped here
+    unsafe {
+        let f = gtk4::gio::ffi::g_file_new_for_path(c.as_ptr());
+        gtk4::gio::ffi::g_file_set_attribute_uint64(f, c"time::modified".as_ptr(), mtime_s as u64,
+                                                    gtk4::gio::ffi::G_FILE_QUERY_INFO_NONE, null_mut(), null_mut());
+        go::g_object_unref(f.cast());
+    }
+}
+
+unsafe extern "C" fn notify_hook(tab: *mut EditorTab, msg: *const c_char, is_error: c_int) {
+    events_push(&format!("[notify {} {} {}]", tab_id(tab), borrowed(msg).unwrap_or("(null)"), is_error));
+}
+
+unsafe extern "C" fn auto_reload_hook(tab: *mut EditorTab) -> c_int {
+    (!(*tab).mode_state.is_null() && (*((*tab).mode_state as *mut EditorModeState)).emacs_auto_revert != 0) as c_int
+}
+
+static NOTIFY: EditorWatchHooks = EditorWatchHooks { auto_reload: None, notify: Some(notify_hook) };
+static HOOKS: EditorWatchHooks = EditorWatchHooks { auto_reload: Some(auto_reload_hook), notify: None };
+
+fn save_revert() {
+    if no_display() {
+        return;
+    }
+    let w = world_new(Some("f.txt"), "buffer");
+    let st = st(w);
+    // SAFETY: the world's app, tab, state and widgets
+    unsafe {
+        (*w).dir = Some(tmp_dir("emacs-XXXXXX"));
+        let path = (*w).dir.as_ref().unwrap().join("f.txt").to_string_lossy().into_owned();
+        write_file(&path, "disk\n", 1000000);
+        (*w).tab.path = gstr(&path);
+        editor_watch_record(tabp(w));
+        // C-x C-s: saved
+        assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_CONTROL_MASK));
+        assert!(key(w, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK));
+        events_are("[save t0]");
+        assert!((*(*w).app).last_focused_editor == tabp(w));
+        let wrote = format!("Wrote {path}");
+        assert_eq!(echo(w), wrote);
+        // changed on disk: asked first
+        write_file(&path, "changed\n", 2000000);
+        (*(*w).app).last_focused_editor = null_mut();
+        assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_CONTROL_MASK));
+        assert!(key(w, gdk::GDK_KEY_S, gdk::GDK_CONTROL_MASK));
+        events_are("");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_CALLBACK);
+        assert_eq!(label((*st).emacs_mb_prompt), "f.txt changed on disk; really save the buffer? (y/n) ");
+        activate(w, "n");
+        events_are("");
+        assert_eq!(echo(w), "Save cancelled");
+        mx(w, "save-buffer");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_CALLBACK);
+        activate(w, " \tYes");
+        events_are("[save t0]");
+        assert!((*(*w).app).last_focused_editor == tabp(w));
+        assert_eq!(echo(w), wrote);
+        // removed on disk; the path as name without one
+        let _ = std::fs::remove_file(&path);
+        glib::ffi::g_free((*w).tab.name.cast());
+        (*w).tab.name = null_mut();
+        assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_CONTROL_MASK));
+        assert!(key(w, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK));
+        let removed = format!("{path} removed on disk; really save the buffer? (y/n) ");
+        assert_eq!(label((*st).emacs_mb_prompt), removed);
+        activate(w, "");
+        assert_eq!(echo(w), "Save cancelled");
+        (*w).tab.name = gstr("f.txt");
+        // revert: a clean buffer reloads at once
+        write_file(&path, "from disk\n", 3000000);
+        editor_watch_record(tabp(w));
+        g::gtk_text_buffer_set_modified(buf(w), 0);
+        mx(w, "revert-buffer");
+        assert_text(w, "from disk");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        // modified: asked
+        set_text(w, "edited");
+        g::gtk_text_buffer_set_modified(buf(w), 1);
+        mx(w, "revert-buffer");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_CALLBACK);
+        assert_eq!(label((*st).emacs_mb_prompt), "Revert buffer from file f.txt? (y/n) ");
+        activate(w, "no");
+        assert_eq!(echo(w), "Revert cancelled");
+        assert_text(w, "edited");
+        editor_watch_set_hooks(&NOTIFY);
+        events_clear();
+        mx(w, "revert-buffer");
+        activate(w, "y");
+        assert_text(w, "from disk");
+        events_are("[notify t0 Reverted buffer 'f.txt' 0]"); // with its notice
+        editor_watch_set_hooks(null());
+        // a buffer (not a file's): no question
+        set_text(w, "edited");
+        g::gtk_text_buffer_set_modified(buf(w), 1);
+        (*w).tab.is_buffer = 1;
+        mx(w, "revert-buffer");
+        assert_text(w, "from disk");
+        (*w).tab.is_buffer = 0;
+        // revert failing: its message
+        let _ = std::fs::remove_file(&path);
+        g::gtk_text_buffer_set_modified(buf(w), 0);
+        emacs_echo_(w, Some(""));
+        mx(w, "revert-buffer");
+        assert_ne!(echo(w), "");
+        // write-file shows the path
+        mx(w, "write-file");
+        assert_eq!(entry(w), path);
+        close_mb(w);
+        // C-x C-w too
+        assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_CONTROL_MASK));
+        assert!(key(w, gdk::GDK_KEY_W, gdk::GDK_CONTROL_MASK));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_WRITE_FILE);
+        assert_eq!(entry(w), path);
+        close_mb(w);
+        // auto-revert checks the file at once (editor_modes' hook: reloaded)
+        events_clear();
+        editor_watch_set_hooks(&HOOKS);
+        write_file(&path, "auto\n", 4000000);
+        g::gtk_text_buffer_set_modified(buf(w), 0);
+        mx(w, "auto-revert-mode");
+        settle(w, 50);
+        assert_text(w, "auto");
+        editor_watch_set_hooks(null());
+        // C-x C-s without a file asks for one
+        glib::ffi::g_free((*w).tab.path.cast());
+        (*w).tab.path = null_mut();
+        assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_CONTROL_MASK));
+        assert!(key(w, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_WRITE_FILE);
+        assert_eq!(entry(w), "");
+    }
+    world_free(w);
+}
+
+fn prefixes() {
+    if no_display() {
+        return;
+    }
+    let w = world_new(Some("a.txt"), "one two\nthree");
+    let st = st(w);
+    let ctrl = gdk::GDK_CONTROL_MASK;
+    let alt = gdk::GDK_ALT_MASK;
+    // SAFETY: the world's app, tab, state and widgets
+    unsafe {
+        // modifiers alone wait
+        assert!(key(w, gdk::GDK_KEY_x, ctrl));
+        assert_eq!(echo(w), "C-x-");
+        assert_eq!((*st).emacs_prefix, EMACS_PREFIX_CTRL_X);
+        const MODS: [i32; 5] =
+            [gdk::GDK_KEY_Shift_L, gdk::GDK_KEY_Control_R, gdk::GDK_KEY_Alt_L, gdk::GDK_KEY_Hyper_R,
+             gdk::GDK_KEY_ISO_Level3_Shift];
+        for m in MODS {
+            assert!(!key(w, m, 0));
+        }
+        assert_eq!((*st).emacs_prefix, EMACS_PREFIX_CTRL_X);
+        // C-x keys
+        assert!(key(w, gdk::GDK_KEY_h, 0));
+        assert_eq!((*st).emacs_prefix, EMACS_PREFIX_NONE);
+        assert_eq!(echo(w), "Mark set (buffer)");
+        assert_eq!(cursor(w).min(bound(w)), 0);
+        assert_eq!(cursor(w).max(bound(w)), 13);
+        let cx: [(i32, gdk::GdkModifierType, &str, Option<&str>); 14] = [
+            (gdk::GDK_KEY_c, ctrl, "[close a.txt]", None),
+            (gdk::GDK_KEY_C, ctrl, "[close a.txt]", None),
+            (gdk::GDK_KEY_2, 0, "[split t0 down]", Some("")),
+            (gdk::GDK_KEY_3, 0, "[split t0 right]", Some("")),
+            (gdk::GDK_KEY_0, 0, "[close a.txt]", None),
+            (gdk::GDK_KEY_1, 0, "", Some("")),
+            (gdk::GDK_KEY_2, ctrl, "", Some("[C-x command complete]")),
+            (gdk::GDK_KEY_0, alt, "", Some("[C-x command complete]")),
+            (gdk::GDK_KEY_1, ctrl, "", Some("[C-x command complete]")),
+            (gdk::GDK_KEY_o, 0, "[next panel]", None),
+            (gdk::GDK_KEY_Right, ctrl, "", Some("")), // the notebook: page 2
+            (gdk::GDK_KEY_Left, 0, "", Some("")),     // page 1
+            (gdk::GDK_KEY_f, ctrl, "", None),
+            (gdk::GDK_KEY_z, 0, "", Some("[C-x command complete]")),
+        ];
+        // The tab's page in a notebook of three of the editor panel, the second
+        // shown (the real editor: closes ask, answered Cancel, for the buffer
+        // made modified; splits make a second view, closed; C-x 1 has no other
+        // view to close)
+        (*(*w).app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        g::gtk_box_append((*w).bx.cast(), (*(*w).app).editor_box);
+        g::gtk_window_set_default_size((*w).win.cast(), 1000, 700);
+        let nb: *mut GtkWidget = go::g_object_ref(g::gtk_notebook_new().cast()).cast();
+        g::gtk_box_append((*(*w).app).editor_box.cast(), nb);
+        for _ in 0..3 {
+            g::gtk_notebook_append_page(nb.cast(), g::gtk_label_new(c"p".as_ptr()), null_mut());
+        }
+        (*w).tab.container = g::gtk_notebook_get_nth_page(nb.cast(), 1);
+        (*w).tab.nb = nb;
+        g::gtk_notebook_set_current_page(nb.cast(), 1);
+        for (keyval, mods, ev, e) in cx {
+            let modified = g::gtk_text_buffer_get_modified(buf(w));
+            g::gtk_text_buffer_set_modified(buf(w), 1);
+            assert!(key(w, gdk::GDK_KEY_x, ctrl));
+            assert!(key(w, keyval, mods));
+            log_split(w);
+            g::gtk_text_buffer_set_modified(buf(w), modified);
+            events_are(ev);
+            if keyval == gdk::GDK_KEY_Right {
+                assert_eq!(g::gtk_notebook_get_current_page(nb.cast()), 2);
+            } else {
+                assert_eq!(g::gtk_notebook_get_current_page(nb.cast()), 1);
+            }
+            match e {
+                Some(e) => assert_eq!(echo(w), e),
+                None => assert_eq!(echo(w), "C-x-"),
+            }
+            assert_eq!((*st).emacs_prefix, EMACS_PREFIX_NONE);
+        }
+        (*w).tab.container = null_mut();
+        (*w).tab.nb = null_mut();
+        go::g_object_unref(nb.cast());
+        // C-x u: undo
+        let mut it = iter();
+        g::gtk_text_buffer_get_end_iter(buf(w), &mut it);
+        g::gtk_text_buffer_insert(buf(w), &mut it, c"!".as_ptr(), -1);
+        assert!(key(w, gdk::GDK_KEY_x, ctrl));
+        assert!(key(w, gdk::GDK_KEY_U, 0));
+        assert_text(w, "one two\nthree");
+        assert_eq!(echo(w), "Undo!");
+        // M-g
+        assert!(key(w, gdk::GDK_KEY_G, alt));
+        assert_eq!(echo(w), "M-g-");
+        assert_eq!((*st).emacs_prefix, EMACS_PREFIX_META_G);
+        assert!(key(w, gdk::GDK_KEY_G, 0));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_GOTO_LINE);
+        assert_eq!(label((*st).emacs_mb_prompt), "Goto line: ");
+        assert_eq!((*st).emacs_prefix, EMACS_PREFIX_NONE);
+        close_mb(w);
+        events_clear();
+        const MG: [i32; 4] = [gdk::GDK_KEY_n, gdk::GDK_KEY_N, gdk::GDK_KEY_p, gdk::GDK_KEY_P];
+        for k in MG {
+            assert!(key(w, gdk::GDK_KEY_g, alt));
+            emacs_echo_(w, Some("-"));
+            assert!(key(w, k, 0));
+            assert_eq!((*st).emacs_prefix, EMACS_PREFIX_NONE);
+            // a message in the echo area
+            assert_ne!(echo(w), "-");
+            assert_ne!(echo(w), "");
+            events_are("");
+        }
+        assert!(key(w, gdk::GDK_KEY_g, alt));
+        assert!(key(w, gdk::GDK_KEY_z, 0));
+        events_are("");
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        // C-h
+        assert!(key(w, gdk::GDK_KEY_h, ctrl));
+        assert_eq!(echo(w), "C-h-");
+        assert_eq!((*st).emacs_prefix, EMACS_PREFIX_CTRL_H);
+        assert!(key(w, gdk::GDK_KEY_k, 0));
+        assert_eq!(echo(w), "C-h: no help command for this key (C-h . describes the symbol at point)");
+        assert_eq!((*st).emacs_prefix, EMACS_PREFIX_NONE);
+        assert!(key(w, gdk::GDK_KEY_H, ctrl));
+        assert!(key(w, gdk::GDK_KEY_period, 0));
+        assert_eq!(echo(w), "C-h-");
+        assert_eq!((*st).emacs_prefix, EMACS_PREFIX_NONE);
+        // C-M-h is not C-h; C-h after C-x is C-x's
+        emacs_echo_(w, Some(""));
+        assert!(!key(w, gdk::GDK_KEY_h, ctrl | alt));
+        assert_eq!(echo(w), "");
+        assert!(key(w, gdk::GDK_KEY_x, ctrl));
+        assert!(key(w, gdk::GDK_KEY_h, ctrl));
+        assert_eq!(echo(w), "Mark set (buffer)");
+        // C-g: the prefix, the mark, the minibuffer
+        assert!(key(w, gdk::GDK_KEY_space, ctrl));
+        assert_ne!((*st).emacs_mark_active, 0);
+        assert!(key(w, gdk::GDK_KEY_x, alt));
+        assert!(key(w, gdk::GDK_KEY_x, ctrl));
+        assert!(key(w, gdk::GDK_KEY_G, ctrl));
+        assert_eq!((*st).emacs_prefix, EMACS_PREFIX_NONE);
+        assert_eq!((*st).emacs_mark_active, 0);
+        assert_eq!(cursor(w), bound(w));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        assert_eq!(echo(w), "Quit");
+        assert!(!visible((*st).emacs_mb_entry));
+        // a key not Emacs's
+        assert!(!key(w, gdk::GDK_KEY_a, 0));
+        assert!(!key(w, gdk::GDK_KEY_F5, ctrl));
+    }
+    world_free(w);
+}
+
+#[track_caller]
+fn move_(w: *mut World, keyval: i32, mods: gdk::GdkModifierType, expected: c_int) {
+    assert!(key(w, keyval, mods));
+    assert_eq!(cursor(w), expected);
+}
+
+fn moves() {
+    if no_display() {
+        return;
+    }
+    let mut w = world_new(Some("a.txt"), "one two\nthree four\nfive");
+    let st = st(w);
+    let ctrl = gdk::GDK_CONTROL_MASK;
+    let alt = gdk::GDK_ALT_MASK;
+    // SAFETY: the world's state and buffer
+    unsafe {
+        move_(w, gdk::GDK_KEY_f, ctrl, 1);
+        move_(w, gdk::GDK_KEY_F, ctrl, 2);
+        move_(w, gdk::GDK_KEY_b, ctrl, 1);
+        move_(w, gdk::GDK_KEY_B, ctrl, 0);
+        move_(w, gdk::GDK_KEY_n, ctrl, 8);
+        move_(w, gdk::GDK_KEY_N, ctrl, 19);
+        move_(w, gdk::GDK_KEY_p, ctrl, 8);
+        move_(w, gdk::GDK_KEY_P, ctrl, 0);
+        move_(w, gdk::GDK_KEY_f, alt, 3);
+        move_(w, gdk::GDK_KEY_F, alt, 7);
+        move_(w, gdk::GDK_KEY_b, alt, 4);
+        move_(w, gdk::GDK_KEY_B, alt, 0);
+        move_(w, gdk::GDK_KEY_e, ctrl, 7);
+        move_(w, gdk::GDK_KEY_E, ctrl, 7); // at the end already
+        move_(w, gdk::GDK_KEY_a, ctrl, 0);
+        cursor_at(w, 3);
+        move_(w, gdk::GDK_KEY_A, ctrl, 0);
+        move_(w, gdk::GDK_KEY_greater, alt, 23);
+        move_(w, gdk::GDK_KEY_less, alt, 0);
+        assert_eq!(bound(w), 0);
+        // plain arrows: GtkTextView's own without the mark
+        assert!(!key(w, gdk::GDK_KEY_Right, 0));
+        // the mark: set, moves extend the region
+        cursor_at(w, 4);
+        assert!(key(w, gdk::GDK_KEY_space, ctrl));
+        assert_eq!(echo(w), "Mark set");
+        assert_ne!((*st).emacs_mark_active, 0);
+        assert_ne!((*st).emacs_last_set_mark, 0);
+        assert_eq!(mark_of(w), 4);
+        assert_eq!(borrowed(g::gtk_text_mark_get_name((*st).emacs_mark)), Some("emacs_mark"));
+        assert_ne!(g::gtk_text_mark_get_left_gravity((*st).emacs_mark), 0);
+        (*st).emacs_last_set_mark = 0;
+        move_(w, gdk::GDK_KEY_f, alt, 7);
+        assert_eq!(bound(w), 4);
+        move_(w, gdk::GDK_KEY_Right, 0, 8);
+        move_(w, gdk::GDK_KEY_Left, 0, 7);
+        move_(w, gdk::GDK_KEY_Down, 0, 8); // to the next line's start
+        move_(w, gdk::GDK_KEY_End, 0, 18);
+        move_(w, gdk::GDK_KEY_Up, 0, 0);
+        move_(w, gdk::GDK_KEY_f, alt, 3);
+        move_(w, gdk::GDK_KEY_Home, 0, 0);
+        move_(w, gdk::GDK_KEY_End, 0, 7);
+        move_(w, gdk::GDK_KEY_End, 0, 7);
+        assert_eq!(bound(w), 4);
+        // with a modifier: GtkTextView's
+        assert!(!key(w, gdk::GDK_KEY_Right, gdk::GDK_SHIFT_MASK));
+        assert!(!key(w, gdk::GDK_KEY_Page_Down, 0));
+        // C-SPC C-SPC: the mark deactivated, activated again where it is
+        (*st).emacs_last_set_mark = 1;
+        assert!(key(w, gdk::GDK_KEY_space, ctrl));
+        assert_eq!(echo(w), "Mark deactivated");
+        assert_eq!((*st).emacs_mark_active, 0);
+        assert_eq!(cursor(w), 7);
+        assert_eq!(bound(w), 7);
+        assert!(key(w, gdk::GDK_KEY_at, ctrl));
+        assert_eq!(echo(w), "Mark activated");
+        assert_ne!((*st).emacs_mark_active, 0);
+        assert_eq!(mark_of(w), 4);
+        assert_eq!(bound(w), 4);
+        // C-SPC elsewhere moves the mark
+        (*st).emacs_last_set_mark = 0;
+        cursor_at(w, 9);
+        assert!(key(w, gdk::GDK_KEY_space, ctrl));
+        assert_eq!(mark_of(w), 9);
+        assert_eq!(echo(w), "Mark set");
+    }
+    // without a mark, C-SPC C-SPC sets one
+    world_free(w);
+    w = world_new(Some("a.txt"), "abc");
+    // SAFETY: the world's state
+    unsafe {
+        (*w).st.emacs_last_set_mark = 1;
+        assert!(key(w, gdk::GDK_KEY_space, ctrl));
+        assert_eq!(echo(w), "Mark set");
+        assert!(!(*w).st.emacs_mark.is_null());
+    }
+    world_free(w);
+}
+
+unsafe extern "C" fn on_clip_text(src: *mut go::GObject, res: *mut gtk4::gio::ffi::GAsyncResult, _data: gpointer) {
+    let t = owned(gdk::gdk_clipboard_read_text_finish(src.cast(), res, null_mut()));
+    CLIP_TEXT.with(|c| *c.borrow_mut() = Some(t.unwrap_or_else(|| "(none)".to_string())));
+}
+
+fn clipboard_text(w: *mut World) -> Option<String> {
+    CLIP_TEXT.with(|c| *c.borrow_mut() = None);
+    // SAFETY: the view's clipboard; the default main context
+    unsafe {
+        gdk::gdk_clipboard_read_text_async(g::gtk_widget_get_clipboard((*w).tab.view), null_mut(), Some(on_clip_text),
+                                           null_mut());
+        let mut i = 0;
+        while i < 2000 && CLIP_TEXT.with(|c| c.borrow().is_none()) {
+            glib::ffi::g_main_context_iteration(null_mut(), 0);
+            glib::ffi::g_usleep(500);
+            i += 1;
+        }
+    }
+    CLIP_TEXT.with(|c| c.borrow_mut().take())
+}
+
+fn kill_yank() {
+    if no_display() {
+        return;
+    }
+    let w = world_new(Some("a.txt"), "one two\nthree four");
+    let st = st(w);
+    let ctrl = gdk::GDK_CONTROL_MASK;
+    let alt = gdk::GDK_ALT_MASK;
+    // SAFETY: the world's state and buffer
+    unsafe {
+        // C-k: to the line end, then the newline
+        cursor_at(w, 4);
+        assert!(key(w, gdk::GDK_KEY_k, ctrl));
+        assert_text(w, "one \nthree four");
+        assert_eq!(clipboard_text(w).as_deref(), Some("two"));
+        assert!(key(w, gdk::GDK_KEY_K, ctrl));
+        assert_text(w, "one three four");
+        assert_eq!(clipboard_text(w).as_deref(), Some("\n"));
+        // C-d, M-d, M-DEL
+        assert!(key(w, gdk::GDK_KEY_d, ctrl));
+        assert_text(w, "one hree four");
+        assert!(key(w, gdk::GDK_KEY_D, alt));
+        assert_text(w, "one  four");
+        cursor_at(w, 9);
+        assert!(key(w, gdk::GDK_KEY_d, ctrl)); // at the end: nothing
+        assert_text(w, "one  four");
+        assert!(key(w, gdk::GDK_KEY_BackSpace, alt));
+        assert_text(w, "one  ");
+        assert!(key(w, gdk::GDK_KEY_Delete, alt));
+        assert_text(w, "");
+        // undo / redo (GTK merges the deletions into undo steps)
+        assert!(key(w, gdk::GDK_KEY_slash, ctrl));
+        assert_eq!(echo(w), "Undo!");
+        let t1 = text_of(w);
+        assert_ne!(t1, "");
+        assert!(key(w, gdk::GDK_KEY_underscore, ctrl));
+        let t2 = text_of(w);
+        assert_ne!(t2, t1);
+        emacs_echo_(w, Some(""));
+        assert!(key(w, gdk::GDK_KEY_underscore, alt));
+        assert_text(w, &t1);
+        assert_eq!(echo(w), "Redo!");
+        // C-S-_ is undo (C-_ comes first): redo never reached that way
+        emacs_echo_(w, Some(""));
+        assert!(key(w, gdk::GDK_KEY_underscore, ctrl | gdk::GDK_SHIFT_MASK));
+        assert_eq!(echo(w), "Undo!");
+        assert_text(w, &t2);
+        // the region: M-w copies and deactivates, C-w kills
+        set_text(w, "alpha beta");
+        cursor_at(w, 0);
+        (*st).emacs_last_set_mark = 0;
+        assert!(key(w, gdk::GDK_KEY_space, ctrl));
+        move_(w, gdk::GDK_KEY_f, alt, 5);
+        assert!(key(w, gdk::GDK_KEY_W, alt));
+        assert_eq!(echo(w), "Kill ring save");
+        assert_eq!((*st).emacs_mark_active, 0);
+        assert_eq!(bound(w), 5);
+        assert_eq!(clipboard_text(w).as_deref(), Some("alpha"));
+        // C-y at point, the region dropped first
+        (*st).emacs_last_set_mark = 0;
+        cursor_at(w, 10);
+        assert!(key(w, gdk::GDK_KEY_space, ctrl));
+        move_(w, gdk::GDK_KEY_b, alt, 6);
+        assert!(key(w, gdk::GDK_KEY_y, ctrl));
+        assert_eq!((*st).emacs_mark_active, 0);
+        assert_eq!(echo(w), "Yank");
+        settle(w, 100);
+        assert_text(w, "alpha alphabeta");
+        // C-w
+        cursor_at(w, 0);
+        (*st).emacs_last_set_mark = 0;
+        assert!(key(w, gdk::GDK_KEY_space, ctrl));
+        move_(w, gdk::GDK_KEY_f, ctrl, 1);
+        assert!(key(w, gdk::GDK_KEY_w, ctrl));
+        assert_text(w, "lpha alphabeta");
+        assert_eq!((*st).emacs_mark_active, 0);
+        assert_eq!(echo(w), "Kill region");
+        assert_eq!(clipboard_text(w).as_deref(), Some("a"));
+        // the case and fill keys
+        events_clear();
+        cursor_at(w, 0);
+        assert!(key(w, gdk::GDK_KEY_u, alt)); // the word upcased
+        note_text(w);
+        cursor_at(w, 0);
+        assert!(key(w, gdk::GDK_KEY_L, alt)); // downcased
+        note_text(w);
+        cursor_at(w, 0);
+        assert!(key(w, gdk::GDK_KEY_c, alt)); // capitalized
+        note_text(w);
+        events_are("[LPHA alphabeta][lpha alphabeta][Lpha alphabeta]");
+        set_text(w, "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp");
+        cursor_at(w, 0);
+        assert!(key(w, gdk::GDK_KEY_Q, alt)); // filled at 72 columns
+        note_text(w);
+        events_are("[aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn\noooo pppp]");
+        assert_eq!(echo(w), "fill-paragraph (72 cols)");
+        // M-%: query replace
+        assert!(key(w, gdk::GDK_KEY_percent, alt));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_QUERY_REPLACE_FIND);
+        assert_eq!(label((*st).emacs_mb_prompt), "Query replace: ");
+        close_mb(w);
+        assert!(key(w, gdk::GDK_KEY_5, alt | gdk::GDK_SHIFT_MASK));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_QUERY_REPLACE_FIND);
+        close_mb(w);
+        assert!(!key(w, gdk::GDK_KEY_5, alt));
+        // code keys: messages without a server
+        let code: [(i32, gdk::GdkModifierType); 4] = [(gdk::GDK_KEY_period, alt), (gdk::GDK_KEY_question, alt),
+                                                      (gdk::GDK_KEY_comma, alt), (gdk::GDK_KEY_comma, alt | ctrl)];
+        for (k, m) in code {
+            emacs_echo_(w, Some("-"));
+            assert!(key(w, k, m));
+            // a message in the echo area
+            assert_ne!(echo(w), "-");
+            assert_ne!(echo(w), "");
+            events_are("");
+        }
+        assert!(key(w, gdk::GDK_KEY_slash, alt));
+        assert!(key(w, gdk::GDK_KEY_I, alt | ctrl));
+        // C-M-/ is not M-/: undo (C-/)
+        emacs_echo_(w, Some(""));
+        assert!(key(w, gdk::GDK_KEY_slash, alt | ctrl));
+        assert_eq!(echo(w), "Undo!");
+        assert!(!key(w, gdk::GDK_KEY_i, alt));
+    }
+    world_free(w);
+}
+
+/// `g_assert_cmpfloat_with_epsilon`: the difference strictly below epsilon
+#[track_caller]
+fn assert_near(a: f64, b: f64, epsilon: f64) {
+    assert!((if a > b { a - b } else { b - a }) < epsilon, "{a} != {b} +- {epsilon}");
+}
+
+fn pages() {
+    if no_display() {
+        return;
+    }
+    let mut text = String::new();
+    for i in 0..200 {
+        text.push_str(&format!("line {i}\n"));
+    }
+    let w = world_new(Some("a.txt"), &text);
+    let st = st(w);
+    let ctrl = gdk::GDK_CONTROL_MASK;
+    // SAFETY: the world's state, view and buffer
+    unsafe {
+        settle(w, 200);
+        let adj = g::gtk_scrolled_window_get_vadjustment((*w).tab.scroll.cast());
+        let page = g::gtk_adjustment_get_page_size(adj);
+        assert!(page > 0.0);
+        assert!(key(w, gdk::GDK_KEY_v, ctrl));
+        assert_near(g::gtk_adjustment_get_value(adj), page, 0.5);
+        assert!(key(w, gdk::GDK_KEY_V, ctrl));
+        assert_near(g::gtk_adjustment_get_value(adj), 2.0 * page, 0.5);
+        assert!(key(w, gdk::GDK_KEY_v, gdk::GDK_ALT_MASK));
+        assert_near(g::gtk_adjustment_get_value(adj), page, 0.5);
+        // C-l: the cursor line middle, top, bottom
+        let mut it = iter();
+        g::gtk_text_buffer_get_iter_at_line(buf(w), &mut it, 100);
+        g::gtk_text_buffer_place_cursor(buf(w), &it);
+        let (mut y, mut h): (c_int, c_int) = (0, 0);
+        g::gtk_text_view_get_line_yrange((*w).tab.view.cast(), &it, &mut y, &mut h);
+        assert_eq!((*st).emacs_recenter_step, 0);
+        assert!(key(w, gdk::GDK_KEY_l, ctrl));
+        settle(w, 50);
+        assert_eq!((*st).emacs_recenter_step, 1);
+        assert_near(g::gtk_adjustment_get_value(adj), (y + h / 2 - page as c_int / 2) as f64, 1.5);
+        assert!(key(w, gdk::GDK_KEY_L, ctrl));
+        settle(w, 50);
+        assert_eq!((*st).emacs_recenter_step, 2);
+        assert_near(g::gtk_adjustment_get_value(adj), y as f64, 1.5);
+        assert!(key(w, gdk::GDK_KEY_l, ctrl));
+        settle(w, 50);
+        assert_eq!((*st).emacs_recenter_step, 0);
+        assert_near(g::gtk_adjustment_get_value(adj), (y + h) as f64 - page, 1.5);
+    }
+    world_free(w);
+}
+
+/// C-s / C-r (the entry emptied first: see isearch_exit)
+#[track_caller]
+fn search(w: *mut World, forward: bool) {
+    if mini_mode(w) == EMACS_MINI_NONE {
+        set_entry(w, "");
+    }
+    assert!(key(w, if forward { gdk::GDK_KEY_s } else { gdk::GDK_KEY_R }, gdk::GDK_CONTROL_MASK));
+    assert_eq!(mini_mode(w), if forward { EMACS_MINI_ISEARCH_FWD } else { EMACS_MINI_ISEARCH_BWD });
+}
+
+fn steps_len(w: *mut World) -> c_uint {
+    // SAFETY: the world's state, its steps made
+    unsafe { (*(*st(w)).emacs_is_steps).len }
+}
+
+fn isearch() {
+    if no_display() {
+        return;
+    }
+    let w = world_new(Some("a.txt"), "foo bar foo\nFoo baz foo");
+    let st = st(w);
+    let ctrl = gdk::GDK_CONTROL_MASK;
+    // SAFETY: the world's state, buffer and widgets
+    unsafe {
+        cursor_at(w, 2);
+        // a selection is dropped, the mark deactivated
+        (*st).emacs_mark_active = 1;
+        let (mut a, mut b) = (iter(), iter());
+        g::gtk_text_buffer_get_iter_at_offset(buf(w), &mut a, 2);
+        g::gtk_text_buffer_get_iter_at_offset(buf(w), &mut b, 5);
+        g::gtk_text_buffer_select_range(buf(w), &a, &b);
+        search(w, true);
+        assert_eq!((*st).emacs_mark_active, 0);
+        assert_eq!((*st).emacs_is_origin, 2);
+        assert_eq!(cursor(w), 2);
+        assert_eq!(bound(w), 2);
+        assert_eq!(label((*st).emacs_mb_prompt), "I-search: ");
+        assert!(!visible((*st).emacs_mb_echo));
+        assert!(!(*st).emacs_is_steps.is_null());
+        assert_eq!(steps_len(w), 0);
+        // typed: the next match from the origin, the others lit, the count
+        type_(w, "f");
+        assert_eq!(steps_len(w), 1);
+        assert_ne!((*st).emacs_is_has, 0);
+        assert_eq!((*st).emacs_is_ms, 8);
+        assert_eq!((*st).emacs_is_me, 9);
+        assert_eq!(cursor(w), 9);
+        assert_tag(w, "emacs_isearch", "[8 9]");
+        assert_tag(w, "emacs_isearch_lazy", "[0 1] [8 9] [12 13] [20 21]");
+        assert_eq!(echo(w), "[2/4]");
+        assert!(visible((*st).emacs_mb_echo));
+        let table = g::gtk_text_buffer_get_tag_table(buf(w));
+        let cur = g::gtk_text_tag_table_lookup(table, c"emacs_isearch".as_ptr());
+        let lazy = g::gtk_text_tag_table_lookup(table, c"emacs_isearch_lazy".as_ptr());
+        assert_eq!(g::gtk_text_tag_get_priority(cur), g::gtk_text_tag_table_get_size(table) - 1);
+        assert!(g::gtk_text_tag_get_priority(lazy) < g::gtk_text_tag_get_priority(cur));
+        let mut bg_set: gboolean = 0;
+        go::g_object_get(cur.cast(), c"background-set".as_ptr(), &mut bg_set as *mut gboolean, null::<c_char>());
+        assert_ne!(bg_set, 0);
+        type_(w, "o");
+        assert_eq!((*st).emacs_is_ms, 8);
+        assert_eq!(cursor(w), 10);
+        assert_eq!(echo(w), "[2/4]");
+        assert_eq!(borrowed(go::g_object_get_data((*st).emacs_mb_entry.cast(), c"isearch-query".as_ptr()) as *const c_char),
+                   Some("fo"));
+        // C-s: the next ones, then failing, then wrapped
+        assert!(mb_key(w, gdk::GDK_KEY_s, ctrl));
+        assert_eq!((*st).emacs_is_ms, 12);
+        assert_eq!(echo(w), "[3/4]");
+        assert!(mb_key(w, gdk::GDK_KEY_S, ctrl));
+        assert_eq!((*st).emacs_is_ms, 20);
+        assert_eq!(echo(w), "[4/4]");
+        assert!(mb_key(w, gdk::GDK_KEY_s, ctrl));
+        assert_ne!((*st).emacs_is_failing, 0);
+        assert_eq!(label((*st).emacs_mb_prompt), "Failing I-search: ");
+        assert_eq!(echo(w), "[?/4]");
+        assert_eq!((*st).emacs_is_ms, 20);
+        assert!(mb_key(w, gdk::GDK_KEY_s, ctrl));
+        assert_eq!((*st).emacs_is_failing, 0);
+        assert_ne!((*st).emacs_is_wrapped, 0);
+        assert_eq!((*st).emacs_is_ms, 0);
+        assert_eq!(label((*st).emacs_mb_prompt), "Wrapped I-search: ");
+        assert_eq!(echo(w), "[1/4]");
+        // C-r: the same match, the cursor at its start
+        assert!(mb_key(w, gdk::GDK_KEY_r, ctrl));
+        assert_eq!((*st).emacs_is_ms, 0);
+        assert_eq!(cursor(w), 0);
+        assert_eq!(label((*st).emacs_mb_prompt), "Wrapped I-search backward: ");
+        assert!(mb_key(w, gdk::GDK_KEY_r, ctrl));
+        assert_ne!((*st).emacs_is_failing, 0);
+        assert_eq!(label((*st).emacs_mb_prompt), "Failing wrapped I-search backward: ");
+        assert!(mb_key(w, gdk::GDK_KEY_r, ctrl));
+        assert_eq!((*st).emacs_is_ms, 20);
+        assert_eq!(cursor(w), 20);
+        assert!(mb_key(w, gdk::GDK_KEY_r, ctrl));
+        assert_eq!((*st).emacs_is_ms, 12);
+        // DEL: the steps back one by one
+        let n = steps_len(w);
+        assert_eq!(n, 10);
+        assert!(mb_key(w, gdk::GDK_KEY_BackSpace, 0));
+        assert_eq!((*st).emacs_is_ms, 20);
+        assert_eq!(steps_len(w), n - 1);
+        for _ in 0..n - 3 {
+            assert!(mb_key(w, gdk::GDK_KEY_BackSpace, 0));
+        }
+        assert_eq!(entry(w), "fo");
+        assert_eq!((*st).emacs_is_ms, 8);
+        assert_ne!((*st).emacs_is_forward, 0);
+        assert_eq!((*st).emacs_is_wrapped, 0);
+        assert_eq!(label((*st).emacs_mb_prompt), "I-search: ");
+        assert!(mb_key(w, gdk::GDK_KEY_BackSpace, 0));
+        assert_eq!(entry(w), "f");
+        assert!(mb_key(w, gdk::GDK_KEY_BackSpace, 0));
+        assert_eq!(entry(w), "");
+        assert_eq!((*st).emacs_is_has, 0);
+        assert_eq!(cursor(w), 2);
+        assert_eq!(echo(w), "");
+        assert!(!visible((*st).emacs_mb_echo));
+        assert_tag(w, "emacs_isearch", "");
+        assert_tag(w, "emacs_isearch_lazy", "");
+        assert!(mb_key(w, gdk::GDK_KEY_BackSpace, 0)); // no step left
+        assert_eq!(steps_len(w), 0);
+        // C-w: the word after the match
+        type_(w, "b");
+        assert_eq!((*st).emacs_is_ms, 4);
+        assert!(mb_key(w, gdk::GDK_KEY_w, ctrl));
+        assert_eq!(entry(w), "bar");
+        assert_eq!((*st).emacs_is_me, 7);
+        assert_eq!(steps_len(w), 2);
+        assert!(mb_key(w, gdk::GDK_KEY_BackSpace, 0));
+        assert_eq!(entry(w), "b");
+        // upper case: case-sensitive
+        assert!(mb_key(w, gdk::GDK_KEY_BackSpace, 0));
+        assert_eq!(entry(w), "");
+        assert_eq!(steps_len(w), 0);
+        type_(w, "F");
+        assert_eq!((*st).emacs_is_ms, 12);
+        assert_eq!(echo(w), "[1/1]");
+        // typing on failing stays failing
+        type_(w, "x");
+        assert_ne!((*st).emacs_is_failing, 0);
+        type_(w, "y");
+        assert_ne!((*st).emacs_is_failing, 0);
+        assert_eq!((*st).emacs_is_ms, 12);
+        // C-g: the failing part dropped first, then cancelled
+        assert!(mb_key(w, gdk::GDK_KEY_g, ctrl));
+        assert_eq!(entry(w), "F");
+        assert_eq!((*st).emacs_is_failing, 0);
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_ISEARCH_FWD);
+        assert!(mb_key(w, gdk::GDK_KEY_Escape, 0));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        assert_eq!(cursor(w), 2);
+        assert_eq!(echo(w), "Quit");
+        assert_eq!(steps_len(w), 0);
+        assert_tag(w, "emacs_isearch", "");
+        assert_tag(w, "emacs_isearch_lazy", "");
+        assert!((*st).emacs_last_search.is_null());
+    }
+    world_free(w);
+}
+
+fn isearch_exit_(w: *mut World, accept: bool) {
+    // SAFETY: the world's tab
+    unsafe { emacs_isearch_exit(tabp(w), accept as c_int) };
+}
+
+fn isearch_exit() {
+    if no_display() {
+        return;
+    }
+    let w = world_new(Some("a.txt"), "foo bar foo\nbaz");
+    let st = st(w);
+    let ctrl = gdk::GDK_CONTROL_MASK;
+    // SAFETY: the world's state, buffer and widgets
+    unsafe {
+        isearch_exit_(w, true); // not searching: nothing
+        assert_eq!(echo(w), "Emacs mode ready");
+        // RET: kept, the mark at the origin, the query remembered
+        cursor_at(w, 1);
+        search(w, true);
+        type_(w, "ba");
+        assert!(mb_key(w, gdk::GDK_KEY_Return, 0));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        assert_eq!(cursor(w), 6);
+        assert_eq!(borrowed((*st).emacs_last_search), Some("ba"));
+        assert_eq!(mark_of(w), 1);
+        assert_eq!(echo(w), "Mark saved where search started");
+        assert_tag(w, "emacs_isearch_lazy", "");
+        assert_ne!(g::gtk_widget_is_focus((*w).tab.view), 0);
+        // a wrapped search accepted: the next one starts unwrapped
+        cursor_at(w, 13);
+        search(w, true);
+        type_(w, "fo");
+        assert!(mb_key(w, gdk::GDK_KEY_s, ctrl));
+        assert!(mb_key(w, gdk::GDK_KEY_s, ctrl));
+        assert_ne!((*st).emacs_is_wrapped, 0);
+        isearch_exit_(w, true);
+        search(w, true);
+        assert_eq!((*st).emacs_is_wrapped, 0);
+        type_(w, "o");
+        assert_eq!(label((*st).emacs_mb_prompt), "I-search: ");
+        isearch_exit_(w, false);
+        glib::ffi::g_free((*st).emacs_last_search.cast());
+        (*st).emacs_last_search = gstr("ba");
+        set_entry(w, "ba");
+        cursor_at(w, 6);
+        (*st).emacs_is_origin = 1;
+        // C behaviour kept: the entry still holds "ba", so opening the next
+        // search runs one stale step that puts the cursor back where the
+        // previous search started, and the new search starts there
+        assert!(key(w, gdk::GDK_KEY_s, ctrl));
+        assert_eq!((*st).emacs_is_origin, 1);
+        assert_eq!(cursor(w), 1);
+        assert_eq!(entry(w), "");
+        assert_eq!(steps_len(w), 0);
+        isearch_exit_(w, false);
+        cursor_at(w, 6);
+        // C-s C-s: the last search again; C-r C-r backward
+        search(w, true);
+        assert!(mb_key(w, gdk::GDK_KEY_s, ctrl));
+        assert_eq!(entry(w), "ba");
+        assert_eq!((*st).emacs_is_ms, 12);
+        assert_eq!(steps_len(w), 1);
+        assert!(mb_key(w, gdk::GDK_KEY_KP_Enter, 0));
+        assert_eq!(mark_of(w), 6); // moved
+        search(w, false);
+        assert_eq!(label((*st).emacs_mb_prompt), "I-search backward: ");
+        assert!(mb_key(w, gdk::GDK_KEY_r, ctrl));
+        assert_eq!((*st).emacs_is_ms, 12); // ending at the origin
+        assert!(mb_key(w, gdk::GDK_KEY_r, ctrl));
+        assert_eq!((*st).emacs_is_ms, 4);
+        assert_eq!(cursor(w), 4);
+        assert_eq!(echo(w), "[1/2]");
+        // backward typing extends at the match
+        type_(w, "r");
+        assert_eq!((*st).emacs_is_ms, 4);
+        assert_eq!(entry(w), "bar");
+        // accepted where it started: no mark message
+        isearch_exit_(w, true);
+        cursor_at(w, 3);
+        search(w, true);
+        isearch_exit_(w, true);
+        assert_eq!(echo(w), "");
+        assert_eq!(borrowed((*st).emacs_last_search), Some("bar")); // an empty query keeps it
+        // C-s with nothing searched before: nothing
+        glib::ffi::g_free((*st).emacs_last_search.cast());
+        (*st).emacs_last_search = null_mut();
+        search(w, true);
+        assert!(mb_key(w, gdk::GDK_KEY_s, ctrl));
+        assert_eq!(entry(w), "");
+        assert_eq!(steps_len(w), 0);
+        (*st).emacs_last_search = gstr("");
+        assert!(mb_key(w, gdk::GDK_KEY_s, ctrl));
+        assert_eq!(steps_len(w), 0);
+        // C-g with an empty query: cancelled
+        assert!(mb_key(w, gdk::GDK_KEY_G, ctrl));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        // C-g with a failing query from the start: cancelled at once
+        search(w, true);
+        type_(w, "zz");
+        assert_ne!((*st).emacs_is_failing, 0);
+        assert_eq!(steps_len(w), 2);
+        set_entry(w, "q");
+        glib::ffi::g_array_set_size((*st).emacs_is_steps, 0);
+        assert!(mb_key(w, gdk::GDK_KEY_g, ctrl));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        assert_eq!(cursor(w), 3);
+        // another key: the search ends and the key runs
+        search(w, true);
+        type_(w, "baz");
+        assert!(mb_key(w, gdk::GDK_KEY_a, ctrl));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        assert_eq!(borrowed((*st).emacs_last_search), Some("baz"));
+        assert_eq!(cursor(w), 12);
+        search(w, true);
+        type_(w, "foo");
+        assert!(mb_key(w, gdk::GDK_KEY_x, gdk::GDK_ALT_MASK));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_MX);
+        close_mb(w);
+        // a motion: ended, the view moves
+        cursor_at(w, 0);
+        search(w, true);
+        type_(w, "bar");
+        assert_eq!(cursor(w), 7);
+        assert!(mb_key(w, gdk::GDK_KEY_Right, 0));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        assert_eq!(cursor(w), 8);
+        search(w, true);
+        type_(w, "baz");
+        assert!(mb_key(w, gdk::GDK_KEY_Home, 0));
+        assert_eq!(cursor(w), 12);
+        // with the mark active, Emacs moves it
+        (*st).emacs_last_set_mark = 0;
+        assert!(key(w, gdk::GDK_KEY_space, ctrl));
+        search(w, true);
+        assert_eq!((*st).emacs_mark_active, 0);
+        type_(w, "z");
+        assert!(mb_key(w, gdk::GDK_KEY_Tab, 0));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        // characters and modifiers alone: the entry's
+        search(w, true);
+        assert!(!mb_key(w, gdk::GDK_KEY_a, 0));
+        assert!(!mb_key(w, gdk::GDK_KEY_Control_L, ctrl));
+        assert!(!mb_key(w, gdk::GDK_KEY_ISO_Level3_Shift, 0));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_ISEARCH_FWD);
+        assert!(mb_key(w, gdk::GDK_KEY_BackSpace, ctrl));
+        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+    }
+    world_free(w);
+}
+
+fn isearch_many() {
+    if no_display() {
+        return;
+    }
+    let text = "a".repeat(10002);
+    let mut w = world_new(Some("a.txt"), &text);
+    // SAFETY: the world's state
+    unsafe {
+        search(w, true);
+        type_(w, "a");
+        assert_eq!(if !(*w).st.emacs_mb_echo.is_null() { Some(echo(w)) } else { None }.as_deref(), Some("[1/10000+]"));
+        assert!(mb_key(w, gdk::GDK_KEY_r, gdk::GDK_CONTROL_MASK));
+        assert!(mb_key(w, gdk::GDK_KEY_r, gdk::GDK_CONTROL_MASK));
+        assert_eq!(echo(w), "[?/10000+]");
+        isearch_exit_(w, false);
+    }
+    world_free(w);
+    // C-w with no word left: the rest of the buffer
+    w = world_new(Some("a.txt"), "foo bar  ");
+    search(w, true);
+    type_(w, "bar");
+    assert!(mb_key(w, gdk::GDK_KEY_w, gdk::GDK_CONTROL_MASK));
+    assert_eq!(entry(w), "bar  ");
+    // SAFETY: the world's state
+    assert_eq!(unsafe { (*w).st.emacs_is_me }, 9);
+    world_free(w);
+    // accents: lower case folds, upper case does not
+    w = world_new(Some("a.txt"), "é É e");
+    search(w, true);
+    type_(w, "É");
+    assert_eq!(echo(w), "[1/1]");
+    // SAFETY: the world's state
+    assert_eq!(unsafe { (*w).st.emacs_is_ms }, 2);
+    assert!(mb_key(w, gdk::GDK_KEY_BackSpace, 0));
+    type_(w, "é");
+    assert_eq!(echo(w), "[1/2]");
+    world_free(w);
+}
