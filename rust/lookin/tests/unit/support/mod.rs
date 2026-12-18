@@ -21,6 +21,7 @@ pub mod widget_tree;
 pub mod saved_layout;
 pub mod git_repo_fixture;
 pub mod git_view;
+pub mod dap;
 pub mod ipynb_test_tab;
 pub mod msg_builder;
 pub mod ole_builder;
