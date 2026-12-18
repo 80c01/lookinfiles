@@ -17,7 +17,7 @@ use crate::git::git_graph::{GitGraph, GitGraphRow};
 use crate::git::git_graph_cell::{git_graph_cell_column_width, git_graph_cell_new, git_graph_cell_set_row};
 use crate::git::git_log::{git_log_words, git_read_log};
 use crate::git::git_refs::{git_read_refs, git_ref_display_name, GitRefInfo};
-use crate::git::git_utils::{git_commit_info_free, git_show_commit, GitCommitInfo};
+use crate::git::git_utils::{git_show_commit, GitCommitInfo};
 use crate::theme::icons::icon_button_new;
 use crate::theme::text_style::{apply_viewer_background, set_view_monospace, set_view_text_padding};
 use crate::widgets::focus_route::{focus_route_attach_list, focus_route_list_search};
@@ -68,8 +68,8 @@ pub struct GitHistory {
     selection: *mut gtk::GtkSingleSelection,
     /// how many commits are listed, beside the filter
     count_label: *mut Widget,
-    /// filter words (git_log_words()), NULL: every commit
-    words: *mut *mut c_char,
+    /// filter words (git_log_words()), None: every commit
+    words: Option<Vec<Vec<u8>>>,
     /// only the commits that changed it (from the root), or NULL
     path: *mut c_char,
     /// "History of path ×" beside the filter, shown with a path
@@ -115,8 +115,7 @@ pub struct GitHistory {
 // --- One row of the commit list
 
 pub struct CommitData {
-    /// owned
-    info: *mut GitCommitInfo,
+    info: Option<GitCommitInfo>,
     /// its branches and tags
     refs: Vec<GitRefInfo>,
     /// row of the graph, or None (a filter)
@@ -125,16 +124,7 @@ pub struct CommitData {
 
 impl Default for CommitData {
     fn default() -> Self {
-        CommitData { info: null_mut(), refs: Vec::new(), graph: None }
-    }
-}
-
-impl Drop for CommitData {
-    fn drop(&mut self) {
-        // SAFETY: owned
-        unsafe {
-            git_commit_info_free(self.info.cast());
-        }
+        CommitData { info: None, refs: Vec::new(), graph: None }
     }
 }
 
@@ -176,21 +166,20 @@ fn commit_type() -> gffi::GType {
     GitHistoryRow::static_type().into_glib()
 }
 
-/// Takes ownership of info
-unsafe fn commit_new(info: *mut GitCommitInfo, refs: Vec<GitRefInfo>) -> Commit {
+unsafe fn commit_new(info: GitCommitInfo, refs: Vec<GitRefInfo>) -> Commit {
     let obj: GitHistoryRow = glib::Object::new();
     let r: Commit = IntoGlibPtr::<*mut <GitHistoryRow as glib::object::ObjectType>::GlibType>::into_glib_ptr(obj).cast();
     let d = commit_data(r).unwrap();
-    d.info = info;
+    d.info = Some(info);
     d.refs = refs;
     r
 }
 
 /// Commit at position i of the list, NULL if out of range (borrowed)
-unsafe fn commit_at(h: &GitHistory, i: c_uint) -> *mut GitCommitInfo {
+unsafe fn commit_at(h: &GitHistory, i: c_uint) -> *const GitCommitInfo {
     let c: Commit = gio::g_list_model_get_item(h.store.cast(), i).cast();
-    let Some(d) = commit_data(c) else { return null_mut() };
-    let info = d.info;
+    let Some(d) = commit_data(c) else { return null() };
+    let info = d.info.as_ref().map_or(null(), |i| i as *const GitCommitInfo);
     gobject::g_object_unref(c.cast()); // the store keeps it alive
     info
 }
@@ -226,8 +215,8 @@ unsafe fn or_empty(s: *const c_char) -> *const c_char {
 
 struct LogTask {
     git_root: *mut c_char,
-    /// filter, NULL: every commit
-    words: *mut *mut c_char,
+    /// filter, None: every commit
+    words: Option<Vec<Vec<u8>>>,
     /// path filter, or NULL
     path: *mut c_char,
     /// every branch and tag, not only HEAD
@@ -242,8 +231,8 @@ struct LogTask {
     more: Gboolean,
     /// the repository could not be read
     failed: bool,
-    /// array of GitCommitInfo*
-    commits: *mut gffi::GPtrArray,
+    /// the commits read
+    commits: Option<Vec<GitCommitInfo>>,
     /// sha -> its refs
     refs_map: Option<std::collections::HashMap<Vec<u8>, Vec<GitRefInfo>>>,
 }
@@ -251,11 +240,7 @@ struct LogTask {
 unsafe extern "C" fn log_task_free(data: *mut c_void) {
     let td = Box::from_raw(data as *mut LogTask);
     gffi::g_free(td.git_root.cast());
-    gffi::g_strfreev(td.words);
     gffi::g_free(td.path.cast());
-    if !td.commits.is_null() {
-        gffi::g_ptr_array_unref(td.commits);
-    }
 }
 
 unsafe extern "C" fn log_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
@@ -264,26 +249,21 @@ unsafe extern "C" fn log_thread(task: *mut gio::GTask, _source: *mut gobject::GO
     if gio::g_task_return_error_if_cancelled(task) != FALSE {
         return;
     }
-    let commits: *mut gffi::GPtrArray = git_read_log(td.git_root, td.skip, td.max, td.words, td.path,
-                                                     td.all_branches as Gboolean, cancellable.cast(), &mut td.more)
-        .cast();
+    let cancel: Option<gtk4::gio::Cancellable> = glib::translate::from_glib_none(cancellable);
+    let read = git_read_log(crate::glib::cstr(td.git_root).unwrap_or_default(), td.skip, td.max, td.words.as_deref(),
+                            crate::glib::cstr(td.path), td.all_branches, cancel.as_ref());
+    td.more = read.as_ref().is_some_and(|r| r.1) as Gboolean;
+    let commits = read.map(|r| r.0);
     let mut refs_map = None;
-    if gio::g_cancellable_is_cancelled(cancellable) == FALSE && !commits.is_null() && (*commits).len > 0 {
+    if gio::g_cancellable_is_cancelled(cancellable) == FALSE && commits.as_ref().is_some_and(|c| !c.is_empty()) {
         refs_map = crate::glib::cstr(td.git_root).and_then(git_read_refs);
     }
     if gio::g_cancellable_is_cancelled(cancellable) != FALSE {
-        if !commits.is_null() {
-            gffi::g_ptr_array_unref(commits);
-        }
         gio::g_task_return_error_if_cancelled(task);
         return;
     }
-    td.failed = commits.is_null();
-    td.commits = if commits.is_null() {
-        gffi::g_ptr_array_new_with_free_func(Some(git_commit_info_free))
-    } else {
-        commits
-    };
+    td.failed = commits.is_none();
+    td.commits = Some(commits.unwrap_or_default());
     td.refs_map = refs_map;
     gio::g_task_return_boolean(task, TRUE);
 }
@@ -454,12 +434,9 @@ unsafe extern "C" fn on_selection_changed(selection: *mut gtk::GtkSingleSelectio
         return;
     }
     let Some(item) = commit_data(gtk::gtk_single_selection_get_selected_item(selection).cast()) else { return };
-    if item.info.is_null() || (*item.info).hash.is_null() {
-        return;
-    }
-    let ci = &*item.info;
+    let Some(ci) = item.info.as_ref() else { return };
     gffi::g_free(h.selected_hash.cast());
-    h.selected_hash = gffi::g_strdup(ci.hash);
+    h.selected_hash = gffi::g_strdup(ci.hash.as_ptr());
     // The keyboard reached the last commit listed: the next page
     if gtk::gtk_single_selection_get_selected(selection) + 1 >= gio::g_list_model_get_n_items(h.store.cast()) {
         read_more(h);
@@ -471,13 +448,13 @@ unsafe extern "C" fn on_selection_changed(selection: *mut gtk::GtkSingleSelectio
     // relative date ("2 days ago") and full date ("2026-11-21 08:19"), in
     // this order
     let format = tr("[%s] %s  •  %s  (%s, %s)");
-    let header_text = gffi::g_strdup_printf(format.as_ptr(), or_empty(ci.short_hash), or_empty(ci.subject),
-                                            or_empty(ci.author), or_empty(ci.date), when);
+    let header_text = gffi::g_strdup_printf(format.as_ptr(), ci.short_hash.as_ptr(), ci.subject.as_ptr(),
+                                            ci.author.as_ptr(), ci.date.as_ptr(), when);
     gffi::g_free(when.cast());
     gtk::gtk_label_set_text(h.header_label.cast(), header_text);
     gffi::g_free(header_text.cast());
 
-    let td = Box::new(ShowTask { git_root: gffi::g_strdup(h.current_root), commit_hash: gffi::g_strdup(ci.hash),
+    let td = Box::new(ShowTask { git_root: gffi::g_strdup(h.current_root), commit_hash: gffi::g_strdup(ci.hash.as_ptr()),
                                  diff_output: null_mut() });
     // Moving fast in the list: the diff of the previous commit is not wanted
     cancel_show(h);
@@ -491,7 +468,7 @@ unsafe extern "C" fn on_selection_changed(selection: *mut gtk::GtkSingleSelectio
 /// Beside the filter: how many commits are listed (n, more when the history
 /// goes on after them)
 unsafe fn show_count(h: &GitHistory, n: c_uint, more: bool) {
-    let text = if !h.words.is_null() || !h.path.is_null() {
+    let text = if h.words.is_some() || !h.path.is_null() {
         if n == 0 {
             gffi::g_strdup(tr_static("No commit matches"))
         } else if more {
@@ -515,29 +492,24 @@ unsafe fn show_count(h: &GitHistory, n: c_uint, more: bool) {
 /// Add the commits read by td to the end of the list (the store takes them
 /// and their ref arrays over)
 unsafe fn store_commits(h: &mut GitHistory, td: &mut LogTask) {
-    if td.commits.is_null() {
-        return;
-    }
-    gffi::g_ptr_array_set_free_func(td.commits, None);
+    let Some(commits) = td.commits.take() else { return };
     let mut items: Vec<Commit> = Vec::new();
-    for i in 0..(*td.commits).len as usize {
-        let ci = *(*td.commits).pdata.add(i) as *mut GitCommitInfo;
-        let refs = match (td.refs_map.as_mut(), crate::glib::cstr((*ci).hash)) {
-            (Some(map), Some(hash)) => map.remove(hash).unwrap_or_default(),
-            _ => Vec::new(),
+    for ci in commits {
+        let refs = match td.refs_map.as_mut() {
+            Some(map) => map.remove(ci.hash.to_bytes()).unwrap_or_default(),
+            None => Vec::new(),
         };
+        let row = h.graph.as_mut().map(|graph| {
+            let parents: Vec<&[u8]> = ci.parents.iter().map(Vec::as_slice).collect();
+            graph.add(ci.hash.to_bytes(), &parents)
+        });
         let commit = commit_new(ci, refs);
-        if let Some(graph) = h.graph.as_mut() {
-            let d = commit_data(commit).unwrap();
-            let parents = crate::glib::strv_items((*ci).parents);
-            let parents: Vec<&[u8]> = parents.iter().map(Vec::as_slice).collect();
-            let row = graph.add(crate::glib::cstr((*ci).hash).unwrap_or_default(), &parents);
+        if let Some(row) = row {
             h.graph_lanes = h.graph_lanes.max(row.width);
-            d.graph = Some(row);
+            commit_data(commit).unwrap().graph = Some(row);
         }
         items.push(commit);
     }
-    gffi::g_ptr_array_set_size(td.commits, 0);
     gtk::gtk_column_view_column_set_fixed_width(h.graph_column, git_graph_cell_column_width(h.graph_lanes));
     // One items-changed for the whole page
     let n = gio::g_list_model_get_n_items(h.store.cast());
@@ -589,14 +561,14 @@ unsafe extern "C" fn on_log_ready(_source: *mut gobject::GObject, res: *mut gio:
     let mut follow_head = true;
     let old_first = commit_at(h, 0);
     if !h.selected_hash.is_null() && !old_first.is_null() {
-        follow_head = gffi::g_strcmp0((*old_first).hash, h.selected_hash) == 0;
+        follow_head = gffi::g_strcmp0((*old_first).hash.as_ptr(), h.selected_hash) == 0;
     }
 
     gio::g_list_store_remove_all(h.store);
     // The graph of the whole history only: a filter leaves out commits
     h.graph = None;
     h.graph_lanes = 0;
-    let graph = td.words.is_null() && td.path.is_null();
+    let graph = td.words.is_none() && td.path.is_null();
     if graph {
         h.graph = Some(GitGraph::new());
     }
@@ -617,7 +589,8 @@ unsafe extern "C" fn on_log_ready(_source: *mut gobject::GObject, res: *mut gio:
         let mut target = 0;
         if !follow_head && !h.selected_hash.is_null() {
             for i in 0..n {
-                if gffi::g_strcmp0((*commit_at(h, i)).hash, h.selected_hash) == 0 {
+                let ci = commit_at(h, i);
+                if !ci.is_null() && gffi::g_strcmp0((*ci).hash.as_ptr(), h.selected_hash) == 0 {
                     target = i;
                     break;
                 }
@@ -630,7 +603,7 @@ unsafe extern "C" fn on_log_ready(_source: *mut gobject::GObject, res: *mut gio:
             tr_static("The history of this repository cannot be read.")
         } else if !h.path.is_null() {
             tr_static("No commit changed this file.")
-        } else if !h.words.is_null() {
+        } else if h.words.is_some() {
             tr_static("No commit matches the filter.")
         } else {
             tr_static("No commits in this repository.")
@@ -641,9 +614,9 @@ unsafe extern "C" fn on_log_ready(_source: *mut gobject::GObject, res: *mut gio:
 }
 
 unsafe fn log_task(h: &GitHistory) -> Box<LogTask> {
-    Box::new(LogTask { git_root: gffi::g_strdup(h.current_root), words: gffi::g_strdupv(h.words),
+    Box::new(LogTask { git_root: gffi::g_strdup(h.current_root), words: h.words.clone(),
                        path: gffi::g_strdup(h.path), all_branches: h.all_branches, skip: 0, max: 0,
-                       append: false, more: FALSE, failed: false, commits: null_mut(), refs_map: None })
+                       append: false, more: FALSE, failed: false, commits: None, refs_map: None })
 }
 
 unsafe fn run_log_task(h: &mut GitHistory, td: Box<LogTask>) {
@@ -750,25 +723,22 @@ const GIT_COPY_MESSAGE: c_int = 2;
 /// Copy a field of commit to the clipboard, with a notice
 unsafe fn copy_commit(app: *mut AppData, commit: Commit, kind: c_int) {
     let Some(d) = commit_data(commit) else { return };
-    if d.info.is_null() {
-        return;
-    }
-    let ci = &*d.info;
+    let Some(ci) = d.info.as_ref() else { return };
     let text = if kind == GIT_COPY_HASH {
-        ci.hash
+        ci.hash.as_ptr()
     } else if kind == GIT_COPY_SHORT_HASH {
-        ci.short_hash
+        ci.short_hash.as_ptr()
     } else {
-        ci.message
+        ci.message.as_ptr()
     };
-    if text.is_null() || *text == 0 {
+    if *text == 0 {
         return;
     }
     gdk::gdk_clipboard_set_text(gtk::gtk_widget_get_clipboard((*app).window.cast()), text);
     let msg = if kind == GIT_COPY_MESSAGE {
         // TRANSLATORS: %s is a short commit hash
         let format = tr("Copied the message of %s");
-        gffi::g_strdup_printf(format.as_ptr(), or_empty(ci.short_hash))
+        gffi::g_strdup_printf(format.as_ptr(), ci.short_hash.as_ptr())
     } else {
         let format = tr("Copied “%s”");
         gffi::g_strdup_printf(format.as_ptr(), text)
@@ -912,17 +882,14 @@ unsafe extern "C" fn on_cell_bind(factory: *mut gtk::GtkSignalListItemFactory, i
                                   _data: *mut c_void) {
     let commit = commit_data(gtk::gtk_list_item_get_item(item).cast());
     let field = gobject::g_object_get_data(factory.cast(), c"field".as_ptr()) as usize;
-    let info = match commit {
-        Some(c) if !c.info.is_null() => Some(&*c.info),
-        _ => None,
-    };
+    let info = commit.and_then(|c| c.info.as_ref());
     let text = match info {
         Some(ci) => match field {
-            FIELD_SHORT_HASH => ci.short_hash,
-            FIELD_AUTHOR => ci.author,
-            _ => ci.date,
+            FIELD_SHORT_HASH => ci.short_hash.as_ptr(),
+            FIELD_AUTHOR => ci.author.as_ptr(),
+            _ => ci.date.as_ptr(),
         },
-        None => null_mut(),
+        None => null(),
     };
     let label = gtk::gtk_list_item_get_child(item);
     gtk::gtk_label_set_text(label.cast(), or_empty(text));
@@ -1004,9 +971,9 @@ unsafe extern "C" fn on_msg_cell_bind(_factory: *mut gtk::GtkSignalListItemFacto
     let refs = gtk::gtk_widget_get_first_child(bx);
     let subject = gtk::gtk_widget_get_last_child(bx);
     populate_refs_box(refs, commit.as_ref().map_or(&[][..], |c| &c.refs[..]), GIT_ROW_MAX_REFS);
-    let text = match commit {
-        Some(c) if !c.info.is_null() => (*c.info).subject,
-        _ => null_mut(),
+    let text = match commit.and_then(|c| c.info.as_ref()) {
+        Some(ci) => ci.subject.as_ptr(),
+        None => null(),
     };
     gtk::gtk_label_set_text(subject.cast(), or_empty(text));
 }
@@ -1032,19 +999,12 @@ unsafe fn add_message_column(view: *mut Widget) {
     gobject::g_object_unref(column.cast());
 }
 
-/// Both NULL, or both the same words
-unsafe fn same_words(a: *mut *mut c_char, b: *mut *mut c_char) -> bool {
-    (a.is_null() && b.is_null())
-        || (!a.is_null() && !b.is_null() && gffi::g_strv_equal(a as *const *const c_char, b as *const *const c_char) != FALSE)
-}
-
 /// The filter changed: read the history again with it (the whole history
 /// when needed, on a worker thread)
 unsafe extern "C" fn on_filter_changed(entry: *mut gtk::GtkSearchEntry, data: *mut c_void) {
     let h = &mut *(data as *mut GitHistory);
-    let words = git_log_words(gtk::gtk_editable_get_text(entry.cast()));
-    let same = same_words(words, h.words);
-    gffi::g_strfreev(h.words);
+    let words = git_log_words(crate::glib::cstr(gtk::gtk_editable_get_text(entry.cast())).unwrap_or_default());
+    let same = words == h.words;
     h.words = words;
     if same || h.current_root.is_null() {
         return;
@@ -1151,7 +1111,7 @@ unsafe extern "C" fn git_history_free(data: *mut c_void) {
     clear_object(&mut h.detail_buf);
     gffi::g_free(h.current_root.cast());
     gffi::g_free(h.selected_hash.cast());
-    gffi::g_strfreev(h.words);
+    h.words = None;
     gffi::g_free(h.path.cast());
 }
 
@@ -1162,7 +1122,7 @@ unsafe extern "C" fn git_history_free(data: *mut c_void) {
 pub unsafe extern "C" fn git_history_new(app: *mut AppData) -> *mut GitHistory {
     let h = Box::into_raw(Box::new(GitHistory {
         app, widget: null_mut(), store: null_mut(), selection: null_mut(), count_label: null_mut(),
-        words: null_mut(), path: null_mut(), path_chip: null_mut(), path_label: null_mut(),
+        words: None, path: null_mut(), path_chip: null_mut(), path_label: null_mut(),
         header_refs_box: null_mut(), header_label: null_mut(), detail_buf: null_mut(), current_root: null_mut(),
         selected_hash: null_mut(), cancellable: null_mut(), show_cancellable: null_mut(), log_stale: false,
         reading: false, reading_more: false, more: false, wanted: GIT_LOG_PAGE, graph: None, graph_lanes: 0,

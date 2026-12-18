@@ -419,10 +419,17 @@ fn read_head_blob(fx: &Fixture) {
     unsafe { git_repository_free(repo) };
 }
 
+type Log = Option<Vec<GitCommitInfo>>;
+type Words = Option<Vec<Vec<u8>>>;
+
 /// GitCommitInfo of a log
-fn info<'a>(log: *mut gffi::GPtrArray, i: usize) -> &'a GitCommitInfo {
-    // SAFETY: an index of a log of GitCommitInfo
-    unsafe { &*(*(*log).pdata.add(i) as *const GitCommitInfo) }
+fn info(log: &Log, i: usize) -> &GitCommitInfo {
+    &log.as_ref().unwrap()[i]
+}
+
+/// A string of a GitCommitInfo
+fn txt(s: &std::ffi::CString) -> &str {
+    s.to_str().unwrap()
 }
 
 fn text<'a>(p: *mut c_char) -> &'a str {
@@ -431,42 +438,29 @@ fn text<'a>(p: *mut c_char) -> &'a str {
 }
 
 /// git_read_log() on dir: skip, max, words, path, all branches, more
-fn read_log_of(dir: &str, skip: c_uint, max: c_uint, words: *mut *mut c_char, path: Option<&str>, all: bool, more: Option<&mut gffi::gboolean>) -> *mut gffi::GPtrArray {
-    let d = cstr(dir);
-    let p = path.map(cstr);
-    // SAFETY: C strings or NULL, a vector or NULL, NULL or the flag written
-    unsafe {
-        git_read_log(
-            d.as_ptr(),
-            skip,
-            max,
-            words,
-            p.as_ref().map_or(null(), |p| p.as_ptr()),
-            all as c_int,
-            null_mut(),
-            more.map_or(null_mut(), |m| m as *mut gffi::gboolean),
-        )
-        .cast()
+fn read_log_of(dir: &str, skip: c_uint, max: c_uint, words: &Words, path: Option<&str>, all: bool, more: Option<&mut gffi::gboolean>) -> Log {
+    let read = git_read_log(dir.as_bytes(), skip, max, words.as_deref(), path.map(str::as_bytes), all, None);
+    if let Some(m) = more {
+        *m = read.as_ref().is_some_and(|r| r.1) as gffi::gboolean;
     }
+    read.map(|r| r.0)
 }
 
-fn len(log: *mut gffi::GPtrArray) -> c_uint {
-    // SAFETY: a live array
-    unsafe { (*log).len }
+fn len(log: &Log) -> c_uint {
+    log.as_ref().unwrap().len() as c_uint
 }
 
-fn unref(log: *mut gffi::GPtrArray) {
-    // SAFETY: an array owned by the case
-    unsafe { gffi::g_ptr_array_unref(log) };
+fn unref(log: Log) {
+    drop(log);
 }
 
 fn read_log(fx: &Fixture) {
     let repo_dir = make_path(fx, "repo", None);
     let repo = repo_init(&repo_dir);
 
-    let log = read_log_of(&repo_dir, 0, 10, null_mut(), None, false, None);
-    assert!(!log.is_null());
-    assert_eq!(len(log), 0); // no commit yet
+    let log = read_log_of(&repo_dir, 0, 10, &None, None, false, None);
+    assert!(log.is_some());
+    assert_eq!(len(&log), 0); // no commit yet
     unref(log);
 
     make_path(fx, "repo/a.txt", Some("1\n"));
@@ -476,32 +470,29 @@ fn read_log(fx: &Fixture) {
     repo_add(repo, "a.txt");
     repo_commit(repo, "Second\ncommit", 120);
 
-    let log = read_log_of(&repo_dir, 0, 10, null_mut(), None, false, None);
-    assert_eq!(len(log), 2);
-    let newest = info(log, 0);
-    assert_eq!(text(newest.subject), "Second commit"); // first paragraph on one line
-    assert_eq!(text(newest.author), "Ada");
-    assert_eq!(text(newest.date), "2 minutes ago");
+    let log = read_log_of(&repo_dir, 0, 10, &None, None, false, None);
+    assert_eq!(len(&log), 2);
+    let newest = info(&log, 0);
+    assert_eq!(txt(&newest.subject), "Second commit"); // first paragraph on one line
+    assert_eq!(txt(&newest.author), "Ada");
+    assert_eq!(txt(&newest.date), "2 minutes ago");
     // SAFETY: plain GLib call
     let now = unsafe { gffi::g_get_real_time() } / 1_000_000;
     assert!(newest.time >= now - 125); // committed 120 s ago
     assert!(newest.time <= now - 115);
-    assert_eq!(text(newest.hash).len(), 40);
-    assert!(text(newest.hash).starts_with(text(newest.short_hash)));
-    let oldest = info(log, 1);
-    assert_eq!(text(oldest.subject), "First commit");
-    assert_eq!(text(oldest.message), "First commit\n\nBody"); // whole, no trailing line break
-    assert_eq!(text(oldest.date), "3 days ago");
-    // SAFETY: the vectors of live infos
-    unsafe {
-        assert_eq!(gffi::g_strv_length(newest.parents), 1); // its parent: the oldest
-        assert_eq!(text(*newest.parents), text(oldest.hash));
-        assert_eq!(gffi::g_strv_length(oldest.parents), 0); // a root
-    }
+    assert_eq!(txt(&newest.hash).len(), 40);
+    assert!(txt(&newest.hash).starts_with(txt(&newest.short_hash)));
+    let oldest = info(&log, 1);
+    assert_eq!(txt(&oldest.subject), "First commit");
+    assert_eq!(txt(&oldest.message), "First commit\n\nBody"); // whole, no trailing line break
+    assert_eq!(txt(&oldest.date), "3 days ago");
+    assert_eq!(newest.parents.len(), 1); // its parent: the oldest
+    assert_eq!(newest.parents[0], oldest.hash.to_bytes());
+    assert_eq!(oldest.parents.len(), 0); // a root
     unref(log);
 
-    let log = read_log_of(&repo_dir, 0, 1, null_mut(), None, false, None);
-    assert_eq!(len(log), 1);
+    let log = read_log_of(&repo_dir, 0, 1, &None, None, false, None);
+    assert_eq!(len(&log), 1);
     unref(log);
 
     // A commit on another branch: only with all_branches, newest first
@@ -518,48 +509,41 @@ fn read_log(fx: &Fixture) {
         repo_commit(repo, "On the side", 60);
         assert_eq!(git_repository_set_head(repo, main_ref.as_ptr()), 0);
     }
-    let log = read_log_of(&repo_dir, 0, 10, null_mut(), None, false, None);
-    assert_eq!(len(log), 2);
+    let log = read_log_of(&repo_dir, 0, 10, &None, None, false, None);
+    assert_eq!(len(&log), 2);
     unref(log);
-    let log = read_log_of(&repo_dir, 0, 10, null_mut(), None, true, None);
-    assert_eq!(len(log), 3);
-    assert_eq!(text(info(log, 0).subject), "On the side");
+    let log = read_log_of(&repo_dir, 0, 10, &None, None, true, None);
+    assert_eq!(len(&log), 3);
+    assert_eq!(txt(&info(&log, 0).subject), "On the side");
     unref(log);
 
     let plain = make_path(fx, "plain", None);
-    assert!(read_log_of(&plain, 0, 10, null_mut(), None, false, None).is_null());
+    assert!(read_log_of(&plain, 0, 10, &None, None, false, None).is_none());
     // SAFETY: the repository opened above
     unsafe { git_repository_free(repo) };
 }
 
-fn words_of(t: Option<&str>) -> *mut *mut c_char {
-    let c = t.map(cstr);
-    // SAFETY: NULL or a C string; the vector the caller's
-    unsafe { git_log_words(c.as_ref().map_or(null(), |c| c.as_ptr())) }
+fn words_of(t: Option<&str>) -> Words {
+    git_log_words(t.unwrap_or_default().as_bytes())
 }
 
-fn strfreev(v: *mut *mut c_char) {
-    // SAFETY: a vector owned by the case
-    unsafe { gffi::g_strfreev(v) };
+fn strfreev(v: Words) {
+    drop(v);
 }
 
 fn log_words() {
-    assert!(words_of(None).is_null());
-    assert!(words_of(Some("  \t ")).is_null());
-    let w = words_of(Some("  Fix\tÉTÉ  bug "));
-    // SAFETY: a vector of 3 strings
-    unsafe {
-        assert_eq!(gffi::g_strv_length(w), 3);
-        assert_eq!(text(*w), "fix");
-        assert_eq!(text(*w.add(1)), "été");
-        assert_eq!(text(*w.add(2)), "bug");
-    }
-    strfreev(w);
+    assert!(words_of(None).is_none());
+    assert!(words_of(Some("  \t ")).is_none());
+    let w = words_of(Some("  Fix\tÉTÉ  bug ")).unwrap();
+    assert_eq!(w.len(), 3);
+    assert_eq!(w[0], b"fix");
+    assert_eq!(w[1], "été".as_bytes());
+    assert_eq!(w[2], b"bug");
 }
 
 /// Kept commits of log, newest first, as "subject|subject"
-fn log_subjects(log: *mut gffi::GPtrArray) -> String {
-    (0..len(log) as usize).map(|i| text(info(log, i).subject)).collect::<Vec<_>>().join("|")
+fn log_subjects(log: &Log) -> String {
+    (0..len(log) as usize).map(|i| txt(&info(log, i).subject)).collect::<Vec<_>>().join("|")
 }
 
 fn read_log_filtered(fx: &Fixture) {
@@ -574,48 +558,48 @@ fn read_log_filtered(fx: &Fixture) {
 
     let mut more: gffi::gboolean = 1;
     let words = words_of(Some("PARSER"));
-    let log = read_log_of(&repo_dir, 0, 10, words, None, false, Some(&mut more));
-    assert_eq!(log_subjects(log), "Fix a crash|Add the parser"); // the body counts, any case
+    let log = read_log_of(&repo_dir, 0, 10, &words, None, false, Some(&mut more));
+    assert_eq!(log_subjects(&log), "Fix a crash|Add the parser"); // the body counts, any case
     assert_eq!(more, 0);
     unref(log);
     strfreev(words);
 
     let words = words_of(Some("fix lexer"));
-    let log = read_log_of(&repo_dir, 0, 10, words, None, false, None);
-    assert_eq!(log_subjects(log), "Fix the lexer"); // every word
+    let log = read_log_of(&repo_dir, 0, 10, &words, None, false, None);
+    assert_eq!(log_subjects(&log), "Fix the lexer"); // every word
     unref(log);
     strfreev(words);
 
     let words = words_of(Some("ada@example"));
-    let log = read_log_of(&repo_dir, 0, 2, words, None, false, Some(&mut more));
-    assert_eq!(len(log), 2); // the author's email, limited to max
+    let log = read_log_of(&repo_dir, 0, 2, &words, None, false, Some(&mut more));
+    assert_eq!(len(&log), 2); // the author's email, limited to max
     assert!(more != 0);
-    let by_hash = words_of(Some(text(info(log, 1).short_hash)));
+    let by_hash = words_of(Some(txt(&info(&log, 1).short_hash)));
     unref(log);
     strfreev(words);
-    let log = read_log_of(&repo_dir, 0, 10, by_hash, None, false, None);
-    assert_eq!(log_subjects(log), "Speed up the lexer"); // the hash
+    let log = read_log_of(&repo_dir, 0, 10, &by_hash, None, false, None);
+    assert_eq!(log_subjects(&log), "Speed up the lexer"); // the hash
     unref(log);
     strfreev(by_hash);
 
     // Page by page: skip counts the commits kept, not those walked
-    let log = read_log_of(&repo_dir, 1, 2, null_mut(), None, false, Some(&mut more));
-    assert_eq!(log_subjects(log), "Speed up the lexer|Fix a crash");
+    let log = read_log_of(&repo_dir, 1, 2, &None, None, false, Some(&mut more));
+    assert_eq!(log_subjects(&log), "Speed up the lexer|Fix a crash");
     assert!(more != 0);
     unref(log);
-    let log = read_log_of(&repo_dir, 3, 2, null_mut(), None, false, Some(&mut more));
-    assert_eq!(log_subjects(log), "Add the parser");
+    let log = read_log_of(&repo_dir, 3, 2, &None, None, false, Some(&mut more));
+    assert_eq!(log_subjects(&log), "Add the parser");
     assert_eq!(more, 0);
     unref(log);
     let words = words_of(Some("fix"));
-    let log = read_log_of(&repo_dir, 1, 10, words, None, false, None);
-    assert_eq!(log_subjects(log), "Fix a crash");
+    let log = read_log_of(&repo_dir, 1, 10, &words, None, false, None);
+    assert_eq!(log_subjects(&log), "Fix a crash");
     unref(log);
     strfreev(words);
 
     let words = words_of(Some("nothing-like-this"));
-    let log = read_log_of(&repo_dir, 0, 10, words, None, false, Some(&mut more));
-    assert_eq!(len(log), 0);
+    let log = read_log_of(&repo_dir, 0, 10, &words, None, false, Some(&mut more));
+    assert_eq!(len(&log), 0);
     assert_eq!(more, 0);
     unref(log);
     strfreev(words);
@@ -640,24 +624,24 @@ fn read_log_path(fx: &Fixture) {
     repo_add(repo, "src/b.c");
     repo_commit(repo, "b only", 100);
 
-    let log = read_log_of(&repo_dir, 0, 10, null_mut(), Some("a.txt"), false, None);
-    assert_eq!(log_subjects(log), "a only|both");
+    let log = read_log_of(&repo_dir, 0, 10, &None, Some("a.txt"), false, None);
+    assert_eq!(log_subjects(&log), "a only|both");
     unref(log);
 
-    let log = read_log_of(&repo_dir, 0, 10, null_mut(), Some("src"), false, None);
-    assert_eq!(log_subjects(log), "b only|both");
+    let log = read_log_of(&repo_dir, 0, 10, &None, Some("src"), false, None);
+    assert_eq!(log_subjects(&log), "b only|both");
     unref(log);
 
     let words = words_of(Some("only"));
     let mut more: gffi::gboolean = 1;
-    let log = read_log_of(&repo_dir, 0, 10, words, Some("src/b.c"), false, Some(&mut more));
-    assert_eq!(log_subjects(log), "b only");
+    let log = read_log_of(&repo_dir, 0, 10, &words, Some("src/b.c"), false, Some(&mut more));
+    assert_eq!(log_subjects(&log), "b only");
     assert_eq!(more, 0);
     unref(log);
     strfreev(words);
 
-    let log = read_log_of(&repo_dir, 0, 10, null_mut(), Some("missing.txt"), false, None);
-    assert_eq!(len(log), 0);
+    let log = read_log_of(&repo_dir, 0, 10, &None, Some("missing.txt"), false, None);
+    assert_eq!(len(&log), 0);
     unref(log);
 
     // SAFETY: the repository opened above
@@ -680,8 +664,8 @@ fn show_commit(fx: &Fixture) {
     repo_add(repo, "a.txt");
     repo_commit(repo, "Change a\n\nWhy it changed.", 0);
 
-    let log = read_log_of(&repo_dir, 0, 1, null_mut(), None, false, None);
-    let hash = text(info(log, 0).hash).to_owned();
+    let log = read_log_of(&repo_dir, 0, 1, &None, None, false, None);
+    let hash = txt(&info(&log, 0).hash).to_owned();
     let t = show(&repo_dir, &hash).unwrap();
     assert!(t.starts_with(&format!("commit {hash}\nAuthor: Ada <ada@example.org>\nDate:   ")));
     assert!(t.contains(" +0100\n\n    Change a\n    \n    Why it changed.\n---\n"));
@@ -816,7 +800,8 @@ fn list_branches(fx: &Fixture) {
 
     let branches = branches_of(Some(&repo_dir));
     assert!(!branches.is_null());
-    assert_eq!(len(branches), 3);
+    // SAFETY: a live array
+    assert_eq!(unsafe { (*branches).len }, 3);
 
     // Current branch should be first with is_head == TRUE
     let b = branch_info(branches, 0);
@@ -831,7 +816,8 @@ fn list_branches(fx: &Fixture) {
     assert_eq!(text(b_next1.name), "feature-a");
     assert_eq!(text(b_next2.name), "feature-b");
 
-    unref(branches);
+    // SAFETY: an array owned by the case
+    unsafe { gffi::g_ptr_array_unref(branches) };
     // SAFETY: the repository opened above
     unsafe { git_repository_free(repo) };
 }

@@ -7,7 +7,7 @@ use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstr, strdup, GHashTable, GPtrArray, Gboolean};
 use crate::theme::palette::palette_color;
 use std::collections::HashSet;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
 
 #[path = "git_utils_show.rs"]
@@ -895,29 +895,23 @@ pub unsafe extern "C" fn git_read_head_blob(path: *const c_char, len: *mut usize
     result
 }
 
-/// GitCommitInfo
-#[repr(C)]
+/// A commit of the history (git_log.rs), its text valid UTF-8
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitCommitInfo {
-    pub hash: *mut c_char,
-    pub short_hash: *mut c_char,
-    pub subject: *mut c_char,
-    pub message: *mut c_char,
-    pub author: *mut c_char,
-    pub date: *mut c_char,
+    /// Full SHA in hex
+    pub hash: CString,
+    pub short_hash: CString,
+    /// First paragraph, on one line
+    pub subject: CString,
+    /// Whole message, no trailing white space
+    pub message: CString,
+    pub author: CString,
+    /// Relative date ("2 days ago")
+    pub date: CString,
+    /// Unix time of the commit
     pub time: i64,
-    pub parents: *mut *mut c_char,
-}
-
-/// # Safety
-/// `data` is NULL or a GitCommitInfo
-pub unsafe extern "C" fn git_commit_info_free(data: *mut c_void) {
-    let c = data.cast::<GitCommitInfo>();
-    let Some(info) = c.as_ref() else { return };
-    for s in [info.hash, info.short_hash, info.subject, info.message, info.author, info.date] {
-        glib::g_free(s.cast());
-    }
-    glib::g_strfreev_notify(info.parents.cast());
-    glib::g_free(c.cast());
+    /// Full SHAs of the parents
+    pub parents: Vec<Vec<u8>>,
 }
 
 /// printf of a translated "%d ..." format

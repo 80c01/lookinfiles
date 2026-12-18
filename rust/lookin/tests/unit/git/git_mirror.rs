@@ -1,13 +1,13 @@
 //! git_mirror: the listing, and the copy read from a tar stream.
 
 use crate::support::{borrowed, cstr, owned, tmp_dir, CStrv, Suite};
-use glib::ffi::{g_clear_error, g_hash_table_destroy, g_hash_table_lookup, g_hash_table_size, g_ptr_array_unref, GError};
+use glib::ffi::{g_clear_error, g_hash_table_destroy, g_hash_table_lookup, g_hash_table_size, GError};
 use gtk4::gio::ffi as gio;
 use lookin::git::git_log::git_read_log;
 use lookin::git::git_mirror::{git_mirror_extract, git_mirror_parse_listing};
 use lookin::git::git_utils::git_read_branch;
 use std::ffi::c_uint;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "git_mirror",
@@ -138,10 +138,9 @@ fn copy_readable() {
     // SAFETY: a C string; the results are handed over
     unsafe {
         assert_eq!(owned(git_read_branch(copy.as_ptr())).as_deref(), Some("main"));
-        let log = git_read_log(copy.as_ptr(), 0, 10, null_mut(), null(), 0, null_mut(), null_mut()).cast::<glib::ffi::GPtrArray>();
-        assert!(!log.is_null());
-        assert_eq!((*log).len, 1);
-        g_ptr_array_unref(log);
+        let log = git_read_log(copy.to_bytes(), 0, 10, None, None, false, None);
+        assert!(log.is_some());
+        assert_eq!(log.unwrap().0.len(), 1);
     }
     let _ = std::fs::remove_dir_all(&base);
 }

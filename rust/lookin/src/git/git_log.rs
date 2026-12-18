@@ -1,9 +1,11 @@
 //! The history of a repository through libgit2, filtered by words and by a
 //! path (git/git_log.rs). Worker threads only.
 
-use super::git_lib::{git_lib_open_raw, git_lib_short_id};
-use super::git_utils::{git_commit_info_free, git_relative_date, GitCommitInfo};
-use crate::glib::{self, Gboolean, GPtrArray};
+use super::git_lib::{git_lib_open, git_lib_short_id};
+use super::git_utils::{git_relative_date, GitCommitInfo};
+use crate::glib;
+use gtk4::gio;
+use gtk4::prelude::CancellableExt;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
@@ -61,9 +63,6 @@ extern "C" {
     fn git_oid_tostr(out: *mut c_char, n: usize, id: *const Oid) -> *mut c_char;
     fn git_commit_time(commit: *const Object) -> i64;
     fn git_commit_parent_id(commit: *const Object, n: c_uint) -> *const Oid;
-    fn git_repository_free(repo: *mut Repo);
-    fn g_cancellable_is_cancelled(cancellable: *mut c_void) -> Gboolean;
-    fn g_get_real_time() -> i64;
 }
 
 unsafe fn bytes<'a>(p: *const c_char) -> &'a [u8] {
@@ -74,17 +73,12 @@ unsafe fn bytes<'a>(p: *const c_char) -> &'a [u8] {
     }
 }
 
-/// The words of a history filter, casefolded; NULL when there are none
-///
-/// # Safety
-/// `text` NULL or a C string.
-pub unsafe extern "C" fn git_log_words(text: *const c_char) -> *mut *mut c_char {
-    let folded = glib::casefold(bytes(text));
-    let words: Vec<&[u8]> = folded.split(|&b| b == b' ' || b == b'\t').filter(|w| !w.is_empty()).collect();
-    if words.is_empty() {
-        return null_mut();
-    }
-    glib::strv(&words)
+/// The words of a history filter, casefolded; None when there are none
+pub fn git_log_words(text: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let folded = glib::casefold(glib::until_nul(text));
+    let words: Vec<Vec<u8>> =
+        folded.split(|&b| b == b' ' || b == b'\t').filter(|w| !w.is_empty()).map(<[u8]>::to_vec).collect();
+    (!words.is_empty()).then_some(words)
 }
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
@@ -92,10 +86,8 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
 }
 
 /// Every word is in the message, the author's name or email, or the hash
-unsafe fn commit_matches(c: *mut Object, hash: &[u8], words: *mut *mut c_char) -> bool {
-    if words.is_null() {
-        return true;
-    }
+unsafe fn commit_matches(c: *mut Object, hash: &[u8], words: Option<&[Vec<u8>]>) -> bool {
+    let Some(words) = words else { return true };
     let author = git_commit_author(c);
     let (name, email) = match author.as_ref() {
         Some(a) => (bytes(a.name), bytes(a.email)),
@@ -110,14 +102,7 @@ unsafe fn commit_matches(c: *mut Object, hash: &[u8], words: *mut *mut c_char) -
     text.extend_from_slice(b">\n");
     text.extend_from_slice(hash);
     let folded = glib::casefold(&glib::make_valid(&text));
-    let mut w = words;
-    while !(*w).is_null() {
-        if !contains(&folded, CStr::from_ptr(*w).to_bytes()) {
-            return false;
-        }
-        w = w.add(1);
-    }
-    true
+    words.iter().all(|w| contains(&folded, glib::until_nul(w)))
 }
 
 /// The object at path (a file or a folder) in the tree of c
@@ -161,7 +146,7 @@ unsafe fn commit_touches(c: *mut Object, path: *const c_char) -> bool {
     true
 }
 
-unsafe fn commit_info(c: *mut Object, hash: &[u8], now: i64) -> *mut GitCommitInfo {
+unsafe fn commit_info(c: *mut Object, hash: &[u8], now: i64) -> GitCommitInfo {
     let author = git_commit_author(c);
     let name = author.as_ref().map_or(&b""[..], |a| bytes(a.name));
     let mut message = glib::make_valid(bytes(git_commit_message(c)));
@@ -175,41 +160,45 @@ unsafe fn commit_info(c: *mut Object, hash: &[u8], now: i64) -> *mut GitCommitIn
             bytes(git_oid_tostr(sha.as_mut_ptr(), sha.len(), git_commit_parent_id(c, p))).to_vec()
         })
         .collect();
-    let parents: Vec<&[u8]> = parents.iter().map(|p| &p[..]).collect();
-    let ci = glib::g_malloc0(std::mem::size_of::<GitCommitInfo>()).cast::<GitCommitInfo>();
-    *ci = GitCommitInfo {
-        hash: glib::strdup(hash),
-        short_hash: glib::strdup(&git_lib_short_id(c)),
-        subject: glib::strdup(&glib::make_valid(bytes(git_commit_summary(c)))),
-        message: glib::strdup(&message),
-        author: glib::strdup(&glib::make_valid(name)),
-        date: git_relative_date(now - time),
+    GitCommitInfo {
+        hash: glib::cstring(hash),
+        short_hash: glib::cstring(&git_lib_short_id(c)),
+        subject: glib::cstring(&glib::make_valid(bytes(git_commit_summary(c)))),
+        message: glib::cstring(&message),
+        author: glib::cstring(&glib::make_valid(name)),
+        date: glib::cstring(&glib::take(git_relative_date(now - time)).unwrap_or_default()),
         time,
-        parents: glib::strv(&parents),
-    };
-    ci
+        parents,
+    }
 }
 
-/// # Safety
-/// `root`, `path` NULL or C strings; `words` NULL or from git_log_words();
-/// `cancellable` NULL or a GCancellable; `more` NULL or valid.
-pub unsafe extern "C" fn git_read_log(root: *const c_char, mut skip: c_uint, max: c_uint, words: *mut *mut c_char, path: *const c_char, all_branches: Gboolean, cancellable: *mut c_void, more: *mut Gboolean) -> *mut GPtrArray {
-    if !more.is_null() {
-        *more = 0;
-    }
-    let repo = git_lib_open_raw(root);
-    if repo.is_null() {
-        return null_mut();
-    }
-    let mut commits = glib::ptr_array_from::<c_void>(&[], git_commit_info_free);
+/// The commits of the work tree at root, newest first (children before
+/// their parents): the first max of those that hold every word and changed
+/// path, after skip of them, and whether there are more; None if root is no
+/// work tree or when cancelled
+pub fn git_read_log(root: &[u8], skip: c_uint, max: c_uint, words: Option<&[Vec<u8>]>, path: Option<&[u8]>,
+                    all_branches: bool, cancellable: Option<&gio::Cancellable>)
+                    -> Option<(Vec<GitCommitInfo>, bool)> {
+    let repo = git_lib_open(root)?;
+    let path = path.map(glib::cstring);
+    // SAFETY: the repository opened, kept until the end; a C string or None
+    unsafe { read_log(repo.as_raw(), skip, max, words, path.as_deref(), all_branches, cancellable) }
+}
+
+unsafe fn read_log(repo: *mut Repo, mut skip: c_uint, max: c_uint, words: Option<&[Vec<u8>]>, path: Option<&CStr>,
+                   all_branches: bool, cancellable: Option<&gio::Cancellable>)
+                   -> Option<(Vec<GitCommitInfo>, bool)> {
+    let mut commits = Vec::new();
+    let mut more = false;
     let mut walk = null_mut();
     if git_revwalk_new(&mut walk, repo) == 0 {
         // Children before their parents (the graph needs it), newest first
         git_revwalk_sorting(walk, SORT_TOPOLOGICAL | SORT_TIME);
-        let now = g_get_real_time() / 1_000_000;
+        let now = gtk4::glib::real_time() / 1_000_000;
         let mut oid = Oid { id: [0; 20] };
         let mut seen = 0u32;
-        if all_branches != 0 {
+        let mut cancelled = false;
+        if all_branches {
             // refs that are not commits are left out
             git_revwalk_push_glob(walk, c"heads".as_ptr());
             git_revwalk_push_glob(walk, c"remotes".as_ptr());
@@ -219,9 +208,8 @@ pub unsafe extern "C" fn git_read_log(root: *const c_char, mut skip: c_uint, max
             // fails without commits
             while git_revwalk_next(&mut oid, walk) == 0 {
                 seen = seen.wrapping_add(1);
-                if seen % LOG_CANCEL_STEP == 0 && g_cancellable_is_cancelled(cancellable) != 0 {
-                    glib::g_ptr_array_unref(commits);
-                    commits = null_mut();
+                if seen % LOG_CANCEL_STEP == 0 && cancellable.is_some_and(|c| c.is_cancelled()) {
+                    cancelled = true;
                     break;
                 }
                 let mut c = null_mut();
@@ -229,7 +217,7 @@ pub unsafe extern "C" fn git_read_log(root: *const c_char, mut skip: c_uint, max
                     continue;
                 }
                 let hash = bytes(git_oid_tostr_s((&oid as *const Oid).cast())).to_vec();
-                if !commit_matches(c, &hash, words) || (!path.is_null() && !commit_touches(c, path)) {
+                if !commit_matches(c, &hash, words) || path.is_some_and(|p| !commit_touches(c, p.as_ptr())) {
                     git_commit_free(c);
                     continue;
                 }
@@ -239,20 +227,20 @@ pub unsafe extern "C" fn git_read_log(root: *const c_char, mut skip: c_uint, max
                     git_commit_free(c);
                     continue;
                 }
-                if (*commits).len == max {
+                if commits.len() == max as usize {
                     // one more is kept: there are more
-                    if !more.is_null() {
-                        *more = 1;
-                    }
+                    more = true;
                     git_commit_free(c);
                     break;
                 }
-                glib::g_ptr_array_add(commits, commit_info(c, &hash, now).cast());
+                commits.push(commit_info(c, &hash, now));
                 git_commit_free(c);
             }
         }
         git_revwalk_free(walk);
+        if cancelled {
+            return None;
+        }
     }
-    git_repository_free(repo);
-    commits
+    Some((commits, more))
 }
