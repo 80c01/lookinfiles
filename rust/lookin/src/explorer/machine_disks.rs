@@ -21,11 +21,12 @@ use crate::explorer::explorer_tree::{explorer_tree_is_expanded, explorer_tree_se
 use crate::explorer::remote_store::{remote_find_by_id, remote_machine_disk_local, remote_machine_list, RemoteMachine};
 use crate::explorer::tree_nav::{explorer_set_view, tree_nav_selected};
 use crate::gettext::tr;
-use crate::glib::{self as g, Gboolean, GPtrArray, MainThreadCell, FALSE, TRUE};
+use crate::glib::{self as g, Gboolean, GPtrArray, FALSE, TRUE};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE};
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
@@ -42,8 +43,8 @@ use crate::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 /// Per machine id: its disks, why they could not be listed, whether a
 /// listing runs, whether its row is expanded and its Disks row collapsed
 /// (session only: machines start collapsed, their Disks row expanded)
+#[derive(Default)]
 struct Md {
-    app: *mut AppData,
     /// id -> GPtrArray of RemoteDisk (owned)
     lists: HashMap<Vec<u8>, *mut GPtrArray>,
     errors: HashMap<Vec<u8>, CString>,
@@ -52,17 +53,11 @@ struct Md {
     disks_collapsed: HashSet<Vec<u8>>,
 }
 
-static MD: MainThreadCell<Option<Md>> = MainThreadCell(std::cell::UnsafeCell::new(None));
-
-unsafe fn md() -> &'static mut Md {
-    (*MD.0.get()).get_or_insert_with(|| Md {
-        app: null_mut(),
-        lists: HashMap::new(),
-        errors: HashMap::new(),
-        loading: HashSet::new(),
-        expanded: HashSet::new(),
-        disks_collapsed: HashSet::new(),
-    })
+// No borrow of MD is held across a call out of this module: expanding a
+// row and redrawing the view come back here
+thread_local! {
+    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static MD: RefCell<Md> = RefCell::new(Md::default());
 }
 
 unsafe fn key(p: *const c_char) -> Vec<u8> {
@@ -78,17 +73,19 @@ unsafe fn is(row: Row, kind: &CStr) -> bool {
 /// # Safety
 /// `id` NULL or a C string.
 pub unsafe extern "C" fn machine_disks_forget(id: *const c_char) {
-    let md = md();
-    if id.is_null() {
-        for (_, list) in md.lists.drain() {
-            g::g_ptr_array_unref(list);
+    let id = if id.is_null() { None } else { Some(key(id)) };
+    let lists: Vec<*mut GPtrArray> = MD.with_borrow_mut(|md| match &id {
+        None => {
+            md.errors.clear();
+            md.lists.drain().map(|(_, list)| list).collect()
         }
-        md.errors.clear();
-    } else {
-        if let Some(list) = md.lists.remove(&key(id)) {
-            g::g_ptr_array_unref(list);
+        Some(id) => {
+            md.errors.remove(id);
+            md.lists.remove(id).into_iter().collect()
         }
-        md.errors.remove(&key(id));
+    });
+    for list in lists {
+        g::g_ptr_array_unref(list);
     }
 }
 
@@ -142,9 +139,9 @@ unsafe extern "C" fn on_listed(_source: *mut gobject::GObject, res: *mut gio::GA
     let job = &*(gio::g_task_get_task_data(task) as *const ListJob);
     let mut error: *mut gffi::GError = null_mut();
     let disks = gio::g_task_propagate_pointer(task, &mut error) as *mut GPtrArray;
-    let md = md();
-    md.loading.remove(job.id.to_bytes());
-    let rm = if md.app.is_null() { null_mut() } else { remote_find_by_id(md.app, job.id.as_ptr()) };
+    let app = APP.get();
+    MD.with_borrow_mut(|md| md.loading.remove(job.id.to_bytes()));
+    let rm = if app.is_null() { null_mut() } else { remote_find_by_id(app, job.id.as_ptr()) };
     if rm.is_null() || (*rm).is_connected == FALSE {
         // Gone or disconnected meanwhile: nothing to show
         if !disks.is_null() {
@@ -157,32 +154,33 @@ unsafe extern "C" fn on_listed(_source: *mut gobject::GObject, res: *mut gio::GA
     }
     let id = job.id.to_bytes().to_vec();
     if !disks.is_null() {
-        if let Some(old) = md.lists.insert(id, disks) {
+        if let Some(old) = MD.with_borrow_mut(|md| md.lists.insert(id, disks)) {
             g::g_ptr_array_unref(old);
         }
     } else {
         let message = if error.is_null() { CString::default() } else { CStr::from_ptr((*error).message).to_owned() };
-        md.errors.insert(id, message);
+        MD.with_borrow_mut(|md| md.errors.insert(id, message));
         if !error.is_null() {
             gffi::g_error_free(error);
         }
     }
-    if (*md.app).sidebar_view == SIDEBAR_VIEW_REMOTE {
-        app_emit(md.app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+    if (*app).sidebar_view == SIDEBAR_VIEW_REMOTE {
+        app_emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
     }
 }
 
 /// List the disks of rm unless they are listed or being listed
 unsafe fn maybe_list(rm: *mut RemoteMachine) {
-    let md = md();
     if rm.is_null() || (*rm).is_connected == FALSE || (*rm).mount_point.is_null() {
         return;
     }
     let id = key((*rm).id);
-    if md.lists.contains_key(&id) || md.errors.contains_key(&id) || md.loading.contains(&id) {
+    let known = MD.with_borrow_mut(|md| {
+        md.lists.contains_key(&id) || md.errors.contains_key(&id) || !md.loading.insert(id.clone())
+    });
+    if known {
         return;
     }
-    md.loading.insert(id);
     let job = Box::new(ListJob {
         id: CStr::from_ptr((*rm).id).to_owned(),
         mount: CStr::from_ptr((*rm).mount_point).to_owned(),
@@ -226,21 +224,21 @@ pub unsafe extern "C" fn machine_disks_append(machine_row: Row, app: *mut AppDat
     if machine_row.is_null() || rm.is_null() {
         return;
     }
-    let md = md();
-    md.app = app;
+    APP.set(app);
     if (*rm).is_connected == FALSE {
         append_hint(machine_row, (*rm).id, tr("Not connected — Enter to connect").as_ptr());
         return;
     }
     let id = key((*rm).id);
-    if md.expanded.contains(&id) {
+    if MD.with_borrow(|md| md.expanded.contains(&id)) {
         maybe_list(rm);
     }
     let label = tr("Disks");
     let group = explorer_row_append_container(machine_row, MACHINE_DISKS_ROW.as_ptr(), label.as_ptr(), label.as_ptr(),
                                               (*rm).id);
     explorer_row_set_glyph(group, c"root".as_ptr());
-    if let Some(&disks) = md.lists.get(&id) {
+    let (disks, error) = MD.with_borrow(|md| (md.lists.get(&id).copied(), md.errors.get(&id).cloned()));
+    if let Some(disks) = disks {
         let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(),
                                           palette_color(PAL_FG_FAINT as c_int), (*disks).len);
         explorer_row_set_badge(group, count);
@@ -248,7 +246,7 @@ pub unsafe extern "C" fn machine_disks_append(machine_row: Row, app: *mut AppDat
         for &d in g::ptr_array_items::<RemoteDisk>(disks) {
             append_disk_row(group, d);
         }
-    } else if let Some(error) = md.errors.get(&id) {
+    } else if let Some(error) = error {
         let text = gffi::g_strdup_printf(tr("Could not list the disks: %s").as_ptr(), error.as_ptr());
         append_hint(group, (*rm).id, text);
         gffi::g_free(text.cast());
@@ -258,15 +256,14 @@ pub unsafe extern "C" fn machine_disks_append(machine_row: Row, app: *mut AppDat
 }
 
 unsafe fn restore_machine(app: *mut AppData, machine: Row) {
-    let md = md();
     let id = key((*machine).path);
-    if !md.expanded.contains(&id) {
+    if !MD.with_borrow(|md| md.expanded.contains(&id)) {
         return;
     }
     explorer_tree_set_expanded((*app).tree, machine, TRUE);
     for j in 0..explorer_row_n_children(machine) {
         let group = explorer_row_child(machine, j);
-        if is(group, MACHINE_DISKS_ROW) && !md.disks_collapsed.contains(&id) {
+        if is(group, MACHINE_DISKS_ROW) && !MD.with_borrow(|md| md.disks_collapsed.contains(&id)) {
             explorer_tree_set_expanded((*app).tree, group, TRUE);
         }
     }
@@ -301,23 +298,26 @@ pub unsafe extern "C" fn machine_disks_restore_expanded(app: *mut AppData, root:
 /// # Safety
 /// `app` the application, `row` NULL or a row.
 pub unsafe extern "C" fn machine_disks_row_toggled(app: *mut AppData, row: Row, expanded: Gboolean) -> Gboolean {
-    let md = md();
     if is(row, c"remote") {
+        let id = key((*row).path);
         if expanded != FALSE {
-            md.expanded.insert(key((*row).path));
-            md.app = app;
+            MD.with_borrow_mut(|md| md.expanded.insert(id));
+            APP.set(app);
             maybe_list(remote_find_by_id(app, (*row).path));
         } else {
-            md.expanded.remove(&key((*row).path));
+            MD.with_borrow_mut(|md| md.expanded.remove(&id));
         }
         return TRUE;
     }
     if is(row, MACHINE_DISKS_ROW) {
-        if expanded != FALSE {
-            md.disks_collapsed.remove(&key((*row).path));
-        } else {
-            md.disks_collapsed.insert(key((*row).path));
-        }
+        let id = key((*row).path);
+        MD.with_borrow_mut(|md| {
+            if expanded != FALSE {
+                md.disks_collapsed.remove(&id);
+            } else {
+                md.disks_collapsed.insert(id);
+            }
+        });
         return TRUE;
     }
     FALSE
@@ -328,13 +328,15 @@ pub unsafe extern "C" fn machine_disks_row_toggled(app: *mut AppData, row: Row, 
 /// # Safety
 /// `id` NULL or a C string.
 pub unsafe extern "C" fn machine_disks_is_expanded(id: *const c_char) -> Gboolean {
-    (!id.is_null() && (*MD.0.get()).as_ref().is_some_and(|md| md.expanded.contains(&key(id)))) as Gboolean
+    (!id.is_null() && {
+        let id = key(id);
+        MD.with_borrow(|md| md.expanded.contains(&id))
+    }) as Gboolean
 }
 
 /// A machine row is expanded
 pub extern "C" fn machine_disks_any_expanded() -> Gboolean {
-    // SAFETY: main thread
-    unsafe { (*MD.0.get()).as_ref().is_some_and(|md| !md.expanded.is_empty()) as Gboolean }
+    MD.with_borrow(|md| !md.expanded.is_empty()) as Gboolean
 }
 
 /// Expand or collapse them all (next redraw)
@@ -342,9 +344,10 @@ pub extern "C" fn machine_disks_any_expanded() -> Gboolean {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn machine_disks_set_expanded(app: *mut AppData, expanded: Gboolean) {
-    let md = md();
-    md.expanded.clear();
-    md.disks_collapsed.clear();
+    MD.with_borrow_mut(|md| {
+        md.expanded.clear();
+        md.disks_collapsed.clear();
+    });
     if expanded == FALSE {
         return;
     }
@@ -352,8 +355,9 @@ pub unsafe extern "C" fn machine_disks_set_expanded(app: *mut AppData, expanded:
     while !l.is_null() {
         let rm = (*l).data as *mut RemoteMachine;
         if (*rm).is_connected != FALSE {
-            md.expanded.insert(key((*rm).id));
-            md.app = app;
+            let id = key((*rm).id);
+            MD.with_borrow_mut(|md| md.expanded.insert(id));
+            APP.set(app);
             maybe_list(rm);
         }
         l = (*l).next;
@@ -404,8 +408,8 @@ pub unsafe extern "C" fn machine_disks_find(id: *const c_char, target: *const c_
     if id.is_null() || target.is_null() {
         return null();
     }
-    let Some(md) = (*MD.0.get()).as_ref() else { return null() };
-    let Some(&disks) = md.lists.get(&key(id)) else { return null() };
+    let id = key(id);
+    let Some(disks) = MD.with_borrow(|md| md.lists.get(&id).copied()) else { return null() };
     let t = CStr::from_ptr(target);
     for &d in g::ptr_array_items::<RemoteDisk>(disks) {
         if CStr::from_ptr((*d).target) == t {
