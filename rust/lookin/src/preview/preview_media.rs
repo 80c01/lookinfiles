@@ -16,7 +16,7 @@ use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_PDF, FILE_KIND_VIDEO};
 ///
 /// # Safety
 /// `app` the application's data.
-pub unsafe extern "C" fn preview_media_leave_players(app: *mut AppData) {
+pub unsafe fn preview_media_leave_players(app: *mut AppData) {
     // Leave the player page before stopping it (its controls must not be
     // redrawn unallocated)
     if !(*app).preview_stack.is_null() {
@@ -31,7 +31,7 @@ pub unsafe extern "C" fn preview_media_leave_players(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application's data; name and full C strings.
-pub unsafe extern "C" fn preview_media_show(app: *mut AppData, kind: c_int, name: *const c_char, full: *const c_char) {
+pub unsafe fn preview_media_show(app: *mut AppData, kind: c_int, name: *const c_char, full: *const c_char) {
     if kind == FILE_KIND_AUDIO {
         video_preview_stop(app);
         render_audio_preview(app, name, full);
