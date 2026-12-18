@@ -19,7 +19,8 @@ use crate::core::xml_text::text_line;
 use crate::gettext::{ntr, tr_static};
 use crate::glib::{cstr, printf_s, printf_u, strdup};
 use crate::search::remote_search::remote_search_files;
-use crate::search::text_search::{text_search_check, text_search_describe, text_search_files};
+use crate::search::text_search::{text_search_check, text_search_describe, text_search_files, TextMatch,
+                                 TextSearchOptions, TextSearchStats};
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
                              app_dialog_is_open, app_dialog_new_empty, app_dialog_present,
                              app_dialog_set_default_response, app_dialog_set_width};
@@ -45,25 +46,6 @@ use crate::search::text_search::{TEXT_SEARCH_MAX_BYTES_HIT, TEXT_SEARCH_MAX_RESU
 use crate::search::text_search::{TEXT_SEARCH_MAX_BYTES, TEXT_SEARCH_MAX_FILES, TEXT_SEARCH_MAX_FILE_BYTES,
                                  TEXT_SEARCH_MAX_RESULTS};
 
-/// TextSearchOptions of text_search.rs
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct TextSearchOptions {
-    match_case: Gboolean,
-    whole_word: Gboolean,
-    regex: Gboolean,
-    fuzzy: Gboolean,
-}
-
-/// TextSearchStats of text_search.rs
-#[repr(C)]
-#[derive(Default)]
-struct TextSearchStats {
-    stop: c_int,
-    searched: u32,
-    skipped_large: u32,
-    too_complex: u32,
-}
 
 /// The fields of a CodeReference (code_index.rs) read here
 #[repr(C)]
@@ -218,10 +200,7 @@ unsafe extern "C" fn search_thread(_task: *mut gio::GTask, _source: *mut gobject
                                      (&mut error as *mut *mut gffi::GError).cast())
             .cast();
         if s.refs.is_null() {
-            s.refs = gffi::g_ptr_array_new_with_free_func(Some(std::mem::transmute::<
-                unsafe extern "C" fn(*mut CodeReference),
-                unsafe extern "C" fn(gffi::gpointer),
-            >(code_reference_free)));
+            s.refs = refs_array(Vec::new());
             s.failed = Some(if error.is_null() { Vec::new() } else { cstr((*error).message).unwrap_or_default().to_vec() });
             if !error.is_null() {
                 gffi::g_error_free(error);
@@ -236,13 +215,31 @@ unsafe extern "C" fn search_thread(_task: *mut gio::GTask, _source: *mut gobject
     let files = code_index_some_files(s.root, s.scope.ignored as Gboolean, Some(keep_file), fp.cast(),
                                       TEXT_SEARCH_MAX_FILES, cancellable.cast(), &mut s.cut_files);
     drop(f);
-    s.refs = text_search_files(s.query, (&s.opts as *const TextSearchOptions).cast(), files, cancellable.cast(),
-                               (&mut s.stats as *mut TextSearchStats).cast())
-        .cast();
+    let paths: Vec<&[u8]> = crate::glib::ptr_array_items::<c_char>(files.cast())
+        .iter()
+        .map(|&p| cstr(p).unwrap_or_default())
+        .collect();
+    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+    let matches = text_search_files(cstr(s.query).unwrap_or_default(), &s.opts, &paths, cancel.as_ref(), &mut s.stats);
+    s.refs = refs_array(matches);
     gffi::g_ptr_array_unref(files.cast());
     if !xml_name.is_null() {
         only_xml_text(s.refs, xml_name);
     }
+}
+
+/// The matches as a GPtrArray of CodeReference (code_reference_free())
+unsafe fn refs_array(matches: Vec<TextMatch>) -> *mut gffi::GPtrArray {
+    let refs = gffi::g_ptr_array_new_with_free_func(Some(std::mem::transmute::<
+        unsafe extern "C" fn(*mut CodeReference),
+        unsafe extern "C" fn(gffi::gpointer),
+    >(code_reference_free)));
+    for m in matches {
+        let r = gffi::g_malloc0(std::mem::size_of::<CodeReference>()) as *mut CodeReference;
+        *r = CodeReference { path: strdup(&m.path), line: m.line, column: m.column, length: m.length, text: strdup(&m.text) };
+        gffi::g_ptr_array_add(refs, r.cast());
+    }
+    refs
 }
 
 fn add_note(n: &mut Vec<u8>, note: &[u8]) {
@@ -289,9 +286,7 @@ unsafe fn stop_note(s: &Search) -> *mut c_char {
 
 /// The options and the files searched, for the header of the Search tab
 unsafe fn describe(opts: &TextSearchOptions, sc: &Scope) -> *mut c_char {
-    let how = text_search_describe((opts as *const TextSearchOptions).cast());
-    let mut s = cstr(how).unwrap_or_default().to_vec();
-    gffi::g_free(how.cast());
+    let mut s = text_search_describe(Some(opts));
     // TRANSLATORS: items of the search description list, after the options
     if !sc.include.is_empty() {
         s.extend_from_slice(b", ");
@@ -437,7 +432,8 @@ unsafe fn prompt_options(p: &Prompt) -> TextSearchOptions {
 /// Why the text cannot be searched (an invalid regular expression), or NULL
 unsafe fn prompt_error(p: &Prompt) -> *mut c_char {
     let o = prompt_options(p);
-    text_search_check(gtk::gtk_editable_get_text(p.entry.cast()), (&o as *const TextSearchOptions).cast())
+    let text = cstr(gtk::gtk_editable_get_text(p.entry.cast())).unwrap_or_default();
+    text_search_check(text, &o).map_or(null_mut(), |why| strdup(&why))
 }
 
 unsafe fn update_prompt(p: &Prompt) {

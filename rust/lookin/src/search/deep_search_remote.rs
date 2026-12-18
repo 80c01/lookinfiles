@@ -1,27 +1,13 @@
 //! The pieces of a deep search on a remote machine
 //! (search/deep_search_remote.rs)
 
-use crate::glib::{self, cstr, strdup, Gboolean, GHashTable, GPtrArray};
+use crate::glib::{self, cstr, strdup, Gboolean, GHashTable};
 use crate::search::deep_query::{DeepQuery, TextSearchOptions};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
-use crate::code::code_index::code_reference_free;
-use crate::search::text_search::{text_matcher_free, text_matcher_new, text_matcher_search_text};
+use crate::search::text_search::TextMatcher;
 
-extern "C" {
-    fn g_ptr_array_set_size(array: *mut GPtrArray, length: c_int);
-}
-
-/// CodeReference (code_index.rs)
-#[repr(C)]
-struct CodeReference {
-    path: *mut c_char,
-    line: c_int,
-    column: c_int,
-    length: c_int,
-    text: *mut c_char,
-}
 
 /// DeepRemoteEntry
 #[repr(C)]
@@ -99,20 +85,13 @@ pub unsafe extern "C" fn deep_remote_match_free(data: *mut c_void) {
     glib::g_free(data);
 }
 
-unsafe extern "C" fn reference_free(p: *mut c_void) {
-    code_reference_free(p.cast());
-}
-
 /// # Safety
 /// `data` holds len bytes; `query` a C string; `opts` TextSearchOptions.
 pub unsafe extern "C" fn deep_remote_parse_matches(data: *const c_char, len: usize, query: *const c_char, opts: *const TextSearchOptions, max_count: c_uint) -> *mut GHashTable {
     let out = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(deep_remote_match_free));
-    let tm = text_matcher_new(query, opts.cast());
-    if tm.is_null() {
-        return out;
-    }
+    let Some(mut tm) = opts.as_ref().and_then(|o| TextMatcher::new(cstr(query).unwrap_or_default(), o)) else { return out };
     let d: &[u8] = if len == 0 { &[] } else { std::slice::from_raw_parts(data.cast(), len) };
-    let refs = glib::g_ptr_array_new_with_free_func(Some(reference_free));
+    let mut refs = Vec::new();
     // The matches by path, as the table holds them
     let mut found: HashMap<&[u8], *mut DeepRemoteMatch> = HashMap::new();
     let mut p = 0;
@@ -136,26 +115,23 @@ pub unsafe extern "C" fn deep_remote_parse_matches(data: *const c_char, len: usi
         if !m.is_null() && (*m).more != 0 {
             continue;
         }
-        g_ptr_array_set_size(refs, 0);
-        text_matcher_search_text(tm, data.add(start), line - 1, data.add(q), nl - q, refs);
-        let r: &[*mut CodeReference] = glib::ptr_array_items(refs);
-        let Some(&first) = r.first() else { continue };
+        refs.clear();
+        tm.search_text(path, line - 1, &d[q..nl], &mut refs);
+        let Some(first) = refs.first() else { continue };
         if m.is_null() {
             m = glib::g_malloc0(std::mem::size_of::<DeepRemoteMatch>()) as *mut DeepRemoteMatch;
-            (*m).line = (*first).line;
-            (*m).column = (*first).column;
-            (*m).length = (*first).length;
-            (*m).text = glib::g_strdup((*first).text);
+            (*m).line = first.line;
+            (*m).column = first.column;
+            (*m).length = first.length;
+            (*m).text = strdup(&first.text);
             glib::g_hash_table_insert(out, glib::g_strdup(data.add(start)).cast(), m.cast());
             found.insert(path, m);
         }
-        (*m).count = (*m).count.wrapping_add(r.len() as c_uint);
+        (*m).count = (*m).count.wrapping_add(refs.len() as c_uint);
         if (*m).count >= max_count {
             (*m).count = max_count;
             (*m).more = 1;
         }
     }
-    glib::g_ptr_array_unref(refs);
-    text_matcher_free(tm);
     out
 }

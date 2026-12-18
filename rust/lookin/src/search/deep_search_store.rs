@@ -19,15 +19,7 @@ const KIND_ANY: c_int = 0;
 const KIND_FILES: c_int = 1;
 const KIND_FOLDERS: c_int = 2;
 
-/// TextSearchOptions
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct TextSearchOptions {
-    pub match_case: Gboolean,
-    pub whole_word: Gboolean,
-    pub regex: Gboolean,
-    pub fuzzy: Gboolean,
-}
+pub use crate::search::deep_query::TextSearchOptions;
 
 /// Saved criteria of a Deep Search; a text field is None when unset
 #[derive(Clone, Debug, PartialEq)]

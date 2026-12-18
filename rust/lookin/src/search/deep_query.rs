@@ -32,15 +32,7 @@ extern "C" {
     fn g_pattern_spec_match(pspec: *mut c_void, len: usize, string: *const c_char, reversed: *const c_char) -> Gboolean;
 }
 
-/// TextSearchOptions (text_search.rs)
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct TextSearchOptions {
-    pub match_case: Gboolean,
-    pub whole_word: Gboolean,
-    pub regex: Gboolean,
-    pub fuzzy: Gboolean,
-}
+pub use crate::search::text_search::TextSearchOptions;
 
 /// DeepQuery
 #[repr(C)]
@@ -279,12 +271,10 @@ pub unsafe extern "C" fn deep_query_check(q: *const DeepQuery) -> *mut c_char {
         return glib::strdup(tr("The first date is not before the second").as_bytes());
     }
     if !blank(q.content) {
-        let why = text_search_check(q.content, std::ptr::from_ref(&q.content_opts).cast());
-        if !why.is_null() {
+        if let Some(why) = text_search_check(cstr(q.content).unwrap_or_default(), &q.content_opts) {
             // TRANSLATORS: %s is the error of the regular expression
-            let text = glib::g_strdup_printf(tr("Invalid regular expression: %s").as_ptr(), why);
-            glib::g_free(why.cast());
-            return text;
+            let why = glib::cstring(&why);
+            return glib::g_strdup_printf(tr("Invalid regular expression: %s").as_ptr(), why.as_ptr());
         }
     }
     null_mut()

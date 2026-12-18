@@ -9,7 +9,7 @@ use crate::search::deep_query::{
 };
 use crate::search::deep_search_remote::{deep_remote_find_command, deep_remote_parse_entry, deep_remote_parse_matches, DeepRemoteEntry, DeepRemoteMatch};
 use crate::search::remote_search::remote_search_grep_input_command;
-use crate::search::text_search::{text_file_match_clear, text_matcher_free, text_matcher_new, text_matcher_search_file, TextFileMatch, TextMatcher};
+use crate::search::text_search::TextMatcher;
 use std::collections::{HashSet, VecDeque};
 use std::ffi::{c_char, c_int, c_uint, c_void, CString};
 use std::ptr::null_mut;
@@ -200,7 +200,9 @@ pub unsafe extern "C" fn deep_search_free(s: *mut DeepSearch) {
     }
     let mut s = Box::from_raw(s);
     deep_filter_free(s.filter);
-    text_matcher_free(s.matcher);
+    if !s.matcher.is_null() {
+        drop(Box::from_raw(s.matcher));
+    }
     deep_query_clear(&mut s.query);
     let shared = s.shared.get_mut().unwrap_or_else(|e| e.into_inner());
     glib::g_ptr_array_unref(shared.pending);
@@ -265,14 +267,15 @@ unsafe fn add_hit(s: &DeepSearch, hit: *mut DeepHit) -> bool {
 /// The content of a file passing the other criteria: true when it matches
 /// (hit filled)
 unsafe fn search_content(s: &DeepSearch, path: *const c_char, hit: *mut DeepHit) -> bool {
-    let mut fm = TextFileMatch::empty();
-    let found = text_matcher_search_file(s.matcher, path, MAX_COUNT, s.cancel, &mut fm) != 0;
+    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(s.cancel.cast::<gtk4::gio::ffi::GCancellable>());
+    let fm = (*s.matcher).search_file(cstr(path).unwrap_or_default(), MAX_COUNT, cancel.as_ref());
+    let found = fm.count > 0;
     {
         let mut shared = s.lock();
         shared.progress.bytes += fm.bytes_read;
-        if fm.binary != 0 {
+        if fm.binary {
             shared.progress.binary += 1;
-        } else if fm.unreadable != 0 {
+        } else if fm.unreadable {
             shared.progress.unreadable += 1;
         } else {
             shared.progress.searched += 1;
@@ -280,13 +283,12 @@ unsafe fn search_content(s: &DeepSearch, path: *const c_char, hit: *mut DeepHit)
     }
     if found {
         (*hit).matches = fm.count;
-        (*hit).more = fm.capped;
+        (*hit).more = fm.capped as Gboolean;
         (*hit).line = fm.line;
         (*hit).column = fm.column;
         (*hit).length = fm.length;
-        (*hit).text = std::mem::replace(&mut fm.text, null_mut());
+        (*hit).text = strdup(&fm.text);
     }
-    text_file_match_clear(&mut fm);
     found
 }
 
@@ -628,8 +630,8 @@ pub unsafe extern "C" fn deep_search_run(s: *mut DeepSearch, cancel: *mut c_void
         Ok(st) if st.is_dir => {
             (*s).root_dev = st.dev;
             if deep_filter_has_content((*s).filter) != 0 {
-                // deep_query has its own copy of the TextSearchOptions layout
-                (*s).matcher = text_matcher_new((*s).query.content, std::ptr::addr_of!((*s).query.content_opts).cast());
+                (*s).matcher = TextMatcher::new(cstr((*s).query.content).unwrap_or_default(), &(*s).query.content_opts)
+                    .map_or(null_mut(), |m| Box::into_raw(Box::new(m)));
             }
             let mut todo = VecDeque::new();
             todo.push_front(DirTodo { path: root, depth: 1 });

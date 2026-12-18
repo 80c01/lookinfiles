@@ -1,17 +1,11 @@
 //! text_search: search the files of a project.
 
-use crate::support::{borrowed, cstr, owned, Suite};
-use lookin::code::code_index::CodeReference;
-use lookin::glib::ptr_array_items;
+use crate::support::Suite;
 use lookin::search::deep_query::TextSearchOptions;
 use lookin::search::remote_search::TextSearchStats;
-use lookin::search::text_search::{
-    text_file_match_clear, text_matcher_free, text_matcher_new, text_matcher_search_file, text_search_check, text_search_describe,
-    text_search_files, TextMatcher,
-};
-use std::ffi::{c_char, c_int};
+use lookin::search::text_search::{text_search_check, text_search_describe, text_search_files, TextFileMatch, TextMatch, TextMatcher};
+use std::ffi::c_int;
 use std::path::Path;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "text_search",
@@ -31,28 +25,6 @@ use lookin::search::text_search::{TEXT_SEARCH_MAX_FILE_BYTES, TEXT_SEARCH_MAX_RE
 const TEXT_SEARCH_DONE: c_int = 0;
 use lookin::search::text_search::{TEXT_SEARCH_MAX_BYTES_HIT, TEXT_SEARCH_MAX_RESULTS_HIT};
 
-/// TextFileMatch (search/text_search.rs; the Rust struct keeps its
-/// fields private)
-#[repr(C)]
-struct FileMatch {
-    count: u32,
-    capped: c_int,
-    line: c_int,
-    column: c_int,
-    length: c_int,
-    text: *mut c_char,
-    binary: c_int,
-    unreadable: c_int,
-    too_complex: c_int,
-    bytes_read: u64,
-}
-
-impl FileMatch {
-    fn new() -> Self {
-        FileMatch { count: 9, capped: 0, line: 0, column: 0, length: 0, text: null_mut(), binary: 0, unreadable: 0, too_complex: 0, bytes_read: 0 }
-    }
-}
-
 const fn opts(match_case: bool, whole_word: bool, regex: bool, fuzzy: bool) -> TextSearchOptions {
     TextSearchOptions { match_case: match_case as c_int, whole_word: whole_word as c_int, regex: regex as c_int, fuzzy: fuzzy as c_int }
 }
@@ -66,62 +38,45 @@ fn write_file(root: &str, rel: &str, text: &[u8]) -> String {
     path.to_str().unwrap().to_owned()
 }
 
-/// A list of paths (g_ptr_array_new_with_free_func(g_free))
-struct Files(*mut glib::ffi::GPtrArray);
+/// A list of paths
+struct Files(std::cell::RefCell<Vec<String>>);
 
 impl Files {
     fn new() -> Self {
-        // SAFETY: a new array owning its strings
-        Files(unsafe { glib::ffi::g_ptr_array_new_with_free_func(Some(glib::ffi::g_free)) })
+        Files(std::cell::RefCell::new(Vec::new()))
     }
     fn add(&self, path: String) {
-        let p = cstr(&path);
-        // SAFETY: a g_malloc'd copy, owned by the array
-        unsafe { glib::ffi::g_ptr_array_add(self.0, glib::ffi::g_strdup(p.as_ptr()).cast()) };
+        self.0.borrow_mut().push(path);
     }
     fn clear(&self) {
-        // SAFETY: a live array
-        unsafe { glib::ffi::g_ptr_array_set_size(self.0, 0) };
+        self.0.borrow_mut().clear();
     }
 }
 
-impl Drop for Files {
-    fn drop(&mut self) {
-        // SAFETY: the array made by new()
-        unsafe { glib::ffi::g_ptr_array_unref(self.0) };
-    }
+fn s(p: &[u8]) -> &str {
+    std::str::from_utf8(p).unwrap()
 }
 
-fn s(p: *const c_char) -> &'static str {
-    // SAFETY: a C string alive while compared
-    unsafe { borrowed(p) }.unwrap()
-}
-
-/// text_search_files(); the references are given to f, then freed
-fn with_refs<R>(query: &str, o: &TextSearchOptions, files: &Files, stats: Option<&mut TextSearchStats>, f: impl FnOnce(&[&CodeReference]) -> R) -> R {
-    let q = cstr(query);
-    // SAFETY: a C string, options, a list of paths, NULL or stats; the
-    // array of CodeReference is unreferenced after use
-    unsafe {
-        let refs = text_search_files(q.as_ptr(), (o as *const TextSearchOptions).cast(), files.0.cast(), null_mut(),
-                                     stats.map_or(null_mut(), |s| (s as *mut TextSearchStats).cast()));
-        let list: Vec<&CodeReference> = ptr_array_items::<CodeReference>(refs.cast()).iter().map(|&r| &*r).collect();
-        let out = f(&list);
-        glib::ffi::g_ptr_array_unref(refs.cast());
-        out
-    }
+/// text_search_files(); the references are given to f
+fn with_refs<R>(query: &str, o: &TextSearchOptions, files: &Files, stats: Option<&mut TextSearchStats>, f: impl FnOnce(&[&TextMatch]) -> R) -> R {
+    let paths = files.0.borrow();
+    let paths: Vec<&[u8]> = paths.iter().map(|p| p.as_bytes()).collect();
+    let mut unused = TextSearchStats::default();
+    let refs = text_search_files(query.as_bytes(), o, &paths, None, stats.unwrap_or(&mut unused));
+    let list: Vec<&TextMatch> = refs.iter().collect();
+    f(&list)
 }
 
 /// Results as "rel:line:column" joined by spaces
-fn list_of(root: &str, refs: &[&CodeReference]) -> String {
-    refs.iter().map(|r| format!("{}:{}:{}", &s(r.path)[root.len() + 1..], r.line + 1, r.column)).collect::<Vec<_>>().join(" ")
+fn list_of(root: &str, refs: &[&TextMatch]) -> String {
+    refs.iter().map(|r| format!("{}:{}:{}", &s(&r.path)[root.len() + 1..], r.line + 1, r.column)).collect::<Vec<_>>().join(" ")
 }
 
 /// Results of query in files as "rel:line:column+length"
 fn search(root: &str, files: &Files, query: &str, o: &TextSearchOptions) -> String {
     with_refs(query, o, files, None, |refs| {
         refs.iter()
-            .map(|r| format!("{}:{}:{}+{}", &s(r.path)[root.len() + 1..], r.line + 1, r.column, r.length))
+            .map(|r| format!("{}:{}:{}+{}", &s(&r.path)[root.len() + 1..], r.line + 1, r.column, r.length))
             .collect::<Vec<_>>()
             .join(" ")
     })
@@ -145,8 +100,8 @@ fn search_case() {
         assert_eq!(list_of(&root, refs), "a/x.c:1:4 a/x.c:1:14 b.txt:1:4 b.txt:2:1");
         // The line as shown: the tab became a space, the column still points at the match
         let last = refs[3];
-        assert_eq!(s(last.text), " total two");
-        assert!(s(last.text).as_bytes()[last.column as usize..].starts_with(b"total"));
+        assert_eq!(s(&last.text), " total two");
+        assert!(s(&last.text).as_bytes()[last.column as usize..].starts_with(b"total"));
         assert_eq!(last.length, 5);
     });
     assert_eq!(stats.stop, TEXT_SEARCH_DONE);
@@ -192,14 +147,11 @@ fn max_results() {
 }
 
 fn check(query: &str, o: &TextSearchOptions) -> Option<String> {
-    let q = cstr(query);
-    // SAFETY: a C string and options; the reason is NULL or g_malloc'd
-    unsafe { owned(text_search_check(q.as_ptr(), (o as *const TextSearchOptions).cast())) }
+    text_search_check(query.as_bytes(), o).map(|w| String::from_utf8(w).unwrap())
 }
 
 fn describe(o: &TextSearchOptions) -> String {
-    // SAFETY: options; the text is g_malloc'd
-    unsafe { owned(text_search_describe((o as *const TextSearchOptions).cast())) }.unwrap()
+    String::from_utf8(text_search_describe(Some(o))).unwrap()
 }
 
 fn options() {
@@ -265,21 +217,17 @@ fn fuzzy() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-fn matcher(query: &str, o: &TextSearchOptions) -> *mut TextMatcher {
-    let q = cstr(query);
-    // SAFETY: a C string and options
-    unsafe { text_matcher_new(q.as_ptr(), (o as *const TextSearchOptions).cast()) }
+fn matcher(query: &str, o: &TextSearchOptions) -> Option<TextMatcher> {
+    TextMatcher::new(query.as_bytes(), o)
 }
 
-fn search_file(tm: *mut TextMatcher, path: &str, max_count: u32, fm: &mut FileMatch) -> bool {
-    let p = cstr(path);
-    // SAFETY: a live matcher, a C string, a TextFileMatch to fill
-    unsafe { text_matcher_search_file(tm, p.as_ptr(), max_count, null_mut(), (fm as *mut FileMatch).cast()) != 0 }
+fn search_file(tm: &mut TextMatcher, path: &str, max_count: u32, fm: &mut TextFileMatch) -> bool {
+    *fm = tm.search_file(path.as_bytes(), max_count, None);
+    fm.count > 0
 }
 
-fn clear(fm: &mut FileMatch) {
-    // SAFETY: a filled TextFileMatch
-    unsafe { text_file_match_clear((fm as *mut FileMatch).cast()) };
+fn clear(fm: &mut TextFileMatch) {
+    *fm = TextFileMatch::default();
 }
 
 /// One file read by blocks: counted, the first match kept, lines right
@@ -290,22 +238,22 @@ fn file() {
     let mut big = "lorem ipsum dolor sit amet consectetur adipiscing\n".repeat(60000);
     big.push_str("first Needle here\nnothing\nneedle again, NEEDLE twice\n");
     let path = write_file(&root, "big.txt", big.as_bytes());
-    let tm = matcher("needle", &ANY);
-    assert!(!tm.is_null());
-    let mut fm = FileMatch::new();
+    let mut tm = matcher("needle", &ANY).expect("a matcher");
+    let tm = &mut tm;
+    let mut fm = TextFileMatch { count: 9, ..TextFileMatch::default() };
     assert!(search_file(tm, &path, 100, &mut fm));
     assert_eq!(fm.count, 3);
-    assert!(fm.capped == 0);
+    assert!(!fm.capped);
     assert_eq!(fm.line, 60000);
     assert_eq!(fm.column, 6);
     assert_eq!(fm.length, 6);
-    assert_eq!(s(fm.text), "first Needle here");
+    assert_eq!(s(&fm.text), "first Needle here");
     assert_eq!(fm.bytes_read, big.len() as u64);
     clear(&mut fm);
     // Counted up to max_count
     assert!(search_file(tm, &path, 2, &mut fm));
     assert_eq!(fm.count, 2);
-    assert!(fm.capped != 0);
+    assert!(fm.capped);
     clear(&mut fm);
     // The matcher is reused: the next file starts again at line 0
     let small = write_file(&root, "small.txt", b"a\nb needle");
@@ -317,25 +265,21 @@ fn file() {
     let none = write_file(&root, "none.txt", b"nothing to see");
     assert!(!search_file(tm, &none, 100, &mut fm));
     assert_eq!(fm.count, 0);
-    assert!(fm.text.is_null());
+    assert!(fm.text.is_empty());
     let bin = write_file(&root, "bin.dat", b"needle\0needle");
     assert!(!search_file(tm, &bin, 100, &mut fm));
-    assert!(fm.binary != 0);
+    assert!(fm.binary);
     let missing = Path::new(&root).join("missing").to_str().unwrap().to_owned();
     assert!(!search_file(tm, &missing, 100, &mut fm));
-    assert!(fm.unreadable != 0);
-    // SAFETY: the matcher made above
-    unsafe { text_matcher_free(tm) };
+    assert!(fm.unreadable);
     // A regular expression, across the blocks too
     let re = opts(false, false, true, false);
-    let tm = matcher("^needle again", &re);
-    assert!(search_file(tm, &path, 100, &mut fm));
+    let mut tm = matcher("^needle again", &re).expect("a matcher");
+    assert!(search_file(&mut tm, &path, 100, &mut fm));
     assert_eq!(fm.line, 60002);
     clear(&mut fm);
-    // SAFETY: as above
-    unsafe { text_matcher_free(tm) };
     // Nothing to search
-    assert!(matcher("", &ANY).is_null());
-    assert!(matcher("(", &re).is_null());
+    assert!(matcher("", &ANY).is_none());
+    assert!(matcher("(", &re).is_none());
     let _ = std::fs::remove_dir_all(&root);
 }

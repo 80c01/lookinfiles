@@ -1,11 +1,11 @@
 //! Search the files of a project for a text (search/text_search.rs)
 
 use crate::gettext::tr;
-use crate::glib::{self, cstr, cstring, strdup, Gboolean, GErrorHead, GPtrArray};
+use crate::glib::{self, cstring, Gboolean};
+use gtk4::gio::prelude::CancellableExt;
 use std::ffi::{c_char, c_int, c_void};
 use std::io::Read;
 use std::ptr::null_mut;
-use crate::code::code_index::code_reference_free;
 
 /// Files listed
 pub const TEXT_SEARCH_MAX_FILES: u32 = 100000;
@@ -44,54 +44,54 @@ const REGEX_NEWLINE_ANYCRLF: c_int = gtk4::glib::ffi::G_REGEX_NEWLINE_ANYCRLF as
 const STOP_MAX_RESULTS: c_int = 1;
 const STOP_MAX_BYTES: c_int = 2;
 
-/// TextSearchOptions
+/// How a text is searched
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextSearchOptions {
-    match_case: Gboolean,
-    whole_word: Gboolean,
-    regex: Gboolean,
-    fuzzy: Gboolean,
+    pub match_case: Gboolean,
+    pub whole_word: Gboolean,
+    pub regex: Gboolean,
+    pub fuzzy: Gboolean,
 }
 
-/// TextSearchStats
+/// What a search of files did
 #[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextSearchStats {
-    stop: c_int,
-    searched: u32,
-    skipped_large: u32,
-    too_complex: u32,
+    /// 0, TEXT_SEARCH_MAX_RESULTS_HIT or TEXT_SEARCH_MAX_BYTES_HIT
+    pub stop: c_int,
+    pub searched: u32,
+    pub skipped_large: u32,
+    pub too_complex: u32,
 }
 
-/// TextFileMatch
-#[repr(C)]
+/// A match: its line and column (from 0, column and length in bytes) and
+/// the line as shown (valid UTF-8, tabs as spaces)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TextMatch {
+    pub path: Vec<u8>,
+    pub line: c_int,
+    pub column: c_int,
+    pub length: c_int,
+    pub text: Vec<u8>,
+}
+
+/// The matches in one file: their count (up to the maximum asked), the
+/// first one, and what was found reading it
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TextFileMatch {
-    pub(crate) count: u32,
-    pub(crate) capped: Gboolean,
-    pub(crate) line: c_int,
-    pub(crate) column: c_int,
-    pub(crate) length: c_int,
-    pub(crate) text: *mut c_char,
-    pub(crate) binary: Gboolean,
-    pub(crate) unreadable: Gboolean,
-    pub(crate) too_complex: Gboolean,
-    pub(crate) bytes_read: u64,
-}
-
-impl TextFileMatch {
-    pub(crate) fn empty() -> Self {
-        TextFileMatch { count: 0, capped: 0, line: 0, column: 0, length: 0, text: null_mut(), binary: 0, unreadable: 0, too_complex: 0, bytes_read: 0 }
-    }
-}
-
-/// CodeReference (code_index.rs)
-#[repr(C)]
-struct CodeReference {
-    path: *mut c_char,
-    line: c_int,
-    column: c_int,
-    length: c_int,
-    text: *mut c_char,
+    pub count: u32,
+    /// The maximum was reached
+    pub capped: bool,
+    pub line: c_int,
+    pub column: c_int,
+    pub length: c_int,
+    pub text: Vec<u8>,
+    pub binary: bool,
+    pub unreadable: bool,
+    /// The regular expression gave up on a part of it
+    pub too_complex: bool,
+    pub bytes_read: u64,
 }
 
 extern "C" {
@@ -106,7 +106,10 @@ extern "C" {
     fn g_unichar_tolower(c: u32) -> u32;
     fn g_unichar_isspace(c: u32) -> Gboolean;
     fn g_utf8_get_char_validated(p: *const c_char, max_len: isize) -> u32;
-    fn g_cancellable_is_cancelled(cancellable: *mut c_void) -> Gboolean;
+}
+
+fn cancelled(cancellable: Option<&gtk4::gio::Cancellable>) -> bool {
+    cancellable.is_some_and(|c| c.is_cancelled())
 }
 
 /// A compiled GRegex (NULL-safe, unreferenced when dropped)
@@ -218,9 +221,8 @@ impl Matcher {
 
     /// A match of len bytes at hit (on the cursor's line, cut at its end);
     /// false when the limit is reached
-    fn add_ref(&mut self, out: *mut GPtrArray, path: &[u8], c: &Cursor, text: &[u8], hit: usize, mut len: usize) -> bool {
-        // SAFETY: out is a GPtrArray of CodeReference
-        let out_len = unsafe { (*out).len };
+    fn add_ref(&mut self, out: &mut Vec<TextMatch>, path: &[u8], c: &Cursor, text: &[u8], hit: usize, mut len: usize) -> bool {
+        let out_len = out.len() as u32;
         if self.max_count > 0 {
             self.count += 1;
             if out_len > 0 {
@@ -233,22 +235,17 @@ impl Matcher {
         if let Some(nl) = span.iter().position(|&b| b == b'\n') {
             len = nl;
         }
-        // SAFETY: a new CodeReference with strings from g_malloc()
-        unsafe {
-            let r = glib::g_malloc0(std::mem::size_of::<CodeReference>()) as *mut CodeReference;
-            *r = CodeReference {
-                path: strdup(path),
-                line: self.line_base.wrapping_add(c.line),
-                column: (hit - c.line_start) as c_int,
-                length: len as c_int,
-                text: strdup(&shown_line(&text[c.line_start..])),
-            };
-            glib::g_ptr_array_add(out, r.cast());
-        }
+        out.push(TextMatch {
+            path: glib::until_nul(path).to_vec(),
+            line: self.line_base.wrapping_add(c.line),
+            column: (hit - c.line_start) as c_int,
+            length: len as c_int,
+            text: shown_line(&text[c.line_start..]),
+        });
         self.max_count == 0 || self.count < self.max_count
     }
 
-    fn search_literal(&mut self, path: &[u8], text: &[u8], out: *mut GPtrArray) -> bool {
+    fn search_literal(&mut self, path: &[u8], text: &[u8], out: &mut Vec<TextMatch>) -> bool {
         let n = self.query.len();
         let exact = self.opts.match_case != 0;
         let query = self.query.clone();
@@ -274,7 +271,7 @@ impl Matcher {
         true
     }
 
-    fn search_regex(&mut self, path: &[u8], text: &[u8], out: *mut GPtrArray) -> bool {
+    fn search_regex(&mut self, path: &[u8], text: &[u8], out: &mut Vec<TextMatch>) -> bool {
         let re = if glib::utf8_valid(text) {
             self.utf8_re.as_ref().map_or(null_mut(), |r| r.0)
         } else {
@@ -377,7 +374,7 @@ impl Matcher {
         best
     }
 
-    fn search_fuzzy(&mut self, path: &[u8], text: &[u8], out: *mut GPtrArray) -> bool {
+    fn search_fuzzy(&mut self, path: &[u8], text: &[u8], out: &mut Vec<TextMatch>) -> bool {
         let mut c = Cursor::default();
         let mut line = 0;
         while line < text.len() {
@@ -400,7 +397,7 @@ impl Matcher {
     }
 
     /// Matches in one text; false when the limit is reached
-    fn search_text(&mut self, path: &[u8], text: &[u8], out: *mut GPtrArray) -> bool {
+    fn search_text(&mut self, path: &[u8], text: &[u8], out: &mut Vec<TextMatch>) -> bool {
         if self.fuzzy.is_some() {
             self.search_fuzzy(path, text, out)
         } else if self.literal {
@@ -460,27 +457,25 @@ fn shown_line(text: &[u8]) -> Vec<u8> {
     }
 }
 
-/// # Safety
-/// `query` is NULL or a C string; `opts` NULL or TextSearchOptions.
-pub unsafe extern "C" fn text_search_check(query: *const c_char, opts: *const TextSearchOptions) -> *mut c_char {
-    let (Some(q), Some(o)) = (cstr(query), opts.as_ref()) else { return null_mut() };
-    if o.fuzzy != 0 || o.regex == 0 {
-        return null_mut();
+/// Why query is not a valid regular expression (None: it is, or the
+/// options do not make it one)
+pub fn text_search_check(query: &[u8], opts: &TextSearchOptions) -> Option<Vec<u8>> {
+    if opts.fuzzy != 0 || opts.regex == 0 {
+        return None;
     }
     let mut err: *mut c_void = null_mut();
-    let re = compile(q, o, false, &mut err);
-    if !re.0.is_null() {
-        return null_mut();
+    let re = compile(query, opts, false, &mut err);
+    if !re.0.is_null() || err.is_null() {
+        return None;
     }
-    let why = strdup(cstr((*(err as *mut GErrorHead)).message).unwrap_or_default());
-    glib::g_error_free(err);
-    why
+    // SAFETY: the error compile() set, ours
+    let err: gtk4::glib::Error = unsafe { gtk4::glib::translate::from_glib_full(err.cast::<gtk4::glib::ffi::GError>()) };
+    Some(err.message().as_bytes().to_vec())
 }
 
-/// # Safety
-/// `opts` is NULL or TextSearchOptions.
-pub unsafe extern "C" fn text_search_describe(opts: *const TextSearchOptions) -> *mut c_char {
-    let o = opts.as_ref();
+/// The options as shown ("any case, whole word"...)
+pub fn text_search_describe(opts: Option<&TextSearchOptions>) -> Vec<u8> {
+    let o = opts;
     // TRANSLATORS: the search options, a list separated by ", "
     let mut s = if o.is_some_and(|o| o.match_case != 0) { tr("case sensitive") } else { tr("any case") }.into_bytes();
     if let Some(o) = o {
@@ -498,7 +493,7 @@ pub unsafe extern "C" fn text_search_describe(opts: *const TextSearchOptions) ->
             }
         }
     }
-    strdup(&s)
+    s
 }
 
 /// g_stat(): the size of a regular file, None for anything else
@@ -507,29 +502,23 @@ fn regular_size(path: &[u8]) -> Option<u64> {
     meta.is_file().then(|| meta.len())
 }
 
-unsafe extern "C" fn reference_free(p: *mut c_void) {
-    code_reference_free(p.cast());
-}
-
-/// # Safety
-/// `query` is NULL or a C string; `opts` NULL or TextSearchOptions; `files`
-/// NULL or a GPtrArray of C strings; `stats` NULL or TextSearchStats.
-pub unsafe extern "C" fn text_search_files(query: *const c_char, opts: *const TextSearchOptions, files: *mut GPtrArray, cancellable: *mut c_void, stats: *mut TextSearchStats) -> *mut GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(reference_free));
-    let mut unused = TextSearchStats { stop: 0, searched: 0, skipped_large: 0, too_complex: 0 };
-    let stats = stats.as_mut().unwrap_or(&mut unused);
-    *stats = TextSearchStats { stop: 0, searched: 0, skipped_large: 0, too_complex: 0 };
-    let (Some(q), Some(o)) = (cstr(query).filter(|q| !q.is_empty()), opts.as_ref()) else { return out };
-    if files.is_null() {
+/// The matches of query in files (in path order, up to
+/// TEXT_SEARCH_MAX_RESULTS), stats filled
+pub fn text_search_files(query: &[u8], opts: &TextSearchOptions, files: &[&[u8]],
+                         cancellable: Option<&gtk4::gio::Cancellable>, stats: &mut TextSearchStats) -> Vec<TextMatch> {
+    let mut out = Vec::new();
+    *stats = TextSearchStats::default();
+    let q = glib::until_nul(query);
+    if q.is_empty() {
         return out;
     }
-    let Some(mut m) = Matcher::new(q, *o) else { return out };
+    let Some(mut m) = Matcher::new(q, *opts) else { return out };
     // Files in path order: the results come out sorted
-    let mut sorted: Vec<&[u8]> = glib::ptr_array_items::<c_char>(files).iter().map(|&p| cstr(p).unwrap_or_default()).collect();
+    let mut sorted: Vec<&[u8]> = files.iter().map(|p| glib::until_nul(p)).collect();
     sorted.sort();
     let mut budget = MAX_BYTES;
     for path in sorted {
-        if g_cancellable_is_cancelled(cancellable) != 0 {
+        if cancelled(cancellable) {
             break;
         }
         let Some(size) = regular_size(path) else { continue };
@@ -546,7 +535,7 @@ pub unsafe extern "C" fn text_search_files(query: *const c_char, opts: *const Te
         let mut go_on = true;
         if !is_binary(&text) {
             m.failed = false;
-            go_on = m.search_text(path, &text, out);
+            go_on = m.search_text(path, &text, &mut out);
             stats.searched += 1;
             if m.failed {
                 stats.too_complex += 1;
@@ -560,52 +549,31 @@ pub unsafe extern "C" fn text_search_files(query: *const c_char, opts: *const Te
     out
 }
 
-/// TextMatcher (opaque to C)
+/// A query ready to search texts and files
 pub struct TextMatcher {
     m: Matcher,
 }
 
-/// # Safety
-/// `query` is NULL or a C string; `opts` NULL or TextSearchOptions.
-pub unsafe extern "C" fn text_matcher_new(query: *const c_char, opts: *const TextSearchOptions) -> *mut TextMatcher {
-    let (Some(q), Some(o)) = (cstr(query).filter(|q| !q.is_empty()), opts.as_ref()) else { return null_mut() };
-    match Matcher::new(q, *o) {
-        Some(m) => Box::into_raw(Box::new(TextMatcher { m })),
-        None => null_mut(),
+impl TextMatcher {
+    /// None when there is nothing to search (an empty query or an invalid
+    /// regular expression)
+    pub fn new(query: &[u8], opts: &TextSearchOptions) -> Option<TextMatcher> {
+        let q = glib::until_nul(query);
+        if q.is_empty() {
+            return None;
+        }
+        Matcher::new(q, *opts).map(|m| TextMatcher { m })
     }
-}
 
-/// # Safety
-/// `tm` is NULL or from text_matcher_new().
-pub unsafe extern "C" fn text_matcher_free(tm: *mut TextMatcher) {
-    if !tm.is_null() {
-        drop(Box::from_raw(tm));
+    /// The matches in text, the lines of path from first_line, added to
+    /// out; false when TEXT_SEARCH_MAX_RESULTS are there
+    pub fn search_text(&mut self, path: &[u8], first_line: c_int, text: &[u8], out: &mut Vec<TextMatch>) -> bool {
+        let m = &mut self.m;
+        m.max_count = 0;
+        m.line_base = first_line;
+        m.failed = false;
+        m.search_text(path, text, out)
     }
-}
-
-/// # Safety
-/// `fm` is NULL or a TextFileMatch.
-pub unsafe extern "C" fn text_file_match_clear(fm: *mut TextFileMatch) {
-    if let Some(fm) = fm.as_mut() {
-        glib::g_free(fm.text.cast());
-        *fm = TextFileMatch::empty();
-    }
-}
-
-/// # Safety
-/// `tm` is NULL or from text_matcher_new(); `path` a C string; `text` NULL
-/// or len bytes; `out` a GPtrArray of CodeReference.
-pub unsafe extern "C" fn text_matcher_search_text(tm: *mut TextMatcher, path: *const c_char, first_line: c_int, text: *const c_char, len: usize, out: *mut GPtrArray) -> Gboolean {
-    let Some(tm) = tm.as_mut() else { return 1 };
-    if text.is_null() {
-        return 1;
-    }
-    let m = &mut tm.m;
-    m.max_count = 0;
-    m.line_base = first_line;
-    m.failed = false;
-    let text = if len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
-    m.search_text(cstr(path).unwrap_or_default(), text, out) as Gboolean
 }
 
 /// fread() of up to buf.len() bytes: what it read, and whether it failed
@@ -622,76 +590,81 @@ fn read_block(f: &mut std::fs::File, buf: &mut [u8]) -> (usize, bool) {
     (got, false)
 }
 
-/// # Safety
-/// `tm` is NULL or from text_matcher_new(); `path` NULL or a C string;
-/// `out` a TextFileMatch.
-pub unsafe extern "C" fn text_matcher_search_file(tm: *mut TextMatcher, path: *const c_char, max_count: u32, cancellable: *mut c_void, out: *mut TextFileMatch) -> Gboolean {
-    let out = &mut *out;
-    *out = TextFileMatch::empty();
-    let (Some(tm), Some(path)) = (tm.as_mut(), cstr(path)) else { return 0 };
-    let Ok(mut f) = std::fs::File::open(glib::path_from_bytes(path)) else {
-        out.unreadable = 1;
-        return 0;
-    };
-    let m = &mut tm.m;
-    m.max_count = max_count.max(1);
-    m.count = 0;
-    m.line_base = 0;
-    let refs = glib::g_ptr_array_new_with_free_func(Some(reference_free));
-    let mut buf: Vec<u8> = Vec::with_capacity(FILE_BLOCK);
-    let (mut first, mut eof, mut go_on) = (true, false, true);
-    while go_on && !eof {
-        if g_cancellable_is_cancelled(cancellable) != 0 {
-            break;
-        }
-        let have = buf.len();
-        buf.resize(have + FILE_BLOCK, 0);
-        let (got, failed) = read_block(&mut f, &mut buf[have..]);
-        buf.truncate(have + got);
-        out.bytes_read += got as u64;
-        if got < FILE_BLOCK {
-            if failed {
-                out.unreadable = 1;
-            }
-            eof = true;
-        }
-        if first {
-            first = false;
-            if is_binary(&buf) {
-                out.binary = 1;
+impl TextMatcher {
+    /// The matches in the file at path, counted up to max_count (the first
+    /// kept); found when its count is not 0
+    pub fn search_file(&mut self, path: &[u8], max_count: u32, cancellable: Option<&gtk4::gio::Cancellable>) -> TextFileMatch {
+        let mut out = TextFileMatch::default();
+        let path = glib::until_nul(path);
+        let Ok(f) = std::fs::File::open(glib::path_from_bytes(path)) else {
+            out.unreadable = true;
+            return out;
+        };
+        self.m.search_open_file(path, f, max_count, cancellable, &mut out);
+        out
+    }
+}
+
+impl Matcher {
+    fn search_open_file(&mut self, path: &[u8], mut f: std::fs::File, max_count: u32,
+                        cancellable: Option<&gtk4::gio::Cancellable>, out: &mut TextFileMatch) {
+        let m = self;
+        m.max_count = max_count.max(1);
+        m.count = 0;
+        m.line_base = 0;
+        let mut refs = Vec::new();
+        let mut buf: Vec<u8> = Vec::with_capacity(FILE_BLOCK);
+        let (mut first, mut eof, mut go_on) = (true, false, true);
+        while go_on && !eof {
+            if cancelled(cancellable) {
                 break;
             }
-        }
-        // Whole lines only, but the last bytes at the end of the file and a
-        // line too long to keep
-        let mut upto = buf.len();
-        if !eof {
-            match buf.iter().rposition(|&b| b == b'\n') {
-                Some(nl) => upto = nl + 1,
-                None if buf.len() < FILE_LONG_LINE => continue, // read on to the end of the line
-                None => {}
+            let have = buf.len();
+            buf.resize(have + FILE_BLOCK, 0);
+            let (got, failed) = read_block(&mut f, &mut buf[have..]);
+            buf.truncate(have + got);
+            out.bytes_read += got as u64;
+            if got < FILE_BLOCK {
+                if failed {
+                    out.unreadable = true;
+                }
+                eof = true;
             }
+            if first {
+                first = false;
+                if is_binary(&buf) {
+                    out.binary = true;
+                    break;
+                }
+            }
+            // Whole lines only, but the last bytes at the end of the file and a
+            // line too long to keep
+            let mut upto = buf.len();
+            if !eof {
+                match buf.iter().rposition(|&b| b == b'\n') {
+                    Some(nl) => upto = nl + 1,
+                    None if buf.len() < FILE_LONG_LINE => continue, // read on to the end of the line
+                    None => {}
+                }
+            }
+            m.failed = false;
+            go_on = m.search_text(path, &buf[..upto], &mut refs);
+            m.line_base = m.line_base.wrapping_add(buf[..upto].iter().filter(|&&b| b == b'\n').count() as c_int);
+            if m.failed {
+                out.too_complex = true;
+            }
+            buf.drain(..upto);
         }
-        m.failed = false;
-        go_on = m.search_text(path, &buf[..upto], refs);
-        m.line_base = m.line_base.wrapping_add(buf[..upto].iter().filter(|&&b| b == b'\n').count() as c_int);
-        if m.failed {
-            out.too_complex = 1;
+        out.count = m.count;
+        out.capped = !go_on;
+        if let Some(r) = refs.into_iter().next() {
+            out.line = r.line;
+            out.column = r.column;
+            out.length = r.length;
+            out.text = r.text;
         }
-        buf.drain(..upto);
+        m.max_count = 0;
     }
-    out.count = m.count;
-    out.capped = (!go_on) as Gboolean;
-    if let Some(&r) = glib::ptr_array_items::<CodeReference>(refs).first() {
-        out.line = (*r).line;
-        out.column = (*r).column;
-        out.length = (*r).length;
-        out.text = (*r).text;
-        (*r).text = null_mut();
-    }
-    glib::g_ptr_array_unref(refs);
-    m.max_count = 0;
-    (out.count > 0) as Gboolean
 }
 
 #[cfg(test)]

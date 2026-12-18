@@ -8,7 +8,7 @@ use std::ptr::null_mut;
 use crate::code::code_index::code_reference_free;
 use crate::core::ssh_session::ssh_session_quote;
 use crate::core::vfs::vfs_exec;
-use crate::search::text_search::{text_matcher_free, text_matcher_new, text_matcher_search_text};
+use crate::search::text_search::TextMatcher;
 
 /// Bytes of output read at most
 const MAX_OUTPUT: usize = 32 * 1024 * 1024;
@@ -17,14 +17,7 @@ const MAX_RESULTS_HIT: c_int = 1;
 
 type KeepFunc = unsafe extern "C" fn(*const c_char, *mut c_void) -> Gboolean;
 
-/// TextSearchStats (text_search.rs)
-#[repr(C)]
-pub struct TextSearchStats {
-    pub stop: c_int,
-    pub searched: c_uint,
-    pub skipped_large: c_uint,
-    pub too_complex: c_uint,
-}
+pub use crate::search::text_search::TextSearchStats;
 
 /// CodeReference (code_index.rs)
 #[repr(C)]
@@ -180,13 +173,11 @@ unsafe extern "C" fn reference_free(p: *mut c_void) {
 /// `stats` NULL or a location.
 pub unsafe extern "C" fn remote_search_parse_lines(root: *const c_char, data: *const c_char, len: usize, query: *const c_char, opts: *const TextSearchOptions, keep: Option<KeepFunc>, keep_data: *mut c_void, stats: *mut TextSearchStats) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(reference_free));
-    let mut unused = TextSearchStats { stop: 0, searched: 0, skipped_large: 0, too_complex: 0 };
+    let mut unused = TextSearchStats::default();
     let stats = if stats.is_null() { &mut unused } else { &mut *stats };
-    *stats = TextSearchStats { stop: 0, searched: 0, skipped_large: 0, too_complex: 0 };
-    let tm = text_matcher_new(query, opts.cast());
-    if tm.is_null() {
-        return out;
-    }
+    *stats = TextSearchStats::default();
+    let Some(mut tm) = opts.as_ref().and_then(|o| TextMatcher::new(cstr(query).unwrap_or_default(), o)) else { return out };
+    let mut found = Vec::new();
     // The file of the line before, and whether it is kept
     let mut last_rel: Option<&[u8]> = None;
     let mut last_full: *mut c_char = null_mut();
@@ -221,13 +212,17 @@ pub unsafe extern "C" fn remote_search_parse_lines(root: *const c_char, data: *c
         if !last_kept {
             continue;
         }
-        if text_matcher_search_text(tm, last_full, line - 1, data.add(q), nl - q, out) == 0 {
+        if !tm.search_text(cstr(last_full).unwrap_or_default(), line - 1, &d[q..nl], &mut found) {
             stats.stop = MAX_RESULTS_HIT;
             break;
         }
     }
     glib::g_free(last_full.cast());
-    text_matcher_free(tm);
+    for m in found {
+        let r = glib::g_malloc0(std::mem::size_of::<CodeReference>()) as *mut CodeReference;
+        *r = CodeReference { path: strdup(&m.path), line: m.line, column: m.column, length: m.length, text: strdup(&m.text) };
+        glib::g_ptr_array_add(out, r.cast());
+    }
     let refs: &mut [*mut CodeReference] = match out.as_ref() {
         Some(a) if a.len > 0 => std::slice::from_raw_parts_mut(a.pdata.cast(), a.len as usize),
         _ => &mut [],

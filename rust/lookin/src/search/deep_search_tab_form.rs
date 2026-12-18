@@ -18,8 +18,7 @@ use crate::search::deep_search_list::{deep_search_list_count, deep_search_list_v
 use crate::search::deep_search_store::SavedDeepSearch;
 use crate::search::deep_search_tab::{connect, set_label, small_label, start_search, stop_search, DeepSearchTab,
                                      Widget};
-use crate::search::deep_query::TextSearchOptions as DeepOptions;
-use crate::search::text_search::{text_search_check, TextSearchOptions};
+use crate::search::text_search::text_search_check;
 use crate::theme::icons::icon_button_new;
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
@@ -139,10 +138,8 @@ pub(crate) unsafe fn read_form(dt: &DeepSearchTab, q: &mut DeepQuery) -> bool {
     }
     q.max_depth = levels as c_int;
     if !q.content.is_null() {
-        let why = text_search_check(q.content, (&q.content_opts as *const DeepOptions).cast::<TextSearchOptions>());
-        if !why.is_null() {
+        if let Some(why) = text_search_check(crate::glib::cstr(q.content).unwrap_or_default(), &q.content_opts) {
             // TRANSLATORS: %s is the error of the regular expression
-            let why = crate::glib::take(why).unwrap_or_default();
             show_error(dt, dt.content, Some(printf_s(&tr("Invalid regular expression: %s"), &why)));
             return false;
         }
