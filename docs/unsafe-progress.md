@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 16851 | -3490 |
-| raw_ptr | 38798 | 30897 | -7901 |
-| extern_fn | 6957 | 5667 | -1290 |
+| unsafe | 20341 | 16835 | -3506 |
+| raw_ptr | 38798 | 30874 | -7924 |
+| extern_fn | 6957 | 5663 | -1294 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -117,9 +117,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 39.5 %
+## Step 4: layer 1 (foundation): 39.7 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 5145 now). 64 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 5122 now). 65 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -235,8 +235,8 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | preview/web_address.rs | 6 | 1 | 4 | 1 | in progress |
 | preview/web_keys.rs | 1 | 0 | 0 | 0 | safe |
 | search/deep_query.rs | 16 | 16 | 50 | 49 | in progress |
-| search/deep_search.rs | 21 | 21 | 69 | 69 |  |
-| search/deep_search_remote.rs | 5 | 4 | 19 | 14 | in progress |
+| search/deep_search.rs | 21 | 21 | 69 | 64 | in progress |
+| search/deep_search_remote.rs | 5 | 0 | 19 | 0 | safe |
 | search/deep_search_store.rs | 11 | 0 | 40 | 0 | safe |
 | search/fuzzy_match.rs | 2 | 0 | 6 | 0 | safe |
 | search/remote_search.rs | 13 | 13 | 62 | 63 | in progress |

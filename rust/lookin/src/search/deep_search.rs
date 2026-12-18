@@ -2,15 +2,15 @@
 //! one at a time in name order on this machine, or find and grep run on a
 //! remote one.
 
-use crate::glib::{self, cstr, strdup, Gboolean, GHashTable, GPtrArray};
+use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
 use crate::search::deep_query::{
     deep_filter_excluded, deep_filter_free, deep_filter_has_content, deep_filter_match_entry, deep_filter_new, deep_query_clear,
     deep_query_copy, DeepFilter, DeepQuery,
 };
-use crate::search::deep_search_remote::{deep_remote_find_command, deep_remote_parse_entry, deep_remote_parse_matches, DeepRemoteEntry, DeepRemoteMatch};
+use crate::search::deep_search_remote::{deep_remote_find_command, deep_remote_parse_entry, deep_remote_parse_matches, DeepRemoteEntry};
 use crate::search::remote_search::remote_search_grep_input_command;
 use crate::search::text_search::TextMatcher;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::{c_char, c_int, c_uint, c_void, CString};
 use std::ptr::null_mut;
 use std::sync::Mutex;
@@ -47,8 +47,6 @@ extern "C" {
     fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;
     fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
     fn g_bytes_unref(bytes: *mut c_void);
-    fn g_hash_table_lookup(table: *mut GHashTable, key: *const c_void) -> *mut c_void;
-    fn g_hash_table_destroy(table: *mut GHashTable);
     fn g_data_input_stream_new(base: *mut c_void) -> *mut c_void;
     fn g_data_input_stream_read_upto(
         stream: *mut c_void,
@@ -451,11 +449,12 @@ unsafe fn grep_batch(s: &DeepSearch, batch: &mut Vec<Pending>) -> bool {
     let ran = vfs_exec(s.root, cmd, input, s.cancel, &mut status, &mut out, null_mut()) != 0;
     g_bytes_unref(input);
     glib::g_free(cmd.cast());
-    let mut found: *mut GHashTable = null_mut();
+    let mut found = HashMap::new();
     if ran {
         let mut len = 0usize;
-        let data = g_bytes_get_data(out, &mut len).cast::<c_char>();
-        found = deep_remote_parse_matches(if data.is_null() { c"".as_ptr() } else { data }, len, s.query.content, &s.query.content_opts, MAX_COUNT);
+        let data = g_bytes_get_data(out, &mut len).cast::<u8>();
+        let data = if data.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(data, len) };
+        found = deep_remote_parse_matches(data, cstr(s.query.content).unwrap_or_default(), &s.query.content_opts, MAX_COUNT);
         g_bytes_unref(out);
     }
     {
@@ -472,21 +471,18 @@ unsafe fn grep_batch(s: &DeepSearch, batch: &mut Vec<Pending>) -> bool {
         if !go_on {
             break;
         }
-        let m = if found.is_null() { null_mut() } else { g_hash_table_lookup(found, p.rel.as_ptr().cast()).cast::<DeepRemoteMatch>() };
-        if m.is_null() || s.cancelled() {
+        let Some(m) = found.get(p.rel.as_bytes()) else { continue };
+        if s.cancelled() {
             continue;
         }
         let hit = std::mem::replace(&mut p.hit, null_mut());
-        (*hit).matches = (*m).count;
-        (*hit).more = (*m).more;
-        (*hit).line = (*m).line;
-        (*hit).column = (*m).column;
-        (*hit).length = (*m).length;
-        (*hit).text = std::mem::replace(&mut (*m).text, null_mut());
+        (*hit).matches = m.count;
+        (*hit).more = m.more as Gboolean;
+        (*hit).line = m.line;
+        (*hit).column = m.column;
+        (*hit).length = m.length;
+        (*hit).text = strdup(&m.text);
         go_on = add_hit(s, hit);
-    }
-    if !found.is_null() {
-        g_hash_table_destroy(found);
     }
     batch.clear();
     go_on
@@ -509,12 +505,13 @@ fn below_excluded(excluded: &HashSet<Vec<u8>>, rel: &[u8]) -> bool {
 
 /// One entry listed by find; false when the search ends
 unsafe fn remote_entry(s: &DeepSearch, e: &DeepRemoteEntry, excluded: &mut HashSet<Vec<u8>>, batch: &mut Vec<Pending>) -> bool {
-    let is_dir = e.type_ as u8 == b'd';
-    let rel = cstr(e.rel).unwrap_or_default();
+    let is_dir = e.type_ == b'd';
+    let rel = e.rel;
+    let rel_c = glib::cstring(rel);
     if below_excluded(excluded, rel) {
         return true;
     }
-    if deep_filter_excluded(s.filter, e.rel, is_dir as Gboolean) != 0 {
+    if deep_filter_excluded(s.filter, rel_c.as_ptr(), is_dir as Gboolean) != 0 {
         if is_dir {
             excluded.insert(rel.to_vec());
         }
@@ -526,37 +523,36 @@ unsafe fn remote_entry(s: &DeepSearch, e: &DeepRemoteEntry, excluded: &mut HashS
         if is_dir {
             shared.progress.dirs += 1;
             glib::g_free(shared.progress.current.cast());
-            shared.progress.current = g_build_filename(s.root, e.rel, null_mut::<c_char>());
+            shared.progress.current = g_build_filename(s.root, rel_c.as_ptr(), null_mut::<c_char>());
         }
     }
     let name = match rel.iter().rposition(|&c| c == b'/') {
-        Some(i) => e.rel.add(i + 1),
-        None => e.rel,
+        Some(i) => rel_c.as_ptr().add(i + 1),
+        None => rel_c.as_ptr(),
     };
     if deep_filter_match_entry(s.filter, name, is_dir as Gboolean, e.size, e.mtime) == 0 {
         return true;
     }
     let hit = new_hit();
-    (*hit).path = g_build_filename(s.root, e.rel, null_mut::<c_char>());
+    (*hit).path = g_build_filename(s.root, rel_c.as_ptr(), null_mut::<c_char>());
     (*hit).is_dir = is_dir as Gboolean;
-    (*hit).is_link = (e.type_ as u8 == b'l') as Gboolean;
+    (*hit).is_link = (e.type_ == b'l') as Gboolean;
     (*hit).size = e.size;
     (*hit).mtime = e.mtime;
     if cstr(s.query.content).map_or(true, |c| c.is_empty()) || deep_filter_has_content(s.filter) == 0 {
         return add_hit(s, hit);
     }
-    if e.type_ as u8 != b'f' {
+    if e.type_ != b'f' {
         deep_hit_free(hit.cast());
         return true;
     }
-    batch.push(Pending { rel: glib::cstring(rel), hit });
+    batch.push(Pending { rel: rel_c, hit });
     batch.len() < REMOTE_BATCH_FILES || grep_batch(s, batch)
 }
 
 unsafe fn run_remote(s: &DeepSearch) -> c_int {
-    let cmd = deep_remote_find_command(&s.query);
-    let proc_ = vfs_spawn(s.root, cmd, null_mut());
-    glib::g_free(cmd.cast());
+    let cmd = glib::cstring(&deep_remote_find_command(&s.query));
+    let proc_ = vfs_spawn(s.root, cmd.as_ptr(), null_mut());
     if proc_.is_null() {
         return NO_FOLDER;
     }
@@ -573,9 +569,9 @@ unsafe fn run_remote(s: &DeepSearch) -> c_int {
             break; // the end of the output
         }
         g_data_input_stream_read_byte(input, null_mut(), null_mut()); // the NUL
-        let mut e: DeepRemoteEntry = std::mem::zeroed();
-        if len > 0 && deep_remote_parse_entry(rec, &mut e) != 0 {
-            if e.type_ as u8 == b'r' {
+        let record = if len == 0 { None } else { deep_remote_parse_entry(std::slice::from_raw_parts(rec.cast::<u8>(), len)) };
+        if let Some(e) = record {
+            if e.type_ == b'r' {
                 entered = true;
             } else {
                 go_on = remote_entry(s, &e, &mut excluded, &mut batch);
