@@ -7,9 +7,7 @@ use crate::glib::return_if_fail_warning;
 use crate::gtk_glue::adopt;
 use crate::media::gif_decoder::GifDecoder;
 use crate::media::image_utils::texture_new_for_pixbuf;
-use crate::media::webp_decoder::{webp_decoder_free, webp_decoder_get_canvas, webp_decoder_get_frame_count,
-                                 webp_decoder_get_height, webp_decoder_get_play_count, webp_decoder_get_width,
-                                 webp_decoder_new, webp_decoder_next_frame, WebpDecoder};
+use crate::media::webp_decoder::WebpDecoder;
 use gtk4::gdk;
 use gtk4::gdk::ffi as gdkffi;
 use gtk4::gdk_pixbuf::ffi as pixbuf;
@@ -77,7 +75,7 @@ pub unsafe extern "C" fn animation_frames_free(frames: *mut AnimationFrames) {
 /// A GIF or a WebP decoder: one of them is set
 struct Source {
     gif: Option<GifDecoder>,
-    webp: *mut WebpDecoder,
+    webp: Option<WebpDecoder>,
 }
 
 impl Source {
@@ -92,14 +90,10 @@ impl Source {
         }
         let bytes = gl::g_mapped_file_get_bytes(mapped);
         gl::g_mapped_file_unref(mapped);
-        let webp = webp_decoder_new(bytes.cast());
-        let gif = if webp.is_null() {
-            GifDecoder::new(&gtk4::glib::translate::from_glib_none(bytes)).ok()
-        } else {
-            None
-        };
-        gl::g_bytes_unref(bytes);
-        if webp.is_null() && gif.is_none() {
+        let data: glib::Bytes = gtk4::glib::translate::from_glib_full(bytes);
+        let webp = WebpDecoder::new(&data);
+        let gif = if webp.is_none() { GifDecoder::new(&data).ok() } else { None };
+        if webp.is_none() && gif.is_none() {
             None
         } else {
             Some(Source { gif, webp })
@@ -109,21 +103,21 @@ impl Source {
     unsafe fn frame_count(&self) -> c_uint {
         match &self.gif {
             Some(gif) => gif.frame_count(),
-            None => webp_decoder_get_frame_count(self.webp),
+            None => self.webp.as_ref().map_or(0, WebpDecoder::frame_count),
         }
     }
 
     unsafe fn play_count(&self) -> c_uint {
         match &self.gif {
             Some(gif) => gif.play_count(),
-            None => webp_decoder_get_play_count(self.webp),
+            None => self.webp.as_ref().map_or(0, WebpDecoder::play_count),
         }
     }
 
     unsafe fn next_frame(&mut self, delay: &mut c_uint) -> bool {
         match &mut self.gif {
             Some(gif) => gif.next_frame().map(|d| *delay = d).is_some(),
-            None => webp_decoder_next_frame(self.webp, delay) != FALSE,
+            None => self.webp.as_mut().and_then(WebpDecoder::next_frame).map(|d| *delay = d).is_some(),
         }
     }
 
@@ -131,8 +125,10 @@ impl Source {
     unsafe fn canvas_texture(&self, width: c_int, height: c_int) -> *mut gdkffi::GdkTexture {
         let (w, h, pixels) = match &self.gif {
             Some(gif) => (gif.width(), gif.height(), gif.canvas().as_ptr()),
-            None => (webp_decoder_get_width(self.webp), webp_decoder_get_height(self.webp),
-                     webp_decoder_get_canvas(self.webp)),
+            None => match &self.webp {
+                Some(webp) => (webp.width(), webp.height(), webp.canvas().as_ptr()),
+                None => return null_mut(),
+            },
         };
         let canvas =
             pixbuf::gdk_pixbuf_new_from_data(pixels, pixbuf::GDK_COLORSPACE_RGB, 1, 8, w, h, w * 4, None, null_mut());
@@ -149,15 +145,6 @@ impl Source {
         let texture = texture_new_for_pixbuf(frame);
         gobject::g_object_unref(frame.cast());
         texture
-    }
-}
-
-impl Drop for Source {
-    fn drop(&mut self) {
-        // SAFETY: decoders of this source, or NULL
-        unsafe {
-            webp_decoder_free(self.webp);
-        }
     }
 }
 

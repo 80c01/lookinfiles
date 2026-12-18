@@ -3,8 +3,7 @@
 
 use crate::glib::return_if_fail_warning;
 use crate::gtk_glue::adopt;
-use crate::media::webp_decoder::{webp_decoder_free, webp_decoder_get_canvas, webp_decoder_get_height,
-                                 webp_decoder_get_width, webp_decoder_new, webp_decoder_next_frame, webp_is_webp};
+use crate::media::webp_decoder::{webp_is_webp, WebpDecoder};
 use gtk4::gdk;
 use gtk4::gdk::ffi as gdkffi;
 use gtk4::gdk_pixbuf::ffi as pixbuf;
@@ -170,13 +169,13 @@ unsafe fn webp_still(path: *const c_char, max_width: c_int) -> *mut GdkPixbuf {
     }
     let bytes = gl::g_mapped_file_get_bytes(mapped);
     gl::g_mapped_file_unref(mapped);
-    let webp = webp_decoder_new(bytes.cast());
-    gl::g_bytes_unref(bytes);
+    let data: gtk4::glib::Bytes = gtk4::glib::translate::from_glib_full(bytes);
+    let mut webp = WebpDecoder::new(&data);
     let mut pix = null_mut();
-    if !webp.is_null() && webp_decoder_next_frame(webp, null_mut()) != FALSE {
-        let w = webp_decoder_get_width(webp);
-        let h = webp_decoder_get_height(webp);
-        let canvas = pixbuf::gdk_pixbuf_new_from_data(webp_decoder_get_canvas(webp), pixbuf::GDK_COLORSPACE_RGB,
+    if let Some(webp) = webp.as_mut().and_then(|w| w.next_frame().map(|_| w)) {
+        let w = webp.width();
+        let h = webp.height();
+        let canvas = pixbuf::gdk_pixbuf_new_from_data(webp.canvas().as_ptr(), pixbuf::GDK_COLORSPACE_RGB,
                                                       1, 8, w, h, w * 4, None, null_mut());
         if max_width > 0 && w > max_width {
             let scaled_h = 1.max((h as f64 * max_width as f64 / w as f64 + 0.5) as c_int);
@@ -186,7 +185,7 @@ unsafe fn webp_still(path: *const c_char, max_width: c_int) -> *mut GdkPixbuf {
         }
         gobject::g_object_unref(canvas.cast());
     }
-    webp_decoder_free(webp);
+    drop(webp);
     pix
 }
 
@@ -196,8 +195,9 @@ unsafe fn webp_still(path: *const c_char, max_width: c_int) -> *mut GdkPixbuf {
 /// # Safety
 /// len bytes at head.
 pub unsafe extern "C" fn file_may_be_animated(head: *const u8, len: usize) -> Gboolean {
-    let gif = len >= 6 && std::slice::from_raw_parts(head, 4) == b"GIF8";
-    (gif || webp_is_webp(head, len) != FALSE) as Gboolean
+    let head = if head.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(head, len) };
+    let gif = head.len() >= 6 && &head[..4] == b"GIF8";
+    (gif || webp_is_webp(head)) as Gboolean
 }
 
 fn animated_file_quark() -> gl::GQuark {
@@ -232,7 +232,7 @@ pub unsafe extern "C" fn pixbuf_from_file(path: *const c_char, max_width: c_int)
         libc::fclose(f);
     }
     let pix = if pixbuf::gdk_pixbuf_get_file_info(path, &mut w, &mut h).is_null() || w <= 0 {
-        if webp_is_webp(head.as_ptr(), len) != FALSE {
+        if webp_is_webp(&head[..len]) {
             webp_still(path, max_width)
         } else {
             null_mut()

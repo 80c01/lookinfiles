@@ -1,13 +1,7 @@
 //! webp_decoder: detection, frames, bad data.
 
 use crate::support::Suite;
-use lookin::media::webp_decoder::webp_is_webp;
-#[cfg(have_webp)]
-use lookin::media::webp_decoder::{
-    webp_decoder_get_canvas, webp_decoder_get_frame_count, webp_decoder_get_height, webp_decoder_get_play_count,
-    webp_decoder_get_width,
-};
-use lookin::media::webp_decoder::{webp_decoder_free, webp_decoder_new, webp_decoder_next_frame};
+use lookin::media::webp_decoder::{webp_is_webp, WebpDecoder};
 
 pub const SUITE: Suite = Suite {
     name: "webp_decoder",
@@ -35,8 +29,7 @@ static WEBP: [u8; 140] = [
 ];
 
 fn is_webp(data: &[u8]) -> bool {
-    // SAFETY: data holds len bytes
-    unsafe { webp_is_webp(data.as_ptr(), data.len()) != 0 }
+    webp_is_webp(data)
 }
 
 fn detection() {
@@ -47,41 +40,30 @@ fn detection() {
 
 #[cfg(have_webp)]
 fn frames() {
-    // SAFETY: a static buffer; the decoder takes its own reference of the
-    // bytes, freed at the end
-    unsafe {
-        let bytes = glib::ffi::g_bytes_new_static(WEBP.as_ptr().cast(), WEBP.len());
-        let webp = webp_decoder_new(bytes.cast());
-        glib::ffi::g_bytes_unref(bytes);
-        assert!(!webp.is_null());
-        assert_eq!(webp_decoder_get_width(webp), 2);
-        assert_eq!(webp_decoder_get_height(webp), 2);
-        assert_eq!(webp_decoder_get_frame_count(webp), 2);
-        assert_eq!(webp_decoder_get_play_count(webp), 3);
-        let mut delay = 0u32;
-        assert!(webp_decoder_next_frame(webp, &mut delay) != 0);
-        assert_eq!(delay, 80);
-        assert_eq!(*webp_decoder_get_canvas(webp), 255);
-        assert_eq!(*webp_decoder_get_canvas(webp).add(2), 0);
-        assert!(webp_decoder_next_frame(webp, &mut delay) != 0);
-        assert_eq!(delay, 120);
-        assert_eq!(*webp_decoder_get_canvas(webp), 0);
-        assert_eq!(*webp_decoder_get_canvas(webp).add(2), 255);
-        assert!(webp_decoder_next_frame(webp, &mut delay) == 0);
-        webp_decoder_free(webp);
-    }
+    let bytes = glib::Bytes::from_static(&WEBP);
+    let webp = WebpDecoder::new(&bytes);
+    drop(bytes); // the decoder keeps its own reference
+    assert!(webp.is_some());
+    let mut webp = webp.unwrap();
+    assert_eq!(webp.width(), 2);
+    assert_eq!(webp.height(), 2);
+    assert_eq!(webp.frame_count(), 2);
+    assert_eq!(webp.play_count(), 3);
+    assert_eq!(webp.next_frame(), Some(80));
+    assert_eq!(webp.canvas()[0], 255);
+    assert_eq!(webp.canvas()[2], 0);
+    assert_eq!(webp.next_frame(), Some(120));
+    assert_eq!(webp.canvas()[0], 0);
+    assert_eq!(webp.canvas()[2], 255);
+    assert_eq!(webp.next_frame(), None);
 }
 
 fn bad_data() {
     for len in 0..WEBP.len() {
         // truncated: no crash
-        // SAFETY: as frames(); the decoder may be NULL
-        unsafe {
-            let bytes = glib::ffi::g_bytes_new(WEBP.as_ptr().cast(), len);
-            let webp = webp_decoder_new(bytes.cast());
-            glib::ffi::g_bytes_unref(bytes);
-            while !webp.is_null() && webp_decoder_next_frame(webp, std::ptr::null_mut()) != 0 {}
-            webp_decoder_free(webp);
-        }
+        let bytes = glib::Bytes::from(&WEBP[..len]);
+        let mut webp = WebpDecoder::new(&bytes);
+        drop(bytes);
+        while webp.as_mut().is_some_and(|w| w.next_frame().is_some()) {}
     }
 }

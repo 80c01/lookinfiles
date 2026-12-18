@@ -358,7 +358,7 @@ unsafe fn decode(path: *const c_char, name: *const c_char, size: &ImageDecodeSiz
     } else {
         exif_info_free(exif);
         let fmt = pixbuf::gdk_pixbuf_get_file_info(path, &mut file_w, &mut file_h);
-        if fmt.is_null() && webp_is_webp(head.as_ptr(), head_len) != FALSE {
+        if fmt.is_null() && webp_is_webp(&head[..head_len]) {
             // No gdk-pixbuf loader for WebP: libwebp
             embedded = pixbuf_from_file(path, 0);
             if !embedded.is_null() {
