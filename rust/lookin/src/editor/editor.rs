@@ -1478,7 +1478,14 @@ pub unsafe extern "C" fn editor_set_all_preview_paused(app: *mut AppData, paused
 /// `tab` a tab, `path` a string, `error` NULL or a place for an error.
 pub unsafe extern "C" fn editor_tab_write(tab: *mut EditorTab, path: *const c_char, error: *mut *mut glib::GError) -> Gboolean {
     let text = editor_tab_file_text(tab);
-    let ok = file_save_text(path, text, -1, error.cast());
+    let ok = match crate::glib::cstr(path).zip(crate::glib::cstr(text)).map(|(p, t)| file_save_text(p, t)) {
+        Some(Ok(())) => TRUE,
+        Some(Err(e)) => {
+            crate::glib::set_gerror(error.cast(), e);
+            FALSE
+        }
+        None => FALSE,
+    };
     glib::g_free(text.cast());
     if ok != FALSE && !(*tab).path.is_null() && glib::g_strcmp0(path, (*tab).path) == 0 {
         editor_watch_record(tab);

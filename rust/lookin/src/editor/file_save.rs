@@ -1,23 +1,17 @@
 //! Saving edited text in place (editor/file_save.rs)
 
 use crate::core::vfs;
-use crate::glib::{self, cstr, Gboolean};
-use std::ffi::{c_char, c_int, c_void, CString};
-use std::path::PathBuf;
+use crate::glib::{self, Gboolean};
+use gtk4::glib::translate::from_glib_full;
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::path::{Path, PathBuf};
 
 const W_OK: c_int = 2;
-use gtk4::glib::ffi::G_FILE_ERROR_ACCES as FILE_ERROR_ACCES;
-use gtk4::gio::ffi::G_IO_ERROR_PERMISSION_DENIED as IO_ERROR_PERMISSION_DENIED;
 const SET_CONTENTS_CONSISTENT: c_int = 1;
 
 extern "C" {
     fn g_access(filename: *const c_char, mode: c_int) -> c_int;
     fn g_file_set_contents_full(filename: *const c_char, contents: *const c_char, length: isize, flags: c_int, mode: c_int, error: *mut *mut c_void) -> Gboolean;
-    fn g_set_error(error: *mut *mut c_void, domain: u32, code: c_int, format: *const c_char, ...);
-    fn g_file_error_quark() -> u32;
-    fn g_io_error_quark() -> u32;
-    fn g_error_matches(error: *const c_void, domain: u32, code: c_int) -> Gboolean;
-    fn g_propagate_error(dest: *mut *mut c_void, src: *mut c_void);
     fn g_bytes_unref(bytes: *mut c_void);
 }
 
@@ -32,54 +26,76 @@ fn resolve_links(path: &[u8]) -> PathBuf {
     current
 }
 
-/// # Safety
-/// `error` is NULL or a GError location.
-unsafe fn read_only(error: *mut *mut c_void, path: &[u8]) {
-    let p = glib::cstring(path);
-    g_set_error(error, g_file_error_quark(), FILE_ERROR_ACCES, c"%s is read-only".as_ptr(), p.as_ptr());
+/// "<path> is read-only" (G_FILE_ERROR_ACCES)
+fn read_only(path: &[u8]) -> gtk4::glib::Error {
+    let message = format!("{} is read-only", String::from_utf8_lossy(path));
+    gtk4::glib::Error::new(gtk4::glib::FileError::Acces, &message)
 }
 
-/// A remote machine's file over SFTP (never the local folder it is seen at)
-unsafe fn save_remote(path: *const c_char, text: &[u8], error: *mut *mut c_void) -> Gboolean {
-    let bytes = glib::bytes_new(text);
-    let mut err: *mut c_void = std::ptr::null_mut();
-    let ok = vfs::vfs_write(path, bytes, 0o644, &mut err); // links followed, mode kept, atomic
-    g_bytes_unref(bytes);
-    if ok != 0 {
-        if !err.is_null() {
-            glib::g_error_free(err);
+/// A failure's GError, "error" when it gave none
+fn failure(error: Option<gtk4::glib::Error>) -> gtk4::glib::Error {
+    error.unwrap_or_else(|| gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::Failed, "error"))
+}
+
+/// A remote machine's file over SFTP (never the local folder it is seen
+/// at); None for a local path
+fn save_remote(path: &CStr, text: &[u8]) -> Option<Result<(), gtk4::glib::Error>> {
+    let mut err = std::ptr::null_mut();
+    // SAFETY: a C string, a GBytes of ours unreffed once, an error location
+    // whose GError is taken over
+    let (ok, error): (bool, Option<gtk4::glib::Error>) = unsafe {
+        if vfs::vfs_is_remote(path.as_ptr()) == 0 {
+            return None;
         }
-    } else if g_error_matches(err, g_io_error_quark(), IO_ERROR_PERMISSION_DENIED) != 0 {
-        read_only(error, cstr(path).unwrap_or_default());
-        glib::g_error_free(err);
-    } else {
-        g_propagate_error(error, err);
+        let bytes = glib::bytes_new(text);
+        let ok = vfs::vfs_write(path.as_ptr(), bytes, 0o644, &mut err); // links followed, mode kept, atomic
+        g_bytes_unref(bytes);
+        (ok != 0, from_glib_full(err.cast::<gtk4::glib::ffi::GError>()))
+    };
+    if ok {
+        return Some(Ok(()));
     }
-    ok
+    let error = failure(error);
+    if error.matches(gtk4::gio::IOErrorEnum::PermissionDenied) {
+        return Some(Err(read_only(path.to_bytes())));
+    }
+    Some(Err(error))
 }
 
-/// # Safety
-/// `path` and `text` are C strings (text holds len bytes when len >= 0);
-/// `error` is NULL or a GError location.
-pub unsafe extern "C" fn file_save_text(path: *const c_char, text: *const c_char, len: isize, error: *mut *mut c_void) -> Gboolean {
-    let (Some(p), false) = (cstr(path), text.is_null()) else {
-        glib::return_if_fail_warning(c"file_save_text", c"path != NULL && text != NULL");
-        return 0;
+/// g_file_set_contents_full(), G_FILE_SET_CONTENTS_CONSISTENT, of a file
+/// that exists (refused when it cannot be written: g_access() W_OK) or not
+fn write_local(path: &CStr, text: &[u8], exists: bool, mode: c_int) -> Result<(), gtk4::glib::Error> {
+    let mut err = std::ptr::null_mut();
+    // SAFETY: a C string, text and its length, an error location whose
+    // GError is taken over
+    let (ok, error): (bool, Option<gtk4::glib::Error>) = unsafe {
+        if exists && g_access(path.as_ptr(), W_OK) != 0 {
+            return Err(read_only(path.to_bytes()));
+        }
+        let ok = g_file_set_contents_full(path.as_ptr(), text.as_ptr().cast(), text.len() as isize, SET_CONTENTS_CONSISTENT, mode, &mut err);
+        (ok != 0, from_glib_full(err.cast::<gtk4::glib::ffi::GError>()))
     };
-    let data: &[u8] = if len >= 0 { std::slice::from_raw_parts(text.cast(), len as usize) } else { cstr(text).unwrap_or_default() };
-    if vfs::vfs_is_remote(path) != 0 {
-        return save_remote(path, data, error);
+    if ok {
+        Ok(())
+    } else {
+        Err(failure(error))
     }
-    let target = resolve_links(p);
-    let target_bytes = glib::path_bytes(&target).into_owned();
+}
+
+/// Write text into the file at path, in place: a remote machine's file over
+/// SFTP; a local one at the end of its symbolic links, its mode kept, a
+/// read-only one refused (G_FILE_ERROR_ACCES)
+pub fn file_save_text(path: &[u8], text: &[u8]) -> Result<(), gtk4::glib::Error> {
+    if let Some(saved) = save_remote(&glib::cstring(path), text) {
+        return saved;
+    }
+    let target: PathBuf = resolve_links(path);
+    let target_bytes = glib::path_bytes(Path::new(&target)).into_owned();
     let t = CString::new(target_bytes.clone()).unwrap_or_default();
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut mode: c_int = 0o666;
-    if let Ok(m) = std::fs::metadata(&target) {
-        if g_access(t.as_ptr(), W_OK) != 0 {
-            read_only(error, &target_bytes);
-            return 0;
-        }
+    let meta = std::fs::metadata(&target);
+    if let Ok(m) = &meta {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -88,5 +104,5 @@ pub unsafe extern "C" fn file_save_text(path: *const c_char, text: *const c_char
         #[cfg(not(unix))]
         let _ = m;
     }
-    g_file_set_contents_full(t.as_ptr(), text, len, SET_CONTENTS_CONSISTENT, mode, error)
+    write_local(&t, text, meta.is_ok(), mode)
 }

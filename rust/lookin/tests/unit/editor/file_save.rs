@@ -1,8 +1,7 @@
 //! file_save: in-place saves keep links, modes and read-only files.
 
-use crate::support::{cstr, set_contents, skip, tmp_dir, Suite};
+use crate::support::{set_contents, skip, tmp_dir, Suite};
 use lookin::editor::file_save::file_save_text;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "file_save",
@@ -19,12 +18,19 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// file_save_text(), its error kept (freed by the caller) when asked
-fn save(path: &std::path::Path, text: &str, len: isize, err: Option<&mut *mut glib::ffi::GError>) -> bool {
-    let (p, t) = (cstr(path.to_str().unwrap()), cstr(text));
-    let e = err.map_or(null_mut(), |e| e as *mut *mut glib::ffi::GError);
-    // SAFETY: C strings, NULL or an error location
-    unsafe { file_save_text(p.as_ptr(), t.as_ptr(), len, e.cast()) != 0 }
+/// file_save_text() of text (its first len bytes when len >= 0), its error
+/// kept when asked
+fn save(path: &std::path::Path, text: &str, len: isize, err: Option<&mut Option<glib::Error>>) -> bool {
+    let t = if len >= 0 { &text.as_bytes()[..len as usize] } else { text.as_bytes() };
+    match file_save_text(path.to_str().unwrap().as_bytes(), t) {
+        Ok(()) => true,
+        Err(e) => {
+            if let Some(err) = err {
+                *err = Some(e);
+            }
+            false
+        }
+    }
 }
 
 fn read_all(path: &std::path::Path) -> String {
@@ -84,15 +90,9 @@ fn read_only_refused() {
     let path = dir.join("ro.txt");
     set_contents(&path, "keep");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
-    let mut err: *mut glib::ffi::GError = null_mut();
+    let mut err = None;
     assert!(!save(&path, "lost", -1, Some(&mut err)));
-    // SAFETY: the error set by the save, freed once
-    unsafe {
-        assert!(!err.is_null());
-        assert_eq!((*err).domain, glib::ffi::g_file_error_quark());
-        assert_eq!((*err).code, glib::ffi::G_FILE_ERROR_ACCES);
-        glib::ffi::g_error_free(err);
-    }
+    assert!(err.expect("an error").matches(glib::FileError::Acces));
     assert_eq!(read_all(&path), "keep");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
     std::fs::remove_file(&path).unwrap();

@@ -20,7 +20,7 @@ use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dial
                              app_dialog_set_default_response};
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gl;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
 
 type Widget = gtk::GtkWidget;
@@ -44,9 +44,12 @@ unsafe fn printf_s(format: *const c_char, s: *const c_char) -> *mut c_char {
     crate::glib::g_strdup_printf(format, s)
 }
 
-/// The message of a GError
-unsafe fn error_message(error: *mut c_void) -> *const c_char {
-    (*(error as *mut gl::GError)).message
+/// file_save_text() of a C path and text; the error's message
+unsafe fn save_json(path: *const c_char, json: *const c_char) -> Result<(), CString> {
+    match crate::glib::cstr(path).zip(crate::glib::cstr(json)) {
+        Some((p, t)) => file_save_text(p, t).map_err(|e| crate::glib::cstring(e.message().as_bytes())),
+        None => Err(CString::default()),
+    }
 }
 
 /// Write the changes now (a notebook without a file: only says so)
@@ -68,20 +71,19 @@ pub unsafe extern "C" fn ipynb_tab_save_now(t: *mut IpynbTab) {
         return;
     }
     let json = ipynb_doc_to_json(doc(t));
-    let mut error: *mut c_void = null_mut();
-    if file_save_text((*t).path, json, -1, &mut error) != 0 {
-        (*t).dirty = 0;
-        if (*t).closed == 0 {
-            ipynb_tab_set_status(t, tr_static("Saved"), 0);
-        }
-    } else {
-        let msg = printf_s(tr_static("Not saved: %s"), error_message(error));
+    let saved = save_json((*t).path, json);
+    if let Err(message) = &saved {
+        let msg = printf_s(tr_static("Not saved: %s"), message.as_ptr());
         if (*t).closed == 0 {
             ipynb_tab_set_status(t, msg, 1);
         }
         g_log(null(), LOG_LEVEL_WARNING, c"%s: %s".as_ptr(), (*t).path, msg);
         gl::g_free(msg.cast());
-        gl::g_error_free(error.cast());
+    } else {
+        (*t).dirty = 0;
+        if (*t).closed == 0 {
+            ipynb_tab_set_status(t, tr_static("Saved"), 0);
+        }
     }
     gl::g_free(json.cast());
 }
@@ -267,16 +269,15 @@ pub unsafe extern "C" fn ipynb_save_as(t: *mut IpynbTab) -> Gboolean {
             problem = printf_s(tr_static("%s is a folder."), shown);
         } else if vfs_file_test(path, gl::G_FILE_TEST_EXISTS as c_int) == 0 || confirm_replace(t, path) {
             let json = ipynb_doc_to_json(doc(t));
-            let mut error: *mut c_void = null_mut();
-            if file_save_text(path, json, -1, &mut error) != 0 {
-                set_path(t, path);
-                (*t).dirty = 0;
-                ipynb_tab_set_status(t, tr_static("Saved"), 0);
-                app_emit((*t).app, APP_EVENT_FILES_CHANGED);
-                saved = true;
-            } else {
-                problem = printf_s(tr_static("Not saved: %s"), error_message(error));
-                gl::g_error_free(error.cast());
+            match save_json(path, json) {
+                Ok(()) => {
+                    set_path(t, path);
+                    (*t).dirty = 0;
+                    ipynb_tab_set_status(t, tr_static("Saved"), 0);
+                    app_emit((*t).app, APP_EVENT_FILES_CHANGED);
+                    saved = true;
+                }
+                Err(message) => problem = printf_s(tr_static("Not saved: %s"), message.as_ptr()),
             }
             gl::g_free(json.cast());
         }

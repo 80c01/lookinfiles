@@ -5,13 +5,13 @@
 //! files too).
 
 use crate::editor::editor::editor_find_tab;
+use crate::editor::file_save::file_save_text;
 use crate::code::lsp_edit::lsp_edit_apply;
 use crate::code::lsp_protocol::lsp_column_to_byte;
 use crate::code::lsp_protocol::{lsp_file_edits_free, lsp_text_edit_free, LspFileEdits, LspTextEdit,
                                       LspWorkspaceEdit};
 use crate::core::app_types::AppData;
 use crate::core::vfs::vfs_file_get_contents;
-use crate::editor::file_save::file_save_text;
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
@@ -171,7 +171,8 @@ unsafe extern "C" fn disk_worker(task: *mut gio::GTask, _src: *mut gobject::GObj
             j.failed += 1;
             continue;
         }
-        if file_save_text(fe.path, updated, -1, null_mut()) != FALSE {
+        let saved = crate::glib::cstr(fe.path).zip(crate::glib::cstr(updated)).map(|(p, t)| file_save_text(p, t));
+        if saved.is_some_and(|r| r.is_ok()) {
             j.done_files += 1;
             j.edits += (*fe.edits).len;
         } else {

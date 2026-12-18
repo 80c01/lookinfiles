@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18164	34066	6288	0	0	262
+# total	18161	34038	6287	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -154,7 +154,7 @@ rust/lookin/src/editor/editor_fold.rs	52	89	20	0	0	0
 rust/lookin/src/editor/editor_info.rs	10	39	6	0	0	0
 rust/lookin/src/editor/editor_latex.rs	41	98	11	0	0	1
 rust/lookin/src/editor/editor_lines.rs	12	12	4	0	0	0
-rust/lookin/src/editor/editor_modes.rs	54	96	33	0	0	0
+rust/lookin/src/editor/editor_modes.rs	54	92	33	0	0	0
 rust/lookin/src/editor/editor_modes_private.rs	7	67	4	0	0	1
 rust/lookin/src/editor/editor_mx.rs	3	5	3	0	0	0
 rust/lookin/src/editor/editor_notebooks.rs	64	156	40	0	0	1
@@ -170,7 +170,7 @@ rust/lookin/src/editor/editor_tagbar.rs	42	81	28	0	0	0
 rust/lookin/src/editor/editor_view.rs	30	72	17	0	0	0
 rust/lookin/src/editor/editor_vim.rs	73	155	40	0	0	0
 rust/lookin/src/editor/editor_watch.rs	43	109	22	0	0	1
-rust/lookin/src/editor/file_save.rs	3	23	1	0	0	0
+rust/lookin/src/editor/file_save.rs	2	6	0	0	0	0
 rust/lookin/src/editor/line_comment.rs	2	8	2	0	0	0
 rust/lookin/src/explorer/archive_tree.rs	17	41	10	0	0	0
 rust/lookin/src/explorer/bookmark_dialog.rs	15	57	9	0	0	1
@@ -258,7 +258,7 @@ rust/lookin/src/jupyter/ipynb_outline.rs	7	17	5	0	0	0
 rust/lookin/src/jupyter/ipynb_output.rs	14	30	4	0	0	1
 rust/lookin/src/jupyter/ipynb_python.rs	20	100	10	0	0	0
 rust/lookin/src/jupyter/ipynb_run.rs	64	202	33	0	0	0
-rust/lookin/src/jupyter/ipynb_save.rs	15	38	8	0	0	0
+rust/lookin/src/jupyter/ipynb_save.rs	15	35	8	0	0	0
 rust/lookin/src/jupyter/ipynb_select.rs	27	40	21	0	0	0
 rust/lookin/src/jupyter/ipynb_tab.rs	35	85	24	0	0	0
 rust/lookin/src/jupyter/ipynb_tab_cells.rs	54	113	36	0	0	0
@@ -579,7 +579,7 @@ rust/lookin/tests/unit/editor/editor_tagbar.rs	54	28	2	0	0	0
 rust/lookin/tests/unit/editor/editor_view.rs	41	59	4	0	0	1
 rust/lookin/tests/unit/editor/editor_vim.rs	61	73	5	0	0	0
 rust/lookin/tests/unit/editor/editor_watch.rs	46	54	7	0	0	1
-rust/lookin/tests/unit/editor/file_save.rs	3	4	0	0	0	0
+rust/lookin/tests/unit/editor/file_save.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/editor/line_comment.rs	3	2	0	0	0	0
 rust/lookin/tests/unit/explorer/archive_tree.rs	38	10	7	0	0	2
 rust/lookin/tests/unit/explorer/bookmark_dialog.rs	23	17	2	0	0	0

@@ -334,16 +334,17 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
     }
 
     let text = editor_tab_file_text(tab);
-    let mut err: *mut glib::GError = null_mut();
-
-    if file_save_text(full_path, text, -1, (&mut err as *mut *mut glib::GError).cast()) == FALSE {
+    let saved = crate::glib::cstr(full_path).zip(crate::glib::cstr(text)).map(|(p, t)| file_save_text(p, t));
+    let failed = match &saved {
+        Some(Ok(())) => None,
+        Some(Err(e)) => Some(e.message().to_string()),
+        None => Some("error".to_string()),
+    };
+    if let Some(reason) = failed {
         let shown = remote_path_display(app, full_path);
-        let reason = if err.is_null() { c"error".as_ptr() } else { (*err).message as *const c_char };
-        let msg = crate::glib::g_strdup_printf(c"Cannot save to %s: %s".as_ptr(), shown, reason);
+        let reason = crate::glib::cstring(reason.as_bytes());
+        let msg = crate::glib::g_strdup_printf(c"Cannot save to %s: %s".as_ptr(), shown, reason.as_ptr());
         glib::g_free(shown.cast());
-        if !err.is_null() {
-            glib::g_error_free(err);
-        }
         if (*tab).mode == EDITOR_MODE_EMACS {
             emacs_echo(tab, msg);
         } else if (*tab).mode == EDITOR_MODE_VIM {
