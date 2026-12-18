@@ -17,13 +17,14 @@ use crate::core::vfs::{vfs_error_is_connection, vfs_mount, vfs_shutdown, vfs_sta
 use crate::explorer::remote_store::{remote_find_by_id, remote_machine_list, remote_machine_mount_nth, remote_machine_target,
                                     RemoteMachine};
 use crate::gettext::{tr, tr_static};
-use crate::glib::{Gboolean, MainThreadCell, FALSE, TRUE};
+use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area, app_dialog_new_empty,
                              app_dialog_present, app_dialog_set_default_response, app_dialog_set_width};
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
@@ -50,19 +51,19 @@ struct MasterEntry {
     waiters: Vec<*mut gffi::GMainLoop>,
 }
 
-struct Session {
-    app: *mut AppData,
+// No borrow of MASTERS or CONNECTING is held across a call out of this
+// module: the callbacks of ssh and of the main loop come back here
+thread_local! {
+    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
     /// machine id -> MasterEntry (boxed: ready() holds a pointer to it)
-    masters: Option<HashMap<Vec<u8>, Box<MasterEntry>>>,
+    static MASTERS: RefCell<HashMap<Vec<u8>, Box<MasterEntry>>> = RefCell::new(HashMap::new());
     /// ids of the machines being connected
-    connecting: Option<HashSet<Vec<u8>>>,
+    static CONNECTING: RefCell<HashSet<Vec<u8>>> = RefCell::new(HashSet::new());
 }
 
-static SESSION: MainThreadCell<Session> =
-    MainThreadCell(std::cell::UnsafeCell::new(Session { app: null_mut(), masters: None, connecting: None }));
-
-unsafe fn session() -> &'static mut Session {
-    &mut *SESSION.0.get()
+/// The entry of a machine, borrowed until it is removed
+fn master_of(id: &[u8]) -> Option<*mut MasterEntry> {
+    MASTERS.with_borrow_mut(|m| m.get_mut(id).map(|b| &mut **b as *mut MasterEntry))
 }
 
 unsafe fn bytes<'a>(p: *const c_char) -> &'a [u8] {
@@ -208,7 +209,7 @@ unsafe fn program_path(argv0: *const c_char) -> *mut c_char {
 /// # Safety
 /// `app` the application, `argv0` NULL or a C string.
 pub unsafe extern "C" fn remote_session_init(app: *mut AppData, argv0: *const c_char) {
-    session().app = app;
+    APP.set(app);
     ssh_session_cleanup_stale();
     ssh_session_on_master_missing(Some(on_master_missing), app.cast());
     let exe = program_path(argv0);
@@ -233,12 +234,10 @@ pub extern "C" fn remote_session_shutdown() {
     unsafe {
         vfs_shutdown(); // its SFTP sessions went through the masters
         ssh_session_on_master_missing(None, null_mut());
-        if let Some(masters) = session().masters.take() {
-            for (_, e) in masters {
-                entry_free(e);
-            }
+        for (_, e) in MASTERS.take() {
+            entry_free(e);
         }
-        session().connecting = None;
+        CONNECTING.take();
         #[cfg(have_libssh)]
         {
             ssh_relay_stop();
@@ -283,7 +282,7 @@ unsafe fn entry_finish_ready(e: &mut MasterEntry, ok: bool, text: *const c_char)
     if !ok {
         e.failed = true; // not opened again in the background: that would ask again and again
         e.error = Some(CStr::from_ptr(if text.is_null() { c"".as_ptr() } else { text }).to_owned());
-        let app = session().app;
+        let app = APP.get();
         if e.waiters.is_empty() && !app.is_null() {
             // opened in the background
             let error = e.error.as_deref().unwrap_or_default();
@@ -307,10 +306,8 @@ unsafe extern "C" fn on_master_ready(m: *mut SshMaster, ok: Gboolean, text: *con
 
 #[cfg(have_libssh)]
 unsafe fn maybe_stop_relay() {
-    if let Some(masters) = &session().masters {
-        if masters.values().any(|e| !e.link.is_null()) {
-            return;
-        }
+    if MASTERS.with_borrow(|m| m.values().any(|e| !e.link.is_null())) {
+        return;
     }
     ssh_relay_stop();
 }
@@ -338,20 +335,21 @@ unsafe fn machine_name(rm: *const RemoteMachine) -> *const c_char {
 /// The master connection (or libssh link) of rm, being opened unless it is
 /// open (or, when not explicit, unless its last opening failed)
 unsafe fn open_master(rm: *mut RemoteMachine, explicit: bool) -> *mut MasterEntry {
-    let masters = session().masters.get_or_insert_with(HashMap::new);
-    let e = masters.entry(bytes((*rm).id).to_vec()).or_insert_with(|| {
-        Box::new(MasterEntry {
-            label: CString::default(),
-            master: null_mut(),
-            #[cfg(have_libssh)]
-            link: null_mut(),
-            starting: false,
-            failed: false,
-            error: None,
-            waiters: Vec::new(),
-        })
+    let e = MASTERS.with_borrow_mut(|masters| {
+        let e = masters.entry(bytes((*rm).id).to_vec()).or_insert_with(|| {
+            Box::new(MasterEntry {
+                label: CString::default(),
+                master: null_mut(),
+                #[cfg(have_libssh)]
+                link: null_mut(),
+                starting: false,
+                failed: false,
+                error: None,
+                waiters: Vec::new(),
+            })
+        });
+        &mut **e as *mut MasterEntry
     });
-    let e: *mut MasterEntry = &mut **e;
     let e = &mut *e;
     let name = machine_name(rm);
     e.label = CStr::from_ptr(if name.is_null() { c"".as_ptr() } else { name }).to_owned();
@@ -377,7 +375,7 @@ unsafe fn open_master(rm: *mut RemoteMachine, explicit: bool) -> *mut MasterEntr
             }
         }
         let ep: *mut MasterEntry = e;
-        e.link = ssh_link_connect((&t as *const SshTarget).cast(), Some(on_link_ask), session().app.cast(), Some(on_link_ready), ep.cast());
+        e.link = ssh_link_connect((&t as *const SshTarget).cast(), Some(on_link_ask), APP.get().cast(), Some(on_link_ready), ep.cast());
         return e;
     }
     if !e.master.is_null() {
@@ -495,7 +493,7 @@ pub unsafe extern "C" fn remote_session_connect(app: *mut AppData, rm: *mut Remo
         return FALSE;
     }
     let id = CStr::from_ptr((*rm).id).to_owned(); // rm may be edited while waiting
-    if !session().connecting.get_or_insert_with(HashSet::new).insert(id.to_bytes().to_vec()) {
+    if !CONNECTING.with_borrow_mut(|c| c.insert(id.to_bytes().to_vec())) {
         return FALSE; // Enter pressed again meanwhile
     }
     let notice = gffi::g_strdup_printf(tr("Connecting to %s…").as_ptr(), machine_name(rm));
@@ -512,7 +510,7 @@ pub unsafe extern "C" fn remote_session_connect(app: *mut AppData, rm: *mut Remo
             gffi::g_main_loop_unref(l);
         }
         // gone if the application quit
-        let e = session().masters.as_ref().and_then(|m| m.get(id.to_bytes())).map(|b| &**b);
+        let e = master_of(id.to_bytes()).map(|e| &*e);
         ok = entry_is_up(e);
         if !ok {
             let error = e.and_then(|e| e.error.as_deref()).unwrap_or_default();
@@ -534,9 +532,7 @@ pub unsafe extern "C" fn remote_session_connect(app: *mut AppData, rm: *mut Remo
         ok = false; // deleted while waiting
     }
     app_notice(app, null(), FALSE);
-    if let Some(connecting) = session().connecting.as_mut() {
-        connecting.remove(id.to_bytes());
-    }
+    CONNECTING.with_borrow_mut(|c| c.remove(id.to_bytes()));
     ok as Gboolean
 }
 
@@ -552,7 +548,8 @@ pub unsafe extern "C" fn remote_session_close(rm: *mut RemoteMachine) {
         i += 1;
     }
     if !rm.is_null() && !(*rm).id.is_null() {
-        if let Some(e) = session().masters.as_mut().and_then(|m| m.remove(bytes((*rm).id))) {
+        let e = MASTERS.with_borrow_mut(|m| m.remove(bytes((*rm).id)));
+        if let Some(e) = e {
             entry_free(e);
         }
     }
