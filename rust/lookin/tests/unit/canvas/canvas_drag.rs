@@ -16,7 +16,6 @@ use gtk4::graphene::ffi::graphene_point_t;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_drag::canvas_drag_remove_point;
 use lookin::canvas::canvas_draw::canvas_draw_get_points;
-use lookin::canvas::canvas_history::canvas_history_can_undo;
 use lookin::canvas::canvas_item::{canvas_item_resize_side, canvas_item_select, canvas_item_set_locked};
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
@@ -236,11 +235,11 @@ fn remove_point() {
         // Alone: a middle point goes, with undo
         select_only(p, line);
         (*line).active_point = 2;
-        assert_eq!(canvas_history_can_undo((*p).history), 0);
+        assert!(!(*(*p).history).can_undo());
         assert_ne!(canvas_drag_remove_point(p, line, 1), 0);
         assert_eq!(n_points(line), 3);
         assert_eq!((*line).active_point, -1);
-        assert_ne!(canvas_history_can_undo((*p).history), 0);
+        assert!((*(*p).history).can_undo());
         assert_ne!((*p).dirty, 0);
         // Not the ends, not past them
         assert_eq!(canvas_drag_remove_point(p, line, 0), 0);
@@ -383,7 +382,7 @@ fn move_case() {
         update(&t, 30.0, -20.0);
         end(&t, 30.0, -20.0);
         assert!((*p).drag_item.is_null());
-        assert_ne!(canvas_history_can_undo((*p).history), 0);
+        assert!((*(*p).history).can_undo());
         canvas_page_undo(p, 0);
         page_test_run(50);
         let rect = item(&t, 0);
@@ -453,7 +452,7 @@ fn resize() {
         assert_eq!((*rect).w, 100);
         assert_eq!((*rect).h, 70);
         end(&t, 20.0, 10.0);
-        assert_ne!(canvas_history_can_undo((*p).history), 0);
+        assert!((*(*p).history).can_undo());
         // The top-left one: the bottom-right kept, stopped at the page edge
         let (hx, hy) = centre(&t, side_handle((*rect).frame, -1, -1));
         begin(&t, hx, hy);
@@ -508,7 +507,7 @@ fn points_and_turn() {
         end(&t, 10.0, 30.0);
         assert_eq!((*line).active_point, 2);
         assert!((*p).drag_item.is_null());
-        assert_ne!(canvas_history_can_undo((*p).history), 0);
+        assert!((*(*p).history).can_undo());
         // A segment middle clicked, no drag: no new point
         let now = points(line);
         let (a, b) = (now[0], now[1]);

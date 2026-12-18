@@ -1,8 +1,9 @@
 //! canvas_history: undo / redo of page states (no duplicate, the limit,
 //! a push clearing the redo states).
 
-use crate::support::{cstr, owned, Suite};
-use lookin::canvas::canvas_history::*;
+use crate::support::Suite;
+use lookin::canvas::canvas_history::CanvasHistory;
+use std::cell::RefCell;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_history",
@@ -16,50 +17,33 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// A history of the case, freed when dropped
-struct H(*mut CanvasHistory);
+/// A history of the case
+struct H(RefCell<CanvasHistory>);
 
 impl H {
     fn new(limit: u32) -> H {
-        H(canvas_history_new(limit))
+        H(RefCell::new(CanvasHistory::new(limit)))
     }
     fn push(&self, s: &str) {
-        let s = cstr(s);
-        // SAFETY: a live history, a C string
-        unsafe { canvas_history_push(self.0, s.as_ptr()) };
+        self.0.borrow_mut().push(s.as_bytes());
     }
     fn undo(&self, current: &str) -> Option<String> {
-        let c = cstr(current);
-        // SAFETY: a live history, a C string; the state handed over
-        unsafe { owned(canvas_history_undo(self.0, c.as_ptr())) }
+        self.0.borrow_mut().undo(current.as_bytes()).map(|s| String::from_utf8(s).unwrap())
     }
     fn redo(&self, current: &str) -> Option<String> {
-        let c = cstr(current);
-        // SAFETY: as undo()
-        unsafe { owned(canvas_history_redo(self.0, c.as_ptr())) }
+        self.0.borrow_mut().redo(current.as_bytes()).map(|s| String::from_utf8(s).unwrap())
     }
     fn can_undo(&self) -> bool {
-        // SAFETY: a live history
-        unsafe { canvas_history_can_undo(self.0) != 0 }
+        self.0.borrow().can_undo()
     }
     fn can_redo(&self) -> bool {
-        // SAFETY: a live history
-        unsafe { canvas_history_can_redo(self.0) != 0 }
+        self.0.borrow().can_redo()
     }
     fn clear(&self) {
-        // SAFETY: a live history
-        unsafe { canvas_history_clear(self.0) };
+        self.0.borrow_mut().clear();
     }
     fn clear_redo(&self) {
-        // SAFETY: a live history
-        unsafe { canvas_history_clear_redo(self.0) };
-    }
-}
-
-impl Drop for H {
-    fn drop(&mut self) {
-        // SAFETY: the history of new(), freed once
-        unsafe { canvas_history_free(self.0) };
+        self.0.borrow_mut().clear_redo();
     }
 }
 

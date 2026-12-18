@@ -12,7 +12,6 @@ use crate::canvas::canvas_draw::{canvas_draw_add_point, canvas_draw_finish, canv
                                  canvas_draw_is_line, canvas_draw_set_points, canvas_draw_update};
 use crate::canvas::canvas_geometry::{canvas_drag_box, canvas_resize_box, canvas_snap_angle, canvas_snap_box,
                                      CanvasGuides, CanvasRect};
-use crate::canvas::canvas_history::canvas_history_push;
 use crate::canvas::canvas_item::{canvas_item_edit, canvas_item_in_label, canvas_item_of, canvas_item_place,
                                  canvas_item_resize_side, canvas_item_select};
 use crate::canvas::canvas_line::{canvas_line_handle_at, canvas_line_insert_point, canvas_line_pick,
@@ -267,7 +266,9 @@ unsafe fn point_end(p: *mut CanvasPage, dx: f64, dy: f64) {
         if i == 0 || i == n - 1 {
             canvas_bind_attach_end((*p).surface, it, (i == n - 1) as Gboolean);
         }
-        canvas_history_push((*p).history, (*p).drag_before);
+        if let Some(s) = crate::glib::cstr((*p).drag_before) {
+        (*(*p).history).push(s);
+    }
         canvas_page_update_extent(p);
         canvas_page_schedule_save(p);
     } else if (*p).drag_point_added != 0 {
@@ -305,7 +306,9 @@ pub unsafe extern "C" fn canvas_drag_remove_point(p: *mut CanvasPage, it: *mut C
     }
     (*it).active_point = -1;
     gtk::gtk_widget_queue_draw((*it).content);
-    canvas_history_push((*p).history, before);
+    if let Some(s) = crate::glib::cstr(before) {
+        (*(*p).history).push(s);
+    }
     canvas_bind_follow((*p).surface);
     canvas_page_update_extent(p);
     canvas_page_schedule_save(p);
@@ -593,7 +596,9 @@ unsafe extern "C" fn on_drag_end(_gesture: *mut gtk::GtkGestureDrag, dx: f64, dy
         (*p).drag_rotate = FALSE;
         (*p).drag_item = null_mut();
         if (*it).angle != (*p).drag_angle {
-            canvas_history_push((*p).history, (*p).drag_before);
+            if let Some(s) = crate::glib::cstr((*p).drag_before) {
+        (*(*p).history).push(s);
+    }
             canvas_page_update_extent(p);
             canvas_page_schedule_save(p);
         }
@@ -601,7 +606,9 @@ unsafe extern "C" fn on_drag_end(_gesture: *mut gtk::GtkGestureDrag, dx: f64, dy
         return;
     }
     if dx != 0.0 || dy != 0.0 {
-        canvas_history_push((*p).history, (*p).drag_before);
+        if let Some(s) = crate::glib::cstr((*p).drag_before) {
+        (*(*p).history).push(s);
+    }
         canvas_page_update_extent(p);
         canvas_page_schedule_save(p);
     } else if (*p).drag_resize == 0 {

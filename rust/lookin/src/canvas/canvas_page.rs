@@ -12,9 +12,7 @@ use crate::canvas::canvas_doc::{canvas_doc_add_image, canvas_doc_add_shape, canv
 use crate::canvas::canvas_format_bar::{canvas_format_bar_free, canvas_format_bar_set_centered,
                                        canvas_format_bar_set_styles, canvas_format_bar_show_for};
 use crate::canvas::canvas_geometry::CanvasRect;
-use crate::canvas::canvas_history::{canvas_history_can_redo, canvas_history_can_undo, canvas_history_clear,
-                                    canvas_history_clear_redo, canvas_history_free, canvas_history_new,
-                                    canvas_history_push, canvas_history_redo, canvas_history_undo};
+use crate::canvas::canvas_history::CanvasHistory;
 use crate::canvas::canvas_item::{canvas_item_add, canvas_item_bounds, canvas_item_centered, canvas_item_edit,
                                  canvas_item_of, canvas_item_place, canvas_item_select, canvas_item_set_locked,
                                  canvas_items_to_doc};
@@ -31,7 +29,7 @@ use crate::canvas::canvas_viewport::{canvas_viewport_free, canvas_viewport_origi
 use crate::explorer::tree_nav::tree_nav_selected;
 use crate::core::app_events::app_emit;
 use crate::core::app_types::AppData;
-use crate::glib::{GPtrArray, Gboolean};
+use crate::glib::{cstr, GPtrArray, Gboolean};
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gl;
@@ -116,7 +114,7 @@ pub unsafe extern "C" fn canvas_page_new(app: *mut AppData) -> *mut CanvasPage {
     let p = gl::g_malloc0(std::mem::size_of::<CanvasPage>()) as *mut CanvasPage;
     (*p).app = app;
     (*p).snap_grid = TRUE;
-    (*p).history = canvas_history_new(HISTORY_LIMIT);
+    (*p).history = Box::into_raw(Box::new(CanvasHistory::new(HISTORY_LIMIT)));
     (*p).selection = gl::g_ptr_array_new_with_free_func(Some(unref_object)).cast();
     p
 }
@@ -137,7 +135,9 @@ pub unsafe extern "C" fn canvas_page_free(p: *mut CanvasPage) {
     canvas_format_bar_free((*p).format_bar.cast());
     canvas_table_bar_free((*p).table_bar.cast());
     canvas_rotate_free((*p).rotate.cast());
-    canvas_history_free((*p).history);
+    if !(*p).history.is_null() {
+        drop(Box::from_raw((*p).history));
+    }
     if !(*p).viewport.is_null() {
         canvas_viewport_free((*p).viewport);
     }
@@ -617,7 +617,9 @@ pub unsafe extern "C" fn canvas_page_remember(p: *mut CanvasPage) {
         return;
     }
     let state = canvas_page_state(p);
-    canvas_history_push((*p).history, state);
+    if let Some(state) = cstr(state) {
+        (*(*p).history).push(state);
+    }
     gl::g_free(state.cast());
 }
 
@@ -687,7 +689,7 @@ pub unsafe extern "C" fn canvas_page_prune_media(p: *mut CanvasPage) {
 /// Text typed or a table cell edited: their own widgets undo it
 unsafe extern "C" fn on_item_changed_notify(p: *mut CanvasPage) {
     if (*p).loading == 0 {
-        canvas_history_clear_redo((*p).history);
+        (*(*p).history).clear_redo();
     }
     canvas_page_update_extent(p);
     canvas_page_schedule_save(p);
@@ -777,7 +779,7 @@ unsafe fn add_blocks(p: *mut CanvasPage, doc: *mut CanvasDoc) {
 pub unsafe extern "C" fn canvas_page_load(p: *mut CanvasPage, dir: *const c_char, title: *const c_char) {
     canvas_page_save_now(p);
     canvas_page_prune_media(p);
-    canvas_history_clear((*p).history);
+    (*(*p).history).clear();
     (*p).generation = (*p).generation.wrapping_add(1);
     (*p).loading = TRUE;
     clear_surface(p);
@@ -835,13 +837,15 @@ pub unsafe extern "C" fn canvas_page_undo(p: *mut CanvasPage, redo: Gboolean) {
     if !(*p).drag_item.is_null() || !(*p).draw_item.is_null() || (*p).erasing != 0 || !(*p).band.is_null() {
         return;
     }
-    let can = if redo != 0 { canvas_history_can_redo((*p).history) } else { canvas_history_can_undo((*p).history) };
-    if can == 0 {
+    let h = &mut *(*p).history;
+    let can = if redo != 0 { h.can_redo() } else { h.can_undo() };
+    if !can {
         return;
     }
     let now = canvas_page_state(p);
-    restore(p, if redo != 0 { canvas_history_redo((*p).history, now) } else { canvas_history_undo((*p).history, now) });
+    let state = cstr(now).and_then(|now| if redo != 0 { h.redo(now) } else { h.undo(now) });
     gl::g_free(now.cast());
+    restore(p, state.map_or(null_mut(), |s| crate::glib::strdup(&s)));
 }
 
 // --- Blocks ----------------------------------------------------------------

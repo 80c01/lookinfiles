@@ -18,7 +18,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_format_bar::canvas_format_bar_get_widget;
-use lookin::canvas::canvas_history::canvas_history_can_undo;
 use lookin::canvas::canvas_item::{canvas_item_edit, canvas_item_select, canvas_item_set_locked};
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
@@ -291,7 +290,7 @@ fn groups_locks() {
         assert_eq!((*item(&t, 1)).group, 4);
         assert_eq!(canvas_page_can_group(p), 0);
         assert_ne!(canvas_page_can_ungroup(p), 0);
-        assert_ne!(canvas_history_can_undo((*p).history), 0);
+        assert!((*(*p).history).can_undo());
         // Ungrouped: both stay selected
         canvas_page_ungroup_selected(p);
         assert_eq!((*item(&t, 0)).group, 0);
@@ -340,7 +339,7 @@ fn changes() {
     // SAFETY: the test's page and its items
     unsafe {
         assert_eq!((*p).dirty, 0);
-        assert_eq!(canvas_history_can_undo((*p).history), 0);
+        assert!(!(*(*p).history).can_undo());
         // A change: undoable, saved shortly after
         canvas_page_select_alone(p, item(&t, 0));
         canvas_item_select(item(&t, 0));
@@ -394,7 +393,7 @@ fn changes() {
         let gen = (*p).generation;
         canvas_page_load(p, dir_c.as_ptr(), c"Again".as_ptr());
         assert_eq!((*p).generation, gen + 1);
-        assert_eq!(canvas_history_can_undo((*p).history), 0);
+        assert!(!(*(*p).history).can_undo());
         assert_eq!((*p).tool, CANVAS_TOOL_SELECT);
         assert_eq!(label_text((*p).title), Some("Again"));
         assert_eq!(n_items(&t), 7);
@@ -417,7 +416,7 @@ fn changes() {
         (*p).dir = null_mut();
         canvas_page_remember(p);
         canvas_page_schedule_save(p);
-        assert_eq!(canvas_history_can_undo((*p).history), 0);
+        assert!(!(*(*p).history).can_undo());
         assert_eq!((*p).dirty, 0);
         (*p).dir = dir;
     }
@@ -590,7 +589,7 @@ fn new_blocks() {
         assert_eq!((*it).kind, CANVAS_BLOCK_TEXT);
         assert_eq!(focus(&t), (*it).content);
         assert_eq!((*it).id, 8);
-        assert_ne!(canvas_history_can_undo((*p).history), 0);
+        assert!((*(*p).history).can_undo());
         // A shape in the page's style, selected
         (*p).style.stroke_width = 4;
         let it = canvas_page_new_shape(p, 40, 50, 70, 80, CANVAS_SHAPE_ELLIPSE);
@@ -706,7 +705,7 @@ fn crop() {
         canvas_page_open_crop(p, pic);
         page_test_run(100);
         assert_eq!(page_test_count_class(t.win, "dialog-scrim"), 1);
-        assert_eq!(canvas_history_can_undo((*p).history), 0);
+        assert!(!(*(*p).history).can_undo());
         let apply = page_test_button(t.win, "_Apply");
         assert!(!apply.is_null());
         emit(apply, "clicked");
@@ -715,7 +714,7 @@ fn crop() {
         assert!(((*pic).crop_x - 0.25).abs() <= 1e-9);
         assert!(((*pic).crop_w - 0.5).abs() <= 1e-9);
         assert!(((*pic).crop_h - 1.0).abs() <= 1e-9);
-        assert_ne!(canvas_history_can_undo((*p).history), 0);
+        assert!((*(*p).history).can_undo());
         assert_ne!((*p).dirty, 0);
         // The picture gone while the dialog is open: nothing
         canvas_page_save_now(p);

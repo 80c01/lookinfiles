@@ -14,7 +14,6 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_format_bar::canvas_format_bar_get_widget;
-use lookin::canvas::canvas_history::canvas_history_can_undo;
 use lookin::canvas::canvas_item::{canvas_item_centered, canvas_item_edit, canvas_item_select};
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
@@ -384,12 +383,12 @@ fn actions() {
         canvas_page_update_props(p);
         page_test_run(50);
         let tbar = canvas_table_bar_get_widget((*p).table_bar.cast());
-        assert_eq!(canvas_history_can_undo((*p).history), 0);
+        assert!(!(*(*p).history).can_undo());
         click(tbar, "Insert Row Below");
         let doc = page_test_doc(&t);
         assert_eq!((*ptr_array_items::<CanvasBlock>((*doc).blocks)[2]).table_rows, 3);
         canvas_doc_free(doc);
-        assert_ne!(canvas_history_can_undo((*p).history), 0);
+        assert!((*(*p).history).can_undo());
         // The format bar on the text box: bold pending, centred
         let text = item(&t, 1);
         canvas_item_edit(text);

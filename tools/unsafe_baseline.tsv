@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17112	31386	5786	0	0	262
+# total	17095	31368	5777	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -14,7 +14,6 @@ rust/lookin/src/canvas/canvas_export.rs	3	12	1	0	0	0
 rust/lookin/src/canvas/canvas_float.rs	12	27	7	0	0	0
 rust/lookin/src/canvas/canvas_format_bar.rs	26	64	14	0	0	1
 rust/lookin/src/canvas/canvas_geometry.rs	16	34	18	0	0	0
-rust/lookin/src/canvas/canvas_history.rs	9	17	9	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	62	159	44	0	0	1
 rust/lookin/src/canvas/canvas_keys.rs	10	17	6	0	0	0
 rust/lookin/src/canvas/canvas_line.rs	6	14	6	0	0	0
@@ -423,7 +422,6 @@ rust/lookin/tests/unit/canvas/canvas_export.rs	10	8	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_float.rs	14	16	3	0	0	1
 rust/lookin/tests/unit/canvas/canvas_format_bar.rs	16	21	6	0	0	0
 rust/lookin/tests/unit/canvas/canvas_geometry.rs	15	1	0	0	0	0
-rust/lookin/tests/unit/canvas/canvas_history.rs	8	1	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_item.rs	26	30	1	0	0	0
 rust/lookin/tests/unit/canvas/canvas_keys.rs	15	13	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_line.rs	26	13	0	0	0	0
