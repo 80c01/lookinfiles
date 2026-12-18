@@ -47,11 +47,12 @@ unsafe fn text_key(it: *mut CanvasItem, keyval: c_uint, state: Mods) -> bool {
         return true;
     }
     let before = (*it).pending;
-    let handled = canvas_text_key((*it).content.cast(), &mut (*it).pending, keyval, state);
+    let handled = canvas_text_key(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextView>((*it).content.cast::<gtk4::ffi::GtkTextView>()),
+                                  Some(&mut (*it).pending), keyval, state);
     if (*it).pending != before {
         canvas_page_update_format((*it).page);
     }
-    handled != 0
+    handled
 }
 
 /// Keys on a selected block: Delete and the arrows act on every selected

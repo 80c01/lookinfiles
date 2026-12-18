@@ -175,7 +175,7 @@ unsafe extern "C" fn on_props_crop(udata: *mut c_void) {
 unsafe extern "C" fn on_format_style(style_flag: c_uint, udata: *mut c_void) {
     let it = current_text_item(udata.cast());
     if !it.is_null() {
-        canvas_text_toggle_style((*it).buffer, &mut (*it).pending, style_flag);
+        canvas_text_toggle_style(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer), Some(&mut (*it).pending), style_flag);
     }
     canvas_page_restore_focus(udata.cast());
     canvas_page_update_format(udata.cast());
@@ -184,15 +184,15 @@ unsafe extern "C" fn on_format_style(style_flag: c_uint, udata: *mut c_void) {
 unsafe extern "C" fn on_format_preset(preset: CanvasPreset, udata: *mut c_void) {
     let it = current_text_item(udata.cast());
     if !it.is_null() {
-        canvas_text_apply_preset((*it).buffer, preset);
+        canvas_text_apply_preset(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer), preset);
     }
     canvas_page_restore_focus(udata.cast());
 }
 
 unsafe extern "C" fn on_format_list(prefix: *const c_char, udata: *mut c_void) {
     let it = current_text_item(udata.cast());
-    if !it.is_null() {
-        canvas_text_insert_list((*it).buffer, prefix);
+    if !it.is_null() && !prefix.is_null() {
+        canvas_text_insert_list(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer), &CStr::from_ptr(prefix).to_string_lossy());
     }
     canvas_page_restore_focus(udata.cast());
 }
@@ -200,7 +200,7 @@ unsafe extern "C" fn on_format_list(prefix: *const c_char, udata: *mut c_void) {
 unsafe extern "C" fn on_format_indent(step: c_int, udata: *mut c_void) {
     let it = current_text_item(udata.cast());
     if !it.is_null() {
-        canvas_text_indent((*it).buffer, step);
+        canvas_text_indent(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer), step);
     }
     canvas_page_restore_focus(udata.cast());
 }
@@ -208,7 +208,7 @@ unsafe extern "C" fn on_format_indent(step: c_int, udata: *mut c_void) {
 unsafe extern "C" fn on_format_checkbox(udata: *mut c_void) {
     let it = current_text_item(udata.cast());
     if !it.is_null() {
-        canvas_text_toggle_checkbox((*it).buffer);
+        canvas_text_toggle_checkbox(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer));
     }
     canvas_page_restore_focus(udata.cast());
 }

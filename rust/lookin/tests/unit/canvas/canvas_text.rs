@@ -7,7 +7,10 @@
 use crate::support::display::{no_display, window};
 use crate::support::text::{iter, iter_at, select_range, set_text};
 use crate::support::widget_tree::{sink, unref};
-use crate::support::{borrowed, cstr, owned, setenv, Suite};
+use crate::support::{cstr, owned, setenv, Suite};
+use glib::translate::{from_glib_borrow, from_glib_none, Borrowed};
+use gtk4::prelude::ObjectType;
+use gtk4::{TextBuffer, TextView};
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkTextBuffer;
@@ -48,10 +51,22 @@ fn text_of(b: *mut GtkTextBuffer) -> String {
     }
 }
 
+/// The buffer as a gtk4-rs object
+fn tb(b: *mut GtkTextBuffer) -> Borrowed<TextBuffer> {
+    // SAFETY: a live buffer of the case
+    unsafe { from_glib_borrow(b) }
+}
+
+/// The view as a gtk4-rs object
+fn tv_of(v: *mut g::GtkTextView) -> Borrowed<TextView> {
+    // SAFETY: a live view of the case
+    unsafe { from_glib_borrow(v) }
+}
+
 fn styles_at(b: *mut GtkTextBuffer, offset: i32) -> c_uint {
     let it = iter_at(b, offset);
-    // SAFETY: a live buffer, its iterator
-    unsafe { canvas_text_styles_at(b, &it) }
+    // SAFETY: an iterator of the buffer
+    canvas_text_styles_at(&tb(b), &unsafe { from_glib_none(&it as *const g::GtkTextIter) })
 }
 
 fn cursor_at(b: *mut GtkTextBuffer, offset: i32) {
@@ -97,13 +112,12 @@ fn margin_of_line(b: *mut GtkTextBuffer, line: i32) -> i32 {
 }
 
 fn style_tag(b: *mut GtkTextBuffer, k: c_uint) -> *mut g::GtkTextTag {
-    // SAFETY: a live buffer
-    unsafe { canvas_text_style_tag(b, k) }
+    // The table keeps the tag
+    canvas_text_style_tag(&tb(b), k).map_or(null_mut(), |t| t.as_ptr())
 }
 
 fn tag_name(k: usize) -> &'static str {
-    // SAFETY: StaticStr is a transparent C string pointer to a literal
-    unsafe { borrowed(*(&CANVAS_TEXT_STYLE_TAGS[k] as *const StaticStr as *const *const c_char)) }.unwrap()
+    CANVAS_TEXT_STYLE_TAGS[k].to_str().unwrap()
 }
 
 fn new_buffer() -> *mut GtkTextBuffer {
@@ -131,9 +145,9 @@ fn tags() {
     assert!((scale - 1.5).abs() <= 1e-9);
     let strike: c_int = prop(style_tag(b, 3).cast(), "strikethrough");
     assert_ne!(strike, 0);
+    canvas_text_ensure_tags(&tb(b));
     // SAFETY: a live buffer and its tag table
     unsafe {
-        canvas_text_ensure_tags(b);
         let table = g::gtk_text_buffer_get_tag_table(b);
         for level in 1..=6 {
             let name = cstr(&format!("indent_{level}"));
@@ -148,13 +162,11 @@ fn tags() {
 }
 
 fn apply_styles(b: *mut GtkTextBuffer, s: i32, e: i32, st: c_uint) {
-    // SAFETY: a live buffer
-    unsafe { canvas_text_apply_styles(b, s, e, st) };
+    canvas_text_apply_styles(&tb(b), s, e, st);
 }
 
 fn active(b: *mut GtkTextBuffer, pending: c_uint) -> c_uint {
-    // SAFETY: a live buffer
-    unsafe { canvas_text_active_styles(b, pending) }
+    canvas_text_active_styles(&tb(b), pending)
 }
 
 fn styles() {
@@ -186,8 +198,7 @@ fn styles() {
 }
 
 fn toggle_style(b: *mut GtkTextBuffer, pending: Option<&mut c_uint>, st: c_uint) {
-    // SAFETY: a live buffer, NULL or writable
-    unsafe { canvas_text_toggle_style(b, pending.map_or(null_mut(), |p| p as *mut c_uint), st) };
+    canvas_text_toggle_style(&tb(b), pending, st);
 }
 
 fn toggle() {
@@ -224,13 +235,11 @@ fn toggle() {
 }
 
 fn indent(b: *mut GtkTextBuffer, step: i32) {
-    // SAFETY: a live buffer
-    unsafe { canvas_text_indent(b, step) };
+    canvas_text_indent(&tb(b), step);
 }
 
 fn preset(b: *mut GtkTextBuffer, p: CanvasPreset) {
-    // SAFETY: a live buffer
-    unsafe { canvas_text_apply_preset(b, p) };
+    canvas_text_apply_preset(&tb(b), p);
 }
 
 fn presets_indent() {
@@ -243,8 +252,7 @@ fn presets_indent() {
     cursor_at(b, 8);
     indent(b, 1);
     assert_eq!(margin_of_line(b, 1), 0);
-    // SAFETY: a live buffer
-    unsafe { canvas_text_ensure_tags(b) };
+    canvas_text_ensure_tags(&tb(b));
     cursor_at(b, 2);
     preset(b, CANVAS_PRESET_H1);
     assert_eq!(styles_at(b, 0), 1 << 5);
@@ -286,19 +294,15 @@ fn checkbox_lists() {
     let b = new_buffer();
     set_text(b, "todo");
     cursor_at(b, 2);
-    // SAFETY: a live buffer, NULL or a C string
-    unsafe {
-        assert_ne!(canvas_text_toggle_checkbox(b), 0);
-        assert_eq!(text_of(b), "- [ ] todo");
-        canvas_text_toggle_checkbox(b);
-        assert_eq!(text_of(b), "- [X] todo");
-        canvas_text_toggle_checkbox(b);
-        assert_eq!(text_of(b), "- [ ] todo");
-        set_text(b, "a\nb");
-        cursor_at(b, 3);
-        canvas_text_insert_list(b, c"1. ".as_ptr());
-        canvas_text_insert_list(b, null());
-    }
+    assert!(canvas_text_toggle_checkbox(&tb(b)));
+    assert_eq!(text_of(b), "- [ ] todo");
+    canvas_text_toggle_checkbox(&tb(b));
+    assert_eq!(text_of(b), "- [X] todo");
+    canvas_text_toggle_checkbox(&tb(b));
+    assert_eq!(text_of(b), "- [ ] todo");
+    set_text(b, "a\nb");
+    cursor_at(b, 3);
+    canvas_text_insert_list(&tb(b), "1. ");
     assert_eq!(text_of(b), "a\n1. b");
     unref(b);
 }
@@ -329,13 +333,13 @@ fn enter_keys() {
             let mut end = iter();
             g::gtk_text_buffer_get_end_iter(b, &mut end);
             g::gtk_text_buffer_place_cursor(b, &end);
-            assert_eq!(canvas_text_handle_enter(tv) != 0, handled);
+            assert_eq!(canvas_text_handle_enter(&tv_of(tv)), handled);
             assert_eq!(text_of(b), after);
         }
         // The keys
         let mut pending: c_uint = 0;
         set_text(b, "x");
-        let key = |p: &mut c_uint, k: c_uint, m: gdk::GdkModifierType| canvas_text_key(tv, p, k, m) != 0;
+        let key = |p: &mut c_uint, k: c_uint, m: gdk::GdkModifierType| canvas_text_key(&tv_of(tv), Some(p), k, m);
         assert!(key(&mut pending, gdk::GDK_KEY_b as c_uint, gdk::GDK_CONTROL_MASK));
         assert_eq!(pending, 1 << 0);
         assert!(!key(&mut pending, gdk::GDK_KEY_b as c_uint, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
@@ -377,10 +381,10 @@ fn click() {
             ((wx + 1) as f64, (wy + 1) as f64)
         };
         let (x, y) = at(5);
-        assert_ne!(canvas_text_click_checkbox(tv, x, y), 0);
+        assert!(canvas_text_click_checkbox(&tv_of(tv), x, y));
         assert_eq!(text_of(b), "- [X] a task with some words");
         let (x, y) = at(20);
-        assert_eq!(canvas_text_click_checkbox(tv, x, y), 0);
+        assert!(!canvas_text_click_checkbox(&tv_of(tv), x, y));
         g::gtk_window_destroy(win.cast());
     }
 }

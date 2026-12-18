@@ -323,17 +323,18 @@ unsafe extern "C" fn on_insert_after(buffer: *mut Buffer, location: *mut Iter, t
     let end = gtk::gtk_text_iter_get_offset(location);
     let start = end - gl::g_utf8_strlen(text, len as isize) as c_int;
     let mut styles: c_uint = 0;
+    use gtk4::prelude::TextBufferExt;
+    let tb = &*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>(buffer);
     if start > 0 {
-        let mut prev: Iter = std::mem::zeroed();
-        gtk::gtk_text_buffer_get_iter_at_offset(buffer, &mut prev, start - 1);
-        if gtk::gtk_text_iter_get_char(&prev) != '\n' as u32 {
-            styles = canvas_text_styles_at(buffer, &prev);
+        let prev = tb.iter_at_offset(start - 1);
+        if prev.char() != '\n' {
+            styles = canvas_text_styles_at(tb, &prev);
         }
     }
     styles ^= (*it).insert_styles;
     (*it).insert_styles = 0;
     if styles != 0 {
-        canvas_text_apply_styles(buffer, start, end, styles);
+        canvas_text_apply_styles(tb, start, end, styles);
     }
     gtk::gtk_text_buffer_get_iter_at_offset(buffer, location, end);
 }
@@ -357,7 +358,7 @@ unsafe extern "C" fn on_tag_changed(_buffer: *mut Buffer, _tag: *mut gtk::GtkTex
 unsafe extern "C" fn on_text_view_click(gesture: *mut gtk::GtkGestureClick, _n_press: c_int, x: f64, y: f64,
                                         data: *mut c_void) {
     let it = data as *mut CanvasItem;
-    if canvas_text_click_checkbox((*it).content.cast(), x, y) != 0 {
+    if canvas_text_click_checkbox(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextView>((*it).content.cast::<gtk::GtkTextView>()), x, y) {
         gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
         trigger_notify(it);
     }
@@ -463,7 +464,7 @@ unsafe fn add_text(p: *mut CanvasPage, surface: *mut Widget, b: *const CanvasBlo
     (*it).x = (*b).x;
     (*it).y = (*b).y;
     (*it).w = (*b).w.max(MIN_TEXT_WIDTH);
-    canvas_text_ensure_tags((*it).buffer);
+    canvas_text_ensure_tags(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer));
 
     let valid = gl::g_utf8_make_valid(if (*b).text.is_null() { c"".as_ptr() } else { (*b).text }, -1);
     gtk::gtk_text_buffer_set_text((*it).buffer, valid, -1);
@@ -472,7 +473,7 @@ unsafe fn add_text(p: *mut CanvasPage, surface: *mut Widget, b: *const CanvasBlo
     if !runs.is_null() {
         for i in 0..(*runs).len {
             let r = index::<CanvasRun>(runs, i);
-            canvas_text_apply_styles((*it).buffer, (*r).start, (*r).end, (*r).styles);
+            canvas_text_apply_styles(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer), (*r).start, (*r).end, (*r).styles);
         }
     }
 
@@ -853,7 +854,8 @@ unsafe fn item_to_block(doc: *mut CanvasDoc, it: *const CanvasItem) -> *mut Canv
         let mut next = i;
         gtk::gtk_text_iter_forward_to_tag_toggle(&mut next, null_mut());
         canvas_block_add_run(b, gtk::gtk_text_iter_get_offset(&i), gtk::gtk_text_iter_get_offset(&next),
-                             canvas_text_styles_at((*it).buffer, &i));
+                             canvas_text_styles_at(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer),
+                                                   &gtk4::glib::translate::from_glib_none(&i as *const Iter)));
         i = next;
     }
     b

@@ -1228,7 +1228,7 @@ pub unsafe extern "C" fn canvas_page_update_format(p: *mut CanvasPage) {
     if it.is_null() || (*it).kind != CANVAS_BLOCK_TEXT || (*it).buffer.is_null() {
         return;
     }
-    canvas_format_bar_set_styles((*p).format_bar.cast(), canvas_text_active_styles((*it).buffer, (*it).pending));
+    canvas_format_bar_set_styles((*p).format_bar.cast(), canvas_text_active_styles(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer), (*it).pending));
     canvas_format_bar_set_centered((*p).format_bar.cast(), canvas_item_centered(it));
 }
 

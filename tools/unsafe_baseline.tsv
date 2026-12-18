@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	16984	31218	5725	0	0	262
+# total	16959	31192	5712	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -14,7 +14,7 @@ rust/lookin/src/canvas/canvas_export.rs	3	12	1	0	0	0
 rust/lookin/src/canvas/canvas_float.rs	12	27	7	0	0	0
 rust/lookin/src/canvas/canvas_format_bar.rs	26	64	14	0	0	1
 rust/lookin/src/canvas/canvas_geometry.rs	16	34	18	0	0	0
-rust/lookin/src/canvas/canvas_item.rs	62	159	44	0	0	1
+rust/lookin/src/canvas/canvas_item.rs	62	160	44	0	0	1
 rust/lookin/src/canvas/canvas_keys.rs	10	17	6	0	0	0
 rust/lookin/src/canvas/canvas_line.rs	6	14	6	0	0	0
 rust/lookin/src/canvas/canvas_media.rs	7	22	5	0	0	0
@@ -27,7 +27,7 @@ rust/lookin/src/canvas/canvas_rotate.rs	13	24	8	0	0	0
 rust/lookin/src/canvas/canvas_rough_draw.rs	12	16	2	0	0	0
 rust/lookin/src/canvas/canvas_table.rs	17	32	12	0	0	0
 rust/lookin/src/canvas/canvas_table_bar.rs	9	23	8	0	0	1
-rust/lookin/src/canvas/canvas_text.rs	19	29	13	0	0	0
+rust/lookin/src/canvas/canvas_text.rs	1	1	0	0	0	0
 rust/lookin/src/canvas/canvas_toolbar.rs	16	39	13	0	0	0
 rust/lookin/src/canvas/canvas_view.rs	56	118	43	0	0	1
 rust/lookin/src/canvas/canvas_viewport.rs	47	94	30	0	0	0
@@ -418,7 +418,7 @@ rust/lookin/tests/unit/canvas/canvas_export.rs	10	8	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_float.rs	14	16	3	0	0	1
 rust/lookin/tests/unit/canvas/canvas_format_bar.rs	16	21	6	0	0	0
 rust/lookin/tests/unit/canvas/canvas_geometry.rs	15	1	0	0	0	0
-rust/lookin/tests/unit/canvas/canvas_item.rs	26	30	1	0	0	0
+rust/lookin/tests/unit/canvas/canvas_item.rs	26	32	1	0	0	0
 rust/lookin/tests/unit/canvas/canvas_keys.rs	15	13	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_line.rs	26	13	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_media.rs	14	8	3	0	0	1
@@ -430,7 +430,7 @@ rust/lookin/tests/unit/canvas/canvas_rotate.rs	8	4	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_rough_draw.rs	23	9	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_table.rs	10	15	1	0	0	0
 rust/lookin/tests/unit/canvas/canvas_table_bar.rs	11	13	1	0	0	0
-rust/lookin/tests/unit/canvas/canvas_text.rs	18	22	0	0	0	0
+rust/lookin/tests/unit/canvas/canvas_text.rs	11	21	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_toolbar.rs	5	7	3	0	0	0
 rust/lookin/tests/unit/canvas/canvas_view.rs	15	16	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_viewport.rs	17	17	1	0	0	0

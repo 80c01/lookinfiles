@@ -19,6 +19,7 @@ use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_geometry::CanvasRect;
 use lookin::canvas::canvas_item::*;
 use lookin::canvas::canvas_page_private::*;
+use glib::translate::{from_glib_borrow, from_glib_none};
 use lookin::canvas::canvas_text::{canvas_text_apply_styles, canvas_text_styles_at};
 use lookin::glib::{array_items, ptr_array_items};
 use std::cell::RefCell;
@@ -185,7 +186,9 @@ fn resize_side(w: *mut GtkWidget) -> Option<(c_int, c_int)> {
 fn styles_at(b: *mut GtkTextBuffer, offset: i32) -> u32 {
     let it = iter_at(b, offset);
     // SAFETY: a live buffer, its iterator
-    unsafe { canvas_text_styles_at(b, &it) }
+    unsafe {
+        canvas_text_styles_at(&from_glib_borrow::<_, gtk4::TextBuffer>(b), &from_glib_none(&it as *const g::GtkTextIter))
+    }
 }
 
 fn focus_of(p: &Page) -> *mut GtkWidget {
@@ -304,14 +307,14 @@ fn text() {
         g::gtk_text_buffer_place_cursor(buf, &at);
         assert_eq!(i.pending, 0);
         // At a line start: not the style of the line before
-        canvas_text_apply_styles(buf, 12, 15, CANVAS_STYLE_STRIKE);
+        canvas_text_apply_styles(&from_glib_borrow::<_, gtk4::TextBuffer>(buf), 12, 15, CANVAS_STYLE_STRIKE);
         let mut at = iter_at_line(buf, 1, 0);
         g::gtk_text_buffer_insert(buf, &mut at, c"q".as_ptr(), -1);
         let at = iter_at_line(buf, 1, 0);
-        assert_eq!(canvas_text_styles_at(buf, &at), 0);
+        assert_eq!(canvas_text_styles_at(&from_glib_borrow::<_, gtk4::TextBuffer>(buf), &from_glib_none(&at as *const g::GtkTextIter)), 0);
         // A style applied: the change called
         calls_clear();
-        canvas_text_apply_styles(buf, 0, 2, CANVAS_STYLE_UNDERLINE);
+        canvas_text_apply_styles(&from_glib_borrow::<_, gtk4::TextBuffer>(buf), 0, 2, CANVAS_STYLE_UNDERLINE);
         assert_ne!(calls(), "");
 
         // Back as a document: the runs and the centring
