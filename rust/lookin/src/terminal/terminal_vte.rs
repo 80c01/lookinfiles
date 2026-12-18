@@ -219,7 +219,7 @@ unsafe fn apply_terminal_theme(term: *mut VteTerminal) {
 
     // The code font, like file contents in the preview and editors
     let font = pango::pango_font_description_new();
-    pango::pango_font_description_set_family(font, fonts_family(FONT_CODE));
+    pango::pango_font_description_set_family(font, crate::glib::cstring(fonts_family(FONT_CODE).as_bytes()).as_ptr());
     pango::pango_font_description_set_absolute_size(font, (fonts_size(FONT_CODE) * pango::PANGO_SCALE) as f64);
     vte_terminal_set_font(term, font);
     pango::pango_font_description_free(font);

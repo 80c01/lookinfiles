@@ -423,7 +423,7 @@ unsafe fn draw_playing_card(cr: *mut cairo::cairo_t, x: f32, y: f32, w: f32, h: 
     cairo::cairo_set_source_rgb(cr, tr, tg, tb);
 
     let layout: *mut pango::PangoLayout = pango_cairo_create_layout(cr.cast()).cast();
-    let fd = pango::pango_font_description_from_string(fonts_family(FONT_UI));
+    let fd = pango::pango_font_description_from_string(crate::glib::cstring(fonts_family(FONT_UI).as_bytes()).as_ptr());
     pango::pango_font_description_set_size(fd, (w * 0.28 * pango::PANGO_SCALE as f32) as c_int);
     pango::pango_layout_set_font_description(layout, fd);
 
@@ -481,7 +481,7 @@ unsafe extern "C" fn cards_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut c
 
             // Status and chips banner
             let layout: *mut pango::PangoLayout = pango_cairo_create_layout(cr.cast()).cast();
-            let fd = pango::pango_font_description_from_string(fonts_family(FONT_UI));
+            let fd = pango::pango_font_description_from_string(crate::glib::cstring(fonts_family(FONT_UI).as_bytes()).as_ptr());
             pango::pango_font_description_set_size(fd, 14 * pango::PANGO_SCALE);
             pango::pango_layout_set_font_description(layout, fd);
 

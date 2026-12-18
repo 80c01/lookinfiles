@@ -647,7 +647,7 @@ fn page_fonts() {
     // SAFETY: a spin button, an entry
     unsafe {
         assert_eq!(g::gtk_spin_button_get_value_as_int(size_ui.cast()), ui);
-        assert_eq!(borrowed(g::gtk_entry_get_placeholder_text(family_entry(FONT_UI).cast())), borrowed(fonts_family(FONT_UI)));
+        assert_eq!(borrowed(g::gtk_entry_get_placeholder_text(family_entry(FONT_UI).cast())), Some(fonts_family(FONT_UI).as_str()));
         g::gtk_spin_button_set_value(size_ui.cast(), (ui + 4) as f64);
     }
     assert_eq!(fonts_size(FONT_UI), ui + 4);
@@ -659,8 +659,7 @@ fn page_fonts() {
     let mut close = false;
     handle(99, &mut close);
     assert!(!has_error(family_entry(FONT_CODE)));
-    // SAFETY: the family kept by the module
-    assert_eq!(unsafe { borrowed(fonts_family(FONT_CODE)) }, Some("Monospace"));
+    assert_eq!(fonts_family(FONT_CODE), "Monospace");
     // Kept: saved
     page_close(true);
     let t = choice_text();

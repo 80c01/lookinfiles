@@ -8,7 +8,7 @@
 
 use crate::gtk_glue::{pango_cairo_context, pango_cairo_show_layout};
 use crate::markup::tex_math::{tex_math_parse, tex_node_class, TexNode};
-use crate::theme::fonts::{family, MATH_FAMILY};
+use crate::theme::fonts::{fonts_family, MATH_FAMILY};
 use crate::theme::palette::{rgb, PAL_FG_TEXT};
 use gtk4::cairo;
 use gtk4::gdk;
@@ -188,8 +188,8 @@ fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
 fn text_layout(c: &Ctx, text: &[u8], font: c_uint, size: f64) -> Layout {
     let l = pango::Layout::new(&c.pc);
     let mut fd = pango::FontDescription::new();
-    let family = if font & FONT_MONO != 0 { family(FONT_CODE as usize) } else { MATH_FAMILY.to_bytes().to_vec() };
-    fd.set_family(&String::from_utf8_lossy(&family));
+    let family = if font & FONT_MONO != 0 { fonts_family(FONT_CODE) } else { MATH_FAMILY.to_owned() };
+    fd.set_family(&family);
     fd.set_absolute_size(fmax(size, 1.0) * PANGO_SCALE);
     if font & FONT_ITALIC != 0 {
         fd.set_style(pango::Style::Italic);

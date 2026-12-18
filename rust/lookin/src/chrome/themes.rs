@@ -166,7 +166,7 @@ unsafe fn set_theme(name: *const c_char, fonts: *const FontChoice, error: *mut *
             glib::g_free(c.path.replace(path).cast());
             c.mtime.set(file_mtime(path));
             for r in 0..FONT_COUNT {
-                let f = glib::g_strdup(fonts_family(r as c_int));
+                let f = crate::glib::strdup(fonts_family(r as c_int).as_bytes());
                 glib::g_free(c.family[r].replace(f).cast());
                 c.size[r].set(fonts_size(r as c_int));
             }
@@ -640,7 +640,7 @@ unsafe extern "C" fn apply_families(data: glib::gpointer) -> Gboolean {
             glib::g_free((*d).fonts.family[r].cast());
             (*d).fonts.family[r] = null_mut();
             gtk::gtk_widget_remove_css_class((*d).family[r], c"error".as_ptr());
-        } else if fonts_valid_family(text) != FALSE {
+        } else if fonts_valid_family(crate::glib::cstr(text).unwrap_or_default()) {
             glib::g_free((*d).fonts.family[r].cast());
             (*d).fonts.family[r] = glib::g_strdup(text);
             gtk::gtk_widget_remove_css_class((*d).family[r], c"error".as_ptr());

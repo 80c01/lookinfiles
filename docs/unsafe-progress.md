@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 17640 | -2701 |
-| raw_ptr | 38798 | 32834 | -5964 |
-| extern_fn | 6957 | 6044 | -913 |
+| unsafe | 20341 | 17625 | -2716 |
+| raw_ptr | 38798 | 32823 | -5975 |
+| extern_fn | 6957 | 6033 | -924 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -117,9 +117,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 17.8 %
+## Step 4: layer 1 (foundation): 18.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 6987 now). 48 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 6972 now). 49 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -249,10 +249,10 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | terminal/vt_pty.rs | 16 | 16 | 72 | 72 |  |
 | terminal/vt_screen.rs | 17 | 17 | 25 | 25 |  |
 | theme/file_type_icons.rs | 2 | 0 | 4 | 0 | safe |
-| theme/fonts.rs | 3 | 3 | 8 | 8 |  |
+| theme/fonts.rs | 3 | 0 | 8 | 0 | safe |
 | theme/image_theme.rs | 3 | 0 | 6 | 0 | safe |
 | theme/palette.rs | 6 | 6 | 18 | 18 |  |
-| theme/text_tags.rs | 8 | 8 | 34 | 34 |  |
+| theme/text_tags.rs | 8 | 7 | 34 | 31 | in progress |
 | theme/theme_store.rs | 31 | 31 | 191 | 191 |  |
 | vim/vim_engine.rs | 87 | 87 | 49 | 49 |  |
 | vim/vim_keys.rs | 6 | 6 | 5 | 5 |  |

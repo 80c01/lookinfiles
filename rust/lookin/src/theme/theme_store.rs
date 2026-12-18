@@ -383,8 +383,7 @@ unsafe fn parse_fonts_group(kf: *mut c_void, t: &mut Theme, error: *mut *mut c_v
         for (r, (family_key, size_key)) in FONT_KEYS.iter().enumerate() {
             if key == family_key.to_bytes() {
                 known = true;
-                let vc = cstring(&v);
-                if fonts_valid_family(vc.as_ptr()) == 0 {
+                if !fonts_valid_family(&v) {
                     return fail(error, &[&b"[Fonts] "[..], &key, b": ", &quoted(&v), b" is not a list of font names"].concat());
                 }
                 replace(&mut t.font_family[r], Some(&v));
@@ -621,7 +620,7 @@ pub unsafe extern "C" fn theme_store_apply(themes: *mut GPtrArray, name: *const 
             }
         }
         for r in 0..FONT_COUNT {
-            fonts_set(r as c_int, t.font_family[r], t.font_size[r]);
+            fonts_set(r as c_int, glib::cstr(t.font_family[r]), t.font_size[r]);
         }
     }
     if !dark.is_null() {
@@ -648,7 +647,7 @@ pub unsafe extern "C" fn theme_store_current_to_ini(name: *const c_char, dark: G
         g_key_file_set_comment(kf, c"Colors".as_ptr(), palette_name(i), comment.as_ptr(), null_mut());
     }
     for (r, (family_key, size_key)) in FONT_KEYS.iter().enumerate() {
-        g_key_file_set_string(kf, c"Fonts".as_ptr(), family_key.as_ptr(), fonts_family(r as c_int));
+        g_key_file_set_string(kf, c"Fonts".as_ptr(), family_key.as_ptr(), cstring(fonts_family(r as c_int).as_bytes()).as_ptr());
         g_key_file_set_integer(kf, c"Fonts".as_ptr(), size_key.as_ptr(), fonts_size(r as c_int));
     }
     let data = g_key_file_to_data(kf, null_mut(), null_mut());
@@ -780,9 +779,9 @@ pub unsafe extern "C" fn theme_store_load_fonts(path: *const c_char, fonts: *mut
     let kf = open_choice_file(path);
     for (r, (family_key, size_key)) in FONT_KEYS.iter().enumerate() {
         if let Some(family) = glib::take(g_key_file_get_string(kf, c"Fonts".as_ptr(), family_key.as_ptr(), null_mut())) {
-            let family = cstring(glib::strip(&family));
-            if fonts_valid_family(family.as_ptr()) != 0 {
-                f.family[r] = glib::g_strdup(family.as_ptr());
+            let family = glib::strip(&family);
+            if fonts_valid_family(family) {
+                f.family[r] = glib::strdup(family);
             }
         }
         let mut error: *mut c_void = null_mut();
@@ -821,7 +820,7 @@ pub unsafe extern "C" fn theme_store_save_fonts(path: *const c_char, fonts: *con
 /// `fonts` is a FontChoice.
 pub unsafe extern "C" fn theme_store_apply_fonts(fonts: *const FontChoice) {
     for r in 0..FONT_COUNT {
-        fonts_set(r as c_int, (*fonts).family[r], (*fonts).size[r]);
+        fonts_set(r as c_int, glib::cstr((*fonts).family[r]), (*fonts).size[r]);
     }
 }
 

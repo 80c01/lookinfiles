@@ -311,7 +311,7 @@ fn apply_inheritance() {
     assert_eq!(color("fg"), Some("#111111"));
     assert_eq!(color("accent"), Some("#333333"));
     assert_eq!(color("bg_window"), default_color("bg_window"));
-    assert_eq!(s(fonts_family(FONT_CODE)), Some("Hack"));
+    assert_eq!(fonts_family(FONT_CODE), "Hack");
     assert_eq!(fonts_size(FONT_CODE), 15);
     assert_eq!(fonts_size(FONT_UI), 13);
 
@@ -359,7 +359,7 @@ fn save_round_trip() {
     // SAFETY: C strings
     unsafe {
         palette_set(pal("accent"), c"#abcdef".as_ptr());
-        fonts_set(FONT_UI, c"Ubuntu, sans-serif".as_ptr(), 15);
+        fonts_set(FONT_UI, Some(b"Ubuntu, sans-serif"), 15);
     }
     let mut error = null_mut();
     let path = save_current(&dir, "My  Theme!", false, &mut error);
@@ -373,7 +373,7 @@ fn save_round_trip() {
     assert!(themes.apply("My  Theme!", Some(&mut dark), None));
     assert!(dark == 0);
     assert_eq!(color("accent"), Some("#abcdef"));
-    assert_eq!(s(fonts_family(FONT_UI)), Some("Ubuntu, sans-serif"));
+    assert_eq!(fonts_family(FONT_UI), "Ubuntu, sans-serif");
     assert_eq!(fonts_size(FONT_UI), 15);
     assert_eq!(save_current(&dir, "  ", true, &mut error), None);
     clear_error(&mut error);
@@ -433,7 +433,7 @@ fn choice() {
     fonts_reset();
     // SAFETY: a FontChoice
     unsafe { theme_store_apply_fonts((&fonts as *const Fonts).cast()) };
-    assert_eq!(s(fonts_family(FONT_CODE)), Some("Hack, monospace"));
+    assert_eq!(fonts_family(FONT_CODE), "Hack, monospace");
     assert_eq!(fonts_size(FONT_UI), 15);
     assert_eq!(fonts_size(FONT_CODE), 13);
     fonts_reset();

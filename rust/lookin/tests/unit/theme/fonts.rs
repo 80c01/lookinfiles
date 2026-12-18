@@ -1,6 +1,6 @@
 //! fonts: application fonts by role.
 
-use crate::support::{borrowed, cstr, owned, Suite};
+use crate::support::Suite;
 use lookin::theme::fonts::{
     fonts_css_family, fonts_expand, fonts_family, fonts_mark_base, fonts_math_family, fonts_reset, fonts_set, fonts_size,
     fonts_valid_family, fonts_zoom_percent,
@@ -23,15 +23,12 @@ pub const SUITE: Suite = Suite {
 // FontRole (theme/fonts.rs)
 use lookin::theme::fonts::{FONT_CODE, FONT_UI};
 
-fn family(role: c_int) -> &'static str {
-    // SAFETY: a static string of the module
-    unsafe { borrowed(fonts_family(role)) }.expect("family")
+fn family(role: c_int) -> String {
+    fonts_family(role)
 }
 
 fn set(role: c_int, family: Option<&str>, size: c_int) -> bool {
-    let f = family.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { fonts_set(role, f.as_ref().map_or(std::ptr::null(), |f| f.as_ptr()), size) != 0 }
+    fonts_set(role, family.map(str::as_bytes), size)
 }
 
 fn defaults() {
@@ -40,10 +37,8 @@ fn defaults() {
     assert_eq!(fonts_size(FONT_CODE), 13);
     assert!(family(FONT_UI).ends_with("sans-serif"));
     assert!(family(FONT_CODE).ends_with("monospace"));
-    // SAFETY: a static string
-    assert!(unsafe { fonts_valid_family(fonts_math_family()) } != 0);
-    // SAFETY: a static string
-    assert!(unsafe { borrowed(fonts_math_family()) }.unwrap().ends_with("serif"));
+    assert!(fonts_valid_family(fonts_math_family().as_bytes()));
+    assert!(fonts_math_family().ends_with("serif"));
 }
 
 fn set_and_reset() {
@@ -70,9 +65,7 @@ fn set_and_reset() {
 fn css_family() {
     fonts_reset();
     set(FONT_UI, Some("Segoe UI,  Noto Sans , sans-serif"), 0);
-    // SAFETY: a g_malloc'd string
-    let css = unsafe { owned(fonts_css_family(FONT_UI)) };
-    assert_eq!(css.as_deref(), Some("'Segoe UI', 'Noto Sans', sans-serif"));
+    assert_eq!(fonts_css_family(FONT_UI), "'Segoe UI', 'Noto Sans', sans-serif");
     fonts_reset();
 }
 
@@ -80,20 +73,19 @@ fn expand() {
     fonts_reset();
     set(FONT_UI, Some("Ubuntu, sans-serif"), 15);
     set(FONT_CODE, Some("Hack"), 12);
-    let css = cstr(concat!(
+    let css = concat!(
         "a { font-family: @font_ui; font-size: @size_small; color: @fg; }",
         " b { font: @size_bar @font_code; } c { font-size: @size_title; } d { font-size: @size_code; }",
         " e { font-size: @size_normal; }"
-    ));
-    // SAFETY: a C string; the result is g_malloc'd
-    let s = unsafe { owned(fonts_expand(css.as_ptr())) };
+    );
+    let s = String::from_utf8(fonts_expand(css.as_bytes())).unwrap();
     assert_eq!(
-        s.as_deref(),
-        Some(concat!(
+        s,
+        concat!(
             "a { font-family: 'Ubuntu', sans-serif; font-size: 13px; color: @fg; }",
             " b { font: 14px 'Hack'; } c { font-size: 18px; } d { font-size: 12px; }",
             " e { font-size: 15px; }"
-        ))
+        )
     );
     fonts_reset();
 }

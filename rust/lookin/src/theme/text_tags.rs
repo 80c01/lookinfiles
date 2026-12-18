@@ -49,28 +49,22 @@ unsafe extern "C" fn bindings_free(p: *mut c_void) {
     drop(Box::from_raw(p as *mut Bindings));
 }
 
-/// "@role" -> its current value (static), None if s is not a role
-fn resolve(s: &[u8]) -> Option<*const c_char> {
+/// "@role" -> its current value, None if s is not a role
+fn resolve(s: &[u8]) -> Option<CString> {
     if s.first() != Some(&b'@') {
         return None;
     }
     match s {
-        b"@font_code" => Some(fonts_family(FONT_CODE)),
-        b"@font_ui" => Some(fonts_family(FONT_UI)),
-        b"@font_serif" => Some(c"serif".as_ptr()),
-        _ => palette::lookup(&s[1..]).map(|r| palette::palette_color(r as c_int)),
+        b"@font_code" => Some(crate::glib::cstring(fonts_family(FONT_CODE).as_bytes())),
+        b"@font_ui" => Some(crate::glib::cstring(fonts_family(FONT_UI).as_bytes())),
+        b"@font_serif" => Some(c"serif".to_owned()),
+        _ => palette::lookup(&s[1..]).map(|r| crate::glib::cstring(&crate::glib::static_str(palette::palette_color(r as c_int)))),
     }
 }
 
-/// "@role" -> current value (static string), NULL if s is not a role
-///
-/// # Safety
-/// `s` is NULL or a C string.
-pub unsafe extern "C" fn text_tags_resolve(s: *const c_char) -> *const c_char {
-    if s.is_null() {
-        return null();
-    }
-    resolve(CStr::from_ptr(s).to_bytes()).unwrap_or(null())
+/// "@role" -> its current value, None if s is not a role
+pub fn text_tags_resolve(s: &str) -> Option<String> {
+    resolve(s.as_bytes()).map(|v| v.to_string_lossy().into_owned())
 }
 
 /// Set a string-valued property (string or GdkRGBA) from a value
@@ -139,7 +133,7 @@ pub unsafe extern "C" fn text_tag_make(
             if resolved.is_some() {
                 bind(tag, CStr::from_ptr(property), CStr::from_ptr(v));
             }
-            set_string_property(tag, pspec, resolved.unwrap_or(v));
+            set_string_property(tag, pspec, resolved.as_deref().map_or(v, CStr::as_ptr));
         } else {
             gobject::g_object_set_property(tag as *mut gobject::GObject, property, value);
         }
@@ -187,7 +181,7 @@ pub extern "C" fn text_tags_refresh_all() {
                 let pspec = gobject::g_object_class_find_property(klass, b.property.as_ptr());
                 if let Some(value) = resolve(b.role.as_bytes()) {
                     if !pspec.is_null() {
-                        set_string_property(tag as *mut gtk::GtkTextTag, pspec, value);
+                        set_string_property(tag as *mut gtk::GtkTextTag, pspec, value.as_ptr());
                     }
                 }
             }

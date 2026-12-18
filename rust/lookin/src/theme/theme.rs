@@ -44,11 +44,10 @@ thread_local! {
 /// The palette's colours defined, then the source with its font roles expanded
 unsafe fn sheet_load(sheet: &Sheet) {
     let defines = palette_css_defines();
-    let source = fonts_expand(sheet.source.as_ptr());
-    let css = glib::g_strconcat(defines, source, std::ptr::null::<c_char>());
+    let source = crate::glib::cstring(&fonts_expand(sheet.source.to_bytes()));
+    let css = glib::g_strconcat(defines, source.as_ptr(), std::ptr::null::<c_char>());
     gtk::gtk_css_provider_load_from_string(sheet.provider, css);
     glib::g_free(css.cast());
-    glib::g_free(source.cast());
     glib::g_free(defines.cast());
 }
 

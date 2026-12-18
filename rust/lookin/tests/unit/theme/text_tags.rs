@@ -172,10 +172,8 @@ fn tag_color(tag: *mut gtk::GtkTextTag, property: &str) -> String {
     }
 }
 
-fn resolve_of(s: Option<&str>) -> Option<&'static str> {
-    let c = s.map(cstr);
-    // SAFETY: NULL or a C string; the result is NULL or static
-    unsafe { borrowed(text_tags_resolve(c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()))) }
+fn resolve_of(s: &str) -> Option<String> {
+    text_tags_resolve(s)
 }
 
 fn st(p: *const c_char) -> Option<&'static str> {
@@ -202,11 +200,10 @@ fn unref<T>(o: *mut T) {
 fn resolve() {
     palette_reset();
     fonts_reset();
-    assert_eq!(resolve_of(Some("@accent")), st(palette_default(pal("accent"))));
-    assert_eq!(resolve_of(Some("@font_code")), st(fonts_family(FONT_CODE)));
-    assert_eq!(resolve_of(Some("@nope")), None);
-    assert_eq!(resolve_of(Some("#123456")), None);
-    assert_eq!(resolve_of(None), None);
+    assert_eq!(resolve_of("@accent").as_deref(), st(palette_default(pal("accent"))));
+    assert_eq!(resolve_of("@font_code"), Some(fonts_family(FONT_CODE)));
+    assert_eq!(resolve_of("@nope"), None);
+    assert_eq!(resolve_of("#123456"), None);
 }
 
 fn create_and_refresh() {
@@ -226,13 +223,12 @@ fn create_and_refresh() {
     );
     assert_eq!(tag_int(tag, "weight"), 700);
     assert_eq!(Some(tag_color(tag, "foreground-rgba").as_str()), st(palette_default(pal("accent"))));
-    assert_eq!(tag_string(tag, "family").as_deref(), st(fonts_family(FONT_CODE)));
+    assert_eq!(tag_string(tag, "family"), Some(fonts_family(FONT_CODE)));
 
     // Theme change: roles follow, literal values stay
     set_color("accent", "#ff0000");
     set_color("error", "#00ff00");
-    // SAFETY: a C string
-    unsafe { fonts_set(FONT_CODE, c"Hack".as_ptr(), 0) };
+    fonts_set(FONT_CODE, Some(b"Hack"), 0);
     text_tags_refresh_all();
     assert_eq!(tag_color(tag, "foreground-rgba"), "#ff0000");
     assert_eq!(tag_color(tag, "underline-rgba"), "#00ff00");

@@ -9,7 +9,7 @@
 use crate::glib::markup_escape as escape;
 use crate::markup::markdown_link::{markdown_link_connect_label, markdown_link_enabled};
 use crate::markup::md_out::{md_out_append_tagged, MdOut};
-use crate::theme::fonts::family;
+use crate::theme::fonts::fonts_family;
 use crate::theme::palette::{color_bytes, PAL_BG_CODE_INLINE, PAL_LINK, PAL_SYN_ESCAPE};
 use gtk4::prelude::*;
 use std::cell::RefCell;
@@ -127,7 +127,7 @@ fn cell_markup_append(out: &mut Vec<u8>, text: &[u8], start: usize, len: usize, 
                 let size = (FONT_SCALE_CODE * 100.0) as c_int;
                 // As g_markup_printf_escaped() writes it
                 out.extend_from_slice(b"<span font_family=\"");
-                out.extend_from_slice(&escape(&family(FONT_CODE as usize)));
+                out.extend_from_slice(&escape(fonts_family(FONT_CODE).as_bytes()));
                 out.extend_from_slice(format!("\" size=\"{size}%\" foreground=\"").as_bytes());
                 out.extend_from_slice(&escape(&color_bytes(PAL_SYN_ESCAPE as usize)));
                 out.extend_from_slice(b"\" background=\"");

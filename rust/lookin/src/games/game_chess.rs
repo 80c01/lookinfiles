@@ -562,7 +562,7 @@ unsafe extern "C" fn chess_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut c
     cairo::cairo_stroke(cr);
 
     let layout: *mut pango::PangoLayout = pango_cairo_create_layout(cr.cast()).cast();
-    let font_desc = pango::pango_font_description_from_string(fonts_family(FONT_UI));
+    let font_desc = pango::pango_font_description_from_string(crate::glib::cstring(fonts_family(FONT_UI).as_bytes()).as_ptr());
 
     // Rank & file coordinate labels
     pango::pango_font_description_set_size(font_desc, (pad * 0.55 * pango::PANGO_SCALE as f32) as c_int);

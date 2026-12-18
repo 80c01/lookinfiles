@@ -134,10 +134,7 @@ fn apply_saved() {
     write_choice(Some("[Theme]\ncurrent=Mine\n\n[Fonts]\nui_size=17\n"));
     assert!(!apply());
     assert_eq!(color(pal("accent")), "#123456");
-    let css = cstr("@size_normal");
-    // SAFETY: a C string; a new string handed over
-    let sizes = unsafe { owned(fonts_expand(css.as_ptr())) };
-    assert_eq!(sizes.as_deref(), Some("17px"));
+    assert_eq!(fonts_expand(b"@size_normal"), b"17px");
     assert_eq!(printed(), "");
     // Unknown: the default, said on stderr; a broken file skipped
     write_file(&file, "no theme here\n");

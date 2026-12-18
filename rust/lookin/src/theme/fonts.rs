@@ -1,8 +1,10 @@
 //! Application fonts by role (theme/fonts.rs)
 
-use crate::glib::{self, cstr, strdup, Gboolean};
+#![forbid(unsafe_code)]
+
+use crate::glib;
+use std::ffi::c_int;
 use std::sync::Mutex;
-use std::ffi::{c_char, c_int, CStr, CString};
 
 /// Fonts.h
 pub const FONT_UI: c_int = 0;
@@ -34,15 +36,15 @@ const COUNT: usize = 2;
 const MIN_SIZE: c_int = 6;
 const MAX_SIZE: c_int = 72;
 
-const DEFAULTS: [(&CStr, c_int); COUNT] = [
-    (c"Segoe UI, Ubuntu, Cantarell, Noto Sans, sans-serif", 13),
-    (c"Consolas, DejaVu Sans Mono, Liberation Mono, Menlo, Courier New, monospace", 13),
+const DEFAULTS: [(&str, c_int); COUNT] = [
+    ("Segoe UI, Ubuntu, Cantarell, Noto Sans, sans-serif", 13),
+    ("Consolas, DejaVu Sans Mono, Liberation Mono, Menlo, Courier New, monospace", 13),
 ];
 
 struct State {
-    families: [Option<CString>; COUNT], // None: the default
-    sizes: [c_int; COUNT],              // 0: the default
-    base_code_size: c_int,              // code size of the theme (0: the default)
+    families: [Option<String>; COUNT], // None: the default
+    sizes: [c_int; COUNT],             // 0: the default
+    base_code_size: c_int,             // code size of the theme (0: the default)
 }
 
 // Global, not per thread: a worker thread may read the fonts too
@@ -57,14 +59,8 @@ fn valid_role(role: c_int) -> Option<usize> {
 }
 
 /// The family list of a role, as set or the default
-/// The family of a role (FONT_UI...)
-pub fn family(role: usize) -> Vec<u8> {
-    with_state(|s| s.families[role].as_deref().unwrap_or(DEFAULTS[role].0).to_bytes().to_vec())
-}
-
-/// The same as a C string, valid until the next fonts_set() / fonts_reset()
-fn family_ptr(role: usize) -> *const c_char {
-    with_state(|s| s.families[role].as_deref().unwrap_or(DEFAULTS[role].0).as_ptr())
+fn family(role: usize) -> String {
+    with_state(|s| s.families[role].clone().unwrap_or_else(|| DEFAULTS[role].0.to_owned()))
 }
 
 fn size(role: usize) -> c_int {
@@ -76,25 +72,28 @@ fn size(role: usize) -> c_int {
     }
 }
 
-pub extern "C" fn fonts_family(role: c_int) -> *const c_char {
+/// The family list of a role (FONT_UI...): "Segoe UI, Ubuntu, ..., sans-serif"
+pub fn fonts_family(role: c_int) -> String {
     match valid_role(role) {
-        Some(r) => family_ptr(r),
+        Some(r) => family(r),
         None => {
             glib::return_if_fail_warning(c"fonts_family", c"valid_role(role)");
-            c"sans-serif".as_ptr()
+            "sans-serif".to_owned()
         }
     }
 }
 
 /// The families of TeX math, best first
-pub const MATH_FAMILY: &std::ffi::CStr =
-    c"Latin Modern Roman, CMU Serif, STIX Two Text, Libertinus Serif, Cambria, DejaVu Serif, Noto Serif, Liberation Serif, Times New Roman, serif";
+pub const MATH_FAMILY: &str =
+    "Latin Modern Roman, CMU Serif, STIX Two Text, Libertinus Serif, Cambria, DejaVu Serif, Noto Serif, Liberation Serif, Times New Roman, serif";
 
-pub extern "C" fn fonts_math_family() -> *const c_char {
-    MATH_FAMILY.as_ptr()
+/// MATH_FAMILY
+pub fn fonts_math_family() -> &'static str {
+    MATH_FAMILY
 }
 
-pub extern "C" fn fonts_size(role: c_int) -> c_int {
+/// The size of a role in pixels
+pub fn fonts_size(role: c_int) -> c_int {
     match valid_role(role) {
         Some(r) => size(r),
         None => {
@@ -104,8 +103,9 @@ pub extern "C" fn fonts_size(role: c_int) -> c_int {
     }
 }
 
-/// None empty, nothing that could break CSS or markup
-pub fn valid_family(family: &[u8]) -> bool {
+/// A family list to accept: not empty, nothing that could break CSS or
+/// markup (names of letters, digits, spaces, '-' and '_')
+pub fn fonts_valid_family(family: &[u8]) -> bool {
     !family.is_empty()
         && family.split(|&c| c == b',').all(|name| {
             let name = glib::strip(name);
@@ -113,93 +113,88 @@ pub fn valid_family(family: &[u8]) -> bool {
         })
 }
 
-/// # Safety
-/// `family` is NULL or a C string.
-pub unsafe extern "C" fn fonts_valid_family(family: *const c_char) -> Gboolean {
-    cstr(family).is_some_and(valid_family) as Gboolean
-}
-
-/// # Safety
-/// `family` is NULL or a C string.
-pub unsafe extern "C" fn fonts_set(role: c_int, family: *const c_char, size_px: c_int) -> Gboolean {
+/// Set the family list (None: keep it) and the size (0: keep it) of a
+/// role; false, changing nothing, when one is invalid
+pub fn fonts_set(role: c_int, family: Option<&[u8]>, size_px: c_int) -> bool {
     let Some(r) = valid_role(role) else {
         glib::return_if_fail_warning(c"fonts_set", c"valid_role(role)");
-        return 0;
+        return false;
     };
-    let family = cstr(family);
-    if family.is_some_and(|f| !valid_family(f)) || (size_px != 0 && !(MIN_SIZE..=MAX_SIZE).contains(&size_px)) {
-        return 0;
+    if family.is_some_and(|f| !fonts_valid_family(f)) || (size_px != 0 && !(MIN_SIZE..=MAX_SIZE).contains(&size_px)) {
+        return false;
     }
     with_state(|s| {
         if let Some(f) = family {
-            s.families[r] = Some(CString::new(f).unwrap_or_default());
+            // ASCII: checked above
+            s.families[r] = Some(String::from_utf8_lossy(f).into_owned());
         }
         if size_px != 0 {
             s.sizes[r] = size_px;
         }
     });
-    1
+    true
 }
 
-pub extern "C" fn fonts_reset() {
+/// The default families and sizes
+pub fn fonts_reset() {
     with_state(|s| {
         s.families = [None, None];
         s.sizes = [0; COUNT];
     });
 }
 
-pub extern "C" fn fonts_mark_base() {
+/// The current code size is the theme's (100 % of the zoom)
+pub fn fonts_mark_base() {
     let code = size(CODE);
     with_state(|s| s.base_code_size = code);
 }
 
-pub extern "C" fn fonts_zoom_percent() -> c_int {
+/// The code size in percent of the theme's
+pub fn fonts_zoom_percent() -> c_int {
     let base = with_state(|s| s.base_code_size);
     let base = if base > 0 { base } else { DEFAULTS[CODE].1 };
     (size(CODE) * 100 + base / 2) / base
 }
 
-fn is_generic(name: &[u8]) -> bool {
-    [&b"sans-serif"[..], b"serif", b"monospace", b"cursive", b"fantasy", b"system-ui"].iter().any(|g| name.eq_ignore_ascii_case(g))
+fn is_generic(name: &str) -> bool {
+    ["sans-serif", "serif", "monospace", "cursive", "fantasy", "system-ui"].iter().any(|g| name.eq_ignore_ascii_case(g))
 }
 
 /// The family list for CSS: "'Segoe UI', 'Ubuntu', ..., sans-serif"
-pub fn css_family(role: usize) -> Vec<u8> {
+fn css_family(role: usize) -> String {
     let family = family(role);
-    let mut css = Vec::new();
+    let mut css = String::new();
     if family.is_empty() {
         return css;
     }
-    for name in family.split(|&c| c == b',').map(glib::strip) {
+    for name in family.split(',').map(str::trim) {
         if !css.is_empty() {
-            css.extend_from_slice(b", ");
+            css.push_str(", ");
         }
         if is_generic(name) {
-            css.extend_from_slice(name);
+            css.push_str(name);
         } else {
-            css.push(b'\'');
-            css.extend_from_slice(name);
-            css.push(b'\'');
+            css.push('\'');
+            css.push_str(name);
+            css.push('\'');
         }
     }
     css
 }
 
-pub extern "C" fn fonts_css_family(role: c_int) -> *mut c_char {
+/// The family list of a role for CSS: "'Segoe UI', 'Ubuntu', ..., sans-serif"
+pub fn fonts_css_family(role: c_int) -> String {
     // fonts_family() of an invalid role warns and gives "sans-serif"
     match valid_role(role) {
-        Some(r) => strdup(&css_family(r)),
-        None => {
-            fonts_family(role);
-            strdup(b"sans-serif")
-        }
+        Some(r) => css_family(r),
+        None => fonts_family(role),
     }
 }
 
 /// The value of a token, None if unknown
-fn token_value(name: &[u8]) -> Option<Vec<u8>> {
+fn token_value(name: &[u8]) -> Option<String> {
     let ui = size(UI);
-    let px = |n: c_int| format!("{n}px").into_bytes();
+    let px = |n: c_int| format!("{n}px");
     Some(match name {
         b"font_ui" => css_family(UI),
         b"font_code" => css_family(CODE),
@@ -213,14 +208,14 @@ fn token_value(name: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Copy of css with the @font_... and @size_... tokens replaced
-pub fn expand(css: &[u8]) -> Vec<u8> {
+pub fn fonts_expand(css: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(css.len());
     let mut p = 0;
     while p < css.len() {
         if css[p] == b'@' {
             let end = p + 1 + css[p + 1..].iter().take_while(|&&c| c.is_ascii_alphanumeric() || c == b'_').count();
             if let Some(v) = token_value(&css[p + 1..end]) {
-                out.extend_from_slice(&v);
+                out.extend_from_slice(v.as_bytes());
                 p = end;
                 continue;
             }
@@ -229,16 +224,4 @@ pub fn expand(css: &[u8]) -> Vec<u8> {
         p += 1;
     }
     out
-}
-
-/// # Safety
-/// `css` is NULL or a C string.
-pub unsafe extern "C" fn fonts_expand(css: *const c_char) -> *mut c_char {
-    match cstr(css) {
-        Some(c) => strdup(&expand(c)),
-        None => {
-            glib::return_if_fail_warning(c"fonts_expand", c"css != NULL");
-            std::ptr::null_mut()
-        }
-    }
 }
