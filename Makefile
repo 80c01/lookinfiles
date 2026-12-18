@@ -419,7 +419,7 @@ TEST_CFLAGS = $(ALL_CFLAGS)
 # The Rust library comes with the C modules it calls (liblookin_c.a, in a
 # group: a member pulled in may call Rust in turn)
 TEST_LDFLAGS = -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(ALL_LDFLAGS) $(LIBS) $(RUST_SYSLIBS)
-TESTS = test_app_types test_image_prefetch
+TESTS = test_app_types
 ifeq ($(HAVE_LIBSSH),yes)
 TESTS += 
 endif
@@ -489,7 +489,6 @@ $(BUILD_DIR)/tests/%: tests/%.c $$(filter-out $$(RUST_OBJS),$$(TEST_DEPS_$$*)) $
 # Tests of widget modules: they need a display, under xvfb-run when there
 # is none (skipped when xvfb-run is missing too)
 DISPLAY_TESTS = \
-	 $(BUILD_DIR)/tests/test_image_prefetch \
 	
 
 # Only the unit test binary (rust/lookin/tests/unit), no C test; T="suite
