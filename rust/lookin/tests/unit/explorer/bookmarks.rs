@@ -599,8 +599,7 @@ fn delete() {
     }
     setup_sample();
     let app = app();
-    // SAFETY: a C string; the path handed over
-    let snapshot = unsafe { owned(session_snapshot_path(c"0123abcd".as_ptr())) }.unwrap();
+    let snapshot = session_snapshot_path(b"0123abcd").unwrap().into_string().unwrap();
     let dir = std::path::Path::new(&snapshot).parent().unwrap().to_path_buf();
     // (the C ignored the results)
     let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir);

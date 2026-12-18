@@ -68,7 +68,7 @@ pub unsafe extern "C" fn bookmarks_activate_selected(app: *mut AppData) {
     let target = target.as_ptr();
 
     // A saved workspace opens in a new workspace (session_bookmark.c)
-    if !session_target_id(target).is_null() {
+    if crate::glib::cstr(target).and_then(session_target_id).is_some() {
         gffi::g_free((*app).session_open_target.cast());
         (*app).session_open_target = gffi::g_strdup(target);
         app_emit(app, APP_EVENT_OPEN_WORKSPACE_BOOKMARK);

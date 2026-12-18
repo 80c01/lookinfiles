@@ -53,7 +53,7 @@ pub unsafe extern "C" fn bookmark_display_location(target: *const c_char) -> *mu
     if target.is_null() {
         return gffi::g_strdup(c"".as_ptr());
     }
-    if !session_target_id(target).is_null() {
+    if crate::glib::cstr(target).and_then(session_target_id).is_some() {
         return gffi::g_strdup(tr_static("Saved workspace"));
     }
     if crate::glib::cstr(target).and_then(deep_search_target_id).is_some() {
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn bookmark_item_dialog(app: *mut AppData, spec: *const Bo
     let mut target_entry = null_mut();
     let mut picker = null_mut();
     // A saved workspace or search keeps its target: only its name and folder change
-    let fixed_target = !is_folder && (!session_target_id(spec.target).is_null() || crate::glib::cstr(spec.target).and_then(deep_search_target_id).is_some());
+    let fixed_target = !is_folder && (crate::glib::cstr(spec.target).and_then(session_target_id).is_some() || crate::glib::cstr(spec.target).and_then(deep_search_target_id).is_some());
     if is_folder {
         gtk::gtk_box_append(bx.cast(), field_label(tr_static("Icon")));
         picker = icon_picker_new(NOTEBOOK_ICONS.iter().map(|i| i.as_ptr()).chain([std::ptr::null()]).collect::<Vec<_>>().as_ptr(), spec.icon, None, null_mut());

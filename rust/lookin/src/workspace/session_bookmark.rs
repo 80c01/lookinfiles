@@ -90,11 +90,15 @@ pub unsafe extern "C" fn session_bookmark_save(app: *mut AppData) {
     }
 
     let id = session_snapshot_new_id();
-    let path = session_snapshot_path(id);
-    let target = session_target_make(id);
+    let path = session_snapshot_path(&id);
+    let target = session_target_make(&id).map(|t| crate::glib::cstring(&t));
     let mut err: *mut gffi::GError = null_mut();
-    if !path.is_null() && !target.is_null() && session_save_workspace(app, ws, path, &mut err) != FALSE {
-        bookmarks_add_session(app, name, target);
+    let saved = match (&path, &target) {
+        (Some(path), Some(target)) if session_save_workspace(app, ws, path.as_ptr(), &mut err) != FALSE => Some(target),
+        _ => None,
+    };
+    if let Some(target) = saved {
+        bookmarks_add_session(app, name, target.as_ptr());
     } else {
         let format = tr("Could not save the workspace:\n%s");
         let msg = gffi::g_strdup_printf(format.as_ptr(), if err.is_null() { tr_static("unknown error") } else { (*err).message });
@@ -104,9 +108,6 @@ pub unsafe extern "C" fn session_bookmark_save(app: *mut AppData) {
     if !err.is_null() {
         gffi::g_error_free(err);
     }
-    gffi::g_free(target.cast());
-    gffi::g_free(path.cast());
-    gffi::g_free(id.cast());
     gffi::g_free(name.cast());
 }
 
@@ -121,9 +122,9 @@ pub unsafe extern "C" fn session_bookmark_open(app: *mut AppData) {
     }
     let target = (*app).session_open_target;
     (*app).session_open_target = null_mut();
-    let path = session_snapshot_path(session_target_id(target));
+    let path = crate::glib::cstr(target).and_then(session_target_id).and_then(session_snapshot_path);
     let mut err: *mut gffi::GError = null_mut();
-    if path.is_null() || session_open_workspace(app, path, &mut err) == FALSE {
+    if path.as_ref().is_none_or(|p| session_open_workspace(app, p.as_ptr(), &mut err) == FALSE) {
         let format = tr("Could not open this workspace:\n%s");
         let msg = gffi::g_strdup_printf(format.as_ptr(), if err.is_null() { tr_static("unknown error") } else { (*err).message });
         bookmark_message(app, tr_static("Open Workspace"), msg, tr_static("_Close"), null_mut());
@@ -132,6 +133,5 @@ pub unsafe extern "C" fn session_bookmark_open(app: *mut AppData) {
     if !err.is_null() {
         gffi::g_error_free(err);
     }
-    gffi::g_free(path.cast());
     gffi::g_free(target.cast());
 }

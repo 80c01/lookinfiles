@@ -4,11 +4,11 @@
 //! was left, recent folders and files saved in recent.ini. HOME and the XDG
 //! directories point to a temporary directory.
 
-use crate::support::{borrowed, cstr, owned, Suite};
+use crate::support::{borrowed, cstr, Suite};
 use lookin::core::app_types::{AppData, MAX_VIRTUAL_LAYOUTS};
 use lookin::explorer::nav_history::*;
 use lookin::glib::ptr_array_items;
-use lookin::workspace::session_store::{recent_default_path, recent_list_free, recent_list_load};
+use lookin::workspace::session_store::{recent_default_path, recent_list_load};
 use std::cell::RefCell;
 use std::ffi::c_char;
 use std::path::PathBuf;
@@ -309,11 +309,6 @@ fn selection() {
     free_app(app);
 }
 
-fn str_at(list: *mut lookin::glib::GPtrArray, i: usize) -> Option<String> {
-    // SAFETY: a GPtrArray of C strings
-    unsafe { borrowed(ptr_array_items::<c_char>(list)[i]) }.map(str::to_owned)
-}
-
 fn recent() {
     let mut app = new_app();
     let a = &mut *app;
@@ -328,22 +323,15 @@ fn recent() {
         nav_history_file_opened(a, null());
         nav_history_file_opened(null_mut(), f.as_ptr());
     }
-    // SAFETY: the recent list of nav_history, alive with it
-    let recent = unsafe { &*nav_history_recent(a) };
+    let recent = nav_history_recent(a);
     let b = dir_path("b");
-    assert_eq!(str_at(recent.folders, 0), Some(b.clone()));
-    // SAFETY: a live GPtrArray
-    assert_eq!(unsafe { (*recent.files).len }, 1);
-    assert_eq!(str_at(recent.files, 0), Some(file.clone()));
+    let first = |l: &[std::ffi::CString]| l.first().map(|s| s.to_str().unwrap().to_owned());
+    assert_eq!(first(&recent.folders), Some(b.clone()));
+    assert_eq!(recent.files.len(), 1);
+    assert_eq!(first(&recent.files), Some(file.clone()));
     // Saved at once
-    let path = recent_default_path();
-    // SAFETY: a C string; the list is freed below
-    unsafe {
-        let back = recent_list_load(path);
-        assert_eq!(str_at((*back).folders, 0), Some(b));
-        assert_eq!(str_at((*back).files, 0), Some(file));
-        recent_list_free(back);
-        drop(owned(path));
-    }
+    let back = recent_list_load(&recent_default_path());
+    assert_eq!(first(&back.folders), Some(b));
+    assert_eq!(first(&back.files), Some(file));
     free_app(app);
 }

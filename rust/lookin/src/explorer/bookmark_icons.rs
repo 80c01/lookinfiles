@@ -38,7 +38,7 @@ pub unsafe extern "C" fn bookmark_icon_apply(row: *mut ExplorerRow) {
     let kind = if is_uri { PATH_KIND_UNKNOWN } else { path_kind_lookup(crate::glib::cstr(target).unwrap_or_default()) };
     let base = if kind == PATH_KIND_FILE { gffi::g_path_get_basename(target) } else { null_mut() };
     explorer_row_set_icon_name(row, base);
-    let glyph = if !session_target_id(target).is_null() {
+    let glyph = if crate::glib::cstr(target).and_then(session_target_id).is_some() {
         c"view-dual"
     } else if crate::glib::cstr(target).and_then(deep_search_target_id).is_some() {
         c"edit-find"

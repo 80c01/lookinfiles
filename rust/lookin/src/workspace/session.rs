@@ -23,38 +23,43 @@ use crate::terminal::terminal::terminal_workspace_box;
 #[cfg(have_vte)]
 use crate::workspace::layout_store::{term_layout_count, term_layout_parse};
 use crate::workspace::layout_store::SavedLayout;
-use crate::workspace::session_store::{session_add_workspace, session_default_path, session_free, session_load,
-                                      session_new, session_save, Session, SessionWorkspace};
+use crate::workspace::session_store::{session_default_path, session_load, session_save, Session, SessionWorkspace};
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gl;
-use std::ffi::{c_char, c_int, CStr};
+use gtk4::glib::translate::IntoGlibPtr;
+use std::ffi::{c_char, c_int, CStr, CString};
 use std::ptr::null_mut;
 
 // SidebarView (app_types.rs)
 use crate::core::app_types::SIDEBAR_VIEW_FILES;
 
-/// The keys of a set, sorted, as a NULL-terminated vector (g_strfreev)
-unsafe fn set_to_strv(set: *mut gl::GHashTable) -> *mut *mut c_char {
-    let mut keys: Vec<*const c_char> = Vec::new();
+/// The keys of a set, sorted
+unsafe fn set_keys(set: *mut gl::GHashTable) -> Vec<Vec<u8>> {
+    let mut keys: Vec<Vec<u8>> = Vec::new();
     if !set.is_null() {
         let mut it: gl::GHashTableIter = std::mem::zeroed();
         let mut key: gl::gpointer = null_mut();
         gl::g_hash_table_iter_init(&mut it, set);
         while gl::g_hash_table_iter_next(&mut it, &mut key, null_mut()) != FALSE {
-            keys.push(key as *const c_char);
+            keys.push(CStr::from_ptr(key as *const c_char).to_bytes().to_vec());
         }
     }
-    keys.sort_by(|a, b| CStr::from_ptr(*a).cmp(CStr::from_ptr(*b)));
-    let out = gl::g_malloc0_n(keys.len() + 1, std::mem::size_of::<*mut c_char>()) as *mut *mut c_char;
-    for (i, k) in keys.iter().enumerate() {
-        *out.add(i) = gl::g_strdup(*k);
-    }
-    out
+    keys.sort();
+    keys
+}
+
+/// A NULL-terminated vector of the strings (alive while they are)
+fn ptrs(items: &[CString]) -> Vec<*const c_char> {
+    items.iter().map(|i| i.as_ptr()).chain([std::ptr::null()]).collect()
+}
+
+fn opt_ptr(s: &Option<CString>) -> *const c_char {
+    s.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())
 }
 
 /// The panels of a workspace, its split sizes and terminal panes
-unsafe fn capture_panels(ws: *const VirtualLayout) -> *mut SavedLayout {
+unsafe fn capture_panels(ws: *const VirtualLayout) -> SavedLayout {
     let mut l = SavedLayout::new(b"Session");
     let w = &*ws;
     l.files_vis = w.files_vis;
@@ -71,7 +76,7 @@ unsafe fn capture_panels(ws: *const VirtualLayout) -> *mut SavedLayout {
         let terms = term_layout_capture_box(terminal_workspace_box(ws).cast());
         l.terminals = crate::glib::cstring(&crate::glib::take(terms).unwrap_or_default());
     }
-    Box::into_raw(Box::new(l))
+    l
 }
 
 /// Give the current workspace (its editor tabs reopened) these panels
@@ -100,33 +105,37 @@ unsafe fn restore_panels(app: *mut AppData, l: &SavedLayout) {
     }
 }
 
-/// Add workspace i to s with everything the session keeps of it; NULL when
+/// Add workspace i to s with everything the session keeps of it; false when
 /// it has no folder
-unsafe fn capture_workspace(app: *mut AppData, s: *mut Session, i: c_int) -> *mut SessionWorkspace {
+unsafe fn capture_workspace(app: *mut AppData, s: &mut Session, i: c_int) -> bool {
     let ws: *mut VirtualLayout = &mut (*app).workspaces[i as usize];
     if (*ws).base_dir.is_null() {
-        return null_mut();
+        return false;
     }
-    let expanded = set_to_strv((*ws).expanded_paths);
+    let expanded = set_keys((*ws).expanded_paths);
     let tabs = gl::g_ptr_array_new_with_free_func(Some(gl::g_free));
     let mut preview_tabs: *mut c_char = null_mut();
     let mut editor_tabs: *mut c_char = null_mut();
     editor_session_capture(app, i, tabs.cast(), &mut preview_tabs, &mut editor_tabs);
-    gl::g_ptr_array_add(tabs, null_mut());
+    let tab_list: Vec<&[u8]> = crate::glib::ptr_array_items::<c_char>(tabs.cast())
+        .iter()
+        .map(|&t| crate::glib::cstr(t).unwrap_or_default())
+        .collect();
     // The bookmarks, notes and remote views keep no file selection
-    let selected = if (*ws).sidebar_view == SIDEBAR_VIEW_FILES { (*ws).selected_path } else { null_mut() };
-    let sw = session_add_workspace(s, (*ws).base_dir, expanded as *const *const c_char, selected, (*ws).show_hidden,
-                                   (*ws).sort_mode, (*tabs).pdata as *const *const c_char);
+    let selected = if (*ws).sidebar_view == SIDEBAR_VIEW_FILES { crate::glib::cstr((*ws).selected_path) } else { None };
+    let sw = s.add_workspace(crate::glib::cstr((*ws).base_dir).unwrap_or_default(),
+                             &expanded.iter().map(Vec::as_slice).collect::<Vec<_>>(), selected, (*ws).show_hidden,
+                             (*ws).sort_mode, &tab_list);
     if !(*ws).remote_id.is_null() && !remote_find_by_id(app, (*ws).remote_id).is_null() {
-        (*sw).remote_id = gl::g_strdup((*ws).remote_id);
+        sw.remote_id = Some(CStr::from_ptr((*ws).remote_id).to_owned());
     }
-    (*sw).view = (*ws).sidebar_view;
-    (*sw).preview_tabs = preview_tabs;
-    (*sw).editor_tabs = editor_tabs;
-    (*sw).panels = capture_panels(ws);
-    gl::g_strfreev(expanded);
+    sw.view = (*ws).sidebar_view;
+    let take = |p: *mut c_char| crate::glib::take(p).map(|v| crate::glib::cstring(&v));
+    sw.preview_tabs = take(preview_tabs);
+    sw.editor_tabs = take(editor_tabs);
+    sw.panels = Some(capture_panels(ws));
     gl::g_ptr_array_unref(tabs);
-    sw
+    true
 }
 
 unsafe fn is_dir(path: *const c_char) -> bool {
@@ -135,32 +144,32 @@ unsafe fn is_dir(path: *const c_char) -> bool {
 
 /// Give the current workspace what sw describes; false when its folder is
 /// gone, or a remote machine no longer mounted (nothing is changed)
-unsafe fn apply_workspace(app: *mut AppData, sw: *const SessionWorkspace) -> bool {
-    let sw = &*sw;
-    if !sw.remote_id.is_null() {
+unsafe fn apply_workspace(app: *mut AppData, sw: &SessionWorkspace) -> bool {
+    if let Some(id) = &sw.remote_id {
         // The machine's folder is empty while it is not connected: connect first
-        let rm = remote_find_by_id(app, sw.remote_id);
+        let rm = remote_find_by_id(app, id.as_ptr());
         if rm.is_null() || remote_connect_machine(app, rm) == FALSE {
             return false;
         }
     }
-    if !is_dir(sw.dir) {
+    if !is_dir(sw.dir.as_ptr()) {
         return false;
     }
-    let selected = if !sw.selected.is_null() && gl::g_file_test(sw.selected, gl::G_FILE_TEST_EXISTS) != FALSE {
-        sw.selected
-    } else {
-        null_mut()
+    let selected = match &sw.selected {
+        Some(s) if gl::g_file_test(s.as_ptr(), gl::G_FILE_TEST_EXISTS) != FALSE => s.as_ptr(),
+        _ => std::ptr::null(),
     };
-    workspace_restore_state(app, (*app).current_ws, sw.dir, sw.expanded as *const *const c_char, selected,
+    let expanded = ptrs(&sw.expanded);
+    workspace_restore_state(app, (*app).current_ws, sw.dir.as_ptr(), expanded.as_ptr(), selected,
                             sw.show_hidden, sw.sort_mode, sw.view);
-    if !sw.remote_id.is_null() {
+    if let Some(id) = &sw.remote_id {
         let cur = &mut (*app).workspaces[(*app).current_ws as usize];
         gl::g_free(cur.remote_id.cast());
-        cur.remote_id = gl::g_strdup(sw.remote_id);
+        cur.remote_id = gl::g_strdup(id.as_ptr());
     }
-    editor_session_restore(app, sw.tabs as *const *const c_char, sw.preview_tabs, sw.editor_tabs);
-    if let Some(panels) = sw.panels.as_ref() {
+    let tabs = ptrs(&sw.tabs);
+    editor_session_restore(app, tabs.as_ptr(), opt_ptr(&sw.preview_tabs), opt_ptr(&sw.editor_tabs));
+    if let Some(panels) = &sw.panels {
         restore_panels(app, panels);
     }
     true
@@ -179,23 +188,19 @@ pub unsafe extern "C" fn session_save_now(app: *mut AppData) {
         return;
     }
     app_emit(app, APP_EVENT_LAYOUT_CHANGED); // snapshot the current workspace
-    let s = session_new();
+    let mut s = Session::new();
     for i in 0..(*app).num_workspaces {
-        if !capture_workspace(app, s, i).is_null() && i == (*app).current_ws {
-            (*s).current = (*(*s).workspaces).len as c_int - 1;
+        if capture_workspace(app, &mut s, i) && i == (*app).current_ws {
+            s.current = s.workspaces.len() as c_int - 1;
         }
     }
     let path = session_default_path();
-    let mut err: *mut gl::GError = null_mut();
-    if (*(*s).workspaces).len > 0 && session_save(s, path, (&mut err as *mut *mut gl::GError).cast()) == FALSE {
-        let msg = if !err.is_null() { (*err).message as *const c_char } else { c"?".as_ptr() };
-        gl::g_printerr(c"[ Could not save the session to %s: %s ]\n".as_ptr(), path, msg);
+    if !s.workspaces.is_empty() {
+        if let Err(err) = session_save(&s, &path) {
+            let msg = err.as_ref().map_or("?", |e| e.message());
+            gtk4::glib::g_printerr!("[ Could not save the session to {}: {} ]\n", path.to_string_lossy(), msg);
+        }
     }
-    if !err.is_null() {
-        gl::g_error_free(err);
-    }
-    gl::g_free(path.cast());
-    session_free(s);
 }
 
 /// Save workspace idx to path (a workspace bookmark)
@@ -209,14 +214,17 @@ pub unsafe extern "C" fn session_save_workspace(app: *mut AppData, idx: c_int, p
         return FALSE;
     }
     app_emit(app, APP_EVENT_LAYOUT_CHANGED); // snapshot the current workspace
-    let s = session_new();
+    let mut s = Session::new();
     let mut ok = FALSE;
-    if !capture_workspace(app, s, idx).is_null() {
-        ok = session_save(s, path, error.cast());
+    if capture_workspace(app, &mut s, idx) {
+        match session_save(&s, CStr::from_ptr(path)) {
+            Ok(()) => ok = TRUE,
+            Err(Some(e)) if !error.is_null() => *error = e.into_glib_ptr(),
+            Err(_) => {}
+        }
     } else {
         set_error(error, gio::G_IO_ERROR_NOT_FOUND, tr("This workspace has no folder").as_ptr());
     }
-    session_free(s);
     ok
 }
 
@@ -232,16 +240,15 @@ pub unsafe extern "C" fn session_open_workspace(app: *mut AppData, path: *const 
     if app.is_null() || path.is_null() {
         return FALSE;
     }
-    let s = session_load(path);
-    if s.is_null() {
+    let Some(s) = session_load(CStr::from_ptr(path)) else {
         set_error(error, gio::G_IO_ERROR_NOT_FOUND, tr("The saved workspace is missing or unreadable").as_ptr());
         return FALSE;
-    }
+    };
     // session_load() never returns an empty one
-    let sw = *(*(*s).workspaces).pdata as *const SessionWorkspace;
+    let sw: &SessionWorkspace = &s.workspaces[0];
     let mut ok = FALSE;
-    if (*sw).remote_id.is_null() && !is_dir((*sw).dir) {
-        let msg = gl::g_strdup_printf(tr("Folder not found: %s").as_ptr(), (*sw).dir);
+    if sw.remote_id.is_none() && !is_dir(sw.dir.as_ptr()) {
+        let msg = gl::g_strdup_printf(tr("Folder not found: %s").as_ptr(), sw.dir.as_ptr());
         set_error(error, gio::G_IO_ERROR_NOT_FOUND, msg);
         gl::g_free(msg.cast());
     } else if (*app).num_workspaces >= MAX_VIRTUAL_LAYOUTS as c_int {
@@ -252,7 +259,6 @@ pub unsafe extern "C" fn session_open_workspace(app: *mut AppData, path: *const 
         workspace_add(app);
         ok = apply_workspace(app, sw) as Gboolean;
     }
-    session_free(s);
     ok
 }
 
@@ -264,32 +270,22 @@ pub unsafe extern "C" fn session_restore(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return FALSE;
     }
-    let path = session_default_path();
-    let s = session_load(path);
-    gl::g_free(path.cast());
-    if s.is_null() {
-        return FALSE;
-    }
+    let Some(s) = session_load(&session_default_path()) else { return FALSE };
     let mut shown: c_int = -1;
     let mut current: c_int = 0;
-    let n = (*(*s).workspaces).len;
-    let mut i = 0;
-    while i < n && (i as c_int) < MAX_VIRTUAL_LAYOUTS as c_int {
-        let sw = *(*(*s).workspaces).pdata.add(i as usize) as *const SessionWorkspace;
-        i += 1;
-        if (*sw).remote_id.is_null() && !is_dir((*sw).dir) {
+    for (i, sw) in s.workspaces.iter().enumerate().take(MAX_VIRTUAL_LAYOUTS) {
+        if sw.remote_id.is_none() && !is_dir(sw.dir.as_ptr()) {
             continue; // folder gone
         }
         if shown >= 0 {
             workspace_add(app);
         }
         shown += 1;
-        if (i - 1) as c_int == (*s).current {
+        if i as c_int == s.current {
             current = (*app).current_ws;
         }
         apply_workspace(app, sw); // a remote machine that fails to mount leaves a plain workspace
     }
-    session_free(s);
     if shown < 0 {
         return FALSE;
     }

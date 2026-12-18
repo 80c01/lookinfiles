@@ -10,7 +10,7 @@
 //! Needs a display: skipped without.
 
 use crate::support::display::{self, no_display};
-use crate::support::{owned, setenv, tmp_dir, Suite};
+use crate::support::{setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
@@ -246,7 +246,7 @@ fn quit() {
     // SAFETY (the calls of the case): the AppData of setup(), its loop
     unsafe {
         layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
-        let session = owned(session_default_path()).unwrap();
+        let session = session_default_path().into_string().unwrap();
         let session = Path::new(&session);
         let _ = std::fs::remove_file(session);
         // No unsaved change: confirmed, the session saved

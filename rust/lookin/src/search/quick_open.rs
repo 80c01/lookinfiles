@@ -208,11 +208,11 @@ unsafe extern "C" fn listing_done(_source: *mut gobject::GObject, res: *mut gio:
     p.truncated = l.truncated != 0;
     // Recent files of this project, by rank
     let mut ranks = HashMap::new();
-    let recent = &*nav_history_recent(p.app);
+    let recent = nav_history_recent(p.app);
     let root = cstr(p.root).unwrap_or_default();
     let n = root.len();
-    for i in 0..(*recent.files).len as usize {
-        let path = cstr(*(*recent.files).pdata.add(i) as *const c_char).unwrap_or_default();
+    for (i, path) in recent.files.iter().enumerate() {
+        let path = path.to_bytes();
         if path.len() > n && path.starts_with(root) && path[n] == b'/' {
             ranks.insert(path[n + 1..].to_vec(), i as c_int + 1);
         }
@@ -553,18 +553,18 @@ pub unsafe extern "C" fn quick_open_show_recent(app: *mut AppData) {
     p.recent_mode = true;
     let mut folders = HashSet::new();
     let mut files = Vec::new();
-    let recent: &RecentList = &*nav_history_recent(app);
+    let recent: RecentList = nav_history_recent(app);
     let base = cstr((*app).base_dir);
-    for i in 0..(*recent.folders).len as usize {
-        let dir = cstr(*(*recent.folders).pdata.add(i) as *const c_char).unwrap_or_default();
+    for dir in &recent.folders {
+        let dir = dir.to_bytes();
         if Some(dir) == base {
             continue; // the folder shown
         }
         files.push(cs(dir));
         folders.insert(dir.to_vec());
     }
-    for i in 0..(*recent.files).len as usize {
-        files.push(cs(cstr(*(*recent.files).pdata.add(i) as *const c_char).unwrap_or_default()));
+    for f in &recent.files {
+        files.push(f.clone());
     }
     p.folders = Some(folders);
     p.files = Some(files);

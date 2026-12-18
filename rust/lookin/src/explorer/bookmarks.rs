@@ -690,8 +690,7 @@ unsafe fn bm_add_dialog(app: *mut AppData, init_target: *const c_char, name_hint
 /// Delete the saved workspace or search files of the links in an item
 unsafe fn bm_remove_snapshots(it: &Item) {
     if !it.folder {
-        let id = session_target_id(it.target.as_ptr());
-        if !id.is_null() {
+        if let Some(id) = session_target_id(it.target.as_bytes()) {
             session_snapshot_remove(id);
         }
         if let Some(search_id) = deep_search_target_id(it.target.as_bytes()) {

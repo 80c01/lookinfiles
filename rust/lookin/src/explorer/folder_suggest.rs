@@ -15,9 +15,6 @@ use std::ffi::{c_char, c_int, c_void, CStr};
 
 use crate::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_MAX};
 
-unsafe fn folders_of(app: *mut AppData) -> &'static [*mut c_char] {
-    g::ptr_array_items((*nav_history_recent(app)).folders)
-}
 
 /// The recent folders going on from the path typed
 unsafe fn add_recent_below(folders: &[*mut c_char], text: *const c_char, out: *mut gffi::GPtrArray) {
@@ -73,11 +70,12 @@ unsafe fn add_recent_matching(folders: &[*mut c_char], text: *const c_char, out:
 }
 
 unsafe extern "C" fn add_recent(text: *const c_char, is_path: c_int, out: *mut gffi::GPtrArray, data: *mut c_void) {
-    let folders = folders_of(data.cast());
+    let recent = nav_history_recent(data.cast());
+    let folders: Vec<*mut c_char> = recent.folders.iter().map(|f| f.as_ptr().cast_mut()).collect();
     if is_path != 0 {
-        add_recent_below(folders, text, out);
+        add_recent_below(&folders, text, out);
     } else {
-        add_recent_matching(folders, text, out);
+        add_recent_matching(&folders, text, out);
     }
 }
 

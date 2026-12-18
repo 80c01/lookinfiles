@@ -732,6 +732,13 @@ impl KeyFile {
         g_key_file_set_string_list(self.0, group.as_ptr(), key.as_ptr(), list, n)
     }
 
+    /// g_key_file_set_string_list() of items
+    pub fn set_strings(&self, group: &CStr, key: &CStr, items: &[std::ffi::CString]) {
+        let ptrs: Vec<*const c_char> = items.iter().map(|i| i.as_ptr()).collect();
+        // SAFETY: ptrs holds items.len() C strings, alive meanwhile
+        unsafe { self.set_string_list(group, key, ptrs.as_ptr(), ptrs.len()) }
+    }
+
     pub fn has_key(&self, group: &CStr, key: &CStr) -> bool {
         // SAFETY: C strings
         unsafe { g_key_file_has_key(self.0, group.as_ptr(), key.as_ptr(), std::ptr::null_mut()) != 0 }

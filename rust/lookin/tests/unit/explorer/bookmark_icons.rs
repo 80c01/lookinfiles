@@ -6,7 +6,7 @@
 //! is shown. Needs a display: skipped without one.
 
 use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, iterate, owned, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, iterate, tmp_dir, Suite};
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::AppData;
 use lookin::core::path_kind::{path_kind_check, path_kind_clear, path_kind_lookup};
@@ -151,13 +151,10 @@ fn apply() {
     assert_icon(r, "", "missing");
     let r = append(root_row, "bookmark", "u", "old", c"https://example.org");
     assert_icon(r, "", "link");
-    // SAFETY: C strings; new strings handed over
-    let (ws, search) = unsafe {
-        (
-            cstr(&owned(session_target_make(c"0123abcd".as_ptr())).unwrap()),
-            cstr(&String::from_utf8(deep_search_target_make(b"0123abcd").unwrap()).unwrap()),
-        )
-    };
+    let (ws, search) = (
+        cstr(&String::from_utf8(session_target_make(b"0123abcd").unwrap()).unwrap()),
+        cstr(&String::from_utf8(deep_search_target_make(b"0123abcd").unwrap()).unwrap()),
+    );
     let r = append(root_row, "bookmark", "w", "old", &ws);
     assert_icon(r, "", "view-dual");
     let r = append(root_row, "bookmark", "s", "old", &search);

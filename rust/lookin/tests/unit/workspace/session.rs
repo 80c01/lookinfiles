@@ -12,7 +12,7 @@
 
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi::{g_hash_table_add, g_hash_table_new_full, g_hash_table_size, GError, GHashTable};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
@@ -144,8 +144,7 @@ fn gpath(rel: &str) -> *mut c_char {
 }
 
 fn default_path() -> PathBuf {
-    // SAFETY: the path handed over
-    PathBuf::from(unsafe { owned(session_default_path()) }.unwrap())
+    PathBuf::from(session_default_path().into_string().unwrap())
 }
 
 fn setup(n: c_int) {

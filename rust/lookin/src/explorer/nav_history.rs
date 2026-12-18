@@ -25,24 +25,20 @@ struct FolderHistory {
 
 thread_local! {
     /// The recent folders, loaded on first use
-    static RECENT: Cell<*mut RecentList> = const { Cell::new(null_mut()) };
+    static RECENT: std::cell::RefCell<Option<RecentList>> = const { std::cell::RefCell::new(None) };
     /// The next folder change is a back / forward
     static WALKING: Cell<bool> = const { Cell::new(false) };
 }
 
-unsafe fn recent_get() -> *mut RecentList {
-    if RECENT.get().is_null() {
-        let path = recent_default_path();
-        RECENT.set(recent_list_load(path));
-        gffi::g_free(path.cast());
-    }
-    RECENT.get()
+/// f on the recent lists (loaded at the first call)
+fn with_recent<R>(f: impl FnOnce(&mut RecentList) -> R) -> R {
+    RECENT.with_borrow_mut(|r| f(r.get_or_insert_with(|| recent_list_load(&recent_default_path()))))
 }
 
-unsafe fn recent_save() {
-    let path = recent_default_path();
-    recent_list_save(recent_get(), path, null_mut());
-    gffi::g_free(path.cast());
+fn recent_save() {
+    with_recent(|r| {
+        let _ = recent_list_save(r, &recent_default_path());
+    });
 }
 
 unsafe fn history_of(app: *mut AppData) -> *mut FolderHistory {
@@ -104,7 +100,7 @@ pub unsafe extern "C" fn nav_history_folder_changed(app: *mut AppData, old_dir: 
         }
     }
     WALKING.set(false);
-    recent_list_add((*recent_get()).folders, new_dir);
+    with_recent(|r| recent_list_add(&mut r.folders, cstr(new_dir).unwrap_or_default()));
     recent_save();
 }
 
@@ -116,7 +112,7 @@ pub unsafe extern "C" fn nav_history_file_opened(app: *mut AppData, path: *const
     if app.is_null() || path.is_null() || gffi::g_path_is_absolute(path) == FALSE {
         return;
     }
-    recent_list_add((*recent_get()).files, path);
+    with_recent(|r| recent_list_add(&mut r.files, cstr(path).unwrap_or_default()));
     recent_save();
 }
 
@@ -249,8 +245,8 @@ pub unsafe extern "C" fn nav_history_selection(app: *mut AppData, dir: *const c_
 ///
 /// # Safety
 /// The main thread.
-pub unsafe extern "C" fn nav_history_recent(_app: *mut AppData) -> *const RecentList {
-    recent_get()
+pub fn nav_history_recent(_app: *mut AppData) -> RecentList {
+    with_recent(|r| r.clone())
 }
 
 /// Free the history of a workspace being removed

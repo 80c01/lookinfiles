@@ -9,7 +9,7 @@
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::widget_tree::{children, find, is_type};
-use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use glib::ffi::{g_free, gboolean, gpointer};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
@@ -18,12 +18,11 @@ use lookin::core::app_types::{AppData, MAX_VIRTUAL_LAYOUTS};
 use lookin::explorer::bookmarks::{bookmarks_free, bookmarks_init};
 use lookin::widgets::dialog::{app_dialog_get_type, app_dialog_response, app_dialog_window_overlay_new};
 use lookin::workspace::session_bookmark::{session_bookmark_open, session_bookmark_save};
-use lookin::workspace::session_store::{session_add_workspace, session_free, session_load, session_new, session_save,
-                                       session_snapshot_path, SessionWorkspace};
+use lookin::workspace::session_store::{session_load, session_save, session_snapshot_path, Session};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -212,17 +211,8 @@ fn save() {
     assert!(xml.contains("name=\"My work\""));
     let id = saved_id(&xml).expect("a saved workspace");
     assert_eq!(id.len(), 16);
-    let cid = cstr(&id);
-    // SAFETY: a C string; the path and session freed
-    unsafe {
-        let path = session_snapshot_path(cid.as_ptr());
-        let s = session_load(path);
-        assert!(!s.is_null());
-        let w = *(*(*s).workspaces).pdata as *mut SessionWorkspace;
-        assert_eq!(borrowed((*w).dir), dir.to_str());
-        session_free(s);
-        g_free(path.cast());
-    }
+    let s = session_load(&session_snapshot_path(id.as_bytes()).unwrap()).expect("the saved session");
+    assert_eq!(s.workspaces[0].dir.to_str().ok(), dir.to_str());
 
     // Left blank: the folder's name
     TYPED.set(Some("  "));
@@ -302,18 +292,13 @@ fn open_failures() {
     assert!(seen().contains("The saved workspace is missing or unreadable"));
 
     // A saved workspace whose folder exists, all workspaces in use
-    // SAFETY: C strings; the path g_malloc'd, the session freed
-    unsafe {
-        let path = owned(session_snapshot_path(c"00ff".as_ptr())).expect("snapshot path");
-        std::fs::create_dir_all(Path::new(&path).parent().unwrap()).unwrap();
-        let s = session_new();
-        let r = cstr(root().to_str().unwrap());
-        session_add_workspace(s, r.as_ptr(), null(), null(), 0, 0, null());
-        let p = cstr(&path);
-        assert!(session_save(s, p.as_ptr(), null_mut()) != 0);
-        session_free(s);
-        (*app).num_workspaces = MAX_VIRTUAL_LAYOUTS as c_int;
-    }
+    let path = session_snapshot_path(b"00ff").expect("snapshot path");
+    std::fs::create_dir_all(Path::new(path.to_str().unwrap()).parent().unwrap()).unwrap();
+    let mut s = Session::new();
+    s.add_workspace(root().to_str().unwrap().as_bytes(), &[], None, 0, 0, &[]);
+    assert!(session_save(&s, &path).is_ok());
+    // SAFETY: a live AppData
+    unsafe { (*app).num_workspaces = MAX_VIRTUAL_LAYOUTS as c_int };
     run_open(app, &format!("{SESSION_TARGET_PREFIX}00ff"));
     assert_eq!(DIALOGS.get(), 3);
     assert!(seen().contains(&format!("All {MAX_VIRTUAL_LAYOUTS} workspaces are in use")));
