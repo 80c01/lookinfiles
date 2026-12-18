@@ -10,7 +10,7 @@ use crate::theme::file_type_icons::FILE_TYPE_ICON_COLORS;
 use crate::theme::fonts::{fonts_expand, fonts_mark_base};
 use crate::theme::icon_sets::icon_sets_use;
 use crate::theme::palette::palette_css_defines;
-use crate::theme::theme_store::{font_choice_clear, theme_store_apply, theme_store_apply_fonts, theme_store_choice_path,
+use crate::theme::theme_store::{theme_store_apply, theme_store_apply_fonts, theme_store_choice_path,
                                 theme_store_icon_set, theme_store_list, theme_store_load_choice, theme_store_load_fonts,
                                 theme_store_user_dir, FontChoice};
 use gtk4::ffi as gtk;
@@ -18,10 +18,8 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_uint, CStr, CString};
-use std::ptr::null_mut;
 
 type Gboolean = glib::gboolean;
-const TRUE: Gboolean = 1;
 
 use crate::theme::theme_store::THEME_DEFAULT_NAME;
 
@@ -91,38 +89,35 @@ pub extern "C" fn theme_reload() {
 /// remembered in theme.ini (the default theme if it is missing or invalid;
 /// problems are reported on stderr). Returns TRUE for a dark theme.
 pub extern "C" fn theme_apply_saved() -> Gboolean {
-    // SAFETY: theme_store's C API, its strings and arrays freed here
-    unsafe {
-        let dir = theme_store_user_dir();
-        let choice_path = theme_store_choice_path();
-        let errors = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-        let themes = theme_store_list(dir, errors.cast());
-        for i in 0..(*errors).len {
-            let e = *(*errors).pdata.add(i as usize) as *const c_char;
-            glib::g_printerr(c"[ Theme skipped: %s ]\n".as_ptr(), e);
-        }
-        let name = theme_store_load_choice(choice_path);
-        let mut dark: Gboolean = TRUE;
-        let mut error: *mut glib::GError = null_mut();
-        if theme_store_apply(themes, name, &mut dark, (&mut error as *mut *mut glib::GError).cast()) == 0 {
-            glib::g_printerr(c"[ Theme \"%s\" not applied: %s ]\n".as_ptr(), name, (*error).message);
-            glib::g_error_free(error);
-            theme_store_apply(themes, THEME_DEFAULT_NAME.as_ptr(), &mut dark, null_mut());
-        }
-        // The user's fonts over the theme's; zoom measured from the theme
-        fonts_mark_base();
-        let mut fonts: FontChoice = std::mem::zeroed();
-        theme_store_load_fonts(choice_path, &mut fonts);
-        theme_store_apply_fonts(&fonts);
-        font_choice_clear(&mut fonts);
-        icon_sets_use(theme_store_icon_set());
-        glib::g_free(name.cast());
-        glib::g_ptr_array_free(themes.cast(), TRUE);
-        glib::g_ptr_array_free(errors, TRUE);
-        glib::g_free(choice_path.cast());
-        glib::g_free(dir.cast());
-        dark
+    let dir = theme_store_user_dir();
+    let choice_path = theme_store_choice_path();
+    let mut errors = Vec::new();
+    let themes = theme_store_list(Some(&dir), Some(&mut errors));
+    for e in &errors {
+        printerr(&[&b"[ Theme skipped: "[..], e, b" ]\n"].concat());
     }
+    let name = theme_store_load_choice(Some(&choice_path));
+    let dark = match theme_store_apply(&themes, &name) {
+        Ok(dark) => dark,
+        Err(error) => {
+            printerr(&[&b"[ Theme \""[..], &name, b"\" not applied: ", error.message().as_bytes(), b" ]\n"].concat());
+            theme_store_apply(&themes, THEME_DEFAULT_NAME.to_bytes()).unwrap_or(true)
+        }
+    };
+    // The user's fonts over the theme's; zoom measured from the theme
+    fonts_mark_base();
+    let mut fonts = FontChoice::default();
+    theme_store_load_fonts(Some(&choice_path), &mut fonts);
+    theme_store_apply_fonts(&fonts);
+    let icons = theme_store_icon_set();
+    // SAFETY: NULL or a C string
+    unsafe { icon_sets_use(icons.as_ref().map_or(std::ptr::null(), |s| s.as_ptr())) };
+    dark as Gboolean
+}
+
+/// g_printerr() of a text
+fn printerr(text: &[u8]) {
+    gtk4::glib::g_printerr!("{}", String::from_utf8_lossy(text));
 }
 
 /// Install the global stylesheet (call once at startup); the sheets of

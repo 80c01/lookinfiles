@@ -160,7 +160,7 @@ unsafe fn set_paths(paths: &[Vec<u8>], set: impl FnOnce(*const *const c_char)) {
 /// `id` is NULL or a C string.
 pub unsafe extern "C" fn icon_sets_use(id: *const c_char) {
     let mut id = cstr(id).map(|s| s.to_vec());
-    if id.as_deref().is_some_and(|s| s == b"default" || theme_store_icon_set_valid(cstring(s).as_ptr()) == 0) {
+    if id.as_deref().is_some_and(|s| s == b"default" || !theme_store_icon_set_valid(s)) {
         id = None;
     }
     let same = CURRENT.with(|c| c.borrow().id.as_ref().map(|s| s.as_bytes().to_vec()) == id);
@@ -231,8 +231,7 @@ pub extern "C" fn icon_sets_list() -> *mut *mut c_char {
         let mut path = dir.clone();
         join(&mut path, &entry);
         let known = names.contains(&entry);
-        // SAFETY: a C string
-        if !known && is_dir(&path) && unsafe { theme_store_icon_set_valid(cstring(&entry).as_ptr()) } != 0 {
+        if !known && is_dir(&path) && theme_store_icon_set_valid(&entry) {
             names.push(entry);
         }
     }

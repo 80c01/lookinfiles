@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17254	31881	5848	0	0	262
+# total	17187	31634	5831	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -42,7 +42,7 @@ rust/lookin/src/chrome/new_tab_menu.rs	14	31	11	0	0	2
 rust/lookin/src/chrome/preferences.rs	33	104	8	0	0	1
 rust/lookin/src/chrome/sidebar.rs	33	93	21	0	0	2
 rust/lookin/src/chrome/status_bar.rs	44	145	25	0	0	1
-rust/lookin/src/chrome/themes.rs	56	146	20	0	0	1
+rust/lookin/src/chrome/themes.rs	54	120	20	0	0	1
 rust/lookin/src/chrome/topbar.rs	51	117	26	0	0	1
 rust/lookin/src/chrome/ui.rs	20	35	14	0	0	1
 rust/lookin/src/chrome/user_guide.rs	2	0	0	0	0	0
@@ -358,12 +358,11 @@ rust/lookin/src/terminal/vt_pty.rs	16	72	8	0	0	0
 rust/lookin/src/terminal/vt_pty_windows.rs	16	61	2	0	0	0
 rust/lookin/src/terminal/vt_screen.rs	17	25	15	0	0	0
 rust/lookin/src/test_hooks.rs	60	98	2	0	0	1
-rust/lookin/src/theme/icon_sets.rs	9	28	4	0	0	0
+rust/lookin/src/theme/icon_sets.rs	8	28	4	0	0	0
 rust/lookin/src/theme/icons.rs	40	78	15	0	0	0
 rust/lookin/src/theme/text_style.rs	13	69	9	0	0	0
 rust/lookin/src/theme/text_tags.rs	1	2	0	0	0	0
-rust/lookin/src/theme/theme.rs	6	6	4	0	0	0
-rust/lookin/src/theme/theme_store.rs	31	191	17	0	0	0
+rust/lookin/src/theme/theme.rs	6	2	4	0	0	0
 rust/lookin/src/tools/bench_tool.rs	17	4	0	0	0	0
 rust/lookin/src/tools/preview_tool.rs	4	2	0	0	0	0
 rust/lookin/src/vim/vim_engine.rs	87	49	43	0	0	6
@@ -452,7 +451,7 @@ rust/lookin/tests/unit/chrome/new_tab_menu.rs	14	16	0	0	0	0
 rust/lookin/tests/unit/chrome/preferences.rs	20	23	3	0	0	0
 rust/lookin/tests/unit/chrome/sidebar.rs	39	27	4	0	0	1
 rust/lookin/tests/unit/chrome/status_bar.rs	56	37	5	0	0	1
-rust/lookin/tests/unit/chrome/themes.rs	50	48	8	0	0	1
+rust/lookin/tests/unit/chrome/themes.rs	47	48	8	0	0	1
 rust/lookin/tests/unit/chrome/topbar.rs	39	35	4	0	0	1
 rust/lookin/tests/unit/chrome/ui.rs	12	11	3	0	0	0
 rust/lookin/tests/unit/chrome/user_guide.rs	1	1	0	0	0	0
@@ -752,8 +751,7 @@ rust/lookin/tests/unit/theme/icon_sets.rs	7	1	0	0	0	0
 rust/lookin/tests/unit/theme/icons.rs	16	4	0	0	0	0
 rust/lookin/tests/unit/theme/text_style.rs	17	22	0	0	0	0
 rust/lookin/tests/unit/theme/text_tags.rs	10	15	0	0	0	0
-rust/lookin/tests/unit/theme/theme.rs	10	2	1	0	0	0
-rust/lookin/tests/unit/theme/theme_store.rs	28	26	0	0	0	0
+rust/lookin/tests/unit/theme/theme.rs	8	2	1	0	0	0
 rust/lookin/tests/unit/vim/vim_engine.rs	69	30	12	0	0	0
 rust/lookin/tests/unit/vim/vim_ex.rs	8	6	0	0	0	0
 rust/lookin/tests/unit/vim/vim_motion.rs	9	2	0	0	0	0

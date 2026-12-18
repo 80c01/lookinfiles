@@ -2,12 +2,17 @@
 //! text read with GKeyFile into the Theme records the theme chooser shows,
 //! applied to the palette and font roles.
 
-use crate::glib::{self, cstr, cstring, GHashTable, GPtrArray, Gboolean};
+#![forbid(unsafe_code)]
+
+use crate::core::app_paths::app_config_path;
+use crate::glib::{self, cstring};
+use gtk4::gio;
+use gtk4::glib::{Error, KeyFile, KeyFileFlags};
+use std::collections::HashMap;
+use std::sync::Mutex;
 use crate::theme::fonts::{fonts_reset, fonts_set, fonts_valid_family, fonts_family, fonts_size};
 use crate::theme::palette::{palette_color, palette_description, palette_lookup, palette_name, palette_parse_color, palette_reset, palette_set};
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::ffi::{c_int, CStr, CString};
 
 use crate::theme::fonts::{FONTS_MAX_SIZE, FONTS_MIN_SIZE, FONT_COUNT};
 
@@ -18,7 +23,6 @@ const DEFAULT_NAME: &[u8] = b"Dark Modern"; // THEME_DEFAULT_NAME
 /// Resource path of the bundled .ini files of themes/ (theme.gresource.xml,
 /// made by the Makefile)
 const RESOURCE_DIR: &[u8] = b"/org/lookin/themes/";
-const KEY_FILE_KEEP_COMMENTS: c_int = gtk4::glib::ffi::G_KEY_FILE_KEEP_COMMENTS as c_int;
 
 /// [Fonts] keys of each role: family, size
 const FONT_KEYS: [(&CStr, &CStr); FONT_COUNT] = [(c"ui", c"ui_size"), (c"code", c"code_size")];
@@ -187,124 +191,71 @@ const BUILTIN_THEMES: [&str; 3] = [
     ),
 ];
 
-/// Theme (theme_store.rs)
-#[repr(C)]
+/// A theme: its name, what it inherits and what it sets
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Theme {
-    pub(crate) name: *mut c_char,
-    inherits: *mut c_char, // NULL: starts from the defaults
-    dark: Gboolean,
-    has_dark: Gboolean,
-    icon_set: *mut c_char, // "default" or a set name; NULL: inherited
-    pub(crate) path: *mut c_char, // NULL for a built-in theme
-    colors: *mut GHashTable, // role name -> "#rrggbb"
-    font_family: [*mut c_char; FONT_COUNT],
-    font_size: [c_int; FONT_COUNT],
+    pub name: CString,
+    /// None: starts from the defaults
+    pub inherits: Option<CString>,
+    pub dark: bool,
+    pub has_dark: bool,
+    /// "default" or a set name; None: inherited
+    pub icon_set: Option<CString>,
+    /// None for a built-in theme
+    pub path: Option<CString>,
+    /// Role name -> "#rrggbb"
+    pub colors: HashMap<Vec<u8>, Vec<u8>>,
+    pub font_family: [Option<CString>; FONT_COUNT],
+    pub font_size: [c_int; FONT_COUNT],
 }
 
-/// FontChoice (theme_store.rs)
-#[repr(C)]
+/// The user's fonts, over any theme: None and 0 keep the theme's
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FontChoice {
-    pub(crate) family: [*mut c_char; FONT_COUNT],
-    pub(crate) size: [c_int; FONT_COUNT],
+    pub family: [Option<CString>; FONT_COUNT],
+    pub size: [c_int; FONT_COUNT],
 }
 
-/// The public part of a GError
-#[repr(C)]
-struct GErrorHead {
-    domain: u32,
-    code: c_int,
-    message: *mut c_char,
-}
+/// The error domain "theme-store-error" (code 0)
+#[derive(Clone, Copy)]
+struct ThemeStoreError;
 
-extern "C" {
-    fn g_key_file_new() -> *mut c_void;
-    fn g_key_file_free(kf: *mut c_void);
-    fn g_key_file_load_from_data(kf: *mut c_void, data: *const c_char, length: usize, flags: c_int, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_load_from_file(kf: *mut c_void, file: *const c_char, flags: c_int, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_get_groups(kf: *mut c_void, length: *mut usize) -> *mut *mut c_char;
-    fn g_key_file_get_keys(kf: *mut c_void, group: *const c_char, length: *mut usize, error: *mut *mut c_void) -> *mut *mut c_char;
-    fn g_key_file_has_group(kf: *mut c_void, group: *const c_char) -> Gboolean;
-    fn g_key_file_get_string(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> *mut c_char;
-    fn g_key_file_get_integer(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> c_int;
-    fn g_key_file_set_string(kf: *mut c_void, group: *const c_char, key: *const c_char, string: *const c_char);
-    fn g_key_file_set_boolean(kf: *mut c_void, group: *const c_char, key: *const c_char, value: Gboolean);
-    fn g_key_file_set_integer(kf: *mut c_void, group: *const c_char, key: *const c_char, value: c_int);
-    fn g_key_file_set_comment(kf: *mut c_void, group: *const c_char, key: *const c_char, comment: *const c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_remove_group(kf: *mut c_void, group: *const c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_to_data(kf: *mut c_void, length: *mut usize, error: *mut *mut c_void) -> *mut c_char;
-    fn g_key_file_save_to_file(kf: *mut c_void, filename: *const c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_quark_from_static_string(s: *const c_char) -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_error_free(error: *mut c_void);
-    fn g_hash_table_unref(table: *mut GHashTable);
-    fn g_resources_enumerate_children(path: *const c_char, flags: c_int, error: *mut *mut c_void) -> *mut *mut c_char;
-    fn g_resources_lookup_data(path: *const c_char, flags: c_int, error: *mut *mut c_void) -> *mut c_void;
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_dir_open(path: *const c_char, flags: std::ffi::c_uint, error: *mut *mut c_void) -> *mut c_void;
-    fn g_dir_read_name(dir: *mut c_void) -> *const c_char;
-    fn g_dir_close(dir: *mut c_void);
-    fn g_file_get_contents(path: *const c_char, contents: *mut *mut c_char, len: *mut usize, error: *mut *mut c_void) -> Gboolean;
-    fn g_file_set_contents(path: *const c_char, contents: *const c_char, length: isize, error: *mut *mut c_void) -> Gboolean;
-    fn g_mkdir_with_parents(pathname: *const c_char, mode: c_int) -> c_int;
-    fn g_path_get_dirname(file_name: *const c_char) -> *mut c_char;
-}
-
-/// # Safety
-/// `data` is NULL or a Theme.
-pub unsafe extern "C" fn theme_free(data: *mut c_void) {
-    let t = data.cast::<Theme>();
-    if t.is_null() {
-        return;
+impl gtk4::glib::error::ErrorDomain for ThemeStoreError {
+    fn domain() -> gtk4::glib::Quark {
+        gtk4::glib::Quark::from_str("theme-store-error")
     }
-    let t = &mut *t;
-    for p in [t.name, t.inherits, t.icon_set, t.path] {
-        glib::g_free(p.cast());
+    fn code(self) -> i32 {
+        0
     }
-    if !t.colors.is_null() {
-        g_hash_table_unref(t.colors);
+    fn from(_code: i32) -> Option<Self> {
+        Some(ThemeStoreError)
     }
-    for f in t.font_family {
-        glib::g_free(f.cast());
-    }
-    glib::g_free(data);
 }
 
 // ---- Parsing ----
 
-/// Set error to message (domain "theme-store-error", code 0); false
-unsafe fn fail(error: *mut *mut c_void, message: &[u8]) -> bool {
-    let m = cstring(message);
-    g_set_error_literal(error, g_quark_from_static_string(c"theme-store-error".as_ptr()), 0, m.as_ptr());
-    false
+/// An error of message (domain "theme-store-error", code 0)
+fn fail(message: &[u8]) -> Error {
+    Error::new(ThemeStoreError, &String::from_utf8_lossy(message))
 }
 
 fn icon_set_valid(name: &[u8]) -> bool {
     !name.is_empty() && name.len() <= 64 && name.iter().all(|&c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
-/// # Safety
-/// `name` is NULL or a C string.
-pub unsafe extern "C" fn theme_store_icon_set_valid(name: *const c_char) -> Gboolean {
-    cstr(name).is_some_and(icon_set_valid) as Gboolean
+/// Whether name can name an icon set (letters, digits, - and _)
+pub fn theme_store_icon_set_valid(name: &[u8]) -> bool {
+    icon_set_valid(glib::until_nul(name))
 }
 
 /// Keys of a group (none if missing)
-unsafe fn keys(kf: *mut c_void, group: &CStr) -> Vec<Vec<u8>> {
-    let v = g_key_file_get_keys(kf, group.as_ptr(), null_mut(), null_mut());
-    if v.is_null() {
-        return Vec::new();
-    }
-    let out = glib::strv_items(v);
-    glib::g_strfreev_notify(v.cast());
-    out
+fn keys(kf: &KeyFile, group: &str) -> Vec<Vec<u8>> {
+    kf.keys(group).map(|v| v.iter().map(|k| k.as_bytes().to_vec()).collect()).unwrap_or_default()
 }
 
 /// A key's value, stripped ("" if it does not read)
-unsafe fn value(kf: *mut c_void, group: &CStr, key: &[u8]) -> Vec<u8> {
-    let k = cstring(key);
-    let v = glib::take(g_key_file_get_string(kf, group.as_ptr(), k.as_ptr(), null_mut())).unwrap_or_default();
+fn value(kf: &KeyFile, group: &str, key: &[u8]) -> Vec<u8> {
+    let v = kf.string(group, &String::from_utf8_lossy(key)).map(|v| v.as_bytes().to_vec()).unwrap_or_default();
     glib::strip(&v).to_vec()
 }
 
@@ -312,343 +263,256 @@ fn quoted(v: &[u8]) -> Vec<u8> {
     [b"\"", v, b"\""].concat()
 }
 
-unsafe fn replace(field: &mut *mut c_char, value: Option<&[u8]>) {
-    glib::g_free((*field).cast());
-    *field = value.map_or(null_mut(), glib::strdup);
-}
-
-unsafe fn parse_theme_group(kf: *mut c_void, t: &mut Theme, error: *mut *mut c_void) -> bool {
-    let mut ok = true;
-    for key in keys(kf, c"Theme") {
-        if !ok {
-            break;
-        }
-        let v = value(kf, c"Theme", &key);
+fn parse_theme_group(kf: &KeyFile, t: &mut Theme) -> Result<(), Error> {
+    let mut named = false;
+    for key in keys(kf, "Theme") {
+        let v = value(kf, "Theme", &key);
         match key.as_slice() {
             b"name" => {
                 if v.is_empty() {
-                    ok = fail(error, b"[Theme] name is empty");
-                } else {
-                    replace(&mut t.name, Some(&v));
+                    return Err(fail(b"[Theme] name is empty"));
                 }
+                t.name = cstring(&v);
+                named = true;
             }
-            b"inherits" => replace(&mut t.inherits, Some(&v).filter(|v| !v.is_empty()).map(|v| v.as_slice())),
+            b"inherits" => t.inherits = Some(&v).filter(|v| !v.is_empty()).map(|v| cstring(v)),
             b"dark" => {
                 if v.eq_ignore_ascii_case(b"true") {
-                    t.dark = 1;
+                    t.dark = true;
                 } else if v.eq_ignore_ascii_case(b"false") {
-                    t.dark = 0;
+                    t.dark = false;
                 } else {
-                    ok = fail(error, &[&b"[Theme] dark: "[..], &quoted(&v), b" is not true or false"].concat());
+                    return Err(fail(&[&b"[Theme] dark: "[..], &quoted(&v), b" is not true or false"].concat()));
                 }
-                t.has_dark = 1;
+                t.has_dark = true;
             }
             b"icons" => {
                 if !icon_set_valid(&v) {
-                    ok = fail(error, &[&b"[Theme] icons: "[..], &quoted(&v), b" is not an icon set name (letters, digits, - and _)"].concat());
-                } else {
-                    replace(&mut t.icon_set, Some(&v));
+                    return Err(fail(&[&b"[Theme] icons: "[..], &quoted(&v), b" is not an icon set name (letters, digits, - and _)"].concat()));
                 }
+                t.icon_set = Some(cstring(&v));
             }
-            _ => ok = fail(error, &[&b"[Theme] "[..], &key, b": unknown key (name, dark, inherits, icons)"].concat()),
+            _ => return Err(fail(&[&b"[Theme] "[..], &key, b": unknown key (name, dark, inherits, icons)"].concat())),
         }
     }
-    if ok && t.name.is_null() {
-        ok = fail(error, b"[Theme] name is missing");
+    if !named {
+        return Err(fail(b"[Theme] name is missing"));
     }
-    ok
+    Ok(())
 }
 
-unsafe fn parse_colors_group(kf: *mut c_void, t: &mut Theme, error: *mut *mut c_void) -> bool {
-    for key in keys(kf, c"Colors") {
-        let v = value(kf, c"Colors", &key);
+fn parse_colors_group(kf: &KeyFile, t: &mut Theme) -> Result<(), Error> {
+    for key in keys(kf, "Colors") {
+        let v = value(kf, "Colors", &key);
         if palette_lookup(&key).is_none() {
-            return fail(error, &[&b"[Colors] "[..], &key, b": unknown colour role"].concat());
+            return Err(fail(&[&b"[Colors] "[..], &key, b": unknown colour role"].concat()));
         }
         let Some(color) = palette_parse_color(&v) else {
-            return fail(error, &[&b"[Colors] "[..], &key, b": ", &quoted(&v), b" is not a colour (#rgb or #rrggbb)"].concat());
+            return Err(fail(&[&b"[Colors] "[..], &key, b": ", &quoted(&v), b" is not a colour (#rgb or #rrggbb)"].concat()));
         };
-        glib::g_hash_table_replace(t.colors, glib::strdup(&key).cast(), glib::strdup(&color[..7]).cast());
+        t.colors.insert(key, color[..7].to_vec());
     }
-    true
+    Ok(())
 }
 
-unsafe fn parse_fonts_group(kf: *mut c_void, t: &mut Theme, error: *mut *mut c_void) -> bool {
-    for key in keys(kf, c"Fonts") {
-        let v = value(kf, c"Fonts", &key);
+fn parse_fonts_group(kf: &KeyFile, t: &mut Theme) -> Result<(), Error> {
+    for key in keys(kf, "Fonts") {
+        let v = value(kf, "Fonts", &key);
         let mut known = false;
         for (r, (family_key, size_key)) in FONT_KEYS.iter().enumerate() {
             if key == family_key.to_bytes() {
                 known = true;
                 if !fonts_valid_family(&v) {
-                    return fail(error, &[&b"[Fonts] "[..], &key, b": ", &quoted(&v), b" is not a list of font names"].concat());
+                    return Err(fail(&[&b"[Fonts] "[..], &key, b": ", &quoted(&v), b" is not a list of font names"].concat()));
                 }
-                replace(&mut t.font_family[r], Some(&v));
+                t.font_family[r] = Some(cstring(&v));
             } else if key == size_key.to_bytes() {
                 known = true;
                 let (size, read) = glib::ascii_strtoll(&v);
                 if v.is_empty() || read != v.len() || !((FONTS_MIN_SIZE as i64)..=(FONTS_MAX_SIZE as i64)).contains(&size) {
                     let range = format!(" is not a size in pixels ({FONTS_MIN_SIZE} to {FONTS_MAX_SIZE})");
-                    return fail(error, &[&b"[Fonts] "[..], &key, b": ", &quoted(&v), range.as_bytes()].concat());
+                    return Err(fail(&[&b"[Fonts] "[..], &key, b": ", &quoted(&v), range.as_bytes()].concat()));
                 }
                 t.font_size[r] = size as c_int;
             }
         }
         if !known {
-            return fail(error, &[&b"[Fonts] "[..], &key, b": unknown key (ui, ui_size, code, code_size)"].concat());
+            return Err(fail(&[&b"[Fonts] "[..], &key, b": unknown key (ui, ui_size, code, code_size)"].concat()));
         }
     }
-    true
+    Ok(())
 }
 
-unsafe fn parse(text: *const c_char, path: *const c_char, error: *mut *mut c_void) -> *mut Theme {
-    let kf = g_key_file_new();
-    let mut local: *mut c_void = null_mut();
-    if g_key_file_load_from_data(kf, text, usize::MAX, 0, &mut local) == 0 {
-        let message = cstr((*local.cast::<GErrorHead>()).message).unwrap_or_default();
-        fail(error, &[&b"not a theme file: "[..], message].concat());
-        g_error_free(local);
-        g_key_file_free(kf);
-        return null_mut();
+/// The theme of an INI text (up to its first NUL); path: its file, None
+/// for a built-in theme
+pub fn theme_parse(text: &[u8], path: Option<&[u8]>) -> Result<Theme, Error> {
+    let kf = KeyFile::new();
+    let bytes = gtk4::glib::Bytes::from(glib::until_nul(text));
+    if let Err(e) = kf.load_from_bytes(&bytes, KeyFileFlags::NONE) {
+        return Err(fail(&[&b"not a theme file: "[..], e.message().as_bytes()].concat()));
     }
-    let tp = glib::g_malloc0(std::mem::size_of::<Theme>()).cast::<Theme>();
-    let t = &mut *tp;
-    t.dark = 1;
-    t.path = if path.is_null() { null_mut() } else { glib::g_strdup(path) };
-    t.colors = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(glib::g_free));
-
-    let mut ok = true;
-    let groups = g_key_file_get_groups(kf, null_mut());
-    for g in glib::strv_items(groups) {
-        if !matches!(g.as_slice(), b"Theme" | b"Colors" | b"Fonts") {
-            ok = fail(error, &[&b"["[..], &g, b"]: unknown group (Theme, Colors, Fonts)"].concat());
-            break;
+    let mut t = Theme { dark: true, path: path.map(cstring), ..Theme::default() };
+    for g in kf.groups().iter() {
+        if !matches!(g.as_bytes(), b"Theme" | b"Colors" | b"Fonts") {
+            return Err(fail(&[&b"["[..], g.as_bytes(), b"]: unknown group (Theme, Colors, Fonts)"].concat()));
         }
     }
-    glib::g_strfreev_notify(groups.cast());
-    if ok && g_key_file_has_group(kf, c"Theme".as_ptr()) == 0 {
-        ok = fail(error, b"[Theme] group is missing");
+    if !kf.has_group("Theme") {
+        return Err(fail(b"[Theme] group is missing"));
     }
-    ok = ok && parse_theme_group(kf, t, error) && parse_colors_group(kf, t, error) && parse_fonts_group(kf, t, error);
-    if ok && !t.inherits.is_null() && cstr(t.inherits) == cstr(t.name) {
-        ok = fail(error, b"[Theme] inherits: a theme cannot inherit from itself");
+    parse_theme_group(&kf, &mut t)?;
+    parse_colors_group(&kf, &mut t)?;
+    parse_fonts_group(&kf, &mut t)?;
+    if t.inherits.as_ref() == Some(&t.name) {
+        return Err(fail(b"[Theme] inherits: a theme cannot inherit from itself"));
     }
-    g_key_file_free(kf);
-    if !ok {
-        theme_free(tp.cast());
-        return null_mut();
-    }
-    tp
-}
-
-/// # Safety
-/// `text` is a C string; `path` NULL or a C string; `error` NULL or a
-/// GError location.
-pub unsafe extern "C" fn theme_parse(text: *const c_char, path: *const c_char, error: *mut *mut c_void) -> *mut Theme {
-    if text.is_null() {
-        glib::return_if_fail_warning(c"theme_parse", c"text != NULL");
-        return null_mut();
-    }
-    parse(text, path, error)
+    Ok(t)
 }
 
 // ---- List ----
 
-unsafe fn themes_of<'a>(themes: *mut GPtrArray) -> &'a [*mut Theme] {
-    if themes.is_null() {
-        &[]
-    } else {
-        glib::ptr_array_items::<Theme>(themes)
-    }
+/// The theme named name
+pub fn theme_store_find<'a>(themes: &'a [Theme], name: &[u8]) -> Option<&'a Theme> {
+    let name = glib::until_nul(name);
+    themes.iter().find(|t| t.name.to_bytes() == name)
 }
 
-/// # Safety
-/// `themes` is NULL or an array of Themes; `name` NULL or a C string.
-pub unsafe extern "C" fn theme_store_find(themes: *mut GPtrArray, name: *const c_char) -> *mut Theme {
-    let Some(name) = cstr(name) else {
-        return null_mut();
-    };
-    themes_of(themes).iter().copied().find(|&t| cstr((*t).name) == Some(name)).unwrap_or(null_mut())
-}
-
-unsafe fn put_theme(themes: *mut GPtrArray, theme: *mut Theme) {
-    for i in 0..(*themes).len as usize {
-        let slot = (*themes).pdata.add(i);
-        if cstr((*(*slot).cast::<Theme>()).name) == cstr((*theme).name) {
-            theme_free(*slot);
-            *slot = theme.cast();
-            return;
-        }
+/// Add theme, or replace the one of the same name
+fn put_theme(themes: &mut Vec<Theme>, theme: Theme) {
+    match themes.iter_mut().find(|t| t.name == theme.name) {
+        Some(slot) => *slot = theme,
+        None => themes.push(theme),
     }
-    glib::g_ptr_array_add(themes, theme.cast());
 }
 
 /// Add the themes bundled from themes/ (sorted by file name)
-unsafe fn add_bundled_themes(themes: *mut GPtrArray) {
-    let dir = cstring(RESOURCE_DIR);
-    let children = g_resources_enumerate_children(dir.as_ptr(), 0, null_mut());
-    if children.is_null() {
-        return;
-    }
-    let mut names: Vec<Vec<u8>> = glib::strv_items(children).into_iter().filter(|c| c.ends_with(b".ini")).collect();
-    glib::g_strfreev_notify(children.cast());
+fn add_bundled_themes(themes: &mut Vec<Theme>) {
+    let dir = std::str::from_utf8(RESOURCE_DIR).unwrap_or_default();
+    let Ok(children) = gio::resources_enumerate_children(dir, gio::ResourceLookupFlags::NONE) else { return };
+    let mut names: Vec<String> = children.iter().map(|c| c.to_string()).filter(|c| c.ends_with(".ini")).collect();
     names.sort();
     for name in names {
-        let path = cstring(&[RESOURCE_DIR, &name].concat());
-        let bytes = g_resources_lookup_data(path.as_ptr(), 0, null_mut());
-        if bytes.is_null() {
-            continue;
-        }
-        let mut size = 0usize;
-        let data = g_bytes_get_data(bytes, &mut size).cast::<u8>();
-        let text = cstring(glib::until_nul(if data.is_null() { &[] } else { std::slice::from_raw_parts(data, size) }));
-        let t = parse(text.as_ptr(), null(), null_mut());
-        assert!(!t.is_null(), "bundled theme {} does not parse", String::from_utf8_lossy(&name));
+        let Ok(bytes) = gio::resources_lookup_data(&format!("{dir}{name}"), gio::ResourceLookupFlags::NONE) else { continue };
+        let t = theme_parse(&bytes, None);
+        let Ok(t) = t else { panic!("bundled theme {name} does not parse") };
         put_theme(themes, t);
-        g_bytes_unref(bytes);
     }
 }
 
-/// # Safety
-/// `dir` NULL or a C string; `errors` NULL or an array of strings.
-pub unsafe extern "C" fn theme_store_list(dir: *const c_char, errors: *mut GPtrArray) -> *mut GPtrArray {
-    let themes = glib::g_ptr_array_new_with_free_func(Some(theme_free));
+/// The built-in themes, the bundled ones, then those of dir (sorted by file
+/// name; one named like another replaces it); a file that does not read
+/// adds "path: message" to errors
+pub fn theme_store_list(dir: Option<&[u8]>, mut errors: Option<&mut Vec<Vec<u8>>>) -> Vec<Theme> {
+    let mut themes = Vec::new();
     for text in BUILTIN_THEMES {
-        let text = cstring(text.as_bytes());
-        let t = parse(text.as_ptr(), null(), null_mut());
-        assert!(!t.is_null(), "built-in theme does not parse");
-        glib::g_ptr_array_add(themes, t.cast());
+        let t = theme_parse(text.as_bytes(), None);
+        let Ok(t) = t else { panic!("built-in theme does not parse") };
+        themes.push(t);
     }
-    add_bundled_themes(themes);
-    let d = if dir.is_null() { null_mut() } else { g_dir_open(dir, 0, null_mut()) };
-    if d.is_null() {
-        return themes;
-    }
+    add_bundled_themes(&mut themes);
+    let Some(dir) = dir.map(glib::until_nul) else { return themes };
+    let Ok(entries) = std::fs::read_dir(glib::path_from_bytes(dir)) else { return themes };
     // Sorted file names: the same order on every run
-    let mut names = Vec::new();
-    loop {
-        let entry = g_dir_read_name(d);
-        let Some(e) = cstr(entry) else {
-            break;
-        };
-        if e.ends_with(b".ini") {
-            names.push(cstring(e));
-        }
-    }
-    g_dir_close(d);
+    let mut names: Vec<Vec<u8>> = entries.filter_map(|e| e.ok())
+                                         .map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned())
+                                         .filter(|n| n.ends_with(b".ini"))
+                                         .collect();
     names.sort();
     for name in names {
-        let path = g_build_filename(dir, name.as_ptr(), null::<c_char>());
-        let mut text: *mut c_char = null_mut();
-        let mut error: *mut c_void = null_mut();
-        let mut t = null_mut();
-        if g_file_get_contents(path, &mut text, null_mut(), &mut error) != 0 {
-            t = parse(text, path, &mut error);
+        let path = glib::build_filename(dir, &name);
+        let read = gtk4::glib::file_get_contents(glib::path_from_bytes(&path))
+            .and_then(|text| theme_parse(&text, Some(&path)));
+        match read {
+            Ok(t) => put_theme(&mut themes, t),
+            Err(e) => {
+                if let Some(errors) = errors.as_deref_mut() {
+                    errors.push([&path[..], b": ", e.message().as_bytes()].concat());
+                }
+            }
         }
-        if !t.is_null() {
-            put_theme(themes, t);
-        } else if !errors.is_null() {
-            let message = cstr((*error.cast::<GErrorHead>()).message).unwrap_or_default();
-            glib::g_ptr_array_add(errors, glib::strdup(&[cstr(path).unwrap_or_default(), b": ", message].concat()).cast());
-        }
-        if !error.is_null() {
-            g_error_free(error);
-        }
-        glib::g_free(text.cast());
-        glib::g_free(path.cast());
     }
     themes
 }
 
 // ---- Apply ----
 
-/// Icon set of the theme applied last (g_malloc'd), NULL: the default
-static CURRENT_ICON_SET: AtomicPtr<c_char> = AtomicPtr::new(null_mut());
+/// Icon set of the theme applied last, None: the default
+static CURRENT_ICON_SET: Mutex<Option<CString>> = Mutex::new(None);
 
-fn set_icon_set(value: *mut c_char) {
-    let old = CURRENT_ICON_SET.swap(value, Ordering::Relaxed);
-    // SAFETY: the previous value was allocated by g_strdup or is NULL
-    unsafe { glib::g_free(old.cast()) };
+fn set_icon_set(value: Option<CString>) {
+    *CURRENT_ICON_SET.lock().unwrap_or_else(|e| e.into_inner()) = value;
 }
 
-pub extern "C" fn theme_store_icon_set() -> *const c_char {
-    CURRENT_ICON_SET.load(Ordering::Relaxed)
+/// The icon set of the theme applied last, None: the default
+pub fn theme_store_icon_set() -> Option<CString> {
+    CURRENT_ICON_SET.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// # Safety
-/// `themes` is NULL or an array of Themes; `name` NULL or a C string;
-/// `dark` NULL or writable; `error` NULL or a GError location.
-pub unsafe extern "C" fn theme_store_apply(themes: *mut GPtrArray, name: *const c_char, dark: *mut Gboolean, error: *mut *mut c_void) -> Gboolean {
+/// Apply the theme named name over what it inherits to the palette, the
+/// fonts and the icon set; whether it is dark
+pub fn theme_store_apply(themes: &[Theme], name: &[u8]) -> Result<bool, Error> {
     // The inheritance chain, from the theme to its root
-    let mut chain: Vec<*mut Theme> = Vec::new();
-    let mut next = name;
-    while let Some(n) = cstr(next) {
-        let t = theme_store_find(themes, next);
-        if t.is_null() {
+    let mut chain: Vec<&Theme> = Vec::new();
+    let mut next = Some(glib::until_nul(name));
+    while let Some(n) = next {
+        let Some(t) = theme_store_find(themes, n) else {
             let message = match chain.last() {
                 None => [&b"no theme named "[..], &quoted(n)].concat(),
-                Some(&last) => [cstr((*last).name).unwrap_or_default(), b" inherits from ", &quoted(n), b", which does not exist"].concat(),
+                Some(last) => [last.name.to_bytes(), b" inherits from ", &quoted(n), b", which does not exist"].concat(),
             };
-            return fail(error, &message) as Gboolean;
-        }
-        if chain.contains(&t) {
-            return fail(error, &[&b"inheritance loop through "[..], &quoted(cstr((*t).name).unwrap_or_default())].concat()) as Gboolean;
+            return Err(fail(&message));
+        };
+        if chain.iter().any(|c| std::ptr::eq(*c, t)) {
+            return Err(fail(&[&b"inheritance loop through "[..], &quoted(t.name.to_bytes())].concat()));
         }
         chain.push(t);
-        next = (*t).inherits;
+        next = t.inherits.as_deref().map(CStr::to_bytes);
     }
 
     palette_reset();
     fonts_reset();
-    let mut is_dark = 1;
-    set_icon_set(null_mut());
-    for &t in chain.iter().rev() {
-        let t = &*t;
-        if t.has_dark != 0 {
+    let mut is_dark = true;
+    set_icon_set(None);
+    for t in chain.iter().rev() {
+        if t.has_dark {
             is_dark = t.dark;
         }
-        if let Some(set) = cstr(t.icon_set) {
-            set_icon_set(if set == b"default" { null_mut() } else { glib::strdup(set) });
+        if let Some(set) = &t.icon_set {
+            set_icon_set(if set.to_bytes() == b"default" { None } else { Some(set.clone()) });
         }
-        for (key, value) in glib::hash_table_pairs(t.colors) {
-            if let Some(role) = palette_lookup(cstr(key.cast()).unwrap_or_default()) {
-                palette_set(role as c_int, cstr(value.cast()).unwrap_or_default());
+        for (key, value) in &t.colors {
+            if let Some(role) = palette_lookup(key) {
+                palette_set(role as c_int, value);
             }
         }
         for r in 0..FONT_COUNT {
-            fonts_set(r as c_int, glib::cstr(t.font_family[r]), t.font_size[r]);
+            fonts_set(r as c_int, t.font_family[r].as_deref().map(CStr::to_bytes), t.font_size[r]);
         }
     }
-    if !dark.is_null() {
-        *dark = is_dark;
-    }
-    1
+    Ok(is_dark)
 }
 
 // ---- Save ----
 
-/// # Safety
-/// `name` is a C string.
-pub unsafe extern "C" fn theme_store_current_to_ini(name: *const c_char, dark: Gboolean) -> *mut c_char {
-    let kf = g_key_file_new();
-    g_key_file_set_string(kf, c"Theme".as_ptr(), c"name".as_ptr(), name);
-    g_key_file_set_boolean(kf, c"Theme".as_ptr(), c"dark".as_ptr(), dark);
-    let icons = theme_store_icon_set();
-    if !icons.is_null() {
-        g_key_file_set_string(kf, c"Theme".as_ptr(), c"icons".as_ptr(), icons);
+/// The current palette, fonts and icon set as the INI text of a theme
+pub fn theme_store_current_to_ini(name: &[u8], dark: bool) -> Vec<u8> {
+    let kf = KeyFile::new();
+    kf.set_string("Theme", "name", &String::from_utf8_lossy(glib::until_nul(name)));
+    kf.set_boolean("Theme", "dark", dark);
+    if let Some(icons) = theme_store_icon_set() {
+        kf.set_string("Theme", "icons", &icons.to_string_lossy());
     }
     for i in 0..PAL_COUNT {
-        g_key_file_set_string(kf, c"Colors".as_ptr(), palette_name(i).as_ptr(), palette_color(i).as_ptr());
-        let comment = cstring(&[b" ", palette_description(i).to_bytes()].concat());
-        g_key_file_set_comment(kf, c"Colors".as_ptr(), palette_name(i).as_ptr(), comment.as_ptr(), null_mut());
+        let key = palette_name(i).to_string_lossy();
+        kf.set_string("Colors", &key, palette_color(i).as_str());
+        let comment = [" ", &palette_description(i).to_string_lossy()].concat();
+        let _ = kf.set_comment(Some("Colors"), Some(&key), &comment);
     }
     for (r, (family_key, size_key)) in FONT_KEYS.iter().enumerate() {
-        g_key_file_set_string(kf, c"Fonts".as_ptr(), family_key.as_ptr(), cstring(fonts_family(r as c_int).as_bytes()).as_ptr());
-        g_key_file_set_integer(kf, c"Fonts".as_ptr(), size_key.as_ptr(), fonts_size(r as c_int));
+        kf.set_string("Fonts", &family_key.to_string_lossy(), &fonts_family(r as c_int));
+        kf.set_integer("Fonts", &size_key.to_string_lossy(), fonts_size(r as c_int));
     }
-    let data = g_key_file_to_data(kf, null_mut(), null_mut());
-    g_key_file_free(kf);
-    data
+    kf.to_data().as_bytes().to_vec()
 }
 
 /// File name of a theme: lowercase letters and digits, other runs as '-'
@@ -672,151 +536,116 @@ fn slug(name: &[u8]) -> Vec<u8> {
     slug
 }
 
-/// # Safety
-/// `dir` is a C string; `name` NULL or a C string; `error` NULL or a GError
-/// location.
-pub unsafe extern "C" fn theme_store_save_current(dir: *const c_char, name: *const c_char, dark: Gboolean, error: *mut *mut c_void) -> *mut c_char {
-    let n = cstr(name).unwrap_or_default();
+/// Save the current look as the theme name in dir; the path of its file
+pub fn theme_store_save_current(dir: &[u8], name: &[u8], dark: bool) -> Result<Vec<u8>, Error> {
+    let (dir, n) = (glib::until_nul(dir), glib::until_nul(name));
     if glib::strip(n).is_empty() {
-        fail(error, b"the theme needs a name");
-        return null_mut();
+        return Err(fail(b"the theme needs a name"));
     }
-    if g_mkdir_with_parents(dir, 0o755) != 0 {
-        fail(error, &[&b"cannot create "[..], cstr(dir).unwrap_or(b"(null)")].concat());
-        return null_mut();
+    if gtk4::glib::mkdir_with_parents(glib::path_from_bytes(dir), 0o755) != 0 {
+        return Err(fail(&[&b"cannot create "[..], dir].concat()));
     }
-    let file = cstring(&slug(n));
-    let path = g_build_filename(dir, file.as_ptr(), null::<c_char>());
-    let data = theme_store_current_to_ini(name, dark);
-    let ok = g_file_set_contents(path, data, -1, error) != 0;
-    glib::g_free(data.cast());
-    if !ok {
-        glib::g_free(path.cast());
-        return null_mut();
-    }
-    path
+    let path = glib::build_filename(dir, &slug(n));
+    gtk4::glib::file_set_contents(glib::path_from_bytes(&path), &theme_store_current_to_ini(n, dark))?;
+    Ok(path)
 }
 
 // ---- Chosen theme ----
 
-unsafe fn config_file(name: &CStr) -> *mut c_char {
-    let config = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
-    let path = g_build_filename(config, name.as_ptr(), null::<c_char>());
-    glib::g_free(config.cast());
-    path
+fn config_file(name: &[u8]) -> Vec<u8> {
+    glib::build_filename(&glib::path_bytes(&app_config_path()), name)
 }
 
-pub extern "C" fn theme_store_user_dir() -> *mut c_char {
-    // SAFETY: C strings
-    unsafe { config_file(c"themes") }
+/// The folder of the user's themes
+pub fn theme_store_user_dir() -> Vec<u8> {
+    config_file(b"themes")
 }
 
-pub extern "C" fn theme_store_choice_path() -> *mut c_char {
-    // SAFETY: C strings
-    unsafe { config_file(c"theme.ini") }
+/// The file of the theme chosen and the user's fonts
+pub fn theme_store_choice_path() -> Vec<u8> {
+    config_file(b"theme.ini")
 }
 
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn theme_store_load_choice(path: *const c_char) -> *mut c_char {
-    let kf = g_key_file_new();
+/// The theme chosen in the file at path, else the default
+pub fn theme_store_load_choice(path: Option<&[u8]>) -> Vec<u8> {
+    let kf = KeyFile::new();
     let mut name = None;
-    if !path.is_null() && g_key_file_load_from_file(kf, path, 0, null_mut()) != 0 {
-        name = glib::take(g_key_file_get_string(kf, c"Theme".as_ptr(), c"current".as_ptr(), null_mut()));
+    if let Some(path) = path {
+        if kf.load_from_file(glib::path_from_bytes(glib::until_nul(path)), KeyFileFlags::NONE).is_ok() {
+            name = kf.string("Theme", "current").ok().map(|n| n.as_bytes().to_vec());
+        }
     }
-    g_key_file_free(kf);
     match name.as_deref().map(glib::strip) {
-        Some(n) if !n.is_empty() => glib::strdup(n),
-        _ => glib::strdup(DEFAULT_NAME),
+        Some(n) if !n.is_empty() => n.to_vec(),
+        _ => DEFAULT_NAME.to_vec(),
     }
 }
 
 /// theme.ini as it is (empty if missing)
-unsafe fn open_choice_file(path: *const c_char) -> *mut c_void {
-    let kf = g_key_file_new();
-    if !path.is_null() {
-        g_key_file_load_from_file(kf, path, KEY_FILE_KEEP_COMMENTS, null_mut());
+fn open_choice_file(path: Option<&[u8]>) -> KeyFile {
+    let kf = KeyFile::new();
+    if let Some(path) = path {
+        let _ = kf.load_from_file(glib::path_from_bytes(glib::until_nul(path)), KeyFileFlags::KEEP_COMMENTS);
     }
     kf
 }
 
-unsafe fn save_choice_file(kf: *mut c_void, path: *const c_char, error: *mut *mut c_void) -> Gboolean {
-    let dir = g_path_get_dirname(path);
-    g_mkdir_with_parents(dir, 0o755);
-    glib::g_free(dir.cast());
-    g_key_file_save_to_file(kf, path, error)
+fn save_choice_file(kf: &KeyFile, path: &[u8]) -> Result<(), Error> {
+    let path = glib::until_nul(path);
+    gtk4::glib::mkdir_with_parents(glib::path_from_bytes(&glib::dirname(path)), 0o755);
+    kf.save_to_file(glib::path_from_bytes(path))
 }
 
-/// # Safety
-/// `path` and `name` are C strings; `error` NULL or a GError location.
-pub unsafe extern "C" fn theme_store_save_choice(path: *const c_char, name: *const c_char, error: *mut *mut c_void) -> Gboolean {
-    let kf = open_choice_file(path);
-    g_key_file_set_string(kf, c"Theme".as_ptr(), c"current".as_ptr(), name);
-    let ok = save_choice_file(kf, path, error);
-    g_key_file_free(kf);
-    ok
+/// Remember name as the theme chosen in the file at path
+pub fn theme_store_save_choice(path: &[u8], name: &[u8]) -> Result<(), Error> {
+    let kf = open_choice_file(Some(path));
+    kf.set_string("Theme", "current", &String::from_utf8_lossy(glib::until_nul(name)));
+    save_choice_file(&kf, path)
 }
 
-/// # Safety
-/// `fonts` is a FontChoice.
-pub unsafe extern "C" fn font_choice_clear(fonts: *mut FontChoice) {
-    let f = &mut *fonts;
-    for r in 0..FONT_COUNT {
-        replace(&mut f.family[r], None);
-        f.size[r] = 0;
-    }
+/// No font chosen
+pub fn font_choice_clear(fonts: &mut FontChoice) {
+    *fonts = FontChoice::default();
 }
 
-/// # Safety
-/// `path` is NULL or a C string; `fonts` a FontChoice.
-pub unsafe extern "C" fn theme_store_load_fonts(path: *const c_char, fonts: *mut FontChoice) {
+/// The user's fonts of the file at path (invalid values left out)
+pub fn theme_store_load_fonts(path: Option<&[u8]>, fonts: &mut FontChoice) {
     font_choice_clear(fonts);
-    let f = &mut *fonts;
     let kf = open_choice_file(path);
     for (r, (family_key, size_key)) in FONT_KEYS.iter().enumerate() {
-        if let Some(family) = glib::take(g_key_file_get_string(kf, c"Fonts".as_ptr(), family_key.as_ptr(), null_mut())) {
-            let family = glib::strip(&family);
+        if let Ok(family) = kf.string("Fonts", &family_key.to_string_lossy()) {
+            let family = glib::strip(family.as_bytes());
             if fonts_valid_family(family) {
-                f.family[r] = glib::strdup(family);
+                fonts.family[r] = Some(cstring(family));
             }
         }
-        let mut error: *mut c_void = null_mut();
-        let size = g_key_file_get_integer(kf, c"Fonts".as_ptr(), size_key.as_ptr(), &mut error);
-        if error.is_null() && ((FONTS_MIN_SIZE as i64)..=(FONTS_MAX_SIZE as i64)).contains(&(size as i64)) {
-            f.size[r] = size;
-        }
-        if !error.is_null() {
-            g_error_free(error);
+        if let Ok(size) = kf.integer("Fonts", &size_key.to_string_lossy()) {
+            if ((FONTS_MIN_SIZE as i64)..=(FONTS_MAX_SIZE as i64)).contains(&(size as i64)) {
+                fonts.size[r] = size;
+            }
         }
     }
-    g_key_file_free(kf);
 }
 
-/// # Safety
-/// `path` is a C string; `fonts` a FontChoice; `error` NULL or a GError
-/// location.
-pub unsafe extern "C" fn theme_store_save_fonts(path: *const c_char, fonts: *const FontChoice, error: *mut *mut c_void) -> Gboolean {
-    let f = &*fonts;
-    let kf = open_choice_file(path);
-    g_key_file_remove_group(kf, c"Fonts".as_ptr(), null_mut());
+/// Save the user's fonts in the file at path, keeping the rest of it
+pub fn theme_store_save_fonts(path: &[u8], fonts: &FontChoice) -> Result<(), Error> {
+    let kf = open_choice_file(Some(path));
+    let _ = kf.remove_group("Fonts");
     for (r, (family_key, size_key)) in FONT_KEYS.iter().enumerate() {
-        if !f.family[r].is_null() {
-            g_key_file_set_string(kf, c"Fonts".as_ptr(), family_key.as_ptr(), f.family[r]);
+        if let Some(family) = &fonts.family[r] {
+            kf.set_string("Fonts", &family_key.to_string_lossy(), &family.to_string_lossy());
         }
-        if f.size[r] > 0 {
-            g_key_file_set_integer(kf, c"Fonts".as_ptr(), size_key.as_ptr(), f.size[r]);
+        if fonts.size[r] > 0 {
+            kf.set_integer("Fonts", &size_key.to_string_lossy(), fonts.size[r]);
         }
     }
-    let ok = save_choice_file(kf, path, error);
-    g_key_file_free(kf);
-    ok
+    save_choice_file(&kf, path)
 }
 
-/// # Safety
-/// `fonts` is a FontChoice.
-pub unsafe extern "C" fn theme_store_apply_fonts(fonts: *const FontChoice) {
+/// Apply the user's fonts over the fonts of the theme
+pub fn theme_store_apply_fonts(fonts: &FontChoice) {
     for r in 0..FONT_COUNT {
-        fonts_set(r as c_int, glib::cstr((*fonts).family[r]), (*fonts).size[r]);
+        fonts_set(r as c_int, fonts.family[r].as_deref().map(CStr::to_bytes), fonts.size[r]);
     }
 }
 

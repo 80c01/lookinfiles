@@ -9,7 +9,7 @@
 //! Needs a display: skipped without one.
 
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
@@ -241,8 +241,7 @@ fn write_theme(file: &str, text: &str) {
 }
 
 fn choice_text() -> String {
-    // SAFETY: the path owned
-    let p = unsafe { owned(theme_store_choice_path()) }.unwrap();
+    let p = String::from_utf8(theme_store_choice_path()).unwrap();
     std::fs::read_to_string(p).unwrap_or_default()
 }
 
@@ -253,8 +252,7 @@ fn setup() {
     clear(&EVENTS);
     clear(&OPENED);
     clear(&DIALOGS);
-    // SAFETY: the path owned
-    let u = unsafe { owned(theme_store_user_dir()) }.unwrap();
+    let u = String::from_utf8(theme_store_user_dir()).unwrap();
     UDIR.with(|d| *d.borrow_mut() = u);
     // SAFETY: a zeroed AppData (as g_new0) kept to the end, set up as the
     // C test does; drive has GSourceFunc's signature
@@ -572,14 +570,7 @@ fn page_case() {
     apply_theme(app(), "Dark Modern", true, None);
     page_open();
     // Every theme, the one in use selected and focused
-    let u = cstr(&udir());
-    // SAFETY: a C string; the array freed here
-    let all_len = unsafe {
-        let all = theme_store_list(u.as_ptr(), null_mut());
-        let len = (*all).len;
-        gffi::g_ptr_array_free(all.cast(), 1);
-        len
-    };
+    let all_len = theme_store_list(Some(udir().as_bytes()), None).len();
     let mut n = 0;
     while !row_at(n).is_null() {
         n += 1;

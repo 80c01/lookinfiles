@@ -65,8 +65,7 @@ fn write_file(path: &Path, text: &str) {
 }
 
 fn write_choice(text: Option<&str>) {
-    // SAFETY: a new path handed over
-    let path = PathBuf::from(unsafe { owned(theme_store_choice_path()) }.unwrap());
+    let path = PathBuf::from(String::from_utf8(theme_store_choice_path()).unwrap());
     match text {
         None => {
             let _ = std::fs::remove_file(&path);
@@ -126,8 +125,7 @@ fn apply_saved() {
     assert!(!apply());
     assert_ne!(color(pal("bg_window")), dark_window);
     // A user theme inheriting it, one colour of its own
-    // SAFETY: a new path handed over
-    let dir = PathBuf::from(unsafe { owned(theme_store_user_dir()) }.unwrap());
+    let dir = PathBuf::from(String::from_utf8(theme_store_user_dir()).unwrap());
     let file = dir.join("mine.ini");
     write_file(&file, "[Theme]\nname=Mine\ninherits=Light Modern\n\n[Colors]\naccent=#123456\n");
     write_choice(Some("[Theme]\ncurrent=Mine\n\n[Fonts]\nui_size=17\n"));
