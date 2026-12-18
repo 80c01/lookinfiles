@@ -397,7 +397,7 @@ the sender and subject), mail client databases (previewed as SQLite).
 ## Adding a format: definition of done
 
 - [ ] Detected by content (magic number) and by extension; unit test in
-      `tests/test_file_types.c`.
+      `rust/lookin/tests/unit/core/file_types.rs`.
 - [ ] Parser in a layer 1 module with a unit test suite
       (`rust/lookin/tests/unit/<dir>/<module>.rs`, docs/testing.md),
       including truncated and corrupted fixtures, and an entry in
