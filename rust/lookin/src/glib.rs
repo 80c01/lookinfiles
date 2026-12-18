@@ -796,6 +796,17 @@ impl KeyFile {
         }
     }
 
+    /// g_key_file_load_from_data() of data (cut at a NUL)
+    pub fn load_data(&self, data: &[u8], flags: std::ffi::c_int) -> bool {
+        extern "C" {
+            fn g_key_file_load_from_data(kf: *mut c_void, data: *const c_char, length: usize, flags: std::ffi::c_int,
+                                         error: *mut *mut c_void) -> Gboolean;
+        }
+        let data = until_nul(data);
+        // SAFETY: data holds data.len() bytes
+        unsafe { g_key_file_load_from_data(self.0, data.as_ptr().cast(), data.len(), flags, std::ptr::null_mut()) != 0 }
+    }
+
     /// g_key_file_has_group()
     pub fn has_group(&self, group: &CStr) -> bool {
         extern "C" {
@@ -1435,6 +1446,15 @@ pub fn build_filename(dir: &[u8], name: &[u8]) -> Vec<u8> {
     let (d, n) = (cstring(dir), cstring(name));
     // SAFETY: C strings ended by NULL; GLib returns a new string
     unsafe { take(g_build_filename(d.as_ptr(), n.as_ptr(), std::ptr::null::<c_char>())) }.unwrap_or_default()
+}
+
+/// g_strerror() of an errno value
+pub fn strerror(code: std::ffi::c_int) -> Vec<u8> {
+    extern "C" {
+        fn g_strerror(errnum: std::ffi::c_int) -> *const c_char;
+    }
+    // SAFETY: GLib returns a string it keeps
+    unsafe { cstr(g_strerror(code)).unwrap_or_default().to_vec() }
 }
 
 /// g_uri_unescape_string() of s (cut at a NUL); None when an escape is

@@ -1,11 +1,10 @@
 //! trash_restore: put back files moved to the trash.
 
-use crate::support::{cstr, owned, Suite};
-use lookin::explorer::trash_restore::{trash_find_item, trash_info_parse, trash_restore, trash_win_find_item, trash_win_info_parse};
+use crate::support::{cstr, Suite};
+use lookin::explorer::trash_restore::{find_item, info_parse as parse_info, restore, win_find_item, win_info_parse};
 use std::cell::RefCell;
-use std::ffi::c_char;
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "trash_restore",
@@ -64,13 +63,14 @@ fn native(path: &str) -> String {
     path.replace('/', std::path::MAIN_SEPARATOR_STR)
 }
 
+fn text(b: Vec<u8>) -> String {
+    String::from_utf8(b).unwrap()
+}
+
 fn info_parse(contents: &str, topdir: Option<&str>) -> (bool, Option<String>, Option<String>) {
-    let (c, t) = (cstr(contents), topdir.map(cstr));
-    let (mut path, mut date): (*mut c_char, *mut c_char) = (null_mut(), null_mut());
-    // SAFETY: C strings or NULL; two out strings (g_malloc'd or NULL)
-    unsafe {
-        let ok = trash_info_parse(c.as_ptr(), t.as_ref().map_or(null(), |t| t.as_ptr()), &mut path, &mut date) != 0;
-        (ok, owned(path), owned(date))
+    match parse_info(contents.as_bytes(), topdir.map(str::as_bytes)) {
+        Some((path, date)) => (true, Some(text(path)), Some(text(date))),
+        None => (false, None, None),
     }
 }
 
@@ -109,18 +109,13 @@ fn find_newest() {
     write_file(&files_dir, "a.txt", b"old");
     write_file(&files_dir, "a.2.txt", b"new");
 
-    let t = cstr(trash.to_str().unwrap());
-    let mut info: *mut c_char = null_mut();
-    // SAFETY: C strings, an out string
-    let (item, info_s) = unsafe { (owned(trash_find_item(t.as_ptr(), null(), c"/w/a.txt".as_ptr(), &mut info)), owned(info)) };
+    let t = trash.to_str().unwrap().as_bytes();
+    let (item, info_s) = find_item(t, None, b"/w/a.txt").unwrap();
     let want = files_dir.join("a.2.txt");
-    assert_eq!(item.as_deref(), want.to_str());
-    assert!(info_s.unwrap().ends_with("a.2.txt.trashinfo"));
+    assert_eq!(Some(text(item).as_str()), want.to_str());
+    assert!(text(info_s).ends_with("a.2.txt.trashinfo"));
 
-    let mut info: *mut c_char = null_mut();
-    // SAFETY: as above
-    assert!(unsafe { trash_find_item(t.as_ptr(), null(), c"/w/c.txt".as_ptr(), &mut info) }.is_null());
-    assert!(info.is_null());
+    assert!(find_item(t, None, b"/w/c.txt").is_none());
 }
 
 /// Bytes of a Recycle Bin $I file (version 1: path in 260 units; 2:
@@ -144,12 +139,9 @@ fn win_info(version: u64, time: u64, path: &str) -> Vec<u8> {
 }
 
 fn win_parse_of(data: &[u8]) -> (bool, Option<String>, u64) {
-    let mut path: *mut c_char = null_mut();
-    let mut time = 0u64;
-    // SAFETY: data holds len bytes; two out locations
-    unsafe {
-        let ok = trash_win_info_parse(data.as_ptr(), data.len(), &mut path, &mut time) != 0;
-        (ok, owned(path), time)
+    match win_info_parse(data) {
+        Some((path, time)) => (true, Some(text(path)), time),
+        None => (false, None, 0),
     }
 }
 
@@ -188,18 +180,13 @@ fn win_find_newest() {
     write_file(&bin, "$IDDDDDD.txt", &win_info(2, 400, "C:\\Work\\b.txt"));
     write_file(&bin, "$RDDDDDD.txt", b"b");
 
-    let b = cstr(bin.to_str().unwrap());
-    let mut info: *mut c_char = null_mut();
-    // SAFETY: C strings, an out string
-    let (item, info_s) = unsafe { (owned(trash_win_find_item(b.as_ptr(), c"C:\\Work\\a.txt".as_ptr(), &mut info)), owned(info)) };
+    let b = bin.to_str().unwrap().as_bytes();
+    let (item, info_s) = win_find_item(b, b"C:\\Work\\a.txt").unwrap();
     let want = bin.join("$RBBBBBB.txt");
-    assert_eq!(item.as_deref(), want.to_str());
-    assert!(info_s.unwrap().ends_with("$IBBBBBB.txt"));
+    assert_eq!(Some(text(item).as_str()), want.to_str());
+    assert!(text(info_s).ends_with("$IBBBBBB.txt"));
 
-    let mut info: *mut c_char = null_mut();
-    // SAFETY: as above
-    assert!(unsafe { trash_win_find_item(b.as_ptr(), c"C:\\Work\\c.txt".as_ptr(), &mut info) }.is_null());
-    assert!(info.is_null());
+    assert!(win_find_item(b, b"C:\\Work\\c.txt").is_none());
 }
 
 /// g_file_trash() then trash_restore() (dirs isolated: the home trash is
@@ -219,16 +206,12 @@ fn trash_and_restore() {
             glib::ffi::g_clear_error(&mut err);
         } else {
             assert!(!path.exists());
-            assert!(trash_restore(p.as_ptr(), (&mut err as *mut *mut glib::ffi::GError).cast()) != 0);
-            assert!(err.is_null());
+            assert!(restore(p.as_bytes()).is_ok());
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
             // Nothing left to restore, and an existing file is never
-            // overwritten
-            assert!(trash_restore(p.as_ptr(), (&mut err as *mut *mut glib::ffi::GError).cast()) == 0);
-            assert!(!err.is_null());
-            assert_eq!((*err).domain, gio::ffi::g_io_error_quark());
-            assert_eq!((*err).code, G_IO_ERROR_EXISTS);
-            glib::ffi::g_clear_error(&mut err);
+            // overwritten (G_IO_ERROR_EXISTS)
+            let err = restore(p.as_bytes());
+            assert_eq!(err.map_err(|(code, _)| code), Err(G_IO_ERROR_EXISTS));
         }
         glib::gobject_ffi::g_object_unref(file.cast());
     }

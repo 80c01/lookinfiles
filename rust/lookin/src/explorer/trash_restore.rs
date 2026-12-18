@@ -1,76 +1,32 @@
 //! Put back a file moved to the trash: freedesktop.org trash, Windows
 //! Recycle Bin (explorer/trash_restore.rs)
 
-use crate::glib::{self, cstr, path_from_bytes, strdup, Gboolean};
-use std::ffi::{c_char, c_int, c_long, c_void, CString};
-use std::ptr::null_mut;
-
-extern "C" {
-    fn g_key_file_new() -> *mut c_void;
-    fn g_key_file_free(kf: *mut c_void);
-    fn g_key_file_load_from_data(kf: *mut c_void, data: *const c_char, length: usize, flags: c_int, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_get_string(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> *mut c_char;
-    fn g_uri_unescape_string(escaped: *const c_char, illegal: *const c_char) -> *mut c_char;
-    fn g_path_is_absolute(file_name: *const c_char) -> Gboolean;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_utf8_casefold(s: *const c_char, len: isize) -> *mut c_char;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_io_error_quark() -> u32;
-    fn g_io_error_from_errno(err_no: c_int) -> c_int;
-    fn g_strerror(errnum: c_int) -> *const c_char;
-}
+use crate::glib::{self, path_from_bytes, KeyFile};
+use std::ffi::c_int;
 
 use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
 use gtk4::gio::ffi::G_IO_ERROR_EXISTS as IO_ERROR_EXISTS;
 
-fn c(s: &[u8]) -> CString {
-    CString::new(glib::until_nul(s)).unwrap_or_default()
-}
-
-/// A string GLib allocated, copied then freed
-///
-/// # Safety
-/// `p` is NULL or a C string from g_malloc.
-unsafe fn take(p: *mut c_char) -> Option<Vec<u8>> {
-    let v = cstr(p).map(<[u8]>::to_vec);
-    glib::g_free(p.cast());
-    v
-}
-
 /// g_build_filename() of two parts
 fn build(a: &[u8], b: &[u8]) -> Vec<u8> {
-    let (a, b) = (c(a), c(b));
-    // SAFETY: C strings, the list ends with NULL
-    unsafe { take(g_build_filename(a.as_ptr(), b.as_ptr(), std::ptr::null::<c_char>())).unwrap_or_default() }
+    glib::build_filename(a, b)
 }
 
 fn canonical(path: &[u8]) -> Vec<u8> {
-    let p = c(path);
-    // SAFETY: p is a C string
-    unsafe { take(glib::g_canonicalize_filename(p.as_ptr(), std::ptr::null())).unwrap_or_default() }
+    glib::canonicalize_filename(path, None)
 }
 
 fn is_absolute(path: &[u8]) -> bool {
-    let p = c(path);
-    // SAFETY: p is a C string
-    unsafe { g_path_is_absolute(p.as_ptr()) != 0 }
+    glib::path_is_absolute(path)
 }
 
 /// Original path and deletion date of a .trashinfo text
 pub fn info_parse(contents: &[u8], topdir: Option<&[u8]>) -> Option<(Vec<u8>, Vec<u8>)> {
-    let text = c(contents);
-    // SAFETY: GKeyFile calls on a key file freed here
-    let (raw, date) = unsafe {
-        let kf = g_key_file_new();
-        let ok = g_key_file_load_from_data(kf, text.as_ptr(), usize::MAX, 0, null_mut()) != 0;
-        let get = |key: &std::ffi::CStr| if ok { take(g_key_file_get_string(kf, c"Trash Info".as_ptr(), key.as_ptr(), null_mut())) } else { None };
-        let pair = (get(c"Path"), get(c"DeletionDate"));
-        g_key_file_free(kf);
-        pair
-    };
-    let raw = c(&raw?);
-    // SAFETY: raw is a C string
-    let path = unsafe { take(g_uri_unescape_string(raw.as_ptr(), std::ptr::null())) }?;
+    let kf = KeyFile::new();
+    let ok = kf.load_data(contents, 0);
+    let get = |key: &std::ffi::CStr| if ok { kf.string(c"Trash Info", key) } else { None };
+    let (raw, date) = (get(c"Path"), get(c"DeletionDate"));
+    let path = glib::uri_unescape(&raw?)?;
     if path.is_empty() || (!is_absolute(&path) && topdir.is_none()) {
         return None;
     }
@@ -142,8 +98,8 @@ pub fn win_info_parse(data: &[u8]) -> Option<(Vec<u8>, u64)> {
     if wide.is_empty() {
         return None;
     }
-    // SAFETY: wide holds wide.len() units
-    let path = unsafe { take(glib::g_utf16_to_utf8(wide.as_ptr(), wide.len() as c_long, null_mut(), null_mut(), null_mut())) }?;
+    // g_utf16_to_utf8(): None for an invalid sequence
+    let path = String::from_utf16(&wide).ok()?.into_bytes();
     Some((path, le64(&data[16..])))
 }
 
@@ -154,9 +110,7 @@ fn win_path_key(path: &[u8]) -> Vec<u8> {
     while copy.len() > 3 && copy.last() == Some(&b'\\') {
         copy.pop();
     }
-    let p = c(&copy);
-    // SAFETY: p is a C string
-    unsafe { take(g_utf8_casefold(p.as_ptr(), -1)).unwrap_or_default() }
+    glib::casefold(glib::until_nul(&copy))
 }
 
 /// Newest item of a Recycle Bin directory that came from orig_path: its
@@ -211,18 +165,13 @@ fn mount_point_of(path: &[u8]) -> Option<Vec<u8>> {
 /// Find the trashed copy of orig_path in each trash it may be in
 #[cfg(not(windows))]
 fn find_in_trashes(orig_path: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
-    extern "C" {
-        fn getuid() -> u32;
-        fn g_get_user_data_dir() -> *const c_char;
-    }
-    // SAFETY: a static string of GLib
-    let data_dir = unsafe { cstr(g_get_user_data_dir()).unwrap_or_default().to_vec() };
+    let data_dir = glib::path_bytes(&gtk4::glib::user_data_dir()).into_owned();
     if let Some(found) = find_item(&build(&data_dir, b"Trash"), None, orig_path) {
         return Some(found);
     }
     let top = mount_point_of(&glib::dirname(orig_path))?;
     // SAFETY: getuid() cannot fail
-    let uid = unsafe { getuid() }.to_string().into_bytes();
+    let uid = unsafe { libc::getuid() }.to_string().into_bytes();
     let trashes = [build(&top, &[b".Trash-", uid.as_slice()].concat()), build(&build(&top, b".Trash"), &uid)];
     trashes.iter().find_map(|t| find_item(t, Some(&top), orig_path))
 }
@@ -239,78 +188,9 @@ pub fn restore(orig_path: &[u8]) -> Result<(), (c_int, Vec<u8>)> {
     };
     if let Err(e) = std::fs::rename(path_from_bytes(&item), &p) {
         let errno = e.raw_os_error().unwrap_or(0);
-        // SAFETY: GLib calls without pointers in, a static string out
-        let (code, msg) = unsafe { (g_io_error_from_errno(errno), cstr(g_strerror(errno)).unwrap_or_default().to_vec()) };
-        return Err((code, msg));
+        let code = gtk4::gio::functions::io_error_from_errno(errno);
+        return Err((gtk4::glib::translate::IntoGlib::into_glib(code), glib::strerror(errno)));
     }
     let _ = std::fs::remove_file(path_from_bytes(&info));
     Ok(())
-}
-
-/// # Safety
-/// `contents` and `topdir` are NULL or C strings; the out pointers valid.
-pub unsafe extern "C" fn trash_info_parse(contents: *const c_char, topdir: *const c_char, out_path: *mut *mut c_char, out_date: *mut *mut c_char) -> Gboolean {
-    *out_path = null_mut();
-    *out_date = null_mut();
-    let Some((path, date)) = cstr(contents).and_then(|t| info_parse(t, cstr(topdir))) else { return 0 };
-    *out_path = strdup(&path);
-    *out_date = strdup(&date);
-    1
-}
-
-/// # Safety
-/// The strings are NULL (topdir) or C strings; `out_info` is valid.
-pub unsafe extern "C" fn trash_find_item(trash_dir: *const c_char, topdir: *const c_char, orig_path: *const c_char, out_info: *mut *mut c_char) -> *mut c_char {
-    *out_info = null_mut();
-    match find_item(cstr(trash_dir).unwrap_or_default(), cstr(topdir), cstr(orig_path).unwrap_or_default()) {
-        Some((item, info)) => {
-            *out_info = strdup(&info);
-            strdup(&item)
-        }
-        None => null_mut(),
-    }
-}
-
-/// # Safety
-/// `data` is NULL or holds len bytes; the out pointers are valid.
-pub unsafe extern "C" fn trash_win_info_parse(data: *const u8, len: usize, out_path: *mut *mut c_char, out_time: *mut u64) -> Gboolean {
-    *out_path = null_mut();
-    *out_time = 0;
-    if data.is_null() {
-        return 0;
-    }
-    match win_info_parse(std::slice::from_raw_parts(data, len)) {
-        Some((path, time)) => {
-            *out_path = strdup(&path);
-            *out_time = time;
-            1
-        }
-        None => 0,
-    }
-}
-
-/// # Safety
-/// The strings are C strings; `out_info` is valid.
-pub unsafe extern "C" fn trash_win_find_item(bin_dir: *const c_char, orig_path: *const c_char, out_info: *mut *mut c_char) -> *mut c_char {
-    *out_info = null_mut();
-    match win_find_item(cstr(bin_dir).unwrap_or_default(), cstr(orig_path).unwrap_or_default()) {
-        Some((item, info)) => {
-            *out_info = strdup(&info);
-            strdup(&item)
-        }
-        None => null_mut(),
-    }
-}
-
-/// # Safety
-/// `orig_path` is a C string; `error` is NULL or a GError location.
-pub unsafe extern "C" fn trash_restore(orig_path: *const c_char, error: *mut *mut c_void) -> Gboolean {
-    match restore(cstr(orig_path).unwrap_or_default()) {
-        Ok(()) => 1,
-        Err((code, msg)) => {
-            let msg = c(&msg);
-            g_set_error_literal(error, g_io_error_quark(), code, msg.as_ptr());
-            0
-        }
-    }
 }

@@ -8,7 +8,7 @@ use crate::core::app_events::app_notice;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::{vfs_delete_tree, vfs_is_remote, vfs_rename, vfs_stat};
 use crate::editor::editor_watch::editor_watch_retarget;
-use crate::explorer::trash_restore::trash_restore;
+use crate::explorer::trash_restore::restore;
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use gtk4::gio::ffi as gio;
@@ -204,7 +204,14 @@ pub unsafe extern "C" fn file_moves_undo(app: *mut AppData) -> *mut c_char {
     let u = (*app).file_undo as *mut FileUndo;
     let mut err: *mut gffi::GError = null_mut();
     let ok = if (*u).kind == UndoKind::Trash {
-        trash_restore((*u).from, (&mut err as *mut *mut gffi::GError).cast()) != FALSE
+        match restore(crate::glib::cstr((*u).from).unwrap_or_default()) {
+            Ok(()) => true,
+            Err((code, msg)) => {
+                let msg = crate::glib::cstring(&msg);
+                gffi::g_set_error_literal(&mut err, gio::g_io_error_quark(), code, msg.as_ptr());
+                false
+            }
+        }
     } else {
         move_path(app, (*u).to, (*u).from, &mut err)
     };
