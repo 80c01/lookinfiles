@@ -14,11 +14,24 @@ use crate::support::{borrowed, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::preview::web_engine::{web_engine_available, web_engine_can_go_back, web_engine_is_loading,
-                                  web_engine_load, web_engine_new, web_engine_uri};
+// The engine of the build: the Rust one, or WebView2's in C (Windows)
+#[cfg(have_webview2)]
+use lookin::capi::web_engine;
+#[cfg(not(have_webview2))]
+use lookin::preview::web_engine;
+#[cfg(not(have_webview2))]
+use web_engine::web_engine_available;
+use web_engine::{web_engine_can_go_back, web_engine_is_loading, web_engine_load, web_engine_new, web_engine_uri};
+
+/// web_engine_available() of WebView2's engine (in C: unsafe to call)
+#[cfg(have_webview2)]
+fn web_engine_available() -> lookin::glib::Gboolean {
+    // SAFETY: no argument
+    unsafe { web_engine::web_engine_available() }
+}
 #[cfg(have_webkit)]
-use lookin::preview::web_engine::{web_engine_can_go_forward, web_engine_go_back, web_engine_go_forward,
-                                  web_engine_progress, web_engine_reload, web_engine_stop, web_engine_title};
+use web_engine::{web_engine_can_go_forward, web_engine_go_back, web_engine_go_forward, web_engine_progress,
+                 web_engine_reload, web_engine_stop, web_engine_title};
 use std::cell::RefCell;
 use std::ffi::{c_char, c_void};
 use std::ptr::null_mut;

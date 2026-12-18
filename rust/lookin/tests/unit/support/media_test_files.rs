@@ -13,6 +13,9 @@
 //! false and no file is made; media_test_mp3() makes its file by hand, with
 //! or without GStreamer.
 
+// Without GStreamer, the helpers of its cases are left unused
+#![cfg_attr(not(have_gstreamer), allow(unused_imports, dead_code))]
+
 use std::path::Path;
 
 /// The files media_test_make() makes

@@ -15,6 +15,9 @@
 //! button (test_hooks::GESTURE_SINGLE_GET_CURRENT_BUTTON) are replaced.
 //! Needs a display: skipped without one.
 
+// Without WebKitGTK, the helpers of its cases are left unused
+#![cfg_attr(not(have_webkit), allow(unused_imports, dead_code))]
+
 use crate::support::display::no_display;
 use crate::support::{borrowed, iterate, Suite};
 use gtk4::ffi as g;
@@ -30,7 +33,9 @@ use lookin::preview::browser::{browser_page_uri, browser_workspace_hidden, brows
                                browser_workspace_shown};
 use lookin::preview::browser::{browser_available, browser_close_shown, browser_new_tab_in, browser_open,
                                browser_open_in};
-#[cfg(have_webkit)]
+#[cfg(all(have_webkit, have_webview2))]
+use lookin::capi::web_engine::web_engine_load;
+#[cfg(all(have_webkit, not(have_webview2)))]
 use lookin::preview::web_engine::web_engine_load;
 use lookin::test_hooks::{GESTURE_SINGLE_GET_CURRENT_BUTTON, URI_LAUNCHER_LAUNCH};
 use std::cell::{Cell, RefCell};

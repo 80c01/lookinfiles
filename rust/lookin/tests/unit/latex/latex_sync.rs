@@ -15,6 +15,9 @@
 //! the synctex runs are checked. Needs a display (GTK): skipped without
 //! one.
 
+// Without poppler, the helpers of its cases are left unused
+#![cfg_attr(not(have_poppler), allow(unused_imports, dead_code))]
+
 use crate::support::display::{self, no_display};
 use crate::support::{cstr, owned, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;

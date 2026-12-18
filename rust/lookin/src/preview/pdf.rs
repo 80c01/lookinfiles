@@ -12,7 +12,6 @@ use crate::gettext::tr;
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as glib;
 use std::ffi::{c_char, c_int};
-use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 #[cfg(have_poppler)]
 pub use with_poppler::*;
@@ -21,7 +20,7 @@ pub use with_poppler::*;
 mod with_poppler {
     use super::*;
     use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_heading_new};
-    use crate::core::app_events::app_emit;
+    use crate::core::app_events::{app_emit, APP_EVENT_PREVIEW_STALE};
     use crate::glib::{Gboolean, FALSE, TRUE};
     use crate::gettext::ntr;
     use crate::preview::pdf_worker::{clamp, task_data_free, thread_func, TaskData, MAX_RENDER_PAGES,

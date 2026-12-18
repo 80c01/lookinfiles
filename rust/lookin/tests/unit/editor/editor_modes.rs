@@ -15,6 +15,9 @@
 //! bars' clip and shrinkable labels, the watch's hooks (auto reload per
 //! mode, notices).
 
+// Without GtkSourceView, the helpers of its cases are left unused
+#![cfg_attr(not(have_gsv), allow(unused_imports, dead_code))]
+
 use crate::support::app::{gstr, notice};
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, set_contents, setenv, tmp_dir, Suite};

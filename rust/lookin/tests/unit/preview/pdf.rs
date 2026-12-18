@@ -12,6 +12,9 @@
 //! poppler: the message, FALSE everywhere. The workers' results are polled
 //! (10 s at most). Needs a display: skipped without one.
 
+// Without poppler, the helpers of its cases are left unused
+#![cfg_attr(not(have_poppler), allow(unused_imports, dead_code))]
+
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::cairo::ffi as cairo;
