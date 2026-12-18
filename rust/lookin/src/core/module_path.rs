@@ -1,7 +1,7 @@
 //! Where the optional modules loaded at run time are (core/module_path.rs)
 
-use crate::glib::{cstr, path_bytes, path_from_bytes, strdup};
-use std::ffi::c_char;
+#![forbid(unsafe_code)]
+
 use std::path::{Path, PathBuf};
 
 /// The first of the candidate paths of file that is a regular file
@@ -24,21 +24,8 @@ pub fn find(exe_dir: Option<&Path>, fallback_dir: Option<&Path>, file: &Path) ->
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// # Safety
-/// The arguments are NULL or C strings.
-pub unsafe extern "C" fn module_path_find(exe_dir: *const c_char, fallback_dir: *const c_char, file: *const c_char) -> *mut c_char {
-    let Some(file) = cstr(file) else { return std::ptr::null_mut() };
-    let exe_dir = cstr(exe_dir).map(path_from_bytes);
-    let fallback_dir = cstr(fallback_dir).map(path_from_bytes);
-    match find(exe_dir.as_deref(), fallback_dir.as_deref(), &path_from_bytes(file)) {
-        Some(p) => strdup(&path_bytes(&p)),
-        None => std::ptr::null_mut(),
-    }
-}
-
-pub extern "C" fn module_path_exe_dir() -> *mut c_char {
-    match std::fs::read_link("/proc/self/exe") {
-        Ok(exe) => strdup(&path_bytes(exe.parent().unwrap_or(Path::new(".")))),
-        Err(_) => std::ptr::null_mut(),
-    }
+/// The directory of the running program (Linux: /proc/self/exe)
+pub fn exe_dir() -> Option<PathBuf> {
+    let exe = std::fs::read_link("/proc/self/exe").ok()?;
+    Some(exe.parent().unwrap_or(Path::new(".")).to_path_buf())
 }

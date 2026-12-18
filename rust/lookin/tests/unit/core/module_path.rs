@@ -1,7 +1,7 @@
 //! module_path: the module lookup.
 
-use crate::support::{cstr, owned, setenv, tmp_dir, unsetenv, Suite};
-use lookin::core::module_path::{module_path_exe_dir, module_path_find};
+use crate::support::{setenv, tmp_dir, unsetenv, Suite};
+use lookin::core::module_path;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
@@ -45,12 +45,8 @@ fn touch(rel: &str) -> String {
 }
 
 fn find(exe_dir: Option<&Path>, fallback_dir: Option<&Path>, file: Option<&str>) -> Option<String> {
-    let e = exe_dir.map(|p| cstr(p.to_str().unwrap()));
-    let f = fallback_dir.map(|p| cstr(p.to_str().unwrap()));
-    let n = file.map(cstr);
-    let ptr = |c: &Option<std::ffi::CString>| c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
-    // SAFETY: NULL or C strings; the result handed over
-    unsafe { owned(module_path_find(ptr(&e), ptr(&f), ptr(&n))) }
+    let found = module_path::find(exe_dir, fallback_dir, Path::new(file.unwrap_or_default()));
+    found.map(|p| p.to_str().unwrap().to_string())
 }
 
 fn order() {
@@ -97,8 +93,7 @@ fn order() {
 fn exe_dir() {
     #[cfg(target_os = "linux")]
     {
-        // SAFETY: a string handed over
-        let dir = unsafe { owned(module_path_exe_dir()) };
+        let dir = module_path::exe_dir();
         assert!(dir.is_some());
         assert!(Path::new(&dir.unwrap()).is_dir());
     }

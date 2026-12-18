@@ -17,13 +17,14 @@ pub type WebEngineCallbacks = c_void;
 mod engine {
     use super::WebEngineCallbacks;
     use crate::core::app_paths::APP_DIR_NAME;
-    use crate::core::module_path::{module_path_exe_dir, module_path_find};
+    use crate::core::module_path;
     use crate::core::profile::{done, start as profile_start};
     use crate::glib::Gboolean;
     use gtk4::ffi::GtkWidget;
     use gtk4::glib::ffi as glib;
     use std::cell::Cell;
     use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+    use std::path::Path;
     use std::ptr::null_mut;
 
     /// WEB_ENGINE_MODULE_ABI, _FILE, _SYMBOL (web_engine_module.h)
@@ -86,10 +87,10 @@ mod engine {
         STATE.with(|s| {
             if !s.module_searched.get() {
                 s.module_searched.set(true);
-                let exe_dir = module_path_exe_dir();
-                let fallback = CString::new(MODULEDIR).unwrap_or_default();
-                s.module_file.set(module_path_find(exe_dir, fallback.as_ptr(), MODULE_FILE.as_ptr()));
-                glib::g_free(exe_dir.cast());
+                let exe_dir = module_path::exe_dir();
+                let file = crate::glib::path_from_bytes(MODULE_FILE.to_bytes());
+                let found = module_path::find(exe_dir.as_deref(), Some(Path::new(MODULEDIR)), &file);
+                s.module_file.set(found.map_or(null_mut(), |p| crate::glib::strdup(&crate::glib::path_bytes(&p))));
             }
             s.module_file.get().cast_const()
         })
