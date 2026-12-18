@@ -9,11 +9,13 @@ use crate::support::slide::{Slide, SlideDeck, SlideParagraph, SlideRun, SlideSha
 use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
 use glib::ffi::{g_bytes_get_data, g_bytes_unref, g_error_free, GBytes, GError};
 use lookin::office::office97::office97_preview;
-use lookin::office::ole_props::{ole_properties_card, ole_properties_free, ole_properties_new, ole_properties_parse, ole_properties_subtitle, OleProperties};
+use crate::support::utf8::utf8;
+use lookin::preview::preview_doc::OwnedDoc;
+use lookin::office::ole_props::{ole_properties_card, ole_properties_new, ole_properties_parse, ole_properties_subtitle, OleProperties};
 use crate::support::ole_builder::{ole_free as ole_reader_free, ole_open as ole_reader_open};
 use lookin::office::ppt_reader::ppt_reader_read;
 use lookin::office::slide_render::{slide_deck_free, slide_shape_text};
-use lookin::preview::preview_doc::{preview_doc_new, preview_paragraph_parse, PreviewParagraph, PreviewSpan};
+use lookin::preview::preview_doc::{preview_paragraph_parse, PreviewParagraph, PreviewSpan};
 use lookin::preview::preview_formats::preview_format_build_file;
 use std::ffi::{c_char, c_int, c_uint};
 use std::path::{Path, PathBuf};
@@ -153,51 +155,42 @@ fn st<'a>(p: *const c_char) -> Option<&'a str> {
     unsafe { borrowed(p) }
 }
 
-fn parse_props(data: &[u8], props: *mut OleProperties) -> bool {
-    // SAFETY: len bytes; live properties
-    unsafe { ole_properties_parse(data.as_ptr(), data.len(), props) != 0 }
+fn parse_props(data: &[u8], props: &mut OleProperties) -> bool {
+    ole_properties_parse(data, props)
 }
 
 fn properties() {
     let b = summary_stream();
-    let props = ole_properties_new();
-    assert!(parse_props(&b, props));
-    // SAFETY: live properties, freed at the end
-    unsafe {
-        let p = &*props;
-        assert_eq!(st(p.title), Some("Café budget"));
-        assert_eq!(st(p.author), Some("Ann Smith"));
-        assert_eq!(st(p.last_author), Some("Bob"));
-        assert_eq!(st(p.app_name), Some("Microsoft Office Word"));
-        assert_eq!(p.modified, 1793361600);
-        assert_eq!(p.pages, 3);
-        assert_eq!(p.words, 512);
-        assert_eq!(p.created, -1);
-        let subtitle = owned(ole_properties_subtitle(props, c"Word 97-2003 document".as_ptr()));
-        assert_eq!(subtitle.as_deref(), Some("Word 97-2003 document · Ann Smith · 3 pages · 512 words · modified 2026-10-30"));
-        let doc = Doc::from_raw(preview_doc_new());
-        ole_properties_card(doc.ptr(), props);
-        assert!(doc.text().contains("Café budget"));
-        assert!(doc.text().contains("3 pages · 512 words"));
-    }
+    let mut props = ole_properties_new();
+    assert!(parse_props(&b, &mut props));
+    let p = &props;
+    assert_eq!(utf8(&p.title), Some("Café budget"));
+    assert_eq!(utf8(&p.author), Some("Ann Smith"));
+    assert_eq!(utf8(&p.last_author), Some("Bob"));
+    assert_eq!(utf8(&p.app_name), Some("Microsoft Office Word"));
+    assert_eq!(p.modified, 1793361600);
+    assert_eq!(p.pages, 3);
+    assert_eq!(p.words, 512);
+    assert_eq!(p.created, -1);
+    let subtitle = ole_properties_subtitle(Some(p), b"Word 97-2003 document");
+    assert_eq!(utf8(&subtitle), Some("Word 97-2003 document · Ann Smith · 3 pages · 512 words · modified 2026-10-30"));
+    let mut doc = OwnedDoc::new();
+    ole_properties_card(&mut doc.writer(), p);
+    let text = std::str::from_utf8(doc.text()).unwrap();
+    assert!(text.contains("Café budget"));
+    assert!(text.contains("3 pages · 512 words"));
     // Document summary: slides, company
     let d = [prop(7, 3, b"", 12, 0), prop(15, 30, b"Initech", 0, 0)];
     let db = property_set(true, &d);
-    assert!(parse_props(&db, props));
-    // SAFETY: as above
-    unsafe {
-        assert_eq!((*props).slides, 12);
-        assert_eq!(st((*props).company), Some("Initech"));
-        ole_properties_free(props);
-    }
+    assert!(parse_props(&db, &mut props));
+    assert_eq!(props.slides, 12);
+    assert_eq!(utf8(&props.company), Some("Initech"));
     // Garbage and truncated sets
-    let empty = ole_properties_new();
-    assert!(!parse_props(b"not a property set at all, really not\0", empty));
+    let mut empty = ole_properties_new();
+    assert!(!parse_props(b"not a property set at all, really not\0", &mut empty));
     for cut in (0..b.len()).step_by(7) {
-        parse_props(&b[..cut], empty);
+        parse_props(&b[..cut], &mut empty);
     }
-    // SAFETY: the properties of ours
-    unsafe { ole_properties_free(empty) };
 }
 
 // --- Previews ---

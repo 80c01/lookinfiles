@@ -2,11 +2,13 @@
 //! the SummaryInformation and DocumentSummaryInformation property sets,
 //! with their code page; the summary card of the old Office previews.
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstr, Gboolean};
-use crate::preview::preview_doc::{preview_doc_field, PreviewDoc};
-use std::ffi::{c_char, c_int, c_long, c_void, CStr, CString};
-use std::ptr::null_mut;
+use crate::glib::{self, Arg};
+use crate::office::ole_reader::OleReader;
+use crate::preview::preview_doc::DocWriter;
+use std::ffi::{c_int, CStr, CString};
 
 const PROPS_MAX_BYTES: usize = 1024 * 1024;
 
@@ -20,20 +22,20 @@ const VT_LPSTR: u32 = 30;
 const VT_LPWSTR: u32 = 31;
 const VT_FILETIME: u32 = 64;
 
-/// OleProperties
-#[repr(C)]
+/// The properties of a compound file (None, -1: not given)
+#[derive(Clone, Debug, PartialEq)]
 pub struct OleProperties {
-    pub title: *mut c_char,
-    pub subject: *mut c_char,
-    pub author: *mut c_char,
-    pub keywords: *mut c_char,
-    pub comments: *mut c_char,
-    pub last_author: *mut c_char,
-    pub revision: *mut c_char,
-    pub app_name: *mut c_char,
-    pub category: *mut c_char,
-    pub manager: *mut c_char,
-    pub company: *mut c_char,
+    pub title: Option<Vec<u8>>,
+    pub subject: Option<Vec<u8>>,
+    pub author: Option<Vec<u8>>,
+    pub keywords: Option<Vec<u8>>,
+    pub comments: Option<Vec<u8>>,
+    pub last_author: Option<Vec<u8>>,
+    pub revision: Option<Vec<u8>>,
+    pub app_name: Option<Vec<u8>>,
+    pub category: Option<Vec<u8>>,
+    pub manager: Option<Vec<u8>>,
+    pub company: Option<Vec<u8>>,
     pub created: i64,
     pub modified: i64,
     pub pages: c_int,
@@ -41,15 +43,33 @@ pub struct OleProperties {
     pub chars: c_int,
     pub slides: c_int,
     pub notes: c_int,
-    pub password: Gboolean,
+    pub password: bool,
 }
 
-extern "C" {
-    fn g_convert(s: *const c_char, len: isize, to: *const c_char, from: *const c_char, read: *mut usize, written: *mut usize, error: *mut *mut c_void) -> *mut c_char;
-    fn g_utf16_to_utf8(s: *const u16, len: c_long, read: *mut c_long, written: *mut c_long, error: *mut *mut c_void) -> *mut c_char;
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_date_time_format(datetime: *mut glib::GDateTime, format: *const c_char) -> *mut c_char;
+impl Default for OleProperties {
+    fn default() -> Self {
+        OleProperties {
+            title: None,
+            subject: None,
+            author: None,
+            keywords: None,
+            comments: None,
+            last_author: None,
+            revision: None,
+            app_name: None,
+            category: None,
+            manager: None,
+            company: None,
+            created: -1,
+            modified: -1,
+            pages: -1,
+            words: -1,
+            chars: -1,
+            slides: -1,
+            notes: -1,
+            password: false,
+        }
+    }
 }
 
 fn u16_at(p: &[u8], i: usize) -> u16 {
@@ -60,39 +80,13 @@ fn u32_at(p: &[u8], i: usize) -> u32 {
     u32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]])
 }
 
-pub extern "C" fn ole_properties_new() -> *mut OleProperties {
-    // SAFETY: a zeroed OleProperties is valid (NULL strings)
-    unsafe {
-        let p = glib::g_malloc0(std::mem::size_of::<OleProperties>()).cast::<OleProperties>();
-        (*p).created = -1;
-        (*p).modified = -1;
-        (*p).pages = -1;
-        (*p).words = -1;
-        (*p).chars = -1;
-        (*p).slides = -1;
-        (*p).notes = -1;
-        p
-    }
-}
-
-/// # Safety
-/// `p` is NULL or an OleProperties of this module
-pub unsafe extern "C" fn ole_properties_free(p: *mut OleProperties) {
-    let Some(r) = p.as_ref() else { return };
-    for s in [r.title, r.subject, r.author, r.keywords, r.comments, r.last_author, r.revision, r.app_name, r.category, r.manager, r.company] {
-        glib::g_free(s.cast());
-    }
-    glib::g_free(p.cast());
-}
-
-/// A new string, as C reads it (up to its first NUL)
-unsafe fn take_c(p: *mut c_char) -> Option<Vec<u8>> {
-    glib::take(p).map(|v| glib::until_nul(&v).to_vec())
+/// No property yet
+pub fn ole_properties_new() -> OleProperties {
+    OleProperties::default()
 }
 
 fn convert(s: &[u8], from: &CStr) -> Option<Vec<u8>> {
-    // SAFETY: s holds s.len() bytes; the result is a new string
-    unsafe { take_c(g_convert(s.as_ptr().cast(), s.len() as isize, c"UTF-8".as_ptr(), from.as_ptr(), null_mut(), null_mut(), null_mut())) }
+    glib::convert(s, c"UTF-8", from)
 }
 
 /// 8-bit text in a Windows code page as UTF-8
@@ -117,8 +111,7 @@ fn from_codepage(s: &[u8], codepage: c_int) -> Vec<u8> {
 
 /// g_utf16_to_utf8() of units (it stops at a 0 unit); None on bad surrogates
 fn utf16_to_utf8(units: &[u16]) -> Option<Vec<u8>> {
-    // SAFETY: units holds units.len() values; the result is a new string
-    unsafe { take_c(g_utf16_to_utf8(units.as_ptr(), units.len() as c_long, null_mut(), null_mut(), null_mut())) }
+    glib::utf16_to_utf8(units)
 }
 
 /// The string value at sec[p..] (the section ends at end), None when empty
@@ -159,10 +152,10 @@ fn string_value(sec: &[u8], p: usize, end: usize, kind: u32, codepage: c_int) ->
     out.map(|o| glib::strip(&o).to_vec()).filter(|o| !o.is_empty())
 }
 
-unsafe fn set_string(field: &mut *mut c_char, value: Option<Vec<u8>>) {
+fn set_string(field: &mut Option<Vec<u8>>, value: Option<Vec<u8>>) {
     if let Some(v) = value {
-        glib::g_free((*field).cast());
-        *field = glib::strdup(&v);
+        // As C reads it, up to a NUL
+        *field = Some(glib::until_nul(&v).to_vec());
     }
 }
 
@@ -182,7 +175,7 @@ fn filetime(p: &[u8], i: usize) -> i64 {
 
 /// The section at data[start..]; offsets are summed without wrapping (in C
 /// a guint32 offset near 4 GiB wrapped round and read outside the stream)
-unsafe fn parse_section(data: &[u8], start: usize, doc_summary: bool, props: &mut OleProperties) -> bool {
+fn parse_section(data: &[u8], start: usize, doc_summary: bool, props: &mut OleProperties) -> bool {
     let sec = &data[start..];
     if sec.len() < 8 {
         return false;
@@ -233,7 +226,7 @@ unsafe fn parse_section(data: &[u8], start: usize, doc_summary: bool, props: &mu
                 15 if num >= 0 => props.words = num,
                 16 if num >= 0 => props.chars = num,
                 18 if text => set_string(&mut props.app_name, string()),
-                19 if num >= 0 => props.password = (num & 1 != 0) as Gboolean,
+                19 if num >= 0 => props.password = num & 1 != 0,
                 _ => {}
             }
         } else {
@@ -250,7 +243,7 @@ unsafe fn parse_section(data: &[u8], start: usize, doc_summary: bool, props: &mu
     true
 }
 
-unsafe fn parse(data: &[u8], props: &mut OleProperties) -> bool {
+fn parse(data: &[u8], props: &mut OleProperties) -> bool {
     let len = data.len();
     if len < 48 || u16_at(data, 0) != 0xFFFE {
         return false;
@@ -277,55 +270,32 @@ unsafe fn parse(data: &[u8], props: &mut OleProperties) -> bool {
     ok
 }
 
-/// # Safety
-/// `data` is NULL or holds len bytes; `props` an OleProperties
-pub unsafe extern "C" fn ole_properties_parse(data: *const u8, len: usize, props: *mut OleProperties) -> Gboolean {
-    if data.is_null() {
-        return 0;
-    }
-    parse(std::slice::from_raw_parts(data, len), &mut *props) as Gboolean
+/// Reads a property set stream into props: whether it had a known section
+pub fn ole_properties_parse(data: &[u8], props: &mut OleProperties) -> bool {
+    parse(data, props)
 }
 
-/// # Safety
-/// `ole` is an OleReader (office/ole_reader.rs)
-pub unsafe extern "C" fn ole_properties_read(ole: *mut c_void) -> *mut OleProperties {
-    let props = ole_properties_new();
+/// The properties of the summary streams of a compound file, None when
+/// there is none
+pub fn ole_properties_read(ole: &mut OleReader) -> Option<OleProperties> {
+    let mut props = ole_properties_new();
     let mut any = false;
-    for stream in [c"\x05SummaryInformation", c"\x05DocumentSummaryInformation"] {
-        let b = (*ole.cast::<crate::office::ole_reader::OleReader>()).read(stream.to_bytes(), PROPS_MAX_BYTES).map_or(null_mut(), |d| glib::bytes_new_nul(&d));
-        if b.is_null() {
-            continue;
+    for stream in [&b"\x05SummaryInformation"[..], b"\x05DocumentSummaryInformation"] {
+        if let Ok(data) = ole.read(stream, PROPS_MAX_BYTES) {
+            any |= parse(&data, &mut props);
         }
-        let mut len = 0;
-        let data = g_bytes_get_data(b, &mut len).cast::<u8>();
-        any |= ole_properties_parse(data, len, props) != 0;
-        g_bytes_unref(b);
     }
-    if !any {
-        ole_properties_free(props);
-        return null_mut();
-    }
-    props
+    any.then_some(props)
 }
 
 fn format_time(t: i64) -> Option<Vec<u8>> {
-    // SAFETY: GLib calls on a date time owned here
-    unsafe {
-        let dt = glib::g_date_time_new_from_unix_local(t);
-        if dt.is_null() {
-            return None;
-        }
-        let s = glib::take(g_date_time_format(dt, c"%Y-%m-%d %H:%M".as_ptr()));
-        glib::g_date_time_unref(dt);
-        s
-    }
+    glib::format_local_time(t, c"%Y-%m-%d %H:%M")
 }
 
 /// "%d page" in the plural n asks for
 fn count_text(one: &str, many: &str, n: c_int) -> Vec<u8> {
     let format = ntr(one, many, n as std::ffi::c_ulong as u64);
-    // SAFETY: a format taking one int; the result is a new string
-    unsafe { glib::take(glib::g_strdup_printf(format.as_ptr(), n)) }.unwrap_or_default()
+    glib::printf(&format, &[Arg::D(n)])
 }
 
 fn pages(n: c_int) -> Vec<u8> {
@@ -340,36 +310,32 @@ fn slides(n: c_int) -> Vec<u8> {
     count_text("%d slide", "%d slides", n)
 }
 
-unsafe fn field(doc: *mut PreviewDoc, label: &CStr, value: &[u8]) {
-    let v = glib::cstring(value);
-    preview_doc_field(doc, label.as_ptr(), v.as_ptr());
+fn field(doc: &mut DocWriter, label: &CStr, value: &[u8]) {
+    doc.field(label.to_bytes(), value);
 }
 
-/// # Safety
-/// `doc` is NULL or a PreviewDoc; `p` NULL or an OleProperties
-pub unsafe extern "C" fn ole_properties_card(doc: *mut PreviewDoc, p: *const OleProperties) {
-    let Some(p) = p.as_ref() else { return };
-    if doc.is_null() {
-        return;
-    }
-    let text = |label: CString, s: *mut c_char| {
-        if let Some(v) = cstr(s) {
+/// The summary card: a field per property given
+pub fn ole_properties_card(doc: &mut DocWriter, p: &OleProperties) {
+    let mut text = |label: CString, s: &Option<Vec<u8>>| {
+        if let Some(v) = s {
             field(doc, &label, v);
         }
     };
-    text(tr("Title"), p.title);
-    text(tr("Subject"), p.subject);
-    text(tr("Author"), p.author);
-    text(tr("Company"), p.company);
-    text(tr("Keywords"), p.keywords);
-    text(tr("Comments"), p.comments);
+    text(tr("Title"), &p.title);
+    text(tr("Subject"), &p.subject);
+    text(tr("Author"), &p.author);
+    text(tr("Company"), &p.company);
+    text(tr("Keywords"), &p.keywords);
+    text(tr("Comments"), &p.comments);
     if let Some(t) = (p.created >= 0).then(|| format_time(p.created)).flatten() {
         field(doc, &tr("Created"), &t);
     }
     if let Some(t) = (p.modified >= 0).then(|| format_time(p.modified)).flatten() {
         field(doc, &tr("Modified"), &t);
     }
-    text(tr("Last saved by"), p.last_author);
+    if let Some(v) = &p.last_author {
+        field(doc, &tr("Last saved by"), v);
+    }
     let mut counts = Vec::new();
     if p.pages > 0 {
         counts.extend(pages(p.pages));
@@ -389,19 +355,20 @@ pub unsafe extern "C" fn ole_properties_card(doc: *mut PreviewDoc, p: *const Ole
     if !counts.is_empty() {
         field(doc, &tr("Contents"), &counts);
     }
-    text(tr("Application"), p.app_name);
-    if p.password != 0 {
+    if let Some(v) = &p.app_name {
+        field(doc, &tr("Application"), v);
+    }
+    if p.password {
         field(doc, &tr("Security"), tr("Password protected").as_bytes());
     }
 }
 
-/// # Safety
-/// `p` is NULL or an OleProperties; `kind` NULL or a C string
-pub unsafe extern "C" fn ole_properties_subtitle(p: *const OleProperties, kind: *const c_char) -> *mut c_char {
-    let mut desc = cstr(kind).unwrap_or_default().to_vec();
-    if let Some(p) = p.as_ref() {
+/// "kind · author · 3 pages · modified 2026-10-29"
+pub fn ole_properties_subtitle(p: Option<&OleProperties>, kind: &[u8]) -> Vec<u8> {
+    let mut desc = glib::until_nul(kind).to_vec();
+    if let Some(p) = p {
         let sep = " · ".as_bytes();
-        if let Some(a) = cstr(p.author) {
+        if let Some(a) = &p.author {
             desc.extend_from_slice(sep);
             desc.extend_from_slice(a);
         }
@@ -419,10 +386,9 @@ pub unsafe extern "C" fn ole_properties_subtitle(p: *const OleProperties, kind: 
         }
         if let Some(mut t) = (p.modified >= 0).then(|| format_time(p.modified)).flatten() {
             t.truncate(10); // the date is enough
-            let t = glib::cstring(&t);
             desc.extend_from_slice(sep);
-            desc.extend(glib::take(glib::g_strdup_printf(tr("modified %s").as_ptr(), t.as_ptr())).unwrap_or_default());
+            desc.extend(glib::printf_s(&tr("modified %s"), &t));
         }
     }
-    glib::strdup(&desc)
+    desc
 }

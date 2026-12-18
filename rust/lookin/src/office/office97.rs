@@ -9,7 +9,7 @@ use crate::office::doc_reader::doc_reader_preview;
 use crate::office::ppt_reader::ppt_reader_read;
 use crate::office::slide_render::{slide_deck_free, slide_deck_preview};
 use crate::office::xls_reader::xls_reader_read;
-use crate::office::ole_props::{ole_properties_card, ole_properties_free, ole_properties_new, ole_properties_read, ole_properties_subtitle, OleProperties};
+use crate::office::ole_props::{ole_properties_card, ole_properties_new, ole_properties_read, ole_properties_subtitle, OleProperties};
 use crate::preview::preview_doc::{self, preview_doc_add_table, preview_doc_append_len, preview_doc_field, preview_doc_new, preview_doc_note, preview_doc_section, preview_doc_title, preview_table_add_row, preview_table_free, preview_table_new, preview_table_set_header, preview_table_set_right_aligned, PreviewDoc};
 use crate::gettext::{ntr, tr, tr_static};
 use crate::glib::{self, GErrorHead, Gboolean};
@@ -151,12 +151,12 @@ pub unsafe extern "C" fn office97_summary(ole: *mut OleReader, name: *const c_ch
     let format = office97_format(ole);
     let subtitle = glib::cstring(&dot_join(CStr::from_ptr(office97_format_label(format)).to_bytes(), &size_text(size)));
     preview_doc_title(doc, name, subtitle.as_ptr());
-    let props = Owned(ole_properties_read(ole.cast()), ole_properties_free);
-    if !props.0.is_null() {
-        ole_properties_card(doc, props.0);
+    let props = ole_properties_read(&mut *ole);
+    if let Some(p) = &props {
+        ole_properties_card(&mut preview_doc::DocWriter::from_raw(doc), p);
     }
     if !reason.is_null() {
-        if !props.0.is_null() {
+        if props.is_some() {
             preview_doc_append_len(doc, c"\n".as_ptr(), 1);
         }
         preview_doc_note(doc, reason);
@@ -203,8 +203,8 @@ unsafe fn summary_because(ole: *mut OleReader, name: *const c_char, size: i64, e
 }
 
 /// The subtitle of the properties with the size after it
-unsafe fn subtitle_with_size(props: *const OleProperties, format: c_int, size: i64) -> Vec<u8> {
-    let subtitle = glib::take(ole_properties_subtitle(props, office97_format_label(format))).unwrap_or_default();
+unsafe fn subtitle_with_size(props: Option<&OleProperties>, format: c_int, size: i64) -> Vec<u8> {
+    let subtitle = ole_properties_subtitle(props, CStr::from_ptr(office97_format_label(format)).to_bytes());
     if size >= 0 {
         dot_join(&subtitle, &format_size(size as u64))
     } else {
@@ -248,9 +248,10 @@ pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_ch
             mail_view_message(msg.0.cast(), subtitle.0)
         }
         OFFICE97_WORD => {
-            let props = Owned(ole_properties_read(ole.cast()), ole_properties_free);
-            let subtitle = glib::cstring(&subtitle_with_size(props.0, format, size));
-            let title = if !props.0.is_null() && !(*props.0).title.is_null() { (*props.0).title.cast_const() } else { name };
+            let props = ole_properties_read(&mut *ole);
+            let subtitle = glib::cstring(&subtitle_with_size(props.as_ref(), format, size));
+            let title_c = props.as_ref().and_then(|p| p.title.as_deref()).map(glib::cstring);
+            let title = title_c.as_ref().map_or(name, |t| t.as_ptr());
             let text = doc_reader_preview(ole.cast(), title, subtitle.as_ptr(), max_text, (raw == 0) as Gboolean, zoom, &mut encrypted, err_out(&mut err));
             if !text.is_null() {
                 return text;
@@ -274,9 +275,8 @@ pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_ch
             let format = ntr("%1$s · %2$u sheet · %3$s", "%1$s · %2$u sheets · %3$s", sheets.len() as u64);
             let subtitle = owned(glib::g_strdup_printf(format.as_ptr(), book.format.as_ptr(), sheets.len() as c_uint, size_text.as_ptr()));
             preview_doc_title(doc, name, subtitle.0);
-            let props = Owned(ole_properties_read(ole.cast()), ole_properties_free);
-            if !props.0.is_null() {
-                ole_properties_card(doc, props.0);
+            if let Some(p) = ole_properties_read(&mut *ole) {
+                ole_properties_card(&mut preview_doc::DocWriter::from_raw(doc), &p);
             }
             if sheets.len() > 1 {
                 let mut names = Vec::new();
@@ -298,13 +298,11 @@ pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_ch
                 return summary_because(ole, name, size, encrypted, &tr("The slides cannot be read: %s."), &mut err);
             }
             // Title and subtitle with the slide count found
-            let mut props = Owned(ole_properties_read(ole.cast()), ole_properties_free);
-            if props.0.is_null() {
-                props.0 = ole_properties_new();
-            }
-            (*props.0).slides = (*(*deck.0).slides).len as c_int;
-            let subtitle = glib::cstring(&subtitle_with_size(props.0, format, size));
-            let title = if !(*props.0).title.is_null() { (*props.0).title.cast_const() } else { name };
+            let mut props = ole_properties_read(&mut *ole).unwrap_or_else(ole_properties_new);
+            props.slides = (*(*deck.0).slides).len as c_int;
+            let subtitle = glib::cstring(&subtitle_with_size(Some(&props), format, size));
+            let title_c = props.title.as_deref().map(glib::cstring);
+            let title = title_c.as_ref().map_or(name, |t| t.as_ptr());
             slide_deck_preview(deck.0, title, subtitle.as_ptr(), max_drawn, zoom)
         }
         _ => office97_summary(ole, name, size, null_mut()),
