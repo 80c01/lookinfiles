@@ -1,11 +1,11 @@
 //! TeX math parsed into a tree of boxes (markup/tex_math.rs)
 //!
-//! The parser builds a Rust tree, then hands C the TexNode structures of
-//! the header (math_paintable.c reads their fields).
+//! The parser builds a tree of TexNode that math_paintable lays out.
 
-use crate::glib::{self, GPtrArray};
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::null_mut;
+#![forbid(unsafe_code)]
+
+use crate::glib;
+use std::ffi::{c_int, c_uint};
 use crate::markup::tex_symbols::{
     tex_symbol_accent, tex_symbol_big_op, tex_symbol_find, tex_symbol_find_text, tex_symbol_function,
     tex_symbol_negated,
@@ -64,56 +64,35 @@ const TABLE_MATRIX: c_int = 0;
 const TABLE_ALIGNED: c_int = 1;
 const TABLE_CASES: c_int = 2;
 
-/// TexNode (tex_math.rs)
-#[repr(C)]
-pub struct TexNode {
-    kind: c_int,
-    cls: c_int,
-    font: c_uint,
-    text: *mut c_char,
-    left: *mut c_char,
-    right: *mut c_char,
-    body: *mut TexNode,
-    under: *mut TexNode,
-    over: *mut TexNode,
-    items: *mut GPtrArray,
-    big: c_int,
-    delim: c_int,
-    limits: c_int,
-    style: c_int,
-    em: f64,
-}
-
-extern "C" {
-    fn g_utf8_get_char_validated(p: *const c_char, max_len: isize) -> u32;
-    fn g_unichar_to_utf8(c: u32, outbuf: *mut c_char) -> c_int;
-    fn g_ascii_strtod(nptr: *const c_char, endptr: *mut *mut c_char) -> f64;
-}
-
 // --- The tree while parsing ---
 
-/// A node as TexNode has it; items: ROW items, rows: TABLE rows
-struct Node {
-    kind: c_int,
-    cls: c_int,
-    font: c_uint,
-    text: Option<Vec<u8>>,
-    left: Option<Vec<u8>>,
-    right: Option<Vec<u8>>,
-    body: Option<Box<Node>>,
-    under: Option<Box<Node>>,
-    over: Option<Box<Node>>,
-    items: Vec<Box<Node>>,
-    rows: Vec<Vec<Box<Node>>>,
-    big: c_int,
-    delim: c_int,
-    limits: c_int,
-    style: c_int,
-    em: f64,
+/// A box of the formula (its texts without a NUL byte)
+#[derive(Debug)]
+pub struct TexNode {
+    /// TexKind
+    pub kind: c_int,
+    /// TexClass
+    pub cls: c_int,
+    pub font: c_uint,
+    pub text: Option<Vec<u8>>,
+    pub left: Option<Vec<u8>>,
+    pub right: Option<Vec<u8>>,
+    pub body: Option<Box<TexNode>>,
+    pub under: Option<Box<TexNode>>,
+    pub over: Option<Box<TexNode>>,
+    /// The items of a ROW
+    pub items: Vec<Box<TexNode>>,
+    /// The rows of a TABLE, cells in each
+    pub rows: Vec<Vec<Box<TexNode>>>,
+    pub big: c_int,
+    pub delim: c_int,
+    pub limits: c_int,
+    pub style: c_int,
+    pub em: f64,
 }
 
-fn node_new(kind: c_int) -> Box<Node> {
-    Box::new(Node {
+fn node_new(kind: c_int) -> Box<TexNode> {
+    Box::new(TexNode {
         kind,
         cls: ORD,
         font: 0,
@@ -133,7 +112,7 @@ fn node_new(kind: c_int) -> Box<Node> {
     })
 }
 
-fn atom_new(text: &[u8], cls: c_int, font: c_uint) -> Box<Node> {
+fn atom_new(text: &[u8], cls: c_int, font: c_uint) -> Box<TexNode> {
     let mut n = node_new(ATOM);
     n.text = Some(text.to_vec());
     n.cls = cls;
@@ -141,112 +120,40 @@ fn atom_new(text: &[u8], cls: c_int, font: c_uint) -> Box<Node> {
     n
 }
 
-fn space_new(em: f64) -> Box<Node> {
+fn space_new(em: f64) -> Box<TexNode> {
     let mut n = node_new(SPACE);
     n.em = em;
     n
 }
 
-fn row_of(items: Vec<Box<Node>>) -> Box<Node> {
+fn row_of(items: Vec<Box<TexNode>>) -> Box<TexNode> {
     let mut row = node_new(ROW);
     row.items = items;
     row
 }
 
-/// The C string of bytes (cut at a NUL), from g_malloc()
-fn c_string(b: &Option<Vec<u8>>) -> *mut c_char {
-    b.as_ref().map_or(null_mut(), |b| glib::strdup(glib::until_nul(b)))
-}
-
-unsafe extern "C" fn free_node(p: *mut c_void) {
-    tex_node_free(p.cast());
-}
-
-unsafe extern "C" fn free_row(p: *mut c_void) {
-    glib::g_ptr_array_unref(p.cast());
-}
-
-fn node_array(items: Vec<Box<Node>>) -> *mut GPtrArray {
-    // SAFETY: a new array of new nodes, freed with them
-    unsafe {
-        let a = glib::g_ptr_array_new_with_free_func(Some(free_node));
-        for n in items {
-            glib::g_ptr_array_add(a, to_c(n).cast());
-        }
-        a
+/// The texts cut at a NUL byte, as C strings had them
+fn cut_texts(n: &mut TexNode) {
+    for t in [&mut n.text, &mut n.left, &mut n.right].into_iter().flatten() {
+        let end = glib::until_nul(t).len();
+        t.truncate(end);
+    }
+    for child in [&mut n.body, &mut n.under, &mut n.over].into_iter().flatten() {
+        cut_texts(child);
+    }
+    for item in n.items.iter_mut().chain(n.rows.iter_mut().flatten()) {
+        cut_texts(item);
     }
 }
 
-/// The TexNode of a node, with its children
-fn to_c(n: Box<Node>) -> *mut TexNode {
-    let n = *n;
-    let items = match n.kind {
-        ROW => node_array(n.items),
-        TABLE => {
-            // SAFETY: an array of arrays, each freed by the outer one
-            unsafe {
-                let rows = glib::g_ptr_array_new_with_free_func(Some(free_row));
-                for row in n.rows {
-                    glib::g_ptr_array_add(rows, node_array(row).cast());
-                }
-                rows
-            }
-        }
-        _ => null_mut(),
-    };
-    let c = TexNode {
-        kind: n.kind,
-        cls: n.cls,
-        font: n.font,
-        text: c_string(&n.text),
-        left: c_string(&n.left),
-        right: c_string(&n.right),
-        body: n.body.map_or(null_mut(), to_c),
-        under: n.under.map_or(null_mut(), to_c),
-        over: n.over.map_or(null_mut(), to_c),
-        items,
-        big: n.big,
-        delim: n.delim,
-        limits: n.limits,
-        style: n.style,
-        em: n.em,
-    };
-    // SAFETY: g_malloc never fails; the block is the size of a TexNode,
-    // aligned as g_malloc aligns (enough for a double)
-    unsafe {
-        let p = glib::g_malloc0(std::mem::size_of::<TexNode>()) as *mut TexNode;
-        p.write(c);
-        p
-    }
-}
-
-/// # Safety
-/// `node` is NULL or a TexNode of tex_math_parse().
-pub unsafe extern "C" fn tex_node_free(node: *mut TexNode) {
-    let Some(n) = node.as_mut() else {
-        return;
-    };
-    glib::g_free(n.text.cast());
-    glib::g_free(n.left.cast());
-    glib::g_free(n.right.cast());
-    tex_node_free(n.body);
-    tex_node_free(n.under);
-    tex_node_free(n.over);
-    if !n.items.is_null() {
-        glib::g_ptr_array_unref(n.items);
-    }
-    glib::g_free(node.cast());
-}
-
-/// # Safety
-/// `node` is NULL or a TexNode.
-pub unsafe extern "C" fn tex_node_class(node: *const TexNode) -> c_int {
-    let Some(n) = node.as_ref() else {
+/// The class of a node for spacing (ORD for none)
+pub fn tex_node_class(node: Option<&TexNode>) -> c_int {
+    let Some(n) = node else {
         return ORD;
     };
     match n.kind {
         ATOM | ROW => n.cls, // a row: ORD, or set by \mathrel{...}
-        SCRIPTS => tex_node_class(n.body),
+        SCRIPTS => tex_node_class(n.body.as_deref()),
         FRAC | FENCED => INNER,
         ACCENT if n.style == ACCENT_OVERBRACE || n.style == ACCENT_UNDERBRACE => OP,
         _ => ORD,
@@ -344,15 +251,18 @@ fn char_class(c: u32) -> c_int {
         _ => {}
     }
     // A Unicode symbol typed directly: its class as a command
-    let mut buf = [0u8; 8];
-    // SAFETY: room for any UTF-8 sequence and its NUL
-    unsafe {
-        g_unichar_to_utf8(c, buf.as_mut_ptr().cast());
-    }
-    tex_symbol_find_text(&buf).map_or(ORD, |s| s.cls)
+    tex_symbol_find_text(&glib::unichar_to_utf8(c)).map_or(ORD, |s| s.cls)
 }
 
 // --- Parser ---
+
+/// g_utf8_get_char_validated() of the character at the start of s (a NUL
+/// ends s): None when it is not a valid character
+fn char_validated(s: &[u8]) -> Option<u32> {
+    let n = utf8_skip(*s.first()?);
+    let c = std::str::from_utf8(s.get(..n)?).ok()?.chars().next()?;
+    Some(c as u32)
+}
 
 /// g_utf8_skip: the length a first byte announces
 fn utf8_skip(b: u8) -> usize {
@@ -407,17 +317,12 @@ fn plain_text(raw: &[u8]) -> Vec<u8> {
 
 /// A dimension ("1em", "3mu", "-2pt") in em
 fn dimension_em(text: &[u8]) -> f64 {
-    let t = glib::cstring(text);
-    let mut end: *mut c_char = null_mut();
-    // SAFETY: a C string; end points into it
-    let (v, consumed) = unsafe {
-        let v = g_ascii_strtod(t.as_ptr(), &mut end);
-        (v, end.offset_from(t.as_ptr()) as usize)
-    };
+    let t = glib::until_nul(text);
+    let (v, consumed) = glib::ascii_strtod(t);
     if consumed == 0 {
         return 0.5;
     }
-    let mut rest = &t.as_bytes()[consumed..];
+    let mut rest = &t[consumed..];
     while rest.first() == Some(&b' ') {
         rest = &rest[1..];
     }
@@ -566,7 +471,7 @@ impl Parser {
     }
 
     /// The argument of a command: a group, or one token
-    fn parse_arg(&mut self) -> Box<Node> {
+    fn parse_arg(&mut self) -> Box<TexNode> {
         self.skip_space();
         if self.c() == b'{' {
             self.p += 1;
@@ -590,7 +495,7 @@ impl Parser {
     }
 
     /// The argument parsed in a variant (\mathbb{R})
-    fn parse_arg_in(&mut self, v: Variant) -> Box<Node> {
+    fn parse_arg_in(&mut self, v: Variant) -> Box<TexNode> {
         let saved = self.variant;
         self.variant = v;
         let n = self.parse_arg();
@@ -651,7 +556,7 @@ impl Parser {
     }
 
     /// \begin{env} ... \end{env}, \begin read
-    fn parse_environment(&mut self) -> Option<Box<Node>> {
+    fn parse_environment(&mut self) -> Option<Box<TexNode>> {
         let env = self.read_raw_group()?;
         let env = glib::strip(&env).to_vec();
         let (aligns, style) = self.env_alignments(&env);
@@ -692,7 +597,7 @@ impl Parser {
     }
 
     /// The optional [...] of \sqrt and \xrightarrow
-    fn bracket_row(&mut self) -> Option<Box<Node>> {
+    fn bracket_row(&mut self) -> Option<Box<TexNode>> {
         self.skip_space();
         if self.c() != b'[' {
             return None;
@@ -713,7 +618,7 @@ impl Parser {
     }
 
     /// The command whose name was read
-    fn parse_command(&mut self, name: &[u8]) -> Option<Box<Node>> {
+    fn parse_command(&mut self, name: &[u8]) -> Option<Box<TexNode>> {
         // Spaces and escaped characters
         const SPACES: &[(&[u8], f64)] = &[
             (b",", 3.0 / 18.0),
@@ -1092,7 +997,7 @@ impl Parser {
     }
 
     /// One item, without its scripts; None when it shows nothing (\label)
-    fn parse_item(&mut self) -> Option<Box<Node>> {
+    fn parse_item(&mut self) -> Option<Box<TexNode>> {
         self.skip_space();
         let p = self.p;
         let c = self.c();
@@ -1137,9 +1042,9 @@ impl Parser {
             self.p += 1;
             result = Some(atom_new("′".as_bytes(), ORD, 0));
         } else {
-            // SAFETY: s ends with a NUL, p is before it
-            let ch = unsafe { g_utf8_get_char_validated(self.s[p..].as_ptr().cast(), -1) };
-            let invalid = ch == u32::MAX || ch == u32::MAX - 1;
+            let ch = char_validated(&self.s[p..]);
+            let invalid = ch.is_none();
+            let ch = ch.unwrap_or(0);
             let next = if invalid { p + 1 } else { self.next_char(p) };
             self.p = next;
             result = Some(if invalid {
@@ -1160,14 +1065,14 @@ impl Parser {
     }
 
     /// An item and its scripts (x_i^2, f'', \sum\limits_0)
-    fn parse_scripted(&mut self) -> Option<Box<Node>> {
+    fn parse_scripted(&mut self) -> Option<Box<TexNode>> {
         self.skip_space();
         let mut base = None;
         if self.c() != b'^' && self.c() != b'_' {
             base = Some(self.parse_item()?);
         }
-        let mut over: Option<Box<Node>> = None;
-        let mut under: Option<Box<Node>> = None;
+        let mut over: Option<Box<TexNode>> = None;
+        let mut under: Option<Box<TexNode>> = None;
         let mut limits = -1;
         loop {
             self.skip_space();
@@ -1249,7 +1154,7 @@ impl Parser {
             || (c == b']' && self.brackets > 0)
     }
 
-    fn parse_row(&mut self) -> Box<Node> {
+    fn parse_row(&mut self) -> Box<TexNode> {
         let mut row = node_new(ROW);
         loop {
             self.skip_space();
@@ -1269,9 +1174,9 @@ impl Parser {
 
     /// Rows of cells separated by & and \\ up to \end (or '}', or the
     /// end); at the top, stray '}', \right and \end are skipped
-    fn parse_rows(&mut self, top: bool) -> Vec<Vec<Box<Node>>> {
-        let mut rows: Vec<Vec<Box<Node>>> = Vec::new();
-        let mut row: Vec<Box<Node>> = Vec::new();
+    fn parse_rows(&mut self, top: bool) -> Vec<Vec<Box<TexNode>>> {
+        let mut rows: Vec<Vec<Box<TexNode>>> = Vec::new();
+        let mut row: Vec<Box<TexNode>> = Vec::new();
         let mut cell = node_new(ROW);
         loop {
             // Continue the cell after a skipped token
@@ -1314,19 +1219,24 @@ impl Parser {
     }
 }
 
-/// # Safety
-/// `tex` is NULL or a C string.
-pub unsafe extern "C" fn tex_math_parse(tex: *const c_char) -> *mut TexNode {
-    let mut s = glib::cstr(tex).unwrap_or_default().to_vec();
+/// The tree of a formula (up to a NUL byte)
+pub fn tex_math_parse(tex: &[u8]) -> Box<TexNode> {
+    let mut n = parse(tex);
+    cut_texts(&mut n);
+    n
+}
+
+fn parse(tex: &[u8]) -> Box<TexNode> {
+    let mut s = glib::until_nul(tex).to_vec();
     s.push(0);
     let mut ps = Parser { s, p: 0, depth: 0, brackets: 0, variant: Variant::Normal };
     let mut rows = ps.parse_rows(true);
     if rows.len() == 1 && rows[0].len() == 1 {
         let mut only = rows.remove(0).remove(0);
         if only.kind == ROW && only.items.len() == 1 && only.cls == ORD {
-            return to_c(only.items.remove(0));
+            return only.items.remove(0);
         }
-        return to_c(only);
+        return only;
     }
     // & or \\ outside an environment: aligned rows, as MathJax shows them
     let columns = rows.iter().any(|r| r.len() > 1);
@@ -1335,7 +1245,7 @@ pub unsafe extern "C" fn tex_math_parse(tex: *const c_char) -> *mut TexNode {
     n.style = TABLE_ALIGNED;
     n.text = Some(if columns { b"rl".to_vec() } else { b"c".to_vec() });
     n.em = 2.0;
-    to_c(n)
+    n
 }
 
 // --- Linear text ---
@@ -1361,16 +1271,16 @@ fn needs_parens(n: Option<&TexNode>, text: &[u8]) -> bool {
     }
 }
 
-unsafe fn append_cstr(out: &mut Vec<u8>, p: *const c_char) {
-    if let Some(b) = glib::cstr(p) {
+fn append_cstr(out: &mut Vec<u8>, p: &Option<Vec<u8>>) {
+    if let Some(b) = p {
         out.extend_from_slice(b);
     }
 }
 
-unsafe fn append_part(out: &mut Vec<u8>, n: *const TexNode) {
+fn append_part(out: &mut Vec<u8>, n: Option<&TexNode>) {
     let mut part = Vec::new();
     append_text(&mut part, n);
-    if needs_parens(n.as_ref(), &part) {
+    if needs_parens(n, &part) {
         out.push(b'(');
         out.extend_from_slice(&part);
         out.push(b')');
@@ -1379,55 +1289,55 @@ unsafe fn append_part(out: &mut Vec<u8>, n: *const TexNode) {
     }
 }
 
-unsafe fn append_text(out: &mut Vec<u8>, node: *const TexNode) {
-    let Some(n) = node.as_ref() else {
+fn append_text(out: &mut Vec<u8>, node: Option<&TexNode>) {
+    let Some(n) = node else {
         return;
     };
     match n.kind {
         ROW => {
-            for &item in glib::ptr_array_items::<TexNode>(n.items) {
-                append_text(out, item);
+            for item in &n.items {
+                append_text(out, Some(item));
             }
         }
-        ATOM => append_cstr(out, n.text),
+        ATOM => append_cstr(out, &n.text),
         FRAC => {
             if n.style == FRAC_NO_BAR {
-                append_text(out, n.body);
+                append_text(out, n.body.as_deref());
                 out.push(b' ');
-                append_text(out, n.under);
+                append_text(out, n.under.as_deref());
             } else {
-                append_part(out, n.body);
+                append_part(out, n.body.as_deref());
                 out.push(b'/');
-                append_part(out, n.under);
+                append_part(out, n.under.as_deref());
             }
         }
         SQRT => {
-            if !n.under.is_null() {
+            if n.under.is_some() {
                 out.push(b'[');
-                append_text(out, n.under);
+                append_text(out, n.under.as_deref());
                 out.push(b']');
             }
             out.extend_from_slice("√".as_bytes());
-            append_part(out, n.body);
+            append_part(out, n.body.as_deref());
         }
         SCRIPTS => {
-            append_text(out, n.body);
-            if !n.under.is_null() {
+            append_text(out, n.body.as_deref());
+            if n.under.is_some() {
                 out.push(b'_');
-                append_part(out, n.under);
+                append_part(out, n.under.as_deref());
             }
-            if !n.over.is_null() {
+            if n.over.is_some() {
                 out.push(b'^');
-                append_part(out, n.over);
+                append_part(out, n.over.as_deref());
             }
         }
         FENCED => {
-            append_cstr(out, n.left);
-            append_text(out, n.body);
-            append_cstr(out, n.right);
+            append_cstr(out, &n.left);
+            append_text(out, n.body.as_deref());
+            append_cstr(out, &n.right);
         }
         ACCENT => {
-            append_text(out, n.body);
+            append_text(out, n.body.as_deref());
             match n.style {
                 ACCENT_GLYPH | ACCENT_WIDE => {
                     const COMBINING: &[(&str, &str)] = &[
@@ -1441,7 +1351,7 @@ unsafe fn append_text(out: &mut Vec<u8>, node: *const TexNode) {
                         ("˘", "\u{306}"),
                         ("˚", "\u{30A}"),
                     ];
-                    if let Some(glyph) = glib::cstr(n.text) {
+                    if let Some(glyph) = n.text.as_deref() {
                         for (g, combining) in COMBINING {
                             if glyph == g.as_bytes() {
                                 out.extend_from_slice(combining.as_bytes());
@@ -1457,15 +1367,15 @@ unsafe fn append_text(out: &mut Vec<u8>, node: *const TexNode) {
             }
         }
         TABLE => {
-            for (r, &row) in glib::ptr_array_items::<GPtrArray>(n.items).iter().enumerate() {
+            for (r, row) in n.rows.iter().enumerate() {
                 if r > 0 {
                     out.extend_from_slice(b"; ");
                 }
-                for (c, &cell) in glib::ptr_array_items::<TexNode>(row).iter().enumerate() {
+                for (c, cell) in row.iter().enumerate() {
                     if c > 0 && n.style != TABLE_ALIGNED {
                         out.extend_from_slice(b", ");
                     }
-                    append_text(out, cell);
+                    append_text(out, Some(cell));
                 }
             }
         }
@@ -1476,19 +1386,18 @@ unsafe fn append_text(out: &mut Vec<u8>, node: *const TexNode) {
         }
         BOX => {
             if n.style == BOX_FRAME {
-                append_text(out, n.body);
+                append_text(out, n.body.as_deref());
             }
         }
         _ => {}
     }
 }
 
-/// # Safety
-/// `node` is NULL or a TexNode.
-pub unsafe extern "C" fn tex_math_to_text(node: *const TexNode) -> *mut c_char {
+/// The formula as linear text ("x²" as "x^2", "(a+b)/2")
+pub fn tex_math_to_text(node: Option<&TexNode>) -> Vec<u8> {
     let mut out = Vec::new();
     append_text(&mut out, node);
-    glib::strdup(glib::until_nul(&out))
+    glib::until_nul(&out).to_vec()
 }
 
 #[cfg(test)]

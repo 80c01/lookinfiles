@@ -1,9 +1,8 @@
 //! tex_math: TeX math parsed into boxes.
 
-use crate::support::{owned, Suite};
-use lookin::glib::ptr_array_items;
-use lookin::markup::tex_math::{tex_math_parse, tex_math_to_text, tex_node_class, tex_node_free, TexNode};
-use std::ffi::{c_char, c_int, c_uint, CString};
+use crate::support::Suite;
+use lookin::markup::tex_math::{tex_math_parse, tex_math_to_text, tex_node_class, TexNode};
+use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "tex_math",
@@ -30,49 +29,17 @@ const TEX_LIMITS_DISPLAY: c_int = 1;
 const TEX_LIMITS_ALWAYS: c_int = 2;
 const TEX_TABLE_ALIGNED: c_int = 1;
 
-/// The fields of TexNode (markup/tex_math.rs; the Rust struct keeps
-/// them private)
-#[repr(C)]
-struct Node {
-    kind: c_int,
-    cls: c_int,
-    font: c_uint,
-    text: *mut c_char,
-    left: *mut c_char,
-    right: *mut c_char,
-    body: *mut Node,
-    under: *mut Node,
-    over: *mut Node,
-    items: *mut glib::ffi::GPtrArray,
-    big: c_int,
-    delim: c_int,
-    limits: c_int,
-    style: c_int,
-    em: f64,
-}
-
-/// A parsed formula, freed when dropped
-struct Tree(*mut TexNode);
-
-impl Drop for Tree {
-    fn drop(&mut self) {
-        // SAFETY: a tree of tex_math_parse()
-        unsafe { tex_node_free(self.0) };
-    }
-}
+/// A parsed formula
+struct Tree(Box<TexNode>);
 
 impl Tree {
-    fn root(&self) -> &Node {
-        assert!(!self.0.is_null());
-        // SAFETY: a live TexNode, of the layout of Node
-        unsafe { &*self.0.cast::<Node>() }
+    fn root(&self) -> &TexNode {
+        &self.0
     }
 }
 
 fn parse_bytes(tex: &[u8]) -> Tree {
-    let c = CString::new(tex).unwrap();
-    // SAFETY: a C string
-    Tree(unsafe { tex_math_parse(c.as_ptr()) })
+    Tree(tex_math_parse(tex))
 }
 
 fn parse(tex: &str) -> Tree {
@@ -80,19 +47,16 @@ fn parse(tex: &str) -> Tree {
 }
 
 fn to_text(n: &Tree) -> String {
-    // SAFETY: a live tree; the text is g_malloc'd
-    unsafe { owned(tex_math_to_text(n.0)) }.unwrap()
+    String::from_utf8(tex_math_to_text(Some(&n.0))).unwrap()
 }
 
-/// Item i of a row or a table
-fn item(n: &Node, i: usize) -> &Node {
-    // SAFETY: the GPtrArray of TexNode of a live node
-    unsafe { &*ptr_array_items::<Node>(n.items.cast())[i] }
+/// Item i of a row
+fn item(n: &TexNode, i: usize) -> &TexNode {
+    &n.items[i]
 }
 
-fn class(n: &Node) -> c_int {
-    // SAFETY: a live node
-    unsafe { tex_node_class((n as *const Node).cast()) }
+fn class(n: &TexNode) -> c_int {
+    tex_node_class(Some(n))
 }
 
 /// tex parsed, as linear text
@@ -139,8 +103,7 @@ fn tables() {
     let n = t.root();
     assert_eq!(n.kind, TEX_TABLE);
     assert_eq!(n.style, TEX_TABLE_ALIGNED);
-    // SAFETY: the items of a live table
-    assert_eq!(unsafe { (*n.items).len }, 2);
+    assert_eq!(n.rows.len(), 2);
 }
 
 fn tree() {
@@ -150,8 +113,7 @@ fn tree() {
     let sum = item(n, 0);
     assert_eq!(sum.kind, TEX_SCRIPTS);
     assert_eq!(sum.limits, TEX_LIMITS_DISPLAY);
-    // SAFETY: the body of a live scripts node
-    assert_eq!(unsafe { (*sum.body).big }, 1);
+    assert_eq!(sum.body.as_ref().unwrap().big, 1);
     assert_eq!(class(sum), TEX_OP);
     drop(t);
 
@@ -189,12 +151,10 @@ fn broken() {
     ];
     for b in BROKEN {
         let t = parse_bytes(b);
-        assert!(!t.0.is_null());
-        // SAFETY: a live tree; the text is g_malloc'd (g_free(...to_text()))
-        drop(unsafe { owned(tex_math_to_text(t.0)) });
+        drop(tex_math_to_text(Some(t.root())));
     }
     // Deep nesting stops
     let deep = "{x^".repeat(2000);
     let t = parse(&deep);
-    assert!(!t.0.is_null());
+    assert!(t.root().kind >= 0);
 }

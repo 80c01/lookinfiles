@@ -169,12 +169,15 @@ mod gsv {
 /// A formula at at (moved after it), lowered so that its baseline meets the text's
 unsafe fn insert_math(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView, at: *mut gtk::GtkTextIter,
                       o: &MdObject) {
-    let pc = if view.is_null() { std::ptr::null_mut() } else { gtk::gtk_widget_get_pango_context(view.cast()) };
-    let mut descent: c_int = 0;
-    let math = math_paintable_new(pc, o.text, (!o.name.is_null()) as c_int, fonts_size(FONT_UI) as f64, &mut descent);
+    let pc: Option<gtk4::pango::Context> = if view.is_null() {
+        None
+    } else {
+        gtk4::glib::translate::from_glib_none(gtk::gtk_widget_get_pango_context(view.cast()))
+    };
+    let tex = if o.text.is_null() { &b""[..] } else { CStr::from_ptr(o.text).to_bytes() };
+    let (math, descent) = math_paintable_new(pc.as_ref(), tex, !o.name.is_null(), fonts_size(FONT_UI) as f64);
     let offset = gtk::gtk_text_iter_get_offset(at);
-    gtk::gtk_text_buffer_insert_paintable(buffer, at, math);
-    gobject::g_object_unref(math.cast());
+    gtk::gtk_text_buffer_insert_paintable(buffer, at, gtk4::glib::translate::ToGlibPtr::to_glib_none(&math).0);
     if descent <= 0 {
         return;
     }

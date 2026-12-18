@@ -4,29 +4,23 @@
 //! of drawing operations around a baseline, then drawn by a GdkPaintable
 //! with Pango and Cairo in the text colour of the palette.
 
-use crate::glib::GPtrArray;
-use crate::markup::tex_math::{tex_math_parse, tex_node_class, tex_node_free, TexNode};
-use crate::theme::fonts::{fonts_family, fonts_math_family};
-use crate::theme::palette::{palette_rgb, PAL_FG_TEXT};
-use gtk4::cairo::ffi as cairo;
+#![forbid(unsafe_code)]
+
+use crate::gtk_glue::{pango_cairo_context, pango_cairo_show_layout};
+use crate::markup::tex_math::{tex_math_parse, tex_node_class, TexNode};
+use crate::theme::fonts::{family, MATH_FAMILY};
+use crate::theme::palette::{rgb, PAL_FG_TEXT};
+use gtk4::cairo;
 use gtk4::gdk;
 use gtk4::glib;
-use gtk4::glib::translate::{IntoGlibPtr, ToGlibPtr};
-use gtk4::pango::ffi as pango;
+use gtk4::pango;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
-
-// (untyped, as the other modules declare them)
-extern "C" {
-    fn pango_cairo_show_layout(cr: *mut c_void, layout: *mut c_void);
-    fn pango_cairo_font_map_get_default() -> *mut c_void;
-}
+use std::ffi::{c_int, c_uint};
 
 use crate::theme::fonts::FONT_CODE;
-const PANGO_SCALE: f64 = gtk4::pango::ffi::PANGO_SCALE as f64;
+const PANGO_SCALE: f64 = gtk4::pango::SCALE as f64;
 
 // TexKind
 const ROW: c_int = 0;
@@ -73,42 +67,6 @@ const BOX_PHANTOM: c_int = 1;
 // TexTableStyle
 const TABLE_ALIGNED: c_int = 1;
 
-/// The fields of TexNode (tex_math.rs), read as math_paintable.c did
-#[repr(C)]
-struct Node {
-    kind: c_int,
-    cls: c_int,
-    font: c_uint,
-    text: *mut c_char,
-    left: *mut c_char,
-    right: *mut c_char,
-    body: *mut Node,
-    under: *mut Node,
-    over: *mut Node,
-    items: *mut GPtrArray,
-    big: c_int,
-    delim: c_int,
-    limits: c_int,
-    style: c_int,
-    em: f64,
-}
-
-unsafe fn node<'a>(p: *const Node) -> Option<&'a Node> {
-    p.as_ref()
-}
-
-unsafe fn items<'a>(a: *const GPtrArray) -> &'a [*mut Node] {
-    crate::glib::ptr_array_items::<Node>(a)
-}
-
-unsafe fn text_bytes<'a>(p: *const c_char) -> &'a [u8] {
-    if p.is_null() {
-        b""
-    } else {
-        CStr::from_ptr(p).to_bytes()
-    }
-}
-
 // --- Boxes: drawing operations around a baseline (y = 0, down positive) ---
 
 #[derive(Clone)]
@@ -133,22 +91,8 @@ pub struct Op {
 }
 
 /// A PangoLayout reference
-pub struct Layout(*mut pango::PangoLayout);
-
-impl Clone for Layout {
-    fn clone(&self) -> Self {
-        // SAFETY: a live layout
-        unsafe { glib::gobject_ffi::g_object_ref(self.0.cast()) };
-        Layout(self.0)
-    }
-}
-
-impl Drop for Layout {
-    fn drop(&mut self) {
-        // SAFETY: the reference this value holds
-        unsafe { glib::gobject_ffi::g_object_unref(self.0.cast()) };
-    }
-}
+#[derive(Clone)]
+pub struct Layout(pango::Layout);
 
 impl Op {
     fn text(layout: Layout, baseline: f64) -> Op {
@@ -183,9 +127,9 @@ impl MBox {
 
 // --- Layout context ---
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Ctx {
-    pc: *mut pango::PangoContext,
+    pc: pango::Context,
     base: f64,     // text size in pixels
     level: i32,    // 0 text, 1 script, 2 scriptscript
     display: bool,
@@ -199,7 +143,7 @@ impl Ctx {
     }
 
     fn script(&self) -> Ctx {
-        Ctx { level: (self.level + 1).min(2), display: false, stretch: 0.0, ..*self }
+        Ctx { level: (self.level + 1).min(2), display: false, stretch: 0.0, ..self.clone() }
     }
 
     /// The math axis (fraction bars, centre of delimiters) above the baseline
@@ -241,22 +185,20 @@ fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
 
 // --- Text ---
 
-unsafe fn text_layout(c: &Ctx, text: *const c_char, font: c_uint, size: f64) -> Layout {
-    let l = pango::pango_layout_new(c.pc);
-    let fd = pango::pango_font_description_new();
-    pango::pango_font_description_set_family(fd, if font & FONT_MONO != 0 { fonts_family(FONT_CODE) } else {
-        fonts_math_family()
-    });
-    pango::pango_font_description_set_absolute_size(fd, fmax(size, 1.0) * PANGO_SCALE);
+fn text_layout(c: &Ctx, text: &[u8], font: c_uint, size: f64) -> Layout {
+    let l = pango::Layout::new(&c.pc);
+    let mut fd = pango::FontDescription::new();
+    let family = if font & FONT_MONO != 0 { family(FONT_CODE as usize) } else { MATH_FAMILY.to_bytes().to_vec() };
+    fd.set_family(&String::from_utf8_lossy(&family));
+    fd.set_absolute_size(fmax(size, 1.0) * PANGO_SCALE);
     if font & FONT_ITALIC != 0 {
-        pango::pango_font_description_set_style(fd, pango::PANGO_STYLE_ITALIC);
+        fd.set_style(pango::Style::Italic);
     }
     if font & FONT_BOLD != 0 {
-        pango::pango_font_description_set_weight(fd, pango::PANGO_WEIGHT_BOLD);
+        fd.set_weight(pango::Weight::Bold);
     }
-    pango::pango_layout_set_font_description(l, fd);
-    pango::pango_font_description_free(fd);
-    pango::pango_layout_set_text(l, text, -1);
+    l.set_font_description(Some(&fd));
+    l.set_text(&String::from_utf8_lossy(text));
     Layout(l)
 }
 
@@ -270,26 +212,24 @@ struct Ink {
     baseline: f64,
 }
 
-unsafe fn layout_ink(l: &Layout) -> Ink {
-    let mut ink: pango::PangoRectangle = std::mem::zeroed();
-    let mut logical: pango::PangoRectangle = std::mem::zeroed();
-    pango::pango_layout_get_extents(l.0, &mut ink, &mut logical);
-    let baseline = pango::pango_layout_get_baseline(l.0) as f64 / PANGO_SCALE;
-    let advance = logical.width as f64 / PANGO_SCALE;
-    if ink.width <= 0 || ink.height <= 0 {
+fn layout_ink(l: &Layout) -> Ink {
+    let (ink, logical) = l.0.extents();
+    let baseline = l.0.baseline() as f64 / PANGO_SCALE;
+    let advance = logical.width() as f64 / PANGO_SCALE;
+    if ink.width() <= 0 || ink.height() <= 0 {
         Ink { top: 0.0, bottom: 0.0, left: 0.0, right: advance, advance, baseline }
     } else {
-        Ink { top: ink.y as f64 / PANGO_SCALE - baseline,
-              bottom: (ink.y + ink.height) as f64 / PANGO_SCALE - baseline,
-              left: (ink.x - logical.x) as f64 / PANGO_SCALE,
-              right: (ink.x + ink.width - logical.x) as f64 / PANGO_SCALE,
+        Ink { top: ink.y() as f64 / PANGO_SCALE - baseline,
+              bottom: (ink.y() + ink.height()) as f64 / PANGO_SCALE - baseline,
+              left: (ink.x() - logical.x()) as f64 / PANGO_SCALE,
+              right: (ink.x() + ink.width() - logical.x()) as f64 / PANGO_SCALE,
               advance,
               baseline }
     }
 }
 
 /// Text on the baseline; italic letters keep their overhang (italic correction)
-unsafe fn text_box(c: &Ctx, text: *const c_char, font: c_uint, size: f64) -> MBox {
+fn text_box(c: &Ctx, text: &[u8], font: c_uint, size: f64) -> MBox {
     let l = text_layout(c, text, font, size);
     let ink = layout_ink(&l);
     MBox { ops: vec![Op::text(l, ink.baseline)], w: fmax(ink.advance, ink.right), asc: fmax(0.0, -ink.top),
@@ -297,12 +237,12 @@ unsafe fn text_box(c: &Ctx, text: *const c_char, font: c_uint, size: f64) -> MBo
 }
 
 /// Text whose ink is centred on the axis, stretched to height (0: natural)
-unsafe fn centred_box(c: &Ctx, text: *const c_char, size: f64, height: f64) -> MBox {
+fn centred_box(c: &Ctx, text: Option<&[u8]>, size: f64, height: f64) -> MBox {
     let mut b = MBox::default();
-    if text.is_null() || *text == 0 {
+    let Some(text) = text.filter(|t| !t.is_empty()) else {
         b.w = 0.1 * c.size();
         return b;
-    }
+    };
     let l = text_layout(c, text, 0, size);
     let ink = layout_ink(&l);
     let h = ink.bottom - ink.top;
@@ -325,30 +265,29 @@ fn contains(hay: &[u8], needle: &str) -> bool {
     hay.windows(n.len()).any(|w| w == n)
 }
 
-unsafe fn is_integral(text: *const c_char) -> bool {
-    if text.is_null() {
+fn is_integral(text: Option<&[u8]>) -> bool {
+    let Some(t) = text else {
         return false;
-    }
-    let t = text_bytes(text);
+    };
     contains(t, "∫") || contains(t, "∮") || contains(t, "∬") || contains(t, "∭") || contains(t, "∯")
 }
 
-unsafe fn atom_box(c: &Ctx, n: &Node) -> MBox {
+fn atom_box(c: &Ctx, n: &TexNode) -> MBox {
     let s = c.size();
     if n.delim != 0 {
         const BIG: [f64; 4] = [1.2, 1.8, 2.4, 3.0];
         let height = if n.big > 0 { s * BIG[(n.big.clamp(1, 4) - 1) as usize] } else { c.stretch };
-        return centred_box(c, n.text, s, height);
+        return centred_box(c, n.text.as_deref(), s, height);
     }
     if n.big != 0 {
         // Integrals are short in text fonts: stretched to their TeX height
-        if is_integral(n.text) {
-            return centred_box(c, n.text, s * (if c.display { 1.4 } else { 1.1 }),
+        if is_integral(n.text.as_deref()) {
+            return centred_box(c, n.text.as_deref(), s * (if c.display { 1.4 } else { 1.1 }),
                                s * (if c.display { 2.2 } else { 1.35 }));
         }
-        return centred_box(c, n.text, s * (if c.display { 1.45 } else { 1.1 }), 0.0);
+        return centred_box(c, n.text.as_deref(), s * (if c.display { 1.45 } else { 1.1 }), 0.0);
     }
-    text_box(c, n.text, n.font, s)
+    text_box(c, n.text.as_deref().unwrap_or_default(), n.font, s)
 }
 
 // --- Rows ---
@@ -371,27 +310,26 @@ fn mu_space(l: c_int, r: c_int) -> i32 {
 
 /// A row; after_ord: as if an ordinary atom came before (an aligned
 /// column after &, so that "&= b" spaces its relation)
-unsafe fn row_box(c: &Ctx, list: *const GPtrArray, after_ord: bool) -> MBox {
+fn row_box(c: &Ctx, list: &[Box<TexNode>], after_ord: bool) -> MBox {
     let mut b = MBox::default();
-    let list = if list.is_null() { &[][..] } else { items(list) };
     let n = list.len();
     let mut cls = vec![0 as c_int; n + 1];
     // Classes, binary operators without operands made ordinary
     let mut prev: c_int = if after_ord { ORD } else { -1 };
     for i in 0..n {
-        let item = &*list[i];
+        let item = &list[i];
         if item.kind == SPACE {
             cls[i] = ORD;
             continue;
         }
-        cls[i] = tex_node_class(list[i] as *const TexNode);
+        cls[i] = tex_node_class(Some(&list[i]));
         if cls[i] == BIN && (prev < 0 || prev == BIN || prev == OP || prev == REL || prev == OPEN || prev == PUNCT) {
             cls[i] = ORD;
         }
         if (cls[i] == REL || cls[i] == CLOSE || cls[i] == PUNCT) && prev == BIN {
             // the previous binary operator had no right operand
             for j in (0..i).rev() {
-                if (*list[j]).kind == SPACE {
+                if list[j].kind == SPACE {
                     continue;
                 }
                 cls[j] = ORD;
@@ -402,7 +340,7 @@ unsafe fn row_box(c: &Ctx, list: *const GPtrArray, after_ord: bool) -> MBox {
     }
     // A binary operator at the end has no right operand
     for j in (0..n).rev() {
-        if (*list[j]).kind == SPACE {
+        if list[j].kind == SPACE {
             continue;
         }
         if cls[j] == BIN {
@@ -415,7 +353,7 @@ unsafe fn row_box(c: &Ctx, list: *const GPtrArray, after_ord: bool) -> MBox {
     let mu = c.size() / 18.0;
     prev = if after_ord { ORD } else { -1 };
     for i in 0..n {
-        let item = &*list[i];
+        let item = &list[i];
         if item.kind != SPACE && prev >= 0 {
             let mut space = mu_space(prev, cls[i]);
             if space < 0 {
@@ -423,7 +361,7 @@ unsafe fn row_box(c: &Ctx, list: *const GPtrArray, after_ord: bool) -> MBox {
             }
             x += space as f64 * mu;
         }
-        let child = layout_node(c, list[i]);
+        let child = layout_node(c, Some(&list[i]));
         let w = child.w;
         b.asc = fmax(b.asc, child.asc);
         b.desc = fmax(b.desc, child.desc);
@@ -439,9 +377,9 @@ unsafe fn row_box(c: &Ctx, list: *const GPtrArray, after_ord: bool) -> MBox {
 
 // --- Structures ---
 
-unsafe fn frac_box(c: &Ctx, n: &Node) -> MBox {
+fn frac_box(c: &Ctx, n: &TexNode) -> MBox {
     let display = n.style == FRAC_DISPLAY || (n.style != FRAC_TEXT && c.display);
-    let mut child = *c;
+    let mut child = c.clone();
     child.stretch = 0.0;
     if display {
         child.display = false;
@@ -449,8 +387,8 @@ unsafe fn frac_box(c: &Ctx, n: &Node) -> MBox {
         child = c.script();
     }
     let (s, t, a) = (c.size(), c.rule(), c.axis());
-    let num = layout_node(&child, n.body);
-    let den = layout_node(&child, n.under);
+    let num = layout_node(&child, n.body.as_deref());
+    let den = layout_node(&child, n.under.as_deref());
     let pad = 0.12 * s;
     let w = fmax(num.w, den.w) + 2.0 * pad;
     let mut num_shift;
@@ -480,11 +418,11 @@ unsafe fn frac_box(c: &Ctx, n: &Node) -> MBox {
     b
 }
 
-unsafe fn sqrt_box(c: &Ctx, n: &Node) -> MBox {
-    let mut inner = *c;
+fn sqrt_box(c: &Ctx, n: &TexNode) -> MBox {
+    let mut inner = c.clone();
     inner.stretch = 0.0;
     let (s, t) = (c.size(), c.rule());
-    let body = layout_node(&inner, n.body);
+    let body = layout_node(&inner, n.body.as_deref());
     let clearance = t + (if c.display { 0.15 } else { 0.08 }) * s;
     let top = -(fmax(body.asc, 0.45 * s) + clearance + t / 2.0);
     let bottom = fmax(body.desc, 0.0) + 0.05 * s;
@@ -495,11 +433,11 @@ unsafe fn sqrt_box(c: &Ctx, n: &Node) -> MBox {
     // The index, then the sign after it
     let mut index = None;
     let mut x0 = 0.05 * s;
-    if !n.under.is_null() {
-        let mut small = *c;
+    if n.under.is_some() {
+        let mut small = c.clone();
         small.level = 2;
         small.display = false;
-        let i = layout_node(&small, n.under);
+        let i = layout_node(&small, n.under.as_deref());
         x0 = fmax(x0, i.w - 0.08 * s);
         index = Some(i);
     }
@@ -528,12 +466,12 @@ unsafe fn sqrt_box(c: &Ctx, n: &Node) -> MBox {
     b
 }
 
-unsafe fn scripts_box(c: &Ctx, n: &Node) -> MBox {
+fn scripts_box(c: &Ctx, n: &TexNode) -> MBox {
     let (s, t) = (c.size(), c.rule());
-    let base = layout_node(c, n.body);
+    let base = layout_node(c, n.body.as_deref());
     let sc = c.script();
-    let sup = if n.over.is_null() { None } else { Some(layout_node(&sc, n.over)) };
-    let sub = if n.under.is_null() { None } else { Some(layout_node(&sc, n.under)) };
+    let sup = if n.over.is_none() { None } else { Some(layout_node(&sc, n.over.as_deref())) };
+    let sub = if n.under.is_none() { None } else { Some(layout_node(&sc, n.under.as_deref())) };
     let limits = n.limits == LIMITS_ALWAYS || (n.limits == LIMITS_DISPLAY && c.display);
     let mut b = MBox::default();
     if limits {
@@ -558,8 +496,8 @@ unsafe fn scripts_box(c: &Ctx, n: &Node) -> MBox {
         b.put(base, (w - bw) / 2.0, 0.0);
         return b;
     }
-    let integral = match node(n.body) {
-        Some(body) => body.kind == ATOM && body.big != 0 && is_integral(body.text),
+    let integral = match n.body.as_deref() {
+        Some(body) => body.kind == ATOM && body.big != 0 && is_integral(body.text.as_deref()),
         None => false,
     };
     let sup_x = base.w;
@@ -594,30 +532,27 @@ unsafe fn scripts_box(c: &Ctx, n: &Node) -> MBox {
 }
 
 /// TRUE when a row of n (not inside a nested group) has a \middle
-unsafe fn has_middle(n: *const Node) -> bool {
-    let Some(n) = node(n) else { return false };
+fn has_middle(n: Option<&TexNode>) -> bool {
+    let Some(n) = n else { return false };
     if n.kind != ROW {
         return n.kind == ATOM && n.delim != 0 && n.big == 0;
     }
-    items(n.items).iter().any(|&item| {
-        let item = &*item;
-        item.kind == ATOM && item.delim != 0 && item.big == 0
-    })
+    n.items.iter().any(|item| item.kind == ATOM && item.delim != 0 && item.big == 0)
 }
 
-unsafe fn fenced_box(c: &Ctx, n: &Node) -> MBox {
-    let mut inner = *c;
+fn fenced_box(c: &Ctx, n: &TexNode) -> MBox {
+    let mut inner = c.clone();
     inner.stretch = 0.0;
     let (s, a) = (c.size(), c.axis());
-    let mut body = layout_node(&inner, n.body);
+    let mut body = layout_node(&inner, n.body.as_deref());
     let half = fmax(body.asc - a, body.desc + a);
     let height = fmax(2.0 * half * 0.92, 2.0 * half - 0.3 * s);
-    if has_middle(n.body) {
+    if has_middle(n.body.as_deref()) {
         inner.stretch = height;
-        body = layout_node(&inner, n.body);
+        body = layout_node(&inner, n.body.as_deref());
     }
-    let left = centred_box(c, n.left, s, height);
-    let right = centred_box(c, n.right, s, height);
+    let left = centred_box(c, n.left.as_deref(), s, height);
+    let right = centred_box(c, n.right.as_deref(), s, height);
     let mut b = MBox::default();
     let (lw, bw, rw) = (left.w, body.w, right.w);
     b.asc = fmax(body.asc, fmax(left.asc, right.asc));
@@ -648,10 +583,10 @@ fn brace(b: &mut MBox, w: f64, y: f64, d: f64, s: f64, t: f64) {
     }
 }
 
-unsafe fn accent_box(c: &Ctx, n: &Node) -> MBox {
+fn accent_box(c: &Ctx, n: &TexNode) -> MBox {
     let (s, t) = (c.size(), c.rule());
-    let body = layout_node(c, n.body);
-    let italic = match node(n.body) {
+    let body = layout_node(c, n.body.as_deref());
+    let italic = match n.body.as_deref() {
         Some(bn) => bn.kind == ATOM && bn.font & FONT_ITALIC != 0,
         None => false,
     };
@@ -661,7 +596,7 @@ unsafe fn accent_box(c: &Ctx, n: &Node) -> MBox {
     let mut b = MBox { ops: Vec::new(), w, asc: body.asc, desc: body.desc };
     match n.style {
         ACCENT_GLYPH | ACCENT_WIDE => {
-            let text = if n.text.is_null() { c"ˆ".as_ptr() } else { n.text as *const c_char };
+            let text = n.text.as_deref().unwrap_or("ˆ".as_bytes());
             let l = text_layout(c, text, 0, s);
             let ink = layout_ink(&l);
             let iw = fmax(ink.right - ink.left, 1.0);
@@ -721,20 +656,23 @@ unsafe fn accent_box(c: &Ctx, n: &Node) -> MBox {
     b
 }
 
-unsafe fn table_box(c: &Ctx, n: &Node) -> MBox {
-    let mut cell_ctx = *c;
+fn table_box(c: &Ctx, n: &TexNode) -> MBox {
+    let mut cell_ctx = c.clone();
     cell_ctx.stretch = 0.0;
     cell_ctx.display = n.style == TABLE_ALIGNED;
     let s = c.size();
-    let aligns: &[u8] = if !n.text.is_null() && *n.text != 0 { text_bytes(n.text) } else { b"c" };
+    let aligns: &[u8] = match n.text.as_deref() {
+        Some(t) if !t.is_empty() => t,
+        _ => b"c",
+    };
     let n_aligns = aligns.len();
     let pairs = aligns == b"rl";
     let compact = n.em <= 0.0;
-    let row_list = items(n.items);
+    let row_list = &n.rows;
     let rows = row_list.len();
     let mut cols = 0usize;
-    for &r in row_list {
-        cols = cols.max((*(r as *const GPtrArray)).len as usize);
+    for r in row_list {
+        cols = cols.max(r.len());
     }
     if rows == 0 || cols == 0 {
         return MBox::default();
@@ -745,13 +683,13 @@ unsafe fn table_box(c: &Ctx, n: &Node) -> MBox {
     let mut row_asc = vec![0.0f64; rows];
     let mut row_desc = vec![0.0f64; rows];
     for r in 0..rows {
-        let row = items(row_list[r] as *const GPtrArray);
+        let row = &row_list[r];
         row_asc[r] = if compact { 0.5 * s } else { 0.7 * s };
         row_desc[r] = if compact { 0.2 * s } else { 0.3 * s };
-        for (k, &cell) in row.iter().enumerate() {
-            let cn = &*cell;
-            let bx = if pairs && k % 2 == 1 && cn.kind == ROW { row_box(&cell_ctx, cn.items, true) } else {
-                layout_node(&cell_ctx, cell)
+        for (k, cell) in row.iter().enumerate() {
+            let cn: &TexNode = cell;
+            let bx = if pairs && k % 2 == 1 && cn.kind == ROW { row_box(&cell_ctx, &cn.items, true) } else {
+                layout_node(&cell_ctx, Some(cn))
             };
             col_w[k] = fmax(col_w[k], bx.w);
             row_asc[r] = fmax(row_asc[r], bx.asc);
@@ -810,9 +748,9 @@ unsafe fn table_box(c: &Ctx, n: &Node) -> MBox {
     b
 }
 
-unsafe fn framed_box(c: &Ctx, n: &Node) -> MBox {
+fn framed_box(c: &Ctx, n: &TexNode) -> MBox {
     let (s, t) = (c.size(), c.rule());
-    let body = layout_node(c, n.body);
+    let body = layout_node(c, n.body.as_deref());
     let mut b = MBox::default();
     if n.style == BOX_PHANTOM {
         b.w = body.w;
@@ -834,10 +772,10 @@ unsafe fn framed_box(c: &Ctx, n: &Node) -> MBox {
     b
 }
 
-unsafe fn layout_node(c: &Ctx, n: *const Node) -> MBox {
-    let Some(n) = node(n) else { return MBox::default() };
+fn layout_node(c: &Ctx, n: Option<&TexNode>) -> MBox {
+    let Some(n) = n else { return MBox::default() };
     match n.kind {
-        ROW => row_box(c, n.items, false),
+        ROW => row_box(c, &n.items, false),
         ATOM => atom_box(c, n),
         FRAC => frac_box(c, n),
         SQRT => sqrt_box(c, n),
@@ -894,34 +832,30 @@ mod imp {
             }
             let bounds = gtk4::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
             let (ox, oy) = self.origin.get();
-            // SAFETY: a GtkSnapshot, the cairo context it gives, live layouts
-            unsafe {
-                let cr = gtk4::ffi::gtk_snapshot_append_cairo(snapshot.as_ptr().cast(), bounds.to_glib_none().0);
-                cairo::cairo_scale(cr, width / w as f64, height / h as f64);
-                cairo::cairo_translate(cr, ox, oy);
-                let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-                palette_rgb(PAL_FG_TEXT as c_int, &mut r, &mut g, &mut b);
-                cairo::cairo_set_source_rgb(cr, r, g, b);
-                cairo::cairo_set_line_cap(cr, cairo::LINE_CAP_ROUND);
-                for op in self.ops.borrow().iter() {
-                    match &op.kind {
-                        OpKind::Text(layout) => {
-                            cairo::cairo_save(cr);
-                            cairo::cairo_translate(cr, op.x, op.y);
-                            cairo::cairo_scale(cr, op.sx, op.sy);
-                            cairo::cairo_move_to(cr, 0.0, -op.baseline);
-                            pango_cairo_show_layout(cr.cast(), layout.0.cast());
-                            cairo::cairo_restore(cr);
-                        }
-                        OpKind::Line => {
-                            cairo::cairo_set_line_width(cr, op.wide);
-                            cairo::cairo_move_to(cr, op.x, op.y);
-                            cairo::cairo_line_to(cr, op.x2, op.y2);
-                            cairo::cairo_stroke(cr);
-                        }
+            let Some(snapshot) = snapshot.downcast_ref::<gtk4::Snapshot>() else { return };
+            let cr = snapshot.append_cairo(&bounds);
+            cr.scale(width / w as f64, height / h as f64);
+            cr.translate(ox, oy);
+            let (r, g, b) = rgb(PAL_FG_TEXT as usize);
+            cr.set_source_rgb(r, g, b);
+            cr.set_line_cap(cairo::LineCap::Round);
+            for op in self.ops.borrow().iter() {
+                match &op.kind {
+                    OpKind::Text(layout) => {
+                        let _ = cr.save();
+                        cr.translate(op.x, op.y);
+                        cr.scale(op.sx, op.sy);
+                        cr.move_to(0.0, -op.baseline);
+                        pango_cairo_show_layout(&cr, &layout.0);
+                        let _ = cr.restore();
+                    }
+                    OpKind::Line => {
+                        cr.set_line_width(op.wide);
+                        cr.move_to(op.x, op.y);
+                        cr.line_to(op.x2, op.y2);
+                        let _ = cr.stroke();
                     }
                 }
-                cairo::cairo_destroy(cr);
             }
         }
     }
@@ -932,29 +866,19 @@ glib::wrapper! {
 }
 
 /// tex at size_px (the text size); display: display style. pc: the Pango
-/// context of the view (NULL: the default font map). *descent: how far the
-/// paintable goes under the baseline.
-///
-/// # Safety
-/// `pc` is NULL or a PangoContext, `tex` NULL or a C string, `descent` NULL
-/// or an int to fill.
-pub unsafe extern "C" fn math_paintable_new(pc: *mut pango::PangoContext, tex: *const c_char, display: glib::ffi::gboolean,
-                                            size_px: f64, descent: *mut c_int) -> *mut gdk::ffi::GdkPaintable {
-    let mut own = null_mut();
-    let mut pc = pc;
-    if pc.is_null() {
-        own = pango::pango_font_map_create_context(pango_cairo_font_map_get_default().cast());
-        pc = own;
-    }
+/// context of the view (None: the default font map). With the paintable:
+/// how far it goes under the baseline.
+pub fn math_paintable_new(pc: Option<&pango::Context>, tex: &[u8], display: bool, size_px: f64) -> (gdk::Paintable, c_int) {
+    let pc = pc.cloned().unwrap_or_else(pango_cairo_context);
     // Serif math looks smaller than the sans text around it at the same size
-    let c = Ctx { pc, base: fmax(size_px, 4.0) * 1.12, level: 0, display: display != 0, stretch: 0.0 };
+    let c = Ctx { pc, base: fmax(size_px, 4.0) * 1.12, level: 0, display, stretch: 0.0 };
     let tree = tex_math_parse(tex);
-    let bx = layout_node(&c, tree as *const Node);
-    tex_node_free(tree);
+    let bx = layout_node(&c, Some(&tree));
+    drop(tree);
 
     let this: MathPaintable = glib::Object::new();
     let imp = this.imp();
-    let pad_x = if display != 0 { 0.1 * c.base } else { 0.06 * c.base };
+    let pad_x = if display { 0.1 * c.base } else { 0.06 * c.base };
     let pad_y = 1.0;
     let below = (bx.desc + pad_y).ceil() as i32;
     let width = (fmax(bx.w, 1.0) + 2.0 * pad_x).ceil() as i32;
@@ -963,11 +887,5 @@ pub unsafe extern "C" fn math_paintable_new(pc: *mut pango::PangoContext, tex: *
     imp.height.set(height);
     imp.origin.set((pad_x, (height - below) as f64));
     imp.ops.replace(bx.ops);
-    if !descent.is_null() {
-        *descent = below;
-    }
-    if !own.is_null() {
-        glib::gobject_ffi::g_object_unref(own.cast());
-    }
-    this.upcast::<gdk::Paintable>().into_glib_ptr()
+    (this.upcast::<gdk::Paintable>(), below)
 }

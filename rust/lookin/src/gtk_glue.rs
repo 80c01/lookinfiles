@@ -15,7 +15,7 @@
 //!   GObject calls, not with gtk4-rs `set_data()`, which stores a Box of
 //!   its own under the key.
 
-use gtk4::glib::translate::{from_glib_borrow, from_glib_none, Borrowed, IntoGlibPtr, ToGlibPtr};
+use gtk4::glib::translate::{from_glib_borrow, from_glib_full, from_glib_none, Borrowed, IntoGlibPtr, ToGlibPtr};
 use gtk4::prelude::*;
 use std::ffi::{c_void, CStr};
 
@@ -83,4 +83,25 @@ pub fn set_data_full<O: IsA<gtk4::glib::Object>>(
 pub fn get_data_ptr<O: IsA<gtk4::glib::Object>>(object: &O, key: &CStr) -> *mut c_void {
     // SAFETY: a live object, a C string key
     unsafe { gtk4::glib::gobject_ffi::g_object_get_data(object.as_ref().to_glib_none().0, key.as_ptr()) }
+}
+
+/// pango_cairo_show_layout(): the layout drawn at the current point
+pub fn pango_cairo_show_layout(cr: &gtk4::cairo::Context, layout: &gtk4::pango::Layout) {
+    extern "C" {
+        // (untyped, as the other modules declare it)
+        fn pango_cairo_show_layout(cr: *mut c_void, layout: *mut c_void);
+    }
+    let layout: *mut gtk4::pango::ffi::PangoLayout = layout.to_glib_none().0;
+    // SAFETY: a live cairo context and layout
+    unsafe { pango_cairo_show_layout(cr.to_raw_none().cast(), layout.cast()) }
+}
+
+/// A new Pango context of the default PangoCairo font map
+pub fn pango_cairo_context() -> gtk4::pango::Context {
+    extern "C" {
+        // (untyped, as the other modules declare it)
+        fn pango_cairo_font_map_get_default() -> *mut c_void;
+    }
+    // SAFETY: the default font map, owned by Pango; the context is new
+    unsafe { from_glib_full(gtk4::pango::ffi::pango_font_map_create_context(pango_cairo_font_map_get_default().cast())) }
 }

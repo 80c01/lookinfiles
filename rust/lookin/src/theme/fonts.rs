@@ -57,7 +57,8 @@ fn valid_role(role: c_int) -> Option<usize> {
 }
 
 /// The family list of a role, as set or the default
-fn family(role: usize) -> Vec<u8> {
+/// The family of a role (FONT_UI...)
+pub fn family(role: usize) -> Vec<u8> {
     with_state(|s| s.families[role].as_deref().unwrap_or(DEFAULTS[role].0).to_bytes().to_vec())
 }
 
@@ -85,8 +86,12 @@ pub extern "C" fn fonts_family(role: c_int) -> *const c_char {
     }
 }
 
+/// The families of TeX math, best first
+pub const MATH_FAMILY: &std::ffi::CStr =
+    c"Latin Modern Roman, CMU Serif, STIX Two Text, Libertinus Serif, Cambria, DejaVu Serif, Noto Serif, Liberation Serif, Times New Roman, serif";
+
 pub extern "C" fn fonts_math_family() -> *const c_char {
-    c"Latin Modern Roman, CMU Serif, STIX Two Text, Libertinus Serif, Cambria, DejaVu Serif, Noto Serif, Liberation Serif, Times New Roman, serif".as_ptr()
+    MATH_FAMILY.as_ptr()
 }
 
 pub extern "C" fn fonts_size(role: c_int) -> c_int {

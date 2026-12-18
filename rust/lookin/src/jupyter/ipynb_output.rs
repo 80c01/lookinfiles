@@ -99,8 +99,10 @@ unsafe fn output_image(o: *const IpynbOutput) -> *mut Widget {
 
 /// A formula output, scaled down to the cell's width
 unsafe fn output_math(o: *const IpynbOutput, context: *mut Widget) -> *mut Widget {
-    let math = math_paintable_new(gtk::gtk_widget_get_pango_context(context), (*o).text, 1,
-                                  fonts_size(FONT_UI) as c_double, std::ptr::null_mut());
+    let pc: Option<gtk4::pango::Context> = from_glib_none(gtk::gtk_widget_get_pango_context(context));
+    let tex = if (*o).text.is_null() { &b""[..] } else { std::ffi::CStr::from_ptr((*o).text).to_bytes() };
+    let (math, _) = math_paintable_new(pc.as_ref(), tex, true, fonts_size(FONT_UI) as c_double);
+    let math = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(math);
     let picture = gtk::gtk_picture_new_for_paintable(math);
     gtk::gtk_picture_set_can_shrink(picture.cast(), 1);
     gtk::gtk_picture_set_content_fit(picture.cast(), gtk::GTK_CONTENT_FIT_SCALE_DOWN);
