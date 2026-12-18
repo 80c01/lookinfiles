@@ -180,7 +180,7 @@ RULES = {
     "pcap_info": "preview_doc,i18n",
     "parquet_meta": "i18n",
     "parquet_pages": "parquet_meta,i18n,parquet_codec",
-    "parquet_view": "parquet_meta,parquet_pages,preview_doc,i18n",
+    "parquet_view": "parquet_codec,parquet_meta,parquet_pages,preview_doc,i18n",
     "media_tags": "",
     "media_tracks": "i18n",
     "media_player": "media_tracks,i18n,media_player_gst",
