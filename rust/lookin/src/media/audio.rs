@@ -89,7 +89,7 @@ unsafe fn update_audio_metadata_label(app: *mut AppData, stream: *mut gtk::GtkMe
     }
     let (fsize, _) = stat_of(a.current_path);
     let size_str = gl::g_format_size(fsize as u64);
-    let ext_upper = gl::g_ascii_strup(file_extension(a.current_path), -1);
+    let ext_upper = crate::glib::strdup(&file_extension(crate::glib::cstr(a.current_path).unwrap_or_default()).to_ascii_uppercase());
 
     let mut info: Vec<u8> = bytes_of(if a.details.is_null() { ext_upper } else { a.details }).to_vec();
     info.extend_from_slice("  •  ".as_bytes());
@@ -412,7 +412,7 @@ pub(crate) unsafe fn raw_header(app: *mut AppData, name: *const c_char, full: *c
         gl::g_date_time_unref(dt);
     }
 
-    let ext_upper = gl::g_ascii_strup(file_extension(name), -1);
+    let ext_upper = crate::glib::strdup(&file_extension(crate::glib::cstr(name).unwrap_or_default()).to_ascii_uppercase());
 
     out.extend_from_slice(bytes_of(name));
     out.push(b'\n');

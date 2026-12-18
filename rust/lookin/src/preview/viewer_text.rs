@@ -164,7 +164,7 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
         return;
     }
 
-    td.kind = file_kind_from_name(td.name);
+    td.kind = file_kind_from_name(crate::glib::cstr(td.name).unwrap_or_default());
     td.has_stamp = preview_source_stamp(td.full, &mut td.stamp) != FALSE; // over SFTP for a remote file
     td.fsize = if td.has_stamp { td.stamp.size } else { -1 };
     if td.has_stamp && td.has_cached && file_stamp_equal(&td.stamp, &td.cached_stamp) != FALSE {
@@ -188,7 +188,7 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
     cap = cap.max(FILE_SNIFF_BYTES);
     let mut contents = glib::g_malloc(cap + 1) as *mut c_char;
     let mut len = preview_source_read(fp, contents.cast(), FILE_SNIFF_BYTES);
-    td.kind = file_kind_detect(td.name, contents.cast(), len);
+    td.kind = file_kind_detect(crate::glib::cstr(td.name).unwrap_or_default(), std::slice::from_raw_parts(contents.cast(), len));
     let structured = preview_format_has_builder(td.kind) != FALSE
         && (!td.render_raw || preview_format_has_raw_builder(td.kind) != FALSE);
     let mut input = PreviewInput {
@@ -208,7 +208,7 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
         whole: td.whole as Gboolean,
     };
 
-    if file_kind_is_media(td.kind) != FALSE {
+    if file_kind_is_media(td.kind) {
         let mut err: *mut glib::GError = null_mut();
         let player = (td.kind == FILE_KIND_VIDEO || td.kind == FILE_KIND_AUDIO) as Gboolean;
         // remote: a copy to open
@@ -226,7 +226,7 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
 
     // Text kinds, and text content of other kinds (PEM certificates), are
     // read as text; the rest (gzipped manual pages too) as binary
-    if file_content_is_text(contents.cast(), len) == FALSE {
+    if !file_content_is_text(std::slice::from_raw_parts(contents.cast(), len)) {
         // Binary content: its structured preview, else a hex dump of the
         // first PREVIEW_BYTES only, whatever the file size
         let mut err: *mut glib::GError = null_mut();
@@ -441,7 +441,7 @@ unsafe fn preview_timing(text: *mut c_char) {
 /// What showing td puts in the buffer, and how many bytes
 unsafe fn text_preview_display(td: &TextPreviewTaskData, bytes: &mut usize) -> c_int {
     *bytes = 0;
-    if !td.error_msg.is_null() || file_kind_is_media(td.kind) != FALSE {
+    if !td.error_msg.is_null() || file_kind_is_media(td.kind) {
         return PREVIEW_DISPLAY_TEXT;
     }
     if !td.doc.is_null() {
@@ -464,7 +464,7 @@ unsafe fn display_text_preview(td: &TextPreviewTaskData) {
 
 /// A PDF or a picture: rendered by its own worker, under a new cancellable
 fn has_own_worker(kind: c_int) -> bool {
-    file_kind_is_media(kind) != FALSE && kind != FILE_KIND_AUDIO && kind != FILE_KIND_VIDEO
+    file_kind_is_media(kind) && kind != FILE_KIND_AUDIO && kind != FILE_KIND_VIDEO
 }
 
 /// A worker's result, shown now (still the current preview)
@@ -489,8 +489,7 @@ unsafe extern "C" fn finish_text_preview(data: *mut c_void) -> Gboolean {
     }
     if debug_preview_timings() {
         let end_us = glib::g_get_monotonic_time();
-        let label = file_kind_label(td.kind);
-        let label = if label.is_null() { c"Text".as_ptr() } else { label };
+        let label = file_kind_label(td.kind).unwrap_or(c"Text").as_ptr();
         preview_timing(glib::g_strdup_printf(c"preview %s [%s]: %s ms (worker %s ms, display %s ms)".as_ptr(),
                                              td.name, label,
                                              crate::glib::cstring(profile::ms(end_us - td.start_us, 1).as_bytes()).as_ptr(),
@@ -595,7 +594,7 @@ unsafe fn show_text_preview(td: &TextPreviewTaskData) {
         app_emit(app, APP_EVENT_STATUS_CHANGED);
     }
 
-    if file_kind_is_media(td.kind) != FALSE && td.error_msg.is_null() {
+    if file_kind_is_media(td.kind) && td.error_msg.is_null() {
         preview_media_show(app, td.kind, td.name, if td.local.is_null() { td.full } else { td.local });
         return;
     }
@@ -723,7 +722,7 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
     if other {
         preview_state_set_page(app, 0, 0);
         // Provisional kind until the content is read
-        preview_state_set_detected(app, file_kind_from_name(name), preview_state_encoding(app), null());
+        preview_state_set_detected(app, file_kind_from_name(crate::glib::cstr(name).unwrap_or_default()), preview_state_encoding(app), null());
     }
 
     // Built before: show it now; the worker only checks the file is

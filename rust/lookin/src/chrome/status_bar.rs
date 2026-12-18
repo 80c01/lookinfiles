@@ -666,9 +666,8 @@ unsafe fn status_type_label(name: *const c_char, type_: *const c_char, kind: c_i
     if let Some(label) = fixed {
         return glib::g_strdup(label);
     }
-    let label = file_kind_label(kind);
-    if !label.is_null() {
-        return glib::g_strdup(g_dpgettext2(null(), c"file kind".as_ptr(), label));
+    if let Some(label) = file_kind_label(kind) {
+        return glib::g_strdup(g_dpgettext2(null(), c"file kind".as_ptr(), label.as_ptr()));
     }
     // The content type of the previewed text also finds scripts without extension (#!)
     #[cfg(have_gsv)]
@@ -681,9 +680,9 @@ unsafe fn status_type_label(name: *const c_char, type_: *const c_char, kind: c_i
     }
     #[cfg(not(have_gsv))]
     let _ = content_type;
-    let ext = file_extension(name);
-    if *ext != 0 {
-        return glib::g_ascii_strup(ext, -1);
+    let ext = file_extension(crate::glib::cstr(name).unwrap_or_default());
+    if !ext.is_empty() {
+        return crate::glib::strdup(&ext.to_ascii_uppercase());
     }
     glib::g_strdup(tr_static("Plain Text"))
 }
@@ -876,7 +875,7 @@ pub unsafe extern "C" fn update_status_bar(app: *mut AppData) {
 
         // The previewed file's kind comes from its content; others from their name
         let previewed = !full.is_null() && glib::g_strcmp0(full, preview_state_path(app)) == 0;
-        let kind = if previewed { preview_state_kind(app) } else { file_kind_from_name(name) };
+        let kind = if previewed { preview_state_kind(app) } else { file_kind_from_name(crate::glib::cstr(name).unwrap_or_default()) };
         let type_label =
             status_type_label(name, type_, kind, if previewed { preview_state_content_type(app) } else { null() });
         gtk::gtk_label_set_text(b.type_.cast(), type_label);

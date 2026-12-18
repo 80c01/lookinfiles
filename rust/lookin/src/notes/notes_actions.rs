@@ -249,7 +249,7 @@ pub unsafe extern "C" fn notes_find_or_create(app: *mut AppData, spec: *const c_
     }
 
     // A note extension (.org, .md, .txt...) chooses the file; otherwise the title does
-    let ext = file_extension(name);
+    let ext_len = file_extension(crate::glib::cstr(name).unwrap_or_default()).len();
     let by_filename = note_type_has_note_ext(name) != 0;
 
     let mut l = (*mgr).notebooks;
@@ -285,7 +285,7 @@ pub unsafe extern "C" fn notes_find_or_create(app: *mut AppData, spec: *const c_
     let filename;
     let type_;
     if by_filename {
-        title = gffi::g_strndup(name, libc::strlen(name) - libc::strlen(ext) - 1);
+        title = gffi::g_strndup(name, libc::strlen(name) - ext_len - 1);
         filename = gffi::g_strdup(name);
         type_ = note_type_from_filename(name);
     } else {

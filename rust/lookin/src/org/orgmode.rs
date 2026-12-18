@@ -265,7 +265,7 @@ pub unsafe extern "C" fn orgmode_toggle_checkbox_at_line(file_path: *const c_cha
 /// The preview shows an Org file, rendered (not raw)
 unsafe fn org_preview(app: *mut AppData) -> bool {
     let name = preview_state_name(app);
-    !name.is_null() && is_org_file(name) != 0 && preview_state_raw(app) == 0
+    is_org_file(crate::glib::cstr(name).unwrap_or_default()) && preview_state_raw(app) == 0
 }
 
 /// The line info of the cursor's line

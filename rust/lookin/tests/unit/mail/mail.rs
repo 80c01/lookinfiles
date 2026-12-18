@@ -338,15 +338,11 @@ fn fixtures() {
 }
 
 fn detect(name: &str, head: &[u8]) -> c_int {
-    let n = cstr(name);
-    // SAFETY: a C string; the bytes and their length
-    unsafe { file_kind_detect(n.as_ptr(), head.as_ptr(), head.len()) }
+    file_kind_detect(name.as_bytes(), head)
 }
 
 fn from_name(name: &str) -> c_int {
-    let n = cstr(name);
-    // SAFETY: a C string
-    unsafe { file_kind_from_name(n.as_ptr()) }
+    file_kind_from_name(name.as_bytes())
 }
 
 fn detection() {
@@ -516,9 +512,7 @@ fn mail_dirs() {
     assert!(t.find("First") < t.find("Second"));
     drop(doc);
     // Messages in cur/ have no extension: detected by content
-    let (p, n) = (cstr("tests/fixtures/mail/Maildir/new/1793200000.M3P1.host"), cstr("1793200000.M3P1.host"));
-    // SAFETY: C strings
-    assert_eq!(unsafe { file_kind_of_path(p.as_ptr(), n.as_ptr()) }, FILE_KIND_MAIL);
+    assert_eq!(file_kind_of_path(b"tests/fixtures/mail/Maildir/new/1793200000.M3P1.host", b"1793200000.M3P1.host"), FILE_KIND_MAIL);
 }
 
 // --- Outlook .msg ---

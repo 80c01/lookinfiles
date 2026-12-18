@@ -452,9 +452,7 @@ const TODO_KEYWORDS: [(&str, &CStr); 6] = [
 ];
 
 fn is_image_path(path: &[u8]) -> bool {
-    let cpath = cstring(path);
-    // SAFETY: a C string; the extension points into it
-    let ext = unsafe { CStr::from_ptr(file_extension(cpath.as_ptr())) }.to_bytes();
+    let ext = file_extension(g::until_nul(path));
     ["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp"].iter().any(|e| ext.eq_ignore_ascii_case(e.as_bytes()))
 }
 

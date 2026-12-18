@@ -344,14 +344,14 @@ unsafe fn decode(path: *const c_char, name: *const c_char, size: &ImageDecodeSiz
     let mut is_jpeg = false;
     let mut head = [0u8; 16];
     let head_len = read_head(path, &mut head);
-    if is_raw_photo_file(name) != FALSE || (head_len >= 15 && &head[..15] == b"FUJIFILMCCD-RAW") {
+    if is_raw_photo_file(crate::glib::cstr(name).unwrap_or_default()) || (head_len >= 15 && &head[..15] == b"FUJIFILMCCD-RAW") {
         embedded = raw_preview(path, &mut exif);
     }
     let is_raw = !embedded.is_null();
     if is_raw {
         file_w = pixbuf::gdk_pixbuf_get_width(embedded);
         file_h = pixbuf::gdk_pixbuf_get_height(embedded);
-        let ext = gl::g_ascii_strup(file_extension(name), -1);
+        let ext = crate::glib::strdup(&file_extension(crate::glib::cstr(name).unwrap_or_default()).to_ascii_uppercase());
         (*d).fmt_upper = gl::g_strdup_printf(tr("%s RAW (embedded preview)").as_ptr(), ext);
         gl::g_free(ext.cast());
     } else {
@@ -834,7 +834,7 @@ pub unsafe extern "C" fn image_decode_whole(path: *const c_char) -> *mut gdkffi:
     let name = gl::g_path_get_basename(path);
     let mut exif: *mut ExifInfo = null_mut();
     let mut pix: *mut GdkPixbuf = null_mut();
-    if is_raw_photo_file(name) != FALSE {
+    if is_raw_photo_file(crate::glib::cstr(name).unwrap_or_default()) {
         pix = raw_preview(path, &mut exif);
     }
     gl::g_free(name.cast());

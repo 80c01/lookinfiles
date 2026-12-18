@@ -572,7 +572,7 @@ unsafe fn read_text_file(path: *const c_char, out_len: &mut usize, err_out: &mut
         return null_mut();
     }
     if glib::g_utf8_validate(raw as *const u8, len as isize, null_mut()) == 0 {
-        if file_content_is_text(raw as *const u8, len.min(FILE_SNIFF_BYTES)) == 0 {
+        if !file_content_is_text(std::slice::from_raw_parts(raw as *const u8, len.min(FILE_SNIFF_BYTES))) {
             glib::g_free(raw.cast());
             let base = basename(path);
             *err_out = strdup(&printf_s(&tr("%s is a binary file: cannot compare as text"), &base));

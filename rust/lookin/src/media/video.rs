@@ -63,7 +63,7 @@ unsafe fn update_video_metadata_label(app: *mut AppData, stream: *mut gtk::GtkMe
     let mut st: libc::stat = std::mem::zeroed();
     let fsize: i64 = if libc::stat(v.current_path, &mut st) == 0 { st.st_size } else { 0 };
     let size_str = gl::g_format_size(fsize as u64);
-    let ext_upper = gl::g_ascii_strup(file_extension(v.current_path), -1);
+    let ext_upper = crate::glib::strdup(&file_extension(crate::glib::cstr(v.current_path).unwrap_or_default()).to_ascii_uppercase());
 
     let mut info: Vec<u8> = bytes_of(if v.details.is_null() { ext_upper } else { v.details }).to_vec();
     info.extend_from_slice("  •  ".as_bytes());

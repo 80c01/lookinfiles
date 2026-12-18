@@ -441,7 +441,7 @@ pub(crate) unsafe fn build_form(dt: &mut DeepSearchTab, page: *mut Widget) {
     let any = tr("Any category");
     let mut families: Vec<*const c_char> = vec![any.as_ptr()];
     for f in 0..FILE_FAMILY_OTHER {
-        families.push(file_family_name(f));
+        families.push(file_family_name(f).as_ptr());
     }
     families.push(null());
     (*d).family = gtk::gtk_drop_down_new_from_strings(families.as_ptr());

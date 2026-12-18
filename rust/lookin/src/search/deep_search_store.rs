@@ -270,7 +270,7 @@ pub unsafe extern "C" fn saved_deep_search_default_name(s: *const SavedDeepSearc
             return strdup(v);
         }
         if (0..FAMILY_OTHER).contains(&s.family) {
-            return strdup(cstr(file_family_name(s.family)).unwrap_or_default());
+            return strdup(file_family_name(s.family).to_bytes());
         }
         if s.use_current_folder == 0 {
             if let Some(folder) = text(s.folder) {

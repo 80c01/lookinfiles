@@ -1,13 +1,12 @@
 //! file_types: name- and content-based detection.
 
-use crate::support::{borrowed, cstr, tmp_dir, Suite};
+use crate::support::{tmp_dir, Suite};
 use lookin::core::file_types::{
     file_extension, file_family_from_name, file_family_name, file_kind_detect, file_kind_from_name, file_kind_is_media,
     file_kind_is_renderable, file_kind_is_text, file_kind_label, file_kind_of_path, is_audio_file, is_html_file,
     is_image_file, is_markdown_file, is_org_file, is_pdf_file, is_renderable_file, is_video_file,
 };
-use std::ffi::{c_char, c_int};
-use std::ptr::null;
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "file_types",
@@ -83,52 +82,36 @@ const OLE: &[u8] = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1\0\0\0";
 
 /// DETECT() of the C: the bytes of the literal, without a NUL
 fn detect(name: &str, head: &[u8]) -> c_int {
-    let n = cstr(name);
-    // SAFETY: a C string; head.len() bytes
-    unsafe { file_kind_detect(n.as_ptr(), head.as_ptr(), head.len()) }
+    file_kind_detect(name.as_bytes(), head)
 }
 
-/// file_kind_detect() with NULL (None) or an empty head, length 0
+/// file_kind_detect() with no head (None, NULL in C) or an empty one
 fn detect_raw(name: &str, head: Option<&[u8]>) -> c_int {
-    let n = cstr(name);
-    // SAFETY: a C string; NULL or a pointer with length 0
-    unsafe { file_kind_detect(n.as_ptr(), head.map_or(null(), |h| h.as_ptr()), 0) }
+    file_kind_detect(name.as_bytes(), head.unwrap_or_default())
 }
 
 fn from_name(name: &str) -> c_int {
-    let n = cstr(name);
-    // SAFETY: a C string
-    unsafe { file_kind_from_name(n.as_ptr()) }
+    file_kind_from_name(name.as_bytes())
 }
 
 fn family(name: &str) -> c_int {
-    let n = cstr(name);
-    // SAFETY: a C string
-    unsafe { file_family_from_name(n.as_ptr()) }
+    file_family_from_name(name.as_bytes())
 }
 
 fn of_path(path: Option<&str>, name: &str) -> c_int {
-    let (p, n) = (path.map(cstr), cstr(name));
-    // SAFETY: NULL or a C string; a C string
-    unsafe { file_kind_of_path(p.as_ref().map_or(null(), |p| p.as_ptr()), n.as_ptr()) }
+    file_kind_of_path(path.unwrap_or_default().as_bytes(), name.as_bytes())
 }
 
 fn extension(name: Option<&str>) -> String {
-    let n = name.map(cstr);
-    // SAFETY: NULL or a C string; the result points into it (or a static
-    // ""), copied before the string goes
-    unsafe { borrowed(file_extension(n.as_ref().map_or(null(), |p| p.as_ptr()))) }.unwrap().to_string()
+    String::from_utf8(file_extension(name.unwrap_or_default().as_bytes()).to_vec()).unwrap()
 }
 
 fn label(kind: c_int) -> Option<&'static str> {
-    // SAFETY: a static (translated) label or NULL
-    unsafe { borrowed(file_kind_label(kind)) }
+    file_kind_label(kind).map(|l| l.to_str().unwrap())
 }
 
-fn name_is(f: unsafe extern "C" fn(*const c_char) -> i32, name: Option<&str>) -> bool {
-    let n = name.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { f(n.as_ref().map_or(null(), |p| p.as_ptr())) != 0 }
+fn name_is(f: fn(&[u8]) -> bool, name: Option<&str>) -> bool {
+    f(name.unwrap_or_default().as_bytes())
 }
 
 fn extension_case() {
@@ -337,7 +320,7 @@ fn detect_text_formats() {
     assert_eq!(detect("page.xhtml", b"<?xml version=\"1.0\"?><html>"), FILE_KIND_HTML);
     assert_eq!(detect("note", b"<?xmlish"), FILE_KIND_TEXT);
     assert_eq!(detect_raw("e.xml", None), FILE_KIND_XML);
-    assert!(file_kind_is_text(FILE_KIND_XML) != 0);
+    assert!(file_kind_is_text(FILE_KIND_XML));
     // TOML: by name only (INI files look the same)
     assert_eq!(detect("Cargo.toml", b"[package]\nname = \"x\"\n"), FILE_KIND_TOML);
     assert_eq!(detect("Cargo.lock", b"version = 3\n"), FILE_KIND_TOML);
@@ -390,10 +373,10 @@ fn kind_labels() {
     for k in 1..=FILE_KIND_LAST {
         assert!(label(k).is_some());
     }
-    assert!(file_kind_is_text(FILE_KIND_JSON) != 0);
-    assert!(file_kind_is_text(FILE_KIND_ARCHIVE) == 0);
-    assert!(file_kind_is_renderable(FILE_KIND_CSV) != 0);
-    assert!(file_kind_is_renderable(FILE_KIND_BINARY) == 0);
+    assert!(file_kind_is_text(FILE_KIND_JSON));
+    assert!(!file_kind_is_text(FILE_KIND_ARCHIVE));
+    assert!(file_kind_is_renderable(FILE_KIND_CSV));
+    assert!(!file_kind_is_renderable(FILE_KIND_BINARY));
 }
 
 fn kind_of_path() {
@@ -410,19 +393,19 @@ fn kind_of_path() {
 }
 
 fn kind_predicates() {
-    assert!(file_kind_is_media(FILE_KIND_PDF) != 0);
-    assert!(file_kind_is_media(FILE_KIND_HTML) == 0);
-    assert!(file_kind_is_media(FILE_KIND_BINARY) == 0);
-    assert!(file_kind_is_renderable(FILE_KIND_ORG) != 0);
-    assert!(file_kind_is_renderable(FILE_KIND_EXECUTABLE) != 0); // m: summary / hex dump
-    assert!(file_kind_is_renderable(FILE_KIND_TEXT) == 0);
+    assert!(file_kind_is_media(FILE_KIND_PDF));
+    assert!(!file_kind_is_media(FILE_KIND_HTML));
+    assert!(!file_kind_is_media(FILE_KIND_BINARY));
+    assert!(file_kind_is_renderable(FILE_KIND_ORG));
+    assert!(file_kind_is_renderable(FILE_KIND_EXECUTABLE)); // m: summary / hex dump
+    assert!(!file_kind_is_renderable(FILE_KIND_TEXT));
     assert_eq!(from_name("a.mp3"), FILE_KIND_AUDIO);
     assert_eq!(from_name("a.c"), FILE_KIND_TEXT);
     assert_eq!(from_name("Report.DOCX"), FILE_KIND_DOCUMENT);
     assert_eq!(from_name("old.doc"), FILE_KIND_OLE);
-    assert!(file_kind_is_renderable(FILE_KIND_OLE) != 0); // m: hex dump
-    assert!(file_kind_is_renderable(FILE_KIND_DOCUMENT) != 0); // m: hex dump
-    assert!(file_kind_is_media(FILE_KIND_DOCUMENT) == 0);
+    assert!(file_kind_is_renderable(FILE_KIND_OLE)); // m: hex dump
+    assert!(file_kind_is_renderable(FILE_KIND_DOCUMENT)); // m: hex dump
+    assert!(!file_kind_is_media(FILE_KIND_DOCUMENT));
 }
 
 fn families() {
@@ -438,7 +421,6 @@ fn families() {
     assert_eq!(family("README"), FILE_FAMILY_OTHER); // no extension
     assert_eq!(family(".bashrc"), FILE_FAMILY_OTHER);
     for f in 0..=FILE_FAMILY_COUNT {
-        // SAFETY: a static (translated) name or NULL
-        assert!(unsafe { borrowed(file_family_name(f)) }.is_some());
+        assert!(!file_family_name(f).to_bytes().is_empty());
     }
 }

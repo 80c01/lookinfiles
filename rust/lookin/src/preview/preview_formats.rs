@@ -496,9 +496,9 @@ unsafe fn append_inner_content(doc: *mut PreviewDoc, content: &[u8], inner_name:
     }
     let name = glib::cstring(&name);
     let sniff = len.min(SNIFF_BYTES);
-    let text = len > 0 && file_content_is_text(data, sniff) != 0;
-    let kind = file_kind_detect(name.as_ptr(), data, sniff);
-    if text && kind != kind::ARCHIVE && file_kind_is_text(kind) != 0 && preview_format_has_builder(kind) != 0 {
+    let text = len > 0 && file_content_is_text(&content[..sniff]);
+    let kind = file_kind_detect(name.as_bytes(), &content[..sniff]);
+    if text && kind != kind::ARCHIVE && file_kind_is_text(kind) && preview_format_has_builder(kind) != 0 {
         let utf8 = GStr(glib::g_utf8_make_valid(data.cast(), len as isize));
         let utf8_len = utf8.bytes().len();
         let inner_input = PreviewInput {
@@ -858,13 +858,13 @@ pub unsafe extern "C" fn preview_format_build_file(
     };
     let mut is_text = false;
     if ok {
-        input.kind = file_kind_detect(name, data.as_ptr(), len);
+        input.kind = file_kind_detect(glib::cstr(name).unwrap_or_default(), &data[..len]);
         input.head = data.as_ptr();
         input.head_len = len;
         if !kind.is_null() {
             *kind = input.kind;
         }
-        is_text = file_content_is_text(data.as_ptr(), len) != 0;
+        is_text = file_content_is_text(&data[..len]);
         if is_text && len == SNIFF_BYTES && cap > len {
             let mut more = 0;
             ok = g_input_stream_read_all(stream, data.as_mut_ptr().add(len).cast(), cap - len, &mut more, cancellable, error) != 0;
@@ -899,11 +899,11 @@ pub unsafe extern "C" fn preview_format_hex_dump(name: *const c_char, kind: c_in
     let doc = mono_doc(false);
     let size_str = size_text(size);
     let label = file_kind_label(kind);
-    let mut header = if kind == kind::BINARY || label.is_null() {
+    let mut header = if kind == kind::BINARY || label.is_none() {
         tr("[ Binary file ]").into_bytes()
     } else {
         // TRANSLATORS: %s is a file kind, e.g. "Archive"
-        cprintf!(tr("[ %s file ]"), g_dpgettext2(null(), c"file kind".as_ptr(), label)).bytes().to_vec()
+        cprintf!(tr("[ %s file ]"), g_dpgettext2(null(), c"file kind".as_ptr(), label.map_or(null(), std::ffi::CStr::as_ptr))).bytes().to_vec()
     };
     header.extend_from_slice(cprintf!(c" %s (%s)\n", name, size_str.ptr()).bytes());
     if !reason.is_null() {

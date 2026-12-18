@@ -322,7 +322,7 @@ pub unsafe extern "C" fn activate_selected_entry(app: *mut AppData) {
         let kind = if same((*row).path, preview_state_path(app)) {
             preview_state_kind(app)
         } else {
-            file_kind_of_path((*row).path, (*row).name)
+            file_kind_of_path(crate::glib::cstr((*row).path).unwrap_or_default(), crate::glib::cstr((*row).name).unwrap_or_default())
         };
         if kind == FILE_KIND_VIDEO {
             // A tab of its own, moved like an editor tab (Space plays it in the preview)
@@ -331,7 +331,7 @@ pub unsafe extern "C" fn activate_selected_entry(app: *mut AppData) {
             video_tab_open(app, name, full);
             gffi::g_free(name.cast());
             gffi::g_free(full.cast());
-        } else if file_kind_is_media(kind) != FALSE {
+        } else if file_kind_is_media(kind) {
             if !(*app).viewer_box.is_null() && gtk::gtk_widget_get_visible((*app).viewer_box) == FALSE {
                 app_layout_begin(app);
                 gtk::gtk_widget_set_visible((*app).viewer_box, TRUE);

@@ -34,7 +34,7 @@ unsafe fn fold_get(app: *mut AppData) -> *mut OrgFold {
 
 unsafe fn refresh_org_preview(app: *mut AppData) -> bool {
     let path = preview_state_path(app);
-    if !path.is_null() && is_org_file(path) != 0 {
+    if is_org_file(crate::glib::cstr(path).unwrap_or_default()) {
         app_emit(app, APP_EVENT_PREVIEW_STALE);
         return true;
     }

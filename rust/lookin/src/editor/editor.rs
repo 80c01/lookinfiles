@@ -438,9 +438,9 @@ pub unsafe extern "C" fn editor_open_text_file(app: *mut AppData, name: *const c
     let kind = if glib::g_strcmp0(full, preview_state_path(app)) == 0 {
         preview_state_kind(app)
     } else {
-        file_kind_of_path(full, name)
+        file_kind_of_path(crate::glib::cstr(full).unwrap_or_default(), crate::glib::cstr(name).unwrap_or_default())
     };
-    if file_kind_is_media(kind) != FALSE {
+    if file_kind_is_media(kind) {
         // Images, PDFs, Videos, and Audio are previewed in the main viewer tab
         if !(*app).viewer_box.is_null() && gtk::gtk_widget_get_visible((*app).viewer_box) == FALSE {
             app_layout_begin(app);
@@ -517,7 +517,7 @@ pub unsafe extern "C" fn editor_open_contents(app: *mut AppData, name: *const c_
     // A text buffer takes valid UTF-8 only: binary files are not edited (an
     // empty buffer saved would erase them), other encodings are converted
     if glib::g_utf8_validate(contents as *const u8, len as isize, null_mut()) == FALSE {
-        if file_content_is_text(contents as *const u8, len.min(FILE_SNIFF_BYTES)) == FALSE {
+        if !file_content_is_text(std::slice::from_raw_parts(contents as *const u8, len.min(FILE_SNIFF_BYTES))) {
             glib::g_free(contents.cast());
             let mut m = bytes_or_null(name);
             m.extend_from_slice(b" is a binary file: previewed, not edited");
@@ -552,7 +552,7 @@ pub unsafe extern "C" fn editor_open_contents(app: *mut AppData, name: *const c_
     *contents.add(len - libc::strlen((*tab).final_break)) = 0;
     let cfg = glib::g_get_user_config_dir();
     (*tab).is_buffer = (!cfg.is_null() && glib::g_str_has_prefix(full, cfg) != FALSE) as Gboolean;
-    (*tab).mode = if is_org_file(name) != FALSE { EDITOR_MODE_ORGMODE } else { (*app).default_editor_mode };
+    (*tab).mode = if is_org_file(crate::glib::cstr(name).unwrap_or_default()) { EDITOR_MODE_ORGMODE } else { (*app).default_editor_mode };
     let buffer = new_buffer();
     gtk::gtk_text_buffer_set_text(buffer, contents, -1);
     // set_text leaves the cursor at the end: start editing at the top
@@ -1425,8 +1425,7 @@ pub unsafe extern "C" fn editor_tab_updates_preview(tab: *const EditorTab) -> Gb
         return FALSE;
     }
     (has_suffix((*tab).path, c".tex")
-     || file_kind_is_renderable(file_kind_from_name(if (*tab).name.is_null() { (*tab).path } else { (*tab).name }))
-        != FALSE) as Gboolean
+     || file_kind_is_renderable(file_kind_from_name(crate::glib::cstr(if (*tab).name.is_null() { (*tab).path } else { (*tab).name }).unwrap_or_default()))) as Gboolean
 }
 
 /// # Safety

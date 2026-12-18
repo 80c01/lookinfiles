@@ -858,7 +858,7 @@ unsafe fn save_as(d: *mut ThemesPage) {
 /// None if cancelled or one is empty
 unsafe fn prompt_image(app: *mut AppData) -> Option<(*mut c_char, *mut c_char)> {
     let row = tree_nav_selected(app);
-    let selected = if !row.is_null() && !(*row).path.is_null() && is_image_file((*row).path) != FALSE {
+    let selected = if !row.is_null() && !(*row).path.is_null() && is_image_file(crate::glib::cstr((*row).path).unwrap_or_default()) {
         (*row).path as *const c_char
     } else {
         c"".as_ptr()

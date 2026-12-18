@@ -240,10 +240,11 @@ unsafe fn sniff_ps_source(full: *const c_char, name: *const c_char) -> Option<c_
     if len >= 5 && &head[..5] == b"%PDF-" {
         return None;
     }
-    if head_is_dvi(name, head.as_ptr(), len) != FALSE || (len == 0 && is_dvi_file(name) != FALSE) {
+    let name = crate::glib::cstr(name).unwrap_or_default();
+    if head_is_dvi(name, &head) || (len == 0 && is_dvi_file(name)) {
         return Some(PS_SOURCE_DVI);
     }
-    if head_is_postscript(head.as_ptr(), len) != FALSE || (len == 0 && is_postscript_file(name) != FALSE) {
+    if head_is_postscript(&head) || (len == 0 && is_postscript_file(name)) {
         return Some(PS_SOURCE_POSTSCRIPT);
     }
     None

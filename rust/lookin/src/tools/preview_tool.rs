@@ -70,12 +70,7 @@ fn c_name(path: &Path) -> CString {
 
 /// The label of a kind
 fn label(kind: c_int) -> String {
-    let l = file_kind_label(kind);
-    if l.is_null() {
-        return "Text".into();
-    }
-    // SAFETY: file_kind_label() returns NULL or a static C string
-    unsafe { CStr::from_ptr(l) }.to_string_lossy().into_owned()
+    file_kind_label(kind).map_or_else(|| "Text".into(), |l| l.to_string_lossy().into_owned())
 }
 
 fn run_bench(files: &[PathBuf]) -> i32 {
@@ -84,8 +79,7 @@ fn run_bench(files: &[PathBuf]) -> i32 {
     println!("{:<14} {:>9}  file", "kind", "ms");
     for path in files {
         let (cpath, name) = (c_path(path), c_name(path));
-        // SAFETY: two C strings
-        let mut kind = unsafe { file_kind_of_path(cpath.as_ptr(), name.as_ptr()) };
+        let mut kind = file_kind_of_path(cpath.as_bytes(), name.as_bytes());
         if preview_format_has_builder(kind) == 0 {
             continue;
         }
@@ -96,7 +90,7 @@ fn run_bench(files: &[PathBuf]) -> i32 {
             preview_format_build_file(cpath.as_ptr(), name.as_ptr(), TEXT_LIMIT, 0, null_mut(), &mut kind, &mut error)
         };
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
-        let budget = if file_kind_is_text(kind) != 0 { BUDGET_TEXT_MS } else { BUDGET_BINARY_MS };
+        let budget = if file_kind_is_text(kind) { BUDGET_TEXT_MS } else { BUDGET_BINARY_MS };
         times[kind as usize].push(ms);
         let failed = if doc.is_null() {
             let message = if error.is_null() {
@@ -138,7 +132,7 @@ fn kind_level(kind: c_int, text: bool) -> u32 {
     if kind == BINARY {
         return 0;
     }
-    if text || file_kind_is_media(kind) != 0 || preview_format_has_builder(kind) != 0 {
+    if text || file_kind_is_media(kind) || preview_format_has_builder(kind) != 0 {
         return 1; // at least a summary or the text itself
     }
     0 // known binary format without a builder: hex dump
@@ -160,14 +154,11 @@ fn run_coverage(files: &[PathBuf]) -> i32 {
                 }
             }
         }
-        // SAFETY: a C string and len bytes of head
-        let kind = unsafe { file_kind_detect(name.as_ptr(), head.as_ptr(), len) };
+        let kind = file_kind_detect(name.as_bytes(), &head[..len]);
         per_kind[kind as usize] += 1;
-        // SAFETY: len bytes of head
-        if kind_level(kind, unsafe { file_content_is_text(head.as_ptr(), len) } != 0) == 0 {
+        if kind_level(kind, file_content_is_text(&head[..len])) == 0 {
             l0 += 1;
-            // SAFETY: a C string; the extension points into it
-            let ext = unsafe { CStr::from_ptr(file_extension(name.as_ptr())) }.to_string_lossy().to_ascii_lowercase();
+            let ext = String::from_utf8_lossy(file_extension(name.as_bytes())).to_ascii_lowercase();
             *l0_ext.entry(if ext.is_empty() { "(none)".into() } else { ext }).or_insert(0) += 1;
         }
     }
@@ -175,7 +166,7 @@ fn run_coverage(files: &[PathBuf]) -> i32 {
     for (kind, &n) in per_kind.iter().enumerate() {
         if n > 0 {
             let kind = kind as c_int;
-            let none = kind_level(kind, file_kind_is_text(kind) != 0) == 0;
+            let none = kind_level(kind, file_kind_is_text(kind)) == 0;
             println!("{:<14} {:>8}{}", label(kind), n, if none { "  (no builder yet)" } else { "" });
         }
     }

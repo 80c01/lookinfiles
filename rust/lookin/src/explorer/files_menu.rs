@@ -249,14 +249,14 @@ unsafe fn kind_of(app: *mut AppData, row: *mut ExplorerRow) -> c_int {
     if gffi::g_strcmp0((*row).path, preview_state_path(app)) == 0 {
         preview_state_kind(app)
     } else {
-        file_kind_of_path((*row).path, (*row).name)
+        file_kind_of_path(crate::glib::cstr((*row).path).unwrap_or_default(), crate::glib::cstr((*row).name).unwrap_or_default())
     }
 }
 
 unsafe fn fill_entry_menu(bx: *mut gtk::GtkWidget, popover: *mut gtk::GtkWidget, app: *mut AppData, row: *mut ExplorerRow) {
     let is_dir = explorer_row_is(row, c"dir".as_ptr()) != FALSE;
     let kind = if is_dir { FILE_KIND_BINARY } else { kind_of(app, row) };
-    let text = file_kind_is_text(kind) != FALSE;
+    let text = file_kind_is_text(kind);
     // e opens text files in the editor only: not shown for media or binaries
     menu_item(bx, popover, app, tr_static("Open"), if !is_dir && text { c"Enter / e" } else { c"Enter" }.as_ptr(),
               Action::Open);
@@ -266,7 +266,7 @@ unsafe fn fill_entry_menu(bx: *mut gtk::GtkWidget, popover: *mut gtk::GtkWidget,
         } else {
             menu_item(bx, popover, app, tr_static("Open With Default App"), null(), Action::OpenDefaultApp);
         }
-        if browser_available() != FALSE && is_html_file((*row).name) != FALSE {
+        if browser_available() != FALSE && is_html_file(crate::glib::cstr((*row).name).unwrap_or_default()) {
             menu_item(bx, popover, app, tr_static("Open in Browser Tab"), null(), Action::OpenBrowser);
         }
     } else {
@@ -281,7 +281,7 @@ unsafe fn fill_entry_menu(bx: *mut gtk::GtkWidget, popover: *mut gtk::GtkWidget,
     copy_items(bx, popover, app, (*row).path);
     let in_repo = |app, path| path_copy_has_relative(path) != FALSE || in_remote_repository(app, path);
     // The kind looked at again, as the C did (the preview may have changed it)
-    if !is_dir && file_kind_is_text(kind_of(app, row)) != FALSE {
+    if !is_dir && file_kind_is_text(kind_of(app, row)) {
         menu_separator(bx);
         menu_item(bx, popover, app, tr_static("Select for Compare"), null(), Action::CompareSelect);
         let sel = diff_tab_selected_for_compare(app);

@@ -77,7 +77,7 @@ unsafe extern "C" fn request_unref_notify(p: *mut c_void) {
 }
 
 unsafe fn is_markdown(tab: *mut EditorTab) -> bool {
-    !tab.is_null() && !(*tab).name.is_null() && is_markdown_file((*tab).name) != FALSE
+    !tab.is_null() && is_markdown_file(crate::glib::cstr((*tab).name).unwrap_or_default())
 }
 
 /// TRUE when tab has an outline: source code of a known language, or

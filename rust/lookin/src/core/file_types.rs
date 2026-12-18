@@ -2,8 +2,8 @@
 //! core/file_types.rs). The only I/O is file_kind_of_path().
 
 use crate::gettext::tr_static;
-use crate::glib::{self, cstr, is_space, Gboolean};
-use std::ffi::{c_char, c_int, CStr};
+use crate::glib::{self, is_space};
+use std::ffi::{c_int, CStr};
 use crate::core::text_encoding;
 
 /// FileKind
@@ -81,10 +81,6 @@ const FAMILY_OTHER: c_int = 7;
 /// FILE_SNIFF_BYTES
 pub const SNIFF_BYTES: usize = 4096;
 
-extern "C" {
-    fn g_path_get_basename(file_name: *const c_char) -> *mut c_char;
-}
-
 /// The extension of name (after its last dot, a dot-file's leading dot not
 /// counted), "" for none
 fn ext_of(name: &[u8]) -> &[u8] {
@@ -94,14 +90,10 @@ fn ext_of(name: &[u8]) -> &[u8] {
     }
 }
 
-/// # Safety
-/// `name` is NULL or a C string
-pub unsafe extern "C" fn file_extension(name: *const c_char) -> *const c_char {
-    let Some(n) = cstr(name) else { return c"".as_ptr() };
-    match n.iter().rposition(|&c| c == b'.') {
-        Some(dot) if dot > 0 => name.add(dot + 1),
-        _ => c"".as_ptr(),
-    }
+/// The extension of name (after its last dot, a dot-file's leading dot not
+/// counted), "" for none
+pub fn file_extension(name: &[u8]) -> &[u8] {
+    ext_of(name)
 }
 
 fn ext_in(name: Option<&[u8]>, exts: &[&str]) -> bool {
@@ -159,11 +151,9 @@ fn is_audio(n: Option<&[u8]>) -> bool {
 
 macro_rules! name_test {
     ($($c:ident => $f:ident),* $(,)?) => {$(
-        /// # Safety
-        /// `name` is NULL or a C string
-        #[no_mangle]
-        pub unsafe extern "C" fn $c(name: *const c_char) -> Gboolean {
-            $f(cstr(name)) as Gboolean
+        /// The name has an extension of the kind
+        pub fn $c(name: &[u8]) -> bool {
+            $f(Some(name))
         }
     )*};
 }
@@ -182,11 +172,9 @@ name_test! {
     is_audio_file => is_audio,
 }
 
-/// # Safety
-/// `name` is NULL or a C string
-pub unsafe extern "C" fn is_renderable_file(name: *const c_char) -> Gboolean {
-    let n = cstr(name);
-    (is_markdown(n) || is_html(n) || is_org(n) || is_image(n) || is_pdf(n) || is_postscript(n) || is_dvi(n) || is_video(n) || is_audio(n) || is_word(n)) as Gboolean
+pub fn is_renderable_file(name: &[u8]) -> bool {
+    let n = Some(name);
+    is_markdown(n) || is_html(n) || is_org(n) || is_image(n) || is_pdf(n) || is_postscript(n) || is_dvi(n) || is_video(n) || is_audio(n) || is_word(n)
 }
 
 /// Extensions of the kinds that have no is_*_file() helper
@@ -244,20 +232,16 @@ fn head_is_ps(head: &[u8]) -> bool {
     head.starts_with(b"%!PS") || head.starts_with(b"\xC5\xD0\xD3\xC6")
 }
 
-/// # Safety
-/// `head` is NULL or holds len bytes
-pub unsafe extern "C" fn head_is_postscript(head: *const u8, len: usize) -> Gboolean {
-    (!head.is_null() && head_is_ps(std::slice::from_raw_parts(head, len))) as Gboolean
+pub fn head_is_postscript(head: &[u8]) -> bool {
+    head_is_ps(head)
 }
 
 fn head_is_dvi_of(name: Option<&[u8]>, head: &[u8]) -> bool {
     head.len() >= 2 && head[0] == 0xF7 && head[1] == 0x02 && is_dvi(name)
 }
 
-/// # Safety
-/// `name` is NULL or a C string; `head` NULL or holds len bytes
-pub unsafe extern "C" fn head_is_dvi(name: *const c_char, head: *const u8, len: usize) -> Gboolean {
-    (!head.is_null() && head_is_dvi_of(cstr(name), std::slice::from_raw_parts(head, len))) as Gboolean
+pub fn head_is_dvi(name: &[u8], head: &[u8]) -> bool {
+    head_is_dvi_of(Some(name), head)
 }
 
 /// Kind of the name without a compression suffix: "ls.1.gz" -> manual page
@@ -309,9 +293,7 @@ fn kind_from_name(n: Option<&[u8]>) -> c_int {
     if is_manpage_name(name) {
         return MANPAGE;
     }
-    let c = glib::cstring(name);
-    // SAFETY: a C string; the result is a new string
-    let base = unsafe { glib::take(g_path_get_basename(c.as_ptr())) }.unwrap_or_default();
+    let base = glib::basename(name);
     if base.eq_ignore_ascii_case(b"winmail.dat") {
         return MAIL; // TNEF attachment of Outlook mails
     }
@@ -327,22 +309,20 @@ fn kind_from_name(n: Option<&[u8]>) -> c_int {
     KIND_EXTENSIONS.iter().find(|(e, _)| ext.eq_ignore_ascii_case(e.as_bytes())).map_or(TEXT, |&(_, k)| k)
 }
 
-/// # Safety
-/// `name` is NULL or a C string
-pub unsafe extern "C" fn file_kind_from_name(name: *const c_char) -> c_int {
-    kind_from_name(cstr(name))
+pub fn file_kind_from_name(name: &[u8]) -> c_int {
+    kind_from_name(Some(name))
 }
 
 fn is_media(kind: c_int) -> bool {
     matches!(kind, IMAGE | PDF | VIDEO | AUDIO)
 }
 
-pub extern "C" fn file_kind_is_media(kind: c_int) -> Gboolean {
-    is_media(kind) as Gboolean
+pub fn file_kind_is_media(kind: c_int) -> bool {
+    is_media(kind)
 }
 
-pub extern "C" fn file_kind_is_renderable(kind: c_int) -> Gboolean {
-    (kind != TEXT && kind != BINARY) as Gboolean
+pub fn file_kind_is_renderable(kind: c_int) -> bool {
+    kind != TEXT && kind != BINARY
 }
 
 fn is_text_kind(kind: c_int) -> bool {
@@ -351,11 +331,11 @@ fn is_text_kind(kind: c_int) -> bool {
     matches!(kind, TEXT | MARKDOWN | HTML | ORG | CSV | JSON | XML | TOML | YAML | NOTEBOOK | DIFF | LOG | CALENDAR | CONTACT | DESKTOP | MANPAGE | RTF | MAIL | TRANSLATION)
 }
 
-pub extern "C" fn file_kind_is_text(kind: c_int) -> Gboolean {
-    is_text_kind(kind) as Gboolean
+pub fn file_kind_is_text(kind: c_int) -> bool {
+    is_text_kind(kind)
 }
 
-pub extern "C" fn file_kind_label(kind: c_int) -> *const c_char {
+pub fn file_kind_label(kind: c_int) -> Option<&'static CStr> {
     // The untranslated names (NC_() in C): shown with g_dpgettext2()
     let label: &CStr = match kind {
         MARKDOWN => c"Markdown",
@@ -398,9 +378,9 @@ pub extern "C" fn file_kind_label(kind: c_int) -> *const c_char {
         TFM => c"TeX Font Metric",
         PCAP => c"Packet Capture",
         PARQUET => c"Parquet",
-        _ => return std::ptr::null(), // TEXT: the syntax language names it
+        _ => return None, // TEXT: the syntax language names it
     };
-    label.as_ptr()
+    Some(label)
 }
 
 /// The bytes at off are lit
@@ -440,10 +420,8 @@ fn looks_like_text(head: &[u8]) -> bool {
     controls * 32 <= head.len()
 }
 
-/// # Safety
-/// `head` is NULL or holds len bytes
-pub unsafe extern "C" fn file_content_is_text(head: *const u8, len: usize) -> Gboolean {
-    (head.is_null() || len == 0 || looks_like_text(std::slice::from_raw_parts(head, len))) as Gboolean
+pub fn file_content_is_text(head: &[u8]) -> bool {
+    head.is_empty() || looks_like_text(head)
 }
 
 /// Offset of the first non-blank byte, skipping a UTF-8 byte order mark
@@ -458,19 +436,20 @@ fn skip_blank(head: &[u8]) -> usize {
 #[path = "file_types_magic.rs"]
 mod magic;
 
-/// # Safety
-/// `name` is NULL or a C string; `head` NULL or holds len bytes
-pub unsafe extern "C" fn file_kind_detect(name: *const c_char, head: *const u8, len: usize) -> c_int {
-    let head = if head.is_null() { None } else { Some(std::slice::from_raw_parts(head, len)) };
-    magic::detect(cstr(name), head)
+/// The kind of a file from its name and its first bytes (empty: an empty
+/// file)
+pub fn file_kind_detect(name: &[u8], head: &[u8]) -> c_int {
+    magic::detect(Some(name), Some(head))
 }
 
-/// # Safety
-/// `path` and `name` are NULL or C strings
-pub unsafe extern "C" fn file_kind_of_path(path: *const c_char, name: *const c_char) -> c_int {
+/// The kind of the file at path ("": none) from its first bytes, from its
+/// name when it cannot be read
+pub fn file_kind_of_path(path: &[u8], name: &[u8]) -> c_int {
     use std::io::Read;
-    let Some(p) = cstr(path) else { return file_kind_from_name(name) };
-    let Ok(mut file) = std::fs::File::open(glib::path_from_bytes(p)) else { return file_kind_from_name(name) };
+    if path.is_empty() {
+        return file_kind_from_name(name);
+    }
+    let Ok(mut file) = std::fs::File::open(glib::path_from_bytes(path)) else { return file_kind_from_name(name) };
     // fread(): as many bytes as it can, to the end or the first error
     let mut head = [0u8; SNIFF_BYTES];
     let mut len = 0;
@@ -482,10 +461,10 @@ pub unsafe extern "C" fn file_kind_of_path(path: *const c_char, name: *const c_c
             Err(_) => break,
         }
     }
-    magic::detect(cstr(name), Some(&head[..len]))
+    magic::detect(Some(name), Some(&head[..len]))
 }
 
-pub extern "C" fn file_family_of_kind(kind: c_int) -> c_int {
+pub fn file_family_of_kind(kind: c_int) -> c_int {
     match kind {
         MARKDOWN | HTML | ORG | PDF | DOCUMENT | SPREADSHEET | PRESENTATION | EBOOK | NOTEBOOK | RTF | OLE | MAIL => FAMILY_DOCUMENTS,
         IMAGE => FAMILY_IMAGES,
@@ -498,17 +477,17 @@ pub extern "C" fn file_family_of_kind(kind: c_int) -> c_int {
     }
 }
 
-/// # Safety
-/// `name` is NULL or a C string
-pub unsafe extern "C" fn file_family_from_name(name: *const c_char) -> c_int {
-    match cstr(name) {
-        Some(n) if !ext_of(n).is_empty() => file_family_of_kind(kind_from_name(Some(n))),
-        _ => FAMILY_OTHER,
+pub fn file_family_from_name(name: &[u8]) -> c_int {
+    if ext_of(name).is_empty() {
+        FAMILY_OTHER
+    } else {
+        file_family_of_kind(kind_from_name(Some(name)))
     }
 }
 
-pub extern "C" fn file_family_name(family: c_int) -> *const c_char {
-    tr_static(match family {
+/// The translated name of a family, kept for the program
+pub fn file_family_name(family: c_int) -> &'static CStr {
+    let name = tr_static(match family {
         FAMILY_DOCUMENTS => "Documents",
         FAMILY_IMAGES => "Images",
         FAMILY_VIDEOS => "Videos",
@@ -517,5 +496,7 @@ pub extern "C" fn file_family_name(family: c_int) -> *const c_char {
         FAMILY_CODE => "Text and code",
         FAMILY_PROGRAMS => "Programs",
         _ => "Other",
-    })
+    });
+    // SAFETY: tr_static() gives a C string kept for the program
+    unsafe { CStr::from_ptr(name) }
 }

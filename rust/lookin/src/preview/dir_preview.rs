@@ -156,7 +156,7 @@ unsafe fn read_readme(job: &mut DirPreviewJob) {
     // Parsed here: the pictures of a remote machine's README are copied off
     // the interface thread
     let truncated = (job.readme_size > PREVIEW_BYTES as i64) as Gboolean;
-    match file_kind_from_name(readme) {
+    match file_kind_from_name(crate::glib::cstr(readme).unwrap_or_default()) {
         FILE_KIND_MARKDOWN => {
             job.readme_md = Some(markdown_parse(crate::glib::cstr(job.readme_text).unwrap_or_default(), crate::glib::cstr(job.readme_path),
                                                truncated != 0, crate::glib::cstr(readme), job.readme_size, true));
@@ -525,7 +525,7 @@ unsafe fn render_readme(app: *mut AppData, job: &DirPreviewJob) {
     }
     let truncated = job.readme_size > PREVIEW_BYTES as i64;
     // Not parsed: shown as plain text
-    let kind = if job.readme_md.is_some() { file_kind_from_name((*job.summary).readme) } else { FILE_KIND_TEXT };
+    let kind = if job.readme_md.is_some() { file_kind_from_name(crate::glib::cstr((*job.summary).readme).unwrap_or_default()) } else { FILE_KIND_TEXT };
     match (kind, job.readme_md.as_deref()) {
         (FILE_KIND_MARKDOWN, Some(md)) => {
             ensure_markdown_tags(&gtk4::glib::translate::from_glib_none(buffer));

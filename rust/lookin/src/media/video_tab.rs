@@ -461,7 +461,7 @@ pub unsafe extern "C" fn video_tab_open(app: *mut AppData, name: *const c_char, 
 /// app: NULL or an AppData; path: NULL or a string; nb: NULL or a notebook.
 pub unsafe extern "C" fn video_tab_open_in(app: *mut AppData, path: *const c_char, nb: *mut gtk::GtkNotebook)
                                            -> *mut gtk::GtkWidget {
-    if app.is_null() || path.is_null() || nb.is_null() || is_video_file(path) == FALSE {
+    if app.is_null() || path.is_null() || nb.is_null() || !is_video_file(crate::glib::cstr(path).unwrap_or_default()) {
         return null_mut();
     }
     crate::gtk_glue::adopt();

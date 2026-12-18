@@ -115,9 +115,9 @@ unsafe fn selected_is_text_file(app: *mut AppData) -> bool {
     let kind = if gffi::g_strcmp0((*row).path, preview_state_path(app)) == 0 {
         preview_state_kind(app)
     } else {
-        file_kind_of_path((*row).path, (*row).name)
+        file_kind_of_path(crate::glib::cstr((*row).path).unwrap_or_default(), crate::glib::cstr((*row).name).unwrap_or_default())
     };
-    file_kind_is_text(kind) != FALSE
+    file_kind_is_text(kind)
 }
 
 /// The selected folder, the selected file's folder, else the folder shown;
@@ -439,7 +439,7 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
             true
         }
         KEY_M | KEY_M_UPPER => {
-            if !preview_state_name(app).is_null() && file_kind_is_renderable(preview_state_kind(app)) != FALSE {
+            if !preview_state_name(app).is_null() && file_kind_is_renderable(preview_state_kind(app)) {
                 preview_state_set_raw(app, (preview_state_raw(app) == FALSE) as Gboolean);
                 app_emit(app, APP_EVENT_LAYOUT_CHANGED);
                 if !preview_state_path(app).is_null() {

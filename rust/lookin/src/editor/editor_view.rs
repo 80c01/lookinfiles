@@ -499,7 +499,7 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
     let stat_lbl = gtk::gtk_label_new(std::ptr::null());
     gtk::gtk_label_set_xalign(stat_lbl.cast(), 0.0);
     gtk::gtk_widget_set_hexpand(stat_lbl, TRUE);
-    let text = if is_org_file((*tab).name) != 0 || (*tab).mode == EDITOR_MODE_ORGMODE {
+    let text = if is_org_file(crate::glib::cstr((*tab).name).unwrap_or_default()) || (*tab).mode == EDITOR_MODE_ORGMODE {
         tr_static("Org-mode (Emacs keys) | Tab/S-Tab: fold | M-RET: heading | M-arrows: structure | S-arrows: TODO | C-c C-c")
     } else if (*tab).mode == EDITOR_MODE_VIM {
         c"VIM -- NORMAL --".as_ptr()

@@ -50,7 +50,7 @@ pub unsafe extern "C" fn code_lint_source_name(path: *const c_char) -> *const c_
     if cstr(path).map_or(true, <[u8]>::is_empty) {
         return std::ptr::null();
     }
-    source_name(file_kind_from_name(path)).map_or(std::ptr::null(), |s| s.as_ptr())
+    source_name(file_kind_from_name(cstr(path).unwrap_or_default())).map_or(std::ptr::null(), |s| s.as_ptr())
 }
 
 /// Parse "line 3, column 5: msg" (or any localized variant with two
@@ -160,7 +160,7 @@ pub unsafe extern "C" fn code_lint_check(path: *const c_char, text: *const c_cha
     let doc = preview_doc_new();
     // The error of the safe parsers ("line 3, column 7: missing >")
     let mut message: Option<Vec<u8>> = None;
-    let ok = match file_kind_from_name(path) {
+    let ok = match file_kind_from_name(cstr(path).unwrap_or_default()) {
         KIND_JSON => match json_view_append(&mut crate::preview::preview_doc::DocWriter::from_raw(doc), t) {
             Ok(_) => 1,
             Err(m) => {

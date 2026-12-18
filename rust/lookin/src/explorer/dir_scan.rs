@@ -81,7 +81,8 @@ fn cancelled(cancellable: *mut c_void) -> bool {
 
 /// Extension sort key: the extension, casefolded
 unsafe fn ext_key_of(name: *const c_char) -> *mut c_char {
-    glib::g_utf8_casefold(file_extension(name), -1)
+    let ext = glib::cstring(file_extension(cstr(name).unwrap_or_default()));
+    glib::g_utf8_casefold(ext.as_ptr(), -1)
 }
 
 unsafe fn strcmp(a: *const c_char, b: *const c_char) -> c_int {

@@ -425,7 +425,7 @@ pub unsafe extern "C" fn deep_filter_match_entry(f: *const DeepFilter, name: *co
         ok = g_pattern_spec_match(f.name_glob, folded.len(), c.as_ptr(), std::ptr::null()) != 0;
     }
     if ok && family {
-        ok = file_family_from_name(name) == q.family;
+        ok = file_family_from_name(nm) == q.family;
     }
     if ok {
         if let Some(exts) = &f.exts {

@@ -133,10 +133,10 @@ unsafe fn fill_language(tab: *mut EditorTab, info: &mut EditorInfo) {
             return;
         }
     }
-    let ext = file_extension(if (*tab).name.is_null() { c"".as_ptr() } else { (*tab).name });
-    if *ext != 0 {
-        info.language = glib::g_ascii_strup(ext, -1);
-        info.language_id = glib::g_ascii_strdown(ext, -1);
+    let ext = file_extension(cstr((*tab).name).unwrap_or_default());
+    if !ext.is_empty() {
+        info.language = strdup(&ext.to_ascii_uppercase());
+        info.language_id = strdup(&ext.to_ascii_lowercase());
     } else {
         info.language = strdup(b"Text");
         info.language_id = strdup(b"text");

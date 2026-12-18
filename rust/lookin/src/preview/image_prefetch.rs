@@ -24,8 +24,8 @@ unsafe fn prefetchable(row: *mut ExplorerRow) -> bool {
     !row.is_null()
         && glib::g_strcmp0((*row).type_, c"file".as_ptr()) == 0
         && *(*row).path != 0
-        && file_kind_from_name((*row).name) == FILE_KIND_IMAGE
-        && glib::g_ascii_strcasecmp(file_extension((*row).name), c"gif".as_ptr()) != 0
+        && file_kind_from_name(crate::glib::cstr((*row).name).unwrap_or_default()) == FILE_KIND_IMAGE
+        && !file_extension(crate::glib::cstr((*row).name).unwrap_or_default()).eq_ignore_ascii_case(b"gif")
         && archive_tree_is_entry(row) == 0
 }
 

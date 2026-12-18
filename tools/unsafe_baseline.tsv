@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17805	33108	6128	0	0	262
+# total	17776	33089	6111	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -95,7 +95,7 @@ rust/lookin/src/core/disk_scan.rs	31	120	16	0	0	0
 rust/lookin/src/core/disk_scan_tree.rs	9	24	6	0	0	0
 rust/lookin/src/core/disk_stats.rs	10	30	15	0	0	0
 rust/lookin/src/core/disk_volumes.rs	2	2	0	0	0	0
-rust/lookin/src/core/file_types.rs	11	18	16	0	0	0
+rust/lookin/src/core/file_types.rs	1	0	0	0	0	0
 rust/lookin/src/core/i18n.rs	3	19	0	0	0	0
 rust/lookin/src/core/memory_trim.rs	1	0	0	0	0	0
 rust/lookin/src/core/path_copy.rs	2	4	2	0	0	0
@@ -290,7 +290,7 @@ rust/lookin/src/office/doc_pages.rs	38	51	10	0	0	1
 rust/lookin/src/office/slide_render.rs	25	30	4	0	0	1
 rust/lookin/src/org/org_doc.rs	63	160	41	0	0	0
 rust/lookin/src/org/org_fold.rs	7	18	5	0	0	0
-rust/lookin/src/org/org_render.rs	8	20	2	0	0	0
+rust/lookin/src/org/org_render.rs	7	20	2	0	0	0
 rust/lookin/src/org/orgmode.rs	17	41	10	0	0	0
 rust/lookin/src/preview/browser.rs	67	128	43	0	0	0
 rust/lookin/src/preview/diff_tab.rs	70	209	42	0	0	0
@@ -378,7 +378,7 @@ rust/lookin/src/theme/text_tags.rs	8	34	5	0	0	0
 rust/lookin/src/theme/theme.rs	6	8	4	0	0	0
 rust/lookin/src/theme/theme_store.rs	31	191	17	0	0	0
 rust/lookin/src/tools/bench_tool.rs	17	4	0	0	0	0
-rust/lookin/src/tools/preview_tool.rs	9	2	0	0	0	0
+rust/lookin/src/tools/preview_tool.rs	4	2	0	0	0	0
 rust/lookin/src/vim/vim_engine.rs	87	49	43	0	0	6
 rust/lookin/src/vim/vim_engine_ex.rs	22	13	5	0	0	0
 rust/lookin/src/vim/vim_engine_ex_cmds.rs	21	25	1	0	0	0
@@ -512,7 +512,6 @@ rust/lookin/tests/unit/core/countdown.rs	2	2	0	0	0	0
 rust/lookin/tests/unit/core/disk_remote.rs	0	2	0	0	0	0
 rust/lookin/tests/unit/core/disk_scan.rs	33	19	1	0	0	0
 rust/lookin/tests/unit/core/disk_stats.rs	8	8	1	0	0	0
-rust/lookin/tests/unit/core/file_types.rs	10	1	1	0	0	0
 rust/lookin/tests/unit/core/path_copy.rs	6	5	0	0	0	0
 rust/lookin/tests/unit/core/profile.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/remote_path.rs	30	24	0	0	0	0
@@ -646,7 +645,7 @@ rust/lookin/tests/unit/jupyter/ipynb_tab.rs	32	34	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_tagbar.rs	9	6	0	0	0	0
 rust/lookin/tests/unit/latex/latex_build.rs	15	12	3	0	0	0
 rust/lookin/tests/unit/latex/latex_sync.rs	37	13	0	0	0	0
-rust/lookin/tests/unit/mail/mail.rs	7	7	0	0	0	0
+rust/lookin/tests/unit/mail/mail.rs	4	7	0	0	0	0
 rust/lookin/tests/unit/markup/html_tags.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/markup/markdown.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/markup/markdown_link.rs	1	1	0	0	0	0

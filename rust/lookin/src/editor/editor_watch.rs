@@ -600,7 +600,7 @@ pub unsafe extern "C" fn editor_watch_reload_tab(app: *mut AppData, tab: *mut Ed
         return FALSE;
     }
     if glib::g_utf8_validate(contents.cast(), len as isize, null_mut()) == 0 {
-        if file_content_is_text(contents as *const u8, len.min(FILE_SNIFF_BYTES)) == 0 {
+        if !file_content_is_text(std::slice::from_raw_parts(contents as *const u8, len.min(FILE_SNIFF_BYTES))) {
             glib::g_free(contents.cast());
             if !error_out.is_null() {
                 *error_out = glib::g_strdup_printf(tr_static("%s is now a binary file: not reloaded"), name);

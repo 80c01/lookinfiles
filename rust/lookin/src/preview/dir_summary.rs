@@ -135,7 +135,7 @@ pub unsafe extern "C" fn dir_summary_add(s: *mut DirSummary, name: *const c_char
     } else {
         s.n_files += 1;
         s.total_size = s.total_size.wrapping_add(size);
-        s.kinds[file_kind_from_name(name) as usize] += 1;
+        s.kinds[file_kind_from_name(cstr(name).unwrap_or_default()) as usize] += 1;
         let rank = dir_summary_readme_rank(name);
         if rank > 0 && rank > dir_summary_readme_rank(s.readme) {
             glib::g_free(s.readme.cast());

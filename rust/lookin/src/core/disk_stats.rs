@@ -39,13 +39,12 @@ pub unsafe extern "C" fn disk_kind_of_extension(ext: *const c_char) -> c_int {
     }
     let mut name = b"x.".to_vec();
     name.extend_from_slice(ext);
-    let name = glib::cstring(&name);
-    file_family_of_kind(file_kind_from_name(name.as_ptr()))
+    file_family_of_kind(file_kind_from_name(&name))
 }
 
 /// Translated name of a kind
 pub extern "C" fn disk_kind_name(kind: c_int) -> *const c_char {
-    file_family_name(kind)
+    file_family_name(kind).as_ptr()
 }
 
 /// Size and count per kind, summed from stats->extensions

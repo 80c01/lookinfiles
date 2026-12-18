@@ -9,7 +9,7 @@ use gtk4::ffi as gtk;
 use std::cell::Cell;
 #[cfg(have_gsv)]
 use std::ffi::c_void;
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{c_char, c_int};
 use crate::theme::theme::theme_add_css;
 
 /// PREVIEW_TEXT_PADDING_X, _Y and TEXT_SCROLLBAR_CLEARANCE of app_types.rs
@@ -82,7 +82,7 @@ const CODE_NAMES: &[&str] = &["Makefile", "makefile", "CMakeLists.txt", "meson.b
 /// `name` is NULL or a C string.
 pub unsafe extern "C" fn is_code_file(name: *const c_char) -> c_int {
     let Some(n) = cstr(name) else { return 0 };
-    let ext = CStr::from_ptr(file_extension(name)).to_bytes();
+    let ext = file_extension(n);
     if !ext.is_empty() && CODE_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e.as_bytes())) {
         return 1;
     }

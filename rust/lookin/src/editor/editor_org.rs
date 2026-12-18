@@ -71,7 +71,7 @@ pub unsafe extern "C" fn orgmode_editor_is_org(tab: *mut EditorTab) -> Gboolean 
     (!tab.is_null()
         && !(*tab).buffer.is_null()
         && ((*tab).mode == EDITOR_MODE_ORGMODE
-            || ((*tab).text_mode == FALSE && !(*tab).name.is_null() && is_org_file((*tab).name) != FALSE)))
+            || ((*tab).text_mode == FALSE && !(*tab).name.is_null() && is_org_file(crate::glib::cstr((*tab).name).unwrap_or_default()))))
         as Gboolean
 }
 
@@ -925,7 +925,7 @@ unsafe fn open_link(tab: *mut EditorTab) {
     if glib::g_file_test(path, glib::G_FILE_TEST_IS_REGULAR) != FALSE {
         let ctype = gtk4::gio::ffi::g_content_type_guess(path, null(), 0, null_mut());
         let text = gtk4::gio::ffi::g_content_type_is_a(ctype, c"text/plain".as_ptr()) != FALSE
-            || is_org_file(path) != FALSE;
+            || is_org_file(crate::glib::cstr(path).unwrap_or_default());
         glib::g_free(ctype.cast());
         if text {
             let base = glib::g_path_get_basename(path);

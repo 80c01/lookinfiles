@@ -475,7 +475,7 @@ pub unsafe extern "C" fn preview_summary_search_lines(name: *const c_char, saved
         add_field(lines, &tr("Name"), saved.name);
     }
     if saved.family >= 0 && saved.family < FILE_FAMILY_OTHER {
-        add_field(lines, &tr("Category"), file_family_name(saved.family));
+        add_field(lines, &tr("Category"), file_family_name(saved.family).as_ptr());
     } else if nonempty(saved.extensions) {
         add_field(lines, &tr("Extensions"), saved.extensions);
     }

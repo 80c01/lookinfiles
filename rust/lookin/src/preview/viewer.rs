@@ -275,7 +275,7 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
             FALSE
         }
         gdk::GDK_KEY_m | gdk::GDK_KEY_M => {
-            if !preview_state_name(app).is_null() && file_kind_is_renderable(preview_state_kind(app)) != FALSE {
+            if !preview_state_name(app).is_null() && file_kind_is_renderable(preview_state_kind(app)) {
                 preview_state_set_raw(app, (preview_state_raw(app) == FALSE) as Gboolean);
                 app_emit(app, APP_EVENT_LAYOUT_CHANGED);
                 if !preview_state_path(app).is_null() {
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
                 if vfs_file_test(preview_state_path(app), G_FILE_TEST_IS_DIR) != FALSE {
                     return FALSE;
                 }
-                if file_kind_is_media(preview_state_kind(app)) != FALSE {
+                if file_kind_is_media(preview_state_kind(app)) {
                     return FALSE;
                 }
                 editor_open_file(app, preview_state_name(app), preview_state_path(app));
