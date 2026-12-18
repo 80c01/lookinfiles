@@ -10,8 +10,7 @@
 
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
-use crate::support::saved_layout::fields;
-use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, CStrv, Suite};
+use crate::support::{borrowed, cstr, setenv, tmp_dir, CStrv, Suite};
 use glib::ffi::{g_free, g_hash_table_contains, g_hash_table_destroy, g_hash_table_size};
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
@@ -19,7 +18,7 @@ use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::AppData;
 use lookin::explorer::explorer_tree::{explorer_tree_get_widget, explorer_tree_new};
-use lookin::workspace::layout_store::{layout_store_builtin_default, layout_store_default_path, layout_store_save, saved_layout_free};
+use lookin::workspace::layout_store::{layout_store_builtin_default, layout_store_default_path, layout_store_save};
 use lookin::workspace::workspace::*;
 use lookin::workspace::workspace_minimap::create_workspace_minimap;
 use std::ffi::c_int;
@@ -254,22 +253,14 @@ fn default_layout_and_preview() {
         return;
     }
     // A default layout without the explorer, terminal below
-    // SAFETY: the path handed over
-    let path = PathBuf::from(unsafe { owned(layout_store_default_path()) }.unwrap());
+    let path = PathBuf::from(layout_store_default_path().into_string().unwrap());
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    // SAFETY: the layout and array of the case, freed once saved
-    unsafe {
-        let l = layout_store_builtin_default();
-        let lf = fields(l);
-        lf.files_vis = 0;
-        lf.stacked = 1;
-        lf.right_frac = 0.4;
-        let none = glib::ffi::g_ptr_array_new();
-        let p = cstr(path.to_str().unwrap());
-        assert!(layout_store_save(p.as_ptr(), none.cast(), l, null_mut()) != 0);
-        glib::ffi::g_ptr_array_unref(none);
-        saved_layout_free(l.cast());
-    }
+    let mut l = layout_store_builtin_default();
+    l.files_vis = 0;
+    l.stacked = 1;
+    l.right_frac = 0.4;
+    let p = cstr(path.to_str().unwrap());
+    assert!(layout_store_save(&p, &[], Some(&l)).is_ok());
     let app = new_app();
     // SAFETY: the live AppData; NULL is allowed where passed
     unsafe {

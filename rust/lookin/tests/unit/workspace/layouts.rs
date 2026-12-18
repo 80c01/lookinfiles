@@ -41,9 +41,8 @@ pub const SUITE: Suite = Suite {
 mod vte {
     use crate::support::app::{app_new, gstr};
     use crate::support::display::{no_display, window};
-    use crate::support::saved_layout::{fields, set_str, Layout};
     use crate::support::widget_tree::{children, find, is_type};
-    use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir};
+    use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir};
     use glib::ffi::{gboolean, gpointer};
     use gtk4::ffi as g;
     use gtk4::ffi::{GtkListBox, GtkWidget};
@@ -57,8 +56,7 @@ mod vte {
     use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_box, terminal_workspace_init,
                                      terminal_workspace_shown};
     use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_dialog_response, app_dialog_window_overlay_new};
-    use lookin::workspace::layout_store::{layout_store_builtin_default, layout_store_default_path, saved_layout_free,
-                                          saved_layout_new, saved_layout_summary, SavedLayout};
+    use lookin::workspace::layout_store::{layout_store_builtin_default, layout_store_default_path, SavedLayout};
     use lookin::workspace::layouts::*;
     use std::cell::{Cell, RefCell};
     use std::ffi::c_int;
@@ -273,14 +271,12 @@ mod vte {
         }
     }
 
-    fn f<'a>(l: *mut SavedLayout) -> &'a mut Layout {
-        // SAFETY: a live layout of the case
-        unsafe { fields(l) }
+    fn s(c: &std::ffi::CStr) -> Option<&str> {
+        c.to_str().ok()
     }
 
-    fn s<'a>(p: *const std::ffi::c_char) -> Option<&'a str> {
-        // SAFETY: NULL or a string of a live layout
-        unsafe { borrowed(p) }
+    fn c(s: &str) -> std::ffi::CString {
+        std::ffi::CString::new(s).unwrap()
     }
 
     pub fn capture_panels() {
@@ -300,16 +296,16 @@ mod vte {
             (*ws).editor_first = 1;
             (*app).settings.tagbar = 1;
             (*app).editor_tagbar_width = -3;
-            let l = layouts_capture(app, c"Mine".as_ptr());
+            let mut l = layouts_capture(app, b"Mine");
             assert_eq!(CHANGED.get(), 1);
-            let lf = f(l);
-            assert_eq!(s(lf.name), Some("Mine"));
+            let lf = &mut l;
+            assert_eq!(s(&lf.name), Some("Mine"));
             assert!(lf.files_vis == 0);
             assert!(lf.preview_vis != 0 && lf.term_vis != 0 && lf.stacked != 0 && lf.editor_left != 0);
             assert!(lf.editor_dedicated == 0);
             assert_eq!(lf.main_frac, 0.25);
             assert_eq!(lf.right_frac, 0.4);
-            assert_eq!(s(lf.editor_splits), Some(""));
+            assert_eq!(s(&lf.editor_splits), Some(""));
             assert!(lf.tagbars != 0 && lf.editor_tagbar != 0 && lf.editor_tagbar_as_is != 0);
             assert_eq!(lf.tagbar_width, 0);
             // Panels only: never an empty window
@@ -318,22 +314,21 @@ mod vte {
             lf.term_vis = 0;
             lf.stacked = 0;
             lf.main_frac = 0.5;
-            layouts_apply_panels(app, l);
+            layouts_apply_panels(app, Some(&l));
             assert!((*ws).preview_vis != 0);
             assert!(!((*ws).files_vis != 0 || (*ws).term_vis != 0));
             assert_eq!((*ws).right_orient, g::GTK_ORIENTATION_HORIZONTAL);
             assert_eq!((*ws).main_frac, 0.5);
             assert_eq!(SHOWS.get(), 1);
             assert_eq!(SWITCHES.get(), 0);
-            layouts_apply_panels(null_mut(), l);
-            layouts_apply_panels(app, null_mut());
+            layouts_apply_panels(null_mut(), Some(&l));
+            layouts_apply_panels(app, None);
             assert_eq!(SHOWS.get(), 1);
             // With the dedicated editor panel, the window is not empty
             (*app).editor_dedicated = 1;
-            layouts_apply_panels(app, l);
+            layouts_apply_panels(app, Some(&l));
             assert!((*ws).editor_dedicated != 0);
             assert!((*ws).preview_vis == 0);
-            saved_layout_free(l.cast());
         }
         teardown();
     }
@@ -353,18 +348,18 @@ mod vte {
         unsafe {
             let a: *mut EditorTab = editor_open_untitled(app, (*app).notebook.cast(), EDITOR_MODE_NOTEPAD);
             let b: *mut EditorTab = editor_open_untitled(app, (*app).notebook.cast(), EDITOR_MODE_NOTEPAD);
-            let l = saved_layout_new(c"X".as_ptr());
-            let lf = f(l);
+            let mut l = SavedLayout::new(b"X");
+            let lf = &mut l;
             lf.files_vis = 1;
             lf.term_vis = 1;
             lf.editor_dedicated = 1;
-            set_str(&mut lf.editor_splits, "H:0.300([0],[0])");
-            set_str(&mut lf.terminals, "H:0.500(T,T)");
-            set_str(&mut lf.tool_tabs, "problems=e1");
+            lf.editor_splits = c("H:0.300([0],[0])");
+            lf.terminals = c("H:0.500(T,T)");
+            lf.tool_tabs = c("problems=e1");
             lf.tagbars = 1;
             lf.preview_tagbar = 1;
             lf.editor_tagbar = 1; // shown: the preference becomes TRUE
-            layouts_apply(app, l);
+            layouts_apply(app, &l);
             spin(30);
             assert_eq!(SWITCHES.get(), 1);
             assert!(CHANGED.get() >= 1); // (editor_set_dedicated() emits it too)
@@ -385,11 +380,10 @@ mod vte {
             // A layout without tagbars leaves settings.ini alone
             let path = settings_store_path();
             let _ = std::fs::remove_file(&path);
-            lf.tagbars = 0;
-            layouts_apply(app, l);
+            l.tagbars = 0;
+            layouts_apply(app, &l);
             assert!(!std::path::Path::new(&path).exists());
             assert_eq!(SWITCHES.get(), 2);
-            saved_layout_free(l.cast());
         }
         teardown();
     }
@@ -405,13 +399,12 @@ mod vte {
             assert!(layouts_preview_active() == 0);
             let p = layouts_preview_begin(app);
             assert!(layouts_preview_active() != 0);
-            let l = saved_layout_new(c"P".as_ptr());
-            let lf = f(l);
-            lf.term_vis = 1;
-            lf.files_vis = 0;
-            set_str(&mut lf.terminals, "T3");
-            set_str(&mut lf.tool_tabs, "build=p;problems=p");
-            layouts_preview_show(p, l);
+            let mut l = SavedLayout::new(b"P");
+            l.term_vis = 1;
+            l.files_vis = 0;
+            l.terminals = c("T3");
+            l.tool_tabs = c("build=p;problems=p");
+            layouts_preview_show(p, Some(&l));
             assert_eq!(SHOWS.get(), 1);
             assert_eq!(terminals(), 3);
             assert!(!(*app).build_page.is_null());
@@ -419,25 +412,24 @@ mod vte {
             assert!((*app).workspaces[1].term_vis != 0);
             assert!((*app).workspaces[1].files_vis == 0);
             // The start again: the tool tabs it opened close
-            layouts_preview_show(p, null_mut());
+            layouts_preview_show(p, None);
             assert!((*app).build_page.is_null());
             assert!((*app).problems_page.is_null());
             assert!((*app).workspaces[1].term_vis == 0);
             assert!((*app).workspaces[1].files_vis != 0);
-            assert!(layouts_preview_end(p, null_mut()) == 0);
+            assert!(layouts_preview_end(p, None) == 0);
             assert!(layouts_preview_active() == 0);
             assert_eq!(SWITCHES.get(), 0);
             assert_eq!(CHANGED.get(), 1); // the capture of the start
             // Ended with a layout: applied
             let p = layouts_preview_begin(app);
-            layouts_preview_show(p, l);
-            assert!(layouts_preview_end(p, l) != 0);
+            layouts_preview_show(p, Some(&l));
+            assert!(layouts_preview_end(p, Some(&l)) != 0);
             assert!(layouts_preview_active() == 0);
             assert_eq!(SWITCHES.get(), 1);
             assert_eq!(CHANGED.get(), 3);
             assert_eq!(terminals(), 3);
             assert!(!(*app).build_page.is_null());
-            saved_layout_free(l.cast());
         }
         teardown();
     }
@@ -468,20 +460,20 @@ mod vte {
         }
         // SAFETY: the layout and widgets of the case
         unsafe {
-            let def = layout_store_builtin_default();
-            assert_eq!(owned(layouts_default_title(def)).as_deref(), Some("Default — new workspaces (built-in)"));
-            f(def).term_vis = 1;
-            assert_eq!(owned(layouts_default_title(def)).as_deref(), Some("Default — new workspaces"));
-            assert_eq!(owned(layouts_preset_title(def)).as_deref(), Some("Default (built-in)"));
+            let mut def = layout_store_builtin_default();
+            assert_eq!(s(&layouts_default_title(&def)), Some("Default — new workspaces (built-in)"));
+            def.term_vis = 1;
+            assert_eq!(s(&layouts_default_title(&def)), Some("Default — new workspaces"));
+            assert_eq!(s(&layouts_preset_title(&def)), Some("Default (built-in)"));
             let list = g::gtk_list_box_new();
             for _ in 0..3 {
-                let row = layouts_row_new(c"Name".as_ptr(), def);
+                let row = layouts_row_new(c"Name".as_ptr(), &def);
                 assert!(has_class(row, c"layout-row"));
                 let name = g::gtk_widget_get_first_child(row);
                 let summary = g::gtk_widget_get_next_sibling(name);
                 assert_eq!(label(name).as_deref(), Some("Name"));
                 assert!(has_class(name, c"layout-name"));
-                let s = owned(saved_layout_summary(def));
+                let s = String::from_utf8(def.summary()).ok();
                 assert_eq!(label(summary), s);
                 assert!(has_class(summary, c"dim-label"));
                 assert!(has_class(summary, c"layout-summary"));
@@ -507,7 +499,6 @@ mod vte {
             g::gtk_list_box_invalidate_headers(lb);
             spin(30);
             g::gtk_window_destroy(w.cast());
-            saved_layout_free(def.cast());
         }
     }
 
@@ -604,7 +595,7 @@ mod vte {
         let app = app();
         // SAFETY: the AppData of the case
         unsafe {
-            let path = owned(layout_store_default_path()).unwrap();
+            let path = layout_store_default_path().into_string().unwrap();
             let text = || std::fs::read_to_string(&path).unwrap_or_default();
             (*app).workspaces[1].term_vis = 1; // not the built-in default
             // Save Current… on the default's row: "Default" suggested,

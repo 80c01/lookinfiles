@@ -836,6 +836,47 @@ impl KeyFile {
         unsafe { g_key_file_load_from_data(self.0, data.as_ptr().cast(), data.len(), flags, std::ptr::null_mut()) != 0 }
     }
 
+    /// g_key_file_get_double(): None when missing or invalid
+    pub fn double(&self, group: &CStr, key: &CStr) -> Option<f64> {
+        extern "C" {
+            fn g_key_file_get_double(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> f64;
+        }
+        let mut err: *mut c_void = std::ptr::null_mut();
+        // SAFETY: C strings; the error is freed
+        unsafe {
+            let v = g_key_file_get_double(self.0, group.as_ptr(), key.as_ptr(), &mut err);
+            if err.is_null() {
+                Some(v)
+            } else {
+                g_error_free(err);
+                None
+            }
+        }
+    }
+
+    /// g_key_file_set_value(): the value as it is, not escaped
+    pub fn set_value(&self, group: &CStr, key: &CStr, value: &CStr) {
+        extern "C" {
+            fn g_key_file_set_value(kf: *mut c_void, group: *const c_char, key: *const c_char, value: *const c_char);
+        }
+        // SAFETY: C strings
+        unsafe { g_key_file_set_value(self.0, group.as_ptr(), key.as_ptr(), value.as_ptr()) }
+    }
+
+    /// g_key_file_get_groups(): the names of the groups, in order
+    pub fn groups(&self) -> Vec<Vec<u8>> {
+        extern "C" {
+            fn g_key_file_get_groups(kf: *mut c_void, length: *mut usize) -> *mut *mut c_char;
+        }
+        // SAFETY: the vector is copied, then freed
+        unsafe {
+            let v = g_key_file_get_groups(self.0, std::ptr::null_mut());
+            let items = strv_items(v);
+            g_strfreev_notify(v.cast());
+            items
+        }
+    }
+
     /// g_key_file_has_group()
     pub fn has_group(&self, group: &CStr) -> bool {
         extern "C" {

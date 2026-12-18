@@ -21,8 +21,8 @@ use crate::terminal::term_layout::{term_layout_apply, term_layout_capture_box};
 #[cfg(have_vte)]
 use crate::terminal::terminal::terminal_workspace_box;
 #[cfg(have_vte)]
-use crate::workspace::layout_store::{term_layout_count, term_layout_free, term_layout_parse};
-use crate::workspace::layout_store::{saved_layout_new, SavedLayout};
+use crate::workspace::layout_store::{term_layout_count, term_layout_parse};
+use crate::workspace::layout_store::SavedLayout;
 use crate::workspace::session_store::{session_add_workspace, session_default_path, session_free, session_load,
                                       session_new, session_save, Session, SessionWorkspace};
 use gtk4::ffi as gtk;
@@ -55,29 +55,28 @@ unsafe fn set_to_strv(set: *mut gl::GHashTable) -> *mut *mut c_char {
 
 /// The panels of a workspace, its split sizes and terminal panes
 unsafe fn capture_panels(ws: *const VirtualLayout) -> *mut SavedLayout {
-    let l = saved_layout_new(c"Session".as_ptr());
+    let mut l = SavedLayout::new(b"Session");
     let w = &*ws;
-    (*l).files_vis = w.files_vis;
-    (*l).preview_vis = w.preview_vis;
-    (*l).term_vis = w.term_vis;
-    (*l).editor_dedicated = w.editor_dedicated;
-    (*l).editor_left = w.editor_first;
-    (*l).stacked = (w.right_orient == gtk::GTK_ORIENTATION_VERTICAL) as Gboolean;
-    (*l).main_frac = w.main_frac;
-    (*l).right_frac = w.right_frac;
-    (*l).editor_frac = w.editor_frac;
+    l.files_vis = w.files_vis;
+    l.preview_vis = w.preview_vis;
+    l.term_vis = w.term_vis;
+    l.editor_dedicated = w.editor_dedicated;
+    l.editor_left = w.editor_first;
+    l.stacked = (w.right_orient == gtk::GTK_ORIENTATION_VERTICAL) as Gboolean;
+    l.main_frac = w.main_frac;
+    l.right_frac = w.right_frac;
+    l.editor_frac = w.editor_frac;
     #[cfg(have_vte)]
     {
-        gl::g_free((*l).terminals.cast());
-        (*l).terminals = term_layout_capture_box(terminal_workspace_box(ws).cast());
+        let terms = term_layout_capture_box(terminal_workspace_box(ws).cast());
+        l.terminals = crate::glib::cstring(&crate::glib::take(terms).unwrap_or_default());
     }
-    l
+    Box::into_raw(Box::new(l))
 }
 
 /// Give the current workspace (its editor tabs reopened) these panels
-unsafe fn restore_panels(app: *mut AppData, l: *const SavedLayout) {
+unsafe fn restore_panels(app: *mut AppData, l: &SavedLayout) {
     let ws = &mut (*app).workspaces[(*app).current_ws as usize];
-    let l = &*l;
     ws.files_vis = l.files_vis;
     ws.preview_vis = l.preview_vis;
     ws.term_vis = l.term_vis;
@@ -93,12 +92,11 @@ unsafe fn restore_panels(app: *mut AppData, l: *const SavedLayout) {
     #[cfg(have_vte)]
     {
         // New shells in the saved panes (the switch opened one)
-        let tree = if l.term_vis != FALSE { term_layout_parse(l.terminals) } else { null_mut() };
-        if term_layout_count(tree) > 1 {
-            term_layout_apply(app, l.terminals);
+        let tree = if l.term_vis != FALSE { term_layout_parse(l.terminals.to_bytes()) } else { None };
+        if term_layout_count(tree.as_deref()) > 1 {
+            term_layout_apply(app, l.terminals.as_ptr());
             app_emit(app, APP_EVENT_LAYOUT_REBUILT);
         }
-        term_layout_free(tree);
     }
 }
 
@@ -162,8 +160,8 @@ unsafe fn apply_workspace(app: *mut AppData, sw: *const SessionWorkspace) -> boo
         cur.remote_id = gl::g_strdup(sw.remote_id);
     }
     editor_session_restore(app, sw.tabs as *const *const c_char, sw.preview_tabs, sw.editor_tabs);
-    if !sw.panels.is_null() {
-        restore_panels(app, sw.panels);
+    if let Some(panels) = sw.panels.as_ref() {
+        restore_panels(app, panels);
     }
     true
 }

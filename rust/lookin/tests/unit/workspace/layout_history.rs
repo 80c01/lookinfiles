@@ -45,7 +45,6 @@ mod vte {
     use lookin::widgets::dialog::app_dialog_window_overlay_new;
     use lookin::workspace::editor_layout::editor_layout_apply;
     use lookin::workspace::layout_history::*;
-    use lookin::workspace::layout_history_stack::{layout_history_stack_length, layout_history_stack_position, LayoutHistoryStack};
     use lookin::workspace::layouts::{layouts_preview_begin, layouts_preview_end};
     use std::cell::Cell;
     use std::ffi::c_int;
@@ -220,20 +219,13 @@ mod vte {
     /// Entries in a workspace's history (struct LayoutHistory starts with
     /// its stack)
     fn length(w: usize) -> u32 {
-        // SAFETY: the live AppData; a history starts with its stack
-        unsafe {
-            let h = (*app()).workspaces[w].layout_history;
-            if h.is_null() {
-                0
-            } else {
-                layout_history_stack_length(*(h as *mut *mut LayoutHistoryStack))
-            }
-        }
+        // SAFETY: the live AppData
+        layout_history_length(unsafe { &(*app()).workspaces[w] }).0 as u32
     }
 
     fn position(w: usize) -> u32 {
-        // SAFETY: as length(), the history made
-        unsafe { layout_history_stack_position(*((*app()).workspaces[w].layout_history as *mut *mut LayoutHistoryStack)) }
+        // SAFETY: as length()
+        layout_history_length(unsafe { &(*app()).workspaces[w] }).1 as u32
     }
 
     /// Wait for the debounced recording (however loaded the machine):
@@ -425,7 +417,7 @@ mod vte {
             assert_eq!(length(0), 2);
             layout_history_back(app);
             assert_eq!(position(0), 1);
-            layouts_preview_end(p, null_mut());
+            layouts_preview_end(p, None);
             // Flush: a pending change recorded now; without one, nothing
             toggle_files();
             layout_history_flush(app);

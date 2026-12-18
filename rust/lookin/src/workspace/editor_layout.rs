@@ -178,9 +178,9 @@ unsafe fn capture_tools_of(nb: *mut GtkNotebook, pane: c_int, text: &mut *mut c_
     for p in 0..nb_pages(nb) {
         let key = editor_page_layout_key(nb_page(nb, p));
         if !key.is_null() {
-            let more = layout_store_tool_tabs_add(*text, key, pane);
+            let more = layout_store_tool_tabs_add(crate::glib::cstr(*text).unwrap_or_default(), CStr::from_ptr(key).to_bytes(), pane);
             gl::g_free((*text).cast());
-            *text = more;
+            *text = crate::glib::strdup(&more);
         }
     }
 }
@@ -237,8 +237,10 @@ unsafe fn move_to_preview(app: *mut AppData, page: *mut GtkWidget) {
 /// Where tools places page: Some(place) for a listed tool page
 unsafe fn tool_place(page: *mut GtkWidget, tools: *const c_char) -> Option<c_int> {
     let key = editor_page_layout_key(page);
-    let mut place: c_int = 0;
-    (!key.is_null() && layout_store_tool_tab_place(tools, key, &mut place) != FALSE).then_some(place)
+    if key.is_null() {
+        return None;
+    }
+    layout_store_tool_tab_place(crate::glib::cstr(tools).unwrap_or_default(), CStr::from_ptr(key).to_bytes())
 }
 
 /// The tool pages of the editor panel that tools puts in the preview go there

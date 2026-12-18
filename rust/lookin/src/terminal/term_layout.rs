@@ -8,7 +8,7 @@ use crate::terminal::terminal::{term_all_panes, term_current_box, term_notebook_
                                     term_notebook_of, term_new_pane, terminal_forget};
 use crate::core::app_types::AppData;
 use crate::widgets::panels::wire_paned_controllers;
-use crate::workspace::layout_store::{term_layout_free, term_layout_parse, TermLayoutNode};
+use crate::workspace::layout_store::{term_layout_parse, TermLayoutNode};
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
@@ -138,10 +138,10 @@ unsafe fn split_set(paned: *mut Widget, first: *mut Widget, second: *mut Widget)
     gtk::gtk_paned_set_shrink_end_child(paned.cast(), gffi::GTRUE);
 }
 
-unsafe fn build_panes(app: *mut AppData, node: *const TermLayoutNode, existing: *mut CPtrArray, next: &mut c_uint) -> *mut Widget {
-    if (*node).is_terminal != 0 {
+unsafe fn build_panes(app: *mut AppData, node: &TermLayoutNode, existing: *mut CPtrArray, next: &mut c_uint) -> *mut Widget {
+    if node.is_terminal {
         let nb = term_notebook_new(app);
-        for _ in 0..(*node).tabs.max(1) {
+        for _ in 0..node.tabs.max(1) {
             let vte = if *next < (*existing).len {
                 *next += 1;
                 index(existing, *next - 1)
@@ -153,10 +153,11 @@ unsafe fn build_panes(app: *mut AppData, node: *const TermLayoutNode, existing: 
         gtk::gtk_notebook_set_current_page(nb.cast(), 0);
         return nb;
     }
-    let paned = split_new(app, (*node).vertical != 0, (*node).frac);
-    // In order: the first child takes the first terminals
-    let first = build_panes(app, (*node).first, existing, next);
-    let second = build_panes(app, (*node).second, existing, next);
+    let paned = split_new(app, node.vertical, node.frac);
+    // In order: the first child takes the first terminals (a split has both)
+    let (Some(first), Some(second)) = (&node.first, &node.second) else { return paned };
+    let first = build_panes(app, first, existing, next);
+    let second = build_panes(app, second, existing, next);
     split_set(paned, first, second);
     paned
 }
@@ -223,11 +224,8 @@ unsafe fn stack_left(app: *mut AppData, left: *mut CPtrArray) {
 /// spare (out of any notebook, referenced) fill the panes after the running
 /// ones, before new shells; those of spare beyond the tree go back to spare
 pub unsafe extern "C" fn term_layout_apply_spare(app: *mut AppData, text: *const c_char, spare: *mut CPtrArray) {
-    let tree = term_layout_parse(text);
-    if tree.is_null() || term_current_box(app).is_null() {
-        term_layout_free(tree);
-        return;
-    }
+    let tree = term_layout_parse(crate::glib::cstr(text).unwrap_or_default());
+    let Some(tree) = tree.filter(|_| !term_current_box(app).is_null()) else { return };
     // The running terminals in order, then those set aside before
     let existing = take_all_out(app);
     let running = (*existing).len;
@@ -235,7 +233,7 @@ pub unsafe extern "C" fn term_layout_apply_spare(app: *mut AppData, text: *const
         gffi::g_ptr_array_add(existing, gffi::g_ptr_array_steal_index(spare, 0));
     }
     let mut next: c_uint = 0;
-    gtk::gtk_box_append(term_current_box(app).cast(), build_panes(app, tree, existing, &mut next));
+    gtk::gtk_box_append(term_current_box(app).cast(), build_panes(app, &tree, existing, &mut next));
     // Running terminals beyond the tree are stacked, those of spare go back
     let left = gffi::g_ptr_array_new_with_free_func(Some(unref));
     for i in next..running {
@@ -246,7 +244,6 @@ pub unsafe extern "C" fn term_layout_apply_spare(app: *mut AppData, text: *const
     gffi::g_ptr_array_remove_range(existing, 0, next.max(running));
     set_aside(app, existing, spare);
     gffi::g_ptr_array_unref(existing);
-    term_layout_free(tree);
 }
 
 /// Rebuild the panes as described: running terminals are kept, in order;

@@ -19,7 +19,6 @@ pub mod media_test_files;
 pub mod terminal_spy;
 pub mod runner;
 pub mod widget_tree;
-pub mod saved_layout;
 pub mod git_repo_fixture;
 pub mod git_view;
 pub mod dap;

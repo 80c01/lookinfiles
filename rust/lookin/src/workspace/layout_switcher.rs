@@ -13,8 +13,8 @@ use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::widgets::panels::{get_workspace_total_width, panels_explorer_natural_width};
 use crate::workspace::editor_layout::editor_layout_file_count;
 use crate::workspace::layout_store::{layout_store_auto, layout_store_default_path, layout_store_find,
-                                     layout_store_load, layout_store_load_default, layout_store_presets,
-                                     saved_layout_copy, saved_layout_free, AutoRules, SavedLayout};
+                                     layout_store_load, layout_store_load_default, layout_store_presets, AutoRules,
+                                     SavedLayout};
 use crate::workspace::layouts::{layouts_capture, layouts_default_title, layouts_list_separate_at,
                                 layouts_preset_title, layouts_preview_begin, layouts_preview_end,
                                 layouts_preview_show, layouts_row_new, layouts_show_dialog, LayoutsPreview};
@@ -24,7 +24,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gl;
 use gtk4::glib::gobject_ffi as gobject;
 use std::cell::Cell;
-use std::ffi::{c_char, c_double, c_int, c_uint, c_void};
+use std::ffi::{c_double, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
 /// Wait this long on a row before previewing it, so that holding an arrow
@@ -40,7 +40,7 @@ struct Switcher {
     popover: *mut GtkWidget,
     list: *mut gtk::GtkListBox,
     motion: *mut gtk::GtkEventController,
-    layouts: *mut gl::GPtrArray, // one per row: the current panels, the default, the saved ones, Auto, the presets
+    layouts: Vec<SavedLayout>,   // one per row: the current panels, the default, the saved ones, Auto, the presets
     preview: *mut LayoutsPreview, // the arrangement at the start, put back unless one is applied
     focus: *mut GtkWidget,       // the window's focus at the start (referenced)
     preview_id: c_uint,          // pending preview timeout, 0 = none
@@ -53,8 +53,8 @@ thread_local! {
     static OPEN_SWITCHER: Cell<*mut Switcher> = const { Cell::new(null_mut()) };
 }
 
-unsafe fn layout_at(s: &Switcher, i: c_uint) -> *mut SavedLayout {
-    *(*s.layouts).pdata.add(i as usize) as *mut SavedLayout
+fn layout_at(s: &Switcher, i: c_uint) -> &SavedLayout {
+    &s.layouts[i as usize]
 }
 
 unsafe fn selected_index(s: &Switcher) -> c_int {
@@ -63,10 +63,10 @@ unsafe fn selected_index(s: &Switcher) -> c_int {
 }
 
 unsafe fn show_row(s: &mut Switcher, index: c_int) {
-    if index < 0 || index as c_uint >= (*s.layouts).len || index == s.previewed {
+    if index < 0 || index as usize >= s.layouts.len() || index == s.previewed {
         return;
     }
-    layouts_preview_show(s.preview, if index == 0 { null_mut() } else { layout_at(s, index as c_uint) });
+    layouts_preview_show(s.preview, if index == 0 { None } else { Some(layout_at(s, index as c_uint)) });
     s.previewed = index;
     // Moved editor tabs and terminals take the focus: keep it in the list
     let row = gtk::gtk_list_box_get_selected_row(s.list);
@@ -104,7 +104,7 @@ unsafe extern "C" fn on_motion(_controller: *mut gtk::GtkEventControllerMotion, 
 
 /// The next layout, back to the first after the last
 unsafe fn select_next(s: &Switcher) {
-    let next = (selected_index(s) + 1) % (*s.layouts).len as c_int;
+    let next = (selected_index(s) + 1) % s.layouts.len() as c_int;
     let row = gtk::gtk_list_box_get_row_at_index(s.list, next);
     gtk::gtk_list_box_select_row(s.list, row);
     gtk::gtk_widget_grab_focus(row.cast());
@@ -146,7 +146,7 @@ unsafe extern "C" fn finish_idle(data: *mut c_void) -> Gboolean {
     let s = Box::from_raw(data as *mut Switcher);
     let app = s.app;
     gtk::gtk_widget_unparent(s.popover);
-    let chosen = if s.chosen > 0 { layout_at(&s, s.chosen as c_uint) } else { null_mut() };
+    let chosen = if s.chosen > 0 { Some(layout_at(&s, s.chosen as c_uint)) } else { None };
     if layouts_preview_end(s.preview, chosen) == FALSE && !s.focus.is_null()
        && gtk::gtk_widget_get_root(s.focus) == (*app).window.cast()
     {
@@ -156,7 +156,6 @@ unsafe extern "C" fn finish_idle(data: *mut c_void) -> Gboolean {
         gobject::g_object_unref(s.focus.cast());
     }
     let edit = s.edit;
-    gl::g_ptr_array_unref(s.layouts);
     drop(s);
     if edit {
         layouts_show_dialog(app);
@@ -205,10 +204,6 @@ unsafe fn connect(instance: *mut c_void, signal: &std::ffi::CStr, handler: unsaf
     gobject::g_signal_connect_data(instance.cast(), signal.as_ptr(), Some(handler), data, None, 0);
 }
 
-unsafe extern "C" fn free_layout(data: *mut c_void) {
-    saved_layout_free(data);
-}
-
 /// Open the switcher (Alt+L), or select the next layout when open; without
 /// the top-bar button shown, the Edit Layouts dialog
 ///
@@ -234,7 +229,7 @@ pub unsafe extern "C" fn layout_switcher_show(app: *mut AppData) {
         popover: null_mut(),
         list: null_mut(),
         motion: null_mut(),
-        layouts: null_mut(),
+        layouts: Vec::new(),
         preview: null_mut(),
         focus: if !focus.is_null() { gobject::g_object_ref(focus.cast()).cast() } else { null_mut() },
         preview_id: 0,
@@ -244,17 +239,13 @@ pub unsafe extern "C" fn layout_switcher_show(app: *mut AppData) {
     }));
     let sr = &mut *s;
     sr.preview = layouts_preview_begin(app);
-    sr.layouts = gl::g_ptr_array_new_with_free_func(Some(free_layout));
-    gl::g_ptr_array_add(sr.layouts, layouts_capture(app, tr_static("Current Layout")).cast());
+    sr.layouts.push(layouts_capture(app, CStr::from_ptr(tr_static("Current Layout")).to_bytes()));
     let path = layout_store_default_path();
-    let def = layout_store_load_default(path);
-    let named = layout_store_load(path);
-    gl::g_free(path.cast());
-    gl::g_ptr_array_add(sr.layouts, def.cast());
-    for i in 0..(*named).len {
-        gl::g_ptr_array_add(sr.layouts, saved_layout_copy(*(*named).pdata.add(i as usize) as *const SavedLayout).cast());
-    }
-    let first_preset = (*sr.layouts).len;
+    let def = layout_store_load_default(&path);
+    let named = layout_store_load(&path);
+    sr.layouts.push(def);
+    sr.layouts.extend(named.iter().cloned());
+    let first_preset = sr.layouts.len() as c_uint;
     // Auto: the open files in a grid fitted to the window, unless a saved
     // layout took its name
     let files = editor_layout_file_count(app);
@@ -274,41 +265,32 @@ pub unsafe extern "C" fn layout_switcher_show(app: *mut AppData) {
         explorer_frac: explorer_fit_frac(app),
         show_tagbar: panel_rule(st.auto_tagbar),
     };
-    let auto_layout = layout_store_auto(layout_at(sr, 0), files, &rules, gtk::gtk_widget_get_width(area),
+    let auto_layout = layout_store_auto(layout_at(sr, 0), files, Some(&rules), gtk::gtk_widget_get_width(area),
                                         gtk::gtk_widget_get_height(area));
-    if files > 0 && layout_store_find(named, (*auto_layout).name).is_null() {
-        gl::g_ptr_array_add(sr.layouts, auto_layout.cast());
-    } else {
-        saved_layout_free(auto_layout.cast());
+    if files > 0 && layout_store_find(&named, auto_layout.name.to_bytes()).is_none() {
+        sr.layouts.push(auto_layout);
     }
-    let presets = layout_store_presets(named);
-    for i in 0..(*presets).len {
-        gl::g_ptr_array_add(sr.layouts,
-                            saved_layout_copy(*(*presets).pdata.add(i as usize) as *const SavedLayout).cast());
-    }
-    gl::g_ptr_array_unref(presets.cast());
-    gl::g_ptr_array_unref(named.cast());
+    sr.layouts.extend(layout_store_presets(Some(&named)));
 
     let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 4);
     let list = gtk::gtk_list_box_new();
     sr.list = list.cast();
     gtk::gtk_widget_set_name(list, c"layout-list".as_ptr());
     gtk::gtk_list_box_set_selection_mode(sr.list, gtk::GTK_SELECTION_SINGLE);
-    for i in 0..(*sr.layouts).len {
-        let l = layout_at(sr, i);
-        let title: *mut c_char = if i == 0 {
-            gl::g_strdup(tr_static("Current Layout"))
+    for (i, l) in sr.layouts.iter().enumerate() {
+        let i = i as c_uint;
+        let title = if i == 0 {
+            CStr::from_ptr(tr_static("Current Layout")).to_owned()
         } else if i == 1 {
             layouts_default_title(l)
         } else if i >= first_preset {
             layouts_preset_title(l)
         } else {
-            gl::g_strdup((*l).name)
+            l.name.clone()
         };
-        gtk::gtk_list_box_append(sr.list, layouts_row_new(title, l));
-        gl::g_free(title.cast());
+        gtk::gtk_list_box_append(sr.list, layouts_row_new(title.as_ptr(), l));
     }
-    layouts_list_separate_at(sr.list, if first_preset < (*sr.layouts).len { first_preset as c_int } else { -1 });
+    layouts_list_separate_at(sr.list, if (first_preset as usize) < sr.layouts.len() { first_preset as c_int } else { -1 });
     let scroll = gtk::gtk_scrolled_window_new();
     gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_NEVER, gtk::GTK_POLICY_AUTOMATIC);
     gtk::gtk_scrolled_window_set_max_content_height(scroll.cast(), 360);

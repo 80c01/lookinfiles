@@ -1,10 +1,9 @@
 //! session_store: session and recent places.
 
 use crate::support::garray::{ptr_item, ptr_len, ptr_str};
-use crate::support::saved_layout::{fields, set_str};
 use crate::support::{borrowed, cstr, owned, tmp_dir, CStrv, Suite};
 use glib::ffi::{g_free, g_strdup, g_strv_length, GError};
-use lookin::workspace::layout_store::saved_layout_new;
+use lookin::workspace::layout_store::SavedLayout;
 use lookin::workspace::session_store::*;
 use std::ffi::{c_char, c_void};
 use std::path::Path;
@@ -107,12 +106,12 @@ fn session_layout() {
         let w = session_add_workspace(s, c"/w".as_ptr(), null(), null(), 0, 0, tabs.as_ptr());
         (*w).preview_tabs = g_strdup(c"[1*]".as_ptr());
         (*w).editor_tabs = g_strdup(c"H:0.400([0*!],[0])".as_ptr());
-        (*w).panels = saved_layout_new(c"Session".as_ptr());
-        let l = fields((*w).panels);
+        let mut l = SavedLayout::new(b"Session");
         l.files_vis = 0;
         l.term_vis = 1;
         l.main_frac = 0.3;
-        set_str(&mut l.terminals, "H:0.500(T,T2)");
+        l.terminals = std::ffi::CString::new("H:0.500(T,T2)").unwrap();
+        (*w).panels = Box::into_raw(Box::new(l));
         session_add_workspace(s, c"/old".as_ptr(), null(), null(), 0, 0, tabs.as_ptr()); // nothing more saved
         assert!(session_save(s, p.as_ptr(), null_mut()) != 0);
         session_free(s);
@@ -123,12 +122,12 @@ fn session_layout() {
         assert_eq!(borrowed(w.preview_tabs), Some("[1*]"));
         assert_eq!(borrowed(w.editor_tabs), Some("H:0.400([0*!],[0])"));
         assert!(!w.panels.is_null());
-        let l = fields(w.panels);
+        let l = &*w.panels;
         assert!(l.files_vis == 0);
         assert!(l.preview_vis != 0);
         assert!(l.term_vis != 0);
         assert!((l.main_frac - 0.3).abs() <= 1e-9);
-        assert_eq!(borrowed(l.terminals), Some("H:0.500(T,T2)"));
+        assert_eq!(l.terminals.to_str(), Ok("H:0.500(T,T2)"));
         let w = ws(s, 1);
         assert!(w.preview_tabs.is_null());
         assert!(w.editor_tabs.is_null());

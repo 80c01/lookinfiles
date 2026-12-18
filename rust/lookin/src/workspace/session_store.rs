@@ -1,6 +1,6 @@
 //! What LookinFiles remembers between launches (workspace/session_store.rs)
 
-use crate::workspace::layout_store::{saved_layout_free, saved_layout_read, saved_layout_write, SavedLayout};
+use crate::workspace::layout_store::SavedLayout;
 use crate::glib::{self, cstr, cstring, strdup, strv, strv_items, GPtrArray, Gboolean, KeyFile};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
@@ -22,7 +22,7 @@ pub struct SessionWorkspace {
     pub remote_id: *mut c_char,
     pub preview_tabs: *mut c_char,
     pub editor_tabs: *mut c_char,
-    pub panels: *mut SavedLayout,
+    pub panels: *mut SavedLayout, // a Box, or NULL
 }
 
 /// Session
@@ -55,7 +55,9 @@ unsafe extern "C" fn workspace_free(data: *mut c_void) {
     }
     glib::g_strfreev_notify((*ws).expanded.cast());
     glib::g_strfreev_notify((*ws).tabs.cast());
-    saved_layout_free((*ws).panels.cast());
+    if !(*ws).panels.is_null() {
+        drop(Box::from_raw((*ws).panels));
+    }
     glib::g_free(ws.cast());
 }
 
@@ -187,7 +189,7 @@ pub unsafe extern "C" fn session_load(path: *const c_char) -> *mut Session {
         (*ws).preview_tabs = get_string(&kf, g, c"preview_tabs");
         (*ws).editor_tabs = get_string(&kf, g, c"editor_tabs");
         if kf.has_key(g, c"Explorer") {
-            (*ws).panels = saved_layout_read(kf.as_ptr(), g.as_ptr(), c"Session".as_ptr());
+            (*ws).panels = Box::into_raw(Box::new(SavedLayout::read(&kf, g, b"Session")));
         }
         glib::g_strfreev_notify(expanded.cast());
         glib::g_strfreev_notify(tabs.cast());
@@ -240,8 +242,8 @@ pub unsafe extern "C" fn session_save(session: *const Session, path: *const c_ch
         set(c"remote", ws.remote_id);
         set(c"preview_tabs", ws.preview_tabs);
         set(c"editor_tabs", ws.editor_tabs);
-        if !ws.panels.is_null() {
-            saved_layout_write(kf.as_ptr(), g.as_ptr(), ws.panels, 0);
+        if let Some(panels) = ws.panels.as_ref() {
+            panels.write(&kf, g, false);
         }
     }
     kf.save(CStr::from_ptr(path), error)

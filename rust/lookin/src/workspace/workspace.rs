@@ -47,8 +47,8 @@ use crate::sysmon::sysmon_tab::{sysmon_tab_workspace_hidden, sysmon_tab_workspac
 use crate::tasks::task_page::{task_page_workspace_hidden, task_page_workspace_removed, task_page_workspace_shown};
 use crate::widgets::minimap::{minimap_update_visibility, minimap_viewer_enabled, minimap_viewer_set_enabled};
 use crate::widgets::panels::{get_workspace_total_width, panels_explorer_default_width};
-use crate::workspace::layout_store::{layout_store_default_path, layout_store_is_customized, layout_store_load_default,
-                                     saved_layout_free, term_layout_count, term_layout_free, term_layout_parse, SavedLayout};
+use crate::workspace::layout_store::{layout_store_default_path, layout_store_load_default, term_layout_count,
+                                     term_layout_parse, SavedLayout};
 use crate::workspace::workspace_minimap::ws_minimap_update_size;
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gffi;
@@ -722,18 +722,14 @@ pub unsafe extern "C" fn workspace_show_panels(app: *mut AppData) {
     workspace_save_current(app);
 }
 
-/// Default layout of new workspaces (layouts.ini, built-in if none). Caller frees.
-unsafe fn load_default_layout() -> *mut SavedLayout {
-    let path = layout_store_default_path();
-    let def = layout_store_load_default(path);
-    gffi::g_free(path.cast());
-    def
+/// Default layout of new workspaces (layouts.ini, built-in if none)
+fn load_default_layout() -> SavedLayout {
+    layout_store_load_default(&layout_store_default_path())
 }
 
 /// Panels of the default layout on a workspace (its folder and view are kept)
-unsafe fn set_default_panels(ws: *mut VirtualLayout, def: *const SavedLayout) {
+unsafe fn set_default_panels(ws: *mut VirtualLayout, def: &SavedLayout) {
     let ws = &mut *ws;
-    let def = &*def;
     ws.files_vis = def.files_vis;
     ws.preview_vis = def.preview_vis;
     ws.term_vis = def.term_vis;
@@ -748,19 +744,18 @@ unsafe fn set_default_panels(ws: *mut VirtualLayout, def: *const SavedLayout) {
 }
 
 /// After the switch to the workspace (which opens one terminal): its terminal panes
-unsafe fn apply_default_terminals(app: *mut AppData, def: *const SavedLayout) {
+unsafe fn apply_default_terminals(app: *mut AppData, def: &SavedLayout) {
     #[cfg(have_vte)]
     {
-        let tree = if (*def).term_vis != FALSE { term_layout_parse((*def).terminals) } else { null_mut() };
-        if term_layout_count(tree) > 1 {
-            crate::terminal::term_layout::term_layout_apply(app, (*def).terminals);
+        let tree = if def.term_vis != FALSE { term_layout_parse(def.terminals.to_bytes()) } else { None };
+        if term_layout_count(tree.as_deref()) > 1 {
+            crate::terminal::term_layout::term_layout_apply(app, def.terminals.as_ptr());
             workspace_apply_positions(app);
         }
-        term_layout_free(tree);
     }
     #[cfg(not(have_vte))]
     {
-        let _ = (app, def, term_layout_parse, term_layout_count, term_layout_free);
+        let _ = (app, def, term_layout_parse, term_layout_count);
     }
 }
 
@@ -779,13 +774,12 @@ pub unsafe extern "C" fn workspace_add(app: *mut AppData) {
     let new_idx = (*app).num_workspaces;
     init_workspace_slot(app, new_idx, (*app).start_dir);
     let def = load_default_layout();
-    set_default_panels(ws_at(app, new_idx), def);
+    set_default_panels(ws_at(app, new_idx), &def);
     (*app).num_workspaces += 1;
     ws_minimap_update_size(app);
     workspace_switch(app, new_idx); // opens one terminal if term_vis
-    apply_default_terminals(app, def);
+    apply_default_terminals(app, &def);
     layout_history_reset_current(app);
-    saved_layout_free(def.cast());
 }
 
 /// Session restore: give workspace idx this folder, expanded folders,
@@ -833,12 +827,11 @@ pub unsafe extern "C" fn workspace_apply_default_layout(app: *mut AppData) {
         return;
     }
     let def = load_default_layout();
-    if layout_store_is_customized(def) != FALSE {
-        set_default_panels(ws_at(app, (*app).current_ws), def);
+    if def.is_customized() {
+        set_default_panels(ws_at(app, (*app).current_ws), &def);
         workspace_switch(app, (*app).current_ws); // re-applies the current workspace
-        apply_default_terminals(app, def);
+        apply_default_terminals(app, &def);
     }
-    saved_layout_free(def.cast());
 }
 
 /// # Safety

@@ -2,11 +2,13 @@
 //! records of layouts.ini and session.ini, the presets, the Auto layout and
 //! its editor grid, the tool tab places and the terminal pane tree.
 
+#![forbid(unsafe_code)]
+
+use crate::core::app_paths::app_config_path;
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstr, cstring, GPtrArray, Gboolean};
+use crate::glib::{self, cstring, Gboolean, KeyFile};
 use crate::workspace::tab_tree::{tab_tree_notebook_count, tab_tree_parse, tab_tree_terminal_count, tab_tree_to_string};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_uint, CStr, CString};
 
 /// In editor_splits, the tab entry that marks a pane holding files
 pub const LAYOUT_EDITOR_FILES: c_uint = 0;
@@ -24,71 +26,50 @@ const SIDE_MAX_SHARE: f64 = 0.40; // SPLIT_SIDE_MAX_SHARE
 const TAGBAR_MAX_WIDTH: c_int = 4000;
 const DEFAULT_GROUP: &CStr = c"Default";
 
-/// SavedLayout (layout_store.rs)
-#[repr(C)]
+/// A layout: the panels shown, their shares, the terminal and editor panes
+/// and the tool tabs
+#[derive(Clone, Debug, PartialEq)]
 pub struct SavedLayout {
-    pub(crate) name: *mut c_char,
-    pub(crate) files_vis: Gboolean,
-    pub(crate) preview_vis: Gboolean,
-    pub(crate) term_vis: Gboolean,
-    pub(crate) editor_dedicated: Gboolean,
-    pub(crate) editor_left: Gboolean,
-    pub(crate) stacked: Gboolean,
-    pub(crate) main_frac: f64,
-    pub(crate) right_frac: f64,
-    pub(crate) editor_frac: f64,
-    pub(crate) terminals: *mut c_char,
-    pub(crate) editor_splits: *mut c_char,
-    pub(crate) tool_tabs: *mut c_char,
-    pub(crate) tagbars: Gboolean,
-    pub(crate) editor_tagbar: Gboolean,
-    pub(crate) preview_tagbar: Gboolean,
-    pub(crate) tagbar_width: c_int,
-    pub(crate) editor_tagbar_as_is: Gboolean,
+    pub name: CString,
+    pub files_vis: Gboolean,
+    pub preview_vis: Gboolean,
+    pub term_vis: Gboolean,
+    pub editor_dedicated: Gboolean,
+    pub editor_left: Gboolean,
+    pub stacked: Gboolean,
+    pub main_frac: f64,
+    pub right_frac: f64,
+    pub editor_frac: f64,
+    pub terminals: CString,
+    pub editor_splits: CString,
+    pub tool_tabs: CString,
+    pub tagbars: Gboolean,
+    pub editor_tagbar: Gboolean,
+    pub preview_tagbar: Gboolean,
+    pub tagbar_width: c_int,
+    pub editor_tagbar_as_is: Gboolean,
 }
 
-/// AutoRules (layout_store.rs)
-#[repr(C)]
+/// The rules of Preferences for the Auto layout (-1: as it is)
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AutoRules {
-    pub(crate) show_terminal: c_int,
-    pub(crate) show_preview: c_int,
-    pub(crate) terminal_below: c_int,
-    pub(crate) explorer_frac: f64,
-    pub(crate) show_tagbar: c_int,
+    pub show_terminal: c_int,
+    pub show_preview: c_int,
+    pub terminal_below: c_int,
+    pub explorer_frac: f64,
+    pub show_tagbar: c_int,
 }
 
-/// TermLayoutNode (layout_store.rs)
-#[repr(C)]
+/// A node of the terminal pane tree: a terminal pane (with its tabs) or a
+/// split of two
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TermLayoutNode {
-    pub(crate) is_terminal: Gboolean,
-    pub(crate) tabs: c_uint,
-    pub(crate) vertical: Gboolean,
-    pub(crate) frac: f64,
-    pub(crate) first: *mut TermLayoutNode,
-    pub(crate) second: *mut TermLayoutNode,
-}
-
-extern "C" {
-    fn g_key_file_new() -> *mut c_void;
-    fn g_key_file_free(kf: *mut c_void);
-    fn g_key_file_load_from_file(kf: *mut c_void, file: *const c_char, flags: c_int, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_get_groups(kf: *mut c_void, length: *mut usize) -> *mut *mut c_char;
-    fn g_key_file_has_group(kf: *mut c_void, group: *const c_char) -> Gboolean;
-    fn g_key_file_has_key(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_get_string(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> *mut c_char;
-    fn g_key_file_get_boolean(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_get_integer(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> c_int;
-    fn g_key_file_get_double(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> f64;
-    fn g_key_file_set_string(kf: *mut c_void, group: *const c_char, key: *const c_char, string: *const c_char);
-    fn g_key_file_set_value(kf: *mut c_void, group: *const c_char, key: *const c_char, value: *const c_char);
-    fn g_key_file_set_boolean(kf: *mut c_void, group: *const c_char, key: *const c_char, value: Gboolean);
-    fn g_key_file_set_integer(kf: *mut c_void, group: *const c_char, key: *const c_char, value: c_int);
-    fn g_key_file_save_to_file(kf: *mut c_void, filename: *const c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_error_free(error: *mut c_void);
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_path_get_dirname(file_name: *const c_char) -> *mut c_char;
-    fn g_mkdir_with_parents(pathname: *const c_char, mode: c_int) -> c_int;
-    fn g_ptr_array_remove(array: *mut GPtrArray, data: *mut c_void) -> Gboolean;
+    pub is_terminal: bool,
+    pub tabs: c_uint,
+    pub vertical: bool,
+    pub frac: f64,
+    pub first: Option<Box<TermLayoutNode>>,
+    pub second: Option<Box<TermLayoutNode>>,
 }
 
 /// CLAMP() as the C macro compares (NaN stays NaN)
@@ -102,255 +83,230 @@ fn clamp(x: f64, low: f64, high: f64) -> f64 {
     }
 }
 
-unsafe fn new_layout(name: &[u8]) -> *mut SavedLayout {
-    let l = glib::g_malloc0(std::mem::size_of::<SavedLayout>()).cast::<SavedLayout>();
-    let r = &mut *l;
-    r.name = glib::strdup(name);
-    r.files_vis = 1;
-    r.preview_vis = 1;
-    r.main_frac = 0.0; // the explorer's default width
-    r.right_frac = 0.70;
-    r.editor_frac = 0.50;
-    r.terminals = glib::strdup(b"");
-    r.editor_splits = glib::strdup(b"");
-    r.tool_tabs = glib::strdup(b"");
-    l
-}
-
-/// # Safety
-/// `name` is NULL or a C string.
-pub unsafe extern "C" fn saved_layout_new(name: *const c_char) -> *mut SavedLayout {
-    new_layout(cstr(name).unwrap_or_default())
-}
-
-unsafe fn dup(s: *const c_char) -> *mut c_char {
-    if s.is_null() {
-        null_mut()
-    } else {
-        glib::g_strdup(s)
-    }
-}
-
-/// # Safety
-/// `layout` is a SavedLayout.
-pub unsafe extern "C" fn saved_layout_copy(layout: *const SavedLayout) -> *mut SavedLayout {
-    let l = glib::g_malloc(std::mem::size_of::<SavedLayout>()).cast::<SavedLayout>();
-    std::ptr::copy_nonoverlapping(layout, l, 1);
-    let (r, src) = (&mut *l, &*layout);
-    r.name = dup(src.name);
-    r.terminals = dup(src.terminals);
-    r.editor_splits = dup(src.editor_splits);
-    r.tool_tabs = dup(src.tool_tabs);
-    l
-}
-
-/// # Safety
-/// `layout` is NULL or a SavedLayout.
-pub unsafe extern "C" fn saved_layout_free(layout: *mut c_void) {
-    let l = layout.cast::<SavedLayout>();
-    if l.is_null() {
-        return;
-    }
-    for p in [(*l).name, (*l).terminals, (*l).editor_splits, (*l).tool_tabs] {
-        glib::g_free(p.cast());
-    }
-    glib::g_free(layout);
-}
-
-/// g_strdup_printf() of a translated format taking strings
-fn printf_ss(format: &CStr, a: &[u8], b: Option<&[u8]>) -> Vec<u8> {
-    let a = cstring(a);
-    let b = b.map(cstring);
-    // SAFETY: a format taking one or two strings, given that many
-    unsafe {
-        let p = match &b {
-            Some(b) => glib::g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr()),
-            None => glib::g_strdup_printf(format.as_ptr(), a.as_ptr()),
-        };
-        glib::take(p).unwrap_or_default()
-    }
-}
-
-/// # Safety
-/// `layout` is a SavedLayout.
-pub unsafe extern "C" fn saved_layout_summary(layout: *const SavedLayout) -> *mut c_char {
-    let l = &*layout;
-    let mut parts: Vec<Vec<u8>> = Vec::new();
-    if l.files_vis != 0 {
-        parts.push(tr("Explorer").into_bytes());
-    }
-    if l.preview_vis != 0 {
-        parts.push(tr("Preview").into_bytes());
-    }
-    if l.editor_dedicated != 0 {
-        let tree = tab_tree_parse(cstr(l.editor_splits).unwrap_or_default());
-        let panes = tab_tree_notebook_count(tree.as_ref());
-        let terms = tab_tree_terminal_count(tree.as_ref());
-        let pane_text = (panes > 1).then(|| glib::printf_u(&ntr("%u pane", "%u panes", panes as u64), &[panes]));
-        let term_text = (terms > 0).then(|| glib::printf_u(&ntr("%u terminal", "%u terminals", terms as u64), &[terms]));
-        parts.push(match (pane_text, term_text) {
-            // TRANSLATORS: e.g. "Editor Panel (2 panes, 1 terminal)"
-            (Some(p), Some(t)) => printf_ss(&tr("Editor Panel (%1$s, %2$s)"), &p, Some(&t)),
-            (Some(one), None) | (None, Some(one)) => printf_ss(&tr("Editor Panel (%s)"), &one, None),
-            (None, None) => tr("Editor Panel").into_bytes(),
-        });
-    }
-    if l.term_vis != 0 {
-        let tree = term_layout_parse(l.terminals);
-        let n = term_layout_count(tree).max(1);
-        term_layout_free(tree);
-        parts.push(if n > 1 {
-            let format = if l.stacked != 0 {
-                ntr("Terminal (%u terminal, below)", "Terminal (%u terminals, below)", n as u64)
-            } else {
-                ntr("Terminal (%u terminal, beside)", "Terminal (%u terminals, beside)", n as u64)
-            };
-            glib::printf_u(&format, &[n])
-        } else if l.stacked != 0 {
-            tr("Terminal (below)").into_bytes()
-        } else {
-            tr("Terminal (beside)").into_bytes()
-        });
-    }
-    if parts.is_empty() {
-        parts.push(tr("No panels").into_bytes());
-    }
-    if l.tagbars != 0 && (l.editor_tagbar != 0 || l.preview_tagbar != 0) {
-        parts.push(
-            if l.preview_tagbar == 0 {
-                tr("Tagbar (editor)")
-            } else if l.editor_tagbar == 0 {
-                tr("Tagbar (preview)")
-            } else {
-                tr("Tagbar")
-            }
-            .into_bytes(),
-        );
-    }
-    glib::strdup(&parts.join(" · ".as_bytes()))
-}
-
-unsafe fn config_file(name: &CStr) -> *mut c_char {
-    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
-    let path = g_build_filename(dir, name.as_ptr(), null::<c_char>());
-    glib::g_free(dir.cast());
-    path
-}
-
-pub extern "C" fn layout_store_default_path() -> *mut c_char {
-    // SAFETY: C strings
-    unsafe { config_file(c"layouts.ini") }
-}
-
-unsafe fn read_frac(kf: *mut c_void, group: *const c_char, key: &CStr, fallback: f64) -> f64 {
-    let mut err: *mut c_void = null_mut();
-    let v = g_key_file_get_double(kf, group, key.as_ptr(), &mut err);
-    if !err.is_null() {
-        g_error_free(err);
-        return fallback;
-    }
-    clamp(v, 0.05, 0.95)
-}
-
-unsafe fn read_bool(kf: *mut c_void, group: *const c_char, key: &CStr, fallback: bool) -> Gboolean {
-    let mut err: *mut c_void = null_mut();
-    let v = g_key_file_get_boolean(kf, group, key.as_ptr(), &mut err);
-    if !err.is_null() {
-        g_error_free(err);
-        return fallback as Gboolean;
-    }
-    v
-}
-
-unsafe fn get_string(kf: *mut c_void, group: *const c_char, key: &CStr) -> *mut c_char {
-    g_key_file_get_string(kf, group, key.as_ptr(), null_mut())
-}
-
-/// # Safety
-/// `kf` is a GKeyFile; `group` a C string; `name` NULL or a C string.
-pub unsafe extern "C" fn saved_layout_read(kf: *mut c_void, group: *const c_char, name: *const c_char) -> *mut SavedLayout {
-    let lp = saved_layout_new(name);
-    let l = &mut *lp;
-    l.files_vis = read_bool(kf, group, c"Explorer", true);
-    l.preview_vis = read_bool(kf, group, c"Preview", true);
-    l.term_vis = read_bool(kf, group, c"Terminal", false);
-    l.editor_dedicated = read_bool(kf, group, c"EditorPanel", false);
-    l.editor_left = read_bool(kf, group, c"EditorLeft", false);
-    l.stacked = read_bool(kf, group, c"TerminalBelow", false);
-    l.main_frac = read_frac(kf, group, c"ExplorerWidth", l.main_frac);
-    l.right_frac = read_frac(kf, group, c"PreviewShare", l.right_frac);
-    l.editor_frac = read_frac(kf, group, c"EditorShare", l.editor_frac);
-    let terms = get_string(kf, group, c"TerminalPanes");
-    let tree = term_layout_parse(terms);
-    glib::g_free(l.terminals.cast());
-    l.terminals = if tree.is_null() { glib::strdup(b"") } else { term_layout_to_string(tree) };
-    term_layout_free(tree);
-    glib::g_free(terms.cast());
-    let splits = get_string(kf, group, c"EditorSplits");
-    let editor = tab_tree_parse(cstr(splits).unwrap_or_default());
-    glib::g_free(l.editor_splits.cast());
-    l.editor_splits = glib::strdup(&tab_tree_to_string(editor.as_ref()));
-    glib::g_free(splits.cast());
-    let tools = get_string(kf, group, c"ToolTabs");
-    glib::g_free(l.tool_tabs.cast());
-    l.tool_tabs = layout_store_tool_tabs_normalize(tools);
-    glib::g_free(tools.cast());
-    l.tagbars = (g_key_file_has_key(kf, group, c"EditorTagbar".as_ptr(), null_mut()) != 0 || g_key_file_has_key(kf, group, c"PreviewTagbar".as_ptr(), null_mut()) != 0) as Gboolean;
-    l.editor_tagbar = read_bool(kf, group, c"EditorTagbar", false);
-    l.preview_tagbar = read_bool(kf, group, c"PreviewTagbar", false);
-    let width = g_key_file_get_integer(kf, group, c"TagbarWidth".as_ptr(), null_mut()); // 0 if missing
-    l.tagbar_width = width.clamp(0, TAGBAR_MAX_WIDTH);
-    lp
-}
-
-unsafe fn open_store(path: *const c_char) -> *mut c_void {
-    let kf = g_key_file_new();
-    if path.is_null() || g_key_file_load_from_file(kf, path, 0, null_mut()) == 0 {
-        g_key_file_free(kf);
-        return null_mut();
-    }
-    kf
-}
-
-unsafe fn layouts_of<'a>(layouts: *mut GPtrArray) -> &'a [*mut SavedLayout] {
-    glib::ptr_array_items::<SavedLayout>(layouts)
-}
-
-/// # Safety
-/// `layouts` is an array of SavedLayouts; `name` NULL or a C string.
-pub unsafe extern "C" fn layout_store_find(layouts: *mut GPtrArray, name: *const c_char) -> *mut SavedLayout {
-    let name = cstr(name);
-    layouts_of(layouts).iter().copied().find(|&l| cstr((*l).name) == name).unwrap_or(null_mut())
-}
-
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn layout_store_load(path: *const c_char) -> *mut GPtrArray {
-    let layouts = glib::g_ptr_array_new_with_free_func(Some(saved_layout_free));
-    let kf = open_store(path);
-    if kf.is_null() {
-        return layouts;
-    }
-    let groups = g_key_file_get_groups(kf, null_mut());
-    let mut g = groups;
-    while !(*g).is_null() {
-        if cstr(*g) != Some(DEFAULT_GROUP.to_bytes()) {
-            let name = get_string(kf, *g, c"Name");
-            if cstr(name).is_some_and(|n| !n.is_empty()) && layout_store_find(layouts, name).is_null() {
-                glib::g_ptr_array_add(layouts, saved_layout_read(kf, *g, name).cast());
-            }
-            glib::g_free(name.cast());
+impl SavedLayout {
+    /// The default panels, named name
+    pub fn new(name: &[u8]) -> Self {
+        SavedLayout {
+            name: cstring(name),
+            files_vis: 1,
+            preview_vis: 1,
+            term_vis: 0,
+            editor_dedicated: 0,
+            editor_left: 0,
+            stacked: 0,
+            main_frac: 0.0, // the explorer's default width
+            right_frac: 0.70,
+            editor_frac: 0.50,
+            terminals: CString::default(),
+            editor_splits: CString::default(),
+            tool_tabs: CString::default(),
+            tagbars: 0,
+            editor_tagbar: 0,
+            preview_tagbar: 0,
+            tagbar_width: 0,
+            editor_tagbar_as_is: 0,
         }
-        g = g.add(1);
     }
-    glib::g_strfreev_notify(groups.cast());
-    g_key_file_free(kf);
+
+    /// What the layout shows, for a list: "Explorer · Preview · Terminal
+    /// (beside)"
+    pub fn summary(&self) -> Vec<u8> {
+        let l = self;
+        let mut parts: Vec<Vec<u8>> = Vec::new();
+        if l.files_vis != 0 {
+            parts.push(tr("Explorer").into_bytes());
+        }
+        if l.preview_vis != 0 {
+            parts.push(tr("Preview").into_bytes());
+        }
+        if l.editor_dedicated != 0 {
+            let tree = tab_tree_parse(l.editor_splits.to_bytes());
+            let panes = tab_tree_notebook_count(tree.as_ref());
+            let terms = tab_tree_terminal_count(tree.as_ref());
+            let pane_text = (panes > 1).then(|| glib::printf_u(&ntr("%u pane", "%u panes", panes as u64), &[panes]));
+            let term_text = (terms > 0).then(|| glib::printf_u(&ntr("%u terminal", "%u terminals", terms as u64), &[terms]));
+            parts.push(match (pane_text, term_text) {
+                // TRANSLATORS: e.g. "Editor Panel (2 panes, 1 terminal)"
+                (Some(p), Some(t)) => glib::printf_strs(&tr("Editor Panel (%1$s, %2$s)"), &[&p, &t]),
+                (Some(one), None) | (None, Some(one)) => glib::printf_strs(&tr("Editor Panel (%s)"), &[&one]),
+                (None, None) => tr("Editor Panel").into_bytes(),
+            });
+        }
+        if l.term_vis != 0 {
+            let n = term_layout_count(term_layout_parse(l.terminals.to_bytes()).as_deref()).max(1);
+            parts.push(if n > 1 {
+                let format = if l.stacked != 0 {
+                    ntr("Terminal (%u terminal, below)", "Terminal (%u terminals, below)", n as u64)
+                } else {
+                    ntr("Terminal (%u terminal, beside)", "Terminal (%u terminals, beside)", n as u64)
+                };
+                glib::printf_u(&format, &[n])
+            } else if l.stacked != 0 {
+                tr("Terminal (below)").into_bytes()
+            } else {
+                tr("Terminal (beside)").into_bytes()
+            });
+        }
+        if parts.is_empty() {
+            parts.push(tr("No panels").into_bytes());
+        }
+        if l.tagbars != 0 && (l.editor_tagbar != 0 || l.preview_tagbar != 0) {
+            parts.push(
+                if l.preview_tagbar == 0 {
+                    tr("Tagbar (editor)")
+                } else if l.editor_tagbar == 0 {
+                    tr("Tagbar (preview)")
+                } else {
+                    tr("Tagbar")
+                }
+                .into_bytes(),
+            );
+        }
+        parts.join(" · ".as_bytes())
+    }
+
+    /// The layout of a group of a key file, named name
+    pub fn read(kf: &KeyFile, group: &CStr, name: &[u8]) -> Self {
+        let mut l = SavedLayout::new(name);
+        l.files_vis = read_bool(kf, group, c"Explorer", true);
+        l.preview_vis = read_bool(kf, group, c"Preview", true);
+        l.term_vis = read_bool(kf, group, c"Terminal", false);
+        l.editor_dedicated = read_bool(kf, group, c"EditorPanel", false);
+        l.editor_left = read_bool(kf, group, c"EditorLeft", false);
+        l.stacked = read_bool(kf, group, c"TerminalBelow", false);
+        l.main_frac = read_frac(kf, group, c"ExplorerWidth", l.main_frac);
+        l.right_frac = read_frac(kf, group, c"PreviewShare", l.right_frac);
+        l.editor_frac = read_frac(kf, group, c"EditorShare", l.editor_frac);
+        let terms = kf.string(group, c"TerminalPanes").unwrap_or_default();
+        l.terminals = cstring(&term_layout_to_string(term_layout_parse(&terms).as_deref()));
+        let splits = kf.string(group, c"EditorSplits").unwrap_or_default();
+        l.editor_splits = cstring(&tab_tree_to_string(tab_tree_parse(glib::until_nul(&splits)).as_ref()));
+        let tools = kf.string(group, c"ToolTabs").unwrap_or_default();
+        l.tool_tabs = cstring(&layout_store_tool_tabs_normalize(&tools));
+        l.tagbars = (kf.has_key(group, c"EditorTagbar") || kf.has_key(group, c"PreviewTagbar")) as Gboolean;
+        l.editor_tagbar = read_bool(kf, group, c"EditorTagbar", false);
+        l.preview_tagbar = read_bool(kf, group, c"PreviewTagbar", false);
+        let width = kf.integer(group, c"TagbarWidth").unwrap_or(0); // 0 if missing
+        l.tagbar_width = width.clamp(0, TAGBAR_MAX_WIDTH);
+        l
+    }
+
+    /// Write the layout to a group of a key file (named: with its name)
+    pub fn write(&self, kf: &KeyFile, group: &CStr, named: bool) {
+        let l = self;
+        if named {
+            kf.set_string(group, c"Name", &l.name);
+        }
+        kf.set_boolean(group, c"Explorer", l.files_vis != 0);
+        kf.set_boolean(group, c"Preview", l.preview_vis != 0);
+        kf.set_boolean(group, c"Terminal", l.term_vis != 0);
+        kf.set_boolean(group, c"EditorPanel", l.editor_dedicated != 0);
+        kf.set_boolean(group, c"EditorLeft", l.editor_left != 0);
+        kf.set_boolean(group, c"TerminalBelow", l.stacked != 0);
+        if l.main_frac > 0.0 {
+            set_frac(kf, group, c"ExplorerWidth", l.main_frac);
+        }
+        set_frac(kf, group, c"PreviewShare", l.right_frac);
+        set_frac(kf, group, c"EditorShare", l.editor_frac);
+        kf.set_string(group, c"TerminalPanes", &l.terminals);
+        if !l.editor_splits.is_empty() {
+            kf.set_string(group, c"EditorSplits", &l.editor_splits);
+        }
+        if !l.tool_tabs.is_empty() {
+            kf.set_string(group, c"ToolTabs", &l.tool_tabs);
+        }
+        if l.tagbars != 0 {
+            kf.set_boolean(group, c"EditorTagbar", l.editor_tagbar != 0);
+            kf.set_boolean(group, c"PreviewTagbar", l.preview_tagbar != 0);
+            if l.tagbar_width > 0 {
+                kf.set_integer(group, c"TagbarWidth", l.tagbar_width);
+            }
+        }
+    }
+
+    /// Not the built-in default: worth saving as the default
+    pub fn is_customized(&self) -> bool {
+        let (l, d) = (self, &layout_store_builtin_default());
+        l.files_vis != d.files_vis
+            || l.preview_vis != d.preview_vis
+            || l.term_vis != d.term_vis
+            || l.editor_dedicated != d.editor_dedicated
+            || l.editor_left != d.editor_left
+            || l.stacked != d.stacked
+            || (l.main_frac - d.main_frac).abs() > 0.0005
+            || (l.right_frac - d.right_frac).abs() > 0.0005
+            || (l.editor_frac - d.editor_frac).abs() > 0.0005
+            || l.terminals != d.terminals
+            || l.editor_splits != d.editor_splits
+            || !l.tool_tabs.is_empty()
+            || (l.tagbars != 0 && (l.editor_tagbar != 0 || l.preview_tagbar != 0))
+    }
+
+    /// The size of the editor panel in a window area of width x height
+    pub fn editor_area(&self, width: c_int, height: c_int) -> (c_int, c_int) {
+        let l = self;
+        let mut w = width as f64;
+        let mut h = height as f64;
+        if l.files_vis != 0 {
+            w *= 1.0 - if l.main_frac > 0.0 { l.main_frac } else { SIDE_DEFAULT_SHARE };
+        }
+        if l.term_vis != 0 {
+            if l.stacked != 0 {
+                h *= l.right_frac;
+            } else {
+                w *= l.right_frac;
+            }
+        }
+        if l.preview_vis != 0 {
+            w *= 1.0 - l.editor_frac;
+        }
+        (glib::c_int_of(w + 0.5), glib::c_int_of(h + 0.5))
+    }
+}
+
+/// layouts.ini in the configuration folder
+pub fn layout_store_default_path() -> CString {
+    cstring(&glib::path_bytes(&app_config_path().join("layouts.ini")))
+}
+
+fn read_frac(kf: &KeyFile, group: &CStr, key: &CStr, fallback: f64) -> f64 {
+    kf.double(group, key).map_or(fallback, |v| clamp(v, 0.05, 0.95))
+}
+
+fn read_bool(kf: &KeyFile, group: &CStr, key: &CStr, fallback: bool) -> Gboolean {
+    kf.boolean(group, key).unwrap_or(fallback) as Gboolean
+}
+
+/// The key file at path, or None
+fn open_store(path: &CStr) -> Option<KeyFile> {
+    let kf = KeyFile::new();
+    kf.load(path, 0).then_some(kf)
+}
+
+/// The index of the layout named name
+pub fn layout_store_find(layouts: &[SavedLayout], name: &[u8]) -> Option<usize> {
+    layouts.iter().position(|l| l.name.to_bytes() == name)
+}
+
+/// The named layouts of the file at path (none when it does not load)
+pub fn layout_store_load(path: &CStr) -> Vec<SavedLayout> {
+    let mut layouts = Vec::new();
+    let Some(kf) = open_store(path) else { return layouts };
+    for g in kf.groups() {
+        if g == DEFAULT_GROUP.to_bytes() {
+            continue;
+        }
+        let group = cstring(&g);
+        let Some(name) = kf.string(&group, c"Name").map(|n| glib::until_nul(&n).to_vec()) else { continue };
+        if !name.is_empty() && layout_store_find(&layouts, &name).is_none() {
+            layouts.push(SavedLayout::read(&kf, &group, &name));
+        }
+    }
     layouts
 }
 
-pub extern "C" fn layout_store_builtin_default() -> *mut SavedLayout {
-    // SAFETY: a new layout
-    unsafe { new_layout(b"Default") }
+pub fn layout_store_builtin_default() -> SavedLayout {
+    SavedLayout::new(b"Default")
 }
 
 struct Preset {
@@ -372,18 +328,16 @@ const PRESETS: [Preset; 3] = [
     Preset { files_vis: false, preview_vis: true, term_vis: false, editor_dedicated: false, stacked: false, main_frac: 0.25, right_frac: 0.70, editor_frac: 0.50, terminals: b"" },
 ];
 
-/// # Safety
-/// `saved` is NULL or an array of SavedLayouts.
-pub unsafe extern "C" fn layout_store_presets(saved: *mut GPtrArray) -> *mut GPtrArray {
-    let presets = glib::g_ptr_array_new_with_free_func(Some(saved_layout_free));
+/// The built-in presets, but those a saved layout replaces
+pub fn layout_store_presets(saved: Option<&[SavedLayout]>) -> Vec<SavedLayout> {
+    let mut presets = Vec::new();
     // Names in the order of PRESETS
     let names = [tr("Code"), tr("Terminal"), tr("Focus")];
     for (p, name) in PRESETS.iter().zip(names) {
-        if !saved.is_null() && !layout_store_find(saved, name.as_ptr()).is_null() {
+        if saved.is_some_and(|s| layout_store_find(s, name.as_bytes()).is_some()) {
             continue;
         }
-        let lp = new_layout(name.as_bytes());
-        let l = &mut *lp;
+        let mut l = SavedLayout::new(name.as_bytes());
         l.files_vis = p.files_vis as Gboolean;
         l.preview_vis = p.preview_vis as Gboolean;
         l.term_vis = p.term_vis as Gboolean;
@@ -392,9 +346,8 @@ pub unsafe extern "C" fn layout_store_presets(saved: *mut GPtrArray) -> *mut GPt
         l.main_frac = p.main_frac;
         l.right_frac = p.right_frac;
         l.editor_frac = p.editor_frac;
-        glib::g_free(l.terminals.cast());
-        l.terminals = glib::strdup(p.terminals);
-        glib::g_ptr_array_add(presets, lp.cast());
+        l.terminals = cstring(p.terminals);
+        presets.push(l);
     }
     presets
 }
@@ -408,7 +361,9 @@ fn grid_line(n: u32, dir: u8) -> Vec<u8> {
     [&[dir, b':'][..], frac.as_bytes(), b"([0],", &grid_line(n - 1, dir), b")"].concat()
 }
 
-fn grid_splits(files: u32, mut width: c_int, mut height: c_int) -> Vec<u8> {
+/// The editor splits of files in a panel of width x height (unknown when
+/// 0): up to four panes
+pub fn layout_store_grid_splits(files: c_uint, mut width: c_int, mut height: c_int) -> Vec<u8> {
     if width <= 0 || height <= 0 {
         // size unknown: a wide panel
         width = 2 * GRID_MIN_W;
@@ -436,47 +391,16 @@ fn grid_splits(files: u32, mut width: c_int, mut height: c_int) -> Vec<u8> {
     }
 }
 
-pub extern "C" fn layout_store_grid_splits(files: c_uint, width: c_int, height: c_int) -> *mut c_char {
-    glib::strdup(&grid_splits(files, width, height))
-}
-
-fn editor_area(l: &SavedLayout, width: c_int, height: c_int) -> (c_int, c_int) {
-    let mut w = width as f64;
-    let mut h = height as f64;
-    if l.files_vis != 0 {
-        w *= 1.0 - if l.main_frac > 0.0 { l.main_frac } else { SIDE_DEFAULT_SHARE };
-    }
-    if l.term_vis != 0 {
-        if l.stacked != 0 {
-            h *= l.right_frac;
-        } else {
-            w *= l.right_frac;
-        }
-    }
-    if l.preview_vis != 0 {
-        w *= 1.0 - l.editor_frac;
-    }
-    (glib::c_int_of(w + 0.5), glib::c_int_of(h + 0.5))
-}
-
-/// # Safety
-/// `l` is a SavedLayout; `editor_w` and `editor_h` writable.
-pub unsafe extern "C" fn layout_store_editor_area(l: *const SavedLayout, width: c_int, height: c_int, editor_w: *mut c_int, editor_h: *mut c_int) {
-    (*editor_w, *editor_h) = editor_area(&*l, width, height);
-}
-
-/// # Safety
-/// `current` is a SavedLayout; `rules` NULL or AutoRules.
-pub unsafe extern "C" fn layout_store_auto(current: *const SavedLayout, files: c_uint, rules: *const AutoRules, width: c_int, height: c_int) -> *mut SavedLayout {
-    let lp = saved_layout_copy(current);
-    let l = &mut *lp;
-    glib::g_free(l.name.cast());
-    l.name = glib::strdup(tr("Auto").as_bytes());
-    if (*current).editor_dedicated == 0 {
+/// The Auto layout of current for files open, in a window area of width x
+/// height (unknown when 0)
+pub fn layout_store_auto(current: &SavedLayout, files: c_uint, rules: Option<&AutoRules>, width: c_int, height: c_int) -> SavedLayout {
+    let mut l = current.clone();
+    l.name = cstring(tr("Auto").as_bytes());
+    if current.editor_dedicated == 0 {
         l.editor_frac = 0.40; // the editor panel opens beside the preview: give it the room
     }
     l.editor_dedicated = 1;
-    if let Some(rules) = rules.as_ref() {
+    if let Some(rules) = rules {
         if rules.show_terminal >= 0 {
             l.term_vis = (rules.show_terminal > 0) as Gboolean;
         }
@@ -497,7 +421,7 @@ pub unsafe extern "C" fn layout_store_auto(current: *const SavedLayout, files: c
     }
     let (mut ew, mut eh) = (0, 0);
     if width > 0 && height > 0 {
-        (ew, eh) = editor_area(l, width, height);
+        (ew, eh) = l.editor_area(width, height);
     }
     // two editors go side by side in a panel that wide and wider than tall
     let side_by_side = (2 * GRID_MIN_W).max(eh);
@@ -505,18 +429,17 @@ pub unsafe extern "C" fn layout_store_auto(current: *const SavedLayout, files: c
         // the preview narrows (down to PREVIEW_MIN_FRAC) when that leaves
         // room for two editors side by side
         l.preview_vis = 0;
-        let (shared, h) = editor_area(l, width, height);
+        let (shared, h) = l.editor_area(width, height);
         eh = h;
         l.preview_vis = 1;
         let frac = ((1.0 - side_by_side as f64 / shared as f64) * 100.0).floor() / 100.0;
         if frac >= PREVIEW_MIN_FRAC && frac < l.editor_frac {
             l.editor_frac = frac;
-            (ew, eh) = editor_area(l, width, height);
+            (ew, eh) = l.editor_area(width, height);
         }
     }
-    glib::g_free(l.editor_splits.cast());
-    l.editor_splits = glib::strdup(&grid_splits(files, ew, eh));
-    lp
+    l.editor_splits = cstring(&layout_store_grid_splits(files, ew, eh));
+    l
 }
 
 // ---- Tool tabs ----
@@ -541,7 +464,7 @@ fn tool_place_parse(text: &[u8]) -> Option<c_int> {
 /// earlier one)
 fn tool_entries(text: &[u8]) -> Vec<(Vec<u8>, c_int)> {
     let mut entries: Vec<(Vec<u8>, c_int)> = Vec::new();
-    for part in text.split(|&c| c == b';') {
+    for part in glib::until_nul(text).split(|&c| c == b';') {
         let Some(eq) = part.iter().position(|&c| c == b'=') else {
             continue;
         };
@@ -572,171 +495,79 @@ fn tool_entries_text(entries: &[(Vec<u8>, c_int)]) -> Vec<u8> {
     s
 }
 
-/// # Safety
-/// `text` is NULL or a C string.
-pub unsafe extern "C" fn layout_store_tool_tabs_normalize(text: *const c_char) -> *mut c_char {
-    glib::strdup(&tool_entries_text(&tool_entries(cstr(text).unwrap_or_default())))
+/// The valid entries of a ToolTabs text, each key once
+pub fn layout_store_tool_tabs_normalize(text: &[u8]) -> Vec<u8> {
+    tool_entries_text(&tool_entries(text))
 }
 
-/// # Safety
-/// `text` and `key` are NULL or C strings.
-pub unsafe extern "C" fn layout_store_tool_tabs_add(text: *const c_char, key: *const c_char, place: c_int) -> *mut c_char {
-    let mut entries = tool_entries(cstr(text).unwrap_or_default());
-    if let Some(key) = cstr(key).filter(|k| tool_key_valid(k)) {
-        if place == TOOL_PREVIEW || (0..=TOOL_MAX_PANE as c_int).contains(&place) {
-            entries.retain(|e| e.0 != key);
-            entries.push((key.to_vec(), place));
-        }
+/// text with key placed at place (the preview or an editor pane)
+pub fn layout_store_tool_tabs_add(text: &[u8], key: &[u8], place: c_int) -> Vec<u8> {
+    let mut entries = tool_entries(text);
+    let key = glib::until_nul(key);
+    if tool_key_valid(key) && (place == TOOL_PREVIEW || (0..=TOOL_MAX_PANE as c_int).contains(&place)) {
+        entries.retain(|e| e.0 != key);
+        entries.push((key.to_vec(), place));
     }
-    glib::strdup(&tool_entries_text(&entries))
+    tool_entries_text(&entries)
 }
 
-/// # Safety
-/// `text` and `key` are NULL or C strings; `place` NULL or writable.
-pub unsafe extern "C" fn layout_store_tool_tab_place(text: *const c_char, key: *const c_char, place: *mut c_int) -> Gboolean {
-    let Some(key) = cstr(key) else {
-        return 0;
-    };
-    match tool_entries(cstr(text).unwrap_or_default()).into_iter().find(|e| e.0 == key) {
-        Some((_, p)) => {
-            if !place.is_null() {
-                *place = p;
-            }
-            1
-        }
-        None => 0,
+/// The place of key in a ToolTabs text, if any
+pub fn layout_store_tool_tab_place(text: &[u8], key: &[u8]) -> Option<c_int> {
+    let key = glib::until_nul(key);
+    tool_entries(text).into_iter().find(|e| e.0 == key).map(|(_, p)| p)
+}
+
+/// The default layout of the file at path (built in when it has none)
+pub fn layout_store_load_default(path: &CStr) -> SavedLayout {
+    match open_store(path) {
+        Some(kf) if kf.has_group(DEFAULT_GROUP) => SavedLayout::read(&kf, DEFAULT_GROUP, b"Default"),
+        _ => layout_store_builtin_default(),
     }
-}
-
-/// # Safety
-/// `l` is a SavedLayout.
-pub unsafe extern "C" fn layout_store_is_customized(l: *const SavedLayout) -> Gboolean {
-    let l = &*l;
-    let dp = layout_store_builtin_default();
-    let d = &*dp;
-    let differs = l.files_vis != d.files_vis
-        || l.preview_vis != d.preview_vis
-        || l.term_vis != d.term_vis
-        || l.editor_dedicated != d.editor_dedicated
-        || l.editor_left != d.editor_left
-        || l.stacked != d.stacked
-        || (l.main_frac - d.main_frac).abs() > 0.0005
-        || (l.right_frac - d.right_frac).abs() > 0.0005
-        || (l.editor_frac - d.editor_frac).abs() > 0.0005
-        || cstr(l.terminals) != cstr(d.terminals)
-        || cstr(l.editor_splits) != cstr(d.editor_splits)
-        || cstr(l.tool_tabs).is_some_and(|t| !t.is_empty())
-        || (l.tagbars != 0 && (l.editor_tagbar != 0 || l.preview_tagbar != 0));
-    saved_layout_free(dp.cast());
-    differs as Gboolean
-}
-
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn layout_store_load_default(path: *const c_char) -> *mut SavedLayout {
-    let kf = open_store(path);
-    let l = if !kf.is_null() && g_key_file_has_group(kf, DEFAULT_GROUP.as_ptr()) != 0 { saved_layout_read(kf, DEFAULT_GROUP.as_ptr(), c"Default".as_ptr()) } else { layout_store_builtin_default() };
-    if !kf.is_null() {
-        g_key_file_free(kf);
-    }
-    l
 }
 
 /// Fractions with 3 decimals ("0.700", not "0.69999999999999996")
-unsafe fn set_frac(kf: *mut c_void, group: *const c_char, key: &CStr, value: f64) {
-    let text = cstring(glib::ascii_formatd(c"%.3f", value).as_bytes());
-    g_key_file_set_value(kf, group, key.as_ptr(), text.as_ptr());
+fn set_frac(kf: &KeyFile, group: &CStr, key: &CStr, value: f64) {
+    kf.set_value(group, key, &cstring(glib::ascii_formatd(c"%.3f", value).as_bytes()));
 }
 
-unsafe fn set_bool(kf: *mut c_void, group: *const c_char, key: &CStr, value: Gboolean) {
-    g_key_file_set_boolean(kf, group, key.as_ptr(), value);
-}
-
-/// # Safety
-/// `kf` is a GKeyFile; `group` a C string; `l` a SavedLayout.
-pub unsafe extern "C" fn saved_layout_write(kf: *mut c_void, group: *const c_char, l: *const SavedLayout, named: Gboolean) {
-    let l = &*l;
-    if named != 0 {
-        g_key_file_set_string(kf, group, c"Name".as_ptr(), l.name);
+/// Save the named layouts, and the default one when customized, to the
+/// file at path (its folder made); the error of GLib when it fails
+pub fn layout_store_save(path: &CStr, layouts: &[SavedLayout], default_layout: Option<&SavedLayout>) -> Result<(), Option<gtk4::glib::Error>> {
+    let kf = KeyFile::new();
+    if let Some(d) = default_layout.filter(|d| d.is_customized()) {
+        d.write(&kf, DEFAULT_GROUP, false);
     }
-    set_bool(kf, group, c"Explorer", l.files_vis);
-    set_bool(kf, group, c"Preview", l.preview_vis);
-    set_bool(kf, group, c"Terminal", l.term_vis);
-    set_bool(kf, group, c"EditorPanel", l.editor_dedicated);
-    set_bool(kf, group, c"EditorLeft", l.editor_left);
-    set_bool(kf, group, c"TerminalBelow", l.stacked);
-    if l.main_frac > 0.0 {
-        set_frac(kf, group, c"ExplorerWidth", l.main_frac);
-    }
-    set_frac(kf, group, c"PreviewShare", l.right_frac);
-    set_frac(kf, group, c"EditorShare", l.editor_frac);
-    g_key_file_set_string(kf, group, c"TerminalPanes".as_ptr(), l.terminals);
-    if cstr(l.editor_splits).is_some_and(|s| !s.is_empty()) {
-        g_key_file_set_string(kf, group, c"EditorSplits".as_ptr(), l.editor_splits);
-    }
-    if cstr(l.tool_tabs).is_some_and(|s| !s.is_empty()) {
-        g_key_file_set_string(kf, group, c"ToolTabs".as_ptr(), l.tool_tabs);
-    }
-    if l.tagbars != 0 {
-        set_bool(kf, group, c"EditorTagbar", l.editor_tagbar);
-        set_bool(kf, group, c"PreviewTagbar", l.preview_tagbar);
-        if l.tagbar_width > 0 {
-            g_key_file_set_integer(kf, group, c"TagbarWidth".as_ptr(), l.tagbar_width);
-        }
-    }
-}
-
-/// # Safety
-/// `path` is a C string; `layouts` an array of SavedLayouts;
-/// `default_layout` NULL or a SavedLayout; `error` NULL or a GError
-/// location.
-pub unsafe extern "C" fn layout_store_save(path: *const c_char, layouts: *mut GPtrArray, default_layout: *const SavedLayout, error: *mut *mut c_void) -> Gboolean {
-    let kf = g_key_file_new();
-    if !default_layout.is_null() && layout_store_is_customized(default_layout) != 0 {
-        saved_layout_write(kf, DEFAULT_GROUP.as_ptr(), default_layout, 0);
-    }
-    for (i, &l) in layouts_of(layouts).iter().enumerate() {
+    for (i, l) in layouts.iter().enumerate() {
         let group = cstring(format!("Layout {}", i + 1).as_bytes());
-        saved_layout_write(kf, group.as_ptr(), l, 1);
+        l.write(&kf, &group, true);
     }
-    let dir = g_path_get_dirname(path);
-    g_mkdir_with_parents(dir, 0o700);
-    glib::g_free(dir.cast());
-    let ok = g_key_file_save_to_file(kf, path, error);
-    g_key_file_free(kf);
-    ok
+    kf.save_to(path)
 }
 
-/// # Safety
-/// `layouts` is an array of SavedLayouts; `layout` a SavedLayout it takes.
-pub unsafe extern "C" fn layout_store_put(layouts: *mut GPtrArray, layout: *mut SavedLayout) {
-    for i in 0..(*layouts).len as usize {
-        let slot = (*layouts).pdata.add(i);
-        if cstr((*(*slot).cast::<SavedLayout>()).name) == cstr((*layout).name) {
-            saved_layout_free(*slot);
-            *slot = layout.cast();
-            return;
+/// Add layout, or replace the one of its name
+pub fn layout_store_put(layouts: &mut Vec<SavedLayout>, layout: SavedLayout) {
+    match layout_store_find(layouts, layout.name.to_bytes()) {
+        Some(i) => layouts[i] = layout,
+        None => layouts.push(layout),
+    }
+}
+
+/// Remove the layout named name; false when there is none
+pub fn layout_store_remove(layouts: &mut Vec<SavedLayout>, name: &[u8]) -> bool {
+    match layout_store_find(layouts, name) {
+        Some(i) => {
+            layouts.remove(i);
+            true
         }
+        None => false,
     }
-    glib::g_ptr_array_add(layouts, layout.cast());
-}
-
-/// # Safety
-/// `layouts` is an array of SavedLayouts; `name` NULL or a C string.
-pub unsafe extern "C" fn layout_store_remove(layouts: *mut GPtrArray, name: *const c_char) -> Gboolean {
-    let l = layout_store_find(layouts, name);
-    (!l.is_null() && g_ptr_array_remove(layouts, l.cast()) != 0) as Gboolean
 }
 
 // ---- Terminal pane tree ----
 
-unsafe fn node_new() -> *mut TermLayoutNode {
-    glib::g_malloc0(std::mem::size_of::<TermLayoutNode>()).cast()
-}
-
-unsafe fn parse_node(t: &[u8], p: &mut usize, depth: c_int) -> *mut TermLayoutNode {
+fn parse_node(t: &[u8], p: &mut usize, depth: c_int) -> Option<Box<TermLayoutNode>> {
     if depth > 16 {
-        return null_mut();
+        return None;
     }
     let at = |i: usize| t.get(i).copied().unwrap_or(0);
     if at(*p) == b'T' {
@@ -745,106 +576,83 @@ unsafe fn parse_node(t: &[u8], p: &mut usize, depth: c_int) -> *mut TermLayoutNo
         if at(*p).is_ascii_digit() {
             let (v, read) = glib::ascii_strtoull(&t[*p..], 10);
             if !(1..=TERM_MAX_TABS).contains(&v) {
-                return null_mut();
+                return None;
             }
             tabs = v as c_uint;
             *p += read;
         }
-        let n = node_new();
-        (*n).is_terminal = 1;
-        (*n).tabs = tabs;
-        return n;
+        return Some(Box::new(TermLayoutNode { is_terminal: true, tabs, ..Default::default() }));
     }
     if !matches!(at(*p), b'H' | b'V') || at(*p + 1) != b':' {
-        return null_mut();
+        return None;
     }
     let vertical = at(*p) == b'V';
     *p += 2;
     let (frac, read) = glib::ascii_strtod(&t[*p..]);
     if read == 0 || at(*p + read) != b'(' {
-        return null_mut();
+        return None;
     }
     *p += read + 1;
-    let first = parse_node(t, p, depth + 1);
-    if first.is_null() || at(*p) != b',' {
-        term_layout_free(first);
-        return null_mut();
+    let first = parse_node(t, p, depth + 1)?;
+    if at(*p) != b',' {
+        return None;
     }
     *p += 1;
-    let second = parse_node(t, p, depth + 1);
-    if second.is_null() || at(*p) != b')' {
-        term_layout_free(first);
-        term_layout_free(second);
-        return null_mut();
+    let second = parse_node(t, p, depth + 1)?;
+    if at(*p) != b')' {
+        return None;
     }
     *p += 1;
-    let n = node_new();
-    (*n).vertical = vertical as Gboolean;
-    (*n).frac = clamp(frac, 0.05, 0.95);
-    (*n).first = first;
-    (*n).second = second;
-    n
+    Some(Box::new(TermLayoutNode { vertical, frac: clamp(frac, 0.05, 0.95), first: Some(first), second: Some(second), ..Default::default() }))
 }
 
-/// # Safety
-/// `text` is NULL or a C string.
-pub unsafe extern "C" fn term_layout_parse(text: *const c_char) -> *mut TermLayoutNode {
-    let Some(t) = cstr(text).filter(|t| !t.is_empty()) else {
-        return null_mut();
-    };
+/// The tree of a TerminalPanes text ("H:0.500(T,T2)"), or None (empty or
+/// invalid)
+pub fn term_layout_parse(text: &[u8]) -> Option<Box<TermLayoutNode>> {
+    let t = glib::until_nul(text);
+    if t.is_empty() {
+        return None;
+    }
     let mut p = 0;
-    let n = parse_node(t, &mut p, 0);
-    if !n.is_null() && p != t.len() {
-        term_layout_free(n);
-        return null_mut();
-    }
-    n
+    parse_node(t, &mut p, 0).filter(|_| p == t.len())
 }
 
-unsafe fn append_node(s: &mut Vec<u8>, n: &TermLayoutNode) {
-    if n.is_terminal != 0 {
+fn append_node(s: &mut Vec<u8>, n: &TermLayoutNode) {
+    if n.is_terminal {
         s.push(b'T');
         if n.tabs > 1 {
             s.extend_from_slice(n.tabs.to_string().as_bytes());
         }
         return;
     }
-    s.extend_from_slice(&[if n.vertical != 0 { b'V' } else { b'H' }, b':']);
+    s.extend_from_slice(&[if n.vertical { b'V' } else { b'H' }, b':']);
     s.extend_from_slice(glib::ascii_formatd(c"%.3f", n.frac).as_bytes());
     s.push(b'(');
-    append_node(s, &*n.first);
+    if let Some(first) = &n.first {
+        append_node(s, first);
+    }
     s.push(b',');
-    append_node(s, &*n.second);
+    if let Some(second) = &n.second {
+        append_node(s, second);
+    }
     s.push(b')');
 }
 
-/// # Safety
-/// `node` is NULL or a TermLayoutNode tree.
-pub unsafe extern "C" fn term_layout_to_string(node: *const TermLayoutNode) -> *mut c_char {
+/// The text of a tree ("" for none)
+pub fn term_layout_to_string(node: Option<&TermLayoutNode>) -> Vec<u8> {
     let mut s = Vec::new();
-    if let Some(n) = node.as_ref() {
+    if let Some(n) = node {
         append_node(&mut s, n);
     }
-    glib::strdup(&s)
+    s
 }
 
-/// # Safety
-/// `node` is NULL or a TermLayoutNode tree.
-pub unsafe extern "C" fn term_layout_count(node: *const TermLayoutNode) -> c_uint {
-    match node.as_ref() {
+/// The terminals of a tree (its tabs)
+pub fn term_layout_count(node: Option<&TermLayoutNode>) -> c_uint {
+    match node {
         None => 0,
-        Some(n) if n.is_terminal != 0 => n.tabs.max(1),
-        Some(n) => term_layout_count(n.first).wrapping_add(term_layout_count(n.second)),
-    }
-}
-
-/// # Safety
-/// `node` is NULL or a TermLayoutNode tree it owns.
-pub unsafe extern "C" fn term_layout_free(node: *mut TermLayoutNode) {
-    if !node.is_null() {
-        term_layout_free((*node).first);
-        term_layout_free((*node).second);
-        glib::g_free(node.cast());
+        Some(n) if n.is_terminal => n.tabs.max(1),
+        Some(n) => term_layout_count(n.first.as_deref()).wrapping_add(term_layout_count(n.second.as_deref())),
     }
 }
 
@@ -854,10 +662,10 @@ mod tests {
 
     #[test]
     fn grids() {
-        assert_eq!(grid_splits(1, 0, 0), b"[0]");
-        assert_eq!(grid_splits(2, 0, 0), b"H:0.500([0],[0])");
-        assert_eq!(grid_splits(3, 600, 1000), b"V:0.333([0],V:0.500([0],[0]))");
-        assert_eq!(grid_splits(9, 2000, 600), b"H:0.500(V:0.500([0],[0]),V:0.500([0],[0]))");
+        assert_eq!(layout_store_grid_splits(1, 0, 0), b"[0]");
+        assert_eq!(layout_store_grid_splits(2, 0, 0), b"H:0.500([0],[0])");
+        assert_eq!(layout_store_grid_splits(3, 600, 1000), b"V:0.333([0],V:0.500([0],[0]))");
+        assert_eq!(layout_store_grid_splits(9, 2000, 600), b"H:0.500(V:0.500([0],[0]),V:0.500([0],[0]))");
     }
 
     #[test]

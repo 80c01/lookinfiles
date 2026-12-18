@@ -40,7 +40,7 @@ mod vte {
     use crate::support::app::{app_new, gstr};
     use crate::support::display::{no_display, window};
     use crate::support::widget_tree::is_type;
-    use crate::support::{borrowed, iterate, owned, setenv, tmp_dir};
+    use crate::support::{borrowed, iterate, setenv, tmp_dir};
     use glib::ffi::{gboolean, gpointer, GType};
     use glib::gobject_ffi as go;
     use gtk4::ffi as g;
@@ -411,7 +411,7 @@ mod vte {
 
     fn write_layouts(contents: Option<&str>) {
         // SAFETY: the path handed over
-        let path = PathBuf::from(unsafe { owned(layout_store_default_path()) }.unwrap());
+        let path = PathBuf::from(layout_store_default_path().into_string().unwrap());
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         match contents {
             Some(c) => std::fs::write(&path, c).unwrap(),
