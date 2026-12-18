@@ -1,9 +1,9 @@
 //! vim_keys: key codes, GDK conversion, notation.
 
-use crate::support::{cstr, owned, Suite};
+use crate::support::Suite;
 use gtk4::gdk::ffi as gdk;
 use lookin::vim::vim_keys::{
-    ctrl, vim_key_from_gdk, vim_key_normalize, vim_keys_append, vim_keys_from_notation, vim_keys_to_display, KEY_BS, KEY_CR,
+    ctrl, from_notation, to_display, vim_key_from_gdk, vim_key_normalize, vim_keys_append, KEY_BS, KEY_CR,
     KEY_DEL, KEY_DOWN, KEY_ESC, KEY_HOME, KEY_INSERT, KEY_LEFT, KEY_NL, KEY_PAGEDOWN, KEY_PAGEUP, KEY_TAB, KEY_UP,
 };
 use std::ffi::{c_int, c_uint};
@@ -108,15 +108,8 @@ fn normalize() {
 }
 
 fn check_notation(notation: &str, shown: &str) {
-    let n = cstr(notation);
-    // SAFETY: a C string; the strings handed over are freed by owned()
-    let got = unsafe {
-        let keys = vim_keys_from_notation(n.as_ptr());
-        let got = owned(vim_keys_to_display(keys));
-        glib::ffi::g_free(keys.cast());
-        got
-    };
-    assert_eq!(got.as_deref(), Some(shown));
+    let got = to_display(&from_notation(notation.as_bytes()));
+    assert_eq!(String::from_utf8(got).as_deref(), Ok(shown));
 }
 
 fn notation() {
@@ -133,14 +126,10 @@ fn notation() {
     check_notation("é<Esc>日", "é^[日");
     // Control characters are keys
     check_notation("\x1b\r\t\x01", "^[^M^I^A");
-    // SAFETY: NULL is allowed; the strings handed over
-    unsafe {
-        assert_eq!(owned(vim_keys_from_notation(std::ptr::null())).as_deref(), Some(""));
-        assert_eq!(owned(vim_keys_to_display(std::ptr::null())).as_deref(), Some(""));
-        let s = glib::ffi::g_string_new(std::ptr::null());
-        vim_keys_append(s.cast(), KEY_ESC);
-        vim_keys_append(s.cast(), b'q' as u32);
-        assert_eq!(owned(vim_keys_to_display((*s).str)).as_deref(), Some("^[q"));
-        glib::ffi::g_string_free(s, glib::ffi::GTRUE);
-    }
+    assert_eq!(from_notation(b""), b"");
+    assert_eq!(to_display(b""), b"");
+    let mut s = Vec::new();
+    vim_keys_append(&mut s, KEY_ESC);
+    vim_keys_append(&mut s, b'q' as u32);
+    assert_eq!(to_display(&s), b"^[q");
 }

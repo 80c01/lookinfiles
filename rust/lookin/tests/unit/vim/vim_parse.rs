@@ -1,8 +1,8 @@
 //! vim_parse: the Normal / Visual command grammar.
 
-use crate::support::{cstr, owned, Suite};
+use crate::support::Suite;
 use gtk4::gdk::ffi as gdk;
-use lookin::vim::vim_keys::{ctrl, vim_key_from_gdk, vim_key_normalize, vim_keys_from_notation, vim_keys_to_display, KEY_ESC};
+use lookin::vim::vim_keys::{ctrl, from_notation, to_display, vim_key_from_gdk, vim_key_normalize, KEY_ESC};
 use lookin::vim::vim_parse::{vim_cmd_is, vim_cmd_op_is, vim_parse, VimCmd};
 use std::ffi::{c_int, c_uint};
 
@@ -31,9 +31,7 @@ const VIM_CMD_TEXTOBJ: c_int = 4;
 const VIM_CMD_SIMPLE: c_int = 5;
 
 fn parse(notation: &str, visual: bool, cmd: &mut VimCmd) -> c_int {
-    let n = cstr(notation);
-    // SAFETY: a C string; the keys handed over
-    let keys = unsafe { owned(vim_keys_from_notation(n.as_ptr())) }.unwrap();
+    let keys = String::from_utf8(from_notation(notation.as_bytes())).unwrap();
     let k: Vec<u32> = keys.chars().map(u32::from).collect();
     // SAFETY: k.len() keys; a command of ours
     unsafe { vim_parse(k.as_ptr(), k.len(), visual.into(), 0, cmd) }
@@ -172,14 +170,8 @@ fn visual() {
 }
 
 fn notation() {
-    let n = cstr("a<Esc><C-r><lt>b<CR>");
-    // SAFETY: a C string; the strings handed over are freed
-    unsafe {
-        let k = vim_keys_from_notation(n.as_ptr());
-        let shown = owned(vim_keys_to_display(k));
-        assert_eq!(shown.as_deref(), Some("a^[^R<b^M"));
-        glib::ffi::g_free(k.cast());
-    }
+    let shown = to_display(&from_notation(b"a<Esc><C-r><lt>b<CR>"));
+    assert_eq!(shown, b"a^[^R<b^M");
     assert_eq!(vim_key_normalize(0x1b), KEY_ESC);
     assert_eq!(vim_key_normalize(ctrl(b'[')), KEY_ESC);
     assert_eq!(vim_key_normalize(0x01), ctrl(b'a'));

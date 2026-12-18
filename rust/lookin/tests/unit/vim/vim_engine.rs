@@ -20,7 +20,7 @@ use lookin::vim::vim_engine::{
 use lookin::vim::vim_engine_ex::{vim_engine_cmdline_cancel, vim_engine_cmdline_history, vim_engine_cmdline_matches};
 use lookin::vim::vim_engine_state::{vim_engine_clipboard_changed, vim_engine_register};
 use lookin::vim::vim_engine_visual::{vim_engine_select, vim_engine_visual_range};
-use lookin::vim::vim_keys::{ctrl, vim_keys_from_notation, KEY_BS as VIM_KEY_BS, KEY_DEL as VIM_KEY_DEL, KEY_TAB as VIM_KEY_TAB};
+use lookin::vim::vim_keys::{ctrl, from_notation, KEY_BS as VIM_KEY_BS, KEY_DEL as VIM_KEY_DEL, KEY_TAB as VIM_KEY_TAB};
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, CStr};
 use std::ptr::null_mut;
@@ -212,9 +212,7 @@ fn insert_at_cursor(buf: *mut GtkTextBuffer, text: &CStr) {
 
 /// Type keys like a user: what the engine declines, the text view does
 fn fx_type(f: &Fixture, notation: &str) {
-    let n = cstr(notation);
-    // SAFETY: a C string; the keys handed over
-    let keys = unsafe { owned(vim_keys_from_notation(n.as_ptr())) }.unwrap();
+    let keys = String::from_utf8(from_notation(notation.as_bytes())).unwrap();
     for ch in keys.chars() {
         let k = ch as u32;
         // SAFETY: the fixture's engine

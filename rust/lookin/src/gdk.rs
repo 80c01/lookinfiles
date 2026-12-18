@@ -47,6 +47,12 @@ pub fn to_lower(keyval: u32) -> u32 {
     unsafe { gdk_keyval_to_lower(keyval) }
 }
 
+/// gdk_keyval_to_unicode(): the character of a key value, 0 for none
+pub fn to_unicode(keyval: u32) -> u32 {
+    // SAFETY: a pure function of GDK
+    unsafe { gtk4::gdk::ffi::gdk_keyval_to_unicode(keyval) }
+}
+
 /// The key value of an ASCII character
 pub const fn ch(c: u8) -> u32 {
     c as u32

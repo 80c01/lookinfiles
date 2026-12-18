@@ -1,10 +1,11 @@
 //! Vim key codes: GDK conversion, normalization, <notation> (vim/vim_keys.rs)
 
+#![forbid(unsafe_code)]
+
 use super::vim_text::{byte, get_char, next, push_char};
-use crate::glib::{cstr, strdup};
+use crate::gdk::{to_lower, to_unicode};
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_int, c_uint};
 
 pub const VIM_KEY_ESC: u32 = 0xE001;
 
@@ -44,7 +45,7 @@ const fn key(k: c_int) -> c_uint {
 }
 
 /// Key of a GDK key press, 0 when Vim has no use for it
-pub extern "C" fn vim_key_from_gdk(keyval: c_uint, state: gdk::GdkModifierType) -> u32 {
+pub fn vim_key_from_gdk(keyval: c_uint, state: gdk::GdkModifierType) -> u32 {
     let ctrl_on = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & (gdk::GDK_ALT_MASK | gdk::GDK_SUPER_MASK | gdk::GDK_META_MASK) != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
@@ -78,8 +79,7 @@ pub extern "C" fn vim_key_from_gdk(keyval: c_uint, state: gdk::GdkModifierType) 
         if shift && keyval != key(gdk::GDK_KEY_asciicircum) && keyval != key(gdk::GDK_KEY_underscore) && keyval != key(gdk::GDK_KEY_at) {
             return 0; // Ctrl+Shift+V and friends stay with GTK
         }
-        // SAFETY: a plain conversion of GDK
-        let lower = unsafe { gdk::gdk_keyval_to_lower(keyval) };
+        let lower = to_lower(keyval);
         if lower >= key(gdk::GDK_KEY_a) && lower <= key(gdk::GDK_KEY_z) {
             return vim_key_normalize(ctrl(b'a' + (lower - key(gdk::GDK_KEY_a)) as u8));
         }
@@ -93,16 +93,16 @@ pub extern "C" fn vim_key_from_gdk(keyval: c_uint, state: gdk::GdkModifierType) 
             _ => 0,
         };
     }
-    // SAFETY: plain conversions of GDK and GLib
-    let uc = unsafe { gdk::gdk_keyval_to_unicode(keyval) };
-    if uc == 0 || unsafe { glib::g_unichar_iscntrl(uc) } != 0 {
+    let uc = to_unicode(keyval);
+    // g_unichar_iscntrl(): the general category Cc
+    if uc == 0 || char::from_u32(uc).is_some_and(char::is_control) {
         return 0;
     }
     uc
 }
 
 /// Canonical form of a key
-pub extern "C" fn vim_key_normalize(k: u32) -> u32 {
+pub fn vim_key_normalize(k: u32) -> u32 {
     match k {
         0x1b => KEY_ESC,
         0x0d => KEY_CR,
@@ -125,11 +125,8 @@ pub extern "C" fn vim_key_normalize(k: u32) -> u32 {
 }
 
 /// Append one key to a key string
-///
-/// # Safety
-/// `s` is a GString.
-pub unsafe extern "C" fn vim_keys_append(s: *mut glib::GString, k: u32) {
-    glib::g_string_append_unichar(s, k);
+pub fn vim_keys_append(s: &mut Vec<u8>, k: u32) {
+    push_char(s, k);
 }
 
 const NAMED_KEYS: &[(&[u8], u32)] = &[
@@ -155,7 +152,7 @@ const NAMED_KEYS: &[(&[u8], u32)] = &[
     (b"bar", b'|' as u32),
 ];
 
-/// "<Esc>", "<C-r>", "<lt>"... to a key string
+/// "<Esc>", "<CR>", "<BS>", "<Tab>", "<C-r>", "<lt>"... to a key string
 pub fn from_notation(p: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -191,15 +188,7 @@ pub fn from_notation(p: &[u8]) -> Vec<u8> {
     out
 }
 
-/// "<Esc>", "<CR>", "<BS>", "<Tab>", "<C-r>", "<lt>"... to a key string
-///
-/// # Safety
-/// `notation` is NULL or a C string.
-pub unsafe extern "C" fn vim_keys_from_notation(notation: *const c_char) -> *mut c_char {
-    strdup(&from_notation(cstr(notation).unwrap_or_default()))
-}
-
-/// Readable form of a key string
+/// Readable form of a key string ("^[" style for :registers and showcmd)
 pub fn to_display(keys: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -234,12 +223,4 @@ pub fn to_display(keys: &[u8]) -> Vec<u8> {
         i = next(keys, i);
     }
     out
-}
-
-/// Readable form of a key string ("^[" style for :registers and showcmd)
-///
-/// # Safety
-/// `keys` is NULL or a C string.
-pub unsafe extern "C" fn vim_keys_to_display(keys: *const c_char) -> *mut c_char {
-    strdup(&to_display(cstr(keys).unwrap_or_default()))
 }
