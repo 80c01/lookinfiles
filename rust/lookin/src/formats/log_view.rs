@@ -1,26 +1,27 @@
 //! Log file preview (formats/log_view.rs)
 
-use crate::preview::preview_doc::{self as doc, PreviewDoc};
+#![forbid(unsafe_code)]
+
+use crate::preview::preview_doc::{self as doc, DocWriter};
 use crate::glib;
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::c_int;
 
 // LogLevel
-const NONE: c_int = 0;
-const DEBUG: c_int = 1;
-const INFO: c_int = 2;
-const WARNING: c_int = 3;
-const ERROR: c_int = 4;
+pub const NONE: c_int = 0;
+pub const DEBUG: c_int = 1;
+pub const INFO: c_int = 2;
+pub const WARNING: c_int = 3;
+pub const ERROR: c_int = 4;
 
-/// LOG_VIEW_MAX_LINES
-const MAX_LINES: u32 = 5000;
+/// The lines shown: the last ones
+pub const MAX_LINES: u32 = 5000;
 
-/// LogStats
-#[repr(C)]
+/// What log_view_append() counted
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LogStats {
-    pub lines: c_uint,
-    pub errors: c_uint,
-    pub warnings: c_uint,
+    pub lines: u32,
+    pub errors: u32,
+    pub warnings: u32,
 }
 
 fn digits(p: &[u8], n: usize) -> bool {
@@ -166,35 +167,10 @@ pub fn line_level(line: &[u8]) -> (c_int, usize, usize) {
     (NONE, 0, 0)
 }
 
-/// # Safety
-/// `line` holds len bytes.
-pub unsafe extern "C" fn log_view_timestamp_length(line: *const c_char, len: usize) -> usize {
-    if line.is_null() || len == 0 {
-        return 0;
-    }
-    timestamp_length(std::slice::from_raw_parts(line.cast(), len))
-}
-
-/// # Safety
-/// `line` holds len bytes; `word_start` and `word_len` are NULL or valid.
-pub unsafe extern "C" fn log_view_line_level(line: *const c_char, len: usize, word_start: *mut usize, word_len: *mut usize) -> c_int {
-    let line = if line.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(line.cast(), len) };
-    let (level, start, n) = line_level(line);
-    if level != NONE {
-        if !word_start.is_null() {
-            *word_start = start;
-        }
-        if !word_len.is_null() {
-            *word_len = n;
-        }
-    }
-    level
-}
-
-/// # Safety
-/// `doc` is a PreviewDoc; `text` holds len bytes; `stats` is NULL or valid.
-pub unsafe extern "C" fn log_view_append(d: *mut PreviewDoc, text: *const c_char, len: usize, stats: *mut LogStats) {
-    let text: &[u8] = if text.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len) };
+/// Writes the last MAX_LINES lines of a log, its timestamps and levels
+/// styled, and counts them
+pub fn log_view_append(d: &mut DocWriter, text: &[u8]) -> LogStats {
+    let len = text.len();
     // Start of the last MAX_LINES lines
     let mut start = len;
     let mut count = 0;
@@ -215,14 +191,14 @@ pub unsafe extern "C" fn log_view_append(d: *mut PreviewDoc, text: *const c_char
         let nl = rest.iter().position(|&c| c == b'\n');
         let line = &rest[..nl.unwrap_or(rest.len())];
         let shown = line.strip_suffix(b"\r").unwrap_or(line);
-        let line_start = doc::preview_doc_offset(d);
-        doc::append(d, shown);
-        doc::append(d, b"\n");
+        let line_start = d.offset();
+        d.append(shown);
+        d.append(b"\n");
         s.lines += 1;
         let ts = timestamp_length(shown);
         if ts > 0 {
             let chars = glib::utf8_strlen(&shown[..ts]) as c_int;
-            doc::preview_doc_add_span(d, line_start, line_start + chars, doc::STYLE_DIM);
+            d.add_span(line_start, line_start + chars, doc::STYLE_DIM);
         }
         let (level, ws, wl) = line_level(shown);
         if level != NONE {
@@ -233,19 +209,17 @@ pub unsafe extern "C" fn log_view_append(d: *mut PreviewDoc, text: *const c_char
                 INFO => doc::STYLE_INFO,
                 _ => doc::STYLE_DIM,
             };
-            doc::preview_doc_add_span(d, a, a + wl as c_int, style);
+            d.add_span(a, a + wl as c_int, style);
             if level == ERROR || level == WARNING {
-                doc::preview_doc_add_span(d, a, a + wl as c_int, doc::STYLE_BOLD);
+                d.add_span(a, a + wl as c_int, doc::STYLE_BOLD);
             }
-            s.errors += (level == ERROR) as c_uint;
-            s.warnings += (level == WARNING) as c_uint;
+            s.errors += (level == ERROR) as u32;
+            s.warnings += (level == WARNING) as u32;
         }
         match nl {
             Some(n) => rest = &rest[n + 1..],
             None => break,
         }
     }
-    if !stats.is_null() {
-        *stats = s;
-    }
+    s
 }

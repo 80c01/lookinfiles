@@ -1,8 +1,8 @@
 //! log_view: timestamps, levels, tail of logs.
 
-use crate::support::preview_doc::Doc;
 use crate::support::Suite;
-use lookin::formats::log_view::{log_view_append, log_view_line_level, log_view_timestamp_length, LogStats};
+use lookin::formats::log_view::{self, line_level, log_view_append, timestamp_length, LogStats};
+use lookin::preview::preview_doc::OwnedDoc;
 
 pub const SUITE: Suite = Suite {
     name: "log_view",
@@ -11,31 +11,28 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// LogLevel, LOG_VIEW_MAX_LINES (formats/log_view.rs)
-const LOG_LEVEL_NONE: i32 = 0;
-const LOG_LEVEL_DEBUG: i32 = 1;
-const LOG_LEVEL_INFO: i32 = 2;
-const LOG_LEVEL_WARNING: i32 = 3;
+const LOG_LEVEL_NONE: i32 = log_view::NONE;
+const LOG_LEVEL_DEBUG: i32 = log_view::DEBUG;
+const LOG_LEVEL_INFO: i32 = log_view::INFO;
+const LOG_LEVEL_WARNING: i32 = log_view::WARNING;
 const LOG_LEVEL_ERROR: i32 = gtk4::glib::ffi::G_LOG_LEVEL_ERROR as i32;
-const LOG_VIEW_MAX_LINES: u32 = 5000;
+const LOG_VIEW_MAX_LINES: u32 = log_view::MAX_LINES;
 
 #[allow(non_snake_case)]
 fn TS(s: &str) -> usize {
-    // SAFETY: s holds len bytes
-    unsafe { log_view_timestamp_length(s.as_ptr().cast(), s.len()) }
+    timestamp_length(s.as_bytes())
 }
 
 fn level(line: &str, start: &mut usize) -> i32 {
-    let mut len = 0usize;
-    // SAFETY: line holds len bytes; valid pointers
-    unsafe { log_view_line_level(line.as_ptr().cast(), line.len(), start, &mut len) }
+    let (level, at, _) = line_level(line.as_bytes());
+    if level != LOG_LEVEL_NONE {
+        *start = at;
+    }
+    level
 }
 
-fn append_text(doc: &Doc, text: &[u8]) -> LogStats {
-    let mut stats = LogStats { lines: 0, errors: 0, warnings: 0 };
-    // SAFETY: a live document, text holds len bytes
-    unsafe { log_view_append(doc.ptr(), text.as_ptr().cast(), text.len(), &mut stats) };
-    stats
+fn append_text(doc: &mut OwnedDoc, text: &[u8]) -> LogStats {
+    log_view_append(&mut doc.writer(), text)
 }
 
 fn timestamps() {
@@ -69,18 +66,18 @@ fn levels() {
 
 fn append() {
     let text = std::fs::read_to_string("tests/fixtures/preview/app.log").unwrap();
-    let doc = Doc::new();
-    let stats = append_text(&doc, text.as_bytes());
+    let mut doc = OwnedDoc::new();
+    let stats = append_text(&mut doc, text.as_bytes());
     assert_eq!(stats.lines, 9);
     assert_eq!(stats.errors, 2);
     assert_eq!(stats.warnings, 1);
-    assert_eq!(doc.text(), text);
+    assert_eq!(doc.text(), text.as_bytes());
 }
 
 fn last_lines() {
     let text: String = (1..=LOG_VIEW_MAX_LINES + 10).map(|i| format!("line {i}\n")).collect();
-    let doc = Doc::new();
-    let stats = append_text(&doc, text.as_bytes());
+    let mut doc = OwnedDoc::new();
+    let stats = append_text(&mut doc, text.as_bytes());
     assert_eq!(stats.lines, LOG_VIEW_MAX_LINES);
-    assert!(doc.text().starts_with("line 11\n"));
+    assert!(doc.text().starts_with(b"line 11\n"));
 }

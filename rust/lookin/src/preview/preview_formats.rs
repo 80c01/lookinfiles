@@ -698,8 +698,8 @@ unsafe fn build_log(input: &PreviewInput, _cancellable: *mut c_void, _error: *mu
         None => (input.text, input.text_len),
     };
     let body = Doc::new();
-    let mut stats = log_view::LogStats::default();
-    log_view::log_view_append(body.0, text, len, &mut stats);
+    let text = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast(), len) };
+    let stats = log_view::log_view_append(&mut pd::DocWriter::from_raw(body.0), text);
     let doc = mono_doc(false);
     fields(doc).scroll_to_end = 1;
     let lines = count(stats.lines as u64);
