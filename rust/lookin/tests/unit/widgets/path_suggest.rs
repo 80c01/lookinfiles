@@ -30,8 +30,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // PathSuggestKind (path_suggest.h)
-const PATH_SUGGEST_FOLDERS: c_int = 0;
-const PATH_SUGGEST_PROGRAMS: c_int = 1;
+use lookin::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_PROGRAMS};
 
 thread_local! {
     static ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };

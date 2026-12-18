@@ -39,8 +39,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// PREVIEW_FOLD_AUTO, PREVIEW_FOLD_OPEN (src/preview/preview_doc.h)
-const PREVIEW_FOLD_AUTO: c_int = 0;
+use lookin::preview::preview_doc::PREVIEW_FOLD_AUTO;
 const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;
 /// PREVIEW_FOLD_MARK_OPEN (src/preview/preview_doc.h)
 const MARK_OPEN: &str = "\u{25BE}";

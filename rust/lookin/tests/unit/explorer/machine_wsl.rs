@@ -17,7 +17,7 @@ use lookin::explorer::explorer_tree::{
 };
 use lookin::explorer::machine_wsl::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
@@ -36,10 +36,10 @@ type Row = *mut ExplorerRow;
 
 // Row types (src/explorer/local_machine.h, src/explorer/machine_wsl.h) and
 // SIDEBAR_VIEW_REMOTE (src/core/app_types.h)
-const LOCAL_MACHINE_ROW: &CStr = c"local_machine";
-const MACHINE_WSL_ROW: &CStr = c"machine_wsl";
+use lookin::explorer::local_machine::LOCAL_MACHINE_ROW;
+use lookin::explorer::machine_wsl::MACHINE_WSL_ROW;
 const WSL_DISTRO_ROW: &CStr = c"wsl_distro";
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
+use lookin::core::app_types::SIDEBAR_VIEW_REMOTE;
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };

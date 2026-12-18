@@ -47,12 +47,8 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// FILE_KIND_TEXT, FILE_KIND_MARKDOWN (src/core/file_types.h)
-const FILE_KIND_TEXT: c_int = 0;
-const FILE_KIND_MARKDOWN: c_int = 1;
-/// PREVIEW_BYTES, PREVIEW_THRESHOLD (src/core/app_types.h)
-const PREVIEW_BYTES: usize = 64 * 1024;
-const PREVIEW_THRESHOLD: usize = 512 * 1024;
+use lookin::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_TEXT};
+use lookin::core::app_types::{PREVIEW_BYTES, PREVIEW_THRESHOLD};
 
 thread_local! {
     /// The events seen, in order
@@ -370,7 +366,7 @@ fn files() {
     // Past PREVIEW_THRESHOLD: cut, with its header
     let mut big = String::new();
     let mut i = 0;
-    while big.len() < PREVIEW_THRESHOLD + 1000 {
+    while big.len() < (PREVIEW_THRESHOLD as usize) + 1000 {
         big.push_str(&format!("line {i}\n"));
         i += 1;
     }

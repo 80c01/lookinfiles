@@ -5,7 +5,6 @@ use crate::support::code_types::{CODE_SYM_FIELD, CODE_SYM_FUNCTION, CODE_SYM_MET
 use crate::support::{borrowed, cstr, owned, Suite};
 use lookin::code::lsp_protocol::*;
 use lookin::glib::{ptr_array_items, GPtrArray};
-use std::ffi::c_int;
 use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
@@ -29,8 +28,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // LspSeverity (src/code/lsp_protocol.h)
-const LSP_SEVERITY_ERROR: c_int = 1;
-const LSP_SEVERITY_WARNING: c_int = 2;
+use lookin::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING};
 
 fn parse(json: &str) -> *mut LspMessage {
     let j = cstr(json);

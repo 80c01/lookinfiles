@@ -59,9 +59,7 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-/// FILE_KIND_TEXT, FILE_KIND_PDF (src/core/file_types.h)
-const FILE_KIND_TEXT: c_int = 0;
-const FILE_KIND_PDF: c_int = 5;
+use lookin::core::file_types::{FILE_KIND_PDF, FILE_KIND_TEXT};
 
 // cairo's PDF and PostScript surfaces (cairo-pdf.h, cairo-ps.h): not in
 // the bindings' default features

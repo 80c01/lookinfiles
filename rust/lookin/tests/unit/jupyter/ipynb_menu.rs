@@ -32,7 +32,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // IPYNB_CELL_CODE of src/jupyter/ipynb_doc.h
-const IPYNB_CELL_CODE: i32 = 0;
+use lookin::jupyter::ipynb_doc::IPYNB_CELL_CODE;
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -215,7 +215,7 @@ fn cell_menu() {
         assert_calls("status(Modified,0) rebuild(2)");
         assert_eq!((*t).anchor, 0);
         assert_eq!(n_cells(t), n + 1);
-        assert_eq!(ipynb_doc_cell_type((*t).doc.cast(), 2), IPYNB_CELL_CODE);
+        assert_eq!(ipynb_doc_cell_type((*t).doc.cast(), 2), (IPYNB_CELL_CODE as i32));
         choose(t, 2, "Insert Code Cell Below");
         assert_calls("status(Modified,0) rebuild(3)");
         assert_eq!(n_cells(t), n + 2);

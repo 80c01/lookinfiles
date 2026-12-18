@@ -6,11 +6,8 @@ use glib::ffi::{GArray, GBytes, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint};
 
 // src/office/slide_render.h
-pub const SLIDE_NO_COLOR: u32 = 0xFFFF_FFFF;
-pub const SLIDE_ALIGN_CENTER: c_int = 1;
-pub const SLIDE_ALIGN_JUSTIFY: c_int = 3;
-pub const SLIDE_ANCHOR_MIDDLE: c_int = 1;
-pub const SLIDE_ANCHOR_BOTTOM: c_int = 2;
+pub use lookin::office::slide_render::{SLIDE_ALIGN_CENTER, SLIDE_ALIGN_JUSTIFY, SLIDE_ANCHOR_BOTTOM,
+                                       SLIDE_ANCHOR_MIDDLE, SLIDE_NO_COLOR};
 pub const SLIDE_GEOM_ELLIPSE: c_int = 2;
 pub const SLIDE_GEOM_PENTAGON: c_int = 14;
 pub const SLIDE_GEOM_PATH: c_int = 15;

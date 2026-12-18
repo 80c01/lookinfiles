@@ -26,16 +26,10 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// TEXT_SEARCH_MAX_FILE_BYTES (src/search/text_search.h:
-/// CODE_INDEX_MAX_FILE_BYTES)
-const TEXT_SEARCH_MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
-/// TEXT_SEARCH_MAX_RESULTS (src/search/text_search.h:
-/// CODE_INDEX_MAX_REFERENCES)
-const TEXT_SEARCH_MAX_RESULTS: u32 = 5000;
+use lookin::search::text_search::{TEXT_SEARCH_MAX_FILE_BYTES, TEXT_SEARCH_MAX_RESULTS};
 // TextSearchStop (src/search/text_search.h)
 const TEXT_SEARCH_DONE: c_int = 0;
-const TEXT_SEARCH_MAX_RESULTS_HIT: c_int = 1;
-const TEXT_SEARCH_MAX_BYTES_HIT: c_int = 2;
+use lookin::search::text_search::{TEXT_SEARCH_MAX_BYTES_HIT, TEXT_SEARCH_MAX_RESULTS_HIT};
 
 /// TextFileMatch (src/search/text_search.h; the Rust struct keeps its
 /// fields private)
@@ -172,7 +166,7 @@ fn search_case() {
     assert_eq!(search(&files, "", &ANY), "");
 
     // A file over TEXT_SEARCH_MAX_FILE_BYTES is skipped and counted
-    let big = vec![b'a'; TEXT_SEARCH_MAX_FILE_BYTES + 1];
+    let big = vec![b'a'; (TEXT_SEARCH_MAX_FILE_BYTES as usize) + 1];
     files.add(write_file(&root, "big.txt", &big));
     let n = with_refs("aa", &ANY, &files, Some(&mut stats), |refs| refs.len());
     assert_eq!(n, 2);

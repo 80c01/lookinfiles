@@ -53,11 +53,8 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-/// SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_BOOKMARKS (app_types.h)
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
-/// FILE_KIND_TEXT (file_types.h)
-const FILE_KIND_TEXT: c_int = 0;
+use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
+use lookin::core::file_types::FILE_KIND_TEXT;
 
 thread_local! {
     static ROOT: RefCell<String> = const { RefCell::new(String::new()) };

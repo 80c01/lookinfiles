@@ -54,11 +54,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // PaneZone (widgets/pane_geometry.h)
-const PANE_ZONE_CENTER: c_int = 0;
-const PANE_ZONE_LEFT: c_int = 1;
-const PANE_ZONE_RIGHT: c_int = 2;
-const PANE_ZONE_TOP: c_int = 3;
-const PANE_ZONE_BOTTOM: c_int = 4;
+use lookin::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT,
+                                     PANE_ZONE_TOP};
 
 thread_local! {
     static LOG: RefCell<String> = const { RefCell::new(String::new()) };

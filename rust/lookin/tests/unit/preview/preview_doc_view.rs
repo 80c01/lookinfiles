@@ -51,8 +51,7 @@ const PREVIEW_STYLE_COLOR: c_int = 39;
 const PREVIEW_STYLE_HIGHLIGHT: c_int = 40;
 const PREVIEW_STYLE_PARAGRAPH: c_int = 41;
 const PREVIEW_STYLE_OUTLINE6: c_int = 47;
-const PREVIEW_DOC_HTML: c_int = 1;
-const PREVIEW_DOC_MARKDOWN: c_int = 2;
+use lookin::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 const PREVIEW_ALIGN_RIGHT: c_int = 2;
 const PANGO_SCALE: c_int = 1024;
 

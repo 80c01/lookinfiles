@@ -31,8 +31,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // IpynbCellType of src/jupyter/ipynb_doc.h
-const IPYNB_CELL_CODE: i32 = 0;
-const IPYNB_CELL_MARKDOWN: i32 = 1;
+use lookin::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN};
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -151,11 +150,11 @@ fn buttons() {
         (*t).current = 2;
         click(bar, "Insert Code Cell Below (Alt+Enter)");
         assert_calls("status(Modified,0) rebuild(3)");
-        assert_eq!(ipynb_doc_cell_type((*t).doc.cast(), 3), IPYNB_CELL_CODE);
+        assert_eq!(ipynb_doc_cell_type((*t).doc.cast(), 3), (IPYNB_CELL_CODE as i32));
         (*t).current = 2;
         click(bar, "Insert Markdown Cell Below");
         assert_calls("status(Modified,0) rebuild(3)");
-        assert_eq!(ipynb_doc_cell_type((*t).doc.cast(), 3), IPYNB_CELL_MARKDOWN);
+        assert_eq!(ipynb_doc_cell_type((*t).doc.cast(), 3), (IPYNB_CELL_MARKDOWN as i32));
         assert_eq!(ipynb_doc_n_cells((*t).doc.cast()), 6);
         ipynb_doc_remove_cell((*t).doc.cast(), 3); // as it was
         ipynb_doc_remove_cell((*t).doc.cast(), 3);

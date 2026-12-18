@@ -19,8 +19,7 @@ pub const SUITE: Suite = Suite {
 // src/core/containers.h
 const CONTAINER_ENGINE_DOCKER: i32 = 0;
 const CONTAINER_ENGINE_PODMAN: i32 = 1;
-const CONTAINER_STOP: i32 = 1;
-const CONTAINER_RESTART: i32 = 2;
+use lookin::core::containers::{CONTAINER_RESTART, CONTAINER_STOP};
 const CONTAINERS_FORMAT: &str = "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.CreatedAt}}|{{.Ports}}";
 
 /// The containers parsed, freed with it

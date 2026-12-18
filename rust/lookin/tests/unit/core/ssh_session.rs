@@ -34,7 +34,7 @@ const SSH_ARGV_MASTER: c_int = 1 << 1;
 const SSH_ARGV_NO_MUX: c_int = 1 << 2;
 const SSH_TRANSPORT_OPENSSH_MUX: c_int = 1;
 #[cfg(have_libssh)]
-const SSH_TRANSPORT_LIBSSH: c_int = 2;
+use lookin::core::ssh_session::SSH_TRANSPORT_LIBSSH;
 
 static TMP_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 

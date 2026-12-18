@@ -25,9 +25,9 @@ pub const SUITE: Suite = Suite {
 // OrgTsField of src/org/org_time.h
 const ORG_TS_FIELD_YEAR: c_int = 0;
 const ORG_TS_FIELD_MONTH: c_int = 1;
-const ORG_TS_FIELD_DAY: c_int = 2;
+use lookin::org::org_time::ORG_TS_FIELD_DAY;
 const ORG_TS_FIELD_HOUR: c_int = 3;
-const ORG_TS_FIELD_MINUTE: c_int = 4;
+use lookin::org::org_time::ORG_TS_FIELD_MINUTE;
 const ORG_TS_FIELD_REPEAT: c_int = 5;
 
 /// OrgTimestamp of src/org/org_time.h (its Rust fields are private)

@@ -24,10 +24,8 @@ pub const SUITE: Suite = Suite {
 
 // DeepSearchState (src/search/deep_search.h)
 const DEEP_SEARCH_DONE: c_int = 1;
-const DEEP_SEARCH_STOPPED: c_int = 2;
-const DEEP_SEARCH_NO_FOLDER: c_int = 4;
-/// DEEP_KIND_FOLDERS (src/search/deep_query.h)
-const DEEP_KIND_FOLDERS: c_int = 2;
+use lookin::search::deep_search::{DEEP_SEARCH_NO_FOLDER, DEEP_SEARCH_STOPPED};
+use lookin::search::deep_query::DEEP_KIND_FOLDERS;
 
 fn write_file(root: &str, rel: &str, text: &[u8]) {
     let path = Path::new(root).join(rel);

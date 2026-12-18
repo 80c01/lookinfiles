@@ -31,15 +31,9 @@ pub const SUITE: Suite = Suite {
 const FIXTURE: &str = "tests/fixtures/jupyter/roundtrip.ipynb";
 
 // IpynbCellType and IpynbOutputKind of src/jupyter/ipynb_doc.h
-const IPYNB_CELL_CODE: c_int = 0;
-const IPYNB_CELL_MARKDOWN: c_int = 1;
-const IPYNB_CELL_RAW: c_int = 2;
-const IPYNB_OUTPUT_TEXT: c_int = 0;
-const IPYNB_OUTPUT_ERROR: c_int = 1;
-const IPYNB_OUTPUT_IMAGE: c_int = 2;
-const IPYNB_OUTPUT_MATH: c_int = 3;
-const IPYNB_OUTPUT_HTML: c_int = 4;
-const IPYNB_OUTPUT_MARKDOWN: c_int = 5;
+use lookin::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CELL_RAW, IPYNB_OUTPUT_ERROR,
+                                 IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE, IPYNB_OUTPUT_MARKDOWN,
+                                 IPYNB_OUTPUT_MATH, IPYNB_OUTPUT_TEXT};
 
 /// IpynbOutput of ipynb_doc.h (its Rust fields are crate-private)
 #[repr(C)]
@@ -193,8 +187,8 @@ fn read_cells() {
         assert_eq!(doc.str_of(ipynb_doc_kernel(doc.0)), Some("Python 3"));
     }
     assert_eq!(doc.n_cells(), 2);
-    assert_eq!(doc.cell_type(0), IPYNB_CELL_MARKDOWN);
-    assert_eq!(doc.cell_type(1), IPYNB_CELL_CODE);
+    assert_eq!(doc.cell_type(0), (IPYNB_CELL_MARKDOWN as c_int));
+    assert_eq!(doc.cell_type(1), (IPYNB_CELL_CODE as c_int));
     assert_eq!(doc.source(0).as_deref(), Some("# Titre é\n\"quoted\" \\ tab\there"));
     assert_eq!(doc.count(0), -1);
     assert_eq!(doc.count(1), 3);
@@ -222,11 +216,11 @@ fn edit() {
     assert!(doc.json().contains("\"metadata\": {},\n   \"source\": []\n  },"));
 
     // Code to Markdown: no outputs nor execution count; and back
-    doc.set_type(1, IPYNB_CELL_MARKDOWN);
+    doc.set_type(1, IPYNB_CELL_MARKDOWN as c_int);
     let out = doc.json();
     assert!(!out.contains("\"outputs\""));
     assert!(!out.contains("\"execution_count\""));
-    doc.set_type(1, IPYNB_CELL_CODE);
+    doc.set_type(1, IPYNB_CELL_CODE as c_int);
     let out = doc.json();
     assert!(out.contains(
         "   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"e5f6a7b8\",\n\
@@ -244,9 +238,9 @@ fn cells_and_outputs() {
         assert_eq!(doc.count(1), -1);
         assert_eq!(doc.outputs(1, 0).len(), 0);
 
-        let at = doc.insert(99, IPYNB_CELL_RAW);
+        let at = doc.insert(99, IPYNB_CELL_RAW as c_int);
         assert_eq!(at, 2);
-        assert_eq!(doc.cell_type(2), IPYNB_CELL_RAW);
+        assert_eq!(doc.cell_type(2), (IPYNB_CELL_RAW as c_int));
         doc.set_source(2, "raw");
         doc.move_cell(2, 0);
         assert_eq!(doc.source(0).as_deref(), Some("raw"));
@@ -259,7 +253,7 @@ fn cells_and_outputs() {
         assert!(ipynb_doc_take_cell(doc.0, 9).is_null());
         ipynb_cell_free(ipynb_doc_take_cell(doc.0, 1));
         assert_eq!(doc.n_cells(), 2);
-        assert_eq!(doc.cell_type(0), IPYNB_CELL_MARKDOWN);
+        assert_eq!(doc.cell_type(0), (IPYNB_CELL_MARKDOWN as c_int));
     }
 }
 
@@ -274,7 +268,7 @@ fn new_and_invalid() {
     assert!(out.ends_with("\"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n"));
     // What it writes reads back
     let again = parse(out.as_bytes(), None).expect("read back");
-    assert_eq!(again.cell_type(0), IPYNB_CELL_CODE);
+    assert_eq!(again.cell_type(0), (IPYNB_CELL_CODE as c_int));
     drop(again);
     drop(doc);
 
@@ -336,7 +330,7 @@ fn long_output_and_image() {
         assert_eq!(o.text(), Some("a table"));
     }
     // nbformat 4.2: new cells have no id
-    doc.insert(0, IPYNB_CELL_MARKDOWN);
+    doc.insert(0, IPYNB_CELL_MARKDOWN as c_int);
     assert!(doc.json().starts_with(
         "{\n \"nbformat\": 4,\n \"nbformat_minor\": 2,\n \"metadata\": {},\n\
          \x20\"cells\": [\n  {\n   \"cell_type\": \"markdown\",\n   \"metadata\": {},\n\
@@ -381,7 +375,7 @@ fn keys() {
     assert_ne!(k0, 0);
     assert_ne!(k0, k1);
     assert_eq!(doc.key(9), 0);
-    let k2 = doc.key(doc.insert(0, IPYNB_CELL_CODE));
+    let k2 = doc.key(doc.insert(0, IPYNB_CELL_CODE as c_int));
     assert_eq!(doc.find(k1), 2);
     doc.move_cell(2, 0);
     assert_eq!(doc.find(k1), 0);
@@ -444,7 +438,7 @@ fn split() {
     assert_eq!(doc.n_cells(), 2);
     assert_eq!(doc.source(0).as_deref(), Some("x = 1"));
     assert_eq!(doc.source(1).as_deref(), Some("y = 2"));
-    assert_eq!(doc.cell_type(0), IPYNB_CELL_CODE);
+    assert_eq!(doc.cell_type(0), (IPYNB_CELL_CODE as c_int));
     assert_eq!(doc.count(0), -1);
     assert_eq!(doc.count(1), 3);
     assert_eq!(doc.find(key), 1);
@@ -503,9 +497,9 @@ fn merge() {
     let doc = Nb::new();
     doc.set_source(0, "a = 1\n");
     doc.set_count(0, 2);
-    doc.set_source(doc.insert(1, IPYNB_CELL_MARKDOWN), "  \n");
-    doc.set_source(doc.insert(2, IPYNB_CELL_CODE), "b = 2");
-    doc.set_source(doc.insert(3, IPYNB_CELL_CODE), "c");
+    doc.set_source(doc.insert(1, IPYNB_CELL_MARKDOWN as c_int), "  \n");
+    doc.set_source(doc.insert(2, IPYNB_CELL_CODE as c_int), "b = 2");
+    doc.set_source(doc.insert(3, IPYNB_CELL_CODE as c_int), "c");
     let key = doc.key(0);
     assert!(!merge_cells(&doc, 1, 1));
     assert!(!merge_cells(&doc, 2, 9));
@@ -513,7 +507,7 @@ fn merge() {
     assert_eq!(doc.n_cells(), 2);
     assert_source(&doc, 0, "a = 1\n\nb = 2");
     assert_source(&doc, 1, "c");
-    assert_eq!(doc.cell_type(0), IPYNB_CELL_CODE);
+    assert_eq!(doc.cell_type(0), (IPYNB_CELL_CODE as c_int));
     assert_eq!(doc.count(0), -1);
     assert_eq!(doc.key(0), key);
     drop(doc);
@@ -572,7 +566,7 @@ fn append_outputs() {
     let mut error = null_mut();
     assert!(!doc.append_output(0, "[1]", Some(&mut error)));
     clear_error(&mut error);
-    doc.set_type(0, IPYNB_CELL_MARKDOWN);
+    doc.set_type(0, IPYNB_CELL_MARKDOWN as c_int);
     assert!(!doc.append_output(0, s1, Some(&mut error)));
     clear_error(&mut error);
 }

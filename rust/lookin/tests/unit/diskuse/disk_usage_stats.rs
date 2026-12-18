@@ -40,9 +40,7 @@ const DISK_AGE_DAY: c_int = 0;
 const DISK_SIZE_EMPTY: c_int = 0;
 const DISK_SIZE_1M: c_int = 5;
 // GitFilterMode (git_filter.h)
-const GIT_FILTER_NONE: c_int = 0;
-const GIT_FILTER_REPO: c_int = 1;
-const GIT_FILTER_IGNORED: c_int = 2;
+use lookin::git::git_filter::{GIT_FILTER_IGNORED, GIT_FILTER_NONE, GIT_FILTER_REPO};
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };

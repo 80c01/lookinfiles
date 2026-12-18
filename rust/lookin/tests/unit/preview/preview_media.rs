@@ -35,11 +35,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// FileKind of file_types.h
-const FILE_KIND_IMAGE: c_int = 4;
-const FILE_KIND_PDF: c_int = 5;
-const FILE_KIND_VIDEO: c_int = 6;
-const FILE_KIND_AUDIO: c_int = 7;
+use lookin::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_IMAGE, FILE_KIND_PDF, FILE_KIND_VIDEO};
 
 type W = *mut g::GtkWidget;
 

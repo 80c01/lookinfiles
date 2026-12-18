@@ -48,11 +48,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // APP_RESPONSE_* (widgets/dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
+use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 // SidebarView (core/app_types.h)
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
+use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 
 const HOST: &str = "file-actions-test-host";
 const REMOTE: &str = "/virtual/fa";

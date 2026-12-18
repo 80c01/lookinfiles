@@ -59,8 +59,7 @@ pub const SUITE: Suite = Suite {
 
 // AppEvent (core/app_events.h)
 // FileKind (core/file_types.h)
-const FILE_KIND_TEXT: c_int = 0;
-const FILE_KIND_IMAGE: c_int = 4;
+use lookin::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_TEXT};
 
 thread_local! {
     static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };

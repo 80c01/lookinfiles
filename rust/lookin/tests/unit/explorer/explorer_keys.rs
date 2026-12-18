@@ -60,26 +60,18 @@ pub const SUITE: Suite = Suite {
 };
 
 // SidebarView of app_types.h
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
-const SIDEBAR_VIEW_NOTES: c_int = 2;
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
+use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES,
+                              SIDEBAR_VIEW_REMOTE};
 // EditorMode of app_types.h
-const EDITOR_MODE_NOTEPAD: c_int = 0;
-const EDITOR_MODE_VIM: c_int = 1;
-const EDITOR_MODE_EMACS: c_int = 2;
+use lookin::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 // NavPrefix of explorer/nav_keys.h
-const NAV_PREFIX_CTRL_W: c_int = 3;
+use lookin::explorer::nav_keys::NAV_PREFIX_CTRL_W;
 // FileKind of core/file_types.h
-const FILE_KIND_TEXT: c_int = 0;
-const FILE_KIND_MARKDOWN: c_int = 1;
-const FILE_KIND_IMAGE: c_int = 4;
-const FILE_KIND_VIDEO: c_int = 6;
-const FILE_KIND_AUDIO: c_int = 7;
-const FILE_KIND_BINARY: c_int = 8;
+use lookin::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_BINARY, FILE_KIND_IMAGE, FILE_KIND_MARKDOWN,
+                               FILE_KIND_TEXT, FILE_KIND_VIDEO};
 // AppEvent of core/app_events.h
 // AppResponse of widgets/dialog.h
-const APP_RESPONSE_CANCEL: c_int = -6;
+use lookin::widgets::dialog::APP_RESPONSE_CANCEL;
 
 const SHIFT: c_uint = gdk::GDK_SHIFT_MASK;
 const CTRL: c_uint = gdk::GDK_CONTROL_MASK;

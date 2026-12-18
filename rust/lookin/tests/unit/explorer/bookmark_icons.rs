@@ -31,9 +31,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // PathKind (src/core/path_kind.h), SidebarView (src/core/app_types.h)
-const PATH_KIND_UNKNOWN: c_int = 0;
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
+use lookin::core::path_kind::PATH_KIND_UNKNOWN;
+use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 
 type Row = *mut ExplorerRow;
 

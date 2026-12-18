@@ -32,8 +32,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// LAYOUT_TOOL_PREVIEW (layout_store.h)
-const LAYOUT_TOOL_PREVIEW: c_int = -1;
+use lookin::workspace::layout_store::LAYOUT_TOOL_PREVIEW;
 
 /// TermLayoutNode as C sees it (layout_store.h)
 #[repr(C)]

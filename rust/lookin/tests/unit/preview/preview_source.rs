@@ -25,8 +25,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// PREVIEW_BYTES (core/app_types.h)
-const PREVIEW_BYTES: usize = 64 * 1024;
+use lookin::core::app_types::PREVIEW_BYTES;
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 static RUNTIME: OnceLock<PathBuf> = OnceLock::new();

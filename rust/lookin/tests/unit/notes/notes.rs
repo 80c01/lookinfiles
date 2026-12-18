@@ -42,11 +42,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // SidebarView (app_types.h)
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_NOTES: c_int = 2;
+use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES};
 // AppResponse (dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CLOSE: c_int = -7;
+use lookin::widgets::dialog::{APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 
 thread_local! {
     static CFG: RefCell<Option<PathBuf>> = const { RefCell::new(None) };

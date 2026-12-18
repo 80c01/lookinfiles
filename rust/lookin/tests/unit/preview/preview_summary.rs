@@ -46,8 +46,7 @@ const PREVIEW_SUMMARY_HEADING: c_int = 2;
 const PREVIEW_SUMMARY_ITEM: c_int = 3;
 /// FILE_FAMILY_CODE (src/core/file_types.h)
 const FILE_FAMILY_CODE: c_int = 5;
-/// DEEP_KIND_FILES (src/search/deep_query.h)
-const DEEP_KIND_FILES: c_int = 1;
+use lookin::search::deep_query::DEEP_KIND_FILES;
 type Row = *mut lookin::explorer::explorer_row::ExplorerRow;
 
 /// CANVAS_PAGE_FILE (src/canvas/canvas_doc.h)

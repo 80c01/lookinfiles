@@ -203,9 +203,7 @@ fn playing(f: &Fixture) -> bool {
     unsafe { g::gtk_media_stream_get_playing(stream_of(f)) != 0 }
 }
 
-/// FileKind of file_types.h
-const FILE_KIND_IMAGE: std::ffi::c_int = 4;
-const FILE_KIND_VIDEO: std::ffi::c_int = 6;
+use lookin::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_VIDEO};
 
 use gtk4::gdk::ffi as gdk;
 
@@ -235,7 +233,7 @@ fn page() {
         assert!(gobject::g_type_check_instance_is_a(stream_of(&f).cast(), g::gtk_media_file_get_type()) != 0);
     }
     // No file: nothing to seek
-    detected(&f, FILE_KIND_VIDEO);
+    detected(&f, FILE_KIND_VIDEO as std::ffi::c_int);
     assert!(!seek_key(f.app, gdk::GDK_KEY_Right, 0));
 
     let notes = path_of("notes.mkv");
@@ -314,7 +312,7 @@ fn raw() {
     let text = buffer_text(&f);
     assert!(text.ends_with("[ Cannot open file for reading ]\n"));
     // No seek in the raw view
-    detected(&f, FILE_KIND_VIDEO);
+    detected(&f, FILE_KIND_VIDEO as std::ffi::c_int);
     assert!(!seek_key(f.app, gdk::GDK_KEY_Right, 0));
     // SAFETY: the app
     unsafe { preview_state_set_raw(f.app, 0) };
@@ -394,7 +392,7 @@ fn play() {
     assert!(poll_until(&f, not_seeking));
 
     // The seek keys: 5 s, held to the end and the start
-    detected(&f, FILE_KIND_VIDEO);
+    detected(&f, FILE_KIND_VIDEO as std::ffi::c_int);
     assert!(seek_key(f.app, gdk::GDK_KEY_Right, 0));
     assert!(poll_until(&f, not_seeking));
     // SAFETY: the page's stream
@@ -409,7 +407,7 @@ fn play() {
     assert!(!seek_key(f.app, gdk::GDK_KEY_Right, gdk::GDK_SHIFT_MASK));
     assert!(!seek_key(f.app, gdk::GDK_KEY_Right, gdk::GDK_SUPER_MASK));
     assert!(!seek_key(f.app, gdk::GDK_KEY_Up, 0));
-    detected(&f, FILE_KIND_IMAGE);
+    detected(&f, FILE_KIND_IMAGE as std::ffi::c_int);
     assert!(!seek_key(f.app, gdk::GDK_KEY_Right, 0));
 
     // Not a video: the warning, hidden with the next file
@@ -418,7 +416,7 @@ fn play() {
     assert!(label_of(&f, "video-status").starts_with("Media playback warning: "));
     assert!(label_of(&f, "video-status").ends_with(" (press 'm' to inspect raw file details)"));
     // A seek key on it (cannot seek): taken all the same
-    detected(&f, FILE_KIND_VIDEO);
+    detected(&f, FILE_KIND_VIDEO as std::ffi::c_int);
     assert!(seek_key(f.app, gdk::GDK_KEY_Right, 0));
     render(f.app, Some("clip.mkv"), Some(&path_of("clip.mkv")));
     assert!(!visible(find_named(f.stack, "video-status")));

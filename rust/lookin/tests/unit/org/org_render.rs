@@ -31,7 +31,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // OrgGlobalFold of src/org/org_render.h
-const ORG_GLOBAL_SHOW_ALL: c_int = 0;
+use lookin::org::org_render::ORG_GLOBAL_SHOW_ALL;
 const ORG_GLOBAL_OVERVIEW: c_int = 1;
 const ORG_GLOBAL_CONTENTS: c_int = 2;
 // MdObjectKind of src/markup/md_out.h

@@ -24,9 +24,7 @@ pub const SUITE: Suite = Suite {
 /// NOTES_STORE_MANIFEST (notes_store.h)
 const NOTES_STORE_MANIFEST: &str = "notes.xml";
 // NoteType (note_types.h)
-const NOTE_TYPE_TEXT: c_int = 0;
-const NOTE_TYPE_MARKDOWN: c_int = 1;
-const NOTE_TYPE_CANVAS: c_int = 3;
+use lookin::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN, NOTE_TYPE_TEXT};
 
 fn write_file(dir: &Path, name: &str, text: &str) {
     std::fs::create_dir_all(dir).unwrap();

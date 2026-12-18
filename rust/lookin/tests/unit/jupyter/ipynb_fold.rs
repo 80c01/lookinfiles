@@ -31,10 +31,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // Of src/jupyter/ipynb_doc.h
-const IPYNB_CELL_MARKDOWN: i32 = 1;
-const IPYNB_FLAG_HEADING_COLLAPSED: i32 = 0;
-const IPYNB_FLAG_OUTPUTS_HIDDEN: i32 = 1;
-const IPYNB_FLAG_SOURCE_HIDDEN: i32 = 2;
+use lookin::jupyter::ipynb_doc::{IPYNB_CELL_MARKDOWN, IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN,
+                                 IPYNB_FLAG_SOURCE_HIDDEN};
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -77,7 +75,7 @@ unsafe fn fold_tab() -> (*mut IpynbTab, *mut g::GtkWidget) {
             let view = view_of(t, i);
             let cell = g::gtk_widget_get_parent(view);
             let head = g::gtk_widget_get_first_child(cell);
-            if ipynb_doc_cell_type((*t).doc.cast(), i) == IPYNB_CELL_MARKDOWN {
+            if ipynb_doc_cell_type((*t).doc.cast(), i) == (IPYNB_CELL_MARKDOWN as i32) {
                 ipynb_fold_add_heading(t, i, view, head, cell);
             } else {
                 ipynb_fold_add_source(t, i, view, head, cell);
@@ -205,7 +203,7 @@ fn sections() {
         emit_clicked(arrow);
         assert_calls("status(Modified,0) focus(0,0)");
         assert_shown(t, "100011");
-        assert!(flag(t, 0, IPYNB_FLAG_HEADING_COLLAPSED));
+        assert!(flag(t, 0, IPYNB_FLAG_HEADING_COLLAPSED as i32));
         assert!((*t).dirty != 0);
         assert_eq!(arrow_icon(arrow), Some("pan-end-symbolic"));
         assert_eq!(tooltip(arrow), Some("Unfold Section (Tab)"));
@@ -247,7 +245,7 @@ fn sections() {
         assert_calls("status(Modified,0) focus(0,0)");
         ipynb_fold_cycle_all(t);
         assert_shown(t, "111111");
-        assert!(!flag(t, 4, IPYNB_FLAG_HEADING_COLLAPSED));
+        assert!(!flag(t, 4, IPYNB_FLAG_HEADING_COLLAPSED as i32));
         take_calls();
         done(t, win);
     }
@@ -279,7 +277,7 @@ fn source() {
         assert!(g::gtk_widget_has_focus(view) != 0);
         emit_clicked(arrow);
         assert_calls("focus(1,0) status(Modified,0) info"); // the note focused: the cell count shown again
-        assert!(flag(t, 1, IPYNB_FLAG_SOURCE_HIDDEN));
+        assert!(flag(t, 1, IPYNB_FLAG_SOURCE_HIDDEN as i32));
         assert!(!visible(view));
         assert!(ipynb_fold_source_note(t, 1) == note);
         assert!(g::gtk_widget_has_focus(note) != 0);
@@ -307,7 +305,7 @@ fn source() {
         assert!(!visible(note));
         assert!(g::gtk_widget_has_focus(view) != 0);
         // Folded by the notebook (as read): shown folded once refreshed
-        ipynb_doc_set_cell_flag((*t).doc.cast(), 3, IPYNB_FLAG_SOURCE_HIDDEN, 1);
+        ipynb_doc_set_cell_flag((*t).doc.cast(), 3, IPYNB_FLAG_SOURCE_HIDDEN as i32, 1);
         ipynb_fold_refresh_source(t, 3);
         assert!(!ipynb_fold_source_note(t, 3).is_null());
         assert!(ipynb_fold_source_note(t, 0).is_null()); // a heading
@@ -340,7 +338,7 @@ fn outputs() {
         // Folded by its head
         emit_clicked(head);
         assert_calls("status(Modified,0)");
-        assert!(flag(t, 1, IPYNB_FLAG_OUTPUTS_HIDDEN));
+        assert!(flag(t, 1, IPYNB_FLAG_OUTPUTS_HIDDEN as i32));
         assert!(!visible(outputs_of(1)));
         assert!(visible(note));
         assert_eq!(label(note), Some("2 outputs hidden"));

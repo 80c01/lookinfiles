@@ -22,8 +22,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // FileKind (src/core/file_types.h)
-const FILE_KIND_TEXT: c_int = 0;
-const FILE_KIND_MARKDOWN: c_int = 1;
+use lookin::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_TEXT};
 
 /// AppData app = {0}
 fn new_app() -> Box<AppData> {

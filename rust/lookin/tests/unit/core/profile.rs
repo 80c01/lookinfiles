@@ -24,8 +24,7 @@ pub const SUITE: Suite = Suite {
 
 /// PROFILE_SLOW_FRAME_US of src/core/profile.h
 const PROFILE_SLOW_FRAME_US: i64 = 16667;
-/// PROFILE_MS_LEN of src/core/profile.h
-const PROFILE_MS_LEN: usize = 32;
+use lookin::core::profile::PROFILE_MS_LEN;
 
 /// glibc 2.33 or later (the C tested __GLIBC__ / __GLIBC_MINOR__): the
 /// malloc counters of the sample and the report

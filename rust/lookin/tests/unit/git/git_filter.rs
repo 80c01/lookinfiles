@@ -17,9 +17,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // GitFilterMode (src/git/git_filter.h)
-const GIT_FILTER_NONE: c_int = 0;
-const GIT_FILTER_REPO: c_int = 1;
-const GIT_FILTER_IGNORED: c_int = 2;
+use lookin::git::git_filter::{GIT_FILTER_IGNORED, GIT_FILTER_NONE, GIT_FILTER_REPO};
 
 fn child_named(node: *mut DiskNode, name: &str) -> *mut DiskNode {
     // SAFETY: node is NULL or a node of a live scan

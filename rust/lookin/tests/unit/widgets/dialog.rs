@@ -26,9 +26,7 @@ pub const SUITE: Suite = Suite {
 /// AppResponse (dialog.h)
 const APP_RESPONSE_NONE: c_int = -1;
 const APP_RESPONSE_DELETE_EVENT: c_int = -4;
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
-const APP_RESPONSE_YES: c_int = -8;
+use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_YES};
 
 fn expect_critical(pattern: &std::ffi::CStr) {
     // SAFETY: a C string

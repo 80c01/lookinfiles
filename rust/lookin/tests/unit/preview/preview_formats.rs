@@ -35,13 +35,11 @@ pub const SUITE: Suite = Suite {
 };
 
 // FileKind (src/core/file_types.h)
-const FILE_KIND_TEXT: c_int = 0;
-const FILE_KIND_IMAGE: c_int = 4;
-const FILE_KIND_BINARY: c_int = 8;
+use lookin::core::file_types::{FILE_KIND_BINARY, FILE_KIND_IMAGE, FILE_KIND_TEXT};
 const FILE_KIND_EXECUTABLE: c_int = 9;
 const FILE_KIND_DOCUMENT: c_int = 10;
 const FILE_KIND_SPREADSHEET: c_int = 11;
-const FILE_KIND_PRESENTATION: c_int = 12;
+use lookin::core::file_types::FILE_KIND_PRESENTATION;
 const FILE_KIND_EBOOK: c_int = 13;
 const FILE_KIND_ARCHIVE: c_int = 14;
 const FILE_KIND_DATABASE: c_int = 16;
@@ -63,8 +61,7 @@ const FILE_KIND_TRANSLATION: c_int = 33;
 const FILE_KIND_PARQUET: c_int = 40;
 // PreviewDocFormat (src/preview/preview_doc.h)
 const PREVIEW_DOC_TEXT: c_int = 0;
-const PREVIEW_DOC_HTML: c_int = 1;
-const PREVIEW_DOC_MARKDOWN: c_int = 2;
+use lookin::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 /// G_IO_ERROR_NOT_SUPPORTED (gio/gioenums.h)
 const G_IO_ERROR_NOT_SUPPORTED: c_int = 15;
 

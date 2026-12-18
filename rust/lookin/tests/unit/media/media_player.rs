@@ -152,7 +152,7 @@ mod played {
     use gtk4::gdk::ffi as gdk;
     use gtk4::glib::ffi as glib;
 
-    pub const SECOND: i64 = 1_000_000;
+    pub use lookin::core::countdown::SECOND;
 
     fn now() -> i64 {
         // SAFETY: a plain GLib call

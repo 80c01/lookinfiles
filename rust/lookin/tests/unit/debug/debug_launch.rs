@@ -27,14 +27,13 @@ pub const SUITE: Suite = Suite {
 };
 
 // DebugKind (debug_launch.h)
-const DEBUG_KIND_NONE: c_int = 0;
+use lookin::debug::debug_launch::DEBUG_KIND_NONE;
 const DEBUG_KIND_NATIVE: c_int = 1;
-const DEBUG_KIND_PYTHON: c_int = 2;
+use lookin::debug::debug_launch::DEBUG_KIND_PYTHON;
 // DebugAdapter (debug_launch.h)
-const DEBUG_ADAPTER_NONE: c_int = 0;
+use lookin::debug::debug_launch::DEBUG_ADAPTER_NONE;
 const DEBUG_ADAPTER_LLDB: c_int = 1;
-const DEBUG_ADAPTER_GDB: c_int = 2;
-const DEBUG_ADAPTER_DEBUGPY: c_int = 3;
+use lookin::debug::debug_launch::{DEBUG_ADAPTER_DEBUGPY, DEBUG_ADAPTER_GDB};
 
 /// DebugLaunch (debug_launch.h; its Rust fields are private to the crate)
 #[repr(C)]

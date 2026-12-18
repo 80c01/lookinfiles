@@ -23,7 +23,7 @@ use std::ffi::{c_char, c_void, CStr};
 use std::ptr::null_mut;
 
 // IPYNB_CELL_CODE of src/jupyter/ipynb_doc.h
-const IPYNB_CELL_CODE: i32 = 0;
+use lookin::jupyter::ipynb_doc::IPYNB_CELL_CODE;
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -208,7 +208,7 @@ pub unsafe fn tab(json: Option<&str>) -> (*mut IpynbTab, *mut g::GtkWidget) {
             Some(j) => ipynb_doc_parse(j.as_ptr().cast(), j.len(), null_mut()).cast(),
             None => {
                 let d = ipynb_doc_new();
-                ipynb_doc_insert_cell(d, 0, IPYNB_CELL_CODE);
+                ipynb_doc_insert_cell(d, 0, IPYNB_CELL_CODE as i32);
                 d.cast()
             }
         };

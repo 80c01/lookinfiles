@@ -42,15 +42,9 @@ const fn vt_color_indexed(i: u32) -> u32 {
 const fn vt_color_rgb(r: u32, g: u32, b: u32) -> u32 {
     0x02000000 | (r << 16) | (g << 8) | b
 }
-const VT_ATTR_BOLD: u16 = 1 << 0;
-const VT_ATTR_INVERSE: u16 = 1 << 5;
-const VT_ATTR_WIDE_TAIL: u16 = 1 << 8;
-const VT_MODE_APP_CURSOR: c_uint = 1 << 0;
-const VT_MODE_BRACKETED_PASTE: c_uint = 1 << 1;
-const VT_MODE_ALT_SCREEN: c_uint = 1 << 2;
-const VT_MODE_CURSOR_HIDDEN: c_uint = 1 << 3;
-const VT_MODE_FOCUS_EVENTS: c_uint = 1 << 4;
-const VT_CHANGE_TITLE: c_uint = 1 << 0;
+use lookin::terminal::vt_screen::{VT_ATTR_BOLD, VT_ATTR_INVERSE, VT_ATTR_WIDE_TAIL, VT_CHANGE_TITLE,
+                                  VT_MODE_ALT_SCREEN, VT_MODE_APP_CURSOR, VT_MODE_BRACKETED_PASTE,
+                                  VT_MODE_CURSOR_HIDDEN, VT_MODE_FOCUS_EVENTS};
 
 /// VtCell of src/terminal/vt_screen.h (the Rust keeps its fields private)
 #[repr(C)]

@@ -36,8 +36,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // IpynbCellType of src/jupyter/ipynb_doc.h
-const IPYNB_CELL_CODE: i32 = 0;
-const IPYNB_CELL_MARKDOWN: i32 = 1;
+use lookin::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN};
 
 const CTRL_SHIFT: gd::GdkModifierType = gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK;
 
@@ -266,11 +265,11 @@ fn move_type() {
         assert_sources(t, "b|c|d|a");
         // The type: only the cells of another type, made Markdown still edited
         (*t).anchor = 0;
-        ipynb_select_set_type(t, 0, IPYNB_CELL_CODE);
+        ipynb_select_set_type(t, 0, IPYNB_CELL_CODE as i32);
         assert_calls("");
-        ipynb_select_set_type(t, 0, IPYNB_CELL_MARKDOWN);
+        ipynb_select_set_type(t, 0, IPYNB_CELL_MARKDOWN as i32);
         assert_calls("status(Modified,0) rebuild(0)");
-        assert_eq!(ipynb_doc_cell_type((*t).doc.cast(), 0), IPYNB_CELL_MARKDOWN);
+        assert_eq!(ipynb_doc_cell_type((*t).doc.cast(), 0), (IPYNB_CELL_MARKDOWN as i32));
         assert!(gl::g_hash_table_contains((*t).editing.cast(), key(t, 0) as usize as *mut c_void) != 0);
         done(t, win);
     }

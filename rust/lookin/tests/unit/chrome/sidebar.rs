@@ -43,13 +43,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // SidebarView (app_types.h)
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
-const SIDEBAR_VIEW_NOTES: c_int = 2;
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
-const SIDEBAR_VIEW_GAMES: c_int = 4;
-/// APP_RESPONSE_CANCEL (dialog.h)
-const APP_RESPONSE_CANCEL: c_int = -6;
+use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
+                              SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
+use lookin::widgets::dialog::APP_RESPONSE_CANCEL;
 
 thread_local! {
     static ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };

@@ -50,8 +50,7 @@ mod t {
     use std::time::{Duration, Instant};
 
     // src/terminal/term_widget.h
-    const VTE_PTY_DEFAULT: c_int = 0;
-    const VTE_FORMAT_TEXT: c_int = 1;
+    use lookin::terminal::term_widget::{VTE_FORMAT_TEXT, VTE_PTY_DEFAULT};
     const VTE_PROPERTY_ID_XTERM_TITLE: c_int = 1;
     const VTE_TERMPROP_XTERM_TITLE: &str = "xterm.title";
     // GIOErrorEnum (gio/gioenums.h)

@@ -57,12 +57,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // SidebarView of app_types.h
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
+use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 // FileKind of file_types.h
-const FILE_KIND_TEXT: c_int = 0;
-const FILE_KIND_VIDEO: c_int = 6;
+use lookin::core::file_types::{FILE_KIND_TEXT, FILE_KIND_VIDEO};
 
 type Row = *mut ExplorerRow;
 type Tree = *mut c_void;

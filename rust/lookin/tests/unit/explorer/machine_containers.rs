@@ -56,16 +56,13 @@ pub const SUITE: Suite = Suite {
 
 const HOST: &str = "mctest-host";
 // SidebarView of app_types.h
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
+use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 // Row types of explorer/local_machine.h and explorer/machine_containers.h
 const LOCAL_MACHINE_ROW: &str = "local_machine";
 const CONTAINERS_ROW: &str = "containers";
 // core/containers.h
 const CONTAINERS_FORMAT: &str = "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.CreatedAt}}|{{.Ports}}";
-const CONTAINER_START: c_int = 0;
-const CONTAINER_STOP: c_int = 1;
-const CONTAINER_RESTART: c_int = 2;
+use lookin::core::containers::{CONTAINER_RESTART, CONTAINER_START, CONTAINER_STOP};
 
 type Row = *mut ExplorerRow;
 

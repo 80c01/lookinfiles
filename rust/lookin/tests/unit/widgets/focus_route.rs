@@ -41,11 +41,8 @@ pub const SUITE: Suite = Suite {
 
 // NavAction, NavPrefix (nav_keys.h)
 const NAV_DOWN: c_int = 3;
-const NAV_PANEL_NEXT: c_int = 19;
-const NAV_PANEL_PREV: c_int = 20;
-const NAV_TAB_NEXT: c_int = 23;
-const NAV_TAB_CLOSE: c_int = 25;
-const NAV_PREFIX_NONE: c_int = 0;
+use lookin::explorer::nav_keys::{NAV_PANEL_NEXT, NAV_PANEL_PREV, NAV_PREFIX_NONE, NAV_TAB_CLOSE,
+                                 NAV_TAB_NEXT};
 const NAV_PREFIX_G: c_int = 1;
 /// GTK_INVALID_LIST_POSITION (gtktypes.h)
 const GTK_INVALID_LIST_POSITION: c_uint = u32::MAX;

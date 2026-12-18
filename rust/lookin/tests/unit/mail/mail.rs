@@ -53,17 +53,17 @@ pub const SUITE: Suite = Suite {
 
 // Constants of src/core/file_types.h, src/preview/preview_doc.h,
 // src/mail/mail_box.h, src/mail/mail_dir.h, src/mail/mail_store.h
-const FILE_KIND_TEXT: c_int = 0;
+use lookin::core::file_types::FILE_KIND_TEXT;
 const FILE_KIND_DIFF: c_int = 24;
 const FILE_KIND_OLE: c_int = 31;
 const FILE_KIND_MAIL: c_int = 32;
 const PREVIEW_DOC_TEXT: c_int = 0;
-const PREVIEW_DOC_HTML: c_int = 1;
+use lookin::preview::preview_doc::PREVIEW_DOC_HTML;
 const MAIL_BOX_FULL_SCAN: usize = 16 * 1024 * 1024;
 const MAIL_DIR_NONE: c_int = 0;
 const MAIL_DIR_MAILDIR: c_int = 1;
 const MAIL_DIR_MH: c_int = 2;
-const MAIL_STORE_HEADER_BYTES: usize = 1024;
+use lookin::mail::mail_store::MAIL_STORE_HEADER_BYTES;
 
 /// A parsed message, freed with it
 struct Msg(*mut MailMessage);

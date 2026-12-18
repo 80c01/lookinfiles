@@ -20,7 +20,7 @@ const MD_OBJECT_GLYPH: c_int = 1;
 /// MD_OUT_OBJECT_CHAR (src/markup/md_out.h)
 const MD_OUT_OBJECT_CHAR: &str = "\u{fffc}";
 // OrgGlobalFold (src/org/org_render.h)
-const ORG_GLOBAL_SHOW_ALL: c_int = 0;
+use lookin::org::org_render::ORG_GLOBAL_SHOW_ALL;
 
 fn html() {
     let text = cstr("<h1>Titre</h1><p>Un <b>gras</b> et <i>é</i>.</p><img src=\"/no/such.png\" alt=\"pic\">");

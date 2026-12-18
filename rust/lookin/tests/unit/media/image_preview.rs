@@ -41,10 +41,7 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-/// FileKind values (src/core/file_types.h)
-const FILE_KIND_TEXT: c_int = 0;
-const FILE_KIND_IMAGE: c_int = 4;
-const FILE_KIND_PDF: c_int = 5;
+use lookin::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_PDF, FILE_KIND_TEXT};
 const FILE_KIND_DOCUMENT: c_int = 10;
 
 thread_local! {

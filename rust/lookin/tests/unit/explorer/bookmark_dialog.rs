@@ -42,10 +42,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // AppResponse of widgets/dialog.h
-const APP_RESPONSE_REJECT: c_int = -2;
+use lookin::widgets::dialog::APP_RESPONSE_REJECT;
 const APP_RESPONSE_DELETE_EVENT: c_int = -4;
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
+use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 fn init() {
     setenv("LANGUAGE", "C");

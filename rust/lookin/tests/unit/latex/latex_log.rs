@@ -21,10 +21,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// LatexMessageKind (latex_log.h)
-const LATEX_MSG_ERROR: c_int = 0;
-const LATEX_MSG_WARNING: c_int = 1;
-const LATEX_MSG_BADBOX: c_int = 2;
+use lookin::latex::latex_log::{LATEX_MSG_BADBOX, LATEX_MSG_ERROR, LATEX_MSG_WARNING};
 
 /// The messages of a log, unreferenced when dropped
 struct Msgs(*mut GPtrArray);

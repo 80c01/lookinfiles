@@ -60,8 +60,7 @@ const PREFIX: &str = "mdtest-";
 const MACHINE_DISKS_ROW: &str = "remote_disks";
 const MACHINE_HINT_ROW: &str = "remote_hint";
 // SidebarView (core/app_types.h)
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
+use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 
 /// The rest of the right pane, not there. reload_directory() forgets the
 /// file shown (the real preview_state): a marker file is put in the

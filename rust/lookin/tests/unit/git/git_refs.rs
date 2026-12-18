@@ -16,10 +16,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // GitRefKind (git_refs.h)
-const GIT_REF_HEAD: c_int = 0;
-const GIT_REF_BRANCH: c_int = 1;
-const GIT_REF_TAG: c_int = 2;
-const GIT_REF_REMOTE: c_int = 3;
+use lookin::git::git_refs::{GIT_REF_BRANCH, GIT_REF_HEAD, GIT_REF_REMOTE, GIT_REF_TAG};
 
 // libgit2 (git2.h); a git_oid in a buffer large enough for any hash
 type Oid = [u8; 64];

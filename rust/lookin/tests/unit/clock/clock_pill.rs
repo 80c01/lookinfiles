@@ -24,9 +24,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // SettingsExpiry of src/core/settings_store.h
-const SETTINGS_EXPIRY_RESTART: c_int = 0;
-const SETTINGS_EXPIRY_STOP: c_int = 1;
-const SETTINGS_EXPIRY_COUNT_ON: c_int = 2;
+use lookin::core::settings_store::{SETTINGS_EXPIRY_COUNT_ON, SETTINGS_EXPIRY_RESTART, SETTINGS_EXPIRY_STOP};
 
 fn init() {
     setenv("LOOKIN_CLOCK_FROZEN", "1");

@@ -52,16 +52,13 @@ pub const SUITE: Suite = Suite {
 };
 
 // SidebarView of app_types.h
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
+use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 // EditorMode of app_types.h
-const EDITOR_MODE_NOTEPAD: c_int = 0;
-const EDITOR_MODE_VIM: c_int = 1;
-const EDITOR_MODE_ORGMODE: c_int = 3;
+use lookin::core::app_types::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 // FileKind of core/file_types.h
-const FILE_KIND_TEXT: c_int = 0;
+use lookin::core::file_types::FILE_KIND_TEXT;
 // AppResponse of widgets/dialog.h
-const APP_RESPONSE_CANCEL: c_int = -6;
+use lookin::widgets::dialog::APP_RESPONSE_CANCEL;
 // GDK_BUTTON_SECONDARY of gdk/gdkenums.h
 const BUTTON_SECONDARY: c_uint = 3;
 

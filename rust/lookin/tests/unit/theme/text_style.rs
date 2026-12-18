@@ -12,7 +12,6 @@ use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::theme::text_style::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::ptr::null;
 
@@ -24,9 +23,9 @@ const CASES: &[(&str, fn())] = &[("view", view), ("code_file", code_file)];
 pub const SUITE: Suite = Suite { name: "text_style", display: true, cases: CASES, init: Some(init), fini: Some(fini), ..Suite::BASE };
 
 // PREVIEW_TEXT_PADDING_X / _Y and TEXT_SCROLLBAR_CLEARANCE (src/core/app_types.h)
-const PREVIEW_TEXT_PADDING_X: c_int = 10;
-const PREVIEW_TEXT_PADDING_Y: c_int = 6;
-const TEXT_SCROLLBAR_CLEARANCE: c_int = 14;
+use lookin::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, TEXT_SCROLLBAR_CLEARANCE};
+#[cfg(have_gsv)]
+use std::ffi::c_int;
 
 thread_local! {
     static CACHE: RefCell<PathBuf> = RefCell::new(PathBuf::new());

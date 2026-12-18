@@ -38,9 +38,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // NavStyle (nav_keys.h)
-const NAV_STYLE_NOTEPAD: c_int = 0;
-const NAV_STYLE_VIM: c_int = 1;
-const NAV_STYLE_EMACS: c_int = 2;
+use lookin::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 // CodeSymbolKind (code_symbol.h)
 const CODE_SYM_FUNCTION: c_int = 0;
 const CODE_SYM_METHOD: c_int = 1;

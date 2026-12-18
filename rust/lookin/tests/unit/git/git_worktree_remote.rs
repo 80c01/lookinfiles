@@ -4,7 +4,6 @@ use crate::support::{borrowed, cstr, owned, Suite};
 use glib::ffi::{g_ptr_array_unref, GPtrArray};
 use lookin::git::git_worktree::GitChange;
 use lookin::git::git_worktree_remote::{git_remote_parse_changes, git_remote_patch_of};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "git_worktree_remote",
@@ -14,9 +13,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // GitChangeGroup (src/git/git_worktree.h)
-const GIT_CHANGE_STAGED: c_int = 0;
-const GIT_CHANGE_UNSTAGED: c_int = 1;
-const GIT_CHANGE_UNTRACKED: c_int = 2;
+use lookin::git::git_worktree::{GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHANGE_UNTRACKED};
 
 fn len(a: *mut GPtrArray) -> u32 {
     // SAFETY: a live array

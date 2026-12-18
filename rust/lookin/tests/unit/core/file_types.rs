@@ -32,19 +32,13 @@ pub const SUITE: Suite = Suite {
 };
 
 // FileKind of src/core/file_types.h
-const FILE_KIND_TEXT: c_int = 0;
-const FILE_KIND_MARKDOWN: c_int = 1;
-const FILE_KIND_HTML: c_int = 2;
-const FILE_KIND_ORG: c_int = 3;
-const FILE_KIND_IMAGE: c_int = 4;
-const FILE_KIND_PDF: c_int = 5;
-const FILE_KIND_VIDEO: c_int = 6;
-const FILE_KIND_AUDIO: c_int = 7;
-const FILE_KIND_BINARY: c_int = 8;
+use lookin::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_BINARY, FILE_KIND_HTML, FILE_KIND_IMAGE,
+                               FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_PDF, FILE_KIND_TEXT,
+                               FILE_KIND_VIDEO};
 const FILE_KIND_EXECUTABLE: c_int = 9;
 const FILE_KIND_DOCUMENT: c_int = 10;
 const FILE_KIND_SPREADSHEET: c_int = 11;
-const FILE_KIND_PRESENTATION: c_int = 12;
+use lookin::core::file_types::FILE_KIND_PRESENTATION;
 const FILE_KIND_EBOOK: c_int = 13;
 const FILE_KIND_ARCHIVE: c_int = 14;
 const FILE_KIND_FONT: c_int = 15;
@@ -81,8 +75,7 @@ const FILE_FAMILY_AUDIO: c_int = 3;
 const FILE_FAMILY_ARCHIVES: c_int = 4;
 const FILE_FAMILY_CODE: c_int = 5;
 const FILE_FAMILY_PROGRAMS: c_int = 6;
-const FILE_FAMILY_OTHER: c_int = 7;
-const FILE_FAMILY_COUNT: c_int = 8;
+use lookin::core::file_types::{FILE_FAMILY_COUNT, FILE_FAMILY_OTHER};
 
 /// An OLE2 header as the C's `static const guchar ole[]`: sizeof counts its
 /// terminating NUL

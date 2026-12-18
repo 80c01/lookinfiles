@@ -13,9 +13,7 @@ use lookin::core::path_copy::{path_copy, path_copy_has_relative};
 pub const SUITE: Suite = Suite { name: "path_copy", display: true, cases: &[("copy", copy)], init: Some(init), ..Suite::BASE };
 
 // PathCopyKind (src/core/path_copy.h)
-const PATH_COPY_NAME: i32 = 0;
-const PATH_COPY_RELATIVE: i32 = 1;
-const PATH_COPY_ABSOLUTE: i32 = 2;
+use lookin::core::path_copy::{PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
 
 fn init() {
     setenv("LANGUAGE", "C");

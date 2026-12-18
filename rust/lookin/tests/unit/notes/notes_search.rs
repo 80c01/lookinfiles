@@ -19,8 +19,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // NOTE_TYPE_* (src/notes/note_types.h)
-const NOTE_TYPE_MARKDOWN: c_int = 1;
-const NOTE_TYPE_CANVAS: c_int = 3;
+use lookin::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN};
 
 type DescribeFunc =
     unsafe extern "C" fn(*mut AppData, *const c_char, *mut *mut c_char, *mut *mut c_char, *mut *mut c_char) -> c_int;

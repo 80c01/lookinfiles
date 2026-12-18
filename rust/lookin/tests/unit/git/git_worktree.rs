@@ -28,9 +28,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // GitChangeGroup (git_worktree.h)
-const GIT_CHANGE_STAGED: c_int = 0;
-const GIT_CHANGE_UNSTAGED: c_int = 1;
-const GIT_CHANGE_UNTRACKED: c_int = 2;
+use lookin::git::git_worktree::{GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHANGE_UNTRACKED};
 
 // libgit2 (git2.h); a git_oid in a buffer large enough for any hash
 type Oid = [u8; 64];

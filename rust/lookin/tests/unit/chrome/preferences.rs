@@ -41,23 +41,14 @@ pub const SUITE: Suite = Suite {
 
 // SettingsEditor, SettingsPanel, SettingsPlace, SettingsSsh, SettingsExpiry
 // and SETTINGS_MIN_WIDTH (settings_store.h)
-const SETTINGS_EDITOR_NOTEPAD: c_int = 0;
-const SETTINGS_EDITOR_VIM: c_int = 1;
-const SETTINGS_EDITOR_EMACS: c_int = 2;
-const SETTINGS_MIN_WIDTH: c_int = 400;
-const SETTINGS_PANEL_HIDE: c_int = 2;
-const SETTINGS_PLACE_BELOW: c_int = 1;
-const SETTINGS_SSH_AUTO: c_int = 0;
-const SETTINGS_SSH_OPENSSH: c_int = 2;
-const SETTINGS_EXPIRY_COUNT_ON: c_int = 2;
+use lookin::core::settings_store::{SETTINGS_EDITOR_EMACS, SETTINGS_EDITOR_NOTEPAD, SETTINGS_EDITOR_VIM,
+                                   SETTINGS_EXPIRY_COUNT_ON, SETTINGS_MIN_WIDTH, SETTINGS_PANEL_HIDE,
+                                   SETTINGS_PLACE_BELOW, SETTINGS_SSH_AUTO, SETTINGS_SSH_OPENSSH};
 /// PREFERENCES_APPEARANCE (preferences.h)
 const PREFERENCES_APPEARANCE: &str = "appearance";
-/// SSH_TRANSPORT_LIBSSH (ssh_session.h)
-const SSH_TRANSPORT_LIBSSH: c_int = 2;
+use lookin::core::ssh_session::SSH_TRANSPORT_LIBSSH;
 // AppResponse (dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
-const APP_RESPONSE_CLOSE: c_int = -7;
+use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 
 type Act = fn(*mut GtkWidget);
 

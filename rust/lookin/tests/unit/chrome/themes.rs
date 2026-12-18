@@ -47,19 +47,13 @@ pub const SUITE: Suite = Suite {
 
 /// THEME_DEFAULT_NAME (theme_store.h)
 const THEME_DEFAULT_NAME: &str = "Dark Modern";
-/// FONT_UI, FONT_CODE, FONTS_MAX_SIZE (fonts.h)
-const FONT_UI: c_int = 0;
-const FONT_CODE: c_int = 1;
-const FONTS_MAX_SIZE: c_int = 72;
+use lookin::theme::fonts::{FONTS_MAX_SIZE, FONT_CODE, FONT_UI};
 /// THEMES_RESPONSE_* (themes.h)
 const THEMES_RESPONSE_SAVE_AS: c_int = 1;
 const THEMES_RESPONSE_EDIT: c_int = 2;
 const THEMES_RESPONSE_DELETE: c_int = 3;
 const THEMES_RESPONSE_FROM_IMAGE: c_int = 4;
-/// APP_RESPONSE_* (dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
-const APP_RESPONSE_CLOSE: c_int = -7;
+use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 
 thread_local! {
     static ROOT: RefCell<PathBuf> = RefCell::new(PathBuf::new());

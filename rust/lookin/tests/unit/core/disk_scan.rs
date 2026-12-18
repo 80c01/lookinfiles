@@ -35,7 +35,7 @@ const DISK_AGE_DAY: usize = 0;
 const DISK_SIZE_EMPTY: usize = 0;
 const DISK_SIZE_TINY: usize = 1;
 const DISK_SIZE_1K: usize = 2;
-const DISK_SIZE_COUNT: usize = 10;
+use lookin::core::disk_scan::DISK_SIZE_COUNT;
 const DISK_FILTER_KEEP: c_int = 0;
 const DISK_FILTER_SKIP: c_int = 1;
 const DISK_FILTER_ALL: c_int = 2;

@@ -49,8 +49,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// FILE_KIND_PDF (file_types.h)
-const FILE_KIND_PDF: c_int = 5;
+use lookin::core::file_types::FILE_KIND_PDF;
 
 extern "C" {
     // cairo-pdf.h (cairo is linked; the crate's binding leaves it out)

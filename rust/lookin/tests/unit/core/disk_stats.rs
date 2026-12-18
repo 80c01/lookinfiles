@@ -34,7 +34,7 @@ const DISK_SIZE_10M: c_int = 6;
 const DISK_SIZE_100M: c_int = 7;
 const DISK_SIZE_1G: c_int = 8;
 const DISK_SIZE_HUGE: c_int = 9;
-const DISK_SIZE_COUNT: c_int = 10;
+use lookin::core::disk_scan::DISK_SIZE_COUNT;
 const DISK_KIND_DOCUMENTS: usize = 0;
 const DISK_KIND_IMAGES: usize = 1;
 const DISK_KIND_VIDEOS: usize = 2;
@@ -95,7 +95,7 @@ fn size_groups() {
     assert_eq!(disk_size_of((10u64 << 30) - 1), DISK_SIZE_1G);
     assert_eq!(disk_size_of(10u64 << 30), DISK_SIZE_HUGE);
     assert_eq!(disk_size_of(u64::MAX), DISK_SIZE_HUGE);
-    for g in 0..DISK_SIZE_COUNT {
+    for g in 0..(DISK_SIZE_COUNT as c_int) {
         assert_ne!(s(disk_size_name(g)), Some(""));
         assert_ne!(s(disk_size_label(g)), Some(""));
     }

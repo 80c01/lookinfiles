@@ -57,8 +57,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // VimMode of src/vim/vim_engine.h
-const VIM_MODE_NORMAL: c_int = 0;
-const VIM_MODE_OPERATOR_PENDING: c_int = 7;
+use lookin::vim::vim_engine::{VIM_MODE_NORMAL, VIM_MODE_OPERATOR_PENDING};
 
 /// VIM_KEY_IS_SPECIAL() of src/vim/vim_keys.h
 fn is_special(k: u32) -> bool {

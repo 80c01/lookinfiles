@@ -24,13 +24,10 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// DIR_SUMMARY_SCAN_LIMIT (src/preview/dir_summary.h)
-const DIR_SUMMARY_SCAN_LIMIT: u32 = 5000;
+use lookin::preview::dir_summary::DIR_SUMMARY_SCAN_LIMIT;
 // DirSummarySort (src/preview/dir_summary.h)
-const DIR_SUMMARY_SORT_NAME: c_int = 0;
-const DIR_SUMMARY_SORT_DATE: c_int = 1;
-const DIR_SUMMARY_SORT_SIZE: c_int = 2;
-const DIR_SUMMARY_SORT_EXT: c_int = 3;
+use lookin::preview::dir_summary::{DIR_SUMMARY_SORT_DATE, DIR_SUMMARY_SORT_EXT, DIR_SUMMARY_SORT_NAME,
+                                   DIR_SUMMARY_SORT_SIZE};
 
 type Ds = *mut DirSummary;
 

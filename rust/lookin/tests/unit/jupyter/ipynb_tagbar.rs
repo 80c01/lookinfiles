@@ -29,7 +29,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // IPYNB_CELL_MARKDOWN of src/jupyter/ipynb_doc.h
-const IPYNB_CELL_MARKDOWN: i32 = 1;
+use lookin::jupyter::ipynb_doc::IPYNB_CELL_MARKDOWN;
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -115,7 +115,7 @@ fn changed() {
         ipynb_tagbar_set_shown(t, 1);
         assert_eq!(rows(t), 2);
         // A heading added: read again after a pause, not at once
-        ipynb_doc_insert_cell((*t).doc.cast(), 4, IPYNB_CELL_MARKDOWN);
+        ipynb_doc_insert_cell((*t).doc.cast(), 4, IPYNB_CELL_MARKDOWN as i32);
         ipynb_doc_set_source((*t).doc.cast(), 4, c"# End".as_ptr());
         build_cells(t);
         ipynb_tagbar_changed(t);

@@ -18,13 +18,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // src/core/sftp_proto.h
-const SFTP_OPEN: u8 = 3;
-const SFTP_EOF: u32 = 1;
-const SFTP_NO_SUCH_FILE: u32 = 2;
-const SFTP_FAILURE: u32 = 4;
+use lookin::core::sftp_proto::{SFTP_EOF, SFTP_FAILURE, SFTP_NO_SUCH_FILE, SFTP_OPEN};
 const SFTP_CONNECTION_LOST: u32 = 7;
-const SFTP_ATTR_SIZE: u32 = 0x01;
-const SFTP_ATTR_PERMISSIONS: u32 = 0x04;
+use lookin::core::sftp_proto::{SFTP_ATTR_PERMISSIONS, SFTP_ATTR_SIZE};
 const SFTP_ATTR_EXTENDED: u32 = 0x8000_0000;
 const SFTP_S_IFDIR: u32 = 0o040000;
 

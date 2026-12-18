@@ -31,10 +31,7 @@ fn init() {
 }
 
 // SideDiffKind (src/formats/side_diff.h)
-const SIDE_DIFF_EQUAL: c_int = 0;
-const SIDE_DIFF_ADDED: c_int = 1;
-const SIDE_DIFF_REMOVED: c_int = 2;
-const SIDE_DIFF_MODIFIED: c_int = 3;
+use lookin::formats::side_diff::{SIDE_DIFF_ADDED, SIDE_DIFF_EQUAL, SIDE_DIFF_MODIFIED, SIDE_DIFF_REMOVED};
 
 const PANGO_WEIGHT_BOLD: c_int = 700;
 const PANGO_UNDERLINE_SINGLE: c_int = 1;

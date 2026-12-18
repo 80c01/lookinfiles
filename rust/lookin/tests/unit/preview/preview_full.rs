@@ -34,9 +34,7 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-/// APP_RESPONSE_OK, APP_RESPONSE_CANCEL (src/widgets/dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
+use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 thread_local! {
     static STALE: Cell<i32> = const { Cell::new(0) };

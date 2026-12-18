@@ -57,9 +57,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // OrgFoldKind of src/org/org_doc.h
-const ORG_FOLD_NONE: c_int = 0;
-const ORG_FOLD_HEADING: c_int = 1;
-const ORG_FOLD_DRAWER: c_int = 2;
+use lookin::org::org_doc::{ORG_FOLD_DRAWER, ORG_FOLD_HEADING, ORG_FOLD_NONE};
 const ORG_FOLD_BLOCK: c_int = 3;
 // OrgStartupVisibility of src/org/org_doc.h
 const ORG_STARTUP_SHOW_ALL: c_int = 0;

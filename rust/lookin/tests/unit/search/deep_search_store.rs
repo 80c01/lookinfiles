@@ -20,8 +20,7 @@ pub const SUITE: Suite = Suite {
 
 // DeepKind (src/search/deep_query.h)
 const DEEP_KIND_ANY: c_int = 0;
-const DEEP_KIND_FILES: c_int = 1;
-const DEEP_KIND_FOLDERS: c_int = 2;
+use lookin::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
 // FileFamily (src/core/file_types.h)
 const FILE_FAMILY_IMAGES: c_int = 1;
 const FILE_FAMILY_VIDEOS: c_int = 2;

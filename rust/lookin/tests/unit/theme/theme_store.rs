@@ -28,9 +28,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // FontRole (src/theme/fonts.h)
-const FONT_UI: c_int = 0;
-const FONT_CODE: c_int = 1;
-const FONT_COUNT: usize = 2;
+use lookin::theme::fonts::{FONT_CODE, FONT_COUNT, FONT_UI};
 /// THEME_DEFAULT_NAME (src/theme/theme_store.h)
 const THEME_DEFAULT_NAME: &str = "Dark Modern";
 

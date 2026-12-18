@@ -44,8 +44,7 @@ pub const SUITE: Suite = Suite {
 
 /// FILE_FAMILY_CODE of file_types.h
 const FILE_FAMILY_CODE: c_int = 5;
-/// DEEP_KIND_FILES of deep_query.h
-const DEEP_KIND_FILES: c_int = 1;
+use lookin::search::deep_query::DEEP_KIND_FILES;
 
 type W = *mut g::GtkWidget;
 

@@ -28,8 +28,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// DISK_SIZE_COUNT (disk_stats.h)
-const DISK_SIZE_COUNT: c_uint = 10;
+use lookin::core::disk_scan::DISK_SIZE_COUNT;
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -150,7 +149,7 @@ fn node_new() -> *mut DiskNode {
         (*n).parent = root;
         (*n).n_files = 5;
         (*n).size = 9000;
-        (*n).sizes[DISK_SIZE_COUNT as usize - 1] = DiskTally { size: 8000, count: 2 };
+        (*n).sizes[(DISK_SIZE_COUNT as c_uint) as usize - 1] = DiskTally { size: 8000, count: 2 };
         (*n).sizes[3] = DiskTally { size: 1000, count: 3 };
         (*n).ages[1] = DiskTally { size: 9000, count: 5 };
         n
@@ -273,8 +272,8 @@ fn search() {
     assert!(focusable(sizes));
     choose(sizes, 3);
     expect_size(3, "a");
-    choose(sizes, DISK_SIZE_COUNT - 1);
-    expect_size(DISK_SIZE_COUNT - 1, "a");
+    choose(sizes, (DISK_SIZE_COUNT as c_uint) - 1);
+    expect_size((DISK_SIZE_COUNT as c_uint) - 1, "a");
     // An empty group: nothing
     choose(sizes, 0);
     choose(ages, 0);

@@ -13,11 +13,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // NoteType (src/notes/note_types.h)
-const NOTE_TYPE_TEXT: c_int = 0;
-const NOTE_TYPE_MARKDOWN: c_int = 1;
-const NOTE_TYPE_ORG: c_int = 2;
-const NOTE_TYPE_CANVAS: c_int = 3;
-const NOTE_TYPE_COUNT: c_int = 4;
+use lookin::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_COUNT, NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG,
+                                NOTE_TYPE_TEXT};
 
 fn c(s: Option<&str>) -> Option<CString> {
     s.map(cstr)
@@ -79,7 +76,7 @@ fn has_note_ext() {
 }
 
 fn str() {
-    for t in 0..NOTE_TYPE_COUNT {
+    for t in 0..(NOTE_TYPE_COUNT as c_int) {
         // SAFETY: the module's static strings passed back
         unsafe {
             assert_eq!(note_type_from_str(note_type_to_str(t), std::ptr::null()), t);
@@ -102,6 +99,6 @@ fn names() {
     assert_eq!(text(note_type_ext(NOTE_TYPE_CANVAS)), Some(".canvas"));
     assert_eq!(text(note_type_name(NOTE_TYPE_CANVAS)), Some("Canvas"));
     assert_eq!(text(note_type_name(NOTE_TYPE_MARKDOWN)), Some("Markdown"));
-    assert_eq!(text(note_type_name(NOTE_TYPE_COUNT)), Some("Plain Text"));
+    assert_eq!(text(note_type_name(NOTE_TYPE_COUNT as c_int)), Some("Plain Text"));
     assert_eq!(text(note_type_badge(NOTE_TYPE_TEXT)), Some(""));
 }

@@ -21,9 +21,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // GitChartKind (src/git/git_stats_charts.h)
-const GIT_CHART_CALENDAR: c_int = 0;
-const GIT_CHART_PUNCH: c_int = 1;
-const GIT_CHART_MONTHS: c_int = 2;
+use lookin::git::git_stats_charts::{GIT_CHART_CALENDAR, GIT_CHART_MONTHS, GIT_CHART_PUNCH};
 
 fn init() {
     setenv("LANGUAGE", "C");

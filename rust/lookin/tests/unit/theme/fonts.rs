@@ -21,8 +21,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // FontRole (src/theme/fonts.h)
-const FONT_UI: c_int = 0;
-const FONT_CODE: c_int = 1;
+use lookin::theme::fonts::{FONT_CODE, FONT_UI};
 
 fn family(role: c_int) -> &'static str {
     // SAFETY: a static string of the module

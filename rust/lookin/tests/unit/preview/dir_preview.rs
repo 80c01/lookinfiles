@@ -36,12 +36,8 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// SORT_NAME, SORT_DATE, SORT_SIZE (src/core/app_types.h)
-const SORT_NAME: c_int = 0;
-const SORT_DATE: c_int = 1;
-const SORT_SIZE: c_int = 2;
-/// PREVIEW_BYTES (src/core/app_types.h)
-const PREVIEW_BYTES: usize = 64 * 1024;
+use lookin::explorer::dir_scan::{SORT_DATE, SORT_NAME, SORT_SIZE};
+use lookin::core::app_types::PREVIEW_BYTES;
 /// 2000-01-01
 const OLD: i64 = 946684800;
 

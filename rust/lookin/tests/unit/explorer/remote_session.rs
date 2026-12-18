@@ -59,10 +59,7 @@ pub const SUITE: Suite = Suite {
 
 const PREFIX: &str = "rstest-";
 // APP_RESPONSE_* (widgets/dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
-const APP_RESPONSE_YES: c_int = -8;
-const APP_RESPONSE_NO: c_int = -9;
+use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK, APP_RESPONSE_YES};
 
 type W = *mut GtkWidget;
 

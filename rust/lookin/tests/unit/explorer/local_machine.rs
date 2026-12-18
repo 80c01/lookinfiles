@@ -27,7 +27,7 @@ use lookin::explorer::local_machine::*;
 use lookin::explorer::remote_store::{remote_machine_add, RemoteMachine};
 use lookin::preview::preview_state::{preview_state_path, preview_state_set_file};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int};
+use std::ffi::c_char;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
@@ -49,11 +49,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // src/explorer/local_machine.h, src/core/app_types.h
-const LOCAL_MACHINE_ROW: &std::ffi::CStr = c"local_machine";
-const LOCAL_DISKS_ROW: &std::ffi::CStr = c"machine_disks";
+use lookin::explorer::local_machine::{LOCAL_DISKS_ROW, LOCAL_MACHINE_ROW};
 const LOCAL_DISK_ROW: &std::ffi::CStr = c"disk";
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
+use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 
 /// The file put in the preview: its loss tells a reload
 const MARK: &std::ffi::CStr = c"/lmtest-mark";
@@ -352,11 +350,11 @@ fn expanded() {
     assert!(rebuild().contains("local_machine <host> [● This computer  (<user>)] +{ machine_disks Disks [1] +{"));
     assert!(local_machine_any_expanded() != 0);
     // Disks collapsed: kept at the next redraw
-    assert!(toggled(LOCAL_DISKS_ROW, false));
+    assert!(toggled(LOCAL_DISKS_ROW as &std::ffi::CStr, false));
     assert!(rebuild().contains("+{ machine_disks Disks [1] -{"));
     assert!(local_machine_any_expanded() != 0);
     // The machine collapsed
-    assert!(toggled(LOCAL_MACHINE_ROW, false));
+    assert!(toggled(LOCAL_MACHINE_ROW as &std::ffi::CStr, false));
     assert_eq!(local_machine_any_expanded(), 0);
     assert!(rebuild().contains("(<user>)] -{"));
     // Another row: not the module's
@@ -368,7 +366,7 @@ fn expanded() {
     local_machine_set_expanded(0);
     assert!(rebuild().contains("(<user>)] -{ machine_disks Disks [1] -{"));
     // Then the machine expanded alone: its Disks row stays collapsed
-    assert!(toggled(LOCAL_MACHINE_ROW, true));
+    assert!(toggled(LOCAL_MACHINE_ROW as &std::ffi::CStr, true));
     assert!(rebuild().contains("(<user>)] +{ machine_disks Disks [1] -{"));
 }
 
@@ -382,11 +380,11 @@ fn selection() {
     rebuild();
     // SAFETY: the suite's AppData and tree; NULL is allowed
     unsafe {
-        select_row_of(LOCAL_MACHINE_ROW, None);
+        select_row_of(LOCAL_MACHINE_ROW as &std::ffi::CStr, None);
         assert!(local_machine_selected(app()) != 0);
         assert!(local_machine_owns_selected(app()) != 0);
         assert!(local_machine_selected_disk(app()).is_null());
-        select_row_of(LOCAL_DISKS_ROW, None);
+        select_row_of(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
         assert_eq!(local_machine_selected(app()), 0);
         assert!(local_machine_owns_selected(app()) != 0);
         select_row_of(LOCAL_DISK_ROW, Some("Data"));
@@ -438,7 +436,7 @@ fn open() {
         assert!((*app).current_remote_id.is_null());
         // The keys on the machine row: its files, its terminal
         rebuild();
-        select_row_of(LOCAL_MACHINE_ROW, None);
+        select_row_of(LOCAL_MACHINE_ROW as &std::ffi::CStr, None);
         local_machine_activate_selected(app);
         (*app).current_ws = 0; // (a terminal goes to the workspace shown)
         local_machine_terminal_selected(app);
@@ -448,9 +446,9 @@ fn open() {
         took_terminal();
         assert_eq!(calls(), "[chrome][reload /work][chrome][chrome][chrome][chrome][reload /work][chrome][terminal /work]");
         // Enter on Disks expands or collapses it
-        let disks = find(LOCAL_DISKS_ROW, None);
+        let disks = find(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
         assert!(explorer_tree_is_expanded(tree(), disks) != 0);
-        select_row_of(LOCAL_DISKS_ROW, None);
+        select_row_of(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
         local_machine_activate_selected(app);
         assert_eq!(explorer_tree_is_expanded(tree(), disks), 0);
     }

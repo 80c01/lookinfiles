@@ -6,8 +6,7 @@ use lookin::code::code_tags::CodeTagsIndex;
 use std::ffi::{c_char, c_int, c_uint};
 
 // CodeLang (src/code/code_symbol.h)
-pub const CODE_LANG_NONE: c_int = 0;
-pub const CODE_LANG_C: c_int = 1;
+pub use lookin::code::code_symbol::{CODE_LANG_C, CODE_LANG_NONE};
 pub const CODE_LANG_CPP: c_int = 2;
 pub const CODE_LANG_JAVA: c_int = 3;
 pub const CODE_LANG_CSHARP: c_int = 4;

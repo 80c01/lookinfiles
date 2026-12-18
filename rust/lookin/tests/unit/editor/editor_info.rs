@@ -31,9 +31,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // LspSeverity (src/code/lsp_protocol.h)
-const LSP_SEVERITY_ERROR: c_int = 1;
-const LSP_SEVERITY_WARNING: c_int = 2;
-const LSP_SEVERITY_INFO: c_int = 3;
+use lookin::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_INFO, LSP_SEVERITY_WARNING};
 
 thread_local! {
     static TMP: RefCell<PathBuf> = RefCell::new(PathBuf::new());

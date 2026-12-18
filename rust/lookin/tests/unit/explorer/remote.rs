@@ -59,12 +59,9 @@ pub const SUITE: Suite = Suite {
 
 const PREFIX: &str = "rtest-";
 // APP_RESPONSE_* (widgets/dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
-const APP_RESPONSE_APPLY: c_int = -10;
+use lookin::widgets::dialog::{APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 // SidebarView (core/app_types.h)
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
+use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 // gdk/gdkkeysyms.h, gdk/gdkenums.h
 const GDK_KEY_A: c_uint = 0x041;
 const GDK_KEY_A_LOWER: c_uint = 0x061;

@@ -23,7 +23,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // FontRole (src/theme/fonts.h)
-const FONT_CODE: c_int = 1;
+use lookin::theme::fonts::FONT_CODE;
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
 fn pal(name: &str) -> c_int {

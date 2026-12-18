@@ -19,8 +19,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// SLIDE_ALIGN_RIGHT of src/office/slide_render.h
-const SLIDE_ALIGN_RIGHT: c_int = 2;
+use lookin::office::slide_render::SLIDE_ALIGN_RIGHT;
 
 /// A stream of records being written (the C's GByteArray, with the marks
 /// of the open drawing, a static there)

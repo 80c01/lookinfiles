@@ -27,12 +27,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // IpynbOutputKind of src/jupyter/ipynb_doc.h
-const IPYNB_OUTPUT_TEXT: c_int = 0;
-const IPYNB_OUTPUT_ERROR: c_int = 1;
-const IPYNB_OUTPUT_IMAGE: c_int = 2;
-const IPYNB_OUTPUT_MATH: c_int = 3;
-const IPYNB_OUTPUT_HTML: c_int = 4;
-const IPYNB_OUTPUT_MARKDOWN: c_int = 5;
+use lookin::jupyter::ipynb_doc::{IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE,
+                                 IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH, IPYNB_OUTPUT_TEXT};
 
 fn init() {
     setenv("LANGUAGE", "C");

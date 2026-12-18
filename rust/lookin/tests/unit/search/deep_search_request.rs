@@ -12,7 +12,7 @@ use lookin::core::app_types::AppData;
 use lookin::search::deep_search_request::{deep_search_request_run, DeepSearchRequest};
 use lookin::search::deep_search_store::{saved_deep_search_clear, SavedDeepSearch};
 use lookin::search::deep_search_tab::{deep_search_tab_close, deep_search_tab_read_saved};
-use std::ffi::{c_int, c_void, CString};
+use std::ffi::{c_void, CString};
 use std::path::PathBuf;
 use std::ptr::null;
 use std::time::{Duration, Instant};
@@ -29,8 +29,7 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-/// DEEP_KIND_FILES of deep_query.h (private in the Rust)
-const DEEP_KIND_FILES: c_int = 1;
+use lookin::search::deep_query::DEEP_KIND_FILES;
 
 fn spin(ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);

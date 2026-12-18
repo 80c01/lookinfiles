@@ -30,8 +30,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// PREVIEW_DOC_IMAGE_ZOOM_MAX of src/preview/preview_doc.h
-const PREVIEW_DOC_IMAGE_ZOOM_MAX: f64 = 3.0;
+use lookin::preview::preview_doc::PREVIEW_DOC_IMAGE_ZOOM_MAX;
 /// PREVIEW_DOC_IMAGE_CHAR of src/preview/preview_doc.h
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 

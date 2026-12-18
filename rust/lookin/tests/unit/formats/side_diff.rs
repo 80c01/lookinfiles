@@ -19,10 +19,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // SideDiffKind (src/formats/side_diff.h)
-const SIDE_DIFF_EQUAL: i32 = 0;
-const SIDE_DIFF_ADDED: i32 = 1;
-const SIDE_DIFF_REMOVED: i32 = 2;
-const SIDE_DIFF_MODIFIED: i32 = 3;
+use lookin::formats::side_diff::{SIDE_DIFF_ADDED, SIDE_DIFF_EQUAL, SIDE_DIFF_MODIFIED, SIDE_DIFF_REMOVED};
 
 /// A diff, freed with it
 struct Diff(*mut SideDiffDoc);

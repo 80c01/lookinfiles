@@ -22,22 +22,18 @@ pub const SUITE: Suite = Suite {
 };
 
 // NavStyle, NavPrefix, NavAction, NavSearchKey (src/explorer/nav_keys.h)
-const NAV_STYLE_NOTEPAD: c_int = 0;
-const NAV_STYLE_VIM: c_int = 1;
-const NAV_STYLE_EMACS: c_int = 2;
-const NAV_PREFIX_NONE: c_int = 0;
+use lookin::explorer::nav_keys::{NAV_PREFIX_NONE, NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 const NAV_PREFIX_G: c_int = 1;
 const NAV_PREFIX_Z: c_int = 2;
-const NAV_PREFIX_CTRL_W: c_int = 3;
+use lookin::explorer::nav_keys::NAV_PREFIX_CTRL_W;
 const NAV_PREFIX_CTRL_X: c_int = 4;
 const NAV_PREFIX_META_G: c_int = 5;
-const NAV_NONE: c_int = 0;
+use lookin::explorer::nav_keys::NAV_NONE;
 const NAV_PENDING: c_int = 1;
 const NAV_CANCEL: c_int = 2;
 const NAV_DOWN: c_int = 3;
 const NAV_UP: c_int = 4;
-const NAV_FORWARD: c_int = 5;
-const NAV_BACKWARD: c_int = 6;
+use lookin::explorer::nav_keys::{NAV_BACKWARD, NAV_FORWARD};
 const NAV_FIRST: c_int = 7;
 const NAV_LAST: c_int = 8;
 const NAV_PAGE_DOWN: c_int = 9;
@@ -48,20 +44,14 @@ const NAV_SEARCH: c_int = 15;
 const NAV_SEARCH_BACKWARD: c_int = 16;
 const NAV_SEARCH_NEXT: c_int = 17;
 const NAV_SEARCH_PREV: c_int = 18;
-const NAV_PANEL_NEXT: c_int = 19;
-const NAV_PANEL_PREV: c_int = 20;
+use lookin::explorer::nav_keys::{NAV_PANEL_NEXT, NAV_PANEL_PREV};
 const NAV_OPEN_DEDICATED: c_int = 21;
 const NAV_DISPLAY_DEDICATED: c_int = 22;
-const NAV_TAB_NEXT: c_int = 23;
-const NAV_TAB_PREV: c_int = 24;
-const NAV_TAB_CLOSE: c_int = 25;
-const NAV_QUICK_OPEN: c_int = 26;
-const NAV_WORKSPACE_SYMBOLS: c_int = 27;
+use lookin::explorer::nav_keys::{NAV_QUICK_OPEN, NAV_TAB_CLOSE, NAV_TAB_NEXT, NAV_TAB_PREV,
+                                 NAV_WORKSPACE_SYMBOLS};
 const NAV_SEARCH_KEY_NONE: c_int = 0;
-const NAV_SEARCH_KEY_NEXT: c_int = 1;
-const NAV_SEARCH_KEY_PREV: c_int = 2;
-const NAV_SEARCH_KEY_ACCEPT: c_int = 3;
-const NAV_SEARCH_KEY_CANCEL: c_int = 4;
+use lookin::explorer::nav_keys::{NAV_SEARCH_KEY_ACCEPT, NAV_SEARCH_KEY_CANCEL, NAV_SEARCH_KEY_NEXT,
+                                 NAV_SEARCH_KEY_PREV};
 
 fn lk(style: c_int, prefix: c_int, keyval: c_int, state: u32, next: Option<&mut c_int>) -> c_int {
     // SAFETY: next is NULL or an out pointer

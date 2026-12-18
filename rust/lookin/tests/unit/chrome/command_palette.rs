@@ -40,8 +40,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // AppResponse (dialog.h)
-const APP_RESPONSE_CANCEL: c_int = -6;
-const APP_RESPONSE_CLOSE: c_int = -7;
+use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE};
 
 thread_local! {
     static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };

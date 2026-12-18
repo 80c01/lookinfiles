@@ -21,22 +21,15 @@ pub const SUITE: Suite = Suite {
 
 // The enums of src/core/settings_store.h
 // SettingsEditor
-const SETTINGS_EDITOR_NOTEPAD: c_int = 0;
-const SETTINGS_EDITOR_VIM: c_int = 1;
-const SETTINGS_EDITOR_EMACS: c_int = 2;
+use lookin::core::settings_store::{SETTINGS_EDITOR_EMACS, SETTINGS_EDITOR_NOTEPAD, SETTINGS_EDITOR_VIM};
 // SettingsPanel
-const SETTINGS_PANEL_KEEP: c_int = 0;
-const SETTINGS_PANEL_SHOW: c_int = 1;
-const SETTINGS_PANEL_HIDE: c_int = 2;
+use lookin::core::settings_store::{SETTINGS_PANEL_HIDE, SETTINGS_PANEL_KEEP, SETTINGS_PANEL_SHOW};
 // SettingsPlace
-const SETTINGS_PLACE_KEEP: c_int = 0;
-const SETTINGS_PLACE_BESIDE: c_int = 2;
+use lookin::core::settings_store::{SETTINGS_PLACE_BESIDE, SETTINGS_PLACE_KEEP};
 // SettingsSsh
-const SETTINGS_SSH_AUTO: c_int = 0;
-const SETTINGS_SSH_OPENSSH: c_int = 2;
+use lookin::core::settings_store::{SETTINGS_SSH_AUTO, SETTINGS_SSH_OPENSSH};
 // SettingsExpiry
-const SETTINGS_EXPIRY_RESTART: c_int = 0;
-const SETTINGS_EXPIRY_COUNT_ON: c_int = 2;
+use lookin::core::settings_store::{SETTINGS_EXPIRY_COUNT_ON, SETTINGS_EXPIRY_RESTART};
 
 fn parse(name: Option<&str>, e: &mut c_int) -> bool {
     let n = name.map(cstr);

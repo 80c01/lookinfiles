@@ -39,10 +39,8 @@ pub enum MediaTestKind {
 mod gst {
     use std::ffi::{c_char, c_int, c_uint, c_void};
 
-    pub const GST_STATE_NULL: c_int = 1;
-    pub const GST_STATE_PLAYING: c_int = 4;
-    pub const GST_MESSAGE_EOS: c_uint = 1 << 0;
-    pub const GST_MESSAGE_ERROR: c_uint = 1 << 1;
+    pub use lookin::media::media_player_gst::{GST_MESSAGE_EOS, GST_MESSAGE_ERROR, GST_STATE_NULL,
+                                              GST_STATE_PLAYING};
     pub const GST_SECOND: u64 = 1_000_000_000;
 
     /// The head of GstMessage (gst/gstmessage.h): its type after the

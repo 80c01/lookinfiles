@@ -69,7 +69,7 @@ const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 /// OFFICE97_MAX_DRAWN of src/office/office97.h
 const OFFICE97_MAX_DRAWN: c_uint = 20;
 // FileKind of src/core/file_types.h
-const FILE_KIND_TEXT: c_int = 0;
+use lookin::core::file_types::FILE_KIND_TEXT;
 const FILE_KIND_OLE: c_int = 31;
 
 // --- Property sets ---

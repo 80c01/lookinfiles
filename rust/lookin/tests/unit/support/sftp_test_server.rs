@@ -10,45 +10,18 @@ use lookin::core::sftp_proto::{
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
 // src/core/sftp_proto.h
-pub const SFTP_INIT: u8 = 1;
-pub const SFTP_VERSION: u8 = 2;
-pub const SFTP_OPEN: u8 = 3;
-pub const SFTP_CLOSE: u8 = 4;
-pub const SFTP_READ: u8 = 5;
-pub const SFTP_WRITE: u8 = 6;
-pub const SFTP_LSTAT: u8 = 7;
-pub const SFTP_FSTAT: u8 = 8;
-pub const SFTP_FSETSTAT: u8 = 10;
-pub const SFTP_OPENDIR: u8 = 11;
-pub const SFTP_READDIR: u8 = 12;
-pub const SFTP_REMOVE: u8 = 13;
-pub const SFTP_MKDIR: u8 = 14;
-pub const SFTP_RMDIR: u8 = 15;
-pub const SFTP_REALPATH: u8 = 16;
-pub const SFTP_STAT: u8 = 17;
-pub const SFTP_RENAME: u8 = 18;
-pub const SFTP_STATUS: u8 = 101;
-pub const SFTP_HANDLE: u8 = 102;
-pub const SFTP_DATA: u8 = 103;
-pub const SFTP_NAME: u8 = 104;
-pub const SFTP_ATTRS: u8 = 105;
-pub const SFTP_EXTENDED: u8 = 200;
-pub const SFTP_OK: u32 = 0;
-pub const SFTP_EOF: u32 = 1;
-pub const SFTP_NO_SUCH_FILE: u32 = 2;
-pub const SFTP_PERMISSION_DENIED: u32 = 3;
-pub const SFTP_FAILURE: u32 = 4;
+pub use lookin::core::sftp_proto::{SFTP_ATTRS, SFTP_CLOSE, SFTP_DATA, SFTP_EOF, SFTP_EXTENDED, SFTP_FAILURE,
+                                   SFTP_FSETSTAT, SFTP_FSTAT, SFTP_HANDLE, SFTP_INIT, SFTP_LSTAT, SFTP_MKDIR,
+                                   SFTP_NAME, SFTP_NO_SUCH_FILE, SFTP_OK, SFTP_OPEN, SFTP_OPENDIR,
+                                   SFTP_PERMISSION_DENIED, SFTP_READ, SFTP_READDIR, SFTP_REALPATH,
+                                   SFTP_REMOVE, SFTP_RENAME, SFTP_RMDIR, SFTP_STAT, SFTP_STATUS, SFTP_VERSION,
+                                   SFTP_WRITE};
 pub const SFTP_OP_UNSUPPORTED: u32 = 8;
-pub const SFTP_OPEN_READ: u32 = 0x01;
-pub const SFTP_OPEN_WRITE: u32 = 0x02;
+pub use lookin::core::sftp_proto::{SFTP_OPEN_READ, SFTP_OPEN_WRITE};
 pub const SFTP_OPEN_APPEND: u32 = 0x04;
-pub const SFTP_OPEN_CREAT: u32 = 0x08;
-pub const SFTP_OPEN_TRUNC: u32 = 0x10;
-pub const SFTP_OPEN_EXCL: u32 = 0x20;
-pub const SFTP_ATTR_SIZE: u32 = 0x01;
+pub use lookin::core::sftp_proto::{SFTP_ATTR_SIZE, SFTP_OPEN_CREAT, SFTP_OPEN_EXCL, SFTP_OPEN_TRUNC};
 pub const SFTP_ATTR_UIDGID: u32 = 0x02;
-pub const SFTP_ATTR_PERMISSIONS: u32 = 0x04;
-pub const SFTP_ATTR_ACMODTIME: u32 = 0x08;
+pub use lookin::core::sftp_proto::{SFTP_ATTR_ACMODTIME, SFTP_ATTR_PERMISSIONS};
 
 /// SftpReader of src/core/sftp_proto.h (its Rust fields are crate-private)
 #[repr(C)]

@@ -47,10 +47,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // SidebarView (app_types.h)
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
-/// SETTINGS_EXPIRY_STOP (settings_store.h)
-const SETTINGS_EXPIRY_STOP: c_int = 1;
+use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
+use lookin::core::settings_store::SETTINGS_EXPIRY_STOP;
 
 thread_local! {
     static ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };

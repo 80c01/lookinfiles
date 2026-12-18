@@ -54,9 +54,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // src/core/app_types.h
-const PREVIEW_TEXT_PADDING_X: c_int = 10;
-const PREVIEW_TEXT_PADDING_Y: c_int = 6;
-const TEXT_SCROLLBAR_CLEARANCE: c_int = 14;
+use lookin::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, TEXT_SCROLLBAR_CLEARANCE};
 
 #[cfg(have_gsv)]
 extern "C" {

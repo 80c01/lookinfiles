@@ -12,15 +12,13 @@ use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::{app_events_free, app_notice_get};
 use lookin::core::app_types::AppData;
 use lookin::git::git_tab::*;
-use std::ffi::c_int;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite { name: "git_tab", display: true, cases: &[("tab", tab)], ..Suite::BASE };
 
 // src/core/app_types.h
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
+use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 
 fn page_key(page: *mut GtkWidget, keyval: u32, mods: u32) -> bool {
     let mut handled: glib::ffi::gboolean = 0;

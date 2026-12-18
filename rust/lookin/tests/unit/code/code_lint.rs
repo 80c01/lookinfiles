@@ -4,7 +4,6 @@ use crate::support::{borrowed, cstr, Suite};
 use lookin::code::code_lint::{code_lint_check, code_lint_source_name};
 use lookin::code::lsp_protocol::LspDiagnostic;
 use lookin::glib::{ptr_array_items, GPtrArray};
-use std::ffi::c_int;
 use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
@@ -15,7 +14,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // LspSeverity (src/code/lsp_protocol.h)
-const LSP_SEVERITY_ERROR: c_int = 1;
+use lookin::code::lsp_protocol::LSP_SEVERITY_ERROR;
 
 fn source_name(path: Option<&str>) -> Option<&'static str> {
     let p = path.map(cstr);

@@ -30,8 +30,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// APP_RESPONSE_CANCEL (dialog.h)
-const APP_RESPONSE_CANCEL: c_int = -6;
+use lookin::widgets::dialog::APP_RESPONSE_CANCEL;
 
 fn init() {
     setenv("LANGUAGE", "C");

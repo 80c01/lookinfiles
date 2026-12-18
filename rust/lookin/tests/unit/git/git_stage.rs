@@ -29,13 +29,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // GitChangeGroup (git_worktree.h)
-const GIT_CHANGE_STAGED: c_int = 0;
-const GIT_CHANGE_UNSTAGED: c_int = 1;
-const GIT_CHANGE_UNTRACKED: c_int = 2;
+use lookin::git::git_worktree::{GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHANGE_UNTRACKED};
 // GitWriteOp (git_stage.h)
-const GIT_WRITE_STAGE: c_int = 0;
-const GIT_WRITE_COMMIT: c_int = 3;
-const GIT_WRITE_HEAD_MESSAGE: c_int = 5;
+use lookin::git::git_stage::{GIT_WRITE_COMMIT, GIT_WRITE_HEAD_MESSAGE, GIT_WRITE_STAGE};
 
 // libgit2 (git2.h)
 const GIT_OPT_SET_SEARCH_PATH: c_int = 5;

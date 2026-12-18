@@ -24,12 +24,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // IpynbCellType and IpynbCellFlag of src/jupyter/ipynb_doc.h
-const IPYNB_CELL_CODE: c_int = 0;
-const IPYNB_CELL_MARKDOWN: c_int = 1;
-const IPYNB_CELL_RAW: c_int = 2;
-const IPYNB_FLAG_HEADING_COLLAPSED: c_int = 0;
-const IPYNB_FLAG_OUTPUTS_HIDDEN: c_int = 1;
-const IPYNB_FLAG_SOURCE_HIDDEN: c_int = 2;
+use lookin::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CELL_RAW,
+                                 IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN,
+                                 IPYNB_FLAG_SOURCE_HIDDEN};
 
 /// A notebook, freed with it
 struct Nb(*mut IpynbDoc);
@@ -114,13 +111,13 @@ fn same_as(a: Option<&Headings>, b: Option<&Headings>) -> bool {
 fn sample() -> Nb {
     let doc = Nb(ipynb_doc_new()); // one empty code cell
     doc.set_source(0, "# Not a heading: code");
-    let md = doc.insert(1, IPYNB_CELL_MARKDOWN);
+    let md = doc.insert(1, IPYNB_CELL_MARKDOWN as c_int);
     doc.set_source(md, "# Intro\nSome text\n\n## Data\n");
-    let code = doc.insert(2, IPYNB_CELL_CODE);
+    let code = doc.insert(2, IPYNB_CELL_CODE as c_int);
     doc.set_source(code, "x = 1");
-    let setext = doc.insert(3, IPYNB_CELL_MARKDOWN);
+    let setext = doc.insert(3, IPYNB_CELL_MARKDOWN as c_int);
     doc.set_source(setext, "Results\n=======\n```\n# fenced\n```");
-    doc.insert(4, IPYNB_CELL_RAW);
+    doc.insert(4, IPYNB_CELL_RAW as c_int);
     doc.set_source(4, "# raw");
     doc
 }
@@ -233,35 +230,35 @@ fn sections() {
 fn flags() {
     let doc = sample();
     let before = doc.json();
-    assert!(!doc.flag(1, IPYNB_FLAG_HEADING_COLLAPSED));
+    assert!(!doc.flag(1, IPYNB_FLAG_HEADING_COLLAPSED as c_int));
     // Each flag goes on its type of cell only
-    assert!(!doc.set_flag(0, IPYNB_FLAG_HEADING_COLLAPSED, true));
-    assert!(!doc.set_flag(1, IPYNB_FLAG_OUTPUTS_HIDDEN, true));
-    assert!(doc.set_flag(1, IPYNB_FLAG_HEADING_COLLAPSED, true));
-    assert!(!doc.set_flag(1, IPYNB_FLAG_HEADING_COLLAPSED, true));
-    assert!(doc.flag(1, IPYNB_FLAG_HEADING_COLLAPSED));
-    assert!(doc.set_flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN, true));
-    assert!(doc.flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN));
+    assert!(!doc.set_flag(0, IPYNB_FLAG_HEADING_COLLAPSED as c_int, true));
+    assert!(!doc.set_flag(1, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int, true));
+    assert!(doc.set_flag(1, IPYNB_FLAG_HEADING_COLLAPSED as c_int, true));
+    assert!(!doc.set_flag(1, IPYNB_FLAG_HEADING_COLLAPSED as c_int, true));
+    assert!(doc.flag(1, IPYNB_FLAG_HEADING_COLLAPSED as c_int));
+    assert!(doc.set_flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int, true));
+    assert!(doc.flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int));
     let json = doc.json();
     assert!(json.contains("\"jp-MarkdownHeadingCollapsed\": true"));
     assert!(json.contains("\"outputs_hidden\": true"));
     assert!(json.contains("\"collapsed\": true"));
     // Read back as saved
     let again = parse(&json);
-    assert!(again.flag(1, IPYNB_FLAG_HEADING_COLLAPSED));
-    assert!(again.flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN));
+    assert!(again.flag(1, IPYNB_FLAG_HEADING_COLLAPSED as c_int));
+    assert!(again.flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int));
     drop(again);
     // The source too, beside the outputs in "jupyter"
-    assert!(!doc.set_flag(1, IPYNB_FLAG_SOURCE_HIDDEN, true));
-    assert!(doc.set_flag(2, IPYNB_FLAG_SOURCE_HIDDEN, true));
-    assert!(doc.flag(2, IPYNB_FLAG_SOURCE_HIDDEN));
+    assert!(!doc.set_flag(1, IPYNB_FLAG_SOURCE_HIDDEN as c_int, true));
+    assert!(doc.set_flag(2, IPYNB_FLAG_SOURCE_HIDDEN as c_int, true));
+    assert!(doc.flag(2, IPYNB_FLAG_SOURCE_HIDDEN as c_int));
     assert!(doc.json().contains("\"source_hidden\": true"));
-    assert!(doc.set_flag(2, IPYNB_FLAG_SOURCE_HIDDEN, false));
-    assert!(doc.flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN)); // left alone
+    assert!(doc.set_flag(2, IPYNB_FLAG_SOURCE_HIDDEN as c_int, false));
+    assert!(doc.flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int)); // left alone
     // Cleared: the notebook as it was
-    assert!(doc.set_flag(1, IPYNB_FLAG_HEADING_COLLAPSED, false));
-    assert!(doc.set_flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN, false));
-    assert!(!doc.set_flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN, false));
+    assert!(doc.set_flag(1, IPYNB_FLAG_HEADING_COLLAPSED as c_int, false));
+    assert!(doc.set_flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int, false));
+    assert!(!doc.set_flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int, false));
     assert_eq!(doc.json(), before);
 }
 
@@ -270,7 +267,7 @@ fn older_collapsed() {
                 \x20\"source\": [], \"outputs\": [], \"execution_count\": null}],\
                 \x20\"metadata\": {}, \"nbformat\": 4, \"nbformat_minor\": 2}";
     let doc = parse(text);
-    assert!(doc.flag(0, IPYNB_FLAG_OUTPUTS_HIDDEN));
-    assert!(doc.set_flag(0, IPYNB_FLAG_OUTPUTS_HIDDEN, false));
-    assert!(!doc.flag(0, IPYNB_FLAG_OUTPUTS_HIDDEN));
+    assert!(doc.flag(0, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int));
+    assert!(doc.set_flag(0, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int, false));
+    assert!(!doc.flag(0, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int));
 }

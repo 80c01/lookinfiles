@@ -25,7 +25,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // ArchiveEntryType of src/formats/archive_listing.h
-const ARCHIVE_ENTRY_DIR: c_int = 1;
+use lookin::formats::archive_listing::ARCHIVE_ENTRY_DIR;
 const ARCHIVE_ENTRY_SYMLINK: c_int = 2;
 
 thread_local! {

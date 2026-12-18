@@ -73,9 +73,7 @@ mod vte {
     }
 
     // AppResponse (widgets/dialog.h)
-    const APP_RESPONSE_OK: c_int = -5;
-    const APP_RESPONSE_CANCEL: c_int = -6;
-    const APP_RESPONSE_CLOSE: c_int = -7;
+    use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 
     static DIR: OnceLock<PathBuf> = OnceLock::new();
 
