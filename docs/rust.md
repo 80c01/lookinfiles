@@ -73,6 +73,9 @@ and `transmute`, and compares them with `tools/unsafe_baseline.tsv`.
   `make unsafe-baseline` and commit `tools/unsafe_baseline.tsv` with the
   change.
 - `python3 tools/unsafe_ratchet.py summary` gives the totals by directory.
+- The progress of the reduction (whole code, `MainThreadCell` statics, file
+  parsers) is in [unsafe-progress.md](unsafe-progress.md), rewritten by
+  `make unsafe-baseline`.
 
 
 The crates of crates.io are allowed (since 2026-12-04). In use: `glib` and
