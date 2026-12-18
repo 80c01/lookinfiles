@@ -469,12 +469,6 @@ pub fn return_if_fail_warning(function: &std::ffi::CStr, expression: &std::ffi::
     unsafe { g_return_if_fail_warning(std::ptr::null(), function.as_ptr(), expression.as_ptr()) }
 }
 
-/// Storage C reads through pointers while the main thread changes it
-/// (the static arrays of C modules: main thread only, as there)
-pub struct MainThreadCell<T>(pub std::cell::UnsafeCell<T>);
-// SAFETY: written on the main thread only, as the C storage it replaces
-unsafe impl<T> Sync for MainThreadCell<T> {}
-
 extern "C" {
     /// g_strfreev() as a GDestroyNotify
     #[link_name = "g_strfreev"]

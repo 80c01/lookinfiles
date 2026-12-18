@@ -62,13 +62,17 @@ functions on raw pointers, GLib memory); new code may be idiomatic Rust.
 The port kept the C shape, so most of the code is `unsafe`. Its share goes
 down module by module, and `make check` keeps it from growing:
 `tools/unsafe_ratchet.py` counts, in each `.rs` file, the `unsafe` keywords,
-raw pointer types, `extern "C" fn`, `static mut`, `MainThreadCell` statics
-and `transmute`, and compares them with `tools/unsafe_baseline.tsv`.
+raw pointer types, `extern "C" fn`, `static mut`, statics in a
+`MainThreadCell` (removed: a global state is a `Mutex`, or a `thread_local!`
+when only the main thread uses it) and `transmute`, and compares them with
+`tools/unsafe_baseline.tsv`.
 
 - A count above its line fails: write the new code without it (a closure of
   gtk4-rs rather than an `extern "C" fn`, `&str` / `String` rather than
   `*const c_char`, `thread_local!` with a `Cell` / `RefCell` rather than a
-  `static mut`).
+  `static mut`). Never hold a `RefCell` borrow across a call out of the
+  module (GTK, a signal, `app_emit()`): the call may come back and borrow
+  again, a panic that aborts the program.
 - A count below its line fails too, so the gain is kept: run
   `make unsafe-baseline` and commit `tools/unsafe_baseline.tsv` with the
   change.
