@@ -419,7 +419,7 @@ TEST_CFLAGS = $(ALL_CFLAGS)
 # The Rust library comes with the C modules it calls (liblookin_c.a, in a
 # group: a member pulled in may call Rust in turn)
 TEST_LDFLAGS = -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(ALL_LDFLAGS) $(LIBS) $(RUST_SYSLIBS)
-TESTS = test_app_types test_diff_tab test_media_player test_audio test_video test_video_tab test_image_prefetch test_viewer test_preview_sync test_browser test_pdf test_files_menu test_project_search test_track_menu
+TESTS = test_app_types test_media_player test_audio test_video test_video_tab test_image_prefetch test_viewer test_preview_sync test_browser test_pdf test_files_menu test_project_search test_track_menu
 ifeq ($(HAVE_LIBSSH),yes)
 TESTS += 
 endif
@@ -494,7 +494,6 @@ $(BUILD_DIR)/tests/%: tests/%.c $$(filter-out $$(RUST_OBJS),$$(TEST_DEPS_$$*)) $
 DISPLAY_TESTS = \
 	 $(BUILD_DIR)/tests/test_media_player \
 	$(BUILD_DIR)/tests/test_audio $(BUILD_DIR)/tests/test_video $(BUILD_DIR)/tests/test_video_tab \
-	 $(BUILD_DIR)/tests/test_diff_tab \
 	 $(BUILD_DIR)/tests/test_image_prefetch $(BUILD_DIR)/tests/test_viewer $(BUILD_DIR)/tests/test_preview_sync $(BUILD_DIR)/tests/test_browser $(BUILD_DIR)/tests/test_pdf \
 	$(BUILD_DIR)/tests/test_files_menu \
 	 $(BUILD_DIR)/tests/test_track_menu \

@@ -28,7 +28,7 @@ fn collect(w: *mut GtkWidget, out: &mut Vec<*mut GtkWidget>) {
 }
 
 /// The first widget of type t in w (w included), or NULL
-fn find(w: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {
+pub fn find(w: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {
     // SAFETY: a widget tree
     unsafe {
         if glib::gobject_ffi::g_type_check_instance_is_a(w.cast(), t) != 0 {
@@ -46,7 +46,8 @@ fn find(w: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {
     null_mut()
 }
 
-fn text(view: *mut GtkWidget) -> String {
+/// The text of a text view
+pub fn text(view: *mut GtkWidget) -> String {
     // SAFETY: a text view
     unsafe {
         let b = g::gtk_text_view_get_buffer(view.cast());
@@ -58,12 +59,12 @@ fn text(view: *mut GtkWidget) -> String {
 
 /// The parts of a Diff tab (its root box): the stats label, the left and
 /// right boxes of the split view (header, scrolled view)
-fn stats(page: *mut GtkWidget) -> *mut GtkWidget {
+pub fn stats(page: *mut GtkWidget) -> *mut GtkWidget {
     // SAFETY: a Diff tab
     unsafe { g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(page)) }
 }
 
-fn side(page: *mut GtkWidget, right: bool) -> *mut GtkWidget {
+pub fn side(page: *mut GtkWidget, right: bool) -> *mut GtkWidget {
     // SAFETY: a Diff tab
     unsafe {
         let stack = g::gtk_widget_get_last_child(page);
@@ -76,13 +77,14 @@ fn side(page: *mut GtkWidget, right: bool) -> *mut GtkWidget {
     }
 }
 
-fn label(w: *mut GtkWidget) -> String {
+/// The text of a label ("" for none)
+pub fn label(w: *mut GtkWidget) -> String {
     // SAFETY: a label
     unsafe { borrowed(g::gtk_label_get_text(w.cast())).unwrap_or("").to_string() }
 }
 
 /// The comparison of page done (its stats no longer "Comparing…"), polled up to 10 s
-fn wait(page: *mut GtkWidget) -> bool {
+pub fn wait(page: *mut GtkWidget) -> bool {
     let st = stats(page);
     let end = Instant::now() + Duration::from_secs(10);
     while label(st) == "Comparing…" {
