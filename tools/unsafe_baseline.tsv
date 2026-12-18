@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18307	34257	6351	0	0	262
+# total	18301	34249	6347	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -126,7 +126,6 @@ rust/lookin/src/core/ssh_session.rs	60	235	40	0	0	0
 rust/lookin/src/core/ssh_trace.rs	8	22	8	0	0	0
 rust/lookin/src/core/ssh_watch.rs	9	10	7	0	0	0
 rust/lookin/src/core/ssh_watch_windows.rs	12	8	3	0	0	0
-rust/lookin/src/core/sunburst_layout.rs	3	8	4	0	0	0
 rust/lookin/src/core/sysstat.rs	33	89	24	0	0	0
 rust/lookin/src/core/sysstat_host.rs	12	23	8	0	0	0
 rust/lookin/src/core/sysstat_host_windows.rs	20	83	0	0	0	2
@@ -550,7 +549,6 @@ rust/lookin/tests/unit/core/ssh_relay.rs	53	50	3	0	0	0
 rust/lookin/tests/unit/core/ssh_session.rs	31	28	3	0	0	0
 rust/lookin/tests/unit/core/ssh_trace.rs	7	9	1	0	0	0
 rust/lookin/tests/unit/core/ssh_watch.rs	8	11	1	0	0	0
-rust/lookin/tests/unit/core/sunburst_layout.rs	3	0	0	0	0	0
 rust/lookin/tests/unit/core/sysstat.rs	20	11	1	0	0	0
 rust/lookin/tests/unit/core/sysstat_host.rs	8	1	0	0	0	0
 rust/lookin/tests/unit/core/sysstat_remote.rs	5	3	0	0	0	0

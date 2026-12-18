@@ -116,9 +116,7 @@ unsafe fn lay_out(w: &mut Wheel, node: *mut DiskNode, a0: f64, a1: f64, ring: u3
     let array = disk_node_entries(node, MAX_ENTRIES);
     let entries: Vec<DiskEntry> = array_items::<DiskEntry>(array).to_vec();
     glib::g_array_unref(array.cast());
-    let n = entries.len();
     let weights: Vec<f64> = entries.iter().map(|e| e.size as f64).collect();
-    let mut starts = vec![0.0f64; n + 1];
     // A folder whose content is not all in its entries keeps the rest empty
     let mut whole = 0.0;
     for &x in &weights {
@@ -126,7 +124,7 @@ unsafe fn lay_out(w: &mut Wheel, node: *mut DiskNode, a0: f64, a1: f64, ring: u3
     }
     let size = (*node).size;
     let end = if size > 0 && whole < size as f64 { a0 + (a1 - a0) * whole / size as f64 } else { a1 };
-    sunburst_split(weights.as_ptr(), n as u32, a0, end, starts.as_mut_ptr());
+    let starts = sunburst_split(&weights, a0, end);
     for (i, e) in entries.iter().enumerate() {
         if starts[i + 1] - starts[i] < MIN_ANGLE {
             continue;
@@ -171,8 +169,7 @@ unsafe fn set_color(cr: *mut cairo::cairo_t, role: usize, alpha: f64) {
 
 /// The path of an arc (cairo angles start at 3 o'clock)
 unsafe fn arc_path(cr: *mut cairo::cairo_t, f: &SunburstFrame, a: &Arc) {
-    let (mut inner, mut outer) = (0.0, 0.0);
-    sunburst_ring_radii(f, a.ring, &mut inner, &mut outer);
+    let (inner, outer) = sunburst_ring_radii(f, a.ring);
     let (s, e) = (a.a0 - PI / 2.0, a.a1 - PI / 2.0);
     cairo::cairo_new_path(cr);
     cairo::cairo_arc(cr, f.cx, f.cy, outer - 0.5, s, e);
@@ -253,8 +250,7 @@ unsafe extern "C" fn on_draw(area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cai
         if a.ring != 0 || a.name.is_null() {
             continue;
         }
-        let (mut inner, mut outer) = (0.0, 0.0);
-        sunburst_ring_radii(&f, 0, &mut inner, &mut outer);
+        let (inner, outer) = sunburst_ring_radii(&f, 0);
         let (mid_r, mid_a) = ((inner + outer) / 2.0, (a.a0 + a.a1) / 2.0);
         let arc_len = mid_r * (a.a1 - a.a0);
         if arc_len < MIN_LABEL_ARC {
@@ -287,10 +283,9 @@ unsafe fn arc_at(w: &Wheel, x: f64, y: f64) -> (Option<Arc>, bool) {
     }
     let f = sunburst_frame(gtk::gtk_widget_get_width(w.area) as f64, gtk::gtk_widget_get_height(w.area) as f64, RINGS,
                            MARGIN);
-    let (mut ring, mut angle): (c_int, f64) = (0, 0.0);
-    if sunburst_locate(&f, x, y, &mut ring, &mut angle) == 0 {
+    let Some((ring, angle)) = sunburst_locate(&f, x, y) else {
         return (None, false);
-    }
+    };
     if ring < 0 {
         return (None, true);
     }

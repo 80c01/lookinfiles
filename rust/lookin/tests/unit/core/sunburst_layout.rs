@@ -16,15 +16,13 @@ const EPS: f64 = 1e-9;
 
 fn split_into(w: &[f64], a0: f64, a1: f64, s: &mut [f64]) {
     assert!(s.len() > w.len());
-    // SAFETY: w holds n values, s room for n + 1
-    unsafe { sunburst_split(w.as_ptr(), w.len() as u32, a0, a1, s.as_mut_ptr()) };
+    let starts = sunburst_split(w, a0, a1);
+    s[..starts.len()].copy_from_slice(&starts);
 }
 
 /// sunburst_locate(): Some((ring, angle)) when inside
 fn locate_at(f: &SunburstFrame, x: f64, y: f64) -> Option<(i32, f64)> {
-    let (mut ring, mut a) = (0, 0.0);
-    // SAFETY: valid pointers
-    (unsafe { sunburst_locate(f, x, y, &mut ring, &mut a) } != 0).then_some((ring, a))
+    sunburst_locate(f, x, y)
 }
 
 fn frame() {
@@ -35,9 +33,7 @@ fn frame() {
     // hole + rings = the radius (140)
     assert!((f.hole + 4.0 * f.ring - 140.0).abs() < EPS);
     assert!(f.hole > f.ring);
-    let (mut inner, mut outer) = (0.0, 0.0);
-    // SAFETY: valid pointers
-    unsafe { sunburst_ring_radii(&f, 0, &mut inner, &mut outer) };
+    let (inner, outer) = sunburst_ring_radii(&f, 0);
     assert!((inner - f.hole).abs() < EPS);
     assert!((outer - inner - f.ring).abs() < EPS);
 }
