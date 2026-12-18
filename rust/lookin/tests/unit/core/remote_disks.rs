@@ -1,44 +1,30 @@
 //! remote_disks: the disks of a remote machine from findmnt or df.
 
-use crate::support::{borrowed, cstr, Suite};
-use glib::ffi::GPtrArray;
+use crate::support::Suite;
 use lookin::core::disk_volumes::{NETWORK, OPTICAL, REMOVABLE, SYSTEM};
-use lookin::core::remote_disks::{remote_disk_kind, remote_disks_keep, remote_disks_parse, RemoteDisk};
+use lookin::core::remote_disks::{self, Disk};
 
 pub const SUITE: Suite =
     Suite { name: "remote_disks", display: false, cases: &[("findmnt", findmnt), ("df", df), ("edge", edge)], ..Suite::BASE };
 
-/// The disks parsed, freed with it
-struct Disks(*mut GPtrArray);
-
-impl Drop for Disks {
-    fn drop(&mut self) {
-        // SAFETY: the array of parse(), unreferenced once
-        unsafe { glib::ffi::g_ptr_array_unref(self.0) };
-    }
+fn parse(out: Option<&str>) -> Disks {
+    Disks(out.map(|o| remote_disks::parse(o.as_bytes())).unwrap_or_default())
 }
+
+/// The disks parsed
+struct Disks(Vec<Disk>);
 
 impl Disks {
     fn len(&self) -> u32 {
-        // SAFETY: a live array
-        unsafe { (*self.0).len }
+        self.0.len() as u32
     }
-    fn at(&self, i: usize) -> &RemoteDisk {
-        assert!(i < self.len() as usize);
-        // SAFETY: a live array of RemoteDisk
-        unsafe { &*(*(*self.0).pdata.add(i) as *const RemoteDisk) }
+    fn at(&self, i: usize) -> &Disk {
+        &self.0[i]
     }
 }
 
-fn parse(out: Option<&str>) -> Disks {
-    let o = out.map(cstr);
-    // SAFETY: NULL or a C string; the array handed over
-    Disks(unsafe { remote_disks_parse(o.as_ref().map_or(std::ptr::null(), |o| o.as_ptr())).cast() })
-}
-
-fn s<'a>(p: *mut std::ffi::c_char) -> Option<&'a str> {
-    // SAFETY: a string of a live disk
-    unsafe { borrowed(p) }
+fn s(v: &[u8]) -> Option<&str> {
+    std::str::from_utf8(v).ok()
 }
 
 fn findmnt() {
@@ -54,17 +40,17 @@ TARGET=\"/var/lib/docker/overlay2/x/merged\" SOURCE=\"overlay\" FSTYPE=\"overlay
 TARGET=\"/tank\" SOURCE=\"tank\" FSTYPE=\"zfs\" SIZE=\"9\" AVAIL=\"3\"\n";
     let d = parse(Some(out));
     assert_eq!(d.len(), 5);
-    assert_eq!(s(d.at(0).target), Some("/"));
+    assert_eq!(s(&d.at(0).target), Some("/"));
     assert_eq!(d.at(0).kind, SYSTEM);
-    assert_eq!(s(d.at(0).name), Some("File System"));
+    assert_eq!(s(&d.at(0).name), Some("File System"));
     assert_eq!(d.at(0).avail, 120000000000);
-    assert_eq!(s(d.at(1).target), Some("/mnt/my data")); // fixed: "my data" before "tank"
-    assert_eq!(s(d.at(1).name), Some("my data"));
-    assert_eq!(s(d.at(1).fstype), Some("xfs"));
-    assert_eq!(s(d.at(2).target), Some("/tank"));
-    assert_eq!(s(d.at(3).target), Some("/run/media/ann/KEY"));
+    assert_eq!(s(&d.at(1).target), Some("/mnt/my data")); // fixed: "my data" before "tank"
+    assert_eq!(s(&d.at(1).name), Some("my data"));
+    assert_eq!(s(&d.at(1).fstype), Some("xfs"));
+    assert_eq!(s(&d.at(2).target), Some("/tank"));
+    assert_eq!(s(&d.at(3).target), Some("/run/media/ann/KEY"));
     assert_eq!(d.at(3).kind, REMOVABLE);
-    assert_eq!(s(d.at(4).target), Some("/srv/share"));
+    assert_eq!(s(&d.at(4).target), Some("/srv/share"));
     assert_eq!(d.at(4).kind, NETWORK);
 }
 
@@ -78,18 +64,16 @@ map auto_home            0         0         0   100%    /System/Volumes/Data/ho
 //ann@nas/films  100000000  50000000  50000000    50%    /Volumes/films\n";
     let d = parse(Some(out));
     assert_eq!(d.len(), 3);
-    assert_eq!(s(d.at(0).target), Some("/"));
+    assert_eq!(s(&d.at(0).target), Some("/"));
     assert_eq!(d.at(0).size, 482797652u64 * 1024);
-    assert_eq!(s(d.at(1).target), Some("/Volumes/USB KEY"));
+    assert_eq!(s(&d.at(1).target), Some("/Volumes/USB KEY"));
     assert_eq!(d.at(1).kind, REMOVABLE);
-    assert_eq!(s(d.at(2).target), Some("/Volumes/films"));
+    assert_eq!(s(&d.at(2).target), Some("/Volumes/films"));
     assert_eq!(d.at(2).kind, NETWORK);
 }
 
 fn keep(target: &str, source: &str, fstype: &str) -> bool {
-    let (t, s, f) = (cstr(target), cstr(source), cstr(fstype));
-    // SAFETY: C strings
-    unsafe { remote_disks_keep(t.as_ptr(), s.as_ptr(), f.as_ptr()) != 0 }
+    remote_disks::keep(Some(target.as_bytes()), Some(source.as_bytes()), Some(fstype.as_bytes()))
 }
 
 fn edge() {
@@ -101,10 +85,9 @@ fn edge() {
 TARGET=\"/data\" SOURCE=\"/dev/sdc1\" FSTYPE=\"ext4\" SIZE=\"2\" AVAIL=\"2\"\n",
     ));
     assert_eq!(d.len(), 1);
-    assert_eq!(s(d.at(0).source), Some("/dev/sdb1"));
+    assert_eq!(s(&d.at(0).source), Some("/dev/sdb1"));
     assert!(!keep("relative", "/dev/sda", "ext4"));
     assert!(keep("/run/media/a/b", "/dev/sdb1", "vfat"));
     assert!(!keep("/run/lock", "tmpfs", "tmpfs"));
-    // SAFETY: C strings
-    assert_eq!(unsafe { remote_disk_kind(c"/cd".as_ptr(), c"/dev/sr0".as_ptr(), c"iso9660".as_ptr()) }, OPTICAL);
+    assert_eq!(remote_disks::kind(Some(b"/cd"), Some(b"/dev/sr0"), Some(b"iso9660")), OPTICAL);
 }

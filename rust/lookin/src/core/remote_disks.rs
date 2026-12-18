@@ -1,23 +1,13 @@
 //! The disks of a remote machine for the Machines view
 //! (core/remote_disks.rs)
 
-use crate::core::disk_volumes::{disk_volume_compare, DiskVolume, FIXED, NETWORK, OPTICAL, REMOVABLE, SYSTEM};
-use crate::gettext::tr;
-use crate::glib::{self, cstr, strdup, GPtrArray, Gboolean};
-use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_void, CString};
+#![forbid(unsafe_code)]
 
-/// RemoteDisk: allocated with g_malloc0, freed by remote_disk_free()
-#[repr(C)]
-pub struct RemoteDisk {
-    pub target: *mut c_char,
-    pub name: *mut c_char,
-    pub source: *mut c_char,
-    pub fstype: *mut c_char,
-    pub size: u64,
-    pub avail: u64,
-    pub kind: c_int,
-}
+use crate::core::disk_volumes::{volume_order, FIXED, NETWORK, OPTICAL, REMOVABLE, SYSTEM};
+use crate::gettext::tr;
+use crate::glib;
+use std::collections::HashMap;
+use std::ffi::c_int;
 
 /// A disk as read
 #[derive(Debug, PartialEq)]
@@ -172,24 +162,18 @@ fn add_df_line(out: &mut Vec<Disk>, line: &[u8]) {
     }
 }
 
+/// The name a disk sorts by: an empty one when it holds a NUL
+fn sort_name(d: &Disk) -> &[u8] {
+    if d.name.contains(&0) {
+        &[]
+    } else {
+        &d.name
+    }
+}
+
+/// The Volumes order: by kind, then by name (every disk is mounted)
 fn compare(a: &Disk, b: &Disk) -> std::cmp::Ordering {
-    let (an, at) = (CString::new(a.name.clone()).unwrap_or_default(), CString::new(a.target.clone()).unwrap_or_default());
-    let (bn, bt) = (CString::new(b.name.clone()).unwrap_or_default(), CString::new(b.target.clone()).unwrap_or_default());
-    let volume = |name: &CString, path: &CString, kind: c_int| DiskVolume {
-        id: std::ptr::null_mut(),
-        name: name.as_ptr() as *mut c_char,
-        path: path.as_ptr() as *mut c_char,
-        device: std::ptr::null_mut(),
-        kind,
-        can_mount: 0,
-        can_unmount: 0,
-        can_eject: 0,
-        mount: std::ptr::null_mut(),
-        volume: std::ptr::null_mut(),
-    };
-    let (va, vb) = (volume(&an, &at, a.kind), volume(&bn, &bt, b.kind));
-    // SAFETY: two DiskVolumes whose strings live for the call
-    unsafe { disk_volume_compare(&va, &vb) }.cmp(&0)
+    volume_order((a.kind, true, sort_name(a)), (b.kind, true, sort_name(b)))
 }
 
 pub fn parse(output: &[u8]) -> Vec<Disk> {
@@ -206,54 +190,4 @@ pub fn parse(output: &[u8]) -> Vec<Disk> {
     }
     out.sort_by(compare);
     out
-}
-
-/// # Safety
-/// `data` is NULL or a RemoteDisk of remote_disks_parse().
-pub unsafe extern "C" fn remote_disk_free(data: *mut c_void) {
-    let d = data as *mut RemoteDisk;
-    if d.is_null() {
-        return;
-    }
-    glib::g_free((*d).target.cast());
-    glib::g_free((*d).name.cast());
-    glib::g_free((*d).source.cast());
-    glib::g_free((*d).fstype.cast());
-    glib::g_free(d.cast());
-}
-
-/// # Safety
-/// `output` is NULL or a C string.
-pub unsafe extern "C" fn remote_disks_parse(output: *const c_char) -> *mut GPtrArray {
-    let items: Vec<*mut RemoteDisk> = cstr(output)
-        .map(parse)
-        .unwrap_or_default()
-        .iter()
-        .map(|d| {
-            let p = glib::g_malloc0(std::mem::size_of::<RemoteDisk>()) as *mut RemoteDisk;
-            *p = RemoteDisk {
-                target: strdup(&d.target),
-                name: strdup(&d.name),
-                source: strdup(&d.source),
-                fstype: strdup(&d.fstype),
-                size: d.size,
-                avail: d.avail,
-                kind: d.kind,
-            };
-            p
-        })
-        .collect();
-    glib::ptr_array_from(&items, remote_disk_free)
-}
-
-/// # Safety
-/// The arguments are NULL or C strings.
-pub unsafe extern "C" fn remote_disks_keep(target: *const c_char, source: *const c_char, fstype: *const c_char) -> Gboolean {
-    keep(cstr(target), cstr(source), cstr(fstype)) as Gboolean
-}
-
-/// # Safety
-/// The arguments are NULL or C strings.
-pub unsafe extern "C" fn remote_disk_kind(target: *const c_char, source: *const c_char, fstype: *const c_char) -> c_int {
-    kind(cstr(target), cstr(source), cstr(fstype))
 }

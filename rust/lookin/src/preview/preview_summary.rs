@@ -6,7 +6,7 @@
 use crate::canvas::canvas_doc::{self, canvas_doc_free, canvas_doc_load, canvas_doc_to_markdown, CanvasDoc, BLOCK_IMAGE, BLOCK_SHAPE, BLOCK_TABLE, BLOCK_TEXT};
 use crate::core::containers::Container;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volume_kind_name, DiskVolume};
-use crate::core::remote_disks::RemoteDisk;
+use crate::core::remote_disks::Disk;
 use crate::core::wsl_distros::{wsl_distro_path, WslDistro};
 use crate::gettext::{ctr_static, ntr, tr};
 use crate::glib::{self, cstr, cstring, GPtrArray, Gboolean};
@@ -241,24 +241,25 @@ pub unsafe extern "C" fn preview_summary_local_lines(host: *const c_char, user: 
 }
 
 /// # Safety
-/// `machine` is NULL or a C string; `d` NULL or a RemoteDisk.
-pub unsafe extern "C" fn preview_summary_remote_disk_lines(machine: *const c_char, d: *const RemoteDisk) -> *mut GPtrArray {
+/// `machine` is NULL or a C string; `d` NULL or a Disk.
+pub unsafe extern "C" fn preview_summary_remote_disk_lines(machine: *const c_char, d: *const Disk) -> *mut GPtrArray {
     let Some(d) = d.as_ref() else {
         return null_mut();
     };
     let keys = [(ctr_static("key", "Enter / c / Double-click"), tr("Browse the disk in Explorer")), (key("t"), tr("Open an SSH terminal in the disk"))];
     let lines = lines_new();
-    add_title(lines, &glib::printf_s(&tr("Disk: %s"), cstr(d.name).unwrap_or_default()), disk_volume_glyph(d.kind));
+    add_title(lines, &glib::printf_s(&tr("Disk: %s"), cstring(&d.name).as_bytes()), disk_volume_glyph(d.kind));
     add_field(lines, &tr("Kind"), disk_volume_kind_name(d.kind));
     if nonempty(machine) {
         add_field(lines, &tr("Machine"), machine);
     }
-    add_field(lines, &tr("Mount Folder"), d.target);
-    if nonempty(d.source) {
-        add_field(lines, &tr("Device"), d.source);
+    let (target, source, fstype) = (cstring(&d.target), cstring(&d.source), cstring(&d.fstype));
+    add_field(lines, &tr("Mount Folder"), target.as_ptr());
+    if !source.is_empty() {
+        add_field(lines, &tr("Device"), source.as_ptr());
     }
-    if nonempty(d.fstype) {
-        add_field(lines, &tr("File System"), d.fstype);
+    if !fstype.is_empty() {
+        add_field(lines, &tr("File System"), fstype.as_ptr());
     }
     if d.size > 0 {
         let size = glib::take(g_format_size(d.size)).unwrap_or_default();
@@ -768,7 +769,7 @@ pub unsafe extern "C" fn preview_summary_local(host: *const c_char, user: *const
 
 /// # Safety
 /// As preview_summary_remote_disk_lines().
-pub unsafe extern "C" fn preview_summary_remote_disk(machine: *const c_char, d: *const RemoteDisk) -> *mut c_char {
+pub unsafe extern "C" fn preview_summary_remote_disk(machine: *const c_char, d: *const Disk) -> *mut c_char {
     to_text_and_free(preview_summary_remote_disk_lines(machine, d))
 }
 

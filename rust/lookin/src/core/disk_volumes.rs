@@ -139,25 +139,24 @@ pub unsafe extern "C" fn disk_volume_kind_guess(icon_names: *const *const c_char
 }
 
 /// The sort key of a name: case folded, then collated as a file name
-unsafe fn name_key(name: *const c_char) -> Vec<u8> {
-    let folded = glib::g_utf8_casefold(if name.is_null() { c"".as_ptr() } else { name }, -1);
-    let key = glib::take(g_utf8_collate_key_for_filename(folded, -1)).unwrap_or_default();
-    glib::g_free(folded.cast());
-    key
+fn name_key(name: &[u8]) -> Vec<u8> {
+    let folded = glib::cstring(&glib::casefold(name));
+    // SAFETY: a C string; the key is copied, then freed
+    unsafe { glib::take(g_utf8_collate_key_for_filename(folded.as_ptr(), -1)).unwrap_or_default() }
+}
+
+/// The order of two volumes given as (kind, mounted, name): by kind, the
+/// mounted ones first, then by name as file names
+pub fn volume_order(a: (c_int, bool, &[u8]), b: (c_int, bool, &[u8])) -> std::cmp::Ordering {
+    a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then_with(|| name_key(a.2).cmp(&name_key(b.2)))
 }
 
 /// # Safety
 /// `a` and `b` point to DiskVolumes.
 pub unsafe extern "C" fn disk_volume_compare(a: *const DiskVolume, b: *const DiskVolume) -> c_int {
     let (a, b) = (&*a, &*b);
-    if a.kind != b.kind {
-        return if a.kind < b.kind { -1 } else { 1 };
-    }
-    let (ma, mb) = (!a.path.is_null(), !b.path.is_null());
-    if ma != mb {
-        return if ma { -1 } else { 1 };
-    }
-    match name_key(a.name).cmp(&name_key(b.name)) {
+    let key = |v: &DiskVolume| (v.kind, !v.path.is_null(), cstr(v.name).unwrap_or_default());
+    match volume_order(key(a), key(b)) {
         std::cmp::Ordering::Less => -1,
         std::cmp::Ordering::Equal => 0,
         std::cmp::Ordering::Greater => 1,

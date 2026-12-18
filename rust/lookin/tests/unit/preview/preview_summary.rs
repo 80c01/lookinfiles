@@ -5,7 +5,7 @@ use crate::support::{borrowed, cstr, owned, Suite};
 use lookin::canvas::canvas_doc::{canvas_doc_add_image, canvas_doc_create, canvas_doc_free, canvas_doc_load, canvas_doc_save};
 use lookin::core::containers::Container;
 use lookin::core::disk_volumes::DiskVolume;
-use lookin::core::remote_disks::RemoteDisk;
+use lookin::core::remote_disks::Disk;
 use lookin::core::wsl_distros::WslDistro;
 use lookin::explorer::explorer_row::*;
 use lookin::explorer::remote_store::RemoteMachine;
@@ -179,11 +179,11 @@ fn disk() {
 }
 
 fn remote_disk() {
-    let mut d = RemoteDisk {
-        target: leak("/mnt/data"),
-        name: leak("data"),
-        source: leak("/dev/sdb1"),
-        fstype: leak("xfs"),
+    let mut d = Disk {
+        target: b"/mnt/data".to_vec(),
+        name: b"data".to_vec(),
+        source: b"/dev/sdb1".to_vec(),
+        fstype: b"xfs".to_vec(),
         size: 2000000000,
         avail: 1000000000,
         kind: DISK_VOLUME_FIXED,

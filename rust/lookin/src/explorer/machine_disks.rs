@@ -11,7 +11,7 @@ use crate::terminal::terminal::terminal_open;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::disk_volumes::disk_volume_glyph;
-use crate::core::remote_disks::{remote_disks_parse, RemoteDisk};
+use crate::core::remote_disks::{self, Disk};
 use crate::core::vfs::vfs_exec;
 use crate::explorer::explorer_row::{
     explorer_row_append, explorer_row_append_container, explorer_row_child, explorer_row_get_parent, explorer_row_is,
@@ -21,12 +21,13 @@ use crate::explorer::explorer_tree::{explorer_tree_is_expanded, explorer_tree_se
 use crate::explorer::remote_store::{remote_find_by_id, remote_machine_disk_local, remote_machine_list, RemoteMachine};
 use crate::explorer::tree_nav::{explorer_set_view, tree_nav_selected};
 use crate::gettext::tr;
-use crate::glib::{self as g, Gboolean, GPtrArray, FALSE, TRUE};
+use crate::glib::{self as g, Gboolean, FALSE, TRUE};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE};
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
@@ -45,8 +46,8 @@ use crate::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 /// (session only: machines start collapsed, their Disks row expanded)
 #[derive(Default)]
 struct Md {
-    /// id -> GPtrArray of RemoteDisk (owned)
-    lists: HashMap<Vec<u8>, *mut GPtrArray>,
+    /// id -> its disks
+    lists: HashMap<Vec<u8>, Rc<Vec<Disk>>>,
     errors: HashMap<Vec<u8>, CString>,
     loading: HashSet<Vec<u8>>,
     expanded: HashSet<Vec<u8>>,
@@ -74,7 +75,7 @@ unsafe fn is(row: Row, kind: &CStr) -> bool {
 /// `id` NULL or a C string.
 pub unsafe extern "C" fn machine_disks_forget(id: *const c_char) {
     let id = if id.is_null() { None } else { Some(key(id)) };
-    let lists: Vec<*mut GPtrArray> = MD.with_borrow_mut(|md| match &id {
+    let lists: Vec<Rc<Vec<Disk>>> = MD.with_borrow_mut(|md| match &id {
         None => {
             md.errors.clear();
             md.lists.drain().map(|(_, list)| list).collect()
@@ -84,9 +85,7 @@ pub unsafe extern "C" fn machine_disks_forget(id: *const c_char) {
             md.lists.remove(id).into_iter().collect()
         }
     });
-    for list in lists {
-        g::g_ptr_array_unref(list);
-    }
+    drop(lists);
 }
 
 // ---- Listing on a worker thread ----------------------------------------
@@ -102,7 +101,7 @@ unsafe extern "C" fn list_job_free(data: *mut c_void) {
 }
 
 unsafe extern "C" fn disks_unref(data: *mut c_void) {
-    g::g_ptr_array_unref(data.cast());
+    drop(Box::from_raw(data as *mut Vec<Disk>));
 }
 
 unsafe extern "C" fn list_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
@@ -123,29 +122,28 @@ unsafe extern "C" fn list_thread(task: *mut gio::GTask, _source: *mut gobject::G
     if !out.is_null() {
         gffi::g_bytes_unref(out.cast());
     }
-    let disks = remote_disks_parse(text);
+    let disks = remote_disks::parse(CStr::from_ptr(text).to_bytes());
     gffi::g_free(text.cast());
-    if (*disks).len == 0 {
-        g::g_ptr_array_unref(disks);
+    if disks.is_empty() {
         gio::g_task_return_new_error(task, gio::g_io_error_quark(), gio::G_IO_ERROR_NOT_SUPPORTED, c"%s".as_ptr(),
                                      tr("neither findmnt nor df answered on the machine").as_ptr());
         return;
     }
-    gio::g_task_return_pointer(task, disks.cast(), Some(disks_unref));
+    gio::g_task_return_pointer(task, Box::into_raw(Box::new(disks)).cast(), Some(disks_unref));
 }
 
 unsafe extern "C" fn on_listed(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
     let task = res as *mut gio::GTask;
     let job = &*(gio::g_task_get_task_data(task) as *const ListJob);
     let mut error: *mut gffi::GError = null_mut();
-    let disks = gio::g_task_propagate_pointer(task, &mut error) as *mut GPtrArray;
+    let disks = gio::g_task_propagate_pointer(task, &mut error) as *mut Vec<Disk>;
     let app = APP.get();
     MD.with_borrow_mut(|md| md.loading.remove(job.id.to_bytes()));
     let rm = if app.is_null() { null_mut() } else { remote_find_by_id(app, job.id.as_ptr()) };
     if rm.is_null() || (*rm).is_connected == FALSE {
         // Gone or disconnected meanwhile: nothing to show
         if !disks.is_null() {
-            g::g_ptr_array_unref(disks);
+            disks_unref(disks.cast());
         }
         if !error.is_null() {
             gffi::g_error_free(error);
@@ -154,9 +152,9 @@ unsafe extern "C" fn on_listed(_source: *mut gobject::GObject, res: *mut gio::GA
     }
     let id = job.id.to_bytes().to_vec();
     if !disks.is_null() {
-        if let Some(old) = MD.with_borrow_mut(|md| md.lists.insert(id, disks)) {
-            g::g_ptr_array_unref(old);
-        }
+        let disks = Rc::new(*Box::from_raw(disks));
+        let old = MD.with_borrow_mut(|md| md.lists.insert(id, disks));
+        drop(old);
     } else {
         let message = if error.is_null() { CString::default() } else { CStr::from_ptr((*error).message).to_owned() };
         MD.with_borrow_mut(|md| md.errors.insert(id, message));
@@ -197,12 +195,13 @@ unsafe fn append_hint(parent: Row, id: *const c_char, text: *const c_char) {
     explorer_row_append(parent, MACHINE_HINT_ROW.as_ptr(), text, text, id);
 }
 
-unsafe fn append_disk_row(parent: Row, d: *const RemoteDisk) {
-    let row = explorer_row_append(parent, MACHINE_DISK_ROW.as_ptr(), (*d).name, (*d).name, (*d).target);
-    explorer_row_set_glyph(row, disk_volume_glyph((*d).kind));
-    let badge = if (*d).size > 0 {
-        let avail = gffi::g_format_size((*d).avail);
-        let text = gffi::g_strdup_printf(tr("%1$s, %2$s free").as_ptr(), (*d).target, avail);
+unsafe fn append_disk_row(parent: Row, d: &Disk) {
+    let (name, target) = (g::cstring(&d.name), g::cstring(&d.target));
+    let row = explorer_row_append(parent, MACHINE_DISK_ROW.as_ptr(), name.as_ptr(), name.as_ptr(), target.as_ptr());
+    explorer_row_set_glyph(row, disk_volume_glyph(d.kind));
+    let badge = if d.size > 0 {
+        let avail = gffi::g_format_size(d.avail);
+        let text = gffi::g_strdup_printf(tr("%1$s, %2$s free").as_ptr(), target.as_ptr(), avail);
         let b = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
                                               palette_color(PAL_FG_SUBTLE as c_int), text);
         gffi::g_free(text.cast());
@@ -210,7 +209,7 @@ unsafe fn append_disk_row(parent: Row, d: *const RemoteDisk) {
         b
     } else {
         gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(), palette_color(PAL_FG_SUBTLE as c_int),
-                                      (*d).target)
+                                      target.as_ptr())
     };
     explorer_row_set_badge(row, badge);
     gffi::g_free(badge.cast());
@@ -237,13 +236,13 @@ pub unsafe extern "C" fn machine_disks_append(machine_row: Row, app: *mut AppDat
     let group = explorer_row_append_container(machine_row, MACHINE_DISKS_ROW.as_ptr(), label.as_ptr(), label.as_ptr(),
                                               (*rm).id);
     explorer_row_set_glyph(group, c"root".as_ptr());
-    let (disks, error) = MD.with_borrow(|md| (md.lists.get(&id).copied(), md.errors.get(&id).cloned()));
+    let (disks, error) = MD.with_borrow(|md| (md.lists.get(&id).cloned(), md.errors.get(&id).cloned()));
     if let Some(disks) = disks {
         let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(),
-                                          palette_color(PAL_FG_FAINT as c_int), (*disks).len);
+                                          palette_color(PAL_FG_FAINT as c_int), disks.len() as std::ffi::c_uint);
         explorer_row_set_badge(group, count);
         gffi::g_free(count.cast());
-        for &d in g::ptr_array_items::<RemoteDisk>(disks) {
+        for d in disks.iter() {
             append_disk_row(group, d);
         }
     } else if let Some(error) = error {
@@ -404,19 +403,18 @@ pub unsafe extern "C" fn machine_disks_selected_machine(app: *mut AppData) -> *c
 ///
 /// # Safety
 /// `id` and `target` NULL or C strings.
-pub unsafe extern "C" fn machine_disks_find(id: *const c_char, target: *const c_char) -> *const RemoteDisk {
+pub unsafe extern "C" fn machine_disks_find(id: *const c_char, target: *const c_char) -> *const Disk {
     if id.is_null() || target.is_null() {
         return null();
     }
     let id = key(id);
-    let Some(disks) = MD.with_borrow(|md| md.lists.get(&id).copied()) else { return null() };
-    let t = CStr::from_ptr(target);
-    for &d in g::ptr_array_items::<RemoteDisk>(disks) {
-        if CStr::from_ptr((*d).target) == t {
-            return d;
-        }
-    }
-    null()
+    let t = CStr::from_ptr(target).to_bytes();
+    // The disks stay in MD (behind their Rc) until forgotten
+    MD.with_borrow(|md| {
+        let disks = md.lists.get(&id)?;
+        disks.iter().find(|d| g::cstring(&d.target).as_bytes() == t).map(|d| d as *const Disk)
+    })
+    .unwrap_or(null())
 }
 
 /// The selected disk's machine (connected) and local folder, NULL when the

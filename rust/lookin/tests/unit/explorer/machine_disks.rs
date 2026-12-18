@@ -25,7 +25,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use lookin::core::app_types::AppData;
 use lookin::core::disk_volumes::disk_volume_glyph;
-use lookin::core::remote_disks::RemoteDisk;
+use lookin::core::remote_disks::Disk;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
 use lookin::core::vfs::{vfs_is_remote, vfs_mount, vfs_shutdown};
 use lookin::explorer::explorer_row::*;
@@ -265,7 +265,7 @@ fn files_redrawn() -> bool {
     calls().contains("[files]")
 }
 
-fn find(id: Option<&str>, target: Option<&str>) -> *const RemoteDisk {
+fn find(id: Option<&str>, target: Option<&str>) -> *const Disk {
     let (i, t) = (id.map(cstr), target.map(cstr));
     // SAFETY: NULL or C strings
     unsafe {
@@ -539,7 +539,7 @@ fn rows() {
     let d = find(Some("rem_a"), Some(&U("/data")));
     assert!(!d.is_null());
     // SAFETY: a disk of the listing
-    assert_eq!(s(unsafe { (*d).source }), Some("/dev/sdb1"));
+    assert_eq!(unsafe { &(*d).source }, b"/dev/sdb1");
     assert!(find(Some("rem_a"), Some("/proc")).is_null());
     assert!(find(Some("rem_b"), Some("/")).is_null());
     assert!(find(None, Some("/")).is_null());
