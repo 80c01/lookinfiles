@@ -15,7 +15,7 @@
 
 use crate::support::display::no_display;
 use crate::support::sftp_test_server::{server_main, Server};
-use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, wait_for, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gffi;
@@ -281,6 +281,14 @@ fn take_log() -> String {
     let text = std::fs::read_to_string(&p).unwrap_or_default();
     let _ = std::fs::remove_file(&p);
     text
+}
+
+/// The log once the fake ssh wrote a whole line to it (10 s at most: the
+/// process may start late on a loaded machine), then taken
+fn wait_log() -> String {
+    let p = log_path(&dirs().home);
+    wait_for(Duration::from_secs(10), || std::fs::read_to_string(&p).is_ok_and(|t| t.ends_with('\n')));
+    take_log()
 }
 
 fn spin(ms: u64) {
@@ -556,8 +564,7 @@ fn connect() {
     assert!(!remote(dc.as_ptr()));
     // Closed: its master opened again
     open_master(rm);
-    spin(300);
-    assert_eq!(take_log(), format!("master {PREFIX}ok\n"));
+    assert_eq!(wait_log(), format!("master {PREFIX}ok\n"));
     // NULL machine, no id, NULL mount: nothing
     // SAFETY: NULL: nothing
     unsafe { remote_session_files_open(null_mut()) };
@@ -599,8 +606,8 @@ fn refused() {
     // Opened in the background (asked): its failure noticed, by the host
     // (the machine has no name)
     open_master(rm);
-    spin(400);
-    assert_eq!(take_log(), format!("master {PREFIX}bad\n"));
+    assert_eq!(wait_log(), format!("master {PREFIX}bad\n"));
+    wait_for(Duration::from_secs(10), || notice_now().is_some());
     let notice = notice_now().expect("a notice");
     assert!(notice.starts_with(&format!("Cannot open the SSH connection to {PREFIX}bad: ")), "{notice}");
     assert!(notice.contains("Connection refused"), "{notice}");
@@ -625,8 +632,7 @@ fn master_missing() {
     assert_eq!(take_log(), "");
     // For a connected one: its master opened
     command_for(rm);
-    spin(300);
-    assert_eq!(take_log(), format!("master {PREFIX}ok\n"));
+    assert_eq!(wait_log(), format!("master {PREFIX}ok\n"));
     close(rm);
 }
 
