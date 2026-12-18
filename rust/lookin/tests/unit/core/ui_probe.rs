@@ -13,37 +13,28 @@ fn read_probe(path: &std::path::Path) -> Option<u64> {
     Some(digits.parse().unwrap_or(0))
 }
 
-#[cfg(unix)]
-unsafe extern "C" fn on_busy(data: glib::ffi::gpointer) -> glib::ffi::gboolean {
-    // SAFETY: data is the case's counter, alive while the source runs
-    let runs = unsafe { &mut *(data as *mut i32) };
-    *runs += 1;
-    if *runs < 3 {
-        glib::ffi::G_SOURCE_CONTINUE
-    } else {
-        glib::ffi::G_SOURCE_REMOVE
-    }
-}
-
 fn signal_counts() {
     #[cfg(unix)] // SIGUSR2 only
     {
         use lookin::core::ui_probe::ui_probe_install_file;
         let dir = crate::support::tmp_dir("ui_probe_XXXXXX");
         let path = dir.join("probe");
-        let p = crate::support::cstr(path.to_str().unwrap());
-        // SAFETY: a C string
-        unsafe { ui_probe_install_file(p.as_ptr()) };
+        ui_probe_install_file(&path);
 
         for n in 1..=2u64 {
             // Higher-priority work pending: the counter is written after it
-            let mut runs = 0i32;
-            // SAFETY: runs outlives the source (it ends at 3 runs, before
-            // the counter is written); raise() on this process
-            unsafe {
-                glib::ffi::g_idle_add_full(glib::ffi::G_PRIORITY_DEFAULT_IDLE, Some(on_busy), (&mut runs as *mut i32).cast(), None);
-                libc::raise(libc::SIGUSR2);
-            }
+            let runs = std::rc::Rc::new(std::cell::Cell::new(0i32));
+            let r = runs.clone();
+            glib::idle_add_local_full(glib::Priority::DEFAULT_IDLE, move || {
+                r.set(r.get() + 1);
+                if r.get() < 3 {
+                    glib::ControlFlow::Continue
+                } else {
+                    glib::ControlFlow::Break
+                }
+            });
+            // SAFETY: raise() on this process
+            unsafe { libc::raise(libc::SIGUSR2) };
             let mut value;
             loop {
                 value = read_probe(&path);
@@ -53,8 +44,7 @@ fn signal_counts() {
                 crate::support::iterate(true);
             }
             assert_eq!(value, Some(n));
-            // SAFETY: written by on_busy on this thread
-            assert_eq!(unsafe { std::ptr::read_volatile(&runs) }, 3);
+            assert_eq!(runs.get(), 3);
         }
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_dir(&dir).unwrap();
