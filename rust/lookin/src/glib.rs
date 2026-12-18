@@ -1170,3 +1170,14 @@ mod tests {
         assert_eq!(printf(c"plain", &[]), b"plain");
     }
 }
+
+/// g_utf8_substring() of a C string (text up to a NUL): the characters
+/// start..end, as GLib counts them
+pub fn utf8_substring(text: &[u8], start: usize, end: usize) -> Vec<u8> {
+    extern "C" {
+        fn g_utf8_substring(s: *const c_char, start: std::ffi::c_long, end: std::ffi::c_long) -> *mut c_char;
+    }
+    let text = cstring(text);
+    // SAFETY: a C string; GLib returns a new string
+    unsafe { take(g_utf8_substring(text.as_ptr(), start as std::ffi::c_long, end as std::ffi::c_long)).unwrap_or_default() }
+}

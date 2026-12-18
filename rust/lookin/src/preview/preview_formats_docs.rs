@@ -125,7 +125,9 @@ pub(super) unsafe fn build_translation(input: &PreviewInput, _cancellable: *mut 
 
 pub(super) unsafe fn build_database(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let body = Doc::new();
-    if sqlite_view::sqlite_view_append(body.0, input.path, input.head, input.head_len, error) == 0 {
+    let path = glib::cstr(input.path).unwrap_or_default();
+    if let Err(e) = sqlite_view::sqlite_view_append(&mut pd::DocWriter::from_raw(body.0), path, super::bytes(input.head, input.head_len)) {
+        give_error(error, e);
         return null_mut();
     }
     titled_body(input, tr("SQLite database").as_ptr(), body.0)

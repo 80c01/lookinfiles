@@ -2,49 +2,34 @@
 //! with SQLite (`have_sqlite`) the tables, their row counts and columns and
 //! the first rows of the first tables.
 
-use crate::preview::preview_doc::{self as pd, PreviewDoc};
+use crate::preview::preview_doc::DocWriter;
 use crate::gettext::tr;
-use crate::glib::{self, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use crate::glib;
+use std::ffi::{c_uint, CStr};
 
-/// SqliteHeader (sqlite_view.rs)
-#[repr(C)]
+/// The header of an SQLite file
 pub struct SqliteHeader {
     pub page_size: c_uint,
     pub page_count: u64,
-    pub encoding: *const c_char,
+    pub encoding: &'static CStr,
     pub user_version: u32,
     pub application_id: u32,
     pub sqlite_version: u32,
-    pub wal: Gboolean,
+    pub wal: bool,
 }
 
 /// SQLITE_VIEW_ROWS, SQLITE_VIEW_TABLES (sqlite_view.rs)
 #[cfg(have_sqlite)]
-const VIEW_ROWS: c_int = 50;
+const VIEW_ROWS: std::ffi::c_int = 50;
 #[cfg(have_sqlite)]
 const VIEW_TABLES: usize = 3;
-
-/// G_IO_ERROR_FAILED, G_IO_ERROR_INVALID_DATA
-#[cfg(have_sqlite)]
-use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-}
-
-unsafe fn set_error(error: *mut *mut c_void, code: c_int, message: *const c_char) {
-    g_set_error_literal(error, g_io_error_quark(), code, message);
-}
 
 fn be32(p: &[u8]) -> u32 {
     u32::from_be_bytes([p[0], p[1], p[2], p[3]])
 }
 
-/// The header of an SQLite file, or none
-fn read_header(head: &[u8]) -> Option<SqliteHeader> {
+/// The header of an SQLite file (its first 100 bytes at least), or none
+pub fn sqlite_view_read_header(head: &[u8]) -> Option<SqliteHeader> {
     if head.len() < 100 || &head[..16] != b"SQLite format 3\0" {
         return None;
     }
@@ -57,46 +42,23 @@ fn read_header(head: &[u8]) -> Option<SqliteHeader> {
     Some(SqliteHeader {
         page_size: if page == 1 { 65536 } else { page },
         page_count: be32(&head[28..]) as u64,
-        encoding: encoding.as_ptr(),
+        encoding,
         user_version: be32(&head[60..]),
         application_id: be32(&head[68..]),
         sqlite_version: be32(&head[96..]),
-        wal: (head[18] == 2 && head[19] == 2) as Gboolean,
+        wal: head[18] == 2 && head[19] == 2,
     })
 }
 
-/// The bytes of a head (none for NULL)
-unsafe fn head_bytes<'a>(head: *const u8, len: usize) -> &'a [u8] {
-    if head.is_null() || len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(head, len)
-    }
+fn field(doc: &mut DocWriter, label: std::ffi::CString, value: &[u8]) {
+    doc.field(label.as_bytes(), value);
 }
 
-/// # Safety
-/// `head` holds `len` bytes (or is NULL with 0); `header` is a SqliteHeader
-/// to fill.
-pub unsafe extern "C" fn sqlite_view_read_header(head: *const u8, len: usize, header: *mut SqliteHeader) -> Gboolean {
-    match read_header(head_bytes(head, len)) {
-        Some(h) => {
-            *header = h;
-            1
-        }
-        None => 0,
-    }
-}
-
-unsafe fn field(doc: *mut PreviewDoc, label: std::ffi::CString, value: &[u8]) {
-    pd::preview_doc_field(doc, label.as_ptr(), glib::cstring(value).as_ptr());
-}
-
-unsafe fn append_header(doc: *mut PreviewDoc, h: &SqliteHeader) {
-    let count = glib::cstring(h.page_count.to_string().as_bytes());
-    let pages = glib::take(glib::g_strdup_printf(tr("%1$s × %2$u bytes").as_ptr(), count.as_ptr(), h.page_size)).unwrap_or_default();
+fn append_header(doc: &mut DocWriter, h: &SqliteHeader) {
+    let pages = glib::printf(&tr("%1$s × %2$u bytes"), &[glib::Arg::S(h.page_count.to_string().as_bytes()), glib::Arg::U(h.page_size)]);
     field(doc, tr("Pages"), &pages);
-    pd::preview_doc_field(doc, tr("Encoding").as_ptr(), h.encoding);
-    let journal: &[u8] = if h.wal != 0 { b"write-ahead log (WAL)" } else { b"rollback journal" };
+    field(doc, tr("Encoding"), h.encoding.to_bytes());
+    let journal: &[u8] = if h.wal { b"write-ahead log (WAL)" } else { b"rollback journal" };
     field(doc, tr("Journal"), journal);
     if h.sqlite_version > 0 {
         let v = h.sqlite_version;
@@ -110,26 +72,19 @@ unsafe fn append_header(doc: *mut PreviewDoc, h: &SqliteHeader) {
     }
 }
 
+/// The SQLite library, behind a small safe interface
 #[cfg(have_sqlite)]
-mod database {
-    use super::{set_error, IO_ERROR_FAILED, IO_ERROR_INVALID_DATA, VIEW_ROWS, VIEW_TABLES};
-    use crate::preview::preview_doc::{self as pd, PreviewDoc};
-    use crate::gettext::tr;
-    use crate::glib;
-    use std::ffi::{c_char, c_int, c_uint, c_void};
+mod sqlite {
+    use std::cell::Cell;
+    use std::ffi::{c_char, c_int, c_void, CStr};
     use std::ptr::{null, null_mut};
 
-    /// Queries stop after this long (a count(*) on a huge table)
-    const QUERY_BUDGET_US: i64 = 60 * 1000;
-
-    const SQLITE_OK: c_int = 0;
-    const SQLITE_ROW: c_int = 100;
-    const SQLITE_BLOB: c_int = 4;
-    const SQLITE_NULL: c_int = 5;
+    pub const SQLITE_OK: c_int = 0;
+    pub const SQLITE_ROW: c_int = 100;
+    pub const SQLITE_BLOB: c_int = 4;
+    pub const SQLITE_NULL: c_int = 5;
     const SQLITE_OPEN_READONLY: c_int = 0x1;
     const SQLITE_OPEN_URI: c_int = 0x40;
-    /// PREVIEW_STYLE_COMMENT
-    const STYLE_COMMENT: c_int = 15;
 
     #[repr(C)]
     struct Sqlite3 {
@@ -157,15 +112,146 @@ mod database {
         fn sqlite3_column_bytes(stmt: *mut Stmt, col: c_int) -> c_int;
         fn sqlite3_column_text(stmt: *mut Stmt, col: c_int) -> *const u8;
         fn sqlite3_column_int64(stmt: *mut Stmt, col: c_int) -> i64;
-
-        fn g_get_monotonic_time() -> i64;
-        fn g_format_size(size: u64) -> *mut c_char;
-        fn g_utf8_substring(s: *const c_char, start: std::ffi::c_long, end: std::ffi::c_long) -> *mut c_char;
     }
 
+    /// The monotonic clock of GLib, in microseconds
+    pub fn monotonic_time() -> i64 {
+        gtk4::glib::monotonic_time()
+    }
+
+    /// Stops a query once the clock passed the deadline (a Cell<i64>)
     unsafe extern "C" fn progress(data: *mut c_void) -> c_int {
-        (g_get_monotonic_time() > *(data as *const i64)) as c_int
+        (monotonic_time() > (*(data as *const Cell<i64>)).get()) as c_int
     }
+
+    /// An open database, closed when dropped; its queries stop at the
+    /// deadline
+    pub struct Db {
+        handle: *mut Sqlite3,
+        /// Boxed: the progress handler reads it until the database is closed
+        deadline: Box<Cell<i64>>,
+    }
+
+    /// A prepared statement, finalized when dropped
+    pub struct Statement<'db> {
+        stmt: *mut Stmt,
+        _db: std::marker::PhantomData<&'db Db>,
+    }
+
+    impl Db {
+        /// Opens a database URI read-only, or says why it cannot (None: no
+        /// handle to ask)
+        pub fn open(uri: &CStr) -> Result<Db, Option<Vec<u8>>> {
+            let mut handle = null_mut();
+            // SAFETY: a C string and a handle location
+            let rc = unsafe { sqlite3_open_v2(uri.as_ptr(), &mut handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, null()) };
+            let db = Db { handle, deadline: Box::new(Cell::new(0)) };
+            if rc != SQLITE_OK {
+                return Err((!db.handle.is_null()).then(|| db.errmsg()));
+            }
+            // SAFETY: an open database; the deadline lives as long as it
+            unsafe { sqlite3_progress_handler(db.handle, 1000, Some(progress), (&*db.deadline as *const Cell<i64>).cast_mut().cast()) };
+            Ok(db)
+        }
+
+        /// The queries from now on stop at this time
+        pub fn set_deadline(&self, deadline: i64) {
+            self.deadline.set(deadline);
+        }
+
+        /// The message of the last error
+        pub fn errmsg(&self) -> Vec<u8> {
+            // SAFETY: a database (or NULL: "out of memory"); a C string it keeps
+            unsafe { CStr::from_ptr(sqlite3_errmsg(self.handle)) }.to_bytes().to_vec()
+        }
+
+        /// A statement of SQL (up to a NUL), or the error code
+        pub fn prepare(&self, sql: &[u8]) -> Result<Statement<'_>, c_int> {
+            let sql = crate::glib::cstring(sql);
+            let mut stmt = null_mut();
+            // SAFETY: an open database, a C string, a statement location
+            let rc = unsafe { sqlite3_prepare_v2(self.handle, sql.as_ptr(), -1, &mut stmt, null_mut()) };
+            let st = Statement { stmt, _db: std::marker::PhantomData };
+            if rc == SQLITE_OK {
+                Ok(st)
+            } else {
+                Err(rc)
+            }
+        }
+    }
+
+    impl Drop for Db {
+        fn drop(&mut self) {
+            // SAFETY: NULL or a database of sqlite3_open_v2(), closed once
+            // (its statements, borrowing it, are gone)
+            unsafe { sqlite3_close(self.handle) };
+        }
+    }
+
+    impl Statement<'_> {
+        /// The next row: true while there is one (&mut: the texts of the
+        /// row before are gone)
+        pub fn step(&mut self) -> bool {
+            // SAFETY: a statement (NULL for an empty SQL: SQLITE_MISUSE)
+            unsafe { sqlite3_step(self.stmt) == SQLITE_ROW }
+        }
+
+        pub fn column_count(&self) -> c_int {
+            // SAFETY: a statement
+            unsafe { sqlite3_column_count(self.stmt) }
+        }
+
+        pub fn column_name(&self, col: c_int) -> Option<Vec<u8>> {
+            // SAFETY: a statement; NULL or a C string it keeps
+            unsafe { crate::glib::cstr(sqlite3_column_name(self.stmt, col)).map(<[u8]>::to_vec) }
+        }
+
+        pub fn column_type(&self, col: c_int) -> c_int {
+            // SAFETY: a statement on a row
+            unsafe { sqlite3_column_type(self.stmt, col) }
+        }
+
+        pub fn column_bytes(&self, col: c_int) -> c_int {
+            // SAFETY: a statement on a row
+            unsafe { sqlite3_column_bytes(self.stmt, col) }
+        }
+
+        /// The text of a cell, up to a NUL (None for NULL)
+        pub fn text(&self, col: c_int) -> Option<&[u8]> {
+            // SAFETY: a statement on a row; NULL or a C string kept until
+            // the next step or the end of the statement, which both need
+            // the statement unborrowed
+            unsafe { crate::glib::cstr(sqlite3_column_text(self.stmt, col).cast()) }
+        }
+
+        pub fn int64(&self, col: c_int) -> i64 {
+            // SAFETY: a statement on a row
+            unsafe { sqlite3_column_int64(self.stmt, col) }
+        }
+    }
+
+    impl Drop for Statement<'_> {
+        fn drop(&mut self) {
+            // SAFETY: NULL or a statement of sqlite3_prepare_v2(), finalized once
+            unsafe { sqlite3_finalize(self.stmt) };
+        }
+    }
+}
+
+#[cfg(have_sqlite)]
+mod database {
+    use super::sqlite::{monotonic_time, Db, Statement, SQLITE_BLOB, SQLITE_NULL};
+    use super::{VIEW_ROWS, VIEW_TABLES};
+    use crate::preview::preview_doc::{DocTable, DocWriter};
+    use crate::gettext::tr;
+    use crate::glib;
+    use gtk4::gio::IOErrorEnum;
+    use std::ffi::{c_int, c_uint};
+
+    /// Queries stop after this long (a count(*) on a huge table)
+    const QUERY_BUDGET_US: i64 = 60 * 1000;
+    /// PREVIEW_STYLE_COMMENT
+    const STYLE_COMMENT: c_int = 15;
 
     fn quote_ident(name: &[u8]) -> Vec<u8> {
         let mut s = b"\"".to_vec();
@@ -179,41 +265,26 @@ mod database {
         s
     }
 
-    /// A prepared statement, finalized when dropped
-    struct Statement(*mut Stmt);
-
-    impl Statement {
-        unsafe fn prepare(db: *mut Sqlite3, sql: &[u8]) -> (c_int, Statement) {
-            let sql = glib::cstring(sql);
-            let mut st = null_mut();
-            let rc = sqlite3_prepare_v2(db, sql.as_ptr(), -1, &mut st, null_mut());
-            (rc, Statement(st))
+    /// g_uri_escape_string(path, "/", FALSE): every byte but the unreserved
+    /// ones and '/' as %XX
+    fn uri_escape_path(path: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(path.len());
+        for &c in path {
+            if c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.' | b'_' | b'~' | b'/') {
+                out.push(c);
+            } else {
+                out.extend_from_slice(format!("%{c:02X}").as_bytes());
+            }
         }
-
-        unsafe fn text(&self, col: c_int) -> Option<&[u8]> {
-            glib::cstr(sqlite3_column_text(self.0, col).cast())
-        }
-    }
-
-    impl Drop for Statement {
-        fn drop(&mut self) {
-            // SAFETY: NULL or a statement of sqlite3_prepare_v2(), finalized once
-            unsafe { sqlite3_finalize(self.0) };
-        }
+        out
     }
 
     /// Text of a result cell: blobs and NULLs named, long text cut by the table
-    unsafe fn cell_text(st: &Statement, col: c_int) -> Vec<u8> {
-        match sqlite3_column_type(st.0, col) {
+    fn cell_text(st: &Statement, col: c_int) -> Vec<u8> {
+        match st.column_type(col) {
             SQLITE_NULL => b"NULL".to_vec(),
-            SQLITE_BLOB => {
-                let size = glib::take(g_format_size(sqlite3_column_bytes(st.0, col) as u64)).unwrap_or_default();
-                [&b"<blob "[..], &size, b">"].concat()
-            }
-            _ => {
-                let text = sqlite3_column_text(st.0, col).cast::<c_char>();
-                glib::take(glib::g_utf8_make_valid(if text.is_null() { c"".as_ptr() } else { text }, -1)).unwrap_or_default()
-            }
+            SQLITE_BLOB => [&b"<blob "[..], &glib::format_size(st.column_bytes(col) as u64), b">"].concat(),
+            _ => glib::make_valid(st.text(col).unwrap_or_default()),
         }
     }
 
@@ -224,56 +295,50 @@ mod database {
     }
 
     /// Row count of a table, or -1 if it takes too long
-    unsafe fn count_rows(db: *mut Sqlite3, table: &[u8], deadline: &mut i64) -> i64 {
+    fn count_rows(db: &Db, table: &[u8]) -> i64 {
         let sql = [&b"SELECT count(*) FROM "[..], &quote_ident(table)].concat();
-        *deadline = g_get_monotonic_time() + QUERY_BUDGET_US;
-        let (rc, st) = Statement::prepare(db, &sql);
-        if rc == SQLITE_OK && sqlite3_step(st.0) == SQLITE_ROW {
-            sqlite3_column_int64(st.0, 0)
-        } else {
-            -1
+        db.set_deadline(monotonic_time() + QUERY_BUDGET_US);
+        match db.prepare(&sql) {
+            Ok(mut st) => {
+                if st.step() {
+                    st.int64(0)
+                } else {
+                    -1
+                }
+            }
+            Err(_) => -1,
         }
     }
 
-    unsafe fn append_rows(doc: *mut PreviewDoc, db: *mut Sqlite3, table: &[u8], deadline: &mut i64) {
+    fn append_rows(doc: &mut DocWriter, db: &Db, table: &[u8]) {
         let sql = [&b"SELECT * FROM "[..], &quote_ident(table), format!(" LIMIT {VIEW_ROWS}").as_bytes()].concat();
-        *deadline = g_get_monotonic_time() + QUERY_BUDGET_US;
-        let (rc, st) = Statement::prepare(db, &sql);
-        if rc != SQLITE_OK {
-            pd::preview_doc_note(doc, sqlite3_errmsg(db));
+        db.set_deadline(monotonic_time() + QUERY_BUDGET_US);
+        let Ok(mut st) = db.prepare(&sql) else {
+            doc.note(&db.errmsg());
             return;
-        }
-        let n_cols = sqlite3_column_count(st.0);
-        let table = pd::preview_table_new(n_cols.max(1) as c_uint);
-        let names: Vec<*mut c_char> = (0..n_cols).map(|c| glib::g_strdup(sqlite3_column_name(st.0, c))).collect();
-        let mut header: Vec<*const c_char> = names.iter().map(|&p| p as *const c_char).collect();
-        header.push(null());
-        pd::preview_table_set_header(table, header.as_ptr());
-        for p in names {
-            glib::g_free(p.cast());
-        }
-        while sqlite3_step(st.0) == SQLITE_ROW {
-            let cells: Vec<std::ffi::CString> = (0..n_cols).map(|c| glib::cstring(&cell_text(&st, c))).collect();
-            let mut row: Vec<*const c_char> = cells.iter().map(|c| c.as_ptr()).collect();
-            row.push(null());
-            pd::preview_table_add_row(table, row.as_ptr(), n_cols as c_uint);
+        };
+        let n_cols = st.column_count();
+        let mut t = DocTable::new(n_cols.max(1) as c_uint);
+        let names: Vec<Vec<u8>> = (0..n_cols).map(|c| st.column_name(c).unwrap_or_default()).collect();
+        t.set_header(&names);
+        while st.step() {
+            let cells: Vec<Vec<u8>> = (0..n_cols).map(|c| cell_text(&st, c)).collect();
+            t.add_row(&cells);
         }
         drop(st);
-        if pd::preview_table_get_n_rows(table) == 0 {
-            pd::preview_doc_note(doc, tr("(empty)").as_ptr());
+        if t.n_rows() == 0 {
+            doc.note(tr("(empty)").as_bytes());
         } else {
-            pd::preview_doc_add_table(doc, table);
+            doc.add_table(&t);
         }
-        pd::preview_table_free(table);
     }
 
     /// Column names of a table, comma separated
-    unsafe fn table_columns(db: *mut Sqlite3, table: &[u8]) -> Vec<u8> {
+    fn table_columns(db: &Db, table: &[u8]) -> Vec<u8> {
         let sql = [&b"PRAGMA table_info("[..], &quote_ident(table), b")"].concat();
-        let (rc, st) = Statement::prepare(db, &sql);
         let mut cols = Vec::new();
-        if rc == SQLITE_OK {
-            while sqlite3_step(st.0) == SQLITE_ROW {
+        if let Ok(mut st) = db.prepare(&sql) {
+            while st.step() {
                 if !cols.is_empty() {
                     cols.extend_from_slice(b", ");
                 }
@@ -284,112 +349,79 @@ mod database {
     }
 
     /// The SQL of a table on one line, cut after 160 characters
-    unsafe fn append_sql(doc: *mut PreviewDoc, sql: &[u8]) {
-        let one_line: Vec<u8> = sql.iter().map(|&c| if matches!(c, b'\n' | b'\r' | b'\t') { b' ' } else { c }).collect();
-        let one_line = glib::cstring(&one_line);
-        if glib::g_utf8_strlen(one_line.as_ptr(), -1) > 160 {
-            let cut = g_utf8_substring(one_line.as_ptr(), 0, 160);
-            pd::preview_doc_append(doc, STYLE_COMMENT, cut);
-            glib::g_free(cut.cast());
-            pd::preview_doc_append(doc, STYLE_COMMENT, c"…\n".as_ptr());
+    fn append_sql(doc: &mut DocWriter, sql: &[u8]) {
+        let one_line: Vec<u8> = glib::until_nul(sql).iter().map(|&c| if matches!(c, b'\n' | b'\r' | b'\t') { b' ' } else { c }).collect();
+        if glib::utf8_strlen(&one_line) > 160 {
+            doc.append_styled(STYLE_COMMENT, &glib::utf8_substring(&one_line, 0, 160));
+            doc.append_styled(STYLE_COMMENT, "…\n".as_bytes());
         } else {
-            pd::preview_doc_append(doc, STYLE_COMMENT, one_line.as_ptr());
-            pd::preview_doc_append(doc, STYLE_COMMENT, c"\n".as_ptr());
+            doc.append_styled(STYLE_COMMENT, &one_line);
+            doc.append_styled(STYLE_COMMENT, b"\n");
         }
     }
 
-    /// The database closed when dropped
-    struct Db(*mut Sqlite3);
+    pub(super) fn append_database(doc: &mut DocWriter, path: &[u8]) -> Result<(), gtk4::glib::Error> {
+        let uri = glib::cstring(&[&b"file:"[..], &uri_escape_path(glib::until_nul(path)), b"?mode=ro&immutable=1"].concat());
+        let db = match Db::open(&uri) {
+            Ok(db) => db,
+            Err(message) => return Err(glib::io_error(IOErrorEnum::Failed, &message.unwrap_or_else(|| tr("cannot open").into_bytes()))),
+        };
+        db.set_deadline(monotonic_time() + QUERY_BUDGET_US);
 
-    impl Drop for Db {
-        fn drop(&mut self) {
-            // SAFETY: NULL or a database of sqlite3_open_v2(), closed once
-            unsafe { sqlite3_close(self.0) };
-        }
-    }
-
-    pub(super) unsafe fn append_database(doc: *mut PreviewDoc, path: *const c_char, error: *mut *mut c_void) -> bool {
-        let uri_path = glib::take(glib::g_uri_escape_string(path, c"/".as_ptr(), 0)).unwrap_or_default();
-        let uri = glib::cstring(&[&b"file:"[..], &uri_path, b"?mode=ro&immutable=1"].concat());
-        let mut handle = null_mut();
-        let rc = sqlite3_open_v2(uri.as_ptr(), &mut handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, null());
-        let db = Db(handle);
-        if rc != SQLITE_OK {
-            let cannot_open = tr("cannot open");
-            set_error(error, IO_ERROR_FAILED, if db.0.is_null() { cannot_open.as_ptr() } else { sqlite3_errmsg(db.0) });
-            return false;
-        }
-        // Boxed: the handler reads it until the database is closed
-        let mut deadline = Box::new(g_get_monotonic_time() + QUERY_BUDGET_US);
-        sqlite3_progress_handler(db.0, 1000, Some(progress), (&mut *deadline as *mut i64).cast());
-
-        let (rc, st) = Statement::prepare(
-            db.0,
-            b"SELECT type, name, sql FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name",
-        );
-        if rc != SQLITE_OK {
-            set_error(error, IO_ERROR_INVALID_DATA, sqlite3_errmsg(db.0));
-            return false;
-        }
+        let mut st = db
+            .prepare(b"SELECT type, name, sql FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name")
+            .map_err(|_| glib::io_error(IOErrorEnum::InvalidData, &db.errmsg()))?;
         let mut items = Vec::new();
-        while sqlite3_step(st.0) == SQLITE_ROW {
+        while st.step() {
             let owned = |b: Option<&[u8]>| b.map(<[u8]>::to_vec);
             items.push(SchemaItem { kind: owned(st.text(0)), name: owned(st.text(1)), sql: owned(st.text(2)) });
         }
         drop(st);
 
         if items.is_empty() {
-            pd::preview_doc_note(doc, tr("\nNo tables yet.").as_ptr());
-            return true;
+            doc.note(tr("\nNo tables yet.").as_bytes());
+            return Ok(());
         }
-        pd::append(doc, b"\n");
-        let list = pd::preview_table_new(4);
-        let header = [tr("Name"), tr("Type"), tr("Rows"), tr("Columns")];
-        let header: Vec<*const c_char> = header.iter().map(|h| h.as_ptr()).collect();
-        pd::preview_table_set_header(list, header.as_ptr());
-        pd::preview_table_set_right_aligned(list, 2);
-        pd::preview_table_set_max_cell_width(list, 60);
+        doc.append(b"\n");
+        let mut list = DocTable::new(4);
+        list.set_header(&[tr("Name"), tr("Type"), tr("Rows"), tr("Columns")].map(|h| h.into_bytes()));
+        list.set_right_aligned(2);
+        list.set_max_cell_width(60);
         for it in &items {
             let name = it.name.as_deref().unwrap_or_default();
-            let n = count_rows(db.0, name, &mut deadline);
+            let n = count_rows(&db, name);
             let rows = if n >= 0 { n.to_string().into_bytes() } else { b"many".to_vec() };
-            let cols = table_columns(db.0, name);
-            let cells = [it.name.as_deref().map(glib::cstring), it.kind.as_deref().map(glib::cstring), Some(glib::cstring(&rows)), Some(glib::cstring(&cols))];
-            let row: Vec<*const c_char> = cells.iter().map(|c| c.as_ref().map_or(null(), |c| c.as_ptr())).collect();
-            pd::preview_table_add_row(list, row.as_ptr(), 4);
+            let cols = table_columns(&db, name);
+            list.add_row(&[name, it.kind.as_deref().unwrap_or_default(), &rows, &cols]);
         }
-        pd::preview_doc_add_table(doc, list);
-        pd::preview_table_free(list);
+        doc.add_table(&list);
         for it in items.iter().filter(|it| it.kind.as_deref() == Some(b"table")).take(VIEW_TABLES) {
             let name = it.name.as_deref().unwrap_or_default();
-            pd::preview_doc_section(doc, it.name.as_deref().map(glib::cstring).as_ref().map_or(null(), |c| c.as_ptr()));
+            doc.section(name);
             if let Some(sql) = &it.sql {
                 append_sql(doc, sql);
             }
-            append_rows(doc, db.0, name, &mut deadline);
+            append_rows(doc, &db, name);
         }
-        drop(db);
-        true
+        Ok(())
     }
 }
 
-/// # Safety
-/// `doc` is a PreviewDoc; `path` a C string; `head` holds `head_len` bytes;
-/// `error` NULL or a GError** to fill.
-pub unsafe extern "C" fn sqlite_view_append(doc: *mut PreviewDoc, path: *const c_char, head: *const u8, head_len: usize, error: *mut *mut c_void) -> Gboolean {
-    let Some(header) = read_header(head_bytes(head, head_len)) else {
-        set_error(error, IO_ERROR_INVALID_DATA, tr("not an SQLite database").as_ptr());
-        return 0;
+/// The header fields, and with SQLite the tables, their row counts and
+/// columns and the first rows of the first tables; or why there are none
+pub fn sqlite_view_append(doc: &mut DocWriter, path: &[u8], head: &[u8]) -> Result<(), gtk4::glib::Error> {
+    let Some(header) = sqlite_view_read_header(head) else {
+        return Err(glib::io_error(gtk4::gio::IOErrorEnum::InvalidData, tr("not an SQLite database").as_bytes()));
     };
     append_header(doc, &header);
     #[cfg(have_sqlite)]
     {
-        database::append_database(doc, path, error) as Gboolean
+        database::append_database(doc, path)
     }
     #[cfg(not(have_sqlite))]
     {
         let _ = path;
-        pd::preview_doc_note(doc, tr("\nTables are listed when LookinFiles is built with SQLite (libsqlite3-dev).").as_ptr());
-        1
+        doc.note(tr("\nTables are listed when LookinFiles is built with SQLite (libsqlite3-dev).").as_bytes());
+        Ok(())
     }
 }
