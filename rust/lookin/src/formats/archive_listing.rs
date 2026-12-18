@@ -3,7 +3,7 @@
 //! here; with libarchive (`have_libarchive`) every other format it knows.
 //! The streams are GIO's, as in C (gzip through GZlibDecompressor).
 
-use crate::formats::zip_reader;
+use crate::formats::zip_reader::ZipReader;
 use crate::gettext::{tr, tr_found, N_};
 use crate::glib;
 use gtk4::gio::{self, prelude::*, Cancellable, IOErrorEnum};
@@ -215,68 +215,16 @@ fn manifest_attributes(data: &[u8]) -> Option<Vec<u8>> {
     (!out.is_empty()).then_some(out)
 }
 
-/// An entry of a ZIP archive
-struct ZipItem {
-    name: Vec<u8>,
-    is_dir: bool,
-    size: u64,
-    compressed_size: u64,
-    mtime: i64,
-    encrypted: bool,
-}
-
-/// The entries of a ZIP archive, and the content of one of them (at most
-/// max bytes) when it has it: through the C-shaped API of zip_reader,
-/// until it has a safe one
-fn zip_list(path: &[u8], wanted: &CStr, max: usize) -> Result<(Vec<ZipItem>, Option<Vec<u8>>), Error> {
-    use gtk4::glib::translate::from_glib_full;
-    use std::ptr::null_mut;
-    let path = glib::cstring(path);
-    let mut error: *mut std::ffi::c_void = null_mut();
-    // SAFETY: a C string and a GError location; a reader freed here
-    let zip = unsafe { zip_reader::zip_reader_open(path.as_ptr(), &mut error) };
-    if zip.is_null() {
-        return Err(if error.is_null() {
-            Error::new(IOErrorEnum::Failed, "")
-        } else {
-            // SAFETY: the error set, handed over
-            unsafe { from_glib_full(error.cast::<gtk4::glib::ffi::GError>()) }
-        });
-    }
-    let mut items = Vec::new();
-    // SAFETY: a reader; its entries are read in its life; zip_reader_read()
-    // gives a GBytes or NULL
-    unsafe {
-        for i in 0..zip_reader::zip_reader_get_n_entries(zip) {
-            let mut info = std::mem::MaybeUninit::<zip_reader::ZipEntryInfo>::zeroed();
-            if zip_reader::zip_reader_get_info(zip, i, info.as_mut_ptr()) == 0 {
-                break;
-            }
-            let info = info.assume_init();
-            items.push(ZipItem {
-                name: glib::cstr(info.name).unwrap_or_default().to_vec(),
-                is_dir: info.is_dir != 0,
-                size: info.size,
-                compressed_size: info.compressed_size,
-                mtime: info.mtime,
-                encrypted: info.encrypted != 0,
-            });
-        }
-        let data = zip_reader::zip_reader_read(zip, wanted.as_ptr(), max, null_mut());
-        let content = (!data.is_null()).then(|| from_glib_full::<_, gtk4::glib::Bytes>(data.cast::<gtk4::glib::ffi::GBytes>()).to_vec());
-        zip_reader::zip_reader_free(zip);
-        Ok((items, content))
-    }
-}
-
 fn list_zip(path: &[u8], max_entries: c_uint) -> Result<ArchiveListing, Error> {
-    let (entries, manifest) = zip_list(path, c"META-INF/MANIFEST.MF", 64 * 1024)?;
+    let zip = ZipReader::open(path)?;
     let mut l = ArchiveListing::new(N_(c"ZIP archive"));
-    for e in entries {
+    for i in 0..zip.n_entries() {
+        let Some(e) = zip.info(i) else { break };
         let kind = if e.is_dir { ENTRY_DIR } else { ENTRY_FILE };
-        l.add(max_entries, ArchiveEntry { path: e.name, kind, size: e.size, packed: e.compressed_size as i64, mtime: e.mtime, link: None, encrypted: e.encrypted });
+        let path = e.name.to_bytes().to_vec();
+        l.add(max_entries, ArchiveEntry { path, kind, size: e.size, packed: e.compressed_size as i64, mtime: e.mtime, link: None, encrypted: e.encrypted });
     }
-    l.manifest = manifest.as_deref().and_then(manifest_attributes);
+    l.manifest = zip.read(b"META-INF/MANIFEST.MF", 64 * 1024).ok().as_deref().and_then(manifest_attributes);
     Ok(l)
 }
 
