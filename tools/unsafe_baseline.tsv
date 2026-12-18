@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18404	34361	6413	0	0	262
+# total	18360	34317	6391	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -102,13 +102,13 @@ rust/lookin/src/core/file_types.rs	12	18	16	0	0	0
 rust/lookin/src/core/folder_complete.rs	5	15	5	0	0	0
 rust/lookin/src/core/i18n.rs	5	41	2	0	0	0
 rust/lookin/src/core/line_diff.rs	3	8	2	0	0	0
-rust/lookin/src/core/memory_trim.rs	3	0	3	0	0	0
+rust/lookin/src/core/memory_trim.rs	1	0	0	0	0	0
 rust/lookin/src/core/module_path.rs	1	5	2	0	0	0
 rust/lookin/src/core/path_copy.rs	2	4	2	0	0	0
 rust/lookin/src/core/path_globs.rs	3	5	3	0	0	0
 rust/lookin/src/core/path_kind.rs	4	5	4	0	0	0
 rust/lookin/src/core/proc_query.rs	6	10	5	0	0	0
-rust/lookin/src/core/profile.rs	29	43	19	0	0	0
+rust/lookin/src/core/profile.rs	4	0	0	0	0	0
 rust/lookin/src/core/remote_disks.rs	5	18	4	0	0	0
 rust/lookin/src/core/remote_path.rs	14	46	9	0	0	0
 rust/lookin/src/core/settings_store.rs	5	13	6	0	0	0
@@ -289,7 +289,7 @@ rust/lookin/src/media/animation.rs	9	10	4	0	0	0
 rust/lookin/src/media/audio.rs	28	76	14	0	0	1
 rust/lookin/src/media/exif.rs	11	38	6	0	0	0
 rust/lookin/src/media/gif_decoder.rs	10	28	8	0	0	0
-rust/lookin/src/media/image_decode.rs	38	103	12	0	0	1
+rust/lookin/src/media/image_decode.rs	37	103	12	0	0	1
 rust/lookin/src/media/image_preview.rs	22	61	14	0	0	1
 rust/lookin/src/media/image_utils.rs	21	29	14	0	0	1
 rust/lookin/src/media/inline_animation.rs	7	20	6	0	0	0
@@ -401,7 +401,7 @@ rust/lookin/src/theme/text_style.rs	13	69	9	0	0	0
 rust/lookin/src/theme/text_tags.rs	8	34	5	0	0	0
 rust/lookin/src/theme/theme.rs	6	8	4	0	0	0
 rust/lookin/src/theme/theme_store.rs	31	191	17	0	0	0
-rust/lookin/src/tools/bench_tool.rs	18	4	0	0	0	0
+rust/lookin/src/tools/bench_tool.rs	17	4	0	0	0	0
 rust/lookin/src/tools/preview_tool.rs	9	2	0	0	0	0
 rust/lookin/src/vim/vim_engine.rs	87	49	43	0	0	6
 rust/lookin/src/vim/vim_engine_ex.rs	22	13	5	0	0	0
@@ -426,7 +426,7 @@ rust/lookin/src/widgets/dialog.rs	20	44	15	0	0	0
 rust/lookin/src/widgets/diff_gutter.rs	42	42	13	0	0	0
 rust/lookin/src/widgets/filler_lines.rs	4	10	3	0	0	0
 rust/lookin/src/widgets/focus_route.rs	66	145	32	0	0	2
-rust/lookin/src/widgets/frame_watch.rs	3	1	1	0	0	0
+rust/lookin/src/widgets/frame_watch.rs	1	1	1	0	0	0
 rust/lookin/src/widgets/histogram.rs	23	49	16	0	0	0
 rust/lookin/src/widgets/icon_picker.rs	4	17	4	0	0	0
 rust/lookin/src/widgets/minimap.rs	50	75	36	0	0	1
@@ -547,13 +547,12 @@ rust/lookin/tests/unit/core/file_types.rs	10	1	1	0	0	0
 rust/lookin/tests/unit/core/folder_complete.rs	5	2	0	0	0	0
 rust/lookin/tests/unit/core/i18n.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/line_diff.rs	2	0	0	0	0	0
-rust/lookin/tests/unit/core/memory_trim.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/core/module_path.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/path_copy.rs	6	5	0	0	0	0
 rust/lookin/tests/unit/core/path_globs.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/path_kind.rs	5	7	1	0	0	0
 rust/lookin/tests/unit/core/proc_query.rs	3	0	0	0	0	0
-rust/lookin/tests/unit/core/profile.rs	14	0	0	0	0	0
+rust/lookin/tests/unit/core/profile.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/remote_disks.rs	7	3	0	0	0	0
 rust/lookin/tests/unit/core/remote_path.rs	30	24	0	0	0	0
 rust/lookin/tests/unit/core/settings_store.rs	5	0	0	0	0	0

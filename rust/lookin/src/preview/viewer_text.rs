@@ -10,7 +10,7 @@ use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::file_types::{file_content_is_text, file_kind_detect, file_kind_from_name, file_kind_is_media,
                               file_kind_label};
-use crate::core::profile::{profile_enabled, profile_log_text, profile_ms};
+use crate::core::profile;
 use crate::core::text_encoding::{text_encoding_to_utf8, text_final_break};
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -62,7 +62,6 @@ use crate::core::app_types::{PREVIEW_BYTES, PREVIEW_THRESHOLD};
 use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_HTML, FILE_KIND_MARKDOWN, FILE_KIND_ORG,
                               FILE_KIND_VIDEO, FILE_SNIFF_BYTES};
 use crate::preview::preview_busy::{PREVIEW_DISPLAY_DOC, PREVIEW_DISPLAY_RENDERED, PREVIEW_DISPLAY_TEXT};
-use crate::core::profile::PROFILE_MS_LEN;
 
 extern "C" {
     fn g_utf8_validate(s: *const c_char, max_len: isize, end: *mut *const c_char) -> Gboolean;
@@ -420,7 +419,7 @@ fn debug_preview_timings() -> bool {
     static ENABLED: AtomicI32 = AtomicI32::new(-1);
     let mut v = ENABLED.load(Ordering::Relaxed);
     if v < 0 {
-        v = (std::env::var_os("LOOKIN_DEBUG_PREVIEW").is_some() || profile_enabled() != FALSE) as i32;
+        v = (std::env::var_os("LOOKIN_DEBUG_PREVIEW").is_some() || profile::enabled()) as i32;
         ENABLED.store(v, Ordering::Relaxed);
     }
     v != 0
@@ -429,8 +428,8 @@ fn debug_preview_timings() -> bool {
 /// A preview timing line (text, freed here): in the profile when it is on,
 /// else on stderr
 unsafe fn preview_timing(text: *mut c_char) {
-    if profile_enabled() != FALSE {
-        profile_log_text(text);
+    if profile::enabled() {
+        profile::log(CStr::from_ptr(text).to_bytes());
     } else {
         g_printerr(c"%s\n".as_ptr(), text);
     }
@@ -488,16 +487,13 @@ unsafe extern "C" fn finish_text_preview(data: *mut c_void) -> Gboolean {
     }
     if debug_preview_timings() {
         let end_us = glib::g_get_monotonic_time();
-        let mut total = [0 as c_char; PROFILE_MS_LEN];
-        let mut worker = [0 as c_char; PROFILE_MS_LEN];
-        let mut display = [0 as c_char; PROFILE_MS_LEN];
         let label = file_kind_label(td.kind);
         let label = if label.is_null() { c"Text".as_ptr() } else { label };
         preview_timing(glib::g_strdup_printf(c"preview %s [%s]: %s ms (worker %s ms, display %s ms)".as_ptr(),
                                              td.name, label,
-                                             profile_ms(total.as_mut_ptr(), end_us - td.start_us, 1),
-                                             profile_ms(worker.as_mut_ptr(), ready_us - td.start_us, 1),
-                                             profile_ms(display.as_mut_ptr(), end_us - ready_us, 1)));
+                                             crate::glib::cstring(profile::ms(end_us - td.start_us, 1).as_bytes()).as_ptr(),
+                                             crate::glib::cstring(profile::ms(ready_us - td.start_us, 1).as_bytes()).as_ptr(),
+                                             crate::glib::cstring(profile::ms(end_us - ready_us, 1).as_bytes()).as_ptr()));
     }
     cache_text_preview(td);
     glib::G_SOURCE_REMOVE
@@ -751,10 +747,8 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
         }
         preview_state_set_detected(app, (*cached).kind, (*cached).encoding, (*cached).content_type);
         if debug_preview_timings() {
-            let mut total = [0 as c_char; PROFILE_MS_LEN];
             preview_timing(glib::g_strdup_printf(c"preview %s [cached]: %s ms".as_ptr(), name,
-                                                 profile_ms(total.as_mut_ptr(),
-                                                            glib::g_get_monotonic_time() - td.start_us, 1)));
+                                                 crate::glib::cstring(profile::ms(glib::g_get_monotonic_time() - td.start_us, 1).as_bytes()).as_ptr()));
         }
     }
 

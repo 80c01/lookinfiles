@@ -22,7 +22,7 @@ use crate::core::app_events::app_events_free;
 use crate::core::app_paths::{app_config_dir, APP_DIR_NAME};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::i18n::i18n_init;
-use crate::core::profile::{profile_init, profile_mark, profile_report};
+use crate::core::profile;
 use crate::core::settings_store::{settings_store_load, settings_store_path, Settings};
 use crate::core::ssh_askpass::{ssh_askpass_helper_main, ssh_askpass_is_helper};
 use crate::core::ui_probe::ui_probe_install;
@@ -243,7 +243,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     if crate::core::ssh_relay_helper::ssh_relay_is_helper(argc, argv) != 0 {
         return crate::core::ssh_relay_helper::ssh_relay_helper_main(argc, argv);
     }
-    profile_init(); // LOOKIN_PROFILE: the origin of the start-up timings
+    profile::init(); // LOOKIN_PROFILE: the origin of the start-up timings
     tune_malloc();
     i18n_init(if argc > 0 { *argv } else { null_mut() }); // before any message is printed
     let mut start_fullscreen = false;
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     settings_store_load(settings_path, &mut prefs);
     gffi::g_free(settings_path.cast());
     preferences::preferences_apply_ssh(prefs.ssh); // before any connection
-    profile_mark(c"settings".as_ptr());
+    profile::mark("settings");
     let mut win_width = prefs.width;
     let mut win_height = prefs.height;
     let mut default_editor_mode = preferences::preferences_editor_mode(prefs.editor);
@@ -337,18 +337,18 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     gffi::g_setenv(c"GST_PLAY_USE_PLAYBIN3".as_ptr(), c"0".as_ptr(), FALSE);
 
     gtk::gtk_init();
-    profile_mark(c"gtk_init".as_ptr());
+    profile::mark("gtk_init");
     ui_probe_install(); // LOOKIN_UI_PROBE: UI tests only
     #[cfg(have_gsv)]
     {
         gtk_source_init();
-        profile_mark(c"gtk_source_init".as_ptr());
+        profile::mark("gtk_source_init");
     }
 
     // The chosen theme sets the palette and fonts before any widget is
     // made; GTK's own widgets follow its dark or light kind
     let dark_theme = theme_apply_saved();
-    profile_mark(c"theme".as_ptr());
+    profile::mark("theme");
     let settings = gtk::gtk_settings_get_default();
     if !settings.is_null() {
         gobject::g_object_set(settings.cast(), c"gtk-theme-name".as_ptr(), c"Default".as_ptr(),
@@ -434,9 +434,9 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         gffi::g_free(config_dir.cast());
     }
 
-    profile_mark(c"main loop".as_ptr());
+    profile::mark("main loop");
     gffi::g_main_loop_run(main_loop);
-    profile_report(); // LOOKIN_PROFILE: frames, CPU time, memory at exit
+    profile::report(); // LOOKIN_PROFILE: frames, CPU time, memory at exit
 
     audio_preview_free(app);
     video_preview_free(app);

@@ -10,7 +10,6 @@ use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEX
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::{file_kind_is_media, file_kind_is_renderable};
-use crate::core::memory_trim::memory_trim_soon;
 use crate::core::path_kind::path_kind_lookup;
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor::{editor_open_dedicated, editor_open_file, editor_tab_write};
@@ -468,7 +467,7 @@ unsafe extern "C" fn run_pending_selection(_data: *mut c_void) -> Gboolean {
 pub unsafe extern "C" fn on_selection_changed(tree: *mut c_void, user_data: *mut c_void) {
     let app = user_data.cast::<AppData>();
     let row = explorer_tree_get_selected(tree);
-    memory_trim_soon(); // the previous previews' memory, once browsing stops
+    crate::core::memory_trim::soon(); // the previous previews' memory, once browsing stops
     // A workspace switch previews its selection at once (it sets
     // switching_ws around it)
     if row.is_null() || (*app).switching_ws != FALSE {

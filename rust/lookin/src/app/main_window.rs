@@ -19,7 +19,7 @@ use crate::code::code_nav::code_nav_attach_preview;
 use crate::code::code_problems::{code_problems_folder_changed, code_problems_refresh};
 use crate::core::app_events::{app_emit, app_events_subscribe, AppEventHandler};
 use crate::core::app_types::AppData;
-use crate::core::profile::profile_mark;
+use crate::core::profile;
 use crate::core::settings_store::Settings;
 use crate::debug::debug_session::debug_init;
 use crate::editor::editor::{editor_set_open_hook, on_editor_switch_page_changed};
@@ -323,7 +323,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
         gtk::gtk_scrolled_window_set_child(term_scroll.cast(), term_stub);
     }
 
-    profile_mark(c"base widgets".as_ptr());
+    profile::mark("base widgets");
 
     // Allocate and wire AppData
     let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
@@ -378,7 +378,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     #[cfg(have_vte)]
     {
         terminal_init(app, term_scroll);
-        profile_mark(c"terminal".as_ptr());
+        profile::mark("terminal");
     }
     workspace::workspaces_init(app);
     let ws_minimap = crate::workspace::workspace_minimap::create_workspace_minimap(app);
@@ -406,9 +406,9 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     games_init(app);
     files_menu_attach(app);
     orgmode_install_gtksourceview_spec();
-    profile_mark(c"explorer views".as_ptr());
+    profile::mark("explorer views");
     populate_tree(app, start_dir, FALSE, SORT_NAME);
-    profile_mark(c"tree".as_ptr());
+    profile::mark("tree");
     (*app).text_view = text_view;
     gobject::g_object_set_data(text_view.cast(), c"app".as_ptr(), app.cast());
     code_nav_attach_preview(app, Some(editor_mode_message)); // Ctrl+Click in source previews
@@ -421,7 +421,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     new_tab_menu_attach(app, editor_notebook.cast());
     new_tab_menu_init();
     app_emit(app, APP_EVENT_CHROME_CHANGED);
-    profile_mark(c"top bar".as_ptr());
+    profile::mark("top bar");
 
     (*app).notebook = notebook;
     focus_route_attach_notebook(app, notebook);
@@ -439,7 +439,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     audio_preview_init(app);
     git_tab_init(app);
     debug_init(app);
-    profile_mark(c"media and git".as_ptr());
+    profile::mark("media and git");
     editor_set_open_hook(Some(ipynb_tab_open)); // Jupyter notebooks: a tab of their own
     image_file_set_func(Some(preview_source_image_file)); // pictures of remote documents: copies
     editor_session_set_page_hook(Some(video_tab_open_in)); // videos: restored as Video tabs
@@ -551,9 +551,9 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     // Dialogs are drawn over the window content, never in their own window
     gtk::gtk_window_set_child(window.cast(), app_dialog_window_overlay_new(outer_vbox));
     apply_panel_borders();
-    profile_mark(c"window built".as_ptr());
+    profile::mark("window built");
     gtk::gtk_window_present(window.cast());
-    profile_mark(c"window presented".as_ptr());
+    profile::mark("window presented");
 
     MainWindow { app, window, tree_view }
 }

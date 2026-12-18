@@ -107,7 +107,7 @@ unsafe extern "C" fn git_scan_task_data_free(data: *mut c_void) {
 unsafe extern "C" fn git_scan_thread_func(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                           cancellable: *mut gio::GCancellable) {
     let td = &mut *(data as *mut GitScanTaskData);
-    let start = profile::profile_start();
+    let start = profile::start();
     if vfs_is_remote(td.base_dir) != FALSE {
         // git status run on the machine
         td.state = git_remote_scan(td.base_dir, cancellable.cast());
@@ -435,7 +435,7 @@ unsafe fn apply_dir_node_to_rows(parent: Row, app: *mut AppData, node: *const Di
 /// Read one directory level into parent's children
 unsafe fn populate_level(parent: Row, app: *mut AppData, dirname: *const c_char, show_hidden: Gboolean, sort_mode: c_int) {
     let exp = if app.is_null() { null_mut() } else { (*app).expanded_paths };
-    let start = profile::profile_start();
+    let start = profile::start();
     let node = dir_scan_read(dirname, show_hidden, sort_mode, exp.cast(), null_mut());
     if (*parent).is_root != FALSE {
         add_self_entry(node, show_hidden);
@@ -444,7 +444,7 @@ unsafe fn populate_level(parent: Row, app: *mut AppData, dirname: *const c_char,
         let n = if !node.is_null() && !(*node).entries.is_null() { n_entries(node) } else { 0 };
         [b"scan ", bytes(dirname), format!(": {n} entries (UI thread)").as_bytes()].concat()
     });
-    let start = profile::profile_start();
+    let start = profile::start();
     apply_dir_node_to_rows(parent, app, node);
     profile::done(start, || [b"rows ", bytes(dirname)].concat());
     dir_scan_node_free(node);
@@ -635,7 +635,7 @@ unsafe extern "C" fn on_level_read(_source: *mut c_void, res: *mut c_void, data:
         let n = if !node.is_null() && !(*node).entries.is_null() { n_entries(node) } else { 0 };
         [b"expand ", bytes((*row).path), format!(": {n} entries (scan, worker)").as_bytes()].concat()
     });
-    let start = profile::profile_start();
+    let start = profile::start();
     if !node.is_null()
         && (*row).loaded == FALSE
         && (*app).sidebar_view == SIDEBAR_VIEW_FILES
@@ -665,7 +665,7 @@ unsafe fn on_dir_expanded(app: *mut AppData, row: Row) {
         }
     }
     if (*row).loaded == FALSE && *(*row).path != 0 {
-        let lr = Box::new(LevelRead { app, row: gobject::g_object_ref(row.cast()).cast(), start_us: profile::profile_start() });
+        let lr = Box::new(LevelRead { app, row: gobject::g_object_ref(row.cast()).cast(), start_us: profile::start() });
         dir_scan_read_async((*row).path, (*app).show_hidden, (*app).sort_mode, (*app).expanded_paths.cast(),
                             Some(on_level_read), Box::into_raw(lr).cast());
     }

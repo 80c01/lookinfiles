@@ -1,7 +1,7 @@
 //! memory_trim: the trim of free memory.
 
 use crate::support::Suite;
-use lookin::core::memory_trim::{memory_trim_count, memory_trim_set_delay_ms, memory_trim_soon};
+use lookin::core::memory_trim::{count, set_delay_ms, soon};
 
 pub const SUITE: Suite = Suite { name: "memory_trim", display: false, cases: &[("debounced", debounced)], ..Suite::BASE };
 
@@ -15,32 +15,27 @@ fn run_for(ms: u64) {
 
 #[cfg(target_env = "gnu")]
 fn debounced() {
-    memory_trim_set_delay_ms(50);
-    let before = memory_trim_count();
+    set_delay_ms(50);
+    let before = count();
     // Free scattered blocks, as a preview does
-    // SAFETY: blocks from g_malloc, each freed once
-    unsafe {
-        let blocks: Vec<*mut std::ffi::c_void> = (0..2000).map(|_| glib::ffi::g_malloc(16 * 1024)).collect();
-        for b in blocks {
-            glib::ffi::g_free(b);
-        }
-    }
+    let blocks: Vec<Vec<u8>> = (0..2000).map(|_| vec![1u8; 16 * 1024]).collect();
+    drop(std::hint::black_box(blocks));
 
     // Calls closer than the delay: one trim, after the last one
     for _ in 0..5 {
-        memory_trim_soon();
+        soon();
         run_for(20);
     }
-    assert_eq!(memory_trim_count(), before);
+    assert_eq!(count(), before);
     run_for(300);
-    assert_eq!(memory_trim_count(), before + 1);
+    assert_eq!(count(), before + 1);
 
     // Nothing more without a new call
     run_for(150);
-    assert_eq!(memory_trim_count(), before + 1);
-    memory_trim_soon();
+    assert_eq!(count(), before + 1);
+    soon();
     run_for(300);
-    assert_eq!(memory_trim_count(), before + 2);
+    assert_eq!(count(), before + 2);
 }
 
 #[cfg(not(target_env = "gnu"))]

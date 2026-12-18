@@ -4,7 +4,7 @@
 //! marked "first frame", and the first idle moment after it ends the
 //! start-up. Does nothing without the variable.
 
-use crate::core::profile::{profile_enabled, profile_frame, profile_mark, profile_startup_done, ProfileFramePhases};
+use crate::core::profile::{self, ProfileFramePhases};
 use crate::gtk_glue::{self, GtkWidget};
 use gtk4::glib::{self, ControlFlow, Priority};
 use gtk4::prelude::*;
@@ -78,17 +78,15 @@ fn on_after_paint() {
         }
         let (update_us, layout_us, paint_us) = f.phases.get();
         let phases = ProfileFramePhases { update_us, layout_us, paint_us };
-        // SAFETY: phases lives for the call
-        unsafe { profile_frame(glib::monotonic_time() - f.start_us.get(), f.painted.get() as i32, &phases) };
+        profile::frame(glib::monotonic_time() - f.start_us.get(), f.painted.get(), Some(&phases));
         f.start_us.set(0);
         !f.first_seen.replace(true)
     });
     if first {
-        // SAFETY: a static label
-        unsafe { profile_mark(c"first frame".as_ptr()) };
+        profile::mark("first frame");
         // Below the redraws and the results already queued
         glib::idle_add_local_full(Priority::LOW, || {
-            profile_startup_done();
+            profile::startup_done();
             ControlFlow::Break
         });
     }
@@ -99,7 +97,7 @@ fn on_after_paint() {
 /// # Safety
 /// `window` is a widget.
 pub unsafe extern "C" fn frame_watch_attach(window: *mut GtkWidget) {
-    if profile_enabled() == 0 {
+    if !profile::enabled() {
         return;
     }
     gtk_glue::adopt();

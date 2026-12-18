@@ -1,17 +1,18 @@
 //! Give the memory malloc keeps free back to the system
 //! (core/memory_trim.rs). glibc only; elsewhere the calls do nothing.
 
-use super::profile::{self, profile_memory, profile_start};
+use super::profile;
 use crate::mainloop;
-use std::cell::Cell;
-use std::ffi::c_uint;
+use gtk4::glib;
+use std::cell::{Cell, RefCell};
+use std::time::Duration;
 
 /// MEMORY_TRIM_DELAY_MS
-const DELAY_MS: c_uint = 2000;
+const DELAY_MS: u32 = 2000;
 
 thread_local! {
-    static DELAY: Cell<c_uint> = const { Cell::new(DELAY_MS) };
-    static TIMER: Cell<c_uint> = const { Cell::new(0) };
+    static DELAY: Cell<u32> = const { Cell::new(DELAY_MS) };
+    static TIMER: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
     static RUNNING: Cell<bool> = const { Cell::new(false) }; // a trim on its worker thread
     static WANTED: Cell<bool> = const { Cell::new(false) };  // asked again while it ran
 }
@@ -33,23 +34,20 @@ fn trim() {
 fn trim() {}
 
 fn trim_thread() {
-    // SAFETY: the profile functions of core/profile.rs
-    unsafe {
-        let start = profile_start();
-        let (mut before, mut after, mut peak) = (-1i64, -1i64, -1i64);
-        if start != 0 {
-            profile_memory(&mut before, &mut peak);
-        }
-        trim();
-        if start != 0 {
-            profile_memory(&mut after, &mut peak);
-            profile::done(start, || format!("malloc_trim: {} MB given back ({} MB resident)", (before - after) / 1024, after / 1024).into_bytes());
-        }
+    let start = profile::start();
+    let mut before = -1i64;
+    if start != 0 {
+        before = profile::memory().0;
+    }
+    trim();
+    if start != 0 {
+        let after = profile::memory().0;
+        profile::done(start, || format!("malloc_trim: {} MB given back ({} MB resident)", (before - after) / 1024, after / 1024).into_bytes());
     }
 }
 
 fn on_timer() {
-    TIMER.set(0);
+    TIMER.set(None);
     if RUNNING.get() {
         WANTED.set(true);
         return;
@@ -59,26 +57,32 @@ fn on_timer() {
         RUNNING.set(false);
         DONE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if WANTED.replace(false) {
-            memory_trim_soon();
+            soon();
         }
     });
 }
 
-pub extern "C" fn memory_trim_soon() {
+/// Trim once no call came for the delay
+pub fn soon() {
     if cfg!(all(target_os = "linux", target_env = "gnu")) {
-        let timer = TIMER.get();
-        if timer != 0 {
-            // SAFETY: our own pending source
-            unsafe { mainloop::g_source_remove(timer) };
+        if let Some(timer) = TIMER.take() {
+            timer.remove();
         }
-        TIMER.set(mainloop::timeout_once(mainloop::PRIORITY_LOW, DELAY.get(), on_timer));
+        let delay = Duration::from_millis(DELAY.get().into());
+        let id = glib::timeout_add_local_full(delay, glib::Priority::LOW, || {
+            on_timer();
+            glib::ControlFlow::Break
+        });
+        TIMER.set(Some(id));
     }
 }
 
-pub extern "C" fn memory_trim_count() -> c_uint {
+/// Trims done so far
+pub fn count() -> u32 {
     DONE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-pub extern "C" fn memory_trim_set_delay_ms(ms: c_uint) {
+/// The delay of soon() (tests)
+pub fn set_delay_ms(ms: u32) {
     DELAY.set(ms);
 }

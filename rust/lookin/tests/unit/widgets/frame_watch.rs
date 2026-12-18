@@ -3,9 +3,9 @@
 //! slow paint names its phase. Needs a display.
 
 use crate::support::display::no_display;
-use crate::support::{cstr, tmp_dir, Suite};
+use crate::support::{tmp_dir, Suite};
 use gtk4::ffi as g;
-use lookin::core::profile::profile_init_file;
+use lookin::core::profile;
 use lookin::widgets::frame_watch::frame_watch_attach;
 use std::cell::Cell;
 use std::ffi::{c_int, c_void};
@@ -61,10 +61,9 @@ fn frames() {
     }
     let dir = tmp_dir("test_frame_watch_XXXXXX");
     let path = dir.join("p.log");
-    let p = cstr(path.to_str().unwrap());
+    profile::init_file(Some(path.as_os_str()));
     // SAFETY: GTK initialized; the window is destroyed at the end
     unsafe {
-        profile_init_file(p.as_ptr());
         let win = g::gtk_window_new();
         let area = g::gtk_drawing_area_new();
         g::gtk_drawing_area_set_content_width(area.cast(), 50);

@@ -6,7 +6,7 @@
 
 use crate::capi::jpeg_decode::jpeg_decode_file;
 use crate::core::file_types::{file_extension, is_raw_photo_file};
-use crate::core::profile::{profile_done_text, profile_enabled, profile_start};
+use crate::core::profile;
 use crate::gettext::tr;
 use crate::media::animation::{animation_frames_free, animation_frames_load, AnimationFrames};
 use crate::media::exif::{exif_find_preview, exif_info_free, exif_parse, exif_read_file, exif_summary_lines,
@@ -625,13 +625,8 @@ unsafe fn waiter_free(w: *mut Waiter) {
     }
 }
 
-unsafe fn profile_done(start: i64, label: impl FnOnce() -> String) {
-    if start == 0 || profile_enabled() == FALSE {
-        return;
-    }
-    let elapsed = gl::g_get_monotonic_time() - start;
-    let text = CString::new(label()).unwrap_or_default();
-    profile_done_text(elapsed, text.as_ptr());
+fn profile_done(start: i64, label: impl FnOnce() -> String) {
+    profile::done(start, || label().into_bytes());
 }
 
 unsafe extern "C" fn decode_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
@@ -641,7 +636,7 @@ unsafe extern "C" fn decode_thread(task: *mut gio::GTask, _source: *mut gobject:
     let cached = job.size.zoom == 1.0 && file_stamp_read(job.path.as_ptr(), &mut stamp) != FALSE;
     let mut d = if cached { cache_lookup(job.key.as_ptr(), &stamp) } else { null_mut() };
     if d.is_null() {
-        let start = profile_start();
+        let start = profile::start();
         d = decode(job.path.as_ptr(), job.name.as_ptr(), &job.size, if cached { &stamp } else { std::ptr::null() },
                    cancellable);
         profile_done(start, || {

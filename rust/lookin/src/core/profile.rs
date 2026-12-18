@@ -1,47 +1,35 @@
 //! Performance probe (see profile.rs): with LOOKIN_PROFILE set, timings go
-//! to stderr or a file, one "profile: " line each. profile_done() and
-//! profile_log() take printf formats: they are static inline in profile.rs
-//! (Rust cannot define C-variadic functions) and give their formatted text
-//! to profile_done_text() and profile_log_text().
+//! to stderr or a file, one "profile: " line each. The C calls left: the
+//! process statistics of libc.
 
-use crate::glib::{self, Gboolean};
-use std::ffi::{c_char, c_uint, c_void, CStr};
+use crate::glib::ascii_strtoll;
+use gtk4::glib;
+use std::ffi::OsStr;
 use std::io::Write;
-use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-
-pub const PROFILE_MS_LEN: usize = 32;
 
 /// PROFILE_SLOW_FRAME_US
 const SLOW_FRAME_US: i64 = 16667;
 /// PROFILE_SAMPLE_SECONDS
-const SAMPLE_SECONDS: c_uint = 60;
-/// PROFILE_MS_LEN
-const MS_LEN: usize = 32;
+const SAMPLE_SECONDS: u32 = 60;
 
-extern "C" {
-    fn g_get_monotonic_time() -> i64;
-    fn g_getenv(variable: *const c_char) -> *const c_char;
-    fn g_printerr(format: *const c_char, ...);
-    fn g_file_get_contents(filename: *const c_char, contents: *mut *mut c_char, length: *mut usize, error: *mut *mut c_void) -> Gboolean;
-    fn g_ascii_strtoll(s: *const c_char, end: *mut *mut c_char, base: c_uint) -> i64;
-    fn g_timeout_add_seconds(interval: c_uint, function: unsafe extern "C" fn(*mut c_void) -> Gboolean, data: *mut c_void) -> c_uint;
+/// GLib's monotonic clock in µs
+fn now_us() -> i64 {
+    glib::monotonic_time()
 }
 
-/// ProfileFrameStats
-#[repr(C)]
+/// The frames counted by frame()
 #[derive(Clone, Copy, Default)]
 pub struct ProfileFrameStats {
-    pub count: c_uint,     // frames painted
-    pub unpainted: c_uint, // frames where nothing was drawn
-    pub slow: c_uint,      // over SLOW_FRAME_US
+    pub count: u32,     // frames painted
+    pub unpainted: u32, // frames where nothing was drawn
+    pub slow: u32,      // over SLOW_FRAME_US
     pub total_us: i64,
     pub worst_us: i64,
 }
 
-/// ProfileFramePhases
-#[repr(C)]
+/// Where a frame's time went
 pub struct ProfileFramePhases {
     pub update_us: i64,
     pub layout_us: i64,
@@ -56,10 +44,10 @@ enum Output {
 struct State {
     out: Option<Output>, // None: profiling off
     initialized: bool,
-    origin_us: i64, // profile_init()
+    origin_us: i64, // init()
     last_mark_us: i64,
     startup_over: bool,
-    startup_cpu_us: i64, // CPU time at profile_startup_done()
+    startup_cpu_us: i64, // CPU time at startup_done()
     startup_frames: ProfileFrameStats,
     run_frames: ProfileFrameStats,
     sample_frames: ProfileFrameStats, // since the last sample line
@@ -107,46 +95,24 @@ pub fn ms(us: i64, decimals: u32) -> String {
     }
 }
 
-/// Copies text into the C buffer of size bytes (g_strlcpy()), NUL-ended
-unsafe fn strlcpy(out: *mut c_char, text: &[u8], size: usize) -> usize {
-    if size > 0 {
-        let n = text.len().min(size - 1);
-        std::ptr::copy_nonoverlapping(text.as_ptr().cast(), out, n);
-        *out.add(n) = 0;
-        n
-    } else {
-        0
-    }
-}
-
-/// # Safety
-/// `buf` holds PROFILE_MS_LEN bytes
-pub unsafe extern "C" fn profile_ms(buf: *mut c_char, us: i64, decimals: c_uint) -> *mut c_char {
-    strlcpy(buf, ms(us, decimals).as_bytes(), MS_LEN);
-    buf
-}
-
-/// # Safety
-/// `dest` is NULL or a C string
-pub unsafe extern "C" fn profile_init_file(dest: *const c_char) {
+/// Profiling on when dest is given: "1" or "-" for stderr, else a file;
+/// only the first call counts
+pub fn init_file(dest: Option<&OsStr>) {
     let mut s = state();
     if s.initialized {
         return;
     }
     s.initialized = true;
-    s.origin_us = g_get_monotonic_time();
+    s.origin_us = now_us();
     s.last_mark_us = s.origin_us;
-    if dest.is_null() || *dest == 0 {
-        return;
-    }
-    let name = CStr::from_ptr(dest).to_bytes();
-    s.out = Some(if name == b"1" || name == b"-" {
+    let Some(name) = dest.filter(|d| !d.is_empty()) else { return };
+    s.out = Some(if name == "1" || name == "-" {
         Output::Stderr
     } else {
-        match std::fs::File::create(glib::path_from_bytes(name)) {
+        match std::fs::File::create(name) {
             Ok(f) => Output::File(f),
             Err(_) => {
-                g_printerr(c"profile: cannot write %s, timings go to stderr\n".as_ptr(), dest);
+                glib::g_printerr!("profile: cannot write {}, timings go to stderr\n", name.to_string_lossy());
                 Output::Stderr
             }
         }
@@ -154,16 +120,13 @@ pub unsafe extern "C" fn profile_init_file(dest: *const c_char) {
     ENABLED.store(true, Ordering::SeqCst);
 }
 
-pub extern "C" fn profile_init() {
-    // SAFETY: g_getenv() gives NULL or a C string
-    unsafe { profile_init_file(g_getenv(c"LOOKIN_PROFILE".as_ptr())) }
+/// init_file() with $LOOKIN_PROFILE
+pub fn init() {
+    init_file(std::env::var_os("LOOKIN_PROFILE").as_deref());
 }
 
-pub extern "C" fn profile_enabled() -> Gboolean {
-    ENABLED.load(Ordering::SeqCst) as Gboolean
-}
-
-fn enabled() -> bool {
+/// Whether profiling is on
+pub fn enabled() -> bool {
     ENABLED.load(Ordering::SeqCst)
 }
 
@@ -185,69 +148,55 @@ fn write_line(text: &[u8]) {
     }
 }
 
-/// A free-form line, the text formatted by profile_log()
-///
-/// # Safety
-/// `text` is a C string
-pub unsafe extern "C" fn profile_log_text(text: *const c_char) {
-    if !enabled() || text.is_null() {
-        return;
-    }
-    write_line(CStr::from_ptr(text).to_bytes());
-}
-
-/// A start-up step reached
-///
-/// # Safety
-/// `label` is a C string
-pub unsafe extern "C" fn profile_mark(label: *const c_char) {
+/// A free-form line
+pub fn log(text: &[u8]) {
     if !enabled() {
         return;
     }
-    let now = g_get_monotonic_time();
+    write_line(text);
+}
+
+/// A start-up step reached
+pub fn mark(label: &str) {
+    if !enabled() {
+        return;
+    }
+    let now = now_us();
     let (since, origin) = {
         let mut s = state();
         let since = now - s.last_mark_us;
         s.last_mark_us = now;
         (since, s.origin_us)
     };
-    let label = glib::cstr(label).unwrap_or(b"(null)");
-    let mut line = format!("mark {:>9} ms +{} ", ms(now - origin, 1), ms(since, 1)).into_bytes();
-    line.extend_from_slice(label);
-    write_line(&line);
-}
-
-unsafe extern "C" fn on_sample_timeout(_data: *mut c_void) -> Gboolean {
-    profile_sample();
-    1 // G_SOURCE_CONTINUE
+    let line = format!("mark {:>9} ms +{} {label}", ms(now - origin, 1), ms(since, 1));
+    write_line(line.as_bytes());
 }
 
 /// Start-up over: marks it and counts the following frames apart
-pub extern "C" fn profile_startup_done() {
+pub fn startup_done() {
     if !enabled() || state().startup_over {
         return;
     }
-    let cpu = profile_cpu_us();
+    let cpu = cpu_us();
     {
         let mut s = state();
         s.startup_over = true;
         s.startup_cpu_us = cpu;
         s.sample_frames = ZERO;
-        // SAFETY: GLib's clock
-        s.sample_at_us = unsafe { g_get_monotonic_time() };
+        s.sample_at_us = now_us();
         s.sample_cpu_us = cpu;
     }
-    // SAFETY: a static label; the timeout has no data
-    unsafe {
-        profile_mark(c"startup done".as_ptr());
-        g_timeout_add_seconds(SAMPLE_SECONDS, on_sample_timeout, null_mut());
-    }
+    mark("startup done");
+    glib::timeout_add_seconds(SAMPLE_SECONDS, || {
+        sample();
+        glib::ControlFlow::Continue
+    });
 }
 
-pub extern "C" fn profile_start() -> i64 {
+/// The start of an operation timed by done(); 0 when profiling is off
+pub fn start() -> i64 {
     if enabled() {
-        // SAFETY: GLib's clock
-        unsafe { g_get_monotonic_time() }
+        now_us()
     } else {
         0
     }
@@ -260,26 +209,22 @@ fn write_time(elapsed_us: i64, label: &[u8]) {
     write_line(&line);
 }
 
-/// profile_done() for Rust: the label is made after the time is taken
+/// The time since start_us (from start()): the label is made after the
+/// time is taken
 pub fn done(start_us: i64, label: impl FnOnce() -> Vec<u8>) {
     if !enabled() || start_us == 0 {
         return;
     }
-    // SAFETY: GLib's clock
-    let elapsed = unsafe { g_get_monotonic_time() } - start_us;
+    let elapsed = now_us() - start_us;
     write_time(elapsed, &label());
 }
 
-/// The line of profile_done(): elapsed_us taken before the label was
-/// formatted
-///
-/// # Safety
-/// `label` is a C string
-pub unsafe extern "C" fn profile_done_text(elapsed_us: i64, label: *const c_char) {
-    if !enabled() || label.is_null() {
+/// The line of done(): elapsed_us taken before the label was formatted
+pub fn done_text(elapsed_us: i64, label: &[u8]) {
+    if !enabled() {
         return;
     }
-    write_time(elapsed_us, CStr::from_ptr(label).to_bytes());
+    write_time(elapsed_us, label);
 }
 
 fn stats_add(stats: &mut ProfileFrameStats, duration_us: i64, painted: bool) {
@@ -297,95 +242,72 @@ fn stats_add(stats: &mut ProfileFrameStats, duration_us: i64, painted: bool) {
     }
 }
 
-/// # Safety
-/// `stats` points to a ProfileFrameStats
-pub unsafe extern "C" fn profile_frame_stats_add(stats: *mut ProfileFrameStats, duration_us: i64, painted: Gboolean) {
-    stats_add(&mut *stats, duration_us, painted != 0);
+/// Counts one frame in stats
+pub fn frame_stats_add(stats: &mut ProfileFrameStats, duration_us: i64, painted: bool) {
+    stats_add(stats, duration_us, painted);
 }
 
 /// One frame of the frame clock
-///
-/// # Safety
-/// `phases` is NULL or a ProfileFramePhases
-pub unsafe extern "C" fn profile_frame(duration_us: i64, painted: Gboolean, phases: *const ProfileFramePhases) {
+pub fn frame(duration_us: i64, painted: bool, phases: Option<&ProfileFramePhases>) {
     if !enabled() {
         return;
     }
     let origin = {
         let mut s = state();
         let s = &mut *s;
-        stats_add(if s.startup_over { &mut s.run_frames } else { &mut s.startup_frames }, duration_us, painted != 0);
-        stats_add(&mut s.sample_frames, duration_us, painted != 0);
+        stats_add(if s.startup_over { &mut s.run_frames } else { &mut s.startup_frames }, duration_us, painted);
+        stats_add(&mut s.sample_frames, duration_us, painted);
         s.origin_us
     };
     let slow = duration_us > SLOW_FRAME_US;
     let mut detail = String::new();
-    if slow && !phases.is_null() {
-        let p = &*phases;
+    if let Some(p) = phases.filter(|_| slow) {
         detail = format!(" (update {}, layout {}, paint {})", ms(p.update_us.max(0), 1), ms(p.layout_us.max(0), 1), ms(p.paint_us.max(0), 1));
         detail.truncate(127); // a gchar[128]
     }
     let line = format!(
         "frame {:>6} ms at {} ms{}{}{}",
         ms(duration_us, 1),
-        ms(g_get_monotonic_time() - origin, 1),
+        ms(now_us() - origin, 1),
         if slow { " slow" } else { "" },
-        if painted != 0 { "" } else { " unpainted" },
+        if painted { "" } else { " unpainted" },
         detail
     );
     write_line(line.as_bytes());
 }
 
 /// The number after "key:" at the start of a line of text, in KB; -1 if absent
-unsafe fn status_value(text: *const c_char, key: &[u8]) -> i64 {
-    let bytes = CStr::from_ptr(text).to_bytes();
-    let mut at = 0;
-    while at < bytes.len() {
-        let line = &bytes[at..];
+fn status_value(text: &[u8], key: &[u8]) -> i64 {
+    let text = text.split(|&c| c == 0).next().unwrap_or_default(); // a C string
+    for line in text.split(|&c| c == b'\n') {
         if line.starts_with(key) && line.get(key.len()) == Some(&b':') {
-            return g_ascii_strtoll(text.add(at + key.len() + 1), null_mut(), 10);
-        }
-        match line.iter().position(|&c| c == b'\n') {
-            Some(nl) => at += nl + 1,
-            None => break,
+            return ascii_strtoll(&line[key.len() + 1..]).0;
         }
     }
     -1
 }
 
-/// # Safety
-/// `text` is NULL or a C string; the others point to gint64s
-pub unsafe extern "C" fn profile_parse_status(text: *const c_char, rss_kb: *mut i64, peak_kb: *mut i64) -> Gboolean {
-    *rss_kb = if text.is_null() { -1 } else { status_value(text, b"VmRSS") };
-    *peak_kb = if text.is_null() { -1 } else { status_value(text, b"VmHWM") };
-    (*rss_kb >= 0) as Gboolean
+/// The resident and peak memory in KB of a /proc/self/status text: -1
+/// each when absent (or no text)
+pub fn parse_status(text: Option<&[u8]>) -> (i64, i64) {
+    match text {
+        Some(t) => (status_value(t, b"VmRSS"), status_value(t, b"VmHWM")),
+        None => (-1, -1),
+    }
 }
 
-/// /proc/self/status, NULL when it cannot be read (g_free() it)
-unsafe fn self_status() -> *mut c_char {
-    let mut text: *mut c_char = null_mut();
-    if g_file_get_contents(c"/proc/self/status".as_ptr(), &mut text, null_mut(), null_mut()) == 0 {
-        return null_mut();
-    }
-    text
+/// /proc/self/status, None when it cannot be read
+fn self_status() -> Option<Vec<u8>> {
+    std::fs::read("/proc/self/status").ok()
 }
 
-/// # Safety
-/// `rss_kb` and `peak_kb` point to gint64s
-pub unsafe extern "C" fn profile_memory(rss_kb: *mut i64, peak_kb: *mut i64) -> Gboolean {
-    let text = self_status();
-    if text.is_null() {
-        *rss_kb = -1;
-        *peak_kb = -1;
-        return 0;
-    }
-    let ok = profile_parse_status(text, rss_kb, peak_kb);
-    glib::g_free(text.cast());
-    ok
+/// The resident and peak memory of this process in KB, -1 each when unknown
+pub fn memory() -> (i64, i64) {
+    parse_status(self_status().as_deref())
 }
 
 /// CPU time of this process in µs, user + system; -1 when unknown
-pub extern "C" fn profile_cpu_us() -> i64 {
+pub fn cpu_us() -> i64 {
     #[cfg(unix)]
     {
         // SAFETY: getrusage() fills the structure
@@ -397,8 +319,9 @@ pub extern "C" fn profile_cpu_us() -> i64 {
     -1
 }
 
-/// The group of a thread name ("main", or the name without its trailing digits)
-fn thread_group(comm: &[u8], is_main: bool, size: usize) -> Vec<u8> {
+/// The group of a thread name ("main", or the name without its trailing
+/// digits), at most size - 1 bytes
+pub fn thread_group(comm: &[u8], is_main: bool, size: usize) -> Vec<u8> {
     if is_main || comm.is_empty() {
         return b"main"[..4.min(size.saturating_sub(1))].to_vec();
     }
@@ -409,79 +332,45 @@ fn thread_group(comm: &[u8], is_main: bool, size: usize) -> Vec<u8> {
     out
 }
 
-/// # Safety
-/// `comm` is NULL or a C string; `out` holds size bytes
-pub unsafe extern "C" fn profile_thread_group(comm: *const c_char, is_main: Gboolean, out: *mut c_char, size: usize) -> *mut c_char {
-    let comm = glib::cstr(comm).unwrap_or_default();
-    strlcpy(out, &thread_group(comm, is_main != 0, size), size);
-    out
-}
-
 /// "threads main=812 pool-=403...": CPU ms per group of the threads alive
 /// now (/proc/self/task, Linux; read with GLib as the C did)
 #[cfg(unix)]
 fn write_thread_groups() {
-    extern "C" {
-        fn g_dir_open(path: *const c_char, flags: c_uint, error: *mut *mut c_void) -> *mut c_void;
-        fn g_dir_read_name(dir: *mut c_void) -> *const c_char;
-        fn g_dir_close(dir: *mut c_void);
+    let Ok(dir) = std::fs::read_dir("/proc/self/task") else { return };
+    // SAFETY: a constant query of libc
+    let tick = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as i64;
+    let me = std::process::id().to_string();
+    let mut groups: Vec<(Vec<u8>, i64)> = Vec::new();
+    for entry in dir.flatten() {
+        let tid = entry.file_name();
+        let Ok(text) = std::fs::read(entry.path().join("stat")) else { continue };
+        let text = text.split(|&c| c == 0).next().unwrap_or_default(); // a C string
+        // pid (comm) state ...: comm may hold spaces, the fields follow its ')'
+        let (Some(open), Some(close)) = (text.iter().position(|&c| c == b'('), text.iter().rposition(|&c| c == b')')) else { continue };
+        if close <= open {
+            continue;
+        }
+        let rest = text.get(close + 2..).unwrap_or_default();
+        let fields: Vec<&[u8]> = if rest.is_empty() { Vec::new() } else { rest.splitn(16, |&c| c == b' ').collect() };
+        if fields.len() < 13 {
+            continue;
+        }
+        let num = |f: &[u8]| ascii_strtoll(f).0;
+        let ticks = num(fields[11]).wrapping_add(num(fields[12]));
+        let name = thread_group(&text[open + 1..close], tid.as_encoded_bytes() == me.as_bytes(), 64);
+        match groups.iter_mut().find(|g| g.0 == name) {
+            Some(g) => g.1 = g.1.wrapping_add(ticks),
+            None => groups.push((name, ticks)),
+        }
     }
-    // SAFETY: GLib and libc calls; the strings are copied before they go
-    unsafe {
-        let dir = g_dir_open(c"/proc/self/task".as_ptr(), 0, null_mut());
-        if dir.is_null() {
-            return;
-        }
-        let tick = libc::sysconf(libc::_SC_CLK_TCK) as i64;
-        let me = libc::getpid().to_string();
-        let mut groups: Vec<(Vec<u8>, i64)> = Vec::new();
-        loop {
-            let tid = g_dir_read_name(dir);
-            if tid.is_null() {
-                break;
-            }
-            let tid = CStr::from_ptr(tid).to_bytes().to_vec();
-            let mut path = b"/proc/self/task/".to_vec();
-            path.extend_from_slice(&tid);
-            path.extend_from_slice(b"/stat");
-            let path = glib::cstring(&path);
-            let mut raw: *mut c_char = null_mut();
-            if g_file_get_contents(path.as_ptr(), &mut raw, null_mut(), null_mut()) == 0 {
-                continue;
-            }
-            let text = CStr::from_ptr(raw).to_bytes().to_vec();
-            glib::g_free(raw.cast());
-            // pid (comm) state ...: comm may hold spaces, the fields follow its ')'
-            let (Some(open), Some(close)) = (text.iter().position(|&c| c == b'('), text.iter().rposition(|&c| c == b')')) else { continue };
-            if close <= open {
-                continue;
-            }
-            let rest = text.get(close + 2..).unwrap_or_default();
-            let fields: Vec<&[u8]> = if rest.is_empty() { Vec::new() } else { rest.splitn(16, |&c| c == b' ').collect() };
-            if fields.len() < 13 {
-                continue;
-            }
-            let num = |f: &[u8]| {
-                let c = glib::cstring(f);
-                g_ascii_strtoll(c.as_ptr(), null_mut(), 10)
-            };
-            let ticks = num(fields[11]).wrapping_add(num(fields[12]));
-            let name = thread_group(&text[open + 1..close], tid == me.as_bytes(), 64);
-            match groups.iter_mut().find(|g| g.0 == name) {
-                Some(g) => g.1 = g.1.wrapping_add(ticks),
-                None => groups.push((name, ticks)),
-            }
-        }
-        g_dir_close(dir);
-        groups.sort_by(|a, b| b.1.cmp(&a.1)); // stable, as g_array_sort()
-        let mut line = b"threads".to_vec();
-        for (group, ticks) in groups.iter().take(8) {
-            line.push(b' ');
-            line.extend_from_slice(group);
-            line.extend_from_slice(format!("={}", if tick > 0 { ticks.wrapping_mul(1000) / tick } else { *ticks }).as_bytes());
-        }
-        write_line(&line);
+    groups.sort_by(|a, b| b.1.cmp(&a.1)); // stable, as g_array_sort()
+    let mut line = b"threads".to_vec();
+    for (group, ticks) in groups.iter().take(8) {
+        line.push(b' ');
+        line.extend_from_slice(group);
+        line.extend_from_slice(format!("={}", if tick > 0 { ticks.wrapping_mul(1000) / tick } else { *ticks }).as_bytes());
     }
+    write_line(&line);
 }
 
 #[cfg(not(unix))]
@@ -498,15 +387,9 @@ fn mean_us(s: &ProfileFrameStats) -> i64 {
 
 /// Threads of this process (/proc/self/status), -1 when unknown
 fn thread_count() -> i64 {
-    // SAFETY: the text is freed after reading
-    unsafe {
-        let text = self_status();
-        if text.is_null() {
-            return -1;
-        }
-        let n = status_value(text, b"Threads");
-        glib::g_free(text.cast());
-        n
+    match self_status() {
+        Some(text) => status_value(&text, b"Threads"),
+        None => -1,
     }
 }
 
@@ -525,16 +408,13 @@ fn malloc_fields() -> String {
 }
 
 /// A sample line now: what happened since the previous one
-pub extern "C" fn profile_sample() {
+pub fn sample() {
     if !enabled() {
         return;
     }
-    // SAFETY: GLib's clock
-    let now = unsafe { g_get_monotonic_time() };
-    let cpu = profile_cpu_us();
-    let (mut rss, mut peak) = (-1i64, -1i64);
-    // SAFETY: two gint64s
-    unsafe { profile_memory(&mut rss, &mut peak) };
+    let now = now_us();
+    let cpu = cpu_us();
+    let (rss, _) = memory();
     let (f, wall, used, origin) = {
         let mut s = state();
         let f = s.sample_frames;
@@ -564,22 +444,19 @@ pub extern "C" fn profile_sample() {
 }
 
 /// The summary line at exit
-pub extern "C" fn profile_report() {
+pub fn report() {
     if !enabled() {
         return;
     }
-    let (mut rss, mut peak) = (-1i64, -1i64);
-    // SAFETY: two gint64s
-    unsafe { profile_memory(&mut rss, &mut peak) };
-    let cpu = profile_cpu_us();
+    let (rss, peak) = memory();
+    let cpu = cpu_us();
     let (s, r, startup_cpu, origin) = {
         let st = state();
         (st.startup_frames, st.run_frames, st.startup_cpu_us, st.origin_us)
     };
     let heap = malloc_fields();
     write_thread_groups();
-    // SAFETY: GLib's clock
-    let now = unsafe { g_get_monotonic_time() };
+    let now = now_us();
     let line = format!(
         "report uptime_ms={} cpu_ms={} startup_cpu_ms={} rss_kb={} peak_kb={} startup_frames={} startup_slow={} startup_worst_ms={} frames={} unpainted={} slow={} worst_ms={} mean_ms={}{}",
         ms(now - origin, 0),

@@ -18,7 +18,7 @@ mod engine {
     use super::WebEngineCallbacks;
     use crate::core::app_paths::APP_DIR_NAME;
     use crate::core::module_path::{module_path_exe_dir, module_path_find};
-    use crate::core::profile::{done, profile_start};
+    use crate::core::profile::{done, start as profile_start};
     use crate::glib::Gboolean;
     use gtk4::ffi::GtkWidget;
     use gtk4::glib::ffi as glib;

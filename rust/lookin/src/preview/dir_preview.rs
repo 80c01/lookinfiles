@@ -9,7 +9,7 @@
 
 use crate::core::app_types::AppData;
 use crate::core::file_types::file_kind_from_name;
-use crate::core::profile::{profile_enabled, profile_log_text, profile_ms, profile_start};
+use crate::core::profile;
 use crate::core::remote_path::{remote_path_display, remote_path_display_name, remote_path_display_parent};
 use crate::core::vfs::{vfs_is_remote, vfs_list, VfsEntry};
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
@@ -733,7 +733,7 @@ unsafe extern "C" fn job_ready(_source: *mut gobject::GObject, res: *mut gio::GA
     {
         return;
     }
-    let ready_us = profile_start();
+    let ready_us = profile::start();
     let label = if job.start_us != 0 { glib::g_strdup(job.full) } else { null_mut() }; // cache_job() moves it
     if !job.mail.is_null() {
         render_job(app, job);
@@ -747,16 +747,13 @@ unsafe extern "C" fn job_ready(_source: *mut gobject::GObject, res: *mut gio::GA
         }
         cache_job(job);
     }
-    if job.start_us != 0 && profile_enabled() != FALSE {
+    if job.start_us != 0 && profile::enabled() {
         let end_us = glib::g_get_monotonic_time();
-        let mut total = [0 as c_char; 32];
-        let mut worker = [0 as c_char; 32];
-        let mut display = [0 as c_char; 32];
         let text = glib::g_strdup_printf(c"preview %s [Folder]: %s ms (worker %s ms, display %s ms)".as_ptr(), label,
-                                         profile_ms(total.as_mut_ptr(), end_us - job.start_us, 1),
-                                         profile_ms(worker.as_mut_ptr(), ready_us - job.start_us, 1),
-                                         profile_ms(display.as_mut_ptr(), end_us - ready_us, 1));
-        profile_log_text(text);
+                                         crate::glib::cstring(profile::ms(end_us - job.start_us, 1).as_bytes()).as_ptr(),
+                                         crate::glib::cstring(profile::ms(ready_us - job.start_us, 1).as_bytes()).as_ptr(),
+                                         crate::glib::cstring(profile::ms(end_us - ready_us, 1).as_bytes()).as_ptr());
+        profile::log(CStr::from_ptr(text).to_bytes());
         glib::g_free(text.cast());
     }
     glib::g_free(label.cast());
@@ -891,7 +888,7 @@ pub unsafe extern "C" fn dir_preview_show(app: *mut AppData, name: *const c_char
         readme_lines: null_mut(),
         mail: null_mut(),
         cached_shown: false,
-        start_us: profile_start(),
+        start_us: profile::start(),
     });
     let git = (*app).git_state.cast();
     let root = git_state_root(git);

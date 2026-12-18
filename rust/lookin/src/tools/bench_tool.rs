@@ -16,8 +16,6 @@
 //! by name), BENCH_ROWS_MS (rows of the listing), BENCH_ROW_BYTES (heap per
 //! row, listing included), BENCH_SLIDES_MS (preview of the presentation).
 
-#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-use crate::core::profile::profile_memory;
 use crate::glib;
 use crate::explorer::dir_scan::{dir_scan_node_free, dir_scan_read, DirScanEntry, SORT_DATE, SORT_EXT, SORT_NAME, SORT_SIZE};
 use crate::explorer::explorer_row::{
@@ -58,10 +56,7 @@ fn heap_bytes() -> i64 {
     }
     #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
     {
-        let (mut rss, mut peak) = (-1i64, -1i64);
-        // SAFETY: two i64 to fill
-        unsafe { profile_memory(&mut rss, &mut peak) };
-        rss * 1024
+        crate::core::profile::memory().0 * 1024
     }
 }
 
