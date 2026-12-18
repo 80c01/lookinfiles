@@ -517,15 +517,13 @@ fn write_ops() {
 }
 
 fn copy_movie() -> Option<String> {
-    // SAFETY: a valid string; the path is g_malloc'd
-    unsafe { owned(vfs_cache_copy(c"/virtual/c/movie.mkv".as_ptr(), u64::MAX, null_mut(), null_mut())) }
+    vfs_cache_copy(b"/virtual/c/movie.mkv", u64::MAX, None).ok().map(|p| String::from_utf8(p).unwrap())
 }
 
 /// Sets the date of each copy's stamp in the cache: by the file it holds,
 /// dates[i] for names[i]; returns the bytes of all the copies
 fn date_copies(names: &[&str], dates: &[i64]) -> u64 {
-    // SAFETY: a g_malloc'd path
-    let base = PathBuf::from(unsafe { owned(vfs_cache_dir()) }.unwrap());
+    let base = PathBuf::from(String::from_utf8(vfs_cache_dir()).unwrap());
     let mut total = 0;
     for sub in std::fs::read_dir(&base).unwrap() {
         let dir = sub.unwrap().path();
@@ -549,9 +547,14 @@ fn date_copies(names: &[&str], dates: &[i64]) -> u64 {
 }
 
 fn cache_copy(path: &str, max: u64, err: &mut Err) -> Option<String> {
-    let p = cstr(path);
-    // SAFETY: a valid string; the path is g_malloc'd
-    unsafe { owned(vfs_cache_copy(p.as_ptr(), max, null_mut(), err)) }
+    match vfs_cache_copy(path.as_bytes(), max, None) {
+        Ok(p) => Some(String::from_utf8(p).unwrap()),
+        Err(e) => {
+            // SAFETY: the error location of the case; a copy handed over
+            unsafe { glib::ffi::g_propagate_error(std::ptr::from_mut(err).cast(), gtk4::glib::translate::ToGlibPtr::to_glib_full(&e)) };
+            None
+        }
+    }
 }
 
 fn cache() {

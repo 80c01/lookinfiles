@@ -114,11 +114,13 @@ pub unsafe extern "C" fn preview_source_image_file(path: *const c_char) -> *mut 
     if gffi::g_main_context_is_owner(gffi::g_main_context_default()) != 0 {
         return null_mut();
     }
-    let local = vfs_cache_copy(path, IMAGE_COPY_MAX_BYTES, null_mut(), null_mut());
-    if !local.is_null() {
-        vfs_cache_trim(CACHE_MAX_BYTES);
+    match vfs_cache_copy(crate::glib::cstr(path).unwrap_or_default(), IMAGE_COPY_MAX_BYTES, None) {
+        Ok(local) => {
+            vfs_cache_trim(CACHE_MAX_BYTES);
+            crate::glib::strdup(&local)
+        }
+        Err(_) => null_mut(),
     }
-    local
 }
 
 /// A local copy of a remote machine's file (up to 64 MB, 512 MB for a
@@ -129,10 +131,15 @@ pub unsafe extern "C" fn preview_source_local(path: *const c_char, player: Gbool
     if path.is_null() || !vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         return null_mut();
     }
-    let local = vfs_cache_copy(path, if player != 0 { PLAYER_COPY_MAX_BYTES } else { COPY_MAX_BYTES }, cancel, error);
-    if local.is_null() {
-        return null_mut();
+    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancel.cast::<gtk4::gio::ffi::GCancellable>());
+    match vfs_cache_copy(crate::glib::cstr(path).unwrap_or_default(), if player != 0 { PLAYER_COPY_MAX_BYTES } else { COPY_MAX_BYTES }, cancel.as_ref()) {
+        Ok(local) => {
+            vfs_cache_trim(CACHE_MAX_BYTES);
+            crate::glib::strdup(&local)
+        }
+        Err(e) => {
+            gffi::g_propagate_error(error.cast(), gtk4::glib::translate::ToGlibPtr::to_glib_full(&e));
+            null_mut()
+        }
     }
-    vfs_cache_trim(CACHE_MAX_BYTES);
-    local
 }
