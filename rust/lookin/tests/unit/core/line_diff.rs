@@ -1,7 +1,8 @@
 //! line_diff: per-line change marks of a text against its previous version.
 
 use crate::support::Suite;
-use lookin::core::line_diff::{line_diff_count_lines, line_diff_marks};
+use lookin::core::line_diff::{self, ADDED as LINE_DIFF_ADDED, DELETED_ABOVE as LINE_DIFF_DELETED_ABOVE, DELETED_BELOW as LINE_DIFF_DELETED_BELOW,
+                              MODIFIED as LINE_DIFF_MODIFIED};
 
 pub const SUITE: Suite = Suite {
     name: "line_diff",
@@ -18,22 +19,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// LineDiffMark (core/line_diff.rs)
-const LINE_DIFF_ADDED: u8 = 1 << 0;
-const LINE_DIFF_MODIFIED: u8 = 1 << 1;
-const LINE_DIFF_DELETED_ABOVE: u8 = 1 << 2;
-const LINE_DIFF_DELETED_BELOW: u8 = 1 << 3;
-
 /// The marks of new_text against old_text
 fn marks(old_text: &str, new_text: &str) -> Vec<u8> {
-    let mut n = 0u32;
-    // SAFETY: two texts of len bytes; the marks handed over (NULL when none)
-    unsafe {
-        let m = line_diff_marks(old_text.as_ptr().cast(), old_text.len(), new_text.as_ptr().cast(), new_text.len(), &mut n);
-        let v = if n == 0 { Vec::new() } else { std::slice::from_raw_parts(m, n as usize).to_vec() };
-        glib::ffi::g_free(m.cast());
-        v
-    }
+    line_diff::marks(old_text.as_bytes(), new_text.as_bytes())
 }
 
 /// Marks of new_text against old_text as a string, one character per line:
@@ -65,8 +53,7 @@ fn ASSERT_MARKS(old_text: &str, new_text: &str, expected: &str) {
 }
 
 fn count(text: &str) -> u32 {
-    // SAFETY: text holds len bytes
-    unsafe { line_diff_count_lines(text.as_ptr().cast(), text.len()) }
+    line_diff::count_lines(text.as_bytes()) as u32
 }
 
 fn count_lines() {

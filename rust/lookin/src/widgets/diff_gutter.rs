@@ -146,9 +146,14 @@ unsafe fn recompute(g: G) {
     }
     let text = (*g).buffer.text(&start, &end, true);
     g_free((*g).marks.cast());
-    let mut n = 0u32;
-    (*g).marks = line_diff::line_diff_marks((*g).base, (*g).base_len, text.as_ptr().cast(), text.len(), &mut n);
-    (*g).n_marks = n;
+    let base: &[u8] = if (*g).base.is_null() { &[] } else { std::slice::from_raw_parts((*g).base.cast(), (*g).base_len) };
+    let marks = line_diff::marks(base, text.as_bytes());
+    (*g).marks = null_mut();
+    if !marks.is_empty() {
+        (*g).marks = glib::ffi::g_malloc(marks.len()).cast();
+        std::ptr::copy_nonoverlapping(marks.as_ptr(), (*g).marks, marks.len());
+    }
+    (*g).n_marks = marks.len() as u32;
     marks_changed(g);
 }
 

@@ -1,7 +1,7 @@
 //! Line diff of two texts (Myers' O(ND) algorithm) reduced to per-line marks,
 //! as shown in an editor gutter (core/line_diff.rs)
 
-use crate::glib;
+#![forbid(unsafe_code)]
 
 pub const ADDED: u8 = 1 << 0;
 pub const MODIFIED: u8 = 1 << 1;
@@ -170,39 +170,4 @@ pub fn marks(old_text: &[u8], new_text: &[u8]) -> Vec<u8> {
         }
     }
     marks
-}
-
-/// # Safety
-/// `text` is NULL or holds `len` bytes.
-unsafe fn bytes<'a>(text: *const std::ffi::c_char, len: usize) -> &'a [u8] {
-    if text.is_null() || len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(text as *const u8, len)
-    }
-}
-
-/// # Safety
-/// `text` is NULL or holds `len` bytes.
-pub unsafe extern "C" fn line_diff_count_lines(text: *const std::ffi::c_char, len: usize) -> u32 {
-    count_lines(bytes(text, len)) as u32
-}
-
-/// # Safety
-/// The texts are NULL or hold their length in bytes; `n_lines` is valid.
-pub unsafe extern "C" fn line_diff_marks(
-    old_text: *const std::ffi::c_char,
-    old_len: usize,
-    new_text: *const std::ffi::c_char,
-    new_len: usize,
-    n_lines: *mut u32,
-) -> *mut u8 {
-    let marks = marks(bytes(old_text, old_len), bytes(new_text, new_len));
-    *n_lines = marks.len() as u32;
-    if marks.is_empty() {
-        return std::ptr::null_mut();
-    }
-    let p = glib::g_malloc(marks.len()) as *mut u8;
-    std::ptr::copy_nonoverlapping(marks.as_ptr(), p, marks.len());
-    p
 }
