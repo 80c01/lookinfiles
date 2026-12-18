@@ -627,18 +627,7 @@ pub extern "C" fn preview_color_format(rgb: u32) -> *mut c_char {
 /// # Safety
 /// `text` is NULL or a C string; `rgb` points to a guint32
 pub unsafe extern "C" fn preview_color_parse(text: *const c_char, rgb: *mut u32) -> Gboolean {
-    let Some(mut t) = cstr(text) else { return 0 };
-    if t.first() == Some(&b'#') {
-        t = &t[1..];
-    }
-    let mut v: u32 = 0;
-    for i in 0..6 {
-        let Some(d) = t.get(i).and_then(|&c| (c as char).to_digit(16)) else { return 0 };
-        v = (v << 4) | d;
-    }
-    if t.len() != 6 {
-        return 0;
-    }
+    let Some(v) = cstr(text).and_then(color_parse) else { return 0 };
     *rgb = v;
     1
 }

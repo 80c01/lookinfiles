@@ -4,39 +4,36 @@
 //! merges of text styles and body properties that pptx_shapes.rs and
 //! pptx_build.rs use.
 
+#![forbid(unsafe_code)]
+
 use crate::formats::zip_reader::ZipReader;
-use crate::formats::zip_xml::{zip_xml_attr, zip_xml_local, zip_xml_parse};
-use crate::glib::{self, cstr, GMarkupParser};
+use crate::formats::zip_xml::{xml_attr, xml_local, zip_xml_read};
+use crate::glib::{self, MarkupFlow, MarkupHandler};
 use crate::office::pptx_build::{BodyProps, LevelStyle, PptxTheme, C_COUNT};
-use crate::preview::preview_doc::preview_color_parse;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use crate::preview::preview_doc::color_parse;
+use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 32 * 1024 * 1024;
 
-extern "C" {
-    fn g_ascii_strtod(s: *const c_char, end: *mut *mut c_char) -> f64;
-}
-
 // LevelStyle.set
-pub(crate) const LS_MARL: c_uint = 1 << 0;
-pub(crate) const LS_INDENT: c_uint = 1 << 1;
-pub(crate) const LS_ALIGN: c_uint = 1 << 2;
-pub(crate) const LS_SIZE: c_uint = 1 << 3;
-pub(crate) const LS_BOLD: c_uint = 1 << 4;
-pub(crate) const LS_ITALIC: c_uint = 1 << 5;
-pub(crate) const LS_UNDERLINE: c_uint = 1 << 6;
-pub(crate) const LS_STRIKE: c_uint = 1 << 7;
-pub(crate) const LS_COLOR: c_uint = 1 << 8;
-pub(crate) const LS_FONT: c_uint = 1 << 9;
-pub(crate) const LS_BULLET: c_uint = 1 << 10;
-pub(crate) const LS_BULLET_FONT: c_uint = 1 << 11;
-pub(crate) const LS_BULLET_COLOR: c_uint = 1 << 12;
-pub(crate) const LS_BULLET_SCALE: c_uint = 1 << 13;
-pub(crate) const LS_BEFORE: c_uint = 1 << 14;
-pub(crate) const LS_AFTER: c_uint = 1 << 15;
-pub(crate) const LS_LINE: c_uint = 1 << 16;
-pub(crate) const LS_BASELINE: c_uint = 1 << 17;
+pub const LS_MARL: c_uint = 1 << 0;
+pub const LS_INDENT: c_uint = 1 << 1;
+pub const LS_ALIGN: c_uint = 1 << 2;
+pub const LS_SIZE: c_uint = 1 << 3;
+pub const LS_BOLD: c_uint = 1 << 4;
+pub const LS_ITALIC: c_uint = 1 << 5;
+pub const LS_UNDERLINE: c_uint = 1 << 6;
+pub const LS_STRIKE: c_uint = 1 << 7;
+pub const LS_COLOR: c_uint = 1 << 8;
+pub const LS_FONT: c_uint = 1 << 9;
+pub const LS_BULLET: c_uint = 1 << 10;
+pub const LS_BULLET_FONT: c_uint = 1 << 11;
+pub const LS_BULLET_COLOR: c_uint = 1 << 12;
+pub const LS_BULLET_SCALE: c_uint = 1 << 13;
+pub const LS_BEFORE: c_uint = 1 << 14;
+pub const LS_AFTER: c_uint = 1 << 15;
+pub const LS_LINE: c_uint = 1 << 16;
+pub const LS_BASELINE: c_uint = 1 << 17;
 
 // BodyProps.set
 pub(crate) const B_ANCHOR: c_uint = 1;
@@ -51,133 +48,107 @@ pub(crate) const B_SCALE: c_uint = 64;
 
 pub(crate) const SCHEME_NAMES: [&[u8]; C_COUNT] = [b"dk1", b"lt1", b"dk2", b"lt2", b"accent1", b"accent2", b"accent3", b"accent4", b"accent5", b"accent6", b"hlink", b"folHlink"];
 
-
 /// The Office theme
 const OFFICE_COLORS: [u32; C_COUNT] = [0x000000, 0xFFFFFF, 0x44546A, 0xE7E6E6, 0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x5B9BD5, 0x70AD47, 0x0563C1, 0x954F72];
 
 /// The attributes of an element
 #[derive(Clone, Copy)]
-pub(crate) struct Attrs {
-    pub(crate) names: *const *const c_char,
-    pub(crate) values: *const *const c_char,
-}
+pub(crate) struct Attrs<'a>(pub(crate) &'a [(&'a [u8], &'a [u8])]);
 
-impl Attrs {
-    pub(crate) unsafe fn raw(&self, key: &CStr) -> *const c_char {
-        zip_xml_attr(self.names, self.values, key.as_ptr())
-    }
-
-    pub(crate) unsafe fn get<'a>(&self, key: &CStr) -> Option<&'a [u8]> {
-        cstr(self.raw(key))
+impl<'a> Attrs<'a> {
+    /// The value of the attribute whose local name is key
+    pub(crate) fn get(&self, key: &[u8]) -> Option<&'a [u8]> {
+        xml_attr(self.0, key)
     }
 
     /// The number of an attribute, def when missing or empty
-    pub(crate) unsafe fn num(&self, key: &CStr, def: f64) -> f64 {
-        let v = self.raw(key);
-        if v.is_null() || *v == 0 {
-            def
-        } else {
-            g_ascii_strtod(v, null_mut())
+    pub(crate) fn num(&self, key: &[u8], def: f64) -> f64 {
+        match self.get(key) {
+            None => def,
+            Some(v) if glib::until_nul(v).is_empty() => def,
+            Some(v) => glib::ascii_strtod(v).0,
         }
     }
 
-    pub(crate) unsafe fn flag(&self, key: &CStr) -> bool {
-        matches!(self.get(key), Some(b"1" | b"true"))
+    pub(crate) fn flag(&self, key: &[u8]) -> bool {
+        matches!(self.get(key).map(glib::until_nul), Some(b"1" | b"true"))
     }
 
     /// g_ascii_strtod() of a present attribute
-    pub(crate) unsafe fn strtod(&self, key: &CStr) -> Option<f64> {
-        let v = self.raw(key);
-        (!v.is_null()).then(|| g_ascii_strtod(v, null_mut()))
+    pub(crate) fn strtod(&self, key: &[u8]) -> Option<f64> {
+        self.get(key).map(|v| glib::ascii_strtod(v).0)
     }
 }
 
-pub(crate) unsafe fn local<'a>(name: *const c_char) -> &'a [u8] {
-    cstr(zip_xml_local(name)).unwrap_or_default()
+/// The local name of an element
+pub(crate) fn local(name: &[u8]) -> &[u8] {
+    xml_local(name)
 }
 
-pub(crate) unsafe fn parse_color(v: *const c_char) -> Option<u32> {
-    let mut rgb = 0;
-    (preview_color_parse(v, &mut rgb) != 0).then_some(rgb)
+pub(crate) fn parse_color(v: Option<&[u8]>) -> Option<u32> {
+    v.and_then(color_parse)
 }
 
 struct ThemeParse {
-    theme: *mut PptxTheme,
+    colors: [u32; C_COUNT],
+    major: Option<Vec<u8>>,
+    minor: Option<Vec<u8>>,
     /// colour being read
     scheme: Option<usize>,
     /// 1 major, 2 minor, 0
     font: c_int,
 }
 
-unsafe extern "C" fn theme_start(_ctx: *mut c_void, name: *const c_char, names: *mut *const c_char, values: *mut *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let tp = &mut *data.cast::<ThemeParse>();
-    let a = Attrs { names, values };
-    let local = local(name);
-    if let Some(i) = SCHEME_NAMES.iter().position(|n| *n == local) {
-        tp.scheme = Some(i);
-        return;
-    }
-    let t = &mut *tp.theme;
-    if let (Some(i), Some(rgb)) = (tp.scheme, if local == b"srgbClr" { parse_color(a.raw(c"val")) } else { None }) {
-        t.colors[i] = rgb;
-    } else if let (Some(i), Some(rgb)) = (tp.scheme, if local == b"sysClr" && tp.scheme.is_some() { parse_color(a.raw(c"lastClr")) } else { None }) {
-        t.colors[i] = rgb;
-    } else if local == b"majorFont" {
-        tp.font = 1;
-    } else if local == b"minorFont" {
-        tp.font = 2;
-    } else if local == b"latin" && tp.font > 0 {
-        let face = a.raw(c"typeface");
-        let slot = if tp.font == 1 { &mut t.major } else { &mut t.minor };
-        if !face.is_null() && *face != 0 && slot.is_null() {
-            *slot = glib::g_strdup(face);
+impl MarkupHandler for ThemeParse {
+    fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
+        let tp = self;
+        let a = Attrs(attrs);
+        let local = local(name);
+        if let Some(i) = SCHEME_NAMES.iter().position(|n| *n == local) {
+            tp.scheme = Some(i);
+            return MarkupFlow::Go;
         }
+        if let (Some(i), Some(rgb)) = (tp.scheme, if local == b"srgbClr" { parse_color(a.get(b"val")) } else { None }) {
+            tp.colors[i] = rgb;
+        } else if let (Some(i), Some(rgb)) = (tp.scheme, if local == b"sysClr" && tp.scheme.is_some() { parse_color(a.get(b"lastClr")) } else { None }) {
+            tp.colors[i] = rgb;
+        } else if local == b"majorFont" {
+            tp.font = 1;
+        } else if local == b"minorFont" {
+            tp.font = 2;
+        } else if local == b"latin" && tp.font > 0 {
+            let face = a.get(b"typeface").map(glib::until_nul);
+            let slot = if tp.font == 1 { &mut tp.major } else { &mut tp.minor };
+            if let (Some(face), true) = (face.filter(|f| !f.is_empty()), slot.is_none()) {
+                *slot = Some(face.to_vec());
+            }
+        }
+        MarkupFlow::Go
+    }
+
+    fn end(&mut self, name: &[u8]) -> MarkupFlow {
+        let local = local(name);
+        if self.scheme.is_some_and(|i| SCHEME_NAMES[i] == local) {
+            self.scheme = None;
+        } else if local == b"majorFont" || local == b"minorFont" {
+            self.font = 0;
+        }
+        MarkupFlow::Go
     }
 }
 
-unsafe extern "C" fn theme_end(_ctx: *mut c_void, name: *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let tp = &mut *data.cast::<ThemeParse>();
-    let local = local(name);
-    if tp.scheme.is_some_and(|i| SCHEME_NAMES[i] == local) {
-        tp.scheme = None;
-    } else if local == b"majorFont" || local == b"minorFont" {
-        tp.font = 0;
+/// The theme of a part (None: the Office theme)
+pub fn pptx_theme_read(zip: &ZipReader, part: Option<&[u8]>) -> PptxTheme {
+    let mut tp = ThemeParse { colors: OFFICE_COLORS, major: None, minor: None, scheme: None, font: 0 };
+    if let Some(part) = part {
+        let _ = zip_xml_read(zip, glib::until_nul(part), MAX_PART, true, &mut tp);
     }
+    PptxTheme { colors: tp.colors, major: tp.major.unwrap_or_else(|| b"Calibri Light".to_vec()), minor: tp.minor.unwrap_or_else(|| b"Calibri".to_vec()) }
 }
 
-static THEME_PARSER: GMarkupParser = GMarkupParser { start_element: Some(theme_start), end_element: Some(theme_end), ..GMarkupParser::NONE };
-
-/// # Safety
-/// `zip` is a ZipReader; `part` NULL or a C string
-pub unsafe extern "C" fn pptx_theme_read(zip: *mut ZipReader, part: *const c_char) -> *mut PptxTheme {
-    let t = glib::g_malloc0(std::mem::size_of::<PptxTheme>()).cast::<PptxTheme>();
-    (*t).colors = OFFICE_COLORS;
-    if !part.is_null() {
-        let mut tp = ThemeParse { theme: t, scheme: None, font: 0 };
-        zip_xml_parse(zip.cast(), part, MAX_PART, 1, &THEME_PARSER, (&mut tp as *mut ThemeParse).cast(), null_mut());
-    }
-    if (*t).major.is_null() {
-        (*t).major = glib::g_strdup(c"Calibri Light".as_ptr());
-    }
-    if (*t).minor.is_null() {
-        (*t).minor = glib::g_strdup(c"Calibri".as_ptr());
-    }
-    t
-}
-
-/// # Safety
-/// `theme` is NULL or a theme of pptx_theme_read()
-pub unsafe extern "C" fn pptx_theme_free(theme: *mut PptxTheme) {
-    let Some(t) = theme.as_mut() else { return };
-    glib::g_free(t.major.cast());
-    glib::g_free(t.minor.cast());
-    glib::g_free(theme.cast());
-}
-
-/// # Safety
-/// `theme` is NULL or a PptxTheme
-pub unsafe extern "C" fn pptx_theme_font(theme: *const PptxTheme) -> *const c_char {
-    theme.as_ref().map_or(null(), |t| t.minor)
+/// The font of a theme's body text
+pub fn pptx_theme_font(theme: Option<&PptxTheme>) -> Option<&[u8]> {
+    theme.map(|t| &t.minor[..])
 }
 
 /// CLAMP() of C (NaN stays NaN)
@@ -283,7 +254,7 @@ pub(crate) fn change_luminance(rgb: u32, mod_: f64, off: f64) -> u32 {
 }
 
 /// Colour lightened towards white (tint, v = 1: unchanged)
-pub extern "C" fn pptx_tint(rgb: u32, v: f64) -> u32 {
+pub fn pptx_tint(rgb: u32, v: f64) -> u32 {
     let mut out = 0;
     for sh in [16, 8, 0] {
         let c = ((rgb >> sh) & 0xFF) as f64;
@@ -302,20 +273,8 @@ pub(crate) fn shade(rgb: u32, v: f64) -> u32 {
 
 // ---- Text styles ----
 
-/// # Safety
-/// `s` is a LevelStyle whose strings are owned
-pub unsafe extern "C" fn pptx_ls_clear(s: *mut LevelStyle) {
-    let s = &mut *s;
-    glib::g_free(s.font.cast());
-    glib::g_free(s.bullet.cast());
-    glib::g_free(s.bullet_font.cast());
-    std::ptr::write_bytes(s as *mut LevelStyle, 0, 1);
-}
-
-/// # Safety
-/// `d` and `s` are LevelStyles
-pub unsafe extern "C" fn pptx_ls_merge(d: *mut LevelStyle, s: *const LevelStyle) {
-    let (d, s) = (&mut *d, &*s);
+/// The properties s sets, over d
+pub fn pptx_ls_merge(d: &mut LevelStyle, s: &LevelStyle) {
     let f = s.set;
     if f & LS_MARL != 0 {
         d.marl = s.marl;
@@ -347,11 +306,14 @@ pub unsafe extern "C" fn pptx_ls_merge(d: *mut LevelStyle, s: *const LevelStyle)
     if f & LS_COLOR != 0 {
         d.color = s.color;
     }
-    for (bit, dst, src) in [(LS_FONT, &mut d.font, s.font), (LS_BULLET, &mut d.bullet, s.bullet), (LS_BULLET_FONT, &mut d.bullet_font, s.bullet_font)] {
-        if f & bit != 0 {
-            glib::g_free(dst.cast());
-            *dst = glib::g_strdup(src);
-        }
+    if f & LS_FONT != 0 {
+        d.font = s.font.clone();
+    }
+    if f & LS_BULLET != 0 {
+        d.bullet = s.bullet.clone();
+    }
+    if f & LS_BULLET_FONT != 0 {
+        d.bullet_font = s.bullet_font.clone();
     }
     if f & LS_BULLET_COLOR != 0 {
         d.bullet_color = s.bullet_color;
@@ -371,10 +333,8 @@ pub unsafe extern "C" fn pptx_ls_merge(d: *mut LevelStyle, s: *const LevelStyle)
     d.set |= f;
 }
 
-/// # Safety
-/// `d` and `s` are BodyProps
-pub unsafe extern "C" fn pptx_body_merge(d: *mut BodyProps, s: *const BodyProps) {
-    let (d, s) = (&mut *d, &*s);
+/// The body properties s sets, over d
+pub fn pptx_body_merge(d: &mut BodyProps, s: &BodyProps) {
     if s.set & B_ANCHOR != 0 {
         d.anchor = s.anchor;
     }
@@ -398,4 +358,3 @@ pub unsafe extern "C" fn pptx_body_merge(d: *mut BodyProps, s: *const BodyProps)
     }
     d.set |= s.set;
 }
-

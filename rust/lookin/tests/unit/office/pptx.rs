@@ -1,21 +1,21 @@
 //! pptx and pptx_shapes: presentations as slides.
 
-use crate::support::garray::{items, ptr_item, ptr_len};
+use crate::support::garray::items;
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{
     opt_text, Slide, SlideCell, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ALIGN_JUSTIFY,
     SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_GEOM_PATH, SLIDE_GEOM_PENTAGON, SLIDE_PATH_CLOSE, SLIDE_PATH_CURVE,
 };
 use crate::support::zip_builder::ZipBuilder;
-use crate::support::{borrowed, cstr, Suite};
-use glib::ffi::{g_bytes_get_data, g_bytes_unref, g_error_free, GArray, GBytes, GError, GPtrArray};
-use lookin::formats::zip_reader::{zip_reader_free, zip_reader_new_from_bytes, ZipReader};
+use crate::support::Suite;
+use glib::ffi::g_bytes_get_data;
+use lookin::formats::zip_reader::ZipReader;
 use lookin::office::pptx::{pptx_file_preview, pptx_read_deck};
-use lookin::office::pptx_shapes::{pptx_tree_free, pptx_tree_read};
-use lookin::office::pptx_theme::{pptx_theme_font, pptx_theme_free, pptx_theme_read, pptx_tint};
+use lookin::office::pptx_build::{PShape, PptxTheme, PptxTree, C_ACCENT1, C_DK1, MAX_LEVELS};
+use lookin::office::pptx_shapes::pptx_tree_read;
+use lookin::office::pptx_theme::{pptx_theme_font, pptx_theme_read, pptx_tint, LS_LINE};
 use lookin::preview::preview_doc::PreviewImage;
-use std::ffi::{c_char, c_int, c_uint};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "pptx",
@@ -37,132 +37,15 @@ const PPTX_MAX_DRAWN: c_uint = 20;
 /// PREVIEW_DOC_IMAGE_CHAR of preview/preview_doc.rs
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 
-// office/pptx_shapes.rs
-const MAX_LEVELS: usize = 9;
-const C_DK1: usize = 0;
+// Scheme colours of office/pptx_build.rs
 const C_DK2: usize = 2;
-const C_ACCENT1: usize = 4;
 const C_ACCENT2: usize = 5;
-const C_COUNT: usize = 12;
-const LS_LINE: c_uint = 1 << 16;
 
-/// PptxTheme of office/pptx_shapes.rs
-#[repr(C)]
-struct PptxTheme {
-    colors: [u32; C_COUNT],
-    major: *mut c_char,
-    minor: *mut c_char,
+fn s(p: Option<&[u8]>) -> Option<&str> {
+    p.map(|b| std::str::from_utf8(b).expect("UTF-8"))
 }
 
-/// LevelStyle of office/pptx_shapes.rs
-#[repr(C)]
-struct LevelStyle {
-    set: c_uint,
-    marl: f64,
-    indent: f64,
-    align: c_int,
-    size: f64,
-    bold: c_int,
-    italic: c_int,
-    underline: c_int,
-    strike: c_int,
-    baseline: c_int,
-    color: u32,
-    font: *mut c_char,
-    bullet: *mut c_char,
-    bullet_font: *mut c_char,
-    bullet_color: u32,
-    bullet_scale: f64,
-    before: f64,
-    after: f64,
-    line: f64,
-}
-
-/// RawRun of office/pptx_shapes.rs
-#[repr(C)]
-struct RawRun {
-    text: *mut c_char,
-    rpr: LevelStyle,
-}
-
-/// RawPara of office/pptx_shapes.rs
-#[repr(C)]
-struct RawPara {
-    lvl: c_int,
-    ppr: LevelStyle,
-    end: LevelStyle,
-    runs: *mut GPtrArray,
-}
-
-/// BodyProps of office/pptx_shapes.rs
-#[repr(C)]
-struct BodyProps {
-    set: c_uint,
-    anchor: c_int,
-    left: f64,
-    top: f64,
-    right: f64,
-    bottom: f64,
-    no_wrap: c_int,
-    font_scale: f64,
-}
-
-/// RawCell of office/pptx_shapes.rs
-#[repr(C)]
-struct RawCell {
-    paras: *mut GPtrArray,
-    fill: u32,
-    col_span: c_uint,
-    row_span: c_uint,
-    merged: c_int,
-    anchor: c_int,
-}
-
-/// PShape of office/pptx_shapes.rs
-#[repr(C)]
-struct PShape {
-    shape: *mut SlideShape,
-    has_xfrm: c_int,
-    fill_set: c_int,
-    line_set: c_int,
-    ref_fill: u32,
-    ref_line: u32,
-    ref_font: u32,
-    is_ph: c_int,
-    ph_type: *mut c_char,
-    ph_idx: c_int,
-    hidden: c_int,
-    body: BodyProps,
-    lst: [LevelStyle; MAX_LEVELS],
-    paras: *mut GPtrArray,
-    grid: *mut GArray,
-    heights: *mut GArray,
-    rows: *mut GPtrArray,
-    table_styled: c_int,
-    first_row: c_int,
-    band_rows: c_int,
-    label: *const c_char,
-}
-
-/// PptxTree of office/pptx_shapes.rs
-#[repr(C)]
-struct PptxTree {
-    shapes: *mut GPtrArray,
-    clr_map: [c_int; C_COUNT],
-    has_bg: c_int,
-    bg: u32,
-    bg_end: u32,
-    bg_picture: *mut GBytes,
-    styles: [[LevelStyle; MAX_LEVELS]; 3],
-    show_master_sp: c_int,
-}
-
-fn s<'a>(p: *const c_char) -> Option<&'a str> {
-    // SAFETY: NULL or a string of a live model
-    unsafe { borrowed(p) }
-}
-
-/// The deck of a file (None: unreadable, the error set)
+/// The deck of a file (None: unreadable)
 struct Deck(Option<SlideDeck>);
 
 impl Deck {
@@ -174,10 +57,8 @@ impl Deck {
     }
 }
 
-fn read_deck(path: &str, error: &mut *mut GError) -> Deck {
-    let p = cstr(path);
-    // SAFETY: a C string; an error slot of ours
-    Deck(unsafe { pptx_read_deck(p.as_ptr(), (error as *mut *mut GError).cast()) })
+fn read_deck(path: &str) -> Deck {
+    Deck(pptx_read_deck(path.as_bytes()).ok())
 }
 
 fn shapes(slide: &Slide) -> impl Iterator<Item = &SlideShape> {
@@ -207,9 +88,7 @@ fn first_run(sh: &SlideShape, p: usize) -> &SlideRun {
 
 fn minimal() {
     // No master, layout, theme or positions: the Office defaults
-    let mut error = null_mut();
-    let deck = read_deck("tests/fixtures/preview/roadmap.pptx", &mut error);
-    assert!(error.is_null());
+    let deck = read_deck("tests/fixtures/preview/roadmap.pptx");
     assert_eq!(deck.get().slides.len(), 2);
     let s1 = deck.slide(0);
     assert_eq!(opt_text(s1.title.as_ref()).as_deref(), Some("Lookin roadmap"));
@@ -238,9 +117,7 @@ fn cell(sh: &SlideShape, row: u32, col: u32) -> &SlideCell {
 }
 
 fn inheritance() {
-    let mut error = null_mut();
-    let deck = read_deck("tests/fixtures/preview/deck.pptx", &mut error);
-    assert!(error.is_null());
+    let deck = read_deck("tests/fixtures/preview/deck.pptx");
     assert_eq!(deck.get().width, 960.0);
     assert_eq!(deck.get().height, 540.0);
     assert_eq!(opt_text(deck.get().font.as_ref()).as_deref(), Some("DejaVu Sans"));
@@ -321,31 +198,13 @@ fn inheritance() {
     assert_ne!(cell(table, 1, 0).fill, cell(table, 2, 0).fill);
 }
 
-fn file_preview(path: &str, name: &str, size: Option<&str>, n: Option<&mut c_uint>, error: &mut *mut GError) -> Option<Doc> {
-    let (p, nm) = (cstr(path), cstr(name));
-    let sz = size.map(cstr);
-    // SAFETY: C strings or NULL; outputs of ours or NULL; the document
-    // handed over
-    let d = unsafe {
-        pptx_file_preview(
-            p.as_ptr(),
-            nm.as_ptr(),
-            sz.as_ref().map_or(null(), |s| s.as_ptr()),
-            n.map_or(null_mut(), |n| n),
-            1.0,
-            PPTX_MAX_DRAWN,
-            (error as *mut *mut GError).cast(),
-        )
-    };
-    (!d.is_null()).then(|| Doc::from_raw(d))
+fn file_preview(path: &str, name: &str, size: Option<&str>) -> Result<(Doc, c_uint), glib::Error> {
+    let (doc, n) = pptx_file_preview(path.as_bytes(), name.as_bytes(), size.map(str::as_bytes), 1.0, PPTX_MAX_DRAWN)?;
+    Ok((Doc::from_raw(doc.into_raw()), n))
 }
 
 fn preview() {
-    let mut error = null_mut();
-    let mut n: c_uint = 0;
-    let doc = file_preview("tests/fixtures/preview/deck.pptx", "deck.pptx", Some("8 kB"), Some(&mut n), &mut error);
-    assert!(error.is_null());
-    let doc = doc.unwrap();
+    let (doc, n) = file_preview("tests/fixtures/preview/deck.pptx", "deck.pptx", Some("8 kB")).expect("a preview");
     assert_eq!(n, 3);
     assert!(doc.text().starts_with("deck.pptx\nPowerPoint presentation · 3 slides · 8 kB\n"));
     assert!(doc.text().contains(&format!("Slide 2 · What changed\n{PREVIEW_DOC_IMAGE_CHAR}\nMention the colour fixes.")));
@@ -366,42 +225,21 @@ fn preview() {
 }
 
 fn not_a_presentation() {
-    let mut error = null_mut();
-    assert!(file_preview("tests/fixtures/preview/budget.xlsx", "x", None, None, &mut error).is_none());
-    assert!(!error.is_null());
-    // SAFETY: the error of ours, freed once
-    unsafe { g_error_free(error) };
-    error = null_mut();
-    let deck = read_deck("/nonexistent.pptx", &mut error);
-    assert!(deck.0.is_none());
-    assert!(!error.is_null());
-    // SAFETY: as above
-    unsafe { g_error_free(error) };
+    assert!(file_preview("tests/fixtures/preview/budget.xlsx", "x", None).is_err());
+    assert!(pptx_read_deck(b"/nonexistent.pptx").is_err());
 }
 
 // ---- pptx_shapes: themes and shape trees read from parts ----
 
 const PNS: &str = "xmlns:p=\"p\" xmlns:a=\"a\" xmlns:r=\"r\" xmlns:mc=\"mc\"";
 
-fn parts_zip(theme: Option<&str>, slide: &str) -> *mut ZipReader {
+fn parts_zip(theme: Option<&str>, slide: &str) -> ZipReader {
     let mut zb = ZipBuilder::new(false);
     if let Some(t) = theme {
         zb.add("ppt/theme/theme1.xml", t, false);
     }
     zb.add("ppt/slides/slide1.xml", slide, false);
-    let bytes = zb.finish();
-    // SAFETY: a GBytes of ours (the reader keeps its own reference)
-    let zip = unsafe { zip_reader_new_from_bytes(bytes.cast(), null_mut()) };
-    // SAFETY: as above
-    unsafe { g_bytes_unref(bytes) };
-    assert!(!zip.is_null());
-    zip
-}
-
-fn theme_read(zip: *mut ZipReader, part: Option<&str>) -> *mut PptxTheme {
-    let p = part.map(cstr);
-    // SAFETY: a live reader; NULL or a C string; the theme handed over
-    unsafe { pptx_theme_read(zip, p.as_ref().map_or(null(), |p| p.as_ptr())) }.cast()
+    ZipReader::from_bytes(&glib::Bytes::from_owned(zb.finish_vec())).expect("a ZIP archive")
 }
 
 fn theme() {
@@ -416,23 +254,16 @@ fn theme() {
         )),
         &format!("<p:sld {PNS}/>"),
     );
-    let t = theme_read(zip, Some("ppt/theme/theme1.xml"));
-    // SAFETY: themes of ours, of the header's layout, freed once; the reader
-    // freed at the end
-    unsafe {
-        assert_eq!((*t).colors[C_DK2], 0x102030);
-        assert_eq!((*t).colors[C_ACCENT1], 0x0A0B0C);
-        assert_eq!((*t).colors[C_ACCENT2], 0xED7D31); // the Office colour stays
-        assert_eq!((*t).colors[C_DK1], 0x000000);
-        assert_eq!(s((*t).major), Some("Georgia"));
-        assert_eq!(s(pptx_theme_font(t.cast())), Some("Calibri"));
-        pptx_theme_free(t.cast());
-        let t = theme_read(zip, None);
-        assert_eq!(s((*t).major), Some("Calibri Light"));
-        pptx_theme_free(t.cast());
-        assert!(pptx_theme_font(null()).is_null());
-        zip_reader_free(zip);
-    }
+    let t = pptx_theme_read(&zip, Some(b"ppt/theme/theme1.xml"));
+    assert_eq!(t.colors[C_DK2], 0x102030);
+    assert_eq!(t.colors[C_ACCENT1], 0x0A0B0C);
+    assert_eq!(t.colors[C_ACCENT2], 0xED7D31); // the Office colour stays
+    assert_eq!(t.colors[C_DK1], 0x000000);
+    assert_eq!(s(Some(&t.major)), Some("Georgia"));
+    assert_eq!(s(pptx_theme_font(Some(&t))), Some("Calibri"));
+    let t = pptx_theme_read(&zip, None);
+    assert_eq!(s(Some(&t.major)), Some("Calibri Light"));
+    assert!(pptx_theme_font(None).is_none());
 
     assert_eq!(pptx_tint(0x000000, 0.5), 0x808080);
     assert_eq!(pptx_tint(0x4472C4, 1.0), 0x4472C4);
@@ -440,42 +271,26 @@ fn theme() {
     assert_eq!(pptx_tint(0x123456, f64::NAN), 0);
 }
 
-/// The tree and theme of a slide part, freed with it
+/// The tree of a slide part
 struct Tree {
-    tree: *mut PptxTree,
-    theme: *mut PptxTheme,
-}
-
-impl Drop for Tree {
-    fn drop(&mut self) {
-        // SAFETY: the tree and theme of ours, freed once
-        unsafe {
-            pptx_tree_free(self.tree.cast());
-            pptx_theme_free(self.theme.cast());
-        }
-    }
+    tree: PptxTree,
+    _theme: PptxTheme,
 }
 
 impl Tree {
     fn get(&self) -> &PptxTree {
-        // SAFETY: a live tree of the header's layout
-        unsafe { &*self.tree }
+        &self.tree
     }
     fn shape(&self, i: usize) -> &PShape {
-        // SAFETY: the tree's shapes
-        unsafe { ptr_item(self.get().shapes, i) }
+        &self.tree.shapes[i]
     }
 }
 
 fn read_tree(slide: &str) -> Tree {
     let zip = parts_zip(None, slide);
-    let theme = theme_read(zip, None);
-    // SAFETY: a live reader and theme; a C string; the tree handed over; the
-    // reader freed after
-    let tree = unsafe { pptx_tree_read(zip, c"ppt/slides/slide1.xml".as_ptr(), theme.cast(), null()) }.cast();
-    // SAFETY: as above
-    unsafe { zip_reader_free(zip) };
-    Tree { tree, theme }
+    let theme = pptx_theme_read(&zip, None);
+    let tree = pptx_tree_read(&zip, b"ppt/slides/slide1.xml", &theme, None);
+    Tree { tree, _theme: theme }
 }
 
 fn near(a: f64, b: f64) {
@@ -506,12 +321,10 @@ fn tree_shapes() {
     x.push_str(&"</p:x>".repeat(95));
     x.push_str("</p:spTree></p:cSld></p:sld>");
     let tree = read_tree(&x);
-    // SAFETY: the tree's shapes
-    assert_eq!(unsafe { ptr_len(tree.get().shapes) }, 2);
+    assert_eq!(tree.get().shapes.len(), 2);
     let a = tree.shape(0);
-    // SAFETY: the shape the PShape keeps
-    let sh = unsafe { &*a.shape };
-    assert!(a.has_xfrm != 0);
+    let sh = &a.shape;
+    assert!(a.has_xfrm);
     near(sh.x, 20.0);
     near(sh.y, 1.0);
     near(sh.w, 20.0);
@@ -520,12 +333,11 @@ fn tree_shapes() {
     assert!(sh.flip_v && !sh.flip_h);
     assert_eq!(sh.geometry, SLIDE_GEOM_PENTAGON);
     assert_eq!(sh.fill, 0x203864); // accent1 at half its luminance
-    assert!(a.fill_set != 0);
+    assert!(a.fill_set);
 
     let c = tree.shape(1);
-    assert!(c.fill_set == 0); // hslClr is skipped
-    // SAFETY: as above
-    let csh = unsafe { &*c.shape };
+    assert!(!c.fill_set); // hslClr is skipped
+    let csh = &c.shape;
     assert_eq!(csh.geometry, SLIDE_GEOM_PATH);
     assert_eq!(csh.path_w, 100.0);
     let path = csh.path.as_deref().expect("a path");
@@ -562,53 +374,44 @@ fn tree_text_tables() {
     }
     x.push_str("</a:tbl></a:graphicData></a:graphic></p:graphicFrame></p:spTree></p:cSld></p:sld>");
     let tree = read_tree(&x);
-    assert!(tree.get().show_master_sp == 0);
-    // SAFETY: the tree's shapes
-    assert_eq!(unsafe { ptr_len(tree.get().shapes) }, 2);
+    assert!(!tree.get().show_master_sp);
+    assert_eq!(tree.get().shapes.len(), 2);
     let b = tree.shape(0);
-    assert!(b.is_ph != 0);
-    assert_eq!(s(b.ph_type), Some("body"));
+    assert!(b.is_ph);
+    assert_eq!(s(b.ph_type.as_deref()), Some("body"));
     assert_eq!(b.ph_idx, 0); // "x" reads as 0
     assert_eq!(b.body.anchor, SLIDE_ANCHOR_MIDDLE);
     assert_eq!(b.body.left, 1.0);
-    assert!(b.body.no_wrap != 0);
+    assert!(b.body.no_wrap);
     assert_eq!(b.body.font_scale, 0.8);
-    assert_eq!(s(b.lst[1].bullet), Some("#arabicPeriod"));
+    assert_eq!(s(b.lst[1].bullet.as_deref()), Some("#arabicPeriod"));
     assert_eq!(b.lst[1].marl, 20.0);
     assert_eq!(b.lst[1].size, 20.0);
-    // SAFETY: the shape's paragraphs and their runs, of the header's layout
-    unsafe {
-        let p: &RawPara = ptr_item(b.paras, 0);
-        assert_eq!(p.lvl, MAX_LEVELS as c_int - 1);
-        assert_eq!(p.ppr.align, SLIDE_ALIGN_JUSTIFY);
-        assert_eq!(p.ppr.before, -0.5);
-        assert!(p.ppr.set & LS_LINE == 0); // points do not set the line spacing
-        assert_eq!(ptr_len(p.runs), 3);
-        let r: &RawRun = ptr_item(p.runs, 0);
-        assert_eq!(s(r.text), Some("a&bc"));
-        assert!(r.rpr.bold != 0 && r.rpr.underline == 0);
-        assert_eq!(r.rpr.baseline, -1);
-        assert_eq!(s(r.rpr.font), Some("Calibri Light"));
-        assert!(ptr_item::<RawRun>(p.runs, 1).text.is_null());
-        assert_eq!(s(ptr_item::<RawRun>(p.runs, 2).text), Some("7"));
-    }
+    let p = &b.paras[0];
+    assert_eq!(p.lvl, MAX_LEVELS as c_int - 1);
+    assert_eq!(p.ppr.align, SLIDE_ALIGN_JUSTIFY);
+    assert_eq!(p.ppr.before, -0.5);
+    assert!(p.ppr.set & LS_LINE == 0); // points do not set the line spacing
+    assert_eq!(p.runs.len(), 3);
+    let r = &p.runs[0];
+    assert_eq!(s(r.text.as_deref()), Some("a&bc"));
+    assert!(r.rpr.bold && !r.rpr.underline);
+    assert_eq!(r.rpr.baseline, -1);
+    assert_eq!(s(r.rpr.font.as_deref()), Some("Calibri Light"));
+    assert!(p.runs[1].text.is_none());
+    assert_eq!(s(p.runs[2].text.as_deref()), Some("7"));
 
     let t = tree.shape(1);
     assert_eq!(s(t.label), Some("Chart"));
-    assert!(t.first_row != 0 && t.band_rows == 0);
-    // SAFETY: the shape's rows (GPtrArray of GPtrArray of RawCell) and
-    // heights (GArray of gdouble)
-    unsafe {
-        assert_eq!(ptr_len(t.rows), 512);
-        let heights: &[f64] = items(t.heights);
-        assert_eq!(heights.len(), 512);
-        assert_eq!(heights[0], 20.0);
-        let row0: &GPtrArray = ptr_item(t.rows, 0);
-        let cell: &RawCell = ptr_item(row0 as *const GPtrArray as *mut GPtrArray, 0);
-        assert_eq!(cell.col_span, 64);
-        assert_eq!(cell.row_span, 1);
-        assert!(cell.merged != 0);
-        assert_eq!(cell.anchor, SLIDE_ANCHOR_BOTTOM);
-        assert_eq!(cell.fill, 0x00FF00);
-    }
+    assert!(t.first_row && !t.band_rows);
+    let rows = t.rows.as_ref().expect("a table");
+    assert_eq!(rows.len(), 512);
+    assert_eq!(t.heights.len(), 512);
+    assert_eq!(t.heights[0], 20.0);
+    let cell = &rows[0][0];
+    assert_eq!(cell.col_span, 64);
+    assert_eq!(cell.row_span, 1);
+    assert!(cell.merged);
+    assert_eq!(cell.anchor, SLIDE_ANCHOR_BOTTOM);
+    assert_eq!(cell.fill, 0x00FF00);
 }

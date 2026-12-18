@@ -280,7 +280,14 @@ pub(super) unsafe fn build_presentation(input: &PreviewInput, _cancellable: *mut
     if is_opendocument(input) {
         odp_reader::odp_file_preview(input.path, input.name, size.ptr(), null_mut(), input.zoom, drawn, error)
     } else {
-        pptx::pptx_file_preview(input.path, input.name, size.ptr(), null_mut(), input.zoom, drawn, error)
+        let (path, name) = (glib::cstr(input.path).unwrap_or_default(), glib::cstr(input.name).unwrap_or_default());
+        match pptx::pptx_file_preview(path, name, glib::cstr(size.ptr()), input.zoom, drawn) {
+            Ok((doc, _)) => doc.into_raw(),
+            Err(e) => {
+                glib::set_gerror(error, e);
+                null_mut()
+            }
+        }
     }
 }
 

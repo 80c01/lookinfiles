@@ -393,3 +393,15 @@ impl OwnedDoc {
         OwnedDoc(doc)
     }
 }
+
+/// A colour written "RRGGBB" or "#RRGGBB" (preview_color_parse())
+pub fn color_parse(text: &[u8]) -> Option<u32> {
+    let t = glib::until_nul(text);
+    let t = t.strip_prefix(b"#").unwrap_or(t);
+    let mut v: u32 = 0;
+    for i in 0..6 {
+        let d = t.get(i).and_then(|&c| (c as char).to_digit(16))?;
+        v = (v << 4) | d;
+    }
+    (t.len() == 6).then_some(v)
+}

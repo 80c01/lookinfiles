@@ -1,18 +1,19 @@
 //! DrawingML of PowerPoint presentations (office/pptx_shapes.rs): the
-//! shape trees of masters, layouts, slides and notes read with GMarkup
-//! into the structs of pptx_build.rs (office/pptx_shapes.rs),
-//! which builds the slides. The theme and colours are in pptx_theme.rs.
+//! shape trees of masters, layouts, slides and notes read from their XML
+//! into the structs of pptx_build.rs, which builds the slides. The theme
+//! and colours are in pptx_theme.rs.
 
-use crate::formats::zip_reader::{zip_reader_read, ZipReader};
-use crate::formats::zip_xml::{zip_xml_parse, zip_xml_relationships};
-use crate::glib::{self, cstr, GMarkupParser, GPtrArray, Gboolean};
+#![forbid(unsafe_code)]
+
+use crate::formats::zip_reader::ZipReader;
+use crate::formats::zip_xml::{zip_xml_read, zip_xml_rels};
+use crate::glib::{self, MarkupFlow, MarkupHandler};
+use crate::office::pptx_build::{LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun, C_COUNT, C_DK1, KIND_BODY, KIND_OTHER,
+                                 KIND_TITLE, MAX_LEVELS};
+use crate::office::pptx_theme::{Attrs, B_ANCHOR, B_BOTTOM, B_LEFT, B_RIGHT, B_SCALE, B_TOP, B_WRAP, LS_AFTER, LS_ALIGN, LS_BASELINE, LS_BEFORE, LS_BOLD, LS_BULLET, LS_BULLET_COLOR, LS_BULLET_FONT, LS_BULLET_SCALE, LS_COLOR, LS_FONT, LS_INDENT, LS_ITALIC, LS_LINE, LS_MARL, LS_SIZE, LS_STRIKE, LS_UNDERLINE, SCHEME_NAMES, add_c, change_luminance, clamp_c, local, mul_c, parse_color, pptx_tint, shade, sub_c, u32_of};
 use crate::office::slide_render::SlidePathStep;
-use crate::office::pptx_build::{LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun, C_COUNT, C_DK1, KIND_BODY,
-                                 KIND_OTHER, KIND_TITLE, MAX_LEVELS};
-use crate::office::pptx_theme::{Attrs, B_ANCHOR, B_BOTTOM, B_LEFT, B_RIGHT, B_SCALE, B_TOP, B_WRAP, LS_AFTER, LS_ALIGN, LS_BASELINE, LS_BEFORE, LS_BOLD, LS_BULLET, LS_BULLET_COLOR, LS_BULLET_FONT, LS_BULLET_SCALE, LS_COLOR, LS_FONT, LS_INDENT, LS_ITALIC, LS_LINE, LS_MARL, LS_SIZE, LS_STRIKE, LS_UNDERLINE, SCHEME_NAMES, add_c, change_luminance, clamp_c, local, mul_c, parse_color, pptx_ls_clear, pptx_tint, shade, sub_c, u32_of};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
-use crate::office::slide_render::SlideShape;
+use std::collections::HashMap;
+use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 32 * 1024 * 1024;
 const MAX_PICTURE: usize = 16 * 1024 * 1024;
@@ -45,69 +46,9 @@ const PATH_LINE: c_int = 1;
 const PATH_CURVE: c_int = 2;
 const PATH_CLOSE: c_int = 3;
 
-extern "C" {
-    fn g_ptr_array_free(array: *mut GPtrArray, free_segment: Gboolean) -> *mut *mut c_void;
-    fn g_array_free(array: *mut glib::GArray, free_segment: Gboolean) -> *mut c_char;
-    fn g_bytes_unref(bytes: *mut c_void);
-}
-
 /// Logical colours of the colour map, in the order of SCHEME_NAMES for the
 /// last eight
-const MAP_NAMES: [&CStr; C_COUNT] = [c"tx1", c"bg1", c"tx2", c"bg2", c"accent1", c"accent2", c"accent3", c"accent4", c"accent5", c"accent6", c"hlink", c"folHlink"];
-unsafe extern "C" fn raw_run_free(data: *mut c_void) {
-    let r = data.cast::<RawRun>();
-    glib::g_free((*r).text.cast());
-    pptx_ls_clear(&mut (*r).rpr);
-    glib::g_free(data);
-}
-
-unsafe extern "C" fn raw_para_free(data: *mut c_void) {
-    let p = data.cast::<RawPara>();
-    pptx_ls_clear(&mut (*p).ppr);
-    pptx_ls_clear(&mut (*p).end);
-    g_ptr_array_free((*p).runs, 1);
-    glib::g_free(data);
-}
-
-unsafe extern "C" fn raw_cell_free(data: *mut c_void) {
-    g_ptr_array_free((*data.cast::<RawCell>()).paras, 1);
-    glib::g_free(data);
-}
-
-unsafe extern "C" fn row_free(data: *mut c_void) {
-    glib::g_ptr_array_unref(data.cast());
-}
-
-unsafe fn pshape_new() -> *mut PShape {
-    let s = glib::g_malloc0(std::mem::size_of::<PShape>()).cast::<PShape>();
-    (*s).shape = Box::into_raw(Box::new(SlideShape::new()));
-    (*s).ref_fill = SLIDE_NO_COLOR;
-    (*s).ref_line = SLIDE_NO_COLOR;
-    (*s).ref_font = SLIDE_NO_COLOR;
-    (*s).ph_idx = -1;
-    (*s).paras = glib::g_ptr_array_new_with_free_func(Some(raw_para_free));
-    s
-}
-
-unsafe extern "C" fn pshape_free(data: *mut c_void) {
-    let s = &mut *data.cast::<PShape>();
-    drop(Box::from_raw(s.shape));
-    glib::g_free(s.ph_type.cast());
-    for ls in &mut s.lst {
-        pptx_ls_clear(ls);
-    }
-    g_ptr_array_free(s.paras, 1);
-    if !s.grid.is_null() {
-        g_array_free(s.grid, 1);
-    }
-    if !s.heights.is_null() {
-        g_array_free(s.heights, 1);
-    }
-    if !s.rows.is_null() {
-        g_ptr_array_free(s.rows, 1);
-    }
-    glib::g_free(data);
-}
+const MAP_NAMES: [&[u8]; C_COUNT] = [b"tx1", b"bg1", b"tx2", b"bg2", b"accent1", b"accent2", b"accent3", b"accent4", b"accent5", b"accent6", b"hlink", b"folHlink"];
 
 // ---- Shape tree parser ----
 
@@ -120,11 +61,150 @@ struct Xform {
     ty: f64,
 }
 
-struct Parse {
-    zip: *mut ZipReader,
-    rels: *mut glib::GHashTable,
-    theme: *const PptxTheme,
-    tree: *mut PptxTree,
+/// A table of the shape being read: its rows, or rows a later tbl element
+/// replaced (PShape.old_tables)
+#[derive(Clone, Copy, PartialEq)]
+enum Table {
+    Live,
+    Old(usize),
+}
+
+#[derive(Clone, Copy)]
+struct RowAt {
+    table: Table,
+    r: usize,
+}
+
+#[derive(Clone, Copy)]
+struct CellAt {
+    table: Table,
+    r: usize,
+    c: usize,
+}
+
+/// A paragraph of the shape: of its text body, or of a cell
+#[derive(Clone, Copy)]
+enum ParaAt {
+    Shape(usize),
+    Cell(CellAt, usize),
+}
+
+#[derive(Clone, Copy)]
+struct RunAt {
+    para: ParaAt,
+    i: usize,
+}
+
+/// Where text properties go
+#[derive(Clone, Copy)]
+enum LsAt {
+    /// tree.styles[kind][level]
+    Style(usize, usize),
+    /// the shape's list style
+    Lst(usize),
+    Ppr(ParaAt),
+    End(ParaAt),
+    Rpr(RunAt),
+}
+
+#[derive(Clone, Copy)]
+enum ShapeAt {
+    /// the shape being read
+    Cur,
+    Tree(usize),
+}
+
+/// Where a colour goes
+#[derive(Clone, Copy)]
+enum ColorAt {
+    LsColor(ShapeAt, LsAt),
+    LsBullet(ShapeAt, LsAt),
+    Fill(ShapeAt),
+    FillEnd(ShapeAt),
+    Line(ShapeAt),
+    CellFill(ShapeAt, CellAt),
+    RefFill(ShapeAt),
+    RefLine(ShapeAt),
+    RefFont(ShapeAt),
+    Bg,
+    BgEnd,
+}
+
+impl Table {
+    fn detach(&mut self, k: usize) {
+        if *self == Table::Live {
+            *self = Table::Old(k);
+        }
+    }
+}
+
+impl ParaAt {
+    fn detach(&mut self, k: usize) {
+        if let ParaAt::Cell(c, _) = self {
+            c.table.detach(k);
+        }
+    }
+}
+
+impl LsAt {
+    fn detach(&mut self, k: usize) {
+        match self {
+            LsAt::Ppr(p) | LsAt::End(p) => p.detach(k),
+            LsAt::Rpr(r) => r.para.detach(k),
+            LsAt::Style(..) | LsAt::Lst(_) => {}
+        }
+    }
+}
+
+fn rows_of(s: &mut PShape, t: Table) -> Option<&mut Vec<Vec<RawCell>>> {
+    match t {
+        Table::Live => s.rows.as_mut(),
+        Table::Old(k) => s.old_tables.get_mut(k),
+    }
+}
+
+fn cell_of(s: &mut PShape, at: CellAt) -> Option<&mut RawCell> {
+    rows_of(s, at.table)?.get_mut(at.r)?.get_mut(at.c)
+}
+
+fn para_of(s: &mut PShape, at: ParaAt) -> Option<&mut RawPara> {
+    match at {
+        ParaAt::Shape(i) => s.paras.get_mut(i),
+        ParaAt::Cell(c, i) => cell_of(s, c)?.paras.get_mut(i),
+    }
+}
+
+fn run_of(s: &mut PShape, at: RunAt) -> Option<&mut RawRun> {
+    para_of(s, at.para)?.runs.get_mut(at.i)
+}
+
+fn shape_of<'b>(tree: &'b mut PptxTree, cur: &'b mut Option<PShape>, at: ShapeAt) -> Option<&'b mut PShape> {
+    match at {
+        ShapeAt::Cur => cur.as_mut(),
+        ShapeAt::Tree(i) => tree.shapes.get_mut(i),
+    }
+}
+
+/// The text properties at a place
+fn ls_of<'b>(tree: &'b mut PptxTree, cur: &'b mut Option<PShape>, shape: ShapeAt, at: LsAt) -> Option<&'b mut LevelStyle> {
+    if let LsAt::Style(k, l) = at {
+        return Some(&mut tree.styles[k][l]);
+    }
+    let s = shape_of(tree, cur, shape)?;
+    match at {
+        LsAt::Style(..) => None,
+        LsAt::Lst(l) => Some(&mut s.lst[l]),
+        LsAt::Ppr(p) => Some(&mut para_of(s, p)?.ppr),
+        LsAt::End(p) => Some(&mut para_of(s, p)?.end),
+        LsAt::Rpr(r) => Some(&mut run_of(s, r)?.rpr),
+    }
+}
+
+struct Parse<'a> {
+    zip: &'a ZipReader,
+    rels: HashMap<Vec<u8>, Vec<u8>>,
+    theme: &'a PptxTheme,
+    tree: PptxTree,
     /// open elements, by local name (MAX_DEPTH at most)
     stack: Vec<Vec<u8>>,
     /// elements open past MAX_DEPTH
@@ -134,26 +214,26 @@ struct Parse {
     /// group xfrm being read: off, ext, chOff, chExt
     gx: [f64; 4],
     gy: [f64; 4],
-    cur: *mut PShape,
+    cur: Option<PShape>,
     cur_depth: usize,
-    /// receiving text properties
-    ls: *mut LevelStyle,
-    para: *mut RawPara,
-    run: *mut RawRun,
+    /// receiving text properties (in the shape being read)
+    ls: Option<LsAt>,
+    para: Option<ParaAt>,
+    run: Option<RunAt>,
     in_t: bool,
     /// last colour written (for its modifiers)
-    color: *mut u32,
+    color: Option<ColorAt>,
     /// gradient stops seen
     stops: c_int,
     path_w: f64,
     path_h: f64,
-    cell: *mut RawCell,
-    row: *mut GPtrArray,
+    cell: Option<CellAt>,
+    row: Option<RowAt>,
     /// points of the curve being read
     bez_filled: usize,
 }
 
-impl Parse {
+impl Parse<'_> {
     fn up(&self, n: usize) -> &[u8] {
         let d = self.stack.len();
         if n < d {
@@ -171,21 +251,21 @@ impl Parse {
         self.xforms[self.xforms.len() - 1]
     }
 
-    unsafe fn theme_font(&self, face: *const c_char) -> *mut c_char {
-        match cstr(face) {
-            None | Some(b"") => null_mut(),
-            Some(f) if f.starts_with(b"+mj") => glib::g_strdup((*self.theme).major),
-            Some(f) if f.starts_with(b"+mn") => glib::g_strdup((*self.theme).minor),
-            Some(_) => glib::g_strdup(face),
-        }
+    fn cur(&mut self) -> &mut PShape {
+        self.cur.as_mut().expect("a shape being read")
     }
 
-    unsafe fn scheme_color(&self, val: Option<&[u8]>) -> u32 {
+    fn ls(&mut self) -> Option<&mut LevelStyle> {
+        let at = self.ls?;
+        ls_of(&mut self.tree, &mut self.cur, ShapeAt::Cur, at)
+    }
+
+    fn scheme_color(&self, val: Option<&[u8]>) -> u32 {
         let Some(val) = val else { return 0 };
-        let theme = &*self.theme;
+        let theme = self.theme;
         for i in 0..C_COUNT {
-            if val == MAP_NAMES[i].to_bytes() {
-                return theme.colors[(*self.tree).clr_map[i] as usize];
+            if val == MAP_NAMES[i] {
+                return theme.colors[self.tree.clr_map[i] as usize];
             }
             if val == SCHEME_NAMES[i] {
                 return theme.colors[i];
@@ -194,90 +274,106 @@ impl Parse {
         theme.colors[C_DK1]
     }
 
-    /// Where a colour element writes, from the elements around it: the
-    /// value, and the flags with the bit to set
-    unsafe fn color_target(&mut self) -> (*mut u32, *mut c_uint, c_uint) {
+    /// Where a colour element writes, from the elements around it
+    fn color_target(&mut self) -> Option<ColorAt> {
         let parent = self.up(1).to_vec();
         let gp = self.up(2).to_vec();
-        let s = self.cur;
-        let t = &mut *self.tree;
-        let mut target = (null_mut(), null_mut(), 0);
+        let has = self.cur.is_some();
+        let cur = ShapeAt::Cur;
+        let mut target = None;
         if parent == b"solidFill" {
-            if matches!(&gp[..], b"rPr" | b"defRPr" | b"endParaRPr") && !self.ls.is_null() {
-                target = (&mut (*self.ls).color as *mut u32, &mut (*self.ls).set as *mut c_uint, LS_COLOR);
-            } else if gp == b"ln" && !s.is_null() {
-                target.0 = &mut (*(*s).shape).line;
-                (*s).line_set = 1;
-            } else if gp == b"spPr" && !s.is_null() {
-                target.0 = &mut (*(*s).shape).fill;
-                (*s).fill_set = 1;
+            if matches!(&gp[..], b"rPr" | b"defRPr" | b"endParaRPr") && self.ls.is_some() {
+                target = self.ls.map(|ls| ColorAt::LsColor(cur, ls));
+            } else if gp == b"ln" && has {
+                target = Some(ColorAt::Line(cur));
+                self.cur().line_set = true;
+            } else if gp == b"spPr" && has {
+                target = Some(ColorAt::Fill(cur));
+                self.cur().fill_set = true;
             } else if gp == b"bgPr" {
-                target.0 = &mut t.bg;
-                t.has_bg = 1;
-            } else if gp == b"tcPr" && !self.cell.is_null() {
-                target.0 = &mut (*self.cell).fill;
+                target = Some(ColorAt::Bg);
+                self.tree.has_bg = true;
+            } else if gp == b"tcPr" && self.cell.is_some() {
+                target = self.cell.map(|c| ColorAt::CellFill(cur, c));
             }
         } else if parent == b"gs" {
             let owner = self.up(4).to_vec();
             let first = self.stops == 0;
             self.stops += 1;
-            if owner == b"spPr" && !s.is_null() {
-                let sh = &mut *(*s).shape;
-                target.0 = if first { &mut sh.fill } else { &mut sh.fill_end };
-                (*s).fill_set = 1;
+            if owner == b"spPr" && has {
+                target = Some(if first { ColorAt::Fill(cur) } else { ColorAt::FillEnd(cur) });
+                self.cur().fill_set = true;
             } else if owner == b"bgPr" {
-                target.0 = if first { &mut t.bg } else { &mut t.bg_end };
-                t.has_bg = 1;
+                target = Some(if first { ColorAt::Bg } else { ColorAt::BgEnd });
+                self.tree.has_bg = true;
             }
-        } else if parent == b"buClr" && !self.ls.is_null() {
-            target = (&mut (*self.ls).bullet_color as *mut u32, &mut (*self.ls).set as *mut c_uint, LS_BULLET_COLOR);
-        } else if !s.is_null() && parent == b"fillRef" {
-            target.0 = &mut (*s).ref_fill;
-        } else if !s.is_null() && parent == b"lnRef" {
-            target.0 = &mut (*s).ref_line;
-        } else if !s.is_null() && parent == b"fontRef" {
-            target.0 = &mut (*s).ref_font;
+        } else if parent == b"buClr" && self.ls.is_some() {
+            target = self.ls.map(|ls| ColorAt::LsBullet(cur, ls));
+        } else if has && parent == b"fillRef" {
+            target = Some(ColorAt::RefFill(cur));
+        } else if has && parent == b"lnRef" {
+            target = Some(ColorAt::RefLine(cur));
+        } else if has && parent == b"fontRef" {
+            target = Some(ColorAt::RefFont(cur));
         } else if parent == b"bgRef" {
-            target.0 = &mut t.bg;
-            t.has_bg = 1;
+            target = Some(ColorAt::Bg);
+            self.tree.has_bg = true;
         }
         target
     }
 
-    unsafe fn start_color(&mut self, local: &[u8], a: Attrs) -> bool {
+    /// The colour at a place, and the flags with the bit to set
+    fn color_slot(&mut self, at: ColorAt) -> Option<(&mut u32, Option<(&mut c_uint, c_uint)>)> {
+        let (tree, cur) = (&mut self.tree, &mut self.cur);
+        match at {
+            ColorAt::Bg => Some((&mut tree.bg, None)),
+            ColorAt::BgEnd => Some((&mut tree.bg_end, None)),
+            ColorAt::LsColor(sh, ls) => ls_of(tree, cur, sh, ls).map(|l| (&mut l.color, Some((&mut l.set, LS_COLOR)))),
+            ColorAt::LsBullet(sh, ls) => ls_of(tree, cur, sh, ls).map(|l| (&mut l.bullet_color, Some((&mut l.set, LS_BULLET_COLOR)))),
+            ColorAt::Fill(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.shape.fill, None)),
+            ColorAt::FillEnd(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.shape.fill_end, None)),
+            ColorAt::Line(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.shape.line, None)),
+            ColorAt::CellFill(sh, c) => shape_of(tree, cur, sh).and_then(|s| cell_of(s, c)).map(|c| (&mut c.fill, None)),
+            ColorAt::RefFill(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.ref_fill, None)),
+            ColorAt::RefLine(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.ref_line, None)),
+            ColorAt::RefFont(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.ref_font, None)),
+        }
+    }
+
+    fn start_color(&mut self, local: &[u8], a: Attrs) -> bool {
         const PRESET: [(&[u8], u32); 8] = [(b"black", 0x000000), (b"white", 0xFFFFFF), (b"red", 0xFF0000), (b"green", 0x008000), (b"blue", 0x0000FF), (b"yellow", 0xFFFF00), (b"gray", 0x808080), (b"orange", 0xFFA500)];
         let rgb = match local {
-            b"srgbClr" => parse_color(a.raw(c"val")),
-            b"schemeClr" => Some(self.scheme_color(a.get(c"val"))),
-            b"sysClr" => parse_color(a.raw(c"lastClr")),
+            b"srgbClr" => parse_color(a.get(b"val")),
+            b"schemeClr" => Some(self.scheme_color(a.get(b"val"))),
+            b"sysClr" => parse_color(a.get(b"lastClr")),
             b"scrgbClr" => {
-                let c = |k: &CStr| u32_of(clamp_c(a.num(k, 0.0) / 100000.0 * 255.0, 0.0, 255.0));
-                Some((c(c"r") << 16) | (c(c"g") << 8) | c(c"b"))
+                let c = |k: &[u8]| u32_of(clamp_c(a.num(k, 0.0) / 100000.0 * 255.0, 0.0, 255.0));
+                Some((c(b"r") << 16) | (c(b"g") << 8) | c(b"b"))
             }
             b"prstClr" => {
-                let v = a.get(c"val");
+                let v = a.get(b"val");
                 Some(PRESET.iter().rev().find(|(n, _)| Some(*n) == v).map_or(0, |p| p.1))
             }
             _ => return false,
         };
-        let (value, set, bit) = self.color_target();
-        self.color = null_mut();
-        if let (false, Some(rgb)) = (value.is_null(), rgb) {
-            *value = rgb;
-            if !set.is_null() {
-                *set |= bit;
+        let target = self.color_target();
+        self.color = None;
+        if let (Some(at), Some(rgb)) = (target, rgb) {
+            if let Some((value, set)) = self.color_slot(at) {
+                *value = rgb;
+                if let Some((set, bit)) = set {
+                    *set |= bit;
+                }
+                self.color = Some(at);
             }
-            self.color = value;
         }
         true
     }
 
-    unsafe fn start_color_modifier(&mut self, local: &[u8], a: Attrs) {
-        if self.color.is_null() {
-            return;
-        }
-        let v = a.num(c"val", 100000.0) / 100000.0;
-        let c = &mut *self.color;
+    fn start_color_modifier(&mut self, local: &[u8], a: Attrs) {
+        let Some(at) = self.color else { return };
+        let v = a.num(b"val", 100000.0) / 100000.0;
+        let Some((c, _)) = self.color_slot(at) else { return };
         match local {
             b"lumMod" => *c = change_luminance(*c, v, 0.0),
             b"lumOff" => *c = change_luminance(*c, 1.0, v),
@@ -287,57 +383,53 @@ impl Parse {
         }
     }
 
-    unsafe fn read_picture(&self, rid: *const c_char) -> *mut c_void {
-        let part = if rid.is_null() { null() } else { glib::g_hash_table_lookup(self.rels, rid.cast()).cast::<c_char>().cast_const() };
-        match cstr(part) {
-            Some(p) if decodable_picture(p) => zip_reader_read(self.zip, part, MAX_PICTURE, null_mut()),
-            _ => null_mut(),
+    fn read_picture(&self, rid: Option<&[u8]>) -> Option<::glib::Bytes> {
+        let part = self.rels.get(rid?)?;
+        if !decodable_picture(part) {
+            return None;
         }
+        self.zip.read(part, MAX_PICTURE).ok().map(::glib::Bytes::from_owned)
     }
 
     /// Text style elements inside a pPr / lvlNpPr / rPr (ls receives them)
-    unsafe fn start_text_style(&mut self, local: &[u8], a: Attrs) -> bool {
-        let Some(ls) = self.ls.as_mut() else { return false };
+    fn start_text_style(&mut self, local: &[u8], a: Attrs) -> bool {
+        let up1 = self.up(1).to_vec();
+        let theme = self.theme;
+        let Some(ls) = self.ls() else { return false };
         match local {
             b"defRPr" | b"rPr" => start_run_props(ls, a),
-            b"latin" if !matches!(self.up(1), b"rPr" | b"defRPr" | b"endParaRPr") => return false,
+            b"latin" if !matches!(&up1[..], b"rPr" | b"defRPr" | b"endParaRPr") => return false,
             b"latin" => {
-                let font = self.theme_font(a.raw(c"typeface"));
-                if !font.is_null() {
-                    glib::g_free(ls.font.cast());
-                    ls.font = font;
+                if let Some(font) = theme_font(theme, a.get(b"typeface")) {
+                    ls.font = Some(font);
                     ls.set |= LS_FONT;
                 }
             }
             b"buNone" => {
-                glib::g_free(ls.bullet.cast());
-                ls.bullet = null_mut();
+                ls.bullet = None;
                 ls.set |= LS_BULLET;
             }
             b"buChar" => {
-                glib::g_free(ls.bullet.cast());
-                ls.bullet = glib::g_strdup(a.raw(c"char"));
+                ls.bullet = a.get(b"char").map(<[u8]>::to_vec);
                 ls.set |= LS_BULLET;
             }
             b"buAutoNum" => {
-                glib::g_free(ls.bullet.cast());
-                let ty = a.get(c"type").unwrap_or(b"arabicPeriod");
-                ls.bullet = glib::strdup(&[b"#", ty].concat());
+                let ty = a.get(b"type").unwrap_or(b"arabicPeriod");
+                ls.bullet = Some([b"#", ty].concat());
                 ls.set |= LS_BULLET;
             }
             b"buFont" => {
-                glib::g_free(ls.bullet_font.cast());
-                ls.bullet_font = self.theme_font(a.raw(c"typeface"));
+                ls.bullet_font = theme_font(theme, a.get(b"typeface"));
                 ls.set |= LS_BULLET_FONT;
             }
             b"buSzPct" => {
-                ls.bullet_scale = a.num(c"val", 100000.0) / 100000.0;
+                ls.bullet_scale = a.num(b"val", 100000.0) / 100000.0;
                 ls.set |= LS_BULLET_SCALE;
             }
             b"spcPts" | b"spcPct" => {
                 let pts = local == b"spcPts";
-                let v = a.num(c"val", 0.0) / if pts { 100.0 } else { 100000.0 };
-                match self.up(1) {
+                let v = a.num(b"val", 0.0) / if pts { 100.0 } else { 100000.0 };
+                match &up1[..] {
                     b"spcBef" => {
                         ls.before = if pts { v } else { -v };
                         ls.set |= LS_BEFORE;
@@ -358,10 +450,10 @@ impl Parse {
         true
     }
 
-    unsafe fn start_xfrm_child(&mut self, local: &[u8], a: Attrs) {
+    fn start_xfrm_child(&mut self, local: &[u8], a: Attrs) {
         let off = local == b"off" || local == b"chOff";
-        let x = a.num(if off { c"x" } else { c"cx" }, 0.0);
-        let y = a.num(if off { c"y" } else { c"cy" }, 0.0);
+        let x = a.num(if off { b"x" } else { b"cx" }, 0.0);
+        let y = a.num(if off { b"y" } else { b"cy" }, 0.0);
         let k = match local {
             b"off" => 0,
             b"ext" => 1,
@@ -373,11 +465,12 @@ impl Parse {
             self.gy[k] = y;
             return;
         }
-        if self.cur.is_null() || k > 1 {
+        if self.cur.is_none() || k > 1 {
             return;
         }
         let t = self.xform();
-        let s = &mut *(*self.cur).shape;
+        let ps = self.cur();
+        let s = &mut ps.shape;
         // The product first, as gcc computes t + x * s
         if k == 0 {
             s.x = add_c(mul_c(x, t.sx), t.tx);
@@ -386,21 +479,22 @@ impl Parse {
             s.w = mul_c(x, t.sx);
             s.h = mul_c(y, t.sy);
         }
-        (*self.cur).has_xfrm = 1;
+        ps.has_xfrm = true;
     }
 
-    unsafe fn start_shape(&mut self, local: &[u8]) {
-        self.cur = pshape_new();
-        self.cur_depth = self.stack.len();
+    fn start_shape(&mut self, local: &[u8]) {
+        let mut s = PShape::default();
         if local == b"cxnSp" {
-            (*(*self.cur).shape).geometry = GEOM_LINE;
+            s.shape.geometry = GEOM_LINE;
         }
+        self.cur = Some(s);
+        self.cur_depth = self.stack.len();
         self.stops = 0;
     }
 
-    unsafe fn start_body_props(&mut self, a: Attrs) {
-        let b = &mut (*self.cur).body;
-        if let Some(v) = a.get(c"anchor") {
+    fn start_body_props(&mut self, a: Attrs) {
+        let b = &mut self.cur().body;
+        if let Some(v) = a.get(b"anchor") {
             b.anchor = match v {
                 b"ctr" => SLIDE_ANCHOR_MIDDLE,
                 b"b" => SLIDE_ANCHOR_BOTTOM,
@@ -408,83 +502,125 @@ impl Parse {
             };
             b.set |= B_ANCHOR;
         }
-        for (key, bit, field) in [(c"lIns", B_LEFT, &mut b.left), (c"tIns", B_TOP, &mut b.top), (c"rIns", B_RIGHT, &mut b.right), (c"bIns", B_BOTTOM, &mut b.bottom)] {
+        for (key, bit, field) in [(&b"lIns"[..], B_LEFT, &mut b.left), (b"tIns", B_TOP, &mut b.top), (b"rIns", B_RIGHT, &mut b.right), (b"bIns", B_BOTTOM, &mut b.bottom)] {
             if let Some(v) = a.strtod(key) {
                 *field = v / EMU_PER_PT;
                 b.set |= bit;
             }
         }
-        if let Some(v) = a.get(c"wrap") {
-            b.no_wrap = (v == b"none") as Gboolean;
+        if let Some(v) = a.get(b"wrap") {
+            b.no_wrap = v == b"none";
             b.set |= B_WRAP;
         }
     }
 
-    unsafe fn start_table_element(&mut self, local: &[u8], a: Attrs) {
-        let s = &mut *self.cur;
+    /// A new tbl: the rows read so far stay apart, and what points into
+    /// them follows them
+    fn new_table(&mut self) {
+        let s = self.cur.as_mut().expect("a shape being read");
+        s.grid = Vec::new();
+        s.heights = Vec::new();
+        let Some(old) = s.rows.replace(Vec::new()) else { return };
+        let k = s.old_tables.len();
+        s.old_tables.push(old);
+        if let Some(r) = &mut self.row {
+            r.table.detach(k);
+        }
+        if let Some(c) = &mut self.cell {
+            c.table.detach(k);
+        }
+        if let Some(p) = &mut self.para {
+            p.detach(k);
+        }
+        if let Some(r) = &mut self.run {
+            r.para.detach(k);
+        }
+        if let Some(ls) = &mut self.ls {
+            ls.detach(k);
+        }
+        match &mut self.color {
+            Some(ColorAt::LsColor(ShapeAt::Cur, ls) | ColorAt::LsBullet(ShapeAt::Cur, ls)) => ls.detach(k),
+            Some(ColorAt::CellFill(ShapeAt::Cur, c)) => c.table.detach(k),
+            _ => {}
+        }
+    }
+
+    fn start_table_element(&mut self, local: &[u8], a: Attrs) {
+        let xf = self.xform();
         match local {
-            b"tbl" => {
-                s.grid = glib::g_array_new(0, 0, 8);
-                s.heights = glib::g_array_new(0, 0, 8);
-                s.rows = glib::g_ptr_array_new_with_free_func(Some(row_free));
-            }
+            b"tbl" => self.new_table(),
             b"tblPr" => {
-                s.first_row = a.flag(c"firstRow") as Gboolean;
-                s.band_rows = a.flag(c"bandRow") as Gboolean;
+                let s = self.cur();
+                s.first_row = a.flag(b"firstRow");
+                s.band_rows = a.flag(b"bandRow");
             }
-            b"tableStyleId" => s.table_styled = 1,
-            b"gridCol" if !s.grid.is_null() => {
-                let w = a.num(c"w", 0.0) * self.xform().sx;
-                glib::g_array_append_vals(s.grid, (&w as *const f64).cast(), 1);
+            b"tableStyleId" => self.cur().table_styled = true,
+            b"gridCol" if self.cur().rows.is_some() => {
+                let w = a.num(b"w", 0.0) * xf.sx;
+                self.cur().grid.push(w);
             }
-            b"tr" if !s.rows.is_null() && (*s.rows).len < 512 => {
-                let h = a.num(c"h", 0.0) * self.xform().sy;
-                glib::g_array_append_vals(s.heights, (&h as *const f64).cast(), 1);
-                self.row = glib::g_ptr_array_new_with_free_func(Some(raw_cell_free));
-                glib::g_ptr_array_add(s.rows, self.row.cast());
+            b"tr" if self.cur().rows.as_ref().is_some_and(|r| r.len() < 512) => {
+                let h = a.num(b"h", 0.0) * xf.sy;
+                let s = self.cur();
+                s.heights.push(h);
+                let rows = s.rows.as_mut().expect("a table");
+                rows.push(Vec::new());
+                self.row = Some(RowAt { table: Table::Live, r: rows.len() - 1 });
             }
-            b"tc" if !self.row.is_null() => {
-                let c = glib::g_malloc0(std::mem::size_of::<RawCell>()).cast::<RawCell>();
-                (*c).paras = glib::g_ptr_array_new_with_free_func(Some(raw_para_free));
-                (*c).fill = SLIDE_NO_COLOR;
-                (*c).col_span = u32_of(clamp_c(a.num(c"gridSpan", 1.0), 1.0, 64.0));
-                (*c).row_span = u32_of(clamp_c(a.num(c"rowSpan", 1.0), 1.0, 512.0));
-                (*c).merged = (a.flag(c"hMerge") || a.flag(c"vMerge")) as Gboolean;
-                glib::g_ptr_array_add(self.row, c.cast());
-                self.cell = c;
+            b"tc" if self.row.is_some() => {
+                let at = self.row.expect("a row");
+                let cell = RawCell {
+                    paras: Vec::new(),
+                    fill: SLIDE_NO_COLOR,
+                    col_span: u32_of(clamp_c(a.num(b"gridSpan", 1.0), 1.0, 64.0)),
+                    row_span: u32_of(clamp_c(a.num(b"rowSpan", 1.0), 1.0, 512.0)),
+                    merged: a.flag(b"hMerge") || a.flag(b"vMerge"),
+                    anchor: 0,
+                };
+                let Some(row) = rows_of(self.cur(), at.table).and_then(|rows| rows.get_mut(at.r)) else { return };
+                row.push(cell);
+                self.cell = Some(CellAt { table: at.table, r: at.r, c: row.len() - 1 });
             }
-            b"tcPr" if !self.cell.is_null() => {
-                (*self.cell).anchor = match a.get(c"anchor") {
+            b"tcPr" if self.cell.is_some() => {
+                let at = self.cell.expect("a cell");
+                let anchor = match a.get(b"anchor") {
                     Some(b"ctr") => SLIDE_ANCHOR_MIDDLE,
                     Some(b"b") => SLIDE_ANCHOR_BOTTOM,
                     _ => SLIDE_ANCHOR_TOP,
                 };
+                if let Some(c) = cell_of(self.cur(), at) {
+                    c.anchor = anchor;
+                }
             }
             _ => {}
         }
     }
 
-    unsafe fn start_path_element(&mut self, local: &[u8], a: Attrs) {
-        let s = &mut *(*self.cur).shape;
+    fn start_path_element(&mut self, local: &[u8], a: Attrs) {
         if local == b"path" {
-            self.path_w = a.num(c"w", 0.0);
-            self.path_h = a.num(c"h", 0.0);
-            if s.path.is_none() && self.path_w > 0.0 && self.path_h > 0.0 {
+            self.path_w = a.num(b"w", 0.0);
+            self.path_h = a.num(b"h", 0.0);
+            let (w, h) = (self.path_w, self.path_h);
+            let s = &mut self.cur().shape;
+            if s.path.is_none() && w > 0.0 && h > 0.0 {
                 s.path = Some(Vec::new());
-                s.path_w = self.path_w;
-                s.path_h = self.path_h;
+                s.path_w = w;
+                s.path_h = h;
                 s.geometry = GEOM_PATH;
             }
             return;
         }
+        let up1 = self.up(1).to_vec();
+        let filled = self.bez_filled;
+        let s = &mut self.cur.as_mut().expect("a shape being read").shape;
         let Some(path) = s.path.as_mut().filter(|p| p.len() <= 20000) else {
             return;
         };
         if local == b"close" {
             path.push(SlidePathStep { op: PATH_CLOSE, x: [0.0; 3], y: [0.0; 3] });
         } else if local == b"pt" {
-            let (x, y) = (a.num(c"x", 0.0), a.num(c"y", 0.0));
-            match self.up(1) {
+            let (x, y) = (a.num(b"x", 0.0), a.num(b"y", 0.0));
+            match &up1[..] {
                 b"moveTo" => {
                     path.push(SlidePathStep { op: PATH_MOVE, x: [x, 0.0, 0.0], y: [y, 0.0, 0.0] });
                 }
@@ -493,7 +629,6 @@ impl Parse {
                 }
                 b"cubicBezTo" => {
                     // Three points make one curve
-                    let filled = self.bez_filled;
                     match path.last_mut() {
                         Some(last) if last.op == PATH_CURVE && filled != 3 => {
                             for k in filled..3 {
@@ -513,23 +648,167 @@ impl Parse {
         }
     }
 
-    unsafe fn end_shape(&mut self) {
-        let s = self.cur;
-        self.cur = null_mut();
-        self.ls = null_mut();
-        self.para = null_mut();
-        self.run = null_mut();
-        self.cell = null_mut();
-        self.row = null_mut();
-        if (*s).hidden != 0 {
+    fn end_shape(&mut self) {
+        let Some(s) = self.cur.take() else { return };
+        self.ls = None;
+        self.para = None;
+        self.run = None;
+        self.cell = None;
+        self.row = None;
+        if s.hidden {
             // A colour of the shape stays the target of later modifiers
             // inside colours the parser skips (hslClr...): the old C wrote
             // them into the freed shape
-            self.color = null_mut();
-            pshape_free(s.cast());
+            self.color = None;
             return;
         }
-        glib::g_ptr_array_add((*self.tree).shapes, s.cast());
+        let i = self.tree.shapes.len();
+        self.tree.shapes.push(s);
+        // The last colour follows its shape into the tree
+        if let Some(c) = &mut self.color {
+            let sh = match c {
+                ColorAt::LsColor(sh, _) | ColorAt::LsBullet(sh, _) | ColorAt::Fill(sh) | ColorAt::FillEnd(sh) | ColorAt::Line(sh) | ColorAt::CellFill(sh, _) | ColorAt::RefFill(sh) | ColorAt::RefLine(sh) | ColorAt::RefFont(sh) => sh,
+                ColorAt::Bg | ColorAt::BgEnd => return,
+            };
+            if matches!(sh, ShapeAt::Cur) {
+                *sh = ShapeAt::Tree(i);
+            }
+        }
+    }
+
+    /// A new paragraph of the shape or of its cell
+    fn push_para(&mut self) -> ParaAt {
+        let cell = self.cell;
+        let s = self.cur();
+        match cell.and_then(|c| cell_of(s, c).map(|cell| (c, cell))) {
+            Some((c, cell)) => {
+                cell.paras.push(RawPara::default());
+                ParaAt::Cell(c, cell.paras.len() - 1)
+            }
+            None => {
+                s.paras.push(RawPara::default());
+                ParaAt::Shape(s.paras.len() - 1)
+            }
+        }
+    }
+
+    fn push_run(&mut self, para: ParaAt, run: RawRun) -> Option<RunAt> {
+        let p = para_of(self.cur(), para)?;
+        p.runs.push(run);
+        Some(RunAt { para, i: p.runs.len() - 1 })
+    }
+
+    /// An element inside the shape being read
+    fn start_in_shape(&mut self, local: &[u8], a: Attrs) {
+        match local {
+            b"cNvPr" => self.cur().hidden = a.flag(b"hidden"),
+            b"ph" => {
+                let s = self.cur();
+                s.is_ph = true;
+                s.ph_type = a.get(b"type").map(<[u8]>::to_vec);
+                s.ph_idx = glib::c_int_of(a.num(b"idx", -1.0));
+            }
+            b"xfrm" => {
+                let sh = &mut self.cur().shape;
+                sh.rotation = a.num(b"rot", 0.0) / 60000.0;
+                sh.flip_h = a.flag(b"flipH");
+                sh.flip_v = a.flag(b"flipV");
+            }
+            b"off" | b"ext" => {
+                if self.up(1) == b"xfrm" {
+                    self.start_xfrm_child(local, a);
+                }
+            }
+            b"prstGeom" => self.cur().shape.geometry = preset_geometry(a.get(b"prst")),
+            b"path" | b"pt" | b"close" if self.inside(b"custGeom") => self.start_path_element(local, a),
+            b"noFill" => {
+                let up1 = self.up(1).to_vec();
+                let s = self.cur();
+                if up1 == b"spPr" {
+                    s.shape.fill = SLIDE_NO_COLOR;
+                    s.fill_set = true;
+                } else if up1 == b"ln" {
+                    s.shape.line = SLIDE_NO_COLOR;
+                    s.line_set = true;
+                }
+            }
+            b"ln" if self.up(1) == b"spPr" => self.cur().shape.line_width = a.num(b"w", 9525.0) / EMU_PER_PT,
+            b"gradFill" => self.stops = 0,
+            b"lin" if self.inside(b"gradFill") && self.up(2) == b"spPr" => self.cur().shape.gradient_angle = a.num(b"ang", 0.0) / 60000.0,
+            b"blip" => {
+                if let Some(pic) = self.read_picture(a.get(b"embed")) {
+                    self.cur().shape.picture = Some(pic);
+                }
+            }
+            b"graphicData" => {
+                let uri = a.get(b"uri");
+                let has = |w: &[u8]| uri.is_some_and(|u| u.windows(w.len()).any(|x| x == w));
+                self.cur().label = if has(b"chart") {
+                    Some(b"Chart")
+                } else if has(b"diagram") {
+                    Some(b"Diagram")
+                } else {
+                    None
+                };
+            }
+            b"tbl" | b"tblPr" | b"tableStyleId" | b"gridCol" | b"tr" | b"tc" | b"tcPr" => self.start_table_element(local, a),
+            b"bodyPr" if self.cell.is_none() => self.start_body_props(a),
+            b"normAutofit" if self.cell.is_none() => {
+                let b = &mut self.cur().body;
+                b.font_scale = a.num(b"fontScale", 100000.0) / 100000.0;
+                b.set |= B_SCALE;
+            }
+            b"p" if self.up(1) == b"txBody" => {
+                let para = self.push_para();
+                self.para = Some(para);
+                self.ls = Some(LsAt::Ppr(para));
+            }
+            b"pPr" if self.para.is_some() => {
+                let at = self.para.expect("a paragraph");
+                if let Some(p) = para_of(self.cur(), at) {
+                    p.lvl = glib::c_int_of(a.num(b"lvl", 0.0)).clamp(0, MAX_LEVELS as c_int - 1);
+                    start_paragraph_props(&mut p.ppr, a);
+                }
+                self.ls = Some(LsAt::Ppr(at));
+            }
+            b"r" | b"fld" if self.para.is_some() => {
+                let at = self.para.expect("a paragraph");
+                self.run = self.push_run(at, RawRun { text: Some(Vec::new()), rpr: LevelStyle::default() });
+                self.ls = self.run.map(LsAt::Rpr);
+            }
+            b"rPr" if self.run.is_some() => {
+                let at = self.run.expect("a run");
+                self.ls = Some(LsAt::Rpr(at));
+                if let Some(ls) = self.ls() {
+                    start_run_props(ls, a);
+                }
+            }
+            b"endParaRPr" if self.para.is_some() => {
+                let at = self.para.expect("a paragraph");
+                self.ls = Some(LsAt::End(at));
+                if let Some(ls) = self.ls() {
+                    start_run_props(ls, a);
+                }
+            }
+            b"br" if self.para.is_some() => {
+                let at = self.para.expect("a paragraph");
+                let br = self.push_run(at, RawRun::default());
+                self.run = None;
+                self.ls = br.map(LsAt::Rpr);
+            }
+            b"t" if self.run.is_some() => self.in_t = true,
+            _ => {}
+        }
+    }
+}
+
+/// A theme font for a typeface ("+mj-lt", "+mn-lt" or a name)
+fn theme_font(theme: &PptxTheme, face: Option<&[u8]>) -> Option<Vec<u8>> {
+    match face {
+        None | Some(b"") => None,
+        Some(f) if f.starts_with(b"+mj") => Some(theme.major.clone()),
+        Some(f) if f.starts_with(b"+mn") => Some(theme.minor.clone()),
+        Some(f) => Some(f.to_vec()),
     }
 }
 
@@ -569,16 +848,16 @@ fn decodable_picture(part: &[u8]) -> bool {
 }
 
 /// Paragraph / list level properties of a pPr or lvlNpPr element
-unsafe fn start_paragraph_props(ls: &mut LevelStyle, a: Attrs) {
-    if let Some(v) = a.strtod(c"marL") {
+fn start_paragraph_props(ls: &mut LevelStyle, a: Attrs) {
+    if let Some(v) = a.strtod(b"marL") {
         ls.marl = v / EMU_PER_PT;
         ls.set |= LS_MARL;
     }
-    if let Some(v) = a.strtod(c"indent") {
+    if let Some(v) = a.strtod(b"indent") {
         ls.indent = v / EMU_PER_PT;
         ls.set |= LS_INDENT;
     }
-    if let Some(v) = a.get(c"algn") {
+    if let Some(v) = a.get(b"algn") {
         ls.align = match v {
             b"ctr" => SLIDE_ALIGN_CENTER,
             b"r" => SLIDE_ALIGN_RIGHT,
@@ -590,28 +869,28 @@ unsafe fn start_paragraph_props(ls: &mut LevelStyle, a: Attrs) {
 }
 
 /// Character properties of an rPr, defRPr or endParaRPr element
-unsafe fn start_run_props(ls: &mut LevelStyle, a: Attrs) {
-    if let Some(v) = a.strtod(c"sz") {
+fn start_run_props(ls: &mut LevelStyle, a: Attrs) {
+    if let Some(v) = a.strtod(b"sz") {
         ls.size = v / 100.0;
         ls.set |= LS_SIZE;
     }
-    if let Some(v) = a.get(c"b") {
-        ls.bold = matches!(v, b"1" | b"true") as Gboolean;
+    if let Some(v) = a.get(b"b") {
+        ls.bold = matches!(v, b"1" | b"true");
         ls.set |= LS_BOLD;
     }
-    if let Some(v) = a.get(c"i") {
-        ls.italic = matches!(v, b"1" | b"true") as Gboolean;
+    if let Some(v) = a.get(b"i") {
+        ls.italic = matches!(v, b"1" | b"true");
         ls.set |= LS_ITALIC;
     }
-    if let Some(v) = a.get(c"u") {
-        ls.underline = (v != b"none") as Gboolean;
+    if let Some(v) = a.get(b"u") {
+        ls.underline = v != b"none";
         ls.set |= LS_UNDERLINE;
     }
-    if let Some(v) = a.get(c"strike") {
-        ls.strike = (v != b"noStrike") as Gboolean;
+    if let Some(v) = a.get(b"strike") {
+        ls.strike = v != b"noStrike";
         ls.set |= LS_STRIKE;
     }
-    if let Some(b) = a.strtod(c"baseline") {
+    if let Some(b) = a.strtod(b"baseline") {
         ls.baseline = if b > 0.0 {
             1
         } else if b < 0.0 {
@@ -623,309 +902,192 @@ unsafe fn start_run_props(ls: &mut LevelStyle, a: Attrs) {
     }
 }
 
-unsafe extern "C" fn tree_start(_ctx: *mut c_void, name: *const c_char, names: *mut *const c_char, values: *mut *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let p = &mut *data.cast::<Parse>();
-    let a = Attrs { names, values };
-    let local = local(name);
-    if p.stack.len() + p.extra >= MAX_DEPTH {
-        p.extra += 1;
-        return;
-    }
-    p.stack.push(local.to_vec());
-    if p.inside(b"Fallback") || p.inside(b"extLst") || p.inside(b"notesStyle") {
-        return;
-    }
-    let s = p.cur;
+impl MarkupHandler for Parse<'_> {
+    fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
+        let a = Attrs(attrs);
+        let local = local(name);
+        if self.stack.len() + self.extra >= MAX_DEPTH {
+            self.extra += 1;
+            return MarkupFlow::Go;
+        }
+        self.stack.push(local.to_vec());
+        if self.inside(b"Fallback") || self.inside(b"extLst") || self.inside(b"notesStyle") {
+            return MarkupFlow::Go;
+        }
 
-    // Master: colour map and text styles; layout: showMasterSp
-    if local == b"clrMap" && p.up(1) == b"sldMaster" {
-        for i in 0..C_COUNT {
-            if let Some(v) = a.get(MAP_NAMES[i]) {
-                for (k, n) in SCHEME_NAMES.iter().enumerate() {
-                    if v == *n {
-                        (*p.tree).clr_map[i] = k as c_int;
+        // Master: colour map and text styles; layout: showMasterSp
+        if local == b"clrMap" && self.up(1) == b"sldMaster" {
+            for i in 0..C_COUNT {
+                if let Some(v) = a.get(MAP_NAMES[i]) {
+                    for (k, n) in SCHEME_NAMES.iter().enumerate() {
+                        if v == *n {
+                            self.tree.clr_map[i] = k as c_int;
+                        }
                     }
                 }
             }
+            return MarkupFlow::Go;
         }
-        return;
-    }
-    if (local == b"sldLayout" || local == b"sld") && !a.raw(c"showMasterSp").is_null() {
-        (*p.tree).show_master_sp = !matches!(a.get(c"showMasterSp"), Some(b"0" | b"false")) as Gboolean;
-        return;
-    }
-    if local.starts_with(b"lvl") && local.ends_with(b"pPr") && local.len() > 3 && (b'1'..=b'9').contains(&local[3]) {
-        let lvl = (local[3] - b'1') as usize;
-        p.ls = match p.up(1) {
-            b"titleStyle" => &mut (*p.tree).styles[KIND_TITLE as usize][lvl],
-            b"bodyStyle" => &mut (*p.tree).styles[KIND_BODY as usize][lvl],
-            b"otherStyle" => &mut (*p.tree).styles[KIND_OTHER as usize][lvl],
-            b"lstStyle" if !s.is_null() && p.cell.is_null() => &mut (*s).lst[lvl],
-            _ => null_mut(),
-        };
-        if let Some(ls) = p.ls.as_mut() {
-            start_paragraph_props(ls, a);
+        if (local == b"sldLayout" || local == b"sld") && a.get(b"showMasterSp").is_some() {
+            self.tree.show_master_sp = !matches!(a.get(b"showMasterSp"), Some(b"0" | b"false"));
+            return MarkupFlow::Go;
         }
-        return;
-    }
-    if local == b"bgPr" || local == b"bgRef" {
-        p.stops = 0;
-        if local == b"bgRef" {
-            (*p.tree).has_bg = 1;
-        }
-    }
-    if p.start_color(local, a) {
-        return;
-    }
-    if matches!(local, b"lumMod" | b"lumOff" | b"tint" | b"shade") {
-        p.start_color_modifier(local, a);
-        return;
-    }
-    if !p.ls.is_null() && p.start_text_style(local, a) {
-        return;
-    }
-    if local == b"blip" && p.inside(b"bgPr") {
-        let pic = p.read_picture(a.raw(c"embed"));
-        if !pic.is_null() {
-            if !(*p.tree).bg_picture.is_null() {
-                g_bytes_unref((*p.tree).bg_picture);
-            }
-            (*p.tree).bg_picture = pic;
-            (*p.tree).has_bg = 1;
-        }
-        return;
-    }
-
-    let Some(s) = s.as_mut() else {
-        match local {
-            b"sp" | b"pic" | b"cxnSp" | b"graphicFrame" => p.start_shape(local),
-            b"grpSp" => {
-                p.gx = [0.0; 4];
-                p.gy = [0.0; 4];
-            }
-            b"off" | b"ext" | b"chOff" | b"chExt" => p.start_xfrm_child(local, a),
-            _ => {}
-        }
-        return;
-    };
-
-    // Inside a shape
-    let sh = &mut *s.shape;
-    match local {
-        b"cNvPr" => s.hidden = a.flag(c"hidden") as Gboolean,
-        b"ph" => {
-            s.is_ph = 1;
-            glib::g_free(s.ph_type.cast());
-            s.ph_type = glib::g_strdup(a.raw(c"type"));
-            s.ph_idx = glib::c_int_of(a.num(c"idx", -1.0));
-        }
-        b"xfrm" => {
-            sh.rotation = a.num(c"rot", 0.0) / 60000.0;
-            sh.flip_h = a.flag(c"flipH");
-            sh.flip_v = a.flag(c"flipV");
-        }
-        b"off" | b"ext" => {
-            if p.up(1) == b"xfrm" {
-                p.start_xfrm_child(local, a);
-            }
-        }
-        b"prstGeom" => sh.geometry = preset_geometry(a.get(c"prst")),
-        b"path" | b"pt" | b"close" if p.inside(b"custGeom") => p.start_path_element(local, a),
-        b"noFill" => {
-            if p.up(1) == b"spPr" {
-                sh.fill = SLIDE_NO_COLOR;
-                s.fill_set = 1;
-            } else if p.up(1) == b"ln" {
-                sh.line = SLIDE_NO_COLOR;
-                s.line_set = 1;
-            }
-        }
-        b"ln" if p.up(1) == b"spPr" => sh.line_width = a.num(c"w", 9525.0) / EMU_PER_PT,
-        b"gradFill" => p.stops = 0,
-        b"lin" if p.inside(b"gradFill") && p.up(2) == b"spPr" => sh.gradient_angle = a.num(c"ang", 0.0) / 60000.0,
-        b"blip" => {
-            let pic = p.read_picture(a.raw(c"embed"));
-            if !pic.is_null() {
-                sh.picture = Some(::glib::translate::from_glib_full(pic.cast::<::glib::ffi::GBytes>()));
-            }
-        }
-        b"graphicData" => {
-            let uri = a.get(c"uri");
-            let has = |w: &[u8]| uri.is_some_and(|u| u.windows(w.len()).any(|x| x == w));
-            s.label = if has(b"chart") {
-                c"Chart".as_ptr()
-            } else if has(b"diagram") {
-                c"Diagram".as_ptr()
-            } else {
-                null()
+        if local.starts_with(b"lvl") && local.ends_with(b"pPr") && local.len() > 3 && (b'1'..=b'9').contains(&local[3]) {
+            let lvl = (local[3] - b'1') as usize;
+            self.ls = match self.up(1) {
+                b"titleStyle" => Some(LsAt::Style(KIND_TITLE as usize, lvl)),
+                b"bodyStyle" => Some(LsAt::Style(KIND_BODY as usize, lvl)),
+                b"otherStyle" => Some(LsAt::Style(KIND_OTHER as usize, lvl)),
+                b"lstStyle" if self.cur.is_some() && self.cell.is_none() => Some(LsAt::Lst(lvl)),
+                _ => None,
             };
+            if let Some(ls) = self.ls() {
+                start_paragraph_props(ls, a);
+            }
+            return MarkupFlow::Go;
         }
-        b"tbl" | b"tblPr" | b"tableStyleId" | b"gridCol" | b"tr" | b"tc" | b"tcPr" => p.start_table_element(local, a),
-        b"bodyPr" if p.cell.is_null() => p.start_body_props(a),
-        b"normAutofit" if p.cell.is_null() => {
-            s.body.font_scale = a.num(c"fontScale", 100000.0) / 100000.0;
-            s.body.set |= B_SCALE;
+        if local == b"bgPr" || local == b"bgRef" {
+            self.stops = 0;
+            if local == b"bgRef" {
+                self.tree.has_bg = true;
+            }
         }
-        b"p" if p.up(1) == b"txBody" => {
-            let para = glib::g_malloc0(std::mem::size_of::<RawPara>()).cast::<RawPara>();
-            (*para).runs = glib::g_ptr_array_new_with_free_func(Some(raw_run_free));
-            glib::g_ptr_array_add(if p.cell.is_null() { s.paras } else { (*p.cell).paras }, para.cast());
-            p.para = para;
-            p.ls = &mut (*para).ppr;
+        if self.start_color(local, a) {
+            return MarkupFlow::Go;
         }
-        b"pPr" if !p.para.is_null() => {
-            (*p.para).lvl = glib::c_int_of(a.num(c"lvl", 0.0)).clamp(0, MAX_LEVELS as c_int - 1);
-            p.ls = &mut (*p.para).ppr;
-            start_paragraph_props(&mut *p.ls, a);
+        if matches!(local, b"lumMod" | b"lumOff" | b"tint" | b"shade") {
+            self.start_color_modifier(local, a);
+            return MarkupFlow::Go;
         }
-        b"r" | b"fld" if !p.para.is_null() => {
-            let run = glib::g_malloc0(std::mem::size_of::<RawRun>()).cast::<RawRun>();
-            (*run).text = glib::g_strdup(c"".as_ptr());
-            glib::g_ptr_array_add((*p.para).runs, run.cast());
-            p.run = run;
-            p.ls = &mut (*run).rpr;
+        if self.ls.is_some() && self.start_text_style(local, a) {
+            return MarkupFlow::Go;
         }
-        b"rPr" if !p.run.is_null() => {
-            p.ls = &mut (*p.run).rpr;
-            start_run_props(&mut *p.ls, a);
+        if local == b"blip" && self.inside(b"bgPr") {
+            if let Some(pic) = self.read_picture(a.get(b"embed")) {
+                self.tree.bg_picture = Some(pic);
+                self.tree.has_bg = true;
+            }
+            return MarkupFlow::Go;
         }
-        b"endParaRPr" if !p.para.is_null() => {
-            p.ls = &mut (*p.para).end;
-            start_run_props(&mut *p.ls, a);
+
+        if self.cur.is_none() {
+            match local {
+                b"sp" | b"pic" | b"cxnSp" | b"graphicFrame" => self.start_shape(local),
+                b"grpSp" => {
+                    self.gx = [0.0; 4];
+                    self.gy = [0.0; 4];
+                }
+                b"off" | b"ext" | b"chOff" | b"chExt" => self.start_xfrm_child(local, a),
+                _ => {}
+            }
+            return MarkupFlow::Go;
         }
-        b"br" if !p.para.is_null() => {
-            let br = glib::g_malloc0(std::mem::size_of::<RawRun>()).cast::<RawRun>();
-            glib::g_ptr_array_add((*p.para).runs, br.cast());
-            p.run = null_mut();
-            p.ls = &mut (*br).rpr;
+        self.start_in_shape(local, a);
+        MarkupFlow::Go
+    }
+
+    fn end(&mut self, _name: &[u8]) -> MarkupFlow {
+        let p = self;
+        if p.stack.len() + p.extra > MAX_DEPTH {
+            p.extra -= 1;
+            return MarkupFlow::Go;
         }
-        b"t" if !p.run.is_null() => p.in_t = true,
-        _ => {}
+        let Some(local) = p.stack.pop() else { return MarkupFlow::Go };
+        if p.cur.is_some() && p.stack.len() + 1 == p.cur_depth {
+            p.end_shape();
+        } else if local == b"grpSpPr" && p.up(0) == b"grpSp" && p.cur.is_none() {
+            // The group's child space mapped onto its box
+            let t = p.xform();
+            let rx = if p.gx[3] > 0.0 && p.gx[1] > 0.0 { p.gx[1] / p.gx[3] } else { 1.0 };
+            let ry = if p.gy[3] > 0.0 && p.gy[1] > 0.0 { p.gy[1] / p.gy[3] } else { 1.0 };
+            // In the order of gcc's registers (NaNs keep their sign as in C)
+            p.xforms.push(Xform {
+                sx: mul_c(t.sx, rx),
+                sy: mul_c(t.sy, ry),
+                tx: add_c(mul_c(sub_c(p.gx[0], mul_c(p.gx[2], rx)), t.sx), t.tx),
+                ty: add_c(mul_c(sub_c(p.gy[0], mul_c(p.gy[2], ry)), t.sy), t.ty),
+            });
+        } else if local == b"grpSp" && p.xforms.len() > 1 {
+            p.xforms.pop();
+        } else if local == b"t" {
+            p.in_t = false;
+        } else if local == b"r" || local == b"fld" {
+            p.run = None;
+            p.ls = p.para.map(LsAt::Ppr);
+        } else if local == b"rPr" || local == b"endParaRPr" || local == b"br" {
+            p.ls = match (p.run, p.para) {
+                (Some(r), _) => Some(LsAt::Rpr(r)),
+                (None, Some(para)) => Some(LsAt::Ppr(para)),
+                (None, None) => None,
+            };
+        } else if local == b"p" {
+            p.para = None;
+            p.ls = None;
+        } else if local.starts_with(b"lvl") && local.ends_with(b"pPr") {
+            p.ls = None;
+        } else if local == b"tc" {
+            p.cell = None;
+        } else if local == b"tr" {
+            p.row = None;
+        } else if local == b"solidFill" || local == b"gs" {
+            p.color = None;
+        }
+        MarkupFlow::Go
+    }
+
+    fn text(&mut self, text: &[u8], _element: &[u8]) -> MarkupFlow {
+        let (Some(at), true) = (self.run, self.in_t) else { return MarkupFlow::Go };
+        let Some(run) = self.cur.as_mut().and_then(|s| run_of(s, at)) else { return MarkupFlow::Go };
+        let old = run.text.get_or_insert_with(Vec::new);
+        if old.len() < 65536 {
+            // %.*s stops at a NUL
+            old.extend_from_slice(glib::until_nul(text));
+        }
+        MarkupFlow::Go
     }
 }
 
-unsafe extern "C" fn tree_end(_ctx: *mut c_void, _name: *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let p = &mut *data.cast::<Parse>();
-    if p.stack.len() + p.extra > MAX_DEPTH {
-        p.extra -= 1;
-        return;
-    }
-    let Some(local) = p.stack.pop() else { return };
-    if !p.cur.is_null() && p.stack.len() + 1 == p.cur_depth {
-        p.end_shape();
-    } else if local == b"grpSpPr" && p.up(0) == b"grpSp" && p.cur.is_null() {
-        // The group's child space mapped onto its box
-        let t = p.xform();
-        let rx = if p.gx[3] > 0.0 && p.gx[1] > 0.0 { p.gx[1] / p.gx[3] } else { 1.0 };
-        let ry = if p.gy[3] > 0.0 && p.gy[1] > 0.0 { p.gy[1] / p.gy[3] } else { 1.0 };
-        // In the order of gcc's registers (NaNs keep their sign as in C)
-        p.xforms.push(Xform {
-            sx: mul_c(t.sx, rx),
-            sy: mul_c(t.sy, ry),
-            tx: add_c(mul_c(sub_c(p.gx[0], mul_c(p.gx[2], rx)), t.sx), t.tx),
-            ty: add_c(mul_c(sub_c(p.gy[0], mul_c(p.gy[2], ry)), t.sy), t.ty),
-        });
-    } else if local == b"grpSp" && p.xforms.len() > 1 {
-        p.xforms.pop();
-    } else if local == b"t" {
-        p.in_t = false;
-    } else if local == b"r" || local == b"fld" {
-        p.run = null_mut();
-        p.ls = if p.para.is_null() { null_mut() } else { &mut (*p.para).ppr };
-    } else if local == b"rPr" || local == b"endParaRPr" || local == b"br" {
-        p.ls = if !p.run.is_null() {
-            &mut (*p.run).rpr
-        } else if !p.para.is_null() {
-            &mut (*p.para).ppr
-        } else {
-            null_mut()
-        };
-    } else if local == b"p" {
-        p.para = null_mut();
-        p.ls = null_mut();
-    } else if local.starts_with(b"lvl") && local.ends_with(b"pPr") {
-        p.ls = null_mut();
-    } else if local == b"tc" {
-        p.cell = null_mut();
-    } else if local == b"tr" {
-        p.row = null_mut();
-    } else if local == b"solidFill" || local == b"gs" {
-        p.color = null_mut();
-    }
-}
-
-unsafe extern "C" fn tree_text(_ctx: *mut c_void, text: *const c_char, len: usize, data: *mut c_void, _error: *mut *mut c_void) {
-    let p = &mut *data.cast::<Parse>();
-    let Some(run) = p.run.as_mut() else { return };
-    let old = cstr(run.text).unwrap_or_default();
-    if p.in_t && old.len() < 65536 {
-        let bytes: &[u8] = if len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len) };
-        // %.*s stops at a NUL
-        let joined = [old, glib::until_nul(bytes)].concat();
-        glib::g_free(run.text.cast());
-        run.text = glib::strdup(&joined);
-    }
-}
-
-static TREE_PARSER: GMarkupParser = GMarkupParser { start_element: Some(tree_start), end_element: Some(tree_end), text: Some(tree_text), ..GMarkupParser::NONE };
-
-/// # Safety
-/// `zip` is a ZipReader; `part` a C string; `theme` a PptxTheme; `master`
-/// NULL or a tree of pptx_tree_read()
-pub unsafe extern "C" fn pptx_tree_read(zip: *mut ZipReader, part: *const c_char, theme: *const PptxTheme, master: *const PptxTree) -> *mut PptxTree {
-    let t = glib::g_malloc0(std::mem::size_of::<PptxTree>()).cast::<PptxTree>();
-    (*t).shapes = glib::g_ptr_array_new_with_free_func(Some(pshape_free));
-    (*t).bg = 0xFFFFFF;
-    (*t).bg_end = SLIDE_NO_COLOR;
-    (*t).show_master_sp = 1;
-    (*t).clr_map = match master.as_ref() {
-        Some(m) => m.clr_map,
-        None => std::array::from_fn(|i| i as c_int),
+/// The shape tree of a part (master: the master of a layout, slide or
+/// notes part, for its colour map)
+pub fn pptx_tree_read(zip: &ZipReader, part: &[u8], theme: &PptxTheme, master: Option<&PptxTree>) -> PptxTree {
+    let tree = PptxTree {
+        shapes: Vec::new(),
+        clr_map: match master {
+            Some(m) => m.clr_map,
+            None => std::array::from_fn(|i| i as c_int),
+        },
+        has_bg: false,
+        bg: 0xFFFFFF,
+        bg_end: SLIDE_NO_COLOR,
+        bg_picture: None,
+        styles: Default::default(),
+        show_master_sp: true,
     };
     let mut p = Parse {
         zip,
-        rels: zip_xml_relationships(zip.cast(), part),
+        rels: zip_xml_rels(zip, part),
         theme,
-        tree: t,
+        tree,
         stack: Vec::new(),
         extra: 0,
         xforms: vec![Xform { sx: 1.0 / EMU_PER_PT, sy: 1.0 / EMU_PER_PT, tx: 0.0, ty: 0.0 }],
         gx: [0.0; 4],
         gy: [0.0; 4],
-        cur: null_mut(),
+        cur: None,
         cur_depth: 0,
-        ls: null_mut(),
-        para: null_mut(),
-        run: null_mut(),
+        ls: None,
+        para: None,
+        run: None,
         in_t: false,
-        color: null_mut(),
+        color: None,
         stops: 0,
         path_w: 0.0,
         path_h: 0.0,
-        cell: null_mut(),
-        row: null_mut(),
+        cell: None,
+        row: None,
         bez_filled: 0,
     };
-    zip_xml_parse(zip.cast(), part, MAX_PART, 1, &TREE_PARSER, (&mut p as *mut Parse).cast(), null_mut());
-    if !p.cur.is_null() {
-        p.end_shape();
-    }
-    glib::g_hash_table_destroy(p.rels);
-    t
-}
-
-/// # Safety
-/// `tree` is NULL or a tree of pptx_tree_read()
-pub unsafe extern "C" fn pptx_tree_free(tree: *mut PptxTree) {
-    let Some(t) = tree.as_mut() else { return };
-    g_ptr_array_free(t.shapes, 1);
-    if !t.bg_picture.is_null() {
-        g_bytes_unref(t.bg_picture);
-    }
-    for kind in &mut t.styles {
-        for ls in kind {
-            pptx_ls_clear(ls);
-        }
-    }
-    glib::g_free(tree.cast());
+    let _ = zip_xml_read(zip, part, MAX_PART, true, &mut p);
+    p.end_shape();
+    p.tree
 }

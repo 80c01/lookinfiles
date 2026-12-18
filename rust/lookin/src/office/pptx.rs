@@ -1,87 +1,68 @@
 //! PowerPoint presentations (.pptx) drawn like PowerPoint
 //! (office/pptx.rs)
 
-use crate::preview::preview_doc::PreviewDoc;
-use crate::formats::zip_xml::{zip_xml_attr, zip_xml_dirname, zip_xml_local, zip_xml_parse, zip_xml_relationships, zip_xml_resolve};
-use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstr, cstring, GMarkupParser};
+#![forbid(unsafe_code)]
+
 use crate::formats::zip_reader::ZipReader;
+use crate::formats::zip_xml::{xml_attr, xml_dirname, xml_local, xml_resolve, zip_xml_read, zip_xml_rels};
+use crate::gettext::{ntr, tr};
+use crate::glib::{self, MarkupFlow, MarkupHandler};
 use crate::office::pptx_build::{pptx_build_slide, pptx_tree_notes, PptxTheme, PptxTree};
-use std::collections::HashMap;
-use std::ffi::{c_char, c_uint, c_void, CString};
-use std::ptr::null_mut;
-use crate::formats::zip_reader::{zip_reader_free, zip_reader_has, zip_reader_open, zip_reader_read};
-use crate::office::pptx_shapes::{pptx_tree_free, pptx_tree_read};
-use crate::office::pptx_theme::{pptx_theme_font, pptx_theme_free, pptx_theme_read};
+use crate::office::pptx_shapes::pptx_tree_read;
+use crate::office::pptx_theme::{pptx_theme_font, pptx_theme_read};
 use crate::office::slide_render::{slide_deck_preview, SlideDeck};
+use crate::preview::preview_doc::OwnedDoc;
+use std::collections::HashMap;
+use std::ffi::c_uint;
 
 const MAX_PART: usize = 32 * 1024 * 1024;
 const EMU_PER_PT: f64 = 12700.0;
 const MAX_SLIDES: usize = 2000;
 
-extern "C" {
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_path_get_basename(file_name: *const c_char) -> *mut c_char;
-    fn g_hash_table_destroy(table: *mut glib::GHashTable);
-}
-
 struct PresParse {
     /// r:id of each slide, in order
-    ids: Vec<CString>,
+    ids: Vec<Vec<u8>>,
     /// Points
     width: f64,
     height: f64,
 }
 
-unsafe extern "C" fn pres_start(_ctx: *mut c_void, name: *const c_char, names: *mut *const c_char, values: *mut *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let p = &mut *(data as *mut PresParse);
-    let local = cstr(zip_xml_local(name)).unwrap_or_default();
-    if local == b"sldId" && p.ids.len() < MAX_SLIDES {
-        let mut i = 0;
-        while !(*names.add(i)).is_null() {
-            if cstr(*names.add(i)).unwrap_or_default().ends_with(b":id") {
-                p.ids.push(CString::from(std::ffi::CStr::from_ptr(*values.add(i))));
+impl MarkupHandler for PresParse {
+    fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
+        let local = xml_local(name);
+        if local == b"sldId" && self.ids.len() < MAX_SLIDES {
+            for (n, v) in attrs {
+                if n.ends_with(b":id") {
+                    self.ids.push(glib::until_nul(v).to_vec());
+                }
             }
-            i += 1;
+        } else if local == b"sldSz" {
+            if let (Some(cx), Some(cy)) = (xml_attr(attrs, b"cx"), xml_attr(attrs, b"cy")) {
+                self.width = glib::ascii_strtod(cx).0 / EMU_PER_PT;
+                self.height = glib::ascii_strtod(cy).0 / EMU_PER_PT;
+            }
         }
-    } else if local == b"sldSz" {
-        let cx = zip_xml_attr(names.cast(), values.cast(), c"cx".as_ptr());
-        let cy = zip_xml_attr(names.cast(), values.cast(), c"cy".as_ptr());
-        if !cx.is_null() && !cy.is_null() {
-            p.width = glib::g_ascii_strtod(cx, null_mut()) / EMU_PER_PT;
-            p.height = glib::g_ascii_strtod(cy, null_mut()) / EMU_PER_PT;
-        }
+        MarkupFlow::Go
     }
 }
-
-static PRES_PARSER: GMarkupParser = GMarkupParser { start_element: Some(pres_start), ..GMarkupParser::NONE };
 
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
 /// Target of the first relationship of a part whose type ends with suffix
-unsafe fn related_part(zip: *mut ZipReader, part: *const c_char, suffix: &[u8]) -> Option<CString> {
-    let dir = glib::take(zip_xml_dirname(part)).unwrap_or_default();
-    let base = glib::take(g_path_get_basename(part)).unwrap_or_default();
-    let rels_name = cstring(&if dir.is_empty() { [&b"_rels/"[..], &base, b".rels"].concat() } else { [&dir[..], b"/_rels/", &base, b".rels"].concat() });
-    if zip_reader_has(zip, rels_name.as_ptr()) == 0 {
+fn related_part(zip: &ZipReader, part: &[u8], suffix: &[u8]) -> Option<Vec<u8>> {
+    let dir = xml_dirname(part);
+    let base = glib::basename(part);
+    let rels_name = if dir.is_empty() { [&b"_rels/"[..], base, b".rels"].concat() } else { [dir, b"/_rels/", base, b".rels"].concat() };
+    if !zip.has(&rels_name) {
         return None;
     }
-    let bytes = zip_reader_read(zip, rels_name.as_ptr(), MAX_PART, null_mut());
-    if bytes.is_null() {
-        return None;
-    }
-    let mut len = 0;
-    let data = g_bytes_get_data(bytes, &mut len) as *const u8;
+    let data = zip.read(&rels_name, MAX_PART).ok()?;
     // g_strndup(): up to a NUL
-    let xml = if len == 0 { Vec::new() } else { glib::until_nul(std::slice::from_raw_parts(data, len)).to_vec() };
-    g_bytes_unref(bytes);
+    let xml = glib::until_nul(&data);
     // Types are full URIs or (in hand-made files) short names
-    let dir_c = cstring(&dir);
-    let mut found = None;
-    let mut at = find(&xml, b"<Relationship");
+    let mut at = find(xml, b"<Relationship");
     while let Some(p) = at {
         let Some(end) = xml[p..].iter().position(|&c| c == b'>').map(|i| p + i) else { break };
         let tag = &xml[p..end];
@@ -90,114 +71,90 @@ unsafe fn related_part(zip: *mut ZipReader, part: *const c_char, suffix: &[u8]) 
             if let (Some(te), Some(ge)) = (ty.iter().position(|&c| c == b'"'), tg.iter().position(|&c| c == b'"')) {
                 let t = &ty[..te];
                 if (t.ends_with(suffix) || t == &suffix[1..]) && find(tag, b"External").is_none() {
-                    found = glib::take(zip_xml_resolve(dir_c.as_ptr(), cstring(&tg[..ge]).as_ptr())).map(|v| cstring(&v));
-                    break;
+                    return Some(xml_resolve(dir, &tg[..ge]));
                 }
             }
         }
         at = find(&xml[p + 1..], b"<Relationship").map(|i| p + 1 + i);
     }
-    found
+    None
 }
 
 /// Trees read once per part
-struct Cache {
-    zip: *mut ZipReader,
-    theme: *mut PptxTheme,
-    masters: HashMap<CString, *mut PptxTree>,
-    layouts: HashMap<CString, *mut PptxTree>,
+struct Cache<'a> {
+    zip: &'a ZipReader,
+    theme: Option<PptxTheme>,
+    masters: HashMap<Vec<u8>, PptxTree>,
+    layouts: HashMap<Vec<u8>, PptxTree>,
 }
 
-impl Cache {
-    unsafe fn master_of(&mut self, part: &CString) -> *mut PptxTree {
-        if let Some(&t) = self.masters.get(part) {
-            return t;
+impl Cache<'_> {
+    /// Reads a master once (and the theme with the first one)
+    fn load_master(&mut self, part: &[u8]) {
+        if self.masters.contains_key(part) {
+            return;
         }
-        if self.theme.is_null() {
-            let theme = related_part(self.zip, part.as_ptr(), b"/theme");
-            self.theme = pptx_theme_read(self.zip, theme.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()));
+        if self.theme.is_none() {
+            let theme = related_part(self.zip, part, b"/theme");
+            self.theme = Some(pptx_theme_read(self.zip, theme.as_deref()));
         }
-        let t = pptx_tree_read(self.zip, part.as_ptr(), self.theme, std::ptr::null());
-        self.masters.insert(part.clone(), t);
-        t
+        let t = pptx_tree_read(self.zip, part, self.theme.as_ref().expect("a theme"), None);
+        self.masters.insert(part.to_vec(), t);
     }
 }
 
-/// # Safety
-/// `path` is a C string; `error` NULL or a GError location.
-pub unsafe fn pptx_read_deck(path: *const c_char, error: *mut *mut c_void) -> Option<SlideDeck> {
-    let zip = zip_reader_open(path, error);
-    if zip.is_null() {
-        return None;
-    }
+/// The slides of a presentation
+pub fn pptx_read_deck(path: &[u8]) -> Result<SlideDeck, ::glib::Error> {
+    let zip = ZipReader::open(path)?;
     let mut pres = PresParse { ids: Vec::new(), width: 720.0, height: 540.0 };
-    let presentation = c"ppt/presentation.xml";
-    if zip_xml_parse(zip.cast(), presentation.as_ptr(), MAX_PART, 0, &PRES_PARSER, (&mut pres as *mut PresParse).cast(), error) == 0 {
-        zip_reader_free(zip);
-        return None;
-    }
-    let rels = zip_xml_relationships(zip.cast(), presentation.as_ptr());
-    let mut c = Cache { zip, theme: null_mut(), masters: HashMap::new(), layouts: HashMap::new() };
+    let presentation = b"ppt/presentation.xml";
+    zip_xml_read(&zip, presentation, MAX_PART, false, &mut pres)?;
+    let rels = zip_xml_rels(&zip, presentation);
+    let mut c = Cache { zip: &zip, theme: None, masters: HashMap::new(), layouts: HashMap::new() };
     let mut deck = SlideDeck::new(pres.width, pres.height);
     for id in &pres.ids {
-        let part = glib::g_hash_table_lookup(rels, id.as_ptr().cast()) as *const c_char;
-        if part.is_null() || zip_reader_has(zip, part) == 0 {
-            continue;
+        let Some(part) = rels.get(id).filter(|p| zip.has(p)) else { continue };
+        let layout_part = related_part(&zip, part, b"/slideLayout");
+        let master_part = layout_part.as_ref().and_then(|l| related_part(&zip, l, b"/slideMaster"));
+        if let Some(m) = &master_part {
+            c.load_master(m);
         }
-        let layout_part = related_part(zip, part, b"/slideLayout");
-        let master_part = layout_part.as_ref().and_then(|l| related_part(zip, l.as_ptr(), b"/slideMaster"));
-        let master = master_part.as_ref().map_or(null_mut(), |m| c.master_of(m));
-        if c.theme.is_null() {
-            c.theme = pptx_theme_read(zip, std::ptr::null());
+        if c.theme.is_none() {
+            c.theme = Some(pptx_theme_read(&zip, None));
         }
-        let mut layout: *mut PptxTree = null_mut();
         if let Some(lp) = &layout_part {
-            layout = match c.layouts.get(lp) {
-                Some(&l) => l,
-                None => {
-                    let l = pptx_tree_read(zip, lp.as_ptr(), c.theme, master);
-                    c.layouts.insert(lp.clone(), l);
-                    l
-                }
-            };
+            if !c.layouts.contains_key(lp) {
+                let master = master_part.as_ref().and_then(|m| c.masters.get(m));
+                let l = pptx_tree_read(&zip, lp, c.theme.as_ref().expect("a theme"), master);
+                c.layouts.insert(lp.clone(), l);
+            }
         }
-        let tree = pptx_tree_read(zip, part, c.theme, master);
-        let mut slide = pptx_build_slide(tree.cast(), layout.cast(), master.cast(), c.theme.cast(), deck.width, deck.height);
-        pptx_tree_free(tree);
-        if let Some(notes_part) = related_part(zip, part, b"/notesSlide") {
-            let notes = pptx_tree_read(zip, notes_part.as_ptr(), c.theme, master);
-            slide.notes = glib::take(pptx_tree_notes(notes.cast()));
-            pptx_tree_free(notes);
+        let theme = c.theme.as_ref().expect("a theme");
+        let master = master_part.as_ref().and_then(|m| c.masters.get(m));
+        let layout = layout_part.as_ref().and_then(|l| c.layouts.get(l));
+        let tree = pptx_tree_read(&zip, part, theme, master);
+        let mut slide = pptx_build_slide(&tree, layout, master, theme, deck.width, deck.height);
+        if let Some(notes_part) = related_part(&zip, part, b"/notesSlide") {
+            let notes = pptx_tree_read(&zip, &notes_part, theme, master);
+            slide.notes = pptx_tree_notes(&notes);
         }
         deck.slides.push(slide);
     }
-    deck.font = cstr(pptx_theme_font(c.theme)).map(<[u8]>::to_vec);
-    pptx_theme_free(c.theme);
-    for (_, t) in c.masters.drain().chain(c.layouts.drain()) {
-        pptx_tree_free(t);
-    }
-    g_hash_table_destroy(rels);
-    zip_reader_free(zip);
-    Some(deck)
+    deck.font = pptx_theme_font(c.theme.as_ref()).map(<[u8]>::to_vec);
+    Ok(deck)
 }
 
-/// # Safety
-/// `path` is a C string; `name` and `size_text` NULL or C strings;
-/// `n_slides` NULL or a location; `error` NULL or a GError location.
-pub unsafe extern "C" fn pptx_file_preview(path: *const c_char, name: *const c_char, size_text: *const c_char, n_slides: *mut c_uint, zoom: f64, max_drawn: c_uint, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let Some(deck) = pptx_read_deck(path, error) else {
-        return null_mut();
-    };
+/// The preview of a presentation and its number of slides (size_text:
+/// the file's size, written in the subtitle)
+pub fn pptx_file_preview(path: &[u8], name: &[u8], size_text: Option<&[u8]>, zoom: f64, max_drawn: c_uint) -> Result<(OwnedDoc, c_uint), ::glib::Error> {
+    let deck = pptx_read_deck(path)?;
     let n = deck.slides.len() as c_uint;
-    if !n_slides.is_null() {
-        *n_slides = n;
-    }
     let mut subtitle = tr("PowerPoint presentation").into_bytes();
     subtitle.extend_from_slice(" · ".as_bytes());
     subtitle.extend(glib::printf_u(&ntr("%u slide", "%u slides", n as u64), &[n]));
-    if let Some(s) = cstr(size_text) {
+    if let Some(s) = size_text {
         subtitle.extend_from_slice(" · ".as_bytes());
         subtitle.extend_from_slice(s);
     }
-    slide_deck_preview(&deck, cstr(name).unwrap_or_default(), Some(&subtitle), max_drawn, zoom).into_raw()
+    Ok((slide_deck_preview(&deck, name, Some(&subtitle), max_drawn, zoom), n))
 }

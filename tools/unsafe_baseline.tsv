@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18819	35290	6524	0	0	262
+# total	18739	35088	6502	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -318,10 +318,6 @@ rust/lookin/src/office/odp_reader.rs	36	64	1	0	0	0
 rust/lookin/src/office/odp_styles.rs	59	155	36	0	0	0
 rust/lookin/src/office/odp_text.rs	18	30	0	0	0	0
 rust/lookin/src/office/odt_reader.rs	23	72	4	0	0	0
-rust/lookin/src/office/pptx.rs	5	38	2	0	0	0
-rust/lookin/src/office/pptx_build.rs	14	34	1	0	0	0
-rust/lookin/src/office/pptx_shapes.rs	26	61	10	0	0	0
-rust/lookin/src/office/pptx_theme.rs	15	38	9	0	0	0
 rust/lookin/src/office/slide_render.rs	25	30	4	0	0	1
 rust/lookin/src/org/org_doc.rs	63	160	41	0	0	0
 rust/lookin/src/org/org_fold.rs	7	18	5	0	0	0
@@ -750,7 +746,7 @@ rust/lookin/tests/unit/office/docx.rs	32	25	0	0	0	0
 rust/lookin/tests/unit/office/odp_reader.rs	40	65	0	0	0	0
 rust/lookin/tests/unit/office/odt_reader.rs	11	26	0	0	0	0
 rust/lookin/tests/unit/office/office97.rs	8	6	0	0	0	0
-rust/lookin/tests/unit/office/pptx.rs	23	32	0	0	0	0
+rust/lookin/tests/unit/office/pptx.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/office/slide_render.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/office/spreadsheet.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/org/org_doc.rs	29	37	0	0	0	0
