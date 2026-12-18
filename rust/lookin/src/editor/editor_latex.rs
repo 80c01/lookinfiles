@@ -14,8 +14,7 @@ use crate::editor::editor_fold::editor_fold_emacs_prefix;
 use crate::editor::editor_modes_private::{connect, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use crate::gettext::tr_static;
 use crate::glib::{Gboolean, FALSE, TRUE};
-use crate::latex::latex_edit::{latex_edit_enclosing, latex_edit_env_to_close, latex_edit_partner,
-                               latex_edit_token_at, latex_edit_valid_name, LatexEnvToken};
+use crate::latex::latex_edit;
 use crate::vim::vim_engine::vim_engine_undoing;
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
                              app_dialog_new_empty, app_dialog_run, app_dialog_set_default_response,
@@ -279,11 +278,9 @@ unsafe fn close_on_enter(tab: *mut EditorTab) -> bool {
     cursor_iter(b, &mut cur);
     let mut len = 0usize;
     let text = buffer_text(b, &mut len);
-    let name = latex_edit_env_to_close(text, len, byte_of(text, &cur));
+    let name = latex_edit::env_to_close(&CStr::from_ptr(text).to_bytes()[..len], byte_of(text, &cur));
     glib::g_free(text.cast());
-    if name.is_null() {
-        return false;
-    }
+    let Some(name) = name else { return false };
     let indent = line_indent(&cur);
     let ind = bytes(indent);
     let mut inner = b"\n".to_vec();
@@ -292,7 +289,7 @@ unsafe fn close_on_enter(tab: *mut EditorTab) -> bool {
     let mut end = b"\n".to_vec();
     end.extend_from_slice(ind);
     end.extend_from_slice(b"\\end{");
-    end.extend_from_slice(bytes(name));
+    end.extend_from_slice(&name);
     end.push(b'}');
     gtk::gtk_text_buffer_begin_user_action(b);
     insert(b, &mut cur, &inner);
@@ -303,12 +300,7 @@ unsafe fn close_on_enter(tab: *mut EditorTab) -> bool {
     place_cursor(tab, &cur);
     gtk::gtk_text_buffer_end_user_action(b);
     glib::g_free(indent.cast());
-    glib::g_free(name.cast());
     true
-}
-
-fn no_token() -> LatexEnvToken {
-    LatexEnvToken { begin: FALSE, start: 0, end: 0, name_start: 0, name_end: 0 }
 }
 
 /// Emacs C-c ]: \end{name} of the environment left open around the cursor
@@ -318,19 +310,15 @@ unsafe fn close_env(tab: *mut EditorTab) {
     cursor_iter(b, &mut cur);
     let mut len = 0usize;
     let text = buffer_text(b, &mut len);
-    let (mut begin, mut end) = (no_token(), no_token());
-    let mut closed: Gboolean = TRUE;
-    if latex_edit_enclosing(text, len, byte_of(text, &cur), &mut begin, &mut end, &mut closed) == FALSE
-        || closed != FALSE
-    {
+    let all = &CStr::from_ptr(text).to_bytes()[..len];
+    let Some((begin, None)) = latex_edit::enclosing_env(all, byte_of(text, &cur)) else {
         editor_mode_message(tab, c"No open environment here".as_ptr());
         glib::g_free(text.cast());
         return;
-    }
+    };
     let mut bi = iter();
     iter_at_byte(b, text, begin.start, &mut bi);
     let indent = line_indent(&bi);
-    let all = std::slice::from_raw_parts(text as *const u8, len);
     gtk::gtk_text_buffer_begin_user_action(b);
     if blank_before(&cur) {
         let mut ls = cur;
@@ -363,26 +351,28 @@ unsafe fn go_to(tab: *mut EditorTab, wher: GoTo) {
     cursor_iter(b, &mut cur);
     let mut len = 0usize;
     let text = buffer_text(b, &mut len);
+    let all = &CStr::from_ptr(text).to_bytes()[..len];
     let at = byte_of(text, &cur);
-    let (mut tok, mut other, mut begin, mut end) = (no_token(), no_token(), no_token(), no_token());
-    let mut closed: Gboolean = FALSE;
     let mut found = false;
     let mut dest = 0usize;
-    if wher == GoTo::Match && latex_edit_token_at(text, len, at, FALSE, &mut tok) != FALSE {
-        found = latex_edit_partner(text, len, &tok, &mut other) != FALSE;
-        dest = other.start;
-    } else if latex_edit_enclosing(text, len, at, &mut begin, &mut end, &mut closed) != FALSE {
+    if let Some(tok) = latex_edit::token_at(all, at, false).filter(|_| wher == GoTo::Match) {
+        if let Some(other) = latex_edit::partner(all, &tok) {
+            found = true;
+            dest = other.start;
+        }
+    } else if let Some((begin, end)) = latex_edit::enclosing_env(all, at) {
         if wher != GoTo::End {
             found = true;
             dest = begin.start;
-        } else if closed != FALSE && end.end == at {
+        } else if end.is_some_and(|e| e.end == at) {
             // Already there: the end of the environment around this one
-            let from = begin.start;
-            found = latex_edit_enclosing(text, len, from, &mut begin, &mut end, &mut closed) != FALSE && closed != FALSE;
-            dest = end.end;
-        } else {
-            found = closed != FALSE;
-            dest = end.end;
+            if let Some((_, Some(outer))) = latex_edit::enclosing_env(all, begin.start) {
+                found = true;
+                dest = outer.end;
+            }
+        } else if let Some(e) = end {
+            found = true;
+            dest = e.end;
         }
     }
     if found {
@@ -416,7 +406,7 @@ unsafe fn take_answer(tab: *mut EditorTab, answer: *const c_char, env: bool) -> 
         glib::g_free(name.cast());
         name = glib::g_strdup(default_name(env).as_ptr());
     }
-    if latex_edit_valid_name(name, -1) == FALSE {
+    if !latex_edit::valid_name(CStr::from_ptr(name).to_bytes()) {
         let msg = if env { c"Not an environment name" } else { c"Not a command name" };
         editor_mode_message(tab, msg.as_ptr());
         glib::g_free(name.cast());
@@ -641,10 +631,10 @@ pub unsafe extern "C" fn editor_latex_match_pair(tab: *mut EditorTab, pos: *mut 
     }
     let mut len = 0usize;
     let text = buffer_text((*tab).buffer, &mut len);
-    let (mut tok, mut other) = (no_token(), no_token());
-    let found = latex_edit_token_at(text, len, byte_of(text, pos), FALSE, &mut tok) != FALSE
-        && latex_edit_partner(text, len, &tok, &mut other) != FALSE;
-    if found {
+    let all = &CStr::from_ptr(text).to_bytes()[..len];
+    let other = latex_edit::token_at(all, byte_of(text, pos), false).and_then(|tok| latex_edit::partner(all, &tok));
+    let found = other.is_some();
+    if let Some(other) = other {
         iter_at_byte((*tab).buffer, text, other.start, pos);
     }
     glib::g_free(text.cast());
@@ -737,10 +727,9 @@ unsafe extern "C" fn on_cursor_moved(b: *mut GtkTextBuffer, _pspec: *mut c_void,
     }
     let mut len = 0usize;
     let text = buffer_text(b, &mut len);
-    let (mut tok, mut other) = (no_token(), no_token());
-    if latex_edit_token_at(text, len, byte_of(text, &cur), TRUE, &mut tok) != FALSE
-        && latex_edit_partner(text, len, &tok, &mut other) != FALSE
-    {
+    let all = &CStr::from_ptr(text).to_bytes()[..len];
+    let tok = latex_edit::token_at(all, byte_of(text, &cur), true);
+    if let Some((tok, other)) = tok.and_then(|tok| latex_edit::partner(all, &tok).map(|other| (tok, other))) {
         let mut it = iter();
         iter_at_byte(b, text, tok.name_start, &mut it);
         set_mark(b, &mut (*lv).own_start, &it, true);
@@ -783,7 +772,7 @@ unsafe fn mirror(b: *mut GtkTextBuffer, view: *mut GtkWidget, at: *mut GtkTextIt
     let own = gtk::gtk_text_iter_get_slice(&os, &oe);
     let other = gtk::gtk_text_iter_get_slice(&ps, &pe);
     if libc::strcmp(own, other) != 0 {
-        if *own == 0 || latex_edit_valid_name(own, -1) != FALSE {
+        if *own == 0 || latex_edit::valid_name(CStr::from_ptr(own).to_bytes()) {
             MIRRORING.store(true, Ordering::Relaxed);
             let keep = gtk::gtk_text_buffer_create_mark(b, null_mut(), at, FALSE);
             gtk::gtk_text_buffer_delete(b, &mut ps, &mut pe);

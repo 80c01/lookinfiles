@@ -1,15 +1,13 @@
 //! The environments of a LaTeX text (latex/latex_edit.rs)
 
-use crate::glib::{strdup, Gboolean};
-use std::ffi::c_char;
+#![forbid(unsafe_code)]
 
 const NAME_MAX_LEN: usize = 64;
 
-/// LatexEnvToken: byte offsets
-#[repr(C)]
+/// A \begin{name} or \end{name}: byte offsets
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LatexEnvToken {
-    pub begin: Gboolean,
+    pub begin: bool,
     pub start: usize,
     pub end: usize,
     pub name_start: usize,
@@ -61,7 +59,7 @@ fn read_token(text: &[u8], p: usize) -> Option<LatexEnvToken> {
     if text.get(close) != Some(&b'}') {
         return None;
     }
-    Some(LatexEnvToken { begin: begin as Gboolean, start: p, end: close + 1, name_start: name, name_end: close })
+    Some(LatexEnvToken { begin, start: p, end: close + 1, name_start: name, name_end: close })
 }
 
 fn name<'a>(text: &'a [u8], t: &LatexEnvToken) -> &'a [u8] {
@@ -97,7 +95,7 @@ fn tokens_of(text: &[u8]) -> Vec<Token> {
         let index = out.len();
         out.push(Token { tok, partner: None });
         p = tok.end;
-        if tok.begin != 0 {
+        if tok.begin {
             open.push(index);
             let n = name(text, &tok);
             if is_verbatim(n) {
@@ -154,7 +152,7 @@ fn enclosing(toks: &[Token], offset: usize) -> Option<usize> {
         if t.tok.start >= offset {
             break;
         }
-        if t.tok.begin == 0 || offset < t.tok.end {
+        if !t.tok.begin || offset < t.tok.end {
             continue;
         }
         if t.partner.is_some_and(|e| toks[e].tok.end < offset) {
@@ -208,7 +206,7 @@ pub fn env_to_close(text: &[u8], offset: usize) -> Option<Vec<u8>> {
             break;
         }
         // The last \begin of the line before offset, open, then arguments only
-        if t.tok.begin != 0 && t.partner.is_none() && only_arguments(text, t.tok.end, offset) && toks.get(i + 1).map_or(true, |n| n.tok.start >= offset) {
+        if t.tok.begin && t.partner.is_none() && only_arguments(text, t.tok.end, offset) && toks.get(i + 1).map_or(true, |n| n.tok.start >= offset) {
             let n = name(text, &t.tok);
             // g_strndup() stops at a NUL byte
             let n = &n[..n.iter().position(|&c| c == 0).unwrap_or(n.len())];
@@ -218,66 +216,19 @@ pub fn env_to_close(text: &[u8], offset: usize) -> Option<Vec<u8>> {
     found
 }
 
-unsafe fn text_of<'a>(text: *const c_char, len: usize) -> Option<&'a [u8]> {
-    if text.is_null() {
-        None
-    } else if len == 0 {
-        Some(&[])
-    } else {
-        Some(std::slice::from_raw_parts(text.cast(), len))
-    }
-}
-
-/// # Safety
-/// `name` is NULL, or a C string when len < 0, else holds len bytes.
-pub unsafe extern "C" fn latex_edit_valid_name(name: *const c_char, len: isize) -> Gboolean {
-    let bytes = if len < 0 { crate::glib::cstr(name) } else { text_of(name, len as usize) };
-    bytes.is_some_and(valid_name) as Gboolean
-}
-
-/// # Safety
-/// `text` is NULL or holds len bytes; `token` is valid.
-pub unsafe extern "C" fn latex_edit_token_at(text: *const c_char, len: usize, offset: usize, name_only: Gboolean, token: *mut LatexEnvToken) -> Gboolean {
-    match text_of(text, len).and_then(|t| token_at(t, offset, name_only != 0)) {
-        Some(t) => {
-            *token = t;
-            1
-        }
-        None => 0,
-    }
-}
-
-/// # Safety
-/// `text` is NULL or holds len bytes; `token` is NULL or valid; `partner` is valid.
-pub unsafe extern "C" fn latex_edit_partner(text: *const c_char, len: usize, token: *const LatexEnvToken, partner: *mut LatexEnvToken) -> Gboolean {
-    let (Some(text), Some(token)) = (text_of(text, len), token.as_ref()) else { return 0 };
+/// The partner of token (its \end or \begin) in text
+pub fn partner(text: &[u8], token: &LatexEnvToken) -> Option<LatexEnvToken> {
     let toks = tokens_of(text);
-    match toks.iter().find(|t| t.tok.start == token.start).and_then(|t| t.partner) {
-        Some(p) => {
-            *partner = toks[p].tok;
-            1
-        }
-        None => 0,
-    }
+    toks.iter().find(|t| t.tok.start == token.start).and_then(|t| t.partner).map(|p| toks[p].tok)
 }
 
-/// # Safety
-/// `text` is NULL or holds len bytes; `begin`, `end` and `closed` are valid.
-pub unsafe extern "C" fn latex_edit_enclosing(text: *const c_char, len: usize, offset: usize, begin: *mut LatexEnvToken, end: *mut LatexEnvToken, closed: *mut Gboolean) -> Gboolean {
-    let Some(text) = text_of(text, len).filter(|_| offset <= len) else { return 0 };
+/// The \begin of the innermost environment around offset, and its \end
+/// when it is closed
+pub fn enclosing_env(text: &[u8], offset: usize) -> Option<(LatexEnvToken, Option<LatexEnvToken>)> {
+    if offset > text.len() {
+        return None;
+    }
     let toks = tokens_of(text);
-    let Some(best) = enclosing(&toks, offset) else { return 0 };
-    let b = &toks[best];
-    *begin = b.tok;
-    *closed = b.partner.is_some() as Gboolean;
-    if let Some(p) = b.partner {
-        *end = toks[p].tok;
-    }
-    1
-}
-
-/// # Safety
-/// `text` is NULL or holds len bytes.
-pub unsafe extern "C" fn latex_edit_env_to_close(text: *const c_char, len: usize, offset: usize) -> *mut c_char {
-    text_of(text, len).and_then(|t| env_to_close(t, offset)).map_or(std::ptr::null_mut(), |n| strdup(&n))
+    let b = &toks[enclosing(&toks, offset)?];
+    Some((b.tok, b.partner.map(|p| toks[p].tok)))
 }

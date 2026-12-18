@@ -1,8 +1,7 @@
 //! latex_edit: LaTeX environments for the editor.
 
-use crate::support::{cstr, owned, Suite};
-use lookin::latex::latex_edit::*;
-use std::ptr::null;
+use crate::support::Suite;
+use lookin::latex::latex_edit::{self as le, LatexEnvToken};
 
 pub const SUITE: Suite = Suite {
     name: "latex_edit",
@@ -33,7 +32,7 @@ fn at(text: &str, needle: &str, n: usize) -> usize {
 }
 
 fn tok() -> LatexEnvToken {
-    LatexEnvToken { begin: 0, start: 0, end: 0, name_start: 0, name_end: 0 }
+    LatexEnvToken { begin: false, start: 0, end: 0, name_start: 0, name_end: 0 }
 }
 
 fn name_of<'a>(text: &'a str, t: &LatexEnvToken) -> &'a str {
@@ -41,18 +40,21 @@ fn name_of<'a>(text: &'a str, t: &LatexEnvToken) -> &'a str {
 }
 
 fn token(text: &str, offset: usize, name_only: bool, t: &mut LatexEnvToken) -> bool {
-    // SAFETY: text and its length, a token
-    unsafe { latex_edit_token_at(text.as_ptr().cast(), text.len(), offset, name_only.into(), t) != 0 }
+    le::token_at(text.as_bytes(), offset, name_only).map(|found| *t = found).is_some()
 }
 
 fn partner_of(text: &str, t: &LatexEnvToken, p: &mut LatexEnvToken) -> bool {
-    // SAFETY: text and its length, two tokens
-    unsafe { latex_edit_partner(text.as_ptr().cast(), text.len(), t, p) != 0 }
+    le::partner(text.as_bytes(), t).map(|found| *p = found).is_some()
 }
 
 fn enclosing_at(text: &str, offset: usize, b: &mut LatexEnvToken, e: &mut LatexEnvToken, closed: &mut i32) -> bool {
-    // SAFETY: text and its length, three locations
-    unsafe { latex_edit_enclosing(text.as_ptr().cast(), text.len(), offset, b, e, closed) != 0 }
+    let Some((begin, end)) = le::enclosing_env(text.as_bytes(), offset) else { return false };
+    *b = begin;
+    *closed = end.is_some() as i32;
+    if let Some(end) = end {
+        *e = end;
+    }
+    true
 }
 
 fn token_at() {
@@ -60,7 +62,7 @@ fn token_at() {
     let mut t = tok();
     // In the name, at both ends
     assert!(token(text, at(text, "itemize", 0), true, &mut t));
-    assert!(t.begin != 0);
+    assert!(t.begin);
     assert_eq!(t.start, 2);
     assert_eq!(t.end, at(text, " b ", 0));
     assert_eq!(name_of(text, &t), "itemize");
@@ -70,7 +72,7 @@ fn token_at() {
     assert!(token(text, 4, false, &mut t));
     // \end with a space before its brace
     assert!(token(text, at(text, "itemize", 1) + 2, true, &mut t));
-    assert!(t.begin == 0);
+    assert!(!t.begin);
     // Comments, other commands, plain text
     assert!(!token(text, at(text, "{x}", 0) + 1, false, &mut t));
     assert!(!token(text, at(text, "{y}", 0) + 1, false, &mut t));
@@ -84,7 +86,7 @@ fn partner() {
     // The outer a: past the inner a and the commented \end
     assert!(token(text, 1, false, &mut t));
     assert!(partner_of(text, &t, &mut p));
-    assert!(p.begin == 0);
+    assert!(!p.begin);
     assert_eq!(p.start, at(text, "\\end{a}", 2));
     // And back
     assert!(partner_of(text, &p, &mut t));
@@ -144,8 +146,7 @@ fn enclosing() {
 
 /// ASSERT_CLOSE
 fn close(text: &str, offset: usize, expected: Option<&str>) {
-    // SAFETY: text and its length; the result is handed over
-    let got = unsafe { owned(latex_edit_env_to_close(text.as_ptr().cast(), text.len(), offset)) };
+    let got = le::env_to_close(text.as_bytes(), offset).map(|n| String::from_utf8(n).unwrap());
     assert_eq!(got.as_deref(), expected, "{text:?} at {offset}");
 }
 
@@ -175,9 +176,9 @@ fn env_to_close() {
 }
 
 fn valid(name: Option<&str>, len: isize) -> bool {
-    let n = name.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { latex_edit_valid_name(n.as_ref().map_or(null(), |n| n.as_ptr()), len) != 0 }
+    // A negative len: the whole name
+    let n = name.map(|n| if len < 0 { n.as_bytes() } else { &n.as_bytes()[..len as usize] });
+    n.is_some_and(le::valid_name)
 }
 
 fn valid_name() {

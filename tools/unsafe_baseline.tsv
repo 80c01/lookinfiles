@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18202	34124	6307	0	0	262
+# total	18191	34110	6302	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -153,7 +153,7 @@ rust/lookin/src/editor/editor_emacs.rs	59	122	15	0	0	0
 rust/lookin/src/editor/editor_expand.rs	17	34	8	0	0	0
 rust/lookin/src/editor/editor_fold.rs	52	89	20	0	0	0
 rust/lookin/src/editor/editor_info.rs	10	39	6	0	0	0
-rust/lookin/src/editor/editor_latex.rs	41	99	11	0	0	1
+rust/lookin/src/editor/editor_latex.rs	41	98	11	0	0	1
 rust/lookin/src/editor/editor_lines.rs	12	12	4	0	0	0
 rust/lookin/src/editor/editor_modes.rs	54	96	33	0	0	0
 rust/lookin/src/editor/editor_modes_private.rs	7	67	4	0	0	1
@@ -267,7 +267,6 @@ rust/lookin/src/jupyter/ipynb_tab_cells.rs	54	113	36	0	0	0
 rust/lookin/src/jupyter/ipynb_tab_private.rs	11	51	4	0	0	0
 rust/lookin/src/jupyter/ipynb_tagbar.rs	23	28	19	0	0	0
 rust/lookin/src/latex/latex_build.rs	9	28	7	0	0	0
-rust/lookin/src/latex/latex_edit.rs	6	13	5	0	0	0
 rust/lookin/src/latex/latex_sync.rs	28	83	14	0	0	1
 rust/lookin/src/mainloop.rs	10	19	6	0	0	0
 rust/lookin/src/media/animation.rs	9	10	4	0	0	0
@@ -663,7 +662,6 @@ rust/lookin/tests/unit/jupyter/ipynb_select.rs	23	14	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_tab.rs	32	34	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_tagbar.rs	9	6	0	0	0	0
 rust/lookin/tests/unit/latex/latex_build.rs	15	12	3	0	0	0
-rust/lookin/tests/unit/latex/latex_edit.rs	5	0	0	0	0	0
 rust/lookin/tests/unit/latex/latex_sync.rs	37	13	0	0	0	0
 rust/lookin/tests/unit/mail/mail.rs	7	7	0	0	0	0
 rust/lookin/tests/unit/markup/html_tags.rs	2	0	0	0	0	0
