@@ -388,7 +388,7 @@ Settled here so that every step is written the same way.
   before the ticket is issued. The relay logs only byte counts and
   ends (`relay helper:` lines in `LOOKINFILES_SSH_LOG`, an absolute path:
   its current folder may differ), never what goes through.
-- **Tests** (`tests/test_ssh_relay.c`, against the libssh test server in
+- **Tests** (`rust/lookin/tests/unit/core/ssh_relay.rs`, against the libssh test server in
   `tests/ssh_test_server.h`, which has fixed commands `hello`, `exit42`,
   `echo`, `flood`, `hang` and a pty shell): frames round-trip, exit status
   passed on, stderr kept apart, ticket used
