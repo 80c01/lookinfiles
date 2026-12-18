@@ -1,28 +1,26 @@
 //! odp_reader, odp_styles, odp_geometry and odp_text: OpenDocument
 //! presentations as slides.
 
-use crate::support::garray::{ptr_item, ptr_len};
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{
     opt_text, shape_text, text, Slide, SlideCell, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE,
     SLIDE_GEOM_PATH, SLIDE_NO_COLOR, SLIDE_PATH_CLOSE, SLIDE_PATH_CURVE,
 };
 use crate::support::zip_builder::ZipBuilder;
-use crate::support::{borrowed, cstr, owned, Suite};
-use glib::ffi::{g_error_free, g_hash_table_lookup, GError, GHashTable, GPtrArray};
+use crate::support::{owned, Suite};
 use lookin::office::odp_geometry::{
     odp_geometry_enhanced, odp_geometry_formula, odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox, OdpEnhanced, SlidePathStep as GeoStep,
 };
 use lookin::office::odp_reader::{odp_file_preview, odp_read_deck};
 use lookin::office::odp_styles::{
     odp_cascade_add, odp_cascade_add_default, odp_cascade_append, odp_cascade_font_size, odp_cascade_get, odp_cascade_get_either,
-    odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_list_label, odp_node_attr, odp_node_child, odp_node_find, odp_node_free,
-    odp_node_is, odp_node_parse_text, odp_node_text, odp_percent, odp_styles_add, odp_styles_font, odp_styles_free, odp_styles_list, odp_styles_new,
-    odp_styles_page_margins, odp_styles_page_size, odp_styles_style_list, odp_styles_template_part,
+    odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_list_label, odp_node_parse_text, odp_node_text, odp_percent, odp_styles_font,
+    odp_styles_list, odp_styles_page_margins, odp_styles_page_size, odp_styles_style_list, odp_styles_template_part, OdpCascade, OdpGradient, OdpList,
+    OdpListLevel, OdpNode, OdpStyles,
 };
 use lookin::office::slide_render::slide_render_png;
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_char, c_int, c_uint};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "odp",
@@ -51,83 +49,7 @@ const SLIDE_PATH_MOVE: c_int = 0;
 const SLIDE_PATH_LINE: c_int = 1;
 /// ODP_MAX_DRAWN of office/odp_reader.rs
 const ODP_MAX_DRAWN: c_uint = 20;
-// office/odp_styles.rs
-const ODP_LIST_LEVELS: usize = 10;
 const ODP_CASCADE_MAX: usize = 48;
-
-/// OdpNode of office/odp_styles.rs (the Rust keeps its fields private)
-#[repr(C)]
-struct OdpNode {
-    name: *mut c_char,
-    attr_names: *mut *mut c_char,
-    attr_values: *mut *mut c_char,
-    text: *mut c_char,
-    children: *mut GPtrArray,
-}
-
-/// OdpListLevel of office/odp_styles.rs
-#[repr(C)]
-struct OdpListLevel {
-    set: c_int,
-    numbered: c_int,
-    bullet: *mut c_char,
-    num_format: *mut c_char,
-    num_prefix: *mut c_char,
-    num_suffix: *mut c_char,
-    start: c_int,
-    space_before: f64,
-    min_label_width: f64,
-    label_alignment: c_int,
-    margin_left: f64,
-    text_indent: f64,
-    font: *mut c_char,
-    size_percent: f64,
-    color: u32,
-}
-
-/// OdpList of office/odp_styles.rs
-#[repr(C)]
-struct OdpList {
-    levels: [OdpListLevel; ODP_LIST_LEVELS],
-}
-
-/// OdpGradient of office/odp_styles.rs
-#[repr(C)]
-struct OdpGradient {
-    start: u32,
-    end: u32,
-    angle: f64,
-    axial: c_int,
-    radial: c_int,
-}
-
-/// OdpStyles of office/odp_styles.rs
-#[repr(C)]
-struct OdpStyles {
-    styles: *mut GHashTable,
-    defaults: *mut GHashTable,
-    lists: *mut GHashTable,
-    fonts: *mut GHashTable,
-    gradients: *mut GHashTable,
-    images: *mut GHashTable,
-    layouts: *mut GHashTable,
-    masters: *mut GHashTable,
-    templates: *mut GHashTable,
-    first_master: *mut c_char,
-}
-
-/// OdpCascade of office/odp_styles.rs
-#[repr(C)]
-struct OdpCascade {
-    chain: [*const c_void; ODP_CASCADE_MAX],
-    n: c_uint,
-}
-
-impl OdpCascade {
-    fn new() -> OdpCascade {
-        OdpCascade { chain: [null(); ODP_CASCADE_MAX], n: 0 }
-    }
-}
 
 macro_rules! ns {
     () => {
@@ -309,11 +231,6 @@ fn write_odp(content: &str, styles: Option<&str>) -> TmpOdp {
     TmpOdp(path.into())
 }
 
-fn s<'a>(p: *const c_char) -> Option<&'a str> {
-    // SAFETY: NULL or a string of a live model
-    unsafe { borrowed(p) }
-}
-
 /// Text of an optional string of the model
 fn o(b: &Option<Vec<u8>>) -> Option<String> {
     opt_text(b.as_ref())
@@ -335,36 +252,24 @@ fn near(a: f64, b: f64, eps: f64) {
     assert!((a - b).abs() <= eps, "{a} != {b}");
 }
 
-fn opt_c(v: Option<&str>) -> Option<CString> {
-    v.map(cstr)
-}
-
-fn optp(v: &Option<CString>) -> *const c_char {
-    v.as_ref().map_or(null(), |v| v.as_ptr())
+fn utf8(b: &[u8]) -> &str {
+    std::str::from_utf8(b).unwrap()
 }
 
 fn length(v: Option<&str>, fallback: f64) -> f64 {
-    let c = opt_c(v);
-    // SAFETY: NULL or a C string
-    unsafe { odp_length(optp(&c), fallback) }
+    odp_length(v.map(str::as_bytes), fallback)
 }
 
 fn color(v: &str, fallback: u32) -> u32 {
-    let c = cstr(v);
-    // SAFETY: a C string
-    unsafe { odp_color(c.as_ptr(), fallback) }
+    odp_color(Some(v.as_bytes()), fallback)
 }
 
 fn percent(v: &str) -> f64 {
-    let c = cstr(v);
-    // SAFETY: a C string
-    unsafe { odp_percent(c.as_ptr()) }
+    odp_percent(Some(v.as_bytes()))
 }
 
 fn first_family(v: Option<&str>) -> Option<String> {
-    let c = opt_c(v);
-    // SAFETY: NULL or a C string; the family handed over
-    unsafe { owned(odp_first_family(optp(&c))) }
+    odp_first_family(v.map(str::as_bytes)).map(|f| String::from_utf8(f).unwrap())
 }
 
 // ---- Values and styles ----
@@ -383,135 +288,107 @@ fn values() {
     assert_eq!(first_family(Some("'Noto Sans', Arial")).as_deref(), Some("Noto Sans"));
 }
 
-/// A parsed tree, freed with it (g_autoptr(OdpNode))
-struct Node(*mut OdpNode);
+/// A parsed tree (None: unreadable, the error set)
+struct Node(Option<OdpNode>);
 
-impl Drop for Node {
-    fn drop(&mut self) {
-        // SAFETY: a tree of ours, freed once (NULL allowed)
-        unsafe { odp_node_free(self.0.cast()) };
+impl Node {
+    fn get(&self) -> &OdpNode {
+        self.0.as_ref().unwrap()
     }
 }
 
-fn parse(xml: &str, error: &mut *mut GError) -> Node {
-    let c = cstr(xml);
-    // SAFETY: a C string; an error slot of ours; the tree handed over
-    Node(unsafe { odp_node_parse_text(c.as_ptr(), -1, (error as *mut *mut GError).cast()) }.cast())
-}
-
-/// Styles, freed with them (g_autoptr(OdpStyles))
-struct Styles(*mut OdpStyles);
-
-impl Drop for Styles {
-    fn drop(&mut self) {
-        // SAFETY: styles of ours, freed once
-        unsafe { odp_styles_free(self.0.cast()) };
+fn parse(xml: &str, error: &mut Option<glib::Error>) -> Node {
+    match odp_node_parse_text(xml.as_bytes()) {
+        Ok(n) => Node(Some(n)),
+        Err(e) => {
+            *error = Some(e);
+            Node(None)
+        }
     }
 }
 
-impl Styles {
-    fn new() -> Styles {
-        // the styles handed over
-        Styles(odp_styles_new().cast())
+/// The styles of trees
+struct Styles<'t>(OdpStyles<'t>);
+
+impl<'t> Styles<'t> {
+    fn new() -> Styles<'t> {
+        Styles(OdpStyles::new())
     }
-    fn add(&self, root: &Node) {
-        // SAFETY: live styles; a live tree (kept while the styles live)
-        unsafe { odp_styles_add(self.0.cast(), root.0.cast()) };
+    fn add(&mut self, root: &'t Node) {
+        self.0.add(root.0.as_ref());
     }
-    fn get(&self) -> &OdpStyles {
-        // SAFETY: live styles of the header's layout
-        unsafe { &*self.0 }
+    fn get(&self) -> &OdpStyles<'t> {
+        &self.0
     }
     fn font(&self, face: Option<&str>) -> Option<&str> {
-        let c = opt_c(face);
-        // SAFETY: live styles; NULL or a C string; a family they keep
-        s(unsafe { odp_styles_font(self.0.cast(), optp(&c)) })
+        odp_styles_font(&self.0, face.map(str::as_bytes)).map(utf8)
     }
     fn list(&self, name: &str) -> Option<&OdpList> {
-        let c = cstr(name);
-        // SAFETY: live styles; a C string; NULL or a list they keep
-        unsafe { (odp_styles_list(self.0.cast(), c.as_ptr()) as *const OdpList).as_ref() }
+        odp_styles_list(&self.0, Some(name.as_bytes()))
     }
     fn style_list(&self, family: &str, name: &str) -> Option<&OdpList> {
-        let (f, n) = (cstr(family), cstr(name));
-        // SAFETY: as above
-        unsafe { (odp_styles_style_list(self.0.cast(), f.as_ptr(), n.as_ptr()) as *const OdpList).as_ref() }
+        odp_styles_style_list(&self.0, family.as_bytes(), Some(name.as_bytes()))
     }
     fn page_size(&self, master: &str, w: &mut f64, h: &mut f64) -> bool {
-        let m = cstr(master);
-        // SAFETY: live styles; a C string; outputs of ours
-        unsafe { odp_styles_page_size(self.0.cast(), m.as_ptr(), w, h) != 0 }
+        let Some(size) = odp_styles_page_size(&self.0, Some(master.as_bytes())) else { return false };
+        (*w, *h) = size;
+        true
     }
     fn page_margins(&self, master: Option<&str>, m: &mut [f64; 4]) -> bool {
-        let c = opt_c(master);
-        // SAFETY: live styles; NULL or a C string; 4 doubles of ours
-        unsafe { odp_styles_page_margins(self.0.cast(), optp(&c), m.as_mut_ptr()) != 0 }
+        let Some(margins) = odp_styles_page_margins(&self.0, master.map(str::as_bytes)) else { return false };
+        *m = margins;
+        true
     }
-    fn gradient(&self, name: &std::ffi::CStr) -> &OdpGradient {
-        // SAFETY: the styles' table of OdpGradient
-        unsafe { &*(g_hash_table_lookup(self.get().gradients, name.as_ptr().cast()) as *const OdpGradient) }
+    fn gradient(&self, name: &str) -> &OdpGradient {
+        &self.0.gradients[name.as_bytes()]
     }
 }
 
-fn cascade_add(c: &mut OdpCascade, st: &Styles, family: &str, name: &str) {
-    let (f, n) = (cstr(family), cstr(name));
-    // SAFETY: a cascade of the header's layout; live styles; C strings
-    unsafe { odp_cascade_add((c as *mut OdpCascade).cast(), st.0.cast(), f.as_ptr(), n.as_ptr()) };
+fn cascade_add<'s>(c: &mut OdpCascade<'s>, st: &'s Styles, family: &str, name: &str) {
+    odp_cascade_add(c, &st.0, family.as_bytes(), Some(name.as_bytes()));
 }
 
-fn cascade_add_default(c: &mut OdpCascade, st: &Styles, family: &str) {
-    let f = cstr(family);
-    // SAFETY: as above
-    unsafe { odp_cascade_add_default((c as *mut OdpCascade).cast(), st.0.cast(), f.as_ptr()) };
+fn cascade_add_default<'s>(c: &mut OdpCascade<'s>, st: &'s Styles, family: &str) {
+    odp_cascade_add_default(c, &st.0, family.as_bytes());
 }
 
 fn cascade_font_size(c: &OdpCascade, fallback: f64) -> f64 {
-    // SAFETY: a cascade of the header's layout
-    unsafe { odp_cascade_font_size((c as *const OdpCascade).cast(), fallback) }
+    odp_cascade_font_size(c, fallback)
 }
 
-fn cascade_get<'a>(c: &'a OdpCascade, key: &str) -> Option<&'a str> {
-    let k = cstr(key);
-    // SAFETY: a cascade of the header's layout; a C string; a value of its styles
-    s(unsafe { odp_cascade_get((c as *const OdpCascade).cast(), k.as_ptr()) })
+fn cascade_get<'s>(c: &OdpCascade<'s>, key: &str) -> Option<&'s str> {
+    odp_cascade_get(c, key.as_bytes()).map(utf8)
 }
 
-fn cascade_get_explicit<'a>(c: &'a OdpCascade, key: &str) -> Option<&'a str> {
-    let k = cstr(key);
-    // SAFETY: as above
-    s(unsafe { odp_cascade_get_explicit((c as *const OdpCascade).cast(), k.as_ptr()) })
+fn cascade_get_explicit<'s>(c: &OdpCascade<'s>, key: &str) -> Option<&'s str> {
+    odp_cascade_get_explicit(c, key.as_bytes()).map(utf8)
 }
 
-fn cascade_get_either<'a>(c: &'a OdpCascade, key: &str, other: &str, second: &mut c_int) -> Option<&'a str> {
-    let (k, o) = (cstr(key), cstr(other));
-    // SAFETY: as above; an output of ours
-    s(unsafe { odp_cascade_get_either((c as *const OdpCascade).cast(), k.as_ptr(), o.as_ptr(), second) })
+fn cascade_get_either<'s>(c: &OdpCascade<'s>, key: &str, other: &str, second: &mut c_int) -> Option<&'s str> {
+    let (v, is_other) = odp_cascade_get_either(c, key.as_bytes(), other.as_bytes());
+    *second = is_other as c_int;
+    v.map(utf8)
 }
 
-fn node_text(n: *const OdpNode) -> String {
-    // SAFETY: NULL or a live node; the text handed over
-    unsafe { owned(odp_node_text(n.cast())) }.unwrap()
+fn node_text(n: Option<&OdpNode>) -> String {
+    String::from_utf8(odp_node_text(n)).unwrap()
 }
 
-fn node_find(n: *const OdpNode, name: &str) -> *mut OdpNode {
-    let c = cstr(name);
-    // SAFETY: a live node; a C string
-    unsafe { odp_node_find(n.cast(), c.as_ptr()) }.cast()
+fn node_find<'a>(n: &'a OdpNode, name: &str) -> Option<&'a OdpNode> {
+    n.find(name.as_bytes())
 }
 
-fn node_child(n: *const OdpNode, name: &str) -> *mut OdpNode {
-    let c = cstr(name);
-    // SAFETY: a live node; a C string
-    unsafe { odp_node_child(n.cast(), c.as_ptr()) }.cast()
+fn node_child<'a>(n: &'a OdpNode, name: &str) -> Option<&'a OdpNode> {
+    n.child(name.as_bytes())
 }
 
 fn styles() {
-    let mut error: *mut GError = null_mut();
+    let mut error: Option<glib::Error> = None;
     let root = parse(STYLES, &mut error);
-    assert!(error.is_null());
+    assert!(error.is_none());
     let content = parse(CONTENT, &mut error);
-    assert!(error.is_null());
-    let st = Styles::new();
+    assert!(error.is_none());
+    let mut st = Styles::new();
     st.add(&root);
     st.add(&content);
     let (mut w, mut h) = (0.0, 0.0);
@@ -519,9 +396,8 @@ fn styles() {
     near(w, 720.0, 1e-9);
     near(h, 540.0, 1e-9);
     assert_eq!(st.font(Some("Body1")), Some("DejaVu Sans"));
-    assert_eq!(s(st.get().first_master), Some("Deep"));
-    // SAFETY: live styles; C strings; a name they keep
-    assert_eq!(s(unsafe { odp_styles_template_part(st.0.cast(), c"blue".as_ptr(), c"first-row".as_ptr()) }), Some("head"));
+    assert_eq!(o(&st.get().first_master).as_deref(), Some("Deep"));
+    assert_eq!(odp_styles_template_part(st.get(), Some(b"blue"), b"first-row"), Some(&b"head"[..]));
 
     // Parents, then the defaults; relative sizes
     let mut c = OdpCascade::new();
@@ -532,79 +408,63 @@ fn styles() {
     assert_eq!(cascade_get(&c, "style:font-name"), Some("Body1"));
     assert!(cascade_get_explicit(&c, "style:font-name").is_none());
     let list = st.style_list("presentation", "Deep-outline2").unwrap();
-    assert_eq!(s(list.levels[1].bullet), Some("\u{2013}"));
+    assert_eq!(o(&list.levels[1].bullet).as_deref(), Some("\u{2013}"));
     assert_eq!(list.levels[0].size_percent, 0.45);
 
-    assert_eq!(node_text(node_find(content.0, "presentation:notes")), "Say hello");
+    assert_eq!(node_text(node_find(content.get(), "presentation:notes")), "Say hello");
 }
 
-fn take_error(error: &mut *mut GError, domain: glib::ffi::GQuark, code: c_int) {
-    assert!(!error.is_null());
-    // SAFETY: the error of ours, freed once
-    unsafe {
-        assert_eq!((**error).domain, domain);
-        assert_eq!((**error).code, code);
-        g_error_free(*error);
-    }
-    *error = null_mut();
+fn take_error(error: &mut Option<glib::Error>, code: glib::MarkupError) {
+    let e = error.take().unwrap();
+    assert!(e.matches(code), "{e}");
 }
 
-fn clear_error(error: &mut *mut GError) {
-    assert!(!error.is_null());
-    // SAFETY: the error of ours, freed once
-    unsafe { g_error_free(*error) };
-    *error = null_mut();
+fn clear_error(error: &mut Option<glib::Error>) {
+    assert!(error.take().is_some());
 }
 
 fn tree_edges() {
-    let mut error: *mut GError = null_mut();
+    let mut error: Option<glib::Error> = None;
     // Blank runs are kept inside text:* only; adjacent runs join
     let root = parse(
         "<a> <text:p>x<text:s/>y<text:tab/>z<text:line-break/>w &amp; v</text:p>\
          <text:p> </text:p><text:h>T</text:h><b k=\"1\" j=\"2\"> </b></a>",
         &mut error,
     );
-    assert!(error.is_null());
-    // SAFETY: the tree's nodes, of the header's layout
-    unsafe {
-        let r = &*root.0;
-        assert_eq!(ptr_len(r.children), 4);
-        let p: &OdpNode = ptr_item(r.children, 0);
-        let last: &OdpNode = ptr_item(p.children, ptr_len(p.children) - 1);
-        assert!(last.name.is_null());
-        assert_eq!(s(last.text), Some("w & v"));
-        assert_eq!(node_text(root.0), "x y\tz\nw & v\n \nT");
-        let b = node_child(root.0, "b");
-        assert_eq!(ptr_len((*b).children), 0);
-        assert_eq!(s(odp_node_attr(b.cast(), c"j".as_ptr())), Some("2"));
-        assert!(odp_node_attr(b.cast(), c"x".as_ptr()).is_null());
-        assert!(odp_node_attr(null(), c"x".as_ptr()).is_null());
-        assert!(odp_node_is(b.cast(), c"b".as_ptr()) != 0);
-        assert!(odp_node_is((last as *const OdpNode).cast(), c"b".as_ptr()) == 0);
-        assert!(!node_find(root.0, "text:s").is_null());
-        assert!(node_child(root.0, "text:s").is_null());
-    }
-    assert_eq!(node_text(null()), "");
+    assert!(error.is_none());
+    let r = root.get();
+    assert_eq!(r.children.len(), 4);
+    let p = &r.children[0];
+    let last = p.children.last().unwrap();
+    assert!(last.name.is_none());
+    assert_eq!(o(&last.text).as_deref(), Some("w & v"));
+    assert_eq!(node_text(Some(r)), "x y\tz\nw & v\n \nT");
+    let b = node_child(r, "b").unwrap();
+    assert_eq!(b.children.len(), 0);
+    assert_eq!(b.attr(b"j"), Some(&b"2"[..]));
+    assert!(b.attr(b"x").is_none());
+    assert!(b.is(b"b"));
+    assert!(!last.is(b"b"));
+    assert!(node_find(r, "text:s").is_some());
+    assert!(node_child(r, "text:s").is_none());
+    assert_eq!(node_text(None), "");
 
     // 256 levels at most; empty and broken documents fail
     let mut deep = "<d>".repeat(256) + &"</d>".repeat(256);
     let ok = parse(&deep, &mut error);
-    assert!(error.is_null());
+    assert!(error.is_none());
     drop(ok);
     deep = format!("<d>{deep}</d>");
-    assert!(parse(&deep, &mut error).0.is_null());
-    // SAFETY: the domain of markup errors
-    take_error(&mut error, unsafe { glib::ffi::g_markup_error_quark() }, glib::ffi::G_MARKUP_ERROR_INVALID_CONTENT);
-    assert!(parse("  ", &mut error).0.is_null());
-    // SAFETY: as above
-    take_error(&mut error, unsafe { glib::ffi::g_markup_error_quark() }, glib::ffi::G_MARKUP_ERROR_EMPTY);
-    assert!(parse("<a><b></a>", &mut error).0.is_null());
+    assert!(parse(&deep, &mut error).0.is_none());
+    take_error(&mut error, glib::MarkupError::InvalidContent);
+    assert!(parse("  ", &mut error).0.is_none());
+    take_error(&mut error, glib::MarkupError::Empty);
+    assert!(parse("<a><b></a>", &mut error).0.is_none());
     clear_error(&mut error);
 }
 
 fn label(l: &OdpListLevel, n: c_int) -> Option<String> {
-    // SAFETY: a level of the header's layout; the label handed over
-    unsafe { owned(odp_list_label((l as *const OdpListLevel).cast(), n)) }
+    Some(String::from_utf8(odp_list_label(l, n)).unwrap())
 }
 
 fn values_edges() {
@@ -627,8 +487,7 @@ fn values_edges() {
     assert_eq!(first_family(Some(" \"Q\" ")).as_deref(), Some("Q"));
 
     // Labels: letters past z, roman numerals clamped to 1..3999
-    // SAFETY: a plain struct, all zeros ({ 0 } in the C)
-    let mut l: OdpListLevel = unsafe { std::mem::zeroed() };
+    let mut l = OdpListLevel::default();
     let cases: [(Option<&str>, c_int, &str); 12] = [
         (Some("a"), 26, "z"),
         (Some("a"), 27, "aa"),
@@ -644,14 +503,12 @@ fn values_edges() {
         (Some("x"), -3, "-3"),
     ];
     for (format, n, want) in cases {
-        let f = opt_c(format);
-        l.num_format = optp(&f).cast_mut();
+        l.num_format = format.map(|f| f.as_bytes().to_vec());
         assert_eq!(label(&l, n).as_deref(), Some(want), "{format:?} {n}");
     }
-    let (one, open, close) = (cstr("1"), cstr("("), cstr(")"));
-    l.num_format = one.as_ptr().cast_mut();
-    l.num_prefix = open.as_ptr().cast_mut();
-    l.num_suffix = close.as_ptr().cast_mut();
+    l.num_format = Some(b"1".to_vec());
+    l.num_prefix = Some(b"(".to_vec());
+    l.num_suffix = Some(b")".to_vec());
     assert_eq!(label(&l, 7).as_deref(), Some("(7)"));
 }
 
@@ -705,10 +562,10 @@ fn styles_edges() {
          <style:master-page style:name=\"N\" style:page-layout-name=\"Bad\"/>\
          </office:master-styles></office:document-styles>",
     );
-    let mut error: *mut GError = null_mut();
+    let mut error: Option<glib::Error> = None;
     let root = parse(&x, &mut error);
-    assert!(error.is_null());
-    let st = Styles::new();
+    assert!(error.is_none());
+    let mut st = Styles::new();
     st.add(&root);
     assert_eq!(st.font(Some("F0")), Some("Open Sans"));
     assert!(st.font(Some("F1")).is_none());
@@ -716,39 +573,39 @@ fn styles_edges() {
 
     let l = st.list("L").unwrap();
     let v = &l.levels[1];
-    assert!(v.set != 0 && v.numbered != 0);
+    assert!(v.set && v.numbered);
     assert_eq!(v.start, 3);
     assert_eq!(v.space_before, 72.0);
-    assert!(v.label_alignment != 0);
+    assert!(v.label_alignment);
     assert_eq!(v.margin_left, 2.0);
     assert_eq!(v.text_indent, -1.0);
-    assert_eq!(s(v.font), Some("Open Sans"));
+    assert_eq!(o(&v.font).as_deref(), Some("Open Sans"));
     assert_eq!(v.size_percent, 0.5);
     assert_eq!(v.color, 0x102030);
     assert_eq!(label(v, 28).as_deref(), Some("AB."));
-    assert_eq!(s(l.levels[2].bullet), Some("\u{2022}"));
+    assert_eq!(o(&l.levels[2].bullet).as_deref(), Some("\u{2022}"));
     assert_eq!(l.levels[2].color, 0xFFFFFFFF);
-    assert!(l.levels[9].set != 0);
-    assert!(l.levels[9].bullet.is_null());
-    assert!(l.levels[0].set == 0);
+    assert!(l.levels[9].set);
+    assert!(l.levels[9].bullet.is_none());
+    assert!(!l.levels[0].set);
     // A list inside properties, found through the style (even a cycle)
     let inner = st.style_list("text", "A").unwrap();
     assert!(std::ptr::eq(inner, st.list("In").unwrap()));
-    assert_eq!(s(inner.levels[0].bullet), Some("*"));
+    assert_eq!(o(&inner.levels[0].bullet).as_deref(), Some("*"));
     assert!(st.style_list("text", "S0").is_none());
     assert!(st.style_list("paragraph", "A").is_none());
 
-    let g1 = st.gradient(c"g1");
-    let g2 = st.gradient(c"g2");
-    let g3 = st.gradient(c"g3");
+    let g1 = st.gradient("g1");
+    let g2 = st.gradient("g2");
+    let g3 = st.gradient("g3");
     assert_eq!(g1.angle, 45.0);
-    assert!(g1.axial != 0 && g1.radial == 0);
+    assert!(g1.axial && !g1.radial);
     assert_eq!(g2.angle, 45.0);
-    assert!(g2.axial == 0 && g2.radial != 0);
+    assert!(!g2.axial && g2.radial);
     assert_eq!(g2.start, 0xFF0000);
     assert_eq!(g2.end, 0xFFFFFF);
     assert_eq!(g3.angle, 30.0);
-    assert!(g3.radial == 0);
+    assert!(!g3.radial);
 
     let (mut w, mut h) = (0.0, 0.0);
     let mut m = [0.0f64; 4];
@@ -760,7 +617,7 @@ fn styles_edges() {
     assert_eq!(m[1], 56.7);
     assert!(!st.page_size("N", &mut w, &mut h));
     assert!(!st.page_margins(None, &mut m));
-    assert_eq!(s(st.get().first_master), Some("M"));
+    assert_eq!(o(&st.get().first_master).as_deref(), Some("M"));
 
     // Parents: 16 at most, so S16's 20pt is out of reach
     let mut c = OdpCascade::new();
@@ -785,11 +642,8 @@ fn styles_edges() {
     cascade_add_default(&mut a, &st, "text");
     assert_eq!(cascade_font_size(&a, 1.0), 10.0 * 65536.0);
     // 48 entries at most
-    // SAFETY: cascades of the header's layout
-    unsafe {
-        odp_cascade_append((&mut c as *mut OdpCascade).cast(), (&a as *const OdpCascade).cast());
-        odp_cascade_append((&mut c as *mut OdpCascade).cast(), (&a as *const OdpCascade).cast());
-    }
+    odp_cascade_append(&mut c, &a);
+    odp_cascade_append(&mut c, &a);
     assert_eq!(c.n as usize, ODP_CASCADE_MAX);
 }
 
@@ -1067,17 +921,21 @@ impl Deck {
     }
 }
 
-fn read_deck(path: &str, error: &mut *mut GError) -> Deck {
-    let p = cstr(path);
-    // SAFETY: a C string; an error slot of ours
-    Deck(unsafe { odp_read_deck(p.as_ptr(), (error as *mut *mut GError).cast()) })
+fn read_deck(path: &str, error: &mut Option<glib::Error>) -> Deck {
+    match odp_read_deck(path.as_bytes()) {
+        Ok(deck) => Deck(Some(deck)),
+        Err(e) => {
+            *error = Some(e);
+            Deck(None)
+        }
+    }
 }
 
 fn fixture() {
     // No styles, no positions: Impress' layout and sizes
-    let mut error: *mut GError = null_mut();
+    let mut error: Option<glib::Error> = None;
     let deck = read_deck("tests/fixtures/preview/roadmap.odp", &mut error);
-    assert!(error.is_null());
+    assert!(error.is_none());
     assert_eq!(deck.get().slides.len(), 2);
     let s1 = deck.slide(0);
     assert_eq!(o(&s1.title).as_deref(), Some("Lookin roadmap"));
@@ -1098,9 +956,9 @@ fn cell(sh: &SlideShape, row: u32, col: u32) -> &SlideCell {
 
 fn deck() {
     let path = write_odp(CONTENT, Some(STYLES));
-    let mut error: *mut GError = null_mut();
+    let mut error: Option<glib::Error> = None;
     let deck = read_deck(path.0.to_str().unwrap(), &mut error);
-    assert!(error.is_null());
+    assert!(error.is_none());
     near(deck.get().width, 720.0, 1e-9);
     near(deck.get().height, 540.0, 1e-9);
     assert_eq!(o(&deck.get().font).as_deref(), Some("DejaVu Sans"));
@@ -1204,22 +1062,8 @@ fn deck() {
 }
 
 fn preview() {
-    let mut n: c_uint = 0;
-    let mut error: *mut GError = null_mut();
-    // SAFETY: C strings; outputs of ours; the document handed over
-    let d = unsafe {
-        odp_file_preview(
-            c"tests/fixtures/preview/roadmap.odp".as_ptr(),
-            c"roadmap.odp".as_ptr(),
-            c"3 kB".as_ptr(),
-            &mut n,
-            1.0,
-            ODP_MAX_DRAWN,
-            (&mut error as *mut *mut GError).cast(),
-        )
-    };
-    assert!(error.is_null());
-    let doc = Doc::from_raw(d);
+    let (d, n) = odp_file_preview(b"tests/fixtures/preview/roadmap.odp", b"roadmap.odp", Some(b"3 kB"), 1.0, ODP_MAX_DRAWN).unwrap();
+    let doc = Doc::from_raw(d.into_raw());
     assert_eq!(n, 2);
     assert!(doc.text().starts_with("roadmap.odp\nOpenDocument presentation · 2 slides · 3 kB"));
     // SAFETY: the document's images
@@ -1228,7 +1072,7 @@ fn preview() {
 }
 
 fn errors() {
-    let mut error: *mut GError = null_mut();
+    let mut error: Option<glib::Error> = None;
     assert!(read_deck("tests/fixtures/preview/sample.zip", &mut error).0.is_none());
     clear_error(&mut error);
     let path = write_odp(concat!("<office:document-content ", ns!(), "><office:body><office:text/></office:body></office:document-content>"), None);

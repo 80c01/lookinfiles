@@ -2,18 +2,20 @@
 //! the pages read into the slide model of slide_render, with the trees
 //! and styles of odp_styles.
 
-use crate::office::odp_styles::{OdpGradient, odp_cascade_add, odp_cascade_add_default, odp_cascade_get, odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_node_attr, odp_node_child, odp_node_free, odp_node_is, odp_node_parse, odp_node_text, odp_percent, odp_styles_add, odp_styles_font, odp_styles_free, odp_styles_new, odp_styles_page_size, odp_styles_style_list};
-use crate::preview::preview_doc::PreviewDoc;
-use crate::formats::zip_reader::{zip_reader_free, zip_reader_has, zip_reader_open, zip_reader_read, ZipReader};
+#![forbid(unsafe_code)]
+
+use crate::formats::zip_reader::ZipReader;
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstr, cstring, GHashTable, Gboolean};
+use crate::glib;
 use crate::office::odp_geometry::{odp_geometry_enhanced, odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox, OdpEnhanced};
+use crate::office::odp_styles::{
+    odp_cascade_add, odp_cascade_add_default, odp_cascade_get, odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_node_parse, odp_node_text, odp_percent, odp_styles_font, odp_styles_page_size, odp_styles_style_list, OdpCascade, OdpNode, OdpStyles,
+};
 use crate::office::odp_text::{odp_text_paragraphs, odp_text_table, OdpTextContext};
-use crate::office::odt_reader::{OdpCascade, OdpNode, OdpStyles};
-use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::{null, null_mut};
 use crate::office::slide_render::{slide_deck_preview, Slide, SlideDeck, SlidePathStep, SlideShape};
+use crate::preview::preview_doc::OwnedDoc;
+use std::collections::HashMap;
+use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 64 * 1024 * 1024;
 const MAX_PICTURE: usize = 16 * 1024 * 1024;
@@ -25,7 +27,6 @@ const CM: f64 = 72.0 / 2.54;
 const DEFAULT_FILL: u32 = 0x729FCF; // LibreOffice's default shape colours
 const DEFAULT_LINE: u32 = 0x3465A4;
 const NO_COLOR: u32 = 0xFFFF_FFFF; // SLIDE_NO_COLOR
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 // SlideAnchor
 const ANCHOR_TOP: c_int = 0;
 const ANCHOR_MIDDLE: c_int = 1;
@@ -38,59 +39,26 @@ const GEOM_PATH: c_int = 15;
 // SlidePathOp
 const PATH_CLOSE: c_int = 3;
 
-extern "C" {
-    fn g_hash_table_contains(table: *mut GHashTable, key: *const c_void) -> Gboolean;
-    fn g_date_time_new_now_local() -> *mut glib::GDateTime;
-    fn g_date_time_format(datetime: *mut glib::GDateTime, format: *const c_char) -> *mut c_char;
-    fn g_date_time_unref(datetime: *mut glib::GDateTime);
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-}
-
-struct Reader {
-    zip: *mut ZipReader,
-    styles: *mut OdpStyles,
+struct Reader<'a> {
+    zip: &'a ZipReader,
+    styles: &'a OdpStyles<'a>,
     deck: SlideDeck,
     pictures: HashMap<Vec<u8>, Option<::glib::Bytes>>, // href -> data (None: unreadable)
-    decls: HashMap<Vec<u8>, CString>,        // "footer/name", "date-time/name", "header/name" -> text
-    picture_pages: c_uint,                   // pages whose pictures are read
+    decls: HashMap<Vec<u8>, Vec<u8>>,                  // "footer/name", "date-time/name", "header/name" -> text
+    picture_pages: c_uint,                             // pages whose pictures are read
     // Current page
     page_index: c_uint,
-    master_name: *const c_char,
-    master: *const OdpNode,
+    master_name: Option<&'a [u8]>,
+    master: Option<&'a OdpNode>,
     in_master: bool,
     show_footer: bool,
     show_date_time: bool,
     show_header: bool,
     show_page_number: bool,
-    footer: *const c_char,
-    date_time: *const c_char,
-    header: *const c_char,
+    footer: Option<Vec<u8>>,
+    date_time: Option<Vec<u8>>,
+    header: Option<Vec<u8>>,
     slide: Slide, // the page being read
-}
-
-unsafe fn is(n: *const OdpNode, name: &CStr) -> bool {
-    odp_node_is(n, name.as_ptr()) != 0
-}
-
-unsafe fn attr(n: *const OdpNode, name: &CStr) -> *const c_char {
-    odp_node_attr(n, name.as_ptr())
-}
-
-unsafe fn attr_bytes<'a>(n: *const OdpNode, name: &CStr) -> Option<&'a [u8]> {
-    cstr(attr(n, name))
-}
-
-unsafe fn children<'a>(n: *const OdpNode) -> &'a [*mut OdpNode] {
-    glib::ptr_array_items::<OdpNode>((*n).children)
-}
-
-unsafe fn get(c: &OdpCascade, key: &CStr) -> *const c_char {
-    odp_cascade_get(c, key.as_ptr())
-}
-
-unsafe fn get_bytes<'a>(c: &OdpCascade, key: &CStr) -> Option<&'a [u8]> {
-    cstr(get(c, key))
 }
 
 fn find(s: &[u8], needle: &[u8]) -> Option<usize> {
@@ -99,7 +67,7 @@ fn find(s: &[u8], needle: &[u8]) -> Option<usize> {
 
 // ---- Pictures ----
 
-unsafe fn picture(r: &mut Reader, href: Option<&[u8]>) -> Option<::glib::Bytes> {
+fn picture(r: &mut Reader, href: Option<&[u8]>) -> Option<::glib::Bytes> {
     let mut href = href?;
     if find(href, b"://").is_some() || r.page_index >= r.picture_pages {
         return None;
@@ -110,9 +78,9 @@ unsafe fn picture(r: &mut Reader, href: Option<&[u8]>) -> Option<::glib::Bytes> 
     if let Some(b) = r.pictures.get(href) {
         return b.clone();
     }
-    let h = cstring(href);
-    let b = if zip_reader_has(r.zip, h.as_ptr()) != 0 { zip_reader_read(r.zip, h.as_ptr(), MAX_PICTURE, null_mut()) } else { null_mut() };
-    let b: Option<::glib::Bytes> = if b.is_null() { None } else { Some(::glib::translate::from_glib_full(b.cast::<::glib::ffi::GBytes>())) };
+    // A name stops at a NUL, as the C string it was
+    let h = glib::until_nul(href);
+    let b = if r.zip.has(h) { r.zip.read(h, MAX_PICTURE).ok().map(::glib::Bytes::from_owned) } else { None };
     r.pictures.insert(href.to_vec(), b.clone());
     b
 }
@@ -129,10 +97,10 @@ fn drawable_picture(href: Option<&[u8]>) -> bool {
 }
 
 /// The picture of a frame: a raster image before an SVG one, never a metafile
-unsafe fn frame_picture<'a>(frame: *const OdpNode) -> Option<&'a [u8]> {
+fn frame_picture(frame: &OdpNode) -> Option<&[u8]> {
     let mut svg = None;
-    for &n in children(frame) {
-        let href = if is(n, c"draw:image") { attr_bytes(n, c"xlink:href") } else { None };
+    for n in &frame.children {
+        let href = if n.is(b"draw:image") { n.attr(b"xlink:href") } else { None };
         if !drawable_picture(href) {
             continue;
         }
@@ -205,9 +173,7 @@ fn transform_args(t: &[u8], p: &mut usize, v: &mut [f64; 6]) -> usize {
             end += 1;
         }
         v[n] = if unit != end {
-            let token = cstring(&t[s..end]);
-            // SAFETY: a C string
-            unsafe { odp_length(token.as_ptr(), x) }
+            odp_length(Some(&t[s..end]), x)
         } else {
             x
         };
@@ -269,15 +235,13 @@ fn parse_transform(t: &[u8], m: &mut Matrix) {
 
 /// Box of a shape from svg:x/y/width/height and draw:transform; false if it
 /// has no size
-unsafe fn shape_box(n: *const OdpNode, s: &mut SlideShape) -> bool {
-    let width = attr(n, c"svg:width");
-    let height = attr(n, c"svg:height");
-    if width.is_null() || height.is_null() {
+fn shape_box(n: &OdpNode, s: &mut SlideShape) -> bool {
+    let (Some(width), Some(height)) = (n.attr(b"svg:width"), n.attr(b"svg:height")) else {
         return false;
-    }
-    let (w, h) = (odp_length(width, 0.0), odp_length(height, 0.0));
-    let mut m = Matrix { e: odp_length(attr(n, c"svg:x"), 0.0), f: odp_length(attr(n, c"svg:y"), 0.0), ..IDENTITY };
-    if let Some(t) = attr_bytes(n, c"draw:transform") {
+    };
+    let (w, h) = (odp_length(Some(width), 0.0), odp_length(Some(height), 0.0));
+    let mut m = Matrix { e: odp_length(n.attr(b"svg:x"), 0.0), f: odp_length(n.attr(b"svg:y"), 0.0), ..IDENTITY };
+    if let Some(t) = n.attr(b"draw:transform") {
         parse_transform(t, &mut m);
     }
     let (cx, cy) = matrix_apply(&m, w / 2.0, h / 2.0);
@@ -305,10 +269,10 @@ fn min(a: f64, b: f64) -> f64 {
     }
 }
 
-unsafe fn line_box(n: *const OdpNode, s: &mut SlideShape) {
-    let len = |k: &CStr| odp_length(attr(n, k), 0.0);
-    let (mut x1, mut y1, mut x2, mut y2) = (len(c"svg:x1"), len(c"svg:y1"), len(c"svg:x2"), len(c"svg:y2"));
-    if let Some(t) = attr_bytes(n, c"draw:transform") {
+fn line_box(n: &OdpNode, s: &mut SlideShape) {
+    let len = |k: &[u8]| odp_length(n.attr(k), 0.0);
+    let (mut x1, mut y1, mut x2, mut y2) = (len(b"svg:x1"), len(b"svg:y1"), len(b"svg:x2"), len(b"svg:y2"));
+    if let Some(t) = n.attr(b"draw:transform") {
         let mut m = IDENTITY;
         parse_transform(t, &mut m);
         (x1, y1) = matrix_apply(&m, x1, y1);
@@ -332,9 +296,9 @@ fn set_path(s: &mut SlideShape, steps: Option<Vec<SlidePathStep>>, w: f64, h: f6
 }
 
 /// Path of a polygon, polyline or path element in its viewBox
-unsafe fn viewbox_path(n: *const OdpNode, s: &mut SlideShape) {
-    let b = odp_geometry_viewbox(attr_bytes(n, c"svg:viewBox")).unwrap_or([0.0, 0.0, s.w, s.h]);
-    let steps = if is(n, c"draw:path") { odp_geometry_svg_path(attr_bytes(n, c"svg:d"), b[0], b[1]) } else { odp_geometry_points(attr_bytes(n, c"draw:points"), b[0], b[1], is(n, c"draw:polygon")) };
+fn viewbox_path(n: &OdpNode, s: &mut SlideShape) {
+    let b = odp_geometry_viewbox(n.attr(b"svg:viewBox")).unwrap_or([0.0, 0.0, s.w, s.h]);
+    let steps = if n.is(b"draw:path") { odp_geometry_svg_path(n.attr(b"svg:d"), b[0], b[1]) } else { odp_geometry_points(n.attr(b"draw:points"), b[0], b[1], n.is(b"draw:polygon")) };
     set_path(s, steps, b[2], b[3]);
 }
 
@@ -343,17 +307,15 @@ fn path_closed(s: &SlideShape) -> bool {
     s.path.as_ref().map_or(true, |path| path.iter().any(|st| st.op == PATH_CLOSE))
 }
 
-unsafe fn custom_geometry(geo: *const OdpNode, s: &mut SlideShape) {
-    if geo.is_null() {
-        return;
-    }
-    if attr_bytes(geo, c"draw:mirror-horizontal") == Some(b"true") {
+fn custom_geometry(geo: Option<&OdpNode>, s: &mut SlideShape) {
+    let Some(geo) = geo else { return };
+    if geo.attr(b"draw:mirror-horizontal") == Some(b"true") {
         s.flip_h = !s.flip_h;
     }
-    if attr_bytes(geo, c"draw:mirror-vertical") == Some(b"true") {
+    if geo.attr(b"draw:mirror-vertical") == Some(b"true") {
         s.flip_v = !s.flip_v;
     }
-    let kind = attr_bytes(geo, c"draw:type");
+    let kind = geo.attr(b"draw:type");
     if matches!(kind, Some(b"rectangle" | b"ooxml-rect")) {
         return;
     }
@@ -363,25 +325,25 @@ unsafe fn custom_geometry(geo: *const OdpNode, s: &mut SlideShape) {
     }
     let mut names = Vec::new();
     let mut formulas = Vec::new();
-    for &eq in children(geo) {
+    for eq in &geo.children {
         if names.len() as u32 >= MAX_EQUATIONS {
             break;
         }
-        if is(eq, c"draw:equation") {
-            names.push(attr_bytes(eq, c"draw:name"));
-            formulas.push(attr_bytes(eq, c"draw:formula"));
+        if eq.is(b"draw:equation") {
+            names.push(eq.attr(b"draw:name"));
+            formulas.push(eq.attr(b"draw:formula"));
         }
     }
     let mut g = OdpEnhanced {
-        path: attr_bytes(geo, c"draw:enhanced-path"),
-        modifiers: attr_bytes(geo, c"draw:modifiers"),
+        path: geo.attr(b"draw:enhanced-path"),
+        modifiers: geo.attr(b"draw:modifiers"),
         eq_names: names,
         eq_formulas: formulas,
         box_: [0.0, 0.0, 21600.0, 21600.0],
         width: s.w,
         height: s.h,
     };
-    if let Some(b) = odp_geometry_viewbox(attr_bytes(geo, c"svg:viewBox")) {
+    if let Some(b) = odp_geometry_viewbox(geo.attr(b"svg:viewBox")) {
         g.box_ = b;
     }
     let steps = odp_geometry_enhanced(&g);
@@ -422,12 +384,13 @@ struct Fill {
 
 /// Colour, gradient or picture of a fill described by a cascade; None if it
 /// sets no fill. frame: frames and pages have no fill by default.
-unsafe fn read_fill(r: &mut Reader, c: &OdpCascade, frame: bool) -> Option<Fill> {
+fn read_fill(r: &mut Reader, c: &OdpCascade, frame: bool) -> Option<Fill> {
+    let get = |key: &[u8]| odp_cascade_get(c, key);
     let mut out = Fill { color: NO_COLOR, end: NO_COLOR, angle: 0.0, picture: None, tile_w: 0.0, tile_h: 0.0 };
-    let fill_color = get(c, c"draw:fill-color");
-    let fill = match get_bytes(c, c"draw:fill") {
+    let fill_color = get(b"draw:fill-color");
+    let fill = match get(b"draw:fill") {
         Some(f) => f,
-        None if frame || fill_color.is_null() => return None,
+        None if frame || fill_color.is_none() => return None,
         None => b"solid",
     };
     match fill {
@@ -436,14 +399,11 @@ unsafe fn read_fill(r: &mut Reader, c: &OdpCascade, frame: bool) -> Option<Fill>
             Some(out)
         }
         b"gradient" => {
-            let name = get(c, c"draw:fill-gradient-name");
-            let g = if name.is_null() { null_mut() } else { glib::g_hash_table_lookup((*r.styles).gradients, name.cast()) }.cast::<OdpGradient>();
-            if g.is_null() {
+            let Some(g) = get(b"draw:fill-gradient-name").and_then(|name| r.styles.gradients.get(name)) else {
                 out.color = odp_color(fill_color, DEFAULT_FILL);
                 return Some(out);
-            }
-            let g = &*g;
-            if g.radial != 0 {
+            };
+            if g.radial {
                 // Drawn as the average of its colours
                 let avg = |shift: u32| ((((g.start >> shift) & 0xFF) + ((g.end >> shift) & 0xFF)) / 2) << shift;
                 out.color = avg(16) | avg(8) | avg(0);
@@ -456,16 +416,16 @@ unsafe fn read_fill(r: &mut Reader, c: &OdpCascade, frame: bool) -> Option<Fill>
             Some(out)
         }
         b"bitmap" => {
-            let name = get(c, c"draw:fill-image-name");
-            let href = if name.is_null() { None } else { cstr(glib::g_hash_table_lookup((*r.styles).images, name.cast()).cast::<c_char>()) };
+            let styles = r.styles;
+            let href = get(b"draw:fill-image-name").and_then(|name| styles.images.get(name)).map(Vec::as_slice);
             out.picture = if drawable_picture(href) { picture(r, href) } else { None };
-            if get_bytes(c, c"style:repeat") == Some(b"repeat") {
-                out.tile_w = odp_length(get(c, c"draw:fill-image-width"), 0.0);
-                out.tile_h = odp_length(get(c, c"draw:fill-image-height"), 0.0);
+            if get(b"style:repeat") == Some(b"repeat") {
+                out.tile_w = odp_length(get(b"draw:fill-image-width"), 0.0);
+                out.tile_h = odp_length(get(b"draw:fill-image-height"), 0.0);
             }
             out.picture.is_some().then_some(out)
         }
-        b"hatch" if get_bytes(c, c"draw:fill-hatch-solid") == Some(b"true") => {
+        b"hatch" if get(b"draw:fill-hatch-solid") == Some(b"true") => {
             out.color = odp_color(fill_color, DEFAULT_FILL);
             Some(out)
         }
@@ -483,7 +443,7 @@ fn clamp01(x: f64) -> f64 {
     }
 }
 
-unsafe fn apply_graphic(r: &mut Reader, c: &OdpCascade, s: &mut SlideShape, frame: bool) {
+fn apply_graphic(r: &mut Reader, c: &OdpCascade, s: &mut SlideShape, frame: bool) {
     if let Some(fill) = read_fill(r, c, frame) {
         if fill.picture.is_some() {
             if s.picture.is_none() {
@@ -497,103 +457,103 @@ unsafe fn apply_graphic(r: &mut Reader, c: &OdpCascade, s: &mut SlideShape, fram
             s.gradient_angle = fill.angle;
         }
     }
-    let opacity = odp_percent(get(c, c"draw:opacity"));
+    let get = |key: &[u8]| odp_cascade_get(c, key);
+    let opacity = odp_percent(get(b"draw:opacity"));
     if opacity >= 0.0 {
         s.fill_opacity = clamp01(opacity);
     }
-    let stroke = get_bytes(c, c"draw:stroke");
+    let stroke = get(b"draw:stroke");
     if stroke.map_or(!frame, |st| st != b"none") {
-        s.line = odp_color(get(c, c"svg:stroke-color"), DEFAULT_LINE);
+        s.line = odp_color(get(b"svg:stroke-color"), DEFAULT_LINE);
         s.line_dashed = stroke == Some(b"dash");
-        let w = odp_length(get(c, c"svg:stroke-width"), 0.0);
+        let w = odp_length(get(b"svg:stroke-width"), 0.0);
         s.line_width = if w > 0.5 { w } else { 0.5 };
-        let line_opacity = odp_percent(get(c, c"svg:stroke-opacity"));
+        let line_opacity = odp_percent(get(b"svg:stroke-opacity"));
         if line_opacity >= 0.0 {
             s.line_opacity = clamp01(line_opacity);
         }
     }
-    if get_bytes(c, c"draw:shadow") == Some(b"visible") {
-        s.shadow = odp_color(get(c, c"draw:shadow-color"), 0x808080);
-        s.shadow_dx = odp_length(get(c, c"draw:shadow-offset-x"), 0.2 * CM);
-        s.shadow_dy = odp_length(get(c, c"draw:shadow-offset-y"), 0.2 * CM);
-        let opacity_shadow = odp_percent(get(c, c"draw:shadow-opacity"));
+    if get(b"draw:shadow") == Some(b"visible") {
+        s.shadow = odp_color(get(b"draw:shadow-color"), 0x808080);
+        s.shadow_dx = odp_length(get(b"draw:shadow-offset-x"), 0.2 * CM);
+        s.shadow_dy = odp_length(get(b"draw:shadow-offset-y"), 0.2 * CM);
+        let opacity_shadow = odp_percent(get(b"draw:shadow-opacity"));
         s.shadow_opacity = if opacity_shadow >= 0.0 { opacity_shadow } else { 1.0 };
     }
-    let padding = get(c, c"fo:padding");
-    s.inset_left = odp_length(get(c, c"fo:padding-left"), odp_length(padding, 0.25 * CM));
-    s.inset_right = odp_length(get(c, c"fo:padding-right"), odp_length(padding, 0.25 * CM));
-    s.inset_top = odp_length(get(c, c"fo:padding-top"), odp_length(padding, 0.125 * CM));
-    s.inset_bottom = odp_length(get(c, c"fo:padding-bottom"), odp_length(padding, 0.125 * CM));
-    s.anchor = match get_bytes(c, c"draw:textarea-vertical-align") {
+    let padding = get(b"fo:padding");
+    s.inset_left = odp_length(get(b"fo:padding-left"), odp_length(padding, 0.25 * CM));
+    s.inset_right = odp_length(get(b"fo:padding-right"), odp_length(padding, 0.25 * CM));
+    s.inset_top = odp_length(get(b"fo:padding-top"), odp_length(padding, 0.125 * CM));
+    s.inset_bottom = odp_length(get(b"fo:padding-bottom"), odp_length(padding, 0.125 * CM));
+    s.anchor = match get(b"draw:textarea-vertical-align") {
         Some(b"middle") => ANCHOR_MIDDLE,
         Some(b"bottom") => ANCHOR_BOTTOM,
         _ => ANCHOR_TOP,
     };
     if !frame {
         // Only an explicit setting: the default style says no-wrap
-        s.no_wrap = cstr(odp_cascade_get_explicit(c, c"fo:wrap-option".as_ptr())) == Some(b"no-wrap");
+        s.no_wrap = odp_cascade_get_explicit(c, b"fo:wrap-option") == Some(b"no-wrap");
     }
-    let fit = get_bytes(c, c"draw:fit-to-size");
-    s.shrink_to_fit = get_bytes(c, c"style:shrink-to-fit") == Some(b"true") || fit == Some(b"shrink-to-fit") || fit == Some(b"autofit");
+    let fit = get(b"draw:fit-to-size");
+    s.shrink_to_fit = get(b"style:shrink-to-fit") == Some(b"true") || fit == Some(b"shrink-to-fit") || fit == Some(b"autofit");
 }
 
 // ---- Shapes ----
 
-unsafe fn shape_class<'a>(n: *const OdpNode) -> Option<&'a [u8]> {
-    attr_bytes(n, c"presentation:class")
+fn shape_class(n: &OdpNode) -> Option<&[u8]> {
+    n.attr(b"presentation:class")
 }
 
 /// Styles of a shape: its text style, its presentation or graphic style,
 /// then the defaults
-unsafe fn shape_cascade(r: &Reader, n: *const OdpNode) -> OdpCascade {
+fn shape_cascade<'a>(r: &Reader<'a>, n: &OdpNode) -> OdpCascade<'a> {
     let mut c = OdpCascade::new();
     let st = r.styles;
-    odp_cascade_add(&mut c, st, c"paragraph".as_ptr(), attr(n, c"draw:text-style-name"));
-    let pres = attr(n, c"presentation:style-name");
-    if !pres.is_null() {
-        odp_cascade_add(&mut c, st, c"presentation".as_ptr(), pres);
-    } else if let (Some(cls), Some(master)) = (shape_class(n), cstr(r.master_name)) {
+    odp_cascade_add(&mut c, st, b"paragraph", n.attr(b"draw:text-style-name"));
+    if let Some(pres) = n.attr(b"presentation:style-name") {
+        odp_cascade_add(&mut c, st, b"presentation", Some(pres));
+    } else if let (Some(cls), Some(master)) = (shape_class(n), r.master_name) {
         // No style: the master's style of the class
         let cls: &[u8] = if cls == b"outline" { b"outline1" } else { cls };
-        let name = cstring(&[master, b"-", cls].concat());
-        odp_cascade_add(&mut c, st, c"presentation".as_ptr(), name.as_ptr());
+        let name = [glib::until_nul(master), b"-", cls].concat();
+        odp_cascade_add(&mut c, st, b"presentation", Some(glib::until_nul(&name)));
     }
-    odp_cascade_add(&mut c, st, c"graphic".as_ptr(), attr(n, c"draw:style-name"));
-    odp_cascade_add_default(&mut c, st, c"graphic".as_ptr());
-    odp_cascade_add_default(&mut c, st, c"paragraph".as_ptr());
+    odp_cascade_add(&mut c, st, b"graphic", n.attr(b"draw:style-name"));
+    odp_cascade_add_default(&mut c, st, b"graphic");
+    odp_cascade_add_default(&mut c, st, b"paragraph");
     c
 }
 
-/// The master's frame of a presentation class, NULL if none
-unsafe fn master_frame(r: &Reader, cls: Option<&[u8]>) -> *const OdpNode {
-    let Some(cls) = cls.filter(|_| !r.master.is_null()) else {
-        return null();
-    };
+/// The master's frame of a presentation class, None if none
+fn master_frame<'a>(r: &Reader<'a>, cls: Option<&[u8]>) -> Option<&'a OdpNode> {
+    let master = r.master?;
+    let cls = cls?;
     let alt: Option<&[u8]> = match cls {
         b"subtitle" => Some(b"outline"),
         b"outline" => Some(b"subtitle"),
         _ => None,
     };
-    let mut found: *const OdpNode = null();
-    for &n in children(r.master) {
+    let mut found = None;
+    for n in &master.children {
         let Some(c) = shape_class(n) else {
             continue;
         };
         if c == cls {
-            return n;
+            return Some(n);
         }
-        if found.is_null() && alt == Some(c) {
-            found = n;
+        if found.is_none() && alt == Some(c) {
+            found = Some(n);
         }
     }
     found
 }
 
 /// Box of a frame without its own: the master's frame, or Impress' layout
-unsafe fn placeholder_box(r: &Reader, n: *const OdpNode, s: &mut SlideShape) {
-    let m = master_frame(r, shape_class(n));
-    if !m.is_null() && shape_box(m, s) {
-        return;
+fn placeholder_box(r: &Reader, n: &OdpNode, s: &mut SlideShape) {
+    if let Some(m) = master_frame(r, shape_class(n)) {
+        if shape_box(m, s) {
+            return;
+        }
     }
     let (w, h) = (r.deck.width, r.deck.height);
     let title = shape_class(n) == Some(b"title");
@@ -603,7 +563,7 @@ unsafe fn placeholder_box(r: &Reader, n: *const OdpNode, s: &mut SlideShape) {
     s.h = if title { 0.17 * h } else { 0.68 * h };
 }
 
-unsafe fn text_background(r: &Reader, s: &SlideShape) -> u32 {
+fn text_background(r: &Reader, s: &SlideShape) -> u32 {
     if s.fill != NO_COLOR && s.fill_opacity >= 0.5 {
         s.fill
     } else {
@@ -611,24 +571,32 @@ unsafe fn text_background(r: &Reader, s: &SlideShape) -> u32 {
     }
 }
 
-unsafe fn text_context(r: &Reader, c: &OdpCascade, s: &SlideShape) -> OdpTextContext {
-    OdpTextContext { styles: r.styles, base: *c, outline_prefix: null(), list: null(), page_number: r.page_index + 1, footer: r.footer, date_time: r.date_time, header: r.header, background: text_background(r, s), default_size: 0.0 }
+fn text_context<'r>(r: &'r Reader, c: &OdpCascade<'r>, s: &SlideShape) -> OdpTextContext<'r> {
+    OdpTextContext {
+        styles: r.styles,
+        base: *c,
+        outline_prefix: None,
+        list: None,
+        page_number: r.page_index + 1,
+        footer: r.footer.as_deref(),
+        date_time: r.date_time.as_deref(),
+        header: r.header.as_deref(),
+        background: text_background(r, s),
+        default_size: 0.0,
+    }
 }
 
-unsafe fn shape_text(r: &Reader, n: *const OdpNode, c: &OdpCascade, s: &mut SlideShape, container: *const OdpNode) {
-    let mut ctx = text_context(r, c, s);
+fn shape_text(r: &Reader, n: &OdpNode, c: &OdpCascade, s: &mut SlideShape, container: &OdpNode) {
     let cls = shape_class(n);
-    let mut prefix = None;
-    if cls == Some(b"outline") {
-        if let Some(master) = cstr(r.master_name) {
-            let p = cstring(&[master, b"-outline"].concat());
-            ctx.outline_prefix = p.as_ptr();
-            prefix = Some(p);
-        }
-    }
-    ctx.list = odp_styles_style_list(r.styles, c"presentation".as_ptr(), attr(n, c"presentation:style-name"));
-    if ctx.list.is_null() {
-        ctx.list = odp_styles_style_list(r.styles, c"graphic".as_ptr(), attr(n, c"draw:style-name"));
+    let prefix = match (cls, r.master_name) {
+        (Some(b"outline"), Some(master)) => Some([glib::until_nul(master), b"-outline"].concat()),
+        _ => None,
+    };
+    let mut ctx = text_context(r, c, s);
+    ctx.outline_prefix = prefix.as_deref();
+    ctx.list = odp_styles_style_list(r.styles, b"presentation", n.attr(b"presentation:style-name"));
+    if ctx.list.is_none() {
+        ctx.list = odp_styles_style_list(r.styles, b"graphic", n.attr(b"draw:style-name"));
     }
     // Sizes of Impress' default styles when the file has none
     let body = cls == Some(b"outline") || cls == Some(b"subtitle");
@@ -639,11 +607,10 @@ unsafe fn shape_text(r: &Reader, n: *const OdpNode, c: &OdpCascade, s: &mut Slid
     } else {
         18.0
     };
-    odp_text_paragraphs((&ctx as *const OdpTextContext).cast(), container.cast(), &mut s.paragraphs);
-    drop(prefix);
+    odp_text_paragraphs(&ctx, Some(container), &mut s.paragraphs);
 }
 
-unsafe fn frame_shape(r: &mut Reader, n: *const OdpNode) -> Option<SlideShape> {
+fn frame_shape(r: &mut Reader, n: &OdpNode) -> Option<SlideShape> {
     let mut shape = SlideShape::new();
     let s = &mut shape;
     if !shape_box(n, s) {
@@ -651,17 +618,16 @@ unsafe fn frame_shape(r: &mut Reader, n: *const OdpNode) -> Option<SlideShape> {
     }
     let c = shape_cascade(r, n);
     apply_graphic(r, &c, s, true);
-    let text_box = odp_node_child(n, c"draw:text-box".as_ptr());
-    let table = odp_node_child(n, c"table:table".as_ptr());
-    if !table.is_null() {
+    let text_box = n.child(b"draw:text-box");
+    if let Some(table) = n.child(b"table:table") {
         // A table paints its cells, not the frame
         s.fill = NO_COLOR;
         s.line = NO_COLOR;
         s.shadow = NO_COLOR;
         s.picture = None;
         let ctx = text_context(r, &c, s);
-        s.table = odp_text_table((&ctx as *const OdpTextContext).cast(), table.cast(), s.w, s.h);
-    } else if !text_box.is_null() {
+        s.table = odp_text_table(&ctx, table, s.w, s.h);
+    } else if let Some(text_box) = text_box {
         shape_text(r, n, &c, s, text_box);
     } else {
         let href = frame_picture(n);
@@ -673,27 +639,27 @@ unsafe fn frame_shape(r: &mut Reader, n: *const OdpNode) -> Option<SlideShape> {
     Some(shape)
 }
 
-unsafe fn drawing_shape(r: &mut Reader, n: *const OdpNode) -> Option<SlideShape> {
+fn drawing_shape(r: &mut Reader, n: &OdpNode) -> Option<SlideShape> {
     let mut shape = SlideShape::new();
     let s = &mut shape;
-    let line = is(n, c"draw:line") || is(n, c"draw:connector");
+    let line = n.is(b"draw:line") || n.is(b"draw:connector");
     if line {
         line_box(n, s);
     } else if !shape_box(n, s) {
         return None;
     }
-    if is(n, c"draw:ellipse") || is(n, c"draw:circle") {
+    if n.is(b"draw:ellipse") || n.is(b"draw:circle") {
         s.geometry = GEOM_ELLIPSE;
-    } else if is(n, c"draw:rect") && !attr(n, c"draw:corner-radius").is_null() && odp_length(attr(n, c"draw:corner-radius"), 0.0) > 0.0 {
+    } else if n.is(b"draw:rect") && n.attr(b"draw:corner-radius").is_some() && odp_length(n.attr(b"draw:corner-radius"), 0.0) > 0.0 {
         s.geometry = GEOM_ROUND_RECT;
-    } else if is(n, c"draw:polygon") || is(n, c"draw:polyline") || is(n, c"draw:path") {
+    } else if n.is(b"draw:polygon") || n.is(b"draw:polyline") || n.is(b"draw:path") {
         viewbox_path(n, s);
-    } else if is(n, c"draw:custom-shape") {
-        custom_geometry(odp_node_child(n, c"draw:enhanced-geometry".as_ptr()), s);
+    } else if n.is(b"draw:custom-shape") {
+        custom_geometry(n.child(b"draw:enhanced-geometry"), s);
     }
     let c = shape_cascade(r, n);
     apply_graphic(r, &c, s, false);
-    if line || is(n, c"draw:polyline") || (is(n, c"draw:path") && !path_closed(s)) {
+    if line || n.is(b"draw:polyline") || (n.is(b"draw:path") && !path_closed(s)) {
         s.fill = NO_COLOR;
         s.picture = None;
     }
@@ -711,13 +677,13 @@ fn field_hidden(r: &Reader, cls: Option<&[u8]>) -> bool {
     }
 }
 
-const DRAWINGS: [&CStr; 10] = [c"draw:rect", c"draw:ellipse", c"draw:circle", c"draw:line", c"draw:connector", c"draw:polygon", c"draw:polyline", c"draw:path", c"draw:custom-shape", c"draw:caption"];
+const DRAWINGS: [&[u8]; 10] = [b"draw:rect", b"draw:ellipse", b"draw:circle", b"draw:line", b"draw:connector", b"draw:polygon", b"draw:polyline", b"draw:path", b"draw:custom-shape", b"draw:caption"];
 
-unsafe fn add_shape(r: &mut Reader, n: *const OdpNode, depth: c_int) {
-    if r.slide.shapes.len() >= MAX_SHAPES as usize || (*n).name.is_null() {
+fn add_shape(r: &mut Reader, n: &OdpNode, depth: c_int) {
+    if r.slide.shapes.len() >= MAX_SHAPES as usize || n.name.is_none() {
         return;
     }
-    if is(n, c"draw:g") || is(n, c"draw:a") {
+    if n.is(b"draw:g") || n.is(b"draw:a") {
         if depth < MAX_GROUP_DEPTH {
             add_shapes(r, n, depth + 1);
         }
@@ -725,15 +691,15 @@ unsafe fn add_shape(r: &mut Reader, n: *const OdpNode, depth: c_int) {
     }
     // Placeholders show nothing in a slide show; a master's fields only
     // when the page shows them
-    if attr_bytes(n, c"presentation:placeholder") == Some(b"true") {
+    if n.attr(b"presentation:placeholder") == Some(b"true") {
         return;
     }
     if r.in_master && field_hidden(r, shape_class(n)) {
         return;
     }
-    let s = if is(n, c"draw:frame") {
+    let s = if n.is(b"draw:frame") {
         frame_shape(r, n)
-    } else if DRAWINGS.iter().any(|d| is(n, d)) {
+    } else if DRAWINGS.iter().any(|d| n.is(d)) {
         drawing_shape(r, n)
     } else {
         None
@@ -743,21 +709,21 @@ unsafe fn add_shape(r: &mut Reader, n: *const OdpNode, depth: c_int) {
     }
 }
 
-unsafe fn add_shapes(r: &mut Reader, parent: *const OdpNode, depth: c_int) {
-    for &n in children(parent) {
+fn add_shapes(r: &mut Reader, parent: &OdpNode, depth: c_int) {
+    for n in &parent.children {
         add_shape(r, n, depth);
     }
 }
 
 // ---- Pages ----
 
-unsafe fn page_background(r: &mut Reader, page: *const OdpNode) {
+fn page_background(r: &mut Reader, page: &OdpNode) {
     let mut c = OdpCascade::new();
-    odp_cascade_add(&mut c, r.styles, c"drawing-page".as_ptr(), attr(page, c"draw:style-name"));
-    let kind = get_bytes(&c, c"draw:fill");
-    if (kind.is_none() || kind == Some(b"none")) && get_bytes(&c, c"presentation:background-visible") != Some(b"false") {
+    odp_cascade_add(&mut c, r.styles, b"drawing-page", page.attr(b"draw:style-name"));
+    let kind = odp_cascade_get(&c, b"draw:fill");
+    if (kind.is_none() || kind == Some(b"none")) && odp_cascade_get(&c, b"presentation:background-visible") != Some(b"false") {
         c.n = 0;
-        odp_cascade_add(&mut c, r.styles, c"drawing-page".as_ptr(), attr(r.master, c"draw:style-name"));
+        odp_cascade_add(&mut c, r.styles, b"drawing-page", r.master.and_then(|m| m.attr(b"draw:style-name")));
     }
     if let Some(fill) = read_fill(r, &c, true) {
         let slide = &mut r.slide;
@@ -773,56 +739,51 @@ unsafe fn page_background(r: &mut Reader, page: *const OdpNode) {
 }
 
 /// Whether the page (or its master) shows a field; default otherwise
-unsafe fn page_shows(r: &Reader, page: *const OdpNode, key: &CStr, fallback: bool) -> bool {
+fn page_shows(r: &Reader, page: &OdpNode, key: &[u8], fallback: bool) -> bool {
     let mut c = OdpCascade::new();
-    odp_cascade_add(&mut c, r.styles, c"drawing-page".as_ptr(), attr(page, c"draw:style-name"));
-    odp_cascade_add(&mut c, r.styles, c"drawing-page".as_ptr(), attr(r.master, c"draw:style-name"));
-    get_bytes(&c, key).map_or(fallback, |v| v == b"true")
+    odp_cascade_add(&mut c, r.styles, b"drawing-page", page.attr(b"draw:style-name"));
+    odp_cascade_add(&mut c, r.styles, b"drawing-page", r.master.and_then(|m| m.attr(b"draw:style-name")));
+    odp_cascade_get(&c, key).map_or(fallback, |v| v == b"true")
 }
 
-unsafe fn read_decls(r: &mut Reader, presentation: *const OdpNode) {
-    for &n in children(presentation) {
-        let kind: &[u8] = if is(n, c"presentation:footer-decl") {
+/// Today in the locale's date format (g_date_time_format() "%x")
+fn today() -> Vec<u8> {
+    ::glib::DateTime::now_local().and_then(|now| now.format("%x")).map(|t| t.as_bytes().to_vec()).unwrap_or_default()
+}
+
+fn read_decls(r: &mut Reader, presentation: &OdpNode) {
+    for n in &presentation.children {
+        let kind: &[u8] = if n.is(b"presentation:footer-decl") {
             b"footer"
-        } else if is(n, c"presentation:header-decl") {
+        } else if n.is(b"presentation:header-decl") {
             b"header"
-        } else if is(n, c"presentation:date-time-decl") {
+        } else if n.is(b"presentation:date-time-decl") {
             b"date-time"
         } else {
             continue;
         };
-        let Some(name) = attr_bytes(n, c"presentation:name") else {
+        let Some(name) = n.attr(b"presentation:name") else {
             continue;
         };
-        let text = if kind == b"date-time" && attr_bytes(n, c"presentation:source") != Some(b"fixed") {
-            let now = g_date_time_new_now_local();
-            let t = glib::take(g_date_time_format(now, c"%x".as_ptr()));
-            g_date_time_unref(now);
-            t
-        } else {
-            glib::take(odp_node_text(n))
-        };
-        r.decls.insert([kind, b"/", name].concat(), cstring(&text.unwrap_or_default()));
+        let text = if kind == b"date-time" && n.attr(b"presentation:source") != Some(b"fixed") { today() } else { odp_node_text(Some(n)) };
+        r.decls.insert([kind, b"/", glib::until_nul(name)].concat(), glib::until_nul(&text).to_vec());
     }
 }
 
-fn decl(r: &Reader, kind: &[u8], name: Option<&[u8]>) -> *const c_char {
-    name.and_then(|n| r.decls.get(&[kind, b"/", n].concat())).map_or(null(), |t| t.as_ptr())
+fn decl(r: &Reader, kind: &[u8], name: Option<&[u8]>) -> Option<Vec<u8>> {
+    name.and_then(|n| r.decls.get(&[kind, b"/", n].concat())).cloned()
 }
 
 /// Text of a frame's text box (empty: None)
-unsafe fn box_text(n: *const OdpNode) -> Option<Vec<u8>> {
-    glib::take(odp_node_text(odp_node_child(n, c"draw:text-box".as_ptr()))).filter(|t| !t.is_empty())
+fn box_text(n: &OdpNode) -> Option<Vec<u8>> {
+    Some(odp_node_text(n.child(b"draw:text-box"))).filter(|t| !t.is_empty())
 }
 
-unsafe fn page_notes(page: *const OdpNode) -> Option<Vec<u8>> {
-    let notes = odp_node_child(page, c"presentation:notes".as_ptr());
-    if notes.is_null() {
-        return None;
-    }
+fn page_notes(page: &OdpNode) -> Option<Vec<u8>> {
+    let notes = page.child(b"presentation:notes")?;
     let mut out = Vec::new();
-    for &n in children(notes) {
-        if is(n, c"draw:frame") && shape_class(n).map_or(true, |c| c == b"notes") {
+    for n in &notes.children {
+        if n.is(b"draw:frame") && shape_class(n).map_or(true, |c| c == b"notes") {
             if let Some(text) = box_text(n) {
                 if !out.is_empty() {
                     out.push(b'\n');
@@ -834,9 +795,9 @@ unsafe fn page_notes(page: *const OdpNode) -> Option<Vec<u8>> {
     (!out.is_empty()).then(|| glib::until_nul(&out).to_vec())
 }
 
-unsafe fn page_title(page: *const OdpNode) -> Option<Vec<u8>> {
-    for &n in children(page) {
-        if is(n, c"draw:frame") && shape_class(n) == Some(b"title") {
+fn page_title(page: &OdpNode) -> Option<Vec<u8>> {
+    for n in &page.children {
+        if n.is(b"draw:frame") && shape_class(n) == Some(b"title") {
             if let Some(text) = box_text(n) {
                 return Some(glib::until_nul(&text).to_vec());
             }
@@ -845,26 +806,28 @@ unsafe fn page_title(page: *const OdpNode) -> Option<Vec<u8>> {
     None
 }
 
-unsafe fn read_page(r: &mut Reader, page: *const OdpNode) -> Slide {
+fn read_page<'a>(r: &mut Reader<'a>, page: &'a OdpNode) -> Slide {
     r.slide = Slide::new();
-    let masters = (*r.styles).masters;
-    r.master_name = attr(page, c"draw:master-page-name");
-    if r.master_name.is_null() || g_hash_table_contains(masters, r.master_name.cast()) == 0 {
-        r.master_name = (*r.styles).first_master;
+    let styles = r.styles;
+    r.master_name = page.attr(b"draw:master-page-name");
+    if !r.master_name.is_some_and(|m| styles.masters.contains_key(m)) {
+        r.master_name = styles.first_master.as_deref();
     }
-    r.master = if r.master_name.is_null() { null() } else { glib::g_hash_table_lookup(masters, r.master_name.cast()) as *const OdpNode };
+    r.master = styles.master(r.master_name);
     page_background(r, page);
-    r.show_footer = page_shows(r, page, c"presentation:display-footer", true);
-    r.show_date_time = page_shows(r, page, c"presentation:display-date-time", true);
-    r.show_header = page_shows(r, page, c"presentation:display-header", true);
-    r.show_page_number = page_shows(r, page, c"presentation:display-page-number", false);
-    r.footer = decl(r, b"footer", attr_bytes(page, c"presentation:use-footer-name"));
-    r.date_time = decl(r, b"date-time", attr_bytes(page, c"presentation:use-date-time-name"));
-    r.header = decl(r, b"header", attr_bytes(page, c"presentation:use-header-name"));
-    if !r.master.is_null() && page_shows(r, page, c"presentation:background-objects-visible", true) {
-        r.in_master = true;
-        add_shapes(r, r.master, 0);
-        r.in_master = false;
+    r.show_footer = page_shows(r, page, b"presentation:display-footer", true);
+    r.show_date_time = page_shows(r, page, b"presentation:display-date-time", true);
+    r.show_header = page_shows(r, page, b"presentation:display-header", true);
+    r.show_page_number = page_shows(r, page, b"presentation:display-page-number", false);
+    r.footer = decl(r, b"footer", page.attr(b"presentation:use-footer-name"));
+    r.date_time = decl(r, b"date-time", page.attr(b"presentation:use-date-time-name"));
+    r.header = decl(r, b"header", page.attr(b"presentation:use-header-name"));
+    if let Some(master) = r.master {
+        if page_shows(r, page, b"presentation:background-objects-visible", true) {
+            r.in_master = true;
+            add_shapes(r, master, 0);
+            r.in_master = false;
+        }
     }
     add_shapes(r, page, 0);
     let mut slide = std::mem::replace(&mut r.slide, Slide::new());
@@ -873,112 +836,89 @@ unsafe fn read_page(r: &mut Reader, page: *const OdpNode) -> Slide {
     slide
 }
 
-unsafe fn read_deck(path: *const c_char, picture_pages: c_uint, error: *mut *mut c_void) -> Option<SlideDeck> {
-    let zip = zip_reader_open(path, error.cast());
-    if zip.is_null() {
-        return None;
+fn invalid(message: &[u8]) -> ::glib::Error {
+    glib::io_error(::gio::IOErrorEnum::InvalidData, message)
+}
+
+fn read_deck(path: &[u8], picture_pages: c_uint) -> Result<SlideDeck, ::glib::Error> {
+    let zip = ZipReader::open(path)?;
+    if !zip.has(b"content.xml") {
+        return Err(invalid(tr("not an OpenDocument file (no content.xml)").to_bytes()));
     }
-    if zip_reader_has(zip, c"content.xml".as_ptr()) == 0 {
-        zip_reader_free(zip);
-        g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, tr("not an OpenDocument file (no content.xml)").as_ptr());
-        return None;
-    }
-    let content = odp_node_parse(zip.cast(), c"content.xml".as_ptr(), MAX_PART, 0, error);
-    if content.is_null() {
-        zip_reader_free(zip);
-        return None;
-    }
-    let body = odp_node_child(content, c"office:body".as_ptr());
-    let presentation = odp_node_child(body, c"office:presentation".as_ptr());
-    if presentation.is_null() {
-        odp_node_free(content);
-        zip_reader_free(zip);
-        g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, tr("not an OpenDocument presentation").as_ptr());
-        return None;
-    }
-    let styles_root = odp_node_parse(zip.cast(), c"styles.xml".as_ptr(), MAX_PART, 1, null_mut());
+    let content = odp_node_parse(&zip, b"content.xml", MAX_PART, false)?.expect("a part that is not optional");
+    let Some(presentation) = content.child(b"office:body").and_then(|b| b.child(b"office:presentation")) else {
+        return Err(invalid(tr("not an OpenDocument presentation").to_bytes()));
+    };
+    let styles_root = odp_node_parse(&zip, b"styles.xml", MAX_PART, true).ok().flatten();
+    let mut styles = OdpStyles::new();
+    styles.add(styles_root.as_ref());
+    styles.add(Some(&content));
     let mut r = Reader {
-        zip,
-        styles: odp_styles_new(),
+        zip: &zip,
+        styles: &styles,
         deck: SlideDeck::new(0.0, 0.0),
         pictures: HashMap::new(),
         decls: HashMap::new(),
         picture_pages,
         page_index: 0,
-        master_name: null(),
-        master: null(),
+        master_name: None,
+        master: None,
         in_master: false,
         show_footer: false,
         show_date_time: false,
         show_header: false,
         show_page_number: false,
-        footer: null(),
-        date_time: null(),
-        header: null(),
+        footer: None,
+        date_time: None,
+        header: None,
         slide: Slide::new(),
     };
-    odp_styles_add(r.styles, styles_root);
-    odp_styles_add(r.styles, content);
     read_decls(&mut r, presentation);
 
     // Page size of the first page's master
-    let first = odp_node_child(presentation, c"draw:page".as_ptr());
-    let master = attr(first, c"draw:master-page-name");
-    let (mut width, mut height) = (28.0 * CM, 15.75 * CM);
-    if odp_styles_page_size(r.styles, master, &mut width, &mut height) == 0 {
-        odp_styles_page_size(r.styles, (*r.styles).first_master, &mut width, &mut height);
-    }
+    let master = presentation.child(b"draw:page").and_then(|first| first.attr(b"draw:master-page-name"));
+    let (width, height) = odp_styles_page_size(&styles, master).or_else(|| odp_styles_page_size(&styles, styles.first_master.as_deref())).unwrap_or((28.0 * CM, 15.75 * CM));
     r.deck = SlideDeck::new(width, height);
     let mut defaults = OdpCascade::new();
-    odp_cascade_add_default(&mut defaults, r.styles, c"graphic".as_ptr());
-    let face = get(&defaults, c"style:font-name");
-    let family = odp_styles_font(r.styles, face);
-    r.deck.font = if family.is_null() { glib::take(odp_first_family(get(&defaults, c"fo:font-family"))) } else { cstr(family).map(<[u8]>::to_vec) };
+    odp_cascade_add_default(&mut defaults, &styles, b"graphic");
+    r.deck.font = match odp_styles_font(&styles, odp_cascade_get(&defaults, b"style:font-name")) {
+        Some(family) => Some(family.to_vec()),
+        None => odp_first_family(odp_cascade_get(&defaults, b"fo:font-family")),
+    };
 
-    for &page in children(presentation) {
+    for page in &presentation.children {
         if r.deck.slides.len() >= MAX_SLIDES as usize {
             break;
         }
-        if !is(page, c"draw:page") {
+        if !page.is(b"draw:page") {
             continue;
         }
         r.page_index = r.deck.slides.len() as c_uint;
         let slide = read_page(&mut r, page);
         r.deck.slides.push(slide);
     }
-    odp_styles_free(r.styles);
-    odp_node_free(styles_root);
-    odp_node_free(content);
-    zip_reader_free(zip);
-    Some(r.deck)
+    Ok(r.deck)
 }
 
-/// # Safety
-/// `path` is a C string, `error` NULL or a GError location.
-pub unsafe fn odp_read_deck(path: *const c_char, error: *mut *mut c_void) -> Option<SlideDeck> {
-    read_deck(path, c_uint::MAX, error)
+/// The slides of a presentation file
+pub fn odp_read_deck(path: &[u8]) -> Result<SlideDeck, ::glib::Error> {
+    read_deck(path, c_uint::MAX)
 }
 
-/// # Safety
-/// `path` is a C string; `name` and `size_text` NULL or C strings;
-/// `n_slides` NULL or writable; `error` NULL or a GError location.
-pub unsafe extern "C" fn odp_file_preview(path: *const c_char, name: *const c_char, size_text: *const c_char, n_slides: *mut c_uint, zoom: f64, max_drawn: c_uint, error: *mut *mut c_void) -> *mut PreviewDoc {
-    // Pictures of the slides drawn only
-    let Some(deck) = read_deck(path, max_drawn, error) else {
-        return null_mut();
-    };
+/// The preview of a presentation file (size_text: the file's size, in the
+/// subtitle; max_drawn: the slides drawn, the only ones whose pictures are
+/// read), and its number of slides
+pub fn odp_file_preview(path: &[u8], name: &[u8], size_text: Option<&[u8]>, zoom: f64, max_drawn: c_uint) -> Result<(OwnedDoc, c_uint), ::glib::Error> {
+    let deck = read_deck(path, max_drawn)?;
     let n = deck.slides.len() as c_uint;
-    if !n_slides.is_null() {
-        *n_slides = n;
-    }
     let mut subtitle = tr("OpenDocument presentation").into_bytes();
     subtitle.extend_from_slice(" · ".as_bytes());
     subtitle.extend(glib::printf_u(&ntr("%u slide", "%u slides", n as u64), &[n]));
-    if let Some(s) = cstr(size_text) {
+    if let Some(s) = size_text {
         subtitle.extend_from_slice(" · ".as_bytes());
         subtitle.extend_from_slice(s);
     }
-    slide_deck_preview(&deck, cstr(name).unwrap_or_default(), Some(&subtitle), max_drawn, zoom).into_raw()
+    Ok((slide_deck_preview(&deck, name, Some(&subtitle), max_drawn, zoom), n))
 }
 
 #[cfg(test)]

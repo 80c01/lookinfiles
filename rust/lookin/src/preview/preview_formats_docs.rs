@@ -277,16 +277,13 @@ pub(super) unsafe fn build_ebook(input: &PreviewInput, _cancellable: *mut c_void
 pub(super) unsafe fn build_presentation(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let size = super::size_text(input.size);
     let drawn = if input.whole != 0 { c_uint::MAX } else { MAX_DRAWN };
-    if is_opendocument(input) {
-        odp_reader::odp_file_preview(input.path, input.name, size.ptr(), null_mut(), input.zoom, drawn, error)
-    } else {
-        let (path, name) = (glib::cstr(input.path).unwrap_or_default(), glib::cstr(input.name).unwrap_or_default());
-        match pptx::pptx_file_preview(path, name, glib::cstr(size.ptr()), input.zoom, drawn) {
-            Ok((doc, _)) => doc.into_raw(),
-            Err(e) => {
-                glib::set_gerror(error, e);
-                null_mut()
-            }
+    let (path, name) = (glib::cstr(input.path).unwrap_or_default(), glib::cstr(input.name).unwrap_or_default());
+    let preview = if is_opendocument(input) { odp_reader::odp_file_preview(path, name, glib::cstr(size.ptr()), input.zoom, drawn) } else { pptx::pptx_file_preview(path, name, glib::cstr(size.ptr()), input.zoom, drawn) };
+    match preview {
+        Ok((doc, _)) => doc.into_raw(),
+        Err(e) => {
+            glib::set_gerror(error, e);
+            null_mut()
         }
     }
 }
@@ -595,7 +592,14 @@ pub(super) unsafe fn build_document(input: &PreviewInput, _cancellable: *mut c_v
     }
     if input.raw == 0 {
         let size = super::size_text(input.size);
-        return odt_reader::odt_file_pages(input.path, input.name, size.ptr(), MAX_TEXT, input.zoom, error);
+        let (path, name) = (glib::cstr(input.path).unwrap_or_default(), glib::cstr(input.name).unwrap_or_default());
+        return match odt_reader::odt_file_pages(path, name, glib::cstr(size.ptr()), MAX_TEXT, input.zoom) {
+            Ok(doc) => doc.into_raw(),
+            Err(e) => {
+                glib::set_gerror(error, e);
+                null_mut()
+            }
+        };
     }
     // The text view (m)
     match odf::odf_file_to_html(glib::cstr(input.path).unwrap_or_default(), MAX_TEXT) {

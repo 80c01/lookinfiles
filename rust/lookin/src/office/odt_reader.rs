@@ -2,16 +2,20 @@
 //! element tree and the styles of odp_styles written with
 //! doc_writer.
 
-use crate::office::odp_styles::{odp_cascade_add, odp_cascade_add_default, odp_cascade_append, odp_cascade_font_size, odp_cascade_get, odp_cascade_get_either, odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_list_label, odp_node_attr, odp_node_child, odp_node_find, odp_node_free, odp_node_is, odp_node_parse, odp_node_text, odp_styles_add, odp_styles_font, odp_styles_free, odp_styles_list, odp_styles_new, odp_styles_page_margins, odp_styles_page_size};
-use crate::preview::preview_doc::PreviewDoc;
-use crate::formats::zip_reader::{zip_reader_free, zip_reader_get_size, zip_reader_has, zip_reader_open, zip_reader_read, ZipReader};
-use crate::formats::zip_xml::zip_xml_resolve;
+#![forbid(unsafe_code)]
+
+use crate::formats::zip_reader::ZipReader;
+use crate::formats::zip_xml::xml_resolve;
 use crate::gettext::tr;
-use crate::glib::{self, cstr, cstring, GHashTable, GPtrArray, Gboolean};
-use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocPara, DocRun};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::{null, null_mut};
+use crate::glib;
 use crate::office::doc_pages::doc_pages_preview;
+use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocPara, DocRun};
+use crate::office::odp_styles::{
+    odp_cascade_add, odp_cascade_add_default, odp_cascade_append, odp_cascade_font_size, odp_cascade_get, odp_cascade_get_either, odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_list_label, odp_node_parse, odp_node_text, odp_styles_font, odp_styles_list, odp_styles_page_margins,
+    odp_styles_page_size, OdpCascade, OdpList, OdpNode, OdpStyles, LIST_LEVELS,
+};
+use crate::preview::preview_doc::OwnedDoc;
+use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 64 * 1024 * 1024;
 const MAX_IMAGE: usize = 16 * 1024 * 1024; // one picture
@@ -21,152 +25,60 @@ const MAX_REPEAT: c_int = 64; // repeated cells
 const DEFAULT_SIZE: f64 = 12.0;
 const DEFAULT_LABEL_WIDTH: f64 = 18.0; // list labels without a width
 const LINE_BREAK: &[u8] = "\u{2028}".as_bytes();
-pub(crate) const LIST_LEVELS: usize = 10; // ODP_LIST_LEVELS
-pub(crate) const CASCADE_MAX: usize = 48; // ODP_CASCADE_MAX
 const COLOR_NONE: u32 = 0xFFFF_FFFF;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 // PreviewAlign
 const ALIGN_LEFT: c_int = 0;
 const ALIGN_CENTER: c_int = 1;
 const ALIGN_RIGHT: c_int = 2;
 const ALIGN_JUSTIFY: c_int = 3;
 
-/// OdpNode (odp_styles.rs): an element, or a run of text (name NULL)
-#[repr(C)]
-pub struct OdpNode {
-    pub(crate) name: *mut c_char,
-    pub(crate) attr_names: *mut *mut c_char,
-    pub(crate) attr_values: *mut *mut c_char,
-    pub(crate) text: *mut c_char,
-    pub(crate) children: *mut GPtrArray,
-}
-
-/// OdpListLevel (odp_styles.rs)
-#[repr(C)]
-pub struct OdpListLevel {
-    pub(crate) set: Gboolean,
-    pub(crate) numbered: Gboolean,
-    pub(crate) bullet: *mut c_char,
-    pub(crate) num_format: *mut c_char,
-    pub(crate) num_prefix: *mut c_char,
-    pub(crate) num_suffix: *mut c_char,
-    pub(crate) start: c_int,
-    pub(crate) space_before: f64,
-    pub(crate) min_label_width: f64,
-    pub(crate) label_alignment: Gboolean,
-    pub(crate) margin_left: f64,
-    pub(crate) text_indent: f64,
-    pub(crate) font: *mut c_char,
-    pub(crate) size_percent: f64,
-    pub(crate) color: u32,
-}
-
-/// OdpList
-#[repr(C)]
-pub struct OdpList {
-    pub(crate) levels: [OdpListLevel; LIST_LEVELS],
-}
-
-/// The first fields of OdpStyles (odp_styles.rs)
-#[repr(C)]
-pub struct OdpStyles {
-    pub(crate) styles: *mut GHashTable,
-    pub(crate) defaults: *mut GHashTable,
-    pub(crate) lists: *mut GHashTable,
-    pub(crate) fonts: *mut GHashTable,
-    pub(crate) gradients: *mut GHashTable,
-    pub(crate) images: *mut GHashTable,
-    pub(crate) layouts: *mut GHashTable,
-    pub(crate) masters: *mut GHashTable,
-    pub(crate) templates: *mut GHashTable,
-    pub(crate) first_master: *mut c_char,
-}
-
-/// OdpCascade
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct OdpCascade {
-    pub(crate) chain: [*const c_void; CASCADE_MAX],
-    pub(crate) n: c_uint,
-}
-
-impl OdpCascade {
-    pub(crate) fn new() -> OdpCascade {
-        OdpCascade { chain: [null(); CASCADE_MAX], n: 0 }
-    }
-}
-
-extern "C" {
-    fn g_hash_table_contains(table: *mut GHashTable, key: *const c_void) -> Gboolean;
-    fn g_bytes_get_size(bytes: *mut c_void) -> usize;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-}
-
-/// OdtDocument (odt_reader.rs): a text document read
+/// A text document read
 pub struct OdtDocument {
     pub body: DocModel,
     pub header: Option<DocModel>, // of the master page
     pub footer: Option<DocModel>,
     pub page: DocPageSetup,
-    pub title: *mut c_char, // meta.xml, NULL: none
-    pub author: *mut c_char,
-    pub truncated: Gboolean, // stopped after max_text characters
+    pub title: Option<Vec<u8>>, // meta.xml
+    pub author: Option<Vec<u8>>,
+    pub truncated: bool, // stopped after max_text characters
 }
 
-struct Ctx {
-    zip: *mut ZipReader,
-    styles: *const OdpStyles,
+struct Ctx<'a, 't> {
+    zip: &'a ZipReader,
+    styles: &'a OdpStyles<'t>,
     w: DocBuilder,
     max_text: usize,
     truncated: bool,
-    image_bytes: *mut usize,
+    image_bytes: usize,
     default_size: f64,
     last_space: bool, // collapse white space: a space written last
 }
 
 #[derive(Clone, Copy)]
-struct ListState {
-    list: *const OdpList,
+struct ListState<'a> {
+    list: Option<&'a OdpList>,
     level: c_int,   // 1-based, 0: not in a list
     labelled: bool, // first paragraph of a list item
     counters: [c_int; LIST_LEVELS],
 }
 
-const NO_LIST: ListState = ListState { list: null(), level: 0, labelled: false, counters: [0; LIST_LEVELS] };
-
-unsafe fn is(n: *const OdpNode, name: &CStr) -> bool {
-    odp_node_is(n, name.as_ptr()) != 0
-}
-
-unsafe fn node_attr<'a>(n: *const OdpNode, name: &CStr) -> Option<&'a [u8]> {
-    cstr(odp_node_attr(n, name.as_ptr()))
-}
-
-unsafe fn children<'a>(n: *const OdpNode) -> &'a [*mut OdpNode] {
-    glib::ptr_array_items::<OdpNode>((*n).children)
-}
-
-unsafe fn get<'a>(c: &OdpCascade, key: &CStr) -> Option<&'a [u8]> {
-    cstr(odp_cascade_get(c, key.as_ptr()))
-}
+const NO_LIST: ListState = ListState { list: None, level: 0, labelled: false, counters: [0; LIST_LEVELS] };
 
 // ---- Runs ----
 
-/// Run properties from a cascade; the family to free with it
-unsafe fn style_run(ctx: &Ctx, c: &OdpCascade, link: bool) -> DocRun {
+/// Run properties from a cascade
+fn style_run(ctx: &Ctx, c: &OdpCascade, link: bool) -> DocRun {
+    let get = |key: &[u8]| odp_cascade_get(c, key);
     let mut r = DocRun::plain();
-    let mut is_family: Gboolean = 0;
-    let font = odp_cascade_get_either(c, c"style:font-name".as_ptr(), c"fo:font-family".as_ptr(), &mut is_family);
-    r.font = if is_family != 0 { glib::take(odp_first_family(font)) } else { cstr(odp_styles_font(ctx.styles, font)).map(<[u8]>::to_vec) };
+    let (font, is_family) = odp_cascade_get_either(c, b"style:font-name", b"fo:font-family");
+    r.font = if is_family { odp_first_family(font) } else { odp_styles_font(ctx.styles, font).map(<[u8]>::to_vec) };
     r.size = odp_cascade_font_size(c, ctx.default_size);
-    r.bold = get(c, c"fo:font-weight").is_some_and(|w| w == b"bold" || glib::atoi(w) >= 600);
-    r.italic = get(c, c"fo:font-style").is_some_and(|s| s == b"italic" || s == b"oblique");
-    r.underline = get(c, c"style:text-underline-style").is_some_and(|u| u != b"none");
-    r.strike = get(c, c"style:text-line-through-style").is_some_and(|s| s != b"none");
-    r.caps = get(c, c"fo:text-transform") == Some(b"uppercase") || get(c, c"fo:font-variant") == Some(b"small-caps");
-    if let Some(pos) = get(c, c"style:text-position") {
+    r.bold = get(b"fo:font-weight").is_some_and(|w| w == b"bold" || glib::atoi(w) >= 600);
+    r.italic = get(b"fo:font-style").is_some_and(|s| s == b"italic" || s == b"oblique");
+    r.underline = get(b"style:text-underline-style").is_some_and(|u| u != b"none");
+    r.strike = get(b"style:text-line-through-style").is_some_and(|s| s != b"none");
+    r.caps = get(b"fo:text-transform") == Some(b"uppercase") || get(b"fo:font-variant") == Some(b"small-caps");
+    if let Some(pos) = get(b"style:text-position") {
         let v = glib::ascii_strtod(pos).0;
         if pos.starts_with(b"super") || v > 0.0 {
             r.vert = 1;
@@ -174,20 +86,19 @@ unsafe fn style_run(ctx: &Ctx, c: &OdpCascade, link: bool) -> DocRun {
             r.vert = -1;
         }
     }
-    let mut automatic: Gboolean = 0;
-    let color = odp_cascade_get_either(c, c"fo:color".as_ptr(), c"style:use-window-font-color".as_ptr(), &mut automatic);
-    if !color.is_null() && automatic == 0 {
+    let (color, automatic) = odp_cascade_get_either(c, b"fo:color", b"style:use-window-font-color");
+    if color.is_some() && !automatic {
         r.color = odp_color(color, COLOR_NONE);
     }
-    let bg = odp_cascade_get(c, c"fo:background-color".as_ptr());
-    if cstr(bg).is_some_and(|b| b != b"transparent") {
+    let bg = get(b"fo:background-color");
+    if bg.is_some_and(|b| b != b"transparent") {
         r.highlight = odp_color(bg, COLOR_NONE);
     }
     r.link = link;
     r
 }
 
-unsafe fn write_text(ctx: &mut Ctx, c: &OdpCascade, text: &[u8], collapse: bool, link: bool) {
+fn write_text(ctx: &mut Ctx, c: &OdpCascade, text: &[u8], collapse: bool, link: bool) {
     if ctx.truncated {
         return;
     }
@@ -217,80 +128,74 @@ fn find(s: &[u8], needle: &[u8]) -> Option<usize> {
     s.windows(needle.len()).position(|w| w == needle)
 }
 
-unsafe fn write_picture(ctx: &mut Ctx, frame: *const OdpNode) {
-    let image = odp_node_child(frame, c"draw:image".as_ptr());
-    let Some(href) = node_attr(image, c"xlink:href") else {
+fn write_picture(ctx: &mut Ctx, frame: &OdpNode) {
+    let Some(href) = frame.child(b"draw:image").and_then(|i| i.attr(b"xlink:href")) else {
         return;
     };
-    let width = odp_length(odp_node_attr(frame, c"svg:width".as_ptr()), 0.0);
-    let mut bytes = null_mut();
+    let width = odp_length(frame.attr(b"svg:width"), 0.0);
+    let mut image = None;
     if find(href, b"://").is_none() {
-        let h = cstring(href);
-        let part = zip_xml_resolve(c"".as_ptr(), h.as_ptr());
-        let size = zip_reader_get_size(ctx.zip, part);
-        if size > 0 && *ctx.image_bytes + size as usize <= MAX_IMAGES_TOTAL {
-            bytes = zip_reader_read(ctx.zip, part, MAX_IMAGE, null_mut());
-            *ctx.image_bytes += if bytes.is_null() { 0 } else { g_bytes_get_size(bytes) };
+        let part = xml_resolve(b"", href);
+        let size = ctx.zip.size(&part).map_or(-1, |s| s as i64);
+        if size > 0 && ctx.image_bytes + size as usize <= MAX_IMAGES_TOTAL {
+            image = ctx.zip.read(&part, MAX_IMAGE).ok();
+            ctx.image_bytes += image.as_ref().map_or(0, Vec::len);
         }
-        glib::g_free(part.cast());
     }
     let name = &href[href.iter().rposition(|&c| c == b'/').map_or(0, |s| s + 1)..];
-    let image = (!bytes.is_null()).then(|| gtk4::glib::translate::from_glib_none::<_, gtk4::glib::Bytes>(bytes.cast::<gtk4::glib::ffi::GBytes>()));
+    let image = image.map(::glib::Bytes::from_owned);
     ctx.w.image(image.as_ref(), width, Some(name));
-    if !bytes.is_null() {
-        g_bytes_unref(bytes);
-    }
     ctx.last_space = false;
 }
 
 /// A cascade of a style (and its parents) followed by c
-unsafe fn cascade_over(ctx: &Ctx, family: &CStr, name: *const c_char, c: &OdpCascade) -> OdpCascade {
+fn cascade_over<'s>(ctx: &Ctx<'s, '_>, family: &[u8], name: Option<&[u8]>, c: &OdpCascade<'s>) -> OdpCascade<'s> {
     let mut inner = OdpCascade::new();
-    odp_cascade_add(&mut inner, ctx.styles, family.as_ptr(), name);
+    odp_cascade_add(&mut inner, ctx.styles, family, name);
     odp_cascade_append(&mut inner, c);
     inner
 }
 
-unsafe fn write_inline(ctx: &mut Ctx, node: *const OdpNode, c: &OdpCascade, link: bool) {
-    for &n in children(node) {
+fn write_inline<'s>(ctx: &mut Ctx<'s, '_>, node: &OdpNode, c: &OdpCascade<'s>, link: bool) {
+    for n in &node.children {
         if ctx.truncated {
             break;
         }
-        if (*n).name.is_null() {
-            write_text(ctx, c, cstr((*n).text).unwrap_or_default(), true, link);
-        } else if is(n, c"text:span") {
-            let span = cascade_over(ctx, c"text", odp_node_attr(n, c"text:style-name".as_ptr()), c);
+        if n.name.is_none() {
+            write_text(ctx, c, n.text.as_deref().unwrap_or_default(), true, link);
+        } else if n.is(b"text:span") {
+            let span = cascade_over(ctx, b"text", n.attr(b"text:style-name"), c);
             write_inline(ctx, n, &span, link);
-        } else if is(n, c"text:a") {
+        } else if n.is(b"text:a") {
             write_inline(ctx, n, c, true);
-        } else if is(n, c"text:s") {
-            let k = node_attr(n, c"text:c").map_or(1, glib::atoi).clamp(1, 100);
+        } else if n.is(b"text:s") {
+            let k = n.attr(b"text:c").map_or(1, glib::atoi).clamp(1, 100);
             write_text(ctx, c, &vec![b' '; k as usize], false, link);
-        } else if is(n, c"text:tab") {
+        } else if n.is(b"text:tab") {
             write_text(ctx, c, b"\t", false, link);
-        } else if is(n, c"text:line-break") {
+        } else if n.is(b"text:line-break") {
             write_text(ctx, c, LINE_BREAK, false, link);
             ctx.last_space = true;
-        } else if is(n, c"draw:frame") {
-            if !odp_node_child(n, c"draw:image".as_ptr()).is_null() {
+        } else if n.is(b"draw:frame") {
+            if n.child(b"draw:image").is_some() {
                 write_picture(ctx, n);
             } else {
                 write_inline(ctx, n, c, link); // text boxes: their text in the line
             }
-        } else if is(n, c"text:p") || is(n, c"text:h") {
+        } else if n.is(b"text:p") || n.is(b"text:h") {
             // A paragraph of a text box
             if !ctx.last_space {
                 write_text(ctx, c, b" ", false, link);
                 ctx.last_space = true;
             }
-            let inner = cascade_over(ctx, c"paragraph", odp_node_attr(n, c"text:style-name".as_ptr()), c);
+            let inner = cascade_over(ctx, b"paragraph", n.attr(b"text:style-name"), c);
             write_inline(ctx, n, &inner, link);
-        } else if is(n, c"text:note")
-            || is(n, c"office:annotation")
-            || is(n, c"office:annotation-end")
-            || is(n, c"text:soft-page-break")
-            || is(n, c"draw:custom-shape")
-            || is(n, c"text:tracked-changes")
+        } else if n.is(b"text:note")
+            || n.is(b"office:annotation")
+            || n.is(b"office:annotation-end")
+            || n.is(b"text:soft-page-break")
+            || n.is(b"draw:custom-shape")
+            || n.is(b"text:tracked-changes")
         {
             continue;
         } else {
@@ -316,30 +221,30 @@ fn symbol_font(font: Option<&[u8]>) -> bool {
 
 /// Label of the list item the paragraph starts (None: none), its indents
 /// set on para; and the label's font
-unsafe fn list_label(ls: &mut ListState, para: &mut DocPara, margin: f64) -> (Option<Vec<u8>>, Option<CString>) {
+fn list_label(ls: &mut ListState, para: &mut DocPara, margin: f64) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
     if ls.level == 0 || !ls.labelled {
         return (None, None);
     }
     let lv = (ls.level.min(LIST_LEVELS as c_int) - 1) as usize;
-    let l = if !ls.list.is_null() && (*ls.list).levels[lv].set != 0 { Some(&(*ls.list).levels[lv]) } else { None };
+    let l = ls.list.map(|list| &list.levels[lv]).filter(|l| l.set);
     let mut label = None;
     let mut label_font = None;
     match l {
-        Some(l) if l.numbered != 0 => {
+        Some(l) if l.numbered => {
             ls.counters[lv] = if ls.counters[lv] == 0 { if l.start > 0 { l.start } else { 1 } } else { ls.counters[lv].wrapping_add(1) };
-            label = glib::take(odp_list_label(l, ls.counters[lv]));
+            label = Some(odp_list_label(l, ls.counters[lv]));
         }
         None => label = Some("\u{2022}".as_bytes().to_vec()),
-        Some(l) if !l.bullet.is_null() => {
-            label = cstr(l.bullet).map(|b| b.to_vec());
-            if !symbol_font(cstr(l.font)) {
-                label_font = cstr(l.font).map(cstring);
+        Some(l) if l.bullet.is_some() => {
+            label = l.bullet.clone();
+            if !symbol_font(l.font.as_deref()) {
+                label_font = l.font.as_deref().map(|f| glib::until_nul(f).to_vec());
             }
         }
         _ => {}
     }
     match l {
-        Some(l) if l.label_alignment != 0 => {
+        Some(l) if l.label_alignment => {
             para.left = l.margin_left;
             para.first = l.text_indent;
         }
@@ -359,102 +264,101 @@ unsafe fn list_label(ls: &mut ListState, para: &mut DocPara, margin: f64) -> (Op
     (label, label_font)
 }
 
-unsafe fn length(c: &OdpCascade, key: &CStr) -> f64 {
-    odp_length(odp_cascade_get(c, key.as_ptr()), 0.0)
+fn length(c: &OdpCascade, key: &[u8]) -> f64 {
+    odp_length(odp_cascade_get(c, key), 0.0)
 }
 
-unsafe fn write_paragraph(ctx: &mut Ctx, node: *const OdpNode, ls: &mut ListState, body: bool) {
+fn write_paragraph(ctx: &mut Ctx, node: &OdpNode, ls: &mut ListState, body: bool) {
     let mut pc = OdpCascade::new();
-    odp_cascade_add(&mut pc, ctx.styles, c"paragraph".as_ptr(), odp_node_attr(node, c"text:style-name".as_ptr()));
-    odp_cascade_add_default(&mut pc, ctx.styles, c"paragraph".as_ptr());
-    let explicit = |key: &CStr| cstr(odp_cascade_get_explicit(&pc, key.as_ptr()));
-    if body && explicit(c"fo:break-before") == Some(b"page") {
+    odp_cascade_add(&mut pc, ctx.styles, b"paragraph", node.attr(b"text:style-name"));
+    odp_cascade_add_default(&mut pc, ctx.styles, b"paragraph");
+    let explicit = |key: &[u8]| odp_cascade_get_explicit(&pc, key);
+    if body && explicit(b"fo:break-before") == Some(b"page") {
         ctx.w.page_break();
     }
     let mut para = DocPara::plain();
-    para.align = parse_align(get(&pc, c"fo:text-align"));
-    let margin = length(&pc, c"fo:margin-left");
+    para.align = parse_align(odp_cascade_get(&pc, b"fo:text-align"));
+    let margin = length(&pc, b"fo:margin-left");
     para.left = margin;
-    para.right = length(&pc, c"fo:margin-right");
-    para.first = length(&pc, c"fo:text-indent");
-    para.before = length(&pc, c"fo:margin-top");
-    para.after = length(&pc, c"fo:margin-bottom");
-    if is(node, c"text:h") {
-        para.outline = node_attr(node, c"text:outline-level").map_or(1, glib::atoi).clamp(1, 9);
+    para.right = length(&pc, b"fo:margin-right");
+    para.first = length(&pc, b"fo:text-indent");
+    para.before = length(&pc, b"fo:margin-top");
+    para.after = length(&pc, b"fo:margin-bottom");
+    if node.is(b"text:h") {
+        para.outline = node.attr(b"text:outline-level").map_or(1, glib::atoi).clamp(1, 9);
     }
     let (label, label_font) = list_label(ls, &mut para, margin);
     ctx.last_space = true;
     write_inline(ctx, node, &pc, false);
     let mut label_run = style_run(ctx, &pc, false);
-    if let Some(f) = &label_font {
-        label_run.font = Some(f.to_bytes().to_vec());
+    if let Some(f) = label_font {
+        label_run.font = Some(f);
     }
     ctx.w.end_paragraph(Some(&para), label.as_deref(), Some(&label_run));
-    if body && explicit(c"fo:break-after") == Some(b"page") {
+    if body && explicit(b"fo:break-after") == Some(b"page") {
         ctx.w.page_break();
     }
 }
 
-unsafe fn write_list(ctx: &mut Ctx, n: *const OdpNode, ls: &mut ListState, body: bool) {
+fn write_list<'s>(ctx: &mut Ctx<'s, '_>, n: &OdpNode, ls: &mut ListState<'s>, body: bool) {
     let mut inner = *ls;
-    let explicit = odp_styles_list(ctx.styles, odp_node_attr(n, c"text:style-name".as_ptr()));
-    if !explicit.is_null() {
-        inner.list = explicit;
+    if let Some(explicit) = odp_styles_list(ctx.styles, n.attr(b"text:style-name")) {
+        inner.list = Some(explicit);
     }
     inner.level = ls.level + 1;
     let top = (inner.level.min(LIST_LEVELS as c_int) - 1) as usize;
     // A new list numbers from its start unless it continues
-    if node_attr(n, c"text:continue-numbering") != Some(b"true") && node_attr(n, c"text:continue-list").is_none() {
+    if n.attr(b"text:continue-numbering") != Some(b"true") && n.attr(b"text:continue-list").is_none() {
         for k in top..LIST_LEVELS {
             inner.counters[k] = 0;
         }
     }
-    for &item in children(n) {
+    for item in &n.children {
         if ctx.truncated {
             break;
         }
-        let header = is(item, c"text:list-header");
-        if !header && !is(item, c"text:list-item") {
+        let header = item.is(b"text:list-header");
+        if !header && !item.is(b"text:list-item") {
             continue;
         }
-        if let Some(start) = node_attr(item, c"text:start-value") {
+        if let Some(start) = item.attr(b"text:start-value") {
             inner.counters[top] = glib::atoi(start).wrapping_sub(1);
         }
         inner.labelled = !header;
-        write_blocks(ctx, item, &mut inner, body);
+        write_blocks(ctx, Some(item), &mut inner, body);
     }
     ls.counters = inner.counters;
 }
 
-unsafe fn attr_count(n: *const OdpNode, attr: &CStr) -> c_uint {
-    node_attr(n, attr).map_or(1, |v| glib::atoi(v).clamp(1, MAX_REPEAT) as c_uint)
+fn attr_count(n: &OdpNode, attr: &[u8]) -> c_uint {
+    n.attr(attr).map_or(1, |v| glib::atoi(v).clamp(1, MAX_REPEAT) as c_uint)
 }
 
-unsafe fn write_rows(ctx: &mut Ctx, group: *const OdpNode, header: bool) {
-    for &row in children(group) {
+fn write_rows(ctx: &mut Ctx, group: &OdpNode, header: bool) {
+    for row in &group.children {
         if ctx.truncated {
             break;
         }
-        if is(row, c"table:table-header-rows") {
+        if row.is(b"table:table-header-rows") {
             write_rows(ctx, row, true);
             continue;
         }
-        if is(row, c"table:table-rows") || is(row, c"table:table-row-group") {
+        if row.is(b"table:table-rows") || row.is(b"table:table-row-group") {
             write_rows(ctx, row, header);
             continue;
         }
-        if !is(row, c"table:table-row") {
+        if !row.is(b"table:table-row") {
             continue;
         }
         ctx.w.row_start(header);
-        for &cell in children(row) {
-            if !is(cell, c"table:table-cell") {
+        for cell in &row.children {
+            if !cell.is(b"table:table-cell") {
                 continue; // table:covered-table-cell: part of a spanned cell
             }
-            for _ in 0..attr_count(cell, c"table:number-columns-repeated") {
-                ctx.w.cell_start(attr_count(cell, c"table:number-columns-spanned"));
+            for _ in 0..attr_count(cell, b"table:number-columns-repeated") {
+                ctx.w.cell_start(attr_count(cell, b"table:number-columns-spanned"));
                 let mut none = NO_LIST;
-                write_blocks(ctx, cell, &mut none, false);
+                write_blocks(ctx, Some(cell), &mut none, false);
                 ctx.w.cell_end();
             }
         }
@@ -462,47 +366,45 @@ unsafe fn write_rows(ctx: &mut Ctx, group: *const OdpNode, header: bool) {
     }
 }
 
-unsafe fn write_blocks(ctx: &mut Ctx, container: *const OdpNode, ls: &mut ListState, body: bool) {
-    if container.is_null() {
-        return;
-    }
+fn write_blocks<'s>(ctx: &mut Ctx<'s, '_>, container: Option<&OdpNode>, ls: &mut ListState<'s>, body: bool) {
+    let Some(container) = container else { return };
     let mut first = true;
-    for &n in children(container) {
+    for n in &container.children {
         if ctx.truncated {
             break;
         }
-        if (*n).name.is_null() {
+        if n.name.is_none() {
             continue;
         }
-        if is(n, c"text:p") || is(n, c"text:h") {
+        if n.is(b"text:p") || n.is(b"text:h") {
             let mut para = *ls;
             para.labelled = ls.labelled && first;
             write_paragraph(ctx, n, &mut para, body);
             ls.counters = para.counters;
             first = false;
-        } else if is(n, c"text:list") {
+        } else if n.is(b"text:list") {
             write_list(ctx, n, ls, body);
             first = false;
-        } else if is(n, c"table:table") {
+        } else if n.is(b"table:table") {
             ctx.w.table_start();
             write_rows(ctx, n, false);
             ctx.w.table_end();
             first = false;
         } else if [
-            c"text:section",
-            c"text:index-body",
-            c"text:table-of-content",
-            c"text:alphabetical-index",
-            c"text:illustration-index",
-            c"text:table-index",
-            c"text:user-index",
-            c"text:bibliography",
-            c"text:object-index",
+            &b"text:section"[..],
+            b"text:index-body",
+            b"text:table-of-content",
+            b"text:alphabetical-index",
+            b"text:illustration-index",
+            b"text:table-index",
+            b"text:user-index",
+            b"text:bibliography",
+            b"text:object-index",
         ]
         .iter()
-        .any(|name| is(n, name))
+        .any(|name| n.is(name))
         {
-            write_blocks(ctx, n, ls, body);
+            write_blocks(ctx, Some(n), ls, body);
         }
         // Index sources, sequence declarations, forms: nothing shown
     }
@@ -510,145 +412,103 @@ unsafe fn write_blocks(ctx: &mut Ctx, container: *const OdpNode, ls: &mut ListSt
 
 // ---- Document ----
 
-unsafe fn meta_text(meta: *const OdpNode, name: &CStr) -> *mut c_char {
-    let n = if meta.is_null() { null_mut() } else { odp_node_find(meta, name.as_ptr()) };
-    let text = if n.is_null() { None } else { glib::take(odp_node_text(n)) };
+fn meta_text(meta: Option<&OdpNode>, name: &[u8]) -> Option<Vec<u8>> {
+    let text = meta.and_then(|m| m.find(name)).map(|n| odp_node_text(Some(n)));
     match text.as_deref().map(glib::strip) {
-        Some(t) if !t.is_empty() => glib::strdup(t),
-        _ => null_mut(),
+        Some(t) if !t.is_empty() => Some(glib::until_nul(t).to_vec()),
+        _ => None,
     }
 }
 
 /// The master page of the text: "Standard", else the first one
-unsafe fn master_name(styles: *const OdpStyles) -> *const c_char {
-    if g_hash_table_contains((*styles).masters, c"Standard".as_ptr().cast()) != 0 {
-        return c"Standard".as_ptr();
+fn master_name<'a>(styles: &'a OdpStyles) -> Option<&'a [u8]> {
+    if styles.masters.contains_key(&b"Standard"[..]) {
+        return Some(b"Standard");
     }
-    (*styles).first_master
+    styles.first_master.as_deref()
 }
 
 /// Header or footer of the master page
-unsafe fn read_story(base: &Ctx, master: *const OdpNode, element: &CStr, font: *const c_char) -> Option<DocModel> {
-    let story = if master.is_null() { null_mut() } else { odp_node_child(master, element.as_ptr()) };
-    if story.is_null() || node_attr(story, c"style:display") == Some(b"false") {
+fn read_story(base: &mut Ctx, master: Option<&OdpNode>, element: &[u8], font: Option<&[u8]>) -> Option<DocModel> {
+    let story = master.and_then(|m| m.child(element))?;
+    if story.attr(b"style:display") == Some(b"false") {
         return None;
     }
-    let mut ctx = Ctx { zip: base.zip, styles: base.styles, w: DocBuilder::new(cstr(font), base.default_size), max_text: MAX_STORY_TEXT, truncated: false, image_bytes: base.image_bytes, default_size: base.default_size, last_space: base.last_space };
+    let mut ctx = Ctx { zip: base.zip, styles: base.styles, w: DocBuilder::new(font, base.default_size), max_text: MAX_STORY_TEXT, truncated: false, image_bytes: base.image_bytes, default_size: base.default_size, last_space: base.last_space };
     let mut none = NO_LIST;
-    write_blocks(&mut ctx, story, &mut none, false);
+    write_blocks(&mut ctx, Some(story), &mut none, false);
+    base.image_bytes = ctx.image_bytes;
     Some(ctx.w.finish_model())
 }
 
-/// # Safety
-/// `doc` is NULL or from odt_reader_read().
-pub unsafe extern "C" fn odt_document_free(doc: *mut OdtDocument) {
-    if doc.is_null() {
-        return;
+/// A text document of an archive, up to max_text characters
+pub fn odt_reader_read(zip: &ZipReader, max_text: usize) -> Result<OdtDocument, ::glib::Error> {
+    if !zip.has(b"content.xml") {
+        return Err(glib::io_error(::gio::IOErrorEnum::InvalidData, tr("not an OpenDocument file (no content.xml)").to_bytes()));
     }
-    let d = Box::from_raw(doc);
-    glib::g_free(d.title.cast());
-    glib::g_free(d.author.cast());
-}
-
-/// # Safety
-/// `zip` is a ZipReader, `error` NULL or a GError location.
-pub unsafe extern "C" fn odt_reader_read(zip: *mut ZipReader, max_text: usize, error: *mut *mut c_void) -> *mut OdtDocument {
-    if zip_reader_has(zip, c"content.xml".as_ptr()) == 0 {
-        g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, tr("not an OpenDocument file (no content.xml)").as_ptr());
-        return null_mut();
-    }
-    let content = odp_node_parse(zip.cast(), c"content.xml".as_ptr(), MAX_PART, 0, error);
-    if content.is_null() {
-        return null_mut();
-    }
-    let styles_root = odp_node_parse(zip.cast(), c"styles.xml".as_ptr(), MAX_PART, 1, null_mut());
-    let meta = odp_node_parse(zip.cast(), c"meta.xml".as_ptr(), 1024 * 1024, 1, null_mut());
-    let styles = odp_styles_new();
-    if !styles_root.is_null() {
-        odp_styles_add(styles, styles_root);
-    }
-    odp_styles_add(styles, content);
+    let content = odp_node_parse(zip, b"content.xml", MAX_PART, false)?.expect("a part that is not optional");
+    let styles_root = odp_node_parse(zip, b"styles.xml", MAX_PART, true).ok().flatten();
+    let meta = odp_node_parse(zip, b"meta.xml", 1024 * 1024, true).ok().flatten();
+    let mut styles = OdpStyles::new();
+    styles.add(styles_root.as_ref());
+    styles.add(Some(&content));
 
     // Normal text: the default paragraph style
     let mut normal = OdpCascade::new();
-    odp_cascade_add(&mut normal, styles, c"paragraph".as_ptr(), c"Standard".as_ptr());
-    odp_cascade_add_default(&mut normal, styles, c"paragraph".as_ptr());
-    let mut is_family: Gboolean = 0;
-    let face = odp_cascade_get_either(&normal, c"style:font-name".as_ptr(), c"fo:font-family".as_ptr(), &mut is_family);
-    let font = if is_family != 0 { odp_first_family(face) } else { glib::g_strdup(odp_styles_font(styles, face)) };
-    let mut image_bytes: usize = 0;
-    let mut ctx = Ctx { zip, styles, w: DocBuilder::new(cstr(font), odp_cascade_font_size(&normal, DEFAULT_SIZE)), max_text: max_text.max(1), truncated: false, image_bytes: &mut image_bytes, default_size: odp_cascade_font_size(&normal, DEFAULT_SIZE), last_space: true };
+    odp_cascade_add(&mut normal, &styles, b"paragraph", Some(b"Standard"));
+    odp_cascade_add_default(&mut normal, &styles, b"paragraph");
+    let (face, is_family) = odp_cascade_get_either(&normal, b"style:font-name", b"fo:font-family");
+    let font = if is_family { odp_first_family(face) } else { odp_styles_font(&styles, face).map(<[u8]>::to_vec) };
+    let size = odp_cascade_font_size(&normal, DEFAULT_SIZE);
+    let mut ctx = Ctx { zip, styles: &styles, w: DocBuilder::new(font.as_deref(), size), max_text: max_text.max(1), truncated: false, image_bytes: 0, default_size: size, last_space: true };
 
-    let doc = Box::into_raw(Box::new(OdtDocument { body: DocBuilder::new(None, 0.0).finish_model(), header: None, footer: None, page: DocPageSetup::default(), title: null_mut(), author: null_mut(), truncated: 0 }));
-    let d = &mut *doc;
-    let master = master_name(styles);
-    let mut margins = [0.0f64; 4];
-    odp_styles_page_size(styles, master, &mut d.page.width, &mut d.page.height);
-    if odp_styles_page_margins(styles, master, margins.as_mut_ptr()) != 0 {
-        // The header and footer are inside the margins
-        d.page.top = margins[0];
-        d.page.header = margins[0];
-        d.page.bottom = margins[1];
-        d.page.footer = margins[1];
-        d.page.left = margins[2];
-        d.page.right = margins[3];
+    let mut page = DocPageSetup::default();
+    let master = master_name(&styles);
+    if let Some((w, h)) = odp_styles_page_size(&styles, master) {
+        page.width = w;
+        page.height = h;
     }
-    let master_node = if master.is_null() { null() } else { glib::g_hash_table_lookup((*styles).masters, master.cast()) as *const OdpNode };
-    d.header = read_story(&ctx, master_node, c"style:header", font);
-    d.footer = read_story(&ctx, master_node, c"style:footer", font);
+    if let Some(margins) = odp_styles_page_margins(&styles, master) {
+        // The header and footer are inside the margins
+        page.top = margins[0];
+        page.header = margins[0];
+        page.bottom = margins[1];
+        page.footer = margins[1];
+        page.left = margins[2];
+        page.right = margins[3];
+    }
+    let master_node = styles.master(master);
+    let header = read_story(&mut ctx, master_node, b"style:header", font.as_deref());
+    let footer = read_story(&mut ctx, master_node, b"style:footer", font.as_deref());
 
     let mut none = NO_LIST;
-    write_blocks(&mut ctx, odp_node_find(content, c"office:text".as_ptr()), &mut none, true);
-    d.body = ctx.w.finish_model();
-    d.truncated = ctx.truncated as Gboolean;
-    d.title = meta_text(meta, c"dc:title");
-    d.author = meta_text(meta, c"dc:creator");
-    if d.author.is_null() {
-        d.author = meta_text(meta, c"meta:initial-creator");
-    }
-    glib::g_free(font.cast());
-    odp_styles_free(styles);
-    odp_node_free(meta);
-    odp_node_free(styles_root);
-    odp_node_free(content);
-    doc
+    write_blocks(&mut ctx, content.find(b"office:text"), &mut none, true);
+    let author = meta_text(meta.as_ref(), b"dc:creator").or_else(|| meta_text(meta.as_ref(), b"meta:initial-creator"));
+    Ok(OdtDocument { body: ctx.w.finish_model(), header, footer, page, title: meta_text(meta.as_ref(), b"dc:title"), author, truncated: ctx.truncated })
 }
 
-/// # Safety
-/// `zip` is a ZipReader; `name` and `size_text` NULL or C strings; `error`
-/// NULL or a GError location.
-pub unsafe extern "C" fn odt_reader_pages(zip: *mut ZipReader, name: *const c_char, size_text: *const c_char, max_text: usize, zoom: f64, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let odt = odt_reader_read(zip, max_text, error);
-    if odt.is_null() {
-        return null_mut();
-    }
-    let o = &*odt;
+/// The pages of a text document of an archive (size_text: the file's
+/// size, in the subtitle)
+pub fn odt_reader_pages(zip: &ZipReader, name: &[u8], size_text: Option<&[u8]>, max_text: usize, zoom: f64) -> Result<OwnedDoc, ::glib::Error> {
+    let o = odt_reader_read(zip, max_text)?;
     let mut subtitle = tr("OpenDocument text").into_bytes();
-    if let Some(a) = cstr(o.author) {
+    if let Some(a) = &o.author {
         subtitle.extend_from_slice(" · ".as_bytes());
         subtitle.extend_from_slice(a);
     }
-    if let Some(s) = cstr(size_text) {
+    if let Some(s) = size_text {
         subtitle.extend_from_slice(" · ".as_bytes());
         subtitle.extend_from_slice(s);
     }
-    let title = cstr(o.title).or(cstr(name)).unwrap_or_default();
-    let note = (o.truncated != 0).then(|| tr("Document truncated: only the beginning is shown."));
-    let doc = doc_pages_preview(title, Some(&subtitle), &o.page, o.header.as_ref(), &o.body, o.footer.as_ref(), note.as_ref().map(|n| n.to_bytes()), zoom).into_raw();
-    odt_document_free(odt);
-    doc
+    let title = o.title.as_deref().unwrap_or(name);
+    let note = o.truncated.then(|| tr("Document truncated: only the beginning is shown."));
+    Ok(doc_pages_preview(title, Some(&subtitle), &o.page, o.header.as_ref(), &o.body, o.footer.as_ref(), note.as_ref().map(|n| n.to_bytes()), zoom))
 }
 
-/// # Safety
-/// `path` is a C string; the rest as odt_reader_pages().
-pub unsafe extern "C" fn odt_file_pages(path: *const c_char, name: *const c_char, size_text: *const c_char, max_text: usize, zoom: f64, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let zip = zip_reader_open(path, error.cast());
-    if zip.is_null() {
-        return null_mut();
-    }
-    let doc = odt_reader_pages(zip, name, size_text, max_text, zoom, error);
-    zip_reader_free(zip);
-    doc
+/// The pages of a text document file (see odt_reader_pages())
+pub fn odt_file_pages(path: &[u8], name: &[u8], size_text: Option<&[u8]>, max_text: usize, zoom: f64) -> Result<OwnedDoc, ::glib::Error> {
+    let zip = ZipReader::open(path)?;
+    odt_reader_pages(&zip, name, size_text, max_text, zoom)
 }
 
 #[cfg(test)]

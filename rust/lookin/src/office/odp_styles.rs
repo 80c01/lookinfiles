@@ -2,288 +2,293 @@
 //! (office/odp_styles.rs): named, automatic and default styles with
 //! their parents, list styles, font faces, gradients, fill images, page
 //! layouts, master pages and table templates; lengths, colours and
-//! percentages. The structs (OdpNode, OdpStyles...) are those of
-//! odt_reader.rs; their hash tables stay GLib ones, read by the readers.
+//! percentages. odt_reader.rs, odp_text.rs and odp_reader.rs read them.
 
-use crate::formats::zip_reader::zip_reader_has;
-use crate::formats::zip_xml::{zip_xml_local, zip_xml_parse};
-use crate::glib::{self, cstr, GHashTable, GMarkupParser, GPtrArray, Gboolean};
-use crate::office::odt_reader::{OdpCascade, OdpList, OdpListLevel, OdpNode, OdpStyles, CASCADE_MAX, LIST_LEVELS};
+#![forbid(unsafe_code)]
+
+use crate::formats::zip_reader::ZipReader;
+use crate::formats::zip_xml::{xml_local, zip_xml_read};
+use crate::glib::{self, MarkupFlow, MarkupHandler};
 use std::collections::HashMap;
 use std::f64::consts::PI;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_uint};
 
 const MAX_DEPTH: usize = 256;
 const MAX_PARENTS: usize = 16;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
-use gtk4::glib::ffi::G_MARKUP_ERROR_EMPTY as MARKUP_ERROR_EMPTY;
-use gtk4::glib::ffi::G_MARKUP_ERROR_INVALID_CONTENT as MARKUP_ERROR_INVALID_CONTENT;
+pub const LIST_LEVELS: usize = 10; // ODP_LIST_LEVELS
+pub const CASCADE_MAX: usize = 48; // ODP_CASCADE_MAX
 const COLOR_NONE: u32 = 0xFFFF_FFFF;
 
-extern "C" {
-    fn g_strdupv(v: *const *mut c_char) -> *mut *mut c_char;
-    fn g_ptr_array_free(array: *mut GPtrArray, free_segment: Gboolean) -> *mut *mut c_void;
-    fn g_ascii_strtod(s: *const c_char, end: *mut *mut c_char) -> f64;
-    fn g_ascii_strtoull(s: *const c_char, end: *mut *mut c_char, base: c_uint) -> u64;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_markup_error_quark() -> u32;
-    fn g_io_error_quark() -> u32;
+/// An element, or a run of text (name None)
+#[derive(Debug, Default)]
+pub struct OdpNode {
+    pub name: Option<Vec<u8>>,
+    /// (qualified name, value)
+    pub attrs: Vec<(Vec<u8>, Vec<u8>)>,
+    pub text: Option<Vec<u8>>,
+    pub children: Vec<OdpNode>,
 }
 
-/// OdpGradient (odp_styles.rs)
-#[repr(C)]
+/// A level of a list style
+#[derive(Clone, Debug, Default)]
+pub struct OdpListLevel {
+    pub set: bool,
+    pub numbered: bool,
+    pub bullet: Option<Vec<u8>>,
+    pub num_format: Option<Vec<u8>>,
+    pub num_prefix: Option<Vec<u8>>,
+    pub num_suffix: Option<Vec<u8>>,
+    pub start: c_int,
+    pub space_before: f64,
+    pub min_label_width: f64,
+    pub label_alignment: bool,
+    pub margin_left: f64,
+    pub text_indent: f64,
+    pub font: Option<Vec<u8>>,
+    pub size_percent: f64,
+    pub color: u32,
+}
+
+/// A list style
+#[derive(Clone, Debug, Default)]
+pub struct OdpList {
+    pub levels: [OdpListLevel; LIST_LEVELS],
+}
+
+/// A gradient of draw:gradient
+#[derive(Clone, Copy, Debug, Default)]
 pub struct OdpGradient {
-    pub(crate) start: u32,
-    pub(crate) end: u32,
-    pub(crate) angle: f64,
-    pub(crate) axial: Gboolean,
-    pub(crate) radial: Gboolean,
+    pub start: u32,
+    pub end: u32,
+    pub angle: f64,
+    pub axial: bool,
+    pub radial: bool,
+}
+
+/// A style (named, automatic or default)
+#[derive(Debug)]
+pub struct OdpStyle {
+    parent: Option<Vec<u8>>,
+    /// qualified attribute -> value
+    props: HashMap<Vec<u8>, Vec<u8>>,
+    /// name of a list style inside the style
+    list: Option<Vec<u8>>,
+    is_default: bool,
+}
+
+impl OdpStyle {
+    fn prop(&self, key: &[u8]) -> Option<&[u8]> {
+        self.props.get(key).map(Vec::as_slice)
+    }
+}
+
+/// The styles of the trees added (master pages are nodes of those trees)
+#[derive(Debug, Default)]
+pub struct OdpStyles<'t> {
+    /// "family/name" -> style
+    styles: HashMap<Vec<u8>, OdpStyle>,
+    /// family -> default style
+    defaults: HashMap<Vec<u8>, OdpStyle>,
+    pub lists: HashMap<Vec<u8>, OdpList>,
+    /// font face -> its first family
+    pub fonts: HashMap<Vec<u8>, Vec<u8>>,
+    pub gradients: HashMap<Vec<u8>, OdpGradient>,
+    /// fill image -> href
+    pub images: HashMap<Vec<u8>, Vec<u8>>,
+    /// page layout -> width, height, then the margins: top, bottom, left,
+    /// right
+    pub layouts: HashMap<Vec<u8>, [f64; 6]>,
+    pub masters: HashMap<Vec<u8>, &'t OdpNode>,
+    /// template -> its parts (local name -> cell style)
+    pub templates: HashMap<Vec<u8>, HashMap<Vec<u8>, Vec<u8>>>,
+    pub first_master: Option<Vec<u8>>,
+}
+
+/// The styles that apply, most specific first (CASCADE_MAX at most)
+#[derive(Clone, Copy, Debug)]
+pub struct OdpCascade<'s> {
+    chain: [Option<&'s OdpStyle>; CASCADE_MAX],
+    pub n: c_uint,
+}
+
+impl Default for OdpCascade<'_> {
+    fn default() -> Self {
+        OdpCascade::new()
+    }
+}
+
+impl<'s> OdpCascade<'s> {
+    pub fn new() -> OdpCascade<'s> {
+        OdpCascade { chain: [None; CASCADE_MAX], n: 0 }
+    }
+
+    fn styles(&self) -> impl Iterator<Item = &'s OdpStyle> + '_ {
+        self.chain[..self.n as usize].iter().flatten().copied()
+    }
 }
 
 // ---- Tree ----
 
-unsafe fn node_new(name: *const c_char) -> *mut OdpNode {
-    let n = glib::g_malloc0(std::mem::size_of::<OdpNode>()).cast::<OdpNode>();
-    (*n).name = glib::g_strdup(name);
-    (*n).children = glib::g_ptr_array_new_with_free_func(Some(node_free_notify));
-    n
+impl OdpNode {
+    /// Attribute value by qualified name
+    pub fn attr(&self, name: &[u8]) -> Option<&[u8]> {
+        self.attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_slice())
+    }
+
+    pub fn is(&self, name: &[u8]) -> bool {
+        self.name.as_deref() == Some(name)
+    }
+
+    /// The first child of that name
+    pub fn child(&self, name: &[u8]) -> Option<&OdpNode> {
+        self.children.iter().find(|c| c.is(name))
+    }
+
+    /// The first descendant of that name, depth first
+    pub fn find(&self, name: &[u8]) -> Option<&OdpNode> {
+        for c in &self.children {
+            if c.is(name) {
+                return Some(c);
+            }
+            if let Some(found) = c.find(name) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    fn append_text(&self, out: &mut Vec<u8>) {
+        if self.name.is_none() {
+            out.extend_from_slice(self.text.as_deref().unwrap_or_default());
+            return;
+        }
+        let block = self.is(b"text:p") || self.is(b"text:h");
+        if block && out.last().is_some_and(|&c| c != b'\n') {
+            out.push(b'\n');
+        }
+        if self.is(b"text:s") {
+            out.push(b' ');
+        } else if self.is(b"text:tab") {
+            out.push(b'\t');
+        } else if self.is(b"text:line-break") {
+            out.push(b'\n');
+        }
+        for c in &self.children {
+            c.append_text(out);
+        }
+    }
+
+    /// The text inside, paragraphs on their lines, stripped
+    pub fn text(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        self.append_text(&mut out);
+        glib::strip(&out).to_vec()
+    }
 }
 
-unsafe extern "C" fn node_free_notify(p: *mut c_void) {
-    odp_node_free(p.cast());
-}
-
-/// # Safety
-/// `node` is NULL or a tree of odp_node_parse()
-pub unsafe extern "C" fn odp_node_free(node: *mut OdpNode) {
-    let Some(n) = node.as_mut() else { return };
-    glib::g_free(n.name.cast());
-    glib::g_strfreev_notify(n.attr_names.cast());
-    glib::g_strfreev_notify(n.attr_values.cast());
-    glib::g_free(n.text.cast());
-    g_ptr_array_free(n.children, 1);
-    glib::g_free(node.cast());
-}
-
-unsafe fn children<'a>(n: &OdpNode) -> &'a [*mut OdpNode] {
-    glib::ptr_array_items(n.children)
+/// odp_node_text() of an optional node ("" for none)
+pub fn odp_node_text(node: Option<&OdpNode>) -> Vec<u8> {
+    node.map_or_else(Vec::new, OdpNode::text)
 }
 
 struct TreeParse {
-    /// The root first
-    stack: Vec<*mut OdpNode>,
+    /// The open elements, the root first
+    stack: Vec<OdpNode>,
+    too_deep: bool,
 }
 
-unsafe extern "C" fn tree_start(_ctx: *mut c_void, name: *const c_char, names: *mut *const c_char, values: *mut *const c_char, data: *mut c_void, error: *mut *mut c_void) {
-    let t = &mut *data.cast::<TreeParse>();
-    if t.stack.len() >= MAX_DEPTH {
-        g_set_error_literal(error, g_markup_error_quark(), MARKUP_ERROR_INVALID_CONTENT, c"document nested too deeply".as_ptr());
-        return;
-    }
-    let n = node_new(name);
-    (*n).attr_names = g_strdupv(names.cast_const().cast());
-    (*n).attr_values = g_strdupv(values.cast_const().cast());
-    if let Some(&parent) = t.stack.last() {
-        glib::g_ptr_array_add((*parent).children, n.cast());
-    }
-    t.stack.push(n);
-}
-
-unsafe extern "C" fn tree_end(_ctx: *mut c_void, _name: *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let t = &mut *data.cast::<TreeParse>();
-    // The root stays at the bottom of the stack
-    if t.stack.len() > 1 {
-        t.stack.pop();
-    }
-}
-
-unsafe extern "C" fn tree_text(_ctx: *mut c_void, text: *const c_char, len: usize, data: *mut c_void, _error: *mut *mut c_void) {
-    let t = &mut *data.cast::<TreeParse>();
-    let Some(&parent) = t.stack.last() else { return };
-    let bytes: &[u8] = if len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len) };
-    // Whitespace between elements only matters inside text
-    let blank = bytes.iter().all(|&c| matches!(c, b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r'));
-    if blank && !cstr((*parent).name).unwrap_or_default().starts_with(b"text:") {
-        return;
-    }
-    // %.*s and g_strndup() stop at a NUL
-    let bytes = glib::until_nul(bytes);
-    if let Some(&last) = children(&*parent).last() {
-        if (*last).name.is_null() {
-            let mut joined = cstr((*last).text).unwrap_or_default().to_vec();
-            joined.extend_from_slice(bytes);
-            glib::g_free((*last).text.cast());
-            (*last).text = glib::strdup(&joined);
-            return;
+impl TreeParse {
+    /// The root, the elements still open closed
+    fn root(mut self) -> Option<OdpNode> {
+        while self.stack.len() > 1 {
+            let n = self.stack.pop().expect("an open element");
+            self.stack.last_mut().expect("its parent").children.push(n);
         }
+        self.stack.pop()
     }
-    let n = node_new(null());
-    (*n).text = glib::strdup(bytes);
-    glib::g_ptr_array_add((*parent).children, n.cast());
 }
 
-static TREE_PARSER: GMarkupParser = GMarkupParser { start_element: Some(tree_start), end_element: Some(tree_end), text: Some(tree_text), ..GMarkupParser::NONE };
-
-unsafe fn tree_result(t: TreeParse, ok: bool) -> *mut OdpNode {
-    let root = t.stack.first().copied().unwrap_or(null_mut());
-    if !ok {
-        odp_node_free(root);
-        return null_mut();
-    }
-    root
-}
-
-/// # Safety
-/// `zip` is a ZipReader; `part` a C string; `error` NULL or a GError
-/// location
-pub unsafe extern "C" fn odp_node_parse(zip: *mut c_void, part: *const c_char, max_size: usize, optional: Gboolean, error: *mut *mut c_void) -> *mut OdpNode {
-    if optional != 0 && zip_reader_has(zip.cast(), part) == 0 {
-        return null_mut();
-    }
-    let mut t = TreeParse { stack: Vec::new() };
-    let mut ok = zip_xml_parse(zip, part, max_size, optional, &TREE_PARSER, (&mut t as *mut TreeParse).cast(), error) != 0;
-    if ok && t.stack.is_empty() {
-        let mut msg = cstr(part).unwrap_or_default().to_vec();
-        msg.extend_from_slice(b" is empty");
-        g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, glib::cstring(&msg).as_ptr());
-        ok = false;
-    }
-    tree_result(t, ok)
-}
-
-/// # Safety
-/// `xml` holds len bytes (or is a C string when len is -1); `error` NULL
-/// or a GError location
-pub unsafe extern "C" fn odp_node_parse_text(xml: *const c_char, len: isize, error: *mut *mut c_void) -> *mut OdpNode {
-    let mut t = TreeParse { stack: Vec::new() };
-    let ctx = glib::g_markup_parse_context_new(&TREE_PARSER, 0, (&mut t as *mut TreeParse).cast(), null_mut());
-    let mut ok = glib::g_markup_parse_context_parse(ctx, xml, len, error) != 0 && glib::g_markup_parse_context_end_parse(ctx, error) != 0;
-    glib::g_markup_parse_context_free(ctx);
-    if ok && t.stack.is_empty() {
-        g_set_error_literal(error, g_markup_error_quark(), MARKUP_ERROR_EMPTY, c"empty document".as_ptr());
-        ok = false;
-    }
-    tree_result(t, ok)
-}
-
-/// Attribute value by qualified name
-unsafe fn attr(node: *const OdpNode, name: &[u8]) -> *const c_char {
-    let Some(n) = node.as_ref() else { return null() };
-    if n.attr_names.is_null() {
-        return null();
-    }
-    let mut i = 0;
-    while !(*n.attr_names.add(i)).is_null() {
-        if CStr::from_ptr(*n.attr_names.add(i)).to_bytes() == name {
-            return *n.attr_values.add(i);
+impl MarkupHandler for TreeParse {
+    fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
+        if self.stack.len() >= MAX_DEPTH {
+            self.too_deep = true;
+            return MarkupFlow::Stop;
         }
-        i += 1;
+        let n = OdpNode { name: Some(name.to_vec()), attrs: attrs.iter().map(|(n, v)| (n.to_vec(), v.to_vec())).collect(), text: None, children: Vec::new() };
+        self.stack.push(n);
+        MarkupFlow::Go
     }
-    null()
-}
 
-unsafe fn attr_b<'a>(node: *const OdpNode, name: &[u8]) -> Option<&'a [u8]> {
-    cstr(attr(node, name))
-}
-
-/// # Safety
-/// `node` is NULL or an OdpNode; `name` a C string
-pub unsafe extern "C" fn odp_node_attr(node: *const OdpNode, name: *const c_char) -> *const c_char {
-    attr(node, CStr::from_ptr(name).to_bytes())
-}
-
-unsafe fn is(node: *const OdpNode, name: &[u8]) -> bool {
-    node.as_ref().is_some_and(|n| cstr(n.name) == Some(name))
-}
-
-/// # Safety
-/// `node` is NULL or an OdpNode; `name` a C string
-pub unsafe extern "C" fn odp_node_is(node: *const OdpNode, name: *const c_char) -> Gboolean {
-    is(node, CStr::from_ptr(name).to_bytes()) as Gboolean
-}
-
-unsafe fn child(node: *const OdpNode, name: &[u8]) -> *mut OdpNode {
-    match node.as_ref() {
-        Some(n) => children(n).iter().copied().find(|&c| is(c, name)).unwrap_or(null_mut()),
-        None => null_mut(),
-    }
-}
-
-/// # Safety
-/// `node` is NULL or an OdpNode; `name` a C string
-pub unsafe extern "C" fn odp_node_child(node: *const OdpNode, name: *const c_char) -> *mut OdpNode {
-    child(node, CStr::from_ptr(name).to_bytes())
-}
-
-unsafe fn find(node: *const OdpNode, name: &[u8]) -> *mut OdpNode {
-    let Some(n) = node.as_ref() else { return null_mut() };
-    for &c in children(n) {
-        if is(c, name) {
-            return c;
+    fn end(&mut self, _name: &[u8]) -> MarkupFlow {
+        // The root stays at the bottom of the stack
+        if self.stack.len() > 1 {
+            let n = self.stack.pop().expect("an open element");
+            self.stack.last_mut().expect("its parent").children.push(n);
         }
-        let found = find(c, name);
-        if !found.is_null() {
-            return found;
+        MarkupFlow::Go
+    }
+
+    fn text(&mut self, bytes: &[u8], _element: &[u8]) -> MarkupFlow {
+        let Some(parent) = self.stack.last_mut() else { return MarkupFlow::Go };
+        // Whitespace between elements only matters inside text
+        let blank = bytes.iter().all(|&c| matches!(c, b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r'));
+        if blank && !parent.name.as_deref().unwrap_or_default().starts_with(b"text:") {
+            return MarkupFlow::Go;
         }
-    }
-    null_mut()
-}
-
-/// # Safety
-/// `node` is NULL or an OdpNode; `name` a C string
-pub unsafe extern "C" fn odp_node_find(node: *const OdpNode, name: *const c_char) -> *mut OdpNode {
-    find(node, CStr::from_ptr(name).to_bytes())
-}
-
-unsafe fn append_text(out: &mut Vec<u8>, node: *const OdpNode) {
-    let n = &*node;
-    if n.name.is_null() {
-        out.extend_from_slice(cstr(n.text).unwrap_or_default());
-        return;
-    }
-    let block = is(node, b"text:p") || is(node, b"text:h");
-    if block && out.last().is_some_and(|&c| c != b'\n') {
-        out.push(b'\n');
-    }
-    if is(node, b"text:s") {
-        out.push(b' ');
-    } else if is(node, b"text:tab") {
-        out.push(b'\t');
-    } else if is(node, b"text:line-break") {
-        out.push(b'\n');
-    }
-    for &c in children(n) {
-        append_text(out, c);
+        // %.*s and g_strndup() stop at a NUL
+        let bytes = glib::until_nul(bytes);
+        if let Some(last) = parent.children.last_mut().filter(|l| l.name.is_none()) {
+            last.text.get_or_insert_with(Vec::new).extend_from_slice(bytes);
+            return MarkupFlow::Go;
+        }
+        parent.children.push(OdpNode { name: None, attrs: Vec::new(), text: Some(bytes.to_vec()), children: Vec::new() });
+        MarkupFlow::Go
     }
 }
 
-/// # Safety
-/// `node` is NULL or an OdpNode
-pub unsafe extern "C" fn odp_node_text(node: *const OdpNode) -> *mut c_char {
-    let mut out = Vec::new();
-    if !node.is_null() {
-        append_text(&mut out, node);
+fn too_deep() -> ::glib::Error {
+    ::glib::Error::new(::glib::MarkupError::InvalidContent, "document nested too deeply")
+}
+
+/// The tree of an XML part (Ok(None): optional and missing)
+pub fn odp_node_parse(zip: &ZipReader, part: &[u8], max_size: usize, optional: bool) -> Result<Option<OdpNode>, ::glib::Error> {
+    if optional && !zip.has(part) {
+        return Ok(None);
     }
-    glib::strdup(glib::strip(&out))
+    let mut t = TreeParse { stack: Vec::new(), too_deep: false };
+    zip_xml_read(zip, part, max_size, optional, &mut t)?;
+    if t.too_deep {
+        return Err(too_deep());
+    }
+    match t.root() {
+        Some(root) => Ok(Some(root)),
+        None => Err(glib::io_error(::gio::IOErrorEnum::InvalidData, &[part, b" is empty"].concat())),
+    }
+}
+
+/// The tree of an XML text
+pub fn odp_node_parse_text(xml: &[u8]) -> Result<OdpNode, ::glib::Error> {
+    let mut t = TreeParse { stack: Vec::new(), too_deep: false };
+    glib::markup_parse(xml, 0, &mut t)?;
+    if t.too_deep {
+        return Err(too_deep());
+    }
+    t.root().ok_or_else(|| ::glib::Error::new(::glib::MarkupError::Empty, "empty document"))
 }
 
 // ---- Values ----
 
-/// g_ascii_strtod() of a C string: the value and the rest
-unsafe fn strtod<'a>(value: *const c_char) -> (f64, usize, &'a [u8]) {
-    let mut end: *mut c_char = null_mut();
-    let v = g_ascii_strtod(value, &mut end);
-    let used = end as usize - value as usize;
-    (v, used, CStr::from_ptr(end).to_bytes())
+/// g_ascii_strtod(): the value, the bytes read and the rest
+fn strtod(value: &[u8]) -> (f64, usize, &[u8]) {
+    let value = glib::until_nul(value);
+    let (v, used) = glib::ascii_strtod(value);
+    (v, used, &value[used..])
 }
 
-/// # Safety
-/// `value` is NULL or a C string
-pub unsafe extern "C" fn odp_length(value: *const c_char, fallback: f64) -> f64 {
-    if value.is_null() {
-        return fallback;
-    }
+/// A length in points (cm, mm, in, pt, pc, px or no unit), fallback when
+/// missing or unreadable
+pub fn odp_length(value: Option<&[u8]>, fallback: f64) -> f64 {
+    let Some(value) = value else { return fallback };
     let (v, used, mut end) = strtod(value);
     if used == 0 || !v.is_finite() {
         return fallback;
@@ -310,27 +315,22 @@ pub unsafe extern "C" fn odp_length(value: *const c_char, fallback: f64) -> f64 
     }
 }
 
-/// # Safety
-/// `value` is NULL or a C string
-pub unsafe extern "C" fn odp_color(value: *const c_char, fallback: u32) -> u32 {
-    if !cstr(value).is_some_and(|v| v.first() == Some(&b'#') && v.len() == 7) {
+/// A "#rrggbb" colour, fallback otherwise
+pub fn odp_color(value: Option<&[u8]>, fallback: u32) -> u32 {
+    let Some(v) = value.map(glib::until_nul).filter(|v| v.first() == Some(&b'#') && v.len() == 7) else {
         return fallback;
-    }
-    let mut end: *mut c_char = null_mut();
-    let n = g_ascii_strtoull(value.add(1), &mut end, 16);
-    if !end.is_null() && *end == 0 {
+    };
+    let (n, used) = glib::ascii_strtoull(&v[1..], 16);
+    if used == v.len() - 1 {
         n as u32
     } else {
         fallback
     }
 }
 
-/// # Safety
-/// `value` is NULL or a C string
-pub unsafe extern "C" fn odp_percent(value: *const c_char) -> f64 {
-    if value.is_null() {
-        return -1.0;
-    }
+/// A percentage as a fraction, -1 when it is none
+pub fn odp_percent(value: Option<&[u8]>) -> f64 {
+    let Some(value) = value else { return -1.0 };
     let (v, used, end) = strtod(value);
     if used != 0 && end.first() == Some(&b'%') {
         v / 100.0
@@ -339,7 +339,9 @@ pub unsafe extern "C" fn odp_percent(value: *const c_char) -> f64 {
     }
 }
 
-fn first_family(families: &[u8]) -> Option<Vec<u8>> {
+/// The first family of a font-family list, unquoted
+pub fn odp_first_family(families: Option<&[u8]>) -> Option<Vec<u8>> {
+    let families = glib::until_nul(families?);
     let first = &families[..families.iter().position(|&c| c == b',').unwrap_or(families.len())];
     let mut first = glib::strip(first);
     let len = first.len();
@@ -349,202 +351,101 @@ fn first_family(families: &[u8]) -> Option<Vec<u8>> {
     (!first.is_empty()).then(|| first.to_vec())
 }
 
-/// # Safety
-/// `families` is NULL or a C string
-pub unsafe extern "C" fn odp_first_family(families: *const c_char) -> *mut c_char {
-    cstr(families).and_then(first_family).map_or(null_mut(), |f| glib::strdup(&f))
-}
-
 // ---- Styles ----
 
-/// OdpStyle (opaque in C): boxed in the styles and defaults tables
-struct OdpStyle {
-    parent: Option<Vec<u8>>,
-    /// qualified attribute -> value
-    props: HashMap<Vec<u8>, CString>,
-    /// name of a list style inside the style
-    list: Option<Vec<u8>>,
-    is_default: bool,
-}
-
-impl OdpStyle {
-    fn prop(&self, key: &[u8]) -> *const c_char {
-        self.props.get(key).map_or(null(), |v| v.as_ptr())
-    }
-}
-
-unsafe extern "C" fn style_free(p: *mut c_void) {
-    drop(Box::from_raw(p.cast::<OdpStyle>()));
-}
-
-unsafe extern "C" fn list_free(p: *mut c_void) {
-    let l = &mut *p.cast::<OdpList>();
-    for lv in &mut l.levels {
-        for s in [lv.bullet, lv.num_format, lv.num_prefix, lv.num_suffix, lv.font] {
-            glib::g_free(s.cast());
-        }
-    }
-    glib::g_free(p);
-}
-
-unsafe extern "C" fn table_free(p: *mut c_void) {
-    glib::g_hash_table_destroy(p.cast());
-}
-
-unsafe fn str_table(value_free: Option<glib::GDestroyNotify>) -> *mut GHashTable {
-    glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), value_free)
-}
-
-pub extern "C" fn odp_styles_new() -> *mut OdpStyles {
-    // SAFETY: a new zeroed OdpStyles with its tables
-    unsafe {
-        let s = glib::g_malloc0(std::mem::size_of::<OdpStyles>()).cast::<OdpStyles>();
-        let st = &mut *s;
-        st.styles = str_table(Some(style_free));
-        st.defaults = str_table(Some(style_free));
-        st.lists = str_table(Some(list_free));
-        st.fonts = str_table(Some(glib::g_free));
-        st.gradients = str_table(Some(glib::g_free));
-        st.images = str_table(Some(glib::g_free));
-        st.layouts = str_table(Some(glib::g_free));
-        st.masters = str_table(None);
-        st.templates = str_table(Some(table_free));
-        s
-    }
-}
-
-/// # Safety
-/// `styles` is NULL or an OdpStyles of odp_styles_new()
-pub unsafe extern "C" fn odp_styles_free(styles: *mut OdpStyles) {
-    let Some(s) = styles.as_mut() else { return };
-    for t in [s.styles, s.defaults, s.lists, s.fonts, s.gradients, s.images, s.layouts, s.masters, s.templates] {
-        glib::g_hash_table_destroy(t);
-    }
-    glib::g_free(s.first_master.cast());
-    glib::g_free(styles.cast());
-}
-
-unsafe fn lookup(table: *mut GHashTable, key: &[u8]) -> *mut c_void {
-    let k = glib::cstring(key);
-    glib::g_hash_table_lookup(table, k.as_ptr().cast())
-}
-
-unsafe fn replace(table: *mut GHashTable, key: &[u8], value: *mut c_void) {
-    glib::g_hash_table_replace(table, glib::strdup(key).cast(), value);
-}
-
-/// g_strdup() of an attribute (NULL stays NULL)
-unsafe fn dup_attr(node: *const OdpNode, name: &[u8]) -> *mut c_char {
-    glib::g_strdup(attr(node, name))
-}
-
-unsafe fn add_list(styles: &mut OdpStyles, node: *const OdpNode) {
-    let Some(name) = attr_b(node, b"style:name") else { return };
-    let list = &mut *glib::g_malloc0(std::mem::size_of::<OdpList>()).cast::<OdpList>();
-    for &lv in children(&*node) {
-        let bullet = is(lv, b"text:list-level-style-bullet");
-        let number = is(lv, b"text:list-level-style-number");
-        let image = is(lv, b"text:list-level-style-image");
+fn add_list(styles: &mut OdpStyles, node: &OdpNode) {
+    let Some(name) = node.attr(b"style:name") else { return };
+    let mut list = OdpList::default();
+    for lv in &node.children {
+        let bullet = lv.is(b"text:list-level-style-bullet");
+        let number = lv.is(b"text:list-level-style-number");
+        let image = lv.is(b"text:list-level-style-image");
         if !bullet && !number && !image {
             continue;
         }
-        let n = attr_b(lv, b"text:level").map_or(1, glib::atoi);
+        let n = lv.attr(b"text:level").map_or(1, glib::atoi);
         if n < 1 || n > LIST_LEVELS as c_int {
             continue;
         }
         // A level given twice keeps what the second one does not set (C)
         let l: &mut OdpListLevel = &mut list.levels[(n - 1) as usize];
-        l.set = 1;
+        l.set = true;
         l.color = COLOR_NONE;
         if bullet {
-            glib::g_free(l.bullet.cast());
-            l.bullet = match attr_b(lv, b"text:bullet-char") {
-                Some(c) if !c.is_empty() => glib::strdup(c),
-                _ => null_mut(),
-            };
+            l.bullet = lv.attr(b"text:bullet-char").filter(|c| !c.is_empty()).map(<[u8]>::to_vec);
         } else if image {
-            glib::g_free(l.bullet.cast());
-            l.bullet = glib::strdup("•".as_bytes());
+            l.bullet = Some("•".as_bytes().to_vec());
         } else {
-            l.numbered = 1;
-            glib::g_free(l.num_format.cast());
-            l.num_format = dup_attr(lv, b"style:num-format");
-            l.start = attr_b(lv, b"text:start-value").map_or(1, glib::atoi);
+            l.numbered = true;
+            l.num_format = lv.attr(b"style:num-format").map(<[u8]>::to_vec);
+            l.start = lv.attr(b"text:start-value").map_or(1, glib::atoi);
         }
-        glib::g_free(l.num_prefix.cast());
-        l.num_prefix = dup_attr(lv, b"style:num-prefix");
-        glib::g_free(l.num_suffix.cast());
-        l.num_suffix = dup_attr(lv, b"style:num-suffix");
-        let props = child(lv, b"style:list-level-properties");
-        l.space_before = odp_length(attr(props, b"text:space-before"), 0.0);
-        l.min_label_width = odp_length(attr(props, b"text:min-label-width"), 0.0);
-        if attr_b(props, b"text:list-level-position-and-space-mode") == Some(b"label-alignment") {
-            let align = child(props, b"style:list-level-label-alignment");
-            l.label_alignment = 1;
-            l.margin_left = odp_length(attr(align, b"fo:margin-left"), 0.0);
-            l.text_indent = odp_length(attr(align, b"fo:text-indent"), 0.0);
+        l.num_prefix = lv.attr(b"style:num-prefix").map(<[u8]>::to_vec);
+        l.num_suffix = lv.attr(b"style:num-suffix").map(<[u8]>::to_vec);
+        let props = lv.child(b"style:list-level-properties");
+        let pattr = |k: &[u8]| props.and_then(|p| p.attr(k));
+        l.space_before = odp_length(pattr(b"text:space-before"), 0.0);
+        l.min_label_width = odp_length(pattr(b"text:min-label-width"), 0.0);
+        if pattr(b"text:list-level-position-and-space-mode") == Some(b"label-alignment") {
+            let align = props.and_then(|p| p.child(b"style:list-level-label-alignment"));
+            let aattr = |k: &[u8]| align.and_then(|a| a.attr(k));
+            l.label_alignment = true;
+            l.margin_left = odp_length(aattr(b"fo:margin-left"), 0.0);
+            l.text_indent = odp_length(aattr(b"fo:text-indent"), 0.0);
         }
-        let text = child(lv, b"style:text-properties");
-        if !text.is_null() {
-            let face = attr(text, b"style:font-name");
-            let family = if face.is_null() { null() } else { odp_styles_font(styles, face) };
-            glib::g_free(l.font.cast());
-            l.font = if family.is_null() { odp_first_family(attr(text, b"fo:font-family")) } else { glib::g_strdup(family) };
-            let pct = odp_percent(attr(text, b"fo:font-size"));
+        if let Some(text) = lv.child(b"style:text-properties") {
+            let family = odp_styles_font(styles, text.attr(b"style:font-name"));
+            l.font = match family {
+                Some(f) => Some(f.to_vec()),
+                None => odp_first_family(text.attr(b"fo:font-family")),
+            };
+            let pct = odp_percent(text.attr(b"fo:font-size"));
             l.size_percent = if pct > 0.0 { pct } else { 0.0 };
-            if attr_b(text, b"style:use-window-font-color") != Some(b"true") {
-                l.color = odp_color(attr(text, b"fo:color"), COLOR_NONE);
+            if text.attr(b"style:use-window-font-color") != Some(b"true") {
+                l.color = odp_color(text.attr(b"fo:color"), COLOR_NONE);
             }
         }
     }
-    replace(styles.lists, name, (list as *mut OdpList).cast());
+    styles.lists.insert(name.to_vec(), list);
 }
 
-unsafe fn add_props(styles: &mut OdpStyles, style: &mut OdpStyle, node: *const OdpNode) {
-    for &p in children(&*node) {
-        if !cstr((*p).name).is_some_and(|n| n.ends_with(b"-properties")) {
+fn add_props(styles: &mut OdpStyles, style: &mut OdpStyle, node: &OdpNode) {
+    for p in &node.children {
+        if !p.name.as_deref().is_some_and(|n| n.ends_with(b"-properties")) {
             continue;
         }
-        let names = (*p).attr_names;
-        let mut k = 0;
-        while !names.is_null() && !(*names.add(k)).is_null() {
-            let key = CStr::from_ptr(*names.add(k)).to_bytes().to_vec();
-            let value = CStr::from_ptr(*(*p).attr_values.add(k)).to_owned();
-            style.props.insert(key, value);
-            k += 1;
+        for (key, value) in &p.attrs {
+            style.props.insert(key.clone(), value.clone());
         }
-        let list = child(p, b"text:list-style");
-        if let Some(name) = attr_b(list, b"style:name") {
-            add_list(styles, list);
-            style.list = Some(name.to_vec());
+        if let Some(list) = p.child(b"text:list-style") {
+            if let Some(name) = list.attr(b"style:name") {
+                add_list(styles, list);
+                style.list = Some(name.to_vec());
+            }
         }
     }
 }
 
-unsafe fn add_style(styles: &mut OdpStyles, node: *const OdpNode, is_default: bool) {
-    let family = attr_b(node, b"style:family");
-    let name = attr_b(node, b"style:name");
+fn add_style(styles: &mut OdpStyles, node: &OdpNode, is_default: bool) {
+    let family = node.attr(b"style:family");
+    let name = node.attr(b"style:name");
     let Some(family) = family else { return };
     if !is_default && name.is_none() {
         return;
     }
-    let mut s = Box::new(OdpStyle { parent: attr_b(node, b"style:parent-style-name").map(|p| p.to_vec()), props: HashMap::new(), list: None, is_default });
+    let mut s = OdpStyle { parent: node.attr(b"style:parent-style-name").map(<[u8]>::to_vec), props: HashMap::new(), list: None, is_default };
     add_props(styles, &mut s, node);
-    let s = Box::into_raw(s).cast();
     if is_default {
-        replace(styles.defaults, family, s);
+        styles.defaults.insert(family.to_vec(), s);
     } else {
-        replace(styles.styles, &[family, b"/", name.unwrap_or_default()].concat(), s);
+        styles.styles.insert([family, b"/", name.unwrap_or_default()].concat(), s);
     }
 }
 
-unsafe fn add_gradient(styles: &mut OdpStyles, node: *const OdpNode) {
-    let Some(name) = attr_b(node, b"draw:name") else { return };
-    let g = &mut *glib::g_malloc0(std::mem::size_of::<OdpGradient>()).cast::<OdpGradient>();
-    g.start = odp_color(attr(node, b"draw:start-color"), 0x000000);
-    g.end = odp_color(attr(node, b"draw:end-color"), 0xFFFFFF);
-    let angle = attr(node, b"draw:angle");
-    if !angle.is_null() {
+fn add_gradient(styles: &mut OdpStyles, node: &OdpNode) {
+    let Some(name) = node.attr(b"draw:name") else { return };
+    let mut g = OdpGradient { start: odp_color(node.attr(b"draw:start-color"), 0x000000), end: odp_color(node.attr(b"draw:end-color"), 0xFFFFFF), ..OdpGradient::default() };
+    if let Some(angle) = node.attr(b"draw:angle") {
         let (a, _, end) = strtod(angle);
         // No unit: tenths of a degree (ODF 1.2)
         g.angle = if end.starts_with(b"deg") {
@@ -557,161 +458,132 @@ unsafe fn add_gradient(styles: &mut OdpStyles, node: *const OdpNode) {
             a / 10.0
         };
     }
-    let style = attr_b(node, b"draw:style");
-    g.axial = (style == Some(b"axial")) as Gboolean;
-    g.radial = (style.is_some() && g.axial == 0 && style != Some(b"linear")) as Gboolean;
-    replace(styles.gradients, name, (g as *mut OdpGradient).cast());
+    let style = node.attr(b"draw:style");
+    g.axial = style == Some(b"axial");
+    g.radial = style.is_some() && !g.axial && style != Some(b"linear");
+    styles.gradients.insert(name.to_vec(), g);
 }
 
-unsafe fn add_template(styles: &mut OdpStyles, node: *const OdpNode) {
-    let Some(name) = attr_b(node, b"table:name").or_else(|| attr_b(node, b"text:style-name")) else { return };
-    let parts = str_table(Some(glib::g_free));
-    for &p in children(&*node) {
-        let style = attr_b(p, b"table:style-name").or_else(|| attr_b(p, b"text:style-name"));
-        if let (false, Some(style)) = ((*p).name.is_null(), style) {
-            glib::g_hash_table_replace(parts, glib::g_strdup(zip_xml_local((*p).name)).cast(), glib::strdup(style).cast());
+fn add_template(styles: &mut OdpStyles, node: &OdpNode) {
+    let Some(name) = node.attr(b"table:name").or_else(|| node.attr(b"text:style-name")) else { return };
+    let mut parts = HashMap::new();
+    for p in &node.children {
+        let style = p.attr(b"table:style-name").or_else(|| p.attr(b"text:style-name"));
+        if let (Some(pname), Some(style)) = (&p.name, style) {
+            parts.insert(xml_local(pname).to_vec(), style.to_vec());
         }
     }
-    replace(styles.templates, name, parts.cast());
+    styles.templates.insert(name.to_vec(), parts);
 }
 
-unsafe fn add_entry(styles: &mut OdpStyles, n: *const OdpNode) {
-    if is(n, b"style:style") {
+fn add_entry<'t>(styles: &mut OdpStyles<'t>, n: &'t OdpNode) {
+    if n.is(b"style:style") {
         add_style(styles, n, false);
-    } else if is(n, b"style:default-style") {
+    } else if n.is(b"style:default-style") {
         add_style(styles, n, true);
-    } else if is(n, b"text:list-style") {
+    } else if n.is(b"text:list-style") {
         add_list(styles, n);
-    } else if is(n, b"style:font-face") {
-        let name = attr_b(n, b"style:name");
-        let family = attr_b(n, b"svg:font-family").and_then(first_family);
+    } else if n.is(b"style:font-face") {
+        let name = n.attr(b"style:name");
+        let family = odp_first_family(n.attr(b"svg:font-family"));
         if let (Some(name), Some(family)) = (name, family) {
-            replace(styles.fonts, name, glib::strdup(&family).cast());
+            styles.fonts.insert(name.to_vec(), family);
         }
-    } else if is(n, b"draw:gradient") {
+    } else if n.is(b"draw:gradient") {
         add_gradient(styles, n);
-    } else if is(n, b"draw:fill-image") {
-        if let (Some(name), Some(href)) = (attr_b(n, b"draw:name"), attr_b(n, b"xlink:href")) {
-            replace(styles.images, name, glib::strdup(href).cast());
+    } else if n.is(b"draw:fill-image") {
+        if let (Some(name), Some(href)) = (n.attr(b"draw:name"), n.attr(b"xlink:href")) {
+            styles.images.insert(name.to_vec(), href.to_vec());
         }
-    } else if is(n, b"style:page-layout") {
-        let name = attr_b(n, b"style:name");
-        let p = child(n, b"style:page-layout-properties");
-        let w = odp_length(attr(p, b"fo:page-width"), 0.0);
-        let h = odp_length(attr(p, b"fo:page-height"), 0.0);
+    } else if n.is(b"style:page-layout") {
+        let name = n.attr(b"style:name");
+        let p = n.child(b"style:page-layout-properties");
+        let pattr = |k: &[u8]| p.and_then(|p| p.attr(k));
+        let w = odp_length(pattr(b"fo:page-width"), 0.0);
+        let h = odp_length(pattr(b"fo:page-height"), 0.0);
         if let (Some(name), true) = (name, w > 0.0 && h > 0.0) {
-            // Width, height, then the margins: top, bottom, left, right
-            let size = glib::g_malloc0(6 * std::mem::size_of::<f64>()).cast::<f64>();
-            let values = [w, h, odp_length(attr(p, b"fo:margin-top"), 56.7), odp_length(attr(p, b"fo:margin-bottom"), 56.7), odp_length(attr(p, b"fo:margin-left"), 56.7), odp_length(attr(p, b"fo:margin-right"), 56.7)];
-            std::ptr::copy_nonoverlapping(values.as_ptr(), size, 6);
-            replace(styles.layouts, name, size.cast());
+            let values = [w, h, odp_length(pattr(b"fo:margin-top"), 56.7), odp_length(pattr(b"fo:margin-bottom"), 56.7), odp_length(pattr(b"fo:margin-left"), 56.7), odp_length(pattr(b"fo:margin-right"), 56.7)];
+            styles.layouts.insert(name.to_vec(), values);
         }
-    } else if is(n, b"style:master-page") {
-        if let Some(name) = attr_b(n, b"style:name") {
-            replace(styles.masters, name, n as *mut c_void);
-            if styles.first_master.is_null() {
-                styles.first_master = glib::strdup(name);
+    } else if n.is(b"style:master-page") {
+        if let Some(name) = n.attr(b"style:name") {
+            styles.masters.insert(name.to_vec(), n);
+            if styles.first_master.is_none() {
+                styles.first_master = Some(name.to_vec());
             }
         }
-    } else if is(n, b"table:table-template") {
+    } else if n.is(b"table:table-template") {
         add_template(styles, n);
     }
 }
 
-/// # Safety
-/// `styles` is an OdpStyles; `root` NULL or a tree that outlives it
-pub unsafe extern "C" fn odp_styles_add(styles: *mut OdpStyles, root: *const OdpNode) {
-    if root.is_null() {
-        return;
+impl<'t> OdpStyles<'t> {
+    pub fn new() -> OdpStyles<'t> {
+        OdpStyles::default()
     }
-    const SECTIONS: [&[u8]; 4] = [b"office:font-face-decls", b"office:styles", b"office:automatic-styles", b"office:master-styles"];
-    for section in SECTIONS {
-        let sec = child(root, section);
-        if let Some(sec) = sec.as_ref() {
-            for &c in children(sec) {
-                add_entry(&mut *styles, c);
+
+    /// The styles of a tree (styles.xml or content.xml)
+    pub fn add(&mut self, root: Option<&'t OdpNode>) {
+        let Some(root) = root else { return };
+        const SECTIONS: [&[u8]; 4] = [b"office:font-face-decls", b"office:styles", b"office:automatic-styles", b"office:master-styles"];
+        for section in SECTIONS {
+            if let Some(sec) = root.child(section) {
+                for c in &sec.children {
+                    add_entry(self, c);
+                }
             }
         }
     }
-}
 
-/// # Safety
-/// `styles` is an OdpStyles; `face` NULL or a C string
-pub unsafe extern "C" fn odp_styles_font(styles: *const OdpStyles, face: *const c_char) -> *const c_char {
-    if face.is_null() {
-        null()
-    } else {
-        glib::g_hash_table_lookup((*styles).fonts, face.cast()).cast()
+    /// A master page by name
+    pub fn master(&self, name: Option<&[u8]>) -> Option<&'t OdpNode> {
+        self.masters.get(name?).copied()
     }
 }
 
-/// # Safety
-/// `styles` is an OdpStyles; `name` NULL or a C string
-pub unsafe extern "C" fn odp_styles_list(styles: *const OdpStyles, name: *const c_char) -> *const OdpList {
-    if name.is_null() {
-        null()
-    } else {
-        glib::g_hash_table_lookup((*styles).lists, name.cast()).cast()
-    }
+/// The family of a font face
+pub fn odp_styles_font<'a>(styles: &'a OdpStyles, face: Option<&[u8]>) -> Option<&'a [u8]> {
+    styles.fonts.get(face?).map(Vec::as_slice)
 }
 
-unsafe fn find_style<'a>(styles: &OdpStyles, family: &[u8], name: &[u8]) -> Option<&'a OdpStyle> {
-    lookup(styles.styles, &[family, b"/", name].concat()).cast::<OdpStyle>().as_ref()
+/// A list style by name
+pub fn odp_styles_list<'a>(styles: &'a OdpStyles, name: Option<&[u8]>) -> Option<&'a OdpList> {
+    styles.lists.get(name?)
 }
 
-/// # Safety
-/// `styles` is an OdpStyles; `family` a C string; `name` NULL or one
-pub unsafe extern "C" fn odp_styles_style_list(styles: *const OdpStyles, family: *const c_char, name: *const c_char) -> *const OdpList {
-    let st = &*styles;
-    let family = CStr::from_ptr(family).to_bytes();
-    let mut name = cstr(name);
+fn find_style<'a>(styles: &'a OdpStyles, family: &[u8], name: &[u8]) -> Option<&'a OdpStyle> {
+    styles.styles.get(&[family, b"/", name].concat())
+}
+
+/// The list style inside a style or its parents
+pub fn odp_styles_style_list<'a>(styles: &'a OdpStyles, family: &[u8], name: Option<&[u8]>) -> Option<&'a OdpList> {
+    let mut name = name;
     let mut depth = 0;
     while let (Some(n), true) = (name, depth < MAX_PARENTS) {
-        let Some(s) = find_style(st, family, n) else { break };
-        if let Some(list) = &s.list {
-            let l = lookup(st.lists, list);
-            if !l.is_null() {
-                return l.cast();
-            }
+        let Some(s) = find_style(styles, family, n) else { break };
+        if let Some(l) = s.list.as_ref().and_then(|list| styles.lists.get(list)) {
+            return Some(l);
         }
         name = s.parent.as_deref();
         depth += 1;
     }
-    null()
+    None
 }
 
 /// The layout sizes of a master page
-unsafe fn layout_of(styles: &OdpStyles, master: *const c_char) -> *const f64 {
-    let m = if master.is_null() { null() } else { glib::g_hash_table_lookup(styles.masters, master.cast()).cast::<OdpNode>().cast_const() };
-    match attr_b(m, b"style:page-layout-name") {
-        Some(layout) => lookup(styles.layouts, layout).cast(),
-        None => null(),
-    }
+fn layout_of<'a>(styles: &'a OdpStyles, master: Option<&[u8]>) -> Option<&'a [f64; 6]> {
+    let m = styles.master(master)?;
+    styles.layouts.get(m.attr(b"style:page-layout-name")?)
 }
 
-/// # Safety
-/// `styles` is an OdpStyles; `master` NULL or a C string; `width` and
-/// `height` doubles
-pub unsafe extern "C" fn odp_styles_page_size(styles: *const OdpStyles, master: *const c_char, width: *mut f64, height: *mut f64) -> Gboolean {
-    let size = layout_of(&*styles, master);
-    if size.is_null() {
-        return 0;
-    }
-    *width = *size;
-    *height = *size.add(1);
-    1
+/// The page size of a master page (width, height)
+pub fn odp_styles_page_size(styles: &OdpStyles, master: Option<&[u8]>) -> Option<(f64, f64)> {
+    layout_of(styles, master).map(|s| (s[0], s[1]))
 }
 
-/// # Safety
-/// `styles` is an OdpStyles; `master` NULL or a C string; `margins` four
-/// doubles
-pub unsafe extern "C" fn odp_styles_page_margins(styles: *const OdpStyles, master: *const c_char, margins: *mut f64) -> Gboolean {
-    let size = layout_of(&*styles, master);
-    if size.is_null() {
-        return 0;
-    }
-    std::ptr::copy_nonoverlapping(size.add(2), margins, 4);
-    1
+/// The page margins of a master page: top, bottom, left, right
+pub fn odp_styles_page_margins(styles: &OdpStyles, master: Option<&[u8]>) -> Option<[f64; 4]> {
+    layout_of(styles, master).map(|s| [s[2], s[3], s[4], s[5]])
 }
 
 fn to_roman(n: c_int, upper: bool) -> Vec<u8> {
@@ -730,11 +602,9 @@ fn to_roman(n: c_int, upper: bool) -> Vec<u8> {
     s
 }
 
-/// # Safety
-/// `l` is an OdpListLevel
-pub unsafe extern "C" fn odp_list_label(l: *const OdpListLevel, n: c_int) -> *mut c_char {
-    let l = &*l;
-    let f = cstr(l.num_format).unwrap_or(b"1");
+/// The label of item n of a numbered level
+pub fn odp_list_label(l: &OdpListLevel, n: c_int) -> Vec<u8> {
+    let f = l.num_format.as_deref().map(glib::until_nul).unwrap_or(b"1");
     let num = match f.first() {
         Some(&c @ (b'a' | b'A')) => {
             let mut s = Vec::new();
@@ -749,117 +619,84 @@ pub unsafe extern "C" fn odp_list_label(l: *const OdpListLevel, n: c_int) -> *mu
         None => Vec::new(),
         _ => n.to_string().into_bytes(),
     };
-    let label = [cstr(l.num_prefix).unwrap_or_default(), &num, cstr(l.num_suffix).unwrap_or_default()].concat();
-    glib::strdup(&label)
+    let label = [l.num_prefix.as_deref().unwrap_or_default(), &num, l.num_suffix.as_deref().unwrap_or_default()].concat();
+    glib::until_nul(&label).to_vec()
 }
 
-/// # Safety
-/// `styles` is an OdpStyles; `name` NULL or a C string; `part` a C string
-pub unsafe extern "C" fn odp_styles_template_part(styles: *const OdpStyles, name: *const c_char, part: *const c_char) -> *const c_char {
-    let parts = if name.is_null() { null_mut() } else { glib::g_hash_table_lookup((*styles).templates, name.cast()).cast::<GHashTable>() };
-    if parts.is_null() {
-        null()
-    } else {
-        glib::g_hash_table_lookup(parts, part.cast()).cast()
-    }
+/// The cell style of a part ("first-row"...) of a table template
+pub fn odp_styles_template_part<'a>(styles: &'a OdpStyles, name: Option<&[u8]>, part: &[u8]) -> Option<&'a [u8]> {
+    styles.templates.get(name?)?.get(part).map(Vec::as_slice)
 }
 
 // ---- Cascades ----
 
-fn push(c: &mut OdpCascade, s: *const c_void) {
+fn push<'s>(c: &mut OdpCascade<'s>, s: &'s OdpStyle) {
     if (c.n as usize) < CASCADE_MAX {
-        c.chain[c.n as usize] = s;
+        c.chain[c.n as usize] = Some(s);
         c.n += 1;
     }
 }
 
-unsafe fn chain<'a>(c: &OdpCascade) -> impl Iterator<Item = &'a OdpStyle> + '_ {
-    c.chain[..c.n as usize].iter().map(|&s| &*s.cast::<OdpStyle>())
-}
-
-/// # Safety
-/// `c` is an OdpCascade; `styles` an OdpStyles; `family` a C string;
-/// `name` NULL or one
-pub unsafe extern "C" fn odp_cascade_add(c: *mut OdpCascade, styles: *const OdpStyles, family: *const c_char, name: *const c_char) {
-    let family = CStr::from_ptr(family).to_bytes();
-    let mut name = cstr(name);
+/// A style of a family and its parents
+pub fn odp_cascade_add<'s>(c: &mut OdpCascade<'s>, styles: &'s OdpStyles, family: &[u8], name: Option<&[u8]>) {
+    let mut name = name;
     let mut depth = 0;
     while let (Some(n), true) = (name, depth < MAX_PARENTS) {
-        let Some(s) = find_style(&*styles, family, n) else { break };
-        push(&mut *c, (s as *const OdpStyle).cast());
+        let Some(s) = find_style(styles, family, n) else { break };
+        push(c, s);
         name = s.parent.as_deref();
         depth += 1;
     }
 }
 
-/// # Safety
-/// `c` is an OdpCascade; `styles` an OdpStyles; `family` a C string
-pub unsafe extern "C" fn odp_cascade_add_default(c: *mut OdpCascade, styles: *const OdpStyles, family: *const c_char) {
-    let s = glib::g_hash_table_lookup((*styles).defaults, family.cast());
-    if !s.is_null() {
-        push(&mut *c, s);
+/// The default style of a family
+pub fn odp_cascade_add_default<'s>(c: &mut OdpCascade<'s>, styles: &'s OdpStyles, family: &[u8]) {
+    if let Some(s) = styles.defaults.get(family) {
+        push(c, s);
     }
 }
 
-/// # Safety
-/// `c` and `other` are OdpCascades
-pub unsafe extern "C" fn odp_cascade_append(c: *mut OdpCascade, other: *const OdpCascade) {
-    let other = *other;
-    for &s in &other.chain[..other.n as usize] {
-        push(&mut *c, s);
+/// The styles of another cascade, after those of c
+pub fn odp_cascade_append<'s>(c: &mut OdpCascade<'s>, other: &OdpCascade<'s>) {
+    for s in other.styles() {
+        push(c, s);
     }
 }
 
-/// # Safety
-/// `c` is an OdpCascade; `key` a C string
-pub unsafe extern "C" fn odp_cascade_get(c: *const OdpCascade, key: *const c_char) -> *const c_char {
-    let key = CStr::from_ptr(key).to_bytes();
-    chain(&*c).map(|s| s.prop(key)).find(|v| !v.is_null()).unwrap_or(null())
+/// The first value of a property
+pub fn odp_cascade_get<'s>(c: &OdpCascade<'s>, key: &[u8]) -> Option<&'s [u8]> {
+    c.styles().find_map(|s| s.prop(key))
 }
 
-/// # Safety
-/// `c` is an OdpCascade; `key` and `other` C strings; `second` a gboolean
-pub unsafe extern "C" fn odp_cascade_get_either(c: *const OdpCascade, key: *const c_char, other: *const c_char, second: *mut Gboolean) -> *const c_char {
-    let key = CStr::from_ptr(key).to_bytes();
-    let other = CStr::from_ptr(other).to_bytes();
-    for s in chain(&*c) {
-        let v = s.prop(key);
-        if !v.is_null() {
-            *second = 0;
-            return v;
+/// The first value of key or other, and whether it is other's
+pub fn odp_cascade_get_either<'s>(c: &OdpCascade<'s>, key: &[u8], other: &[u8]) -> (Option<&'s [u8]>, bool) {
+    for s in c.styles() {
+        if let Some(v) = s.prop(key) {
+            return (Some(v), false);
         }
-        let v = s.prop(other);
-        if !v.is_null() {
-            *second = 1;
-            return v;
+        if let Some(v) = s.prop(other) {
+            return (Some(v), true);
         }
     }
-    *second = 0;
-    null()
+    (None, false)
 }
 
-/// # Safety
-/// `c` is an OdpCascade; `key` a C string
-pub unsafe extern "C" fn odp_cascade_get_explicit(c: *const OdpCascade, key: *const c_char) -> *const c_char {
-    let key = CStr::from_ptr(key).to_bytes();
-    chain(&*c).filter(|s| !s.is_default).map(|s| s.prop(key)).find(|v| !v.is_null()).unwrap_or(null())
+/// The first value of a property in a style that is no default one
+pub fn odp_cascade_get_explicit<'s>(c: &OdpCascade<'s>, key: &[u8]) -> Option<&'s [u8]> {
+    c.styles().filter(|s| !s.is_default).find_map(|s| s.prop(key))
 }
 
-/// # Safety
-/// `c` is an OdpCascade
-pub unsafe extern "C" fn odp_cascade_font_size(c: *const OdpCascade, fallback: f64) -> f64 {
+/// The font size, relative sizes multiplied
+pub fn odp_cascade_font_size(c: &OdpCascade, fallback: f64) -> f64 {
     let mut factor = 1.0;
-    for s in chain(&*c) {
-        let v = s.prop(b"fo:font-size");
-        if v.is_null() {
-            continue;
-        }
-        let pct = odp_percent(v);
+    for s in c.styles() {
+        let Some(v) = s.prop(b"fo:font-size") else { continue };
+        let pct = odp_percent(Some(v));
         if pct > 0.0 {
             factor *= pct;
             continue;
         }
-        let size = odp_length(v, -1.0);
+        let size = odp_length(Some(v), -1.0);
         if size > 0.0 {
             return size * factor;
         }
