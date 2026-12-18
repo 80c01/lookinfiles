@@ -325,7 +325,16 @@ impl Drop for Doc {
 }
 
 type BuildFn = unsafe fn(&PreviewInput, *mut c_void, *mut *mut c_void) -> *mut PreviewDoc;
-type DataBuild = unsafe extern "C" fn(*mut PreviewDoc, *const c_char, usize, Gboolean, *const PreviewFold, *const c_char, *mut *mut c_void) -> Gboolean;
+type CDataBuild = unsafe extern "C" fn(*mut PreviewDoc, *const c_char, usize, Gboolean, *const PreviewFold, *const c_char, *mut *mut c_void) -> Gboolean;
+/// A data builder: the document of text (cut: not read to its end) with its
+/// fold state and note, or the error
+type SafeDataBuild = fn(&mut pd::DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;
+
+#[derive(Clone, Copy)]
+enum DataBuild {
+    C(CDataBuild),
+    Safe(SafeDataBuild),
+}
 
 // --- CSV / TSV ---
 
@@ -394,10 +403,10 @@ unsafe fn build_csv_table(input: &PreviewInput, data: &csv::CsvData, sep: u8, er
 /// The data formats: summary line, truncation note, then the text (folds and paths)
 fn data_builder_for(kind: c_int) -> Option<DataBuild> {
     match kind {
-        kind::JSON => Some(json_view::json_view_build),
-        kind::XML => Some(xml_view::xml_view_build),
-        kind::TOML => Some(toml_view::toml_view_build),
-        kind::YAML => Some(yaml_view::yaml_view_build),
+        kind::JSON => Some(DataBuild::C(json_view::json_view_build)),
+        kind::XML => Some(DataBuild::Safe(xml_view::xml_view_build)),
+        kind::TOML => Some(DataBuild::C(toml_view::toml_view_build)),
+        kind::YAML => Some(DataBuild::C(yaml_view::yaml_view_build)),
         _ => None,
     }
 }
@@ -406,10 +415,10 @@ fn data_builder_for(kind: c_int) -> Option<DataBuild> {
 /// above is then their raw view (m)
 fn data_tree_builder_for(kind: c_int) -> Option<DataBuild> {
     match kind {
-        kind::JSON => Some(json_view::json_view_build_tree),
-        kind::XML => Some(xml_view::xml_view_build_tree),
-        kind::YAML => Some(yaml_view::yaml_view_build_tree),
-        kind::TOML => Some(toml_view::toml_view_build_tree),
+        kind::JSON => Some(DataBuild::C(json_view::json_view_build_tree)),
+        kind::XML => Some(DataBuild::Safe(xml_view::xml_view_build_tree)),
+        kind::YAML => Some(DataBuild::C(yaml_view::yaml_view_build_tree)),
+        kind::TOML => Some(DataBuild::C(toml_view::toml_view_build_tree)),
         _ => None,
     }
 }
@@ -425,7 +434,22 @@ unsafe fn build_data(input: &PreviewInput, error: *mut *mut c_void) -> *mut Prev
     };
     let note = truncated_note(input);
     let doc = Doc::new();
-    let ok = build(doc.0, input.text, input.text_len, input.text_truncated, input.fold, note.as_ref().map_or(null(), GStr::ptr), error);
+    let ok = match build {
+        DataBuild::C(build) => build(doc.0, input.text, input.text_len, input.text_truncated, input.fold, note.as_ref().map_or(null(), GStr::ptr), error),
+        DataBuild::Safe(build) => {
+            let text = bytes(input.text, input.text_len);
+            match build(&mut pd::DocWriter::from_raw(doc.0), text, input.text_truncated != 0, input.fold.as_ref(), note.as_ref().map(GStr::bytes)) {
+                Ok(()) => 1,
+                Err(message) => {
+                    // Empty: no error was recorded
+                    if !message.is_empty() {
+                        set_error(error, IO_ERROR_INVALID_DATA, glib::cstring(&message).as_ptr());
+                    }
+                    0
+                }
+            }
+        }
+    };
     if ok != 0 {
         doc.take()
     } else {

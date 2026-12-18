@@ -269,6 +269,12 @@ impl OwnedDoc {
         unsafe { preview_doc_fold_find(self.0, id.as_ptr()).as_ref() }
     }
 
+    /// Whether it shows in a monospace font
+    pub fn monospace(&self) -> bool {
+        // SAFETY: a document
+        unsafe { (*self.0).monospace != 0 }
+    }
+
     /// The innermost fold point around a character offset
     pub fn fold_at(&self, offset: c_int) -> Option<&PreviewFoldPoint> {
         // SAFETY: a document; the point is the document's
@@ -313,4 +319,12 @@ impl Drop for OwnedFold {
 /// A count with thousands separators ("12,345"), as preview_doc_count()
 pub fn count_text(n: u64) -> Vec<u8> {
     count(n)
+}
+
+impl DocWriter<'_> {
+    /// Appends another document: its text, spans, fold points and paths
+    pub fn append_doc(&mut self, other: &OwnedDoc) {
+        // SAFETY: two documents
+        unsafe { preview_doc_append_doc(self.doc, other.0) }
+    }
 }

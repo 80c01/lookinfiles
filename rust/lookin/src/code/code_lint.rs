@@ -167,16 +167,24 @@ pub unsafe extern "C" fn code_lint_check(path: *const c_char, text: *const c_cha
     }
     let doc = preview_doc_new();
     let mut err: *mut c_void = null_mut();
+    // The error of the safe parsers ("line 3, column 7: missing >")
+    let mut message: Option<Vec<u8>> = None;
     let ok = match file_kind_from_name(path) {
         KIND_JSON => json_view_append(doc, text, len, null_mut(), &mut err),
         KIND_TOML => toml_view_append(doc, text, len, 0, std::ptr::null(), null_mut(), &mut err),
         KIND_YAML => yaml_view_append(doc, text, len, 0, std::ptr::null(), null_mut(), &mut err),
-        KIND_XML => xml_view_append(doc, text, len, 0, std::ptr::null(), null_mut(), &mut err),
+        KIND_XML => match xml_view_append(&mut crate::preview::preview_doc::DocWriter::from_raw(doc), t, false, None) {
+            Ok(_) => 1,
+            Err(m) => {
+                message = Some(m).filter(|m| !m.is_empty());
+                0
+            }
+        },
         _ => 1,
     };
     preview_doc_free(doc);
-    if ok == 0 && !err.is_null() {
-        let raw = cstr((*(err as *mut GErrorHead)).message);
+    if ok == 0 && (message.is_some() || !err.is_null()) {
+        let raw = if err.is_null() { message.as_deref() } else { cstr((*(err as *mut GErrorHead)).message) };
         let (line, char_col, msg) = match raw {
             Some(r) => parse_error_location(r),
             None => (0, 0, Vec::new()),

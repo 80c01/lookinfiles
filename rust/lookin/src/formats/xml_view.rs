@@ -1,12 +1,13 @@
 //! XML pretty-printing for the preview (formats/xml_view.rs)
 
-use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
+#![forbid(unsafe_code)]
+
+use crate::preview::preview_doc::{self as pd, count_text, fold_is_folded, DocWriter, OwnedDoc, PreviewFold};
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstring, Gboolean};
+use crate::glib;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use crate::preview::preview_doc::{preview_doc_append_doc, preview_doc_count};
+use std::ffi::{c_int, c_uint, CStr};
 
 const MAX_DEPTH: usize = 256;
 const INLINE_WIDTH: usize = 100;
@@ -20,21 +21,15 @@ const STYLE_COMMENT: c_int = pd::STYLE_COMMENT;
 const STYLE_OUTLINE1: c_int = pd::STYLE_OUTLINE1;
 const TREE_OBJECT: c_int = 0;
 const TREE_VALUE: c_int = 2;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
-/// XmlViewInfo
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// What xml_view_append() found
+#[derive(Clone, Default)]
 pub struct XmlViewInfo {
     pub n_elements: c_uint,
-    pub root: [c_char; 64],
+    /// The name of the root element (63 bytes at most)
+    pub root: Vec<u8>,
     pub level: c_int,
-    pub cut: Gboolean,
-}
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
+    pub cut: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -61,7 +56,8 @@ struct XmlNode {
 struct Parser<'a> {
     text: &'a [u8],
     pos: usize,
-    error: *mut *mut c_void,
+    /// The first error: "line 3, column 7: missing >"
+    error: Option<Vec<u8>>,
     cut: bool,
     at_cut: bool,
     n_elements: c_uint,
@@ -81,11 +77,11 @@ fn is_name_char(c: u8) -> bool {
 }
 
 impl<'a> Parser<'a> {
-    fn new(text: &'a [u8], cut: bool, error: *mut *mut c_void) -> Self {
+    fn new(text: &'a [u8], cut: bool) -> Self {
         Self {
             text,
             pos: 0,
-            error,
+            error: None,
             cut,
             at_cut: false,
             n_elements: 0,
@@ -109,23 +105,20 @@ impl<'a> Parser<'a> {
     }
 
     fn fail(&mut self, what: &CStr) -> bool {
-        // SAFETY: error is NULL or a GError location
-        unsafe {
-            if !self.error.is_null() && (*self.error).is_null() {
-                let (mut line, mut col): (c_uint, c_uint) = (1, 1);
-                for &b in &self.text[..self.pos.min(self.text.len())] {
-                    if b == b'\n' {
-                        line += 1;
-                        col = 1;
-                    } else {
-                        col += 1;
-                    }
+        if self.error.is_none() {
+            let (mut line, mut col): (c_uint, c_uint) = (1, 1);
+            for &b in &self.text[..self.pos.min(self.text.len())] {
+                if b == b'\n' {
+                    line += 1;
+                    col = 1;
+                } else {
+                    col += 1;
                 }
-                let message = glib::take(glib::g_strdup_printf(tr("line %1$u, column %2$u: %3$s").as_ptr(), line, col, what.as_ptr()))
-                    .unwrap_or_default();
-                let message = cstring(&message);
-                g_set_error_literal(self.error, g_io_error_quark(), IO_ERROR_INVALID_DATA, message.as_ptr());
             }
+            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.to_bytes())];
+            let message = glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args);
+            // The message was a C string
+            self.error = Some(glib::until_nul(&message).to_vec());
         }
         false
     }
@@ -315,7 +308,7 @@ impl<'a> Parser<'a> {
                 None => &self.text[name_start..name_start + name_len],
             };
             let fmt = if current.is_some() { tr("expected </%s>") } else { tr("unexpected </%s>") };
-            let what = cstring(&glib::printf_s(&fmt, raw_name));
+            let what = glib::cstring(&glib::printf_s(&fmt, raw_name));
             return self.fail(&what);
         }
         open.pop();
@@ -407,7 +400,7 @@ impl<'a> Parser<'a> {
             } else {
                 let current = &self.nodes[*open.last().unwrap()];
                 let name = &self.text[current.name_start..current.name_start + current.name_len];
-                let what = cstring(&glib::printf_s(&tr("missing </%s>"), name));
+                let what = glib::cstring(&glib::printf_s(&tr("missing </%s>"), name));
                 ok = self.fail(&what);
             }
         }
@@ -488,8 +481,8 @@ impl<'a> Parser<'a> {
         per_depth[depth] += lines;
     }
 
-    unsafe fn resolve_level(&self, top: &[usize], fold: *const PreviewFold) -> c_int {
-        if let Some(f) = fold.as_ref() {
+    fn resolve_level(&self, top: &[usize], fold: Option<&PreviewFold>) -> c_int {
+        if let Some(f) = fold {
             if f.level != pd::FOLD_AUTO {
                 return f.level;
             }
@@ -552,32 +545,32 @@ impl<'a> Parser<'a> {
     }
 }
 
-struct Printer<'a, 'b> {
+struct Printer<'a, 'b, 'd, 'w> {
     p: &'a Parser<'b>,
-    doc: *mut PreviewDoc,
+    doc: &'d mut DocWriter<'w>,
     lines: u32,
     stopped: bool,
-    fold: *const PreviewFold,
+    fold: Option<&'a PreviewFold>,
     level: c_int,
     path: Vec<u8>,
     line_start: c_int,
 }
 
-impl Printer<'_, '_> {
-    unsafe fn newline(&mut self, indent: usize) {
+impl Printer<'_, '_, '_, '_> {
+    fn newline(&mut self, indent: usize) {
         self.lines += 1;
         if self.lines >= MAX_LINES {
             self.stopped = true;
         }
-        pd::append(self.doc, b"\n");
-        self.line_start = pd::preview_doc_offset(self.doc);
+        self.doc.append(b"\n");
+        self.line_start = self.doc.offset();
         for _ in 0..indent {
-            pd::append(self.doc, b"  ");
+            self.doc.append(b"  ");
         }
     }
 
-    unsafe fn append_flat(&self, text: &[u8], style: c_int) {
-        let start = pd::preview_doc_offset(self.doc);
+    fn append_flat(&mut self, text: &[u8], style: c_int) {
+        let start = self.doc.offset();
         let mut flat = text.to_vec();
         for b in &mut flat {
             if matches!(*b, b'\n' | b'\r' | b'\t') {
@@ -585,16 +578,17 @@ impl Printer<'_, '_> {
             }
         }
         if !flat.is_empty() {
-            pd::append(self.doc, &flat);
+            self.doc.append(&flat);
         }
-        pd::preview_doc_add_span(self.doc, start, pd::preview_doc_offset(self.doc), style);
+        let end = self.doc.offset();
+        self.doc.add_span(start, end, style);
     }
 
-    unsafe fn print_start_tag(&self, idx: usize, outline: bool) {
+    fn print_start_tag(&mut self, idx: usize, outline: bool) {
         let s = self.p.node_slice(idx);
         let name = self.p.node_name(idx);
-        pd::append(self.doc, b"<");
-        let outline_start = pd::preview_doc_offset(self.doc);
+        self.doc.append(b"<");
+        let outline_start = self.doc.offset();
         self.append_flat(name, STYLE_KEYWORD);
         let mut i = 1 + name.len();
         loop {
@@ -608,7 +602,7 @@ impl Printer<'_, '_> {
             while i < s.len() && is_name_char(s[i]) {
                 i += 1;
             }
-            pd::append(self.doc, b" ");
+            self.doc.append(b" ");
             self.append_flat(&s[attr_start..i], STYLE_KEY);
             while i < s.len() && s[i] != b'"' && s[i] != b'\'' {
                 i += 1;
@@ -621,26 +615,27 @@ impl Printer<'_, '_> {
                     i = s.len();
                 }
             }
-            pd::append(self.doc, b"=");
+            self.doc.append(b"=");
             self.append_flat(&s[val_start..i], STYLE_STRING);
         }
         if outline {
-            pd::preview_doc_add_span(self.doc, outline_start, pd::preview_doc_offset(self.doc), STYLE_OUTLINE1);
+            let end = self.doc.offset();
+            self.doc.add_span(outline_start, end, STYLE_OUTLINE1);
         }
-        pd::append(self.doc, if self.p.nodes[idx].empty_tag { b"/>" } else { b">" });
+        self.doc.append(if self.p.nodes[idx].empty_tag { b"/>" } else { b">" });
     }
 
-    unsafe fn print_end_tag(&self, idx: usize) {
+    fn print_end_tag(&mut self, idx: usize) {
         if self.p.nodes[idx].cut {
-            pd::preview_doc_append(self.doc, STYLE_COMMENT, c"…".as_ptr());
+            self.doc.append_styled(STYLE_COMMENT, "…".as_bytes());
             return;
         }
-        pd::append(self.doc, b"</");
+        self.doc.append(b"</");
         self.append_flat(self.p.node_name(idx), STYLE_KEYWORD);
-        pd::append(self.doc, b">");
+        self.doc.append(b">");
     }
 
-    unsafe fn print_lines(&mut self, idx: usize, indent: usize) {
+    fn print_lines(&mut self, idx: usize, indent: usize) {
         let kind = self.p.nodes[idx].kind;
         let style = match kind {
             XmlType::Text => STYLE_PLAIN,
@@ -672,32 +667,32 @@ impl Printer<'_, '_> {
                     self.newline(if raw { 0 } else { indent });
                 }
                 if !self.path.is_empty() {
-                    pd::preview_doc_add_path(self.doc, self.line_start, cstring(&self.path).as_ptr());
+                    self.doc.add_path(self.line_start, &self.path);
                 }
-                let start = pd::preview_doc_offset(self.doc);
+                let start = self.doc.offset();
                 if b > a {
-                    pd::append(self.doc, &s[a..b]);
+                    self.doc.append(&s[a..b]);
                 }
-                pd::preview_doc_add_span(self.doc, start, pd::preview_doc_offset(self.doc), style);
+                let end = self.doc.offset();
+                self.doc.add_span(start, end, style);
                 first = false;
             }
             p = nl.map_or(s.len(), |r| p + r + 1);
         }
     }
 
-    unsafe fn print_folded(&self, idx: usize, outline: bool) {
+    fn print_folded(&mut self, idx: usize, outline: bool) {
         self.print_start_tag(idx, outline);
-        pd::preview_doc_append(self.doc, STYLE_COMMENT, c"…".as_ptr());
+        self.doc.append_styled(STYLE_COMMENT, "…".as_bytes());
         self.print_end_tag(idx);
         let n = self.p.count_elements(idx);
         if n > 0 {
             let fmt = ntr("  %u element", "  %u elements", n as u64);
-            let count = cstring(&glib::printf_u(&fmt, &[n]));
-            pd::preview_doc_append(self.doc, STYLE_COMMENT, count.as_ptr());
+            self.doc.append_styled(STYLE_COMMENT, &glib::printf_u(&fmt, &[n]));
         }
     }
 
-    unsafe fn print_children(&mut self, children: &[usize], depth: usize, first_on_line: bool) {
+    fn print_children(&mut self, children: &[usize], depth: usize, first_on_line: bool) {
         let steps = self.p.path_steps(children);
         let path_len = self.path.len();
         for (i, &child) in children.iter().enumerate() {
@@ -719,15 +714,16 @@ impl Printer<'_, '_> {
         }
     }
 
-    unsafe fn print_element(&mut self, idx: usize, depth: usize) {
+    fn print_element(&mut self, idx: usize, depth: usize) {
         if self.stopped {
             return;
         }
         let line_start = self.line_start;
         let outline = depth == 1;
-        let path_c = cstring(&self.path);
-        pd::preview_doc_add_path(self.doc, line_start, path_c.as_ptr());
-        let node = &self.p.nodes[idx];
+        let path = glib::until_nul(&self.path).to_vec();
+        self.doc.add_path(line_start, &path);
+        let p = self.p;
+        let node = &p.nodes[idx];
         if node.empty_tag {
             self.print_start_tag(idx, outline);
             return;
@@ -736,145 +732,92 @@ impl Printer<'_, '_> {
             self.print_start_tag(idx, outline);
             if !node.children.is_empty() {
                 let text_idx = node.children[0];
-                let style = if self.p.nodes[text_idx].kind == XmlType::Cdata {
+                let style = if p.nodes[text_idx].kind == XmlType::Cdata {
                     STYLE_STRING
                 } else {
                     STYLE_PLAIN
                 };
-                self.append_flat(self.p.node_slice(text_idx), style);
+                self.append_flat(p.node_slice(text_idx), style);
             }
             self.print_end_tag(idx);
             return;
         }
-        if pd::preview_fold_is_folded(self.fold, path_c.as_ptr(), depth as c_int, self.level) != 0 {
+        if fold_is_folded(self.fold, Some(&path), depth as c_int, self.level) {
             self.print_folded(idx, outline);
-            pd::preview_doc_add_fold(self.doc, line_start, pd::preview_doc_offset(self.doc), path_c.as_ptr(), 1);
+            let end = self.doc.offset();
+            self.doc.add_fold(line_start, end, Some(&path), true);
             return;
         }
         self.print_start_tag(idx, outline);
         self.print_children(&node.children, depth + 1, false);
         if !self.stopped {
             self.newline(depth);
-            pd::preview_doc_add_path(self.doc, self.line_start, path_c.as_ptr());
+            self.doc.add_path(self.line_start, &path);
             self.print_end_tag(idx);
-            pd::preview_doc_add_fold(self.doc, line_start, pd::preview_doc_offset(self.doc), path_c.as_ptr(), 0);
+            let end = self.doc.offset();
+            self.doc.add_fold(line_start, end, Some(&path), false);
         }
     }
 }
 
-fn copy_root_name(dst: &mut [c_char; 64], name: &[u8]) {
-    let n = glib::until_nul(name).len().min(63);
-    for (d, &s) in dst[..n].iter_mut().zip(&name[..n]) {
-        *d = s as c_char;
-    }
-    dst[n] = 0;
+/// The root name kept: 63 bytes at most, up to a NUL
+fn root_name(name: &[u8]) -> Vec<u8> {
+    let name = glib::until_nul(name);
+    name[..name.len().min(63)].to_vec()
 }
 
-unsafe fn note_long(doc: *mut PreviewDoc, fold: *const PreviewFold, level: c_int) {
-    if (fold.is_null() || (*fold).level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
-        pd::preview_doc_note(
-            doc,
-            tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)").as_ptr(),
-        );
+fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) {
+    if fold.is_none_or(|f| f.level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
+        doc.note(tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)").as_bytes());
     }
 }
 
-/// # Safety
-/// `doc` is a `PreviewDoc`; `text` holds `len` bytes (or is NULL with `len == 0`);
-/// `fold` is NULL or a `PreviewFold`; `info` NULL or an `XmlViewInfo`; `error`
-/// NULL or a `GError*` location.
-pub unsafe extern "C" fn xml_view_append(
-    doc: *mut PreviewDoc,
-    text: *const c_char,
-    len: usize,
-    cut: Gboolean,
-    fold: *const PreviewFold,
-    info: *mut XmlViewInfo,
-    error: *mut *mut c_void,
-) -> Gboolean {
-    let bytes = if text.is_null() || len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(text.cast(), len)
-    };
-    let mut p = Parser::new(bytes, cut != 0, error);
-    let Some(top) = p.parse_document() else { return 0 };
+/// The pretty-printed XML of text (cut: it stops before the end of the
+/// file), folded at the level of fold; what was found, or the error
+/// ("line 3, column 7: missing >")
+pub fn xml_view_append(doc: &mut DocWriter, bytes: &[u8], cut: bool, fold: Option<&PreviewFold>) -> Result<XmlViewInfo, Vec<u8>> {
+    let mut p = Parser::new(bytes, cut);
+    let Some(top) = p.parse_document() else { return Err(p.error.unwrap_or_default()) };
 
-    let mut result = XmlViewInfo {
-        n_elements: p.n_elements,
-        root: [0; 64],
-        level: 0,
-        cut: p.at_cut as Gboolean,
-    };
+    let mut result = XmlViewInfo { n_elements: p.n_elements, root: Vec::new(), level: 0, cut: p.at_cut };
     for &idx in &top {
         if p.nodes[idx].kind == XmlType::Element {
-            copy_root_name(&mut result.root, p.node_name(idx));
+            result.root = root_name(p.node_name(idx));
             break;
         }
     }
     result.level = p.resolve_level(&top, fold);
-    if !info.is_null() {
-        *info = result;
-    }
 
     note_long(doc, fold, result.level);
-    let mut pr = Printer {
-        p: &p,
-        doc,
-        lines: 0,
-        stopped: false,
-        fold,
-        level: result.level,
-        path: Vec::new(),
-        line_start: pd::preview_doc_offset(doc),
-    };
+    let line_start = doc.offset();
+    let mut pr = Printer { p: &p, doc, lines: 0, stopped: false, fold, level: result.level, path: Vec::new(), line_start };
     pr.print_children(&top, 0, true);
-    pd::append(doc, b"\n");
-    if pr.stopped {
-        let note = cstring(&glib::printf_u(&tr("… (stopped after %u lines)"), &[MAX_LINES]));
-        pd::preview_doc_note(doc, note.as_ptr());
+    let stopped = pr.stopped;
+    doc.append(b"\n");
+    if stopped {
+        doc.note(&glib::printf_u(&tr("… (stopped after %u lines)"), &[MAX_LINES]));
     }
-    1
+    Ok(result)
 }
 
-unsafe fn append_summary(doc: *mut PreviewDoc, info: &XmlViewInfo, note: *const c_char, body: *mut PreviewDoc) {
-    pd::set_layout(doc, true, false);
-    let count = glib::take(preview_doc_count(info.n_elements as u64)).unwrap_or_default();
-    let count_c = cstring(&count);
+fn append_summary(doc: &mut DocWriter, info: &XmlViewInfo, note: Option<&[u8]>, body: &OwnedDoc) {
+    doc.set_layout(true, false);
+    let count = count_text(info.n_elements as u64);
     let fmt = ntr("XML · <%1$s> · %2$s element\n", "XML · <%1$s> · %2$s elements\n", info.n_elements as u64);
-    let line = glib::take(glib::g_strdup_printf(fmt.as_ptr(), info.root.as_ptr(), count_c.as_ptr())).unwrap_or_default();
-    pd::preview_doc_append(doc, STYLE_DIM, cstring(&line).as_ptr());
-    if !note.is_null() {
-        pd::preview_doc_note(doc, note);
+    doc.append_styled(STYLE_DIM, &glib::printf_strs(&fmt, &[&info.root, &count]));
+    if let Some(note) = note {
+        doc.note(note);
     }
-    pd::append(doc, b"\n");
-    preview_doc_append_doc(doc, body);
+    doc.append(b"\n");
+    doc.append_doc(body);
 }
 
-/// # Safety
-/// As `xml_view_append()`; `note` is NULL or a C string.
-pub unsafe extern "C" fn xml_view_build(
-    doc: *mut PreviewDoc,
-    text: *const c_char,
-    len: usize,
-    cut: Gboolean,
-    fold: *const PreviewFold,
-    note: *const c_char,
-    error: *mut *mut c_void,
-) -> Gboolean {
-    let body = pd::preview_doc_new();
-    let mut info = XmlViewInfo {
-        n_elements: 0,
-        root: [0; 64],
-        level: 0,
-        cut: 0,
-    };
-    let ok = xml_view_append(body, text, len, cut, fold, &mut info, error) != 0;
-    if ok {
-        append_summary(doc, &info, note, body);
-    }
-    pd::preview_doc_free(body);
-    ok as Gboolean
+/// The summary line, the note, then the pretty-printed XML; or the error
+pub fn xml_view_build(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>, note: Option<&[u8]>) -> Result<(), Vec<u8>> {
+    let mut body = OwnedDoc::new();
+    let info = xml_view_append(&mut body.writer(), text, cut, fold)?;
+    append_summary(doc, &info, note, &body);
+    Ok(())
 }
 
 // --- Tree ---
@@ -992,31 +935,12 @@ fn add_nodes(tree: &mut DataTree, p: &Parser, parent: DataTreeNode, nodes: &[usi
     }
 }
 
-/// # Safety
-/// As `xml_view_build()`.
-pub unsafe extern "C" fn xml_view_build_tree(
-    doc: *mut PreviewDoc,
-    text: *const c_char,
-    len: usize,
-    cut: Gboolean,
-    fold: *const PreviewFold,
-    note: *const c_char,
-    error: *mut *mut c_void,
-) -> Gboolean {
-    let bytes = if text.is_null() || len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(text.cast(), len)
-    };
-    let mut p = Parser::new(bytes, cut != 0, error);
-    let Some(top) = p.parse_document() else { return 0 };
+/// The summary line, the note, then the elements as a tree; or the error
+pub fn xml_view_build_tree(doc: &mut DocWriter, bytes: &[u8], cut: bool, fold: Option<&PreviewFold>, note: Option<&[u8]>) -> Result<(), Vec<u8>> {
+    let mut p = Parser::new(bytes, cut);
+    let Some(top) = p.parse_document() else { return Err(p.error.unwrap_or_default()) };
 
-    let mut info = XmlViewInfo {
-        n_elements: p.n_elements,
-        root: [0; 64],
-        level: 0,
-        cut: p.at_cut as Gboolean,
-    };
+    let mut info = XmlViewInfo { n_elements: p.n_elements, root: Vec::new(), level: 0, cut: p.at_cut };
     let mut tree = DataTree::new();
     let root = tree.root();
     for &idx in &top {
@@ -1024,7 +948,7 @@ pub unsafe extern "C" fn xml_view_build_tree(
             continue;
         }
         let name = p.node_name(idx);
-        copy_root_name(&mut info.root, name);
+        info.root = root_name(name);
         let mut path = Vec::with_capacity(1 + name.len());
         path.push(b'/');
         path.extend_from_slice(name);
@@ -1036,11 +960,10 @@ pub unsafe extern "C" fn xml_view_build_tree(
         break;
     }
 
-    let body = pd::preview_doc_new();
-    let level = tree.level(fold.as_ref());
-    note_long(body, fold, level);
-    tree.print(&mut pd::DocWriter::from_raw(body), fold.as_ref(), level);
-    append_summary(doc, &info, note, body);
-    pd::preview_doc_free(body);
-    1
+    let mut body = OwnedDoc::new();
+    let level = tree.level(fold);
+    note_long(&mut body.writer(), fold, level);
+    tree.print(&mut body.writer(), fold, level);
+    append_summary(doc, &info, note, &body);
+    Ok(())
 }

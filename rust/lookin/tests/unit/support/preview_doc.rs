@@ -154,6 +154,15 @@ pub trait DocRead {
             self.doc_spans().iter().filter(|s| s.style == style).map(|s| chars[s.start as usize..s.end as usize].iter().collect()).collect();
         parts.join("|")
     }
+
+    /// The path of the value at a character offset
+    fn doc_path_at(&self, offset: std::ffi::c_int) -> Option<&str>;
+
+    /// Path of the value on the line holding text (the text must be there)
+    fn path_of(&self, text: &str) -> Option<&str> {
+        let at = self.text_str().find(text).expect("text in the document");
+        self.doc_path_at(self.text_str()[..at].chars().count() as std::ffi::c_int)
+    }
 }
 
 impl DocRead for lookin::preview::preview_doc::OwnedDoc {
@@ -163,5 +172,9 @@ impl DocRead for lookin::preview::preview_doc::OwnedDoc {
 
     fn doc_spans(&self) -> &[PreviewSpan] {
         self.spans()
+    }
+
+    fn doc_path_at(&self, offset: std::ffi::c_int) -> Option<&str> {
+        self.path_at(offset).map(|p| std::str::from_utf8(p).expect("UTF-8"))
     }
 }
