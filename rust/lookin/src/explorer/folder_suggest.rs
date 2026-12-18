@@ -48,7 +48,7 @@ unsafe fn add_recent_matching(folders: &[*mut c_char], text: *const c_char, out:
     for (i, &folder) in folders.iter().enumerate() {
         let path = g::strdup(&folder_complete::tilde(CStr::from_ptr(folder).to_bytes(), g::cstr(home)));
         shown.push(path);
-        let score = if empty { -(i as c_int) } else { fuzzy_match_score(text, path) };
+        let score = if empty { -(i as c_int) } else { fuzzy_match_score(CStr::from_ptr(text).to_bytes(), CStr::from_ptr(path).to_bytes()) };
         if !empty && score < 0 {
             continue;
         }

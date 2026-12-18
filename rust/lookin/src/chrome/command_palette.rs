@@ -31,6 +31,7 @@ use crate::editor::editor_modes::{
 };
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{tr_static, N_};
+use crate::glib::cstr;
 use crate::search::fuzzy_match::{fuzzy_match_positions, fuzzy_match_score};
 use crate::search::project_search::project_search_show;
 use crate::search::quick_open::{quick_open_show, quick_open_show_recent};
@@ -395,7 +396,7 @@ unsafe fn refilter(p: *mut Palette) {
         if !available(&*p, c) {
             continue;
         }
-        let mut score = fuzzy_match_score((*p).query, label_of(c));
+        let mut score = cstr((*p).query).map_or(-1, |q| fuzzy_match_score(q, cstr(label_of(c)).unwrap_or_default()));
         if score < 0 {
             continue;
         }
@@ -526,9 +527,9 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
     let c = &COMMANDS[(&(*p).shown_index)[pos]];
     let label = label_of(c);
     let hits = if !(*p).query.is_null() && *(*p).query != 0 {
-        fuzzy_match_positions((*p).query, label)
+        fuzzy_match_positions(cstr((*p).query).unwrap_or_default(), cstr(label).unwrap_or_default())
     } else {
-        null_mut()
+        None
     };
     let markup = glib::g_string_new(null());
     let accent = palette_color(PAL_ACCENT_FG as c_int);
@@ -536,14 +537,7 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
     while *ch != 0 {
         let next = glib::g_utf8_find_next_char(ch, null()); // g_utf8_next_char(): the labels are UTF-8
         let (from, to) = (ch.offset_from(label) as usize, next.offset_from(label) as usize);
-        let mut hit = false;
-        let mut q = hits;
-        while !q.is_null() && *q != usize::MAX {
-            if *q >= from && *q < to {
-                hit = true;
-            }
-            q = q.add(1);
-        }
+        let hit = hits.iter().flatten().any(|&q| q >= from && q < to);
         let esc = glib::g_markup_escape_text(ch, next.offset_from(ch));
         if hit {
             glib::g_string_append_printf(markup, c"<span foreground=\"%s\"><b>%s</b></span>".as_ptr(), accent, esc);
@@ -553,7 +547,6 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
         glib::g_free(esc.cast());
         ch = next;
     }
-    glib::g_free(hits.cast());
     let row = gtk::gtk_list_item_get_child(item);
     gtk::gtk_label_set_markup(gtk::gtk_widget_get_first_child(row).cast(), (*markup).str);
     glib::g_string_free(markup, TRUE);

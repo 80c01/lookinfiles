@@ -1,6 +1,6 @@
 //! fuzzy_match: quick open path matching.
 
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use lookin::search::fuzzy_match::{fuzzy_match_positions, fuzzy_match_score};
 
 pub const SUITE: Suite = Suite {
@@ -11,38 +11,18 @@ pub const SUITE: Suite = Suite {
 };
 
 fn score(query: Option<&str>, path: &str) -> i32 {
-    let (q, p) = (query.map(cstr), cstr(path));
-    // SAFETY: NULL or C strings
-    unsafe { fuzzy_match_score(q.as_ref().map_or(std::ptr::null(), |q| q.as_ptr()), p.as_ptr()) }
+    query.map_or(-1, |q| fuzzy_match_score(q.as_bytes(), path.as_bytes()))
 }
 
 fn s(query: &str, path: &str) -> i32 {
     score(Some(query), path)
 }
 
-/// The positions up to the G_MAXSIZE end mark (included), None for NULL
+/// The positions and the G_MAXSIZE end mark the C API had, None for no match
 fn positions_of(query: &str, path: &str) -> Option<Vec<usize>> {
-    let (q, p) = (cstr(query), cstr(path));
-    // SAFETY: C strings; the result is NULL or a g_malloc'd array ended by
-    // G_MAXSIZE
-    unsafe {
-        let pos = fuzzy_match_positions(q.as_ptr(), p.as_ptr());
-        if pos.is_null() {
-            return None;
-        }
-        let mut out = Vec::new();
-        let mut i = 0;
-        loop {
-            let v = *pos.add(i);
-            out.push(v);
-            if v == usize::MAX {
-                break;
-            }
-            i += 1;
-        }
-        glib::ffi::g_free(pos.cast());
-        Some(out)
-    }
+    let mut out = fuzzy_match_positions(query.as_bytes(), path.as_bytes())?;
+    out.push(usize::MAX);
+    Some(out)
 }
 
 fn matches() {

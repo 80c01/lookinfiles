@@ -1,8 +1,7 @@
 //! Fuzzy matching of file paths for quick open, a small dynamic programming
 //! alignment in the spirit of fzy (search/fuzzy_match.rs)
 
-use crate::glib::{cstr, g_malloc};
-use std::ffi::{c_char, c_int};
+#![forbid(unsafe_code)]
 
 const MAX_QUERY: usize = 64;
 const MAX_PATH: i32 = 1024;
@@ -111,7 +110,7 @@ fn align<'a>(query: &[u8], path: &'a [u8]) -> Option<Fuzzy<'a>> {
 }
 
 /// Score of path for query (higher is better), or -1 when it does not match
-pub fn score(query: &[u8], path: &[u8]) -> i32 {
+pub fn fuzzy_match_score(query: &[u8], path: &[u8]) -> i32 {
     let Some(f) = align(query, path) else { return -1 };
     let m = f.m() as i32;
     if f.q.is_empty() {
@@ -123,7 +122,7 @@ pub fn score(query: &[u8], path: &[u8]) -> i32 {
 }
 
 /// Byte offsets in path of the query's characters in the best match found
-pub fn positions(query: &[u8], path: &[u8]) -> Option<Vec<usize>> {
+pub fn fuzzy_match_positions(query: &[u8], path: &[u8]) -> Option<Vec<usize>> {
     let f = align(query, path)?;
     let (n, m) = (f.q.len(), f.m());
     if n == 0 {
@@ -164,24 +163,4 @@ pub fn positions(query: &[u8], path: &[u8]) -> Option<Vec<usize>> {
         limit = chosen - 1;
     }
     Some(pos)
-}
-
-/// # Safety
-/// `query` and `path` are NULL or NUL-terminated strings.
-pub unsafe extern "C" fn fuzzy_match_score(query: *const c_char, path: *const c_char) -> c_int {
-    match (cstr(query), cstr(path)) {
-        (Some(q), Some(p)) => score(q, p),
-        _ => -1,
-    }
-}
-
-/// # Safety
-/// `query` and `path` are NULL or NUL-terminated strings.
-pub unsafe extern "C" fn fuzzy_match_positions(query: *const c_char, path: *const c_char) -> *mut usize {
-    let (Some(q), Some(p)) = (cstr(query), cstr(path)) else { return std::ptr::null_mut() };
-    let Some(pos) = positions(q, p) else { return std::ptr::null_mut() };
-    let out = g_malloc((pos.len() + 1) * std::mem::size_of::<usize>()) as *mut usize;
-    std::ptr::copy_nonoverlapping(pos.as_ptr(), out, pos.len());
-    *out.add(pos.len()) = usize::MAX;
-    out
 }

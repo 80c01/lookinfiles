@@ -113,7 +113,7 @@ unsafe fn refilter(p: &mut Picker) {
     let empty = p.query.as_bytes().is_empty();
     let mut scored: Vec<(c_int, usize)> = Vec::new();
     for (i, path) in files.iter().enumerate() {
-        let mut score = fuzzy_match_score(p.query.as_ptr(), path.as_ptr());
+        let mut score = fuzzy_match_score(p.query.as_bytes(), path.as_bytes());
         if score < 0 {
             continue;
         }
@@ -216,7 +216,7 @@ unsafe extern "C" fn listing_done(_source: *mut gobject::GObject, res: *mut gio:
 // Rows
 
 /// text[from..to) as markup, the bytes at positions in bold accent
-unsafe fn append_highlighted(out: &mut Vec<u8>, text: &[u8], from: usize, to: usize, positions: *const usize) {
+unsafe fn append_highlighted(out: &mut Vec<u8>, text: &[u8], from: usize, to: usize, positions: Option<&[usize]>) {
     let accent = color_bytes(PAL_ACCENT_FG);
     let mut c = from;
     while c < to {
@@ -225,14 +225,7 @@ unsafe fn append_highlighted(out: &mut Vec<u8>, text: &[u8], from: usize, to: us
         while next < to && (text[next] & 0xc0) == 0x80 {
             next += 1;
         }
-        let mut hit = false;
-        let mut q = positions;
-        while !q.is_null() && *q != usize::MAX {
-            if *q >= c && *q < next {
-                hit = true;
-            }
-            q = q.add(1);
-        }
+        let hit = positions.unwrap_or_default().iter().any(|&q| q >= c && q < next);
         let esc = gffi::g_markup_escape_text(text.as_ptr().add(c).cast(), (next - c) as isize);
         let esc_b = cstr(esc).unwrap_or_default();
         if hit {
@@ -269,7 +262,7 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
     let p = &*(data as *const Picker);
     let rel_p = gtk::gtk_string_object_get_string(gtk::gtk_list_item_get_item(item).cast());
     let rel = cstr(rel_p).unwrap_or_default();
-    let pos = if !p.query.as_bytes().is_empty() { fuzzy_match_positions(p.query.as_ptr(), rel_p) } else { null_mut() };
+    let pos = if !p.query.as_bytes().is_empty() { fuzzy_match_positions(p.query.as_bytes(), rel) } else { None };
     let base = rel.iter().rposition(|&c| c == b'/').map_or(0, |i| i + 1);
     let len = rel.len();
 
@@ -277,18 +270,17 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
     let is_folder = p.folders.as_ref().is_some_and(|f| f.contains(rel));
     file_type_image_set(gtk::gtk_widget_get_first_child(row), rel_p.add(base), is_folder as c_int);
     let mut markup = Vec::new();
-    append_highlighted(&mut markup, rel, base, len, pos);
+    append_highlighted(&mut markup, rel, base, len, pos.as_deref());
     if base > 0 {
         markup.extend_from_slice(b"  <span foreground=\"");
         markup.extend_from_slice(&color_bytes(PAL_FG_SUBTLE));
         markup.extend_from_slice(b"\">");
-        append_highlighted(&mut markup, rel, 0, base - 1, pos);
+        append_highlighted(&mut markup, rel, 0, base - 1, pos.as_deref());
         markup.extend_from_slice(b"</span>");
     }
     let m = strdup(&markup);
     gtk::gtk_label_set_markup(gtk::gtk_widget_get_last_child(row).cast(), m);
     gffi::g_free(m.cast());
-    gffi::g_free(pos.cast());
 }
 
 // Choosing
