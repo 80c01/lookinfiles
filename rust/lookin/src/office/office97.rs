@@ -14,7 +14,7 @@ use crate::preview::preview_doc::{self, preview_doc_add_table, preview_doc_appen
 use crate::gettext::{ntr, tr, tr_static};
 use crate::glib::{self, GErrorHead, Gboolean};
 use crate::office::ole_reader::OleReader;
-use crate::office::spreadsheet::{spreadsheet_append_sheets, workbook_free, Sheet};
+use crate::office::spreadsheet::spreadsheet_append_sheets;
 use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
@@ -258,17 +258,21 @@ pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_ch
             summary_because(ole, name, size, encrypted, &tr("The text cannot be read: %s."), &mut err)
         }
         OFFICE97_EXCEL | OFFICE97_EXCEL5 => {
-            let book = Owned(xls_reader_read(ole.cast(), SHEETS_SHOWN, SHEET_ROWS, &mut encrypted, err_out(&mut err)), workbook_free);
-            if book.0.is_null() {
-                return summary_because(ole, name, size, encrypted, &tr("The cells cannot be read: %s."), &mut err);
-            }
+            let book = match xls_reader_read(&mut *ole, SHEETS_SHOWN, SHEET_ROWS) {
+                Ok(book) => book,
+                Err(e) => {
+                    encrypted = e.encrypted as Gboolean;
+                    glib::set_gerror(err_out(&mut err), e.error);
+                    return summary_because(ole, name, size, encrypted, &tr("The cells cannot be read: %s."), &mut err);
+                }
+            };
             // Like .xlsx: title, properties, sheet names, then the grids
             let doc = preview_doc_new();
             preview_doc::set_layout(doc, true, false);
-            let sheets = glib::ptr_array_items::<Sheet>((*book.0).sheets);
+            let sheets = &book.sheets;
             let size_text = glib::cstring(&size_text(size));
             let format = ntr("%1$s · %2$u sheet · %3$s", "%1$s · %2$u sheets · %3$s", sheets.len() as u64);
-            let subtitle = owned(glib::g_strdup_printf(format.as_ptr(), (*book.0).format, sheets.len() as c_uint, size_text.as_ptr()));
+            let subtitle = owned(glib::g_strdup_printf(format.as_ptr(), book.format.as_ptr(), sheets.len() as c_uint, size_text.as_ptr()));
             preview_doc_title(doc, name, subtitle.0);
             let props = Owned(ole_properties_read(ole.cast()), ole_properties_free);
             if !props.0.is_null() {
@@ -276,16 +280,16 @@ pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_ch
             }
             if sheets.len() > 1 {
                 let mut names = Vec::new();
-                for (i, &sheet) in sheets.iter().enumerate() {
+                for (i, sheet) in sheets.iter().enumerate() {
                     if i > 0 {
                         names.extend_from_slice(" · ".as_bytes());
                     }
-                    names.extend_from_slice(glib::cstr((*sheet).name).unwrap_or(b"(null)")); // %s of NULL
+                    names.extend_from_slice(&sheet.name);
                 }
                 let names = glib::cstring(&names);
                 preview_doc_field(doc, tr("Sheets").as_ptr(), names.as_ptr());
             }
-            spreadsheet_append_sheets(doc, book.0, SHEETS_SHOWN, SHEET_ROWS);
+            spreadsheet_append_sheets(&mut preview_doc::DocWriter::from_raw(doc), &book, SHEETS_SHOWN, SHEET_ROWS);
             doc
         }
         OFFICE97_POWERPOINT => {

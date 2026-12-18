@@ -2,19 +2,19 @@
 //! office/xls_reader.rs): the Workbook stream's records read into the
 //! Workbook model of spreadsheet.rs.
 
-use crate::gettext::{tr, tr_static};
-use crate::glib::{self, Gboolean};
+#![forbid(unsafe_code)]
+
+use crate::gettext::tr;
+use crate::glib::{self, io_error};
 use crate::office::ole_reader::OleReader;
-use crate::office::spreadsheet::{spreadsheet_format_number, spreadsheet_sheet_add, spreadsheet_workbook_new, Sheet, Workbook};
+use crate::office::spreadsheet::{spreadsheet_format_number, Sheet, Workbook};
+use ::gio::IOErrorEnum;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint};
 
 const BOOK_MAX_STREAM: usize = 64 * 1024 * 1024;
 const MAX_STRINGS: u32 = 2_000_000;
 const MAX_COLS: u32 = 100; // SPREADSHEET_MAX_COLS
-use gtk4::gio::ffi::G_IO_ERROR_PERMISSION_DENIED as IO_ERROR_PERMISSION_DENIED;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 const REC_FORMULA: u16 = 0x0006;
 const REC_EOF: u16 = 0x000A;
@@ -36,16 +36,6 @@ const REC_RK: u16 = 0x027E;
 const REC_FORMAT: u16 = 0x041E;
 const REC_FORMAT_OLD: u16 = 0x001E;
 const REC_BOF: u16 = 0x0809;
-
-extern "C" {
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_convert(s: *const c_char, len: isize, to: *const c_char, from: *const c_char, read: *mut usize, written: *mut usize, error: *mut *mut c_void) -> *mut c_char;
-    fn g_utf8_validate(s: *const c_char, max_len: isize, end: *mut *const c_char) -> Gboolean;
-    fn g_utf8_make_valid(s: *const c_char, len: isize) -> *mut c_char;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_io_error_quark() -> u32;
-}
 
 fn u16_at(p: &[u8], i: usize) -> u16 {
     u16::from_le_bytes([p[i], p[i + 1]])
@@ -84,35 +74,27 @@ fn next_record<'a>(b: &Book<'a>, pos: &mut usize) -> Option<(u16, &'a [u8])> {
     Some((kind, d))
 }
 
-/// A GLib string as C reads it (up to a NUL), freed
-unsafe fn take_c(s: *mut c_char) -> Option<Vec<u8>> {
-    glib::take(s).map(|v| glib::until_nul(&v).to_vec())
-}
-
 /// 8-bit text in the workbook's code page
 fn decode_8bit(b: &Book, s: &[u8]) -> Vec<u8> {
-    // SAFETY: s holds s.len() bytes; the GLib results are new strings
-    unsafe {
-        let mut out = None;
-        if b.codepage != 65001 {
-            let name = if b.codepage == 1252 || b.codepage <= 0 || b.codepage == 1200 {
-                "WINDOWS-1252".to_string()
-            } else if b.codepage == 10000 || b.codepage == 32768 {
-                "MACINTOSH".to_string()
-            } else {
-                format!("CP{}", b.codepage)
-            };
-            let name = glib::cstring(name.as_bytes());
-            let conv = |from: *const c_char| take_c(g_convert(s.as_ptr().cast(), s.len() as isize, c"UTF-8".as_ptr(), from, null_mut(), null_mut(), null_mut()));
-            out = conv(name.as_ptr()).or_else(|| conv(c"WINDOWS-1252".as_ptr()));
-        }
-        let out = out.unwrap_or_else(|| glib::until_nul(s).to_vec());
-        let c = glib::cstring(&out);
-        if g_utf8_validate(c.as_ptr(), -1, std::ptr::null_mut()) != 0 {
-            out
+    let mut out = None;
+    if b.codepage != 65001 {
+        let name = if b.codepage == 1252 || b.codepage <= 0 || b.codepage == 1200 {
+            "WINDOWS-1252".to_string()
+        } else if b.codepage == 10000 || b.codepage == 32768 {
+            "MACINTOSH".to_string()
         } else {
-            take_c(g_utf8_make_valid(c.as_ptr(), -1)).unwrap_or_default()
-        }
+            format!("CP{}", b.codepage)
+        };
+        let name = glib::cstring(name.as_bytes());
+        let conv = |from: &std::ffi::CStr| glib::convert(s, c"UTF-8", from);
+        out = conv(&name).or_else(|| conv(c"WINDOWS-1252"));
+    }
+    // As C reads it, up to a NUL
+    let out = glib::until_nul(out.as_deref().unwrap_or(s)).to_vec();
+    if glib::utf8_valid(&out) {
+        out
+    } else {
+        glib::until_nul(&glib::make_valid(&out)).to_vec()
     }
 }
 
@@ -394,9 +376,7 @@ fn number_text(b: &Book, ixfe: u16, mut v: f64) -> Vec<u8> {
     if !v.is_finite() {
         return b"#NUM!".to_vec();
     }
-    let code_c = code.map(glib::cstring);
-    // SAFETY: code_c is NULL or a C string; the result is a new string
-    unsafe { take_c(spreadsheet_format_number(v, ifmt as c_uint, code_c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()))) }.unwrap_or_default()
+    glib::until_nul(&spreadsheet_format_number(v, ifmt as c_uint, code)).to_vec()
 }
 
 fn error_text(code: u8) -> &'static [u8] {
@@ -416,7 +396,7 @@ fn bool_text(v: u8) -> Vec<u8> {
     (if v != 0 { &b"TRUE"[..] } else { &b"FALSE"[..] }).to_vec()
 }
 
-unsafe fn read_sheet(b: &Book, mut pos: usize, sheet: *mut Sheet, max_rows: u32) {
+fn read_sheet(b: &Book, mut pos: usize, s: &mut Sheet, max_rows: u32) {
     let mut g = Grid { rows: Vec::new(), n_cols: 0, max_rows, truncated: false };
     let mut string_cell: Option<(u32, u32)> = None; // a FORMULA waiting for its STRING
     let mut first = true;
@@ -496,60 +476,49 @@ unsafe fn read_sheet(b: &Book, mut pos: usize, sheet: *mut Sheet, max_rows: u32)
     }
     // Rows of n_cols cells, trailing empty rows dropped
     let last = g.rows.iter().rposition(|r| r.is_some()).map_or(0, |r| r + 1);
-    let s = &mut *sheet;
     for cells in &g.rows[..last] {
-        let out = glib::g_malloc0((g.n_cols as usize + 1) * std::mem::size_of::<*mut c_char>()).cast::<*mut c_char>();
-        for c in 0..g.n_cols as usize {
-            let t = cells.as_ref().and_then(|cells| cells.get(c)).and_then(|t| t.as_deref()).unwrap_or_default();
-            *out.add(c) = glib::strdup(t);
-        }
-        glib::g_ptr_array_add(s.rows, out.cast());
+        let row = (0..g.n_cols as usize).map(|c| cells.as_ref().and_then(|cells| cells.get(c)).and_then(|t| t.clone()).unwrap_or_default()).collect();
+        s.rows.push(row);
     }
     s.n_cols = g.n_cols;
-    s.truncated = g.truncated as Gboolean;
-    s.loaded = 1;
+    s.truncated = g.truncated;
+    s.loaded = true;
 }
 
-unsafe fn set_error(error: *mut *mut c_void, code: c_int, message: &CStr) {
-    g_set_error_literal(error, g_io_error_quark(), code, message.as_ptr());
+/// Why a workbook cannot be read
+#[derive(Debug)]
+pub struct XlsError {
+    pub error: ::glib::Error,
+    /// The workbook is encrypted (FILEPASS)
+    pub encrypted: bool,
 }
 
-/// # Safety
-/// `ole` is an OleReader; `encrypted` NULL or a gboolean; `error` NULL or a
-/// GError location
-pub unsafe extern "C" fn xls_reader_read(ole: *mut OleReader, max_sheets: c_uint, max_rows: c_uint, encrypted: *mut Gboolean, error: *mut *mut c_void) -> *mut Workbook {
-    if !encrypted.is_null() {
-        *encrypted = 0;
-    }
-    let biff8 = ole_reader_has(ole, c"Workbook".as_ptr()) != 0;
-    let stream = ole_reader_read(ole, if biff8 { c"Workbook".as_ptr() } else { c"Book".as_ptr() }, BOOK_MAX_STREAM, error);
-    if stream.is_null() {
-        return null_mut();
-    }
-    let mut n = 0;
-    let p = g_bytes_get_data(stream, &mut n).cast::<u8>();
-    let data = if p.is_null() || n == 0 { &[][..] } else { std::slice::from_raw_parts(p, n) };
+/// The workbook of a compound file ("Workbook" or BIFF5 "Book" stream): its
+/// sheets, the first max_sheets worksheets read (max_rows rows each at most)
+pub fn xls_reader_read(ole: &mut OleReader, max_sheets: c_uint, max_rows: c_uint) -> Result<Workbook, XlsError> {
+    let fail = |error: ::glib::Error| XlsError { error, encrypted: false };
+    let biff8 = ole.has(b"Workbook");
+    let stream = ole.read(if biff8 { b"Workbook" } else { b"Book" }, BOOK_MAX_STREAM).map_err(fail)?;
+    let data = &stream[..];
     let mut b = Book { data, biff8: false, codepage: 1252, date1904: false, strings: Vec::new(), formats: HashMap::new(), xf_formats: Vec::new() };
     let mut sheets: Vec<(u32, u8, Vec<u8>)> = Vec::new(); // position, kind, name
     let mut pos = 0;
-    let mut ok = match next_record(&b, &mut pos) {
+    let ok = match next_record(&b, &mut pos) {
         Some((REC_BOF, d)) if d.len() >= 4 => {
             b.biff8 = u16_at(d, 0) >= 0x0600;
             true
         }
         _ => false,
     };
-    while ok {
-        let Some((kind, d)) = next_record(&b, &mut pos) else { break };
+    if !ok {
+        return Err(fail(io_error(IOErrorEnum::InvalidData, tr("not an Excel workbook").as_bytes())));
+    }
+    while let Some((kind, d)) = next_record(&b, &mut pos) {
         let len = d.len();
         match kind {
             REC_EOF => break,
             REC_FILEPASS => {
-                if !encrypted.is_null() {
-                    *encrypted = 1;
-                }
-                set_error(error, IO_ERROR_PERMISSION_DENIED, &tr("the workbook is encrypted"));
-                ok = false;
+                return Err(XlsError { error: io_error(IOErrorEnum::PermissionDenied, tr("the workbook is encrypted").as_bytes()), encrypted: true });
             }
             REC_CODEPAGE => {
                 if len >= 2 {
@@ -583,41 +552,17 @@ pub unsafe extern "C" fn xls_reader_read(ole: *mut OleReader, max_sheets: c_uint
             _ => {}
         }
     }
-    if ok && sheets.is_empty() {
-        set_error(error, IO_ERROR_INVALID_DATA, &tr("the workbook has no sheet"));
-        ok = false;
-    } else if !ok && !error.is_null() && (*error).is_null() {
-        set_error(error, IO_ERROR_INVALID_DATA, &tr("not an Excel workbook"));
+    if sheets.is_empty() {
+        return Err(fail(io_error(IOErrorEnum::InvalidData, tr("the workbook has no sheet").as_bytes())));
     }
-    let mut book = null_mut();
-    if ok {
-        book = spreadsheet_workbook_new(if b.biff8 { tr_static("Excel 97-2003 workbook") } else { tr_static("Excel 5.0/95 workbook") });
-        let mut loaded = 0;
-        for (position, kind, name) in &sheets {
-            let name = glib::cstring(name);
-            let sheet = spreadsheet_sheet_add(book, name.as_ptr());
-            if *kind == 0 && loaded < max_sheets {
-                read_sheet(&b, *position as usize, sheet, max_rows);
-                loaded += 1;
-            }
+    let mut book = Workbook::new(if b.biff8 { tr("Excel 97-2003 workbook") } else { tr("Excel 5.0/95 workbook") });
+    let mut loaded = 0;
+    for (position, kind, name) in &sheets {
+        let sheet = book.add_sheet(Some(name));
+        if *kind == 0 && loaded < max_sheets {
+            read_sheet(&b, *position as usize, sheet, max_rows);
+            loaded += 1;
         }
     }
-    g_bytes_unref(stream);
-    book
-}
-
-/// The stream at path as GBytes (a NUL after the data), NULL with error set
-/// when it cannot be read
-unsafe fn ole_reader_read(ole: *mut OleReader, path: *const c_char, max_size: usize, error: *mut *mut c_void) -> *mut c_void {
-    match (*ole).read(std::ffi::CStr::from_ptr(path).to_bytes(), max_size) {
-        Ok(d) => glib::bytes_new_nul(&d),
-        Err(e) => {
-            glib::set_gerror(error, e);
-            null_mut()
-        }
-    }
-}
-
-unsafe fn ole_reader_has(ole: *const OleReader, path: *const c_char) -> Gboolean {
-    (*ole).has(std::ffi::CStr::from_ptr(path).to_bytes()) as Gboolean
+    Ok(book)
 }

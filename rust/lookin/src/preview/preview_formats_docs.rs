@@ -295,22 +295,25 @@ const SHEETS_SHOWN: c_uint = 3;
 const SHEET_ROWS: c_uint = 300;
 
 pub(super) unsafe fn build_spreadsheet(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let book = spreadsheet::spreadsheet_read(input.path, SHEETS_SHOWN, SHEET_ROWS, error);
-    if book.is_null() {
-        return null_mut();
-    }
+    let path = glib::cstr(input.path).unwrap_or_default();
+    let book = match spreadsheet::spreadsheet_read(path, SHEETS_SHOWN, SHEET_ROWS) {
+        Ok(book) => book,
+        Err(e) => {
+            glib::set_gerror(error, e);
+            return null_mut();
+        }
+    };
     let doc = new_mono();
     let size = super::size_text(input.size);
-    let sheets = glib::ptr_array_items::<spreadsheet::Sheet>((*book).sheets);
+    let sheets = &book.sheets;
     let n = sheets.len() as c_uint;
-    let subtitle = cprintf!(ntr("%1$s · %2$u sheet · %3$s", "%1$s · %2$u sheets · %3$s", n as u64), (*book).format, n, size.ptr());
+    let subtitle = cprintf!(ntr("%1$s · %2$u sheet · %3$s", "%1$s · %2$u sheets · %3$s", n as u64), book.format.as_ptr(), n, size.ptr());
     pd::preview_doc_title(doc, input.name, subtitle.ptr());
     if n > 1 {
-        let names: Vec<&[u8]> = sheets.iter().map(|&s| glib::cstr((*s).name).unwrap_or(b"(null)")).collect();
+        let names: Vec<&[u8]> = sheets.iter().map(|s| &s.name[..]).collect();
         pd::preview_doc_field(doc, tr("Sheets").as_ptr(), glib::cstring(&names.join(" · ".as_bytes())).as_ptr());
     }
-    spreadsheet::spreadsheet_append_sheets(doc, book, SHEETS_SHOWN, SHEET_ROWS);
-    spreadsheet::workbook_free(book);
+    spreadsheet::spreadsheet_append_sheets(&mut pd::DocWriter::from_raw(doc), &book, SHEETS_SHOWN, SHEET_ROWS);
     doc
 }
 

@@ -200,6 +200,17 @@ pub fn ascii_formatd(format: &std::ffi::CStr, d: f64) -> String {
     }
 }
 
+/// g_ascii_formatd() with a printf format of one double, in a buffer of
+/// 512 bytes ("%.2f" of 1e300 fits)
+pub fn ascii_format_number(format: &std::ffi::CStr, d: f64) -> Vec<u8> {
+    let mut buf = [0 as c_char; 512];
+    // SAFETY: buf has the size given
+    unsafe {
+        g_ascii_formatd(buf.as_mut_ptr(), buf.len() as i32, format.as_ptr(), d);
+        cstr(buf.as_ptr()).unwrap_or_default().to_vec()
+    }
+}
+
 /// g_ascii_strtoll() base 10 of the start of s: the value and the bytes read
 pub fn ascii_strtoll(s: &[u8]) -> (i64, usize) {
     let mut i = 0;
