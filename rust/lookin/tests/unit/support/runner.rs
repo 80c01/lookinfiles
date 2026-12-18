@@ -17,7 +17,10 @@ const TIMEOUT: Duration = Duration::from_secs(600);
 const XVFB_BASE: usize = 120;
 
 pub fn main(suites: &[&'static Suite]) -> ExitCode {
-    let args: Vec<String> = std::env::args().collect();
+    // Lossy: an argument may be no UTF-8 (a suite's own program run with
+    // raw bytes, see the remote_session suite); a suite's init reads
+    // std::env::args_os() for them
+    let args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
     // A child: GLib test arguments (-p /suite, or GLib's own for a subprocess)
     if args.iter().skip(1).any(|a| a == "-p" || a.starts_with("--GTest")) {
         child(&args, suites);
