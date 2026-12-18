@@ -902,6 +902,22 @@ pub fn c_int_of(d: f64) -> std::ffi::c_int {
     }
 }
 
+/// g_strdup_printf() of a format taking one string then zero to two
+/// unsigned ints (a translated format may reorder them: "%2$u ... %1$s")
+pub fn printf_su(format: &std::ffi::CStr, s: &[u8], args: &[u32]) -> Vec<u8> {
+    let s = cstring(s);
+    // SAFETY: the format takes a string and args.len() unsigned ints; the
+    // result is copied then freed
+    unsafe {
+        let p = match *args {
+            [a] => g_strdup_printf(format.as_ptr(), s.as_ptr(), a),
+            [a, b] => g_strdup_printf(format.as_ptr(), s.as_ptr(), a, b),
+            _ => g_strdup_printf(format.as_ptr(), s.as_ptr()),
+        };
+        take(p).unwrap_or_default()
+    }
+}
+
 /// g_strdup_printf() of a format taking one string
 pub fn printf_s(format: &std::ffi::CStr, s: &[u8]) -> Vec<u8> {
     let s = cstring(s);

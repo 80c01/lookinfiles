@@ -1,0 +1,158 @@
+//! Safe writing of a PreviewDoc (part of preview_doc.rs): the parsers of
+//! file formats fill a document through a DocWriter, with byte slices and
+//! no raw pointer. The C-shaped functions of preview_doc.rs stay for the
+//! callers not moved yet.
+
+use super::*;
+use std::marker::PhantomData;
+use std::ptr::null;
+
+/// A document being written, borrowed for 'a
+pub struct DocWriter<'a> {
+    doc: *mut PreviewDoc,
+    _doc: PhantomData<&'a mut PreviewDoc>,
+}
+
+impl DocWriter<'_> {
+    /// # Safety
+    /// `doc` is a PreviewDoc of preview_doc_new(), alive and used through
+    /// nothing else while the writer lives.
+    pub unsafe fn from_raw(doc: *mut PreviewDoc) -> Self {
+        DocWriter { doc, _doc: PhantomData }
+    }
+
+    /// The document, for the C-shaped functions
+    pub fn as_ptr(&mut self) -> *mut PreviewDoc {
+        self.doc
+    }
+
+    /// doc->monospace and doc->wrap
+    pub fn set_layout(&mut self, monospace: bool, wrap: bool) {
+        // SAFETY: a document (from_raw())
+        unsafe { set_layout(self.doc, monospace, wrap) }
+    }
+
+    /// Its text so far
+    pub fn text(&self) -> &[u8] {
+        // SAFETY: a document, not changed while &self is borrowed
+        unsafe { text(self.doc) }
+    }
+
+    /// Its length in characters: where the next text starts
+    pub fn offset(&self) -> c_int {
+        // SAFETY: a document
+        unsafe { (*self.doc).n_chars }
+    }
+
+    /// Appends bytes (made valid UTF-8)
+    pub fn append(&mut self, text: &[u8]) {
+        // SAFETY: a document; text is text.len() bytes
+        unsafe { append(self.doc, text) }
+    }
+
+    /// Appends bytes in a style (preview_doc_append(), up to a NUL byte)
+    pub fn append_styled(&mut self, style: c_int, text: &[u8]) {
+        let text = glib::cstring(text);
+        // SAFETY: a document and a C string
+        unsafe { preview_doc_append(self.doc, style, text.as_ptr()) }
+    }
+
+    /// A style on the characters start..end
+    pub fn add_span(&mut self, start: c_int, end: c_int, style: c_int) {
+        // SAFETY: a document
+        unsafe { preview_doc_add_span(self.doc, start, end, style) }
+    }
+
+    /// A title line, its subtitle dimmed below when there is one
+    pub fn title(&mut self, title: &[u8], subtitle: Option<&[u8]>) {
+        let title = glib::cstring(title);
+        let subtitle = subtitle.map(glib::cstring);
+        // SAFETY: a document and C strings
+        unsafe { preview_doc_title(self.doc, title.as_ptr(), subtitle.as_ref().map_or(null(), |s| s.as_ptr())) }
+    }
+
+    /// A section heading
+    pub fn section(&mut self, title: &[u8]) {
+        let title = glib::cstring(title);
+        // SAFETY: a document and a C string
+        unsafe { preview_doc_section(self.doc, title.as_ptr()) }
+    }
+
+    /// A "label  value" line (nothing for an empty value)
+    pub fn field(&mut self, label: &[u8], value: &[u8]) {
+        self.field_styled(label, value, STYLE_PLAIN);
+    }
+
+    /// A "label  value" line, the value in a style
+    pub fn field_styled(&mut self, label: &[u8], value: &[u8], style: c_int) {
+        let (label, value) = (glib::cstring(label), glib::cstring(value));
+        // SAFETY: a document and C strings
+        unsafe { preview_doc_field_styled(self.doc, label.as_ptr(), value.as_ptr(), style) }
+    }
+
+    /// An indented line
+    pub fn item(&mut self, text: &[u8]) {
+        let text = glib::cstring(text);
+        // SAFETY: a document and a C string
+        unsafe { preview_doc_item(self.doc, text.as_ptr()) }
+    }
+
+    /// A dimmed line
+    pub fn note(&mut self, text: &[u8]) {
+        let text = glib::cstring(text);
+        // SAFETY: a document and a C string
+        unsafe { preview_doc_note(self.doc, text.as_ptr()) }
+    }
+}
+
+/// A document owned by Rust code: freed when dropped unless taken
+pub struct OwnedDoc(*mut PreviewDoc);
+
+impl OwnedDoc {
+    pub fn new() -> Self {
+        OwnedDoc(preview_doc_new())
+    }
+
+    /// Writes into it
+    pub fn writer(&mut self) -> DocWriter<'_> {
+        // SAFETY: a document of preview_doc_new(), borrowed with self
+        unsafe { DocWriter::from_raw(self.0) }
+    }
+
+    /// Its text
+    pub fn text(&self) -> &[u8] {
+        // SAFETY: a document, not changed while &self is borrowed
+        unsafe { text(self.0) }
+    }
+
+    /// Its spans
+    pub fn spans(&self) -> &[PreviewSpan] {
+        // SAFETY: a document, not changed while &self is borrowed
+        unsafe { spans(self.0) }
+    }
+
+    /// The document, for the C-shaped functions (still owned)
+    pub fn as_ptr(&self) -> *mut PreviewDoc {
+        self.0
+    }
+
+    /// The document, now the caller's (preview_doc_free())
+    pub fn into_raw(self) -> *mut PreviewDoc {
+        let doc = self.0;
+        std::mem::forget(self);
+        doc
+    }
+}
+
+impl Default for OwnedDoc {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for OwnedDoc {
+    fn drop(&mut self) {
+        // SAFETY: a document of preview_doc_new(), not taken
+        unsafe { preview_doc_free(self.0) }
+    }
+}

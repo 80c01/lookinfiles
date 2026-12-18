@@ -840,3 +840,7 @@ pub unsafe extern "C" fn preview_doc_note(doc: *mut PreviewDoc, text: *const c_c
 #[path = "preview_doc_table.rs"]
 mod table;
 pub use table::*;
+
+#[path = "preview_doc_writer.rs"]
+mod writer;
+pub use writer::*;
