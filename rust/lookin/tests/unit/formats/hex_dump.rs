@@ -1,6 +1,6 @@
 //! hex_dump: hex dump of binary content.
 
-use crate::support::{owned, Suite};
+use crate::support::Suite;
 use lookin::formats::hex_dump::hex_dump_format;
 
 pub const SUITE: Suite = Suite {
@@ -21,20 +21,12 @@ const HEX_DUMP_ASCII_COLUMN: usize = 60; // character index of the opening '|'
 const HEX_DUMP_LINE_WIDTH: usize = 78; // characters per line, without '\n'
 
 fn dump(data: &[u8], base: u64) -> String {
-    let p = if data.is_empty() { std::ptr::null() } else { data.as_ptr() };
-    // SAFETY: p is NULL (len 0) or holds len bytes; the result is handed over
-    unsafe { owned(hex_dump_format(p, data.len(), base)) }.unwrap()
+    String::from_utf8(hex_dump_format(data, base)).unwrap()
 }
 
 /// The dump as bytes, for those that may not be UTF-8
 fn dump_bytes(data: &[u8], base: u64) -> Vec<u8> {
-    // SAFETY: data holds len bytes; the result is a g_malloc'd C string
-    unsafe {
-        let p = hex_dump_format(data.as_ptr(), data.len(), base);
-        let v = std::ffi::CStr::from_ptr(p).to_bytes().to_vec();
-        glib::ffi::g_free(p.cast());
-        v
-    }
+    hex_dump_format(data, base)
 }
 
 fn empty() {

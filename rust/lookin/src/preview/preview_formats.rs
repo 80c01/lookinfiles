@@ -902,9 +902,9 @@ pub unsafe extern "C" fn preview_format_hex_dump(name: *const c_char, kind: c_in
     if len == 0 {
         return doc;
     }
-    let dump = GStr(hex_dump::hex_dump_format(data, len, 0));
+    let dump = hex_dump::hex_dump_format(std::slice::from_raw_parts(data, len), 0);
     // Every dump line has the same layout (see hex_dump.rs)
-    let dump = dump.bytes();
+    let dump = &dump[..];
     let mut lines: Vec<&[u8]> = dump.split(|&c| c == b'\n').collect();
     if dump.is_empty() || dump.ends_with(b"\n") {
         lines.pop();

@@ -1,13 +1,12 @@
 //! Hex dump formatting for the preview of binary files (formats/hex_dump.rs)
 
-use crate::glib;
-use std::ffi::c_char;
+#![forbid(unsafe_code)]
 
 const BYTES_PER_LINE: usize = 16;
 const LINE_WIDTH: usize = 78;
 
 /// The dump of data, offsets from base_offset
-pub fn format(data: &[u8], base_offset: u64) -> Vec<u8> {
+pub fn hex_dump_format(data: &[u8], base_offset: u64) -> Vec<u8> {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut out = Vec::with_capacity(data.len().div_ceil(BYTES_PER_LINE) * (LINE_WIDTH + 1) + 1);
     for (n, line) in data.chunks(BYTES_PER_LINE).enumerate() {
@@ -33,11 +32,4 @@ pub fn format(data: &[u8], base_offset: u64) -> Vec<u8> {
         out.extend_from_slice(b"|\n");
     }
     out
-}
-
-/// # Safety
-/// `data` holds `len` bytes (or `len` is 0).
-pub unsafe extern "C" fn hex_dump_format(data: *const u8, len: usize, base_offset: u64) -> *mut c_char {
-    let data = if len == 0 || data.is_null() { &[][..] } else { std::slice::from_raw_parts(data, len) };
-    glib::strdup(&format(data, base_offset))
 }
