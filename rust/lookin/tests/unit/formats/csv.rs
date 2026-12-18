@@ -1,8 +1,8 @@
 //! csv: separator sniffing, RFC 4180 parsing, header.
 
-use crate::support::{borrowed, cstr, Suite};
-use lookin::formats::csv::{csv_data_free, csv_has_header, csv_parse, csv_separator_name, csv_sniff_separator, CsvData};
-use std::ffi::c_char;
+use crate::support::utf8::utf8;
+use crate::support::Suite;
+use lookin::formats::csv::{csv_has_header, csv_parse, csv_separator_name, csv_sniff_separator, CsvData};
 
 pub const SUITE: Suite = Suite {
     name: "csv",
@@ -17,44 +17,27 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// Parsed data, freed with it
-struct Data(*mut CsvData);
-
-impl Drop for Data {
-    fn drop(&mut self) {
-        // SAFETY: the data of csv_parse(), freed once
-        unsafe { csv_data_free(self.0) };
-    }
-}
+/// Parsed data
+struct Data(CsvData);
 
 impl Data {
     fn get(&self) -> &CsvData {
-        // SAFETY: live data
-        unsafe { &*self.0 }
+        &self.0
     }
     fn rows_len(&self) -> u32 {
-        // SAFETY: a live GPtrArray
-        unsafe { (*self.get().rows.cast::<glib::ffi::GPtrArray>()).len }
-    }
-    /// The cells of row r (a GStrv)
-    fn row(&self, r: usize) -> *const *const c_char {
-        assert!(r < self.rows_len() as usize);
-        // SAFETY: a live GPtrArray of GStrv
-        unsafe { *(*self.get().rows.cast::<glib::ffi::GPtrArray>()).pdata.add(r) as *const *const c_char }
+        self.0.rows.len() as u32
     }
     fn cell(&self, r: usize, c: usize) -> Option<&str> {
-        // SAFETY: a GStrv of at least c items (its NULL included) the data keeps
-        unsafe { borrowed(*self.row(r).add(c)) }
+        assert!(r < self.rows_len() as usize);
+        self.0.rows[r].get(c).and_then(|v| utf8(v))
     }
     fn has_header(&self) -> bool {
-        // SAFETY: live data
-        unsafe { csv_has_header(self.0) != 0 }
+        csv_has_header(&self.0)
     }
 }
 
 fn parse_len(text: &[u8], sep: u8, max: u32) -> Data {
-    // SAFETY: text holds len bytes
-    Data(unsafe { csv_parse(text.as_ptr().cast(), text.len(), sep as c_char, max) })
+    Data(csv_parse(text, sep, max))
 }
 
 #[allow(non_snake_case)]
@@ -63,9 +46,7 @@ fn PARSE(text: &str, sep: u8, max: u32) -> Data {
 }
 
 fn sniff_of(text: &str, name: &str) -> u8 {
-    let n = cstr(name);
-    // SAFETY: text holds len bytes, a C string
-    unsafe { csv_sniff_separator(text.as_ptr().cast(), text.len(), n.as_ptr()) as u8 }
+    csv_sniff_separator(text.as_bytes(), Some(name.as_bytes()))
 }
 
 fn sniff() {
@@ -118,6 +99,5 @@ fn header() {
     assert!(PARSE("first,last\nAda,Lovelace\n", b',', 10).has_header());
     assert!(!PARSE("x,x\ny,z\n", b',', 10).has_header());
     assert!(!PARSE("a,b\n", b',', 10).has_header());
-    // SAFETY: a static string
-    assert_eq!(unsafe { borrowed(csv_separator_name(b'\t' as c_char)) }, Some("tab"));
+    assert_eq!(utf8(csv_separator_name(b'\t')), Some("tab"));
 }

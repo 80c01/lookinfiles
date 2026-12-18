@@ -129,7 +129,6 @@ extern "C" {
     fn g_clear_error(error: *mut *mut c_void);
     fn g_file_get_contents(path: *const c_char, contents: *mut *mut c_char, len: *mut usize, error: *mut *mut c_void) -> Gboolean;
     fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_strv_length(v: *mut *mut c_char) -> c_uint;
     fn g_ascii_toupper(c: c_char) -> c_char;
     fn g_date_time_new_from_unix_utc(t: i64) -> *mut glib::GDateTime;
     fn g_date_time_format(datetime: *mut glib::GDateTime, format: *const c_char) -> *mut c_char;
@@ -334,19 +333,18 @@ const TABLE_MAX_ROWS: c_uint = 1000;
 const TABLE_MAX_COLS: c_uint = 100;
 
 unsafe fn build_csv(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let sep = csv::csv_sniff_separator(input.text, input.text_len, input.name);
-    let data = csv::csv_parse(input.text, input.text_len, sep, TABLE_MAX_ROWS + 1);
-    let doc = build_csv_table(input, &*data, sep, error);
-    csv::csv_data_free(data);
-    doc
+    let text = bytes(input.text, input.text_len);
+    let sep = csv::csv_sniff_separator(text, glib::cstr(input.name));
+    let data = csv::csv_parse(text, sep, TABLE_MAX_ROWS + 1);
+    build_csv_table(input, &data, sep, error)
 }
 
-unsafe fn build_csv_table(input: &PreviewInput, data: &csv::CsvData, sep: c_char, error: *mut *mut c_void) -> *mut PreviewDoc {
+unsafe fn build_csv_table(input: &PreviewInput, data: &csv::CsvData, sep: u8, error: *mut *mut c_void) -> *mut PreviewDoc {
     if data.n_rows == 0 {
         set_error(error, IO_ERROR_INVALID_DATA, tr("no rows").as_ptr());
         return null_mut();
     }
-    let header = csv::csv_has_header(data) != 0;
+    let header = csv::csv_has_header(data);
     let n_cols = data.n_cols.min(TABLE_MAX_COLS);
     let body_rows = data.n_rows - header as c_uint;
 
@@ -355,7 +353,7 @@ unsafe fn build_csv_table(input: &PreviewInput, data: &csv::CsvData, sep: c_char
     let cols = count(data.n_cols as u64);
     let rows_text = cprintf!(ntr("%s row", "%s rows", body_rows as u64), rows.ptr());
     let cols_text = cprintf!(ntr("%s column", "%s columns", data.n_cols as u64), cols.ptr());
-    let sep_name = g_dpgettext2(null(), c"csv separator".as_ptr(), csv::csv_separator_name(sep));
+    let sep_name = g_dpgettext2(null(), c"csv separator".as_ptr(), csv::csv_separator_name(sep).as_ptr());
     // TRANSLATORS: "12 rows × 3 columns · comma-separated"
     let format = if input.text_truncated != 0 {
         tr("%1$s × %2$s · %3$s-separated (start of the file)\n")
@@ -366,22 +364,20 @@ unsafe fn build_csv_table(input: &PreviewInput, data: &csv::CsvData, sep: c_char
     note_truncated_text(doc, input);
     pd::append(doc, b"\n");
 
-    let table = Table::new(n_cols);
-    pd::preview_table_set_row_numbers(table.0, 1);
-    let all = glib::ptr_array_items::<*mut c_char>(data.rows);
+    let mut table = pd::DocTable::new(n_cols);
+    table.set_row_numbers(true);
+    let all = &data.rows;
     let first = header as usize;
     if header {
         // The table reads n_cols header cells: a shorter first row ends with
         // empty ones (C read past its end)
-        let first_row = all[0];
-        let n = g_strv_length(first_row) as usize;
-        let cells: Vec<*const c_char> = (0..n_cols as usize).map(|c| if c < n { *first_row.add(c) as *const c_char } else { null() }).collect();
-        table.header(&cells);
+        let cells = &all[0][..all[0].len().min(n_cols as usize)];
+        table.set_header(cells);
     }
-    for &cells in all.iter().skip(first).take(TABLE_MAX_ROWS as usize) {
-        pd::preview_table_add_row(table.0, cells as *const *const c_char, g_strv_length(cells));
+    for cells in all.iter().skip(first).take(TABLE_MAX_ROWS as usize) {
+        table.add_row(cells);
     }
-    pd::preview_doc_add_table(doc, table.0);
+    pd::DocWriter::from_raw(doc).add_table(&table);
     if body_rows > TABLE_MAX_ROWS {
         let shown = count(TABLE_MAX_ROWS as u64);
         let note = cprintf!(tr("\nShowing the first %s rows."), shown.ptr());

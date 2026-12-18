@@ -1,14 +1,18 @@
 //! CSV / TSV parsing (formats/csv.rs)
 
-use crate::preview::preview_doc::preview_cell_is_number;
+#![forbid(unsafe_code)]
+
+use crate::preview::preview_doc::cell_is_number;
 use crate::gettext::nc;
-use crate::glib::{self, cstr, GPtrArray, Gboolean};
-use std::ffi::{c_char, c_uint};
+use crate::glib;
+use std::ffi::CStr;
 
 const CANDIDATES: [u8; 4] = [b',', b';', b'\t', b'|'];
 const LINES: usize = 20;
 
-pub fn sniff_separator(text: &[u8], name: Option<&[u8]>) -> u8 {
+/// The separator of a CSV text: by the extension of its name, else the one
+/// that splits the first lines evenly
+pub fn csv_sniff_separator(text: &[u8], name: Option<&[u8]>) -> u8 {
     let dot = name.and_then(|n| n.iter().rposition(|&c| c == b'.').map(|d| &n[d..]));
     if let Some(ext) = dot {
         if ext.eq_ignore_ascii_case(b".tsv") || ext.eq_ignore_ascii_case(b".tab") {
@@ -56,15 +60,30 @@ pub fn sniff_separator(text: &[u8], name: Option<&[u8]>) -> u8 {
     best
 }
 
-/// The kept rows (cells as bytes), the rows counted and the most cells
-pub struct Parsed {
+/// The kept rows (cells as bytes, each up to a NUL), the rows counted and
+/// the most cells
+#[derive(Debug)]
+pub struct CsvData {
     pub rows: Vec<Vec<Vec<u8>>>,
     pub n_rows: u32,
     pub n_cols: u32,
 }
 
-pub fn parse(text: &[u8], separator: u8, max_rows: u32) -> Parsed {
-    let mut out = Parsed { rows: Vec::new(), n_rows: 0, n_cols: 0 };
+/// The rows of a CSV text, the first max_rows kept
+pub fn csv_parse(text: &[u8], separator: u8, max_rows: u32) -> CsvData {
+    let mut out = csv_parse_cells(text, separator, max_rows);
+    // The C strings ended at a NUL
+    for row in &mut out.rows {
+        for cell in row.iter_mut() {
+            let n = glib::until_nul(cell).len();
+            cell.truncate(n);
+        }
+    }
+    out
+}
+
+fn csv_parse_cells(text: &[u8], separator: u8, max_rows: u32) -> CsvData {
+    let mut out = CsvData { rows: Vec::new(), n_rows: 0, n_cols: 0 };
     let mut cells: Vec<Vec<u8>> = Vec::new();
     let mut cell: Vec<u8> = Vec::new();
     let mut quoted = false;
@@ -129,85 +148,34 @@ pub fn parse(text: &[u8], separator: u8, max_rows: u32) -> Parsed {
     out
 }
 
-/// CsvData
-#[repr(C)]
-pub struct CsvData {
-    pub rows: *mut GPtrArray, // GStrv per row
-    pub n_rows: c_uint,
-    pub n_cols: c_uint,
-}
-
-/// # Safety
-/// `text` is NULL or a C string; `name` is NULL or a C string.
-pub unsafe extern "C" fn csv_sniff_separator(text: *const c_char, len: usize, name: *const c_char) -> c_char {
-    let text: &[u8] = if text.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len) };
-    sniff_separator(text, cstr(name)) as c_char
-}
-
-/// # Safety
-/// `text` holds len bytes.
-pub unsafe extern "C" fn csv_parse(text: *const c_char, len: usize, separator: c_char, max_rows: c_uint) -> *mut CsvData {
-    let text: &[u8] = if text.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len) };
-    let p = parse(text, separator as u8, max_rows);
-    let rows: Vec<*mut *mut c_char> = p.rows.iter().map(|r| glib::strv(&r.iter().map(Vec::as_slice).collect::<Vec<_>>())).collect();
-    let data = glib::g_malloc0(std::mem::size_of::<CsvData>()) as *mut CsvData;
-    *data = CsvData { rows: glib::ptr_array_from(&rows, glib::g_strfreev_notify), n_rows: p.n_rows, n_cols: p.n_cols };
-    data
-}
-
-extern "C" {
-    fn g_ptr_array_free(array: *mut GPtrArray, free_segment: Gboolean) -> *mut *mut std::ffi::c_void;
-}
-
-/// # Safety
-/// `data` is NULL or from csv_parse().
-pub unsafe extern "C" fn csv_data_free(data: *mut CsvData) {
-    if !data.is_null() {
-        g_ptr_array_free((*data).rows, 1);
-        glib::g_free(data.cast());
-    }
-}
-
 fn is_blank(s: &[u8]) -> bool {
     s.iter().all(|&c| c == b' ' || c == b'\t')
 }
 
-/// The cells of a GStrv
-unsafe fn cells<'a>(row: *mut c_char) -> Vec<&'a [u8]> {
-    let row = row as *const *const c_char;
-    let mut out = Vec::new();
-    while let Some(c) = cstr(*row.add(out.len())) {
-        out.push(c);
-    }
-    out
-}
-
-/// # Safety
-/// `data` is from csv_parse().
-pub unsafe extern "C" fn csv_has_header(data: *const CsvData) -> Gboolean {
-    let rows = glib::ptr_array_items::<c_char>((*data).rows);
+/// Whether the first row names the columns
+pub fn csv_has_header(data: &CsvData) -> bool {
+    let rows = &data.rows;
     if rows.len() < 2 {
-        return 0;
+        return false;
     }
-    let number = |c: &[u8]| preview_cell_is_number(glib::cstring(c).as_ptr()) != 0;
-    let first = cells(rows[0]);
+    let number = |c: &[u8]| cell_is_number(c);
+    let first = &rows[0];
     if first.is_empty() || first.iter().any(|c| is_blank(c) || number(c)) {
-        return 0;
+        return false;
     }
-    if rows[1..].iter().any(|&r| cells(r).iter().any(|c| number(c))) {
-        return 1;
+    if rows[1..].iter().any(|r| r.iter().any(|c| number(c))) {
+        return true;
     }
     // Text only: a header when its names are all different
-    let distinct = first.iter().enumerate().all(|(a, x)| first[a + 1..].iter().all(|y| x != y));
-    distinct as Gboolean
+    first.iter().enumerate().all(|(a, x)| first[a + 1..].iter().all(|y| x != y))
 }
 
-pub extern "C" fn csv_separator_name(separator: c_char) -> *const c_char {
-    match separator as u8 {
+/// The name of a separator (translated with the context "csv separator")
+pub fn csv_separator_name(separator: u8) -> &'static CStr {
+    match separator {
         b'\t' => nc("csv separator", c"tab"),
         b';' => nc("csv separator", c"semicolon"),
         b'|' => nc("csv separator", c"pipe"),
         _ => nc("csv separator", c"comma"),
     }
-    .as_ptr()
 }
