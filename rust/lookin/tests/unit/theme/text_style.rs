@@ -118,8 +118,8 @@ mod gsv {
     use std::ffi::{c_char, c_int, c_void};
     extern "C" {
         pub fn gtk_source_buffer_new(table: *mut c_void) -> *mut gtk4::ffi::GtkTextBuffer;
-        pub fn gtk_source_buffer_get_language(buffer: *mut gtk4::ffi::GtkTextBuffer) -> *mut c_void;
-        pub fn gtk_source_buffer_get_highlight_syntax(buffer: *mut gtk4::ffi::GtkTextBuffer) -> c_int;
+        pub fn gtk_source_buffer_get_language(buffer: *mut c_void) -> *mut c_void;
+        pub fn gtk_source_buffer_get_highlight_syntax(buffer: *mut c_void) -> c_int;
         pub fn gtk_source_buffer_get_style_scheme(buffer: *mut gtk4::ffi::GtkTextBuffer) -> *mut c_void;
         pub fn gtk_source_language_get_id(language: *mut c_void) -> *const c_char;
         pub fn gtk_source_style_scheme_get_id(scheme: *mut c_void) -> *const c_char;
@@ -131,7 +131,7 @@ mod gsv {
 fn lang_of(b: *mut g::GtkTextBuffer) -> Option<&'static str> {
     // SAFETY: b is a GtkSourceBuffer; language ids are static
     unsafe {
-        let l = gsv::gtk_source_buffer_get_language(b);
+        let l = gsv::gtk_source_buffer_get_language(b.cast());
         if l.is_null() {
             None
         } else {
@@ -143,7 +143,7 @@ fn lang_of(b: *mut g::GtkTextBuffer) -> Option<&'static str> {
 #[cfg(have_gsv)]
 fn highlight(b: *mut g::GtkTextBuffer) -> bool {
     // SAFETY: b is a GtkSourceBuffer
-    unsafe { gsv::gtk_source_buffer_get_highlight_syntax(b) != 0 }
+    unsafe { gsv::gtk_source_buffer_get_highlight_syntax(b.cast()) != 0 }
 }
 
 #[cfg(have_gsv)]
