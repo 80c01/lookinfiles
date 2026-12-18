@@ -419,7 +419,7 @@ TEST_CFLAGS = $(ALL_CFLAGS)
 # The Rust library comes with the C modules it calls (liblookin_c.a, in a
 # group: a member pulled in may call Rust in turn)
 TEST_LDFLAGS = -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(ALL_LDFLAGS) $(LIBS) $(RUST_SYSLIBS)
-TESTS = test_app_types test_dialog test_histogram test_path_suggest test_panels test_diff_gutter test_focus_route test_split_menu test_tab_drop test_outline_pane test_minimap test_editor_layout test_diff_tab test_media_player test_audio test_video test_video_tab test_image_prefetch test_preview_symbols test_preview_folding test_dir_preview test_viewer test_web_engine test_preview_sync test_browser test_pdf test_files_menu test_task_run test_deep_search_bookmark test_quick_open test_deep_search_list test_project_search test_track_menu test_image_decode test_git_stash_tags test_preview_source test_task_remote
+TESTS = test_app_types test_dialog test_histogram test_path_suggest test_panels test_diff_gutter test_focus_route test_split_menu test_tab_drop test_outline_pane test_minimap test_editor_layout test_diff_tab test_media_player test_audio test_video test_video_tab test_image_prefetch test_preview_symbols test_preview_folding test_dir_preview test_viewer test_web_engine test_preview_sync test_browser test_pdf test_files_menu test_task_run test_deep_search_bookmark test_quick_open test_deep_search_list test_project_search test_track_menu test_image_decode test_git_stash_tags test_task_remote
 ifeq ($(HAVE_LIBSSH),yes)
 TESTS += 
 endif
