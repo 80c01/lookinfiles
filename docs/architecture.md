@@ -107,7 +107,7 @@ Layers, from bottom to top
   renames it over (`posix-rename@openssh.com` when announced), keeping the
   old mode; in place through a link or in a folder that takes no new file.
   Unit-tested against a small POSIX SFTP server in the test (short reads,
-  lost connection, cancel; `tests/sftp_test_server.h`).
+  lost connection, cancel; `rust/lookin/tests/unit/support/sftp_test_server.rs`).
 - `vfs` — the files of connected machines: the folder a machine is seen at
   (`vfs_mount()`, by `remote_session`: `remote_mounts_dir()`, an empty local
   folder, shown as `machine:path`) is read over SFTP, one
