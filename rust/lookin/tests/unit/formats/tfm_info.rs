@@ -1,10 +1,8 @@
 //! tfm_info: TeX font metric preview.
 
-use crate::support::preview_doc::Doc;
-use crate::support::{borrowed, Suite};
-use glib::ffi::{g_clear_error, GError};
-use lookin::formats::tfm_info::{tfm_info_append, tfm_info_free, tfm_info_parse, TfmInfo};
-use std::ffi::c_void;
+use crate::support::Suite;
+use lookin::formats::tfm_info::{tfm_info_append, tfm_info_parse};
+use lookin::preview::preview_doc::OwnedDoc;
 
 pub const SUITE: Suite = Suite {
     name: "tfm_info",
@@ -92,10 +90,8 @@ fn build_synthetic_tfm() -> Vec<u8> {
     b
 }
 
-fn parse(data: Option<&[u8]>, error: &mut *mut GError) -> *mut TfmInfo {
-    let (p, n) = data.map_or((std::ptr::null(), 0), |d| (d.as_ptr(), d.len()));
-    // SAFETY: NULL or len bytes; error a GError* to fill
-    unsafe { tfm_info_parse(p, n, error as *mut *mut GError as *mut *mut c_void) }
+fn some(v: &Option<Vec<u8>>) -> Option<&str> {
+    v.as_deref().map(|v| std::str::from_utf8(v).unwrap())
 }
 
 fn close(a: f64, b: f64) -> bool {
@@ -104,40 +100,27 @@ fn close(a: f64, b: f64) -> bool {
 
 fn tfm_parsing() {
     let b = build_synthetic_tfm();
-    let mut error: *mut GError = std::ptr::null_mut();
-    let info = parse(Some(&b), &mut error);
-    assert!(error.is_null());
-    assert!(!info.is_null());
-    // SAFETY: the info parsed, freed at the end
-    unsafe {
-        let i = &*info;
-        assert_eq!(borrowed(i.format), Some("TeX Font Metric (.tfm)"));
-        assert_eq!(borrowed(i.coding_scheme), Some("TeX text"));
-        assert_eq!(borrowed(i.font_family), Some("CMR"));
-        assert_eq!(i.checksum, 0x12345678);
-        assert!(close(i.design_size, 10.0));
-        assert_eq!(i.bc, 65);
-        assert_eq!(i.ec, 66);
-        assert_eq!(i.n_chars, 2);
+    let i = tfm_info_parse(&b).unwrap();
+    assert_eq!(i.format.to_str().ok(), Some("TeX Font Metric (.tfm)"));
+    assert_eq!(some(&i.coding_scheme), Some("TeX text"));
+    assert_eq!(some(&i.font_family), Some("CMR"));
+    assert_eq!(i.checksum, 0x12345678);
+    assert!(close(i.design_size, 10.0));
+    assert_eq!(i.bc, 65);
+    assert_eq!(i.ec, 66);
+    assert_eq!(i.n_chars, 2);
 
-        assert!(i.has_params != 0);
-        assert!(close(i.space, 0.5));
-        assert!(close(i.quad, 1.0));
-
-        tfm_info_free(info);
-    }
+    assert!(i.has_params);
+    assert!(close(i.space, 0.5));
+    assert!(close(i.quad, 1.0));
 }
 
 fn tfm_doc_append() {
     let b = build_synthetic_tfm();
-    let doc = Doc::new();
-    let mut error: *mut GError = std::ptr::null_mut();
-    // SAFETY: a live document; b.len() bytes; error a GError* to fill
-    let ok = unsafe { tfm_info_append(doc.ptr(), b.as_ptr(), b.len(), &mut error as *mut *mut GError as *mut *mut c_void) };
-    assert!(error.is_null());
-    assert!(ok != 0);
+    let mut doc = OwnedDoc::new();
+    assert!(tfm_info_append(&mut doc.writer(), &b).is_ok());
 
-    let text = doc.text();
+    let text = std::str::from_utf8(doc.text()).unwrap();
     assert!(text.contains("TeX Font Metric"));
     assert!(text.contains("CMR"));
     assert!(text.contains("TeX text"));
@@ -154,19 +137,11 @@ fn vf_parsing() {
     append_be32(&mut b, 0xAABBCCDD);
     append_be32(&mut b, 12 << 20); // 12.0 pt
 
-    let mut error: *mut GError = std::ptr::null_mut();
-    let info = parse(Some(&b), &mut error);
-    assert!(error.is_null());
-    assert!(!info.is_null());
-    // SAFETY: the info parsed, freed at the end
-    unsafe {
-        let i = &*info;
-        assert_eq!(borrowed(i.format), Some("TeX Virtual Font (.vf)"));
-        assert_eq!(borrowed(i.comment), Some("test_vf"));
-        assert_eq!(i.checksum, 0xAABBCCDD);
-        assert!(close(i.design_size, 12.0));
-        tfm_info_free(info);
-    }
+    let i = tfm_info_parse(&b).unwrap();
+    assert_eq!(i.format.to_str().ok(), Some("TeX Virtual Font (.vf)"));
+    assert_eq!(some(&i.comment), Some("test_vf"));
+    assert_eq!(i.checksum, 0xAABBCCDD);
+    assert!(close(i.design_size, 12.0));
 }
 
 fn pfb_parsing() {
@@ -180,28 +155,13 @@ fn pfb_parsing() {
     b.extend_from_slice(&tlen.to_le_bytes());
     b.extend_from_slice(ps_text.as_bytes());
 
-    let mut error: *mut GError = std::ptr::null_mut();
-    let info = parse(Some(&b), &mut error);
-    assert!(error.is_null());
-    assert!(!info.is_null());
-    // SAFETY: the info parsed, freed at the end
-    unsafe {
-        let i = &*info;
-        assert_eq!(borrowed(i.format), Some("PostScript Type 1 (.pfb)"));
-        assert_eq!(borrowed(i.font_family), Some("MyFontFamily"));
-        assert_eq!(borrowed(i.full_name), Some("My Font Full Name"));
-        tfm_info_free(info);
-    }
+    let i = tfm_info_parse(&b).unwrap();
+    assert_eq!(i.format.to_str().ok(), Some("PostScript Type 1 (.pfb)"));
+    assert_eq!(some(&i.font_family), Some("MyFontFamily"));
+    assert_eq!(some(&i.full_name), Some("My Font Full Name"));
 }
 
 fn tfm_invalid() {
-    let mut error: *mut GError = std::ptr::null_mut();
-    assert!(parse(None, &mut error).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { g_clear_error(&mut error) };
-
-    let tiny = [0, 1, 2];
-    assert!(parse(Some(&tiny), &mut error).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { g_clear_error(&mut error) };
+    assert!(tfm_info_parse(&[]).is_err());
+    assert!(tfm_info_parse(&[0, 1, 2]).is_err());
 }

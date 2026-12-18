@@ -962,6 +962,22 @@ pub fn format_local_time(unix: i64, format: &std::ffi::CStr) -> Option<Vec<u8>> 
     }
 }
 
+/// g_strdup_printf() of a format taking one to three doubles (the
+/// locale's decimal separator)
+pub fn printf_f(format: &std::ffi::CStr, args: &[f64]) -> Vec<u8> {
+    // SAFETY: the format takes args.len() doubles; the result is copied
+    // then freed
+    unsafe {
+        let p = match *args {
+            [a] => g_strdup_printf(format.as_ptr(), a),
+            [a, b] => g_strdup_printf(format.as_ptr(), a, b),
+            [a, b, c] => g_strdup_printf(format.as_ptr(), a, b, c),
+            _ => g_strdup_printf(format.as_ptr()),
+        };
+        take(p).unwrap_or_default()
+    }
+}
+
 /// g_strdup_printf() of a format taking one string
 pub fn printf_s(format: &std::ffi::CStr, s: &[u8]) -> Vec<u8> {
     let s = cstring(s);
