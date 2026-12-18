@@ -81,3 +81,25 @@ pub unsafe fn gtk_gesture_set_state(gesture: *mut c_void, state: i32) -> i32 {
         None => unsafe { real_gtk_gesture_set_state(gesture, state) },
     }
 }
+
+extern "C" {
+    #[link_name = "g_app_info_launch_default_for_uri"]
+    fn real_g_app_info_launch_default_for_uri(uri: *const std::ffi::c_char, context: *mut c_void,
+                                              error: *mut *mut c_void) -> i32;
+}
+
+/// The default application opened on a URI: bookmarks_menu opens a link
+/// with it; the test of bookmarks records the call
+pub static APP_INFO_LAUNCH_DEFAULT_FOR_URI: Hook<
+    unsafe fn(*const std::ffi::c_char, *mut c_void, *mut *mut c_void) -> i32,
+> = Hook::new();
+
+/// # Safety
+/// As g_app_info_launch_default_for_uri()
+pub unsafe fn g_app_info_launch_default_for_uri(uri: *const std::ffi::c_char, context: *mut c_void,
+                                                error: *mut *mut c_void) -> i32 {
+    match APP_INFO_LAUNCH_DEFAULT_FOR_URI.get() {
+        Some(f) => unsafe { f(uri, context, error) },
+        None => unsafe { real_g_app_info_launch_default_for_uri(uri, context, error) },
+    }
+}

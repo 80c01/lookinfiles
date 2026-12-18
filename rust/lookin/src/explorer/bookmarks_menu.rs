@@ -21,7 +21,6 @@ use crate::preview::web_address::web_address_is_web;
 use crate::search::deep_search_store::deep_search_target_id;
 use crate::workspace::session_store::session_target_id;
 use gtk4::ffi as gtk;
-use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
@@ -96,7 +95,8 @@ pub unsafe extern "C" fn bookmarks_activate_selected(app: *mut AppData) {
     }
     if bookmark_target_is_uri(target) != FALSE {
         let mut err: *mut gffi::GError = null_mut();
-        if gio::g_app_info_launch_default_for_uri(target, null_mut(), &mut err) == FALSE {
+        let err_out = (&mut err as *mut *mut gffi::GError).cast();
+        if crate::test_hooks::g_app_info_launch_default_for_uri(target, null_mut(), err_out) == FALSE {
             let msg = gffi::g_strdup_printf(tr_static("Could not open “%s”:\n%s"), target,
                                             if err.is_null() { tr_static("unknown error") } else { (*err).message });
             bookmark_message(app, tr_static("Open Bookmark"), msg, tr_static("_Close"), null());
