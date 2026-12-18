@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Minimal language server for tests/test_lsp_client.c: answers initialize,
+"""Minimal language server for the lsp_client suite
+(rust/lookin/tests/unit/code/lsp_client.rs): answers initialize,
 definition (one location at the position asked + 1 line), hover (the text of
 the last didOpen / didChange of the document), executeCommand (asks the
 client to apply an edit, answers whether it did), asks the client one request,
