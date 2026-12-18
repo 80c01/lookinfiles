@@ -338,21 +338,18 @@ unsafe fn bytes<'a>(data: *const u8, len: usize) -> &'a [u8] {
 
 /// # Safety
 /// `data` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn exif_parse_tiff(data: *const u8, len: usize) -> *mut ExifInfo {
     parse_tiff(bytes(data, len))
 }
 
 /// # Safety
 /// `data` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn exif_parse(data: *const u8, len: usize) -> *mut ExifInfo {
     parse(bytes(data, len))
 }
 
 /// # Safety
 /// `path` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn exif_read_file(path: *const c_char) -> *mut ExifInfo {
     let Some(path) = glib::cstr(path) else { return null_mut() };
     let Ok(f) = std::fs::File::open(glib::path_from_bytes(path)) else { return null_mut() };
@@ -416,7 +413,6 @@ fn find_previews(t: &Tiff, mut off: usize, depth: u32, best: &mut (usize, usize)
 
 /// # Safety
 /// `data` holds len bytes; `offset` and `length` are writable.
-#[no_mangle]
 pub unsafe extern "C" fn exif_find_preview(data: *const u8, len: usize, offset: *mut usize, length: *mut usize) -> Gboolean {
     let data = bytes(data, len);
     // Fujifilm RAF: the JPEG offset and length are in the header
@@ -451,7 +447,6 @@ pub unsafe extern "C" fn exif_find_preview(data: *const u8, len: usize, offset: 
 
 /// # Safety
 /// `info` is NULL or from exif_parse*().
-#[no_mangle]
 pub unsafe extern "C" fn exif_info_free(info: *mut ExifInfo) {
     let Some(i) = info.as_mut() else { return };
     for p in [i.make, i.model, i.lens, i.software, i.artist, i.copyright, i.date_taken] {
@@ -484,7 +479,6 @@ fn sep(s: &mut Vec<u8>) {
 
 /// # Safety
 /// `info` is an ExifInfo.
-#[no_mangle]
 pub unsafe extern "C" fn exif_summary_lines(info: *const ExifInfo) -> *mut *mut c_char {
     let info = &*info;
     let s = |p: *mut c_char| glib::cstr(p);

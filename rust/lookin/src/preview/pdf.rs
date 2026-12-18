@@ -462,7 +462,6 @@ mod with_poppler {
     ///
     /// # Safety
     /// `app` is a valid AppData with its preview view and buffer
-    #[no_mangle]
     pub unsafe extern "C" fn pdf_preview_jump(app: *mut AppData, direction: c_int) -> Gboolean {
         if !shows_pages(app) {
             return FALSE;
@@ -548,7 +547,6 @@ mod with_poppler {
     ///
     /// # Safety
     /// `app` is a valid AppData with its preview buffer
-    #[no_mangle]
     pub unsafe extern "C" fn pdf_preview_show_point(app: *mut AppData, page: c_int, y: f64, align: f64) -> Gboolean {
         let Some(top) = point_top(app, page, y) else {
             return FALSE;
@@ -566,7 +564,6 @@ mod with_poppler {
     ///
     /// # Safety
     /// `app` is a valid AppData with its preview buffer
-    #[no_mangle]
     pub unsafe extern "C" fn pdf_preview_point_align(app: *mut AppData, page: c_int, y: f64) -> f64 {
         let Some(top) = point_top(app, page, y) else {
             return -1.0;
@@ -586,7 +583,6 @@ mod with_poppler {
     /// # Safety
     /// `app` is a valid AppData with its preview buffer; page, px and py are
     /// writable
-    #[no_mangle]
     pub unsafe extern "C" fn pdf_preview_page_at(app: *mut AppData, x: c_int, y: c_int, page: *mut c_int,
                                                  px: *mut f64, py: *mut f64) -> Gboolean {
         if !shows_pages(app) || (*app).text_view.is_null() {
@@ -704,7 +700,6 @@ mod with_poppler {
     ///
     /// # Safety
     /// `app` is a valid AppData
-    #[no_mangle]
     pub unsafe extern "C" fn pdf_preview_refit(app: *mut AppData) {
         if !shows_pages(app) || (*app).text_view.is_null() {
             return;
@@ -718,7 +713,6 @@ mod with_poppler {
     /// # Safety
     /// `app` is a valid AppData with its preview view and buffer; name and
     /// full are C strings
-    #[no_mangle]
     pub unsafe extern "C" fn render_pdf_preview(app: *mut AppData, name: *const c_char, full: *const c_char) {
         if !(*app).preview_cancellable.is_null() {
             gio::g_cancellable_cancel((*app).preview_cancellable);
@@ -756,12 +750,10 @@ mod without_poppler {
 
     /// # Safety
     /// Nothing is read
-    #[no_mangle]
     pub unsafe extern "C" fn pdf_preview_refit(_app: *mut AppData) {}
 
     /// # Safety
     /// Nothing is read
-    #[no_mangle]
     pub unsafe extern "C" fn pdf_preview_show_point(_app: *mut AppData, _page: c_int, _y: f64, _align: f64)
                                                     -> Gboolean {
         FALSE
@@ -769,21 +761,18 @@ mod without_poppler {
 
     /// # Safety
     /// Nothing is read
-    #[no_mangle]
     pub unsafe extern "C" fn pdf_preview_point_align(_app: *mut AppData, _page: c_int, _y: f64) -> f64 {
         -1.0
     }
 
     /// # Safety
     /// Nothing is read
-    #[no_mangle]
     pub unsafe extern "C" fn pdf_preview_jump(_app: *mut AppData, _direction: c_int) -> Gboolean {
         FALSE
     }
 
     /// # Safety
     /// Nothing is read
-    #[no_mangle]
     pub unsafe extern "C" fn pdf_preview_page_at(_app: *mut AppData, _x: c_int, _y: c_int, _page: *mut c_int,
                                                  _px: *mut f64, _py: *mut f64) -> Gboolean {
         FALSE
@@ -791,7 +780,6 @@ mod without_poppler {
 
     /// # Safety
     /// `app` is a valid AppData with its preview buffer; name a C string
-    #[no_mangle]
     pub unsafe extern "C" fn render_pdf_preview(app: *mut AppData, name: *const c_char, _full: *const c_char) {
         if !(*app).preview_cancellable.is_null() {
             gio::g_cancellable_cancel((*app).preview_cancellable);

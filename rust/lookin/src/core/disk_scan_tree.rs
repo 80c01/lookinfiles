@@ -72,7 +72,6 @@ unsafe fn walk(w: &Work, parts: &[&[u8]]) -> *mut DiskNode {
 
 /// # Safety
 /// `s` is NULL or a scan; `path` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_find(s: *mut DiskScan, path: *const c_char) -> *mut DiskNode {
     let (Some(s), Some(path)) = (s.as_ref(), cstr(path)) else { return null_mut() };
     let w = &*s.work.get();
@@ -115,7 +114,6 @@ unsafe fn drop_stats_below(w: &mut Work, path: &[u8]) {
 
 /// # Safety
 /// `s` is NULL or a scan, not running; `path` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_remove(s: *mut DiskScan, path: *const c_char) -> Gboolean {
     let (Some(s), Some(path)) = (s.as_ref(), cstr(path)) else { return 0 };
     let w = &mut *s.work.get();
@@ -197,7 +195,6 @@ pub unsafe extern "C" fn disk_scan_remove(s: *mut DiskScan, path: *const c_char)
 
 /// # Safety
 /// `node` is NULL or a node of a tree
-#[no_mangle]
 pub unsafe extern "C" fn disk_node_path(node: *const DiskNode) -> *mut c_char {
     if node.is_null() {
         return null_mut();
@@ -215,7 +212,6 @@ pub unsafe extern "C" fn disk_node_path(node: *const DiskNode) -> *mut c_char {
 
 /// # Safety
 /// `node` is NULL or a node
-#[no_mangle]
 pub unsafe extern "C" fn disk_node_other_files_size(node: *const DiskNode) -> u64 {
     let Some(n) = node.as_ref() else { return 0 };
     let listed = glib::array_items::<DiskFile>(n.files).iter().fold(0u64, |a, f| a.wrapping_add(f.size));
@@ -224,7 +220,6 @@ pub unsafe extern "C" fn disk_node_other_files_size(node: *const DiskNode) -> u6
 
 /// # Safety
 /// `node` is NULL or a node
-#[no_mangle]
 pub unsafe extern "C" fn disk_node_other_files_count(node: *const DiskNode) -> u64 {
     let Some(n) = node.as_ref() else { return 0 };
     let listed = if n.files.is_null() { 0 } else { (*n.files).len as u64 };
@@ -233,7 +228,6 @@ pub unsafe extern "C" fn disk_node_other_files_count(node: *const DiskNode) -> u
 
 /// # Safety
 /// `node` is NULL or a node
-#[no_mangle]
 pub unsafe extern "C" fn disk_node_entries(node: *mut DiskNode, max: c_uint) -> *mut GArray {
     let mut entries: Vec<DiskEntry> = Vec::new();
     if !node.is_null() {

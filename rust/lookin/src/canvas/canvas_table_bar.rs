@@ -62,7 +62,6 @@ unsafe fn add_button(bar: *mut CanvasTableBar, icon: &CStr, tip: &CStr, action: 
 
 /// # Safety
 /// `user_data` is what on_action is called with.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_bar_new(on_action: CanvasTableBarAction, user_data: *mut c_void)
                                               -> *mut CanvasTableBar {
     adopt();
@@ -85,7 +84,6 @@ pub unsafe extern "C" fn canvas_table_bar_new(on_action: CanvasTableBarAction, u
 ///
 /// # Safety
 /// NULL or a bar.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_bar_get_widget(bar: *mut CanvasTableBar) -> *mut Widget {
     if bar.is_null() {
         null_mut()
@@ -100,7 +98,6 @@ pub unsafe extern "C" fn canvas_table_bar_get_widget(bar: *mut CanvasTableBar) -
 ///
 /// # Safety
 /// NULL or a bar; target and table NULL or widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_bar_show_for(bar: *mut CanvasTableBar, target: *mut Widget, table: *mut Widget) {
     if bar.is_null() {
         return;
@@ -114,7 +111,6 @@ pub unsafe extern "C" fn canvas_table_bar_show_for(bar: *mut CanvasTableBar, tar
 
 /// # Safety
 /// NULL or a bar of canvas_table_bar_new(), not used after.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_bar_free(bar: *mut CanvasTableBar) {
     if bar.is_null() {
         return;

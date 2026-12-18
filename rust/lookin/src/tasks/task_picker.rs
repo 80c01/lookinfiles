@@ -244,7 +244,6 @@ type ResponseHandler = unsafe extern "C" fn(*mut c_void, c_int, *mut c_void);
 /// # Safety
 /// `app` is the application's data; `project` a C string; `tasks` a
 /// GPtrArray of TaskDef*; `chosen` NULL or a TaskDef.
-#[no_mangle]
 pub unsafe extern "C" fn task_picker_show(app: *mut AppData, project: *const c_char,
                                           tasks: *const crate::glib::GPtrArray, chosen: *const TaskDef,
                                           run: TaskPickerRun) {

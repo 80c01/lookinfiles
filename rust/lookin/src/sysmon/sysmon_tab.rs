@@ -984,7 +984,6 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut SysmonTab {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_tab_show(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -1010,7 +1009,6 @@ pub unsafe extern "C" fn sysmon_tab_show(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_tab_is_open(app: *mut AppData) -> Gboolean {
     (!tab_state(app).is_null()) as Gboolean
 }
@@ -1020,7 +1018,6 @@ pub unsafe extern "C" fn sysmon_tab_is_open(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_tab_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() || (*app).sysmon_page.is_null() || (*app).notebook.is_null() {
         return FALSE;
@@ -1040,7 +1037,6 @@ pub unsafe extern "C" fn sysmon_tab_close_shown(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` and `ws` are NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -1059,7 +1055,6 @@ pub unsafe extern "C" fn sysmon_tab_workspace_hidden(app: *mut AppData, ws: *mut
 ///
 /// # Safety
 /// `app` and `ws` are NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).sysmon_page.is_null() {
         return;
@@ -1077,7 +1072,6 @@ pub unsafe extern "C" fn sysmon_tab_workspace_shown(app: *mut AppData, ws: *mut 
 ///
 /// # Safety
 /// `app` and `ws` are NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;

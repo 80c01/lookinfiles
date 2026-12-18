@@ -97,7 +97,6 @@ unsafe extern "C" fn on_read(_source: *mut gobject::GObject, res: *mut gio::GAsy
 /// # Safety
 /// `path` is a C string, `contents` a location, `len` NULL or a location,
 /// `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn editor_remote_get_contents(path: *const c_char, contents: *mut *mut c_char, len: *mut usize,
                                                     error: *mut *mut glib::GError) -> Gboolean {
     if vfs_is_remote(path) != 0 {
@@ -123,7 +122,6 @@ pub unsafe extern "C" fn editor_remote_get_contents(path: *const c_char, content
 ///
 /// # Safety
 /// `app` is the application's data, `name` and `full` C strings.
-#[no_mangle]
 pub unsafe extern "C" fn editor_remote_open(app: *mut AppData, name: *const c_char, full: *const c_char) {
     let ro = Box::into_raw(Box::new(RemoteOpen {
         app,

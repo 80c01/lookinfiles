@@ -291,7 +291,6 @@ pub fn translate(p: &[u8], caseless: &mut Option<bool>) -> Vec<u8> {
 ///
 /// # Safety
 /// `pattern` is NULL or a C string; `caseless` NULL or a gboolean.
-#[no_mangle]
 pub unsafe extern "C" fn vim_regex_translate(pattern: *const c_char, caseless: *mut Gboolean) -> *mut c_char {
     let mut set = None;
     let out = translate(cstr(pattern).unwrap_or_default(), &mut set);
@@ -337,7 +336,6 @@ pub unsafe fn compile(pattern: &[u8], ignorecase: bool, smartcase: bool, error: 
 ///
 /// # Safety
 /// `pattern` is a C string; `error` NULL or a GError* location.
-#[no_mangle]
 pub unsafe extern "C" fn vim_regex_compile(
     pattern: *const c_char,
     ignorecase: Gboolean,
@@ -428,7 +426,6 @@ pub unsafe fn expand(rep: &[u8], mi: *const glib::GMatchInfo) -> Vec<u8> {
 ///
 /// # Safety
 /// `replacement` is NULL or a C string; `match_` a GMatchInfo of a match.
-#[no_mangle]
 pub unsafe extern "C" fn vim_regex_expand(replacement: *const c_char, match_: *const glib::GMatchInfo) -> *mut c_char {
     strdup(&expand(cstr(replacement).unwrap_or_default(), match_))
 }
@@ -525,7 +522,6 @@ pub unsafe fn search(buf: *mut gtk::GtkTextBuffer, re: *mut glib::GRegex, from: 
 /// # Safety
 /// `buf` is a GtkTextBuffer, `re` NULL or a GRegex, `from` an iterator of
 /// buf; `wrapped`, `match_start` and `match_end` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn vim_regex_search(
     buf: *mut gtk::GtkTextBuffer,
     re: *mut glib::GRegex,
@@ -581,7 +577,6 @@ pub unsafe fn search_at(buf: *mut gtk::GtkTextBuffer, re: *mut glib::GRegex, fro
 ///
 /// # Safety
 /// As vim_regex_search().
-#[no_mangle]
 pub unsafe extern "C" fn vim_regex_search_at(
     buf: *mut gtk::GtkTextBuffer,
     re: *mut glib::GRegex,
@@ -628,7 +623,6 @@ pub unsafe fn count(buf: *mut gtk::GtkTextBuffer, re: *mut glib::GRegex, at: Opt
 ///
 /// # Safety
 /// As count(); `index` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn vim_regex_count(buf: *mut gtk::GtkTextBuffer, re: *mut glib::GRegex, at: *const gtk::GtkTextIter, index: *mut c_int) -> c_int {
     let at = if at.is_null() { None } else { Some(It::of(at)) };
     let (n, i) = count(buf, re, at.as_ref());
@@ -642,7 +636,6 @@ pub unsafe extern "C" fn vim_regex_count(buf: *mut gtk::GtkTextBuffer, re: *mut 
 ///
 /// # Safety
 /// `buf` a GtkTextBuffer, `re` NULL or a GRegex, `tag` a tag of buf.
-#[no_mangle]
 pub unsafe extern "C" fn vim_regex_tag_matches(buf: *mut gtk::GtkTextBuffer, re: *mut glib::GRegex, tag: *mut gtk::GtkTextTag, max_matches: c_int) {
     let (s, e) = (start_of(buf), end_of(buf));
     gtk::gtk_text_buffer_remove_tag(buf, tag, s.p(), e.p());

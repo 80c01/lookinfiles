@@ -168,7 +168,6 @@ pub fn positions(query: &[u8], path: &[u8]) -> Option<Vec<usize>> {
 
 /// # Safety
 /// `query` and `path` are NULL or NUL-terminated strings.
-#[no_mangle]
 pub unsafe extern "C" fn fuzzy_match_score(query: *const c_char, path: *const c_char) -> c_int {
     match (cstr(query), cstr(path)) {
         (Some(q), Some(p)) => score(q, p),
@@ -178,7 +177,6 @@ pub unsafe extern "C" fn fuzzy_match_score(query: *const c_char, path: *const c_
 
 /// # Safety
 /// `query` and `path` are NULL or NUL-terminated strings.
-#[no_mangle]
 pub unsafe extern "C" fn fuzzy_match_positions(query: *const c_char, path: *const c_char) -> *mut usize {
     let (Some(q), Some(p)) = (cstr(query), cstr(path)) else { return std::ptr::null_mut() };
     let Some(pos) = positions(q, p) else { return std::ptr::null_mut() };

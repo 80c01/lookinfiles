@@ -235,7 +235,6 @@ unsafe extern "C" fn block_free(data: *mut c_void) {
     glib::g_free(data);
 }
 
-#[no_mangle]
 pub extern "C" fn canvas_doc_new() -> *mut CanvasDoc {
     // SAFETY: a new allocation, set before it is returned
     unsafe {
@@ -247,7 +246,6 @@ pub extern "C" fn canvas_doc_new() -> *mut CanvasDoc {
 
 /// # Safety
 /// `doc` is NULL or a CanvasDoc.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_free(doc: *mut CanvasDoc) {
     if doc.is_null() {
         return;
@@ -272,7 +270,6 @@ unsafe fn add_block(doc: *mut CanvasDoc, b: *mut CanvasBlock) {
 
 /// # Safety
 /// `doc` is a CanvasDoc; `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_add_text(doc: *mut CanvasDoc, x: c_int, y: c_int, w: c_int, text: *const c_char) -> *mut CanvasBlock {
     let b = block_new(BLOCK_TEXT, x, y, if w > 0 { w } else { DEFAULT_TEXT_WIDTH }, 0);
     if !text.is_null() {
@@ -285,7 +282,6 @@ pub unsafe extern "C" fn canvas_doc_add_text(doc: *mut CanvasDoc, x: c_int, y: c
 
 /// # Safety
 /// `doc` is a CanvasDoc; `src` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_add_image(doc: *mut CanvasDoc, x: c_int, y: c_int, w: c_int, h: c_int, src: *const c_char) -> *mut CanvasBlock {
     let b = block_new(BLOCK_IMAGE, x, y, w, h);
     (*b).src = if src.is_null() { glib::strdup(b"") } else { glib::g_strdup(src) };
@@ -295,7 +291,6 @@ pub unsafe extern "C" fn canvas_doc_add_image(doc: *mut CanvasDoc, x: c_int, y: 
 
 /// # Safety
 /// `doc` is a CanvasDoc.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_add_shape(doc: *mut CanvasDoc, x: c_int, y: c_int, w: c_int, h: c_int, shape_type: c_int) -> *mut CanvasBlock {
     let b = block_new(BLOCK_SHAPE, x, y, w.max(16), h.max(16));
     (*b).shape_type = shape_type;
@@ -305,7 +300,6 @@ pub unsafe extern "C" fn canvas_doc_add_shape(doc: *mut CanvasDoc, x: c_int, y: 
 
 /// # Safety
 /// `doc` is a CanvasDoc.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_add_table(doc: *mut CanvasDoc, x: c_int, y: c_int, rows: c_int, cols: c_int) -> *mut CanvasBlock {
     let rows = clamp(rows, 1, 50);
     let cols = clamp(cols, 1, 20);
@@ -335,7 +329,6 @@ unsafe fn cell_index(b: *const CanvasBlock, row: c_int, col: c_int) -> Option<us
 
 /// # Safety
 /// `b` is NULL or a CanvasBlock.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_get_cell(b: *const CanvasBlock, row: c_int, col: c_int) -> *const c_char {
     match cell_index(b, row, col) {
         Some(i) => {
@@ -352,7 +345,6 @@ pub unsafe extern "C" fn canvas_table_get_cell(b: *const CanvasBlock, row: c_int
 
 /// # Safety
 /// `b` is NULL or a CanvasBlock; `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_set_cell(b: *mut CanvasBlock, row: c_int, col: c_int, text: *const c_char) {
     if let Some(i) = cell_index(b, row, col) {
         let slot = (*(*b).cells).pdata.add(i);
@@ -373,7 +365,6 @@ unsafe fn widths<'a>(b: &CanvasBlock) -> &'a mut [c_int] {
 
 /// # Safety
 /// `b` is NULL or a CanvasBlock.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_get_col_width(b: *const CanvasBlock, col: c_int) -> c_int {
     match b.as_ref() {
         Some(b) if b.kind == BLOCK_TABLE && !b.col_widths.is_null() && col >= 0 && (col as c_uint) < (*b.col_widths).len => widths(b)[col as usize],
@@ -383,7 +374,6 @@ pub unsafe extern "C" fn canvas_table_get_col_width(b: *const CanvasBlock, col: 
 
 /// # Safety
 /// `b` is NULL or a CanvasBlock.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_set_col_width(b: *mut CanvasBlock, col: c_int, width: c_int) {
     let Some(b) = b.as_mut() else {
         return;
@@ -398,7 +388,6 @@ pub unsafe extern "C" fn canvas_table_set_col_width(b: *mut CanvasBlock, col: c_
 
 /// # Safety
 /// `b` is NULL or a CanvasBlock.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_insert_row(b: *mut CanvasBlock, at_row: c_int) {
     let Some(b) = b.as_mut() else {
         return;
@@ -417,7 +406,6 @@ pub unsafe extern "C" fn canvas_table_insert_row(b: *mut CanvasBlock, at_row: c_
 
 /// # Safety
 /// `b` is NULL or a CanvasBlock.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_insert_col(b: *mut CanvasBlock, at_col: c_int) {
     let Some(b) = b.as_mut() else {
         return;
@@ -437,7 +425,6 @@ pub unsafe extern "C" fn canvas_table_insert_col(b: *mut CanvasBlock, at_col: c_
 
 /// # Safety
 /// `b` is NULL or a CanvasBlock.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_delete_row(b: *mut CanvasBlock, row: c_int) {
     let Some(b) = b.as_mut() else {
         return;
@@ -455,7 +442,6 @@ pub unsafe extern "C" fn canvas_table_delete_row(b: *mut CanvasBlock, row: c_int
 
 /// # Safety
 /// `b` is NULL or a CanvasBlock.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_delete_col(b: *mut CanvasBlock, col: c_int) {
     let Some(b) = b.as_mut() else {
         return;
@@ -474,14 +460,12 @@ pub unsafe extern "C" fn canvas_table_delete_col(b: *mut CanvasBlock, col: c_int
 
 /// # Safety
 /// `doc` is a CanvasDoc; `block` any pointer.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_remove(doc: *mut CanvasDoc, block: *mut CanvasBlock) -> Gboolean {
     g_ptr_array_remove((*doc).blocks, block.cast())
 }
 
 /// # Safety
 /// `doc` is a CanvasDoc; `block` any pointer.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_raise(doc: *mut CanvasDoc, block: *mut CanvasBlock) {
     if let Some(i) = blocks(doc).iter().position(|&b| b == block) {
         g_ptr_array_steal_index((*doc).blocks, i as c_uint);
@@ -495,7 +479,6 @@ unsafe fn runs<'a>(b: &CanvasBlock) -> &'a [CanvasRun] {
 
 /// # Safety
 /// `block` is NULL or a CanvasBlock.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_block_add_run(block: *mut CanvasBlock, start: c_int, end: c_int, styles: c_uint) {
     let Some(b) = block.as_mut() else {
         return;
@@ -536,7 +519,6 @@ pub unsafe extern "C" fn canvas_block_add_run(block: *mut CanvasBlock, start: c_
     }
 }
 
-#[no_mangle]
 pub extern "C" fn canvas_doc_angle(a: f64) -> f64 {
     if !a.is_finite() {
         return 0.0;
@@ -811,7 +793,6 @@ static PARSER: GMarkupParser = GMarkupParser { start_element: Some(on_start), en
 /// # Safety
 /// `xml` is NULL or length bytes (a C string when length < 0); `error` NULL
 /// or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_parse(xml: *const c_char, length: isize, error: *mut *mut c_void) -> *mut CanvasDoc {
     if xml.is_null() {
         set_error(error, g_markup_error_quark(), MARKUP_ERROR_EMPTY, b"empty canvas page");
@@ -979,7 +960,6 @@ unsafe fn append_block(out: &mut Vec<u8>, b: &CanvasBlock) {
 
 /// # Safety
 /// `doc` is NULL or a CanvasDoc.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_to_xml(doc: *const CanvasDoc) -> *mut c_char {
     let mut out = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<canvas version=\"1\">\n".to_vec();
     if !doc.is_null() {
@@ -993,7 +973,6 @@ pub unsafe extern "C" fn canvas_doc_to_xml(doc: *const CanvasDoc) -> *mut c_char
 
 /// # Safety
 /// `dir` is a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_load(dir: *const c_char, error: *mut *mut c_void) -> *mut CanvasDoc {
     if g_file_test(dir, FILE_TEST_IS_DIR) == 0 {
         set_error(error, g_file_error_quark(), FILE_ERROR_NOENT, &[&b"no canvas note at "[..], str_or(dir, b"(null)")].concat());
@@ -1016,7 +995,6 @@ pub unsafe extern "C" fn canvas_doc_load(dir: *const c_char, error: *mut *mut c_
 /// # Safety
 /// `doc` is a CanvasDoc; `dir` a C string; `error` NULL or a GError
 /// location.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_save(doc: *const CanvasDoc, dir: *const c_char, error: *mut *mut c_void) -> Gboolean {
     if g_mkdir_with_parents(dir, 0o755) != 0 {
         set_error(error, g_file_error_quark(), FILE_ERROR_FAILED, &[&b"cannot create "[..], str_or(dir, b"(null)")].concat());
@@ -1033,7 +1011,6 @@ pub unsafe extern "C" fn canvas_doc_save(doc: *const CanvasDoc, dir: *const c_ch
 /// # Safety
 /// `dir` is a C string; `title` NULL or a C string; `error` NULL or a
 /// GError location.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_create(dir: *const c_char, title: *const c_char, error: *mut *mut c_void) -> Gboolean {
     let doc = canvas_doc_new();
     if cstr(title).is_some_and(|t| !t.is_empty()) {
@@ -1061,7 +1038,6 @@ unsafe fn dir_names(dir: *const c_char) -> Option<Vec<std::ffi::CString>> {
 
 /// # Safety
 /// `dir` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_delete(dir: *const c_char) -> Gboolean {
     let media = build(dir, MEDIA_DIR.as_ptr());
     for name in dir_names(media).unwrap_or_default() {
@@ -1084,7 +1060,6 @@ pub unsafe extern "C" fn canvas_doc_delete(dir: *const c_char) -> Gboolean {
 
 /// # Safety
 /// `doc` is a CanvasDoc; `dir` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_prune_media(doc: *const CanvasDoc, dir: *const c_char) -> c_uint {
     let media = build(dir, MEDIA_DIR.as_ptr());
     let mut removed: c_uint = 0;
@@ -1107,7 +1082,6 @@ pub unsafe extern "C" fn canvas_doc_prune_media(doc: *const CanvasDoc, dir: *con
 
 /// # Safety
 /// `dir` is a C string; `ext` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_new_media_path(dir: *const c_char, ext: *const c_char) -> *mut c_char {
     let media = build(dir, MEDIA_DIR.as_ptr());
     let mut max: u64 = 0;

@@ -57,7 +57,6 @@ unsafe fn selected_run(t: *mut IpynbTab) -> Option<(c_uint, c_uint)> {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_count_at(t: *mut IpynbTab, index: c_uint) -> c_uint {
     match selected_run(t) {
         Some((first, last)) if index >= first && index <= last => last - first + 1,
@@ -69,7 +68,6 @@ pub unsafe extern "C" fn ipynb_select_count_at(t: *mut IpynbTab, index: c_uint) 
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_count(t: *mut IpynbTab) -> c_uint {
     match selected_run(t) {
         Some((first, last)) => last - first + 1,
@@ -94,7 +92,6 @@ unsafe fn range(t: *mut IpynbTab, index: c_uint) -> (c_uint, c_uint) {
 ///
 /// # Safety
 /// `t` is a notebook tab, `first` and `last` writable.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_range(t: *mut IpynbTab, index: c_uint, first: *mut c_uint, last: *mut c_uint) {
     let (f, l) = range(t, index);
     *first = f;
@@ -105,7 +102,6 @@ pub unsafe extern "C" fn ipynb_select_range(t: *mut IpynbTab, index: c_uint, fir
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_show(t: *mut IpynbTab) {
     ensure_css();
     let (first, last) = match selected_run(t) {
@@ -127,7 +123,6 @@ pub unsafe extern "C" fn ipynb_select_show(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_clear(t: *mut IpynbTab) {
     if (*t).anchor == 0 {
         return;
@@ -141,7 +136,6 @@ pub unsafe extern "C" fn ipynb_select_clear(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_extend_to(t: *mut IpynbTab, index: c_uint) {
     if index >= n_views(t) {
         return;
@@ -160,7 +154,6 @@ pub unsafe extern "C" fn ipynb_select_extend_to(t: *mut IpynbTab, index: c_uint)
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_extend(t: *mut IpynbTab, step: c_int) {
     ipynb_select_extend_to(t, ipynb_fold_step(t, (*t).current, step));
 }
@@ -185,7 +178,6 @@ unsafe extern "C" fn on_head_pressed(gesture: *mut gtk::GtkGestureClick, _n_pres
 ///
 /// # Safety
 /// `t` is a notebook tab, `head` a widget.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_add_head(t: *mut IpynbTab, index: c_uint, head: *mut Widget) {
     set_data(head.cast(), HEAD_INDEX_KEY, index as usize as *mut c_void);
     let click = gtk::gtk_gesture_click_new();
@@ -201,7 +193,6 @@ pub unsafe extern "C" fn ipynb_select_add_head(t: *mut IpynbTab, index: c_uint, 
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_move(t: *mut IpynbTab, index: c_uint, by: c_int) {
     let n = ipynb_doc_n_cells(doc(t));
     let (first, last) = range(t, index);
@@ -223,7 +214,6 @@ pub unsafe extern "C" fn ipynb_select_move(t: *mut IpynbTab, index: c_uint, by: 
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_drop_deleted(t: *mut IpynbTab) {
     let d = deleted(t);
     for i in 0..(*d).len {
@@ -236,7 +226,6 @@ pub unsafe extern "C" fn ipynb_select_drop_deleted(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_delete(t: *mut IpynbTab, index: c_uint) {
     let (first, last) = range(t, index);
     if last >= ipynb_doc_n_cells(doc(t)) {
@@ -266,7 +255,6 @@ pub unsafe extern "C" fn ipynb_select_delete(t: *mut IpynbTab, index: c_uint) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_undo_delete(t: *mut IpynbTab) {
     let d = deleted(t);
     if (*d).len == 0 {
@@ -299,7 +287,6 @@ pub unsafe extern "C" fn ipynb_select_undo_delete(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_set_type(t: *mut IpynbTab, index: c_uint, kind: c_int) {
     let (first, last) = range(t, index);
     let mut changed = false;
@@ -339,7 +326,6 @@ unsafe fn status_count(t: *mut IpynbTab, one: &str, more: &str, n: c_uint) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_copy(t: *mut IpynbTab, index: c_uint) {
     let (first, last) = range(t, index);
     if last >= ipynb_doc_n_cells(doc(t)) {
@@ -360,7 +346,6 @@ pub unsafe extern "C" fn ipynb_select_copy(t: *mut IpynbTab, index: c_uint) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_cut(t: *mut IpynbTab, index: c_uint) {
     ipynb_select_copy(t, index);
     ipynb_select_delete(t, index);
@@ -370,7 +355,6 @@ pub unsafe extern "C" fn ipynb_select_cut(t: *mut IpynbTab, index: c_uint) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_paste(t: *mut IpynbTab, index: c_uint) {
     let clipboard = CLIPBOARD;
     if clipboard.is_null() || (*clipboard).len == 0 {
@@ -393,7 +377,6 @@ pub unsafe extern "C" fn ipynb_select_paste(t: *mut IpynbTab, index: c_uint) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_merge(t: *mut IpynbTab, index: c_uint) {
     let (first, mut last) = range(t, index);
     if first == last {
@@ -423,7 +406,6 @@ pub unsafe extern "C" fn ipynb_select_merge(t: *mut IpynbTab, index: c_uint) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_select_key(t: *mut IpynbTab, keyval: c_uint, mods: gdk::GdkModifierType) -> Gboolean {
     if keyval == gdk::GDK_KEY_Escape as c_uint && mods == 0 && ipynb_select_count(t) > 1 {
         ipynb_select_clear(t);

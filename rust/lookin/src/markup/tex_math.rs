@@ -222,7 +222,6 @@ fn to_c(n: Box<Node>) -> *mut TexNode {
 
 /// # Safety
 /// `node` is NULL or a TexNode of tex_math_parse().
-#[no_mangle]
 pub unsafe extern "C" fn tex_node_free(node: *mut TexNode) {
     let Some(n) = node.as_mut() else {
         return;
@@ -241,7 +240,6 @@ pub unsafe extern "C" fn tex_node_free(node: *mut TexNode) {
 
 /// # Safety
 /// `node` is NULL or a TexNode.
-#[no_mangle]
 pub unsafe extern "C" fn tex_node_class(node: *const TexNode) -> c_int {
     let Some(n) = node.as_ref() else {
         return ORD;
@@ -1331,7 +1329,6 @@ impl Parser {
 
 /// # Safety
 /// `tex` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn tex_math_parse(tex: *const c_char) -> *mut TexNode {
     let mut s = glib::cstr(tex).unwrap_or_default().to_vec();
     s.push(0);
@@ -1501,7 +1498,6 @@ unsafe fn append_text(out: &mut Vec<u8>, node: *const TexNode) {
 
 /// # Safety
 /// `node` is NULL or a TexNode.
-#[no_mangle]
 pub unsafe extern "C" fn tex_math_to_text(node: *const TexNode) -> *mut c_char {
     let mut out = Vec::new();
     append_text(&mut out, node);

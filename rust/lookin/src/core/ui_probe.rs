@@ -65,7 +65,6 @@ mod unix {
 
 /// # Safety
 /// `path` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn ui_probe_install_file(path: *const c_char) {
     if path.is_null() || *path == 0 {
         return;
@@ -74,7 +73,6 @@ pub unsafe extern "C" fn ui_probe_install_file(path: *const c_char) {
     unix::install(std::ffi::CStr::from_ptr(path));
 }
 
-#[no_mangle]
 pub extern "C" fn ui_probe_install() {
     extern "C" {
         fn g_getenv(variable: *const c_char) -> *const c_char;

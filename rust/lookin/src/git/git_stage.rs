@@ -201,26 +201,22 @@ unsafe fn paths_command(verb: &[u8], paths: *const *const c_char) -> *mut c_char
 
 /// # Safety
 /// `paths` is NULL or a NULL-terminated array of C strings
-#[no_mangle]
 pub unsafe extern "C" fn git_stage_remote_command(paths: *const *const c_char) -> *mut c_char {
     paths_command(b"add -A", paths)
 }
 
 /// # Safety
 /// `paths` is NULL or a NULL-terminated array of C strings
-#[no_mangle]
 pub unsafe extern "C" fn git_unstage_remote_command(paths: *const *const c_char) -> *mut c_char {
     paths_command(b"reset -q", paths)
 }
 
 /// # Safety
 /// `paths` is NULL or a NULL-terminated array of C strings
-#[no_mangle]
 pub unsafe extern "C" fn git_discard_remote_command(paths: *const *const c_char) -> *mut c_char {
     paths_command(b"checkout -q", paths)
 }
 
-#[no_mangle]
 pub extern "C" fn git_commit_remote_command(amend: Gboolean) -> *mut c_char {
     let amend: &[u8] = if amend != 0 { b" --amend" } else { b"" };
     let mut s = b"git commit -q --cleanup=strip".to_vec();
@@ -286,7 +282,6 @@ unsafe fn no_paths(paths: *const *const c_char) -> bool {
 /// # Safety
 /// `root` is a C string; `paths` NULL or a NULL-terminated array of C
 /// strings; `error` NULL or a GError location
-#[no_mangle]
 pub unsafe extern "C" fn git_stage_paths(root: *const c_char, paths: *const *const c_char, error: *mut *mut c_void) -> Gboolean {
     if no_paths(paths) {
         return 1;
@@ -340,7 +335,6 @@ pub unsafe extern "C" fn git_stage_paths(root: *const c_char, paths: *const *con
 
 /// # Safety
 /// As git_stage_paths()
-#[no_mangle]
 pub unsafe extern "C" fn git_unstage_paths(root: *const c_char, paths: *const *const c_char, error: *mut *mut c_void) -> Gboolean {
     if no_paths(paths) {
         return 1;
@@ -368,7 +362,6 @@ pub unsafe extern "C" fn git_unstage_paths(root: *const c_char, paths: *const *c
 
 /// # Safety
 /// As git_stage_paths()
-#[no_mangle]
 pub unsafe extern "C" fn git_discard_paths(root: *const c_char, paths: *const *const c_char, error: *mut *mut c_void) -> Gboolean {
     if no_paths(paths) {
         return 1;
@@ -395,7 +388,6 @@ pub unsafe extern "C" fn git_discard_paths(root: *const c_char, paths: *const *c
 
 /// # Safety
 /// `text` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn git_stage_clean_message(text: *const c_char) -> *mut c_char {
     let mut buf = GitBuf { ptr: null_mut(), reserved: 0, size: 0 };
     let text = if text.is_null() { c"".as_ptr() } else { text };
@@ -520,7 +512,6 @@ unsafe fn commit_local(root: *const c_char, message: *const c_char, amend: bool,
 /// # Safety
 /// `root` is a C string; `message` NULL or a C string; `error` NULL or a
 /// GError location
-#[no_mangle]
 pub unsafe extern "C" fn git_commit_staged(root: *const c_char, message: *const c_char, amend: Gboolean, error: *mut *mut c_void) -> *mut c_char {
     let clean = git_stage_clean_message(message);
     if *clean == 0 {
@@ -552,7 +543,6 @@ pub unsafe extern "C" fn git_commit_staged(root: *const c_char, message: *const 
 
 /// # Safety
 /// `root` is a C string
-#[no_mangle]
 pub unsafe extern "C" fn git_head_message(root: *const c_char) -> *mut c_char {
     if vfs_is_remote(root) != 0 {
         let mut out = run_remote(root, c"git log -1 --format=%B 2>/dev/null".as_ptr(), null(), null_mut());
@@ -637,7 +627,6 @@ unsafe extern "C" fn write_thread(task: *mut c_void, _source: *mut c_void, data:
 /// # Safety
 /// `root` is a C string; `paths` NULL or a NULL-terminated array of C
 /// strings; `message` NULL or a C string; `cancel` NULL or a GCancellable
-#[no_mangle]
 pub unsafe extern "C" fn git_write_async(root: *const c_char, op: c_int, paths: *const *const c_char, message: *const c_char, cancel: *mut c_void, callback: AsyncReady, data: *mut c_void) {
     let t = Box::new(WriteTask { root: glib::g_strdup(root), op, paths: g_strdupv(paths.cast()), message: glib::g_strdup(message) });
     let task = g_task_new(null_mut(), cancel, callback, data);
@@ -648,7 +637,6 @@ pub unsafe extern "C" fn git_write_async(root: *const c_char, op: c_int, paths: 
 
 /// # Safety
 /// `res` is the GTask of git_write_async(); `error` NULL or a GError location
-#[no_mangle]
 pub unsafe extern "C" fn git_write_finish(res: *mut c_void, error: *mut *mut c_void) -> *mut c_char {
     g_task_propagate_pointer(res, error).cast()
 }

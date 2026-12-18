@@ -118,7 +118,6 @@ pub(crate) unsafe fn notes_mgr_of(app: *mut AppData) -> *mut NotesManager {
 }
 
 /// Helper to get root notes directory
-#[no_mangle]
 pub unsafe extern "C" fn notes_get_root_dir() -> *mut c_char {
     let cfg_dir = app_config_dir();
     let dir = build2(cfg_dir, c"notes".as_ptr());
@@ -140,7 +139,6 @@ pub(crate) unsafe fn notes_get_trash_dir() -> *mut c_char {
 /* Saving                                                                    */
 /* ------------------------------------------------------------------------- */
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_save(app: *mut AppData) {
     let mgr = notes_mgr_of(app);
     if mgr.is_null() {
@@ -202,7 +200,6 @@ unsafe fn notes_migrate_legacy_buffers() {
     gffi::g_free(old_buf_dir.cast());
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_init(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -214,7 +211,6 @@ pub unsafe extern "C" fn notes_init(app: *mut AppData) {
     notes_save(app);
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_free(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -248,7 +244,6 @@ unsafe fn count_badge(n: c_uint) -> *mut c_char {
     gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int), n)
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut AppData) {
     if root.is_null() || app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
         return;
@@ -334,7 +329,6 @@ pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut App
     }
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_reexpand(app: *mut AppData) {
     if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
         return;
@@ -365,7 +359,6 @@ pub unsafe extern "C" fn notes_reexpand(app: *mut AppData) {
     }
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_handle_row_toggled(app: *mut AppData, row: *mut ExplorerRow, expanded: Gboolean) -> Gboolean {
     if app.is_null() || row.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
         return 0;
@@ -403,7 +396,6 @@ pub(crate) unsafe fn notes_select_path(app: *mut AppData, path: *const c_char) {
     reveal_row(app, row);
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_refresh(app: *mut AppData) {
     if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
         return;
@@ -556,7 +548,6 @@ pub(crate) unsafe fn notes_update_open_editors(app: *mut AppData, old_path: *con
 /* Keyboard Handler                                                          */
 /* ------------------------------------------------------------------------- */
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_handle_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
     if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
         return 0;
@@ -788,7 +779,6 @@ unsafe extern "C" fn notes_on_right_click(gesture: *mut gtk::GtkGestureClick, _n
     gtk::gtk_popover_popup(popover.cast());
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_attach_context_menu(app: *mut AppData) {
     if app.is_null() || (*app).tree_view.is_null() {
         return;

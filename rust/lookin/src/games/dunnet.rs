@@ -768,14 +768,12 @@ fn command(d: &mut DunnetState, line: &[u8]) -> Vec<u8> {
 
 // ---- C interface (src/games/dunnet.h) ----
 
-#[no_mangle]
 pub extern "C" fn dunnet_new() -> *mut DunnetState {
     Box::into_raw(Box::new(DunnetState::new()))
 }
 
 /// # Safety
 /// `d` is NULL or a state from dunnet_new()
-#[no_mangle]
 pub unsafe extern "C" fn dunnet_reset(d: *mut DunnetState) {
     if let Some(d) = d.as_mut() {
         *d = DunnetState::new();
@@ -784,7 +782,6 @@ pub unsafe extern "C" fn dunnet_reset(d: *mut DunnetState) {
 
 /// # Safety
 /// `d` is NULL or a state from dunnet_new(), not used afterwards
-#[no_mangle]
 pub unsafe extern "C" fn dunnet_free(d: *mut DunnetState) {
     if !d.is_null() {
         drop(Box::from_raw(d));
@@ -793,7 +790,6 @@ pub unsafe extern "C" fn dunnet_free(d: *mut DunnetState) {
 
 /// # Safety
 /// `d` is NULL or a state from dunnet_new()
-#[no_mangle]
 pub unsafe extern "C" fn dunnet_opening_text(d: *mut DunnetState) -> *mut c_char {
     match d.as_mut() {
         Some(d) => glib::strdup(&describe(d, b"", true)),
@@ -803,7 +799,6 @@ pub unsafe extern "C" fn dunnet_opening_text(d: *mut DunnetState) -> *mut c_char
 
 /// # Safety
 /// `d` is NULL or a state from dunnet_new(); `line` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn dunnet_command(d: *mut DunnetState, line: *const c_char) -> *mut c_char {
     match d.as_mut() {
         Some(d) => glib::strdup(&command(d, glib::cstr(line).unwrap_or_default())),
@@ -813,7 +808,6 @@ pub unsafe extern "C" fn dunnet_command(d: *mut DunnetState, line: *const c_char
 
 /// # Safety
 /// `d` is NULL or a state from dunnet_new()
-#[no_mangle]
 pub unsafe extern "C" fn dunnet_prompt(d: *const DunnetState) -> *const c_char {
     let prompt: &CStr = match d.as_ref().map(|d| d.mode) {
         Some(Mode::UnixLogin) => c"login: ",
@@ -829,26 +823,22 @@ pub unsafe extern "C" fn dunnet_prompt(d: *const DunnetState) -> *const c_char {
 
 /// # Safety
 /// `d` is NULL or a state from dunnet_new()
-#[no_mangle]
 pub unsafe extern "C" fn dunnet_is_password_prompt(d: *const DunnetState) -> Gboolean {
     d.as_ref().is_some_and(|d| matches!(d.mode, Mode::UnixPass | Mode::FtpPass | Mode::RloginPass)) as Gboolean
 }
 
 /// # Safety
 /// `d` is NULL or a state from dunnet_new()
-#[no_mangle]
 pub unsafe extern "C" fn dunnet_is_over(d: *const DunnetState) -> Gboolean {
     d.as_ref().is_some_and(|d| d.dead || d.won || d.quit) as Gboolean
 }
 
 /// # Safety
 /// `d` is NULL or a state from dunnet_new()
-#[no_mangle]
 pub unsafe extern "C" fn dunnet_score(d: *const DunnetState) -> c_int {
     d.as_ref().map_or(0, |d| d.score)
 }
 
-#[no_mangle]
 pub extern "C" fn dunnet_max_score() -> c_int {
     MAX_SCORE
 }

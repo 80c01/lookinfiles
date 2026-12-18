@@ -143,7 +143,6 @@ unsafe fn tell(message: CodeNavMessageFunc, tab: *mut EditorTab, text: *const c_
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_goto_implementation(app: *mut AppData, tab: *mut EditorTab, type_definition: Gboolean,
                                                   message: CodeNavMessageFunc) -> Gboolean {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {

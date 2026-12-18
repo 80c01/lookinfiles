@@ -29,7 +29,6 @@ unsafe extern "C" fn callback_free(p: *mut c_void) {
 /// # Safety
 /// `icons` is a NULL-terminated array of static C strings, `selected` NULL
 /// or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn icon_picker_new(icons: *const *const c_char, selected: *const c_char, on_changed: Option<Changed>, data: *mut c_void) -> *mut GtkWidget {
     gtk_glue::adopt();
     let grid = gtk4::Grid::new();
@@ -78,7 +77,6 @@ pub unsafe extern "C" fn icon_picker_new(icons: *const *const c_char, selected: 
 ///
 /// # Safety
 /// `picker` is a widget of icon_picker_new().
-#[no_mangle]
 pub unsafe extern "C" fn icon_picker_get_icon(picker: *mut GtkWidget) -> *const c_char {
     gtk_glue::get_data_ptr(&*gtk_glue::borrow_c(picker), c"icon") as *const c_char
 }

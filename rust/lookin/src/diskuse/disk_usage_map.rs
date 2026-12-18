@@ -396,7 +396,6 @@ type ResizeHandler = unsafe extern "C" fn(*mut gtk::GtkDrawingArea, c_int, c_int
 
 /// # Safety
 /// `handlers` is NULL or valid; its functions take its data.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_map_new(handlers: *const DiskUsageMapHandlers) -> *mut Widget {
     let area = gtk::gtk_drawing_area_new();
     let handlers = handlers.as_ref().copied().unwrap_or(DiskUsageMapHandlers { selected: None, open: None,
@@ -434,7 +433,6 @@ unsafe fn map_state(map: *mut Widget) -> *mut Map {
 ///
 /// # Safety
 /// `map` is NULL or a widget, `node` NULL or a node alive until the next call.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_map_show(map: *mut Widget, node: *mut DiskNode) {
     let Some(m) = map_state(map).as_mut() else { return };
     m.node = node;
@@ -447,7 +445,6 @@ pub unsafe extern "C" fn disk_usage_map_show(map: *mut Widget, node: *mut DiskNo
 ///
 /// # Safety
 /// `map` is NULL or a widget, `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_map_select(map: *mut Widget, name: *const c_char) {
     let Some(m) = map_state(map).as_mut() else { return };
     if glib::g_strcmp0(m.selected, name) == 0 {

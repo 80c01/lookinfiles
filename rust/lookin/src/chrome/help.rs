@@ -576,7 +576,6 @@ unsafe fn fill_help_panel(app: *mut AppData, panel: *mut Widget) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn toggle_help_panel(app: *mut AppData) {
     if app.is_null() || (*app).help_window.is_null() {
         return;
@@ -640,7 +639,6 @@ unsafe extern "C" fn on_filter_changed(_entry: *mut gtk::GtkSearchEntry, data: *
 ///
 /// # Safety
 /// `data` the application.
-#[no_mangle]
 pub unsafe extern "C" fn on_help_key_press(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
                                            state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
     let app = data as *mut AppData;
@@ -683,7 +681,6 @@ type KeyHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, 
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn create_help_panel(_parent: *mut gtk::GtkWindow, app: *mut AppData) {
     let panel = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
     gtk::gtk_widget_set_name(panel, c"help-panel".as_ptr());

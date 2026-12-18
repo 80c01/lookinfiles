@@ -56,14 +56,12 @@ impl DataTreeNode {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn data_tree_new() -> *mut DataTree {
     Box::into_raw(Box::new(DataTree { root: node_new(OBJECT, std::ptr::null(), std::ptr::null()) }))
 }
 
 /// # Safety
 /// `tree` is NULL or from data_tree_new().
-#[no_mangle]
 pub unsafe extern "C" fn data_tree_free(tree: *mut DataTree) {
     if !tree.is_null() {
         drop(Box::from_raw(tree));
@@ -72,14 +70,12 @@ pub unsafe extern "C" fn data_tree_free(tree: *mut DataTree) {
 
 /// # Safety
 /// `tree` is from data_tree_new().
-#[no_mangle]
 pub unsafe extern "C" fn data_tree_root(tree: *mut DataTree) -> *mut DataTreeNode {
     &mut *(*tree).root
 }
 
 /// # Safety
 /// `parent` is NULL or a node of a tree; `key` and `path` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn data_tree_add(parent: *mut DataTreeNode, kind: c_int, key: *const c_char, path: *const c_char) -> *mut DataTreeNode {
     let Some(children) = parent.as_mut().and_then(|p| p.children.as_mut()) else {
         glib::return_if_fail_warning(c"data_tree_add", c"parent != NULL && parent->children != NULL");
@@ -126,7 +122,6 @@ pub fn shown_value(text: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `node` is a node; `text` is a C string (len < 0) or holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn data_tree_set_value(node: *mut DataTreeNode, text: *const c_char, len: isize, style: c_int) {
     let bytes = if len < 0 { cstr(text).unwrap_or_default() } else if len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len as usize) };
     (*node).value = Some(shown_value(bytes));
@@ -135,21 +130,18 @@ pub unsafe extern "C" fn data_tree_set_value(node: *mut DataTreeNode, text: *con
 
 /// # Safety
 /// `node` is a node; `summary` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn data_tree_set_summary(node: *mut DataTreeNode, summary: *const c_char) {
     (*node).value = cstr(summary).map(<[u8]>::to_vec);
 }
 
 /// # Safety
 /// `node` is a node.
-#[no_mangle]
 pub unsafe extern "C" fn data_tree_set_cut(node: *mut DataTreeNode) {
     (*node).cut = true;
 }
 
 /// # Safety
 /// `node` is a node.
-#[no_mangle]
 pub unsafe extern "C" fn data_tree_n_children(node: *const DataTreeNode) -> c_uint {
     (*node).n_children()
 }
@@ -166,7 +158,6 @@ fn count_depths(node: &DataTreeNode, depth: usize, per_depth: &mut Vec<u64>) {
 
 /// # Safety
 /// `tree` is from data_tree_new(); `fold` is NULL or a PreviewFold.
-#[no_mangle]
 pub unsafe extern "C" fn data_tree_level(tree: *const DataTree, fold: *const PreviewFold) -> c_int {
     if let Some(f) = fold.as_ref().filter(|f| f.level != FOLD_AUTO) {
         return f.level;
@@ -314,7 +305,6 @@ unsafe fn print_row(pr: &mut Printer, node: &DataTreeNode, depth: c_int) {
 /// # Safety
 /// `tree` is from data_tree_new(); `doc` a PreviewDoc; `fold` NULL or a
 /// PreviewFold.
-#[no_mangle]
 pub unsafe extern "C" fn data_tree_print(tree: *const DataTree, doc: *mut PreviewDoc, fold: *const PreviewFold, level: c_int) -> Gboolean {
     let root = &(*tree).root;
     let mut pr = Printer { doc, fold, level, key_column: 0, lines: 0, stopped: false };

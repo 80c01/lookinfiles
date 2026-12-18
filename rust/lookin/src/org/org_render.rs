@@ -41,7 +41,6 @@ pub struct OrgLineInfo {
 
 /// # Safety
 /// `data` is NULL or an OrgLineInfo of org_render_parse().
-#[no_mangle]
 pub unsafe extern "C" fn org_line_info_free(data: *mut c_void) {
     let info = data as *mut OrgLineInfo;
     if info.is_null() {
@@ -468,7 +467,6 @@ fn is_image_path(path: &[u8]) -> bool {
 /// # Safety
 /// `org_text`, `doc_path`, `file_name` are NULL or C strings;
 /// `folded_lines` NULL or a GHashTable; `line_maps_out` a pointer to fill.
-#[no_mangle]
 pub unsafe extern "C" fn org_render_parse(
     org_text: *const c_char,
     doc_path: *const c_char,

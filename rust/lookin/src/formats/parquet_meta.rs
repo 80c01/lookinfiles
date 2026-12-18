@@ -696,7 +696,6 @@ unsafe fn parse_key_values(r: &mut TReader, m: &mut ParquetMeta) {
 
 /// # Safety
 /// `data` is NULL or holds len bytes; `error` NULL or a GError location
-#[no_mangle]
 pub unsafe extern "C" fn parquet_meta_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut ParquetMeta {
     let d: &[u8] = if data.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(data, len) };
     let mut r = TReader { d, p: 0, bad: false, depth: 0 };
@@ -767,7 +766,6 @@ pub unsafe extern "C" fn parquet_meta_parse(data: *const u8, len: usize, error: 
 
 /// # Safety
 /// `m` is NULL or a ParquetMeta of parquet_meta_parse()
-#[no_mangle]
 pub unsafe extern "C" fn parquet_meta_free(m: *mut ParquetMeta) {
     let Some(m) = m.as_mut() else { return };
     for i in 0..m.n_nodes as usize {
@@ -832,7 +830,6 @@ fn parse_data_header(r: &mut TReader, h: &mut ParquetPageHeader, v2: bool) {
 
 /// # Safety
 /// `data` is NULL or holds len bytes; `h` a ParquetPageHeader
-#[no_mangle]
 pub unsafe extern "C" fn parquet_page_header_parse(data: *const u8, len: usize, h: *mut ParquetPageHeader) -> usize {
     let h = &mut *h;
     *h = ParquetPageHeader {
@@ -888,13 +885,11 @@ pub unsafe extern "C" fn parquet_page_header_parse(data: *const u8, len: usize, 
 
 // --- Names ---
 
-#[no_mangle]
 pub extern "C" fn parquet_codec_name(codec: c_int) -> *const c_char {
     const NAMES: [&CStr; 8] = [c"UNCOMPRESSED", c"SNAPPY", c"GZIP", c"LZO", c"BROTLI", c"LZ4", c"ZSTD", c"LZ4_RAW"];
     usize::try_from(codec).ok().and_then(|i| NAMES.get(i)).unwrap_or(&c"?").as_ptr()
 }
 
-#[no_mangle]
 pub extern "C" fn parquet_encoding_name(e: c_int) -> *const c_char {
     const NAMES: [&CStr; 10] = [
         c"PLAIN",
@@ -946,7 +941,6 @@ fn node_type(n: &ParquetNode) -> String {
 
 /// # Safety
 /// `meta` is a ParquetMeta and `leaf` one of its leaves
-#[no_mangle]
 pub unsafe extern "C" fn parquet_leaf_type(meta: *const ParquetMeta, leaf: *const ParquetLeaf) -> *mut c_char {
     let leaf = &*leaf;
     let n = &*(*meta).nodes.add(leaf.node as usize);

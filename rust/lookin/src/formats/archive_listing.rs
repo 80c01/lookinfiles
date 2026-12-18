@@ -174,14 +174,12 @@ unsafe fn head_bytes<'a>(head: *const u8, len: usize) -> &'a [u8] {
 
 /// # Safety
 /// `head` holds `len` bytes (or is NULL with 0).
-#[no_mangle]
 pub unsafe extern "C" fn archive_listing_format_name(head: *const u8, len: usize) -> *const c_char {
     format_name(head_bytes(head, len)).map_or(null(), CStr::as_ptr)
 }
 
 /// # Safety
 /// `head` holds `len` bytes (or is NULL with 0).
-#[no_mangle]
 pub unsafe extern "C" fn archive_listing_can_list(head: *const u8, len: usize) -> Gboolean {
     let head = head_bytes(head, len);
     let h = |m: &[u8]| has(head, 0, m);
@@ -223,7 +221,6 @@ fn listing_new(format: *const c_char) -> *mut ArchiveListing {
 
 /// # Safety
 /// `listing` is NULL or a listing of archive_list().
-#[no_mangle]
 pub unsafe extern "C" fn archive_listing_free(listing: *mut ArchiveListing) {
     if listing.is_null() {
         return;
@@ -682,7 +679,6 @@ unsafe fn gettext_ptr(msgid: *const c_char) -> *const c_char {
 
 /// # Safety
 /// `format` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn archive_listing_format_label(format: *const c_char) -> *mut c_char {
     let Some(f) = cstr(format) else { return null_mut() };
     let translated = gettext_ptr(format);
@@ -707,7 +703,6 @@ mod libarchive;
 /// # Safety
 /// `path` is a C string; `cancellable` NULL or a GCancellable; `error` NULL
 /// or a GError** to fill.
-#[no_mangle]
 pub unsafe extern "C" fn archive_list(path: *const c_char, max_entries: c_uint, cancellable: *mut c_void, error: *mut GError) -> *mut ArchiveListing {
     let file = g_file_new_for_path(path);
     let stream = g_file_read(file, cancellable, error);

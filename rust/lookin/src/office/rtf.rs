@@ -479,7 +479,6 @@ fn convert(rtf: &[u8], max_text: usize) -> Vec<u8> {
 
 /// # Safety
 /// `rtf` is NULL or len bytes; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn rtf_to_html(rtf: *const c_char, len: usize, max_text: usize, error: *mut *mut c_void) -> *mut c_char {
     let data: &[u8] = if rtf.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(rtf.cast(), len) };
     if len < 5 || !data.starts_with(b"{\\rtf") {

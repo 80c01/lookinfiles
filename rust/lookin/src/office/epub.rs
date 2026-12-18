@@ -428,7 +428,6 @@ unsafe fn book_html(zip: *mut ZipReader, o: &Opf, max_text: usize) -> Vec<u8> {
 /// # Safety
 /// `path` is a C string; `info` NULL or an EpubInfo; `error` NULL or a
 /// GError location.
-#[no_mangle]
 pub unsafe extern "C" fn epub_file_to_html(path: *const c_char, max_text: usize, info: *mut EpubInfo, error: *mut *mut c_void) -> *mut c_char {
     let zip = zip_reader_open(path, error);
     if zip.is_null() {
@@ -472,7 +471,6 @@ pub unsafe extern "C" fn epub_file_to_html(path: *const c_char, max_text: usize,
 
 /// # Safety
 /// `info` is an EpubInfo.
-#[no_mangle]
 pub unsafe extern "C" fn epub_info_clear(info: *mut EpubInfo) {
     let info = &mut *info;
     glib::g_free(info.title.cast());

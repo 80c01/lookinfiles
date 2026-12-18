@@ -137,7 +137,6 @@ unsafe extern "C" fn on_window_notify_focus_widget(_object: *mut gobject::GObjec
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn wire_focus_tracking(app: *mut AppData) {
     if app.is_null() || (*app).window.is_null() {
         return;
@@ -168,7 +167,6 @@ unsafe fn page_tagbar(app: *mut AppData, page: *mut Widget) -> *mut Widget {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn focus_adjacent_panel(step: c_int, app: *mut AppData) {
     let mut panels: Vec<*mut Widget> = Vec::new();
     let mut pages: Vec<*mut Widget> = Vec::new(); // the panels that are notebook pages
@@ -249,7 +247,6 @@ pub unsafe extern "C" fn focus_adjacent_panel(step: c_int, app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn focus_next_panel(app: *mut AppData) {
     focus_adjacent_panel(1, app);
 }
@@ -258,7 +255,6 @@ pub unsafe extern "C" fn focus_next_panel(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn focus_prev_panel(app: *mut AppData) {
     focus_adjacent_panel(-1, app);
 }
@@ -268,7 +264,6 @@ pub unsafe extern "C" fn focus_prev_panel(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn close_shown_tab(app: *mut AppData) {
     let mut info: FocusInfo = std::mem::zeroed();
     focus_route_get(app, &mut info);
@@ -325,7 +320,6 @@ unsafe fn focus_in_terminal(app: *mut AppData) -> bool {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn ui_confirm_quit(app: *mut AppData) -> gffi::gboolean {
     for i in 0..(*app).num_workspaces as usize {
         if editor_confirm_discard_workspace(app, (&(*app).workspaces)[i].editors.cast()) == FALSE {
@@ -345,7 +339,6 @@ pub unsafe extern "C" fn ui_confirm_quit(app: *mut AppData) -> gffi::gboolean {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn ui_quit(app: *mut AppData) {
     if ui_confirm_quit(app) != FALSE && !(*app).main_loop.is_null() && gffi::g_main_loop_is_running((*app).main_loop) != FALSE {
         gffi::g_main_loop_quit((*app).main_loop);
@@ -358,7 +351,6 @@ fn is_key(keyval: c_uint, keys: &[c_uint]) -> bool {
 
 /// # Safety
 /// `data` the application.
-#[no_mangle]
 pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
                                              state: gdk::GdkModifierType, data: gffi::gpointer) -> gffi::gboolean {
     use gdk::*;
@@ -721,7 +713,6 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
 ///
 /// # Safety
 /// `data` the application.
-#[no_mangle]
 pub unsafe extern "C" fn layout_position_idle(data: gffi::gpointer) -> gffi::gboolean {
     app_emit(data.cast(), APP_EVENT_LAYOUT_REBUILT);
     FALSE
@@ -744,7 +735,6 @@ unsafe extern "C" fn on_right_orientation(object: *mut gobject::GObject, _pspec:
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn layout_build(app: *mut AppData, orientation: gtk::GtkOrientation) {
     if !(*app).right_paned.is_null() {
         gtk::gtk_orientable_set_orientation((*app).right_paned.cast(), orientation);
@@ -783,7 +773,6 @@ pub unsafe extern "C" fn layout_build(app: *mut AppData, orientation: gtk::GtkOr
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn layout_toggle(app: *mut AppData) {
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
     let next_orient = if gtk::gtk_orientable_get_orientation((*app).right_paned.cast()) == gtk::GTK_ORIENTATION_HORIZONTAL {

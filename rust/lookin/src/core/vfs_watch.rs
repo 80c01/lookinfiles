@@ -63,7 +63,6 @@ unsafe fn read_stamp(path: *const c_char) -> Option<Known> {
 
 /// # Safety
 /// `path` a C string; the out pointers NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_watch_stamp(path: *const c_char, exists: *mut Gboolean, size: *mut i64, mtime: *mut i64) -> Gboolean {
     let key = CStr::from_ptr(path).to_bytes();
     let old = known().as_ref().and_then(|m| m.get(key).copied());
@@ -91,7 +90,6 @@ pub unsafe extern "C" fn vfs_watch_stamp(path: *const c_char, exists: *mut Gbool
 
 /// # Safety
 /// `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_watch_forget(path: *const c_char) {
     if path.is_null() {
         return;
@@ -155,7 +153,6 @@ unsafe extern "C" fn on_reading(_source: *mut c_void, res: *mut c_void, _data: *
 ///
 /// # Safety
 /// `w` NULL or a live watch.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_watch_poll(w: *mut VfsWatch) {
     if w.is_null() || (*w).busy || (*w).dead {
         return;
@@ -178,7 +175,6 @@ unsafe extern "C" fn on_tick(data: *mut c_void) -> Gboolean {
 ///
 /// # Safety
 /// `path` a C string; `changed` NULL or a function taking `data`.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_watch_new(path: *const c_char, changed: VfsWatchFunc, data: *mut c_void) -> *mut VfsWatch {
     let p = CStr::from_ptr(path);
     let w = Box::into_raw(Box::new(VfsWatch {
@@ -199,7 +195,6 @@ pub unsafe extern "C" fn vfs_watch_new(path: *const c_char, changed: VfsWatchFun
 ///
 /// # Safety
 /// `w` NULL or a live watch, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_watch_free(w: *mut VfsWatch) {
     if w.is_null() {
         return;

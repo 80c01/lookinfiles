@@ -58,7 +58,6 @@ pub fn draw(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, hover: bool) {
 ///
 /// # Safety
 /// `cr` is a live cairo context.
-#[no_mangle]
 pub unsafe extern "C" fn add_button_draw(cr: *mut cairo::ffi::cairo_t, x: f64, y: f64, w: f64, h: f64, hover: i32) {
     draw(&cairo::Context::from_raw_none(cr), x, y, w, h, hover != 0);
 }
@@ -91,7 +90,6 @@ pub fn new(tooltip: Option<&str>) -> gtk4::Button {
 ///
 /// # Safety
 /// `tooltip` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn add_button_new(tooltip: *const c_char) -> *mut GtkWidget {
     gtk_glue::adopt();
     let tooltip = if tooltip.is_null() { None } else { Some(CStr::from_ptr(tooltip).to_string_lossy()) };

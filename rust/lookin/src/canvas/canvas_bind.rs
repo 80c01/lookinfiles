@@ -182,7 +182,6 @@ unsafe fn follow_line(surface: *mut Widget, line: *mut CanvasItem) {
 ///
 /// # Safety
 /// `surface` NULL or the page surface, `line` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_bind_attach(surface: *mut Widget, line: *mut CanvasItem) {
     let (mut x0, mut y0, mut x1, mut y1) = (0.0, 0.0, 0.0, 0.0);
     if surface.is_null() || canvas_draw_get_ends(line, &mut x0, &mut y0, &mut x1, &mut y1) == 0 {
@@ -200,7 +199,6 @@ pub unsafe extern "C" fn canvas_bind_attach(surface: *mut Widget, line: *mut Can
 ///
 /// # Safety
 /// `surface` NULL or the page surface, `line` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_bind_attach_end(surface: *mut Widget, line: *mut CanvasItem, end: Gboolean) {
     let (mut x0, mut y0, mut x1, mut y1) = (0.0, 0.0, 0.0, 0.0);
     if surface.is_null() || canvas_draw_get_ends(line, &mut x0, &mut y0, &mut x1, &mut y1) == 0 {
@@ -223,7 +221,6 @@ pub unsafe extern "C" fn canvas_bind_attach_end(surface: *mut Widget, line: *mut
 ///
 /// # Safety
 /// `surface` NULL or the page surface.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_bind_follow(surface: *mut Widget) {
     if surface.is_null() {
         return;
@@ -247,7 +244,6 @@ unsafe fn moved_has(moved: *const GPtrArray, id: c_int) -> bool {
 ///
 /// # Safety
 /// `moved` NULL or a GPtrArray of items.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_bind_release(moved: *mut GPtrArray) {
     if moved.is_null() {
         return;
@@ -270,7 +266,6 @@ pub unsafe extern "C" fn canvas_bind_release(moved: *mut GPtrArray) {
 ///
 /// # Safety
 /// `surface` NULL or the page surface.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_bind_forget(surface: *mut Widget, id: c_int) {
     if surface.is_null() || id <= 0 {
         return;

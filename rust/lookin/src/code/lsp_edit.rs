@@ -55,7 +55,6 @@ unsafe fn fail(error: *mut *mut c_void, msg: &std::ffi::CStr) -> *mut c_char {
 /// # Safety
 /// `text` is NULL or a C string; `edits` NULL or an array of LspTextEdit*
 /// (NULL items skipped); `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_edit_apply(text: *const c_char, edits: *mut GPtrArray, utf8_positions: Gboolean, error: *mut *mut c_void) -> *mut c_char {
     let t = cstr(text).unwrap_or_default();
     let edits = glib::ptr_array_items::<LspTextEdit>(edits);
@@ -95,7 +94,6 @@ pub unsafe extern "C" fn lsp_edit_apply(text: *const c_char, edits: *mut GPtrArr
 
 /// # Safety
 /// `text` is NULL or len bytes; `prefix` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_edit_buffer_identifiers(text: *const c_char, len: usize, lang: c_int, prefix: *const c_char, limit: c_uint) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
     if text.is_null() || len == 0 || limit == 0 {

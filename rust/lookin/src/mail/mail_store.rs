@@ -44,7 +44,6 @@ unsafe fn head<'a>(head: *const u8, len: usize) -> Option<&'a [u8]> {
 
 /// # Safety
 /// `head` is NULL or holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn mail_store_looks_like(h: *const u8, len: usize) -> Gboolean {
     head(h, len).is_some_and(looks_like) as Gboolean
 }
@@ -171,7 +170,6 @@ unsafe fn dbx_card(h: &[u8], name: *const c_char, file_size: i64) -> *mut Previe
 
 /// # Safety
 /// `h` is NULL or holds len bytes; `name` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn mail_store_preview(h: *const u8, len: usize, name: *const c_char, file_size: i64) -> *mut PreviewDoc {
     match head(h, len) {
         Some(h) if looks_like(h) => {

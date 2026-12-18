@@ -24,7 +24,6 @@ pub struct TaskDef {
 /// # Safety
 /// `label` and `dir` are NULL or C strings; `argv` NULL or a NULL-ended
 /// array of C strings.
-#[no_mangle]
 pub unsafe extern "C" fn task_def_new(label: *const c_char, argv: *const *const c_char, dir: *const c_char) -> *mut TaskDef {
     let def = glib::g_malloc0(std::mem::size_of::<TaskDef>()) as *mut TaskDef;
     (*def).label = glib::g_strdup(label);
@@ -35,7 +34,6 @@ pub unsafe extern "C" fn task_def_new(label: *const c_char, argv: *const *const 
 
 /// # Safety
 /// `def` is NULL or a TaskDef.
-#[no_mangle]
 pub unsafe extern "C" fn task_def_copy(def: *const TaskDef) -> *mut TaskDef {
     let Some(d) = def.as_ref() else { return std::ptr::null_mut() };
     let copy = task_def_new(d.label, d.argv.cast(), d.dir);
@@ -49,7 +47,6 @@ pub unsafe extern "C" fn task_def_copy(def: *const TaskDef) -> *mut TaskDef {
 
 /// # Safety
 /// `def` is NULL or a TaskDef.
-#[no_mangle]
 pub unsafe extern "C" fn task_def_free(def: *mut TaskDef) {
     let Some(d) = def.as_ref() else { return };
     for p in [d.label, d.detail, d.dir, d.matcher, d.tex_root] {
@@ -70,7 +67,6 @@ unsafe fn strv_equal(a: *mut *mut c_char, b: *mut *mut c_char) -> bool {
 
 /// # Safety
 /// `a` and `b` are NULL or TaskDefs.
-#[no_mangle]
 pub unsafe extern "C" fn task_def_equal(a: *const TaskDef, b: *const TaskDef) -> Gboolean {
     let (Some(x), Some(y)) = (a.as_ref(), b.as_ref()) else { return (a == b) as Gboolean };
     (cstr(x.dir) == cstr(y.dir) && strv_equal(x.argv, y.argv) && strv_equal(x.env, y.env)) as Gboolean

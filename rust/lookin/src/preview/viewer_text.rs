@@ -679,7 +679,6 @@ unsafe fn show_text_preview(td: &TextPreviewTaskData) {
 ///
 /// # Safety
 /// `app` the application's data; name and full C strings.
-#[no_mangle]
 pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_char, full: *const c_char) {
     preview_sync_loading(app, full);
     text_chunks_stop(app);

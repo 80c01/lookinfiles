@@ -72,7 +72,6 @@ unsafe fn echo_bytes(tab: *mut EditorTab, msg: &[u8]) {
 
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_editor_is_org(tab: *mut EditorTab) -> Gboolean {
     (!tab.is_null()
         && !(*tab).buffer.is_null()
@@ -268,7 +267,6 @@ unsafe extern "C" fn on_org_cursor_moved(_obj: *mut c_void, _pspec: *mut c_void,
 
 /// # Safety
 /// `tab` is an editor tab with a buffer.
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_editor_init(tab: *mut EditorTab) {
     connect((*tab).buffer.cast(), c"notify::cursor-position", on_org_cursor_moved as *const (), tab.cast(), 0);
     orgmode_editor_reset_visibility(tab);
@@ -276,7 +274,6 @@ pub unsafe extern "C" fn orgmode_editor_init(tab: *mut EditorTab) {
 
 /// # Safety
 /// `tab` is an editor tab with a buffer.
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_editor_reset_visibility(tab: *mut EditorTab) {
     if orgmode_editor_is_org(tab) == FALSE {
         show_all(tab); // text-mode: nothing stays hidden
@@ -1324,7 +1321,6 @@ unsafe fn do_action(tab: *mut EditorTab, act: Act) -> bool {
 
 /// # Safety
 /// `tab` is NULL or an editor tab, `names` an array of strings (g_free).
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_editor_add_command_names(tab: *mut EditorTab, names: *mut GPtrArray) {
     if orgmode_editor_is_org(tab) == FALSE {
         return;
@@ -1336,7 +1332,6 @@ pub unsafe extern "C" fn orgmode_editor_add_command_names(tab: *mut EditorTab, n
 
 /// # Safety
 /// `tab` is NULL or an editor tab, `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_editor_command(tab: *mut EditorTab, name: *const c_char) -> Gboolean {
     if orgmode_editor_is_org(tab) == FALSE {
         return FALSE;
@@ -1452,7 +1447,6 @@ unsafe fn handle_prefix(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c
 
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_editor_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
     if orgmode_editor_is_org(tab) == FALSE || (*tab).mode_state.is_null() {
         return FALSE;
@@ -1592,7 +1586,6 @@ unsafe fn handle_tab(tab: *mut EditorTab, can_insert: bool) -> bool {
 
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_editor_handle_key(_app: *mut AppData, tab: *mut EditorTab, keyval: c_uint,
                                                    state: c_uint) -> Gboolean {
     if orgmode_editor_is_org(tab) == FALSE || (*tab).mode_state.is_null() {

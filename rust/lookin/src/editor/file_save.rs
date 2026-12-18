@@ -61,7 +61,6 @@ unsafe fn save_remote(path: *const c_char, text: &[u8], error: *mut *mut c_void)
 /// # Safety
 /// `path` and `text` are C strings (text holds len bytes when len >= 0);
 /// `error` is NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn file_save_text(path: *const c_char, text: *const c_char, len: isize, error: *mut *mut c_void) -> Gboolean {
     let (Some(p), false) = (cstr(path), text.is_null()) else {
         glib::return_if_fail_warning(c"file_save_text", c"path != NULL && text != NULL");

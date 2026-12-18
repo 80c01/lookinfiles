@@ -263,7 +263,6 @@ unsafe fn bytes<'a>(p: *const c_char) -> Option<&'a [u8]> {
 ///
 /// # Safety
 /// `name` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn tex_symbol_find(name: *const c_char) -> *const TexSymbol {
     let Some(name) = bytes(name) else { return null() };
     SYMBOLS.iter().find(|s| CStr::from_ptr(s.name).to_bytes() == name).map_or(null(), |s| s as *const TexSymbol)
@@ -273,7 +272,6 @@ pub unsafe extern "C" fn tex_symbol_find(name: *const c_char) -> *const TexSymbo
 ///
 /// # Safety
 /// `text` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn tex_symbol_find_text(text: *const c_char) -> *const TexSymbol {
     let Some(text) = bytes(text) else { return null() };
     SYMBOLS.iter().find(|s| CStr::from_ptr(s.text).to_bytes() == text).map_or(null(), |s| s as *const TexSymbol)
@@ -283,7 +281,6 @@ pub unsafe extern "C" fn tex_symbol_find_text(text: *const c_char) -> *const Tex
 ///
 /// # Safety
 /// `name` a C string; `text`, `limits` valid.
-#[no_mangle]
 pub unsafe extern "C" fn tex_symbol_big_op(name: *const c_char, text: *mut *const c_char, limits: *mut c_int) -> Gboolean {
     lookup(&BIG_OPS, name, text, limits)
 }
@@ -292,7 +289,6 @@ pub unsafe extern "C" fn tex_symbol_big_op(name: *const c_char, text: *mut *cons
 ///
 /// # Safety
 /// `name` a C string; `text`, `limits` valid.
-#[no_mangle]
 pub unsafe extern "C" fn tex_symbol_function(name: *const c_char, text: *mut *const c_char, limits: *mut c_int) -> Gboolean {
     lookup(&FUNCTIONS, name, text, limits)
 }
@@ -309,7 +305,6 @@ unsafe fn lookup(table: &[(&CStr, &CStr, c_int)], name: *const c_char, text: *mu
 ///
 /// # Safety
 /// `name` a C string; `kind`, `glyph` valid.
-#[no_mangle]
 pub unsafe extern "C" fn tex_symbol_accent(name: *const c_char, kind: *mut c_int, glyph: *mut *const c_char) -> Gboolean {
     let Some(name) = bytes(name) else { return 0 };
     let Some((_, k, g)) = ACCENTS.iter().find(|e| e.0.to_bytes() == name) else { return 0 };
@@ -322,7 +317,6 @@ pub unsafe extern "C" fn tex_symbol_accent(name: *const c_char, kind: *mut c_int
 ///
 /// # Safety
 /// `rel` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn tex_symbol_negated(rel: *const c_char) -> *const c_char {
     let Some(rel) = bytes(rel) else { return null() };
     NEGATED.iter().find(|e| e.0.to_bytes() == rel).map_or(null(), |e| e.1.as_ptr())

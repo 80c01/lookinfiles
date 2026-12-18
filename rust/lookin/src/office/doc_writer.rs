@@ -169,7 +169,6 @@ pub struct DocPageSetup {
 
 /// # Safety
 /// `run` is writable.
-#[no_mangle]
 pub unsafe extern "C" fn doc_run_init(run: *mut DocRun) {
     std::ptr::write_bytes(run, 0, 1); // padding too, as memset()
     *run = DocRun::plain();
@@ -177,7 +176,6 @@ pub unsafe extern "C" fn doc_run_init(run: *mut DocRun) {
 
 /// # Safety
 /// `para` is writable.
-#[no_mangle]
 pub unsafe extern "C" fn doc_para_init(para: *mut DocPara) {
     std::ptr::write_bytes(para, 0, 1);
     *para = DocPara::plain();
@@ -286,7 +284,6 @@ unsafe extern "C" fn block_free(data: *mut c_void) {
 
 /// # Safety
 /// `model` is NULL or a model of doc_writer_finish_model().
-#[no_mangle]
 pub unsafe extern "C" fn doc_model_free(model: *mut DocModel) {
     if model.is_null() {
         return;
@@ -311,7 +308,6 @@ unsafe fn table_has_content(t: *mut DocTable) -> bool {
 
 /// # Safety
 /// `model` is NULL or a model.
-#[no_mangle]
 pub unsafe extern "C" fn doc_model_has_content(model: *const DocModel) -> Gboolean {
     if model.is_null() {
         return 0;
@@ -323,7 +319,6 @@ pub unsafe extern "C" fn doc_model_has_content(model: *const DocModel) -> Gboole
 
 /// # Safety
 /// `setup` is writable.
-#[no_mangle]
 pub unsafe extern "C" fn doc_page_setup_init(setup: *mut DocPageSetup) {
     *setup = DocPageSetup { width: 595.3, height: 841.9, top: 70.9, bottom: 70.9, left: 70.9, right: 70.9, header: 35.4, footer: 35.4 };
 }
@@ -339,7 +334,6 @@ fn min(a: f64, b: f64) -> f64 {
 
 /// # Safety
 /// `setup` is a page setup.
-#[no_mangle]
 pub unsafe extern "C" fn doc_page_setup_fix(setup: *mut DocPageSetup) {
     let s = &mut *setup;
     if !(s.width >= 72.0 && s.width <= 4000.0) || !(s.height >= 72.0 && s.height <= 4000.0) {
@@ -380,7 +374,6 @@ pub struct DocWriter {
 
 /// # Safety
 /// `default_font` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_new(default_font: *const c_char, default_size: f64) -> *mut DocWriter {
     let model = new0::<DocModel>();
     (*model).blocks = glib::g_ptr_array_new_with_free_func(Some(block_free));
@@ -391,7 +384,6 @@ pub unsafe extern "C" fn doc_writer_new(default_font: *const c_char, default_siz
 
 /// # Safety
 /// `w` is NULL or a writer.
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_free(w: *mut DocWriter) {
     if w.is_null() {
         return;
@@ -416,7 +408,6 @@ unsafe fn add_block(w: &mut DocWriter, kind: c_int, para: *mut DocParagraph, tab
 
 /// # Safety
 /// `w` is a writer.
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_length(w: *const DocWriter) -> usize {
     (*w).length
 }
@@ -424,7 +415,6 @@ pub unsafe extern "C" fn doc_writer_length(w: *const DocWriter) -> usize {
 /// # Safety
 /// `w` is a writer, `text` NULL or len bytes (NUL-terminated if len < 0),
 /// `run` a run.
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_text(w: *mut DocWriter, text: *const c_char, len: isize, run: *const DocRun) {
     if text.is_null() {
         return;
@@ -447,7 +437,6 @@ pub unsafe extern "C" fn doc_writer_text(w: *mut DocWriter, text: *const c_char,
 
 /// # Safety
 /// `w` is a writer, `data` NULL or a GBytes, `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_image(w: *mut DocWriter, data: *mut c_void, width_pt: f64, name: *const c_char) {
     let w = &mut *w;
     let s = new0::<DocSeg>();
@@ -474,7 +463,6 @@ unsafe fn prepend_label(p: *mut DocParagraph, label: *const c_char, label_run: *
 /// # Safety
 /// `w` is a writer, `para` and `label_run` NULL or valid, `label` NULL or a
 /// C string.
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_end_paragraph(w: *mut DocWriter, para: *const DocPara, label: *const c_char, label_run: *const DocRun) {
     let w = &mut *w;
     let p = w.cur;
@@ -502,7 +490,6 @@ unsafe fn end_plain_paragraph(w: *mut DocWriter) {
 
 /// # Safety
 /// `w` is a writer.
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_page_break(w: *mut DocWriter) {
     if (*w).table_depth > 0 {
         return;
@@ -932,7 +919,6 @@ unsafe fn emit_table(e: &Emit, t: *mut DocTable) {
 
 /// # Safety
 /// `w` is a writer.
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_table_start(w: *mut DocWriter) {
     (*w).table_depth += 1;
     if (*w).table_depth > 1 {
@@ -946,7 +932,6 @@ pub unsafe extern "C" fn doc_writer_table_start(w: *mut DocWriter) {
 
 /// # Safety
 /// `w` is a writer.
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_row_start(w: *mut DocWriter, header: Gboolean) {
     if (*w).table_depth != 1 {
         return;
@@ -960,7 +945,6 @@ pub unsafe extern "C" fn doc_writer_row_start(w: *mut DocWriter, header: Gboolea
 
 /// # Safety
 /// `w` is a writer.
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_cell_start(w: *mut DocWriter, span: c_uint) {
     if (*w).table_depth != 1 {
         return;
@@ -977,7 +961,6 @@ pub unsafe extern "C" fn doc_writer_cell_start(w: *mut DocWriter, span: c_uint) 
 
 /// # Safety
 /// `w` is a writer.
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_cell_end(w: *mut DocWriter) {
     if (*w).table_depth != 1 || (*w).cell.is_null() {
         return;
@@ -993,7 +976,6 @@ pub unsafe extern "C" fn doc_writer_cell_end(w: *mut DocWriter) {
 
 /// # Safety
 /// `w` is a writer.
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_row_end(w: *mut DocWriter) {
     if (*w).table_depth != 1 || (*w).row.is_null() {
         return;
@@ -1010,7 +992,6 @@ pub unsafe extern "C" fn doc_writer_row_end(w: *mut DocWriter) {
 
 /// # Safety
 /// `w` is a writer.
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_table_end(w: *mut DocWriter) {
     let wr = &mut *w;
     if wr.table_depth == 0 {
@@ -1032,7 +1013,6 @@ pub unsafe extern "C" fn doc_writer_table_end(w: *mut DocWriter) {
 
 /// # Safety
 /// `w` is a writer (freed).
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_finish_model(w: *mut DocWriter) -> *mut DocModel {
     while (*w).table_depth > 0 {
         doc_writer_table_end(w);
@@ -1046,7 +1026,6 @@ pub unsafe extern "C" fn doc_writer_finish_model(w: *mut DocWriter) -> *mut DocM
 
 /// # Safety
 /// `model` is a model.
-#[no_mangle]
 pub unsafe extern "C" fn doc_model_preview(model: *const DocModel) -> *mut PreviewDoc {
     let e = Emit { doc: pd::preview_doc_new(), default_font: (*model).default_font, default_size: (*model).default_size };
     for &b in items::<DocBlock>((*model).blocks) {
@@ -1065,7 +1044,6 @@ pub unsafe extern "C" fn doc_model_preview(model: *const DocModel) -> *mut Previ
 
 /// # Safety
 /// `w` is a writer (freed).
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_finish(w: *mut DocWriter) -> *mut PreviewDoc {
     let model = doc_writer_finish_model(w);
     let doc = doc_model_preview(model);
@@ -1092,7 +1070,6 @@ unsafe fn has_text(doc: *const PreviewDoc) -> bool {
 /// # Safety
 /// `title`, `subtitle` and `note` are NULL or C strings; `header`, `body`
 /// and `footer` NULL or documents.
-#[no_mangle]
 pub unsafe extern "C" fn doc_writer_page(title: *const c_char, subtitle: *const c_char, header: *const PreviewDoc, body: *const PreviewDoc, footer: *const PreviewDoc, note: *const c_char) -> *mut PreviewDoc {
     let doc = pd::preview_doc_new();
     pd::preview_doc_title(doc, title, subtitle);

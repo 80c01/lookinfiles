@@ -142,7 +142,6 @@ unsafe fn attr_twips(names: Names, values: Names, key: &[u8]) -> Option<f64> {
 
 /// # Safety
 /// `p` is a DocxRunProps
-#[no_mangle]
 pub unsafe extern "C" fn docx_run_props_clear(p: *mut DocxRunProps) {
     glib::g_free((*p).font.cast());
     *p = run_new();
@@ -150,7 +149,6 @@ pub unsafe extern "C" fn docx_run_props_clear(p: *mut DocxRunProps) {
 
 /// # Safety
 /// `dst` and `src` are DocxRunProps
-#[no_mangle]
 pub unsafe extern "C" fn docx_run_props_merge(dst: *mut DocxRunProps, src: *const DocxRunProps) {
     let (d, src) = (&mut *dst, &*src);
     let s = src.set;
@@ -193,7 +191,6 @@ pub unsafe extern "C" fn docx_run_props_merge(dst: *mut DocxRunProps, src: *cons
 
 /// # Safety
 /// `dst` and `src` are DocxParaProps
-#[no_mangle]
 pub unsafe extern "C" fn docx_para_props_merge(dst: *mut DocxParaProps, src: *const DocxParaProps) {
     let (d, src) = (&mut *dst, &*src);
     let s = src.set;
@@ -232,7 +229,6 @@ pub unsafe extern "C" fn docx_para_props_merge(dst: *mut DocxParaProps, src: *co
 
 /// # Safety
 /// `p` is a DocxRunProps; `run` a DocRun
-#[no_mangle]
 pub unsafe extern "C" fn docx_run_props_to_run(p: *const DocxRunProps, run: *mut DocRun) {
     doc_run_init(run);
     let (p, r) = (&*p, &mut *run);
@@ -250,7 +246,6 @@ pub unsafe extern "C" fn docx_run_props_to_run(p: *const DocxRunProps, run: *mut
 
 /// # Safety
 /// `p` is a DocxParaProps; `para` a DocPara
-#[no_mangle]
 pub unsafe extern "C" fn docx_para_props_to_para(p: *const DocxParaProps, para: *mut DocPara) {
     doc_para_init(para);
     let (p, d) = (&*p, &mut *para);
@@ -476,7 +471,6 @@ unsafe fn para_property(p: &mut DocxParaProps, name: &[u8], names: Names, values
 /// # Safety
 /// `styles` is NULL or a DocxStyles; `p` a DocxRunProps; the others the
 /// arguments of a GMarkup start element
-#[no_mangle]
 pub unsafe extern "C" fn docx_run_property(styles: *const c_void, p: *mut DocxRunProps, name: *const c_char, names: Names, values: Names) -> Gboolean {
     run_property(fonts_of(styles.cast::<DocxStyles>().as_ref()), &mut *p, cstr(name).unwrap_or_default(), names, values) as Gboolean
 }
@@ -484,7 +478,6 @@ pub unsafe extern "C" fn docx_run_property(styles: *const c_void, p: *mut DocxRu
 /// # Safety
 /// `p` is a DocxParaProps; the others the arguments of a GMarkup start
 /// element
-#[no_mangle]
 pub unsafe extern "C" fn docx_para_property(p: *mut DocxParaProps, name: *const c_char, names: Names, values: Names) -> Gboolean {
     para_property(&mut *p, cstr(name).unwrap_or_default(), names, values) as Gboolean
 }
@@ -623,7 +616,6 @@ static THEME_PARSER: GMarkupParser = GMarkupParser { start_element: Some(theme_s
 
 /// # Safety
 /// `zip` is a ZipReader; the parts NULL or C strings
-#[no_mangle]
 pub unsafe extern "C" fn docx_styles_read(zip: *mut c_void, styles_part: *const c_char, theme_part: *const c_char) -> *mut c_void {
     let mut s = Box::new(DocxStyles { styles: HashMap::new(), default_para: None, rpr: run_new(), ppr: para_zero(), major_font: None, minor_font: None });
     if !theme_part.is_null() {
@@ -645,7 +637,6 @@ pub unsafe extern "C" fn docx_styles_read(zip: *mut c_void, styles_part: *const 
 
 /// # Safety
 /// `s` is NULL or a DocxStyles of docx_styles_read()
-#[no_mangle]
 pub unsafe extern "C" fn docx_styles_free(s: *mut c_void) {
     if !s.is_null() {
         drop(Box::from_raw(s.cast::<DocxStyles>()));
@@ -666,7 +657,6 @@ fn style_chain<'a>(s: &'a DocxStyles, id: Option<&[u8]>) -> Vec<&'a Style> {
 /// # Safety
 /// `styles` is a DocxStyles; `para_style` NULL or a C string; `out` a
 /// DocxParaProps
-#[no_mangle]
 pub unsafe extern "C" fn docx_styles_para(styles: *const c_void, para_style: *const c_char, out: *mut DocxParaProps) {
     let s = &*styles.cast::<DocxStyles>();
     let out = &mut *out;
@@ -690,7 +680,6 @@ pub unsafe extern "C" fn docx_styles_para(styles: *const c_void, para_style: *co
 /// # Safety
 /// `styles` is a DocxStyles; the styles NULL or C strings; `out` a
 /// DocxRunProps (overwritten)
-#[no_mangle]
 pub unsafe extern "C" fn docx_styles_run(styles: *const c_void, para_style: *const c_char, run_style: *const c_char, out: *mut DocxRunProps) {
     const SIZES: [f64; 11] = [0.0, 16.0, 13.0, 12.0, 11.0, 11.0, 11.0, 11.0, 11.0, 11.0, 28.0];
     let s = &*styles.cast::<DocxStyles>();
@@ -844,7 +833,6 @@ static NUM_PARSER: GMarkupParser = GMarkupParser { start_element: Some(num_start
 /// # Safety
 /// `zip` is a ZipReader; `part` NULL or a C string; `styles` NULL or a
 /// DocxStyles
-#[no_mangle]
 pub unsafe extern "C" fn docx_numbering_read(zip: *mut c_void, part: *const c_char, styles: *const c_void) -> *mut c_void {
     let mut num = Box::new(DocxNumbering { abstracts: HashMap::new(), nums: HashMap::new() });
     if !part.is_null() {
@@ -856,7 +844,6 @@ pub unsafe extern "C" fn docx_numbering_read(zip: *mut c_void, part: *const c_ch
 
 /// # Safety
 /// `num` is NULL or a DocxNumbering of docx_numbering_read()
-#[no_mangle]
 pub unsafe extern "C" fn docx_numbering_free(num: *mut c_void) {
     if !num.is_null() {
         drop(Box::from_raw(num.cast::<DocxNumbering>()));
@@ -898,7 +885,6 @@ fn append_number(out: &mut Vec<u8>, n: c_int, format: Option<&[u8]>) {
 /// # Safety
 /// `num` is NULL or a DocxNumbering; `para` a DocxParaProps; `label_run`
 /// a DocxRunProps
-#[no_mangle]
 pub unsafe extern "C" fn docx_numbering_label(num: *mut c_void, num_id: c_int, ilvl: c_int, para: *mut DocxParaProps, label_run: *mut DocxRunProps) -> *mut c_char {
     let Some(num) = num.cast::<DocxNumbering>().as_mut() else { return null_mut() };
     let Some(n) = num.nums.get_mut(&num_id) else { return null_mut() };

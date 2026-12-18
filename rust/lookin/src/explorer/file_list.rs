@@ -200,7 +200,6 @@ unsafe extern "C" fn on_git_scan_ready(_source: *mut gobject::GObject, res: *mut
 ///
 /// # Safety
 /// Main thread.
-#[no_mangle]
 pub unsafe extern "C" fn cancel_git_status_scan(_app: *mut AppData) {
     let c = GIT_SCAN_CANCELLABLE.with(|c| c.replace(null_mut()));
     if !c.is_null() {
@@ -236,7 +235,6 @@ pub(crate) unsafe fn start_async_git_scan(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn refresh_git_status_in_place(app: *mut AppData) {
     if !app.is_null() {
         start_async_git_scan(app);
@@ -267,7 +265,6 @@ pub(crate) unsafe fn toggle_sidebar_view(app: *mut AppData, view: c_int) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn files_any_expanded(app: *mut AppData) -> Gboolean {
     (!app.is_null() && !(*app).expanded_paths.is_null() && gffi::g_hash_table_size((*app).expanded_paths) > 0) as Gboolean
 }
@@ -276,7 +273,6 @@ pub unsafe extern "C" fn files_any_expanded(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn toggle_collapse_expand_files(app: *mut AppData) {
     if app.is_null() || (*app).tree.is_null() {
         return;
@@ -463,7 +459,6 @@ unsafe fn populate_level(parent: Row, app: *mut AppData, dirname: *const c_char,
 ///
 /// # Safety
 /// `app` the application with its tree, `dirname` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn populate_tree(app: *mut AppData, dirname: *const c_char, show_hidden: Gboolean, sort_mode: c_int) {
     explorer_tree_clear((*app).tree);
     populate_level(explorer_tree_get_root((*app).tree), app, dirname, show_hidden, sort_mode);
@@ -474,7 +469,6 @@ pub unsafe extern "C" fn populate_tree(app: *mut AppData, dirname: *const c_char
 ///
 /// # Safety
 /// `app` the application, `parent` a row of its tree.
-#[no_mangle]
 pub unsafe extern "C" fn reexpand_paths_recursive(app: *mut AppData, parent: Row) {
     let mut i = 0;
     while i < explorer_row_n_children(parent) {
@@ -707,7 +701,6 @@ unsafe fn on_dir_collapsed(app: *mut AppData, row: Row) {
 ///
 /// # Safety
 /// `row` a row of the tree, `user_data` the application.
-#[no_mangle]
 pub unsafe extern "C" fn on_tree_row_toggled(_tree: *mut c_void, row: Row, expanded: Gboolean, user_data: *mut c_void) {
     let app = user_data as *mut AppData;
     if bookmarks_handle_row_toggled(app, row, expanded) != FALSE

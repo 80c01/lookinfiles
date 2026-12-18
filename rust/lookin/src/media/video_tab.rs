@@ -419,7 +419,6 @@ unsafe fn tab_new<'a>(app: *mut AppData, name: *const c_char, path: *const c_cha
 ///
 /// # Safety
 /// app: NULL or an AppData; name, path: NULL or strings.
-#[no_mangle]
 pub unsafe extern "C" fn video_tab_open(app: *mut AppData, name: *const c_char, path: *const c_char) {
     if app.is_null() || name.is_null() || path.is_null() || (*app).notebook.is_null() {
         return;
@@ -460,7 +459,6 @@ pub unsafe extern "C" fn video_tab_open(app: *mut AppData, name: *const c_char, 
 ///
 /// # Safety
 /// app: NULL or an AppData; path: NULL or a string; nb: NULL or a notebook.
-#[no_mangle]
 pub unsafe extern "C" fn video_tab_open_in(app: *mut AppData, path: *const c_char, nb: *mut gtk::GtkNotebook)
                                            -> *mut gtk::GtkWidget {
     if app.is_null() || path.is_null() || nb.is_null() || is_video_file(path) == FALSE {
@@ -488,7 +486,6 @@ pub unsafe extern "C" fn video_tab_open_in(app: *mut AppData, path: *const c_cha
 ///
 /// # Safety
 /// app: NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn video_tab_close_shown(app: *mut AppData) -> gl::gboolean {
     if app.is_null() {
         return FALSE;
@@ -518,7 +515,6 @@ pub unsafe extern "C" fn video_tab_close_shown(app: *mut AppData) -> gl::gboolea
 ///
 /// # Safety
 /// app: NULL or an AppData; ws: NULL or a VirtualLayout.
-#[no_mangle]
 pub unsafe extern "C" fn video_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*app).notebook.is_null() {
         return;
@@ -546,7 +542,6 @@ unsafe extern "C" fn unref(data: *mut c_void) {
 ///
 /// # Safety
 /// app: NULL or an AppData; ws: NULL or a VirtualLayout.
-#[no_mangle]
 pub unsafe extern "C" fn video_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).video_pages.is_null() || (*app).notebook.is_null() {
         return;
@@ -568,7 +563,6 @@ pub unsafe extern "C" fn video_tab_workspace_shown(app: *mut AppData, ws: *mut V
 ///
 /// # Safety
 /// app: NULL or an AppData; ws: NULL or a VirtualLayout.
-#[no_mangle]
 pub unsafe extern "C" fn video_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;

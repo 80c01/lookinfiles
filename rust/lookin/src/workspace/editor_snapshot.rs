@@ -126,7 +126,6 @@ unsafe fn snapshot_widget(app: *mut AppData, w: *mut GtkWidget, pages: &mut Vec<
 ///
 /// # Safety
 /// `app` the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn editor_layout_snapshot(app: *mut AppData) -> *mut EditorSnapshot {
     let mut snap = Box::new(EditorSnapshot { pages: Vec::new(), panel_count: 0, panel: null_mut(),
                                              preview: Vec::new(), preview_current: null_mut(),
@@ -160,7 +159,6 @@ pub unsafe extern "C" fn editor_layout_snapshot(app: *mut AppData) -> *mut Edito
 
 /// # Safety
 /// `snap` NULL or a snapshot (freed).
-#[no_mangle]
 pub unsafe extern "C" fn editor_snapshot_free(snap: *mut EditorSnapshot) {
     if snap.is_null() {
         return;
@@ -216,7 +214,6 @@ unsafe fn build_pane_map(snap: *const EditorSnapshot) -> HashMap<*mut GtkWidget,
 ///
 /// # Safety
 /// `a` and `b` NULL or snapshots.
-#[no_mangle]
 pub unsafe extern "C" fn editor_snapshot_same_panes(a: *const EditorSnapshot, b: *const EditorSnapshot) -> Gboolean {
     if a == b {
         return TRUE;
@@ -309,7 +306,6 @@ unsafe fn order_pages(nb: *mut GtkNotebook, snap: *const EditorSnapshot, indices
 /// # Safety
 /// `app` NULL or the application's data, `snap` NULL or a snapshot, `spare`
 /// NULL or an array of referenced terminals.
-#[no_mangle]
 pub unsafe extern "C" fn editor_layout_restore(app: *mut AppData, snap: *const EditorSnapshot,
                                                spare: *mut gl::GPtrArray) {
     if app.is_null() || snap.is_null() || (*app).editor_box.is_null() {

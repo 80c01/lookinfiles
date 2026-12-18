@@ -107,7 +107,6 @@ unsafe fn deflate_rows(data: *const u8, width: usize, height: usize, stride: usi
 
 /// # Safety
 /// `data` is NULL or holds height rows of stride bytes.
-#[no_mangle]
 pub unsafe extern "C" fn png_encode_xrgb32(data: *const u8, width: c_int, height: c_int, stride: c_int, level: c_int) -> *mut c_void {
     if data.is_null() || width <= 0 || height <= 0 || (stride as i64) < width as i64 * 4 {
         return std::ptr::null_mut();

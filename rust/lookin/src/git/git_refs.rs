@@ -48,7 +48,6 @@ extern "C" {
 
 /// # Safety
 /// `info` is NULL or a GitRefInfo of git_read_refs().
-#[no_mangle]
 pub unsafe extern "C" fn git_ref_info_free(info: *mut c_void) {
     let r = info as *mut GitRefInfo;
     if r.is_null() {
@@ -70,7 +69,6 @@ pub fn display_name(name: &[u8], kind: c_int, detached: bool) -> Vec<u8> {
 
 /// # Safety
 /// `r` is NULL or a GitRefInfo.
-#[no_mangle]
 pub unsafe extern "C" fn git_ref_display_name(r: *const GitRefInfo) -> *mut c_char {
     match r.as_ref().and_then(|r| cstr(r.name).map(|n| (n, r))) {
         Some((name, r)) => strdup(&display_name(name, r.kind, r.detached != 0)),
@@ -141,7 +139,6 @@ unsafe fn read_refs(repo: *mut Repo) -> Vec<Found> {
 
 /// # Safety
 /// `root` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_read_refs(root: *const c_char) -> *mut GHashTable {
     static INIT: std::sync::Once = std::sync::Once::new();
     if root.is_null() {

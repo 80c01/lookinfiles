@@ -707,7 +707,6 @@ unsafe fn read_when_shown(h: &mut GitHistory) {
 ///
 /// # Safety
 /// `h` is NULL or a view; `root` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_history_set_root(h: *mut GitHistory, root: *const c_char, reload: Gboolean) {
     if h.is_null() {
         return;
@@ -1131,7 +1130,6 @@ unsafe extern "C" fn on_view_map(_widget: *mut Widget, data: *mut c_void) {
 ///
 /// # Safety
 /// `h` is NULL or a view; `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_history_set_path(h: *mut GitHistory, mut path: *const c_char) {
     if h.is_null() {
         return;
@@ -1166,7 +1164,6 @@ unsafe extern "C" fn on_path_cleared(_button: *mut gtk::GtkButton, data: *mut c_
 ///
 /// # Safety
 /// `h` is NULL or a view.
-#[no_mangle]
 pub unsafe extern "C" fn git_history_cancel(h: *mut GitHistory) {
     if !h.is_null() {
         cancel_reads(&mut *h);
@@ -1190,7 +1187,6 @@ unsafe extern "C" fn git_history_free(data: *mut c_void) {
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn git_history_new(app: *mut AppData) -> *mut GitHistory {
     let h = Box::into_raw(Box::new(GitHistory {
         app, widget: null_mut(), store: null_mut(), selection: null_mut(), count_label: null_mut(),
@@ -1349,7 +1345,6 @@ pub unsafe extern "C" fn git_history_new(app: *mut AppData) -> *mut GitHistory {
 
 /// # Safety
 /// `h` is NULL or a view.
-#[no_mangle]
 pub unsafe extern "C" fn git_history_widget(h: *mut GitHistory) -> *mut Widget {
     if h.is_null() {
         null_mut()

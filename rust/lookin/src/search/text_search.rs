@@ -446,7 +446,6 @@ fn shown_line(text: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `query` is NULL or a C string; `opts` NULL or TextSearchOptions.
-#[no_mangle]
 pub unsafe extern "C" fn text_search_check(query: *const c_char, opts: *const TextSearchOptions) -> *mut c_char {
     let (Some(q), Some(o)) = (cstr(query), opts.as_ref()) else { return null_mut() };
     if o.fuzzy != 0 || o.regex == 0 {
@@ -464,7 +463,6 @@ pub unsafe extern "C" fn text_search_check(query: *const c_char, opts: *const Te
 
 /// # Safety
 /// `opts` is NULL or TextSearchOptions.
-#[no_mangle]
 pub unsafe extern "C" fn text_search_describe(opts: *const TextSearchOptions) -> *mut c_char {
     let o = opts.as_ref();
     // TRANSLATORS: the search options, a list separated by ", "
@@ -500,7 +498,6 @@ unsafe extern "C" fn reference_free(p: *mut c_void) {
 /// # Safety
 /// `query` is NULL or a C string; `opts` NULL or TextSearchOptions; `files`
 /// NULL or a GPtrArray of C strings; `stats` NULL or TextSearchStats.
-#[no_mangle]
 pub unsafe extern "C" fn text_search_files(query: *const c_char, opts: *const TextSearchOptions, files: *mut GPtrArray, cancellable: *mut c_void, stats: *mut TextSearchStats) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(reference_free));
     let mut unused = TextSearchStats { stop: 0, searched: 0, skipped_large: 0, too_complex: 0 };
@@ -554,7 +551,6 @@ pub struct TextMatcher {
 
 /// # Safety
 /// `query` is NULL or a C string; `opts` NULL or TextSearchOptions.
-#[no_mangle]
 pub unsafe extern "C" fn text_matcher_new(query: *const c_char, opts: *const TextSearchOptions) -> *mut TextMatcher {
     let (Some(q), Some(o)) = (cstr(query).filter(|q| !q.is_empty()), opts.as_ref()) else { return null_mut() };
     match Matcher::new(q, *o) {
@@ -565,7 +561,6 @@ pub unsafe extern "C" fn text_matcher_new(query: *const c_char, opts: *const Tex
 
 /// # Safety
 /// `tm` is NULL or from text_matcher_new().
-#[no_mangle]
 pub unsafe extern "C" fn text_matcher_free(tm: *mut TextMatcher) {
     if !tm.is_null() {
         drop(Box::from_raw(tm));
@@ -574,7 +569,6 @@ pub unsafe extern "C" fn text_matcher_free(tm: *mut TextMatcher) {
 
 /// # Safety
 /// `fm` is NULL or a TextFileMatch.
-#[no_mangle]
 pub unsafe extern "C" fn text_file_match_clear(fm: *mut TextFileMatch) {
     if let Some(fm) = fm.as_mut() {
         glib::g_free(fm.text.cast());
@@ -585,7 +579,6 @@ pub unsafe extern "C" fn text_file_match_clear(fm: *mut TextFileMatch) {
 /// # Safety
 /// `tm` is NULL or from text_matcher_new(); `path` a C string; `text` NULL
 /// or len bytes; `out` a GPtrArray of CodeReference.
-#[no_mangle]
 pub unsafe extern "C" fn text_matcher_search_text(tm: *mut TextMatcher, path: *const c_char, first_line: c_int, text: *const c_char, len: usize, out: *mut GPtrArray) -> Gboolean {
     let Some(tm) = tm.as_mut() else { return 1 };
     if text.is_null() {
@@ -616,7 +609,6 @@ fn read_block(f: &mut std::fs::File, buf: &mut [u8]) -> (usize, bool) {
 /// # Safety
 /// `tm` is NULL or from text_matcher_new(); `path` NULL or a C string;
 /// `out` a TextFileMatch.
-#[no_mangle]
 pub unsafe extern "C" fn text_matcher_search_file(tm: *mut TextMatcher, path: *const c_char, max_count: u32, cancellable: *mut c_void, out: *mut TextFileMatch) -> Gboolean {
     let out = &mut *out;
     *out = TextFileMatch::empty();

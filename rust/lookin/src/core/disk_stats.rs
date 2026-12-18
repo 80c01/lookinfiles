@@ -32,7 +32,6 @@ unsafe fn bytes<'a>(p: *const c_char) -> &'a [u8] {
 ///
 /// # Safety
 /// `ext` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn disk_kind_of_extension(ext: *const c_char) -> c_int {
     let ext = bytes(ext);
     if ext.is_empty() {
@@ -45,7 +44,6 @@ pub unsafe extern "C" fn disk_kind_of_extension(ext: *const c_char) -> c_int {
 }
 
 /// Translated name of a kind
-#[no_mangle]
 pub extern "C" fn disk_kind_name(kind: c_int) -> *const c_char {
     file_family_name(kind)
 }
@@ -54,7 +52,6 @@ pub extern "C" fn disk_kind_name(kind: c_int) -> *const c_char {
 ///
 /// # Safety
 /// `stats` NULL or DiskStats; `out` DISK_KIND_COUNT tallies.
-#[no_mangle]
 pub unsafe extern "C" fn disk_stats_kinds(stats: *const DiskStats, out: *mut DiskTally) {
     let out = std::slice::from_raw_parts_mut(out, KIND_COUNT);
     for t in out.iter_mut() {
@@ -82,7 +79,6 @@ struct DiskExtension {
 ///
 /// # Safety
 /// `stats` NULL or DiskStats.
-#[no_mangle]
 pub unsafe extern "C" fn disk_stats_top_extensions(stats: *const DiskStats, n: u32) -> *mut GArray {
     let out = glib::g_array_new(0, 0, std::mem::size_of::<DiskExtension>() as u32);
     let Some(st) = stats.as_ref() else { return out };
@@ -100,7 +96,6 @@ pub unsafe extern "C" fn disk_stats_top_extensions(stats: *const DiskStats, n: u
 }
 
 /// Translated name of an age group
-#[no_mangle]
 pub extern "C" fn disk_age_name(age: c_int) -> *const c_char {
     match age {
         0 => tr_static("Less than a day"),
@@ -113,7 +108,6 @@ pub extern "C" fn disk_age_name(age: c_int) -> *const c_char {
 }
 
 /// Translated name of a size group
-#[no_mangle]
 pub extern "C" fn disk_size_name(size: c_int) -> *const c_char {
     match size {
         // TRANSLATORS: a group of files by size: those of 0 bytes
@@ -132,7 +126,6 @@ pub extern "C" fn disk_size_name(size: c_int) -> *const c_char {
 }
 
 /// Short label of a size group (the units of the criteria: not translated)
-#[no_mangle]
 pub extern "C" fn disk_size_label(size: c_int) -> *const c_char {
     const LABELS: [&CStr; SIZE_COUNT as usize] = [c"0", c"<1k", c"1k", c"10k", c"100k", c"1M", c"10M", c"100M", c"1G", c"10G+"];
     let i = if (size as u32) < SIZE_COUNT as u32 { size } else { SIZE_HUGE };
@@ -140,7 +133,6 @@ pub extern "C" fn disk_size_label(size: c_int) -> *const c_char {
 }
 
 /// Short label of an age group
-#[no_mangle]
 pub extern "C" fn disk_age_label(age: c_int) -> *const c_char {
     match age {
         // TRANSLATORS: short labels of the age groups under the bars of a chart: less than a day, a week...
@@ -154,7 +146,6 @@ pub extern "C" fn disk_age_label(age: c_int) -> *const c_char {
 }
 
 /// part of whole as a percentage, 0 when whole is 0
-#[no_mangle]
 pub extern "C" fn disk_percent(part: u64, whole: u64) -> f64 {
     if whole > 0 {
         100.0 * part as f64 / whole as f64
@@ -164,7 +155,6 @@ pub extern "C" fn disk_percent(part: u64, whole: u64) -> f64 {
 }
 
 /// "12.3%", "< 0.1%" for a tiny non-zero part, "0.0%"
-#[no_mangle]
 pub extern "C" fn disk_format_percent(part: u64, whole: u64) -> *mut c_char {
     let p = disk_percent(part, whole);
     if part > 0 && p < 0.1 {
@@ -175,7 +165,6 @@ pub extern "C" fn disk_format_percent(part: u64, whole: u64) -> *mut c_char {
 }
 
 /// "1 file", "12340 files"
-#[no_mangle]
 pub extern "C" fn disk_format_files(n: u64) -> *mut c_char {
     let num = glib::cstring(n.to_string().as_bytes());
     // TRANSLATORS: %s is a number of files
@@ -188,7 +177,6 @@ pub extern "C" fn disk_format_files(n: u64) -> *mut c_char {
 ///
 /// # Safety
 /// `min`, `max` valid.
-#[no_mangle]
 pub unsafe extern "C" fn disk_size_criteria(group: c_int, min: *mut *mut c_char, max: *mut *mut c_char) {
     let (mut lo, mut hi) = (0i64, -1i64);
     disk_size_bounds(group, &mut lo, &mut hi);
@@ -200,7 +188,6 @@ pub unsafe extern "C" fn disk_size_criteria(group: c_int, min: *mut *mut c_char,
 ///
 /// # Safety
 /// `after`, `before` valid.
-#[no_mangle]
 pub unsafe extern "C" fn disk_age_criteria(age: c_int, after: *mut *mut c_char, before: *mut *mut c_char) {
     // The tops of the groups in days, as disk_age_of() counts them
     const DAYS: [i32; AGE_COUNT as usize - 1] = [1, 7, 30, 365, 3 * 365];
@@ -213,7 +200,6 @@ pub unsafe extern "C" fn disk_age_criteria(age: c_int, after: *mut *mut c_char, 
 ///
 /// # Safety
 /// `name` a C string; `t` a tally.
-#[no_mangle]
 pub unsafe extern "C" fn disk_format_group(name: *const c_char, t: *const DiskTally, all_count: u64, all_size: u64) -> *mut c_char {
     let t = &*t;
     let parts = [
@@ -237,7 +223,6 @@ pub unsafe extern "C" fn disk_format_group(name: *const c_char, t: *const DiskTa
 ///
 /// # Safety
 /// `t` a tally.
-#[no_mangle]
 pub unsafe extern "C" fn disk_format_tally(t: *const DiskTally) -> *mut c_char {
     let t = &*t;
     let size = g_format_size(t.size);

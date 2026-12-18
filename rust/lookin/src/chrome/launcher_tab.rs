@@ -411,7 +411,6 @@ unsafe extern "C" fn on_label_middle_click(gesture: *mut gtk::GtkGestureClick, _
 
 /// # Safety
 /// `app` NULL or the application, `nb` NULL or a notebook.
-#[no_mangle]
 pub unsafe extern "C" fn launcher_tab_open(app: *mut AppData, nb: *mut gtk::GtkNotebook) {
     if app.is_null() || nb.is_null() {
         return;
@@ -502,7 +501,6 @@ pub unsafe extern "C" fn launcher_tab_open(app: *mut AppData, nb: *mut gtk::GtkN
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn launcher_tab_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return FALSE;
@@ -568,7 +566,6 @@ unsafe extern "C" fn unref(p: *mut c_void) {
 
 /// # Safety
 /// `app` NULL or the application, `ws` NULL or one of its workspaces.
-#[no_mangle]
 pub unsafe extern "C" fn launcher_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -584,7 +581,6 @@ pub unsafe extern "C" fn launcher_tab_workspace_hidden(app: *mut AppData, ws: *m
 
 /// # Safety
 /// `app` NULL or the application, `ws` NULL or one of its workspaces.
-#[no_mangle]
 pub unsafe extern "C" fn launcher_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).launcher_pages.is_null() {
         return;
@@ -610,7 +606,6 @@ pub unsafe extern "C" fn launcher_tab_workspace_shown(app: *mut AppData, ws: *mu
 
 /// # Safety
 /// `app` NULL or the application, `ws` NULL or one of its workspaces.
-#[no_mangle]
 pub unsafe extern "C" fn launcher_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;

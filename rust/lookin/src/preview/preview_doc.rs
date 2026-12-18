@@ -220,7 +220,6 @@ pub unsafe fn append(doc: *mut PreviewDoc, text: &[u8]) {
     preview_doc_append_len(doc, text.as_ptr().cast(), text.len() as isize);
 }
 
-#[no_mangle]
 pub extern "C" fn preview_doc_new() -> *mut PreviewDoc {
     // SAFETY: a zeroed PreviewDoc filled in
     unsafe {
@@ -241,7 +240,6 @@ pub extern "C" fn preview_doc_new() -> *mut PreviewDoc {
 
 /// # Safety
 /// `source` is NULL or a C string the document takes
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_new_source(format: c_int, source: *mut c_char) -> *mut PreviewDoc {
     let doc = preview_doc_new();
     let d = &mut *doc;
@@ -255,7 +253,6 @@ pub unsafe extern "C" fn preview_doc_new_source(format: c_int, source: *mut c_ch
 
 /// # Safety
 /// `doc` is NULL or a document of preview_doc_new()
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_free(doc: *mut PreviewDoc) {
     if doc.is_null() {
         return;
@@ -286,14 +283,12 @@ pub unsafe extern "C" fn preview_doc_free(doc: *mut PreviewDoc) {
 
 /// # Safety
 /// `doc` is a document
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_offset(doc: *const PreviewDoc) -> c_int {
     (*doc).n_chars
 }
 
 /// # Safety
 /// `doc` is a document; `text` NULL or len bytes (len < 0: a C string)
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_append_len(doc: *mut PreviewDoc, text: *const c_char, len: isize) {
     if text.is_null() {
         return;
@@ -321,7 +316,6 @@ unsafe fn append_bytes(doc: *mut PreviewDoc, text: &[u8]) {
 
 /// # Safety
 /// `doc` is a document; `text` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_append(doc: *mut PreviewDoc, style: c_int, text: *const c_char) {
     let start = (*doc).n_chars;
     preview_doc_append_len(doc, text, -1);
@@ -336,7 +330,6 @@ unsafe fn append_styled(doc: *mut PreviewDoc, style: c_int, text: &[u8]) {
 
 /// # Safety
 /// `doc` is a document
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_add_span(doc: *mut PreviewDoc, start: c_int, end: c_int, style: c_int) {
     if style == STYLE_PLAIN || out_of_range(style) || end <= start {
         return;
@@ -346,7 +339,6 @@ pub unsafe extern "C" fn preview_doc_add_span(doc: *mut PreviewDoc, start: c_int
 
 /// # Safety
 /// `doc` is a document; `arg` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_add_arg_span(doc: *mut PreviewDoc, start: c_int, end: c_int, style: c_int, arg: *const c_char) {
     if end <= start || arg.is_null() || style == STYLE_PLAIN || out_of_range(style) {
         return;
@@ -356,14 +348,12 @@ pub unsafe extern "C" fn preview_doc_add_arg_span(doc: *mut PreviewDoc, start: c
 
 /// # Safety
 /// As preview_doc_add_arg_span()
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_add_font_span(doc: *mut PreviewDoc, start: c_int, end: c_int, description: *const c_char) {
     preview_doc_add_arg_span(doc, start, end, STYLE_FONT, description);
 }
 
 /// # Safety
 /// `doc` is a document; `para` a PreviewParagraph
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_add_paragraph_span(doc: *mut PreviewDoc, start: c_int, end: c_int, para: *const PreviewParagraph) {
     let p = &*para;
     let arg = glib::cstring(format!("{} {} {} {} {} {}", p.align, p.left, p.right, p.indent, p.above, p.below).as_bytes());
@@ -372,7 +362,6 @@ pub unsafe extern "C" fn preview_doc_add_paragraph_span(doc: *mut PreviewDoc, st
 
 /// # Safety
 /// `arg` is NULL or a C string; `para` a PreviewParagraph
-#[no_mangle]
 pub unsafe extern "C" fn preview_paragraph_parse(arg: *const c_char, para: *mut PreviewParagraph) -> Gboolean {
     let mut align: c_int = 0;
     std::ptr::write_bytes(para, 0, 1);
@@ -389,7 +378,6 @@ pub unsafe extern "C" fn preview_paragraph_parse(arg: *const c_char, para: *mut 
 
 /// # Safety
 /// `doc` and `other` are documents
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_append_doc(doc: *mut PreviewDoc, other: *const PreviewDoc) {
     let d = &mut *doc;
     let o = &*other;
@@ -419,7 +407,6 @@ pub unsafe extern "C" fn preview_doc_append_doc(doc: *mut PreviewDoc, other: *co
 // ---------------------------------------------------------------------------
 // Folding
 
-#[no_mangle]
 pub extern "C" fn preview_fold_new(level: c_int) -> *mut PreviewFold {
     // SAFETY: a zeroed PreviewFold filled in
     unsafe {
@@ -432,7 +419,6 @@ pub extern "C" fn preview_fold_new(level: c_int) -> *mut PreviewFold {
 
 /// # Safety
 /// `fold` is NULL or a PreviewFold
-#[no_mangle]
 pub unsafe extern "C" fn preview_fold_copy(fold: *const PreviewFold) -> *mut PreviewFold {
     if fold.is_null() {
         return null_mut();
@@ -448,7 +434,6 @@ pub unsafe extern "C" fn preview_fold_copy(fold: *const PreviewFold) -> *mut Pre
 
 /// # Safety
 /// `fold` is NULL or a PreviewFold
-#[no_mangle]
 pub unsafe extern "C" fn preview_fold_free(fold: *mut PreviewFold) {
     if fold.is_null() {
         return;
@@ -459,7 +444,6 @@ pub unsafe extern "C" fn preview_fold_free(fold: *mut PreviewFold) {
 
 /// # Safety
 /// `fold` is a PreviewFold; `id` a C string
-#[no_mangle]
 pub unsafe extern "C" fn preview_fold_toggle(fold: *mut PreviewFold, id: *const c_char) {
     if g_hash_table_remove((*fold).toggled, id.cast()) == 0 {
         g_hash_table_add((*fold).toggled, glib::g_strdup(id).cast());
@@ -468,7 +452,6 @@ pub unsafe extern "C" fn preview_fold_toggle(fold: *mut PreviewFold, id: *const 
 
 /// # Safety
 /// `fold` is NULL or a PreviewFold; `id` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn preview_fold_is_folded(fold: *const PreviewFold, id: *const c_char, depth: c_int, level: c_int) -> Gboolean {
     let mut folded = depth > 0 && level != FOLD_AUTO && depth >= level;
     if !fold.is_null() && !id.is_null() && g_hash_table_contains((*fold).toggled, id.cast()) != 0 {
@@ -479,7 +462,6 @@ pub unsafe extern "C" fn preview_fold_is_folded(fold: *const PreviewFold, id: *c
 
 /// # Safety
 /// `fold` is NULL or a PreviewFold
-#[no_mangle]
 pub unsafe extern "C" fn preview_fold_signature(fold: *const PreviewFold) -> *mut c_char {
     if fold.is_null() || ((*fold).level == FOLD_AUTO && glib::g_hash_table_size((*fold).toggled) == 0) {
         return glib::strdup(b"");
@@ -501,14 +483,12 @@ pub unsafe extern "C" fn preview_fold_signature(fold: *const PreviewFold) -> *mu
 
 /// # Safety
 /// `doc` is a document; `id` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_add_fold(doc: *mut PreviewDoc, start: c_int, end: c_int, id: *const c_char, folded: Gboolean) {
     push((*doc).folds, PreviewFoldPoint { start, end, id: glib::g_strdup(id), folded });
 }
 
 /// # Safety
 /// `doc` is NULL or a document
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_fold_at(doc: *const PreviewDoc, offset: c_int) -> *const PreviewFoldPoint {
     let mut best: *const PreviewFoldPoint = std::ptr::null();
     if doc.is_null() {
@@ -524,7 +504,6 @@ pub unsafe extern "C" fn preview_doc_fold_at(doc: *const PreviewDoc, offset: c_i
 
 /// # Safety
 /// `doc` is NULL or a document; `id` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_fold_find(doc: *const PreviewDoc, id: *const c_char) -> *const PreviewFoldPoint {
     if doc.is_null() || id.is_null() {
         return std::ptr::null();
@@ -535,14 +514,12 @@ pub unsafe extern "C" fn preview_doc_fold_find(doc: *const PreviewDoc, id: *cons
 
 /// # Safety
 /// `doc` is a document; `path` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_add_path(doc: *mut PreviewDoc, start: c_int, path: *const c_char) {
     push((*doc).paths, PreviewPathPoint { start, path: glib::g_strdup(path) });
 }
 
 /// # Safety
 /// `doc` is NULL or a document
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_path_at(doc: *const PreviewDoc, offset: c_int) -> *const c_char {
     if doc.is_null() {
         return std::ptr::null();
@@ -579,14 +556,12 @@ fn count(n: u64) -> Vec<u8> {
     out
 }
 
-#[no_mangle]
 pub extern "C" fn preview_doc_count(n: u64) -> *mut c_char {
     glib::strdup(&count(n))
 }
 
 /// # Safety
 /// `doc` is NULL or a document
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_size(doc: *const PreviewDoc) -> usize {
     if doc.is_null() {
         return 0;
@@ -605,7 +580,6 @@ pub unsafe extern "C" fn preview_doc_size(doc: *const PreviewDoc) -> usize {
 
 /// # Safety
 /// `text` and `font` are NULL or C strings
-#[no_mangle]
 pub unsafe extern "C" fn preview_symbol_text(text: *const c_char, font: *const c_char) -> *mut c_char {
     const BULLET: &[u8] = "•".as_bytes();
     if text.is_null() || *text == 0 {
@@ -634,14 +608,12 @@ pub unsafe extern "C" fn preview_symbol_text(text: *const c_char, font: *const c
 // ---------------------------------------------------------------------------
 // Document colours
 
-#[no_mangle]
 pub extern "C" fn preview_color_format(rgb: u32) -> *mut c_char {
     glib::strdup(format!("#{:02x}{:02x}{:02x}", (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF).as_bytes())
 }
 
 /// # Safety
 /// `text` is NULL or a C string; `rgb` points to a guint32
-#[no_mangle]
 pub unsafe extern "C" fn preview_color_parse(text: *const c_char, rgb: *mut u32) -> Gboolean {
     let Some(mut t) = cstr(text) else { return 0 };
     if t.first() == Some(&b'#') {
@@ -672,7 +644,6 @@ fn luminance(rgb: u32) -> f64 {
     0.2126 * channel_linear(rgb >> 16) + 0.7152 * channel_linear(rgb >> 8) + 0.0722 * channel_linear(rgb)
 }
 
-#[no_mangle]
 pub extern "C" fn preview_color_contrast(a: u32, b: u32) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     // MAX() and MIN() of C: the second one on ties and NaN
@@ -703,7 +674,6 @@ fn mix(a: u32, b: u32, t: f64) -> u32 {
 
 const READABLE_CONTRAST: f64 = 4.5;
 
-#[no_mangle]
 pub extern "C" fn preview_color_readable(color: u32, background: u32, text: u32) -> u32 {
     if preview_color_contrast(color, background) >= READABLE_CONTRAST {
         return color;
@@ -727,7 +697,6 @@ pub extern "C" fn preview_color_readable(color: u32, background: u32, text: u32)
 
 /// # Safety
 /// `doc` is a document; `path` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_add_font_file(doc: *mut PreviewDoc, path: *const c_char) {
     let d = &mut *doc;
     if d.font_files.is_null() {
@@ -738,7 +707,6 @@ pub unsafe extern "C" fn preview_doc_add_font_file(doc: *mut PreviewDoc, path: *
 
 /// # Safety
 /// `doc` is a document; `data` NULL or a GBytes
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_add_image(doc: *mut PreviewDoc, data: *mut c_void, max_width: c_int) {
     if data.is_null() {
         return;
@@ -749,7 +717,6 @@ pub unsafe extern "C" fn preview_doc_add_image(doc: *mut PreviewDoc, data: *mut 
 
 /// # Safety
 /// `doc` is a document; `pixels` NULL or a GBytes
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_add_pixels(doc: *mut PreviewDoc, pixels: *mut c_void, width: c_int, height: c_int, stride: c_int, max_width: c_int) {
     if pixels.is_null() || width <= 0 || height <= 0 || stride < width.wrapping_mul(4) || g_bytes_get_size(pixels) < (stride as usize).wrapping_mul(height as usize) {
         return;
@@ -777,7 +744,6 @@ unsafe fn ends_with_newline(doc: *const PreviewDoc) -> bool {
 
 /// # Safety
 /// `doc` is a document; `title` and `subtitle` NULL or C strings
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_title(doc: *mut PreviewDoc, title: *const c_char, subtitle: *const c_char) {
     if !ends_with_newline(doc) {
         append_bytes(doc, b"\n");
@@ -793,7 +759,6 @@ pub unsafe extern "C" fn preview_doc_title(doc: *mut PreviewDoc, title: *const c
 
 /// # Safety
 /// `doc` is a document; `title` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_section(doc: *mut PreviewDoc, title: *const c_char) {
     if !ends_with_newline(doc) {
         append_bytes(doc, b"\n");
@@ -809,7 +774,6 @@ pub unsafe extern "C" fn preview_doc_section(doc: *mut PreviewDoc, title: *const
 
 /// # Safety
 /// `doc` is a document; `label` and `value` NULL or C strings
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_field_styled(doc: *mut PreviewDoc, label: *const c_char, value: *const c_char, value_style: c_int) {
     let Some(value) = cstr(value).filter(|v| !v.is_empty()) else { return };
     let mut padded = cstr(label).unwrap_or_default().to_vec();
@@ -839,14 +803,12 @@ pub unsafe extern "C" fn preview_doc_field_styled(doc: *mut PreviewDoc, label: *
 
 /// # Safety
 /// As preview_doc_field_styled()
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_field(doc: *mut PreviewDoc, label: *const c_char, value: *const c_char) {
     preview_doc_field_styled(doc, label, value, STYLE_PLAIN);
 }
 
 /// # Safety
 /// `doc` is a document; `text` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_item(doc: *mut PreviewDoc, text: *const c_char) {
     append_bytes(doc, b"  ");
     preview_doc_append_len(doc, text, -1);
@@ -855,7 +817,6 @@ pub unsafe extern "C" fn preview_doc_item(doc: *mut PreviewDoc, text: *const c_c
 
 /// # Safety
 /// `doc` is a document; `text` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_note(doc: *mut PreviewDoc, text: *const c_char) {
     if !ends_with_newline(doc) {
         append_bytes(doc, b"\n");

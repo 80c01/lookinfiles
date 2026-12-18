@@ -87,7 +87,6 @@ unsafe fn eq(a: *const c_char, b: *const c_char) -> bool {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_machine_list(app: *mut AppData) -> *mut gffi::GList {
     if !app.is_null() && !(*app).remote_store.is_null() {
         (*((*app).remote_store as *mut RemoteStore)).machines
@@ -100,7 +99,6 @@ pub unsafe extern "C" fn remote_machine_list(app: *mut AppData) -> *mut gffi::GL
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_folder_list(app: *mut AppData) -> *mut gffi::GList {
     if !app.is_null() && !(*app).remote_store.is_null() {
         (*((*app).remote_store as *mut RemoteStore)).folders
@@ -113,7 +111,6 @@ pub unsafe extern "C" fn remote_folder_list(app: *mut AppData) -> *mut gffi::GLi
 ///
 /// # Safety
 /// `app` the application, `rm` a machine of g_malloc().
-#[no_mangle]
 pub unsafe extern "C" fn remote_machine_add(app: *mut AppData, rm: *mut RemoteMachine) {
     let s = store(app);
     (*s).machines = gffi::g_list_append((*s).machines, rm.cast());
@@ -123,7 +120,6 @@ pub unsafe extern "C" fn remote_machine_add(app: *mut AppData, rm: *mut RemoteMa
 ///
 /// # Safety
 /// `app` the application, `rm` a machine.
-#[no_mangle]
 pub unsafe extern "C" fn remote_machine_delete(app: *mut AppData, rm: *mut RemoteMachine) {
     let s = store(app);
     (*s).machines = gffi::g_list_remove((*s).machines, rm.cast());
@@ -132,7 +128,6 @@ pub unsafe extern "C" fn remote_machine_delete(app: *mut AppData, rm: *mut Remot
 
 /// # Safety
 /// `rm` NULL or a machine of g_malloc().
-#[no_mangle]
 pub unsafe extern "C" fn remote_machine_free(rm: *mut RemoteMachine) {
     if rm.is_null() {
         return;
@@ -159,7 +154,6 @@ unsafe extern "C" fn disk_mount_free(data: *mut c_void) {
 ///
 /// # Safety
 /// `rm` NULL or a machine.
-#[no_mangle]
 pub unsafe extern "C" fn remote_machine_clear_disk_mounts(rm: *mut RemoteMachine) {
     if !rm.is_null() && !(*rm).disk_mounts.is_null() {
         let a = std::mem::replace(&mut (*rm).disk_mounts, null_mut());
@@ -181,7 +175,6 @@ fn strip_root(root: &[u8]) -> Vec<u8> {
 ///
 /// # Safety
 /// `rm` NULL or a machine, `root` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn remote_machine_disk_local(rm: *mut RemoteMachine, root: *const c_char) -> *mut c_char {
     if rm.is_null() || (*rm).mount_point.is_null() || root.is_null() || *root as u8 != b'/' {
         return null_mut();
@@ -240,7 +233,6 @@ pub unsafe extern "C" fn remote_machine_disk_local(rm: *mut RemoteMachine, root:
 ///
 /// # Safety
 /// `rm` NULL or a machine, `local` and `root` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn remote_machine_mount_nth(rm: *const RemoteMachine, i: c_uint, local: *mut *const c_char,
                                                   root: *mut *const c_char) -> Gboolean {
     if rm.is_null() || (*rm).mount_point.is_null() {
@@ -292,7 +284,6 @@ unsafe fn remote_get_config_path() -> *mut c_char {
 
 /// # Safety
 /// `app` NULL or the application, `id` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn remote_find_by_id(app: *mut AppData, id: *const c_char) -> *mut RemoteMachine {
     if app.is_null() || id.is_null() {
         return null_mut();
@@ -307,7 +298,6 @@ pub unsafe extern "C" fn remote_find_by_id(app: *mut AppData, id: *const c_char)
 
 /// # Safety
 /// `app` NULL or the application, `id` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn remote_folder_find(app: *mut AppData, id: *const c_char) -> *mut RemoteFolder {
     if app.is_null() || id.is_null() {
         return null_mut();
@@ -324,7 +314,6 @@ pub unsafe extern "C" fn remote_folder_find(app: *mut AppData, id: *const c_char
 ///
 /// # Safety
 /// `app` NULL or the application, `rm` NULL or a machine.
-#[no_mangle]
 pub unsafe extern "C" fn remote_machine_folder(app: *mut AppData, rm: *const RemoteMachine) -> *mut RemoteFolder {
     if rm.is_null() {
         null_mut()
@@ -346,7 +335,6 @@ unsafe fn folder_name(name: *const c_char) -> *mut c_char {
 ///
 /// # Safety
 /// `app` NULL or the application, `name` and `icon` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn remote_folder_add(app: *mut AppData, name: *const c_char, icon: *const c_char)
                                            -> *mut RemoteFolder {
     if app.is_null() {
@@ -372,7 +360,6 @@ pub unsafe extern "C" fn remote_folder_add(app: *mut AppData, name: *const c_cha
 ///
 /// # Safety
 /// `app` NULL or the application, `folder` NULL or one of its folders.
-#[no_mangle]
 pub unsafe extern "C" fn remote_folder_remove(app: *mut AppData, folder: *mut RemoteFolder) {
     if app.is_null() || folder.is_null() {
         return;
@@ -391,7 +378,6 @@ pub unsafe extern "C" fn remote_folder_remove(app: *mut AppData, folder: *mut Re
 ///
 /// # Safety
 /// `app` NULL or the application, `folder` NULL or a folder.
-#[no_mangle]
 pub unsafe extern "C" fn remote_folder_count(app: *mut AppData, folder: *const RemoteFolder) -> c_uint {
     if app.is_null() || folder.is_null() {
         return 0;
@@ -406,7 +392,6 @@ pub unsafe extern "C" fn remote_folder_count(app: *mut AppData, folder: *const R
 ///
 /// # Safety
 /// `rm` NULL or a machine, `folder` NULL or a folder.
-#[no_mangle]
 pub unsafe extern "C" fn remote_machine_set_folder(rm: *mut RemoteMachine, folder: *const RemoteFolder) {
     if rm.is_null() {
         return;
@@ -419,7 +404,6 @@ pub unsafe extern "C" fn remote_machine_set_folder(rm: *mut RemoteMachine, folde
 ///
 /// # Safety
 /// `rm` a machine.
-#[no_mangle]
 pub unsafe extern "C" fn remote_machine_target(rm: *const RemoteMachine) -> SshTarget {
     SshTarget { host: (*rm).host, user: (*rm).user, port: (*rm).port, identity_file: (*rm).identity_file }
 }
@@ -428,7 +412,6 @@ pub unsafe extern "C" fn remote_machine_target(rm: *const RemoteMachine) -> SshT
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_get_active_machine(app: *mut AppData) -> *mut RemoteMachine {
     if app.is_null() || (*app).current_remote_id.is_null() {
         return null_mut();
@@ -624,7 +607,6 @@ unsafe fn parse_ssh_config(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_reload_ssh_config(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -647,7 +629,6 @@ pub unsafe extern "C" fn remote_reload_ssh_config(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_init(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -661,7 +642,6 @@ pub unsafe extern "C" fn remote_init(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_free(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -693,7 +673,6 @@ unsafe fn escape(s: *const c_char) -> *mut c_char {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_save(app: *mut AppData) {
     if app.is_null() {
         return;

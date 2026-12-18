@@ -112,7 +112,6 @@ unsafe fn surface_from_pixbuf(pb: *mut pixbuf::GdkPixbuf) -> *mut cairo::cairo_s
 ///
 /// # Safety
 /// `cr` NULL or a cairo context, `full_path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_draw_cropped_image(cr: *mut cairo::cairo_t, full_path: *const c_char, crop_x: f64,
                                                    crop_y: f64, crop_w: f64, crop_h: f64, dest_w: c_int,
                                                    dest_h: c_int) {
@@ -425,7 +424,6 @@ unsafe fn connect<F: Copy>(object: *mut c_void, signal: &CStr, handler: F, data:
 ///
 /// # Safety
 /// `parent_window` NULL or a window, `full_path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_crop_dialog_show(parent_window: *mut gtk::GtkWindow, full_path: *const c_char, x: f64,
                                                  y: f64, w: f64, h: f64, on_done: CanvasCropCallback,
                                                  user_data: *mut c_void, destroy: gl::GDestroyNotify) {

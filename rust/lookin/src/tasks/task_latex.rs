@@ -118,7 +118,6 @@ unsafe fn add_candidates(dir: *const c_char, prefix: &[u8], skip: *const c_char,
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn task_latex_root(path: *const c_char) -> *mut c_char {
     let Some(p) = cstr(path).filter(|p| p.ends_with(b".tex")) else { return null_mut() };
     let Some(own) = read_text(path) else { return null_mut() };
@@ -167,7 +166,6 @@ pub unsafe extern "C" fn task_latex_root(path: *const c_char) -> *mut c_char {
 
 /// # Safety
 /// `root` and `ext` are C strings.
-#[no_mangle]
 pub unsafe extern "C" fn task_latex_output(root: *const c_char, ext: *const c_char) -> *mut c_char {
     let r = cstr(root).unwrap_or_default();
     let stem = r.strip_suffix(b".tex").unwrap_or(r);
@@ -197,7 +195,6 @@ unsafe extern "C" fn def_free(p: *mut c_void) {
 
 /// # Safety
 /// `root` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn task_latex_tasks(root: *const c_char) -> *mut GPtrArray {
     let tasks = glib::g_ptr_array_new_with_free_func(Some(def_free));
     if root.is_null() {

@@ -45,7 +45,6 @@ fn equal(a: &EditorStamp, b: &EditorStamp) -> bool {
 
 /// # Safety
 /// `path` is NULL or a C string; `out` is NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn editor_stamp_read(path: *const c_char, out: *mut EditorStamp) -> Gboolean {
     let s = read(path);
     if !out.is_null() {
@@ -56,7 +55,6 @@ pub unsafe extern "C" fn editor_stamp_read(path: *const c_char, out: *mut Editor
 
 /// # Safety
 /// `a` and `b` are NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn editor_stamp_equal(a: *const EditorStamp, b: *const EditorStamp) -> Gboolean {
     match (a.as_ref(), b.as_ref()) {
         (Some(a), Some(b)) => equal(a, b) as Gboolean,
@@ -66,7 +64,6 @@ pub unsafe extern "C" fn editor_stamp_equal(a: *const EditorStamp, b: *const Edi
 
 /// # Safety
 /// `path` is NULL or a C string; `recorded` and `current` are NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn editor_stamp_changed(path: *const c_char, recorded: *const EditorStamp, current: *mut EditorStamp) -> Gboolean {
     let now = read(path);
     if !current.is_null() {

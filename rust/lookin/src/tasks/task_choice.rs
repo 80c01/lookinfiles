@@ -24,7 +24,6 @@ extern "C" {
     fn g_strv_length(v: *mut *mut c_char) -> u32;
 }
 
-#[no_mangle]
 pub extern "C" fn task_choice_path() -> *mut c_char {
     let dir = app_config_dir();
     // SAFETY: dir is a C string; the list ends with NULL
@@ -41,7 +40,6 @@ unsafe extern "C" fn free_def(p: *mut c_void) {
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn task_choice_load(path: *const c_char) -> *mut GHashTable {
     let chosen = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(free_def));
     let kf = g_key_file_new();
@@ -81,7 +79,6 @@ fn group_name_ok(name: Option<&[u8]>) -> bool {
 
 /// # Safety
 /// `path` is a C string; `chosen` maps C strings to TaskDef*.
-#[no_mangle]
 pub unsafe extern "C" fn task_choice_save(path: *const c_char, chosen: *mut GHashTable, error: *mut *mut c_void) -> Gboolean {
     let kf = g_key_file_new();
     for (key, value) in glib::hash_table_pairs(chosen) {

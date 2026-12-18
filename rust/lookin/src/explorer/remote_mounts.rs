@@ -36,7 +36,6 @@ fn created(path: Option<Vec<u8>>) -> *mut c_char {
     strdup(&path)
 }
 
-#[no_mangle]
 pub extern "C" fn remote_mounts_root() -> *mut c_char {
     // SAFETY: a new string or NULL, freed by build_in()
     created(unsafe { build_in(app_runtime_dir(), b"remotes") })
@@ -44,7 +43,6 @@ pub extern "C" fn remote_mounts_root() -> *mut c_char {
 
 /// # Safety
 /// `machine_id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn remote_mounts_dir(machine_id: *const c_char) -> *mut c_char {
     let Some(id) = cstr(machine_id).filter(|i| !i.is_empty()) else { return null_mut() };
     created(build_in(remote_mounts_root(), id))
@@ -88,7 +86,6 @@ pub fn parse(mounts_text: &[u8], root: &[u8]) -> Vec<Vec<u8>> {
 
 /// # Safety
 /// `mounts_text` and `root` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn remote_mounts_parse(mounts_text: *const c_char, root: *const c_char) -> *mut GPtrArray {
     let found = match (cstr(mounts_text), cstr(root)) {
         (Some(text), Some(root)) => parse(text, root),
@@ -110,7 +107,6 @@ fn is_mounted(path: &[u8]) -> bool {
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn remote_mounts_is_mounted(path: *const c_char) -> Gboolean {
     cstr(path).is_some_and(is_mounted) as Gboolean
 }
@@ -121,7 +117,6 @@ fn owner_file(path: &[u8]) -> std::path::PathBuf {
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn remote_mounts_claim(path: *const c_char) {
     if cfg!(unix) {
         if let Some(path) = cstr(path) {
@@ -146,7 +141,6 @@ fn owner(path: &[u8]) -> c_int {
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn remote_mounts_owner(path: *const c_char) -> c_int {
     cstr(path).map_or(0, owner)
 }
@@ -191,7 +185,6 @@ fn unmount(path: &[u8]) -> bool {
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn remote_mounts_unmount(path: *const c_char) -> Gboolean {
     cstr(path).map_or(true, unmount) as Gboolean
 }
@@ -226,7 +219,6 @@ fn cleanup_root(root: &[u8], owners: bool) -> c_uint {
     count
 }
 
-#[no_mangle]
 pub extern "C" fn remote_mounts_cleanup_stale() -> c_uint {
     let mut count = 0;
     let root = remote_mounts_root();

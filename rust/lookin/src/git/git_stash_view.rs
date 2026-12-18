@@ -577,7 +577,6 @@ unsafe fn start_read(v: &mut GitStashView) {
 ///
 /// # Safety
 /// `v` is NULL or a view; `root` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_stash_view_set_root(v: *mut GitStashView, root: *const c_char) {
     if v.is_null() {
         return;
@@ -977,7 +976,6 @@ unsafe extern "C" fn on_row_unbind(_factory: *mut gtk::GtkSignalListItemFactory,
 ///
 /// # Safety
 /// `v` is NULL or a view.
-#[no_mangle]
 pub unsafe extern "C" fn git_stash_view_cancel(v: *mut GitStashView) {
     if !v.is_null() {
         cancel_reads(&mut *v);
@@ -998,7 +996,6 @@ unsafe extern "C" fn git_stash_view_free(data: *mut c_void) {
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn git_stash_view_new(app: *mut AppData) -> *mut GitStashView {
     ensure_css();
     let v = Box::into_raw(Box::new(GitStashView { app, widget: null_mut(), groups: null_mut(), tree: null_mut(),
@@ -1094,7 +1091,6 @@ pub unsafe extern "C" fn git_stash_view_new(app: *mut AppData) -> *mut GitStashV
 
 /// # Safety
 /// `v` is NULL or a view.
-#[no_mangle]
 pub unsafe extern "C" fn git_stash_view_widget(v: *mut GitStashView) -> *mut Widget {
     if v.is_null() {
         null_mut()

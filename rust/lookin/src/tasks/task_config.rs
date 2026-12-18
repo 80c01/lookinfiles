@@ -391,7 +391,6 @@ unsafe fn table_task(t: &TaskTable, dir: *const c_char) -> *mut TaskDef {
 
 /// # Safety
 /// `dir` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn task_config_path(dir: *const c_char) -> *mut c_char {
     g_build_filename(dir, c".lookinfiles".as_ptr(), c"tasks.toml".as_ptr(), std::ptr::null::<c_char>())
 }
@@ -459,7 +458,6 @@ unsafe extern "C" fn def_free(p: *mut c_void) {
 /// # Safety
 /// `text` is NULL or a C string; `dir` NULL or a C string; `error` NULL or
 /// a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn task_config_parse(text: *const c_char, dir: *const c_char, error: *mut *mut c_void) -> *mut GPtrArray {
     let mut ps = Parser { t: cstr(text).unwrap_or_default(), p: 0, line: 1, error: None };
     let tables = parse(&mut ps).filter(|tables| tables.iter().all(|t| check_table(&mut ps, t)));

@@ -84,7 +84,6 @@ extern "C" {
 }
 
 /// libgit2 is initialised (once, until the process exits)
-#[no_mangle]
 pub extern "C" fn git_lib_ready() {
     static ONCE: Once = Once::new();
     // SAFETY: plain libgit2 call
@@ -97,7 +96,6 @@ pub extern "C" fn git_lib_ready() {
 ///
 /// # Safety
 /// `root` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_lib_open(root: *const c_char) -> *mut c_void {
     if root.is_null() {
         return null_mut();
@@ -122,7 +120,6 @@ unsafe fn append(out: *mut c_void, bytes: &[u8]) {
 ///
 /// # Safety
 /// The pointers libgit2 gives its print callback; `data` a GString.
-#[no_mangle]
 pub unsafe extern "C" fn git_lib_patch_line(delta: *const c_void, _hunk: *const c_void, line: *const c_void, data: *mut c_void) -> c_int {
     let delta = &*delta.cast::<DiffDelta>();
     let line = &*line.cast::<DiffLine>();
@@ -163,7 +160,6 @@ pub unsafe extern "C" fn git_lib_patch_line(delta: *const c_void, _hunk: *const 
 ///
 /// # Safety
 /// `obj` a git_object.
-#[no_mangle]
 pub unsafe extern "C" fn git_lib_short_id(obj: *const c_void) -> *mut c_char {
     let mut buf = GitBuf { ptr: null_mut(), reserved: 0, size: 0 };
     let id = if git_object_short_id(&mut buf, obj) == 0 && !buf.ptr.is_null() {
@@ -182,7 +178,6 @@ pub unsafe extern "C" fn git_lib_short_id(obj: *const c_void) -> *mut c_char {
 ///
 /// # Safety
 /// `when` a git_time.
-#[no_mangle]
 pub unsafe extern "C" fn git_lib_signature_date(when: *const c_void) -> *mut c_char {
     const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

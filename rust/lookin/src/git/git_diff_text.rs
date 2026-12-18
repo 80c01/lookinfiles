@@ -18,7 +18,6 @@ use std::ptr::{null, null_mut};
 ///
 /// # Safety
 /// `text` is NULL or a string of g_malloc().
-#[no_mangle]
 pub unsafe extern "C" fn git_diff_text_cut(text: *mut c_char, max_lines: c_uint) -> *mut c_char {
     if text.is_null() {
         return null_mut();
@@ -92,7 +91,6 @@ unsafe fn ensure_tags(buffer: *mut gtk::GtkTextBuffer) {
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer, `raw` NULL or a C string (valid UTF-8).
-#[no_mangle]
 pub unsafe extern "C" fn git_diff_text_show(buffer: *mut gtk::GtkTextBuffer, raw: *const c_char) {
     gtk::gtk_text_buffer_set_text(buffer, c"".as_ptr(), -1);
     if raw.is_null() || *raw == 0 {

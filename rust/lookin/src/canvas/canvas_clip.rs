@@ -49,7 +49,6 @@ unsafe fn doc_origin(doc: *const CanvasDoc) -> (c_int, c_int) {
 ///
 /// # Safety
 /// `p` the page.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_clip_duplicate(p: *mut CanvasPage) {
     if (*p).dir.is_null() {
         return;
@@ -64,7 +63,6 @@ pub unsafe extern "C" fn canvas_clip_duplicate(p: *mut CanvasPage) {
 ///
 /// # Safety
 /// `p` the page.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_clip_copy(p: *mut CanvasPage, cut: Gboolean) -> Gboolean {
     if (*p).dir.is_null() {
         return FALSE;
@@ -225,7 +223,6 @@ unsafe fn paste_blocks(p: *mut CanvasPage, at: bool, x: c_int, y: c_int) -> bool
 ///
 /// # Safety
 /// `p` the page.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_clip_paste(p: *mut CanvasPage) -> Gboolean {
     paste_blocks(p, false, 0, 0) as Gboolean
 }
@@ -282,7 +279,6 @@ unsafe extern "C" fn on_picture_read(source: *mut gobject::GObject, result: *mut
 ///
 /// # Safety
 /// `p` the page.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_clip_paste_picture(p: *mut CanvasPage, x: c_int, y: c_int) -> Gboolean {
     if (*p).dir.is_null() {
         return FALSE;
@@ -331,7 +327,6 @@ unsafe fn paste_text(p: *mut CanvasPage, x: c_int, y: c_int) -> bool {
 ///
 /// # Safety
 /// `p` the page.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_clip_can_paste(p: *mut CanvasPage) -> Gboolean {
     if (*p).dir.is_null() {
         return FALSE;
@@ -347,7 +342,6 @@ pub unsafe extern "C" fn canvas_clip_can_paste(p: *mut CanvasPage) -> Gboolean {
 ///
 /// # Safety
 /// `p` the page.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_clip_paste_at(p: *mut CanvasPage, x: c_int, y: c_int) -> Gboolean {
     (paste_blocks(p, true, x, y) || canvas_clip_paste_picture(p, x, y) != 0 || paste_text(p, x, y)) as Gboolean
 }

@@ -37,7 +37,6 @@ unsafe fn is_pixbuf(p: *mut GdkPixbuf) -> bool {
 ///
 /// # Safety
 /// A pixbuf.
-#[no_mangle]
 pub unsafe extern "C" fn texture_new_for_pixbuf(pixbuf: *mut GdkPixbuf) -> *mut gdkffi::GdkTexture {
     if !is_pixbuf(pixbuf) {
         return_if_fail_warning(c"texture_new_for_pixbuf", c"GDK_IS_PIXBUF(pixbuf)");
@@ -62,7 +61,6 @@ pub unsafe extern "C" fn texture_new_for_pixbuf(pixbuf: *mut GdkPixbuf) -> *mut 
 ///
 /// # Safety
 /// NULL or len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn pixbuf_from_bytes(data: *const u8, len: usize, max_width: c_int) -> *mut GdkPixbuf {
     if data.is_null() || len == 0 {
         return null_mut();
@@ -95,7 +93,6 @@ pub unsafe extern "C" fn pixbuf_from_bytes(data: *const u8, len: usize, max_widt
 ///
 /// # Safety
 /// NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn pixbuf_from_data_uri(uri: *const c_char, max_width: c_int) -> *mut GdkPixbuf {
     if uri.is_null() || gl::g_str_has_prefix(uri, c"data:image/".as_ptr()) == FALSE {
         return null_mut();
@@ -118,7 +115,6 @@ static IMAGE_FILE_FUNC: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 
 /// # Safety
 /// NULL or a function taking a C string and returning a new one or NULL.
-#[no_mangle]
 pub unsafe extern "C" fn image_file_set_func(func: ImageFileFunc) {
     IMAGE_FILE_FUNC.store(func.map_or(null_mut(), |f| f as *mut c_void), Ordering::Relaxed);
 }
@@ -129,7 +125,6 @@ pub unsafe extern "C" fn image_file_set_func(func: ImageFileFunc) {
 ///
 /// # Safety
 /// NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn image_file_local(path: *const c_char) -> *mut c_char {
     if path.is_null() {
         return null_mut();
@@ -179,7 +174,6 @@ unsafe fn webp_still(path: *const c_char, max_width: c_int) -> *mut GdkPixbuf {
 ///
 /// # Safety
 /// len bytes at head.
-#[no_mangle]
 pub unsafe extern "C" fn file_may_be_animated(head: *const u8, len: usize) -> Gboolean {
     let gif = len >= 6 && std::slice::from_raw_parts(head, 4) == b"GIF8";
     (gif || webp_is_webp(head, len) != FALSE) as Gboolean
@@ -195,7 +189,6 @@ fn animated_file_quark() -> gl::GQuark {
 ///
 /// # Safety
 /// A pixbuf.
-#[no_mangle]
 pub unsafe extern "C" fn pixbuf_animated_file(pix: *mut GdkPixbuf) -> *const c_char {
     gobject::g_object_get_qdata(pix.cast(), animated_file_quark()) as *const c_char
 }
@@ -205,7 +198,6 @@ pub unsafe extern "C" fn pixbuf_animated_file(pix: *mut GdkPixbuf) -> *const c_c
 ///
 /// # Safety
 /// NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn pixbuf_from_file(path: *const c_char, max_width: c_int) -> *mut GdkPixbuf {
     let (mut w, mut h): (c_int, c_int) = (0, 0);
     if path.is_null() {
@@ -342,7 +334,6 @@ glib::wrapper! {
 }
 
 /// The GType of LookinFitImage (G_DECLARE_FINAL_TYPE)
-#[no_mangle]
 pub extern "C" fn lookin_fit_image_get_type() -> glib::ffi::GType {
     use glib::translate::IntoGlib;
     LookinFitImage::static_type().into_glib()
@@ -357,7 +348,6 @@ unsafe fn fit_of(fit: *mut c_void) -> LookinFitImage {
 ///
 /// # Safety
 /// A LookinFitImage.
-#[no_mangle]
 pub unsafe extern "C" fn fit_image_expect_animation(fit: *mut c_void) {
     fit_of(fit).imp().animated.set(true);
 }
@@ -366,7 +356,6 @@ pub unsafe extern "C" fn fit_image_expect_animation(fit: *mut c_void) {
 ///
 /// # Safety
 /// A LookinFitImage and a paintable.
-#[no_mangle]
 pub unsafe extern "C" fn fit_image_set_animation(fit: *mut c_void, animation: *mut gdkffi::GdkPaintable) {
     let fit = fit_of(fit);
     let imp = fit.imp();
@@ -403,7 +392,6 @@ fn fit_image_resize(fit: &LookinFitImage) {
 ///
 /// # Safety
 /// A texture; NULL or a text view.
-#[no_mangle]
 pub unsafe extern "C" fn fit_image_new(texture: *mut gdkffi::GdkTexture, view: *mut gtk4::ffi::GtkTextView)
                                        -> *mut gdkffi::GdkPaintable {
     if texture.is_null() || gobject::g_type_check_instance_is_a(texture.cast(), gdkffi::gdk_texture_get_type()) == FALSE

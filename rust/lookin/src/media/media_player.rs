@@ -984,7 +984,6 @@ mod player {
 }
 
 /// A new stream with no file
-#[no_mangle]
 pub extern "C" fn media_player_new() -> *mut GtkMediaStream {
     #[cfg(have_gstreamer)]
     {
@@ -1001,7 +1000,6 @@ pub extern "C" fn media_player_new() -> *mut GtkMediaStream {
 ///
 /// # Safety
 /// stream: NULL or a GtkMediaStream.
-#[no_mangle]
 pub unsafe extern "C" fn media_player_track_labels(stream: *mut GtkMediaStream, kind: c_int) -> *mut *mut c_char {
     #[cfg(have_gstreamer)]
     {
@@ -1018,7 +1016,6 @@ pub unsafe extern "C" fn media_player_track_labels(stream: *mut GtkMediaStream, 
 ///
 /// # Safety
 /// stream: NULL or a GtkMediaStream.
-#[no_mangle]
 pub unsafe extern "C" fn media_player_get_track(stream: *mut GtkMediaStream, kind: c_int) -> c_int {
     #[cfg(have_gstreamer)]
     {
@@ -1035,7 +1032,6 @@ pub unsafe extern "C" fn media_player_get_track(stream: *mut GtkMediaStream, kin
 ///
 /// # Safety
 /// stream: NULL or a GtkMediaStream.
-#[no_mangle]
 pub unsafe extern "C" fn media_player_set_track(stream: *mut GtkMediaStream, kind: c_int, index: c_int) {
     #[cfg(have_gstreamer)]
     player::set_track(stream, kind, index);
@@ -1048,7 +1044,6 @@ pub unsafe extern "C" fn media_player_set_track(stream: *mut GtkMediaStream, kin
 ///
 /// # Safety
 /// stream: NULL or a GtkMediaStream.
-#[no_mangle]
 pub unsafe extern "C" fn media_player_cycle_track(stream: *mut GtkMediaStream, kind: c_int) -> gl::gboolean {
     let labels = media_player_track_labels(stream, kind);
     let n = if labels.is_null() { 0 } else { gl::g_strv_length(labels) as c_int };
@@ -1073,7 +1068,6 @@ pub unsafe extern "C" fn media_player_cycle_track(stream: *mut GtkMediaStream, k
 ///
 /// # Safety
 /// stream: NULL or a GtkMediaStream; object a GObject.
-#[no_mangle]
 pub unsafe extern "C" fn media_player_connect_tracks_changed(stream: *mut GtkMediaStream,
                                                              callback: Option<unsafe extern "C" fn()>,
                                                              object: *mut c_void) {

@@ -405,7 +405,6 @@ fn is_elf(head: &[u8]) -> bool {
 
 /// # Safety
 /// `head` holds len bytes, or is NULL.
-#[no_mangle]
 pub unsafe extern "C" fn elf_info_is_elf(head: *const u8, len: usize) -> Gboolean {
     (!head.is_null() && len >= 4 && is_elf(std::slice::from_raw_parts(head, 4))) as Gboolean
 }
@@ -517,7 +516,6 @@ unsafe fn into_c(result: Result<Info, std::ffi::CString>, error: *mut *mut c_cha
 
 /// # Safety
 /// `read` reads from ctx; `error` is NULL or a string location.
-#[no_mangle]
 pub unsafe extern "C" fn elf_info_read(read: ElfReadFunc, ctx: *mut c_void, error: *mut *mut c_char) -> *mut ElfInfo {
     let mut f = |offset: u64, buf: &mut [u8]| read(ctx, offset, buf.as_mut_ptr().cast(), buf.len()) != 0;
     into_c(read_elf(&mut f), error)
@@ -525,7 +523,6 @@ pub unsafe extern "C" fn elf_info_read(read: ElfReadFunc, ctx: *mut c_void, erro
 
 /// # Safety
 /// `path` is a C string; `error` is NULL or a string location.
-#[no_mangle]
 pub unsafe extern "C" fn elf_info_read_file(path: *const c_char, error: *mut *mut c_char) -> *mut ElfInfo {
     let Ok(mut file) = std::fs::File::open(glib::path_from_bytes(cstr(path).unwrap_or_default())) else {
         return into_c(Err(tr("Cannot open the file")), error);
@@ -536,7 +533,6 @@ pub unsafe extern "C" fn elf_info_read_file(path: *const c_char, error: *mut *mu
 
 /// # Safety
 /// `data` holds len bytes; `error` is NULL or a string location.
-#[no_mangle]
 pub unsafe extern "C" fn elf_info_read_data(data: *const u8, len: usize, error: *mut *mut c_char) -> *mut ElfInfo {
     let bytes: &[u8] = if data.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(data, len) };
     let mut f = |offset: u64, buf: &mut [u8]| {
@@ -551,7 +547,6 @@ pub unsafe extern "C" fn elf_info_read_data(data: *const u8, len: usize, error: 
 
 /// # Safety
 /// `info` is NULL or from elf_info_read().
-#[no_mangle]
 pub unsafe extern "C" fn elf_info_free(info: *mut ElfInfo) {
     let Some(i) = info.as_mut() else { return };
     for p in [i.interpreter, i.soname, i.rpath, i.runpath, i.build_id] {
@@ -588,14 +583,12 @@ fn machine_name(machine: u16) -> Vec<u8> {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn elf_info_machine_name(machine: u16) -> *mut c_char {
     strdup(&machine_name(machine))
 }
 
 /// # Safety
 /// `info` is from elf_info_read().
-#[no_mangle]
 pub unsafe extern "C" fn elf_info_type_name(info: *const ElfInfo) -> *const c_char {
     let i = &*info;
     match i.elf_type {
@@ -644,7 +637,6 @@ unsafe fn strings<'a>(a: *const GPtrArray) -> Vec<&'a [u8]> {
 
 /// # Safety
 /// `info` is from elf_info_read().
-#[no_mangle]
 pub unsafe extern "C" fn elf_info_format(info: *const ElfInfo) -> *mut c_char {
     let i = &*info;
     let mut out = Vec::new();

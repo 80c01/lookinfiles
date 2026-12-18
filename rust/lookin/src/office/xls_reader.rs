@@ -517,7 +517,6 @@ unsafe fn set_error(error: *mut *mut c_void, code: c_int, message: &CStr) {
 /// # Safety
 /// `ole` is an OleReader; `encrypted` NULL or a gboolean; `error` NULL or a
 /// GError location
-#[no_mangle]
 pub unsafe extern "C" fn xls_reader_read(ole: *mut OleReader, max_sheets: c_uint, max_rows: c_uint, encrypted: *mut Gboolean, error: *mut *mut c_void) -> *mut Workbook {
     if !encrypted.is_null() {
         *encrypted = 0;

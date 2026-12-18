@@ -93,7 +93,6 @@ unsafe fn append(a: *mut GArray, p: CanvasPoint) {
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_draw_update(it: *mut CanvasItem, x0: f64, y0: f64, mut x1: f64, mut y1: f64,
                                             shift: Gboolean) {
     if it.is_null() || (*it).kind != CANVAS_BLOCK_SHAPE {
@@ -123,7 +122,6 @@ pub unsafe extern "C" fn canvas_draw_update(it: *mut CanvasItem, x0: f64, y0: f6
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_draw_add_point(it: *mut CanvasItem, x: f64, y: f64) {
     if it.is_null() || (*it).kind != CANVAS_BLOCK_SHAPE {
         return;
@@ -146,7 +144,6 @@ pub unsafe extern "C" fn canvas_draw_add_point(it: *mut CanvasItem, x: f64, y: f
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_draw_finish(it: *mut CanvasItem) {
     if it.is_null() || (*it).kind != CANVAS_BLOCK_SHAPE {
         return;
@@ -183,7 +180,6 @@ pub unsafe extern "C" fn canvas_draw_finish(it: *mut CanvasItem) {
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_draw_is_line(it: *const CanvasItem) -> Gboolean {
     (!it.is_null()
         && (*it).kind == CANVAS_BLOCK_SHAPE
@@ -205,7 +201,6 @@ fn max0(v: f64) -> f64 {
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_draw_get_points(it: *const CanvasItem) -> *mut GArray {
     let pts = if it.is_null() { null_mut() } else { (*it).points };
     if canvas_draw_is_line(it) == 0 || pts.is_null() || (*pts).len < 2 {
@@ -231,7 +226,6 @@ pub unsafe extern "C" fn canvas_draw_get_points(it: *const CanvasItem) -> *mut G
 ///
 /// # Safety
 /// `it` NULL or an item, the others writable.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_draw_get_ends(it: *const CanvasItem, x0: *mut f64, y0: *mut f64, x1: *mut f64,
                                               y1: *mut f64) -> Gboolean {
     let pts = canvas_draw_get_points(it);
@@ -253,7 +247,6 @@ pub unsafe extern "C" fn canvas_draw_get_ends(it: *const CanvasItem, x0: *mut f6
 ///
 /// # Safety
 /// `it` NULL or an item, `pts` NULL or a GArray of CanvasPoint.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_draw_set_points(it: *mut CanvasItem, pts: *const GArray) {
     if canvas_draw_is_line(it) == 0 || pts.is_null() || (*pts).len < 2 {
         return;

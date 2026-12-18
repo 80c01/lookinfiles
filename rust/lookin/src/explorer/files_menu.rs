@@ -387,7 +387,6 @@ unsafe extern "C" fn on_side_button(gesture: *mut gtk::GtkGestureClick, _n_press
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn files_menu_attach(app: *mut AppData) {
     if app.is_null() || (*app).tree_view.is_null() {
         return;

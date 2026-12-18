@@ -222,7 +222,6 @@ unsafe fn record_cmdline(e: E, text: &[u8], end_key: u32) {
 
 /// # Safety
 /// `e` is an engine; `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_cmdline_submit(e: E, text: *const c_char) {
     if (*e).mode != MODE_CMDLINE {
         return;
@@ -264,7 +263,6 @@ pub unsafe extern "C" fn vim_engine_cmdline_submit(e: E, text: *const c_char) {
 
 /// # Safety
 /// `e` is an engine.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_cmdline_cancel(e: E) {
     if (*e).mode != MODE_CMDLINE {
         return;
@@ -284,7 +282,6 @@ pub unsafe extern "C" fn vim_engine_cmdline_cancel(e: E) {
 
 /// # Safety
 /// `e` is an engine; `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_cmdline_changed(e: E, text: *const c_char) {
     if (*e).mode != MODE_CMDLINE || ((*e).cl_prompt != b'/' as u32 && (*e).cl_prompt != b'?' as u32) {
         return;
@@ -319,7 +316,6 @@ pub unsafe extern "C" fn vim_engine_cmdline_changed(e: E, text: *const c_char) {
 
 /// # Safety
 /// `e` is an engine; `prefix` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_cmdline_history(e: E, dir: c_int, prefix: *const c_char) -> *mut c_char {
     let h = history(e, (*e).cl_prompt);
     let mut pos = (*e).hist_pos;
@@ -363,7 +359,6 @@ fn add_matches(out: &mut Vec<Vec<u8>>, prefix: &[u8], typed: &[u8], names: &[&[u
 
 /// # Safety
 /// `text` NULL or a C string; `word_start` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_cmdline_matches(_e: E, text: *const c_char, word_start: *mut usize) -> *mut *mut c_char {
     if !word_start.is_null() {
         *word_start = 0;

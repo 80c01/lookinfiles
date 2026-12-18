@@ -393,7 +393,6 @@ type TooltipHandler = unsafe extern "C" fn(*mut Widget, c_int, c_int, Gboolean, 
 
 /// # Safety
 /// `handlers` is NULL or valid; its functions take its data.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_wheel_new(handlers: *const DiskUsageWheelHandlers) -> *mut Widget {
     let handlers = handlers.as_ref().copied().unwrap_or(DiskUsageWheelHandlers { selected: None, open: None,
                                                                                   reveal: None, up: None,
@@ -431,7 +430,6 @@ unsafe fn wheel_state(wheel: *mut Widget) -> *mut Wheel {
 ///
 /// # Safety
 /// `wheel` is NULL or a widget, `node` NULL or a node alive until the next call.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_wheel_show(wheel: *mut Widget, node: *mut DiskNode) {
     let Some(w) = wheel_state(wheel).as_mut() else { return };
     w.node = node;
@@ -444,7 +442,6 @@ pub unsafe extern "C" fn disk_usage_wheel_show(wheel: *mut Widget, node: *mut Di
 ///
 /// # Safety
 /// `wheel` is NULL or a widget, `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_wheel_select(wheel: *mut Widget, name: *const c_char) {
     let Some(w) = wheel_state(wheel).as_mut() else { return };
     if glib::g_strcmp0(w.selected, name) == 0 {

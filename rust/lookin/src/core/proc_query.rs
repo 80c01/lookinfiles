@@ -177,14 +177,12 @@ impl ProcQuery {
 
 /// # Safety
 /// `text` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn proc_query_parse(text: *const c_char) -> *mut ProcQuery {
     cstr(text).and_then(parse).map_or(std::ptr::null_mut(), |q| Box::into_raw(Box::new(q)))
 }
 
 /// # Safety
 /// `q` is NULL or from proc_query_parse().
-#[no_mangle]
 pub unsafe extern "C" fn proc_query_free(q: *mut ProcQuery) {
     if !q.is_null() {
         drop(Box::from_raw(q));
@@ -193,21 +191,18 @@ pub unsafe extern "C" fn proc_query_free(q: *mut ProcQuery) {
 
 /// # Safety
 /// `q` is NULL or a query.
-#[no_mangle]
 pub unsafe extern "C" fn proc_query_has_conditions(q: *const ProcQuery) -> Gboolean {
     q.as_ref().is_some_and(|q| !q.conds.is_empty()) as Gboolean
 }
 
 /// # Safety
 /// `q` is NULL or a query; `row` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn proc_query_match_words(q: *const ProcQuery, row: *const ProcQueryRow) -> Gboolean {
     q.as_ref().map_or(true, |q| q.match_words(&*row)) as Gboolean
 }
 
 /// # Safety
 /// `q` is NULL or a query; `row` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn proc_query_match_values(q: *const ProcQuery, row: *const ProcQueryRow) -> Gboolean {
     q.as_ref().map_or(true, |q| q.match_values(&*row)) as Gboolean
 }

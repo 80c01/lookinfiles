@@ -472,7 +472,6 @@ unsafe extern "C" fn on_outline(app: *mut AppData, tab: *mut EditorTab, entries:
 
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn code_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*app).window.is_null() {
         return;

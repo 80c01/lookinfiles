@@ -147,7 +147,6 @@ impl Cache {
 
 /// # Safety
 /// `path` is a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn pptx_read_deck(path: *const c_char, error: *mut *mut c_void) -> *mut SlideDeck {
     let zip = zip_reader_open(path, error);
     if zip.is_null() {
@@ -207,7 +206,6 @@ pub unsafe extern "C" fn pptx_read_deck(path: *const c_char, error: *mut *mut c_
 /// # Safety
 /// `path` is a C string; `name` and `size_text` NULL or C strings;
 /// `n_slides` NULL or a location; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn pptx_file_preview(path: *const c_char, name: *const c_char, size_text: *const c_char, n_slides: *mut c_uint, zoom: f64, max_drawn: c_uint, error: *mut *mut c_void) -> *mut PreviewDoc {
     let deck = pptx_read_deck(path, error);
     if deck.is_null() {

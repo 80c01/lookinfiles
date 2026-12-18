@@ -105,7 +105,6 @@ unsafe fn items<'a, T>(array: *const GArray) -> &'a mut [T] {
     std::slice::from_raw_parts_mut((*array).data.cast(), (*array).len as usize)
 }
 
-#[no_mangle]
 pub extern "C" fn md_out_new() -> *mut MdOut {
     let size = |n: usize| n as u32;
     // SAFETY: plain GLib allocations, filled before they are returned
@@ -124,7 +123,6 @@ pub extern "C" fn md_out_new() -> *mut MdOut {
 
 /// # Safety
 /// `out` is NULL or from md_out_new().
-#[no_mangle]
 pub unsafe extern "C" fn md_out_free(out: *mut MdOut) {
     if out.is_null() {
         return;
@@ -139,14 +137,12 @@ pub unsafe extern "C" fn md_out_free(out: *mut MdOut) {
 
 /// # Safety
 /// `out` is from md_out_new().
-#[no_mangle]
 pub unsafe extern "C" fn md_out_offset(out: *const MdOut) -> c_int {
     (*out).n_chars
 }
 
 /// # Safety
 /// `out` is from md_out_new().
-#[no_mangle]
 pub unsafe extern "C" fn md_out_line(out: *const MdOut) -> c_int {
     (*out).n_lines
 }
@@ -160,7 +156,6 @@ unsafe fn append(out: *mut MdOut, text: &[u8]) {
 /// # Safety
 /// `out` is from md_out_new(); `text` is NULL, a C string (len < 0) or
 /// holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn md_out_append(out: *mut MdOut, text: *const c_char, len: isize) {
     if text.is_null() {
         return;
@@ -171,7 +166,6 @@ pub unsafe extern "C" fn md_out_append(out: *mut MdOut, text: *const c_char, len
 
 /// # Safety
 /// `out` is from md_out_new(); `text` and `tag` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn md_out_append_tagged(out: *mut MdOut, text: *const c_char, tag: *const c_char) {
     let start = (*out).n_chars;
     md_out_append(out, text, -1);
@@ -180,7 +174,6 @@ pub unsafe extern "C" fn md_out_append_tagged(out: *mut MdOut, text: *const c_ch
 
 /// # Safety
 /// `out` is from md_out_new(); `tag` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn md_out_tag_from(out: *mut MdOut, start: c_int, tag: *const c_char) {
     if tag.is_null() || start >= (*out).n_chars {
         return;
@@ -190,7 +183,6 @@ pub unsafe extern "C" fn md_out_tag_from(out: *mut MdOut, start: c_int, tag: *co
 
 /// # Safety
 /// `out` is from md_out_new(); `url` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn md_out_link_from(out: *mut MdOut, start: c_int, url: *const c_char) {
     if url.is_null() || start >= (*out).n_chars {
         return;
@@ -221,14 +213,12 @@ fn object(kind: c_int, offset: c_int) -> MdObject {
 
 /// # Safety
 /// `out` is from md_out_new(); `image` is a GObject.
-#[no_mangle]
 pub unsafe extern "C" fn md_out_add_image(out: *mut MdOut, image: *mut c_void) {
     add_object(out, MdObject { image: g_object_ref(image), ..object(OBJECT_IMAGE, (*out).n_chars) }, true);
 }
 
 /// # Safety
 /// `out` is from md_out_new(); `glyph` and `tag` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn md_out_add_glyph(out: *mut MdOut, glyph: *const c_char, tag: *const c_char) {
     let start = (*out).n_chars;
     add_object(out, MdObject { name: glib::g_strdup(glyph), ..object(OBJECT_GLYPH, start) }, true);
@@ -238,7 +228,6 @@ pub unsafe extern "C" fn md_out_add_glyph(out: *mut MdOut, glyph: *const c_char,
 
 /// # Safety
 /// `out` is from md_out_new(); rows and aligns are owned by the object.
-#[no_mangle]
 pub unsafe extern "C" fn md_out_add_table(out: *mut MdOut, rows: *mut GPtrArray, aligns: *mut GPtrArray, cols: c_uint) {
     add_object(out, MdObject { rows, aligns, cols, ..object(OBJECT_TABLE, (*out).n_chars) }, true);
     append(out, b"\n");
@@ -246,7 +235,6 @@ pub unsafe extern "C" fn md_out_add_table(out: *mut MdOut, rows: *mut GPtrArray,
 
 /// # Safety
 /// `out` is from md_out_new(); `tex` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn md_out_add_math(out: *mut MdOut, tex: *const c_char, display: Gboolean) {
     let name = if display != 0 { glib::g_strdup(c"display".as_ptr()) } else { std::ptr::null_mut() };
     add_object(out, MdObject { text: glib::g_strdup(tex), name, ..object(OBJECT_MATH, (*out).n_chars) }, true);
@@ -254,7 +242,6 @@ pub unsafe extern "C" fn md_out_add_math(out: *mut MdOut, tex: *const c_char, di
 
 /// # Safety
 /// `out` is from md_out_new(); `tex` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn md_out_add_display_math(out: *mut MdOut, tex: *const c_char) {
     let text = &*(*out).text;
     if text.len > 0 && *text.str.add(text.len - 1) != b'\n' as c_char {
@@ -268,14 +255,12 @@ pub unsafe extern "C" fn md_out_add_display_math(out: *mut MdOut, tex: *const c_
 
 /// # Safety
 /// `out` is from md_out_new(); `code` and `info` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn md_out_add_code(out: *mut MdOut, start: c_int, code: *const c_char, info: *const c_char) {
     add_object(out, MdObject { name: glib::g_strdup(info), text: glib::g_strdup(code), ..object(OBJECT_CODE, start) }, false);
 }
 
 /// # Safety
 /// `out` is from md_out_new().
-#[no_mangle]
 pub unsafe extern "C" fn md_out_mark_source(out: *mut MdOut, line: c_int) {
     if let Some(last) = items::<MdSource>((*out).sources).last() {
         // Same offset: the lines since the last point printed nothing
@@ -294,14 +279,12 @@ fn last_at_or_before(sources: &[MdSource], key: impl Fn(&MdSource) -> c_int, val
 
 /// # Safety
 /// `sources` is NULL or a GArray of MdSource.
-#[no_mangle]
 pub unsafe extern "C" fn md_source_offset(sources: *const GArray, line: c_int) -> c_int {
     last_at_or_before(items(sources), |s| s.line, line).map_or(-1, |s| s.offset)
 }
 
 /// # Safety
 /// `sources` is NULL or a GArray of MdSource.
-#[no_mangle]
 pub unsafe extern "C" fn md_source_line(sources: *const GArray, offset: c_int) -> c_int {
     last_at_or_before(items(sources), |s| s.offset, offset).map_or(-1, |s| s.line)
 }

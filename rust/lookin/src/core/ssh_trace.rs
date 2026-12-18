@@ -92,7 +92,6 @@ unsafe extern "C" fn on_libssh_log(priority: c_int, function: *const c_char, buf
 }
 
 /// Read LOOKINFILES_SSH_LOG once
-#[no_mangle]
 pub extern "C" fn ssh_trace_setup() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
@@ -109,7 +108,6 @@ pub extern "C" fn ssh_trace_setup() {
 }
 
 /// Whether the log is on
-#[no_mangle]
 pub extern "C" fn ssh_trace_enabled() -> Gboolean {
     ON.load(Ordering::Acquire) as Gboolean
 }
@@ -118,7 +116,6 @@ pub extern "C" fn ssh_trace_enabled() -> Gboolean {
 ///
 /// # Safety
 /// `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_trace_text(text: *const c_char) {
     if ON.load(Ordering::Acquire) && !text.is_null() {
         write_line(CStr::from_ptr(text).to_bytes());
@@ -126,7 +123,6 @@ pub unsafe extern "C" fn ssh_trace_text(text: *const c_char) {
 }
 
 /// Route libssh's own messages of the calling thread to the log
-#[no_mangle]
 pub extern "C" fn ssh_trace_thread() {
     if !ON.load(Ordering::Acquire) {
         return;
@@ -142,7 +138,6 @@ pub extern "C" fn ssh_trace_thread() {
 ///
 /// # Safety
 /// `session` NULL or a libssh session.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_trace_session(session: *mut c_void) {
     if !ON.load(Ordering::Acquire) || session.is_null() {
         return;
@@ -172,7 +167,6 @@ pub unsafe extern "C" fn ssh_trace_session(session: *mut c_void) {
 ///
 /// # Safety
 /// `counter` a valid guint, only used atomically.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_trace_sample(counter: *mut c_uint) -> Gboolean {
     if !ON.load(Ordering::Acquire) {
         return 0;

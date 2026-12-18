@@ -111,7 +111,6 @@ unsafe fn current_layout(app: *mut AppData) -> Option<*mut VirtualLayout> {
 ///
 /// # Safety
 /// `app` is NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn app_nav_style(app: *mut AppData) -> c_int {
     if app.is_null() {
         return NAV_STYLE_NOTEPAD;
@@ -125,14 +124,12 @@ pub unsafe extern "C" fn app_nav_style(app: *mut AppData) -> c_int {
 
 /// # Safety
 /// `win` is a GtkWindow.
-#[no_mangle]
 pub unsafe extern "C" fn window_is_fullscreen(win: *mut GtkWindow) -> Gboolean {
     crate::test_hooks::gtk_window_is_fullscreen(win.cast())
 }
 
 /// # Safety
 /// `window` is a GtkWindow.
-#[no_mangle]
 pub unsafe extern "C" fn toggle_fullscreen(window: *mut GtkWindow) {
     if window_is_fullscreen(window) != 0 {
         crate::test_hooks::gtk_window_unfullscreen(window.cast());
@@ -146,7 +143,6 @@ pub unsafe extern "C" fn toggle_fullscreen(window: *mut GtkWindow) {
 ///
 /// # Safety
 /// `app` is NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn get_workspace_total_width(app: *mut AppData) -> c_int {
     if app.is_null() {
         return 0;
@@ -232,7 +228,6 @@ unsafe fn focused_notebook(app: *mut AppData, panel: Option<&gtk4::Widget>, focu
 ///
 /// # Safety
 /// `app` is NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn update_active_panel_highlight(app: *mut AppData) -> Gboolean {
     if app.is_null() || (*app).window.is_null() {
         return FALSE;
@@ -505,7 +500,6 @@ unsafe extern "C" fn split_menu_apply(paned: *mut GtkWidget, pos: c_int, data: *
 ///
 /// # Safety
 /// `app` is NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn panels_explorer_default_width(app: *mut AppData) -> c_int {
     if !app.is_null() && !(*app).left_vbox.is_null() {
         SIDE_DEFAULT_WIDTH
@@ -519,7 +513,6 @@ pub unsafe extern "C" fn panels_explorer_default_width(app: *mut AppData) -> c_i
 ///
 /// # Safety
 /// `app` is NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn panels_explorer_natural_width(app: *mut AppData) -> c_int {
     if app.is_null() || (*app).left_vbox.is_null() {
         return 0;
@@ -605,7 +598,6 @@ unsafe fn on_paned_released(app: *mut AppData) {
 ///
 /// # Safety
 /// `paned` is NULL or a GtkWidget.
-#[no_mangle]
 pub unsafe extern "C" fn paned_use_thin_handle(paned: *mut GtkWidget) {
     if paned.is_null() {
         return;
@@ -621,7 +613,6 @@ pub unsafe extern "C" fn paned_use_thin_handle(paned: *mut GtkWidget) {
 ///
 /// # Safety
 /// `paned` is a GtkWidget (a GtkPaned), `app` an AppData that outlives it.
-#[no_mangle]
 pub unsafe extern "C" fn wire_paned_controllers(paned: *mut GtkWidget, app: *mut AppData) {
     adopt();
     paned_use_thin_handle(paned);
@@ -648,7 +639,6 @@ pub unsafe extern "C" fn wire_paned_controllers(paned: *mut GtkWidget, app: *mut
 ///
 /// # Safety
 /// `app` is an AppData, `overlay` a GtkOverlay.
-#[no_mangle]
 pub unsafe extern "C" fn panels_size_popup_attach(app: *mut AppData, overlay: *mut GtkOverlay) {
     adopt();
     let popup = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -671,7 +661,6 @@ pub unsafe extern "C" fn panels_size_popup_attach(app: *mut AppData, overlay: *m
 ///
 /// # Safety
 /// `app` is NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn panels_is_resizing(app: *const AppData) -> Gboolean {
     let d = if app.is_null() { null_mut() } else { panels_of(app) };
     if !d.is_null() && (*d).active {
@@ -685,7 +674,6 @@ pub unsafe extern "C" fn panels_is_resizing(app: *const AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` is NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn panels_free(app: *mut AppData) {
     if app.is_null() || (*app).panels.is_null() {
         return;

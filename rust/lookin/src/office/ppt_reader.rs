@@ -831,7 +831,6 @@ unsafe fn set_error(error: *mut *mut c_void, code: c_int, message: CString) {
 /// # Safety
 /// `ole` is an OleReader; `encrypted` NULL or writable; `error` NULL or
 /// a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn ppt_reader_read(ole: *mut OleReader, encrypted: *mut Gboolean, error: *mut *mut c_void) -> *mut SlideDeck {
     if !encrypted.is_null() {
         *encrypted = 0;

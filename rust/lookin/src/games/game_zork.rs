@@ -544,7 +544,6 @@ unsafe fn connect(object: *mut c_void, signal: &CStr, handler: unsafe extern "C"
 ///
 /// # Safety
 /// `app` is the application's data (or NULL), alive as long as the tab.
-#[no_mangle]
 pub unsafe extern "C" fn game_zork_create_tab(app: *mut AppData) -> *mut Widget {
     let g = Box::into_raw(Box::new(ZorkGame { app, text_view: std::ptr::null_mut(), text_buf: std::ptr::null_mut(),
                                               entry: std::ptr::null_mut(), score_label: std::ptr::null_mut(),

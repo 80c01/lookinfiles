@@ -508,7 +508,6 @@ fn is_tbl_format(line: &[u8]) -> bool {
 
 /// # Safety
 /// `doc` is a PreviewDoc; `text` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn man_view_append(doc: *mut PreviewDoc, text: *const c_char, len: usize) -> Gboolean {
     let bytes: &[u8] = if text.is_null() || len == 0 { b"" } else { std::slice::from_raw_parts(text.cast(), len) };
     // g_strndup(): up to a NUL
@@ -559,7 +558,6 @@ pub unsafe extern "C" fn man_view_append(doc: *mut PreviewDoc, text: *const c_ch
 
 /// # Safety
 /// `line` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn man_view_plain(line: *const c_char) -> *mut c_char {
     strdup(&plain(cstr(line).unwrap_or_default()))
 }

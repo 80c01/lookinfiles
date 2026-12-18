@@ -691,7 +691,6 @@ unsafe fn folder_button(icon: &CStr, text: *const c_char, tooltip: *const c_char
 ///
 /// # Safety
 /// `app` the application's data; content a widget.
-#[no_mangle]
 pub unsafe extern "C" fn dir_preview_wrap(app: *mut AppData, content: *mut gtk::GtkWidget) -> *mut gtk::GtkWidget {
     theme_add_css(c".dir-tool { background-color: @bg_raised; border: 1px solid @border; }.dir-tool:hover { background-color: @bg_hover; }".as_ptr());
     let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
@@ -878,7 +877,6 @@ unsafe extern "C" fn job_start(data: *mut c_void) -> glib::gboolean {
 ///
 /// # Safety
 /// `app` the application's data; name and full C strings.
-#[no_mangle]
 pub unsafe extern "C" fn dir_preview_show(app: *mut AppData, name: *const c_char, full: *const c_char) {
     if !(*app).preview_cancellable.is_null() {
         gio::g_cancellable_cancel((*app).preview_cancellable.cast());

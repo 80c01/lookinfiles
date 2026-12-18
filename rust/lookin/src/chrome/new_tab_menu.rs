@@ -130,7 +130,6 @@ unsafe extern "C" fn on_plus_clicked(button: *mut gtk::GtkButton, data: *mut c_v
 
 /// # Safety
 /// `app` NULL or the application, `nb` NULL or a notebook.
-#[no_mangle]
 pub unsafe extern "C" fn new_tab_menu_attach(app: *mut AppData, nb: *mut gtk::GtkNotebook) {
     if app.is_null() || nb.is_null() {
         return;
@@ -146,7 +145,6 @@ pub unsafe extern "C" fn new_tab_menu_attach(app: *mut AppData, nb: *mut gtk::Gt
 
 /// # Safety
 /// No requirement.
-#[no_mangle]
 pub unsafe extern "C" fn new_tab_menu_init() {
     editor_set_notebook_hook(Some(new_tab_menu_attach));
 }

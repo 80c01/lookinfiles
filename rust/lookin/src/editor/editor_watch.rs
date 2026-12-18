@@ -86,7 +86,6 @@ unsafe fn hooks() -> EditorWatchHooks {
 ///
 /// # Safety
 /// `hooks` is NULL or EditorWatchHooks; main thread.
-#[no_mangle]
 pub unsafe extern "C" fn editor_watch_set_hooks(h: *const EditorWatchHooks) {
     WATCH_HOOKS = if h.is_null() { EditorWatchHooks { auto_reload: None, notify: None } } else { *h };
 }
@@ -373,7 +372,6 @@ unsafe fn ensure_banner(tab: *mut EditorTab) -> *mut WatchBanner {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_watch_sync_view(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).container.is_null() || (*tab).buffer.is_null() {
         return;
@@ -482,7 +480,6 @@ unsafe fn disk_matches_buffer(tab: *mut EditorTab, cur: &EditorStamp) -> bool {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_watch_record(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).buffer.is_null() || !is_path_set(tab) {
         return;
@@ -508,7 +505,6 @@ pub unsafe extern "C" fn editor_watch_record(tab: *mut EditorTab) {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_watch_retarget(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).buffer.is_null() {
         return;
@@ -524,7 +520,6 @@ pub unsafe extern "C" fn editor_watch_retarget(tab: *mut EditorTab) {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab; `removed_out` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn editor_watch_disk_changed(tab: *mut EditorTab, removed_out: *mut Gboolean) -> Gboolean {
     if !removed_out.is_null() {
         *removed_out = FALSE;
@@ -561,7 +556,6 @@ pub unsafe extern "C" fn editor_watch_disk_changed(tab: *mut EditorTab, removed_
 ///
 /// # Safety
 /// `buffer` is NULL or a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn editor_watch_is_reloading(buffer: *mut GtkTextBuffer) -> Gboolean {
     let bw = buffer_watch_get(buffer);
     (!bw.is_null() && (*bw).reloading) as Gboolean
@@ -573,7 +567,6 @@ pub unsafe extern "C" fn editor_watch_is_reloading(buffer: *mut GtkTextBuffer) -
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or an editor tab,
 /// `error_out` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn editor_watch_reload_tab(app: *mut AppData, tab: *mut EditorTab, show_notice: Gboolean,
                                                  error_out: *mut *mut c_char) -> Gboolean {
     if tab.is_null() || (*tab).buffer.is_null() || !is_path_set(tab) {
@@ -765,7 +758,6 @@ unsafe fn report_external_conflict(tab: *mut EditorTab, bw: B, cur: &EditorStamp
 ///
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn editor_watch_check_tab(app: *mut AppData, tab: *mut EditorTab, force_notify: Gboolean) {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || !is_path_set(tab) {
         return;
@@ -837,7 +829,6 @@ pub unsafe extern "C" fn editor_watch_check_tab(app: *mut AppData, tab: *mut Edi
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_watch_check_all(app: *mut AppData) {
     let ew = watch_state(app);
     if ew.is_null() || (*ew).checking != 0 || (*app).editors.is_null() {
@@ -896,7 +887,6 @@ unsafe fn run_dialog(dlg: *mut gtk::GtkWidget) -> c_int {
 ///
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn editor_watch_before_save(app: *mut AppData, tab: *mut EditorTab) -> c_int {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).path.is_null() {
         return EDITOR_WATCH_SAVE_OK;
@@ -951,7 +941,6 @@ pub unsafe extern "C" fn editor_watch_before_save(app: *mut AppData, tab: *mut E
 ///
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn editor_watch_reload_interactive(app: *mut AppData, tab: *mut EditorTab) {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).path.is_null() {
         return;
@@ -994,7 +983,6 @@ unsafe fn detach_editors_list(editors: *mut glib::GList) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_watch_free(app: *mut AppData) {
     if app.is_null() {
         return;

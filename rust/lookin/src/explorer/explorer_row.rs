@@ -150,7 +150,6 @@ unsafe extern "C" fn finalize_fields(object: *mut gobject_ffi::GObject) {
 }
 
 /// explorer_row_get_type()
-#[no_mangle]
 pub extern "C" fn explorer_row_get_type() -> usize {
     gobj::row_type()
 }
@@ -182,7 +181,6 @@ unsafe fn new_store() -> *mut gio_ffi::GListStore {
 
 /// # Safety
 /// GLib's type system.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_new_root() -> Row {
     let root = new_object();
     (*root).is_root = 1;
@@ -197,7 +195,6 @@ unsafe fn set_string(field: &mut *mut c_char, value: *const c_char) {
 
 /// # Safety
 /// `parent` a row, the strings NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_new_child(parent: Row, container: Gboolean, type_: *const c_char, name: *const c_char, label: *const c_char, path: *const c_char) -> Row {
     if !check(is_row(parent), c"explorer_row_new_child", c"EXPLORER_IS_ROW(parent)") {
         return null_mut();
@@ -225,7 +222,6 @@ unsafe fn n_items(store: *mut gio_ffi::GListStore) -> c_uint {
 
 /// # Safety
 /// `parent` a row, `rows` NULL or rows made for it.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_insert_rows(parent: Row, position: c_uint, rows: *mut GPtrArray) {
     const F: &CStr = c"explorer_row_insert_rows";
     if !check(is_row(parent), F, c"EXPLORER_IS_ROW(parent)") || !check(!(*parent).children.is_null(), F, c"parent->children != NULL") {
@@ -260,28 +256,24 @@ unsafe fn insert_row(parent: Row, position: c_uint, container: Gboolean, type_: 
 
 /// # Safety
 /// As explorer_row_new_child().
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_append(parent: Row, type_: *const c_char, name: *const c_char, label: *const c_char, path: *const c_char) -> Row {
     insert_row(parent, c_uint::MAX, 0, type_, name, label, path)
 }
 
 /// # Safety
 /// As explorer_row_new_child().
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_append_container(parent: Row, type_: *const c_char, name: *const c_char, label: *const c_char, path: *const c_char) -> Row {
     insert_row(parent, c_uint::MAX, 1, type_, name, label, path)
 }
 
 /// # Safety
 /// As explorer_row_new_child().
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_insert(parent: Row, position: c_uint, container: Gboolean, type_: *const c_char, name: *const c_char, label: *const c_char, path: *const c_char) -> Row {
     insert_row(parent, position, container, type_, name, label, path)
 }
 
 /// # Safety
 /// `parent` a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_remove_at(parent: Row, position: c_uint) {
     if !check(is_row(parent), c"explorer_row_remove_at", c"EXPLORER_IS_ROW(parent)") {
         return;
@@ -295,7 +287,6 @@ pub unsafe extern "C" fn explorer_row_remove_at(parent: Row, position: c_uint) {
 
 /// # Safety
 /// `row` a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_remove_children(row: Row) {
     if !check(is_row(row), c"explorer_row_remove_children", c"EXPLORER_IS_ROW(row)") {
         return;
@@ -308,7 +299,6 @@ pub unsafe extern "C" fn explorer_row_remove_children(row: Row) {
 
 /// # Safety
 /// `row` a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_remove(row: Row) {
     if !check(is_row(row), c"explorer_row_remove", c"EXPLORER_IS_ROW(row)") {
         return;
@@ -326,7 +316,6 @@ pub unsafe extern "C" fn explorer_row_remove(row: Row) {
 
 /// # Safety
 /// `row` a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_n_children(row: Row) -> c_uint {
     if !check(is_row(row), c"explorer_row_n_children", c"EXPLORER_IS_ROW(row)") {
         return 0;
@@ -340,7 +329,6 @@ pub unsafe extern "C" fn explorer_row_n_children(row: Row) -> c_uint {
 
 /// # Safety
 /// `row` a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_child(row: Row, i: c_uint) -> Row {
     if !check(is_row(row), c"explorer_row_child", c"EXPLORER_IS_ROW(row)") {
         return null_mut();
@@ -358,7 +346,6 @@ pub unsafe extern "C" fn explorer_row_child(row: Row, i: c_uint) -> Row {
 
 /// # Safety
 /// `row` a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_get_parent(row: Row) -> Row {
     if !check(is_row(row), c"explorer_row_get_parent", c"EXPLORER_IS_ROW(row)") {
         return null_mut();
@@ -373,7 +360,6 @@ pub unsafe extern "C" fn explorer_row_get_parent(row: Row) -> Row {
 
 /// # Safety
 /// `row` a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_index(row: Row) -> c_int {
     if !check(is_row(row), c"explorer_row_index", c"EXPLORER_IS_ROW(row)") {
         return -1;
@@ -401,7 +387,6 @@ pub unsafe extern "C" fn explorer_row_index(row: Row) -> c_int {
 
 /// # Safety
 /// `row` a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_depth(row: Row) -> c_uint {
     if !check(is_row(row), c"explorer_row_depth", c"EXPLORER_IS_ROW(row)") {
         return 0;
@@ -417,7 +402,6 @@ pub unsafe extern "C" fn explorer_row_depth(row: Row) -> c_uint {
 
 /// # Safety
 /// `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_is_descendant(row: Row, ancestor: Row) -> Gboolean {
     let mut p = row;
     while !p.is_null() {
@@ -431,7 +415,6 @@ pub unsafe extern "C" fn explorer_row_is_descendant(row: Row, ancestor: Row) -> 
 
 /// # Safety
 /// `row` NULL or a row, `type_` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_is(row: Row, type_: *const c_char) -> Gboolean {
     (!row.is_null() && !type_.is_null() && CStr::from_ptr((*row).type_) == CStr::from_ptr(type_)) as Gboolean
 }
@@ -455,35 +438,30 @@ unsafe fn set_and_notify(row: Row, field: *mut *mut c_char, value: *const c_char
 
 /// # Safety
 /// `row` a row, `label` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_set_label(row: Row, label: *const c_char) {
     set_and_notify(row, if row.is_null() { null_mut() } else { &mut (*row).label }, label, c"explorer_row_set_label");
 }
 
 /// # Safety
 /// As explorer_row_set_label().
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_set_badge(row: Row, badge: *const c_char) {
     set_and_notify(row, if row.is_null() { null_mut() } else { &mut (*row).badge }, badge, c"explorer_row_set_badge");
 }
 
 /// # Safety
 /// As explorer_row_set_label().
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_set_icon_name(row: Row, icon_name: *const c_char) {
     set_and_notify(row, if row.is_null() { null_mut() } else { &mut (*row).icon_name }, icon_name, c"explorer_row_set_icon_name");
 }
 
 /// # Safety
 /// As explorer_row_set_label().
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_set_glyph(row: Row, glyph: *const c_char) {
     set_and_notify(row, if row.is_null() { null_mut() } else { &mut (*row).glyph }, glyph, c"explorer_row_set_glyph");
 }
 
 /// # Safety
 /// `row` a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_set_loaded(row: Row, loaded: Gboolean) {
     if check(is_row(row), c"explorer_row_set_loaded", c"EXPLORER_IS_ROW(row)") {
         (*row).loaded = loaded;
@@ -492,7 +470,6 @@ pub unsafe extern "C" fn explorer_row_set_loaded(row: Row, loaded: Gboolean) {
 
 /// # Safety
 /// `row` a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_set_bm_id(row: Row, id: c_uint) {
     if check(is_row(row), c"explorer_row_set_bm_id", c"EXPLORER_IS_ROW(row)") {
         (*row).bm_id = id;
@@ -503,7 +480,6 @@ pub type ExplorerRowMatch = unsafe extern "C" fn(row: Row, data: *mut c_void) ->
 
 /// # Safety
 /// `from` a row, `matcher` a function.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_find(from: Row, matcher: ExplorerRowMatch, data: *mut c_void) -> Row {
     if !check(is_row(from), c"explorer_row_find", c"EXPLORER_IS_ROW(from)") {
         return null_mut();
@@ -528,7 +504,6 @@ unsafe extern "C" fn match_path(row: Row, data: *mut c_void) -> Gboolean {
 
 /// # Safety
 /// `from` a row, `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_row_find_by_path(from: Row, path: *const c_char) -> Row {
     if path.is_null() {
         return null_mut();

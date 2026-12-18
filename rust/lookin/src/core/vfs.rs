@@ -250,7 +250,6 @@ fn dup(s: *const c_char) -> Option<CString> {
 /// # Safety
 /// `local` is NULL or a C string; `target` NULL or a target;
 /// `remote_root` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_mount(local: *const c_char, target: *const SshTarget, remote_root: *const c_char) {
     let Some(l) = cstr(local) else { return };
     if target.is_null() || (*target).host.is_null() {
@@ -284,7 +283,6 @@ pub unsafe extern "C" fn vfs_mount(local: *const c_char, target: *const SshTarge
 
 /// # Safety
 /// `local` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_unmount(local: *const c_char) {
     let l = local_key(cstr(local).unwrap_or_default());
     let mut st = state();
@@ -295,7 +293,6 @@ pub unsafe extern "C" fn vfs_unmount(local: *const c_char) {
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_is_remote(path: *const c_char) -> Gboolean {
     match find(path) {
         Some((m, _)) => {
@@ -313,7 +310,6 @@ unsafe extern "C" fn quit_loop(data: *mut c_void) -> Gboolean {
 
 /// # Safety
 /// Not from the vfs thread.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_shutdown() {
     let mut st = state();
     while st.mounts.as_ref().is_some_and(|v| !v.is_empty()) {
@@ -361,14 +357,12 @@ fn remote_path(remote_root: &[u8], rel: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `remote_root` and `rel` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_remote_path(remote_root: *const c_char, rel: *const c_char) -> *mut c_char {
     strdup(&remote_path(cstr(remote_root).unwrap_or_default(), cstr(rel).unwrap_or_default()))
 }
 
 /// # Safety
 /// `entry` is NULL or a VfsEntry.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_entry_free(entry: *mut c_void) {
     let e = entry.cast::<VfsEntry>();
     if e.is_null() {
@@ -646,7 +640,6 @@ unsafe fn command_in(j: *const Job, command: *const c_char) -> CString {
 /// `path` and `command` are C strings; `input` NULL or a GBytes; `cancel`
 /// NULL or a GCancellable; `status` a gint location; `out` a GBytes*
 /// location; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_exec(path: *const c_char, command: *const c_char, input: *mut c_void, cancel: *mut c_void, status: *mut c_int, out: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean {
     *out = null_mut();
     let j = job_new(path, error); // the mount and the remote path; not run on the thread
@@ -662,7 +655,6 @@ pub unsafe extern "C" fn vfs_exec(path: *const c_char, command: *const c_char, i
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_mount_of(path: *const c_char) -> *mut c_char {
     let Some((m, _)) = find(path) else { return null_mut() };
     let local = strdup(&(*m).local);
@@ -673,7 +665,6 @@ pub unsafe extern "C" fn vfs_mount_of(path: *const c_char) -> *mut c_char {
 /// # Safety
 /// `path` is a C string; `cancel` NULL or a GCancellable; `error` NULL or
 /// a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_remote_absolute(path: *const c_char, cancel: *mut c_void, error: *mut *mut c_void) -> *mut c_char {
     let mut status = 0;
     let mut out = null_mut();
@@ -701,7 +692,6 @@ pub unsafe extern "C" fn vfs_remote_absolute(path: *const c_char, cancel: *mut c
 
 /// # Safety
 /// `path` and `command` are C strings; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_command_argv(path: *const c_char, command: *const c_char, error: *mut *mut c_void) -> *mut GPtrArray {
     let j = job_new(path, error);
     if j.is_null() {
@@ -716,7 +706,6 @@ pub unsafe extern "C" fn vfs_command_argv(path: *const c_char, command: *const c
 
 /// # Safety
 /// `path` and `command` are C strings; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_spawn(path: *const c_char, command: *const c_char, error: *mut *mut c_void) -> *mut c_void {
     let j = job_new(path, error);
     if j.is_null() {
@@ -731,7 +720,6 @@ pub unsafe extern "C" fn vfs_spawn(path: *const c_char, command: *const c_char, 
 
 /// # Safety
 /// `path` is NULL or a C string; `e` a VfsEntry to fill.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_peek(path: *const c_char, e: *mut VfsEntry) -> Gboolean {
     let Some(p) = cstr(path) else { return 0 };
     let known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
@@ -747,7 +735,6 @@ pub unsafe extern "C" fn vfs_peek(path: *const c_char, e: *mut VfsEntry) -> Gboo
 /// # Safety
 /// `path` is a C string; `cancel` NULL or a GCancellable; `error` NULL or
 /// a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_list(path: *const c_char, cancel: *mut c_void, error: *mut *mut c_void) -> *mut GPtrArray {
     let j = job_new(path, error);
     if j.is_null() {
@@ -799,7 +786,6 @@ unsafe extern "C" fn run_stat(data: *mut c_void) -> Gboolean {
 /// # Safety
 /// `path` is a C string; `e` NULL or a VfsEntry to fill; `cancel` NULL or
 /// a GCancellable; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_stat(path: *const c_char, e: *mut VfsEntry, cancel: *mut c_void, error: *mut *mut c_void) -> Gboolean {
     let j = job_new(path, error);
     if j.is_null() {
@@ -839,7 +825,6 @@ unsafe extern "C" fn run_read(data: *mut c_void) -> Gboolean {
 
 /// # Safety
 /// As vfs_read_range().
-#[no_mangle]
 pub unsafe extern "C" fn vfs_read(path: *const c_char, max: u64, size: *mut u64, cancel: *mut c_void, error: *mut *mut c_void) -> *mut c_void {
     vfs_read_range(path, 0, max, size, cancel, error)
 }
@@ -847,7 +832,6 @@ pub unsafe extern "C" fn vfs_read(path: *const c_char, max: u64, size: *mut u64,
 /// # Safety
 /// `path` is a C string; `size` NULL or a guint64 location; `cancel` NULL
 /// or a GCancellable; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_read_range(path: *const c_char, offset: u64, max: u64, size: *mut u64, cancel: *mut c_void, error: *mut *mut c_void) -> *mut c_void {
     if !size.is_null() {
         *size = 0;
@@ -872,7 +856,6 @@ pub unsafe extern "C" fn vfs_read_range(path: *const c_char, offset: u64, max: u
 
 /// # Safety
 /// `error` is NULL or a GError.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_error_is_connection(error: *const c_void) -> Gboolean {
     if error.is_null() {
         return 0;
@@ -947,7 +930,6 @@ unsafe fn plain(j: *mut Job, error: *mut *mut c_void) -> Gboolean {
 /// # Safety
 /// `path` is a C string; `contents` NULL or a GBytes; `error` NULL or a
 /// GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_write(path: *const c_char, contents: *mut c_void, mode: u32, error: *mut *mut c_void) -> Gboolean {
     let j = job_new(path, error);
     if j.is_null() {
@@ -961,7 +943,6 @@ pub unsafe extern "C" fn vfs_write(path: *const c_char, contents: *mut c_void, m
 
 /// # Safety
 /// `path` is a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_mkdir(path: *const c_char, mode: u32, error: *mut *mut c_void) -> Gboolean {
     let j = job_new(path, error);
     if j.is_null() {
@@ -982,7 +963,6 @@ unsafe fn error_code(error: *const c_void) -> Option<c_int> {
 
 /// # Safety
 /// `path` is a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_mkdir_with_parents(path: *const c_char, mode: u32, error: *mut *mut c_void) -> Gboolean {
     let mut e: VfsEntry = std::mem::zeroed();
     let mut err = null_mut();
@@ -1018,14 +998,12 @@ unsafe fn remove_one(path: *const c_char, op: c_int, error: *mut *mut c_void) ->
 
 /// # Safety
 /// `path` is a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_remove(path: *const c_char, error: *mut *mut c_void) -> Gboolean {
     remove_one(path, OP_REMOVE, error)
 }
 
 /// # Safety
 /// `path` is a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_delete_tree(path: *const c_char, error: *mut *mut c_void) -> Gboolean {
     let p = glib::cstring(&strip_slashes(cstr(path).unwrap_or_default()));
     let is_mount = match find(p.as_ptr()) {
@@ -1073,7 +1051,6 @@ pub unsafe extern "C" fn vfs_delete_tree(path: *const c_char, error: *mut *mut c
 
 /// # Safety
 /// `from` and `to` are C strings; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_rename(from: *const c_char, to: *const c_char, replace: Gboolean, error: *mut *mut c_void) -> Gboolean {
     let j = job_new(from, error);
     if j.is_null() {
@@ -1100,7 +1077,6 @@ pub unsafe extern "C" fn vfs_rename(from: *const c_char, to: *const c_char, repl
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_file_test(path: *const c_char, test: c_int) -> Gboolean {
     if path.is_null() {
         return 0;
@@ -1120,7 +1096,6 @@ pub unsafe extern "C" fn vfs_file_test(path: *const c_char, test: c_int) -> Gboo
 /// # Safety
 /// `path` is a C string; `contents` a location; `len` NULL or a location;
 /// `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_file_get_contents(path: *const c_char, max: u64, contents: *mut *mut c_char, len: *mut usize, error: *mut *mut c_void) -> Gboolean {
     if vfs_is_remote(path) == 0 {
         return g_file_get_contents(path, contents, len, error);

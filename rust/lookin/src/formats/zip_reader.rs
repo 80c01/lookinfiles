@@ -288,7 +288,6 @@ unsafe fn new_from_stream(stream: *mut c_void, error: *mut GError) -> *mut ZipRe
 
 /// # Safety
 /// `path` is a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn zip_reader_open(path: *const c_char, error: *mut GError) -> *mut ZipReader {
     if path.is_null() {
         glib::return_if_fail_warning(c"zip_reader_open", c"path != NULL");
@@ -305,7 +304,6 @@ pub unsafe extern "C" fn zip_reader_open(path: *const c_char, error: *mut GError
 
 /// # Safety
 /// `data` is a GBytes; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn zip_reader_new_from_bytes(data: *mut c_void, error: *mut GError) -> *mut ZipReader {
     if data.is_null() {
         glib::return_if_fail_warning(c"zip_reader_new_from_bytes", c"data != NULL");
@@ -316,7 +314,6 @@ pub unsafe extern "C" fn zip_reader_new_from_bytes(data: *mut c_void, error: *mu
 
 /// # Safety
 /// `zip` is NULL or a reader of zip_reader_open() or _new_from_bytes().
-#[no_mangle]
 pub unsafe extern "C" fn zip_reader_free(zip: *mut ZipReader) {
     if zip.is_null() {
         return;
@@ -329,14 +326,12 @@ pub unsafe extern "C" fn zip_reader_free(zip: *mut ZipReader) {
 
 /// # Safety
 /// `zip` is a reader.
-#[no_mangle]
 pub unsafe extern "C" fn zip_reader_get_n_entries(zip: *const ZipReader) -> c_uint {
     (*zip).entries.len() as c_uint
 }
 
 /// # Safety
 /// `zip` is a reader.
-#[no_mangle]
 pub unsafe extern "C" fn zip_reader_get_name(zip: *const ZipReader, i: c_uint) -> *const c_char {
     let zip = &*zip;
     match zip.entries.get(i as usize) {
@@ -350,7 +345,6 @@ pub unsafe extern "C" fn zip_reader_get_name(zip: *const ZipReader, i: c_uint) -
 
 /// # Safety
 /// `zip` is a reader; `info` a ZipEntryInfo.
-#[no_mangle]
 pub unsafe extern "C" fn zip_reader_get_info(zip: *const ZipReader, i: c_uint, info: *mut ZipEntryInfo) -> Gboolean {
     let zip = &*zip;
     let Some(e) = zip.entries.get(i as usize) else { return 0 };
@@ -380,14 +374,12 @@ pub unsafe extern "C" fn zip_reader_get_info(zip: *const ZipReader, i: c_uint, i
 
 /// # Safety
 /// `zip` is a reader; `name` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn zip_reader_has(zip: *const ZipReader, name: *const c_char) -> Gboolean {
     (*zip).lookup(cstr(name).unwrap_or_default()).is_some() as Gboolean
 }
 
 /// # Safety
 /// `zip` is a reader; `name` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn zip_reader_get_size(zip: *const ZipReader, name: *const c_char) -> i64 {
     (*zip).lookup(cstr(name).unwrap_or_default()).map_or(-1, |e| e.size as i64)
 }
@@ -441,7 +433,6 @@ unsafe fn inflate_raw(input: &[u8], out: &mut [u8], size: usize, name: *const c_
 
 /// # Safety
 /// `zip` is a reader; `name` a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn zip_reader_read(zip: *mut ZipReader, name: *const c_char, max_size: usize, error: *mut GError) -> *mut c_void {
     if zip.is_null() || name.is_null() {
         glib::return_if_fail_warning(c"zip_reader_read", c"zip != NULL && name != NULL");

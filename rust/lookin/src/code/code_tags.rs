@@ -73,7 +73,6 @@ fn run_capture(program: &[u8], arg: &str) -> Option<Vec<u8>> {
 }
 
 /// Path of a Universal Ctags with JSON output in PATH, checked once
-#[no_mangle]
 pub extern "C" fn code_tags_program() -> *const c_char {
     static PROGRAM: OnceLock<Option<CString>> = OnceLock::new();
     let found = PROGRAM.get_or_init(|| {
@@ -277,7 +276,6 @@ fn parse_line(line: &[u8]) -> Option<(Vec<u8>, *mut CodeSymbol)> {
 
 /// # Safety
 /// `line` holds len bytes (or is NULL); `path` and `sym` can be written.
-#[no_mangle]
 pub unsafe extern "C" fn code_tags_parse_line(line: *const c_char, len: usize, path: *mut *mut c_char, sym: *mut *mut CodeSymbol) -> Gboolean {
     *path = null_mut();
     *sym = null_mut();
@@ -440,7 +438,6 @@ fn save_cache(index: &CodeTagsIndex, inner: &Inner) {
 
 /// # Safety
 /// `program` and `cache_path` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn code_tags_index_new(program: *const c_char, cache_path: *const c_char) -> *mut CodeTagsIndex {
     let index = Box::new(CodeTagsIndex {
         program: cstr(program).map(glib::cstring),
@@ -456,7 +453,6 @@ pub unsafe extern "C" fn code_tags_index_new(program: *const c_char, cache_path:
 
 /// # Safety
 /// `index` is NULL or from code_tags_index_new().
-#[no_mangle]
 pub unsafe extern "C" fn code_tags_index_free(index: *mut CodeTagsIndex) {
     if index.is_null() {
         return;
@@ -552,7 +548,6 @@ fn mtime_seconds(meta: &std::fs::Metadata) -> i64 {
 /// # Safety
 /// `index` is NULL or an index, `files` NULL or an array of C strings,
 /// `cancellable` NULL or a GCancellable.
-#[no_mangle]
 pub unsafe extern "C" fn code_tags_index_update(index: *mut CodeTagsIndex, files: *mut GPtrArray, cancellable: *mut c_void) -> Gboolean {
     if index.is_null() || files.is_null() {
         return 0;
@@ -657,7 +652,6 @@ unsafe fn add_hit(out: *mut GPtrArray, r: &TagRef) {
 
 /// # Safety
 /// `index` is NULL or an index, `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_tags_index_lookup(index: *mut CodeTagsIndex, name: *const c_char) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(hit_free));
     if index.is_null() || name.is_null() {
@@ -681,7 +675,6 @@ fn has_prefix_nocase(key: &[u8], low: &[u8]) -> bool {
 
 /// # Safety
 /// `index` is NULL or an index, `prefix` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_tags_index_search(index: *mut CodeTagsIndex, prefix: *const c_char, kinds: c_uint, limit: c_uint) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(hit_free));
     let Some(prefix) = cstr(prefix) else {
@@ -717,7 +710,6 @@ pub unsafe extern "C" fn code_tags_index_search(index: *mut CodeTagsIndex, prefi
 /// `index` is NULL or an index, `prefix` NULL or a C string, `skip_paths`
 /// NULL or a GHashTable of C strings, `counts` NULL or CODE_SYM_N_KINDS
 /// entries.
-#[no_mangle]
 pub unsafe extern "C" fn code_tags_index_count(index: *mut CodeTagsIndex, prefix: *const c_char, skip_paths: *mut GHashTable, counts: *mut c_uint) -> c_uint {
     let Some(prefix) = cstr(prefix) else {
         return 0;
@@ -748,7 +740,6 @@ pub unsafe extern "C" fn code_tags_index_count(index: *mut CodeTagsIndex, prefix
 
 /// # Safety
 /// `index` is NULL or an index; `files` and `symbols` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn code_tags_index_stats(index: *mut CodeTagsIndex, files: *mut c_uint, symbols: *mut c_uint) {
     let (mut nf, mut ns) = (0, 0);
     if !index.is_null() {

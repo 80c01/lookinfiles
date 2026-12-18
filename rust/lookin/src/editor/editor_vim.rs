@@ -119,21 +119,18 @@ unsafe fn set_echo(tab: *mut EditorTab, msg: *const c_char, error: bool) {
 
 /// # Safety
 /// `tab` is NULL or an editor tab; `msg` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vim_echo(tab: *mut EditorTab, msg: *const c_char) {
     set_echo(tab, msg, false);
 }
 
 /// # Safety
 /// `tab` is NULL or an editor tab; `msg` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vim_echo_error(tab: *mut EditorTab, msg: *const c_char) {
     set_echo(tab, msg, true);
 }
 
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn vim_autoread_enabled(tab: *mut EditorTab) -> Gboolean {
     if tab.is_null() || (*tab).mode_state.is_null() || (*state_of(tab)).vim.is_null() {
         return TRUE;
@@ -143,7 +140,6 @@ pub unsafe extern "C" fn vim_autoread_enabled(tab: *mut EditorTab) -> Gboolean {
 
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn vim_fixeol_enabled(tab: *mut EditorTab) -> Gboolean {
     if tab.is_null() || (*tab).mode_state.is_null() || (*state_of(tab)).vim.is_null() {
         return FALSE;
@@ -153,7 +149,6 @@ pub unsafe extern "C" fn vim_fixeol_enabled(tab: *mut EditorTab) -> Gboolean {
 
 /// # Safety
 /// `tab` is an editor tab, `it` an iterator to set.
-#[no_mangle]
 pub unsafe extern "C" fn vim_cursor_get(tab: *mut EditorTab, it: *mut GtkTextIter) {
     let st = state_of(tab);
     if !st.is_null() && !(*st).vim.is_null() {
@@ -165,7 +160,6 @@ pub unsafe extern "C" fn vim_cursor_get(tab: *mut EditorTab, it: *mut GtkTextIte
 
 /// # Safety
 /// `tab` is an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn vim_is_inserting(tab: *mut EditorTab) -> Gboolean {
     let st = state_of(tab);
     if st.is_null() || (*st).vim.is_null() {
@@ -1155,7 +1149,6 @@ unsafe fn label(text: &CStr) -> *mut GtkWidget {
 /// # Safety
 /// `tab` is an editor tab with its view (and window box), `st` its mode
 /// state.
-#[no_mangle]
 pub unsafe extern "C" fn vim_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     let data: *mut c_void = tab.cast();
     let vim_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
@@ -1290,7 +1283,6 @@ unsafe extern "C" fn on_view_focus_enter(_ctrl: *mut c_void, data: *mut c_void) 
 
 /// # Safety
 /// `tab` is an editor tab whose Vim widgets are built.
-#[no_mangle]
 pub unsafe extern "C" fn vim_activate(tab: *mut EditorTab) {
     let st = state_of(tab);
     let mut shared = if (*st).vim.is_null() { shared_of(tab) } else { null_mut() };
@@ -1359,7 +1351,6 @@ unsafe fn release_engine(st: *mut EditorModeState) {
 
 /// # Safety
 /// `tab` is an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn vim_deactivate(tab: *mut EditorTab) {
     let st = state_of(tab);
     if st.is_null() {
@@ -1380,7 +1371,6 @@ pub unsafe extern "C" fn vim_deactivate(tab: *mut EditorTab) {
 ///
 /// # Safety
 /// `tab` is an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn vim_free(tab: *mut EditorTab) {
     let st = state_of(tab);
     if st.is_null() {
@@ -1396,7 +1386,6 @@ pub unsafe extern "C" fn vim_free(tab: *mut EditorTab) {
 
 /// # Safety
 /// `tab` is an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn vim_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
     let st = state_of(tab);
     if st.is_null() || (*st).vim.is_null() {
@@ -1454,7 +1443,6 @@ unsafe fn handle_window_command(tab: *mut EditorTab, st: *mut EditorModeState, k
 
 /// # Safety
 /// `tab` is an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn vim_cancel_pending(tab: *mut EditorTab) -> Gboolean {
     let st = state_of(tab);
     if st.is_null() {
@@ -1484,7 +1472,6 @@ unsafe fn engine_idle(engine: *mut VimEngine) -> bool {
 
 /// # Safety
 /// `tab` is an editor tab, `st` its mode state.
-#[no_mangle]
 pub unsafe extern "C" fn vim_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint, state: c_uint)
                                         -> Gboolean {
     if (*st).vim.is_null() {

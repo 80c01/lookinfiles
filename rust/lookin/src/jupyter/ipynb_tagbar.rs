@@ -191,7 +191,6 @@ unsafe extern "C" fn on_cursor_timeout(data: *mut c_void) -> Gboolean {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tagbar_changed(t: *mut IpynbTab) {
     let tb = tagbar_of(t);
     if tb.is_null() {
@@ -209,7 +208,6 @@ pub unsafe extern "C" fn ipynb_tagbar_changed(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tagbar_cursor_moved(t: *mut IpynbTab) {
     let tb = tagbar_of(t);
     if tb.is_null() || outline_pane_shown((*tb).pane) == 0 || (*tb).cursor_source != 0 {
@@ -225,7 +223,6 @@ pub unsafe extern "C" fn ipynb_tagbar_cursor_moved(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab being built, `content` a widget.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tagbar_wrap(t: *mut IpynbTab, content: *mut Widget) -> *mut Widget {
     let tb = Box::into_raw(Box::new(IpynbTagbar {
         tab: t,
@@ -251,7 +248,6 @@ pub unsafe extern "C" fn ipynb_tagbar_wrap(t: *mut IpynbTab, content: *mut Widge
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tagbar_release(t: *mut IpynbTab) {
     let tb = tagbar_of(t);
     if tb.is_null() {
@@ -269,7 +265,6 @@ pub unsafe extern "C" fn ipynb_tagbar_release(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tagbar_set_shown(t: *mut IpynbTab, shown: Gboolean) {
     let tb = tagbar_of(t);
     if tb.is_null() || shown == outline_pane_shown((*tb).pane) {
@@ -288,7 +283,6 @@ pub unsafe extern "C" fn ipynb_tagbar_set_shown(t: *mut IpynbTab, shown: Gboolea
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tagbar_shown(t: *mut IpynbTab) -> Gboolean {
     let tb = tagbar_of(t);
     (!tb.is_null() && outline_pane_shown((*tb).pane) != 0) as Gboolean
@@ -299,7 +293,6 @@ pub unsafe extern "C" fn ipynb_tagbar_shown(t: *mut IpynbTab) -> Gboolean {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tagbar_toggle(t: *mut IpynbTab) {
     let tb = tagbar_of(t);
     if tb.is_null() {
@@ -318,7 +311,6 @@ pub unsafe extern "C" fn ipynb_tagbar_toggle(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tagbar_list(t: *mut IpynbTab) -> *mut Widget {
     if ipynb_tagbar_shown(t) != 0 { outline_pane_list((*tagbar_of(t)).pane) } else { null_mut() }
 }
@@ -327,7 +319,6 @@ pub unsafe extern "C" fn ipynb_tagbar_list(t: *mut IpynbTab) -> *mut Widget {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tagbar_has_focus(t: *mut IpynbTab) -> Gboolean {
     if ipynb_tagbar_shown(t) == 0 {
         return 0;

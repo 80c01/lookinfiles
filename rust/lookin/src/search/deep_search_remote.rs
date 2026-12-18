@@ -45,7 +45,6 @@ pub struct DeepRemoteMatch {
 
 /// # Safety
 /// `q` points to a DeepQuery.
-#[no_mangle]
 pub unsafe extern "C" fn deep_remote_find_command(q: *const DeepQuery) -> *mut c_char {
     let q = &*q;
     // First a record of the folder itself ('r'): it could be read
@@ -66,7 +65,6 @@ pub unsafe extern "C" fn deep_remote_find_command(q: *const DeepQuery) -> *mut c
 
 /// # Safety
 /// `record` is NULL or a C string; `e` points to a DeepRemoteEntry.
-#[no_mangle]
 pub unsafe extern "C" fn deep_remote_parse_entry(record: *const c_char, e: *mut DeepRemoteEntry) -> Gboolean {
     *e = DeepRemoteEntry { type_: 0, size: 0, mtime: 0, rel: std::ptr::null() };
     let Some(r) = cstr(record) else { return 0 };
@@ -95,7 +93,6 @@ pub unsafe extern "C" fn deep_remote_parse_entry(record: *const c_char, e: *mut 
 
 /// # Safety
 /// `data` is NULL or a DeepRemoteMatch.
-#[no_mangle]
 pub unsafe extern "C" fn deep_remote_match_free(data: *mut c_void) {
     let Some(m) = (data as *mut DeepRemoteMatch).as_ref() else { return };
     glib::g_free(m.text.cast());
@@ -108,7 +105,6 @@ unsafe extern "C" fn reference_free(p: *mut c_void) {
 
 /// # Safety
 /// `data` holds len bytes; `query` a C string; `opts` TextSearchOptions.
-#[no_mangle]
 pub unsafe extern "C" fn deep_remote_parse_matches(data: *const c_char, len: usize, query: *const c_char, opts: *const TextSearchOptions, max_count: c_uint) -> *mut GHashTable {
     let out = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(deep_remote_match_free));
     let tm = text_matcher_new(query, opts.cast());

@@ -50,7 +50,6 @@ fn defaults_of(lang: c_int) -> Option<&'static ServerDefaults> {
     SERVERS.iter().find(|d| d.lang == lang)
 }
 
-#[no_mangle]
 pub extern "C" fn lsp_config_key(lang: c_int) -> *const c_char {
     defaults_of(lang).map_or(std::ptr::null(), |d| d.key.as_ptr())
 }
@@ -134,7 +133,6 @@ fn strv(items: &[Vec<u8>]) -> *mut *mut c_char {
 
 /// # Safety
 /// `config_path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_config_command_lines(lang: c_int, config_path: *const c_char) -> *mut *mut c_char {
     let Some(d) = defaults_of(lang) else { return null_mut() };
     match configured_line(d, lang, cstr(config_path)) {
@@ -146,7 +144,6 @@ pub unsafe extern "C" fn lsp_config_command_lines(lang: c_int, config_path: *con
 
 /// # Safety
 /// `config_path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_config_command(lang: c_int, config_path: *const c_char) -> *mut *mut c_char {
     let Some(d) = defaults_of(lang) else { return null_mut() };
     let argv = match configured_line(d, lang, cstr(config_path)) {
@@ -188,7 +185,6 @@ pub fn launch_script(lines: &[&[u8]]) -> Vec<u8> {
 
 /// # Safety
 /// `lines` is NULL or a NULL-terminated vector of C strings.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_config_launch_script(lines: *mut *mut c_char) -> *mut c_char {
     let mut items = Vec::new();
     let mut p = lines;

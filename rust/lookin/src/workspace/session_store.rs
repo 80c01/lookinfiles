@@ -69,7 +69,6 @@ unsafe fn alloc<T>() -> *mut T {
     glib::g_malloc0(std::mem::size_of::<T>()) as *mut T
 }
 
-#[no_mangle]
 pub extern "C" fn session_new() -> *mut Session {
     // SAFETY: a zeroed Session given its array
     unsafe {
@@ -81,7 +80,6 @@ pub extern "C" fn session_new() -> *mut Session {
 
 /// # Safety
 /// `session` is NULL or from session_new() / session_load().
-#[no_mangle]
 pub unsafe extern "C" fn session_free(session: *mut Session) {
     if session.is_null() {
         return;
@@ -103,7 +101,6 @@ unsafe fn dup(s: *const c_char) -> *mut c_char {
 
 /// # Safety
 /// `session` is from session_new(); the strings and vectors are NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn session_add_workspace(
     session: *mut Session,
     dir: *const c_char,
@@ -140,7 +137,6 @@ fn config_file(parts: &[&[u8]]) -> *mut c_char {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn session_default_path() -> *mut c_char {
     config_file(&[b"session.ini"])
 }
@@ -163,7 +159,6 @@ fn get_string(kf: &KeyFile, group: &CStr, key: &CStr) -> *mut c_char {
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn session_load(path: *const c_char) -> *mut Session {
     let kf = KeyFile::new();
     if !path_of(path).is_some_and(|p| kf.load(p, 0)) {
@@ -220,7 +215,6 @@ unsafe fn strv_len(v: *const *mut c_char) -> usize {
 
 /// # Safety
 /// `session` is a Session; `path` a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn session_save(session: *const Session, path: *const c_char, error: *mut *mut c_void) -> Gboolean {
     let kf = KeyFile::new();
     let workspaces: &[*mut SessionWorkspace] = glib::ptr_array_items((*session).workspaces);
@@ -262,7 +256,6 @@ fn snapshot_id_valid(id: &[u8]) -> bool {
 
 /// # Safety
 /// `id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn session_target_make(id: *const c_char) -> *mut c_char {
     match cstr(id).filter(|i| snapshot_id_valid(i)) {
         Some(id) => strdup(&[TARGET_PREFIX, id].concat()),
@@ -272,7 +265,6 @@ pub unsafe extern "C" fn session_target_make(id: *const c_char) -> *mut c_char {
 
 /// # Safety
 /// `target` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn session_target_id(target: *const c_char) -> *const c_char {
     match cstr(target).and_then(|t| t.strip_prefix(TARGET_PREFIX)) {
         Some(id) if snapshot_id_valid(id) => target.add(TARGET_PREFIX.len()),
@@ -280,7 +272,6 @@ pub unsafe extern "C" fn session_target_id(target: *const c_char) -> *const c_ch
     }
 }
 
-#[no_mangle]
 pub extern "C" fn session_snapshot_new_id() -> *mut c_char {
     // SAFETY: GLib's random generator
     let (a, b) = unsafe { (g_random_int(), g_random_int()) };
@@ -289,7 +280,6 @@ pub extern "C" fn session_snapshot_new_id() -> *mut c_char {
 
 /// # Safety
 /// `id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn session_snapshot_path(id: *const c_char) -> *mut c_char {
     match cstr(id).filter(|i| snapshot_id_valid(i)) {
         Some(id) => config_file(&[b"sessions", &[id, b".ini"].concat()]),
@@ -299,7 +289,6 @@ pub unsafe extern "C" fn session_snapshot_path(id: *const c_char) -> *mut c_char
 
 /// # Safety
 /// `id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn session_snapshot_remove(id: *const c_char) {
     let path = session_snapshot_path(id);
     if !path.is_null() {
@@ -310,7 +299,6 @@ pub unsafe extern "C" fn session_snapshot_remove(id: *const c_char) {
 
 /* Recent folders and files */
 
-#[no_mangle]
 pub extern "C" fn recent_list_new() -> *mut RecentList {
     // SAFETY: a zeroed RecentList given its arrays
     unsafe {
@@ -323,7 +311,6 @@ pub extern "C" fn recent_list_new() -> *mut RecentList {
 
 /// # Safety
 /// `recent` is NULL or from recent_list_new() / recent_list_load().
-#[no_mangle]
 pub unsafe extern "C" fn recent_list_free(recent: *mut RecentList) {
     if recent.is_null() {
         return;
@@ -336,7 +323,6 @@ pub unsafe extern "C" fn recent_list_free(recent: *mut RecentList) {
 /// # Safety
 /// `list` is NULL or a GPtrArray of strings freed with g_free; `path` NULL
 /// or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn recent_list_add(list: *mut GPtrArray, path: *const c_char) {
     let Some(p) = cstr(path).filter(|p| !p.is_empty()) else { return };
     if list.is_null() {
@@ -352,14 +338,12 @@ pub unsafe extern "C" fn recent_list_add(list: *mut GPtrArray, path: *const c_ch
     }
 }
 
-#[no_mangle]
 pub extern "C" fn recent_default_path() -> *mut c_char {
     config_file(&[b"recent.ini"])
 }
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn recent_list_load(path: *const c_char) -> *mut RecentList {
     let r = recent_list_new();
     let kf = KeyFile::new();
@@ -380,7 +364,6 @@ pub unsafe extern "C" fn recent_list_load(path: *const c_char) -> *mut RecentLis
 
 /// # Safety
 /// `recent` is a RecentList; `path` a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn recent_list_save(recent: *const RecentList, path: *const c_char, error: *mut *mut c_void) -> Gboolean {
     let kf = KeyFile::new();
     for (key, list) in [(c"folders", (*recent).folders), (c"files", (*recent).files)] {

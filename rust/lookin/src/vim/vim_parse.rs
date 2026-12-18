@@ -84,7 +84,6 @@ fn is_motion(k0: u32, k1: u32) -> bool {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn vim_parse_is_motion(k0: u32, k1: u32) -> Gboolean {
     is_motion(k0, k1) as Gboolean
 }
@@ -407,7 +406,6 @@ pub fn parse(keys: &[u32], visual: bool, recording: bool, out: &mut VimCmd) -> c
 
 /// # Safety
 /// `keys` holds n keys (or n is 0); `out` points to a VimCmd.
-#[no_mangle]
 pub unsafe extern "C" fn vim_parse(keys: *const u32, n: usize, visual: Gboolean, recording: Gboolean, out: *mut VimCmd) -> c_int {
     let keys = if keys.is_null() || n == 0 { &[][..] } else { std::slice::from_raw_parts(keys, n) };
     parse(keys, visual != 0, recording != 0, &mut *out)
@@ -415,21 +413,18 @@ pub unsafe extern "C" fn vim_parse(keys: *const u32, n: usize, visual: Gboolean,
 
 /// # Safety
 /// `cmd` points to a VimCmd.
-#[no_mangle]
 pub unsafe extern "C" fn vim_cmd_is(cmd: *const VimCmd, k0: u32, k1: u32) -> Gboolean {
     ((*cmd).key == [k0, k1]) as Gboolean
 }
 
 /// # Safety
 /// `cmd` points to a VimCmd.
-#[no_mangle]
 pub unsafe extern "C" fn vim_cmd_op_is(cmd: *const VimCmd, o0: u32, o1: u32) -> Gboolean {
     ((*cmd).op == [o0, o1]) as Gboolean
 }
 
 /// # Safety
 /// `cmd` points to a VimCmd.
-#[no_mangle]
 pub unsafe extern "C" fn vim_cmd_count1(cmd: *const VimCmd) -> c_int {
     if (*cmd).count > 0 {
         (*cmd).count

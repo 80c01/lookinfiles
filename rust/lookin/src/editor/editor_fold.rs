@@ -574,7 +574,6 @@ unsafe extern "C" fn gutter_click(view: *mut gtk::GtkTextView, line: c_int, data
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application and one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn editor_fold_attach(app: *mut AppData, tab: *mut EditorTab) {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).view.is_null() {
         return;
@@ -620,7 +619,6 @@ pub unsafe extern "C" fn editor_fold_attach(app: *mut AppData, tab: *mut EditorT
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_fold_release(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).view.is_null() {
         return;
@@ -748,7 +746,6 @@ unsafe fn step(f: F, line: c_int, forward: bool) -> bool {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_fold_run(tab: *mut EditorTab, action: c_int) -> Gboolean {
     let f = folds_of(tab);
     if f.is_null() {
@@ -839,7 +836,6 @@ unsafe fn latex_owns_c_c(tab: *mut EditorTab) -> bool {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_fold_emacs_prefix(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).view.is_null() {
         return;
@@ -949,7 +945,6 @@ unsafe fn notepad_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_u
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_fold_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
     if tab.is_null() || (*tab).mode_state.is_null() || folds_of(tab).is_null() {
         return FALSE;
@@ -977,7 +972,6 @@ pub unsafe extern "C" fn editor_fold_claims_key(tab: *mut EditorTab, keyval: c_u
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_fold_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
     if tab.is_null() || (*tab).mode_state.is_null() || folds_of(tab).is_null() {
         return FALSE;

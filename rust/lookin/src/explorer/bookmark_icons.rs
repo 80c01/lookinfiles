@@ -26,7 +26,6 @@ const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
 ///
 /// # Safety
 /// `target` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn bookmark_target_is_uri(target: *const c_char) -> Gboolean {
     (!target.is_null() && !libc::strstr(target, c"://".as_ptr()).is_null() && !gffi::g_uri_peek_scheme(target).is_null())
         as Gboolean
@@ -36,7 +35,6 @@ pub unsafe extern "C" fn bookmark_target_is_uri(target: *const c_char) -> Gboole
 ///
 /// # Safety
 /// `row` a row.
-#[no_mangle]
 pub unsafe extern "C" fn bookmark_icon_apply(row: *mut ExplorerRow) {
     let target = (*row).path;
     let is_uri = bookmark_target_is_uri(target) != FALSE;
@@ -86,7 +84,6 @@ unsafe extern "C" fn on_checked(path: *const c_char, old_kind: c_int, new_kind: 
 ///
 /// # Safety
 /// `app` NULL or the application, `target` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn bookmark_icon_check(app: *mut AppData, target: *const c_char) {
     if !app.is_null() && bookmark_target_is_uri(target) == FALSE {
         path_kind_check(target, Some(on_checked), app.cast());

@@ -317,7 +317,6 @@ unsafe fn label_box(image: *mut gtk::GtkWidget, text: *const c_char, always: boo
 ///
 /// # Safety
 /// C strings (text may be NULL).
-#[no_mangle]
 pub unsafe extern "C" fn icon_label_new(icon_name: *const c_char, text: *const c_char) -> *mut gtk::GtkWidget {
     adopt();
     label_box(symbolic_image(name_of(icon_name)), text, false)
@@ -327,7 +326,6 @@ pub unsafe extern "C" fn icon_label_new(icon_name: *const c_char, text: *const c
 ///
 /// # Safety
 /// A C string.
-#[no_mangle]
 pub unsafe extern "C" fn icon_image_new(icon_name: *const c_char) -> *mut gtk::GtkWidget {
     adopt();
     symbolic_image(name_of(icon_name))
@@ -340,7 +338,6 @@ pub unsafe extern "C" fn icon_image_new(icon_name: *const c_char) -> *mut gtk::G
 ///
 /// # Safety
 /// `button` is a GtkButton; C strings.
-#[no_mangle]
 pub unsafe extern "C" fn icon_button_set_content(button: *mut gtk::GtkWidget, icon_name: *const c_char, text: *const c_char) {
     adopt();
     let is = |w: *mut gtk::GtkWidget, t: glib::ffi::GType| !w.is_null() && gobject::g_type_check_instance_is_a(w.cast(), t) != 0;
@@ -374,7 +371,6 @@ pub unsafe extern "C" fn icon_button_set_content(button: *mut gtk::GtkWidget, ic
 ///
 /// # Safety
 /// C strings (tooltip may be NULL).
-#[no_mangle]
 pub unsafe extern "C" fn icon_button_new(icon_name: *const c_char, tooltip: *const c_char) -> *mut gtk::GtkWidget {
     adopt();
     let button = gtk::gtk_button_new();
@@ -439,7 +435,6 @@ unsafe fn set_coloured_image(image: *mut gtk::GtkWidget, gicon: *mut gio::GIcon,
 ///
 /// # Safety
 /// None.
-#[no_mangle]
 pub unsafe extern "C" fn file_type_image_new() -> *mut gtk::GtkWidget {
     adopt();
     let image = gtk::gtk_image_new();
@@ -449,7 +444,6 @@ pub unsafe extern "C" fn file_type_image_new() -> *mut gtk::GtkWidget {
 
 /// # Safety
 /// `image` is a GtkImage; name a C string.
-#[no_mangle]
 pub unsafe extern "C" fn file_type_image_set(image: *mut gtk::GtkWidget, name: *const c_char, is_dir: c_int) {
     adopt();
     let ft = file_type_icon(name, is_dir);
@@ -527,14 +521,12 @@ fn exists(glyph: Option<&[u8]>) -> bool {
 ///
 /// # Safety
 /// NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn glyph_exists(glyph: *const c_char) -> c_int {
     exists(cstr(glyph)) as c_int
 }
 
 /// # Safety
 /// `image` is a GtkImage; glyph NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn glyph_image_set(image: *mut gtk::GtkWidget, glyph: *const c_char) {
     adopt();
     let (gicon, color) = glyph_gicon(cstr(glyph));
@@ -543,7 +535,6 @@ pub unsafe extern "C" fn glyph_image_set(image: *mut gtk::GtkWidget, glyph: *con
 
 /// # Safety
 /// NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn glyph_image_new(glyph: *const c_char) -> *mut gtk::GtkWidget {
     let image = file_type_image_new();
     glyph_image_set(image, glyph);
@@ -554,7 +545,6 @@ pub unsafe extern "C" fn glyph_image_new(glyph: *const c_char) -> *mut gtk::GtkW
 ///
 /// # Safety
 /// C strings (text may be NULL).
-#[no_mangle]
 pub unsafe extern "C" fn glyph_label_new(glyph: *const c_char, text: *const c_char) -> *mut gtk::GtkWidget {
     label_box(glyph_image_new(glyph), text, false)
 }
@@ -564,7 +554,6 @@ pub unsafe extern "C" fn glyph_label_new(glyph: *const c_char, text: *const c_ch
 ///
 /// # Safety
 /// C strings.
-#[no_mangle]
 pub unsafe extern "C" fn file_type_label_new(name: *const c_char, text: *const c_char) -> *mut gtk::GtkWidget {
     let image = file_type_image_new();
     file_type_image_set(image, name, 0);
@@ -665,7 +654,6 @@ fn coloured_paintable(gicon: *mut gio::GIcon, color: &[u8]) -> *mut gdkffi::GdkP
 ///
 /// # Safety
 /// A C string.
-#[no_mangle]
 pub unsafe extern "C" fn file_type_paintable(name: *const c_char, is_dir: c_int) -> *mut gdkffi::GdkPaintable {
     adopt();
     let ft = file_type_icon(name, is_dir);
@@ -674,7 +662,6 @@ pub unsafe extern "C" fn file_type_paintable(name: *const c_char, is_dir: c_int)
 
 /// # Safety
 /// NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn glyph_paintable(glyph: *const c_char) -> *mut gdkffi::GdkPaintable {
     adopt();
     let (gicon, color) = glyph_gicon(cstr(glyph));
@@ -703,7 +690,6 @@ unsafe fn insert_paintable(
 
 /// # Safety
 /// A text buffer, an iter of it; C strings (tag may be NULL).
-#[no_mangle]
 pub unsafe extern "C" fn text_insert_glyph(
     buffer: *mut gtk::GtkTextBuffer,
     it: *mut gtk::GtkTextIter,
@@ -715,7 +701,6 @@ pub unsafe extern "C" fn text_insert_glyph(
 
 /// # Safety
 /// A text buffer, an iter of it; C strings (tag may be NULL).
-#[no_mangle]
 pub unsafe extern "C" fn text_insert_file_icon(
     buffer: *mut gtk::GtkTextBuffer,
     it: *mut gtk::GtkTextIter,

@@ -166,7 +166,6 @@ unsafe fn init_workspace_slot(app: *mut AppData, idx: c_int, dir: *const c_char)
 
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn workspaces_init(app: *mut AppData) {
     let v = view_get(app);
     (*app).num_workspaces = 1;
@@ -185,7 +184,6 @@ pub unsafe extern "C" fn workspaces_init(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn workspace_save_current(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -433,7 +431,6 @@ unsafe extern "C" fn workspace_apply_positions_tick(_widget: *mut Widget, _clock
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn workspace_apply_positions(app: *mut AppData) {
     if app.is_null() || (*app).main_paned.is_null() {
         return;
@@ -562,7 +559,6 @@ unsafe fn tabs_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     if app.is_null() || idx < 0 || idx >= (*app).num_workspaces {
         return;
@@ -718,7 +714,6 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn workspace_show_panels(app: *mut AppData) {
     if app.is_null() || (*app).current_ws < 0 || (*app).current_ws >= (*app).num_workspaces {
         return;
@@ -777,7 +772,6 @@ unsafe fn apply_default_terminals(app: *mut AppData, def: *const SavedLayout) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn workspace_add(app: *mut AppData) {
     if app.is_null() || (*app).num_workspaces >= MAX_VIRTUAL_LAYOUTS as c_int {
         return;
@@ -805,7 +799,6 @@ pub unsafe extern "C" fn workspace_add(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application; `expanded` NULL or a NULL-terminated array.
-#[no_mangle]
 pub unsafe extern "C" fn workspace_restore_state(app: *mut AppData, idx: c_int, dir: *const c_char,
                                                  expanded: *const *const c_char, selected: *const c_char,
                                                  show_hidden: gffi::gboolean, sort_mode: c_int, view: c_int) {
@@ -841,7 +834,6 @@ pub unsafe extern "C" fn workspace_restore_state(app: *mut AppData, idx: c_int, 
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn workspace_apply_default_layout(app: *mut AppData) {
     if app.is_null() || (*app).current_ws < 0 || (*app).current_ws >= (*app).num_workspaces {
         return;
@@ -857,7 +849,6 @@ pub unsafe extern "C" fn workspace_apply_default_layout(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
     if app.is_null() || (*app).num_workspaces <= 1 || idx < 0 || idx >= (*app).num_workspaces {
         return;
@@ -952,7 +943,6 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn workspace_set_preview_tagbar(app: *mut AppData, shown: gffi::gboolean) {
     for i in 0..(*app).num_workspaces {
         (*ws_at(app, i)).preview_tagbar = shown;
@@ -962,7 +952,6 @@ pub unsafe extern "C" fn workspace_set_preview_tagbar(app: *mut AppData, shown: 
 
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn workspace_set_preview_minimap(app: *mut AppData, enabled: gffi::gboolean) {
     for i in 0..(*app).num_workspaces {
         (*ws_at(app, i)).preview_minimap = enabled;
@@ -974,7 +963,6 @@ pub unsafe extern "C" fn workspace_set_preview_minimap(app: *mut AppData, enable
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn workspace_minimap_redraw(app: *mut AppData) {
     let v: *mut WorkspaceView = if app.is_null() { null_mut() } else { (*app).workspace_view.cast() };
     if !v.is_null() && !(*v).minimap.is_null() {
@@ -986,7 +974,6 @@ pub unsafe extern "C" fn workspace_minimap_redraw(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn workspace_view_free(app: *mut AppData) {
     // After the main loop: no frame can run the tick callback any more
     gffi::g_free((*app).workspace_view);

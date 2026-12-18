@@ -65,7 +65,6 @@ static NOTES_AREA: SearchArea = SearchArea {
     open: Some(open_note),
 };
 
-#[no_mangle]
 pub extern "C" fn notes_search_area() -> *const SearchArea {
     &NOTES_AREA
 }

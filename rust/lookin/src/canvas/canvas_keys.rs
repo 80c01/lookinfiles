@@ -101,7 +101,6 @@ unsafe fn paste_picture(p: *mut CanvasPage) -> bool {
 /// Ctrl+= / Ctrl+- / Ctrl+0: 1 / -1 / 0 (zoom in / out / back to 100 %);
 /// G_MININT for another key (the window's font sizes elsewhere:
 /// canvas_view_claims_key())
-#[no_mangle]
 pub extern "C" fn canvas_keys_zoom_step(keyval: c_uint, state: Mods) -> c_int {
     if state & (CTRL | ALT) != CTRL {
         return c_int::MIN;
@@ -270,7 +269,6 @@ unsafe extern "C" fn on_key(_ctrl: *mut c_void, keyval: c_uint, _keycode: c_uint
 ///
 /// # Safety
 /// `p` the page, `root` a widget.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_keys_attach(p: *mut CanvasPage, root: *mut Widget) {
     adopt();
     let keys = gtk::gtk_event_controller_key_new();

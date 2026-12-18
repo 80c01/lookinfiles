@@ -70,7 +70,6 @@ fn ensure_css() {
 }
 
 /// Tool of a key typed on the page (no modifier), or -1
-#[no_mangle]
 pub extern "C" fn canvas_tool_for_key(keyval: c_uint) -> c_int {
     // SAFETY: plain value
     let lower = unsafe { gdk::gdk_keyval_to_lower(keyval) };
@@ -83,7 +82,6 @@ pub extern "C" fn canvas_tool_for_key(keyval: c_uint) -> c_int {
 }
 
 /// The tool draws a shape (shape tools and the pencil)
-#[no_mangle]
 pub extern "C" fn canvas_tool_draws(tool: CanvasTool) -> Gboolean {
     // The enum is unsigned
     let t = tool as c_uint;
@@ -91,7 +89,6 @@ pub extern "C" fn canvas_tool_draws(tool: CanvasTool) -> Gboolean {
 }
 
 /// Shape type drawn by a shape tool or the pencil
-#[no_mangle]
 pub extern "C" fn canvas_tool_shape(tool: CanvasTool) -> c_int {
     match tool {
         CANVAS_TOOL_DIAMOND => CANVAS_SHAPE_DIAMOND,
@@ -118,7 +115,6 @@ unsafe extern "C" fn on_tool_toggled(btn: *mut gtk::GtkToggleButton, data: *mut 
 ///
 /// # Safety
 /// `tb` NULL or a tool bar.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_toolbar_set_tool(tb: *mut Toolbar, tool: CanvasTool) {
     if tb.is_null() || tool as c_uint >= CANVAS_TOOL_COUNT as c_uint {
         return;
@@ -196,7 +192,6 @@ unsafe fn add_sep(box_: *mut Widget) {
 
 /// # Safety
 /// `cbs` NULL or callbacks.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_toolbar_new(cbs: *const CanvasToolbarCallbacks, user_data: *mut c_void) -> *mut Toolbar {
     adopt();
     ensure_css();
@@ -241,7 +236,6 @@ pub unsafe extern "C" fn canvas_toolbar_new(cbs: *const CanvasToolbarCallbacks, 
 
 /// # Safety
 /// `tb` NULL or a tool bar.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_toolbar_get_widget(tb: *mut Toolbar) -> *mut Widget {
     if tb.is_null() {
         null_mut()
@@ -252,7 +246,6 @@ pub unsafe extern "C" fn canvas_toolbar_get_widget(tb: *mut Toolbar) -> *mut Wid
 
 /// # Safety
 /// `tb` NULL or a tool bar.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_toolbar_free(tb: *mut Toolbar) {
     gl::g_free(tb.cast());
 }

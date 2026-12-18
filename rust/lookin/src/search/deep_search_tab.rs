@@ -807,7 +807,6 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut DeepSearchTab {
 ///
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_tab_show(app: *mut AppData, path: *const c_char) {
     if app.is_null() || path.is_null() {
         return;
@@ -836,7 +835,6 @@ pub unsafe extern "C" fn deep_search_tab_show(app: *mut AppData, path: *const c_
 ///
 /// # Safety
 /// `app` NULL or the application, `out` NULL or a SavedDeepSearch to fill.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_tab_read_saved(app: *mut AppData, out: *mut SavedDeepSearch) -> Gboolean {
     let dt = tab_state(app);
     if dt.is_null() || out.is_null() {
@@ -880,7 +878,6 @@ pub unsafe extern "C" fn deep_search_tab_read_saved(app: *mut AppData, out: *mut
 ///
 /// # Safety
 /// `app` NULL or the application, `saved` NULL or a SavedDeepSearch.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_tab_run_saved(app: *mut AppData, saved: *const SavedDeepSearch) {
     if app.is_null() || saved.is_null() {
         return;
@@ -916,7 +913,6 @@ pub unsafe extern "C" fn deep_search_tab_run_saved(app: *mut AppData, saved: *co
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_tab_sync_folder(app: *mut AppData) {
     let dt = tab_state(app);
     if !dt.is_null() {
@@ -928,7 +924,6 @@ pub unsafe extern "C" fn deep_search_tab_sync_folder(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_tab_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() || (*app).deep_search_page.is_null() || (*app).notebook.is_null() {
         return FALSE;
@@ -951,7 +946,6 @@ pub unsafe extern "C" fn deep_search_tab_close_shown(app: *mut AppData) -> Gbool
 ///
 /// # Safety
 /// `app` NULL or the application, `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -970,7 +964,6 @@ pub unsafe extern "C" fn deep_search_tab_workspace_hidden(app: *mut AppData, ws:
 ///
 /// # Safety
 /// `app` NULL or the application, `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).deep_search_page.is_null() {
         return;
@@ -994,7 +987,6 @@ pub unsafe extern "C" fn deep_search_tab_workspace_shown(app: *mut AppData, ws: 
 ///
 /// # Safety
 /// `app` NULL or the application, `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -1026,7 +1018,6 @@ pub unsafe extern "C" fn deep_search_tab_workspace_removed(app: *mut AppData, ws
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_tab_open(app: *mut AppData) -> *mut Widget {
     if app.is_null() {
         return null_mut();
@@ -1044,7 +1035,6 @@ pub unsafe extern "C" fn deep_search_tab_open(app: *mut AppData) -> *mut Widget 
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_tab_close(app: *mut AppData) {
     if !app.is_null() && !(*app).deep_search_page.is_null() {
         close_page(app);

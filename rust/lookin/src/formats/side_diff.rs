@@ -62,7 +62,6 @@ unsafe extern "C" fn row_free(data: *mut c_void) {
 
 /// # Safety
 /// `doc` is NULL or from side_diff_compute().
-#[no_mangle]
 pub unsafe extern "C" fn side_diff_free(doc: *mut SideDiffDoc) {
     if doc.is_null() {
         return;
@@ -350,7 +349,6 @@ fn spans(s: Option<SideDiffSpan>) -> *mut GArray {
 
 /// # Safety
 /// `left` and `right` are NULL or hold their length in bytes.
-#[no_mangle]
 pub unsafe extern "C" fn side_diff_compute(left: *const c_char, left_len: usize, right: *const c_char, right_len: usize) -> *mut SideDiffDoc {
     let bytes = |p: *const c_char, n: usize| -> &[u8] {
         if p.is_null() || n == 0 {

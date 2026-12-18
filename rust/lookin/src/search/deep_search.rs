@@ -117,7 +117,6 @@ impl DeepSearch {
 
 /// # Safety
 /// `data` is NULL or a DeepHit.
-#[no_mangle]
 pub unsafe extern "C" fn deep_hit_free(data: *mut c_void) {
     let h = data.cast::<DeepHit>();
     if h.is_null() {
@@ -142,7 +141,6 @@ unsafe fn new_pending() -> *mut GPtrArray {
 
 /// # Safety
 /// `p` is NULL or a progress.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_progress_clear(p: *mut DeepSearchProgress) {
     if p.is_null() {
         return;
@@ -157,7 +155,6 @@ fn is_dir_separator(c: u8) -> bool {
 
 /// # Safety
 /// `root` is NULL or a C string, `q` NULL or a query.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_new(root: *const c_char, q: *const DeepQuery) -> *mut DeepSearch {
     let Some(r) = cstr(root) else { return null_mut() };
     if q.is_null() {
@@ -189,7 +186,6 @@ pub unsafe extern "C" fn deep_search_new(root: *const c_char, q: *const DeepQuer
 
 /// # Safety
 /// `s` is NULL or a search, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_free(s: *mut DeepSearch) {
     if s.is_null() {
         return;
@@ -206,7 +202,6 @@ pub unsafe extern "C" fn deep_search_free(s: *mut DeepSearch) {
 
 /// # Safety
 /// `s` is NULL or a search.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_root(s: *const DeepSearch) -> *const c_char {
     if s.is_null() {
         null_mut()
@@ -217,7 +212,6 @@ pub unsafe extern "C" fn deep_search_root(s: *const DeepSearch) -> *const c_char
 
 /// # Safety
 /// `s` is NULL or a search; `progress` NULL or a progress to fill.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_take(s: *mut DeepSearch, progress: *mut DeepSearchProgress) -> *mut GPtrArray {
     if s.is_null() {
         return null_mut();
@@ -609,7 +603,6 @@ unsafe fn finish(s: &DeepSearch, end: c_int) {
 
 /// # Safety
 /// `s` is NULL or a search; `cancel` NULL or a GCancellable.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_run(s: *mut DeepSearch, cancel: *mut c_void) {
     if s.is_null() {
         return;

@@ -248,7 +248,6 @@ unsafe fn start_read(v: &mut GitStatsView) {
 ///
 /// # Safety
 /// `v` is NULL or a view; `root` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_stats_view_set_root(v: *mut GitStatsView, root: *const c_char, reload: Gboolean) {
     if v.is_null() {
         return;
@@ -284,7 +283,6 @@ unsafe extern "C" fn on_view_map(_widget: *mut Widget, data: *mut c_void) {
 ///
 /// # Safety
 /// `v` is NULL or a view.
-#[no_mangle]
 pub unsafe extern "C" fn git_stats_view_cancel(v: *mut GitStatsView) {
     if v.is_null() {
         return;
@@ -313,7 +311,6 @@ unsafe fn add_section(bx: *mut Widget, title: *const c_char, content: *mut Widge
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn git_stats_view_new(app: *mut AppData) -> *mut GitStatsView {
     ensure_css();
     let v = Box::into_raw(Box::new(GitStatsView { _app: app, widget: null_mut(), summary: null_mut(),
@@ -361,7 +358,6 @@ pub unsafe extern "C" fn git_stats_view_new(app: *mut AppData) -> *mut GitStatsV
 
 /// # Safety
 /// `v` is NULL or a view.
-#[no_mangle]
 pub unsafe extern "C" fn git_stats_view_widget(v: *mut GitStatsView) -> *mut Widget {
     if v.is_null() {
         null_mut()

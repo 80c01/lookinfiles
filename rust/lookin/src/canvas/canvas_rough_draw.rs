@@ -258,7 +258,6 @@ unsafe fn draw_point_stroke(cr: *mut cairo::cairo_t, m: &PointMap) {
 ///
 /// # Safety
 /// `cr` NULL or a cairo context, `b` NULL or a block.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_rough_draw_shape(cr: *mut cairo::cairo_t, b: *const CanvasBlock, width: c_int,
                                                  height: c_int) {
     if cr.is_null() || b.is_null() || (*b).kind != BLOCK_SHAPE {
@@ -383,7 +382,6 @@ const MID_HANDLE_R: f64 = 3.5;
 
 /// # Safety
 /// `cr` NULL or a cairo context, `b` NULL or a block.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_rough_draw_line_handles(cr: *mut cairo::cairo_t, b: *const CanvasBlock, width: c_int,
                                                         height: c_int, active: c_int) {
     if cr.is_null() || b.is_null() {

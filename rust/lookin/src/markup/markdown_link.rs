@@ -51,7 +51,6 @@ unsafe fn link_at(links: *mut glib::GArray, i: c_uint) -> *mut MdLink {
 ///
 /// # Safety
 /// `buffer` is NULL or a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn markdown_link_enabled(buffer: *mut gtk::GtkTextBuffer) -> glib::gboolean {
     (!links_of(buffer).is_null()) as glib::gboolean
 }
@@ -60,7 +59,6 @@ pub unsafe extern "C" fn markdown_link_enabled(buffer: *mut gtk::GtkTextBuffer) 
 ///
 /// # Safety
 /// `buffer` is NULL or a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn markdown_link_clear(buffer: *mut gtk::GtkTextBuffer) {
     let links = links_of(buffer);
     if !links.is_null() {
@@ -73,7 +71,6 @@ pub unsafe extern "C" fn markdown_link_clear(buffer: *mut gtk::GtkTextBuffer) {
 /// # Safety
 /// `buffer` is NULL or a GtkTextBuffer, start and end iterators of it,
 /// `url` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn markdown_link_add(buffer: *mut gtk::GtkTextBuffer, start: *const gtk::GtkTextIter,
                                            end: *const gtk::GtkTextIter, url: *const c_char) {
     let links = links_of(buffer);
@@ -89,7 +86,6 @@ pub unsafe extern "C" fn markdown_link_add(buffer: *mut gtk::GtkTextBuffer, star
 ///
 /// # Safety
 /// `buffer` is NULL or a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn markdown_link_count(buffer: *mut gtk::GtkTextBuffer) -> c_uint {
     let links = links_of(buffer);
     if links.is_null() {
@@ -103,7 +99,6 @@ pub unsafe extern "C" fn markdown_link_count(buffer: *mut gtk::GtkTextBuffer) ->
 ///
 /// # Safety
 /// `buffer` is NULL or a GtkTextBuffer, start and end NULL or iterators to fill.
-#[no_mangle]
 pub unsafe extern "C" fn markdown_link_get(buffer: *mut gtk::GtkTextBuffer, i: c_uint, start: *mut gtk::GtkTextIter,
                                            end: *mut gtk::GtkTextIter) -> *const c_char {
     let links = links_of(buffer);
@@ -124,7 +119,6 @@ pub unsafe extern "C" fn markdown_link_get(buffer: *mut gtk::GtkTextBuffer, i: c
 ///
 /// # Safety
 /// `buffer` is NULL or a GtkTextBuffer, `iter` an iterator.
-#[no_mangle]
 pub unsafe extern "C" fn markdown_link_index_at(buffer: *mut gtk::GtkTextBuffer, iter: *const gtk::GtkTextIter) -> c_int {
     let links = links_of(buffer);
     if links.is_null() {
@@ -144,7 +138,6 @@ pub unsafe extern "C" fn markdown_link_index_at(buffer: *mut gtk::GtkTextBuffer,
 ///
 /// # Safety
 /// `view` is NULL or a GtkTextView, `url` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn markdown_link_activate(view: *mut gtk::GtkTextView, url: *const c_char) {
     let h = if view.is_null() {
         null_mut()
@@ -200,7 +193,6 @@ type MotionHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerMotion, f6
 ///
 /// # Safety
 /// `label` is a GtkLabel, `view` a GtkTextView.
-#[no_mangle]
 pub unsafe extern "C" fn markdown_link_connect_label(label: *mut gtk::GtkWidget, view: *mut gtk::GtkTextView) {
     gobject::g_signal_connect_object(label.cast(), c"activate-link".as_ptr(),
                                      Some(callback!(on_label_link, LabelLinkHandler)), view.cast(), 0);
@@ -218,7 +210,6 @@ unsafe extern "C" fn links_unref(p: *mut c_void) {
 ///
 /// # Safety
 /// `view` is NULL or a GtkTextView; data stays valid as long as the view.
-#[no_mangle]
 pub unsafe extern "C" fn markdown_link_attach(view: *mut gtk::GtkTextView, func: MarkdownLinkFunc, data: *mut c_void) {
     let Some(func) = func else { return };
     if view.is_null() {

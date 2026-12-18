@@ -69,14 +69,12 @@ unsafe fn workbook_new(format: *const c_char) -> *mut Workbook {
 
 /// # Safety
 /// `format` is a static C string.
-#[no_mangle]
 pub unsafe extern "C" fn spreadsheet_workbook_new(format: *const c_char) -> *mut Workbook {
     workbook_new(format)
 }
 
 /// # Safety
 /// `book` is a Workbook; `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn spreadsheet_sheet_add(book: *mut Workbook, name: *const c_char) -> *mut Sheet {
     let s = sheet_new(name);
     glib::g_ptr_array_add((*book).sheets, s.cast());
@@ -85,7 +83,6 @@ pub unsafe extern "C" fn spreadsheet_sheet_add(book: *mut Workbook, name: *const
 
 /// # Safety
 /// `book` is NULL or a Workbook.
-#[no_mangle]
 pub unsafe extern "C" fn workbook_free(book: *mut Workbook) {
     if book.is_null() {
         return;
@@ -106,7 +103,6 @@ fn column_name(index: u32) -> Vec<u8> {
     out
 }
 
-#[no_mangle]
 pub extern "C" fn spreadsheet_column_name(index: c_uint) -> *mut c_char {
     glib::strdup(&column_name(index))
 }
@@ -127,7 +123,6 @@ fn column_index(r: &[u8]) -> c_int {
 
 /// # Safety
 /// `r` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn spreadsheet_column_index(r: *const c_char) -> c_int {
     cstr(r).map_or(-1, column_index)
 }
@@ -312,7 +307,6 @@ fn format_number(value: f64, id: u32, format_code: Option<&[u8]>) -> Vec<u8> {
 
 /// # Safety
 /// `format_code` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn spreadsheet_format_number(value: f64, builtin_id: c_uint, format_code: *const c_char) -> *mut c_char {
     glib::strdup(&format_number(value, builtin_id, cstr(format_code)))
 }
@@ -752,7 +746,6 @@ unsafe fn read_ods(zip: *mut ZipReader, max_sheets: u32, max_rows: u32, error: *
 
 /// # Safety
 /// `path` is a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn spreadsheet_read(path: *const c_char, max_sheets: c_uint, max_rows: c_uint, error: *mut *mut c_void) -> *mut Workbook {
     let zip = zip_reader_open(path, error.cast());
     if zip.is_null() {
@@ -772,7 +765,6 @@ pub unsafe extern "C" fn spreadsheet_read(path: *const c_char, max_sheets: c_uin
 
 /// # Safety
 /// `doc` is a PreviewDoc, `book` a Workbook.
-#[no_mangle]
 pub unsafe extern "C" fn spreadsheet_append_sheets(doc: *mut PreviewDoc, book: *const Workbook, shown: c_uint, max_rows: c_uint) {
     let sheets = glib::ptr_array_items::<Sheet>((*book).sheets);
     for (i, &sheet) in sheets.iter().enumerate() {

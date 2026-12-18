@@ -94,7 +94,6 @@ use TagVal::{D, I, S};
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn ensure_html_tags(buffer: *mut gtk::GtkTextBuffer) {
     let tt = gtk::gtk_text_buffer_get_tag_table(buffer);
 

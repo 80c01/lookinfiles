@@ -233,7 +233,6 @@ fn opt_strdup(s: Option<&[u8]>) -> *mut c_char {
 
 /// # Safety
 /// No requirement.
-#[no_mangle]
 pub unsafe extern "C" fn diagnostics_items(remote: Gboolean) -> *mut GPtrArray {
     let items = diagnostics_items_empty();
     let place = if remote != 0 { WHERE_REMOTE } else { WHERE_LOCAL };
@@ -249,7 +248,6 @@ pub unsafe extern "C" fn diagnostics_items(remote: Gboolean) -> *mut GPtrArray {
     items
 }
 
-#[no_mangle]
 pub extern "C" fn diagnostics_items_empty() -> *mut GPtrArray {
     // SAFETY: a new array freeing DiagItems
     unsafe { g_ptr_array_new_with_free_func(Some(item_free)) }
@@ -258,7 +256,6 @@ pub extern "C" fn diagnostics_items_empty() -> *mut GPtrArray {
 /// # Safety
 /// `items` is NULL or an array of diagnostics_items(); the strings are NULL
 /// or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn diagnostics_add_info(items: *mut GPtrArray, section: c_int, id: *const c_char, feature: *const c_char, detail: *const c_char) {
     if items.is_null() || id.is_null() || feature.is_null() {
         return;
@@ -272,7 +269,6 @@ pub unsafe extern "C" fn diagnostics_add_info(items: *mut GPtrArray, section: c_
 /// # Safety
 /// `items` is an array of diagnostics_items(); `key` and `language` C
 /// strings; `lines` NULL or a NULL-terminated vector.
-#[no_mangle]
 pub unsafe extern "C" fn diagnostics_add_lang_server(items: *mut GPtrArray, key: *const c_char, language: *const c_char, lines: *mut *mut c_char) {
     let lines = strv_items(lines);
     if lines.is_empty() {
@@ -312,7 +308,6 @@ unsafe fn items_of<'a>(items: *mut GPtrArray) -> &'a [*mut DiagItem] {
 /// # Safety
 /// `items` is NULL or an array of diagnostics_items(); `id` NULL or a C
 /// string.
-#[no_mangle]
 pub unsafe extern "C" fn diagnostics_find(items: *mut GPtrArray, id: *const c_char) -> *mut DiagItem {
     let Some(id) = cstr(id) else { return null_mut() };
     items_of(items).iter().copied().find(|&item| cstr((*item).id) == Some(id)).unwrap_or(null_mut())
@@ -407,7 +402,6 @@ fn parse_version(line: &[u8]) -> Option<Vec<u8>> {
 
 /// # Safety
 /// `line` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn diagnostics_parse_version(line: *const c_char) -> *mut c_char {
     opt_strdup(cstr(line).and_then(parse_version).as_deref())
 }
@@ -430,7 +424,6 @@ fn build_tool_of(name: &[u8]) -> Option<&'static CStr> {
 
 /// # Safety
 /// `name` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn diagnostics_build_tool_of(name: *const c_char) -> *const c_char {
     cstr(name).and_then(build_tool_of).map_or(null(), CStr::as_ptr)
 }
@@ -498,7 +491,6 @@ unsafe fn local_tools(item: &DiagItem) -> *mut c_char {
 
 /// # Safety
 /// `items` is NULL or an array of diagnostics_items().
-#[no_mangle]
 pub unsafe extern "C" fn diagnostics_check_local(items: *mut GPtrArray) {
     for &item in items_of(items) {
         let item = &mut *item;
@@ -532,7 +524,6 @@ unsafe fn shell_quote(s: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `items` is NULL or an array of diagnostics_items().
-#[no_mangle]
 pub unsafe extern "C" fn diagnostics_remote_command(items: *mut GPtrArray) -> *mut c_char {
     let mut s: Vec<u8> = b"exec 2>/dev/null; LC_ALL=C; export LC_ALL; echo @@os; cat /etc/os-release || cat /usr/lib/os-release; echo @@find; find --version | head -n 1; echo @@jupyter; for p in python3 python; do if command -v $p >/dev/null; then ".to_vec();
     s.extend_from_slice(format!("$p -c '{KERNEL_IMPORT}' && command -v $p; break; fi; done; ").as_bytes());
@@ -623,7 +614,6 @@ unsafe fn remote_tools(item: &DiagItem, versions: Option<&[u8]>) -> *mut c_char 
 /// # Safety
 /// `items` is NULL or an array of diagnostics_items(); `output` NULL or a C
 /// string; `os_release` NULL or where to put a string to g_free.
-#[no_mangle]
 pub unsafe extern "C" fn diagnostics_remote_apply(items: *mut GPtrArray, output: *const c_char, os_release: *mut *mut c_char) {
     let sec = sections(cstr(output).unwrap_or_default());
     // program -> path (absent or "" when missing); a later line replaces
@@ -711,12 +701,10 @@ fn family(os_release: &[u8]) -> c_int {
 
 /// # Safety
 /// `os_release` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn diagnostics_family(os_release: *const c_char) -> c_int {
     cstr(os_release).map_or(FAMILY_UNKNOWN, family)
 }
 
-#[no_mangle]
 pub extern "C" fn diagnostics_local_family() -> c_int {
     #[cfg(target_os = "macos")]
     {
@@ -731,7 +719,6 @@ pub extern "C" fn diagnostics_local_family() -> c_int {
 
 /// # Safety
 /// `os_release` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn diagnostics_os_name(os_release: *const c_char) -> *mut c_char {
     let Some(text) = cstr(os_release) else { return null_mut() };
     let name = os_value(text, b"PRETTY_NAME").filter(|n| !n.is_empty()).or_else(|| os_value(text, b"NAME"));
@@ -763,7 +750,6 @@ fn packages_command(p: Option<&Packages>, family: c_int) -> Option<String> {
 
 /// # Safety
 /// `item` is NULL or a DiagItem.
-#[no_mangle]
 pub unsafe extern "C" fn diagnostics_install_command(item: *const DiagItem, family: c_int) -> *mut c_char {
     let Some(item) = item.as_ref() else { return null_mut() };
     if !item.found.is_null() {

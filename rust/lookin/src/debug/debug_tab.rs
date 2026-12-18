@@ -91,7 +91,6 @@ fn actions() -> DebugTabActions {
 
 /// # Safety
 /// `a` is NULL or the actions.
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_set_actions(a: *const DebugTabActions) {
     if !a.is_null() {
         ACTIONS.with(|c| c.set(*a));
@@ -158,7 +157,6 @@ unsafe fn var_of(v: *mut c_void) -> *mut VarData {
     obj.imp().d.get()
 }
 
-#[no_mangle]
 pub extern "C" fn debug_var_get_type() -> gffi::GType {
     DebugVar::static_type().into_glib()
 }
@@ -167,7 +165,6 @@ pub extern "C" fn debug_var_get_type() -> gffi::GType {
 ///
 /// # Safety
 /// The strings are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn debug_var_new(name: *const c_char, value: *const c_char, kind: *const c_char,
                                        reference: i64) -> *mut c_void {
     let obj: DebugVar = glib::Object::new();
@@ -184,7 +181,6 @@ pub unsafe extern "C" fn debug_var_new(name: *const c_char, value: *const c_char
 ///
 /// # Safety
 /// `var` is NULL or a DebugVar.
-#[no_mangle]
 pub unsafe extern "C" fn debug_var_set_unfold(var: *mut c_void, unfold: Gboolean) {
     if !var.is_null() {
         (*var_of(var)).unfold = unfold != FALSE;
@@ -628,7 +624,6 @@ unsafe fn ensure_tab(app: *mut AppData) -> *mut DebugTab {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_show(app: *mut AppData, front: Gboolean) {
     let t = ensure_tab(app);
     if t.is_null() {
@@ -673,7 +668,6 @@ pub unsafe extern "C" fn debug_tab_show(app: *mut AppData, front: Gboolean) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_set_state(app: *mut AppData, state: c_int, text: *const c_char) {
     let t = session_tab(app);
     if !t.is_null() {
@@ -712,7 +706,6 @@ unsafe fn tab_set_state(t: *mut DebugTab, state: c_int, text: *const c_char) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_clear(app: *mut AppData) {
     let t = session_tab(app);
     if t.is_null() {
@@ -725,7 +718,6 @@ pub unsafe extern "C" fn debug_tab_clear(app: *mut AppData) {
 
 /// # Safety
 /// `app` is NULL or the application's data; `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_append(app: *mut AppData, text: *const c_char, kind: c_int) {
     let t = session_tab(app);
     if t.is_null() || text.is_null() {
@@ -763,7 +755,6 @@ pub unsafe extern "C" fn debug_tab_append(app: *mut AppData, text: *const c_char
 /// # Safety
 /// `app` is NULL or the application's data; `frames` NULL or a
 /// NULL-terminated vector of C strings.
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_set_frames(app: *mut AppData, frames: *const *const c_char, selected: c_uint) {
     let t = session_tab(app);
     if t.is_null() {
@@ -782,7 +773,6 @@ pub unsafe extern "C" fn debug_tab_set_frames(app: *mut AppData, frames: *const 
 /// # Safety
 /// `app` is NULL or the application's data; `scopes` NULL or a GListStore
 /// of DebugVar items (its reference taken).
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_set_scopes(app: *mut AppData, scopes: *mut gio::GListStore) {
     let t = session_tab(app);
     if t.is_null() {
@@ -823,7 +813,6 @@ pub unsafe extern "C" fn debug_tab_set_scopes(app: *mut AppData, scopes: *mut gi
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_has_focus(app: *mut AppData) -> Gboolean {
     let t = tab_of(app);
     if t.is_null() || (*app).window.is_null() {
@@ -838,7 +827,6 @@ pub unsafe extern "C" fn debug_tab_has_focus(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_close(app: *mut AppData) {
     let t = tab_of(app);
     if t.is_null() {
@@ -869,7 +857,6 @@ pub unsafe extern "C" fn debug_tab_close(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_close_shown(app: *mut AppData) -> Gboolean {
     let t = tab_of(app);
     if t.is_null() {
@@ -892,7 +879,6 @@ pub unsafe extern "C" fn debug_tab_close_shown(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_reopen_closed(app: *mut AppData) {
     if !app.is_null() && !(*app).debug_parked_page.is_null() && tab_of(app).is_null() {
         ensure_tab(app);
@@ -904,7 +890,6 @@ pub unsafe extern "C" fn debug_tab_reopen_closed(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_open(app: *mut AppData) -> *mut Widget {
     let t = ensure_tab(app);
     if t.is_null() {
@@ -941,7 +926,6 @@ unsafe fn detach_page(app: *mut AppData) -> *mut Widget {
 /// # Safety
 /// `app` and `ws` are NULL or the application's data and one of its
 /// workspaces.
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -960,7 +944,6 @@ pub unsafe extern "C" fn debug_tab_workspace_hidden(app: *mut AppData, ws: *mut 
 ///
 /// # Safety
 /// As debug_tab_workspace_hidden().
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).debug_page.is_null() {
         return;
@@ -981,7 +964,6 @@ pub unsafe extern "C" fn debug_tab_workspace_shown(app: *mut AppData, ws: *mut V
 ///
 /// # Safety
 /// As debug_tab_workspace_hidden().
-#[no_mangle]
 pub unsafe extern "C" fn debug_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;

@@ -55,7 +55,6 @@ unsafe fn error_message(error: *mut c_void) -> *const c_char {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_save_now(t: *mut IpynbTab) {
     if (*t).save_source != 0 {
         gl::g_source_remove((*t).save_source);
@@ -100,7 +99,6 @@ unsafe extern "C" fn on_save_timeout(data: *mut c_void) -> Gboolean {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_mark_changed(t: *mut IpynbTab) {
     (*t).dirty = 1;
     ipynb_tab_set_status(t, tr_static("Modified"), 0);
@@ -117,7 +115,6 @@ pub unsafe extern "C" fn ipynb_tab_mark_changed(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `bx` is a GtkBox, `text` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_dialog_label(bx: *mut Widget, text: *const c_char) -> *mut Widget {
     let label = gtk::gtk_label_new(text);
     gtk::gtk_label_set_wrap(label.cast(), 1);
@@ -131,7 +128,6 @@ pub unsafe extern "C" fn ipynb_dialog_label(bx: *mut Widget, text: *const c_char
 ///
 /// # Safety
 /// `dlg` is an AppDialog.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_dialog_body(dlg: *mut Widget) -> *mut Widget {
     let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 6);
     gtk::gtk_widget_set_margin_top(bx, 14);
@@ -226,7 +222,6 @@ unsafe fn set_path(t: *mut IpynbTab, path: *const c_char) {
 ///
 /// # Safety
 /// `t` is NULL or a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_save_as(t: *mut IpynbTab) -> Gboolean {
     if t.is_null() || (*t).closed != 0 {
         return 0;
@@ -304,7 +299,6 @@ pub unsafe extern "C" fn ipynb_save_as(t: *mut IpynbTab) -> Gboolean {
 ///
 /// # Safety
 /// `t` is NULL or a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_save_may_close(t: *mut IpynbTab) -> Gboolean {
     if t.is_null() || (*t).closed != 0 || !(*t).path.is_null() || (*t).dirty == 0 {
         return 1;
@@ -334,7 +328,6 @@ pub unsafe extern "C" fn ipynb_save_may_close(t: *mut IpynbTab) -> Gboolean {
 ///
 /// # Safety
 /// `app` is NULL or the AppData.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_confirm_quit(app: *mut AppData) -> Gboolean {
     let mut i = 0;
     while !app.is_null() && !(*app).ipynb_pages.is_null() && i < (*(*app).ipynb_pages).len {

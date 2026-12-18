@@ -119,7 +119,6 @@ fn valid(event: c_int) -> bool {
 ///
 /// # Safety
 /// `app` is NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn app_events_free(app: *mut AppData) {
     let ev = events_of(app);
     if ev.is_null() {
@@ -134,7 +133,6 @@ pub unsafe extern "C" fn app_events_free(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn app_events_subscribe(app: *mut AppData, event: c_int, handler: Option<AppEventHandler>) {
     let Some(handler) = handler.filter(|_| !app.is_null()) else {
         glib::return_if_fail_warning(c"app_events_subscribe", c"app != NULL && handler != NULL");
@@ -159,7 +157,6 @@ pub unsafe extern "C" fn app_events_subscribe(app: *mut AppData, event: c_int, h
 ///
 /// # Safety
 /// `app` is NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn app_emit(app: *mut AppData, event: c_int) {
     let ev = events_of(app);
     if ev.is_null() || !valid(event) {
@@ -182,7 +179,6 @@ pub unsafe extern "C" fn app_emit(app: *mut AppData, event: c_int) {
 ///
 /// # Safety
 /// `app` is NULL or the application, `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn app_notice(app: *mut AppData, text: *const c_char, undo: Gboolean) {
     if app.is_null() {
         return;
@@ -200,7 +196,6 @@ pub unsafe extern "C" fn app_notice(app: *mut AppData, text: *const c_char, undo
 ///
 /// # Safety
 /// `app` is NULL or the application, `undo` and `serial` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn app_notice_get(app: *mut AppData, undo: *mut Gboolean, serial: *mut c_uint) -> *const c_char {
     let ev = events_of(app);
     if !undo.is_null() {
@@ -221,7 +216,6 @@ pub unsafe extern "C" fn app_notice_get(app: *mut AppData, undo: *mut Gboolean, 
 ///
 /// # Safety
 /// `app` is NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn app_layout_begin(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -234,7 +228,6 @@ pub unsafe extern "C" fn app_layout_begin(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn app_layout_hold(app: *mut AppData) {
     if !app.is_null() {
         (*events_get(app)).layout_held = true;
@@ -245,7 +238,6 @@ pub unsafe extern "C" fn app_layout_hold(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn app_layout_release(app: *mut AppData) {
     let ev = events_of(app);
     if !ev.is_null() {
@@ -257,7 +249,6 @@ pub unsafe extern "C" fn app_layout_release(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn app_layout_held(app: *mut AppData) -> Gboolean {
     let ev = events_of(app);
     (!ev.is_null() && (*ev).layout_held) as Gboolean

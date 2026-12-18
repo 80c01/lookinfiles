@@ -107,12 +107,9 @@ const SORT_NAME: c_int = 0;
 const GDK_BUTTON_PRIMARY: c_uint = 1;
 
 
-// Ported modules whose functions sit in a private submodule (no Rust path)
-extern "C" {
-    #[cfg(have_vte)]
-    fn terminal_init(app: *mut AppData, panel: *mut Widget);
-    fn task_run_latex_saved(app: *mut AppData);
-}
+#[cfg(have_vte)]
+use crate::terminal::terminal::terminal_init;
+use crate::tasks::task_run::task_run_latex_saved;
 
 #[cfg(have_gsv)]
 extern "C" {

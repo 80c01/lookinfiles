@@ -112,7 +112,6 @@ unsafe fn set_view(c: *mut IpynbComplete, view: *mut Widget) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_complete_hide(t: *mut IpynbTab) {
     let c = complete_ptr(t);
     if c.is_null() {
@@ -129,7 +128,6 @@ pub unsafe extern "C" fn ipynb_complete_hide(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_complete_release(t: *mut IpynbTab) {
     let c = complete_ptr(t);
     if c.is_null() {
@@ -379,7 +377,6 @@ unsafe fn refilter(t: *mut IpynbTab) {
 /// # Safety
 /// `t` is a notebook tab; `matches` and `kinds` NULL-terminated, `kinds` as
 /// long as `matches`.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_complete_reply(t: *mut IpynbTab, request: c_uint, matches: *const *const c_char,
                                               kinds: *const *const c_char, start: c_int, end: c_int) {
     let c = complete_ptr(t);
@@ -489,7 +486,6 @@ fn key(k: c_int) -> c_uint {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_complete_key(t: *mut IpynbTab, keyval: c_uint, mods: gdk::GdkModifierType) -> Gboolean {
     let c = complete_ptr(t);
     if !c.is_null() && (*c).visible != 0 {
@@ -594,7 +590,6 @@ unsafe extern "C" fn on_focus_leave(ctrl: *mut gtk::GtkEventControllerFocus, dat
 ///
 /// # Safety
 /// `t` is a notebook tab, `view` a GtkTextView.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_complete_attach(t: *mut IpynbTab, view: *mut Widget) {
     let buffer = gtk::gtk_text_view_get_buffer(view.cast());
     type Changed = unsafe extern "C" fn(*mut gtk::GtkTextBuffer, *mut c_void);

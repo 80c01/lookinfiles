@@ -458,7 +458,6 @@ unsafe extern "C" fn suggest_free(p: *mut c_void) {
 
 /// # Safety
 /// `entry` is a GtkEntry (a GtkEditable).
-#[no_mangle]
 pub unsafe extern "C" fn path_suggest_attach(entry: *mut GtkWidget, kind: c_int) {
     adopt();
     let entry_w: Borrowed<gtk4::Widget> = from_glib_borrow(entry);
@@ -577,7 +576,6 @@ unsafe fn of_entry(entry: *mut GtkWidget) -> Option<Rc<Suggest>> {
 
 /// # Safety
 /// `entry` is a widget; extra takes data.
-#[no_mangle]
 pub unsafe extern "C" fn path_suggest_set_extra(entry: *mut GtkWidget, extra: Option<Extra>, data: *mut c_void) {
     let Some(s) = of_entry(entry) else { return };
     s.extra.set(extra);
@@ -588,7 +586,6 @@ pub unsafe extern "C" fn path_suggest_set_extra(entry: *mut GtkWidget, extra: Op
 ///
 /// # Safety
 /// `entry` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn path_suggest_is_open(entry: *mut GtkWidget) -> c_int {
     adopt();
     of_entry(entry).is_some_and(|s| s.popover.is_visible()) as c_int

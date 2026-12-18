@@ -44,7 +44,6 @@ fn julian_of(day: c_int) -> u32 {
     ymd(day).map_or(1, |(y, m, d)| julian(y, m, d))
 }
 
-#[no_mangle]
 pub extern "C" fn date_bins_day_of(t: i64) -> c_int {
     match DateTime::from_unix_local(t) {
         Some(dt) => {
@@ -57,7 +56,6 @@ pub extern "C" fn date_bins_day_of(t: i64) -> c_int {
 
 /// # Safety
 /// `start` and `end` are valid.
-#[no_mangle]
 pub unsafe extern "C" fn date_bins_day_span(t: i64, start: *mut i64, end: *mut i64) -> c_int {
     let Some(dt) = DateTime::from_unix_local(t) else {
         *start = t;
@@ -77,7 +75,6 @@ pub unsafe extern "C" fn date_bins_day_span(t: i64, start: *mut i64, end: *mut i
     y * 10000 + m * 100 + d
 }
 
-#[no_mangle]
 pub extern "C" fn date_bins_span(a: c_int, b: c_int, unit: c_int) -> u32 {
     if b < a {
         return 0;
@@ -89,7 +86,6 @@ pub extern "C" fn date_bins_span(a: c_int, b: c_int, unit: c_int) -> u32 {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn date_bins_unit(first: c_int, last: c_int, max: u32) -> c_int {
     if date_bins_span(first, last, DAY) <= max {
         DAY
@@ -100,7 +96,6 @@ pub extern "C" fn date_bins_unit(first: c_int, last: c_int, max: u32) -> c_int {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn date_bins_key(day: c_int, unit: c_int) -> c_int {
     match unit {
         DAY => day,
@@ -109,7 +104,6 @@ pub extern "C" fn date_bins_key(day: c_int, unit: c_int) -> c_int {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn date_bins_next(key: c_int, unit: c_int) -> c_int {
     match unit {
         DAY => match ymd(key) {
@@ -138,7 +132,6 @@ pub extern "C" fn date_bins_next(key: c_int, unit: c_int) -> c_int {
 
 /// # Safety
 /// `first` and `last` are NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn date_bins_days(key: c_int, unit: c_int, first: *mut c_int, last: *mut c_int) {
     let (f, l) = match unit {
         DAY => (key, key),
@@ -166,12 +159,10 @@ fn label(key: c_int, unit: c_int) -> String {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn date_bins_label(key: c_int, unit: c_int) -> *mut c_char {
     glib::strdup(label(key, unit).as_bytes())
 }
 
-#[no_mangle]
 pub extern "C" fn date_bins_name(key: c_int, unit: c_int) -> *mut c_char {
     let s = if unit == DAY { format!("{:04}-{:02}-{:02}", key / 10000, key / 100 % 100, key % 100) } else { label(key, unit) };
     glib::strdup(s.as_bytes())

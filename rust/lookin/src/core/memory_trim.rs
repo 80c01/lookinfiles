@@ -64,7 +64,6 @@ fn on_timer() {
     });
 }
 
-#[no_mangle]
 pub extern "C" fn memory_trim_soon() {
     if cfg!(all(target_os = "linux", target_env = "gnu")) {
         let timer = TIMER.get();
@@ -76,12 +75,10 @@ pub extern "C" fn memory_trim_soon() {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn memory_trim_count() -> c_uint {
     DONE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-#[no_mangle]
 pub extern "C" fn memory_trim_set_delay_ms(ms: c_uint) {
     DELAY.set(ms);
 }

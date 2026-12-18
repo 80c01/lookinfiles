@@ -94,7 +94,6 @@ extern "C" {
 ///
 /// # Safety
 /// `app` the application's data, its text view set.
-#[no_mangle]
 pub unsafe extern "C" fn viewer_scroll_lines(app: *mut AppData, lines: c_int) {
     let view = (*app).text_view.cast::<gtk::GtkTextView>();
     let adj = gtk::gtk_scrollable_get_vadjustment(view.cast());
@@ -110,7 +109,6 @@ pub unsafe extern "C" fn viewer_scroll_lines(app: *mut AppData, lines: c_int) {
 ///
 /// # Safety
 /// `app` the application's data, its text view set.
-#[no_mangle]
 pub unsafe extern "C" fn viewer_scroll_page(app: *mut AppData, direction: c_int) {
     let adj = gtk::gtk_scrollable_get_vadjustment((*app).text_view.cast());
     gtk::gtk_adjustment_set_value(adj, gtk::gtk_adjustment_get_value(adj)
@@ -121,7 +119,6 @@ pub unsafe extern "C" fn viewer_scroll_page(app: *mut AppData, direction: c_int)
 ///
 /// # Safety
 /// `app` the application's data, its text view set.
-#[no_mangle]
 pub unsafe extern "C" fn viewer_goto(app: *mut AppData, top: Gboolean) {
     let mut it: gtk::GtkTextIter = std::mem::zeroed();
     if top != FALSE {
@@ -174,7 +171,6 @@ unsafe fn run_viewer_nav(app: *mut AppData, action: c_int) {
 ///
 /// # Safety
 /// `data` the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint,
                                              _keycode: c_uint, state: gdk::GdkModifierType, data: *mut c_void)
                                              -> Gboolean {
@@ -357,7 +353,6 @@ unsafe fn reload_selected_row(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn viewer_reload_preview(app: *mut AppData) {
     let path = preview_state_path(app);
     if path.is_null() {
@@ -478,7 +473,6 @@ unsafe extern "C" fn run_pending_selection(_data: *mut c_void) -> Gboolean {
 ///
 /// # Safety
 /// `tree` the explorer's tree; `user_data` the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn on_selection_changed(tree: *mut c_void, user_data: *mut c_void) {
     let app = user_data.cast::<AppData>();
     let row = explorer_tree_get_selected(tree);
@@ -516,7 +510,6 @@ pub unsafe extern "C" fn on_selection_changed(tree: *mut c_void, user_data: *mut
 ///
 /// # Safety
 /// `app` the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn viewer_explorer_focused(app: *mut AppData) {
     if preview_state_from_editor(app) == FALSE {
         return;
@@ -540,7 +533,6 @@ unsafe fn bring_preview_forward(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application's data, or NULL.
-#[no_mangle]
 pub unsafe extern "C" fn viewer_show_preview_page(app: *mut AppData) {
     if !app.is_null() {
         bring_preview_forward(app);

@@ -110,7 +110,6 @@ unsafe fn scroll_to_cursor(tab: *mut EditorTab) {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_lines_toggle_comment(tab: *mut EditorTab) -> Gboolean {
     if tab.is_null() || (*tab).buffer.is_null() {
         return FALSE;
@@ -148,7 +147,6 @@ pub unsafe extern "C" fn editor_lines_toggle_comment(tab: *mut EditorTab) -> Gbo
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_lines_move(tab: *mut EditorTab, dir: c_int) -> Gboolean {
     if tab.is_null() || (*tab).buffer.is_null() || dir == 0 {
         return FALSE;
@@ -199,7 +197,6 @@ pub unsafe extern "C" fn editor_lines_move(tab: *mut EditorTab, dir: c_int) -> G
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_lines_duplicate(tab: *mut EditorTab, dir: c_int) {
     if tab.is_null() || (*tab).buffer.is_null() {
         return;
@@ -226,7 +223,6 @@ pub unsafe extern "C" fn editor_lines_duplicate(tab: *mut EditorTab, dir: c_int)
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_lines_delete(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).buffer.is_null() {
         return;

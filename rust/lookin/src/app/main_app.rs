@@ -74,11 +74,11 @@ const EDITOR_MODE_NOTEPAD: c_int = 0;
 const EDITOR_MODE_VIM: c_int = 1;
 const EDITOR_MODE_EMACS: c_int = 2;
 
-// Ported modules whose functions sit in a private submodule (no Rust path)
+#[cfg(have_vte)]
+use crate::terminal::terminal::terminal_free;
+use crate::tasks::task_run::task_run_free;
+
 extern "C" {
-    fn task_run_free(app: *mut AppData);
-    #[cfg(have_vte)]
-    fn terminal_free(app: *mut AppData);
     fn sscanf(s: *const c_char, format: *const c_char, ...) -> c_int;
 }
 
@@ -236,7 +236,6 @@ fn tune_malloc() {
 ///
 /// # Safety
 /// argv holds argc NUL-terminated strings, as main() receives them.
-#[no_mangle]
 pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_int {
     // Started by ssh to ask for a password: ask the running instance, no window
     if ssh_askpass_is_helper(argc, argv) != 0 {

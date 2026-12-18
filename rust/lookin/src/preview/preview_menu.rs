@@ -168,7 +168,6 @@ unsafe extern "C" fn on_tab_right_click(gesture: *mut gtk::GtkGestureClick, _n_p
 ///
 /// # Safety
 /// `app` the application's data, its notebook a GtkNotebook.
-#[no_mangle]
 pub unsafe extern "C" fn preview_menu_attach(app: *mut AppData) {
     let nb = (*app).notebook as *mut gtk::GtkNotebook;
     let label = gtk::gtk_notebook_get_tab_label(nb, gtk::gtk_notebook_get_nth_page(nb, 0));

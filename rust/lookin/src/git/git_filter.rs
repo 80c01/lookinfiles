@@ -37,7 +37,6 @@ pub struct GitFilter {
 
 /// # Safety
 /// `f` is NULL or from git_filter_new().
-#[no_mangle]
 pub unsafe extern "C" fn git_filter_free(f: *mut GitFilter) {
     if !f.is_null() {
         drop(Box::from_raw(f));
@@ -74,7 +73,6 @@ unsafe extern "C" fn on_listed(rel: *const c_char, _kind: c_int, data: *mut c_vo
 
 /// # Safety
 /// `root` is NULL or a C string; `cancel` NULL or a GCancellable.
-#[no_mangle]
 pub unsafe extern "C" fn git_filter_new(root: *const c_char, mode: c_int, cancel: *mut c_void) -> *mut GitFilter {
     if root.is_null() || mode == MODE_NONE {
         return null_mut();
@@ -100,7 +98,6 @@ pub unsafe extern "C" fn git_filter_new(root: *const c_char, mode: c_int, cancel
 
 /// # Safety
 /// `rel` is a C string; `filter` a GitFilter.
-#[no_mangle]
 pub unsafe extern "C" fn git_filter_check(rel: *const c_char, dir: Gboolean, filter: *mut c_void) -> c_int {
     let f = &*(filter as *const GitFilter);
     let rel = cstr(rel).unwrap_or_default();
@@ -138,7 +135,6 @@ pub unsafe extern "C" fn git_filter_check(rel: *const c_char, dir: Gboolean, fil
 /// # Safety
 /// `filter` is NULL or a GitFilter that outlives the reading; `scan` a
 /// DiskScan.
-#[no_mangle]
 pub unsafe extern "C" fn git_filter_apply(filter: *mut GitFilter, scan: *mut c_void) {
     if !filter.is_null() {
         disk_scan_set_filter(scan.cast(), Some(git_filter_check), filter.cast());

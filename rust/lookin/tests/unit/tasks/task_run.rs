@@ -21,11 +21,6 @@ use lookin::widgets::dialog::{app_dialog_is_open, app_dialog_window_overlay_new}
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 
-// task_run.h: in the private task_run_find module of task_run.rs
-extern "C" {
-    fn task_run_latex_saved(app: *mut AppData);
-    fn task_run_free(app: *mut AppData);
-}
 use std::mem::MaybeUninit;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;

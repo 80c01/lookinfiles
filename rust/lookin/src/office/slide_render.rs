@@ -241,7 +241,6 @@ unsafe extern "C" fn run_free(p: *mut c_void) {
 
 /// # Safety
 /// Returns a deck to free with slide_deck_free().
-#[no_mangle]
 pub unsafe extern "C" fn slide_deck_new(width: f64, height: f64) -> *mut SlideDeck {
     let deck = new0::<SlideDeck>();
     (*deck).width = if width > 0.0 { width } else { 720.0 };
@@ -252,7 +251,6 @@ pub unsafe extern "C" fn slide_deck_new(width: f64, height: f64) -> *mut SlideDe
 
 /// # Safety
 /// `deck` is NULL or a deck of slide_deck_new().
-#[no_mangle]
 pub unsafe extern "C" fn slide_deck_free(deck: *mut SlideDeck) {
     if deck.is_null() {
         return;
@@ -264,7 +262,6 @@ pub unsafe extern "C" fn slide_deck_free(deck: *mut SlideDeck) {
 
 /// # Safety
 /// Returns a slide to free with slide_free().
-#[no_mangle]
 pub unsafe extern "C" fn slide_new() -> *mut Slide {
     let s = new0::<Slide>();
     (*s).background = 0xFFFFFF;
@@ -275,7 +272,6 @@ pub unsafe extern "C" fn slide_new() -> *mut Slide {
 
 /// # Safety
 /// `slide` is NULL or a slide of slide_new().
-#[no_mangle]
 pub unsafe extern "C" fn slide_free(slide: *mut Slide) {
     if slide.is_null() {
         return;
@@ -291,7 +287,6 @@ pub unsafe extern "C" fn slide_free(slide: *mut Slide) {
 
 /// # Safety
 /// Returns a shape to free with slide_shape_free().
-#[no_mangle]
 pub unsafe extern "C" fn slide_shape_new() -> *mut SlideShape {
     let s = new0::<SlideShape>();
     (*s).fill = NO_COLOR;
@@ -312,7 +307,6 @@ pub unsafe extern "C" fn slide_shape_new() -> *mut SlideShape {
 
 /// # Safety
 /// `shape` is NULL or a shape of slide_shape_new().
-#[no_mangle]
 pub unsafe extern "C" fn slide_shape_free(shape: *mut SlideShape) {
     if shape.is_null() {
         return;
@@ -330,7 +324,6 @@ pub unsafe extern "C" fn slide_shape_free(shape: *mut SlideShape) {
 
 /// # Safety
 /// Returns a paragraph to free with slide_paragraph_free().
-#[no_mangle]
 pub unsafe extern "C" fn slide_paragraph_new() -> *mut SlideParagraph {
     let p = new0::<SlideParagraph>();
     (*p).runs = glib::g_ptr_array_new_with_free_func(Some(run_free));
@@ -341,7 +334,6 @@ pub unsafe extern "C" fn slide_paragraph_new() -> *mut SlideParagraph {
 
 /// # Safety
 /// `para` is NULL or a paragraph of slide_paragraph_new().
-#[no_mangle]
 pub unsafe extern "C" fn slide_paragraph_free(para: *mut SlideParagraph) {
     if para.is_null() {
         return;
@@ -354,7 +346,6 @@ pub unsafe extern "C" fn slide_paragraph_free(para: *mut SlideParagraph) {
 
 /// # Safety
 /// `para` is a paragraph, `text` NULL or `len` bytes (-1: up to its NUL).
-#[no_mangle]
 pub unsafe extern "C" fn slide_paragraph_add_run(para: *mut SlideParagraph, text: *const c_char, len: isize) -> *mut SlideRun {
     let r = new0::<SlideRun>();
     (*r).text = glib::g_utf8_make_valid(if text.is_null() { c"".as_ptr() } else { text }, len);
@@ -365,7 +356,6 @@ pub unsafe extern "C" fn slide_paragraph_add_run(para: *mut SlideParagraph, text
 
 /// # Safety
 /// Returns a table to free with slide_table_free().
-#[no_mangle]
 pub unsafe extern "C" fn slide_table_new(rows: c_uint, cols: c_uint) -> *mut SlideTable {
     let t = new0::<SlideTable>();
     (*t).rows = rows;
@@ -387,7 +377,6 @@ pub unsafe extern "C" fn slide_table_new(rows: c_uint, cols: c_uint) -> *mut Sli
 
 /// # Safety
 /// `table` is NULL or a table of slide_table_new().
-#[no_mangle]
 pub unsafe extern "C" fn slide_table_free(table: *mut SlideTable) {
     if table.is_null() {
         return;
@@ -403,7 +392,6 @@ pub unsafe extern "C" fn slide_table_free(table: *mut SlideTable) {
 
 /// # Safety
 /// `table` is a table of slide_table_new().
-#[no_mangle]
 pub unsafe extern "C" fn slide_table_cell(table: *mut SlideTable, row: c_uint, col: c_uint) -> *mut SlideCell {
     let t = &*table;
     if row < t.rows && col < t.cols {
@@ -431,7 +419,6 @@ unsafe fn append_paragraphs_text(out: &mut Vec<u8>, paragraphs: *const GPtrArray
 
 /// # Safety
 /// `shape` is a shape of slide_shape_new().
-#[no_mangle]
 pub unsafe extern "C" fn slide_shape_text(shape: *const SlideShape) -> *mut c_char {
     let s = &*shape;
     let mut out = Vec::new();
@@ -1043,7 +1030,6 @@ unsafe fn draw_slide(deck: &SlideDeck, slide: &Slide, width: c_int) -> Ptr {
 
 /// # Safety
 /// `deck` and `slide` are a deck and one of its slides.
-#[no_mangle]
 pub unsafe extern "C" fn slide_render_png(deck: *const SlideDeck, slide: *const Slide, width: c_int) -> *mut c_void {
     let surface = draw_slide(&*deck, &*slide, width);
     if surface.is_null() {
@@ -1062,7 +1048,6 @@ pub unsafe extern "C" fn slide_render_png(deck: *const SlideDeck, slide: *const 
 
 /// # Safety
 /// `deck` and `slide` are a deck and one of its slides, the outs writable.
-#[no_mangle]
 pub unsafe extern "C" fn slide_render_pixels(deck: *const SlideDeck, slide: *const Slide, width: c_int, out_width: *mut c_int, out_height: *mut c_int, out_stride: *mut c_int) -> *mut c_void {
     let surface = draw_slide(&*deck, &*slide, width);
     if surface.is_null() {
@@ -1080,7 +1065,6 @@ pub unsafe extern "C" fn slide_render_pixels(deck: *const SlideDeck, slide: *con
 
 /// # Safety
 /// `deck` is a deck, `title` and `subtitle` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn slide_deck_preview(deck: *const SlideDeck, title: *const c_char, subtitle: *const c_char, max_drawn: c_uint, zoom: f64) -> *mut PreviewDoc {
     let deck = &*deck;
     let outer = PICTURE_CACHE.with(|c| c.borrow_mut().replace(HashMap::new()));

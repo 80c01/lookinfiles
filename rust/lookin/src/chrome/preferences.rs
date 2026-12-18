@@ -137,7 +137,6 @@ unsafe fn append(b: *mut Widget, child: *mut Widget) {
 
 /// # Safety
 /// None.
-#[no_mangle]
 pub extern "C" fn preferences_editor_mode(editor: c_int) -> c_int {
     match editor {
         SETTINGS_EDITOR_VIM => EDITOR_MODE_VIM,
@@ -175,7 +174,6 @@ unsafe fn choice_selected(drop: *mut Widget, choices: &[c_int; 3], fallback: c_i
     }
 }
 
-#[no_mangle]
 pub extern "C" fn preferences_apply_ssh(ssh: c_int) {
     ssh_session_choose_libssh(match ssh {
         SETTINGS_SSH_LIBSSH => 1,
@@ -186,7 +184,6 @@ pub extern "C" fn preferences_apply_ssh(ssh: c_int) {
 
 /// # Safety
 /// `app` is an AppData, `settings` Settings.
-#[no_mangle]
 pub unsafe extern "C" fn preferences_apply_startup(app: *mut AppData, settings: *const Settings) {
     std::ptr::copy_nonoverlapping(settings, &mut (*app).settings, 1);
     minimap_set_enabled((*settings).minimap);
@@ -686,7 +683,6 @@ unsafe fn page_focus(p: *mut Preferences) -> *mut Widget {
 
 /// # Safety
 /// `app` is NULL or an AppData with a window; `section` NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn preferences_show(app: *mut AppData, section: *const c_char) {
     if app.is_null() || app_dialog_is_open((*app).window) != FALSE {
         return;

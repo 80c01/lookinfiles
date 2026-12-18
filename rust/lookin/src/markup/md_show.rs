@@ -225,7 +225,6 @@ unsafe fn show_object(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextVi
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer, `view` NULL or its view, `md` from md_out_new().
-#[no_mangle]
 pub unsafe extern "C" fn md_out_show(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView, md: *const MdOut) {
     let md = &*md;
     markdown_link_clear(buffer);

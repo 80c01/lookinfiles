@@ -49,7 +49,6 @@ pub use dialog::*;
 ///
 /// # Safety
 /// `app` the application's data, `name` a string.
-#[no_mangle]
 pub unsafe extern "C" fn layouts_capture(app: *mut AppData, name: *const c_char) -> *mut SavedLayout {
     app_emit(app, APP_EVENT_LAYOUT_CHANGED); // store the live state in the workspace
     let ws = &(&(*app).workspaces)[(*app).current_ws as usize];
@@ -247,7 +246,6 @@ unsafe fn arrange(app: *mut AppData, l: &SavedLayout, term_spare: *mut gl::GPtrA
 ///
 /// # Safety
 /// `app` the application's data, `l` a layout.
-#[no_mangle]
 pub unsafe extern "C" fn layouts_apply(app: *mut AppData, l: *const SavedLayout) {
     arrange(app, &*l, null_mut(), null_mut(), None);
     workspace_switch(app, (*app).current_ws); // re-applies the current workspace
@@ -259,7 +257,6 @@ pub unsafe extern "C" fn layouts_apply(app: *mut AppData, l: *const SavedLayout)
 ///
 /// # Safety
 /// `app` NULL or the application's data, `l` NULL or a layout.
-#[no_mangle]
 pub unsafe extern "C" fn layouts_apply_panels(app: *mut AppData, l: *const SavedLayout) {
     if app.is_null() || l.is_null() {
         return;
@@ -278,7 +275,6 @@ thread_local! {
 }
 
 /// TRUE while a layout preview (Alt+L) is open
-#[no_mangle]
 pub extern "C" fn layouts_preview_active() -> Gboolean {
     (PREVIEW_DEPTH.with(|d| d.get()) > 0) as Gboolean
 }
@@ -304,7 +300,6 @@ unsafe extern "C" fn unref(data: *mut c_void) {
 ///
 /// # Safety
 /// `app` the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn layouts_preview_begin(app: *mut AppData) -> *mut LayoutsPreview {
     PREVIEW_DEPTH.with(|d| d.set(d.get() + 1));
     let panels = layouts_capture(app, c"".as_ptr());
@@ -336,7 +331,6 @@ unsafe fn restore_start(p: &mut LayoutsPreview) {
 ///
 /// # Safety
 /// `p` a preview, `l` NULL or a layout.
-#[no_mangle]
 pub unsafe extern "C" fn layouts_preview_show(p: *mut LayoutsPreview, l: *const SavedLayout) {
     let p = &mut *p;
     restore_start(p);
@@ -351,7 +345,6 @@ pub unsafe extern "C" fn layouts_preview_show(p: *mut LayoutsPreview, l: *const 
 ///
 /// # Safety
 /// `p` a preview (freed), `l` NULL or a layout.
-#[no_mangle]
 pub unsafe extern "C" fn layouts_preview_end(p: *mut LayoutsPreview, l: *const SavedLayout) -> Gboolean {
     let mut p = Box::from_raw(p);
     let app = p.app;

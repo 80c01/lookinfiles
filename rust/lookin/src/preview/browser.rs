@@ -104,7 +104,6 @@ unsafe fn launch_external(app: *mut AppData, uri: *const c_char) {
 }
 
 /// TRUE when built with a web engine (browser tabs available)
-#[no_mangle]
 pub extern "C" fn browser_available() -> Gboolean {
     // the C engine of Windows builds (capi) is an unsafe extern
     #[allow(unused_unsafe)]
@@ -650,7 +649,6 @@ unsafe fn open_without_engine(app: *mut AppData, uri: *const c_char) {
 ///
 /// # Safety
 /// `app` NULL or the application's data; uri NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn browser_open(app: *mut AppData, uri: *const c_char) {
     if app.is_null() {
         return;
@@ -675,7 +673,6 @@ pub unsafe extern "C" fn browser_open(app: *mut AppData, uri: *const c_char) {
 ///
 /// # Safety
 /// `app` NULL or the application's data; nb NULL or a notebook.
-#[no_mangle]
 pub unsafe extern "C" fn browser_new_tab_in(app: *mut AppData, nb: *mut gtk::GtkNotebook) {
     if app.is_null() {
         return;
@@ -697,7 +694,6 @@ pub unsafe extern "C" fn browser_new_tab_in(app: *mut AppData, nb: *mut gtk::Gtk
 ///
 /// # Safety
 /// `page` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn browser_page_uri(page: *mut GtkWidget) -> *const c_char {
     let bt = tab_of(page);
     let uri = if bt.is_null() { std::ptr::null() } else { web_engine_uri((*bt).view) };
@@ -713,7 +709,6 @@ pub unsafe extern "C" fn browser_page_uri(page: *mut GtkWidget) -> *const c_char
 /// # Safety
 /// `app` NULL or the application's data; uri NULL or a C string; nb NULL
 /// or a notebook.
-#[no_mangle]
 pub unsafe extern "C" fn browser_open_in(app: *mut AppData, uri: *const c_char, nb: *mut gtk::GtkNotebook) -> *mut GtkWidget {
     if app.is_null() || (*app).notebook.is_null() || uri.is_null() || nb.is_null() || web_engine_available() == 0 {
         return null_mut();
@@ -730,7 +725,6 @@ pub unsafe extern "C" fn browser_open_in(app: *mut AppData, uri: *const c_char, 
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn browser_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return glib::GFALSE;
@@ -761,7 +755,6 @@ unsafe extern "C" fn unref_page(data: *mut c_void) {
 ///
 /// # Safety
 /// `app` NULL or the application's data; ws NULL or one of its workspaces.
-#[no_mangle]
 pub unsafe extern "C" fn browser_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -779,7 +772,6 @@ pub unsafe extern "C" fn browser_workspace_hidden(app: *mut AppData, ws: *mut Vi
 ///
 /// # Safety
 /// As browser_workspace_hidden().
-#[no_mangle]
 pub unsafe extern "C" fn browser_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).browser_pages.is_null() {
         return;
@@ -799,7 +791,6 @@ pub unsafe extern "C" fn browser_workspace_shown(app: *mut AppData, ws: *mut Vir
 ///
 /// # Safety
 /// As browser_workspace_hidden().
-#[no_mangle]
 pub unsafe extern "C" fn browser_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;

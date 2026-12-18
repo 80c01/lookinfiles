@@ -285,7 +285,6 @@ unsafe fn point_end(p: *mut CanvasPage, dx: f64, dy: f64) {
 ///
 /// # Safety
 /// `p` the page, `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_drag_remove_point(p: *mut CanvasPage, it: *mut CanvasItem, index: c_uint)
                                                   -> Gboolean {
     if canvas_draw_is_line(it) == 0 || (*it).locked != 0 || !selected_alone(p, it) {
@@ -694,7 +693,6 @@ unsafe extern "C" fn on_drop(_target: *mut gtk::GtkDropTarget, value: *const gob
 ///
 /// # Safety
 /// `p` the page, with its surface.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_drag_attach(p: *mut CanvasPage) {
     adopt();
     let drag = gtk::gtk_gesture_drag_new();

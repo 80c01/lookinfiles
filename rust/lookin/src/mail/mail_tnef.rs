@@ -60,7 +60,6 @@ fn looks_like(data: &[u8]) -> bool {
 
 /// # Safety
 /// `data` is NULL or holds len bytes
-#[no_mangle]
 pub unsafe extern "C" fn mail_tnef_looks_like(data: *const u8, len: usize) -> glib::Gboolean {
     (!data.is_null() && looks_like(std::slice::from_raw_parts(data, len))) as glib::Gboolean
 }
@@ -299,7 +298,6 @@ fn bytes_of(v: &[u8]) -> *mut c_void {
 
 /// # Safety
 /// `data` is NULL or holds len bytes; `error` NULL or a GError location
-#[no_mangle]
 pub unsafe extern "C" fn mail_tnef_read(data: *const u8, len: usize, max_part: usize, error: *mut *mut c_void) -> *mut MailMessage {
     if mail_tnef_looks_like(data, len) == 0 {
         g_set_error_literal(error, g_io_error_quark(), G_IO_ERROR_INVALID_DATA, tr("not a TNEF stream").as_ptr());

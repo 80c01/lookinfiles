@@ -207,7 +207,6 @@ unsafe fn ptr_items<'a>(a: *mut glib::GPtrArray) -> &'a [*mut c_void] {
 /// # Safety
 /// `app` NULL or the application; `files` a GPtrArray of strings; the
 /// outputs writable.
-#[no_mangle]
 pub unsafe extern "C" fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut glib::GPtrArray,
                                                 preview_tabs: *mut *mut c_char, editor_tabs: *mut *mut c_char) {
     *preview_tabs = null_mut();
@@ -290,7 +289,6 @@ static mut PAGE_HOOK: EditorSessionPageHook = None;
 ///
 /// # Safety
 /// Called on the main thread.
-#[no_mangle]
 pub unsafe extern "C" fn editor_session_set_page_hook(hook: EditorSessionPageHook) {
     PAGE_HOOK = hook;
 }
@@ -538,7 +536,6 @@ unsafe extern "C" fn dump_views(data: *mut c_void) -> Gboolean {
 /// # Safety
 /// `app` NULL or the application; `files` NULL or a NULL-terminated array;
 /// the texts NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn editor_session_restore(app: *mut AppData, files: *const *const c_char,
                                                 preview_tabs: *const c_char, editor_tabs: *const c_char) {
     if app.is_null() || files.is_null() {

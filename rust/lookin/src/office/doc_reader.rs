@@ -949,7 +949,6 @@ struct Fib {
 /// # Safety
 /// `ole` is an OleReader; `title` and `subtitle` NULL or C strings;
 /// `encrypted` NULL or a gboolean; `error` NULL or a GError location
-#[no_mangle]
 pub unsafe extern "C" fn doc_reader_preview(ole: *mut OleReader, title: *const c_char, subtitle: *const c_char, max_text: usize, pages: Gboolean, zoom: f64, encrypted: *mut Gboolean, error: *mut *mut c_void) -> *mut PreviewDoc {
     if !encrypted.is_null() {
         *encrypted = 0;

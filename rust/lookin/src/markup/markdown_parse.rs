@@ -1046,7 +1046,6 @@ unsafe extern "C" fn ptr_array_unref(p: *mut std::ffi::c_void) {
 ///
 /// # Safety
 /// `markdown_text`, `doc_path` and `file_name` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn markdown_parse(markdown_text: *const c_char, doc_path: *const c_char, is_preview: glib::gboolean,
                                         file_name: *const c_char, total_size: i64, widget_tables: glib::gboolean)
                                         -> *mut MdOut {

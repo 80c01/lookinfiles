@@ -184,14 +184,12 @@ unsafe fn bytes<'a>(text: *const std::ffi::c_char, len: usize) -> &'a [u8] {
 
 /// # Safety
 /// `text` is NULL or holds `len` bytes.
-#[no_mangle]
 pub unsafe extern "C" fn line_diff_count_lines(text: *const std::ffi::c_char, len: usize) -> u32 {
     count_lines(bytes(text, len)) as u32
 }
 
 /// # Safety
 /// The texts are NULL or hold their length in bytes; `n_lines` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn line_diff_marks(
     old_text: *const std::ffi::c_char,
     old_len: usize,

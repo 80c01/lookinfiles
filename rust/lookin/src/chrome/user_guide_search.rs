@@ -168,7 +168,6 @@ fn match_ranges(text: &[u8], query: Option<&[u8]>) -> Vec<(c_int, c_int)> {
 
 /// # Safety
 /// `text` and `query` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn user_guide_match_ranges(text: *const c_char, query: *const c_char) -> *mut GArray {
     let ranges = match cstr(text) {
         Some(t) => match_ranges(t, cstr(query)),
@@ -180,7 +179,6 @@ pub unsafe extern "C" fn user_guide_match_ranges(text: *const c_char, query: *co
 
 /// # Safety
 /// `text` and `query` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn user_guide_matches_all(text: *const c_char, query: *const c_char) -> Gboolean {
     let hay = fold_text(cstr(text).unwrap_or_default());
     query_words(cstr(query)).iter().all(|w| find_word(&hay, w, 0).is_some()) as Gboolean
@@ -399,7 +397,6 @@ fn plain(line: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `line` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn user_guide_plain(line: *const c_char) -> *mut c_char {
     strdup(&plain(cstr(line).unwrap_or_default()))
 }
@@ -418,7 +415,6 @@ fn md_escape(text: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `text` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn user_guide_md_escape(text: *const c_char) -> *mut c_char {
     strdup(&md_escape(cstr(text).unwrap_or_default()))
 }
@@ -546,7 +542,6 @@ fn words_in(text: &[u8], words: &[Vec<u32>]) -> usize {
 
 /// # Safety
 /// `hit` is NULL or a UserGuideHit.
-#[no_mangle]
 pub unsafe extern "C" fn user_guide_hit_free(hit: *mut c_void) {
     let Some(h) = (hit as *mut UserGuideHit).as_mut() else { return };
     for p in [h.page, h.anchor, h.page_title, h.heading, h.excerpt] {
@@ -628,7 +623,6 @@ fn search_text(page: &[u8], markdown: &[u8], query: Option<&[u8]>, hits: &mut Ve
 /// # Safety
 /// `page`, `markdown` and `query` are NULL or C strings; `hits` NULL or a
 /// GPtrArray of UserGuideHit.
-#[no_mangle]
 pub unsafe extern "C" fn user_guide_search_text(page: *const c_char, markdown: *const c_char, query: *const c_char, hits: *mut GPtrArray) {
     let (Some(page), Some(markdown)) = (cstr(page), cstr(markdown)) else { return };
     if hits.is_null() {
@@ -675,7 +669,6 @@ fn search(query: Option<&[u8]>) -> Vec<Hit> {
 
 /// # Safety
 /// `query` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn user_guide_search(query: *const c_char) -> *mut GPtrArray {
     let hits = glib::g_ptr_array_new_with_free_func(Some(user_guide_hit_free));
     for h in search(cstr(query)) {
@@ -686,7 +679,6 @@ pub unsafe extern "C" fn user_guide_search(query: *const c_char) -> *mut GPtrArr
 
 /// # Safety
 /// `query` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn user_guide_search_page(query: *const c_char) -> *mut c_char {
     let q = glib::strip(cstr(query).unwrap_or_default()).to_vec();
     let mut out = b"# ".to_vec();

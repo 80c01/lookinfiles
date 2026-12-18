@@ -75,7 +75,6 @@ unsafe fn search<'a>(app: *mut AppData) -> &'a mut Search {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn search_init(app: *mut AppData) {
     let s = Box::new(Search {
         explorer_bar: NO_BAR,
@@ -93,7 +92,6 @@ pub unsafe extern "C" fn search_init(app: *mut AppData) {
 
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn search_free(app: *mut AppData) {
     if (*app).search.is_null() {
         return;
@@ -107,7 +105,6 @@ pub unsafe extern "C" fn search_free(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn search_forget_viewer_match(app: *mut AppData) {
     if !(*app).search.is_null() {
         search(app).viewer_match = -1;
@@ -204,7 +201,6 @@ fn folded_find_from(hcv: &[u32], ncv: &[u32], start: c_int) -> c_int {
 ///
 /// # Safety
 /// C strings.
-#[no_mangle]
 pub unsafe extern "C" fn utf8_ci_find_from(hay: *const c_char, needle: *const c_char, start: c_int) -> c_int {
     let hcv = fold_chars(hay);
     let ncv = fold_chars(needle);
@@ -424,7 +420,6 @@ unsafe fn term_empty(app: *mut AppData) -> bool {
 ///
 /// # Safety
 /// `app` the application, search_init() done.
-#[no_mangle]
 pub unsafe extern "C" fn do_search(app: *mut AppData, direction: c_int) {
     if term_empty(app) {
         return;
@@ -514,7 +509,6 @@ unsafe fn viewer_tag_matches(app: *mut AppData, hcv: &[u32], ncv: &[u32], match_
 
 /// # Safety
 /// `app` the application, search_init() done.
-#[no_mangle]
 pub unsafe extern "C" fn do_viewer_search(app: *mut AppData, direction: c_int) {
     if term_empty(app) {
         return;
@@ -607,7 +601,6 @@ pub unsafe extern "C" fn do_viewer_search(app: *mut AppData, direction: c_int) {
 ///
 /// # Safety
 /// `app` the application, search_init() done.
-#[no_mangle]
 pub unsafe extern "C" fn show_search(app: *mut AppData, from_viewer: Gboolean, backward: Gboolean) {
     // One bar at a time: the other panel's one closes
     let s = search(app);
@@ -633,7 +626,6 @@ pub unsafe extern "C" fn show_search(app: *mut AppData, from_viewer: Gboolean, b
 
 /// # Safety
 /// `app` the application, search_init() done.
-#[no_mangle]
 pub unsafe extern "C" fn hide_search(app: *mut AppData) {
     gtk::gtk_widget_set_visible(active_bar(app).bar, FALSE);
     let buf = (*app).buffer;
@@ -658,7 +650,6 @@ pub unsafe extern "C" fn hide_search(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application, search_init() done.
-#[no_mangle]
 pub unsafe extern "C" fn search_again(app: *mut AppData, direction: c_int) {
     if search(app).in_viewer {
         do_viewer_search(app, direction);
@@ -671,7 +662,6 @@ pub unsafe extern "C" fn search_again(app: *mut AppData, direction: c_int) {
 ///
 /// # Safety
 /// `app` the application, search_init() done.
-#[no_mangle]
 pub unsafe extern "C" fn search_mode_changed(app: *mut AppData) {
     if bar_open(app) {
         hide_search(app);
@@ -683,7 +673,6 @@ pub unsafe extern "C" fn search_mode_changed(app: *mut AppData) {
 /// # Safety
 /// `app` the application (the C crashed before search_init(): nothing to
 /// forget then).
-#[no_mangle]
 pub unsafe extern "C" fn search_clear_explorer(app: *mut AppData) {
     if (*app).search.is_null() {
         return;
@@ -811,7 +800,6 @@ type KeyHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, 
 ///
 /// # Safety
 /// `app` the application, search_init() done.
-#[no_mangle]
 pub unsafe extern "C" fn search_bar_new(app: *mut AppData, in_viewer: Gboolean) -> *mut Widget {
     editor_modes_load_css();
     let data = app.cast::<c_void>();

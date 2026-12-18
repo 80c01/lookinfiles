@@ -212,7 +212,6 @@ fn parse_at(lines: *mut GPtrArray, i: c_int) -> Option<OrgItem> {
 
 /// # Safety
 /// `line` NULL or a C string; `it` valid.
-#[no_mangle]
 pub unsafe extern "C" fn org_item_parse(line: *const c_char, it: *mut OrgItem) -> Gboolean {
     *it = OrgItem::NONE;
     if line.is_null() {
@@ -275,7 +274,6 @@ fn item_end(lines: *mut GPtrArray, i: c_int) -> c_int {
 ///
 /// # Safety
 /// `lines` a lines array.
-#[no_mangle]
 pub unsafe extern "C" fn org_item_end(lines: *mut GPtrArray, i: c_int) -> c_int {
     item_end(lines, i)
 }
@@ -311,7 +309,6 @@ fn item_at(lines: *mut GPtrArray, line: c_int) -> c_int {
 ///
 /// # Safety
 /// `lines` a lines array.
-#[no_mangle]
 pub unsafe extern "C" fn org_item_at(lines: *mut GPtrArray, line: c_int) -> c_int {
     item_at(lines, line)
 }
@@ -339,7 +336,6 @@ fn item_parent(lines: *mut GPtrArray, i: c_int) -> c_int {
 
 /// # Safety
 /// `lines` a lines array.
-#[no_mangle]
 pub unsafe extern "C" fn org_item_parent(lines: *mut GPtrArray, i: c_int) -> c_int {
     item_parent(lines, i)
 }
@@ -432,14 +428,12 @@ fn renumber_list(lines: *mut GPtrArray, i: c_int) {
 ///
 /// # Safety
 /// `lines` a lines array.
-#[no_mangle]
 pub unsafe extern "C" fn org_renumber_list(lines: *mut GPtrArray, i: c_int) {
     renumber_list(lines, i);
 }
 
 /// # Safety
 /// `lines` a lines array; `pos` a position.
-#[no_mangle]
 pub unsafe extern "C" fn org_insert_item(lines: *mut GPtrArray, pos: *mut OrgPos, checkbox: Gboolean) -> Gboolean {
     let pos = &mut *pos;
     let i = item_at(lines, pos.line);
@@ -505,7 +499,6 @@ fn shift_lines(lines: *mut GPtrArray, from: c_int, to: c_int, delta: c_int) {
 
 /// # Safety
 /// `lines` a lines array; `pos` a position; `msg` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn org_indent_item(lines: *mut GPtrArray, pos: *mut OrgPos, dir: c_int, msg: *mut *mut c_char) -> Gboolean {
     let pos = &mut *pos;
     let i = item_at(lines, pos.line);
@@ -544,7 +537,6 @@ pub unsafe extern "C" fn org_indent_item(lines: *mut GPtrArray, pos: *mut OrgPos
 
 /// # Safety
 /// `lines` a lines array; `pos` a position; `swap`, `msg` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn org_move_item(lines: *mut GPtrArray, pos: *mut OrgPos, dir: c_int, swap: *mut OrgSwap, msg: *mut *mut c_char) -> Gboolean {
     let pos = &mut *pos;
     let i = item_at(lines, pos.line);
@@ -619,7 +611,6 @@ fn cycle_bullet(lines: *mut GPtrArray, pos: &mut OrgPos, dir: c_int) -> bool {
 ///
 /// # Safety
 /// `lines` a lines array; `pos` a position.
-#[no_mangle]
 pub unsafe extern "C" fn org_cycle_bullet(lines: *mut GPtrArray, pos: *mut OrgPos, dir: c_int) -> Gboolean {
     cycle_bullet(lines, &mut *pos, dir) as Gboolean
 }
@@ -628,7 +619,6 @@ pub unsafe extern "C" fn org_cycle_bullet(lines: *mut GPtrArray, pos: *mut OrgPo
 ///
 /// # Safety
 /// `lines` a lines array; `pos` a position.
-#[no_mangle]
 pub unsafe extern "C" fn org_ctrl_c_minus(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
     let pos = &mut *pos;
     if item_at(lines, pos.line) == pos.line {
@@ -679,7 +669,6 @@ fn item_children_stats(lines: *mut GPtrArray, i: c_int) -> (c_int, c_int, c_int)
 ///
 /// # Safety
 /// `lines` a lines array; `pos` a position; `msg` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn org_toggle_checkbox(lines: *mut GPtrArray, pos: *mut OrgPos, msg: *mut *mut c_char) -> Gboolean {
     let i = item_at(lines, (*pos).line);
     let it = if i < 0 { None } else { parse_at(lines, i) };
@@ -769,7 +758,6 @@ unsafe fn heading_stats(lines: *mut GPtrArray, h: c_int, cfg: *const OrgTodoConf
 ///
 /// # Safety
 /// `lines` a lines array; `cfg` the TODO keywords.
-#[no_mangle]
 pub unsafe extern "C" fn org_update_statistics(lines: *mut GPtrArray, cfg: *const OrgTodoConfig) -> Gboolean {
     let mut changed = false;
     let mut i = 0;

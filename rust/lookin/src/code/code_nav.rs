@@ -170,7 +170,6 @@ unsafe fn tab_lang(tab: *mut EditorTab) -> c_int {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_nav_backend_label(tab: *mut EditorTab) -> *const c_char {
     if code_nav_is_code(tab) == FALSE {
         return null();
@@ -186,7 +185,6 @@ pub unsafe extern "C" fn code_nav_backend_label(tab: *mut EditorTab) -> *const c
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_nav_is_code(tab: *mut EditorTab) -> Gboolean {
     (!tab.is_null() && !(*tab).path.is_null() && tab_lang(tab) != LANG_NONE) as Gboolean
 }
@@ -293,7 +291,6 @@ type GestureHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, c_d
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_nav_attach_preview(app: *mut AppData, message: CodeNavMessageFunc) {
     if app.is_null() || (*app).text_view.is_null() {
         return;
@@ -314,7 +311,6 @@ pub unsafe extern "C" fn code_nav_attach_preview(app: *mut AppData, message: Cod
 /// # Safety
 /// `app` is NULL or the application's data; `from` NULL or a tab; `path`
 /// NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_nav_jump(app: *mut AppData, from: *mut EditorTab, path: *const c_char, line: c_int,
                                        index: c_int) -> *mut EditorTab {
     if app.is_null() || path.is_null() {
@@ -328,7 +324,6 @@ pub unsafe extern "C" fn code_nav_jump(app: *mut AppData, from: *mut EditorTab, 
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_nav_remember(app: *mut AppData, path: *const c_char, line: c_int, index: c_int) {
     if app.is_null() || path.is_null() {
         return;
@@ -565,7 +560,6 @@ unsafe fn start_lookup(app: *mut AppData, tab: *mut EditorTab, name: *const c_ch
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and a tab; `name`
 /// NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_nav_find(app: *mut AppData, tab: *mut EditorTab, name: *const c_char,
                                        func: CodeNavFoundFunc, data: *mut c_void) -> Gboolean {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || name.is_null() || func.is_none()
@@ -674,7 +668,6 @@ unsafe extern "C" fn on_server_definition(app: *mut AppData, tab: *mut EditorTab
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and a tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_nav_goto_definition(app: *mut AppData, tab: *mut EditorTab, declaration: Gboolean,
                                                   message: CodeNavMessageFunc) -> Gboolean {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
@@ -727,7 +720,6 @@ pub unsafe extern "C" fn code_nav_goto_definition(app: *mut AppData, tab: *mut E
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and a tab; `name`
 /// NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_nav_goto_symbol(app: *mut AppData, tab: *mut EditorTab, name: *const c_char,
                                               declaration: Gboolean, message: CodeNavMessageFunc) -> Gboolean {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
@@ -790,7 +782,6 @@ unsafe fn walk_history(app: *mut AppData, tab: *mut EditorTab, back: bool, messa
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_nav_back(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) -> Gboolean {
     if app.is_null() {
         return FALSE;
@@ -802,7 +793,6 @@ pub unsafe extern "C" fn code_nav_back(app: *mut AppData, tab: *mut EditorTab, m
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_nav_forward(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc)
                                           -> Gboolean {
     if app.is_null() {

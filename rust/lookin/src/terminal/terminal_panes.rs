@@ -47,13 +47,11 @@ unsafe fn panes_in(box_: *mut Widget) -> *mut CPtrArray {
 }
 
 /// Every terminal of the shown workspace's panes, in order
-#[no_mangle]
 pub unsafe extern "C" fn term_all_panes(app: *mut AppData) -> *mut CPtrArray {
     panes_in(cur_box(app))
 }
 
 /// The terminal shown by each notebook (its current tab)
-#[no_mangle]
 pub unsafe extern "C" fn term_visible_panes(app: *mut AppData) -> *mut CPtrArray {
     let nbs = gffi::g_ptr_array_new();
     collect_notebooks(cur_box(app), nbs);
@@ -70,7 +68,6 @@ pub unsafe extern "C" fn term_visible_panes(app: *mut AppData) -> *mut CPtrArray
 }
 
 /// The terminal notebook holding vte as a page, or NULL
-#[no_mangle]
 pub unsafe extern "C" fn term_notebook_of(vte: *mut Widget) -> *mut Notebook {
     let parent = gtk::gtk_widget_get_parent(vte);
     let nb = if parent.is_null() { null_mut() } else { gtk::gtk_widget_get_ancestor(parent, gtk::gtk_notebook_get_type()) };
@@ -126,7 +123,6 @@ unsafe fn term_tab_label_new() -> *mut Widget {
 }
 
 /// Put vte in nb at pos (-1: append) as the current tab; label NULL: a new one
-#[no_mangle]
 pub unsafe extern "C" fn term_notebook_add(nb: *mut Notebook, vte: *mut Widget, label: *mut Widget, pos: c_int) {
     let label = if label.is_null() { term_tab_label_new() } else { label };
     let page = if pos < 0 {
@@ -367,7 +363,6 @@ unsafe extern "C" fn on_term_plus_clicked(button: *mut gtk::GtkButton, data: *mu
 }
 
 /// New empty terminal notebook (a pane of the panel)
-#[no_mangle]
 pub unsafe extern "C" fn term_notebook_new(app: *mut AppData) -> *mut Widget {
     let nb = gtk::gtk_notebook_new();
     let plus = add_button_new(tr_static("New Terminal (Ctrl+T)"));
@@ -500,7 +495,6 @@ unsafe extern "C" fn on_term_copy_paste_key(ctrl: *mut gtk::GtkEventControllerKe
 }
 
 /// New terminal widget running a shell (not placed yet)
-#[no_mangle]
 pub unsafe extern "C" fn term_new_pane(app: *mut AppData, cwd: *const c_char) -> *mut Widget {
     let vte = vte_terminal_new();
     gtk::gtk_widget_set_hexpand(vte, TRUE);
@@ -559,14 +553,12 @@ pub(crate) unsafe fn term_spawn_pane_in(app: *mut AppData, new_row: bool, cwd: *
 }
 
 /// New terminal: a tab beside the focused one, or (new_row) a pane below it
-#[no_mangle]
 pub unsafe extern "C" fn term_spawn_pane(app: *mut AppData, new_row: Gboolean) {
     term_spawn_pane_in(app, new_row != 0, null());
 }
 
 /// New shell as the last tab of nb, an editor notebook or the preview
 /// notebook; returns it
-#[no_mangle]
 pub unsafe extern "C" fn terminal_add_tab(app: *mut AppData, nb: *mut Notebook) -> *mut Widget {
     let vte = term_new_pane(app, null());
     term_notebook_add(nb, vte, null_mut(), -1);
@@ -574,7 +566,6 @@ pub unsafe extern "C" fn terminal_add_tab(app: *mut AppData, nb: *mut Notebook) 
 }
 
 /// Move vte, a terminal tab of a notebook, to the end of nb (keeping its tab label)
-#[no_mangle]
 pub unsafe extern "C" fn terminal_move_tab(vte: *mut Widget, nb: *mut Notebook) {
     let from = if vte.is_null() { null_mut() } else { term_notebook_of(vte) };
     if !from.is_null() && !nb.is_null() {
@@ -584,7 +575,6 @@ pub unsafe extern "C" fn terminal_move_tab(vte: *mut Widget, nb: *mut Notebook) 
 
 /// Focus in a terminal: show and focus the next (step 1) or previous (-1)
 /// tab of its pane. FALSE if the focus is not in a pane with two tabs.
-#[no_mangle]
 pub unsafe extern "C" fn terminal_step_tab(app: *mut AppData, step: c_int) -> Gboolean {
     let focus = if (*app).window.is_null() { null_mut() } else { gtk::gtk_window_get_focus((*app).window.cast()) };
     let vte = if focus.is_null() { null_mut() } else { gtk::gtk_widget_get_ancestor(focus, vte_terminal_get_type()) };
@@ -624,7 +614,6 @@ unsafe fn term_close_pane(app: *mut AppData, term_w: *mut Widget) {
     gffi::g_ptr_array_unref(panes);
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn on_term_child_exited(term: *mut VteTerminal, status: c_int, data: *mut c_void) {
     let app = data as *mut AppData;
     #[cfg(windows)]
@@ -657,7 +646,6 @@ pub unsafe extern "C" fn on_term_child_exited(term: *mut VteTerminal, status: c_
 const TAB_LABEL_KEY: &CStr = c"term-tab-label";
 
 /// The workspace is hidden: its terminal tabs of the preview notebook leave with it
-#[no_mangle]
 pub unsafe extern "C" fn terminal_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     let t = ws_term(ws);
     if (*app).notebook.is_null() || t.is_null() {
@@ -682,7 +670,6 @@ pub unsafe extern "C" fn terminal_workspace_hidden(app: *mut AppData, ws: *mut V
 }
 
 /// The workspace is shown: its panes in the panel, its terminal tabs back
-#[no_mangle]
 pub unsafe extern "C" fn terminal_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     let t = ws_term(ws);
     if t.is_null() {
@@ -721,7 +708,6 @@ unsafe fn term_workspace_free(ws: *mut VirtualLayout) {
 }
 
 /// The workspace is closed: its panes and its state go
-#[no_mangle]
 pub unsafe extern "C" fn terminal_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     let t = ws_term(ws);
     if t.is_null() {
@@ -764,7 +750,6 @@ pub unsafe extern "C" fn terminal_free(app: *mut AppData) {
 }
 
 /// Terminal state of a new workspace: its own box of panes in the panel
-#[no_mangle]
 pub unsafe extern "C" fn terminal_workspace_init(app: *mut AppData, ws: *mut VirtualLayout) {
     let t = Box::into_raw(Box::new(TermWorkspace { box_: null_mut(), last_focused: null_mut(), preview_tabs: null_mut() }));
     (*ws).term = t.cast();
@@ -778,7 +763,6 @@ pub unsafe extern "C" fn terminal_workspace_init(app: *mut AppData, ws: *mut Vir
 }
 
 /// Root box of a workspace's panes, or NULL
-#[no_mangle]
 pub unsafe extern "C" fn terminal_workspace_box(ws: *const VirtualLayout) -> *mut Widget {
     let t = ws_term(ws);
     if t.is_null() {
@@ -789,7 +773,6 @@ pub unsafe extern "C" fn terminal_workspace_box(ws: *const VirtualLayout) -> *mu
 }
 
 /// Terminal tabs of the preview notebook set aside with a hidden workspace
-#[no_mangle]
 pub unsafe extern "C" fn terminal_workspace_preview_tab_count(ws: *const VirtualLayout) -> c_uint {
     let t = ws_term(ws);
     if !t.is_null() && !(*t).preview_tabs.is_null() {
@@ -800,13 +783,11 @@ pub unsafe extern "C" fn terminal_workspace_preview_tab_count(ws: *const Virtual
 }
 
 /// Last focused terminal pane of the shown workspace, or NULL
-#[no_mangle]
 pub unsafe extern "C" fn terminal_last_focused(app: *mut AppData) -> *mut Widget {
     cur_focus(app)
 }
 
 /// vte is closed or leaves the panel: no workspace keeps it as last focused
-#[no_mangle]
 pub unsafe extern "C" fn terminal_forget(app: *mut AppData, vte: *mut Widget) {
     for i in 0..(*app).num_workspaces.max(0) as usize {
         let t = ws_term(&(&(*app).workspaces)[i]);
@@ -816,7 +797,6 @@ pub unsafe extern "C" fn terminal_forget(app: *mut AppData, vte: *mut Widget) {
     }
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn on_vte_realize(term: *mut Widget, _data: *mut c_void) {
     gtk::gtk_widget_grab_focus(term);
 }

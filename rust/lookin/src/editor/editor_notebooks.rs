@@ -96,7 +96,6 @@ unsafe fn collect_editor_notebooks_recursive(widget: *mut GtkWidget, array: *mut
 
 /// # Safety
 /// `app` is NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_get_all_notebooks(app: *mut AppData) -> *mut glib::GPtrArray {
     let array = glib::g_ptr_array_new();
     if !app.is_null() && !(*app).editor_box.is_null() {
@@ -121,7 +120,6 @@ unsafe fn first_notebook(app: *mut AppData) -> *mut GtkWidget {
 ///
 /// # Safety
 /// `nb` a notebook holding `child`.
-#[no_mangle]
 pub unsafe extern "C" fn editor_page_set_draggable(nb: *mut GtkNotebook, child: *mut GtkWidget) {
     gtk::gtk_notebook_set_tab_reorderable(nb, child, TRUE);
     gtk::gtk_notebook_set_tab_detachable(nb, child, TRUE);
@@ -129,28 +127,24 @@ pub unsafe extern "C" fn editor_page_set_draggable(nb: *mut GtkNotebook, child: 
 
 /// # Safety
 /// `page` a widget.
-#[no_mangle]
 pub unsafe extern "C" fn editor_page_set_movable(page: *mut GtkWidget) {
     gobject::g_object_set_data(page.cast(), MOVABLE_PAGE_KEY.as_ptr(), 1usize as *mut c_void);
 }
 
 /// # Safety
 /// `page` a widget, `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_page_set_file(page: *mut GtkWidget, path: *const c_char) {
     gobject::g_object_set_data_full(page.cast(), PAGE_FILE_KEY.as_ptr(), glib::g_strdup(path).cast(), Some(glib::g_free));
 }
 
 /// # Safety
 /// `page` a widget, `key` NULL or a static C string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_page_set_layout_key(page: *mut GtkWidget, key: *const c_char) {
     gobject::g_object_set_data(page.cast(), PAGE_LAYOUT_KEY.as_ptr(), key as *mut c_void); // a static string
 }
 
 /// # Safety
 /// `page` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn editor_page_layout_key(page: *mut GtkWidget) -> *const c_char {
     if page.is_null() {
         return std::ptr::null();
@@ -160,7 +154,6 @@ pub unsafe extern "C" fn editor_page_layout_key(page: *mut GtkWidget) -> *const 
 
 /// # Safety
 /// `page` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn editor_page_file(page: *mut GtkWidget) -> *const c_char {
     if page.is_null() {
         return std::ptr::null();
@@ -170,7 +163,6 @@ pub unsafe extern "C" fn editor_page_file(page: *mut GtkWidget) -> *const c_char
 
 /// # Safety
 /// `page` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn editor_page_is_movable(page: *mut GtkWidget) -> Gboolean {
     if page.is_null() {
         return FALSE;
@@ -224,7 +216,6 @@ unsafe extern "C" fn editor_swap_tabs(target: *mut GtkNotebook, child: *mut GtkW
 
 /// # Safety
 /// `app` NULL or the application, `nb` NULL or a notebook.
-#[no_mangle]
 pub unsafe extern "C" fn editor_notebook_enable_tab_drop(app: *mut AppData, nb: *mut GtkWidget) {
     if app.is_null() || nb.is_null() {
         return;
@@ -238,14 +229,12 @@ pub unsafe extern "C" fn editor_notebook_enable_tab_drop(app: *mut AppData, nb: 
 
 /// # Safety
 /// `hook` NULL or a function.
-#[no_mangle]
 pub unsafe extern "C" fn editor_set_notebook_hook(hook: EditorNotebookHook) {
     NOTEBOOK_HOOK = hook;
 }
 
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_notebook_new(app: *mut AppData) -> *mut GtkWidget {
     let nb = gtk::gtk_notebook_new();
     gtk::gtk_widget_set_name(nb, c"editor-notebook".as_ptr());
@@ -270,7 +259,6 @@ unsafe fn editor_is_open(app: *mut AppData, tab: *mut EditorTab) -> bool {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_target_notebook(app: *mut AppData) -> *mut GtkNotebook {
     if app.is_null() {
         return null_mut();
@@ -296,7 +284,6 @@ pub unsafe extern "C" fn editor_target_notebook(app: *mut AppData) -> *mut GtkNo
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tab_notebook(app: *mut AppData, tab: *mut EditorTab) -> *mut GtkNotebook {
     if !tab.is_null() && !(*tab).nb.is_null() {
         return nb_of((*tab).nb);
@@ -308,7 +295,6 @@ pub unsafe extern "C" fn editor_tab_notebook(app: *mut AppData, tab: *mut Editor
 ///
 /// # Safety
 /// `app` NULL or the application, `nb_widget` NULL or a notebook.
-#[no_mangle]
 pub unsafe extern "C" fn editor_cleanup_notebook(app: *mut AppData, nb_widget: *mut GtkWidget) {
     if app.is_null() || nb_widget.is_null() || nb_widget == (*app).notebook {
         return;
@@ -379,7 +365,6 @@ unsafe fn ws_valid(app: *mut AppData) -> bool {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_update_panel_visibilities(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -459,7 +444,6 @@ unsafe fn sync_editors_order_from_notebook(app: *mut AppData, nb: *mut GtkNotebo
 
 /// # Safety
 /// `notebook` a notebook, `data` the application.
-#[no_mangle]
 pub unsafe extern "C" fn on_notebook_page_reordered(notebook: *mut GtkNotebook, _child: *mut GtkWidget,
                                                     _page_num: c_uint, data: *mut c_void) {
     sync_editors_order_from_notebook(data.cast(), notebook);
@@ -467,7 +451,6 @@ pub unsafe extern "C" fn on_notebook_page_reordered(notebook: *mut GtkNotebook, 
 
 /// # Safety
 /// `app` the application, `nb` a notebook.
-#[no_mangle]
 pub unsafe extern "C" fn editor_after_current_removed(app: *mut AppData, nb: *mut GtkNotebook, was_current: Gboolean) {
     let git_page = git_tab_page(app);
     if was_current != FALSE
@@ -494,7 +477,6 @@ unsafe fn take_page(nb: *mut GtkNotebook, child: *mut GtkWidget, page: c_int) {
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs, `new_nb`
 /// NULL or a notebook.
-#[no_mangle]
 pub unsafe extern "C" fn editor_move_tab_to(app: *mut AppData, tab: *mut EditorTab, new_nb: *mut GtkNotebook,
                                             target_pos: c_int, cleanup: Gboolean) {
     if app.is_null() || tab.is_null() || new_nb.is_null() {
@@ -557,7 +539,6 @@ unsafe fn editor_move_tab_to_notebook(app: *mut AppData, tab: *mut EditorTab, ne
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn editor_move_tab_dedicated(app: *mut AppData, tab: *mut EditorTab) {
     if app.is_null() {
         return;
@@ -595,7 +576,6 @@ pub unsafe extern "C" fn editor_move_tab_dedicated(app: *mut AppData, tab: *mut 
 ///
 /// # Safety
 /// `app` the application, `nb` a notebook.
-#[no_mangle]
 pub unsafe extern "C" fn editor_split_notebook(app: *mut AppData, nb: *mut GtkNotebook, side: c_int) -> *mut GtkWidget {
     let parent = gtk::gtk_widget_get_parent(nb.cast());
     if parent.is_null() {
@@ -642,7 +622,6 @@ pub unsafe extern "C" fn editor_split_notebook(app: *mut AppData, nb: *mut GtkNo
 
 /// # Safety
 /// `app` the application, `nb` a notebook.
-#[no_mangle]
 pub unsafe extern "C" fn editor_notebook_split(app: *mut AppData, nb: *mut GtkNotebook, vertical: Gboolean)
                                                -> *mut GtkWidget {
     editor_split_notebook(app, nb, if vertical != FALSE { PANE_ZONE_BOTTOM } else { PANE_ZONE_RIGHT })
@@ -650,7 +629,6 @@ pub unsafe extern "C" fn editor_notebook_split(app: *mut AppData, nb: *mut GtkNo
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_remove_empty_notebooks(app: *mut AppData) {
     let nbs = editor_get_all_notebooks(app);
     for i in 0..(*nbs).len {
@@ -676,7 +654,6 @@ fn side_of(dir: EditorMoveDirection) -> c_int {
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn editor_move_tab_direction(app: *mut AppData, tab: *mut EditorTab, dir: EditorMoveDirection) {
     if app.is_null() {
         return;
@@ -735,7 +712,6 @@ unsafe fn bounds(w: *mut GtkWidget, target: *mut GtkWidget) -> Option<PaneRect> 
 ///
 /// # Safety
 /// `app` the application, `cur_nb` a notebook.
-#[no_mangle]
 pub unsafe extern "C" fn editor_neighbor_notebook(app: *mut AppData, cur_nb: *mut GtkNotebook, dir: EditorMoveDirection)
                                                   -> *mut GtkWidget {
     let all_nbs = editor_get_all_notebooks(app);
@@ -789,7 +765,6 @@ unsafe fn editor_tab_of_page(app: *mut AppData, child: *mut GtkWidget) -> *mut E
 ///
 /// # Safety
 /// `child` a widget.
-#[no_mangle]
 pub unsafe extern "C" fn editor_notebook_of_page(child: *mut GtkWidget) -> *mut GtkNotebook {
     let parent = gtk::gtk_widget_get_parent(child);
     let nb = if parent.is_null() { null_mut() } else { gtk::gtk_widget_get_ancestor(parent, gtk::gtk_notebook_get_type()) };
@@ -886,7 +861,6 @@ unsafe fn editor_page_dropped(app: *mut AppData, target: *mut GtkNotebook, child
 /// # Safety
 /// `app` NULL or the application, `child` NULL or a widget, `to` NULL or a
 /// notebook.
-#[no_mangle]
 pub unsafe extern "C" fn editor_move_page_to(app: *mut AppData, child: *mut GtkWidget, to: *mut GtkNotebook,
                                              index: c_int) {
     let from = if !app.is_null() && !child.is_null() && !to.is_null() {
@@ -932,7 +906,6 @@ unsafe fn add_movable_page(app: *mut AppData, nb: *mut GtkNotebook, child: *mut 
 /// # Safety
 /// `app` NULL or the application, `nb` NULL or a notebook, `child` NULL or
 /// a widget, `label` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn editor_add_page_to(app: *mut AppData, nb: *mut GtkNotebook, child: *mut GtkWidget,
                                             label: *mut GtkWidget) {
     if app.is_null() || nb.is_null() || child.is_null() {
@@ -947,7 +920,6 @@ pub unsafe extern "C" fn editor_add_page_to(app: *mut AppData, nb: *mut GtkNoteb
 /// # Safety
 /// `app` NULL or the application, `child` NULL or a widget, `label` NULL
 /// or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn editor_add_page(app: *mut AppData, child: *mut GtkWidget, label: *mut GtkWidget) {
     if app.is_null() || child.is_null() || (*app).editor_box.is_null() {
         return;
@@ -959,7 +931,6 @@ pub unsafe extern "C" fn editor_add_page(app: *mut AppData, child: *mut GtkWidge
 /// # Safety
 /// `app` NULL or the application, `child` NULL or a widget, `label` NULL
 /// or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn editor_add_page_like_file(app: *mut AppData, child: *mut GtkWidget, label: *mut GtkWidget) {
     if app.is_null() || child.is_null() || (*app).editor_box.is_null() {
         return;
@@ -1009,7 +980,6 @@ unsafe fn other_pages(app: *mut AppData, preview: bool) -> *mut glib::GPtrArray 
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_move_other_pages(app: *mut AppData, dedicated: Gboolean) {
     if app.is_null() || (*app).notebook.is_null() || (*app).editor_box.is_null() {
         return;
@@ -1035,7 +1005,6 @@ pub unsafe extern "C" fn editor_move_other_pages(app: *mut AppData, dedicated: G
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_has_dockable_tabs(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return FALSE;
@@ -1056,7 +1025,6 @@ pub unsafe extern "C" fn editor_has_dockable_tabs(app: *mut AppData) -> Gboolean
 
 /// # Safety
 /// `app` NULL or the application, `child` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn editor_move_page_direction(app: *mut AppData, child: *mut GtkWidget, dir: EditorMoveDirection)
                                                     -> Gboolean {
     let cur_nb = if !app.is_null() && !child.is_null() { editor_notebook_of_page(child) } else { null_mut() };
@@ -1101,7 +1069,6 @@ pub unsafe extern "C" fn editor_move_page_direction(app: *mut AppData, child: *m
 
 /// # Safety
 /// `app` NULL or the application, `child` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn editor_remove_page(app: *mut AppData, child: *mut GtkWidget) {
     let nb = if !app.is_null() && !child.is_null() { editor_notebook_of_page(child) } else { null_mut() };
     if nb.is_null() {

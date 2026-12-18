@@ -78,7 +78,6 @@ fn kind(path: &[u8]) -> c_int {
 
 /// # Safety
 /// `path` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn mail_dir_kind(path: *const c_char) -> c_int {
     cstr(path).map_or(MAIL_DIR_NONE, kind)
 }
@@ -220,7 +219,6 @@ fn format_date(t: i64) -> Vec<u8> {
 
 /// # Safety
 /// `path` and `name` are NULL or C strings; `cancellable` NULL or a GCancellable
-#[no_mangle]
 pub unsafe extern "C" fn mail_dir_preview(path: *const c_char, name: *const c_char, max_messages: c_uint, cancellable: *mut c_void) -> *mut PreviewDoc {
     let k = mail_dir_kind(path);
     if k == MAIL_DIR_NONE {

@@ -74,7 +74,6 @@ unsafe fn strcmp0(a: *const c_char, b: *const c_char) -> bool {
     cstr(a) == cstr(b)
 }
 
-#[no_mangle]
 pub extern "C" fn dir_summary_new() -> *mut DirSummary {
     // SAFETY: a zeroed DirSummary (as g_new0) with an empty array
     unsafe {
@@ -86,7 +85,6 @@ pub extern "C" fn dir_summary_new() -> *mut DirSummary {
 
 /// # Safety
 /// `s` is NULL or from dir_summary_new().
-#[no_mangle]
 pub unsafe extern "C" fn dir_summary_free(s: *mut DirSummary) {
     let Some(r) = s.as_mut() else { return };
     for e in entries(r) {
@@ -99,7 +97,6 @@ pub unsafe extern "C" fn dir_summary_free(s: *mut DirSummary) {
 
 /// # Safety
 /// `a` and `b` are NULL or DirSummaries.
-#[no_mangle]
 pub unsafe extern "C" fn dir_summary_equal(a: *const DirSummary, b: *const DirSummary) -> Gboolean {
     let (Some(a), Some(b)) = (a.as_ref(), b.as_ref()) else { return (a == b) as Gboolean };
     let (ea, eb) = (entries(a), entries(b));
@@ -113,7 +110,6 @@ pub unsafe extern "C" fn dir_summary_equal(a: *const DirSummary, b: *const DirSu
 
 /// # Safety
 /// `s` is a DirSummary; `name` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn dir_summary_add(s: *mut DirSummary, name: *const c_char, is_dir: Gboolean, size: u64, mtime: i64) -> Gboolean {
     let s = &mut *s;
     if (*s.entries).len >= SCAN_LIMIT {
@@ -180,7 +176,6 @@ unsafe fn compare_entries(a: &DirSummaryEntry, b: &DirSummaryEntry, sort: c_int)
 
 /// # Safety
 /// `s` is a DirSummary.
-#[no_mangle]
 pub unsafe extern "C" fn dir_summary_sort(s: *mut DirSummary, sort: c_int) {
     // g_array_sort_with_data() is a stable merge sort, as sort_by()
     entries(&*s).sort_by(|a, b| compare_entries(a, b, sort));
@@ -188,7 +183,6 @@ pub unsafe extern "C" fn dir_summary_sort(s: *mut DirSummary, sort: c_int) {
 
 /// # Safety
 /// `s` is a DirSummary.
-#[no_mangle]
 pub unsafe extern "C" fn dir_summary_kinds_line(s: *const DirSummary) -> *mut c_char {
     let k = &(*s).kinds;
     let docs: u32 = DOC_KINDS.iter().map(|&i| k[i]).sum();
@@ -221,7 +215,6 @@ pub unsafe extern "C" fn dir_summary_kinds_line(s: *const DirSummary) -> *mut c_
 
 /// # Safety
 /// `name` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn dir_summary_readme_rank(name: *const c_char) -> c_int {
     let Some(n) = cstr(name) else { return 0 };
     let is = |s: &str| n.eq_ignore_ascii_case(s.as_bytes());
@@ -251,7 +244,6 @@ fn git_letter(badge: &[u8]) -> u8 {
 
 /// # Safety
 /// `badge` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn dir_summary_git_letter(badge: *const c_char) -> c_char {
     cstr(badge).map_or(0, git_letter) as c_char
 }
@@ -259,7 +251,6 @@ pub unsafe extern "C" fn dir_summary_git_letter(badge: *const c_char) -> c_char 
 /// # Safety
 /// `statuses` is NULL or a GHashTable of C strings to C strings; `dir` NULL
 /// or a C string; `counts` points to a DirGitCounts.
-#[no_mangle]
 pub unsafe extern "C" fn dir_summary_count_git(statuses: *mut GHashTable, dir: *const c_char, counts: *mut DirGitCounts) {
     let c = &mut *counts;
     *c = DirGitCounts { modified: 0, added: 0, untracked: 0, deleted: 0, renamed: 0, conflicts: 0 };
@@ -306,7 +297,6 @@ unsafe fn printf_int(format: &CStr, n: i64) -> *mut c_char {
 
 /// # Safety
 /// No requirement: plain values.
-#[no_mangle]
 pub unsafe extern "C" fn dir_summary_format_age(mtime: i64, now: i64) -> *mut c_char {
     if mtime <= 0 {
         return glib::strdup(b"");
@@ -338,7 +328,6 @@ pub unsafe extern "C" fn dir_summary_format_age(mtime: i64, now: i64) -> *mut c_
 
 /// # Safety
 /// `text` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn dir_summary_pad(text: *const c_char, width: c_long, align_right: Gboolean) -> *mut c_char {
     let text = if text.is_null() { c"".as_ptr() } else { text };
     if width <= 0 {

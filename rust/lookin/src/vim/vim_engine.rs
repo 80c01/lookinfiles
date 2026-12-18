@@ -582,7 +582,6 @@ type MarkH = unsafe extern "C" fn(*mut gtk::GtkTextBuffer, *mut gtk::GtkTextIter
 
 /// # Safety
 /// `buffer` is a GtkTextBuffer; `host` NULL or a VimHost.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_new(buffer: *mut gtk::GtkTextBuffer, host: *const VimHost, host_data: Gpointer) -> E {
     gobject::g_object_ref(buffer.cast());
     let e = Box::into_raw(Box::new(VimEngine {
@@ -709,7 +708,6 @@ pub unsafe extern "C" fn vim_engine_new(buffer: *mut gtk::GtkTextBuffer, host: *
 
 /// # Safety
 /// `e` is NULL or an engine.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_set_host_data(e: E, host_data: Gpointer) {
     if !e.is_null() {
         (*e).hd = host_data;
@@ -718,7 +716,6 @@ pub unsafe extern "C" fn vim_engine_set_host_data(e: E, host_data: Gpointer) {
 
 /// # Safety
 /// `e` is NULL or an engine.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_get_host_data(e: E) -> Gpointer {
     if e.is_null() {
         null_mut()
@@ -729,7 +726,6 @@ pub unsafe extern "C" fn vim_engine_get_host_data(e: E) -> Gpointer {
 
 /// # Safety
 /// `e` is NULL or an engine, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_free(e: E) {
     if e.is_null() {
         return;
@@ -760,14 +756,12 @@ pub unsafe extern "C" fn vim_engine_free(e: E) {
 
 /// # Safety
 /// `e` is an engine.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_options(e: E) -> *mut VimOptions {
     &mut (*e).opt
 }
 
 /// # Safety
 /// `e` is an engine.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_mode(e: E) -> c_int {
     if (*e).mode == MODE_NORMAL && !(*e).pending.is_empty() && (*e).pending.iter().any(|&k| b"dcy<>=".iter().any(|&o| k == o as u32)) {
         return MODE_OPERATOR_PENDING;
@@ -777,7 +771,6 @@ pub unsafe extern "C" fn vim_engine_mode(e: E) -> c_int {
 
 /// # Safety
 /// `e` is an engine.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_mode_label(e: E) -> *const c_char {
     let s: &'static std::ffi::CStr = match (*e).mode {
         MODE_INSERT => {
@@ -805,7 +798,6 @@ pub unsafe extern "C" fn vim_engine_mode_label(e: E) -> *const c_char {
 
 /// # Safety
 /// `e` is an engine.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_pending_keys(e: E) -> *mut c_char {
     let mut raw = Vec::new();
     for &k in &(*e).pending {
@@ -816,14 +808,12 @@ pub unsafe extern "C" fn vim_engine_pending_keys(e: E) -> *mut c_char {
 
 /// # Safety
 /// `e` is an engine.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_recording(e: E) -> u32 {
     (*e).rec_reg
 }
 
 /// # Safety
 /// `e` is an engine; `iter` a GtkTextIter.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_get_cursor(e: E, iter: *mut gtk::GtkTextIter) {
     *iter = cursor(e).0;
 }
@@ -1052,7 +1042,6 @@ unsafe fn feed_key(e: E, key: u32) -> bool {
 
 /// # Safety
 /// `e` is an engine.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_feed(e: E, key: u32) -> Gboolean {
     let key = vim_key_normalize(key);
     if key == 0 {
@@ -1079,21 +1068,18 @@ pub unsafe fn feed_internal(e: E, keys: &[u8]) {
 
 /// # Safety
 /// `e` is an engine; `keys` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_feed_keys(e: E, keys: *const c_char) {
     feed_internal(e, cstr(keys).unwrap_or_default());
 }
 
 /// # Safety
 /// `e` is NULL or an engine.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_undoing(e: E) -> Gboolean {
     (!e.is_null() && (*e).undoing) as Gboolean
 }
 
 /// # Safety
 /// `e` is NULL or an engine.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_cancel_pending(e: E) -> Gboolean {
     if e.is_null() || (*e).pending.is_empty() {
         return 0;
@@ -1105,7 +1091,6 @@ pub unsafe extern "C" fn vim_engine_cancel_pending(e: E) -> Gboolean {
 
 /// # Safety
 /// `e` is an engine.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_reset(e: E) {
     (*e).pending.clear();
     if (*e).mode == MODE_CMDLINE {

@@ -59,7 +59,6 @@ fn history_reset() {
 
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn games_init(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -102,7 +101,6 @@ fn token_of(keyval: c_uint) -> u8 {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn games_check_help_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType)
                                               -> Gboolean {
     if app.is_null() {
@@ -383,7 +381,6 @@ unsafe fn game_row(parent: *mut ExplorerRow, name: &CStr, label: *const c_char, 
 ///
 /// # Safety
 /// `root` is NULL or a row of the explorer.
-#[no_mangle]
 pub unsafe extern "C" fn games_append_rows(root: *mut ExplorerRow, _app: *mut AppData) {
     if root.is_null() {
         return;
@@ -419,7 +416,6 @@ pub unsafe extern "C" fn games_append_rows(root: *mut ExplorerRow, _app: *mut Ap
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn games_refresh(app: *mut AppData) {
     if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_GAMES {
         return;
@@ -449,7 +445,6 @@ pub unsafe extern "C" fn games_refresh(app: *mut AppData) {
 ///
 /// # Safety
 /// `row` is NULL or a row of the explorer.
-#[no_mangle]
 pub unsafe extern "C" fn games_get_preview_summary(row: *mut ExplorerRow) -> *mut c_char {
     if row.is_null() {
         return null_mut();
@@ -466,7 +461,6 @@ pub unsafe extern "C" fn games_get_preview_summary(row: *mut ExplorerRow) -> *mu
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn games_activate_selected(app: *mut AppData) {
     if app.is_null() || (*app).tree.is_null() {
         return;
@@ -496,7 +490,6 @@ unsafe extern "C" fn on_game_tab_middle_click(gesture: *mut gtk::GtkGestureClick
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `page` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn games_close_tab(app: *mut AppData, page: *mut Widget) {
     if app.is_null() || (*app).notebook.is_null() || page.is_null() {
         return;
@@ -519,7 +512,6 @@ unsafe fn is_game_tab(page: *mut Widget) -> bool {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn games_tab_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() || (*app).notebook.is_null() {
         return FALSE;
@@ -545,7 +537,6 @@ unsafe extern "C" fn unref_object(object: glib::gpointer) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or one of its workspaces.
-#[no_mangle]
 pub unsafe extern "C" fn games_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*app).notebook.is_null() {
         return;
@@ -568,7 +559,6 @@ pub unsafe extern "C" fn games_workspace_hidden(app: *mut AppData, ws: *mut Virt
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or one of its workspaces.
-#[no_mangle]
 pub unsafe extern "C" fn games_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).game_pages.is_null() || (*app).notebook.is_null() {
         return;
@@ -587,7 +577,6 @@ pub unsafe extern "C" fn games_workspace_shown(app: *mut AppData, ws: *mut Virtu
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or one of its workspaces.
-#[no_mangle]
 pub unsafe extern "C" fn games_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -608,7 +597,6 @@ type PressHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, f64, 
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `game_id` NULL or a nul-terminated string.
-#[no_mangle]
 pub unsafe extern "C" fn games_launch(app: *mut AppData, game_id: *const c_char) {
     if app.is_null() || (*app).notebook.is_null() || game_id.is_null() {
         return;

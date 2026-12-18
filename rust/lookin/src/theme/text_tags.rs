@@ -68,7 +68,6 @@ fn resolve(s: &[u8]) -> Option<*const c_char> {
 ///
 /// # Safety
 /// `s` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn text_tags_resolve(s: *const c_char) -> *const c_char {
     if s.is_null() {
         return null();
@@ -113,7 +112,6 @@ unsafe fn bind(tag: *mut gtk::GtkTextTag, property: &CStr, role: &CStr) {
 /// `buffer` is a GtkTextBuffer; `names` and `values` hold n entries (names
 /// of GtkTextTag properties, their values, strings for string and GdkRGBA
 /// ones); stop_name and stop_error NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn text_tag_make(
     buffer: *mut gtk::GtkTextBuffer,
     name: *const c_char,
@@ -157,7 +155,6 @@ pub unsafe extern "C" fn text_tag_make(
 }
 
 /// Resolve the role values of every tag made by text_tag_create() again
-#[no_mangle]
 pub extern "C" fn text_tags_refresh_all() {
     // By index on the live list, as setting a property may run code that
     // makes or frees tags (no borrow is held across it)

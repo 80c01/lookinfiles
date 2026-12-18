@@ -68,7 +68,6 @@ unsafe fn selected_is(app: *mut AppData, type_: &CStr) -> bool {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_connect_selected(app: *mut AppData) {
     let rm = remote_get_selected(app);
     if !rm.is_null() {
@@ -78,7 +77,6 @@ pub unsafe extern "C" fn remote_connect_selected(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_disconnect_selected(app: *mut AppData) {
     let rm = remote_get_selected(app);
     if !rm.is_null() {
@@ -88,7 +86,6 @@ pub unsafe extern "C" fn remote_disconnect_selected(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_toggle_connect_selected(app: *mut AppData) {
     if machine_containers_owns_selected(app) != FALSE {
         machine_containers_toggle_selected(app);
@@ -121,7 +118,6 @@ pub unsafe extern "C" fn remote_toggle_connect_selected(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_activate_selected(app: *mut AppData) {
     if machine_containers_owns_selected(app) != FALSE {
         machine_containers_activate_selected(app);
@@ -156,7 +152,6 @@ pub unsafe extern "C" fn remote_activate_selected(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_open_terminal_selected(app: *mut AppData) {
     if machine_containers_owns_selected(app) != FALSE {
         machine_containers_terminal_selected(app);
@@ -184,7 +179,6 @@ pub unsafe extern "C" fn remote_open_terminal_selected(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_handle_key(app: *mut AppData, keyval: c_uint, state: c_uint) -> Gboolean {
     if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_REMOTE {
         return FALSE;
@@ -382,7 +376,6 @@ unsafe extern "C" fn on_remote_right_click(_gesture: *mut gtk::GtkGestureClick, 
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_attach_context_menu(app: *mut AppData) {
     if app.is_null() || (*app).tree_view.is_null() {
         return;

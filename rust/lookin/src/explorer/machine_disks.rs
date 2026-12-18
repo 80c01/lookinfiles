@@ -79,7 +79,6 @@ unsafe fn is(row: Row, kind: &CStr) -> bool {
 ///
 /// # Safety
 /// `id` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn machine_disks_forget(id: *const c_char) {
     let md = md();
     if id.is_null() {
@@ -225,7 +224,6 @@ unsafe fn append_disk_row(parent: Row, d: *const RemoteDisk) {
 ///
 /// # Safety
 /// `machine_row` NULL or a row, `app` the application, `rm` NULL or a machine.
-#[no_mangle]
 pub unsafe extern "C" fn machine_disks_append(machine_row: Row, app: *mut AppData, rm: *mut RemoteMachine) {
     if machine_row.is_null() || rm.is_null() {
         return;
@@ -280,7 +278,6 @@ unsafe fn restore_machine(app: *mut AppData, machine: Row) {
 ///
 /// # Safety
 /// `app` NULL or the application, `root` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn machine_disks_restore_expanded(app: *mut AppData, root: Row) {
     if app.is_null() || (*app).tree.is_null() || root.is_null() {
         return;
@@ -305,7 +302,6 @@ pub unsafe extern "C" fn machine_disks_restore_expanded(app: *mut AppData, root:
 ///
 /// # Safety
 /// `app` the application, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn machine_disks_row_toggled(app: *mut AppData, row: Row, expanded: Gboolean) -> Gboolean {
     let md = md();
     if is(row, c"remote") {
@@ -333,13 +329,11 @@ pub unsafe extern "C" fn machine_disks_row_toggled(app: *mut AppData, row: Row, 
 ///
 /// # Safety
 /// `id` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn machine_disks_is_expanded(id: *const c_char) -> Gboolean {
     (!id.is_null() && (*MD.0.get()).as_ref().is_some_and(|md| md.expanded.contains(&key(id)))) as Gboolean
 }
 
 /// A machine row is expanded
-#[no_mangle]
 pub extern "C" fn machine_disks_any_expanded() -> Gboolean {
     // SAFETY: main thread
     unsafe { (*MD.0.get()).as_ref().is_some_and(|md| !md.expanded.is_empty()) as Gboolean }
@@ -349,7 +343,6 @@ pub extern "C" fn machine_disks_any_expanded() -> Gboolean {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_disks_set_expanded(app: *mut AppData, expanded: Gboolean) {
     let md = md();
     md.expanded.clear();
@@ -383,7 +376,6 @@ unsafe fn selected(app: *mut AppData) -> Row {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_disks_owns_selected(app: *mut AppData) -> Gboolean {
     let row = selected(app);
     (is(row, MACHINE_DISKS_ROW) || is(row, MACHINE_DISK_ROW) || is(row, MACHINE_HINT_ROW)) as Gboolean
@@ -393,7 +385,6 @@ pub unsafe extern "C" fn machine_disks_owns_selected(app: *mut AppData) -> Gbool
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_disks_selected_machine(app: *mut AppData) -> *const c_char {
     let row = selected(app);
     if is(row, MACHINE_DISKS_ROW) || is(row, MACHINE_HINT_ROW) {
@@ -411,7 +402,6 @@ pub unsafe extern "C" fn machine_disks_selected_machine(app: *mut AppData) -> *c
 ///
 /// # Safety
 /// `id` and `target` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn machine_disks_find(id: *const c_char, target: *const c_char) -> *const RemoteDisk {
     if id.is_null() || target.is_null() {
         return null();
@@ -459,7 +449,6 @@ unsafe fn selected_disk_local(app: *mut AppData) -> *mut c_char {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_disks_activate_selected(app: *mut AppData) -> Gboolean {
     let row = selected(app);
     if is(row, MACHINE_HINT_ROW) {
@@ -483,7 +472,6 @@ pub unsafe extern "C" fn machine_disks_activate_selected(app: *mut AppData) -> G
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_disks_terminal_selected(app: *mut AppData) {
     let local = selected_disk_local(app);
     if !local.is_null() {

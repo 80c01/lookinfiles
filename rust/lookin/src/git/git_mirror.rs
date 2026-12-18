@@ -77,7 +77,6 @@ unsafe fn parse_listing(d: &[u8]) -> *mut GHashTable {
 
 /// # Safety
 /// `data` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn git_mirror_parse_listing(data: *const c_char, len: usize) -> *mut GHashTable {
     let d = if len == 0 || data.is_null() { &[][..] } else { std::slice::from_raw_parts(data.cast::<u8>(), len) };
     parse_listing(d)
@@ -184,7 +183,6 @@ fn field(b: &[u8]) -> &[u8] {
 /// `input` is a GInputStream; `dir` a C string; `cancel` NULL or a
 /// GCancellable; `files` NULL or a guint location; `error` NULL or a GError
 /// location.
-#[no_mangle]
 pub unsafe extern "C" fn git_mirror_extract(input: *mut c_void, dir: *const c_char, cancel: *mut c_void, files: *mut c_uint, error: *mut *mut c_void) -> Gboolean {
     if !files.is_null() {
         *files = 0;
@@ -253,7 +251,6 @@ pub unsafe extern "C" fn git_mirror_extract(input: *mut c_void, dir: *const c_ch
 
 /// # Safety
 /// `top` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_mirror_root(top: *const c_char) -> *mut c_char {
     let id = g_compute_checksum_for_string(1 /* G_CHECKSUM_SHA1 */, top, -1);
     *id.add(16) = 0;
@@ -321,7 +318,6 @@ unsafe fn copy_files(top: *const c_char, names: Vec<u8>, gitdir: *const c_char, 
 /// # Safety
 /// `top` is a C string; `cancel` NULL or a GCancellable; `copied` NULL or
 /// a guint location; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn git_mirror_sync(top: *const c_char, cancel: *mut c_void, copied: *mut c_uint, error: *mut *mut c_void) -> Gboolean {
     if !copied.is_null() {
         *copied = 0;
@@ -404,7 +400,6 @@ pub unsafe extern "C" fn git_mirror_sync(top: *const c_char, cancel: *mut c_void
 /// # Safety
 /// `path` is a C string; `len` NULL or a gsize location; `cancel` NULL or a
 /// GCancellable.
-#[no_mangle]
 pub unsafe extern "C" fn git_mirror_head_blob(path: *const c_char, len: *mut usize, cancel: *mut c_void) -> *mut c_char {
     let p = cstr(path).unwrap_or_default();
     let dir = glib::g_path_get_dirname(path);

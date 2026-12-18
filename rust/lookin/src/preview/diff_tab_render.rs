@@ -100,7 +100,6 @@ unsafe fn gutter_wanted_width(gp: *mut DiffGutterPane) -> c_int {
 
 /// # Safety
 /// `gp` NULL or a pane of diff_gutter_pane_init().
-#[no_mangle]
 pub unsafe extern "C" fn diff_gutter_pane_refresh(gp: *mut DiffGutterPane) {
     if gp.is_null() || (*gp).area.is_null() || (*gp).view.is_null() {
         return;
@@ -223,7 +222,6 @@ unsafe fn connect(object: *mut c_void, signal: &CStr, data: *mut c_void) {
 /// # Safety
 /// `gp` a pane to fill; view a GtkTextView, buf its buffer, scroll its
 /// GtkScrolledWindow; doc_ptr outlives the pane.
-#[no_mangle]
 pub unsafe extern "C" fn diff_gutter_pane_init(gp: *mut DiffGutterPane, doc_ptr: *const *mut SideDiffDoc,
                                                view: *mut gtk::GtkWidget, buf: *mut gtk::GtkTextBuffer,
                                                scroll: *mut gtk::GtkWidget, is_right: Gboolean) {
@@ -300,7 +298,6 @@ unsafe fn set_text(buf: *mut gtk::GtkTextBuffer, text: &[u8]) {
 
 /// # Safety
 /// `doc` a SideDiffDoc; buffers of GTK; gutters NULL or initialized panes.
-#[no_mangle]
 pub unsafe extern "C" fn diff_render_split(doc: *mut SideDiffDoc, left_buf: *mut gtk::GtkTextBuffer,
                                            right_buf: *mut gtk::GtkTextBuffer, left_gutter: *mut DiffGutterPane,
                                            right_gutter: *mut DiffGutterPane) {
@@ -347,7 +344,6 @@ fn pad5(n: c_int) -> String {
 /// # Safety
 /// `doc` a SideDiffDoc; a buffer of GTK; three GArrays of guint, gint and
 /// gboolean.
-#[no_mangle]
 pub unsafe extern "C" fn diff_render_unified(doc: *mut SideDiffDoc, unified_buf: *mut gtk::GtkTextBuffer,
                                              unified_hunks: *mut GArray, unified_src_lines: *mut GArray,
                                              unified_src_right: *mut GArray) {

@@ -49,7 +49,6 @@ fn key(file_line: c_int) -> *mut c_void {
 ///
 /// # Safety
 /// `app` is NULL or the AppData.
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_toggle_heading_fold(app: *mut AppData, file_line: c_int) -> Gboolean {
     if app.is_null() {
         return 0;
@@ -65,7 +64,6 @@ pub unsafe extern "C" fn orgmode_toggle_heading_fold(app: *mut AppData, file_lin
 ///
 /// # Safety
 /// `app` is NULL or the AppData.
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_cycle_global_fold(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -81,7 +79,6 @@ pub unsafe extern "C" fn orgmode_cycle_global_fold(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the AppData; `global` NULL or an int to fill.
-#[no_mangle]
 pub unsafe extern "C" fn org_fold_state(app: *mut AppData, global: *mut c_int) -> *mut glib::GHashTable {
     let f: *mut OrgFold = if app.is_null() { null_mut() } else { (*app).org_fold.cast() };
     if !global.is_null() {
@@ -96,7 +93,6 @@ pub unsafe extern "C" fn org_fold_state(app: *mut AppData, global: *mut c_int) -
 
 /// # Safety
 /// `app` is NULL or the AppData.
-#[no_mangle]
 pub unsafe extern "C" fn org_fold_free(app: *mut AppData) {
     if app.is_null() || (*app).org_fold.is_null() {
         return;
@@ -112,7 +108,6 @@ pub unsafe extern "C" fn org_fold_free(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the AppData; `global` NULL or an int to fill.
-#[no_mangle]
 pub unsafe extern "C" fn org_fold_state_copy(app: *mut AppData, global: *mut c_int) -> *mut glib::GHashTable {
     let folded = org_fold_state(app, global);
     if folded.is_null() {

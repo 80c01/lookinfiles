@@ -310,14 +310,12 @@ fn out(v: Option<Vec<u8>>) -> *mut c_char {
 
 /// # Safety
 /// `start_dir` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn find_git_root(start_dir: *const c_char) -> *mut c_char {
     out(cstr(start_dir).and_then(find_root))
 }
 
 /// # Safety
 /// `top` and `path` are C strings
-#[no_mangle]
 pub unsafe extern "C" fn git_path_prefix(top: *const c_char, path: *const c_char) -> *mut c_char {
     let top = cstr(top).unwrap_or_default();
     let path = cstr(path).unwrap_or_default();
@@ -341,7 +339,6 @@ pub unsafe extern "C" fn git_path_prefix(top: *const c_char, path: *const c_char
 
 /// # Safety
 /// `path` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn git_relative_path(path: *const c_char) -> *mut c_char {
     if path.is_null() || g_path_is_absolute(path) == 0 {
         return null_mut();
@@ -466,7 +463,6 @@ fn parse_branch_line(line: &[u8]) -> (Vec<u8>, bool, c_uint, c_uint) {
 
 /// # Safety
 /// `git_root` is a C string; `data` holds len bytes; the outputs are writable
-#[no_mangle]
 pub unsafe extern "C" fn git_parse_porcelain(
     git_root: *const c_char,
     data: *const c_char,
@@ -537,7 +533,6 @@ pub unsafe extern "C" fn git_parse_porcelain(
 
 /// # Safety
 /// `dir` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn scan_git_statuses(dir: *const c_char) -> *mut GHashTable {
     let Some(d) = cstr(dir).filter(|d| !d.is_empty()) else { return null_mut() };
     let statuses = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(glib::g_free));
@@ -604,14 +599,12 @@ fn resolve_dir(git_root: &[u8]) -> Option<Vec<u8>> {
 
 /// # Safety
 /// `git_root` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn git_resolve_dir(git_root: *const c_char) -> *mut c_char {
     out(cstr(git_root).and_then(resolve_dir))
 }
 
 /// # Safety
 /// `dir` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn git_read_branch(dir: *const c_char) -> *mut c_char {
     let Some(git_dir) = cstr(dir).and_then(find_root).and_then(|root| resolve_dir(&root)) else { return null_mut() };
     let Some(head) = contents(&build(&git_dir, b"HEAD")) else { return null_mut() };
@@ -638,7 +631,6 @@ pub struct GitBranchInfo {
 
 /// # Safety
 /// `data` is NULL or a GitBranchInfo of this module
-#[no_mangle]
 pub unsafe extern "C" fn git_branch_info_free(data: *mut c_void) {
     let info = data.cast::<GitBranchInfo>();
     if info.is_null() {
@@ -680,7 +672,6 @@ unsafe fn open_repo_of(dir: &[u8]) -> *mut Repo {
 
 /// # Safety
 /// `dir` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn git_list_branches(dir: *const c_char) -> *mut GPtrArray {
     let Some(d) = cstr(dir).filter(|d| !d.is_empty()) else { return null_mut() };
     let repo = open_repo_of(d);
@@ -734,7 +725,6 @@ unsafe fn last_error(fallback: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `dir` and `branch_name` are NULL or C strings; `error_msg` NULL or writable
-#[no_mangle]
 pub unsafe extern "C" fn git_checkout_branch(dir: *const c_char, branch_name: *const c_char, error_msg: *mut *mut c_char) -> Gboolean {
     let fail = move |msg: Vec<u8>| {
         if !error_msg.is_null() {
@@ -810,7 +800,6 @@ pub unsafe extern "C" fn git_checkout_branch(dir: *const c_char, branch_name: *c
 
 /// # Safety
 /// `dir` is NULL or a C string; `ahead` and `behind` NULL or writable
-#[no_mangle]
 pub unsafe extern "C" fn git_read_ahead_behind(dir: *const c_char, ahead: *mut c_uint, behind: *mut c_uint) -> Gboolean {
     if !ahead.is_null() {
         *ahead = 0;
@@ -868,7 +857,6 @@ pub unsafe extern "C" fn git_read_ahead_behind(dir: *const c_char, ahead: *mut c
 
 /// # Safety
 /// `path` is NULL or a C string; `len` writable
-#[no_mangle]
 pub unsafe extern "C" fn git_read_head_blob(path: *const c_char, len: *mut usize) -> *mut c_char {
     *len = 0;
     if path.is_null() {
@@ -918,7 +906,6 @@ pub struct GitCommitInfo {
 
 /// # Safety
 /// `data` is NULL or a GitCommitInfo
-#[no_mangle]
 pub unsafe extern "C" fn git_commit_info_free(data: *mut c_void) {
     let c = data.cast::<GitCommitInfo>();
     let Some(info) = c.as_ref() else { return };
@@ -951,7 +938,6 @@ fn units_ago(n: i64, unit: usize) -> *mut c_char {
 }
 
 /// Same steps and rounding as git (show_date_relative() in date.c)
-#[no_mangle]
 pub extern "C" fn git_relative_date(seconds: i64) -> *mut c_char {
     const SECOND: usize = 0;
     const MINUTE: usize = 1;
@@ -1005,7 +991,6 @@ pub extern "C" fn git_relative_date(seconds: i64) -> *mut c_char {
 
 /// # Safety
 /// `root` is a C string; `func` is called with `data`
-#[no_mangle]
 pub unsafe extern "C" fn git_list_files_by_kind(root: *const c_char, with_ignored: Gboolean, func: GitKindFunc, data: *mut c_void) -> Gboolean {
     let repo = git_lib_open(root);
     if repo.is_null() {
@@ -1074,7 +1059,6 @@ unsafe extern "C" fn any_kind(rel: *const c_char, _kind: c_int, data: *mut c_voi
 
 /// # Safety
 /// `root` is a C string; `func` is called with `data`
-#[no_mangle]
 pub unsafe extern "C" fn git_list_files(root: *const c_char, with_ignored: Gboolean, func: GitFileFunc, data: *mut c_void) -> Gboolean {
     let mut a = AnyKind { func, data };
     git_list_files_by_kind(root, with_ignored, any_kind, (&mut a as *mut AnyKind).cast())

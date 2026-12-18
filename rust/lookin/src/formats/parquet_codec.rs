@@ -233,7 +233,6 @@ unsafe fn gzip_decompress(input: &[u8], out: &mut [u8]) -> bool {
 }
 
 /// TRUE if this build decompresses the codec
-#[no_mangle]
 pub extern "C" fn parquet_codec_supported(codec: c_int) -> Gboolean {
     match codec {
         UNCOMPRESSED | SNAPPY | GZIP | LZ4 | LZ4_RAW => 1,
@@ -291,7 +290,6 @@ pub(crate) unsafe fn corrupt_codec(codec: c_int, error: *mut *mut c_void) {
 /// # Safety
 /// `input` holds in_len bytes, `out` out_len; `error` NULL or a GError
 /// location.
-#[no_mangle]
 pub unsafe extern "C" fn parquet_decompress(codec: c_int, input: *const u8, in_len: usize, out: *mut u8, out_len: usize, error: *mut *mut c_void) -> Gboolean {
     let input = if in_len == 0 { &[][..] } else { std::slice::from_raw_parts(input, in_len) };
     let out = if out_len == 0 { &mut [][..] } else { std::slice::from_raw_parts_mut(out, out_len) };

@@ -168,7 +168,6 @@ pub fn line_level(line: &[u8]) -> (c_int, usize, usize) {
 
 /// # Safety
 /// `line` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn log_view_timestamp_length(line: *const c_char, len: usize) -> usize {
     if line.is_null() || len == 0 {
         return 0;
@@ -178,7 +177,6 @@ pub unsafe extern "C" fn log_view_timestamp_length(line: *const c_char, len: usi
 
 /// # Safety
 /// `line` holds len bytes; `word_start` and `word_len` are NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn log_view_line_level(line: *const c_char, len: usize, word_start: *mut usize, word_len: *mut usize) -> c_int {
     let line = if line.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(line.cast(), len) };
     let (level, start, n) = line_level(line);
@@ -195,7 +193,6 @@ pub unsafe extern "C" fn log_view_line_level(line: *const c_char, len: usize, wo
 
 /// # Safety
 /// `doc` is a PreviewDoc; `text` holds len bytes; `stats` is NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn log_view_append(d: *mut PreviewDoc, text: *const c_char, len: usize, stats: *mut LogStats) {
     let text: &[u8] = if text.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len) };
     // Start of the last MAX_LINES lines

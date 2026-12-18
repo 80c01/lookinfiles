@@ -695,7 +695,6 @@ unsafe fn can_prompt(app: *mut AppData) -> bool {
     !app.is_null() && !(*app).window.is_null() && app_dialog_is_open((*app).window) == 0 && !current_ws(app).is_null()
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn project_search_show(app: *mut AppData) {
     if !can_prompt(app) || (*app).base_dir.is_null() {
         return;
@@ -703,7 +702,6 @@ pub unsafe extern "C" fn project_search_show(app: *mut AppData) {
     show_prompt(app, code_index_project_root((*app).base_dir), std::ptr::null());
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn project_search_show_notes(app: *mut AppData, notes_root: *const c_char, area: *const SearchArea) {
     if !can_prompt(app) || notes_root.is_null() || area.is_null() {
         return;
@@ -711,7 +709,6 @@ pub unsafe extern "C" fn project_search_show_notes(app: *mut AppData, notes_root
     show_prompt(app, gffi::g_strdup(notes_root), area);
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn project_search_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     let page = code_refs_detach_search(app);
     if page.is_null() {
@@ -724,7 +721,6 @@ pub unsafe extern "C" fn project_search_workspace_hidden(app: *mut AppData, ws: 
     st.page = page;
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn project_search_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     let st = (*ws).search_state as *mut WsSearch;
     if st.is_null() || (*st).page.is_null() {
@@ -734,7 +730,6 @@ pub unsafe extern "C" fn project_search_workspace_shown(app: *mut AppData, ws: *
     (*st).page = null_mut();
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn project_search_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if ws == current_ws(app) {
         let page = code_refs_detach_search(app);

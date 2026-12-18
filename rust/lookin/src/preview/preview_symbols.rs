@@ -78,7 +78,6 @@ unsafe extern "C" fn on_scanned(_source: *mut gobject::GObject, res: *mut gio::G
 ///
 /// # Safety
 /// `app` NULL or the application's data; name and text NULL or strings.
-#[no_mangle]
 pub unsafe extern "C" fn preview_symbols_start(app: *mut AppData, name: *const c_char, text: *const c_char,
                                                first_line: c_int) {
     if app.is_null() || (*app).preview_cancellable.is_null() || text.is_null() {

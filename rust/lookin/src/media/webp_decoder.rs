@@ -12,7 +12,6 @@ fn is_webp(head: &[u8]) -> bool {
 
 /// # Safety
 /// `head` holds `len` bytes (or is NULL with 0).
-#[no_mangle]
 pub unsafe extern "C" fn webp_is_webp(head: *const u8, len: usize) -> Gboolean {
     (len >= 12 && !head.is_null() && is_webp(std::slice::from_raw_parts(head, len))) as Gboolean
 }
@@ -87,7 +86,6 @@ mod decoder {
         }
     }
 
-    #[no_mangle]
     pub unsafe extern "C" fn webp_decoder_new(data: *mut c_void) -> *mut WebpDecoder {
         let mut len = 0usize;
         let bytes = g_bytes_get_data(data, &mut len).cast::<u8>();
@@ -113,34 +111,28 @@ mod decoder {
         Box::into_raw(webp)
     }
 
-    #[no_mangle]
     pub unsafe extern "C" fn webp_decoder_free(webp: *mut WebpDecoder) {
         if !webp.is_null() {
             drop(Box::from_raw(webp));
         }
     }
 
-    #[no_mangle]
     pub unsafe extern "C" fn webp_decoder_get_width(webp: *mut WebpDecoder) -> c_int {
         webp.as_ref().map_or(0, |w| w.info.canvas_width as c_int)
     }
 
-    #[no_mangle]
     pub unsafe extern "C" fn webp_decoder_get_height(webp: *mut WebpDecoder) -> c_int {
         webp.as_ref().map_or(0, |w| w.info.canvas_height as c_int)
     }
 
-    #[no_mangle]
     pub unsafe extern "C" fn webp_decoder_get_frame_count(webp: *mut WebpDecoder) -> c_uint {
         webp.as_ref().map_or(0, |w| w.info.frame_count)
     }
 
-    #[no_mangle]
     pub unsafe extern "C" fn webp_decoder_get_play_count(webp: *mut WebpDecoder) -> c_uint {
         webp.as_ref().map_or(0, |w| w.info.loop_count)
     }
 
-    #[no_mangle]
     pub unsafe extern "C" fn webp_decoder_next_frame(webp: *mut WebpDecoder, delay_ms: *mut c_uint) -> Gboolean {
         let Some(webp) = webp.as_mut() else { return 0 };
         let mut canvas = null_mut();
@@ -157,7 +149,6 @@ mod decoder {
         1
     }
 
-    #[no_mangle]
     pub unsafe extern "C" fn webp_decoder_get_canvas(webp: *mut WebpDecoder) -> *const u8 {
         webp.as_ref().map_or(std::ptr::null(), |w| w.canvas)
     }
@@ -172,40 +163,32 @@ mod decoder {
     /// WebpDecoder: never made without WebP
     pub enum WebpDecoder {}
 
-    #[no_mangle]
     pub extern "C" fn webp_decoder_new(_data: *mut c_void) -> *mut WebpDecoder {
         std::ptr::null_mut()
     }
 
-    #[no_mangle]
     pub extern "C" fn webp_decoder_free(_webp: *mut WebpDecoder) {}
 
-    #[no_mangle]
     pub extern "C" fn webp_decoder_get_width(_webp: *mut WebpDecoder) -> c_int {
         0
     }
 
-    #[no_mangle]
     pub extern "C" fn webp_decoder_get_height(_webp: *mut WebpDecoder) -> c_int {
         0
     }
 
-    #[no_mangle]
     pub extern "C" fn webp_decoder_get_frame_count(_webp: *mut WebpDecoder) -> c_uint {
         0
     }
 
-    #[no_mangle]
     pub extern "C" fn webp_decoder_get_play_count(_webp: *mut WebpDecoder) -> c_uint {
         0
     }
 
-    #[no_mangle]
     pub extern "C" fn webp_decoder_next_frame(_webp: *mut WebpDecoder, _delay_ms: *mut c_uint) -> Gboolean {
         0
     }
 
-    #[no_mangle]
     pub extern "C" fn webp_decoder_get_canvas(_webp: *mut WebpDecoder) -> *const u8 {
         std::ptr::null()
     }

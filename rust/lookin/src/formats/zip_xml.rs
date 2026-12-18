@@ -23,7 +23,6 @@ extern "C" {
     fn g_uri_unescape_string(escaped: *const c_char, illegal: *const c_char) -> *mut c_char;
 }
 
-#[no_mangle]
 pub extern "C" fn zip_xml_stop_quark() -> u32 {
     // SAFETY: a static string
     unsafe { g_quark_from_static_string(c"zip-xml-stop".as_ptr()) }
@@ -31,7 +30,6 @@ pub extern "C" fn zip_xml_stop_quark() -> u32 {
 
 /// # Safety
 /// `error` is NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn zip_xml_stop(error: *mut *mut c_void) {
     g_set_error_literal(error, zip_xml_stop_quark(), 0, c"stop".as_ptr());
 }
@@ -39,7 +37,6 @@ pub unsafe extern "C" fn zip_xml_stop(error: *mut *mut c_void) {
 /// # Safety
 /// `zip` is a ZipReader; `part` a C string; `parser` a GMarkupParser for
 /// `data`; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn zip_xml_parse(zip: *mut c_void, part: *const c_char, max_size: usize, optional: Gboolean, parser: *const GMarkupParser, data: *mut c_void, error: *mut *mut c_void) -> Gboolean {
     if optional != 0 && zip_reader_has(zip.cast(), part) == 0 {
         return 0;
@@ -78,7 +75,6 @@ fn local(name: &[u8]) -> &[u8] {
 
 /// # Safety
 /// `name` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn zip_xml_local(name: *const c_char) -> *const c_char {
     let n = cstr(name).unwrap_or_default();
     name.add(n.len() - local(n).len())
@@ -98,7 +94,6 @@ unsafe fn attr(names: *const *const c_char, values: *const *const c_char, want: 
 /// # Safety
 /// `names` and `values` are NULL-ended arrays of C strings of the same
 /// length; `local` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn zip_xml_attr(names: *const *const c_char, values: *const *const c_char, local: *const c_char) -> *const c_char {
     attr(names, values, cstr(local).unwrap_or_default())
 }
@@ -130,7 +125,6 @@ fn resolve(base_dir: &[u8], target: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `base_dir` and `target` are C strings.
-#[no_mangle]
 pub unsafe extern "C" fn zip_xml_resolve(base_dir: *const c_char, target: *const c_char) -> *mut c_char {
     glib::strdup(&resolve(cstr(base_dir).unwrap_or_default(), cstr(target).unwrap_or_default()))
 }
@@ -144,7 +138,6 @@ fn dirname(part: &[u8]) -> &[u8] {
 
 /// # Safety
 /// `part` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn zip_xml_dirname(part: *const c_char) -> *mut c_char {
     glib::strdup(dirname(cstr(part).unwrap_or_default()))
 }
@@ -173,7 +166,6 @@ static RELS_PARSER: GMarkupParser = GMarkupParser { start_element: Some(rels_sta
 
 /// # Safety
 /// `zip` is a ZipReader; `part` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn zip_xml_relationships(zip: *mut c_void, part: *const c_char) -> *mut GHashTable {
     let rels = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(glib::g_free));
     let part = cstr(part).unwrap_or_default();

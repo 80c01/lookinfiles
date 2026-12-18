@@ -42,7 +42,6 @@ const fn key(k: c_int) -> c_uint {
 }
 
 /// Key of a GDK key press, 0 when Vim has no use for it
-#[no_mangle]
 pub extern "C" fn vim_key_from_gdk(keyval: c_uint, state: gdk::GdkModifierType) -> u32 {
     let ctrl_on = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & (gdk::GDK_ALT_MASK | gdk::GDK_SUPER_MASK | gdk::GDK_META_MASK) != 0;
@@ -101,7 +100,6 @@ pub extern "C" fn vim_key_from_gdk(keyval: c_uint, state: gdk::GdkModifierType) 
 }
 
 /// Canonical form of a key
-#[no_mangle]
 pub extern "C" fn vim_key_normalize(k: u32) -> u32 {
     match k {
         0x1b => KEY_ESC,
@@ -128,7 +126,6 @@ pub extern "C" fn vim_key_normalize(k: u32) -> u32 {
 ///
 /// # Safety
 /// `s` is a GString.
-#[no_mangle]
 pub unsafe extern "C" fn vim_keys_append(s: *mut glib::GString, k: u32) {
     glib::g_string_append_unichar(s, k);
 }
@@ -196,7 +193,6 @@ pub fn from_notation(p: &[u8]) -> Vec<u8> {
 ///
 /// # Safety
 /// `notation` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vim_keys_from_notation(notation: *const c_char) -> *mut c_char {
     strdup(&from_notation(cstr(notation).unwrap_or_default()))
 }
@@ -242,7 +238,6 @@ pub fn to_display(keys: &[u8]) -> Vec<u8> {
 ///
 /// # Safety
 /// `keys` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vim_keys_to_display(keys: *const c_char) -> *mut c_char {
     strdup(&to_display(cstr(keys).unwrap_or_default()))
 }

@@ -36,7 +36,6 @@ unsafe fn cell_headings(doc: *const c_void, index: c_uint) -> *mut GPtrArray {
 
 /// # Safety
 /// `doc` is NULL or an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_outline_headings(doc: *const c_void) -> *mut GPtrArray {
     let out = code_outline_entries_new();
     let n = if doc.is_null() { 0 } else { ipynb_doc_n_cells(doc.cast()) };
@@ -56,7 +55,6 @@ pub unsafe extern "C" fn ipynb_outline_headings(doc: *const c_void) -> *mut GPtr
 
 /// # Safety
 /// `a` and `b` are NULL or arrays of CodeOutlineEntry*.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_outline_same(a: *const GPtrArray, b: *const GPtrArray) -> Gboolean {
     let (xa, xb) = (glib::ptr_array_items::<CodeOutlineEntry>(a), glib::ptr_array_items::<CodeOutlineEntry>(b));
     (xa.len() == xb.len()
@@ -68,7 +66,6 @@ pub unsafe extern "C" fn ipynb_outline_same(a: *const GPtrArray, b: *const GPtrA
 
 /// # Safety
 /// `doc` is NULL or an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_outline_cell_level(doc: *const c_void, index: c_uint) -> c_uint {
     if doc.is_null() || ipynb_doc_cell_type(doc.cast(), index) != CELL_MARKDOWN {
         return 0;
@@ -105,14 +102,12 @@ unsafe fn slice<'a, T>(p: *const T, n: c_uint) -> &'a [T] {
 
 /// # Safety
 /// `levels` holds n values.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_outline_section_end(levels: *const c_uint, n: c_uint, index: c_uint) -> c_uint {
     section_end(slice(levels, n), index as usize) as c_uint
 }
 
 /// # Safety
 /// `levels`, `collapsed` and `hidden` hold n values each.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_outline_hidden(levels: *const c_uint, collapsed: *const Gboolean, n: c_uint, hidden: *mut Gboolean) {
     let (levels, collapsed) = (slice(levels, n), slice(collapsed, n));
     if n == 0 {

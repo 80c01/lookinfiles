@@ -36,14 +36,12 @@ impl CanvasHistory {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn canvas_history_new(limit: u32) -> *mut CanvasHistory {
     Box::into_raw(Box::new(CanvasHistory { undo: VecDeque::new(), redo: VecDeque::new(), limit: limit.max(1) as usize }))
 }
 
 /// # Safety
 /// `h` is NULL or from canvas_history_new().
-#[no_mangle]
 pub unsafe extern "C" fn canvas_history_free(h: *mut CanvasHistory) {
     if !h.is_null() {
         drop(Box::from_raw(h));
@@ -52,7 +50,6 @@ pub unsafe extern "C" fn canvas_history_free(h: *mut CanvasHistory) {
 
 /// # Safety
 /// `h` is from canvas_history_new().
-#[no_mangle]
 pub unsafe extern "C" fn canvas_history_clear(h: *mut CanvasHistory) {
     (*h).undo.clear();
     (*h).redo.clear();
@@ -60,14 +57,12 @@ pub unsafe extern "C" fn canvas_history_clear(h: *mut CanvasHistory) {
 
 /// # Safety
 /// `h` is from canvas_history_new().
-#[no_mangle]
 pub unsafe extern "C" fn canvas_history_clear_redo(h: *mut CanvasHistory) {
     (*h).redo.clear();
 }
 
 /// # Safety
 /// `h` is from canvas_history_new(); `state` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_history_push(h: *mut CanvasHistory, state: *const c_char) {
     if let Some(state) = cstr(state) {
         (*h).push(state);
@@ -76,14 +71,12 @@ pub unsafe extern "C" fn canvas_history_push(h: *mut CanvasHistory, state: *cons
 
 /// # Safety
 /// `h` is from canvas_history_new().
-#[no_mangle]
 pub unsafe extern "C" fn canvas_history_can_undo(h: *const CanvasHistory) -> Gboolean {
     !(*h).undo.is_empty() as Gboolean
 }
 
 /// # Safety
 /// `h` is from canvas_history_new().
-#[no_mangle]
 pub unsafe extern "C" fn canvas_history_can_redo(h: *const CanvasHistory) -> Gboolean {
     !(*h).redo.is_empty() as Gboolean
 }
@@ -97,14 +90,12 @@ unsafe fn step(h: *mut CanvasHistory, undo: bool, current: *const c_char) -> *mu
 
 /// # Safety
 /// `h` is from canvas_history_new(); `current` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_history_undo(h: *mut CanvasHistory, current: *const c_char) -> *mut c_char {
     step(h, true, current)
 }
 
 /// # Safety
 /// As canvas_history_undo().
-#[no_mangle]
 pub unsafe extern "C" fn canvas_history_redo(h: *mut CanvasHistory, current: *const c_char) -> *mut c_char {
     step(h, false, current)
 }

@@ -156,7 +156,6 @@ unsafe fn timing_stop(t: *mut IpynbTab, key: c_uint, status: *const c_char) {
 ///
 /// # Safety
 /// `t` is a notebook tab, `text` a string location.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_run_state(t: *mut IpynbTab, index: c_uint, text: *mut *mut c_char) -> IpynbRunState {
     let key = ipynb_doc_cell_key(doc(t), index);
     let timing = timing_of(t, key);
@@ -916,7 +915,6 @@ unsafe extern "C" fn on_kernel_menu_show(_popover: *mut Widget, data: *mut c_voi
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_run_cell(t: *mut IpynbTab, index: c_uint) {
     if index >= ipynb_doc_n_cells(doc(t)) {
         return;
@@ -948,7 +946,6 @@ pub unsafe extern "C" fn ipynb_run_cell(t: *mut IpynbTab, index: c_uint) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_run_range(t: *mut IpynbTab, index: c_uint) {
     let (mut first, mut last) = (0, 0);
     ipynb_select_range(t, index, &mut first, &mut last);
@@ -964,7 +961,6 @@ pub unsafe extern "C" fn ipynb_run_range(t: *mut IpynbTab, index: c_uint) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_run_advance(t: *mut IpynbTab) {
     let (mut first, mut last) = (0, 0);
     ipynb_select_range(t, (*t).current, &mut first, &mut last);
@@ -987,7 +983,6 @@ pub unsafe extern "C" fn ipynb_run_advance(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_run_from(t: *mut IpynbTab, index: c_uint) {
     let mut i = index;
     while i < ipynb_doc_n_cells(doc(t)) {
@@ -1039,7 +1034,6 @@ unsafe fn run_button(t: *mut IpynbTab, icon: &CStr, text: *const c_char, tooltip
 ///
 /// # Safety
 /// `t` is a notebook tab, `bar` a GtkBox.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_run_bar(t: *mut IpynbTab, bar: *mut Widget) -> *mut Widget {
     (*t).stale = gl::g_hash_table_new(None, None);
     gtk::gtk_box_append(
@@ -1081,7 +1075,6 @@ pub unsafe extern "C" fn ipynb_run_bar(t: *mut IpynbTab, bar: *mut Widget) -> *m
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_run_input_row_new(t: *mut IpynbTab) -> *mut Widget {
     (*t).input_row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
     gtk::gtk_widget_add_css_class((*t).input_row, c"ipynb-input".as_ptr());
@@ -1104,7 +1097,6 @@ pub unsafe extern "C" fn ipynb_run_input_row_new(t: *mut IpynbTab) -> *mut Widge
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_run_stop(t: *mut IpynbTab) {
     clear_kernel(t);
     if !(*t).list_cancel.is_null() {

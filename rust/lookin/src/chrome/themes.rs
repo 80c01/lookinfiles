@@ -132,7 +132,6 @@ unsafe fn file_mtime(path: *const c_char) -> i64 {
 
 /// # Safety
 /// Main thread.
-#[no_mangle]
 pub unsafe extern "C" fn themes_current_name() -> *const c_char {
     if current_name().is_null() {
         let path = theme_store_choice_path();
@@ -215,7 +214,6 @@ unsafe fn refresh_editor_tabs(app: *mut AppData) {
 
 /// # Safety
 /// `app` is NULL or an AppData; main thread.
-#[no_mangle]
 pub unsafe extern "C" fn themes_refresh(app: *mut AppData, dark: Gboolean) {
     icon_sets_use(theme_store_icon_set());
     let settings = gtk::gtk_settings_get_default();
@@ -267,7 +265,6 @@ fn font_choice_new() -> FontChoice {
 
 /// # Safety
 /// `app` is NULL or an AppData; `name` a string; main thread.
-#[no_mangle]
 pub unsafe extern "C" fn themes_apply(app: *mut AppData, name: *const c_char, remember: Gboolean,
                                       error: *mut *mut glib::GError) -> Gboolean {
     let mut fonts = font_choice_new();
@@ -286,7 +283,6 @@ pub unsafe extern "C" fn themes_apply(app: *mut AppData, name: *const c_char, re
 
 /// # Safety
 /// `app` is NULL or an AppData; main thread.
-#[no_mangle]
 pub unsafe extern "C" fn themes_zoom(app: *mut AppData, delta: c_int) {
     let mut fonts = font_choice_new();
     load_user_fonts(&mut fonts);
@@ -411,7 +407,6 @@ unsafe extern "C" fn show_theme_error(data: glib::gpointer) -> Gboolean {
 
 /// # Safety
 /// `app` is an AppData with a window; main thread.
-#[no_mangle]
 pub unsafe extern "C" fn themes_on_files_changed(app: *mut AppData) {
     let path = current_path();
     if path.is_null() || file_mtime(path) == CURRENT.with(|c| c.mtime.get()) {
@@ -738,7 +733,6 @@ unsafe fn page_button(d: *mut ThemesPage, row: *mut Widget, label: *const c_char
 
 /// # Safety
 /// `app` is an AppData, `dialog` an AppDialog; main thread.
-#[no_mangle]
 pub unsafe extern "C" fn themes_page_new(app: *mut AppData, dialog: *mut c_void) -> *mut ThemesPage {
     let d = Box::into_raw(Box::new(ThemesPage {
         app,
@@ -815,14 +809,12 @@ pub unsafe extern "C" fn themes_page_new(app: *mut AppData, dialog: *mut c_void)
 
 /// # Safety
 /// `page` is a ThemesPage.
-#[no_mangle]
 pub unsafe extern "C" fn themes_page_widget(page: *mut ThemesPage) -> *mut Widget {
     (*page).widget
 }
 
 /// # Safety
 /// `page` is a ThemesPage.
-#[no_mangle]
 pub unsafe extern "C" fn themes_page_focus(page: *mut ThemesPage) -> *mut Widget {
     let sel = gtk::gtk_list_box_get_selected_row((*page).list);
     if sel.is_null() {
@@ -962,7 +954,6 @@ unsafe fn save_from_image(d: *mut ThemesPage) {
 
 /// # Safety
 /// `page` is a ThemesPage, `close` writable.
-#[no_mangle]
 pub unsafe extern "C" fn themes_page_handle(page: *mut ThemesPage, response: c_int, close: *mut Gboolean) -> Gboolean {
     let d = page;
     *close = FALSE;
@@ -997,7 +988,6 @@ pub unsafe extern "C" fn themes_page_handle(page: *mut ThemesPage, response: c_i
 
 /// # Safety
 /// `page` is a ThemesPage.
-#[no_mangle]
 pub unsafe extern "C" fn themes_page_finish(page: *mut ThemesPage, keep: Gboolean) {
     flush_families(page);
     if keep != FALSE {
@@ -1014,7 +1004,6 @@ pub unsafe extern "C" fn themes_page_finish(page: *mut ThemesPage, keep: Gboolea
 
 /// # Safety
 /// `page` is NULL or a ThemesPage, not used after.
-#[no_mangle]
 pub unsafe extern "C" fn themes_page_free(page: *mut ThemesPage) {
     if page.is_null() {
         return;

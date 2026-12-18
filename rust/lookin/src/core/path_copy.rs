@@ -21,7 +21,6 @@ pub const PATH_COPY_ABSOLUTE: c_int = 2;
 ///
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn path_copy_has_relative(path: *const c_char) -> Gboolean {
     let rel = git_relative_path(path);
     let found = !rel.is_null();
@@ -34,7 +33,6 @@ pub unsafe extern "C" fn path_copy_has_relative(path: *const c_char) -> Gboolean
 /// # Safety
 /// `app` is NULL or the application (with its window), `path` NULL or a C
 /// string.
-#[no_mangle]
 pub unsafe extern "C" fn path_copy(app: *mut AppData, path: *const c_char, kind: c_int) {
     if app.is_null() || path.is_null() || *path == 0 {
         return;

@@ -94,7 +94,6 @@ unsafe fn strip_prefix(dir: *const c_char, prefix: &[u8]) -> *mut c_char {
 
 /// # Safety
 /// `dir` is a C string; `data` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_parse(dir: *const c_char, data: *const c_char, len: usize) -> *mut GitState {
     let d = slice(data, len);
     let Some(nl) = d.iter().position(|&c| c == b'\n') else { return null_mut() };
@@ -119,7 +118,6 @@ pub unsafe extern "C" fn git_remote_parse(dir: *const c_char, data: *const c_cha
 
 /// # Safety
 /// `data` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_parse_branches(data: *const c_char, len: usize) -> *mut GPtrArray {
     unsafe extern "C" fn info_free(p: *mut c_void) {
         git_branch_info_free(p);
@@ -153,7 +151,6 @@ pub unsafe extern "C" fn git_remote_parse_branches(data: *const c_char, len: usi
 
 /// # Safety
 /// `dir` is a C string; `cancel` NULL or a GCancellable.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_list_branches(dir: *const c_char, cancel: *mut c_void) -> *mut GPtrArray {
     let Some((out, status)) = exec(dir, BRANCHES_COMMAND.as_ptr(), cancel, null_mut()) else { return null_mut() };
     let mut branches = null_mut();
@@ -167,7 +164,6 @@ pub unsafe extern "C" fn git_remote_list_branches(dir: *const c_char, cancel: *m
 
 /// # Safety
 /// `dir` and `branch` are C strings; `error_msg` a location.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_checkout(dir: *const c_char, branch: *const c_char, error_msg: *mut *mut c_char) -> Gboolean {
     *error_msg = null_mut();
     let b = cstr(branch).unwrap_or_default();
@@ -226,7 +222,6 @@ unsafe fn scan_one(dir: *const c_char, cancel: *mut c_void, outside: &mut bool) 
 
 /// # Safety
 /// `dir` is a C string; `cancel` NULL or a GCancellable.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_scan(dir: *const c_char, cancel: *mut c_void) -> *mut GitState {
     let mut outside = false;
     let state = scan_one(dir, cancel, &mut outside);
@@ -266,7 +261,6 @@ pub unsafe extern "C" fn git_remote_scan(dir: *const c_char, cancel: *mut c_void
 
 /// # Safety
 /// `dir` is a C string; `data` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_parse_children(dir: *const c_char, data: *const c_char, len: usize, max: c_uint) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
     let d = slice(data, len);
@@ -286,7 +280,6 @@ pub unsafe extern "C" fn git_remote_parse_children(dir: *const c_char, data: *co
 
 /// # Safety
 /// `dir` is a C string; `cancel` NULL or a GCancellable.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_top(dir: *const c_char, cancel: *mut c_void) -> *mut c_char {
     let Some((out, status)) = exec(dir, c"git rev-parse --show-prefix 2>/dev/null".as_ptr(), cancel, null_mut()) else { return null_mut() };
     let mut top = null_mut();
@@ -302,7 +295,6 @@ pub unsafe extern "C" fn git_remote_top(dir: *const c_char, cancel: *mut c_void)
 
 /// # Safety
 /// `data` holds len bytes; `func` is called with `user_data`.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_parse_files(data: *const c_char, len: usize, func: KindFunc, user_data: *mut c_void) -> Gboolean {
     let d = slice(data, len);
     let mut seen: HashSet<&[u8]> = HashSet::new();
@@ -327,7 +319,6 @@ pub unsafe extern "C" fn git_remote_parse_files(data: *const c_char, len: usize,
 /// # Safety
 /// `top` is a C string; `func` is called with `user_data`; `cancel` NULL
 /// or a GCancellable.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_list_files_by_kind(top: *const c_char, func: KindFunc, user_data: *mut c_void, cancel: *mut c_void) -> Gboolean {
     let Some((out, status)) = exec(top, FILES_COMMAND.as_ptr(), cancel, null_mut()) else { return 0 };
     let d = data(out).unwrap_or_default();
@@ -338,7 +329,6 @@ pub unsafe extern "C" fn git_remote_list_files_by_kind(top: *const c_char, func:
 
 /// # Safety
 /// `dir` is a C string; `cancel` NULL or a GCancellable.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_branch(dir: *const c_char, cancel: *mut c_void) -> *mut c_char {
     let Some((out, status)) = exec(dir, c"git rev-parse --abbrev-ref HEAD 2>/dev/null".as_ptr(), cancel, null_mut()) else { return null_mut() };
     let mut branch = null_mut();

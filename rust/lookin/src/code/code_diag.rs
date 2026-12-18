@@ -63,7 +63,6 @@ unsafe fn diag_of(app: *mut AppData) -> *mut CodeDiag {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_diag_shutdown(app: *mut AppData) {
     if app.is_null() || (*app).code_diag.is_null() {
         return;
@@ -167,7 +166,6 @@ unsafe fn items<'a>(a: *mut gffi::GPtrArray) -> &'a [*mut LspDiagnostic] {
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_diag_file(app: *mut AppData, path: *const c_char) -> *mut gffi::GPtrArray {
     if app.is_null() || (*app).code_diag.is_null() || path.is_null() {
         return null_mut();
@@ -196,7 +194,6 @@ pub unsafe extern "C" fn code_diag_file(app: *mut AppData, path: *const c_char) 
 /// # Safety
 /// `app` is NULL or the application's data; `buf` NULL or a GtkTextBuffer;
 /// `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_diag_apply_buffer(app: *mut AppData, buf: *mut gtk::GtkTextBuffer, path: *const c_char) {
     if app.is_null() || buf.is_null() || path.is_null() {
         return;
@@ -278,7 +275,6 @@ unsafe fn apply_diagnostics(app: *mut AppData, path: *const c_char) {
 
 /// # Safety
 /// `entry` is NULL or an entry, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn code_diag_entry_free(entry: *mut CodeDiagEntry) {
     if entry.is_null() {
         return;
@@ -314,7 +310,6 @@ unsafe extern "C" fn cmp_diag_entry(a: gffi::gconstpointer, b: gffi::gconstpoint
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_diag_all(app: *mut AppData) -> *mut gffi::GPtrArray {
     let out = gffi::g_ptr_array_new_with_free_func(Some(entry_free));
     if app.is_null() || (*app).code_diag.is_null() {
@@ -373,7 +368,6 @@ unsafe extern "C" fn cmp_diag_pos(a: gffi::gconstpointer, b: gffi::gconstpointer
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and a tab; the
 /// outputs NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn code_diag_step(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
                                         forward: Gboolean, out_line: *mut c_int, out_index: *mut c_int,
                                         out_diag: *mut *mut LspDiagnostic) -> Gboolean {
@@ -429,7 +423,6 @@ const SEVERITY_NAMES: [&str; 5] = ["(null)", "error", "warning", "info", "hint"]
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and a tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_diag_at(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int) -> *mut c_char {
     if app.is_null() || (*app).code_diag.is_null() || tab.is_null() || (*tab).path.is_null() {
         return null_mut();
@@ -485,7 +478,6 @@ pub unsafe extern "C" fn code_diag_at(app: *mut AppData, tab: *mut EditorTab, li
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and a tab;
 /// `out_severity` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn code_diag_line(app: *mut AppData, tab: *mut EditorTab, line: c_int, out_severity: *mut c_int)
                                         -> *mut c_char {
     if !out_severity.is_null() {
@@ -545,7 +537,6 @@ pub unsafe extern "C" fn code_diag_line(app: *mut AppData, tab: *mut EditorTab, 
 /// # Safety
 /// `app` is the application's data; `tab` NULL or a tab; the counts
 /// writable.
-#[no_mangle]
 pub unsafe extern "C" fn code_diag_count(app: *mut AppData, tab: *mut EditorTab, errors: *mut c_uint,
                                          warnings: *mut c_uint) {
     *errors = 0;
@@ -595,7 +586,6 @@ unsafe extern "C" fn diagnostic_free(p: *mut c_void) {
 /// # Safety
 /// `app` is NULL or the application's data; `entries` NULL or an array of
 /// CodeDiagEntry.
-#[no_mangle]
 pub unsafe extern "C" fn code_diag_set_task(app: *mut AppData, entries: *const gffi::GPtrArray) {
     if app.is_null() {
         return;
@@ -649,7 +639,6 @@ pub unsafe extern "C" fn code_diag_set_task(app: *mut AppData, entries: *const g
 /// # Safety
 /// `app` is NULL or the application's data; `path` NULL or a C string;
 /// `buffer` NULL or a GtkTextBuffer; `diags` an array of LspDiagnostic.
-#[no_mangle]
 pub unsafe extern "C" fn code_diag_store(app: *mut AppData, path: *const c_char, buffer: *mut gtk::GtkTextBuffer,
                                          diags: *mut gffi::GPtrArray) {
     if app.is_null() || path.is_null() {
@@ -669,7 +658,6 @@ pub unsafe extern "C" fn code_diag_store(app: *mut AppData, path: *const c_char,
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_diag_forget(app: *mut AppData, path: *const c_char) {
     if app.is_null() || (*app).code_diag.is_null() || path.is_null() {
         return;
@@ -684,7 +672,6 @@ pub unsafe extern "C" fn code_diag_forget(app: *mut AppData, path: *const c_char
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_diag_known(app: *mut AppData, path: *const c_char) -> Gboolean {
     if app.is_null() || (*app).code_diag.is_null() || path.is_null() {
         return FALSE;

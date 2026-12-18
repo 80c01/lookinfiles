@@ -563,7 +563,6 @@ unsafe fn header_button(label: &CStr, handler: ClickedHandler, g: *mut TetrisGam
 ///
 /// # Safety
 /// `app` is the application's data (or NULL), alive as long as the tab.
-#[no_mangle]
 pub unsafe extern "C" fn game_tetris_create_tab(app: *mut AppData) -> *mut Widget {
     let g = Box::into_raw(Box::new(TetrisGame { app, drawing_area: std::ptr::null_mut(), score_label: std::ptr::null_mut(),
                                                 status_label: std::ptr::null_mut(), timer_id: 0, paused: false,

@@ -78,7 +78,6 @@ unsafe fn add_typed_file(file: *mut gio::GFile, type_: *const c_char, dir: *cons
 ///
 /// # Safety
 /// `clipboard` NULL or a clipboard.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_media_clipboard_has_picture(clipboard: *mut gdk::GdkClipboard) -> Gboolean {
     (!clipboard.is_null()
         && gdk::gdk_content_formats_contain_gtype(gdk::gdk_clipboard_get_formats(clipboard), gdk::gdk_texture_get_type())
@@ -89,7 +88,6 @@ pub unsafe extern "C" fn canvas_media_clipboard_has_picture(clipboard: *mut gdk:
 ///
 /// # Safety
 /// `clipboard` NULL or a clipboard.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_media_clipboard_has_text(clipboard: *mut gdk::GdkClipboard) -> Gboolean {
     (!clipboard.is_null()
         && gdk::gdk_content_formats_contain_gtype(gdk::gdk_clipboard_get_formats(clipboard), gobject::G_TYPE_STRING)
@@ -101,7 +99,6 @@ pub unsafe extern "C" fn canvas_media_clipboard_has_text(clipboard: *mut gdk::Gd
 ///
 /// # Safety
 /// `texture` NULL or a texture, `dir` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_media_save_texture(texture: *mut gdk::GdkTexture, dir: *const c_char) -> *mut c_char {
     if texture.is_null() || dir.is_null() {
         return null_mut();
@@ -124,7 +121,6 @@ pub unsafe extern "C" fn canvas_media_save_texture(texture: *mut gdk::GdkTexture
 ///
 /// # Safety
 /// `value` a GValue, `dir` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_media_drop_files(value: *const gobject::GValue, dir: *const c_char, start_x: c_int,
                                                  start_y: c_int, offset_step: c_int,
                                                  on_new_picture: CanvasNewPictureFunc, page: *mut c_void)

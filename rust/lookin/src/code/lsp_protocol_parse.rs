@@ -115,7 +115,6 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
 
 /// # Safety
 /// `result` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_parse_capabilities(result: *const JsonValue) -> *mut LspCapabilities {
     let c = alloc::<LspCapabilities>();
     let caps = jv::member(result, c"capabilities");
@@ -172,7 +171,6 @@ pub unsafe extern "C" fn lsp_parse_capabilities(result: *const JsonValue) -> *mu
 
 /// # Safety
 /// `caps` is NULL or capabilities, `provider` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_capabilities_provides(caps: *const LspCapabilities, provider: *const c_char) -> Gboolean {
     (!caps.is_null() && !(*caps).providers.is_null() && !provider.is_null() && g_hash_table_contains((*caps).providers, provider.cast()) != 0)
         as Gboolean
@@ -180,7 +178,6 @@ pub unsafe extern "C" fn lsp_capabilities_provides(caps: *const LspCapabilities,
 
 /// # Safety
 /// `caps` is NULL or capabilities, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_capabilities_free(caps: *mut LspCapabilities) {
     if caps.is_null() {
         return;
@@ -204,7 +201,6 @@ pub struct LspLocation {
 
 /// # Safety
 /// `loc` is NULL or a location, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_location_free(loc: *mut LspLocation) {
     if loc.is_null() {
         return;
@@ -262,7 +258,6 @@ unsafe extern "C" fn location_free(p: *mut c_void) {
 
 /// # Safety
 /// `result` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_parse_locations(result: *const JsonValue) -> *mut GPtrArray {
     let out = ptr_array(location_free);
     if result.is_null() {
@@ -312,7 +307,6 @@ fn is_blank(c: u8) -> bool {
 
 /// # Safety
 /// `result` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_parse_hover(result: *const JsonValue) -> *mut c_char {
     if is_null(result) {
         return null_mut();
@@ -362,7 +356,6 @@ pub struct LspSignature {
 
 /// # Safety
 /// `sig` is NULL or a signature, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_signature_free(sig: *mut LspSignature) {
     if sig.is_null() {
         return;
@@ -374,7 +367,6 @@ pub unsafe extern "C" fn lsp_signature_free(sig: *mut LspSignature) {
 
 /// # Safety
 /// `result` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_parse_signature_help(result: *const JsonValue) -> *mut LspSignature {
     if is_null(result) {
         return null_mut();
@@ -430,7 +422,6 @@ pub unsafe extern "C" fn lsp_parse_signature_help(result: *const JsonValue) -> *
     sig
 }
 
-#[no_mangle]
 pub extern "C" fn lsp_symbol_kind(kind: c_int) -> c_int {
     match kind {
         2..=4 => SYM_MODULE,               // module, namespace, package
@@ -458,7 +449,6 @@ pub struct LspSymbol {
 
 /// # Safety
 /// `sym` is NULL or a symbol, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_symbol_free(sym: *mut LspSymbol) {
     if sym.is_null() {
         return;
@@ -509,7 +499,6 @@ unsafe fn add_symbols(out: *mut GPtrArray, list: *const JsonValue, container: *c
 
 /// # Safety
 /// `result` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_parse_symbols(result: *const JsonValue) -> *mut GPtrArray {
     let out = ptr_array(symbol_free);
     add_symbols(out, result, std::ptr::null());
@@ -530,7 +519,6 @@ pub struct LspDiagnostic {
 
 /// # Safety
 /// `diag` is NULL or a diagnostic, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_diagnostic_free(diag: *mut LspDiagnostic) {
     if diag.is_null() {
         return;
@@ -546,7 +534,6 @@ unsafe extern "C" fn diagnostic_free(p: *mut c_void) {
 
 /// # Safety
 /// `params` is NULL or a JsonValue, `path` writable.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_parse_diagnostics(params: *const JsonValue, path: *mut *mut c_char) -> *mut GPtrArray {
     *path = null_mut();
     if params.is_null() {
@@ -653,7 +640,6 @@ pub struct LspCompletionList {
 
 /// # Safety
 /// `item` is NULL or an item, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_completion_item_free(item: *mut LspCompletionItem) {
     if item.is_null() {
         return;
@@ -671,7 +657,6 @@ unsafe extern "C" fn completion_item_free(p: *mut c_void) {
 
 /// # Safety
 /// `list` is NULL or a list, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_completion_list_free(list: *mut LspCompletionList) {
     if list.is_null() {
         return;
@@ -684,7 +669,6 @@ pub unsafe extern "C" fn lsp_completion_list_free(list: *mut LspCompletionList) 
 
 /// # Safety
 /// `result` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_parse_completions(result: *const JsonValue) -> *mut LspCompletionList {
     let out = alloc::<LspCompletionList>();
     (*out).items = ptr_array(completion_item_free);
@@ -771,7 +755,6 @@ pub struct LspWorkspaceEdit {
 
 /// # Safety
 /// `edit` is NULL or an edit, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_text_edit_free(edit: *mut LspTextEdit) {
     if edit.is_null() {
         return;
@@ -786,7 +769,6 @@ unsafe extern "C" fn text_edit_free(p: *mut c_void) {
 
 /// # Safety
 /// `fe` is NULL or file edits, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_file_edits_free(fe: *mut LspFileEdits) {
     if fe.is_null() {
         return;
@@ -804,7 +786,6 @@ unsafe extern "C" fn file_edits_free(p: *mut c_void) {
 
 /// # Safety
 /// `edit` is NULL or a workspace edit, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_workspace_edit_free(edit: *mut LspWorkspaceEdit) {
     if edit.is_null() {
         return;
@@ -817,7 +798,6 @@ pub unsafe extern "C" fn lsp_workspace_edit_free(edit: *mut LspWorkspaceEdit) {
 
 /// # Safety
 /// `result` is NULL or a JsonValue; the outputs NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_parse_prepare_rename(
     result: *const JsonValue,
     start_line: *mut c_int,
@@ -901,7 +881,6 @@ unsafe fn append_uri_edits(ws: *mut LspWorkspaceEdit, uri: *mut c_char, arr: *co
 
 /// # Safety
 /// `result` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_parse_workspace_edit(result: *const JsonValue) -> *mut LspWorkspaceEdit {
     if is_null(result) || kind(result) != jv::OBJECT {
         return null_mut();

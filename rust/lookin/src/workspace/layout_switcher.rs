@@ -216,7 +216,6 @@ unsafe extern "C" fn free_layout(data: *mut c_void) {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn layout_switcher_show(app: *mut AppData) {
     if app.is_null() || (*app).current_ws < 0 || (*app).current_ws >= (*app).num_workspaces {
         return;

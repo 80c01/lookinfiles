@@ -44,7 +44,6 @@ unsafe fn data(object: *mut Widget, key: &CStr) -> *mut c_void {
 
 /// # Safety
 /// `w` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_of(mut w: *mut Widget) -> *mut CanvasItem {
     while !w.is_null() {
         let it = data(w, ITEM_KEY) as *mut CanvasItem;
@@ -78,7 +77,6 @@ unsafe extern "C" fn item_free(p: *mut c_void) {
 
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_select(it: *mut CanvasItem) {
     if it.is_null() || (*it).frame.is_null() {
         return;
@@ -93,7 +91,6 @@ pub unsafe extern "C" fn canvas_item_select(it: *mut CanvasItem) {
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_edit(it: *mut CanvasItem) {
     if it.is_null() {
         return;
@@ -138,7 +135,6 @@ unsafe fn clear_selection_in(w: *mut Widget) {
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_clear_text_selection(it: *mut CanvasItem) {
     if !it.is_null() && !(*it).frame.is_null() {
         clear_selection_in((*it).frame);
@@ -149,7 +145,6 @@ pub unsafe extern "C" fn canvas_item_clear_text_selection(it: *mut CanvasItem) {
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_rotatable(it: *const CanvasItem) -> Gboolean {
     if it.is_null() || (*it).kind != CANVAS_BLOCK_SHAPE {
         return FALSE;
@@ -162,7 +157,6 @@ pub unsafe extern "C" fn canvas_item_rotatable(it: *const CanvasItem) -> Gboolea
 ///
 /// # Safety
 /// `it` an item, `out` writable.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_bounds(it: *const CanvasItem, out: *mut CanvasRect) {
     let mut b = CanvasRect { x: (*it).x, y: (*it).y, w: (*it).w, h: (*it).h };
     if !(*it).frame.is_null() {
@@ -176,7 +170,6 @@ pub unsafe extern "C" fn canvas_item_bounds(it: *const CanvasItem, out: *mut Can
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_place(it: *mut CanvasItem) {
     if it.is_null() || (*it).frame.is_null() {
         return;
@@ -225,7 +218,6 @@ fn side_cursor(sx: c_int, sy: c_int) -> *const c_char {
 ///
 /// # Safety
 /// `w` NULL or a widget, `sx` and `sy` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_resize_side(w: *mut Widget, sx: *mut c_int, sy: *mut c_int) -> Gboolean {
     let code = if w.is_null() { 0 } else { data(w, SIDE_KEY) as isize as c_int };
     if code == 0 {
@@ -267,7 +259,6 @@ unsafe fn set_cursors(w: *mut Widget, it: *const CanvasItem) {
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_set_locked(it: *mut CanvasItem, locked: Gboolean) {
     if it.is_null() || (*it).frame.is_null() {
         return;
@@ -290,7 +281,6 @@ pub unsafe extern "C" fn canvas_item_set_locked(it: *mut CanvasItem, locked: Gbo
 ///
 /// # Safety
 /// `it` NULL or an item, `dir` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_set_dir(it: *mut CanvasItem, dir: *const c_char) {
     if it.is_null() || (*it).kind != CANVAS_BLOCK_IMAGE || (*it).frame.is_null() {
         return;
@@ -433,7 +423,6 @@ unsafe fn set_view_centered(view: *mut Widget, centered: Gboolean) {
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_centered(it: *const CanvasItem) -> Gboolean {
     (!it.is_null()
         && (*it).kind == CANVAS_BLOCK_TEXT
@@ -443,7 +432,6 @@ pub unsafe extern "C" fn canvas_item_centered(it: *const CanvasItem) -> Gboolean
 
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_set_centered(it: *mut CanvasItem, centered: Gboolean) {
     if !it.is_null() && (*it).kind == CANVAS_BLOCK_TEXT && !(*it).content.is_null() {
         set_view_centered((*it).content, centered);
@@ -612,7 +600,6 @@ unsafe fn make_line(it: *mut CanvasItem) {
 ///
 /// # Safety
 /// `it` NULL or an item, `hit` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_in_label(it: *mut CanvasItem, hit: *mut Widget) -> Gboolean {
     (!it.is_null()
         && !(*it).label.is_null()
@@ -625,7 +612,6 @@ pub unsafe extern "C" fn canvas_item_in_label(it: *mut CanvasItem, hit: *mut Wid
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_label_text(it: *const CanvasItem) -> *mut c_char {
     if it.is_null() || (*it).label.is_null() {
         return null_mut();
@@ -789,7 +775,6 @@ unsafe fn add_table(p: *mut CanvasPage, surface: *mut Widget, b: *const CanvasBl
 /// # Safety
 /// `p` NULL or the page, `surface` NULL or a GtkFixed, `dir` NULL or a C
 /// string, `b` NULL or a block.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_item_add(p: *mut CanvasPage, surface: *mut Widget, dir: *const c_char,
                                          b: *const CanvasBlock, on_change: CanvasItemNotify, _loading: Gboolean)
                                          -> *mut CanvasItem {
@@ -875,7 +860,6 @@ unsafe fn item_to_block(doc: *mut CanvasDoc, it: *const CanvasItem) -> *mut Canv
 ///
 /// # Safety
 /// `surface` a widget.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_items_to_doc(surface: *mut Widget) -> *mut CanvasDoc {
     let doc = canvas_doc_new();
     let mut c = gtk::gtk_widget_get_first_child(surface);

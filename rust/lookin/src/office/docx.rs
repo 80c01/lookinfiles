@@ -160,7 +160,6 @@ unsafe fn main_part_name(zip: *mut ZipReader) -> Option<Vec<u8>> {
 
 /// # Safety
 /// `zip` is a ZipReader.
-#[no_mangle]
 pub unsafe extern "C" fn docx_is_document(zip: *mut ZipReader) -> Gboolean {
     main_part_name(zip).is_some() as Gboolean
 }
@@ -742,7 +741,6 @@ fn stripped_or_null(s: &[u8]) -> Option<Vec<u8>> {
 /// # Safety
 /// `zip` is a ZipReader; `name` and `size_text` NULL or C strings; `error`
 /// NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn docx_to_preview(zip: *mut ZipReader, name: *const c_char, size_text: *const c_char, max_text: usize, pages: Gboolean, zoom: f64, error: *mut *mut c_void) -> *mut PreviewDoc {
     if zip.is_null() {
         glib::return_if_fail_warning(c"docx_to_preview", c"zip != NULL");
@@ -819,7 +817,6 @@ pub unsafe extern "C" fn docx_to_preview(zip: *mut ZipReader, name: *const c_cha
 
 /// # Safety
 /// `path` is a C string; the rest as docx_to_preview().
-#[no_mangle]
 pub unsafe extern "C" fn docx_file_preview(path: *const c_char, name: *const c_char, size_text: *const c_char, max_text: usize, pages: Gboolean, zoom: f64, error: *mut *mut c_void) -> *mut PreviewDoc {
     let zip = zip_reader_open(path, error.cast());
     if zip.is_null() {

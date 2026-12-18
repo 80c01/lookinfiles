@@ -27,7 +27,6 @@ pub struct PreviewTable {
     right: Vec<bool>, // n_cols: right-aligned columns
 }
 
-#[no_mangle]
 pub extern "C" fn preview_table_new(n_cols: c_uint) -> *mut PreviewTable {
     let n_cols = n_cols.max(1);
     Box::into_raw(Box::new(PreviewTable { n_cols, header: None, rows: Vec::new(), row_numbers: false, max_cell: 40, right: vec![false; n_cols as usize] }))
@@ -35,7 +34,6 @@ pub extern "C" fn preview_table_new(n_cols: c_uint) -> *mut PreviewTable {
 
 /// # Safety
 /// `table` is NULL or a table of preview_table_new()
-#[no_mangle]
 pub unsafe extern "C" fn preview_table_free(table: *mut PreviewTable) {
     if !table.is_null() {
         drop(Box::from_raw(table));
@@ -44,14 +42,12 @@ pub unsafe extern "C" fn preview_table_free(table: *mut PreviewTable) {
 
 /// # Safety
 /// `table` is a table
-#[no_mangle]
 pub unsafe extern "C" fn preview_table_get_n_cols(table: *const PreviewTable) -> c_uint {
     (*table).n_cols
 }
 
 /// # Safety
 /// `table` is a table
-#[no_mangle]
 pub unsafe extern "C" fn preview_table_get_n_rows(table: *const PreviewTable) -> c_uint {
     (*table).rows.len() as c_uint
 }
@@ -76,7 +72,6 @@ unsafe fn copy_cells(t: &PreviewTable, cells: *const *const c_char, n_cells: c_u
 
 /// # Safety
 /// `table` is a table; `cells` n_cols cells (NULL ones are empty)
-#[no_mangle]
 pub unsafe extern "C" fn preview_table_set_header(table: *mut PreviewTable, cells: *const *const c_char) {
     let t = &mut *table;
     t.header = Some(copy_cells(t, cells, t.n_cols));
@@ -84,7 +79,6 @@ pub unsafe extern "C" fn preview_table_set_header(table: *mut PreviewTable, cell
 
 /// # Safety
 /// `table` is a table; `cells` n_cells cells
-#[no_mangle]
 pub unsafe extern "C" fn preview_table_add_row(table: *mut PreviewTable, cells: *const *const c_char, n_cells: c_uint) {
     let t = &mut *table;
     let row = copy_cells(t, cells, n_cells);
@@ -93,14 +87,12 @@ pub unsafe extern "C" fn preview_table_add_row(table: *mut PreviewTable, cells: 
 
 /// # Safety
 /// `table` is a table
-#[no_mangle]
 pub unsafe extern "C" fn preview_table_set_row_numbers(table: *mut PreviewTable, row_numbers: Gboolean) {
     (*table).row_numbers = row_numbers != 0;
 }
 
 /// # Safety
 /// `table` is a table
-#[no_mangle]
 pub unsafe extern "C" fn preview_table_set_right_aligned(table: *mut PreviewTable, col: c_uint) {
     let t = &mut *table;
     if col < t.n_cols {
@@ -110,7 +102,6 @@ pub unsafe extern "C" fn preview_table_set_right_aligned(table: *mut PreviewTabl
 
 /// # Safety
 /// `table` is a table
-#[no_mangle]
 pub unsafe extern "C" fn preview_table_set_max_cell_width(table: *mut PreviewTable, width: c_uint) {
     (*table).max_cell = width.max(3);
 }
@@ -139,7 +130,6 @@ pub(crate) fn text_width(text: &[u8]) -> c_uint {
 
 /// # Safety
 /// `text` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn preview_text_width(text: *const c_char) -> c_uint {
     let mut width: c_uint = 0;
     if text.is_null() {
@@ -230,7 +220,6 @@ pub(crate) fn cell_is_number(cell: &[u8]) -> bool {
 
 /// # Safety
 /// `cell` is a C string
-#[no_mangle]
 pub unsafe extern "C" fn preview_cell_is_number(cell: *const c_char) -> Gboolean {
     cell_is_number(cstr(cell).unwrap_or_default()) as Gboolean
 }
@@ -302,7 +291,6 @@ unsafe fn append_table_line(doc: *mut PreviewDoc, t: &PreviewTable, cells: &[Vec
 
 /// # Safety
 /// `doc` is a document; `t` a table
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_add_table(doc: *mut PreviewDoc, t: *const PreviewTable) {
     let t = &*t;
     (*doc).monospace = 1;

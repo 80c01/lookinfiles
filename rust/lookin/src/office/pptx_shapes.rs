@@ -888,7 +888,6 @@ static TREE_PARSER: GMarkupParser = GMarkupParser { start_element: Some(tree_sta
 /// # Safety
 /// `zip` is a ZipReader; `part` a C string; `theme` a PptxTheme; `master`
 /// NULL or a tree of pptx_tree_read()
-#[no_mangle]
 pub unsafe extern "C" fn pptx_tree_read(zip: *mut ZipReader, part: *const c_char, theme: *const PptxTheme, master: *const PptxTree) -> *mut PptxTree {
     let t = glib::g_malloc0(std::mem::size_of::<PptxTree>()).cast::<PptxTree>();
     (*t).shapes = glib::g_ptr_array_new_with_free_func(Some(pshape_free));
@@ -933,7 +932,6 @@ pub unsafe extern "C" fn pptx_tree_read(zip: *mut ZipReader, part: *const c_char
 
 /// # Safety
 /// `tree` is NULL or a tree of pptx_tree_read()
-#[no_mangle]
 pub unsafe extern "C" fn pptx_tree_free(tree: *mut PptxTree) {
     let Some(t) = tree.as_mut() else { return };
     g_ptr_array_free(t.shapes, 1);

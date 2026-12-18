@@ -84,7 +84,6 @@ unsafe extern "C" fn author_free(data: *mut c_void) {
     glib::g_free(a.cast());
 }
 
-#[no_mangle]
 pub extern "C" fn git_stats_new() -> *mut GitStats {
     // SAFETY: a zeroed GitStats given its containers
     unsafe {
@@ -99,7 +98,6 @@ pub extern "C" fn git_stats_new() -> *mut GitStats {
 
 /// # Safety
 /// `s` is NULL or from git_stats_new() / git_stats_read().
-#[no_mangle]
 pub unsafe extern "C" fn git_stats_free(s: *mut GitStats) {
     if s.is_null() {
         return;
@@ -111,20 +109,17 @@ pub unsafe extern "C" fn git_stats_free(s: *mut GitStats) {
     glib::g_free(s.cast());
 }
 
-#[no_mangle]
 pub extern "C" fn git_stats_day_of(time: i64, offset_minutes: c_int) -> c_int {
     let local = time.wrapping_add(offset_minutes as i64 * 60);
     local.div_euclid(86400) as c_int // before 1970: rounded down
 }
 
-#[no_mangle]
 pub extern "C" fn git_stats_weekday(day: c_int) -> c_int {
     (day as i64 + 3).rem_euclid(7) as c_int // 1970-01-01 was a Thursday
 }
 
 /// # Safety
 /// `s` is a GitStats.
-#[no_mangle]
 pub unsafe extern "C" fn git_stats_on_day(s: *const GitStats, day: c_int) -> c_uint {
     glib::g_hash_table_lookup((*s).days, day as isize as *const c_void) as usize as c_uint
 }
@@ -164,7 +159,6 @@ unsafe fn add_month(s: &mut GitStats, month: c_int) {
 
 /// # Safety
 /// `s` is a GitStats; `author` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_stats_add(s: *mut GitStats, time: i64, offset_minutes: c_int, author: *const c_char) {
     let s = &mut *s;
     let Some(local) = time.checked_add(offset_minutes as i64 * 60).filter(|t| (MIN_TIME..=MAX_TIME).contains(t)) else { return };
@@ -213,14 +207,12 @@ unsafe extern "C" fn by_commits(pa: *const c_void, pb: *const c_void) -> c_int {
 
 /// # Safety
 /// `s` is a GitStats.
-#[no_mangle]
 pub unsafe extern "C" fn git_stats_finish(s: *mut GitStats) {
     g_ptr_array_sort((*s).authors, by_commits);
 }
 
 /// # Safety
 /// `root` is NULL or a C string; `cancellable` NULL or a GCancellable.
-#[no_mangle]
 pub unsafe extern "C" fn git_stats_read(root: *const c_char, cancellable: *mut c_void) -> *mut GitStats {
     let repo = git_lib_open(root);
     if repo.is_null() {

@@ -70,7 +70,6 @@ impl Drop for AnimationFrames {
 
 /// # Safety
 /// NULL or frames of animation_frames_load(), not used after.
-#[no_mangle]
 pub unsafe extern "C" fn animation_frames_free(frames: *mut AnimationFrames) {
     if !frames.is_null() {
         drop(Box::from_raw(frames));
@@ -173,7 +172,6 @@ impl Drop for Source {
 ///
 /// # Safety
 /// A C string; NULL or a cancellable.
-#[no_mangle]
 pub unsafe extern "C" fn animation_frames_load(path: *const c_char, width: c_int, height: c_int,
                                                cancellable: *mut gio::GCancellable)
                                                -> *mut AnimationFrames {
@@ -263,7 +261,6 @@ glib::wrapper! {
 }
 
 /// The GType of LookinAnimation (G_DECLARE_FINAL_TYPE)
-#[no_mangle]
 pub extern "C" fn lookin_animation_get_type() -> glib::ffi::GType {
     use glib::translate::IntoGlib;
     LookinAnimation::static_type().into_glib()
@@ -305,7 +302,6 @@ fn on_tick(anim: &LookinAnimation) {
 ///
 /// # Safety
 /// NULL or frames of animation_frames_load().
-#[no_mangle]
 pub unsafe extern "C" fn lookin_animation_new(frames: *mut AnimationFrames) -> *mut gdkffi::GdkPaintable {
     if frames.is_null() || (*frames).textures.is_empty() {
         return_if_fail_warning(c"lookin_animation_new", c"frames != NULL && frames->textures->len > 0");

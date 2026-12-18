@@ -98,7 +98,6 @@ unsafe fn folds(doc: *const PreviewDoc) -> &'static [PreviewFoldPoint] {
 ///
 /// # Safety
 /// `app` NULL or the application's data; path NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn preview_folding_state(app: *mut AppData, path: *const c_char) -> *mut PreviewFold {
     let f = folding_of(app);
     if f.is_null() || path.is_null() {
@@ -186,7 +185,6 @@ unsafe fn untrack(app: *mut AppData, f: *mut PreviewFolding) {
 /// # Safety
 /// `app` the application's data; doc NULL or a document; path NULL or a
 /// string.
-#[no_mangle]
 pub unsafe extern "C" fn preview_folding_shown(app: *mut AppData, doc: *const PreviewDoc, path: *const c_char) {
     let f = folding_get(app);
     if !(*f).shown.is_null() {
@@ -234,7 +232,6 @@ pub unsafe extern "C" fn preview_folding_shown(app: *mut AppData, doc: *const Pr
 ///
 /// # Safety
 /// `app` NULL or the application's data; path NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn preview_folding_restoring(app: *mut AppData, path: *const c_char) -> Gboolean {
     let f = folding_of(app);
     (!f.is_null() && !(*f).focus.is_null() && glib::g_strcmp0((*f).focus_path, path) == 0) as Gboolean
@@ -316,7 +313,6 @@ unsafe fn toggle_point(app: *mut AppData, f: *mut PreviewFolding, point: *const 
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_folding_click(app: *mut AppData, x: f64, y: f64) -> Gboolean {
     let f = shown_folding(app);
     if f.is_null() {
@@ -350,7 +346,6 @@ pub unsafe extern "C" fn preview_folding_click(app: *mut AppData, x: f64, y: f64
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_folding_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType)
                                              -> Gboolean {
     let f = shown_folding(app);
@@ -385,7 +380,6 @@ pub unsafe extern "C" fn preview_folding_key(app: *mut AppData, keyval: c_uint, 
 
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_folding_free(app: *mut AppData) {
     let f = folding_of(app);
     if f.is_null() {

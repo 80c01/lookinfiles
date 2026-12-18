@@ -111,7 +111,6 @@ unsafe extern "C" fn on_clicked(_button: *mut gtk::GtkButton, data: *mut c_void)
 ///
 /// # Safety
 /// `app` is the application's data, alive as long as the button.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_indicator_new(app: *mut AppData) -> *mut Widget {
     ensure_css();
     let chart = sparkline_new(HISTORY);
@@ -154,7 +153,6 @@ pub unsafe extern "C" fn sysmon_indicator_new(app: *mut AppData) -> *mut Widget 
 ///
 /// # Safety
 /// `indicator` is NULL or the indicator, `app` the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_indicator_sync(indicator: *mut Widget, app: *mut AppData) {
     if indicator.is_null() {
         return;

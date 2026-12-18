@@ -38,7 +38,6 @@ fn cmin(a: f64, b: f64) -> f64 {
 
 /// # Safety
 /// `g` points to a MinimapGeometry.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_geometry_compute_fixed(upper: f64, page: f64, value: f64, height: f64, scale: f64, g: *mut MinimapGeometry) -> Gboolean {
     *g = MinimapGeometry::default();
     if upper <= 0.0 || height <= 0.0 || scale <= 0.0 {
@@ -57,7 +56,6 @@ pub unsafe extern "C" fn minimap_geometry_compute_fixed(upper: f64, page: f64, v
 
 /// # Safety
 /// `g` points to a MinimapGeometry.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_geometry_compute(upper: f64, page: f64, value: f64, height: f64, g: *mut MinimapGeometry) -> Gboolean {
     if upper <= 0.0 || height <= 0.0 {
         *g = MinimapGeometry::default();
@@ -69,7 +67,6 @@ pub unsafe extern "C" fn minimap_geometry_compute(upper: f64, page: f64, value: 
 
 /// # Safety
 /// `g` points to a MinimapGeometry.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_geometry_value_for_slider(g: *const MinimapGeometry, upper: f64, page: f64, height: f64, slider_top: f64) -> f64 {
     let g = &*g;
     let track = cmin(g.content, height) - g.slider_height;
@@ -81,7 +78,6 @@ pub unsafe extern "C" fn minimap_geometry_value_for_slider(g: *const MinimapGeom
 
 /// # Safety
 /// `g` points to a MinimapGeometry.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_geometry_value_centered(g: *const MinimapGeometry, upper: f64, page: f64, y: f64) -> f64 {
     let g = &*g;
     if g.scale <= 0.0 {

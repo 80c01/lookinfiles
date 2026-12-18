@@ -59,7 +59,6 @@ extern "C" {
 
 /// # Safety
 /// none: any time
-#[no_mangle]
 pub unsafe extern "C" fn mail_view_format_date(t: i64) -> *mut c_char {
     if t < 0 {
         return null_mut();
@@ -311,7 +310,6 @@ unsafe fn html_message(msg: &MailMessage, html: *const MailPart, subtitle: *cons
 
 /// # Safety
 /// `msg` is a MailMessage; `subtitle` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn mail_view_message(msg: *const c_void, subtitle: *const c_char) -> *mut PreviewDoc {
     let msg = &*msg.cast::<MailMessage>();
     let plain = mail_message_body(msg, 0);

@@ -81,7 +81,6 @@ fn text_of(b: &[u8]) -> *mut c_char {
 
 /// # Safety
 /// `info` is NULL or from tfm_info_parse().
-#[no_mangle]
 pub unsafe extern "C" fn tfm_info_free(info: *mut TfmInfo) {
     let Some(i) = info.as_ref() else { return };
     for p in [i.font_family, i.coding_scheme, i.full_name, i.comment] {
@@ -198,7 +197,6 @@ unsafe fn parse_pfb(data: &[u8], error: *mut *mut c_void) -> *mut TfmInfo {
 
 /// # Safety
 /// `data` holds len bytes (or is NULL); `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn tfm_info_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut TfmInfo {
     if data.is_null() || len < 6 {
         return fail(error, &tr("data too short"));
@@ -238,7 +236,6 @@ unsafe fn field(doc: *mut PreviewDoc, label: &CStr, value: *const c_char) {
 /// # Safety
 /// `doc` is a PreviewDoc; `data` holds len bytes; `error` NULL or a GError
 /// location.
-#[no_mangle]
 pub unsafe extern "C" fn tfm_info_append(doc: *mut PreviewDoc, data: *const u8, len: usize, error: *mut *mut c_void) -> Gboolean {
     let info = tfm_info_parse(data, len, error);
     let Some(i) = info.as_ref() else { return 0 };

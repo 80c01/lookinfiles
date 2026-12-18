@@ -114,7 +114,6 @@ unsafe fn message(h: &CodeHelp, text: *const c_char) {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_help_hide(tab: *mut EditorTab) {
     let h = help_of(tab);
     if h.is_null() {
@@ -534,7 +533,6 @@ unsafe fn request_help(hp: *mut CodeHelp, it: &gtk::GtkTextIter, kind: CardKind)
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_help_show(_app: *mut AppData, tab: *mut EditorTab) {
     let h = help_of(tab);
     if h.is_null() {
@@ -635,7 +633,6 @@ unsafe fn request_signature(hp: *mut CodeHelp, explicit: bool) {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_help_signature(_app: *mut AppData, tab: *mut EditorTab) {
     let h = help_of(tab);
     if !h.is_null() {
@@ -801,7 +798,6 @@ fn is_modifier(keyval: c_uint) -> bool {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_help_on_key(tab: *mut EditorTab, keyval: c_uint) {
     let h = help_of(tab);
     if h.is_null() {
@@ -847,7 +843,6 @@ type DestroyHandler = unsafe extern "C" fn(*mut Widget, *mut c_void);
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_help_detach(tab: *mut EditorTab) {
     let h = help_of(tab);
     if h.is_null() {
@@ -888,7 +883,6 @@ type NotifyHandler = unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::G
 ///
 /// # Safety
 /// `app` is the application's data; `tab` NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_help_attach(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
     if tab.is_null() || (*tab).view.is_null() || !help_of(tab).is_null() {
         return;

@@ -588,7 +588,6 @@ type KeyHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, 
                                        *mut c_void) -> Gboolean;
 
 /// The list in its scrolled window
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_list_new(app: *mut AppData, handlers: *const Handlers) -> *mut Widget {
     let dlp = Box::into_raw(Box::new(DsList {
         app,
@@ -654,13 +653,11 @@ pub unsafe extern "C" fn deep_search_list_new(app: *mut AppData, handlers: *cons
 }
 
 /// Its GtkColumnView (for the focus)
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_list_view(list: *mut Widget) -> *mut Widget {
     list_state(list).map_or(null_mut(), |dl| dl.view)
 }
 
 /// Preview the result selected, as Space does (no result: nothing)
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_list_preview_selected(list: *mut Widget) {
     if let Some(dl) = list_state(list) {
         preview_row(dl, gtk::gtk_single_selection_get_selected_item(dl.selection).cast(), true);
@@ -669,7 +666,6 @@ pub unsafe extern "C" fn deep_search_list_preview_selected(list: *mut Widget) {
 
 /// No row, no range; the next ones are found below root, with the content
 /// columns shown when content
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_list_reset(list: *mut Widget, root: *const c_char, content: Gboolean) {
     let Some(dl) = list_state(list) else { return };
     gio::g_list_store_remove_all(dl.store);
@@ -684,7 +680,6 @@ pub unsafe extern "C" fn deep_search_list_reset(list: *mut Widget, root: *const 
 }
 
 /// Append hits (DeepHit*, taken from the array, which is freed)
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_list_add(list: *mut Widget, hits: *mut gffi::GPtrArray) {
     if hits.is_null() {
         return;
@@ -707,13 +702,11 @@ pub unsafe extern "C" fn deep_search_list_add(list: *mut Widget, hits: *mut gffi
     }
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_list_count(list: *mut Widget) -> c_uint {
     list_state(list).map_or(0, |dl| gio::g_list_model_get_n_items(dl.store.cast()))
 }
 
 /// Show only the files in range (copied); NULL: every result
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_list_set_range(list: *mut Widget, range: *const DeepSearchRange) {
     let Some(dl) = list_state(list) else { return };
     if !dl.ranged && range.is_null() {
@@ -727,7 +720,6 @@ pub unsafe extern "C" fn deep_search_list_set_range(list: *mut Widget, range: *c
 }
 
 /// Rows shown (the range applied)
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_list_shown(list: *mut Widget) -> c_uint {
     list_state(list).map_or(0, |dl| gio::g_list_model_get_n_items(dl.filtered.cast()))
 }

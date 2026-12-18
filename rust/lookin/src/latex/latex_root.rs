@@ -180,14 +180,12 @@ fn includes(t: &[u8], stem: &[u8]) -> bool {
 
 /// # Safety
 /// `text` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn latex_root_magic(text: *const c_char) -> *mut c_char {
     cstr(text).and_then(|t| magic_value(t, b"root")).map_or(std::ptr::null_mut(), |v| strdup(&v))
 }
 
 /// # Safety
 /// `text` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn latex_root_is_main(text: *const c_char) -> Gboolean {
     cstr(text).is_some_and(|text| {
         let t = uncommented(text);
@@ -197,12 +195,10 @@ pub unsafe extern "C" fn latex_root_is_main(text: *const c_char) -> Gboolean {
 
 /// # Safety
 /// `text` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn latex_root_engine(text: *const c_char) -> c_int {
     engine(cstr(text))
 }
 
-#[no_mangle]
 pub extern "C" fn latex_root_engine_name(engine: c_int) -> *const c_char {
     match engine {
         XELATEX => c"xelatex",
@@ -215,7 +211,6 @@ pub extern "C" fn latex_root_engine_name(engine: c_int) -> *const c_char {
 /// # Safety
 /// `names` and `texts` hold n entries, `stems` is NULL or holds n entries;
 /// entries are NULL or C strings (names are not NULL).
-#[no_mangle]
 pub unsafe extern "C" fn latex_root_choose(names: *const *const c_char, texts: *const *const c_char, stems: *const *const c_char, n: c_uint) -> c_int {
     let (mut including, mut main_tex) = (-1, -1);
     for i in 0..n as usize {

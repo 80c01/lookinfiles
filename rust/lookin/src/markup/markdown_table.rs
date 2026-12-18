@@ -90,7 +90,6 @@ unsafe fn cstr<'a>(p: *const c_char) -> &'a [u8] {
 ///
 /// # Safety
 /// `row_str` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn markdown_table_split_row(row_str: *const c_char) -> *mut GPtrArray {
     let cells = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
     let s = cstr(row_str);
@@ -408,7 +407,6 @@ unsafe fn ptr_items<'a>(a: *const GPtrArray) -> &'a [*mut c_char] {
 /// # Safety
 /// `buffer` is the buffer of `view`, `iter` an iterator of it; rows a
 /// GPtrArray of GPtrArrays of C strings, aligns a GPtrArray of C strings.
-#[no_mangle]
 pub unsafe extern "C" fn markdown_table_insert_grid(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView,
                                                     iter: *mut gtk::GtkTextIter, rows: *mut GPtrArray,
                                                     aligns: *mut GPtrArray, cols: c_uint) {
@@ -478,7 +476,6 @@ pub unsafe extern "C" fn markdown_table_insert_grid(buffer: *mut gtk::GtkTextBuf
 /// # Safety
 /// `out` is from md_out_new(); rows a GPtrArray of GPtrArrays of C strings
 /// (g_free()d: their cells are replaced by their plain text).
-#[no_mangle]
 pub unsafe extern "C" fn markdown_table_append_text(out: *mut MdOut, rows: *mut GPtrArray, cols: c_uint) {
     if cols == 0 {
         return;

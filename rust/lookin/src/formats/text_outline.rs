@@ -78,7 +78,6 @@ impl Drop for TextOutline {
 
 /// # Safety
 /// `text` holds len bytes and outlives the outline.
-#[no_mangle]
 pub unsafe extern "C" fn text_outline_new(text: *const c_char, len: usize) -> *mut TextOutline {
     let mut o = TextOutline {
         text: text.cast(),
@@ -106,7 +105,6 @@ pub unsafe extern "C" fn text_outline_new(text: *const c_char, len: usize) -> *m
 
 /// # Safety
 /// `o` is NULL or from text_outline_new().
-#[no_mangle]
 pub unsafe extern "C" fn text_outline_free(o: *mut TextOutline) {
     if !o.is_null() {
         drop(Box::from_raw(o));
@@ -115,21 +113,18 @@ pub unsafe extern "C" fn text_outline_free(o: *mut TextOutline) {
 
 /// # Safety
 /// `o` is from text_outline_new().
-#[no_mangle]
 pub unsafe extern "C" fn text_outline_n_lines(o: *const TextOutline) -> c_uint {
     (*o).line_starts.len() as c_uint
 }
 
 /// # Safety
 /// `o` is from text_outline_new().
-#[no_mangle]
 pub unsafe extern "C" fn text_outline_line_at(o: *const TextOutline, pos: usize) -> c_uint {
     (*o).line_at(pos) as c_uint
 }
 
 /// # Safety
 /// `o` is from text_outline_new().
-#[no_mangle]
 pub unsafe extern "C" fn text_outline_line_start(o: *const TextOutline, line: c_uint) -> usize {
     let o = &*o;
     o.line_starts.get(line as usize).copied().unwrap_or(o.len)
@@ -137,7 +132,6 @@ pub unsafe extern "C" fn text_outline_line_start(o: *const TextOutline, line: c_
 
 /// # Safety
 /// `o` is from text_outline_new().
-#[no_mangle]
 pub unsafe extern "C" fn text_outline_add_token(o: *mut TextOutline, start: usize, end: usize, style: c_int) {
     if end > start {
         (*o).tokens.push(Token { start, end, style });
@@ -146,7 +140,6 @@ pub unsafe extern "C" fn text_outline_add_token(o: *mut TextOutline, start: usiz
 
 /// # Safety
 /// `o` is from text_outline_new(); `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn text_outline_set_path(o: *mut TextOutline, pos: usize, path: *const c_char) {
     let o = &mut *o;
     let line = o.line_at(pos);
@@ -157,7 +150,6 @@ pub unsafe extern "C" fn text_outline_set_path(o: *mut TextOutline, pos: usize, 
 
 /// # Safety
 /// `o` is from text_outline_new().
-#[no_mangle]
 pub unsafe extern "C" fn text_outline_add_heading(o: *mut TextOutline, start: usize, end: usize, level: c_int) {
     if end > start {
         (*o).headings.push(Token { start, end, style: STYLE_OUTLINE1 + level.clamp(1, 6) - 1 });
@@ -166,7 +158,6 @@ pub unsafe extern "C" fn text_outline_add_heading(o: *mut TextOutline, start: us
 
 /// # Safety
 /// `o` is from text_outline_new(); `id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn text_outline_add_block(
     o: *mut TextOutline,
     first: c_uint,
@@ -184,14 +175,12 @@ pub unsafe extern "C" fn text_outline_add_block(
 
 /// # Safety
 /// `o` is from text_outline_new(); index names a block.
-#[no_mangle]
 pub unsafe extern "C" fn text_outline_block(o: *mut TextOutline, index: c_uint) -> *mut TextOutlineBlock {
     (*o).blocks.as_mut_ptr().add(index as usize)
 }
 
 /// # Safety
 /// `o` is from text_outline_new(); `fold` is NULL or a PreviewFold.
-#[no_mangle]
 pub unsafe extern "C" fn text_outline_level(o: *mut TextOutline, fold: *const PreviewFold) -> c_int {
     if let Some(f) = fold.as_ref().filter(|f| f.level != FOLD_AUTO) {
         return f.level;
@@ -243,7 +232,6 @@ unsafe fn print_folded(doc: *mut PreviewDoc, block: &TextOutlineBlock) {
 /// # Safety
 /// `o` is from text_outline_new(); `doc` a PreviewDoc; `fold` NULL or a
 /// PreviewFold.
-#[no_mangle]
 pub unsafe extern "C" fn text_outline_print(o: *mut TextOutline, doc: *mut PreviewDoc, fold: *const PreviewFold, level: c_int) -> Gboolean {
     let o = &mut *o;
     o.blocks.sort_by(|x, y| x.first.cmp(&y.first).then(x.depth.cmp(&y.depth)));

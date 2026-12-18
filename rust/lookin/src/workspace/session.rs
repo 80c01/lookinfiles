@@ -176,7 +176,6 @@ unsafe fn set_error(error: *mut *mut gl::GError, code: c_int, message: *const c_
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn session_save_now(app: *mut AppData) {
     if app.is_null() || (*app).num_workspaces <= 0 {
         return;
@@ -206,7 +205,6 @@ pub unsafe extern "C" fn session_save_now(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application's data; `path` NULL or a C string; `error`
 /// NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn session_save_workspace(app: *mut AppData, idx: c_int, path: *const c_char,
                                                 error: *mut *mut gl::GError) -> Gboolean {
     if app.is_null() || idx < 0 || idx >= (*app).num_workspaces || path.is_null() {
@@ -231,7 +229,6 @@ pub unsafe extern "C" fn session_save_workspace(app: *mut AppData, idx: c_int, p
 /// # Safety
 /// `app` NULL or the application's data; `path` NULL or a C string; `error`
 /// NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn session_open_workspace(app: *mut AppData, path: *const c_char,
                                                 error: *mut *mut gl::GError) -> Gboolean {
     if app.is_null() || path.is_null() {
@@ -265,7 +262,6 @@ pub unsafe extern "C" fn session_open_workspace(app: *mut AppData, path: *const 
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn session_restore(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return FALSE;

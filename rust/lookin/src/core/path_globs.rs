@@ -90,7 +90,6 @@ fn glob_match(g: &Glob, rel: &[char]) -> bool {
 
 /// # Safety
 /// `list` is NULL or a NUL-terminated string.
-#[no_mangle]
 pub unsafe extern "C" fn path_globs_new(list: *const c_char) -> *mut PathGlobs {
     match cstr(list).and_then(|l| PathGlobs::new(&String::from_utf8_lossy(l))) {
         Some(g) => Box::into_raw(Box::new(g)),
@@ -100,7 +99,6 @@ pub unsafe extern "C" fn path_globs_new(list: *const c_char) -> *mut PathGlobs {
 
 /// # Safety
 /// `globs` is NULL or from path_globs_new().
-#[no_mangle]
 pub unsafe extern "C" fn path_globs_free(globs: *mut PathGlobs) {
     if !globs.is_null() {
         drop(Box::from_raw(globs));
@@ -109,7 +107,6 @@ pub unsafe extern "C" fn path_globs_free(globs: *mut PathGlobs) {
 
 /// # Safety
 /// `globs` is NULL or from path_globs_new(); `rel` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn path_globs_match(globs: *const PathGlobs, rel: *const c_char) -> Gboolean {
     match (globs.as_ref(), cstr(rel)) {
         (Some(g), Some(r)) => g.matches(&String::from_utf8_lossy(r)) as Gboolean,

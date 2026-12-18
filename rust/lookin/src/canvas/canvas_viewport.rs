@@ -423,7 +423,6 @@ unsafe fn connect<F: Copy>(object: *mut c_void, signal: &CStr, handler: F, data:
 
 /// # Safety
 /// `surface` is a widget without a parent.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_viewport_new(surface: *mut Widget, on_zoom: CanvasZoomNotify, data: *mut c_void)
                                              -> *mut CanvasViewport {
     adopt();
@@ -476,7 +475,6 @@ pub unsafe extern "C" fn canvas_viewport_new(surface: *mut Widget, on_zoom: Canv
 
 /// # Safety
 /// NULL or a viewport of canvas_viewport_new(), not used after.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_viewport_free(v: *mut CanvasViewport) {
     if v.is_null() {
         return;
@@ -491,21 +489,18 @@ pub unsafe extern "C" fn canvas_viewport_free(v: *mut CanvasViewport) {
 
 /// # Safety
 /// `v` is a viewport.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_viewport_get_widget(v: *mut CanvasViewport) -> *mut Widget {
     (*v).scroll
 }
 
 /// # Safety
 /// `v` is a viewport.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_viewport_get_scale(v: *mut CanvasViewport) -> f64 {
     scale_of(v)
 }
 
 /// # Safety
 /// `v` is a viewport.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_viewport_zoom_step(v: *mut CanvasViewport, step: c_int) {
     let cur = scale_of(v);
     let mut scale = if step == 0 { 1.0 } else { cur * KEY_FACTOR.powf(step as f64) };
@@ -518,7 +513,6 @@ pub unsafe extern "C" fn canvas_viewport_zoom_step(v: *mut CanvasViewport, step:
 
 /// # Safety
 /// `v` is a viewport.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_viewport_set_top_inset(v: *mut CanvasViewport, inset: c_int) {
     (*v).top_inset = inset.max(0);
     gtk::gtk_widget_set_margin_top((*v).zoom, (*v).top_inset);
@@ -526,7 +520,6 @@ pub unsafe extern "C" fn canvas_viewport_set_top_inset(v: *mut CanvasViewport, i
 
 /// # Safety
 /// `v` is a viewport.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_viewport_reserve_right(v: *mut CanvasViewport, inset: c_int) {
     if inset <= (*v).right_inset {
         return;
@@ -537,7 +530,6 @@ pub unsafe extern "C" fn canvas_viewport_reserve_right(v: *mut CanvasViewport, i
 
 /// # Safety
 /// `v` is a viewport.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_viewport_reset(v: *mut CanvasViewport) {
     zoom_at(v, 1.0, 0.0, 0.0);
     gtk::gtk_adjustment_set_value(adjustment(v, gtk::GTK_ORIENTATION_HORIZONTAL), 0.0);
@@ -546,7 +538,6 @@ pub unsafe extern "C" fn canvas_viewport_reset(v: *mut CanvasViewport) {
 
 /// # Safety
 /// `v` is a viewport, `x` and `y` writable.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_viewport_origin(v: *mut CanvasViewport, x: *mut c_int, y: *mut c_int) {
     *x = (gtk::gtk_adjustment_get_value(adjustment(v, gtk::GTK_ORIENTATION_HORIZONTAL)) / scale_of(v)) as c_int;
     *y = (gtk::gtk_adjustment_get_value(adjustment(v, gtk::GTK_ORIENTATION_VERTICAL)) / scale_of(v)) as c_int;
@@ -554,7 +545,6 @@ pub unsafe extern "C" fn canvas_viewport_origin(v: *mut CanvasViewport, x: *mut 
 
 /// # Safety
 /// `v` is a viewport.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_viewport_set_pan_key(v: *mut CanvasViewport, held: Gboolean) {
     if (*v).pan_key == held {
         return;

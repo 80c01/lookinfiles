@@ -31,7 +31,6 @@ pub struct StaticStr(*const c_char);
 unsafe impl Sync for StaticStr {}
 
 /// FILE_TYPE_ICON_COLORS: the colour names file_type_icon() gives, NULL-terminated
-#[no_mangle]
 pub static FILE_TYPE_ICON_COLORS: [StaticStr; 12] = [
     StaticStr(c"blue".as_ptr()),
     StaticStr(c"grey".as_ptr()),
@@ -72,7 +71,6 @@ fn lookup(name: &[u8]) -> Option<(&'static CStr, &'static CStr)> {
 
 /// # Safety
 /// `name` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn file_type_icon(name: *const c_char, is_dir: Gboolean) -> FileTypeIcon {
     if is_dir != 0 {
         return FileTypeIcon::of(c"folder", c"grey_light");

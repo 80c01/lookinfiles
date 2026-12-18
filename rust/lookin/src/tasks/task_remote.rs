@@ -97,7 +97,6 @@ unsafe fn strv<'a>(v: *mut *mut c_char) -> impl Iterator<Item = *mut c_char> + '
 
 /// # Safety
 /// `def` points to a TaskDef.
-#[no_mangle]
 pub unsafe extern "C" fn task_remote_command_line(def: *const TaskDef) -> *mut c_char {
     let def = &*def;
     let mut s = [&b"exec 2>&1; echo \""[..], PID_MARK, b"$$\"; exec"].concat();
@@ -132,7 +131,6 @@ fn parse_pid(line: &[u8]) -> c_int {
 
 /// # Safety
 /// `line` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn task_remote_parse_pid(line: *const c_char) -> c_int {
     cstr(line).map_or(0, parse_pid)
 }
@@ -170,7 +168,6 @@ unsafe fn map_path(remote_root: &[u8], mount: *const c_char, path: &[u8]) -> *mu
 
 /// # Safety
 /// The arguments are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn task_remote_map_path(remote_root: *const c_char, mount: *const c_char, path: *const c_char) -> *mut c_char {
     match (cstr(remote_root), mount.is_null(), cstr(path)) {
         (Some(r), false, Some(p)) => map_path(r, mount, p),
@@ -180,7 +177,6 @@ pub unsafe extern "C" fn task_remote_map_path(remote_root: *const c_char, mount:
 
 /// # Safety
 /// `t` is NULL or a TaskRemote; `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn task_remote_local_path(t: *const TaskRemote, path: *const c_char) -> *mut c_char {
     let Some(t) = t.as_ref() else { return null_mut() };
     let places = t.places.lock().unwrap_or_else(|e| e.into_inner());
@@ -338,7 +334,6 @@ unsafe impl<T> Send for SendPtr<T> {}
 /// # Safety
 /// `def` points to a TaskDef; `funcs` to TaskRemoteFuncs, called with
 /// `data` on the main thread.
-#[no_mangle]
 pub unsafe extern "C" fn task_remote_start(def: *const TaskDef, funcs: *const TaskRemoteFuncs, data: *mut c_void) -> *const TaskRemote {
     let t = Arc::new(TaskRemote {
         cancelled: AtomicBool::new(false),
@@ -361,7 +356,6 @@ pub unsafe extern "C" fn task_remote_start(def: *const TaskDef, funcs: *const Ta
 
 /// # Safety
 /// `t` is NULL or a TaskRemote.
-#[no_mangle]
 pub unsafe extern "C" fn task_remote_stop(t: *const TaskRemote, kill_now: Gboolean) {
     let Some(t) = t.as_ref() else { return };
     let (pid, running) = {
@@ -397,7 +391,6 @@ pub unsafe extern "C" fn task_remote_stop(t: *const TaskRemote, kill_now: Gboole
 
 /// # Safety
 /// `t` is NULL or a TaskRemote of task_remote_start(), not used after.
-#[no_mangle]
 pub unsafe extern "C" fn task_remote_free(t: *const TaskRemote) {
     if t.is_null() {
         return;

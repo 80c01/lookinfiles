@@ -428,7 +428,6 @@ unsafe fn fail(error: *mut *mut c_void, message: &[u8]) -> *mut GifDecoder {
 
 /// # Safety
 /// `data` is a GBytes; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn gif_decoder_new(data: *mut c_void, error: *mut *mut c_void) -> *mut GifDecoder {
     if data.is_null() {
         glib::return_if_fail_warning(c"gif_decoder_new", c"data != NULL");
@@ -484,7 +483,6 @@ pub unsafe extern "C" fn gif_decoder_new(data: *mut c_void, error: *mut *mut c_v
 
 /// # Safety
 /// `gif` is NULL or a decoder of gif_decoder_new().
-#[no_mangle]
 pub unsafe extern "C" fn gif_decoder_free(gif: *mut GifDecoder) {
     if gif.is_null() {
         return;
@@ -495,42 +493,36 @@ pub unsafe extern "C" fn gif_decoder_free(gif: *mut GifDecoder) {
 
 /// # Safety
 /// `gif` is a decoder of gif_decoder_new().
-#[no_mangle]
 pub unsafe extern "C" fn gif_decoder_get_width(gif: *mut GifDecoder) -> c_int {
     (*gif).width
 }
 
 /// # Safety
 /// `gif` is a decoder of gif_decoder_new().
-#[no_mangle]
 pub unsafe extern "C" fn gif_decoder_get_height(gif: *mut GifDecoder) -> c_int {
     (*gif).height
 }
 
 /// # Safety
 /// `gif` is a decoder of gif_decoder_new().
-#[no_mangle]
 pub unsafe extern "C" fn gif_decoder_get_frame_count(gif: *mut GifDecoder) -> c_uint {
     (*gif).frame_count
 }
 
 /// # Safety
 /// `gif` is a decoder of gif_decoder_new().
-#[no_mangle]
 pub unsafe extern "C" fn gif_decoder_get_play_count(gif: *mut GifDecoder) -> c_uint {
     (*gif).play_count
 }
 
 /// # Safety
 /// `gif` is a decoder of gif_decoder_new().
-#[no_mangle]
 pub unsafe extern "C" fn gif_decoder_get_canvas(gif: *mut GifDecoder) -> *const u8 {
     (*gif).canvas.as_ptr()
 }
 
 /// # Safety
 /// `gif` is a decoder of gif_decoder_new(); `delay_ms` NULL or a location.
-#[no_mangle]
 pub unsafe extern "C" fn gif_decoder_next_frame(gif: *mut GifDecoder, delay_ms: *mut c_uint) -> Gboolean {
     match (*gif).next_frame() {
         Some(delay) => {

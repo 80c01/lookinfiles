@@ -102,7 +102,6 @@ unsafe fn is_terminal_notebook(w: *mut Widget) -> bool {
 ///
 /// # Safety
 /// `widget` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_mark_nav(widget: *mut Widget) {
     if !widget.is_null() {
         gobject::g_object_set_data(widget.cast(), NAV_MARK.as_ptr(), 1usize as *mut c_void);
@@ -113,7 +112,6 @@ pub unsafe extern "C" fn focus_route_mark_nav(widget: *mut Widget) {
 ///
 /// # Safety
 /// `widget` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_mark_focus(widget: *mut Widget) {
     if !widget.is_null() {
         gobject::g_object_set_data(widget.cast(), FOCUS_MARK.as_ptr(), 1usize as *mut c_void);
@@ -124,7 +122,6 @@ pub unsafe extern "C" fn focus_route_mark_focus(widget: *mut Widget) {
 ///
 /// # Safety
 /// `app` is NULL or the application's state.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_page_tab(app: *mut AppData, page: *mut Widget) -> *mut EditorTab {
     if app.is_null() || page.is_null() {
         return null_mut();
@@ -189,7 +186,6 @@ unsafe fn window_focus(app: *mut AppData) -> *mut Widget {
 ///
 /// # Safety
 /// `app` is NULL or the application's state; `info` writable.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_get(app: *mut AppData, info: *mut FocusInfo) {
     std::ptr::write_bytes(info, 0, 1);
     if app.is_null() || (*app).window.is_null() {
@@ -307,7 +303,6 @@ unsafe fn focus_list(list: *mut Widget) -> bool {
 ///
 /// # Safety
 /// `app` is NULL or the application's state, `page` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_focus_page(app: *mut AppData, page: *mut Widget) {
     if app.is_null() || page.is_null() {
         return;
@@ -335,7 +330,6 @@ pub unsafe extern "C" fn focus_route_focus_page(app: *mut AppData, page: *mut Wi
 ///
 /// # Safety
 /// `app` is NULL or the application's state, `nb` NULL or a notebook.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_step_tab(app: *mut AppData, nb: *mut gtk::GtkNotebook, step: c_int,
                                               focus: Gboolean) -> Gboolean {
     if nb.is_null() {
@@ -515,7 +509,6 @@ unsafe fn focus_recent(app: *mut AppData, leaving: *mut Widget) -> bool {
 ///
 /// # Safety
 /// `app` is NULL or the application's state, `page` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_return_target(app: *mut AppData, page: *mut Widget) -> *mut Widget {
     if app.is_null() || (*app).window.is_null() || page.is_null() {
         return null_mut();
@@ -548,7 +541,6 @@ pub unsafe extern "C" fn focus_route_return_target(app: *mut AppData, page: *mut
 ///
 /// # Safety
 /// `target` is NULL or a reference handed over; `closed` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_return(app: *mut AppData, target: *mut Widget, closed: *mut Widget) {
     if target.is_null() {
         return;
@@ -563,7 +555,6 @@ pub unsafe extern "C" fn focus_route_return(app: *mut AppData, target: *mut Widg
 ///
 /// # Safety
 /// `app` is NULL or the application's state.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_hold_history(app: *mut AppData, hold: Gboolean) {
     if app.is_null() || (*app).window.is_null() {
         return;
@@ -624,7 +615,6 @@ unsafe fn set_back(app: *mut AppData, from: *mut Widget) {
 ///
 /// # Safety
 /// `app` is NULL or the application's state, `from` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_preview_from(app: *mut AppData, from: *mut Widget) {
     if app.is_null() {
         return;
@@ -643,7 +633,6 @@ pub unsafe extern "C" fn focus_route_preview_from(app: *mut AppData, from: *mut 
 ///
 /// # Safety
 /// `app` is NULL or the application's state.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_preview_back(app: *mut AppData) -> Gboolean {
     if app.is_null() || (*app).window.is_null() {
         return FALSE;
@@ -675,7 +664,6 @@ pub unsafe extern "C" fn focus_route_preview_back(app: *mut AppData) -> Gboolean
 ///
 /// # Safety
 /// `app` is NULL or the application's state (alive while its idles run).
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_focus_changed(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -700,7 +688,6 @@ pub unsafe extern "C" fn focus_route_focus_changed(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application's state, `widget` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_panel_action(app: *mut AppData, widget: *mut Widget, action: c_int) {
     if app.is_null() {
         return;
@@ -764,7 +751,6 @@ unsafe extern "C" fn on_notebook_key(ctrl: *mut gtk::GtkEventControllerKey, keyv
 /// # Safety
 /// `app` is NULL or the application's state (alive as long as notebook),
 /// `notebook` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_attach_notebook(app: *mut AppData, notebook: *mut Widget) {
     if app.is_null() || notebook.is_null() {
         return;
@@ -938,7 +924,6 @@ unsafe extern "C" fn free_closure_data(data: *mut c_void, _closure: *mut gobject
 /// # Safety
 /// `app` is NULL or the application's state (alive as long as list),
 /// `list` NULL or a list widget, `selection` NULL or its model.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_attach_list(app: *mut AppData, list: *mut Widget,
                                                  selection: *mut gtk::GtkSingleSelection) {
     if app.is_null() || list.is_null() || selection.is_null() {
@@ -1030,7 +1015,6 @@ unsafe extern "C" fn unref_notify(object: *mut c_void) {
 /// # Safety
 /// `app` is NULL or the application's state (alive as long as entry),
 /// `list` NULL or a list widget, `entry` NULL or an editable.
-#[no_mangle]
 pub unsafe extern "C" fn focus_route_list_search(app: *mut AppData, list: *mut Widget, entry: *mut Widget) {
     if list.is_null() {
         return;

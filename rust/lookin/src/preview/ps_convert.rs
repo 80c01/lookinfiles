@@ -73,7 +73,6 @@ fn to_strv(argv: &[Vec<u8>]) -> *mut *mut c_char {
 /// # Safety
 /// The strings are NULL (as "(null)" would be wrong: C callers pass paths)
 /// or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn ps_gs_argv(gs: *const c_char, input: *const c_char, output: *const c_char, eps: Gboolean, last_page: c_int) -> *mut *mut c_char {
     let s = |p: *const c_char| cstr(p).unwrap_or_default();
     to_strv(&gs_args(s(gs), s(input), s(output), eps != 0, last_page))
@@ -81,7 +80,6 @@ pub unsafe extern "C" fn ps_gs_argv(gs: *const c_char, input: *const c_char, out
 
 /// # Safety
 /// As ps_gs_argv().
-#[no_mangle]
 pub unsafe extern "C" fn ps_dvips_argv(dvips: *const c_char, input: *const c_char, output: *const c_char, last_page: c_int) -> *mut *mut c_char {
     let s = |p: *const c_char| cstr(p).unwrap_or_default();
     to_strv(&dvips_args(s(dvips), s(input), s(output), last_page))
@@ -93,7 +91,6 @@ fn find_program(name: &CStr) -> Option<Vec<u8>> {
     unsafe { glib::take(g_find_program_in_path(name.as_ptr())) }
 }
 
-#[no_mangle]
 pub extern "C" fn ps_convert_available(source: c_int) -> Gboolean {
     (find_program(c"gs").is_some() && (source != SOURCE_DVI || find_program(c"dvips").is_some())) as Gboolean
 }
@@ -189,7 +186,6 @@ fn stat(path: &[u8]) -> Option<(i64, i64)> {
 /// # Safety
 /// `path` is a C string; `cancellable` NULL or a GCancellable; `error` NULL
 /// or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn ps_convert_to_pdf(path: *const c_char, source: c_int, last_page: c_int, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut c_char {
     let p = cstr(path).unwrap_or_default();
     let Some((size, mtime)) = stat(p) else {

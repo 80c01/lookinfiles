@@ -407,7 +407,6 @@ unsafe fn insert_doc(buffer: *mut gtk::GtkTextBuffer, doc: &PreviewDoc, max_imag
 ///
 /// # Safety
 /// `buffer` a GtkTextBuffer; doc a PreviewDoc.
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_insert(buffer: *mut gtk::GtkTextBuffer, doc: *const PreviewDoc) {
     insert_doc(buffer, &*doc, 0);
 }
@@ -417,7 +416,6 @@ pub unsafe extern "C" fn preview_doc_insert(buffer: *mut gtk::GtkTextBuffer, doc
 ///
 /// # Safety
 /// `view` a GtkTextView; path NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_keep_top(view: *mut gtk::GtkTextView, path: *const c_char) {
     let mut rect = std::mem::zeroed::<gdk::GdkRectangle>();
     let mut top = std::mem::zeroed::<gtk::GtkTextIter>();
@@ -448,7 +446,6 @@ unsafe fn take_kept_top(buffer: *mut gtk::GtkTextBuffer, doc: &PreviewDoc, path:
 ///
 /// # Safety
 /// `view` a GtkTextView; doc a PreviewDoc; path and name NULL or strings.
-#[no_mangle]
 pub unsafe extern "C" fn preview_doc_show(view: *mut gtk::GtkTextView, doc: *const PreviewDoc, path: *const c_char,
                                           name: *const c_char, size: i64) {
     let buffer = gtk::gtk_text_view_get_buffer(view);

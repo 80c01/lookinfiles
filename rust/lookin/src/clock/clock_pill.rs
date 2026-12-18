@@ -750,7 +750,6 @@ unsafe fn pill_get(pill: *mut Widget) -> *mut ClockPill {
 ///
 /// # Safety
 /// `pill` is NULL or a clock pill.
-#[no_mangle]
 pub unsafe extern "C" fn clock_pill_set_timer(pill: *mut Widget, minutes: c_int) {
     let p = pill_get(pill);
     if !p.is_null() && (*p).timers_on {
@@ -792,7 +791,6 @@ fn countdown_expiry_of(expiry: c_int) -> c_int {
 ///
 /// # Safety
 /// `pill` is NULL or a clock pill.
-#[no_mangle]
 pub unsafe extern "C" fn clock_pill_set_expiry(pill: *mut Widget, expiry: c_int) {
     let p = pill_get(pill);
     if !p.is_null() {
@@ -805,7 +803,6 @@ pub unsafe extern "C" fn clock_pill_set_expiry(pill: *mut Widget, expiry: c_int)
 ///
 /// # Safety
 /// `pill` is NULL or a clock pill, `settings` valid settings.
-#[no_mangle]
 pub unsafe extern "C" fn clock_pill_set_display(pill: *mut Widget, settings: *const Settings) {
     let p = pill_get(pill);
     if p.is_null() {
@@ -860,7 +857,6 @@ unsafe fn timer_init(p: *mut ClockPill, t: *mut Timer, number: c_uint) {
 ///
 /// # Safety
 /// `settings` is valid settings.
-#[no_mangle]
 pub unsafe extern "C" fn clock_pill_new(settings: *const Settings) -> *mut Widget {
     ensure_css();
     let p = Box::into_raw(Box::new(ClockPill {

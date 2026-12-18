@@ -81,7 +81,6 @@ unsafe extern "C" fn dispatch(_source: *mut GSource, callback: GSourceFunc, data
 ///
 /// # Safety
 /// `fd` is a socket that outlives the source
-#[no_mangle]
 pub unsafe extern "C" fn ssh_watch_new(fd: i64, cond: c_uint) -> *mut GSource {
     if fd < 0 {
         return null_mut();
@@ -100,7 +99,6 @@ pub unsafe extern "C" fn ssh_watch_new(fd: i64, cond: c_uint) -> *mut GSource {
 ///
 /// # Safety
 /// `source` is NULL or from ssh_watch_new()
-#[no_mangle]
 pub unsafe extern "C" fn ssh_watch_set_condition(source: *mut GSource, cond: c_uint) {
     if source.is_null() {
         return;
@@ -118,7 +116,6 @@ pub unsafe extern "C" fn ssh_watch_set_condition(source: *mut GSource, cond: c_u
 ///
 /// # Safety
 /// `source` is NULL or from ssh_watch_new()
-#[no_mangle]
 pub unsafe extern "C" fn ssh_watch_state(source: *mut GSource) -> c_uint {
     if source.is_null() {
         0

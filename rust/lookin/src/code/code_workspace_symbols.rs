@@ -596,7 +596,6 @@ type ResponseHandler = unsafe extern "C" fn(*mut Widget, c_int, *mut c_void);
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn code_workspace_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
     if app.is_null() || (*app).window.is_null() || app_dialog_is_open((*app).window) != FALSE {
         return;

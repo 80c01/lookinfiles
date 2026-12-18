@@ -463,7 +463,6 @@ unsafe extern "C" fn shown_tick(_widget: *mut gtk::GtkWidget, _clock: *mut gdk::
 ///
 /// # Safety
 /// `app` the application's data; path NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn preview_sync_goto_line(app: *mut AppData, path: *const c_char, line: c_int) {
     let s = sync_get(app);
     glib::g_free((*s).goto_path.cast());
@@ -476,7 +475,6 @@ pub unsafe extern "C" fn preview_sync_goto_line(app: *mut AppData, path: *const 
 ///
 /// # Safety
 /// `app` the application's data with its text view; path NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn preview_sync_loading(app: *mut AppData, path: *const c_char) {
     let s = sync_get(app);
     (*s).restore = false;
@@ -522,7 +520,6 @@ pub unsafe extern "C" fn preview_sync_loading(app: *mut AppData, path: *const c_
 /// # Safety
 /// `app` the application's data with its text view; path NULL or a
 /// string; md NULL or a rendered document.
-#[no_mangle]
 pub unsafe extern "C" fn preview_sync_showing(app: *mut AppData, path: *const c_char, md: *const MdOut, keep: Gboolean) {
     let s = sync_get(app);
     let keep = keep != 0;
@@ -574,14 +571,12 @@ pub unsafe extern "C" fn preview_sync_showing(app: *mut AppData, path: *const c_
 ///
 /// # Safety
 /// `app` the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_sync_text_lines(app: *mut AppData, first_line: c_int) {
     (*sync_get(app)).first_line = first_line;
 }
 
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_sync_free(app: *mut AppData) {
     let s: *mut PreviewSync = if app.is_null() { null_mut() } else { (*app).preview_sync.cast() };
     if s.is_null() {

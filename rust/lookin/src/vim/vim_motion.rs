@@ -26,7 +26,6 @@ pub fn char_class(c: u32, big: bool) -> c_int {
     1
 }
 
-#[no_mangle]
 pub extern "C" fn vim_char_class(c: u32, big: Gboolean) -> c_int {
     char_class(c, big != 0)
 }
@@ -158,63 +157,52 @@ unsafe fn with_iter<R>(iter: *mut gtk::GtkTextIter, f: impl FnOnce(&mut It) -> R
 
 /// # Safety
 /// `iter` is a GtkTextIter (every exported function of this module).
-#[no_mangle]
 pub unsafe extern "C" fn vim_iter_vcol(iter: *const gtk::GtkTextIter, tabstop: c_int) -> c_int {
     vcol(&It::of(iter), tabstop)
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_iter_set_vcol(iter: *mut gtk::GtkTextIter, vc: c_int, tabstop: c_int) {
     with_iter(iter, |it| set_vcol(it, vc, tabstop))
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_iter_vcol_end(iter: *const gtk::GtkTextIter, tabstop: c_int) -> c_int {
     vcol_end(&It::of(iter), tabstop)
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_iter_line_start(iter: *mut gtk::GtkTextIter) {
     gtk::gtk_text_iter_set_line_offset(iter, 0);
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_iter_line_end(iter: *mut gtk::GtkTextIter) {
     with_iter(iter, line_end)
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_iter_first_nonblank(iter: *mut gtk::GtkTextIter) {
     with_iter(iter, first_nonblank)
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_iter_clamp_normal(iter: *mut gtk::GtkTextIter) {
     with_iter(iter, clamp_normal)
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_iter_at_line_end(iter: *const gtk::GtkTextIter) -> Gboolean {
     gtk::gtk_text_iter_ends_line(iter)
 }
 
 /// # Safety
 /// `buf` is a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn vim_line_is_empty(buf: *mut gtk::GtkTextBuffer, line: c_int) -> Gboolean {
     line_is_empty(buf, line) as Gboolean
 }
 
 /// # Safety
 /// `buf` is a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn vim_line_is_blank(buf: *mut gtk::GtkTextBuffer, line: c_int) -> Gboolean {
     line_is_blank(buf, line) as Gboolean
 }
 
 /// # Safety
 /// `buf` is a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn vim_line_indent(buf: *mut gtk::GtkTextBuffer, line: c_int, tabstop: c_int) -> c_int {
     line_indent(buf, line, tabstop)
 }
@@ -404,22 +392,18 @@ pub fn word_end_backward(iter: &mut It, mut count: c_int, big: bool) -> bool {
     moved
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_motion_word_forward(iter: *mut gtk::GtkTextIter, count: c_int, big: Gboolean, for_operator: Gboolean) -> Gboolean {
     with_iter(iter, |it| word_forward(it, count, big != 0, for_operator != 0)) as Gboolean
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_motion_word_end(iter: *mut gtk::GtkTextIter, count: c_int, big: Gboolean) -> Gboolean {
     with_iter(iter, |it| word_end(it, count, big != 0)) as Gboolean
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_motion_word_backward(iter: *mut gtk::GtkTextIter, count: c_int, big: Gboolean) -> Gboolean {
     with_iter(iter, |it| word_backward(it, count, big != 0)) as Gboolean
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_motion_word_end_backward(iter: *mut gtk::GtkTextIter, count: c_int, big: Gboolean) -> Gboolean {
     with_iter(iter, |it| word_end_backward(it, count, big != 0)) as Gboolean
 }
@@ -478,7 +462,6 @@ pub fn find_char(iter: &mut It, c: u32, mut count: c_int, forward: bool, till: b
     true
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_motion_find_char(
     iter: *mut gtk::GtkTextIter,
     c: u32,
@@ -545,7 +528,6 @@ pub fn match_pair(iter: &mut It) -> bool {
     true
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_motion_match_pair(iter: *mut gtk::GtkTextIter) -> Gboolean {
     with_iter(iter, match_pair) as Gboolean
 }
@@ -571,7 +553,6 @@ pub fn unmatched(iter: &mut It, bracket: u32, mut count: c_int) -> bool {
     true
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_motion_unmatched(iter: *mut gtk::GtkTextIter, bracket: u32, count: c_int) -> Gboolean {
     with_iter(iter, |it| unmatched(it, bracket, count)) as Gboolean
 }
@@ -629,7 +610,6 @@ pub fn paragraph(iter: &mut It, mut count: c_int, forward: bool) -> bool {
     true
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_motion_paragraph(iter: *mut gtk::GtkTextIter, count: c_int, forward: Gboolean) -> Gboolean {
     with_iter(iter, |it| paragraph(it, count, forward != 0)) as Gboolean
 }
@@ -732,7 +712,6 @@ pub fn sentence(iter: &mut It, mut count: c_int, forward: bool) -> bool {
     moved
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn vim_motion_sentence(iter: *mut gtk::GtkTextIter, count: c_int, forward: Gboolean) -> Gboolean {
     with_iter(iter, |it| sentence(it, count, forward != 0)) as Gboolean
 }

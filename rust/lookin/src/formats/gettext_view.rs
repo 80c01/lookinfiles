@@ -272,7 +272,6 @@ unsafe fn set_error(error: *mut *mut c_void, message: &CStr) {
 
 /// # Safety
 /// `data` holds len bytes; `error` is NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn gettext_parse_mo(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut GettextCatalog {
     let bytes = if data.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(data, len) };
     match parse_mo(bytes) {
@@ -286,7 +285,6 @@ pub unsafe extern "C" fn gettext_parse_mo(data: *const u8, len: usize, error: *m
 
 /// # Safety
 /// `text` holds len bytes; `error` is NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn gettext_parse_po(text: *const c_char, len: usize, error: *mut *mut c_void) -> *mut GettextCatalog {
     let bytes = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast(), len) };
     match parse_po(bytes) {
@@ -300,7 +298,6 @@ pub unsafe extern "C" fn gettext_parse_po(text: *const c_char, len: usize, error
 
 /// # Safety
 /// `catalog` is NULL or from gettext_parse_*().
-#[no_mangle]
 pub unsafe extern "C" fn gettext_catalog_free(catalog: *mut GettextCatalog) {
     if catalog.is_null() {
         return;
@@ -312,14 +309,12 @@ pub unsafe extern "C" fn gettext_catalog_free(catalog: *mut GettextCatalog) {
 
 /// # Safety
 /// `catalog` is from gettext_parse_*(); `field` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn gettext_header_field(catalog: *const GettextCatalog, field: *const c_char) -> *mut c_char {
     dup(&header_field(cstr((*catalog).header), cstr(field).unwrap_or_default()))
 }
 
 /// # Safety
 /// `doc` is a PreviewDoc; `catalog` is from gettext_parse_*().
-#[no_mangle]
 pub unsafe extern "C" fn gettext_view_append(doc: *mut PreviewDoc, catalog: *const GettextCatalog) {
     let fields = [
         ("Project-Id-Version", tr("Project")),

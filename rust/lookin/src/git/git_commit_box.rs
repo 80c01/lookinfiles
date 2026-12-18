@@ -136,7 +136,6 @@ unsafe fn show_status(b: &GitCommitBox, text: *const c_char, error: bool) {
 ///
 /// # Safety
 /// `b` is NULL or a box; `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_commit_box_show_error(b: *mut GitCommitBox, text: *const c_char) {
     if !b.is_null() {
         show_status(&*b, text, true);
@@ -278,7 +277,6 @@ unsafe extern "C" fn on_key(_ctrl: *mut gtk::GtkEventControllerKey, keyval: c_ui
 ///
 /// # Safety
 /// `b` is NULL or a box; `root` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_commit_box_set_root(b: *mut GitCommitBox, root: *const c_char) {
     if b.is_null() {
         return;
@@ -300,7 +298,6 @@ pub unsafe extern "C" fn git_commit_box_set_root(b: *mut GitCommitBox, root: *co
 ///
 /// # Safety
 /// `b` is NULL or a box.
-#[no_mangle]
 pub unsafe extern "C" fn git_commit_box_set_staged(b: *mut GitCommitBox, n: c_uint) {
     if b.is_null() {
         return;
@@ -313,7 +310,6 @@ pub unsafe extern "C" fn git_commit_box_set_staged(b: *mut GitCommitBox, n: c_ui
 ///
 /// # Safety
 /// `b` is NULL or a box.
-#[no_mangle]
 pub unsafe extern "C" fn git_commit_box_focus(b: *mut GitCommitBox) {
     if !b.is_null() {
         gtk::gtk_widget_grab_focus((*b).view);
@@ -322,7 +318,6 @@ pub unsafe extern "C" fn git_commit_box_focus(b: *mut GitCommitBox) {
 
 /// # Safety
 /// `b` is NULL or a box.
-#[no_mangle]
 pub unsafe extern "C" fn git_commit_box_widget(b: *mut GitCommitBox) -> *mut Widget {
     if b.is_null() {
         null_mut()
@@ -339,7 +334,6 @@ unsafe extern "C" fn git_commit_box_free(data: *mut c_void) {
 
 /// # Safety
 /// `app` is the application's data; the callbacks take `data`.
-#[no_mangle]
 pub unsafe extern "C" fn git_commit_box_new(app: *mut AppData, committed: GitCommittedFunc, leave: GitCommitLeaveFunc,
                                             data: *mut c_void) -> *mut GitCommitBox {
     ensure_css();

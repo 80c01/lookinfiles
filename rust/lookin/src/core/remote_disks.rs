@@ -210,7 +210,6 @@ pub fn parse(output: &[u8]) -> Vec<Disk> {
 
 /// # Safety
 /// `data` is NULL or a RemoteDisk of remote_disks_parse().
-#[no_mangle]
 pub unsafe extern "C" fn remote_disk_free(data: *mut c_void) {
     let d = data as *mut RemoteDisk;
     if d.is_null() {
@@ -225,7 +224,6 @@ pub unsafe extern "C" fn remote_disk_free(data: *mut c_void) {
 
 /// # Safety
 /// `output` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn remote_disks_parse(output: *const c_char) -> *mut GPtrArray {
     let items: Vec<*mut RemoteDisk> = cstr(output)
         .map(parse)
@@ -250,14 +248,12 @@ pub unsafe extern "C" fn remote_disks_parse(output: *const c_char) -> *mut GPtrA
 
 /// # Safety
 /// The arguments are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn remote_disks_keep(target: *const c_char, source: *const c_char, fstype: *const c_char) -> Gboolean {
     keep(cstr(target), cstr(source), cstr(fstype)) as Gboolean
 }
 
 /// # Safety
 /// The arguments are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn remote_disk_kind(target: *const c_char, source: *const c_char, fstype: *const c_char) -> c_int {
     kind(cstr(target), cstr(source), cstr(fstype))
 }

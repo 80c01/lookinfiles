@@ -306,7 +306,6 @@ fn dup(s: &Option<Vec<u8>>) -> *mut c_char {
 
 /// # Safety
 /// `log` is NULL, a C string when len < 0, or holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn latex_log_parse(log: *const c_char, len: isize) -> *mut GPtrArray {
     let text: &[u8] = if log.is_null() {
         &[]
@@ -330,7 +329,6 @@ pub unsafe extern "C" fn latex_log_parse(log: *const c_char, len: isize) -> *mut
 
 /// # Safety
 /// `msgs` is NULL or from latex_log_parse().
-#[no_mangle]
 pub unsafe extern "C" fn latex_log_count(msgs: *const GPtrArray, kind: c_int) -> c_uint {
     glib::ptr_array_items::<LatexMessage>(msgs).iter().filter(|&&m| (*m).kind == kind).count() as c_uint
 }

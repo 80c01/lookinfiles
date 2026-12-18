@@ -158,7 +158,6 @@ unsafe fn label_new(text: *const c_char, name: &CStr) -> *mut gtk::GtkWidget {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn audio_preview_init(app: *mut AppData) {
     if app.is_null() || (*app).preview_stack.is_null() {
         return;
@@ -253,7 +252,6 @@ pub unsafe extern "C" fn audio_preview_init(app: *mut AppData) {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn audio_preview_stop(app: *mut AppData) {
     let Some(a) = audio_of(app) else { return };
     if a.current_path.is_null() {
@@ -273,7 +271,6 @@ pub unsafe extern "C" fn audio_preview_stop(app: *mut AppData) {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn audio_preview_free(app: *mut AppData) {
     if audio_of(app).is_none() {
         return;
@@ -291,7 +288,6 @@ pub unsafe extern "C" fn audio_preview_free(app: *mut AppData) {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn audio_preview_pause(app: *mut AppData) {
     let Some(a) = audio_of(app) else { return };
     if a.current_path.is_null() {
@@ -306,7 +302,6 @@ pub unsafe extern "C" fn audio_preview_pause(app: *mut AppData) {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn audio_preview_toggle_play(app: *mut AppData) {
     let Some(a) = audio_of(app) else { return };
     if a.current_path.is_null() {
@@ -573,7 +568,6 @@ unsafe fn read_audio_tags(app: *mut AppData, full: *const c_char) {
 ///
 /// # Safety
 /// app: NULL or an AppData; name, full: NULL or strings.
-#[no_mangle]
 pub unsafe extern "C" fn render_audio_preview(app: *mut AppData, name: *const c_char, full: *const c_char) {
     if app.is_null() || name.is_null() || full.is_null() {
         return;

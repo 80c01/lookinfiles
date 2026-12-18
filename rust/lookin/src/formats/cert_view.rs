@@ -511,7 +511,6 @@ unsafe fn bytes<'a>(data: *const u8, len: usize) -> &'a [u8] {
 
 /// # Safety
 /// `der` holds len bytes; `error` is NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn x509_parse(der: *const u8, len: usize, error: *mut *mut c_void) -> *mut X509Info {
     let Some(i) = parse(bytes(der, len)) else {
         set_error(error, &tr("not a valid X.509 certificate"));
@@ -542,7 +541,6 @@ pub unsafe extern "C" fn x509_parse(der: *const u8, len: usize, error: *mut *mut
 
 /// # Safety
 /// `info` is NULL or from x509_parse().
-#[no_mangle]
 pub unsafe extern "C" fn x509_info_free(info: *mut X509Info) {
     let Some(i) = info.as_mut() else { return };
     for p in [i.subject, i.subject_cn, i.issuer, i.serial, i.key, i.signature, i.key_usage, i.ext_key_usage, i.sha256, i.sha1] {
@@ -743,7 +741,6 @@ fn is_certificate(label: &[u8]) -> bool {
 /// # Safety
 /// `doc` is a PreviewDoc; `data` holds len bytes; `error` is NULL or a
 /// GError location.
-#[no_mangle]
 pub unsafe extern "C" fn cert_view_append(doc: *mut PreviewDoc, data: *const u8, len: usize, now: i64, error: *mut *mut c_void) -> Gboolean {
     let data = bytes(data, len);
     let blocks = if data.len() > 1 && data[0] == 0x30 && (0x81..=0x84).contains(&data[1]) {

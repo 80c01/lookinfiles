@@ -53,7 +53,6 @@ const BM_ACTION_COLLAPSE: c_int = 9;
 const BM_ACTION_SAVE_WORKSPACE: c_int = 10;
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_activate_selected(app: *mut AppData) {
     let Some(at) = bm_selected_node(app) else {
         return;
@@ -127,7 +126,6 @@ pub unsafe extern "C" fn bookmarks_activate_selected(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_handle_key(app: *mut AppData, keyval: c_uint, state: c_uint) -> Gboolean {
     if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_BOOKMARKS {
         return FALSE;
@@ -331,7 +329,6 @@ unsafe extern "C" fn bm_on_right_click(gesture: *mut gtk::GtkGestureClick, _n_pr
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_attach_context_menu(app: *mut AppData) {
     if app.is_null() || (*app).tree_view.is_null() {
         return;

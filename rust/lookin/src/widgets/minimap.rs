@@ -387,7 +387,6 @@ type DataHandler = unsafe extern "C" fn(*mut c_void);
 ///
 /// # Safety
 /// `text_view` is a GtkTextView, `who` a static C string.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_new_for_view(text_view: *mut Widget, who: *const c_char) -> *mut Widget {
     let minimap = gtk::gtk_drawing_area_new();
     let vm = Box::into_raw(Box::new(ViewMinimap {
@@ -451,7 +450,6 @@ pub unsafe extern "C" fn minimap_new_for_view(text_view: *mut Widget, who: *cons
 ///
 /// # Safety
 /// `minimap` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_view_set_shown_if(minimap: *mut Widget, shown_if: ShownIf, data: *mut c_void) {
     let vm = vm_of(minimap);
     if !vm.is_null() {
@@ -471,7 +469,6 @@ unsafe fn minimap_view_invalidate(minimap: *mut Widget) {
 ///
 /// # Safety
 /// `minimap` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_view_update_visibility(minimap: *mut Widget) {
     let vm = vm_of(minimap);
     if !vm.is_null() {
@@ -482,7 +479,6 @@ pub unsafe extern "C" fn minimap_view_update_visibility(minimap: *mut Widget) {
 /// Show (TRUE, the default) or hide every minimap, the ones already made
 /// too, and the ones made next (settings.ini: minimap); a hidden minimap
 /// gives back the scrollbar
-#[no_mangle]
 pub extern "C" fn minimap_set_enabled(enabled: Gboolean) {
     ENABLED.with(|e| e.set(enabled != FALSE));
     let all = ALL.with(|a| a.borrow().clone());
@@ -499,7 +495,6 @@ pub extern "C" fn minimap_set_enabled(enabled: Gboolean) {
 ///
 /// # Safety
 /// `minimap` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_view_set_enabled(minimap: *mut Widget, enabled: Gboolean) {
     let vm = vm_of(minimap);
     if !vm.is_null() && (*vm).enabled != (enabled != FALSE) {
@@ -510,7 +505,6 @@ pub unsafe extern "C" fn minimap_view_set_enabled(minimap: *mut Widget, enabled:
 
 /// # Safety
 /// `minimap` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_view_enabled(minimap: *mut Widget) -> Gboolean {
     let vm = vm_of(minimap);
     (!vm.is_null() && (*vm).enabled) as Gboolean
@@ -520,7 +514,6 @@ pub unsafe extern "C" fn minimap_view_enabled(minimap: *mut Widget) -> Gboolean 
 ///
 /// # Safety
 /// `minimap` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_view_cache_clear(minimap: *mut Widget) {
     let vm = vm_of(minimap);
     if !vm.is_null() {
@@ -543,7 +536,6 @@ unsafe extern "C" fn preview_page_shown(data: *mut c_void) -> Gboolean {
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_viewer_new(app: *mut AppData) -> *mut Widget {
     let minimap = minimap_new_for_view((*app).text_view, c"preview".as_ptr());
     minimap_view_set_shown_if(minimap, Some(preview_page_shown), app.cast());
@@ -557,7 +549,6 @@ pub unsafe extern "C" fn minimap_viewer_new(app: *mut AppData) -> *mut Widget {
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_viewer_is_hidden(app: *mut AppData) -> Gboolean {
     let m = (*app).viewer_minimap;
     (!m.is_null() && minimap_view_enabled(m) != FALSE && gtk::gtk_widget_get_visible(m) == FALSE) as Gboolean
@@ -567,14 +558,12 @@ pub unsafe extern "C" fn minimap_viewer_is_hidden(app: *mut AppData) -> Gboolean
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_viewer_set_enabled(app: *mut AppData, enabled: Gboolean) {
     minimap_view_set_enabled((*app).viewer_minimap, enabled);
 }
 
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_viewer_enabled(app: *mut AppData) -> Gboolean {
     minimap_view_enabled((*app).viewer_minimap)
 }
@@ -583,7 +572,6 @@ pub unsafe extern "C" fn minimap_viewer_enabled(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_viewer_cache_clear(app: *mut AppData) {
     minimap_view_cache_clear((*app).viewer_minimap);
 }
@@ -592,7 +580,6 @@ pub unsafe extern "C" fn minimap_viewer_cache_clear(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_invalidate(app: *mut AppData) {
     minimap_view_invalidate((*app).viewer_minimap);
 }
@@ -601,7 +588,6 @@ pub unsafe extern "C" fn minimap_invalidate(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn minimap_update_visibility(app: *mut AppData) {
     minimap_view_update_visibility((*app).viewer_minimap);
 }

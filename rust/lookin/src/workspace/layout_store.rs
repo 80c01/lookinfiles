@@ -115,7 +115,6 @@ unsafe fn new_layout(name: &[u8]) -> *mut SavedLayout {
 
 /// # Safety
 /// `name` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn saved_layout_new(name: *const c_char) -> *mut SavedLayout {
     new_layout(cstr(name).unwrap_or_default())
 }
@@ -130,7 +129,6 @@ unsafe fn dup(s: *const c_char) -> *mut c_char {
 
 /// # Safety
 /// `layout` is a SavedLayout.
-#[no_mangle]
 pub unsafe extern "C" fn saved_layout_copy(layout: *const SavedLayout) -> *mut SavedLayout {
     let l = glib::g_malloc(std::mem::size_of::<SavedLayout>()).cast::<SavedLayout>();
     std::ptr::copy_nonoverlapping(layout, l, 1);
@@ -144,7 +142,6 @@ pub unsafe extern "C" fn saved_layout_copy(layout: *const SavedLayout) -> *mut S
 
 /// # Safety
 /// `layout` is NULL or a SavedLayout.
-#[no_mangle]
 pub unsafe extern "C" fn saved_layout_free(layout: *mut c_void) {
     let l = layout.cast::<SavedLayout>();
     if l.is_null() {
@@ -172,7 +169,6 @@ fn printf_ss(format: &CStr, a: &[u8], b: Option<&[u8]>) -> Vec<u8> {
 
 /// # Safety
 /// `layout` is a SavedLayout.
-#[no_mangle]
 pub unsafe extern "C" fn saved_layout_summary(layout: *const SavedLayout) -> *mut c_char {
     let l = &*layout;
     let mut parts: Vec<Vec<u8>> = Vec::new();
@@ -238,7 +234,6 @@ unsafe fn config_file(name: &CStr) -> *mut c_char {
     path
 }
 
-#[no_mangle]
 pub extern "C" fn layout_store_default_path() -> *mut c_char {
     // SAFETY: C strings
     unsafe { config_file(c"layouts.ini") }
@@ -270,7 +265,6 @@ unsafe fn get_string(kf: *mut c_void, group: *const c_char, key: &CStr) -> *mut 
 
 /// # Safety
 /// `kf` is a GKeyFile; `group` a C string; `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn saved_layout_read(kf: *mut c_void, group: *const c_char, name: *const c_char) -> *mut SavedLayout {
     let lp = saved_layout_new(name);
     let l = &mut *lp;
@@ -322,7 +316,6 @@ unsafe fn layouts_of<'a>(layouts: *mut GPtrArray) -> &'a [*mut SavedLayout] {
 
 /// # Safety
 /// `layouts` is an array of SavedLayouts; `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn layout_store_find(layouts: *mut GPtrArray, name: *const c_char) -> *mut SavedLayout {
     let name = cstr(name);
     layouts_of(layouts).iter().copied().find(|&l| cstr((*l).name) == name).unwrap_or(null_mut())
@@ -330,7 +323,6 @@ pub unsafe extern "C" fn layout_store_find(layouts: *mut GPtrArray, name: *const
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn layout_store_load(path: *const c_char) -> *mut GPtrArray {
     let layouts = glib::g_ptr_array_new_with_free_func(Some(saved_layout_free));
     let kf = open_store(path);
@@ -354,7 +346,6 @@ pub unsafe extern "C" fn layout_store_load(path: *const c_char) -> *mut GPtrArra
     layouts
 }
 
-#[no_mangle]
 pub extern "C" fn layout_store_builtin_default() -> *mut SavedLayout {
     // SAFETY: a new layout
     unsafe { new_layout(b"Default") }
@@ -381,7 +372,6 @@ const PRESETS: [Preset; 3] = [
 
 /// # Safety
 /// `saved` is NULL or an array of SavedLayouts.
-#[no_mangle]
 pub unsafe extern "C" fn layout_store_presets(saved: *mut GPtrArray) -> *mut GPtrArray {
     let presets = glib::g_ptr_array_new_with_free_func(Some(saved_layout_free));
     // Names in the order of PRESETS
@@ -444,7 +434,6 @@ fn grid_splits(files: u32, mut width: c_int, mut height: c_int) -> Vec<u8> {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn layout_store_grid_splits(files: c_uint, width: c_int, height: c_int) -> *mut c_char {
     glib::strdup(&grid_splits(files, width, height))
 }
@@ -470,14 +459,12 @@ fn editor_area(l: &SavedLayout, width: c_int, height: c_int) -> (c_int, c_int) {
 
 /// # Safety
 /// `l` is a SavedLayout; `editor_w` and `editor_h` writable.
-#[no_mangle]
 pub unsafe extern "C" fn layout_store_editor_area(l: *const SavedLayout, width: c_int, height: c_int, editor_w: *mut c_int, editor_h: *mut c_int) {
     (*editor_w, *editor_h) = editor_area(&*l, width, height);
 }
 
 /// # Safety
 /// `current` is a SavedLayout; `rules` NULL or AutoRules.
-#[no_mangle]
 pub unsafe extern "C" fn layout_store_auto(current: *const SavedLayout, files: c_uint, rules: *const AutoRules, width: c_int, height: c_int) -> *mut SavedLayout {
     let lp = saved_layout_copy(current);
     let l = &mut *lp;
@@ -585,14 +572,12 @@ fn tool_entries_text(entries: &[(Vec<u8>, c_int)]) -> Vec<u8> {
 
 /// # Safety
 /// `text` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn layout_store_tool_tabs_normalize(text: *const c_char) -> *mut c_char {
     glib::strdup(&tool_entries_text(&tool_entries(cstr(text).unwrap_or_default())))
 }
 
 /// # Safety
 /// `text` and `key` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn layout_store_tool_tabs_add(text: *const c_char, key: *const c_char, place: c_int) -> *mut c_char {
     let mut entries = tool_entries(cstr(text).unwrap_or_default());
     if let Some(key) = cstr(key).filter(|k| tool_key_valid(k)) {
@@ -606,7 +591,6 @@ pub unsafe extern "C" fn layout_store_tool_tabs_add(text: *const c_char, key: *c
 
 /// # Safety
 /// `text` and `key` are NULL or C strings; `place` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn layout_store_tool_tab_place(text: *const c_char, key: *const c_char, place: *mut c_int) -> Gboolean {
     let Some(key) = cstr(key) else {
         return 0;
@@ -624,7 +608,6 @@ pub unsafe extern "C" fn layout_store_tool_tab_place(text: *const c_char, key: *
 
 /// # Safety
 /// `l` is a SavedLayout.
-#[no_mangle]
 pub unsafe extern "C" fn layout_store_is_customized(l: *const SavedLayout) -> Gboolean {
     let l = &*l;
     let dp = layout_store_builtin_default();
@@ -648,7 +631,6 @@ pub unsafe extern "C" fn layout_store_is_customized(l: *const SavedLayout) -> Gb
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn layout_store_load_default(path: *const c_char) -> *mut SavedLayout {
     let kf = open_store(path);
     let l = if !kf.is_null() && g_key_file_has_group(kf, DEFAULT_GROUP.as_ptr()) != 0 { saved_layout_read(kf, DEFAULT_GROUP.as_ptr(), c"Default".as_ptr()) } else { layout_store_builtin_default() };
@@ -670,7 +652,6 @@ unsafe fn set_bool(kf: *mut c_void, group: *const c_char, key: &CStr, value: Gbo
 
 /// # Safety
 /// `kf` is a GKeyFile; `group` a C string; `l` a SavedLayout.
-#[no_mangle]
 pub unsafe extern "C" fn saved_layout_write(kf: *mut c_void, group: *const c_char, l: *const SavedLayout, named: Gboolean) {
     let l = &*l;
     if named != 0 {
@@ -707,7 +688,6 @@ pub unsafe extern "C" fn saved_layout_write(kf: *mut c_void, group: *const c_cha
 /// `path` is a C string; `layouts` an array of SavedLayouts;
 /// `default_layout` NULL or a SavedLayout; `error` NULL or a GError
 /// location.
-#[no_mangle]
 pub unsafe extern "C" fn layout_store_save(path: *const c_char, layouts: *mut GPtrArray, default_layout: *const SavedLayout, error: *mut *mut c_void) -> Gboolean {
     let kf = g_key_file_new();
     if !default_layout.is_null() && layout_store_is_customized(default_layout) != 0 {
@@ -727,7 +707,6 @@ pub unsafe extern "C" fn layout_store_save(path: *const c_char, layouts: *mut GP
 
 /// # Safety
 /// `layouts` is an array of SavedLayouts; `layout` a SavedLayout it takes.
-#[no_mangle]
 pub unsafe extern "C" fn layout_store_put(layouts: *mut GPtrArray, layout: *mut SavedLayout) {
     for i in 0..(*layouts).len as usize {
         let slot = (*layouts).pdata.add(i);
@@ -742,7 +721,6 @@ pub unsafe extern "C" fn layout_store_put(layouts: *mut GPtrArray, layout: *mut 
 
 /// # Safety
 /// `layouts` is an array of SavedLayouts; `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn layout_store_remove(layouts: *mut GPtrArray, name: *const c_char) -> Gboolean {
     let l = layout_store_find(layouts, name);
     (!l.is_null() && g_ptr_array_remove(layouts, l.cast()) != 0) as Gboolean
@@ -808,7 +786,6 @@ unsafe fn parse_node(t: &[u8], p: &mut usize, depth: c_int) -> *mut TermLayoutNo
 
 /// # Safety
 /// `text` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn term_layout_parse(text: *const c_char) -> *mut TermLayoutNode {
     let Some(t) = cstr(text).filter(|t| !t.is_empty()) else {
         return null_mut();
@@ -841,7 +818,6 @@ unsafe fn append_node(s: &mut Vec<u8>, n: &TermLayoutNode) {
 
 /// # Safety
 /// `node` is NULL or a TermLayoutNode tree.
-#[no_mangle]
 pub unsafe extern "C" fn term_layout_to_string(node: *const TermLayoutNode) -> *mut c_char {
     let mut s = Vec::new();
     if let Some(n) = node.as_ref() {
@@ -852,7 +828,6 @@ pub unsafe extern "C" fn term_layout_to_string(node: *const TermLayoutNode) -> *
 
 /// # Safety
 /// `node` is NULL or a TermLayoutNode tree.
-#[no_mangle]
 pub unsafe extern "C" fn term_layout_count(node: *const TermLayoutNode) -> c_uint {
     match node.as_ref() {
         None => 0,
@@ -863,7 +838,6 @@ pub unsafe extern "C" fn term_layout_count(node: *const TermLayoutNode) -> c_uin
 
 /// # Safety
 /// `node` is NULL or a TermLayoutNode tree it owns.
-#[no_mangle]
 pub unsafe extern "C" fn term_layout_free(node: *mut TermLayoutNode) {
     if !node.is_null() {
         term_layout_free((*node).first);

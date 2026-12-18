@@ -230,7 +230,6 @@ unsafe fn text_of<'a>(text: *const c_char, len: usize) -> Option<&'a [u8]> {
 
 /// # Safety
 /// `name` is NULL, or a C string when len < 0, else holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn latex_edit_valid_name(name: *const c_char, len: isize) -> Gboolean {
     let bytes = if len < 0 { crate::glib::cstr(name) } else { text_of(name, len as usize) };
     bytes.is_some_and(valid_name) as Gboolean
@@ -238,7 +237,6 @@ pub unsafe extern "C" fn latex_edit_valid_name(name: *const c_char, len: isize) 
 
 /// # Safety
 /// `text` is NULL or holds len bytes; `token` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn latex_edit_token_at(text: *const c_char, len: usize, offset: usize, name_only: Gboolean, token: *mut LatexEnvToken) -> Gboolean {
     match text_of(text, len).and_then(|t| token_at(t, offset, name_only != 0)) {
         Some(t) => {
@@ -251,7 +249,6 @@ pub unsafe extern "C" fn latex_edit_token_at(text: *const c_char, len: usize, of
 
 /// # Safety
 /// `text` is NULL or holds len bytes; `token` is NULL or valid; `partner` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn latex_edit_partner(text: *const c_char, len: usize, token: *const LatexEnvToken, partner: *mut LatexEnvToken) -> Gboolean {
     let (Some(text), Some(token)) = (text_of(text, len), token.as_ref()) else { return 0 };
     let toks = tokens_of(text);
@@ -266,7 +263,6 @@ pub unsafe extern "C" fn latex_edit_partner(text: *const c_char, len: usize, tok
 
 /// # Safety
 /// `text` is NULL or holds len bytes; `begin`, `end` and `closed` are valid.
-#[no_mangle]
 pub unsafe extern "C" fn latex_edit_enclosing(text: *const c_char, len: usize, offset: usize, begin: *mut LatexEnvToken, end: *mut LatexEnvToken, closed: *mut Gboolean) -> Gboolean {
     let Some(text) = text_of(text, len).filter(|_| offset <= len) else { return 0 };
     let toks = tokens_of(text);
@@ -282,7 +278,6 @@ pub unsafe extern "C" fn latex_edit_enclosing(text: *const c_char, len: usize, o
 
 /// # Safety
 /// `text` is NULL or holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn latex_edit_env_to_close(text: *const c_char, len: usize, offset: usize) -> *mut c_char {
     text_of(text, len).and_then(|t| env_to_close(t, offset)).map_or(std::ptr::null_mut(), |n| strdup(&n))
 }

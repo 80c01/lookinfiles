@@ -185,7 +185,6 @@ unsafe fn or(s: *const c_char, fallback: &CStr) -> *const c_char {
 
 /// # Safety
 /// `rm` is NULL or a RemoteMachine.
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_remote_lines(rm: *const RemoteMachine) -> *mut GPtrArray {
     let Some(rm) = rm.as_ref() else {
         return null_mut();
@@ -218,7 +217,6 @@ pub unsafe extern "C" fn preview_summary_remote_lines(rm: *const RemoteMachine) 
 
 /// # Safety
 /// The strings are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_local_lines(host: *const c_char, user: *const c_char, home: *const c_char, system: *const c_char, current: Gboolean) -> *mut GPtrArray {
     let keys = [
         (ctr_static("key", "Enter / c / Double-click"), tr("Browse the files of this computer in Explorer")),
@@ -242,7 +240,6 @@ pub unsafe extern "C" fn preview_summary_local_lines(host: *const c_char, user: 
 
 /// # Safety
 /// `machine` is NULL or a C string; `d` NULL or a RemoteDisk.
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_remote_disk_lines(machine: *const c_char, d: *const RemoteDisk) -> *mut GPtrArray {
     let Some(d) = d.as_ref() else {
         return null_mut();
@@ -273,7 +270,6 @@ pub unsafe extern "C" fn preview_summary_remote_disk_lines(machine: *const c_cha
 
 /// # Safety
 /// `engine` and `machine` are NULL or C strings; `c` NULL or a Container.
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_container_info_lines(engine: *const c_char, machine: *const c_char, c: *const Container) -> *mut GPtrArray {
     let Some(c) = c.as_ref() else {
         return null_mut();
@@ -306,7 +302,6 @@ pub unsafe extern "C" fn preview_summary_container_info_lines(engine: *const c_c
 
 /// # Safety
 /// `d` is NULL or a WslDistro.
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_wsl_lines(d: *const WslDistro) -> *mut GPtrArray {
     let Some(d) = d.as_ref() else {
         return null_mut();
@@ -332,7 +327,6 @@ pub unsafe extern "C" fn preview_summary_wsl_lines(d: *const WslDistro) -> *mut 
 
 /// # Safety
 /// `v` is NULL or a DiskVolume.
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_disk_lines(v: *const DiskVolume) -> *mut GPtrArray {
     let Some(v) = v.as_ref() else {
         return null_mut();
@@ -374,7 +368,6 @@ unsafe fn add_count(lines: *mut GPtrArray, label: *const c_char, n: usize) {
 
 /// # Safety
 /// `name` and `path` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_canvas_lines(name: *const c_char, path: *const c_char) -> *mut GPtrArray {
     if path.is_null() || note_type_from_filename(path) != NOTE_TYPE_CANVAS || g_file_test(path, FILE_TEST_IS_DIR) == 0 {
         return null_mut();
@@ -462,7 +455,6 @@ fn format_search_options(opts: &TextSearchOptions) -> Option<CString> {
 
 /// # Safety
 /// `name` is NULL or a C string; `saved` NULL or a SavedDeepSearch.
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_search_lines(name: *const c_char, saved: *const SavedDeepSearch) -> *mut GPtrArray {
     let Some(saved) = saved.as_ref() else {
         return null_mut();
@@ -550,7 +542,6 @@ unsafe fn add_items(lines: *mut GPtrArray, row: *mut ExplorerRow) -> usize {
 
 /// # Safety
 /// `row` is NULL or an ExplorerRow.
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_container_lines(row: *mut ExplorerRow) -> *mut GPtrArray {
     if row.is_null() {
         return null_mut();
@@ -682,7 +673,6 @@ unsafe fn line_items<'a>(lines: *mut GPtrArray) -> &'a [*mut PreviewSummaryLine]
 
 /// # Safety
 /// `lines` is an array of PreviewSummaryLine.
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_item_width(lines: *mut GPtrArray, i: c_uint) -> c_long {
     line_items(lines).iter().skip(i as usize).map(|&l| &*l).take_while(|l| l.kind == ITEM).fold(0, |w, l| w.max(char_len(l.text).min(NAME_MAX)))
 }
@@ -693,7 +683,6 @@ unsafe fn detail_or_empty<'a>(line: &PreviewSummaryLine) -> &'a [u8] {
 
 /// # Safety
 /// `lines` is NULL or an array of PreviewSummaryLine.
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_to_text(lines: *mut GPtrArray) -> *mut c_char {
     if lines.is_null() {
         return null_mut();
@@ -765,63 +754,54 @@ unsafe fn to_text_and_free(lines: *mut GPtrArray) -> *mut c_char {
 
 /// # Safety
 /// As preview_summary_remote_lines().
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_remote(rm: *const RemoteMachine) -> *mut c_char {
     to_text_and_free(preview_summary_remote_lines(rm))
 }
 
 /// # Safety
 /// As preview_summary_local_lines().
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_local(host: *const c_char, user: *const c_char, home: *const c_char, system: *const c_char, current: Gboolean) -> *mut c_char {
     to_text_and_free(preview_summary_local_lines(host, user, home, system, current))
 }
 
 /// # Safety
 /// As preview_summary_remote_disk_lines().
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_remote_disk(machine: *const c_char, d: *const RemoteDisk) -> *mut c_char {
     to_text_and_free(preview_summary_remote_disk_lines(machine, d))
 }
 
 /// # Safety
 /// As preview_summary_container_info_lines().
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_container_info(engine: *const c_char, machine: *const c_char, c: *const Container) -> *mut c_char {
     to_text_and_free(preview_summary_container_info_lines(engine, machine, c))
 }
 
 /// # Safety
 /// As preview_summary_wsl_lines().
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_wsl(d: *const WslDistro) -> *mut c_char {
     to_text_and_free(preview_summary_wsl_lines(d))
 }
 
 /// # Safety
 /// As preview_summary_disk_lines().
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_disk(v: *const DiskVolume) -> *mut c_char {
     to_text_and_free(preview_summary_disk_lines(v))
 }
 
 /// # Safety
 /// As preview_summary_container_lines().
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_container(row: *mut ExplorerRow) -> *mut c_char {
     to_text_and_free(preview_summary_container_lines(row))
 }
 
 /// # Safety
 /// As preview_summary_canvas_lines().
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_canvas(name: *const c_char, path: *const c_char) -> *mut c_char {
     to_text_and_free(preview_summary_canvas_lines(name, path))
 }
 
 /// # Safety
 /// As preview_summary_search_lines().
-#[no_mangle]
 pub unsafe extern "C" fn preview_summary_search(name: *const c_char, saved: *const SavedDeepSearch) -> *mut c_char {
     to_text_and_free(preview_summary_search_lines(name, saved))
 }

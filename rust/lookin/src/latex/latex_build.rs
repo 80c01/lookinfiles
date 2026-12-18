@@ -54,7 +54,6 @@ unsafe fn is_tex(path: *const c_char) -> bool {
 /// The file at path was saved from an editor tab: when it is a .tex file
 /// and compiling on save is on, app->latex_saved_path = path and
 /// APP_EVENT_LATEX_SAVED (task_run compiles it)
-#[no_mangle]
 pub unsafe extern "C" fn latex_build_saved(app: *mut AppData, path: *const c_char) {
     if app.is_null() || path.is_null() || !is_tex(path) || (*app).settings.latex_on_save == 0 {
         return;
@@ -66,7 +65,6 @@ pub unsafe extern "C" fn latex_build_saved(app: *mut AppData, path: *const c_cha
 
 /// A compilation made pdf: show it in the preview (reloaded where it was
 /// when shown already), at the place of the editor's cursor
-#[no_mangle]
 pub unsafe extern "C" fn latex_build_show_built(app: *mut AppData, pdf: *const c_char) {
     if app.is_null() || pdf.is_null() {
         return;
@@ -130,7 +128,6 @@ unsafe extern "C" fn on_pdf_found(_source: *mut gobject::GObject, result: *mut g
 
 /// The tab of the .tex file at path was selected: show the PDF of its main
 /// document in the preview when it was built (found in a worker)
-#[no_mangle]
 pub unsafe extern "C" fn latex_build_show_pdf(app: *mut AppData, path: *const c_char) {
     if app.is_null() || path.is_null() || !is_tex(path) {
         return;
@@ -151,7 +148,6 @@ pub unsafe extern "C" fn latex_build_show_pdf(app: *mut AppData, path: *const c_
 }
 
 /// Stop the search of a PDF (at exit)
-#[no_mangle]
 pub unsafe extern "C" fn latex_build_free(app: *mut AppData) {
     let st = (*app).latex_build as *mut LatexBuild;
     if !st.is_null() {

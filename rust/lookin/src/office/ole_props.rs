@@ -60,7 +60,6 @@ fn u32_at(p: &[u8], i: usize) -> u32 {
     u32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]])
 }
 
-#[no_mangle]
 pub extern "C" fn ole_properties_new() -> *mut OleProperties {
     // SAFETY: a zeroed OleProperties is valid (NULL strings)
     unsafe {
@@ -78,7 +77,6 @@ pub extern "C" fn ole_properties_new() -> *mut OleProperties {
 
 /// # Safety
 /// `p` is NULL or an OleProperties of this module
-#[no_mangle]
 pub unsafe extern "C" fn ole_properties_free(p: *mut OleProperties) {
     let Some(r) = p.as_ref() else { return };
     for s in [r.title, r.subject, r.author, r.keywords, r.comments, r.last_author, r.revision, r.app_name, r.category, r.manager, r.company] {
@@ -281,7 +279,6 @@ unsafe fn parse(data: &[u8], props: &mut OleProperties) -> bool {
 
 /// # Safety
 /// `data` is NULL or holds len bytes; `props` an OleProperties
-#[no_mangle]
 pub unsafe extern "C" fn ole_properties_parse(data: *const u8, len: usize, props: *mut OleProperties) -> Gboolean {
     if data.is_null() {
         return 0;
@@ -291,7 +288,6 @@ pub unsafe extern "C" fn ole_properties_parse(data: *const u8, len: usize, props
 
 /// # Safety
 /// `ole` is an OleReader (office/ole_reader.rs)
-#[no_mangle]
 pub unsafe extern "C" fn ole_properties_read(ole: *mut c_void) -> *mut OleProperties {
     let props = ole_properties_new();
     let mut any = false;
@@ -351,7 +347,6 @@ unsafe fn field(doc: *mut PreviewDoc, label: &CStr, value: &[u8]) {
 
 /// # Safety
 /// `doc` is NULL or a PreviewDoc; `p` NULL or an OleProperties
-#[no_mangle]
 pub unsafe extern "C" fn ole_properties_card(doc: *mut PreviewDoc, p: *const OleProperties) {
     let Some(p) = p.as_ref() else { return };
     if doc.is_null() {
@@ -402,7 +397,6 @@ pub unsafe extern "C" fn ole_properties_card(doc: *mut PreviewDoc, p: *const Ole
 
 /// # Safety
 /// `p` is NULL or an OleProperties; `kind` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn ole_properties_subtitle(p: *const OleProperties, kind: *const c_char) -> *mut c_char {
     let mut desc = cstr(kind).unwrap_or_default().to_vec();
     if let Some(p) = p.as_ref() {

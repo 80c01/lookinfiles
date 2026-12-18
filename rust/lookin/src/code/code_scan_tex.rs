@@ -428,7 +428,6 @@ unsafe extern "C" fn symbol_free(p: *mut c_void) {
 
 /// # Safety
 /// `t` is NULL or holds len bytes; `only_name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_scan_tex(t: *const c_char, len: usize, only_name: *const c_char) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(symbol_free));
     if t.is_null() {
@@ -441,7 +440,6 @@ pub unsafe extern "C" fn code_scan_tex(t: *const c_char, len: usize, only_name: 
 
 /// # Safety
 /// `t` is NULL or holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn code_outline_tex(t: *const c_char, len: usize) -> *mut GPtrArray {
     let out = code_outline_entries_new();
     if t.is_null() {

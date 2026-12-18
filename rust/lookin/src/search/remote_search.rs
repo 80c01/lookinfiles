@@ -61,7 +61,6 @@ fn list_command(ignored: bool) -> String {
     s
 }
 
-#[no_mangle]
 pub extern "C" fn remote_search_list_command(ignored: Gboolean) -> *mut c_char {
     strdup(list_command(ignored != 0).as_bytes())
 }
@@ -112,14 +111,12 @@ unsafe fn grep_command(list: Option<&str>, query: *const c_char, opts: &TextSear
 
 /// # Safety
 /// `query` is a C string; `opts` points to TextSearchOptions.
-#[no_mangle]
 pub unsafe extern "C" fn remote_search_grep_command(query: *const c_char, opts: *const TextSearchOptions, ignored: Gboolean) -> *mut c_char {
     grep_command(Some(&list_command(ignored != 0)), query, &*opts, 0)
 }
 
 /// # Safety
 /// `query` is a C string; `opts` points to TextSearchOptions.
-#[no_mangle]
 pub unsafe extern "C" fn remote_search_grep_input_command(query: *const c_char, opts: *const TextSearchOptions, max_per_file: c_uint) -> *mut c_char {
     grep_command(None, query, &*opts, max_per_file)
 }
@@ -147,7 +144,6 @@ unsafe fn bytes<'a>(data: *const c_char, len: usize) -> &'a [u8] {
 /// # Safety
 /// `root` is a C string; `data` holds len bytes; `keep` NULL or a function
 /// for `keep_data`; `truncated` NULL or a location.
-#[no_mangle]
 pub unsafe extern "C" fn remote_search_parse_list(root: *const c_char, data: *const c_char, len: usize, keep: Option<KeepFunc>, keep_data: *mut c_void, max: c_uint, truncated: *mut Gboolean) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
     if !truncated.is_null() {
@@ -182,7 +178,6 @@ unsafe extern "C" fn reference_free(p: *mut c_void) {
 /// `root` and `query` are C strings; `data` holds len bytes; `opts` points
 /// to TextSearchOptions; `keep` NULL or a function for `keep_data`;
 /// `stats` NULL or a location.
-#[no_mangle]
 pub unsafe extern "C" fn remote_search_parse_lines(root: *const c_char, data: *const c_char, len: usize, query: *const c_char, opts: *const TextSearchOptions, keep: Option<KeepFunc>, keep_data: *mut c_void, stats: *mut TextSearchStats) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(reference_free));
     let mut unused = TextSearchStats { stop: 0, searched: 0, skipped_large: 0, too_complex: 0 };
@@ -257,7 +252,6 @@ unsafe fn exec(root: *const c_char, cmd: *mut c_char, cancel: *mut c_void, error
 /// # Safety
 /// As remote_search_parse_lines(); `cancel` NULL or a GCancellable; `cut`
 /// a location; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn remote_search_files(root: *const c_char, query: *const c_char, opts: *const TextSearchOptions, ignored: Gboolean, keep: Option<KeepFunc>, keep_data: *mut c_void, cancel: *mut c_void, stats: *mut TextSearchStats, cut: *mut Gboolean, error: *mut *mut c_void) -> *mut GPtrArray {
     *cut = 0;
     let Some(out) = exec(root, remote_search_grep_command(query, opts, ignored), cancel, error) else { return null_mut() };
@@ -273,7 +267,6 @@ pub unsafe extern "C" fn remote_search_files(root: *const c_char, query: *const 
 /// # Safety
 /// `root` is a C string; `cancel` NULL or a GCancellable; `truncated` NULL
 /// or a location; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn remote_search_all_files(root: *const c_char, max: c_uint, cancel: *mut c_void, truncated: *mut Gboolean, error: *mut *mut c_void) -> *mut GPtrArray {
     let Some(out) = exec(root, remote_search_list_command(0), cancel, error) else { return null_mut() };
     let mut len = 0;

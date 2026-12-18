@@ -467,7 +467,6 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
 
 /// # Safety
 /// `data` the application.
-#[no_mangle]
 pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint,
                                            _keycode: c_uint, state: c_uint, data: *mut c_void) -> Gboolean {
     let app = data.cast::<AppData>();

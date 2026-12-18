@@ -54,7 +54,6 @@ fn strip_ansi(text: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `text` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn notebook_strip_ansi(text: *const c_char) -> *mut c_char {
     let Some(s) = cstr(text) else { return null_mut() };
     strdup(&strip_ansi(s))
@@ -111,7 +110,6 @@ fn data_uri(mime: &[u8], b64: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `mime` and `b64` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn notebook_data_uri(mime: *const c_char, b64: *const c_char) -> *mut c_char {
     let mime = cstr(mime).unwrap_or(b"(null)");
     let b64 = cstr(b64).unwrap_or_default();
@@ -148,7 +146,6 @@ fn inline_attachments_with(source: &[u8], mut lookup: impl FnMut(&[u8]) -> Optio
 
 /// # Safety
 /// `source` is NULL or a C string; `func` is valid to call with `data`.
-#[no_mangle]
 pub unsafe extern "C" fn notebook_inline_attachments(
     source: *const c_char,
     func: NotebookAttachmentFunc,
@@ -386,7 +383,6 @@ unsafe fn append_outputs(md: &mut Vec<u8>, outputs: *const jv::JsonValue, count:
 /// # Safety
 /// `text` holds `len` bytes (or is NULL with `len == 0`); `info` is NULL or a
 /// `NotebookInfo`; `error` is NULL or a `GError*` location.
-#[no_mangle]
 pub unsafe extern "C" fn notebook_to_markdown(
     text: *const c_char,
     len: usize,
@@ -473,7 +469,6 @@ pub unsafe extern "C" fn notebook_to_markdown(
 
 /// # Safety
 /// `info` is NULL or a `NotebookInfo`.
-#[no_mangle]
 pub unsafe extern "C" fn notebook_info_clear(info: *mut NotebookInfo) {
     if let Some(info) = info.as_mut() {
         glib::g_free(info.language.cast());

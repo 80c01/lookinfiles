@@ -211,7 +211,6 @@ unsafe fn program_path(argv0: *const c_char) -> *mut c_char {
 ///
 /// # Safety
 /// `app` the application, `argv0` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn remote_session_init(app: *mut AppData, argv0: *const c_char) {
     session().app = app;
     ssh_session_cleanup_stale();
@@ -233,7 +232,6 @@ pub unsafe extern "C" fn remote_session_init(app: *mut AppData, argv0: *const c_
 }
 
 /// Close every master connection; at exit
-#[no_mangle]
 pub extern "C" fn remote_session_shutdown() {
     // SAFETY: main thread
     unsafe {
@@ -419,7 +417,6 @@ unsafe extern "C" fn on_master_missing(t: *const SshTarget, data: *mut c_void) {
 ///
 /// # Safety
 /// `rm` NULL or a machine.
-#[no_mangle]
 pub unsafe extern "C" fn remote_session_open_master(rm: *mut RemoteMachine) {
     // Without multiplexing or libssh there is no shared connection: the
     // files' session opens again by itself (vfs.h)
@@ -495,7 +492,6 @@ unsafe fn connect_files(rm: *mut RemoteMachine, mount_dir: *const c_char) -> Res
 /// # Safety
 /// `app` the application, `rm` NULL or a machine, `mount_dir` a C string,
 /// `error_text` writable.
-#[no_mangle]
 pub unsafe extern "C" fn remote_session_connect(app: *mut AppData, rm: *mut RemoteMachine, mount_dir: *const c_char,
                                                 error_text: *mut *mut c_char) -> Gboolean {
     *error_text = null_mut();
@@ -552,7 +548,6 @@ pub unsafe extern "C" fn remote_session_connect(app: *mut AppData, rm: *mut Remo
 ///
 /// # Safety
 /// `rm` NULL or a machine.
-#[no_mangle]
 pub unsafe extern "C" fn remote_session_close(rm: *mut RemoteMachine) {
     let mut local: *const c_char = null();
     let mut i = 0;
@@ -574,7 +569,6 @@ pub unsafe extern "C" fn remote_session_close(rm: *mut RemoteMachine) {
 ///
 /// # Safety
 /// `rm` NULL or a machine.
-#[no_mangle]
 pub unsafe extern "C" fn remote_session_files_open(rm: *mut RemoteMachine) {
     if rm.is_null() || (*rm).mount_point.is_null() || (*rm).host.is_null() {
         return;

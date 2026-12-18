@@ -95,7 +95,6 @@ unsafe fn entries_new() -> *mut GArray {
 
 /// # Safety
 /// `space` is NULL or a result of git_space_compute()
-#[no_mangle]
 pub unsafe extern "C" fn git_space_free(space: *mut GitSpace) {
     let Some(sp) = space.as_mut() else { return };
     glib::g_free(sp.top.cast());
@@ -254,7 +253,6 @@ unsafe fn find_ignored(c: &Ctx, node: *mut DiskNode, rel: &[u8], out: &mut Vec<G
 
 /// # Safety
 /// `scan` is a scan that ran; `cancel` NULL or a GCancellable
-#[no_mangle]
 pub unsafe extern "C" fn git_space_compute(scan: *mut DiskScan, cancel: *mut c_void) -> *mut GitSpace {
     let root_node = disk_scan_root(scan);
     let root = disk_scan_root_path(scan);

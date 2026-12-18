@@ -54,7 +54,6 @@ extern "C" {
 
 /// # Safety
 /// `name` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn fold_style_for_name(name: *const c_char) -> c_int {
     let Some(n) = cstr(name) else { return STYLE_INDENT };
     let base = n.iter().rposition(|&c| c == b'/').map_or(n, |i| &n[i + 1..]);
@@ -468,7 +467,6 @@ fn latex_ranges(l: &Lines, out: &mut Vec<FoldRange>) {
 
 /// # Safety
 /// `text` is NULL, a C string (len < 0) or len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn fold_ranges_compute(text: *const c_char, len: isize, style: c_int) -> *mut GArray {
     let bytes: &[u8] = if text.is_null() {
         b""
@@ -515,7 +513,6 @@ unsafe fn items_mut<'a>(a: *mut GArray) -> &'a mut [FoldRange] {
 
 /// # Safety
 /// `ranges` is NULL or a GArray of FoldRange.
-#[no_mangle]
 pub unsafe extern "C" fn fold_ranges_normalize(ranges: *mut GArray, n_lines: c_int) {
     if ranges.is_null() {
         return;
@@ -545,7 +542,6 @@ pub unsafe extern "C" fn fold_ranges_normalize(ranges: *mut GArray, n_lines: c_i
 
 /// # Safety
 /// `ranges` is NULL or a GArray of FoldRange.
-#[no_mangle]
 pub unsafe extern "C" fn fold_ranges_innermost(ranges: *const GArray, line: c_int) -> c_int {
     let mut best = -1;
     for (i, r) in glib::array_items::<FoldRange>(ranges).iter().enumerate() {
@@ -561,7 +557,6 @@ pub unsafe extern "C" fn fold_ranges_innermost(ranges: *const GArray, line: c_in
 
 /// # Safety
 /// `ranges` is NULL or a GArray of FoldRange.
-#[no_mangle]
 pub unsafe extern "C" fn fold_ranges_starting(ranges: *const GArray, line: c_int) -> c_int {
     let items = glib::array_items::<FoldRange>(ranges);
     let (mut lo, mut hi) = (0i64, items.len() as i64 - 1);

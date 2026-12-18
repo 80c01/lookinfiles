@@ -623,7 +623,6 @@ fn is_modifier(keyval: c_uint) -> bool {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_latex_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
     if is_modifier(keyval) || !is_latex(tab) || (*tab).mode_state.is_null() || (*tab).buffer.is_null() {
         return FALSE;
@@ -642,7 +641,6 @@ pub unsafe extern "C" fn editor_latex_handle_key(tab: *mut EditorTab, keyval: c_
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab, `pos` NULL or an iterator of its buffer.
-#[no_mangle]
 pub unsafe extern "C" fn editor_latex_match_pair(tab: *mut EditorTab, pos: *mut GtkTextIter) -> Gboolean {
     if !is_latex(tab) || pos.is_null() {
         return FALSE;
@@ -664,7 +662,6 @@ pub unsafe extern "C" fn editor_latex_match_pair(tab: *mut EditorTab, pos: *mut 
 /// # Safety
 /// `tab` is NULL or an editor tab, `args` NULL or a C string, `error` NULL
 /// or a place for an error.
-#[no_mangle]
 pub unsafe extern "C" fn editor_latex_env_command(tab: *mut EditorTab, args: *const c_char, error: *mut *mut c_char)
                                                   -> Gboolean {
     if !is_latex(tab) {
@@ -838,7 +835,6 @@ unsafe extern "C" fn latex_view_free(data: *mut c_void) {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_latex_attach(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).view.is_null() || (*tab).buffer.is_null() || !view_of(tab).is_null() {
         return;

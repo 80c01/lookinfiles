@@ -76,21 +76,18 @@ fn has_type(a: &SftpAttrs, kind: u32) -> Gboolean {
 
 /// # Safety
 /// `a` valid attributes.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_attrs_is_dir(a: *const SftpAttrs) -> Gboolean {
     has_type(&*a, S_IFDIR)
 }
 
 /// # Safety
 /// `a` valid attributes.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_attrs_is_reg(a: *const SftpAttrs) -> Gboolean {
     has_type(&*a, S_IFREG)
 }
 
 /// # Safety
 /// `a` valid attributes.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_attrs_is_link(a: *const SftpAttrs) -> Gboolean {
     has_type(&*a, S_IFLNK)
 }
@@ -101,7 +98,6 @@ unsafe fn append(b: *mut c_void, bytes: &[u8]) {
 
 /// A GByteArray holding the head of a packet: the length (set by
 /// sftp_packet_finish()) and the type
-#[no_mangle]
 pub extern "C" fn sftp_packet_begin(kind: u8) -> *mut c_void {
     // SAFETY: a new array
     unsafe {
@@ -113,14 +109,12 @@ pub extern "C" fn sftp_packet_begin(kind: u8) -> *mut c_void {
 
 /// # Safety
 /// `b` a GByteArray.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_put_u32(b: *mut c_void, v: u32) {
     append(b, &v.to_be_bytes());
 }
 
 /// # Safety
 /// `b` a GByteArray.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_put_u64(b: *mut c_void, v: u64) {
     sftp_put_u32(b, (v >> 32) as u32);
     sftp_put_u32(b, v as u32);
@@ -130,7 +124,6 @@ pub unsafe extern "C" fn sftp_put_u64(b: *mut c_void, v: u64) {
 ///
 /// # Safety
 /// `b` a GByteArray; `data` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_put_data(b: *mut c_void, data: *const c_void, len: usize) {
     sftp_put_u32(b, len as u32);
     if len > 0 {
@@ -140,7 +133,6 @@ pub unsafe extern "C" fn sftp_put_data(b: *mut c_void, data: *const c_void, len:
 
 /// # Safety
 /// `b` a GByteArray; `s` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_put_str(b: *mut c_void, s: *const c_char) {
     let bytes = if s.is_null() { &b""[..] } else { CStr::from_ptr(s).to_bytes() };
     sftp_put_data(b, bytes.as_ptr().cast(), bytes.len());
@@ -148,7 +140,6 @@ pub unsafe extern "C" fn sftp_put_str(b: *mut c_void, s: *const c_char) {
 
 /// # Safety
 /// `b` a GByteArray; `a` NULL (none) or attributes.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_put_attrs(b: *mut c_void, a: *const SftpAttrs) {
     let Some(a) = a.as_ref() else {
         sftp_put_u32(b, 0);
@@ -176,7 +167,6 @@ pub unsafe extern "C" fn sftp_put_attrs(b: *mut c_void, a: *const SftpAttrs) {
 ///
 /// # Safety
 /// `b` from sftp_packet_begin(), not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_packet_finish(b: *mut c_void) -> *mut c_void {
     let a = b.cast::<GByteArray>();
     let len = (*a).len.wrapping_sub(4);
@@ -186,7 +176,6 @@ pub unsafe extern "C" fn sftp_packet_finish(b: *mut c_void) -> *mut c_void {
 
 /// # Safety
 /// `r` a reader; `data` NULL or len bytes that outlive the reads.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_reader_init(r: *mut SftpReader, data: *const c_void, len: usize) {
     *r = SftpReader { p: data.cast(), left: if data.is_null() { 0 } else { len }, ok: 1 };
 }
@@ -205,7 +194,6 @@ unsafe fn take(r: &mut SftpReader, n: usize) -> Option<*const u8> {
 
 /// # Safety
 /// `r` an initialised reader; `v` valid.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_get_u8(r: *mut SftpReader, v: *mut u8) -> Gboolean {
     let Some(x) = take(&mut *r, 1) else { return 0 };
     *v = *x;
@@ -214,7 +202,6 @@ pub unsafe extern "C" fn sftp_get_u8(r: *mut SftpReader, v: *mut u8) -> Gboolean
 
 /// # Safety
 /// `r` an initialised reader; `v` valid.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_get_u32(r: *mut SftpReader, v: *mut u32) -> Gboolean {
     let Some(x) = take(&mut *r, 4) else { return 0 };
     *v = u32::from_be_bytes(*x.cast::<[u8; 4]>());
@@ -223,7 +210,6 @@ pub unsafe extern "C" fn sftp_get_u32(r: *mut SftpReader, v: *mut u32) -> Gboole
 
 /// # Safety
 /// `r` an initialised reader; `v` valid.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_get_u64(r: *mut SftpReader, v: *mut u64) -> Gboolean {
     let (mut hi, mut lo) = (0u32, 0u32);
     if sftp_get_u32(r, &mut hi) == 0 || sftp_get_u32(r, &mut lo) == 0 {
@@ -237,7 +223,6 @@ pub unsafe extern "C" fn sftp_get_u64(r: *mut SftpReader, v: *mut u64) -> Gboole
 ///
 /// # Safety
 /// `r` an initialised reader; `data`, `len` valid.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_get_data(r: *mut SftpReader, data: *mut *const u8, len: *mut u32) -> Gboolean {
     let mut n = 0u32;
     if sftp_get_u32(r, &mut n) == 0 {
@@ -253,7 +238,6 @@ pub unsafe extern "C" fn sftp_get_data(r: *mut SftpReader, data: *mut *const u8,
 ///
 /// # Safety
 /// `r` an initialised reader.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_get_str(r: *mut SftpReader) -> *mut c_char {
     let (mut data, mut len) = (std::ptr::null(), 0u32);
     if sftp_get_data(r, &mut data, &mut len) == 0 {
@@ -264,7 +248,6 @@ pub unsafe extern "C" fn sftp_get_str(r: *mut SftpReader) -> *mut c_char {
 
 /// # Safety
 /// `r` an initialised reader; `a` valid.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_get_attrs(r: *mut SftpReader, a: *mut SftpAttrs) -> Gboolean {
     *a = SftpAttrs::default();
     let a = &mut *a;
@@ -305,7 +288,6 @@ pub unsafe extern "C" fn sftp_get_attrs(r: *mut SftpReader, a: *mut SftpAttrs) -
 ///
 /// # Safety
 /// `message` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_status_error(code: u32, message: *const c_char) -> *mut GError {
     let (gcode, fallback) = match code {
         NO_SUCH_FILE => (IO_ERROR_NOT_FOUND, tr("no such file or folder")),

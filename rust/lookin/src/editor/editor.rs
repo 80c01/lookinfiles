@@ -194,7 +194,6 @@ unsafe fn switch_to(app: *mut AppData, t: *mut EditorTab) -> *mut EditorTab {
 ///
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn editor_toggle_line_numbers(app: *mut AppData, tab: *mut EditorTab) {
     let tab = if tab.is_null() { editor_current_tab(app) } else { tab };
     if tab.is_null() || (*tab).view.is_null() {
@@ -206,7 +205,6 @@ pub unsafe extern "C" fn editor_toggle_line_numbers(app: *mut AppData, tab: *mut
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_current_tab(app: *mut AppData) -> *mut EditorTab {
     if app.is_null() || (*app).editors.is_null() {
         return null_mut();
@@ -259,7 +257,6 @@ pub unsafe extern "C" fn editor_current_tab(app: *mut AppData) -> *mut EditorTab
 
 /// # Safety
 /// `data` NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn on_editor_modified_changed(_buffer: *mut GtkTextBuffer, data: *mut c_void) {
     let tab = data as *mut EditorTab;
     if tab.is_null() {
@@ -282,7 +279,6 @@ pub unsafe extern "C" fn on_editor_modified_changed(_buffer: *mut GtkTextBuffer,
 
 /// # Safety
 /// `buffer` a GtkSourceBuffer (with GtkSourceView), `name` NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_apply_language(buffer: *mut GtkTextBuffer, name: *const c_char) {
     #[cfg(have_gsv)]
     {
@@ -301,7 +297,6 @@ pub unsafe extern "C" fn editor_apply_language(buffer: *mut GtkTextBuffer, name:
 
 /// # Safety
 /// Called from the interface thread.
-#[no_mangle]
 pub unsafe extern "C" fn editor_set_open_hook(hook: EditorOpenHook) {
     OPEN_HOOK = hook;
 }
@@ -318,7 +313,6 @@ unsafe fn open_by_hook(app: *mut AppData, name: *const c_char, full: *const c_ch
 /// # Safety
 /// `app` NULL or the application, `name` / `full` NULL or strings,
 /// `keep_focus` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn editor_open_dedicated(app: *mut AppData, name: *const c_char, full: *const c_char,
                                                keep_focus: *mut GtkWidget) -> *mut EditorTab {
     if app.is_null() || full.is_null() {
@@ -423,7 +417,6 @@ unsafe fn editor_tab_add_page(app: *mut AppData, tab: *mut EditorTab, target_nb:
 
 /// # Safety
 /// `app` NULL or the application, `name` / `full` NULL or strings.
-#[no_mangle]
 pub unsafe extern "C" fn editor_open_file(app: *mut AppData, name: *const c_char, full: *const c_char) {
     if !app.is_null() && !full.is_null() && open_by_hook(app, name, full, false) {
         return;
@@ -439,7 +432,6 @@ unsafe fn viewer_message(app: *mut AppData, msg: Vec<u8>) {
 
 /// # Safety
 /// `app` the application, `name` / `full` NULL or strings.
-#[no_mangle]
 pub unsafe extern "C" fn editor_open_text_file(app: *mut AppData, name: *const c_char, full: *const c_char) {
     let kind = if glib::g_strcmp0(full, preview_state_path(app)) == 0 {
         preview_state_kind(app)
@@ -513,7 +505,6 @@ pub unsafe extern "C" fn editor_open_text_file(app: *mut AppData, name: *const c
 /// # Safety
 /// `app` the application, `name` / `full` strings, `contents` (len bytes and
 /// a NUL) allocated with g_malloc, taken.
-#[no_mangle]
 pub unsafe extern "C" fn editor_open_contents(app: *mut AppData, name: *const c_char, full: *const c_char,
                                               mut contents: *mut c_char, mut len: usize) {
     let target_nb = editor_target_notebook(app);
@@ -591,7 +582,6 @@ unsafe fn bytes_or_null(s: *const c_char) -> Vec<u8> {
 
 /// # Safety
 /// `app` NULL or the application, `name` NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_open_buffer(app: *mut AppData, name: *const c_char, mode: EditorMode) -> *mut EditorTab {
     if app.is_null() || name.is_null() {
         return null_mut();
@@ -627,7 +617,6 @@ pub unsafe extern "C" fn editor_open_buffer(app: *mut AppData, name: *const c_ch
 
 /// # Safety
 /// `app` NULL or the application, `nb` NULL or a notebook.
-#[no_mangle]
 pub unsafe extern "C" fn editor_open_untitled(app: *mut AppData, nb: *mut GtkNotebook, mode: EditorMode) -> *mut EditorTab {
     editor_open_untitled_as(app, nb, mode, null_mut())
 }
@@ -635,7 +624,6 @@ pub unsafe extern "C" fn editor_open_untitled(app: *mut AppData, nb: *mut GtkNot
 /// # Safety
 /// `app` NULL or the application, `nb` NULL or a notebook, `extension` NULL
 /// or a string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_open_untitled_as(app: *mut AppData, nb: *mut GtkNotebook, mode: EditorMode,
                                                  extension: *const c_char) -> *mut EditorTab {
     if app.is_null() || nb.is_null() {
@@ -681,7 +669,6 @@ pub unsafe extern "C" fn editor_open_untitled_as(app: *mut AppData, nb: *mut Gtk
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn editor_split_tab(app: *mut AppData, tab: *mut EditorTab, dir: EditorMoveDirection) {
     if app.is_null() {
         return;
@@ -715,7 +702,6 @@ pub unsafe extern "C" fn editor_split_tab(app: *mut AppData, tab: *mut EditorTab
 
 /// # Safety
 /// `app` the application, `tab` one of its tabs, `nb` an editor notebook.
-#[no_mangle]
 pub unsafe extern "C" fn editor_add_view(app: *mut AppData, tab: *mut EditorTab, nb: *mut GtkNotebook) -> *mut EditorTab {
     let twin: *mut EditorTab = glib::g_malloc0(std::mem::size_of::<EditorTab>()).cast();
     (*twin).path = glib::g_strdup((*tab).path);
@@ -745,7 +731,6 @@ pub unsafe extern "C" fn editor_add_view(app: *mut AppData, tab: *mut EditorTab,
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn editor_close_other_views(app: *mut AppData, tab: *mut EditorTab) -> c_int {
     if app.is_null() || tab.is_null() {
         return 0;
@@ -766,7 +751,6 @@ pub unsafe extern "C" fn editor_close_other_views(app: *mut AppData, tab: *mut E
 
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_find_tab(app: *mut AppData, path: *const c_char) -> *mut EditorTab {
     if app.is_null() || path.is_null() {
         return null_mut();
@@ -808,7 +792,6 @@ unsafe extern "C" fn unref(data: *mut c_void) {
 
 /// # Safety
 /// `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_center_cursor(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).view.is_null() || (*tab).buffer.is_null() {
         return;
@@ -823,7 +806,6 @@ pub unsafe extern "C" fn editor_center_cursor(tab: *mut EditorTab) {
 
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_open_at(app: *mut AppData, path: *const c_char, line: c_int, index: c_int) -> *mut EditorTab {
     if app.is_null() || path.is_null() {
         return null_mut();
@@ -883,7 +865,6 @@ unsafe extern "C" fn emit_status_changed_idle(data: *mut c_void) -> Gboolean {
 
 /// # Safety
 /// `notebook` a notebook, `data` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn on_editor_switch_page_changed(notebook: *mut GtkNotebook, _page: *mut GtkWidget, page_num: c_uint,
                                                        data: *mut c_void) {
     let app = data as *mut AppData;
@@ -935,7 +916,6 @@ pub unsafe extern "C" fn on_editor_switch_page_changed(notebook: *mut GtkNoteboo
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn editor_confirm_discard(app: *mut AppData, tab: *mut EditorTab) -> Gboolean {
     if tab.is_null() || (*tab).is_buffer != FALSE || gtk::gtk_text_buffer_get_modified((*tab).buffer) == FALSE {
         return TRUE;
@@ -970,7 +950,6 @@ pub unsafe extern "C" fn editor_confirm_discard(app: *mut AppData, tab: *mut Edi
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs (freed).
-#[no_mangle]
 pub unsafe extern "C" fn editor_close_tab(app: *mut AppData, tab: *mut EditorTab) {
     if app.is_null() || tab.is_null() {
         return;
@@ -1054,7 +1033,6 @@ pub unsafe extern "C" fn editor_close_tab(app: *mut AppData, tab: *mut EditorTab
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_close_page(app: *mut AppData, page: c_int) {
     if app.is_null() || page < 0 {
         return;
@@ -1075,7 +1053,6 @@ pub unsafe extern "C" fn editor_close_page(app: *mut AppData, page: c_int) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_close_current(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -1088,7 +1065,6 @@ pub unsafe extern "C" fn editor_close_current(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_detach_tabs(app: *mut AppData) -> *mut GtkWidget {
     if app.is_null() {
         return null_mut();
@@ -1128,7 +1104,6 @@ pub unsafe extern "C" fn editor_detach_tabs(app: *mut AppData) -> *mut GtkWidget
 /// # Safety
 /// `app` NULL or the application, `editors` a list of tabs (taken), `panel`
 /// NULL or a widget (its reference taken).
-#[no_mangle]
 pub unsafe extern "C" fn editor_attach_tabs(app: *mut AppData, editors: *mut glib::GList, panel: *mut GtkWidget) {
     if app.is_null() {
         if !panel.is_null() {
@@ -1180,7 +1155,6 @@ pub unsafe extern "C" fn editor_attach_tabs(app: *mut AppData, editors: *mut gli
 
 /// # Safety
 /// `app` NULL or the application, `editors` a list of tabs.
-#[no_mangle]
 pub unsafe extern "C" fn editor_confirm_discard_workspace(app: *mut AppData, editors: *mut glib::GList) -> Gboolean {
     let mut l = editors;
     while !l.is_null() {
@@ -1203,7 +1177,6 @@ pub unsafe extern "C" fn editor_confirm_discard_workspace(app: *mut AppData, edi
 
 /// # Safety
 /// `app` NULL or the application, `editors` a list of tabs (freed with them).
-#[no_mangle]
 pub unsafe extern "C" fn editor_free_tabs(app: *mut AppData, editors: *mut glib::GList, detach_first: Gboolean) {
     if detach_first != FALSE && !app.is_null() {
         let panel = editor_detach_tabs(app);
@@ -1241,7 +1214,6 @@ pub unsafe extern "C" fn editor_free_tabs(app: *mut AppData, editors: *mut glib:
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_set_tab_mode(app: *mut AppData, tab: *mut EditorTab, mode: EditorMode) {
     if tab.is_null() {
         return;
@@ -1291,7 +1263,6 @@ unsafe fn dock_page_to_keep(app: *mut AppData, dedicated: bool) -> *mut GtkWidge
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_set_dedicated(app: *mut AppData, dedicated: Gboolean) {
     if app.is_null() || (*app).notebook.is_null() {
         return;
@@ -1355,7 +1326,6 @@ pub unsafe extern "C" fn editor_set_dedicated(app: *mut AppData, dedicated: Gboo
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_toggle_dedicated(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -1365,7 +1335,6 @@ pub unsafe extern "C" fn editor_toggle_dedicated(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_save_all_buffers(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -1437,21 +1406,18 @@ unsafe fn save_current_impl(app: *mut AppData, check_disk: bool) -> Gboolean {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_save_current(app: *mut AppData) -> Gboolean {
     save_current_impl(app, true)
 }
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_save_current_force(app: *mut AppData) -> Gboolean {
     save_current_impl(app, false)
 }
 
 /// # Safety
 /// `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tab_updates_preview(tab: *const EditorTab) -> Gboolean {
     if tab.is_null() || (*tab).path.is_null() || (*tab).is_buffer != FALSE {
         return FALSE;
@@ -1463,7 +1429,6 @@ pub unsafe extern "C" fn editor_tab_updates_preview(tab: *const EditorTab) -> Gb
 
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_preview_paused(app: *mut AppData, path: *const c_char) -> Gboolean {
     if app.is_null() || path.is_null() {
         return FALSE;
@@ -1478,7 +1443,6 @@ pub unsafe extern "C" fn editor_preview_paused(app: *mut AppData, path: *const c
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_set_preview_paused(app: *mut AppData, tab: *mut EditorTab, paused: Gboolean) {
     if app.is_null() || tab.is_null() || (*tab).path.is_null() {
         return;
@@ -1497,7 +1461,6 @@ pub unsafe extern "C" fn editor_set_preview_paused(app: *mut AppData, tab: *mut 
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_set_all_preview_paused(app: *mut AppData, paused: Gboolean) {
     if app.is_null() {
         return;
@@ -1511,7 +1474,6 @@ pub unsafe extern "C" fn editor_set_all_preview_paused(app: *mut AppData, paused
 
 /// # Safety
 /// `tab` a tab, `path` a string, `error` NULL or a place for an error.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tab_write(tab: *mut EditorTab, path: *const c_char, error: *mut *mut glib::GError) -> Gboolean {
     let text = editor_tab_file_text(tab);
     let ok = file_save_text(path, text, -1, error.cast());

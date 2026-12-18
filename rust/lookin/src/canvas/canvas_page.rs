@@ -112,7 +112,6 @@ unsafe fn ptr_array_of(v: &[*mut CanvasItem]) -> *mut GPtrArray {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_new(app: *mut AppData) -> *mut CanvasPage {
     let p = gl::g_malloc0(std::mem::size_of::<CanvasPage>()) as *mut CanvasPage;
     (*p).app = app;
@@ -124,7 +123,6 @@ pub unsafe extern "C" fn canvas_page_new(app: *mut AppData) -> *mut CanvasPage {
 
 /// # Safety
 /// `p` from canvas_page_new().
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_free(p: *mut CanvasPage) {
     if (*p).save_source != 0 {
         gl::g_source_remove((*p).save_source);
@@ -166,7 +164,6 @@ pub unsafe extern "C" fn canvas_page_free(p: *mut CanvasPage) {
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_focused_widget(p: *mut CanvasPage) -> *mut Widget {
     let root = gtk::gtk_widget_get_root((*p).root);
     if root.is_null() {
@@ -178,7 +175,6 @@ pub unsafe extern "C" fn canvas_page_focused_widget(p: *mut CanvasPage) -> *mut 
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_focused_item(p: *mut CanvasPage) -> *mut CanvasItem {
     let f = canvas_page_focused_widget(p);
     if !f.is_null() && gtk::gtk_widget_is_ancestor(f, (*p).surface) != 0 {
@@ -193,7 +189,6 @@ pub unsafe extern "C" fn canvas_page_focused_item(p: *mut CanvasPage) -> *mut Ca
 ///
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_current_item(p: *mut CanvasPage) -> *mut CanvasItem {
     let it = canvas_page_focused_item(p);
     if !it.is_null() {
@@ -207,7 +202,6 @@ pub unsafe extern "C" fn canvas_page_current_item(p: *mut CanvasPage) -> *mut Ca
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_restore_focus(p: *mut CanvasPage) {
     if !(*p).last_focus.is_null() && gtk::gtk_widget_is_ancestor((*p).last_focus, (*p).surface) != 0 {
         gtk::gtk_widget_grab_focus((*p).last_focus);
@@ -216,7 +210,6 @@ pub unsafe extern "C" fn canvas_page_restore_focus(p: *mut CanvasPage) {
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_deselect(p: *mut CanvasPage) {
     canvas_page_selection_clear(p);
     clear_last_focus(p);
@@ -228,7 +221,6 @@ pub unsafe extern "C" fn canvas_page_deselect(p: *mut CanvasPage) {
 
 /// # Safety
 /// `p` a page with its widgets, `from` NULL or one of its items.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_focus_next(p: *mut CanvasPage, from: *mut CanvasItem, step: c_int) {
     let start = if from.is_null() { null_mut() } else { (*from).frame };
     let mut w = start;
@@ -278,7 +270,6 @@ unsafe fn set_remove(p: *mut CanvasPage, it: *mut CanvasItem) {
 
 /// # Safety
 /// `p` a page.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_selection_clear(p: *mut CanvasPage) {
     for i in 0..(*(*p).selection).len {
         gtk::gtk_widget_remove_css_class(ptr_index::<Widget>((*p).selection, i), CANVAS_SELECTED_CLASS.as_ptr());
@@ -288,7 +279,6 @@ pub unsafe extern "C" fn canvas_page_selection_clear(p: *mut CanvasPage) {
 
 /// # Safety
 /// `p` a page with its widgets, `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_is_selected(p: *mut CanvasPage, it: *mut CanvasItem) -> Gboolean {
     (!it.is_null() && (in_set(p, it) || it == canvas_page_current_item(p))) as Gboolean
 }
@@ -297,7 +287,6 @@ pub unsafe extern "C" fn canvas_page_is_selected(p: *mut CanvasPage, it: *mut Ca
 ///
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_selected(p: *mut CanvasPage) -> *mut GPtrArray {
     let current = canvas_page_current_item(p);
     let sel: Vec<_> = items(p).into_iter().filter(|&it| it == current || in_set(p, it)).collect();
@@ -306,7 +295,6 @@ pub unsafe extern "C" fn canvas_page_selected(p: *mut CanvasPage) -> *mut GPtrAr
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_selected_unlocked(p: *mut CanvasPage) -> *mut GPtrArray {
     let a = canvas_page_selected(p);
     let mut i = (*a).len;
@@ -321,7 +309,6 @@ pub unsafe extern "C" fn canvas_page_selected_unlocked(p: *mut CanvasPage) -> *m
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_toggle_lock(p: *mut CanvasPage) {
     let a = canvas_page_selected(p);
     let sel = ptrs(a);
@@ -381,7 +368,6 @@ unsafe fn next_group(p: *mut CanvasPage) -> c_int {
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_selected_movable(p: *mut CanvasPage) -> *mut GPtrArray {
     let a = canvas_page_selected_unlocked(p);
     // A group with a locked block stays where it is, all of it
@@ -400,7 +386,6 @@ pub unsafe extern "C" fn canvas_page_selected_movable(p: *mut CanvasPage) -> *mu
 
 /// # Safety
 /// `p` a page with its widgets, `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_select_alone(p: *mut CanvasPage, it: *mut CanvasItem) {
     canvas_page_selection_clear(p);
     if it.is_null() || (*it).group <= 0 {
@@ -424,7 +409,6 @@ unsafe fn align_units(sel: &[*mut CanvasItem]) -> c_uint {
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_can_group(p: *mut CanvasPage) -> Gboolean {
     let a = canvas_page_selected(p);
     let sel = ptrs(a);
@@ -434,7 +418,6 @@ pub unsafe extern "C" fn canvas_page_can_group(p: *mut CanvasPage) -> Gboolean {
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_can_ungroup(p: *mut CanvasPage) -> Gboolean {
     let a = canvas_page_selected(p);
     let sel = ptrs(a);
@@ -444,7 +427,6 @@ pub unsafe extern "C" fn canvas_page_can_ungroup(p: *mut CanvasPage) -> Gboolean
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_group_selected(p: *mut CanvasPage) {
     if canvas_page_can_group(p) == 0 {
         return;
@@ -463,7 +445,6 @@ pub unsafe extern "C" fn canvas_page_group_selected(p: *mut CanvasPage) {
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_ungroup_selected(p: *mut CanvasPage) {
     if canvas_page_can_ungroup(p) == 0 {
         return;
@@ -485,7 +466,6 @@ pub unsafe extern "C" fn canvas_page_ungroup_selected(p: *mut CanvasPage) {
 
 /// # Safety
 /// `p` a page with its widgets, `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_select_toggle(p: *mut CanvasPage, it: *mut CanvasItem) {
     if it.is_null() {
         return;
@@ -525,7 +505,6 @@ pub unsafe extern "C" fn canvas_page_select_toggle(p: *mut CanvasPage, it: *mut 
 
 /// # Safety
 /// `it` an item with its frame; the outputs are valid.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_item_box(it: *mut CanvasItem, x: *mut c_int, y: *mut c_int, w: *mut c_int,
                                               h: *mut c_int) {
     *x = (*it).x;
@@ -536,7 +515,6 @@ pub unsafe extern "C" fn canvas_page_item_box(it: *mut CanvasItem, x: *mut c_int
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_select_box(p: *mut CanvasPage, x: c_int, y: c_int, w: c_int, h: c_int,
                                                 extend: Gboolean) {
     if extend != 0 {
@@ -569,7 +547,6 @@ pub unsafe extern "C" fn canvas_page_select_box(p: *mut CanvasPage, x: c_int, y:
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_select_all(p: *mut CanvasPage) {
     canvas_page_selection_clear(p);
     let mut last = null_mut();
@@ -589,7 +566,6 @@ pub unsafe extern "C" fn canvas_page_select_all(p: *mut CanvasPage) {
 
 /// # Safety
 /// `p` a page with its widgets, `f` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_focus_changed(p: *mut CanvasPage, f: *mut Widget) {
     if f.is_null() || gtk::gtk_widget_is_ancestor(f, (*p).surface) == 0 {
         return;
@@ -610,7 +586,6 @@ pub unsafe extern "C" fn canvas_page_focus_changed(p: *mut CanvasPage, f: *mut W
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_update_extent(p: *mut CanvasPage) {
     // After any change: the bound arrows follow their blocks
     canvas_bind_follow((*p).surface);
@@ -628,7 +603,6 @@ pub unsafe extern "C" fn canvas_page_update_extent(p: *mut CanvasPage) {
 ///
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_state(p: *mut CanvasPage) -> *mut c_char {
     let doc = canvas_items_to_doc((*p).surface);
     let xml = canvas_doc_to_xml(doc);
@@ -638,7 +612,6 @@ pub unsafe extern "C" fn canvas_page_state(p: *mut CanvasPage) -> *mut c_char {
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_remember(p: *mut CanvasPage) {
     if (*p).loading != 0 || (*p).dir.is_null() {
         return;
@@ -650,7 +623,6 @@ pub unsafe extern "C" fn canvas_page_remember(p: *mut CanvasPage) {
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_save_now(p: *mut CanvasPage) -> Gboolean {
     if (*p).save_source != 0 {
         gl::g_source_remove((*p).save_source);
@@ -688,7 +660,6 @@ unsafe extern "C" fn on_save_timeout(data: gl::gpointer) -> gl::gboolean {
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_schedule_save(p: *mut CanvasPage) {
     if (*p).loading != 0 || (*p).dir.is_null() {
         return;
@@ -704,7 +675,6 @@ pub unsafe extern "C" fn canvas_page_schedule_save(p: *mut CanvasPage) {
 ///
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_prune_media(p: *mut CanvasPage) {
     if (*p).dir.is_null() || (*p).closed != 0 {
         return;
@@ -804,7 +774,6 @@ unsafe fn add_blocks(p: *mut CanvasPage, doc: *mut CanvasDoc) {
 
 /// # Safety
 /// `p` a page with its widgets; `dir` a note folder; `title` NULL or text.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_load(p: *mut CanvasPage, dir: *const c_char, title: *const c_char) {
     canvas_page_save_now(p);
     canvas_page_prune_media(p);
@@ -862,7 +831,6 @@ unsafe fn restore(p: *mut CanvasPage, state: *mut c_char) {
 ///
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_undo(p: *mut CanvasPage, redo: Gboolean) {
     if !(*p).drag_item.is_null() || !(*p).draw_item.is_null() || (*p).erasing != 0 || !(*p).band.is_null() {
         return;
@@ -880,7 +848,6 @@ pub unsafe extern "C" fn canvas_page_undo(p: *mut CanvasPage, redo: Gboolean) {
 
 /// # Safety
 /// `it` an item on its page.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_remove_item(it: *mut CanvasItem) {
     let p = (*it).page;
     canvas_page_remember(p);
@@ -895,7 +862,6 @@ pub unsafe extern "C" fn canvas_page_remove_item(it: *mut CanvasItem) {
 ///
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_selected_doc(p: *mut CanvasPage) -> *mut CanvasDoc {
     let a = canvas_page_selected(p);
     let sel = ptrs(a);
@@ -950,7 +916,6 @@ unsafe fn copy_picture(p: *mut CanvasPage, from_dir: *const c_char, src: *const 
 /// # Safety
 /// `p` a page with its widgets, `doc` NULL or a document, `from_dir` NULL
 /// or a folder.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_add_copies(p: *mut CanvasPage, doc: *mut CanvasDoc, dx: c_int, dy: c_int,
                                                 from_dir: *const c_char) -> c_uint {
     if (*p).dir.is_null() || doc.is_null() || (*(*doc).blocks).len == 0 {
@@ -1015,7 +980,6 @@ pub unsafe extern "C" fn canvas_page_add_copies(p: *mut CanvasPage, doc: *mut Ca
 ///
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_remove_selected(p: *mut CanvasPage) {
     let a = canvas_page_selected_unlocked(p);
     let sel = ptrs(a);
@@ -1050,7 +1014,6 @@ unsafe fn sibling_block(mut w: *mut Widget, step: c_int) -> *mut Widget {
 ///
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_reorder_selected(p: *mut CanvasPage, where_: c_int) {
     let a = canvas_page_selected(p);
     let sel = ptrs(a);
@@ -1089,7 +1052,6 @@ pub unsafe extern "C" fn canvas_page_reorder_selected(p: *mut CanvasPage, where_
 ///
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_move_selected(p: *mut CanvasPage, mut dx: c_int, mut dy: c_int) {
     let a = canvas_page_selected_movable(p);
     let sel = ptrs(a);
@@ -1117,7 +1079,6 @@ pub unsafe extern "C" fn canvas_page_move_selected(p: *mut CanvasPage, mut dx: c
 ///
 /// # Safety
 /// `p` a page with its widgets; `x`, `y` valid.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_new_position(p: *mut CanvasPage, at_pointer: Gboolean, x: *mut c_int,
                                                   y: *mut c_int) {
     let sel = canvas_page_focused_item(p);
@@ -1144,7 +1105,6 @@ unsafe fn add_new(p: *mut CanvasPage, b: *const CanvasBlock) -> *mut CanvasItem 
 
 /// # Safety
 /// `p` a page with its widgets, `text` UTF-8.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_new_text_box(p: *mut CanvasPage, x: c_int, y: c_int, text: *const c_char)
                                                   -> *mut CanvasItem {
     canvas_page_remember(p);
@@ -1157,7 +1117,6 @@ pub unsafe extern "C" fn canvas_page_new_text_box(p: *mut CanvasPage, x: c_int, 
 
 /// # Safety
 /// `it` an item, `style` valid.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_apply_style(it: *mut CanvasItem, style: *const CanvasShapeStyle) {
     gl::g_free((*it).stroke_color.cast());
     (*it).stroke_color = gl::g_strdup((*style).stroke_color);
@@ -1171,7 +1130,6 @@ pub unsafe extern "C" fn canvas_page_apply_style(it: *mut CanvasItem, style: *co
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_new_shape(p: *mut CanvasPage, x: c_int, y: c_int, w: c_int, h: c_int,
                                                shape_type: c_int) -> *mut CanvasItem {
     canvas_page_remember(p);
@@ -1187,7 +1145,6 @@ pub unsafe extern "C" fn canvas_page_new_shape(p: *mut CanvasPage, x: c_int, y: 
 
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_new_table(p: *mut CanvasPage, x: c_int, y: c_int, rows: c_int, cols: c_int)
                                                -> *mut CanvasItem {
     canvas_page_remember(p);
@@ -1200,7 +1157,6 @@ pub unsafe extern "C" fn canvas_page_new_table(p: *mut CanvasPage, x: c_int, y: 
 
 /// # Safety
 /// `p` a page with its widgets, `src` a path in the note.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_new_picture(p: *mut CanvasPage, src: *const c_char, x: c_int, y: c_int,
                                                  mut width: c_int, mut height: c_int) -> *mut CanvasItem {
     if width <= 0 || height <= 0 {
@@ -1238,7 +1194,6 @@ unsafe extern "C" fn on_crop_applied(x: f64, y: f64, w: f64, h: f64, user_data: 
 
 /// # Safety
 /// `p` a page with its widgets, `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_open_crop(p: *mut CanvasPage, it: *mut CanvasItem) {
     if it.is_null() || (*it).kind != CANVAS_BLOCK_IMAGE || (*it).src.is_null() || (*p).dir.is_null() {
         return;
@@ -1264,7 +1219,6 @@ fn closed_shape(shape_type: c_int) -> bool {
 ///
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_update_format(p: *mut CanvasPage) {
     let it = canvas_page_current_item(p);
     if it.is_null() || (*it).kind != CANVAS_BLOCK_TEXT || (*it).buffer.is_null() {
@@ -1280,7 +1234,6 @@ pub unsafe extern "C" fn canvas_page_update_format(p: *mut CanvasPage) {
 ///
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_update_props(p: *mut CanvasPage) {
     if (*p).props.is_null() {
         return;
@@ -1334,7 +1287,6 @@ pub unsafe extern "C" fn canvas_page_update_props(p: *mut CanvasPage) {
 ///
 /// # Safety
 /// `p` a page with its widgets.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_page_set_tool(p: *mut CanvasPage, tool: CanvasTool) {
     (*p).tool = tool;
     canvas_toolbar_set_tool((*p).toolbar.cast(), tool);

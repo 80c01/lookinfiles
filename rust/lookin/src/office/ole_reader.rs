@@ -382,7 +382,6 @@ fn empty(data: *mut c_void, map: *mut c_void, buf: *const u8, len: usize) -> Box
 
 /// # Safety
 /// `path` is a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn ole_reader_open(path: *const c_char, error: *mut *mut c_void) -> *mut OleReader {
     let map = g_mapped_file_new(path, 0, error);
     if map.is_null() {
@@ -393,7 +392,6 @@ pub unsafe extern "C" fn ole_reader_open(path: *const c_char, error: *mut *mut c
 
 /// # Safety
 /// `data` is a GBytes (a reference is kept); `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn ole_reader_new_from_bytes(data: *mut c_void, error: *mut *mut c_void) -> *mut OleReader {
     let data = g_bytes_ref(data);
     let mut len = 0;
@@ -403,7 +401,6 @@ pub unsafe extern "C" fn ole_reader_new_from_bytes(data: *mut c_void, error: *mu
 
 /// # Safety
 /// `ole` is NULL or from ole_reader_open() / ole_reader_new_from_bytes().
-#[no_mangle]
 pub unsafe extern "C" fn ole_reader_free(ole: *mut OleReader) {
     if !ole.is_null() {
         drop(Box::from_raw(ole));
@@ -412,14 +409,12 @@ pub unsafe extern "C" fn ole_reader_free(ole: *mut OleReader) {
 
 /// # Safety
 /// `ole` is NULL or an OleReader.
-#[no_mangle]
 pub unsafe extern "C" fn ole_reader_get_n_entries(ole: *const OleReader) -> c_uint {
     ole.as_ref().map_or(0, |o| o.order.len() as c_uint)
 }
 
 /// # Safety
 /// `ole` is NULL or an OleReader; `info` points to an OleEntryInfo.
-#[no_mangle]
 pub unsafe extern "C" fn ole_reader_get_info(ole: *const OleReader, i: c_uint, info: *mut OleEntryInfo) -> Gboolean {
     let Some(d) = ole.as_ref().and_then(|o| o.entry(i)) else { return 0 };
     *info = OleEntryInfo {
@@ -434,7 +429,6 @@ pub unsafe extern "C" fn ole_reader_get_info(ole: *const OleReader, i: c_uint, i
 
 /// # Safety
 /// `ole` is NULL or an OleReader; `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ole_reader_find(ole: *const OleReader, path: *const c_char) -> c_int {
     match (ole.as_ref(), cstr(path)) {
         (Some(o), Some(p)) => o.find(p).map_or(-1, |i| i as c_int),
@@ -444,14 +438,12 @@ pub unsafe extern "C" fn ole_reader_find(ole: *const OleReader, path: *const c_c
 
 /// # Safety
 /// As ole_reader_find().
-#[no_mangle]
 pub unsafe extern "C" fn ole_reader_has(ole: *const OleReader, path: *const c_char) -> Gboolean {
     (ole_reader_find(ole, path) >= 0) as Gboolean
 }
 
 /// # Safety
 /// `ole` is NULL or an OleReader.
-#[no_mangle]
 pub unsafe extern "C" fn ole_reader_get_root_clsid(ole: *const OleReader) -> *const u8 {
     match ole.as_ref() {
         Some(o) if o.dir[0].clsid.iter().any(|&b| b != 0) => o.dir[0].clsid.as_ptr(),
@@ -484,7 +476,6 @@ unsafe fn read_mini(o: &mut OleReader, start: u32, size: usize, error: *mut *mut
 
 /// # Safety
 /// `ole` is NULL or an OleReader; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn ole_reader_read_entry(ole: *mut OleReader, i: c_uint, max_size: usize, error: *mut *mut c_void) -> *mut c_void {
     let Some(o) = ole.as_mut() else {
         set_error(error, IO_ERROR_NOT_FOUND, tr("no such stream").as_bytes());
@@ -535,7 +526,6 @@ pub unsafe extern "C" fn ole_reader_read_entry(ole: *mut OleReader, i: c_uint, m
 /// # Safety
 /// `ole` is NULL or an OleReader; `path` NULL or a C string; `error` NULL
 /// or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn ole_reader_read(ole: *mut OleReader, path: *const c_char, max_size: usize, error: *mut *mut c_void) -> *mut c_void {
     let i = ole_reader_find(ole, path);
     if i < 0 {

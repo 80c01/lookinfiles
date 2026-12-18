@@ -71,7 +71,6 @@ unsafe fn ask_name(app: *mut AppData, initial: *const c_char) -> *mut c_char {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn session_bookmark_save(app: *mut AppData) {
     if bookmarks_loaded(app) == FALSE {
         return;
@@ -118,7 +117,6 @@ pub unsafe extern "C" fn session_bookmark_save(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn session_bookmark_open(app: *mut AppData) {
     if app.is_null() {
         return;

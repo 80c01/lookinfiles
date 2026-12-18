@@ -139,7 +139,6 @@ pub struct CsvData {
 
 /// # Safety
 /// `text` is NULL or a C string; `name` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn csv_sniff_separator(text: *const c_char, len: usize, name: *const c_char) -> c_char {
     let text: &[u8] = if text.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len) };
     sniff_separator(text, cstr(name)) as c_char
@@ -147,7 +146,6 @@ pub unsafe extern "C" fn csv_sniff_separator(text: *const c_char, len: usize, na
 
 /// # Safety
 /// `text` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn csv_parse(text: *const c_char, len: usize, separator: c_char, max_rows: c_uint) -> *mut CsvData {
     let text: &[u8] = if text.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len) };
     let p = parse(text, separator as u8, max_rows);
@@ -163,7 +161,6 @@ extern "C" {
 
 /// # Safety
 /// `data` is NULL or from csv_parse().
-#[no_mangle]
 pub unsafe extern "C" fn csv_data_free(data: *mut CsvData) {
     if !data.is_null() {
         g_ptr_array_free((*data).rows, 1);
@@ -187,7 +184,6 @@ unsafe fn cells<'a>(row: *mut c_char) -> Vec<&'a [u8]> {
 
 /// # Safety
 /// `data` is from csv_parse().
-#[no_mangle]
 pub unsafe extern "C" fn csv_has_header(data: *const CsvData) -> Gboolean {
     let rows = glib::ptr_array_items::<c_char>((*data).rows);
     if rows.len() < 2 {
@@ -206,7 +202,6 @@ pub unsafe extern "C" fn csv_has_header(data: *const CsvData) -> Gboolean {
     distinct as Gboolean
 }
 
-#[no_mangle]
 pub extern "C" fn csv_separator_name(separator: c_char) -> *const c_char {
     match separator as u8 {
         b'\t' => nc("csv separator", c"tab"),

@@ -384,7 +384,6 @@ unsafe fn add_pending(c: *mut LspClient, func: Option<LspResponseFunc>, data: *m
 
 /// # Safety
 /// As lsp_client_new_mapped() without a mapping.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_new(
     argv: *mut *mut c_char,
     root: *const c_char,
@@ -399,7 +398,6 @@ pub unsafe extern "C" fn lsp_client_new(
 /// `argv` is NULL or a NULL-terminated vector of C strings; `root`,
 /// `map_local` and `map_remote` NULL or C strings; `error` NULL or a
 /// GError location.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_new_mapped(
     argv: *mut *mut c_char,
     root: *const c_char,
@@ -483,7 +481,6 @@ unsafe extern "C" fn on_exited(source: *mut c_void, res: *mut c_void, _data: *mu
 
 /// # Safety
 /// `client` is NULL or a live client, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_free(client: *mut LspClient) {
     if client.is_null() {
         return;
@@ -532,7 +529,6 @@ pub unsafe extern "C" fn lsp_client_free(client: *mut LspClient) {
 
 /// # Safety
 /// `client` is NULL or a live client.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_set_notify_func(client: *mut LspClient, func: Option<LspNotifyFunc>, data: *mut c_void) {
     if !client.is_null() {
         (*client).on_notify = func;
@@ -542,7 +538,6 @@ pub unsafe extern "C" fn lsp_client_set_notify_func(client: *mut LspClient, func
 
 /// # Safety
 /// `client` is NULL or a live client.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_set_request_func(client: *mut LspClient, func: Option<LspRequestFunc>, data: *mut c_void) {
     if !client.is_null() {
         (*client).on_request = func;
@@ -552,7 +547,6 @@ pub unsafe extern "C" fn lsp_client_set_request_func(client: *mut LspClient, fun
 
 /// # Safety
 /// `client` is NULL or a live client.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_get_state(client: *mut LspClient) -> c_int {
     if client.is_null() {
         FAILED
@@ -563,7 +557,6 @@ pub unsafe extern "C" fn lsp_client_get_state(client: *mut LspClient) -> c_int {
 
 /// # Safety
 /// `client` is NULL or a live client.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_get_capabilities(client: *mut LspClient) -> *const LspCapabilities {
     if !client.is_null() && (*client).state == READY {
         (*client).caps
@@ -574,7 +567,6 @@ pub unsafe extern "C" fn lsp_client_get_capabilities(client: *mut LspClient) -> 
 
 /// # Safety
 /// `client` is NULL or a live client.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_get_root(client: *mut LspClient) -> *const c_char {
     if client.is_null() {
         null()
@@ -585,7 +577,6 @@ pub unsafe extern "C" fn lsp_client_get_root(client: *mut LspClient) -> *const c
 
 /// # Safety
 /// `client` is NULL or a live client.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_get_name(client: *mut LspClient) -> *const c_char {
     if client.is_null() {
         return null();
@@ -600,7 +591,6 @@ pub unsafe extern "C" fn lsp_client_get_name(client: *mut LspClient) -> *const c
 /// # Safety
 /// `client` is NULL or a live client; `method` a C string, `params` NULL
 /// or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_request(
     client: *mut LspClient,
     method: *const c_char,
@@ -622,7 +612,6 @@ pub unsafe extern "C" fn lsp_client_request(
 
 /// # Safety
 /// `client` is NULL or a live client.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_cancel(client: *mut LspClient, id: i64) {
     if client.is_null() || id <= 0 {
         return;
@@ -637,7 +626,6 @@ pub unsafe extern "C" fn lsp_client_cancel(client: *mut LspClient, id: i64) {
 /// # Safety
 /// `client` is NULL or a live client; `method` a C string, `params` NULL
 /// or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_notify(client: *mut LspClient, method: *const c_char, params: *const c_char) {
     if !client.is_null() {
         send(client, lsp_notification(method, params));
@@ -646,7 +634,6 @@ pub unsafe extern "C" fn lsp_client_notify(client: *mut LspClient, method: *cons
 
 /// # Safety
 /// `client` is NULL or a live client; `path` and `text` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_sync_document(client: *mut LspClient, path: *const c_char, text: *const c_char) {
     if client.is_null() || (*client).state == FAILED || path.is_null() || text.is_null() {
         return;
@@ -670,7 +657,6 @@ pub unsafe extern "C" fn lsp_client_sync_document(client: *mut LspClient, path: 
 
 /// # Safety
 /// `client` is NULL or a live client; `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_close_document(client: *mut LspClient, path: *const c_char) {
     if client.is_null() || path.is_null() || g_hash_table_remove((*client).documents, path.cast()) == 0 {
         return;
@@ -682,7 +668,6 @@ pub unsafe extern "C" fn lsp_client_close_document(client: *mut LspClient, path:
 
 /// # Safety
 /// `client` is NULL or a live client.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_client_get_documents(client: *mut LspClient) -> *mut c_void {
     if client.is_null() {
         null_mut()

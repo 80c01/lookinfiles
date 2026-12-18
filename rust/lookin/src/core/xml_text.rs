@@ -87,7 +87,6 @@ pub fn text_line(line: &[u8], column: i32, length: i32) -> Option<(Vec<u8>, i32,
 
 /// # Safety
 /// `line` is NULL or a C string; `column` and `length` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn xml_text_line(line: *const c_char, column: *mut c_int, length: *mut c_int) -> *mut c_char {
     let Some(text) = crate::glib::cstr(line) else { return std::ptr::null_mut() };
     if column.is_null() || length.is_null() {

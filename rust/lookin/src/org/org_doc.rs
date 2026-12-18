@@ -229,7 +229,6 @@ fn clamp_pos(lines: *mut GPtrArray, pos: &mut OrgPos) {
 
 /// # Safety
 /// `text` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn org_lines_new(text: *const c_char) -> *mut GPtrArray {
     let lines = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
     let text = cstr(text).unwrap_or_default();
@@ -246,7 +245,6 @@ pub unsafe extern "C" fn org_lines_new(text: *const c_char) -> *mut GPtrArray {
 
 /// # Safety
 /// `lines` is a lines array.
-#[no_mangle]
 pub unsafe extern "C" fn org_lines_join(lines: *mut GPtrArray) -> *mut c_char {
     let mut out = Vec::new();
     for i in 0..n_lines(lines) {
@@ -260,7 +258,6 @@ pub unsafe extern "C" fn org_lines_join(lines: *mut GPtrArray) -> *mut c_char {
 
 /// # Safety
 /// `lines` is NULL or a lines array.
-#[no_mangle]
 pub unsafe extern "C" fn org_line(lines: *mut GPtrArray, i: c_int) -> *const c_char {
     if lines.is_null() || i < 0 || i as u32 >= (*lines).len {
         return c"".as_ptr();
@@ -270,14 +267,12 @@ pub unsafe extern "C" fn org_line(lines: *mut GPtrArray, i: c_int) -> *const c_c
 
 /// # Safety
 /// `s` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn org_utf8_width(s: *const c_char) -> c_int {
     cstr(s).map_or(0, width)
 }
 
 /// # Safety
 /// `s` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn org_col_to_byte(s: *const c_char, col: c_int) -> c_int {
     match cstr(s) {
         Some(s) if col > 0 => col_to_byte(s, col) as c_int,
@@ -287,7 +282,6 @@ pub unsafe extern "C" fn org_col_to_byte(s: *const c_char, col: c_int) -> c_int 
 
 /// # Safety
 /// `s` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn org_byte_to_col(s: *const c_char, byte: c_int) -> c_int {
     cstr(s).map_or(0, |s| byte_to_col(s, byte))
 }
@@ -299,7 +293,6 @@ fn split_set<'a>(s: &'a [u8], delims: &'a [u8]) -> impl Iterator<Item = &'a [u8]
 
 /// # Safety
 /// `lines` is a lines array.
-#[no_mangle]
 pub unsafe extern "C" fn org_startup_visibility(lines: *mut GPtrArray) -> c_int {
     let mut vis = STARTUP_OVERVIEW;
     for i in 0..n_lines(lines) {
@@ -380,7 +373,6 @@ unsafe extern "C" fn ptr_array_unref(p: *mut c_void) {
 
 /// # Safety
 /// `lines` is NULL or a lines array.
-#[no_mangle]
 pub unsafe extern "C" fn org_todo_config_new(lines: *mut GPtrArray) -> *mut OrgTodoConfig {
     let cfg = glib::g_malloc0(std::mem::size_of::<OrgTodoConfig>()).cast::<OrgTodoConfig>();
     let c = &mut *cfg;
@@ -427,7 +419,6 @@ pub unsafe extern "C" fn org_todo_config_new(lines: *mut GPtrArray) -> *mut OrgT
 
 /// # Safety
 /// `cfg` is NULL or from org_todo_config_new().
-#[no_mangle]
 pub unsafe extern "C" fn org_todo_config_free(cfg: *mut OrgTodoConfig) {
     if cfg.is_null() {
         return;
@@ -475,14 +466,12 @@ unsafe fn first_todo(cfg: *const OrgTodoConfig) -> *mut c_char {
 
 /// # Safety
 /// `cfg` is NULL or a configuration, `word` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn org_todo_is_keyword(cfg: *const OrgTodoConfig, word: *const c_char) -> Gboolean {
     cfg_find(cfg, cstr(word)).is_some() as Gboolean
 }
 
 /// # Safety
 /// As org_todo_is_keyword().
-#[no_mangle]
 pub unsafe extern "C" fn org_todo_is_done(cfg: *const OrgTodoConfig, word: *const c_char) -> Gboolean {
     is_done(cfg, cstr(word)) as Gboolean
 }
@@ -503,7 +492,6 @@ pub fn heading_level(line: &[u8]) -> c_int {
 
 /// # Safety
 /// `line` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn org_heading_level(line: *const c_char) -> c_int {
     cstr(line).map_or(0, heading_level)
 }
@@ -563,7 +551,6 @@ fn opt_strdup(v: &Option<Vec<u8>>) -> *mut c_char {
 
 /// # Safety
 /// `line` is a C string, `cfg` NULL or a configuration, `h` writable.
-#[no_mangle]
 pub unsafe extern "C" fn org_heading_parse(line: *const c_char, cfg: *const OrgTodoConfig, h: *mut OrgHeading) -> Gboolean {
     let parsed = heading_parse(cstr(line).unwrap_or_default(), cfg);
     let out = &mut *h;
@@ -577,7 +564,6 @@ pub unsafe extern "C" fn org_heading_parse(line: *const c_char, cfg: *const OrgT
 
 /// # Safety
 /// `h` is a parsed heading.
-#[no_mangle]
 pub unsafe extern "C" fn org_heading_clear(h: *mut OrgHeading) {
     let h = &mut *h;
     glib::g_free(h.keyword.cast());
@@ -619,7 +605,6 @@ fn heading_build(h: &Heading) -> Vec<u8> {
 
 /// # Safety
 /// `h` is a heading.
-#[no_mangle]
 pub unsafe extern "C" fn org_heading_build(h: *const OrgHeading) -> *mut c_char {
     let h = &*h;
     let own = |p: *mut c_char| cstr(p).map(|s| s.to_vec());
@@ -750,35 +735,30 @@ unsafe fn heading_find_title(lines: *mut GPtrArray, cfg: *const OrgTodoConfig, t
 
 /// # Safety
 /// `lines` is a lines array.
-#[no_mangle]
 pub unsafe extern "C" fn org_heading_at(lines: *mut GPtrArray, line: c_int) -> c_int {
     heading_at(lines, line)
 }
 
 /// # Safety
 /// `lines` is a lines array.
-#[no_mangle]
 pub unsafe extern "C" fn org_heading_parent(lines: *mut GPtrArray, h: c_int) -> c_int {
     heading_parent(lines, h)
 }
 
 /// # Safety
 /// `lines` is a lines array.
-#[no_mangle]
 pub unsafe extern "C" fn org_subtree_end(lines: *mut GPtrArray, h: c_int) -> c_int {
     subtree_end(lines, h)
 }
 
 /// # Safety
 /// `lines` is a lines array.
-#[no_mangle]
 pub unsafe extern "C" fn org_entry_end(lines: *mut GPtrArray, h: c_int) -> c_int {
     entry_end(lines, h)
 }
 
 /// # Safety
 /// `lines` is a lines array.
-#[no_mangle]
 pub unsafe extern "C" fn org_heading_next(lines: *mut GPtrArray, line: c_int, dir: c_int, same_level: Gboolean) -> c_int {
     heading_next(lines, line, dir, same_level != 0)
 }
@@ -786,7 +766,6 @@ pub unsafe extern "C" fn org_heading_next(lines: *mut GPtrArray, line: c_int, di
 /// # Safety
 /// `lines` is a lines array, `cfg` NULL or a configuration, `title` NULL or
 /// a C string.
-#[no_mangle]
 pub unsafe extern "C" fn org_heading_find_title(lines: *mut GPtrArray, cfg: *const OrgTodoConfig, title: *const c_char) -> c_int {
     heading_find_title(lines, cfg, cstr(title))
 }
@@ -811,7 +790,6 @@ fn is_drawer_end(line: &[u8]) -> bool {
 
 /// # Safety
 /// `lines` is a lines array, `last` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn org_fold_kind(lines: *mut GPtrArray, line: c_int, last: *mut c_int) -> c_int {
     let l = ln(lines, line);
     let limit = limit(lines);
@@ -863,7 +841,6 @@ pub unsafe extern "C" fn org_fold_kind(lines: *mut GPtrArray, line: c_int, last:
 
 /// # Safety
 /// `lines` is a lines array, `pos` a position, `msg` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn org_promote(lines: *mut GPtrArray, pos: *mut OrgPos, dir: c_int, subtree: Gboolean, msg: *mut *mut c_char) -> Gboolean {
     let pos = &mut *pos;
     let h = pos.line;
@@ -894,7 +871,6 @@ pub unsafe extern "C" fn org_promote(lines: *mut GPtrArray, pos: *mut OrgPos, di
 /// # Safety
 /// `lines` is a lines array, `pos` a position, `swap` and `msg` NULL or
 /// writable.
-#[no_mangle]
 pub unsafe extern "C" fn org_move_subtree(lines: *mut GPtrArray, pos: *mut OrgPos, dir: c_int, swap: *mut OrgSwap, msg: *mut *mut c_char) -> Gboolean {
     let pos = &mut *pos;
     let h = heading_at(lines, pos.line);
@@ -931,7 +907,6 @@ pub unsafe extern "C" fn org_move_subtree(lines: *mut GPtrArray, pos: *mut OrgPo
 /// # Safety
 /// `lines` is a lines array, `pos` a position, `cfg` NULL or a
 /// configuration.
-#[no_mangle]
 pub unsafe extern "C" fn org_insert_heading(lines: *mut GPtrArray, pos: *mut OrgPos, cfg: *const OrgTodoConfig, respect_content: Gboolean, todo: Gboolean) -> Gboolean {
     let pos = &mut *pos;
     let line = pos.line;
@@ -980,7 +955,6 @@ pub unsafe extern "C" fn org_insert_heading(lines: *mut GPtrArray, pos: *mut Org
 
 /// # Safety
 /// `lines` is a lines array, `pos` a position.
-#[no_mangle]
 pub unsafe extern "C" fn org_toggle_heading(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
     let pos = &mut *pos;
     let l = ln(lines, pos.line).to_vec();
@@ -1096,7 +1070,6 @@ fn set_planning(lines: *mut GPtrArray, pos: &mut OrgPos, h: c_int, keyword: &[u8
 /// # Safety
 /// `lines` is a lines array, `pos` a position, `keyword` a C string,
 /// `ts_text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn org_set_planning(lines: *mut GPtrArray, pos: *mut OrgPos, h: c_int, keyword: *const c_char, ts_text: *const c_char) -> Gboolean {
     set_planning(lines, &mut *pos, h, cstr(keyword).unwrap_or_default(), cstr(ts_text)) as Gboolean
 }
@@ -1266,14 +1239,12 @@ unsafe fn todo_set(lines: *mut GPtrArray, pos: &mut OrgPos, h: c_int, cfg: *cons
 /// `lines` is a lines array, `pos` a position, `cfg` a configuration,
 /// `keyword` NULL or a C string, `now` NULL or a GDateTime, `msg` NULL or
 /// writable.
-#[no_mangle]
 pub unsafe extern "C" fn org_todo_set(lines: *mut GPtrArray, pos: *mut OrgPos, h: c_int, cfg: *const OrgTodoConfig, keyword: *const c_char, now: *mut GDateTime, msg: *mut *mut c_char) -> Gboolean {
     todo_set(lines, &mut *pos, h, cfg, cstr(keyword), now, msg) as Gboolean
 }
 
 /// # Safety
 /// As org_todo_set().
-#[no_mangle]
 pub unsafe extern "C" fn org_todo_cycle(lines: *mut GPtrArray, pos: *mut OrgPos, h: c_int, cfg: *const OrgTodoConfig, dir: c_int, now: *mut GDateTime, msg: *mut *mut c_char) -> Gboolean {
     let Some(hd) = heading_parse(ln(lines, h), cfg) else {
         return 0;
@@ -1295,7 +1266,6 @@ pub unsafe extern "C" fn org_todo_cycle(lines: *mut GPtrArray, pos: *mut OrgPos,
 /// # Safety
 /// `lines` is a lines array, `pos` a position, `cfg` NULL or a
 /// configuration.
-#[no_mangle]
 pub unsafe extern "C" fn org_priority(lines: *mut GPtrArray, pos: *mut OrgPos, h: c_int, cfg: *const OrgTodoConfig, dir: c_int, set: c_char) -> Gboolean {
     let Some(mut hd) = heading_parse(ln(lines, h), cfg) else {
         return 0;
@@ -1330,7 +1300,6 @@ pub unsafe extern "C" fn org_priority(lines: *mut GPtrArray, pos: *mut OrgPos, h
 
 /// # Safety
 /// `lines` is a lines array, `cfg` NULL or a configuration.
-#[no_mangle]
 pub unsafe extern "C" fn org_get_tags(lines: *mut GPtrArray, h: c_int, cfg: *const OrgTodoConfig) -> *mut c_char {
     heading_parse(ln(lines, h), cfg).map_or(null_mut(), |hd| opt_strdup(&hd.tags))
 }
@@ -1338,7 +1307,6 @@ pub unsafe extern "C" fn org_get_tags(lines: *mut GPtrArray, h: c_int, cfg: *con
 /// # Safety
 /// `lines` is a lines array, `pos` a position, `cfg` NULL or a
 /// configuration, `tags` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn org_set_tags(lines: *mut GPtrArray, pos: *mut OrgPos, h: c_int, cfg: *const OrgTodoConfig, tags: *const c_char) -> Gboolean {
     let Some(mut hd) = heading_parse(ln(lines, h), cfg) else {
         return 0;
@@ -1369,7 +1337,6 @@ fn add_tag_words(set: &mut BTreeSet<Vec<u8>>, text: &[u8]) {
 
 /// # Safety
 /// `lines` is a lines array, `cfg` NULL or a configuration.
-#[no_mangle]
 pub unsafe extern "C" fn org_collect_tags(lines: *mut GPtrArray, cfg: *const OrgTodoConfig) -> *mut GPtrArray {
     let mut set = BTreeSet::new();
     for i in 0..n_lines(lines) {
@@ -1408,14 +1375,12 @@ fn clock_running(lines: *mut GPtrArray) -> c_int {
 
 /// # Safety
 /// `lines` is a lines array.
-#[no_mangle]
 pub unsafe extern "C" fn org_clock_running(lines: *mut GPtrArray) -> c_int {
     clock_running(lines)
 }
 
 /// # Safety
 /// `lines` is a lines array, `now` a GDateTime, `msg` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn org_clock_out(lines: *mut GPtrArray, _pos: *mut OrgPos, now: *mut GDateTime, msg: *mut *mut c_char) -> Gboolean {
     let r = clock_running(lines);
     let Some(start_text) = (r >= 0).then(|| open_clock(ln(lines, r))).flatten() else {
@@ -1439,7 +1404,6 @@ pub unsafe extern "C" fn org_clock_out(lines: *mut GPtrArray, _pos: *mut OrgPos,
 
 /// # Safety
 /// As org_clock_out(); `pos` a position.
-#[no_mangle]
 pub unsafe extern "C" fn org_clock_in(lines: *mut GPtrArray, pos: *mut OrgPos, h: c_int, now: *mut GDateTime, msg: *mut *mut c_char) -> Gboolean {
     if heading_level(ln(lines, h)) == 0 {
         return 0;
@@ -1505,14 +1469,12 @@ fn link_at(line: &[u8], col: c_int) -> Option<Vec<u8>> {
 
 /// # Safety
 /// `line` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn org_link_at(line: *const c_char, col: c_int) -> *mut c_char {
     cstr(line).and_then(|l| link_at(l, col)).map_or(null_mut(), |t| glib::strdup(&t))
 }
 
 /// # Safety
 /// `target` and `desc` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn org_link_format(target: *const c_char, desc: *const c_char) -> *mut c_char {
     let t = cstr(target).unwrap_or(b"(null)");
     let out = match cstr(desc) {
@@ -1525,7 +1487,6 @@ pub unsafe extern "C" fn org_link_format(target: *const c_char, desc: *const c_c
 /// # Safety
 /// `lines` is a lines array, `cfg` NULL or a configuration, `target` NULL
 /// or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn org_link_find_internal(lines: *mut GPtrArray, cfg: *const OrgTodoConfig, target: *const c_char) -> c_int {
     let Some(target) = cstr(target).filter(|t| !t.is_empty()) else {
         return -1;
@@ -1559,7 +1520,6 @@ pub unsafe extern "C" fn org_link_find_internal(lines: *mut GPtrArray, cfg: *con
 
 /// # Safety
 /// `lines` is a lines array, `pos` a position.
-#[no_mangle]
 pub unsafe extern "C" fn org_expand_template(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
     const TEMPLATES: [(u8, &[u8]); 10] = [
         (b's', b"src"),

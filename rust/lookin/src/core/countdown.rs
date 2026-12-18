@@ -183,32 +183,26 @@ pub fn parse_time(text: &[u8]) -> Option<(c_int, c_int)> {
     Some((h, m))
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn countdown_start(c: *mut Countdown, duration: i64, now: i64) {
     (*c).start(duration, now)
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn countdown_left(c: *mut Countdown, now: i64) -> i64 {
     (*c).left(now)
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn countdown_expired(c: *mut Countdown, now: i64) -> Gboolean {
     ((*c).expiry == STOP && (*c).left(now) <= 0) as Gboolean
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn countdown_overtime(c: *mut Countdown, now: i64) -> Gboolean {
     ((*c).expiry == OVERTIME && (*c).left(now) <= 0) as Gboolean
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn countdown_set_expiry(c: *mut Countdown, expiry: c_int, now: i64) {
     (*c).set_expiry(expiry, now)
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn countdown_pause(c: *mut Countdown, now: i64) {
     let c = &mut *c;
     if c.paused == 0 {
@@ -217,7 +211,6 @@ pub unsafe extern "C" fn countdown_pause(c: *mut Countdown, now: i64) {
     }
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn countdown_resume(c: *mut Countdown, now: i64) {
     let c = &mut *c;
     if c.paused != 0 {
@@ -226,12 +219,10 @@ pub unsafe extern "C" fn countdown_resume(c: *mut Countdown, now: i64) {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn countdown_seconds(left: i64) -> i64 {
     seconds(left)
 }
 
-#[no_mangle]
 pub extern "C" fn countdown_inverted(left: i64, blink: Gboolean) -> Gboolean {
     let secs = seconds(left);
     let inverted = if secs <= 0 {
@@ -246,7 +237,6 @@ pub extern "C" fn countdown_inverted(left: i64, blink: Gboolean) -> Gboolean {
     inverted as Gboolean
 }
 
-#[no_mangle]
 pub extern "C" fn countdown_next_change(left: i64, blink: Gboolean) -> i64 {
     if left <= 0 {
         return SECOND - (-left) % SECOND;
@@ -259,14 +249,12 @@ pub extern "C" fn countdown_next_change(left: i64, blink: Gboolean) -> i64 {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn countdown_format(left: i64, duration: i64) -> *mut c_char {
     strdup(format(left, duration).as_bytes())
 }
 
 /// # Safety
 /// `tz` is a GTimeZone.
-#[no_mangle]
 pub unsafe extern "C" fn countdown_until(tz: *mut c_void, hour: c_int, minute: c_int, now: i64) -> i64 {
     let utc = g_date_time_new_from_unix_utc_usec(now);
     let local = g_date_time_to_timezone(utc, tz);
@@ -291,7 +279,6 @@ pub unsafe extern "C" fn countdown_until(tz: *mut c_void, hour: c_int, minute: c
 
 /// # Safety
 /// `text` is NULL or a C string; `hour` and `minute` are valid.
-#[no_mangle]
 pub unsafe extern "C" fn countdown_parse_time(text: *const c_char, hour: *mut c_int, minute: *mut c_int) -> Gboolean {
     match cstr(text).and_then(parse_time) {
         Some((h, m)) => {

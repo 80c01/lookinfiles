@@ -67,7 +67,6 @@ unsafe fn of_view<'a>(view: *mut GtkWidget) -> Option<&'a ColorColumn> {
 ///
 /// # Safety
 /// `scroll` is a widget, `view` a GtkTextView.
-#[no_mangle]
 pub unsafe extern "C" fn color_column_wrap(scroll: *mut GtkWidget, view: *mut GtkWidget) -> *mut GtkWidget {
     gtk_glue::adopt();
     let view = gtk_glue::borrow_c(view).clone().downcast::<gtk4::TextView>().expect("a GtkTextView");
@@ -118,7 +117,6 @@ pub unsafe extern "C" fn color_column_wrap(scroll: *mut GtkWidget, view: *mut Gt
 ///
 /// # Safety
 /// `view` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn color_column_set(view: *mut GtkWidget, column: i32) {
     let Some(c) = of_view(view) else { return };
     gtk_glue::adopt();
@@ -131,7 +129,6 @@ pub unsafe extern "C" fn color_column_set(view: *mut GtkWidget, column: i32) {
 
 /// # Safety
 /// `view` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn color_column_get(view: *mut GtkWidget) -> i32 {
     of_view(view).map_or(0, |c| c.column.get())
 }
@@ -140,7 +137,6 @@ pub unsafe extern "C" fn color_column_get(view: *mut GtkWidget) -> i32 {
 ///
 /// # Safety
 /// `view` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn color_column_hide_on_change(view: *mut GtkWidget) {
     if of_view(view).is_none() {
         return;

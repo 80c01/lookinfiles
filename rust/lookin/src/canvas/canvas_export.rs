@@ -60,7 +60,6 @@ unsafe fn set_error(error: *mut *mut gl::GError, code: c_int, message: *const c_
 /// # Safety
 /// `surface` a widget, `path` a C string, `error` NULL or a GError return
 /// location.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_export_picture(surface: *mut Widget, path: *const c_char, svg: gl::gboolean,
                                                error: *mut *mut gl::GError) -> gl::gboolean {
     let Some((x, y, w, h)) = blocks_box(surface) else {

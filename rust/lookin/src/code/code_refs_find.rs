@@ -254,7 +254,6 @@ unsafe extern "C" fn on_server_refs(app: *mut AppData, tab: *mut EditorTab, loca
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and a tab; `name`
 /// NULL or a C string; `locations` NULL or an array of LspLocation.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_show_implementations(app: *mut AppData, tab: *mut EditorTab,
                                                         message: CodeNavMessageFunc, name: *const c_char,
                                                         locations: *mut gffi::GPtrArray) {
@@ -271,7 +270,6 @@ pub unsafe extern "C" fn code_refs_show_implementations(app: *mut AppData, tab: 
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and a tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_find(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) -> Gboolean {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
         return FALSE;

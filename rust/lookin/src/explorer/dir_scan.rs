@@ -130,14 +130,12 @@ unsafe fn compare(a: &DirScanEntry, b: &DirScanEntry, sort: c_int) -> c_int {
 
 /// # Safety
 /// `a` and `b` point to entries
-#[no_mangle]
 pub unsafe extern "C" fn dir_scan_compare(a: *const DirScanEntry, b: *const DirScanEntry, sort: c_int) -> c_int {
     compare(&*a, &*b, sort)
 }
 
 /// # Safety
 /// `node` is NULL or a node of dir_scan_read()
-#[no_mangle]
 pub unsafe extern "C" fn dir_scan_node_free(node: *mut DirScanNode) {
     if node.is_null() {
         return;
@@ -270,7 +268,6 @@ unsafe fn read_remote(node: &mut DirScanNode, show_hidden: bool, cancellable: *m
 /// # Safety
 /// `dirname` is a C string; `expanded` NULL or a set of C strings;
 /// `cancellable` NULL or a GCancellable
-#[no_mangle]
 pub unsafe extern "C" fn dir_scan_read(dirname: *const c_char, show_hidden: Gboolean, sort: c_int, expanded: *mut GHashTable, cancellable: *mut c_void) -> *mut DirScanNode {
     let node = glib::g_malloc0(std::mem::size_of::<DirScanNode>()).cast::<DirScanNode>();
     let n = &mut *node;
@@ -323,14 +320,12 @@ pub unsafe extern "C" fn dir_scan_read(dirname: *const c_char, show_hidden: Gboo
 
 /// # Safety
 /// `name` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn dir_scan_is_self(name: *const c_char) -> Gboolean {
     (cstr(name) == Some(SELF.to_bytes())) as Gboolean
 }
 
 /// # Safety
 /// `node` is NULL or a node of dir_scan_read()
-#[no_mangle]
 pub unsafe extern "C" fn dir_scan_add_self(node: *mut DirScanNode) {
     if node.is_null() {
         return;
@@ -384,7 +379,6 @@ unsafe extern "C" fn read_thread(task: *mut c_void, _source: *mut c_void, data: 
 
 /// # Safety
 /// `dirname` is a C string; `expanded` NULL or a set of C strings
-#[no_mangle]
 pub unsafe extern "C" fn dir_scan_read_async(dirname: *const c_char, show_hidden: Gboolean, sort: c_int, expanded: *mut GHashTable, callback: AsyncReady, user_data: *mut c_void) {
     let mut job = Box::new(ReadJob { dirname: glib::g_strdup(dirname), show_hidden, sort, expanded: null_mut() });
     if !expanded.is_null() {
@@ -403,7 +397,6 @@ pub unsafe extern "C" fn dir_scan_read_async(dirname: *const c_char, show_hidden
 
 /// # Safety
 /// `result` is the GTask of dir_scan_read_async()
-#[no_mangle]
 pub unsafe extern "C" fn dir_scan_read_finish(result: *mut c_void) -> *mut DirScanNode {
     g_task_propagate_pointer(result, null_mut()).cast()
 }
@@ -411,7 +404,6 @@ pub unsafe extern "C" fn dir_scan_read_finish(result: *mut c_void) -> *mut DirSc
 /// # Safety
 /// `base` is a C string; `out` a set of C strings (g_free keys);
 /// `cancellable` NULL or a GCancellable
-#[no_mangle]
 pub unsafe extern "C" fn dir_scan_collect_expand_all(base: *const c_char, show_hidden: Gboolean, max_rows: c_uint, out: *mut GHashTable, cancellable: *mut c_void) {
     let mut queue: VecDeque<*mut c_char> = VecDeque::new();
     queue.push_back(glib::g_strdup(base));

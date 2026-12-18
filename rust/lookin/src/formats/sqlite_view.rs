@@ -77,7 +77,6 @@ unsafe fn head_bytes<'a>(head: *const u8, len: usize) -> &'a [u8] {
 /// # Safety
 /// `head` holds `len` bytes (or is NULL with 0); `header` is a SqliteHeader
 /// to fill.
-#[no_mangle]
 pub unsafe extern "C" fn sqlite_view_read_header(head: *const u8, len: usize, header: *mut SqliteHeader) -> Gboolean {
     match read_header(head_bytes(head, len)) {
         Some(h) => {
@@ -377,7 +376,6 @@ mod database {
 /// # Safety
 /// `doc` is a PreviewDoc; `path` a C string; `head` holds `head_len` bytes;
 /// `error` NULL or a GError** to fill.
-#[no_mangle]
 pub unsafe extern "C" fn sqlite_view_append(doc: *mut PreviewDoc, path: *const c_char, head: *const u8, head_len: usize, error: *mut *mut c_void) -> Gboolean {
     let Some(header) = read_header(head_bytes(head, head_len)) else {
         set_error(error, IO_ERROR_INVALID_DATA, tr("not an SQLite database").as_ptr());

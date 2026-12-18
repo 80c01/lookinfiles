@@ -426,7 +426,6 @@ static META_PARSER: GMarkupParser = GMarkupParser { start_element: Some(meta_sta
 
 /// # Safety
 /// `path` is a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn odf_file_to_html(path: *const c_char, max_text: usize, error: *mut *mut c_void) -> *mut c_char {
     let zip = zip_reader_open(path, error);
     if zip.is_null() {

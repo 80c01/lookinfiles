@@ -86,7 +86,6 @@ unsafe fn untrack(l: *mut PreviewLocation, app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application's data; doc NULL or a PreviewDoc; path NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn preview_location_shown(app: *mut AppData, doc: *const PreviewDoc, path: *const c_char) {
     let l = location_get(app);
     preview_doc_free((*l).shown);
@@ -124,7 +123,6 @@ pub unsafe extern "C" fn preview_location_shown(app: *mut AppData, doc: *const P
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_location_current(app: *mut AppData) -> *const c_char {
     let l = if app.is_null() { null_mut() } else { (*app).preview_location as *mut PreviewLocation };
     if l.is_null() || (*l).shown.is_null() || glib::g_strcmp0((*l).shown_path, preview_state_path(app)) != 0 {
@@ -138,7 +136,6 @@ pub unsafe extern "C" fn preview_location_current(app: *mut AppData) -> *const c
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_location_copy(app: *mut AppData) -> Gboolean {
     let path = preview_location_current(app);
     if path.is_null() {
@@ -157,7 +154,6 @@ pub unsafe extern "C" fn preview_location_copy(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_location_key(app: *mut AppData, keyval: c_uint, state: c_uint) -> Gboolean {
     if keyval != KEY_Y || (state & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SHIFT_MASK)) != 0 {
         return FALSE;
@@ -167,7 +163,6 @@ pub unsafe extern "C" fn preview_location_key(app: *mut AppData, keyval: c_uint,
 
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_location_free(app: *mut AppData) {
     let l = if app.is_null() { null_mut() } else { (*app).preview_location as *mut PreviewLocation };
     if l.is_null() {

@@ -673,7 +673,6 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut ProblemsPage {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_problems_show(app: *mut AppData, _tab: *mut EditorTab) {
     if app.is_null() {
         return;
@@ -704,7 +703,6 @@ pub unsafe extern "C" fn code_problems_show(app: *mut AppData, _tab: *mut Editor
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_problems_refresh(app: *mut AppData) {
     if app.is_null() || (*app).problems_page.is_null() {
         return;
@@ -720,7 +718,6 @@ pub unsafe extern "C" fn code_problems_refresh(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_problems_folder_changed(app: *mut AppData) {
     if app.is_null() || (*app).problems_page.is_null() {
         return;
@@ -757,7 +754,6 @@ unsafe fn detach_page(app: *mut AppData) -> *mut Widget {
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn code_problems_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -776,7 +772,6 @@ pub unsafe extern "C" fn code_problems_workspace_hidden(app: *mut AppData, ws: *
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn code_problems_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).problems_page.is_null() {
         return;
@@ -799,7 +794,6 @@ pub unsafe extern "C" fn code_problems_workspace_shown(app: *mut AppData, ws: *m
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn code_problems_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -823,7 +817,6 @@ pub unsafe extern "C" fn code_problems_workspace_removed(app: *mut AppData, ws: 
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_problems_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() || (*app).notebook.is_null() || (*app).problems_page.is_null() {
         return FALSE;
@@ -847,7 +840,6 @@ pub unsafe extern "C" fn code_problems_close_shown(app: *mut AppData) -> Gboolea
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_problems_step(app: *mut AppData, tab: *mut EditorTab, forward: Gboolean,
                                             message: CodeNavMessageFunc) -> Gboolean {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).view.is_null() {
@@ -898,7 +890,6 @@ pub unsafe extern "C" fn code_problems_step(app: *mut AppData, tab: *mut EditorT
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_problems_open(app: *mut AppData) -> *mut Widget {
     if app.is_null() {
         return null_mut();
@@ -915,7 +906,6 @@ pub unsafe extern "C" fn code_problems_open(app: *mut AppData) -> *mut Widget {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_problems_close(app: *mut AppData) {
     if !app.is_null() {
         close_page(page_state((*app).problems_page));

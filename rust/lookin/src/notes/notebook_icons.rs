@@ -15,7 +15,6 @@ macro_rules! s {
 }
 
 /// NOTEBOOK_ICONS: the icons offered, NULL-terminated
-#[no_mangle]
 pub static NOTEBOOK_ICONS: [StaticStr; 23] = [
     s!("notebook"), s!("folder-documents"), s!("emoji-objects"), s!("applications-science"), s!("starred"),
     s!("applications-engineering"), s!("applications-graphics"), s!("applications-games"), s!("emoji-travel"),
@@ -48,7 +47,6 @@ fn preset(stored: &[u8]) -> Option<*const c_char> {
 
 /// # Safety
 /// `stored` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn notebook_icon_normalize(stored: *const c_char) -> *const c_char {
     let Some(stored) = crate::glib::cstr(stored) else { return NOTEBOOK_DEFAULT.as_ptr() };
     if let Some(p) = preset(stored) {
@@ -59,7 +57,6 @@ pub unsafe extern "C" fn notebook_icon_normalize(stored: *const c_char) -> *cons
 
 /// # Safety
 /// `stored` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn bookmark_folder_icon_normalize(stored: *const c_char) -> *const c_char {
     crate::glib::cstr(stored).and_then(preset).unwrap_or(FOLDER_DEFAULT.as_ptr())
 }

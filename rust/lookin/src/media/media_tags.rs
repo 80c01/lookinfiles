@@ -774,7 +774,6 @@ fn c_field(v: &Option<Vec<u8>>) -> *mut c_char {
 
 /// # Safety
 /// `path` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn media_tags_read_file(path: *const c_char) -> *mut MediaTags {
     let Some(path) = glib::cstr(path) else {
         return null_mut();
@@ -806,7 +805,6 @@ pub unsafe extern "C" fn media_tags_read_file(path: *const c_char) -> *mut Media
 
 /// # Safety
 /// `tags` is NULL or from media_tags_read_file().
-#[no_mangle]
 pub unsafe extern "C" fn media_tags_free(tags: *mut MediaTags) {
     if tags.is_null() {
         return;
@@ -830,14 +828,12 @@ fn format_duration(seconds: f64) -> String {
 }
 
 /// "3:45", "1:02:03"
-#[no_mangle]
 pub extern "C" fn media_tags_format_duration(seconds: f64) -> *mut c_char {
     glib::strdup(format_duration(seconds).as_bytes())
 }
 
 /// # Safety
 /// `tags` is a MediaTags.
-#[no_mangle]
 pub unsafe extern "C" fn media_tags_technical_line(tags: *const MediaTags) -> *mut c_char {
     let t = &*tags;
     let codec = glib::cstr(t.codec);

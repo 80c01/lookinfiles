@@ -336,7 +336,6 @@ unsafe fn run_create_dialog(app: *mut AppData, is_folder: bool, init_dir: *const
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn file_action_new_file(app: *mut AppData) -> *mut c_char {
     if app.is_null() {
         return null_mut();
@@ -371,7 +370,6 @@ pub unsafe extern "C" fn file_action_new_file(app: *mut AppData) -> *mut c_char 
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn file_action_new_folder(app: *mut AppData) -> *mut c_char {
     if app.is_null() {
         return null_mut();
@@ -425,7 +423,6 @@ impl CStrOwned {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn file_action_rename_selected(app: *mut AppData) -> *mut c_char {
     let path = selected_entry_path(app);
     if path.is_null() {
@@ -478,7 +475,6 @@ pub unsafe extern "C" fn file_action_rename_selected(app: *mut AppData) -> *mut 
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn file_action_trash_selected(app: *mut AppData) -> *mut c_char {
     let path = selected_entry_path(app);
     if path.is_null() {

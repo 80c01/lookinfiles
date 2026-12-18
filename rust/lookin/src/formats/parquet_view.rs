@@ -358,7 +358,6 @@ unsafe fn append(doc: *mut PreviewDoc, src: &Source, error: *mut *mut c_void) ->
 /// # Safety
 /// `doc` is a PreviewDoc; `data` holds len bytes or is NULL; `error` is
 /// NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn parquet_view_append_bytes(doc: *mut PreviewDoc, data: *const u8, len: usize, error: *mut *mut c_void) -> Gboolean {
     let bytes: &[u8] = if data.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(data, len) };
     let mut m = MemorySource { data: bytes };
@@ -369,7 +368,6 @@ pub unsafe extern "C" fn parquet_view_append_bytes(doc: *mut PreviewDoc, data: *
 /// # Safety
 /// `doc` is a PreviewDoc; `path` a C string; `cancellable` NULL or a
 /// GCancellable; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn parquet_view_append_file(doc: *mut PreviewDoc, path: *const c_char, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean {
     let file = g_file_new_for_path(path);
     let stream = g_file_read(file, cancellable, error);

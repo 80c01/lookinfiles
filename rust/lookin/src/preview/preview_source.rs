@@ -33,7 +33,6 @@ pub struct PreviewSource {
 }
 
 /// The stamp of path (as file_stamp_read(); a remote file's has no inode)
-#[no_mangle]
 pub unsafe extern "C" fn preview_source_stamp(path: *const c_char, stamp: *mut FileStamp) -> Gboolean {
     if !path.is_null() && vfs_is_remote(path) != 0 {
         let mut e: VfsEntry = std::mem::zeroed();
@@ -53,7 +52,6 @@ pub unsafe extern "C" fn preview_source_stamp(path: *const c_char, stamp: *mut F
 /// path opened for reading, NULL when it cannot be read: a remote file is
 /// read at once (its first PREVIEW_BYTES when head, else all of it), a local
 /// one as it is read
-#[no_mangle]
 pub unsafe extern "C" fn preview_source_open(path: *const c_char, head: Gboolean, cancel: *mut c_void) -> *mut PreviewSource {
     if path.is_null() {
         return null_mut();
@@ -75,7 +73,6 @@ pub unsafe extern "C" fn preview_source_open(path: *const c_char, head: Gboolean
 }
 
 /// Up to n bytes into buf; 0 at the end
-#[no_mangle]
 pub unsafe extern "C" fn preview_source_read(src: *mut PreviewSource, buf: *mut c_void, n: usize) -> usize {
     let src = &mut *src;
     if !src.fp.is_null() {
@@ -92,7 +89,6 @@ pub unsafe extern "C" fn preview_source_read(src: *mut PreviewSource, buf: *mut 
     k
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn preview_source_close(src: *mut PreviewSource) {
     if src.is_null() {
         return;
@@ -109,7 +105,6 @@ pub unsafe extern "C" fn preview_source_close(src: *mut PreviewSource) {
 /// For image_file_set_func() (image_utils.h): the file to decode for a
 /// picture of a document; a remote machine's picture is copied (up to 16 MB)
 /// off the main thread only, and none on it. Caller frees.
-#[no_mangle]
 pub unsafe extern "C" fn preview_source_image_file(path: *const c_char) -> *mut c_char {
     if path.is_null() {
         return null_mut();
@@ -130,7 +125,6 @@ pub unsafe extern "C" fn preview_source_image_file(path: *const c_char) -> *mut 
 /// A local copy of a remote machine's file (up to 64 MB, 512 MB for a
 /// player), NULL when path is not remote or cannot be copied (error says
 /// why, unset when path is not remote). Caller frees.
-#[no_mangle]
 pub unsafe extern "C" fn preview_source_local(path: *const c_char, player: Gboolean, cancel: *mut c_void,
                                               error: *mut *mut c_void) -> *mut c_char {
     if path.is_null() || vfs_is_remote(path) == 0 {

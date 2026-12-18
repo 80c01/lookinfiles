@@ -149,7 +149,6 @@ unsafe fn cur_box(app: *mut AppData) -> *mut Widget {
 }
 
 /// Box of the shown workspace's panes, NULL before its first workspace
-#[no_mangle]
 pub unsafe extern "C" fn term_current_box(app: *mut AppData) -> *mut Widget {
     cur_box(app)
 }
@@ -252,7 +251,6 @@ unsafe extern "C" fn on_terminal_finalized(data: *mut c_void, where_: *mut gobje
 }
 
 /// Colours and font of every terminal again, after a theme change
-#[no_mangle]
 pub unsafe extern "C" fn terminal_refresh_theme() {
     let all = ALL_TERMINALS.get();
     let mut i = 0;

@@ -94,54 +94,46 @@ use linux as host;
 use windows as host;
 
 /// TRUE when this machine's statistics can be read
-#[no_mangle]
 pub extern "C" fn sysstat_host_available() -> Gboolean {
     host::available() as Gboolean
 }
 
 /// TRUE when the load average is known (Linux)
-#[no_mangle]
 pub extern "C" fn sysstat_host_has_load() -> Gboolean {
     (cfg!(not(windows)) && host::available()) as Gboolean
 }
 
 /// TRUE when the processes have a state (Linux)
-#[no_mangle]
 pub extern "C" fn sysstat_host_has_proc_state() -> Gboolean {
     sysstat_host_has_load()
 }
 
 /// # Safety
 /// No precondition (may block: a worker thread).
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_host_sample(flags: c_int) -> *mut SysSample {
     host::sample(flags)
 }
 
 /// # Safety
 /// `all` and `ncpu` locations.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_host_cpu(all: *mut SysCpuTimes, ncpu: *mut c_uint) -> Gboolean {
     host::cpu(all, ncpu) as Gboolean
 }
 
 /// # Safety
 /// `mem` a location.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_host_mem(mem: *mut SysMemInfo) -> Gboolean {
     host::mem(mem) as Gboolean
 }
 
 /// # Safety
 /// `load` 3 doubles.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_host_load(load: *mut c_double) -> Gboolean {
     host::load(load) as Gboolean
 }
 
 /// # Safety
 /// No precondition; the result is freed by the caller.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_host_os() -> *mut c_char {
     host::os()
 }

@@ -878,7 +878,6 @@ fn skipped_element(t: &[u8], p: usize) -> Option<&'static [u8]> {
 ///
 /// # Safety
 /// `html_text` is a C string; `doc_path` and `file_name` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn html_parse(html_text: *const c_char, doc_path: *const c_char, is_preview: c_int,
                                     file_name: *const c_char, total_size: i64) -> *mut MdOut {
     let t = g::cstr(html_text).unwrap_or_default();
@@ -1048,7 +1047,6 @@ pub unsafe extern "C" fn html_parse(html_text: *const c_char, doc_path: *const c
 /// # Safety
 /// `buffer` is a GtkTextBuffer, `view` NULL or its view; `html_text` a C
 /// string; `doc_path` and `file_name` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn render_html_to_buffer(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView,
                                                html_text: *const c_char, doc_path: *const c_char, is_preview: c_int,
                                                file_name: *const c_char, total_size: i64) {

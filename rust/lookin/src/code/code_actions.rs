@@ -59,7 +59,6 @@ fn job_new(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) 
 ///
 /// # Safety
 /// `buffer` is NULL or a GtkTextBuffer; `size` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn code_actions_indent_spaces(buffer: *mut gtk::GtkTextBuffer, size: *mut c_int) -> Gboolean {
     let mut spaces = true;
     let lines = if buffer.is_null() { 0 } else { gtk::gtk_text_buffer_get_line_count(buffer).min(400) };
@@ -117,7 +116,6 @@ unsafe extern "C" fn on_formatted(_app: *mut AppData, tab: *mut EditorTab, answe
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn code_actions_format(app: *mut AppData, tab: *mut EditorTab, whole: Gboolean,
                                              message: CodeNavMessageFunc) {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
@@ -405,7 +403,6 @@ unsafe extern "C" fn on_actions(_app: *mut AppData, _tab: *mut EditorTab, action
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn code_actions_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).view.is_null() || (*tab).container.is_null() {
         return;

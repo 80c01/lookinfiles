@@ -924,7 +924,6 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut DiskUsageTab {
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_tab_show(app: *mut AppData, path: *const c_char) {
     if app.is_null() || path.is_null() {
         return;
@@ -961,7 +960,6 @@ pub unsafe extern "C" fn disk_usage_tab_show(app: *mut AppData, path: *const c_c
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_tab_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() || (*app).disk_usage_page.is_null() || (*app).notebook.is_null() {
         return 0;
@@ -981,7 +979,6 @@ pub unsafe extern "C" fn disk_usage_tab_close_shown(app: *mut AppData) -> Gboole
 ///
 /// # Safety
 /// `app` and `ws` are NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -1000,7 +997,6 @@ pub unsafe extern "C" fn disk_usage_tab_workspace_hidden(app: *mut AppData, ws: 
 ///
 /// # Safety
 /// `app` and `ws` are NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).disk_usage_page.is_null() {
         return;
@@ -1017,7 +1013,6 @@ pub unsafe extern "C" fn disk_usage_tab_workspace_shown(app: *mut AppData, ws: *
 ///
 /// # Safety
 /// `app` and `ws` are NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;

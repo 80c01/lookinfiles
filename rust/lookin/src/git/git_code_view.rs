@@ -401,7 +401,6 @@ unsafe fn start_read(v: &mut GitCodeView) {
 ///
 /// # Safety
 /// `v` is NULL or a section; `root` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_code_view_set_root(v: *mut GitCodeView, root: *const c_char, reload: Gboolean) {
     if v.is_null() {
         return;
@@ -436,7 +435,6 @@ unsafe extern "C" fn on_view_map(_widget: *mut Widget, data: *mut c_void) {
 ///
 /// # Safety
 /// `v` is NULL or a section.
-#[no_mangle]
 pub unsafe extern "C" fn git_code_view_cancel(v: *mut GitCodeView) {
     if !v.is_null() {
         cancel_read(&mut *v);
@@ -452,7 +450,6 @@ unsafe extern "C" fn git_code_view_free(data: *mut c_void) {
 }
 
 /// A new section; freed with its widget
-#[no_mangle]
 pub extern "C" fn git_code_view_new() -> *mut GitCodeView {
     ensure_css();
     // SAFETY: GTK calls on new widgets; the view lives with its widget
@@ -495,7 +492,6 @@ pub extern "C" fn git_code_view_new() -> *mut GitCodeView {
 
 /// # Safety
 /// `v` is NULL or a section.
-#[no_mangle]
 pub unsafe extern "C" fn git_code_view_widget(v: *mut GitCodeView) -> *mut Widget {
     if v.is_null() {
         null_mut()

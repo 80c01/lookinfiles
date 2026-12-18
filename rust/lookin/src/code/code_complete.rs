@@ -215,7 +215,6 @@ unsafe fn cancel_pending(cc: &mut CodeComplete) {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_complete_hide(tab: *mut EditorTab) {
     let cc = comp_of(tab);
     if cc.is_null() {
@@ -692,7 +691,6 @@ unsafe extern "C" fn on_auto_timer(data: *mut c_void) -> Gboolean {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_complete_trigger(_app: *mut AppData, tab: *mut EditorTab) {
     let cc = comp_of(tab);
     if cc.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).mode == MODE_ORGMODE {
@@ -706,7 +704,6 @@ pub unsafe extern "C" fn code_complete_trigger(_app: *mut AppData, tab: *mut Edi
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_complete_handle_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType)
                                                   -> Gboolean {
     let ccp = comp_of(tab);
@@ -889,7 +886,6 @@ unsafe extern "C" fn comp_free(data: *mut c_void) {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_complete_detach(tab: *mut EditorTab) {
     let cc = comp_of(tab);
     if cc.is_null() {
@@ -913,7 +909,6 @@ type MovedHandler = unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::GP
 ///
 /// # Safety
 /// `app` is the application's data; `tab` NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_complete_attach(app: *mut AppData, tab: *mut EditorTab, can_auto: CodeCompleteCanAutoFunc) {
     if tab.is_null() || (*tab).view.is_null() || (*tab).buffer.is_null() || !comp_of(tab).is_null() {
         return;

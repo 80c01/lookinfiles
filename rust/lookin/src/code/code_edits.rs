@@ -72,7 +72,6 @@ struct BufEdit {
 ///
 /// # Safety
 /// `buf` is a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn code_edits_line(buf: *mut gtk::GtkTextBuffer, line: c_int) -> *mut c_char {
     let lines = gtk::gtk_text_buffer_get_line_count(buf);
     if line < 0 || line >= lines {
@@ -103,7 +102,6 @@ unsafe fn iter_at(buf: *mut gtk::GtkTextBuffer, it: &mut gtk::GtkTextIter, lines
 /// # Safety
 /// `buf` is NULL or a GtkTextBuffer; `edits` NULL or an array of
 /// LspTextEdit.
-#[no_mangle]
 pub unsafe extern "C" fn code_edits_apply_buffer(buf: *mut gtk::GtkTextBuffer, edits: *const gffi::GPtrArray,
                                                  utf8: Gboolean) -> c_uint {
     if buf.is_null() || edits.is_null() || (*edits).len == 0 {
@@ -200,7 +198,6 @@ unsafe extern "C" fn on_disk_done(_src: *mut gobject::GObject, res: *mut gio::GA
 ///
 /// # Safety
 /// `app` is the application's data; `edit` NULL or a workspace edit.
-#[no_mangle]
 pub unsafe extern "C" fn code_edits_apply(app: *mut AppData, edit: *const LspWorkspaceEdit, utf8: Gboolean,
                                           done: CodeEditsDoneFunc, data: *mut c_void) {
     let j = Box::into_raw(Box::new(DiskJob {

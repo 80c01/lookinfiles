@@ -102,7 +102,6 @@ fn valid_dmy(day: c_int, month: c_int, year: c_int) -> bool {
     unsafe { g_date_valid_dmy(day as u8, month, year as u16) != 0 }
 }
 
-#[no_mangle]
 pub extern "C" fn org_day_name(year: c_int, month: c_int, day: c_int) -> *const c_char {
     if !valid_dmy(day, month, year) {
         return c"???".as_ptr();
@@ -276,7 +275,6 @@ fn parse(s: &[u8], ts: &mut OrgTimestamp) -> bool {
 
 /// # Safety
 /// `s` is NULL or len bytes; `ts` an OrgTimestamp.
-#[no_mangle]
 pub unsafe extern "C" fn org_timestamp_parse(s: *const u8, len: usize, ts: *mut OrgTimestamp) -> Gboolean {
     if s.is_null() {
         *ts = cleared();
@@ -292,7 +290,6 @@ fn kind_str(k: &[u8; 3]) -> &[u8] {
 
 /// # Safety
 /// `ts` points to an OrgTimestamp.
-#[no_mangle]
 pub unsafe extern "C" fn org_timestamp_format(ts: *const OrgTimestamp) -> *mut c_char {
     let ts = &*ts;
     let day = cstr(org_day_name(ts.year, ts.month, ts.day)).unwrap_or_default();
@@ -319,7 +316,6 @@ pub unsafe extern "C" fn org_timestamp_format(ts: *const OrgTimestamp) -> *mut c
 
 /// # Safety
 /// `line` is NULL or a C string; `start`, `end` and `ts` NULL or locations.
-#[no_mangle]
 pub unsafe extern "C" fn org_timestamp_find(line: *const c_char, col: c_int, start: *mut c_int, end: *mut c_int, ts: *mut OrgTimestamp) -> Gboolean {
     let Some(l) = cstr(line) else { return 0 };
     for i in 0..l.len() {
@@ -355,7 +351,6 @@ pub unsafe extern "C" fn org_timestamp_find(line: *const c_char, col: c_int, sta
 
 /// # Safety
 /// `ts` points to an OrgTimestamp.
-#[no_mangle]
 pub unsafe extern "C" fn org_timestamp_field_at(ts: *const OrgTimestamp, rel: c_int) -> c_int {
     let ts = &*ts;
     let after = |off: c_int| off >= 0 && rel >= off;
@@ -426,7 +421,6 @@ fn add_minutes(ts: &mut OrgTimestamp, n: c_int) {
 
 /// # Safety
 /// `ts` points to an OrgTimestamp.
-#[no_mangle]
 pub unsafe extern "C" fn org_timestamp_add(ts: *mut OrgTimestamp, field: c_int, n: c_int) {
     let ts = &mut *ts;
     match field {
@@ -443,7 +437,6 @@ pub unsafe extern "C" fn org_timestamp_add(ts: *mut OrgTimestamp, field: c_int, 
 
 /// # Safety
 /// `ts` points to an OrgTimestamp; `now` is a GDateTime.
-#[no_mangle]
 pub unsafe extern "C" fn org_timestamp_from_datetime(ts: *mut OrgTimestamp, now: *mut GDateTime, active: Gboolean, with_time: Gboolean) {
     let ts = &mut *ts;
     *ts = cleared();
@@ -481,7 +474,6 @@ fn ts_key(ts: &OrgTimestamp) -> i64 {
 
 /// # Safety
 /// `ts` points to an OrgTimestamp; `now` is a GDateTime.
-#[no_mangle]
 pub unsafe extern "C" fn org_timestamp_apply_repeater(ts: *mut OrgTimestamp, now: *mut GDateTime) -> Gboolean {
     let t = &mut *ts;
     if t.repeat_kind[0] == 0 || t.repeat_n <= 0 {
@@ -515,7 +507,6 @@ pub unsafe extern "C" fn org_timestamp_apply_repeater(ts: *mut OrgTimestamp, now
 
 /// # Safety
 /// `a` and `b` point to OrgTimestamps.
-#[no_mangle]
 pub unsafe extern "C" fn org_timestamp_minutes_between(a: *const OrgTimestamp, b: *const OrgTimestamp) -> i64 {
     ts_key(&*b) - ts_key(&*a)
 }
@@ -624,7 +615,6 @@ unsafe fn read(s: &[u8], now: *mut GDateTime, ts: &mut OrgTimestamp, active: Gbo
 
 /// # Safety
 /// `input` is NULL or a C string; `now` a GDateTime; `ts` an OrgTimestamp.
-#[no_mangle]
 pub unsafe extern "C" fn org_timestamp_read(input: *const c_char, now: *mut GDateTime, ts: *mut OrgTimestamp) -> Gboolean {
     let ts = &mut *ts;
     let active = ts.active;

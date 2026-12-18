@@ -71,7 +71,6 @@ unsafe fn convert(data: *const c_char, len: usize, from: &CStr) -> *mut c_char {
 
 /// # Safety
 /// `d` holds `len` bytes (or `len` is 0).
-#[no_mangle]
 pub unsafe extern "C" fn text_encoding_detect(d: *const u8, len: usize) -> *const c_char {
     detect(bytes(d.cast(), len)).as_ptr()
 }
@@ -86,7 +85,6 @@ unsafe fn bytes<'a>(data: *const c_char, len: usize) -> &'a [u8] {
 
 /// # Safety
 /// `data` holds `len` bytes; `encoding` is NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn text_encoding_to_utf8(data: *const c_char, len: usize, encoding: *mut *const c_char) -> *mut c_char {
     let d = bytes(data, len);
     let enc = detect(d);
@@ -120,7 +118,6 @@ pub unsafe extern "C" fn text_encoding_to_utf8(data: *const c_char, len: usize, 
 
 /// # Safety
 /// `data` is NULL or holds `len` bytes.
-#[no_mangle]
 pub unsafe extern "C" fn text_line_ending_detect(data: *const c_char, len: usize) -> *const c_char {
     let d = bytes(data, len);
     let (mut lf, mut crlf, mut cr) = (0usize, 0usize, 0usize);
@@ -150,7 +147,6 @@ pub unsafe extern "C" fn text_line_ending_detect(data: *const c_char, len: usize
 
 /// # Safety
 /// `data` is NULL or holds `len` bytes.
-#[no_mangle]
 pub unsafe extern "C" fn text_final_break(data: *const c_char, len: usize) -> *const c_char {
     let d = bytes(data, len);
     match d {
@@ -164,7 +160,6 @@ pub unsafe extern "C" fn text_final_break(data: *const c_char, len: usize) -> *c
 
 /// # Safety
 /// `line_ending` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn text_line_break(line_ending: *const c_char) -> *const c_char {
     match glib::cstr(line_ending) {
         Some(b"Windows (CRLF)") => c"\r\n",

@@ -73,7 +73,6 @@ unsafe fn has(ole: *const OleReader, path: &CStr) -> bool {
 ///
 /// # Safety
 /// `ole` is an OleReader
-#[no_mangle]
 pub unsafe extern "C" fn office97_format(ole: *const OleReader) -> c_int {
     if has(ole, c"WordDocument") {
         return OFFICE97_WORD;
@@ -97,7 +96,6 @@ pub unsafe extern "C" fn office97_format(ole: *const OleReader) -> c_int {
 }
 
 /// "Word 97-2003 document", "Compound file"...
-#[no_mangle]
 pub extern "C" fn office97_format_label(format: c_int) -> *const c_char {
     match format {
         OFFICE97_WORD => tr_static("Word 97-2003 document"),
@@ -150,7 +148,6 @@ fn dot_join(a: &[u8], b: &[u8]) -> Vec<u8> {
 ///
 /// # Safety
 /// `ole` is an OleReader; `name` and `reason` are NULL or C strings
-#[no_mangle]
 pub unsafe extern "C" fn office97_summary(ole: *mut OleReader, name: *const c_char, size: i64, reason: *const c_char) -> *mut PreviewDoc {
     let doc = preview_doc_new();
     let format = office97_format(ole);
@@ -224,7 +221,6 @@ unsafe fn subtitle_with_size(props: *const OleProperties, format: c_int, size: i
 ///
 /// # Safety
 /// `path` is a C string, `name` NULL or one, `error` NULL or a GError slot
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_char, size: i64, max_text: usize, zoom: c_double, max_drawn: c_uint, raw: Gboolean, error: *mut *mut c_void) -> *mut PreviewDoc {
     let ole_guard = Owned(ole_reader_open(path, error), ole_reader_free);

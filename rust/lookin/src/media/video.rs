@@ -143,7 +143,6 @@ unsafe fn connect_notify(stream: *mut gtk::GtkMediaStream, signal: &CStr, handle
 ///
 /// # Safety
 /// app: NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn video_preview_init(app: *mut AppData) {
     if app.is_null() || (*app).preview_stack.is_null() {
         return;
@@ -228,7 +227,6 @@ pub unsafe extern "C" fn video_preview_init(app: *mut AppData) {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn video_preview_stop(app: *mut AppData) {
     let Some(v) = video_of(app) else { return };
     if v.current_path.is_null() {
@@ -251,7 +249,6 @@ pub unsafe extern "C" fn video_preview_stop(app: *mut AppData) {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn video_preview_free(app: *mut AppData) {
     if video_of(app).is_none() {
         return;
@@ -267,7 +264,6 @@ pub unsafe extern "C" fn video_preview_free(app: *mut AppData) {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn video_preview_pause(app: *mut AppData) {
     let Some(v) = video_of(app) else { return };
     let stream = video_stream(v);
@@ -280,7 +276,6 @@ pub unsafe extern "C" fn video_preview_pause(app: *mut AppData) {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn video_preview_toggle_play(app: *mut AppData) {
     let Some(v) = video_of(app) else { return };
     let stream = video_stream(v);
@@ -298,7 +293,6 @@ pub unsafe extern "C" fn video_preview_toggle_play(app: *mut AppData) {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn video_preview_seek_key(app: *mut AppData, keyval: c_uint, state: gdk4_mods::Type)
                                                 -> gl::gboolean {
     let Some(v) = video_of(app) else { return FALSE };
@@ -392,7 +386,6 @@ unsafe fn read_video_tags(app: *mut AppData, full: *const c_char) {
 ///
 /// # Safety
 /// app: NULL or an AppData; name, full: NULL or strings.
-#[no_mangle]
 pub unsafe extern "C" fn render_video_preview(app: *mut AppData, name: *const c_char, full: *const c_char) {
     if app.is_null() || name.is_null() || full.is_null() {
         return;

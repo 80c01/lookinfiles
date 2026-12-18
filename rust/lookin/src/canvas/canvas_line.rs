@@ -23,7 +23,6 @@ const CANVAS_LINE_MID_MIN: f64 = 4.0 * CANVAS_LINE_HANDLE;
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_line_hits(it: *const CanvasItem, x: f64, y: f64) -> Gboolean {
     let pts = canvas_draw_get_points(it);
     if pts.is_null() {
@@ -40,7 +39,6 @@ pub unsafe extern "C" fn canvas_line_hits(it: *const CanvasItem, x: f64, y: f64)
 ///
 /// # Safety
 /// `surface` a widget.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_line_pick(surface: *mut gtk::GtkWidget, x: f64, y: f64) -> *mut gtk::GtkWidget {
     let mut skipped: Vec<*mut gtk::GtkWidget> = Vec::new();
     let mut hit = null_mut();
@@ -65,7 +63,6 @@ pub unsafe extern "C" fn canvas_line_pick(surface: *mut gtk::GtkWidget, x: f64, 
 ///
 /// # Safety
 /// `it` NULL or an item, `middle` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_line_handle_at(it: *const CanvasItem, x: f64, y: f64, middle: *mut Gboolean) -> c_int {
     if !middle.is_null() {
         *middle = FALSE;
@@ -113,7 +110,6 @@ pub unsafe extern "C" fn canvas_line_handle_at(it: *const CanvasItem, x: f64, y:
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_line_insert_point(it: *mut CanvasItem, segment: c_uint) -> c_int {
     let pts = canvas_draw_get_points(it);
     if pts.is_null() {
@@ -135,7 +131,6 @@ pub unsafe extern "C" fn canvas_line_insert_point(it: *mut CanvasItem, segment: 
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_line_remove_point(it: *mut CanvasItem, i: c_uint) -> Gboolean {
     let pts = canvas_draw_get_points(it);
     if pts.is_null() {
@@ -155,7 +150,6 @@ pub unsafe extern "C" fn canvas_line_remove_point(it: *mut CanvasItem, i: c_uint
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_line_update_cursor(it: *mut CanvasItem, x: f64, y: f64) {
     if canvas_draw_is_line(it) == 0 || (*it).content.is_null() {
         return;

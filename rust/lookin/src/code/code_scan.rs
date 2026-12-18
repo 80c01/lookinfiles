@@ -198,13 +198,11 @@ fn is_word_char(lang: c_int, c: u8) -> bool {
     code_is_word_char(lang, c as u32) != 0
 }
 
-#[no_mangle]
 pub extern "C" fn code_scan_supported(lang: c_int) -> Gboolean {
     // An enum without negative values: unsigned in C
     ((lang != LANG_NONE && lang as u32 <= LANG_OBJC as u32) || lang == LANG_LATEX) as Gboolean
 }
 
-#[no_mangle]
 pub extern "C" fn code_scan_preferred(lang: c_int) -> Gboolean {
     (lang == LANG_LATEX) as Gboolean
 }
@@ -426,7 +424,6 @@ unsafe extern "C" fn symbol_free(p: *mut c_void) {
 
 /// # Safety
 /// `text` holds len bytes (or is NULL), `only_name` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_scan_text(text: *const c_char, len: usize, lang: c_int, only_name: *const c_char) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(symbol_free));
     if text.is_null() || code_scan_supported(lang) == 0 {
@@ -500,7 +497,6 @@ fn first_occurrence(lines: &[&[u8]], first: i64, last: i64, lang: c_int, name: &
 /// # Safety
 /// `text` holds len bytes (or is NULL), `name` is NULL or a C string, `line`
 /// and `column` can be written.
-#[no_mangle]
 pub unsafe extern "C" fn code_scan_local_definition(text: *const c_char, len: usize, lang: c_int, name: *const c_char, cursor_line: c_int, cursor_column: c_int, line: *mut c_int, column: *mut c_int) -> Gboolean {
     let Some(name) = glib::cstr(name) else {
         return 0;
@@ -661,7 +657,6 @@ fn doc_comment(text: &[u8], lang: c_int, line: usize) -> Option<Vec<u8>> {
 
 /// # Safety
 /// `text` holds len bytes, or is NULL.
-#[no_mangle]
 pub unsafe extern "C" fn code_scan_doc_comment(text: *const c_char, len: usize, lang: c_int, line: c_int) -> *mut c_char {
     if text.is_null() || line < 0 {
         return null_mut();
@@ -721,7 +716,6 @@ fn call_at(line: &[u8], index: usize, lang: c_int) -> Option<(usize, usize, c_in
 /// # Safety
 /// `line` is NULL or holds len bytes (a C string when len < 0); the out
 /// pointers can be written.
-#[no_mangle]
 pub unsafe extern "C" fn code_scan_call_at(line: *const c_char, len: isize, index: c_int, lang: c_int, name_start: *mut c_int, name_end: *mut c_int, argument: *mut c_int) -> Gboolean {
     if line.is_null() {
         return 0;
@@ -777,7 +771,6 @@ fn parameter_range(sig: &[u8], arg: c_int) -> Option<(usize, usize)> {
 
 /// # Safety
 /// `signature` is NULL or a C string; the out pointers can be written.
-#[no_mangle]
 pub unsafe extern "C" fn code_scan_parameter_range(signature: *const c_char, arg: c_int, start: *mut c_int, end: *mut c_int) -> Gboolean {
     let Some(sig) = glib::cstr(signature) else {
         return 0;

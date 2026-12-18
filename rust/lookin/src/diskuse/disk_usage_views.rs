@@ -105,7 +105,6 @@ unsafe extern "C" fn views_free(data: *mut c_void) {
 
 /// # Safety
 /// `handlers` is NULL or valid; its functions take its data.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_views_new(handlers: *const DiskUsageViewsHandlers) -> *mut Widget {
     let v = Box::into_raw(Box::new(Views { stack: null_mut(), buttons: [null_mut(); VIEW_COUNT], map: null_mut(),
                                            wheel: null_mut(), charts: null_mut() }));
@@ -150,7 +149,6 @@ pub unsafe extern "C" fn disk_usage_views_new(handlers: *const DiskUsageViewsHan
 ///
 /// # Safety
 /// `views` is NULL or a widget, `node` NULL or a node alive until the next call.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_views_show(views: *mut Widget, node: *mut DiskNode, searchable: Gboolean) {
     let Some(v) = views_state(views).as_ref() else { return };
     disk_usage_map_show(v.map, node);
@@ -162,7 +160,6 @@ pub unsafe extern "C" fn disk_usage_views_show(views: *mut Widget, node: *mut Di
 ///
 /// # Safety
 /// `views` is NULL or a widget, `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_views_select(views: *mut Widget, name: *const c_char) {
     let Some(v) = views_state(views).as_ref() else { return };
     disk_usage_map_select(v.map, name);
@@ -173,7 +170,6 @@ pub unsafe extern "C" fn disk_usage_views_select(views: *mut Widget, name: *cons
 ///
 /// # Safety
 /// `views` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_views_next(views: *mut Widget) {
     let Some(v) = views_state(views).as_ref() else { return };
     for i in 0..VIEW_COUNT {

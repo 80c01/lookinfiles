@@ -148,7 +148,6 @@ static COMMAND_NAMES: Names = names!(
     "close"
 );
 
-#[no_mangle]
 pub extern "C" fn vim_ex_command_names() -> *const *const c_char {
     COMMAND_NAMES.0.as_ptr()
 }
@@ -403,7 +402,6 @@ const EMPTY_ADDR: VimAddr = VimAddr { kind: 0, number: 0, mark: 0, pattern: std:
 
 /// # Safety
 /// `cmd` points to a VimExCmd; `line` and `error` are NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn vim_ex_parse(line: *const c_char, cmd: *mut VimExCmd, error: *mut *mut c_char) -> Gboolean {
     let c = &mut *cmd;
     *c = VimExCmd {
@@ -442,7 +440,6 @@ pub unsafe extern "C" fn vim_ex_parse(line: *const c_char, cmd: *mut VimExCmd, e
 
 /// # Safety
 /// `cmd` points to a VimExCmd filled by vim_ex_parse() or zeroed.
-#[no_mangle]
 pub unsafe extern "C" fn vim_ex_cmd_clear(cmd: *mut VimExCmd) {
     let c = &mut *cmd;
     glib::g_free(c.addr[0].pattern.cast());
@@ -455,7 +452,6 @@ pub unsafe extern "C" fn vim_ex_cmd_clear(cmd: *mut VimExCmd) {
 
 /// # Safety
 /// `args` is NULL or a C string; the out pointers are NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn vim_ex_split_pattern(
     args: *const c_char,
     pattern: *mut *mut c_char,

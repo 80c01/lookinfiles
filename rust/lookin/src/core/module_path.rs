@@ -26,7 +26,6 @@ pub fn find(exe_dir: Option<&Path>, fallback_dir: Option<&Path>, file: &Path) ->
 
 /// # Safety
 /// The arguments are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn module_path_find(exe_dir: *const c_char, fallback_dir: *const c_char, file: *const c_char) -> *mut c_char {
     let Some(file) = cstr(file) else { return std::ptr::null_mut() };
     let exe_dir = cstr(exe_dir).map(path_from_bytes);
@@ -37,7 +36,6 @@ pub unsafe extern "C" fn module_path_find(exe_dir: *const c_char, fallback_dir: 
     }
 }
 
-#[no_mangle]
 pub extern "C" fn module_path_exe_dir() -> *mut c_char {
     match std::fs::read_link("/proc/self/exe") {
         Ok(exe) => strdup(&path_bytes(exe.parent().unwrap_or(Path::new(".")))),

@@ -32,7 +32,6 @@ const PROCS_CMD: &str = concat!(
     "echo @@passwd; cut -d: -f1,3 /etc/passwd; ",
 );
 
-#[no_mangle]
 pub extern "C" fn sysstat_remote_command(flags: c_int) -> *mut c_char {
     let mounts = if flags & MOUNTS != 0 { MOUNTS_CMD } else { "" };
     let procs = if flags & PROCS != 0 { PROCS_CMD } else { "" };
@@ -188,7 +187,6 @@ extern "C" {
 
 /// # Safety
 /// `text` is NULL or a C string; host, os and page_size NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_remote_parse(text: *const c_char, flags: c_int, host: *mut *mut c_char, os: *mut *mut c_char, page_size: *mut u64) -> *mut SysSample {
     if !host.is_null() {
         *host = null_mut();

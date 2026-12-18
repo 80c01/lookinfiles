@@ -645,14 +645,12 @@ unsafe fn text_slice<'a>(text: *const c_char, len: usize) -> &'a [u8] {
 /// # Safety
 /// `doc` is a PreviewDoc; `text` holds len bytes; `info` NULL or a
 /// JsonViewInfo; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn json_view_append(doc: *mut PreviewDoc, text: *const c_char, len: usize, info: *mut JsonViewInfo, error: *mut *mut c_void) -> Gboolean {
     json_view_append_folded(doc, text, len, 0, null(), info, error)
 }
 
 /// # Safety
 /// As json_view_append(); `fold` is NULL or a PreviewFold.
-#[no_mangle]
 pub unsafe extern "C" fn json_view_append_folded(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const PreviewFold, info: *mut JsonViewInfo, error: *mut *mut c_void) -> Gboolean {
     let Some((values, at_end)) = parse_document(text_slice(text, len), cut != 0, error) else {
         return 0;
@@ -728,7 +726,6 @@ unsafe fn append_summary(doc: *mut PreviewDoc, info: &JsonViewInfo, note: *const
 
 /// # Safety
 /// As json_view_append_folded(); `note` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn json_view_build(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const PreviewFold, note: *const c_char, error: *mut *mut c_void) -> Gboolean {
     let body = pd::preview_doc_new();
     let mut info = JsonViewInfo { lines: 0, n_values: 0, root: 0, n_root_items: 0, level: 0, cut: 0 };
@@ -773,7 +770,6 @@ unsafe fn add_children(row: *mut DataTreeNode, node: &JsonValue, path: &mut Vec<
 
 /// # Safety
 /// As json_view_build().
-#[no_mangle]
 pub unsafe extern "C" fn json_view_build_tree(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const PreviewFold, note: *const c_char, error: *mut *mut c_void) -> Gboolean {
     let Some((values, at_end)) = parse_document(text_slice(text, len), cut != 0, error) else {
         return 0;
@@ -894,7 +890,6 @@ fn dup_string(value: &JsonValue) -> Option<Vec<u8>> {
 /// # Safety
 /// `text` holds len bytes, kept alive until json_value_free(); `error` is
 /// NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn json_value_parse(text: *const c_char, len: usize, error: *mut *mut c_void) -> *mut JsonValue {
     let mut p = Parser::new(text_slice(text, len), false, error);
     let Some(node) = p.parse_value(0) else {
@@ -910,7 +905,6 @@ pub unsafe extern "C" fn json_value_parse(text: *const c_char, len: usize, error
 
 /// # Safety
 /// `value` is NULL or from json_value_parse().
-#[no_mangle]
 pub unsafe extern "C" fn json_value_free(value: *mut JsonValue) {
     if !value.is_null() {
         drop(Box::from_raw(value));
@@ -919,14 +913,12 @@ pub unsafe extern "C" fn json_value_free(value: *mut JsonValue) {
 
 /// # Safety
 /// `value` is a JsonValue (C crashed on NULL: KEYWORD here).
-#[no_mangle]
 pub unsafe extern "C" fn json_value_get_type(value: *const JsonValue) -> c_int {
     value.as_ref().map_or(Kind::Keyword, |v| v.kind) as c_int
 }
 
 /// # Safety
 /// `value` is NULL or a JsonValue; `key` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn json_value_get(value: *const JsonValue, key: *const c_char) -> *const JsonValue {
     let Some(v) = value.as_ref() else {
         return null();
@@ -940,14 +932,12 @@ pub unsafe extern "C" fn json_value_get(value: *const JsonValue, key: *const c_c
 
 /// # Safety
 /// `value` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn json_value_get_length(value: *const JsonValue) -> c_uint {
     value.as_ref().and_then(|v| v.children.as_ref()).map_or(0, |c| c.len() as c_uint)
 }
 
 /// # Safety
 /// `value` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn json_value_get_item(value: *const JsonValue, index: c_uint) -> *const JsonValue {
     match value.as_ref().and_then(|v| v.children.as_ref()).and_then(|c| c.get(index as usize)) {
         Some(c) => &**c,
@@ -957,7 +947,6 @@ pub unsafe extern "C" fn json_value_get_item(value: *const JsonValue, index: c_u
 
 /// # Safety
 /// `member` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn json_value_dup_key(member: *const JsonValue) -> *mut c_char {
     match member.as_ref() {
         Some(m) if !m.key.is_null() => glib::strdup(&dup_key(m)),
@@ -967,14 +956,12 @@ pub unsafe extern "C" fn json_value_dup_key(member: *const JsonValue) -> *mut c_
 
 /// # Safety
 /// `value` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn json_value_dup_string(value: *const JsonValue) -> *mut c_char {
     value.as_ref().and_then(dup_string).map_or(null_mut(), |s| glib::strdup(&s))
 }
 
 /// # Safety
 /// `value` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn json_value_dup_text(value: *const JsonValue) -> *mut c_char {
     let Some(v) = value.as_ref() else {
         return null_mut();
@@ -994,7 +981,6 @@ pub unsafe extern "C" fn json_value_dup_text(value: *const JsonValue) -> *mut c_
 
 /// # Safety
 /// `value` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn json_value_get_number(value: *const JsonValue) -> f64 {
     match value.as_ref() {
         Some(v) if v.kind == Kind::Number => g_ascii_strtod(cstring(v.token()).as_ptr(), null_mut()),
@@ -1089,7 +1075,6 @@ fn append_json(out: &mut Vec<u8>, v: &JsonValue) {
 
 /// # Safety
 /// `value` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn json_value_to_json(value: *const JsonValue) -> *mut c_char {
     let Some(v) = value.as_ref() else {
         return glib::strdup(b"null");

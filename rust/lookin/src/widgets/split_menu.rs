@@ -400,7 +400,6 @@ unsafe fn clear_timer(id: &mut c_uint) {
 ///
 /// # Safety
 /// `menu` is NULL or a menu of split_menu_new() not freed.
-#[no_mangle]
 pub unsafe extern "C" fn split_menu_hide(menu: M) {
     if menu.is_null() {
         return;
@@ -867,7 +866,6 @@ unsafe extern "C" fn on_button_state(button: *mut Widget, _previous: gtk::GtkSta
 ///
 /// # Safety
 /// `menu` is NULL or a live menu, `overlay` NULL or a GtkOverlay.
-#[no_mangle]
 pub unsafe extern "C" fn split_menu_set_overlay(menu: M, overlay: *mut gtk::GtkOverlay) {
     if menu.is_null() || overlay.is_null() || !(*menu).bar.is_null() {
         return;
@@ -911,7 +909,6 @@ pub unsafe extern "C" fn split_menu_set_overlay(menu: M, overlay: *mut gtk::GtkO
 ///
 /// # Safety
 /// `menu` is NULL or a live menu, `paned` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn split_menu_reset(menu: M, paned: *mut Widget) {
     if menu.is_null() || !is_a(paned, gtk::gtk_paned_get_type()) || !both_sides_shown(paned) {
         return;
@@ -934,7 +931,6 @@ pub unsafe extern "C" fn split_menu_reset(menu: M, paned: *mut Widget) {
 ///
 /// # Safety
 /// `menu` is NULL or a menu alive as long as paned, `paned` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn split_menu_attach(menu: M, paned: *mut Widget) {
     let handle = if !menu.is_null() && is_a(paned, gtk::gtk_paned_get_type()) { paned_handle(paned) } else { null_mut() };
     if handle.is_null() {
@@ -964,7 +960,6 @@ pub unsafe extern "C" fn split_menu_attach(menu: M, paned: *mut Widget) {
 ///
 /// # Safety
 /// `hooks` is NULL or a SplitMenuHooks.
-#[no_mangle]
 pub unsafe extern "C" fn split_menu_new(hooks: *const SplitMenuHooks) -> M {
     let menu = Box::new(SplitMenu {
         hooks: if hooks.is_null() {
@@ -989,7 +984,6 @@ pub unsafe extern "C" fn split_menu_new(hooks: *const SplitMenuHooks) -> M {
 
 /// # Safety
 /// `menu` is NULL or a menu of split_menu_new(), not used after.
-#[no_mangle]
 pub unsafe extern "C" fn split_menu_free(menu: M) {
     if menu.is_null() {
         return;

@@ -226,7 +226,6 @@ pub(crate) unsafe fn client_unref(c: Client) {
 
 /// # Safety
 /// `entry` NULL or an SftpEntry.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_entry_free(entry: *mut c_void) {
     let e = entry.cast::<SftpEntry>();
     if e.is_null() {
@@ -448,7 +447,6 @@ unsafe fn read_err(c: Client, stream: *mut c_void) {
 
 /// # Safety
 /// `in_` and `out` streams.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_new(in_: *mut c_void, out: *mut c_void) -> *mut SftpClient {
     let c = Box::into_raw(Box::new(SftpClient {
         refs: 1,
@@ -487,7 +485,6 @@ unsafe fn not_connected(error: *mut *mut GError) {
 
 /// # Safety
 /// `target` a target, `error` NULL or a location.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_spawn(target: *const SshTarget, error: *mut *mut GError) -> *mut SftpClient {
     #[cfg(have_libssh)]
     {
@@ -535,7 +532,6 @@ pub unsafe extern "C" fn sftp_client_spawn(target: *const SshTarget, error: *mut
 
 /// # Safety
 /// `c` NULL or a client, not used after.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_free(c: *mut SftpClient) {
     if c.is_null() {
         return;
@@ -546,21 +542,18 @@ pub unsafe extern "C" fn sftp_client_free(c: *mut SftpClient) {
 
 /// # Safety
 /// `c` NULL or a client.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_is_open(c: *const SftpClient) -> Gboolean {
     (!c.is_null() && (*c).error.is_null()) as Gboolean
 }
 
 /// # Safety
 /// `c` NULL or a client.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_is_ready(c: *const SftpClient) -> Gboolean {
     (sftp_client_is_open(c) != 0 && (*c).ready) as Gboolean
 }
 
 /// # Safety
 /// `c` NULL or a client.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_error(c: *const SftpClient) -> *const GError {
     if c.is_null() {
         std::ptr::null()
@@ -571,7 +564,6 @@ pub unsafe extern "C" fn sftp_client_error(c: *const SftpClient) -> *const GErro
 
 /// # Safety
 /// `c` NULL or a client, `name` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_has_extension(c: *const SftpClient, name: *const c_char) -> Gboolean {
     (!c.is_null() && (*c).extensions.contains(CStr::from_ptr(name).to_bytes())) as Gboolean
 }
@@ -723,14 +715,12 @@ pub(crate) unsafe fn on_status_task(_c: Client, kind: u8, r: *mut SftpReader, er
 
 /// # Safety
 /// `result` a task of this client, `error` NULL or a location.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_finish(result: *mut c_void, error: *mut *mut GError) -> Gboolean {
     g_task_propagate_boolean(result, error)
 }
 
 /// # Safety
 /// `c` a client, `path` a C string, `cancel` NULL or a cancellable.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_mkdir_async(c: *mut SftpClient, path: *const c_char, mode: u32, cancel: *mut c_void, done: AsyncReady, data: *mut c_void) {
     let task = new_task(cancel, done, data, sftp_client_mkdir_async as *const c_void);
     let mut id = 0;
@@ -743,14 +733,12 @@ pub unsafe extern "C" fn sftp_client_mkdir_async(c: *mut SftpClient, path: *cons
 
 /// # Safety
 /// As sftp_client_mkdir_async().
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_remove_async(c: *mut SftpClient, path: *const c_char, cancel: *mut c_void, done: AsyncReady, data: *mut c_void) {
     send_path(c, SFTP_REMOVE, path, on_status_task, new_task(cancel, done, data, sftp_client_remove_async as *const c_void));
 }
 
 /// # Safety
 /// As sftp_client_mkdir_async().
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_rmdir_async(c: *mut SftpClient, path: *const c_char, cancel: *mut c_void, done: AsyncReady, data: *mut c_void) {
     send_path(c, SFTP_RMDIR, path, on_status_task, new_task(cancel, done, data, sftp_client_rmdir_async as *const c_void));
 }
@@ -773,14 +761,12 @@ unsafe fn on_realpath(_c: Client, kind: u8, r: *mut SftpReader, error: *const GE
 
 /// # Safety
 /// As sftp_client_mkdir_async().
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_realpath_async(c: *mut SftpClient, path: *const c_char, cancel: *mut c_void, done: AsyncReady, data: *mut c_void) {
     send_path(c, SFTP_REALPATH, path, on_realpath, new_task(cancel, done, data, sftp_client_realpath_async as *const c_void));
 }
 
 /// # Safety
 /// As sftp_client_finish().
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_realpath_finish(result: *mut c_void, error: *mut *mut GError) -> *mut c_char {
     g_task_propagate_pointer(result, error).cast()
 }
@@ -801,7 +787,6 @@ unsafe fn on_stat(_c: Client, kind: u8, r: *mut SftpReader, error: *const GError
 
 /// # Safety
 /// As sftp_client_mkdir_async().
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_stat_async(c: *mut SftpClient, path: *const c_char, follow: Gboolean, cancel: *mut c_void, done: AsyncReady, data: *mut c_void) {
     let kind = if follow != 0 { SFTP_STAT } else { SFTP_LSTAT };
     send_path(c, kind, path, on_stat, new_task(cancel, done, data, sftp_client_stat_async as *const c_void));
@@ -809,7 +794,6 @@ pub unsafe extern "C" fn sftp_client_stat_async(c: *mut SftpClient, path: *const
 
 /// # Safety
 /// As sftp_client_finish(); `attrs` NULL or a location.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_stat_finish(result: *mut c_void, attrs: *mut SftpAttrs, error: *mut *mut GError) -> Gboolean {
     let a = g_task_propagate_pointer(result, error).cast::<SftpAttrs>();
     if a.is_null() {
@@ -856,7 +840,6 @@ unsafe fn on_rename_cleared(c: Client, kind: u8, r: *mut SftpReader, error: *con
 
 /// # Safety
 /// `c` a client, `from` and `to` C strings, `cancel` NULL or a cancellable.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_rename_async(c: *mut SftpClient, from: *const c_char, to: *const c_char, replace: Gboolean, cancel: *mut c_void, done: AsyncReady, data: *mut c_void) {
     let run = Box::new(RenameRun {
         task: new_task(cancel, done, data, sftp_client_rename_async as *const c_void),

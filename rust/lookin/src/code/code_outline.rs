@@ -85,7 +85,6 @@ unsafe fn is_markdown(tab: *mut EditorTab) -> bool {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_outline_supported(tab: *mut EditorTab) -> Gboolean {
     (!tab.is_null() && !(*tab).buffer.is_null() && (is_markdown(tab) || code_nav_is_code(tab) != FALSE)) as Gboolean
 }
@@ -233,7 +232,6 @@ unsafe extern "C" fn on_server_wait(data: *mut c_void) -> Gboolean {
 /// # Safety
 /// `app` is NULL or the application's data; `tab` NULL or an editor tab;
 /// `cancellable` NULL or a GCancellable; destroy frees data.
-#[no_mangle]
 pub unsafe extern "C" fn code_outline_collect(app: *mut AppData, tab: *mut EditorTab, cancellable: *mut gio::GCancellable,
                                               func: CodeOutlineFunc, data: *mut c_void, destroy: gffi::GDestroyNotify) {
     let r = Box::into_raw(Box::new(Request {

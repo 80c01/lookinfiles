@@ -52,7 +52,6 @@ unsafe fn stripped_copy(text: *const c_char) -> *mut c_char {
 ///
 /// # Safety
 /// `target` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn bookmark_display_location(target: *const c_char) -> *mut c_char {
     if target.is_null() {
         return gffi::g_strdup(c"".as_ptr());
@@ -82,7 +81,6 @@ pub unsafe extern "C" fn bookmark_display_location(target: *const c_char) -> *mu
 ///
 /// # Safety
 /// `text` and `base_dir` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn bookmark_normalize_target(text: *const c_char, base_dir: *const c_char) -> *mut c_char {
     let mut t = stripped_copy(if text.is_null() { c"".as_ptr() } else { text });
     if *t == 0 {
@@ -116,7 +114,6 @@ pub unsafe extern "C" fn bookmark_normalize_target(text: *const c_char, base_dir
 ///
 /// # Safety
 /// `target` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn bookmark_default_name(target: *const c_char) -> *mut c_char {
     if target.is_null() || *target == 0 {
         return gffi::g_strdup(c"".as_ptr());
@@ -196,7 +193,6 @@ unsafe fn dialog_body(dlg: *mut gtk::GtkWidget) -> *mut gtk::GtkWidget {
 ///
 /// # Safety
 /// `app` the application, the strings C strings (cancel_label may be NULL).
-#[no_mangle]
 pub unsafe extern "C" fn bookmark_message(app: *mut AppData, title: *const c_char, message: *const c_char,
                                           ok_label: *const c_char, cancel_label: *const c_char) -> Gboolean {
     let dlg = app_dialog_new_empty(title, (*app).window);
@@ -246,7 +242,6 @@ unsafe fn field_label(text: *const c_char) -> *mut gtk::GtkWidget {
 ///
 /// # Safety
 /// `app` the application, `spec` a spec, the outputs writable.
-#[no_mangle]
 pub unsafe extern "C" fn bookmark_item_dialog(app: *mut AppData, spec: *const BookmarkDialogSpec,
                                               out_name: *mut *mut c_char, out_target: *mut *mut c_char,
                                               out_icon: *mut *const c_char, out_folder: *mut c_uint) -> c_int {

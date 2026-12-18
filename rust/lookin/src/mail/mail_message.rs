@@ -37,7 +37,6 @@ fn find(s: &[u8], i: usize, c: u8) -> Option<usize> {
 
 /// # Safety
 /// `data` is NULL or holds len bytes; `charset` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn mail_to_utf8(data: *const c_char, len: usize, charset: *const c_char) -> *mut c_char {
     // g_bytes_get_data() gives NULL for an empty part
     let (data, len) = if data.is_null() { (c"".as_ptr(), 0) } else { (data, len) };
@@ -215,7 +214,6 @@ fn decode_header(raw: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `raw` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn mail_decode_header(raw: *const c_char) -> *mut c_char {
     match cstr(raw) {
         Some(r) => glib::strdup(&decode_header(r)),
@@ -315,7 +313,6 @@ fn parse_date(text: &[u8]) -> i64 {
 
 /// # Safety
 /// `text` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn mail_parse_date(text: *const c_char) -> i64 {
     cstr(text).map_or(-1, parse_date)
 }
@@ -342,7 +339,6 @@ unsafe fn header_in(headers: *mut GPtrArray, name: &[u8]) -> *const c_char {
 
 /// # Safety
 /// `msg` is NULL or a MailMessage; `name` a C string
-#[no_mangle]
 pub unsafe extern "C" fn mail_message_header(msg: *const MailMessage, name: *const c_char) -> *const c_char {
     match msg.as_ref() {
         Some(m) => header_in(m.headers, CStr::from_ptr(name).to_bytes()),
@@ -617,7 +613,6 @@ unsafe fn parse_message(data: &[u8], max_part: usize, depth: c_int, count: &mut 
 
 /// # Safety
 /// `data` is NULL or holds len bytes
-#[no_mangle]
 pub unsafe extern "C" fn mail_message_parse(data: *const c_char, len: usize, max_part: usize) -> *mut MailMessage {
     let mut data: &[u8] = if data.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(data.cast(), len) };
     // emlx: a byte count line comes first
@@ -640,7 +635,6 @@ pub unsafe extern "C" fn mail_message_parse(data: *const c_char, len: usize, max
 
 /// # Safety
 /// `msg` is NULL or a MailMessage
-#[no_mangle]
 pub unsafe extern "C" fn mail_message_free(msg: *mut MailMessage) {
     let Some(m) = msg.as_mut() else { return };
     for s in [m.from, m.to, m.cc, m.subject, m.date_raw, m.message_id] {
@@ -677,7 +671,6 @@ unsafe fn find_body(part: *const MailPart, kind: &[u8], depth: c_int) -> *const 
 
 /// # Safety
 /// `msg` is NULL or a MailMessage
-#[no_mangle]
 pub unsafe extern "C" fn mail_message_body(msg: *const MailMessage, html: Gboolean) -> *const MailPart {
     match msg.as_ref() {
         Some(m) => find_body(m.root, if html != 0 { b"text/html" } else { b"text/plain" }, 0),
@@ -704,7 +697,6 @@ unsafe fn collect_attachments(part: *const MailPart, plain: *const MailPart, htm
 
 /// # Safety
 /// `msg` is NULL or a MailMessage
-#[no_mangle]
 pub unsafe extern "C" fn mail_message_attachments(msg: *const MailMessage) -> *mut GPtrArray {
     let out = g_ptr_array_new();
     if let Some(m) = msg.as_ref() {
@@ -723,7 +715,6 @@ unsafe fn find_cid(part: *const MailPart, cid: &[u8], depth: c_int) -> *const Ma
 
 /// # Safety
 /// `msg` is NULL or a MailMessage; `cid` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn mail_message_find_cid(msg: *const MailMessage, cid: *const c_char) -> *const MailPart {
     match (msg.as_ref(), cstr(cid)) {
         (Some(m), Some(c)) => find_cid(m.root, c, 0),
@@ -733,7 +724,6 @@ pub unsafe extern "C" fn mail_message_find_cid(msg: *const MailMessage, cid: *co
 
 /// # Safety
 /// `part` is NULL or a MailPart
-#[no_mangle]
 pub unsafe extern "C" fn mail_part_text(part: *const MailPart) -> *mut c_char {
     let Some(p) = part.as_ref().filter(|p| !p.data.is_null()) else { return null_mut() };
     let mut n = 0;

@@ -66,7 +66,6 @@ fn store() -> *mut DebugConfigStore {
 ///
 /// # Safety
 /// `s` is NULL or a store alive until the next call.
-#[no_mangle]
 pub unsafe extern "C" fn debug_config_view_set_store(s: *mut DebugConfigStore) {
     let source = SAVE_SOURCE.with(|c| c.get());
     if source != 0 {
@@ -467,7 +466,6 @@ unsafe fn refresh(v: *mut View) {
 ///
 /// # Safety
 /// `view` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn debug_config_view_refresh(view: *mut Widget) {
     let v = if view.is_null() {
         null_mut()
@@ -554,7 +552,6 @@ unsafe fn add_check(v: *mut View, bx: *mut Widget, label: *const c_char, tooltip
 ///
 /// # Safety
 /// `app` is the application's data, alive as long as the section.
-#[no_mangle]
 pub unsafe extern "C" fn debug_config_view_new(app: *mut AppData) -> *mut Widget {
     ensure_css();
     let v = Box::into_raw(Box::new(View {

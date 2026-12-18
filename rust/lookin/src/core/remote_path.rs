@@ -89,7 +89,6 @@ fn map_to(path: Option<&[u8]>, mount: Option<&[u8]>, name: Option<&[u8]>, root: 
 ///
 /// # Safety
 /// The strings NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn remote_path_map_to_display(path: *const c_char, mount: *const c_char, name: *const c_char,
                                                     root: *const c_char) -> *mut c_char {
     map_to(cstr(path), cstr(mount), cstr(name), cstr(root)).map_or(null_mut(), |v| g::strdup(&v))
@@ -139,7 +138,6 @@ unsafe fn map_from(text: &[u8], mount: &[u8], name: &[u8], root: Option<&[u8]>) 
 ///
 /// # Safety
 /// The strings NULL or C strings, `out_local` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn remote_path_map_from_display(text: *const c_char, mount: *const c_char, name: *const c_char,
                                                       root: *const c_char, out_local: *mut *mut c_char) -> Gboolean {
     if !out_local.is_null() {
@@ -199,7 +197,6 @@ unsafe fn mounts<'a>(rm: *const RemoteMachine) -> Vec<(Option<&'a [u8]>, Option<
 ///
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn remote_path_display(app: *mut AppData, path: *const c_char) -> *mut c_char {
     let Some(p) = cstr(path) else { return null_mut() };
     for rm in connected(app) {
@@ -237,7 +234,6 @@ unsafe fn machine_of(app: *mut AppData, path: *const c_char) -> Option<(*mut Rem
 ///
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn remote_path_display_name(app: *mut AppData, path: *const c_char) -> *mut c_char {
     if path.is_null() {
         return null_mut();
@@ -258,7 +254,6 @@ pub unsafe extern "C" fn remote_path_display_name(app: *mut AppData, path: *cons
 ///
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn remote_path_display_parent(app: *mut AppData, path: *const c_char) -> *mut c_char {
     let Some((_, root, index)) = machine_of(app, path) else { return null_mut() };
     if root && index == 0 {
@@ -286,7 +281,6 @@ pub unsafe extern "C" fn remote_path_display_parent(app: *mut AppData, path: *co
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a C string, the outputs
 /// NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn remote_path_locate(app: *mut AppData, path: *const c_char, target: *mut SshTarget,
                                             remote: *mut *mut c_char, machine: *mut *mut c_char) -> Gboolean {
     if !remote.is_null() {
@@ -323,7 +317,6 @@ pub unsafe extern "C" fn remote_path_locate(app: *mut AppData, path: *const c_ch
 ///
 /// # Safety
 /// `app` NULL or the application, the outputs NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn remote_path_active(app: *mut AppData, target: *mut SshTarget, machine: *mut *mut c_char)
                                             -> Gboolean {
     if !machine.is_null() {
@@ -348,7 +341,6 @@ pub unsafe extern "C" fn remote_path_active(app: *mut AppData, target: *mut SshT
 /// # Safety
 /// `app` NULL or the application, `text` NULL or a C string, `out_local`
 /// NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn remote_path_parse(app: *mut AppData, text: *const c_char, out_local: *mut *mut c_char)
                                            -> Gboolean {
     if !out_local.is_null() {
@@ -384,7 +376,6 @@ pub unsafe extern "C" fn remote_path_parse(app: *mut AppData, text: *const c_cha
 ///
 /// # Safety
 /// `app` NULL or the application, `path` and `message` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn remote_path_refuse(app: *mut AppData, path: *const c_char, message: *const c_char) -> Gboolean {
     if path.is_null() || vfs_is_remote(path) == FALSE {
         return FALSE;

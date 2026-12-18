@@ -255,7 +255,6 @@ unsafe fn set_error(error: *mut *mut c_void, message: &CStr) {
 
 /// # Safety
 /// `data` holds len bytes; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn font_info_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut FontInfo {
     let bytes = if data.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(data, len) };
     let p = match parse(bytes) {
@@ -288,7 +287,6 @@ pub unsafe extern "C" fn font_info_parse(data: *const u8, len: usize, error: *mu
 
 /// # Safety
 /// `path` is a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn font_info_read_file(path: *const c_char, error: *mut *mut c_void) -> *mut FontInfo {
     let file = g_file_new_for_path(path);
     let finfo = g_file_query_info(file, c"standard::size".as_ptr(), 0, null_mut(), error);
@@ -316,7 +314,6 @@ pub unsafe extern "C" fn font_info_read_file(path: *const c_char, error: *mut *m
 
 /// # Safety
 /// `info` is NULL or from font_info_parse().
-#[no_mangle]
 pub unsafe extern "C" fn font_info_free(info: *mut FontInfo) {
     let Some(i) = info.as_ref() else { return };
     for p in [i.format, i.family, i.style, i.full_name, i.version, i.designer, i.manufacturer, i.copyright, i.license, i.license_url] {
@@ -325,7 +322,6 @@ pub unsafe extern "C" fn font_info_free(info: *mut FontInfo) {
     glib::g_free(info.cast());
 }
 
-#[no_mangle]
 pub extern "C" fn font_info_weight_name(weight: c_uint) -> *const c_char {
     let name: Option<&CStr> = match weight {
         0 => None,

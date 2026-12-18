@@ -228,7 +228,6 @@ unsafe fn bm_write_children(out: *mut gffi::GString, list: &[Item], depth: c_int
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_save(app: *mut AppData) {
     if app.is_null() || (*app).bm.is_null() {
         return;
@@ -330,7 +329,6 @@ unsafe fn bm_import_legacy(app: *mut AppData) -> bool {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_init(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -367,14 +365,12 @@ pub unsafe extern "C" fn bookmarks_init(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_loaded(app: *const AppData) -> Gboolean {
     (!app.is_null() && !(*app).bm.is_null()) as Gboolean
 }
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_free(app: *mut AppData) {
     if app.is_null() || (*app).bm.is_null() {
         return;
@@ -435,7 +431,6 @@ unsafe fn bm_append_children(app: *mut AppData, parent: *mut ExplorerRow, pos: &
 
 /// # Safety
 /// `root` NULL or a row, `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_append_rows(root: *mut ExplorerRow, app: *mut AppData) {
     if root.is_null() || app.is_null() || (*app).bm.is_null() {
         return;
@@ -465,7 +460,6 @@ unsafe fn bm_reexpand_level(app: *mut AppData, parent: *mut ExplorerRow) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_reexpand(app: *mut AppData) {
     if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_BOOKMARKS || (*app).bm.is_null() {
         return;
@@ -549,7 +543,6 @@ unsafe fn bm_refresh_select(app: *mut AppData, select_id: c_uint) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_refresh(app: *mut AppData) {
     let id = bm_selected_node(app).map_or(0, |at| bm(app).item(&at).id);
     bm_refresh_select(app, id);
@@ -557,7 +550,6 @@ pub unsafe extern "C" fn bookmarks_refresh(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_handle_row_toggled(app: *mut AppData, row: *mut ExplorerRow,
                                                       expanded: Gboolean) -> Gboolean {
     if app.is_null() || explorer_row_is(row, c"bm_folder".as_ptr()) == FALSE {
@@ -824,7 +816,6 @@ unsafe fn bm_edit_node(app: *mut AppData, at: &[usize], allow_remove: bool) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_add(app: *mut AppData) {
     if app.is_null() || (*app).bm.is_null() {
         return;
@@ -838,7 +829,6 @@ pub unsafe extern "C" fn bookmarks_add(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application, `name` and `target` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_add_session(app: *mut AppData, name: *const c_char, target: *const c_char) {
     if app.is_null() || (*app).bm.is_null() || target.is_null() {
         return;
@@ -857,7 +847,6 @@ pub unsafe extern "C" fn bookmarks_add_session(app: *mut AppData, name: *const c
 ///
 /// # Safety
 /// `app` NULL or the application, `out_default` NULL or a guint.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_folder_names(app: *mut AppData, out_default: *mut c_uint) -> *mut *mut c_char {
     if !out_default.is_null() {
         *out_default = 0;
@@ -894,7 +883,6 @@ pub unsafe extern "C" fn bookmarks_folder_names(app: *mut AppData, out_default: 
 ///
 /// # Safety
 /// `app` NULL or the application, `name` and `target` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_add_fixed_at(app: *mut AppData, name: *const c_char, target: *const c_char,
                                                 folder_idx: c_uint) {
     if app.is_null() || (*app).bm.is_null() || target.is_null() {
@@ -928,7 +916,6 @@ unsafe fn bm_add_link(app: *mut AppData, target: *const c_char, name: *const c_c
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_add_from_context(app: *mut AppData) {
     if app.is_null() || (*app).bm.is_null() {
         return;
@@ -959,7 +946,6 @@ pub unsafe extern "C" fn bookmarks_add_from_context(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_add_requested(app: *mut AppData) {
     let target = (*app).bookmark_add_target;
     let name = (*app).bookmark_add_name;
@@ -972,7 +958,6 @@ pub unsafe extern "C" fn bookmarks_add_requested(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_new_folder(app: *mut AppData) {
     if app.is_null() || (*app).bm.is_null() {
         return;
@@ -1000,7 +985,6 @@ pub unsafe extern "C" fn bookmarks_new_folder(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_edit_selected(app: *mut AppData) {
     if let Some(at) = bm_selected_node(app) {
         bm_edit_node(app, &at, false);
@@ -1009,7 +993,6 @@ pub unsafe extern "C" fn bookmarks_edit_selected(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_delete_selected(app: *mut AppData) {
     if let Some(at) = bm_selected_node(app) {
         bm_delete_node(app, &at, true);
@@ -1018,7 +1001,6 @@ pub unsafe extern "C" fn bookmarks_delete_selected(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_move_selected(app: *mut AppData, delta: c_int) {
     let Some(at) = bm_selected_node(app) else {
         return;
@@ -1063,7 +1045,6 @@ unsafe fn bm_sort_children(list: &mut [Item], desc: bool) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_toggle_sort(app: *mut AppData) {
     if app.is_null() || (*app).bm.is_null() {
         return;
@@ -1093,14 +1074,12 @@ fn bm_set_expanded_all(list: &mut [Item], expanded: bool) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_any_expanded(app: *mut AppData) -> Gboolean {
     (!app.is_null() && !(*app).bm.is_null() && bm_any_expanded(&bm(app).top)) as Gboolean
 }
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn bookmarks_toggle_collapse_expand(app: *mut AppData) {
     if app.is_null() || (*app).bm.is_null() {
         return;

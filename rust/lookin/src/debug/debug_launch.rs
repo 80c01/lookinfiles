@@ -101,7 +101,6 @@ fn find_program(find: DebugFindFunc, name: &[u8]) -> Option<Vec<u8>> {
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn debug_launch_kind(path: *const c_char) -> c_int {
     let Some(path) = cstr(path) else { return KIND_NONE };
     let Some(dot) = path.iter().rposition(|&c| c == b'.') else { return KIND_NONE };
@@ -129,7 +128,6 @@ unsafe fn found(argv: *mut *mut *mut c_char, name: *mut *mut c_char, args: &[&[u
 
 /// # Safety
 /// `argv` is a string vector location; `name` NULL or a string location.
-#[no_mangle]
 pub unsafe extern "C" fn debug_launch_adapter(kind: c_int, find: DebugFindFunc, argv: *mut *mut *mut c_char, name: *mut *mut c_char) -> c_int {
     *argv = null_mut();
     if !name.is_null() {
@@ -169,7 +167,6 @@ pub unsafe extern "C" fn debug_launch_adapter(kind: c_int, find: DebugFindFunc, 
 
 /// # Safety
 /// `python` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn debug_launch_debugpy_argv(python: *const c_char) -> *mut *mut c_char {
     // g_strdupv() of { python, ... }: empty when python is NULL
     match cstr(python) {
@@ -191,7 +188,6 @@ fn venv_has_debugpy(venv: &[u8]) -> bool {
 
 /// # Safety
 /// `venv` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn debug_launch_venv_has_debugpy(venv: *const c_char) -> Gboolean {
     cstr(venv).is_some_and(venv_has_debugpy) as Gboolean
 }
@@ -259,7 +255,6 @@ fn append_env(s: &mut Vec<u8>, adapter: c_int, env: &[&[u8]]) {
 
 /// # Safety
 /// `launch` is NULL or a DebugLaunch whose strings are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn debug_launch_arguments(adapter: c_int, launch: *const DebugLaunch) -> *mut c_char {
     let Some(l) = launch.as_ref() else { return strdup(b"{}") };
     let mut s = b"{".to_vec();
@@ -333,7 +328,6 @@ unsafe fn configured_python(chosen: &[u8], root: *const c_char, find: DebugFindF
 
 /// # Safety
 /// `chosen`, `root`, `dir` and `choices` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn debug_launch_python(chosen: *const c_char, root: *const c_char, dir: *const c_char, choices: *const c_char, find: DebugFindFunc) -> *mut c_char {
     if let Some(chosen) = cstr(chosen).filter(|c| !c.is_empty()) {
         if let Some(python) = configured_python(chosen, root, find) {
@@ -357,7 +351,6 @@ pub unsafe extern "C" fn debug_launch_python(chosen: *const c_char, root: *const
 /// # Safety
 /// `python` is NULL or a C string; `argv` a string vector location; `name`
 /// NULL or a string location; `debuggee` a string location.
-#[no_mangle]
 pub unsafe extern "C" fn debug_launch_python_adapter(python: *const c_char, find: DebugFindFunc, argv: *mut *mut *mut c_char, name: *mut *mut c_char, debuggee: *mut *mut c_char) -> c_int {
     *debuggee = null_mut();
     let venv = if python.is_null() { None } else { glib::take(ipynb_python_venv_of(python)) };
@@ -419,7 +412,6 @@ fn executable_mtime(path: &std::path::Path) -> Option<i64> {
 
 /// # Safety
 /// `root` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn debug_launch_programs(root: *const c_char, max: u32) -> *mut GPtrArray {
     let mut found: Vec<(Vec<u8>, i64)> = Vec::new();
     if let Some(root) = cstr(root) {

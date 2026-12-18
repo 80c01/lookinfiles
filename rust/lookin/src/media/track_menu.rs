@@ -132,7 +132,6 @@ unsafe fn kind_button_new(tooltip: *const c_char) -> *mut Widget {
 ///
 /// # Safety
 /// A media stream (media_player.h).
-#[no_mangle]
 pub unsafe extern "C" fn track_menu_new(stream: *mut gtk::GtkMediaStream, key_hints: gl::gboolean) -> *mut Widget {
     let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 4);
     gtk::gtk_widget_add_css_class(bx, c"track-menu".as_ptr());

@@ -938,7 +938,6 @@ glib::wrapper! {
 /// # Safety
 /// `pc` is NULL or a PangoContext, `tex` NULL or a C string, `descent` NULL
 /// or an int to fill.
-#[no_mangle]
 pub unsafe extern "C" fn math_paintable_new(pc: *mut pango::PangoContext, tex: *const c_char, display: glib::ffi::gboolean,
                                             size_px: f64, descent: *mut c_int) -> *mut gdk::ffi::GdkPaintable {
     let mut own = null_mut();

@@ -38,7 +38,6 @@ const MESSAGE: CodeNavMessageFunc = Some(editor_mode_message);
 ///
 /// # Safety
 /// `cmd` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_mx_is_code(cmd: *const c_char) -> Gboolean {
     cstr(cmd).is_some_and(|c| CODE_COMMANDS.contains(&c)) as Gboolean
 }
@@ -47,7 +46,6 @@ pub unsafe extern "C" fn editor_mx_is_code(cmd: *const c_char) -> Gboolean {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab, `cmd` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_mx_run_code(tab: *mut EditorTab, cmd: *const c_char) {
     let Some(c) = cstr(cmd).filter(|_| !tab.is_null()) else { return };
     let app = (*tab).app;
@@ -71,7 +69,6 @@ pub unsafe extern "C" fn editor_mx_run_code(tab: *mut EditorTab, cmd: *const c_c
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab, `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_mx_run_ex(tab: *mut EditorTab, name: *const c_char) -> Gboolean {
     let Some(n) = cstr(name).filter(|_| !tab.is_null()) else { return FALSE };
     let app = (*tab).app;

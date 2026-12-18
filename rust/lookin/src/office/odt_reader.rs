@@ -554,7 +554,6 @@ unsafe fn read_story(base: &Ctx, master: *const OdpNode, element: &CStr, font: *
 
 /// # Safety
 /// `doc` is NULL or from odt_reader_read().
-#[no_mangle]
 pub unsafe extern "C" fn odt_document_free(doc: *mut OdtDocument) {
     if doc.is_null() {
         return;
@@ -570,7 +569,6 @@ pub unsafe extern "C" fn odt_document_free(doc: *mut OdtDocument) {
 
 /// # Safety
 /// `zip` is a ZipReader, `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn odt_reader_read(zip: *mut ZipReader, max_text: usize, error: *mut *mut c_void) -> *mut OdtDocument {
     if zip_reader_has(zip, c"content.xml".as_ptr()) == 0 {
         g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, tr("not an OpenDocument file (no content.xml)").as_ptr());
@@ -638,7 +636,6 @@ pub unsafe extern "C" fn odt_reader_read(zip: *mut ZipReader, max_text: usize, e
 /// # Safety
 /// `zip` is a ZipReader; `name` and `size_text` NULL or C strings; `error`
 /// NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn odt_reader_pages(zip: *mut ZipReader, name: *const c_char, size_text: *const c_char, max_text: usize, zoom: f64, error: *mut *mut c_void) -> *mut PreviewDoc {
     let odt = odt_reader_read(zip, max_text, error);
     if odt.is_null() {
@@ -670,7 +667,6 @@ pub unsafe extern "C" fn odt_reader_pages(zip: *mut ZipReader, name: *const c_ch
 
 /// # Safety
 /// `path` is a C string; the rest as odt_reader_pages().
-#[no_mangle]
 pub unsafe extern "C" fn odt_file_pages(path: *const c_char, name: *const c_char, size_text: *const c_char, max_text: usize, zoom: f64, error: *mut *mut c_void) -> *mut PreviewDoc {
     let zip = zip_reader_open(path, error.cast());
     if zip.is_null() {

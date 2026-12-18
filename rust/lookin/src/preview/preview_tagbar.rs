@@ -413,7 +413,6 @@ unsafe fn connect(object: *mut c_void, signal: &std::ffi::CStr, handler: *const 
 ///
 /// # Safety
 /// `app` the application's data; widgets of GTK (text_view a GtkTextView).
-#[no_mangle]
 pub unsafe extern "C" fn preview_tagbar_wrap(app: *mut AppData, content: *mut gtk::GtkWidget,
                                              text_view: *mut gtk::GtkWidget) -> *mut gtk::GtkWidget {
     let pt = Box::into_raw(Box::new(PreviewTagbar {
@@ -453,7 +452,6 @@ pub unsafe extern "C" fn preview_tagbar_wrap(app: *mut AppData, content: *mut gt
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_tagbar_key(app: *mut AppData, keyval: c_uint, state_mask: c_uint) -> Gboolean {
     let pt = state(app);
     if pt.is_null() {
@@ -488,7 +486,6 @@ pub unsafe extern "C" fn preview_tagbar_key(app: *mut AppData, keyval: c_uint, s
 /// # Safety
 /// `app` NULL or the application's data; owner NULL or a GCancellable;
 /// entries NULL or a GPtrArray of CodeOutlineEntry.
-#[no_mangle]
 pub unsafe extern "C" fn preview_tagbar_set_outline(app: *mut AppData, owner: *mut gio::GCancellable,
                                                     entries: *mut glib::GPtrArray) {
     let pt = state(app);
@@ -516,7 +513,6 @@ pub unsafe extern "C" fn preview_tagbar_set_outline(app: *mut AppData, owner: *m
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_tagbar_toggle(app: *mut AppData) {
     let pt = state(app);
     if !pt.is_null() {
@@ -528,7 +524,6 @@ pub unsafe extern "C" fn preview_tagbar_toggle(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_tagbar_available(app: *mut AppData) -> Gboolean {
     let pt = state(app);
     if pt.is_null() {
@@ -547,7 +542,6 @@ pub unsafe extern "C" fn preview_tagbar_available(app: *mut AppData) -> Gboolean
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_tagbar_shown(app: *mut AppData) -> Gboolean {
     let pt = state(app);
     (!pt.is_null() && outline_pane_shown((*pt).pane) != 0) as Gboolean
@@ -557,7 +551,6 @@ pub unsafe extern "C" fn preview_tagbar_shown(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_tagbar_set_shown(app: *mut AppData, shown: Gboolean) {
     if app.is_null() {
         return;
@@ -570,7 +563,6 @@ pub unsafe extern "C" fn preview_tagbar_set_shown(app: *mut AppData, shown: Gboo
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_tagbar_set_wanted(app: *mut AppData, shown: Gboolean) {
     let pt = state(app);
     if !pt.is_null() {
@@ -582,7 +574,6 @@ pub unsafe extern "C" fn preview_tagbar_set_wanted(app: *mut AppData, shown: Gbo
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_tagbar_wanted(app: *mut AppData) -> Gboolean {
     let pt = state(app);
     if !pt.is_null() {
@@ -595,7 +586,6 @@ pub unsafe extern "C" fn preview_tagbar_wanted(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_tagbar_place(app: *mut AppData) {
     let pt = state(app);
     if !pt.is_null() {
@@ -607,7 +597,6 @@ pub unsafe extern "C" fn preview_tagbar_place(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_tagbar_list(app: *mut AppData) -> *mut gtk::GtkWidget {
     let pt = state(app);
     if !pt.is_null() && outline_pane_shown((*pt).pane) != 0 { outline_pane_list((*pt).pane) } else { null_mut() }

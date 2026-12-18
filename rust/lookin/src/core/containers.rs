@@ -29,7 +29,6 @@ pub struct Container {
 
 /// # Safety
 /// `data` is NULL or a Container of this module.
-#[no_mangle]
 pub unsafe extern "C" fn container_free(data: *mut c_void) {
     let c = data as *mut Container;
     if c.is_null() {
@@ -49,30 +48,25 @@ fn program(engine: c_int) -> &'static [u8] {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn container_engine_program(engine: c_int) -> *const c_char {
     if engine == PODMAN { c"podman" } else { c"docker" }.as_ptr()
 }
 
-#[no_mangle]
 pub extern "C" fn container_engine_name(engine: c_int) -> *const c_char {
     if engine == PODMAN { c"Podman" } else { c"Docker" }.as_ptr()
 }
 
 /// # Safety
 /// `name` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn container_engine_from_program(name: *const c_char) -> c_int {
     let name = cstr(name);
     (0..ENGINE_COUNT).find(|&e| name == Some(program(e))).unwrap_or(-1)
 }
 
-#[no_mangle]
 pub extern "C" fn containers_list_argv(engine: c_int) -> *mut *mut c_char {
     glib::strv(&[program(engine), b"ps", b"-a", b"--format", FORMAT])
 }
 
-#[no_mangle]
 pub extern "C" fn containers_list_command(engine: c_int) -> *mut c_char {
     let p = String::from_utf8_lossy(program(engine));
     let format = String::from_utf8_lossy(&glib::shell_quote(FORMAT)).into_owned();
@@ -107,7 +101,6 @@ fn parse(output: &[u8]) -> Vec<Parsed> {
 
 /// # Safety
 /// `output` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn containers_parse(output: *const c_char) -> *mut GPtrArray {
     let items: Vec<*mut Container> = parse(cstr(output).unwrap_or_default())
         .into_iter()
@@ -123,7 +116,6 @@ pub unsafe extern "C" fn containers_parse(output: *const c_char) -> *mut GPtrArr
 
 /// # Safety
 /// `containers` is NULL or from containers_parse(); `id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn containers_find(containers: *mut GPtrArray, id: *const c_char) -> *mut Container {
     let Some(id) = cstr(id) else { return std::ptr::null_mut() };
     glib::ptr_array_items::<Container>(containers).iter().copied().find(|&c| cstr((*c).id) == Some(id)).unwrap_or(std::ptr::null_mut())
@@ -145,14 +137,12 @@ fn argv(parts: &[Option<&[u8]>]) -> *mut *mut c_char {
 
 /// # Safety
 /// `id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn container_action_argv(engine: c_int, action: c_int, id: *const c_char) -> *mut *mut c_char {
     argv(&[Some(program(engine)), Some(action_verb(action)), cstr(id)])
 }
 
 /// # Safety
 /// `id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn container_action_command(engine: c_int, action: c_int, id: *const c_char) -> *mut c_char {
     let q = glib::shell_quote(cstr(id).unwrap_or_default());
     strdup(&[program(engine), b" ", action_verb(action), b" ", &q, b" 2>&1"].concat())
@@ -160,14 +150,12 @@ pub unsafe extern "C" fn container_action_command(engine: c_int, action: c_int, 
 
 /// # Safety
 /// `id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn container_shell_argv(engine: c_int, id: *const c_char) -> *mut *mut c_char {
     argv(&[Some(program(engine)), Some(b"exec"), Some(b"-it"), cstr(id), Some(b"sh"), Some(b"-c"), Some(SHELL)])
 }
 
 /// # Safety
 /// `id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn container_shell_command(engine: c_int, id: *const c_char) -> *mut c_char {
     let q = glib::shell_quote(cstr(id).unwrap_or_default());
     let shell = glib::shell_quote(SHELL);
@@ -186,7 +174,6 @@ pub fn error_text(output: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `output` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn containers_error_text(output: *const c_char) -> *mut c_char {
     strdup(&cstr(output).map(error_text).unwrap_or_default())
 }

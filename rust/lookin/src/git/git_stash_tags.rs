@@ -86,7 +86,6 @@ pub struct GitTagInfo {
 
 /// # Safety
 /// `info` is NULL or a GitStashInfo.
-#[no_mangle]
 pub unsafe extern "C" fn git_stash_info_free(info: *mut c_void) {
     let Some(s) = (info as *mut GitStashInfo).as_ref() else { return };
     for p in [s.name, s.message, s.hash, s.untracked_hash] {
@@ -97,7 +96,6 @@ pub unsafe extern "C" fn git_stash_info_free(info: *mut c_void) {
 
 /// # Safety
 /// `info` is NULL or a GitTagInfo.
-#[no_mangle]
 pub unsafe extern "C" fn git_tag_info_free(info: *mut c_void) {
     let Some(t) = (info as *mut GitTagInfo).as_ref() else { return };
     for p in [t.name, t.hash, t.short_hash, t.subject, t.message] {
@@ -167,7 +165,6 @@ unsafe fn to_ptr_array(items: Vec<*mut c_void>, free: glib::GDestroyNotify) -> *
 
 /// # Safety
 /// `root` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_read_stashes(root: *const c_char) -> *mut GPtrArray {
     let repo = git_lib_open(root);
     if repo.is_null() {
@@ -223,7 +220,6 @@ unsafe extern "C" fn on_tag(ref_name: *const c_char, id: *mut Oid, data: *mut c_
 
 /// # Safety
 /// `root` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_read_tags(root: *const c_char) -> *mut GPtrArray {
     let repo = git_lib_open(root);
     if repo.is_null() {
@@ -244,7 +240,6 @@ pub unsafe extern "C" fn git_read_tags(root: *const c_char) -> *mut GPtrArray {
 
 /// # Safety
 /// `root` and `hash` are C strings; `untracked_hash` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_show_stash(root: *const c_char, hash: *const c_char, untracked_hash: *const c_char) -> *mut c_char {
     let text = git_show_commit(root, hash);
     if text.is_null() || untracked_hash.is_null() {
@@ -289,7 +284,6 @@ unsafe fn append_tag_header(out: &mut Vec<u8>, tag: *const Object) {
 
 /// # Safety
 /// `root` is a C string; `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_show_tag(root: *const c_char, name: *const c_char) -> *mut c_char {
     let Some(name) = cstr(name).filter(|n| !n.is_empty()) else { return null_mut() };
     let repo = git_lib_open(root);

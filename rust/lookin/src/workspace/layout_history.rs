@@ -200,7 +200,6 @@ unsafe extern "C" fn on_settle_timeout(data: *mut c_void) -> Gboolean {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_init(app: *mut AppData) {
     let Some(st) = state_get(app) else {
         return;
@@ -218,7 +217,6 @@ pub unsafe extern "C" fn layout_history_init(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_free(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -237,7 +235,6 @@ pub unsafe extern "C" fn layout_history_free(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_on_change(app: *mut AppData) {
     let Some(st) = state_of(app) else {
         return;
@@ -255,7 +252,6 @@ pub unsafe extern "C" fn layout_history_on_change(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_flush(app: *mut AppData) {
     let Some(st) = state_of(app) else {
         cancel_settle(app);
@@ -276,7 +272,6 @@ pub unsafe extern "C" fn layout_history_flush(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_workspace_changed(app: *mut AppData) {
     match state_of(app) {
         Some(st) if st.enabled => {}
@@ -294,7 +289,6 @@ pub unsafe extern "C" fn layout_history_workspace_changed(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_reset_current(app: *mut AppData) {
     match state_of(app) {
         Some(st) if st.enabled => {}
@@ -313,7 +307,6 @@ pub unsafe extern "C" fn layout_history_reset_current(app: *mut AppData) {
 ///
 /// # Safety
 /// `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_workspace_removed(ws: *mut VirtualLayout) {
     if !ws.is_null() && !(*ws).layout_history.is_null() {
         let h = Box::from_raw((*ws).layout_history as *mut LayoutHistory);
@@ -359,7 +352,6 @@ unsafe fn step(app: *mut AppData, back: bool) {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_back(app: *mut AppData) {
     step(app, true);
 }
@@ -368,7 +360,6 @@ pub unsafe extern "C" fn layout_history_back(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_forward(app: *mut AppData) {
     step(app, false);
 }
@@ -377,7 +368,6 @@ pub unsafe extern "C" fn layout_history_forward(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_can_go(app: *mut AppData, back: Gboolean) -> Gboolean {
     if app.is_null() || (*app).current_ws < 0 || (*app).current_ws >= (*app).num_workspaces {
         return FALSE;

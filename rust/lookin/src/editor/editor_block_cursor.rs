@@ -170,7 +170,6 @@ unsafe extern "C" fn on_block_vadj_set(view: *mut gobject::GObject, _pspec: *mut
 ///
 /// # Safety
 /// `tab` is an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn emacs_block_cursor_set(tab: *mut EditorTab, on: Gboolean) {
     let st = mode_state(tab);
     if st.is_null() || (*tab).view.is_null() {
@@ -200,7 +199,6 @@ pub unsafe extern "C" fn emacs_block_cursor_set(tab: *mut EditorTab, on: Gboolea
 ///
 /// # Safety
 /// `tab` is an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn emacs_block_cursor_free(tab: *mut EditorTab) {
     let st = mode_state(tab);
     if st.is_null() || (*st).emacs_block_view.is_null() {

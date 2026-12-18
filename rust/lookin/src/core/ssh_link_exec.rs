@@ -186,7 +186,6 @@ unsafe impl Send for Call {}
 /// `link` a link; `command` a C string; `input` NULL or a GBytes; `cancel`
 /// NULL or a GCancellable; `status`, `out` valid; `err`, `error` NULL or
 /// valid.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_link_exec(link: *mut c_void, command: *const c_char, input: *mut c_void, cancel: *mut c_void, status: *mut c_int, out: *mut *mut c_void, err: *mut *mut c_void, error: *mut *mut GError) -> Gboolean {
     *out = null_mut();
     if !err.is_null() {

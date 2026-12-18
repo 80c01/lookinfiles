@@ -93,7 +93,6 @@ fn entry_name(dir: Option<&[u8]>, path: Option<&[u8]>) -> Option<Vec<u8>> {
 ///
 /// # Safety
 /// `app` NULL or the application, the strings NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn nav_history_folder_changed(app: *mut AppData, old_dir: *const c_char, new_dir: *const c_char,
                                                     selected: *const c_char) {
     if app.is_null() || new_dir.is_null() || gffi::g_strcmp0(old_dir, new_dir) == 0 {
@@ -120,7 +119,6 @@ pub unsafe extern "C" fn nav_history_folder_changed(app: *mut AppData, old_dir: 
 ///
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn nav_history_file_opened(app: *mut AppData, path: *const c_char) {
     if app.is_null() || path.is_null() || gffi::g_path_is_absolute(path) == FALSE {
         return;
@@ -166,7 +164,6 @@ unsafe fn walk(app: *mut AppData, back: bool) -> *mut c_char {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn nav_history_back(app: *mut AppData) -> *mut c_char {
     walk(app, true)
 }
@@ -175,7 +172,6 @@ pub unsafe extern "C" fn nav_history_back(app: *mut AppData) -> *mut c_char {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn nav_history_forward(app: *mut AppData) -> *mut c_char {
     walk(app, false)
 }
@@ -184,7 +180,6 @@ pub unsafe extern "C" fn nav_history_forward(app: *mut AppData) -> *mut c_char {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn nav_history_go(app: *mut AppData, back: Gboolean, steps: c_uint) -> *mut c_char {
     let h = history_of(app);
     if h.is_null() || (*app).base_dir.is_null() || steps == 0 {
@@ -221,7 +216,6 @@ pub unsafe extern "C" fn nav_history_go(app: *mut AppData, back: Gboolean, steps
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn nav_history_can_go(app: *mut AppData, back: Gboolean) -> Gboolean {
     let h = history_of(app);
     if h.is_null() {
@@ -235,7 +229,6 @@ pub unsafe extern "C" fn nav_history_can_go(app: *mut AppData, back: Gboolean) -
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn nav_history_folders(app: *mut AppData, back: Gboolean) -> *mut GPtrArray {
     let out = gffi::g_ptr_array_new_with_free_func(Some(gffi::g_free));
     let h = history_of(app);
@@ -255,7 +248,6 @@ pub unsafe extern "C" fn nav_history_folders(app: *mut AppData, back: Gboolean) 
 ///
 /// # Safety
 /// `app` NULL or the application, `dir` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn nav_history_selection(app: *mut AppData, dir: *const c_char) -> *const c_char {
     let h = history_of(app);
     if !h.is_null() && !dir.is_null() {
@@ -269,7 +261,6 @@ pub unsafe extern "C" fn nav_history_selection(app: *mut AppData, dir: *const c_
 ///
 /// # Safety
 /// The main thread.
-#[no_mangle]
 pub unsafe extern "C" fn nav_history_recent(_app: *mut AppData) -> *const RecentList {
     recent_get()
 }
@@ -278,7 +269,6 @@ pub unsafe extern "C" fn nav_history_recent(_app: *mut AppData) -> *const Recent
 ///
 /// # Safety
 /// `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn nav_history_workspace_removed(ws: *mut VirtualLayout) {
     if !ws.is_null() && !(*ws).dir_history.is_null() {
         let h = Box::from_raw((*ws).dir_history as *mut FolderHistory);

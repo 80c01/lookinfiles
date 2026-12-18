@@ -105,7 +105,6 @@ unsafe fn file_place(app: *mut AppData, tab: *mut EditorTab) -> *const FilePlace
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_info_forget(tab: *mut EditorTab) {
     if !tab.is_null() && !(*tab).view.is_null() {
         gobject::g_object_set_data((*tab).view.cast(), PLACE_KEY.as_ptr(), null_mut());
@@ -151,7 +150,6 @@ unsafe fn fill_language(tab: *mut EditorTab, info: &mut EditorInfo) {
 /// # Safety
 /// `app` and `tab` are NULL or the application and one of its tabs; `info`
 /// is writable.
-#[no_mangle]
 pub unsafe extern "C" fn editor_info_get(app: *mut AppData, tab: *mut EditorTab, info: *mut EditorInfo) {
     std::ptr::write_bytes(info, 0, 1);
     if app.is_null() || tab.is_null() || (*tab).view.is_null() {
@@ -171,7 +169,6 @@ pub unsafe extern "C" fn editor_info_get(app: *mut AppData, tab: *mut EditorTab,
 
 /// # Safety
 /// `info` is filled by editor_info_get() or zeroed.
-#[no_mangle]
 pub unsafe extern "C" fn editor_info_clear(info: *mut EditorInfo) {
     let i = &mut *info;
     glib::g_free(i.branch.cast());
@@ -186,7 +183,6 @@ pub unsafe extern "C" fn editor_info_clear(info: *mut EditorInfo) {
 ///
 /// # Safety
 /// `label` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn editor_info_clear_diag_classes(label: *mut gtk::GtkWidget) {
     if label.is_null() {
         return;
@@ -204,7 +200,6 @@ pub unsafe extern "C" fn editor_info_clear_diag_classes(label: *mut gtk::GtkWidg
 /// # Safety
 /// `app` is the application, `tab` NULL or one of its tabs, `target` NULL
 /// or a label, `clear_text` NULL or a C string, `shown` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn editor_info_update_line_diag(app: *mut AppData, tab: *mut EditorTab, target: *mut gtk::GtkWidget,
                                                       clear_text: *const c_char, line_zero: c_int, shown: *mut Gboolean) {
     if target.is_null() || tab.is_null() || shown.is_null() {

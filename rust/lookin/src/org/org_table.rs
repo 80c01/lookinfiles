@@ -44,7 +44,6 @@ fn is_line(line: &[u8]) -> bool {
 
 /// # Safety
 /// `line` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn org_table_is_line(line: *const c_char) -> Gboolean {
     cstr(line).is_some_and(is_line) as Gboolean
 }
@@ -55,7 +54,6 @@ unsafe fn line_at<'a>(lines: *mut GPtrArray, i: c_int) -> &'a [u8] {
 
 /// # Safety
 /// `lines` is an array of C strings; `start` and `end` NULL or locations.
-#[no_mangle]
 pub unsafe extern "C" fn org_table_bounds(lines: *mut GPtrArray, line: c_int, start: *mut c_int, end: *mut c_int) -> Gboolean {
     if !is_line(line_at(lines, line)) {
         return 0;
@@ -289,14 +287,12 @@ fn here(cp: CellPos) -> (c_int, c_int) {
 
 /// # Safety
 /// `lines` is an array of C strings freed with g_free(); `pos` an OrgPos.
-#[no_mangle]
 pub unsafe extern "C" fn org_table_align(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
     edit(lines, pos, |_, cp| Some((cp.row as c_int, cp.col as c_int, cp.offset)))
 }
 
 /// # Safety
 /// As org_table_align().
-#[no_mangle]
 pub unsafe extern "C" fn org_table_next_field(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
     edit(lines, pos, |t, cp| {
         let (mut r, mut c) = (cp.row, cp.col + 1);
@@ -320,7 +316,6 @@ pub unsafe extern "C" fn org_table_next_field(lines: *mut GPtrArray, pos: *mut O
 
 /// # Safety
 /// As org_table_align().
-#[no_mangle]
 pub unsafe extern "C" fn org_table_prev_field(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
     edit(lines, pos, |t, cp| {
         let (mut r, mut c) = (cp.row as c_int, cp.col as c_int - 1);
@@ -349,7 +344,6 @@ pub unsafe extern "C" fn org_table_prev_field(lines: *mut GPtrArray, pos: *mut O
 
 /// # Safety
 /// As org_table_align().
-#[no_mangle]
 pub unsafe extern "C" fn org_table_next_row(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
     edit(lines, pos, |t, cp| {
         let r = cp.row + 1;
@@ -362,7 +356,6 @@ pub unsafe extern "C" fn org_table_next_row(lines: *mut GPtrArray, pos: *mut Org
 
 /// # Safety
 /// As org_table_align(); `msg` NULL or a location.
-#[no_mangle]
 pub unsafe extern "C" fn org_table_move_row(lines: *mut GPtrArray, pos: *mut OrgPos, dir: c_int, msg: *mut *mut c_char) -> Gboolean {
     edit(lines, pos, |t, cp| {
         let o = cp.row as c_int + dir;
@@ -379,7 +372,6 @@ pub unsafe extern "C" fn org_table_move_row(lines: *mut GPtrArray, pos: *mut Org
 
 /// # Safety
 /// As org_table_align(); `msg` NULL or a location.
-#[no_mangle]
 pub unsafe extern "C" fn org_table_move_column(lines: *mut GPtrArray, pos: *mut OrgPos, dir: c_int, msg: *mut *mut c_char) -> Gboolean {
     edit(lines, pos, |t, cp| {
         let o = cp.col as c_int + dir;
@@ -398,7 +390,6 @@ pub unsafe extern "C" fn org_table_move_column(lines: *mut GPtrArray, pos: *mut 
 
 /// # Safety
 /// As org_table_align().
-#[no_mangle]
 pub unsafe extern "C" fn org_table_insert_row(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
     edit(lines, pos, |t, cp| {
         t.rows.insert(cp.row, Some(vec![Vec::new(); t.ncols]));
@@ -409,7 +400,6 @@ pub unsafe extern "C" fn org_table_insert_row(lines: *mut GPtrArray, pos: *mut O
 
 /// # Safety
 /// As org_table_align().
-#[no_mangle]
 pub unsafe extern "C" fn org_table_delete_row(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
     edit(lines, pos, |t, cp| {
         t.rows.remove(cp.row);
@@ -420,7 +410,6 @@ pub unsafe extern "C" fn org_table_delete_row(lines: *mut GPtrArray, pos: *mut O
 
 /// # Safety
 /// As org_table_align().
-#[no_mangle]
 pub unsafe extern "C" fn org_table_insert_column(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
     edit(lines, pos, |t, cp| {
         for cells in t.rows.iter_mut().flatten() {
@@ -434,7 +423,6 @@ pub unsafe extern "C" fn org_table_insert_column(lines: *mut GPtrArray, pos: *mu
 
 /// # Safety
 /// As org_table_align().
-#[no_mangle]
 pub unsafe extern "C" fn org_table_delete_column(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
     edit(lines, pos, |t, cp| {
         if t.ncols <= 1 {
@@ -455,7 +443,6 @@ pub unsafe extern "C" fn org_table_delete_column(lines: *mut GPtrArray, pos: *mu
 
 /// # Safety
 /// As org_table_align().
-#[no_mangle]
 pub unsafe extern "C" fn org_table_insert_hline(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
     edit(lines, pos, |t, cp| {
         t.rows.insert(cp.row + 1, None);

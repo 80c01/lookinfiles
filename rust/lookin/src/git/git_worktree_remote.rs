@@ -97,7 +97,6 @@ unsafe extern "C" fn change_free(p: *mut c_void) {
 
 /// # Safety
 /// `data` holds len bytes; `more` NULL or a location.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_parse_changes(data: *const c_char, len: usize, max: c_uint, more: *mut Gboolean) -> *mut GPtrArray {
     if !more.is_null() {
         *more = 0;
@@ -196,7 +195,6 @@ unsafe fn bytes_data(b: *mut c_void) -> (*const c_char, usize) {
 /// # Safety
 /// `top` is a C string; `cancel` NULL or a GCancellable; `more` NULL or a
 /// location.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_read_changes(top: *const c_char, max: c_uint, cancel: *mut c_void, more: *mut Gboolean) -> *mut GPtrArray {
     let out = run(top, COMMAND.as_ptr(), cancel);
     if out.is_null() || g_cancellable_is_cancelled(cancel) != 0 {
@@ -213,7 +211,6 @@ pub unsafe extern "C" fn git_remote_read_changes(top: *const c_char, max: c_uint
 
 /// # Safety
 /// `top` is a C string; `cancel` NULL or a GCancellable.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_count_changes(top: *const c_char, cancel: *mut c_void) -> c_int {
     let out = run(top, c"git status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'".as_ptr(), cancel);
     if out.is_null() {
@@ -253,14 +250,12 @@ fn patch_of(diff: &[u8], path: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `diff` is NULL or a C string; `path` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_patch_of(diff: *const c_char, path: *const c_char) -> *mut c_char {
     strdup(&patch_of(cstr(diff).unwrap_or_default(), cstr(path).unwrap_or_default()))
 }
 
 /// # Safety
 /// `top` is a C string; `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_remote_change_patch(top: *const c_char, path: *const c_char, group: c_int) -> *mut c_char {
     let Some(p) = cstr(path).filter(|p| !p.is_empty()) else { return null_mut() };
     let q = glib::take(ssh_session_quote(path)).unwrap_or_default();

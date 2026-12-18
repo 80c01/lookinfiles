@@ -83,7 +83,6 @@ unsafe fn dirname(path: *const c_char) -> Vec<u8> {
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_index_project_root(path: *const c_char) -> *mut c_char {
     if cstr(path).map_or(true, |p| p.is_empty()) {
         return null_mut();
@@ -230,7 +229,6 @@ unsafe fn list_files(root: *const c_char, l: &Listing, cancellable: *mut c_void,
 /// # Safety
 /// `root` is NULL or a C string, `cancellable` NULL or a GCancellable,
 /// `truncated` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn code_index_project_files(root: *const c_char, family: c_int, cancellable: *mut c_void, truncated: *mut Gboolean) -> *mut GPtrArray {
     if family == LANG_NONE {
         if !truncated.is_null() {
@@ -244,14 +242,12 @@ pub unsafe extern "C" fn code_index_project_files(root: *const c_char, family: c
 
 /// # Safety
 /// As code_index_project_files().
-#[no_mangle]
 pub unsafe extern "C" fn code_index_all_files(root: *const c_char, cancellable: *mut c_void, truncated: *mut Gboolean) -> *mut GPtrArray {
     code_index_some_files(root, 0, None, null_mut(), MAX_FILES, cancellable, truncated)
 }
 
 /// # Safety
 /// As code_index_project_files(); keep is called with keep_data.
-#[no_mangle]
 pub unsafe extern "C" fn code_index_some_files(root: *const c_char, ignored: Gboolean, keep: Option<KeepFunc>, keep_data: *mut c_void, max_files: c_uint, cancellable: *mut c_void, truncated: *mut Gboolean) -> *mut GPtrArray {
     let l = Listing { family: LANG_NONE, ignored: ignored != 0, keep, keep_data, max_files };
     list_files(root, &l, cancellable, truncated)
@@ -259,7 +255,6 @@ pub unsafe extern "C" fn code_index_some_files(root: *const c_char, ignored: Gbo
 
 /// # Safety
 /// `m` is NULL or a CodeMatch.
-#[no_mangle]
 pub unsafe extern "C" fn code_match_free(m: *mut CodeMatch) {
     if m.is_null() {
         return;
@@ -393,7 +388,6 @@ unsafe fn scan_file(q: &CodeQuery, path: *const c_char, ranked: &mut Vec<Ranked>
 /// # Safety
 /// `query` is NULL or a CodeQuery, `files` NULL or an array of C strings,
 /// `cancellable` NULL or a GCancellable, `truncated` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn code_index_find(query: *const CodeQuery, mut files: *mut GPtrArray, cancellable: *mut c_void, truncated: *mut Gboolean) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(match_free));
     if !truncated.is_null() {
@@ -466,7 +460,6 @@ pub unsafe extern "C" fn code_index_find(query: *const CodeQuery, mut files: *mu
 
 /// # Safety
 /// `r` is NULL or a CodeReference.
-#[no_mangle]
 pub unsafe extern "C" fn code_reference_free(r: *mut CodeReference) {
     if r.is_null() {
         return;
@@ -549,7 +542,6 @@ unsafe fn compare_refs(x: *const CodeReference, y: *const CodeReference, origin:
 /// `name` and `origin_path` are NULL or C strings, `texts` NULL or a table
 /// of C strings, `files` NULL or an array of C strings, `cancellable` NULL
 /// or a GCancellable, `truncated` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn code_index_references(name: *const c_char, lang: c_int, origin_path: *const c_char, texts: *mut GHashTable, files: *mut GPtrArray, cancellable: *mut c_void, truncated: *mut Gboolean) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(reference_free));
     if !truncated.is_null() {
@@ -659,7 +651,6 @@ unsafe fn add_search_hit(ranked: &mut Vec<SearchRanked>, path: *const c_char, sy
 /// table of C strings, `files` NULL or an array of C strings, `cancellable`
 /// NULL or a GCancellable, `truncated` NULL or writable, `kind_counts` NULL
 /// or CODE_SYM_N_KINDS entries.
-#[no_mangle]
 pub unsafe extern "C" fn code_index_search_symbols(query: *const c_char, kinds: c_uint, lang: c_int, tags: *mut CodeTagsIndex, texts: *mut GHashTable, files: *mut GPtrArray, limit: c_uint, cancellable: *mut c_void, truncated: *mut Gboolean, kind_counts: *mut c_uint) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(match_free));
     if !truncated.is_null() {

@@ -52,7 +52,6 @@ const LIBARCHIVE_EXTS: &[&[u8]] = &[];
 
 /// # Safety
 /// `name` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn archive_extract_can_browse(name: *const c_char) -> Gboolean {
     let Some(name) = cstr(name) else { return 0 };
     ZIP_EXTS.iter().chain(LIBARCHIVE_EXTS).any(|e| has_suffix_ci(name, e)) as Gboolean
@@ -81,7 +80,6 @@ fn clean_path(entry: &[u8]) -> Option<Vec<u8>> {
 
 /// # Safety
 /// `entry` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn archive_extract_clean_path(entry: *const c_char) -> *mut c_char {
     match cstr(entry).and_then(clean_path) {
         Some(p) => glib::strdup(&p),
@@ -109,7 +107,6 @@ const CHECKSUM_SHA1: c_int = 1;
 
 /// # Safety
 /// `archive` and `entry` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn archive_extract_cache_path(archive: *const c_char, entry: *const c_char) -> *mut c_char {
     let Some(clean) = cstr(entry).and_then(clean_path) else { return null_mut() };
     let Some(archive) = cstr(archive) else { return null_mut() };
@@ -310,7 +307,6 @@ mod libarchive {
 /// # Safety
 /// `archive`, `entry` and `dest` are C strings; `cancellable` NULL or a
 /// GCancellable; `error` NULL or a GError** to fill.
-#[no_mangle]
 pub unsafe extern "C" fn archive_extract_entry(archive: *const c_char, entry: *const c_char, dest: *const c_char, max_size: u64, cancellable: *mut c_void, error: *mut GError) -> Gboolean {
     let path = cstr(archive).unwrap_or_default();
     let Ok(mut f) = std::fs::File::open(glib::path_from_bytes(path)) else {

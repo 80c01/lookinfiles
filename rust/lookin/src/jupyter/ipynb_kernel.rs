@@ -143,7 +143,6 @@ unsafe fn kernel_unref(k: *mut IpynbKernel) {
 
 /// # Safety
 /// `callbacks` is NULL or callbacks.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_kernel_new(callbacks: *const IpynbKernelCallbacks, data: *mut c_void) -> *mut IpynbKernel {
     Box::into_raw(Box::new(IpynbKernel {
         refs: 1,
@@ -168,7 +167,6 @@ pub unsafe extern "C" fn ipynb_kernel_new(callbacks: *const IpynbKernelCallbacks
 
 /// # Safety
 /// `k` is NULL or a kernel, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_kernel_free(k: *mut IpynbKernel) {
     if k.is_null() {
         return;
@@ -180,7 +178,6 @@ pub unsafe extern "C" fn ipynb_kernel_free(k: *mut IpynbKernel) {
 
 /// # Safety
 /// `k` is a kernel.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_kernel_get_state(k: *const IpynbKernel) -> c_int {
     (*k).state
 }
@@ -279,21 +276,18 @@ unsafe fn send(k: *mut IpynbKernel, op: &[u8], args: &[(&[u8], Arg)]) {
 
 /// # Safety
 /// `k` is a kernel, `code` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_kernel_execute(k: *mut IpynbKernel, cell: c_uint, code: *const c_char) {
     send(k, b"execute", &[(b"id", Arg::Num(cell)), (b"code", Arg::Str(cstr(code).unwrap_or_default()))]);
 }
 
 /// # Safety
 /// `k` is a kernel, `value` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_kernel_input(k: *mut IpynbKernel, value: *const c_char) {
     send(k, b"input", &[(b"value", Arg::Str(cstr(value).unwrap_or_default()))]);
 }
 
 /// # Safety
 /// `k` is a kernel, `code` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_kernel_complete(k: *mut IpynbKernel, request: c_uint, code: *const c_char, cursor: c_int) {
     send(
         k,
@@ -304,14 +298,12 @@ pub unsafe extern "C" fn ipynb_kernel_complete(k: *mut IpynbKernel, request: c_u
 
 /// # Safety
 /// `k` is a kernel.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_kernel_interrupt(k: *mut IpynbKernel) {
     send(k, b"interrupt", &[]);
 }
 
 /// # Safety
 /// `k` is a kernel.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_kernel_restart(k: *mut IpynbKernel) {
     send(k, b"restart", &[]);
 }
@@ -589,7 +581,6 @@ unsafe fn spawn_bridge(argv: *const *const c_char, envp: *const *const c_char, e
 /// `k` is a kernel; `argv` a NULL-terminated vector of C strings, `envp`
 /// NULL or one; `kernel_name` and `cwd` NULL or C strings; `error` NULL or
 /// a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_kernel_start(
     k: *mut IpynbKernel,
     argv: *const *const c_char,
@@ -625,7 +616,6 @@ pub unsafe extern "C" fn ipynb_kernel_start(
 
 /// # Safety
 /// `spec` is NULL or a spec, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_kernel_spec_free(spec: *mut IpynbKernelSpec) {
     if spec.is_null() {
         return;
@@ -638,7 +628,6 @@ pub unsafe extern "C" fn ipynb_kernel_spec_free(spec: *mut IpynbKernelSpec) {
 
 /// # Safety
 /// `spec` is a spec.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_kernel_spec_to_json(spec: *const IpynbKernelSpec) -> *mut c_char {
     let s = &*spec;
     let mut out = b"{\"display_name\": ".to_vec();
@@ -653,7 +642,6 @@ pub unsafe extern "C" fn ipynb_kernel_spec_to_json(spec: *const IpynbKernelSpec)
 
 /// # Safety
 /// `spec` is a spec.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_kernel_spec_language_info(spec: *const IpynbKernelSpec) -> *mut c_char {
     let Some(language) = cstr((*spec).language).filter(|l| !l.is_empty()) else { return null_mut() };
     let mut out = b"{\"name\": ".to_vec();
@@ -782,7 +770,6 @@ unsafe extern "C" fn on_list_failed(data: *mut c_void) -> Gboolean {
 /// # Safety
 /// `argv` is a NULL-terminated vector of C strings, `envp` NULL or one,
 /// `cancel` NULL or a GCancellable.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_kernel_list(
     argv: *const *const c_char,
     envp: *const *const c_char,

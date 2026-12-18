@@ -35,7 +35,6 @@ fn gstr(v: &[u8]) -> *mut c_char {
 
 /// # Safety
 /// `body` is a C string, `out_len` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_frame(body: *const c_char, out_len: *mut usize) -> *mut c_char {
     let body = bytes(body);
     let mut msg = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
@@ -51,14 +50,12 @@ pub struct LspReader {
     buf: Vec<u8>,
 }
 
-#[no_mangle]
 pub extern "C" fn lsp_reader_new() -> *mut LspReader {
     Box::into_raw(Box::new(LspReader { buf: Vec::new() }))
 }
 
 /// # Safety
 /// `reader` is NULL or a reader, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_reader_free(reader: *mut LspReader) {
     if !reader.is_null() {
         drop(Box::from_raw(reader));
@@ -67,7 +64,6 @@ pub unsafe extern "C" fn lsp_reader_free(reader: *mut LspReader) {
 
 /// # Safety
 /// `reader` is a reader, `data` len readable bytes.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_reader_feed(reader: *mut LspReader, data: *const c_char, len: usize) {
     let len = len as u32 as usize; // (guint)len
     if len > 0 {
@@ -82,7 +78,6 @@ fn until_nul(s: &[u8]) -> &[u8] {
 
 /// # Safety
 /// `reader` is a reader, `len` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_reader_next(reader: *mut LspReader, len: *mut usize) -> *mut c_char {
     let buf = &mut (*reader).buf;
     loop {
@@ -154,7 +149,6 @@ pub(crate) fn json_string(out: &mut Vec<u8>, s: &[u8]) {
 
 /// # Safety
 /// `out` is a GString, `s` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_json_append_string(out: *mut GString, s: *const c_char) {
     let mut v = Vec::new();
     json_string(&mut v, bytes(s));
@@ -163,14 +157,12 @@ pub unsafe extern "C" fn lsp_json_append_string(out: *mut GString, s: *const c_c
 
 /// # Safety
 /// `path` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_path_to_uri(path: *const c_char) -> *mut c_char {
     glib::g_filename_to_uri(path, null(), null_mut())
 }
 
 /// # Safety
 /// `uri` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_uri_to_path(uri: *const c_char) -> *mut c_char {
     if uri.is_null() || !bytes(uri).starts_with(b"file:") {
         return null_mut();
@@ -185,7 +177,6 @@ unsafe fn uri_of(path: *const c_char) -> Vec<u8> {
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_language_id(path: *const c_char) -> *const c_char {
     if let Some(p) = cstr(path) {
         if let Some(d) = p.iter().rposition(|&c| c == b'.') {
@@ -214,7 +205,6 @@ pub unsafe extern "C" fn lsp_language_id(path: *const c_char) -> *const c_char {
 
 /// # Safety
 /// `method` is NULL or a C string, `params_json` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_request(id: i64, method: *const c_char, params_json: *const c_char) -> *mut c_char {
     let mut s = format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":").into_bytes();
     json_string(&mut s, bytes(method));
@@ -231,7 +221,6 @@ unsafe fn params(s: &mut Vec<u8>, params_json: *const c_char) {
 
 /// # Safety
 /// `method` is NULL or a C string, `params_json` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_notification(method: *const c_char, params_json: *const c_char) -> *mut c_char {
     let mut s = b"{\"jsonrpc\":\"2.0\",\"method\":".to_vec();
     json_string(&mut s, bytes(method));
@@ -242,7 +231,6 @@ pub unsafe extern "C" fn lsp_notification(method: *const c_char, params_json: *c
 /// # Safety
 /// `id_json` is a C string (NULL prints "(null)" as printf does),
 /// `result_json` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_reply(id_json: *const c_char, result_json: *const c_char) -> *mut c_char {
     let mut s = b"{\"jsonrpc\":\"2.0\",\"id\":".to_vec();
     s.extend_from_slice(cstr(id_json).unwrap_or(b"(null)"));
@@ -284,7 +272,6 @@ fn replace_prefix(text: &mut Vec<u8>, from: &[u8], to: &[u8]) {
 /// # Safety
 /// `text` has len readable bytes, `from` and `to` NULL or C strings,
 /// `out_len` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_map_paths(text: *const c_char, len: usize, from: *const c_char, to: *const c_char, out_len: *mut usize) -> *mut c_char {
     let mut s = if len == 0 || text.is_null() { Vec::new() } else { std::slice::from_raw_parts(text.cast::<u8>(), len).to_vec() };
     if !from.is_null() && !to.is_null() {
@@ -335,7 +322,6 @@ const INITIALIZE_CAPABILITIES: &[u8] = b"}],\"capabilities\":{\
 
 /// # Safety
 /// `root_path` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_params_initialize(pid: c_int, root_path: *const c_char) -> *mut c_char {
     // No pid (0): a server on another machine, where it means nothing
     let mut s = if pid > 0 { format!("{{\"processId\":{pid},").into_bytes() } else { b"{\"processId\":null,".to_vec() };
@@ -361,7 +347,6 @@ unsafe fn document(path: *const c_char) -> Vec<u8> {
 
 /// # Safety
 /// `path` is a C string, `language_id` and `text` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_params_did_open(path: *const c_char, language_id: *const c_char, version: c_int, text: *const c_char) -> *mut c_char {
     let mut s = document(path);
     s.extend_from_slice(b",\"languageId\":");
@@ -374,7 +359,6 @@ pub unsafe extern "C" fn lsp_params_did_open(path: *const c_char, language_id: *
 
 /// # Safety
 /// `path` is a C string, `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_params_did_change(path: *const c_char, version: c_int, text: *const c_char) -> *mut c_char {
     let mut s = document(path);
     s.extend_from_slice(format!(",\"version\":{version}}},\"contentChanges\":[{{\"text\":").as_bytes());
@@ -385,7 +369,6 @@ pub unsafe extern "C" fn lsp_params_did_change(path: *const c_char, version: c_i
 
 /// # Safety
 /// `path` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_params_document(path: *const c_char) -> *mut c_char {
     let mut s = document(path);
     s.extend_from_slice(b"}}");
@@ -394,7 +377,6 @@ pub unsafe extern "C" fn lsp_params_document(path: *const c_char) -> *mut c_char
 
 /// # Safety
 /// `path` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_params_did_close(path: *const c_char) -> *mut c_char {
     lsp_params_document(path)
 }
@@ -408,7 +390,6 @@ unsafe fn position(path: *const c_char, line: c_int, column: c_int) -> Vec<u8> {
 
 /// # Safety
 /// `path` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_params_position(path: *const c_char, line: c_int, column: c_int, include_declaration: c_int) -> *mut c_char {
     let mut s = position(path, line, column);
     if include_declaration >= 0 {
@@ -421,7 +402,6 @@ pub unsafe extern "C" fn lsp_params_position(path: *const c_char, line: c_int, c
 
 /// # Safety
 /// `path` is a C string, `trigger_char` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_params_completion(path: *const c_char, line: c_int, column: c_int, trigger_char: *const c_char) -> *mut c_char {
     let mut s = position(path, line, column);
     match cstr(trigger_char).filter(|t| !t.is_empty()) {
@@ -438,7 +418,6 @@ pub unsafe extern "C" fn lsp_params_completion(path: *const c_char, line: c_int,
 
 /// # Safety
 /// `path` is a C string, `new_name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_params_rename(path: *const c_char, line: c_int, column: c_int, new_name: *const c_char) -> *mut c_char {
     let mut s = position(path, line, column);
     s.extend_from_slice(b",\"newName\":");
@@ -449,7 +428,6 @@ pub unsafe extern "C" fn lsp_params_rename(path: *const c_char, line: c_int, col
 
 /// # Safety
 /// `query` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_params_workspace_symbol(query: *const c_char) -> *mut c_char {
     let mut s = b"{\"query\":".to_vec();
     json_string(&mut s, bytes(query));
@@ -457,7 +435,6 @@ pub unsafe extern "C" fn lsp_params_workspace_symbol(query: *const c_char) -> *m
     gstr(&s)
 }
 
-#[no_mangle]
 pub extern "C" fn lsp_params_cancel(id: i64) -> *mut c_char {
     gstr(format!("{{\"id\":{id}}}").as_bytes())
 }
@@ -497,7 +474,6 @@ pub(crate) unsafe fn dup_member(obj: *const JsonValue, key: &CStr) -> *mut c_cha
 
 /// # Safety
 /// `body` is a GLib-allocated string of len bytes (taken).
-#[no_mangle]
 pub unsafe extern "C" fn lsp_message_parse(body: *mut c_char, len: usize) -> *mut LspMessage {
     let root = jv::json_value_parse(body, len, null_mut());
     if root.is_null() || jv::json_value_get_type(root) != jv::OBJECT {
@@ -536,7 +512,6 @@ pub unsafe extern "C" fn lsp_message_parse(body: *mut c_char, len: usize) -> *mu
 
 /// # Safety
 /// `msg` is NULL or a message, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_message_free(msg: *mut LspMessage) {
     if msg.is_null() {
         return;
@@ -570,7 +545,6 @@ unsafe fn next_char(p: *const u8, max: usize) -> Option<(usize, bool)> {
 
 /// # Safety
 /// `line` is NULL, or a C string when len < 0, else len readable bytes.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_column_to_byte(line: *const c_char, len: isize, column: c_int, utf8: Gboolean) -> c_int {
     if line.is_null() || column <= 0 {
         return 0;
@@ -603,7 +577,6 @@ pub unsafe extern "C" fn lsp_column_to_byte(line: *const c_char, len: isize, col
 
 /// # Safety
 /// `line` is NULL, or a C string when len < 0, else len readable bytes.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_byte_to_column(line: *const c_char, len: isize, byte: c_int, utf8: Gboolean) -> c_int {
     if line.is_null() || byte <= 0 {
         return 0;

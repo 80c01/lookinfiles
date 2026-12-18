@@ -37,7 +37,6 @@ pub fn format(data: &[u8], base_offset: u64) -> Vec<u8> {
 
 /// # Safety
 /// `data` holds `len` bytes (or `len` is 0).
-#[no_mangle]
 pub unsafe extern "C" fn hex_dump_format(data: *const u8, len: usize, base_offset: u64) -> *mut c_char {
     let data = if len == 0 || data.is_null() { &[][..] } else { std::slice::from_raw_parts(data, len) };
     glib::strdup(&format(data, base_offset))

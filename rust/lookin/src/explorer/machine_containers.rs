@@ -115,7 +115,6 @@ unsafe fn set_list(s: &mut EngineState, list: Option<*mut GPtrArray>) {
 ///
 /// # Safety
 /// `id` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn machine_containers_forget(id: *const c_char) {
     let id = if id.is_null() { None } else { Some(bytes(id)) };
     for (k, s) in mc().states.iter_mut() {
@@ -332,7 +331,6 @@ unsafe fn append_container_row(parent: Row, c: *const Container) {
 ///
 /// # Safety
 /// `machine_row` NULL or a row, `app` the application, `rm` NULL or a machine.
-#[no_mangle]
 pub unsafe extern "C" fn machine_containers_append(machine_row: Row, app: *mut AppData, rm: *mut RemoteMachine,
                                                    expanded: Gboolean) {
     if machine_row.is_null() {
@@ -412,7 +410,6 @@ unsafe fn restore_machine(app: *mut AppData, machine: Row) {
 ///
 /// # Safety
 /// `app` NULL or the application, `root` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn machine_containers_restore_expanded(app: *mut AppData, root: Row) {
     if app.is_null() || (*app).tree.is_null() || root.is_null() {
         return;
@@ -438,7 +435,6 @@ pub unsafe extern "C" fn machine_containers_restore_expanded(app: *mut AppData, 
 ///
 /// # Safety
 /// `app` the application, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn machine_containers_row_toggled(app: *mut AppData, row: Row, expanded: Gboolean) -> Gboolean {
     mc().app = app;
     if expanded != FALSE && is(row, LOCAL_MACHINE_ROW) {
@@ -466,7 +462,6 @@ pub unsafe extern "C" fn machine_containers_row_toggled(app: *mut AppData, row: 
 }
 
 /// Expand or collapse every Docker and Podman row (next redraw)
-#[no_mangle]
 pub extern "C" fn machine_containers_set_expanded(expanded: Gboolean) {
     // SAFETY: main thread
     unsafe {
@@ -494,7 +489,6 @@ unsafe fn selected(app: *mut AppData) -> Row {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_containers_owns_selected(app: *mut AppData) -> Gboolean {
     let row = selected(app);
     (is(row, CONTAINERS_ROW) || is(row, CONTAINER_ROW) || is(row, CONTAINER_HINT_ROW)) as Gboolean
@@ -517,7 +511,6 @@ unsafe fn selected_group(app: *mut AppData) -> Row {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_containers_selected_machine_row(app: *mut AppData) -> Row {
     let group = selected_group(app);
     if group.is_null() {
@@ -563,7 +556,6 @@ unsafe fn selected_full(app: *mut AppData) -> Option<Selected> {
 ///
 /// # Safety
 /// `app` NULL or the application, the outputs NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn machine_containers_selected(app: *mut AppData, engine: *mut *const c_char,
                                                      machine: *mut *mut c_char) -> *const Container {
     if !machine.is_null() {
@@ -584,7 +576,6 @@ pub unsafe extern "C" fn machine_containers_selected(app: *mut AppData, engine: 
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_containers_terminal_selected(app: *mut AppData) {
     let Some(sel) = selected_full(app) else { return };
     let c = sel.c;
@@ -650,7 +641,6 @@ unsafe extern "C" fn on_action_done(_source: *mut gobject::GObject, res: *mut gi
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_containers_action_selected(app: *mut AppData, action: c_int) {
     let Some(sel) = selected_full(app) else { return };
     let local = sel.machine.is_empty();
@@ -684,7 +674,6 @@ pub unsafe extern "C" fn machine_containers_action_selected(app: *mut AppData, a
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_containers_toggle_selected(app: *mut AppData) {
     let group = selected_group(app);
     let sel = if app.is_null() { None } else { selected_full(app) };
@@ -700,7 +689,6 @@ pub unsafe extern "C" fn machine_containers_toggle_selected(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_containers_activate_selected(app: *mut AppData) {
     let row = selected(app);
     if is(row, CONTAINERS_ROW) {

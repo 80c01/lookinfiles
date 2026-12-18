@@ -337,7 +337,6 @@ unsafe extern "C" fn on_buffer_changed(_buffer: *mut gtk::GtkTextBuffer, data: *
 ///
 /// # Safety
 /// `app` is the application, `tab` an editor tab with a buffer, `content` a widget.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tagbar_wrap(app: *mut AppData, tab: *mut EditorTab, content: *mut gtk::GtkWidget)
                                             -> *mut gtk::GtkWidget {
     let tb = Box::into_raw(Box::new(Tagbar {
@@ -381,7 +380,6 @@ unsafe fn disconnect_by_data(instance: *mut c_void, data: *mut c_void) {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tagbar_release(tab: *mut EditorTab) {
     let tb = tagbar_of(tab);
     if tb.is_null() {
@@ -429,7 +427,6 @@ unsafe fn update_tabs(tabs: *mut glib::GList, shown: bool) {
 ///
 /// # Safety
 /// `app` is NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tagbar_set_shown(app: *mut AppData, shown: Gboolean) {
     if app.is_null() {
         return;
@@ -457,7 +454,6 @@ unsafe fn place_tabs(tabs: *mut glib::GList) {
 ///
 /// # Safety
 /// `app` is NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tagbar_set_width(app: *mut AppData, width: c_int) {
     if app.is_null() || (*app).editor_tagbar_width == width {
         return;
@@ -475,7 +471,6 @@ pub unsafe extern "C" fn editor_tagbar_set_width(app: *mut AppData, width: c_int
 ///
 /// # Safety
 /// `app` is NULL or the application, `tab` NULL or one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tagbar_toggle(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
     let tb = tagbar_of(tab);
     if app.is_null() || tb.is_null() {
@@ -505,7 +500,6 @@ pub unsafe extern "C" fn editor_tagbar_toggle(app: *mut AppData, tab: *mut Edito
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab; the widgets NULL or widgets.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tagbar_set_vim(tab: *mut EditorTab, statusline: *mut gtk::GtkWidget,
                                                commandline: *mut gtk::GtkWidget) {
     let tb = tagbar_of(tab);
@@ -531,7 +525,6 @@ pub unsafe extern "C" fn editor_tagbar_set_vim(tab: *mut EditorTab, statusline: 
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tagbar_available(tab: *mut EditorTab) -> Gboolean {
     (!tab.is_null() && !(*tab).tagbar.is_null() && code_outline_supported(tab) != 0) as Gboolean
 }
@@ -540,7 +533,6 @@ pub unsafe extern "C" fn editor_tagbar_available(tab: *mut EditorTab) -> Gboolea
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tagbar_shown(tab: *mut EditorTab) -> Gboolean {
     (!tab.is_null() && !(*tab).tagbar.is_null() && outline_pane_shown((*tagbar_of(tab)).pane) != 0) as Gboolean
 }
@@ -549,7 +541,6 @@ pub unsafe extern "C" fn editor_tagbar_shown(tab: *mut EditorTab) -> Gboolean {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tagbar_list(tab: *mut EditorTab) -> *mut gtk::GtkWidget {
     if editor_tagbar_shown(tab) != 0 {
         outline_pane_list((*tagbar_of(tab)).pane)
@@ -586,7 +577,6 @@ unsafe fn take_tabs(st: &mut EditorTagbarStates, tabs: *mut glib::GList) {
 
 /// # Safety
 /// `app` is the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tagbar_states_take(app: *mut AppData) -> *mut EditorTagbarStates {
     let mut st = Box::new(EditorTagbarStates { panes: Vec::new(), wanted: Vec::new(), last: (*app).settings.tagbar });
     take_tabs(&mut st, (*app).editors);
@@ -600,7 +590,6 @@ pub unsafe extern "C" fn editor_tagbar_states_take(app: *mut AppData) -> *mut Ed
 ///
 /// # Safety
 /// `app` is NULL or the application, `st` NULL or from editor_tagbar_states_take().
-#[no_mangle]
 pub unsafe extern "C" fn editor_tagbar_states_restore(app: *mut AppData, st: *const EditorTagbarStates) {
     if app.is_null() || st.is_null() {
         return;
@@ -626,7 +615,6 @@ pub unsafe extern "C" fn editor_tagbar_states_restore(app: *mut AppData, st: *co
 ///
 /// # Safety
 /// `a` and `b` are NULL or from editor_tagbar_states_take().
-#[no_mangle]
 pub unsafe extern "C" fn editor_tagbar_states_same(a: *const EditorTagbarStates, b: *const EditorTagbarStates) -> Gboolean {
     if a == b {
         return TRUE;
@@ -667,7 +655,6 @@ pub unsafe extern "C" fn editor_tagbar_states_same(a: *const EditorTagbarStates,
 
 /// # Safety
 /// `st` is NULL or from editor_tagbar_states_take().
-#[no_mangle]
 pub unsafe extern "C" fn editor_tagbar_states_free(st: *mut EditorTagbarStates) {
     if st.is_null() {
         return;

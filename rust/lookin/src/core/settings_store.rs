@@ -85,7 +85,6 @@ impl Default for Settings {
 
 /// # Safety
 /// `s` points to a Settings.
-#[no_mangle]
 pub unsafe extern "C" fn settings_defaults(s: *mut Settings) {
     s.write(Settings::default());
 }
@@ -97,7 +96,6 @@ fn index_of(name: &[u8], names: &[&CStr]) -> Option<c_int> {
 
 /// # Safety
 /// `name` is NULL or a C string; `editor` points to a SettingsEditor.
-#[no_mangle]
 pub unsafe extern "C" fn settings_editor_parse(name: *const c_char, editor: *mut c_int) -> Gboolean {
     match cstr(name).and_then(|n| index_of(n, &EDITOR_NAMES)) {
         Some(i) => {
@@ -108,7 +106,6 @@ pub unsafe extern "C" fn settings_editor_parse(name: *const c_char, editor: *mut
     }
 }
 
-#[no_mangle]
 pub extern "C" fn settings_editor_name(editor: c_int) -> *const c_char {
     EDITOR_NAMES.get(editor as u32 as usize).unwrap_or(&EDITOR_NAMES[0]).as_ptr()
 }
@@ -117,7 +114,6 @@ extern "C" {
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
 }
 
-#[no_mangle]
 pub extern "C" fn settings_store_path() -> *mut c_char {
     let dir = app_config_dir();
     // SAFETY: dir is a C string, freed after the join
@@ -202,7 +198,6 @@ pub fn load(path: Option<&CStr>, s: &mut Settings) -> bool {
 
 /// # Safety
 /// `path` is NULL or a C string; `s` points to a Settings.
-#[no_mangle]
 pub unsafe extern "C" fn settings_store_load(path: *const c_char, s: *mut Settings) -> Gboolean {
     let path = (!path.is_null()).then(|| CStr::from_ptr(path));
     load(path, &mut *s) as Gboolean
@@ -210,7 +205,6 @@ pub unsafe extern "C" fn settings_store_load(path: *const c_char, s: *mut Settin
 
 /// # Safety
 /// `path` is a C string; `s` a Settings; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn settings_store_save(path: *const c_char, s: *const Settings, error: *mut *mut c_void) -> Gboolean {
     let s = &*s;
     let path = CStr::from_ptr(path);

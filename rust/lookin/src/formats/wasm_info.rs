@@ -236,7 +236,6 @@ fn parse(data: &[u8]) -> Result<Parsed, CString> {
 
 /// # Safety
 /// `data` holds len bytes (or is NULL); `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn wasm_info_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut WasmInfo {
     let bytes = if data.is_null() { &[][..] } else { std::slice::from_raw_parts(data, len) };
     let p = match parse(bytes) {
@@ -273,7 +272,6 @@ pub unsafe extern "C" fn wasm_info_parse(data: *const u8, len: usize, error: *mu
 
 /// # Safety
 /// `info` is NULL or from wasm_info_parse().
-#[no_mangle]
 pub unsafe extern "C" fn wasm_info_free(info: *mut WasmInfo) {
     let Some(i) = info.as_ref() else { return };
     if !i.imports.is_null() {
@@ -316,7 +314,6 @@ unsafe fn list(doc: *mut PreviewDoc, title: &CStr, items: &[*mut c_char]) {
 /// # Safety
 /// `doc` is a PreviewDoc; `data` holds len bytes; `error` NULL or a GError
 /// location.
-#[no_mangle]
 pub unsafe extern "C" fn wasm_info_append(doc: *mut PreviewDoc, data: *const u8, len: usize, error: *mut *mut c_void) -> Gboolean {
     let info = wasm_info_parse(data, len, error);
     let Some(i) = info.as_ref() else { return 0 };

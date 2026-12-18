@@ -168,7 +168,6 @@ unsafe extern "C" fn on_breadcrumb_clicked(btn: *mut gtk::GtkButton, data: glib:
 
 /// # Safety
 /// `data` is an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn on_files_pill_clicked(_btn: *mut gtk::GtkButton, data: glib::gpointer) {
     let app = data.cast::<AppData>();
     if (*app).left_vbox.is_null() {
@@ -199,7 +198,6 @@ pub unsafe extern "C" fn on_files_pill_clicked(_btn: *mut gtk::GtkButton, data: 
 
 /// # Safety
 /// `data` is an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn on_preview_pill_clicked(_btn: *mut gtk::GtkButton, data: glib::gpointer) {
     let app = data.cast::<AppData>();
     if (*app).viewer_box.is_null() {
@@ -758,7 +756,6 @@ unsafe fn build_breadcrumbs(app: *mut AppData, crumbs: *mut Widget) {
 
 /// # Safety
 /// `app` is an AppData; main thread.
-#[no_mangle]
 pub unsafe extern "C" fn update_path_label(app: *mut AppData) {
     const SORT_NAMES: [&CStr; SORT_COUNT] = [c"name", c"date", c"size", c"ext"];
     let t = bar_get(app);
@@ -883,7 +880,6 @@ pub unsafe extern "C" fn update_path_label(app: *mut AppData) {
 
 /// # Safety
 /// `app` is an AppData, the widgets new ones; main thread.
-#[no_mangle]
 pub unsafe extern "C" fn topbar_new(app: *mut AppData, ws_minimap: *mut Widget, layouts_btn: *mut Widget,
                                     prefs_btn: *mut Widget) -> *mut Widget {
     let t = bar_get(app);
@@ -943,7 +939,6 @@ unsafe fn tab_action_button_new(icon: &CStr, name: &CStr, tooltip: *const c_char
 
 /// # Safety
 /// `app` is an AppData; main thread.
-#[no_mangle]
 pub unsafe extern "C" fn topbar_split_button_new(app: *mut AppData) -> *mut Widget {
     let t = bar_get(app);
     t.split_btn = tab_action_button_new(c"view-dual", c"tab-split-btn", tr_static("Split Preview Tab from Main Panel"));
@@ -959,28 +954,24 @@ pub unsafe extern "C" fn topbar_split_button_new(app: *mut AppData) -> *mut Widg
 
 /// # Safety
 /// `app` is an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn topbar_set_timer(app: *mut AppData, minutes: c_int) {
     clock_pill_set_timer(bar_get(app).clock, minutes);
 }
 
 /// # Safety
 /// `app` is an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn topbar_set_timer_expiry(app: *mut AppData, expiry: c_int) {
     clock_pill_set_expiry(bar_get(app).clock, expiry);
 }
 
 /// # Safety
 /// `app` is an AppData, `settings` Settings.
-#[no_mangle]
 pub unsafe extern "C" fn topbar_set_clock(app: *mut AppData, settings: *const Settings) {
     clock_pill_set_display(bar_get(app).clock, settings);
 }
 
 /// # Safety
 /// `app` is an AppData.
-#[no_mangle]
 pub unsafe extern "C" fn topbar_free(app: *mut AppData) {
     glib::g_free((*app).topbar);
     (*app).topbar = null_mut();

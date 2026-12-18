@@ -159,7 +159,6 @@ fn contrast(a: &[u8], b: &[u8]) -> f64 {
 
 /// # Safety
 /// `a` and `b` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn image_theme_contrast(a: *const c_char, b: *const c_char) -> f64 {
     // palette_parse_color() takes NULL as no colour
     match (cstr(a), cstr(b)) {
@@ -572,7 +571,6 @@ const H_PINK: f64 = 355.0;
 
 /// # Safety
 /// `pixels` holds height rows of rowstride bytes; `out` is an ImageTheme.
-#[no_mangle]
 pub unsafe extern "C" fn image_theme_derive(pixels: *const u8, width: c_int, height: c_int, rowstride: c_int, channels: c_int, out: *mut ImageTheme) -> Gboolean {
     let Some(out) = out.as_mut() else {
         crate::glib::return_if_fail_warning(c"image_theme_derive", c"out != NULL");

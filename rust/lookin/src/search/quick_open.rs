@@ -519,7 +519,6 @@ unsafe fn picker_new(app: *mut AppData, title: *const c_char, placeholder: *cons
     pp
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn quick_open_show(app: *mut AppData) {
     if app.is_null() || (*app).window.is_null() || (*app).base_dir.is_null() || app_dialog_is_open((*app).window) != 0 {
         return;
@@ -545,7 +544,6 @@ pub unsafe extern "C" fn quick_open_show(app: *mut AppData) {
     gobject::g_object_unref(task.cast());
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn quick_open_show_recent(app: *mut AppData) {
     if app.is_null() || (*app).window.is_null() || app_dialog_is_open((*app).window) != 0 {
         return;

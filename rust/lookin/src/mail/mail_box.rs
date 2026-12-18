@@ -92,7 +92,6 @@ unsafe fn bytes<'a>(data: *const c_char, len: usize) -> &'a [u8] {
 
 /// # Safety
 /// `data` is NULL or holds len bytes
-#[no_mangle]
 pub unsafe extern "C" fn mail_box_looks_like(data: *const c_char, len: usize) -> Gboolean {
     (!data.is_null() && looks_like(bytes(data, len))) as Gboolean
 }
@@ -106,7 +105,6 @@ unsafe extern "C" fn entry_free(p: *mut c_void) {
 
 /// # Safety
 /// `mailbox` is NULL or a MailBox of mail_box_scan()
-#[no_mangle]
 pub unsafe extern "C" fn mail_box_free(mailbox: *mut MailBox) {
     if mailbox.is_null() {
         return;
@@ -240,7 +238,6 @@ unsafe fn entry(array: *mut GPtrArray, i: c_uint) -> *mut MailBoxEntry {
 
 /// # Safety
 /// `data` is NULL or holds len bytes
-#[no_mangle]
 pub unsafe extern "C" fn mail_box_scan(data: *const c_char, len: usize) -> *mut MailBox {
     if mail_box_looks_like(data, len) == 0 {
         return null_mut();
@@ -282,7 +279,6 @@ pub unsafe extern "C" fn mail_box_scan(data: *const c_char, len: usize) -> *mut 
 
 /// # Safety
 /// `mailbox` is NULL or a MailBox of `data` (len bytes)
-#[no_mangle]
 pub unsafe extern "C" fn mail_box_message(mailbox: *const MailBox, i: c_uint, data: *const c_char, len: usize, max_part: usize) -> *mut c_void {
     if mailbox.is_null() || i >= (*(*mailbox).entries).len {
         return null_mut();

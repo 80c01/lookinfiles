@@ -127,7 +127,6 @@ fn home_dir() -> Option<Vec<u8>> {
 
 /// # Safety
 /// `start` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn task_detect_project_dir(start: *const c_char) -> *mut c_char {
     if start.is_null() {
         return null_mut();
@@ -215,7 +214,6 @@ fn strings_array(items: &[&[u8]]) -> *mut GPtrArray {
 
 /// # Safety
 /// `makefile` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn task_detect_make_targets(makefile: *const c_char) -> *mut GPtrArray {
     strings_array(&make_targets(cstr(makefile).unwrap_or_default()))
 }
@@ -308,7 +306,6 @@ fn npm_scripts(json: &[u8]) -> Vec<Vec<u8>> {
 
 /// # Safety
 /// `package_json` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn task_detect_npm_scripts(package_json: *const c_char) -> *mut GPtrArray {
     let scripts = npm_scripts(cstr(package_json).unwrap_or_default());
     strings_array(&scripts.iter().map(|s| s.as_slice()).collect::<Vec<_>>())
@@ -508,7 +505,6 @@ unsafe extern "C" fn def_free(p: *mut c_void) {
 
 /// # Safety
 /// `dir` is NULL or a C string; `problem` NULL or a string location.
-#[no_mangle]
 pub unsafe extern "C" fn task_detect(dir: *const c_char, jobs: c_uint, problem: *mut *mut c_char) -> *mut GPtrArray {
     let mut tasks = Tasks { list: Vec::new() };
     if !problem.is_null() {

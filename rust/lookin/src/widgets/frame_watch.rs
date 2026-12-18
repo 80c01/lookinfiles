@@ -98,7 +98,6 @@ fn on_after_paint() {
 ///
 /// # Safety
 /// `window` is a widget.
-#[no_mangle]
 pub unsafe extern "C" fn frame_watch_attach(window: *mut GtkWidget) {
     if profile_enabled() == 0 {
         return;

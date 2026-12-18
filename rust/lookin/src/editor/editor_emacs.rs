@@ -87,7 +87,6 @@ unsafe fn echo_owned(tab: *mut EditorTab, msg: *mut c_char) {
 
 /// # Safety
 /// `tab` is NULL or an editor tab; `msg` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn emacs_echo(tab: *mut EditorTab, msg: *const c_char) {
     if tab.is_null() || (*tab).mode_state.is_null() {
         return;
@@ -428,7 +427,6 @@ unsafe fn isearch_end(tab: *mut EditorTab, st: *mut EditorModeState) {
 
 /// # Safety
 /// `tab` is an editor tab whose Emacs widgets are built.
-#[no_mangle]
 pub unsafe extern "C" fn emacs_close_minibuffer(tab: *mut EditorTab) {
     let st = state_of(tab);
     if is_isearch(st) {
@@ -469,7 +467,6 @@ unsafe extern "C" fn compare_names(a: *const c_void, b: *const c_void) -> c_int 
 /// # Safety
 /// `tab` is an editor tab; `candidates` NULL or an array of strings, owned
 /// from now on.
-#[no_mangle]
 pub unsafe extern "C" fn emacs_prompt_set_completions(tab: *mut EditorTab, candidates: *mut glib::GPtrArray,
                                                       last_word: Gboolean) {
     let st = state_of(tab);
@@ -520,7 +517,6 @@ unsafe fn emacs_ask_write_file(tab: *mut EditorTab) {
 /// # Safety
 /// `tab` is an editor tab whose Emacs widgets are built; `data` NULL or a
 /// string owned from now on.
-#[no_mangle]
 pub unsafe extern "C" fn emacs_prompt(tab: *mut EditorTab, prompt: *const c_char, initial: *const c_char,
                                       cb: EmacsPromptFunc, data: *mut c_char) {
     let st = state_of(tab);
@@ -850,7 +846,6 @@ unsafe fn emacs_complete(st: *mut EditorModeState) {
 
 /// # Safety
 /// `tab` is an editor tab whose Emacs widgets are built.
-#[no_mangle]
 pub unsafe extern "C" fn emacs_isearch_exit(tab: *mut EditorTab, accept: Gboolean) {
     let st = state_of(tab);
     if !is_isearch(st) {
@@ -1005,7 +1000,6 @@ unsafe fn label_with_class(text: *const c_char, class: &CStr) -> *mut GtkWidget 
 ///
 /// # Safety
 /// `tab` is an editor tab, `st` its mode state.
-#[no_mangle]
 pub unsafe extern "C" fn emacs_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     let data: *mut c_void = tab.cast();
     let emacs_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
@@ -1231,7 +1225,6 @@ unsafe fn meta_g_key(tab: *mut EditorTab, keyval: c_uint) -> Gboolean {
 /// # Safety
 /// `tab` is an editor tab whose Emacs widgets are built, `st` its mode
 /// state.
-#[no_mangle]
 pub unsafe extern "C" fn emacs_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint, state: c_uint)
                                           -> Gboolean {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;

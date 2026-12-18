@@ -77,7 +77,6 @@ unsafe fn append_md_text(out: &mut Vec<u8>, b: &CanvasBlock) {
 
 /// # Safety
 /// `dir` is a C string; `out_dir` NULL or a C string; `ext` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_export_path(dir: *const c_char, out_dir: *const c_char, ext: *const c_char) -> *mut c_char {
     let mut base = glib::take(g_path_get_basename(dir)).unwrap_or_default();
     let parent = if out_dir.is_null() { g_path_get_dirname(dir) } else { glib::g_strdup(out_dir) };
@@ -102,7 +101,6 @@ pub unsafe extern "C" fn canvas_doc_export_path(dir: *const c_char, out_dir: *co
 
 /// # Safety
 /// `dir` is a C string; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_export_markdown(dir: *const c_char, error: *mut *mut c_void) -> *mut c_char {
     let doc = canvas_doc_load(dir, error);
     if doc.is_null() {
@@ -123,7 +121,6 @@ pub unsafe extern "C" fn canvas_doc_export_markdown(dir: *const c_char, error: *
 
 /// # Safety
 /// `doc` is a CanvasDoc; `media_prefix` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_doc_to_markdown(doc: *const CanvasDoc, media_prefix: *const c_char) -> *mut c_char {
     let mut sorted: Vec<&CanvasBlock> = blocks(doc).iter().map(|&b| &*b).collect();
     sorted.sort_by(|a, b| a.y.cmp(&b.y).then(a.x.cmp(&b.x)));

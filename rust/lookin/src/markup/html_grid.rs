@@ -364,7 +364,6 @@ unsafe fn grid_to_c(t: Grid) -> *mut HtmlGrid {
 
 /// # Safety
 /// `html` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn html_grid_split(html: *const c_char, max_rows: u32) -> *mut GPtrArray {
     let parts = glib::g_ptr_array_new_with_free_func(Some(part_free));
     let Some(h) = cstr(html) else { return parts };
@@ -381,7 +380,6 @@ pub unsafe extern "C" fn html_grid_split(html: *const c_char, max_rows: u32) -> 
 
 /// # Safety
 /// `html` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn html_grid_is_static(html: *const c_char) -> Gboolean {
     const LIVE: [&[u8]; 5] = [b"script", b"iframe", b"canvas", b"object", b"embed"];
     let Some(h) = cstr(html) else { return 1 };
@@ -557,7 +555,6 @@ fn append_text(md: &mut Vec<u8>, h: &[u8]) {
 
 /// # Safety
 /// `html` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn html_grid_markdown(html: *const c_char, max_rows: u32) -> *mut c_char {
     let mut md = Vec::new();
     for part in split(cstr(html).unwrap_or_default(), max_rows) {

@@ -122,7 +122,6 @@ type CalHandler = unsafe extern "C" fn(*mut gtk::GtkCalendar, *mut c_void);
 type PopoverHandler = unsafe extern "C" fn(*mut gtk::GtkPopover, *mut c_void);
 type ButtonHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
 
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_calendar_button(entry: *mut Widget) -> *mut Widget {
     let button = gtk::gtk_menu_button_new();
     let mb = button as *mut gtk::GtkMenuButton;

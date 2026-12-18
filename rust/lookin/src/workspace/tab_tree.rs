@@ -38,7 +38,6 @@ unsafe fn tabs<'a>(n: *const TabTreeNode) -> &'a [u32] {
     glib::array_items::<u32>((*n).tabs)
 }
 
-#[no_mangle]
 pub extern "C" fn tab_tree_notebook_new() -> *mut TabTreeNode {
     // SAFETY: a new zeroed node
     unsafe {
@@ -53,7 +52,6 @@ pub extern "C" fn tab_tree_notebook_new() -> *mut TabTreeNode {
 
 /// # Safety
 /// `notebook` is a notebook node.
-#[no_mangle]
 pub unsafe extern "C" fn tab_tree_notebook_add(notebook: *mut TabTreeNode, file: c_uint) -> c_uint {
     glib::g_array_append_vals((*notebook).tabs, (&file as *const u32).cast::<c_void>(), 1);
     (*(*notebook).tabs).len - 1
@@ -61,7 +59,6 @@ pub unsafe extern "C" fn tab_tree_notebook_add(notebook: *mut TabTreeNode, file:
 
 /// # Safety
 /// `first` and `second` are NULL or nodes, owned by the result.
-#[no_mangle]
 pub unsafe extern "C" fn tab_tree_split_new(vertical: Gboolean, frac: f64, first: *mut TabTreeNode, second: *mut TabTreeNode) -> *mut TabTreeNode {
     if first.is_null() || second.is_null() {
         return if first.is_null() { second } else { first };
@@ -76,7 +73,6 @@ pub unsafe extern "C" fn tab_tree_split_new(vertical: Gboolean, frac: f64, first
 
 /// # Safety
 /// `node` is NULL or a node of this module.
-#[no_mangle]
 pub unsafe extern "C" fn tab_tree_free(node: *mut TabTreeNode) {
     if node.is_null() {
         return;
@@ -91,7 +87,6 @@ pub unsafe extern "C" fn tab_tree_free(node: *mut TabTreeNode) {
 
 /// # Safety
 /// `node` is NULL or a node.
-#[no_mangle]
 pub unsafe extern "C" fn tab_tree_notebook_count(node: *const TabTreeNode) -> c_uint {
     match node.as_ref() {
         None => 0,
@@ -102,7 +97,6 @@ pub unsafe extern "C" fn tab_tree_notebook_count(node: *const TabTreeNode) -> c_
 
 /// # Safety
 /// `node` is NULL or a node.
-#[no_mangle]
 pub unsafe extern "C" fn tab_tree_terminal_count(node: *const TabTreeNode) -> c_uint {
     match node.as_ref() {
         None => 0,
@@ -217,7 +211,6 @@ impl Parser<'_> {
 
 /// # Safety
 /// `text` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn tab_tree_parse(text: *const c_char) -> *mut TabTreeNode {
     let Some(s) = cstr(text).filter(|s| !s.is_empty()) else { return std::ptr::null_mut() };
     let mut parser = Parser { s, p: 0 };
@@ -263,7 +256,6 @@ unsafe fn append_node(s: &mut Vec<u8>, n: *const TabTreeNode) {
 
 /// # Safety
 /// `node` is NULL or a node.
-#[no_mangle]
 pub unsafe extern "C" fn tab_tree_to_string(node: *const TabTreeNode) -> *mut c_char {
     let mut s = Vec::new();
     if !node.is_null() {

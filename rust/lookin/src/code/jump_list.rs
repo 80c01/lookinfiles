@@ -71,7 +71,6 @@ impl JumpList {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn jump_list_new(max: u32) -> *mut JumpList {
     let max = if max > 1 { max as usize } else { 2 };
     Box::into_raw(Box::new(JumpList { items: Vec::new(), pos: 0, max }))
@@ -79,7 +78,6 @@ pub extern "C" fn jump_list_new(max: u32) -> *mut JumpList {
 
 /// # Safety
 /// `list` is NULL or from jump_list_new().
-#[no_mangle]
 pub unsafe extern "C" fn jump_list_free(list: *mut JumpList) {
     if !list.is_null() {
         drop(Box::from_raw(list));
@@ -88,7 +86,6 @@ pub unsafe extern "C" fn jump_list_free(list: *mut JumpList) {
 
 /// # Safety
 /// `list` is NULL or from jump_list_new(); `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn jump_list_push(list: *mut JumpList, path: *const c_char, line: c_int, column: c_int) {
     if let (Some(list), Some(path)) = (list.as_mut(), cstr(path)) {
         list.push(path, line, column);
@@ -97,7 +94,6 @@ pub unsafe extern "C" fn jump_list_push(list: *mut JumpList, path: *const c_char
 
 /// # Safety
 /// As jump_list_push().
-#[no_mangle]
 pub unsafe extern "C" fn jump_list_back(list: *mut JumpList, path: *const c_char, line: c_int, column: c_int) -> *const JumpLocation {
     let Some(list) = list.as_mut() else { return std::ptr::null() };
     if list.items.is_empty() {
@@ -113,7 +109,6 @@ pub unsafe extern "C" fn jump_list_back(list: *mut JumpList, path: *const c_char
 
 /// # Safety
 /// `list` is NULL or from jump_list_new().
-#[no_mangle]
 pub unsafe extern "C" fn jump_list_forward(list: *mut JumpList) -> *const JumpLocation {
     let Some(list) = list.as_mut() else { return std::ptr::null() };
     if list.pos + 1 >= list.items.len() {
@@ -125,7 +120,6 @@ pub unsafe extern "C" fn jump_list_forward(list: *mut JumpList) -> *const JumpLo
 
 /// # Safety
 /// As jump_list_push().
-#[no_mangle]
 pub unsafe extern "C" fn jump_list_go_to(list: *mut JumpList, index: u32, path: *const c_char, line: c_int, column: c_int) -> *const JumpLocation {
     let Some(list) = list.as_mut() else { return std::ptr::null() };
     let index = index as usize;
@@ -142,7 +136,6 @@ pub unsafe extern "C" fn jump_list_go_to(list: *mut JumpList, index: u32, path: 
 
 /// # Safety
 /// `list` is NULL or from jump_list_new().
-#[no_mangle]
 pub unsafe extern "C" fn jump_list_nth(list: *mut JumpList, index: u32) -> *const JumpLocation {
     match list.as_ref().and_then(|l| l.items.get(index as usize)) {
         Some(loc) => loc,
@@ -152,21 +145,18 @@ pub unsafe extern "C" fn jump_list_nth(list: *mut JumpList, index: u32) -> *cons
 
 /// # Safety
 /// `list` is NULL or from jump_list_new().
-#[no_mangle]
 pub unsafe extern "C" fn jump_list_length(list: *mut JumpList) -> u32 {
     list.as_ref().map_or(0, |l| l.items.len() as u32)
 }
 
 /// # Safety
 /// `list` is NULL or from jump_list_new().
-#[no_mangle]
 pub unsafe extern "C" fn jump_list_position(list: *mut JumpList) -> u32 {
     list.as_ref().map_or(0, |l| l.pos as u32)
 }
 
 /// # Safety
 /// As jump_list_push().
-#[no_mangle]
 pub unsafe extern "C" fn jump_list_forget_file(list: *mut JumpList, path: *const c_char) {
     let (Some(list), Some(path)) = (list.as_mut(), cstr(path)) else { return };
     for i in (0..list.items.len()).rev() {

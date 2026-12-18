@@ -92,7 +92,6 @@ unsafe fn dunnet_buffer_start(tab: *mut EditorTab, db: &mut DunnetBuffer) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn editor_dunnet_open(app: *mut AppData) -> *mut EditorTab {
     if app.is_null() {
         return null_mut();
@@ -133,7 +132,6 @@ pub unsafe extern "C" fn editor_dunnet_open(app: *mut AppData) -> *mut EditorTab
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_dunnet_is_dungeon(tab: *const EditorTab) -> Gboolean {
     (!dunnet_buffer_get(tab).is_null()) as Gboolean
 }
@@ -203,7 +201,6 @@ const fn key(k: c_int) -> c_uint {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_dunnet_handle_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
     let db = dunnet_buffer_get(tab);
     if db.is_null() || (*db).prompt_mark.is_null() {

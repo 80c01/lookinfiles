@@ -57,7 +57,6 @@ unsafe fn dup_nonempty(s: *const c_char) -> *mut c_char {
 
 /// # Safety
 /// The strings are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn code_outline_entry_new(name: *const c_char, detail: *const c_char, container: *const c_char, kind: c_int, line: c_int, column: c_int) -> *mut CodeOutlineEntry {
     let e = glib::g_malloc0(std::mem::size_of::<CodeOutlineEntry>()) as *mut CodeOutlineEntry;
     let r = &mut *e;
@@ -72,7 +71,6 @@ pub unsafe extern "C" fn code_outline_entry_new(name: *const c_char, detail: *co
 
 /// # Safety
 /// `entry` is NULL or a CodeOutlineEntry.
-#[no_mangle]
 pub unsafe extern "C" fn code_outline_entry_free(entry: *mut CodeOutlineEntry) {
     let Some(e) = entry.as_ref() else { return };
     for p in [e.name, e.detail, e.container] {
@@ -85,7 +83,6 @@ unsafe extern "C" fn entry_free(p: *mut c_void) {
     code_outline_entry_free(p.cast());
 }
 
-#[no_mangle]
 pub extern "C" fn code_outline_entries_new() -> *mut GPtrArray {
     // SAFETY: a new array
     unsafe { glib::g_ptr_array_new_with_free_func(Some(entry_free)) }
@@ -100,7 +97,6 @@ unsafe fn items_mut<'a>(a: *mut GPtrArray) -> &'a mut [*mut CodeOutlineEntry] {
 
 /// # Safety
 /// `entries` is an array of CodeOutlineEntry*.
-#[no_mangle]
 pub unsafe extern "C" fn code_outline_sort(entries: *mut GPtrArray) {
     // g_ptr_array_sort() is stable, as sort_by()
     items_mut(entries).sort_by(|&x, &y| ((*x).line, (*x).column).cmp(&((*y).line, (*y).column)));
@@ -213,7 +209,6 @@ fn is_paragraph_text(l: &[u8]) -> bool {
 
 /// # Safety
 /// `tag_name` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_outline_heading_tag_level(tag_name: *const c_char) -> c_int {
     let Some(t) = cstr(tag_name) else { return 0 };
     for prefix in [&b"md_h"[..], b"html_h", b"org_h", b"pd_h", b"pd_outline_h"] {
@@ -228,7 +223,6 @@ pub unsafe extern "C" fn code_outline_heading_tag_level(tag_name: *const c_char)
 
 /// # Safety
 /// `text` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_outline_heading_new(text: *const c_char, level: c_int, line: c_int) -> *mut CodeOutlineEntry {
     let Some(t) = cstr(text) else { return null_mut() };
     let valid = glib::make_valid(t);
@@ -267,7 +261,6 @@ unsafe fn add_heading(out: *mut GPtrArray, text: &[u8], start: usize, stop: usiz
 
 /// # Safety
 /// `text` is NULL or holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn code_outline_markdown(text: *const c_char, len: usize) -> *mut GPtrArray {
     let out = code_outline_entries_new();
     if text.is_null() {
@@ -340,7 +333,6 @@ unsafe fn node_new(entry: c_int, group: c_int) -> *mut CodeOutlineNode {
 
 /// # Safety
 /// `node` is NULL or a CodeOutlineNode.
-#[no_mangle]
 pub unsafe extern "C" fn code_outline_node_free(node: *mut CodeOutlineNode) {
     if node.is_null() {
         return;
@@ -352,7 +344,6 @@ pub unsafe extern "C" fn code_outline_node_free(node: *mut CodeOutlineNode) {
 /// Order of the groups
 const GROUP_ORDER: [c_int; 12] = [SYM_MODULE, SYM_CLASS, SYM_TYPE, SYM_FUNCTION, SYM_METHOD, SYM_MACRO, SYM_CONSTANT, SYM_VARIABLE, SYM_FIELD, SYM_TARGET, SYM_LABEL, SYM_REFERENCE];
 
-#[no_mangle]
 pub extern "C" fn code_outline_group_label(kind: c_int) -> *const c_char {
     match kind {
         SYM_FUNCTION => tr_static("Functions"),
@@ -388,7 +379,6 @@ unsafe fn parent_of(entries: &[*mut CodeOutlineEntry], i: usize) -> Option<usize
 
 /// # Safety
 /// `entries` is NULL or an array of CodeOutlineEntry*.
-#[no_mangle]
 pub unsafe extern "C" fn code_outline_tree(entries: *const GPtrArray, sort: c_int) -> *mut GPtrArray {
     let roots = glib::g_ptr_array_new_with_free_func(Some(node_free));
     let list: &[*mut CodeOutlineEntry] = glib::ptr_array_items(entries);
@@ -438,7 +428,6 @@ pub unsafe extern "C" fn code_outline_tree(entries: *const GPtrArray, sort: c_in
 
 /// # Safety
 /// `entries` is NULL or an array of CodeOutlineEntry*, sorted.
-#[no_mangle]
 pub unsafe extern "C" fn code_outline_entry_at_line(entries: *const GPtrArray, line: c_int) -> c_int {
     let mut best = -1;
     for (i, &e) in glib::ptr_array_items::<CodeOutlineEntry>(entries).iter().enumerate() {

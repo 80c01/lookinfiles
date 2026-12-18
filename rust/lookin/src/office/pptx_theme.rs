@@ -150,7 +150,6 @@ static THEME_PARSER: GMarkupParser = GMarkupParser { start_element: Some(theme_s
 
 /// # Safety
 /// `zip` is a ZipReader; `part` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn pptx_theme_read(zip: *mut ZipReader, part: *const c_char) -> *mut PptxTheme {
     let t = glib::g_malloc0(std::mem::size_of::<PptxTheme>()).cast::<PptxTheme>();
     (*t).colors = OFFICE_COLORS;
@@ -169,7 +168,6 @@ pub unsafe extern "C" fn pptx_theme_read(zip: *mut ZipReader, part: *const c_cha
 
 /// # Safety
 /// `theme` is NULL or a theme of pptx_theme_read()
-#[no_mangle]
 pub unsafe extern "C" fn pptx_theme_free(theme: *mut PptxTheme) {
     let Some(t) = theme.as_mut() else { return };
     glib::g_free(t.major.cast());
@@ -179,7 +177,6 @@ pub unsafe extern "C" fn pptx_theme_free(theme: *mut PptxTheme) {
 
 /// # Safety
 /// `theme` is NULL or a PptxTheme
-#[no_mangle]
 pub unsafe extern "C" fn pptx_theme_font(theme: *const PptxTheme) -> *const c_char {
     theme.as_ref().map_or(null(), |t| t.minor)
 }
@@ -287,7 +284,6 @@ pub(crate) fn change_luminance(rgb: u32, mod_: f64, off: f64) -> u32 {
 }
 
 /// Colour lightened towards white (tint, v = 1: unchanged)
-#[no_mangle]
 pub extern "C" fn pptx_tint(rgb: u32, v: f64) -> u32 {
     let mut out = 0;
     for sh in [16, 8, 0] {
@@ -309,7 +305,6 @@ pub(crate) fn shade(rgb: u32, v: f64) -> u32 {
 
 /// # Safety
 /// `s` is a LevelStyle whose strings are owned
-#[no_mangle]
 pub unsafe extern "C" fn pptx_ls_clear(s: *mut LevelStyle) {
     let s = &mut *s;
     glib::g_free(s.font.cast());
@@ -320,7 +315,6 @@ pub unsafe extern "C" fn pptx_ls_clear(s: *mut LevelStyle) {
 
 /// # Safety
 /// `d` and `s` are LevelStyles
-#[no_mangle]
 pub unsafe extern "C" fn pptx_ls_merge(d: *mut LevelStyle, s: *const LevelStyle) {
     let (d, s) = (&mut *d, &*s);
     let f = s.set;
@@ -380,7 +374,6 @@ pub unsafe extern "C" fn pptx_ls_merge(d: *mut LevelStyle, s: *const LevelStyle)
 
 /// # Safety
 /// `d` and `s` are BodyProps
-#[no_mangle]
 pub unsafe extern "C" fn pptx_body_merge(d: *mut BodyProps, s: *const BodyProps) {
     let (d, s) = (&mut *d, &*s);
     if s.set & B_ANCHOR != 0 {

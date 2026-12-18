@@ -136,7 +136,6 @@ unsafe extern "C" fn on_load_clicked(_button: *mut gtk::GtkButton, data: *mut c_
 ///
 /// # Safety
 /// `app` the application's data; content a widget.
-#[no_mangle]
 pub unsafe extern "C" fn preview_full_wrap(app: *mut AppData, content: *mut gtk::GtkWidget) -> *mut gtk::GtkWidget {
     let pf = Box::into_raw(Box::new(PreviewFull {
         app,
@@ -181,7 +180,6 @@ pub unsafe extern "C" fn preview_full_wrap(app: *mut AppData, content: *mut gtk:
 ///
 /// # Safety
 /// `app` the application's data; path NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn preview_full_update(app: *mut AppData, path: *const c_char, shown: i64, total: i64) {
     preview_full_update_count(app, path, shown, total, PREVIEW_FULL_BYTES);
 }
@@ -192,7 +190,6 @@ pub unsafe extern "C" fn preview_full_update(app: *mut AppData, path: *const c_c
 /// # Safety
 /// `app` the application's data; path NULL or a string; doc NULL or a
 /// PreviewDoc.
-#[no_mangle]
 pub unsafe extern "C" fn preview_full_update_shown(app: *mut AppData, path: *const c_char, doc: *const PreviewDoc,
                                                    text_shown: i64, total: i64) {
     if !doc.is_null() && (*doc).parts_drawn < (*doc).parts {
@@ -206,7 +203,6 @@ pub unsafe extern "C" fn preview_full_update_shown(app: *mut AppData, path: *con
 ///
 /// # Safety
 /// `app` the application's data; path NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn preview_full_update_count(app: *mut AppData, path: *const c_char, shown: i64, total: i64,
                                                    unit: c_int) {
     let pf = (*app).preview_full as *mut PreviewFull;
@@ -251,7 +247,6 @@ pub unsafe extern "C" fn preview_full_update_count(app: *mut AppData, path: *con
 ///
 /// # Safety
 /// `app` the application's data; path NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn preview_full_wanted(app: *mut AppData, path: *const c_char) -> glib::gboolean {
     let pf = (*app).preview_full as *mut PreviewFull;
     (!pf.is_null() && !path.is_null() && glib::g_strcmp0((*pf).wanted_path, path) == 0) as glib::gboolean
@@ -262,7 +257,6 @@ pub unsafe extern "C" fn preview_full_wanted(app: *mut AppData, path: *const c_c
 ///
 /// # Safety
 /// `app` the application's data; path NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn preview_full_reset(app: *mut AppData, path: *const c_char) {
     let pf = (*app).preview_full as *mut PreviewFull;
     if pf.is_null() {

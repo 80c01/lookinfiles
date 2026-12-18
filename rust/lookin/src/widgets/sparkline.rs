@@ -151,7 +151,6 @@ unsafe fn redraw(chart: *mut GtkWidget) {
 }
 
 /// A chart keeping the last capacity values (at least 2) of each series
-#[no_mangle]
 pub extern "C" fn sparkline_new(capacity: u32) -> *mut GtkWidget {
     gtk_glue::adopt();
     let s: Shared = Rc::new(RefCell::new(Sparkline { capacity: capacity.max(2) as usize, series: Vec::new(), max: 0.0, grid: false }));
@@ -167,7 +166,6 @@ pub extern "C" fn sparkline_new(capacity: u32) -> *mut GtkWidget {
 ///
 /// # Safety
 /// `chart` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn sparkline_add_series(chart: *mut GtkWidget, role: i32) -> u32 {
     let Some(s) = of_chart(chart) else { return 0 };
     let mut s = s.borrow_mut();
@@ -180,7 +178,6 @@ pub unsafe extern "C" fn sparkline_add_series(chart: *mut GtkWidget, role: i32) 
 ///
 /// # Safety
 /// `chart` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn sparkline_push(chart: *mut GtkWidget, series: u32, value: f64) {
     let Some(s) = of_chart(chart) else { return };
     {
@@ -200,7 +197,6 @@ pub unsafe extern "C" fn sparkline_push(chart: *mut GtkWidget, series: u32, valu
 ///
 /// # Safety
 /// `chart` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn sparkline_set_max(chart: *mut GtkWidget, max: f64) {
     let Some(s) = of_chart(chart) else { return };
     s.borrow_mut().max = if max > 0.0 { max } else { 0.0 };
@@ -211,7 +207,6 @@ pub unsafe extern "C" fn sparkline_set_max(chart: *mut GtkWidget, max: f64) {
 ///
 /// # Safety
 /// `chart` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn sparkline_get_max(chart: *mut GtkWidget) -> f64 {
     of_chart(chart).map_or(1.0, |s| s.borrow().scale_max())
 }
@@ -220,7 +215,6 @@ pub unsafe extern "C" fn sparkline_get_max(chart: *mut GtkWidget) -> f64 {
 ///
 /// # Safety
 /// `chart` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn sparkline_set_grid(chart: *mut GtkWidget, grid: i32) {
     let Some(s) = of_chart(chart) else { return };
     s.borrow_mut().grid = grid != 0;
@@ -231,7 +225,6 @@ pub unsafe extern "C" fn sparkline_set_grid(chart: *mut GtkWidget, grid: i32) {
 ///
 /// # Safety
 /// `chart` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn sparkline_clear(chart: *mut GtkWidget) {
     let Some(s) = of_chart(chart) else { return };
     for se in s.borrow_mut().series.iter_mut() {

@@ -91,7 +91,6 @@ unsafe extern "C" fn kind_drop_free(data: *mut c_void) {
 ///
 /// # Safety
 /// `remembered` is NULL or outlives the widget; `changed` takes `data`.
-#[no_mangle]
 pub unsafe extern "C" fn code_kind_drop_new(remembered: *mut c_uint, changed: CodeKindDropChanged, data: *mut c_void)
                                             -> *mut CodeKindDrop {
     let kd = Box::into_raw(Box::new(CodeKindDrop { drop: null_mut(),
@@ -125,7 +124,6 @@ pub unsafe extern "C" fn code_kind_drop_new(remembered: *mut c_uint, changed: Co
 
 /// # Safety
 /// `kd` is a CodeKindDrop.
-#[no_mangle]
 pub unsafe extern "C" fn code_kind_drop_widget(kd: *mut CodeKindDrop) -> *mut Widget {
     (*kd).drop
 }
@@ -134,7 +132,6 @@ pub unsafe extern "C" fn code_kind_drop_widget(kd: *mut CodeKindDrop) -> *mut Wi
 ///
 /// # Safety
 /// GTK is initialised.
-#[no_mangle]
 pub unsafe extern "C" fn code_kind_drop_hint_new() -> *mut Widget {
     let hint = gtk::gtk_label_new(tr_static("Alt+K / Alt+Shift+K: next / previous kind"));
     gtk::gtk_widget_add_css_class(hint, c"dim-label".as_ptr());
@@ -146,7 +143,6 @@ pub unsafe extern "C" fn code_kind_drop_hint_new() -> *mut Widget {
 ///
 /// # Safety
 /// `kd` is a CodeKindDrop.
-#[no_mangle]
 pub unsafe extern "C" fn code_kind_drop_kinds(kd: *mut CodeKindDrop) -> c_uint {
     let row = gtk::gtk_drop_down_get_selected((*kd).drop.cast());
     if row == 0 || row >= N_ROWS {
@@ -159,7 +155,6 @@ pub unsafe extern "C" fn code_kind_drop_kinds(kd: *mut CodeKindDrop) -> c_uint {
 ///
 /// # Safety
 /// `kd` is a CodeKindDrop, `counts` holds CODE_SYM_N_KINDS values.
-#[no_mangle]
 pub unsafe extern "C" fn code_kind_drop_set_counts(kd: *mut CodeKindDrop, counts: *const c_uint) {
     let k = &mut *kd;
     k.counts.copy_from_slice(std::slice::from_raw_parts(counts, N_KINDS));
@@ -181,7 +176,6 @@ pub unsafe extern "C" fn code_kind_drop_set_counts(kd: *mut CodeKindDrop, counts
 ///
 /// # Safety
 /// `kd` is a CodeKindDrop.
-#[no_mangle]
 pub unsafe extern "C" fn code_kind_drop_key(kd: *mut CodeKindDrop, keyval: c_uint, state: gdk::GdkModifierType)
                                             -> Gboolean {
     if (state & (gdk::GDK_ALT_MASK | gdk::GDK_CONTROL_MASK)) != gdk::GDK_ALT_MASK

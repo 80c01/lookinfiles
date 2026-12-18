@@ -72,7 +72,6 @@ unsafe fn iter() -> gtk::GtkTextIter {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_view_active(tab: *mut EditorTab) -> *mut EditorTab {
     if tab.is_null() || (*tab).buffer.is_null() {
         return tab;
@@ -107,7 +106,6 @@ unsafe fn restore_cursor(tab: *mut EditorTab) {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_view_activate(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).buffer.is_null() || (*tab).view_insert.is_null() {
         return;
@@ -298,7 +296,6 @@ unsafe extern "C" fn revalidate_idle(data: *mut c_void) -> Gboolean {
 ///
 /// # Safety
 /// `view` is a GtkTextView.
-#[no_mangle]
 pub unsafe extern "C" fn editor_view_queue_revalidate(view: *mut gtk::GtkWidget) {
     if !data(view.cast(), REVALIDATE_KEY).is_null() {
         return;
@@ -391,7 +388,6 @@ unsafe extern "C" fn scroll_watch_tick(widget: *mut gtk::GtkWidget, _clock: *mut
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_view_watch_scroll(tab: *mut EditorTab, follow_cursor: Gboolean) {
     if tab.is_null() || (*tab).view.is_null() {
         return;
@@ -413,7 +409,6 @@ pub unsafe extern "C" fn editor_view_watch_scroll(tab: *mut EditorTab, follow_cu
 /// # Safety
 /// `app` is the application, `tab` a new editor tab, `buffer` its buffer
 /// (a GtkSourceBuffer with GtkSourceView).
-#[no_mangle]
 pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTab, buffer: *mut gtk::GtkTextBuffer) {
     #[cfg(have_gsv)]
     let view = gtk_source_view_new_with_buffer(buffer);
@@ -536,7 +531,6 @@ unsafe fn disconnect_by_data(instance: *mut c_void, data: *mut c_void) {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_view_release(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).buffer.is_null() {
         return;
@@ -570,7 +564,6 @@ pub unsafe extern "C" fn editor_view_release(tab: *mut EditorTab) {
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application and one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn editor_view_twin(app: *mut AppData, tab: *mut EditorTab) -> *mut EditorTab {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
         return null_mut();

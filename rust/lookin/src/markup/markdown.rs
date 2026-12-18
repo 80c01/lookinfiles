@@ -26,7 +26,6 @@ use TagVal::{D, I, S};
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn ensure_markdown_tags(buffer: *mut gtk::GtkTextBuffer) {
     let tt = gtk::gtk_text_buffer_get_tag_table(buffer);
 
@@ -158,7 +157,6 @@ pub unsafe extern "C" fn ensure_markdown_tags(buffer: *mut gtk::GtkTextBuffer) {
 /// # Safety
 /// `buffer` is a GtkTextBuffer, `view` NULL or its view; the strings NULL or
 /// C strings.
-#[no_mangle]
 pub unsafe extern "C" fn render_markdown_to_buffer(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView,
                                                    markdown_text: *const c_char, doc_path: *const c_char,
                                                    is_preview: i32, file_name: *const c_char, total_size: i64) {

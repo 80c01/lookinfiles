@@ -78,7 +78,6 @@ unsafe fn titled(bx: *mut Widget, title: *const c_char, chart: *mut Widget) -> *
 ///
 /// # Safety
 /// `tip` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_charts_search_tip(tip: *const c_char) -> *mut c_char {
     let hint = tr("List These Files in Deep Search (Click / Enter)");
     glib::g_strdup_printf(c"%s\n%s".as_ptr(), tip, hint.as_ptr())
@@ -169,7 +168,6 @@ unsafe extern "C" fn charts_free(data: *mut c_void) {
 
 /// # Safety
 /// `search` takes `data`.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_charts_new(search: DiskUsageSearch, data: *mut c_void) -> *mut Widget {
     let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 4);
     gtk::gtk_widget_add_css_class(bx, c"du-charts".as_ptr());
@@ -203,7 +201,6 @@ pub unsafe extern "C" fn disk_usage_charts_new(search: DiskUsageSearch, data: *m
 ///
 /// # Safety
 /// `charts` is NULL or a widget, `node` NULL or a node alive until the next call.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_charts_show(charts: *mut Widget, node: *const DiskNode, searchable: Gboolean) {
     let c = if charts.is_null() {
         null_mut()

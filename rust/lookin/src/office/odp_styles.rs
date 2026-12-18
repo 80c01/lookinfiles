@@ -56,7 +56,6 @@ unsafe extern "C" fn node_free_notify(p: *mut c_void) {
 
 /// # Safety
 /// `node` is NULL or a tree of odp_node_parse()
-#[no_mangle]
 pub unsafe extern "C" fn odp_node_free(node: *mut OdpNode) {
     let Some(n) = node.as_mut() else { return };
     glib::g_free(n.name.cast());
@@ -138,7 +137,6 @@ unsafe fn tree_result(t: TreeParse, ok: bool) -> *mut OdpNode {
 /// # Safety
 /// `zip` is a ZipReader; `part` a C string; `error` NULL or a GError
 /// location
-#[no_mangle]
 pub unsafe extern "C" fn odp_node_parse(zip: *mut c_void, part: *const c_char, max_size: usize, optional: Gboolean, error: *mut *mut c_void) -> *mut OdpNode {
     if optional != 0 && zip_reader_has(zip.cast(), part) == 0 {
         return null_mut();
@@ -157,7 +155,6 @@ pub unsafe extern "C" fn odp_node_parse(zip: *mut c_void, part: *const c_char, m
 /// # Safety
 /// `xml` holds len bytes (or is a C string when len is -1); `error` NULL
 /// or a GError location
-#[no_mangle]
 pub unsafe extern "C" fn odp_node_parse_text(xml: *const c_char, len: isize, error: *mut *mut c_void) -> *mut OdpNode {
     let mut t = TreeParse { stack: Vec::new() };
     let ctx = glib::g_markup_parse_context_new(&TREE_PARSER, 0, (&mut t as *mut TreeParse).cast(), null_mut());
@@ -192,7 +189,6 @@ unsafe fn attr_b<'a>(node: *const OdpNode, name: &[u8]) -> Option<&'a [u8]> {
 
 /// # Safety
 /// `node` is NULL or an OdpNode; `name` a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_node_attr(node: *const OdpNode, name: *const c_char) -> *const c_char {
     attr(node, CStr::from_ptr(name).to_bytes())
 }
@@ -203,7 +199,6 @@ unsafe fn is(node: *const OdpNode, name: &[u8]) -> bool {
 
 /// # Safety
 /// `node` is NULL or an OdpNode; `name` a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_node_is(node: *const OdpNode, name: *const c_char) -> Gboolean {
     is(node, CStr::from_ptr(name).to_bytes()) as Gboolean
 }
@@ -217,7 +212,6 @@ unsafe fn child(node: *const OdpNode, name: &[u8]) -> *mut OdpNode {
 
 /// # Safety
 /// `node` is NULL or an OdpNode; `name` a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_node_child(node: *const OdpNode, name: *const c_char) -> *mut OdpNode {
     child(node, CStr::from_ptr(name).to_bytes())
 }
@@ -238,7 +232,6 @@ unsafe fn find(node: *const OdpNode, name: &[u8]) -> *mut OdpNode {
 
 /// # Safety
 /// `node` is NULL or an OdpNode; `name` a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_node_find(node: *const OdpNode, name: *const c_char) -> *mut OdpNode {
     find(node, CStr::from_ptr(name).to_bytes())
 }
@@ -267,7 +260,6 @@ unsafe fn append_text(out: &mut Vec<u8>, node: *const OdpNode) {
 
 /// # Safety
 /// `node` is NULL or an OdpNode
-#[no_mangle]
 pub unsafe extern "C" fn odp_node_text(node: *const OdpNode) -> *mut c_char {
     let mut out = Vec::new();
     if !node.is_null() {
@@ -288,7 +280,6 @@ unsafe fn strtod<'a>(value: *const c_char) -> (f64, usize, &'a [u8]) {
 
 /// # Safety
 /// `value` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_length(value: *const c_char, fallback: f64) -> f64 {
     if value.is_null() {
         return fallback;
@@ -321,7 +312,6 @@ pub unsafe extern "C" fn odp_length(value: *const c_char, fallback: f64) -> f64 
 
 /// # Safety
 /// `value` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_color(value: *const c_char, fallback: u32) -> u32 {
     if !cstr(value).is_some_and(|v| v.first() == Some(&b'#') && v.len() == 7) {
         return fallback;
@@ -337,7 +327,6 @@ pub unsafe extern "C" fn odp_color(value: *const c_char, fallback: u32) -> u32 {
 
 /// # Safety
 /// `value` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_percent(value: *const c_char) -> f64 {
     if value.is_null() {
         return -1.0;
@@ -362,7 +351,6 @@ fn first_family(families: &[u8]) -> Option<Vec<u8>> {
 
 /// # Safety
 /// `families` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_first_family(families: *const c_char) -> *mut c_char {
     cstr(families).and_then(first_family).map_or(null_mut(), |f| glib::strdup(&f))
 }
@@ -407,7 +395,6 @@ unsafe fn str_table(value_free: Option<glib::GDestroyNotify>) -> *mut GHashTable
     glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), value_free)
 }
 
-#[no_mangle]
 pub extern "C" fn odp_styles_new() -> *mut OdpStyles {
     // SAFETY: a new zeroed OdpStyles with its tables
     unsafe {
@@ -428,7 +415,6 @@ pub extern "C" fn odp_styles_new() -> *mut OdpStyles {
 
 /// # Safety
 /// `styles` is NULL or an OdpStyles of odp_styles_new()
-#[no_mangle]
 pub unsafe extern "C" fn odp_styles_free(styles: *mut OdpStyles) {
     let Some(s) = styles.as_mut() else { return };
     for t in [s.styles, s.defaults, s.lists, s.fonts, s.gradients, s.images, s.layouts, s.masters, s.templates] {
@@ -634,7 +620,6 @@ unsafe fn add_entry(styles: &mut OdpStyles, n: *const OdpNode) {
 
 /// # Safety
 /// `styles` is an OdpStyles; `root` NULL or a tree that outlives it
-#[no_mangle]
 pub unsafe extern "C" fn odp_styles_add(styles: *mut OdpStyles, root: *const OdpNode) {
     if root.is_null() {
         return;
@@ -652,7 +637,6 @@ pub unsafe extern "C" fn odp_styles_add(styles: *mut OdpStyles, root: *const Odp
 
 /// # Safety
 /// `styles` is an OdpStyles; `face` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_styles_font(styles: *const OdpStyles, face: *const c_char) -> *const c_char {
     if face.is_null() {
         null()
@@ -663,7 +647,6 @@ pub unsafe extern "C" fn odp_styles_font(styles: *const OdpStyles, face: *const 
 
 /// # Safety
 /// `styles` is an OdpStyles; `name` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_styles_list(styles: *const OdpStyles, name: *const c_char) -> *const OdpList {
     if name.is_null() {
         null()
@@ -678,7 +661,6 @@ unsafe fn find_style<'a>(styles: &OdpStyles, family: &[u8], name: &[u8]) -> Opti
 
 /// # Safety
 /// `styles` is an OdpStyles; `family` a C string; `name` NULL or one
-#[no_mangle]
 pub unsafe extern "C" fn odp_styles_style_list(styles: *const OdpStyles, family: *const c_char, name: *const c_char) -> *const OdpList {
     let st = &*styles;
     let family = CStr::from_ptr(family).to_bytes();
@@ -710,7 +692,6 @@ unsafe fn layout_of(styles: &OdpStyles, master: *const c_char) -> *const f64 {
 /// # Safety
 /// `styles` is an OdpStyles; `master` NULL or a C string; `width` and
 /// `height` doubles
-#[no_mangle]
 pub unsafe extern "C" fn odp_styles_page_size(styles: *const OdpStyles, master: *const c_char, width: *mut f64, height: *mut f64) -> Gboolean {
     let size = layout_of(&*styles, master);
     if size.is_null() {
@@ -724,7 +705,6 @@ pub unsafe extern "C" fn odp_styles_page_size(styles: *const OdpStyles, master: 
 /// # Safety
 /// `styles` is an OdpStyles; `master` NULL or a C string; `margins` four
 /// doubles
-#[no_mangle]
 pub unsafe extern "C" fn odp_styles_page_margins(styles: *const OdpStyles, master: *const c_char, margins: *mut f64) -> Gboolean {
     let size = layout_of(&*styles, master);
     if size.is_null() {
@@ -752,7 +732,6 @@ fn to_roman(n: c_int, upper: bool) -> Vec<u8> {
 
 /// # Safety
 /// `l` is an OdpListLevel
-#[no_mangle]
 pub unsafe extern "C" fn odp_list_label(l: *const OdpListLevel, n: c_int) -> *mut c_char {
     let l = &*l;
     let f = cstr(l.num_format).unwrap_or(b"1");
@@ -776,7 +755,6 @@ pub unsafe extern "C" fn odp_list_label(l: *const OdpListLevel, n: c_int) -> *mu
 
 /// # Safety
 /// `styles` is an OdpStyles; `name` NULL or a C string; `part` a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_styles_template_part(styles: *const OdpStyles, name: *const c_char, part: *const c_char) -> *const c_char {
     let parts = if name.is_null() { null_mut() } else { glib::g_hash_table_lookup((*styles).templates, name.cast()).cast::<GHashTable>() };
     if parts.is_null() {
@@ -802,7 +780,6 @@ unsafe fn chain<'a>(c: &OdpCascade) -> impl Iterator<Item = &'a OdpStyle> + '_ {
 /// # Safety
 /// `c` is an OdpCascade; `styles` an OdpStyles; `family` a C string;
 /// `name` NULL or one
-#[no_mangle]
 pub unsafe extern "C" fn odp_cascade_add(c: *mut OdpCascade, styles: *const OdpStyles, family: *const c_char, name: *const c_char) {
     let family = CStr::from_ptr(family).to_bytes();
     let mut name = cstr(name);
@@ -817,7 +794,6 @@ pub unsafe extern "C" fn odp_cascade_add(c: *mut OdpCascade, styles: *const OdpS
 
 /// # Safety
 /// `c` is an OdpCascade; `styles` an OdpStyles; `family` a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_cascade_add_default(c: *mut OdpCascade, styles: *const OdpStyles, family: *const c_char) {
     let s = glib::g_hash_table_lookup((*styles).defaults, family.cast());
     if !s.is_null() {
@@ -827,7 +803,6 @@ pub unsafe extern "C" fn odp_cascade_add_default(c: *mut OdpCascade, styles: *co
 
 /// # Safety
 /// `c` and `other` are OdpCascades
-#[no_mangle]
 pub unsafe extern "C" fn odp_cascade_append(c: *mut OdpCascade, other: *const OdpCascade) {
     let other = *other;
     for &s in &other.chain[..other.n as usize] {
@@ -837,7 +812,6 @@ pub unsafe extern "C" fn odp_cascade_append(c: *mut OdpCascade, other: *const Od
 
 /// # Safety
 /// `c` is an OdpCascade; `key` a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_cascade_get(c: *const OdpCascade, key: *const c_char) -> *const c_char {
     let key = CStr::from_ptr(key).to_bytes();
     chain(&*c).map(|s| s.prop(key)).find(|v| !v.is_null()).unwrap_or(null())
@@ -845,7 +819,6 @@ pub unsafe extern "C" fn odp_cascade_get(c: *const OdpCascade, key: *const c_cha
 
 /// # Safety
 /// `c` is an OdpCascade; `key` and `other` C strings; `second` a gboolean
-#[no_mangle]
 pub unsafe extern "C" fn odp_cascade_get_either(c: *const OdpCascade, key: *const c_char, other: *const c_char, second: *mut Gboolean) -> *const c_char {
     let key = CStr::from_ptr(key).to_bytes();
     let other = CStr::from_ptr(other).to_bytes();
@@ -867,7 +840,6 @@ pub unsafe extern "C" fn odp_cascade_get_either(c: *const OdpCascade, key: *cons
 
 /// # Safety
 /// `c` is an OdpCascade; `key` a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_cascade_get_explicit(c: *const OdpCascade, key: *const c_char) -> *const c_char {
     let key = CStr::from_ptr(key).to_bytes();
     chain(&*c).filter(|s| !s.is_default).map(|s| s.prop(key)).find(|v| !v.is_null()).unwrap_or(null())
@@ -875,7 +847,6 @@ pub unsafe extern "C" fn odp_cascade_get_explicit(c: *const OdpCascade, key: *co
 
 /// # Safety
 /// `c` is an OdpCascade
-#[no_mangle]
 pub unsafe extern "C" fn odp_cascade_font_size(c: *const OdpCascade, fallback: f64) -> f64 {
     let mut factor = 1.0;
     for s in chain(&*c) {

@@ -402,7 +402,6 @@ unsafe fn start_read(v: &mut GitRepoView) {
 ///
 /// # Safety
 /// `v` is NULL or a view; `root` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_repo_view_set_root(v: *mut GitRepoView, root: *const c_char, reload: Gboolean) {
     if v.is_null() {
         return;
@@ -433,7 +432,6 @@ unsafe extern "C" fn on_view_map(_widget: *mut Widget, data: *mut c_void) {
 ///
 /// # Safety
 /// `v` is NULL or a view.
-#[no_mangle]
 pub unsafe extern "C" fn git_repo_view_cancel(v: *mut GitRepoView) {
     if !v.is_null() {
         cancel_read(&mut *v);
@@ -462,7 +460,6 @@ unsafe fn section(bx: *mut Widget, title: *const c_char, content: *mut Widget) -
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn git_repo_view_new(app: *mut AppData) -> *mut GitRepoView {
     ensure_css();
     let v = Box::into_raw(Box::new(GitRepoView { app, widget: null_mut(), status: null_mut(), identity: null_mut(),
@@ -526,7 +523,6 @@ pub unsafe extern "C" fn git_repo_view_new(app: *mut AppData) -> *mut GitRepoVie
 
 /// # Safety
 /// `v` is NULL or a view.
-#[no_mangle]
 pub unsafe extern "C" fn git_repo_view_widget(v: *mut GitRepoView) -> *mut Widget {
     if v.is_null() {
         null_mut()

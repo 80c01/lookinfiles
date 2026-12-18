@@ -79,7 +79,6 @@ unsafe fn decoded_new() -> *mut ImageDecoded {
 
 /// # Safety
 /// NULL or an ImageDecoded of this module.
-#[no_mangle]
 pub unsafe extern "C" fn image_decoded_free(decoded: *mut ImageDecoded) {
     if decoded.is_null() {
         return;
@@ -781,7 +780,6 @@ unsafe fn job_get(path: *const c_char, name: *const c_char, size: &ImageDecodeSi
 ///
 /// # Safety
 /// C strings; size valid; NULL or a cancellable; main thread.
-#[no_mangle]
 pub unsafe extern "C" fn image_decode_async(path: *const c_char, name: *const c_char, size: *const ImageDecodeSize,
                                             cancellable: *mut gio::GCancellable, ready: ImageDecodeReady,
                                             user_data: *mut c_void, destroy: gl::GDestroyNotify) {
@@ -809,7 +807,6 @@ pub unsafe extern "C" fn image_decode_async(path: *const c_char, name: *const c_
 ///
 /// # Safety
 /// NULL or a NULL-terminated array of C strings; size valid; main thread.
-#[no_mangle]
 pub unsafe extern "C" fn image_decode_prefetch(paths: *const *const c_char, size: *const ImageDecodeSize) {
     let mut wanted: Vec<*mut Job> = Vec::new();
     let mut i = 0;
@@ -838,7 +835,6 @@ pub unsafe extern "C" fn image_decode_prefetch(paths: *const *const c_char, size
 ///
 /// # Safety
 /// A C string.
-#[no_mangle]
 pub unsafe extern "C" fn image_decode_whole(path: *const c_char) -> *mut gdkffi::GdkTexture {
     let name = gl::g_path_get_basename(path);
     let mut exif: *mut ExifInfo = null_mut();

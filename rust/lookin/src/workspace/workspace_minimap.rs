@@ -284,7 +284,6 @@ unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: 
 
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn create_workspace_minimap(app: *mut AppData) -> *mut Widget {
     let area = gtk::gtk_drawing_area_new();
     gtk::gtk_widget_set_valign(area, gtk::GTK_ALIGN_CENTER);

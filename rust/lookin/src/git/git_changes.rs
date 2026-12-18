@@ -731,7 +731,6 @@ unsafe fn start_read(c: &mut GitChanges) {
 ///
 /// # Safety
 /// `c` is NULL or a view; `root` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_changes_set_root(c: *mut GitChanges, root: *const c_char) {
     if c.is_null() {
         return;
@@ -1045,7 +1044,6 @@ unsafe extern "C" fn on_row_menu(gesture: *mut gtk::GtkGestureClick, _n_press: c
 ///
 /// # Safety
 /// `c` is NULL or a view.
-#[no_mangle]
 pub unsafe extern "C" fn git_changes_set_written(c: *mut GitChanges, written: GitChangesWrittenFunc,
                                                  data: *mut c_void) {
     if c.is_null() {
@@ -1333,7 +1331,6 @@ unsafe extern "C" fn on_row_unbind(_factory: *mut gtk::GtkSignalListItemFactory,
 ///
 /// # Safety
 /// `c` is NULL or a view.
-#[no_mangle]
 pub unsafe extern "C" fn git_changes_cancel(c: *mut GitChanges) {
     if !c.is_null() {
         cancel_reads(&mut *c);
@@ -1357,7 +1354,6 @@ unsafe extern "C" fn git_changes_free(data: *mut c_void) {
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn git_changes_new(app: *mut AppData, counted: GitChangesCountFunc, data: *mut c_void)
                                          -> *mut GitChanges {
     ensure_css();
@@ -1458,7 +1454,6 @@ pub unsafe extern "C" fn git_changes_new(app: *mut AppData, counted: GitChangesC
 
 /// # Safety
 /// `c` is NULL or a view.
-#[no_mangle]
 pub unsafe extern "C" fn git_changes_widget(c: *mut GitChanges) -> *mut Widget {
     if c.is_null() {
         null_mut()

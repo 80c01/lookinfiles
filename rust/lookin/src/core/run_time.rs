@@ -18,7 +18,6 @@ pub fn format(usec: i64) -> String {
     format!("{}h {:02}m", minutes / 60, minutes % 60)
 }
 
-#[no_mangle]
 pub extern "C" fn run_time_format(usec: i64) -> *mut c_char {
     glib::strdup(format(usec).as_bytes())
 }

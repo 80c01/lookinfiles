@@ -362,7 +362,6 @@ unsafe fn procs_of<'a>(procs: *mut Widget) -> Option<&'a mut Procs> {
 ///
 /// # Safety
 /// `app` is the application's data, alive as long as the list.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_procs_new(app: *mut AppData) -> *mut Widget {
     let ps = Box::into_raw(Box::new(Procs {
         store: gio::g_list_store_new(proc_type()),
@@ -414,7 +413,6 @@ pub unsafe extern "C" fn sysmon_procs_new(app: *mut AppData) -> *mut Widget {
 ///
 /// # Safety
 /// `procs` is NULL or a process list.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_procs_view(procs: *mut Widget) -> *mut Widget {
     procs_of(procs).map_or(null_mut(), |ps| ps.view)
 }
@@ -424,7 +422,6 @@ pub unsafe extern "C" fn sysmon_procs_view(procs: *mut Widget) -> *mut Widget {
 ///
 /// # Safety
 /// `procs` is NULL or a process list, `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_procs_set_filter(procs: *mut Widget, text: *const c_char) {
     let Some(ps) = procs_of(procs) else { return };
     proc_query_free(ps.query);
@@ -444,7 +441,6 @@ pub unsafe extern "C" fn sysmon_procs_set_filter(procs: *mut Widget, text: *cons
 ///
 /// # Safety
 /// `procs` is NULL or a process list; `shown`, `total` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_procs_counts(procs: *mut Widget, shown: *mut c_uint, total: *mut c_uint) {
     let ps = procs_of(procs);
     if !shown.is_null() {
@@ -459,7 +455,6 @@ pub unsafe extern "C" fn sysmon_procs_counts(procs: *mut Widget, shown: *mut c_u
 ///
 /// # Safety
 /// `procs` is NULL or a process list.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_procs_filtered(procs: *mut Widget) -> Gboolean {
     procs_of(procs).is_some_and(|ps| !ps.query.is_null()) as Gboolean
 }
@@ -571,7 +566,6 @@ unsafe fn reorder(ps: &Procs, updated: &[Proc]) {
 ///
 /// # Safety
 /// `procs` is NULL or a process list.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_procs_set_page_size(procs: *mut Widget, page_size: u64) {
     if let Some(ps) = procs_of(procs) {
         if page_size > 0 {
@@ -587,7 +581,6 @@ pub unsafe extern "C" fn sysmon_procs_set_page_size(procs: *mut Widget, page_siz
 ///
 /// # Safety
 /// `procs` is NULL or a process list, `list` NULL or an array of SysProc.
-#[no_mangle]
 pub unsafe extern "C" fn sysmon_procs_update(procs: *mut Widget, list: *mut gffi::GPtrArray) {
     let Some(ps) = procs_of(procs) else { return };
     if list.is_null() {

@@ -42,7 +42,6 @@ unsafe fn open_terminal(app: *mut AppData, new_row: bool, cwd: *const c_char) ->
 /// Show the terminal panel with a new terminal tab (its shell as
 /// terminal_open()) and text typed at its prompt, not run. Nothing without
 /// VTE.
-#[no_mangle]
 pub unsafe extern "C" fn terminal_open_typed(app: *mut AppData, text: *const c_char) {
     #[cfg(have_vte)]
     {
@@ -61,7 +60,6 @@ pub unsafe extern "C" fn terminal_open_typed(app: *mut AppData, text: *const c_c
 /// Show the terminal panel with a new terminal tab running argv (a local
 /// program, found in PATH) in cwd (NULL: the home folder) instead of a
 /// shell. Without VTE, as terminal_open().
-#[no_mangle]
 pub unsafe extern "C" fn terminal_open_command(app: *mut AppData, argv: *const *const c_char, cwd: *const c_char) {
     #[cfg(have_vte)]
     {
@@ -81,7 +79,6 @@ pub unsafe extern "C" fn terminal_open_command(app: *mut AppData, argv: *const *
 
 /// Show the terminal panel with a new terminal tab running a shell on the
 /// machine machine_id, in its remote folder. Without VTE, as terminal_open().
-#[no_mangle]
 pub unsafe extern "C" fn terminal_open_remote(app: *mut AppData, machine_id: *const c_char) {
     #[cfg(have_vte)]
     {
@@ -102,7 +99,6 @@ pub unsafe extern "C" fn terminal_open_remote(app: *mut AppData, machine_id: *co
 /// Show the terminal panel with a new terminal tab (or, new_row, a pane
 /// below the focused one), its shell in cwd (NULL: the explorer's
 /// directory). Without VTE, toggles the panel's notice.
-#[no_mangle]
 pub unsafe extern "C" fn terminal_open(app: *mut AppData, new_row: c_int, cwd: *const c_char) {
     #[cfg(have_vte)]
     {

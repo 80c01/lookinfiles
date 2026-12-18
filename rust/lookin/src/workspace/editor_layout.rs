@@ -175,7 +175,6 @@ unsafe fn capture_widget(app: *mut AppData, w: *mut GtkWidget) -> *mut TabTreeNo
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn editor_layout_capture(app: *mut AppData) -> *mut c_char {
     if app.is_null() || (*app).editor_dedicated == FALSE || (*app).editor_box.is_null() {
         return gl::g_strdup(c"".as_ptr());
@@ -222,7 +221,6 @@ unsafe fn capture_tools_widget(app: *mut AppData, w: *mut GtkWidget, pane: &mut 
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn editor_layout_capture_tools(app: *mut AppData) -> *mut c_char {
     let mut text = gl::g_strdup(c"".as_ptr());
     if app.is_null() {
@@ -261,7 +259,6 @@ unsafe fn tool_place(page: *mut GtkWidget, tools: *const c_char) -> Option<c_int
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn editor_layout_place_tools(app: *mut AppData, tools: *const c_char) {
     if app.is_null() || (*app).notebook.is_null() || tools.is_null() || *tools == 0 {
         return;
@@ -287,7 +284,6 @@ pub unsafe extern "C" fn editor_layout_place_tools(app: *mut AppData, tools: *co
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn editor_layout_terminal_count(app: *mut AppData) -> c_uint {
     if app.is_null() {
         return 0;
@@ -315,7 +311,6 @@ unsafe fn count_others(app: *mut AppData, nb: *mut GtkNotebook) -> c_uint {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn editor_layout_file_count(app: *mut AppData) -> c_uint {
     if app.is_null() {
         return 0;
@@ -339,7 +334,6 @@ pub unsafe extern "C" fn editor_layout_file_count(app: *mut AppData) -> c_uint {
 ///
 /// # Safety
 /// `text` NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_layout_wanted_terminals(text: *const c_char) -> c_uint {
     let tree = tab_tree_parse(text);
     let n = tab_tree_terminal_count(tree);
@@ -593,7 +587,6 @@ unsafe fn rebuild(app: *mut AppData, tree: *const TabTreeNode, root: *mut GtkNot
 ///
 /// # Safety
 /// `app` NULL or the application's data, `text` NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_layout_apply(app: *mut AppData, text: *const c_char) {
     editor_layout_apply_spare(app, text, null_mut(), null());
 }
@@ -604,7 +597,6 @@ pub unsafe extern "C" fn editor_layout_apply(app: *mut AppData, text: *const c_c
 /// # Safety
 /// `app` NULL or the application's data, `text` and `tools` NULL or
 /// strings, `spare` NULL or an array of referenced terminals.
-#[no_mangle]
 pub unsafe extern "C" fn editor_layout_apply_spare(app: *mut AppData, text: *const c_char, spare: *mut gl::GPtrArray,
                                                    tools: *const c_char) {
     let tree = tab_tree_parse(text);

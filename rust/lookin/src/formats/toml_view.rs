@@ -671,7 +671,6 @@ unsafe fn note_long(doc: *mut PreviewDoc, fold: *const PreviewFold, level: c_int
 /// `doc` is a PreviewDoc; `text` holds len bytes; `fold` is NULL or a
 /// PreviewFold; `info` NULL or a TomlViewInfo; `error` NULL or a GError
 /// location.
-#[no_mangle]
 pub unsafe extern "C" fn toml_view_append(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const PreviewFold, info: *mut TomlViewInfo, error: *mut *mut c_void) -> Gboolean {
     let (p, ok) = parse_text(text, len, cut != 0, null_mut(), error);
     if ok {
@@ -710,7 +709,6 @@ unsafe fn append_summary(doc: *mut PreviewDoc, n_tables: c_uint, n_keys: c_uint,
 
 /// # Safety
 /// As toml_view_append(); `note` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn toml_view_build(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const PreviewFold, note: *const c_char, error: *mut *mut c_void) -> Gboolean {
     let body = pd::preview_doc_new();
     let mut info = TomlViewInfo { n_tables: 0, n_keys: 0, level: 0, cut: 0 };
@@ -724,7 +722,6 @@ pub unsafe extern "C" fn toml_view_build(doc: *mut PreviewDoc, text: *const c_ch
 
 /// # Safety
 /// As toml_view_build().
-#[no_mangle]
 pub unsafe extern "C" fn toml_view_build_tree(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const PreviewFold, note: *const c_char, error: *mut *mut c_void) -> Gboolean {
     let tree = dt::data_tree_new();
     let (p, ok) = parse_text(text, len, cut != 0, tree, error);

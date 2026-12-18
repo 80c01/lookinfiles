@@ -168,7 +168,6 @@ extern "C" {
 
 /// # Safety
 /// `data` is NULL or a GitChange of this module
-#[no_mangle]
 pub unsafe extern "C" fn git_change_free(data: *mut c_void) {
     let c = data.cast::<GitChange>();
     if c.is_null() {
@@ -179,7 +178,6 @@ pub unsafe extern "C" fn git_change_free(data: *mut c_void) {
     glib::g_free(c.cast());
 }
 
-#[no_mangle]
 pub extern "C" fn git_change_group_title(group: c_int) -> *const c_char {
     match group {
         // TRANSLATORS: the groups of the Changes view of the Git tab
@@ -335,7 +333,6 @@ unsafe fn collect(out: *mut GPtrArray, diff: *mut Diff, group: c_int, max: c_uin
 /// # Safety
 /// `root` is NULL or a C string; `cancellable` NULL or a GCancellable;
 /// `more` NULL or a gboolean
-#[no_mangle]
 pub unsafe extern "C" fn git_read_changes(root: *const c_char, max: c_uint, cancellable: *mut c_void, more: *mut Gboolean) -> *mut GPtrArray {
     let mut left_out = false;
     if !more.is_null() {
@@ -373,7 +370,6 @@ pub unsafe extern "C" fn git_read_changes(root: *const c_char, max: c_uint, canc
 
 /// # Safety
 /// `root` is NULL or a C string; `cancellable` NULL or a GCancellable
-#[no_mangle]
 pub unsafe extern "C" fn git_count_changes(root: *const c_char, cancellable: *mut c_void) -> c_int {
     let repo = git_lib_open(root);
     if repo.is_null() {
@@ -437,7 +433,6 @@ unsafe fn patch_of(diff: *mut Diff, path: *const c_char) -> *mut c_char {
 
 /// # Safety
 /// `root` and `path` are NULL or C strings
-#[no_mangle]
 pub unsafe extern "C" fn git_change_patch(root: *const c_char, path: *const c_char, group: c_int) -> *mut c_char {
     if path.is_null() || *path == 0 {
         return null_mut();

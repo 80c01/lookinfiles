@@ -133,7 +133,6 @@ fn ensure_css() {
 ///
 /// # Safety
 /// `style` a writable style.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_props_default_style(style: *mut CanvasShapeStyle) {
     (*style).stroke_color = c"fg".as_ptr();
     (*style).fill = CANVAS_FILL_NONE;
@@ -146,7 +145,6 @@ pub unsafe extern "C" fn canvas_props_default_style(style: *mut CanvasShapeStyle
 ///
 /// # Safety
 /// `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_props_color_name(name: *const c_char) -> *const c_char {
     if name.is_null() {
         return c"fg".as_ptr();
@@ -341,7 +339,6 @@ unsafe fn update_visible(props: *mut Props) {
 ///
 /// # Safety
 /// `props` NULL or a panel, `style` NULL or a style.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_props_show_shape(props: *mut Props, style: *const CanvasShapeStyle,
                                                  with_fill: Gboolean) {
     if props.is_null() || style.is_null() {
@@ -382,7 +379,6 @@ pub unsafe extern "C" fn canvas_props_show_shape(props: *mut Props, style: *cons
 ///
 /// # Safety
 /// `props` NULL or a panel.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_props_hide_shape(props: *mut Props) {
     if props.is_null() {
         return;
@@ -497,7 +493,6 @@ unsafe fn selection_section(props: *mut Props) -> *mut Widget {
 
 /// # Safety
 /// `props` NULL or a panel, `sel` NULL or a selection.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_props_show_selection(props: *mut Props, sel: *const CanvasPropsSelection) {
     if props.is_null() {
         return;
@@ -523,7 +518,6 @@ pub unsafe extern "C" fn canvas_props_show_selection(props: *mut Props, sel: *co
 
 /// # Safety
 /// `cbs` NULL or callbacks.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_props_new(cbs: *const CanvasPropsCallbacks, user_data: *mut c_void) -> *mut Props {
     adopt();
     ensure_css();
@@ -548,7 +542,6 @@ pub unsafe extern "C" fn canvas_props_new(cbs: *const CanvasPropsCallbacks, user
 
 /// # Safety
 /// `props` NULL or a panel.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_props_get_widget(props: *mut Props) -> *mut Widget {
     if props.is_null() {
         null_mut()
@@ -559,7 +552,6 @@ pub unsafe extern "C" fn canvas_props_get_widget(props: *mut Props) -> *mut Widg
 
 /// # Safety
 /// `props` NULL or a panel.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_props_free(props: *mut Props) {
     gl::g_free(props.cast());
 }

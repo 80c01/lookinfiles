@@ -76,14 +76,12 @@ const EMPTY: DeepQuery = DeepQuery {
 
 /// # Safety
 /// `q` points to a DeepQuery (its strings are not freed).
-#[no_mangle]
 pub unsafe extern "C" fn deep_query_init(q: *mut DeepQuery) {
     std::ptr::write(q, EMPTY);
 }
 
 /// # Safety
 /// `q` is NULL or an initialized DeepQuery.
-#[no_mangle]
 pub unsafe extern "C" fn deep_query_clear(q: *mut DeepQuery) {
     let Some(r) = q.as_mut() else { return };
     for p in [r.name, r.extensions, r.exclude, r.content] {
@@ -94,7 +92,6 @@ pub unsafe extern "C" fn deep_query_clear(q: *mut DeepQuery) {
 
 /// # Safety
 /// `dst` points to a DeepQuery (overwritten), `src` to an initialized one.
-#[no_mangle]
 pub unsafe extern "C" fn deep_query_copy(dst: *mut DeepQuery, src: *const DeepQuery) {
     let s = &*src;
     std::ptr::write(
@@ -120,7 +117,6 @@ fn down_strip(s: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `text` is NULL or a C string; `out` points to an i64.
-#[no_mangle]
 pub unsafe extern "C" fn deep_query_parse_size(text: *const c_char, out: *mut i64) -> Gboolean {
     *out = -1;
     if blank(text) {
@@ -223,7 +219,6 @@ unsafe fn day_start(t: *mut GDateTime, days: c_int) -> i64 {
 
 /// # Safety
 /// `text` is NULL or a C string; `now` a GDateTime; `out` points to an i64.
-#[no_mangle]
 pub unsafe extern "C" fn deep_query_parse_date(text: *const c_char, now: *mut GDateTime, end_of_day: Gboolean, out: *mut i64) -> Gboolean {
     *out = 0;
     if blank(text) {
@@ -268,7 +263,6 @@ pub unsafe extern "C" fn deep_query_parse_date(text: *const c_char, now: *mut GD
 
 /// # Safety
 /// `q` points to an initialized DeepQuery.
-#[no_mangle]
 pub unsafe extern "C" fn deep_query_check(q: *const DeepQuery) -> *mut c_char {
     let q = &*q;
     if q.family >= 0 && !blank(q.extensions) {
@@ -326,7 +320,6 @@ unsafe fn fold(s: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `q` points to an initialized DeepQuery.
-#[no_mangle]
 pub unsafe extern "C" fn deep_filter_new(q: *const DeepQuery) -> *mut DeepFilter {
     let why = deep_query_check(q);
     if !why.is_null() {
@@ -367,7 +360,6 @@ pub unsafe extern "C" fn deep_filter_new(q: *const DeepQuery) -> *mut DeepFilter
 
 /// # Safety
 /// `f` is NULL or from deep_filter_new().
-#[no_mangle]
 pub unsafe extern "C" fn deep_filter_free(f: *mut DeepFilter) {
     if !f.is_null() {
         drop(Box::from_raw(f));
@@ -376,7 +368,6 @@ pub unsafe extern "C" fn deep_filter_free(f: *mut DeepFilter) {
 
 /// # Safety
 /// `f` is NULL or a DeepFilter; `rel` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn deep_filter_excluded(f: *const DeepFilter, rel: *const c_char, is_dir: Gboolean) -> Gboolean {
     let (Some(f), Some(r)) = (f.as_ref(), cstr(rel)) else { return 0 };
     if f.exclude.is_null() {
@@ -391,14 +382,12 @@ pub unsafe extern "C" fn deep_filter_excluded(f: *const DeepFilter, rel: *const 
 
 /// # Safety
 /// `f` is NULL or a DeepFilter.
-#[no_mangle]
 pub unsafe extern "C" fn deep_filter_has_content(f: *const DeepFilter) -> Gboolean {
     f.as_ref().is_some_and(|f| f.content) as Gboolean
 }
 
 /// # Safety
 /// `f` is NULL or a DeepFilter; `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn deep_filter_match_entry(f: *const DeepFilter, name: *const c_char, is_dir: Gboolean, size: u64, mtime: i64) -> Gboolean {
     let (Some(f), Some(nm)) = (f.as_ref(), cstr(name)) else { return 0 };
     let q = &f.q;

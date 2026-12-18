@@ -130,7 +130,6 @@ unsafe fn clear_target(r: *mut Rotate) {
 ///
 /// # Safety
 /// `r` NULL or a handle.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_rotate_hide(r: *mut Rotate) {
     if r.is_null() {
         return;
@@ -150,7 +149,6 @@ pub unsafe extern "C" fn canvas_rotate_hide(r: *mut Rotate) {
 ///
 /// # Safety
 /// `r` NULL or a handle.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_rotate_update(r: *mut Rotate) {
     if r.is_null() {
         return;
@@ -176,7 +174,6 @@ pub unsafe extern "C" fn canvas_rotate_update(r: *mut Rotate) {
 ///
 /// # Safety
 /// `r` NULL or a handle.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_rotate_handle_at(r: *mut Rotate, x: f64, y: f64) -> *mut CanvasItem {
     if r.is_null() || (*r).target.is_null() || gtk::gtk_widget_get_parent((*r).handle).is_null() {
         return null_mut();
@@ -197,7 +194,6 @@ pub unsafe extern "C" fn canvas_rotate_handle_at(r: *mut Rotate, x: f64, y: f64)
 ///
 /// # Safety
 /// `it` NULL or an item.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_rotate_drag(it: *mut CanvasItem, x: f64, y: f64, snap: Gboolean) {
     if canvas_item_rotatable(it) == 0 {
         return;
@@ -209,7 +205,6 @@ pub unsafe extern "C" fn canvas_rotate_drag(it: *mut CanvasItem, x: f64, y: f64,
 
 /// # Safety
 /// `p` the page.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_rotate_new(p: *mut CanvasPage) -> *mut Rotate {
     adopt();
     ensure_css();
@@ -225,7 +220,6 @@ pub unsafe extern "C" fn canvas_rotate_new(p: *mut CanvasPage) -> *mut Rotate {
 
 /// # Safety
 /// `r` NULL or a handle, not used after.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_rotate_free(r: *mut Rotate) {
     if r.is_null() {
         return;

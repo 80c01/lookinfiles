@@ -63,7 +63,6 @@ fn lround(v: f64) -> c_int {
     v.round() as i64 as c_int
 }
 
-#[no_mangle]
 pub extern "C" fn canvas_snap_coord(val: c_int, grid: c_int) -> c_int {
     if grid <= 1 {
         return val;
@@ -102,7 +101,6 @@ impl Snap {
 
 /// # Safety
 /// `x`, `y` and `guides` are NULL or locations; `others` holds count rects.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_snap_box(x: *mut c_int, y: *mut c_int, w: c_int, h: c_int, others: *const CanvasRect, count: c_uint, snap_grid: Gboolean, grid: c_int, guides: *mut CanvasGuides) {
     let guides = guides.as_mut();
     let guides = guides.map(|g| {
@@ -196,7 +194,6 @@ fn align(rects: &mut [CanvasRect], op: c_int) {
 
 /// # Safety
 /// `rects` is NULL or holds count rects.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_align_boxes(rects: *mut CanvasRect, count: c_uint, op: c_int) {
     if rects.is_null() || count < 2 {
         return;
@@ -206,7 +203,6 @@ pub unsafe extern "C" fn canvas_align_boxes(rects: *mut CanvasRect, count: c_uin
 
 /// # Safety
 /// `rects` and `groups` are NULL or hold count items.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_align_grouped(rects: *mut CanvasRect, groups: *const c_int, count: c_uint, op: c_int) {
     if rects.is_null() || groups.is_null() || count < 2 {
         return;
@@ -244,7 +240,6 @@ pub unsafe extern "C" fn canvas_align_grouped(rects: *mut CanvasRect, groups: *c
 
 /// # Safety
 /// `out` is NULL or a CanvasRect.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_drag_box(x0: f64, y0: f64, x1: f64, y1: f64, square: Gboolean, out: *mut CanvasRect) {
     let Some(out) = out.as_mut() else { return };
     let (mut dx, mut dy) = (x1 - x0, y1 - y0);
@@ -258,7 +253,6 @@ pub unsafe extern "C" fn canvas_drag_box(x0: f64, y0: f64, x1: f64, y1: f64, squ
 
 /// # Safety
 /// `x1` and `y1` are NULL or locations.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_snap_angle(x0: f64, y0: f64, x1: *mut f64, y1: *mut f64) {
     if x1.is_null() || y1.is_null() {
         return;
@@ -282,7 +276,6 @@ pub unsafe extern "C" fn canvas_snap_angle(x0: f64, y0: f64, x1: *mut f64, y1: *
     *y1 = y0 + len * s;
 }
 
-#[no_mangle]
 pub extern "C" fn canvas_angle_normalize(a: f64) -> f64 {
     let mut a = a % 360.0;
     if a < 0.0 {
@@ -308,7 +301,6 @@ fn rotate(cx: f64, cy: f64, angle: f64, x: &mut f64, y: &mut f64) {
 
 /// # Safety
 /// `x` and `y` are NULL or locations.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_rotate_point(cx: f64, cy: f64, angle: f64, x: *mut f64, y: *mut f64) {
     if let (Some(x), Some(y)) = (x.as_mut(), y.as_mut()) {
         rotate(cx, cy, angle, x, y);
@@ -317,7 +309,6 @@ pub unsafe extern "C" fn canvas_rotate_point(cx: f64, cy: f64, angle: f64, x: *m
 
 /// # Safety
 /// `box_` and `out` are NULL or CanvasRects.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_rotated_bounds(box_: *const CanvasRect, angle: f64, out: *mut CanvasRect) {
     let (Some(b), Some(out)) = (box_.as_ref(), out.as_mut()) else { return };
     if canvas_angle_normalize(angle) == 0.0 {
@@ -342,7 +333,6 @@ pub unsafe extern "C" fn canvas_rotated_bounds(box_: *const CanvasRect, angle: f
     out.h = ((y1 - 1e-6).ceil() as c_int).wrapping_sub(out.y);
 }
 
-#[no_mangle]
 pub extern "C" fn canvas_handle_angle(cx: f64, cy: f64, x: f64, y: f64, snap: Gboolean) -> f64 {
     let (dx, dy) = (x - cx, y - cy);
     if dx == 0.0 && dy == 0.0 {
@@ -358,7 +348,6 @@ pub extern "C" fn canvas_handle_angle(cx: f64, cy: f64, x: f64, y: f64, snap: Gb
 
 /// # Safety
 /// `box_` and `out` are NULL or CanvasRects.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn canvas_resize_box(box_: *const CanvasRect, angle: f64, sx: c_int, sy: c_int, dx: f64, dy: f64, min: c_int, keep: Gboolean, out: *mut CanvasRect) {
     let (Some(b), Some(out)) = (box_.as_ref(), out.as_mut()) else { return };
@@ -387,7 +376,6 @@ pub unsafe extern "C" fn canvas_resize_box(box_: *const CanvasRect, angle: f64, 
     *out = CanvasRect { x: lround(ax + ox - w as f64 / 2.0), y: lround(ay + oy - h as f64 / 2.0), w, h };
 }
 
-#[no_mangle]
 pub extern "C" fn canvas_map_coord(v: f64, from: f64, from_len: f64, to: f64, to_len: f64) -> f64 {
     if from_len <= 0.0 {
         return to + to_len / 2.0;
@@ -397,7 +385,6 @@ pub extern "C" fn canvas_map_coord(v: f64, from: f64, from_len: f64, to: f64, to
 
 /// # Safety
 /// `box_` is a CanvasRect; `x` and `y` are locations.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_edge_point(outline: c_int, box_: *const CanvasRect, tx: f64, ty: f64, gap: f64, x: *mut f64, y: *mut f64) -> Gboolean {
     let b = &*box_;
     let (hw, hh) = (mx(b.w as f64 / 2.0, 1.0), mx(b.h as f64 / 2.0, 1.0));
@@ -431,7 +418,6 @@ unsafe fn curve_pt(xy: *const f64, n: c_uint, i: c_int) -> (f64, f64) {
 
 /// # Safety
 /// `xy` holds 2n doubles (n > 0); `c` 4 doubles.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_curve_controls(xy: *const f64, n: c_uint, i: c_uint, c: *mut f64) {
     let i = i as c_int;
     let (x0, y0) = curve_pt(xy, n, i - 1);
@@ -455,7 +441,6 @@ pub unsafe extern "C" fn canvas_curve_controls(xy: *const f64, n: c_uint, i: c_u
 
 /// # Safety
 /// `xy` holds 2n doubles; `x` and `y` are locations.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_curve_point(xy: *const f64, n: c_uint, i: c_uint, t: f64, x: *mut f64, y: *mut f64) {
     if n == 0 {
         return;
@@ -484,7 +469,6 @@ unsafe fn samples(xy: *const f64, n: c_uint, i: c_uint) -> impl Iterator<Item = 
 
 /// # Safety
 /// `xy` holds 2n doubles; the four others are locations.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_curve_bounds(xy: *const f64, n: c_uint, x0: *mut f64, y0: *mut f64, x1: *mut f64, y1: *mut f64) {
     if n == 0 {
         (*x0, *y0, *x1, *y1) = (0.0, 0.0, 0.0, 0.0);
@@ -520,7 +504,6 @@ fn segment_distance(ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64) -> f64
 
 /// # Safety
 /// `xy` holds 2n doubles.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_curve_distance(xy: *const f64, n: c_uint, px: f64, py: f64) -> f64 {
     if n == 0 {
         return f64::MAX;
@@ -538,7 +521,6 @@ pub unsafe extern "C" fn canvas_curve_distance(xy: *const f64, n: c_uint, px: f6
 
 /// # Safety
 /// `w` and `h` are NULL or locations.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_keep_ratio(w0: c_int, h0: c_int, min: c_int, w: *mut c_int, h: *mut c_int) {
     let (Some(w), Some(h)) = (w.as_mut(), h.as_mut()) else { return };
     if w0 <= 0 || h0 <= 0 {

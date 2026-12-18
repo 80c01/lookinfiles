@@ -276,7 +276,6 @@ pub(crate) fn trimmed_path(path: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `root` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_new(root: *const c_char, one_filesystem: Gboolean) -> *mut DiskScan {
     let root = match cstr(root) {
         Some(r) if !r.is_empty() => r,
@@ -344,7 +343,6 @@ pub unsafe extern "C" fn disk_scan_new(root: *const c_char, one_filesystem: Gboo
 
 /// # Safety
 /// `s` is NULL or a scan of disk_scan_new(), not running
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_free(s: *mut DiskScan) {
     if s.is_null() {
         return;
@@ -373,7 +371,6 @@ pub unsafe extern "C" fn disk_scan_free(s: *mut DiskScan) {
 // ---------------------------------------------------------------------------
 // Groups
 
-#[no_mangle]
 pub extern "C" fn disk_age_of(mtime: i64, now: i64) -> c_int {
     const DAY: i64 = 24 * 3600;
     let age = now.wrapping_sub(mtime);
@@ -396,7 +393,6 @@ pub extern "C" fn disk_age_of(mtime: i64, now: i64) -> c_int {
 const SIZE_TOPS: [u64; 8] = [1 << 10, 10 << 10, 100 << 10, 1 << 20, 10 << 20, 100 << 20, 1 << 30, 10 << 30];
 const _: () = assert!(SIZE_TOPS.len() == (SIZE_HUGE - SIZE_TINY) as usize);
 
-#[no_mangle]
 pub extern "C" fn disk_size_of(size: u64) -> c_int {
     if size == 0 {
         return 0;
@@ -409,7 +405,6 @@ pub extern "C" fn disk_size_of(size: u64) -> c_int {
 
 /// # Safety
 /// `min` and `max` are NULL or writable
-#[no_mangle]
 pub unsafe extern "C" fn disk_size_bounds(group: c_int, min: *mut i64, max: *mut i64) {
     // DiskSize is unsigned in C (no negative value): a negative group is
     // past the last one
@@ -844,7 +839,6 @@ unsafe fn filesystem_used(path: *const c_char) -> u64 {
 
 /// # Safety
 /// `s` is NULL or a scan; `path` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_exclude(s: *mut DiskScan, path: *const c_char) {
     let (Some(s), Some(path)) = (s.as_ref(), cstr(path)) else { return };
     if path.is_empty() {
@@ -855,7 +849,6 @@ pub unsafe extern "C" fn disk_scan_exclude(s: *mut DiskScan, path: *const c_char
 
 /// # Safety
 /// `s` is NULL or a scan; `path` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_is_excluded(s: *const DiskScan, path: *const c_char) -> Gboolean {
     let (Some(s), Some(path)) = (s.as_ref(), cstr(path)) else { return 0 };
     let w = &*s.work.get();
@@ -864,7 +857,6 @@ pub unsafe extern "C" fn disk_scan_is_excluded(s: *const DiskScan, path: *const 
 
 /// # Safety
 /// `s` is NULL or a scan
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_set_filter(s: *mut DiskScan, filter: DiskScanFilter, data: *mut c_void) {
     let Some(s) = s.as_ref() else { return };
     let w = &mut *s.work.get();
@@ -916,7 +908,6 @@ unsafe fn list_remote(s: &DiskScan, w: &mut Work) -> *mut DiskRemoteListing {
 
 /// # Safety
 /// `s` is NULL or a scan; `cancel` NULL or a GCancellable
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_run(s: *mut DiskScan, cancel: *mut c_void) {
     let Some(s) = s.as_ref() else { return };
     let w = &mut *s.work.get();
@@ -967,7 +958,6 @@ pub unsafe extern "C" fn disk_scan_run(s: *mut DiskScan, cancel: *mut c_void) {
 
 /// # Safety
 /// `s` is NULL or a scan; `path` NULL or a C string; `st` writable
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_lstat(s: *const DiskScan, path: *const c_char, st: *mut GStatBuf) -> Gboolean {
     let (Some(s), Some(p)) = (s.as_ref(), cstr(path)) else { return 0 };
     let w = &*s.work.get();
@@ -1007,7 +997,6 @@ pub unsafe extern "C" fn disk_scan_lstat(s: *const DiskScan, path: *const c_char
 
 /// # Safety
 /// `s` is NULL or a scan; `out` writable
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_snapshot(s: *mut DiskScan, out: *mut DiskScanSnapshot) {
     std::ptr::write_bytes(out, 0, 1);
     let Some(s) = s.as_ref() else { return };
@@ -1023,7 +1012,6 @@ pub unsafe extern "C" fn disk_scan_snapshot(s: *mut DiskScan, out: *mut DiskScan
 
 /// # Safety
 /// `snap` is NULL or a snapshot
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_snapshot_clear(snap: *mut DiskScanSnapshot) {
     let Some(snap) = snap.as_mut() else { return };
     glib::g_free(snap.current.cast());
@@ -1036,28 +1024,24 @@ pub unsafe extern "C" fn disk_scan_snapshot_clear(snap: *mut DiskScanSnapshot) {
 
 /// # Safety
 /// `s` is NULL or a scan
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_root_path(s: *const DiskScan) -> *const c_char {
     s.as_ref().map_or(null(), |s| (*s.work.get()).root_path)
 }
 
 /// # Safety
 /// `s` is NULL or a scan
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_root(s: *mut DiskScan) -> *mut DiskNode {
     s.as_ref().map_or(null_mut(), |s| (*s.work.get()).tree)
 }
 
 /// # Safety
 /// `s` is NULL or a scan
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_stats(s: *const DiskScan) -> *const DiskStats {
     s.as_ref().map_or(null(), |s| &(*s.work.get()).stats as *const DiskStats)
 }
 
 /// # Safety
 /// `s` is NULL or a scan
-#[no_mangle]
 pub unsafe extern "C" fn disk_scan_cancelled(s: *const DiskScan) -> Gboolean {
     s.as_ref().is_some_and(|s| (*s.work.get()).cancelled) as Gboolean
 }

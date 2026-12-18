@@ -35,7 +35,6 @@ fn overlap(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
 
 /// # Safety
 /// `cur` is NULL or valid; `cands` is NULL or holds `n_cands` rectangles.
-#[no_mangle]
 pub unsafe extern "C" fn pane_find_neighbor(cur: *const PaneRect, cands: *const PaneRect, n_cands: u32, dir: c_int) -> c_int {
     if cur.is_null() || cands.is_null() {
         return -1;
@@ -87,7 +86,6 @@ pub unsafe extern "C" fn pane_find_neighbor(cur: *const PaneRect, cands: *const 
 
 /// # Safety
 /// `area` is NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn pane_drop_zone(area: *const PaneRect, x: f64, y: f64) -> c_int {
     if area.is_null() || (*area).width <= 0.0 || (*area).height <= 0.0 {
         return ZONE_CENTER;
@@ -108,7 +106,6 @@ pub unsafe extern "C" fn pane_drop_zone(area: *const PaneRect, x: f64, y: f64) -
 
 /// # Safety
 /// `area` is valid (the C function dereferences it unchecked too).
-#[no_mangle]
 pub unsafe extern "C" fn pane_zone_rect(area: *const PaneRect, zone: c_int) -> PaneRect {
     let a = *area;
     let mut r = a;

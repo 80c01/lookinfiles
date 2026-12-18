@@ -78,7 +78,6 @@ unsafe fn bytes<'a>(p: *const c_char) -> &'a [u8] {
 ///
 /// # Safety
 /// `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_log_words(text: *const c_char) -> *mut *mut c_char {
     let folded = glib::casefold(bytes(text));
     let words: Vec<&[u8]> = folded.split(|&b| b == b' ' || b == b'\t').filter(|w| !w.is_empty()).collect();
@@ -194,7 +193,6 @@ unsafe fn commit_info(c: *mut Object, hash: &[u8], now: i64) -> *mut GitCommitIn
 /// # Safety
 /// `root`, `path` NULL or C strings; `words` NULL or from git_log_words();
 /// `cancellable` NULL or a GCancellable; `more` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn git_read_log(root: *const c_char, mut skip: c_uint, max: c_uint, words: *mut *mut c_char, path: *const c_char, all_branches: Gboolean, cancellable: *mut c_void, more: *mut Gboolean) -> *mut GPtrArray {
     if !more.is_null() {
         *more = 0;

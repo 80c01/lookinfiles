@@ -865,7 +865,6 @@ unsafe fn internal_drag_attach(td: Td) {
 ///
 /// # Safety
 /// `nb` is NULL or a GObject; the functions take `data`.
-#[no_mangle]
 pub unsafe extern "C" fn tab_drop_attach(nb: *mut Notebook, can_split: Gboolean, on_drop_func: TabDropFunc,
                                          on_done: TabDragDoneFunc, d: *mut c_void) {
     if !(is_a(nb.cast(), gtk::gtk_notebook_get_type()) && on_drop_func.is_some()) {
@@ -914,7 +913,6 @@ pub unsafe extern "C" fn tab_drop_attach(nb: *mut Notebook, can_split: Gboolean,
 ///
 /// # Safety
 /// `nb` is NULL or a GObject.
-#[no_mangle]
 pub unsafe extern "C" fn tab_drop_set_accept(nb: *mut Notebook, accept: TabAcceptFunc) {
     let td = data(nb.cast(), TAB_DROP_KEY) as Td;
     if td.is_null() {
@@ -928,7 +926,6 @@ pub unsafe extern "C" fn tab_drop_set_accept(nb: *mut Notebook, accept: TabAccep
 ///
 /// # Safety
 /// `nb` is NULL or a GObject.
-#[no_mangle]
 pub unsafe extern "C" fn tab_drop_set_swap(nb: *mut Notebook, swap: TabSwapFunc) {
     let td = data(nb.cast(), TAB_DROP_KEY) as Td;
     if td.is_null() {

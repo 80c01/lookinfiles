@@ -35,14 +35,12 @@ fn kind_of(path: &[u8]) -> c_int {
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn path_kind_lookup(path: *const c_char) -> c_int {
     cstr(path).map_or(UNKNOWN, |p| TABLES.with(|t| t.borrow().kinds.get(p).copied().unwrap_or(UNKNOWN)))
 }
 
 /// # Safety
 /// `path` is NULL or a C string; done (may be NULL) is called with data.
-#[no_mangle]
 pub unsafe extern "C" fn path_kind_check(path: *const c_char, done: Option<PathKindFunc>, data: *mut c_void) -> Gboolean {
     let Some(path) = cstr(path).filter(|p| !p.is_empty()).map(<[u8]>::to_vec) else { return 0 };
     if !TABLES.with(|t| t.borrow_mut().running.insert(path.clone())) {
@@ -67,7 +65,6 @@ pub unsafe extern "C" fn path_kind_check(path: *const c_char, done: Option<PathK
     1
 }
 
-#[no_mangle]
 pub extern "C" fn path_kind_clear() {
     TABLES.with(|t| t.borrow_mut().kinds.clear());
 }

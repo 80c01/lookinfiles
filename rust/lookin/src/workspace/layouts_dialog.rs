@@ -173,7 +173,6 @@ unsafe fn save_current(d: &mut LayoutsDialog, suggestion: *const c_char) -> c_in
 ///
 /// # Safety
 /// `title` a string, `l` a layout.
-#[no_mangle]
 pub unsafe extern "C" fn layouts_row_new(title: *const c_char, l: *const SavedLayout) -> *mut GtkWidget {
     let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 2);
     gtk::gtk_widget_add_css_class(bx, c"layout-row".as_ptr());
@@ -207,7 +206,6 @@ unsafe extern "C" fn separator_header(row: *mut gtk::GtkListBoxRow, before: *mut
 ///
 /// # Safety
 /// `list` a list box.
-#[no_mangle]
 pub unsafe extern "C" fn layouts_list_separate_at(list: *mut gtk::GtkListBox, index: c_int) {
     if index < 0 {
         gtk::gtk_list_box_set_header_func(list, None, null_mut(), None);
@@ -220,7 +218,6 @@ pub unsafe extern "C" fn layouts_list_separate_at(list: *mut gtk::GtkListBox, in
 ///
 /// # Safety
 /// `preset` a layout.
-#[no_mangle]
 pub unsafe extern "C" fn layouts_preset_title(preset: *const SavedLayout) -> *mut c_char {
     // TRANSLATORS: %s is the name of a layout that comes with the application
     gl::g_strdup_printf(tr("%s (built-in)").as_ptr(), (*preset).name)
@@ -230,7 +227,6 @@ pub unsafe extern "C" fn layouts_preset_title(preset: *const SavedLayout) -> *mu
 ///
 /// # Safety
 /// `def` a layout.
-#[no_mangle]
 pub unsafe extern "C" fn layouts_default_title(def: *const SavedLayout) -> *mut c_char {
     gl::g_strdup(if layout_store_is_customized(def) != FALSE {
         tr_static("Default — new workspaces")
@@ -324,7 +320,6 @@ unsafe extern "C" fn on_row_activated(_list: *mut gtk::GtkListBox, _row: *mut gt
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn layouts_show_dialog(app: *mut AppData) {
     if app.is_null() || (*app).current_ws < 0 || (*app).current_ws >= (*app).num_workspaces {
         return;

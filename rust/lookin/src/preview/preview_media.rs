@@ -19,7 +19,6 @@ const FILE_KIND_AUDIO: c_int = 7;
 ///
 /// # Safety
 /// `app` the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_media_leave_players(app: *mut AppData) {
     // Leave the player page before stopping it (its controls must not be
     // redrawn unallocated)
@@ -35,7 +34,6 @@ pub unsafe extern "C" fn preview_media_leave_players(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application's data; name and full C strings.
-#[no_mangle]
 pub unsafe extern "C" fn preview_media_show(app: *mut AppData, kind: c_int, name: *const c_char, full: *const c_char) {
     if kind == FILE_KIND_AUDIO {
         video_preview_stop(app);

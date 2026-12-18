@@ -54,7 +54,6 @@ fn json_string(s: *const c_char) -> Vec<u8> {
 
 /// # Safety
 /// `action` is NULL or an action of this module.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_code_action_free(action: *mut LspCodeAction) {
     let Some(a) = action.as_ref() else { return };
     for p in [a.title, a.kind, a.disabled] {
@@ -89,7 +88,6 @@ fn append_options(s: &mut Vec<u8>, tab_size: c_int, insert_spaces: Gboolean) {
 
 /// # Safety
 /// `path` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_params_formatting(path: *const c_char, tab_size: c_int, insert_spaces: Gboolean) -> *mut c_char {
     let mut s = b"{".to_vec();
     append_document(&mut s, path);
@@ -101,7 +99,6 @@ pub unsafe extern "C" fn lsp_params_formatting(path: *const c_char, tab_size: c_
 
 /// # Safety
 /// `path` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_params_range_formatting(path: *const c_char, start_line: c_int, start_col: c_int, end_line: c_int, end_col: c_int, tab_size: c_int, insert_spaces: Gboolean) -> *mut c_char {
     let mut s = b"{".to_vec();
     append_document(&mut s, path);
@@ -115,7 +112,6 @@ pub unsafe extern "C" fn lsp_params_range_formatting(path: *const c_char, start_
 
 /// # Safety
 /// `path` is a C string; `diagnostics` NULL or a GPtrArray of LspDiagnostic.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_params_code_action(path: *const c_char, start_line: c_int, start_col: c_int, end_line: c_int, end_col: c_int, diagnostics: *const GPtrArray) -> *mut c_char {
     let mut s = b"{".to_vec();
     append_document(&mut s, path);
@@ -143,7 +139,6 @@ pub unsafe extern "C" fn lsp_params_code_action(path: *const c_char, start_line:
 
 /// # Safety
 /// `command` and `arguments` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_params_execute_command(command: *const c_char, arguments: *const c_char) -> *mut c_char {
     let mut s = b"{\"command\":".to_vec();
     s.extend(json_string(if command.is_null() { c"".as_ptr() } else { command }));
@@ -189,7 +184,6 @@ unsafe extern "C" fn text_edit_free(p: *mut c_void) {
 
 /// # Safety
 /// `result` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_parse_text_edits(result: *const JsonValue) -> *mut GPtrArray {
     if !is_type(result, jv::ARRAY) {
         return null_mut();
@@ -228,7 +222,6 @@ unsafe fn read_command(a: &mut LspCodeAction, cmd: *const JsonValue) {
 
 /// # Safety
 /// `item` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_parse_code_action(item: *const JsonValue) -> *mut LspCodeAction {
     if !is_type(item, jv::OBJECT) {
         return null_mut();
@@ -283,7 +276,6 @@ unsafe extern "C" fn free_action(p: *mut c_void) {
 
 /// # Safety
 /// `result` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_parse_code_actions(result: *const JsonValue) -> *mut GPtrArray {
     if !is_type(result, jv::ARRAY) {
         return null_mut();
@@ -304,7 +296,6 @@ pub unsafe extern "C" fn lsp_parse_code_actions(result: *const JsonValue) -> *mu
 
 /// # Safety
 /// `params` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_parse_apply_edit(params: *const JsonValue) -> *mut c_void {
     if is_type(params, jv::OBJECT) {
         lsp_parse_workspace_edit(jv::json_value_get(params, c"edit".as_ptr())).cast()

@@ -290,7 +290,6 @@ unsafe fn read_err_next(c: *mut DapClient) {
 /// # Safety
 /// `argv` is NULL or a NULL-terminated vector of C strings, `cwd` NULL or a
 /// C string, `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn dap_client_new(
     argv: *mut *mut c_char,
     cwd: *const c_char,
@@ -338,7 +337,6 @@ pub unsafe extern "C" fn dap_client_new(
 /// # Safety
 /// `client` is NULL or a live client, `command` a C string, `arguments`
 /// NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn dap_client_request(
     client: *mut DapClient,
     command: *const c_char,
@@ -365,7 +363,6 @@ pub unsafe extern "C" fn dap_client_request(
 
 /// # Safety
 /// `client` is NULL or a live client.
-#[no_mangle]
 pub unsafe extern "C" fn dap_client_alive(client: *mut DapClient) -> Gboolean {
     (!client.is_null() && !(*client).gone) as Gboolean
 }
@@ -387,7 +384,6 @@ unsafe extern "C" fn on_exited(source: *mut c_void, res: *mut c_void, _data: *mu
 
 /// # Safety
 /// `client` is NULL or a live client, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn dap_client_free(client: *mut DapClient) {
     if client.is_null() {
         return;

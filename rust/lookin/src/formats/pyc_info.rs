@@ -396,7 +396,6 @@ fn le32(d: &[u8]) -> u32 {
 
 /// # Safety
 /// `data` holds len bytes; `error` is NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn pyc_info_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut PycInfo {
     if data.is_null() || len < 16 {
         set_error(error, &tr("file too small for Python bytecode"));
@@ -476,7 +475,6 @@ pub unsafe extern "C" fn pyc_info_parse(data: *const u8, len: usize, error: *mut
 
 /// # Safety
 /// `info` is NULL or from pyc_info_parse().
-#[no_mangle]
 pub unsafe extern "C" fn pyc_info_free(info: *mut PycInfo) {
     let Some(i) = info.as_mut() else { return };
     glib::g_free(i.hash_hex.cast());
@@ -515,7 +513,6 @@ fn line_of(doc: *mut PreviewDoc, text: &[u8]) {
 /// # Safety
 /// `doc` is a PreviewDoc; `data` holds len bytes; `error` is NULL or a
 /// GError location.
-#[no_mangle]
 pub unsafe extern "C" fn pyc_info_append(doc: *mut PreviewDoc, data: *const u8, len: usize, error: *mut *mut c_void) -> Gboolean {
     let info = pyc_info_parse(data, len, error);
     let Some(i) = info.as_ref() else { return 0 };

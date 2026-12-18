@@ -26,7 +26,6 @@ thread_local! {
 ///
 /// # Safety
 /// `view` is a widget.
-#[no_mangle]
 pub unsafe extern "C" fn apply_viewer_background(view: *mut gtk::GtkWidget) {
     gtk::gtk_widget_set_name(view, c"viewer".as_ptr());
     // The rule targets #viewer only: one provider for the display is enough
@@ -41,7 +40,6 @@ pub unsafe extern "C" fn apply_viewer_background(view: *mut gtk::GtkWidget) {
 ///
 /// # Safety
 /// `view` is NULL or a GtkTextView.
-#[no_mangle]
 pub unsafe extern "C" fn set_view_monospace(view: *mut gtk::GtkWidget, monospace: c_int) {
     if view.is_null() {
         return;
@@ -58,7 +56,6 @@ pub unsafe extern "C" fn set_view_monospace(view: *mut gtk::GtkWidget, monospace
 ///
 /// # Safety
 /// `view` is a GtkTextView.
-#[no_mangle]
 pub unsafe extern "C" fn set_view_text_padding(view: *mut gtk::GtkWidget) {
     let v = view as *mut gtk::GtkTextView;
     gtk::gtk_text_view_set_left_margin(v, PADDING_X);
@@ -83,7 +80,6 @@ const CODE_NAMES: &[&str] = &["Makefile", "makefile", "CMakeLists.txt", "meson.b
 ///
 /// # Safety
 /// `name` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn is_code_file(name: *const c_char) -> c_int {
     let Some(n) = cstr(name) else { return 0 };
     let ext = CStr::from_ptr(file_extension(name)).to_bytes();
@@ -106,7 +102,6 @@ pub unsafe extern "C" fn is_code_file(name: *const c_char) -> c_int {
 ///
 /// # Safety
 /// `app` is the AppData; name and content_type NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn apply_viewer_language(app: *mut AppData, name: *const c_char, content_type: *const c_char) -> c_int {
     #[cfg(have_gsv)]
     {
@@ -131,7 +126,6 @@ pub unsafe extern "C" fn apply_viewer_language(app: *mut AppData, name: *const c
 ///
 /// # Safety
 /// `buffer` is NULL or a GtkTextBuffer; name NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn apply_buffer_language(buffer: *mut gtk::GtkTextBuffer, name: *const c_char, org: c_int) {
     #[cfg(have_gsv)]
     {
@@ -288,7 +282,6 @@ mod gsv {
     ///
     /// # Safety
     /// `buffer` is a GtkSourceBuffer, `view` a widget.
-    #[no_mangle]
     pub unsafe extern "C" fn apply_vscode_scheme(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkWidget) {
         let s = load_scheme();
         if s.is_null() {
@@ -313,7 +306,6 @@ mod gsv {
 
     /// After a theme change: write the scheme from the palette again (on
     /// GtkSourceView's dark or light base) and set it on every buffer using it
-    #[no_mangle]
     pub extern "C" fn text_style_refresh_scheme(dark: c_int) {
         STATE.with(|s| {
             let mut s = s.borrow_mut();

@@ -44,7 +44,7 @@ use crate::core::app_events::APP_EVENT_FILES_CHANGED;
 
 #[path = "task_run_find.rs"]
 mod find;
-pub use find::{task_run_again, task_run_build_then, task_run_choose};
+pub use find::{task_run_again, task_run_build_then, task_run_choose, task_run_free, task_run_latex_saved};
 
 type Widget = gtk::GtkWidget;
 type Gboolean = gffi::gboolean;
@@ -938,7 +938,6 @@ unsafe fn start_run(app: *mut AppData, def: *const TaskDef, project: *const c_ch
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn task_run_stop(app: *mut AppData) -> Gboolean {
     if app.is_null() || (*app).task_run.is_null() {
         return 0;

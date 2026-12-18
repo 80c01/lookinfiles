@@ -57,27 +57,23 @@ pub fn from_filename(filename: &[u8]) -> c_int {
 
 /// # Safety
 /// `filename` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn note_type_from_filename(filename: *const c_char) -> c_int {
     from_filename(cstr(filename).unwrap_or_default())
 }
 
 /// # Safety
 /// `filename` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn note_type_has_note_ext(filename: *const c_char) -> Gboolean {
     let ext = extension(cstr(filename).unwrap_or_default());
     (ext.eq_ignore_ascii_case(b"txt") || ext.eq_ignore_ascii_case(b"canvas") || ext_is(ext, &ORG_EXTS) || ext_is(ext, &MARKDOWN_EXTS)) as Gboolean
 }
 
-#[no_mangle]
 pub extern "C" fn note_type_to_str(t: c_int) -> *const c_char {
     info(t).str.as_ptr()
 }
 
 /// # Safety
 /// `str` and `filename` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn note_type_from_str(str: *const c_char, filename: *const c_char) -> c_int {
     if let Some(s) = cstr(str) {
         if let Some(t) = TYPES.iter().position(|i| s.eq_ignore_ascii_case(i.str.to_bytes())) {
@@ -90,24 +86,20 @@ pub unsafe extern "C" fn note_type_from_str(str: *const c_char, filename: *const
     note_type_from_filename(filename)
 }
 
-#[no_mangle]
 pub extern "C" fn note_type_ext(t: c_int) -> *const c_char {
     info(t).ext.as_ptr()
 }
 
-#[no_mangle]
 pub extern "C" fn note_type_name(t: c_int) -> *const c_char {
     info(t).name.as_ptr()
 }
 
-#[no_mangle]
 pub extern "C" fn note_type_badge(t: c_int) -> *const c_char {
     info(t).badge.as_ptr()
 }
 
 /// # Safety
 /// `badge` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn note_type_from_badge(badge: *const c_char) -> c_int {
     match cstr(badge) {
         Some(b) if !b.is_empty() => TYPES.iter().position(|i| i.badge.to_bytes() == b).map_or(TEXT, |t| t as c_int),

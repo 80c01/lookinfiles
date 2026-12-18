@@ -235,7 +235,6 @@ fn write_node(out: &mut Vec<u8>, n: &Node, level: usize) {
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_to_json(doc: *const IpynbDoc) -> *mut c_char {
     let mut out = Vec::new();
     write_node(&mut out, &(*doc).root, 0);
@@ -306,7 +305,6 @@ impl Drop for Json {
 
 /// # Safety
 /// `text` holds len bytes; `error` is NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_parse(text: *const c_char, len: usize, error: *mut *mut c_void) -> *mut IpynbDoc {
     let json = Json(json_value_parse(text, len, error));
     if json.0.is_null() {
@@ -332,7 +330,6 @@ pub unsafe extern "C" fn ipynb_doc_parse(text: *const c_char, len: usize, error:
     Box::into_raw(Box::new(doc))
 }
 
-#[no_mangle]
 pub extern "C" fn ipynb_doc_new() -> *mut IpynbDoc {
     let mut root = node_new(NodeType::Object, None);
     root.set(b"cells", node_new(NodeType::Array, None));
@@ -347,7 +344,6 @@ pub extern "C" fn ipynb_doc_new() -> *mut IpynbDoc {
 
 /// # Safety
 /// `doc` is NULL or an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_free(doc: *mut IpynbDoc) {
     if !doc.is_null() {
         drop(Box::from_raw(doc));
@@ -360,28 +356,24 @@ fn opt_ptr(s: &Option<std::ffi::CString>) -> *const c_char {
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_language(doc: *const IpynbDoc) -> *const c_char {
     opt_ptr(&(*doc).language)
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_file_extension(doc: *const IpynbDoc) -> *const c_char {
     opt_ptr(&(*doc).extension)
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_kernel(doc: *const IpynbDoc) -> *const c_char {
     opt_ptr(&(*doc).kernel)
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_n_cells(doc: *const IpynbDoc) -> c_uint {
     (*doc).n_cells() as c_uint
 }
@@ -396,14 +388,12 @@ fn type_name(t: c_int) -> &'static [u8] {
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_cell_type(doc: *const IpynbDoc, index: c_uint) -> c_int {
     (*doc).cell_type(index)
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_cell_source(doc: *const IpynbDoc, index: c_uint) -> *mut c_char {
     glib::strdup(&(*doc).source(index))
 }
@@ -431,7 +421,6 @@ unsafe extern "C" fn node_attachment(name: *const c_char, data: *mut c_void) -> 
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_cell_markdown(doc: *const IpynbDoc, index: c_uint) -> *mut c_char {
     let source = ipynb_doc_cell_source(doc, index);
     let Some(attachments) = get((*doc).cell(index), b"attachments") else {
@@ -450,7 +439,6 @@ unsafe fn set_source(doc: *mut IpynbDoc, index: c_uint, source: &[u8]) {
 
 /// # Safety
 /// `doc` is an IpynbDoc; `source` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_set_source(doc: *mut IpynbDoc, index: c_uint, source: *const c_char) {
     set_source(doc, index, cstr(source).unwrap_or_default());
 }
@@ -467,7 +455,6 @@ fn ensure_code_members(cell: &mut Node) {
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_set_type(doc: *mut IpynbDoc, index: c_uint, t: c_int) {
     let doc = &mut *doc;
     if doc.cell(index).is_none() || doc.cell_type(index) == t {
@@ -485,7 +472,6 @@ pub unsafe extern "C" fn ipynb_doc_set_type(doc: *mut IpynbDoc, index: c_uint, t
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_cell_execution_count(doc: *const IpynbDoc, index: c_uint) -> c_int {
     match get((*doc).cell(index), b"execution_count") {
         Some(n) if n.kind == NodeType::Raw && n.text.as_deref().is_some_and(|t| t.first().is_some_and(u8::is_ascii_digit)) => {
@@ -636,7 +622,6 @@ unsafe fn rich_output(out: &Node, max_lines: c_uint) -> IpynbOutput {
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_cell_outputs(doc: *const IpynbDoc, index: c_uint, max_lines: c_uint) -> *mut GPtrArray {
     let list = glib::g_ptr_array_new_with_free_func(Some(output_free));
     let outputs = get((*doc).cell(index), b"outputs").filter(|o| o.kind == NodeType::Array);
@@ -687,7 +672,6 @@ fn cell_metadata(cell: &Node) -> Option<&Node> {
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_cell_flag(doc: *const IpynbDoc, index: c_uint, flag: c_int) -> Gboolean {
     let doc = &*doc;
     let Some(meta) = doc.cell(index).and_then(cell_metadata) else {
@@ -708,7 +692,6 @@ pub unsafe extern "C" fn ipynb_doc_cell_flag(doc: *const IpynbDoc, index: c_uint
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_set_cell_flag(doc: *mut IpynbDoc, index: c_uint, flag: c_int, on: Gboolean) -> Gboolean {
     let want = if flag == FLAG_HEADING_COLLAPSED { CELL_MARKDOWN } else { CELL_CODE };
     if (*doc).cell(index).is_none() || (*doc).cell_type(index) != want {
@@ -768,7 +751,6 @@ fn clear_cell(cell: &mut Node) -> bool {
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_clear_outputs(doc: *mut IpynbDoc, index: c_uint) -> Gboolean {
     let doc = &mut *doc;
     if index != c_uint::MAX {
@@ -803,7 +785,6 @@ impl IpynbDoc {
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_insert_cell(doc: *mut IpynbDoc, index: c_uint, t: c_int) -> c_uint {
     let doc = &mut *doc;
     let index = (index as usize).min(doc.n_cells());
@@ -826,7 +807,6 @@ pub unsafe extern "C" fn ipynb_doc_insert_cell(doc: *mut IpynbDoc, index: c_uint
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_remove_cell(doc: *mut IpynbDoc, index: c_uint) {
     let cells = &mut (*doc).cells_mut().children;
     if (index as usize) < cells.len() {
@@ -836,7 +816,6 @@ pub unsafe extern "C" fn ipynb_doc_remove_cell(doc: *mut IpynbDoc, index: c_uint
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_take_cell(doc: *mut IpynbDoc, index: c_uint) -> *mut IpynbCell {
     let cells = &mut (*doc).cells_mut().children;
     if (index as usize) < cells.len() {
@@ -848,7 +827,6 @@ pub unsafe extern "C" fn ipynb_doc_take_cell(doc: *mut IpynbDoc, index: c_uint) 
 
 /// # Safety
 /// `doc` is an IpynbDoc; `cell` a cell taken or copied (owned here).
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_put_cell(doc: *mut IpynbDoc, index: c_uint, cell: *mut IpynbCell) -> c_uint {
     let cells = &mut (*doc).cells_mut().children;
     let index = (index as usize).min(cells.len());
@@ -858,7 +836,6 @@ pub unsafe extern "C" fn ipynb_doc_put_cell(doc: *mut IpynbDoc, index: c_uint, c
 
 /// # Safety
 /// `cell` is NULL or a cell taken or copied.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_cell_free(cell: *mut IpynbCell) {
     if !cell.is_null() {
         drop(Box::from_raw(cell));
@@ -867,14 +844,12 @@ pub unsafe extern "C" fn ipynb_cell_free(cell: *mut IpynbCell) {
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_copy_cell(doc: *const IpynbDoc, index: c_uint) -> *mut IpynbCell {
     (*doc).cell(index).map_or(null_mut(), |c| Box::into_raw(Box::new(c.clone())))
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc; `cell` a cell taken or copied.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_paste_cell(doc: *mut IpynbDoc, index: c_uint, cell: *const IpynbCell) -> c_uint {
     let d = &mut *doc;
     let mut copy = (*cell).clone();
@@ -891,7 +866,6 @@ pub unsafe extern "C" fn ipynb_doc_paste_cell(doc: *mut IpynbDoc, index: c_uint,
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_merge_cells(doc: *mut IpynbDoc, first: c_uint, last: c_uint) -> Gboolean {
     let doc = &mut *doc;
     if last as usize >= doc.n_cells() || first >= last {
@@ -956,7 +930,6 @@ fn add_part(parts: &mut Vec<Vec<u8>>, source: &[u8], mut from: usize, mut to: us
 
 /// # Safety
 /// `source` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_split_source(source: *const c_char, start: c_long, end: c_long) -> *mut *mut c_char {
     let Some(src) = cstr(source) else {
         return null_mut();
@@ -983,7 +956,6 @@ pub unsafe extern "C" fn ipynb_split_source(source: *const c_char, start: c_long
 
 /// # Safety
 /// `doc` is an IpynbDoc; `parts` NULL or a NULL-terminated string array.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_split_cell(doc: *mut IpynbDoc, index: c_uint, parts: *mut *mut c_char) -> c_uint {
     let parts = glib::strv_items(parts);
     let n = parts.len() as c_uint;
@@ -1002,7 +974,6 @@ pub unsafe extern "C" fn ipynb_doc_split_cell(doc: *mut IpynbDoc, index: c_uint,
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_move_cell(doc: *mut IpynbDoc, from: c_uint, to: c_uint) {
     let cells = &mut (*doc).cells_mut().children;
     let n = cells.len();
@@ -1018,14 +989,12 @@ pub unsafe extern "C" fn ipynb_doc_move_cell(doc: *mut IpynbDoc, from: c_uint, t
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_cell_key(doc: *const IpynbDoc, index: c_uint) -> c_uint {
     (*doc).cell(index).map_or(0, |c| c.cell_key)
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_find_cell(doc: *const IpynbDoc, key: c_uint) -> c_int {
     if key == 0 {
         return -1;
@@ -1036,7 +1005,6 @@ pub unsafe extern "C" fn ipynb_doc_find_cell(doc: *const IpynbDoc, key: c_uint) 
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_set_execution_count(doc: *mut IpynbDoc, index: c_uint, count: c_int) {
     if (*doc).cell(index).is_none() || (*doc).cell_type(index) != CELL_CODE {
         return;
@@ -1069,7 +1037,6 @@ fn split_member(obj: &mut Node, key: &[u8]) {
 /// # Safety
 /// `doc` is an IpynbDoc; `json` holds len bytes; `error` NULL or a GError
 /// location.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_append_output(doc: *mut IpynbDoc, index: c_uint, json: *const c_char, len: usize, error: *mut *mut c_void) -> Gboolean {
     if (*doc).cell(index).is_none() || (*doc).cell_type(index) != CELL_CODE {
         set_error(error, b"not a code cell");
@@ -1114,7 +1081,6 @@ pub unsafe extern "C" fn ipynb_doc_append_output(doc: *mut IpynbDoc, index: c_ui
 
 /// # Safety
 /// `doc` is an IpynbDoc.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_kernel_name(doc: *const IpynbDoc) -> *const c_char {
     let spec = get((*doc).root.get(b"metadata"), b"kernelspec");
     match spec.and_then(|s| s.get(b"name")).filter(|n| n.kind == NodeType::String) {
@@ -1151,7 +1117,6 @@ fn member_json(obj: &Node, key: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `doc` is an IpynbDoc; `kernelspec` and `language_info` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_doc_set_kernel_info(doc: *mut IpynbDoc, kernelspec: *const c_char, language_info: *const c_char) -> Gboolean {
     let doc = &mut *doc;
     if doc.root.get(b"metadata").map_or(true, |m| !m.is_object()) {

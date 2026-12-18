@@ -62,7 +62,6 @@ pub struct DiskRemoteListing {
 }
 
 /// The shell command listing the folder, then every entry below it
-#[no_mangle]
 pub extern "C" fn disk_remote_command(one_filesystem: Gboolean) -> *mut c_char {
     let text = format!(
         "find \"$PWD\" -maxdepth 0 -printf '%y %s %b %T@ %D %i %n .\\0' 2>/dev/null && \
@@ -80,7 +79,6 @@ unsafe extern "C" fn free(p: *mut c_void) {
     glib::g_free(p);
 }
 
-#[no_mangle]
 pub extern "C" fn disk_remote_listing_new() -> *mut DiskRemoteListing {
     // SAFETY: GLib calls; the listing is freed by disk_remote_listing_free()
     unsafe {
@@ -91,7 +89,6 @@ pub extern "C" fn disk_remote_listing_new() -> *mut DiskRemoteListing {
 
 /// # Safety
 /// `l` is NULL or from disk_remote_listing_new()
-#[no_mangle]
 pub unsafe extern "C" fn disk_remote_listing_free(l: *mut DiskRemoteListing) {
     if l.is_null() {
         return;
@@ -104,7 +101,6 @@ pub unsafe extern "C" fn disk_remote_listing_free(l: *mut DiskRemoteListing) {
 ///
 /// # Safety
 /// `l` is a listing, `record` NULL or a C string, `rel_out` NULL or writable
-#[no_mangle]
 pub unsafe extern "C" fn disk_remote_listing_add(l: *mut DiskRemoteListing, record: *const c_char, rel_out: *mut *const c_char) -> Gboolean {
     if record.is_null() || *record == 0 || *record.add(1) != b' ' as c_char {
         return 0;
@@ -181,7 +177,6 @@ pub unsafe extern "C" fn disk_remote_listing_add(l: *mut DiskRemoteListing, reco
 ///
 /// # Safety
 /// `l` is NULL or a listing
-#[no_mangle]
 pub unsafe extern "C" fn disk_remote_listing_root(l: *const DiskRemoteListing) -> *const GStatBuf {
     if !l.is_null() && (*l).has_root {
         &(*l).root
@@ -194,7 +189,6 @@ pub unsafe extern "C" fn disk_remote_listing_root(l: *const DiskRemoteListing) -
 ///
 /// # Safety
 /// `l` is NULL or a listing, `rel` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn disk_remote_listing_dir(l: *const DiskRemoteListing, rel: *const c_char) -> *mut GHashTable {
     if l.is_null() {
         return null_mut();

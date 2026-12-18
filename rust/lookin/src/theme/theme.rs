@@ -84,7 +84,6 @@ pub unsafe extern "C" fn theme_add_css(css: *const c_char) {
 
 /// Reload every stylesheet with the palette's current values (after
 /// palette_set())
-#[no_mangle]
 pub extern "C" fn theme_reload() {
     SHEETS.with(|s| {
         for sheet in s.borrow().iter() {
@@ -97,7 +96,6 @@ pub extern "C" fn theme_reload() {
 /// At startup, before any widget: set the palette and fonts to the theme
 /// remembered in theme.ini (the default theme if it is missing or invalid;
 /// problems are reported on stderr). Returns TRUE for a dark theme.
-#[no_mangle]
 pub extern "C" fn theme_apply_saved() -> Gboolean {
     // SAFETY: theme_store's C API, its strings and arrays freed here
     unsafe {
@@ -135,7 +133,6 @@ pub extern "C" fn theme_apply_saved() -> Gboolean {
 
 /// Install the global stylesheet (call once at startup); the sheets of
 /// theme_add_css() win over it, whenever they are added
-#[no_mangle]
 pub extern "C" fn apply_panel_borders() {
     // SAFETY: the stylesheets are C strings of ours
     unsafe {

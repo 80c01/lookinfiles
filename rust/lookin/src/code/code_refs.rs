@@ -166,7 +166,6 @@ unsafe fn page_state(page: *mut Widget) -> *mut RefsPage {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_page(app: *mut AppData) -> *mut Widget {
     if app.is_null() {
         null_mut()
@@ -179,7 +178,6 @@ pub unsafe extern "C" fn code_refs_page(app: *mut AppData) -> *mut Widget {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_search_page(app: *mut AppData) -> *mut Widget {
     if app.is_null() {
         null_mut()
@@ -710,7 +708,6 @@ pub(crate) unsafe fn show_references(app: *mut AppData, tab: *mut EditorTab, mes
 ///
 /// # Safety
 /// `app` is the application's data; `query` and `root` C strings.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_show_searching(app: *mut AppData, query: *const c_char, root: *const c_char) {
     let rpp = ensure_page(app, &mut (*app).search_page, tr_static("Search"));
     if rpp.is_null() {
@@ -773,7 +770,6 @@ unsafe fn set_search(rp: &mut RefsPage, query: *const c_char, refs: *mut gffi::G
 /// # Safety
 /// `app` is the application's data; the strings C strings (note may be
 /// NULL); `refs` an array of CodeReference; `area` NULL or a static table.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_show_search(app: *mut AppData, query: *const c_char, refs: *mut gffi::GPtrArray,
                                                root: *const c_char, how: *const c_char, note: *const c_char,
                                                area: *const SearchArea) {
@@ -789,7 +785,6 @@ pub unsafe extern "C" fn code_refs_show_search(app: *mut AppData, query: *const 
 ///
 /// # Safety
 /// As code_refs_show_search(), `page` NULL or a Search page.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_set_search(page: *mut Widget, query: *const c_char, refs: *mut gffi::GPtrArray,
                                               root: *const c_char, how: *const c_char, note: *const c_char,
                                               area: *const SearchArea) {
@@ -841,7 +836,6 @@ unsafe fn attach_slot(app: *mut AppData, slot: *mut *mut Widget, page: *mut Widg
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_detach_search(app: *mut AppData) -> *mut Widget {
     if app.is_null() {
         null_mut()
@@ -854,7 +848,6 @@ pub unsafe extern "C" fn code_refs_detach_search(app: *mut AppData) -> *mut Widg
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `page` NULL or a Search page.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_attach_search(app: *mut AppData, page: *mut Widget) {
     if !app.is_null() {
         attach_slot(app, &mut (*app).search_page, page);
@@ -868,7 +861,6 @@ pub unsafe extern "C" fn code_refs_attach_search(app: *mut AppData, page: *mut W
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -888,7 +880,6 @@ pub unsafe extern "C" fn code_refs_workspace_hidden(app: *mut AppData, ws: *mut 
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).refs_page.is_null() {
         return;
@@ -902,7 +893,6 @@ pub unsafe extern "C" fn code_refs_workspace_shown(app: *mut AppData, ws: *mut V
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -941,7 +931,6 @@ unsafe fn page_shown(app: *mut AppData, page: *mut Widget) -> bool {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return FALSE;
@@ -961,7 +950,6 @@ pub unsafe extern "C" fn code_refs_close_shown(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_open(app: *mut AppData, search: Gboolean) -> *mut Widget {
     if app.is_null() {
         return null_mut();
@@ -990,7 +978,6 @@ pub unsafe extern "C" fn code_refs_open(app: *mut AppData, search: Gboolean) -> 
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn code_refs_close(app: *mut AppData, search: Gboolean) {
     if app.is_null() {
         return;

@@ -151,7 +151,6 @@ use listing::maybe_list;
 fn maybe_list() {}
 
 /// List the distributions again at the next redraw (F5)
-#[no_mangle]
 pub extern "C" fn machine_wsl_forget() {
     // SAFETY: main thread
     unsafe { mw().listed = false };
@@ -186,7 +185,6 @@ unsafe fn append_distro_row(parent: Row, d: *const WslDistro) {
 ///
 /// # Safety
 /// `local_row` NULL or a row, `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_wsl_append(local_row: Row, app: *mut AppData) {
     let mw = mw();
     mw.app = app;
@@ -210,7 +208,6 @@ pub unsafe extern "C" fn machine_wsl_append(local_row: Row, app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application, `root` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn machine_wsl_restore_expanded(app: *mut AppData, root: Row) {
     if app.is_null() || (*app).tree.is_null() || root.is_null() || mw().collapsed {
         return;
@@ -233,7 +230,6 @@ pub unsafe extern "C" fn machine_wsl_restore_expanded(app: *mut AppData, root: R
 ///
 /// # Safety
 /// `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn machine_wsl_row_toggled(row: Row, expanded: Gboolean) -> Gboolean {
     if !is(row, MACHINE_WSL_ROW) {
         return FALSE;
@@ -243,7 +239,6 @@ pub unsafe extern "C" fn machine_wsl_row_toggled(row: Row, expanded: Gboolean) -
 }
 
 /// Expand or collapse it (next redraw)
-#[no_mangle]
 pub extern "C" fn machine_wsl_set_expanded(expanded: Gboolean) {
     // SAFETY: main thread
     unsafe { mw().collapsed = expanded == FALSE };
@@ -263,7 +258,6 @@ unsafe fn selected(app: *mut AppData) -> Row {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_wsl_owns_selected(app: *mut AppData) -> Gboolean {
     let row = selected(app);
     (is(row, MACHINE_WSL_ROW) || is(row, WSL_DISTRO_ROW)) as Gboolean
@@ -273,7 +267,6 @@ pub unsafe extern "C" fn machine_wsl_owns_selected(app: *mut AppData) -> Gboolea
 ///
 /// # Safety
 /// `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn machine_wsl_find(name: *const c_char) -> *const WslDistro {
     wsl_distros_find(mw().distros, name)
 }
@@ -282,7 +275,6 @@ pub unsafe extern "C" fn machine_wsl_find(name: *const c_char) -> *const WslDist
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_wsl_selected(app: *mut AppData) -> *const WslDistro {
     let row = selected(app);
     if is(row, WSL_DISTRO_ROW) {
@@ -296,7 +288,6 @@ pub unsafe extern "C" fn machine_wsl_selected(app: *mut AppData) -> *const WslDi
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_wsl_activate_selected(app: *mut AppData) {
     let row = selected(app);
     if is(row, MACHINE_WSL_ROW) {
@@ -318,7 +309,6 @@ pub unsafe extern "C" fn machine_wsl_activate_selected(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_wsl_terminal_selected(app: *mut AppData) {
     let d = machine_wsl_selected(app) as *mut WslDistro;
     if d.is_null() {
@@ -354,7 +344,6 @@ unsafe extern "C" fn on_stopped(source: *mut gobject::GObject, res: *mut gio::GA
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn machine_wsl_stop_selected(app: *mut AppData) {
     let d = machine_wsl_selected(app);
     if d.is_null() || (*d).running == FALSE {

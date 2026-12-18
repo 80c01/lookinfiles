@@ -224,7 +224,6 @@ fn notepad_key(keyval: u32, state: u32) -> c_int {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn nav_keys_ctrl_x(keyval: u32, state: u32) -> c_int {
     if state & ALT_MASK != 0 {
         return CANCEL;
@@ -296,7 +295,6 @@ pub fn lookup(style: c_int, prefix: c_int, keyval: u32, state: u32, next: &mut c
 
 /// # Safety
 /// `next_prefix` is NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn nav_keys_lookup(style: c_int, prefix: c_int, keyval: u32, state: u32, next_prefix: *mut c_int) -> c_int {
     let mut next = PREFIX_NONE;
     let a = lookup(style, prefix, keyval, state, &mut next);
@@ -306,7 +304,6 @@ pub unsafe extern "C" fn nav_keys_lookup(style: c_int, prefix: c_int, keyval: u3
     a
 }
 
-#[no_mangle]
 pub extern "C" fn nav_keys_search_lookup(style: c_int, keyval: u32, state: u32) -> c_int {
     let mods = state & CTRL_ALT;
     let shift = state & SHIFT_MASK != 0;
@@ -332,7 +329,6 @@ pub extern "C" fn nav_keys_search_lookup(style: c_int, keyval: u32, state: u32) 
     }
 }
 
-#[no_mangle]
 pub extern "C" fn nav_style_name(style: c_int) -> *const c_char {
     match style {
         VIM => c"Vim",

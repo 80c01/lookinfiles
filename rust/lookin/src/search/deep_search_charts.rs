@@ -268,7 +268,6 @@ unsafe extern "C" fn charts_free(data: *mut c_void) {
 type ButtonHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
 
 /// changed(data, range): the bars chosen changed; range NULL: none
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_charts_new(changed: Option<ChangedFn>, data: *mut c_void) -> *mut Widget {
     let c = Box::into_raw(Box::new(Charts {
         pair: null_mut(),
@@ -331,7 +330,6 @@ pub unsafe extern "C" fn deep_search_charts_new(changed: Option<ChangedFn>, data
 }
 
 /// No file counted, no bar chosen (changed is not called)
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_charts_reset(charts: *mut Widget) {
     let c = of_charts(charts);
     if c.is_null() {
@@ -352,7 +350,6 @@ pub unsafe extern "C" fn deep_search_charts_reset(charts: *mut Widget) {
 }
 
 /// Count hits (DeepHit*, borrowed)
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_charts_add(charts: *mut Widget, hits: *const glib::GPtrArray) {
     let c = of_charts(charts);
     if c.is_null() || hits.is_null() {
@@ -387,7 +384,6 @@ pub unsafe extern "C" fn deep_search_charts_add(charts: *mut Widget, hits: *cons
 }
 
 /// Redraw with what was counted since the last time
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_charts_refresh(charts: *mut Widget) {
     let c = of_charts(charts);
     if c.is_null() || !(*c).dirty {
@@ -402,7 +398,6 @@ pub unsafe extern "C" fn deep_search_charts_refresh(charts: *mut Widget) {
 /// changed(data, side_by_side): the two charts went side by side or one
 /// over the other (the panel width crossed the threshold), so that what
 /// holds them may give them their height again
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_charts_on_layout(charts: *mut Widget, changed: Option<LayoutFn>, data: *mut c_void) {
     let c = of_charts(charts);
     if !c.is_null() {

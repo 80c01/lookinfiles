@@ -196,7 +196,6 @@ unsafe fn bytes<'a>(data: *const c_char, len: usize) -> &'a [u8] {
 
 /// # Safety
 /// `path` is a C string; `head` NULL or len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn git_code_language(path: *const c_char, head: *const c_char, len: usize) -> *const c_char {
     language(cstr(path).unwrap_or_default(), bytes(head, len)).map_or(std::ptr::null(), CStr::as_ptr)
 }
@@ -211,7 +210,6 @@ fn path_generated(path: &[u8]) -> bool {
 
 /// # Safety
 /// `path` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_code_path_generated(path: *const c_char) -> Gboolean {
     path_generated(cstr(path).unwrap_or_default()) as Gboolean
 }
@@ -222,7 +220,6 @@ fn is_binary(data: &[u8]) -> bool {
 
 /// # Safety
 /// `data` is NULL or len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn git_code_is_binary(data: *const c_char, len: usize) -> Gboolean {
     is_binary(bytes(data, len)) as Gboolean
 }
@@ -252,7 +249,6 @@ fn count_lines(data: &[u8]) -> (u64, u64) {
 
 /// # Safety
 /// `data` is NULL or len bytes; `lines` and `nonblank` are locations.
-#[no_mangle]
 pub unsafe extern "C" fn git_code_count_lines(data: *const c_char, len: usize, lines: *mut u64, nonblank: *mut u64) {
     (*lines, *nonblank) = count_lines(bytes(data, len));
 }
@@ -263,7 +259,6 @@ unsafe extern "C" fn lang_free(data: *mut c_void) {
     glib::g_free(data);
 }
 
-#[no_mangle]
 pub extern "C" fn git_code_stats_new() -> *mut GitCodeStats {
     // SAFETY: a zeroed GitCodeStats of g_malloc0, its lists set
     unsafe {
@@ -276,7 +271,6 @@ pub extern "C" fn git_code_stats_new() -> *mut GitCodeStats {
 
 /// # Safety
 /// `s` is NULL or a GitCodeStats of git_code_stats_new().
-#[no_mangle]
 pub unsafe extern "C" fn git_code_stats_free(s: *mut GitCodeStats) {
     let Some(st) = s.as_ref() else { return };
     glib::g_hash_table_destroy(st.by_name);
@@ -322,7 +316,6 @@ unsafe fn add(s: &mut GitCodeStats, path: &[u8], data: &[u8]) {
 
 /// # Safety
 /// `s` is a GitCodeStats; `path` a C string; `data` NULL or len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn git_code_stats_add(s: *mut GitCodeStats, path: *const c_char, data: *const c_char, len: usize) {
     add(&mut *s, cstr(path).unwrap_or_default(), bytes(data, len));
 }
@@ -340,7 +333,6 @@ fn by_lines(a: &GitLangStats, b: &GitLangStats) -> Ordering {
 
 /// # Safety
 /// `s` is a GitCodeStats.
-#[no_mangle]
 pub unsafe extern "C" fn git_code_stats_finish(s: *mut GitCodeStats) {
     let a = &mut *(*s).languages;
     if a.len < 2 {
@@ -481,7 +473,6 @@ unsafe extern "C" fn walk_entry(dir: *const c_char, entry: *const Entry, payload
 /// # Safety
 /// `root` is a C string; `unless_tree` NULL or a C string; `unchanged`
 /// NULL or a location; `cancellable` NULL or a GCancellable.
-#[no_mangle]
 pub unsafe extern "C" fn git_code_stats_read(root: *const c_char, unless_tree: *const c_char, unchanged: *mut Gboolean, cancellable: *mut c_void) -> *mut GitCodeStats {
     if !unchanged.is_null() {
         *unchanged = 0;

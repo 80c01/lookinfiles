@@ -287,7 +287,6 @@ unsafe fn on_head_read(held: &gtk4::TextView, cancelled: &Cell<bool>, generation
 ///
 /// # Safety
 /// `text_view` is a widget, `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn diff_gutter_set_file(text_view: *mut GtkWidget, path: *const c_char) {
     let g = gutter_of(text_view);
     if g.is_null() {
@@ -312,7 +311,6 @@ pub unsafe extern "C" fn diff_gutter_set_file(text_view: *mut GtkWidget, path: *
 ///
 /// # Safety
 /// `text_view` is a widget.
-#[no_mangle]
 pub unsafe extern "C" fn diff_gutter_set_line_numbers(text_view: *mut GtkWidget, first_line: c_int) {
     let g = gutter_of(text_view);
     if g.is_null() {
@@ -330,7 +328,6 @@ pub unsafe extern "C" fn diff_gutter_set_line_numbers(text_view: *mut GtkWidget,
 ///
 /// # Safety
 /// `text_view` is a widget.
-#[no_mangle]
 pub unsafe extern "C" fn diff_gutter_get_line_numbers(text_view: *mut GtkWidget) -> glib::ffi::gboolean {
     let g = gutter_of(text_view);
     (!g.is_null() && (*g).numbers_from >= 0).into()
@@ -340,7 +337,6 @@ pub unsafe extern "C" fn diff_gutter_get_line_numbers(text_view: *mut GtkWidget)
 ///
 /// # Safety
 /// `text_view` is a widget, `n_lines` writable.
-#[no_mangle]
 pub unsafe extern "C" fn diff_gutter_get_marks(text_view: *mut GtkWidget, n_lines: *mut c_uint) -> *const u8 {
     let g = gutter_of(text_view);
     *n_lines = if !g.is_null() && !(*g).marks.is_null() { (*g).n_marks } else { 0 };
@@ -355,7 +351,6 @@ pub unsafe extern "C" fn diff_gutter_get_marks(text_view: *mut GtkWidget, n_line
 ///
 /// # Safety
 /// `text_view` is a widget, `widget` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn diff_gutter_add_companion(text_view: *mut GtkWidget, widget: *mut GtkWidget) {
     let g = gutter_of(text_view);
     if g.is_null() || (*g).companion == widget {
@@ -376,7 +371,6 @@ fn all_gutters() -> Vec<G> {
 }
 
 /// Read the HEAD version again for every text view showing a file
-#[no_mangle]
 pub extern "C" fn diff_gutter_refresh_all() {
     for g in all_gutters() {
         // SAFETY: a gutter leaves the list when freed
@@ -632,7 +626,6 @@ unsafe fn on_gutter_pressed(g: G, gesture: &gtk4::GestureClick, x: f64, y: f64) 
 ///
 /// # Safety
 /// The functions take the data given.
-#[no_mangle]
 pub unsafe extern "C" fn diff_gutter_set_mark_funcs(marks: DiffGutterMarkFunc, click: DiffGutterClickFunc,
                                                     data: *mut c_void) {
     MARK_FUNCS.with(|m| m.set((marks, click, data)));
@@ -645,7 +638,6 @@ pub unsafe extern "C" fn diff_gutter_set_mark_funcs(marks: DiffGutterMarkFunc, c
 ///
 /// # Safety
 /// `text_view` is a widget; the functions take the data given.
-#[no_mangle]
 pub unsafe extern "C" fn diff_gutter_set_fold_funcs(text_view: *mut GtkWidget, fold: DiffGutterFoldFunc,
                                                     click: DiffGutterClickFunc, data: *mut c_void) {
     let g = gutter_of(text_view);
@@ -659,7 +651,6 @@ pub unsafe extern "C" fn diff_gutter_set_fold_funcs(text_view: *mut GtkWidget, f
 }
 
 /// Redraw the marks of every gutter
-#[no_mangle]
 pub extern "C" fn diff_gutter_queue_draw_all() {
     for g in all_gutters() {
         // SAFETY: a gutter leaves the list when freed
@@ -673,7 +664,6 @@ pub extern "C" fn diff_gutter_queue_draw_all() {
 ///
 /// # Safety
 /// `text_view` is a GtkTextView.
-#[no_mangle]
 pub unsafe extern "C" fn diff_gutter_attach(text_view: *mut GtkWidget, live: glib::ffi::gboolean) {
     if !gutter_of(text_view).is_null() {
         return;

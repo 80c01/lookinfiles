@@ -109,7 +109,6 @@ unsafe extern "C" fn entry_free(e: *mut c_void) {
 
 /// # Safety
 /// `c` a client, `path` a C string, `cancel` NULL or a cancellable.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_list_async(c: *mut SftpClient, path: *const c_char, cancel: *mut c_void, done: AsyncReady, data: *mut c_void) {
     let run = Box::into_raw(Box::new(ListRun {
         c: client_ref(c),
@@ -123,7 +122,6 @@ pub unsafe extern "C" fn sftp_client_list_async(c: *mut SftpClient, path: *const
 
 /// # Safety
 /// As sftp_client_finish().
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_list_finish(result: *mut c_void, error: *mut *mut GError) -> *mut GPtrArray {
     g_task_propagate_pointer(result, error).cast()
 }
@@ -289,14 +287,12 @@ unsafe fn on_read_open(c: Client, kind: u8, r: *mut SftpReader, error: *const GE
 
 /// # Safety
 /// As sftp_client_list_async().
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_read_async(c: *mut SftpClient, path: *const c_char, max_bytes: u64, cancel: *mut c_void, done: AsyncReady, data: *mut c_void) {
     sftp_client_read_range_async(c, path, 0, max_bytes, cancel, done, data);
 }
 
 /// # Safety
 /// As sftp_client_list_async().
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_read_range_async(c: *mut SftpClient, path: *const c_char, offset: u64, max_bytes: u64, cancel: *mut c_void, done: AsyncReady, data: *mut c_void) {
     let run = Box::into_raw(Box::new(ReadRun {
         c: client_ref(c),
@@ -322,7 +318,6 @@ pub unsafe extern "C" fn sftp_client_read_range_async(c: *mut SftpClient, path: 
 
 /// # Safety
 /// As sftp_client_finish(); `size` NULL or a location.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_read_finish(result: *mut c_void, size: *mut u64, error: *mut *mut GError) -> *mut c_void {
     let bytes = g_task_propagate_pointer(result, error);
     let s = g_task_get_task_data(result).cast::<u64>();
@@ -523,7 +518,6 @@ unsafe extern "C" fn on_write_lstat(_src: *mut c_void, res: *mut c_void, data: *
 /// # Safety
 /// `c` a client, `path` a C string, `contents` NULL or bytes, `cancel`
 /// NULL or a cancellable.
-#[no_mangle]
 pub unsafe extern "C" fn sftp_client_write_async(c: *mut SftpClient, path: *const c_char, contents: *mut c_void, mode: u32, cancel: *mut c_void, done: AsyncReady, data: *mut c_void) {
     let p = CStr::from_ptr(path);
     let run = Box::into_raw(Box::new(WriteRun {

@@ -59,13 +59,11 @@ fn join(dir: &mut Vec<u8>, name: &[u8]) {
 }
 
 /// ~/.config/lookinfiles/icons. Caller frees.
-#[no_mangle]
 pub extern "C" fn icon_sets_user_dir() -> *mut c_char {
     crate::glib::strdup(&user_dir())
 }
 
 /// Name of the set in use, NULL for the default icons
-#[no_mangle]
 pub extern "C" fn icon_sets_current() -> *const c_char {
     CURRENT.with(|c| c.borrow().id.as_ref().map_or(null(), |s| s.as_ptr()))
 }
@@ -162,7 +160,6 @@ unsafe fn set_paths(paths: &[Vec<u8>], set: impl FnOnce(*const *const c_char)) {
 ///
 /// # Safety
 /// `id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn icon_sets_use(id: *const c_char) {
     let mut id = cstr(id).map(|s| s.to_vec());
     if id.as_deref().is_some_and(|s| s == b"default" || theme_store_icon_set_valid(cstring(s).as_ptr()) == 0) {
@@ -224,7 +221,6 @@ pub unsafe extern "C" fn icon_sets_use(id: *const c_char) {
 
 /// Names of the available sets (built-in, then user sets, sorted, no
 /// duplicates), as a NULL-terminated vector. Free with g_strfreev().
-#[no_mangle]
 pub extern "C" fn icon_sets_list() -> *mut *mut c_char {
     let mut names: Vec<Vec<u8>> = Vec::new();
     for child in resource_children(BUILTIN_PREFIX).unwrap_or_default() {

@@ -765,7 +765,6 @@ unsafe fn header_button(label: &CStr, handler: ClickedHandler, g: *mut FighterGa
 ///
 /// # Safety
 /// `app` is the application's data (or NULL), alive as long as the tab.
-#[no_mangle]
 pub unsafe extern "C" fn game_fighter_create_tab(app: *mut AppData) -> *mut Widget {
     let g = Box::into_raw(Box::new(FighterGame { app, drawing_area: std::ptr::null_mut(),
                                                  info_label: std::ptr::null_mut(), round_label: std::ptr::null_mut(),

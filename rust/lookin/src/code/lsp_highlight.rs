@@ -24,7 +24,6 @@ struct LspHighlight {
 
 /// # Safety
 /// `result` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_highlight_parse(result: *const JsonValue) -> *mut GArray {
     if result.is_null() {
         return null_mut();

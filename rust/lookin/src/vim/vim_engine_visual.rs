@@ -239,7 +239,6 @@ unsafe fn record_visual_dot(e: E, cmd: &VimCmd, r: &VimRange, mode: c_int) {
 
 /// # Safety
 /// `e` NULL or an engine; `start` and `end` GtkTextIters.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_visual_range(e: E, start: *mut gtk::GtkTextIter, end: *mut gtk::GtkTextIter) -> crate::glib::Gboolean {
     if e.is_null() || !is_visual((*e).mode) || (*e).vis_anchor.is_null() {
         return 0;
@@ -252,7 +251,6 @@ pub unsafe extern "C" fn vim_engine_visual_range(e: E, start: *mut gtk::GtkTextI
 
 /// # Safety
 /// `e` NULL or an engine; `start` and `end` iterators of its buffer.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_select(e: E, start: *const gtk::GtkTextIter, end: *const gtk::GtkTextIter) {
     if e.is_null() || gtk::gtk_text_iter_compare(start, end) >= 0 {
         return;

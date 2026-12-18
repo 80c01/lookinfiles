@@ -87,7 +87,6 @@ pub fn squarify(weights: &[f64], area: TreemapRect, out: &mut [TreemapRect]) {
 
 /// # Safety
 /// `weights` holds `n` values and `out` room for `n` rectangles (or out is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn treemap_squarify(weights: *const f64, n: u32, area: TreemapRect, out: *mut TreemapRect) {
     if n == 0 || out.is_null() {
         return;
@@ -98,7 +97,6 @@ pub unsafe extern "C" fn treemap_squarify(weights: *const f64, n: u32, area: Tre
 
 /// # Safety
 /// `r` is NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn treemap_rect_contains(r: *const TreemapRect, x: f64, y: f64) -> Gboolean {
     match r.as_ref() {
         Some(r) => (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) as Gboolean,

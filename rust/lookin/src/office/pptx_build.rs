@@ -609,7 +609,6 @@ unsafe fn add_tree_shapes(slide: &mut Slide, tree: &PptxTree, master: Option<&Pp
 
 /// # Safety
 /// `tree` and `theme` are valid; `layout` and `master` NULL or valid
-#[no_mangle]
 pub unsafe extern "C" fn pptx_build_slide(tree: *const PptxTree, layout: *const PptxTree, master: *const PptxTree, theme: *const PptxTheme, width: f64, height: f64) -> *mut Slide {
     let (tree, layout_r, master_r, theme) = (&*tree, layout.as_ref(), master.as_ref(), &*theme);
     let slide = &mut *slide_new();
@@ -697,7 +696,6 @@ impl LayoutShown for Option<&PptxTree> {
 
 /// # Safety
 /// `notes` is a valid tree
-#[no_mangle]
 pub unsafe extern "C" fn pptx_tree_notes(notes: *const PptxTree) -> *mut c_char {
     for &s in items::<PShape>((*notes).shapes) {
         let s = &*s;

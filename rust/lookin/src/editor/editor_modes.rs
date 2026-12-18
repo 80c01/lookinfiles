@@ -93,7 +93,6 @@ static mut CSS_LOADED: bool = false;
 ///
 /// # Safety
 /// GTK initialized.
-#[no_mangle]
 pub unsafe extern "C" fn editor_modes_load_css() {
     if CSS_LOADED {
         return;
@@ -201,7 +200,6 @@ pub unsafe extern "C" fn editor_modes_load_css() {
 ///
 /// # Safety
 /// `label` a GtkLabel.
-#[no_mangle]
 pub unsafe extern "C" fn editor_bar_label_shrinkable(label: *mut GtkWidget, mode: PangoEllipsizeMode) {
     gtk::gtk_label_set_ellipsize(label.cast(), mode);
 }
@@ -211,7 +209,6 @@ pub unsafe extern "C" fn editor_bar_label_shrinkable(label: *mut GtkWidget, mode
 ///
 /// # Safety
 /// `child` a widget without a parent.
-#[no_mangle]
 pub unsafe extern "C" fn editor_bar_clip(child: *mut GtkWidget) -> *mut GtkWidget {
     let clip = gtk::gtk_scrolled_window_new();
     gtk::gtk_scrolled_window_set_policy(clip.cast(), gtk::GTK_POLICY_EXTERNAL, gtk::GTK_POLICY_NEVER);
@@ -312,7 +309,6 @@ unsafe fn cursor_word(tab: *mut EditorTab) -> *mut c_char {
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or a tab, `new_path` NULL or a
 /// string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorTab, new_path: *const c_char)
                                             -> Gboolean {
     if tab.is_null() || new_path.is_null() || *new_path == 0 {
@@ -419,7 +415,6 @@ unsafe fn selection_or_cursor(tab: *mut EditorTab, start: &mut GtkTextIter, end:
 
 /// # Safety
 /// `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_mode_align_text(tab: *mut EditorTab, just: gtk::GtkJustification, target_width: c_int) {
     if tab.is_null() || (*tab).buffer.is_null() {
         return;
@@ -502,7 +497,6 @@ unsafe fn blank_between(buffer: *mut gtk::GtkTextBuffer, a: &GtkTextIter, b: &Gt
 
 /// # Safety
 /// `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_mode_format_paragraph(tab: *mut EditorTab, target_width: c_int) {
     if tab.is_null() || (*tab).buffer.is_null() {
         return;
@@ -569,7 +563,6 @@ pub unsafe extern "C" fn editor_mode_format_paragraph(tab: *mut EditorTab, targe
 
 /// # Safety
 /// `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_mode_change_case(tab: *mut EditorTab, mode: c_int) {
     if tab.is_null() || (*tab).buffer.is_null() {
         return;
@@ -625,7 +618,6 @@ pub unsafe extern "C" fn editor_mode_change_case(tab: *mut EditorTab, mode: c_in
 
 /// # Safety
 /// `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_mode_indent_selection(tab: *mut EditorTab, unindent: Gboolean) {
     if tab.is_null() || (*tab).buffer.is_null() {
         return;
@@ -678,7 +670,6 @@ unsafe fn show_match(tab: *mut EditorTab, ms: &GtkTextIter, me: &GtkTextIter) {
 
 /// # Safety
 /// `tab` NULL or a tab, `query` NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_mode_find_next(tab: *mut EditorTab, query: *const c_char, forward: Gboolean,
                                                wrap: Gboolean) -> Gboolean {
     if tab.is_null() || (*tab).buffer.is_null() || query.is_null() || *query == 0 {
@@ -739,7 +730,6 @@ unsafe fn replace_range(tab: *mut EditorTab, a: &mut GtkTextIter, b: &mut GtkTex
 
 /// # Safety
 /// `tab` NULL or a tab, `query` and `replacement` NULL or strings.
-#[no_mangle]
 pub unsafe extern "C" fn editor_mode_replace(tab: *mut EditorTab, query: *const c_char, replacement: *const c_char,
                                              replace_all: Gboolean) -> c_int {
     if tab.is_null() || (*tab).buffer.is_null() || query.is_null() || *query == 0 {
@@ -794,7 +784,6 @@ pub unsafe extern "C" fn editor_mode_replace(tab: *mut EditorTab, query: *const 
 
 /// # Safety
 /// `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_mode_goto_line(tab: *mut EditorTab, line: c_int) {
     if tab.is_null() || (*tab).buffer.is_null() {
         return;
@@ -810,7 +799,6 @@ pub unsafe extern "C" fn editor_mode_goto_line(tab: *mut EditorTab, line: c_int)
 
 /// # Safety
 /// `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_mode_get_wrap(tab: *mut EditorTab) -> Gboolean {
     if tab.is_null() || (*tab).view.is_null() {
         return FALSE;
@@ -820,7 +808,6 @@ pub unsafe extern "C" fn editor_mode_get_wrap(tab: *mut EditorTab) -> Gboolean {
 
 /// # Safety
 /// `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_mode_toggle_wrap(tab: *mut EditorTab) -> Gboolean {
     if tab.is_null() || (*tab).view.is_null() {
         return FALSE;
@@ -1025,7 +1012,6 @@ unsafe fn update_line_diagnostic(tab: *mut EditorTab, st: *mut EditorModeState, 
 
 /// # Safety
 /// `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_modes_update_status(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).mode_state.is_null() {
         return;
@@ -1051,7 +1037,6 @@ pub unsafe extern "C" fn editor_modes_update_status(tab: *mut EditorTab) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_modes_refresh_bars(app: *mut AppData) {
     let mut l = if app.is_null() { null_mut() } else { (*app).editors };
     while !l.is_null() {
@@ -1062,7 +1047,6 @@ pub unsafe extern "C" fn editor_modes_refresh_bars(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_modes_refresh_git(app: *mut AppData) {
     let mut l = if app.is_null() { null_mut() } else { (*app).editors };
     while !l.is_null() {
@@ -1123,7 +1107,6 @@ unsafe extern "C" fn can_auto_complete(tab: *mut EditorTab) -> Gboolean {
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or a tab with its view,
 /// buffer and container.
-#[no_mangle]
 pub unsafe extern "C" fn editor_modes_init_tab(app: *mut AppData, tab: *mut EditorTab) {
     if tab.is_null() {
         return;
@@ -1173,7 +1156,6 @@ pub unsafe extern "C" fn editor_modes_init_tab(app: *mut AppData, tab: *mut Edit
 
 /// # Safety
 /// `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_modes_free_tab(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).mode_state.is_null() {
         return;
@@ -1198,7 +1180,6 @@ pub unsafe extern "C" fn editor_modes_free_tab(tab: *mut EditorTab) {
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_modes_apply_mode(app: *mut AppData, tab: *mut EditorTab, mode: EditorMode) {
     if tab.is_null() || (*tab).mode_state.is_null() {
         return;
@@ -1252,7 +1233,6 @@ unsafe fn fixes_final_break(tab: *mut EditorTab) -> bool {
 
 /// # Safety
 /// `tab` a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tab_file_text(tab: *mut EditorTab) -> *mut c_char {
     let (mut start, mut end) = (iter(), iter());
     gtk::gtk_text_buffer_get_bounds((*tab).buffer, &mut start, &mut end);
@@ -1313,7 +1293,6 @@ static HOOKS: EditorWatchHooks =
 
 /// # Safety
 /// Called on the GTK thread.
-#[no_mangle]
 pub unsafe extern "C" fn editor_modes_init_watch_hooks() {
     editor_watch_set_hooks(&HOOKS);
 }
@@ -1407,7 +1386,6 @@ unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorMo
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_modes_handle_key(app: *mut AppData, tab: *mut EditorTab, keyval: c_uint,
                                                  _keycode: c_uint, state: gdk::GdkModifierType) -> Gboolean {
     if tab.is_null() || (*tab).mode_state.is_null() {
@@ -1437,7 +1415,6 @@ pub unsafe extern "C" fn editor_modes_handle_key(app: *mut AppData, tab: *mut Ed
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn editor_modes_claims_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType)
                                                  -> Gboolean {
     if app.is_null() || (*app).window.is_null() || (*app).last_focused_editor.is_null() {
@@ -1457,7 +1434,6 @@ pub unsafe extern "C" fn editor_modes_claims_key(app: *mut AppData, keyval: c_ui
 
 /// # Safety
 /// `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_modes_step_tab(tab: *mut EditorTab, step: c_int) {
     if tab.is_null() || (*tab).container.is_null() {
         return;
@@ -1474,7 +1450,6 @@ pub unsafe extern "C" fn editor_modes_step_tab(tab: *mut EditorTab, step: c_int)
 
 /// # Safety
 /// `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_modes_cancel_pending(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).mode_state.is_null() {
         return;
@@ -1496,7 +1471,6 @@ pub unsafe extern "C" fn editor_modes_cancel_pending(tab: *mut EditorTab) {
 
 /// # Safety
 /// `tab` NULL or a tab, `msg` NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_mode_message(tab: *mut EditorTab, msg: *const c_char) {
     if tab.is_null() || (*tab).mode_state.is_null() {
         return;
@@ -1517,7 +1491,6 @@ pub unsafe extern "C" fn editor_mode_message(tab: *mut EditorTab, msg: *const c_
 ///
 /// # Safety
 /// `tab` a tab with its tab label.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tab_label_update(tab: *mut EditorTab) {
     let image = gtk::gtk_widget_get_first_child((*tab).tab_label);
     let label = gtk::gtk_widget_get_last_child((*tab).tab_label);

@@ -139,7 +139,6 @@ unsafe fn first_notebook(mgr: *mut NotesManager) -> *mut NotebookItem {
     }
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_new_note(app: *mut AppData) {
     let mgr = notes_mgr_of(app);
     if mgr.is_null() {
@@ -182,7 +181,6 @@ pub unsafe extern "C" fn notes_new_note(app: *mut AppData) {
     gffi::g_free(file_path.cast());
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_new_canvas(app: *mut AppData) -> *mut GtkWidget {
     let mgr = notes_mgr_of(app);
     if mgr.is_null() {
@@ -233,7 +231,6 @@ unsafe fn notes_valid_name(name: *const c_char) -> bool {
     !name.is_null() && *name != 0 && *name != b'.' as c_char && libc::strchr(name, b'/' as c_int).is_null()
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_find_or_create(app: *mut AppData, spec: *const c_char) -> *mut c_char {
     let mgr = notes_mgr_of(app);
     if mgr.is_null() || spec.is_null() {
@@ -312,7 +309,6 @@ pub unsafe extern "C" fn notes_find_or_create(app: *mut AppData, spec: *const c_
     file_path
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_new_notebook(app: *mut AppData) {
     let mgr = notes_mgr_of(app);
     if mgr.is_null() {
@@ -362,7 +358,6 @@ unsafe fn reload_preview(app: *mut AppData, note: *mut NoteItem) {
     }
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_convert_selected_type(app: *mut AppData, target_type: c_int) {
     let mut nb: *mut NotebookItem = null_mut();
     let mut note: *mut NoteItem = null_mut();
@@ -408,7 +403,6 @@ pub unsafe extern "C" fn notes_convert_selected_type(app: *mut AppData, target_t
     }
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_export_selected_markdown(app: *mut AppData) {
     let mut nb: *mut NotebookItem = null_mut();
     let mut note: *mut NoteItem = null_mut();
@@ -517,7 +511,6 @@ unsafe fn notes_edit_note(app: *mut AppData, nb: *mut NotebookItem, note: *mut N
     reload_preview(app, note);
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_edit_selected(app: *mut AppData) {
     let mut nb: *mut NotebookItem = null_mut();
     let mut note: *mut NoteItem = null_mut();
@@ -594,7 +587,6 @@ pub unsafe extern "C" fn notes_edit_selected(app: *mut AppData) {
     }
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_move_selected(app: *mut AppData) {
     let mgr = notes_mgr_of(app);
     if mgr.is_null() {
@@ -618,7 +610,6 @@ pub unsafe extern "C" fn notes_move_selected(app: *mut AppData) {
     notes_edit_note(app, src_nb, note, true);
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_delete_selected(app: *mut AppData) {
     let mgr = notes_mgr_of(app);
     if mgr.is_null() {
@@ -701,7 +692,6 @@ pub unsafe extern "C" fn notes_delete_selected(app: *mut AppData) {
     }
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_restore_selected(app: *mut AppData) {
     let mgr = notes_mgr_of(app);
     if mgr.is_null() {
@@ -782,7 +772,6 @@ unsafe extern "C" fn free_trash_item(item: *mut c_void) {
     trash_item_free(item.cast());
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_empty_trash(app: *mut AppData) {
     let mgr = notes_mgr_of(app);
     if mgr.is_null() {
@@ -834,7 +823,6 @@ unsafe fn swap_link(link: *mut crate::notes::notes_store::GList, delta: c_int) -
     true
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_move_reorder(app: *mut AppData, delta: c_int) {
     let mgr = notes_mgr_of(app);
     if mgr.is_null() {
@@ -876,7 +864,6 @@ unsafe extern "C" fn compare_notebooks_desc(a: *const c_void, b: *const c_void) 
     -compare_notebooks_asc(a, b)
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_toggle_sort(app: *mut AppData) {
     let mgr = notes_mgr_of(app);
     if mgr.is_null() {
@@ -906,7 +893,6 @@ pub unsafe extern "C" fn notes_toggle_sort(app: *mut AppData) {
 }
 
 /// TRUE when a notebook is expanded: the collapse / expand toggle collapses
-#[no_mangle]
 pub unsafe extern "C" fn notes_any_expanded(app: *mut AppData) -> Gboolean {
     let mgr = notes_mgr_of(app);
     let mut l = if mgr.is_null() { null_mut() } else { (*mgr).notebooks };
@@ -919,7 +905,6 @@ pub unsafe extern "C" fn notes_any_expanded(app: *mut AppData) -> Gboolean {
     0
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_toggle_collapse_expand(app: *mut AppData) {
     let mgr = notes_mgr_of(app);
     if mgr.is_null() {
@@ -938,7 +923,6 @@ pub unsafe extern "C" fn notes_toggle_collapse_expand(app: *mut AppData) {
     notes_refresh(app);
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn notes_activate_selected(app: *mut AppData) {
     let mut nb: *mut NotebookItem = null_mut();
     let mut note: *mut NoteItem = null_mut();

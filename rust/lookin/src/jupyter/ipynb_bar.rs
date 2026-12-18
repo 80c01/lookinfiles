@@ -109,7 +109,6 @@ unsafe fn more_menu_new(t: *mut IpynbTab) -> *mut Widget {
 ///
 /// # Safety
 /// `t` is a notebook tab being built.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_bar_new(t: *mut IpynbTab) -> *mut Widget {
     let actions = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 2);
     let kernel_button = ipynb_run_bar(t, actions);

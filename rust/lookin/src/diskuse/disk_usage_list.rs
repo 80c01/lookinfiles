@@ -580,7 +580,6 @@ type KeyHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, 
 ///
 /// # Safety
 /// `app` is the application's data; `handlers` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_list_new(app: *mut AppData, handlers: *const DiskUsageListHandlers) -> *mut Widget {
     let handlers = handlers.as_ref().copied().unwrap_or(DiskUsageListHandlers { activate: None, up: None,
                                                                                  reveal: None, exclude: None,
@@ -628,7 +627,6 @@ pub unsafe extern "C" fn disk_usage_list_new(app: *mut AppData, handlers: *const
 ///
 /// # Safety
 /// `list` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_list_view(list: *mut Widget) -> *mut Widget {
     let dl = list_state(list);
     if dl.is_null() {
@@ -711,7 +709,6 @@ unsafe fn set_rows(dl: &DuList, rows: &mut Vec<Row>, select: *const c_char) {
 ///
 /// # Safety
 /// `list` is NULL or a widget, `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_list_select(list: *mut Widget, name: *const c_char) {
     let dl = list_state(list);
     if !dl.is_null() && !name.is_null() {
@@ -725,7 +722,6 @@ pub unsafe extern "C" fn disk_usage_list_select(list: *mut Widget, name: *const 
 ///
 /// # Safety
 /// `list` is NULL or a widget; `node` NULL or a node; `select` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_list_show_node(list: *mut Widget, node: *mut DiskNode, select: *const c_char) {
     let dl = list_state(list);
     if dl.is_null() {
@@ -761,7 +757,6 @@ pub unsafe extern "C" fn disk_usage_list_show_node(list: *mut Widget, node: *mut
 ///
 /// # Safety
 /// `list` is NULL or a widget; `root` a C string; `snap` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_list_show_progress(list: *mut Widget, root: *const c_char,
                                                        snap: *const DiskScanSnapshot) {
     let dl = list_state(list);
@@ -793,7 +788,6 @@ pub unsafe extern "C" fn disk_usage_list_show_progress(list: *mut Widget, root: 
 ///
 /// # Safety
 /// `list` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_list_clear(list: *mut Widget) {
     let dl = list_state(list);
     if dl.is_null() {
@@ -808,7 +802,6 @@ pub unsafe extern "C" fn disk_usage_list_clear(list: *mut Widget) {
 ///
 /// # Safety
 /// `list` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_list_selected_name(list: *mut Widget) -> *mut c_char {
     let r = selected_row(list_state(list));
     if r.is_null() {

@@ -14,7 +14,6 @@ fn is_generic_title(title: &[u8]) -> bool {
 
 /// # Safety
 /// `language` and `title` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn media_track_label(language: *const c_char, title: *const c_char, index: c_uint) -> *mut c_char {
     let language = cstr(language).filter(|l| !l.is_empty() && !l.eq_ignore_ascii_case(b"und"));
     let title = cstr(title).filter(|t| !t.is_empty() && !is_generic_title(t));
@@ -62,7 +61,6 @@ pub fn subtitle_files<'a>(video_name: &[u8], names: &[&'a [u8]]) -> Vec<&'a [u8]
 /// # Safety
 /// `video_name` is NULL or a C string; `names` is NULL or a NULL-terminated
 /// array of C strings.
-#[no_mangle]
 pub unsafe extern "C" fn media_subtitle_files(video_name: *const c_char, names: *const *const c_char) -> *mut *mut c_char {
     let mut list = Vec::new();
     if !names.is_null() {

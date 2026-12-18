@@ -93,7 +93,6 @@ unsafe extern "C" fn on_popover_closed(popover: *mut gtk::GtkPopover, _data: *mu
 ///
 /// # Safety
 /// `app` NULL or the application's data, `map` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn workspace_menu_popup(app: *mut AppData, map: *mut Widget, x: f64, y: f64, idx: c_int,
                                               close: WorkspaceCloseFn) {
     if app.is_null() || map.is_null() || idx < 0 || idx >= (*app).num_workspaces {

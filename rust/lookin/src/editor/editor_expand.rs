@@ -267,7 +267,6 @@ unsafe extern "C" fn lookup_params(app: *mut AppData, _tab: *mut EditorTab, path
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_expand_run(tab: *mut EditorTab, grow_it: Gboolean, count: c_int) -> Gboolean {
     let x = expand_of(tab, true);
     if x.is_null() || (*tab).mode == EDITOR_MODE_ORGMODE {
@@ -346,7 +345,6 @@ pub unsafe extern "C" fn editor_expand_run(tab: *mut EditorTab, grow_it: Gboolea
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_expand_claims_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType)
                                                   -> Gboolean {
     if tab.is_null() || (*tab).mode_state.is_null() {
@@ -370,7 +368,6 @@ pub unsafe extern "C" fn editor_expand_claims_key(tab: *mut EditorTab, keyval: c
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn editor_expand_handle_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType)
                                                   -> Gboolean {
     if editor_expand_claims_key(tab, keyval, state) == 0 {

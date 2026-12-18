@@ -370,7 +370,6 @@ unsafe fn add_block(ctx: &OdpTextContext, container: *const OdpNode, ls: &mut Li
 /// # Safety
 /// `ctx` is an OdpTextContext; `container` NULL or an OdpNode; `out` an array
 /// (opaque pointers: the Odp types are crate-private)
-#[no_mangle]
 pub unsafe extern "C" fn odp_text_paragraphs(ctx: *const c_void, container: *const c_void, out: *mut GPtrArray) {
     if container.is_null() {
         return;
@@ -445,7 +444,6 @@ unsafe fn cell_fill(c: &OdpCascade) -> u32 {
 
 /// # Safety
 /// `ctx` is an OdpTextContext; `table` an OdpNode
-#[no_mangle]
 pub unsafe extern "C" fn odp_text_table(ctx: *const c_void, table: *const c_void, width: f64, height: f64) -> *mut c_void {
     let (ctx, table) = (&*ctx.cast::<OdpTextContext>(), table.cast::<OdpNode>());
     let mut column_nodes = Vec::new();

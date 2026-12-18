@@ -94,7 +94,6 @@ unsafe fn json_string(s: *const c_char) -> Vec<u8> {
 
 /// # Safety
 /// `command` and `arguments` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn dap_request(seq: i64, command: *const c_char, arguments: *const c_char) -> *mut c_char {
     let mut s = format!("{{\"seq\":{seq},\"type\":\"request\",\"command\":").into_bytes();
     s.extend(json_string(command));
@@ -108,7 +107,6 @@ pub unsafe extern "C" fn dap_request(seq: i64, command: *const c_char, arguments
 
 /// # Safety
 /// `command` and `message` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn dap_response_error(seq: i64, request_seq: i64, command: *const c_char, message: *const c_char) -> *mut c_char {
     let mut s = format!("{{\"seq\":{seq},\"type\":\"response\",\"request_seq\":{request_seq},\"success\":false,\"command\":").into_bytes();
     s.extend(json_string(command));
@@ -120,7 +118,6 @@ pub unsafe extern "C" fn dap_response_error(seq: i64, request_seq: i64, command:
 
 /// # Safety
 /// `adapter_id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn dap_args_initialize(adapter_id: *const c_char) -> *mut c_char {
     let mut s = b"{\"clientID\":\"lookinfiles\",\"clientName\":\"LookinFiles\",\"adapterID\":".to_vec();
     s.extend(json_string(adapter_id));
@@ -135,7 +132,6 @@ pub unsafe extern "C" fn dap_args_initialize(adapter_id: *const c_char) -> *mut 
 /// # Safety
 /// `path` is NULL or a C string; `lines` holds n numbers; `conditions` is
 /// NULL or holds n strings (each NULL or a C string).
-#[no_mangle]
 pub unsafe extern "C" fn dap_args_set_breakpoints(path: *const c_char, lines: *const c_int, conditions: *const *const c_char, n: u32) -> *mut c_char {
     let mut s = b"{\"source\":{\"path\":".to_vec();
     s.extend(json_string(path));
@@ -162,30 +158,25 @@ pub unsafe extern "C" fn dap_args_set_breakpoints(path: *const c_char, lines: *c
     strdup(&s)
 }
 
-#[no_mangle]
 pub extern "C" fn dap_args_thread(thread_id: i64) -> *mut c_char {
     strdup(format!("{{\"threadId\":{thread_id}}}").as_bytes())
 }
 
-#[no_mangle]
 pub extern "C" fn dap_args_stack_trace(thread_id: i64, levels: c_int) -> *mut c_char {
     let levels = if levels > 0 { levels } else { 64 };
     strdup(format!("{{\"threadId\":{thread_id},\"startFrame\":0,\"levels\":{levels}}}").as_bytes())
 }
 
-#[no_mangle]
 pub extern "C" fn dap_args_scopes(frame_id: i64) -> *mut c_char {
     strdup(format!("{{\"frameId\":{frame_id}}}").as_bytes())
 }
 
-#[no_mangle]
 pub extern "C" fn dap_args_variables(reference: i64) -> *mut c_char {
     strdup(format!("{{\"variablesReference\":{reference}}}").as_bytes())
 }
 
 /// # Safety
 /// `expression` and `context` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn dap_args_evaluate(expression: *const c_char, frame_id: i64, context: *const c_char) -> *mut c_char {
     let mut s = b"{\"expression\":".to_vec();
     s.extend(json_string(expression));
@@ -198,7 +189,6 @@ pub unsafe extern "C" fn dap_args_evaluate(expression: *const c_char, frame_id: 
     strdup(&s)
 }
 
-#[no_mangle]
 pub extern "C" fn dap_args_disconnect(terminate: Gboolean) -> *mut c_char {
     let t = if terminate != 0 { "true" } else { "false" };
     strdup(format!("{{\"restart\":false,\"terminateDebuggee\":{t}}}").as_bytes())
@@ -250,7 +240,6 @@ unsafe fn get_bool(obj: *const JsonValue, key: &CStr) -> Gboolean {
 
 /// # Safety
 /// `body` is NULL or a g_malloc'd buffer of len bytes, taken.
-#[no_mangle]
 pub unsafe extern "C" fn dap_message_parse(body: *mut c_char, len: usize) -> *mut DapMessage {
     if body.is_null() {
         return null_mut();
@@ -307,7 +296,6 @@ pub unsafe extern "C" fn dap_message_parse(body: *mut c_char, len: usize) -> *mu
 
 /// # Safety
 /// `msg` is NULL or a message of dap_message_parse().
-#[no_mangle]
 pub unsafe extern "C" fn dap_message_free(msg: *mut DapMessage) {
     let Some(m) = msg.as_ref() else { return };
     if !m.root.is_null() {
@@ -321,7 +309,6 @@ pub unsafe extern "C" fn dap_message_free(msg: *mut DapMessage) {
 
 /// # Safety
 /// `body` is NULL or a JsonValue; `out` a DapCapabilities.
-#[no_mangle]
 pub unsafe extern "C" fn dap_parse_capabilities(body: *const JsonValue, out: *mut DapCapabilities) {
     let out = &mut *out;
     out.configuration_done = get_bool(body, c"supportsConfigurationDoneRequest");
@@ -332,7 +319,6 @@ pub unsafe extern "C" fn dap_parse_capabilities(body: *const JsonValue, out: *mu
 
 /// # Safety
 /// `t` is NULL or a DapThread of this module.
-#[no_mangle]
 pub unsafe extern "C" fn dap_thread_free(t: *mut DapThread) {
     let Some(x) = t.as_ref() else { return };
     glib::g_free(x.name.cast());
@@ -341,7 +327,6 @@ pub unsafe extern "C" fn dap_thread_free(t: *mut DapThread) {
 
 /// # Safety
 /// `f` is NULL or a DapFrame of this module.
-#[no_mangle]
 pub unsafe extern "C" fn dap_frame_free(f: *mut DapFrame) {
     let Some(x) = f.as_ref() else { return };
     glib::g_free(x.name.cast());
@@ -351,7 +336,6 @@ pub unsafe extern "C" fn dap_frame_free(f: *mut DapFrame) {
 
 /// # Safety
 /// `s` is NULL or a DapScope of this module.
-#[no_mangle]
 pub unsafe extern "C" fn dap_scope_free(s: *mut DapScope) {
     let Some(x) = s.as_ref() else { return };
     glib::g_free(x.name.cast());
@@ -360,7 +344,6 @@ pub unsafe extern "C" fn dap_scope_free(s: *mut DapScope) {
 
 /// # Safety
 /// `v` is NULL or a DapVariable of this module.
-#[no_mangle]
 pub unsafe extern "C" fn dap_variable_free(v: *mut DapVariable) {
     let Some(x) = v.as_ref() else { return };
     for p in [x.name, x.value, x.kind] {
@@ -371,7 +354,6 @@ pub unsafe extern "C" fn dap_variable_free(v: *mut DapVariable) {
 
 /// # Safety
 /// `s` is a DapStopped.
-#[no_mangle]
 pub unsafe extern "C" fn dap_stopped_clear(s: *mut DapStopped) {
     let s = &mut *s;
     glib::g_free(s.reason.cast());
@@ -419,7 +401,6 @@ unsafe extern "C" fn variable_free_notify(p: *mut c_void) {
 
 /// # Safety
 /// `body` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn dap_parse_threads(body: *const JsonValue) -> *mut GPtrArray {
     let Some(list) = list_of(body, c"threads") else { return null_mut() };
     let items: Vec<*mut DapThread> = list
@@ -439,7 +420,6 @@ pub unsafe extern "C" fn dap_parse_threads(body: *const JsonValue) -> *mut GPtrA
 
 /// # Safety
 /// `body` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn dap_parse_stack(body: *const JsonValue) -> *mut GPtrArray {
     let Some(list) = list_of(body, c"stackFrames") else { return null_mut() };
     let items: Vec<*mut DapFrame> = list
@@ -459,7 +439,6 @@ pub unsafe extern "C" fn dap_parse_stack(body: *const JsonValue) -> *mut GPtrArr
 
 /// # Safety
 /// `body` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn dap_parse_scopes(body: *const JsonValue) -> *mut GPtrArray {
     let Some(list) = list_of(body, c"scopes") else { return null_mut() };
     let items: Vec<*mut DapScope> = list
@@ -477,7 +456,6 @@ pub unsafe extern "C" fn dap_parse_scopes(body: *const JsonValue) -> *mut GPtrAr
 
 /// # Safety
 /// `body` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn dap_parse_variables(body: *const JsonValue) -> *mut GPtrArray {
     let Some(list) = list_of(body, c"variables") else { return null_mut() };
     let items: Vec<*mut DapVariable> = list
@@ -496,7 +474,6 @@ pub unsafe extern "C" fn dap_parse_variables(body: *const JsonValue) -> *mut GPt
 
 /// # Safety
 /// `body` is NULL or a JsonValue; `lines` NULL or a GArray location.
-#[no_mangle]
 pub unsafe extern "C" fn dap_parse_breakpoints(body: *const JsonValue, lines: *mut *mut GArray) -> *mut GArray {
     let list = list_of(body, c"breakpoints").unwrap_or_default();
     if !lines.is_null() {
@@ -516,7 +493,6 @@ pub unsafe extern "C" fn dap_parse_breakpoints(body: *const JsonValue, lines: *m
 
 /// # Safety
 /// `body` is NULL or a JsonValue; `reference` NULL or a number location.
-#[no_mangle]
 pub unsafe extern "C" fn dap_parse_evaluate(body: *const JsonValue, reference: *mut i64) -> *mut c_char {
     if !reference.is_null() {
         *reference = get_int(body, c"variablesReference", 0);
@@ -526,7 +502,6 @@ pub unsafe extern "C" fn dap_parse_evaluate(body: *const JsonValue, reference: *
 
 /// # Safety
 /// `body` is NULL or a JsonValue; `out` a DapStopped.
-#[no_mangle]
 pub unsafe extern "C" fn dap_parse_stopped(body: *const JsonValue, out: *mut DapStopped) -> Gboolean {
     let out = &mut *out;
     *out = DapStopped { reason: null_mut(), text: null_mut(), thread_id: 0, all_threads: 0 };
@@ -545,7 +520,6 @@ pub unsafe extern "C" fn dap_parse_stopped(body: *const JsonValue, out: *mut Dap
 
 /// # Safety
 /// `body` is NULL or a JsonValue; `category` NULL or a string location.
-#[no_mangle]
 pub unsafe extern "C" fn dap_parse_output(body: *const JsonValue, category: *mut *mut c_char) -> *mut c_char {
     if !category.is_null() {
         *category = dup_string(body, c"category");
@@ -555,14 +529,12 @@ pub unsafe extern "C" fn dap_parse_output(body: *const JsonValue, category: *mut
 
 /// # Safety
 /// `body` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn dap_parse_exited(body: *const JsonValue) -> c_int {
     get_int(body, c"exitCode", -1) as c_int
 }
 
 /// # Safety
 /// `body` is NULL or a JsonValue; the others are locations.
-#[no_mangle]
 pub unsafe extern "C" fn dap_parse_breakpoint_event(body: *const JsonValue, verified: *mut Gboolean, line: *mut c_int, path: *mut *mut c_char) -> Gboolean {
     let bp = if body.is_null() { null() } else { get(body, c"breakpoint") };
     if !is_type(bp, jv::OBJECT) {

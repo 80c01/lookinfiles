@@ -567,7 +567,6 @@ unsafe fn show_errors(ds: &DuStats, st: &DiskStats) {
 ///
 /// # Safety
 /// `stats` is NULL or a widget; `scan` and `git` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_stats_show(stats: *mut Widget, scan: *const DiskScan, git: *const GitSpace,
                                                mode: c_int) {
     let ds = if stats.is_null() {
@@ -631,7 +630,6 @@ unsafe extern "C" fn stats_free(data: *mut c_void) {
 ///
 /// # Safety
 /// The functions take `data`.
-#[no_mangle]
 pub unsafe extern "C" fn disk_usage_stats_new(reveal: Reveal, filter: Filter, search: DiskUsageSearch,
                                               data: *mut c_void) -> *mut Widget {
     let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 4);

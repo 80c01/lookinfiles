@@ -421,7 +421,6 @@ unsafe extern "C" fn on_preview_click(gesture: *mut gtk::GtkGestureClick, n_pres
 }
 
 /// Follow the editor tabs focused in the window
-#[no_mangle]
 pub unsafe extern "C" fn latex_sync_init(app: *mut AppData) {
     if !(*app).latex_sync.is_null() || (*app).window.is_null() {
         return;
@@ -451,7 +450,6 @@ pub unsafe extern "C" fn latex_sync_init(app: *mut AppData) {
 }
 
 /// Follow the Ctrl+Clicks on the preview (app->text_view, once set)
-#[no_mangle]
 pub unsafe extern "C" fn latex_sync_attach_preview(app: *mut AppData) {
     let st = if app.is_null() { null_mut() } else { (*app).latex_sync as *mut LatexSync };
     if st.is_null() || (*app).text_view.is_null() {
@@ -466,7 +464,6 @@ pub unsafe extern "C" fn latex_sync_attach_preview(app: *mut AppData) {
 
 /// A compilation showed its PDF: bring the cursor's line into it once its
 /// pages are in the preview
-#[no_mangle]
 pub unsafe extern "C" fn latex_sync_after_build(app: *mut AppData) {
     let st = (*app).latex_sync as *mut LatexSync;
     if st.is_null() {
@@ -492,7 +489,6 @@ pub unsafe extern "C" fn latex_sync_after_build(app: *mut AppData) {
     query(st, true);
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn latex_sync_free(app: *mut AppData) {
     let st = if app.is_null() { null_mut() } else { (*app).latex_sync as *mut LatexSync };
     if st.is_null() {

@@ -47,7 +47,6 @@ unsafe fn make_read_only(w: *mut Widget) {
 ///
 /// # Safety
 /// `app` NULL or the application, `dir` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_preview_show(app: *mut AppData, dir: *const c_char) -> Gboolean {
     adopt();
     if app.is_null() || (*app).preview_stack.is_null() || dir.is_null() {

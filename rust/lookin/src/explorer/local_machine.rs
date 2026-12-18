@@ -116,7 +116,6 @@ unsafe fn append_disk_row(parent: Row, v: *const DiskVolume) {
 ///
 /// # Safety
 /// `parent` NULL or a row, `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_append_row(parent: Row, app: *mut AppData) -> Row {
     if parent.is_null() {
         return null_mut();
@@ -161,7 +160,6 @@ pub unsafe extern "C" fn local_machine_append_row(parent: Row, app: *mut AppData
 ///
 /// # Safety
 /// `app` NULL or the application, `root` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_restore_expanded(app: *mut AppData, root: Row) {
     if app.is_null() || (*app).tree.is_null() || root.is_null() {
         return;
@@ -187,7 +185,6 @@ pub unsafe extern "C" fn local_machine_restore_expanded(app: *mut AppData, root:
 ///
 /// # Safety
 /// `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_row_toggled(row: Row, expanded: Gboolean) -> Gboolean {
     if is(row, LOCAL_MACHINE_ROW) {
         lm().machine_collapsed = expanded == FALSE;
@@ -201,14 +198,12 @@ pub unsafe extern "C" fn local_machine_row_toggled(row: Row, expanded: Gboolean)
 }
 
 /// The local machine row is expanded
-#[no_mangle]
 pub extern "C" fn local_machine_any_expanded() -> Gboolean {
     // SAFETY: main thread
     unsafe { (!lm().machine_collapsed) as Gboolean }
 }
 
 /// Expand or collapse all its rows (at the next redraw)
-#[no_mangle]
 pub extern "C" fn local_machine_set_expanded(expanded: Gboolean) {
     // SAFETY: main thread
     unsafe {
@@ -221,7 +216,6 @@ pub extern "C" fn local_machine_set_expanded(expanded: Gboolean) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_selected(app: *mut AppData) -> Gboolean {
     (!app.is_null() && is(tree_nav_selected(app), LOCAL_MACHINE_ROW)) as Gboolean
 }
@@ -238,7 +232,6 @@ unsafe fn selected(app: *mut AppData) -> Row {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_owns_selected(app: *mut AppData) -> Gboolean {
     let row = selected(app);
     (is(row, LOCAL_MACHINE_ROW) || is(row, LOCAL_DISKS_ROW) || is(row, LOCAL_DISK_ROW)) as Gboolean
@@ -248,7 +241,6 @@ pub unsafe extern "C" fn local_machine_owns_selected(app: *mut AppData) -> Gbool
 ///
 /// # Safety
 /// `id` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_disk(id: *const c_char) -> *const DiskVolume {
     disk_volumes_find(lm().disks, id)
 }
@@ -258,7 +250,6 @@ pub unsafe extern "C" fn local_machine_disk(id: *const c_char) -> *const DiskVol
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_selected_disk(app: *mut AppData) -> *const DiskVolume {
     let row = selected(app);
     if is(row, LOCAL_DISK_ROW) {
@@ -272,7 +263,6 @@ pub unsafe extern "C" fn local_machine_selected_disk(app: *mut AppData) -> *cons
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_is_current(app: *mut AppData) -> Gboolean {
     (app.is_null() || (*app).current_remote_id.is_null()) as Gboolean
 }
@@ -281,7 +271,6 @@ pub unsafe extern "C" fn local_machine_is_current(app: *mut AppData) -> Gboolean
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_make_current(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -307,7 +296,6 @@ unsafe fn local_folder(app: *mut AppData) -> *mut c_char {
 ///
 /// # Safety
 /// `app` NULL or the application, `dir` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_open_dir(app: *mut AppData, dir: *const c_char) {
     if app.is_null() || dir.is_null() {
         return;
@@ -323,7 +311,6 @@ pub unsafe extern "C" fn local_machine_open_dir(app: *mut AppData, dir: *const c
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_open(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -343,7 +330,6 @@ unsafe fn open_terminal_in(app: *mut AppData, dir: *const c_char) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_open_terminal(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -478,7 +464,6 @@ unsafe fn open_disk(app: *mut AppData, v: *const DiskVolume) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_activate_selected(app: *mut AppData) {
     let row = selected(app);
     if is(row, LOCAL_MACHINE_ROW) {
@@ -497,7 +482,6 @@ pub unsafe extern "C" fn local_machine_activate_selected(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_toggle_selected(app: *mut AppData) {
     let v = local_machine_selected_disk(app);
     if v.is_null() {
@@ -513,7 +497,6 @@ pub unsafe extern "C" fn local_machine_toggle_selected(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn local_machine_terminal_selected(app: *mut AppData) {
     let v = local_machine_selected_disk(app);
     if !v.is_null() && !(*v).path.is_null() {

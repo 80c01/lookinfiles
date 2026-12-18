@@ -23,14 +23,12 @@ struct FoldRange {
 
 /// # Safety
 /// `path` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_fold_params(path: *const c_char) -> *mut c_char {
     lsp_params_document(path)
 }
 
 /// # Safety
 /// `result` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_fold_parse(result: *const JsonValue, n_lines: c_int) -> *mut GArray {
     if result.is_null() || jv::json_value_get_type(result) != jv::ARRAY {
         if !result.is_null() && jv::json_value_get_type(result) == jv::KEYWORD {

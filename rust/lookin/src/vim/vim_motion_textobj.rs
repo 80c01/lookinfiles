@@ -468,7 +468,6 @@ pub unsafe fn textobj(buf: *mut gtk::GtkTextBuffer, obj: u32, around: bool, mut 
 
 /// # Safety
 /// `buf` is the buffer of start and end; `linewise` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn vim_textobj(
     buf: *mut gtk::GtkTextBuffer,
     obj: u32,

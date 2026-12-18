@@ -229,7 +229,6 @@ fn decode_packet(pkt: &[u8], linktype: u32) -> Decoded {
 
 /// # Safety
 /// `info` is NULL or a PcapInfo of pcap_info_parse().
-#[no_mangle]
 pub unsafe extern "C" fn pcap_info_free(info: *mut PcapInfo) {
     let Some(i) = info.as_ref() else { return };
     if !i.packets.is_null() {
@@ -372,7 +371,6 @@ unsafe fn parse_pcapng(data: &[u8], error: *mut *mut c_void) -> *mut PcapInfo {
 
 /// # Safety
 /// `data` is NULL or len bytes; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn pcap_info_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut PcapInfo {
     if data.is_null() || len < 24 {
         return fail(error, &tr("file too small for packet capture"));
@@ -393,7 +391,6 @@ fn format_size(n: u64) -> CString {
 /// # Safety
 /// `doc` is a PreviewDoc; `data` NULL or len bytes; `error` NULL or a
 /// GError location.
-#[no_mangle]
 pub unsafe extern "C" fn pcap_info_append(doc: *mut PreviewDoc, data: *const u8, len: usize, error: *mut *mut c_void) -> Gboolean {
     let info = pcap_info_parse(data, len, error);
     let Some(i) = info.as_ref() else { return 0 };

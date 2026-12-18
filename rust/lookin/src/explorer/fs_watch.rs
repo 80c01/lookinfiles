@@ -142,7 +142,6 @@ unsafe extern "C" fn deferred_refresh(data: *mut c_void) -> Gboolean {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn schedule_refresh(app: *mut AppData) {
     let w = watch_get(app);
     if w.refresh_source == 0 {
@@ -403,7 +402,6 @@ unsafe fn add_single_dir_monitor(app: *mut AppData, path: *const c_char) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn fs_watch_free(app: *mut AppData) {
     if app.is_null() || (*app).fs_watch.is_null() {
         return;
@@ -433,7 +431,6 @@ pub unsafe extern "C" fn fs_watch_free(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn fs_watch_git_changed(app: *mut AppData) {
     watch_get(app).git_dirty = true;
     schedule_refresh(app);
@@ -443,7 +440,6 @@ pub unsafe extern "C" fn fs_watch_git_changed(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn fs_watch_forget_dir_changes(app: *mut AppData) {
     watch_get(app).dir_dirty = false;
 }
@@ -456,7 +452,6 @@ unsafe fn is_dir_or_remote(p: *const c_char) -> bool {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn sync_directory_monitors(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -520,7 +515,6 @@ pub unsafe extern "C" fn sync_directory_monitors(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn monitor_directory(app: *mut AppData) {
     sync_directory_monitors(app);
 }
@@ -529,7 +523,6 @@ pub unsafe extern "C" fn monitor_directory(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application, `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn monitor_file(app: *mut AppData, path: *const c_char) {
     let w = watch_get(app);
     cancel_monitor(&mut w.file_monitor);

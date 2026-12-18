@@ -247,7 +247,6 @@ fn dup(v: Option<Vec<u8>>) -> *mut c_char {
 
 /// # Safety
 /// `out` is a GString; `*ptr` points to '&' in a C string.
-#[no_mangle]
 pub unsafe extern "C" fn html_text_append_entity(out: *mut glib::GString, ptr: *mut *const c_char) {
     let s = cstr(*ptr).unwrap_or_default();
     let (text, n) = entity(s);
@@ -257,7 +256,6 @@ pub unsafe extern "C" fn html_text_append_entity(out: *mut glib::GString, ptr: *
 
 /// # Safety
 /// `tag_str` and `attr_name` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn html_text_attr(tag_str: *const c_char, attr_name: *const c_char) -> *mut c_char {
     match (cstr(tag_str), cstr(attr_name)) {
         (Some(t), Some(a)) => dup(attr(t, a)),
@@ -268,7 +266,6 @@ pub unsafe extern "C" fn html_text_attr(tag_str: *const c_char, attr_name: *cons
 /// # Safety
 /// `haystack` and `needle` are NULL or C strings; `limit` is NULL or a
 /// pointer into haystack.
-#[no_mangle]
 pub unsafe extern "C" fn html_text_find_case(haystack: *const c_char, needle: *const c_char, limit: *const c_char) -> *const c_char {
     let (Some(h), Some(n)) = (cstr(haystack), cstr(needle)) else { return std::ptr::null() };
     let limit = (!limit.is_null()).then(|| limit as isize - haystack as isize);
@@ -277,21 +274,18 @@ pub unsafe extern "C" fn html_text_find_case(haystack: *const c_char, needle: *c
 
 /// # Safety
 /// `src` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn html_text_strip(src: *const c_char) -> *mut c_char {
     strdup(&cstr(src).map(strip).unwrap_or_default())
 }
 
 /// # Safety
 /// `tag_str` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn html_text_code_lang(tag_str: *const c_char) -> *mut c_char {
     dup(cstr(tag_str).and_then(code_lang))
 }
 
 /// # Safety
 /// `html` and `name` are C strings (NULL html: none).
-#[no_mangle]
 pub unsafe extern "C" fn html_text_meta(html: *const c_char, name: *const c_char) -> *mut c_char {
     match (cstr(html), cstr(name)) {
         (Some(h), Some(n)) => dup(meta(h, n)),

@@ -108,7 +108,6 @@ fn bytes_of(v: &[u8]) -> *mut c_void {
 
 /// # Safety
 /// `data` is NULL or holds len bytes
-#[no_mangle]
 pub unsafe extern "C" fn mail_msg_decompress_rtf(data: *const u8, len: usize) -> *mut c_void {
     if data.is_null() {
         return null_mut();
@@ -190,7 +189,6 @@ unsafe fn prop_time(ole: *mut OleReader, prefix: &[u8], id: u32, header: usize) 
 
 /// # Safety
 /// `kind` and `charset` are NULL or C strings; takes `data`
-#[no_mangle]
 pub unsafe extern "C" fn mail_msg_part_new(kind: *const c_char, charset: *const c_char, data: *mut c_void) -> *mut MailPart {
     let p = glib::g_malloc0(std::mem::size_of::<MailPart>()).cast::<MailPart>();
     (*p).content_type = cstr(kind).map_or(null_mut(), glib::strdup);
@@ -231,14 +229,12 @@ unsafe fn message_new(headers: *const c_char) -> *mut MailMessage {
 
 /// # Safety
 /// `headers` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn mail_msg_message_new(headers: *const c_char) -> *mut MailMessage {
     message_new(headers)
 }
 
 /// # Safety
 /// `data` is NULL or holds len bytes
-#[no_mangle]
 pub unsafe extern "C" fn mail_msg_rtf_part(data: *const u8, len: usize) -> *mut MailPart {
     let raw = mail_msg_decompress_rtf(data, len);
     if raw.is_null() {
@@ -257,7 +253,6 @@ pub unsafe extern "C" fn mail_msg_rtf_part(data: *const u8, len: usize) -> *mut 
 
 /// # Safety
 /// `name` is a C string
-#[no_mangle]
 pub unsafe extern "C" fn mail_msg_guess_type(name: *const c_char) -> *mut c_char {
     let mut uncertain = 0;
     let ct = g_content_type_guess(name, null(), 0, &mut uncertain);
@@ -283,7 +278,6 @@ unsafe fn replace(field: &mut *mut c_char, value: Option<Vec<u8>>) {
 
 /// # Safety
 /// `ole` is an OleReader; `error` NULL or a GError location
-#[no_mangle]
 pub unsafe extern "C" fn mail_msg_read(ole: *mut c_void, max_part: usize, error: *mut *mut c_void) -> *mut MailMessage {
     let ole = ole.cast::<OleReader>();
     let subject = prop_string(ole, b"", 0x0037);

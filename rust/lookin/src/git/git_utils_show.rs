@@ -398,7 +398,6 @@ unsafe fn append_commit_diff(out: *mut GString, repo: *mut Repo, c: *mut Object)
 
 /// # Safety
 /// `root` and `hash` are NULL or C strings
-#[no_mangle]
 pub unsafe extern "C" fn git_show_commit(root: *const c_char, hash: *const c_char) -> *mut c_char {
     if cstr(hash).is_none_or(<[u8]>::is_empty) {
         return null_mut();

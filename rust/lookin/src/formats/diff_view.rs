@@ -228,7 +228,6 @@ pub fn summarize(text: &[u8]) -> Option<Summary> {
 
 /// # Safety
 /// `text` is NULL or a C string (len 0: empty).
-#[no_mangle]
 pub unsafe extern "C" fn diff_summarize(text: *const c_char, len: usize) -> *mut DiffSummary {
     let text = if len > 0 { cstr(text).unwrap_or_default() } else { &[] };
     let Some(s) = summarize(text) else { return null_mut() };
@@ -248,7 +247,6 @@ extern "C" {
 
 /// # Safety
 /// `summary` is NULL or from diff_summarize().
-#[no_mangle]
 pub unsafe extern "C" fn diff_summary_free(summary: *mut DiffSummary) {
     if summary.is_null() {
         return;
@@ -309,7 +307,6 @@ unsafe fn append_summary(doc: *mut PreviewDoc, s: &Summary) {
 
 /// # Safety
 /// `doc` is a PreviewDoc; `text` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn diff_view_append(doc: *mut PreviewDoc, text: *const c_char, len: usize) -> Gboolean {
     let all = cstr(text).unwrap_or_default();
     let Some(summary) = summarize(if len > 0 { all } else { &[] }) else { return 0 };

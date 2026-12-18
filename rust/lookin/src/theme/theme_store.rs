@@ -253,7 +253,6 @@ extern "C" {
 
 /// # Safety
 /// `data` is NULL or a Theme.
-#[no_mangle]
 pub unsafe extern "C" fn theme_free(data: *mut c_void) {
     let t = data.cast::<Theme>();
     if t.is_null() {
@@ -287,7 +286,6 @@ fn icon_set_valid(name: &[u8]) -> bool {
 
 /// # Safety
 /// `name` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn theme_store_icon_set_valid(name: *const c_char) -> Gboolean {
     cstr(name).is_some_and(icon_set_valid) as Gboolean
 }
@@ -450,7 +448,6 @@ unsafe fn parse(text: *const c_char, path: *const c_char, error: *mut *mut c_voi
 /// # Safety
 /// `text` is a C string; `path` NULL or a C string; `error` NULL or a
 /// GError location.
-#[no_mangle]
 pub unsafe extern "C" fn theme_parse(text: *const c_char, path: *const c_char, error: *mut *mut c_void) -> *mut Theme {
     if text.is_null() {
         glib::return_if_fail_warning(c"theme_parse", c"text != NULL");
@@ -471,7 +468,6 @@ unsafe fn themes_of<'a>(themes: *mut GPtrArray) -> &'a [*mut Theme] {
 
 /// # Safety
 /// `themes` is NULL or an array of Themes; `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn theme_store_find(themes: *mut GPtrArray, name: *const c_char) -> *mut Theme {
     let Some(name) = cstr(name) else {
         return null_mut();
@@ -519,7 +515,6 @@ unsafe fn add_bundled_themes(themes: *mut GPtrArray) {
 
 /// # Safety
 /// `dir` NULL or a C string; `errors` NULL or an array of strings.
-#[no_mangle]
 pub unsafe extern "C" fn theme_store_list(dir: *const c_char, errors: *mut GPtrArray) -> *mut GPtrArray {
     let themes = glib::g_ptr_array_new_with_free_func(Some(theme_free));
     for text in BUILTIN_THEMES {
@@ -580,7 +575,6 @@ fn set_icon_set(value: *mut c_char) {
     unsafe { glib::g_free(old.cast()) };
 }
 
-#[no_mangle]
 pub extern "C" fn theme_store_icon_set() -> *const c_char {
     CURRENT_ICON_SET.load(Ordering::Relaxed)
 }
@@ -588,7 +582,6 @@ pub extern "C" fn theme_store_icon_set() -> *const c_char {
 /// # Safety
 /// `themes` is NULL or an array of Themes; `name` NULL or a C string;
 /// `dark` NULL or writable; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn theme_store_apply(themes: *mut GPtrArray, name: *const c_char, dark: *mut Gboolean, error: *mut *mut c_void) -> Gboolean {
     // The inheritance chain, from the theme to its root
     let mut chain: Vec<*mut Theme> = Vec::new();
@@ -641,7 +634,6 @@ pub unsafe extern "C" fn theme_store_apply(themes: *mut GPtrArray, name: *const 
 
 /// # Safety
 /// `name` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn theme_store_current_to_ini(name: *const c_char, dark: Gboolean) -> *mut c_char {
     let kf = g_key_file_new();
     g_key_file_set_string(kf, c"Theme".as_ptr(), c"name".as_ptr(), name);
@@ -688,7 +680,6 @@ fn slug(name: &[u8]) -> Vec<u8> {
 /// # Safety
 /// `dir` is a C string; `name` NULL or a C string; `error` NULL or a GError
 /// location.
-#[no_mangle]
 pub unsafe extern "C" fn theme_store_save_current(dir: *const c_char, name: *const c_char, dark: Gboolean, error: *mut *mut c_void) -> *mut c_char {
     let n = cstr(name).unwrap_or_default();
     if glib::strip(n).is_empty() {
@@ -720,13 +711,11 @@ unsafe fn config_file(name: &CStr) -> *mut c_char {
     path
 }
 
-#[no_mangle]
 pub extern "C" fn theme_store_user_dir() -> *mut c_char {
     // SAFETY: C strings
     unsafe { config_file(c"themes") }
 }
 
-#[no_mangle]
 pub extern "C" fn theme_store_choice_path() -> *mut c_char {
     // SAFETY: C strings
     unsafe { config_file(c"theme.ini") }
@@ -734,7 +723,6 @@ pub extern "C" fn theme_store_choice_path() -> *mut c_char {
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn theme_store_load_choice(path: *const c_char) -> *mut c_char {
     let kf = g_key_file_new();
     let mut name = None;
@@ -766,7 +754,6 @@ unsafe fn save_choice_file(kf: *mut c_void, path: *const c_char, error: *mut *mu
 
 /// # Safety
 /// `path` and `name` are C strings; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn theme_store_save_choice(path: *const c_char, name: *const c_char, error: *mut *mut c_void) -> Gboolean {
     let kf = open_choice_file(path);
     g_key_file_set_string(kf, c"Theme".as_ptr(), c"current".as_ptr(), name);
@@ -777,7 +764,6 @@ pub unsafe extern "C" fn theme_store_save_choice(path: *const c_char, name: *con
 
 /// # Safety
 /// `fonts` is a FontChoice.
-#[no_mangle]
 pub unsafe extern "C" fn font_choice_clear(fonts: *mut FontChoice) {
     let f = &mut *fonts;
     for r in 0..FONT_COUNT {
@@ -788,7 +774,6 @@ pub unsafe extern "C" fn font_choice_clear(fonts: *mut FontChoice) {
 
 /// # Safety
 /// `path` is NULL or a C string; `fonts` a FontChoice.
-#[no_mangle]
 pub unsafe extern "C" fn theme_store_load_fonts(path: *const c_char, fonts: *mut FontChoice) {
     font_choice_clear(fonts);
     let f = &mut *fonts;
@@ -815,7 +800,6 @@ pub unsafe extern "C" fn theme_store_load_fonts(path: *const c_char, fonts: *mut
 /// # Safety
 /// `path` is a C string; `fonts` a FontChoice; `error` NULL or a GError
 /// location.
-#[no_mangle]
 pub unsafe extern "C" fn theme_store_save_fonts(path: *const c_char, fonts: *const FontChoice, error: *mut *mut c_void) -> Gboolean {
     let f = &*fonts;
     let kf = open_choice_file(path);
@@ -835,7 +819,6 @@ pub unsafe extern "C" fn theme_store_save_fonts(path: *const c_char, fonts: *con
 
 /// # Safety
 /// `fonts` is a FontChoice.
-#[no_mangle]
 pub unsafe extern "C" fn theme_store_apply_fonts(fonts: *const FontChoice) {
     for r in 0..FONT_COUNT {
         fonts_set(r as c_int, (*fonts).family[r], (*fonts).size[r]);

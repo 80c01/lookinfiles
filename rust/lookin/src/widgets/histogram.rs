@@ -284,7 +284,6 @@ unsafe extern "C" fn histogram_free(p: *mut c_void) {
     drop(Box::from_raw(p as *mut Shared));
 }
 
-#[no_mangle]
 pub extern "C" fn histogram_new() -> *mut GtkWidget {
     adopt();
     let area = gtk4::DrawingArea::new();
@@ -437,7 +436,6 @@ unsafe fn of_chart(chart: *mut GtkWidget) -> Option<(Shared, gtk4::DrawingArea)>
 ///
 /// # Safety
 /// `chart` is NULL or a widget; bins holds n groups.
-#[no_mangle]
 pub unsafe extern "C" fn histogram_set(chart: *mut GtkWidget, bins: *const HistogramBin, n: c_uint) {
     let Some((s, area)) = of_chart(chart) else { return };
     let copy = |p: *const c_char| (!p.is_null()).then(|| CStr::from_ptr(p).to_owned());
@@ -465,7 +463,6 @@ pub unsafe extern "C" fn histogram_set(chart: *mut GtkWidget, bins: *const Histo
 ///
 /// # Safety
 /// `chart` is NULL or a widget; activate takes data.
-#[no_mangle]
 pub unsafe extern "C" fn histogram_set_activate(chart: *mut GtkWidget, activate: Option<Activate>, data: *mut c_void) {
     let Some((s, area)) = of_chart(chart) else { return };
     {
@@ -481,7 +478,6 @@ pub unsafe extern "C" fn histogram_set_activate(chart: *mut GtkWidget, activate:
 ///
 /// # Safety
 /// `chart` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn histogram_set_selected(chart: *mut GtkWidget, bin: c_int) {
     let Some((s, area)) = of_chart(chart) else { return };
     {
@@ -642,7 +638,6 @@ unsafe extern "C" fn pair_allocate(widget: *mut GtkWidget, width: c_int, height:
 ///
 /// # Safety
 /// `first` and `second` are widgets.
-#[no_mangle]
 pub unsafe extern "C" fn histogram_pair_new(first: *mut GtkWidget, second: *mut GtkWidget) -> *mut GtkWidget {
     adopt();
     // A box for its children, laid out by the pair (no box setters used)
@@ -664,7 +659,6 @@ pub unsafe extern "C" fn histogram_pair_new(first: *mut GtkWidget, second: *mut 
 ///
 /// # Safety
 /// `pair` is NULL or a widget; changed takes data.
-#[no_mangle]
 pub unsafe extern "C" fn histogram_pair_set_changed(pair: *mut GtkWidget, changed: Option<Changed>, data: *mut c_void) {
     if pair.is_null() {
         return;

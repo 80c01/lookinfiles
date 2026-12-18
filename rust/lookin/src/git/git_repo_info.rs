@@ -171,7 +171,6 @@ unsafe fn entry_fields(e: *const c_void) -> (*const c_char, *const c_char, c_int
     }
 }
 
-#[no_mangle]
 pub extern "C" fn git_config_level_title(level: c_int) -> *const c_char {
     match level {
         // TRANSLATORS: where a Git setting comes from
@@ -220,7 +219,6 @@ fn mask_url(url: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `url` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_mask_url(url: *const c_char) -> *mut c_char {
     strdup(&mask_url(cstr(url).unwrap_or_default()))
 }
@@ -232,7 +230,6 @@ fn key_secret(key: &[u8]) -> bool {
 
 /// # Safety
 /// `key` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_config_key_secret(key: *const c_char) -> Gboolean {
     cstr(key).is_some_and(key_secret) as Gboolean
 }
@@ -261,7 +258,6 @@ unsafe extern "C" fn branch_free(data: *mut c_void) {
 
 /// # Safety
 /// `info` is NULL or a GitRepoInfo.
-#[no_mangle]
 pub unsafe extern "C" fn git_repo_info_free(info: *mut GitRepoInfo) {
     let Some(i) = info.as_ref() else { return };
     for p in [i.user_name, i.user_email, i.signing_key, i.repo_config, i.global_config] {
@@ -441,7 +437,6 @@ unsafe fn global_config_path() -> *mut c_char {
 
 /// # Safety
 /// `root` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_repo_info_read(root: *const c_char) -> *mut GitRepoInfo {
     let repo = git_lib_open(root);
     if repo.is_null() {

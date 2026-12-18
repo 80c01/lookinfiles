@@ -147,7 +147,6 @@ fn missing() -> (SshMasterMissingFunc, *mut c_void) {
 
 /// # Safety
 /// `func` NULL or a function, called on the main thread with `data`.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_session_on_master_missing(func: SshMasterMissingFunc, data: *mut c_void) {
     let mut s = settings();
     s.missing_func = func;
@@ -156,14 +155,12 @@ pub unsafe extern "C" fn ssh_session_on_master_missing(func: SshMasterMissingFun
 
 /// # Safety
 /// `prog` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_session_set_program(prog: *const c_char) {
     settings().program = glib::cstr(prog).filter(|p| !p.is_empty()).map(glib::cstring);
 }
 
 /// # Safety
 /// `name` and `value` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_session_set_env(name: *const c_char, value: *const c_char) {
     let Some(name) = glib::cstr(name) else { return };
     let mut s = settings();
@@ -190,7 +187,6 @@ unsafe fn destination(t: *const SshTarget) -> Vec<u8> {
 
 /// # Safety
 /// `t` NULL or a target.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_session_destination(t: *const SshTarget) -> *mut c_char {
     glib::strdup(&destination(t))
 }
@@ -217,7 +213,6 @@ unsafe fn sockets_dir() -> Option<CString> {
     Some(dir)
 }
 
-#[no_mangle]
 pub extern "C" fn ssh_session_can_multiplex() -> Gboolean {
     #[cfg(windows)]
     {
@@ -230,7 +225,6 @@ pub extern "C" fn ssh_session_can_multiplex() -> Gboolean {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn ssh_session_shares_connection() -> Gboolean {
     #[cfg(have_libssh)]
     if ssh_link_enabled() != 0 {
@@ -239,12 +233,10 @@ pub extern "C" fn ssh_session_shares_connection() -> Gboolean {
     ssh_session_can_multiplex()
 }
 
-#[no_mangle]
 pub extern "C" fn ssh_session_has_libssh() -> Gboolean {
     cfg!(have_libssh) as Gboolean
 }
 
-#[no_mangle]
 pub extern "C" fn ssh_session_choose_libssh(choice: c_int) {
     #[cfg(have_libssh)]
     ssh_link_set_enabled(choice);
@@ -252,7 +244,6 @@ pub extern "C" fn ssh_session_choose_libssh(choice: c_int) {
     let _ = choice;
 }
 
-#[no_mangle]
 pub extern "C" fn ssh_session_transport(_target: *const SshTarget) -> c_int {
     #[cfg(have_libssh)]
     if ssh_link_enabled() != 0 {
@@ -286,12 +277,10 @@ unsafe fn control_path(t: *const SshTarget) -> Option<CString> {
 
 /// # Safety
 /// `t` NULL or a target.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_session_control_path(t: *const SshTarget) -> *mut c_char {
     control_path(t).map_or(null_mut(), |p| glib::strdup(p.as_bytes()))
 }
 
-#[no_mangle]
 pub extern "C" fn ssh_session_cleanup_stale() -> c_uint {
     #[allow(unused_mut)]
     let mut removed = 0;
@@ -373,7 +362,6 @@ fn ptr_array(items: &[Vec<u8>]) -> *mut GPtrArray {
 
 /// # Safety
 /// `t` NULL or a target.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_session_options(t: *const SshTarget, flags: c_int) -> *mut GPtrArray {
     ptr_array(&options(t, flags))
 }
@@ -417,7 +405,6 @@ fn file_exists(p: &CStr) -> bool {
 
 /// # Safety
 /// `t` a target.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_session_argv(t: *const SshTarget, flags: c_int) -> *mut GPtrArray {
     #[allow(unused_mut)]
     let mut force_batch = false;
@@ -480,7 +467,6 @@ pub unsafe extern "C" fn ssh_session_argv(t: *const SshTarget, flags: c_int) -> 
 
 /// # Safety
 /// `arg` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_session_quote(arg: *const c_char) -> *mut c_char {
     glib::g_shell_quote(if arg.is_null() { c"".as_ptr() } else { arg })
 }
@@ -495,7 +481,6 @@ unsafe extern "C" fn child_setup(_data: *mut c_void) {
     libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
 }
 
-#[no_mangle]
 pub extern "C" fn ssh_session_launcher(flags: c_int) -> *mut c_void {
     // SAFETY: a new launcher
     unsafe {
@@ -683,7 +668,6 @@ unsafe fn error_message(e: *const GError) -> CString {
 
 /// # Safety
 /// `t` NULL or a target; `ready` NULL or a function.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_master_start(t: *const SshTarget, ready: SshMasterFunc, data: *mut c_void) -> *mut SshMaster {
     let own = |p: *const c_char| glib::cstr(p).map(glib::cstring);
     let m = Box::into_raw(Box::new(SshMaster {
@@ -736,14 +720,12 @@ pub unsafe extern "C" fn ssh_master_start(t: *const SshTarget, ready: SshMasterF
 
 /// # Safety
 /// `m` NULL or a master.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_master_is_up(m: *const SshMaster) -> Gboolean {
     (!m.is_null() && (*m).up) as Gboolean
 }
 
 /// # Safety
 /// `m` NULL or a master, not used after.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_master_stop(m: *mut SshMaster) {
     if m.is_null() {
         return;
@@ -845,7 +827,6 @@ unsafe fn command_link(t: *const SshTarget, error: *mut *mut GError) -> *mut Ssh
 
 /// # Safety
 /// `t` a target, `command` NULL or a C string, `error` NULL or a location.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_spawn(t: *const SshTarget, command: *const c_char, error: *mut *mut GError) -> *mut c_void {
     #[cfg(have_libssh)]
     if ssh_link_enabled() != 0 {
@@ -880,7 +861,6 @@ pub unsafe extern "C" fn ssh_spawn(t: *const SshTarget, command: *const c_char, 
 /// `t` a target, `command` NULL or a C string, `input` NULL or bytes,
 /// `cancel` NULL or a cancellable, `status` and `out` locations, `error`
 /// NULL or a location.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_exec_sync(t: *const SshTarget, command: *const c_char, input: *mut c_void, cancel: *mut c_void, status: *mut c_int, out: *mut *mut c_void, error: *mut *mut GError) -> Gboolean {
     *out = null_mut();
     #[cfg(have_libssh)]
@@ -1008,7 +988,6 @@ unsafe fn link_exec_async(t: *const SshTarget, command: *const c_char, input: *c
 /// # Safety
 /// `t` a target, `command` and `input` NULL or C strings, `cancel` NULL or a
 /// cancellable, `done` NULL or a function.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_exec_async(t: *const SshTarget, command: *const c_char, input: *const c_char, cancel: *mut c_void, done: SshExecFunc, data: *mut c_void) {
     #[cfg(have_libssh)]
     if ssh_link_enabled() != 0 {

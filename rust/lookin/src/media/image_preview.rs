@@ -240,7 +240,6 @@ unsafe extern "C" fn on_image_preview_ready(d: *mut ImageDecoded, user_data: *mu
 ///
 /// # Safety
 /// `app` is the AppData with its text view; name and full are C strings.
-#[no_mangle]
 pub unsafe extern "C" fn render_image_preview(app: *mut AppData, name: *const c_char, full: *const c_char) {
     if !(*app).preview_cancellable.is_null() {
         gio::g_cancellable_cancel((*app).preview_cancellable);
@@ -264,7 +263,6 @@ pub unsafe extern "C" fn render_image_preview(app: *mut AppData, name: *const c_
 ///
 /// # Safety
 /// `app` is the AppData; paths NULL or a NULL-terminated array of C strings.
-#[no_mangle]
 pub unsafe extern "C" fn image_preview_prefetch(app: *mut AppData, paths: *const *const c_char) {
     // Another file is shown fitted, at the zoom of 1 (show_selected_row())
     let size = preview_size(app, FALSE, 1.0);
@@ -310,7 +308,6 @@ const KEY_KP_0: c_uint = 0xffb0;
 ///
 /// # Safety
 /// `app` is the AppData.
-#[no_mangle]
 pub unsafe extern "C" fn image_preview_zoom_key(app: *mut AppData, keyval: c_uint) -> gl::gboolean {
     if !zoomable(app) {
         return FALSE;
@@ -398,7 +395,6 @@ unsafe fn connect(instance: *mut c_void, signal: &CStr, handler: *const (), data
 ///
 /// # Safety
 /// `app` is the AppData; text_view a GtkTextView.
-#[no_mangle]
 pub unsafe extern "C" fn image_preview_attach_menu(app: *mut AppData, text_view: *mut gtk::GtkWidget) {
     let group = gio::g_simple_action_group_new();
     let action = gio::g_simple_action_new(c"copy-image".as_ptr(), null());
@@ -429,7 +425,6 @@ pub unsafe extern "C" fn image_preview_attach_menu(app: *mut AppData, text_view:
 ///
 /// # Safety
 /// `app` is the AppData; text_view a widget.
-#[no_mangle]
 pub unsafe extern "C" fn image_preview_attach_zoom(app: *mut AppData, text_view: *mut gtk::GtkWidget) {
     let scroll = gtk::gtk_event_controller_scroll_new(gtk::GTK_EVENT_CONTROLLER_SCROLL_VERTICAL
                                                       | gtk::GTK_EVENT_CONTROLLER_SCROLL_DISCRETE);

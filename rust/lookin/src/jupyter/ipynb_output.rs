@@ -311,7 +311,6 @@ unsafe fn output_html(html: *const c_char, doc_path: *const c_char) -> *mut Widg
 ///
 /// # Safety
 /// `o` an IpynbOutput, `context` a widget, `doc_path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_output_new(o: *const IpynbOutput, context: *mut Widget, doc_path: *const c_char) -> *mut Widget {
     ensure_css();
     match (*o).kind {

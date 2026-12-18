@@ -115,14 +115,12 @@ impl GitGraph {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn git_graph_new() -> *mut GitGraph {
     Box::into_raw(Box::default())
 }
 
 /// # Safety
 /// `g` is NULL or from git_graph_new().
-#[no_mangle]
 pub unsafe extern "C" fn git_graph_free(g: *mut GitGraph) {
     if !g.is_null() {
         drop(Box::from_raw(g));
@@ -132,7 +130,6 @@ pub unsafe extern "C" fn git_graph_free(g: *mut GitGraph) {
 /// # Safety
 /// `g` is from git_graph_new(); `hash` a C string; `parents` NULL or a
 /// NULL-terminated array of C strings.
-#[no_mangle]
 pub unsafe extern "C" fn git_graph_add(g: *mut GitGraph, hash: *const c_char, parents: *const *const c_char) -> *mut GitGraphRow {
     let mut list: Vec<&[u8]> = Vec::new();
     if !parents.is_null() {

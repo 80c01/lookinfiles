@@ -170,7 +170,6 @@ fn toggle(text: &[u8], s: &Markers) -> Vec<u8> {
 
 /// # Safety
 /// `name` is NULL or a C string; `out` is NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn line_comment_syntax(name: *const c_char, out: *mut LineCommentSyntax) -> Gboolean {
     match (cstr(name).and_then(syntax), out.is_null()) {
         (Some(s), false) => {
@@ -183,7 +182,6 @@ pub unsafe extern "C" fn line_comment_syntax(name: *const c_char, out: *mut Line
 
 /// # Safety
 /// `text` is NULL or a C string; `syntax` is NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn line_comment_toggle(text: *const c_char, syntax: *const LineCommentSyntax) -> *mut c_char {
     let Some(text) = cstr(text) else { return strdup(b"") };
     let Some(s) = syntax.as_ref() else { return strdup(text) };

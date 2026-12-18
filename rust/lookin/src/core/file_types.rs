@@ -77,7 +77,6 @@ fn ext_of(name: &[u8]) -> &[u8] {
 
 /// # Safety
 /// `name` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn file_extension(name: *const c_char) -> *const c_char {
     let Some(n) = cstr(name) else { return c"".as_ptr() };
     match n.iter().rposition(|&c| c == b'.') {
@@ -166,7 +165,6 @@ name_test! {
 
 /// # Safety
 /// `name` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn is_renderable_file(name: *const c_char) -> Gboolean {
     let n = cstr(name);
     (is_markdown(n) || is_html(n) || is_org(n) || is_image(n) || is_pdf(n) || is_postscript(n) || is_dvi(n) || is_video(n) || is_audio(n) || is_word(n)) as Gboolean
@@ -229,7 +227,6 @@ fn head_is_ps(head: &[u8]) -> bool {
 
 /// # Safety
 /// `head` is NULL or holds len bytes
-#[no_mangle]
 pub unsafe extern "C" fn head_is_postscript(head: *const u8, len: usize) -> Gboolean {
     (!head.is_null() && head_is_ps(std::slice::from_raw_parts(head, len))) as Gboolean
 }
@@ -240,7 +237,6 @@ fn head_is_dvi_of(name: Option<&[u8]>, head: &[u8]) -> bool {
 
 /// # Safety
 /// `name` is NULL or a C string; `head` NULL or holds len bytes
-#[no_mangle]
 pub unsafe extern "C" fn head_is_dvi(name: *const c_char, head: *const u8, len: usize) -> Gboolean {
     (!head.is_null() && head_is_dvi_of(cstr(name), std::slice::from_raw_parts(head, len))) as Gboolean
 }
@@ -314,7 +310,6 @@ fn kind_from_name(n: Option<&[u8]>) -> c_int {
 
 /// # Safety
 /// `name` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn file_kind_from_name(name: *const c_char) -> c_int {
     kind_from_name(cstr(name))
 }
@@ -323,12 +318,10 @@ fn is_media(kind: c_int) -> bool {
     matches!(kind, IMAGE | PDF | VIDEO | AUDIO)
 }
 
-#[no_mangle]
 pub extern "C" fn file_kind_is_media(kind: c_int) -> Gboolean {
     is_media(kind) as Gboolean
 }
 
-#[no_mangle]
 pub extern "C" fn file_kind_is_renderable(kind: c_int) -> Gboolean {
     (kind != TEXT && kind != BINARY) as Gboolean
 }
@@ -339,12 +332,10 @@ fn is_text_kind(kind: c_int) -> bool {
     matches!(kind, TEXT | MARKDOWN | HTML | ORG | CSV | JSON | XML | TOML | YAML | NOTEBOOK | DIFF | LOG | CALENDAR | CONTACT | DESKTOP | MANPAGE | RTF | MAIL | TRANSLATION)
 }
 
-#[no_mangle]
 pub extern "C" fn file_kind_is_text(kind: c_int) -> Gboolean {
     is_text_kind(kind) as Gboolean
 }
 
-#[no_mangle]
 pub extern "C" fn file_kind_label(kind: c_int) -> *const c_char {
     // The untranslated names (NC_() in C): shown with g_dpgettext2()
     let label: &CStr = match kind {
@@ -433,7 +424,6 @@ fn looks_like_text(head: &[u8]) -> bool {
 
 /// # Safety
 /// `head` is NULL or holds len bytes
-#[no_mangle]
 pub unsafe extern "C" fn file_content_is_text(head: *const u8, len: usize) -> Gboolean {
     (head.is_null() || len == 0 || looks_like_text(std::slice::from_raw_parts(head, len))) as Gboolean
 }
@@ -452,7 +442,6 @@ mod magic;
 
 /// # Safety
 /// `name` is NULL or a C string; `head` NULL or holds len bytes
-#[no_mangle]
 pub unsafe extern "C" fn file_kind_detect(name: *const c_char, head: *const u8, len: usize) -> c_int {
     let head = if head.is_null() { None } else { Some(std::slice::from_raw_parts(head, len)) };
     magic::detect(cstr(name), head)
@@ -460,7 +449,6 @@ pub unsafe extern "C" fn file_kind_detect(name: *const c_char, head: *const u8, 
 
 /// # Safety
 /// `path` and `name` are NULL or C strings
-#[no_mangle]
 pub unsafe extern "C" fn file_kind_of_path(path: *const c_char, name: *const c_char) -> c_int {
     use std::io::Read;
     let Some(p) = cstr(path) else { return file_kind_from_name(name) };
@@ -479,7 +467,6 @@ pub unsafe extern "C" fn file_kind_of_path(path: *const c_char, name: *const c_c
     magic::detect(cstr(name), Some(&head[..len]))
 }
 
-#[no_mangle]
 pub extern "C" fn file_family_of_kind(kind: c_int) -> c_int {
     match kind {
         MARKDOWN | HTML | ORG | PDF | DOCUMENT | SPREADSHEET | PRESENTATION | EBOOK | NOTEBOOK | RTF | OLE | MAIL => FAMILY_DOCUMENTS,
@@ -495,7 +482,6 @@ pub extern "C" fn file_family_of_kind(kind: c_int) -> c_int {
 
 /// # Safety
 /// `name` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn file_family_from_name(name: *const c_char) -> c_int {
     match cstr(name) {
         Some(n) if !ext_of(n).is_empty() => file_family_of_kind(kind_from_name(Some(n))),
@@ -503,7 +489,6 @@ pub unsafe extern "C" fn file_family_from_name(name: *const c_char) -> c_int {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn file_family_name(family: c_int) -> *const c_char {
     tr_static(match family {
         FAMILY_DOCUMENTS => "Documents",

@@ -40,14 +40,12 @@ impl Drop for LayoutHistoryStack {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn layout_history_stack_new(limit: c_uint, free_fn: Option<GDestroyNotify>) -> *mut LayoutHistoryStack {
     Box::into_raw(Box::new(LayoutHistoryStack { entries: Vec::new(), free_fn, limit: limit.max(2) as usize, pos: 0 }))
 }
 
 /// # Safety
 /// `stack` is NULL or from layout_history_stack_new().
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_stack_free(stack: *mut LayoutHistoryStack) {
     if !stack.is_null() {
         drop(Box::from_raw(stack));
@@ -56,7 +54,6 @@ pub unsafe extern "C" fn layout_history_stack_free(stack: *mut LayoutHistoryStac
 
 /// # Safety
 /// `stack` is NULL or a LayoutHistoryStack.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_stack_clear(stack: *mut LayoutHistoryStack) {
     if let Some(s) = stack.as_mut() {
         s.truncate(0);
@@ -66,7 +63,6 @@ pub unsafe extern "C" fn layout_history_stack_clear(stack: *mut LayoutHistorySta
 
 /// # Safety
 /// `stack` is NULL or a LayoutHistoryStack; it takes `entry`.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_stack_push(stack: *mut LayoutHistoryStack, entry: *mut c_void) {
     let Some(s) = stack.as_mut() else { return };
     if entry.is_null() {
@@ -93,21 +89,18 @@ fn can_forward(s: &LayoutHistoryStack) -> bool {
 
 /// # Safety
 /// `stack` is NULL or a LayoutHistoryStack.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_stack_can_back(stack: *const LayoutHistoryStack) -> Gboolean {
     stack.as_ref().is_some_and(can_back) as Gboolean
 }
 
 /// # Safety
 /// `stack` is NULL or a LayoutHistoryStack.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_stack_can_forward(stack: *const LayoutHistoryStack) -> Gboolean {
     stack.as_ref().is_some_and(can_forward) as Gboolean
 }
 
 /// # Safety
 /// `stack` is NULL or a LayoutHistoryStack.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_stack_current(stack: *const LayoutHistoryStack) -> *mut c_void {
     match stack.as_ref() {
         Some(s) if !s.entries.is_empty() => s.entries[s.pos],
@@ -117,7 +110,6 @@ pub unsafe extern "C" fn layout_history_stack_current(stack: *const LayoutHistor
 
 /// # Safety
 /// `stack` is NULL or a LayoutHistoryStack.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_stack_back(stack: *mut LayoutHistoryStack) -> *mut c_void {
     match stack.as_mut() {
         Some(s) if can_back(s) => {
@@ -130,7 +122,6 @@ pub unsafe extern "C" fn layout_history_stack_back(stack: *mut LayoutHistoryStac
 
 /// # Safety
 /// `stack` is NULL or a LayoutHistoryStack.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_stack_forward(stack: *mut LayoutHistoryStack) -> *mut c_void {
     match stack.as_mut() {
         Some(s) if can_forward(s) => {
@@ -143,14 +134,12 @@ pub unsafe extern "C" fn layout_history_stack_forward(stack: *mut LayoutHistoryS
 
 /// # Safety
 /// `stack` is NULL or a LayoutHistoryStack.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_stack_length(stack: *const LayoutHistoryStack) -> c_uint {
     stack.as_ref().map_or(0, |s| s.entries.len() as c_uint)
 }
 
 /// # Safety
 /// `stack` is NULL or a LayoutHistoryStack.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_stack_position(stack: *const LayoutHistoryStack) -> c_uint {
     match stack.as_ref() {
         Some(s) if !s.entries.is_empty() => s.pos as c_uint,
@@ -208,7 +197,6 @@ unsafe fn same_text<N>(a: *const c_char, b: *const c_char, parse: unsafe extern 
 
 /// # Safety
 /// `a` and `b` are NULL or SavedLayouts.
-#[no_mangle]
 pub unsafe extern "C" fn layout_history_same_panels(a: *const SavedLayout, b: *const SavedLayout) -> Gboolean {
     if a == b {
         return 1;

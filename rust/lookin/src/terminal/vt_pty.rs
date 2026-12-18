@@ -334,7 +334,6 @@ pub use imp::VtPty;
 /// `argv` is a NULL-terminated vector of C strings; `cwd` NULL or a C
 /// string; `envv` NULL or a NULL-terminated vector; `pid` NULL or a GPid
 /// location; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vt_pty_spawn(
     argv: *mut *mut c_char,
     cwd: *const c_char,
@@ -355,21 +354,18 @@ pub unsafe extern "C" fn vt_pty_spawn(
 
 /// # Safety
 /// `pty` is NULL or a pty; `data` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn vt_pty_write(pty: *mut VtPty, data: *const c_char, len: usize) {
     imp::write(pty, data, len);
 }
 
 /// # Safety
 /// `pty` is NULL or a pty.
-#[no_mangle]
 pub unsafe extern "C" fn vt_pty_resize(pty: *mut VtPty, cols: c_int, rows: c_int) {
     imp::resize(pty, cols, rows);
 }
 
 /// # Safety
 /// `pty` is NULL or a pty, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn vt_pty_free(pty: *mut VtPty) {
     imp::free(pty);
 }

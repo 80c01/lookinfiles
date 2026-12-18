@@ -48,7 +48,6 @@ extern "C" {
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
 }
 
-#[no_mangle]
 pub extern "C" fn debug_config_new() -> *mut DebugConfig {
     // SAFETY: a g_malloc'd structure filled at once
     unsafe {
@@ -70,7 +69,6 @@ pub extern "C" fn debug_config_new() -> *mut DebugConfig {
 
 /// # Safety
 /// `c` is NULL or from debug_config_new().
-#[no_mangle]
 pub unsafe extern "C" fn debug_config_free(c: *mut DebugConfig) {
     if c.is_null() {
         return;
@@ -88,7 +86,6 @@ unsafe fn is_default(c: &DebugConfig) -> bool {
 
 /// # Safety
 /// `file` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn debug_config_store_new(file: *const c_char) -> *mut DebugConfigStore {
     let mut s = DebugConfigStore { file: cstr(file).map(|f| CString::new(f).unwrap_or_default()), configs: HashMap::new() };
     let kf = g_key_file_new();
@@ -142,7 +139,6 @@ pub unsafe extern "C" fn debug_config_store_new(file: *const c_char) -> *mut Deb
 
 /// # Safety
 /// `s` is NULL or from debug_config_store_new().
-#[no_mangle]
 pub unsafe extern "C" fn debug_config_store_free(s: *mut DebugConfigStore) {
     if s.is_null() {
         return;
@@ -155,7 +151,6 @@ pub unsafe extern "C" fn debug_config_store_free(s: *mut DebugConfigStore) {
 
 /// # Safety
 /// `s` is from debug_config_store_new(); `root` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn debug_config_store_get(s: *mut DebugConfigStore, root: *const c_char) -> *mut DebugConfig {
     let key = cstr(root).unwrap_or_default().to_vec();
     *(*s).configs.entry(key).or_insert_with(|| debug_config_new())
@@ -163,7 +158,6 @@ pub unsafe extern "C" fn debug_config_store_get(s: *mut DebugConfigStore, root: 
 
 /// # Safety
 /// `s` is from debug_config_store_new(); `root` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn debug_config_store_has(s: *mut DebugConfigStore, root: *const c_char) -> Gboolean {
     let c = cstr(root).and_then(|r| (*s).configs.get(r).copied());
     c.is_some_and(|c| !is_default(&*c)) as Gboolean
@@ -171,7 +165,6 @@ pub unsafe extern "C" fn debug_config_store_has(s: *mut DebugConfigStore, root: 
 
 /// # Safety
 /// `s` is from debug_config_store_new(); `error` is NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn debug_config_store_save(s: *mut DebugConfigStore, error: *mut *mut c_void) -> Gboolean {
     let s = &*s;
     let Some(file) = &s.file else { return 1 };
@@ -198,7 +191,6 @@ pub unsafe extern "C" fn debug_config_store_save(s: *mut DebugConfigStore, error
 
 /// # Safety
 /// `root` and `text` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn debug_config_path(root: *const c_char, text: *const c_char) -> *mut c_char {
     let Some(text) = cstr(text) else { return null_mut() };
     let t = glib::strip(text);
@@ -227,7 +219,6 @@ pub unsafe extern "C" fn debug_config_path(root: *const c_char, text: *const c_c
 
 /// # Safety
 /// `text` is NULL or a C string; `error` is NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn debug_config_split_args(text: *const c_char, error: *mut *mut c_void) -> *mut *mut c_char {
     let t = cstr(text).unwrap_or_default();
     let start = t.iter().take_while(|&&c| matches!(c, b' ' | b'\t' | b'\n')).count();
@@ -249,7 +240,6 @@ fn is_name(s: &[u8]) -> bool {
 
 /// # Safety
 /// `text` is NULL or a C string; `error` is NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn debug_config_split_env(text: *const c_char, error: *mut *mut c_void) -> *mut *mut c_char {
     let pairs = debug_config_split_args(text, error);
     let mut p = pairs;
@@ -271,7 +261,6 @@ pub unsafe extern "C" fn debug_config_split_env(text: *const c_char, error: *mut
 /// # Safety
 /// `envp` is NULL or a g_strfreev() vector (taken); `pairs` NULL or a
 /// NULL-terminated vector of C strings.
-#[no_mangle]
 pub unsafe extern "C" fn debug_config_merge_env(mut envp: *mut *mut c_char, pairs: *const *const c_char) -> *mut *mut c_char {
     let mut p = pairs;
     while !p.is_null() && !(*p).is_null() {

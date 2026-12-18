@@ -37,7 +37,6 @@ const UNDERLINE_SINGLE: i32 = 1;
 const ORG_LANG_XML: &str = include_str!("org.lang");
 
 /// Install the GtkSourceView 5 org.lang syntax spec (rewrite an older one)
-#[no_mangle]
 pub extern "C" fn orgmode_install_gtksourceview_spec() {
     // SAFETY: GLib calls on C strings made here
     unsafe {
@@ -65,7 +64,6 @@ pub extern "C" fn orgmode_install_gtksourceview_spec() {
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn ensure_orgmode_tags(buffer: *mut gtk::GtkTextBuffer) {
     // Colours and fonts as roles ("@accent"): they follow theme changes
     let create = |name: &CStr, props: &[(&CStr, TagVal)]| {
@@ -127,7 +125,6 @@ pub unsafe extern "C" fn ensure_orgmode_tags(buffer: *mut gtk::GtkTextBuffer) {
 ///
 /// # Safety
 /// `line` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_heading_level(line: *const c_char) -> c_int {
     org_heading_level(line)
 }
@@ -142,7 +139,6 @@ unsafe extern "C" fn ptr_array_unref(data: gffi::gpointer) {
 /// # Safety
 /// `buffer` is a GtkTextBuffer, `view` NULL or a GtkTextView, `out` from
 /// org_render_parse(), `line_maps` its GPtrArray of OrgLineInfo.
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_show(
     buffer: *mut gtk::GtkTextBuffer,
     view: *mut gtk::GtkTextView,
@@ -166,7 +162,6 @@ pub unsafe extern "C" fn orgmode_show(
 /// # Safety
 /// `buffer` NULL or a GtkTextBuffer, `view` NULL or a GtkTextView; the
 /// strings NULL or C strings, `folded_lines` NULL or a GHashTable.
-#[no_mangle]
 pub unsafe extern "C" fn render_orgmode_to_buffer(
     buffer: *mut gtk::GtkTextBuffer,
     view: *mut gtk::GtkTextView,
@@ -254,7 +249,6 @@ unsafe fn op_toggle_checkbox(lines: *mut g::GPtrArray, pos: *mut OrgPos, cfg: *m
 ///
 /// # Safety
 /// `file_path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_cycle_todo_at_line(file_path: *const c_char, file_line: c_int) -> Gboolean {
     edit_file_line(file_path, file_line, op_cycle_todo) as Gboolean
 }
@@ -263,7 +257,6 @@ pub unsafe extern "C" fn orgmode_cycle_todo_at_line(file_path: *const c_char, fi
 ///
 /// # Safety
 /// `file_path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_toggle_checkbox_at_line(file_path: *const c_char, file_line: c_int) -> Gboolean {
     edit_file_line(file_path, file_line, op_toggle_checkbox) as Gboolean
 }
@@ -287,7 +280,6 @@ unsafe fn cursor_line_info(app: *mut AppData) -> *mut OrgLineInfo {
 ///
 /// # Safety
 /// `app` is NULL or the AppData.
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_handle_click(app: *mut AppData, x: f64, y: f64) -> Gboolean {
     if app.is_null() || (*app).text_view.is_null() || (*app).buffer.is_null() {
         return 0;
@@ -349,7 +341,6 @@ pub unsafe extern "C" fn orgmode_handle_click(app: *mut AppData, x: f64, y: f64)
 ///
 /// # Safety
 /// `app` is NULL or the AppData.
-#[no_mangle]
 pub unsafe extern "C" fn orgmode_handle_viewer_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
     if app.is_null() || !org_preview(app) {
         return 0;

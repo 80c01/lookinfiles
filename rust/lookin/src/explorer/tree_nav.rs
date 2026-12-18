@@ -21,7 +21,6 @@ type Row = *mut ExplorerRow;
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn tree_nav_selected(app: *mut AppData) -> Row {
     if !app.is_null() && !(*app).tree.is_null() {
         explorer_tree_get_selected((*app).tree)
@@ -35,7 +34,6 @@ pub unsafe extern "C" fn tree_nav_selected(app: *mut AppData) -> Row {
 ///
 /// # Safety
 /// `app` the application, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn select_row(app: *mut AppData, row: Row) {
     if !row.is_null() {
         explorer_tree_select((*app).tree, row);
@@ -61,14 +59,12 @@ unsafe fn selected_position(app: *mut AppData) -> c_int {
 
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn select_first_row(app: *mut AppData) {
     select_position(app, 0);
 }
 
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn select_last_row(app: *mut AppData) {
     select_position(app, explorer_tree_n_visible((*app).tree) as c_int - 1);
 }
@@ -85,14 +81,12 @@ unsafe fn move_selection(app: *mut AppData, delta: c_int) {
 
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn select_next_row(app: *mut AppData) {
     move_selection(app, 1);
 }
 
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn select_prev_row(app: *mut AppData) {
     move_selection(app, -1);
 }
@@ -101,14 +95,12 @@ pub unsafe extern "C" fn select_prev_row(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn page_down_rows(app: *mut AppData) {
     move_selection(app, explorer_tree_page_rows((*app).tree));
 }
 
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn page_up_rows(app: *mut AppData) {
     move_selection(app, -explorer_tree_page_rows((*app).tree));
 }
@@ -117,7 +109,6 @@ pub unsafe extern "C" fn page_up_rows(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn center_selected_row(app: *mut AppData) {
     explorer_tree_scroll_to((*app).tree, tree_nav_selected(app), 0.5);
 }
@@ -126,7 +117,6 @@ pub unsafe extern "C" fn center_selected_row(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn top_selected_row(app: *mut AppData) {
     explorer_tree_scroll_to((*app).tree, tree_nav_selected(app), 0.0);
 }
@@ -135,7 +125,6 @@ pub unsafe extern "C" fn top_selected_row(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn bottom_selected_row(app: *mut AppData) {
     explorer_tree_scroll_to((*app).tree, tree_nav_selected(app), 1.0);
 }
@@ -148,7 +137,6 @@ unsafe fn is_bookmark(row: Row) -> bool {
 ///
 /// # Safety
 /// `app` the application, `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn select_by_name(app: *mut AppData, name: *const c_char) -> Gboolean {
     if name.is_null() {
         return FALSE;
@@ -175,7 +163,6 @@ unsafe extern "C" fn match_path_not_bookmark(row: Row, data: *mut c_void) -> Gbo
 ///
 /// # Safety
 /// `app` the application, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn reveal_row(app: *mut AppData, row: Row) -> Gboolean {
     if row.is_null() {
         return FALSE;
@@ -194,7 +181,6 @@ pub unsafe extern "C" fn reveal_row(app: *mut AppData, row: Row) -> Gboolean {
 ///
 /// # Safety
 /// `app` the application, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn reveal_row_quietly(app: *mut AppData, row: Row) -> Gboolean {
     tree_nav_block_selection_handler(app);
     let shown = reveal_row(app, row);
@@ -215,7 +201,6 @@ unsafe fn find_path(root: Row, full_path: *const c_char) -> Row {
 ///
 /// # Safety
 /// `app` the application, `full_path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn select_by_path(app: *mut AppData, full_path: *const c_char) -> Gboolean {
     if full_path.is_null() {
         return FALSE;
@@ -247,7 +232,6 @@ pub unsafe extern "C" fn select_by_path(app: *mut AppData, full_path: *const c_c
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn tree_nav_block_selection_handler(app: *mut AppData) {
     if !(*app).tree.is_null() && (*app).selection_changed_id != 0 {
         gobject::g_signal_handler_block((*app).tree.cast(), (*app).selection_changed_id);
@@ -256,7 +240,6 @@ pub unsafe extern "C" fn tree_nav_block_selection_handler(app: *mut AppData) {
 
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn tree_nav_unblock_selection_handler(app: *mut AppData) {
     if !(*app).tree.is_null() && (*app).selection_changed_id != 0 {
         gobject::g_signal_handler_unblock((*app).tree.cast(), (*app).selection_changed_id);
@@ -267,7 +250,6 @@ pub unsafe extern "C" fn tree_nav_unblock_selection_handler(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_set_view(app: *mut AppData, view: c_int) -> Gboolean {
     if app.is_null() || (*app).sidebar_view == view {
         return FALSE;

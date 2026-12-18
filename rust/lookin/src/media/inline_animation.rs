@@ -64,7 +64,6 @@ unsafe extern "C" fn cancel_and_unref(cancellable: *mut c_void) {
 ///
 /// # Safety
 /// A pixbuf; NULL or a text view.
-#[no_mangle]
 pub unsafe extern "C" fn inline_image_new(pix: *mut pixbuf::GdkPixbuf, view: *mut gtk4::ffi::GtkTextView)
                                           -> *mut gdkffi::GdkPaintable {
     let texture = texture_new_for_pixbuf(pix);

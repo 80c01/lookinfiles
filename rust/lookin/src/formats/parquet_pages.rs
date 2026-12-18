@@ -657,7 +657,6 @@ unsafe fn format_value(node: &ParquetNode, b: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `node` is a ParquetNode; `bytes` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn parquet_format_value(node: *const ParquetNode, bytes: *const u8, len: usize) -> *mut c_char {
     let b = if len == 0 { &[][..] } else { std::slice::from_raw_parts(bytes, len) };
     glib::strdup(&format_value(&*node, b))
@@ -967,7 +966,6 @@ unsafe fn read_chunk(c: &mut Column, chunk: &ParquetChunk, read: ParquetReadFunc
 /// # Safety
 /// `meta` is a ParquetMeta; `read` reads from `source`; `cells` a
 /// GPtrArray of strings; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn parquet_column_read(meta: *const ParquetMeta, leaf: c_uint, read: ParquetReadFunc, source: *mut c_void, file_size: u64, max_rows: c_uint, cells: *mut GPtrArray, error: *mut *mut c_void) -> Gboolean {
     let meta = &*meta;
     if leaf >= meta.n_leaves {

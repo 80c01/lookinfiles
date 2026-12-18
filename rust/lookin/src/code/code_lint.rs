@@ -54,7 +54,6 @@ fn source_name(kind: c_int) -> Option<&'static std::ffi::CStr> {
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_lint_source_name(path: *const c_char) -> *const c_char {
     if cstr(path).map_or(true, <[u8]>::is_empty) {
         return std::ptr::null();
@@ -156,7 +155,6 @@ unsafe extern "C" fn diagnostic_free(p: *mut c_void) {
 
 /// # Safety
 /// `path` is NULL or a C string; `text` NULL or len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn code_lint_check(path: *const c_char, text: *const c_char, len: usize) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(diagnostic_free));
     let src = code_lint_source_name(path);

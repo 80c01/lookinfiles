@@ -146,7 +146,6 @@ unsafe fn section_state(t: *mut IpynbTab) -> (Vec<c_uint>, Vec<Gboolean>) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_fold_apply(t: *mut IpynbTab) {
     let n = ipynb_doc_n_cells(doc(t));
     if n_views(t) != n {
@@ -189,7 +188,6 @@ unsafe fn set_collapsed(t: *mut IpynbTab, index: c_uint, on: bool) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_fold_toggle_section(t: *mut IpynbTab, index: c_uint) {
     if ipynb_outline_cell_level((*t).doc, index) == 0 {
         return;
@@ -206,7 +204,6 @@ pub unsafe extern "C" fn ipynb_fold_toggle_section(t: *mut IpynbTab, index: c_ui
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_fold_cycle_all(t: *mut IpynbTab) {
     let n = ipynb_doc_n_cells(doc(t));
     let mut all = true;
@@ -243,7 +240,6 @@ pub unsafe extern "C" fn ipynb_fold_cycle_all(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_fold_reveal(t: *mut IpynbTab, index: c_uint) -> Gboolean {
     let n = ipynb_doc_n_cells(doc(t));
     if index >= n || !cell_hidden(t, index) {
@@ -264,7 +260,6 @@ pub unsafe extern "C" fn ipynb_fold_reveal(t: *mut IpynbTab, index: c_uint) -> G
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_fold_step(t: *mut IpynbTab, index: c_uint, step: c_int) -> c_uint {
     let n = n_views(t) as c_int;
     let mut i = (index as c_int).wrapping_add(step);
@@ -287,7 +282,6 @@ unsafe extern "C" fn on_section_clicked(button: *mut gtk::GtkButton, data: *mut 
 ///
 /// # Safety
 /// `t` is a notebook tab, the widgets those of its cell at index.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_fold_add_heading(t: *mut IpynbTab, index: c_uint, view: *mut Widget, head: *mut Widget,
                                                 cell: *mut Widget) {
     ensure_css();
@@ -318,7 +312,6 @@ unsafe fn blank(line: *const c_char) -> bool {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_fold_refresh_source(t: *mut IpynbTab, index: c_uint) {
     let view = view_at(t, index);
     let note = if !view.is_null() { data_widget(view, SRC_NOTE_KEY) } else { null_mut() };
@@ -369,7 +362,6 @@ pub unsafe extern "C" fn ipynb_fold_refresh_source(t: *mut IpynbTab, index: c_ui
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_fold_source_note(t: *mut IpynbTab, index: c_uint) -> *mut Widget {
     let view = view_at(t, index);
     let note = if !view.is_null() { data_widget(view, SRC_NOTE_KEY) } else { null_mut() };
@@ -399,7 +391,6 @@ unsafe extern "C" fn on_source_clicked(button: *mut gtk::GtkButton, data: *mut c
 ///
 /// # Safety
 /// `t` is a notebook tab, the widgets those of its cell at index.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_fold_add_source(t: *mut IpynbTab, index: c_uint, view: *mut Widget, head: *mut Widget,
                                                cell: *mut Widget) {
     ensure_css();
@@ -440,7 +431,6 @@ pub unsafe extern "C" fn ipynb_fold_add_source(t: *mut IpynbTab, index: c_uint, 
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_fold_refresh_outputs(t: *mut IpynbTab, index: c_uint, n_outputs: c_uint) {
     let view = view_at(t, index);
     let area = if !view.is_null() { data_widget(view, OUT_AREA_KEY) } else { null_mut() };
@@ -489,7 +479,6 @@ unsafe extern "C" fn on_outputs_clicked(button: *mut gtk::GtkButton, data: *mut 
 ///
 /// # Safety
 /// `t` is a notebook tab, the widgets those of its cell at index.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_fold_outputs_wrap(t: *mut IpynbTab, index: c_uint, view: *mut Widget,
                                                  outputs: *mut Widget) -> *mut Widget {
     ensure_css();

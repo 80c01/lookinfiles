@@ -30,7 +30,6 @@ static SIDE: [f64; 2] = [0.2, 0.5];
 
 /// # Safety
 /// `count` is NULL or points to a gint.
-#[no_mangle]
 pub unsafe extern "C" fn split_ratio_shares(set: c_int, count: *mut c_int) -> *const f64 {
     let side = set == SHARES_SIDE;
     if !count.is_null() {
@@ -56,7 +55,6 @@ fn exact(max: i32, share: f64) -> i32 {
     lround_i32(clamp(share, 0.0, 1.0) * max as f64)
 }
 
-#[no_mangle]
 pub extern "C" fn split_ratio_position(max: c_int, share: f64, min_start: c_int, min_end: c_int) -> c_int {
     if max <= 0 {
         return 0;
@@ -64,7 +62,6 @@ pub extern "C" fn split_ratio_position(max: c_int, share: f64, min_start: c_int,
     keep_minimums(exact(max, share), max, min_start, min_end)
 }
 
-#[no_mangle]
 pub extern "C" fn split_ratio_width(width: c_int, max: c_int, min_start: c_int, min_end: c_int) -> c_int {
     if width <= 0 || max <= 0 {
         return -1;
@@ -72,7 +69,6 @@ pub extern "C" fn split_ratio_width(width: c_int, max: c_int, min_start: c_int, 
     keep_minimums(width, max, min_start, min_end)
 }
 
-#[no_mangle]
 pub extern "C" fn split_ratio_reachable(max: c_int, share: f64, min_start: c_int, min_end: c_int) -> Gboolean {
     if max <= 0 {
         return FALSE;
@@ -81,7 +77,6 @@ pub extern "C" fn split_ratio_reachable(max: c_int, share: f64, min_start: c_int
     ((pos - exact(max, share) as i64).abs() <= RATIO_SLACK) as Gboolean
 }
 
-#[no_mangle]
 pub extern "C" fn split_ratio_matches(pos: c_int, max: c_int, share: f64, min_start: c_int, min_end: c_int) -> Gboolean {
     if max <= 0 {
         return FALSE;
@@ -90,7 +85,6 @@ pub extern "C" fn split_ratio_matches(pos: c_int, max: c_int, share: f64, min_st
     ((pos as i64 - want).abs() <= RATIO_SLACK) as Gboolean
 }
 
-#[no_mangle]
 pub extern "C" fn split_ratio_collapsed(pos: c_int, max: c_int) -> c_int {
     if max <= 4 * COLLAPSE_SLACK {
         SIDE_NONE
@@ -103,7 +97,6 @@ pub extern "C" fn split_ratio_collapsed(pos: c_int, max: c_int) -> c_int {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn split_ratio_expand(max: c_int, before_share: f64, min_start: c_int, min_end: c_int) -> c_int {
     if max <= 0 {
         return 0;
@@ -115,7 +108,6 @@ pub extern "C" fn split_ratio_expand(max: c_int, before_share: f64, min_start: c
     split_ratio_position(max, share, min_start, min_end)
 }
 
-#[no_mangle]
 pub extern "C" fn split_ratio_fit(natural: c_int, total: c_int, max_share: f64) -> c_int {
     if natural <= 0 || total <= 0 {
         return -1;

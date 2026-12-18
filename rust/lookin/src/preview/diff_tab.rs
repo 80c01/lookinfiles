@@ -175,7 +175,6 @@ static COMPARE_SELECTED: AtomicPtr<c_char> = AtomicPtr::new(null_mut());
 
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn diff_tab_select_for_compare(app: *mut AppData, path: *const c_char) {
     let new = if !path.is_null() && *path != 0 { glib::g_strdup(path) } else { null_mut() };
     let old = COMPARE_SELECTED.swap(new, Ordering::Relaxed);
@@ -190,14 +189,12 @@ pub unsafe extern "C" fn diff_tab_select_for_compare(app: *mut AppData, path: *c
 
 /// # Safety
 /// Any app pointer (unused).
-#[no_mangle]
 pub unsafe extern "C" fn diff_tab_selected_for_compare(_app: *mut AppData) -> *const c_char {
     COMPARE_SELECTED.load(Ordering::Relaxed)
 }
 
 /// # Safety
 /// Any app pointer (unused).
-#[no_mangle]
 pub unsafe extern "C" fn diff_tab_free(_app: *mut AppData) {
     let old = COMPARE_SELECTED.swap(null_mut(), Ordering::Relaxed);
     glib::g_free(old.cast());
@@ -1125,7 +1122,6 @@ unsafe fn diff_tab_create(app: *mut AppData, kind: c_int, title: *const c_char, 
 
 /// # Safety
 /// `app` NULL or the application; paths NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn diff_tab_open_files(app: *mut AppData, left_path: *const c_char, right_path: *const c_char) {
     if app.is_null() || left_path.is_null() || right_path.is_null() || (*app).notebook.is_null() {
         return;
@@ -1145,7 +1141,6 @@ pub unsafe extern "C" fn diff_tab_open_files(app: *mut AppData, left_path: *cons
 
 /// # Safety
 /// `app` NULL or the application; `path`, `right_text` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn diff_tab_open_head(app: *mut AppData, path: *const c_char, right_text: *const c_char) {
     if app.is_null() || path.is_null() || (*app).notebook.is_null() {
         return;
@@ -1167,7 +1162,6 @@ pub unsafe extern "C" fn diff_tab_open_head(app: *mut AppData, path: *const c_ch
 
 /// # Safety
 /// `app` NULL or the application; the strings NULL or C strings.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn diff_tab_open_texts(app: *mut AppData, title: *const c_char, left_label: *const c_char,
                                              left_path: *const c_char, left_text: *const c_char,
@@ -1199,7 +1193,6 @@ unsafe fn focused_diff_tab(app: *mut AppData) -> *mut DiffTab {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn diff_tab_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return glib::GFALSE;
@@ -1226,7 +1219,6 @@ unsafe extern "C" fn unref_page(data: *mut c_void) {
 
 /// # Safety
 /// `app` NULL or the application; `ws` NULL or one of its workspaces.
-#[no_mangle]
 pub unsafe extern "C" fn diff_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*app).notebook.is_null() {
         return;
@@ -1248,7 +1240,6 @@ pub unsafe extern "C" fn diff_tab_workspace_hidden(app: *mut AppData, ws: *mut V
 
 /// # Safety
 /// As diff_tab_workspace_hidden().
-#[no_mangle]
 pub unsafe extern "C" fn diff_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).diff_pages.is_null() || (*app).notebook.is_null() {
         return;
@@ -1271,7 +1262,6 @@ pub unsafe extern "C" fn diff_tab_workspace_shown(app: *mut AppData, ws: *mut Vi
 
 /// # Safety
 /// As diff_tab_workspace_hidden().
-#[no_mangle]
 pub unsafe extern "C" fn diff_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;

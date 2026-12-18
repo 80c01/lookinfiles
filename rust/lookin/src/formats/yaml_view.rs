@@ -959,7 +959,6 @@ unsafe fn note_long(doc: *mut PreviewDoc, fold: *const PreviewFold, level: c_int
 /// `doc` is a `PreviewDoc`; `text` holds `len` bytes (or is NULL with `len == 0`);
 /// `fold` is NULL or a `PreviewFold`; `info` NULL or a `YamlViewInfo`; `error`
 /// NULL or a `GError*` location.
-#[no_mangle]
 pub unsafe extern "C" fn yaml_view_append(
     doc: *mut PreviewDoc,
     text: *const c_char,
@@ -1015,7 +1014,6 @@ unsafe fn append_summary(doc: *mut PreviewDoc, info: &YamlViewInfo, note: *const
 
 /// # Safety
 /// As `yaml_view_append()`; `note` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn yaml_view_build(
     doc: *mut PreviewDoc,
     text: *const c_char,
@@ -1043,7 +1041,6 @@ pub unsafe extern "C" fn yaml_view_build(
 
 /// # Safety
 /// As `yaml_view_build()`.
-#[no_mangle]
 pub unsafe extern "C" fn yaml_view_build_tree(
     doc: *mut PreviewDoc,
     text: *const c_char,

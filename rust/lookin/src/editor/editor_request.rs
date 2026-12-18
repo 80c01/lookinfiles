@@ -14,7 +14,6 @@ use std::ptr::null_mut;
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn editor_edit_requested(app: *mut AppData) {
     if app.is_null() {
         return;

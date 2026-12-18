@@ -91,7 +91,6 @@ unsafe fn bars_of(app: *mut AppData) -> Option<&'static mut StatusBars> {
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn status_bar_free(app: *mut AppData) {
     glib::g_free((*app).status_bars);
     (*app).status_bars = null_mut();
@@ -502,7 +501,6 @@ unsafe fn add_click(widget: *mut Widget, handler: PressedHandler, app: *mut AppD
 ///
 /// # Safety
 /// `app` is the application's data, alive as long as the bar.
-#[no_mangle]
 pub unsafe extern "C" fn create_explorer_bar(app: *mut AppData) -> *mut Widget {
     let bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
     gtk::gtk_widget_add_css_class(bar, c"panel-statusbar".as_ptr());
@@ -544,7 +542,6 @@ pub unsafe extern "C" fn create_explorer_bar(app: *mut AppData) -> *mut Widget {
 ///
 /// # Safety
 /// `app` is the application's data, alive as long as the box.
-#[no_mangle]
 pub unsafe extern "C" fn create_topbar_notice(app: *mut AppData) -> *mut Widget {
     let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 2);
     gtk::gtk_widget_set_valign(bx, gtk::GTK_ALIGN_CENTER);
@@ -572,7 +569,6 @@ pub unsafe extern "C" fn create_topbar_notice(app: *mut AppData) -> *mut Widget 
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn create_preview_bar(app: *mut AppData) -> *mut Widget {
     let bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
     gtk::gtk_widget_add_css_class(bar, c"panel-statusbar".as_ptr());
@@ -614,7 +610,6 @@ pub unsafe extern "C" fn create_preview_bar(app: *mut AppData) -> *mut Widget {
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn status_bar_show_location(app: *mut AppData) {
     let Some(b) = bars_of(app) else { return };
     if b.location.is_null() {
@@ -817,7 +812,6 @@ unsafe fn streq(a: *const c_char, b: &str) -> bool {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn update_status_bar(app: *mut AppData) {
     if app.is_null() {
         return;

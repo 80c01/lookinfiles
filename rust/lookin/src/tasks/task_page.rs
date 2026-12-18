@@ -154,7 +154,6 @@ thread_local! {
 }
 
 /// What the header buttons do (task_run sets them)
-#[no_mangle]
 pub extern "C" fn task_page_set_actions(run_again: TaskPageAction, stop: TaskPageAction) {
     ACTIONS.with(|a| a.set((run_again, stop)));
 }
@@ -595,7 +594,6 @@ unsafe extern "C" fn on_flush(data: *mut c_void) -> Gboolean {
 ///
 /// # Safety
 /// `app` is the application's data; `label`, `dir` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn task_page_begin(app: *mut AppData, label: *const c_char, dir: *const c_char,
                                          front: Gboolean) -> *mut Widget {
     let bp = ensure_page(app, true);
@@ -631,7 +629,6 @@ pub unsafe extern "C" fn task_page_begin(app: *mut AppData, label: *const c_char
 ///
 /// # Safety
 /// `page` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn task_page_present(page: *mut Widget) {
     let nb = page_notebook(page);
     if !nb.is_null() {
@@ -643,7 +640,6 @@ pub unsafe extern "C" fn task_page_present(page: *mut Widget) {
 ///
 /// # Safety
 /// `page` is NULL or a widget; `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn task_page_append_output(page: *mut Widget, text: *const c_char) {
     let bp = page_state(page);
     if bp.is_null() || text.is_null() || (*bp).truncated {
@@ -678,7 +674,6 @@ unsafe fn shown_file(bp: &BuildPage, path: *const c_char) -> *mut c_char {
 ///
 /// # Safety
 /// `page` is NULL or a widget; `msg` NULL or a TaskMessage.
-#[no_mangle]
 pub unsafe extern "C" fn task_page_add_message(page: *mut Widget, msg: *const TaskMessage) {
     let bp = page_state(page);
     if bp.is_null() || msg.is_null() {
@@ -717,7 +712,6 @@ pub unsafe extern "C" fn task_page_add_message(page: *mut Widget, msg: *const Ta
 ///
 /// # Safety
 /// `page` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn task_page_finish(page: *mut Widget, success: Gboolean, status: c_int, stopped: Gboolean,
                                           usec: i64, errors: c_uint, warnings: c_uint) {
     let bp = page_state(page);
@@ -756,7 +750,6 @@ pub unsafe extern "C" fn task_page_finish(page: *mut Widget, success: Gboolean, 
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn task_page_step(app: *mut AppData, forward: Gboolean) -> Gboolean {
     let bp = page_state((*app).build_page);
     if bp.is_null() {
@@ -817,7 +810,6 @@ unsafe fn detach_page(app: *mut AppData) -> *mut Widget {
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn task_page_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -836,7 +828,6 @@ pub unsafe extern "C" fn task_page_workspace_hidden(app: *mut AppData, ws: *mut 
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn task_page_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).build_page.is_null() {
         return;
@@ -858,7 +849,6 @@ pub unsafe extern "C" fn task_page_workspace_shown(app: *mut AppData, ws: *mut V
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn task_page_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -896,7 +886,6 @@ unsafe fn page_shown(app: *mut AppData, page: *mut Widget) -> bool {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn task_page_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return 0;
@@ -914,7 +903,6 @@ pub unsafe extern "C" fn task_page_close_shown(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn task_page_open(app: *mut AppData) -> *mut Widget {
     if app.is_null() {
         return null_mut();
@@ -938,7 +926,6 @@ pub unsafe extern "C" fn task_page_open(app: *mut AppData) -> *mut Widget {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn task_page_close(app: *mut AppData) {
     if app.is_null() {
         return;

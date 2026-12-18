@@ -84,7 +84,6 @@ unsafe extern "C" fn on_draw(area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cai
 }
 
 /// A new, empty cell
-#[no_mangle]
 pub extern "C" fn git_graph_cell_new() -> *mut Widget {
     // SAFETY: GTK calls on a new widget
     unsafe {
@@ -101,7 +100,6 @@ pub extern "C" fn git_graph_cell_new() -> *mut Widget {
 /// # Safety
 /// `cell` is a cell of git_graph_cell_new(), `row` NULL or a row of
 /// git_graph_add() (its lines after it).
-#[no_mangle]
 pub unsafe extern "C" fn git_graph_cell_set_row(cell: *mut Widget, row: *const GitGraphRow) {
     let mut copy: *mut c_void = null_mut();
     if !row.is_null() {
@@ -114,7 +112,6 @@ pub unsafe extern "C" fn git_graph_cell_set_row(cell: *mut Widget, row: *const G
 }
 
 /// Width of the column for rows of lanes columns (with its padding)
-#[no_mangle]
 pub extern "C" fn git_graph_cell_column_width(lanes: c_uint) -> c_int {
     let lanes = lanes.clamp(1, MAX_LANES);
     (LANE_W * lanes as f64).ceil() as c_int + CELL_PAD_X

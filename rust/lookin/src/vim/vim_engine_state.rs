@@ -300,7 +300,6 @@ pub unsafe fn reg_ptr(e: E, mut name: u32) -> (*const c_char, c_int) {
 
 /// # Safety
 /// `e` is an engine; `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_clipboard_changed(e: E, text: *const c_char) {
     let Some(text) = cstr(text) else { return };
     if (*e).clip_own.as_deref() == Some(text) {
@@ -317,7 +316,6 @@ pub unsafe extern "C" fn vim_engine_clipboard_changed(e: E, text: *const c_char)
 
 /// # Safety
 /// `e` is an engine; `linewise` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_register(e: E, name: u32, linewise: *mut Gboolean) -> *const c_char {
     let (p, ty) = reg_ptr(e, name);
     if !linewise.is_null() {

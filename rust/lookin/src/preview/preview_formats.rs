@@ -237,7 +237,6 @@ pub(crate) unsafe fn get_contents(path: *const c_char, error: *mut *mut c_void) 
     Some((GStr(data), len))
 }
 
-#[no_mangle]
 pub extern "C" fn preview_format_size(size: i64) -> *mut c_char {
     if size < 0 {
         glib::strdup(b"")
@@ -771,12 +770,10 @@ fn builder_for(kind: c_int) -> Option<BuildFn> {
     })
 }
 
-#[no_mangle]
 pub extern "C" fn preview_format_has_builder(kind: c_int) -> Gboolean {
     (builder_for(kind).is_some() || data_builder_for(kind).is_some()) as Gboolean
 }
 
-#[no_mangle]
 pub extern "C" fn preview_format_has_raw_builder(kind: c_int) -> Gboolean {
     // Word and OpenDocument text: pages / text
     (data_tree_builder_for(kind).is_some() || kind == kind::DOCUMENT || kind == kind::OLE) as Gboolean
@@ -784,7 +781,6 @@ pub extern "C" fn preview_format_has_raw_builder(kind: c_int) -> Gboolean {
 
 /// # Safety
 /// `input` is a PreviewInput.
-#[no_mangle]
 pub unsafe extern "C" fn preview_format_reads_file(input: *const PreviewInput) -> Gboolean {
     let input = &*input;
     let cut = input.text.is_null() || input.text_truncated != 0;
@@ -794,7 +790,6 @@ pub unsafe extern "C" fn preview_format_reads_file(input: *const PreviewInput) -
 /// # Safety
 /// `input` is a PreviewInput; `cancellable` NULL or a GCancellable; `error`
 /// NULL or a GError** to fill.
-#[no_mangle]
 pub unsafe extern "C" fn preview_format_build(input: *const PreviewInput, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let input = &*input;
     match builder_for(input.kind) {
@@ -810,7 +805,6 @@ pub unsafe extern "C" fn preview_format_build(input: *const PreviewInput, cancel
 /// # Safety
 /// `path` and `name` are C strings; `cancellable` NULL or a GCancellable;
 /// `kind` NULL or a FileKind to fill; `error` NULL or a GError** to fill.
-#[no_mangle]
 pub unsafe extern "C" fn preview_format_build_file(
     path: *const c_char,
     name: *const c_char,
@@ -885,7 +879,6 @@ pub unsafe extern "C" fn preview_format_build_file(
 /// # Safety
 /// `name` is a C string or NULL; `data` holds `len` bytes; `reason` NULL or
 /// a C string.
-#[no_mangle]
 pub unsafe extern "C" fn preview_format_hex_dump(name: *const c_char, kind: c_int, size: i64, data: *const u8, len: usize, reason: *const c_char) -> *mut PreviewDoc {
     let doc = mono_doc(false);
     let size_str = size_text(size);

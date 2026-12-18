@@ -80,7 +80,6 @@ fn empty() -> SavedDeepSearch {
 
 /// # Safety
 /// `s` is NULL or points to a SavedDeepSearch.
-#[no_mangle]
 pub unsafe extern "C" fn saved_deep_search_init(s: *mut SavedDeepSearch) {
     if !s.is_null() {
         s.write(empty());
@@ -89,7 +88,6 @@ pub unsafe extern "C" fn saved_deep_search_init(s: *mut SavedDeepSearch) {
 
 /// # Safety
 /// `s` is NULL or an initialized SavedDeepSearch.
-#[no_mangle]
 pub unsafe extern "C" fn saved_deep_search_clear(s: *mut SavedDeepSearch) {
     let Some(x) = s.as_mut() else { return };
     for p in [x.folder, x.name, x.extensions, x.content, x.min_size, x.max_size, x.after, x.before, x.exclude, x.depth] {
@@ -100,7 +98,6 @@ pub unsafe extern "C" fn saved_deep_search_clear(s: *mut SavedDeepSearch) {
 
 /// # Safety
 /// `s` is NULL or from deep_search_store_load() (or g_new'd and initialized).
-#[no_mangle]
 pub unsafe extern "C" fn saved_deep_search_free(s: *mut SavedDeepSearch) {
     if s.is_null() {
         return;
@@ -115,7 +112,6 @@ fn search_id_valid(id: &[u8]) -> bool {
 
 /// # Safety
 /// `id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_target_make(id: *const c_char) -> *mut c_char {
     match cstr(id).filter(|i| search_id_valid(i)) {
         Some(id) => strdup(&[TARGET_PREFIX, id].concat()),
@@ -125,7 +121,6 @@ pub unsafe extern "C" fn deep_search_target_make(id: *const c_char) -> *mut c_ch
 
 /// # Safety
 /// `target` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_target_id(target: *const c_char) -> *const c_char {
     match cstr(target).and_then(|t| t.strip_prefix(TARGET_PREFIX)) {
         Some(id) if search_id_valid(id) => target.add(TARGET_PREFIX.len()),
@@ -133,7 +128,6 @@ pub unsafe extern "C" fn deep_search_target_id(target: *const c_char) -> *const 
     }
 }
 
-#[no_mangle]
 pub extern "C" fn deep_search_store_new_id() -> *mut c_char {
     // SAFETY: GLib's random generator
     let (a, b) = unsafe { (g_random_int(), g_random_int()) };
@@ -142,7 +136,6 @@ pub extern "C" fn deep_search_store_new_id() -> *mut c_char {
 
 /// # Safety
 /// `id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_store_path(id: *const c_char) -> *mut c_char {
     let Some(id) = cstr(id).filter(|i| search_id_valid(i)) else { return null_mut() };
     let dir = app_config_dir();
@@ -154,7 +147,6 @@ pub unsafe extern "C" fn deep_search_store_path(id: *const c_char) -> *mut c_cha
 
 /// # Safety
 /// `id` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_store_remove(id: *const c_char) {
     let path = deep_search_store_path(id);
     if !path.is_null() {
@@ -174,7 +166,6 @@ fn dup(v: Option<Vec<u8>>) -> *mut c_char {
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_store_load(path: *const c_char) -> *mut SavedDeepSearch {
     if path.is_null() {
         return null_mut();
@@ -220,7 +211,6 @@ pub unsafe extern "C" fn deep_search_store_load(path: *const c_char) -> *mut Sav
 /// # Safety
 /// `s` is NULL or a SavedDeepSearch; `path` NULL or a C string; `error`
 /// NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_store_save(s: *const SavedDeepSearch, path: *const c_char, error: *mut *mut c_void) -> Gboolean {
     let Some(s) = s.as_ref() else { return 0 };
     if path.is_null() {
@@ -274,7 +264,6 @@ pub unsafe extern "C" fn deep_search_store_save(s: *const SavedDeepSearch, path:
 
 /// # Safety
 /// `s` is NULL or a SavedDeepSearch.
-#[no_mangle]
 pub unsafe extern "C" fn saved_deep_search_default_name(s: *const SavedDeepSearch) -> *mut c_char {
     if let Some(s) = s.as_ref() {
         let text = |p: *mut c_char| cstr(p).filter(|v| !v.is_empty());

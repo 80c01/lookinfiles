@@ -66,7 +66,6 @@ type ToggleHandler = unsafe extern "C" fn(*mut gtk::GtkCheckButton, *mut c_void)
 /// APP_EVENT_SAVE_SEARCH_BOOKMARK: ask for a name, bookmark folder and
 /// whether to use the explorer's current folder, save the criteria and add
 /// the bookmark.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
     if bookmarks_loaded(app) == 0 {
         return;
@@ -185,7 +184,6 @@ pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
 
 /// APP_EVENT_OPEN_SEARCH_BOOKMARK: load app->deep_search_open_target
 /// (taken), fill the Deep Search tab and start the search.
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_bookmark_open(app: *mut AppData) {
     if app.is_null() {
         return;

@@ -306,7 +306,6 @@ unsafe extern "C" fn on_view_destroy(view: *mut Widget, data: *mut c_void) {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_highlight_detach(tab: *mut EditorTab) {
     let h = highlight_of(tab);
     if !h.is_null() {
@@ -334,7 +333,6 @@ type NotifyHandler = unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::G
 ///
 /// # Safety
 /// `app` is the application's data; `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_highlight_attach(app: *mut AppData, tab: *mut EditorTab) {
     if tab.is_null() || (*tab).view.is_null() || (*tab).buffer.is_null() || !highlight_of(tab).is_null() {
         return;

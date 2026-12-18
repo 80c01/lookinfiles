@@ -71,14 +71,12 @@ pub fn parse_edit(output: &[u8], dir: Option<&[u8]>) -> Option<(Vec<u8>, c_int)>
 
 /// # Safety
 /// `pdf` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn latex_synctex_file(pdf: *const c_char) -> *mut c_char {
     cstr(pdf).and_then(synctex_file).map_or(std::ptr::null_mut(), |p| strdup(&p))
 }
 
 /// # Safety
 /// `output` is NULL or a C string; `page` and `y` are valid.
-#[no_mangle]
 pub unsafe extern "C" fn latex_synctex_parse_view(output: *const c_char, page: *mut c_int, y: *mut f64) -> Gboolean {
     match cstr(output).and_then(parse_view) {
         Some((p, v)) => {
@@ -92,7 +90,6 @@ pub unsafe extern "C" fn latex_synctex_parse_view(output: *const c_char, page: *
 
 /// # Safety
 /// `pdf` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn latex_synctex_edit_arg(page: c_int, x: f64, y: f64, pdf: *const c_char) -> *mut c_char {
     let xs = glib::ascii_formatd(c"%.2f", x);
     let ys = glib::ascii_formatd(c"%.2f", y);
@@ -103,7 +100,6 @@ pub unsafe extern "C" fn latex_synctex_edit_arg(page: c_int, x: f64, y: f64, pdf
 
 /// # Safety
 /// `output` and `dir` are NULL or C strings; `input` and `line` are valid.
-#[no_mangle]
 pub unsafe extern "C" fn latex_synctex_parse_edit(output: *const c_char, dir: *const c_char, input: *mut *mut c_char, line: *mut c_int) -> Gboolean {
     match cstr(output).and_then(|o| parse_edit(o, cstr(dir))) {
         Some((i, l)) => {

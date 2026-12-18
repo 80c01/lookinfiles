@@ -241,7 +241,6 @@ fn parse(data: &[u8]) -> Result<Parsed, std::ffi::CString> {
 
 /// # Safety
 /// `data` holds len bytes (or is NULL); `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn torrent_info_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut TorrentInfo {
     let bytes = if data.is_null() { &[][..] } else { std::slice::from_raw_parts(data, len) };
     let p = match parse(bytes) {
@@ -271,7 +270,6 @@ pub unsafe extern "C" fn torrent_info_parse(data: *const u8, len: usize, error: 
 
 /// # Safety
 /// `info` is NULL or from torrent_info_parse().
-#[no_mangle]
 pub unsafe extern "C" fn torrent_info_free(info: *mut TorrentInfo) {
     let Some(i) = info.as_ref() else { return };
     for p in [i.name, i.created_by, i.comment] {
@@ -309,7 +307,6 @@ unsafe fn field(doc: *mut PreviewDoc, label: &CStr, value: &[u8]) {
 /// # Safety
 /// `doc` is a PreviewDoc; `data` holds len bytes; `error` NULL or a GError
 /// location.
-#[no_mangle]
 pub unsafe extern "C" fn torrent_info_append(doc: *mut PreviewDoc, data: *const u8, len: usize, error: *mut *mut c_void) -> Gboolean {
     let info = torrent_info_parse(data, len, error);
     let Some(i) = info.as_ref() else { return 0 };

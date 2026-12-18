@@ -39,7 +39,6 @@ const APP_KEY: &CStr = c"arc-app";
 ///
 /// # Safety
 /// `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn archive_tree_row_is_archive(row: Row) -> Gboolean {
     (!row.is_null() && explorer_row_is(row, c"file".as_ptr()) != FALSE && !(*row).children.is_null()) as Gboolean
 }
@@ -48,7 +47,6 @@ pub unsafe extern "C" fn archive_tree_row_is_archive(row: Row) -> Gboolean {
 ///
 /// # Safety
 /// `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn archive_tree_is_entry(row: Row) -> Gboolean {
     (explorer_row_is(row, c"arc_dir".as_ptr()) != FALSE || explorer_row_is(row, c"arc_file".as_ptr()) != FALSE)
         as Gboolean
@@ -294,7 +292,6 @@ unsafe fn start_listing(app: *mut AppData, row: Row) {
 ///
 /// # Safety
 /// `app` the application, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn archive_tree_handle_row_toggled(app: *mut AppData, row: Row, expanded: Gboolean) -> Gboolean {
     if explorer_row_is(row, c"arc_dir".as_ptr()) != FALSE {
         return TRUE;
@@ -386,7 +383,6 @@ unsafe extern "C" fn on_extracted(_source: *mut gobject::GObject, result: *mut g
 ///
 /// # Safety
 /// `app` the application, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn archive_tree_resolve(app: *mut AppData, row: Row) -> *mut c_char {
     let arc = archive_of(row);
     if arc.is_null() || explorer_row_is(row, c"arc_file".as_ptr()) == FALSE {

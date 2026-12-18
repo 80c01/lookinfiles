@@ -21,7 +21,6 @@ unsafe fn current_ws(app: *mut AppData) -> *mut VirtualLayout {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn editor_swap_active(app: *mut AppData) -> Gboolean {
     let ws = current_ws(app);
     (!ws.is_null() && (*ws).editor_first != 0) as Gboolean
@@ -32,7 +31,6 @@ pub unsafe extern "C" fn editor_swap_active(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn editor_swap_place(app: *mut AppData) {
     if app.is_null() || (*app).editor_paned.is_null() || (*app).viewer_box.is_null() || (*app).editor_box.is_null() {
         return;
@@ -58,7 +56,6 @@ pub unsafe extern "C" fn editor_swap_place(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn editor_swap_toggle(app: *mut AppData) {
     let ws = current_ws(app);
     if ws.is_null() {
@@ -76,7 +73,6 @@ pub unsafe extern "C" fn editor_swap_toggle(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn editor_swap_preview_side(app: *mut AppData) -> EditorMoveDirection {
     if editor_swap_active(app) != 0 {
         EDITOR_MOVE_RIGHT

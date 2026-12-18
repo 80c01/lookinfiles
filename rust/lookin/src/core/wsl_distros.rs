@@ -14,7 +14,6 @@ pub struct WslDistro {
 
 /// # Safety
 /// `data` is NULL or a WslDistro of this module.
-#[no_mangle]
 pub unsafe extern "C" fn wsl_distro_free(data: *mut c_void) {
     let d = data as *mut WslDistro;
     if !d.is_null() {
@@ -84,7 +83,6 @@ pub fn parse(verbose: &[u8]) -> Vec<(Vec<u8>, c_int, bool)> {
 
 /// # Safety
 /// `bytes` is NULL or holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn wsl_output_to_utf8(bytes: *const c_char, len: usize) -> *mut c_char {
     if bytes.is_null() || len == 0 {
         return strdup(b"");
@@ -94,7 +92,6 @@ pub unsafe extern "C" fn wsl_output_to_utf8(bytes: *const c_char, len: usize) ->
 
 /// # Safety
 /// `verbose` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn wsl_distros_parse(verbose: *const c_char) -> *mut GPtrArray {
     let items: Vec<*mut WslDistro> = parse(cstr(verbose).unwrap_or_default())
         .into_iter()
@@ -113,7 +110,6 @@ unsafe fn find(distros: *mut GPtrArray, name: &[u8]) -> *mut WslDistro {
 
 /// # Safety
 /// `distros` is NULL or from wsl_distros_parse(); `running` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn wsl_distros_mark_running(distros: *mut GPtrArray, running: *const c_char) {
     let Some(running) = cstr(running).filter(|_| !distros.is_null()) else { return };
     for line in running.split(|&c| c == b'\n') {
@@ -126,14 +122,12 @@ pub unsafe extern "C" fn wsl_distros_mark_running(distros: *mut GPtrArray, runni
 
 /// # Safety
 /// `distros` is NULL or from wsl_distros_parse(); `name` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn wsl_distros_find(distros: *mut GPtrArray, name: *const c_char) -> *mut WslDistro {
     cstr(name).map_or(std::ptr::null_mut(), |n| find(distros, n))
 }
 
 /// # Safety
 /// `name` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn wsl_distro_path(name: *const c_char) -> *mut c_char {
     strdup(&[b"\\\\wsl.localhost\\", cstr(name).unwrap_or_default(), b"\\"].concat())
 }
@@ -159,7 +153,6 @@ pub fn unc_root(path: &[u8]) -> Option<(usize, &[u8], &[u8])> {
 
 /// # Safety
 /// `path` is NULL or a C string; `host` and `share` are NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn wsl_unc_root(path: *const c_char, host: *mut *mut c_char, share: *mut *mut c_char) -> usize {
     if !host.is_null() {
         *host = std::ptr::null_mut();
@@ -179,7 +172,6 @@ pub unsafe extern "C" fn wsl_unc_root(path: *const c_char, host: *mut *mut c_cha
 
 /// # Safety
 /// `path` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn wsl_distro_of_path(path: *const c_char) -> *mut c_char {
     match cstr(path).and_then(unc_root) {
         Some((_, host, share)) if host.eq_ignore_ascii_case(b"wsl.localhost") || host.eq_ignore_ascii_case(b"wsl$") => strdup(share),

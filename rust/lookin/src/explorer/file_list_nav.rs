@@ -124,7 +124,6 @@ unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: *const c_c
 ///
 /// # Safety
 /// `app` the application, `new_dir` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn reload_directory(app: *mut AppData, new_dir: *const c_char) {
     reload_directory_with_selection(app, new_dir, null());
 }
@@ -134,7 +133,6 @@ pub unsafe extern "C" fn reload_directory(app: *mut AppData, new_dir: *const c_c
 ///
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn navigate_to_path(app: *mut AppData, path: *const c_char) {
     if app.is_null() || path.is_null() {
         return;
@@ -154,7 +152,6 @@ pub unsafe extern "C" fn navigate_to_path(app: *mut AppData, path: *const c_char
 ///
 /// # Safety
 /// `app` the application, `select_path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn refresh_listing_with_path(app: *mut AppData, select_path: *const c_char) {
     match (*app).sidebar_view {
         // Bookmarks live in memory: rebuild synchronously, keeping the selected item
@@ -176,7 +173,6 @@ pub unsafe extern "C" fn refresh_listing_with_path(app: *mut AppData, select_pat
 ///
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn reveal_path_in_tree(app: *mut AppData, path: *const c_char) {
     if app.is_null() || path.is_null() || (*app).base_dir.is_null() {
         return;
@@ -217,7 +213,6 @@ pub unsafe extern "C" fn reveal_path_in_tree(app: *mut AppData, path: *const c_c
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn cancel_listing_scans(app: *mut AppData) {
     if !(*app).dir_cancellable.is_null() {
         gio::g_cancellable_cancel((*app).dir_cancellable);
@@ -234,7 +229,6 @@ pub unsafe extern "C" fn cancel_listing_scans(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn check_listing(app: *mut AppData) {
     if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_FILES || (*app).base_dir.is_null() {
         return;
@@ -244,7 +238,6 @@ pub unsafe extern "C" fn check_listing(app: *mut AppData) {
 
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn refresh_listing(app: *mut AppData) {
     let row = tree_nav_selected(app);
     let cur_path = if row.is_null() { null_mut() } else { gffi::g_strdup((*row).path) };
@@ -256,7 +249,6 @@ pub unsafe extern "C" fn refresh_listing(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn toggle_hidden_files(app: *mut AppData) {
     (*app).show_hidden = ((*app).show_hidden == FALSE) as Gboolean;
     refresh_listing(app);
@@ -266,7 +258,6 @@ pub unsafe extern "C" fn toggle_hidden_files(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn cycle_sort_mode(app: *mut AppData) {
     (*app).sort_mode = ((*app).sort_mode + 1) % SORT_COUNT;
     refresh_listing(app);
@@ -275,28 +266,24 @@ pub unsafe extern "C" fn cycle_sort_mode(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn toggle_bookmarks_view(app: *mut AppData) {
     toggle_sidebar_view(app, SIDEBAR_VIEW_BOOKMARKS);
 }
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn toggle_notes_view(app: *mut AppData) {
     toggle_sidebar_view(app, SIDEBAR_VIEW_NOTES);
 }
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn toggle_remote_view(app: *mut AppData) {
     toggle_sidebar_view(app, SIDEBAR_VIEW_REMOTE);
 }
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn toggle_games_view(app: *mut AppData) {
     toggle_sidebar_view(app, SIDEBAR_VIEW_GAMES);
 }
@@ -306,7 +293,6 @@ pub unsafe extern "C" fn toggle_games_view(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn activate_selected_entry(app: *mut AppData) {
     let row = tree_nav_selected(app);
     if row.is_null() {
@@ -371,7 +357,6 @@ pub unsafe extern "C" fn activate_selected_entry(app: *mut AppData) {
 ///
 /// # Safety
 /// `row` a row of the tree, `data` the application.
-#[no_mangle]
 pub unsafe extern "C" fn on_row_activated(_tree: *mut c_void, row: Row, data: *mut c_void) {
     let app = data as *mut AppData;
     if tree_nav_selected(app) != row {
@@ -393,7 +378,6 @@ unsafe fn run_file_action(app: *mut AppData, action: unsafe extern "C" fn(*mut A
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn create_new_file_in_tree(app: *mut AppData) {
     run_file_action(app, file_action_new_file);
 }
@@ -402,7 +386,6 @@ pub unsafe extern "C" fn create_new_file_in_tree(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn create_new_folder_in_tree(app: *mut AppData) {
     run_file_action(app, file_action_new_folder);
 }
@@ -411,7 +394,6 @@ pub unsafe extern "C" fn create_new_folder_in_tree(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn rename_selected_in_tree(app: *mut AppData) {
     run_file_action(app, file_action_rename_selected);
 }
@@ -420,7 +402,6 @@ pub unsafe extern "C" fn rename_selected_in_tree(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn trash_selected_in_tree(app: *mut AppData) {
     run_file_action(app, file_action_trash_selected);
 }
@@ -465,7 +446,6 @@ unsafe fn walk_history(app: *mut AppData, back: bool, steps: c_uint) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn go_back_directory(app: *mut AppData) {
     walk_history(app, true, 1);
 }
@@ -474,7 +454,6 @@ pub unsafe extern "C" fn go_back_directory(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn go_forward_directory(app: *mut AppData) {
     walk_history(app, false, 1);
 }
@@ -483,7 +462,6 @@ pub unsafe extern "C" fn go_forward_directory(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn go_history_directory(app: *mut AppData, back: Gboolean, steps: c_uint) {
     if steps > 0 {
         walk_history(app, back != FALSE, steps);
@@ -494,7 +472,6 @@ pub unsafe extern "C" fn go_history_directory(app: *mut AppData, back: Gboolean,
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn undo_last_file_move(app: *mut AppData) {
     run_file_action(app, file_moves_undo);
 }
@@ -504,7 +481,6 @@ pub unsafe extern "C" fn undo_last_file_move(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application.
-#[no_mangle]
 pub unsafe extern "C" fn go_to_parent_directory(app: *mut AppData) {
     if explorer_set_view(app, SIDEBAR_VIEW_FILES) != FALSE {
         refresh_listing(app);

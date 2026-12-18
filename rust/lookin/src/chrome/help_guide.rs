@@ -805,7 +805,6 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut HelpGuide {
 
 /// # Safety
 /// `app` NULL or the application, `page` NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn help_guide_show(app: *mut AppData, page: *const c_char) {
     if app.is_null() {
         return;
@@ -834,14 +833,12 @@ pub unsafe extern "C" fn help_guide_show(app: *mut AppData, page: *const c_char)
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn help_guide_is_open(app: *mut AppData) -> Gboolean {
     (!guide_state(app).is_null()) as Gboolean
 }
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn help_guide_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() || (*app).help_page.is_null() || (*app).notebook.is_null() {
         return FALSE;
@@ -859,7 +856,6 @@ pub unsafe extern "C" fn help_guide_close_shown(app: *mut AppData) -> Gboolean {
 
 /// # Safety
 /// `app` NULL or the application, `ws` NULL or one of its workspaces.
-#[no_mangle]
 pub unsafe extern "C" fn help_guide_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -876,7 +872,6 @@ pub unsafe extern "C" fn help_guide_workspace_hidden(app: *mut AppData, ws: *mut
 
 /// # Safety
 /// `app` NULL or the application, `ws` NULL or one of its workspaces.
-#[no_mangle]
 pub unsafe extern "C" fn help_guide_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).help_page.is_null() {
         return;
@@ -892,7 +887,6 @@ pub unsafe extern "C" fn help_guide_workspace_shown(app: *mut AppData, ws: *mut 
 
 /// # Safety
 /// `app` NULL or the application, `ws` NULL or one of its workspaces.
-#[no_mangle]
 pub unsafe extern "C" fn help_guide_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;

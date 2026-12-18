@@ -101,7 +101,6 @@ unsafe extern "C" fn vline_clear(data: *mut c_void) {
 
 /// # Safety
 /// `text` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn vformat_parse(text: *const c_char, len: usize) -> *mut GArray {
     let bytes = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
     let lines: Vec<VLine> = parse(bytes).iter().map(|l| VLine { name: strdup(&l.name), params: strdup(&l.params), value: strdup(&l.value) }).collect();
@@ -130,7 +129,6 @@ fn unescape(value: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `value` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vformat_unescape(value: *const c_char) -> *mut c_char {
     strdup(&unescape(glib::cstr(value).unwrap_or_default()))
 }
@@ -163,7 +161,6 @@ fn param(params: &[u8], key: &[u8]) -> Option<Vec<u8>> {
 
 /// # Safety
 /// `params` and `key` are C strings.
-#[no_mangle]
 pub unsafe extern "C" fn vformat_param(params: *const c_char, key: *const c_char) -> *mut c_char {
     match param(glib::cstr(params).unwrap_or_default(), glib::cstr(key).unwrap_or_default()) {
         Some(v) => strdup(&v),
@@ -208,7 +205,6 @@ fn parse_time(value: &[u8]) -> Option<(i64, bool)> {
 
 /// # Safety
 /// `value` is a C string; `all_day` NULL or a gboolean.
-#[no_mangle]
 pub unsafe extern "C" fn vformat_parse_time(value: *const c_char, all_day: *mut Gboolean) -> i64 {
     let (t, a) = parse_time_full(glib::cstr(value).unwrap_or_default());
     if let (Some(a), false) = (a, all_day.is_null()) {
@@ -416,7 +412,6 @@ fn is(value: &[u8], what: &[u8]) -> bool {
 
 /// # Safety
 /// `doc` is a PreviewDoc; `text` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn card_view_append_calendar(doc: *mut PreviewDoc, text: *const c_char, len: usize) -> Gboolean {
     let bytes = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
     let lines = parse(bytes);
@@ -589,7 +584,6 @@ unsafe fn append_multi(doc: *mut PreviewDoc, lines: &[Line], name: &[u8], label:
 
 /// # Safety
 /// `doc` is a PreviewDoc; `text` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn card_view_append_contacts(doc: *mut PreviewDoc, text: *const c_char, len: usize) -> Gboolean {
     let bytes = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
     let lines = parse(bytes);
@@ -660,7 +654,6 @@ unsafe fn take_list(v: *mut *mut c_char) -> Option<Vec<Vec<u8>>> {
 
 /// # Safety
 /// `doc` is a PreviewDoc; `text` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn card_view_append_desktop(doc: *mut PreviewDoc, text: *const c_char, len: usize) -> Gboolean {
     let kf = KeyFile::new();
     let k = kf.as_ptr();

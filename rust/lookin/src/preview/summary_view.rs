@@ -146,7 +146,6 @@ unsafe fn insert_icon(buffer: *mut gtk::GtkTextBuffer, it: *mut gtk::GtkTextIter
 ///
 /// # Safety
 /// `view` a GtkTextView; `lines` NULL or a GPtrArray of PreviewSummaryLine.
-#[no_mangle]
 pub unsafe extern "C" fn summary_view_render(view: *mut Widget, lines: *mut glib::GPtrArray) {
     let buffer = gtk::gtk_text_view_get_buffer(view.cast());
     gtk::gtk_text_buffer_set_text(buffer, c"".as_ptr(), 0);

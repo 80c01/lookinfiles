@@ -63,7 +63,6 @@ unsafe extern "C" fn unref_object(o: gl::gpointer) {
 }
 
 /// The style of the Canvas page, added once
-#[no_mangle]
 pub extern "C" fn canvas_view_ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
@@ -651,7 +650,6 @@ unsafe fn page_new(app: *mut AppData) -> *mut CanvasPage {
 ///
 /// # Safety
 /// `app` NULL or the application; `dir`, `title` NULL or text.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_view_open(app: *mut AppData, dir: *const c_char, title: *const c_char)
                                           -> *mut Widget {
     adopt();
@@ -687,7 +685,6 @@ pub unsafe extern "C" fn canvas_view_open(app: *mut AppData, dir: *const c_char,
 ///
 /// # Safety
 /// `page` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_view_page_dir(page: *mut Widget) -> *const c_char {
     let p = page_of_root(page);
     if !p.is_null() && (*p).closed == 0 {
@@ -699,7 +696,6 @@ pub unsafe extern "C" fn canvas_view_page_dir(page: *mut Widget) -> *const c_cha
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_view_save(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -724,7 +720,6 @@ unsafe fn dir_within(dir: *const c_char, path: *const c_char) -> bool {
 
 /// # Safety
 /// `app` NULL or the application; `path` NULL or text.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_view_close_path(app: *mut AppData, path: *const c_char) -> Gboolean {
     if app.is_null() || path.is_null() || (*app).canvas_pages.is_null() {
         return FALSE;
@@ -747,7 +742,6 @@ pub unsafe extern "C" fn canvas_view_close_path(app: *mut AppData, path: *const 
 
 /// # Safety
 /// `app` NULL or the application; the paths and title NULL or text.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_view_path_moved(app: *mut AppData, old_path: *const c_char, new_path: *const c_char,
                                                 title: *const c_char) {
     if app.is_null() || old_path.is_null() || new_path.is_null() || (*app).canvas_pages.is_null() {
@@ -776,7 +770,6 @@ pub unsafe extern "C" fn canvas_view_path_moved(app: *mut AppData, old_path: *co
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_view_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return FALSE;
@@ -800,7 +793,6 @@ pub unsafe extern "C" fn canvas_view_close_shown(app: *mut AppData) -> Gboolean 
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_view_claims_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType)
                                                 -> Gboolean {
     let p = if app.is_null() { null_mut() } else { focused_page(app) };
@@ -809,7 +801,6 @@ pub unsafe extern "C" fn canvas_view_claims_key(app: *mut AppData, keyval: c_uin
 
 /// # Safety
 /// `app`, `ws` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_view_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*app).notebook.is_null() {
         return;
@@ -831,7 +822,6 @@ pub unsafe extern "C" fn canvas_view_workspace_hidden(app: *mut AppData, ws: *mu
 
 /// # Safety
 /// `app`, `ws` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_view_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).canvas_pages.is_null() || (*app).notebook.is_null() {
         return;
@@ -854,7 +844,6 @@ pub unsafe extern "C" fn canvas_view_workspace_shown(app: *mut AppData, ws: *mut
 
 /// # Safety
 /// `app`, `ws` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_view_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;

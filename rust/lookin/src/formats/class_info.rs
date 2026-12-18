@@ -214,7 +214,6 @@ fn member_flags(flags: u16) -> Vec<u8> {
 
 /// # Safety
 /// `info` is NULL or a ClassInfo of class_info_parse().
-#[no_mangle]
 pub unsafe extern "C" fn class_info_free(info: *mut ClassInfo) {
     let Some(i) = info.as_ref() else { return };
     for p in [i.this_class, i.super_class, i.source_file] {
@@ -293,7 +292,6 @@ unsafe fn string_array(items: &[Vec<u8>]) -> *mut GPtrArray {
 
 /// # Safety
 /// `data` is NULL or len bytes; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn class_info_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut ClassInfo {
     if data.is_null() || len < 10 {
         return fail(error, tr("file too small for Java class").as_bytes());
@@ -385,7 +383,6 @@ pub unsafe extern "C" fn class_info_parse(data: *const u8, len: usize, error: *m
 /// # Safety
 /// `doc` is a PreviewDoc; `data` NULL or len bytes; `error` NULL or a
 /// GError location.
-#[no_mangle]
 pub unsafe extern "C" fn class_info_append(doc: *mut PreviewDoc, data: *const u8, len: usize, error: *mut *mut c_void) -> Gboolean {
     let info = class_info_parse(data, len, error);
     let Some(i) = info.as_ref() else { return 0 };

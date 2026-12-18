@@ -641,7 +641,6 @@ unsafe fn ex_print(e: E, l1: c_int, l2: c_int) {
 
 /// # Safety
 /// `e` is an engine; `line` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn vim_engine_ex(e: E, line: *const c_char) {
     if let Some(l) = cstr(line) {
         ex_line(e, &l.to_vec());

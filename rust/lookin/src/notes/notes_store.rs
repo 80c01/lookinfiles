@@ -102,7 +102,6 @@ unsafe fn build(a: *const c_char, b: *const c_char) -> *mut c_char {
 
 /// # Safety
 /// The strings are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn note_item_new(filename: *const c_char, title: *const c_char, path: *const c_char, type_: c_int) -> *mut NoteItem {
     let item = new0::<NoteItem>();
     *item = NoteItem { filename: glib::g_strdup(filename), title: glib::g_strdup(title), path: glib::g_strdup(path), type_ };
@@ -111,7 +110,6 @@ pub unsafe extern "C" fn note_item_new(filename: *const c_char, title: *const c_
 
 /// # Safety
 /// `item` is NULL or a NoteItem.
-#[no_mangle]
 pub unsafe extern "C" fn note_item_free(item: *mut NoteItem) {
     let Some(i) = item.as_ref() else { return };
     for p in [i.filename, i.title, i.path] {
@@ -126,7 +124,6 @@ unsafe extern "C" fn note_item_free_notify(p: *mut c_void) {
 
 /// # Safety
 /// The strings are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn notebook_item_new(name: *const c_char, icon: *const c_char, path: *const c_char) -> *mut NotebookItem {
     let nb = new0::<NotebookItem>();
     *nb = NotebookItem { name: glib::g_strdup(name), icon: glib::g_strdup(notebook_icon_normalize(icon)), path: glib::g_strdup(path), expanded: 1, notes: null_mut() };
@@ -135,7 +132,6 @@ pub unsafe extern "C" fn notebook_item_new(name: *const c_char, icon: *const c_c
 
 /// # Safety
 /// `nb` is NULL or a NotebookItem.
-#[no_mangle]
 pub unsafe extern "C" fn notebook_item_free(nb: *mut NotebookItem) {
     let Some(n) = nb.as_ref() else { return };
     for p in [n.name, n.icon, n.path] {
@@ -151,7 +147,6 @@ unsafe extern "C" fn notebook_item_free_notify(p: *mut c_void) {
 
 /// # Safety
 /// The strings are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn trash_item_new(filename: *const c_char, title: *const c_char, path: *const c_char, original_nb: *const c_char, trashed_at: i64, type_: c_int) -> *mut TrashNoteItem {
     let item = new0::<TrashNoteItem>();
     *item = TrashNoteItem {
@@ -167,7 +162,6 @@ pub unsafe extern "C" fn trash_item_new(filename: *const c_char, title: *const c
 
 /// # Safety
 /// `item` is NULL or a TrashNoteItem.
-#[no_mangle]
 pub unsafe extern "C" fn trash_item_free(item: *mut TrashNoteItem) {
     let Some(i) = item.as_ref() else { return };
     for p in [i.filename, i.title, i.path, i.original_nb] {
@@ -195,7 +189,6 @@ unsafe fn push_owned(out: &mut Vec<u8>, s: *mut c_char) {
 
 /// # Safety
 /// `mgr` is a NotesManager; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn notes_store_save(mgr: *const NotesManager, error: *mut *mut c_void) -> Gboolean {
     let Some(m) = mgr.as_ref() else {
         g_return_if_fail_warning(null_mut(), c"notes_store_save".as_ptr(), c"mgr != NULL".as_ptr());
@@ -412,7 +405,6 @@ unsafe fn reconcile_with_disk(mgr: &mut NotesManager) {
 
 /// # Safety
 /// `mgr` is a NotesManager.
-#[no_mangle]
 pub unsafe extern "C" fn notes_store_trash_dir(mgr: *const NotesManager) -> *mut c_char {
     let trash = build((*mgr).root, TRASH.as_ptr());
     glib::g_mkdir_with_parents(trash, 0o755);
@@ -421,7 +413,6 @@ pub unsafe extern "C" fn notes_store_trash_dir(mgr: *const NotesManager) -> *mut
 
 /// # Safety
 /// `root` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn notes_store_load(root: *const c_char) -> *mut NotesManager {
     if root.is_null() {
         g_return_if_fail_warning(null_mut(), c"notes_store_load".as_ptr(), c"root != NULL".as_ptr());
@@ -452,7 +443,6 @@ pub unsafe extern "C" fn notes_store_load(root: *const c_char) -> *mut NotesMana
 
 /// # Safety
 /// `mgr` is NULL or from notes_store_load().
-#[no_mangle]
 pub unsafe extern "C" fn notes_store_free(mgr: *mut NotesManager) {
     let Some(m) = mgr.as_ref() else { return };
     g_list_free_full(m.notebooks, notebook_item_free_notify);
@@ -464,7 +454,6 @@ pub unsafe extern "C" fn notes_store_free(mgr: *mut NotesManager) {
 /// # Safety
 /// `mgr` is NULL or a NotesManager; `path` NULL or a C string; `nb` and
 /// `note` NULL or locations.
-#[no_mangle]
 pub unsafe extern "C" fn notes_store_find_path(mgr: *const NotesManager, path: *const c_char, nb: *mut *mut NotebookItem, note: *mut *mut NoteItem) -> Gboolean {
     let (Some(m), Some(p)) = (mgr.as_ref(), cstr(path)) else { return 0 };
     for b in items::<NotebookItem>(m.notebooks) {

@@ -103,7 +103,6 @@ unsafe fn page_at(array: *mut gl::GPtrArray, i: c_uint) -> *mut Widget {
 ///
 /// # Safety
 /// `root` is NULL or a GObject.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_of(root: *mut Widget) -> *mut IpynbTab {
     if root.is_null() {
         null_mut()
@@ -133,7 +132,6 @@ pub(crate) unsafe fn tab_shown(t: *mut IpynbTab) -> bool {
 ///
 /// # Safety
 /// `app` is the application, `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_find(app: *mut AppData, path: *const c_char) -> *mut IpynbTab {
     let array = pages(app);
     let mut i = 0;
@@ -166,7 +164,6 @@ unsafe fn focused_tab(app: *mut AppData) -> *mut IpynbTab {
 
 /// # Safety
 /// `t` is a notebook tab, `text` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_set_status(t: *mut IpynbTab, text: *const c_char, error: Gboolean) {
     gtk::gtk_label_set_text((*t).status.cast(), text);
     if error != 0 {
@@ -178,7 +175,6 @@ pub unsafe extern "C" fn ipynb_tab_set_status(t: *mut IpynbTab, text: *const c_c
 
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_update_info(t: *mut IpynbTab) {
     let n = ipynb_doc_n_cells(doc(t));
     let selected = ipynb_select_count(t);
@@ -534,7 +530,6 @@ unsafe fn load(path: *const c_char) -> *mut IpynbDoc {
 ///
 /// # Safety
 /// `app` is NULL or the application, `name` and `full` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_open(app: *mut AppData, name: *const c_char, full: *const c_char,
                                         dedicated: Gboolean) -> Gboolean {
     if app.is_null() || full.is_null() || (*app).notebook.is_null() {
@@ -579,7 +574,6 @@ pub unsafe extern "C" fn ipynb_tab_open(app: *mut AppData, name: *const c_char, 
 ///
 /// # Safety
 /// `app` is NULL or the application, `nb` NULL or a GtkNotebook.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_new_untitled(app: *mut AppData, nb: *mut gtk::GtkNotebook) {
     if app.is_null() || nb.is_null() {
         return;
@@ -620,7 +614,6 @@ pub unsafe extern "C" fn ipynb_tab_new_untitled(app: *mut AppData, nb: *mut gtk:
 ///
 /// # Safety
 /// `app` is NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_save_focused(app: *mut AppData) -> Gboolean {
     let t = if app.is_null() { null_mut() } else { focused_tab(app) };
     if t.is_null() || (*t).closed != 0 {
@@ -640,7 +633,6 @@ pub unsafe extern "C" fn ipynb_tab_save_focused(app: *mut AppData) -> Gboolean {
 
 /// # Safety
 /// `app` is NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_save_all(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -657,7 +649,6 @@ pub unsafe extern "C" fn ipynb_tab_save_all(app: *mut AppData) {
 
 /// # Safety
 /// `app` is NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return 0;
@@ -687,7 +678,6 @@ unsafe extern "C" fn object_unref(data: *mut c_void) {
 
 /// # Safety
 /// `app` is NULL or the application, `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*app).notebook.is_null() {
         return;
@@ -709,7 +699,6 @@ pub unsafe extern "C" fn ipynb_tab_workspace_hidden(app: *mut AppData, ws: *mut 
 
 /// # Safety
 /// `app` is NULL or the application, `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() || (*ws).ipynb_pages.is_null() || (*app).notebook.is_null() {
         return;
@@ -732,7 +721,6 @@ pub unsafe extern "C" fn ipynb_tab_workspace_shown(app: *mut AppData, ws: *mut V
 
 /// # Safety
 /// `app` is NULL or the application, `ws` NULL or a workspace.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
@@ -751,7 +739,6 @@ pub unsafe extern "C" fn ipynb_tab_workspace_removed(app: *mut AppData, ws: *mut
 
 /// # Safety
 /// `app` is NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_set_tagbar_shown(app: *mut AppData, shown: Gboolean) {
     if app.is_null() {
         return;
@@ -768,7 +755,6 @@ pub unsafe extern "C" fn ipynb_tab_set_tagbar_shown(app: *mut AppData, shown: Gb
 
 /// # Safety
 /// `page` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_tagbar_list(page: *mut Widget) -> *mut Widget {
     let t = if page.is_null() { null_mut() } else { ipynb_tab_of(page) };
     if !t.is_null() && (*t).closed == 0 {

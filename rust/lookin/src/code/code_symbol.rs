@@ -124,7 +124,6 @@ fn lang_from_name(name: &[u8]) -> c_int {
 ///
 /// # Safety
 /// `name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_lang_from_name(name: *const c_char) -> c_int {
     if name.is_null() {
         return LANG_NONE;
@@ -160,7 +159,6 @@ fn lang_of_interpreter(first: &[u8]) -> c_int {
 /// # Safety
 /// `name` NULL or a C string; `text` NULL or len bytes (len < 0: a C
 /// string).
-#[no_mangle]
 pub unsafe extern "C" fn code_lang_detect(name: *const c_char, text: *const c_char, len: isize) -> c_int {
     let lang = code_lang_from_name(name);
     if lang != LANG_NONE || text.is_null() {
@@ -179,7 +177,6 @@ pub unsafe extern "C" fn code_lang_detect(name: *const c_char, text: *const c_ch
 
 /// Languages whose files see each other's symbols: C, C++ and
 /// Objective-C share CODE_LANG_C
-#[no_mangle]
 pub extern "C" fn code_lang_family(lang: c_int) -> c_int {
     if lang == LANG_CPP || lang == LANG_OBJC {
         LANG_C
@@ -189,7 +186,6 @@ pub extern "C" fn code_lang_family(lang: c_int) -> c_int {
 }
 
 /// Short name for messages ("C", "Python"...)
-#[no_mangle]
 pub extern "C" fn code_lang_name(lang: c_int) -> *const c_char {
     let name: &'static CStr = match lang {
         LANG_C => c"C",
@@ -224,7 +220,6 @@ pub extern "C" fn code_lang_name(lang: c_int) -> *const c_char {
 }
 
 /// "function", "macro", "field"...
-#[no_mangle]
 pub extern "C" fn code_symbol_kind_name(kind: c_int) -> *const c_char {
     match kind {
         0 => ctr_static("symbol kind", "function"),
@@ -244,14 +239,12 @@ pub extern "C" fn code_symbol_kind_name(kind: c_int) -> *const c_char {
 }
 
 /// kind is in the set kinds (a mask of CODE_SYM_KIND_BIT(); 0: every kind)
-#[no_mangle]
 pub extern "C" fn code_symbol_kind_in(kind: c_int, kinds: c_uint) -> Gboolean {
     // as the C shift on x86: the count taken modulo 32
     (kinds == 0 || kinds & 1u32.wrapping_shl(kind as u32) != 0) as Gboolean
 }
 
 /// TRUE when c can be part of an identifier in lang
-#[no_mangle]
 pub extern "C" fn code_is_word_char(lang: c_int, c: u32) -> Gboolean {
     // SAFETY: a plain function of a code point
     let word = if c == u32::from(b'_') || unsafe { g_unichar_isalnum(c) } != 0 {
@@ -355,7 +348,6 @@ fn word_at(line: &[u8], index: usize, lang: c_int) -> Option<(usize, usize)> {
 /// # Safety
 /// `line` NULL or len bytes (len < 0: a C string); `start`, `end` NULL or
 /// valid.
-#[no_mangle]
 pub unsafe extern "C" fn code_word_at(line: *const c_char, len: isize, index: c_int, lang: c_int, start: *mut c_int, end: *mut c_int) -> Gboolean {
     if line.is_null() {
         return 0;
@@ -378,7 +370,6 @@ pub unsafe extern "C" fn code_word_at(line: *const c_char, len: isize, index: c_
 ///
 /// # Safety
 /// `text` NULL or len bytes; `word` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_text_has_word(text: *const c_char, len: usize, word: *const c_char, lang: c_int) -> Gboolean {
     let word = if word.is_null() { &b""[..] } else { CStr::from_ptr(word).to_bytes() };
     if text.is_null() || word.is_empty() || word.len() > len {
@@ -395,7 +386,6 @@ pub unsafe extern "C" fn code_text_has_word(text: *const c_char, len: usize, wor
 /// # Safety
 /// `name` NULL or name_len bytes (or a shorter C string); `line_text` NULL
 /// or line_len bytes (or a shorter C string).
-#[no_mangle]
 pub unsafe extern "C" fn code_symbol_new(name: *const c_char, name_len: usize, kind: c_int, declaration: Gboolean, line: c_int, column: c_int, line_text: *const c_char, line_len: usize) -> *mut CodeSymbol {
     let raw = if line_text.is_null() { Vec::new() } else { glib::take(g_strndup(line_text, line_len)).unwrap_or_default() };
     let mut raw = glib::make_valid(&raw);
@@ -428,7 +418,6 @@ unsafe fn dup(s: *const c_char) -> *mut c_char {
 
 /// # Safety
 /// `sym` NULL or a CodeSymbol.
-#[no_mangle]
 pub unsafe extern "C" fn code_symbol_copy(sym: *const CodeSymbol) -> *mut CodeSymbol {
     let Some(s) = sym.as_ref() else { return null_mut() };
     let c = glib::g_malloc0(std::mem::size_of::<CodeSymbol>()).cast::<CodeSymbol>();
@@ -438,7 +427,6 @@ pub unsafe extern "C" fn code_symbol_copy(sym: *const CodeSymbol) -> *mut CodeSy
 
 /// # Safety
 /// `sym` NULL or a CodeSymbol, not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn code_symbol_free(sym: *mut CodeSymbol) {
     let Some(s) = sym.as_ref() else { return };
     glib::g_free(s.name.cast());

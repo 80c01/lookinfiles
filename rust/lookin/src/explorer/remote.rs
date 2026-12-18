@@ -110,7 +110,6 @@ unsafe fn list_items<T>(mut l: *mut gffi::GList) -> Vec<*mut T> {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_get_selected(app: *mut AppData) -> *mut RemoteMachine {
     let row = if app.is_null() { null_mut() } else { tree_nav_selected(app) };
     if is(row, REMOTE_ROW) {
@@ -177,7 +176,6 @@ unsafe fn remote_append_machine_row(parent: Row, app: *mut AppData, rm: *mut Rem
 ///
 /// # Safety
 /// `root` NULL or a row, `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_append_rows(root: Row, app: *mut AppData) {
     if root.is_null() || app.is_null() {
         return;
@@ -222,7 +220,6 @@ pub unsafe extern "C" fn remote_append_rows(root: Row, app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_rescan(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -290,7 +287,6 @@ pub(crate) unsafe fn remote_refresh_select(app: *mut AppData, type_: *const c_ch
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_refresh(app: *mut AppData) {
     if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_REMOTE {
         return;
@@ -310,7 +306,6 @@ pub unsafe extern "C" fn remote_refresh(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn remote_handle_row_toggled(app: *mut AppData, row: Row, expanded: Gboolean) -> Gboolean {
     if machine_containers_row_toggled(app, row, expanded) != FALSE
         || local_machine_row_toggled(row, expanded) != FALSE
@@ -334,7 +329,6 @@ pub unsafe extern "C" fn remote_handle_row_toggled(app: *mut AppData, row: Row, 
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_any_expanded(app: *mut AppData) -> Gboolean {
     if local_machine_any_expanded() != FALSE || machine_disks_any_expanded() != FALSE {
         return TRUE;
@@ -346,7 +340,6 @@ pub unsafe extern "C" fn remote_any_expanded(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_toggle_collapse_expand(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -526,7 +519,6 @@ unsafe fn fill_machine(rm: *mut RemoteMachine, e: &MachineEntries) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_add_dialog(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -576,7 +568,6 @@ pub unsafe extern "C" fn remote_add_dialog(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_edit_dialog(app: *mut AppData) {
     if !remote_get_selected_folder(app).is_null() {
         remote_edit_folder_dialog(app);
@@ -641,7 +632,6 @@ unsafe fn remote_confirm_delete(app: *mut AppData, title: *const c_char, msg: *c
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_delete_selected(app: *mut AppData) {
     if !remote_get_selected_folder(app).is_null() {
         remote_delete_folder_selected(app);
@@ -697,7 +687,6 @@ unsafe fn remote_folder_dialog(app: *mut AppData, title: *const c_char, ok_label
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_new_folder_dialog(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -714,7 +703,6 @@ pub unsafe extern "C" fn remote_new_folder_dialog(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_edit_folder_dialog(app: *mut AppData) {
     let folder = remote_get_selected_folder(app);
     if folder.is_null() {
@@ -739,7 +727,6 @@ pub unsafe extern "C" fn remote_edit_folder_dialog(app: *mut AppData) {
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn remote_delete_folder_selected(app: *mut AppData) {
     let folder = remote_get_selected_folder(app);
     if folder.is_null() {
@@ -857,14 +844,12 @@ pub(crate) unsafe fn connect_machine(app: *mut AppData, rm: *mut RemoteMachine, 
 
 /// # Safety
 /// `app` NULL or the application, `rm` NULL or one of its machines.
-#[no_mangle]
 pub unsafe extern "C" fn remote_connect_machine(app: *mut AppData, rm: *mut RemoteMachine) -> Gboolean {
     connect_machine(app, rm, true) as Gboolean
 }
 
 /// # Safety
 /// `app` NULL or the application, `rm` NULL or one of its machines.
-#[no_mangle]
 pub unsafe extern "C" fn remote_disconnect_machine(app: *mut AppData, rm: *mut RemoteMachine) -> Gboolean {
     if rm.is_null() {
         return FALSE;
@@ -898,7 +883,6 @@ pub unsafe extern "C" fn remote_disconnect_machine(app: *mut AppData, rm: *mut R
 ///
 /// # Safety
 /// `app` NULL or the application, `rm` NULL or one of its machines.
-#[no_mangle]
 pub unsafe extern "C" fn remote_open_terminal(app: *mut AppData, rm: *mut RemoteMachine) {
     if app.is_null() || rm.is_null() || (*rm).id.is_null() {
         return;

@@ -347,7 +347,6 @@ unsafe fn view_is(app: *mut AppData, view: c_int) -> bool {
 ///
 /// # Safety
 /// `app` is NULL or the application's data, alive as long as the header.
-#[no_mangle]
 pub unsafe extern "C" fn create_sidebar_header(app: *mut AppData) -> *mut Widget {
     let header = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
     gtk::gtk_widget_set_name(header, c"sidebar-header".as_ptr());
@@ -519,7 +518,6 @@ unsafe fn set_active(button: *mut Widget, active: bool) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn sidebar_header_update(app: *mut AppData) -> Gboolean {
     let h = if app.is_null() { null_mut() } else { (*app).sidebar_header as *mut SidebarHeader };
     if h.is_null() {
@@ -578,7 +576,6 @@ pub unsafe extern "C" fn sidebar_header_update(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` is the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn sidebar_free(app: *mut AppData) {
     glib::g_free((*app).sidebar_header);
     (*app).sidebar_header = null_mut();

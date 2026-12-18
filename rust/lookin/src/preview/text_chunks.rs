@@ -62,7 +62,6 @@ unsafe fn chunks_of(app: *mut AppData) -> *mut TextChunks {
 ///
 /// # Safety
 /// `app` the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn text_chunks_stop(app: *mut AppData) {
     let c = chunks_of(app);
     if !(*c).loading.is_null() {
@@ -243,7 +242,6 @@ unsafe extern "C" fn on_scrolled(adj: *mut gtk::GtkAdjustment, data: *mut c_void
 ///
 /// # Safety
 /// `app` the application's data, its text_view a GtkTextView.
-#[no_mangle]
 pub unsafe extern "C" fn text_chunks_attach(app: *mut AppData) {
     let vadj = gtk::gtk_scrollable_get_vadjustment((*app).text_view.cast());
     if !vadj.is_null() {
@@ -258,7 +256,6 @@ pub unsafe extern "C" fn text_chunks_attach(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application's data; path NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn text_chunks_start(app: *mut AppData, path: *const c_char, offset: i64, size: i64,
                                            first_line: c_int, line_numbers: glib::gboolean) {
     text_chunks_stop(app);

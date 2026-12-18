@@ -21,7 +21,6 @@ struct LspSelection {
 
 /// # Safety
 /// `path` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_selection_params(path: *const c_char, line: c_int, column: c_int) -> *mut c_char {
     // {"textDocument":{...}}
     let doc = lsp_params_document(path);
@@ -36,7 +35,6 @@ pub unsafe extern "C" fn lsp_selection_params(path: *const c_char, line: c_int, 
 
 /// # Safety
 /// `result` is NULL or a JsonValue.
-#[no_mangle]
 pub unsafe extern "C" fn lsp_selection_parse(result: *const JsonValue) -> *mut GArray {
     if result.is_null() || jv::json_value_get_type(result) != jv::ARRAY || jv::json_value_get_length(result) == 0 {
         return null_mut();

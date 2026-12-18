@@ -27,7 +27,6 @@ use std::ptr::{null, null_mut};
 ///
 /// # Safety
 /// `app` NULL or the application's data; path NULL or a string.
-#[no_mangle]
 pub unsafe extern "C" fn preview_show_path(app: *mut AppData, path: *const c_char, line: c_int) {
     if app.is_null() || path.is_null() || (*app).buffer.is_null() {
         return;
@@ -68,7 +67,6 @@ pub unsafe extern "C" fn preview_show_path(app: *mut AppData, path: *const c_cha
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn preview_show_requested(app: *mut AppData) {
     if app.is_null() {
         return;

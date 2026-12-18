@@ -100,7 +100,6 @@ unsafe extern "C" fn on_right_click(gesture: *mut gtk::GtkGestureClick, _n_press
 ///
 /// # Safety
 /// `p` the page, with its surface.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_menu_attach(p: *mut CanvasPage) {
     adopt();
     let click = gtk::gtk_gesture_click_new();

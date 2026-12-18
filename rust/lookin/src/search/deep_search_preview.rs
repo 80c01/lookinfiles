@@ -36,7 +36,6 @@ pub struct DeepSearchPreview {
 }
 
 /// The notebook holding page, or NULL (put aside with its workspace)
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_page_notebook(page: *mut Widget) -> *mut gtk::GtkNotebook {
     let parent = if page.is_null() { null_mut() } else { gtk::gtk_widget_get_parent(page) };
     let nb = if parent.is_null() { null_mut() } else { gtk::gtk_widget_get_ancestor(parent, gtk::gtk_notebook_get_type()) };
@@ -48,7 +47,6 @@ pub unsafe extern "C" fn deep_search_page_notebook(page: *mut Widget) -> *mut gt
 }
 
 /// Show the preview panel when hidden
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_show_preview_panel(app: *mut AppData) {
     let app = &mut *app;
     if !app.viewer_box.is_null() && gtk::gtk_widget_get_visible(app.viewer_box) == 0 {
@@ -89,7 +87,6 @@ unsafe extern "C" fn run_pending(data: *mut c_void) -> Gboolean {
 }
 
 /// No result waiting to be previewed
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_preview_cancel(dp: *mut DeepSearchPreview) {
     if dp.is_null() {
         return;
@@ -103,7 +100,6 @@ pub unsafe extern "C" fn deep_search_preview_cancel(dp: *mut DeepSearchPreview) 
 
 /// A result selected (asked FALSE) or Space on it (asked TRUE): see
 /// DeepSearchListHandlers.preview
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_preview_result(dp: *mut DeepSearchPreview, path: *const c_char, line: c_int,
                                                     asked: Gboolean) {
     if dp.is_null() || path.is_null() {
@@ -169,7 +165,6 @@ unsafe extern "C" fn on_page_map(page: *mut Widget, data: *mut c_void) {
 type MapHandler = unsafe extern "C" fn(*mut Widget, *mut c_void);
 
 /// The preview of the results list (deep_search_list) of page, the tab
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_preview_new(app: *mut AppData, page: *mut Widget, list: *mut Widget)
                                                  -> *mut DeepSearchPreview {
     let dp = Box::into_raw(Box::new(DeepSearchPreview {
@@ -188,7 +183,6 @@ pub unsafe extern "C" fn deep_search_preview_new(app: *mut AppData, page: *mut W
 }
 
 /// Freed with the page (its handler goes with it)
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_preview_free(dp: *mut DeepSearchPreview) {
     if dp.is_null() {
         return;

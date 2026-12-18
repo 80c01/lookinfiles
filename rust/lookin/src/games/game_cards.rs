@@ -869,7 +869,6 @@ unsafe fn header_button(label: &CStr, handler: ClickedHandler, g: *mut CardsGame
 /// # Safety
 /// `app` is the application's data (or NULL), alive as long as the tab;
 /// `subgame` is NULL or a nul-terminated string.
-#[no_mangle]
 pub unsafe extern "C" fn game_cards_create_tab(app: *mut AppData, subgame: *const c_char) -> *mut Widget {
     let name = if subgame.is_null() { None } else { Some(CStr::from_ptr(subgame).to_bytes()) };
     let kind = match name {

@@ -334,7 +334,6 @@ unsafe extern "C" fn on_np_align_btn_clicked(btn: *mut c_void, user_data: *mut c
 
 /// # Safety
 /// `tab` is NULL or an editor tab whose Notepad bars are built.
-#[no_mangle]
 pub unsafe extern "C" fn notepad_show_find(tab: *mut EditorTab, is_replace: Gboolean) {
     let st = np_state(tab);
     if st.is_null() {
@@ -385,7 +384,6 @@ unsafe fn np_close_find(tab: *mut EditorTab, st: *mut EditorModeState) {
 
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn notepad_hide_find(tab: *mut EditorTab) {
     let st = np_state(tab);
     if st.is_null() {
@@ -507,7 +505,6 @@ unsafe extern "C" fn on_np_save_as_confirm(_btn: *mut c_void, user_data: *mut c_
 
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn notepad_show_save_as(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).mode_state.is_null() {
         return;
@@ -521,7 +518,6 @@ pub unsafe extern "C" fn notepad_show_save_as(tab: *mut EditorTab) {
 
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn notepad_hide_save_as(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).mode_state.is_null() {
         return;
@@ -535,7 +531,6 @@ pub unsafe extern "C" fn notepad_hide_save_as(tab: *mut EditorTab) {
 
 /// # Safety
 /// `tab` is NULL or an editor tab.
-#[no_mangle]
 pub unsafe extern "C" fn notepad_reset(tab: *mut EditorTab) {
     let st = np_state(tab);
     if st.is_null() || (*st).np_find_bar.is_null() {
@@ -585,7 +580,6 @@ unsafe fn align_button(label: &CStr, tooltip: &CStr, kind: &'static CStr, tab: *
 ///
 /// # Safety
 /// `tab` is an editor tab with its buffer, `st` its mode state.
-#[no_mangle]
 pub unsafe extern "C" fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     (*st).np_ms = -1;
     (*st).np_me = -1;
@@ -735,7 +729,6 @@ fn letter(keyval: c_uint, lower: c_int, upper: c_int) -> bool {
 
 /// # Safety
 /// `tab` is an editor tab with its Notepad bars, `st` its mode state.
-#[no_mangle]
 pub unsafe extern "C" fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint,
                                             state: c_uint) -> Gboolean {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;

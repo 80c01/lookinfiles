@@ -70,21 +70,18 @@ fn dup(v: Option<Vec<u8>>) -> *mut c_char {
 
 /// # Safety
 /// `page` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn user_guide_read(page: *const c_char) -> *mut c_char {
     dup(read(cstr(page)))
 }
 
 /// # Safety
 /// `page` and `lang` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn user_guide_read_in(page: *const c_char, lang: *const c_char) -> *mut c_char {
     dup(read_in(cstr(page), cstr(lang)))
 }
 
 /// # Safety
 /// `page` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn user_guide_read_localized(page: *const c_char) -> *mut c_char {
     let mut langs = g_get_language_names();
     while !(*langs).is_null() {
@@ -115,7 +112,6 @@ pub fn title(markdown: &[u8]) -> Option<Vec<u8>> {
 
 /// # Safety
 /// `markdown` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn user_guide_title(markdown: *const c_char) -> *mut c_char {
     dup(cstr(markdown).and_then(title))
 }
@@ -144,7 +140,6 @@ fn collect_pages(dir: &[u8], pages: &mut Vec<Vec<u8>>) {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn user_guide_pages() -> *mut *mut c_char {
     let mut pages = Vec::new();
     collect_pages(GUIDE_PREFIX.as_bytes(), &mut pages);
@@ -245,7 +240,6 @@ pub fn resolve_link(from: Option<&[u8]>, href: &[u8]) -> (c_int, Option<Vec<u8>>
 
 /// # Safety
 /// `from` and `href` are NULL or C strings; the out pointers NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn user_guide_resolve_link(from: *const c_char, href: *const c_char, out_page: *mut *mut c_char, out_anchor: *mut *mut c_char) -> c_int {
     let (kind, page, anchor) = match cstr(href) {
         Some(h) => resolve_link(cstr(from), h),
@@ -277,7 +271,6 @@ pub fn anchor(heading: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `heading` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn user_guide_anchor(heading: *const c_char) -> *mut c_char {
     strdup(&anchor(cstr(heading).unwrap_or_default()))
 }

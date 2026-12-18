@@ -62,7 +62,6 @@ macro_rules! s {
 }
 
 /// Tag names in bit order
-#[no_mangle]
 pub static CANVAS_TEXT_STYLE_TAGS: [StaticStr; 17] = [
     s!("b"), s!("i"), s!("u"), s!("s"), s!("code"), s!("h"), s!("h2"), s!("mark"), s!("serif"), s!("mono"), s!("sm"),
     s!("lg"), s!("c-muted"), s!("c-accent"), s!("c-danger"), s!("c-success"), s!("c-warning"),
@@ -77,7 +76,6 @@ const TAG_NAMES: [&CStr; 17] = [
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_text_style_tag(buffer: *mut Buffer, bit_index: c_uint) -> *mut Tag {
     if bit_index >= CANVAS_TEXT_STYLE_COUNT {
         return null_mut();
@@ -124,7 +122,6 @@ unsafe fn lookup(buffer: *mut Buffer, name: &CStr) -> *mut Tag {
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_text_ensure_tags(buffer: *mut Buffer) {
     for k in 0..CANVAS_TEXT_STYLE_COUNT {
         canvas_text_style_tag(buffer, k);
@@ -141,7 +138,6 @@ pub unsafe extern "C" fn canvas_text_ensure_tags(buffer: *mut Buffer) {
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer, `iter` one of its iterators.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_text_styles_at(buffer: *mut Buffer, iter: *const Iter) -> c_uint {
     let mut styles = 0;
     for k in 0..CANVAS_TEXT_STYLE_COUNT {
@@ -157,7 +153,6 @@ pub unsafe extern "C" fn canvas_text_styles_at(buffer: *mut Buffer, iter: *const
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_text_apply_styles(buffer: *mut Buffer, start: c_int, end: c_int, styles: c_uint) {
     let mut s: Iter = std::mem::zeroed();
     let mut e: Iter = std::mem::zeroed();
@@ -179,7 +174,6 @@ pub unsafe extern "C" fn canvas_text_apply_styles(buffer: *mut Buffer, start: c_
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_text_active_styles(buffer: *mut Buffer, pending: c_uint) -> c_uint {
     let mut s: Iter = std::mem::zeroed();
     let mut e: Iter = std::mem::zeroed();
@@ -209,7 +203,6 @@ pub unsafe extern "C" fn canvas_text_active_styles(buffer: *mut Buffer, pending:
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer, `pending` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_text_toggle_style(buffer: *mut Buffer, pending: *mut c_uint, style: c_uint) {
     // g_bit_nth_lsf(style, -1): the lowest bit set, -1 when none
     let k = if style == 0 { u32::MAX } else { style.trailing_zeros() };
@@ -246,7 +239,6 @@ pub unsafe extern "C" fn canvas_text_toggle_style(buffer: *mut Buffer, pending: 
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_text_apply_preset(buffer: *mut Buffer, preset: c_int) {
     let mut s: Iter = std::mem::zeroed();
     let mut e: Iter = std::mem::zeroed();
@@ -309,7 +301,6 @@ unsafe fn line_indent_level(buffer: *mut Buffer, line_iter: *const Iter) -> c_in
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_text_indent(buffer: *mut Buffer, step: c_int) {
     let mut s: Iter = std::mem::zeroed();
     let mut e: Iter = std::mem::zeroed();
@@ -372,7 +363,6 @@ unsafe fn set_box_char(buffer: *mut Buffer, line_start: *const Iter, at: usize, 
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_text_toggle_checkbox(buffer: *mut Buffer) -> Gboolean {
     let ins = gtk::gtk_text_buffer_get_insert(buffer);
     let mut iter: Iter = std::mem::zeroed();
@@ -402,7 +392,6 @@ pub unsafe extern "C" fn canvas_text_toggle_checkbox(buffer: *mut Buffer) -> Gbo
 ///
 /// # Safety
 /// `view` is a GtkTextView.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_text_click_checkbox(view: *mut gtk::GtkTextView, x: f64, y: f64) -> Gboolean {
     let (mut bx, mut by) = (0, 0);
     gtk::gtk_text_view_window_to_buffer_coords(view, gtk::GTK_TEXT_WINDOW_WIDGET, x as c_int, y as c_int, &mut bx,
@@ -435,7 +424,6 @@ pub unsafe extern "C" fn canvas_text_click_checkbox(view: *mut gtk::GtkTextView,
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer, `prefix` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_text_insert_list(buffer: *mut Buffer, prefix: *const c_char) {
     if prefix.is_null() {
         return;
@@ -458,7 +446,6 @@ unsafe fn insert_at_cursor(buffer: *mut Buffer, text: &[u8]) {
 ///
 /// # Safety
 /// `view` is a GtkTextView.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_text_handle_enter(view: *mut gtk::GtkTextView) -> Gboolean {
     let buffer = gtk::gtk_text_view_get_buffer(view);
     let ins = gtk::gtk_text_buffer_get_insert(buffer);
@@ -522,7 +509,6 @@ pub unsafe extern "C" fn canvas_text_handle_enter(view: *mut gtk::GtkTextView) -
 ///
 /// # Safety
 /// `view` is a GtkTextView, `pending` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_text_key(view: *mut gtk::GtkTextView, pending: *mut c_uint, keyval: c_uint,
                                          state: gdk::GdkModifierType) -> Gboolean {
     use gtk4::gdk::ffi::*;

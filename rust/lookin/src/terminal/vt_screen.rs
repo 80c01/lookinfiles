@@ -884,7 +884,6 @@ fn valid_char(c: u32) -> bool {
 
 /// # Safety
 /// `s` is a VtScreen; `data` holds len bytes.
-#[no_mangle]
 pub unsafe extern "C" fn vt_screen_feed(s: *mut VtScreen, data: *const c_char, len: usize) -> c_uint {
     let s = &mut *s;
     s.changes = 0;
@@ -923,7 +922,6 @@ pub unsafe extern "C" fn vt_screen_feed(s: *mut VtScreen, data: *const c_char, l
 
 // ---- Life cycle, size, queries ----
 
-#[no_mangle]
 pub extern "C" fn vt_screen_new(cols: c_int, rows: c_int, max_scrollback: c_int) -> *mut VtScreen {
     let sb_cap = max_scrollback.max(0) as usize;
     let mut s = VtScreen {
@@ -971,7 +969,6 @@ pub extern "C" fn vt_screen_new(cols: c_int, rows: c_int, max_scrollback: c_int)
 
 /// # Safety
 /// `s` is NULL or a VtScreen.
-#[no_mangle]
 pub unsafe extern "C" fn vt_screen_free(s: *mut VtScreen) {
     if !s.is_null() {
         drop(Box::from_raw(s));
@@ -1012,7 +1009,6 @@ impl VtScreen {
 
 /// # Safety
 /// `s` is a VtScreen.
-#[no_mangle]
 pub unsafe extern "C" fn vt_screen_resize(s: *mut VtScreen, cols: c_int, rows: c_int) {
     let s = &mut *s;
     let cols = cols.max(1);
@@ -1051,21 +1047,18 @@ pub unsafe extern "C" fn vt_screen_resize(s: *mut VtScreen, cols: c_int, rows: c
 
 /// # Safety
 /// `s` is a VtScreen.
-#[no_mangle]
 pub unsafe extern "C" fn vt_screen_cols(s: *const VtScreen) -> c_int {
     (*s).cols
 }
 
 /// # Safety
 /// `s` is a VtScreen.
-#[no_mangle]
 pub unsafe extern "C" fn vt_screen_rows(s: *const VtScreen) -> c_int {
     (*s).rows
 }
 
 /// # Safety
 /// `s` is a VtScreen.
-#[no_mangle]
 pub unsafe extern "C" fn vt_screen_scrollback(s: *const VtScreen) -> c_int {
     if (*s).alt {
         0
@@ -1076,7 +1069,6 @@ pub unsafe extern "C" fn vt_screen_scrollback(s: *const VtScreen) -> c_int {
 
 /// # Safety
 /// `s` is a VtScreen.
-#[no_mangle]
 pub unsafe extern "C" fn vt_screen_scrolled(s: *const VtScreen) -> i64 {
     (*s).scrolled
 }
@@ -1093,7 +1085,6 @@ fn get_line(s: &VtScreen, row: c_int) -> Option<&Line> {
 
 /// # Safety
 /// `s` is a VtScreen; `len` NULL or an int location.
-#[no_mangle]
 pub unsafe extern "C" fn vt_screen_line(s: *const VtScreen, row: c_int, len: *mut c_int) -> *const VtCell {
     let l = get_line(&*s, row);
     if !len.is_null() {
@@ -1104,14 +1095,12 @@ pub unsafe extern "C" fn vt_screen_line(s: *const VtScreen, row: c_int, len: *mu
 
 /// # Safety
 /// `s` is a VtScreen.
-#[no_mangle]
 pub unsafe extern "C" fn vt_screen_line_wrapped(s: *const VtScreen, row: c_int) -> Gboolean {
     get_line(&*s, row).is_some_and(|l| l.wrapped) as Gboolean
 }
 
 /// # Safety
 /// `s` is a VtScreen; `row` and `col` NULL or int locations.
-#[no_mangle]
 pub unsafe extern "C" fn vt_screen_cursor(s: *const VtScreen, row: *mut c_int, col: *mut c_int) {
     if !row.is_null() {
         *row = (*s).y;
@@ -1123,21 +1112,18 @@ pub unsafe extern "C" fn vt_screen_cursor(s: *const VtScreen, row: *mut c_int, c
 
 /// # Safety
 /// `s` is a VtScreen.
-#[no_mangle]
 pub unsafe extern "C" fn vt_screen_modes(s: *const VtScreen) -> c_uint {
     (*s).modes
 }
 
 /// # Safety
 /// `s` is a VtScreen.
-#[no_mangle]
 pub unsafe extern "C" fn vt_screen_title(s: *const VtScreen) -> *const c_char {
     (*s).title.as_ptr()
 }
 
 /// # Safety
 /// `s` is a VtScreen; `len` NULL or a size location.
-#[no_mangle]
 pub unsafe extern "C" fn vt_screen_take_reply(s: *mut VtScreen, len: *mut usize) -> *mut c_char {
     let s = &mut *s;
     if !len.is_null() {
@@ -1153,7 +1139,6 @@ pub unsafe extern "C" fn vt_screen_take_reply(s: *mut VtScreen, len: *mut usize)
 
 /// # Safety
 /// `s` is a VtScreen.
-#[no_mangle]
 pub unsafe extern "C" fn vt_screen_text(s: *const VtScreen, row0: c_int, col0: c_int, row1: c_int, col1: c_int) -> *mut c_char {
     let s = &*s;
     let mut out = Vec::new();

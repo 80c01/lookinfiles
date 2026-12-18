@@ -95,13 +95,11 @@ unsafe fn describe_pane(w: *mut Widget, out: &mut Vec<u8>) {
 
 /// Pane tree of the current workspace's terminals, as text; "" without
 /// terminals. Caller frees.
-#[no_mangle]
 pub unsafe extern "C" fn term_layout_capture(app: *mut AppData) -> *mut c_char {
     term_layout_capture_box(term_current_box(app))
 }
 
 /// The same for a workspace's terminal box
-#[no_mangle]
 pub unsafe extern "C" fn term_layout_capture_box(term_box: *mut Widget) -> *mut c_char {
     let mut out = Vec::new();
     let root = if term_box.is_null() { null_mut() } else { gtk::gtk_widget_get_first_child(term_box) };
@@ -112,7 +110,6 @@ pub unsafe extern "C" fn term_layout_capture_box(term_box: *mut Widget) -> *mut 
 }
 
 /// Terminals of the current workspace (every tab of every pane)
-#[no_mangle]
 pub unsafe extern "C" fn term_pane_count(app: *mut AppData) -> c_uint {
     let panes = term_all_panes(app);
     let n = (*panes).len;
@@ -226,7 +223,6 @@ unsafe fn stack_left(app: *mut AppData, left: *mut CPtrArray) {
 /// Rebuild the panes as described, for layout previews: the terminals of
 /// spare (out of any notebook, referenced) fill the panes after the running
 /// ones, before new shells; those of spare beyond the tree go back to spare
-#[no_mangle]
 pub unsafe extern "C" fn term_layout_apply_spare(app: *mut AppData, text: *const c_char, spare: *mut CPtrArray) {
     let tree = term_layout_parse(text);
     if tree.is_null() || term_current_box(app).is_null() {
@@ -257,14 +253,12 @@ pub unsafe extern "C" fn term_layout_apply_spare(app: *mut AppData, text: *const
 /// Rebuild the panes as described: running terminals are kept, in order;
 /// missing panes get a new shell; running terminals beyond the tree become
 /// the last tabs of the last pane (nothing closes)
-#[no_mangle]
 pub unsafe extern "C" fn term_layout_apply(app: *mut AppData, text: *const c_char) {
     term_layout_apply_spare(app, text, null_mut());
 }
 
 /// Take vte out of its notebook; returns a reference the caller owns, NULL
 /// if in no notebook
-#[no_mangle]
 pub unsafe extern "C" fn terminal_detach_tab(vte: *mut Widget) -> *mut Widget {
     let nb = if vte.is_null() { null_mut() } else { term_notebook_of(vte) };
     if nb.is_null() {
@@ -280,7 +274,6 @@ pub unsafe extern "C" fn terminal_detach_tab(vte: *mut Widget) -> *mut Widget {
 }
 
 /// Add a detached terminal as the last tab of nb (a new tab label)
-#[no_mangle]
 pub unsafe extern "C" fn terminal_attach_tab(vte: *mut Widget, nb: *mut gtk::GtkNotebook) {
     term_notebook_add(nb, vte, null_mut(), -1);
 }
@@ -358,7 +351,6 @@ unsafe fn snapshot_of(w: *mut Widget) -> *mut TermSnapshot {
 }
 
 /// Exact arrangement of the terminal panel; NULL without terminals
-#[no_mangle]
 pub unsafe extern "C" fn term_snapshot_take(app: *mut AppData) -> *mut TermSnapshot {
     let b = term_current_box(app);
     let root = if b.is_null() { null_mut() } else { gtk::gtk_widget_get_first_child(b) };
@@ -369,7 +361,6 @@ pub unsafe extern "C" fn term_snapshot_take(app: *mut AppData) -> *mut TermSnaps
     }
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn term_snapshot_free(snap: *mut TermSnapshot) {
     if snap.is_null() {
         return;
@@ -409,7 +400,6 @@ unsafe fn map_term_leaves(snap: *const TermSnapshot, map: &mut Vec<(*mut c_void,
 
 /// TRUE when every still-live terminal present in both snapshots is in the
 /// same pane
-#[no_mangle]
 pub unsafe extern "C" fn term_snapshot_same_panes(a: *const TermSnapshot, b: *const TermSnapshot) -> Gboolean {
     if a == b {
         return gffi::GTRUE;
@@ -477,7 +467,6 @@ unsafe fn rebuild_snapshot(app: *mut AppData, snap: *const TermSnapshot, taken: 
 /// Put the panel back as taken, with the terminals of the panel or of
 /// spare; the other terminals of the panel go to spare, or without spare
 /// become the last tabs of the last pane
-#[no_mangle]
 pub unsafe extern "C" fn term_snapshot_restore(app: *mut AppData, snap: *const TermSnapshot, spare: *mut CPtrArray) {
     if term_current_box(app).is_null() {
         return;

@@ -23,7 +23,6 @@ pub struct DeepSearchRequest {
 
 /// APP_EVENT_RUN_DEEP_SEARCH: fill the Deep Search tab with the request
 /// (files only, hidden entries included) and start the search
-#[no_mangle]
 pub unsafe extern "C" fn deep_search_request_run(app: *mut AppData) {
     let r = if app.is_null() { std::ptr::null() } else { (*app).deep_search_request as *const DeepSearchRequest };
     if r.is_null() || (*r).folder.is_null() {

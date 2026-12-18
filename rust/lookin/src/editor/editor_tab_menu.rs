@@ -284,7 +284,6 @@ unsafe fn popover_show(popover: *mut GtkWidget, bx: *mut GtkWidget) {
 ///
 /// # Safety
 /// `app`, `tab` and `target_widget` are NULL or what they say.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tab_show_context_menu(app: *mut AppData, tab: *mut EditorTab,
                                                       target_widget: *mut GtkWidget) {
     if app.is_null() || tab.is_null() || target_widget.is_null() {
@@ -438,7 +437,6 @@ unsafe fn click(label: *mut GtkWidget, button: u32, signal: &CStr, handler: *con
 ///
 /// # Safety
 /// `tab` is an editor tab with its label.
-#[no_mangle]
 pub unsafe extern "C" fn editor_tab_label_connect(tab: *mut EditorTab) {
     let label = (*tab).tab_label;
     click(label, gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as u32, c"pressed", on_tab_label_right_click as *const (), tab);
@@ -512,7 +510,6 @@ unsafe fn page_menu_item(bx: *mut GtkWidget, label: *const c_char, shortcut: *co
 ///
 /// # Safety
 /// `app`, `child` and `target_widget` are NULL or what they say.
-#[no_mangle]
 pub unsafe extern "C" fn editor_page_show_context_menu(app: *mut AppData, child: *mut GtkWidget,
                                                        target_widget: *mut GtkWidget,
                                                        on_close: Option<EditorPageCloseFunc>, data: *mut c_void) {
@@ -524,7 +521,6 @@ pub unsafe extern "C" fn editor_page_show_context_menu(app: *mut AppData, child:
 ///
 /// # Safety
 /// As editor_page_show_context_menu(); `extra_label` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_page_show_context_menu_extra(app: *mut AppData, child: *mut GtkWidget,
                                                              target_widget: *mut GtkWidget,
                                                              on_close: Option<EditorPageCloseFunc>, data: *mut c_void,

@@ -199,7 +199,6 @@ fn layout() -> Vec<(&'static str, usize, usize)> {
 ///
 /// # Safety
 /// `field` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn editor_mode_state_rust_offset(field: *const c_char) -> isize {
     if field.is_null() {
         return size_of::<EditorModeState>() as isize;
@@ -209,7 +208,6 @@ pub unsafe extern "C" fn editor_mode_state_rust_offset(field: *const c_char) -> 
 }
 
 /// The number of fields of EditorModeState in the Rust mirror
-#[no_mangle]
 pub extern "C" fn editor_mode_state_rust_fields() -> usize {
     layout().len()
 }

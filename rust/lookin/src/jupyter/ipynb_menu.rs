@@ -171,7 +171,6 @@ unsafe extern "C" fn on_right_click(gesture: *mut gtk::GtkGestureClick, _n_press
 ///
 /// # Safety
 /// `t` is a notebook tab, `widget` a widget of its cell at index.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_menu_attach(t: *mut IpynbTab, index: c_uint, widget: *mut Widget) {
     set_data(widget.cast(), MENU_INDEX_KEY, index as usize as *mut c_void);
     let click = gtk::gtk_gesture_click_new();
@@ -217,7 +216,6 @@ unsafe extern "C" fn on_split_cell(_action: *mut gio::GSimpleAction, _param: *mu
 ///
 /// # Safety
 /// `t` is a notebook tab, `view` the GtkTextView of its cell at index.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_menu_add_text(t: *mut IpynbTab, index: c_uint, view: *mut Widget) {
     set_data(view.cast(), MENU_TAB_KEY, t.cast());
     set_data(view.cast(), MENU_INDEX_KEY, index as usize as *mut c_void);

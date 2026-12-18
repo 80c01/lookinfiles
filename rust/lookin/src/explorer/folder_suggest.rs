@@ -84,7 +84,6 @@ unsafe extern "C" fn add_recent(text: *const c_char, is_path: c_int, out: *mut g
 
 /// # Safety
 /// `entry` a GtkEntry, `app` the application, alive as long as it.
-#[no_mangle]
 pub unsafe extern "C" fn folder_suggest_attach(entry: *mut gtk::GtkWidget, app: *mut AppData) {
     path_suggest_attach(entry, PATH_SUGGEST_FOLDERS);
     path_suggest_set_extra(entry, Some(add_recent), app.cast());
@@ -94,7 +93,6 @@ pub unsafe extern "C" fn folder_suggest_attach(entry: *mut gtk::GtkWidget, app: 
 ///
 /// # Safety
 /// `entry` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn folder_suggest_is_open(entry: *mut gtk::GtkWidget) -> Gboolean {
     path_suggest_is_open(entry)
 }

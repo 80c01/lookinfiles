@@ -77,7 +77,6 @@ unsafe fn clear_object(p: *mut c_void) {
 
 /// # Safety
 /// `data` is NULL or a DiskVolume.
-#[no_mangle]
 pub unsafe extern "C" fn disk_volume_free(data: *mut c_void) {
     let Some(v) = (data as *mut DiskVolume).as_ref() else { return };
     for p in [v.id, v.name, v.path, v.device] {
@@ -108,7 +107,6 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
 /// # Safety
 /// `icon_names` is NULL or a NULL-ended array of C strings; `path` NULL or
 /// a C string.
-#[no_mangle]
 pub unsafe extern "C" fn disk_volume_kind_guess(icon_names: *const *const c_char, removable: Gboolean, path: *const c_char) -> c_int {
     if let Some(p) = cstr(path) {
         if p == b"/" || is_system_drive(p) {
@@ -150,7 +148,6 @@ unsafe fn name_key(name: *const c_char) -> Vec<u8> {
 
 /// # Safety
 /// `a` and `b` point to DiskVolumes.
-#[no_mangle]
 pub unsafe extern "C" fn disk_volume_compare(a: *const DiskVolume, b: *const DiskVolume) -> c_int {
     let (a, b) = (&*a, &*b);
     if a.kind != b.kind {
@@ -268,7 +265,6 @@ unsafe fn list_items(mut l: *mut GList) -> Vec<*mut c_void> {
 
 /// # Safety
 /// `monitor` is NULL or a GVolumeMonitor.
-#[no_mangle]
 pub unsafe extern "C" fn disk_volumes_list(monitor: *mut c_void) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(disk_volume_free));
     #[cfg(not(windows))]
@@ -304,13 +300,11 @@ pub unsafe extern "C" fn disk_volumes_list(monitor: *mut c_void) -> *mut GPtrArr
 
 /// # Safety
 /// `volumes` is NULL or an array of DiskVolume*; `id` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn disk_volumes_find(volumes: *mut GPtrArray, id: *const c_char) -> *mut DiskVolume {
     let Some(id) = cstr(id) else { return null_mut() };
     glib::ptr_array_items::<DiskVolume>(volumes).iter().copied().find(|&v| cstr((*v).id) == Some(id)).unwrap_or(null_mut())
 }
 
-#[no_mangle]
 pub extern "C" fn disk_volume_glyph(kind: c_int) -> *const c_char {
     match kind {
         REMOVABLE => c"drive-removable".as_ptr(),
@@ -320,7 +314,6 @@ pub extern "C" fn disk_volume_glyph(kind: c_int) -> *const c_char {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn disk_volume_kind_name(kind: c_int) -> *const c_char {
     match kind {
         SYSTEM => tr_static("System disk"),

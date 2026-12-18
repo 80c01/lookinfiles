@@ -183,7 +183,6 @@ unsafe extern "C" fn on_cancelled(_cancellable: *mut gio::GCancellable, data: *m
 
 /// Put the notice above content (the Preview page); returns the widget to
 /// put in its place
-#[no_mangle]
 pub unsafe extern "C" fn preview_busy_wrap(content: *mut Widget) -> *mut Widget {
     let notice = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
     gtk::gtk_widget_add_css_class(notice, c"preview-busy".as_ptr());
@@ -224,14 +223,12 @@ pub unsafe extern "C" fn preview_busy_wrap(content: *mut Widget) -> *mut Widget 
 }
 
 /// The notice of wrap (from preview_busy_wrap()) is app's preview notice
-#[no_mangle]
 pub unsafe extern "C" fn preview_busy_attach(app: *mut AppData, wrap: *mut Widget) {
     (*app).preview_busy = gobject::g_object_get_data(wrap.cast(), BUSY_KEY.as_ptr());
 }
 
 /// The preview of name is being rendered under cancellable: show the notice
 /// if it is still rendering after the delay (cancelling it ends the notice)
-#[no_mangle]
 pub unsafe extern "C" fn preview_busy_start(app: *mut AppData, name: *const c_char, cancellable: *mut gio::GCancellable) {
     let pb = (*app).preview_busy as *mut PreviewBusy;
     if pb.is_null() || cancellable.is_null() || gio::g_cancellable_is_cancelled(cancellable) != 0 {
@@ -251,7 +248,6 @@ pub unsafe extern "C" fn preview_busy_start(app: *mut AppData, name: *const c_ch
 }
 
 /// The preview is shown (or another entry is selected): hide the notice
-#[no_mangle]
 pub unsafe extern "C" fn preview_busy_stop(app: *mut AppData) {
     if !(*app).preview_busy.is_null() {
         busy_hide((*app).preview_busy as *mut PreviewBusy);
@@ -260,7 +256,6 @@ pub unsafe extern "C" fn preview_busy_stop(app: *mut AppData) {
 
 /// TRUE if displaying bytes of this kind is expected to freeze the window a
 /// while (from the cost of the displays measured so far)
-#[no_mangle]
 pub extern "C" fn preview_busy_expect_slow(kind: c_int, bytes: usize) -> Gboolean {
     if !(PREVIEW_DISPLAY_TEXT..=PREVIEW_DISPLAY_RENDERED).contains(&kind) {
         return 0; // the C read out of its table
@@ -293,7 +288,6 @@ unsafe extern "C" fn busy_learn_free(data: *mut c_void) {
 /// A display of bytes of this kind started at start_us (monotonic) has just
 /// filled the preview: its cost, up to its frame on screen, is learnt once
 /// that frame is painted
-#[no_mangle]
 pub unsafe extern "C" fn preview_busy_learn(app: *mut AppData, kind: c_int, bytes: usize, start_us: i64) {
     let pb = (*app).preview_busy as *mut PreviewBusy;
     if pb.is_null() || bytes < LEARN_MIN_BYTES || !(PREVIEW_DISPLAY_TEXT..=PREVIEW_DISPLAY_RENDERED).contains(&kind) {
@@ -329,7 +323,6 @@ unsafe extern "C" fn run_then(data: *mut c_void) -> Gboolean {
 /// then(data) runs once it is on screen. Not run if cancellable is cancelled
 /// first or another display or stop comes; destroy(data) is called in
 /// every case.
-#[no_mangle]
 pub unsafe extern "C" fn preview_busy_show_then(app: *mut AppData, name: *const c_char, cancellable: *mut gio::GCancellable,
                                                 then: Option<SourceFunc>, data: *mut c_void,
                                                 destroy: Option<DestroyNotify>) {

@@ -156,7 +156,6 @@ fn ascii_space(c: u8) -> bool {
 
 /// # Safety
 /// `text` NULL or a C string, `out` NULL or a GArray of SysCpuTimes.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_parse_cpu(text: *const c_char, out: *mut GArray) -> Gboolean {
     if text.is_null() || out.is_null() {
         return 0;
@@ -198,7 +197,6 @@ fn cpu_idle(t: &SysCpuTimes) -> u64 {
 
 /// # Safety
 /// `prev` and `cur` NULL or times.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_cpu_elapsed(prev: *const SysCpuTimes, cur: *const SysCpuTimes) -> u64 {
     if prev.is_null() || cur.is_null() {
         return 0;
@@ -213,7 +211,6 @@ pub unsafe extern "C" fn sysstat_cpu_elapsed(prev: *const SysCpuTimes, cur: *con
 
 /// # Safety
 /// As sysstat_cpu_elapsed().
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_cpu_percent(prev: *const SysCpuTimes, cur: *const SysCpuTimes) -> c_double {
     let elapsed = sysstat_cpu_elapsed(prev, cur);
     if elapsed == 0 {
@@ -226,7 +223,6 @@ pub unsafe extern "C" fn sysstat_cpu_percent(prev: *const SysCpuTimes, cur: *con
 
 /// # Safety
 /// `text` NULL or a C string, `out` NULL or a location.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_parse_meminfo(text: *const c_char, out: *mut SysMemInfo) -> Gboolean {
     if text.is_null() || out.is_null() {
         return 0;
@@ -267,7 +263,6 @@ pub unsafe extern "C" fn sysstat_parse_meminfo(text: *const c_char, out: *mut Sy
 
 /// # Safety
 /// `mem` NULL or memory figures.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_mem_used(mem: *const SysMemInfo) -> u64 {
     if mem.is_null() || (*mem).available > (*mem).total {
         return 0;
@@ -277,7 +272,6 @@ pub unsafe extern "C" fn sysstat_mem_used(mem: *const SysMemInfo) -> u64 {
 
 /// # Safety
 /// `text` NULL or a C string, the others NULL or locations (load: 3).
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_parse_loadavg(text: *const c_char, load: *mut c_double, running: *mut c_uint, total: *mut c_uint) -> Gboolean {
     if text.is_null() {
         return 0;
@@ -316,7 +310,6 @@ pub unsafe extern "C" fn sysstat_parse_loadavg(text: *const c_char, load: *mut c
 
 /// # Safety
 /// `dev` NULL or a SysNetDev.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_net_dev_free(dev: *mut c_void) {
     let d = dev.cast::<SysNetDev>();
     if d.is_null() {
@@ -332,7 +325,6 @@ unsafe fn new0<T>() -> *mut T {
 
 /// # Safety
 /// `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_parse_netdev(text: *const c_char) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(sysstat_net_dev_free));
     if text.is_null() {
@@ -363,7 +355,6 @@ pub unsafe extern "C" fn sysstat_parse_netdev(text: *const c_char) -> *mut GPtrA
 
 /// # Safety
 /// `dev` NULL or a SysDiskDev.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_disk_dev_free(dev: *mut c_void) {
     let d = dev.cast::<SysDiskDev>();
     if d.is_null() {
@@ -383,7 +374,6 @@ unsafe extern "C" fn keep_default(name: *const c_char, _data: *mut c_void) -> Gb
 
 /// # Safety
 /// `text` NULL or a C string, `keep` NULL or a function taking `data`.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_parse_diskstats(text: *const c_char, keep: Option<KeepFn>, data: *mut c_void) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(sysstat_disk_dev_free));
     if text.is_null() {
@@ -433,7 +423,6 @@ pub unsafe extern "C" fn sysstat_parse_diskstats(text: *const c_char, keep: Opti
 
 /// # Safety
 /// `mount` NULL or a SysMount.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_mount_free(mount: *mut c_void) {
     let m = mount.cast::<SysMount>();
     if m.is_null() {
@@ -468,7 +457,6 @@ fn unescape_field(s: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `text` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_parse_mounts(text: *const c_char) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(sysstat_mount_free));
     if text.is_null() {
@@ -503,7 +491,6 @@ pub unsafe extern "C" fn sysstat_parse_mounts(text: *const c_char) -> *mut GPtrA
 
 /// # Safety
 /// `mount` NULL or a SysMount.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_mount_fill(mount: *mut SysMount) -> Gboolean {
     if mount.is_null() || (*mount).mount_point.is_null() {
         return 0;
@@ -531,7 +518,6 @@ pub unsafe extern "C" fn sysstat_mount_fill(mount: *mut SysMount) -> Gboolean {
 
 /// # Safety
 /// `proc_` NULL or a SysProc.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_proc_free(proc_: *mut c_void) {
     let p = proc_.cast::<SysProc>();
     if p.is_null() {
@@ -544,7 +530,6 @@ pub unsafe extern "C" fn sysstat_proc_free(proc_: *mut c_void) {
 
 /// # Safety
 /// `text` NULL or a C string, `out` NULL or a SysProc.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_parse_pid_stat(text: *const c_char, out: *mut SysProc) -> Gboolean {
     if text.is_null() || out.is_null() {
         return 0;
@@ -675,7 +660,6 @@ fn proc_root_or_default(proc_root: *const c_char) -> CString {
 
 /// # Safety
 /// `proc_root` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_read_procs(proc_root: *const c_char) -> *mut GPtrArray {
     let out = glib::g_ptr_array_new_with_free_func(Some(sysstat_proc_free));
     let root = proc_root_or_default(proc_root);
@@ -722,7 +706,6 @@ fn is_dir(path: &[u8]) -> bool {
 
 /// # Safety
 /// `proc_root` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_available(proc_root: *const c_char) -> Gboolean {
     let path = build(&proc_root_or_default(proc_root), c"stat");
     std::fs::metadata(glib::path_from_bytes(path.to_bytes())).is_ok_and(|m| m.is_file()) as Gboolean
@@ -751,7 +734,6 @@ unsafe extern "C" fn keep_sys_block(name: *const c_char, _data: *mut c_void) -> 
 
 /// # Safety
 /// `proc_root` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_sample(proc_root: *const c_char, flags: c_int) -> *mut SysSample {
     let real = proc_root.is_null() || CStr::from_ptr(proc_root) == c"/proc";
     let root = proc_root_or_default(proc_root);
@@ -822,7 +804,6 @@ fn gmax(a: f64, b: f64) -> f64 {
 
 /// # Safety
 /// `cur` NULL or a sample, `prev` NULL or one read earlier.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_sample_rates(cur: *mut SysSample, prev: *const SysSample) {
     if cur.is_null() {
         return;
@@ -891,7 +872,6 @@ pub unsafe extern "C" fn sysstat_sample_rates(cur: *mut SysSample, prev: *const 
 
 /// # Safety
 /// `sample` NULL or a sample, not used after.
-#[no_mangle]
 pub unsafe extern "C" fn sysstat_sample_free(sample: *mut SysSample) {
     if sample.is_null() {
         return;
@@ -908,7 +888,6 @@ pub unsafe extern "C" fn sysstat_sample_free(sample: *mut SysSample) {
 }
 
 /// Size of a memory page, for rss_pages
-#[no_mangle]
 pub extern "C" fn sysstat_page_size() -> u64 {
     #[cfg(unix)]
     {

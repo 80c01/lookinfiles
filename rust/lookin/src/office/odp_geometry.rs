@@ -85,7 +85,6 @@ impl<'a> Text<'a> {
 
 /// # Safety
 /// `value` is NULL or a C string; `box_` holds four doubles
-#[no_mangle]
 pub unsafe extern "C" fn odp_geometry_viewbox(value: *const c_char, box_: *mut f64) -> Gboolean {
     if value.is_null() {
         return 0;
@@ -448,7 +447,6 @@ fn svg_path(t: Text, min_x: f64, min_y: f64) -> *mut GArray {
 
 /// # Safety
 /// `d` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_geometry_svg_path(d: *const c_char, min_x: f64, min_y: f64) -> *mut GArray {
     if d.is_null() {
         return null_mut();
@@ -458,7 +456,6 @@ pub unsafe extern "C" fn odp_geometry_svg_path(d: *const c_char, min_x: f64, min
 
 /// # Safety
 /// `points` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_geometry_points(points: *const c_char, min_x: f64, min_y: f64, close: Gboolean) -> *mut GArray {
     if points.is_null() {
         return null_mut();
@@ -749,7 +746,6 @@ impl Expr<'_> {
 
 /// # Safety
 /// `g` is an OdpEnhanced; `formula` NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn odp_geometry_formula(g: *const OdpEnhanced, formula: *const c_char) -> f64 {
     let mut ev = Eval::new(&*g);
     let t = if formula.is_null() { Text(b"0\0") } else { Text::of(formula) };
@@ -792,7 +788,6 @@ fn ellipse_angle(cx: f64, cy: f64, rx: f64, ry: f64, x: f64, y: f64) -> f64 {
 
 /// # Safety
 /// `g` is NULL or an OdpEnhanced with its strings
-#[no_mangle]
 pub unsafe extern "C" fn odp_geometry_enhanced(g: *const OdpEnhanced) -> *mut GArray {
     let Some(g) = g.as_ref().filter(|g| !g.path.is_null()) else { return null_mut() };
     let mut ev = Eval::new(g);

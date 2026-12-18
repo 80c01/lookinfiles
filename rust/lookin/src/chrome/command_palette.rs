@@ -572,7 +572,6 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
 
 /// # Safety
 /// `app` is NULL or an AppData; main thread.
-#[no_mangle]
 pub unsafe extern "C" fn command_palette_show(app: *mut AppData) {
     if app.is_null() || (*app).window.is_null() || app_dialog_is_open((*app).window) != FALSE {
         return;

@@ -224,7 +224,6 @@ unsafe fn update_root(app: *mut AppData, dir: *const c_char, reload: Gboolean) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn git_tab_reload(app: *mut AppData) {
     if app.is_null() {
         return;
@@ -237,7 +236,6 @@ pub unsafe extern "C" fn git_tab_reload(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `dir` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_tab_update(app: *mut AppData, dir: *const c_char) {
     update_root(app, dir, FALSE);
 }
@@ -318,7 +316,6 @@ unsafe extern "C" fn on_page_key(ctrl: *mut gtk::GtkEventControllerKey, keyval: 
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn git_tab_init(app: *mut AppData) {
     if app.is_null() || (*app).notebook.is_null() {
         return;
@@ -409,7 +406,6 @@ unsafe fn show_view(g: &GitTab, view: usize) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `path` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn git_tab_show_history(app: *mut AppData, path: *const c_char) {
     let Some(g) = tab_of(app) else { return };
     if path.is_null() {
@@ -457,7 +453,6 @@ pub unsafe extern "C" fn git_tab_show_history(app: *mut AppData, path: *const c_
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn git_tab_page(app: *mut AppData) -> *mut Widget {
     match tab_of(app) {
         Some(g) => g.page,
@@ -469,7 +464,6 @@ pub unsafe extern "C" fn git_tab_page(app: *mut AppData) -> *mut Widget {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn git_tab_cleanup(app: *mut AppData) {
     let Some(g) = tab_of(app) else { return };
     // The views stay with their widgets until the window goes; their reads

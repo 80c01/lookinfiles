@@ -323,42 +323,36 @@ fn dup(v: Option<Vec<u8>>) -> *mut c_char {
 
 /// # Safety
 /// `dir` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_python_find_venv(dir: *const c_char) -> *mut c_char {
     dup(cstr(dir).and_then(find_venv))
 }
 
 /// # Safety
 /// `venv` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_python_venv_python(venv: *const c_char) -> *mut c_char {
     strdup(&venv_python(cstr(venv).unwrap_or_default()))
 }
 
 /// # Safety
 /// `venv` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_python_venv_has_jupyter(venv: *const c_char) -> Gboolean {
     venv_has_jupyter(cstr(venv).unwrap_or_default()) as Gboolean
 }
 
 /// # Safety
 /// `venv` is a C string; `envp` is NULL or a g_strfreev() vector (taken).
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_python_venv_environ(venv: *const c_char, envp: *mut *mut c_char) -> *mut *mut c_char {
     venv_environ(cstr(venv).unwrap_or_default(), envp)
 }
 
 /// # Safety
 /// `python` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_python_venv_of(python: *const c_char) -> *mut c_char {
     dup(cstr(python).and_then(venv_of))
 }
 
 /// # Safety
 /// `dir` and `chosen` are NULL or C strings; `envp` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_python_local(dir: *const c_char, chosen: *const c_char, envp: *mut *mut *mut c_char) -> *mut c_char {
     let (python, env) = local(cstr(dir), cstr(chosen));
     *envp = env;
@@ -367,7 +361,6 @@ pub unsafe extern "C" fn ipynb_python_local(dir: *const c_char, chosen: *const c
 
 /// # Safety
 /// The arguments are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_python_found(dir: *const c_char, home: *const c_char, path: *const c_char) -> *mut GPtrArray {
     let items: Vec<*mut c_char> = found(cstr(dir), cstr(home), cstr(path)).iter().map(|p| strdup(p)).collect();
     glib::ptr_array_from(&items, glib::g_free)
@@ -375,7 +368,6 @@ pub unsafe extern "C" fn ipynb_python_found(dir: *const c_char, home: *const c_c
 
 /// # Safety
 /// The arguments are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_python_remote_command(script: *const c_char, dir: *const c_char, chosen: *const c_char) -> *mut c_char {
     strdup(&remote_command(cstr(script).unwrap_or_default(), cstr(dir).unwrap_or_default(), cstr(chosen)))
 }
@@ -388,7 +380,6 @@ unsafe fn load_choices(file: *const c_char) -> *mut c_void {
 
 /// # Safety
 /// `file` and `dir` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_python_chosen(file: *const c_char, dir: *const c_char) -> *mut c_char {
     let Some(dir) = cstr(dir).filter(|d| !d.is_empty()) else { return null_mut() };
     if file.is_null() {
@@ -416,7 +407,6 @@ pub unsafe extern "C" fn ipynb_python_chosen(file: *const c_char, dir: *const c_
 
 /// # Safety
 /// `file` is a C string; `dir` and `python` are NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_python_choose(file: *const c_char, dir: *const c_char, python: *const c_char, error: *mut *mut c_void) -> Gboolean {
     let d = cstr(dir).unwrap_or_default();
     if d.is_empty() || d.iter().any(|ch| b"[]\n\r".contains(ch)) {

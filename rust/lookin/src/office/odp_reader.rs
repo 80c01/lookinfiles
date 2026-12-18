@@ -999,7 +999,6 @@ unsafe fn read_deck(path: *const c_char, picture_pages: c_uint, error: *mut *mut
 
 /// # Safety
 /// `path` is a C string, `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn odp_read_deck(path: *const c_char, error: *mut *mut c_void) -> *mut SlideDeck {
     read_deck(path, c_uint::MAX, error)
 }
@@ -1007,7 +1006,6 @@ pub unsafe extern "C" fn odp_read_deck(path: *const c_char, error: *mut *mut c_v
 /// # Safety
 /// `path` is a C string; `name` and `size_text` NULL or C strings;
 /// `n_slides` NULL or writable; `error` NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn odp_file_preview(path: *const c_char, name: *const c_char, size_text: *const c_char, n_slides: *mut c_uint, zoom: f64, max_drawn: c_uint, error: *mut *mut c_void) -> *mut PreviewDoc {
     // Pictures of the slides drawn only
     let deck = read_deck(path, max_drawn, error);

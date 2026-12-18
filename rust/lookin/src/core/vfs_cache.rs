@@ -67,7 +67,6 @@ fn mtime_of(m: &std::fs::Metadata) -> i64 {
 }
 
 /// The folder of the copies (app_cache_dir()/remote-files)
-#[no_mangle]
 pub extern "C" fn vfs_cache_dir() -> *mut c_char {
     glib::strdup(&cache_dir())
 }
@@ -158,7 +157,6 @@ unsafe fn copy_pieces(path: *const c_char, mut size: u64, local: &[u8], cancel: 
 /// # Safety
 /// `path` a C string; `cancel` NULL or a GCancellable; `error` NULL or a
 /// GError location.
-#[no_mangle]
 pub unsafe extern "C" fn vfs_cache_copy(path: *const c_char, max_bytes: u64, cancel: *mut c_void, error: *mut *mut c_void) -> *mut c_char {
     let mut e = VfsEntry { name: null_mut(), is_dir: 0, is_link: 0, mtime: 0, size: 0 };
     if vfs_stat(path, &mut e, cancel, error) == 0 {
@@ -224,7 +222,6 @@ fn remove_copy(dir: &[u8]) {
 
 /// Remove the least recently used copies until they take at most
 /// max_bytes; how many were removed
-#[no_mangle]
 pub extern "C" fn vfs_cache_trim(max_bytes: u64) -> u32 {
     let base = cache_dir();
     let Ok(entries) = std::fs::read_dir(os(&base)) else { return 0 };

@@ -102,7 +102,6 @@ glib::wrapper! {
 pub type Tree = *mut c_void;
 
 /// explorer_tree_get_type()
-#[no_mangle]
 pub extern "C" fn explorer_tree_get_type() -> gffi::GType {
     ExplorerTreeObj::static_type().into_glib()
 }
@@ -516,7 +515,6 @@ unsafe fn tree_init(tree: Tree) {
 
 /// # Safety
 /// GTK initialised.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_new() -> Tree {
     gobject::g_object_new(explorer_tree_get_type(), std::ptr::null()).cast()
 }
@@ -525,7 +523,6 @@ pub unsafe extern "C" fn explorer_tree_new() -> Tree {
 ///
 /// # Safety
 /// `tree` a tree.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_get_widget(tree: Tree) -> *mut Widget {
     if !check(tree, c"explorer_tree_get_widget") {
         return null_mut();
@@ -548,7 +545,6 @@ pub struct ExplorerTreeState {
 ///
 /// # Safety
 /// `tree` a tree, `state` NULL or a state of explorer_tree_swap_state().
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_swap_state(tree: Tree, state: *mut ExplorerTreeState) -> *mut ExplorerTreeState {
     if !check(tree, c"explorer_tree_swap_state") {
         return null_mut();
@@ -594,7 +590,6 @@ pub unsafe extern "C" fn explorer_tree_swap_state(tree: Tree, state: *mut Explor
 
 /// # Safety
 /// `state` NULL or a state of explorer_tree_swap_state().
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_state_free(state: *mut ExplorerTreeState) {
     if state.is_null() {
         return;
@@ -609,7 +604,6 @@ pub unsafe extern "C" fn explorer_tree_state_free(state: *mut ExplorerTreeState)
 ///
 /// # Safety
 /// `tree` a tree.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_get_root(tree: Tree) -> Row {
     if !check(tree, c"explorer_tree_get_root") {
         return null_mut();
@@ -621,7 +615,6 @@ pub unsafe extern "C" fn explorer_tree_get_root(tree: Tree) -> Row {
 ///
 /// # Safety
 /// `tree` a tree.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_clear(tree: Tree) {
     if !check(tree, c"explorer_tree_clear") {
         return;
@@ -633,7 +626,6 @@ pub unsafe extern "C" fn explorer_tree_clear(tree: Tree) {
 
 /// # Safety
 /// `tree` a tree.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_get_selected(tree: Tree) -> Row {
     if !check(tree, c"explorer_tree_get_selected") {
         return null_mut();
@@ -654,7 +646,6 @@ pub unsafe extern "C" fn explorer_tree_get_selected(tree: Tree) -> Row {
 ///
 /// # Safety
 /// `tree` a tree, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_select(tree: Tree, row: Row) -> Gboolean {
     if !check(tree, c"explorer_tree_select") {
         return FALSE;
@@ -682,7 +673,6 @@ pub unsafe extern "C" fn explorer_tree_select(tree: Tree, row: Row) -> Gboolean 
 
 /// # Safety
 /// `tree` a tree.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_unselect_all(tree: Tree) {
     if !check(tree, c"explorer_tree_unselect_all") {
         return;
@@ -692,7 +682,6 @@ pub unsafe extern "C" fn explorer_tree_unselect_all(tree: Tree) {
 
 /// # Safety
 /// `tree` a tree, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_is_expanded(tree: Tree, row: Row) -> Gboolean {
     if !check(tree, c"explorer_tree_is_expanded") {
         return FALSE;
@@ -707,7 +696,6 @@ pub unsafe extern "C" fn explorer_tree_is_expanded(tree: Tree, row: Row) -> Gboo
 
 /// # Safety
 /// `tree` a tree, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_set_expanded(tree: Tree, row: Row, expanded: Gboolean) {
     if !check(tree, c"explorer_tree_set_expanded") {
         return;
@@ -732,7 +720,6 @@ pub unsafe extern "C" fn explorer_tree_set_expanded(tree: Tree, row: Row, expand
 
 /// # Safety
 /// `tree` a tree, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_toggle_expanded(tree: Tree, row: Row) {
     explorer_tree_set_expanded(tree, row, (explorer_tree_is_expanded(tree, row) == FALSE) as Gboolean);
 }
@@ -742,7 +729,6 @@ pub unsafe extern "C" fn explorer_tree_toggle_expanded(tree: Tree, row: Row) {
 ///
 /// # Safety
 /// `tree` a tree, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_expand_to(tree: Tree, row: Row) {
     if !check(tree, c"explorer_tree_expand_to") {
         return;
@@ -762,7 +748,6 @@ pub unsafe extern "C" fn explorer_tree_expand_to(tree: Tree, row: Row) {
 ///
 /// # Safety
 /// `tree` a tree, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_contains(tree: Tree, row: Row) -> Gboolean {
     if !check(tree, c"explorer_tree_contains") {
         return FALSE;
@@ -776,7 +761,6 @@ pub unsafe extern "C" fn explorer_tree_contains(tree: Tree, row: Row) -> Gboolea
 
 /// # Safety
 /// `tree` a tree.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_collapse_all(tree: Tree) {
     if !check(tree, c"explorer_tree_collapse_all") {
         return;
@@ -790,7 +774,6 @@ pub unsafe extern "C" fn explorer_tree_collapse_all(tree: Tree) {
 
 /// # Safety
 /// `tree` a tree.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_n_visible(tree: Tree) -> c_uint {
     if !check(tree, c"explorer_tree_n_visible") {
         return 0;
@@ -800,7 +783,6 @@ pub unsafe extern "C" fn explorer_tree_n_visible(tree: Tree) -> c_uint {
 
 /// # Safety
 /// `tree` a tree.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_visible_row(tree: Tree, position: c_uint) -> Row {
     if !check(tree, c"explorer_tree_visible_row") {
         return null_mut();
@@ -821,7 +803,6 @@ pub unsafe extern "C" fn explorer_tree_visible_row(tree: Tree, position: c_uint)
 ///
 /// # Safety
 /// `tree` a tree, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_position(tree: Tree, row: Row) -> c_int {
     if !check(tree, c"explorer_tree_position") {
         return -1;
@@ -851,7 +832,6 @@ unsafe fn row_height(tree: Tree, vadj: *mut gtk::GtkAdjustment) -> f64 {
 ///
 /// # Safety
 /// `tree` a tree, `row` NULL or a row.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_scroll_to(tree: Tree, row: Row, align: f64) {
     if !check(tree, c"explorer_tree_scroll_to") {
         return;
@@ -873,7 +853,6 @@ pub unsafe extern "C" fn explorer_tree_scroll_to(tree: Tree, row: Row, align: f6
 ///
 /// # Safety
 /// `tree` a tree.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_page_rows(tree: Tree) -> c_int {
     if !check(tree, c"explorer_tree_page_rows") {
         return 1;
@@ -895,7 +874,6 @@ pub unsafe extern "C" fn explorer_tree_page_rows(tree: Tree) -> c_int {
 ///
 /// # Safety
 /// `tree` a tree.
-#[no_mangle]
 pub unsafe extern "C" fn explorer_tree_row_at(tree: Tree, x: f64, y: f64) -> Row {
     if !check(tree, c"explorer_tree_row_at") {
         return null_mut();

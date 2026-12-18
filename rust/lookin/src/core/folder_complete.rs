@@ -91,7 +91,6 @@ pub fn tilde(path: &[u8], home: Option<&[u8]>) -> Vec<u8> {
 
 /// # Safety
 /// `text` and `home` are NULL or C strings; `dir` and `prefix` are valid.
-#[no_mangle]
 pub unsafe extern "C" fn folder_complete_split(text: *const c_char, home: *const c_char, dir: *mut *mut c_char, prefix: *mut *mut c_char) -> Gboolean {
     let Some(text) = cstr(text) else { return 0 };
     match split(text, cstr(home).unwrap_or_default()) {
@@ -106,28 +105,24 @@ pub unsafe extern "C" fn folder_complete_split(text: *const c_char, home: *const
 
 /// # Safety
 /// `text` is NULL or a C string; `name` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn folder_complete_join(text: *const c_char, name: *const c_char) -> *mut c_char {
     strdup(&join(cstr(text), cstr(name).unwrap_or_default()))
 }
 
 /// # Safety
 /// `name` and `prefix` are C strings.
-#[no_mangle]
 pub unsafe extern "C" fn folder_complete_name_score(name: *const c_char, prefix: *const c_char) -> c_int {
     name_score(cstr(name).unwrap_or_default(), cstr(prefix).unwrap_or_default())
 }
 
 /// # Safety
 /// `name` is a C string.
-#[no_mangle]
 pub unsafe extern "C" fn folder_complete_is_python(name: *const c_char) -> Gboolean {
     is_python(cstr(name).unwrap_or_default()) as Gboolean
 }
 
 /// # Safety
 /// `path` is a C string, `home` NULL or one.
-#[no_mangle]
 pub unsafe extern "C" fn folder_complete_tilde(path: *const c_char, home: *const c_char) -> *mut c_char {
     strdup(&tilde(cstr(path).unwrap_or_default(), cstr(home)))
 }

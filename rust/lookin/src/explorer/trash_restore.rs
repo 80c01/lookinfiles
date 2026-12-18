@@ -249,7 +249,6 @@ pub fn restore(orig_path: &[u8]) -> Result<(), (c_int, Vec<u8>)> {
 
 /// # Safety
 /// `contents` and `topdir` are NULL or C strings; the out pointers valid.
-#[no_mangle]
 pub unsafe extern "C" fn trash_info_parse(contents: *const c_char, topdir: *const c_char, out_path: *mut *mut c_char, out_date: *mut *mut c_char) -> Gboolean {
     *out_path = null_mut();
     *out_date = null_mut();
@@ -261,7 +260,6 @@ pub unsafe extern "C" fn trash_info_parse(contents: *const c_char, topdir: *cons
 
 /// # Safety
 /// The strings are NULL (topdir) or C strings; `out_info` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn trash_find_item(trash_dir: *const c_char, topdir: *const c_char, orig_path: *const c_char, out_info: *mut *mut c_char) -> *mut c_char {
     *out_info = null_mut();
     match find_item(cstr(trash_dir).unwrap_or_default(), cstr(topdir), cstr(orig_path).unwrap_or_default()) {
@@ -275,7 +273,6 @@ pub unsafe extern "C" fn trash_find_item(trash_dir: *const c_char, topdir: *cons
 
 /// # Safety
 /// `data` is NULL or holds len bytes; the out pointers are valid.
-#[no_mangle]
 pub unsafe extern "C" fn trash_win_info_parse(data: *const u8, len: usize, out_path: *mut *mut c_char, out_time: *mut u64) -> Gboolean {
     *out_path = null_mut();
     *out_time = 0;
@@ -294,7 +291,6 @@ pub unsafe extern "C" fn trash_win_info_parse(data: *const u8, len: usize, out_p
 
 /// # Safety
 /// The strings are C strings; `out_info` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn trash_win_find_item(bin_dir: *const c_char, orig_path: *const c_char, out_info: *mut *mut c_char) -> *mut c_char {
     *out_info = null_mut();
     match win_find_item(cstr(bin_dir).unwrap_or_default(), cstr(orig_path).unwrap_or_default()) {
@@ -308,7 +304,6 @@ pub unsafe extern "C" fn trash_win_find_item(bin_dir: *const c_char, orig_path: 
 
 /// # Safety
 /// `orig_path` is a C string; `error` is NULL or a GError location.
-#[no_mangle]
 pub unsafe extern "C" fn trash_restore(orig_path: *const c_char, error: *mut *mut c_void) -> Gboolean {
     match restore(cstr(orig_path).unwrap_or_default()) {
         Ok(()) => 1,

@@ -196,7 +196,6 @@ fn compute(t: &Text, at: usize) -> Vec<SelectionRange> {
 
 /// # Safety
 /// `text` is NULL or holds `len` bytes.
-#[no_mangle]
 pub unsafe extern "C" fn selection_ranges_compute(text: *const c_char, len: usize, at: usize, lang: c_int) -> *mut GArray {
     if text.is_null() {
         return glib::array_from::<SelectionRange>(&[]);
@@ -207,7 +206,6 @@ pub unsafe extern "C" fn selection_ranges_compute(text: *const c_char, len: usiz
 
 /// # Safety
 /// `ranges` is NULL or a GArray of SelectionRange.
-#[no_mangle]
 pub unsafe extern "C" fn selection_ranges_around(ranges: *const GArray, start: usize, end: usize) -> *const SelectionRange {
     glib::array_items::<SelectionRange>(ranges)
         .iter()

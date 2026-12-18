@@ -73,7 +73,6 @@ unsafe extern "C" fn on_rebuild_idle(data: *mut c_void) -> Gboolean {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_queue_rebuild(t: *mut IpynbTab, focus: c_uint) {
     (*t).focus_after = focus;
     if (*t).rebuild_source == 0 {
@@ -85,7 +84,6 @@ pub unsafe extern "C" fn ipynb_tab_queue_rebuild(t: *mut IpynbTab, focus: c_uint
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_rebuild_cells(t: *mut IpynbTab) {
     ipynb_tab_queue_rebuild(t, (*t).current);
 }
@@ -105,7 +103,6 @@ unsafe fn shown_rendered(t: *mut IpynbTab, index: c_uint) -> *mut Widget {
 
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_focus_cell(t: *mut IpynbTab, index: c_uint) {
     if n_views(t) == 0 {
         return;
@@ -182,7 +179,6 @@ unsafe fn show_markdown(t: *mut IpynbTab, index: c_uint, render: bool) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_render_cell(t: *mut IpynbTab, index: c_uint) {
     show_markdown(t, index, true);
 }
@@ -237,7 +233,6 @@ unsafe extern "C" fn on_rendered_key(ctrl: *mut gtk::GtkEventControllerKey, keyv
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_insert_cell(t: *mut IpynbTab, at: c_uint, kind: c_int) {
     let index = ipynb_doc_insert_cell(doc(t), at, kind);
     ipynb_tab_mark_changed(t);
@@ -293,7 +288,6 @@ unsafe fn track_focus(t: *mut IpynbTab, view: *mut Widget) {
 ///
 /// # Safety
 /// `t` is a notebook tab, `widget` a widget.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_track_focus(t: *mut IpynbTab, widget: *mut Widget, index: c_uint) {
     set_cell_index(widget.cast(), index);
     track_focus(t, widget);
@@ -540,7 +534,6 @@ unsafe fn set_run_class(label: *mut Widget, state: IpynbRunState) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_refresh_time(t: *mut IpynbTab, index: c_uint) {
     if index >= n_views(t) {
         return;
@@ -567,7 +560,6 @@ pub unsafe extern "C" fn ipynb_tab_refresh_time(t: *mut IpynbTab, index: c_uint)
 ///
 /// # Safety
 /// `t` is a notebook tab.
-#[no_mangle]
 pub unsafe extern "C" fn ipynb_tab_refresh_cell(t: *mut IpynbTab, index: c_uint) {
     if index >= n_views(t) {
         return;

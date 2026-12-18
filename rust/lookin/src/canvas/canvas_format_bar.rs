@@ -262,7 +262,6 @@ unsafe fn build(bar: *mut Bar, row: *mut Widget) {
 ///
 /// # Safety
 /// NULL or a bar; target NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_format_bar_show_for(bar: *mut Bar, target: *mut Widget) {
     if !bar.is_null() {
         canvas_float_show_for((*bar).floating, target);
@@ -284,7 +283,6 @@ unsafe fn set_pressed(b: *mut Widget, on: bool) {
 ///
 /// # Safety
 /// NULL or a bar.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_format_bar_set_styles(bar: *mut Bar, styles: c_uint) {
     if bar.is_null() {
         return;
@@ -300,7 +298,6 @@ pub unsafe extern "C" fn canvas_format_bar_set_styles(bar: *mut Bar, styles: c_u
 ///
 /// # Safety
 /// NULL or a bar.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_format_bar_set_centered(bar: *mut Bar, centered: Gboolean) {
     if !bar.is_null() {
         set_pressed((*bar).center_button, centered != FALSE);
@@ -309,7 +306,6 @@ pub unsafe extern "C" fn canvas_format_bar_set_centered(bar: *mut Bar, centered:
 
 /// # Safety
 /// `cbs` NULL or callbacks, called with user_data.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_format_bar_new(cbs: *const CanvasFormatBarCallbacks, user_data: *mut c_void)
                                                -> *mut Bar {
     adopt();
@@ -330,7 +326,6 @@ pub unsafe extern "C" fn canvas_format_bar_new(cbs: *const CanvasFormatBarCallba
 ///
 /// # Safety
 /// NULL or a bar.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_format_bar_get_widget(bar: *mut Bar) -> *mut Widget {
     if bar.is_null() {
         null_mut()
@@ -341,7 +336,6 @@ pub unsafe extern "C" fn canvas_format_bar_get_widget(bar: *mut Bar) -> *mut Wid
 
 /// # Safety
 /// NULL or a bar of canvas_format_bar_new(), not used after.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_format_bar_free(bar: *mut Bar) {
     if bar.is_null() {
         return;

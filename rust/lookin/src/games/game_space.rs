@@ -619,7 +619,6 @@ unsafe fn header_button(label: &CStr, handler: ClickedHandler, g: *mut SpaceGame
 ///
 /// # Safety
 /// `app` is the application's data (or NULL), alive as long as the tab.
-#[no_mangle]
 pub unsafe extern "C" fn game_space_create_tab(app: *mut AppData) -> *mut Widget {
     let g = Box::into_raw(Box::new(SpaceGame { app: app as usize, high_score: 3000, ..Default::default() }));
     (*g).init_game();

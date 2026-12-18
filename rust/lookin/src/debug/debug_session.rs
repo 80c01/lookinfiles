@@ -319,7 +319,6 @@ unsafe extern "C" fn on_gutter_click(view: *mut gtk::GtkTextView, line: c_int, d
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn debug_toggle_breakpoint(app: *mut AppData, tab: *mut EditorTab) {
     let s = session_of(app);
     if s.is_null() || tab.is_null() || (*tab).path.is_null() || (*tab).buffer.is_null() {
@@ -492,7 +491,6 @@ unsafe extern "C" fn on_disconnected(_c: *mut DapClient, _msg: *const DapMessage
 
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn debug_stop(app: *mut AppData) {
     let s = session_of(app);
     if s.is_null() || (*s).client.is_null() {
@@ -804,7 +802,6 @@ unsafe fn start(app: *mut AppData, tab: *mut EditorTab, ask: bool) {
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn debug_start_or_continue(app: *mut AppData, tab: *mut EditorTab) {
     start(app, tab, false);
 }
@@ -813,7 +810,6 @@ pub unsafe extern "C" fn debug_start_or_continue(app: *mut AppData, tab: *mut Ed
 ///
 /// # Safety
 /// As debug_start_or_continue().
-#[no_mangle]
 pub unsafe extern "C" fn debug_choose_and_start(app: *mut AppData, tab: *mut EditorTab) {
     start(app, tab, true);
 }
@@ -844,7 +840,6 @@ unsafe extern "C" fn act(app: *mut AppData, action: c_int) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn debug_active(app: *mut AppData) -> Gboolean {
     let s = session_of(app);
     (!s.is_null() && !(*s).client.is_null()) as Gboolean
@@ -863,7 +858,6 @@ const ALT_MASK: c_uint = 1 << 3;
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.
-#[no_mangle]
 pub unsafe extern "C" fn debug_handle_key(app: *mut AppData, tab: *mut EditorTab, keyval: c_uint, state: c_uint)
                                           -> Gboolean {
     let s = session_of(app);
@@ -928,7 +922,6 @@ pub unsafe extern "C" fn debug_handle_key(app: *mut AppData, tab: *mut EditorTab
 ///
 /// # Safety
 /// `app` is NULL or the application's data, alive until debug_free().
-#[no_mangle]
 pub unsafe extern "C" fn debug_init(app: *mut AppData) {
     if app.is_null() || !(*app).debug.is_null() {
         return;
@@ -975,7 +968,6 @@ pub unsafe extern "C" fn debug_init(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn debug_free(app: *mut AppData) {
     let s = session_of(app);
     if s.is_null() {

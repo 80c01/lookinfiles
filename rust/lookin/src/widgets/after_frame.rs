@@ -82,7 +82,6 @@ unsafe fn schedule(af: *mut AfterFrame) {
 ///
 /// # Safety
 /// `widget` is NULL or a widget; fn and destroy take data.
-#[no_mangle]
 pub unsafe extern "C" fn after_frame_new(widget: *mut GtkWidget, max_wait_ms: u32, func: Option<SourceFunc>, data: *mut c_void, destroy: Option<DestroyNotify>) -> *mut AfterFrame {
     if widget.is_null() {
         return std::ptr::null_mut();
@@ -110,7 +109,6 @@ pub unsafe extern "C" fn after_frame_new(widget: *mut GtkWidget, max_wait_ms: u3
 ///
 /// # Safety
 /// `af` is NULL or a live handle, not used after.
-#[no_mangle]
 pub unsafe extern "C" fn after_frame_cancel(af: *mut AfterFrame) {
     if !af.is_null() {
         free(af);

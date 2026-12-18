@@ -1022,7 +1022,6 @@ fn statement_char(sc: &mut CScan, ctx: BlkKind, c: u8, i: usize) {
 /// # Safety
 /// `text` NULL or len bytes; `only_name` NULL or a C string; `out` NULL or
 /// a GPtrArray of CodeSymbol.
-#[no_mangle]
 pub unsafe extern "C" fn code_scan_c(text: *const c_char, len: usize, lang: c_int, only_name: *const c_char, out: *mut GPtrArray) {
     if text.is_null() || out.is_null() {
         return;

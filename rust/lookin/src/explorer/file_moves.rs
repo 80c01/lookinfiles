@@ -84,7 +84,6 @@ unsafe fn retarget_editor_tabs(app: *mut AppData, old_path: *const c_char, new_p
 ///
 /// # Safety
 /// `path` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn file_moves_exists(path: *const c_char) -> Gboolean {
     if vfs_is_remote(path) != FALSE {
         let mut err: *mut gffi::GError = null_mut();
@@ -126,7 +125,6 @@ unsafe fn move_path(app: *mut AppData, from: *const c_char, to: *const c_char, e
 ///
 /// # Safety
 /// `app` the application, the paths C strings, `error` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn file_moves_rename(app: *mut AppData, from: *const c_char, to: *const c_char,
                                            error: *mut *mut gffi::GError) -> Gboolean {
     if !move_path(app, from, to, error) {
@@ -148,7 +146,6 @@ pub unsafe extern "C" fn file_moves_rename(app: *mut AppData, from: *const c_cha
 ///
 /// # Safety
 /// `app` the application, `path` a C string, `error` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn file_moves_trash(app: *mut AppData, path: *const c_char, error: *mut *mut gffi::GError)
                                           -> Gboolean {
     let file = gio::g_file_new_for_path(path);
@@ -172,7 +169,6 @@ pub unsafe extern "C" fn file_moves_trash(app: *mut AppData, path: *const c_char
 ///
 /// # Safety
 /// `app` the application, `path` a C string, `error` NULL or writable.
-#[no_mangle]
 pub unsafe extern "C" fn file_moves_delete_remote(app: *mut AppData, path: *const c_char,
                                                   error: *mut *mut gffi::GError) -> Gboolean {
     if vfs_delete_tree(path, error.cast()) == FALSE {
@@ -191,7 +187,6 @@ pub unsafe extern "C" fn file_moves_delete_remote(app: *mut AppData, path: *cons
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn file_moves_can_undo(app: *mut AppData) -> Gboolean {
     (!app.is_null() && !(*app).file_undo.is_null()) as Gboolean
 }
@@ -201,7 +196,6 @@ pub unsafe extern "C" fn file_moves_can_undo(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn file_moves_undo(app: *mut AppData) -> *mut c_char {
     if file_moves_can_undo(app) == FALSE {
         app_notice(app, tr("Nothing to undo").as_ptr(), FALSE);

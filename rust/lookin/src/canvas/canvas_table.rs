@@ -100,7 +100,6 @@ unsafe extern "C" fn on_cell_focus(ctrl: *mut gtk::GtkEventController, user_data
 ///
 /// # Safety
 /// `table_widget` is a widget.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_widget_rebuild(table_widget: *mut Widget) {
     let st = state_of(table_widget.cast());
     if st.is_null() {
@@ -171,7 +170,6 @@ unsafe fn current_cell(st: *const CanvasTableState) -> (c_int, c_int) {
 ///
 /// # Safety
 /// `table_widget` is a widget.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_widget_can(table_widget: *mut Widget, action: c_int) -> Gboolean {
     let st = state_of(table_widget.cast());
     if st.is_null() {
@@ -190,7 +188,6 @@ pub unsafe extern "C" fn canvas_table_widget_can(table_widget: *mut Widget, acti
 ///
 /// # Safety
 /// `table_widget` is a widget.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_widget_apply(table_widget: *mut Widget, action: c_int) {
     let st = state_of(table_widget.cast());
     if st.is_null() || canvas_table_widget_can(table_widget, action) == FALSE {
@@ -240,7 +237,6 @@ unsafe extern "C" fn on_state_destroy(data: *mut c_void) {
 ///
 /// # Safety
 /// `b` is a table block alive as long as the widget.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_table_widget_new(b: *mut CanvasBlock, on_change: CanvasTableChangeNotify,
                                                  user_data: *mut c_void) -> *mut Widget {
     adopt();

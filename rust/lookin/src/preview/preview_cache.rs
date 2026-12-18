@@ -33,7 +33,6 @@ pub fn stamp_of(path: &[u8]) -> Option<FileStamp> {
 
 /// # Safety
 /// `path` is NULL or a C string; `stamp` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn file_stamp_read(path: *const c_char, stamp: *mut FileStamp) -> Gboolean {
     match cstr(path).and_then(stamp_of) {
         Some(s) => {
@@ -46,7 +45,6 @@ pub unsafe extern "C" fn file_stamp_read(path: *const c_char, stamp: *mut FileSt
 
 /// # Safety
 /// `a` and `b` are valid.
-#[no_mangle]
 pub unsafe extern "C" fn file_stamp_equal(a: *const FileStamp, b: *const FileStamp) -> Gboolean {
     (*a == *b) as Gboolean
 }
@@ -100,14 +98,12 @@ impl Drop for PreviewCache {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn preview_cache_new(max_entries: c_uint, max_bytes: usize, free_value: Option<GDestroyNotify>) -> *mut PreviewCache {
     Box::into_raw(Box::new(PreviewCache { order: Vec::new(), max_entries: max_entries.max(1) as usize, max_bytes, bytes: 0, free_value }))
 }
 
 /// # Safety
 /// `cache` is NULL or from preview_cache_new().
-#[no_mangle]
 pub unsafe extern "C" fn preview_cache_free(cache: *mut PreviewCache) {
     if !cache.is_null() {
         drop(Box::from_raw(cache));
@@ -116,7 +112,6 @@ pub unsafe extern "C" fn preview_cache_free(cache: *mut PreviewCache) {
 
 /// # Safety
 /// `cache` is a cache; `key` is NULL or a C string; `stamp` is NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn preview_cache_lookup(cache: *mut PreviewCache, key: *const c_char, stamp: *mut FileStamp) -> *mut c_void {
     let cache = &mut *cache;
     let Some(i) = cstr(key).and_then(|k| cache.position(k)) else { return std::ptr::null_mut() };
@@ -131,7 +126,6 @@ pub unsafe extern "C" fn preview_cache_lookup(cache: *mut PreviewCache, key: *co
 
 /// # Safety
 /// `cache` is a cache; `key` is a C string; `stamp` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn preview_cache_insert(cache: *mut PreviewCache, key: *const c_char, stamp: *const FileStamp, value: *mut c_void, bytes: usize) {
     let cache = &mut *cache;
     let key = cstr(key).unwrap_or_default();
@@ -149,7 +143,6 @@ pub unsafe extern "C" fn preview_cache_insert(cache: *mut PreviewCache, key: *co
 
 /// # Safety
 /// `cache` is a cache; `key` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn preview_cache_remove(cache: *mut PreviewCache, key: *const c_char) {
     if let Some(k) = cstr(key) {
         (*cache).remove(k);
@@ -158,14 +151,12 @@ pub unsafe extern "C" fn preview_cache_remove(cache: *mut PreviewCache, key: *co
 
 /// # Safety
 /// `cache` is a cache.
-#[no_mangle]
 pub unsafe extern "C" fn preview_cache_count(cache: *const PreviewCache) -> c_uint {
     (*cache).order.len() as c_uint
 }
 
 /// # Safety
 /// `cache` is a cache.
-#[no_mangle]
 pub unsafe extern "C" fn preview_cache_bytes(cache: *const PreviewCache) -> usize {
     (*cache).bytes
 }

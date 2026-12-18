@@ -132,7 +132,6 @@ unsafe fn wipe_free(p: *mut c_char) {
 
 /// # Safety
 /// `req` is NULL or a request not answered yet; `answer` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_askpass_reply(req: *mut Request, answer: *const c_char) {
     if req.is_null() {
         return;
@@ -236,7 +235,6 @@ fn new_token() -> CString {
 /// # Safety
 /// `program` is a C string; `ask` NULL or a function; `error` NULL or a
 /// GError location. Main thread.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_askpass_serve(program: *const c_char, ask: Option<AskFunc>, data: *mut c_void, error: *mut *mut c_void) -> Gboolean {
     ssh_askpass_stop();
     let svc = g_socket_service_new();
@@ -279,14 +277,12 @@ pub unsafe extern "C" fn ssh_askpass_serve(program: *const c_char, ask: Option<A
 
 /// # Safety
 /// The string lives until the next serve or stop.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_askpass_address() -> *const c_char {
     state().address.as_ref().map_or(std::ptr::null(), |a| a.as_ptr())
 }
 
 /// # Safety
 /// Main thread.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_askpass_stop() {
     let (service, display_set) = {
         let mut st = state();
@@ -322,7 +318,6 @@ unsafe fn set_error(error: *mut *mut c_void, code: c_int, message: &CStr) {
 /// # Safety
 /// `where_` and `prompt` are NULL or C strings; `answer` a location;
 /// `error` NULL or a GError location. Blocks.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_askpass_request(where_: *const c_char, kind: c_int, prompt: *const c_char, answer: *mut *mut c_char, error: *mut *mut c_void) -> Gboolean {
     *answer = null_mut();
     let w = cstr(where_).unwrap_or_default();
@@ -371,7 +366,6 @@ pub unsafe extern "C" fn ssh_askpass_request(where_: *const c_char, kind: c_int,
 
 /// # Safety
 /// Plain environment lookup.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_askpass_is_helper(argc: c_int, _argv: *mut *mut c_char) -> Gboolean {
     let w = g_getenv(ASKPASS_ENV.as_ptr());
     (argc == 2 && !w.is_null() && *w != 0) as Gboolean
@@ -379,7 +373,6 @@ pub unsafe extern "C" fn ssh_askpass_is_helper(argc: c_int, _argv: *mut *mut c_c
 
 /// # Safety
 /// `argv` holds `argc` C strings.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_askpass_helper_main(argc: c_int, argv: *mut *mut c_char) -> c_int {
     let kind = match cstr(g_getenv(c"SSH_ASKPASS_PROMPT".as_ptr())) {
         Some(b"confirm") => SSH_ASKPASS_CONFIRM,

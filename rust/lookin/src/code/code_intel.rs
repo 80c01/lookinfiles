@@ -758,7 +758,6 @@ unsafe fn position_request(app: *mut AppData, tab: *mut EditorTab, when: c_int, 
 
 /// # Safety
 /// `app` NULL or the application; `tab` NULL or an open tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_definition(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
                                                declaration: Gboolean, func: CodeIntelLocationsFunc, data: *mut c_void)
                                                -> Gboolean {
@@ -772,7 +771,6 @@ pub unsafe extern "C" fn code_intel_definition(app: *mut AppData, tab: *mut Edit
 
 /// # Safety
 /// As code_intel_definition().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_references(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
                                                func: CodeIntelLocationsFunc, data: *mut c_void) -> Gboolean {
     position_request(app, tab, CODE_INTEL_START, Capability::References, c"textDocument/references", line, index, 1,
@@ -781,7 +779,6 @@ pub unsafe extern "C" fn code_intel_references(app: *mut AppData, tab: *mut Edit
 
 /// # Safety
 /// As code_intel_definition().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_hover(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
                                           func: CodeIntelTextFunc, data: *mut c_void) -> Gboolean {
     position_request(app, tab, CODE_INTEL_START, Capability::Hover, c"textDocument/hover", line, index, -1, Func::Hover(func),
@@ -790,7 +787,6 @@ pub unsafe extern "C" fn code_intel_hover(app: *mut AppData, tab: *mut EditorTab
 
 /// # Safety
 /// As code_intel_definition().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_signature(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
                                               func: CodeIntelSignatureFunc, data: *mut c_void) -> Gboolean {
     position_request(app, tab, CODE_INTEL_START, Capability::Signature, c"textDocument/signatureHelp", line, index, -1,
@@ -799,7 +795,6 @@ pub unsafe extern "C" fn code_intel_signature(app: *mut AppData, tab: *mut Edito
 
 /// # Safety
 /// As code_intel_definition().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_document_symbols(app: *mut AppData, tab: *mut EditorTab, func: CodeIntelSymbolsFunc,
                                                      data: *mut c_void) -> Gboolean {
     let s = server_with(app, tab, CODE_INTEL_START, Capability::Symbols);
@@ -814,7 +809,6 @@ pub unsafe extern "C" fn code_intel_document_symbols(app: *mut AppData, tab: *mu
 
 /// # Safety
 /// As code_intel_definition(); `query` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_workspace_symbols(app: *mut AppData, tab: *mut EditorTab, query: *const c_char,
                                                       func: CodeIntelSymbolsFunc, data: *mut c_void) -> i64 {
     let s = server_with(app, tab, CODE_INTEL_START, Capability::WorkspaceSymbols);
@@ -827,7 +821,6 @@ pub unsafe extern "C" fn code_intel_workspace_symbols(app: *mut AppData, tab: *m
 
 /// # Safety
 /// As code_intel_definition(); `trigger_char` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_completion(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
                                                trigger_char: *const c_char, func: CodeIntelCompletionFunc, data: *mut c_void)
                                                -> i64 {
@@ -843,7 +836,6 @@ pub unsafe extern "C" fn code_intel_completion(app: *mut AppData, tab: *mut Edit
 
 /// # Safety
 /// As code_intel_definition().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_cancel(app: *mut AppData, tab: *mut EditorTab, req_id: i64) {
     if app.is_null() || tab.is_null() || req_id <= 0 {
         return;
@@ -856,14 +848,12 @@ pub unsafe extern "C" fn code_intel_cancel(app: *mut AppData, tab: *mut EditorTa
 
 /// # Safety
 /// As code_intel_definition().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_supports_rename(app: *mut AppData, tab: *mut EditorTab) -> Gboolean {
     (!server_with(app, tab, CODE_INTEL_READY, Capability::Rename).is_null()) as Gboolean
 }
 
 /// # Safety
 /// As code_intel_definition().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_utf8_positions(app: *mut AppData, tab: *mut EditorTab) -> Gboolean {
     if app.is_null() || tab.is_null() {
         return FALSE;
@@ -874,7 +864,6 @@ pub unsafe extern "C" fn code_intel_utf8_positions(app: *mut AppData, tab: *mut 
 
 /// # Safety
 /// As code_intel_definition().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_prepare_rename(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
                                                    func: CodeIntelPrepareRenameFunc, data: *mut c_void) -> Gboolean {
     position_request(app, tab, CODE_INTEL_READY, Capability::PrepareRename, c"textDocument/prepareRename", line, index, -1,
@@ -883,7 +872,6 @@ pub unsafe extern "C" fn code_intel_prepare_rename(app: *mut AppData, tab: *mut 
 
 /// # Safety
 /// As code_intel_definition(); `new_name` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_rename(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
                                            new_name: *const c_char, func: CodeIntelWorkspaceEditFunc, data: *mut c_void)
                                            -> Gboolean {
@@ -901,7 +889,6 @@ pub unsafe extern "C" fn code_intel_rename(app: *mut AppData, tab: *mut EditorTa
 
 /// # Safety
 /// As code_intel_definition(); `provider` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_provides(app: *mut AppData, tab: *mut EditorTab, when: c_int, provider: *const c_char)
                                              -> Gboolean {
     let s = usable_server(app, tab, when);
@@ -917,7 +904,6 @@ pub unsafe extern "C" fn code_intel_provides(app: *mut AppData, tab: *mut Editor
 /// # Safety
 /// As code_intel_provides(); `method` NULL or a C string; `destroy` frees
 /// `data` (when given).
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_request(app: *mut AppData, tab: *mut EditorTab, when: c_int, provider: *const c_char,
                                             method: *const c_char, params: CodeIntelParamsFunc, func: CodeIntelResultFunc,
                                             data: *mut c_void, destroy: GDestroyNotify) -> i64 {
@@ -945,7 +931,6 @@ pub unsafe extern "C" fn code_intel_request(app: *mut AppData, tab: *mut EditorT
 
 /// # Safety
 /// `app` NULL or the application; `path` a C string.
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_server_column(app: *mut AppData, path: *const c_char, line: c_int, index: c_int,
                                                   utf8: Gboolean) -> c_int {
     let text = line_text(app, path, line);
@@ -956,7 +941,6 @@ pub unsafe extern "C" fn code_intel_server_column(app: *mut AppData, path: *cons
 
 /// # Safety
 /// As code_intel_server_column().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_byte_index(app: *mut AppData, path: *const c_char, line: c_int, column: c_int,
                                                utf8: Gboolean) -> c_int {
     to_byte(app, path, line, column, utf8)
@@ -968,7 +952,6 @@ pub unsafe extern "C" fn code_intel_byte_index(app: *mut AppData, path: *const c
 
 /// # Safety
 /// As code_intel_definition().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_supports(app: *mut AppData, tab: *mut EditorTab, feature: c_int) -> Gboolean {
     let cap = match feature {
         CODE_INTEL_FORMAT => Capability::Formatting,
@@ -980,7 +963,6 @@ pub unsafe extern "C" fn code_intel_supports(app: *mut AppData, tab: *mut Editor
 
 /// # Safety
 /// As code_intel_definition().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_format(app: *mut AppData, tab: *mut EditorTab, start_line: c_int, start_index: c_int,
                                            end_line: c_int, end_index: c_int, tab_size: c_int, insert_spaces: Gboolean,
                                            func: CodeIntelEditsFunc, data: *mut c_void) -> Gboolean {
@@ -1008,7 +990,6 @@ unsafe extern "C" fn diagnostic_free(p: *mut c_void) {
 
 /// # Safety
 /// As code_intel_definition().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_code_actions(app: *mut AppData, tab: *mut EditorTab, start_line: c_int,
                                                  start_index: c_int, end_line: c_int, end_index: c_int,
                                                  func: CodeIntelActionsFunc, data: *mut c_void) -> Gboolean {
@@ -1052,7 +1033,6 @@ pub unsafe extern "C" fn code_intel_code_actions(app: *mut AppData, tab: *mut Ed
 
 /// # Safety
 /// As code_intel_definition(); `action` NULL or an action.
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_resolve_action(app: *mut AppData, tab: *mut EditorTab, action: *const c_void,
                                                    func: CodeIntelActionFunc, data: *mut c_void) -> Gboolean {
     let action = action as *const LspCodeAction;
@@ -1070,7 +1050,6 @@ pub unsafe extern "C" fn code_intel_resolve_action(app: *mut AppData, tab: *mut 
 
 /// # Safety
 /// As code_intel_definition(); `command` and `arguments` NULL or C strings.
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_execute_command(app: *mut AppData, tab: *mut EditorTab, command: *const c_char,
                                                     arguments: *const c_char) -> Gboolean {
     let s = if command.is_null() { null_mut() } else { server_with(app, tab, CODE_INTEL_READY, Capability::ExecuteCommand) };
@@ -1108,7 +1087,6 @@ unsafe fn caps_of(app: *mut AppData, tab: *mut EditorTab) -> *const LspCapabilit
 
 /// # Safety
 /// As code_intel_definition().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_signature_triggers(app: *mut AppData, tab: *mut EditorTab) -> *const c_char {
     let c = caps_of(app, tab);
     if !c.is_null() && !(*c).signature_triggers.is_null() && *(*c).signature_triggers != 0 {
@@ -1119,7 +1097,6 @@ pub unsafe extern "C" fn code_intel_signature_triggers(app: *mut AppData, tab: *
 
 /// # Safety
 /// As code_intel_definition().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_completion_triggers(app: *mut AppData, tab: *mut EditorTab) -> *const c_char {
     let c = caps_of(app, tab);
     if !c.is_null() && !(*c).completion_triggers.is_null() && *(*c).completion_triggers != 0 {
@@ -1131,7 +1108,6 @@ pub unsafe extern "C" fn code_intel_completion_triggers(app: *mut AppData, tab: 
 /// # Safety
 /// As code_intel_definition(); `errors` and `warnings` NULL or counts to
 /// set (NULL crashed the C).
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_server_status(app: *mut AppData, tab: *mut EditorTab, errors: *mut c_uint,
                                                   warnings: *mut c_uint) -> *mut c_char {
     let mut e: c_uint = 0;
@@ -1197,7 +1173,6 @@ unsafe fn server_status(app: *mut AppData, tab: *mut EditorTab, errors: &mut c_u
 
 /// # Safety
 /// As code_intel_definition().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_server_label(app: *mut AppData, tab: *mut EditorTab) -> *mut c_char {
     let mut errors: c_uint = 0;
     let mut warnings: c_uint = 0;
@@ -1220,7 +1195,6 @@ pub unsafe extern "C" fn code_intel_server_label(app: *mut AppData, tab: *mut Ed
 
 /// # Safety
 /// `app` NULL or the application.
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_shutdown(app: *mut AppData) {
     if app.is_null() || (*app).code_intel.is_null() {
         return;
@@ -1420,7 +1394,6 @@ unsafe extern "C" fn sync_state_free(p: *mut c_void) {
 
 /// # Safety
 /// `app` NULL or the application; `tab` NULL or a tab.
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_attach(app: *mut AppData, tab: *mut EditorTab) {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).path.is_null() {
         return;
@@ -1449,7 +1422,6 @@ pub unsafe extern "C" fn code_intel_attach(app: *mut AppData, tab: *mut EditorTa
 
 /// # Safety
 /// As code_intel_attach().
-#[no_mangle]
 pub unsafe extern "C" fn code_intel_detach(app: *mut AppData, tab: *mut EditorTab) {
     if app.is_null() || (*app).code_intel.is_null() || tab.is_null() || (*tab).path.is_null() {
         return;

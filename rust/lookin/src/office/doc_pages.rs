@@ -834,7 +834,6 @@ impl Pager {
 ///
 /// # Safety
 /// `setup` and `body` valid; `header`, `footer` NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn doc_pages_count(setup: *const DocPageSetup, header: *const DocModel, body: *const DocModel, footer: *const DocModel) -> c_uint {
     let pg = Pager::run(&*setup, header, &*body, footer, 1.0, 0);
     let n = pg.n_pages;
@@ -851,7 +850,6 @@ unsafe extern "C" fn surface_destroy_notify(data: *mut c_void) {
 ///
 /// # Safety
 /// `setup` and `body` valid; the others NULL or valid.
-#[no_mangle]
 pub unsafe extern "C" fn doc_pages_preview(title: *const c_char, subtitle: *const c_char, setup: *const DocPageSetup, header: *const DocModel, body: *const DocModel, footer: *const DocModel, note: *const c_char, zoom: f64) -> *mut PreviewDoc {
     let doc = preview_doc_new();
     (*doc).paged = 1;
@@ -907,7 +905,6 @@ pub unsafe extern "C" fn doc_pages_preview(title: *const c_char, subtitle: *cons
 ///
 /// # Safety
 /// As doc_pages_preview().
-#[no_mangle]
 pub unsafe extern "C" fn doc_pages_or_text(pages: Gboolean, title: *const c_char, subtitle: *const c_char, setup: *const DocPageSetup, header: *const DocModel, body: *const DocModel, footer: *const DocModel, note: *const c_char, zoom: f64) -> *mut PreviewDoc {
     if pages != 0 {
         return doc_pages_preview(title, subtitle, setup, header, body, footer, note, zoom);

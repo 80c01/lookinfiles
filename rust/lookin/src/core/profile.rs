@@ -119,7 +119,6 @@ unsafe fn strlcpy(out: *mut c_char, text: &[u8], size: usize) -> usize {
 
 /// # Safety
 /// `buf` holds PROFILE_MS_LEN bytes
-#[no_mangle]
 pub unsafe extern "C" fn profile_ms(buf: *mut c_char, us: i64, decimals: c_uint) -> *mut c_char {
     strlcpy(buf, ms(us, decimals).as_bytes(), MS_LEN);
     buf
@@ -127,7 +126,6 @@ pub unsafe extern "C" fn profile_ms(buf: *mut c_char, us: i64, decimals: c_uint)
 
 /// # Safety
 /// `dest` is NULL or a C string
-#[no_mangle]
 pub unsafe extern "C" fn profile_init_file(dest: *const c_char) {
     let mut s = state();
     if s.initialized {
@@ -154,13 +152,11 @@ pub unsafe extern "C" fn profile_init_file(dest: *const c_char) {
     ENABLED.store(true, Ordering::SeqCst);
 }
 
-#[no_mangle]
 pub extern "C" fn profile_init() {
     // SAFETY: g_getenv() gives NULL or a C string
     unsafe { profile_init_file(g_getenv(c"LOOKIN_PROFILE".as_ptr())) }
 }
 
-#[no_mangle]
 pub extern "C" fn profile_enabled() -> Gboolean {
     ENABLED.load(Ordering::SeqCst) as Gboolean
 }
@@ -191,7 +187,6 @@ fn write_line(text: &[u8]) {
 ///
 /// # Safety
 /// `text` is a C string
-#[no_mangle]
 pub unsafe extern "C" fn profile_log_text(text: *const c_char) {
     if !enabled() || text.is_null() {
         return;
@@ -203,7 +198,6 @@ pub unsafe extern "C" fn profile_log_text(text: *const c_char) {
 ///
 /// # Safety
 /// `label` is a C string
-#[no_mangle]
 pub unsafe extern "C" fn profile_mark(label: *const c_char) {
     if !enabled() {
         return;
@@ -227,7 +221,6 @@ unsafe extern "C" fn on_sample_timeout(_data: *mut c_void) -> Gboolean {
 }
 
 /// Start-up over: marks it and counts the following frames apart
-#[no_mangle]
 pub extern "C" fn profile_startup_done() {
     if !enabled() || state().startup_over {
         return;
@@ -249,7 +242,6 @@ pub extern "C" fn profile_startup_done() {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn profile_start() -> i64 {
     if enabled() {
         // SAFETY: GLib's clock
@@ -281,7 +273,6 @@ pub fn done(start_us: i64, label: impl FnOnce() -> Vec<u8>) {
 ///
 /// # Safety
 /// `label` is a C string
-#[no_mangle]
 pub unsafe extern "C" fn profile_done_text(elapsed_us: i64, label: *const c_char) {
     if !enabled() || label.is_null() {
         return;
@@ -306,7 +297,6 @@ fn stats_add(stats: &mut ProfileFrameStats, duration_us: i64, painted: bool) {
 
 /// # Safety
 /// `stats` points to a ProfileFrameStats
-#[no_mangle]
 pub unsafe extern "C" fn profile_frame_stats_add(stats: *mut ProfileFrameStats, duration_us: i64, painted: Gboolean) {
     stats_add(&mut *stats, duration_us, painted != 0);
 }
@@ -315,7 +305,6 @@ pub unsafe extern "C" fn profile_frame_stats_add(stats: *mut ProfileFrameStats, 
 ///
 /// # Safety
 /// `phases` is NULL or a ProfileFramePhases
-#[no_mangle]
 pub unsafe extern "C" fn profile_frame(duration_us: i64, painted: Gboolean, phases: *const ProfileFramePhases) {
     if !enabled() {
         return;
@@ -364,7 +353,6 @@ unsafe fn status_value(text: *const c_char, key: &[u8]) -> i64 {
 
 /// # Safety
 /// `text` is NULL or a C string; the others point to gint64s
-#[no_mangle]
 pub unsafe extern "C" fn profile_parse_status(text: *const c_char, rss_kb: *mut i64, peak_kb: *mut i64) -> Gboolean {
     *rss_kb = if text.is_null() { -1 } else { status_value(text, b"VmRSS") };
     *peak_kb = if text.is_null() { -1 } else { status_value(text, b"VmHWM") };
@@ -382,7 +370,6 @@ unsafe fn self_status() -> *mut c_char {
 
 /// # Safety
 /// `rss_kb` and `peak_kb` point to gint64s
-#[no_mangle]
 pub unsafe extern "C" fn profile_memory(rss_kb: *mut i64, peak_kb: *mut i64) -> Gboolean {
     let text = self_status();
     if text.is_null() {
@@ -396,7 +383,6 @@ pub unsafe extern "C" fn profile_memory(rss_kb: *mut i64, peak_kb: *mut i64) -> 
 }
 
 /// CPU time of this process in µs, user + system; -1 when unknown
-#[no_mangle]
 pub extern "C" fn profile_cpu_us() -> i64 {
     #[cfg(unix)]
     {
@@ -423,7 +409,6 @@ fn thread_group(comm: &[u8], is_main: bool, size: usize) -> Vec<u8> {
 
 /// # Safety
 /// `comm` is NULL or a C string; `out` holds size bytes
-#[no_mangle]
 pub unsafe extern "C" fn profile_thread_group(comm: *const c_char, is_main: Gboolean, out: *mut c_char, size: usize) -> *mut c_char {
     let comm = glib::cstr(comm).unwrap_or_default();
     strlcpy(out, &thread_group(comm, is_main != 0, size), size);
@@ -538,7 +523,6 @@ fn malloc_fields() -> String {
 }
 
 /// A sample line now: what happened since the previous one
-#[no_mangle]
 pub extern "C" fn profile_sample() {
     if !enabled() {
         return;
@@ -578,7 +562,6 @@ pub extern "C" fn profile_sample() {
 }
 
 /// The summary line at exit
-#[no_mangle]
 pub extern "C" fn profile_report() {
     if !enabled() {
         return;

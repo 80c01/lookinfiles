@@ -73,7 +73,6 @@ fn queue_redraw(area: &gtk4::glib::WeakRef<gtk4::DrawingArea>) {
 ///
 /// # Safety
 /// `child` is a widget, `view` a GtkTextView.
-#[no_mangle]
 pub unsafe extern "C" fn filler_lines_wrap(child: *mut GtkWidget, view: *mut GtkWidget) -> *mut GtkWidget {
     gtk_glue::adopt();
     let view = gtk_glue::borrow_c(view).clone().downcast::<gtk4::TextView>().expect("a GtkTextView");
@@ -113,7 +112,6 @@ pub unsafe extern "C" fn filler_lines_wrap(child: *mut GtkWidget, view: *mut Gtk
 ///
 /// # Safety
 /// `view` is NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn filler_lines_set(view: *mut GtkWidget, shown: i32) {
     if view.is_null() {
         return;

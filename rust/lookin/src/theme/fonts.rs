@@ -53,7 +53,6 @@ fn size(role: usize) -> c_int {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn fonts_family(role: c_int) -> *const c_char {
     match valid_role(role) {
         Some(r) => family(r).as_ptr(),
@@ -64,12 +63,10 @@ pub extern "C" fn fonts_family(role: c_int) -> *const c_char {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn fonts_math_family() -> *const c_char {
     c"Latin Modern Roman, CMU Serif, STIX Two Text, Libertinus Serif, Cambria, DejaVu Serif, Noto Serif, Liberation Serif, Times New Roman, serif".as_ptr()
 }
 
-#[no_mangle]
 pub extern "C" fn fonts_size(role: c_int) -> c_int {
     match valid_role(role) {
         Some(r) => size(r),
@@ -91,14 +88,12 @@ pub fn valid_family(family: &[u8]) -> bool {
 
 /// # Safety
 /// `family` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn fonts_valid_family(family: *const c_char) -> Gboolean {
     cstr(family).is_some_and(valid_family) as Gboolean
 }
 
 /// # Safety
 /// `family` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn fonts_set(role: c_int, family: *const c_char, size_px: c_int) -> Gboolean {
     let Some(r) = valid_role(role) else {
         glib::return_if_fail_warning(c"fonts_set", c"valid_role(role)");
@@ -118,19 +113,16 @@ pub unsafe extern "C" fn fonts_set(role: c_int, family: *const c_char, size_px: 
     1
 }
 
-#[no_mangle]
 pub extern "C" fn fonts_reset() {
     let s = state();
     s.families = [None, None];
     s.sizes = [0; COUNT];
 }
 
-#[no_mangle]
 pub extern "C" fn fonts_mark_base() {
     state().base_code_size = size(CODE);
 }
 
-#[no_mangle]
 pub extern "C" fn fonts_zoom_percent() -> c_int {
     let base = state().base_code_size;
     let base = if base > 0 { base } else { DEFAULTS[CODE].1 };
@@ -163,7 +155,6 @@ pub fn css_family(role: usize) -> Vec<u8> {
     css
 }
 
-#[no_mangle]
 pub extern "C" fn fonts_css_family(role: c_int) -> *mut c_char {
     // fonts_family() of an invalid role warns and gives "sans-serif"
     match valid_role(role) {
@@ -212,7 +203,6 @@ pub fn expand(css: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `css` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn fonts_expand(css: *const c_char) -> *mut c_char {
     match cstr(css) {
         Some(c) => strdup(&expand(c)),

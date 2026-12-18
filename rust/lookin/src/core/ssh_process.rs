@@ -34,7 +34,6 @@ pub struct SshProcess {
 
 /// # Safety
 /// `proc_` a GSubprocess started with stdin and stdout pipes.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_process_new_subprocess(proc_: *mut c_void) -> *mut SshProcess {
     Box::into_raw(Box::new(SshProcess { proc_: g_object_ref(proc_), channel: null_mut(), drain: None, ended: false }))
 }
@@ -59,7 +58,6 @@ fn drain_stderr(err: Stream) {
 
 /// # Safety
 /// `channel` an opened SshChannel (exec).
-#[no_mangle]
 pub unsafe extern "C" fn ssh_process_new_channel(channel: *mut c_void) -> *mut SshProcess {
     #[cfg(have_libssh)]
     {
@@ -77,7 +75,6 @@ pub unsafe extern "C" fn ssh_process_new_channel(channel: *mut c_void) -> *mut S
 
 /// # Safety
 /// `p` from ssh_process_new_*().
-#[no_mangle]
 pub unsafe extern "C" fn ssh_process_get_stdin(p: *mut SshProcess) -> *mut c_void {
     let p = &*p;
     if !p.proc_.is_null() {
@@ -89,7 +86,6 @@ pub unsafe extern "C" fn ssh_process_get_stdin(p: *mut SshProcess) -> *mut c_voi
 
 /// # Safety
 /// `p` from ssh_process_new_*().
-#[no_mangle]
 pub unsafe extern "C" fn ssh_process_get_stdout(p: *mut SshProcess) -> *mut c_void {
     let p = &*p;
     if !p.proc_.is_null() {
@@ -101,7 +97,6 @@ pub unsafe extern "C" fn ssh_process_get_stdout(p: *mut SshProcess) -> *mut c_vo
 
 /// # Safety
 /// `p` from ssh_process_new_*().
-#[no_mangle]
 pub unsafe extern "C" fn ssh_process_force_exit(p: *mut SshProcess) {
     let p = &mut *p;
     p.ended = true;
@@ -115,7 +110,6 @@ pub unsafe extern "C" fn ssh_process_force_exit(p: *mut SshProcess) {
 
 /// # Safety
 /// `p` from ssh_process_new_*(); a worker thread for a channel.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_process_wait(p: *mut SshProcess) -> c_int {
     let p = &mut *p;
     if !p.proc_.is_null() {
@@ -135,7 +129,6 @@ pub unsafe extern "C" fn ssh_process_wait(p: *mut SshProcess) -> c_int {
 
 /// # Safety
 /// `p` NULL or from ssh_process_new_*(), not used afterwards.
-#[no_mangle]
 pub unsafe extern "C" fn ssh_process_free(p: *mut SshProcess) {
     if p.is_null() {
         return;

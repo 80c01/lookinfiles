@@ -173,7 +173,6 @@ unsafe fn clear_target(f: *mut CanvasFloat) {
 ///
 /// # Safety
 /// `f` is NULL or a bar, `target` NULL or a widget.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_float_show_for(f: *mut CanvasFloat, target: *mut Widget) {
     if f.is_null() {
         return;
@@ -205,7 +204,6 @@ pub unsafe extern "C" fn canvas_float_show_for(f: *mut CanvasFloat, target: *mut
 ///
 /// # Safety
 /// `child` a widget, `tip` a C string, `cb` a "clicked" handler.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_float_button(child: *mut Widget, tip: *const c_char,
                                              cb: Option<unsafe extern "C" fn()>, data: *mut c_void) -> *mut Widget {
     adopt();
@@ -221,7 +219,6 @@ pub unsafe extern "C" fn canvas_float_button(child: *mut Widget, tip: *const c_c
 
 /// # Safety
 /// `bar` is a GtkBox.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_float_add_separator(bar: *mut Widget) {
     let sep = gtk::gtk_separator_new(gtk::GTK_ORIENTATION_VERTICAL);
     gtk::gtk_widget_add_css_class(sep, c"canvas-fmt-sep".as_ptr());
@@ -233,7 +230,6 @@ pub unsafe extern "C" fn canvas_float_add_separator(bar: *mut Widget) {
 ///
 /// # Safety
 /// `box_` is a widget.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_float_new(box_: *mut Widget) -> *mut CanvasFloat {
     adopt();
     ensure_css();
@@ -248,7 +244,6 @@ pub unsafe extern "C" fn canvas_float_new(box_: *mut Widget) -> *mut CanvasFloat
 
 /// # Safety
 /// NULL or a bar of canvas_float_new(), not used after.
-#[no_mangle]
 pub unsafe extern "C" fn canvas_float_free(f: *mut CanvasFloat) {
     if f.is_null() {
         return;

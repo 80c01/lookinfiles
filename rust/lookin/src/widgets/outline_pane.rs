@@ -354,7 +354,6 @@ unsafe fn entry_at(p: P, i: c_int) -> *const CodeOutlineEntry {
 ///
 /// # Safety
 /// `p` is NULL or a live pane.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_follow_cursor(p: P) {
     if p.is_null() || (*p).detached || (*p).tree.is_null() || (*p).entries.is_null() {
         return;
@@ -543,7 +542,6 @@ unsafe fn rebuild(p: P) {
 /// # Safety
 /// `p` is a live pane, `entries` a GPtrArray of CodeOutlineEntry*, `source`
 /// NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_set_entries(p: P, entries: *mut crate::glib::GPtrArray, headings: Gboolean,
                                                   source: *const c_char) {
     let headings = headings != FALSE;
@@ -567,7 +565,6 @@ pub unsafe extern "C" fn outline_pane_set_entries(p: P, entries: *mut crate::gli
 ///
 /// # Safety
 /// `p` is a live pane.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_has_entries(p: P) -> Gboolean {
     (!(*p).entries.is_null()) as Gboolean
 }
@@ -833,7 +830,6 @@ unsafe fn add_keys(widget: *mut Widget, handler: KeyHandler, data: *mut c_void) 
 /// # Safety
 /// `content` a widget, `width` an int alive as long as the pane, `loading`
 /// NULL or a C string, `callbacks` a OutlinePaneCallbacks.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_new(content: *mut Widget, width: *mut c_int, loading: *const c_char,
                                           callbacks: *const OutlinePaneCallbacks, data: *mut c_void) -> P {
     let p = Box::into_raw(Box::new(Pane {
@@ -967,7 +963,6 @@ pub unsafe extern "C" fn outline_pane_new(content: *mut Widget, width: *mut c_in
 ///
 /// # Safety
 /// `p` is a live pane.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_widget(p: P) -> *mut Widget {
     (*p).paned
 }
@@ -976,7 +971,6 @@ pub unsafe extern "C" fn outline_pane_widget(p: P) -> *mut Widget {
 ///
 /// # Safety
 /// `p` is NULL or a live pane.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_detach(p: P) {
     if p.is_null() {
         return;
@@ -987,7 +981,6 @@ pub unsafe extern "C" fn outline_pane_detach(p: P) {
 
 /// # Safety
 /// `p` is a live pane.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_set_shown(p: P, shown: Gboolean) {
     if (shown != FALSE) == (gtk::gtk_widget_get_visible((*p).panel) != FALSE) {
         return;
@@ -1002,7 +995,6 @@ pub unsafe extern "C" fn outline_pane_set_shown(p: P, shown: Gboolean) {
 ///
 /// # Safety
 /// `p` is NULL or a live pane.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_place(p: P) {
     if !p.is_null() && !(*p).detached {
         place_handle(p);
@@ -1011,7 +1003,6 @@ pub unsafe extern "C" fn outline_pane_place(p: P) {
 
 /// # Safety
 /// `p` is a live pane.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_shown(p: P) -> Gboolean {
     gtk::gtk_widget_get_visible((*p).panel)
 }
@@ -1020,7 +1011,6 @@ pub unsafe extern "C" fn outline_pane_shown(p: P) -> Gboolean {
 ///
 /// # Safety
 /// `p` is a live pane.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_focus(p: P) {
     gtk::gtk_widget_grab_focus((*p).list);
 }
@@ -1029,7 +1019,6 @@ pub unsafe extern "C" fn outline_pane_focus(p: P) {
 ///
 /// # Safety
 /// `p` is a live pane.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_list(p: P) -> *mut Widget {
     (*p).list
 }
@@ -1038,7 +1027,6 @@ pub unsafe extern "C" fn outline_pane_list(p: P) -> *mut Widget {
 ///
 /// # Safety
 /// `p` is a live pane.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_has_focus(p: P) -> Gboolean {
     let root = gtk::gtk_widget_get_root((*p).list);
     let focus = if root.is_null() { null_mut() } else { gtk::gtk_root_get_focus(root) };
@@ -1050,7 +1038,6 @@ pub unsafe extern "C" fn outline_pane_has_focus(p: P) -> Gboolean {
 ///
 /// # Safety
 /// `p` is a live pane.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_grouped(p: P) -> Gboolean {
     ((*p).sort == BY_KIND && gtk::gtk_widget_get_visible((*p).sort_button) != FALSE) as Gboolean
 }
@@ -1059,7 +1046,6 @@ pub unsafe extern "C" fn outline_pane_grouped(p: P) -> Gboolean {
 ///
 /// # Safety
 /// `p` is a live pane, `footer` a widget without a parent.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_set_footer(p: P, footer: *mut Widget) {
     gtk::gtk_box_append((*p).panel.cast(), footer);
 }
@@ -1068,7 +1054,6 @@ pub unsafe extern "C" fn outline_pane_set_footer(p: P, footer: *mut Widget) {
 ///
 /// # Safety
 /// `p` is a live pane.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_search_bar(p: P) -> *mut Widget {
     (*p).search_bar
 }
@@ -1079,7 +1064,6 @@ pub unsafe extern "C" fn outline_pane_search_bar(p: P) -> *mut Widget {
 ///
 /// # Safety
 /// `p` is a live pane, `host` NULL or a GtkBox.
-#[no_mangle]
 pub unsafe extern "C" fn outline_pane_set_search_host(p: P, host: *mut Widget) {
     let target = if host.is_null() { (*p).panel } else { host };
     let parent = gtk::gtk_widget_get_parent((*p).search_bar);

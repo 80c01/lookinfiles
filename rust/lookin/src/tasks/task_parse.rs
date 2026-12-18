@@ -92,7 +92,6 @@ fn canonicalize(file: &[u8], relative_to: Option<&[u8]>) -> Vec<u8> {
 
 /// # Safety
 /// `dir` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn task_parser_new(dir: *const c_char) -> *mut TaskParser {
     let p = TaskParser {
         base: canonicalize(cstr(dir).unwrap_or(b"."), None),
@@ -127,7 +126,6 @@ pub unsafe extern "C" fn task_parser_new(dir: *const c_char) -> *mut TaskParser 
 
 /// # Safety
 /// `p` is NULL or from task_parser_new().
-#[no_mangle]
 pub unsafe extern "C" fn task_parser_free(p: *mut TaskParser) {
     if p.is_null() {
         return;
@@ -138,14 +136,12 @@ pub unsafe extern "C" fn task_parser_free(p: *mut TaskParser) {
 
 /// # Safety
 /// `p` is from task_parser_new().
-#[no_mangle]
 pub unsafe extern "C" fn task_parser_messages(p: *const TaskParser) -> *const GPtrArray {
     (*p).messages
 }
 
 /// # Safety
 /// `p` is from task_parser_new().
-#[no_mangle]
 pub unsafe extern "C" fn task_parser_count(p: *const TaskParser, kind: c_int) -> u32 {
     (*p).counts.get(kind as u32 as usize).copied().unwrap_or(0)
 }
@@ -201,7 +197,6 @@ fn clean_line(line: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `line` is NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn task_parse_clean_line(line: *const c_char) -> *mut c_char {
     match cstr(line) {
         Some(l) => strdup(&clean_line(l)),
@@ -536,7 +531,6 @@ impl TaskParser {
 
 /// # Safety
 /// `p` is from task_parser_new(); `pattern` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn task_parser_add_matcher(p: *mut TaskParser, pattern: *const c_char) -> Gboolean {
     let Some(pattern) = cstr(pattern) else { return 0 };
     let Some(re) = Regex::new(pattern, REGEX_OPTIMIZE) else { return 0 };
@@ -549,14 +543,12 @@ pub unsafe extern "C" fn task_parser_add_matcher(p: *mut TaskParser, pattern: *c
 
 /// # Safety
 /// `p` is from task_parser_new(); `line` NULL or a C string.
-#[no_mangle]
 pub unsafe extern "C" fn task_parser_feed(p: *mut TaskParser, line: *const c_char) -> u32 {
     (*p).feed(cstr(line).unwrap_or_default())
 }
 
 /// # Safety
 /// `p` is from task_parser_new().
-#[no_mangle]
 pub unsafe extern "C" fn task_parser_finish(p: *mut TaskParser) -> u32 {
     let p = &mut *p;
     let mut added = p.flush_panic(None);

@@ -422,7 +422,6 @@ unsafe extern "C" fn on_query_tooltip(widget: *mut Widget, x: c_int, y: c_int, k
 }
 
 /// A chart of kind (GitChartKind)
-#[no_mangle]
 pub extern "C" fn git_stats_chart_new(kind: c_int) -> *mut Widget {
     // SAFETY: GTK calls on a new widget; the chart lives with it
     unsafe {
@@ -457,7 +456,6 @@ pub extern "C" fn git_stats_chart_new(kind: c_int) -> *mut Widget {
 /// # Safety
 /// `chart` is NULL or a widget, `stats` NULL or statistics that outlive
 /// their showing.
-#[no_mangle]
 pub unsafe extern "C" fn git_stats_chart_set(chart: *mut Widget, stats: *const GitStats) {
     let c = if chart.is_null() {
         null_mut()
