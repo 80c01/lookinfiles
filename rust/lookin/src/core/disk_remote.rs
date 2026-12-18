@@ -2,12 +2,10 @@
 //! disk_remote.rs): find's records kept by folder as GStatBuf, in GHashTables
 //! that disk_scan.c reads.
 
-use crate::glib::{self, GHashTable, Gboolean};
-use std::ffi::{c_char, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use crate::glib::{self, GHashTable};
+use std::ffi::{c_void, CStr, CString};
 
 extern "C" {
-    fn g_ascii_strtoull(s: *const c_char, end: *mut *mut c_char, base: c_uint) -> u64;
     fn g_hash_table_unref(table: *mut GHashTable);
 }
 
@@ -54,145 +52,150 @@ fn mode_of(kind: u8) -> u16 {
     }
 }
 
-#[repr(C)]
+/// The records of a listing by folder: rel -> (name -> GStatBuf), in
+/// GHashTables (iterated in their order, as the C did)
 pub struct DiskRemoteListing {
-    dirs: *mut GHashTable, // folder rel -> (name -> GStatBuf*)
-    root: GStatBuf,
-    has_root: bool,
+    dirs: *mut GHashTable, // owned
+    root: Option<GStatBuf>,
 }
 
 /// The shell command listing the folder, then every entry below it
-pub extern "C" fn disk_remote_command(one_filesystem: Gboolean) -> *mut c_char {
+pub fn disk_remote_command(one_filesystem: bool) -> CString {
     let text = format!(
         "find \"$PWD\" -maxdepth 0 -printf '%y %s %b %T@ %D %i %n .\\0' 2>/dev/null && \
          find \"$PWD\" -mindepth 1{} -printf '%y %s %b %T@ %D %i %n %P\\0' 2>/dev/null; exit 0",
-        if one_filesystem != 0 { " -xdev" } else { "" }
+        if one_filesystem { " -xdev" } else { "" }
     );
-    glib::strdup(text.as_bytes())
+    glib::cstring(text.as_bytes())
 }
 
 unsafe extern "C" fn table_unref(table: *mut c_void) {
     g_hash_table_unref(table.cast());
 }
 
-unsafe extern "C" fn free(p: *mut c_void) {
-    glib::g_free(p);
+/// A new GHashTable of C strings to g_free() -> values freed by value_free
+fn table_new(value_free: gtk4::glib::ffi::GDestroyNotify) -> *mut GHashTable {
+    // SAFETY: GLib's string hash and equality, our free functions
+    unsafe { glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), value_free) }
 }
 
-pub extern "C" fn disk_remote_listing_new() -> *mut DiskRemoteListing {
-    // SAFETY: GLib calls; the listing is freed by disk_remote_listing_free()
-    unsafe {
-        let dirs = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(free), Some(table_unref));
-        Box::into_raw(Box::new(DiskRemoteListing { dirs, root: std::mem::zeroed(), has_root: false }))
+/// The value of a C string key, NULL when none
+fn table_lookup(table: *mut GHashTable, key: &[u8]) -> *mut c_void {
+    let key = glib::cstring(key);
+    // SAFETY: a live table of ours; a C string
+    unsafe { glib::g_hash_table_lookup(table, key.as_ptr().cast()) }
+}
+
+impl Drop for DiskRemoteListing {
+    fn drop(&mut self) {
+        // SAFETY: the listing's own table, unreffed once
+        unsafe { g_hash_table_unref(self.dirs) };
     }
 }
 
-/// # Safety
-/// `l` is NULL or from disk_remote_listing_new()
-pub unsafe extern "C" fn disk_remote_listing_free(l: *mut DiskRemoteListing) {
-    if l.is_null() {
-        return;
-    }
-    let l = Box::from_raw(l);
-    g_hash_table_unref(l.dirs);
+pub fn disk_remote_listing_new() -> DiskRemoteListing {
+    DiskRemoteListing { dirs: table_new(Some(table_unref)), root: None }
 }
 
-/// Add one record: "<type> <size> <blocks> <mtime> <dev> <inode> <links> <path>"
-///
-/// # Safety
-/// `l` is a listing, `record` NULL or a C string, `rel_out` NULL or writable
-pub unsafe extern "C" fn disk_remote_listing_add(l: *mut DiskRemoteListing, record: *const c_char, rel_out: *mut *const c_char) -> Gboolean {
-    if record.is_null() || *record == 0 || *record.add(1) != b' ' as c_char {
-        return 0;
+/// Add one record: "<type> <size> <blocks> <mtime> <dev> <inode> <links>
+/// <path>" (cut at a NUL); its path when it is one
+pub fn disk_remote_listing_add<'a>(l: &mut DiskRemoteListing, record: &'a [u8]) -> Option<&'a [u8]> {
+    let record = glib::until_nul(record);
+    if record.get(1) != Some(&b' ') {
+        return None;
     }
-    let mut st: GStatBuf = std::mem::zeroed();
-    st.st_mode = mode_of(*record as u8);
-    let mut p = record.add(2);
+    let mut p = 2;
     let mut v = [0u64; 6];
     for (i, slot) in v.iter_mut().enumerate() {
-        let mut end: *mut c_char = null_mut();
-        *slot = g_ascii_strtoull(p, &mut end, 10);
-        if end.is_null() || end.cast_const() == p {
-            return 0;
+        let (value, read) = glib::ascii_strtoull(&record[p..], 10);
+        if read == 0 {
+            return None;
         }
-        if i == 2 && *end == b'.' as c_char {
+        *slot = value;
+        let mut end = p + read;
+        if i == 2 && record.get(end) == Some(&b'.') {
             // the date's fraction
-            while *end != 0 && *end != b' ' as c_char {
-                end = end.add(1);
+            while end < record.len() && record[end] != b' ' {
+                end += 1;
             }
         }
-        if *end != b' ' as c_char {
-            return 0;
+        if record.get(end) != Some(&b' ') {
+            return None;
         }
-        p = end.add(1);
+        p = end + 1;
     }
-    if *p == 0 {
-        return 0;
+    if p >= record.len() {
+        return None;
     }
-    st.st_size = v[0] as _;
-    #[cfg(not(windows))]
-    {
-        st.st_blocks = v[1] as _;
-    }
-    st.st_mtime = v[2] as _;
-    st.st_dev = v[3] as _;
-    st.st_ino = v[4] as _;
-    #[cfg(not(windows))]
-    {
-        st.st_nlink = v[5] as _;
-    }
-    #[cfg(windows)]
-    {
-        st.st_nlink = v[5].min(i16::MAX as u64) as i16;
-    }
-    if !rel_out.is_null() {
-        *rel_out = p;
-    }
-    let l = &mut *l;
-    let path = CStr::from_ptr(p).to_bytes();
-    if path == b"." {
-        l.root = st;
-        l.has_root = true;
-        return 1;
-    }
+    let path = &record[p..];
     let (dir, name) = match path.iter().rposition(|&c| c == b'/') {
         Some(slash) => (&path[..slash], &path[slash + 1..]),
         None => (&b""[..], path),
     };
-    let dir = glib::strdup(dir);
-    let mut entries = glib::g_hash_table_lookup(l.dirs, dir.cast()).cast::<GHashTable>();
+    // SAFETY: plain data, zeroes valid; our tables, whose keys and values
+    // are new copies they own
+    unsafe {
+        let mut st: GStatBuf = std::mem::zeroed();
+        st.st_mode = mode_of(record[0]);
+        st.st_size = v[0] as _;
+        #[cfg(not(windows))]
+        {
+            st.st_blocks = v[1] as _;
+        }
+        st.st_mtime = v[2] as _;
+        st.st_dev = v[3] as _;
+        st.st_ino = v[4] as _;
+        #[cfg(not(windows))]
+        {
+            st.st_nlink = v[5] as _;
+        }
+        #[cfg(windows)]
+        {
+            st.st_nlink = v[5].min(i16::MAX as u64) as i16;
+        }
+        if path == b"." {
+            l.root = Some(st);
+            return Some(path);
+        }
+        let mut entries = table_lookup(l.dirs, dir).cast::<GHashTable>();
+        if entries.is_null() {
+            entries = table_new(Some(glib::g_free));
+            glib::g_hash_table_insert(l.dirs, glib::strdup(dir).cast(), entries.cast());
+        }
+        let copy = glib::g_malloc(std::mem::size_of::<GStatBuf>()).cast::<GStatBuf>();
+        copy.write(st);
+        glib::g_hash_table_replace(entries, glib::strdup(name).cast(), copy.cast());
+    }
+    Some(path)
+}
+
+/// The folder itself, None if "." was not listed
+pub fn disk_remote_listing_root(l: &DiskRemoteListing) -> Option<&GStatBuf> {
+    l.root.as_ref()
+}
+
+/// The entries of the folder rel (name, its stat) in the table's order,
+/// None when none
+pub fn disk_remote_listing_dir<'a>(l: &'a DiskRemoteListing, rel: &[u8]) -> Option<Vec<(&'a CStr, &'a GStatBuf)>> {
+    let entries = table_lookup(l.dirs, rel).cast::<GHashTable>();
     if entries.is_null() {
-        entries = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(free), Some(free));
-        glib::g_hash_table_insert(l.dirs, dir.cast(), entries.cast());
-    } else {
-        glib::g_free(dir.cast());
+        return None;
     }
-    let copy = glib::g_malloc(std::mem::size_of::<GStatBuf>()).cast::<GStatBuf>();
-    copy.write(st);
-    glib::g_hash_table_replace(entries, glib::strdup(name).cast(), copy.cast());
-    1
-}
-
-/// The folder itself, NULL if "." was not listed
-///
-/// # Safety
-/// `l` is NULL or a listing
-pub unsafe extern "C" fn disk_remote_listing_root(l: *const DiskRemoteListing) -> *const GStatBuf {
-    if !l.is_null() && (*l).has_root {
-        &(*l).root
-    } else {
-        null()
+    // SAFETY: a table of the listing: C string keys, GStatBuf values, all
+    // kept as long as the listing is not changed (borrowed here)
+    unsafe {
+        let pairs = glib::hash_table_pairs(entries);
+        Some(pairs.into_iter().map(|(k, v)| (CStr::from_ptr(k.cast()), &*v.cast::<GStatBuf>())).collect())
     }
 }
 
-/// The entries of the folder rel (name -> GStatBuf*), NULL when none
-///
-/// # Safety
-/// `l` is NULL or a listing, `rel` NULL or a C string
-pub unsafe extern "C" fn disk_remote_listing_dir(l: *const DiskRemoteListing, rel: *const c_char) -> *mut GHashTable {
-    if l.is_null() {
-        return null_mut();
+/// The stat of name in the folder rel
+pub fn disk_remote_listing_find<'a>(l: &'a DiskRemoteListing, rel: &[u8], name: &[u8]) -> Option<&'a GStatBuf> {
+    let entries = table_lookup(l.dirs, rel).cast::<GHashTable>();
+    if entries.is_null() {
+        return None;
     }
-    let rel = if rel.is_null() { c"".as_ptr() } else { rel };
-    glib::g_hash_table_lookup((*l).dirs, rel.cast()).cast()
+    let found = table_lookup(entries, name).cast::<GStatBuf>();
+    // SAFETY: NULL or a GStatBuf the listing keeps while borrowed
+    unsafe { found.as_ref() }
 }

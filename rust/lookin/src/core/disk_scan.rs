@@ -162,7 +162,7 @@ struct Work {
     root_dev: u64,
     cancel: *mut c_void,
     cancelled: bool,
-    listing: *mut DiskRemoteListing,
+    listing: Option<DiskRemoteListing>,
 }
 
 /// DiskScan (opaque to C): the progress is shared with any thread
@@ -338,7 +338,7 @@ pub unsafe extern "C" fn disk_scan_new(root: *const c_char, one_filesystem: Gboo
         root_dev: 0,
         cancel: null_mut(),
         cancelled: false,
-        listing: null_mut(),
+        listing: None,
     };
     Box::into_raw(Box::new(DiskScan { work: UnsafeCell::new(work), progress: Mutex::new(progress) }))
 }
@@ -363,7 +363,7 @@ pub unsafe extern "C" fn disk_scan_free(s: *mut DiskScan) {
     glib::g_array_unref(w.stats.largest);
     g_hash_table_unref(w.stats.extensions);
     glib::g_free(w.stats.deepest.cast());
-    disk_remote::disk_remote_listing_free(w.listing);
+    w.listing = None;
     let mut progress = lock(&s.progress);
     disk_scan_snapshot_clear(&mut *progress);
     drop(progress);
@@ -648,14 +648,11 @@ unsafe fn scan_dir(s: &DiskScan, w: &mut Work, node: *mut DiskNode, depth: c_uin
     }
 
     // (name, its stat for a remote folder)
-    let mut names: Vec<(CString, *const GStatBuf)> = Vec::new();
-    let listed = !w.listing.is_null();
-    if listed {
-        let rel_dir = glib::cstring(w.rel());
-        let entries = disk_remote::disk_remote_listing_dir(w.listing, rel_dir.as_ptr());
-        if !entries.is_null() {
-            for (k, v) in glib::hash_table_pairs(entries) {
-                names.push((glib::cstring(cstr(k.cast()).unwrap_or_default()), v.cast_const().cast()));
+    let mut names: Vec<(CString, Option<GStatBuf>)> = Vec::new();
+    if let Some(listing) = &w.listing {
+        if let Some(entries) = disk_remote::disk_remote_listing_dir(listing, w.rel()) {
+            for (k, v) in entries {
+                names.push((k.to_owned(), Some(*v)));
             }
         }
     } else {
@@ -678,7 +675,7 @@ unsafe fn scan_dir(s: &DiskScan, w: &mut Work, node: *mut DiskNode, depth: c_uin
             if name.is_null() {
                 break;
             }
-            names.push((glib::cstring(cstr(name).unwrap_or_default()), null()));
+            names.push((glib::cstring(cstr(name).unwrap_or_default()), None));
         }
         g_dir_close(dir);
     }
@@ -699,8 +696,8 @@ unsafe fn scan_dir(s: &DiskScan, w: &mut Work, node: *mut DiskNode, depth: c_uin
             continue;
         }
         let mut st: GStatBuf = std::mem::zeroed();
-        if listed {
-            st = **listed_st;
+        if let Some(listed_st) = listed_st {
+            st = *listed_st;
         } else if g_lstat(w.path_ptr(), &mut st) != 0 {
             let message = strerror(errno());
             let path = w.path().to_vec();
@@ -868,16 +865,15 @@ pub unsafe extern "C" fn disk_scan_set_filter(s: *mut DiskScan, filter: DiskScan
 
 /// A remote machine's tree, listed there by find (disk_remote.rs); NULL when
 /// it could not run
-unsafe fn list_remote(s: &DiskScan, w: &mut Work) -> *mut DiskRemoteListing {
-    let cmd = disk_remote::disk_remote_command(w.one_filesystem as Gboolean);
-    let proc = vfs_spawn(w.root_path, cmd, null_mut());
-    glib::g_free(cmd.cast());
+unsafe fn list_remote(s: &DiskScan, w: &mut Work) -> Option<DiskRemoteListing> {
+    let cmd = disk_remote::disk_remote_command(w.one_filesystem);
+    let proc = vfs_spawn(w.root_path, cmd.as_ptr(), null_mut());
     if proc.is_null() {
-        return null_mut();
+        return None;
     }
     g_output_stream_close(ssh_process_get_stdin(proc.cast()), null_mut(), null_mut());
     let input = g_data_input_stream_new(ssh_process_get_stdout(proc.cast()));
-    let l = disk_remote::disk_remote_listing_new();
+    let mut l = disk_remote::disk_remote_listing_new();
     let mut n: u64 = 0;
     let mut len: usize = 0;
     while !is_cancelled(w.cancel) {
@@ -886,15 +882,16 @@ unsafe fn list_remote(s: &DiskScan, w: &mut Work) -> *mut DiskRemoteListing {
             break;
         }
         g_data_input_stream_read_byte(input, null_mut(), null_mut()); // the NUL
-        let mut rel: *const c_char = null();
-        if disk_remote::disk_remote_listing_add(l, rec, &mut rel) != 0 && {
+        let added = disk_remote::disk_remote_listing_add(&mut l, cstr(rec).unwrap_or_default());
+        if let Some(rel) = added.filter(|_| {
             n += 1;
             n & 1023 == 0
-        } {
+        }) {
             // Where find is: the progress while it lists
+            let rel = glib::cstring(rel);
             let mut p = lock(&s.progress);
             glib::g_free(p.current.cast());
-            p.current = g_build_filename(w.root_path, rel, null::<c_char>());
+            p.current = g_build_filename(w.root_path, rel.as_ptr(), null::<c_char>());
         }
         glib::g_free(rec.cast());
     }
@@ -905,7 +902,7 @@ unsafe fn list_remote(s: &DiskScan, w: &mut Work) -> *mut DiskRemoteListing {
     }
     ssh_process_wait(proc.cast());
     ssh_process_free(proc.cast());
-    l
+    Some(l)
 }
 
 /// # Safety
@@ -921,9 +918,9 @@ pub unsafe extern "C" fn disk_scan_run(s: *mut DiskScan, cancel: *mut c_void) {
     if vfs_is_remote(w.root_path) != 0 {
         // the whole tree listed there first
         w.listing = list_remote(s, w);
-        let root = disk_remote::disk_remote_listing_root(w.listing);
-        found = !root.is_null();
-        if found {
+        let root = w.listing.as_ref().and_then(disk_remote::disk_remote_listing_root);
+        found = root.is_some();
+        if let Some(root) = root {
             st = *root;
         }
         code = libc::ENOENT;
@@ -943,7 +940,7 @@ pub unsafe extern "C" fn disk_scan_run(s: *mut DiskScan, cancel: *mut c_void) {
         w.root_dev = st.st_dev as u64;
         (*w.tree).disk = disk_bytes(&st);
         w.stats.disk = (*w.tree).disk;
-        if w.listing.is_null() && is_mount_point(w.root_path, &st) {
+        if w.listing.is_none() && is_mount_point(w.root_path, &st) {
             let used = filesystem_used(w.root_path);
             lock(&s.progress).fs_used = used;
         }
@@ -963,9 +960,9 @@ pub unsafe extern "C" fn disk_scan_run(s: *mut DiskScan, cancel: *mut c_void) {
 pub unsafe extern "C" fn disk_scan_lstat(s: *const DiskScan, path: *const c_char, st: *mut GStatBuf) -> Gboolean {
     let (Some(s), Some(p)) = (s.as_ref(), cstr(path)) else { return 0 };
     let w = &*s.work.get();
-    if w.listing.is_null() {
+    let Some(listing) = &w.listing else {
         return (g_lstat(path, st) == 0) as Gboolean;
-    }
+    };
     let n = w.root.len();
     if !p.starts_with(&w.root) || (p.len() > n && !is_sep(p[n])) {
         return 0;
@@ -976,25 +973,22 @@ pub unsafe extern "C" fn disk_scan_lstat(s: *const DiskScan, path: *const c_char
     }
     let rel = &p[i..];
     if rel.is_empty() {
-        let root = disk_remote::disk_remote_listing_root(w.listing);
-        if !root.is_null() {
+        let root = disk_remote::disk_remote_listing_root(listing);
+        if let Some(root) = root {
             *st = *root;
         }
-        return (!root.is_null()) as Gboolean;
+        return root.is_some() as Gboolean;
     }
     let slash = rel.iter().rposition(|&c| c == SEP);
     let (dir, name) = match slash {
         Some(k) => (&rel[..k], &rel[k + 1..]),
         None => (&b""[..], rel),
     };
-    let dir = glib::cstring(dir);
-    let entries = disk_remote::disk_remote_listing_dir(w.listing, dir.as_ptr());
-    let name = glib::cstring(name);
-    let found = if entries.is_null() { null_mut() } else { glib::g_hash_table_lookup(entries, name.as_ptr().cast()) };
-    if !found.is_null() {
-        *st = *found.cast::<GStatBuf>();
+    let found = disk_remote::disk_remote_listing_find(listing, dir, name);
+    if let Some(found) = found {
+        *st = *found;
     }
-    (!found.is_null()) as Gboolean
+    found.is_some() as Gboolean
 }
 
 /// # Safety
