@@ -250,11 +250,11 @@ fn first_link_selected(b: *mut GtkTextBuffer) -> bool {
     unsafe {
         let mut s = MaybeUninit::<GtkTextIter>::uninit();
         let mut e = MaybeUninit::<GtkTextIter>::uninit();
-        let mut ls = MaybeUninit::<GtkTextIter>::uninit();
-        let mut le = MaybeUninit::<GtkTextIter>::uninit();
         g::gtk_text_buffer_get_selection_bounds(b, s.as_mut_ptr(), e.as_mut_ptr());
-        markdown_link_get(b, 0, ls.as_mut_ptr(), le.as_mut_ptr());
-        g::gtk_text_iter_equal(s.as_ptr(), ls.as_ptr()) != 0 && g::gtk_text_iter_equal(e.as_ptr(), le.as_ptr()) != 0
+        let rb: gtk4::TextBuffer = gtk4::glib::translate::from_glib_none(b);
+        let (_, ls, le) = markdown_link_get(&rb, 0).unwrap();
+        let (ls, le) = (gtk4::glib::translate::ToGlibPtr::to_glib_none(&ls).0, gtk4::glib::translate::ToGlibPtr::to_glib_none(&le).0);
+        g::gtk_text_iter_equal(s.as_ptr(), ls) != 0 && g::gtk_text_iter_equal(e.as_ptr(), le) != 0
     }
 }
 
@@ -301,14 +301,14 @@ fn pages() {
         assert_eq!(title_of(app), "LookinFiles User Guide");
         // Tab selects the first link, Enter follows it
         let b = buffer_of(app);
-        assert!(markdown_link_count(b) > 3);
+        assert!(markdown_link_count(&gtk4::glib::translate::from_glib_none(b)) > 3);
         assert!(press(app, gdk::GDK_KEY_Tab, 0));
         assert!(first_link_selected(b));
         assert!(press(app, gdk::GDK_KEY_Return, 0));
         assert_ne!(title_of(app), "LookinFiles User Guide");
         // A new page forgets the link: Tab starts again from the first one
         let b = buffer_of(app);
-        assert!(markdown_link_count(b) > 1);
+        assert!(markdown_link_count(&gtk4::glib::translate::from_glib_none(b)) > 1);
         assert!(press(app, gdk::GDK_KEY_Tab, 0));
         assert!(first_link_selected(b));
         // j: scrolled down
@@ -366,9 +366,9 @@ fn search() {
         assert_eq!(tag_count(app, c"help-search-current"), 1);
         // A result followed: the words still highlighted
         let b = buffer_of(app);
-        assert!(markdown_link_count(b) > 0);
-        let url = cstr(borrowed(markdown_link_get(b, 0, null_mut(), null_mut())).unwrap());
-        markdown_link_activate(view_of(app).cast(), url.as_ptr());
+        assert!(markdown_link_count(&gtk4::glib::translate::from_glib_none(b)) > 0);
+        let (url, _, _) = markdown_link_get(&gtk4::glib::translate::from_glib_none(b), 0).unwrap();
+        markdown_link_activate(&gtk4::glib::translate::from_glib_none(view_of(app).cast::<g::GtkTextView>()), &url);
         settle();
         assert_ne!(title_of(app), "Search: minimap");
         assert!(tag_count(app, c"help-search-match") > 0);

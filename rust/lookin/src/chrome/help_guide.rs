@@ -26,6 +26,8 @@ use crate::widgets::focus_route::{focus_route_mark_nav, focus_route_return, focu
 use crate::widgets::minimap::minimap_new_for_view;
 use crate::widgets::panels::app_nav_style;
 use gtk4::ffi as gtk;
+use gtk4::glib::translate::{from_glib_borrow, from_glib_none, ToGlibPtr};
+use gtk4::prelude::ObjectType;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
@@ -397,7 +399,7 @@ unsafe extern "C" fn on_link(_view: *mut gtk::GtkTextView, url: *const c_char, d
 /// Tab / Shift+Tab: select the next / previous link of the page
 unsafe fn select_link(hg: *mut HelpGuide, step: c_int) {
     let buffer = guide_buffer(hg);
-    let n = markdown_link_count(buffer) as c_int;
+    let n = markdown_link_count(&from_glib_none(buffer)) as c_int;
     if n == 0 {
         return;
     }
@@ -408,7 +410,9 @@ unsafe fn select_link(hg: *mut HelpGuide, step: c_int) {
         let mut i = if step > 0 { 0 } else { n - 1 };
         for k in 0..n {
             let mut s: gtk::GtkTextIter = std::mem::zeroed();
-            markdown_link_get(buffer, k as c_uint, &mut s, null_mut());
+            if let Some((_, start, _)) = markdown_link_get(&from_glib_none(buffer), k as c_uint) {
+                s = *start.to_glib_none().0;
+            }
             if gtk::gtk_text_iter_compare(&s, &top) >= 0 {
                 i = if step > 0 { k } else if k > 0 { k - 1 } else { n - 1 };
                 break;
@@ -421,7 +425,10 @@ unsafe fn select_link(hg: *mut HelpGuide, step: c_int) {
     (*hg).link = i;
     let mut s: gtk::GtkTextIter = std::mem::zeroed();
     let mut e: gtk::GtkTextIter = std::mem::zeroed();
-    markdown_link_get(buffer, i as c_uint, &mut s, &mut e);
+    if let Some((_, start, end)) = markdown_link_get(&from_glib_none(buffer), i as c_uint) {
+        s = *start.to_glib_none().0;
+        e = *end.to_glib_none().0;
+    }
     gtk::gtk_text_buffer_select_range(buffer, &s, &e);
     gtk::gtk_text_view_scroll_to_iter((*hg).view.cast(), &mut s, 0.1, FALSE, 0.0, 0.0);
 }
@@ -547,9 +554,9 @@ unsafe extern "C" fn on_key(_controller: *mut gtk::GtkEventControllerKey, keyval
         }
         gdk::GDK_KEY_Return | gdk::GDK_KEY_KP_Enter => {
             if (*hg).link >= 0 {
-                let url = gffi::g_strdup(markdown_link_get(guide_buffer(hg), (*hg).link as c_uint, null_mut(), null_mut()));
-                markdown_link_activate((*hg).view.cast(), url);
-                gffi::g_free(url.cast());
+                if let Some((url, _, _)) = markdown_link_get(&from_glib_none(guide_buffer(hg)), (*hg).link as c_uint) {
+                    markdown_link_activate(&from_glib_borrow((*hg).view.cast::<gtk::GtkTextView>()), &url);
+                }
             }
             TRUE
         }
@@ -766,7 +773,12 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut HelpGuide {
     set_view_monospace(view, FALSE);
     set_view_text_padding(view);
     apply_viewer_background(view);
-    markdown_link_attach(view.cast(), Some(on_link), hg.cast());
+    // borrowed: the view may still be floating
+    markdown_link_attach(&from_glib_borrow(view.cast::<gtk::GtkTextView>()), move |v, url| {
+        let url = std::ffi::CString::new(url).unwrap_or_default();
+        // SAFETY: the guide lives as long as its view
+        unsafe { on_link(v.as_ptr(), url.as_ptr(), hg.cast()) }
+    });
     focus_route_mark_nav(view);
     let keys = gtk::gtk_event_controller_key_new();
     gtk::gtk_event_controller_set_propagation_phase(keys, gtk::GTK_PHASE_CAPTURE);

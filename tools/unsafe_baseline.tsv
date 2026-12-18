@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	19527	36721	6741	0	0	264
+# total	19474	36630	6717	0	0	263
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -36,7 +36,7 @@ rust/lookin/src/capi.rs	0	21	0	0	0	0
 rust/lookin/src/chrome/command_palette.rs	72	150	10	0	0	1
 rust/lookin/src/chrome/diagnostics_tab.rs	56	189	25	0	0	1
 rust/lookin/src/chrome/help.rs	14	38	9	0	0	1
-rust/lookin/src/chrome/help_guide.rs	53	134	23	0	0	1
+rust/lookin/src/chrome/help_guide.rs	54	134	23	0	0	1
 rust/lookin/src/chrome/launcher_tab.rs	35	94	21	0	0	1
 rust/lookin/src/chrome/new_tab_menu.rs	14	31	11	0	0	2
 rust/lookin/src/chrome/preferences.rs	33	107	8	0	0	1
@@ -266,7 +266,7 @@ rust/lookin/src/git/git_utils_show.rs	8	78	2	0	0	0
 rust/lookin/src/git/git_worktree.rs	15	112	7	0	0	0
 rust/lookin/src/git/git_worktree_remote.rs	9	37	6	0	0	0
 rust/lookin/src/glib.rs	81	348	11	0	0	0
-rust/lookin/src/gtk_glue.rs	10	12	1	0	0	0
+rust/lookin/src/gtk_glue.rs	12	12	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	12	33	9	0	0	0
 rust/lookin/src/jupyter/ipynb_complete.rs	32	79	16	0	0	0
 rust/lookin/src/jupyter/ipynb_doc.rs	48	91	37	0	0	0
@@ -294,7 +294,6 @@ rust/lookin/src/markup/html.rs	16	14	2	0	0	0
 rust/lookin/src/markup/html_grid.rs	7	17	5	0	0	0
 rust/lookin/src/markup/html_text.rs	6	18	6	0	0	0
 rust/lookin/src/markup/markdown.rs	2	6	2	0	0	0
-rust/lookin/src/markup/markdown_link.rs	24	56	21	0	0	1
 rust/lookin/src/markup/markdown_parse.rs	23	8	2	0	0	0
 rust/lookin/src/markup/markdown_table.rs	19	34	11	0	0	1
 rust/lookin/src/markup/md_out.rs	24	60	20	0	0	0
@@ -742,12 +741,12 @@ rust/lookin/tests/unit/markup/html_grid.rs	11	2	0	0	0	0
 rust/lookin/tests/unit/markup/html_tags.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/markup/html_text.rs	6	1	0	0	0	0
 rust/lookin/tests/unit/markup/markdown.rs	14	12	0	0	0	0
-rust/lookin/tests/unit/markup/markdown_link.rs	30	30	1	0	0	0
+rust/lookin/tests/unit/markup/markdown_link.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/markup/markdown_parse.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/markup/markdown_table.rs	20	13	2	0	0	0
+rust/lookin/tests/unit/markup/markdown_table.rs	18	10	1	0	0	0
 rust/lookin/tests/unit/markup/math_paintable.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/markup/md_out.rs	12	1	0	0	0	0
-rust/lookin/tests/unit/markup/md_show.rs	27	15	2	0	0	0
+rust/lookin/tests/unit/markup/md_show.rs	26	12	1	0	0	0
 rust/lookin/tests/unit/markup/rich_parse.rs	11	6	0	0	0	0
 rust/lookin/tests/unit/media/animation.rs	10	9	4	0	0	1
 rust/lookin/tests/unit/media/audio.rs	28	5	0	0	0	0

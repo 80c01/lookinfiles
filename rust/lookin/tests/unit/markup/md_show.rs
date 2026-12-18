@@ -6,7 +6,7 @@
 //! like the editor (md_hl_* tags). Needs a display: skipped without one.
 
 use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, owned, setenv, Suite};
+use crate::support::{cstr, owned, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
 use gtk4::glib::translate::FromGlibPtrNone;
@@ -15,7 +15,7 @@ use lookin::markup::markdown::ensure_markdown_tags;
 use lookin::markup::markdown_link::{markdown_link_add, markdown_link_attach, markdown_link_count, markdown_link_get};
 use lookin::markup::md_out::*;
 use lookin::markup::md_show::md_out_show;
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_void, CStr};
 use std::mem::MaybeUninit;
 use std::ptr::{null, null_mut};
 
@@ -30,8 +30,6 @@ pub const SUITE: Suite = Suite {
 fn init() {
     setenv("LANGUAGE", "C");
 }
-
-unsafe extern "C" fn on_link(_view: *mut g::GtkTextView, _url: *const c_char, _data: *mut c_void) {}
 
 fn iter_at(buffer: *mut g::GtkTextBuffer, offset: i32) -> g::GtkTextIter {
     // SAFETY: a live buffer; the iterator is filled by GTK
@@ -105,7 +103,7 @@ fn text_tags_links() {
     let view = unsafe {
         let v = g::gtk_text_view_new().cast::<g::GtkTextView>();
         gobject::g_object_ref_sink(v.cast());
-        markdown_link_attach(v, Some(on_link), null_mut());
+        markdown_link_attach(&gtk4::glib::translate::from_glib_none(v), |_, _| {});
         v
     };
     // SAFETY: a live view
@@ -115,7 +113,9 @@ fn text_tags_links() {
     unsafe {
         g::gtk_text_buffer_set_text(buffer, c"old text".as_ptr(), -1);
         let (a, b) = bounds(buffer);
-        markdown_link_add(buffer, &a, &b, c"old.md".as_ptr());
+        let rb: gtk4::TextBuffer = gtk4::glib::translate::from_glib_none(buffer);
+        let (a, b) = (rb.iter_at_offset(g::gtk_text_iter_get_offset(&a)), rb.iter_at_offset(g::gtk_text_iter_get_offset(&b)));
+        markdown_link_add(&rb, &a, &b, b"old.md");
     }
 
     let md = md_out_new();
@@ -131,7 +131,7 @@ fn text_tags_links() {
         md_out_free(md);
     }
 
-    let (mut a, mut b) = bounds(buffer);
+    let (a, b) = bounds(buffer);
     // SAFETY: iterators of the buffer; a new string handed over
     let text = unsafe { owned(g::gtk_text_buffer_get_text(buffer, &a, &b, 1)) };
     assert_eq!(text.as_deref(), Some("Bold and link odd"));
@@ -142,10 +142,12 @@ fn text_tags_links() {
     // SAFETY: a live buffer and its iterators
     unsafe {
         assert!(g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table(buffer), c"no_such_tag".as_ptr()).is_null());
-        assert_eq!(markdown_link_count(buffer), 1);
-        assert_eq!(borrowed(markdown_link_get(buffer, 0, &mut a, &mut b)), Some("http://x.org"));
-        assert_eq!(g::gtk_text_iter_get_offset(&a), 9);
-        assert_eq!(g::gtk_text_iter_get_offset(&b), 13);
+        let rb: gtk4::TextBuffer = gtk4::glib::translate::from_glib_none(buffer);
+        assert_eq!(markdown_link_count(&rb), 1);
+        let (url, a, b) = markdown_link_get(&rb, 0).unwrap();
+        assert_eq!(url, b"http://x.org");
+        assert_eq!(a.offset(), 9);
+        assert_eq!(b.offset(), 13);
         gobject::g_object_unref(view.cast());
     }
 }

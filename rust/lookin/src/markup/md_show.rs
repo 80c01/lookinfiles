@@ -15,6 +15,7 @@ use crate::media::inline_animation::inline_image_new;
 use crate::theme::fonts::fonts_size;
 use crate::theme::icons::glyph_paintable;
 use gtk4::ffi as gtk;
+use gtk4::prelude::TextBufferExt;
 #[cfg(have_gsv)]
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
@@ -230,7 +231,8 @@ unsafe fn show_object(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextVi
 /// `buffer` is a GtkTextBuffer, `view` NULL or its view, `md` from md_out_new().
 pub unsafe extern "C" fn md_out_show(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView, md: *const MdOut) {
     let md = &*md;
-    markdown_link_clear(buffer);
+    let rs_buffer: gtk4::TextBuffer = gtk4::glib::translate::from_glib_none(buffer);
+    markdown_link_clear(&rs_buffer);
     gtk::gtk_text_buffer_set_text(buffer, (*md.text).str, (*md.text).len as c_int);
     for o in array_items::<MdObject>(md.objects) {
         show_object(buffer, view, o);
@@ -251,8 +253,9 @@ pub unsafe extern "C" fn md_out_show(buffer: *mut gtk::GtkTextBuffer, view: *mut
         }
     }
     for link in array_items::<MdLinkSpan>(md.links) {
-        let a = iter_at(buffer, link.start);
-        let b = iter_at(buffer, link.end);
-        markdown_link_add(buffer, &a, &b, link.url);
+        if !link.url.is_null() {
+            let (a, b) = (rs_buffer.iter_at_offset(link.start), rs_buffer.iter_at_offset(link.end));
+            markdown_link_add(&rs_buffer, &a, &b, CStr::from_ptr(link.url).to_bytes());
+        }
     }
 }

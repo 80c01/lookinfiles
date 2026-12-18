@@ -19,7 +19,6 @@ use lookin::markup::md_out::md_out_new;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::mem::MaybeUninit;
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -131,9 +130,8 @@ thread_local! {
     static FOLLOWED: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-unsafe extern "C" fn on_link(_view: *mut g::GtkTextView, url: *const c_char, _data: *mut c_void) {
-    // SAFETY: a C string
-    let u = unsafe { CStr::from_ptr(url) }.to_str().unwrap().to_string();
+fn on_link(_view: &gtk4::TextView, url: &[u8]) {
+    let u = std::str::from_utf8(url).unwrap().to_string();
     FOLLOWED.with_borrow_mut(|f| f.push_str(&u));
 }
 
@@ -174,7 +172,7 @@ fn grid() {
         let view = g::gtk_text_view_new().cast::<g::GtkTextView>();
         g::gtk_scrolled_window_set_child(sw.cast(), view.cast());
         let win = window(sw);
-        markdown_link_attach(view, Some(on_link), null_mut());
+        markdown_link_attach(&gtk4::glib::translate::from_glib_none(view), on_link);
         (view, win)
     };
     // SAFETY: a live view

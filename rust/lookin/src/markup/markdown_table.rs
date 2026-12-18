@@ -12,6 +12,7 @@ use crate::markup::md_out::{md_out_append_tagged, MdOut};
 use crate::theme::fonts::fonts_family;
 use crate::theme::palette::{palette_color, PAL_BG_CODE_INLINE, PAL_LINK, PAL_SYN_ESCAPE};
 use gtk4::ffi as gtk;
+use gtk4::glib::translate::{from_glib_borrow, from_glib_none};
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
@@ -421,12 +422,13 @@ pub unsafe extern "C" fn markdown_table_insert_grid(buffer: *mut gtk::GtkTextBuf
         let cell_list = ptr_items(cells);
         for c in 0..cols as usize {
             let text = if c < cell_list.len() { cstr(cell_list[c]) } else { b"" };
-            let links = markdown_link_enabled(buffer) != 0;
+            let links = markdown_link_enabled(&from_glib_none(buffer));
             let markup = crate::glib::cstring(&cell_markup(text, links));
             let label = gtk::gtk_label_new(std::ptr::null());
             gtk::gtk_label_set_markup(label.cast(), markup.as_ptr());
             if links {
-                markdown_link_connect_label(label, view);
+                // borrowed: the label is still floating
+                markdown_link_connect_label(&from_glib_borrow(label.cast::<gtk::GtkLabel>()), &from_glib_borrow(view));
             }
             let align = if c < align_list.len() { cell_align(cstr(align_list[c])) } else { 0.0 };
             gtk::gtk_label_set_xalign(label.cast(), align);

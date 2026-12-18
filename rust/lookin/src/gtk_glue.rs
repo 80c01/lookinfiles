@@ -105,3 +105,23 @@ pub fn pango_cairo_context() -> gtk4::pango::Context {
     // SAFETY: the default font map, owned by Pango; the context is new
     unsafe { from_glib_full(gtk4::pango::ffi::pango_font_map_create_context(pango_cairo_font_map_get_default().cast())) }
 }
+
+/// The key of Rust data of type T: never read back as another type
+fn typed_key<T: 'static>(key: &str) -> String {
+    format!("{key}:{:?}", std::any::TypeId::of::<T>())
+}
+
+/// Rust data shared with the object (dropped with it or when replaced)
+pub fn set_rust_data<O: IsA<gtk4::glib::Object>, T: 'static>(object: &O, key: &str, value: std::rc::Rc<T>) {
+    let key = typed_key::<T>(key);
+    // SAFETY: the key names T: rust_data() reads it back as an Rc<T> only
+    unsafe { object.as_ref().set_data(&key, value) }
+}
+
+/// The Rust data of set_rust_data(), or None
+pub fn rust_data<O: IsA<gtk4::glib::Object>, T: 'static>(object: &O, key: &str) -> Option<std::rc::Rc<T>> {
+    let key = typed_key::<T>(key);
+    // SAFETY: data under this key is an Rc<T> (set_rust_data()), alive
+    // while the object holds it: cloned before anything can replace it
+    unsafe { object.as_ref().data::<std::rc::Rc<T>>(&key).map(|p| p.as_ref().clone()) }
+}
