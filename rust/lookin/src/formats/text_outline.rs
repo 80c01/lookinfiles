@@ -1,28 +1,28 @@
 //! A text shown as written, with what a parser found in it
 //! (formats/text_outline.rs)
 
-use crate::preview::preview_doc::{
-    self as pd, preview_doc_add_fold, preview_doc_add_path, preview_doc_note, preview_fold_is_folded, PreviewDoc, PreviewFold, FOLD_AUTO, FOLD_OPEN, STYLE_COMMENT,
-    STYLE_OUTLINE1,
-};
-use crate::gettext::{ntr, tr};
-use crate::glib::{self, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, CString};
+#![forbid(unsafe_code)]
 
-/// TEXT_OUTLINE_MAX_LINES
-const MAX_LINES: usize = 10000;
+use crate::preview::preview_doc::{fold_is_folded, DocWriter, PreviewFold, FOLD_AUTO, FOLD_OPEN, STYLE_COMMENT, STYLE_OUTLINE1};
+use crate::gettext::{ntr, tr};
+use crate::glib;
+use std::ffi::{c_int, c_uint};
+
+/// The lines printed at most
+pub const MAX_LINES: usize = 10000;
 const KEYS: c_int = 0;
 
-/// TextOutlineBlock
-#[repr(C)]
+/// A block that folds: lines first..=last
+#[derive(Debug)]
 pub struct TextOutlineBlock {
     pub first: c_uint,
     pub last: c_uint,
-    pub id: *mut c_char,
+    /// Its fold id (up to a NUL)
+    pub id: Option<Vec<u8>>,
     pub depth: c_int,
     pub kind: c_int,
     pub count: c_uint,
-    pub ellipsis: Gboolean,
+    pub ellipsis: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -32,28 +32,38 @@ struct Token {
     style: c_int,
 }
 
-/// TextOutline (opaque to C)
+/// A text (copied), and the styles, headings, paths and blocks of its lines
 pub struct TextOutline {
-    text: *const u8,
-    len: usize,
+    text: Vec<u8>,
     line_starts: Vec<usize>,
     tokens: Vec<Token>,
     headings: Vec<Token>,
     blocks: Vec<TextOutlineBlock>,
-    line_paths: Vec<Option<CString>>,
+    line_paths: Vec<Option<Vec<u8>>>,
 }
 
 impl TextOutline {
-    fn text(&self) -> &[u8] {
-        if self.len == 0 {
-            &[]
-        } else {
-            // SAFETY: the caller keeps the text alive for the outline
-            unsafe { std::slice::from_raw_parts(self.text, self.len) }
+    pub fn new(text: &[u8]) -> Self {
+        let mut starts = Vec::new();
+        for i in 0..=text.len() {
+            if i == 0 || text[i - 1] == b'\n' {
+                if i == text.len() && i > 0 {
+                    break; // no line after the final break
+                }
+                starts.push(i);
+            }
+        }
+        TextOutline {
+            text: text.to_vec(),
+            line_paths: starts.iter().map(|_| None).collect(),
+            line_starts: starts,
+            tokens: Vec::new(),
+            headings: Vec::new(),
+            blocks: Vec::new(),
         }
     }
 
-    fn line_at(&self, pos: usize) -> usize {
+    fn line_index(&self, pos: usize) -> usize {
         let (mut lo, mut hi) = (0, self.line_starts.len());
         while lo + 1 < hi {
             let mid = lo + (hi - lo) / 2;
@@ -65,144 +75,80 @@ impl TextOutline {
         }
         lo
     }
-}
 
-impl Drop for TextOutline {
-    fn drop(&mut self) {
-        for b in &self.blocks {
-            // SAFETY: from strdup()
-            unsafe { glib::g_free(b.id.cast()) };
+    pub fn n_lines(&self) -> c_uint {
+        self.line_starts.len() as c_uint
+    }
+
+    /// The line of a byte offset
+    pub fn line_at(&self, pos: usize) -> c_uint {
+        self.line_index(pos) as c_uint
+    }
+
+    /// The byte offset of a line (the text's length past the last one)
+    pub fn line_start(&self, line: c_uint) -> usize {
+        self.line_starts.get(line as usize).copied().unwrap_or(self.text.len())
+    }
+
+    /// A style on the bytes start..end
+    pub fn add_token(&mut self, start: usize, end: usize, style: c_int) {
+        if end > start {
+            self.tokens.push(Token { start, end, style });
         }
     }
-}
 
-/// # Safety
-/// `text` holds len bytes and outlives the outline.
-pub unsafe extern "C" fn text_outline_new(text: *const c_char, len: usize) -> *mut TextOutline {
-    let mut o = TextOutline {
-        text: text.cast(),
-        len: if text.is_null() { 0 } else { len },
-        line_starts: Vec::new(),
-        tokens: Vec::new(),
-        headings: Vec::new(),
-        blocks: Vec::new(),
-        line_paths: Vec::new(),
-    };
-    let t = o.text();
-    let mut starts = Vec::new();
-    for i in 0..=t.len() {
-        if i == 0 || t[i - 1] == b'\n' {
-            if i == t.len() && i > 0 {
-                break; // no line after the final break
+    /// The path of the line of pos (up to a NUL), when it has none yet
+    pub fn set_path(&mut self, pos: usize, path: &[u8]) {
+        let line = self.line_index(pos);
+        if let Some(slot @ None) = self.line_paths.get_mut(line) {
+            *slot = Some(glib::until_nul(path).to_vec());
+        }
+    }
+
+    /// A heading (level 1 to 6) on the bytes start..end
+    pub fn add_heading(&mut self, start: usize, end: usize, level: c_int) {
+        if end > start {
+            self.headings.push(Token { start, end, style: STYLE_OUTLINE1 + level.clamp(1, 6) - 1 });
+        }
+    }
+
+    /// A block of lines that folds; its index
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_block(&mut self, first: c_uint, last: c_uint, id: Option<&[u8]>, depth: c_int, kind: c_int, count: c_uint, ellipsis: bool) -> c_uint {
+        let id = id.map(|i| glib::until_nul(i).to_vec());
+        self.blocks.push(TextOutlineBlock { first, last, id, depth, kind, count, ellipsis });
+        (self.blocks.len() - 1) as c_uint
+    }
+
+    /// A block of add_block()
+    pub fn block(&mut self, index: c_uint) -> &mut TextOutlineBlock {
+        &mut self.blocks[index as usize]
+    }
+
+    /// The fold level to print with: the one asked, else the deepest that
+    /// keeps the text under MAX_LINES lines
+    pub fn level(&self, fold: Option<&PreviewFold>) -> c_int {
+        if let Some(f) = fold.filter(|f| f.level != FOLD_AUTO) {
+            return f.level;
+        }
+        let n_lines = self.line_starts.len() as u64;
+        if n_lines < MAX_LINES as u64 {
+            return FOLD_OPEN;
+        }
+        let max_depth = self.blocks.iter().map(|b| b.depth).fold(0, c_int::max);
+        for level in (2..=max_depth).rev() {
+            // the blocks at this depth fold, and those inside them
+            let hidden: u64 = self.blocks.iter().filter(|b| b.depth == level).map(|b| b.last.wrapping_sub(b.first) as u64).sum();
+            if n_lines.wrapping_sub(hidden) < MAX_LINES as u64 {
+                return level;
             }
-            starts.push(i);
         }
+        1
     }
-    o.line_paths = starts.iter().map(|_| None).collect();
-    o.line_starts = starts;
-    Box::into_raw(Box::new(o))
-}
-
-/// # Safety
-/// `o` is NULL or from text_outline_new().
-pub unsafe extern "C" fn text_outline_free(o: *mut TextOutline) {
-    if !o.is_null() {
-        drop(Box::from_raw(o));
-    }
-}
-
-/// # Safety
-/// `o` is from text_outline_new().
-pub unsafe extern "C" fn text_outline_n_lines(o: *const TextOutline) -> c_uint {
-    (*o).line_starts.len() as c_uint
-}
-
-/// # Safety
-/// `o` is from text_outline_new().
-pub unsafe extern "C" fn text_outline_line_at(o: *const TextOutline, pos: usize) -> c_uint {
-    (*o).line_at(pos) as c_uint
-}
-
-/// # Safety
-/// `o` is from text_outline_new().
-pub unsafe extern "C" fn text_outline_line_start(o: *const TextOutline, line: c_uint) -> usize {
-    let o = &*o;
-    o.line_starts.get(line as usize).copied().unwrap_or(o.len)
-}
-
-/// # Safety
-/// `o` is from text_outline_new().
-pub unsafe extern "C" fn text_outline_add_token(o: *mut TextOutline, start: usize, end: usize, style: c_int) {
-    if end > start {
-        (*o).tokens.push(Token { start, end, style });
-    }
-}
-
-/// # Safety
-/// `o` is from text_outline_new(); `path` is NULL or a C string.
-pub unsafe extern "C" fn text_outline_set_path(o: *mut TextOutline, pos: usize, path: *const c_char) {
-    let o = &mut *o;
-    let line = o.line_at(pos);
-    if let Some(slot @ None) = o.line_paths.get_mut(line) {
-        *slot = glib::cstr(path).map(|p| CString::new(p).unwrap_or_default());
-    }
-}
-
-/// # Safety
-/// `o` is from text_outline_new().
-pub unsafe extern "C" fn text_outline_add_heading(o: *mut TextOutline, start: usize, end: usize, level: c_int) {
-    if end > start {
-        (*o).headings.push(Token { start, end, style: STYLE_OUTLINE1 + level.clamp(1, 6) - 1 });
-    }
-}
-
-/// # Safety
-/// `o` is from text_outline_new(); `id` is NULL or a C string.
-pub unsafe extern "C" fn text_outline_add_block(
-    o: *mut TextOutline,
-    first: c_uint,
-    last: c_uint,
-    id: *const c_char,
-    depth: c_int,
-    kind: c_int,
-    count: c_uint,
-    ellipsis: Gboolean,
-) -> c_uint {
-    let id = glib::cstr(id).map_or(std::ptr::null_mut(), glib::strdup);
-    (*o).blocks.push(TextOutlineBlock { first, last, id, depth, kind, count, ellipsis });
-    ((*o).blocks.len() - 1) as c_uint
-}
-
-/// # Safety
-/// `o` is from text_outline_new(); index names a block.
-pub unsafe extern "C" fn text_outline_block(o: *mut TextOutline, index: c_uint) -> *mut TextOutlineBlock {
-    (*o).blocks.as_mut_ptr().add(index as usize)
-}
-
-/// # Safety
-/// `o` is from text_outline_new(); `fold` is NULL or a PreviewFold.
-pub unsafe extern "C" fn text_outline_level(o: *mut TextOutline, fold: *const PreviewFold) -> c_int {
-    if let Some(f) = fold.as_ref().filter(|f| f.level != FOLD_AUTO) {
-        return f.level;
-    }
-    let o = &*o;
-    let n_lines = o.line_starts.len() as u64;
-    if n_lines < MAX_LINES as u64 {
-        return FOLD_OPEN;
-    }
-    let max_depth = o.blocks.iter().map(|b| b.depth).fold(0, c_int::max);
-    for level in (2..=max_depth).rev() {
-        // the blocks at this depth fold, and those inside them
-        let hidden: u64 = o.blocks.iter().filter(|b| b.depth == level).map(|b| b.last.wrapping_sub(b.first) as u64).sum();
-        if n_lines.wrapping_sub(hidden) < MAX_LINES as u64 {
-            return level;
-        }
-    }
-    1
 }
 
 /// Spans of the ranges (from *next on) that reach [start, end)
-unsafe fn apply_ranges(doc: *mut PreviewDoc, text: &[u8], ranges: &[Token], next: &mut usize, start: usize, end: usize, base: c_int) {
+fn apply_ranges(doc: &mut DocWriter, text: &[u8], ranges: &[Token], next: &mut usize, start: usize, end: usize, base: c_int) {
     while *next < ranges.len() && ranges[*next].end <= start {
         *next += 1;
     }
@@ -214,29 +160,34 @@ unsafe fn apply_ranges(doc: *mut PreviewDoc, text: &[u8], ranges: &[Token], next
         if b > a {
             let from = base + glib::utf8_strlen(&text[start..a]) as c_int;
             let to = from + glib::utf8_strlen(&text[a..b]) as c_int;
-            pd::preview_doc_add_span(doc, from, to, token.style);
+            doc.add_span(from, to, token.style);
         }
     }
 }
 
-unsafe fn print_folded(doc: *mut PreviewDoc, block: &TextOutlineBlock) {
+fn print_folded(doc: &mut DocWriter, block: &TextOutlineBlock) {
     let n = block.count as u64;
     let format = if block.kind == KEYS { ntr("  %u key", "  %u keys", n) } else { ntr("  %u item", "  %u items", n) };
     let count = glib::printf_u(&format, &[block.count]);
-    let start = pd::preview_doc_offset(doc);
-    pd::append(doc, if block.ellipsis != 0 { "…".as_bytes() } else { b"" });
-    pd::append(doc, &count);
-    pd::preview_doc_add_span(doc, start, pd::preview_doc_offset(doc), STYLE_COMMENT);
+    let start = doc.offset();
+    doc.append(if block.ellipsis { "…".as_bytes() } else { b"" });
+    doc.append(&count);
+    let end = doc.offset();
+    doc.add_span(start, end, STYLE_COMMENT);
 }
 
-/// # Safety
-/// `o` is from text_outline_new(); `doc` a PreviewDoc; `fold` NULL or a
-/// PreviewFold.
-pub unsafe extern "C" fn text_outline_print(o: *mut TextOutline, doc: *mut PreviewDoc, fold: *const PreviewFold, level: c_int) -> Gboolean {
-    let o = &mut *o;
+impl TextOutline {
+    /// Writes the text, its blocks folded at level (or as toggled); true
+    /// when it stopped at MAX_LINES lines
+    pub fn print(&mut self, doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) -> bool {
+        print(self, doc, fold, level)
+    }
+}
+
+fn print(o: &mut TextOutline, doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) -> bool {
     o.blocks.sort_by(|x, y| x.first.cmp(&y.first).then(x.depth.cmp(&y.depth)));
     o.headings.sort_by(|x, y| x.start.cmp(&y.start));
-    let text = o.text();
+    let text = &o.text[..];
     let mut pending: Vec<(usize, c_int)> = Vec::new(); // open blocks shown: index, start
     let (mut next_token, mut next_heading, mut b, mut shown) = (0usize, 0usize, 0usize, 0usize);
     let mut stopped = false;
@@ -248,15 +199,15 @@ pub unsafe extern "C" fn text_outline_print(o: *mut TextOutline, doc: *mut Previ
             break;
         }
         shown += 1;
-        let line_start = pd::preview_doc_offset(doc);
+        let line_start = doc.offset();
         if let Some(path) = &o.line_paths[i] {
-            preview_doc_add_path(doc, line_start, path.as_ptr());
+            doc.add_path(line_start, path);
         }
         let mut folded: Option<usize> = None;
         while b < o.blocks.len() && o.blocks[b].first as usize == i {
             let block = &o.blocks[b];
             if folded.is_none() && block.last > block.first {
-                if preview_fold_is_folded(fold, block.id, block.depth, level) != 0 {
+                if fold_is_folded(fold, block.id.as_deref(), block.depth, level) {
                     folded = Some(b);
                 } else {
                     pending.push((b, line_start));
@@ -265,18 +216,19 @@ pub unsafe extern "C" fn text_outline_print(o: *mut TextOutline, doc: *mut Previ
             b += 1;
         }
         let start = o.line_starts[i];
-        let mut end = if i + 1 < n_lines { o.line_starts[i + 1] } else { o.len };
+        let mut end = if i + 1 < n_lines { o.line_starts[i + 1] } else { text.len() };
         while end > start && (text[end - 1] == b'\n' || text[end - 1] == b'\r') {
             end -= 1;
         }
-        pd::append(doc, &text[start..end]);
+        doc.append(&text[start..end]);
         apply_ranges(doc, text, &o.tokens, &mut next_token, start, end, line_start);
         apply_ranges(doc, text, &o.headings, &mut next_heading, start, end, line_start);
         match folded {
             Some(f) => {
                 let block = &o.blocks[f];
                 print_folded(doc, block);
-                preview_doc_add_fold(doc, line_start, pd::preview_doc_offset(doc), block.id, 1);
+                let end = doc.offset();
+                doc.add_fold(line_start, end, block.id.as_deref(), true);
                 i = block.last as usize + 1;
                 while b < o.blocks.len() && (o.blocks[b].first as usize) < i {
                     b += 1;
@@ -289,15 +241,15 @@ pub unsafe extern "C" fn text_outline_print(o: *mut TextOutline, doc: *mut Previ
             k -= 1;
             let (index, open_start) = pending[k];
             if (o.blocks[index].last as usize) < i {
-                preview_doc_add_fold(doc, open_start, pd::preview_doc_offset(doc), o.blocks[index].id, 0);
+                let end = doc.offset();
+                doc.add_fold(open_start, end, o.blocks[index].id.as_deref(), false);
                 pending.remove(k);
             }
         }
-        pd::append(doc, b"\n");
+        doc.append(b"\n");
     }
     if stopped {
-        let note = CString::new(glib::printf_u(&tr("… (stopped after %u lines)"), &[MAX_LINES as c_uint])).unwrap_or_default();
-        preview_doc_note(doc, note.as_ptr());
+        doc.note(&glib::printf_u(&tr("… (stopped after %u lines)"), &[MAX_LINES as c_uint]));
     }
-    stopped as Gboolean
+    stopped
 }

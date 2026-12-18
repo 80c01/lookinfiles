@@ -228,3 +228,71 @@ impl Drop for DocTable {
         unsafe { preview_table_free(self.0) }
     }
 }
+
+impl DocWriter<'_> {
+    /// The path of the value at a character offset (up to a NUL)
+    pub fn add_path(&mut self, start: c_int, path: &[u8]) {
+        let path = glib::cstring(path);
+        // SAFETY: a document and a C string
+        unsafe { preview_doc_add_path(self.doc, start, path.as_ptr()) }
+    }
+
+    /// A fold point on the characters start..end, its id up to a NUL
+    pub fn add_fold(&mut self, start: c_int, end: c_int, id: Option<&[u8]>, folded: bool) {
+        let id = id.map(glib::cstring);
+        // SAFETY: a document and a C string or NULL
+        unsafe { preview_doc_add_fold(self.doc, start, end, id.as_ref().map_or(null(), |i| i.as_ptr()), folded as Gboolean) }
+    }
+}
+
+/// Whether a block (id up to a NUL) of a depth is folded at a level, its
+/// toggle in fold counted
+pub fn fold_is_folded(fold: Option<&PreviewFold>, id: Option<&[u8]>, depth: c_int, level: c_int) -> bool {
+    let id = id.map(glib::cstring);
+    let fold = fold.map_or(null(), |f| f as *const PreviewFold);
+    // SAFETY: NULL or a fold; NULL or a C string
+    unsafe { preview_fold_is_folded(fold, id.as_ref().map_or(null(), |i| i.as_ptr()), depth, level) != 0 }
+}
+
+impl OwnedDoc {
+    /// Its fold points
+    pub fn folds(&self) -> &[PreviewFoldPoint] {
+        // SAFETY: a document, its GArray of PreviewFoldPoint not changed
+        // while &self is borrowed
+        unsafe { items((*self.0).folds) }
+    }
+
+    /// The fold point of an id (up to a NUL)
+    pub fn fold_find(&self, id: &[u8]) -> Option<&PreviewFoldPoint> {
+        let id = glib::cstring(id);
+        // SAFETY: a document and a C string; the point is the document's
+        unsafe { preview_doc_fold_find(self.0, id.as_ptr()).as_ref() }
+    }
+
+    /// The path of the value at a character offset
+    pub fn path_at(&self, offset: c_int) -> Option<&[u8]> {
+        // SAFETY: a document; the path is the document's
+        unsafe { glib::cstr(preview_doc_path_at(self.0, offset)) }
+    }
+}
+
+/// A fold state owned by Rust code, freed when dropped
+pub struct OwnedFold(*mut PreviewFold);
+
+impl OwnedFold {
+    pub fn new(level: c_int) -> Self {
+        OwnedFold(preview_fold_new(level))
+    }
+
+    pub fn get(&self) -> &PreviewFold {
+        // SAFETY: a fold of preview_fold_new()
+        unsafe { &*self.0 }
+    }
+}
+
+impl Drop for OwnedFold {
+    fn drop(&mut self) {
+        // SAFETY: a fold of preview_fold_new(), freed once
+        unsafe { preview_fold_free(self.0) }
+    }
+}

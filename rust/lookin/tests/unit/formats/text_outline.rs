@@ -1,16 +1,10 @@
 //! text_outline: text shown as written, with folds.
 
-use crate::support::preview_doc::Doc;
-use crate::support::{borrowed, cstr, Suite};
-use lookin::formats::text_outline::{
-    text_outline_add_block, text_outline_add_heading, text_outline_add_token, text_outline_block, text_outline_free, text_outline_level,
-    text_outline_line_at, text_outline_line_start, text_outline_n_lines, text_outline_new, text_outline_print, text_outline_set_path,
-    TextOutline,
-};
-use lookin::preview::preview_doc::{
-    preview_doc_fold_find, preview_doc_path_at, preview_fold_free, preview_fold_new, PreviewFold, PreviewFoldPoint, FOLD_OPEN, STYLE_KEY,
-    STYLE_OUTLINE1,
-};
+use crate::support::preview_doc::DocRead;
+use crate::support::utf8::utf8;
+use crate::support::Suite;
+use lookin::formats::text_outline::TextOutline;
+use lookin::preview::preview_doc::{OwnedDoc, OwnedFold, PreviewFold, PreviewFoldPoint, FOLD_OPEN, STYLE_KEY, STYLE_OUTLINE1};
 
 pub const SUITE: Suite = Suite {
     name: "text_outline",
@@ -20,104 +14,79 @@ pub const SUITE: Suite = Suite {
 };
 
 // formats/text_outline.rs, preview/preview_doc.rs (PREVIEW_STYLE_NUMBER)
-const TEXT_OUTLINE_MAX_LINES: u32 = 10000;
+const TEXT_OUTLINE_MAX_LINES: u32 = lookin::formats::text_outline::MAX_LINES as u32;
 const TEXT_OUTLINE_KEYS: i32 = 0;
 const TEXT_OUTLINE_ITEMS: i32 = 1;
 const PREVIEW_STYLE_NUMBER: i32 = 13;
 
 const TEXT: &str = "a:\n  b: 1\n  c: [\n    2 ]\nd: é\n";
 
-/// An outline, freed with it
-struct Outline(*mut TextOutline);
-
-impl Drop for Outline {
-    fn drop(&mut self) {
-        // SAFETY: an outline of text_outline_new(), freed once
-        unsafe { text_outline_free(self.0) };
-    }
-}
+/// An outline
+struct Outline(TextOutline);
 
 impl Outline {
     fn new(text: &str) -> Self {
-        // SAFETY: text holds len bytes
-        Outline(unsafe { text_outline_new(text.as_ptr().cast(), text.len()) })
+        Outline(TextOutline::new(text.as_bytes()))
     }
-    fn set_path(&self, pos: usize, path: &str) {
-        let p = cstr(path);
-        // SAFETY: a live outline, a C string
-        unsafe { text_outline_set_path(self.0, pos, p.as_ptr()) };
+    fn set_path(&mut self, pos: usize, path: &str) {
+        self.0.set_path(pos, path.as_bytes());
     }
     #[allow(clippy::too_many_arguments)]
-    fn add_block(&self, first: u32, last: u32, id: &str, depth: i32, kind: i32, count: u32, ellipsis: bool) -> u32 {
-        let i = cstr(id);
-        // SAFETY: a live outline, a C string
-        unsafe { text_outline_add_block(self.0, first, last, i.as_ptr(), depth, kind, count, ellipsis.into()) }
+    fn add_block(&mut self, first: u32, last: u32, id: &str, depth: i32, kind: i32, count: u32, ellipsis: bool) -> u32 {
+        self.0.add_block(first, last, Some(id.as_bytes()), depth, kind, count, ellipsis)
     }
-    fn level(&self, fold: *const PreviewFold) -> i32 {
-        // SAFETY: a live outline; fold NULL or live
-        unsafe { text_outline_level(self.0, fold) }
+    fn level(&self, fold: Option<&PreviewFold>) -> i32 {
+        self.0.level(fold)
     }
-    fn print(&self, doc: &Doc, fold: *const PreviewFold, level: i32) -> bool {
-        // SAFETY: a live outline and document; fold NULL or live
-        unsafe { text_outline_print(self.0, doc.ptr(), fold, level) != 0 }
+    fn print(&mut self, doc: &mut OwnedDoc, fold: Option<&PreviewFold>, level: i32) -> bool {
+        self.0.print(&mut doc.writer(), fold, level)
     }
 }
 
 /// Lines 0-3 a block "a", 2-3 a block "a.c"; paths and a heading
 fn outline_new() -> Outline {
-    let o = Outline::new(TEXT);
-    // SAFETY: a live outline
-    unsafe {
-        text_outline_add_token(o.0, 0, 1, STYLE_KEY);
-        text_outline_add_token(o.0, 17, 26, PREVIEW_STYLE_NUMBER); // crosses a line
-        text_outline_add_heading(o.0, 0, 1, 1);
-    }
+    let mut o = Outline::new(TEXT);
+    o.0.add_token(0, 1, STYLE_KEY);
+    o.0.add_token(17, 26, PREVIEW_STYLE_NUMBER); // crosses a line
+    o.0.add_heading(0, 1, 1);
     o.set_path(0, "a");
     o.set_path(5, "a.b");
     o.set_path(5, "not kept");
     o.set_path(14, "a.c");
     o.set_path(28, "d");
     let a = o.add_block(0, 0, "a", 1, TEXT_OUTLINE_KEYS, 2, false);
-    // SAFETY: the block just added
-    unsafe { (*text_outline_block(o.0, a)).last = 3 };
+    o.0.block(a).last = 3;
     o.add_block(2, 3, "a.c", 2, TEXT_OUTLINE_ITEMS, 1, true);
     o
 }
 
-fn fold_find<'a>(doc: &'a Doc, id: &str) -> Option<&'a PreviewFoldPoint> {
-    let i = cstr(id);
-    // SAFETY: a live document, a C string; the point is the document's
-    unsafe { preview_doc_fold_find(doc.ptr(), i.as_ptr()).as_ref() }
+fn fold_find<'a>(doc: &'a OwnedDoc, id: &str) -> Option<&'a PreviewFoldPoint> {
+    doc.fold_find(id.as_bytes())
 }
 
-fn path_at(doc: &Doc, offset: i32) -> Option<&str> {
-    // SAFETY: a live document; the path is the document's
-    unsafe { borrowed(preview_doc_path_at(doc.ptr(), offset)) }
+fn path_at(doc: &OwnedDoc, offset: i32) -> Option<&str> {
+    doc.path_at(offset).and_then(|p| utf8(p))
 }
 
 fn lines() {
     let o = outline_new();
-    // SAFETY: live outlines
-    unsafe {
-        assert_eq!(text_outline_n_lines(o.0), 5);
-        assert_eq!(text_outline_line_at(o.0, 0), 0);
-        assert_eq!(text_outline_line_at(o.0, 12), 2);
-        assert_eq!(text_outline_line_start(o.0, 4), 25);
-        let empty = Outline::new("");
-        assert_eq!(text_outline_n_lines(empty.0), 1);
-        let open = Outline::new("x\ny");
-        assert_eq!(text_outline_n_lines(open.0), 2);
-    }
+    assert_eq!(o.0.n_lines(), 5);
+    assert_eq!(o.0.line_at(0), 0);
+    assert_eq!(o.0.line_at(12), 2);
+    assert_eq!(o.0.line_start(4), 25);
+    let empty = Outline::new("");
+    assert_eq!(empty.0.n_lines(), 1);
+    let open = Outline::new("x\ny");
+    assert_eq!(open.0.n_lines(), 2);
 }
 
 fn print() {
-    let o = outline_new();
-    let doc = Doc::new();
-    assert_eq!(o.level(std::ptr::null()), FOLD_OPEN);
-    assert!(!o.print(&doc, std::ptr::null(), FOLD_OPEN));
-    assert_eq!(doc.text(), TEXT);
-    // SAFETY: a live GArray
-    assert_eq!(unsafe { (*doc.get().folds.cast::<glib::ffi::GArray>()).len }, 2);
+    let mut o = outline_new();
+    let mut doc = OwnedDoc::new();
+    assert_eq!(o.level(None), FOLD_OPEN);
+    assert!(!o.print(&mut doc, None, FOLD_OPEN));
+    assert_eq!(doc.text_str(), TEXT);
+    assert_eq!(doc.folds().len(), 2);
     assert_eq!(fold_find(&doc, "a").expect("fold a").end, 24);
     assert_eq!(path_at(&doc, 7), Some("a.b"));
     assert_eq!(path_at(&doc, 30), Some("d"));
@@ -128,28 +97,26 @@ fn print() {
 }
 
 fn folded() {
-    let o = outline_new();
-    let doc = Doc::new();
-    o.print(&doc, std::ptr::null(), 2);
-    assert_eq!(doc.text(), "a:\n  b: 1\n  c: […  1 item\nd: é\n");
+    let mut o = outline_new();
+    let mut doc = OwnedDoc::new();
+    o.print(&mut doc, None, 2);
+    assert_eq!(doc.text_str(), "a:\n  b: 1\n  c: […  1 item\nd: é\n");
     assert!(fold_find(&doc, "a.c").expect("fold a.c").folded != 0);
-    let top = outline_new();
-    let all = Doc::new();
-    top.print(&all, std::ptr::null(), 1);
-    assert_eq!(all.text(), "a:  2 keys\nd: é\n");
+    let mut top = outline_new();
+    let mut all = OwnedDoc::new();
+    top.print(&mut all, None, 1);
+    assert_eq!(all.text_str(), "a:  2 keys\nd: é\n");
     assert!(fold_find(&all, "a.c").is_none());
 }
 
 fn long() {
     let text = "x\n".repeat((TEXT_OUTLINE_MAX_LINES + 5) as usize);
-    let o = Outline::new(&text);
+    let mut o = Outline::new(&text);
     o.add_block(1, 6, "b", 1, TEXT_OUTLINE_KEYS, 5, false);
-    assert_eq!(o.level(std::ptr::null()), 1);
-    let open = preview_fold_new(FOLD_OPEN);
-    assert_eq!(o.level(open), FOLD_OPEN);
-    let doc = Doc::new();
-    assert!(o.print(&doc, open, FOLD_OPEN));
-    assert!(doc.text().contains("stopped after"));
-    // SAFETY: the fold of preview_fold_new(), freed once
-    unsafe { preview_fold_free(open) };
+    assert_eq!(o.level(None), 1);
+    let open = OwnedFold::new(FOLD_OPEN);
+    assert_eq!(o.level(Some(open.get())), FOLD_OPEN);
+    let mut doc = OwnedDoc::new();
+    assert!(o.print(&mut doc, Some(open.get()), FOLD_OPEN));
+    assert!(doc.text_str().contains("stopped after"));
 }

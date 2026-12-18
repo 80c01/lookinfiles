@@ -2,7 +2,7 @@
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
 use crate::formats::data_tree::{self as dt, DataTree, DataTreeNode};
-use crate::formats::text_outline::{self as to, TextOutline};
+use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
@@ -62,7 +62,7 @@ struct Parser<'a> {
     error: *mut *mut c_void,
     cut: bool,
     at_cut: bool,
-    outline: *mut TextOutline,
+    outline: TextOutline,
     open: Vec<Node>,
     pending: bool,
     pending_indent: c_int,
@@ -93,13 +93,6 @@ struct Parser<'a> {
     value_text: Vec<u8>,
     value_style: c_int,
     block_folded: bool,
-}
-
-impl Drop for Parser<'_> {
-    fn drop(&mut self) {
-        // SAFETY: owned outline
-        unsafe { to::text_outline_free(self.outline) };
-    }
 }
 
 fn is_blank(c: u8) -> bool {
@@ -137,13 +130,12 @@ fn scalar_style(s: &[u8]) -> c_int {
 
 impl<'a> Parser<'a> {
     unsafe fn new(text: &'a [u8], cut: bool, tree: *mut DataTree, error: *mut *mut c_void) -> Self {
-        let ptr = if text.is_empty() { c"".as_ptr() } else { text.as_ptr().cast() };
         Self {
             text,
             error,
             cut,
             at_cut: false,
-            outline: to::text_outline_new(ptr, text.len()),
+            outline: TextOutline::new(text),
             open: Vec::new(),
             pending: false,
             pending_indent: 0,
@@ -200,7 +192,7 @@ impl<'a> Parser<'a> {
     }
 
     unsafe fn add_token(&mut self, start: usize, end: usize, style: c_int) {
-        to::text_outline_add_token(self.outline, start, end, style);
+        self.outline.add_token(start, end, style);
         self.any_token |= end > start;
     }
 
@@ -369,21 +361,12 @@ impl<'a> Parser<'a> {
 
     unsafe fn push(&mut self, kind: NodeKind, indent: c_int, path: &[u8], depth: c_int, first: c_uint, key: Option<&[u8]>) -> bool {
         if self.open.len() >= MAX_DEPTH {
-            let line_start = to::text_outline_line_start(self.outline, first);
+            let line_start = self.outline.line_start(first);
             return self.fail_at(line_start, &tr("nested too deeply"));
         }
         let path_c = cstring(path);
         let block = if depth > 0 {
-            to::text_outline_add_block(
-                self.outline,
-                first,
-                first,
-                path_c.as_ptr(),
-                depth,
-                if kind == NodeKind::Map { OUTLINE_KEYS } else { OUTLINE_ITEMS },
-                0,
-                0,
-            )
+            self.outline.add_block(first, first, Some(path), depth, if kind == NodeKind::Map { OUTLINE_KEYS } else { OUTLINE_ITEMS }, 0, false)
         } else {
             NO_BLOCK
         };
@@ -413,7 +396,7 @@ impl<'a> Parser<'a> {
     unsafe fn pop(&mut self) {
         let Some(node) = self.open.pop() else { return };
         if node.block != NO_BLOCK {
-            (*to::text_outline_block(self.outline, node.block)).count = node.count;
+            self.outline.block(node.block).count = node.count;
         } else if self.doc == 0 {
             self.root = if node.kind == NodeKind::Map { b'm' } else { b's' } as c_char;
             self.n_root = node.count;
@@ -449,10 +432,10 @@ impl<'a> Parser<'a> {
         self.scalar_doc = false;
     }
 
-    unsafe fn extend(&self, line: c_uint) {
+    fn extend(&mut self, line: c_uint) {
         for node in &self.open {
             if node.block != NO_BLOCK {
-                let block = &mut *to::text_outline_block(self.outline, node.block);
+                let block = self.outline.block(node.block);
                 block.last = block.last.max(line);
             }
         }
@@ -595,25 +578,16 @@ impl<'a> Parser<'a> {
                 self.add_token(pos, close, STYLE_STRING);
             }
             self.add_value_text(pos, close, if flow { STYLE_PLAIN } else { STYLE_STRING }, b"");
-            let last = to::text_outline_line_at(self.outline, close.saturating_sub(1));
-            let path_c = cstring(path);
+            let last = self.outline.line_at(close.saturating_sub(1));
             for l in (line + 1)..=last {
-                to::text_outline_set_path(self.outline, to::text_outline_line_start(self.outline, l), path_c.as_ptr());
+                let start = self.outline.line_start(l);
+                self.outline.set_path(start, path);
             }
             if flow && last > line {
-                to::text_outline_add_block(
-                    self.outline,
-                    line,
-                    last,
-                    path_c.as_ptr(),
-                    depth,
-                    if c == b'{' { OUTLINE_KEYS } else { OUTLINE_ITEMS },
-                    items,
-                    1,
-                );
+                self.outline.add_block(line, last, Some(path), depth, if c == b'{' { OUTLINE_KEYS } else { OUTLINE_ITEMS }, items, true);
             }
             if last > line {
-                self.resume = to::text_outline_line_start(self.outline, last + 1);
+                self.resume = self.outline.line_start(last + 1);
                 self.extend(last);
             }
             return self.at_cut || self.end_of_line(close);
@@ -677,7 +651,7 @@ impl<'a> Parser<'a> {
                 let key = self.pending_key.clone();
                 let owner = self.pending_indent;
                 let depth = self.pending_depth;
-                to::text_outline_set_path(self.outline, pos, cstring(&path).as_ptr());
+                self.outline.set_path(pos, &path);
                 self.start_value(self.parent_row(), Some(&key), &path);
                 self.clear_pending();
                 return self.parse_value(line, rest, &path, owner, depth);
@@ -692,7 +666,7 @@ impl<'a> Parser<'a> {
                     return false;
                 }
                 if self.heading_level > 0 {
-                    to::text_outline_add_heading(self.outline, self.heading_start, self.heading_end, self.heading_level);
+                    self.outline.add_heading(self.heading_start, self.heading_end, self.heading_level);
                 }
             } else {
                 self.pending_empty();
@@ -749,7 +723,7 @@ impl<'a> Parser<'a> {
             let rest_item = self.is_item(rest, end);
             let rest_key = self.scan_key(rest);
             if !rest_item && rest_key.is_none() {
-                to::text_outline_set_path(self.outline, pos, cstring(&path).as_ptr());
+                self.outline.set_path(pos, &path);
             }
             let column = indent + (rest - pos) as c_int;
             if rest >= end || self.text[rest] == b'#' {
@@ -776,9 +750,9 @@ impl<'a> Parser<'a> {
             node.count += 1;
             (Self::key_path(&node.path, &self.text[pos..key_end]), node.depth, node.row)
         };
-        to::text_outline_set_path(self.outline, pos, cstring(&path).as_ptr());
+        self.outline.set_path(pos, &path);
         if depth == 0 {
-            to::text_outline_add_heading(self.outline, pos, key_end, 1);
+            self.outline.add_heading(pos, key_end, 1);
         }
         let after_blanks = self.skip_blanks(after, end);
         let rest = self.skip_properties(after_blanks);
@@ -801,9 +775,9 @@ impl<'a> Parser<'a> {
     unsafe fn has_many_documents(&self) -> bool {
         let mut markers = 0u32;
         let mut content_before = false;
-        let n_lines = to::text_outline_n_lines(self.outline);
+        let n_lines = self.outline.n_lines();
         for l in 0..n_lines {
-            let start = to::text_outline_line_start(self.outline, l);
+            let start = self.outline.line_start(l);
             let end = self.line_end(start);
             let marker = end - start >= 3 && self.text[start..start + 3] == *b"---" && (end - start == 3 || is_blank(self.text[start + 3]));
             markers += u32::from(marker);
@@ -817,12 +791,12 @@ impl<'a> Parser<'a> {
 
     unsafe fn parse_document(&mut self) -> bool {
         self.many_docs = self.has_many_documents();
-        let n_lines = to::text_outline_n_lines(self.outline);
+        let n_lines = self.outline.n_lines();
         for line in 0..n_lines {
             if self.at_cut {
                 break;
             }
-            let mut start = to::text_outline_line_start(self.outline, line);
+            let mut start = self.outline.line_start(line);
             if start < self.resume {
                 continue;
             }
@@ -848,8 +822,7 @@ impl<'a> Parser<'a> {
                 self.add_token(pos, end, STYLE_STRING);
                 let sep = if self.block_folded { b" ".as_slice() } else { b"\n".as_slice() };
                 self.add_value_text(pos, end, STYLE_STRING, sep);
-                let block_path_c = cstring(&self.block_path);
-                to::text_outline_set_path(self.outline, start, block_path_c.as_ptr());
+                self.outline.set_path(start, &self.block_path);
                 self.extend(line);
                 continue;
             }
@@ -910,7 +883,7 @@ impl<'a> Parser<'a> {
                 self.add_value_text(pos, text_end, STYLE_STRING, b" ");
                 self.add_token(stop, end, STYLE_COMMENT);
                 if !self.scalar_doc && !self.plain_path.is_empty() {
-                    to::text_outline_set_path(self.outline, start, cstring(&self.plain_path).as_ptr());
+                    self.outline.set_path(start, &self.plain_path);
                 }
                 self.extend(line);
                 continue;
@@ -968,20 +941,20 @@ pub unsafe extern "C" fn yaml_view_append(
     info: *mut YamlViewInfo,
     error: *mut *mut c_void,
 ) -> Gboolean {
-    let (p, ok) = parse_text(text, len, cut != 0, null_mut(), error);
+    let (mut p, ok) = parse_text(text, len, cut != 0, null_mut(), error);
     if ok {
         let result = YamlViewInfo {
             n_documents: p.n_documents.max(1),
             root: p.root,
             n_root: p.n_root,
-            level: to::text_outline_level(p.outline, fold),
+            level: p.outline.level(fold.as_ref()),
             cut: p.at_cut as Gboolean,
         };
         if !info.is_null() {
             *info = result;
         }
         note_long(doc, fold, result.level);
-        to::text_outline_print(p.outline, doc, fold, result.level);
+        p.outline.print(&mut pd::DocWriter::from_raw(doc), fold.as_ref(), result.level);
         if cut != 0 {
             pd::preview_doc_append(doc, STYLE_COMMENT, c"…\n".as_ptr());
         }

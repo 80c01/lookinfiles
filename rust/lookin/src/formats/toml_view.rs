@@ -2,7 +2,7 @@
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
 use crate::formats::data_tree::{self as dt, DataTree, DataTreeNode};
-use crate::formats::text_outline::{self as to, TextOutline};
+use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, Gboolean};
 use std::collections::HashMap;
@@ -54,7 +54,7 @@ struct Parser<'a> {
     /// The end of the cut text was reached inside a value
     at_cut: bool,
     cut: bool,
-    outline: *mut TextOutline,
+    outline: TextOutline,
     /// Something was coloured (comments only: still TOML)
     any_token: bool,
     /// Innermost last
@@ -128,26 +128,21 @@ impl Parser<'_> {
     }
 
     fn line_at(&self, pos: usize) -> c_uint {
-        // SAFETY: the outline of this text
-        unsafe { to::text_outline_line_at(self.outline, pos) }
+        self.outline.line_at(pos)
     }
 
     fn add_token(&mut self, start: usize, end: usize, style: c_int) {
-        // SAFETY: the outline of this text
-        unsafe { to::text_outline_add_token(self.outline, start, end, style) };
+        self.outline.add_token(start, end, style);
         self.any_token |= end > start;
     }
 
     /// The path of the line holding pos, unless it has one already
     fn note_path(&mut self, pos: usize, path: &[u8]) {
-        let p = c(path);
-        // SAFETY: the outline of this text, a C string
-        unsafe { to::text_outline_set_path(self.outline, pos, p.as_ptr()) };
+        self.outline.set_path(pos, path);
     }
 
-    fn block_mut(&mut self, index: c_uint) -> &mut to::TextOutlineBlock {
-        // SAFETY: index names a block of the outline
-        unsafe { &mut *to::text_outline_block(self.outline, index) }
+    fn block_mut(&mut self, index: c_uint) -> &mut crate::formats::text_outline::TextOutlineBlock {
+        self.outline.block(index)
     }
 
     fn starts_with(&self, prefix: &[u8]) -> bool {
@@ -407,9 +402,7 @@ impl Parser<'_> {
         }
         let last = self.line_at(self.pos.saturating_sub(1));
         if last > first {
-            let p = c(path);
-            // SAFETY: the outline of this text, a C string
-            unsafe { to::text_outline_add_block(self.outline, first, last, p.as_ptr(), depth, if table { OUTLINE_KEYS } else { OUTLINE_ITEMS }, count, 1) };
+            self.outline.add_block(first, last, Some(path), depth, if table { OUTLINE_KEYS } else { OUTLINE_ITEMS }, count, true);
         }
         true
     }
@@ -521,12 +514,8 @@ impl Parser<'_> {
         let line = self.line_at(start);
         let depth = self.open.len() as c_int + 1;
         self.note_path(start, &path);
-        let p = c(&path);
-        // SAFETY: the outline of this text, a C string
-        let block = unsafe {
-            to::text_outline_add_heading(self.outline, name_start, name_end, depth.min(6));
-            to::text_outline_add_block(self.outline, line, line, p.as_ptr(), depth, OUTLINE_KEYS, 0, 0)
-        };
+        self.outline.add_heading(name_start, name_end, depth.min(6));
+        let block = self.outline.add_block(line, line, Some(&path), depth, OUTLINE_KEYS, 0, false);
         self.open.push(Section { parts, path, block, row });
         self.n_tables += 1;
         true
@@ -623,13 +612,6 @@ impl Parser<'_> {
     }
 }
 
-impl Drop for Parser<'_> {
-    fn drop(&mut self) {
-        // SAFETY: the outline is owned
-        unsafe { to::text_outline_free(self.outline) };
-    }
-}
-
 /// Parse text (the tree too if tree is not NULL)
 ///
 /// # Safety
@@ -641,7 +623,7 @@ unsafe fn parse_text<'a>(text: *const c_char, len: usize, cut: bool, tree: *mut 
         let keep = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |k| k + 1);
         bytes = &bytes[..keep];
     }
-    let outline = to::text_outline_new(if bytes.is_empty() { c"".as_ptr() } else { bytes.as_ptr().cast() }, bytes.len());
+    let outline = TextOutline::new(bytes);
     let mut p = Parser {
         text: bytes,
         pos: 0,
@@ -672,14 +654,14 @@ unsafe fn note_long(doc: *mut PreviewDoc, fold: *const PreviewFold, level: c_int
 /// PreviewFold; `info` NULL or a TomlViewInfo; `error` NULL or a GError
 /// location.
 pub unsafe extern "C" fn toml_view_append(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const PreviewFold, info: *mut TomlViewInfo, error: *mut *mut c_void) -> Gboolean {
-    let (p, ok) = parse_text(text, len, cut != 0, null_mut(), error);
+    let (mut p, ok) = parse_text(text, len, cut != 0, null_mut(), error);
     if ok {
-        let level = to::text_outline_level(p.outline, fold);
+        let level = p.outline.level(fold.as_ref());
         if !info.is_null() {
             *info = TomlViewInfo { n_tables: p.n_tables, n_keys: p.n_keys, level, cut: p.at_cut as Gboolean };
         }
         note_long(doc, fold, level);
-        to::text_outline_print(p.outline, doc, fold, level);
+        p.outline.print(&mut pd::DocWriter::from_raw(doc), fold.as_ref(), level);
         if cut != 0 {
             // The rest was not read
             pd::preview_doc_append(doc, STYLE_COMMENT, "…\n\0".as_ptr().cast());

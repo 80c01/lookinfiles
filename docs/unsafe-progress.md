@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 20165 | -176 |
-| raw_ptr | 38798 | 38319 | -479 |
-| extern_fn | 6957 | 6908 | -49 |
+| unsafe | 20341 | 20135 | -206 |
+| raw_ptr | 38798 | 38293 | -505 |
+| extern_fn | 6957 | 6896 | -61 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 264 | +0 |
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 8.4 %
+## Step 3: file parsers: 9.3 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 4746 now). 16 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 4696 now). 17 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -60,13 +60,13 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | formats/pyc_info.rs | 6 | 0 | 36 | 0 | safe |
 | formats/side_diff.rs | 3 | 0 | 17 | 0 | safe |
 | formats/sqlite_view.rs | 18 | 18 | 67 | 67 |  |
-| formats/text_outline.rs | 16 | 16 | 23 | 23 |  |
+| formats/text_outline.rs | 16 | 0 | 23 | 0 | safe |
 | formats/tfm_info.rs | 11 | 0 | 36 | 0 | safe |
-| formats/toml_view.rs | 21 | 21 | 43 | 43 |  |
+| formats/toml_view.rs | 21 | 14 | 43 | 42 | in progress |
 | formats/torrent_info.rs | 6 | 0 | 34 | 0 | safe |
 | formats/wasm_info.rs | 7 | 0 | 21 | 0 | safe |
 | formats/xml_view.rs | 19 | 19 | 37 | 37 |  |
-| formats/yaml_view.rs | 26 | 26 | 42 | 42 |  |
+| formats/yaml_view.rs | 26 | 24 | 42 | 41 | in progress |
 | formats/zip_reader.rs | 17 | 17 | 66 | 66 |  |
 | formats/zip_xml.rs | 11 | 11 | 61 | 61 |  |
 | office/doc_pages.rs | 42 | 42 | 77 | 77 |  |
