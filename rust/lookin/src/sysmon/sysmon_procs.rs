@@ -9,8 +9,7 @@
 //! subclass (SysmonProc) with its "changed" signal.
 
 use crate::core::app_types::AppData;
-use crate::core::proc_query::{proc_query_free, proc_query_has_conditions, proc_query_match_values,
-                              proc_query_match_words, proc_query_parse, ProcQuery, ProcQueryRow};
+use crate::core::proc_query::{self, ProcQuery, ProcQueryRow};
 use crate::core::sysstat::{sysstat_page_size, SysProc};
 use crate::core::sysstat_host::sysstat_host_has_proc_state;
 use crate::gettext::tr_static;
@@ -128,7 +127,7 @@ struct Procs {
     by_pid: *mut gffi::GHashTable, // pid -> SysmonProc in the store (borrowed)
     selection: *mut gtk::GtkSingleSelection,
     filter: *mut gtk::GtkCustomFilter,
-    query: *mut ProcQuery, // the filter, NULL: every row
+    query: Option<ProcQuery>, // the filter, None: every row
     view: *mut Widget,
     page_size: u64,
     generation: c_uint,
@@ -296,8 +295,11 @@ unsafe fn add_column(view: *mut Widget, title: *const c_char, col: c_int, expand
     c
 }
 
-fn query_row(p: &ProcData) -> ProcQueryRow {
-    ProcQueryRow { name: p.name, user: p.user, pid: p.pid, cpu: p.cpu, rss: p.rss, threads: p.threads }
+/// # Safety
+/// The strings of p are NULL or C strings.
+unsafe fn query_row(p: &ProcData) -> ProcQueryRow<'_> {
+    let (name, user) = (crate::glib::cstr(p.name).unwrap_or_default(), crate::glib::cstr(p.user).unwrap_or_default());
+    ProcQueryRow { name, user, pid: p.pid, cpu: p.cpu, rss: p.rss, threads: p.threads }
 }
 
 /// After a reading (or a new filter): the values of the row against the
@@ -305,7 +307,7 @@ fn query_row(p: &ProcData) -> ProcQueryRow {
 unsafe fn rate_values(ps: &Procs, p: &mut ProcData, reset: bool) -> bool {
     let was = p.grace > 0;
     let r = query_row(p);
-    if proc_query_has_conditions(ps.query) == FALSE || proc_query_match_values(ps.query, &r) != FALSE {
+    if ps.query.as_ref().is_none_or(|q| !q.has_conditions() || q.match_values(&r)) {
         p.grace = GRACE;
     } else if reset {
         p.grace = 0;
@@ -322,11 +324,9 @@ unsafe extern "C" fn proc_matches(item: *mut gobject::GObject, data: *mut c_void
     let ps = &*(data as *const Procs);
     let p = data_of(item.cast());
     p.pinned = false;
-    if ps.query.is_null() {
-        return TRUE;
-    }
+    let Some(query) = &ps.query else { return TRUE };
     let r = query_row(p);
-    if proc_query_match_words(ps.query, &r) == FALSE {
+    if !query.match_words(&r) {
         return FALSE;
     }
     if p.grace > 0 {
@@ -346,7 +346,6 @@ unsafe extern "C" fn procs_free(data: *mut c_void) {
     let ps = Box::from_raw(data as *mut Procs);
     gobject::g_object_unref(ps.selection.cast()); // holds the sorted model, which holds the filter model and the store
     gobject::g_object_unref(ps.store.cast());
-    proc_query_free(ps.query);
     gffi::g_hash_table_unref(ps.by_pid);
 }
 
@@ -368,7 +367,7 @@ pub unsafe extern "C" fn sysmon_procs_new(app: *mut AppData) -> *mut Widget {
         by_pid: gffi::g_hash_table_new(Some(gffi::g_direct_hash), Some(gffi::g_direct_equal)),
         selection: null_mut(),
         filter: null_mut(),
-        query: null_mut(),
+        query: None,
         view: null_mut(),
         page_size: sysstat_page_size(),
         generation: 0,
@@ -424,8 +423,7 @@ pub unsafe extern "C" fn sysmon_procs_view(procs: *mut Widget) -> *mut Widget {
 /// `procs` is NULL or a process list, `text` NULL or a C string.
 pub unsafe extern "C" fn sysmon_procs_set_filter(procs: *mut Widget, text: *const c_char) {
     let Some(ps) = procs_of(procs) else { return };
-    proc_query_free(ps.query);
-    ps.query = proc_query_parse(text);
+    ps.query = crate::glib::cstr(text).and_then(proc_query::parse);
     let model: *mut gio::GListModel = ps.store.cast();
     for i in 0..gio::g_list_model_get_n_items(model) {
         let item = gio::g_list_model_get_item(model, i);
@@ -456,7 +454,7 @@ pub unsafe extern "C" fn sysmon_procs_counts(procs: *mut Widget, shown: *mut c_u
 /// # Safety
 /// `procs` is NULL or a process list.
 pub unsafe extern "C" fn sysmon_procs_filtered(procs: *mut Widget) -> Gboolean {
-    procs_of(procs).is_some_and(|ps| !ps.query.is_null()) as Gboolean
+    procs_of(procs).is_some_and(|ps| !ps.query.is_none()) as Gboolean
 }
 
 /// a C string, "" for NULL
@@ -654,9 +652,9 @@ pub unsafe extern "C" fn sysmon_procs_update(procs: *mut Widget, list: *mut gffi
     // A row renamed may now match the filter, or no longer; the rows shown
     // or hidden by their values are replaced by themselves in the store,
     // which the filter looks at again (a row at a time, as above)
-    if renamed && !ps.query.is_null() {
+    if renamed && !ps.query.is_none() {
         gtk::gtk_filter_changed(ps.filter.cast(), gtk::GTK_FILTER_CHANGE_DIFFERENT);
-    } else if !ps.query.is_null() {
+    } else if !ps.query.is_none() {
         for p in &refilter {
             replace_itself(ps.store, (*p).cast());
         }

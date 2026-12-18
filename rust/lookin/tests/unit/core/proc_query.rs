@@ -1,10 +1,7 @@
 //! proc_query: the process list filter.
 
-use crate::support::{cstr, Suite};
-use lookin::core::proc_query::{
-    proc_query_free, proc_query_has_conditions, proc_query_match_values, proc_query_match_words, proc_query_parse, ProcQueryRow,
-};
-use std::ffi::CString;
+use crate::support::Suite;
+use lookin::core::proc_query::{parse, ProcQueryRow};
 
 pub const SUITE: Suite = Suite {
     name: "proc_query",
@@ -15,51 +12,40 @@ pub const SUITE: Suite = Suite {
 
 /// A row and the strings it points to
 struct Row {
-    _strings: (CString, CString),
-    row: ProcQueryRow,
+    name: String,
+    user: String,
+    pid: i32,
+    cpu: f64,
+    rss: u64,
+    threads: u32,
+}
+
+impl Row {
+    fn row(&self) -> ProcQueryRow<'_> {
+        ProcQueryRow { name: self.name.as_bytes(), user: self.user.as_bytes(), pid: self.pid, cpu: self.cpu, rss: self.rss, threads: self.threads }
+    }
 }
 
 fn row(name: &str, user: &str, pid: i32, cpu: f64, rss: u64, threads: u32) -> Row {
-    let (n, u) = (cstr(name), cstr(user));
-    let row = ProcQueryRow { name: n.as_ptr(), user: u.as_ptr(), pid, cpu, rss, threads };
-    Row { _strings: (n, u), row }
+    Row { name: name.to_string(), user: user.to_string(), pid, cpu, rss, threads }
 }
 
-/// Words and values both match
+/// Words and values both match (no query: everything)
 fn matches(text: &str, r: &Row) -> bool {
-    let t = cstr(text);
-    // SAFETY: a C string; the query freed once; the row's strings alive
-    unsafe {
-        let q = proc_query_parse(t.as_ptr());
-        let hit = proc_query_match_words(q, &r.row) != 0 && proc_query_match_values(q, &r.row) != 0;
-        proc_query_free(q);
-        hit
-    }
+    parse(text.as_bytes()).is_none_or(|q| q.match_words(&r.row()) && q.match_values(&r.row()))
 }
 
 fn has_conditions(text: &str) -> bool {
-    let t = cstr(text);
-    // SAFETY: a C string; the query freed once
-    unsafe {
-        let q = proc_query_parse(t.as_ptr());
-        let c = proc_query_has_conditions(q) != 0;
-        proc_query_free(q);
-        c
-    }
+    parse(text.as_bytes()).is_some_and(|q| q.has_conditions())
 }
 
 fn empty() {
-    // SAFETY: NULL or C strings; NULL queries are allowed
-    unsafe {
-        assert!(proc_query_parse(std::ptr::null()).is_null());
-        assert!(proc_query_parse(c"".as_ptr()).is_null());
-        assert!(proc_query_parse(c"  \t ".as_ptr()).is_null());
-        assert!(proc_query_parse(c"cpu>".as_ptr()).is_null()); // being typed: left out
-        let r = row("bash", "dev", 12, 0.0, 0, 1);
-        assert!(proc_query_match_words(std::ptr::null(), &r.row) != 0);
-        assert!(proc_query_match_values(std::ptr::null(), &r.row) != 0);
-        assert!(proc_query_has_conditions(std::ptr::null()) == 0);
-    }
+    assert!(parse(b"").is_none());
+    assert!(parse(b"  \t ").is_none());
+    assert!(parse(b"cpu>").is_none()); // being typed: left out
+    let r = row("bash", "dev", 12, 0.0, 0, 1);
+    assert!(matches("", &r));
+    assert!(!has_conditions(""));
 }
 
 fn words() {

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18258	34206	6333	0	0	262
+# total	18250	34195	6328	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -102,7 +102,6 @@ rust/lookin/src/core/folder_complete.rs	5	15	5	0	0	0
 rust/lookin/src/core/i18n.rs	5	41	2	0	0	0
 rust/lookin/src/core/memory_trim.rs	1	0	0	0	0	0
 rust/lookin/src/core/path_copy.rs	2	4	2	0	0	0
-rust/lookin/src/core/proc_query.rs	6	10	5	0	0	0
 rust/lookin/src/core/profile.rs	4	0	0	0	0	0
 rust/lookin/src/core/remote_disks.rs	5	18	4	0	0	0
 rust/lookin/src/core/remote_path.rs	14	46	9	0	0	0
@@ -359,7 +358,7 @@ rust/lookin/src/search/remote_search.rs	13	62	9	0	0	0
 rust/lookin/src/search/search.rs	45	82	23	0	0	1
 rust/lookin/src/search/text_search.rs	17	64	9	0	0	0
 rust/lookin/src/sysmon/sysmon_indicator.rs	8	17	7	0	0	1
-rust/lookin/src/sysmon/sysmon_procs.rs	32	78	18	0	0	2
+rust/lookin/src/sysmon/sysmon_procs.rs	33	77	18	0	0	2
 rust/lookin/src/sysmon/sysmon_tab.rs	57	131	27	0	0	4
 rust/lookin/src/tasks/task_choice.rs	4	60	4	0	0	0
 rust/lookin/src/tasks/task_config.rs	7	30	3	0	0	0
@@ -533,7 +532,6 @@ rust/lookin/tests/unit/core/file_types.rs	10	1	1	0	0	0
 rust/lookin/tests/unit/core/folder_complete.rs	5	2	0	0	0	0
 rust/lookin/tests/unit/core/i18n.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/path_copy.rs	6	5	0	0	0	0
-rust/lookin/tests/unit/core/proc_query.rs	3	0	0	0	0	0
 rust/lookin/tests/unit/core/profile.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/remote_disks.rs	7	3	0	0	0	0
 rust/lookin/tests/unit/core/remote_path.rs	30	24	0	0	0	0

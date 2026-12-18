@@ -1,7 +1,9 @@
 //! The filter of the process list (core/proc_query.rs)
 
-use crate::glib::{self, cstr, Gboolean};
-use std::ffi::{c_char, c_int, c_uint};
+#![forbid(unsafe_code)]
+
+use crate::glib;
+use std::ffi::{c_int, c_uint};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Field {
@@ -25,17 +27,16 @@ struct Condition {
     value: f64, // percent, bytes or threads
 }
 
-/// ProcQuery (opaque to C)
+/// A filter: words and conditions on the values
 pub struct ProcQuery {
     words: Vec<Vec<u8>>, // casefolded
     conds: Vec<Condition>,
 }
 
-/// ProcQueryRow
-#[repr(C)]
-pub struct ProcQueryRow {
-    pub name: *const c_char,
-    pub user: *const c_char,
+/// What the filter sees of a process
+pub struct ProcQueryRow<'a> {
+    pub name: &'a [u8],
+    pub user: &'a [u8],
     pub pid: c_int,
     pub cpu: f64,
     pub rss: u64,
@@ -133,6 +134,7 @@ fn parse_condition(token: &[u8]) -> Token {
     Token::Condition(Condition { field, op, value })
 }
 
+/// The query of text, None when it has neither word nor condition
 pub fn parse(text: &[u8]) -> Option<ProcQuery> {
     let folded = glib::casefold(text);
     let mut q = ProcQuery { words: Vec::new(), conds: Vec::new() };
@@ -147,18 +149,23 @@ pub fn parse(text: &[u8]) -> Option<ProcQuery> {
 }
 
 impl ProcQuery {
-    fn match_words(&self, row: &ProcQueryRow) -> bool {
+    /// Whether it has conditions on the values
+    pub fn has_conditions(&self) -> bool {
+        !self.conds.is_empty()
+    }
+
+    /// Every word in the name, the user or the PID (any case)
+    pub fn match_words(&self, row: &ProcQueryRow) -> bool {
         if self.words.is_empty() {
             return true;
         }
-        // SAFETY: the row's strings are NULL or C strings
-        let (name, user) = unsafe { (cstr(row.name).unwrap_or_default(), cstr(row.user).unwrap_or_default()) };
-        let text = [name, b" ", user, b" ", row.pid.to_string().as_bytes()].concat();
+        let text = [row.name, b" ", row.user, b" ", row.pid.to_string().as_bytes()].concat();
         let folded = glib::casefold(&text);
         self.words.iter().all(|w| folded.windows(w.len()).any(|x| x == w.as_slice()))
     }
 
-    fn match_values(&self, row: &ProcQueryRow) -> bool {
+    /// Every condition met by the values
+    pub fn match_values(&self, row: &ProcQueryRow) -> bool {
         self.conds.iter().all(|c| {
             let v = match c.field {
                 Field::Cpu => row.cpu,
@@ -173,36 +180,4 @@ impl ProcQuery {
             }
         })
     }
-}
-
-/// # Safety
-/// `text` is NULL or a C string.
-pub unsafe extern "C" fn proc_query_parse(text: *const c_char) -> *mut ProcQuery {
-    cstr(text).and_then(parse).map_or(std::ptr::null_mut(), |q| Box::into_raw(Box::new(q)))
-}
-
-/// # Safety
-/// `q` is NULL or from proc_query_parse().
-pub unsafe extern "C" fn proc_query_free(q: *mut ProcQuery) {
-    if !q.is_null() {
-        drop(Box::from_raw(q));
-    }
-}
-
-/// # Safety
-/// `q` is NULL or a query.
-pub unsafe extern "C" fn proc_query_has_conditions(q: *const ProcQuery) -> Gboolean {
-    q.as_ref().is_some_and(|q| !q.conds.is_empty()) as Gboolean
-}
-
-/// # Safety
-/// `q` is NULL or a query; `row` is valid.
-pub unsafe extern "C" fn proc_query_match_words(q: *const ProcQuery, row: *const ProcQueryRow) -> Gboolean {
-    q.as_ref().map_or(true, |q| q.match_words(&*row)) as Gboolean
-}
-
-/// # Safety
-/// `q` is NULL or a query; `row` is valid.
-pub unsafe extern "C" fn proc_query_match_values(q: *const ProcQuery, row: *const ProcQueryRow) -> Gboolean {
-    q.as_ref().map_or(true, |q| q.match_values(&*row)) as Gboolean
 }
