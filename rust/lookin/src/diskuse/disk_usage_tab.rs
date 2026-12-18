@@ -25,7 +25,7 @@ use crate::core::disk_scan::{disk_scan_cancelled, disk_scan_exclude, disk_scan_f
 use crate::core::disk_scan::{disk_node_path, disk_scan_find, disk_scan_remove};
 use crate::core::disk_stats::disk_format_files;
 use crate::gettext::{ntr, tr};
-use crate::git::git_filter::{git_filter_apply, git_filter_free, git_filter_new, GitFilter};
+use crate::git::git_filter::{git_filter_apply, GitFilter};
 use crate::git::git_space::{git_space_compute, git_space_free, GitSpace};
 use crate::theme::icons::{icon_button_new, icon_button_set_content, icon_label_new};
 use crate::theme::theme::theme_add_css;
@@ -68,7 +68,7 @@ struct ScanJob {
     /// the files to read
     mode: c_int,
     /// its filter, NULL for every file
-    filter: *mut GitFilter,
+    filter: Option<Box<GitFilter>>,
     /// a filter asked outside a work tree: every file read
     dropped: bool,
 }
@@ -356,19 +356,24 @@ unsafe extern "C" fn job_free(data: *mut c_void) {
     let job = Box::from_raw(data as *mut ScanJob);
     disk_scan_free(job.scan);
     git_space_free(job.git);
-    git_filter_free(job.filter);
+    // the filter goes with the job, after the scan
 }
 
 unsafe extern "C" fn scan_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                  cancel: *mut gio::GCancellable) {
     let job = &mut *(data as *mut ScanJob);
     if job.mode != GIT_FILTER_NONE {
-        job.filter = git_filter_new(disk_scan_root_path(job.scan), job.mode, cancel.cast());
-        job.dropped = job.filter.is_null() && gio::g_cancellable_is_cancelled(cancel) == 0;
-        git_filter_apply(job.filter, job.scan.cast());
+        let cancellable: Option<gtk4::gio::Cancellable> =
+            (!cancel.is_null()).then(|| gtk4::glib::translate::from_glib_none(cancel));
+        job.filter = GitFilter::new(crate::glib::cstr(disk_scan_root_path(job.scan)).unwrap_or_default(), job.mode,
+                                    cancellable.as_ref()).map(Box::new);
+        job.dropped = job.filter.is_none() && gio::g_cancellable_is_cancelled(cancel) == 0;
+        if let Some(filter) = &job.filter {
+            git_filter_apply(filter, job.scan);
+        }
     }
     disk_scan_run(job.scan, cancel.cast());
-    if disk_scan_cancelled(job.scan) == 0 && job.filter.is_null() {
+    if disk_scan_cancelled(job.scan) == 0 && job.filter.is_none() {
         job.git = git_space_compute(job.scan, cancel.cast());
     }
     gio::g_task_return_boolean(task, 1);
@@ -414,7 +419,7 @@ unsafe extern "C" fn on_scan_done(source: *mut gobject::GObject, res: *mut gio::
         let select = disk_usage_list_selected_name(dt.list);
         dt.scan = std::mem::replace(&mut job.scan, null_mut());
         adopt_git(dt, job);
-        dt.scan_mode = if job.filter.is_null() { GIT_FILTER_NONE } else { job.mode };
+        dt.scan_mode = if job.filter.is_none() { GIT_FILTER_NONE } else { job.mode };
         dt.elapsed = gffi::g_get_monotonic_time() - dt.started;
         let node = disk_scan_find(dt.scan, path);
         show_summary(dt);
@@ -428,7 +433,7 @@ unsafe extern "C" fn on_scan_done(source: *mut gobject::GObject, res: *mut gio::
     dt.quiet = false;
     dt.scan = std::mem::replace(&mut job.scan, null_mut());
     adopt_git(dt, job);
-    dt.scan_mode = if job.filter.is_null() { GIT_FILTER_NONE } else { job.mode };
+    dt.scan_mode = if job.filter.is_none() { GIT_FILTER_NONE } else { job.mode };
     dt.elapsed = gffi::g_get_monotonic_time() - dt.started;
     show_summary(dt);
     disk_usage_stats_show(dt.stats, dt.scan, dt.git, dt.scan_mode);
@@ -464,7 +469,7 @@ unsafe fn start_scan(dt: &mut DiskUsageTab, quiet: bool) {
     }
 
     let job = Box::into_raw(Box::new(ScanJob { scan: disk_scan_new(dt.root, 1), git: null_mut(), mode: dt.filter,
-                                               filter: null_mut(), dropped: false }));
+                                               filter: None, dropped: false }));
     for &p in &dt.excluded {
         disk_scan_exclude((*job).scan, p);
     }

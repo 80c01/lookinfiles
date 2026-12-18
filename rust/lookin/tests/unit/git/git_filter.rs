@@ -4,7 +4,7 @@
 use crate::support::git_repo_fixture::{drop_repo, make_repo, tmp_dir};
 use crate::support::{borrowed, cstr, Suite};
 use lookin::core::disk_scan::{disk_scan_free, disk_scan_new, disk_scan_root, disk_scan_run, DiskFile, DiskNode, DiskScan};
-use lookin::git::git_filter::{git_filter_apply, git_filter_free, git_filter_new, GitFilter};
+use lookin::git::git_filter::{git_filter_apply, GitFilter};
 use std::ffi::c_int;
 use std::ptr::null_mut;
 
@@ -48,25 +48,23 @@ fn has_file(node: *mut DiskNode, name: &str) -> bool {
     }
 }
 
-fn filtered_scan(rel: &str, mode: c_int) -> (*mut DiskScan, *mut GitFilter) {
-    let root = cstr(tmp_dir().join(rel).to_str().unwrap());
-    // SAFETY: C strings; the scan and filter are the caller's
+fn filtered_scan(rel: &str, mode: c_int) -> (*mut DiskScan, Box<GitFilter>) {
+    let root = tmp_dir().join(rel).to_str().unwrap().to_owned();
+    let f = Box::new(GitFilter::new(root.as_bytes(), mode, None).expect("a filter"));
+    let root = cstr(&root);
+    // SAFETY: a C string; the scan is the caller's, the filter outlives it
     unsafe {
-        let f = git_filter_new(root.as_ptr(), mode, null_mut());
-        assert!(!f.is_null());
         let scan = disk_scan_new(root.as_ptr(), 1);
-        git_filter_apply(f, scan.cast());
+        git_filter_apply(&f, scan);
         disk_scan_run(scan, null_mut());
         (scan, f)
     }
 }
 
-fn free(scan: *mut DiskScan, f: *mut GitFilter) {
-    // SAFETY: the scan and filter of filtered_scan()
-    unsafe {
-        disk_scan_free(scan);
-        git_filter_free(f);
-    }
+fn free(scan: *mut DiskScan, f: Box<GitFilter>) {
+    // SAFETY: the scan of filtered_scan()
+    unsafe { disk_scan_free(scan) };
+    drop(f);
 }
 
 fn root_of(scan: *mut DiskScan) -> *mut DiskNode {
@@ -122,13 +120,9 @@ fn inside() {
 }
 
 fn none() {
-    let root = cstr(tmp_dir().join("repo").to_str().unwrap());
-    // SAFETY: a C string; the cancellable is dropped at the end
-    unsafe {
-        assert!(git_filter_new(root.as_ptr(), GIT_FILTER_NONE, null_mut()).is_null());
-        let cancel = gtk4::gio::ffi::g_cancellable_new();
-        gtk4::gio::ffi::g_cancellable_cancel(cancel);
-        assert!(git_filter_new(root.as_ptr(), GIT_FILTER_REPO, cancel.cast()).is_null());
-        glib::gobject_ffi::g_object_unref(cancel.cast());
-    }
+    let root = tmp_dir().join("repo").to_str().unwrap().to_owned();
+    assert!(GitFilter::new(root.as_bytes(), GIT_FILTER_NONE, None).is_none());
+    let cancel = gtk4::gio::Cancellable::new();
+    gtk4::prelude::CancellableExt::cancel(&cancel);
+    assert!(GitFilter::new(root.as_bytes(), GIT_FILTER_REPO, Some(&cancel)).is_none());
 }

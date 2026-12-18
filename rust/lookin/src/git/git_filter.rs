@@ -1,11 +1,11 @@
 //! A filter of a disk scan by git (git/git_filter.rs)
 
-use crate::glib::{self, cstr, Gboolean};
+use crate::core::disk_scan::{disk_scan_set_filter, DiskScan};
+use crate::git::git_utils::{canonical, find_root, list_files_by_kind, path_prefix};
+use crate::glib::{cstr, Gboolean};
+use gio::prelude::*;
 use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
-use crate::core::disk_scan::disk_scan_set_filter;
-use crate::git::git_utils::{find_git_root, git_list_files_by_kind, git_path_prefix};
 
 /// GitFilterMode
 pub const GIT_FILTER_NONE: c_int = 0;
@@ -20,19 +20,14 @@ const KEEP: c_int = 0;
 const SKIP: c_int = 1;
 const ALL: c_int = 2;
 
-extern "C" {
-    fn g_canonicalize_filename(filename: *const c_char, relative_to: *const c_char) -> *mut c_char;
-    fn g_cancellable_is_cancelled(cancellable: *mut c_void) -> Gboolean;
-}
-
-/// GitFilter (opaque to C)
+/// The files of a work tree (GIT_FILTER_REPO) or its ignored files
+/// (GIT_FILTER_IGNORED), for a disk scan
 pub struct GitFilter {
     mode: c_int,
     /// The root is the top of the work tree
     top: bool,
     /// The root below the top (git_path_prefix())
     prefix: Vec<u8>,
-    cancel: *mut c_void,
     /// Entries listed below the root, '/'-separated (a folder among them:
     /// a nested repository)
     listed: HashSet<Vec<u8>>,
@@ -40,108 +35,93 @@ pub struct GitFilter {
     holders: HashSet<Vec<u8>>,
 }
 
-/// # Safety
-/// `f` is NULL or from git_filter_new().
-pub unsafe extern "C" fn git_filter_free(f: *mut GitFilter) {
-    if !f.is_null() {
-        drop(Box::from_raw(f));
-    }
-}
-
-unsafe extern "C" fn on_listed(rel: *const c_char, _kind: c_int, data: *mut c_void) -> Gboolean {
-    let f = &mut *(data as *mut GitFilter);
-    if g_cancellable_is_cancelled(f.cancel) != 0 {
-        return 0;
-    }
-    let rel = cstr(rel).unwrap_or_default();
-    if !f.prefix.is_empty() && !rel.starts_with(&f.prefix) {
-        return 1;
-    }
-    let mut r = &rel[f.prefix.len()..];
-    while let [rest @ .., b'/'] = r {
-        r = rest; // "repo/": a nested repository
-    }
-    if r.is_empty() {
-        return 1;
-    }
-    // Its folders hold it (the ones above a folder already in are in)
-    let mut dir = r;
-    while let Some(slash) = dir.iter().rposition(|&c| c == b'/') {
-        dir = &dir[..slash];
-        if !f.holders.insert(dir.to_vec()) {
-            break;
+impl GitFilter {
+    fn add(&mut self, rel: &[u8]) {
+        if !self.prefix.is_empty() && !rel.starts_with(&self.prefix) {
+            return;
         }
+        let mut r = &rel[self.prefix.len()..];
+        while let [rest @ .., b'/'] = r {
+            r = rest; // "repo/": a nested repository
+        }
+        if r.is_empty() {
+            return;
+        }
+        // Its folders hold it (the ones above a folder already in are in)
+        let mut dir = r;
+        while let Some(slash) = dir.iter().rposition(|&c| c == b'/') {
+            dir = &dir[..slash];
+            if !self.holders.insert(dir.to_vec()) {
+                break;
+            }
+        }
+        self.listed.insert(r.to_vec());
     }
-    f.listed.insert(r.to_vec());
-    1
-}
 
-/// # Safety
-/// `root` is NULL or a C string; `cancel` NULL or a GCancellable.
-pub unsafe extern "C" fn git_filter_new(root: *const c_char, mode: c_int, cancel: *mut c_void) -> *mut GitFilter {
-    if root.is_null() || mode == MODE_NONE {
-        return null_mut();
+    /// The filter of the scan of root (a folder in a work tree); None for
+    /// GIT_FILTER_NONE, outside a work tree, or cancelled
+    pub fn new(root: &[u8], mode: c_int, cancel: Option<&gio::Cancellable>) -> Option<GitFilter> {
+        if mode == MODE_NONE {
+            return None;
+        }
+        let cancelled = || cancel.is_some_and(|c| c.is_cancelled());
+        let canon = canonical(root);
+        let top = find_root(&canon)?;
+        let prefix = path_prefix(&top, &canon);
+        let mut f = GitFilter { mode, top: canon == top, prefix, listed: HashSet::new(), holders: HashSet::new() };
+        let listed = list_files_by_kind(&top, false, &mut |rel, _kind| {
+            if cancelled() {
+                return false;
+            }
+            f.add(rel);
+            true
+        });
+        (listed && !cancelled()).then_some(f)
     }
-    let canon = g_canonicalize_filename(root, std::ptr::null());
-    let top = find_git_root(canon);
-    if top.is_null() {
-        glib::g_free(canon.cast());
-        return null_mut();
-    }
-    let prefix = glib::take(git_path_prefix(top, canon)).unwrap_or_default();
-    let mut f = Box::new(GitFilter { mode, top: cstr(canon) == cstr(top), prefix, cancel, listed: HashSet::new(), holders: HashSet::new() });
-    let ok = git_list_files_by_kind(top, 0, on_listed, (&mut *f as *mut GitFilter).cast()) != 0 && g_cancellable_is_cancelled(cancel) == 0;
-    f.cancel = null_mut();
-    glib::g_free(top.cast());
-    glib::g_free(canon.cast());
-    if ok {
-        Box::into_raw(f)
-    } else {
-        null_mut()
-    }
-}
 
-/// # Safety
-/// `rel` is a C string; `filter` a GitFilter.
-pub unsafe extern "C" fn git_filter_check(rel: *const c_char, dir: Gboolean, filter: *mut c_void) -> c_int {
-    let f = &*(filter as *const GitFilter);
-    let rel = cstr(rel).unwrap_or_default();
-    #[cfg(windows)]
-    let norm: Vec<u8> = rel.iter().map(|&c| if c == b'\\' { b'/' } else { c }).collect();
-    #[cfg(windows)]
-    let rel = &norm[..];
-    let dir = dir != 0;
-    let listed = f.listed.contains(rel);
-    let holder = dir && f.holders.contains(rel);
-    let history = dir && f.top && rel == b".git";
-    if f.mode == MODE_REPO {
+    /// The verdict on an entry of the scan (DiskFilterVerdict): rel its
+    /// path below the root, dir for a folder
+    pub fn check(&self, rel: &[u8], dir: bool) -> c_int {
+        #[cfg(windows)]
+        let norm: Vec<u8> = rel.iter().map(|&c| if c == b'\\' { b'/' } else { c }).collect();
+        #[cfg(windows)]
+        let rel = &norm[..];
+        let listed = self.listed.contains(rel);
+        let holder = dir && self.holders.contains(rel);
+        let history = dir && self.top && rel == b".git";
+        if self.mode == MODE_REPO {
+            if !dir {
+                return if listed { KEEP } else { SKIP };
+            }
+            if listed {
+                return ALL; // a nested repository, whole
+            }
+            return if holder { KEEP } else { SKIP };
+        }
+        // The ignored files
         if !dir {
-            return if listed { KEEP } else { SKIP };
+            return if listed { SKIP } else { KEEP };
         }
-        if listed {
-            return ALL; // a nested repository, whole
+        if listed || history {
+            return SKIP;
         }
-        return if holder { KEEP } else { SKIP };
-    }
-    // The ignored files
-    if !dir {
-        return if listed { SKIP } else { KEEP };
-    }
-    if listed || history {
-        return SKIP;
-    }
-    if holder {
-        KEEP
-    } else {
-        ALL // nothing listed below: all ignored
+        if holder {
+            KEEP
+        } else {
+            ALL // nothing listed below: all ignored
+        }
     }
 }
 
+/// The filter function of disk_scan_set_filter()
+unsafe extern "C" fn check(rel: *const c_char, dir: Gboolean, filter: *mut c_void) -> c_int {
+    (*(filter as *const GitFilter)).check(cstr(rel).unwrap_or_default(), dir != 0)
+}
+
+/// Filter the scan by filter (the scan's API is still C-shaped)
+///
 /// # Safety
-/// `filter` is NULL or a GitFilter that outlives the reading; `scan` a
-/// DiskScan.
-pub unsafe extern "C" fn git_filter_apply(filter: *mut GitFilter, scan: *mut c_void) {
-    if !filter.is_null() {
-        disk_scan_set_filter(scan.cast(), Some(git_filter_check), filter.cast());
-    }
+/// `scan` is a DiskScan; `filter` outlives its reading and does not move.
+pub unsafe fn git_filter_apply(filter: &GitFilter, scan: *mut DiskScan) {
+    disk_scan_set_filter(scan, Some(check), filter as *const GitFilter as *mut c_void);
 }

@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 17625 | -2716 |
-| raw_ptr | 38798 | 32823 | -5975 |
-| extern_fn | 6957 | 6033 | -924 |
+| unsafe | 20341 | 17623 | -2718 |
+| raw_ptr | 38798 | 32809 | -5989 |
+| extern_fn | 6957 | 6029 | -928 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -117,9 +117,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 18.0 %
+## Step 4: layer 1 (foundation): 18.1 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 6972 now). 49 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 6960 now). 49 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -182,7 +182,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | formats/zip_reader.rs | 0 | 0 | 0 | 0 | safe |
 | games/dunnet.rs | 8 | 0 | 13 | 0 | safe |
 | git/git_code_stats.rs | 19 | 19 | 97 | 97 |  |
-| git/git_filter.rs | 5 | 5 | 18 | 18 |  |
+| git/git_filter.rs | 5 | 2 | 18 | 6 | in progress |
 | git/git_graph.rs | 2 | 0 | 9 | 0 | safe |
 | git/git_lib.rs | 6 | 6 | 40 | 40 |  |
 | git/git_log.rs | 7 | 7 | 71 | 71 |  |
@@ -195,7 +195,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | git/git_stash_tags.rs | 14 | 14 | 104 | 104 |  |
 | git/git_state.rs | 16 | 16 | 32 | 32 |  |
 | git/git_stats.rs | 12 | 12 | 71 | 71 |  |
-| git/git_utils.rs | 36 | 36 | 227 | 227 |  |
+| git/git_utils.rs | 36 | 38 | 227 | 228 | in progress |
 | git/git_worktree.rs | 15 | 15 | 112 | 112 |  |
 | git/git_worktree_remote.rs | 9 | 9 | 37 | 37 |  |
 | jupyter/ipynb_doc.rs | 47 | 47 | 87 | 87 |  |

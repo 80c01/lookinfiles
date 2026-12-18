@@ -251,7 +251,8 @@ fn file_test(path: &[u8], test: c_int) -> bool {
     unsafe { g_file_test(c.as_ptr(), test) != 0 }
 }
 
-fn canonical(path: &[u8]) -> Vec<u8> {
+/// g_canonicalize_filename() of path (relative to the current directory)
+pub(crate) fn canonical(path: &[u8]) -> Vec<u8> {
     let c = glib::cstring(path);
     // SAFETY: a C string; the result is a new string
     unsafe { glib::take(g_canonicalize_filename(c.as_ptr(), null())) }.unwrap_or_default()
@@ -317,10 +318,14 @@ pub unsafe extern "C" fn find_git_root(start_dir: *const c_char) -> *mut c_char 
 /// # Safety
 /// `top` and `path` are C strings
 pub unsafe extern "C" fn git_path_prefix(top: *const c_char, path: *const c_char) -> *mut c_char {
-    let top = cstr(top).unwrap_or_default();
-    let path = cstr(path).unwrap_or_default();
+    strdup(&path_prefix(cstr(top).unwrap_or_default(), cstr(path).unwrap_or_default()))
+}
+
+/// The path of path in the work tree of top, '/'-separated and ending in
+/// '/' ("src/ui/"), "" for top itself or a path outside it
+pub fn path_prefix(top: &[u8], path: &[u8]) -> Vec<u8> {
     if path == top || !path.starts_with(top) {
-        return strdup(b"");
+        return Vec::new();
     }
     let mut rel = &path[top.len()..];
     while let [c, rest @ ..] = rel {
@@ -330,11 +335,11 @@ pub unsafe extern "C" fn git_path_prefix(top: *const c_char, path: *const c_char
         rel = rest;
     }
     if rel.is_empty() {
-        return strdup(b"");
+        return Vec::new();
     }
     let mut prefix: Vec<u8> = rel.iter().map(|&c| if is_sep(c) { b'/' } else { c }).collect();
     prefix.push(b'/');
-    strdup(&prefix)
+    prefix
 }
 
 /// # Safety
@@ -992,14 +997,32 @@ pub extern "C" fn git_relative_date(seconds: i64) -> *mut c_char {
 /// # Safety
 /// `root` is a C string; `func` is called with `data`
 pub unsafe extern "C" fn git_list_files_by_kind(root: *const c_char, with_ignored: Gboolean, func: GitKindFunc, data: *mut c_void) -> Gboolean {
+    let mut each = |rel: &[u8], kind: c_int| {
+        let rel = glib::cstring(rel);
+        func(rel.as_ptr(), kind, data) != 0
+    };
+    list_files_by_kind(cstr(root).unwrap_or_default(), with_ignored != 0, &mut each) as Gboolean
+}
+
+/// Call func on each file of the work tree of root, '/'-separated relative
+/// paths with their kind (FILE_TRACKED, FILE_UNTRACKED, FILE_IGNORED with
+/// with_ignored) until it returns false; false when root is no repository
+pub fn list_files_by_kind(root: &[u8], with_ignored: bool, func: &mut dyn FnMut(&[u8], c_int) -> bool) -> bool {
+    let root = glib::cstring(root);
+    // SAFETY: libgit2 calls on a repository and lists opened and freed
+    // here; the entries are read before their list is freed
+    unsafe { list_files_by_kind_git(root.as_ptr(), with_ignored, func) }
+}
+
+unsafe fn list_files_by_kind_git(root: *const c_char, with_ignored: bool, func: &mut dyn FnMut(&[u8], c_int) -> bool) -> bool {
     let repo = git_lib_open(root);
     if repo.is_null() {
-        return 0;
+        return false;
     }
     let mut index: *mut c_void = null_mut();
     if git_repository_index(&mut index, repo) != 0 {
         git_repository_free(repo);
-        return 0;
+        return false;
     }
     // A file in conflict has an index entry per side: listed once
     let mut seen: HashSet<Vec<u8>> = HashSet::new();
@@ -1009,8 +1032,9 @@ pub unsafe extern "C" fn git_list_files_by_kind(root: *const c_char, with_ignore
     while go_on && i < count {
         let e = git_index_get_byindex(index, i);
         if let Some(e) = e.as_ref() {
-            if seen.insert(cstr(e.path).unwrap_or_default().to_vec()) {
-                go_on = func(e.path, FILE_TRACKED, data) != 0;
+            let path = cstr(e.path).unwrap_or_default();
+            if seen.insert(path.to_vec()) {
+                go_on = func(path, FILE_TRACKED);
             }
         }
         i += 1;
@@ -1022,7 +1046,7 @@ pub unsafe extern "C" fn git_list_files_by_kind(root: *const c_char, with_ignore
     git_status_options_init(&mut opts, 1);
     opts.show = STATUS_SHOW_WORKDIR_ONLY;
     opts.flags = STATUS_OPT_INCLUDE_UNTRACKED | STATUS_OPT_RECURSE_UNTRACKED_DIRS | STATUS_OPT_EXCLUDE_SUBMODULES;
-    if with_ignored != 0 {
+    if with_ignored {
         opts.flags |= STATUS_OPT_INCLUDE_IGNORED | STATUS_OPT_RECURSE_IGNORED_DIRS;
     }
     if go_on && git_status_list_new(&mut list, repo, &opts) == 0 {
@@ -1037,14 +1061,14 @@ pub unsafe extern "C" fn git_list_files_by_kind(root: *const c_char, with_ignore
             let rel = (*e.index_to_workdir.cast::<DiffDelta>()).new_file.path;
             if let Some(r) = cstr(rel) {
                 if seen.insert(r.to_vec()) {
-                    go_on = func(rel, if e.status & STATUS_IGNORED != 0 { FILE_IGNORED } else { FILE_UNTRACKED }, data) != 0;
+                    go_on = func(r, if e.status & STATUS_IGNORED != 0 { FILE_IGNORED } else { FILE_UNTRACKED });
                 }
             }
         }
         git_status_list_free(list);
     }
     git_repository_free(repo);
-    1
+    true
 }
 
 struct AnyKind {
