@@ -591,7 +591,7 @@ $(BUILD_DIR)/tests/fake-webkit/%/lookinfiles-webkit.so: tests/web_engine_fake.c 
 	@mkdir -p $(dir $@)
 	$(CC) $(TEST_CFLAGS) -fPIC -shared -DFAKE_$* -o $@ $<
 $(BUILD_DIR)/tests/test_web_engine $(BUILD_DIR)/tests/test_browser $(BUILD_DIR)/tests/test_bookmarks \
-	$(BUILD_DIR)/tests/test_files_menu $(BUILD_DIR)/tests/test_editor_session: $(WEB_ENGINE_FAKES)
+	$(BUILD_DIR)/tests/test_files_menu: $(WEB_ENGINE_FAKES)
 $(BUILD_DIR)/tests/%: tests/%.c $$(filter-out $$(RUST_OBJS),$$(TEST_DEPS_$$*)) $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/tests
 	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(filter-out $(RUST_OBJS),$(TEST_DEPS_$*)) $(TEST_LDFLAGS) $(TEST_WRAP_$*)
