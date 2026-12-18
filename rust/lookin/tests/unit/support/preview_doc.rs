@@ -27,6 +27,14 @@ impl Doc {
         self.0
     }
 
+    /// A writer of the document, for the safe functions filling it
+    pub fn writer(&mut self) -> lookin::preview::preview_doc::DocWriter<'_> {
+        assert!(!self.0.is_null());
+        // SAFETY: a live document, written only through the writer while
+        // it borrows self
+        unsafe { lookin::preview::preview_doc::DocWriter::from_raw(self.0) }
+    }
+
     /// Its fields
     pub fn get(&self) -> &PreviewDoc {
         assert!(!self.0.is_null());
@@ -105,6 +113,12 @@ impl Fold {
 
     pub fn ptr(&self) -> *const PreviewFold {
         self.0
+    }
+
+    /// The fold state, for the safe functions reading it
+    pub fn get(&self) -> &PreviewFold {
+        // SAFETY: the fold state of new()
+        unsafe { &*self.0 }
     }
 }
 

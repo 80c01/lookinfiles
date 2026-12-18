@@ -1,13 +1,14 @@
 //! TOML preview (formats/toml_view.rs)
 
-use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
+#![forbid(unsafe_code)]
+
+use crate::preview::preview_doc::{self as pd, count_text, DocWriter, OwnedDoc, PreviewFold};
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstring, Gboolean};
+use crate::glib;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use crate::preview::preview_doc::{preview_doc_append_doc, preview_doc_count};
+use std::ffi::{c_int, c_uint, CStr};
 
 const MAX_DEPTH: c_int = 128;
 const STYLE_KEY: c_int = pd::STYLE_KEY;
@@ -20,20 +21,14 @@ const OUTLINE_ITEMS: c_int = 1;
 const TREE_OBJECT: c_int = 0;
 const TREE_ARRAY: c_int = 1;
 const TREE_VALUE: c_int = 2;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
-/// TomlViewInfo
-#[repr(C)]
+/// What toml_view_append() found
+#[derive(Clone, Copy, Default)]
 pub struct TomlViewInfo {
-    n_tables: c_uint,
-    n_keys: c_uint,
-    level: c_int,
-    cut: Gboolean,
-}
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
+    pub n_tables: c_uint,
+    pub n_keys: c_uint,
+    pub level: c_int,
+    pub cut: bool,
 }
 
 /// A table header still open: the tables after it may be under it
@@ -49,7 +44,8 @@ struct Section {
 struct Parser<'a> {
     text: &'a [u8],
     pos: usize,
-    error: *mut *mut c_void,
+    /// The first error: "line 3, column 7: expected ="
+    error: Option<Vec<u8>>,
     /// The end of the cut text was reached inside a value
     at_cut: bool,
     cut: bool,
@@ -101,22 +97,19 @@ impl Parser<'_> {
     }
 
     fn fail(&mut self, what: &CStr) -> bool {
-        // SAFETY: error is NULL or a GError location
-        unsafe {
-            if !self.error.is_null() && (*self.error).is_null() {
-                let (mut line, mut col): (c_uint, c_uint) = (1, 1);
-                for &b in &self.text[..self.pos.min(self.text.len())] {
-                    if b == b'\n' {
-                        line += 1;
-                        col = 1;
-                    } else {
-                        col += 1;
-                    }
+        if self.error.is_none() {
+            let (mut line, mut col): (c_uint, c_uint) = (1, 1);
+            for &b in &self.text[..self.pos.min(self.text.len())] {
+                if b == b'\n' {
+                    line += 1;
+                    col = 1;
+                } else {
+                    col += 1;
                 }
-                let message = glib::take(glib::g_strdup_printf(tr("line %1$u, column %2$u: %3$s").as_ptr(), line, col, what.as_ptr())).unwrap_or_default();
-                let message = cstring(&message);
-                g_set_error_literal(self.error, g_io_error_quark(), IO_ERROR_INVALID_DATA, message.as_ptr());
             }
+            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.to_bytes())];
+            // The message was a C string
+            self.error = Some(glib::until_nul(&glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args)).to_vec());
         }
         false
     }
@@ -593,12 +586,8 @@ impl Parser<'_> {
     }
 }
 
-/// Parse text (the tree too if tree is not NULL)
-///
-/// # Safety
-/// `text` holds len bytes; `error` is NULL or a GError location.
-unsafe fn parse_text<'a>(text: *const c_char, len: usize, cut: bool, tree: Option<DataTree>, error: *mut *mut c_void) -> (Parser<'a>, bool) {
-    let mut bytes: &[u8] = if text.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len) };
+/// Parse text (the tree too if tree is some)
+fn parse_text(mut bytes: &[u8], cut: bool, tree: Option<DataTree>) -> (Parser<'_>, bool) {
     if cut {
         // The last line is incomplete
         let keep = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |k| k + 1);
@@ -608,7 +597,7 @@ unsafe fn parse_text<'a>(text: *const c_char, len: usize, cut: bool, tree: Optio
     let mut p = Parser {
         text: bytes,
         pos: 0,
-        error,
+        error: None,
         at_cut: false,
         cut,
         outline,
@@ -624,84 +613,75 @@ unsafe fn parse_text<'a>(text: *const c_char, len: usize, cut: bool, tree: Optio
     (p, ok)
 }
 
-unsafe fn note_long(doc: *mut PreviewDoc, fold: *const PreviewFold, level: c_int) {
-    if (fold.is_null() || (*fold).level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
-        pd::preview_doc_note(doc, tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)").as_ptr());
+fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) {
+    if fold.is_none_or(|f| f.level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
+        doc.note(tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)").as_bytes());
     }
 }
 
-/// # Safety
-/// `doc` is a PreviewDoc; `text` holds len bytes; `fold` is NULL or a
-/// PreviewFold; `info` NULL or a TomlViewInfo; `error` NULL or a GError
-/// location.
-pub unsafe extern "C" fn toml_view_append(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const PreviewFold, info: *mut TomlViewInfo, error: *mut *mut c_void) -> Gboolean {
-    let (mut p, ok) = parse_text(text, len, cut != 0, None, error);
-    if ok {
-        let level = p.outline.level(fold.as_ref());
-        if !info.is_null() {
-            *info = TomlViewInfo { n_tables: p.n_tables, n_keys: p.n_keys, level, cut: p.at_cut as Gboolean };
-        }
-        note_long(doc, fold, level);
-        p.outline.print(&mut pd::DocWriter::from_raw(doc), fold.as_ref(), level);
-        if cut != 0 {
-            // The rest was not read
-            pd::preview_doc_append(doc, STYLE_COMMENT, "…\n\0".as_ptr().cast());
-        }
+/// The coloured TOML of text (cut: it stops before the end of the file),
+/// folded at the level of fold; what was found, or the error
+/// ("line 3, column 7: expected =")
+pub fn toml_view_append(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>) -> Result<TomlViewInfo, Vec<u8>> {
+    let (mut p, ok) = parse_text(text, cut, None);
+    if !ok {
+        return Err(p.error.unwrap_or_default());
     }
-    ok as Gboolean
+    let level = p.outline.level(fold);
+    let info = TomlViewInfo { n_tables: p.n_tables, n_keys: p.n_keys, level, cut: p.at_cut };
+    note_long(doc, fold, level);
+    p.outline.print(doc, fold, level);
+    if cut {
+        // The rest was not read
+        doc.append_styled(STYLE_COMMENT, "…\n".as_bytes());
+    }
+    Ok(info)
 }
 
 /// The dimmed summary line ("TOML · 4 tables"), the note, then body
-unsafe fn append_summary(doc: *mut PreviewDoc, n_tables: c_uint, n_keys: c_uint, note: *const c_char, body: *mut PreviewDoc) {
-    pd::set_layout(doc, true, false);
+fn append_summary(doc: &mut DocWriter, n_tables: c_uint, n_keys: c_uint, note: Option<&[u8]>, body: &OwnedDoc) {
+    doc.set_layout(true, false);
     let (n, format) = if n_tables > 0 {
         (n_tables, ntr("TOML · %s table\n", "TOML · %s tables\n", n_tables as u64))
     } else {
         (n_keys, ntr("TOML · %s key\n", "TOML · %s keys\n", n_keys as u64))
     };
-    let count = glib::take(preview_doc_count(n as u64)).unwrap_or_default();
-    let line = cstring(&glib::printf_s(&format, &count));
-    pd::preview_doc_append(doc, pd::STYLE_DIM, line.as_ptr());
-    if !note.is_null() {
-        pd::preview_doc_note(doc, note);
+    doc.append_styled(pd::STYLE_DIM, &glib::printf_s(&format, &count_text(n as u64)));
+    if let Some(note) = note {
+        doc.note(note);
     }
-    pd::append(doc, b"\n");
+    doc.append(b"\n");
     // With its fold points and paths
-    preview_doc_append_doc(doc, body);
+    doc.append_doc(body);
 }
 
-/// # Safety
-/// As toml_view_append(); `note` is NULL or a C string.
-pub unsafe extern "C" fn toml_view_build(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const PreviewFold, note: *const c_char, error: *mut *mut c_void) -> Gboolean {
-    let body = pd::preview_doc_new();
-    let mut info = TomlViewInfo { n_tables: 0, n_keys: 0, level: 0, cut: 0 };
-    let ok = toml_view_append(body, text, len, cut, fold, &mut info, error) != 0;
-    if ok {
-        append_summary(doc, info.n_tables, info.n_keys, note, body);
+/// The summary line, the note, then the coloured TOML; or the error
+pub fn toml_view_build(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>, note: Option<&[u8]>) -> Result<(), Vec<u8>> {
+    let mut body = OwnedDoc::new();
+    let info = toml_view_append(&mut body.writer(), text, cut, fold)?;
+    append_summary(doc, info.n_tables, info.n_keys, note, &body);
+    Ok(())
+}
+
+/// The summary line, the note, then the tables and keys as a tree; or the
+/// error
+pub fn toml_view_build_tree(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>, note: Option<&[u8]>) -> Result<(), Vec<u8>> {
+    let (mut p, ok) = parse_text(text, cut, Some(DataTree::new()));
+    if !ok {
+        return Err(p.error.take().unwrap_or_default());
     }
-    pd::preview_doc_free(body);
-    ok as Gboolean
-}
-
-/// # Safety
-/// As toml_view_build().
-pub unsafe extern "C" fn toml_view_build_tree(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const PreviewFold, note: *const c_char, error: *mut *mut c_void) -> Gboolean {
-    let (mut p, ok) = parse_text(text, len, cut != 0, Some(DataTree::new()), error);
     let (n_tables, n_keys) = (p.n_tables, p.n_keys);
     let mut tree = p.tree.take().unwrap_or_default();
     drop(p);
-    if ok {
-        if cut != 0 {
-            tree.set_cut(tree.root());
-        }
-        let body = pd::preview_doc_new();
-        let level = tree.level(fold.as_ref());
-        note_long(body, fold, level);
-        tree.print(&mut pd::DocWriter::from_raw(body), fold.as_ref(), level);
-        append_summary(doc, n_tables, n_keys, note, body);
-        pd::preview_doc_free(body);
+    if cut {
+        tree.set_cut(tree.root());
     }
-    ok as Gboolean
+    let mut body = OwnedDoc::new();
+    let level = tree.level(fold);
+    note_long(&mut body.writer(), fold, level);
+    tree.print(&mut body.writer(), fold, level);
+    append_summary(doc, n_tables, n_keys, note, &body);
+    Ok(())
 }
 
 #[cfg(test)]

@@ -1,12 +1,10 @@
 //! toml_view: TOML preview.
 
 use crate::support::preview_doc::{fold_id, Doc, Fold};
-use crate::support::{borrowed, cstr, Suite};
-use glib::ffi::{g_error_free, GError};
-use lookin::formats::toml_view::{toml_view_append, toml_view_build, toml_view_build_tree};
-use lookin::preview::preview_doc::{PreviewFold, STYLE_COMMENT, STYLE_KEY, STYLE_OUTLINE1};
-use std::ffi::{c_char, c_int, c_uint};
-use std::ptr::{null, null_mut};
+use crate::support::Suite;
+use lookin::formats::toml_view::{toml_view_append, toml_view_build, toml_view_build_tree, TomlViewInfo};
+use lookin::preview::preview_doc::{DocWriter, PreviewFold, STYLE_COMMENT, STYLE_KEY, STYLE_OUTLINE1};
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "toml_view",
@@ -29,42 +27,22 @@ const PREVIEW_STYLE_NUMBER: c_int = 13;
 const PREVIEW_STYLE_KEYWORD: c_int = 14;
 const PREVIEW_STYLE_OUTLINE2: c_int = STYLE_OUTLINE1 + 1;
 
-/// TomlViewInfo of formats/toml_view.rs
-#[repr(C)]
-#[derive(Default)]
-struct TomlViewInfo {
-    n_tables: c_uint,
-    n_keys: c_uint,
-    level: c_int,
-    cut: c_int,
-}
-
-fn info_ptr(info: Option<&mut TomlViewInfo>) -> *mut lookin::formats::toml_view::TomlViewInfo {
-    info.map_or(null_mut(), |i| (i as *mut TomlViewInfo).cast())
-}
-
 /// toml_view_append() of text bytes: (ok, error message)
-fn append(doc: &Doc, text: &[u8], cut: bool, fold: *const PreviewFold, info: Option<&mut TomlViewInfo>) -> (bool, Option<String>) {
-    let mut error: *mut GError = null_mut();
-    // SAFETY: a live document; len bytes; fold NULL or live; info of the
-    // header's layout; the error handed over, read then freed
-    unsafe {
-        let ok = toml_view_append(doc.ptr(), text.as_ptr().cast(), text.len(), cut.into(), fold, info_ptr(info), (&mut error as *mut *mut GError).cast())
-            != 0;
-        let msg = if error.is_null() {
-            None
-        } else {
-            let m = borrowed((*error).message).map(str::to_string);
-            g_error_free(error);
-            Some(m.unwrap_or_default())
-        };
-        (ok, msg)
+fn append(doc: &mut Doc, text: &[u8], cut: bool, fold: Option<&PreviewFold>, info: Option<&mut TomlViewInfo>) -> (bool, Option<String>) {
+    match toml_view_append(&mut doc.writer(), text, cut, fold) {
+        Ok(i) => {
+            if let Some(info) = info {
+                *info = i;
+            }
+            (true, None)
+        }
+        Err(m) => (false, Some(String::from_utf8(m).unwrap())),
     }
 }
 
-fn view(toml: &str, cut: bool, fold: *const PreviewFold, info: Option<&mut TomlViewInfo>) -> Doc {
-    let doc = Doc::new();
-    let (ok, error) = append(&doc, toml.as_bytes(), cut, fold, info);
+fn view(toml: &str, cut: bool, fold: Option<&PreviewFold>, info: Option<&mut TomlViewInfo>) -> Doc {
+    let mut doc = Doc::new();
+    let (ok, error) = append(&mut doc, toml.as_bytes(), cut, fold, info);
     assert_eq!(error, None);
     assert!(ok);
     doc
@@ -90,11 +68,11 @@ lines\"\"\"\n";
 
 fn text_and_styles() {
     let mut info = TomlViewInfo::default();
-    let doc = view(SAMPLE, false, null(), Some(&mut info));
+    let doc = view(SAMPLE, false, None, Some(&mut info));
     assert_eq!(doc.text(), SAMPLE); // as written
     assert_eq!(info.n_tables, 5);
     assert_eq!(info.n_keys, 7);
-    assert!(info.cut == 0);
+    assert!(!info.cut);
     assert_eq!(
         doc.styled(STYLE_KEY),
         "title|when|servers|on|servers.alpha|ports|plugins|name|plugins|plugins.options|\"odd key\".x|a|b|notes"
@@ -109,7 +87,7 @@ fn text_and_styles() {
 }
 
 fn paths_and_folds() {
-    let doc = view(SAMPLE, false, null(), None);
+    let doc = view(SAMPLE, false, None, None);
     assert_eq!(doc.path_of("# top"), None);
     assert_eq!(doc.path_of("title"), Some("title"));
     assert_eq!(doc.path_of("[servers]"), Some("servers"));
@@ -130,7 +108,7 @@ fn paths_and_folds() {
     let fold = Fold::new(1);
     fold.toggle("servers");
     fold.toggle("servers.alpha"); // the array stays folded by the level
-    let folded = view(SAMPLE, false, fold.ptr(), None);
+    let folded = view(SAMPLE, false, Some(fold.get()), None);
     assert_eq!(
         folded.text(),
         "# top\n\
@@ -155,38 +133,38 @@ fn errors() {
         "a =\n", "a = 1 2\n", "[[a]\n", "= 1\n", "a = {b = 1\n", "a = yes\n", "plain text\n",
     ];
     for bad in BAD {
-        let doc = Doc::new();
-        let (ok, error) = append(&doc, bad.as_bytes(), false, null(), None);
+        let mut doc = Doc::new();
+        let (ok, error) = append(&mut doc, bad.as_bytes(), false, None, None);
         assert!(!ok, "{bad:?}");
         assert!(error.is_some());
         assert_eq!(doc.text().len(), 0);
     }
-    let doc = Doc::new();
-    let (ok, error) = append(&doc, &b"a = 1\nb = 2 3\n"[..14], false, null(), None);
+    let mut doc = Doc::new();
+    let (ok, error) = append(&mut doc, &b"a = 1\nb = 2 3\n"[..14], false, None, None);
     assert!(!ok);
     assert_eq!(error.as_deref(), Some("line 2, column 7: expected the end of the line"));
     // Comments only, CRLF line ends, no final line break
-    let _comments = view("# nothing yet\n", false, null(), None);
-    let crlf = view("[a]\r\nb = 1\r\n", false, null(), None);
+    let _comments = view("# nothing yet\n", false, None, None);
+    let crlf = view("[a]\r\nb = 1\r\n", false, None, None);
     assert_eq!(crlf.text(), "[a]\nb = 1\n");
-    let last = view("a = 1", false, null(), None);
+    let last = view("a = 1", false, None, None);
     assert_eq!(last.text(), "a = 1\n");
 }
 
 fn cut() {
     let mut info = TomlViewInfo::default();
     // The incomplete last line is left out
-    let line = view("[a]\nb = 1\nc = \"lo", true, null(), Some(&mut info));
+    let line = view("[a]\nb = 1\nc = \"lo", true, None, Some(&mut info));
     assert_eq!(line.text(), "[a]\nb = 1\n…\n");
-    assert!(info.cut == 0);
+    assert!(!info.cut);
     // An array and a string still open at the cut
-    let array = view("[a]\nlist = [\n  1,\n  2,\n  3", true, null(), Some(&mut info));
+    let array = view("[a]\nlist = [\n  1,\n  2,\n  3", true, None, Some(&mut info));
     assert_eq!(array.text(), "[a]\nlist = [\n  1,\n  2,\n…\n");
-    assert!(info.cut != 0);
+    assert!(info.cut);
     assert!(array.fold_find("a.list").is_some());
-    let text = view("s = \"\"\"\none\ntw", true, null(), Some(&mut info));
+    let text = view("s = \"\"\"\none\ntw", true, None, Some(&mut info));
     assert_eq!(text.text(), "s = \"\"\"\none\n…\n");
-    assert!(info.cut != 0);
+    assert!(info.cut);
 }
 
 fn auto_level() {
@@ -196,63 +174,39 @@ fn auto_level() {
         big.push_str(&format!("[t{i}]\na = 1\n[t{i}.sub]\nb = 2\nc = 3\nd = 4\n"));
     }
     let mut info = TomlViewInfo::default();
-    let doc = view(&big, false, null(), Some(&mut info));
+    let doc = view(&big, false, None, Some(&mut info));
     assert_eq!(info.level, 2);
     assert!(doc.text().starts_with("Long document"));
     assert!(doc.fold_find("t7.sub").unwrap().folded != 0);
     assert!(doc.fold_find("t7").unwrap().folded == 0);
 }
 
-type BuildFn = unsafe extern "C" fn(
-    *mut lookin::preview::preview_doc::PreviewDoc,
-    *const c_char,
-    usize,
-    lookin::glib::Gboolean,
-    *const PreviewFold,
-    *const c_char,
-    *mut *mut std::ffi::c_void,
-) -> lookin::glib::Gboolean;
+type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;
 
 /// toml_view_build() / toml_view_build_tree(): (ok, error set)
-fn build_with(f: BuildFn, doc: &Doc, text: &[u8], cut: bool, note: Option<&str>, want_error: bool) -> (bool, bool) {
-    let n = note.map(cstr);
-    let mut error: *mut GError = null_mut();
-    // SAFETY: a live document; len bytes; NULL or a C string; the error
-    // handed over and freed
-    unsafe {
-        let ok = f(
-            doc.ptr(),
-            text.as_ptr().cast(),
-            text.len(),
-            cut.into(),
-            null(),
-            n.as_ref().map_or(null(), |n| n.as_ptr()),
-            if want_error { (&mut error as *mut *mut GError).cast() } else { null_mut() },
-        ) != 0;
-        let had = !error.is_null();
-        if had {
-            g_error_free(error);
-        }
-        (ok, had)
+fn build_with(f: BuildFn, doc: &mut Doc, text: &[u8], cut: bool, note: Option<&str>) -> (bool, bool) {
+    match f(&mut doc.writer(), text, cut, None, note.map(str::as_bytes)) {
+        Ok(()) => (true, false),
+        Err(m) => (false, !m.is_empty()),
     }
 }
 
 fn build() {
-    let doc = Doc::new();
-    assert!(build_with(toml_view_build, &doc, &b"[a]\n[b]\nc = 1\n"[..14], false, None, false).0);
+    let mut doc = Doc::new();
+    assert!(build_with(toml_view_build, &mut doc, &b"[a]\n[b]\nc = 1\n"[..14], false, None).0);
     assert_eq!(doc.text(), "TOML · 2 tables\n\n[a]\n[b]\nc = 1\n");
     assert!(doc.get().monospace != 0);
     assert!(doc.fold_find("b").is_some());
     assert!(doc.fold_find("a").is_none()); // on one line: nothing to fold
-    let keys = Doc::new();
-    assert!(build_with(toml_view_build, &keys, &b"a = 1\n"[..6], false, Some("Note."), false).0);
+    let mut keys = Doc::new();
+    assert!(build_with(toml_view_build, &mut keys, &b"a = 1\n"[..6], false, Some("Note.")).0);
     assert_eq!(keys.text(), "TOML · 1 key\nNote.\n\na = 1\n");
 }
 
 fn tree() {
     let text = "# c\na.b = 1 # n\n[x.y]\nz = [1, {k = true}]\n[x]\nw = 'q'\n[[t]]\nn = 1\n[[t]]\n";
-    let doc = Doc::new();
-    assert!(build_with(toml_view_build_tree, &doc, text.as_bytes(), false, None, false).0);
+    let mut doc = Doc::new();
+    assert!(build_with(toml_view_build_tree, &mut doc, text.as_bytes(), false, None).0);
     assert_eq!(
         doc.text(),
         "TOML · 4 tables\n\n\
@@ -274,12 +228,12 @@ fn tree() {
     assert!(doc.fold_find("t[0]").is_some());
 
     // Cut: the last line is left out, "…" after the rest
-    let part = Doc::new();
-    assert!(build_with(toml_view_build_tree, &part, b"[a]\nb = 1\nc = 2", true, None, false).0);
+    let mut part = Doc::new();
+    assert!(build_with(toml_view_build_tree, &mut part, b"[a]\nb = 1\nc = 2", true, None).0);
     assert!(part.text().ends_with("▾ a    1 key\n    b  1\n…\n"));
 
-    let bad = Doc::new();
-    let (ok, had_error) = build_with(toml_view_build_tree, &bad, &b"[a\n"[..3], false, None, true);
+    let mut bad = Doc::new();
+    let (ok, had_error) = build_with(toml_view_build_tree, &mut bad, &b"[a\n"[..3], false, None);
     assert!(!ok);
     assert!(had_error);
 }

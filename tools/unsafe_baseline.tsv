@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	19940	37798	6846	0	0	264
+# total	19932	37751	6842	0	0	264
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -224,7 +224,6 @@ rust/lookin/src/formats/json_view.rs	33	75	15	0	0	0
 rust/lookin/src/formats/notebook.rs	17	38	6	0	0	0
 rust/lookin/src/formats/parquet_codec.rs	1	2	0	0	0	0
 rust/lookin/src/formats/sqlite_view.rs	18	67	4	0	0	0
-rust/lookin/src/formats/toml_view.rs	7	31	3	0	0	0
 rust/lookin/src/formats/yaml_view.rs	21	33	3	0	0	0
 rust/lookin/src/formats/zip_reader.rs	17	66	9	0	0	0
 rust/lookin/src/formats/zip_xml.rs	11	61	9	0	0	0
@@ -700,7 +699,6 @@ rust/lookin/tests/unit/formats/cert_view.rs	7	26	0	0	0	0
 rust/lookin/tests/unit/formats/json_view.rs	11	18	0	0	0	0
 rust/lookin/tests/unit/formats/notebook.rs	5	8	0	0	0	0
 rust/lookin/tests/unit/formats/sqlite_view.rs	5	5	0	0	0	0
-rust/lookin/tests/unit/formats/toml_view.rs	3	16	1	0	0	0
 rust/lookin/tests/unit/formats/yaml_view.rs	5	17	1	0	0	0
 rust/lookin/tests/unit/formats/zip_reader.rs	29	25	0	0	0	0
 rust/lookin/tests/unit/games/dunnet.rs	7	7	0	0	0	0
@@ -881,7 +879,7 @@ rust/lookin/tests/unit/support/mod.rs	21	11	0	0	0	0
 rust/lookin/tests/unit/support/msg_builder.rs	0	1	0	0	0	0
 rust/lookin/tests/unit/support/ole_builder.rs	6	17	0	0	0	0
 rust/lookin/tests/unit/support/org_test_util.rs	5	7	0	0	0	0
-rust/lookin/tests/unit/support/preview_doc.rs	10	6	0	0	0	0
+rust/lookin/tests/unit/support/preview_doc.rs	12	6	0	0	0	0
 rust/lookin/tests/unit/support/runner.rs	5	5	1	0	0	1
 rust/lookin/tests/unit/support/saved_layout.rs	4	7	0	0	0	0
 rust/lookin/tests/unit/support/sftp_test_server.rs	19	20	0	0	0	0

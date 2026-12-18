@@ -171,7 +171,13 @@ pub unsafe extern "C" fn code_lint_check(path: *const c_char, text: *const c_cha
     let mut message: Option<Vec<u8>> = None;
     let ok = match file_kind_from_name(path) {
         KIND_JSON => json_view_append(doc, text, len, null_mut(), &mut err),
-        KIND_TOML => toml_view_append(doc, text, len, 0, std::ptr::null(), null_mut(), &mut err),
+        KIND_TOML => match toml_view_append(&mut crate::preview::preview_doc::DocWriter::from_raw(doc), t, false, None) {
+            Ok(_) => 1,
+            Err(m) => {
+                message = Some(m).filter(|m| !m.is_empty());
+                0
+            }
+        },
         KIND_YAML => yaml_view_append(doc, text, len, 0, std::ptr::null(), null_mut(), &mut err),
         KIND_XML => match xml_view_append(&mut crate::preview::preview_doc::DocWriter::from_raw(doc), t, false, None) {
             Ok(_) => 1,

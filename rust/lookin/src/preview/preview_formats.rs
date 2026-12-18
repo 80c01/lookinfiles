@@ -405,7 +405,7 @@ fn data_builder_for(kind: c_int) -> Option<DataBuild> {
     match kind {
         kind::JSON => Some(DataBuild::C(json_view::json_view_build)),
         kind::XML => Some(DataBuild::Safe(xml_view::xml_view_build)),
-        kind::TOML => Some(DataBuild::C(toml_view::toml_view_build)),
+        kind::TOML => Some(DataBuild::Safe(toml_view::toml_view_build)),
         kind::YAML => Some(DataBuild::C(yaml_view::yaml_view_build)),
         _ => None,
     }
@@ -418,7 +418,7 @@ fn data_tree_builder_for(kind: c_int) -> Option<DataBuild> {
         kind::JSON => Some(DataBuild::C(json_view::json_view_build_tree)),
         kind::XML => Some(DataBuild::Safe(xml_view::xml_view_build_tree)),
         kind::YAML => Some(DataBuild::C(yaml_view::yaml_view_build_tree)),
-        kind::TOML => Some(DataBuild::C(toml_view::toml_view_build_tree)),
+        kind::TOML => Some(DataBuild::Safe(toml_view::toml_view_build_tree)),
         _ => None,
     }
 }
