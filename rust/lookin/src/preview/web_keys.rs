@@ -2,10 +2,6 @@
 
 use crate::glib::Gboolean;
 
-extern "C" {
-    fn gdk_keyval_to_lower(keyval: u32) -> u32;
-}
-
 use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
 use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
 
@@ -44,17 +40,23 @@ fn page_ctrl_key(lower: u32) -> bool {
     )
 }
 
-#[no_mangle]
-pub extern "C" fn web_keys_for_app(keyval: u32, mods: u32) -> Gboolean {
+/// Whether the key (GDK key value and modifier mask) goes to the
+/// application rather than to the page
+pub fn web_keys_for_app(keyval: u32, mods: u32) -> bool {
     if keyval == 0 {
-        return 0;
+        return false;
     }
     if mods & ALT_MASK != 0 {
-        return 1; // Alt+digit, Alt+Left, Ctrl+Alt+Arrow...
+        return true; // Alt+digit, Alt+Left, Ctrl+Alt+Arrow...
     }
     if mods & CONTROL_MASK != 0 {
-        // SAFETY: a pure GDK function on a number
-        return !page_ctrl_key(unsafe { gdk_keyval_to_lower(keyval) }) as Gboolean;
+        return !page_ctrl_key(crate::gdk::to_lower(keyval));
     }
-    ((key::F1..=key::F11).contains(&keyval) && keyval != key::F3 && keyval != key::F7) as Gboolean
+    (key::F1..=key::F11).contains(&keyval) && keyval != key::F3 && keyval != key::F7
+}
+
+/// web_keys_for_app() for the C web engine of Windows (web_engine_win.c)
+#[export_name = "web_keys_for_app"]
+extern "C" fn web_keys_for_app_c(keyval: u32, mods: u32) -> Gboolean {
+    web_keys_for_app(keyval, mods) as Gboolean
 }

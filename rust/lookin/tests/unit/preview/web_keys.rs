@@ -12,7 +12,7 @@ pub const SUITE: Suite = Suite {
 };
 
 fn app(key: u32, mods: u32) -> bool {
-    web_keys_for_app(key, mods) != 0
+    web_keys_for_app(key, mods)
 }
 
 const CTRL: u32 = GDK_CONTROL_MASK;
