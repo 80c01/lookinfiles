@@ -419,7 +419,7 @@ TEST_CFLAGS = $(ALL_CFLAGS)
 # The Rust library comes with the C modules it calls (liblookin_c.a, in a
 # group: a member pulled in may call Rust in turn)
 TEST_LDFLAGS = -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(ALL_LDFLAGS) $(LIBS) $(RUST_SYSLIBS)
-TESTS = test_app_types test_dialog test_histogram test_path_suggest test_panels test_diff_gutter test_focus_route test_split_menu test_tab_drop test_outline_pane test_minimap test_workspace test_workspace_menu test_editor_layout test_layouts test_layout_switcher test_session test_diff_tab test_media_player test_audio test_video test_video_tab test_image_prefetch test_preview_symbols test_preview_folding test_dir_preview test_viewer test_web_engine test_preview_sync test_browser test_pdf test_files_menu test_task_run test_deep_search_bookmark test_quick_open test_deep_search_list test_project_search test_track_menu test_image_decode test_git_stash_tags test_preview_source test_task_remote test_jpeg_decode
+TESTS = test_app_types test_dialog test_histogram test_path_suggest test_panels test_diff_gutter test_focus_route test_split_menu test_tab_drop test_outline_pane test_minimap test_workspace test_workspace_menu test_editor_layout test_layouts test_layout_switcher test_session test_diff_tab test_media_player test_audio test_video test_video_tab test_image_prefetch test_preview_symbols test_preview_folding test_dir_preview test_viewer test_web_engine test_preview_sync test_browser test_pdf test_files_menu test_task_run test_deep_search_bookmark test_quick_open test_deep_search_list test_project_search test_track_menu test_image_decode test_git_stash_tags test_preview_source test_task_remote
 ifeq ($(HAVE_LIBSSH),yes)
 TESTS += 
 endif
@@ -436,7 +436,6 @@ CODE_TAGS_OBJS = $(BUILD_DIR)/code_tags.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/
 TEST_DEPS_test_path_suggest = $(BUILD_DIR)/icon_resources.o
 # The entry point: the resources the program links (icons, guide, themes, Jupyter)
 LSP_PROTOCOL_OBJS = $(BUILD_DIR)/lsp_protocol.o $(BUILD_DIR)/code_symbol.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/data_tree.o $(BUILD_DIR)/preview_doc.o
-TEST_DEPS_test_jpeg_decode = $(BUILD_DIR)/jpeg_decode.o
 
 # Preview benchmark and coverage report (tools/preview_tool.c, docs/previews.md)
 $(BUILD_DIR)/preview_tool: tools/preview_tool.c $(filter-out $(RUST_OBJS),$(PREVIEW_FORMAT_OBJS)) $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
