@@ -286,7 +286,7 @@ Settled here so that every step is written the same way.
 - **Build.** The Makefile detects `pkg-config --exists libssh` like
   `HAVE_POPPLER` and defines `HAVE_LIBSSH`. Without it the link and
   the channel (`have_libssh` in the Rust) are not built, the dispatch code is under `#ifdef`, and
-  `test_ssh_link` / `test_ssh_channel` are not in `TESTS` (the test server
+  the ssh_link / ssh_channel / ssh_relay suites run no case (the test server
   needs `libssh/server.h`, part of `libssh-dev` and the MSYS2 package).
 
 ### Relay protocol (steps 3 and 4)
@@ -396,7 +396,7 @@ Settled here so that every step is written the same way.
   a relay that stops reading does not
   stall another channel of the same link, link lost gives exit 255.
 
-### Tests (`tests/test_ssh_link.c`, `tests/test_ssh_channel.c`)
+### Tests (`tests/test_ssh_link.c`, `rust/lookin/tests/unit/core/ssh_channel.rs`)
 
 The sandbox has no sshd. libssh ships a server API (`libssh/server.h`): a
 test server on a loopback port with a generated host key, password and
