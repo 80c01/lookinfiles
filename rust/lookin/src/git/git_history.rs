@@ -287,16 +287,15 @@ unsafe extern "C" fn show_thread(task: *mut gio::GTask, _source: *mut gobject::G
     if gio::g_task_return_error_if_cancelled(task) != FALSE {
         return;
     }
-    let text = git_show_commit(td.git_root, td.commit_hash);
+    let text = git_show_commit(crate::glib::cstr(td.git_root).unwrap_or_default(),
+                               crate::glib::cstr(td.commit_hash).unwrap_or_default());
     if gio::g_cancellable_is_cancelled(cancellable) != FALSE {
-        gffi::g_free(text.cast());
         gio::g_task_return_error_if_cancelled(task);
         return;
     }
-    td.diff_output = if text.is_null() {
-        gffi::g_strdup(tr_static("(No diff available or git error)"))
-    } else {
-        git_diff_text_cut(text, GIT_DIFF_MAX_LINES)
+    td.diff_output = match text {
+        None => gffi::g_strdup(tr_static("(No diff available or git error)")),
+        Some(text) => git_diff_text_cut(crate::glib::strdup(&text), GIT_DIFF_MAX_LINES),
     };
     gio::g_task_return_boolean(task, TRUE);
 }

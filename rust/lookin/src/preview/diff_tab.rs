@@ -618,7 +618,13 @@ unsafe extern "C" fn diff_worker(task: *mut gio::GTask, _source: *mut gobject::G
                 None => null_mut(),
             }
         } else {
-            git_read_head_blob((*td).right_path, &mut l_len)
+            match git_read_head_blob(crate::glib::cstr((*td).right_path).unwrap_or_default()) {
+                Some(blob) => {
+                    l_len = blob.len();
+                    crate::glib::strdup(&blob)
+                }
+                None => null_mut(),
+            }
         };
         if l_text.is_null() {
             l_text = glib::g_strdup(c"".as_ptr());

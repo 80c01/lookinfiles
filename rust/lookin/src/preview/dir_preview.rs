@@ -164,7 +164,8 @@ unsafe fn finish_listing(job: &mut DirPreviewJob, cancellable: *mut gio::GCancel
     }
     if gio::g_cancellable_is_cancelled(cancellable) == FALSE && !vfs_is_remote(crate::glib::cstr(job.full).unwrap_or_default()) {
         // remote: set with the job
-        job.branch = git_read_branch(job.full); // reads .git/HEAD, no subprocess
+        // reads .git/HEAD, no subprocess
+        job.branch = git_read_branch(crate::glib::cstr(job.full).unwrap_or_default()).map_or(null_mut(), |b| crate::glib::strdup(&b));
     }
 }
 

@@ -4,7 +4,7 @@ use super::DiffDelta;
 use crate::glib::{self, cstr, GString};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
-use crate::git::git_lib::{git_lib_open_raw, git_lib_patch_line, git_lib_short_id, git_lib_signature_date};
+use crate::git::git_lib::{git_lib_open, git_lib_patch_line, git_lib_short_id, git_lib_signature_date};
 
 type Repo = c_void;
 type Object = c_void;
@@ -77,7 +77,6 @@ const DIFF_FORMAT_PATCH: c_int = 1;
 type LineCb = unsafe extern "C" fn(*const c_void, *const c_void, *const c_void, *mut c_void) -> c_int;
 
 extern "C" {
-    fn git_repository_free(repo: *mut Repo);
     fn git_revparse_single(out: *mut *mut Object, repo: *mut Repo, spec: *const c_char) -> c_int;
     fn git_object_peel(out: *mut *mut Object, obj: *const Object, kind: c_int) -> c_int;
     fn git_object_free(object: *mut Object);
@@ -396,30 +395,31 @@ unsafe fn append_commit_diff(out: *mut GString, repo: *mut Repo, c: *mut Object)
     git_tree_free(tree);
 }
 
-/// # Safety
-/// `root` and `hash` are NULL or C strings
-pub unsafe extern "C" fn git_show_commit(root: *const c_char, hash: *const c_char) -> *mut c_char {
-    if cstr(hash).is_none_or(<[u8]>::is_empty) {
-        return null_mut();
+/// The text of `git show --stat --patch` of the commit hash names in the
+/// work tree at root, valid UTF-8; None if it cannot be read
+pub fn git_show_commit(root: &[u8], hash: &[u8]) -> Option<Vec<u8>> {
+    let hash = Some(glib::until_nul(hash)).filter(|h| !h.is_empty())?;
+    let repo = git_lib_open(root)?;
+    let hash = glib::cstring(hash);
+    let repo = repo.as_raw();
+    // SAFETY: the repository opened, kept until the end; a C string; the
+    // objects looked up freed here
+    unsafe {
+        let (mut obj, mut commit) = (null_mut(), null_mut());
+        let mut text = None;
+        if git_revparse_single(&mut obj, repo, hash.as_ptr()) == 0 && git_object_peel(&mut commit, obj, OBJECT_COMMIT) == 0 {
+            let mut header = Vec::new();
+            append_commit_header(&mut header, commit);
+            let out = glib::g_string_new(std::ptr::null());
+            append_bytes(out, &header);
+            append_commit_diff(out, repo, commit);
+            let s: &GString = &*out;
+            let len = s.len;
+            text = Some(glib::make_valid(if len == 0 { &[] } else { std::slice::from_raw_parts(s.str.cast::<u8>(), len) }));
+            glib::g_string_free(out, 1);
+        }
+        git_object_free(commit);
+        git_object_free(obj);
+        text
     }
-    let repo = git_lib_open_raw(root);
-    if repo.is_null() {
-        return null_mut();
-    }
-    let (mut obj, mut commit) = (null_mut(), null_mut());
-    let mut text = null_mut();
-    if git_revparse_single(&mut obj, repo, hash) == 0 && git_object_peel(&mut commit, obj, OBJECT_COMMIT) == 0 {
-        let mut header = Vec::new();
-        append_commit_header(&mut header, commit);
-        let out = glib::g_string_new(std::ptr::null());
-        append_bytes(out, &header);
-        append_commit_diff(out, repo, commit);
-        let s: &GString = &*out;
-        text = glib::g_utf8_make_valid(s.str, s.len as isize);
-        glib::g_string_free(out, 1);
-    }
-    git_object_free(commit);
-    git_object_free(obj);
-    git_repository_free(repo);
-    text
 }

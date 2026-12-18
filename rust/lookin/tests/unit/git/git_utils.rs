@@ -207,14 +207,18 @@ fn resolve_dir(fx: &Fixture) {
     assert!(call(git_resolve_dir, None).is_none());
 }
 
+fn read_branch_of(dir: &str) -> Option<String> {
+    git_read_branch(dir.as_bytes()).map(|b| String::from_utf8(b).unwrap())
+}
+
 fn read_branch(fx: &Fixture) {
     let head = make_path(fx, "repo/.git/HEAD", Some("ref: refs/heads/feature/x\n"));
     let repo = build(&[&fx.dir, "repo"]);
-    assert_eq!(call(git_read_branch, Some(&repo)).as_deref(), Some("feature/x"));
+    assert_eq!(read_branch_of(&repo).as_deref(), Some("feature/x"));
 
     // Detached HEAD: short SHA
     assert!(std::fs::write(&head, "0123456789abcdef0123456789abcdef01234567\n").is_ok());
-    assert_eq!(call(git_read_branch, Some(&repo)).as_deref(), Some("0123456"));
+    assert_eq!(read_branch_of(&repo).as_deref(), Some("0123456"));
 }
 
 /// A new repository with a work tree at dir
@@ -380,17 +384,9 @@ fn scan_statuses(fx: &Fixture) {
 }
 
 fn head_blob(path: &str, len: &mut usize) -> Option<Vec<u8>> {
-    let p = cstr(path);
-    // SAFETY: a C string, the length written; the blob of len bytes owned
-    unsafe {
-        let b = git_read_head_blob(p.as_ptr(), len);
-        if b.is_null() {
-            return None;
-        }
-        let v = CStr::from_ptr(b).to_bytes().to_vec();
-        gffi::g_free(b.cast());
-        Some(v)
-    }
+    let b = git_read_head_blob(path.as_bytes());
+    *len = b.as_ref().map_or(0, Vec::len);
+    b
 }
 
 fn read_head_blob(fx: &Fixture) {
@@ -644,9 +640,7 @@ fn read_log_path(fx: &Fixture) {
 }
 
 fn show(dir: &str, rev: &str) -> Option<String> {
-    let (d, r) = (cstr(dir), cstr(rev));
-    // SAFETY: C strings; the text owned
-    unsafe { owned(git_show_commit(d.as_ptr(), r.as_ptr())) }
+    git_show_commit(dir.as_bytes(), rev.as_bytes()).map(|t| String::from_utf8(t).unwrap())
 }
 
 fn show_commit(fx: &Fixture) {
@@ -745,8 +739,7 @@ fn relative_date() {
         (3000 * 86400, "8 years ago"),
     ];
     for (seconds, want) in CASES {
-        // SAFETY: the text owned
-        assert_eq!(unsafe { owned(git_relative_date(seconds)) }.as_deref(), Some(want));
+        assert_eq!(git_relative_date(seconds).to_str(), Ok(want));
     }
 }
 
@@ -810,14 +803,16 @@ fn list_branches(fx: &Fixture) {
 }
 
 fn checkout(dir: Option<&str>, branch: &str, err: &mut Option<String>) -> bool {
-    let d = dir.map(cstr);
-    let b = cstr(branch);
-    let mut e: *mut c_char = null_mut();
-    // SAFETY: NULL or a C string, a C string, the message written
-    let ok = unsafe { git_checkout_branch(d.as_ref().map_or(null(), |d| d.as_ptr()), b.as_ptr(), &mut e) } != 0;
-    // SAFETY: NULL or a message owned
-    *err = unsafe { owned(e) };
-    ok
+    match git_checkout_branch(dir.unwrap_or_default().as_bytes(), branch.as_bytes()) {
+        Ok(()) => {
+            *err = None;
+            true
+        }
+        Err(e) => {
+            *err = Some(String::from_utf8(e).unwrap());
+            false
+        }
+    }
 }
 
 fn checkout_branch(fx: &Fixture) {
@@ -837,7 +832,7 @@ fn checkout_branch(fx: &Fixture) {
     assert!(checkout(Some(&repo_dir), "feature-x", &mut err));
     assert!(err.is_none());
 
-    assert_eq!(call(git_read_branch, Some(&repo_dir)).as_deref(), Some("feature-x"));
+    assert_eq!(read_branch_of(&repo_dir).as_deref(), Some("feature-x"));
 
     // Checkout invalid branch fails
     assert!(!checkout(Some(&repo_dir), "nonexistent", &mut err));

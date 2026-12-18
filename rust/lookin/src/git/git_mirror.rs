@@ -400,16 +400,5 @@ pub fn git_mirror_head_blob(path: &[u8], cancel: Option<&gio::Cancellable>) -> O
 
 /// git_read_head_blob() of path
 fn head_blob(path: &[u8]) -> Option<Vec<u8>> {
-    let p = cstring(path);
-    let mut len = 0usize;
-    // SAFETY: a C string, a length location; the text is new or NULL
-    unsafe {
-        let text = git_read_head_blob(p.as_ptr(), &mut len);
-        if text.is_null() {
-            return None;
-        }
-        let out = std::slice::from_raw_parts(text.cast::<u8>(), len).to_vec();
-        glib::g_free(text.cast());
-        Some(out)
-    }
+    git_read_head_blob(path)
 }

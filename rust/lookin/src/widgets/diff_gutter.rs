@@ -230,11 +230,6 @@ unsafe fn on_buffer_changed(g: G) {
     }));
 }
 
-/// A blob of git_read_head_blob(), carried back from the worker
-struct Blob(*mut c_char, usize);
-// SAFETY: g_malloc'd memory, owned by whoever holds the value
-unsafe impl Send for Blob {}
-
 unsafe fn start_head_read(g: G) {
     if let Some(c) = (*g).cancelled.take() {
         c.set(true);
@@ -247,43 +242,33 @@ unsafe fn start_head_read(g: G) {
     let held: gtk4::TextView = view(g).clone();
     mainloop::run_in_thread(
         move || {
-            let mut len = 0usize;
-            // SAFETY: a C string, a writable length
-            let mut blob = unsafe { git_read_head_blob(path.as_ptr(), &mut len) };
-            if !blob.is_null() && len > MAX_BYTES {
-                // SAFETY: g_malloc'd by git_read_head_blob()
-                unsafe { g_free(blob.cast()) };
-                blob = null_mut();
-            }
-            Blob(blob, len)
+            git_read_head_blob(path.to_bytes()).filter(|b| b.len() <= MAX_BYTES)
         },
-        move |blob: Blob| {
+        move |blob: Option<Vec<u8>>| {
             // SAFETY: the gutter is looked up again on the live view
             unsafe { on_head_read(&held, &cancelled, generation, blob) };
         },
     );
 }
 
-unsafe fn on_head_read(held: &gtk4::TextView, cancelled: &Cell<bool>, generation: u32, blob: Blob) {
-    let Blob(data, len) = blob;
+unsafe fn on_head_read(held: &gtk4::TextView, cancelled: &Cell<bool>, generation: u32, blob: Option<Vec<u8>>) {
     let g = gutter_of(held.upcast_ref::<gtk4::Widget>().to_glib_none().0);
     if cancelled.get() || g.is_null() || generation != (*g).generation {
-        g_free(data.cast());
         return;
     }
     // Files changed elsewhere, HEAD did not: the marks are still right (the
     // line diff runs on the UI thread, not worth repeating)
-    if !(*g).base.is_null()
-        && !data.is_null()
-        && (*g).base_len == len
-        && std::slice::from_raw_parts((*g).base as *const u8, len) == std::slice::from_raw_parts(data as *const u8, len)
-    {
-        g_free(data.cast());
-        return;
+    if let Some(data) = &blob {
+        if !(*g).base.is_null()
+            && (*g).base_len == data.len()
+            && std::slice::from_raw_parts((*g).base as *const u8, data.len()) == data.as_slice()
+        {
+            return;
+        }
     }
     g_free((*g).base.cast());
-    (*g).base = data;
-    (*g).base_len = len;
+    (*g).base_len = blob.as_ref().map_or(0, Vec::len);
+    (*g).base = blob.map_or(null_mut(), |b| crate::glib::strdup(&b));
     recompute(g);
 }
 

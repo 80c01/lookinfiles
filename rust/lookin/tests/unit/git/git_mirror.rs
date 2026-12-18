@@ -1,6 +1,6 @@
 //! git_mirror: the listing, and the copy read from a tar stream.
 
-use crate::support::{cstr, owned, tmp_dir, Suite};
+use crate::support::{cstr, tmp_dir, Suite};
 use gtk4::gio;
 use gtk4::prelude::*;
 use lookin::git::git_log::git_read_log;
@@ -122,12 +122,9 @@ fn copy_readable() {
     let _ = p.wait(gio::Cancellable::NONE);
     assert!(files > 3);
     let copy = cstr(base.join("copy").to_str().unwrap());
-    // SAFETY: a C string; the results are handed over
-    unsafe {
-        assert_eq!(owned(git_read_branch(copy.as_ptr())).as_deref(), Some("main"));
-        let log = git_read_log(copy.to_bytes(), 0, 10, None, None, false, None);
-        assert!(log.is_some());
-        assert_eq!(log.unwrap().0.len(), 1);
-    }
+    assert_eq!(git_read_branch(copy.to_bytes()).as_deref(), Some(&b"main"[..]));
+    let log = git_read_log(copy.to_bytes(), 0, 10, None, None, false, None);
+    assert!(log.is_some());
+    assert_eq!(log.unwrap().0.len(), 1);
     let _ = std::fs::remove_dir_all(&base);
 }

@@ -13,7 +13,7 @@ use std::ptr::{null, null_mut};
 #[path = "git_utils_show.rs"]
 mod show;
 pub use show::git_show_commit;
-use crate::git::git_lib::git_lib_open_raw;
+use crate::git::git_lib::{git_lib_open, git_lib_open_raw};
 
 type Repo = c_void;
 type Reference = c_void;
@@ -169,7 +169,6 @@ const FILE_IGNORED: c_int = 2;
 const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 const G_FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 
-type GitKindFunc = unsafe extern "C" fn(*const c_char, c_int, *mut c_void) -> Gboolean;
 type GitFileFunc = unsafe extern "C" fn(*const c_char, *mut c_void) -> Gboolean;
 
 extern "C" {
@@ -606,11 +605,11 @@ pub unsafe extern "C" fn git_resolve_dir(git_root: *const c_char) -> *mut c_char
     out(cstr(git_root).and_then(resolve_dir))
 }
 
-/// # Safety
-/// `dir` is NULL or a C string
-pub unsafe extern "C" fn git_read_branch(dir: *const c_char) -> *mut c_char {
-    let Some(git_dir) = cstr(dir).and_then(find_root).and_then(|root| resolve_dir(&root)) else { return null_mut() };
-    let Some(head) = contents(&build(&git_dir, b"HEAD")) else { return null_mut() };
+/// The branch checked out in the repository dir is in (from .git/HEAD,
+/// no subprocess), the short hash of a detached HEAD; None outside one
+pub fn git_read_branch(dir: &[u8]) -> Option<Vec<u8>> {
+    let git_dir = find_root(glib::until_nul(dir)).and_then(|root| resolve_dir(&root))?;
+    let head = contents(&build(&git_dir, b"HEAD"))?;
     let head = strip(&head);
     let branch = if let Some(b) = head.strip_prefix(b"ref: refs/heads/") {
         Some(b)
@@ -621,7 +620,7 @@ pub unsafe extern "C" fn git_read_branch(dir: *const c_char) -> *mut c_char {
     } else {
         None
     };
-    out(branch.map(<[u8]>::to_vec))
+    branch.map(<[u8]>::to_vec)
 }
 
 /// A branch of a repository
@@ -722,25 +721,22 @@ unsafe fn last_error(fallback: &[u8]) -> Vec<u8> {
     }
 }
 
-/// # Safety
-/// `dir` and `branch_name` are NULL or C strings; `error_msg` NULL or writable
-pub unsafe extern "C" fn git_checkout_branch(dir: *const c_char, branch_name: *const c_char, error_msg: *mut *mut c_char) -> Gboolean {
-    let fail = move |msg: Vec<u8>| {
-        if !error_msg.is_null() {
-            *error_msg = strdup(&msg);
-        }
-        0
-    };
-    if !error_msg.is_null() {
-        *error_msg = null_mut();
+/// Check out branch_name (a remote-tracking one: a local branch made on it)
+/// in the repository dir is in; Err: why not
+pub fn git_checkout_branch(dir: &[u8], branch_name: &[u8]) -> Result<(), Vec<u8>> {
+    let name = glib::until_nul(branch_name);
+    if name.is_empty() {
+        return Err(b"Invalid argument".to_vec());
     }
-    let (Some(d), Some(name)) = (cstr(dir), cstr(branch_name).filter(|n| !n.is_empty())) else { return fail(b"Invalid argument".to_vec()) };
-    let Some(root) = find_root(d) else { return fail(b"Not in a Git repository".to_vec()) };
-    let c_root = glib::cstring(&root);
-    let repo = git_lib_open_raw(c_root.as_ptr());
-    if repo.is_null() {
-        return fail(b"Failed to open repository".to_vec());
-    }
+    let Some(root) = find_root(glib::until_nul(dir)) else { return Err(b"Not in a Git repository".to_vec()) };
+    let Some(repo) = git_lib_open(&root) else { return Err(b"Failed to open repository".to_vec()) };
+    let branch = glib::cstring(name);
+    // SAFETY: the repository opened, kept until the end; a C string
+    unsafe { checkout(repo.as_raw(), &branch) }
+}
+
+unsafe fn checkout(repo: *mut Repo, branch: &CStr) -> Result<(), Vec<u8>> {
+    let (branch_name, name) = (branch.as_ptr(), branch.to_bytes());
 
     let mut branch_ref: *mut Reference = null_mut();
     if git_branch_lookup(&mut branch_ref, repo, branch_name, BRANCH_LOCAL) != 0 {
@@ -765,17 +761,14 @@ pub unsafe extern "C" fn git_checkout_branch(dir: *const c_char, branch_name: *c
         }
     }
     if branch_ref.is_null() {
-        let msg = last_error(b"Branch not found");
-        git_repository_free(repo);
-        return fail(msg);
+        return Err(last_error(b"Branch not found"));
     }
 
     let mut treeish: *mut Object = null_mut();
     if git_reference_peel(&mut treeish, branch_ref, OBJECT_COMMIT) != 0 {
         let msg = last_error(b"Failed to resolve commit");
         git_reference_free(branch_ref);
-        git_repository_free(repo);
-        return fail(msg);
+        return Err(msg);
     }
     let mut opts: CheckoutOptions = std::mem::zeroed();
     git_checkout_options_init(&mut opts, 1);
@@ -785,16 +778,14 @@ pub unsafe extern "C" fn git_checkout_branch(dir: *const c_char, branch_name: *c
     if err != 0 {
         let msg = last_error(b"Conflict prevents checkout");
         git_reference_free(branch_ref);
-        git_repository_free(repo);
-        return fail(msg);
+        return Err(msg);
     }
     let err = git_repository_set_head(repo, git_reference_name(branch_ref));
     git_reference_free(branch_ref);
-    git_repository_free(repo);
     if err != 0 {
-        return fail(last_error(b"Failed to set HEAD"));
+        return Err(last_error(b"Failed to set HEAD"));
     }
-    1
+    Ok(())
 }
 
 /// # Safety
@@ -854,23 +845,21 @@ pub unsafe extern "C" fn git_read_ahead_behind(dir: *const c_char, ahead: *mut c
     ok
 }
 
-/// # Safety
-/// `path` is NULL or a C string; `len` writable
-pub unsafe extern "C" fn git_read_head_blob(path: *const c_char, len: *mut usize) -> *mut c_char {
-    *len = 0;
-    if path.is_null() {
-        return null_mut();
-    }
-    let full = glib::take(g_canonicalize_filename(path, null())).unwrap_or_default();
-    let Some(root) = find_root(&dirname(&full)) else { return null_mut() };
-    let Some(rel) = path_below(&root, &full) else { return null_mut() };
-    let c_root = glib::cstring(&root);
-    let repo = git_lib_open_raw(c_root.as_ptr());
-    if repo.is_null() {
-        return null_mut();
-    }
-    let c_rel = glib::cstring(&rel);
-    let mut result = null_mut();
+/// The content of path at HEAD (up to its first NUL), None if it is not
+/// in HEAD of a repository
+pub fn git_read_head_blob(path: &[u8]) -> Option<Vec<u8>> {
+    let path = Some(glib::until_nul(path)).filter(|p| !p.is_empty())?;
+    let full = canonical(path);
+    let root = find_root(&dirname(&full))?;
+    let rel = path_below(&root, &full)?;
+    let repo = git_lib_open(&root)?;
+    let rel = glib::cstring(&rel);
+    // SAFETY: the repository opened, kept until the end; a C string
+    unsafe { head_blob(repo.as_raw(), &rel) }
+}
+
+unsafe fn head_blob(repo: *mut Repo, c_rel: &CStr) -> Option<Vec<u8>> {
+    let mut result = None;
     let (mut tree, mut entry, mut blob) = (null_mut(), null_mut(), null_mut());
     if git_revparse_single(&mut tree, repo, c"HEAD^{tree}".as_ptr()) == 0
         && git_tree_entry_bypath(&mut entry, tree, c_rel.as_ptr()) == 0
@@ -879,14 +868,11 @@ pub unsafe extern "C" fn git_read_head_blob(path: *const c_char, len: *mut usize
     {
         let size = git_blob_rawsize(blob) as usize;
         let raw = if size == 0 { &[][..] } else { std::slice::from_raw_parts(git_blob_rawcontent(blob).cast::<u8>(), size) };
-        let text = glib::until_nul(raw);
-        *len = text.len();
-        result = strdup(text);
+        result = Some(glib::until_nul(raw).to_vec());
     }
     git_blob_free(blob);
     git_tree_entry_free(entry);
     git_object_free(tree);
-    git_repository_free(repo);
     result
 }
 
@@ -910,13 +896,12 @@ pub struct GitCommitInfo {
 }
 
 /// printf of a translated "%d ..." format
-fn printf_d(format: &CStr, v: c_int) -> *mut c_char {
-    // SAFETY: a format taking one int
-    unsafe { glib::g_strdup_printf(format.as_ptr(), v) }
+fn printf_d(format: &CStr, v: c_int) -> CString {
+    glib::cstring(&glib::printf(format, &[glib::Arg::D(v)]))
 }
 
 /// "3 days ago"
-fn units_ago(n: i64, unit: usize) -> *mut c_char {
+fn units_ago(n: i64, unit: usize) -> CString {
     let k = n as std::ffi::c_ulong as u64;
     let format = match unit {
         0 => ntr("%d second ago", "%d seconds ago", k),
@@ -930,8 +915,9 @@ fn units_ago(n: i64, unit: usize) -> *mut c_char {
     printf_d(&format, n as c_int)
 }
 
-/// Same steps and rounding as git (show_date_relative() in date.c)
-pub extern "C" fn git_relative_date(seconds: i64) -> *mut c_char {
+/// "2 days ago" for seconds ago, with the same steps and rounding as git
+/// (show_date_relative() in date.c)
+pub fn git_relative_date(seconds: i64) -> CString {
     const SECOND: usize = 0;
     const MINUTE: usize = 1;
     const HOUR: usize = 2;
@@ -940,7 +926,7 @@ pub extern "C" fn git_relative_date(seconds: i64) -> *mut c_char {
     const MONTH: usize = 5;
     const YEAR: usize = 6;
     if seconds < 0 {
-        return strdup(tr("in the future").as_bytes());
+        return tr("in the future");
     }
     let mut diff = seconds;
     if diff < 90 {
@@ -970,26 +956,12 @@ pub extern "C" fn git_relative_date(seconds: i64) -> *mut c_char {
         if months == 0 {
             return units_ago(years, YEAR);
         }
-        // SAFETY: new strings, freed here
-        unsafe {
-            let y = glib::take(printf_d(&ntr("%d year", "%d years", years as std::ffi::c_ulong as u64), years as c_int)).unwrap_or_default();
-            let m = glib::take(printf_d(&ntr("%d month", "%d months", months as std::ffi::c_ulong as u64), months as c_int)).unwrap_or_default();
-            let (y, m) = (glib::cstring(&y), glib::cstring(&m));
-            // TRANSLATORS: "1 year, 2 months ago"
-            return glib::g_strdup_printf(tr("%1$s, %2$s ago").as_ptr(), y.as_ptr(), m.as_ptr());
-        }
+        let y = printf_d(&ntr("%d year", "%d years", years as std::ffi::c_ulong as u64), years as c_int);
+        let m = printf_d(&ntr("%d month", "%d months", months as std::ffi::c_ulong as u64), months as c_int);
+        // TRANSLATORS: "1 year, 2 months ago"
+        return glib::cstring(&glib::printf(&tr("%1$s, %2$s ago"), &[glib::Arg::S(y.to_bytes()), glib::Arg::S(m.to_bytes())]));
     }
     units_ago((diff + 183) / 365, YEAR)
-}
-
-/// # Safety
-/// `root` is a C string; `func` is called with `data`
-pub unsafe extern "C" fn git_list_files_by_kind(root: *const c_char, with_ignored: Gboolean, func: GitKindFunc, data: *mut c_void) -> Gboolean {
-    let mut each = |rel: &[u8], kind: c_int| {
-        let rel = glib::cstring(rel);
-        func(rel.as_ptr(), kind, data) != 0
-    };
-    list_files_by_kind(cstr(root).unwrap_or_default(), with_ignored != 0, &mut each) as Gboolean
 }
 
 /// Call func on each file of the work tree of root, '/'-separated relative
@@ -1059,19 +1031,12 @@ unsafe fn list_files_by_kind_git(root: *const c_char, with_ignored: bool, func: 
     true
 }
 
-struct AnyKind {
-    func: GitFileFunc,
-    data: *mut c_void,
-}
-
-unsafe extern "C" fn any_kind(rel: *const c_char, _kind: c_int, data: *mut c_void) -> Gboolean {
-    let a = &*data.cast::<AnyKind>();
-    (a.func)(rel, a.data)
-}
-
 /// # Safety
 /// `root` is a C string; `func` is called with `data`
 pub unsafe extern "C" fn git_list_files(root: *const c_char, with_ignored: Gboolean, func: GitFileFunc, data: *mut c_void) -> Gboolean {
-    let mut a = AnyKind { func, data };
-    git_list_files_by_kind(root, with_ignored, any_kind, (&mut a as *mut AnyKind).cast())
+    let mut each = |rel: &[u8], _kind: c_int| {
+        let rel = glib::cstring(rel);
+        func(rel.as_ptr(), data) != 0
+    };
+    list_files_by_kind(cstr(root).unwrap_or_default(), with_ignored != 0, &mut each) as Gboolean
 }

@@ -212,9 +212,7 @@ pub fn git_read_tags(root: &[u8]) -> Option<Vec<GitTagInfo>> {
 
 /// git_show_commit() of rev in the work tree at root
 fn show_commit(root: &[u8], rev: &[u8]) -> Option<Vec<u8>> {
-    let (root, rev) = (cstring(root), cstring(rev));
-    // SAFETY: C strings; a new string or NULL
-    unsafe { glib::take(git_show_commit(root.as_ptr(), rev.as_ptr())) }
+    git_show_commit(root, rev)
 }
 
 /// The content of the stash of commit hash (and untracked_hash, its

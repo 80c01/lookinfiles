@@ -199,7 +199,14 @@ unsafe extern "C" fn switch_branch_thread(task: *mut gio::GTask, _source: *mut g
             }
         }
     } else {
-        git_checkout_branch(bd.dir, bd.branch_name, &mut bd.err_msg) != FALSE
+        match git_checkout_branch(crate::glib::cstr(bd.dir).unwrap_or_default(),
+                                  crate::glib::cstr(bd.branch_name).unwrap_or_default()) {
+            Ok(()) => true,
+            Err(msg) => {
+                bd.err_msg = crate::glib::strdup(&msg);
+                false
+            }
+        }
     };
     gio::g_task_return_boolean(task, TRUE);
 }
@@ -741,7 +748,7 @@ unsafe fn update_branch(app: *mut AppData, b: &mut StatusBars, files_view: bool)
     } else if remote {
         glib::g_strdup(git_state_branch(git))
     } else {
-        git_read_branch((*app).base_dir)
+        git_read_branch(crate::glib::cstr((*app).base_dir).unwrap_or_default()).map_or(null_mut(), |b| crate::glib::strdup(&b))
     };
     if !branch.is_null() {
         let root = if remote { null_mut() } else { find_git_root((*app).base_dir) };

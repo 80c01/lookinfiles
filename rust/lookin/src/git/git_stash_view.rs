@@ -240,7 +240,7 @@ unsafe fn connect<F>(object: *mut c_void, signal: &CStr, handler: F, data: *mut 
 /// Age of time, as in the History ("3 days ago")
 unsafe fn relative_date(time: i64) -> *mut c_char {
     if time > 0 {
-        git_relative_date(gffi::g_get_real_time() / 1_000_000 - time)
+        crate::glib::strdup(git_relative_date(gffi::g_get_real_time() / 1_000_000 - time).to_bytes())
     } else {
         gffi::g_strdup(c"".as_ptr())
     }

@@ -166,7 +166,7 @@ unsafe fn commit_info(c: *mut Object, hash: &[u8], now: i64) -> GitCommitInfo {
         subject: glib::cstring(&glib::make_valid(bytes(git_commit_summary(c)))),
         message: glib::cstring(&message),
         author: glib::cstring(&glib::make_valid(name)),
-        date: glib::cstring(&glib::take(git_relative_date(now - time)).unwrap_or_default()),
+        date: git_relative_date(now - time),
         time,
         parents,
     }
