@@ -13,9 +13,9 @@ use crate::explorer::explorer_row::{
 };
 use crate::explorer::explorer_tree::{explorer_tree_get_selected, explorer_tree_is_expanded};
 use crate::formats::archive_extract::{archive_extract_cache_path, archive_extract_clean_path, archive_extract_entry};
-use crate::formats::archive_listing::{archive_list, archive_listing_free, ArchiveEntry};
+use crate::formats::archive_listing::archive_list;
 use crate::gettext::tr;
-use crate::glib::{self as g, cstr, Gboolean, FALSE, TRUE};
+use crate::glib::{self as g, Gboolean, FALSE, TRUE};
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
@@ -148,28 +148,23 @@ unsafe extern "C" fn list_data_free(data: *mut c_void) {
 unsafe extern "C" fn list_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, task_data: *mut c_void,
                                  cancellable: *mut gio::GCancellable) {
     let d = &mut *(task_data as *mut ListData);
-    let mut error: *mut c_void = null_mut();
-    let l = archive_list(d.archive.as_ptr(), MAX_ENTRIES, cancellable.cast(), &mut error);
-    if l.is_null() {
-        let e = error as *mut gffi::GError;
-        d.error = Some(if e.is_null() {
-            tr("cannot read the archive")
-        } else {
-            CStr::from_ptr((*e).message).to_owned()
-        });
-        if !e.is_null() {
-            gffi::g_error_free(e);
+    let cancellable: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable.cast::<gtk4::gio::ffi::GCancellable>());
+    let l = match archive_list(d.archive.to_bytes(), MAX_ENTRIES, cancellable.as_ref()) {
+        Ok(l) => l,
+        Err(e) => {
+            // The message was a C string; none: no error was set
+            let message = e.message();
+            d.error = Some(if message.is_empty() { tr("cannot read the archive") } else { g::cstring(message.as_bytes()) });
+            gio::g_task_return_boolean(task, FALSE);
+            return;
         }
-        gio::g_task_return_boolean(task, FALSE);
-        return;
-    }
-    d.incomplete = (*l).incomplete != FALSE || (*l).n_entries > (*(*l).entries).len;
+    };
+    d.incomplete = l.incomplete || l.n_entries as usize > l.entries.len();
     let mut root = ArcNode::new(b"", b"", None, true);
     let mut dirs: HashMap<Vec<u8>, *mut ArcNode> = HashMap::new();
-    let entries = (*(*l).entries).data as *const ArchiveEntry;
-    for i in 0..(*(*l).entries).len as usize {
-        let e = &*entries.add(i);
-        let Some(clean) = g::take(archive_extract_clean_path(e.path)) else { continue };
+    for e in &l.entries {
+        let path = g::cstring(&e.path);
+        let Some(clean) = g::take(archive_extract_clean_path(path.as_ptr())) else { continue };
         if e.kind == ENTRY_DIR {
             ensure_dir(&mut root, &mut dirs, &clean);
         } else {
@@ -182,12 +177,11 @@ unsafe extern "C" fn list_thread(task: *mut gio::GTask, _source: *mut gobject::G
                 Some(i) => &clean[i + 1..],
                 None => &clean[..],
             };
-            (*parent).kids.push(ArcNode::new(name, &clean, cstr(e.path), false));
+            (*parent).kids.push(ArcNode::new(name, &clean, Some(g::until_nul(&e.path)), false));
         }
     }
     arc_node_sort(&mut root);
     d.root = Some(root);
-    archive_listing_free(l);
     gio::g_task_return_boolean(task, TRUE);
 }
 

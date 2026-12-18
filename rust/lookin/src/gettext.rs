@@ -22,6 +22,18 @@ pub fn tr(msgid: &str) -> CString {
     unsafe { std::ffi::CStr::from_ptr(g_dgettext(DOMAIN.as_ptr(), id.as_ptr())).to_owned() }
 }
 
+/// The translation of a msgid known at run time, when the catalog has one
+/// (gettext gave another string than msgid itself)
+pub fn tr_found(msgid: &[u8]) -> Option<CString> {
+    let id = CString::new(msgid).ok()?;
+    // SAFETY: C strings; the result is id itself or a string of the
+    // catalog, copied before id goes
+    unsafe {
+        let t = g_dgettext(DOMAIN.as_ptr(), id.as_ptr());
+        (t != id.as_ptr()).then(|| std::ffi::CStr::from_ptr(t).to_owned())
+    }
+}
+
 /// `_("...")` of C for a function that returns the translation as a
 /// `const gchar*` the caller does not free: msgid is kept once for the
 /// program, so the result (msgid or a string of the catalog) stays valid

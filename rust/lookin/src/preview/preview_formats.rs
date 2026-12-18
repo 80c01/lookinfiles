@@ -2,7 +2,7 @@
 //! one builder per FileKind turns the start of a file (or the file) into a
 //! PreviewDoc; the hex dump of the files without one.
 
-use crate::formats::archive_listing::{archive_list, archive_listing_format_label, archive_listing_format_name, archive_listing_free, ArchiveEntry, ArchiveListing};
+use crate::formats::archive_listing::{archive_list, archive_listing_format_label, archive_listing_format_name, ArchiveListing};
 use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
 use crate::formats::{card_view, csv, diff_view, hex_dump, json_view, log_view, toml_view, xml_view, yaml_view};
 use crate::gettext::{ntr, tr};
@@ -124,11 +124,7 @@ extern "C" {
     fn g_dpgettext2(domain: *const c_char, context: *const c_char, msgid: *const c_char) -> *const c_char;
     fn g_io_error_quark() -> u32;
     fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_error_matches(error: *const c_void, domain: u32, code: c_int) -> Gboolean;
-    fn g_propagate_error(dest: *mut *mut c_void, src: *mut c_void);
-    fn g_clear_error(error: *mut *mut c_void);
     fn g_file_get_contents(path: *const c_char, contents: *mut *mut c_char, len: *mut usize, error: *mut *mut c_void) -> Gboolean;
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
     fn g_ascii_toupper(c: c_char) -> c_char;
     fn g_date_time_new_from_unix_utc(t: i64) -> *mut glib::GDateTime;
     fn g_date_time_format(datetime: *mut glib::GDateTime, format: *const c_char) -> *mut c_char;
@@ -487,10 +483,9 @@ unsafe fn format_percent_saved(packed: u64, size: u64) -> Option<GStr> {
 
 /// Decompressed content of a single compressed file: its own structured
 /// preview (CSV, JSON, log...), its text, or a hex dump
-unsafe fn append_inner_content(doc: *mut PreviewDoc, gbytes: *mut c_void, inner_name: *const c_char, outer_name: *const c_char, inner_size: i64) {
-    let mut len = 0;
-    let data = g_bytes_get_data(gbytes, &mut len).cast::<u8>();
-    let content = bytes(data, len);
+unsafe fn append_inner_content(doc: *mut PreviewDoc, content: &[u8], inner_name: *const c_char, outer_name: *const c_char, inner_size: i64) {
+    let len = content.len();
+    let data = content.as_ptr();
     pd::preview_doc_section(doc, tr("Content").as_ptr());
     // "notes.csv.gz" names "notes.csv" when the header has no name
     let mut name = glib::cstr(if inner_name.is_null() { outer_name } else { inner_name }).unwrap_or_default().to_vec();
@@ -544,39 +539,48 @@ unsafe fn append_inner_content(doc: *mut PreviewDoc, gbytes: *mut c_void, inner_
 }
 
 unsafe fn build_archive(input: &PreviewInput, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let mut err = null_mut();
-    let l = archive_list(input.path, ARCHIVE_MAX_ENTRIES, cancellable, &mut err);
-    let format = if l.is_null() { archive_listing_format_name(input.head, input.head_len) } else { (*l).format };
-    if l.is_null() && (format.is_null() || g_error_matches(err, g_io_error_quark(), IO_ERROR_NOT_SUPPORTED) == 0) {
-        g_propagate_error(error, err);
-        return null_mut();
-    }
+    use gtk4::glib::translate::from_glib_none;
+    let cancellable: Option<gtk4::gio::Cancellable> = from_glib_none(cancellable.cast::<gtk4::gio::ffi::GCancellable>());
+    let listing = archive_list(glib::cstr(input.path).unwrap_or_default(), ARCHIVE_MAX_ENTRIES, cancellable.as_ref());
+    let format = match &listing {
+        Ok(l) => Some(l.format.clone()),
+        Err(_) => archive_listing_format_name(bytes(input.head, input.head_len)).map(std::ffi::CStr::to_owned),
+    };
+    let format = match (format, &listing) {
+        (Some(f), Ok(_)) => f,
+        (Some(f), Err(e)) if e.matches(gtk4::gio::IOErrorEnum::NotSupported) => f,
+        (_, Err(e)) => {
+            glib::set_gerror(error, e.clone());
+            return null_mut();
+        }
+        (None, Ok(l)) => l.format.clone(),
+    };
     let doc = mono_doc(false);
     let size = size_text(input.size);
-    let format_text = GStr(archive_listing_format_label(format));
-    let subtitle = cprintf!(c"%s · %s", format_text.ptr(), size.ptr());
+    let format_text = glib::cstring(&archive_listing_format_label(&format));
+    let subtitle = cprintf!(c"%s · %s", format_text.as_ptr(), size.ptr());
     *subtitle.0 = g_ascii_toupper(*subtitle.0);
     pd::preview_doc_title(doc, input.name, subtitle.ptr());
-    if l.is_null() {
-        g_clear_error(&mut err);
+    let Ok(l) = listing else {
         pd::preview_doc_note(doc, tr("Listing the content of this format is not supported yet.").as_ptr());
         return doc;
-    }
-    archive_fields(doc, input, &*l);
-    archive_listing_free(l);
+    };
+    archive_fields(doc, input, &l);
     doc
 }
 
 unsafe fn archive_fields(doc: *mut PreviewDoc, input: &PreviewInput, l: &ArchiveListing) {
-    if l.single != 0 {
-        pd::preview_doc_field(doc, tr("Original name").as_ptr(), l.inner_name);
+    if l.single {
+        let inner_name = l.inner_name.as_deref().map(glib::cstring);
+        let inner_name = inner_name.as_ref().map_or(null(), |n| n.as_ptr());
+        pd::preview_doc_field(doc, tr("Original name").as_ptr(), inner_name);
         if l.inner_size >= 0 {
             let inner = format_size(l.inner_size as u64);
             pd::preview_doc_field(doc, tr("Original size").as_ptr(), inner.ptr());
             let saved = if input.size >= 0 { format_percent_saved(input.size as u64, l.inner_size as u64) } else { None };
             pd::preview_doc_field(doc, tr("Compression").as_ptr(), saved.as_ref().map_or(null(), GStr::ptr));
         }
-        append_inner_content(doc, l.inner_head, l.inner_name, input.name, l.inner_size);
+        append_inner_content(doc, &l.inner_head, inner_name, input.name, l.inner_size);
         return;
     }
 
@@ -584,16 +588,16 @@ unsafe fn archive_fields(doc: *mut PreviewDoc, input: &PreviewInput, l: &Archive
     let files_text = cprintf!(ntr("%s file", "%s files", l.n_files as u64), files.ptr());
     let dirs_text = cprintf!(ntr("%u folder", "%u folders", l.n_dirs as u64), l.n_dirs);
     // TRANSLATORS: "12 files, 3 folders"
-    let contents = cprintf!(if l.incomplete != 0 { tr("at least %1$s, %2$s") } else { tr("%1$s, %2$s") }, files_text.ptr(), dirs_text.ptr());
+    let contents = cprintf!(if l.incomplete { tr("at least %1$s, %2$s") } else { tr("%1$s, %2$s") }, files_text.ptr(), dirs_text.ptr());
     pd::preview_doc_field(doc, tr("Contents").as_ptr(), contents.ptr());
     let unpacked = format_size(l.total_size);
     pd::preview_doc_field(doc, tr("Unpacked").as_ptr(), unpacked.ptr());
-    let zip = glib::cstr(l.format).unwrap_or_default().starts_with(b"ZIP");
+    let zip = l.format.to_bytes().starts_with(b"ZIP");
     if zip {
         let saved = format_percent_saved(l.total_packed, l.total_size);
         pd::preview_doc_field(doc, tr("Compression").as_ptr(), saved.as_ref().map_or(null(), GStr::ptr));
     }
-    if let Some(manifest) = glib::cstr(l.manifest) {
+    if let Some(manifest) = l.manifest.as_deref().map(glib::until_nul) {
         const KEYS: [&[u8]; 5] = [b"Main-Class", b"Implementation-", b"Bundle-Name", b"Bundle-Version", b"Automatic-Module-Name"];
         for line in manifest.split(|&c| c == b'\n') {
             let Some(colon) = line.windows(2).position(|w| w == b": ") else { continue };
@@ -620,14 +624,16 @@ unsafe fn archive_table(doc: *mut PreviewDoc, l: &ArchiveListing, zip: bool) {
         pd::preview_table_set_right_aligned(table.0, 2);
     }
     pd::preview_table_set_max_cell_width(table.0, 80);
-    let entries = glib::array_items::<ArchiveEntry>(l.entries);
+    let entries = &l.entries;
     for e in entries {
-        let name = if !e.link.is_null() {
-            cprintf!(c"%s → %s", e.path, e.link)
-        } else if e.encrypted != 0 {
-            cprintf!(tr("%s (encrypted)"), e.path)
+        let path = glib::cstring(&e.path);
+        let name = if let Some(link) = &e.link {
+            let link = glib::cstring(link);
+            cprintf!(c"%s → %s", path.as_ptr(), link.as_ptr())
+        } else if e.encrypted {
+            cprintf!(tr("%s (encrypted)"), path.as_ptr())
         } else {
-            GStr(glib::g_strdup(e.path))
+            GStr(glib::g_strdup(path.as_ptr()))
         };
         let dir = e.kind == ARCHIVE_ENTRY_DIR;
         let esize = if dir { GStr(glib::strdup(b"")) } else { format_size(e.size) };
@@ -640,9 +646,9 @@ unsafe fn archive_table(doc: *mut PreviewDoc, l: &ArchiveListing, zip: bool) {
         }
     }
     pd::preview_doc_add_table(doc, table.0);
-    if l.n_entries as usize > entries.len() || l.incomplete != 0 {
+    if l.n_entries as usize > entries.len() || l.incomplete {
         let shown = count(entries.len() as u64);
-        let format = if l.incomplete != 0 { tr("\nShowing the first %s entries (the archive was not read to the end).") } else { tr("\nShowing the first %s entries.") };
+        let format = if l.incomplete { tr("\nShowing the first %s entries (the archive was not read to the end).") } else { tr("\nShowing the first %s entries.") };
         let note = cprintf!(format, shown.ptr());
         pd::preview_doc_note(doc, note.ptr());
     }

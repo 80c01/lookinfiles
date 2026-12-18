@@ -1,19 +1,12 @@
 //! archive_listing: ZIP, tar, gzip and ar listings.
 
 use crate::support::zip_builder::ZipBuilder;
-use crate::support::{borrowed, cstr, tmp_dir, Suite};
-use gio::ffi::{
-    g_converter_input_stream_new, g_file_info_new, g_file_info_set_name, g_memory_input_stream_new_from_data, g_memory_output_stream_new_resizable,
-    g_memory_output_stream_steal_as_bytes, g_output_stream_splice, g_zlib_compressor_new, g_zlib_compressor_set_file_info, GConverter,
-    GMemoryOutputStream, G_OUTPUT_STREAM_SPLICE_CLOSE_TARGET, G_ZLIB_COMPRESSOR_FORMAT_GZIP,
-};
-use glib::ffi::{g_bytes_get_data, g_bytes_unref, GBytes, GError};
-use glib::gobject_ffi::g_object_unref;
-use lookin::formats::archive_listing::{archive_list, archive_listing_can_list, archive_listing_format_name, archive_listing_free, ArchiveEntry, ArchiveListing};
+use crate::support::{tmp_dir, Suite};
+use gio::prelude::*;
+use lookin::formats::archive_listing::{archive_list, archive_listing_can_list, archive_listing_format_name, ArchiveEntry, ArchiveListing};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_void};
+use std::ffi::c_int;
 use std::path::PathBuf;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "archive",
@@ -48,60 +41,30 @@ fn write_file(name: &str, data: &[u8]) -> PathBuf {
     path
 }
 
-/// A listing, freed with it
-struct Listing(*mut ArchiveListing);
-
-impl Drop for Listing {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: a listing of archive_list(), freed once
-            unsafe { archive_listing_free(self.0) };
-        }
-    }
-}
+/// A listing, or the error of archive_list()
+struct Listing(Result<ArchiveListing, glib::Error>);
 
 impl Listing {
     fn get(&self) -> &ArchiveListing {
-        assert!(!self.0.is_null());
-        // SAFETY: a live listing
-        unsafe { &*self.0 }
+        self.0.as_ref().expect("a listing")
     }
     fn entries(&self) -> &[ArchiveEntry] {
-        // SAFETY: the GArray of ArchiveEntry the listing keeps
-        unsafe { crate::support::garray::items(self.get().entries.cast()) }
+        &self.get().entries
     }
     fn entry(&self, i: usize) -> &ArchiveEntry {
         &self.entries()[i]
     }
     fn format(&self) -> Option<&str> {
-        // SAFETY: a static name
-        unsafe { borrowed(self.get().format) }
+        self.get().format.to_str().ok()
     }
 }
 
-fn s<'a>(p: *const std::ffi::c_char) -> Option<&'a str> {
-    // SAFETY: NULL or a string of a live listing
-    unsafe { borrowed(p) }
+fn s(b: Option<&[u8]>) -> Option<&str> {
+    b.map(|b| std::str::from_utf8(b).unwrap())
 }
 
-fn list(path: &std::path::Path, max: u32, error: Option<&mut *mut GError>) -> Listing {
-    let p = cstr(path.to_str().unwrap());
-    let e = error.map_or(null_mut(), |e| (e as *mut *mut GError).cast::<*mut c_void>());
-    // SAFETY: a C string; NULL or an error location of ours
-    Listing(unsafe { archive_list(p.as_ptr(), max, null_mut(), e) })
-}
-
-fn bytes_of<'a>(b: *mut c_void) -> &'a [u8] {
-    let mut len = 0usize;
-    // SAFETY: live GBytes, read while they live
-    unsafe {
-        let p = g_bytes_get_data(b as *mut GBytes, &mut len) as *const u8;
-        if len == 0 {
-            &[]
-        } else {
-            std::slice::from_raw_parts(p, len)
-        }
-    }
+fn list(path: &std::path::Path, max: u32) -> Listing {
+    Listing(archive_list(path.to_str().unwrap().as_bytes(), max, gio::Cancellable::NONE))
 }
 
 /// One tar header block (ustar)
@@ -147,27 +110,17 @@ fn sample_tar() -> Vec<u8> {
     tar
 }
 
-/// gzip of data (named notes.txt): GBytes the caller unrefs
-fn gzip(data: &[u8]) -> *mut GBytes {
-    // SAFETY: GIO objects of ours, unreffed at the end; data outlives the
-    // splice
-    unsafe {
-        let c = g_zlib_compressor_new(G_ZLIB_COMPRESSOR_FORMAT_GZIP, 6);
-        let info = g_file_info_new();
-        g_file_info_set_name(info, c"notes.txt".as_ptr());
-        g_zlib_compressor_set_file_info(c, info);
-        g_object_unref(info.cast());
-        let raw = g_memory_input_stream_new_from_data(data.as_ptr().cast_mut().cast(), data.len() as isize, None);
-        let input = g_converter_input_stream_new(raw, c as *mut GConverter);
-        let out = g_memory_output_stream_new_resizable();
-        g_output_stream_splice(out, input, G_OUTPUT_STREAM_SPLICE_CLOSE_TARGET, null_mut(), null_mut());
-        let bytes = g_memory_output_stream_steal_as_bytes(out as *mut GMemoryOutputStream);
-        g_object_unref(out.cast());
-        g_object_unref(input.cast());
-        g_object_unref(raw.cast());
-        g_object_unref(c.cast());
-        bytes
-    }
+/// gzip of data (named notes.txt)
+fn gzip(data: &[u8]) -> Vec<u8> {
+    let c = gio::ZlibCompressor::new(gio::ZlibCompressorFormat::Gzip, 6);
+    let info = gio::FileInfo::new();
+    info.set_name("notes.txt");
+    c.set_file_info(Some(&info));
+    let raw = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(data));
+    let input = gio::ConverterInputStream::new(&raw, &c);
+    let out = gio::MemoryOutputStream::new_resizable();
+    out.splice(&input, gio::OutputStreamSpliceFlags::CLOSE_TARGET, gio::Cancellable::NONE).unwrap();
+    out.steal_as_bytes().to_vec()
 }
 
 fn zip() {
@@ -177,19 +130,18 @@ fn zip() {
     zb.add("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nMain-Class: demo.Main\r\n\r\nName: x\r\n", false);
     let bytes = zb.finish_vec();
     let path = write_file("a.jar", &bytes);
-    let mut error: *mut GError = null_mut();
-    let l = list(&path, 100, Some(&mut error));
-    assert!(error.is_null());
+    let l = list(&path, 100);
+    assert!(l.0.is_ok());
     assert_eq!(l.format(), Some("ZIP archive"));
     assert_eq!(l.get().n_entries, 3);
     assert_eq!(l.get().n_dirs, 1);
     assert_eq!(l.get().n_files, 2);
     let e = l.entry(1);
-    assert_eq!(s(e.path), Some("src/main.c"));
+    assert_eq!(s(Some(&e.path)), Some("src/main.c"));
     assert!(e.packed < e.size as i64);
-    assert_eq!(s(l.get().manifest), Some("Manifest-Version: 1.0\nMain-Class: demo.Main"));
+    assert_eq!(s(l.get().manifest.as_deref()), Some("Manifest-Version: 1.0\nMain-Class: demo.Main"));
     // Entry limit: all are counted, the first ones kept
-    let few = list(&path, 1, None);
+    let few = list(&path, 1);
     assert_eq!(few.entries().len(), 1);
     assert_eq!(few.get().n_entries, 3);
     std::fs::remove_file(&path).unwrap();
@@ -200,36 +152,32 @@ fn check_tar_listing(l: &Listing) {
     assert_eq!(l.get().n_dirs, 1);
     assert_eq!(l.entry(0).kind, ARCHIVE_ENTRY_DIR);
     let readme = l.entry(1);
-    assert_eq!(s(readme.path), Some("project/README"));
+    assert_eq!(s(Some(&readme.path)), Some("project/README"));
     assert_eq!(readme.size, 6);
     assert_eq!(readme.mtime, 1761732000);
     let link = l.entry(2);
     assert_eq!(link.kind, ARCHIVE_ENTRY_SYMLINK);
-    assert_eq!(s(link.link), Some("README"));
-    assert_eq!(s(l.entry(3).path).unwrap().len(), 150);
+    assert_eq!(s(link.link.as_deref()), Some("README"));
+    assert_eq!(s(Some(&l.entry(3).path)).unwrap().len(), 150);
     assert_eq!(l.get().total_size, 9);
 }
 
 fn tar() {
     let tar = sample_tar();
     let path = write_file("a.tar", &tar);
-    let mut error: *mut GError = null_mut();
-    let l = list(&path, 100, Some(&mut error));
-    assert!(error.is_null());
+    let l = list(&path, 100);
+    assert!(l.0.is_ok());
     assert_eq!(l.format(), Some("tar archive"));
     check_tar_listing(&l);
-    assert!(l.get().incomplete == 0);
-    // SAFETY: len bytes; a static name
-    assert_eq!(unsafe { borrowed(archive_listing_format_name(tar.as_ptr(), tar.len())) }, Some("tar archive"));
+    assert!(!l.get().incomplete);
+    assert_eq!(archive_listing_format_name(&tar), Some(c"tar archive"));
 
     let gz = gzip(&tar);
-    let gz_path = write_file("a.tgz", bytes_of(gz.cast()));
-    let lz = list(&gz_path, 100, Some(&mut error));
-    assert!(error.is_null());
+    let gz_path = write_file("a.tgz", &gz);
+    let lz = list(&gz_path, 100);
+    assert!(lz.0.is_ok());
     assert_eq!(lz.format(), Some("gzip-compressed tar archive"));
     check_tar_listing(&lz);
-    // SAFETY: the bytes of ours
-    unsafe { g_bytes_unref(gz) };
     std::fs::remove_file(&gz_path).unwrap();
     std::fs::remove_file(&path).unwrap();
 }
@@ -237,14 +185,12 @@ fn tar() {
 fn gzip_single() {
     let text = "line one\nline two\n";
     let gz = gzip(text.as_bytes());
-    let path = write_file("notes.txt.gz", bytes_of(gz.cast()));
-    let l = list(&path, 100, None);
-    assert!(l.get().single != 0);
-    assert_eq!(s(l.get().inner_name), Some("notes.txt"));
+    let path = write_file("notes.txt.gz", &gz);
+    let l = list(&path, 100);
+    assert!(l.get().single);
+    assert_eq!(s(l.get().inner_name.as_deref()), Some("notes.txt"));
     assert_eq!(l.get().inner_size, text.len() as i64);
-    assert_eq!(bytes_of(l.get().inner_head), text.as_bytes());
-    // SAFETY: the bytes of ours
-    unsafe { g_bytes_unref(gz) };
+    assert_eq!(l.get().inner_head, text.as_bytes());
     std::fs::remove_file(&path).unwrap();
 }
 
@@ -267,19 +213,18 @@ fn ar() {
     ar_header(&mut ar, "b.o/", "1700000000", "644", 2);
     ar.extend_from_slice(b"xy");
     let path = write_file("libx.a", &ar);
-    let l = list(&path, 100, None);
-    assert!(!l.0.is_null());
+    let l = list(&path, 100);
+    assert!(l.0.is_ok());
     assert_eq!(l.format(), Some("ar archive"));
     assert_eq!(l.get().n_entries, 2);
-    assert_eq!(s(l.entry(0).path), Some("a_very_long_member_name.o"));
+    assert_eq!(s(Some(&l.entry(0).path)), Some("a_very_long_member_name.o"));
     assert_eq!(l.entry(0).size, 3);
-    assert_eq!(s(l.entry(1).path), Some("b.o"));
+    assert_eq!(s(Some(&l.entry(1).path)), Some("b.o"));
     std::fs::remove_file(&path).unwrap();
 }
 
 fn can_list(head: &[u8]) -> bool {
-    // SAFETY: len bytes
-    unsafe { archive_listing_can_list(head.as_ptr(), head.len()) != 0 }
+    archive_listing_can_list(head)
 }
 
 fn other_compressions() {
@@ -294,17 +239,17 @@ fn other_compressions() {
         // argv, not a command line: shell parsing would eat Windows backslashes
         assert!(std::process::Command::new(&xz).args(["-k", "-f"]).arg(&text).status().unwrap().success());
         let xz_path = PathBuf::from(format!("{}.xz", text.display()));
-        let single = list(&xz_path, 100, None);
-        assert!(!single.0.is_null());
-        assert!(single.get().single != 0);
+        let single = list(&xz_path, 100);
+        assert!(single.0.is_ok());
+        assert!(single.get().single);
         assert_eq!(single.format(), Some("xz-compressed file"));
-        assert_eq!(bytes_of(single.get().inner_head), b"hello xz\n");
+        assert_eq!(single.get().inner_head, b"hello xz\n");
         let tar = sample_tar();
         let tar_path = write_file("t.tar", &tar);
         assert!(std::process::Command::new(&xz).args(["-k", "-f"]).arg(&tar_path).status().unwrap().success());
         let txz = PathBuf::from(format!("{}.xz", tar_path.display()));
-        let l = list(&txz, 100, None);
-        assert!(!l.0.is_null());
+        let l = list(&txz, 100);
+        assert!(l.0.is_ok());
         assert_eq!(l.format(), Some("xz-compressed tar archive"));
         assert_eq!(l.get().n_entries, 4);
         assert!(can_list(b"\xFD7zXZ\0"));
@@ -315,16 +260,9 @@ fn other_compressions() {
     #[cfg(not(have_libarchive))]
     {
         let path = write_file("a.xz", b"\xFD7zXZ\0\0\0\0\0");
-        let mut error: *mut GError = null_mut();
-        assert!(list(&path, 100, Some(&mut error)).0.is_null());
-        assert!(!error.is_null());
-        // SAFETY: the error handed over, read then freed
-        unsafe {
-            assert_eq!((*error).domain, gio::ffi::g_io_error_quark());
-            assert_eq!((*error).code, gio::ffi::G_IO_ERROR_NOT_SUPPORTED);
-            assert_eq!(borrowed((*error).message), Some("xz-compressed file"));
-            glib::ffi::g_error_free(error);
-        }
+        let error = list(&path, 100).0.err().expect("an error");
+        assert!(error.matches(gio::IOErrorEnum::NotSupported));
+        assert_eq!(error.message(), "xz-compressed file");
         assert!(!can_list(b"\xFD7zXZ\0"));
         std::fs::remove_file(&path).unwrap();
     }
