@@ -2,11 +2,9 @@
 //! repositories, tags and stashes are made with libgit2 (no git program
 //! needed).
 
-use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
-use glib::ffi::g_ptr_array_unref;
+use crate::support::{borrowed, cstr, tmp_dir, Suite};
 use lookin::git::git_stash_tags::*;
-use lookin::glib::GPtrArray;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint, c_void, CString};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 
@@ -75,8 +73,8 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn root(&self) -> std::ffi::CString {
-        cstr(self.dir.to_str().unwrap())
+    fn root(&self) -> &[u8] {
+        self.dir.to_str().unwrap().as_bytes()
     }
 }
 
@@ -142,44 +140,20 @@ fn oid_str(id: &Oid) -> String {
     unsafe { borrowed(git_oid_tostr_s(id)) }.unwrap().to_string()
 }
 
-fn text(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a string of a live item
-    unsafe { borrowed(p) }
+fn text(p: Option<&CString>) -> Option<&str> {
+    p.map(|p| p.to_str().unwrap())
 }
 
-fn item<T>(a: *mut GPtrArray, i: usize) -> &'static T {
-    // SAFETY: a live array of T; the case stops using the item before the
-    // array is freed
-    unsafe {
-        assert!(i < (*a).len as usize);
-        &*(*(*a).pdata.add(i) as *const T)
-    }
+fn read_tags(root: &[u8]) -> Option<Vec<GitTagInfo>> {
+    git_read_tags(root)
 }
 
-fn len(a: *mut GPtrArray) -> u32 {
-    // SAFETY: a live array
-    unsafe { (*a).len }
+fn read_stashes(root: &[u8]) -> Option<Vec<GitStashInfo>> {
+    git_read_stashes(root)
 }
 
-fn unref(a: *mut GPtrArray) {
-    // SAFETY: a live array, not used after
-    unsafe { g_ptr_array_unref(a.cast()) };
-}
-
-fn read_tags(root: *const c_char) -> *mut GPtrArray {
-    // SAFETY: NULL or a C string
-    unsafe { git_read_tags(root) }.cast()
-}
-
-fn read_stashes(root: *const c_char) -> *mut GPtrArray {
-    // SAFETY: NULL or a C string
-    unsafe { git_read_stashes(root) }.cast()
-}
-
-fn show_tag(root: *const c_char, name: &str) -> Option<String> {
-    let n = cstr(name);
-    // SAFETY: C strings; the text handed over
-    unsafe { owned(git_show_tag(root, n.as_ptr())) }
+fn show_tag(root: &[u8], name: &str) -> Option<String> {
+    git_show_tag(root, name.as_bytes()).map(|t| String::from_utf8(t).unwrap())
 }
 
 /// Two commits: the first tagged lightly, the second with an annotated tag
@@ -208,43 +182,42 @@ fn tags() {
     }
 
     let root = fx.root();
-    let tags = read_tags(root.as_ptr());
-    assert!(!tags.is_null());
-    assert_eq!(len(tags), 2);
-    let newest: &GitTagInfo = item(tags, 0);
-    assert_eq!(text(newest.name), Some("v1.0"));
-    assert!(newest.annotated != 0);
-    assert_eq!(text(newest.hash), Some(oid_str(&second).as_str()));
-    assert!(!newest.short_hash.is_null());
-    assert_eq!(text(newest.subject), Some("Release 1.0"));
-    assert_eq!(text(newest.message), Some("Release 1.0\n\nNotes"));
+    let tags = read_tags(root);
+    assert!(tags.is_some());
+    let tags = tags.unwrap();
+    assert_eq!(tags.len(), 2);
+    let newest: &GitTagInfo = &tags[0];
+    assert_eq!(text(Some(&newest.name)), Some("v1.0"));
+    assert!(newest.annotated);
+    assert_eq!(text(newest.hash.as_ref()), Some(oid_str(&second).as_str()));
+    assert!(newest.short_hash.is_some());
+    assert_eq!(text(Some(&newest.subject)), Some("Release 1.0"));
+    assert_eq!(text(Some(&newest.message)), Some("Release 1.0\n\nNotes"));
     assert_eq!(newest.time, 1700002000);
-    let light: &GitTagInfo = item(tags, 1);
-    assert_eq!(text(light.name), Some("v0.1"));
-    assert!(light.annotated == 0);
-    assert_eq!(text(light.hash), Some(oid_str(&first).as_str()));
-    assert_eq!(text(light.subject), Some("First commit")); // the commit's
+    let light: &GitTagInfo = &tags[1];
+    assert_eq!(text(Some(&light.name)), Some("v0.1"));
+    assert!(!light.annotated);
+    assert_eq!(text(light.hash.as_ref()), Some(oid_str(&first).as_str()));
+    assert_eq!(text(Some(&light.subject)), Some("First commit")); // the commit's
     assert_eq!(light.time, 1700000000);
-    unref(tags);
 
-    let shown = show_tag(root.as_ptr(), "v1.0");
+    let shown = show_tag(root, "v1.0");
     assert!(shown.is_some());
     let shown = shown.unwrap();
     assert!(shown.starts_with("tag v1.0\nTagger: Tagger <tagger@example.com>\nDate:   "));
     assert!(shown.contains("    Release 1.0\n    \n    Notes\n"));
     assert!(shown.contains("commit "));
     assert!(shown.contains("-one\n+two\n"));
-    let shown = show_tag(root.as_ptr(), "v0.1");
+    let shown = show_tag(root, "v0.1");
     assert!(shown.is_some());
     assert!(shown.unwrap().starts_with("commit ")); // no tag header
-    assert!(show_tag(root.as_ptr(), "missing").is_none());
+    assert!(show_tag(root, "missing").is_none());
     fixture_teardown(fx);
 }
 
-fn show_stash(root: *const c_char, s: &GitStashInfo) -> Option<String> {
-    // SAFETY: C strings (the untracked one NULL or a C string); the text
-    // handed over
-    unsafe { owned(git_show_stash(root, s.hash, s.untracked_hash)) }
+fn show_stash(root: &[u8], s: &GitStashInfo) -> Option<String> {
+    git_show_stash(root, s.hash.to_bytes(), s.untracked_hash.as_ref().map(|u| u.to_bytes()))
+        .map(|t| String::from_utf8(t).unwrap())
 }
 
 /// Two stashes, the newest with untracked files
@@ -268,29 +241,29 @@ fn stashes() {
     }
 
     let root = fx.root();
-    let stashes = read_stashes(root.as_ptr());
-    assert!(!stashes.is_null());
-    assert_eq!(len(stashes), 2);
-    let newest: &GitStashInfo = item(stashes, 0);
+    let stashes = read_stashes(root);
+    assert!(stashes.is_some());
+    let stashes = stashes.unwrap();
+    assert_eq!(stashes.len(), 2);
+    let newest: &GitStashInfo = &stashes[0];
     assert_eq!(newest.index, 0);
-    assert_eq!(text(newest.name), Some("stash@{0}"));
-    assert!(text(newest.message).unwrap().contains("second try"));
-    assert_eq!(text(newest.hash), Some(oid_str(&id).as_str()));
-    assert!(!newest.untracked_hash.is_null());
-    let older: &GitStashInfo = item(stashes, 1);
-    assert_eq!(text(older.name), Some("stash@{1}"));
-    assert!(text(older.message).unwrap().contains("first try"));
-    assert!(older.untracked_hash.is_null());
+    assert_eq!(text(Some(&newest.name)), Some("stash@{0}"));
+    assert!(text(Some(&newest.message)).unwrap().contains("second try"));
+    assert_eq!(text(Some(&newest.hash)), Some(oid_str(&id).as_str()));
+    assert!(newest.untracked_hash.is_some());
+    let older: &GitStashInfo = &stashes[1];
+    assert_eq!(text(Some(&older.name)), Some("stash@{1}"));
+    assert!(text(Some(&older.message)).unwrap().contains("first try"));
+    assert!(older.untracked_hash.is_none());
 
-    let shown = show_stash(root.as_ptr(), older);
+    let shown = show_stash(root, older);
     assert!(shown.is_some());
     assert!(shown.unwrap().contains("-one\n+changed\n"));
-    let shown = show_stash(root.as_ptr(), newest);
+    let shown = show_stash(root, newest);
     assert!(shown.is_some());
     let shown = shown.unwrap();
     assert!(shown.contains("-one\n+again\n"));
     assert!(shown.contains("+brand new\n")); // the untracked file
-    unref(stashes);
     fixture_teardown(fx);
 }
 
@@ -302,23 +275,21 @@ fn none() {
     stage(&fx, "a.txt");
     commit(&fx, 1700000000, "Base\n", &mut id);
     let root = fx.root();
-    let stashes = read_stashes(root.as_ptr());
-    let tags = read_tags(root.as_ptr());
-    assert!(!stashes.is_null());
-    assert!(!tags.is_null());
-    assert_eq!(len(stashes), 0);
-    assert_eq!(len(tags), 0);
-    unref(stashes);
-    unref(tags);
+    let stashes = read_stashes(root);
+    let tags = read_tags(root);
+    assert!(stashes.is_some());
+    assert!(tags.is_some());
+    assert_eq!(stashes.unwrap().len(), 0);
+    assert_eq!(tags.unwrap().len(), 0);
     fixture_teardown(fx);
 }
 
 fn not_a_repo() {
     let tmp = tmp_dir("git_stash_tags_none_XXXXXX");
-    let t = cstr(tmp.to_str().unwrap());
-    assert!(read_stashes(t.as_ptr()).is_null());
-    assert!(read_tags(t.as_ptr()).is_null());
-    assert!(show_tag(t.as_ptr(), "v1").is_none());
-    assert!(read_stashes(null()).is_null());
+    let t = tmp.to_str().unwrap().as_bytes();
+    assert!(read_stashes(t).is_none());
+    assert!(read_tags(t).is_none());
+    assert!(show_tag(t, "v1").is_none());
+    assert!(read_stashes(b"").is_none());
     let _ = std::fs::remove_dir_all(&tmp);
 }

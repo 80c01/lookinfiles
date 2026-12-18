@@ -13,8 +13,8 @@ use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::gettext::{tr, tr_static};
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show};
-use crate::git::git_stash_tags::{git_read_stashes, git_read_tags, git_show_stash, git_show_tag,
-                                 git_stash_info_free, git_tag_info_free, GitStashInfo, GitTagInfo};
+use crate::git::git_stash_tags::{git_read_stashes, git_read_tags, git_show_stash, git_show_tag, GitStashInfo,
+                                 GitTagInfo};
 use crate::git::git_utils::git_relative_date;
 use crate::theme::text_style::{apply_viewer_background, set_view_monospace, set_view_text_padding};
 use crate::theme::theme::theme_add_css;
@@ -88,15 +88,13 @@ pub struct ItemData {
     group: usize,
     /// a group: its entries, owned
     children: *mut gio::GListStore,
-    /// owned, or NULL
-    stash: *mut GitStashInfo,
-    /// owned, or NULL
-    tag: *mut GitTagInfo,
+    stash: Option<GitStashInfo>,
+    tag: Option<GitTagInfo>,
 }
 
 impl Default for ItemData {
     fn default() -> Self {
-        ItemData { group: 0, children: null_mut(), stash: null_mut(), tag: null_mut() }
+        ItemData { group: 0, children: null_mut(), stash: None, tag: None }
     }
 }
 
@@ -107,8 +105,6 @@ impl Drop for ItemData {
             if !self.children.is_null() {
                 gobject::g_object_unref(self.children.cast());
             }
-            git_stash_info_free(self.stash.cast());
-            git_tag_info_free(self.tag.cast());
         }
     }
 }
@@ -167,11 +163,11 @@ fn is_group(item: &ItemData) -> bool {
 }
 
 /// The name of an entry ("stash@{0}", "v1.0")
-unsafe fn item_name(item: &ItemData) -> *const c_char {
-    if !item.stash.is_null() {
-        (*item.stash).name
-    } else if !item.tag.is_null() {
-        (*item.tag).name
+fn item_name(item: &ItemData) -> *const c_char {
+    if let Some(s) = &item.stash {
+        s.name.as_ptr()
+    } else if let Some(t) = &item.tag {
+        t.name.as_ptr()
     } else {
         null()
     }
@@ -269,28 +265,23 @@ unsafe fn exact_date(time: i64) -> *mut c_char {
 
 struct ReadTask {
     root: *mut c_char,
-    /// GitStashInfo*, NULL: not readable
-    stashes: *mut gffi::GPtrArray,
-    /// GitTagInfo*, NULL: not readable
-    tags: *mut gffi::GPtrArray,
+    /// None: not readable
+    stashes: Option<Vec<GitStashInfo>>,
+    /// None: not readable
+    tags: Option<Vec<GitTagInfo>>,
 }
 
 unsafe extern "C" fn read_task_free(data: *mut c_void) {
     let td = Box::from_raw(data as *mut ReadTask);
     gffi::g_free(td.root.cast());
-    if !td.stashes.is_null() {
-        gffi::g_ptr_array_unref(td.stashes);
-    }
-    if !td.tags.is_null() {
-        gffi::g_ptr_array_unref(td.tags);
-    }
 }
 
 unsafe extern "C" fn read_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                  _cancellable: *mut gio::GCancellable) {
     let td = &mut *(data as *mut ReadTask);
-    td.stashes = git_read_stashes(td.root).cast();
-    td.tags = git_read_tags(td.root).cast();
+    let root = crate::glib::cstr(td.root).unwrap_or_default();
+    td.stashes = git_read_stashes(root);
+    td.tags = git_read_tags(root);
     if gio::g_task_return_error_if_cancelled(task) != FALSE {
         return;
     }
@@ -319,16 +310,16 @@ unsafe extern "C" fn show_task_free(data: *mut c_void) {
 unsafe extern "C" fn show_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                  _cancellable: *mut gio::GCancellable) {
     let td = &mut *(data as *mut ShowTask);
+    let root = crate::glib::cstr(td.root).unwrap_or_default();
     let text = if !td.tag.is_null() {
-        git_show_tag(td.root, td.tag)
+        git_show_tag(root, crate::glib::cstr(td.tag).unwrap_or_default())
     } else {
-        git_show_stash(td.root, td.hash, td.untracked_hash)
+        git_show_stash(root, crate::glib::cstr(td.hash).unwrap_or_default(), crate::glib::cstr(td.untracked_hash))
     };
     if gio::g_task_return_error_if_cancelled(task) != FALSE {
-        gffi::g_free(text.cast());
         return;
     }
-    td.text = if text.is_null() { null_mut() } else { git_diff_text_cut(text, GIT_DIFF_MAX_LINES) };
+    td.text = text.map_or(null_mut(), |t| git_diff_text_cut(crate::glib::strdup(&t), GIT_DIFF_MAX_LINES));
     gio::g_task_return_boolean(task, TRUE);
 }
 
@@ -366,10 +357,10 @@ unsafe extern "C" fn on_show_ready(_source: *mut gobject::GObject, res: *mut gio
 
 /// Above the content: the name, the message and the dates of item
 unsafe fn show_header(v: &GitStashView, item: &ItemData) {
-    let (message, time) = if !item.stash.is_null() {
-        ((*item.stash).message, (*item.stash).time)
-    } else {
-        ((*item.tag).subject, (*item.tag).time)
+    let (message, time) = match (&item.stash, &item.tag) {
+        (Some(s), _) => (s.message.as_ptr(), s.time),
+        (None, Some(t)) => (t.subject.as_ptr(), t.time),
+        (None, None) => return,
     };
     let ago = relative_date(time);
     let when = exact_date(time);
@@ -409,11 +400,11 @@ unsafe extern "C" fn on_selection_changed(sel: *mut gtk::GtkSingleSelection, _ps
 
     let mut td = Box::new(ShowTask { root: gffi::g_strdup(v.root), hash: null_mut(), untracked_hash: null_mut(),
                                      tag: null_mut(), text: null_mut() });
-    if !d.stash.is_null() {
-        td.hash = gffi::g_strdup((*d.stash).hash);
-        td.untracked_hash = gffi::g_strdup((*d.stash).untracked_hash);
-    } else {
-        td.tag = gffi::g_strdup((*d.tag).name);
+    if let Some(st) = &d.stash {
+        td.hash = gffi::g_strdup(st.hash.as_ptr());
+        td.untracked_hash = st.untracked_hash.as_ref().map_or(null_mut(), |u| gffi::g_strdup(u.as_ptr()));
+    } else if let Some(t) = &d.tag {
+        td.tag = gffi::g_strdup(t.name.as_ptr());
     }
     v.show_cancellable = gio::g_cancellable_new();
     let task = gio::g_task_new(null_mut(), v.show_cancellable, Some(on_show_ready), data);
@@ -477,25 +468,27 @@ unsafe fn restore_folding(v: &GitStashView) {
     }
 }
 
-/// A group holding the entries of list (taken over), NULL when list is empty
-unsafe fn group_of(group: usize, list: *mut gffi::GPtrArray) -> Item {
-    if list.is_null() || (*list).len == 0 {
+/// An entry of a group: a stash or a tag
+enum Entry {
+    Stash(GitStashInfo),
+    Tag(GitTagInfo),
+}
+
+/// A group holding entries, NULL when there are none
+unsafe fn group_of(group: usize, entries: impl ExactSizeIterator<Item = Entry>) -> Item {
+    if entries.len() == 0 {
         return null_mut();
     }
     let g = group_new(group);
-    gffi::g_ptr_array_set_free_func(list, None); // the items take them over
-    for i in 0..(*list).len as usize {
+    for e in entries {
         let entry = item_new(group);
-        let p = *(*list).pdata.add(i);
-        if group == GROUP_STASHES {
-            item_data(entry).stash = p.cast();
-        } else {
-            item_data(entry).tag = p.cast();
+        match e {
+            Entry::Stash(s) => item_data(entry).stash = Some(s),
+            Entry::Tag(t) => item_data(entry).tag = Some(t),
         }
         gio::g_list_store_append(item_data(g).children, entry.cast());
         gobject::g_object_unref(entry.cast());
     }
-    gffi::g_ptr_array_set_size(list, 0);
     g
 }
 
@@ -518,11 +511,11 @@ unsafe extern "C" fn on_read_ready(_source: *mut gobject::GObject, res: *mut gio
     let v = &mut *(data as *mut GitStashView);
     let td = &mut *(gio::g_task_get_task_data(task) as *mut ReadTask);
 
-    let readable = !td.stashes.is_null() && !td.tags.is_null();
-    let none = readable && (*td.stashes).len == 0 && (*td.tags).len == 0;
+    let readable = td.stashes.is_some() && td.tags.is_some();
+    let none = readable && td.stashes.as_ref().is_some_and(Vec::is_empty) && td.tags.as_ref().is_some_and(Vec::is_empty);
     let mut items: Vec<*mut gobject::GObject> = Vec::new();
-    let stashes = group_of(GROUP_STASHES, td.stashes);
-    let tags = group_of(GROUP_TAGS, td.tags);
+    let stashes = group_of(GROUP_STASHES, td.stashes.take().unwrap_or_default().into_iter().map(Entry::Stash));
+    let tags = group_of(GROUP_TAGS, td.tags.take().unwrap_or_default().into_iter().map(Entry::Tag));
     if !stashes.is_null() {
         items.push(stashes);
     }
@@ -561,7 +554,7 @@ unsafe extern "C" fn on_read_ready(_source: *mut gobject::GObject, res: *mut gio
 unsafe fn start_read(v: &mut GitStashView) {
     cancel_reads(v);
     v.cancellable = gio::g_cancellable_new();
-    let td = Box::new(ReadTask { root: gffi::g_strdup(v.root), stashes: null_mut(), tags: null_mut() });
+    let td = Box::new(ReadTask { root: gffi::g_strdup(v.root), stashes: None, tags: None });
     if gio::g_list_model_get_n_items(v.groups.cast()) == 0 {
         show_summary(v, tr_static("Reading the stashes and tags…"));
     }
@@ -670,10 +663,10 @@ unsafe fn copy_item(app: *mut AppData, item: Item, kind: c_int) {
     if is_group(d) {
         return;
     }
-    let (hash, message) = if !d.stash.is_null() {
-        ((*d.stash).hash, (*d.stash).message)
-    } else {
-        ((*d.tag).hash, (*d.tag).message)
+    let (hash, message) = match (&d.stash, &d.tag) {
+        (Some(s), _) => (s.hash.as_ptr(), s.message.as_ptr()),
+        (None, Some(t)) => (t.hash.as_ref().map_or(null(), |h| h.as_ptr()), t.message.as_ptr()),
+        (None, None) => return,
     };
     let text = if kind == COPY_NAME {
         item_name(d)
@@ -920,7 +913,7 @@ unsafe extern "C" fn on_row_bind(_factory: *mut gtk::GtkSignalListItemFactory, l
     let group = is_group(d);
     gtk::gtk_widget_set_visible(message, (!group) as Gboolean);
     gtk::gtk_widget_set_visible(date, (!group) as Gboolean);
-    gtk::gtk_widget_set_visible(hash, (!d.tag.is_null() && !(*d.tag).short_hash.is_null()) as Gboolean);
+    gtk::gtk_widget_set_visible(hash, d.tag.as_ref().is_some_and(|t| t.short_hash.is_some()) as Gboolean);
     if group {
         // A group: its title and how many entries, folded or unfolded
         gtk::gtk_widget_remove_css_class(name, c"git-name".as_ptr());
@@ -937,20 +930,20 @@ unsafe extern "C" fn on_row_bind(_factory: *mut gtk::GtkSignalListItemFactory, l
     gtk::gtk_widget_add_css_class(name, c"git-name".as_ptr());
     gtk::gtk_label_set_text(name.cast(), item_name(d));
     let time;
-    if !d.stash.is_null() {
-        let s = &*d.stash;
+    if let Some(s) = &d.stash {
         gtk::gtk_widget_set_tooltip_text(name, null());
-        gtk::gtk_label_set_text(message.cast(), s.message);
-        gtk::gtk_widget_set_tooltip_text(message, s.message);
+        gtk::gtk_label_set_text(message.cast(), s.message.as_ptr());
+        gtk::gtk_widget_set_tooltip_text(message, s.message.as_ptr());
         time = s.time;
-    } else {
-        let t = &*d.tag;
+    } else if let Some(t) = &d.tag {
         gtk::gtk_widget_set_tooltip_text(name,
-                                         if t.annotated != FALSE { tr_static("Annotated tag") } else { tr_static("Lightweight tag") });
-        gtk::gtk_label_set_text(message.cast(), t.subject);
-        gtk::gtk_widget_set_tooltip_text(message, t.message);
-        gtk::gtk_label_set_text(hash.cast(), if t.short_hash.is_null() { c"".as_ptr() } else { t.short_hash });
+                                         if t.annotated { tr_static("Annotated tag") } else { tr_static("Lightweight tag") });
+        gtk::gtk_label_set_text(message.cast(), t.subject.as_ptr());
+        gtk::gtk_widget_set_tooltip_text(message, t.message.as_ptr());
+        gtk::gtk_label_set_text(hash.cast(), t.short_hash.as_deref().unwrap_or(c"").as_ptr());
         time = t.time;
+    } else {
+        return;
     }
     let ago = relative_date(time);
     let when = exact_date(time);

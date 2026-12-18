@@ -1,11 +1,11 @@
 //! The stashes and the tags of a repository, through libgit2
 //! (git/git_stash_tags.rs)
 
-use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray};
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::null_mut;
-use crate::git::git_lib::{git_lib_open_raw, git_lib_short_id, git_lib_signature_date};
+use crate::git::git_lib::{git_lib_open, git_lib_short_id, git_lib_signature_date};
 use crate::git::git_utils::git_show_commit;
+use crate::glib::{self, cstr, cstring};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ptr::null_mut;
 
 // libgit2 (git2.h)
 type Repo = c_void;
@@ -38,7 +38,6 @@ type StashCb = unsafe extern "C" fn(usize, *const c_char, *const Oid, *mut c_voi
 type TagCb = unsafe extern "C" fn(*const c_char, *mut Oid, *mut c_void) -> c_int;
 
 extern "C" {
-    fn git_repository_free(repo: *mut Repo);
     fn git_oid_tostr_s(id: *const c_void) -> *mut c_char;
     fn git_commit_lookup(out: *mut *mut Object, repo: *mut Repo, id: *const Oid) -> c_int;
     fn git_commit_time(commit: *const Object) -> i64;
@@ -61,47 +60,34 @@ extern "C" {
     fn g_utf8_collate(a: *const c_char, b: *const c_char) -> c_int;
 }
 
-/// GitStashInfo
-#[repr(C)]
+/// A stash
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitStashInfo {
     pub index: c_uint,
-    pub name: *mut c_char,
-    pub message: *mut c_char,
-    pub hash: *mut c_char,
-    pub untracked_hash: *mut c_char,
+    /// "stash@{0}"
+    pub name: CString,
+    /// Valid UTF-8
+    pub message: CString,
+    pub hash: CString,
+    /// The commit of its untracked files, if any
+    pub untracked_hash: Option<CString>,
     pub time: i64,
 }
 
-/// GitTagInfo
-#[repr(C)]
+/// A tag
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitTagInfo {
-    pub name: *mut c_char,
-    pub annotated: Gboolean,
-    pub hash: *mut c_char,
-    pub short_hash: *mut c_char,
-    pub subject: *mut c_char,
-    pub message: *mut c_char,
+    /// Without refs/tags/, valid UTF-8
+    pub name: CString,
+    pub annotated: bool,
+    /// The commit it points to, None if none
+    pub hash: Option<CString>,
+    pub short_hash: Option<CString>,
+    /// The first line of message
+    pub subject: CString,
+    /// The tag's message, else its commit's ("" if none)
+    pub message: CString,
     pub time: i64,
-}
-
-/// # Safety
-/// `info` is NULL or a GitStashInfo.
-pub unsafe extern "C" fn git_stash_info_free(info: *mut c_void) {
-    let Some(s) = (info as *mut GitStashInfo).as_ref() else { return };
-    for p in [s.name, s.message, s.hash, s.untracked_hash] {
-        glib::g_free(p.cast());
-    }
-    glib::g_free(info);
-}
-
-/// # Safety
-/// `info` is NULL or a GitTagInfo.
-pub unsafe extern "C" fn git_tag_info_free(info: *mut c_void) {
-    let Some(t) = (info as *mut GitTagInfo).as_ref() else { return };
-    for p in [t.name, t.hash, t.short_hash, t.subject, t.message] {
-        glib::g_free(p.cast());
-    }
-    glib::g_free(info);
 }
 
 /// g_strchomp(): without the trailing blanks
@@ -111,8 +97,8 @@ fn chomp(s: &[u8]) -> &[u8] {
 }
 
 /// text as valid UTF-8 without its trailing blanks (NULL: "")
-unsafe fn clean_text(text: *const c_char) -> *mut c_char {
-    strdup(chomp(&glib::make_valid(cstr(text).unwrap_or_default())))
+unsafe fn clean_text(text: *const c_char) -> CString {
+    cstring(chomp(&glib::make_valid(cstr(text).unwrap_or_default())))
 }
 
 /// First line of message that is not blank
@@ -123,23 +109,22 @@ fn first_line(message: &[u8]) -> &[u8] {
     chomp(&p[..end])
 }
 
-unsafe fn oid_text(id: *const Oid) -> *mut c_char {
-    glib::g_strdup(git_oid_tostr_s(id.cast()))
+unsafe fn oid_text(id: *const Oid) -> CString {
+    cstring(cstr(git_oid_tostr_s(id.cast())).unwrap_or_default())
 }
 
 // --- Stashes
 
-struct Scan {
+struct Scan<T> {
     repo: *mut Repo,
-    list: Vec<*mut c_void>,
+    list: Vec<T>,
 }
 
 unsafe extern "C" fn on_stash(index: usize, message: *const c_char, id: *const Oid, data: *mut c_void) -> c_int {
-    let scan = &mut *(data as *mut Scan);
-    let s = glib::g_malloc0(std::mem::size_of::<GitStashInfo>()) as *mut GitStashInfo;
-    let s_ref = &mut *s;
+    let scan = &mut *(data as *mut Scan<GitStashInfo>);
+    let mut s_ref = GitStashInfo::default();
     s_ref.index = index as c_uint;
-    s_ref.name = strdup(format!("stash@{{{}}}", s_ref.index).as_bytes());
+    s_ref.name = cstring(format!("stash@{{{}}}", s_ref.index).as_bytes());
     s_ref.message = clean_text(message);
     s_ref.hash = oid_text(id);
     let mut commit: *mut Object = null_mut();
@@ -147,112 +132,97 @@ unsafe extern "C" fn on_stash(index: usize, message: *const c_char, id: *const O
         s_ref.time = git_commit_time(commit);
         // The third parent of a stash holds its untracked files
         if git_commit_parentcount(commit) > 2 {
-            s_ref.untracked_hash = oid_text(git_commit_parent_id(commit, 2));
+            s_ref.untracked_hash = Some(oid_text(git_commit_parent_id(commit, 2)));
         }
         git_commit_free(commit);
     }
-    scan.list.push(s.cast());
+    scan.list.push(s_ref);
     0
 }
 
-unsafe fn to_ptr_array(items: Vec<*mut c_void>, free: glib::GDestroyNotify) -> *mut GPtrArray {
-    let a = glib::g_ptr_array_new_with_free_func(Some(free));
-    for p in items {
-        glib::g_ptr_array_add(a, p);
-    }
-    a
-}
-
-/// # Safety
-/// `root` is NULL or a C string.
-pub unsafe extern "C" fn git_read_stashes(root: *const c_char) -> *mut GPtrArray {
-    let repo = git_lib_open_raw(root);
-    if repo.is_null() {
-        return null_mut();
-    }
-    let mut scan = Scan { repo, list: Vec::new() };
+/// The stashes of the work tree at root, newest first; None if root is no
+/// work tree
+pub fn git_read_stashes(root: &[u8]) -> Option<Vec<GitStashInfo>> {
+    let repo = git_lib_open(root)?;
+    let mut scan = Scan { repo: repo.as_raw(), list: Vec::new() };
     // No stash: no refs/stash, which libgit2 reports as an error
-    git_stash_foreach(repo, on_stash, (&mut scan as *mut Scan).cast());
-    git_repository_free(repo);
-    to_ptr_array(scan.list, git_stash_info_free)
+    // SAFETY: the repository opened, the scan given to on_stash
+    unsafe { git_stash_foreach(scan.repo, on_stash, (&mut scan as *mut Scan<GitStashInfo>).cast()) };
+    Some(scan.list)
 }
 
 // --- Tags
 
 unsafe extern "C" fn on_tag(ref_name: *const c_char, id: *mut Oid, data: *mut c_void) -> c_int {
-    let scan = &mut *(data as *mut Scan);
+    let scan = &mut *(data as *mut Scan<GitTagInfo>);
     let mut obj: *mut Object = null_mut();
     if git_object_lookup(&mut obj, scan.repo, id, OBJECT_ANY) != 0 {
         return 0;
     }
-    let t = glib::g_malloc0(std::mem::size_of::<GitTagInfo>()) as *mut GitTagInfo;
-    let tr = &mut *t;
+    let mut tr = GitTagInfo::default();
+    let mut message: Option<CString> = None;
     let full = cstr(ref_name).unwrap_or_default();
     let name = full.strip_prefix(b"refs/tags/").unwrap_or(full);
-    tr.name = strdup(&glib::make_valid(name));
+    tr.name = cstring(&glib::make_valid(name));
     if git_object_type(obj) == OBJECT_TAG {
-        tr.annotated = 1;
-        tr.message = clean_text(git_tag_message(obj));
+        tr.annotated = true;
+        message = Some(clean_text(git_tag_message(obj)));
         if let Some(tagger) = git_tag_tagger(obj).as_ref() {
             tr.time = tagger.when.time;
         }
     }
     let mut target: *mut Object = null_mut();
     if git_object_peel(&mut target, obj, OBJECT_COMMIT) == 0 {
-        tr.hash = oid_text(git_commit_id(target));
-        tr.short_hash = glib::strdup(&git_lib_short_id(target));
-        if tr.message.is_null() {
-            tr.message = clean_text(git_commit_message(target));
+        tr.hash = Some(oid_text(git_commit_id(target)));
+        tr.short_hash = Some(cstring(&git_lib_short_id(target)));
+        if message.is_none() {
+            message = Some(clean_text(git_commit_message(target)));
         }
         if tr.time == 0 {
             tr.time = git_commit_time(target);
         }
         git_object_free(target);
     }
-    if tr.message.is_null() {
-        tr.message = strdup(b"");
-    }
-    tr.subject = strdup(first_line(cstr(tr.message).unwrap_or_default()));
-    scan.list.push(t.cast());
+    tr.message = message.unwrap_or_default();
+    tr.subject = cstring(first_line(tr.message.to_bytes()));
+    scan.list.push(tr);
     git_object_free(obj);
     0
 }
 
-/// # Safety
-/// `root` is NULL or a C string.
-pub unsafe extern "C" fn git_read_tags(root: *const c_char) -> *mut GPtrArray {
-    let repo = git_lib_open_raw(root);
-    if repo.is_null() {
-        return null_mut();
-    }
-    let mut scan = Scan { repo, list: Vec::new() };
-    git_tag_foreach(repo, on_tag, (&mut scan as *mut Scan).cast());
+/// g_utf8_collate() of two names
+fn collate(a: &CStr, b: &CStr) -> c_int {
+    // SAFETY: C strings
+    unsafe { g_utf8_collate(a.as_ptr(), b.as_ptr()) }
+}
+
+/// The tags of the work tree at root, newest first; None if root is no work
+/// tree
+pub fn git_read_tags(root: &[u8]) -> Option<Vec<GitTagInfo>> {
+    let repo = git_lib_open(root)?;
+    let mut scan: Scan<GitTagInfo> = Scan { repo: repo.as_raw(), list: Vec::new() };
+    // SAFETY: the repository opened, the scan given to on_tag
+    unsafe { git_tag_foreach(scan.repo, on_tag, (&mut scan as *mut Scan<GitTagInfo>).cast()) };
     // Newest first; the same date (tags made together): the greatest name first
-    scan.list.sort_by(|&pa, &pb| {
-        let (a, b) = (&*(pa as *const GitTagInfo), &*(pb as *const GitTagInfo));
-        b.time.cmp(&a.time).then_with(|| 0.cmp(&g_utf8_collate(a.name, b.name)))
-    });
-    git_repository_free(repo);
-    to_ptr_array(scan.list, git_tag_info_free)
+    scan.list.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| 0.cmp(&collate(&a.name, &b.name))));
+    Some(scan.list)
 }
 
 // --- Their content
 
-/// # Safety
-/// `root` and `hash` are C strings; `untracked_hash` NULL or a C string.
-pub unsafe extern "C" fn git_show_stash(root: *const c_char, hash: *const c_char, untracked_hash: *const c_char) -> *mut c_char {
-    let text = git_show_commit(root, hash);
-    if text.is_null() || untracked_hash.is_null() {
-        return text;
-    }
-    let untracked = git_show_commit(root, untracked_hash);
-    if untracked.is_null() {
-        return text;
-    }
-    let both = [cstr(text).unwrap_or_default(), b"\n", cstr(untracked).unwrap_or_default()].concat();
-    glib::g_free(untracked.cast());
-    glib::g_free(text.cast());
-    strdup(&both)
+/// git_show_commit() of rev in the work tree at root
+fn show_commit(root: &[u8], rev: &[u8]) -> Option<Vec<u8>> {
+    let (root, rev) = (cstring(root), cstring(rev));
+    // SAFETY: C strings; a new string or NULL
+    unsafe { glib::take(git_show_commit(root.as_ptr(), rev.as_ptr())) }
+}
+
+/// The content of the stash of commit hash (and untracked_hash, its
+/// untracked files), as git shows it; None if it cannot be read
+pub fn git_show_stash(root: &[u8], hash: &[u8], untracked_hash: Option<&[u8]>) -> Option<Vec<u8>> {
+    let text = show_commit(root, hash)?;
+    let Some(untracked) = untracked_hash.and_then(|u| show_commit(root, u)) else { return Some(text) };
+    Some([&text[..], b"\n", &untracked].concat())
 }
 
 /// "tag", "Tagger" and "Date" lines, then the message indented, as git
@@ -282,38 +252,39 @@ unsafe fn append_tag_header(out: &mut Vec<u8>, tag: *const Object) {
     out.push(b'\n');
 }
 
-/// # Safety
-/// `root` is a C string; `name` NULL or a C string.
-pub unsafe extern "C" fn git_show_tag(root: *const c_char, name: *const c_char) -> *mut c_char {
-    let Some(name) = cstr(name).filter(|n| !n.is_empty()) else { return null_mut() };
-    let repo = git_lib_open_raw(root);
-    if repo.is_null() {
-        return null_mut();
-    }
+/// The tag name (an annotated tag's header) and the commit it points to,
+/// as git shows them, valid UTF-8; None if it cannot be read
+pub fn git_show_tag(root: &[u8], name: &[u8]) -> Option<Vec<u8>> {
+    let name = Some(glib::until_nul(name)).filter(|n| !n.is_empty())?;
+    let repo = git_lib_open(root)?;
     let ref_name = cstring(&[&b"refs/tags/"[..], name].concat());
+    // SAFETY: the repository opened, kept until the end
+    let (mut out, commit_hash) = unsafe { tag_header(repo.as_raw(), &ref_name) }?;
+    drop(repo);
+    if let Some(commit) = commit_hash.and_then(|h| show_commit(root, h.to_bytes())) {
+        out.extend_from_slice(&commit);
+    }
+    Some(glib::make_valid(&out))
+}
+
+/// The header of the tag ref_name of repo (empty for a lightweight one) and
+/// the commit it points to
+unsafe fn tag_header(repo: *mut Repo, ref_name: &CStr) -> Option<(Vec<u8>, Option<CString>)> {
     let mut obj: *mut Object = null_mut();
-    let mut out: Option<Vec<u8>> = None;
-    let mut commit_hash: *mut c_char = null_mut();
-    if git_revparse_single(&mut obj, repo, ref_name.as_ptr()) == 0 {
-        let mut o = Vec::new();
-        if git_object_type(obj) == OBJECT_TAG {
-            append_tag_header(&mut o, obj);
-        }
-        out = Some(o);
-        let mut target: *mut Object = null_mut();
-        if git_object_peel(&mut target, obj, OBJECT_COMMIT) == 0 {
-            commit_hash = oid_text(git_object_id(target).cast());
-            git_object_free(target);
-        }
+    if git_revparse_single(&mut obj, repo, ref_name.as_ptr()) != 0 {
+        git_object_free(obj);
+        return None;
+    }
+    let mut out = Vec::new();
+    if git_object_type(obj) == OBJECT_TAG {
+        append_tag_header(&mut out, obj);
+    }
+    let mut commit_hash = None;
+    let mut target: *mut Object = null_mut();
+    if git_object_peel(&mut target, obj, OBJECT_COMMIT) == 0 {
+        commit_hash = Some(oid_text(git_object_id(target).cast()));
+        git_object_free(target);
     }
     git_object_free(obj);
-    git_repository_free(repo);
-    let Some(mut out) = out else { return null_mut() };
-    if !commit_hash.is_null() {
-        if let Some(commit) = glib::take(git_show_commit(root, commit_hash)) {
-            out.extend_from_slice(&commit);
-        }
-        glib::g_free(commit_hash.cast());
-    }
-    strdup(&glib::make_valid(&out))
+    Some((out, commit_hash))
 }
