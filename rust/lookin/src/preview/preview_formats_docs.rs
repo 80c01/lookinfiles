@@ -607,7 +607,7 @@ pub(super) unsafe fn build_wasm(input: &PreviewInput, _c: *mut c_void, e: *mut *
 }
 
 pub(super) unsafe fn build_torrent(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
-    build_binary_doc(input, tr("BitTorrent metainfo"), 16 * 1024 * 1024, torrent_info::torrent_info_append, e)
+    build_binary_doc_safe(input, tr("BitTorrent metainfo"), 16 * 1024 * 1024, torrent_info::torrent_info_append, e)
 }
 
 pub(super) unsafe fn build_pyc(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {

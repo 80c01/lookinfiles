@@ -935,6 +935,33 @@ pub fn printf_strs(format: &std::ffi::CStr, args: &[&[u8]]) -> Vec<u8> {
     }
 }
 
+/// g_format_size(): "1.2 MB"
+pub fn format_size(size: u64) -> Vec<u8> {
+    extern "C" {
+        fn g_format_size(size: u64) -> *mut c_char;
+    }
+    // SAFETY: GLib returns a new string
+    unsafe { take(g_format_size(size)) }.unwrap_or_default()
+}
+
+/// A Unix time as local time in a g_date_time_format() format; None when
+/// out of range
+pub fn format_local_time(unix: i64, format: &std::ffi::CStr) -> Option<Vec<u8>> {
+    extern "C" {
+        fn g_date_time_format(datetime: *mut GDateTime, format: *const c_char) -> *mut c_char;
+    }
+    // SAFETY: the date is checked, formatted then freed
+    unsafe {
+        let dt = g_date_time_new_from_unix_local(unix);
+        if dt.is_null() {
+            return None;
+        }
+        let text = take(g_date_time_format(dt, format.as_ptr()));
+        g_date_time_unref(dt);
+        text
+    }
+}
+
 /// g_strdup_printf() of a format taking one string
 pub fn printf_s(format: &std::ffi::CStr, s: &[u8]) -> Vec<u8> {
     let s = cstring(s);

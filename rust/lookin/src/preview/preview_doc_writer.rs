@@ -156,3 +156,75 @@ impl Drop for OwnedDoc {
         unsafe { preview_doc_free(self.0) }
     }
 }
+
+impl DocWriter<'_> {
+    /// Adds a table (copied)
+    pub fn add_table(&mut self, table: &DocTable) {
+        // SAFETY: a document and a table
+        unsafe { preview_doc_add_table(self.doc, table.0) }
+    }
+}
+
+/// A table being built, freed when dropped
+pub struct DocTable(*mut PreviewTable);
+
+/// C strings of cells, then the pointers to them (n of them: missing ones NULL)
+fn cell_ptrs<S: AsRef<[u8]>>(cells: &[S], n: usize) -> (Vec<std::ffi::CString>, Vec<*const c_char>) {
+    let owned: Vec<std::ffi::CString> = cells.iter().map(|c| glib::cstring(c.as_ref())).collect();
+    let mut ptrs: Vec<*const c_char> = owned.iter().map(|c| c.as_ptr()).collect();
+    ptrs.resize(n.max(ptrs.len()), null());
+    (owned, ptrs)
+}
+
+impl DocTable {
+    pub fn new(n_cols: c_uint) -> Self {
+        DocTable(preview_table_new(n_cols))
+    }
+
+    fn n_cols(&self) -> usize {
+        // SAFETY: a table
+        unsafe { preview_table_get_n_cols(self.0) as usize }
+    }
+
+    /// Its rows so far
+    pub fn n_rows(&self) -> c_uint {
+        // SAFETY: a table
+        unsafe { preview_table_get_n_rows(self.0) }
+    }
+
+    /// The header cells (missing ones empty)
+    pub fn set_header<S: AsRef<[u8]>>(&mut self, cells: &[S]) {
+        let (_owned, ptrs) = cell_ptrs(cells, self.n_cols());
+        // SAFETY: a table and n_cols C strings or NULL
+        unsafe { preview_table_set_header(self.0, ptrs.as_ptr()) }
+    }
+
+    /// A row (missing cells empty)
+    pub fn add_row<S: AsRef<[u8]>>(&mut self, cells: &[S]) {
+        let (_owned, ptrs) = cell_ptrs(cells, 0);
+        // SAFETY: a table and ptrs.len() C strings
+        unsafe { preview_table_add_row(self.0, ptrs.as_ptr(), ptrs.len() as c_uint) }
+    }
+
+    pub fn set_row_numbers(&mut self, row_numbers: bool) {
+        // SAFETY: a table
+        unsafe { preview_table_set_row_numbers(self.0, row_numbers as Gboolean) }
+    }
+
+    pub fn set_right_aligned(&mut self, col: c_uint) {
+        // SAFETY: a table
+        unsafe { preview_table_set_right_aligned(self.0, col) }
+    }
+
+    pub fn set_max_cell_width(&mut self, width: c_uint) {
+        // SAFETY: a table
+        unsafe { preview_table_set_max_cell_width(self.0, width) }
+    }
+}
+
+impl Drop for DocTable {
+    fn drop(&mut self) {
+        // SAFETY: a table of preview_table_new()
+        unsafe { preview_table_free(self.0) }
+    }
+}

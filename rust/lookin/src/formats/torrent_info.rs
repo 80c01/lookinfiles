@@ -1,47 +1,15 @@
 //! BitTorrent metainfo (.torrent) parser and preview
 //! (formats/torrent_info.rs)
 
-use crate::preview::preview_doc::{self as pd, PreviewDoc, STYLE_PLAIN};
-use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstring, strdup, GArray, GPtrArray, Gboolean};
-use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+#![forbid(unsafe_code)]
 
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
+use crate::preview::preview_doc::{DocTable, DocWriter, STYLE_PLAIN};
+use crate::gettext::{ntr, tr};
+use crate::glib;
+use std::collections::HashMap;
+
 const MAX_DEPTH: u32 = 24;
 const MAX_FILES_SHOWN: usize = 500;
-
-/// TorrentFile
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct TorrentFile {
-    pub path: *mut c_char,
-    pub size: u64,
-}
-
-/// TorrentInfo
-#[repr(C)]
-pub struct TorrentInfo {
-    pub name: *mut c_char,
-    pub total_size: u64,
-    pub piece_length: u64,
-    pub n_pieces: c_uint,
-    pub creation_date: i64,
-    pub created_by: *mut c_char,
-    pub comment: *mut c_char,
-    pub trackers: *mut GPtrArray,
-    pub files: *mut GArray,
-}
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_ptr_array_free(array: *mut GPtrArray, free_seg: Gboolean) -> *mut *mut c_void;
-    fn g_array_free(array: *mut GArray, free_seg: Gboolean) -> *mut c_char;
-    fn g_format_size(size: u64) -> *mut c_char;
-    fn g_date_time_format(datetime: *mut glib::GDateTime, format: *const c_char) -> *mut c_char;
-}
 
 enum Value {
     Int(i64),
@@ -161,19 +129,22 @@ fn get_str<'a>(d: &'a HashMap<Vec<u8>, Value>, key: &[u8]) -> Option<&'a [u8]> {
 }
 
 /// A torrent as read
-struct Parsed {
-    name: Vec<u8>,
-    total_size: u64,
-    piece_length: u64,
-    n_pieces: u32,
-    creation_date: i64,
-    created_by: Option<Vec<u8>>,
-    comment: Option<Vec<u8>>,
-    trackers: Vec<Vec<u8>>,
-    files: Vec<(Vec<u8>, u64)>,
+#[derive(Debug)]
+pub struct TorrentInfo {
+    pub name: Vec<u8>,
+    pub total_size: u64,
+    pub piece_length: u64,
+    pub n_pieces: u32,
+    /// -1 when not given
+    pub creation_date: i64,
+    pub created_by: Option<Vec<u8>>,
+    pub comment: Option<Vec<u8>>,
+    pub trackers: Vec<Vec<u8>>,
+    /// path and size, at most MAX_FILES_SHOWN
+    pub files: Vec<(Vec<u8>, u64)>,
 }
 
-fn parse(data: &[u8]) -> Result<Parsed, std::ffi::CString> {
+fn parse(data: &[u8]) -> Result<TorrentInfo, std::ffi::CString> {
     if data.len() < 10 {
         return Err(tr("file too small for torrent"));
     }
@@ -226,7 +197,7 @@ fn parse(data: &[u8]) -> Result<Parsed, std::ffi::CString> {
         total_size = get_int(info, b"length", 0).max(0) as u64;
         files.push((name.clone(), total_size));
     }
-    Ok(Parsed {
+    Ok(TorrentInfo {
         name,
         total_size,
         piece_length: get_int(info, b"piece length", 0) as u64,
@@ -239,132 +210,55 @@ fn parse(data: &[u8]) -> Result<Parsed, std::ffi::CString> {
     })
 }
 
-/// # Safety
-/// `data` holds len bytes (or is NULL); `error` NULL or a GError location.
-pub unsafe extern "C" fn torrent_info_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut TorrentInfo {
-    let bytes = if data.is_null() { &[][..] } else { std::slice::from_raw_parts(data, len) };
-    let p = match parse(bytes) {
-        Ok(p) => p,
-        Err(message) => {
-            g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, message.as_ptr());
-            return null_mut();
-        }
-    };
-    let trackers: Vec<*mut c_char> = p.trackers.iter().map(|t| strdup(t)).collect();
-    let files: Vec<TorrentFile> = p.files.iter().map(|(path, size)| TorrentFile { path: strdup(path), size: *size }).collect();
-    let dup = |v: &Option<Vec<u8>>| v.as_ref().map_or(null_mut(), |v| strdup(v));
-    let info = glib::g_malloc0(std::mem::size_of::<TorrentInfo>()) as *mut TorrentInfo;
-    info.write(TorrentInfo {
-        name: strdup(&p.name),
-        total_size: p.total_size,
-        piece_length: p.piece_length,
-        n_pieces: p.n_pieces,
-        creation_date: p.creation_date,
-        created_by: dup(&p.created_by),
-        comment: dup(&p.comment),
-        trackers: glib::ptr_array_from(&trackers, glib::g_free),
-        files: glib::array_from(&files),
-    });
-    info
+/// The torrent's metainfo, or why it cannot be read
+pub fn torrent_info_parse(data: &[u8]) -> Result<TorrentInfo, Vec<u8>> {
+    parse(data).map_err(std::ffi::CString::into_bytes)
 }
 
-/// # Safety
-/// `info` is NULL or from torrent_info_parse().
-pub unsafe extern "C" fn torrent_info_free(info: *mut TorrentInfo) {
-    let Some(i) = info.as_ref() else { return };
-    for p in [i.name, i.created_by, i.comment] {
-        glib::g_free(p.cast());
-    }
-    if !i.trackers.is_null() {
-        g_ptr_array_free(i.trackers, 1);
-    }
-    if !i.files.is_null() {
-        for f in files(i) {
-            glib::g_free(f.path.cast());
-        }
-        g_array_free(i.files, 1);
-    }
-    glib::g_free(info.cast());
-}
-
-unsafe fn files(i: &TorrentInfo) -> &[TorrentFile] {
-    match i.files.as_ref() {
-        Some(a) if a.len > 0 => std::slice::from_raw_parts(a.data as *const TorrentFile, a.len as usize),
-        _ => &[],
-    }
-}
-
-/// g_format_size()
-fn format_size(size: u64) -> Vec<u8> {
-    // SAFETY: GLib returns a new string
-    unsafe { glib::take(g_format_size(size)) }.unwrap_or_default()
-}
-
-unsafe fn field(doc: *mut PreviewDoc, label: &CStr, value: &[u8]) {
-    pd::preview_doc_field(doc, label.as_ptr(), cstring(value).as_ptr());
-}
-
-/// # Safety
-/// `doc` is a PreviewDoc; `data` holds len bytes; `error` NULL or a GError
-/// location.
-pub unsafe extern "C" fn torrent_info_append(doc: *mut PreviewDoc, data: *const u8, len: usize, error: *mut *mut c_void) -> Gboolean {
-    let info = torrent_info_parse(data, len, error);
-    let Some(i) = info.as_ref() else { return 0 };
-    pd::set_layout(doc, true, false);
-    let files = files(i);
-    let trackers: &[*mut c_char] = glib::ptr_array_items(i.trackers);
-
-    field(doc, &tr("Name"), glib::cstr(i.name).unwrap_or_default());
-    field(doc, &tr("Total size"), &format_size(i.total_size));
-    let n = files.len();
-    field(doc, &tr("Files"), format!("{n} {}", if n == 1 { "file" } else { "files" }).as_bytes());
+/// The preview of a torrent, or why it cannot be read
+pub fn torrent_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> {
+    let i = torrent_info_parse(data)?;
+    doc.set_layout(true, false);
+    doc.field(tr("Name").as_bytes(), &i.name);
+    doc.field(tr("Total size").as_bytes(), &glib::format_size(i.total_size));
+    let n = i.files.len();
+    doc.field(tr("Files").as_bytes(), format!("{n} {}", if n == 1 { "file" } else { "files" }).as_bytes());
     if i.piece_length > 0 {
-        let size = cstring(&format_size(i.piece_length));
         let format = ntr("%1$s (%2$u piece)", "%1$s (%2$u pieces)", i.n_pieces as u64);
-        let text = glib::take(glib::g_strdup_printf(format.as_ptr(), size.as_ptr(), i.n_pieces)).unwrap_or_default();
-        field(doc, &tr("Piece size"), &text);
+        doc.field(tr("Piece size").as_bytes(), &glib::printf_su(&format, &glib::format_size(i.piece_length), &[i.n_pieces]));
     }
     if i.creation_date > 0 {
-        let dt = glib::g_date_time_new_from_unix_local(i.creation_date);
-        if !dt.is_null() {
-            let text = glib::take(g_date_time_format(dt, c"%Y-%m-%d %H:%M".as_ptr())).unwrap_or_default();
-            field(doc, &tr("Created"), &text);
-            glib::g_date_time_unref(dt);
+        if let Some(text) = glib::format_local_time(i.creation_date, c"%Y-%m-%d %H:%M") {
+            doc.field(tr("Created").as_bytes(), &text);
         }
     }
-    if !i.created_by.is_null() {
-        pd::preview_doc_field(doc, tr("Created by").as_ptr(), i.created_by);
+    if let Some(by) = &i.created_by {
+        doc.field(tr("Created by").as_bytes(), by);
     }
-    if !i.comment.is_null() {
-        pd::preview_doc_field(doc, tr("Comment").as_ptr(), i.comment);
+    if let Some(comment) = &i.comment {
+        doc.field(tr("Comment").as_bytes(), comment);
     }
-    if let Some(&first) = trackers.first() {
-        pd::preview_doc_field(doc, tr("Primary tracker").as_ptr(), first);
+    if let Some(first) = i.trackers.first() {
+        doc.field(tr("Primary tracker").as_bytes(), first);
     }
-    if !files.is_empty() {
-        pd::append(doc, b"\n");
-        let table = pd::preview_table_new(2);
-        let header = [tr("File Path"), tr("Size")];
-        let hp: Vec<*const c_char> = header.iter().map(|h| h.as_ptr()).collect();
-        pd::preview_table_set_header(table, hp.as_ptr());
-        pd::preview_table_set_right_aligned(table, 1);
-        pd::preview_table_set_max_cell_width(table, 80);
-        for f in files {
-            let size = cstring(&format_size(f.size));
-            let row = [f.path as *const c_char, size.as_ptr()];
-            pd::preview_table_add_row(table, row.as_ptr(), 2);
+    if !i.files.is_empty() {
+        doc.append(b"\n");
+        let mut table = DocTable::new(2);
+        table.set_header(&[tr("File Path").as_bytes(), tr("Size").as_bytes()]);
+        table.set_right_aligned(1);
+        table.set_max_cell_width(80);
+        for (path, size) in &i.files {
+            table.add_row(&[&path[..], &glib::format_size(*size)]);
         }
-        pd::preview_doc_add_table(doc, table);
-        pd::preview_table_free(table);
+        doc.add_table(&table);
     }
-    if trackers.len() > 1 {
-        pd::preview_doc_section(doc, tr("Trackers").as_ptr());
-        for &t in trackers {
-            pd::preview_doc_append(doc, STYLE_PLAIN, c"  • ".as_ptr());
-            pd::preview_doc_append(doc, STYLE_PLAIN, t);
-            pd::append(doc, b"\n");
+    if i.trackers.len() > 1 {
+        doc.section(tr("Trackers").as_bytes());
+        for t in &i.trackers {
+            doc.append_styled(STYLE_PLAIN, "  • ".as_bytes());
+            doc.append_styled(STYLE_PLAIN, t);
+            doc.append(b"\n");
         }
     }
-    torrent_info_free(info);
-    1
+    Ok(())
 }
