@@ -419,7 +419,7 @@ TEST_CFLAGS = $(ALL_CFLAGS)
 # The Rust library comes with the C modules it calls (liblookin_c.a, in a
 # group: a member pulled in may call Rust in turn)
 TEST_LDFLAGS = -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(ALL_LDFLAGS) $(LIBS) $(RUST_SYSLIBS)
-TESTS = test_app_types test_dialog test_histogram test_path_suggest test_panels test_diff_gutter test_focus_route test_split_menu test_tab_drop test_outline_pane test_minimap test_session_bookmark test_workspace test_workspace_menu test_editor_layout test_layouts test_layout_history test_layout_switcher test_session test_diff_tab test_latex_sync test_media_player test_audio test_video test_video_tab test_preview_tagbar test_image_prefetch test_preview_symbols test_preview_folding test_preview_media test_preview_show test_dir_preview test_viewer test_web_engine test_preview_sync test_browser test_pdf test_bookmark_dialog test_machine_containers test_machine_disks test_remote_session test_file_list test_remote test_files_menu test_explorer_keys test_archive_tree test_file_actions test_file_moves test_explorer_tree test_notes test_task_picker test_task_page test_task_run test_sysmon_procs test_sysmon_tab test_deep_search_bookmark test_quick_open test_deep_search_list test_project_search test_image_utils test_track_menu test_image_decode test_git_stash_tags test_remote_path test_ssh_session test_preview_source test_layout_store test_task_parse test_task_detect test_task_remote test_toml_view test_pptx test_vim_engine test_session_store test_notes_store test_jpeg_decode
+TESTS = test_app_types test_dialog test_histogram test_path_suggest test_panels test_diff_gutter test_focus_route test_split_menu test_tab_drop test_outline_pane test_minimap test_session_bookmark test_workspace test_workspace_menu test_editor_layout test_layouts test_layout_history test_layout_switcher test_session test_diff_tab test_media_player test_audio test_video test_video_tab test_preview_tagbar test_image_prefetch test_preview_symbols test_preview_folding test_preview_media test_preview_show test_dir_preview test_viewer test_web_engine test_preview_sync test_browser test_pdf test_bookmark_dialog test_machine_containers test_machine_disks test_remote_session test_file_list test_remote test_files_menu test_explorer_keys test_archive_tree test_file_actions test_file_moves test_explorer_tree test_notes test_task_picker test_task_page test_task_run test_sysmon_procs test_sysmon_tab test_deep_search_bookmark test_quick_open test_deep_search_list test_project_search test_image_utils test_track_menu test_image_decode test_git_stash_tags test_remote_path test_ssh_session test_preview_source test_layout_store test_task_parse test_task_detect test_task_remote test_toml_view test_pptx test_vim_engine test_session_store test_notes_store test_jpeg_decode
 ifeq ($(HAVE_LIBSSH),yes)
 TESTS += test_ssh_link test_ssh_channel
 endif
@@ -491,7 +491,6 @@ TEST_WRAP_test_files_menu = -Wl,--wrap=gtk_file_launcher_launch \
 	-Wl,--wrap=gtk_file_launcher_launch_finish -Wl,--wrap=gtk_gesture_single_get_current_button
 TEST_WRAP_test_explorer_keys = -Wl,--wrap=gtk_window_fullscreen \
 	-Wl,--wrap=gtk_window_unfullscreen -Wl,--wrap=gtk_window_is_fullscreen
-TEST_WRAP_test_latex_sync = -Wl,--wrap=gtk_event_controller_get_current_event_state
 TEST_WRAP_test_browser = -Wl,--wrap=gtk_uri_launcher_launch -Wl,--wrap=gtk_gesture_single_get_current_button
 
 .SECONDEXPANSION:
@@ -518,7 +517,6 @@ DISPLAY_TESTS = \
 	$(BUILD_DIR)/tests/test_split_menu $(BUILD_DIR)/tests/test_tab_drop \
 	$(BUILD_DIR)/tests/test_outline_pane \
 	$(BUILD_DIR)/tests/test_minimap \
-	$(BUILD_DIR)/tests/test_latex_sync \
 	 $(BUILD_DIR)/tests/test_media_player \
 	$(BUILD_DIR)/tests/test_audio $(BUILD_DIR)/tests/test_video $(BUILD_DIR)/tests/test_video_tab \
 	$(BUILD_DIR)/tests/test_workspace_menu $(BUILD_DIR)/tests/test_session_bookmark $(BUILD_DIR)/tests/test_workspace \

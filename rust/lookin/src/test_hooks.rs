@@ -180,3 +180,23 @@ pub unsafe fn g_date_time_new_now_local() -> *mut c_void {
         None => unsafe { real_g_date_time_new_now_local().cast() },
     }
 }
+
+extern "C" {
+    #[link_name = "gtk_event_controller_get_current_event_state"]
+    fn real_gtk_event_controller_get_current_event_state(controller: *mut gtk4::ffi::GtkEventController) -> gtk4::gdk::ffi::GdkModifierType;
+}
+
+/// The modifiers of the event a controller handles: latex_sync's Ctrl+Click
+/// on the preview; the test gives the keys held
+pub static EVENT_CONTROLLER_STATE: Hook<unsafe fn(*mut gtk4::ffi::GtkEventController) -> gtk4::gdk::ffi::GdkModifierType> = Hook::new();
+
+/// # Safety
+/// As gtk_event_controller_get_current_event_state()
+pub unsafe fn gtk_event_controller_get_current_event_state(
+    controller: *mut gtk4::ffi::GtkEventController,
+) -> gtk4::gdk::ffi::GdkModifierType {
+    match EVENT_CONTROLLER_STATE.get() {
+        Some(f) => unsafe { f(controller) },
+        None => unsafe { real_gtk_event_controller_get_current_event_state(controller) },
+    }
+}

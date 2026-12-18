@@ -377,7 +377,7 @@ unsafe extern "C" fn on_edit_done(source: *mut gobject::GObject, result: *mut gi
 unsafe extern "C" fn on_preview_click(gesture: *mut gtk::GtkGestureClick, n_press: c_int, x: f64, y: f64, data: *mut c_void) {
     let st = data as *mut LatexSync;
     let app = (*st).app;
-    let mods = gtk::gtk_event_controller_get_current_event_state(gesture.cast());
+    let mods = crate::test_hooks::gtk_event_controller_get_current_event_state(gesture.cast());
     if n_press != 1 || (mods & gdk::GDK_CONTROL_MASK) == 0 || (mods & (gdk::GDK_SHIFT_MASK | gdk::GDK_ALT_MASK)) != 0 {
         return;
     }
