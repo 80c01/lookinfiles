@@ -103,9 +103,6 @@ extern "C" {
     fn g_match_info_fetch_pos(info: *const c_void, n: c_int, start: *mut c_int, end: *mut c_int) -> Gboolean;
     fn g_match_info_next(info: *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn g_match_info_free(info: *mut c_void);
-    fn g_unichar_tolower(c: u32) -> u32;
-    fn g_unichar_isspace(c: u32) -> Gboolean;
-    fn g_utf8_get_char_validated(p: *const c_char, max_len: isize) -> u32;
 }
 
 fn cancelled(cancellable: Option<&gtk4::gio::Cancellable>) -> bool {
@@ -190,8 +187,7 @@ impl Matcher {
             let letters: Vec<u32> = String::from_utf8_lossy(&valid)
                 .chars()
                 .map(|c| c as u32)
-                // SAFETY: a Unicode character
-                .filter(|&c| unsafe { g_unichar_isspace(c) } == 0)
+                .filter(|&c| !glib::unichar_isspace(c))
                 .map(|c| m.fold(c))
                 .collect();
             let any = !letters.is_empty();
@@ -214,8 +210,7 @@ impl Matcher {
         if self.opts.match_case != 0 || c == NO_CHAR {
             c
         } else {
-            // SAFETY: a character
-            unsafe { g_unichar_tolower(c) }
+            glib::unichar_tolower(c)
         }
     }
 
@@ -320,8 +315,7 @@ impl Matcher {
         self.offsets.clear();
         let mut i = 0;
         while i < line.len() {
-            // SAFETY: line[i..] holds line.len() - i bytes
-            let mut c = unsafe { g_utf8_get_char_validated(line[i..].as_ptr().cast(), (line.len() - i) as isize) };
+            let mut c = glib::utf8_get_char_validated(&line[i..]);
             let mut step = 1;
             if c == u32::MAX || c == u32::MAX - 1 {
                 c = NO_CHAR;

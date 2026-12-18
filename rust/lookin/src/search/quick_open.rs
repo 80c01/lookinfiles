@@ -170,11 +170,19 @@ unsafe extern "C" fn listing_thread(_task: *mut gio::GTask, _source: *mut gobjec
                                     cancellable: *mut gio::GCancellable) {
     let l = &mut *(data as *mut Listing);
     // A remote machine's files: listed there (git ls-files or find)
-    let mut abs = if vfs_is_remote(crate::glib::cstr(l.root).unwrap_or_default()) {
-        remote_search_all_files(l.root, CODE_INDEX_MAX_FILES, cancellable.cast(), &mut l.truncated, null_mut())
+    let mut abs = if vfs_is_remote(cstr(l.root).unwrap_or_default()) {
+        let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+        match remote_search_all_files(cstr(l.root).unwrap_or_default(), CODE_INDEX_MAX_FILES, cancel.as_ref()) {
+            Ok((paths, truncated)) => {
+                l.truncated = truncated as Gboolean;
+                crate::glib::ptr_array_from(&paths.iter().map(|p| strdup(p)).collect::<Vec<_>>(), gffi::g_free)
+                    .cast::<gffi::GPtrArray>()
+            }
+            Err(_) => null_mut(),
+        }
     } else {
-        code_index_all_files(l.root, cancellable.cast(), &mut l.truncated)
-    } as *mut gffi::GPtrArray;
+        code_index_all_files(l.root, cancellable.cast(), &mut l.truncated) as *mut gffi::GPtrArray
+    };
     if abs.is_null() {
         abs = gffi::g_ptr_array_new_with_free_func(Some(gffi::g_free)); // could not run: nothing to pick
     }

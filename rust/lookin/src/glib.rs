@@ -1593,6 +1593,18 @@ pub fn unichar_isalnum(c: u32) -> bool {
     unsafe { ::glib::ffi::g_unichar_isalnum(c) != 0 }
 }
 
+/// g_unichar_isspace(): a space, tab, line break...
+pub fn unichar_isspace(c: u32) -> bool {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_isspace(c) != 0 }
+}
+
+/// g_unichar_tolower()
+pub fn unichar_tolower(c: u32) -> u32 {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_tolower(c) }
+}
+
 /// g_utf8_get_char_validated() of the start of s (its length the maximum):
 /// (gunichar)-1 for an invalid sequence, -2 for an incomplete one
 pub fn utf8_get_char_validated(s: &[u8]) -> u32 {

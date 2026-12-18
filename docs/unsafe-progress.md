@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 16835 | -3506 |
-| raw_ptr | 38798 | 30874 | -7924 |
-| extern_fn | 6957 | 5663 | -1294 |
+| unsafe | 20341 | 16810 | -3531 |
+| raw_ptr | 38798 | 30794 | -8004 |
+| extern_fn | 6957 | 5652 | -1305 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -117,9 +117,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 39.7 %
+## Step 4: layer 1 (foundation): 40.6 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 5122 now). 65 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 5048 now). 65 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -239,8 +239,8 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | search/deep_search_remote.rs | 5 | 0 | 19 | 0 | safe |
 | search/deep_search_store.rs | 11 | 0 | 40 | 0 | safe |
 | search/fuzzy_match.rs | 2 | 0 | 6 | 0 | safe |
-| search/remote_search.rs | 13 | 13 | 62 | 63 | in progress |
-| search/text_search.rs | 17 | 7 | 64 | 28 | in progress |
+| search/remote_search.rs | 13 | 1 | 62 | 5 | in progress |
+| search/text_search.rs | 17 | 4 | 64 | 27 | in progress |
 | tasks/task_choice.rs | 4 | 2 | 60 | 1 | in progress |
 | tasks/task_config.rs | 7 | 1 | 30 | 10 | in progress |
 | tasks/task_def.rs | 5 | 0 | 32 | 0 | safe |

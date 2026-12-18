@@ -442,13 +442,13 @@ unsafe fn grep_batch(s: &DeepSearch, batch: &mut Vec<Pending>) -> bool {
         names.extend_from_slice(p.rel.as_bytes_with_nul()); // with its NUL
         bytes += (*p.hit).size;
     }
-    let cmd = remote_search_grep_input_command(s.query.content, &s.query.content_opts, MAX_COUNT);
+    let cmd = glib::cstring(&remote_search_grep_input_command(cstr(s.query.content).unwrap_or_default(),
+                                                              &s.query.content_opts, MAX_COUNT));
     let input = g_bytes_new(names.as_ptr().cast(), names.len());
     let mut status = 0;
     let mut out = null_mut();
-    let ran = vfs_exec(s.root, cmd, input, s.cancel, &mut status, &mut out, null_mut()) != 0;
+    let ran = vfs_exec(s.root, cmd.as_ptr(), input, s.cancel, &mut status, &mut out, null_mut()) != 0;
     g_bytes_unref(input);
-    glib::g_free(cmd.cast());
     let mut found = HashMap::new();
     if ran {
         let mut len = 0usize;

@@ -193,17 +193,22 @@ unsafe extern "C" fn search_thread(_task: *mut gio::GTask, _source: *mut gobject
     let xml_name = if s.area.is_null() { std::ptr::null() } else { (*s.area).xml_name };
     if vfs_is_remote(crate::glib::cstr(s.root).unwrap_or_default()) {
         // grep on the machine, the matches checked here
-        let mut error: *mut gffi::GError = null_mut();
-        s.refs = remote_search_files(s.root, s.query, (&s.opts as *const TextSearchOptions).cast(),
-                                     s.scope.ignored as Gboolean, Some(keep_file), fp.cast(), cancellable.cast(),
-                                     (&mut s.stats as *mut TextSearchStats).cast(), &mut s.cut_remote,
-                                     (&mut error as *mut *mut gffi::GError).cast())
-            .cast();
-        if s.refs.is_null() {
-            s.refs = refs_array(Vec::new());
-            s.failed = Some(if error.is_null() { Vec::new() } else { cstr((*error).message).unwrap_or_default().to_vec() });
-            if !error.is_null() {
-                gffi::g_error_free(error);
+        let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+        let mut keep = |rel: &[u8]| {
+            let rel = crate::glib::cstring(rel);
+            keep_file(rel.as_ptr(), fp.cast()) != 0
+        };
+        let found = remote_search_files(cstr(s.root).unwrap_or_default(), cstr(s.query).unwrap_or_default(), &s.opts,
+                                        s.scope.ignored, Some(&mut keep), cancel.as_ref(), &mut s.stats);
+        match found {
+            Ok((matches, cut)) => {
+                s.refs = refs_array(matches);
+                s.cut_remote = cut as Gboolean;
+            }
+            Err(error) => {
+                s.cut_remote = 0;
+                s.refs = refs_array(Vec::new());
+                s.failed = Some(error.map_or(Vec::new(), |e| e.message().as_bytes().to_vec()));
             }
         }
         drop(f);
