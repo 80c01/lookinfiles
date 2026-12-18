@@ -12,7 +12,6 @@ use crate::editor::editor::editor_current_tab;
 use crate::code::code_index::code_index_project_root;
 use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
-use crate::core::folder_complete::folder_complete_tilde;
 use crate::core::vfs::vfs_is_remote;
 use crate::debug::debug_config::{debug_config_split_args, debug_config_split_env, debug_config_store_get,
                                  debug_config_store_save, DebugConfig, DebugConfigStore};
@@ -256,7 +255,8 @@ unsafe fn shown_path(root: *const c_char, path: *const c_char) -> *mut c_char {
     if n > 0 && libc::strncmp(path, root, n) == 0 && *path.add(n) == b'/' as c_char {
         return glib::g_strdup(path.add(n + 1));
     }
-    folder_complete_tilde(path, glib::g_get_home_dir())
+    let home = crate::glib::cstr(glib::g_get_home_dir());
+    crate::glib::strdup(&crate::core::folder_complete::tilde(crate::glib::cstr(path).unwrap_or_default(), home))
 }
 
 unsafe extern "C" fn compare_strings(a: glib::gconstpointer, b: glib::gconstpointer) -> c_int {

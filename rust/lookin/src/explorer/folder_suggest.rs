@@ -4,7 +4,7 @@
 //! as in Ctrl+P.
 
 use crate::core::app_types::AppData;
-use crate::core::folder_complete::folder_complete_tilde;
+use crate::core::folder_complete;
 use crate::explorer::nav_history::nav_history_recent;
 use crate::glib::{self as g, Gboolean};
 use crate::search::fuzzy_match::fuzzy_match_score;
@@ -33,7 +33,7 @@ unsafe fn add_recent_below(folders: &[*mut c_char], text: *const c_char, out: *m
         if !p.starts_with(t) || p == t {
             continue;
         }
-        gffi::g_ptr_array_add(out, if tilde { folder_complete_tilde(path, home) } else { gffi::g_strdup(path) }.cast());
+        gffi::g_ptr_array_add(out, if tilde { g::strdup(&folder_complete::tilde(CStr::from_ptr(path).to_bytes(), g::cstr(home))) } else { gffi::g_strdup(path) }.cast());
     }
     gffi::g_free(typed.cast());
 }
@@ -46,7 +46,7 @@ unsafe fn add_recent_matching(folders: &[*mut c_char], text: *const c_char, out:
     let mut shown: Vec<*mut c_char> = Vec::new();
     let mut scored: Vec<(c_int, *mut c_char)> = Vec::new();
     for (i, &folder) in folders.iter().enumerate() {
-        let path = folder_complete_tilde(folder, home);
+        let path = g::strdup(&folder_complete::tilde(CStr::from_ptr(folder).to_bytes(), g::cstr(home)));
         shown.push(path);
         let score = if empty { -(i as c_int) } else { fuzzy_match_score(text, path) };
         if !empty && score < 0 {

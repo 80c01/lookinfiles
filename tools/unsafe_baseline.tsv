@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18212	34141	6312	0	0	262
+# total	18202	34124	6307	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -98,7 +98,6 @@ rust/lookin/src/core/disk_scan_tree.rs	9	24	6	0	0	0
 rust/lookin/src/core/disk_stats.rs	10	30	15	0	0	0
 rust/lookin/src/core/disk_volumes.rs	14	89	8	0	0	0
 rust/lookin/src/core/file_types.rs	12	18	16	0	0	0
-rust/lookin/src/core/folder_complete.rs	5	15	5	0	0	0
 rust/lookin/src/core/i18n.rs	5	41	2	0	0	0
 rust/lookin/src/core/memory_trim.rs	1	0	0	0	0	0
 rust/lookin/src/core/path_copy.rs	2	4	2	0	0	0
@@ -526,7 +525,6 @@ rust/lookin/tests/unit/core/disk_scan.rs	33	19	1	0	0	0
 rust/lookin/tests/unit/core/disk_stats.rs	9	8	1	0	0	0
 rust/lookin/tests/unit/core/disk_volumes.rs	8	8	1	0	0	0
 rust/lookin/tests/unit/core/file_types.rs	10	1	1	0	0	0
-rust/lookin/tests/unit/core/folder_complete.rs	5	2	0	0	0	0
 rust/lookin/tests/unit/core/i18n.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/path_copy.rs	6	5	0	0	0	0
 rust/lookin/tests/unit/core/profile.rs	2	0	0	0	0	0

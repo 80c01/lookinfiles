@@ -1,10 +1,7 @@
 //! folder_complete: folder field completion.
 
-use crate::support::{cstr, owned, Suite};
-use lookin::core::folder_complete::{
-    folder_complete_is_python, folder_complete_join, folder_complete_name_score, folder_complete_split, folder_complete_tilde,
-};
-use std::ffi::c_char;
+use crate::support::Suite;
+use lookin::core::folder_complete;
 
 pub const SUITE: Suite = Suite {
     name: "folder_complete",
@@ -13,23 +10,10 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// folder_complete_split() with home /home/me: Some((dir, prefix)) when TRUE;
-/// the outputs it left are checked NULL when FALSE
+/// split() with home /home/me
 fn split_of(text: &str) -> Option<(String, String)> {
-    let t = cstr(text);
-    let (mut d, mut p): (*mut c_char, *mut c_char) = (std::ptr::null_mut(), std::ptr::null_mut());
-    // SAFETY: C strings, two pointers to fill; what they get is handed over
-    unsafe {
-        let ok = folder_complete_split(t.as_ptr(), c"/home/me".as_ptr(), &mut d, &mut p) != 0;
-        let (d, p) = (owned(d), owned(p));
-        if ok {
-            Some((d.expect("a folder"), p.expect("a prefix")))
-        } else {
-            assert!(d.is_none());
-            assert!(p.is_none());
-            None
-        }
-    }
+    let (d, p) = folder_complete::split(text.as_bytes(), b"/home/me")?;
+    Some((String::from_utf8(d).unwrap(), String::from_utf8(p).unwrap()))
 }
 
 fn check_split(text: &str, dir: &str, prefix: &str) {
@@ -51,9 +35,7 @@ fn split() {
 }
 
 fn check_join(text: &str, name: &str, want: &str) {
-    let (t, n) = (cstr(text), cstr(name));
-    // SAFETY: C strings; the result handed over
-    assert_eq!(unsafe { owned(folder_complete_join(t.as_ptr(), n.as_ptr())) }.as_deref(), Some(want));
+    assert_eq!(folder_complete::join(Some(text.as_bytes()), name.as_bytes()), want.as_bytes());
 }
 
 fn join() {
@@ -65,9 +47,7 @@ fn join() {
 }
 
 fn score(name: &str, prefix: &str) -> i32 {
-    let (n, p) = (cstr(name), cstr(prefix));
-    // SAFETY: C strings
-    unsafe { folder_complete_name_score(n.as_ptr(), p.as_ptr()) }
+    folder_complete::name_score(name.as_bytes(), prefix.as_bytes())
 }
 
 fn name_score() {
@@ -83,9 +63,7 @@ fn name_score() {
 }
 
 fn tilde_of(path: &str, home: &str) -> Option<String> {
-    let (p, h) = (cstr(path), cstr(home));
-    // SAFETY: C strings; the result handed over
-    unsafe { owned(folder_complete_tilde(p.as_ptr(), h.as_ptr())) }
+    String::from_utf8(folder_complete::tilde(path.as_bytes(), Some(home.as_bytes()))).ok()
 }
 
 fn tilde() {
@@ -96,9 +74,7 @@ fn tilde() {
 }
 
 fn py(name: &str) -> bool {
-    let n = cstr(name);
-    // SAFETY: a C string
-    unsafe { folder_complete_is_python(n.as_ptr()) != 0 }
+    folder_complete::is_python(name.as_bytes())
 }
 
 fn is_python() {

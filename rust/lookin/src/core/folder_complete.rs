@@ -1,7 +1,9 @@
 //! Folder field completion helpers (core/folder_complete.rs)
 
-use crate::glib::{casefold, cstr, strdup, Gboolean};
-use std::ffi::{c_char, c_int};
+#![forbid(unsafe_code)]
+
+use crate::glib::casefold;
+use std::ffi::c_int;
 
 fn rfind(s: &[u8], c: u8) -> Option<usize> {
     s.iter().rposition(|&b| b == c)
@@ -87,42 +89,4 @@ pub fn tilde(path: &[u8], home: Option<&[u8]>) -> Vec<u8> {
         }
     }
     path.to_vec()
-}
-
-/// # Safety
-/// `text` and `home` are NULL or C strings; `dir` and `prefix` are valid.
-pub unsafe extern "C" fn folder_complete_split(text: *const c_char, home: *const c_char, dir: *mut *mut c_char, prefix: *mut *mut c_char) -> Gboolean {
-    let Some(text) = cstr(text) else { return 0 };
-    match split(text, cstr(home).unwrap_or_default()) {
-        Some((d, p)) => {
-            *dir = strdup(&d);
-            *prefix = strdup(&p);
-            1
-        }
-        None => 0,
-    }
-}
-
-/// # Safety
-/// `text` is NULL or a C string; `name` a C string.
-pub unsafe extern "C" fn folder_complete_join(text: *const c_char, name: *const c_char) -> *mut c_char {
-    strdup(&join(cstr(text), cstr(name).unwrap_or_default()))
-}
-
-/// # Safety
-/// `name` and `prefix` are C strings.
-pub unsafe extern "C" fn folder_complete_name_score(name: *const c_char, prefix: *const c_char) -> c_int {
-    name_score(cstr(name).unwrap_or_default(), cstr(prefix).unwrap_or_default())
-}
-
-/// # Safety
-/// `name` is a C string.
-pub unsafe extern "C" fn folder_complete_is_python(name: *const c_char) -> Gboolean {
-    is_python(cstr(name).unwrap_or_default()) as Gboolean
-}
-
-/// # Safety
-/// `path` is a C string, `home` NULL or one.
-pub unsafe extern "C" fn folder_complete_tilde(path: *const c_char, home: *const c_char) -> *mut c_char {
-    strdup(&tilde(cstr(path).unwrap_or_default(), cstr(home)))
 }
