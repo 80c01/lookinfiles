@@ -8,8 +8,7 @@
 use crate::editor::editor::{editor_open_buffer, editor_set_tab_mode};
 use crate::editor::editor_modes::{editor_mode_message, editor_modes_update_status};
 use crate::core::app_types::{AppData, EditorTab};
-use crate::games::dunnet::{dunnet_command, dunnet_free, dunnet_is_over, dunnet_is_password_prompt, dunnet_new,
-                           dunnet_opening_text, dunnet_prompt, dunnet_reset, DunnetState};
+use crate::games::dunnet::DunnetState;
 use crate::widgets::color_column::color_column_set;
 use crate::widgets::diff_gutter::diff_gutter_set_line_numbers;
 use gtk4::ffi as gtk;
@@ -28,7 +27,7 @@ const DUNNET_BUFFER_NAME: &CStr = c"*dungeon*";
 use crate::core::app_types::EDITOR_MODE_EMACS;
 
 struct DunnetBuffer {
-    game: *mut DunnetState,
+    game: DunnetState,
     prompt_mark: *mut gtk::GtkTextMark, // left-gravity mark right after the active prompt
     history: Vec<Vec<u8>>,              // command history
     hist_pos: c_int,
@@ -38,8 +37,7 @@ unsafe extern "C" fn dunnet_buffer_free(data: *mut c_void) {
     if data.is_null() {
         return;
     }
-    let db = Box::from_raw(data as *mut DunnetBuffer);
-    dunnet_free(db.game);
+    drop(Box::from_raw(data as *mut DunnetBuffer));
 }
 
 unsafe fn dunnet_buffer_get(tab: *const EditorTab) -> *mut DunnetBuffer {
@@ -69,13 +67,11 @@ unsafe fn scroll_to_insert(tab: *mut EditorTab, buf: *mut gtk::GtkTextBuffer) {
 
 unsafe fn dunnet_buffer_start(tab: *mut EditorTab, db: &mut DunnetBuffer) {
     let buf = (*tab).buffer;
-    dunnet_reset(db.game);
-    let opening = dunnet_opening_text(db.game);
-    let prompt = dunnet_prompt(db.game);
-    let initial = glib::g_strdup_printf(c"%s\n%s".as_ptr(), opening, prompt);
-    gtk::gtk_text_buffer_set_text(buf, initial, -1);
-    glib::g_free(initial.cast());
-    glib::g_free(opening.cast());
+    db.game.reset();
+    let mut initial = db.game.opening_text();
+    initial.push(b'\n');
+    initial.extend_from_slice(db.game.prompt().to_bytes());
+    gtk::gtk_text_buffer_set_text(buf, crate::glib::cstring(&initial).as_ptr(), -1);
 
     let end = end_iter(buf);
     if db.prompt_mark.is_null() {
@@ -112,11 +108,11 @@ pub unsafe extern "C" fn editor_dunnet_open(app: *mut AppData) -> *mut EditorTab
 
     let db = dunnet_buffer_get(tab);
     if db.is_null() {
-        let db = Box::into_raw(Box::new(DunnetBuffer { game: dunnet_new(), prompt_mark: null_mut(), history: Vec::new(),
+        let db = Box::into_raw(Box::new(DunnetBuffer { game: DunnetState::default(), prompt_mark: null_mut(), history: Vec::new(),
                                                         hist_pos: 0 }));
         gobject::g_object_set_data_full((*tab).buffer.cast(), DUNNET_BUF_KEY.as_ptr(), db.cast(), Some(dunnet_buffer_free));
         dunnet_buffer_start(tab, &mut *db);
-    } else if dunnet_is_over((*db).game) != FALSE {
+    } else if (*db).game.is_over() {
         dunnet_buffer_start(tab, &mut *db);
     }
 
@@ -159,7 +155,7 @@ unsafe fn submit_line(tab: *mut EditorTab, db: &mut DunnetBuffer) {
     let mut end_it = end_iter(buf);
     let cmd = gtk::gtk_text_buffer_get_text(buf, &p_it, &end_it, FALSE);
 
-    if dunnet_is_password_prompt(db.game) != FALSE {
+    if db.game.is_password_prompt() {
         // Do not leave passwords visible in the buffer transcript
         gtk::gtk_text_buffer_delete(buf, &mut p_it, &mut end_it);
     } else if *cmd != 0 {
@@ -170,18 +166,19 @@ unsafe fn submit_line(tab: *mut EditorTab, db: &mut DunnetBuffer) {
         db.hist_pos = db.history.len() as c_int;
     }
 
-    let reply = dunnet_command(db.game, cmd);
+    let reply = db.game.command(CStr::from_ptr(cmd).to_bytes());
     let mut end_it = end_iter(buf);
     gtk::gtk_text_buffer_insert(buf, &mut end_it, c"\n".as_ptr(), 1);
-    if !reply.is_null() && *reply != 0 {
+    let reply = crate::glib::cstring(&reply);
+    if !reply.is_empty() {
         let mut end_it = end_iter(buf);
-        gtk::gtk_text_buffer_insert(buf, &mut end_it, reply, -1);
+        gtk::gtk_text_buffer_insert(buf, &mut end_it, reply.as_ptr(), -1);
         let mut end_it = end_iter(buf);
         gtk::gtk_text_buffer_insert(buf, &mut end_it, c"\n".as_ptr(), 1);
     }
-    let prompt = dunnet_prompt(db.game);
+    let prompt = db.game.prompt();
     let mut end_it = end_iter(buf);
-    gtk::gtk_text_buffer_insert(buf, &mut end_it, prompt, -1);
+    gtk::gtk_text_buffer_insert(buf, &mut end_it, prompt.as_ptr(), -1);
 
     let end_it = end_iter(buf);
     gtk::gtk_text_buffer_move_mark(buf, db.prompt_mark, &end_it);
@@ -189,7 +186,6 @@ unsafe fn submit_line(tab: *mut EditorTab, db: &mut DunnetBuffer) {
     gtk::gtk_text_buffer_set_modified(buf, FALSE);
 
     scroll_to_insert(tab, buf);
-    glib::g_free(reply.cast());
     glib::g_free(cmd.cast());
 }
 

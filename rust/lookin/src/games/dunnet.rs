@@ -2,8 +2,9 @@
 //! (games/dunnet.rs): rooms, objects, the VAX's Unix shell, FTP and
 //! rlogin, the museum PC's DOS prompt and the endgame.
 
-use crate::glib::{self, Gboolean};
-use std::ffi::{c_char, c_int, CStr};
+#![forbid(unsafe_code)]
+
+use std::ffi::{c_int, CStr};
 
 #[path = "dunnet_world.rs"]
 mod world;
@@ -766,81 +767,60 @@ fn command(d: &mut DunnetState, line: &[u8]) -> Vec<u8> {
     }
 }
 
-// ---- C interface (games/dunnet.rs) ----
+// ---- The game, for the *dungeon* buffer ----
 
-pub extern "C" fn dunnet_new() -> *mut DunnetState {
-    Box::into_raw(Box::new(DunnetState::new()))
-}
-
-/// # Safety
-/// `d` is NULL or a state from dunnet_new()
-pub unsafe extern "C" fn dunnet_reset(d: *mut DunnetState) {
-    if let Some(d) = d.as_mut() {
-        *d = DunnetState::new();
+impl Default for DunnetState {
+    fn default() -> Self {
+        DunnetState::new()
     }
 }
 
-/// # Safety
-/// `d` is NULL or a state from dunnet_new(), not used afterwards
-pub unsafe extern "C" fn dunnet_free(d: *mut DunnetState) {
-    if !d.is_null() {
-        drop(Box::from_raw(d));
+impl DunnetState {
+    /// A new game
+    pub fn reset(&mut self) {
+        *self = DunnetState::new();
     }
-}
 
-/// # Safety
-/// `d` is NULL or a state from dunnet_new()
-pub unsafe extern "C" fn dunnet_opening_text(d: *mut DunnetState) -> *mut c_char {
-    match d.as_mut() {
-        Some(d) => glib::strdup(&describe(d, b"", true)),
-        None => glib::strdup(b""),
+    /// The text shown when the game starts: the first room
+    pub fn opening_text(&mut self) -> Vec<u8> {
+        describe(self, b"", true)
     }
-}
 
-/// # Safety
-/// `d` is NULL or a state from dunnet_new(); `line` is NULL or a C string
-pub unsafe extern "C" fn dunnet_command(d: *mut DunnetState, line: *const c_char) -> *mut c_char {
-    match d.as_mut() {
-        Some(d) => glib::strdup(&command(d, glib::cstr(line).unwrap_or_default())),
-        None => glib::strdup(b""),
+    /// The answer to a line typed
+    pub fn command(&mut self, line: &[u8]) -> Vec<u8> {
+        command(self, line)
     }
-}
 
-/// # Safety
-/// `d` is NULL or a state from dunnet_new()
-pub unsafe extern "C" fn dunnet_prompt(d: *const DunnetState) -> *const c_char {
-    let prompt: &CStr = match d.as_ref().map(|d| d.mode) {
-        Some(Mode::UnixLogin) => c"login: ",
-        Some(Mode::UnixPass | Mode::FtpPass | Mode::RloginPass) => c"Password: ",
-        Some(Mode::UnixShell) => c"$ ",
-        Some(Mode::FtpUser) => c"Name (gamma:toukmond): ",
-        Some(Mode::FtpCmd) => c"ftp> ",
-        Some(Mode::Dos) => c"A>",
-        Some(Mode::Dungeon) | None => c">",
-    };
-    prompt.as_ptr()
-}
+    /// The prompt of the current mode
+    pub fn prompt(&self) -> &'static CStr {
+        match self.mode {
+            Mode::UnixLogin => c"login: ",
+            Mode::UnixPass | Mode::FtpPass | Mode::RloginPass => c"Password: ",
+            Mode::UnixShell => c"$ ",
+            Mode::FtpUser => c"Name (gamma:toukmond): ",
+            Mode::FtpCmd => c"ftp> ",
+            Mode::Dos => c"A>",
+            Mode::Dungeon => c">",
+        }
+    }
 
-/// # Safety
-/// `d` is NULL or a state from dunnet_new()
-pub unsafe extern "C" fn dunnet_is_password_prompt(d: *const DunnetState) -> Gboolean {
-    d.as_ref().is_some_and(|d| matches!(d.mode, Mode::UnixPass | Mode::FtpPass | Mode::RloginPass)) as Gboolean
-}
+    /// The prompt asks for a password (the line typed is hidden)
+    pub fn is_password_prompt(&self) -> bool {
+        matches!(self.mode, Mode::UnixPass | Mode::FtpPass | Mode::RloginPass)
+    }
 
-/// # Safety
-/// `d` is NULL or a state from dunnet_new()
-pub unsafe extern "C" fn dunnet_is_over(d: *const DunnetState) -> Gboolean {
-    d.as_ref().is_some_and(|d| d.dead || d.won || d.quit) as Gboolean
-}
+    /// Dead, won or quit
+    pub fn is_over(&self) -> bool {
+        self.dead || self.won || self.quit
+    }
 
-/// # Safety
-/// `d` is NULL or a state from dunnet_new()
-pub unsafe extern "C" fn dunnet_score(d: *const DunnetState) -> c_int {
-    d.as_ref().map_or(0, |d| d.score)
-}
+    pub fn score(&self) -> c_int {
+        self.score
+    }
 
-pub extern "C" fn dunnet_max_score() -> c_int {
-    MAX_SCORE
+    pub fn max_score() -> c_int {
+        MAX_SCORE
+    }
 }
 
 #[cfg(test)]

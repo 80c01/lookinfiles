@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18191	34110	6302	0	0	262
+# total	18176	34089	6292	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -207,8 +207,7 @@ rust/lookin/src/formats/archive_listing_libarchive.rs	6	33	0	0	0	0
 rust/lookin/src/formats/json_view.rs	14	28	11	0	0	0
 rust/lookin/src/formats/parquet_codec.rs	1	2	0	0	0	0
 rust/lookin/src/formats/sqlite_view.rs	15	31	2	0	0	0
-rust/lookin/src/games/dunnet.rs	8	13	10	0	0	0
-rust/lookin/src/games/editor_dunnet.rs	12	20	4	0	0	0
+rust/lookin/src/games/editor_dunnet.rs	12	19	4	0	0	0
 rust/lookin/src/games/game_cards.rs	20	43	14	0	0	3
 rust/lookin/src/games/game_chess.rs	19	43	14	0	0	3
 rust/lookin/src/games/game_fighter.rs	21	37	14	0	0	3
@@ -610,7 +609,6 @@ rust/lookin/tests/unit/explorer/remote_session.rs	35	22	2	0	0	0
 rust/lookin/tests/unit/explorer/remote_store.rs	32	24	0	0	0	0
 rust/lookin/tests/unit/explorer/trash_restore.rs	9	12	0	0	0	0
 rust/lookin/tests/unit/explorer/tree_nav.rs	30	16	7	0	0	2
-rust/lookin/tests/unit/games/dunnet.rs	7	7	0	0	0	0
 rust/lookin/tests/unit/games/editor_dunnet.rs	18	13	0	0	0	0
 rust/lookin/tests/unit/games/game_cards.rs	10	11	0	0	0	0
 rust/lookin/tests/unit/games/game_chess.rs	7	12	0	0	0	0

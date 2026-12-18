@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 18191 | -2150 |
-| raw_ptr | 38798 | 34110 | -4688 |
-| extern_fn | 6957 | 6302 | -655 |
+| unsafe | 20341 | 18176 | -2165 |
+| raw_ptr | 38798 | 34089 | -4709 |
+| extern_fn | 6957 | 6292 | -665 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -117,9 +117,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 3.7 %
+## Step 4: layer 1 (foundation): 4.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 8184 now). 33 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 8163 now). 34 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -180,7 +180,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | formats/archive_extract.rs | 5 | 5 | 23 | 23 |  |
 | formats/png_encode.rs | 0 | 0 | 0 | 0 | safe |
 | formats/zip_reader.rs | 0 | 0 | 0 | 0 | safe |
-| games/dunnet.rs | 8 | 8 | 13 | 13 |  |
+| games/dunnet.rs | 8 | 0 | 13 | 0 | safe |
 | git/git_code_stats.rs | 19 | 19 | 97 | 97 |  |
 | git/git_filter.rs | 5 | 5 | 18 | 18 |  |
 | git/git_graph.rs | 2 | 2 | 9 | 9 |  |

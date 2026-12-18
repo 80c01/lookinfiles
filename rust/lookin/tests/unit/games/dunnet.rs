@@ -1,8 +1,8 @@
 //! dunnet: the opening and the first commands, the hazards and restart, a
 //! full walkthrough to victory.
 
-use crate::support::{borrowed, cstr, owned, Suite};
-use lookin::games::dunnet::*;
+use crate::support::Suite;
+use lookin::games::dunnet::DunnetState;
 
 pub const SUITE: Suite = Suite {
     name: "dunnet",
@@ -16,47 +16,35 @@ pub const SUITE: Suite = Suite {
 };
 
 /// The output of a command
-fn command(d: *mut DunnetState, cmd: &str) -> String {
-    let c = cstr(cmd);
-    // SAFETY: a live game, a C string; the output is handed over
-    unsafe { owned(dunnet_command(d, c.as_ptr())) }.unwrap()
+fn command(d: &mut DunnetState, cmd: &str) -> String {
+    String::from_utf8(d.command(cmd.as_bytes())).unwrap()
 }
 
 /// assert_cmd_contains()
-fn contains(d: *mut DunnetState, cmd: &str, expected: &str) {
+fn contains(d: &mut DunnetState, cmd: &str, expected: &str) {
     let out = command(d, cmd);
     assert!(out.contains(expected), "Command '{cmd}' output:\n{out}\ndid not contain:\n{expected}");
 }
 
-fn prompt(d: *mut DunnetState) -> &'static str {
-    // SAFETY: a live game; the prompt is static
-    unsafe { borrowed(dunnet_prompt(d)) }.unwrap()
+fn prompt(d: &DunnetState) -> &'static str {
+    d.prompt().to_str().unwrap()
 }
 
-fn score(d: *mut DunnetState) -> i32 {
-    // SAFETY: a live game
-    unsafe { dunnet_score(d) }
+fn score(d: &DunnetState) -> i32 {
+    d.score()
 }
 
-fn is_over(d: *mut DunnetState) -> bool {
-    // SAFETY: a live game
-    unsafe { dunnet_is_over(d) != 0 }
+fn is_over(d: &DunnetState) -> bool {
+    d.is_over()
 }
 
-fn is_password_prompt(d: *mut DunnetState) -> bool {
-    // SAFETY: a live game
-    unsafe { dunnet_is_password_prompt(d) != 0 }
-}
-
-fn free(d: *mut DunnetState) {
-    // SAFETY: a game of dunnet_new(), not used after
-    unsafe { dunnet_free(d) };
+fn is_password_prompt(d: &DunnetState) -> bool {
+    d.is_password_prompt()
 }
 
 fn opening_and_dig_cpu() {
-    let d = dunnet_new();
-    // SAFETY: a live game; the text is handed over
-    let open = unsafe { owned(dunnet_opening_text(d)) }.unwrap();
+    let d = &mut DunnetState::default();
+    let open = String::from_utf8(d.opening_text()).unwrap();
     assert!(open.contains("Dead end"));
     assert!(open.contains("There is a shovel here."));
     assert_eq!(prompt(d), ">");
@@ -69,11 +57,10 @@ fn opening_and_dig_cpu() {
     contains(d, "examine cpu", "2 Megabytes of");
     contains(d, "i", "A computer board");
 
-    free(d);
 }
 
 fn hazards_and_restart() {
-    let d = dunnet_new();
+    let d = &mut DunnetState::default();
 
     // Shaking a palm tree drops a fatal coconut
     contains(d, "climb tree", "two feet up the tree");
@@ -91,11 +78,10 @@ fn hazards_and_restart() {
     contains(d, "se", "tearing your head off");
     assert!(is_over(d));
 
-    free(d);
 }
 
 fn full_walkthrough_to_victory() {
-    let d = dunnet_new();
+    let d = &mut DunnetState::default();
 
     // 1. Forest & Old Building
     contains(d, "get shovel", "Taken.");
@@ -235,8 +221,7 @@ fn full_walkthrough_to_victory() {
     contains(d, "n", "Endgame treasure room");
     contains(d, "get mona", "Taken.");
     contains(d, "put mona in pedestal", "Congratulations!");
-    assert_eq!(score(d), dunnet_max_score());
+    assert_eq!(score(d), DunnetState::max_score());
     assert!(is_over(d));
 
-    free(d);
 }
