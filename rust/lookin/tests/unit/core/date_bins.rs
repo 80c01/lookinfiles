@@ -1,10 +1,10 @@
 //! date_bins: the unit chosen for a span, the groups of days, months and
 //! years, their bounds and labels.
 
-use crate::support::{owned, Suite};
+use crate::support::Suite;
 use lookin::core::date_bins::{
     date_bins_day_of, date_bins_day_span, date_bins_days, date_bins_key, date_bins_label, date_bins_name, date_bins_next, date_bins_span,
-    date_bins_unit,
+    date_bins_unit, DAY as DATE_BIN_DAY, MONTH as DATE_BIN_MONTH, YEAR as DATE_BIN_YEAR,
 };
 
 pub const SUITE: Suite = Suite {
@@ -14,17 +14,11 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// DateBinUnit (core/date_bins.rs)
-const DATE_BIN_DAY: i32 = 0;
-const DATE_BIN_MONTH: i32 = 1;
-const DATE_BIN_YEAR: i32 = 2;
-
 fn day_of() {
     let t = glib::DateTime::from_local(2025, 3, 14, 15, 9, 26.0).unwrap().to_unix();
     assert_eq!(date_bins_day_of(t), 20250314);
-    let (mut start, mut end) = (0i64, 0i64);
-    // SAFETY: valid pointers
-    assert_eq!(unsafe { date_bins_day_span(t, &mut start, &mut end) }, 20250314);
+    let (day, start, end) = date_bins_day_span(t);
+    assert_eq!(day, 20250314);
     assert!(start <= t);
     assert!(end > t);
     assert_eq!(date_bins_day_of(start), 20250314);
@@ -61,10 +55,7 @@ fn next() {
 }
 
 fn bounds(key: i32, unit: i32) -> (i32, i32) {
-    let (mut f, mut l) = (0, 0);
-    // SAFETY: valid pointers
-    unsafe { date_bins_days(key, unit, &mut f, &mut l) };
-    (f, l)
+    date_bins_days(key, unit)
 }
 
 fn days() {
@@ -75,11 +66,8 @@ fn days() {
 }
 
 fn labels() {
-    // SAFETY: strings handed over
-    unsafe {
-        assert_eq!(owned(date_bins_label(20251104, DATE_BIN_DAY)).as_deref(), Some("11-04"));
-        assert_eq!(owned(date_bins_name(20251104, DATE_BIN_DAY)).as_deref(), Some("2025-11-04"));
-        assert_eq!(owned(date_bins_label(202503, DATE_BIN_MONTH)).as_deref(), Some("2025-03"));
-        assert_eq!(owned(date_bins_label(2025, DATE_BIN_YEAR)).as_deref(), Some("2025"));
-    }
+    assert_eq!(date_bins_label(20251104, DATE_BIN_DAY), "11-04");
+    assert_eq!(date_bins_name(20251104, DATE_BIN_DAY), "2025-11-04");
+    assert_eq!(date_bins_label(202503, DATE_BIN_MONTH), "2025-03");
+    assert_eq!(date_bins_label(2025, DATE_BIN_YEAR), "2025");
 }

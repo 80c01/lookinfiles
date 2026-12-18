@@ -1,11 +1,14 @@
 //! Calendar groups of dates for a histogram (core/date_bins.rs)
 
-use crate::glib::{self, DateTime};
-use std::ffi::{c_char, c_int};
+#![forbid(unsafe_code)]
+
+use crate::glib::DateTime;
+use std::ffi::c_int;
 
 /// DateBinUnit
-const DAY: c_int = 0;
-const MONTH: c_int = 1;
+pub const DAY: c_int = 0;
+pub const MONTH: c_int = 1;
+pub const YEAR: c_int = 2;
 
 fn is_leap(y: u32) -> bool {
     (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
@@ -44,7 +47,7 @@ fn julian_of(day: c_int) -> u32 {
     ymd(day).map_or(1, |(y, m, d)| julian(y, m, d))
 }
 
-pub extern "C" fn date_bins_day_of(t: i64) -> c_int {
+pub fn date_bins_day_of(t: i64) -> c_int {
     match DateTime::from_unix_local(t) {
         Some(dt) => {
             let (y, m, d) = dt.ymd();
@@ -54,28 +57,25 @@ pub extern "C" fn date_bins_day_of(t: i64) -> c_int {
     }
 }
 
-/// # Safety
-/// `start` and `end` are valid.
-pub unsafe extern "C" fn date_bins_day_span(t: i64, start: *mut i64, end: *mut i64) -> c_int {
+/// The day YYYYMMDD of t, with the span [start, end) of that day
+pub fn date_bins_day_span(t: i64) -> (c_int, i64, i64) {
     let Some(dt) = DateTime::from_unix_local(t) else {
-        *start = t;
-        *end = t + 1;
-        return 19700101;
+        return (19700101, t, t + 1);
     };
     let (y, m, d) = dt.ymd();
     let midnight = DateTime::new_local(y, m, d, 0, 0, 0.0);
     let next = midnight.as_ref().and_then(|mn| mn.add_days(1));
-    *start = midnight.as_ref().map_or(t, |mn| mn.to_unix());
-    *end = next.as_ref().map_or(t + 1, |n| n.to_unix());
-    if *start > t || *end <= t {
+    let mut start = midnight.as_ref().map_or(t, |mn| mn.to_unix());
+    let mut end = next.as_ref().map_or(t + 1, |n| n.to_unix());
+    if start > t || end <= t {
         // a day without its midnight (a time change)
-        *start = t;
-        *end = t + 1;
+        start = t;
+        end = t + 1;
     }
-    y * 10000 + m * 100 + d
+    (y * 10000 + m * 100 + d, start, end)
 }
 
-pub extern "C" fn date_bins_span(a: c_int, b: c_int, unit: c_int) -> u32 {
+pub fn date_bins_span(a: c_int, b: c_int, unit: c_int) -> u32 {
     if b < a {
         return 0;
     }
@@ -86,7 +86,7 @@ pub extern "C" fn date_bins_span(a: c_int, b: c_int, unit: c_int) -> u32 {
     }
 }
 
-pub extern "C" fn date_bins_unit(first: c_int, last: c_int, max: u32) -> c_int {
+pub fn date_bins_unit(first: c_int, last: c_int, max: u32) -> c_int {
     if date_bins_span(first, last, DAY) <= max {
         DAY
     } else if date_bins_span(first / 100, last / 100, MONTH) <= max {
@@ -96,7 +96,7 @@ pub extern "C" fn date_bins_unit(first: c_int, last: c_int, max: u32) -> c_int {
     }
 }
 
-pub extern "C" fn date_bins_key(day: c_int, unit: c_int) -> c_int {
+pub fn date_bins_key(day: c_int, unit: c_int) -> c_int {
     match unit {
         DAY => day,
         MONTH => day / 100,
@@ -104,7 +104,7 @@ pub extern "C" fn date_bins_key(day: c_int, unit: c_int) -> c_int {
     }
 }
 
-pub extern "C" fn date_bins_next(key: c_int, unit: c_int) -> c_int {
+pub fn date_bins_next(key: c_int, unit: c_int) -> c_int {
     match unit {
         DAY => match ymd(key) {
             Some((y, m, d)) => {
@@ -130,10 +130,9 @@ pub extern "C" fn date_bins_next(key: c_int, unit: c_int) -> c_int {
     }
 }
 
-/// # Safety
-/// `first` and `last` are NULL or valid.
-pub unsafe extern "C" fn date_bins_days(key: c_int, unit: c_int, first: *mut c_int, last: *mut c_int) {
-    let (f, l) = match unit {
+/// The first and last days (YYYYMMDD) of the group key
+pub fn date_bins_days(key: c_int, unit: c_int) -> (c_int, c_int) {
+    match unit {
         DAY => (key, key),
         MONTH => {
             let (y, m) = (key / 100, key % 100);
@@ -142,12 +141,6 @@ pub unsafe extern "C" fn date_bins_days(key: c_int, unit: c_int, first: *mut c_i
             (key * 100 + 1, key * 100 + n)
         }
         _ => (key * 10000 + 101, key * 10000 + 1231),
-    };
-    if !first.is_null() {
-        *first = f;
-    }
-    if !last.is_null() {
-        *last = l;
     }
 }
 
@@ -159,13 +152,14 @@ fn label(key: c_int, unit: c_int) -> String {
     }
 }
 
-pub extern "C" fn date_bins_label(key: c_int, unit: c_int) -> *mut c_char {
-    glib::strdup(label(key, unit).as_bytes())
+/// The short label of a group: "11-04", "2025-03", "2025"
+pub fn date_bins_label(key: c_int, unit: c_int) -> String {
+    label(key, unit)
 }
 
-pub extern "C" fn date_bins_name(key: c_int, unit: c_int) -> *mut c_char {
-    let s = if unit == DAY { format!("{:04}-{:02}-{:02}", key / 10000, key / 100 % 100, key % 100) } else { label(key, unit) };
-    glib::strdup(s.as_bytes())
+/// The full name of a group: "2025-11-04", "2025-03", "2025"
+pub fn date_bins_name(key: c_int, unit: c_int) -> String {
+    if unit == DAY { format!("{:04}-{:02}-{:02}", key / 10000, key / 100 % 100, key % 100) } else { label(key, unit) }
 }
 
 #[cfg(test)]

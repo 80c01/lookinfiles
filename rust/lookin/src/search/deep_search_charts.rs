@@ -159,7 +159,7 @@ unsafe fn build_groups(c: &mut Charts) {
     let mut key = start;
     while key <= end {
         let mut g = DateGroup { key, first_day: 0, last_day: 0, tally: DiskTally::default() };
-        date_bins_days(key, c.unit, &mut g.first_day, &mut g.last_day);
+        (g.first_day, g.last_day) = date_bins_days(key, c.unit);
         if merged && key == start {
             g.first_day = 0;
         }
@@ -185,8 +185,8 @@ unsafe fn show_dates(c: &mut Charts) {
     let mut texts: Vec<*mut c_char> = Vec::with_capacity(2 * n);
     let mut chosen: c_int = -1;
     for (i, g) in c.groups.iter().enumerate() {
-        let mut label = date_bins_label(g.key, c.unit);
-        let mut name = date_bins_name(g.key, c.unit);
+        let mut label = strdup(date_bins_label(g.key, c.unit).as_bytes());
+        let mut name = strdup(date_bins_name(g.key, c.unit).as_bytes());
         if g.first_day == 0 {
             // The oldest years merged in the first bar
             let mut up_to = b"\xe2\x89\xa4".to_vec();
@@ -365,7 +365,7 @@ pub unsafe extern "C" fn deep_search_charts_add(charts: *mut Widget, hits: *cons
         s.count += 1;
         s.size += h.size;
         if h.mtime < c.day_start || h.mtime >= c.day_end {
-            c.day = date_bins_day_span(h.mtime, &mut c.day_start, &mut c.day_end);
+            (c.day, c.day_start, c.day_end) = date_bins_day_span(h.mtime);
         }
         let day = c.day;
         let d = c.days.entry(day).or_default();
