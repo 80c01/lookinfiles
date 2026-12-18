@@ -9,8 +9,10 @@ use crate::support::slide::{
 };
 use crate::support::zip_builder::ZipBuilder;
 use crate::support::{borrowed, cstr, owned, Suite};
-use glib::ffi::{g_array_free, g_bytes_get_size, g_bytes_unref, g_error_free, g_hash_table_lookup, GArray, GError, GHashTable, GPtrArray};
-use lookin::office::odp_geometry::{odp_geometry_enhanced, odp_geometry_formula, odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox};
+use glib::ffi::{g_bytes_get_size, g_bytes_unref, g_error_free, g_hash_table_lookup, GError, GHashTable, GPtrArray};
+use lookin::office::odp_geometry::{
+    odp_geometry_enhanced, odp_geometry_formula, odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox, OdpEnhanced, SlidePathStep as GeoStep,
+};
 use lookin::office::odp_reader::{odp_file_preview, odp_read_deck};
 use lookin::office::odp_styles::{
     odp_cascade_add, odp_cascade_add_default, odp_cascade_append, odp_cascade_font_size, odp_cascade_get, odp_cascade_get_either,
@@ -125,19 +127,6 @@ impl OdpCascade {
     fn new() -> OdpCascade {
         OdpCascade { chain: [null(); ODP_CASCADE_MAX], n: 0 }
     }
-}
-
-/// OdpEnhanced of office/odp_geometry.rs
-#[repr(C)]
-struct OdpEnhanced {
-    path: *const c_char,
-    modifiers: *const c_char,
-    eq_names: *const *const c_char,
-    eq_formulas: *const *const c_char,
-    n_equations: c_uint,
-    box_: [f64; 4],
-    width: f64,
-    height: f64,
 }
 
 macro_rules! ns {
@@ -812,55 +801,44 @@ fn styles_edges() {
 
 // ---- Geometry ----
 
-/// A GArray of SlidePathStep, freed with it (None: NULL)
-struct Steps(*mut GArray);
-
-impl Drop for Steps {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: an array of ours, freed once
-            unsafe { g_array_free(self.0, 1) };
-        }
-    }
-}
+/// The steps of a path (None: no path)
+struct Steps(Option<Vec<GeoStep>>);
 
 impl Steps {
-    fn all(&self) -> &[SlidePathStep] {
-        assert!(!self.0.is_null());
-        // SAFETY: a live GArray of SlidePathStep
-        unsafe { items(self.0) }
+    fn all(&self) -> &[GeoStep] {
+        self.0.as_deref().unwrap()
     }
     fn len(&self) -> usize {
         self.all().len()
     }
     /// step(): the C's bound check, then the step
-    fn step(&self, i: usize) -> &SlidePathStep {
+    fn step(&self, i: usize) -> &GeoStep {
         assert!(i < self.len());
         &self.all()[i]
     }
 }
 
 fn svg(d: &str, x: f64, y: f64) -> Steps {
-    let c = cstr(d);
-    // SAFETY: a C string; the array handed over
-    Steps(unsafe { odp_geometry_svg_path(c.as_ptr(), x, y).cast() })
+    Steps(odp_geometry_svg_path(Some(d.as_bytes()), x, y))
 }
 
 fn points(p: &str, x: f64, y: f64, close: bool) -> Steps {
-    let c = cstr(p);
-    // SAFETY: a C string; the array handed over
-    Steps(unsafe { odp_geometry_points(c.as_ptr(), x, y, close.into()).cast() })
+    Steps(odp_geometry_points(Some(p.as_bytes()), x, y, close))
 }
 
 fn viewbox(v: Option<&str>, b: &mut [f64; 4]) -> bool {
-    let c = opt_c(v);
-    // SAFETY: NULL or a C string; 4 doubles of ours
-    unsafe { odp_geometry_viewbox(optp(&c), b.as_mut_ptr()) != 0 }
+    match odp_geometry_viewbox(v.map(str::as_bytes)) {
+        Some(v) => {
+            *b = v;
+            true
+        }
+        None => false,
+    }
 }
 
 fn svg_path() {
     let steps = svg("M10 20 h30 v10 l-5 5 c1 1 2 2 3 3 z", 10.0, 20.0);
-    assert!(!steps.0.is_null());
+    assert!(!steps.0.is_none());
     assert_eq!(steps.len(), 6);
     let st = &steps.all()[2];
     assert_eq!(st.op, SLIDE_PATH_LINE);
@@ -881,12 +859,12 @@ fn svg_path() {
     let steps = svg("M0 2094c2342 0 2287-2094 2287-2094", 0.0, 0.0);
     assert_eq!(steps.all()[1].y[1], -2094.0 + 2094.0);
     drop(steps);
-    assert!(svg("M5 5", 0.0, 0.0).0.is_null());
+    assert!(svg("M5 5", 0.0, 0.0).0.is_none());
 
     let steps = points("0,5726 5646,0 11373,5648", 0.0, 0.0, true);
     assert_eq!(steps.len(), 4);
     drop(steps);
-    assert!(points("1,1", 0.0, 0.0, true).0.is_null());
+    assert!(points("1,1", 0.0, 0.0, true).0.is_none());
 
     let mut b = [0.0f64; 4];
     assert!(viewbox(Some("0 0 21600 21600"), &mut b));
@@ -943,63 +921,50 @@ fn svg_path_edges() {
     assert_eq!(b[2], 100.0);
     assert_eq!(b[3], 50.0);
     assert!(!viewbox(Some("10 20 abc"), &mut b));
-    assert_eq!(b[0], 10.0);
     assert!(!viewbox(None, &mut b));
 }
 
-/// An OdpEnhanced over C strings it keeps
+/// The strings of an OdpEnhanced
 struct Enhanced {
-    g: OdpEnhanced,
-    _keep: Vec<CString>,
-    _names: Vec<*const c_char>,
-    _formulas: Vec<*const c_char>,
+    path: Option<String>,
+    modifiers: Option<String>,
+    eq: Vec<(String, String)>,
+    box_: [f64; 4],
+    width: f64,
+    height: f64,
 }
 
 fn enhanced_of(path: Option<&str>, modifiers: Option<&str>, eq: &[(&str, &str)], box_: [f64; 4], width: f64, height: f64) -> Enhanced {
-    let mut keep = Vec::new();
-    let mut ptr = |v: Option<&str>| -> *const c_char {
-        match v {
-            Some(v) => {
-                let c = cstr(v);
-                let p = c.as_ptr();
-                keep.push(c);
-                p
-            }
-            None => null(),
-        }
-    };
-    let path = ptr(path);
-    let modifiers = ptr(modifiers);
-    let names: Vec<*const c_char> = eq.iter().map(|e| ptr(Some(e.0))).collect();
-    let formulas: Vec<*const c_char> = eq.iter().map(|e| ptr(Some(e.1))).collect();
-    let g = OdpEnhanced {
-        path,
-        modifiers,
-        eq_names: if eq.is_empty() { null() } else { names.as_ptr() },
-        eq_formulas: if eq.is_empty() { null() } else { formulas.as_ptr() },
-        n_equations: eq.len() as c_uint,
+    Enhanced {
+        path: path.map(str::to_owned),
+        modifiers: modifiers.map(str::to_owned),
+        eq: eq.iter().map(|e| (e.0.to_owned(), e.1.to_owned())).collect(),
         box_,
         width,
         height,
-    };
-    Enhanced { g, _keep: keep, _names: names, _formulas: formulas }
+    }
 }
 
 impl Enhanced {
+    fn g(&self) -> OdpEnhanced<'_> {
+        OdpEnhanced {
+            path: self.path.as_deref().map(str::as_bytes),
+            modifiers: self.modifiers.as_deref().map(str::as_bytes),
+            eq_names: self.eq.iter().map(|e| Some(e.0.as_bytes())).collect(),
+            eq_formulas: self.eq.iter().map(|e| Some(e.1.as_bytes())).collect(),
+            box_: self.box_,
+            width: self.width,
+            height: self.height,
+        }
+    }
     fn formula(&self, f: Option<&str>) -> f64 {
-        let c = opt_c(f);
-        // SAFETY: an OdpEnhanced of the header's layout over live strings;
-        // NULL or a C string
-        unsafe { odp_geometry_formula((&self.g as *const OdpEnhanced).cast(), optp(&c)) }
+        odp_geometry_formula(&self.g(), f.map(str::as_bytes))
     }
     fn steps(&self) -> Steps {
-        // SAFETY: as above; the array handed over
-        Steps(unsafe { odp_geometry_enhanced((&self.g as *const OdpEnhanced).cast()).cast() })
+        Steps(odp_geometry_enhanced(&self.g()))
     }
     fn set_path(&mut self, path: &str) {
-        let c = cstr(path);
-        self.g.path = c.as_ptr();
-        self._keep.push(c);
+        self.path = Some(path.to_owned());
     }
 }
 
@@ -1053,7 +1018,7 @@ fn enhanced_edges() {
     assert_eq!(steps.len(), 2);
     drop(steps);
     e.set_path("M 3 3 N");
-    assert!(e.steps().0.is_null());
+    assert!(e.steps().0.is_none());
 }
 
 fn enhanced() {

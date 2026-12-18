@@ -3,10 +3,11 @@
 //! geometries (draw:enhanced-path with its equations and modifiers). Arcs
 //! become Bézier curves.
 
-use crate::glib::{self, GArray, Gboolean};
+#![forbid(unsafe_code)]
+
+use crate::glib;
 use std::f64::consts::PI;
-use std::ffi::{c_char, c_int, c_uint, CStr};
-use std::ptr::null_mut;
+use std::ffi::c_int;
 
 const MAX_STEPS: usize = 100000;
 const MAX_EXPR_DEPTH: c_int = 64;
@@ -18,79 +19,69 @@ const PATH_LINE: c_int = 1;
 const PATH_CURVE: c_int = 2;
 const PATH_CLOSE: c_int = 3;
 
-extern "C" {
-    fn g_ascii_strtod(s: *const c_char, end: *mut *mut c_char) -> f64;
-    fn g_ascii_strtoull(s: *const c_char, end: *mut *mut c_char, base: c_uint) -> u64;
-}
-
 /// SlidePathStep (slide_render.rs)
 #[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct SlidePathStep {
-    pub(crate) op: c_int,
-    pub(crate) x: [f64; 3],
-    pub(crate) y: [f64; 3],
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SlidePathStep {
+    pub op: c_int,
+    pub x: [f64; 3],
+    pub y: [f64; 3],
 }
 
-/// OdpEnhanced (odp_geometry.rs)
-#[repr(C)]
-pub struct OdpEnhanced {
-    pub(crate) path: *const c_char,
-    pub(crate) modifiers: *const c_char,
-    pub(crate) eq_names: *const *const c_char,
-    pub(crate) eq_formulas: *const *const c_char,
-    pub(crate) n_equations: c_uint,
-    pub(crate) box_: [f64; 4],
-    pub(crate) width: f64,
-    pub(crate) height: f64,
+/// A custom shape geometry (draw:enhanced-geometry)
+#[derive(Clone, Debug, Default)]
+pub struct OdpEnhanced<'a> {
+    /// draw:enhanced-path
+    pub path: Option<&'a [u8]>,
+    /// draw:modifiers
+    pub modifiers: Option<&'a [u8]>,
+    /// The draw:equation elements: their names and formulas
+    pub eq_names: Vec<Option<&'a [u8]>>,
+    pub eq_formulas: Vec<Option<&'a [u8]>>,
+    pub box_: [f64; 4],
+    pub width: f64,
+    pub height: f64,
 }
 
-/// A C string with its NUL: at() reads it, numbers parse in place
+/// Text read as a C string: at() is 0 at its end (or at a NUL)
 #[derive(Clone, Copy)]
 struct Text<'a>(&'a [u8]);
 
-impl<'a> Text<'a> {
-    /// # Safety
-    /// `p` is a C string
-    unsafe fn of(p: *const c_char) -> Text<'a> {
-        Text(CStr::from_ptr(p).to_bytes_with_nul())
-    }
-
+impl Text<'_> {
     fn at(&self, i: usize) -> u8 {
         self.0.get(i).copied().unwrap_or(0)
     }
 
     /// g_ascii_strtod() at i: the value and the index after it
     fn strtod(&self, i: usize) -> (f64, usize) {
-        let base = self.0.as_ptr();
-        let mut end: *mut c_char = null_mut();
-        // SAFETY: i is inside the string, which ends with its NUL
-        let v = unsafe { g_ascii_strtod(base.add(i).cast(), &mut end) };
-        (v, end as usize - base as usize)
+        let rest = self.0.get(i..).unwrap_or_default();
+        // The bytes strtod() may read: leading spaces, then those of a
+        // number ("1.5e-3", "0x1p4", "inf", "nan(1)"), so that the copy
+        // made for C is short
+        let lead = rest.iter().take_while(|&&c| glib::c_isspace(c)).count();
+        let len = lead + rest[lead..].iter().take_while(|&&c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'+' | b'-' | b'(' | b')' | b'_')).count();
+        let (v, read) = glib::ascii_strtod(&rest[..len]);
+        (v, i + read)
     }
 
+    /// g_ascii_strtoull() base 10 at i: the value and the index after it
     fn strtoull(&self, i: usize) -> (u64, usize) {
-        let base = self.0.as_ptr();
-        let mut end: *mut c_char = null_mut();
-        // SAFETY: as strtod()
-        let v = unsafe { g_ascii_strtoull(base.add(i).cast(), &mut end, 10) };
-        (v, end as usize - base as usize)
+        let rest = glib::until_nul(self.0.get(i..).unwrap_or_default());
+        let (v, read) = glib::ascii_strtoull(rest, 10);
+        (v, i + read)
     }
 
-    /// strlen() from i: the index of the NUL
+    /// strlen() from i: the index of the end
     fn end_from(&self, i: usize) -> usize {
-        i + self.0[i..].iter().position(|&c| c == 0).unwrap_or(0)
+        i + self.0[i..].iter().position(|&c| c == 0).unwrap_or(self.0.len() - i)
     }
 }
 
-/// # Safety
-/// `value` is NULL or a C string; `box_` holds four doubles
-pub unsafe extern "C" fn odp_geometry_viewbox(value: *const c_char, box_: *mut f64) -> Gboolean {
-    if value.is_null() {
-        return 0;
-    }
-    let t = Text::of(value);
-    let b = std::slice::from_raw_parts_mut(box_, 4);
+/// The four numbers of an svg:viewBox, when its width and height are
+/// positive
+pub fn odp_geometry_viewbox(value: Option<&[u8]>) -> Option<[f64; 4]> {
+    let t = Text(value?);
+    let mut b = [0.0f64; 4];
     let mut p = 0;
     for v in b.iter_mut() {
         while matches!(t.at(p), b' ' | b',') {
@@ -99,11 +90,11 @@ pub unsafe extern "C" fn odp_geometry_viewbox(value: *const c_char, box_: *mut f
         let (x, end) = t.strtod(p);
         *v = x;
         if end == p || !x.is_finite() {
-            return 0;
+            return None;
         }
         p = end;
     }
-    (b[2] > 0.0 && b[3] > 0.0) as Gboolean
+    Some(b).filter(|b| b[2] > 0.0 && b[3] > 0.0)
 }
 
 // ---- Pen: steps with the current point ----
@@ -207,12 +198,8 @@ impl Pen {
         }
     }
 
-    fn result(self) -> *mut GArray {
-        if self.steps.iter().all(|s| s.op == PATH_MOVE) {
-            null_mut()
-        } else {
-            glib::array_from(&self.steps)
-        }
+    fn result(self) -> Option<Vec<SlidePathStep>> {
+        Some(self.steps).filter(|steps| !steps.iter().all(|s| s.op == PATH_MOVE))
     }
 }
 
@@ -315,7 +302,7 @@ fn svg_arc(pen: &mut Pen, rx: f64, ry: f64, rot_deg: f64, large: bool, sweep: bo
     pen.y = y;
 }
 
-fn svg_path(t: Text, min_x: f64, min_y: f64) -> *mut GArray {
+fn svg_path(t: Text, min_x: f64, min_y: f64) -> Option<Vec<SlidePathStep>> {
     let mut pen = Pen::new(min_x, min_y);
     let mut p = 0;
     let mut cmd = 0u8;
@@ -445,22 +432,15 @@ fn svg_path(t: Text, min_x: f64, min_y: f64) -> *mut GArray {
     pen.result()
 }
 
-/// # Safety
-/// `d` is NULL or a C string
-pub unsafe extern "C" fn odp_geometry_svg_path(d: *const c_char, min_x: f64, min_y: f64) -> *mut GArray {
-    if d.is_null() {
-        return null_mut();
-    }
-    svg_path(Text::of(d), min_x, min_y)
+/// The steps of an svg:d path, its points moved by -min (None when it
+/// draws nothing)
+pub fn odp_geometry_svg_path(d: Option<&[u8]>, min_x: f64, min_y: f64) -> Option<Vec<SlidePathStep>> {
+    svg_path(Text(d?), min_x, min_y)
 }
 
-/// # Safety
-/// `points` is NULL or a C string
-pub unsafe extern "C" fn odp_geometry_points(points: *const c_char, min_x: f64, min_y: f64, close: Gboolean) -> *mut GArray {
-    if points.is_null() {
-        return null_mut();
-    }
-    let t = Text::of(points);
+/// The steps of a draw:points list (None for fewer than two points)
+pub fn odp_geometry_points(points: Option<&[u8]>, min_x: f64, min_y: f64, close: bool) -> Option<Vec<SlidePathStep>> {
+    let t = Text(points?);
     let mut pen = Pen::new(min_x, min_y);
     let mut p = 0;
     let mut n = 0u32;
@@ -478,12 +458,12 @@ pub unsafe extern "C" fn odp_geometry_points(points: *const c_char, min_x: f64, 
         n += 1;
     }
     if n < 2 {
-        return null_mut();
+        return None;
     }
-    if close != 0 {
+    if close {
         pen.close();
     }
-    glib::array_from(&pen.steps)
+    Some(pen.steps)
 }
 
 // ---- Formulas ----
@@ -501,16 +481,13 @@ struct Eval<'a> {
 }
 
 impl<'a> Eval<'a> {
-    /// # Safety
-    /// `g` is an OdpEnhanced with its strings
-    unsafe fn new(g: &'a OdpEnhanced) -> Eval<'a> {
-        let n = g.n_equations as usize;
-        let item = |a: *const *const c_char, i: usize| -> *const c_char { *a.add(i) };
-        let names = (0..n).map(|i| glib::cstr(item(g.eq_names, i))).collect();
-        let formulas = (0..n).map(|i| Some(item(g.eq_formulas, i)).filter(|p| !p.is_null()).map(|p| Text::of(p))).collect();
+    fn new(g: &OdpEnhanced<'a>) -> Eval<'a> {
+        let n = g.eq_names.len().min(g.eq_formulas.len());
+        let names = g.eq_names[..n].to_vec();
+        let formulas = g.eq_formulas[..n].iter().map(|f| f.map(Text)).collect();
         let mut mods = Vec::new();
-        if !g.modifiers.is_null() {
-            let t = Text::of(g.modifiers);
+        if let Some(m) = g.modifiers {
+            let t = Text(m);
             let mut p = 0;
             while mods.len() < MAX_MODIFIERS {
                 match read_number(t, &mut p) {
@@ -744,11 +721,10 @@ impl Expr<'_> {
     }
 }
 
-/// # Safety
-/// `g` is an OdpEnhanced; `formula` NULL or a C string
-pub unsafe extern "C" fn odp_geometry_formula(g: *const OdpEnhanced, formula: *const c_char) -> f64 {
-    let mut ev = Eval::new(&*g);
-    let t = if formula.is_null() { Text(b"0\0") } else { Text::of(formula) };
+/// The value of a draw:formula in a geometry (0 when not finite)
+pub fn odp_geometry_formula(g: &OdpEnhanced, formula: Option<&[u8]>) -> f64 {
+    let mut ev = Eval::new(g);
+    let t = Text(formula.unwrap_or(b"0"));
     let v = Expr { t, p: 0, depth: 0 }.expr(&mut ev);
     if v.is_finite() {
         v
@@ -786,13 +762,12 @@ fn ellipse_angle(cx: f64, cy: f64, rx: f64, ry: f64, x: f64, y: f64) -> f64 {
     ((y - cy) / if ry != 0.0 { ry } else { 1.0 }).atan2((x - cx) / if rx != 0.0 { rx } else { 1.0 })
 }
 
-/// # Safety
-/// `g` is NULL or an OdpEnhanced with its strings
-pub unsafe extern "C" fn odp_geometry_enhanced(g: *const OdpEnhanced) -> *mut GArray {
-    let Some(g) = g.as_ref().filter(|g| !g.path.is_null()) else { return null_mut() };
+/// The steps of a draw:enhanced-path (None when it draws nothing)
+pub fn odp_geometry_enhanced(g: &OdpEnhanced) -> Option<Vec<SlidePathStep>> {
+    let path = g.path?;
     let mut ev = Eval::new(g);
     let mut pen = Pen::new(g.box_[0], g.box_[1]);
-    let t = Text::of(g.path);
+    let t = Text(path);
     let mut p = 0;
     let mut cmd = 0u8;
     let mut quadrant_x = true; // X / Y alternate

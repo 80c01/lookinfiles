@@ -6,7 +6,7 @@ use crate::office::odp_styles::{OdpGradient, odp_cascade_add, odp_cascade_add_de
 use crate::preview::preview_doc::PreviewDoc;
 use crate::formats::zip_reader::{zip_reader_free, zip_reader_has, zip_reader_open, zip_reader_read, ZipReader};
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstr, cstring, GArray, GHashTable, Gboolean};
+use crate::glib::{self, cstr, cstring, GHashTable, Gboolean};
 use crate::office::odp_geometry::{odp_geometry_enhanced, odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox, OdpEnhanced, SlidePathStep};
 use crate::office::odp_text::{odp_text_paragraphs, odp_text_table, OdpTextContext};
 use crate::office::odt_reader::{OdpCascade, OdpNode, OdpStyles};
@@ -337,23 +337,18 @@ unsafe fn line_box(n: *const OdpNode, s: &mut SlideShape) {
     s.flip_v = (y2 < y1) as Gboolean;
 }
 
-fn set_path(s: &mut SlideShape, steps: *mut GArray, w: f64, h: f64) {
-    if steps.is_null() {
-        return;
-    }
+fn set_path(s: &mut SlideShape, steps: Option<Vec<SlidePathStep>>, w: f64, h: f64) {
+    let Some(steps) = steps else { return };
     s.geometry = GEOM_PATH;
-    s.path = steps;
+    s.path = glib::array_from(&steps);
     s.path_w = if w > 0.0 { w } else { 1.0 };
     s.path_h = if h > 0.0 { h } else { 1.0 };
 }
 
 /// Path of a polygon, polyline or path element in its viewBox
 unsafe fn viewbox_path(n: *const OdpNode, s: &mut SlideShape) {
-    let mut b = [0.0f64; 4];
-    if odp_geometry_viewbox(attr(n, c"svg:viewBox"), b.as_mut_ptr()) == 0 {
-        b = [0.0, 0.0, s.w, s.h];
-    }
-    let steps = if is(n, c"draw:path") { odp_geometry_svg_path(attr(n, c"svg:d"), b[0], b[1]) } else { odp_geometry_points(attr(n, c"draw:points"), b[0], b[1], is(n, c"draw:polygon") as Gboolean) };
+    let b = odp_geometry_viewbox(attr_bytes(n, c"svg:viewBox")).unwrap_or([0.0, 0.0, s.w, s.h]);
+    let steps = if is(n, c"draw:path") { odp_geometry_svg_path(attr_bytes(n, c"svg:d"), b[0], b[1]) } else { odp_geometry_points(attr_bytes(n, c"draw:points"), b[0], b[1], is(n, c"draw:polygon")) };
     set_path(s, steps, b[2], b[3]);
 }
 
@@ -380,33 +375,31 @@ unsafe fn custom_geometry(geo: *const OdpNode, s: &mut SlideShape) {
         s.geometry = GEOM_ELLIPSE;
         return;
     }
-    let mut names: Vec<*const c_char> = Vec::new();
-    let mut formulas: Vec<*const c_char> = Vec::new();
+    let mut names = Vec::new();
+    let mut formulas = Vec::new();
     for &eq in children(geo) {
         if names.len() as u32 >= MAX_EQUATIONS {
             break;
         }
         if is(eq, c"draw:equation") {
-            names.push(attr(eq, c"draw:name"));
-            formulas.push(attr(eq, c"draw:formula"));
+            names.push(attr_bytes(eq, c"draw:name"));
+            formulas.push(attr_bytes(eq, c"draw:formula"));
         }
     }
     let mut g = OdpEnhanced {
-        path: attr(geo, c"draw:enhanced-path"),
-        modifiers: attr(geo, c"draw:modifiers"),
-        eq_names: if names.is_empty() { null() } else { names.as_ptr() },
-        eq_formulas: if formulas.is_empty() { null() } else { formulas.as_ptr() },
-        n_equations: names.len() as c_uint,
+        path: attr_bytes(geo, c"draw:enhanced-path"),
+        modifiers: attr_bytes(geo, c"draw:modifiers"),
+        eq_names: names,
+        eq_formulas: formulas,
         box_: [0.0, 0.0, 21600.0, 21600.0],
         width: s.w,
         height: s.h,
     };
-    let mut b = [0.0f64; 4];
-    if odp_geometry_viewbox(attr(geo, c"svg:viewBox"), b.as_mut_ptr()) != 0 {
+    if let Some(b) = odp_geometry_viewbox(attr_bytes(geo, c"svg:viewBox")) {
         g.box_ = b;
     }
     let steps = odp_geometry_enhanced(&g);
-    if !steps.is_null() {
+    if steps.is_some() {
         set_path(s, steps, g.box_[2], g.box_[3]);
     } else if let Some(kind) = kind {
         // No path: the shapes the model knows

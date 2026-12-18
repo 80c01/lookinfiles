@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 19818 | -523 |
-| raw_ptr | 38798 | 37407 | -1391 |
-| extern_fn | 6957 | 6815 | -142 |
+| unsafe | 20341 | 19802 | -539 |
+| raw_ptr | 38798 | 37360 | -1438 |
+| extern_fn | 6957 | 6810 | -147 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 264 | +0 |
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 25.8 %
+## Step 3: file parsers: 26.6 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 3843 now). 29 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 3801 now). 30 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -76,8 +76,8 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | office/docx_styles.rs | 31 | 31 | 71 | 71 |  |
 | office/epub.rs | 18 | 18 | 94 | 94 |  |
 | office/odf.rs | 12 | 12 | 86 | 86 |  |
-| office/odp_geometry.rs | 9 | 9 | 30 | 30 |  |
-| office/odp_reader.rs | 37 | 37 | 83 | 83 |  |
+| office/odp_geometry.rs | 9 | 0 | 30 | 0 | safe |
+| office/odp_reader.rs | 37 | 37 | 83 | 80 | in progress |
 | office/odp_styles.rs | 59 | 59 | 155 | 155 |  |
 | office/odp_text.rs | 18 | 18 | 41 | 41 |  |
 | office/odt_reader.rs | 23 | 23 | 79 | 79 |  |
