@@ -4,7 +4,7 @@
 //! the other binary formats.
 
 use super::{
-    appendf, count, cprintf, get_contents, is_opendocument, new_mono, new_source, new_source_take, note_truncated_text, set_error, set_label_width, set_pages,
+    cprintf, get_contents, is_opendocument, new_mono, new_source, new_source_take, note_truncated_text, set_error, set_label_width, set_pages,
     titled_body, Doc, GStr, PreviewInput, Table, IO_ERROR_INVALID_DATA, IO_ERROR_NOT_SUPPORTED, MAX_TEXT, SOURCE_HTML, SOURCE_MARKDOWN,
 };
 use crate::preview::preview_doc::{self as pd, PreviewDoc};
@@ -32,7 +32,6 @@ use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 
 extern "C" {
     fn g_get_real_time() -> i64;
-    fn g_utf8_substring(s: *const c_char, start: std::ffi::c_long, end: std::ffi::c_long) -> *mut c_char;
     fn g_clear_error(error: *mut *mut c_void);
     fn g_file_new_for_path(path: *const c_char) -> *mut c_void;
     fn g_file_read(file: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut c_void;
@@ -162,84 +161,87 @@ pub(super) unsafe fn build_parquet(input: &PreviewInput, cancellable: *mut c_voi
 fn font_sample() -> std::ffi::CString { tr("The quick brown fox jumps over the lazy dog") }
 
 pub(super) unsafe fn build_font(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let info = font_info::font_info_read_file(input.path, error);
-    if info.is_null() {
-        return null_mut();
+    use gtk4::glib::translate::from_glib_full;
+    let file: gtk4::gio::File = from_glib_full(g_file_new_for_path(input.path).cast::<gtk4::gio::ffi::GFile>());
+    match font_info::font_info_read_file(&file) {
+        Ok(info) => font_doc(input, &info),
+        Err(e) => {
+            give_error(error, e);
+            null_mut()
+        }
     }
-    let doc = font_doc(input, &*info);
-    font_info::font_info_free(info);
-    doc
 }
 
 unsafe fn font_doc(input: &PreviewInput, info: &font_info::FontInfo) -> *mut PreviewDoc {
     let doc = pd::preview_doc_new();
     pd::set_monospace(doc);
+    let mut w = pd::DocWriter::from_raw(doc);
     let size = super::size_text(input.size);
-    let style = if info.style.is_null() { font_info::font_info_weight_name(info.weight) } else { info.style };
-    let subtitle = if style.is_null() {
-        cprintf!(tr("%1$s font · %2$s"), info.format, size.ptr())
-    } else {
+    let weight = font_info::font_info_weight_name(info.weight).map(std::ffi::CStr::to_bytes);
+    let style = info.style.as_deref().or(weight);
+    let subtitle = match style {
+        None => glib::printf_strs(&tr("%1$s font · %2$s"), &[&info.format, size.bytes()]),
         // TRANSLATORS: "%1$s font" names the format, e.g. "TrueType font"
-        cprintf!(tr("%1$s font · %2$s · %3$s"), info.format, style, size.ptr())
+        Some(style) => glib::printf_strs(&tr("%1$s font · %2$s · %3$s"), &[&info.format, style, size.bytes()]),
     };
-    pd::preview_doc_title(doc, if info.family.is_null() { input.name } else { info.family }, subtitle.ptr());
-    pd::preview_doc_field(doc, tr("Full name").as_ptr(), info.full_name);
-    pd::preview_doc_field(doc, tr("Version").as_ptr(), info.version);
-    pd::preview_doc_field(doc, tr("Designer").as_ptr(), info.designer);
-    pd::preview_doc_field(doc, tr("Foundry").as_ptr(), info.manufacturer);
+    w.title(info.family.as_deref().unwrap_or(glib::cstr(input.name).unwrap_or_default()), Some(&subtitle));
+    let field = |w: &mut pd::DocWriter, label: std::ffi::CString, value: &Option<Vec<u8>>| w.field(label.as_bytes(), value.as_deref().unwrap_or_default());
+    field(&mut w, tr("Full name"), &info.full_name);
+    field(&mut w, tr("Version"), &info.version);
+    field(&mut w, tr("Designer"), &info.designer);
+    field(&mut w, tr("Foundry"), &info.manufacturer);
     if info.n_glyphs > 0 {
-        let glyphs = count(info.n_glyphs as u64);
-        pd::preview_doc_field(doc, tr("Glyphs").as_ptr(), glyphs.ptr());
+        w.field(tr("Glyphs").as_bytes(), &pd::count_text(info.n_glyphs as u64));
     }
     if info.n_fonts > 1 {
-        let fonts = cprintf!(tr("%u (the first one is shown)"), info.n_fonts);
-        pd::preview_doc_field(doc, tr("Fonts").as_ptr(), fonts.ptr());
+        w.field(tr("Fonts").as_bytes(), &glib::printf_u(&tr("%u (the first one is shown)"), &[info.n_fonts]));
     }
-    pd::preview_doc_field(doc, tr("Copyright").as_ptr(), info.copyright);
-    pd::preview_doc_field(doc, tr("License URL").as_ptr(), info.license_url);
+    field(&mut w, tr("Copyright"), &info.copyright);
+    field(&mut w, tr("License URL"), &info.license_url);
 
-    let Some(family) = glib::cstr(info.family) else {
-        pd::preview_doc_note(doc, tr("\nNo sample: the font names cannot be read (WOFF2 tables are compressed).").as_ptr());
+    let Some(family) = &info.family else {
+        w.note(tr("\nNo sample: the font names cannot be read (WOFF2 tables are compressed).").as_bytes());
         return doc;
     };
     // Samples in the font itself: family, weight and slant from the file
     preview_doc_add_font_file(doc, input.path);
-    let mut face = family.to_vec();
+    let mut face = family.clone();
     face.extend_from_slice(b", ");
-    face.extend_from_slice(glib::cstr(font_info::font_info_weight_name(info.weight)).unwrap_or(b"Regular"));
-    if let Some(style) = glib::cstr(style) {
+    face.extend_from_slice(weight.unwrap_or(b"Regular"));
+    if let Some(style) = style {
         if style.windows(6).any(|w| w == b"Italic") || style.windows(7).any(|w| w == b"Oblique") {
             face.extend_from_slice(b" Italic");
         }
     }
     const SIZES: [c_int; 5] = [12, 18, 24, 36, 48];
     const LINES: [&str; 3] = ["ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", "0123456789 .,;:!? &@#%$€ ()[]{} «»“”"];
-    pd::preview_doc_section(doc, tr("Sample").as_ptr());
-    let font_line = |text: *const c_char, size: c_int| {
-        let start = pd::preview_doc_offset(doc);
-        pd::preview_doc_append(doc, pd::STYLE_PLAIN, text);
+    w.section(tr("Sample").as_bytes());
+    let font_line = |w: &mut pd::DocWriter, text: &[u8], size: c_int| {
+        let start = w.offset();
+        w.append_styled(pd::STYLE_PLAIN, text);
         let mut desc = face.clone();
         desc.extend_from_slice(format!(" {size}").as_bytes());
-        preview_doc_add_font_span(doc, start, pd::preview_doc_offset(doc), glib::cstring(&desc).as_ptr());
-        pd::append(doc, b"\n");
+        preview_doc_add_font_span(w.as_ptr(), start, w.offset(), glib::cstring(&desc).as_ptr());
+        w.append(b"\n");
     };
     for line in LINES {
-        font_line(glib::cstring(line.as_bytes()).as_ptr(), 20);
+        font_line(&mut w, line.as_bytes(), 20);
     }
-    pd::append(doc, b"\n");
+    w.append(b"\n");
     let sample = font_sample();
     for size in SIZES {
-        appendf!(doc, pd::STYLE_DIM, c"%2d  ".as_ptr(), size);
-        font_line(sample.as_ptr(), size);
+        w.append_styled(pd::STYLE_DIM, format!("{size:2}  ").as_bytes());
+        font_line(&mut w, sample.as_bytes(), size);
     }
-    if !info.license.is_null() {
-        pd::preview_doc_section(doc, tr("License").as_ptr());
-        let license = GStr(g_utf8_substring(info.license, 0, 600));
-        pd::preview_doc_append(doc, pd::STYLE_DIM, license.ptr());
-        if glib::g_utf8_strlen(info.license, -1) > 600 {
-            pd::preview_doc_append(doc, pd::STYLE_DIM, c"…".as_ptr());
+    if let Some(license) = &info.license {
+        w.section(tr("License").as_bytes());
+        let license = String::from_utf8_lossy(license);
+        let shown: String = license.chars().take(600).collect();
+        w.append_styled(pd::STYLE_DIM, shown.as_bytes());
+        if license.chars().count() > 600 {
+            w.append_styled(pd::STYLE_DIM, "…".as_bytes());
         }
-        pd::append(doc, b"\n");
+        w.append(b"\n");
     }
     doc
 }

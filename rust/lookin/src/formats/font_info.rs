@@ -1,61 +1,33 @@
 //! Font file details for the preview: TrueType / OpenType, collections,
 //! WOFF and WOFF2 (formats/font_info.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
-use crate::glib::{self, strdup};
+use crate::glib;
+use gtk4::gio::prelude::*;
 use std::borrow::Cow;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use std::ffi::{c_uint, CStr, CString};
 
 const MAX_FONT_FILE: usize = 32 * 1024 * 1024;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 const OTTO: u32 = 0x4F54544F;
 
-/// FontInfo
-#[repr(C)]
+/// The details of a font file
+#[derive(Default)]
 pub struct FontInfo {
-    pub format: *mut c_char,
-    pub family: *mut c_char,
-    pub style: *mut c_char,
-    pub full_name: *mut c_char,
-    pub version: *mut c_char,
-    pub designer: *mut c_char,
-    pub manufacturer: *mut c_char,
-    pub copyright: *mut c_char,
-    pub license: *mut c_char,
-    pub license_url: *mut c_char,
+    pub format: Vec<u8>,
+    pub family: Option<Vec<u8>>,
+    pub style: Option<Vec<u8>>,
+    pub full_name: Option<Vec<u8>>,
+    pub version: Option<Vec<u8>>,
+    pub designer: Option<Vec<u8>>,
+    pub manufacturer: Option<Vec<u8>>,
+    pub copyright: Option<Vec<u8>>,
+    pub license: Option<Vec<u8>>,
+    pub license_url: Option<Vec<u8>>,
     pub n_glyphs: c_uint,
     pub n_fonts: c_uint,
     pub weight: c_uint,
-}
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_zlib_decompressor_new(format: c_int) -> *mut c_void;
-    fn g_converter_convert(
-        converter: *mut c_void,
-        inbuf: *const c_void,
-        inbuf_size: usize,
-        outbuf: *mut c_void,
-        outbuf_size: usize,
-        flags: c_int,
-        bytes_read: *mut usize,
-        bytes_written: *mut usize,
-        error: *mut *mut c_void,
-    ) -> c_int;
-    fn g_object_unref(object: *mut c_void);
-    fn g_file_new_for_path(path: *const c_char) -> *mut c_void;
-    fn g_file_query_info(file: *mut c_void, attributes: *const c_char, flags: c_int, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut c_void;
-    fn g_file_info_get_size(info: *mut c_void) -> i64;
-    fn g_file_load_contents(
-        file: *mut c_void,
-        cancellable: *mut c_void,
-        contents: *mut *mut c_char,
-        length: *mut usize,
-        etag_out: *mut *mut c_char,
-        error: *mut *mut c_void,
-    ) -> glib::Gboolean;
 }
 
 fn be16(p: &[u8]) -> u32 {
@@ -68,17 +40,12 @@ fn be32(p: &[u8]) -> u32 {
 
 /// A zlib-compressed WOFF table of out_len bytes
 fn inflate_table(src: &[u8], out_len: usize) -> Option<Vec<u8>> {
+    use gtk4::gio::{ConverterFlags, ZlibCompressorFormat, ZlibDecompressor};
     let mut buf = vec![0u8; out_len + 1];
-    let (mut read, mut written) = (0usize, 0usize);
-    // SAFETY: a new decompressor; the buffers hold the sizes given
-    let r = unsafe {
-        let dec = g_zlib_decompressor_new(0); // G_ZLIB_COMPRESSOR_FORMAT_ZLIB
-        let r = g_converter_convert(dec, src.as_ptr().cast(), src.len(), buf.as_mut_ptr().cast(), buf.len(), 1, &mut read, &mut written, null_mut());
-        g_object_unref(dec);
-        r
-    };
-    // G_CONVERTER_CONVERTED, G_CONVERTER_FINISHED
-    if !(r == 1 || r == 2) || written != out_len {
+    let dec = ZlibDecompressor::new(ZlibCompressorFormat::Zlib);
+    // One call, as C: converted or finished, else an error
+    let (_, _, written) = dec.convert(src, &mut buf[..], ConverterFlags::INPUT_AT_END).ok()?;
+    if written != out_len {
         return None;
     }
     buf.truncate(written);
@@ -249,81 +216,41 @@ fn parse(data: &[u8]) -> Result<Parsed, std::ffi::CString> {
     Ok(info)
 }
 
-unsafe fn set_error(error: *mut *mut c_void, message: &CStr) {
-    g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, message.as_ptr());
-}
-
-/// # Safety
-/// `data` holds len bytes; `error` NULL or a GError location.
-pub unsafe extern "C" fn font_info_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut FontInfo {
-    let bytes = if data.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(data, len) };
-    let p = match parse(bytes) {
-        Ok(p) => p,
-        Err(message) => {
-            set_error(error, &message);
-            return null_mut();
-        }
-    };
-    let dup = |v: &Option<Vec<u8>>| v.as_ref().map_or(null_mut(), |v| strdup(v));
-    let n = &p.names;
-    let info = glib::g_malloc0(std::mem::size_of::<FontInfo>()) as *mut FontInfo;
-    info.write(FontInfo {
-        format: strdup(&p.format),
-        family: dup(&n[0]),
-        style: dup(&n[1]),
-        full_name: dup(&n[2]),
-        version: dup(&n[3]),
-        designer: dup(&n[4]),
-        manufacturer: dup(&n[5]),
-        copyright: dup(&n[6]),
-        license: dup(&n[7]),
-        license_url: dup(&n[8]),
+/// The details of a font in memory, or why there are none
+pub fn font_info_parse(bytes: &[u8]) -> Result<FontInfo, Vec<u8>> {
+    let p = parse(bytes).map_err(CString::into_bytes)?;
+    let [family, style, full_name, version, designer, manufacturer, copyright, license, license_url] = p.names;
+    Ok(FontInfo {
+        format: p.format,
+        family,
+        style,
+        full_name,
+        version,
+        designer,
+        manufacturer,
+        copyright,
+        license,
+        license_url,
         n_glyphs: p.n_glyphs,
         n_fonts: p.n_fonts,
         weight: p.weight,
-    });
-    info
+    })
 }
 
-/// # Safety
-/// `path` is a C string; `error` NULL or a GError location.
-pub unsafe extern "C" fn font_info_read_file(path: *const c_char, error: *mut *mut c_void) -> *mut FontInfo {
-    let file = g_file_new_for_path(path);
-    let finfo = g_file_query_info(file, c"standard::size".as_ptr(), 0, null_mut(), error);
-    if finfo.is_null() {
-        g_object_unref(file);
-        return null_mut();
+/// The details of a font file (32 MiB at most), or why there are none
+pub fn font_info_read_file(file: &gtk4::gio::File) -> Result<FontInfo, gtk4::glib::Error> {
+    let invalid = |message: CString| gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::InvalidData, message.to_str().unwrap_or_default());
+    let info = file.query_info("standard::size", gtk4::gio::FileQueryInfoFlags::NONE, gtk4::gio::Cancellable::NONE)?;
+    if info.size() > MAX_FONT_FILE as i64 {
+        return Err(invalid(tr("font file too large")));
     }
-    let size = g_file_info_get_size(finfo);
-    g_object_unref(finfo);
-    if size > MAX_FONT_FILE as i64 {
-        g_object_unref(file);
-        set_error(error, &tr("font file too large"));
-        return null_mut();
-    }
-    let (mut data, mut len): (*mut c_char, usize) = (null_mut(), 0);
-    let ok = g_file_load_contents(file, null_mut(), &mut data, &mut len, null_mut(), error);
-    g_object_unref(file);
-    if ok == 0 {
-        return null_mut();
-    }
-    let info = font_info_parse(data as *const u8, len, error);
-    glib::g_free(data.cast());
-    info
+    let (data, _) = file.load_contents(gtk4::gio::Cancellable::NONE)?;
+    font_info_parse(&data).map_err(|m| invalid(CString::new(m).unwrap_or_default()))
 }
 
-/// # Safety
-/// `info` is NULL or from font_info_parse().
-pub unsafe extern "C" fn font_info_free(info: *mut FontInfo) {
-    let Some(i) = info.as_ref() else { return };
-    for p in [i.format, i.family, i.style, i.full_name, i.version, i.designer, i.manufacturer, i.copyright, i.license, i.license_url] {
-        glib::g_free(p.cast());
-    }
-    glib::g_free(info.cast());
-}
-
-pub extern "C" fn font_info_weight_name(weight: c_uint) -> *const c_char {
-    let name: Option<&CStr> = match weight {
+/// The name of an OS/2 weight class ("Semi Bold"), None for 0
+pub fn font_info_weight_name(weight: c_uint) -> Option<&'static CStr> {
+    match weight {
         0 => None,
         1..=149 => Some(c"Thin"),
         150..=249 => Some(c"Extra Light"),
@@ -334,7 +261,5 @@ pub extern "C" fn font_info_weight_name(weight: c_uint) -> *const c_char {
         650..=749 => Some(c"Bold"),
         750..=849 => Some(c"Extra Bold"),
         _ => Some(c"Black"),
-    };
-    name.map_or(std::ptr::null(), CStr::as_ptr)
+    }
 }
-

@@ -1,10 +1,10 @@
 //! font_info: OpenType name table, WOFF. Uses the fonts installed on the
 //! system when present.
 
-use crate::support::{borrowed, cstr, Suite};
-use glib::ffi::{g_error_free, GError};
-use lookin::formats::font_info::{font_info_free, font_info_parse, font_info_read_file, font_info_weight_name, FontInfo};
-use std::ffi::c_void;
+use crate::support::utf8::utf8;
+use crate::support::Suite;
+use gtk4::gio::prelude::*;
+use lookin::formats::font_info::{font_info_parse, font_info_read_file, font_info_weight_name, FontInfo};
 
 pub const SUITE: Suite = Suite {
     name: "font_info",
@@ -13,44 +13,20 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// A font read, freed with it
-struct Info(*mut FontInfo);
-
-impl Drop for Info {
-    fn drop(&mut self) {
-        // SAFETY: an info of font_info_parse() / _read_file(), freed once
-        unsafe { font_info_free(self.0) };
-    }
+fn s(v: &Option<Vec<u8>>) -> Option<&str> {
+    utf8(v)
 }
 
-impl Info {
-    fn get(&self) -> &FontInfo {
-        assert!(!self.0.is_null());
-        // SAFETY: a live info
-        unsafe { &*self.0 }
-    }
-}
-
-fn s<'a>(p: *mut std::ffi::c_char) -> Option<&'a str> {
-    // SAFETY: a string of a live info
-    unsafe { borrowed(p) }
+fn format(i: &FontInfo) -> &str {
+    std::str::from_utf8(&i.format).unwrap()
 }
 
 fn first_existing(paths: &[&'static str]) -> Option<&'static str> {
     paths.iter().copied().find(|p| std::path::Path::new(p).exists())
 }
 
-fn read_file(path: &str, error: Option<&mut *mut GError>) -> Info {
-    let p = cstr(path);
-    let e = error.map_or(std::ptr::null_mut(), |e| e as *mut *mut GError as *mut *mut c_void);
-    // SAFETY: a C string; e NULL or a GError* to fill
-    Info(unsafe { font_info_read_file(p.as_ptr(), e) })
-}
-
-fn parse(data: &[u8], error: Option<&mut *mut GError>) -> Info {
-    let e = error.map_or(std::ptr::null_mut(), |e| e as *mut *mut GError as *mut *mut c_void);
-    // SAFETY: data holds len bytes; e NULL or a GError* to fill
-    Info(unsafe { font_info_parse(data.as_ptr(), data.len(), e) })
+fn read_file(path: &str) -> Result<FontInfo, gtk4::glib::Error> {
+    font_info_read_file(&gtk4::gio::File::for_path(path))
 }
 
 fn truetype() {
@@ -58,19 +34,15 @@ fn truetype() {
         crate::support::skip("DejaVu Sans Bold not installed");
         return;
     };
-    let mut error: *mut GError = std::ptr::null_mut();
-    let info = read_file(path, Some(&mut error));
-    assert!(error.is_null());
-    let i = info.get();
-    assert_eq!(s(i.format), Some("TrueType"));
-    assert_eq!(s(i.family), Some("DejaVu Sans"));
-    assert_eq!(s(i.style), Some("Bold"));
+    let i = read_file(path).expect("a font");
+    assert_eq!(format(&i), "TrueType");
+    assert_eq!(s(&i.family), Some("DejaVu Sans"));
+    assert_eq!(s(&i.style), Some("Bold"));
     assert_eq!(i.weight, 700);
-    // SAFETY: a static string
-    assert_eq!(unsafe { borrowed(font_info_weight_name(i.weight)) }, Some("Bold"));
+    assert_eq!(font_info_weight_name(i.weight), Some(c"Bold"));
     assert!(i.n_glyphs > 1000);
-    assert!(!i.version.is_null());
-    assert!(!s(i.version).unwrap().starts_with("Version "));
+    assert!(i.version.is_some());
+    assert!(!s(&i.version).unwrap().starts_with("Version "));
 }
 
 fn opentype() {
@@ -78,48 +50,17 @@ fn opentype() {
         crate::support::skip("URW Gothic not installed");
         return;
     };
-    let info = read_file(path, None);
-    assert!(!info.0.is_null());
-    assert_eq!(s(info.get().format), Some("OpenType (CFF)"));
-    assert!(s(info.get().style).unwrap().contains("Oblique"));
+    let info = read_file(path).expect("a font");
+    assert_eq!(format(&info), "OpenType (CFF)");
+    assert!(s(&info.style).unwrap().contains("Oblique"));
 }
 
 /// zlib of data (GZlibCompressor, level 6)
 fn zlib(data: &[u8]) -> Vec<u8> {
-    extern "C" {
-        fn g_zlib_compressor_new(format: i32, level: i32) -> *mut c_void;
-        fn g_converter_convert(
-            conv: *mut c_void,
-            inbuf: *const c_void,
-            inbuf_size: usize,
-            outbuf: *mut c_void,
-            outbuf_size: usize,
-            flags: i32,
-            read: *mut usize,
-            written: *mut usize,
-            error: *mut *mut c_void,
-        ) -> i32;
-    }
-    use gtk4::gio::ffi::G_ZLIB_COMPRESSOR_FORMAT_ZLIB;
-    const G_CONVERTER_INPUT_AT_END: i32 = gtk4::gio::ffi::G_CONVERTER_INPUT_AT_END as i32;
+    use gtk4::gio::{ConverterFlags, ZlibCompressor, ZlibCompressorFormat};
     let mut out = vec![0u8; data.len() + 1024];
-    let (mut read, mut written) = (0usize, 0usize);
-    // SAFETY: a compressor of our own; buffers of the sizes given
-    unsafe {
-        let c = g_zlib_compressor_new(G_ZLIB_COMPRESSOR_FORMAT_ZLIB, 6);
-        g_converter_convert(
-            c,
-            data.as_ptr().cast(),
-            data.len(),
-            out.as_mut_ptr().cast(),
-            out.len(),
-            G_CONVERTER_INPUT_AT_END,
-            &mut read,
-            &mut written,
-            std::ptr::null_mut(),
-        );
-        glib::gobject_ffi::g_object_unref(c.cast());
-    }
+    let c = ZlibCompressor::new(ZlibCompressorFormat::Zlib, 6);
+    let (_, _, written) = c.convert(data, &mut out[..], ConverterFlags::INPUT_AT_END).expect("compressed");
     out.truncate(written);
     out
 }
@@ -150,25 +91,20 @@ fn woff() {
         }
         woff.extend_from_slice(&out);
     }
-    let mut error: *mut GError = std::ptr::null_mut();
-    let info = parse(&woff, Some(&mut error));
-    assert!(error.is_null());
-    assert_eq!(s(info.get().format), Some("WOFF"));
-    assert_eq!(s(info.get().family), Some("DejaVu Sans"));
-    assert_eq!(info.get().weight, 700);
+    let info = font_info_parse(&woff).expect("a font");
+    assert_eq!(format(&info), "WOFF");
+    assert_eq!(s(&info.family), Some("DejaVu Sans"));
+    assert_eq!(info.weight, 700);
 }
 
 fn not_a_font() {
-    let mut error: *mut GError = std::ptr::null_mut();
-    let bad = parse(b"hello world, not a font", Some(&mut error));
-    assert!(bad.0.is_null());
-    assert!(!error.is_null());
-    // SAFETY: the error set
-    unsafe { g_error_free(error) };
+    assert_eq!(font_info_parse(b"hello world, not a font").err().as_deref(), Some(&b"not a font file"[..]));
     // WOFF2: only the format is known
-    let w2 = parse(b"wOF2\0\x01\0\0\0\0\0\0", None);
-    assert_eq!(s(w2.get().format), Some("WOFF2"));
-    assert!(w2.get().family.is_null());
+    let w2 = font_info_parse(b"wOF2\0\x01\0\0\0\0\0\0").expect("a font");
+    assert_eq!(format(&w2), "WOFF2");
+    assert!(w2.family.is_none());
     // Truncated table directory
-    assert!(parse(b"\0\x01\0\0\0\x10\0\0\0\0\0\0", None).0.is_null());
+    assert!(font_info_parse(b"\0\x01\0\0\0\x10\0\0\0\0\0\0").is_err());
+    // A missing file: the GIO error
+    assert!(read_file("/nonexistent/font.ttf").is_err_and(|e| e.matches(gtk4::gio::IOErrorEnum::NotFound)));
 }
