@@ -1,7 +1,8 @@
 //! HTML text helpers (markup/html_text.rs)
 
-use crate::glib::{self, c_isspace as is_space, cstr, strdup};
-use std::ffi::c_char;
+#![forbid(unsafe_code)]
+
+use crate::glib::{self, c_isspace as is_space};
 
 /// Named entities (HTML names are case-sensitive: &Delta; is not &delta;)
 const ENTITIES: &[(&str, &str)] = &[
@@ -239,56 +240,4 @@ pub fn meta(html: &[u8], name: &[u8]) -> Option<Vec<u8>> {
         p = gt + 1;
     }
     None
-}
-
-fn dup(v: Option<Vec<u8>>) -> *mut c_char {
-    v.map_or(std::ptr::null_mut(), |v| strdup(&v))
-}
-
-/// # Safety
-/// `out` is a GString; `*ptr` points to '&' in a C string.
-pub unsafe extern "C" fn html_text_append_entity(out: *mut glib::GString, ptr: *mut *const c_char) {
-    let s = cstr(*ptr).unwrap_or_default();
-    let (text, n) = entity(s);
-    glib::g_string_append_len(out, text.as_ptr().cast(), text.len() as isize);
-    *ptr = (*ptr).add(n);
-}
-
-/// # Safety
-/// `tag_str` and `attr_name` are NULL or C strings.
-pub unsafe extern "C" fn html_text_attr(tag_str: *const c_char, attr_name: *const c_char) -> *mut c_char {
-    match (cstr(tag_str), cstr(attr_name)) {
-        (Some(t), Some(a)) => dup(attr(t, a)),
-        _ => std::ptr::null_mut(),
-    }
-}
-
-/// # Safety
-/// `haystack` and `needle` are NULL or C strings; `limit` is NULL or a
-/// pointer into haystack.
-pub unsafe extern "C" fn html_text_find_case(haystack: *const c_char, needle: *const c_char, limit: *const c_char) -> *const c_char {
-    let (Some(h), Some(n)) = (cstr(haystack), cstr(needle)) else { return std::ptr::null() };
-    let limit = (!limit.is_null()).then(|| limit as isize - haystack as isize);
-    find_case(h, n, limit).map_or(std::ptr::null(), |i| haystack.add(i))
-}
-
-/// # Safety
-/// `src` is NULL or a C string.
-pub unsafe extern "C" fn html_text_strip(src: *const c_char) -> *mut c_char {
-    strdup(&cstr(src).map(strip).unwrap_or_default())
-}
-
-/// # Safety
-/// `tag_str` is NULL or a C string.
-pub unsafe extern "C" fn html_text_code_lang(tag_str: *const c_char) -> *mut c_char {
-    dup(cstr(tag_str).and_then(code_lang))
-}
-
-/// # Safety
-/// `html` and `name` are C strings (NULL html: none).
-pub unsafe extern "C" fn html_text_meta(html: *const c_char, name: *const c_char) -> *mut c_char {
-    match (cstr(html), cstr(name)) {
-        (Some(h), Some(n)) => dup(meta(h, n)),
-        _ => std::ptr::null_mut(),
-    }
 }

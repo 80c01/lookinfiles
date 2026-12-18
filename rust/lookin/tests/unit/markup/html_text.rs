@@ -1,9 +1,7 @@
 //! html_text: entities, attributes, tag stripping.
 
-use crate::support::{cstr, owned, Suite};
-use lookin::markup::html_text::*;
-use std::ffi::{c_char, CString};
-use std::ptr::null;
+use crate::support::Suite;
+use lookin::markup::html_text as ht;
 
 pub const SUITE: Suite = Suite {
     name: "html_text",
@@ -19,27 +17,26 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-fn opt(s: &Option<CString>) -> *const c_char {
-    s.as_ref().map_or(null(), |s| s.as_ptr())
+fn text(v: Vec<u8>) -> String {
+    String::from_utf8(v).unwrap()
 }
 
 /// Decode every entity of s
 fn decode(s: &str) -> String {
-    let c = cstr(s);
-    // SAFETY: a GString filled from a C string, freed into the result
-    unsafe {
-        let out = glib::ffi::g_string_new(null());
-        let mut p = c.as_ptr();
-        while *p != 0 {
-            if *p == b'&' as c_char {
-                html_text_append_entity(out.cast(), &mut p);
-            } else {
-                glib::ffi::g_string_append_c(out, *p);
-                p = p.add(1);
-            }
+    let s = s.as_bytes();
+    let mut out = Vec::new();
+    let mut p = 0;
+    while p < s.len() {
+        if s[p] == b'&' {
+            let (t, n) = ht::entity(&s[p..]);
+            out.extend_from_slice(&t);
+            p += n;
+        } else {
+            out.push(s[p]);
+            p += 1;
         }
-        owned(glib::ffi::g_string_free(out, 0)).unwrap()
     }
+    text(out)
 }
 
 fn check_decode(input: &str, expected: &str) {
@@ -60,58 +57,45 @@ fn entities() {
     check_decode("&averyveryverylongname;", "&averyveryverylongname;");
 }
 
-fn check_attr(tag: Option<&str>, name: &str, expected: Option<&str>) {
-    let (t, n) = (tag.map(cstr), cstr(name));
-    // SAFETY: NULL or C strings; the value is NULL or g_malloc'd
-    let got = unsafe { owned(html_text_attr(opt(&t), n.as_ptr())) };
-    assert_eq!(got.as_deref(), expected);
+fn check_attr(tag: &str, name: &str, expected: Option<&str>) {
+    assert_eq!(ht::attr(tag.as_bytes(), name.as_bytes()).map(text).as_deref(), expected);
 }
 
 fn attr() {
-    check_attr(Some("<a href=\"x.html\" title='T'>"), "href", Some("x.html"));
-    check_attr(Some("<a href=\"x.html\" title='T'>"), "title", Some("T"));
-    check_attr(Some("<img SRC=pic.png width=10>"), "src", Some("pic.png"));
-    check_attr(Some("<img src=pic.png/>"), "src", Some("pic.png"));
-    check_attr(Some("<input value = \"v\">"), "value", Some("v"));
-    check_attr(Some("<a data-href=\"no\" href=\"yes\">"), "href", Some("yes")); // whole name only
-    check_attr(Some("<a href=\"x\">"), "title", None);
-    check_attr(Some("<br>"), "class", None);
-    check_attr(None, "href", None);
+    check_attr("<a href=\"x.html\" title='T'>", "href", Some("x.html"));
+    check_attr("<a href=\"x.html\" title='T'>", "title", Some("T"));
+    check_attr("<img SRC=pic.png width=10>", "src", Some("pic.png"));
+    check_attr("<img src=pic.png/>", "src", Some("pic.png"));
+    check_attr("<input value = \"v\">", "value", Some("v"));
+    check_attr("<a data-href=\"no\" href=\"yes\">", "href", Some("yes")); // whole name only
+    check_attr("<a href=\"x\">", "title", None);
+    check_attr("<br>", "class", None);
+    check_attr("", "href", None);
 }
 
 fn find_case() {
-    let s = cstr("abc <TITLE>x</title>");
-    let sp = s.as_ptr();
-    // SAFETY: C strings; limit NULL or inside s
-    unsafe {
-        assert!(html_text_find_case(sp, c"<title>".as_ptr(), null()) == sp.add(4));
-        assert!(html_text_find_case(sp, c"</TITLE>".as_ptr(), null()) == sp.add(12));
-        assert!(html_text_find_case(sp, c"<title>".as_ptr(), sp.add(8)).is_null()); // would end past limit
-        assert!(html_text_find_case(sp, c"<body".as_ptr(), null()).is_null());
-        assert!(html_text_find_case(null(), c"x".as_ptr(), null()).is_null());
-    }
+    let s = b"abc <TITLE>x</title>";
+    assert_eq!(ht::find_case(s, b"<title>", None), Some(4));
+    assert_eq!(ht::find_case(s, b"</TITLE>", None), Some(12));
+    assert_eq!(ht::find_case(s, b"<title>", Some(8)), None); // would end past limit
+    assert_eq!(ht::find_case(s, b"<body", None), None);
+    assert_eq!(ht::find_case(b"", b"x", None), None);
 }
 
-fn check_strip(input: Option<&str>, expected: &str) {
-    let i = input.map(cstr);
-    // SAFETY: NULL or a C string; the result is g_malloc'd
-    let got = unsafe { owned(html_text_strip(opt(&i))) };
-    assert_eq!(got.as_deref(), Some(expected));
+fn check_strip(input: &str, expected: &str) {
+    assert_eq!(text(ht::strip(input.as_bytes())), expected);
 }
 
 fn strip() {
-    check_strip(Some("<b>Bold</b> and <i>it&amp;alic</i>"), "Bold and it&alic");
-    check_strip(Some("  lots \n\t of   space  "), "lots of space");
-    check_strip(Some("<p>a</p><p>b</p>"), "ab");
-    check_strip(Some("unclosed <tag"), "unclosed tag");
-    check_strip(None, "");
+    check_strip("<b>Bold</b> and <i>it&amp;alic</i>", "Bold and it&alic");
+    check_strip("  lots \n\t of   space  ", "lots of space");
+    check_strip("<p>a</p><p>b</p>", "ab");
+    check_strip("unclosed <tag", "unclosed tag");
+    check_strip("", "");
 }
 
 fn check_lang(tag: &str, expected: Option<&str>) {
-    let t = cstr(tag);
-    // SAFETY: a C string; the result is NULL or g_malloc'd
-    let got = unsafe { owned(html_text_code_lang(t.as_ptr())) };
-    assert_eq!(got.as_deref(), expected);
+    assert_eq!(ht::code_lang(tag.as_bytes()).map(text).as_deref(), expected);
 }
 
 fn code_lang() {
@@ -122,10 +106,7 @@ fn code_lang() {
 }
 
 fn check_meta(html: &str, name: &str, expected: Option<&str>) {
-    let (h, n) = (cstr(html), cstr(name));
-    // SAFETY: C strings; the result is NULL or g_malloc'd
-    let got = unsafe { owned(html_text_meta(h.as_ptr(), n.as_ptr())) };
-    assert_eq!(got.as_deref(), expected);
+    assert_eq!(ht::meta(html.as_bytes(), name.as_bytes()).map(text).as_deref(), expected);
 }
 
 fn meta() {
