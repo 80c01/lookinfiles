@@ -7,10 +7,11 @@ use crate::code::jump_list::{jump_list_back, jump_list_forward, jump_list_free, 
                              JumpLocation};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::vfs::vfs_file_test;
-use crate::glib::{self as g, cstr, Gboolean, GPtrArray, MainThreadCell, FALSE};
+use crate::glib::{self as g, cstr, Gboolean, GPtrArray, FALSE};
 use crate::workspace::session_store::{recent_default_path, recent_list_add, recent_list_load, recent_list_save,
                                       RecentList};
 use gtk4::glib::ffi as gffi;
+use std::cell::Cell;
 use std::ffi::{c_char, c_uint};
 use std::ptr::null_mut;
 
@@ -24,26 +25,20 @@ struct FolderHistory {
     selection: *mut gffi::GHashTable, // folder -> name of the entry selected when left
 }
 
-struct State {
-    recent: *mut RecentList, // loaded on first use
-    walking: bool,           // the next folder change is a back / forward
-}
-
-static STATE: MainThreadCell<State> = MainThreadCell(std::cell::UnsafeCell::new(State { recent: null_mut(),
-                                                                                        walking: false }));
-
-unsafe fn state() -> &'static mut State {
-    &mut *STATE.0.get()
+thread_local! {
+    /// The recent folders, loaded on first use
+    static RECENT: Cell<*mut RecentList> = const { Cell::new(null_mut()) };
+    /// The next folder change is a back / forward
+    static WALKING: Cell<bool> = const { Cell::new(false) };
 }
 
 unsafe fn recent_get() -> *mut RecentList {
-    let s = state();
-    if s.recent.is_null() {
+    if RECENT.get().is_null() {
         let path = recent_default_path();
-        s.recent = recent_list_load(path);
+        RECENT.set(recent_list_load(path));
         gffi::g_free(path.cast());
     }
-    s.recent
+    RECENT.get()
 }
 
 unsafe fn recent_save() {
@@ -100,7 +95,7 @@ pub unsafe extern "C" fn nav_history_folder_changed(app: *mut AppData, old_dir: 
     }
     let h = history_of(app);
     if !h.is_null() && !old_dir.is_null() {
-        if !state().walking {
+        if !WALKING.get() {
             jump_list_push((*h).folders, old_dir, 0, 0);
         }
         if let Some(name) = entry_name(cstr(old_dir), cstr(selected)) {
@@ -110,7 +105,7 @@ pub unsafe extern "C" fn nav_history_folder_changed(app: *mut AppData, old_dir: 
             gffi::g_hash_table_replace((*h).selection, gffi::g_strdup(old_dir).cast(), g::strdup(&name).cast());
         }
     }
-    state().walking = false;
+    WALKING.set(false);
     recent_list_add((*recent_get()).folders, new_dir);
     recent_save();
 }
@@ -154,7 +149,7 @@ unsafe fn walk(app: *mut AppData, back: bool) -> *mut c_char {
             return null_mut();
         }
         if gffi::g_strcmp0((*loc).path, (*app).base_dir) != 0 && vfs_file_test((*loc).path, G_FILE_TEST_IS_DIR) != FALSE {
-            state().walking = true;
+            WALKING.set(true);
             return gffi::g_strdup((*loc).path);
         }
     }
@@ -204,7 +199,7 @@ pub unsafe extern "C" fn nav_history_go(app: *mut AppData, back: Gboolean, steps
         return null_mut();
     }
     let walking = gffi::g_strcmp0((*loc).path, (*app).base_dir) != 0;
-    state().walking = walking;
+    WALKING.set(walking);
     if walking {
         gffi::g_strdup((*loc).path)
     } else {
