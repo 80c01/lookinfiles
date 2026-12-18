@@ -525,7 +525,8 @@ unsafe fn fill_help_panel(app: *mut AppData, panel: *mut Widget) {
         let key = g_dpgettext2(DOMAIN.as_ptr(), c"key".as_ptr(), entry.key.as_ptr());
         let text = gffi::g_strjoin(c" ".as_ptr(), gettext_of(entry.section), key, gettext_of(entry.description),
                                    null::<c_char>());
-        let shown = user_guide_matches_all(text, query) != 0;
+        let shown = user_guide_matches_all(crate::glib::cstr(text).unwrap_or_default(),
+                                           crate::glib::cstr(query).unwrap_or_default());
         gffi::g_free(text.cast());
         if !shown {
             continue;

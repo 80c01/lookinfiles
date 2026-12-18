@@ -2,9 +2,8 @@
 
 use crate::chrome::user_guide;
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstr, strdup, GArray, Gboolean, GPtrArray};
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
+use crate::glib::{self, Gboolean};
+use std::ffi::c_int;
 
 /// At most this many results are listed
 const MAX_HITS: usize = 100;
@@ -13,15 +12,20 @@ const EXCERPT_CHARS: i64 = 200;
 const EXCERPT_BEFORE: i64 = 60;
 use crate::chrome::user_guide::USER_GUIDE_HOME;
 
-/// UserGuideHit
-#[repr(C)]
+/// A section of the guide that holds every word searched
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct UserGuideHit {
-    page: *mut c_char,
-    anchor: *mut c_char,
-    page_title: *mut c_char,
-    heading: *mut c_char,
-    excerpt: *mut c_char,
-    score: c_int,
+    /// Its page ("user-guide/...md")
+    pub page: Vec<u8>,
+    /// Its heading's anchor, None: the page's top
+    pub anchor: Option<Vec<u8>>,
+    /// The page's title (its path when it has none)
+    pub page_title: Vec<u8>,
+    /// Its heading, plain
+    pub heading: Option<Vec<u8>>,
+    /// Markdown: the line with the most words, matches in bold
+    pub excerpt: Option<Vec<u8>>,
+    pub score: c_int,
 }
 
 extern "C" {
@@ -29,6 +33,26 @@ extern "C" {
     fn g_unichar_tolower(c: u32) -> u32;
     fn g_unichar_isspace(c: u32) -> Gboolean;
     fn g_unichar_isalnum(c: u32) -> Gboolean;
+}
+
+// ---- The pages (user_guide.rs, still C-shaped) ----
+
+/// Every page of the guide
+fn guide_pages() -> Vec<Vec<u8>> {
+    // SAFETY: a NULL-terminated vector of new strings, freed
+    unsafe {
+        let v = user_guide::user_guide_pages();
+        let items = glib::strv_items(v);
+        glib::g_strfreev_notify(v.cast());
+        items
+    }
+}
+
+/// The text of page, in the user's language when translated
+fn read_localized(page: &[u8]) -> Option<Vec<u8>> {
+    let p = glib::cstring(page);
+    // SAFETY: a C string; a new string or NULL
+    unsafe { glib::take(user_guide::user_guide_read_localized(p.as_ptr())) }
 }
 
 // ---- UTF-8 as GLib walks it (g_utf8_get_char(), g_utf8_next_char()) ----
@@ -144,6 +168,12 @@ fn count_word(hay: &[u32], w: &[u32]) -> i64 {
     n
 }
 
+/// The ranges of text (character offsets, start and end) where words of
+/// query are, merged and sorted
+pub fn user_guide_match_ranges(text: &[u8], query: &[u8]) -> Vec<(c_int, c_int)> {
+    match_ranges(text, Some(query))
+}
+
 fn match_ranges(text: &[u8], query: Option<&[u8]>) -> Vec<(c_int, c_int)> {
     let hay = fold_text(text);
     let mut ranges = Vec::new();
@@ -166,22 +196,10 @@ fn match_ranges(text: &[u8], query: Option<&[u8]>) -> Vec<(c_int, c_int)> {
     out
 }
 
-/// # Safety
-/// `text` and `query` are NULL or C strings.
-pub unsafe extern "C" fn user_guide_match_ranges(text: *const c_char, query: *const c_char) -> *mut GArray {
-    let ranges = match cstr(text) {
-        Some(t) => match_ranges(t, cstr(query)),
-        None => Vec::new(),
-    };
-    let flat: Vec<[c_int; 2]> = ranges.iter().map(|&(s, e)| [s, e]).collect();
-    glib::array_from(&flat)
-}
-
-/// # Safety
-/// `text` and `query` are NULL or C strings.
-pub unsafe extern "C" fn user_guide_matches_all(text: *const c_char, query: *const c_char) -> Gboolean {
-    let hay = fold_text(cstr(text).unwrap_or_default());
-    query_words(cstr(query)).iter().all(|w| find_word(&hay, w, 0).is_some()) as Gboolean
+/// text holds every word of query (no case, no accents)
+pub fn user_guide_matches_all(text: &[u8], query: &[u8]) -> bool {
+    let hay = fold_text(text);
+    query_words(Some(query)).iter().all(|w| find_word(&hay, w, 0).is_some())
 }
 
 // ---- Markdown to plain text ----
@@ -395,10 +413,9 @@ fn plain(line: &[u8]) -> Vec<u8> {
     glib::strip(&out).to_vec()
 }
 
-/// # Safety
-/// `line` is NULL or a C string.
-pub unsafe extern "C" fn user_guide_plain(line: *const c_char) -> *mut c_char {
-    strdup(&plain(cstr(line).unwrap_or_default()))
+/// A Markdown line as plain text
+pub fn user_guide_plain(line: &[u8]) -> Vec<u8> {
+    plain(line)
 }
 
 fn md_escape(text: &[u8]) -> Vec<u8> {
@@ -413,10 +430,9 @@ fn md_escape(text: &[u8]) -> Vec<u8> {
     out
 }
 
-/// # Safety
-/// `text` is NULL or a C string.
-pub unsafe extern "C" fn user_guide_md_escape(text: *const c_char) -> *mut c_char {
-    strdup(&md_escape(cstr(text).unwrap_or_default()))
+/// text with the characters Markdown would read escaped
+pub fn user_guide_md_escape(text: &[u8]) -> Vec<u8> {
+    md_escape(text)
 }
 
 // ---- Sections ----
@@ -540,36 +556,7 @@ fn words_in(text: &[u8], words: &[Vec<u32>]) -> usize {
     words.iter().filter(|w| find_word(&hay, w, 0).is_some()).count()
 }
 
-/// # Safety
-/// `hit` is NULL or a UserGuideHit.
-pub unsafe extern "C" fn user_guide_hit_free(hit: *mut c_void) {
-    let Some(h) = (hit as *mut UserGuideHit).as_mut() else { return };
-    for p in [h.page, h.anchor, h.page_title, h.heading, h.excerpt] {
-        glib::g_free(p.cast());
-    }
-    glib::g_free(hit);
-}
-
-struct Hit {
-    page: Vec<u8>,
-    anchor: Option<Vec<u8>>,
-    page_title: Vec<u8>,
-    heading: Option<Vec<u8>>,
-    excerpt: Option<Vec<u8>>,
-    score: c_int,
-}
-
-impl Hit {
-    fn into_c(self) -> *mut UserGuideHit {
-        let o = |s: &Option<Vec<u8>>| s.as_ref().map_or(null_mut(), |s| strdup(s));
-        // SAFETY: a new structure with strings from g_malloc()
-        unsafe {
-            let h = glib::g_malloc0(std::mem::size_of::<UserGuideHit>()) as *mut UserGuideHit;
-            *h = UserGuideHit { page: strdup(&self.page), anchor: o(&self.anchor), page_title: strdup(&self.page_title), heading: o(&self.heading), excerpt: o(&self.excerpt), score: self.score };
-            h
-        }
-    }
-}
+type Hit = UserGuideHit;
 
 /// Section s, as a hit for words, or None when a word is missing
 fn search_section(page: &[u8], title: Option<&[u8]>, s: &Section, words: &[Vec<u32>], query: Option<&[u8]>) -> Option<Hit> {
@@ -620,30 +607,15 @@ fn search_text(page: &[u8], markdown: &[u8], query: Option<&[u8]>, hits: &mut Ve
     }
 }
 
-/// # Safety
-/// `page`, `markdown` and `query` are NULL or C strings; `hits` NULL or a
-/// GPtrArray of UserGuideHit.
-pub unsafe extern "C" fn user_guide_search_text(page: *const c_char, markdown: *const c_char, query: *const c_char, hits: *mut GPtrArray) {
-    let (Some(page), Some(markdown)) = (cstr(page), cstr(markdown)) else { return };
-    if hits.is_null() {
-        return;
-    }
-    let mut found = Vec::new();
-    search_text(page, markdown, cstr(query), &mut found);
-    for h in found {
-        glib::g_ptr_array_add(hits, h.into_c().cast());
-    }
+/// The sections of the Markdown page that hold every word of query,
+/// added to hits in the page's order
+pub fn user_guide_search_text(page: &[u8], markdown: &[u8], query: &[u8], hits: &mut Vec<UserGuideHit>) {
+    search_text(page, markdown, Some(query), hits);
 }
 
 /// Every page searched: hits best first, at most MAX_HITS
 fn search(query: Option<&[u8]>) -> Vec<Hit> {
-    // SAFETY: a NULL-terminated vector of new strings
-    let pages = unsafe {
-        let v = user_guide::user_guide_pages();
-        let items = glib::strv_items(v);
-        glib::g_strfreev_notify(v.cast());
-        items
-    };
+    let pages = guide_pages();
     // The guide's pages, its contents first, then the reference pages
     let mut found = Vec::new();
     for pass in 0..3 {
@@ -653,10 +625,7 @@ fn search(query: Option<&[u8]>) -> Vec<Hit> {
             if (pass == 0) != home || (pass == 1) != (guide && !home) {
                 continue;
             }
-            let p = glib::cstring(page);
-            // SAFETY: a C string; a new string or NULL
-            let text = unsafe { glib::take(user_guide::user_guide_read_localized(p.as_ptr())) };
-            if let Some(text) = text {
+            if let Some(text) = read_localized(page) {
                 search_text(page, &text, query, &mut found);
             }
         }
@@ -667,20 +636,15 @@ fn search(query: Option<&[u8]>) -> Vec<Hit> {
     found
 }
 
-/// # Safety
-/// `query` is NULL or a C string.
-pub unsafe extern "C" fn user_guide_search(query: *const c_char) -> *mut GPtrArray {
-    let hits = glib::g_ptr_array_new_with_free_func(Some(user_guide_hit_free));
-    for h in search(cstr(query)) {
-        glib::g_ptr_array_add(hits, h.into_c().cast());
-    }
-    hits
+/// The sections of every page that hold every word of query: best first,
+/// at most MAX_HITS
+pub fn user_guide_search(query: &[u8]) -> Vec<UserGuideHit> {
+    search(Some(query))
 }
 
-/// # Safety
-/// `query` is NULL or a C string.
-pub unsafe extern "C" fn user_guide_search_page(query: *const c_char) -> *mut c_char {
-    let q = glib::strip(cstr(query).unwrap_or_default()).to_vec();
+/// The Markdown page of the search results for query
+pub fn user_guide_search_page(query: &[u8]) -> Vec<u8> {
+    let q = glib::strip(query).to_vec();
     let mut out = b"# ".to_vec();
     // TRANSLATORS: title of the Help tab's search results; %s is what was searched
     out.extend(glib::printf_s(&tr("Search: %s"), &md_escape(&q)));
@@ -721,7 +685,7 @@ pub unsafe extern "C" fn user_guide_search_page(query: *const c_char) -> *mut c_
             out.push(b'\n');
         }
     }
-    strdup(&out)
+    out
 }
 
 #[cfg(test)]

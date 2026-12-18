@@ -189,7 +189,11 @@ unsafe fn update_buttons(hg: *mut HelpGuide) {
 unsafe fn load_page(hg: *mut HelpGuide, page: *const c_char) {
     let results = is_results(page);
     let query = page.add(SEARCH_PREFIX.len().min(CStr::from_ptr(page).to_bytes().len()));
-    let mut text = if results { user_guide_search_page(query) } else { user_guide_read_localized(page) };
+    let mut text = if results {
+        crate::glib::strdup(&user_guide_search_page(crate::glib::cstr(query).unwrap_or_default()))
+    } else {
+        user_guide_read_localized(page)
+    };
     if text.is_null() {
         text = crate::glib::g_strdup_printf(tr_static("# Page Not Found\n\nThe user guide has no page `%s`.\n"), page);
     }
@@ -259,7 +263,10 @@ unsafe fn set_highlight(hg: *mut HelpGuide, query: *const c_char) {
     }
     // The slice counts pictures and widgets: its offsets are the buffer's
     let text = gtk::gtk_text_buffer_get_slice(buffer, &start, &end, TRUE);
-    (*hg).matches = user_guide_match_ranges(text, (*hg).highlight).cast();
+    let ranges = user_guide_match_ranges(crate::glib::cstr(text).unwrap_or_default(),
+                                         crate::glib::cstr((*hg).highlight).unwrap_or_default());
+    let flat: Vec<[c_int; 2]> = ranges.iter().map(|&(s, e)| [s, e]).collect();
+    (*hg).matches = crate::glib::array_from(&flat).cast();
     gffi::g_free(text.cast());
     for i in 0..(*(*hg).matches).len as c_int {
         let (a, b) = range_at(hg, i);
