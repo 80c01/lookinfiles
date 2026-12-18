@@ -1,5 +1,7 @@
 //! Neighbouring panes and drop zones (widgets/pane_geometry.rs)
 
+#![forbid(unsafe_code)]
+
 use std::ffi::c_int;
 
 /// PaneDirection
@@ -15,8 +17,7 @@ pub const PANE_ZONE_RIGHT: c_int = 2;
 pub const PANE_ZONE_TOP: c_int = 3;
 pub const PANE_ZONE_BOTTOM: c_int = 4;
 
-/// PaneRect
-#[repr(C)]
+/// A pane's rectangle
 #[derive(Clone, Copy, PartialEq)]
 pub struct PaneRect {
     pub x: f64,
@@ -46,14 +47,9 @@ fn overlap(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
     a1.min(b1) - a0.max(b0)
 }
 
-/// # Safety
-/// `cur` is NULL or valid; `cands` is NULL or holds `n_cands` rectangles.
-pub unsafe extern "C" fn pane_find_neighbor(cur: *const PaneRect, cands: *const PaneRect, n_cands: u32, dir: c_int) -> c_int {
-    if cur.is_null() || cands.is_null() {
-        return -1;
-    }
-    let cur = &*cur;
-    let cands = std::slice::from_raw_parts(cands, n_cands as usize);
+/// The index in cands of the nearest pane in direction dir (PANE_DIR_*)
+/// from cur, -1 when none
+pub fn pane_find_neighbor(cur: &PaneRect, cands: &[PaneRect], dir: c_int) -> c_int {
     let horizontal = dir == DIR_RIGHT || dir == DIR_LEFT;
     let cur_cx = cur.x + cur.width / 2.0;
     let cur_cy = cur.y + cur.height / 2.0;
@@ -97,13 +93,11 @@ pub unsafe extern "C" fn pane_find_neighbor(cur: *const PaneRect, cands: *const 
     best
 }
 
-/// # Safety
-/// `area` is NULL or valid.
-pub unsafe extern "C" fn pane_drop_zone(area: *const PaneRect, x: f64, y: f64) -> c_int {
-    if area.is_null() || (*area).width <= 0.0 || (*area).height <= 0.0 {
+/// The drop zone (PANE_ZONE_*) of the point (x, y) in area
+pub fn pane_drop_zone(a: &PaneRect, x: f64, y: f64) -> c_int {
+    if a.width <= 0.0 || a.height <= 0.0 {
         return ZONE_CENTER;
     }
-    let a = &*area;
     let fx = (x - a.x) / a.width;
     let fy = (y - a.y) / a.height;
     let mut zone = ZONE_CENTER;
@@ -117,9 +111,8 @@ pub unsafe extern "C" fn pane_drop_zone(area: *const PaneRect, x: f64, y: f64) -
     zone
 }
 
-/// # Safety
-/// `area` is valid (the C function dereferences it unchecked too).
-pub unsafe extern "C" fn pane_zone_rect(area: *const PaneRect, zone: c_int) -> PaneRect {
+/// The part of area a drop in zone covers
+pub fn pane_zone_rect(area: &PaneRect, zone: c_int) -> PaneRect {
     let a = *area;
     let mut r = a;
     match zone {

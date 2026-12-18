@@ -33,13 +33,11 @@ const fn r(x: f64, y: f64, width: f64, height: f64) -> PaneRect {
 const GRID: [PaneRect; 4] = [r(0., 0., 100., 100.), r(100., 0., 100., 100.), r(0., 100., 100., 100.), r(100., 100., 100., 100.)];
 
 fn neighbor(cur: &PaneRect, panes: &[PaneRect], dir: c_int) -> c_int {
-    // SAFETY: cur and the array of its length
-    unsafe { pane_find_neighbor(cur, panes.as_ptr(), panes.len() as u32, dir) }
+    pane_find_neighbor(cur, panes, dir)
 }
 
 fn zone(area: &PaneRect, x: f64, y: f64) -> c_int {
-    // SAFETY: a rectangle
-    unsafe { pane_drop_zone(area, x, y) }
+    pane_drop_zone(area, x, y)
 }
 
 fn grid_stays_in_row_or_column() {
@@ -98,10 +96,7 @@ fn drop_zone() {
 
 fn zone_rect() {
     let area = r(100., 50., 400., 200.);
-    let rect = |z| {
-        // SAFETY: a rectangle
-        unsafe { pane_zone_rect(&area, z) }
-    };
+    let rect = |z| pane_zone_rect(&area, z);
     let z = rect(PANE_ZONE_RIGHT);
     assert_eq!(z.x, 300.);
     assert_eq!(z.width, 200.);

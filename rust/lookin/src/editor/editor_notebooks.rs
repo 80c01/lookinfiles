@@ -733,9 +733,7 @@ pub unsafe extern "C" fn editor_neighbor_notebook(app: *mut AppData, cur_nb: *mu
         } else {
             PANE_DIR_DOWN
         };
-        let empty = PaneRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 };
-        let cands = if rects.is_empty() { &empty as *const PaneRect } else { rects.as_ptr() };
-        let idx = pane_find_neighbor(&cur, cands, rects.len() as u32, pdir);
+        let idx = pane_find_neighbor(&cur, &rects, pdir);
         if idx >= 0 {
             best_target = widgets[idx as usize];
         }
