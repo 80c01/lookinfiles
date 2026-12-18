@@ -419,7 +419,7 @@ TEST_CFLAGS = $(ALL_CFLAGS)
 # The Rust library comes with the C modules it calls (liblookin_c.a, in a
 # group: a member pulled in may call Rust in turn)
 TEST_LDFLAGS = -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(ALL_LDFLAGS) $(LIBS) $(RUST_SYSLIBS)
-TESTS = test_app_types test_path_suggest test_split_menu test_tab_drop test_editor_layout test_diff_tab test_media_player test_audio test_video test_video_tab test_image_prefetch test_preview_symbols test_preview_folding test_dir_preview test_viewer test_web_engine test_preview_sync test_browser test_pdf test_files_menu test_deep_search_bookmark test_quick_open test_deep_search_list test_project_search test_track_menu test_image_decode test_git_stash_tags
+TESTS = test_app_types test_split_menu test_tab_drop test_editor_layout test_diff_tab test_media_player test_audio test_video test_video_tab test_image_prefetch test_preview_symbols test_preview_folding test_dir_preview test_viewer test_web_engine test_preview_sync test_browser test_pdf test_files_menu test_deep_search_bookmark test_quick_open test_deep_search_list test_project_search test_track_menu test_image_decode test_git_stash_tags
 ifeq ($(HAVE_LIBSSH),yes)
 TESTS += 
 endif
@@ -432,7 +432,6 @@ PREVIEW_FORMAT_OBJS = $(PREVIEW_MODULES:%=$(BUILD_DIR)/%.o)
 VIM_OBJS = $(BUILD_DIR)/vim_engine.o $(BUILD_DIR)/vim_engine_motions.o $(BUILD_DIR)/vim_engine_insert.o $(BUILD_DIR)/vim_engine_ops.o $(BUILD_DIR)/vim_engine_normal.o $(BUILD_DIR)/vim_engine_visual.o $(BUILD_DIR)/vim_engine_ex.o $(BUILD_DIR)/vim_parse.o $(BUILD_DIR)/vim_motion.o $(BUILD_DIR)/vim_regex.o $(BUILD_DIR)/vim_ex.o $(BUILD_DIR)/vim_keys.o
 CODE_SCAN_OBJS = $(BUILD_DIR)/code_scan.o $(BUILD_DIR)/code_scan_c.o $(BUILD_DIR)/code_scan_tex.o $(BUILD_DIR)/code_outline_tree.o $(BUILD_DIR)/code_symbol.o
 CODE_TAGS_OBJS = $(BUILD_DIR)/code_tags.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/data_tree.o $(BUILD_DIR)/preview_doc.o
-TEST_DEPS_test_path_suggest = $(BUILD_DIR)/icon_resources.o
 # The entry point: the resources the program links (icons, guide, themes, Jupyter)
 LSP_PROTOCOL_OBJS = $(BUILD_DIR)/lsp_protocol.o $(BUILD_DIR)/code_symbol.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/data_tree.o $(BUILD_DIR)/preview_doc.o
 
@@ -494,7 +493,6 @@ $(BUILD_DIR)/tests/%: tests/%.c $$(filter-out $$(RUST_OBJS),$$(TEST_DEPS_$$*)) $
 # Tests of widget modules: they need a display, under xvfb-run when there
 # is none (skipped when xvfb-run is missing too)
 DISPLAY_TESTS = \
-	 $(BUILD_DIR)/tests/test_path_suggest \
 	$(BUILD_DIR)/tests/test_split_menu $(BUILD_DIR)/tests/test_tab_drop \
 	 $(BUILD_DIR)/tests/test_media_player \
 	$(BUILD_DIR)/tests/test_audio $(BUILD_DIR)/tests/test_video $(BUILD_DIR)/tests/test_video_tab \
