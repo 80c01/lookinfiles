@@ -1,13 +1,14 @@
 //! Read-only access to the entries of a ZIP archive (stored or deflated,
 //! ZIP64 included, no encryption) (formats/zip_reader.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
-use crate::glib::{self, cstr, io_error, Gboolean};
+use crate::glib::{self, io_error};
 use ::gio::prelude::*;
 use ::gio::IOErrorEnum;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_uint, CStr, CString};
 
 const EOCD_SIZE: usize = 22; // end of central directory record
 const EOCD_MAX_COMMENT: usize = 0xFFFF;
@@ -44,18 +45,6 @@ pub struct ZipReader {
     entries: Vec<Entry>,
     /// Name -> index in entries (first one wins)
     by_name: HashMap<Vec<u8>, usize>,
-}
-
-/// ZipEntryInfo (of the C-shaped zip_reader_get_info())
-#[repr(C)]
-pub struct ZipEntryInfo {
-    pub(crate) name: *const c_char,
-    pub(crate) size: u64,
-    pub(crate) compressed_size: u64,
-    pub(crate) method: u16,
-    pub(crate) encrypted: Gboolean,
-    pub(crate) is_dir: Gboolean,
-    pub(crate) mtime: i64,
 }
 
 /// An entry of the archive
@@ -370,113 +359,5 @@ fn apply_zip64_extra(e: &mut Entry, extra: &[u8]) {
             return;
         }
         i += 4 + dlen;
-    }
-}
-
-// --- The C-shaped interface, for the callers not moved to ZipReader yet ---
-
-type GError = *mut c_void;
-
-/// A reader as a pointer, NULL with the error stored
-unsafe fn boxed(r: Result<ZipReader, ZipError>, error: *mut GError) -> *mut ZipReader {
-    match r {
-        Ok(zip) => Box::into_raw(Box::new(zip)),
-        Err(e) => {
-            glib::set_gerror(error, e);
-            null_mut()
-        }
-    }
-}
-
-/// # Safety
-/// `path` is a C string; `error` NULL or a GError location.
-pub unsafe extern "C" fn zip_reader_open(path: *const c_char, error: *mut GError) -> *mut ZipReader {
-    if path.is_null() {
-        glib::return_if_fail_warning(c"zip_reader_open", c"path != NULL");
-        return null_mut();
-    }
-    boxed(ZipReader::open(CStr::from_ptr(path).to_bytes()), error)
-}
-
-/// # Safety
-/// `data` is a GBytes; `error` NULL or a GError location.
-pub unsafe extern "C" fn zip_reader_new_from_bytes(data: *mut c_void, error: *mut GError) -> *mut ZipReader {
-    use ::glib::translate::from_glib_none;
-    if data.is_null() {
-        glib::return_if_fail_warning(c"zip_reader_new_from_bytes", c"data != NULL");
-        return null_mut();
-    }
-    let bytes: ::glib::Bytes = from_glib_none(data.cast::<::glib::ffi::GBytes>());
-    boxed(ZipReader::from_bytes(&bytes), error)
-}
-
-/// # Safety
-/// `zip` is NULL or a reader of zip_reader_open() or _new_from_bytes().
-pub unsafe extern "C" fn zip_reader_free(zip: *mut ZipReader) {
-    if !zip.is_null() {
-        drop(Box::from_raw(zip));
-    }
-}
-
-/// # Safety
-/// `zip` is a reader.
-pub unsafe extern "C" fn zip_reader_get_n_entries(zip: *const ZipReader) -> c_uint {
-    (*zip).n_entries()
-}
-
-/// # Safety
-/// `zip` is a reader.
-pub unsafe extern "C" fn zip_reader_get_name(zip: *const ZipReader, i: c_uint) -> *const c_char {
-    match (*zip).name(i) {
-        Some(n) => n.as_ptr(),
-        None => {
-            glib::return_if_fail_warning(c"zip_reader_get_name", c"i < zip->entries->len");
-            std::ptr::null()
-        }
-    }
-}
-
-/// # Safety
-/// `zip` is a reader; `info` a ZipEntryInfo.
-pub unsafe extern "C" fn zip_reader_get_info(zip: *const ZipReader, i: c_uint, info: *mut ZipEntryInfo) -> Gboolean {
-    let Some(e) = (*zip).info(i) else { return 0 };
-    *info = ZipEntryInfo {
-        name: e.name.as_ptr(),
-        size: e.size,
-        compressed_size: e.compressed_size,
-        method: e.method,
-        encrypted: e.encrypted as Gboolean,
-        is_dir: e.is_dir as Gboolean,
-        mtime: e.mtime,
-    };
-    1
-}
-
-/// # Safety
-/// `zip` is a reader; `name` a C string.
-pub unsafe extern "C" fn zip_reader_has(zip: *const ZipReader, name: *const c_char) -> Gboolean {
-    (*zip).has(cstr(name).unwrap_or_default()) as Gboolean
-}
-
-/// # Safety
-/// `zip` is a reader; `name` a C string.
-pub unsafe extern "C" fn zip_reader_get_size(zip: *const ZipReader, name: *const c_char) -> i64 {
-    (*zip).size(cstr(name).unwrap_or_default()).map_or(-1, |s| s as i64)
-}
-
-/// # Safety
-/// `zip` is a reader; `name` a C string; `error` NULL or a GError location.
-pub unsafe extern "C" fn zip_reader_read(zip: *mut ZipReader, name: *const c_char, max_size: usize, error: *mut GError) -> *mut c_void {
-    if zip.is_null() || name.is_null() {
-        glib::return_if_fail_warning(c"zip_reader_read", c"zip != NULL && name != NULL");
-        return null_mut();
-    }
-    match (*zip).read(CStr::from_ptr(name).to_bytes(), max_size) {
-        // The NUL stays readable past the end of the GBytes data
-        Ok(data) => glib::bytes_new_nul(&data),
-        Err(e) => {
-            glib::set_gerror(error, e);
-            null_mut()
-        }
     }
 }
