@@ -10,7 +10,7 @@ use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::diagnostics::{
     diagnostics_add_info, diagnostics_add_lang_server, diagnostics_build_tool_of, diagnostics_check_local,
-    diagnostics_family, diagnostics_find, diagnostics_install_command, diagnostics_items, diagnostics_items_empty,
+    diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items,
     diagnostics_local_family, diagnostics_os_name, diagnostics_remote_apply, diagnostics_remote_command, DiagItem,
 };
 use crate::core::ssh_session::{ssh_exec_async, ssh_session_destination, ssh_session_transport, SshTarget};
@@ -40,7 +40,6 @@ use std::ptr::{null, null_mut};
 
 type Widget = gtk::GtkWidget;
 type Gboolean = gffi::gboolean;
-type CPtrArray = crate::glib::GPtrArray;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
@@ -154,8 +153,8 @@ unsafe fn row_new(kind: RowKind, title: *const c_char, item: *mut DiagItem, fami
     d.kind = kind;
     d.title = gffi::g_strdup(title);
     d.item = item;
-    if !item.is_null() {
-        d.command = diagnostics_install_command(item, family);
+    if let Some(item) = item.as_ref() {
+        d.command = diagnostics_install_command(item, family).map_or(null_mut(), |c| gffi::g_strdup(c.as_ptr()));
     }
     let p: *mut <DiagRow as glib::object::ObjectType>::GlibType = obj.into_glib_ptr();
     p.cast()
@@ -172,7 +171,7 @@ struct DiagTab {
     cancel: *mut gio::GCancellable, // cancelled with the tab
     list: *mut Widget,     // GtkListView
     store: *mut gio::GListStore, // DiagRow
-    items: *mut CPtrArray, // DiagItem of the last checks, or NULL
+    items: Option<Vec<DiagItem>>, // the last checks
     relevant: *mut gffi::GHashTable, // ids of the language servers and compilers of the folder's languages
     family: c_int,
     unfolded: c_uint,      // bits (1 << DiagSection) of the sections whose other checks are shown
@@ -221,22 +220,19 @@ unsafe fn tab_state(app: *mut AppData) -> *mut DiagTab {
 }
 
 /// "ctags / universal-ctags"
-unsafe fn programs_text(programs: *mut *mut c_char) -> *mut c_char {
-    if programs.is_null() {
-        gffi::g_strdup(c"".as_ptr())
-    } else {
-        gffi::g_strjoinv(c" / ".as_ptr(), programs)
-    }
+fn programs_text(programs: &[std::ffi::CString]) -> *mut c_char {
+    let names: Vec<&[u8]> = programs.iter().map(|p| p.to_bytes()).collect();
+    crate::glib::strdup(&names.join(&b" / "[..]))
 }
 
 /// The second line of a check: what was found, or why it is missing
 unsafe fn detail_text(row: &RowData) -> *mut c_char {
     let item = &*row.item;
-    if item.checked == 0 {
+    if !item.checked {
         return gffi::g_strdup(tr_static("Checking…"));
     }
-    if !item.found.is_null() {
-        return gffi::g_strdup(item.found);
+    if let Some(found) = &item.found {
+        return gffi::g_strdup(found.as_ptr());
     }
     if item.section == SECTION_BUILT_IN {
         return gffi::g_strdup(if !row.command.is_null() {
@@ -245,10 +241,10 @@ unsafe fn detail_text(row: &RowData) -> *mut c_char {
             tr_static("Not in this build")
         });
     }
-    if gffi::g_strcmp0(item.id, c"jupyter".as_ptr()) == 0 {
+    if item.id.to_bytes() == b"jupyter" {
         return gffi::g_strdup(tr_static("Python cannot import jupyter_client and ipykernel (a project's virtual environment needs them too)"));
     }
-    let programs = programs_text(item.programs);
+    let programs = programs_text(&item.programs);
     let text = if !row.command.is_null() {
         crate::glib::g_strdup_printf(tr_static("Not found: %s"), programs)
     } else {
@@ -407,10 +403,10 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, li: *mut gt
     gtk::gtk_list_item_set_selectable(li, is_item as Gboolean);
     gtk::gtk_list_item_set_activatable(li, FALSE);
     let item = row.item;
-    let checked = is_item && (*item).checked != 0;
-    gtk::gtk_widget_set_visible(icon_wait, (is_item && (*item).checked == 0) as Gboolean);
-    gtk::gtk_widget_set_visible(icon_ok, (checked && !(*item).found.is_null()) as Gboolean);
-    gtk::gtk_widget_set_visible(icon_missing, (checked && (*item).found.is_null()) as Gboolean);
+    let checked = is_item && (*item).checked;
+    gtk::gtk_widget_set_visible(icon_wait, (is_item && !(*item).checked) as Gboolean);
+    gtk::gtk_widget_set_visible(icon_ok, (checked && (*item).found.is_some()) as Gboolean);
+    gtk::gtk_widget_set_visible(icon_missing, (checked && (*item).found.is_none()) as Gboolean);
     gtk::gtk_widget_set_visible(detail, is_item as Gboolean);
     gtk::gtk_widget_set_visible(feature, (row.kind != RowKind::More) as Gboolean);
     gtk::gtk_widget_set_visible(more, (row.kind == RowKind::More) as Gboolean);
@@ -451,7 +447,7 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, li: *mut gt
     gtk::gtk_widget_add_css_class(feature, c"diag-feature".as_ptr());
     gtk::gtk_label_set_text(
         feature.cast(),
-        if (*item).section == SECTION_LANG_SERVERS { (*item).feature } else { gettext_of((*item).feature) },
+        if (*item).section == SECTION_LANG_SERVERS { (*item).feature.as_ptr() } else { gettext_of((*item).feature.as_ptr()) },
     );
     let text = detail_text(row);
     gtk::gtk_label_set_text(detail.cast(), text);
@@ -474,13 +470,13 @@ fn section_title(section: c_int) -> *const c_char {
 
 /// A check shown without unfolding its section: any but a missing language
 /// server or compiler that the folder's languages do not need
-unsafe fn item_shown(st: *mut DiagTab, item: *const DiagItem) -> bool {
-    if (*item).section != SECTION_LANG_SERVERS && (*item).section != SECTION_COMPILERS {
+unsafe fn item_shown(st: *mut DiagTab, item: &DiagItem) -> bool {
+    if item.section != SECTION_LANG_SERVERS && item.section != SECTION_COMPILERS {
         return true;
     }
-    !(*item).found.is_null()
-        || (*item).checked == 0
-        || (!(*st).relevant.is_null() && gffi::g_hash_table_contains((*st).relevant, (*item).id.cast()) != 0)
+    item.found.is_some()
+        || !item.checked
+        || (!(*st).relevant.is_null() && gffi::g_hash_table_contains((*st).relevant, item.id.as_ptr().cast()) != 0)
 }
 
 /// The fold of a section: "Show 3 other languages" / "Hide the other tools"
@@ -508,7 +504,7 @@ unsafe fn select_row(st: *mut DiagTab) {
     for i in 0..n {
         let row = gio::g_list_model_get_item(model, i);
         let r = row_of(row.cast());
-        let matched = !r.item.is_null() && gffi::g_strcmp0((*r.item).id, (*st).select_id) == 0;
+        let matched = !r.item.is_null() && gffi::g_strcmp0((*r.item).id.as_ptr(), (*st).select_id) == 0;
         gobject::g_object_unref(row.cast());
         if matched {
             gtk::gtk_list_view_scroll_to((*st).list.cast(), i, gtk::GTK_LIST_SCROLL_SELECT | gtk::GTK_LIST_SCROLL_FOCUS,
@@ -520,10 +516,6 @@ unsafe fn select_row(st: *mut DiagTab) {
     }
 }
 
-unsafe fn items_of<'a>(items: *mut CPtrArray) -> &'a [*mut DiagItem] {
-    crate::glib::ptr_array_items(items)
-}
-
 unsafe fn append(st: *mut DiagTab, row: *mut gobject::GObject) {
     gio::g_list_store_append((*st).store, row.cast());
     gobject::g_object_unref(row.cast());
@@ -533,19 +525,18 @@ unsafe fn append(st: *mut DiagTab, row: *mut gobject::GObject) {
 /// compilers folded
 unsafe fn fill_store(st: *mut DiagTab) {
     gio::g_list_store_remove_all((*st).store);
-    if (*st).items.is_null() {
-        return;
-    }
+    // The rows point into the items, kept until the rows are removed
+    let Some(items) = (*st).items.as_ref() else { return };
     // A folded check to select is unfolded to be seen
-    let wanted = diagnostics_find((*st).items, (*st).select_id);
-    if !wanted.is_null() && !item_shown(st, wanted) {
-        (*st).unfolded |= 1u32 << (*wanted).section;
+    let wanted = crate::glib::cstr((*st).select_id).and_then(|id| diagnostics_find(items, id));
+    if let Some(wanted) = wanted.filter(|w| !item_shown(st, w)) {
+        (*st).unfolded |= 1u32 << wanted.section;
     }
     for section in SECTION_CONNECTION..=SECTION_LANG_SERVERS {
         let mut titled = false;
         let mut hidden: c_uint = 0;
-        for &item in items_of((*st).items) {
-            if (*item).section != section {
+        for item in items {
+            if item.section != section {
                 continue;
             }
             if !item_shown(st, item) {
@@ -556,7 +547,7 @@ unsafe fn fill_store(st: *mut DiagTab) {
                 append(st, row_new(RowKind::Header, section_title(section), null_mut(), (*st).family));
                 titled = true;
             }
-            append(st, row_new(RowKind::Item, null(), item, (*st).family));
+            append(st, row_new(RowKind::Item, null(), std::ptr::from_ref(item).cast_mut(), (*st).family));
         }
         if hidden == 0 {
             continue;
@@ -573,11 +564,11 @@ unsafe fn fill_store(st: *mut DiagTab) {
         if !unfolded {
             continue;
         }
-        for &item in items_of((*st).items) {
-            if (*item).section != section || item_shown(st, item) {
+        for item in items {
+            if item.section != section || item_shown(st, item) {
                 continue;
             }
-            append(st, row_new(RowKind::Item, null(), item, (*st).family));
+            append(st, row_new(RowKind::Item, null(), std::ptr::from_ref(item).cast_mut(), (*st).family));
         }
     }
     select_row(st);
@@ -590,7 +581,7 @@ struct CheckJob {
     generation: c_uint,
     config_ini: *mut c_char, // lsp.ini
     folder: *mut c_char,     // folder whose languages come first, or NULL
-    items: *mut CPtrArray,   // result
+    items: Vec<DiagItem>,    // result
     relevant: *mut gffi::GHashTable,
     family: c_int,
     os_name: *mut c_char,
@@ -603,9 +594,6 @@ unsafe extern "C" fn job_free(data: *mut c_void) {
     }
     gffi::g_free(job.config_ini.cast());
     gffi::g_free(job.folder.cast());
-    if !job.items.is_null() {
-        gffi::g_ptr_array_unref(job.items.cast());
-    }
     if !job.relevant.is_null() {
         gffi::g_hash_table_unref(job.relevant);
     }
@@ -613,7 +601,7 @@ unsafe extern "C" fn job_free(data: *mut c_void) {
 }
 
 /// The language servers of every language (the C family once)
-unsafe fn add_lang_servers(items: *mut CPtrArray, ini: *const c_char) {
+unsafe fn add_lang_servers(items: &mut Vec<DiagItem>, ini: *const c_char) {
     for lang in CODE_LANG_NONE + 1..=CODE_LANG_LAST {
         if code_lang_family(lang) == CODE_LANG_C && lang != CODE_LANG_C {
             continue;
@@ -623,8 +611,9 @@ unsafe fn add_lang_servers(items: *mut CPtrArray, ini: *const c_char) {
             continue;
         }
         let lines = lsp_config_command_lines(lang, ini);
-        diagnostics_add_lang_server(items, key, code_lang_name(lang), lines);
+        let commands = crate::glib::strv_items(lines);
         gffi::g_strfreev(lines);
+        diagnostics_add_lang_server(items, CStr::from_ptr(key).to_bytes(), CStr::from_ptr(code_lang_name(lang)), &commands);
     }
 }
 
@@ -670,9 +659,8 @@ unsafe fn folder_languages(dir: *const c_char) -> *mut gffi::GHashTable {
             if !key.is_null() {
                 gffi::g_hash_table_add(ids, gffi::g_strconcat(c"lsp-".as_ptr(), key, null::<c_char>()).cast());
             }
-            let tool = diagnostics_build_tool_of(name);
-            if !tool.is_null() {
-                gffi::g_hash_table_add(ids, gffi::g_strdup(tool).cast());
+            if let Some(tool) = diagnostics_build_tool_of(CStr::from_ptr(name).to_bytes()) {
+                gffi::g_hash_table_add(ids, gffi::g_strdup(tool.as_ptr()).cast());
             }
         }
         gffi::g_dir_close(gd);
@@ -685,16 +673,16 @@ unsafe fn folder_languages(dir: *const c_char) -> *mut gffi::GHashTable {
 unsafe extern "C" fn check_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                   _cancel: *mut gio::GCancellable) {
     let job = data as *mut CheckJob;
-    (*job).items = diagnostics_items(FALSE);
-    add_lang_servers((*job).items, (*job).config_ini);
-    diagnostics_check_local((*job).items);
+    (*job).items = diagnostics_items(false);
+    add_lang_servers(&mut (*job).items, (*job).config_ini);
+    diagnostics_check_local(&mut (*job).items);
     (*job).relevant = folder_languages((*job).folder);
     (*job).family = diagnostics_local_family();
     let mut text: *mut c_char = null_mut();
     if gffi::g_file_get_contents(c"/etc/os-release".as_ptr(), (&mut text as *mut *mut c_char).cast(), null_mut(), null_mut()) != 0
         || gffi::g_file_get_contents(c"/usr/lib/os-release".as_ptr(), (&mut text as *mut *mut c_char).cast(), null_mut(), null_mut()) != 0
     {
-        (*job).os_name = diagnostics_os_name(text);
+        (*job).os_name = diagnostics_os_name(CStr::from_ptr(text).to_bytes()).map_or(null_mut(), |n| crate::glib::strdup(&n));
     }
     gffi::g_free(text.cast());
     gio::g_task_return_boolean(task, TRUE);
@@ -720,11 +708,9 @@ unsafe fn set_info(st: *mut DiagTab, text: *const c_char) {
 /// Header: "Ubuntu 24.04 LTS · apt · 3 missing"
 unsafe fn show_info(st: *mut DiagTab, os_name: *const c_char) {
     let mut missing: c_uint = 0;
-    if !(*st).items.is_null() {
-        for &item in items_of((*st).items) {
-            if (*item).found.is_null() && item_shown(st, item) {
-                missing += 1;
-            }
+    for item in (*st).items.iter().flatten() {
+        if item.found.is_none() && item_shown(st, item) {
+            missing += 1;
         }
     }
     let first = if !os_name.is_null() {
@@ -751,14 +737,11 @@ unsafe fn show_info(st: *mut DiagTab, os_name: *const c_char) {
 }
 
 /// Show the results of the checks (the tab takes items and relevant)
-unsafe fn show_results(st: *mut DiagTab, items: *mut CPtrArray, relevant: *mut gffi::GHashTable, family: c_int,
+unsafe fn show_results(st: *mut DiagTab, items: Vec<DiagItem>, relevant: *mut gffi::GHashTable, family: c_int,
                        os_name: *const c_char) {
     (*st).busy = false;
     gio::g_list_store_remove_all((*st).store); // the rows point into the old items
-    if !(*st).items.is_null() {
-        gffi::g_ptr_array_unref((*st).items.cast());
-    }
-    (*st).items = items;
+    (*st).items = Some(items);
     if !(*st).relevant.is_null() {
         gffi::g_hash_table_unref((*st).relevant);
     }
@@ -775,11 +758,11 @@ unsafe extern "C" fn on_checked(_source: *mut gobject::GObject, res: *mut gio::G
         return;
     }
     // With libssh the ssh program is not used: not missing
-    let ssh = diagnostics_find((*job).items, c"ssh".as_ptr());
-    if !ssh.is_null() && (*ssh).found.is_null() && ssh_session_transport(null()) == TRANSPORT_LIBSSH {
-        (*ssh).found = gffi::g_strdup(tr_static("Not needed: remote machines use the built-in libssh"));
+    let ssh = diagnostics_find_mut(&mut (*job).items, b"ssh");
+    if let Some(ssh) = ssh.filter(|s| s.found.is_none() && ssh_session_transport(null()) == TRANSPORT_LIBSSH) {
+        ssh.found = Some(CStr::from_ptr(tr_static("Not needed: remote machines use the built-in libssh")).to_owned());
     }
-    let items = std::mem::replace(&mut (*job).items, null_mut());
+    let items = std::mem::take(&mut (*job).items);
     let relevant = std::mem::replace(&mut (*job).relevant, null_mut());
     show_results(st, items, relevant, (*job).family, (*job).os_name);
 }
@@ -803,15 +786,15 @@ fn transport_detail(transport: c_int) -> *const c_char {
     }
 }
 
-unsafe fn add_transport_item(items: *mut CPtrArray, transport: c_int) {
-    diagnostics_add_info(items, SECTION_CONNECTION, c"ssh-transport".as_ptr(), N_(c"SSH transport").as_ptr(),
-                         transport_detail(transport));
+unsafe fn add_transport_item(items: &mut Vec<DiagItem>, transport: c_int) {
+    diagnostics_add_info(items, SECTION_CONNECTION, b"ssh-transport", N_(c"SSH transport"),
+                         CStr::from_ptr(transport_detail(transport)).to_bytes());
 }
 
 struct RemoteJob {
     page: *mut Widget, // owned ref
     generation: c_uint,
-    items: *mut CPtrArray,
+    items: Vec<DiagItem>,
     name: *mut c_char, // the machine's name
     transport: c_int,
 }
@@ -820,9 +803,6 @@ unsafe fn remote_job_free(job: *mut RemoteJob) {
     let job = Box::from_raw(job);
     if !job.page.is_null() {
         gobject::g_object_unref(job.page.cast());
-    }
-    if !job.items.is_null() {
-        gffi::g_ptr_array_unref(job.items.cast());
     }
     gffi::g_free(job.name.cast());
 }
@@ -836,8 +816,8 @@ unsafe extern "C" fn on_remote_checked(_status: c_int, out: *const c_char, err: 
         return;
     }
     if out.is_null() || gffi::g_strstr_len(out, -1, c"@@end".as_ptr()).is_null() {
-        let info_items = diagnostics_items_empty();
-        add_transport_item(info_items, (*job).transport);
+        let mut info_items = Vec::new();
+        add_transport_item(&mut info_items, (*job).transport);
         show_results(st, info_items, null_mut(), FAMILY_UNKNOWN, null());
         let reason = if !error.is_null() {
             (*(error as *const gffi::GError)).message as *const c_char
@@ -854,20 +834,17 @@ unsafe extern "C" fn on_remote_checked(_status: c_int, out: *const c_char, err: 
         remote_job_free(job);
         return;
     }
-    let mut os_release: *mut c_char = null_mut();
-    diagnostics_remote_apply((*job).items, out, &mut os_release);
-    let os_name = diagnostics_os_name(os_release);
+    let os_release = diagnostics_remote_apply(&mut (*job).items, CStr::from_ptr(out).to_bytes());
+    let os_name = os_release.as_deref().and_then(diagnostics_os_name).map(|n| crate::glib::cstring(&n));
     let shown = crate::glib::g_strdup_printf(
         c"%s · %s · %s".as_ptr(),
         (*job).name,
         transport_short((*job).transport),
-        if !os_name.is_null() { os_name as *const c_char } else { tr_static("unknown system") },
+        os_name.as_ref().map_or(tr_static("unknown system"), |n| n.as_ptr()),
     );
-    let items = std::mem::replace(&mut (*job).items, null_mut());
-    show_results(st, items, null_mut(), diagnostics_family(os_release), shown);
+    let items = std::mem::take(&mut (*job).items);
+    show_results(st, items, null_mut(), diagnostics_family(os_release.as_deref().unwrap_or_default()), shown);
     gffi::g_free(shown.cast());
-    gffi::g_free(os_name.cast());
-    gffi::g_free(os_release.cast());
     remote_job_free(job);
 }
 
@@ -877,8 +854,8 @@ unsafe fn run_remote_checks(st: *mut DiagTab, rm: *mut RemoteMachine) {
     let target: SshTarget = remote_machine_target(rm);
     let transport = ssh_session_transport(&target);
     if (*rm).is_connected == 0 {
-        let info_items = diagnostics_items_empty();
-        add_transport_item(info_items, transport);
+        let mut info_items = Vec::new();
+        add_transport_item(&mut info_items, transport);
         show_results(st, info_items, null_mut(), FAMILY_UNKNOWN, null());
         let text = crate::glib::g_strdup_printf(
             tr_static("%s is not connected: connect to it in the remote view, then Check Again"),
@@ -891,19 +868,18 @@ unsafe fn run_remote_checks(st: *mut DiagTab, rm: *mut RemoteMachine) {
     let job = Box::into_raw(Box::new(RemoteJob {
         page: gobject::g_object_ref((*st).page.cast()).cast(),
         generation: (*st).generation,
-        items: diagnostics_items(TRUE),
+        items: diagnostics_items(true),
         name: gffi::g_strdup(name),
         transport,
     }));
-    add_transport_item((*job).items, transport);
+    add_transport_item(&mut (*job).items, transport);
     let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let ini = gffi::g_build_filename(dir, c"lsp.ini".as_ptr(), null::<c_char>());
-    add_lang_servers((*job).items, ini);
+    add_lang_servers(&mut (*job).items, ini);
     gffi::g_free(ini.cast());
     gffi::g_free(dir.cast());
-    let command = diagnostics_remote_command((*job).items);
-    ssh_exec_async(&target, command, null(), (*st).cancel.cast(), Some(on_remote_checked), job.cast());
-    gffi::g_free(command.cast());
+    let command = crate::glib::cstring(&diagnostics_remote_command(&(*job).items));
+    ssh_exec_async(&target, command.as_ptr(), null(), (*st).cancel.cast(), Some(on_remote_checked), job.cast());
 }
 
 unsafe fn run_checks(st: *mut DiagTab) {
@@ -929,7 +905,7 @@ unsafe fn run_checks(st: *mut DiagTab) {
         generation: (*st).generation,
         config_ini,
         folder,
-        items: null_mut(),
+        items: Vec::new(),
         relevant: null_mut(),
         family: FAMILY_UNKNOWN,
         os_name: null_mut(),
@@ -1006,9 +982,6 @@ unsafe extern "C" fn tab_free(data: *mut c_void) {
     let st = Box::from_raw(data as *mut DiagTab);
     gio::g_list_store_remove_all(st.store);
     gobject::g_object_unref(st.store.cast());
-    if !st.items.is_null() {
-        gffi::g_ptr_array_unref(st.items.cast());
-    }
     if !st.relevant.is_null() {
         gffi::g_hash_table_unref(st.relevant);
     }
@@ -1106,7 +1079,7 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut DiagTab {
         cancel: gio::g_cancellable_new(),
         list: null_mut(),
         store: gio::g_list_store_new(row_type()),
-        items: null_mut(),
+        items: None,
         relevant: null_mut(),
         family: FAMILY_UNKNOWN,
         unfolded: 0,

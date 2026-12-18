@@ -1,16 +1,13 @@
 //! diagnostics: os-release parsing, install commands, the remote command run
 //! by the local sh, and a made-up output.
 
-use crate::support::garray::{ptr_item, ptr_len};
-use crate::support::{borrowed, cstr, owned, CStrv, Suite};
-use glib::ffi::{g_find_program_in_path, g_ptr_array_unref, g_spawn_sync, g_strdup, g_strv_length, GPtrArray};
+use crate::support::Suite;
 use lookin::core::diagnostics::{
     diagnostics_add_info, diagnostics_add_lang_server, diagnostics_build_tool_of, diagnostics_check_local, diagnostics_family,
-    diagnostics_find, diagnostics_install_command, diagnostics_items, diagnostics_items_empty, diagnostics_os_name,
+    diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items, diagnostics_os_name,
     diagnostics_parse_version, diagnostics_remote_apply, diagnostics_remote_command, DiagItem,
 };
-use std::ffi::{c_char, c_int};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, CStr};
 
 pub const SUITE: Suite = Suite {
     name: "diagnostics",
@@ -44,76 +41,48 @@ const DIAG_FAMILY_ZYPPER: c_int = 4;
 const DIAG_FAMILY_APK: c_int = 5;
 const DIAG_FAMILY_BREW: c_int = 6;
 
-type Items = *mut GPtrArray;
+type Items = Vec<DiagItem>;
 
 fn items(remote: bool) -> Items {
-    // SAFETY: a new array handed over
-    unsafe { diagnostics_items(remote.into()).cast() }
+    diagnostics_items(remote)
 }
 
-fn unref(items: Items) {
-    // SAFETY: an array of ours, freed once
-    unsafe { g_ptr_array_unref(items) };
-}
-
-/// diagnostics_find(): NULL or an item the array keeps
-fn find(items: Items, id: &str) -> *mut DiagItem {
-    let i = cstr(id);
-    // SAFETY: a live array; a C string
-    unsafe { diagnostics_find(items.cast(), i.as_ptr()) }
+/// diagnostics_find(): the item of an id
+fn find<'a>(items: &'a Items, id: &str) -> Option<&'a DiagItem> {
+    diagnostics_find(items, id.as_bytes())
 }
 
 /// The found text of an existing item
-fn found(items: Items, id: &str) -> Option<&'static str> {
-    let item = find(items, id);
-    assert!(!item.is_null(), "item {id}");
-    // SAFETY: a live item; its string kept while the array lives
-    unsafe { borrowed((*item).found) }
+fn found<'a>(items: &'a Items, id: &str) -> Option<&'a str> {
+    let item = find(items, id).unwrap_or_else(|| panic!("item {id}"));
+    item.found.as_deref().map(|f| f.to_str().unwrap())
 }
 
-fn checked(items: Items, id: &str) -> bool {
-    let item = find(items, id);
-    assert!(!item.is_null(), "item {id}");
-    // SAFETY: a live item
-    unsafe { (*item).checked != 0 }
+fn checked(items: &Items, id: &str) -> bool {
+    find(items, id).unwrap_or_else(|| panic!("item {id}")).checked
 }
 
 fn fam(os: Option<&str>) -> c_int {
-    let o = os.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { diagnostics_family(o.as_ref().map_or(null(), |c| c.as_ptr())) }
+    // NULL was the empty text
+    diagnostics_family(os.unwrap_or_default().as_bytes())
 }
 
-fn install(item: *const DiagItem, family: c_int) -> Option<String> {
-    // SAFETY: NULL or a live item; the command handed over
-    unsafe { owned(diagnostics_install_command(item, family)) }
+fn install(item: Option<&DiagItem>, family: c_int) -> Option<String> {
+    item.and_then(|i| diagnostics_install_command(i, family)).map(|c| c.into_string().unwrap())
 }
 
-fn add_lang_server(items: Items, key: &str, language: &str, lines: Option<&[&str]>) {
-    let (k, l) = (cstr(key), cstr(language));
-    let v = lines.map(CStrv::new);
-    // SAFETY: a live array; C strings; NULL or a NULL-terminated vector
-    // (only read)
-    unsafe {
-        diagnostics_add_lang_server(items.cast(), k.as_ptr(), l.as_ptr(), v.as_ref().map_or(null_mut(), |v| v.as_ptr() as *mut *mut c_char))
-    };
+fn add_lang_server(items: &mut Items, key: &str, language: &CStr, lines: Option<&[&str]>) {
+    diagnostics_add_lang_server(items, key.as_bytes(), language, lines.unwrap_or_default());
 }
 
-fn add_info(items: Items, section: c_int, id: &str, feature: &str, detail: &str) {
-    let (i, f, d) = (cstr(id), cstr(feature), cstr(detail));
-    // SAFETY: a live array; C strings
-    unsafe { diagnostics_add_info(items.cast(), section, i.as_ptr(), f.as_ptr(), d.as_ptr()) };
+fn add_info(items: &mut Items, section: c_int, id: &str, feature: &CStr, detail: &str) {
+    diagnostics_add_info(items, section, id.as_bytes(), feature, detail.as_bytes());
 }
 
-fn remote_apply(items: Items, out: &str, os: Option<&mut Option<String>>) {
-    let o = cstr(out);
-    let mut os_ptr: *mut c_char = null_mut();
-    let want = os.is_some();
-    // SAFETY: a live array; a C string; os NULL or a location handed over
-    unsafe { diagnostics_remote_apply(items.cast(), o.as_ptr(), if want { &mut os_ptr } else { null_mut() }) };
+fn remote_apply(items: &mut Items, out: &str, os: Option<&mut Option<String>>) {
+    let got = diagnostics_remote_apply(items, out.as_bytes());
     if let Some(os) = os {
-        // SAFETY: NULL or a string handed over
-        *os = unsafe { owned(os_ptr) };
+        *os = got.map(|o| String::from_utf8(o).unwrap());
     }
 }
 
@@ -135,185 +104,137 @@ fn family() {
 }
 
 fn os_name() {
-    // SAFETY: C strings; the names handed over
-    unsafe {
-        let name = owned(diagnostics_os_name(
-            c"NAME=\"Debian GNU/Linux\"\nPRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\n".as_ptr(),
-        ));
-        assert_eq!(name.as_deref(), Some("Debian GNU/Linux 13 (trixie)"));
-        let name = owned(diagnostics_os_name(c"NAME=Alpine\n".as_ptr()));
-        assert_eq!(name.as_deref(), Some("Alpine"));
-        assert!(diagnostics_os_name(null()).is_null());
-    }
+    let name = diagnostics_os_name(b"NAME=\"Debian GNU/Linux\"\nPRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\n");
+    assert_eq!(name.as_deref(), Some(&b"Debian GNU/Linux 13 (trixie)"[..]));
+    let name = diagnostics_os_name(b"NAME=Alpine\n");
+    assert_eq!(name.as_deref(), Some(&b"Alpine"[..]));
+    // No text (was NULL): no name
+    assert!(diagnostics_os_name(b"").is_none());
 }
 
 fn items_case() {
     let local = items(false);
     let remote = items(true);
-    assert!(!find(local, "vte").is_null());
-    assert!(!find(local, "libssh").is_null());
-    assert!(!find(local, "ctags").is_null());
-    assert!(!find(local, "jupyter").is_null());
-    assert!(find(local, "find").is_null());
-    assert!(find(remote, "vte").is_null());
-    assert!(find(remote, "libssh").is_null());
-    assert!(find(remote, "latex").is_null());
-    assert!(!find(remote, "find").is_null());
-    assert!(!find(remote, "python").is_null());
-    assert!(find(local, "nothing").is_null());
-    unref(local);
-    unref(remote);
+    assert!(find(&local, "vte").is_some());
+    assert!(find(&local, "libssh").is_some());
+    assert!(find(&local, "ctags").is_some());
+    assert!(find(&local, "jupyter").is_some());
+    assert!(find(&local, "find").is_none());
+    assert!(find(&remote, "vte").is_none());
+    assert!(find(&remote, "libssh").is_none());
+    assert!(find(&remote, "latex").is_none());
+    assert!(find(&remote, "find").is_some());
+    assert!(find(&remote, "python").is_some());
+    assert!(find(&local, "nothing").is_none());
 }
 
 fn lang_server() {
-    let items = items(true);
-    // SAFETY: a live array
-    let n = unsafe { ptr_len(items) };
-    add_lang_server(items, "rust", "Rust", None);
-    // SAFETY: as above
-    assert_eq!(unsafe { ptr_len(items) }, n);
-    add_lang_server(items, "python", "Python", Some(&["pylsp", "pyright-langserver --stdio", "pylsp --verbose"]));
-    let item = find(items, "lsp-python");
-    assert!(!item.is_null());
-    // SAFETY: a live item and its strings
-    unsafe {
-        assert_eq!((*item).section, DIAG_SECTION_LANG_SERVERS);
-        assert_eq!(borrowed((*item).feature), Some("Python"));
-        assert_eq!(g_strv_length((*item).programs), 2);
-        assert_eq!(borrowed(*(*item).programs.add(1)), Some("pyright-langserver"));
-    }
+    let mut items = items(true);
+    let n = items.len();
+    add_lang_server(&mut items, "rust", c"Rust", None);
+    assert_eq!(items.len(), n);
+    add_lang_server(&mut items, "python", c"Python", Some(&["pylsp", "pyright-langserver --stdio", "pylsp --verbose"]));
+    let item = find(&items, "lsp-python");
+    let i = item.expect("lsp-python");
+    assert_eq!(i.section, DIAG_SECTION_LANG_SERVERS);
+    assert_eq!(i.feature.to_str(), Ok("Python"));
+    assert_eq!(i.programs.len(), 2);
+    assert_eq!(i.programs[1].to_str(), Ok("pyright-langserver"));
     assert_eq!(install(item, DIAG_FAMILY_APT).as_deref(), Some("sudo apt install python3-pylsp"));
     assert_eq!(install(item, DIAG_FAMILY_UNKNOWN).as_deref(), Some("pipx install python-lsp-server"));
-    unref(items);
 }
 
 fn install_command() {
-    let items = items(false);
-    let gs = find(items, "gs");
+    let mut items = items(false);
+    let gs = find(&items, "gs");
     assert_eq!(install(gs, DIAG_FAMILY_APT).as_deref(), Some("sudo apt install ghostscript"));
     assert_eq!(install(gs, DIAG_FAMILY_PACMAN).as_deref(), Some("sudo pacman -S ghostscript"));
     assert_eq!(install(gs, DIAG_FAMILY_BREW).as_deref(), Some("brew install ghostscript"));
     assert!(install(gs, DIAG_FAMILY_UNKNOWN).is_none());
-    let jupyter = find(items, "jupyter");
+    let jupyter = find(&items, "jupyter");
     assert_eq!(install(jupyter, DIAG_FAMILY_ZYPPER).as_deref(), Some("pip install jupyter_client ipykernel"));
-    let vte = find(items, "vte");
+    let vte = find(&items, "vte");
     assert_eq!(install(vte, DIAG_FAMILY_DNF).as_deref(), Some("sudo dnf install vte291-gtk4-devel"));
-    let libssh = find(items, "libssh");
+    let libssh = find(&items, "libssh");
     assert_eq!(install(libssh, DIAG_FAMILY_APT).as_deref(), Some("sudo apt install libssh-dev"));
     // Found: nothing to install
-    // SAFETY: a live item; found NULL before (freed with the item)
-    unsafe { (*gs).found = g_strdup(c"/usr/bin/gs".as_ptr()) };
-    assert!(install(gs, DIAG_FAMILY_APT).is_none());
-    assert!(install(null(), DIAG_FAMILY_APT).is_none());
-    unref(items);
+    diagnostics_find_mut(&mut items, b"gs").unwrap().found = Some(c"/usr/bin/gs".to_owned());
+    assert!(install(find(&items, "gs"), DIAG_FAMILY_APT).is_none());
+    // No item (was NULL): no command
+    assert!(install(None, DIAG_FAMILY_APT).is_none());
 }
 
 fn check_local() {
-    let items = items(false);
-    add_lang_server(items, "shell", "Shell", Some(&["sh"]));
-    // SAFETY: a live array
-    unsafe { diagnostics_check_local(items.cast()) };
-    // SAFETY: the live array
-    for i in 0..unsafe { ptr_len(items) } {
-        // SAFETY: an item of the live array
-        let item = unsafe { ptr_item::<DiagItem>(items, i) };
-        assert!(item.checked != 0);
+    let mut items = items(false);
+    add_lang_server(&mut items, "shell", c"Shell", Some(&["sh"]));
+    diagnostics_check_local(&mut items);
+    for item in &items {
+        assert!(item.checked);
     }
-    assert!(found(items, "lsp-shell").is_some());
-    unref(items);
+    assert!(found(&items, "lsp-shell").is_some());
 }
 
 fn remote_parse() {
-    let items = items(true);
-    add_info(items, DIAG_SECTION_CONNECTION, "ssh-transport", "SSH transport", "libssh (shared connection)");
-    add_lang_server(items, "c", "C", Some(&["clangd"]));
+    let mut items = items(true);
+    add_info(&mut items, DIAG_SECTION_CONNECTION, "ssh-transport", c"SSH transport", "libssh (shared connection)");
+    add_lang_server(&mut items, "c", c"C", Some(&["clangd"]));
     let out = "@@os\nID=debian\nPRETTY_NAME=\"Debian\"\n\
                @@find\nfind (GNU findutils) 4.9.0\n\
                @@jupyter\n/usr/bin/python3\n\
                @@path\npython3\t/usr/bin/python3\npython\t\ngit\t\ngrep\t/bin/grep\nclangd\t\n\
                @@end\n";
     let mut os = None;
-    remote_apply(items, out, Some(&mut os));
+    remote_apply(&mut items, out, Some(&mut os));
     assert_eq!(fam(os.as_deref()), DIAG_FAMILY_APT);
     // Connection info items are preserved across remote_apply
-    let tr = find(items, "ssh-transport");
-    assert!(!tr.is_null());
-    // SAFETY: a live item
-    unsafe {
-        assert_eq!((*tr).section, DIAG_SECTION_CONNECTION);
-        assert!((*tr).checked != 0);
-    }
-    assert_eq!(found(items, "ssh-transport"), Some("libssh (shared connection)"));
-    assert_eq!(found(items, "python"), Some("/usr/bin/python3"));
-    assert!(found(items, "git").is_none());
-    assert!(checked(items, "git"));
-    assert_eq!(found(items, "grep"), Some("/bin/grep"));
-    assert_eq!(found(items, "jupyter"), Some("/usr/bin/python3"));
-    assert!(found(items, "find").is_some());
-    assert!(found(items, "lsp-c").is_none());
+    let tr = find(&items, "ssh-transport").expect("ssh-transport");
+    assert_eq!(tr.section, DIAG_SECTION_CONNECTION);
+    assert!(tr.checked);
+    assert_eq!(found(&items, "ssh-transport"), Some("libssh (shared connection)"));
+    assert_eq!(found(&items, "python"), Some("/usr/bin/python3"));
+    assert!(found(&items, "git").is_none());
+    assert!(checked(&items, "git"));
+    assert_eq!(found(&items, "grep"), Some("/bin/grep"));
+    assert_eq!(found(&items, "jupyter"), Some("/usr/bin/python3"));
+    assert!(found(&items, "find").is_some());
+    assert!(found(&items, "lsp-c").is_none());
     // BSD find, no kernel
-    remote_apply(items, "@@find\n\n@@jupyter\n@@path\n@@end\n", None);
-    assert!(found(items, "find").is_none());
-    assert!(found(items, "jupyter").is_none());
-    assert!(found(items, "python").is_none());
-    assert_eq!(found(items, "ssh-transport"), Some("libssh (shared connection)"));
-    unref(items);
-    let empty: Items = diagnostics_items_empty().cast();
-    // SAFETY: a live array
-    assert_eq!(unsafe { ptr_len(empty) }, 0);
-    add_info(empty, DIAG_SECTION_CONNECTION, "ssh-transport", "SSH transport", "OpenSSH");
-    // SAFETY: as above
-    assert_eq!(unsafe { ptr_len(empty) }, 1);
-    assert_eq!(found(empty, "ssh-transport"), Some("OpenSSH"));
-    unref(empty);
+    remote_apply(&mut items, "@@find\n\n@@jupyter\n@@path\n@@end\n", None);
+    assert!(found(&items, "find").is_none());
+    assert!(found(&items, "jupyter").is_none());
+    assert!(found(&items, "python").is_none());
+    assert_eq!(found(&items, "ssh-transport"), Some("libssh (shared connection)"));
+    let mut empty: Items = Vec::new();
+    add_info(&mut empty, DIAG_SECTION_CONNECTION, "ssh-transport", c"SSH transport", "OpenSSH");
+    assert_eq!(empty.len(), 1);
+    assert_eq!(found(&empty, "ssh-transport"), Some("OpenSSH"));
 }
 
 /// The command runs in the local sh and its output reads back
 fn remote_command_runs() {
-    let items = items(true);
-    add_lang_server(items, "shell", "Shell", Some(&["sh -s", "no-such-server-xyz"]));
-    // SAFETY: a live array; the command handed over
-    let cmd = unsafe { owned(diagnostics_remote_command(items.cast())) }.unwrap();
-    let c = cstr(&cmd);
-    let argv = [c"/bin/sh".as_ptr(), c"-c".as_ptr(), c.as_ptr(), null()];
-    let mut out: *mut c_char = null_mut();
-    let mut status: c_int = -1;
-    // SAFETY: a NULL-terminated argv of live strings; out handed over
-    let ok = unsafe {
-        g_spawn_sync(
-            null(),
-            argv.as_ptr() as *mut *mut c_char,
-            null_mut(),
-            0,
-            None,
-            null_mut(),
-            (&mut out as *mut *mut c_char).cast(),
-            null_mut(),
-            &mut status,
-            null_mut(),
-        )
-    };
-    assert!(ok != 0);
-    // SAFETY: the output handed over
-    let out = unsafe { owned(out) }.unwrap();
+    let mut items = items(true);
+    add_lang_server(&mut items, "shell", c"Shell", Some(&["sh -s", "no-such-server-xyz"]));
+    let cmd = diagnostics_remote_command(&items);
+    let ran = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&cmd))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("sh runs");
+    let out = String::from_utf8(ran.stdout).unwrap();
     assert!(out.contains("@@end"));
-    remote_apply(items, &out, None);
-    assert!(found(items, "lsp-shell").is_some());
-    assert!(found(items, "grep").is_some());
+    remote_apply(&mut items, &out, None);
+    assert!(found(&items, "lsp-shell").is_some());
+    assert!(found(&items, "grep").is_some());
     // make builds these tests: found with its version, as on this computer
-    // SAFETY: a C string; the path handed over
-    let make = unsafe { owned(g_find_program_in_path(c"make".as_ptr())) };
-    if let Some(make) = make {
-        let found_make = found(items, "make").expect("make found");
+    if let Some(make) = glib::find_program_in_path("make") {
+        let found_make = found(&items, "make").expect("make found");
         assert!(found_make.starts_with("make "));
-        assert!(found_make.contains(&make));
-        let local = self::items(false);
-        // SAFETY: a live array
-        unsafe { diagnostics_check_local(local.cast()) };
-        assert_eq!(found(local, "make"), Some(found_make));
-        unref(local);
+        assert!(found_make.contains(make.to_str().unwrap()));
+        let mut local = self::items(false);
+        diagnostics_check_local(&mut local);
+        assert_eq!(found(&local, "make"), Some(found_make));
     }
-    unref(items);
 }
 
 fn parse_version() {
@@ -332,19 +253,14 @@ fn parse_version() {
         ("", None),
     ];
     for &(line, version) in CASES {
-        let l = cstr(line);
-        // SAFETY: a C string; the version handed over
-        let v = unsafe { owned(diagnostics_parse_version(l.as_ptr())) };
+        let v = diagnostics_parse_version(line.as_bytes()).map(|v| String::from_utf8(v).unwrap());
         assert_eq!(v.as_deref(), version, "{line}");
     }
-    // SAFETY: NULL is allowed
-    assert!(unsafe { diagnostics_parse_version(null()) }.is_null());
 }
 
 fn tool_of(name: Option<&str>) -> Option<&'static str> {
-    let n = name.map(cstr);
-    // SAFETY: NULL or a C string; a static result
-    unsafe { borrowed(diagnostics_build_tool_of(n.as_ref().map_or(null(), |c| c.as_ptr()))) }
+    // NULL was the empty name
+    diagnostics_build_tool_of(name.unwrap_or_default().as_bytes()).map(|t| t.to_str().unwrap())
 }
 
 fn build_tool_of() {
@@ -365,11 +281,9 @@ fn build_tool_of() {
 
 /// Compilers: every program found, with its version
 fn compilers() {
-    let items = items(true);
-    let c = find(items, "c");
-    assert!(!c.is_null());
-    // SAFETY: a live item
-    assert_eq!(unsafe { (*c).section }, DIAG_SECTION_COMPILERS);
+    let mut items = items(true);
+    let c = find(&items, "c");
+    assert_eq!(c.expect("c").section, DIAG_SECTION_COMPILERS);
     assert_eq!(install(c, DIAG_FAMILY_APT).as_deref(), Some("sudo apt install build-essential"));
     let out = "@@versions\n\
                gcc\t/usr/bin/gcc\tgcc (Debian 14.2.0-19) 14.2.0\n\
@@ -377,11 +291,10 @@ fn compilers() {
                go\t/usr/local/go/bin/go\tgo version go1.24.1 linux/amd64\n\
                cmake\t/usr/bin/cmake\t\n\
                @@path\n@@end\n";
-    remote_apply(items, out, None);
-    assert_eq!(found(items, "c"), Some("gcc 14.2.0 (/usr/bin/gcc) · clang 19.1.7 (/usr/bin/clang)"));
-    assert_eq!(found(items, "go"), Some("go 1.24.1 (/usr/local/go/bin/go)"));
-    assert_eq!(found(items, "cmake"), Some("cmake (/usr/bin/cmake)"));
-    assert!(found(items, "rust").is_none());
-    assert!(checked(items, "rust"));
-    unref(items);
+    remote_apply(&mut items, out, None);
+    assert_eq!(found(&items, "c"), Some("gcc 14.2.0 (/usr/bin/gcc) · clang 19.1.7 (/usr/bin/clang)"));
+    assert_eq!(found(&items, "go"), Some("go 1.24.1 (/usr/local/go/bin/go)"));
+    assert_eq!(found(&items, "cmake"), Some("cmake (/usr/bin/cmake)"));
+    assert!(found(&items, "rust").is_none());
+    assert!(checked(&items, "rust"));
 }

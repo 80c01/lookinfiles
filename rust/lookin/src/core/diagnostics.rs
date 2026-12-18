@@ -4,8 +4,8 @@
 //! one shell command, and the command installing what is missing.
 
 use crate::gettext::{tr, N_};
-use crate::glib::{self, cstr, cstring, g_ptr_array_new_with_free_func, g_strfreev_notify, strdup, Gboolean, GPtrArray};
-use std::ffi::{c_char, c_int, c_void, CStr};
+use crate::glib::{self, cstring, Gboolean};
+use std::ffi::{c_int, CStr, CString};
 use std::ptr::{null, null_mut};
 
 /// DiagSection (diagnostics.rs)
@@ -23,18 +23,6 @@ const FAMILY_PACMAN: c_int = 3;
 const FAMILY_ZYPPER: c_int = 4;
 const FAMILY_APK: c_int = 5;
 const FAMILY_BREW: c_int = 6;
-
-/// DiagItem (diagnostics.rs)
-#[repr(C)]
-pub struct DiagItem {
-    pub id: *mut c_char,
-    pub section: c_int,
-    pub feature: *mut c_char,
-    pub programs: *mut *mut c_char,
-    pub version_arg: *mut c_char,
-    pub found: *mut c_char,
-    pub checked: Gboolean,
-}
 
 /// Packages of a library or a program, per package manager (none known:
 /// None), and a command that installs it on any system (pipx, npm, go...)
@@ -170,147 +158,109 @@ static CHECKS: &[Check] = &[
 ];
 
 extern "C" {
-    fn g_ptr_array_add(array: *mut GPtrArray, data: *mut c_void);
-    fn g_malloc0(n: usize) -> *mut c_void;
-    fn g_shell_parse_argv(command: *const c_char, argc: *mut c_int, argv: *mut *mut *mut c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_shell_quote(s: *const c_char) -> *mut c_char;
-    fn g_find_program_in_path(program: *const c_char) -> *mut c_char;
-    fn g_spawn_sync(dir: *const c_char, argv: *mut *mut c_char, envp: *mut *mut c_char, flags: c_int, setup: *mut c_void, data: *mut c_void, out: *mut *mut c_char, err: *mut *mut c_char, status: *mut c_int, error: *mut *mut c_void) -> Gboolean;
-    fn g_spawn_check_wait_status(status: c_int, error: *mut *mut c_void) -> Gboolean;
+    fn g_spawn_check_wait_status(status: c_int, error: *mut *mut std::ffi::c_void) -> Gboolean;
 }
 
 /// G_SPAWN_STDOUT_TO_DEV_NULL, G_SPAWN_STDERR_TO_DEV_NULL
 const SPAWN_STDOUT_TO_DEV_NULL: c_int = gtk4::glib::ffi::G_SPAWN_STDOUT_TO_DEV_NULL as c_int;
 const SPAWN_STDERR_TO_DEV_NULL: c_int = gtk4::glib::ffi::G_SPAWN_STDERR_TO_DEV_NULL as c_int;
 
-/// A NULL-terminated vector of strings for C (g_strfreev)
-fn strv(items: &[&[u8]]) -> *mut *mut c_char {
-    // SAFETY: room for the pointers and the NULL
+/// What g_spawn_sync() gave: the output and the error when captured, and
+/// whether the wait status is a success
+struct Spawned {
+    out: Option<Vec<u8>>,
+    err: Option<Vec<u8>>,
+    success: bool,
+}
+
+/// g_spawn_sync() of argv in the current folder; quiet: the output and the
+/// error go to /dev/null, else they are captured. None when it cannot run.
+fn spawn_sync(argv: &[&[u8]], quiet: bool) -> Option<Spawned> {
+    let args: Vec<CString> = argv.iter().map(|a| cstring(a)).collect();
+    let mut ptrs: Vec<_> = args.iter().map(|a| a.as_ptr().cast_mut()).collect();
+    ptrs.push(null_mut());
+    let (mut out, mut err, mut status) = (null_mut(), null_mut(), 0);
+    let flags = if quiet { SPAWN_STDOUT_TO_DEV_NULL | SPAWN_STDERR_TO_DEV_NULL } else { 0 };
+    let (out_at, err_at) = if quiet { (null_mut(), null_mut()) } else { (std::ptr::addr_of_mut!(out), std::ptr::addr_of_mut!(err)) };
+    // SAFETY: a NULL-terminated argv of live C strings; the output and the
+    // error, when asked for, are new strings handed over to take()
     unsafe {
-        let v = g_malloc0((items.len() + 1) * std::mem::size_of::<*mut c_char>()) as *mut *mut c_char;
-        for (i, s) in items.iter().enumerate() {
-            *v.add(i) = strdup(s);
-        }
-        v
+        let ok = gtk4::glib::ffi::g_spawn_sync(null(), ptrs.as_mut_ptr(), null_mut(), flags as _, None, null_mut(), out_at, err_at, &mut status, null_mut());
+        let (out, err) = (glib::take(out.cast()), glib::take(err.cast()));
+        (ok != 0).then(|| Spawned { out, err, success: g_spawn_check_wait_status(status, null_mut()) != 0 })
     }
 }
 
-/// The strings of a NULL-terminated vector
-unsafe fn strv_items<'a>(v: *const *mut c_char) -> Vec<&'a [u8]> {
-    let mut out = Vec::new();
-    if v.is_null() {
-        return out;
-    }
-    let mut i = 0;
-    while !(*v.add(i)).is_null() {
-        out.push(cstr(*v.add(i)).unwrap_or_default());
-        i += 1;
-    }
-    out
+/// DiagItem (diagnostics.rs): a check, what it found once checked
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DiagItem {
+    pub id: CString,
+    pub section: c_int,
+    pub feature: CString, // untranslated (N_()), the language of a language server
+    pub programs: Vec<CString>,
+    pub version_arg: Option<CString>,
+    pub found: Option<CString>,
+    pub checked: bool,
 }
 
-unsafe extern "C" fn item_free(data: *mut c_void) {
-    let item = data as *mut DiagItem;
-    glib::g_free((*item).id.cast());
-    glib::g_free((*item).feature.cast());
-    g_strfreev_notify((*item).programs as *mut c_void);
-    glib::g_free((*item).version_arg.cast());
-    glib::g_free((*item).found.cast());
-    glib::g_free(item.cast());
+fn item_new(id: &[u8], section: c_int, feature: &CStr) -> DiagItem {
+    DiagItem { id: cstring(id), section, feature: feature.to_owned(), ..Default::default() }
 }
 
-unsafe fn item_new(id: &[u8], section: c_int, feature: *const c_char) -> *mut DiagItem {
-    let item = g_malloc0(std::mem::size_of::<DiagItem>()) as *mut DiagItem;
-    (*item).id = strdup(id);
-    (*item).section = section;
-    (*item).feature = glib::g_strdup(feature);
-    item
-}
-
-fn opt_strdup(s: Option<&[u8]>) -> *mut c_char {
-    s.map_or(null_mut(), strdup)
-}
-
-/// # Safety
-/// No requirement.
-pub unsafe extern "C" fn diagnostics_items(remote: Gboolean) -> *mut GPtrArray {
-    let items = diagnostics_items_empty();
-    let place = if remote != 0 { WHERE_REMOTE } else { WHERE_LOCAL };
+/// The checks of this computer, or of a remote machine
+pub fn diagnostics_items(remote: bool) -> Vec<DiagItem> {
+    let place = if remote { WHERE_REMOTE } else { WHERE_LOCAL };
+    let mut items = Vec::new();
     for c in CHECKS.iter().filter(|c| c.place & place != 0) {
-        let item = item_new(c.id.as_bytes(), c.section, c.feature.as_ptr());
-        if !c.programs.is_empty() {
-            let programs: Vec<&[u8]> = c.programs.iter().map(|p| p.as_bytes()).collect();
-            (*item).programs = strv(&programs);
-        }
-        (*item).version_arg = opt_strdup(c.version_arg.map(str::as_bytes));
-        g_ptr_array_add(items, item.cast());
+        let mut item = item_new(c.id.as_bytes(), c.section, c.feature);
+        item.programs = c.programs.iter().map(|p| cstring(p.as_bytes())).collect();
+        item.version_arg = c.version_arg.map(|v| cstring(v.as_bytes()));
+        items.push(item);
     }
     items
 }
 
-pub extern "C" fn diagnostics_items_empty() -> *mut GPtrArray {
-    // SAFETY: a new array freeing DiagItems
-    unsafe { g_ptr_array_new_with_free_func(Some(item_free)) }
+/// A checked item that only shows detail
+pub fn diagnostics_add_info(items: &mut Vec<DiagItem>, section: c_int, id: &[u8], feature: &CStr, detail: &[u8]) {
+    let mut item = item_new(id, section, feature);
+    item.found = Some(cstring(detail));
+    item.checked = true;
+    items.push(item);
 }
 
-/// # Safety
-/// `items` is NULL or an array of diagnostics_items(); the strings are NULL
-/// or C strings.
-pub unsafe extern "C" fn diagnostics_add_info(items: *mut GPtrArray, section: c_int, id: *const c_char, feature: *const c_char, detail: *const c_char) {
-    if items.is_null() || id.is_null() || feature.is_null() {
-        return;
-    }
-    let item = item_new(cstr(id).unwrap_or_default(), section, feature);
-    (*item).found = strdup(cstr(detail).unwrap_or_default());
-    (*item).checked = 1;
-    g_ptr_array_add(items, item.cast());
+/// The first word of a command line, as the shell splits it
+fn first_word(line: &[u8]) -> Option<Vec<u8>> {
+    let argv = gtk4::glib::shell_parse_argv(glib::path_from_bytes(line)).ok()?;
+    argv.first().map(|a| glib::path_bytes(std::path::Path::new(a)).into_owned())
 }
 
-/// # Safety
-/// `items` is an array of diagnostics_items(); `key` and `language` C
-/// strings; `lines` NULL or a NULL-terminated vector.
-pub unsafe extern "C" fn diagnostics_add_lang_server(items: *mut GPtrArray, key: *const c_char, language: *const c_char, lines: *mut *mut c_char) {
-    let lines = strv_items(lines);
-    if lines.is_empty() {
-        return;
-    }
+/// The item "lsp-<key>" of the language servers of a language: the
+/// programs of its command lines, none (no item) when no line parses
+pub fn diagnostics_add_lang_server<L: AsRef<[u8]>>(items: &mut Vec<DiagItem>, key: &[u8], language: &CStr, lines: &[L]) {
     let mut programs: Vec<Vec<u8>> = Vec::new();
     for line in lines {
-        let mut argv: *mut *mut c_char = null_mut();
-        let line = cstring(line);
-        if g_shell_parse_argv(line.as_ptr(), null_mut(), &mut argv, null_mut()) == 0 {
-            continue;
-        }
-        let first = cstr(*argv).unwrap_or_default().to_vec();
+        let Some(first) = first_word(c_text(line.as_ref())) else { continue };
         if !programs.contains(&first) {
             programs.push(first);
         }
-        g_strfreev_notify(argv as *mut c_void);
     }
     if programs.is_empty() {
         return;
     }
-    let id = [&b"lsp-"[..], cstr(key).unwrap_or_default()].concat();
-    let item = item_new(&id, SECTION_LANG_SERVERS, language);
-    let programs: Vec<&[u8]> = programs.iter().map(Vec::as_slice).collect();
-    (*item).programs = strv(&programs);
-    g_ptr_array_add(items, item.cast());
+    let id = [&b"lsp-"[..], key].concat();
+    let mut item = item_new(&id, SECTION_LANG_SERVERS, language);
+    item.programs = programs.iter().map(|p| cstring(p)).collect();
+    items.push(item);
 }
 
-unsafe fn items_of<'a>(items: *mut GPtrArray) -> &'a [*mut DiagItem] {
-    if items.is_null() {
-        &[]
-    } else {
-        glib::ptr_array_items::<DiagItem>(items)
-    }
+/// The item of an id
+pub fn diagnostics_find<'a>(items: &'a [DiagItem], id: &[u8]) -> Option<&'a DiagItem> {
+    items.iter().find(|item| item.id.to_bytes() == id)
 }
 
-/// # Safety
-/// `items` is NULL or an array of diagnostics_items(); `id` NULL or a C
-/// string.
-pub unsafe extern "C" fn diagnostics_find(items: *mut GPtrArray, id: *const c_char) -> *mut DiagItem {
-    let Some(id) = cstr(id) else { return null_mut() };
-    items_of(items).iter().copied().find(|&item| cstr((*item).id) == Some(id)).unwrap_or(null_mut())
+/// The item of an id, to change
+pub fn diagnostics_find_mut<'a>(items: &'a mut [DiagItem], id: &[u8]) -> Option<&'a mut DiagItem> {
+    items.iter_mut().find(|item| item.id.to_bytes() == id)
 }
 
 /// Whether this build has the library of a built-in item
@@ -331,36 +281,23 @@ fn built_in(id: &[u8]) -> bool {
     }
 }
 
-/// The first of programs in PATH, or NULL
-unsafe fn first_in_path(programs: &[&[u8]]) -> *mut c_char {
-    for p in programs {
-        let path = g_find_program_in_path(cstring(p).as_ptr());
-        if !path.is_null() {
-            return path;
-        }
-    }
-    null_mut()
+/// g_find_program_in_path(): the full path of a program
+fn program_path(program: &[u8]) -> Option<Vec<u8>> {
+    gtk4::glib::find_program_in_path(glib::path_from_bytes(program)).map(|p| glib::path_bytes(&p).into_owned())
+}
+
+/// The first of programs in PATH
+fn first_in_path<P: AsRef<[u8]>>(programs: &[P]) -> Option<Vec<u8>> {
+    programs.iter().find_map(|p| program_path(p.as_ref()))
 }
 
 const KERNEL_IMPORT: &str = "import jupyter_client, ipykernel";
 
-/// The Python of this computer that has the kernel modules, or NULL
-unsafe fn local_kernel_python() -> *mut c_char {
-    let python = first_in_path(&[b"python3", b"python"]);
-    if python.is_null() {
-        return null_mut();
-    }
-    let c = cstring(b"-c");
-    let import = cstring(KERNEL_IMPORT.as_bytes());
-    let mut argv = [python, c.as_ptr().cast_mut(), import.as_ptr().cast_mut(), null_mut()];
-    let mut status = 0;
-    if g_spawn_sync(null(), argv.as_mut_ptr(), null_mut(), SPAWN_STDOUT_TO_DEV_NULL | SPAWN_STDERR_TO_DEV_NULL, null_mut(), null_mut(), null_mut(), null_mut(), &mut status, null_mut()) == 0
-        || g_spawn_check_wait_status(status, null_mut()) == 0
-    {
-        glib::g_free(python.cast());
-        return null_mut();
-    }
-    python
+/// The Python of this computer that has the kernel modules
+fn local_kernel_python() -> Option<Vec<u8>> {
+    let python = first_in_path(&[&b"python3"[..], b"python"])?;
+    let ran = spawn_sync(&[&python, b"-c", KERNEL_IMPORT.as_bytes()], true)?;
+    ran.success.then_some(python)
 }
 
 /// The version of a "--version" line: the first word with a digit first
@@ -400,10 +337,9 @@ fn parse_version(line: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-/// # Safety
-/// `line` is NULL or a C string.
-pub unsafe extern "C" fn diagnostics_parse_version(line: *const c_char) -> *mut c_char {
-    opt_strdup(cstr(line).and_then(parse_version).as_deref())
+/// The version of a "--version" line (cut at a NUL)
+pub fn diagnostics_parse_version(line: &[u8]) -> Option<Vec<u8>> {
+    parse_version(line)
 }
 
 /// The build tool of a file name ("*.ext" patterns or whole names)
@@ -422,10 +358,9 @@ fn build_tool_of(name: &[u8]) -> Option<&'static CStr> {
     TOOLS.iter().find(|(p, _)| if p[0] == b'*' { dot.is_some_and(|d| d != 0 && name[d..] == p[1..]) } else { name == *p }).map(|(_, id)| *id)
 }
 
-/// # Safety
-/// `name` is NULL or a C string.
-pub unsafe extern "C" fn diagnostics_build_tool_of(name: *const c_char) -> *const c_char {
-    cstr(name).and_then(build_tool_of).map_or(null(), CStr::as_ptr)
+/// The id of the build tool of a file name ("c", "make"...)
+pub fn diagnostics_build_tool_of(name: &[u8]) -> Option<&'static CStr> {
+    build_tool_of(name)
 }
 
 /// "gcc 13.2.0 (/usr/bin/gcc)", or "gcc (/usr/bin/gcc)" without a version
@@ -460,80 +395,60 @@ fn first_line(text: &[u8]) -> Option<Vec<u8>> {
     c_text(text).split(|&c| c == b'\n').map(strip).find(|l| !l.is_empty()).map(<[u8]>::to_vec)
 }
 
-/// Every program of a compiler item found in PATH, with its version, or NULL
-unsafe fn local_tools(item: &DiagItem) -> *mut c_char {
+/// Every program of a compiler item found in PATH, with its version
+fn local_tools(item: &DiagItem, version_arg: &CStr) -> Option<Vec<u8>> {
     let mut s = Vec::new();
-    for program in strv_items(item.programs) {
-        let path = g_find_program_in_path(cstring(program).as_ptr());
-        if path.is_null() {
-            continue;
-        }
-        let mut argv = [path, item.version_arg, null_mut()];
-        let (mut out, mut err) = (null_mut(), null_mut());
+    for program in &item.programs {
+        let Some(path) = program_path(program.to_bytes()) else { continue };
         let mut line = None;
-        if g_spawn_sync(null(), argv.as_mut_ptr(), null_mut(), 0, null_mut(), null_mut(), &mut out, &mut err, null_mut(), null_mut()) != 0 {
-            line = first_line(cstr(out).unwrap_or_default());
+        if let Some(ran) = spawn_sync(&[&path, version_arg.to_bytes()], false) {
+            line = first_line(&ran.out.unwrap_or_default());
             if line.is_none() {
-                line = first_line(cstr(err).unwrap_or_default()); // javac -version before Java 9
+                line = first_line(&ran.err.unwrap_or_default()); // javac -version before Java 9
             }
         }
-        append_tool(&mut s, program, cstr(path).unwrap_or_default(), line.as_deref());
-        glib::g_free(out.cast());
-        glib::g_free(err.cast());
-        glib::g_free(path.cast());
+        append_tool(&mut s, program.to_bytes(), &path, line.as_deref());
     }
-    if s.is_empty() {
-        null_mut()
-    } else {
-        strdup(&s)
-    }
+    (!s.is_empty()).then_some(s)
 }
 
-/// # Safety
-/// `items` is NULL or an array of diagnostics_items().
-pub unsafe extern "C" fn diagnostics_check_local(items: *mut GPtrArray) {
-    for &item in items_of(items) {
-        let item = &mut *item;
+/// Checks every item on this computer (but the connection's)
+pub fn diagnostics_check_local(items: &mut [DiagItem]) {
+    for item in items.iter_mut() {
         if item.section == SECTION_CONNECTION {
             continue;
         }
-        glib::g_free(item.found.cast());
-        item.found = null_mut();
-        let id = cstr(item.id).unwrap_or_default();
-        item.found = if item.section == SECTION_BUILT_IN {
-            if built_in(id) {
-                strdup(tr("built in").to_bytes())
-            } else {
-                null_mut()
-            }
-        } else if id == b"jupyter" {
+        item.found = None;
+        let found = if item.section == SECTION_BUILT_IN {
+            built_in(item.id.to_bytes()).then(|| tr("built in").into_bytes())
+        } else if item.id.to_bytes() == b"jupyter" {
             local_kernel_python()
-        } else if !item.version_arg.is_null() {
-            local_tools(item)
+        } else if let Some(version_arg) = &item.version_arg {
+            local_tools(item, version_arg)
         } else {
-            first_in_path(&strv_items(item.programs))
+            first_in_path(&item.programs.iter().map(|p| p.to_bytes()).collect::<Vec<_>>())
         };
-        item.checked = 1;
+        item.found = found.map(|f| cstring(&f));
+        item.checked = true;
     }
 }
 
 /// g_shell_quote() of bytes
-unsafe fn shell_quote(s: &[u8]) -> Vec<u8> {
-    glib::take(g_shell_quote(cstring(s).as_ptr())).unwrap_or_default()
+fn shell_quote(s: &[u8]) -> Vec<u8> {
+    glib::path_bytes(std::path::Path::new(&gtk4::glib::shell_quote(glib::path_from_bytes(s)))).into_owned()
 }
 
-/// # Safety
-/// `items` is NULL or an array of diagnostics_items().
-pub unsafe extern "C" fn diagnostics_remote_command(items: *mut GPtrArray) -> *mut c_char {
+/// The shell command checking the items on a remote machine, its output
+/// for diagnostics_remote_apply()
+pub fn diagnostics_remote_command(items: &[DiagItem]) -> Vec<u8> {
     let mut s: Vec<u8> = b"exec 2>/dev/null; LC_ALL=C; export LC_ALL; echo @@os; cat /etc/os-release || cat /usr/lib/os-release; echo @@find; find --version | head -n 1; echo @@jupyter; for p in python3 python; do if command -v $p >/dev/null; then ".to_vec();
     s.extend_from_slice(format!("$p -c '{KERNEL_IMPORT}' && command -v $p; break; fi; done; ").as_bytes());
     s.extend_from_slice(b"echo @@versions; ");
-    for &item in items_of(items) {
-        let item = &*item;
-        let Some(version_arg) = cstr(item.version_arg) else { continue };
-        let arg = shell_quote(version_arg);
-        for program in strv_items(item.programs) {
-            let q = shell_quote(program);
+    for item in items {
+        let Some(version_arg) = &item.version_arg else { continue };
+        let arg = shell_quote(version_arg.to_bytes());
+        for program in &item.programs {
+            let q = shell_quote(program.to_bytes());
             for piece in [&b"if command -v "[..], &q, b" >/dev/null; then v=$(", &q, b" ", &arg, b" 2>&1 | head -n 1); printf '%s\\t%s\\t%s\\n' ", &q, b" \"$(command -v ", &q, b")\" \"$v\"; fi; "] {
                 s.extend_from_slice(piece);
             }
@@ -541,8 +456,9 @@ pub unsafe extern "C" fn diagnostics_remote_command(items: *mut GPtrArray) -> *m
     }
     s.extend_from_slice(b"echo @@path; for p in");
     let mut seen: Vec<&[u8]> = Vec::new();
-    for &item in items_of(items) {
-        for program in strv_items((*item).programs) {
+    for item in items {
+        for program in &item.programs {
+            let program = program.to_bytes();
             if seen.contains(&program) {
                 continue;
             }
@@ -552,7 +468,7 @@ pub unsafe extern "C" fn diagnostics_remote_command(items: *mut GPtrArray) -> *m
         }
     }
     s.extend_from_slice(b"; do printf '%s\\t%s\\n' \"$p\" \"$(command -v \"$p\")\"; done; echo @@end");
-    strdup(&s)
+    s
 }
 
 /// The sections of the output ("@@<name>" lines): (name, text), a later
@@ -590,11 +506,11 @@ fn section_text(sec: &[(Vec<u8>, Vec<u8>)], name: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The programs of a compiler item in the "@@versions" lines (program, path,
-/// version line, tab-separated), or NULL
-unsafe fn remote_tools(item: &DiagItem, versions: Option<&[u8]>) -> *mut c_char {
+/// version line, tab-separated)
+fn remote_tools(item: &DiagItem, versions: Option<&[u8]>) -> Option<Vec<u8>> {
     let mut s = Vec::new();
     let lines: Vec<&[u8]> = versions.unwrap_or_default().split(|&c| c == b'\n').collect();
-    for program in strv_items(item.programs) {
+    for program in item.programs.iter().map(|p| p.to_bytes()) {
         for line in &lines {
             let mut f = line.splitn(3, |&c| c == b'\t');
             let (Some(name), Some(path)) = (f.next(), f.next()) else { continue };
@@ -604,18 +520,13 @@ unsafe fn remote_tools(item: &DiagItem, versions: Option<&[u8]>) -> *mut c_char 
             }
         }
     }
-    if s.is_empty() {
-        null_mut()
-    } else {
-        strdup(&s)
-    }
+    (!s.is_empty()).then_some(s)
 }
 
-/// # Safety
-/// `items` is NULL or an array of diagnostics_items(); `output` NULL or a C
-/// string; `os_release` NULL or where to put a string to g_free.
-pub unsafe extern "C" fn diagnostics_remote_apply(items: *mut GPtrArray, output: *const c_char, os_release: *mut *mut c_char) {
-    let sec = sections(cstr(output).unwrap_or_default());
+/// Sets the items from the output of diagnostics_remote_command(); the
+/// os-release text of the machine
+pub fn diagnostics_remote_apply(items: &mut [DiagItem], output: &[u8]) -> Option<Vec<u8>> {
+    let sec = sections(output);
     // program -> path (absent or "" when missing); a later line replaces
     let mut paths: Vec<(&[u8], Vec<u8>)> = Vec::new();
     for line in lookup(&sec, b"path").unwrap_or_default().split(|&c| c == b'\n') {
@@ -628,31 +539,26 @@ pub unsafe extern "C" fn diagnostics_remote_apply(items: *mut GPtrArray, output:
     let find = section_text(&sec, b"find");
     let jupyter = section_text(&sec, b"jupyter");
     let versions = lookup(&sec, b"versions");
-    for &item in items_of(items) {
-        let item = &mut *item;
+    for item in items.iter_mut() {
         if item.section == SECTION_CONNECTION {
             continue;
         }
-        glib::g_free(item.found.cast());
-        item.found = null_mut();
-        let id = cstr(item.id).unwrap_or_default();
-        if !item.version_arg.is_null() {
-            item.found = remote_tools(item, versions);
+        item.found = None;
+        let id = item.id.to_bytes();
+        let found = if item.version_arg.is_some() {
+            remote_tools(item, versions)
         } else if id == b"find" {
-            if let Some(f) = find.as_deref().filter(|f| f.windows(3).any(|w| w == b"GNU")) {
-                item.found = strdup(f);
-            }
+            find.as_deref().filter(|f| f.windows(3).any(|w| w == b"GNU")).map(<[u8]>::to_vec)
         } else if id == b"jupyter" {
-            item.found = opt_strdup(jupyter.as_deref());
+            jupyter.clone()
         } else {
-            let found = strv_items(item.programs).into_iter().find_map(|p| paths.iter().find(|(q, _)| *q == p).map(|(_, path)| path.as_slice()).filter(|path| !path.is_empty()));
-            item.found = opt_strdup(found);
-        }
-        item.checked = 1;
+            let found = item.programs.iter().find_map(|p| paths.iter().find(|(q, _)| *q == p.to_bytes()).map(|(_, path)| path.as_slice()).filter(|path| !path.is_empty()));
+            found.map(<[u8]>::to_vec)
+        };
+        item.found = found.map(|f| cstring(&f));
+        item.checked = true;
     }
-    if !os_release.is_null() {
-        *os_release = opt_strdup(section_text(&sec, b"os").as_deref());
-    }
+    section_text(&sec, b"os")
 }
 
 /// Value of key in os_release, unquoted
@@ -699,13 +605,13 @@ fn family(os_release: &[u8]) -> c_int {
     like.split(|&c| c == b' ').filter(|i| !i.is_empty()).map(family_of_id).find(|&f| f != FAMILY_UNKNOWN).unwrap_or(FAMILY_UNKNOWN)
 }
 
-/// # Safety
-/// `os_release` is NULL or a C string.
-pub unsafe extern "C" fn diagnostics_family(os_release: *const c_char) -> c_int {
-    cstr(os_release).map_or(FAMILY_UNKNOWN, family)
+/// The package manager of an os-release text (DiagFamily)
+pub fn diagnostics_family(os_release: &[u8]) -> c_int {
+    family(os_release)
 }
 
-pub extern "C" fn diagnostics_local_family() -> c_int {
+/// The package manager of this computer (DiagFamily)
+pub fn diagnostics_local_family() -> c_int {
     #[cfg(target_os = "macos")]
     {
         FAMILY_BREW
@@ -717,12 +623,9 @@ pub extern "C" fn diagnostics_local_family() -> c_int {
     }
 }
 
-/// # Safety
-/// `os_release` is NULL or a C string.
-pub unsafe extern "C" fn diagnostics_os_name(os_release: *const c_char) -> *mut c_char {
-    let Some(text) = cstr(os_release) else { return null_mut() };
-    let name = os_value(text, b"PRETTY_NAME").filter(|n| !n.is_empty()).or_else(|| os_value(text, b"NAME"));
-    opt_strdup(name.as_deref())
+/// The name of the system of an os-release text
+pub fn diagnostics_os_name(os_release: &[u8]) -> Option<Vec<u8>> {
+    os_value(os_release, b"PRETTY_NAME").filter(|n| !n.is_empty()).or_else(|| os_value(os_release, b"NAME"))
 }
 
 fn packages_of(key: &[u8]) -> Option<&'static Packages> {
@@ -748,18 +651,16 @@ fn packages_command(p: Option<&Packages>, family: c_int) -> Option<String> {
     }
 }
 
-/// # Safety
-/// `item` is NULL or a DiagItem.
-pub unsafe extern "C" fn diagnostics_install_command(item: *const DiagItem, family: c_int) -> *mut c_char {
-    let Some(item) = item.as_ref() else { return null_mut() };
-    if !item.found.is_null() {
-        return null_mut();
+/// The command installing a missing item on a system of family
+pub fn diagnostics_install_command(item: &DiagItem, family: c_int) -> Option<CString> {
+    if item.found.is_some() {
+        return None;
     }
     let command = if item.section != SECTION_LANG_SERVERS {
-        cstr(item.id).and_then(|id| packages_command(packages_of(id), family))
+        packages_command(packages_of(item.id.to_bytes()), family)
     } else {
         // The first server that has an install command
-        strv_items(item.programs).into_iter().find_map(|p| packages_command(packages_of(p), family))
+        item.programs.iter().find_map(|p| packages_command(packages_of(p.to_bytes()), family))
     };
-    opt_strdup(command.as_deref().map(str::as_bytes))
+    command.map(|c| cstring(c.as_bytes()))
 }

@@ -190,19 +190,7 @@ fn is_check_id(id: &str) -> bool {
     if let Some(rest) = id.strip_prefix("lsp-") {
         return !rest.is_empty(); // from lsp_config, not linked here
     }
-    let i = cstr(id);
-    let mut found = false;
-    let mut remote = 0;
-    while remote < 2 && !found {
-        // SAFETY: the items, released here; a C string
-        unsafe {
-            let items = diagnostics_items(remote);
-            found = !diagnostics_find(items, i.as_ptr()).is_null();
-            gffi::g_ptr_array_unref(items.cast());
-        }
-        remote += 1;
-    }
-    found
+    [false, true].into_iter().any(|remote| diagnostics_find(&diagnostics_items(remote), id.as_bytes()).is_some())
 }
 
 fn anchor() {
