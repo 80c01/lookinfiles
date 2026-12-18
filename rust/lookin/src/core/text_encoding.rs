@@ -1,6 +1,8 @@
 //! Text encoding detection and conversion (core/text_encoding.rs)
 
 use crate::glib;
+use gtk4::glib::translate::FromGlibPtrFull;
+use gtk4::glib::GString;
 use std::ffi::{c_char, CStr};
 use std::ptr::null_mut;
 
@@ -28,6 +30,8 @@ fn utf16_without_bom(d: &[u8]) -> Option<&'static CStr> {
     }
 }
 
+/// The encoding of d: UTF-32, UTF-16 (byte order mark or not), UTF-8
+/// (with its byte order mark or not) or Windows-1252
 pub fn detect(d: &[u8]) -> &'static CStr {
     if d.starts_with(b"\xFF\xFE\0\0") {
         return c"UTF-32LE";
@@ -57,40 +61,37 @@ pub fn detect(d: &[u8]) -> &'static CStr {
     }
 }
 
-/// # Safety
-/// `data` holds `len` bytes.
-unsafe fn make_valid(data: *const c_char, len: usize) -> *mut c_char {
-    glib::g_utf8_make_valid(data, len as isize)
+/// A GLib string, valid UTF-8, taken over
+fn utf8_of(p: *mut c_char) -> GString {
+    // SAFETY: a new non-NULL string of GLib, valid UTF-8, handed over
+    unsafe { GString::from_glib_full(p) }
 }
 
-/// # Safety
-/// `data` holds `len` bytes.
-unsafe fn convert(data: *const c_char, len: usize, from: &CStr) -> *mut c_char {
-    glib::g_convert_with_fallback(data, len as isize, UTF8.as_ptr(), from.as_ptr(), c"?".as_ptr(), null_mut(), null_mut(), null_mut())
+/// g_utf8_make_valid() of d
+fn make_valid(d: &[u8]) -> GString {
+    // SAFETY: d holds d.len() bytes
+    utf8_of(unsafe { glib::g_utf8_make_valid(d.as_ptr().cast(), d.len() as isize) })
 }
 
-/// # Safety
-/// `d` holds `len` bytes (or `len` is 0).
-pub unsafe extern "C" fn text_encoding_detect(d: *const u8, len: usize) -> *const c_char {
-    detect(bytes(d.cast(), len)).as_ptr()
+/// d converted to UTF-8 from the encoding from (fallback: "?" for the
+/// characters UTF-8 lacks; to_latin1: Latin-1 conversion, no fallback);
+/// None when it fails
+fn convert(d: &[u8], from: &CStr, fallback: bool) -> Option<GString> {
+    // SAFETY: d holds d.len() bytes; C strings
+    let out = unsafe {
+        if fallback {
+            glib::g_convert_with_fallback(d.as_ptr().cast(), d.len() as isize, UTF8.as_ptr(), from.as_ptr(), c"?".as_ptr(), null_mut(), null_mut(), null_mut())
+        } else {
+            glib::g_convert(d.as_ptr().cast(), d.len() as isize, UTF8.as_ptr(), from.as_ptr(), null_mut(), null_mut(), null_mut())
+        }
+    };
+    (!out.is_null()).then(|| utf8_of(out))
 }
 
-unsafe fn bytes<'a>(data: *const c_char, len: usize) -> &'a [u8] {
-    if data.is_null() || len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(data.cast(), len)
-    }
-}
-
-/// # Safety
-/// `data` holds `len` bytes; `encoding` is NULL or valid.
-pub unsafe extern "C" fn text_encoding_to_utf8(data: *const c_char, len: usize, encoding: *mut *const c_char) -> *mut c_char {
-    let d = bytes(data, len);
+/// The text of d in UTF-8 (cut at its first NUL), and the encoding
+/// detect() found
+pub fn to_utf8(d: &[u8]) -> (GString, &'static CStr) {
     let enc = detect(d);
-    if !encoding.is_null() {
-        *encoding = enc.as_ptr();
-    }
     let (skip, from, unit): (usize, Option<&CStr>, usize) = match enc.to_bytes() {
         b"UTF-32LE" | b"UTF-32BE" => (4, Some(enc), 4),
         b"UTF-16LE" | b"UTF-16BE" => ((d.starts_with(b"\xFF\xFE") || d.starts_with(b"\xFE\xFF")) as usize * 2, Some(enc), 2),
@@ -98,28 +99,23 @@ pub unsafe extern "C" fn text_encoding_to_utf8(data: *const c_char, len: usize, 
         b"Windows-1252" => (0, Some(c"WINDOWS-1252"), 1),
         _ => (0, None, 1),
     };
-    let Some(from) = from else { return make_valid(data.add(skip), len - skip) };
-    let n = (len - skip) / unit * unit;
-    let mut out = convert(data.add(skip), n, from);
-    if out.is_null() && unit == 1 {
+    let Some(from) = from else { return (make_valid(&d[skip..]), enc) };
+    let rest = &d[skip..];
+    let n = rest.len() / unit * unit;
+    let mut out = convert(&rest[..n], from, true);
+    if out.is_none() && unit == 1 {
         // Bytes Windows-1252 leaves undefined (0x81...): Latin-1 maps every byte
-        out = glib::g_convert(data, len as isize, UTF8.as_ptr(), c"ISO-8859-1".as_ptr(), null_mut(), null_mut(), null_mut());
+        out = convert(d, c"ISO-8859-1", false);
     }
-    if out.is_null() && unit == 2 && n >= 2 {
+    if out.is_none() && unit == 2 && n >= 2 {
         // A cut surrogate pair at the end: drop the last unit
-        out = convert(data.add(skip), n - 2, from);
+        out = convert(&rest[..n - 2], from, true);
     }
-    if out.is_null() {
-        make_valid(data, len)
-    } else {
-        out
-    }
+    (out.unwrap_or_else(|| make_valid(d)), enc)
 }
 
-/// # Safety
-/// `data` is NULL or holds `len` bytes.
-pub unsafe extern "C" fn text_line_ending_detect(data: *const c_char, len: usize) -> *const c_char {
-    let d = bytes(data, len);
+/// The line ending most used in d: "Windows (CRLF)", "Mac (CR)" or "Unix (LF)"
+pub fn line_ending_detect(d: &[u8]) -> &'static CStr {
     let (mut lf, mut crlf, mut cr) = (0usize, 0usize, 0usize);
     let mut i = 0;
     while i < d.len() {
@@ -142,29 +138,23 @@ pub unsafe extern "C" fn text_line_ending_detect(data: *const c_char, len: usize
     } else {
         c"Unix (LF)"
     }
-    .as_ptr()
 }
 
-/// # Safety
-/// `data` is NULL or holds `len` bytes.
-pub unsafe extern "C" fn text_final_break(data: *const c_char, len: usize) -> *const c_char {
-    let d = bytes(data, len);
+/// The line break d ends with ("" for none)
+pub fn final_break(d: &[u8]) -> &'static CStr {
     match d {
         [.., b'\r', b'\n'] => c"\r\n",
         [.., b'\n'] => c"\n",
         [.., b'\r'] => c"\r",
         _ => c"",
     }
-    .as_ptr()
 }
 
-/// # Safety
-/// `line_ending` is NULL or a C string.
-pub unsafe extern "C" fn text_line_break(line_ending: *const c_char) -> *const c_char {
-    match glib::cstr(line_ending) {
+/// The line break of a line ending of line_ending_detect() ("\n" for None)
+pub fn line_break(line_ending: Option<&[u8]>) -> &'static CStr {
+    match line_ending {
         Some(b"Windows (CRLF)") => c"\r\n",
         Some(b"Mac (CR)") => c"\r",
         _ => c"\n",
     }
-    .as_ptr()
 }

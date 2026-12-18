@@ -6,7 +6,7 @@
 //! Written on the C API of GTK, as the C was.
 
 use crate::core::app_types::AppData;
-use crate::core::text_encoding::{text_encoding_to_utf8, text_final_break};
+use crate::core::text_encoding;
 use crate::core::vfs::{vfs_is_remote, vfs_read_range};
 use crate::preview::preview_full::preview_full_update;
 use crate::widgets::color_column::color_column_set;
@@ -148,7 +148,7 @@ unsafe extern "C" fn chunk_thread(task: *mut gio::GTask, _source: *mut gobject::
             }
         }
         t.bytes = end;
-        t.text = text_encoding_to_utf8(buf.as_ptr().add(start).cast(), end - start, null_mut());
+        t.text = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(text_encoding::to_utf8(&buf[start..end]).0);
     }
     gio::g_task_return_boolean(task, 1);
 }
@@ -174,7 +174,7 @@ unsafe extern "C" fn on_chunk_ready(_source: *mut gobject::GObject, res: *mut gi
     let mut text_len = libc::strlen(t.text);
     // The file's final line break ends its last line (no empty line after)
     if (*c).offset + t.bytes as i64 >= (*c).size {
-        text_len -= libc::strlen(text_final_break(t.text, text_len));
+        text_len -= text_encoding::final_break(std::slice::from_raw_parts(t.text.cast(), text_len)).to_bytes().len();
     }
     gtk::gtk_text_buffer_insert((*app).buffer, &mut end, t.text, text_len as c_int);
     (*c).offset += t.bytes as i64;

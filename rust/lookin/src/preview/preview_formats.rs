@@ -876,7 +876,8 @@ pub unsafe extern "C" fn preview_format_build_file(
         return null_mut();
     }
     let text = if is_text {
-        let text = GStr(crate::core::text_encoding::text_encoding_to_utf8(data.as_ptr().cast(), len, null_mut()));
+        let utf8 = crate::core::text_encoding::to_utf8(&data[..len]).0;
+        let text = GStr(gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(utf8));
         input.text = text.ptr();
         input.text_len = text.bytes().len();
         input.text_truncated = (size > len as i64) as Gboolean;

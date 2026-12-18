@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 18161 | -2180 |
-| raw_ptr | 38798 | 34038 | -4760 |
-| extern_fn | 6957 | 6287 | -670 |
+| unsafe | 20341 | 18149 | -2192 |
+| raw_ptr | 38798 | 34019 | -4779 |
+| extern_fn | 6957 | 6282 | -675 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -117,9 +117,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 4.5 %
+## Step 4: layer 1 (foundation): 4.7 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 8121 now). 35 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 8099 now). 35 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -141,7 +141,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | core/disk_remote.rs | 7 | 7 | 20 | 20 |  |
 | core/disk_scan.rs | 32 | 32 | 126 | 126 |  |
 | core/disk_volumes.rs | 14 | 14 | 89 | 88 | in progress |
-| core/file_types.rs | 12 | 12 | 18 | 18 |  |
+| core/file_types.rs | 12 | 11 | 18 | 18 | in progress |
 | core/folder_complete.rs | 5 | 0 | 15 | 0 | safe |
 | core/i18n.rs | 5 | 5 | 41 | 41 |  |
 | core/line_diff.rs | 3 | 0 | 8 | 0 | safe |
@@ -162,7 +162,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | core/sysstat.rs | 33 | 33 | 89 | 89 |  |
 | core/sysstat_host.rs | 12 | 12 | 23 | 23 |  |
 | core/sysstat_remote.rs | 3 | 3 | 23 | 23 |  |
-| core/text_encoding.rs | 9 | 9 | 18 | 18 |  |
+| core/text_encoding.rs | 9 | 4 | 18 | 2 | in progress |
 | core/treemap_layout.rs | 2 | 0 | 3 | 0 | safe |
 | core/ui_probe.rs | 6 | 0 | 13 | 0 | safe |
 | core/vfs.rs | 62 | 62 | 206 | 206 |  |

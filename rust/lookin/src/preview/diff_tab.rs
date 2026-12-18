@@ -8,7 +8,7 @@
 use crate::core::app_events::app_notice;
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::file_types::file_content_is_text;
-use crate::core::text_encoding::text_encoding_to_utf8;
+use crate::core::text_encoding;
 use crate::core::vfs::{vfs_is_remote, vfs_read};
 use crate::editor::editor::editor_open_at;
 use crate::editor::editor_notebooks::{editor_add_page_like_file, editor_page_set_movable, editor_remove_page};
@@ -578,7 +578,8 @@ unsafe fn read_text_file(path: *const c_char, out_len: &mut usize, err_out: &mut
             *err_out = strdup(&printf_s(&tr("%s is a binary file: cannot compare as text"), &base));
             return null_mut();
         }
-        let utf8 = text_encoding_to_utf8(raw, len, null_mut());
+        let utf8 = text_encoding::to_utf8(std::slice::from_raw_parts(raw.cast(), len)).0;
+        let utf8 = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(utf8);
         glib::g_free(raw.cast());
         raw = utf8;
         len = libc::strlen(raw);

@@ -12,7 +12,7 @@ use crate::code::code_nav::{code_nav_goto_definition, code_nav_is_code};
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorMode, EditorTab};
 use crate::core::remote_path::{remote_path_display, remote_path_parse};
-use crate::core::text_encoding::text_line_break;
+use crate::core::text_encoding;
 use crate::debug::debug_session::debug_handle_key;
 use crate::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_set};
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
@@ -1237,7 +1237,7 @@ pub unsafe extern "C" fn editor_tab_file_text(tab: *mut EditorTab) -> *mut c_cha
     let mut fb: *const c_char = if (*tab).final_break.is_null() { c"".as_ptr() } else { (*tab).final_break };
     if *fb == 0 && *lines != 0 && fixes_final_break(tab) {
         // From now on the file ends with a break, for every view of it
-        fb = text_line_break((*tab).line_ending);
+        fb = text_encoding::line_break(crate::glib::cstr((*tab).line_ending)).as_ptr();
         (*tab).final_break = fb;
         if !(*tab).app.is_null() {
             let mut l = (*(*tab).app).editors;

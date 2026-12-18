@@ -11,7 +11,7 @@ use crate::core::app_types::AppData;
 use crate::core::file_types::{file_content_is_text, file_kind_detect, file_kind_from_name, file_kind_is_media,
                               file_kind_label};
 use crate::core::profile;
-use crate::core::text_encoding::{text_encoding_to_utf8, text_final_break};
+use crate::core::text_encoding;
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::markup::html::html_parse;
@@ -290,7 +290,9 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
     td.encoding = UTF8.as_ptr();
     if len > 0 && g_utf8_validate(contents, len as isize, null_mut()) == FALSE {
         // UTF-16, legacy 8-bit text, or invalid bytes
-        td.utf8_text = text_encoding_to_utf8(contents, len, &mut td.encoding);
+        let (utf8, encoding) = text_encoding::to_utf8(std::slice::from_raw_parts(contents.cast(), len));
+        td.utf8_text = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(utf8);
+        td.encoding = encoding.as_ptr();
         glib::g_free(contents.cast());
     } else if len >= 3 && std::slice::from_raw_parts(contents as *const u8, 3) == b"\xEF\xBB\xBF" {
         td.encoding = UTF8_BOM.as_ptr();
@@ -559,7 +561,7 @@ unsafe fn show_plain_text(app: *mut AppData, td: &TextPreviewTaskData, code: boo
     if !td.preview {
         text.push(0);
         let len = text.len() - 1;
-        let brk = CStr::from_ptr(text_final_break(text.as_ptr().cast(), len)).to_bytes().len();
+        let brk = text_encoding::final_break(&text[..len]).to_bytes().len();
         text.truncate(len - brk);
     }
     gtk::gtk_text_buffer_set_text((*app).buffer, text.as_ptr().cast(), text.len() as c_int);

@@ -11,7 +11,7 @@ use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_
 use crate::core::app_types::{AppData, EditorMode, EditorTab};
 use crate::core::file_types::{file_content_is_text, file_kind_from_name, file_kind_is_media, file_kind_is_renderable,
                               file_kind_of_path, is_org_file};
-use crate::core::text_encoding::{text_encoding_to_utf8, text_final_break, text_line_ending_detect};
+use crate::core::text_encoding;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
 use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes::{editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status,
@@ -525,14 +525,13 @@ pub unsafe extern "C" fn editor_open_contents(app: *mut AppData, name: *const c_
             app_notice(app, m.as_ptr(), FALSE);
             return;
         }
-        let mut encoding: *const c_char = null_mut();
-        let utf8 = text_encoding_to_utf8(contents, len, &mut encoding);
+        let (utf8, encoding) = text_encoding::to_utf8(std::slice::from_raw_parts(contents.cast(), len));
         glib::g_free(contents.cast());
-        contents = utf8;
+        contents = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(utf8);
         len = libc::strlen(contents);
         let mut m = bytes_or_null(name);
         m.extend_from_slice(b" read as ");
-        m.extend_from_slice(if encoding.is_null() { b"another encoding" } else { bytes(encoding) });
+        m.extend_from_slice(encoding.to_bytes());
         m.extend_from_slice(b": saving writes UTF-8");
         let m = cstring(m);
         app_notice(app, m.as_ptr(), FALSE);
@@ -545,10 +544,11 @@ pub unsafe extern "C" fn editor_open_contents(app: *mut AppData, name: *const c_
     (*tab).name = glib::g_strdup(name);
     (*tab).app = app;
     (*tab).nb = target_nb.cast();
-    (*tab).line_ending = text_line_ending_detect(contents, len);
+    let text = std::slice::from_raw_parts(contents.cast(), len);
+    (*tab).line_ending = text_encoding::line_ending_detect(text).as_ptr();
     // The buffer holds the lines without the final break: a text view would
     // show it as one more, empty, line
-    (*tab).final_break = text_final_break(contents, len);
+    (*tab).final_break = text_encoding::final_break(text).as_ptr();
     *contents.add(len - libc::strlen((*tab).final_break)) = 0;
     let cfg = glib::g_get_user_config_dir();
     (*tab).is_buffer = (!cfg.is_null() && glib::g_str_has_prefix(full, cfg) != FALSE) as Gboolean;

@@ -1,8 +1,7 @@
 //! text_encoding: the encoding and line endings of a text.
 
-use crate::support::{borrowed, Suite};
-use lookin::core::text_encoding::{text_encoding_detect, text_encoding_to_utf8, text_final_break, text_line_break, text_line_ending_detect};
-use std::ffi::c_char;
+use crate::support::Suite;
+use lookin::core::text_encoding as te;
 
 pub const SUITE: Suite = Suite {
     name: "text_encoding",
@@ -20,29 +19,21 @@ pub const SUITE: Suite = Suite {
 
 /// The text as UTF-8 and its encoding
 fn decode(data: &[u8]) -> (Vec<u8>, String) {
-    let mut enc: *const c_char = std::ptr::null();
-    // SAFETY: data holds len bytes; the text handed over, the encoding static
-    unsafe {
-        let p = text_encoding_to_utf8(data.as_ptr().cast(), data.len(), &mut enc);
-        let s = std::ffi::CStr::from_ptr(p).to_bytes().to_vec();
-        glib::ffi::g_free(p.cast());
-        (s, borrowed(enc).unwrap().to_string())
-    }
+    let (text, enc) = te::to_utf8(data);
+    (text.as_bytes().to_vec(), enc.to_str().unwrap().to_string())
 }
 
-fn s(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: a static string
-    unsafe { borrowed(p) }
+fn s(c: &'static std::ffi::CStr) -> Option<&'static str> {
+    c.to_str().ok()
 }
 
+/// The ending of the first len bytes of data (None: no data)
 fn ending(data: Option<&[u8]>, len: usize) -> Option<&'static str> {
-    // SAFETY: NULL or len bytes
-    s(unsafe { text_line_ending_detect(data.map_or(std::ptr::null(), |d| d.as_ptr().cast()), len) })
+    s(te::line_ending_detect(data.map_or(&[][..], |d| &d[..len])))
 }
 
 fn final_of(data: Option<&[u8]>, len: usize) -> Option<&'static str> {
-    // SAFETY: NULL or len bytes
-    s(unsafe { text_final_break(data.map_or(std::ptr::null(), |d| d.as_ptr().cast()), len) })
+    s(te::final_break(data.map_or(&[][..], |d| &d[..len])))
 }
 
 fn utf8() {
@@ -53,8 +44,7 @@ fn utf8() {
     assert_eq!(enc, "UTF-8 BOM");
     assert_eq!(t, b"hi");
     // A character cut by the end of the data is still UTF-8
-    // SAFETY: 4 bytes
-    assert_eq!(s(unsafe { text_encoding_detect(b"abc\xC3".as_ptr(), 4) }), Some("UTF-8"));
+    assert_eq!(s(te::detect(b"abc\xC3")), Some("UTF-8"));
 }
 
 fn utf16() {
@@ -90,7 +80,7 @@ fn line_ending() {
     assert_eq!(ending(Some(b""), 0), Some("Unix (LF)"));
     assert_eq!(ending(None, 0), Some("Unix (LF)"));
     // Mixed: the most frequent wins, ties go to LF
-    assert_eq!(ending(Some(b"a\r\nb\r\nc\n"), 9), Some("Windows (CRLF)"));
+    assert_eq!(ending(Some(b"a\r\nb\r\nc\n"), 8), Some("Windows (CRLF)"));
     assert_eq!(ending(Some(b"a\r\nb\n"), 5), Some("Unix (LF)"));
     // A CR LF pair cut by the end of the data counts as CR
     assert_eq!(ending(Some(b"a\r\n"), 2), Some("Mac (CR)"));
@@ -108,11 +98,8 @@ fn final_break() {
 }
 
 fn line_break() {
-    // SAFETY: C strings or NULL
-    unsafe {
-        assert_eq!(s(text_line_break(c"Windows (CRLF)".as_ptr())), Some("\r\n"));
-        assert_eq!(s(text_line_break(c"Mac (CR)".as_ptr())), Some("\r"));
-        assert_eq!(s(text_line_break(c"Unix (LF)".as_ptr())), Some("\n"));
-        assert_eq!(s(text_line_break(std::ptr::null())), Some("\n"));
-    }
+    assert_eq!(s(te::line_break(Some(b"Windows (CRLF)"))), Some("\r\n"));
+    assert_eq!(s(te::line_break(Some(b"Mac (CR)"))), Some("\r"));
+    assert_eq!(s(te::line_break(Some(b"Unix (LF)"))), Some("\n"));
+    assert_eq!(s(te::line_break(None)), Some("\n"));
 }

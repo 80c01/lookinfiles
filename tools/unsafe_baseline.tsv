@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18161	34038	6287	0	0	262
+# total	18149	34019	6282	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -97,7 +97,7 @@ rust/lookin/src/core/disk_scan.rs	32	126	19	0	0	0
 rust/lookin/src/core/disk_scan_tree.rs	9	24	6	0	0	0
 rust/lookin/src/core/disk_stats.rs	10	30	15	0	0	0
 rust/lookin/src/core/disk_volumes.rs	14	88	8	0	0	0
-rust/lookin/src/core/file_types.rs	12	18	16	0	0	0
+rust/lookin/src/core/file_types.rs	11	18	16	0	0	0
 rust/lookin/src/core/i18n.rs	5	41	2	0	0	0
 rust/lookin/src/core/memory_trim.rs	1	0	0	0	0	0
 rust/lookin/src/core/path_copy.rs	2	4	2	0	0	0
@@ -126,7 +126,7 @@ rust/lookin/src/core/sysstat.rs	33	89	24	0	0	0
 rust/lookin/src/core/sysstat_host.rs	12	23	8	0	0	0
 rust/lookin/src/core/sysstat_host_windows.rs	20	83	0	0	0	2
 rust/lookin/src/core/sysstat_remote.rs	3	23	3	0	0	0
-rust/lookin/src/core/text_encoding.rs	9	18	5	0	0	0
+rust/lookin/src/core/text_encoding.rs	4	2	0	0	0	0
 rust/lookin/src/core/vfs.rs	62	206	39	0	0	0
 rust/lookin/src/core/vfs_cache.rs	5	43	3	0	0	0
 rust/lookin/src/core/vfs_watch.rs	16	47	14	0	0	0
@@ -146,7 +146,7 @@ rust/lookin/src/diskuse/disk_usage_stats.rs	40	93	12	0	0	1
 rust/lookin/src/diskuse/disk_usage_tab.rs	58	154	34	0	0	1
 rust/lookin/src/diskuse/disk_usage_views.rs	14	32	12	0	0	1
 rust/lookin/src/diskuse/disk_usage_wheel.rs	24	55	14	0	0	1
-rust/lookin/src/editor/editor.rs	69	179	49	0	0	2
+rust/lookin/src/editor/editor.rs	69	178	49	0	0	2
 rust/lookin/src/editor/editor_block_cursor.rs	13	28	8	0	0	1
 rust/lookin/src/editor/editor_emacs.rs	59	122	15	0	0	0
 rust/lookin/src/editor/editor_expand.rs	17	34	8	0	0	0
@@ -538,7 +538,6 @@ rust/lookin/tests/unit/core/ssh_watch.rs	8	11	1	0	0	0
 rust/lookin/tests/unit/core/sysstat.rs	20	11	1	0	0	0
 rust/lookin/tests/unit/core/sysstat_host.rs	8	1	0	0	0	0
 rust/lookin/tests/unit/core/sysstat_remote.rs	5	3	0	0	0	0
-rust/lookin/tests/unit/core/text_encoding.rs	6	2	0	0	0	0
 rust/lookin/tests/unit/core/ui_probe.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/vfs.rs	34	15	1	0	0	0
 rust/lookin/tests/unit/core/wsl_distros.rs	12	3	0	0	0	0

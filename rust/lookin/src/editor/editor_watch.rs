@@ -9,7 +9,7 @@ use crate::preview::diff_tab::diff_tab_open_texts;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::file_content_is_text;
-use crate::core::text_encoding::{text_encoding_to_utf8, text_final_break, text_line_ending_detect};
+use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_forget, vfs_watch_free, vfs_watch_new, VfsWatch};
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
@@ -288,7 +288,8 @@ unsafe extern "C" fn on_banner_compare_clicked(_button: *mut gtk::GtkButton, dat
         return;
     }
     if glib::g_utf8_validate(disk.cast(), dlen as isize, null_mut()) == 0 {
-        let utf8 = text_encoding_to_utf8(disk, dlen, null_mut());
+        let utf8 = text_encoding::to_utf8(std::slice::from_raw_parts(disk.cast(), dlen)).0;
+        let utf8 = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(utf8);
         glib::g_free(disk.cast());
         disk = utf8;
     }
@@ -606,14 +607,16 @@ pub unsafe extern "C" fn editor_watch_reload_tab(app: *mut AppData, tab: *mut Ed
             }
             return FALSE;
         }
-        let utf8 = text_encoding_to_utf8(contents, len, null_mut());
+        let utf8 = text_encoding::to_utf8(std::slice::from_raw_parts(contents.cast(), len)).0;
+        let utf8 = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(utf8);
         glib::g_free(contents.cast());
         contents = utf8;
         len = libc::strlen(contents);
     }
 
-    let line_ending = text_line_ending_detect(contents, len);
-    let final_break = text_final_break(contents, len);
+    let text = std::slice::from_raw_parts(contents.cast(), len);
+    let line_ending = text_encoding::line_ending_detect(text).as_ptr();
+    let final_break = text_encoding::final_break(text).as_ptr();
     *contents.add(len - libc::strlen(final_break)) = 0;
 
     let buf = (*tab).buffer;

@@ -4,7 +4,7 @@
 use crate::gettext::tr_static;
 use crate::glib::{self, cstr, is_space, Gboolean};
 use std::ffi::{c_char, c_int, CStr};
-use crate::core::text_encoding::text_encoding_detect;
+use crate::core::text_encoding;
 
 /// FileKind
 pub const FILE_KIND_TEXT: c_int = 0;
@@ -422,8 +422,7 @@ fn looks_like_text(head: &[u8]) -> bool {
     if head.starts_with(b"\xFF\xFE") || head.starts_with(b"\xFE\xFF") {
         return true; // UTF-16 byte order mark
     }
-    // SAFETY: head holds head.len() bytes; the result is a static name
-    let encoding = unsafe { cstr(text_encoding_detect(head.as_ptr(), head.len())) }.unwrap_or_default();
+    let encoding = text_encoding::detect(head).to_bytes();
     if encoding.starts_with(b"UTF-16") {
         return true; // UTF-16 without a mark
     }
