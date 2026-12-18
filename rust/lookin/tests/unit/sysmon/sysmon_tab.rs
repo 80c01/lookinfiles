@@ -171,7 +171,7 @@ fn open() {
     if no_display() {
         return;
     }
-    if sysstat_host_available() == 0 {
+    if !sysstat_host_available() {
         return;
     }
     let w = world_new();
@@ -241,7 +241,7 @@ fn close() {
     if no_display() {
         return;
     }
-    if sysstat_host_available() == 0 {
+    if !sysstat_host_available() {
         return;
     }
     let w = world_new();
@@ -285,7 +285,7 @@ fn workspaces() {
     if no_display() {
         return;
     }
-    if sysstat_host_available() == 0 {
+    if !sysstat_host_available() {
         return;
     }
     let w = world_new();

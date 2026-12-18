@@ -5,10 +5,11 @@
 //! state. The structures are those of the Windows headers (x64 and x86
 //! layouts by repr(C); the sizes are checked below for x64).
 
-use super::super::sysstat::{sysstat_disk_dev_free, sysstat_mount_free, sysstat_net_dev_free, sysstat_page_size, sysstat_proc_free, SysDiskDev, SysMount, SysNetDev, SysProc, MOUNTS, PROCS};
+use super::super::sysstat::{sysstat_page_size, SysDiskDev, SysMount, SysNetDev, SysProc, MOUNTS, PROCS};
 use super::*;
+use crate::glib;
 use std::collections::HashMap;
-use std::ffi::{c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 use std::ptr::null_mut;
 use std::sync::Mutex;
 
@@ -250,7 +251,6 @@ extern "system" {
 }
 
 extern "C" {
-    fn g_get_monotonic_time() -> i64;
 }
 
 const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
@@ -270,6 +270,11 @@ unsafe fn wide_to_utf8(s: *const u16) -> *mut c_char {
     }
     let text = String::from_utf16(std::slice::from_raw_parts(s, n)).unwrap_or_default();
     glib::strdup(text.as_bytes())
+}
+
+/// A string of GLib (g_free()) as a CString
+unsafe fn take_cstring(p: *mut c_char) -> CString {
+    glib::cstring(&glib::take(p).unwrap_or_default())
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -316,11 +321,9 @@ fn cpu_all() -> Option<SysCpuTimes> {
 }
 
 /// All CPUs, then each one (the share of all when they cannot be read)
-unsafe fn read_cpus(out: *mut glib::GArray) {
+unsafe fn read_cpus(out: &mut Vec<SysCpuTimes>) {
     let Some(all) = cpu_all() else { return };
-    let push = |t: &SysCpuTimes| {
-        glib::g_array_append_vals(out, (t as *const SysCpuTimes).cast(), 1);
-    };
+    let mut push = |t: &SysCpuTimes| out.push(*t);
     push(&all);
     let n = cpu_count();
     let query = ntdll_function(c"NtQuerySystemInformation");
@@ -369,14 +372,10 @@ unsafe fn read_mem(mem: *mut SysMemInfo) -> bool {
     true
 }
 
-unsafe fn new0<T>() -> *mut T {
-    glib::g_malloc0(std::mem::size_of::<T>()).cast()
-}
-
 /// The network adapters that are up, without the loopback and the filters
 /// stacked on an adapter (they count the same bytes)
-unsafe fn read_net() -> *mut glib::GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(sysstat_net_dev_free));
+unsafe fn read_net() -> Vec<SysNetDev> {
+    let mut out = Vec::new();
     let mut table: *mut MibIfTable2 = null_mut();
     if GetIfTable2(&mut table) != 0 {
         return out;
@@ -387,11 +386,7 @@ unsafe fn read_net() -> *mut glib::GPtrArray {
         if row.if_type == IF_TYPE_SOFTWARE_LOOPBACK || row.oper_status != IF_OPER_STATUS_UP || row.flags & IF_FLAG_HARDWARE == 0 || row.flags & IF_FLAG_FILTER != 0 {
             continue;
         }
-        let d = new0::<SysNetDev>();
-        (*d).name = glib::strdup(row.interface_index.to_string().as_bytes());
-        (*d).rx_bytes = row.in_octets;
-        (*d).tx_bytes = row.out_octets;
-        glib::g_ptr_array_add(out, d.cast());
+        out.push(SysNetDev { name: glib::cstring(row.interface_index.to_string().as_bytes()), rx_bytes: row.in_octets, tx_bytes: row.out_octets });
     }
     FreeMibTable(table.cast());
     out
@@ -400,8 +395,8 @@ unsafe fn read_net() -> *mut glib::GPtrArray {
 /// The physical drives (no rights needed for IOCTL_DISK_PERFORMANCE). The
 /// busy time is the time of the query less the idle time: only its changes
 /// between two readings mean something, as for io_ms.
-unsafe fn read_disks() -> *mut glib::GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(sysstat_disk_dev_free));
+unsafe fn read_disks() -> Vec<SysDiskDev> {
+    let mut out = Vec::new();
     for n in 0..MAX_PHYSICAL_DRIVES {
         let path = wide(&format!("\\\\.\\PhysicalDrive{n}"));
         let h = CreateFileW(path.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, null_mut(), OPEN_EXISTING, 0, null_mut());
@@ -412,13 +407,13 @@ unsafe fn read_disks() -> *mut glib::GPtrArray {
         let mut got: u32 = 0;
         let size = std::mem::size_of::<DiskPerformance>() as u32;
         if DeviceIoControl(h, IOCTL_DISK_PERFORMANCE, null_mut(), 0, (&mut perf as *mut DiskPerformance).cast(), size, &mut got, null_mut()) != 0 {
-            let d = new0::<SysDiskDev>();
-            (*d).name = glib::strdup(format!("PhysicalDrive{n}").as_bytes());
-            (*d).read_sectors = perf.bytes_read as u64 / SECTOR_BYTES;
-            (*d).write_sectors = perf.bytes_written as u64 / SECTOR_BYTES;
             let (query, idle) = (perf.query_time as u64, perf.idle_time as u64);
-            (*d).io_ms = if query > idle { (query - idle) / TICKS_PER_MS } else { 0 };
-            glib::g_ptr_array_add(out, d.cast());
+            out.push(SysDiskDev {
+                name: glib::cstring(format!("PhysicalDrive{n}").as_bytes()),
+                read_sectors: perf.bytes_read as u64 / SECTOR_BYTES,
+                write_sectors: perf.bytes_written as u64 / SECTOR_BYTES,
+                io_ms: if query > idle { (query - idle) / TICKS_PER_MS } else { 0 },
+            });
         }
         CloseHandle(h);
     }
@@ -427,8 +422,8 @@ unsafe fn read_disks() -> *mut glib::GPtrArray {
 
 /// The fixed and removable drives with a medium: "C:\", its label, its
 /// filesystem
-unsafe fn read_mounts() -> *mut glib::GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(sysstat_mount_free));
+unsafe fn read_mounts() -> Vec<SysMount> {
+    let mut out = Vec::new();
     let mut drives = [0u16; 512];
     let len = GetLogicalDriveStringsW(drives.len() as u32 - 1, drives.as_mut_ptr());
     if len == 0 || len as usize >= drives.len() {
@@ -455,14 +450,15 @@ unsafe fn read_mounts() -> *mut glib::GPtrArray {
         let mut label = [0u16; MAX_PATH + 1];
         let mut fs = [0u16; MAX_PATH + 1];
         GetVolumeInformationW(d, label.as_mut_ptr(), label.len() as u32, null_mut(), null_mut(), null_mut(), fs.as_mut_ptr(), fs.len() as u32);
-        let m = new0::<SysMount>();
-        (*m).mount_point = wide_to_utf8(d);
-        (*m).device = if label[0] != 0 { wide_to_utf8(label.as_ptr()) } else { glib::strdup(CStr::from_ptr((*m).mount_point).to_bytes()) };
-        (*m).fs_type = wide_to_utf8(fs.as_ptr());
-        (*m).total = total;
-        (*m).avail = avail;
-        (*m).used = if total > free_bytes { total - free_bytes } else { 0 };
-        glib::g_ptr_array_add(out, m.cast());
+        let mount_point = take_cstring(wide_to_utf8(d));
+        out.push(SysMount {
+            device: if label[0] != 0 { take_cstring(wide_to_utf8(label.as_ptr())) } else { mount_point.clone() },
+            mount_point,
+            fs_type: take_cstring(wide_to_utf8(fs.as_ptr())),
+            total,
+            avail,
+            used: if total > free_bytes { total - free_bytes } else { 0 },
+        });
     }
     SetThreadErrorMode(old_mode, null_mut());
     out
@@ -519,8 +515,8 @@ unsafe fn process_user(process: Handle) -> *mut c_char {
 
 /// Every process but the idle one; those of other users (services) may not
 /// open: no times, memory or user then
-unsafe fn read_procs() -> *mut glib::GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(sysstat_proc_free));
+unsafe fn read_procs() -> Vec<SysProc> {
+    let mut out = Vec::new();
     let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if snap == INVALID_HANDLE_VALUE {
         return out;
@@ -531,29 +527,29 @@ unsafe fn read_procs() -> *mut glib::GPtrArray {
     let mut more = Process32FirstW(snap, &mut pe) != 0;
     while more {
         if pe.process_id != 0 {
-            let p = new0::<SysProc>();
-            (*p).pid = pe.process_id as c_int;
-            (*p).name = wide_to_utf8(pe.exe_file.as_ptr());
-            (*p).state = b'?' as c_char;
-            (*p).threads = pe.threads;
+            let mut p = SysProc::default();
+            p.pid = pe.process_id as c_int;
+            p.name = take_cstring(wide_to_utf8(pe.exe_file.as_ptr()));
+            p.state = b'?' as c_char;
+            p.threads = pe.threads;
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pe.process_id);
             if !h.is_null() {
                 let mut t = [FileTime::default(); 4];
                 let [created, exited, kernel, user] = &mut t;
                 if GetProcessTimes(h, created, exited, kernel, user) != 0 {
-                    (*p).cpu_ticks = filetime_u64(*kernel).wrapping_add(filetime_u64(*user));
+                    p.cpu_ticks = filetime_u64(*kernel).wrapping_add(filetime_u64(*user));
                 }
                 let mut pmc: ProcessMemoryCounters = std::mem::zeroed();
                 pmc.cb = std::mem::size_of::<ProcessMemoryCounters>() as u32;
                 if K32GetProcessMemoryInfo(h, &mut pmc, pmc.cb) != 0 {
-                    (*p).rss_pages = pmc.working_set_size as u64 / page;
+                    p.rss_pages = pmc.working_set_size as u64 / page;
                 }
-                (*p).user = process_user(h);
+                p.user = take_cstring(process_user(h));
                 CloseHandle(h);
             } else {
-                (*p).user = glib::strdup(b"");
+                p.user = CString::default();
             }
-            glib::g_ptr_array_add(out, p.cast());
+            out.push(p);
         }
         more = Process32NextW(snap, &mut pe) != 0;
     }
@@ -565,45 +561,47 @@ pub fn available() -> bool {
     true
 }
 
-pub unsafe fn sample(flags: c_int) -> *mut SysSample {
-    let s = new0::<SysSample>();
-    (*s).time_us = g_get_monotonic_time();
-    (*s).cpu = glib::g_array_new(0, 1, std::mem::size_of::<SysCpuTimes>() as u32);
-    (*s).core_percent = glib::g_array_new(0, 1, std::mem::size_of::<f64>() as u32);
-    read_cpus((*s).cpu);
-    read_mem(&mut (*s).mem);
-    (*s).uptime = GetTickCount64() as f64 / 1000.0;
-    (*s).net = read_net();
-    (*s).disks = read_disks();
-    if flags & MOUNTS != 0 {
-        (*s).mounts = read_mounts();
-    }
-    if flags & PROCS != 0 {
-        (*s).procs = read_procs();
-        (*s).tasks_total = (*(*s).procs).len;
+pub fn sample(flags: c_int) -> SysSample {
+    let mut s = SysSample { time_us: gtk4::glib::monotonic_time(), ..Default::default() };
+    // SAFETY: the Win32 readers, into our sample
+    unsafe {
+        read_cpus(&mut s.cpu);
+        read_mem(&mut s.mem);
+        s.uptime = GetTickCount64() as f64 / 1000.0;
+        s.net = read_net();
+        s.disks = read_disks();
+        if flags & MOUNTS != 0 {
+            s.mounts = Some(read_mounts());
+        }
+        if flags & PROCS != 0 {
+            let procs = read_procs();
+            s.tasks_total = procs.len() as c_uint;
+            s.procs = Some(procs);
+        }
     }
     s
 }
 
-pub unsafe fn cpu(all: *mut SysCpuTimes, ncpu: *mut c_uint) -> bool {
-    let Some(t) = cpu_all() else { return false };
-    *all = t;
-    *ncpu = cpu_count();
-    true
+pub fn cpu() -> Option<(SysCpuTimes, c_uint)> {
+    cpu_all().map(|t| (t, cpu_count()))
 }
 
-pub unsafe fn mem(mem: *mut SysMemInfo) -> bool {
-    read_mem(mem)
+pub fn mem(mem: &mut SysMemInfo) -> bool {
+    // SAFETY: our figures
+    unsafe { read_mem(mem) }
 }
 
-pub unsafe fn load(load: *mut c_double) -> bool {
-    for i in 0..3 {
-        *load.add(i) = 0.0;
-    }
+pub fn load(load: &mut [c_double; 3]) -> bool {
+    *load = [0.0; 3];
     false
 }
 
-pub unsafe fn os() -> *mut c_char {
+pub fn os() -> CString {
+    // SAFETY: the version of Windows into our structure
+    unsafe { take_cstring(os_c()) }
+}
+
+unsafe fn os_c() -> *mut c_char {
     // GetVersionEx() reports the version the program was made for
     let f = ntdll_function(c"RtlGetVersion");
     let mut v: OsVersionInfoW = std::mem::zeroed();

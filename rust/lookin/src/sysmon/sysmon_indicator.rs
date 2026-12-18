@@ -57,11 +57,9 @@ fn ensure_css() {
 /// Quick readings (tiny procfs files on Linux): on the main loop
 unsafe extern "C" fn on_tick(data: *mut c_void) -> Gboolean {
     let ind = &mut *(data as *mut Indicator);
-    let mut cur = SysCpuTimes::default();
-    let mut ncpu: c_uint = 1;
-    if sysstat_host_cpu(&mut cur, &mut ncpu) == FALSE {
+    let Some((cur, ncpu)) = sysstat_host_cpu() else {
         return glib::G_SOURCE_CONTINUE;
-    }
+    };
     if !ind.have_prev {
         ind.prev = cur;
         ind.have_prev = true;
@@ -75,11 +73,11 @@ unsafe extern "C" fn on_tick(data: *mut c_void) -> Gboolean {
     glib::g_free(label.cast());
 
     let mut mem = SysMemInfo::default();
-    let have_mem = sysstat_host_mem(&mut mem) != FALSE;
+    let have_mem = sysstat_host_mem(&mut mem);
     let used = glib::g_format_size(if have_mem { sysstat_mem_used(&mem) } else { 0 });
     let total = glib::g_format_size(if have_mem { mem.total } else { 0 });
     let mut load = [0.0f64; 3];
-    let tip: *mut c_char = if sysstat_host_load(load.as_mut_ptr()) != FALSE {
+    let tip: *mut c_char = if sysstat_host_load(&mut load) {
         let format = tr("CPU %.0f%% (%u CPUs) · Load %.2f %.2f %.2f · Memory %s of %s\nClick: System Monitor");
         glib::g_strdup_printf(format.as_ptr(), percent, ncpu, load[0], load[1], load[2], used, total)
     } else {
@@ -141,8 +139,8 @@ pub unsafe extern "C" fn sysmon_indicator_new(app: *mut AppData) -> *mut Widget 
                                                  have_prev: false, timer: 0 }));
     gobject::g_object_set_data_full(btn.cast(), INDICATOR_KEY.as_ptr(), ind.cast(), Some(indicator_free));
 
-    gtk::gtk_widget_set_visible(btn, sysstat_host_available());
-    if sysstat_host_available() != FALSE && glib::g_getenv(c"LOOKIN_SYSMON_FROZEN".as_ptr()).is_null() {
+    gtk::gtk_widget_set_visible(btn, sysstat_host_available() as Gboolean);
+    if sysstat_host_available() && glib::g_getenv(c"LOOKIN_SYSMON_FROZEN".as_ptr()).is_null() {
         on_tick(ind.cast());
         (*ind).timer = glib::g_timeout_add_seconds(PERIOD_SECONDS, Some(on_tick), ind.cast());
     }

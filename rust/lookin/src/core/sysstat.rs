@@ -1,11 +1,11 @@
 //! System statistics of Linux from /proc (core/sysstat.rs): the parsers
 //! of the /proc files, the readers of a /proc root, a whole snapshot and
-//! the rates between two of them. The numbers are read by GLib's
-//! g_ascii_strto*() on the C strings, as the C did.
+//! the rates between two of them. The numbers are read as GLib's
+//! g_ascii_strto*() read them, as the C did.
 
-use crate::glib::{self, GArray, GPtrArray, Gboolean};
+use crate::glib;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr, CString};
+use std::ffi::{c_char, c_double, c_int, c_uint, CStr, CString};
 use std::ptr::null_mut;
 use std::sync::Mutex;
 
@@ -15,8 +15,7 @@ pub const PROCS: c_int = 1 << 0;
 pub const MOUNTS: c_int = 1 << 1;
 
 /// SysCpuTimes: cumulated CPU times of /proc/stat, in clock ticks
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SysCpuTimes {
     pub user: u64,
     pub nice: u64,
@@ -29,8 +28,7 @@ pub struct SysCpuTimes {
 }
 
 /// SysMemInfo: /proc/meminfo, in bytes
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SysMemInfo {
     pub total: u64,
     pub available: u64,
@@ -42,63 +40,63 @@ pub struct SysMemInfo {
 }
 
 /// SysNetDev
-#[repr(C)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SysNetDev {
-    pub name: *mut c_char,
+    pub name: CString,
     pub rx_bytes: u64,
     pub tx_bytes: u64,
 }
 
 /// SysDiskDev
-#[repr(C)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SysDiskDev {
-    pub name: *mut c_char,
+    pub name: CString,
     pub read_sectors: u64,
     pub write_sectors: u64,
     pub io_ms: u64,
 }
 
 /// SysMount
-#[repr(C)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SysMount {
-    pub device: *mut c_char,
-    pub mount_point: *mut c_char,
-    pub fs_type: *mut c_char,
+    pub device: CString,
+    pub mount_point: CString,
+    pub fs_type: CString,
     pub total: u64,
     pub used: u64,
     pub avail: u64,
 }
 
 /// SysProc
-#[repr(C)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SysProc {
     pub pid: c_int,
-    pub name: *mut c_char,
+    pub name: CString,
     pub state: c_char,
     pub cpu_ticks: u64,
     pub rss_pages: u64,
     pub threads: c_uint,
     pub uid: c_uint,
-    pub user: *mut c_char,
+    pub user: CString,
     pub cpu_percent: c_double,
 }
 
-/// SysSample
-#[repr(C)]
+/// SysSample: a snapshot (mounts and procs only when asked for)
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SysSample {
     pub time_us: i64,
-    pub cpu: *mut GArray,
+    pub cpu: Vec<SysCpuTimes>, // all, then each CPU
     pub mem: SysMemInfo,
     pub load: [c_double; 3],
     pub tasks_running: c_uint,
     pub tasks_total: c_uint,
     pub uptime: c_double,
-    pub net: *mut GPtrArray,
-    pub disks: *mut GPtrArray,
-    pub mounts: *mut GPtrArray,
-    pub procs: *mut GPtrArray,
+    pub net: Vec<SysNetDev>,
+    pub disks: Vec<SysDiskDev>,
+    pub mounts: Option<Vec<SysMount>>,
+    pub procs: Option<Vec<SysProc>>,
     pub cpu_percent: c_double,
-    pub core_percent: *mut GArray,
+    pub core_percent: Vec<c_double>,
     pub net_rx_rate: c_double,
     pub net_tx_rate: c_double,
     pub disk_read_rate: c_double,
@@ -106,43 +104,29 @@ pub struct SysSample {
     pub disk_busy: c_double,
 }
 
-pub type KeepFn = unsafe extern "C" fn(name: *const c_char, data: *mut c_void) -> Gboolean;
-
-extern "C" {
-    fn g_ascii_strtoull(s: *const c_char, end: *mut *mut c_char, base: c_uint) -> u64;
-    fn g_ascii_strtoll(s: *const c_char, end: *mut *mut c_char, base: c_uint) -> i64;
-    fn g_array_set_size(array: *mut GArray, length: c_uint) -> *mut GArray;
-    fn g_array_unref(array: *mut GArray);
-    fn g_get_monotonic_time() -> i64;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_file_get_contents(filename: *const c_char, contents: *mut *mut c_char, length: *mut usize, error: *mut *mut c_void) -> Gboolean;
-    fn g_ptr_array_remove_index(array: *mut GPtrArray, index: c_uint) -> *mut c_void;
-}
-
 fn blank(c: u8) -> bool {
     c == b' ' || c == b'\t'
 }
 
-/// The byte at p (C string)
-unsafe fn at(p: *const c_char) -> u8 {
-    *p as u8
+/// The byte at i, 0 past the end (the NUL of the C string it was)
+fn at(s: &[u8], i: usize) -> u8 {
+    s.get(i).copied().unwrap_or(0)
 }
 
-/// The unsigned number at *p, which moves past it and the blanks before it
-unsafe fn next_u64(p: &mut *const c_char) -> u64 {
-    let mut s = *p;
-    while blank(at(s)) {
-        s = s.add(1);
+/// The unsigned number at *p in s (g_ascii_strtoull()), which moves past it
+/// and the blanks before it
+fn next_u64(s: &[u8], p: &mut usize) -> u64 {
+    while blank(at(s, *p)) {
+        *p += 1;
     }
-    let mut end: *mut c_char = null_mut();
-    let v = g_ascii_strtoull(s, &mut end, 10);
-    *p = if end.cast_const() == s || end.is_null() { s } else { end };
+    let (v, read) = glib::ascii_strtoull(&s[(*p).min(s.len())..], 10);
+    *p += read;
     v
 }
 
-/// The lines of text (g_strsplit(text, "\n", -1)) as C strings
-unsafe fn lines(text: *const c_char) -> Vec<CString> {
-    CStr::from_ptr(text).to_bytes().split(|&b| b == b'\n').map(|l| CString::new(l).unwrap_or_default()).collect()
+/// The lines of text (g_strsplit(text, "\n", -1)), cut at a NUL
+fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
+    glib::until_nul(text).split(|&b| b == b'\n')
 }
 
 /// g_ascii_isspace() (g_strstrip()): not \v
@@ -154,37 +138,33 @@ fn ascii_space(c: u8) -> bool {
 // CPU, memory, load
 // ---------------------------------------------------------------------------
 
-/// # Safety
-/// `text` NULL or a C string, `out` NULL or a GArray of SysCpuTimes.
-pub unsafe extern "C" fn sysstat_parse_cpu(text: *const c_char, out: *mut GArray) -> Gboolean {
-    if text.is_null() || out.is_null() {
-        return 0;
-    }
+/// The "cpu" lines of /proc/stat added to out (all, then each CPU): false
+/// when there is none
+pub fn sysstat_parse_cpu(text: &[u8], out: &mut Vec<SysCpuTimes>) -> bool {
     let mut found = false;
     for l in lines(text) {
-        let b = l.as_bytes();
-        if !b.starts_with(b"cpu") {
+        if !l.starts_with(b"cpu") {
             continue;
         }
-        let mut p = l.as_ptr().add(3);
-        let total = blank(at(p));
-        if !total && !at(p).is_ascii_digit() {
+        let mut p = 3;
+        let total = blank(at(l, p));
+        if !total && !at(l, p).is_ascii_digit() {
             continue;
         }
         if total == found {
             continue; // the "cpu" line comes first, once
         }
-        while at(p).is_ascii_digit() {
-            p = p.add(1);
+        while at(l, p).is_ascii_digit() {
+            p += 1;
         }
         let mut t = SysCpuTimes::default();
         for f in [&mut t.user, &mut t.nice, &mut t.system, &mut t.idle, &mut t.iowait, &mut t.irq, &mut t.softirq, &mut t.steal] {
-            *f = next_u64(&mut p);
+            *f = next_u64(l, &mut p);
         }
-        glib::g_array_append_vals(out, (&t as *const SysCpuTimes).cast(), 1);
+        out.push(t);
         found = true;
     }
-    found as Gboolean
+    found
 }
 
 fn cpu_total(t: &SysCpuTimes) -> u64 {
@@ -195,13 +175,9 @@ fn cpu_idle(t: &SysCpuTimes) -> u64 {
     t.idle.wrapping_add(t.iowait)
 }
 
-/// # Safety
-/// `prev` and `cur` NULL or times.
-pub unsafe extern "C" fn sysstat_cpu_elapsed(prev: *const SysCpuTimes, cur: *const SysCpuTimes) -> u64 {
-    if prev.is_null() || cur.is_null() {
-        return 0;
-    }
-    let (a, b) = (cpu_total(&*prev), cpu_total(&*cur));
+/// The ticks from prev to cur
+pub fn sysstat_cpu_elapsed(prev: &SysCpuTimes, cur: &SysCpuTimes) -> u64 {
+    let (a, b) = (cpu_total(prev), cpu_total(cur));
     if b > a {
         b - a
     } else {
@@ -209,33 +185,27 @@ pub unsafe extern "C" fn sysstat_cpu_elapsed(prev: *const SysCpuTimes, cur: *con
     }
 }
 
-/// # Safety
-/// As sysstat_cpu_elapsed().
-pub unsafe extern "C" fn sysstat_cpu_percent(prev: *const SysCpuTimes, cur: *const SysCpuTimes) -> c_double {
+/// The busy share of the ticks from prev to cur, in percent
+pub fn sysstat_cpu_percent(prev: &SysCpuTimes, cur: &SysCpuTimes) -> c_double {
     let elapsed = sysstat_cpu_elapsed(prev, cur);
     if elapsed == 0 {
         return 0.0;
     }
-    let (i0, i1) = (cpu_idle(&*prev), cpu_idle(&*cur));
+    let (i0, i1) = (cpu_idle(prev), cpu_idle(cur));
     let idle = if i1 > i0 { i1 - i0 } else { 0 }.min(elapsed);
     100.0 * (elapsed - idle) as f64 / elapsed as f64
 }
 
-/// # Safety
-/// `text` NULL or a C string, `out` NULL or a location.
-pub unsafe extern "C" fn sysstat_parse_meminfo(text: *const c_char, out: *mut SysMemInfo) -> Gboolean {
-    if text.is_null() || out.is_null() {
-        return 0;
-    }
-    let o = &mut *out;
+/// /proc/meminfo into out (reset first): false without MemTotal
+pub fn sysstat_parse_meminfo(text: &[u8], out: &mut SysMemInfo) -> bool {
+    let o = out;
     *o = SysMemInfo::default();
     let (mut have_total, mut have_avail) = (false, false);
     let mut sreclaimable = 0u64;
-    for l in lines(text) {
-        let b = l.as_bytes();
+    for b in lines(text) {
         let Some(colon) = b.iter().position(|&c| c == b':') else { continue };
-        let mut p = l.as_ptr().add(colon + 1);
-        let v = next_u64(&mut p).wrapping_mul(1024); // kB
+        let mut p = colon + 1;
+        let v = next_u64(b, &mut p).wrapping_mul(1024); // kB
         match &b[..colon] {
             b"MemTotal" => {
                 o.total = v;
@@ -258,80 +228,49 @@ pub unsafe extern "C" fn sysstat_parse_meminfo(text: *const c_char, out: *mut Sy
     if !have_avail {
         o.available = o.total.min(o.free.wrapping_add(o.buffers).wrapping_add(o.cached));
     }
-    have_total as Gboolean
+    have_total
 }
 
-/// # Safety
-/// `mem` NULL or memory figures.
-pub unsafe extern "C" fn sysstat_mem_used(mem: *const SysMemInfo) -> u64 {
-    if mem.is_null() || (*mem).available > (*mem).total {
+/// The memory in use
+pub fn sysstat_mem_used(mem: &SysMemInfo) -> u64 {
+    if mem.available > mem.total {
         return 0;
     }
-    (*mem).total - (*mem).available
+    mem.total - mem.available
 }
 
-/// # Safety
-/// `text` NULL or a C string, the others NULL or locations (load: 3).
-pub unsafe extern "C" fn sysstat_parse_loadavg(text: *const c_char, load: *mut c_double, running: *mut c_uint, total: *mut c_uint) -> Gboolean {
-    if text.is_null() {
-        return 0;
-    }
-    let mut p = text;
-    for i in 0..3 {
-        let mut end: *mut c_char = null_mut();
-        let v = glib::g_ascii_strtod(p, &mut end);
-        if end.cast_const() == p {
-            return 0;
+/// /proc/loadavg: the three loads (each set once read: some may be set
+/// on a failure), the tasks running and their total
+pub fn sysstat_parse_loadavg(text: &[u8], load: &mut [c_double; 3], running: &mut c_uint, total: &mut c_uint) -> bool {
+    let text = glib::until_nul(text);
+    let mut p = 0;
+    for l in load.iter_mut() {
+        let (v, read) = glib::ascii_strtod(&text[p..]);
+        if read == 0 {
+            return false;
         }
-        if !load.is_null() {
-            *load.add(i) = v;
-        }
-        p = end;
+        *l = v;
+        p += read;
     }
-    let mut q = p;
-    let r = next_u64(&mut q) as c_uint;
+    let r = next_u64(text, &mut p) as c_uint;
     let mut t = 0;
-    if at(q) == b'/' {
-        q = q.add(1);
-        t = next_u64(&mut q) as c_uint;
+    if at(text, p) == b'/' {
+        p += 1;
+        t = next_u64(text, &mut p) as c_uint;
     }
-    if !running.is_null() {
-        *running = r;
-    }
-    if !total.is_null() {
-        *total = t;
-    }
-    1
+    *running = r;
+    *total = t;
+    true
 }
 
 // ---------------------------------------------------------------------------
 // Network and disks
 // ---------------------------------------------------------------------------
 
-/// # Safety
-/// `dev` NULL or a SysNetDev.
-pub unsafe extern "C" fn sysstat_net_dev_free(dev: *mut c_void) {
-    let d = dev.cast::<SysNetDev>();
-    if d.is_null() {
-        return;
-    }
-    glib::g_free((*d).name.cast());
-    glib::g_free(d.cast());
-}
-
-unsafe fn new0<T>() -> *mut T {
-    glib::g_malloc0(std::mem::size_of::<T>()).cast()
-}
-
-/// # Safety
-/// `text` NULL or a C string.
-pub unsafe extern "C" fn sysstat_parse_netdev(text: *const c_char) -> *mut GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(sysstat_net_dev_free));
-    if text.is_null() {
-        return out;
-    }
-    for l in lines(text) {
-        let b = l.as_bytes();
+/// /proc/net/dev: the interfaces but lo
+pub fn sysstat_parse_netdev(text: &[u8]) -> Vec<SysNetDev> {
+    let mut out = Vec::new();
+    for b in lines(text) {
         let Some(colon) = b.iter().position(|&c| c == b':') else { continue }; // the two header lines
         let raw = &b[..colon];
         let start = raw.iter().position(|&c| !ascii_space(c)).unwrap_or(raw.len());
@@ -340,79 +279,57 @@ pub unsafe extern "C" fn sysstat_parse_netdev(text: *const c_char) -> *mut GPtrA
         if name.is_empty() || name.contains(&b'|') || name == b"lo" {
             continue;
         }
-        let mut p = l.as_ptr().add(colon + 1);
-        let d = new0::<SysNetDev>();
-        (*d).name = glib::strdup(name);
-        (*d).rx_bytes = next_u64(&mut p);
+        let mut p = colon + 1;
+        let mut d = SysNetDev { name: glib::cstring(name), ..Default::default() };
+        d.rx_bytes = next_u64(b, &mut p);
         for _ in 0..7 {
-            next_u64(&mut p); // packets errs drop fifo frame compressed multicast
+            next_u64(b, &mut p); // packets errs drop fifo frame compressed multicast
         }
-        (*d).tx_bytes = next_u64(&mut p);
-        glib::g_ptr_array_add(out, d.cast());
+        d.tx_bytes = next_u64(b, &mut p);
+        out.push(d);
     }
     out
-}
-
-/// # Safety
-/// `dev` NULL or a SysDiskDev.
-pub unsafe extern "C" fn sysstat_disk_dev_free(dev: *mut c_void) {
-    let d = dev.cast::<SysDiskDev>();
-    if d.is_null() {
-        return;
-    }
-    glib::g_free((*d).name.cast());
-    glib::g_free(d.cast());
 }
 
 fn keep_default_name(name: &[u8]) -> bool {
     !name.starts_with(b"loop") && !name.starts_with(b"ram")
 }
 
-unsafe extern "C" fn keep_default(name: *const c_char, _data: *mut c_void) -> Gboolean {
-    keep_default_name(CStr::from_ptr(name).to_bytes()) as Gboolean
-}
-
-/// # Safety
-/// `text` NULL or a C string, `keep` NULL or a function taking `data`.
-pub unsafe extern "C" fn sysstat_parse_diskstats(text: *const c_char, keep: Option<KeepFn>, data: *mut c_void) -> *mut GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(sysstat_disk_dev_free));
-    if text.is_null() {
-        return out;
-    }
-    let keep = keep.unwrap_or(keep_default);
+/// /proc/diskstats: the devices keep accepts (None: all but the loop and
+/// ram devices)
+pub fn sysstat_parse_diskstats(text: &[u8], keep: Option<&dyn Fn(&[u8]) -> bool>) -> Vec<SysDiskDev> {
+    let mut out = Vec::new();
     for l in lines(text) {
-        let mut p = l.as_ptr();
-        next_u64(&mut p); // major
-        next_u64(&mut p); // minor
-        while blank(at(p)) {
-            p = p.add(1);
+        let mut p = 0;
+        next_u64(l, &mut p); // major
+        next_u64(l, &mut p); // minor
+        while blank(at(l, p)) {
+            p += 1;
         }
         let mut name_end = p;
-        while at(name_end) != 0 && !blank(at(name_end)) {
-            name_end = name_end.add(1);
+        while at(l, name_end) != 0 && !blank(at(l, name_end)) {
+            name_end += 1;
         }
         if name_end == p {
             continue;
         }
-        let name = glib::strdup(std::slice::from_raw_parts(p.cast::<u8>(), name_end.offset_from(p) as usize));
-        if keep(name, data) == 0 {
-            glib::g_free(name.cast());
+        let name = &l[p..name_end];
+        if !keep.map_or_else(|| keep_default_name(name), |k| k(name)) {
             continue;
         }
         p = name_end;
-        let d = new0::<SysDiskDev>();
-        (*d).name = name;
-        next_u64(&mut p); // reads completed
-        next_u64(&mut p); // reads merged
-        (*d).read_sectors = next_u64(&mut p);
-        next_u64(&mut p); // ms reading
-        next_u64(&mut p); // writes completed
-        next_u64(&mut p); // writes merged
-        (*d).write_sectors = next_u64(&mut p);
-        next_u64(&mut p); // ms writing
-        next_u64(&mut p); // I/Os in progress
-        (*d).io_ms = next_u64(&mut p);
-        glib::g_ptr_array_add(out, d.cast());
+        let mut d = SysDiskDev { name: glib::cstring(name), ..Default::default() };
+        next_u64(l, &mut p); // reads completed
+        next_u64(l, &mut p); // reads merged
+        d.read_sectors = next_u64(l, &mut p);
+        next_u64(l, &mut p); // ms reading
+        next_u64(l, &mut p); // writes completed
+        next_u64(l, &mut p); // writes merged
+        d.write_sectors = next_u64(l, &mut p);
+        next_u64(l, &mut p); // ms writing
+        next_u64(l, &mut p); // I/Os in progress
+        d.io_ms = next_u64(l, &mut p);
+        out.push(d);
     }
     out
 }
@@ -420,19 +337,6 @@ pub unsafe extern "C" fn sysstat_parse_diskstats(text: *const c_char, keep: Opti
 // ---------------------------------------------------------------------------
 // Mounts
 // ---------------------------------------------------------------------------
-
-/// # Safety
-/// `mount` NULL or a SysMount.
-pub unsafe extern "C" fn sysstat_mount_free(mount: *mut c_void) {
-    let m = mount.cast::<SysMount>();
-    if m.is_null() {
-        return;
-    }
-    glib::g_free((*m).device.cast());
-    glib::g_free((*m).mount_point.cast());
-    glib::g_free((*m).fs_type.cast());
-    glib::g_free(m.cast());
-}
 
 /// A field of /proc/self/mounts: octal escapes (\040 for a space) decoded;
 /// cut at a NUL as the C string it was
@@ -455,15 +359,12 @@ fn unescape_field(s: &[u8]) -> Vec<u8> {
     out
 }
 
-/// # Safety
-/// `text` NULL or a C string.
-pub unsafe extern "C" fn sysstat_parse_mounts(text: *const c_char) -> *mut GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(sysstat_mount_free));
-    if text.is_null() {
-        return out;
-    }
+/// /proc/self/mounts: the devices (a path) but squashfs, each device and
+/// mount point once
+pub fn sysstat_parse_mounts(text: &[u8]) -> Vec<SysMount> {
+    let mut out = Vec::new();
     let mut seen: HashSet<(u8, Vec<u8>)> = HashSet::new();
-    for l in CStr::from_ptr(text).to_bytes().split(|&b| b == b'\n') {
+    for l in lines(text) {
         // g_strsplit_set(line, " \t", 4): no field for an empty line
         if l.is_empty() {
             continue;
@@ -480,96 +381,82 @@ pub unsafe extern "C" fn sysstat_parse_mounts(text: *const c_char) -> *mut GPtrA
         }
         seen.insert(dk);
         seen.insert(mk);
-        let m = new0::<SysMount>();
-        (*m).device = glib::strdup(&dev);
-        (*m).mount_point = glib::strdup(&dir);
-        (*m).fs_type = glib::strdup(f[2]);
-        glib::g_ptr_array_add(out, m.cast());
+        out.push(SysMount { device: glib::cstring(&dev), mount_point: glib::cstring(&dir), fs_type: glib::cstring(f[2]), ..Default::default() });
     }
     out
 }
 
-/// # Safety
-/// `mount` NULL or a SysMount.
-pub unsafe extern "C" fn sysstat_mount_fill(mount: *mut SysMount) -> Gboolean {
-    if mount.is_null() || (*mount).mount_point.is_null() {
-        return 0;
+/// statvfs() of the mount point
+#[cfg(unix)]
+fn statvfs(path: &CStr) -> Option<libc::statvfs> {
+    // SAFETY: a C string; st is written by statvfs()
+    unsafe {
+        let mut st: libc::statvfs = std::mem::zeroed();
+        (libc::statvfs(path.as_ptr(), &mut st) == 0).then_some(st)
     }
+}
+
+/// The sizes of a mount (statvfs()): false when they cannot be read
+pub fn sysstat_mount_fill(mount: &mut SysMount) -> bool {
     #[cfg(unix)]
     {
-        let mut st: libc::statvfs = std::mem::zeroed();
-        if libc::statvfs((*mount).mount_point, &mut st) != 0 {
-            return 0;
-        }
+        let Some(st) = statvfs(&mount.mount_point) else { return false };
         let unit = if st.f_frsize != 0 { st.f_frsize as u64 } else { st.f_bsize as u64 };
-        (*mount).total = (st.f_blocks as u64).wrapping_mul(unit);
-        (*mount).avail = (st.f_bavail as u64).wrapping_mul(unit);
+        mount.total = (st.f_blocks as u64).wrapping_mul(unit);
+        mount.avail = (st.f_bavail as u64).wrapping_mul(unit);
         let free_bytes = (st.f_bfree as u64).wrapping_mul(unit);
-        (*mount).used = if (*mount).total > free_bytes { (*mount).total - free_bytes } else { 0 };
-        1
+        mount.used = if mount.total > free_bytes { mount.total - free_bytes } else { 0 };
+        true
     }
     #[cfg(not(unix))]
-    0
+    {
+        let _ = mount;
+        false
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Processes
 // ---------------------------------------------------------------------------
 
-/// # Safety
-/// `proc_` NULL or a SysProc.
-pub unsafe extern "C" fn sysstat_proc_free(proc_: *mut c_void) {
-    let p = proc_.cast::<SysProc>();
-    if p.is_null() {
-        return;
-    }
-    glib::g_free((*p).name.cast());
-    glib::g_free((*p).user.cast());
-    glib::g_free(p.cast());
-}
-
-/// # Safety
-/// `text` NULL or a C string, `out` NULL or a SysProc.
-pub unsafe extern "C" fn sysstat_parse_pid_stat(text: *const c_char, out: *mut SysProc) -> Gboolean {
-    if text.is_null() || out.is_null() {
-        return 0;
-    }
-    let b = CStr::from_ptr(text).to_bytes();
+/// /proc/<pid>/stat into out (pid, name, state, times, threads, rss):
+/// false when it is not one
+pub fn sysstat_parse_pid_stat(text: &[u8], out: &mut SysProc) -> bool {
+    let b = glib::until_nul(text);
     let (Some(open), Some(close)) = (b.iter().position(|&c| c == b'('), b.iter().rposition(|&c| c == b')')) else {
-        return 0;
+        return false;
     };
     if close < open {
-        return 0;
+        return false;
     }
-    let mut p = text;
-    let pid = next_u64(&mut p) as c_int;
+    let mut p = 0;
+    let pid = next_u64(b, &mut p) as c_int;
     if pid <= 0 {
-        return 0;
+        return false;
     }
-    let name = glib::strdup(&glib::make_valid(&b[open + 1..close]));
-    let mut p = text.add(close + 1);
-    while blank(at(p)) {
-        p = p.add(1);
+    let name = glib::cstring(&glib::make_valid(&b[open + 1..close]));
+    let mut p = close + 1;
+    while blank(at(b, p)) {
+        p += 1;
     }
-    let state = if at(p) != 0 { *p } else { b'?' as c_char };
-    if at(p) != 0 {
-        p = p.add(1);
+    let state = if at(b, p) != 0 { at(b, p) as c_char } else { b'?' as c_char };
+    if at(b, p) != 0 {
+        p += 1;
     }
     // Fields after the state, numbered as in proc(5): ppid is 4
     let (mut utime, mut stime, mut threads, mut rss) = (0u64, 0u64, 0u64, 0u64);
     for field in 4..=24 {
-        while blank(at(p)) {
-            p = p.add(1);
+        while blank(at(b, p)) {
+            p += 1;
         }
-        if at(p) == 0 {
+        if at(b, p) == 0 {
             break;
         }
-        let mut end: *mut c_char = null_mut();
-        let v = g_ascii_strtoll(p, &mut end, 10);
-        if end.cast_const() == p {
+        let (v, read) = glib::ascii_strtoll(&b[p..]);
+        if read == 0 {
             break;
         }
-        p = end;
+        p += read;
         let u = if v > 0 { v as u64 } else { 0 };
         match field {
             14 => utime = u,
@@ -579,29 +466,27 @@ pub unsafe extern "C" fn sysstat_parse_pid_stat(text: *const c_char, out: *mut S
             _ => {}
         }
     }
-    let o = &mut *out;
-    glib::g_free(o.name.cast());
-    o.pid = pid;
-    o.name = name;
-    o.state = state;
-    o.cpu_ticks = utime.wrapping_add(stime);
-    o.threads = threads as c_uint;
-    o.rss_pages = rss;
-    1
+    out.pid = pid;
+    out.name = name;
+    out.state = state;
+    out.cpu_ticks = utime.wrapping_add(stime);
+    out.threads = threads as c_uint;
+    out.rss_pages = rss;
+    true
 }
 
 /// User names by uid, shared by the worker threads
 static USER_NAMES: Mutex<Option<HashMap<u32, Vec<u8>>>> = Mutex::new(None);
 
-fn user_name(uid: u32) -> *mut c_char {
+fn user_name(uid: u32) -> CString {
     let mut names = USER_NAMES.lock().unwrap_or_else(|e| e.into_inner());
     let names = names.get_or_insert_with(HashMap::new);
     if let Some(known) = names.get(&uid) {
-        return glib::strdup(known);
+        return glib::cstring(known);
     }
     let name = passwd_name(uid).unwrap_or_else(|| uid.to_string().into_bytes());
     names.insert(uid, name.clone());
-    glib::strdup(&name)
+    glib::cstring(&name)
 }
 
 /// The account name of uid (getpwuid_r() with the C's 1 KiB buffer)
@@ -629,57 +514,48 @@ fn all_digits(s: &[u8]) -> bool {
 }
 
 /// g_build_filename(a, b)
-unsafe fn build(a: &CStr, b: &CStr) -> CString {
-    let p = g_build_filename(a.as_ptr(), b.as_ptr(), std::ptr::null::<c_char>());
-    let s = CStr::from_ptr(p).to_owned();
-    glib::g_free(p.cast());
-    s
+fn build(a: &[u8], b: &[u8]) -> Vec<u8> {
+    glib::build_filename(a, b)
 }
 
-/// The text of a file, as the C string g_file_get_contents() gave
-unsafe fn get_contents(path: &CStr) -> Option<CString> {
-    let mut text: *mut c_char = null_mut();
-    if g_file_get_contents(path.as_ptr(), &mut text, null_mut(), null_mut()) == 0 {
-        return None;
-    }
-    let s = CStr::from_ptr(text).to_owned();
-    glib::g_free(text.cast());
-    Some(s)
+/// The text of a file, cut at a NUL as the C string g_file_get_contents()
+/// gave
+fn get_contents(path: &[u8]) -> Option<Vec<u8>> {
+    let mut text = std::fs::read(glib::path_from_bytes(path)).ok()?;
+    let len = glib::until_nul(&text).len();
+    text.truncate(len);
+    Some(text)
 }
 
 /// The names of a folder (g_dir_open(), in its order)
-fn dir_names(path: &CStr) -> Option<Vec<Vec<u8>>> {
-    let rd = std::fs::read_dir(glib::path_from_bytes(path.to_bytes())).ok()?;
+fn dir_names(path: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let rd = std::fs::read_dir(glib::path_from_bytes(path)).ok()?;
     Some(rd.filter_map(|e| e.ok()).map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned()).collect())
 }
 
-fn proc_root_or_default(proc_root: *const c_char) -> CString {
-    // SAFETY: NULL or a C string
-    unsafe { glib::cstr(proc_root) }.map_or_else(|| c"/proc".to_owned(), glib::cstring)
+fn proc_root_or_default(proc_root: Option<&[u8]>) -> Vec<u8> {
+    proc_root.unwrap_or(b"/proc").to_vec()
 }
 
-/// # Safety
-/// `proc_root` NULL or a C string.
-pub unsafe extern "C" fn sysstat_read_procs(proc_root: *const c_char) -> *mut GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(sysstat_proc_free));
+/// The processes of a /proc root (None: /proc)
+pub fn sysstat_read_procs(proc_root: Option<&[u8]>) -> Vec<SysProc> {
+    let mut out = Vec::new();
     let root = proc_root_or_default(proc_root);
     let Some(names) = dir_names(&root) else { return out };
     for entry in names {
         if !all_digits(&entry) {
             continue;
         }
-        let pid_dir = build(&root, &glib::cstring(&entry));
-        let stat_path = build(&pid_dir, c"stat");
+        let pid_dir = build(&root, &entry);
+        let stat_path = build(&pid_dir, b"stat");
         if let Some(text) = get_contents(&stat_path) {
-            let p = new0::<SysProc>();
-            if sysstat_parse_pid_stat(text.as_ptr(), p) != 0 {
-                if let Ok(md) = std::fs::metadata(glib::path_from_bytes(pid_dir.to_bytes())) {
-                    (*p).uid = file_uid(&md);
+            let mut p = SysProc::default();
+            if sysstat_parse_pid_stat(&text, &mut p) {
+                if let Ok(md) = std::fs::metadata(glib::path_from_bytes(&pid_dir)) {
+                    p.uid = file_uid(&md);
                 }
-                (*p).user = user_name((*p).uid);
-                glib::g_ptr_array_add(out, p.cast());
-            } else {
-                sysstat_proc_free(p.cast());
+                p.user = user_name(p.uid);
+                out.push(p);
             }
         }
     }
@@ -696,7 +572,7 @@ fn file_uid(_md: &std::fs::Metadata) -> u32 {
     0
 }
 
-unsafe fn read_file(root: &CStr, name: &CStr) -> Option<CString> {
+fn read_file(root: &[u8], name: &[u8]) -> Option<Vec<u8>> {
     get_contents(&build(root, name))
 }
 
@@ -704,75 +580,67 @@ fn is_dir(path: &[u8]) -> bool {
     std::fs::metadata(glib::path_from_bytes(path)).is_ok_and(|m| m.is_dir())
 }
 
-/// # Safety
-/// `proc_root` NULL or a C string.
-pub unsafe extern "C" fn sysstat_available(proc_root: *const c_char) -> Gboolean {
-    let path = build(&proc_root_or_default(proc_root), c"stat");
-    std::fs::metadata(glib::path_from_bytes(path.to_bytes())).is_ok_and(|m| m.is_file()) as Gboolean
+/// Whether a /proc root (None: /proc) has the statistics
+pub fn sysstat_available(proc_root: Option<&[u8]>) -> bool {
+    let path = build(&proc_root_or_default(proc_root), b"stat");
+    std::fs::metadata(glib::path_from_bytes(&path)).is_ok_and(|m| m.is_file())
 }
 
 /// A whole physical disk of /sys/block: not a loop or ram device, and not
 /// built on other devices (device mapper, RAID), whose I/O is already
 /// counted on the disks under it
-unsafe extern "C" fn keep_sys_block(name: *const c_char, _data: *mut c_void) -> Gboolean {
-    let n = CStr::from_ptr(name);
-    if !keep_default_name(n.to_bytes()) {
-        return 0;
+fn keep_sys_block(name: &[u8]) -> bool {
+    if !keep_default_name(name) {
+        return false;
     }
-    let dir = build(c"/sys/block", n);
-    let mut keep = is_dir(dir.to_bytes());
+    let dir = build(b"/sys/block", name);
+    let mut keep = is_dir(&dir);
     if keep {
-        let slaves = build(&dir, c"slaves");
+        let slaves = build(&dir, b"slaves");
         if let Some(names) = dir_names(&slaves) {
             if !names.is_empty() {
                 keep = false;
             }
         }
     }
-    keep as Gboolean
+    keep
 }
 
-/// # Safety
-/// `proc_root` NULL or a C string.
-pub unsafe extern "C" fn sysstat_sample(proc_root: *const c_char, flags: c_int) -> *mut SysSample {
-    let real = proc_root.is_null() || CStr::from_ptr(proc_root) == c"/proc";
+/// A snapshot of a /proc root (None: /proc); flags: PROCS, MOUNTS
+pub fn sysstat_sample(proc_root: Option<&[u8]>, flags: c_int) -> SysSample {
+    let real = proc_root.is_none_or(|r| glib::until_nul(r) == b"/proc");
     let root = proc_root_or_default(proc_root);
-    let s = new0::<SysSample>();
-    (*s).time_us = g_get_monotonic_time();
-    (*s).cpu = glib::g_array_new(0, 1, std::mem::size_of::<SysCpuTimes>() as u32);
-    (*s).core_percent = glib::g_array_new(0, 1, std::mem::size_of::<f64>() as u32);
-    let text_ptr = |t: &Option<CString>| t.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
+    let mut s = SysSample { time_us: gtk4::glib::monotonic_time(), ..Default::default() };
 
-    let text = read_file(&root, c"stat");
-    sysstat_parse_cpu(text_ptr(&text), (*s).cpu);
-    let text = read_file(&root, c"meminfo");
-    sysstat_parse_meminfo(text_ptr(&text), &mut (*s).mem);
-    let text = read_file(&root, c"loadavg");
-    sysstat_parse_loadavg(text_ptr(&text), (*s).load.as_mut_ptr(), &mut (*s).tasks_running, &mut (*s).tasks_total);
-    if let Some(text) = read_file(&root, c"uptime") {
-        (*s).uptime = glib::g_ascii_strtod(text.as_ptr(), null_mut());
+    if let Some(text) = read_file(&root, b"stat") {
+        sysstat_parse_cpu(&text, &mut s.cpu);
     }
-    let text = read_file(&root, c"net/dev");
-    (*s).net = sysstat_parse_netdev(text_ptr(&text));
-    let text = read_file(&root, c"diskstats");
+    if let Some(text) = read_file(&root, b"meminfo") {
+        sysstat_parse_meminfo(&text, &mut s.mem);
+    }
+    if let Some(text) = read_file(&root, b"loadavg") {
+        sysstat_parse_loadavg(&text, &mut s.load, &mut s.tasks_running, &mut s.tasks_total);
+    }
+    if let Some(text) = read_file(&root, b"uptime") {
+        s.uptime = glib::ascii_strtod(&text).0;
+    }
+    if let Some(text) = read_file(&root, b"net/dev") {
+        s.net = sysstat_parse_netdev(&text);
+    }
+    let text = read_file(&root, b"diskstats");
     let sys_block = real && is_dir(b"/sys/block");
-    (*s).disks = sysstat_parse_diskstats(text_ptr(&text), if sys_block { Some(keep_sys_block) } else { None }, null_mut());
+    if let Some(text) = text {
+        s.disks = sysstat_parse_diskstats(&text, if sys_block { Some(&keep_sys_block) } else { None });
+    }
 
     if flags & MOUNTS != 0 {
-        let text = read_file(&root, c"self/mounts");
-        (*s).mounts = sysstat_parse_mounts(text_ptr(&text));
-        let mut i = 0;
-        while i < (*(*s).mounts).len {
-            let m = *(*(*s).mounts).pdata.add(i as usize) as *mut SysMount;
-            if !real || (sysstat_mount_fill(m) != 0 && (*m).total > 0) {
-                i += 1;
-            } else {
-                g_ptr_array_remove_index((*s).mounts, i);
-            }
-        }
+        let text = read_file(&root, b"self/mounts");
+        let mut mounts = text.map(|t| sysstat_parse_mounts(&t)).unwrap_or_default();
+        mounts.retain_mut(|m| !real || (sysstat_mount_fill(m) && m.total > 0));
+        s.mounts = Some(mounts);
     }
     if flags & PROCS != 0 {
-        (*s).procs = sysstat_read_procs(root.as_ptr());
+        s.procs = Some(sysstat_read_procs(Some(&root)));
     }
     s
 }
@@ -802,93 +670,63 @@ fn gmax(a: f64, b: f64) -> f64 {
     }
 }
 
-/// # Safety
-/// `cur` NULL or a sample, `prev` NULL or one read earlier.
-pub unsafe extern "C" fn sysstat_sample_rates(cur: *mut SysSample, prev: *const SysSample) {
-    if cur.is_null() {
-        return;
-    }
-    let c = &mut *cur;
-    let ncur = (*c.cpu).len;
-    g_array_set_size(c.core_percent, if ncur > 0 { ncur - 1 } else { 0 });
-    if prev.is_null() || (*(*prev).cpu).len == 0 || ncur == 0 {
-        return;
-    }
-    let pv = &*prev;
+/// The rates of cur since prev (None: the per-core array sized only)
+pub fn sysstat_sample_rates(cur: &mut SysSample, prev: Option<&SysSample>) {
+    let c = cur;
+    let ncur = c.cpu.len();
+    c.core_percent.resize(ncur.saturating_sub(1), 0.0);
+    let Some(pv) = prev.filter(|p| !p.cpu.is_empty() && ncur > 0) else { return };
     let seconds = c.time_us.wrapping_sub(pv.time_us) as f64 / USEC_PER_SEC;
 
-    let cpu0 = glib::array_items::<SysCpuTimes>(pv.cpu);
-    let cpu1 = glib::array_items::<SysCpuTimes>(c.cpu);
-    let (all0, all1) = (&cpu0[0] as *const SysCpuTimes, &cpu1[0] as *const SysCpuTimes);
+    let (cpu0, cpu1) = (&pv.cpu, &c.cpu);
+    let (all0, all1) = (&cpu0[0], &cpu1[0]);
     c.cpu_percent = sysstat_cpu_percent(all0, all1);
-    let cores = (*c.core_percent).data.cast::<f64>();
     for i in 1..cpu1.len().min(cpu0.len()) {
-        *cores.add(i - 1) = sysstat_cpu_percent(&cpu0[i], &cpu1[i]);
+        c.core_percent[i - 1] = sysstat_cpu_percent(&cpu0[i], &cpu1[i]);
     }
 
     c.net_rx_rate = 0.0;
     c.net_tx_rate = 0.0;
-    let prev_net = glib::ptr_array_items::<SysNetDev>(pv.net);
-    for &d in glib::ptr_array_items::<SysNetDev>(c.net) {
-        let name = CStr::from_ptr((*d).name);
-        if let Some(&o) = prev_net.iter().find(|&&o| CStr::from_ptr((*o).name) == name) {
-            c.net_rx_rate += rate((*o).rx_bytes, (*d).rx_bytes, seconds);
-            c.net_tx_rate += rate((*o).tx_bytes, (*d).tx_bytes, seconds);
+    for d in &c.net {
+        if let Some(o) = pv.net.iter().find(|o| o.name == d.name) {
+            c.net_rx_rate += rate(o.rx_bytes, d.rx_bytes, seconds);
+            c.net_tx_rate += rate(o.tx_bytes, d.tx_bytes, seconds);
         }
     }
 
     c.disk_read_rate = 0.0;
     c.disk_write_rate = 0.0;
     c.disk_busy = 0.0;
-    let prev_disks = glib::ptr_array_items::<SysDiskDev>(pv.disks);
-    for &d in glib::ptr_array_items::<SysDiskDev>(c.disks) {
-        let name = CStr::from_ptr((*d).name);
-        if let Some(&o) = prev_disks.iter().find(|&&o| CStr::from_ptr((*o).name) == name) {
-            c.disk_read_rate += rate((*o).read_sectors, (*d).read_sectors, seconds) * SECTOR_BYTES;
-            c.disk_write_rate += rate((*o).write_sectors, (*d).write_sectors, seconds) * SECTOR_BYTES;
-            let busy = rate((*o).io_ms, (*d).io_ms, seconds) / 10.0; // ms per s -> %
+    for d in &c.disks {
+        if let Some(o) = pv.disks.iter().find(|o| o.name == d.name) {
+            c.disk_read_rate += rate(o.read_sectors, d.read_sectors, seconds) * SECTOR_BYTES;
+            c.disk_write_rate += rate(o.write_sectors, d.write_sectors, seconds) * SECTOR_BYTES;
+            let busy = rate(o.io_ms, d.io_ms, seconds) / 10.0; // ms per s -> %
             c.disk_busy = gmax(c.disk_busy, gmin(busy, 100.0));
         }
     }
 
     // Processes: their share of one CPU over the time all CPUs ran
-    if !c.procs.is_null() && !pv.procs.is_null() {
+    if let (Some(procs), Some(prev_procs)) = (c.procs.as_mut(), pv.procs.as_ref()) {
         let ncpu = if ncur > 1 { ncur - 1 } else { 1 };
-        let elapsed = sysstat_cpu_elapsed(all0, all1);
-        let mut before: HashMap<c_int, *mut SysProc> = HashMap::new();
-        for &p in glib::ptr_array_items::<SysProc>(pv.procs) {
-            before.insert((*p).pid, p);
+        let elapsed = sysstat_cpu_elapsed(&pv.cpu[0], &c.cpu[0]);
+        let mut before: HashMap<c_int, &SysProc> = HashMap::new();
+        for p in prev_procs {
+            before.insert(p.pid, p);
         }
-        for &p in glib::ptr_array_items::<SysProc>(c.procs) {
-            (*p).cpu_percent = 0.0;
-            let Some(&o) = before.get(&(*p).pid) else { continue };
-            if elapsed == 0 || (*p).cpu_ticks < (*o).cpu_ticks {
+        for p in procs.iter_mut() {
+            p.cpu_percent = 0.0;
+            let Some(&o) = before.get(&p.pid) else { continue };
+            if elapsed == 0 || p.cpu_ticks < o.cpu_ticks {
                 continue;
             }
-            (*p).cpu_percent = 100.0 * ((*p).cpu_ticks - (*o).cpu_ticks) as f64 * ncpu as f64 / elapsed as f64;
+            p.cpu_percent = 100.0 * (p.cpu_ticks - o.cpu_ticks) as f64 * ncpu as f64 / elapsed as f64;
         }
     }
-}
-
-/// # Safety
-/// `sample` NULL or a sample, not used after.
-pub unsafe extern "C" fn sysstat_sample_free(sample: *mut SysSample) {
-    if sample.is_null() {
-        return;
-    }
-    let s = &mut *sample;
-    g_array_unref(s.cpu);
-    g_array_unref(s.core_percent);
-    for a in [s.net, s.disks, s.mounts, s.procs] {
-        if !a.is_null() {
-            glib::g_ptr_array_unref(a);
-        }
-    }
-    glib::g_free(sample.cast());
 }
 
 /// Size of a memory page, for rss_pages
-pub extern "C" fn sysstat_page_size() -> u64 {
+pub fn sysstat_page_size() -> u64 {
     #[cfg(unix)]
     {
         // SAFETY: sysconf() has no precondition

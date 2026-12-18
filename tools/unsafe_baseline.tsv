@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17927	33443	6190	0	0	262
+# total	17842	33266	6152	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -120,10 +120,8 @@ rust/lookin/src/core/ssh_session.rs	60	235	40	0	0	0
 rust/lookin/src/core/ssh_trace.rs	8	22	8	0	0	0
 rust/lookin/src/core/ssh_watch.rs	9	10	7	0	0	0
 rust/lookin/src/core/ssh_watch_windows.rs	12	8	3	0	0	0
-rust/lookin/src/core/sysstat.rs	33	89	24	0	0	0
-rust/lookin/src/core/sysstat_host.rs	12	23	8	0	0	0
-rust/lookin/src/core/sysstat_host_windows.rs	20	83	0	0	0	2
-rust/lookin/src/core/sysstat_remote.rs	3	23	3	0	0	0
+rust/lookin/src/core/sysstat.rs	3	1	0	0	0	0
+rust/lookin/src/core/sysstat_host_windows.rs	19	72	0	0	0	2
 rust/lookin/src/core/text_encoding.rs	4	2	0	0	0	0
 rust/lookin/src/core/vfs.rs	62	206	39	0	0	0
 rust/lookin/src/core/vfs_cache.rs	5	43	3	0	0	0
@@ -349,8 +347,8 @@ rust/lookin/src/search/remote_search.rs	13	62	9	0	0	0
 rust/lookin/src/search/search.rs	45	82	23	0	0	1
 rust/lookin/src/search/text_search.rs	17	64	9	0	0	0
 rust/lookin/src/sysmon/sysmon_indicator.rs	8	17	7	0	0	1
-rust/lookin/src/sysmon/sysmon_procs.rs	33	77	18	0	0	2
-rust/lookin/src/sysmon/sysmon_tab.rs	57	131	27	0	0	4
+rust/lookin/src/sysmon/sysmon_procs.rs	32	73	17	0	0	2
+rust/lookin/src/sysmon/sysmon_tab.rs	56	124	27	0	0	4
 rust/lookin/src/tasks/task_choice.rs	2	1	0	0	0	0
 rust/lookin/src/tasks/task_config.rs	1	10	0	0	0	0
 rust/lookin/src/tasks/task_detect.rs	7	3	0	0	0	0
@@ -527,9 +525,7 @@ rust/lookin/tests/unit/core/ssh_relay.rs	52	50	3	0	0	0
 rust/lookin/tests/unit/core/ssh_session.rs	31	28	3	0	0	0
 rust/lookin/tests/unit/core/ssh_trace.rs	7	9	1	0	0	0
 rust/lookin/tests/unit/core/ssh_watch.rs	8	11	1	0	0	0
-rust/lookin/tests/unit/core/sysstat.rs	20	11	1	0	0	0
-rust/lookin/tests/unit/core/sysstat_host.rs	8	1	0	0	0	0
-rust/lookin/tests/unit/core/sysstat_remote.rs	5	3	0	0	0	0
+rust/lookin/tests/unit/core/sysstat_remote.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/ui_probe.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/vfs.rs	34	15	1	0	0	0
 rust/lookin/tests/unit/core/wsl_distros.rs	9	1	0	0	0	0
@@ -769,7 +765,7 @@ rust/lookin/tests/unit/support/text.rs	14	14	0	0	0	0
 rust/lookin/tests/unit/support/widget_tree.rs	8	15	0	0	0	0
 rust/lookin/tests/unit/support/zip_builder.rs	2	2	0	0	0	0
 rust/lookin/tests/unit/sysmon/sysmon_indicator.rs	19	11	0	0	0	0
-rust/lookin/tests/unit/sysmon/sysmon_procs.rs	32	30	1	0	0	0
+rust/lookin/tests/unit/sysmon/sysmon_procs.rs	27	24	0	0	0	0
 rust/lookin/tests/unit/sysmon/sysmon_tab.rs	20	29	0	0	0	0
 rust/lookin/tests/unit/tasks/task_detect.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/tasks/task_latex.rs	2	0	0	0	0	0

@@ -7,7 +7,7 @@
 
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
-use glib::ffi::{g_free, g_malloc0, g_ptr_array_add, g_ptr_array_new_with_free_func, g_ptr_array_unref, g_strdup, g_usleep, gpointer, GPtrArray};
+use glib::ffi::{g_malloc0, g_usleep};
 use glib::gobject_ffi::{g_type_check_instance_is_a, g_type_name_from_instance, GTypeInstance};
 use gtk4::ffi as g;
 use lookin::core::app_types::AppData;
@@ -42,37 +42,25 @@ fn spin(ms: u64) {
     }
 }
 
+type List = Vec<SysProc>;
+
 /// Add a process to list; returns it
-fn add(list: *mut GPtrArray, pid: i32, name: &str, user: &str, cpu: f64, pages: u64, threads: u32) -> *mut SysProc {
-    let (n, u) = (cstr(name), cstr(user));
-    // SAFETY: a zeroed SysProc (g_new0), owned by the list
-    unsafe {
-        let p = g_malloc0(std::mem::size_of::<SysProc>()) as *mut SysProc;
-        (*p).pid = pid;
-        (*p).name = g_strdup(n.as_ptr());
-        (*p).user = g_strdup(u.as_ptr());
-        (*p).cpu_percent = cpu;
-        (*p).rss_pages = pages;
-        (*p).threads = threads;
-        (*p).state = b'S' as c_char;
-        g_ptr_array_add(list, p.cast());
-        p
-    }
+fn add<'a>(list: &'a mut List, pid: i32, name: &str, user: &str, cpu: f64, pages: u64, threads: u32) -> &'a mut SysProc {
+    list.push(SysProc {
+        pid,
+        name: cstr(name),
+        user: cstr(user),
+        cpu_percent: cpu,
+        rss_pages: pages,
+        threads,
+        state: b'S' as c_char,
+        ..Default::default()
+    });
+    list.last_mut().unwrap()
 }
 
-unsafe extern "C" fn free_proc(data: gpointer) {
-    let p = data as *mut SysProc;
-    // SAFETY: a SysProc of add()
-    unsafe {
-        g_free((*p).name.cast());
-        g_free((*p).user.cast());
-        g_free(p.cast());
-    }
-}
-
-fn list_new() -> *mut GPtrArray {
-    // SAFETY: a new array freeing its SysProcs
-    unsafe { g_ptr_array_new_with_free_func(Some(free_proc)) }
+fn list_new() -> List {
+    Vec::new()
 }
 
 fn is_label(w: *mut g::GtkWidget) -> bool {
@@ -163,14 +151,9 @@ fn shown(procs: *mut g::GtkWidget) -> c_uint {
     n
 }
 
-fn update(procs: *mut g::GtkWidget, list: *mut GPtrArray) {
-    // SAFETY: NULL or a live process list; NULL or a list of SysProc, unreffed
-    unsafe {
-        sysmon_procs_update(procs, list);
-        if !list.is_null() {
-            g_ptr_array_unref(list);
-        }
-    }
+fn update(procs: *mut g::GtkWidget, list: Option<List>) {
+    // SAFETY: NULL or a live process list
+    unsafe { sysmon_procs_update(procs, list.as_deref()) };
 }
 
 fn set_filter(procs: *mut g::GtkWidget, text: Option<&str>) {
@@ -226,12 +209,12 @@ fn rows_case() {
     }
     page_size_set(procs, 1000);
     page_size_set(procs, 0); // refused
-    let list = list_new();
-    add(list, 10, "bash", "alice", 5.0, 3, 1);
-    add(list, 20, "make", "bob", 50.0, 1, 4);
-    add(list, 30, "cc", "bob", 5.0, 9, 2);
-    add(list, 20, "make", "bob", 50.0, 1, 4); // listed twice
-    update(procs, list);
+    let mut list = list_new();
+    add(&mut list, 10, "bash", "alice", 5.0, 3, 1);
+    add(&mut list, 20, "make", "bob", 50.0, 1, 4);
+    add(&mut list, 30, "cc", "bob", 5.0, 9, 2);
+    add(&mut list, 20, "make", "bob", 50.0, 1, 4); // listed twice
+    update(procs, Some(list));
     // By CPU descending, then memory
     assert_eq!(rows(procs), "make/20/50.0 cc/30/5.0 bash/10/5.0");
     assert_eq!(counts(procs), (3, 3));
@@ -242,11 +225,11 @@ fn rows_case() {
         g::gtk_single_selection_set_selected(sel, 1);
         g::gtk_single_selection_get_selected_item(sel)
     };
-    let list = list_new();
-    add(list, 20, "make", "bob", 1.0, 1, 4);
-    add(list, 30, "cc", "bob", 80.0, 9, 2);
-    add(list, 40, "ld", "root", 3.0, 2, 1);
-    update(procs, list);
+    let mut list = list_new();
+    add(&mut list, 20, "make", "bob", 1.0, 1, 4);
+    add(&mut list, 30, "cc", "bob", 80.0, 9, 2);
+    add(&mut list, 40, "ld", "root", 3.0, 2, 1);
+    update(procs, Some(list));
     assert_eq!(rows(procs), "cc/30/80.0 ld/40/3.0 make/20/1.0");
     // SAFETY: the list's selection
     unsafe {
@@ -259,8 +242,8 @@ fn rows_case() {
     unsafe { sysmon_procs_counts(procs, null_mut(), &mut t) };
     assert_eq!(t, 3);
     // An empty reading empties it; NULL changes nothing
-    update(procs, null_mut());
-    update(procs, list_new());
+    update(procs, None);
+    update(procs, Some(list_new()));
     assert_eq!(shown(procs), 0);
     destroy(win);
 }
@@ -273,11 +256,11 @@ fn filter() {
     // every row on screen, whatever the fonts
     // SAFETY: the case's window
     unsafe { g::gtk_window_set_default_size(win.cast(), 800, 600) };
-    let list = list_new();
-    add(list, 10, "bash", "alice", 5.0, 3, 1);
-    add(list, 20, "make", "bob", 50.0, 1, 4);
-    add(list, 30, "Bash", "root", 20.0, 9, 2);
-    update(procs, list);
+    let mut list = list_new();
+    add(&mut list, 10, "bash", "alice", 5.0, 3, 1);
+    add(&mut list, 20, "make", "bob", 50.0, 1, 4);
+    add(&mut list, 30, "Bash", "root", 20.0, 9, 2);
+    update(procs, Some(list));
     assert!(!filtered(procs));
     set_filter(procs, Some("BASH"));
     assert!(filtered(procs));
@@ -290,25 +273,25 @@ fn filter() {
     assert_eq!(rows(procs), "make/20/50.0 Bash/30/20.0");
     // Bash drops under 10: kept for a few readings, then hidden
     for i in 0..4 {
-        let list = list_new();
-        add(list, 10, "bash", "alice", 5.0, 3, 1);
-        add(list, 20, "make", "bob", 50.0, 1, 4);
-        add(list, 30, "Bash", "root", 2.0, 9, 2);
-        update(procs, list);
+        let mut list = list_new();
+        add(&mut list, 10, "bash", "alice", 5.0, 3, 1);
+        add(&mut list, 20, "make", "bob", 50.0, 1, 4);
+        add(&mut list, 30, "Bash", "root", 2.0, 9, 2);
+        update(procs, Some(list));
         assert_eq!(shown(procs), if i < 2 { 2 } else { 1 });
     }
     assert_eq!(counts(procs).1, 3);
     // A rename makes a row match
-    let list = list_new();
-    add(list, 10, "bash", "alice", 5.0, 3, 1);
-    add(list, 20, "make", "bob", 50.0, 1, 4);
-    add(list, 30, "Bash", "root", 2.0, 9, 2);
-    update(procs, list);
+    let mut list = list_new();
+    add(&mut list, 10, "bash", "alice", 5.0, 3, 1);
+    add(&mut list, 20, "make", "bob", 50.0, 1, 4);
+    add(&mut list, 30, "Bash", "root", 2.0, 9, 2);
+    update(procs, Some(list));
     set_filter(procs, Some("ninja"));
     assert_eq!(shown(procs), 0);
-    let list = list_new();
-    add(list, 20, "ninja", "bob", 50.0, 1, 4);
-    update(procs, list);
+    let mut list = list_new();
+    add(&mut list, 20, "ninja", "bob", 50.0, 1, 4);
+    update(procs, Some(list));
     assert_eq!(shown(procs), 1);
     // Blank or NULL: every process
     set_filter(procs, Some("  "));
@@ -321,7 +304,7 @@ fn filter() {
     let (s, t) = counts(null_mut());
     assert_eq!(s + t, 0);
     set_filter(null_mut(), Some("x"));
-    update(null_mut(), null_mut());
+    update(null_mut(), None);
     page_size_set(null_mut(), 1);
     destroy(win);
 }
@@ -333,27 +316,27 @@ fn pinned() {
     }
     let (procs, win) = new_procs();
     let sel = selection(procs);
-    let list = list_new();
-    add(list, 10, "bash", "alice", 50.0, 3, 1);
-    add(list, 20, "make", "bob", 40.0, 1, 4);
-    update(procs, list);
+    let mut list = list_new();
+    add(&mut list, 10, "bash", "alice", 50.0, 3, 1);
+    add(&mut list, 20, "make", "bob", 40.0, 1, 4);
+    update(procs, Some(list));
     set_filter(procs, Some("cpu>10"));
     // SAFETY: the list's selection
     unsafe { g::gtk_single_selection_set_selected(sel, 1) }; // make
     for _ in 0..5 {
-        let list = list_new();
-        add(list, 10, "bash", "alice", 50.0, 3, 1);
-        add(list, 20, "make", "bob", 1.0, 1, 4);
-        update(procs, list);
+        let mut list = list_new();
+        add(&mut list, 10, "bash", "alice", 50.0, 3, 1);
+        add(&mut list, 20, "make", "bob", 1.0, 1, 4);
+        update(procs, Some(list));
         assert_eq!(shown(procs), 2);
     }
     // Unselected: it goes at the next reading
     // SAFETY: the list's selection
     unsafe { g::gtk_single_selection_set_selected(sel, g::GTK_INVALID_LIST_POSITION) };
-    let list = list_new();
-    add(list, 10, "bash", "alice", 50.0, 3, 1);
-    add(list, 20, "make", "bob", 1.0, 1, 4);
-    update(procs, list);
+    let mut list = list_new();
+    add(&mut list, 10, "bash", "alice", 50.0, 3, 1);
+    add(&mut list, 20, "make", "bob", 1.0, 1, 4);
+    update(procs, Some(list));
     assert_eq!(shown(procs), 1);
     destroy(win);
 }
@@ -364,9 +347,9 @@ fn page_size() {
     }
     let (procs, win) = new_procs();
     page_size_set(procs, 1000);
-    let list = list_new();
-    add(list, 10, "big", "alice", 1.0, 3000, 1);
-    update(procs, list);
+    let mut list = list_new();
+    add(&mut list, 10, "big", "alice", 1.0, 3000, 1);
+    update(procs, Some(list));
     set_filter(procs, Some("mem>2M"));
     assert_eq!(shown(procs), 1);
     set_filter(procs, Some("mem>4M"));
@@ -392,15 +375,13 @@ fn ties() {
     // every row on screen, whatever the fonts
     // SAFETY: the case's window
     unsafe { g::gtk_window_set_default_size(win.cast(), 800, 600) };
-    let list = list_new();
-    add(list, 30, "a", "alice", 5.0, 10000, 1);
-    add(list, 10, "b", "alice", 5.0, 20000, 1);
-    add(list, 20, "c", "alice", 5.0, 20000, 1);
-    let d = add(list, 40, "d", "alice", 9.0, 5000, 1);
-    // SAFETY: a SysProc of the list
-    unsafe { (*d).state = b't' as c_char };
+    let mut list = list_new();
+    add(&mut list, 30, "a", "alice", 5.0, 10000, 1);
+    add(&mut list, 10, "b", "alice", 5.0, 20000, 1);
+    add(&mut list, 20, "c", "alice", 5.0, 20000, 1);
+    add(&mut list, 40, "d", "alice", 9.0, 5000, 1).state = b't' as c_char;
     page_size_set(procs, 1);
-    update(procs, list);
+    update(procs, Some(list));
     let r = rows(procs);
     eprintln!("ties: {r}");
     assert!(r.starts_with("d/40/9.0 c/20/5.0 b/10/5.0"));

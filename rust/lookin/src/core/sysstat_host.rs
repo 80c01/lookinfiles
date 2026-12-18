@@ -4,8 +4,7 @@
 #[cfg(not(windows))]
 use super::sysstat::{sysstat_available, sysstat_parse_cpu, sysstat_parse_loadavg, sysstat_parse_meminfo, sysstat_sample};
 use super::sysstat::{SysCpuTimes, SysMemInfo, SysSample};
-use crate::glib::{self, Gboolean};
-use std::ffi::{c_char, c_double, c_int, c_uint};
+use std::ffi::{c_double, c_int, c_uint, CString};
 
 #[cfg(windows)]
 #[path = "sysstat_host_windows.rs"]
@@ -14,77 +13,46 @@ mod windows;
 #[cfg(not(windows))]
 mod linux {
     use super::*;
-    use std::ffi::{c_void, CStr};
-    use std::ptr::null_mut;
+    use crate::glib;
 
-    extern "C" {
-        fn g_file_get_contents(filename: *const c_char, contents: *mut *mut c_char, length: *mut usize, error: *mut *mut c_void) -> Gboolean;
-        fn g_get_os_info(key: *const c_char) -> *mut c_char;
-        fn g_array_unref(array: *mut glib::GArray);
-    }
-
-    /// /proc/<name> as GLib read it (NULL when it cannot), freed by the caller
-    unsafe fn read_proc(name: &str) -> *mut c_char {
-        let path = glib::cstring(format!("/proc/{name}").as_bytes());
-        let mut text: *mut c_char = null_mut();
-        if g_file_get_contents(path.as_ptr(), &mut text, null_mut(), null_mut()) == 0 {
-            return null_mut();
-        }
-        text
+    /// /proc/<name> as GLib read it (cut at a NUL), None when it cannot
+    fn read_proc(name: &str) -> Option<Vec<u8>> {
+        std::fs::read(format!("/proc/{name}")).ok().map(|t| glib::until_nul(&t).to_vec())
     }
 
     pub fn available() -> bool {
-        // SAFETY: NULL is the default root
-        unsafe { sysstat_available(std::ptr::null()) != 0 }
+        sysstat_available(None)
     }
 
-    pub unsafe fn sample(flags: c_int) -> *mut SysSample {
-        sysstat_sample(std::ptr::null(), flags)
+    pub fn sample(flags: c_int) -> SysSample {
+        sysstat_sample(None, flags)
     }
 
-    pub unsafe fn cpu(all: *mut SysCpuTimes, ncpu: *mut c_uint) -> bool {
-        let text = read_proc("stat");
-        let cpu = glib::g_array_new(0, 1, std::mem::size_of::<SysCpuTimes>() as u32);
-        let ok = sysstat_parse_cpu(text, cpu) != 0;
-        glib::g_free(text.cast());
-        if ok {
-            *all = glib::array_items::<SysCpuTimes>(cpu)[0];
-            *ncpu = if (*cpu).len > 1 { (*cpu).len - 1 } else { 1 };
+    pub fn cpu() -> Option<(SysCpuTimes, c_uint)> {
+        let mut cpu = Vec::new();
+        if !read_proc("stat").is_some_and(|text| sysstat_parse_cpu(&text, &mut cpu)) {
+            return None;
         }
-        g_array_unref(cpu);
-        ok
+        let n = cpu.len() as c_uint;
+        Some((cpu[0], if n > 1 { n - 1 } else { 1 }))
     }
 
-    pub unsafe fn mem(mem: *mut SysMemInfo) -> bool {
-        let text = read_proc("meminfo");
-        let ok = sysstat_parse_meminfo(text, mem) != 0;
-        glib::g_free(text.cast());
-        ok
+    pub fn mem(mem: &mut SysMemInfo) -> bool {
+        read_proc("meminfo").is_some_and(|text| sysstat_parse_meminfo(&text, mem))
     }
 
-    pub unsafe fn load(load: *mut c_double) -> bool {
-        for i in 0..3 {
-            *load.add(i) = 0.0;
-        }
-        let text = read_proc("loadavg");
-        let ok = sysstat_parse_loadavg(text, load, null_mut(), null_mut()) != 0;
-        glib::g_free(text.cast());
-        ok
+    pub fn load(load: &mut [c_double; 3]) -> bool {
+        *load = [0.0; 3];
+        let (mut running, mut total) = (0, 0);
+        read_proc("loadavg").is_some_and(|text| sysstat_parse_loadavg(&text, load, &mut running, &mut total))
     }
 
-    pub unsafe fn os() -> *mut c_char {
-        let release = read_proc("sys/kernel/osrelease");
-        if !release.is_null() {
-            let r = glib::strip(CStr::from_ptr(release).to_bytes()).to_vec();
-            glib::g_free(release.cast());
-            return glib::strdup(&[&b"Linux "[..], &r].concat());
+    pub fn os() -> CString {
+        if let Some(release) = read_proc("sys/kernel/osrelease") {
+            return glib::cstring(&[&b"Linux "[..], glib::strip(&release)].concat());
         }
-        let name = g_get_os_info(c"NAME".as_ptr());
-        if name.is_null() {
-            glib::strdup(b"?")
-        } else {
-            name
-        }
+        let name = gtk4::glib::os_info("NAME");
+        name.map_or_else(|| c"?".to_owned(), |n| glib::cstring(n.as_bytes()))
     }
 }
 
@@ -93,47 +61,42 @@ use linux as host;
 #[cfg(windows)]
 use windows as host;
 
-/// TRUE when this machine's statistics can be read
-pub extern "C" fn sysstat_host_available() -> Gboolean {
-    host::available() as Gboolean
+/// Whether this machine's statistics can be read
+pub fn sysstat_host_available() -> bool {
+    host::available()
 }
 
-/// TRUE when the load average is known (Linux)
-pub extern "C" fn sysstat_host_has_load() -> Gboolean {
-    (cfg!(not(windows)) && host::available()) as Gboolean
+/// Whether the load average is known (Linux)
+pub fn sysstat_host_has_load() -> bool {
+    cfg!(not(windows)) && host::available()
 }
 
-/// TRUE when the processes have a state (Linux)
-pub extern "C" fn sysstat_host_has_proc_state() -> Gboolean {
+/// Whether the processes have a state (Linux)
+pub fn sysstat_host_has_proc_state() -> bool {
     sysstat_host_has_load()
 }
 
-/// # Safety
-/// No precondition (may block: a worker thread).
-pub unsafe extern "C" fn sysstat_host_sample(flags: c_int) -> *mut SysSample {
+/// A snapshot of this machine (may block: a worker thread)
+pub fn sysstat_host_sample(flags: c_int) -> SysSample {
     host::sample(flags)
 }
 
-/// # Safety
-/// `all` and `ncpu` locations.
-pub unsafe extern "C" fn sysstat_host_cpu(all: *mut SysCpuTimes, ncpu: *mut c_uint) -> Gboolean {
-    host::cpu(all, ncpu) as Gboolean
+/// The times of all the CPUs and their number
+pub fn sysstat_host_cpu() -> Option<(SysCpuTimes, c_uint)> {
+    host::cpu()
 }
 
-/// # Safety
-/// `mem` a location.
-pub unsafe extern "C" fn sysstat_host_mem(mem: *mut SysMemInfo) -> Gboolean {
-    host::mem(mem) as Gboolean
+/// The memory figures into mem: false when they cannot be read
+pub fn sysstat_host_mem(mem: &mut SysMemInfo) -> bool {
+    host::mem(mem)
 }
 
-/// # Safety
-/// `load` 3 doubles.
-pub unsafe extern "C" fn sysstat_host_load(load: *mut c_double) -> Gboolean {
-    host::load(load) as Gboolean
+/// The load averages (zeros first): false when they cannot be read
+pub fn sysstat_host_load(load: &mut [c_double; 3]) -> bool {
+    host::load(load)
 }
 
-/// # Safety
-/// No precondition; the result is freed by the caller.
-pub unsafe extern "C" fn sysstat_host_os() -> *mut c_char {
+/// The name of the system ("Linux 6.8.0", "Windows 11 (22631)")
+pub fn sysstat_host_os() -> CString {
     host::os()
 }

@@ -15,8 +15,8 @@ use crate::core::remote_path::remote_path_active;
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::ssh_session::{ssh_exec_async, SshTarget};
-use crate::core::sysstat::{sysstat_mem_used, sysstat_page_size, sysstat_sample_free, sysstat_sample_rates, SysMount,
-                           SysSample, MOUNTS, PROCS};
+use crate::core::sysstat::{sysstat_mem_used, sysstat_page_size, sysstat_sample_rates, SysMount, SysSample, MOUNTS,
+                           PROCS};
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_has_load, sysstat_host_os, sysstat_host_sample};
 use crate::core::sysstat_remote::{sysstat_remote_command, sysstat_remote_parse};
 use crate::gettext::{ntr, tr_static};
@@ -272,11 +272,7 @@ unsafe fn mount_size_text(m: &SysMount, percent: f64) -> *mut c_char {
 }
 
 unsafe fn mount_device_text(m: &SysMount) -> *mut c_char {
-    glib::g_strdup_printf(c"%s · %s".as_ptr(), m.device, m.fs_type)
-}
-
-unsafe fn mount_at<'a>(mounts: *mut glib::GPtrArray, i: c_uint) -> &'a SysMount {
-    &*(*(*mounts).pdata.add(i as usize) as *const SysMount)
+    glib::g_strdup_printf(c"%s · %s".as_ptr(), m.device.as_ptr(), m.fs_type.as_ptr())
 }
 
 fn mount_percent(m: &SysMount) -> f64 {
@@ -292,20 +288,20 @@ unsafe fn is_label(w: *mut Widget) -> bool {
 }
 
 /// Does the grid show these filesystems, in this order?
-unsafe fn mounts_shown(st: &SysmonTab, mounts: *mut glib::GPtrArray) -> bool {
+unsafe fn mounts_shown(st: &SysmonTab, mounts: &[SysMount]) -> bool {
     let grid: *mut gtk::GtkGrid = st.mounts.cast();
-    let len = (*mounts).len;
+    let len = mounts.len() as c_uint;
     if len == 0 || !gtk::gtk_grid_get_child_at(grid, 0, len as c_int).is_null() {
         return false;
     }
     for i in 0..len {
-        let m = mount_at(mounts, i);
+        let m = &mounts[i as usize];
         let dir = gtk::gtk_grid_get_child_at(grid, 0, i as c_int);
         let dev = gtk::gtk_grid_get_child_at(grid, 1, i as c_int);
         if !is_label(dir) || !is_label(dev) || gtk::gtk_grid_get_child_at(grid, 3, i as c_int).is_null() {
             return false;
         }
-        if glib::g_strcmp0(gtk::gtk_label_get_text(dir.cast()), m.mount_point) != 0 {
+        if glib::g_strcmp0(gtk::gtk_label_get_text(dir.cast()), m.mount_point.as_ptr()) != 0 {
             return false;
         }
         let device = mount_device_text(m);
@@ -320,12 +316,12 @@ unsafe fn mounts_shown(st: &SysmonTab, mounts: *mut glib::GPtrArray) -> bool {
 
 /// The filesystems: the same ones get their sizes updated in place, the
 /// rows are built again only when the list changes
-unsafe fn show_mounts(st: &SysmonTab, mounts: *mut glib::GPtrArray) {
+unsafe fn show_mounts(st: &SysmonTab, mounts: &[SysMount]) {
     let grid: *mut gtk::GtkGrid = st.mounts.cast();
-    let len = (*mounts).len;
+    let len = mounts.len() as c_uint;
     if mounts_shown(st, mounts) {
         for i in 0..len {
-            let m = mount_at(mounts, i);
+            let m = &mounts[i as usize];
             let percent = mount_percent(m);
             level_set(gtk::gtk_grid_get_child_at(grid, 2, i as c_int), percent);
             let size = gtk::gtk_grid_get_child_at(grid, 3, i as c_int);
@@ -349,13 +345,13 @@ unsafe fn show_mounts(st: &SysmonTab, mounts: *mut glib::GPtrArray) {
         gtk::gtk_grid_remove(grid, child);
     }
     for i in 0..len {
-        let m = mount_at(mounts, i);
+        let m = &mounts[i as usize];
         let row = i as c_int;
         let percent = mount_percent(m);
 
         let dir = small_label(c"sysmon-mount");
-        gtk::gtk_label_set_text(dir.cast(), m.mount_point);
-        gtk::gtk_widget_set_tooltip_text(dir, m.mount_point);
+        gtk::gtk_label_set_text(dir.cast(), m.mount_point.as_ptr());
+        gtk::gtk_widget_set_tooltip_text(dir, m.mount_point.as_ptr());
         gtk::gtk_label_set_max_width_chars(dir.cast(), 28);
         gtk::gtk_grid_attach(grid, dir, 0, row, 1, 1);
 
@@ -396,12 +392,6 @@ unsafe fn show_procs_count(st: &SysmonTab) {
     }
 }
 
-unsafe fn garray_f64<'a>(a: *mut glib::GArray) -> &'a [f64] {
-    if (*a).len == 0 {
-        return &[];
-    }
-    std::slice::from_raw_parts((*a).data as *const f64, (*a).len as usize)
-}
 
 unsafe fn host_name<'a>(st: &'a SysmonTab) -> *const c_char {
     if st.source.is_null() {
@@ -415,13 +405,13 @@ unsafe fn host_name<'a>(st: &'a SysmonTab) -> *const c_char {
 
 /// A new sample (rates filled): every card, and what was read with it
 unsafe fn show_sample(st: &mut SysmonTab, s: &SysSample) {
-    let cpu_len = (*s.cpu).len;
+    let cpu_len = s.cpu.len() as c_uint;
     let ncpu: c_uint = if cpu_len > 1 { cpu_len - 1 } else { 1 };
 
     sparkline_push(st.cpu.chart, 0, s.cpu_percent);
     set_label(st.cpu.value, glib::g_strdup_printf(c"%.0f%%".as_ptr(), s.cpu_percent));
     st.core_values.clear();
-    st.core_values.extend_from_slice(garray_f64(s.core_percent.cast()));
+    st.core_values.extend_from_slice(&s.core_percent);
     gtk::gtk_widget_queue_draw(st.cores);
     let busiest = st.core_values.iter().fold(0.0f64, |m, v| if *v > m { *v } else { m });
     let format = ntr("%u core, busiest at %.0f%%", "%u cores, busiest at %.0f%%", ncpu as u64);
@@ -468,7 +458,7 @@ unsafe fn show_sample(st: &mut SysmonTab, s: &SysSample) {
     let tx = format_rate(s.net_tx_rate);
     set_label(st.net.value, glib::g_strdup_printf(c"↓ %s".as_ptr(), rx));
     set_detail(st.net.detail,
-               glib::g_strdup_printf(tr_static("Received %s, sent %s (%u interfaces)"), rx, tx, (*s.net).len));
+               glib::g_strdup_printf(tr_static("Received %s, sent %s (%u interfaces)"), rx, tx, s.net.len() as c_uint));
     glib::g_free(rx.cast());
     glib::g_free(tx.cast());
 
@@ -494,11 +484,11 @@ unsafe fn show_sample(st: &mut SysmonTab, s: &SysSample) {
     set_label(st.info, glib::g_strdup_printf(tr_static("%s · %s · up %s · %u CPUs"), host_name(st), os, up, ncpu));
     glib::g_free(up.cast());
 
-    if !s.mounts.is_null() {
-        show_mounts(st, s.mounts.cast());
+    if let Some(mounts) = &s.mounts {
+        show_mounts(st, mounts);
     }
-    if !s.procs.is_null() {
-        sysmon_procs_update(st.procs, s.procs.cast());
+    if let Some(procs) = &s.procs {
+        sysmon_procs_update(st.procs, Some(procs));
         show_procs_count(st);
     }
 }
@@ -516,34 +506,41 @@ unsafe fn take_sample(st: &mut SysmonTab, s: *mut SysSample) {
         show_sample(st, &*s);
     } else {
         set_label(st.procs_title, glib::g_strdup(tr_static("Processes")));
-        if !(*s).mounts.is_null() {
-            show_mounts(st, (*s).mounts.cast());
+        if let Some(mounts) = &(*s).mounts {
+            show_mounts(st, mounts);
         }
     }
-    if !(*s).mounts.is_null() {
+    if (*s).mounts.is_some() {
         st.mounts_at = glib::g_get_monotonic_time();
     }
-    sysstat_sample_free(st.prev);
+    sample_drop(st.prev);
     st.prev = s;
 }
 
+/// Frees a sample of Box::into_raw() (NULL: nothing)
+unsafe fn sample_drop(s: *mut SysSample) {
+    if !s.is_null() {
+        drop(Box::from_raw(s));
+    }
+}
+
 unsafe extern "C" fn sample_free(data: *mut c_void) {
-    sysstat_sample_free(data.cast());
+    sample_drop(data.cast());
 }
 
 unsafe extern "C" fn read_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                  _cancel: *mut gio::GCancellable) {
     let job = &*(data as *const ReadJob);
-    let s = sysstat_host_sample(job.flags);
-    sysstat_sample_rates(s, job.prev);
-    gio::g_task_return_pointer(task, s.cast(), Some(sample_free));
+    let mut s = Box::new(sysstat_host_sample(job.flags));
+    sysstat_sample_rates(&mut s, job.prev.as_ref());
+    gio::g_task_return_pointer(task, Box::into_raw(s).cast(), Some(sample_free));
 }
 
 unsafe extern "C" fn on_read(source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
     let st = gobject::g_object_get_data(source, PAGE_KEY.as_ptr()) as *mut SysmonTab;
     let s = gio::g_task_propagate_pointer(res.cast(), null_mut()) as *mut SysSample;
     if st.is_null() || s.is_null() {
-        sysstat_sample_free(s);
+        sample_drop(s);
         return;
     }
     let st = &mut *st;
@@ -551,7 +548,7 @@ unsafe extern "C" fn on_read(source: *mut gobject::GObject, res: *mut gio::GAsyn
     st.in_thread = false;
     let job = &*(gio::g_task_get_task_data(res.cast()) as *const ReadJob);
     if gio::g_cancellable_is_cancelled(st.cancel) != FALSE || job.generation != st.generation {
-        sysstat_sample_free(s); // the tab now shows another machine
+        sample_drop(s); // the tab now shows another machine
         return;
     }
     take_sample(st, s);
@@ -574,22 +571,20 @@ unsafe extern "C" fn on_remote_read(status: c_int, out: *const c_char, err: *con
     let st = &mut *r.st;
     st.busy = false;
     if r.generation == st.generation {
-        let mut host: *mut c_char = null_mut();
-        let mut os: *mut c_char = null_mut();
-        let mut page_size: u64 = 0;
-        let s = if status == 0 {
-            sysstat_remote_parse(out, r.flags, &mut host, &mut os, &mut page_size)
+        let (s, info) = if status == 0 {
+            sysstat_remote_parse(crate::glib::cstr(out).unwrap_or_default(), r.flags)
         } else {
-            null_mut()
+            (None, Default::default())
         };
-        if !s.is_null() {
+        if let Some(mut s) = s {
+            let dup = |t: &Option<std::ffi::CString>| t.as_ref().map_or(null_mut(), |t| glib::g_strdup(t.as_ptr()));
             glib::g_free(st.remote_host.cast());
-            st.remote_host = host;
+            st.remote_host = dup(&info.host);
             glib::g_free(st.remote_os.cast());
-            st.remote_os = os;
-            sysmon_procs_set_page_size(st.procs, page_size);
-            sysstat_sample_rates(s, st.prev);
-            take_sample(st, s);
+            st.remote_os = dup(&info.os);
+            sysmon_procs_set_page_size(st.procs, info.page_size);
+            sysstat_sample_rates(&mut s, st.prev.as_ref());
+            take_sample(st, Box::into_raw(Box::new(s)));
         } else {
             let error = error as *const glib::GError;
             let reason: *const c_char = if !err.is_null() && *err != 0 {
@@ -602,8 +597,6 @@ unsafe extern "C" fn on_remote_read(status: c_int, out: *const c_char, err: *con
             let why = glib::g_strchomp(glib::g_strchug(glib::g_strdup(reason)));
             set_label(st.info, glib::g_strdup_printf(tr_static("Cannot read the statistics of %s: %s"), st.source, why));
             glib::g_free(why.cast());
-            glib::g_free(host.cast());
-            glib::g_free(os.cast());
         }
     }
     gobject::g_object_unref(r.cancel.cast());
@@ -620,18 +613,16 @@ unsafe fn switch_source(st: &mut SysmonTab, machine: *mut c_char) {
     st.remote_os = null_mut();
     st.generation = st.generation.wrapping_add(1);
     st.busy = false; // a reading still running is dropped when it ends
-    sysstat_sample_free(st.prev);
+    sample_drop(st.prev);
     st.prev = null_mut();
     st.mounts_at = 0;
     st.load_peak = 0.0;
-    let none = glib::g_ptr_array_new();
-    sysmon_procs_update(st.procs, none);
-    glib::g_ptr_array_unref(none);
+    sysmon_procs_update(st.procs, Some(&[]));
     sysmon_procs_set_page_size(st.procs, sysstat_page_size());
     if !machine.is_null() {
         set_label(st.info, glib::g_strdup_printf(tr_static("Reading the statistics of %s…"), machine));
     } else {
-        let text = if sysstat_host_available() != FALSE {
+        let text = if sysstat_host_available() {
             c"".as_ptr()
         } else {
             tr_static("System statistics are only available on Linux and Windows")
@@ -661,7 +652,7 @@ unsafe extern "C" fn on_tick(data: *mut c_void) -> Gboolean {
     } else if !st.source.is_null() {
         return glib::G_SOURCE_CONTINUE; // in a hidden workspace: no remote reading
     }
-    if st.busy || (!remote && sysstat_host_available() == FALSE) {
+    if st.busy || (!remote && !sysstat_host_available()) {
         return glib::G_SOURCE_CONTINUE;
     }
     let shown = gtk::gtk_widget_get_mapped(st.page) != FALSE;
@@ -679,8 +670,7 @@ unsafe extern "C" fn on_tick(data: *mut c_void) -> Gboolean {
         let r = Box::into_raw(Box::new(RemoteRead { st, cancel: gobject::g_object_ref(st.cancel.cast()).cast(),
                                                     flags, generation: st.generation }));
         let cmd = sysstat_remote_command(flags);
-        ssh_exec_async(target.as_ptr(), cmd, std::ptr::null(), st.cancel.cast(), Some(on_remote_read), r.cast());
-        glib::g_free(cmd.cast());
+        ssh_exec_async(target.as_ptr(), cmd.as_ptr(), std::ptr::null(), st.cancel.cast(), Some(on_remote_read), r.cast());
         return glib::G_SOURCE_CONTINUE;
     }
     let job = Box::into_raw(Box::new(ReadJob { prev: st.prev, flags, generation: st.generation }));
@@ -714,7 +704,7 @@ unsafe extern "C" fn tab_free(data: *mut c_void) {
     let mut st = Box::from_raw(data as *mut SysmonTab);
     stop(&mut st);
     gobject::g_object_unref(st.cancel.cast());
-    sysstat_sample_free(st.prev);
+    sample_drop(st.prev);
     for s in [st.os, st.source, st.remote_host, st.remote_os] {
         glib::g_free(s.cast());
     }
@@ -834,7 +824,7 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut SysmonTab {
         procs: null_mut(),
         procs_title: null_mut(),
         procs_filter: null_mut(),
-        os: sysstat_host_os(),
+        os: glib::g_strdup(sysstat_host_os().as_ptr()),
         source: null_mut(),
         remote_host: null_mut(),
         remote_os: null_mut(),
@@ -895,7 +885,7 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut SysmonTab {
     s.swap_bar = level_new();
     gtk::gtk_widget_set_tooltip_text(s.swap_bar, tr_static("Swap in use"));
     gtk::gtk_box_append(mem.cast(), s.swap_bar);
-    if sysstat_host_has_load() != FALSE {
+    if sysstat_host_has_load() {
         card_new(&mut s.load, flow, tr_static("Load Average"), PAL_WARNING, 0.0);
     }
     card_new(&mut s.net, flow, tr_static("Network"), PAL_SUCCESS, 0.0);
@@ -959,7 +949,7 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut SysmonTab {
     gtk::gtk_paned_set_position(paned.cast(), 330);
     gtk::gtk_box_append(page.cast(), paned);
 
-    if sysstat_host_available() == FALSE {
+    if !sysstat_host_available() {
         gtk::gtk_label_set_text(s.info.cast(), tr_static("System statistics are only available on Linux and Windows"));
     }
 

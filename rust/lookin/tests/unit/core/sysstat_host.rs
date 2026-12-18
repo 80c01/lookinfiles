@@ -1,7 +1,7 @@
 //! sysstat_host: statistics of the running machine.
 
-use crate::support::{owned, Suite};
-use lookin::core::sysstat::{sysstat_mem_used, sysstat_sample_free, sysstat_sample_rates, SysCpuTimes, SysMemInfo, SysProc};
+use crate::support::Suite;
+use lookin::core::sysstat::{sysstat_mem_used, sysstat_sample_rates, SysMemInfo};
 use lookin::core::sysstat_host::{
     sysstat_host_available, sysstat_host_cpu, sysstat_host_has_load, sysstat_host_load, sysstat_host_mem, sysstat_host_os,
     sysstat_host_sample,
@@ -14,10 +14,7 @@ const SYSSTAT_PROCS: i32 = 1 << 0;
 const SYSSTAT_MOUNTS: i32 = 1 << 1;
 
 fn os() {
-    // SAFETY: a string handed over
-    let os = unsafe { owned(sysstat_host_os()) };
-    assert!(os.is_some());
-    let os = os.unwrap();
+    let os = sysstat_host_os().into_string().unwrap();
     assert_ne!(os, "");
     #[cfg(windows)]
     assert!(os.starts_with("Windows"));
@@ -29,56 +26,41 @@ fn os() {
 
 /// Two snapshots: CPUs, memory, processes with this one among them
 fn sample() {
-    if sysstat_host_available() == 0 {
+    if !sysstat_host_available() {
         crate::support::skip("no system statistics on this system");
         return;
     }
-    // SAFETY: plain data, zeroes valid
-    let mut all: SysCpuTimes = unsafe { std::mem::zeroed() };
-    let mut ncpu = 0u32;
-    // SAFETY: valid pointers
-    assert!(unsafe { sysstat_host_cpu(&mut all, &mut ncpu) } != 0);
+    let (_all, ncpu) = sysstat_host_cpu().expect("CPU times");
     assert!(ncpu >= 1);
-    // SAFETY: plain data, zeroes valid
-    let mut mem: SysMemInfo = unsafe { std::mem::zeroed() };
-    // SAFETY: a valid pointer
-    assert!(unsafe { sysstat_host_mem(&mut mem) } != 0);
+    let mut mem = SysMemInfo::default();
+    assert!(sysstat_host_mem(&mut mem));
     assert!(mem.total > 0);
-    // SAFETY: a valid pointer
-    assert!(unsafe { sysstat_mem_used(&mem) } <= mem.total);
+    assert!(sysstat_mem_used(&mem) <= mem.total);
     let mut load = [0f64; 3];
-    // SAFETY: room for 3
-    assert_eq!(unsafe { sysstat_host_load(load.as_mut_ptr()) }, sysstat_host_has_load());
+    assert_eq!(sysstat_host_load(&mut load), sysstat_host_has_load());
 
-    // SAFETY: samples handed over, freed once; their arrays read while alive
-    unsafe {
-        let a = sysstat_host_sample(SYSSTAT_PROCS | SYSSTAT_MOUNTS);
-        std::thread::sleep(std::time::Duration::from_micros(50000));
-        let b = sysstat_host_sample(SYSSTAT_PROCS | SYSSTAT_MOUNTS);
-        sysstat_sample_rates(b, a);
-        let s = &*b;
-        assert_eq!((*s.cpu.cast::<glib::ffi::GArray>()).len, ncpu + 1);
-        assert_eq!((*s.core_percent.cast::<glib::ffi::GArray>()).len, ncpu);
-        assert!(s.cpu_percent >= 0.0);
-        assert!(s.cpu_percent <= 100.0);
-        assert!(s.mem.total > 0);
-        assert!(s.uptime > 0.0);
-        assert!(!s.net.is_null());
-        assert!(!s.disks.is_null());
-        assert!(!s.mounts.is_null());
+    let a = sysstat_host_sample(SYSSTAT_PROCS | SYSSTAT_MOUNTS);
+    std::thread::sleep(std::time::Duration::from_micros(50000));
+    let mut b = sysstat_host_sample(SYSSTAT_PROCS | SYSSTAT_MOUNTS);
+    sysstat_sample_rates(&mut b, Some(&a));
+    let s = &b;
+    assert_eq!(s.cpu.len(), ncpu as usize + 1);
+    assert_eq!(s.core_percent.len(), ncpu as usize);
+    assert!(s.cpu_percent >= 0.0);
+    assert!(s.cpu_percent <= 100.0);
+    assert!(s.mem.total > 0);
+    assert!(s.uptime > 0.0);
+    // The network and the disks are always read; the mounts when asked
+    assert!(s.mounts.is_some());
 
-        let mut me = false;
-        let procs = &*s.procs.cast::<glib::ffi::GPtrArray>();
-        for i in 0..procs.len as usize {
-            let p = &*(*procs.pdata.add(i) as *const SysProc);
-            assert!(!p.name.is_null());
-            assert!(!p.user.is_null());
-            if p.pid == std::process::id() as i32 {
-                me = true;
-            }
+    let mut me = false;
+    for p in s.procs.as_ref().expect("procs") {
+        // A user, its name or its uid (Windows: maybe none)
+        #[cfg(not(windows))]
+        assert!(!p.user.is_empty());
+        if p.pid == std::process::id() as i32 {
+            me = true;
         }
-        assert!(me);
-        sysstat_sample_free(a);
-        sysstat_sample_free(b);
     }
+    assert!(me);
 }

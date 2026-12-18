@@ -86,7 +86,7 @@ fn built() {
     // SAFETY: a live widget
     unsafe {
         assert!(g::gtk_widget_get_focusable(ind) == 0);
-        assert_eq!(g::gtk_widget_get_visible(ind), sysstat_host_available());
+        assert_eq!(g::gtk_widget_get_visible(ind) != 0, sysstat_host_available());
     }
     let value = value_label(ind);
     assert_eq!(label_text(value), "–");
@@ -109,7 +109,7 @@ fn reading() {
     if no_display() {
         return;
     }
-    if sysstat_host_available() == 0 {
+    if !sysstat_host_available() {
         skip("no /proc");
         return;
     }

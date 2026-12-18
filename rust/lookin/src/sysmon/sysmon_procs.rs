@@ -384,7 +384,7 @@ pub unsafe extern "C" fn sysmon_procs_new(app: *mut AppData) -> *mut Widget {
     let cpu = add_column(view, tr_static("CPU %"), COL_CPU, false);
     add_column(view, tr_static("Memory"), COL_MEM, false);
     add_column(view, tr_static("Threads"), COL_THREADS, false);
-    if sysstat_host_has_proc_state() != FALSE {
+    if sysstat_host_has_proc_state() {
         add_column(view, tr_static("State"), COL_STATE, false);
     }
 
@@ -457,20 +457,11 @@ pub unsafe extern "C" fn sysmon_procs_filtered(procs: *mut Widget) -> Gboolean {
     procs_of(procs).is_some_and(|ps| !ps.query.is_none()) as Gboolean
 }
 
-/// a C string, "" for NULL
-unsafe fn or_empty(s: *const c_char) -> *const c_char {
-    if s.is_null() {
-        c"".as_ptr()
-    } else {
-        s
-    }
-}
-
 /// Copy a reading into a row: TRUE when a value changed; *renamed set when
 /// the name or the user changed (the filter looks at them)
 unsafe fn fill_proc(p: &mut ProcData, sp: &SysProc, page_size: u64, renamed: &mut bool) -> bool {
-    let name = or_empty(sp.name);
-    let user = or_empty(sp.user);
+    let name = sp.name.as_ptr();
+    let user = sp.user.as_ptr();
     let rss = sp.rss_pages.wrapping_mul(page_size);
     let mut changed = false;
     if gffi::g_strcmp0(p.name, name) != 0 {
@@ -578,12 +569,10 @@ pub unsafe extern "C" fn sysmon_procs_set_page_size(procs: *mut Widget, page_siz
 /// selection and the scroll position follow)
 ///
 /// # Safety
-/// `procs` is NULL or a process list, `list` NULL or an array of SysProc.
-pub unsafe extern "C" fn sysmon_procs_update(procs: *mut Widget, list: *mut gffi::GPtrArray) {
+/// `procs` is NULL or a process list.
+pub unsafe fn sysmon_procs_update(procs: *mut Widget, list: Option<&[SysProc]>) {
     let Some(ps) = procs_of(procs) else { return };
-    if list.is_null() {
-        return;
-    }
+    let Some(list) = list else { return };
     ps.generation = ps.generation.wrapping_add(1);
     let gen = ps.generation;
 
@@ -592,8 +581,7 @@ pub unsafe extern "C" fn sysmon_procs_update(procs: *mut Widget, list: *mut gffi
     let mut refilter: Vec<Proc> = Vec::new(); // rows the filter now shows or hides
     let selected = gtk::gtk_single_selection_get_selected_item(ps.selection) as Proc;
     let mut renamed = false;
-    for i in 0..(*list).len {
-        let sp = &*(*(*list).pdata.add(i as usize) as *const SysProc);
+    for sp in list {
         let key = sp.pid as isize as *const c_void;
         let mut p = gffi::g_hash_table_lookup(ps.by_pid, key) as Proc;
         if !p.is_null() && data_of(p.cast()).seen == gen {
