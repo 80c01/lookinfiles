@@ -126,10 +126,9 @@ pub unsafe extern "C" fn wsl_distros_find(distros: *mut GPtrArray, name: *const 
     cstr(name).map_or(std::ptr::null_mut(), |n| find(distros, n))
 }
 
-/// # Safety
-/// `name` is NULL or a C string.
-pub unsafe extern "C" fn wsl_distro_path(name: *const c_char) -> *mut c_char {
-    strdup(&[b"\\\\wsl.localhost\\", cstr(name).unwrap_or_default(), b"\\"].concat())
+/// The folder of the files of the distribution name: \\\\wsl.localhost\\name\\
+pub fn distro_path(name: &[u8]) -> Vec<u8> {
+    [b"\\\\wsl.localhost\\", name, b"\\"].concat()
 }
 
 fn is_sep(c: u8) -> bool {
@@ -151,30 +150,11 @@ pub fn unc_root(path: &[u8]) -> Option<(usize, &[u8], &[u8])> {
     Some((se, &path[2..he], &path[s..se]))
 }
 
-/// # Safety
-/// `path` is NULL or a C string; `host` and `share` are NULL or valid.
-pub unsafe extern "C" fn wsl_unc_root(path: *const c_char, host: *mut *mut c_char, share: *mut *mut c_char) -> usize {
-    if !host.is_null() {
-        *host = std::ptr::null_mut();
-    }
-    if !share.is_null() {
-        *share = std::ptr::null_mut();
-    }
-    let Some((n, h, s)) = cstr(path).and_then(unc_root) else { return 0 };
-    if !host.is_null() {
-        *host = strdup(h);
-    }
-    if !share.is_null() {
-        *share = strdup(s);
-    }
-    n
-}
-
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn wsl_distro_of_path(path: *const c_char) -> *mut c_char {
-    match cstr(path).and_then(unc_root) {
-        Some((_, host, share)) if host.eq_ignore_ascii_case(b"wsl.localhost") || host.eq_ignore_ascii_case(b"wsl$") => strdup(share),
-        _ => std::ptr::null_mut(),
+/// The distribution whose files path is in (\\\\wsl.localhost\\name or
+/// \\\\wsl$\\name), None for another path
+pub fn distro_of_path(path: &[u8]) -> Option<&[u8]> {
+    match unc_root(path) {
+        Some((_, host, share)) if host.eq_ignore_ascii_case(b"wsl.localhost") || host.eq_ignore_ascii_case(b"wsl$") => Some(share),
+        _ => None,
     }
 }

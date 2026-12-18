@@ -20,7 +20,7 @@ use crate::core::app_types::AppData;
 use crate::core::settings_store::Settings;
 use crate::core::remote_path::{remote_path_display, remote_path_display_name, remote_path_display_parent};
 use crate::core::vfs::vfs_is_remote;
-use crate::core::wsl_distros::{wsl_distro_of_path, wsl_unc_root};
+use crate::core::wsl_distros;
 use crate::editor::editor::{editor_current_tab, editor_toggle_dedicated};
 use crate::editor::editor_notebooks::editor_has_dockable_tabs;
 use crate::editor::editor_swap::editor_swap_toggle;
@@ -621,17 +621,14 @@ unsafe fn segments(app: *mut AppData) -> Vec<Seg> {
 
     // A UNC folder: "\\host\share" first, "WSL: Ubuntu" for a
     // distribution's files
-    let mut unc_host: *mut c_char = null_mut();
-    let mut unc_share: *mut c_char = null_mut();
-    let unc_len = if is_remote_mount { 0 } else { wsl_unc_root(base, &mut unc_host, &mut unc_share) };
-    glib::g_free(unc_host.cast());
-    glib::g_free(unc_share.cast());
+    let base_bytes = CStr::from_ptr(base).to_bytes();
+    let unc_len = if is_remote_mount { 0 } else { wsl_distros::unc_root(base_bytes).map_or(0, |root| root.0) };
 
     let accum: *mut c_char;
     let rest: *const c_char;
     let b0 = *base as u8;
     if unc_len > 0 {
-        let distro = wsl_distro_of_path(base);
+        let distro = wsl_distros::distro_of_path(base_bytes).map_or(null_mut(), crate::glib::strdup);
         let root_title = if distro.is_null() {
             glib::g_strndup(base, unc_len)
         } else {

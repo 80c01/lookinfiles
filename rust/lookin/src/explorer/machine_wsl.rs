@@ -7,7 +7,7 @@
 use crate::terminal::terminal::terminal_open_command;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
-use crate::core::wsl_distros::{wsl_distro_path, wsl_distros_find, WslDistro};
+use crate::core::wsl_distros::{self, wsl_distros_find, WslDistro};
 use crate::explorer::explorer_row::{
     explorer_row_append, explorer_row_append_container, explorer_row_child, explorer_row_is, explorer_row_n_children,
     explorer_row_set_badge, explorer_row_set_glyph, ExplorerRow,
@@ -283,7 +283,7 @@ pub unsafe extern "C" fn machine_wsl_activate_selected(app: *mut AppData) {
         return;
     }
     // Reading its folder starts the distribution
-    let path = wsl_distro_path((*d).name);
+    let path = g::strdup(&wsl_distros::distro_path(g::cstr((*d).name).unwrap_or_default()));
     (*d).running = TRUE;
     local_machine_open_dir(app, path);
     gffi::g_free(path.cast());

@@ -7,7 +7,7 @@ use crate::canvas::canvas_doc::{self, canvas_doc_free, canvas_doc_load, canvas_d
 use crate::core::containers::Container;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volume_kind_name, DiskVolume};
 use crate::core::remote_disks::Disk;
-use crate::core::wsl_distros::{wsl_distro_path, WslDistro};
+use crate::core::wsl_distros::{self, WslDistro};
 use crate::gettext::{ctr_static, ntr, tr};
 use crate::glib::{self, cstr, cstring, GPtrArray, Gboolean};
 use crate::notes::note_types::{note_type_from_badge, note_type_from_filename, note_type_name};
@@ -321,9 +321,8 @@ pub unsafe extern "C" fn preview_summary_wsl_lines(d: *const WslDistro) -> *mut 
         add_field(lines, &tr("Version"), cstring(format!("WSL {}", d.version).as_bytes()).as_ptr());
     }
     add_field(lines, &tr("Default"), if d.is_default != 0 { tr("Yes") } else { tr("No") }.as_ptr());
-    let path = wsl_distro_path(d.name);
-    add_field(lines, &tr("Files"), path);
-    glib::g_free(path.cast());
+    let path = cstring(&wsl_distros::distro_path(cstr(d.name).unwrap_or_default()));
+    add_field(lines, &tr("Files"), path.as_ptr());
     add_shortcuts(lines, &keys);
     lines
 }

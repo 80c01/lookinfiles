@@ -3,11 +3,7 @@
 use crate::support::garray::{ptr_item, ptr_len};
 use crate::support::{borrowed, cstr, owned, Suite};
 use glib::ffi::GPtrArray;
-use lookin::core::wsl_distros::{
-    wsl_distro_of_path, wsl_distro_path, wsl_distros_find, wsl_distros_mark_running, wsl_distros_parse, wsl_output_to_utf8, wsl_unc_root,
-    WslDistro,
-};
-use std::ffi::c_char;
+use lookin::core::wsl_distros::{self, wsl_distros_find, wsl_distros_mark_running, wsl_distros_parse, wsl_output_to_utf8, WslDistro};
 
 pub const SUITE: Suite =
     Suite { name: "wsl_distros", display: false, cases: &[("decode", decode_case), ("parse", parse), ("paths", paths)], ..Suite::BASE };
@@ -104,28 +100,20 @@ fn parse() {
 }
 
 fn unc_root(path: Option<&str>) -> usize {
-    let p = path.map(cstr);
-    // SAFETY: NULL or a C string, no outputs
-    unsafe { wsl_unc_root(p.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()), std::ptr::null_mut(), std::ptr::null_mut()) }
+    path.and_then(|p| wsl_distros::unc_root(p.as_bytes())).map_or(0, |root| root.0)
 }
 
 fn distro_of(path: &str) -> Option<String> {
-    let p = cstr(path);
-    // SAFETY: a C string; the result handed over
-    unsafe { owned(wsl_distro_of_path(p.as_ptr())) }
+    wsl_distros::distro_of_path(path.as_bytes()).map(|d| String::from_utf8(d.to_vec()).unwrap())
 }
 
 fn paths() {
-    // SAFETY: a C string; strings handed over
-    unsafe {
-        let p = wsl_distro_path(c"Ubuntu".as_ptr());
-        assert_eq!(borrowed(p), Some("\\\\wsl.localhost\\Ubuntu\\"));
-        let (mut host, mut share): (*mut c_char, *mut c_char) = (std::ptr::null_mut(), std::ptr::null_mut());
-        assert_eq!(wsl_unc_root(p, &mut host, &mut share), "\\\\wsl.localhost\\Ubuntu".len());
-        assert_eq!(owned(host).as_deref(), Some("wsl.localhost"));
-        assert_eq!(owned(share).as_deref(), Some("Ubuntu"));
-        glib::ffi::g_free(p.cast());
-    }
+    let p = wsl_distros::distro_path(b"Ubuntu");
+    assert_eq!(p, b"\\\\wsl.localhost\\Ubuntu\\");
+    let (n, host, share) = wsl_distros::unc_root(&p).unwrap();
+    assert_eq!(n, "\\\\wsl.localhost\\Ubuntu".len());
+    assert_eq!(host, b"wsl.localhost");
+    assert_eq!(share, b"Ubuntu");
     assert_eq!(unc_root(Some("//nas/films/2024")), "//nas/films".len());
     assert_eq!(unc_root(Some("\\\\nas")), 0);
     assert_eq!(unc_root(Some("C:\\Users")), 0);

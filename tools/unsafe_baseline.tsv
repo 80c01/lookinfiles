@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18098	33948	6258	0	0	262
+# total	18092	33935	6255	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -43,7 +43,7 @@ rust/lookin/src/chrome/preferences.rs	33	104	8	0	0	1
 rust/lookin/src/chrome/sidebar.rs	33	93	21	0	0	2
 rust/lookin/src/chrome/status_bar.rs	44	148	25	0	0	1
 rust/lookin/src/chrome/themes.rs	56	147	20	0	0	1
-rust/lookin/src/chrome/topbar.rs	51	119	26	0	0	1
+rust/lookin/src/chrome/topbar.rs	51	117	26	0	0	1
 rust/lookin/src/chrome/ui.rs	20	35	14	0	0	1
 rust/lookin/src/chrome/user_guide.rs	13	43	7	0	0	0
 rust/lookin/src/chrome/user_guide_search.rs	14	27	8	0	0	0
@@ -129,7 +129,7 @@ rust/lookin/src/core/text_encoding.rs	4	2	0	0	0	0
 rust/lookin/src/core/vfs.rs	62	206	39	0	0	0
 rust/lookin/src/core/vfs_cache.rs	5	43	3	0	0	0
 rust/lookin/src/core/vfs_watch.rs	16	47	14	0	0	0
-rust/lookin/src/core/wsl_distros.rs	10	25	8	0	0	0
+rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
 rust/lookin/src/debug/dap_client.rs	24	142	16	0	0	0
 rust/lookin/src/debug/dap_protocol.rs	37	103	32	0	0	0
 rust/lookin/src/debug/debug_config.rs	12	100	11	0	0	0
@@ -538,7 +538,7 @@ rust/lookin/tests/unit/core/sysstat_host.rs	8	1	0	0	0	0
 rust/lookin/tests/unit/core/sysstat_remote.rs	5	3	0	0	0	0
 rust/lookin/tests/unit/core/ui_probe.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/vfs.rs	34	15	1	0	0	0
-rust/lookin/tests/unit/core/wsl_distros.rs	12	3	0	0	0	0
+rust/lookin/tests/unit/core/wsl_distros.rs	9	1	0	0	0	0
 rust/lookin/tests/unit/debug/dap_client.rs	23	38	6	0	0	0
 rust/lookin/tests/unit/debug/dap_protocol.rs	9	16	0	0	0	0
 rust/lookin/tests/unit/debug/debug_config.rs	14	19	0	0	0	0
