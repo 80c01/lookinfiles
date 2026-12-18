@@ -1,6 +1,9 @@
 //! A PreviewDoc of a test (preview_doc.h): made, read, freed.
 
-use lookin::preview::preview_doc::{preview_doc_free, preview_doc_new, PreviewDoc, PreviewSpan};
+use lookin::preview::preview_doc::{
+    preview_doc_fold_find, preview_doc_free, preview_doc_new, preview_doc_path_at, preview_fold_free, preview_fold_new, preview_fold_toggle,
+    PreviewDoc, PreviewFold, PreviewFoldPoint, PreviewSpan,
+};
 
 /// A new document, freed with it
 pub struct Doc(*mut PreviewDoc);
@@ -53,6 +56,69 @@ impl Doc {
         let s = self.spans().iter().filter(|s| s.style == style).nth(nth)?;
         Some(self.text().chars().skip(s.start as usize).take((s.end - s.start) as usize).collect())
     }
+}
+
+impl Doc {
+    /// The text styled with style, joined by "|"
+    pub fn styled(&self, style: std::ffi::c_int) -> String {
+        let chars: Vec<char> = self.text().chars().collect();
+        let parts: Vec<String> =
+            self.spans().iter().filter(|s| s.style == style).map(|s| chars[s.start as usize..s.end as usize].iter().collect()).collect();
+        parts.join("|")
+    }
+
+    /// Path of the value on the line holding text (the text must be there)
+    pub fn path_of(&self, text: &str) -> Option<&str> {
+        let at = self.text().find(text).expect("text in the document");
+        let offset = self.text()[..at].chars().count();
+        // SAFETY: a live document; the path it keeps
+        unsafe { super::borrowed(preview_doc_path_at(self.0, offset as std::ffi::c_int)) }
+    }
+
+    /// The fold point of an id (preview_doc_fold_find())
+    pub fn fold_find(&self, id: &str) -> Option<&PreviewFoldPoint> {
+        let id = super::cstr(id);
+        // SAFETY: a live document, a C string; the point it keeps
+        unsafe { preview_doc_fold_find(self.0, id.as_ptr()).as_ref() }
+    }
+
+    /// Its fold points (doc->folds)
+    pub fn folds(&self) -> &[PreviewFoldPoint] {
+        // SAFETY: a GArray of PreviewFoldPoint the document keeps
+        unsafe { super::garray::items(self.get().folds.cast()) }
+    }
+}
+
+/// A fold state, freed with it
+pub struct Fold(*mut PreviewFold);
+
+impl Fold {
+    pub fn new(level: std::ffi::c_int) -> Self {
+        Fold(preview_fold_new(level))
+    }
+
+    pub fn toggle(&self, id: &str) {
+        let id = super::cstr(id);
+        // SAFETY: a live fold state, a C string
+        unsafe { preview_fold_toggle(self.0, id.as_ptr()) };
+    }
+
+    pub fn ptr(&self) -> *const PreviewFold {
+        self.0
+    }
+}
+
+impl Drop for Fold {
+    fn drop(&mut self) {
+        // SAFETY: the fold state of new(), freed once
+        unsafe { preview_fold_free(self.0) };
+    }
+}
+
+/// The fold id of a point
+pub fn fold_id(p: &PreviewFoldPoint) -> Option<&str> {
+    // SAFETY: the id the point keeps
+    unsafe { super::borrowed(p.id) }
 }
 
 impl Default for Doc {

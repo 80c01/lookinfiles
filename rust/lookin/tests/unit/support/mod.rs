@@ -20,6 +20,15 @@ pub mod widget_tree;
 pub mod saved_layout;
 pub mod git_repo_fixture;
 pub mod git_view;
+pub mod ipynb_test_tab;
+pub mod msg_builder;
+pub mod ole_builder;
+pub mod org_test_util;
+pub mod sftp_test_server;
+pub mod slide;
+pub mod ssh_test_server;
+pub mod tnef_builder;
+pub mod zip_builder;
 
 use std::ffi::{c_char, CStr, CString};
 use std::time::{Duration, Instant};
