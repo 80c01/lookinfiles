@@ -53,14 +53,13 @@ unsafe fn on_readdir(c: Client, kind: u8, r: *mut SftpReader, error: *const GErr
     let run = data.cast::<ListRun>();
     if error.is_null() && kind == SFTP_NAME {
         let mut count = 0u32;
-        sftp_get_u32(r, &mut count);
+        sftp_get_u32(&mut *r, &mut count);
         let mut i = 0u32;
-        while i < count && (*r).ok != 0 {
-            let name = sftp_get_str(r);
-            let longname = sftp_get_str(r);
+        while i < count && (*r).ok() {
+            let name = sftp_get_str(&mut *r).map_or(std::ptr::null_mut(), |n| glib::strdup(n.as_bytes()));
+            sftp_get_str(&mut *r); // the long name
             let mut a = SftpAttrs::default();
-            let ok = sftp_get_attrs(r, &mut a) != 0;
-            glib::g_free(longname.cast());
+            let ok = sftp_get_attrs(&mut *r, &mut a);
             let keep = ok && !name.is_null() && {
                 let n = CStr::from_ptr(name).to_bytes();
                 n != b"." && n != b".." && !n.is_empty() && !n.contains(&b'/')
@@ -74,7 +73,7 @@ unsafe fn on_readdir(c: Client, kind: u8, r: *mut SftpReader, error: *const GErr
             }
             i += 1;
         }
-        if (*r).ok == 0 {
+        if !(*r).ok() {
             (*run).err = bad_reply();
         } else if !cancelled((*run).task, &mut (*run).err) {
             send_handle(c, SFTP_READDIR, (*run).handle, on_readdir, run.cast());
@@ -188,10 +187,10 @@ unsafe fn read_chunk(run: *mut ReadRun, off: u64, len: u32) {
     let ch = Box::new(ReadChunk { run, off, len });
     (*run).inflight += 1;
     let mut id = 0;
-    let b = begin((*run).c, SFTP_READ, &mut id);
-    put_handle(b, (*run).handle);
-    sftp_put_u64(b, off);
-    sftp_put_u32(b, len);
+    let mut b = begin((*run).c, SFTP_READ, &mut id);
+    put_handle(&mut b, (*run).handle);
+    sftp_put_u64(&mut b, off);
+    sftp_put_u32(&mut b, len);
     request_send((*run).c, b, id, on_read_data, Box::into_raw(ch).cast());
 }
 
@@ -214,10 +213,10 @@ unsafe fn on_read_data(_c: Client, kind: u8, r: *mut SftpReader, error: *const G
     let ch = Box::from_raw(data.cast::<ReadChunk>());
     let run = ch.run;
     (*run).inflight -= 1;
-    let mut bytes: *const u8 = std::ptr::null();
-    let mut n = 0u32;
     if error.is_null() && kind == SFTP_DATA {
-        if sftp_get_data(r, &mut bytes, &mut n) == 0 || n > ch.len {
+        let bytes = sftp_get_data(&mut *r);
+        let n = bytes.map_or(0, |b| b.len() as u32);
+        if bytes.is_none() || n > ch.len {
             if (*run).err.is_null() {
                 (*run).err = bad_reply();
             }
@@ -228,7 +227,7 @@ unsafe fn on_read_data(_c: Client, kind: u8, r: *mut SftpReader, error: *const G
                 buf.resize(at + n as usize, 0);
             }
             if n > 0 {
-                buf[at..at + n as usize].copy_from_slice(std::slice::from_raw_parts(bytes, n as usize));
+                buf[at..at + n as usize].copy_from_slice(bytes.unwrap_or_default());
             }
             // A short read before the end: ask for the rest
             if n < ch.len && ch.off + (n as u64) < (*run).eof_at {
@@ -254,7 +253,7 @@ unsafe fn on_read_data(_c: Client, kind: u8, r: *mut SftpReader, error: *const G
 unsafe fn on_read_fstat(_c: Client, kind: u8, r: *mut SftpReader, error: *const GError, data: *mut c_void) {
     let run = data.cast::<ReadRun>();
     let mut a = SftpAttrs::default();
-    if error.is_null() && kind == SFTP_ATTRS && sftp_get_attrs(r, &mut a) != 0 && a.flags & SFTP_ATTR_SIZE != 0 {
+    if error.is_null() && kind == SFTP_ATTRS && sftp_get_attrs(&mut *r, &mut a) && a.flags & SFTP_ATTR_SIZE != 0 {
         (*run).size_known = true;
         (*run).size = a.size;
         (*run).target = (*run).start.max(a.size.min((*run).target));
@@ -309,10 +308,10 @@ pub unsafe extern "C" fn sftp_client_read_range_async(c: *mut SftpClient, path: 
         err: null_mut(),
     }));
     let mut id = 0;
-    let b = begin(c, SFTP_OPEN, &mut id);
-    sftp_put_str(b, path);
-    sftp_put_u32(b, SFTP_OPEN_READ);
-    sftp_put_attrs(b, std::ptr::null());
+    let mut b = begin(c, SFTP_OPEN, &mut id);
+    sftp_put_str(&mut b, glib::cstr(path).unwrap_or_default());
+    sftp_put_u32(&mut b, SFTP_OPEN_READ);
+    sftp_put_attrs(&mut b, None);
     request_send(c, b, id, on_read_open, run.cast());
 }
 
@@ -413,10 +412,10 @@ unsafe fn write_pump(run: *mut WriteRun) {
     while (*run).err.is_null() && (*run).inflight < WINDOW && (*run).next < total {
         let len = (CHUNK as usize).min(total - (*run).next);
         let mut id = 0;
-        let b = begin((*run).c, SFTP_WRITE, &mut id);
-        put_handle(b, (*run).handle);
-        sftp_put_u64(b, (*run).next as u64);
-        sftp_put_data(b, data.add((*run).next).cast(), len);
+        let mut b = begin((*run).c, SFTP_WRITE, &mut id);
+        put_handle(&mut b, (*run).handle);
+        sftp_put_u64(&mut b, (*run).next as u64);
+        sftp_put_data(&mut b, std::slice::from_raw_parts(data.add((*run).next), len));
         (*run).inflight += 1;
         (*run).next += len;
         request_send((*run).c, b, id, on_write_done, run.cast());
@@ -446,10 +445,10 @@ unsafe fn on_write_open(c: Client, kind: u8, r: *mut SftpReader, error: *const G
     if (*run).tmp.is_some() && (*run).keep_mode {
         // exactly the old mode, whatever the umask
         let mut id = 0;
-        let b = begin(c, SFTP_FSETSTAT, &mut id);
-        put_handle(b, (*run).handle);
+        let mut b = begin(c, SFTP_FSETSTAT, &mut id);
+        put_handle(&mut b, (*run).handle);
         let a = SftpAttrs { flags: SFTP_ATTR_PERMISSIONS, permissions: (*run).mode, ..Default::default() };
-        sftp_put_attrs(b, &a);
+        sftp_put_attrs(&mut b, Some(&a));
         request_send(c, b, id, ignore_reply, null_mut());
     }
     write_pump(run);
@@ -457,16 +456,16 @@ unsafe fn on_write_open(c: Client, kind: u8, r: *mut SftpReader, error: *const G
 
 unsafe fn write_open(run: *mut WriteRun) {
     let mut id = 0;
-    let b = begin((*run).c, SFTP_OPEN, &mut id);
+    let mut b = begin((*run).c, SFTP_OPEN, &mut id);
     let a = SftpAttrs { flags: SFTP_ATTR_PERMISSIONS, permissions: (*run).mode, ..Default::default() };
     if let Some(tmp) = &(*run).tmp {
-        sftp_put_str(b, tmp.as_ptr());
-        sftp_put_u32(b, SFTP_OPEN_WRITE | SFTP_OPEN_CREAT | SFTP_OPEN_EXCL);
-        sftp_put_attrs(b, &a);
+        sftp_put_str(&mut b, tmp.to_bytes());
+        sftp_put_u32(&mut b, SFTP_OPEN_WRITE | SFTP_OPEN_CREAT | SFTP_OPEN_EXCL);
+        sftp_put_attrs(&mut b, Some(&a));
     } else {
-        sftp_put_str(b, (*run).path.as_ptr());
-        sftp_put_u32(b, SFTP_OPEN_WRITE | SFTP_OPEN_CREAT | SFTP_OPEN_TRUNC);
-        sftp_put_attrs(b, if (*run).existed { std::ptr::null() } else { &a });
+        sftp_put_str(&mut b, (*run).path.to_bytes());
+        sftp_put_u32(&mut b, SFTP_OPEN_WRITE | SFTP_OPEN_CREAT | SFTP_OPEN_TRUNC);
+        sftp_put_attrs(&mut b, if (*run).existed { None } else { Some(&a) });
     }
     request_send((*run).c, b, id, on_write_open, run.cast());
 }
@@ -496,7 +495,7 @@ unsafe extern "C" fn on_write_lstat(_src: *mut c_void, res: *mut c_void, data: *
             (*run).mode = a.permissions & 0o7777;
             (*run).keep_mode = true;
         }
-        if sftp_attrs_is_link(&a) != 0 {
+        if sftp_attrs_is_link(&a) {
             (*run).tmp = None; // keep the link
         }
     } else if g_error_matches(e, g_io_error_quark(), IO_ERROR_NOT_FOUND) != 0 {

@@ -2,12 +2,12 @@
 //! POSIX calls on the paths asked, as OpenSSH's sftp-server; server_main()
 //! serves until its input closes.
 
-use glib::ffi as gl;
+use gtk4::glib::Bytes;
 use lookin::core::sftp_proto::{
     sftp_get_attrs, sftp_get_data, sftp_get_str, sftp_get_u32, sftp_get_u64, sftp_get_u8, sftp_packet_begin, sftp_packet_finish,
     sftp_put_attrs, sftp_put_data, sftp_put_str, sftp_put_u32, sftp_reader_init, SftpAttrs, SftpReader,
 };
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::{c_char, c_int, CStr, CString};
 
 // core/sftp_proto.rs
 pub use lookin::core::sftp_proto::{SFTP_ATTRS, SFTP_CLOSE, SFTP_DATA, SFTP_EOF, SFTP_EXTENDED, SFTP_FAILURE,
@@ -22,27 +22,6 @@ pub const SFTP_OPEN_APPEND: u32 = 0x04;
 pub use lookin::core::sftp_proto::{SFTP_ATTR_SIZE, SFTP_OPEN_CREAT, SFTP_OPEN_EXCL, SFTP_OPEN_TRUNC};
 pub const SFTP_ATTR_UIDGID: u32 = 0x02;
 pub use lookin::core::sftp_proto::{SFTP_ATTR_ACMODTIME, SFTP_ATTR_PERMISSIONS};
-
-/// SftpReader of core/sftp_proto.rs (its Rust fields are crate-private)
-#[repr(C)]
-pub struct Reader {
-    pub p: *const u8,
-    pub left: usize,
-    pub ok: c_int,
-}
-
-impl Reader {
-    /// A reader of the len bytes at data (kept alive by the caller)
-    pub fn new(data: *const u8, len: usize) -> Reader {
-        let mut r = Reader { p: std::ptr::null(), left: 0, ok: 0 };
-        // SAFETY: data is NULL or holds len bytes, kept by the caller while r is used
-        unsafe { sftp_reader_init(r.ptr(), data.cast(), len) };
-        r
-    }
-    pub fn ptr(&mut self) -> *mut SftpReader {
-        self as *mut Reader as *mut SftpReader
-    }
-}
 
 /// The server's settings
 #[derive(Clone, Copy, Default)]
@@ -95,23 +74,18 @@ fn read_full(fd: c_int, buf: &mut [u8]) -> bool {
     true
 }
 
-unsafe fn write_bytes(fd: c_int, b: *mut c_void) {
-    unsafe {
-        let b = b as *mut gl::GBytes;
-        let mut n: usize = 0;
-        let mut p = gl::g_bytes_get_data(b, &mut n) as *const u8;
-        while n > 0 {
-            let w = libc::write(fd, p.cast(), n);
-            if w < 0 && errno() == libc::EINTR {
-                continue;
-            }
-            if w <= 0 {
-                break;
-            }
-            p = p.add(w as usize);
-            n -= w as usize;
+fn write_bytes(fd: c_int, b: Bytes) {
+    let mut rest: &[u8] = &b;
+    while !rest.is_empty() {
+        // SAFETY: the bytes of rest
+        let w = unsafe { libc::write(fd, rest.as_ptr().cast(), rest.len()) };
+        if w < 0 && errno() == libc::EINTR {
+            continue;
         }
-        gl::g_bytes_unref(b);
+        if w <= 0 {
+            break;
+        }
+        rest = &rest[w as usize..];
     }
 }
 
@@ -129,15 +103,13 @@ fn errno_status(e: c_int) -> u32 {
     SFTP_FAILURE
 }
 
-unsafe fn status(id: u32, code: u32) -> *mut c_void {
-    unsafe {
-        let b = sftp_packet_begin(SFTP_STATUS);
-        sftp_put_u32(b, id);
-        sftp_put_u32(b, code);
-        sftp_put_str(b, if code == SFTP_OK { c"Success".as_ptr() } else { c"Failure".as_ptr() });
-        sftp_put_str(b, c"".as_ptr());
-        sftp_packet_finish(b)
-    }
+fn status(id: u32, code: u32) -> Bytes {
+    let mut b = sftp_packet_begin(SFTP_STATUS);
+    sftp_put_u32(&mut b, id);
+    sftp_put_u32(&mut b, code);
+    sftp_put_str(&mut b, if code == SFTP_OK { b"Success" } else { b"Failure" });
+    sftp_put_str(&mut b, b"");
+    sftp_packet_finish(b)
 }
 
 fn stat_attrs(st: &libc::stat) -> SftpAttrs {
@@ -157,60 +129,42 @@ pub fn zero_attrs() -> SftpAttrs {
     SftpAttrs::default()
 }
 
-unsafe fn attrs_reply(id: u32, rc: c_int, st: &libc::stat) -> *mut c_void {
-    unsafe {
-        if rc != 0 {
-            return status(id, errno_status(errno()));
-        }
-        let a = stat_attrs(st);
-        let b = sftp_packet_begin(SFTP_ATTRS);
-        sftp_put_u32(b, id);
-        sftp_put_attrs(b, &a);
-        sftp_packet_finish(b)
+fn attrs_reply(id: u32, rc: c_int, st: &libc::stat) -> Bytes {
+    if rc != 0 {
+        return status(id, errno_status(errno()));
     }
+    let a = stat_attrs(st);
+    let mut b = sftp_packet_begin(SFTP_ATTRS);
+    sftp_put_u32(&mut b, id);
+    sftp_put_attrs(&mut b, Some(&a));
+    sftp_packet_finish(b)
 }
 
-unsafe fn handle_reply_of(id: u32, handles: &mut Vec<Handle>, h: Handle) -> *mut c_void {
+fn handle_reply_of(id: u32, handles: &mut Vec<Handle>, h: Handle) -> Bytes {
     handles.push(h);
     let index = (handles.len() - 1) as u32;
-    unsafe {
-        let b = sftp_packet_begin(SFTP_HANDLE);
-        sftp_put_u32(b, id);
-        sftp_put_data(b, (&index as *const u32).cast(), size_of::<u32>());
-        sftp_packet_finish(b)
-    }
+    let mut b = sftp_packet_begin(SFTP_HANDLE);
+    sftp_put_u32(&mut b, id);
+    sftp_put_data(&mut b, &index.to_ne_bytes());
+    sftp_packet_finish(b)
 }
 
-unsafe fn get_handle<'a>(r: &mut Reader, handles: &'a mut [Handle]) -> Option<&'a mut Handle> {
-    let mut d: *const u8 = std::ptr::null();
-    let mut n: u32 = 0;
-    unsafe {
-        if sftp_get_data(r.ptr(), &mut d, &mut n) == 0 || n as usize != size_of::<u32>() {
-            return None;
-        }
-        let index = std::ptr::read_unaligned(d as *const u32);
-        handles.get_mut(index as usize)
-    }
+fn get_handle<'a>(r: &mut SftpReader, handles: &'a mut [Handle]) -> Option<&'a mut Handle> {
+    let d = sftp_get_data(r).filter(|d| d.len() == size_of::<u32>())?;
+    let index = u32::from_ne_bytes([d[0], d[1], d[2], d[3]]);
+    handles.get_mut(index as usize)
 }
 
 /// The C string read (owned), None when the packet is short
-unsafe fn get_str(r: &mut Reader) -> Option<CString> {
-    unsafe {
-        let p = sftp_get_str(r.ptr());
-        if p.is_null() {
-            return None;
-        }
-        let s = CStr::from_ptr(p).to_owned();
-        gl::g_free(p.cast());
-        Some(s)
-    }
+fn get_str(r: &mut SftpReader) -> Option<CString> {
+    sftp_get_str(r)
 }
 
 fn path_ptr(p: &Option<CString>) -> *const c_char {
     p.as_ref().map_or(std::ptr::null(), |s| s.as_ptr())
 }
 
-unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut Reader, handles: &mut Vec<Handle>) -> *mut c_void {
+unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut SftpReader, handles: &mut Vec<Handle>) -> Bytes {
     unsafe {
         let mut st: libc::stat = std::mem::zeroed();
         match kind {
@@ -218,8 +172,8 @@ unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut Reader, handles: &mut
                 let path = get_str(r);
                 let mut pflags: u32 = 0;
                 let mut a = zero_attrs();
-                sftp_get_u32(r.ptr(), &mut pflags);
-                sftp_get_attrs(r.ptr(), &mut a);
+                sftp_get_u32(r, &mut pflags);
+                sftp_get_attrs(r, &mut a);
                 let mut flags = if pflags & SFTP_OPEN_READ != 0 && pflags & SFTP_OPEN_WRITE != 0 {
                     libc::O_RDWR
                 } else if pflags & SFTP_OPEN_WRITE != 0 {
@@ -272,8 +226,8 @@ unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut Reader, handles: &mut
                 let h = get_handle(r, handles).map(|h| h.fd);
                 let mut off: u64 = 0;
                 let mut len: u32 = 0;
-                sftp_get_u64(r.ptr(), &mut off);
-                sftp_get_u32(r.ptr(), &mut len);
+                sftp_get_u64(r, &mut off);
+                sftp_get_u32(r, &mut len);
                 let fd = match h {
                     Some(fd) if fd >= 0 => fd,
                     _ => return status(id, SFTP_FAILURE),
@@ -288,24 +242,23 @@ unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut Reader, handles: &mut
                 } else if n == 0 {
                     status(id, SFTP_EOF)
                 } else {
-                    let b = sftp_packet_begin(SFTP_DATA);
-                    sftp_put_u32(b, id);
-                    sftp_put_data(b, buf.as_ptr().cast(), n as usize);
+                    let mut b = sftp_packet_begin(SFTP_DATA);
+                    sftp_put_u32(&mut b, id);
+                    sftp_put_data(&mut b, &buf[..n as usize]);
                     sftp_packet_finish(b)
                 }
             }
             SFTP_WRITE => {
                 let h = get_handle(r, handles).map(|h| h.fd);
                 let mut off: u64 = 0;
-                let mut d: *const u8 = std::ptr::null();
-                let mut n: u32 = 0;
-                sftp_get_u64(r.ptr(), &mut off);
-                sftp_get_data(r.ptr(), &mut d, &mut n);
+                sftp_get_u64(r, &mut off);
+                let d = sftp_get_data(r).unwrap_or_default();
+                let n = d.len() as u32;
                 let fd = match h {
                     Some(fd) if fd >= 0 => fd,
                     _ => return status(id, SFTP_FAILURE),
                 };
-                let ok = libc::pwrite(fd, d.cast(), n as usize, off as libc::off_t) == n as isize;
+                let ok = libc::pwrite(fd, d.as_ptr().cast(), n as usize, off as libc::off_t) == n as isize;
                 status(id, if ok { SFTP_OK } else { errno_status(errno()) })
             }
             SFTP_FSTAT => {
@@ -319,7 +272,7 @@ unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut Reader, handles: &mut
             SFTP_FSETSTAT => {
                 let h = get_handle(r, handles).map(|h| h.fd);
                 let mut a = zero_attrs();
-                sftp_get_attrs(r.ptr(), &mut a);
+                sftp_get_attrs(r, &mut a);
                 let fd = match h {
                     Some(fd) if fd >= 0 => fd,
                     _ => return status(id, SFTP_FAILURE),
@@ -332,7 +285,7 @@ unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut Reader, handles: &mut
                 if h.dir.is_null() {
                     return status(id, SFTP_FAILURE);
                 }
-                let names: *mut c_void = gl::g_byte_array_new().cast();
+                let mut names: Vec<(CString, SftpAttrs)> = Vec::new();
                 let mut count: u32 = 0;
                 // A few a time: several READDIRs
                 while count < 3 {
@@ -350,22 +303,22 @@ unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut Reader, handles: &mut
                     if libc::lstat(full.as_ptr(), &mut st) == 0 {
                         a = stat_attrs(&st);
                     }
-                    sftp_put_str(names, name);
-                    sftp_put_str(names, name); // longname
-                    sftp_put_attrs(names, &a);
+                    names.push((CStr::from_ptr(name).to_owned(), a));
                     count += 1;
                 }
                 let out = if count == 0 {
                     status(id, SFTP_EOF)
                 } else {
-                    let b = sftp_packet_begin(SFTP_NAME);
-                    sftp_put_u32(b, id);
-                    sftp_put_u32(b, count);
-                    let n = names as *mut gl::GByteArray;
-                    gl::g_byte_array_append(b.cast(), (*n).data, (*n).len);
+                    let mut b = sftp_packet_begin(SFTP_NAME);
+                    sftp_put_u32(&mut b, id);
+                    sftp_put_u32(&mut b, count);
+                    for (name, a) in &names {
+                        sftp_put_str(&mut b, name.to_bytes());
+                        sftp_put_str(&mut b, name.to_bytes()); // longname
+                        sftp_put_attrs(&mut b, Some(a));
+                    }
                     sftp_packet_finish(b)
                 };
-                gl::g_byte_array_unref(names.cast());
                 out
             }
             SFTP_LSTAT | SFTP_STAT => {
@@ -384,7 +337,7 @@ unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut Reader, handles: &mut
             SFTP_MKDIR => {
                 let path = get_str(r);
                 let mut a = zero_attrs();
-                sftp_get_attrs(r.ptr(), &mut a);
+                sftp_get_attrs(r, &mut a);
                 let mode = if a.flags & SFTP_ATTR_PERMISSIONS != 0 { a.permissions & 0o7777 } else { 0o777 };
                 status(id, if libc::mkdir(path_ptr(&path), mode as libc::mode_t) == 0 { SFTP_OK } else { errno_status(errno()) })
             }
@@ -394,12 +347,12 @@ unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut Reader, handles: &mut
                 if resolved.is_null() {
                     status(id, errno_status(errno()))
                 } else {
-                    let b = sftp_packet_begin(SFTP_NAME);
-                    sftp_put_u32(b, id);
-                    sftp_put_u32(b, 1);
-                    sftp_put_str(b, resolved);
-                    sftp_put_str(b, resolved);
-                    sftp_put_attrs(b, std::ptr::null());
+                    let mut b = sftp_packet_begin(SFTP_NAME);
+                    sftp_put_u32(&mut b, id);
+                    sftp_put_u32(&mut b, 1);
+                    sftp_put_str(&mut b, CStr::from_ptr(resolved).to_bytes());
+                    sftp_put_str(&mut b, CStr::from_ptr(resolved).to_bytes());
+                    sftp_put_attrs(&mut b, None);
                     libc::free(resolved.cast());
                     sftp_packet_finish(b)
                 }
@@ -452,24 +405,22 @@ pub fn server_main(s: Server) {
                 break;
             }
         }
-        let mut r = Reader::new(body.as_ptr(), len);
+        let mut r = sftp_reader_init(&body);
         let mut kind: u8 = 0;
-        // SAFETY: r reads body, alive here; the packets are the server's own
-        unsafe {
-            sftp_get_u8(r.ptr(), &mut kind);
-            if kind == SFTP_INIT {
-                let b = sftp_packet_begin(SFTP_VERSION);
-                sftp_put_u32(b, 3);
-                if s.posix_rename {
-                    sftp_put_str(b, c"posix-rename@openssh.com".as_ptr());
-                    sftp_put_str(b, c"1".as_ptr());
-                }
-                write_bytes(s.out_fd, sftp_packet_finish(b));
-            } else {
-                let mut id: u32 = 0;
-                sftp_get_u32(r.ptr(), &mut id);
-                write_bytes(s.out_fd, serve_one(&s, kind, id, &mut r, &mut handles));
+        sftp_get_u8(&mut r, &mut kind);
+        if kind == SFTP_INIT {
+            let mut b = sftp_packet_begin(SFTP_VERSION);
+            sftp_put_u32(&mut b, 3);
+            if s.posix_rename {
+                sftp_put_str(&mut b, b"posix-rename@openssh.com");
+                sftp_put_str(&mut b, b"1");
             }
+            write_bytes(s.out_fd, sftp_packet_finish(b));
+        } else {
+            let mut id: u32 = 0;
+            sftp_get_u32(&mut r, &mut id);
+            // SAFETY: POSIX calls on the paths asked
+            write_bytes(s.out_fd, unsafe { serve_one(&s, kind, id, &mut r, &mut handles) });
         }
     }
     // SAFETY: the server's own descriptors

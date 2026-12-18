@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17776	33089	6111	0	0	262
+# total	17738	33009	6093	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -101,9 +101,8 @@ rust/lookin/src/core/memory_trim.rs	1	0	0	0	0	0
 rust/lookin/src/core/path_copy.rs	2	4	2	0	0	0
 rust/lookin/src/core/profile.rs	4	0	0	0	0	0
 rust/lookin/src/core/remote_path.rs	14	46	9	0	0	0
-rust/lookin/src/core/sftp_client.rs	61	292	31	0	0	0
-rust/lookin/src/core/sftp_client_files.rs	31	94	10	0	0	0
-rust/lookin/src/core/sftp_proto.rs	20	46	18	0	0	0
+rust/lookin/src/core/sftp_client.rs	61	290	31	0	0	0
+rust/lookin/src/core/sftp_client_files.rs	31	93	10	0	0	0
 rust/lookin/src/core/ssh_askpass.rs	5	6	0	0	0	0
 rust/lookin/src/core/ssh_channel.rs	63	234	35	0	0	0
 rust/lookin/src/core/ssh_channel_types.rs	45	113	26	0	0	1
@@ -515,8 +514,7 @@ rust/lookin/tests/unit/core/disk_stats.rs	8	8	1	0	0	0
 rust/lookin/tests/unit/core/path_copy.rs	6	5	0	0	0	0
 rust/lookin/tests/unit/core/profile.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/remote_path.rs	30	24	0	0	0	0
-rust/lookin/tests/unit/core/sftp_client.rs	40	66	2	0	0	0
-rust/lookin/tests/unit/core/sftp_proto.rs	5	10	0	0	0	0
+rust/lookin/tests/unit/core/sftp_client.rs	39	63	2	0	0	0
 rust/lookin/tests/unit/core/ssh_askpass.rs	2	3	0	0	0	0
 rust/lookin/tests/unit/core/ssh_channel.rs	39	95	8	0	0	1
 rust/lookin/tests/unit/core/ssh_link.rs	46	88	6	0	0	1
@@ -757,7 +755,7 @@ rust/lookin/tests/unit/support/org_test_util.rs	5	7	0	0	0	0
 rust/lookin/tests/unit/support/preview_doc.rs	15	6	0	0	0	0
 rust/lookin/tests/unit/support/runner.rs	5	5	1	0	0	1
 rust/lookin/tests/unit/support/saved_layout.rs	4	7	0	0	0	0
-rust/lookin/tests/unit/support/sftp_test_server.rs	19	20	0	0	0	0
+rust/lookin/tests/unit/support/sftp_test_server.rs	7	2	0	0	0	0
 rust/lookin/tests/unit/support/ssh_test_server.rs	70	109	26	0	0	0
 rust/lookin/tests/unit/support/terminal_spy.rs	4	2	0	0	0	0
 rust/lookin/tests/unit/support/text.rs	14	14	0	0	0	0

@@ -542,7 +542,7 @@ unsafe extern "C" fn on_link_stat(_src: *mut c_void, res: *mut c_void, data: *mu
     let mut a: SftpAttrs = std::mem::zeroed();
     if sftp_client_stat_finish(res, &mut a, null_mut()) != 0 {
         // a dangling link stays a file
-        (*ls.e).is_dir = sftp_attrs_is_dir(&a);
+        (*ls.e).is_dir = sftp_attrs_is_dir(&a) as Gboolean;
         if a.flags & SFTP_ATTR_SIZE != 0 {
             (*ls.e).size = a.size as i64;
         }
@@ -572,8 +572,8 @@ unsafe extern "C" fn on_listed(_src: *mut c_void, res: *mut c_void, data: *mut c
         let s = &*item;
         let e = glib::g_malloc0(std::mem::size_of::<VfsEntry>()).cast::<VfsEntry>();
         (*e).name = glib::g_strdup(s.name);
-        (*e).is_dir = sftp_attrs_is_dir(&s.attrs);
-        (*e).is_link = sftp_attrs_is_link(&s.attrs);
+        (*e).is_dir = sftp_attrs_is_dir(&s.attrs) as Gboolean;
+        (*e).is_link = sftp_attrs_is_link(&s.attrs) as Gboolean;
         (*e).size = if s.attrs.flags & SFTP_ATTR_SIZE != 0 { s.attrs.size as i64 } else { 0 };
         (*e).mtime = if s.attrs.flags & SFTP_ATTR_ACMODTIME != 0 { s.attrs.mtime as i64 } else { 0 };
         glib::g_ptr_array_add((*j).entries, e.cast());
@@ -763,7 +763,7 @@ unsafe extern "C" fn on_stat(_src: *mut c_void, res: *mut c_void, data: *mut c_v
     let mut a: SftpAttrs = std::mem::zeroed();
     let mut error = null_mut();
     if sftp_client_stat_finish(res, &mut a, &mut error) != 0 {
-        (*j).info.is_dir = sftp_attrs_is_dir(&a);
+        (*j).info.is_dir = sftp_attrs_is_dir(&a) as Gboolean;
         (*j).info.size = if a.flags & SFTP_ATTR_SIZE != 0 { a.size as i64 } else { 0 };
         (*j).info.mtime = if a.flags & SFTP_ATTR_ACMODTIME != 0 { a.mtime as i64 } else { 0 };
     }

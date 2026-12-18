@@ -2,7 +2,7 @@
 //! in a thread at the other end of a socket pair, working on the files of a
 //! temporary folder (POSIX calls, as OpenSSH's sftp-server).
 
-use crate::support::sftp_test_server::{server_main, zero_attrs, Reader, Server, SFTP_ATTR_PERMISSIONS, SFTP_ATTR_SIZE, SFTP_FAILURE,
+use crate::support::sftp_test_server::{server_main, zero_attrs, Server, SFTP_ATTR_PERMISSIONS, SFTP_ATTR_SIZE, SFTP_FAILURE,
                                        SFTP_NO_SUCH_FILE, SFTP_STAT};
 use crate::support::{cstr, owned, Suite};
 use gio::ffi as gi;
@@ -11,7 +11,7 @@ use glib::gobject_ffi as go;
 use lookin::core::sftp_client::*;
 use lookin::core::sftp_proto::{
     sftp_attrs_is_dir, sftp_attrs_is_reg, sftp_get_attrs, sftp_get_str, sftp_get_u32, sftp_get_u64, sftp_get_u8, sftp_packet_begin,
-    sftp_packet_finish, sftp_put_attrs, sftp_put_str, sftp_put_u32, sftp_put_u64, sftp_status_error, SftpAttrs,
+    sftp_packet_finish, sftp_put_attrs, sftp_put_str, sftp_put_u32, sftp_put_u64, sftp_reader_init, sftp_status_error, SftpAttrs,
 };
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_void, CStr};
@@ -34,7 +34,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // GIOErrorEnum (gio/gioenums.h)
-use gtk4::gio::ffi::G_IO_ERROR_FAILED;
 use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND;
 use gtk4::gio::ffi::G_IO_ERROR_CLOSED;
 use gtk4::gio::ffi::G_IO_ERROR_CANCELLED;
@@ -262,53 +261,46 @@ fn clear_error(err: &mut *mut gl::GError) {
 // --- Tests ---
 
 fn proto() {
-    // SAFETY: packets and readers of the case
-    unsafe {
-        let b = sftp_packet_begin(SFTP_STAT);
-        sftp_put_u32(b, 7);
-        sftp_put_str(b, c"/a b".as_ptr());
-        sftp_put_u64(b, 0x0102030405060708);
-        let a = SftpAttrs { flags: SFTP_ATTR_SIZE | SFTP_ATTR_PERMISSIONS, size: 42, permissions: 0o100644, ..zero_attrs() };
-        sftp_put_attrs(b, &a);
-        let pkt = sftp_packet_finish(b) as *mut gl::GBytes;
-        let d = bytes(pkt);
-        let n = d.len();
-        assert_eq!(u32::from_be_bytes([d[0], d[1], d[2], d[3]]) as usize, n - 4);
+    let mut b = sftp_packet_begin(SFTP_STAT);
+    sftp_put_u32(&mut b, 7);
+    sftp_put_str(&mut b, b"/a b");
+    sftp_put_u64(&mut b, 0x0102030405060708);
+    let a = SftpAttrs { flags: SFTP_ATTR_SIZE | SFTP_ATTR_PERMISSIONS, size: 42, permissions: 0o100644, ..zero_attrs() };
+    sftp_put_attrs(&mut b, Some(&a));
+    let d = sftp_packet_finish(b);
+    let n = d.len();
+    assert_eq!(u32::from_be_bytes([d[0], d[1], d[2], d[3]]) as usize, n - 4);
 
-        let mut r = Reader::new(d[4..].as_ptr(), n - 4);
-        let mut kind: u8 = 0;
-        let mut id: u32 = 0;
-        let mut big: u64 = 0;
-        assert!(sftp_get_u8(r.ptr(), &mut kind) != 0);
-        assert_eq!(kind, SFTP_STAT);
-        assert!(sftp_get_u32(r.ptr(), &mut id) != 0);
-        assert_eq!(id, 7);
-        assert_eq!(owned(sftp_get_str(r.ptr())).as_deref(), Some("/a b"));
-        assert!(sftp_get_u64(r.ptr(), &mut big) != 0);
-        assert_eq!(big, 0x0102030405060708);
-        let mut back = zero_attrs();
-        assert!(sftp_get_attrs(r.ptr(), &mut back) != 0);
-        assert_eq!(back.size, 42);
-        assert!(sftp_attrs_is_reg(&back) != 0);
-        assert_eq!(sftp_attrs_is_dir(&back), 0);
-        assert_eq!(r.left, 0);
-        assert_eq!(sftp_get_u8(r.ptr(), &mut kind), 0); // past the end
-        assert_eq!(r.ok, 0);
-        gl::g_bytes_unref(pkt);
+    let mut r = sftp_reader_init(&d[4..]);
+    let mut kind: u8 = 0;
+    let mut id: u32 = 0;
+    let mut big: u64 = 0;
+    assert!(sftp_get_u8(&mut r, &mut kind));
+    assert_eq!(kind, SFTP_STAT);
+    assert!(sftp_get_u32(&mut r, &mut id));
+    assert_eq!(id, 7);
+    assert_eq!(sftp_get_str(&mut r).as_deref(), Some(c"/a b"));
+    assert!(sftp_get_u64(&mut r, &mut big));
+    assert_eq!(big, 0x0102030405060708);
+    let mut back = zero_attrs();
+    assert!(sftp_get_attrs(&mut r, &mut back));
+    assert_eq!(back.size, 42);
+    assert!(sftp_attrs_is_reg(&back));
+    assert!(!sftp_attrs_is_dir(&back));
+    assert_eq!(r.left(), 0);
+    assert!(!sftp_get_u8(&mut r, &mut kind)); // past the end
+    assert!(!r.ok());
 
-        // A string longer than the packet
-        let bad: [u8; 5] = [0, 0, 0, 9, b'a'];
-        let mut r = Reader::new(bad.as_ptr(), bad.len());
-        assert!(sftp_get_str(r.ptr()).is_null());
+    // A string longer than the packet
+    let bad: [u8; 5] = [0, 0, 0, 9, b'a'];
+    let mut r = sftp_reader_init(&bad);
+    assert!(sftp_get_str(&mut r).is_none());
 
-        let e = sftp_status_error(SFTP_NO_SUCH_FILE, c"No such file".as_ptr()) as *mut gl::GError;
-        assert_error(e, G_IO_ERROR_NOT_FOUND);
-        gl::g_error_free(e);
-        let e = sftp_status_error(SFTP_FAILURE, c"disk on fire".as_ptr()) as *mut gl::GError;
-        assert_error(e, G_IO_ERROR_FAILED);
-        assert_eq!(CStr::from_ptr((*e).message).to_str(), Ok("disk on fire"));
-        gl::g_error_free(e);
-    }
+    let e = sftp_status_error(SFTP_NO_SUCH_FILE, b"No such file");
+    assert!(e.matches(gio::IOErrorEnum::NotFound));
+    let e = sftp_status_error(SFTP_FAILURE, b"disk on fire");
+    assert!(e.matches(gio::IOErrorEnum::Failed));
+    assert_eq!(e.message(), "disk on fire");
 }
 
 fn files() {
@@ -375,7 +367,7 @@ fn run_files(posix_rename: bool) {
         // Stat, list
         let mut a = zero_attrs();
         assert!(do_stat(c, &dir, true, &mut a, &mut err));
-        assert!(sftp_attrs_is_dir(&a) != 0);
+        assert!(sftp_attrs_is_dir(&a));
         assert!(do_stat(c, &big, false, &mut a, &mut err));
         assert_eq!(a.size, bytes(contents).len() as u64);
         assert!(!do_stat(c, Path::new("/no/such/file"), true, &mut a, &mut err));
@@ -396,7 +388,7 @@ fn run_files(posix_rename: bool) {
             assert!(name != "." && name != "..");
             if name == "big.bin" {
                 saw_big = true;
-                assert!(sftp_attrs_is_reg(&e.attrs) != 0);
+                assert!(sftp_attrs_is_reg(&e.attrs));
                 assert_eq!(e.attrs.size, bytes(contents).len() as u64);
             }
         }

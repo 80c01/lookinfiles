@@ -66,7 +66,8 @@ pub(crate) type AsyncReady = Option<unsafe extern "C" fn(*mut c_void, *mut c_voi
 type SourceFunc = unsafe extern "C" fn(*mut c_void) -> Gboolean;
 type Destroy = Option<unsafe extern "C" fn(*mut c_void)>;
 
-pub use super::sftp_proto::{SftpAttrs, SftpReader};
+pub use super::sftp_proto::{SftpAttrs, SftpPacket, SftpReader};
+use gtk4::glib::translate::IntoGlibPtr;
 pub(crate) use super::sftp_proto::{sftp_attrs_is_link, sftp_get_attrs, sftp_get_data, sftp_get_str, sftp_get_u32, sftp_packet_begin, sftp_put_attrs, sftp_put_data, sftp_put_str, sftp_put_u32, sftp_put_u64};
 use super::sftp_proto::{sftp_get_u8, sftp_packet_finish, sftp_reader_init, sftp_status_error};
 
@@ -79,7 +80,6 @@ pub struct SftpEntry {
 
 extern "C" {
 
-    fn g_byte_array_unref(array: *mut c_void);
     pub(crate) fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;
     pub(crate) fn g_bytes_ref(bytes: *mut c_void) -> *mut c_void;
     pub(crate) fn g_bytes_unref(bytes: *mut c_void);
@@ -322,21 +322,20 @@ unsafe fn write_next(c: Client) {
 }
 
 unsafe fn dispatch(c: Client, body: *const u8, len: u32) {
-    let mut r = SftpReader { p: null_mut(), left: 0, ok: 0 };
-    sftp_reader_init(&mut r, body.cast(), len as usize);
+    let mut r = sftp_reader_init(if body.is_null() { &[] } else { std::slice::from_raw_parts(body, len as usize) });
     let mut kind = 0u8;
     sftp_get_u8(&mut r, &mut kind);
     if kind == SFTP_VERSION {
         let mut version = 0u32;
-        if sftp_get_u32(&mut r, &mut version) == 0 || version < 3 {
+        if !sftp_get_u32(&mut r, &mut version) || version < 3 {
             lose(c, io_error(IO_ERROR_NOT_SUPPORTED, &tr("the remote machine speaks an older SFTP version")));
             return;
         }
-        while r.ok != 0 && r.left > 0 {
-            let name = glib::take(sftp_get_str(&mut r));
-            glib::g_free(sftp_get_str(&mut r).cast());
+        while r.ok() && r.left() > 0 {
+            let name = sftp_get_str(&mut r);
+            sftp_get_str(&mut r);
             if let Some(n) = name {
-                (*c).extensions.insert(n);
+                (*c).extensions.insert(n.into_bytes());
             }
         }
         (*c).ready = true;
@@ -347,7 +346,7 @@ unsafe fn dispatch(c: Client, body: *const u8, len: u32) {
         return;
     }
     let mut id = 0u32;
-    if sftp_get_u32(&mut r, &mut id) == 0 {
+    if !sftp_get_u32(&mut r, &mut id) {
         lose(c, bad_reply());
         return;
     }
@@ -447,9 +446,9 @@ pub unsafe extern "C" fn sftp_client_new(in_: *mut c_void, out: *mut c_void) -> 
         err_buf: [0; 512],
         err_tail: Vec::new(),
     }));
-    let b = sftp_packet_begin(SFTP_INIT);
-    sftp_put_u32(b, 3);
-    (*c).outq.push_back(sftp_packet_finish(b));
+    let mut b = sftp_packet_begin(SFTP_INIT);
+    sftp_put_u32(&mut b, 3);
+    (*c).outq.push_back(packet_ptr(b));
     write_next(c);
     read_head(c);
     c
@@ -561,23 +560,28 @@ unsafe extern "C" fn on_fail_later(data: *mut c_void) -> Gboolean {
     0
 }
 
+/// The GBytes of a finished packet, for the queues
+fn packet_ptr(b: SftpPacket) -> *mut c_void {
+    IntoGlibPtr::<*mut gtk4::glib::ffi::GBytes>::into_glib_ptr(sftp_packet_finish(b)).cast()
+}
+
 /// A request packet with its id: put the fields, then request_send()
-pub(crate) unsafe fn begin(c: Client, kind: u8, id: &mut u32) -> *mut c_void {
+pub(crate) unsafe fn begin(c: Client, kind: u8, id: &mut u32) -> SftpPacket {
     *id = (*c).next_id;
     (*c).next_id = (*c).next_id.wrapping_add(1);
     if (*c).next_id == 0 {
         (*c).next_id = 1;
     }
-    let b = sftp_packet_begin(kind);
-    sftp_put_u32(b, *id);
+    let mut b = sftp_packet_begin(kind);
+    sftp_put_u32(&mut b, *id);
     b
 }
 
 /// Send; func gets the reply (or the error), never before request_send()
 /// returns
-pub(crate) unsafe fn request_send(c: Client, b: *mut c_void, id: u32, func: ReplyFunc, data: *mut c_void) {
+pub(crate) unsafe fn request_send(c: Client, b: SftpPacket, id: u32, func: ReplyFunc, data: *mut c_void) {
     if !(*c).error.is_null() {
-        g_byte_array_unref(b);
+        drop(b);
         let f = Box::new(FailLater { c: client_ref(c), func, data });
         let idle = g_idle_source_new();
         g_source_set_callback(idle, on_fail_later, Box::into_raw(f).cast(), None);
@@ -587,7 +591,7 @@ pub(crate) unsafe fn request_send(c: Client, b: *mut c_void, id: u32, func: Repl
     }
     let p = Box::new(Pending { func, data });
     g_hash_table_insert((*c).pending, id as usize as *mut c_void, Box::into_raw(p).cast());
-    let packet = sftp_packet_finish(b);
+    let packet = packet_ptr(b);
     if (*c).ready {
         (*c).outq.push_back(packet);
     } else {
@@ -599,22 +603,22 @@ pub(crate) unsafe fn request_send(c: Client, b: *mut c_void, id: u32, func: Repl
 /// A request on a path
 pub(crate) unsafe fn send_path(c: Client, kind: u8, path: *const c_char, func: ReplyFunc, data: *mut c_void) {
     let mut id = 0;
-    let b = begin(c, kind, &mut id);
-    sftp_put_str(b, path);
+    let mut b = begin(c, kind, &mut id);
+    sftp_put_str(&mut b, glib::cstr(path).unwrap_or_default());
     request_send(c, b, id, func, data);
 }
 
-pub(crate) unsafe fn put_handle(b: *mut c_void, handle: *mut c_void) {
+pub(crate) unsafe fn put_handle(b: &mut SftpPacket, handle: *mut c_void) {
     let mut n = 0usize;
     let h = g_bytes_get_data(handle, &mut n);
-    sftp_put_data(b, h, n);
+    sftp_put_data(b, if h.is_null() { &[] } else { std::slice::from_raw_parts(h.cast::<u8>(), n) });
 }
 
 /// A request on a handle
 pub(crate) unsafe fn send_handle(c: Client, kind: u8, handle: *mut c_void, func: ReplyFunc, data: *mut c_void) {
     let mut id = 0;
-    let b = begin(c, kind, &mut id);
-    put_handle(b, handle);
+    let mut b = begin(c, kind, &mut id);
+    put_handle(&mut b, handle);
     request_send(c, b, id, func, data);
 }
 
@@ -631,26 +635,22 @@ pub(crate) unsafe fn status_error(kind: u8, r: *mut SftpReader, error: *const GE
         return bad_reply();
     }
     let mut st = 0u32;
-    if sftp_get_u32(r, &mut st) == 0 {
+    if !sftp_get_u32(&mut *r, &mut st) {
         return bad_reply();
     }
     *code = st;
     if st == SFTP_OK {
         return null_mut();
     }
-    let msg = sftp_get_str(r);
-    let e = sftp_status_error(st, msg);
-    glib::g_free(msg.cast());
-    e
+    let msg = sftp_get_str(&mut *r).unwrap_or_default();
+    IntoGlibPtr::<*mut gtk4::glib::ffi::GError>::into_glib_ptr(sftp_status_error(st, msg.as_bytes())).cast()
 }
 
 /// The handle of a HANDLE reply, else NULL and *err
 pub(crate) unsafe fn handle_reply(kind: u8, r: *mut SftpReader, error: *const GError, code: Option<&mut u32>, err: &mut *mut GError) -> *mut c_void {
     if error.is_null() && kind == SFTP_HANDLE {
-        let mut h: *const u8 = std::ptr::null();
-        let mut n = 0u32;
-        if sftp_get_data(r, &mut h, &mut n) != 0 {
-            return g_bytes_new(h.cast(), n as usize);
+        if let Some(h) = sftp_get_data(&mut *r) {
+            return g_bytes_new(h.as_ptr().cast(), h.len());
         }
         *err = bad_reply();
         return null_mut();
@@ -700,10 +700,10 @@ pub unsafe extern "C" fn sftp_client_finish(result: *mut c_void, error: *mut *mu
 pub unsafe extern "C" fn sftp_client_mkdir_async(c: *mut SftpClient, path: *const c_char, mode: u32, cancel: *mut c_void, done: AsyncReady, data: *mut c_void) {
     let task = new_task(cancel, done, data, sftp_client_mkdir_async as *const c_void);
     let mut id = 0;
-    let b = begin(c, SFTP_MKDIR, &mut id);
-    sftp_put_str(b, path);
+    let mut b = begin(c, SFTP_MKDIR, &mut id);
+    sftp_put_str(&mut b, glib::cstr(path).unwrap_or_default());
     let a = SftpAttrs { flags: SFTP_ATTR_PERMISSIONS, permissions: mode & 0o7777, ..Default::default() };
-    sftp_put_attrs(b, &a);
+    sftp_put_attrs(&mut b, Some(&a));
     request_send(c, b, id, on_status_task, task);
 }
 
@@ -723,8 +723,8 @@ unsafe fn on_realpath(_c: Client, kind: u8, r: *mut SftpReader, error: *const GE
     let task = data;
     let mut count = 0u32;
     let mut name: *mut c_char = null_mut();
-    if error.is_null() && kind == SFTP_NAME && sftp_get_u32(r, &mut count) != 0 && count >= 1 {
-        name = sftp_get_str(r);
+    if error.is_null() && kind == SFTP_NAME && sftp_get_u32(&mut *r, &mut count) && count >= 1 {
+        name = sftp_get_str(&mut *r).map_or(null_mut(), |n| glib::strdup(n.as_bytes()));
     }
     if !name.is_null() {
         g_task_return_pointer(task, name.cast(), Some(glib::g_free));
@@ -750,7 +750,7 @@ pub unsafe extern "C" fn sftp_client_realpath_finish(result: *mut c_void, error:
 unsafe fn on_stat(_c: Client, kind: u8, r: *mut SftpReader, error: *const GError, data: *mut c_void) {
     let task = data;
     let mut a = SftpAttrs::default();
-    if error.is_null() && kind == SFTP_ATTRS && sftp_get_attrs(r, &mut a) != 0 {
+    if error.is_null() && kind == SFTP_ATTRS && sftp_get_attrs(&mut *r, &mut a) {
         let copy = glib::g_malloc(std::mem::size_of::<SftpAttrs>()).cast::<SftpAttrs>();
         copy.write(a);
         g_task_return_pointer(task, copy.cast(), Some(glib::g_free));
@@ -794,9 +794,9 @@ struct RenameRun {
 
 unsafe fn send_rename(c: Client, run: Box<RenameRun>) {
     let mut id = 0;
-    let b = begin(c, SFTP_RENAME, &mut id);
-    sftp_put_str(b, run.from.as_ptr());
-    sftp_put_str(b, run.to.as_ptr());
+    let mut b = begin(c, SFTP_RENAME, &mut id);
+    sftp_put_str(&mut b, run.from.to_bytes());
+    sftp_put_str(&mut b, run.to.to_bytes());
     request_send(c, b, id, on_status_task, run.task);
 }
 
@@ -824,10 +824,10 @@ pub unsafe extern "C" fn sftp_client_rename_async(c: *mut SftpClient, from: *con
     });
     if replace != 0 && sftp_client_has_extension(c, POSIX_RENAME.as_ptr()) != 0 {
         let mut id = 0;
-        let b = begin(c, SFTP_EXTENDED, &mut id);
-        sftp_put_str(b, POSIX_RENAME.as_ptr());
-        sftp_put_str(b, from);
-        sftp_put_str(b, to);
+        let mut b = begin(c, SFTP_EXTENDED, &mut id);
+        sftp_put_str(&mut b, POSIX_RENAME.to_bytes());
+        sftp_put_str(&mut b, glib::cstr(from).unwrap_or_default());
+        sftp_put_str(&mut b, glib::cstr(to).unwrap_or_default());
         request_send(c, b, id, on_status_task, run.task);
     } else if replace != 0 {
         send_path(c, SFTP_REMOVE, to, on_rename_cleared, Box::into_raw(run).cast()); // SFTP v3 renames never replace

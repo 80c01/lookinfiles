@@ -2,10 +2,12 @@
 //! written ("uint32 length, byte type, ...", big-endian) and read, and the
 //! GError of a status reply. Pure, no I/O.
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
-use crate::glib::Gboolean;
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::null_mut;
+use crate::glib;
+use gtk4::glib::Bytes;
+use std::ffi::CString;
 
 pub const SFTP_INIT: u8 = 1;
 pub const SFTP_VERSION: u8 = 2;
@@ -62,18 +64,8 @@ const NO_CONNECTION: u32 = 6;
 const CONNECTION_LOST: u32 = 7;
 const OP_UNSUPPORTED: u32 = 8;
 
-// GIOErrorEnum
-use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
-use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
-use gtk4::gio::ffi::G_IO_ERROR_PERMISSION_DENIED as IO_ERROR_PERMISSION_DENIED;
-use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED as IO_ERROR_NOT_SUPPORTED;
-use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED as IO_ERROR_CONNECTION_CLOSED;
-
-type GError = c_void;
-
 /// SftpAttrs (sftp_proto.rs)
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct SftpAttrs {
     pub flags: u32,
     pub size: u64,
@@ -84,101 +76,74 @@ pub struct SftpAttrs {
     pub mtime: u32,
 }
 
-/// SftpReader (sftp_proto.rs)
-#[repr(C)]
-pub struct SftpReader {
-    pub(crate) p: *const u8,
-    pub(crate) left: usize,
-    pub(crate) ok: Gboolean,
+/// The fields of a packet read in turn: once a read fails (past the end),
+/// every later one fails too
+pub struct SftpReader<'a> {
+    data: &'a [u8],
+    ok: bool,
 }
 
-#[repr(C)]
-struct GByteArray {
-    data: *mut u8,
-    len: u32,
-}
+impl SftpReader<'_> {
+    /// No read failed
+    pub fn ok(&self) -> bool {
+        self.ok
+    }
 
-extern "C" {
-    fn g_byte_array_sized_new(reserved: u32) -> *mut GByteArray;
-    fn g_byte_array_append(array: *mut GByteArray, data: *const u8, len: u32) -> *mut GByteArray;
-    fn g_byte_array_free_to_bytes(array: *mut GByteArray) -> *mut c_void;
-    fn g_utf8_make_valid(s: *const c_char, len: isize) -> *mut c_char;
-    fn g_io_error_quark() -> u32;
-    fn g_error_new_literal(domain: u32, code: c_int, message: *const c_char) -> *mut GError;
-}
-
-fn has_type(a: &SftpAttrs, kind: u32) -> Gboolean {
-    (a.flags & ATTR_PERMISSIONS != 0 && a.permissions & S_IFMT == kind) as Gboolean
-}
-
-/// # Safety
-/// `a` valid attributes.
-pub unsafe extern "C" fn sftp_attrs_is_dir(a: *const SftpAttrs) -> Gboolean {
-    has_type(&*a, S_IFDIR)
-}
-
-/// # Safety
-/// `a` valid attributes.
-pub unsafe extern "C" fn sftp_attrs_is_reg(a: *const SftpAttrs) -> Gboolean {
-    has_type(&*a, S_IFREG)
-}
-
-/// # Safety
-/// `a` valid attributes.
-pub unsafe extern "C" fn sftp_attrs_is_link(a: *const SftpAttrs) -> Gboolean {
-    has_type(&*a, S_IFLNK)
-}
-
-unsafe fn append(b: *mut c_void, bytes: &[u8]) {
-    g_byte_array_append(b.cast(), bytes.as_ptr(), bytes.len() as u32);
-}
-
-/// A GByteArray holding the head of a packet: the length (set by
-/// sftp_packet_finish()) and the type
-pub extern "C" fn sftp_packet_begin(kind: u8) -> *mut c_void {
-    // SAFETY: a new array
-    unsafe {
-        let b = g_byte_array_sized_new(64);
-        append(b.cast(), &[0, 0, 0, 0, kind]);
-        b.cast()
+    /// The bytes not read yet
+    pub fn left(&self) -> usize {
+        self.data.len()
     }
 }
 
-/// # Safety
-/// `b` a GByteArray.
-pub unsafe extern "C" fn sftp_put_u32(b: *mut c_void, v: u32) {
-    append(b, &v.to_be_bytes());
+fn has_type(a: &SftpAttrs, kind: u32) -> bool {
+    a.flags & ATTR_PERMISSIONS != 0 && a.permissions & S_IFMT == kind
 }
 
-/// # Safety
-/// `b` a GByteArray.
-pub unsafe extern "C" fn sftp_put_u64(b: *mut c_void, v: u64) {
+pub fn sftp_attrs_is_dir(a: &SftpAttrs) -> bool {
+    has_type(a, S_IFDIR)
+}
+
+pub fn sftp_attrs_is_reg(a: &SftpAttrs) -> bool {
+    has_type(a, S_IFREG)
+}
+
+pub fn sftp_attrs_is_link(a: &SftpAttrs) -> bool {
+    has_type(a, S_IFLNK)
+}
+
+/// A packet being written: its length (set by sftp_packet_finish()), its
+/// type, then the fields
+pub struct SftpPacket(Vec<u8>);
+
+pub fn sftp_packet_begin(kind: u8) -> SftpPacket {
+    let mut b = Vec::with_capacity(64);
+    b.extend_from_slice(&[0, 0, 0, 0, kind]);
+    SftpPacket(b)
+}
+
+pub fn sftp_put_u32(b: &mut SftpPacket, v: u32) {
+    b.0.extend_from_slice(&v.to_be_bytes());
+}
+
+pub fn sftp_put_u64(b: &mut SftpPacket, v: u64) {
     sftp_put_u32(b, (v >> 32) as u32);
     sftp_put_u32(b, v as u32);
 }
 
 /// A string: its length then its bytes
-///
-/// # Safety
-/// `b` a GByteArray; `data` holds len bytes.
-pub unsafe extern "C" fn sftp_put_data(b: *mut c_void, data: *const c_void, len: usize) {
-    sftp_put_u32(b, len as u32);
-    if len > 0 {
-        g_byte_array_append(b.cast(), data.cast(), len as u32);
-    }
+pub fn sftp_put_data(b: &mut SftpPacket, data: &[u8]) {
+    sftp_put_u32(b, data.len() as u32);
+    b.0.extend_from_slice(data);
 }
 
-/// # Safety
-/// `b` a GByteArray; `s` NULL or a C string.
-pub unsafe extern "C" fn sftp_put_str(b: *mut c_void, s: *const c_char) {
-    let bytes = if s.is_null() { &b""[..] } else { CStr::from_ptr(s).to_bytes() };
-    sftp_put_data(b, bytes.as_ptr().cast(), bytes.len());
+/// A string (cut at a NUL, as a C string)
+pub fn sftp_put_str(b: &mut SftpPacket, s: &[u8]) {
+    sftp_put_data(b, glib::until_nul(s));
 }
 
-/// # Safety
-/// `b` a GByteArray; `a` NULL (none) or attributes.
-pub unsafe extern "C" fn sftp_put_attrs(b: *mut c_void, a: *const SftpAttrs) {
-    let Some(a) = a.as_ref() else {
+/// Attributes; None: none
+pub fn sftp_put_attrs(b: &mut SftpPacket, a: Option<&SftpAttrs>) {
+    let Some(a) = a else {
         sftp_put_u32(b, 0);
         return;
     };
@@ -200,96 +165,68 @@ pub unsafe extern "C" fn sftp_put_attrs(b: *mut c_void, a: *const SftpAttrs) {
     }
 }
 
-/// Sets the length; the array becomes the packet
-///
-/// # Safety
-/// `b` from sftp_packet_begin(), not used afterwards.
-pub unsafe extern "C" fn sftp_packet_finish(b: *mut c_void) -> *mut c_void {
-    let a = b.cast::<GByteArray>();
-    let len = (*a).len.wrapping_sub(4);
-    std::ptr::copy_nonoverlapping(len.to_be_bytes().as_ptr(), (*a).data, 4);
-    g_byte_array_free_to_bytes(a)
+/// Sets the length: the packet's bytes
+pub fn sftp_packet_finish(b: SftpPacket) -> Bytes {
+    let mut v = b.0;
+    let len = (v.len() as u32).wrapping_sub(4);
+    v[..4].copy_from_slice(&len.to_be_bytes());
+    Bytes::from_owned(v)
 }
 
-/// # Safety
-/// `r` a reader; `data` NULL or len bytes that outlive the reads.
-pub unsafe extern "C" fn sftp_reader_init(r: *mut SftpReader, data: *const c_void, len: usize) {
-    *r = SftpReader { p: data.cast(), left: if data.is_null() { 0 } else { len }, ok: 1 };
+pub fn sftp_reader_init(data: &[u8]) -> SftpReader<'_> {
+    SftpReader { data, ok: true }
 }
 
 /// The next n bytes; a failure past the end, and for every later read
-unsafe fn take(r: &mut SftpReader, n: usize) -> Option<*const u8> {
-    if r.ok == 0 || r.left < n {
-        r.ok = 0;
+fn take<'a>(r: &mut SftpReader<'a>, n: usize) -> Option<&'a [u8]> {
+    if !r.ok || r.data.len() < n {
+        r.ok = false;
         return None;
     }
-    let p = r.p;
-    r.p = r.p.wrapping_add(n);
-    r.left -= n;
-    Some(p)
+    let (head, rest) = r.data.split_at(n);
+    r.data = rest;
+    Some(head)
 }
 
-/// # Safety
-/// `r` an initialised reader; `v` valid.
-pub unsafe extern "C" fn sftp_get_u8(r: *mut SftpReader, v: *mut u8) -> Gboolean {
-    let Some(x) = take(&mut *r, 1) else { return 0 };
-    *v = *x;
-    1
+pub fn sftp_get_u8(r: &mut SftpReader, v: &mut u8) -> bool {
+    let Some(x) = take(r, 1) else { return false };
+    *v = x[0];
+    true
 }
 
-/// # Safety
-/// `r` an initialised reader; `v` valid.
-pub unsafe extern "C" fn sftp_get_u32(r: *mut SftpReader, v: *mut u32) -> Gboolean {
-    let Some(x) = take(&mut *r, 4) else { return 0 };
-    *v = u32::from_be_bytes(*x.cast::<[u8; 4]>());
-    1
+pub fn sftp_get_u32(r: &mut SftpReader, v: &mut u32) -> bool {
+    let Some(x) = take(r, 4) else { return false };
+    *v = u32::from_be_bytes([x[0], x[1], x[2], x[3]]);
+    true
 }
 
-/// # Safety
-/// `r` an initialised reader; `v` valid.
-pub unsafe extern "C" fn sftp_get_u64(r: *mut SftpReader, v: *mut u64) -> Gboolean {
+pub fn sftp_get_u64(r: &mut SftpReader, v: &mut u64) -> bool {
     let (mut hi, mut lo) = (0u32, 0u32);
-    if sftp_get_u32(r, &mut hi) == 0 || sftp_get_u32(r, &mut lo) == 0 {
-        return 0;
+    if !sftp_get_u32(r, &mut hi) || !sftp_get_u32(r, &mut lo) {
+        return false;
     }
     *v = (hi as u64) << 32 | lo as u64;
-    1
+    true
 }
 
-/// A string, pointing into the packet
-///
-/// # Safety
-/// `r` an initialised reader; `data`, `len` valid.
-pub unsafe extern "C" fn sftp_get_data(r: *mut SftpReader, data: *mut *const u8, len: *mut u32) -> Gboolean {
+/// A string, in the packet
+pub fn sftp_get_data<'a>(r: &mut SftpReader<'a>) -> Option<&'a [u8]> {
     let mut n = 0u32;
-    if sftp_get_u32(r, &mut n) == 0 {
-        return 0;
+    if !sftp_get_u32(r, &mut n) {
+        return None;
     }
-    let Some(p) = take(&mut *r, n as usize) else { return 0 };
-    *data = p;
-    *len = n;
-    1
+    take(r, n as usize)
 }
 
-/// A string as a new UTF-8 text (invalid bytes replaced), NULL on failure
-///
-/// # Safety
-/// `r` an initialised reader.
-pub unsafe extern "C" fn sftp_get_str(r: *mut SftpReader) -> *mut c_char {
-    let (mut data, mut len) = (std::ptr::null(), 0u32);
-    if sftp_get_data(r, &mut data, &mut len) == 0 {
-        return null_mut();
-    }
-    g_utf8_make_valid(data.cast(), len as isize)
+/// A string as a new UTF-8 text (invalid bytes replaced, cut at a NUL)
+pub fn sftp_get_str(r: &mut SftpReader) -> Option<CString> {
+    sftp_get_data(r).map(|d| glib::cstring(&glib::make_valid(d)))
 }
 
-/// # Safety
-/// `r` an initialised reader; `a` valid.
-pub unsafe extern "C" fn sftp_get_attrs(r: *mut SftpReader, a: *mut SftpAttrs) -> Gboolean {
+pub fn sftp_get_attrs(r: &mut SftpReader, a: &mut SftpAttrs) -> bool {
     *a = SftpAttrs::default();
-    let a = &mut *a;
-    if sftp_get_u32(r, &mut a.flags) == 0 {
-        return 0;
+    if !sftp_get_u32(r, &mut a.flags) {
+        return false;
     }
     if a.flags & ATTR_SIZE != 0 {
         sftp_get_u64(r, &mut a.size);
@@ -309,32 +246,31 @@ pub unsafe extern "C" fn sftp_get_attrs(r: *mut SftpReader, a: *mut SftpAttrs) -
         // name, value pairs: skipped
         let mut count = 0u32;
         sftp_get_u32(r, &mut count);
-        let (mut d, mut n) = (std::ptr::null(), 0u32);
         let mut i = 0u32;
-        while i < count && (*r).ok != 0 {
-            sftp_get_data(r, &mut d, &mut n);
-            sftp_get_data(r, &mut d, &mut n);
+        while i < count && r.ok {
+            sftp_get_data(r);
+            sftp_get_data(r);
             i += 1;
         }
         a.flags &= !ATTR_EXTENDED;
     }
-    (*r).ok
+    r.ok
 }
 
-/// The GError of a status reply that is not SFTP_OK
-///
-/// # Safety
-/// `message` NULL or a C string.
-pub unsafe extern "C" fn sftp_status_error(code: u32, message: *const c_char) -> *mut GError {
+/// The error of a status reply that is not SFTP_OK (message: the server's)
+pub fn sftp_status_error(code: u32, message: &[u8]) -> gtk4::glib::Error {
     let (gcode, fallback) = match code {
-        NO_SUCH_FILE => (IO_ERROR_NOT_FOUND, tr("no such file or folder")),
-        PERMISSION_DENIED => (IO_ERROR_PERMISSION_DENIED, tr("permission denied")),
-        OP_UNSUPPORTED => (IO_ERROR_NOT_SUPPORTED, tr("the remote machine does not support this operation")),
-        NO_CONNECTION | CONNECTION_LOST => (IO_ERROR_CONNECTION_CLOSED, tr("the connection to the remote machine was lost")),
-        EOF => (IO_ERROR_FAILED, tr("end of file")),
-        _ => (IO_ERROR_FAILED, tr("the remote operation failed")),
+        NO_SUCH_FILE => (gtk4::gio::IOErrorEnum::NotFound, tr("no such file or folder")),
+        PERMISSION_DENIED => (gtk4::gio::IOErrorEnum::PermissionDenied, tr("permission denied")),
+        OP_UNSUPPORTED => (gtk4::gio::IOErrorEnum::NotSupported, tr("the remote machine does not support this operation")),
+        // G_IO_ERROR_CONNECTION_CLOSED is G_IO_ERROR_BROKEN_PIPE
+        NO_CONNECTION | CONNECTION_LOST => (gtk4::gio::IOErrorEnum::BrokenPipe, tr("the connection to the remote machine was lost")),
+        EOF => (gtk4::gio::IOErrorEnum::Failed, tr("end of file")),
+        _ => (gtk4::gio::IOErrorEnum::Failed, tr("the remote operation failed")),
     };
     // The server's text (English) only says more for a plain failure
-    let own = gcode != IO_ERROR_FAILED || code == EOF || message.is_null() || *message == 0;
-    g_error_new_literal(g_io_error_quark(), gcode, if own { fallback.as_ptr() } else { message })
+    let message = glib::until_nul(message);
+    let own = gcode != gtk4::gio::IOErrorEnum::Failed || code == EOF || message.is_empty();
+    let text = if own { fallback.to_string_lossy().into_owned() } else { String::from_utf8_lossy(message).into_owned() };
+    gtk4::glib::Error::new(gcode, &text)
 }
