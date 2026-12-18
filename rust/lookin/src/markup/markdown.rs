@@ -161,5 +161,6 @@ pub unsafe extern "C" fn render_markdown_to_buffer(buffer: *mut gtk::GtkTextBuff
                                                    is_preview: i32, file_name: *const c_char, total_size: i64) {
     let md = markdown_parse(crate::glib::cstr(markdown_text).unwrap_or_default(), crate::glib::cstr(doc_path), is_preview != 0,
                             crate::glib::cstr(file_name), total_size, !view.is_null());
-    md_out_show(buffer, view, &md);
+    md_out_show(&gtk4::glib::translate::from_glib_none(buffer),
+                    Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(view)), &md);
 }

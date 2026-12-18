@@ -668,6 +668,13 @@ pub unsafe extern "C" fn glyph_paintable(glyph: *const c_char) -> *mut gdkffi::G
     coloured_paintable(gicon, color.as_bytes())
 }
 
+/// glyph_paintable() for safe callers
+pub fn glyph_paintable_new(glyph: Option<&[u8]>) -> gdk::Paintable {
+    let c = glyph.map(cstring);
+    // SAFETY: NULL or a C string; the paintable is a new reference
+    unsafe { glib::translate::from_glib_full(glyph_paintable(c.as_ref().map_or(null(), |c| c.as_ptr()))) }
+}
+
 /// paintable at it, then a space, all with tag (NULL for none): a tag that
 /// sets paragraph properties must cover the paragraph's first character
 unsafe fn insert_paintable(

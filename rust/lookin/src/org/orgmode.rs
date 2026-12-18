@@ -147,7 +147,8 @@ pub unsafe extern "C" fn orgmode_show(
     line_maps: *mut gffi::GPtrArray,
 ) {
     ensure_orgmode_tags(buffer);
-    md_out_show(buffer, view, out);
+    md_out_show(&gtk4::glib::translate::from_glib_none(buffer),
+                    Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(view)), out);
     // Line of each heading, item and text line, for clicks and keys
     gobject::g_object_set_data_full(
         buffer.cast(),

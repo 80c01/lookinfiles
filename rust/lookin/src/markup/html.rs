@@ -1055,5 +1055,6 @@ pub unsafe extern "C" fn render_html_to_buffer(buffer: *mut gtk::GtkTextBuffer, 
                                                html_text: *const c_char, doc_path: *const c_char, is_preview: c_int,
                                                file_name: *const c_char, total_size: i64) {
     let out = html_parse(html_text, doc_path, is_preview, file_name, total_size);
-    md_out_show(buffer, view, &out);
+    md_out_show(&gtk4::glib::translate::from_glib_none(buffer),
+                    Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(view)), &out);
 }

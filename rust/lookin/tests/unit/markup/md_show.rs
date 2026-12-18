@@ -6,18 +6,13 @@
 //! like the editor (md_hl_* tags). Needs a display: skipped without one.
 
 use crate::support::display::{no_display, window};
-use crate::support::{cstr, owned, setenv, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::glib::translate::FromGlibPtrNone;
+use crate::support::{setenv, Suite};
+use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
 use lookin::markup::markdown::ensure_markdown_tags;
 use lookin::markup::markdown_link::{markdown_link_add, markdown_link_attach, markdown_link_count, markdown_link_get};
 use lookin::markup::md_out::*;
 use lookin::markup::md_show::md_out_show;
-use std::ffi::CStr;
-use std::mem::MaybeUninit;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "md_show",
@@ -31,44 +26,18 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-fn iter_at(buffer: *mut g::GtkTextBuffer, offset: i32) -> g::GtkTextIter {
-    // SAFETY: a live buffer; the iterator is filled by GTK
-    unsafe {
-        let mut it = MaybeUninit::<g::GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_iter_at_offset(buffer, it.as_mut_ptr(), offset);
-        it.assume_init()
-    }
+fn has_tag_at(buffer: &gtk4::TextBuffer, offset: i32, name: &str) -> bool {
+    let it = buffer.iter_at_offset(offset);
+    buffer.tag_table().lookup(name).is_some_and(|tag| it.has_tag(&tag))
 }
 
-fn bounds(buffer: *mut g::GtkTextBuffer) -> (g::GtkTextIter, g::GtkTextIter) {
-    // SAFETY: a live buffer; the iterators are filled by GTK
-    unsafe {
-        let mut a = MaybeUninit::<g::GtkTextIter>::uninit();
-        let mut b = MaybeUninit::<g::GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_bounds(buffer, a.as_mut_ptr(), b.as_mut_ptr());
-        (a.assume_init(), b.assume_init())
-    }
+fn paintable_at(buffer: &gtk4::TextBuffer, offset: i32) -> Option<gtk4::gdk::Paintable> {
+    buffer.iter_at_offset(offset).paintable()
 }
 
-fn has_tag_at(buffer: *mut g::GtkTextBuffer, offset: i32, name: &str) -> bool {
-    let it = iter_at(buffer, offset);
-    let n = cstr(name);
-    // SAFETY: a live buffer and one of its iterators
-    unsafe {
-        let tag = g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table(buffer), n.as_ptr());
-        !tag.is_null() && g::gtk_text_iter_has_tag(&it, tag) != 0
-    }
-}
-
-fn paintable_at(buffer: *mut g::GtkTextBuffer, offset: i32) -> *mut gtk4::gdk::ffi::GdkPaintable {
-    let it = iter_at(buffer, offset);
-    // SAFETY: an iterator of a live buffer
-    unsafe { g::gtk_text_iter_get_paintable(&it) }
-}
-
-fn ensure(buffer: *mut g::GtkTextBuffer) {
+fn ensure(buffer: &gtk4::TextBuffer) {
     // SAFETY: a live buffer
-    unsafe { ensure_markdown_tags(buffer) };
+    unsafe { ensure_markdown_tags(buffer.to_glib_none().0) };
 }
 
 fn append(md: &mut MdOut, text: &str) {
@@ -76,45 +45,26 @@ fn append(md: &mut MdOut, text: &str) {
 }
 
 /// The names of the tags at offset with their object
-fn tags_at(buffer: *mut g::GtkTextBuffer, offset: i32) -> Vec<(Option<String>, gtk4::TextTag)> {
-    let it = iter_at(buffer, offset);
-    let mut out = Vec::new();
-    // SAFETY: an iterator of a live buffer; the list is freed here
-    unsafe {
-        let tags = g::gtk_text_iter_get_tags(&it);
-        let mut l = tags;
-        while !l.is_null() {
-            let t = gtk4::TextTag::from_glib_none((*l).data as *mut g::GtkTextTag);
-            out.push((t.property::<Option<String>>("name"), t));
-            l = (*l).next;
-        }
-        glib::ffi::g_slist_free(tags);
-    }
-    out
+fn tags_at(buffer: &gtk4::TextBuffer, offset: i32) -> Vec<(Option<String>, gtk4::TextTag)> {
+    buffer.iter_at_offset(offset).tags().into_iter().map(|t| (t.name().map(|n| n.to_string()), t)).collect()
+}
+
+fn text_of(buffer: &gtk4::TextBuffer) -> String {
+    let (a, b) = buffer.bounds();
+    buffer.text(&a, &b, true).to_string()
 }
 
 fn text_tags_links() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK is started; the view is held by the case
-    let view = unsafe {
-        let v = g::gtk_text_view_new().cast::<g::GtkTextView>();
-        gobject::g_object_ref_sink(v.cast());
-        markdown_link_attach(&gtk4::glib::translate::from_glib_none(v), |_, _| {});
-        v
-    };
-    // SAFETY: a live view
-    let buffer = unsafe { g::gtk_text_view_get_buffer(view) };
-    ensure(buffer);
-    // SAFETY: a live buffer and its iterators, C strings
-    unsafe {
-        g::gtk_text_buffer_set_text(buffer, c"old text".as_ptr(), -1);
-        let (a, b) = bounds(buffer);
-        let rb: gtk4::TextBuffer = gtk4::glib::translate::from_glib_none(buffer);
-        let (a, b) = (rb.iter_at_offset(g::gtk_text_iter_get_offset(&a)), rb.iter_at_offset(g::gtk_text_iter_get_offset(&b)));
-        markdown_link_add(&rb, &a, &b, b"old.md");
-    }
+    let view = gtk4::TextView::new();
+    markdown_link_attach(&view, |_, _| {});
+    let buffer = view.buffer();
+    ensure(&buffer);
+    buffer.set_text("old text");
+    let (a, b) = buffer.bounds();
+    markdown_link_add(&buffer, &a, &b, b"old.md");
 
     let mut md = md_out_new();
     md_out_append_tagged(&mut md, b"Bold", Some(b"md_bold"));
@@ -123,28 +73,19 @@ fn text_tags_links() {
     append(&mut md, "link");
     md_out_link_from(&mut md, start, b"http://x.org");
     md_out_append_tagged(&mut md, b" odd", Some(b"no_such_tag"));
-    // SAFETY: a live buffer and its view
-    unsafe { md_out_show(buffer, view, &md) };
+    md_out_show(&buffer, Some(&view), &md);
 
-    let (a, b) = bounds(buffer);
-    // SAFETY: iterators of the buffer; a new string handed over
-    let text = unsafe { owned(g::gtk_text_buffer_get_text(buffer, &a, &b, 1)) };
-    assert_eq!(text.as_deref(), Some("Bold and link odd"));
-    assert!(has_tag_at(buffer, 0, "md_bold"));
-    assert!(has_tag_at(buffer, 3, "md_bold"));
-    assert!(!has_tag_at(buffer, 4, "md_bold"));
-    assert!(!has_tag_at(buffer, 14, "md_bold"));
-    // SAFETY: a live buffer and its iterators
-    unsafe {
-        assert!(g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table(buffer), c"no_such_tag".as_ptr()).is_null());
-        let rb: gtk4::TextBuffer = gtk4::glib::translate::from_glib_none(buffer);
-        assert_eq!(markdown_link_count(&rb), 1);
-        let (url, a, b) = markdown_link_get(&rb, 0).unwrap();
-        assert_eq!(url, b"http://x.org");
-        assert_eq!(a.offset(), 9);
-        assert_eq!(b.offset(), 13);
-        gobject::g_object_unref(view.cast());
-    }
+    assert_eq!(text_of(&buffer), "Bold and link odd");
+    assert!(has_tag_at(&buffer, 0, "md_bold"));
+    assert!(has_tag_at(&buffer, 3, "md_bold"));
+    assert!(!has_tag_at(&buffer, 4, "md_bold"));
+    assert!(!has_tag_at(&buffer, 14, "md_bold"));
+    assert!(buffer.tag_table().lookup("no_such_tag").is_none());
+    assert_eq!(markdown_link_count(&buffer), 1);
+    let (url, a, b) = markdown_link_get(&buffer, 0).unwrap();
+    assert_eq!(url, b"http://x.org");
+    assert_eq!(a.offset(), 9);
+    assert_eq!(b.offset(), 13);
 }
 
 /// A table of one row of one cell "x": (rows, aligns)
@@ -156,9 +97,8 @@ fn objects() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK is started
-    let buffer = unsafe { g::gtk_text_buffer_new(null_mut()) };
-    ensure(buffer);
+    let buffer = gtk4::TextBuffer::new(None);
+    ensure(&buffer);
     let mut md = md_out_new();
     append(&mut md, "a");
     let pix = gtk4::gdk_pixbuf::Pixbuf::new(gtk4::gdk_pixbuf::Colorspace::Rgb, false, 8, 30, 20).expect("a pixbuf");
@@ -168,21 +108,16 @@ fn objects() {
     let (rows, aligns) = one_cell();
     md_out_add_table(&mut md, rows, aligns, 1);
     append(&mut md, "z");
-    // SAFETY: a live buffer, no view
-    unsafe { md_out_show(buffer, null_mut(), &md) };
+    md_out_show(&buffer, None, &md);
 
-    let p = paintable_at(buffer, 1);
-    assert!(!p.is_null());
-    // SAFETY: a live paintable
-    assert_eq!(unsafe { gtk4::gdk::ffi::gdk_paintable_get_intrinsic_width(p) }, 30);
-    assert!(!paintable_at(buffer, 2).is_null()); // the glyph, then a space
-    let math = paintable_at(buffer, 4);
-    assert!(!math.is_null());
-    // SAFETY: a live GObject; its type name is static
-    assert_eq!(unsafe { CStr::from_ptr(gobject::g_type_name_from_instance(math.cast())) }.to_str(), Ok("MathPaintable"));
+    let p = paintable_at(&buffer, 1).expect("the picture");
+    assert_eq!(p.intrinsic_width(), 30);
+    assert!(paintable_at(&buffer, 2).is_some()); // the glyph, then a space
+    let math = paintable_at(&buffer, 4).expect("the formula");
+    assert_eq!(math.type_().name(), "MathPaintable");
     // lowered: a rise tag of its descent
     let mut rise = 0;
-    for (name, tag) in tags_at(buffer, 4) {
+    for (name, tag) in tags_at(&buffer, 4) {
         if let Some(n) = name.as_deref().and_then(|n| n.strip_prefix("md_math_rise_")) {
             rise = tag.property::<i32>("rise");
             // atoi() of the rest
@@ -193,36 +128,30 @@ fn objects() {
     assert!(rise < 0);
     assert_eq!(rise % gtk4::pango::SCALE, 0);
     // No view: the table's character goes, nothing in its place
-    let (a, b) = bounds(buffer);
-    // SAFETY: iterators of the buffer; a new string handed over
-    let text = unsafe { owned(g::gtk_text_buffer_get_slice(buffer, &a, &b, 0)) }.unwrap();
+    let (a, b) = buffer.bounds();
+    let text = buffer.slice(&a, &b, false).to_string();
     assert!(text.ends_with("\nz"));
     assert_eq!(text.chars().count(), 7); // a, image, glyph, space, math, (table gone) \n z
-    // SAFETY: the buffer of the case
-    unsafe { gobject::g_object_unref(buffer.cast()) };
 }
 
 fn table_view() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK is started; the widgets go into the test's window; the
-    // rows handed over
-    unsafe {
-        let sw = g::gtk_scrolled_window_new();
-        let view = g::gtk_text_view_new().cast::<g::GtkTextView>();
-        g::gtk_scrolled_window_set_child(sw.cast(), view.cast());
-        let win = window(sw);
-        let buffer = g::gtk_text_view_get_buffer(view);
-        ensure(buffer);
-        let mut md = md_out_new();
-        let (rows, aligns) = one_cell();
-        md_out_add_table(&mut md, rows, aligns, 1);
-        md_out_show(buffer, view, &md);
-        let it = iter_at(buffer, 0);
-        assert!(!g::gtk_text_iter_get_child_anchor(&it).is_null());
-        g::gtk_window_destroy(win.cast());
-    }
+    let sw = gtk4::ScrolledWindow::new();
+    let view = gtk4::TextView::new();
+    sw.set_child(Some(&view));
+    let sw_ptr: *mut gtk4::ffi::GtkWidget = sw.upcast_ref::<gtk4::Widget>().to_glib_none().0;
+    // SAFETY: a new widget without a parent
+    let win: gtk4::Window = unsafe { from_glib_none(window(sw_ptr).cast::<gtk4::ffi::GtkWindow>()) };
+    let buffer = view.buffer();
+    ensure(&buffer);
+    let mut md = md_out_new();
+    let (rows, aligns) = one_cell();
+    md_out_add_table(&mut md, rows, aligns, 1);
+    md_out_show(&buffer, Some(&view), &md);
+    assert!(buffer.iter_at_offset(0).child_anchor().is_some());
+    win.destroy();
 }
 
 #[cfg(have_gsv)]
@@ -232,24 +161,20 @@ fn code() {
         return;
     }
     text_style_refresh_scheme(1);
-    // SAFETY: GTK is started
-    let buffer = unsafe { g::gtk_text_buffer_new(null_mut()) };
-    ensure(buffer);
+    let buffer = gtk4::TextBuffer::new(None);
+    ensure(&buffer);
     let mut md = md_out_new();
     let code = b"int main(void) { return 0; }\n";
     append(&mut md, "> ");
     let start = md_out_offset(&md);
     md_out_append(&mut md, code);
     md_out_add_code(&mut md, start, Some(code), Some(b"C{.line-numbers}"));
-    // SAFETY: a live buffer, no view
-    unsafe { md_out_show(buffer, null_mut(), &md) };
+    md_out_show(&buffer, None, &md);
     // "int": a keyword colour
-    let coloured = tags_at(buffer, 2).iter().any(|(n, _)| n.as_deref().is_some_and(|n| n.starts_with("md_hl_")));
+    let coloured = tags_at(&buffer, 2).iter().any(|(n, _)| n.as_deref().is_some_and(|n| n.starts_with("md_hl_")));
     assert!(coloured);
     // "> " is not code
-    assert!(tags_at(buffer, 0).is_empty());
-    // SAFETY: the buffer of the case
-    unsafe { gobject::g_object_unref(buffer.cast()) };
+    assert!(tags_at(&buffer, 0).is_empty());
 }
 
 #[cfg(not(have_gsv))]

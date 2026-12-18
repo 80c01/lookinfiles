@@ -653,12 +653,14 @@ unsafe fn show_text_preview(td: &TextPreviewTaskData) {
         // Parsed by the worker (text_preview_thread_func())
         ensure_markdown_tags(buffer);
         if let Some(md) = td.md.as_deref() {
-            md_out_show(buffer, view, md);
+            md_out_show(&gtk4::glib::translate::from_glib_none(buffer),
+                    Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(view)), md);
         }
     } else if is_html {
         ensure_html_tags(&from_glib_none(buffer));
         if let Some(md) = td.md.as_deref() {
-            md_out_show(buffer, view, md);
+            md_out_show(&gtk4::glib::translate::from_glib_none(buffer),
+                    Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(view)), md);
         }
     } else if is_org {
         if let Some(md) = td.md.as_deref() {

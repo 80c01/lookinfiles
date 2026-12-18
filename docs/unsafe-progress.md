@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 19300 | -1041 |
-| raw_ptr | 38798 | 36308 | -2490 |
+| unsafe | 20341 | 19277 | -1064 |
+| raw_ptr | 38798 | 36260 | -2538 |
 | extern_fn | 6957 | 6662 | -295 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 50.8 %
+## Step 3: file parsers: 51.8 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 2550 now). 50 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 2497 now). 51 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -102,7 +102,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | markup/markdown_table.rs | 19 | 0 | 34 | 0 | safe |
 | markup/math_paintable.rs | 23 | 0 | 32 | 0 | safe |
 | markup/md_out.rs | 24 | 0 | 60 | 0 | safe |
-| markup/md_show.rs | 6 | 6 | 46 | 47 | in progress |
+| markup/md_show.rs | 6 | 0 | 46 | 0 | safe |
 | markup/tex_math.rs | 19 | 0 | 30 | 0 | safe |
 | markup/tex_symbols.rs | 9 | 0 | 27 | 0 | safe |
 | mail/mail_box.rs | 10 | 0 | 25 | 0 | safe |

@@ -155,7 +155,7 @@ pub unsafe extern "C" fn apply_buffer_language(buffer: *mut gtk::GtkTextBuffer, 
 }
 
 #[cfg(have_gsv)]
-pub use gsv::{apply_vscode_scheme, text_style_refresh_scheme};
+pub use gsv::{apply_vscode_scheme, highlighted_code_buffer, text_style_refresh_scheme};
 
 #[cfg(have_gsv)]
 mod gsv {
@@ -323,6 +323,45 @@ mod gsv {
                 gtk_source_buffer_set_style_scheme(b.cast(), scheme);
                 i += 1;
             }
+        }
+    }
+
+    /// A scratch GtkSourceBuffer holding code highlighted with the Dark+
+    /// scheme in the language named id (as GtkSourceView names it, else
+    /// guessed from "code.<id>"); None without the language or the scheme
+    pub fn highlighted_code_buffer(id: &[u8], code: &[u8]) -> Option<gtk4::TextBuffer> {
+        extern "C" {
+            fn gtk_source_buffer_new_with_language(language: *mut c_void) -> *mut gtk4::ffi::GtkTextBuffer;
+            fn gtk_source_buffer_ensure_highlight(buffer: *mut c_void, start: *const gtk::GtkTextIter,
+                                                  end: *const gtk::GtkTextIter);
+        }
+        use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
+        use gtk4::prelude::*;
+        let cid = cstring(id);
+        let mut file = b"code.".to_vec();
+        file.extend_from_slice(id);
+        let file = cstring(&file);
+        // SAFETY: C strings; the managers, language and scheme are owned by
+        // GtkSourceView; the new buffer is ours
+        unsafe {
+            let lm = gtk_source_language_manager_get_default();
+            let mut lang = gtk_source_language_manager_get_language(lm, cid.as_ptr());
+            if lang.is_null() {
+                lang = gtk_source_language_manager_guess_language(lm, file.as_ptr(), std::ptr::null());
+            }
+            let scheme = gtk_source_style_scheme_manager_get_scheme(gtk_source_style_scheme_manager_get_default(),
+                                                                    c"vscode-dark".as_ptr());
+            if lang.is_null() || scheme.is_null() {
+                return None;
+            }
+            let sb: gtk4::TextBuffer = from_glib_full(gtk_source_buffer_new_with_language(lang));
+            let raw: *mut gtk::GtkTextBuffer = sb.to_glib_none().0;
+            gtk_source_buffer_set_style_scheme(raw.cast(), scheme);
+            gtk_source_buffer_set_highlight_syntax(raw.cast(), 1);
+            sb.set_text(&String::from_utf8_lossy(crate::glib::until_nul(code)));
+            let (start, end) = sb.bounds();
+            gtk_source_buffer_ensure_highlight(raw.cast(), start.to_glib_none().0, end.to_glib_none().0);
+            Some(sb)
         }
     }
 }

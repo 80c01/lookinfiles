@@ -529,7 +529,8 @@ unsafe fn render_readme(app: *mut AppData, job: &DirPreviewJob) {
     match (kind, job.readme_md.as_deref()) {
         (FILE_KIND_MARKDOWN, Some(md)) => {
             ensure_markdown_tags(buffer);
-            md_out_show(buffer, (*app).text_view.cast(), md);
+            md_out_show(&gtk4::glib::translate::from_glib_none(buffer),
+                    Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>((*app).text_view.cast::<gtk4::ffi::GtkTextView>())), md);
         }
         (FILE_KIND_ORG, Some(md)) => {
             orgmode_show(buffer, (*app).text_view.cast(), md, job.readme_lines);

@@ -57,6 +57,13 @@ unsafe extern "C" fn cancel_and_unref(cancellable: *mut c_void) {
     gobject::g_object_unref(cancellable.cast());
 }
 
+/// inline_image_new() for safe callers
+pub fn inline_image(pix: &gtk4::gdk_pixbuf::Pixbuf, view: Option<&gtk4::TextView>) -> gtk4::gdk::Paintable {
+    use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
+    // SAFETY: a pixbuf, NULL or a view; the paintable is a new reference
+    unsafe { from_glib_full(inline_image_new(pix.to_glib_none().0, view.to_glib_none().0)) }
+}
+
 /// Paintable for pix fitted to the width of view (fit_image_new()). A
 /// pixbuf of pixbuf_from_file() from an animated file shows its first frame
 /// while a worker thread decodes the others, then plays; the work stops

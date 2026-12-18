@@ -276,7 +276,7 @@ RULES = {
     "text_style": "app_types,file_types,app_paths,palette,theme",
     "theme": "palette,fonts,theme_store,file_type_icons,icon_sets",
     "markdown": "app_types,fonts,text_tags,markdown_parse,md_show,html_tags,md_out",
-    "md_show": "md_out,markdown_link,markdown_table,math_paintable,inline_animation,icons,fonts",
+    "md_show": "md_out,markdown_link,markdown_table,math_paintable,inline_animation,icons,fonts,text_style",
     "markdown_parse": "md_out,markdown_table,image_utils,i18n",
     "md_out": "",
     "markdown_link": "",
