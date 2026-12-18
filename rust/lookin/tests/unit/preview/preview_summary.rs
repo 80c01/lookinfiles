@@ -225,14 +225,14 @@ fn wsl() {
 
 fn container() {
     let mut c = Container {
-        id: leak("0123456789ab"),
-        name: leak("web"),
-        image: leak("nginx:1.27"),
-        state: leak("running"),
-        status: leak("Up 3 hours"),
-        created: leak("2024-05-03 09:00:00"),
-        ports: leak("0.0.0.0:8080->80/tcp"),
-        running: 1,
+        id: c"0123456789ab".into(),
+        name: c"web".into(),
+        image: c"nginx:1.27".into(),
+        state: c"running".into(),
+        status: c"Up 3 hours".into(),
+        created: c"2024-05-03 09:00:00".into(),
+        ports: c"0.0.0.0:8080->80/tcp".into(),
+        running: true,
     };
     // SAFETY: C strings and a container
     let s = text(unsafe { preview_summary_container_info(c"Docker".as_ptr(), c"box".as_ptr(), &c) }).unwrap();
@@ -241,7 +241,7 @@ fn container() {
     assert!(s.contains("0.0.0.0:8080->80/tcp"));
     assert!(s.contains("Docker"));
     assert_eq!(column_of(&s, "Image:", "nginx"), column_of(&s, "Status:", "Up 3"));
-    c.ports = leak("");
+    c.ports = c"".into();
     // SAFETY: NULLs and a container
     let s = text(unsafe { preview_summary_container_info(null(), null(), &c) }).unwrap();
     assert!(!s.contains("Ports:"));

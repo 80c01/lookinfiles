@@ -608,7 +608,7 @@ fn selection_and_keys() {
     // SAFETY: the app, writable outputs; the container borrowed
     unsafe {
         let c = machine_containers_selected(app(), &mut engine, &mut machine);
-        assert_eq!(borrowed((*c).name), Some("web"));
+        assert_eq!((*c).name.to_str().ok(), Some("web"));
         assert_eq!(borrowed(engine), Some("Docker"));
         assert!(machine.is_null());
     }
@@ -665,7 +665,7 @@ fn selection_and_keys() {
     // SAFETY: the app, writable outputs; the container borrowed, the name handed over
     unsafe {
         let c = machine_containers_selected(app(), null_mut(), &mut machine);
-        assert_eq!(borrowed((*c).name), Some("web"));
+        assert_eq!((*c).name.to_str().ok(), Some("web"));
         assert_eq!(owned(machine).as_deref(), Some("Server"));
     }
     assert!(selected_machine_row() == find_row("remote", Some("rem_r"), 0));

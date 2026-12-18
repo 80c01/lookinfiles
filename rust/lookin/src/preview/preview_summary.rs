@@ -283,16 +283,16 @@ pub unsafe extern "C" fn preview_summary_container_info_lines(engine: *const c_c
         (ctr_static("key", "Right-click"), tr("Start, stop, restart")),
     ];
     let lines = lines_new();
-    add_title(lines, &glib::printf_s(&tr("Container: %s"), cstr(c.name).unwrap_or(b"(null)")), if c.running != 0 { c"container-running" } else { c"container" }.as_ptr());
-    add_field(lines, &tr("Image"), c.image);
-    add_field(lines, &tr("Status"), if *c.status != 0 { c.status } else { c.state });
-    if nonempty(c.ports) {
-        add_field(lines, &tr("Ports"), c.ports);
+    add_title(lines, &glib::printf_s(&tr("Container: %s"), c.name.to_bytes()), if c.running { c"container-running" } else { c"container" }.as_ptr());
+    add_field(lines, &tr("Image"), c.image.as_ptr());
+    add_field(lines, &tr("Status"), if !c.status.is_empty() { &c.status } else { &c.state }.as_ptr());
+    if !c.ports.is_empty() {
+        add_field(lines, &tr("Ports"), c.ports.as_ptr());
     }
-    if nonempty(c.created) {
-        add_field(lines, &tr("Created"), c.created);
+    if !c.created.is_empty() {
+        add_field(lines, &tr("Created"), c.created.as_ptr());
     }
-    add_field(lines, &tr("Id"), c.id);
+    add_field(lines, &tr("Id"), c.id.as_ptr());
     if !engine.is_null() {
         add_field(lines, &tr("Engine"), engine);
     }

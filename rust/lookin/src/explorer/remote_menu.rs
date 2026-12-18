@@ -337,8 +337,8 @@ unsafe extern "C" fn on_remote_right_click(_gesture: *mut gtk::GtkGestureClick, 
     let ctr: *const Container = machine_containers_selected(app, null_mut(), null_mut());
     if !ctr.is_null() {
         item(tr_static("Open Terminal"), c"Enter / t".as_ptr(), ACT_TERMINAL);
-        item(if (*ctr).running != FALSE { tr_static("Stop") } else { tr_static("Start") }, c, ACT_TOGGLE_CONNECT);
-        if (*ctr).running != FALSE {
+        item(if (*ctr).running { tr_static("Stop") } else { tr_static("Start") }, c, ACT_TOGGLE_CONNECT);
+        if (*ctr).running {
             item(tr_static("Restart"), null(), ACT_CONTAINER_RESTART);
         }
         separator(bx);

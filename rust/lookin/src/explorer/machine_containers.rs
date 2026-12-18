@@ -10,9 +10,7 @@ use crate::terminal::terminal::terminal_open_command;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::containers::{
-    container_action_argv, container_action_command, container_engine_from_program, container_engine_name,
-    container_engine_program, container_shell_argv, container_shell_command, containers_error_text, containers_find,
-    containers_list_argv, containers_list_command, containers_parse, Container,
+    self, engine_from_program, engine_name, engine_program, Container,
 };
 use crate::core::ssh_session::ssh_session_argv;
 use crate::core::vfs::vfs_exec;
@@ -24,14 +22,15 @@ use crate::explorer::explorer_tree::{explorer_tree_is_expanded, explorer_tree_se
 use crate::explorer::remote_store::{remote_find_by_id, remote_machine_target, RemoteMachine};
 use crate::explorer::tree_nav::tree_nav_selected;
 use crate::gettext::{ctr_static, tr, tr_static};
-use crate::glib::{self as g, Gboolean, GPtrArray, FALSE, TRUE};
+use crate::glib::{self as g, Gboolean, FALSE, TRUE};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE, PAL_SUCCESS};
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::rc::Rc;
 use std::ptr::{null, null_mut};
 
 type Row = *mut ExplorerRow;
@@ -50,8 +49,8 @@ use crate::core::app_types::SIDEBAR_VIEW_REMOTE;
 /// What is known of one engine on one machine
 #[derive(Default)]
 struct EngineState {
-    /// Container*, NULL until listed
-    list: Option<*mut GPtrArray>,
+    /// None until listed
+    list: Option<Rc<Vec<Container>>>,
     /// why it could not list, None when it could
     error: Option<CString>,
     /// the program is not installed there
@@ -87,7 +86,7 @@ unsafe fn bytes<'a>(p: *const c_char) -> &'a [u8] {
 unsafe fn state_key(machine: &[u8], engine: c_int) -> Vec<u8> {
     let mut k = machine.to_vec();
     k.push(b'/');
-    k.extend_from_slice(bytes(container_engine_program(engine)));
+    k.extend_from_slice(engine_program(engine).to_bytes());
     k
 }
 
@@ -112,6 +111,11 @@ pub unsafe extern "C" fn machine_containers_forget(id: *const c_char) {
             }
         }
     });
+}
+
+/// A new vector of C strings (g_strfreev())
+fn strv(items: &[Vec<u8>]) -> *mut *mut c_char {
+    g::strv(&items.iter().map(Vec::as_slice).collect::<Vec<_>>())
 }
 
 unsafe fn redraw() {
@@ -236,13 +240,12 @@ unsafe extern "C" fn on_listed(_source: *mut gobject::GObject, res: *mut gio::GA
     } else if j.status == CONTAINERS_MISSING {
         absent = true;
     } else if j.status != 0 {
-        let text = containers_error_text(j.output);
-        error = Some(CStr::from_ptr(text).to_owned());
-        gffi::g_free(text.cast());
+        error = Some(g::cstring(&containers::error_text(bytes(j.output))));
     } else {
-        list = Some(containers_parse(j.output));
+        list = Some(Rc::new(containers::parse(bytes(j.output))));
     }
-    let (was_shown, old) = with_state(&j.machine, j.engine, |s| {
+    // the old list is dropped here, out of the borrow
+    let (was_shown, _old) = with_state(&j.machine, j.engine, |s| {
         s.loading = false;
         s.listed = true;
         let was_shown = s.list.is_some() || s.error.is_some();
@@ -250,9 +253,6 @@ unsafe extern "C" fn on_listed(_source: *mut gobject::GObject, res: *mut gio::GA
         s.absent = absent;
         (was_shown, std::mem::replace(&mut s.list, list))
     });
-    if let Some(old) = old {
-        g::g_ptr_array_unref(old);
-    }
     if was_shown || !absent {
         redraw();
     }
@@ -300,9 +300,9 @@ unsafe fn maybe_list(machine: &[u8], rm: *mut RemoteMachine) {
         }
         let mut j = job_new(machine, rm, e);
         if !rm.is_null() {
-            j.command = containers_list_command(e);
+            j.command = g::strdup(&containers::list_command(e));
         } else {
-            j.argv = containers_list_argv(e);
+            j.argv = strv(&containers::list_argv(e));
         }
         run_job(j, on_listed);
     }
@@ -310,12 +310,12 @@ unsafe fn maybe_list(machine: &[u8], rm: *mut RemoteMachine) {
 
 // ---- Rows ---------------------------------------------------------------
 
-unsafe fn append_container_row(parent: Row, c: *const Container) {
-    let row = explorer_row_append(parent, CONTAINER_ROW.as_ptr(), (*c).name, (*c).name, (*c).id);
-    let running = (*c).running != FALSE;
+unsafe fn append_container_row(parent: Row, c: &Container) {
+    let row = explorer_row_append(parent, CONTAINER_ROW.as_ptr(), c.name.as_ptr(), c.name.as_ptr(), c.id.as_ptr());
+    let running = c.running;
     explorer_row_set_glyph(row, if running { c"container-running".as_ptr() } else { c"container".as_ptr() });
     let state = if running { ctr_static("container", "running") } else { ctr_static("container", "stopped") };
-    let text = gffi::g_strdup_printf(c"%s \xc2\xb7 %s".as_ptr(), (*c).image, state);
+    let text = gffi::g_strdup_printf(c"%s \xc2\xb7 %s".as_ptr(), c.image.as_ptr(), state);
     let badge = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
                                               palette_color(if running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as c_int), text);
     explorer_row_set_badge(row, badge);
@@ -343,12 +343,12 @@ pub unsafe extern "C" fn machine_containers_append(machine_row: Row, app: *mut A
         maybe_list(&machine, rm);
     }
     for engine in 0..ENGINE_COUNT {
-        let (list, error) = with_state(&machine, engine, |s| (s.list, s.error.clone()));
+        let (list, error) = with_state(&machine, engine, |s| (s.list.clone(), s.error.clone()));
         if list.is_none() && error.is_none() {
             continue; // not listed yet, or not installed
         }
-        let name = container_engine_name(engine);
-        let program = container_engine_program(engine);
+        let name = engine_name(engine).as_ptr();
+        let program = engine_program(engine).as_ptr();
         let group = explorer_row_append_container(machine_row, CONTAINERS_ROW.as_ptr(), name, name, program);
         explorer_row_set_glyph(group, c"container".as_ptr());
         if let Some(error) = &error {
@@ -357,16 +357,16 @@ pub unsafe extern "C" fn machine_containers_append(machine_row: Row, app: *mut A
             gffi::g_free(text.cast());
             continue;
         }
-        let list = list.unwrap_or(null_mut());
+        let list = list.unwrap_or_default();
         let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int),
-                                          (*list).len);
+                                          list.len() as c_uint);
         explorer_row_set_badge(group, count);
         gffi::g_free(count.cast());
-        if (*list).len == 0 {
+        if list.is_empty() {
             let none = tr("No containers");
             explorer_row_append(group, CONTAINER_HINT_ROW.as_ptr(), none.as_ptr(), none.as_ptr(), program);
         }
-        for &c in g::ptr_array_items::<Container>(list) {
+        for c in list.iter() {
             append_container_row(group, c);
         }
     }
@@ -520,7 +520,7 @@ pub unsafe extern "C" fn machine_containers_selected_machine_row(app: *mut AppDa
 /// The selected container with its engine, machine key and remote machine
 /// (NULL for the local one)
 struct Selected {
-    c: *mut Container,
+    c: *const Container,
     engine: c_int,
     machine: Vec<u8>,
     rm: *mut RemoteMachine,
@@ -533,17 +533,15 @@ unsafe fn selected_full(app: *mut AppData) -> Option<Selected> {
     if !is(row, CONTAINER_ROW) || mrow.is_null() {
         return None;
     }
-    let e = container_engine_from_program((*group).path);
+    let e = engine_from_program(bytes((*group).path));
     if e < 0 {
         return None;
     }
     let key = machine_key(mrow).to_vec();
-    let list = with_state(&key, e, |s| s.list);
+    let list = with_state(&key, e, |s| s.list.clone())?;
     let rm = if key.is_empty() { null_mut() } else { remote_find_by_id(app, (*mrow).path) };
-    let c = containers_find(list.unwrap_or(null_mut()), (*row).path);
-    if c.is_null() {
-        return None;
-    }
+    // the list stays in STATES until listed again: the pointer is borrowed
+    let c = containers::find(&list, bytes((*row).path))?;
     Some(Selected { c, engine: e, machine: key, rm })
 }
 
@@ -560,7 +558,7 @@ pub unsafe extern "C" fn machine_containers_selected(app: *mut AppData, engine: 
     }
     let Some(sel) = (if app.is_null() { None } else { selected_full(app) }) else { return null() };
     if !engine.is_null() {
-        *engine = container_engine_name(sel.engine);
+        *engine = engine_name(sel.engine).as_ptr();
     }
     if !machine.is_null() && !sel.rm.is_null() {
         let rm = sel.rm;
@@ -575,15 +573,15 @@ pub unsafe extern "C" fn machine_containers_selected(app: *mut AppData, engine: 
 /// `app` the application.
 pub unsafe extern "C" fn machine_containers_terminal_selected(app: *mut AppData) {
     let Some(sel) = selected_full(app) else { return };
-    let c = sel.c;
-    if (*c).running == FALSE {
-        let msg = gffi::g_strdup_printf(tr("%s is stopped: start it first (c)").as_ptr(), (*c).name);
+    let c = &*sel.c;
+    if !c.running {
+        let msg = gffi::g_strdup_printf(tr("%s is stopped: start it first (c)").as_ptr(), c.name.as_ptr());
         app_notice(app, msg, FALSE);
         gffi::g_free(msg.cast());
         return;
     }
     if sel.machine.is_empty() {
-        let argv = container_shell_argv(sel.engine, (*c).id);
+        let argv = strv(&containers::shell_argv(sel.engine, c.id.to_bytes()));
         terminal_open_command(app, argv as *const *const c_char, null());
         gffi::g_strfreev(argv);
         return;
@@ -596,7 +594,7 @@ pub unsafe extern "C" fn machine_containers_terminal_selected(app: *mut AppData)
     // master connection, as the machine's own terminals)
     let t = remote_machine_target(rm);
     let args = ssh_session_argv(&t, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
-    gffi::g_ptr_array_add(args.cast(), container_shell_command(sel.engine, (*c).id).cast());
+    gffi::g_ptr_array_add(args.cast(), g::strdup(&containers::shell_command(sel.engine, c.id.to_bytes())).cast());
     gffi::g_ptr_array_add(args.cast(), null_mut());
     terminal_open_command(app, (*args).pdata as *const *const c_char, null());
     gffi::g_ptr_array_free(args.cast(), TRUE);
@@ -608,11 +606,10 @@ unsafe extern "C" fn on_action_done(_source: *mut gobject::GObject, res: *mut gi
     let name = j.name.clone().unwrap_or_default();
     if !app.is_null() {
         if !j.ran || j.status != 0 {
-            let why = if j.ran { containers_error_text(j.output) } else { gffi::g_strdup(error_or_empty(j).as_ptr()) };
-            let msg = gffi::g_strdup_printf(tr("%1$s: %2$s").as_ptr(), name.as_ptr(), why);
+            let why = if j.ran { g::cstring(&containers::error_text(bytes(j.output))) } else { error_or_empty(j) };
+            let msg = gffi::g_strdup_printf(tr("%1$s: %2$s").as_ptr(), name.as_ptr(), why.as_ptr());
             app_notice(app, msg, FALSE);
             gffi::g_free(msg.cast());
-            gffi::g_free(why.cast());
         } else {
             let format = if j.action == CONTAINER_STOP {
                 ctr_static("container", "%s stopped")
@@ -644,14 +641,14 @@ pub unsafe extern "C" fn machine_containers_action_selected(app: *mut AppData, a
     if !local && (sel.rm.is_null() || (*sel.rm).is_connected == FALSE) {
         return;
     }
-    let c = sel.c;
+    let c = &*sel.c;
     let mut j = job_new(&sel.machine, if local { null_mut() } else { sel.rm }, sel.engine);
-    j.name = Some(CStr::from_ptr((*c).name).to_owned());
+    j.name = Some(c.name.clone());
     j.action = action;
     if j.mount.is_some() {
-        j.command = container_action_command(sel.engine, action, (*c).id);
+        j.command = g::strdup(&containers::action_command(sel.engine, action, c.id.to_bytes()));
     } else {
-        j.argv = container_action_argv(sel.engine, action, (*c).id);
+        j.argv = strv(&containers::action_argv(sel.engine, action, c.id.to_bytes()));
     }
     let format = if action == CONTAINER_STOP {
         tr("Stopping %s…")
@@ -660,7 +657,7 @@ pub unsafe extern "C" fn machine_containers_action_selected(app: *mut AppData, a
     } else {
         tr("Starting %s…")
     };
-    let msg = gffi::g_strdup_printf(format.as_ptr(), (*c).name);
+    let msg = gffi::g_strdup_printf(format.as_ptr(), c.name.as_ptr());
     app_notice(app, msg, FALSE);
     gffi::g_free(msg.cast());
     run_job(j, on_action_done);
@@ -675,7 +672,7 @@ pub unsafe extern "C" fn machine_containers_toggle_selected(app: *mut AppData) {
     let group = selected_group(app);
     let sel = if app.is_null() { None } else { selected_full(app) };
     if let Some(sel) = sel {
-        machine_containers_action_selected(app, if (*sel.c).running != FALSE { CONTAINER_STOP } else { CONTAINER_START });
+        machine_containers_action_selected(app, if (*sel.c).running { CONTAINER_STOP } else { CONTAINER_START });
     } else if !group.is_null() && is(tree_nav_selected(app), CONTAINERS_ROW) {
         explorer_tree_toggle_expanded((*app).tree, group);
     }
