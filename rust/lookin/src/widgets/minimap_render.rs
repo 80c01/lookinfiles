@@ -176,11 +176,11 @@ pub unsafe fn geometry(minimap: *mut gtk::GtkWidget, view: *mut gtk::GtkTextView
         if view_w > 0 {
             let sx = ((mm_w - 4) as f64 / view_w as f64).min(MINIMAP_MAX_SCALE);
             if sx > 0.0 {
-                return minimap_geometry_compute_fixed(upper, page, value, height, sx, g) != FALSE;
+                return minimap_geometry_compute_fixed(upper, page, value, height, sx, &mut *g);
             }
         }
     }
-    minimap_geometry_compute(upper, page, value, height, g) != FALSE
+    minimap_geometry_compute(upper, page, value, height, &mut *g)
 }
 
 // --- Drawing one run, one line ---------------------------------------------

@@ -30,23 +30,19 @@ fn close(a: f64, b: f64, eps: f64) {
 }
 
 fn compute(upper: f64, page: f64, value: f64, height: f64, g: &mut MinimapGeometry) -> bool {
-    // SAFETY: g is a MinimapGeometry
-    unsafe { minimap_geometry_compute(upper, page, value, height, g) != 0 }
+    minimap_geometry_compute(upper, page, value, height, g)
 }
 
 fn compute_fixed(upper: f64, page: f64, value: f64, height: f64, scale: f64, g: &mut MinimapGeometry) -> bool {
-    // SAFETY: g is a MinimapGeometry
-    unsafe { minimap_geometry_compute_fixed(upper, page, value, height, scale, g) != 0 }
+    minimap_geometry_compute_fixed(upper, page, value, height, scale, g)
 }
 
 fn for_slider(g: &MinimapGeometry, upper: f64, page: f64, height: f64, top: f64) -> f64 {
-    // SAFETY: g is a MinimapGeometry
-    unsafe { minimap_geometry_value_for_slider(g, upper, page, height, top) }
+    minimap_geometry_value_for_slider(g, upper, page, height, top)
 }
 
 fn centered(g: &MinimapGeometry, upper: f64, page: f64, y: f64) -> f64 {
-    // SAFETY: g is a MinimapGeometry
-    unsafe { minimap_geometry_value_centered(g, upper, page, y) }
+    minimap_geometry_value_centered(g, upper, page, y)
 }
 
 fn short_document_is_not_blown_up() {
