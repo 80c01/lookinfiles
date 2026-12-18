@@ -15,7 +15,7 @@ use crate::explorer::explorer_tree::{explorer_tree_get_selected, explorer_tree_i
 use crate::formats::archive_extract::{archive_extract_cache_path, archive_extract_clean_path, archive_extract_entry};
 use crate::formats::archive_listing::{archive_list, archive_listing_free, ArchiveEntry};
 use crate::gettext::tr;
-use crate::glib::{self as g, cstr, Gboolean, MainThreadCell, FALSE, TRUE};
+use crate::glib::{self as g, cstr, Gboolean, FALSE, TRUE};
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
@@ -314,11 +314,9 @@ pub unsafe extern "C" fn archive_tree_handle_row_toggled(app: *mut AppData, row:
 
 // ---- Extraction -------------------------------------------------------
 
-/// Cache paths being extracted
-static IN_FLIGHT: MainThreadCell<Option<HashSet<Vec<u8>>>> = MainThreadCell(std::cell::UnsafeCell::new(None));
-
-unsafe fn in_flight() -> &'static mut Option<HashSet<Vec<u8>>> {
-    &mut *IN_FLIGHT.0.get()
+thread_local! {
+    /// Cache paths being extracted
+    static IN_FLIGHT: std::cell::RefCell<HashSet<Vec<u8>>> = std::cell::RefCell::new(HashSet::new());
 }
 
 struct ExtractData {
@@ -359,9 +357,7 @@ unsafe extern "C" fn on_extracted(_source: *mut gobject::GObject, result: *mut g
     let task = result as *mut gio::GTask;
     let d = &*(gio::g_task_get_task_data(task) as *const ExtractData);
     let ok = gio::g_task_propagate_boolean(task, null_mut()) != FALSE;
-    if let Some(set) = in_flight().as_mut() {
-        set.remove(d.dest.to_bytes());
-    }
+    IN_FLIGHT.with_borrow_mut(|set| set.remove(d.dest.to_bytes()));
     let app = d.app;
     if explorer_tree_get_selected((*app).tree) == d.row {
         if ok {
@@ -396,13 +392,11 @@ pub unsafe extern "C" fn archive_tree_resolve(app: *mut AppData, row: Row) -> *m
     if gffi::g_file_test(dest, gffi::G_FILE_TEST_IS_REGULAR) != FALSE {
         return dest;
     }
-    let set = in_flight().get_or_insert_with(HashSet::new);
     let key = CStr::from_ptr(dest).to_bytes().to_vec();
-    if set.contains(&key) {
+    if !IN_FLIGHT.with_borrow_mut(|set| set.insert(key)) {
         gffi::g_free(dest.cast());
         return null_mut();
     }
-    set.insert(key);
     let d = Box::new(ExtractData {
         app,
         row: gobject::g_object_ref(row.cast()).cast(),

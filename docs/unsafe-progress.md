@@ -7,25 +7,25 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 20335 | -6 |
+| unsafe | 20341 | 20333 | -8 |
 | raw_ptr | 38798 | 38797 | -1 |
 | extern_fn | 6957 | 6957 | +0 |
 | static_mut | 0 | 0 | +0 |
-| main_cell | 9 | 7 | -2 |
+| main_cell | 9 | 5 | -4 |
 | transmute | 264 | 264 | +0 |
 
-## Step 2b: MainThreadCell statics: 22 %
+## Step 2b: MainThreadCell statics: 44 %
 
-2 of 9 modules done.
+4 of 9 modules done.
 
 | module | left |
 |---|---:|
-| archive_tree.rs | 1 |
+| archive_tree.rs | done |
 | local_machine.rs | 1 |
 | machine_containers.rs | 1 |
 | machine_disks.rs | 1 |
 | machine_wsl.rs | 1 |
-| nav_history.rs | 1 |
+| nav_history.rs | done |
 | remote_session.rs | 1 |
 | fonts.rs | done |
 | palette.rs | done |
