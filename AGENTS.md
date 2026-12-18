@@ -44,7 +44,8 @@ make            # build into build/ (then lists the libraries found)
 make deps       # list required / optional libraries and what to install
 make test       # unit tests (headless; T="suite ..." for some suites)
 make unit       # the Rust unit test suites only (T="suite ..." too)
-make check      # zero warnings + unit tests + layering rules
+make check      # zero warnings + unit tests + layering rules + unsafe ratchet
+make unsafe-baseline  # lock in less unsafe code (docs/rust.md)
 make ui-test    # fast headless UI smoke test under Xvfb (about a second)
 make ui-shots   # full UI scenario under Xvfb, screenshots in build/ui/shots/
 ./lookinfiles   # needs a display ("cannot open display" is expected in the sandbox)

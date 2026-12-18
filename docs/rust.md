@@ -57,7 +57,23 @@ functions on raw pointers, GLib memory); new code may be idiomatic Rust.
   `GSubprocessFlags` bit silences a pipe without any error. A constant of
   the project is defined once, in its module, and used from there.
 
-## Crates
+## Unsafe code
+
+The port kept the C shape, so most of the code is `unsafe`. Its share goes
+down module by module, and `make check` keeps it from growing:
+`tools/unsafe_ratchet.py` counts, in each `.rs` file, the `unsafe` keywords,
+raw pointer types, `extern "C" fn`, `static mut`, `MainThreadCell` statics
+and `transmute`, and compares them with `tools/unsafe_baseline.tsv`.
+
+- A count above its line fails: write the new code without it (a closure of
+  gtk4-rs rather than an `extern "C" fn`, `&str` / `String` rather than
+  `*const c_char`, `thread_local!` with a `Cell` / `RefCell` rather than a
+  `static mut`).
+- A count below its line fails too, so the gain is kept: run
+  `make unsafe-baseline` and commit `tools/unsafe_baseline.tsv` with the
+  change.
+- `python3 tools/unsafe_ratchet.py summary` gives the totals by directory.
+
 
 The crates of crates.io are allowed (since 2026-12-04). In use: `glib` and
 `gio` (GObject types and GIO streams written in Rust: `glib::subclass`,

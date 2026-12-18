@@ -465,7 +465,8 @@ test: $(C_LIB) $(WEB_ENGINE_FAKES)
 	+@$(CARGO_ENV) $(CARGO) test $(CARGO_FLAGS) -p lookin -q -- $(T)
 	@echo "All tests passed."
 
-# Full validation for agents: zero-warning build, unit tests, module layering
+# Full validation for agents: zero-warning build, unit tests, module layering,
+# unsafe ratchet
 check:
 	@$(MAKE) --no-print-directory all > $(BUILD_DIR).log 2>&1; rc=$$?; cat $(BUILD_DIR).log; \
 	if [ $$rc -ne 0 ]; then rm -f $(BUILD_DIR).log; echo "check: build failed"; exit 1; fi; \
@@ -476,6 +477,11 @@ check:
 	echo "check: the tests do not build without warnings"; exit 1; fi; rm -f $(BUILD_DIR).log
 	@$(MAKE) --no-print-directory test
 	@sh tools/check_layers.sh
+	@python3 tools/unsafe_ratchet.py
+
+# Rewrites tools/unsafe_baseline.tsv once the unsafe code went down (docs/rust.md)
+unsafe-baseline:
+	@python3 tools/unsafe_ratchet.py update
 
 # Fast headless UI smoke test (about a second; needs Xvfb, xdotool)
 ui-test: $(TARGET)
@@ -555,4 +561,4 @@ uninstall:
 
 -include $(DEPS) $(BUILD_DIR)/ssh_relay_main.d
 
-.PHONY: all translations pot po-update asan deps clean dist install uninstall test unit check ui-test ui-shots bench bench-scan bench-slides bench-app bench-preview preview-coverage deb appimage windows-zip windows-exe
+.PHONY: all translations pot po-update asan deps clean dist install uninstall test unit check unsafe-baseline ui-test ui-shots bench bench-scan bench-slides bench-app bench-preview preview-coverage deb appimage windows-zip windows-exe
