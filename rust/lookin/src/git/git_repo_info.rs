@@ -2,11 +2,11 @@
 //! (git/git_repo_info.rs)
 
 use crate::gettext::ctr_static;
-use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
+use crate::git::git_lib::git_lib_open;
+use crate::glib::{self, cstr, cstring};
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::null_mut;
-use crate::git::git_lib::git_lib_open_raw;
 
 const MASK: &[u8] = "•••".as_bytes();
 /// A user name in a URL this long is taken for a token
@@ -29,48 +29,62 @@ const GIT_BRANCH_LOCAL: c_int = 1;
 type Repo = c_void;
 type Reference = c_void;
 
-/// GitConfigItem
-#[repr(C)]
+/// A setting of the configuration
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitConfigItem {
-    pub key: *mut c_char,
-    pub value: *mut c_char,
+    /// Valid UTF-8
+    pub key: CString,
+    /// As shown: secrets hidden, URLs masked
+    pub value: CString,
+    /// GitConfigLevel
     pub level: c_int,
-    pub overridden: Gboolean,
+    /// Set again at a closer level
+    pub overridden: bool,
 }
 
-/// GitRemoteInfo
-#[repr(C)]
+/// A remote
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitRemoteInfo {
-    pub name: *mut c_char,
-    pub url: *mut c_char,
-    pub push_url: *mut c_char,
+    pub name: CString,
+    /// Masked
+    pub url: CString,
+    /// Masked, None when the same as url
+    pub push_url: Option<CString>,
 }
 
-/// GitBranchState
-#[repr(C)]
+/// A local branch and its upstream
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitBranchState {
-    pub name: *mut c_char,
-    pub is_head: Gboolean,
-    pub upstream: *mut c_char,
-    pub gone: Gboolean,
+    pub name: CString,
+    pub is_head: bool,
+    /// "origin/main", None if none set
+    pub upstream: Option<CString>,
+    /// The upstream is set but missing
+    pub gone: bool,
     pub ahead: c_uint,
     pub behind: c_uint,
 }
 
-/// GitRepoInfo
-#[repr(C)]
+/// What a repository is set up with
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitRepoInfo {
-    pub user_name: *mut c_char,
+    /// The effective identity, None if not set; levels: GitConfigLevel
+    pub user_name: Option<CString>,
     pub user_name_level: c_int,
-    pub user_email: *mut c_char,
+    pub user_email: Option<CString>,
     pub user_email_level: c_int,
-    pub signs: Gboolean,
-    pub signing_key: *mut c_char,
-    pub remotes: *mut GPtrArray,
-    pub branches: *mut GPtrArray,
-    pub config: *mut GPtrArray,
-    pub repo_config: *mut c_char,
-    pub global_config: *mut c_char,
+    pub signs: bool,
+    pub signing_key: Option<CString>,
+    /// By name
+    pub remotes: Vec<GitRemoteInfo>,
+    /// By name
+    pub branches: Vec<GitBranchState>,
+    /// By level, each file in its order
+    pub config: Vec<GitConfigItem>,
+    /// The repository's config file
+    pub repo_config: CString,
+    /// The global config file in use, None if none
+    pub global_config: Option<CString>,
 }
 
 /// git_buf
@@ -113,7 +127,6 @@ struct ConfigEntryOld {
 struct Oid([u8; 64]);
 
 extern "C" {
-    fn git_repository_free(repo: *mut Repo);
     fn git_repository_path(repo: *mut Repo) -> *const c_char;
     fn git_repository_config_snapshot(out: *mut *mut c_void, repo: *mut Repo) -> c_int;
     fn git_libgit2_version(major: *mut c_int, minor: *mut c_int, rev: *mut c_int) -> c_int;
@@ -144,7 +157,6 @@ extern "C" {
     fn git_reference_name_to_id(out: *mut Oid, repo: *mut Repo, name: *const c_char) -> c_int;
     fn git_reference_free(r: *mut Reference);
     fn git_graph_ahead_behind(ahead: *mut usize, behind: *mut usize, repo: *mut Repo, local: *const Oid, upstream: *const Oid) -> c_int;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
 }
 
 /// Whether libgit2 is 1.8 or later: the layout of git_config_entry and
@@ -171,7 +183,8 @@ unsafe fn entry_fields(e: *const c_void) -> (*const c_char, *const c_char, c_int
     }
 }
 
-pub extern "C" fn git_config_level_title(level: c_int) -> *const c_char {
+/// The title of a GitConfigLevel ("Global"), a static string
+pub fn git_config_level_title(level: c_int) -> *const c_char {
     match level {
         // TRANSLATORS: where a Git setting comes from
         LEVEL_SYSTEM => ctr_static("git config level", "System"),
@@ -217,10 +230,9 @@ fn mask_url(url: &[u8]) -> Vec<u8> {
     out
 }
 
-/// # Safety
-/// `url` is NULL or a C string.
-pub unsafe extern "C" fn git_mask_url(url: *const c_char) -> *mut c_char {
-    strdup(&mask_url(cstr(url).unwrap_or_default()))
+/// url with its password or token masked
+pub fn git_mask_url(url: &[u8]) -> Vec<u8> {
+    mask_url(glib::until_nul(url))
 }
 
 fn key_secret(key: &[u8]) -> bool {
@@ -228,65 +240,29 @@ fn key_secret(key: &[u8]) -> bool {
     [&b"password"[..], b"passwd", b"token", b"secret", b"extraheader"].iter().any(|w| lower.windows(w.len()).any(|x| x == *w))
 }
 
-/// # Safety
-/// `key` is NULL or a C string.
-pub unsafe extern "C" fn git_config_key_secret(key: *const c_char) -> Gboolean {
-    cstr(key).is_some_and(key_secret) as Gboolean
+/// Whether the value of key is a secret (a password, a token)
+pub fn git_config_key_secret(key: &[u8]) -> bool {
+    key_secret(glib::until_nul(key))
 }
 
-unsafe extern "C" fn config_item_free(data: *mut c_void) {
-    let it = &*(data as *mut GitConfigItem);
-    glib::g_free(it.key.cast());
-    glib::g_free(it.value.cast());
-    glib::g_free(data);
-}
-
-unsafe extern "C" fn remote_free(data: *mut c_void) {
-    let r = &*(data as *mut GitRemoteInfo);
-    for p in [r.name, r.url, r.push_url] {
-        glib::g_free(p.cast());
-    }
-    glib::g_free(data);
-}
-
-unsafe extern "C" fn branch_free(data: *mut c_void) {
-    let b = &*(data as *mut GitBranchState);
-    glib::g_free(b.name.cast());
-    glib::g_free(b.upstream.cast());
-    glib::g_free(data);
-}
-
-/// # Safety
-/// `info` is NULL or a GitRepoInfo.
-pub unsafe extern "C" fn git_repo_info_free(info: *mut GitRepoInfo) {
-    let Some(i) = info.as_ref() else { return };
-    for p in [i.user_name, i.user_email, i.signing_key, i.repo_config, i.global_config] {
-        glib::g_free(p.cast());
-    }
-    for a in [i.remotes, i.branches, i.config] {
-        glib::g_ptr_array_unref(a);
-    }
-    glib::g_free(info.cast());
-}
-
-/// g_utf8_make_valid() as a g_malloc'd string
-unsafe fn valid(s: *const c_char) -> *mut c_char {
-    strdup(&glib::make_valid(cstr(s).unwrap_or_default()))
+/// g_utf8_make_valid() of a C string (NULL: "")
+unsafe fn valid(s: *const c_char) -> CString {
+    cstring(&glib::make_valid(cstr(s).unwrap_or_default()))
 }
 
 /// The value shown for key: hidden when secret, URLs masked
-unsafe fn shown_value(key: *const c_char, value: *const c_char) -> *mut c_char {
+unsafe fn shown_value(key: *const c_char, value: *const c_char) -> CString {
     if cstr(key).is_some_and(key_secret) {
-        return strdup(MASK);
+        return cstring(MASK);
     }
-    strdup(&mask_url(&glib::make_valid(cstr(value).unwrap_or_default())))
+    cstring(&mask_url(&glib::make_valid(cstr(value).unwrap_or_default())))
 }
 
-/// An effective setting and its level; NULL when not set
-unsafe fn effective(cfg: *mut c_void, key: &std::ffi::CStr, level: Option<&mut c_int>) -> *mut c_char {
+/// An effective setting and its level; None when not set
+unsafe fn effective(cfg: *mut c_void, key: &CStr, level: Option<&mut c_int>) -> Option<CString> {
     let mut entry: *mut c_void = null_mut();
     if git_config_get_entry(&mut entry, cfg, key.as_ptr()) != 0 || entry.is_null() {
-        return null_mut();
+        return None;
     }
     let (_, value, l) = entry_fields(entry);
     let shown = shown_value(key.as_ptr(), value);
@@ -294,60 +270,44 @@ unsafe fn effective(cfg: *mut c_void, key: &std::ffi::CStr, level: Option<&mut c
         *level = level_of(l);
     }
     git_config_entry_free(entry);
-    shown
-}
-
-unsafe fn new<T>() -> *mut T {
-    glib::g_malloc0(std::mem::size_of::<T>()).cast()
-}
-
-/// The items of a GPtrArray as a mutable slice
-unsafe fn items_mut<'a, T>(a: *mut GPtrArray) -> &'a mut [*mut T] {
-    match a.as_ref() {
-        Some(a) if a.len > 0 => std::slice::from_raw_parts_mut(a.pdata.cast(), a.len as usize),
-        _ => &mut [],
-    }
+    Some(shown)
 }
 
 /// Every entry with its level; an entry is overridden when the same key is
 /// set at a closer level (several values at one level: a list, all kept)
-unsafe fn read_config(cfg: *mut c_void) -> *mut GPtrArray {
-    let items = glib::g_ptr_array_new_with_free_func(Some(config_item_free));
+unsafe fn read_config(cfg: *mut c_void) -> Vec<GitConfigItem> {
+    let mut list = Vec::new();
     let mut it: *mut c_void = null_mut();
     if git_config_iterator_new(&mut it, cfg) != 0 {
-        return items;
+        return list;
     }
     let mut entry: *mut c_void = null_mut();
     while git_config_next(&mut entry, it) == 0 {
         let (name, value, level) = entry_fields(entry);
-        let item = new::<GitConfigItem>();
-        (*item).key = valid(name);
-        (*item).value = shown_value(name, value);
-        (*item).level = level_of(level);
-        glib::g_ptr_array_add(items, item.cast());
+        list.push(GitConfigItem { key: valid(name), value: shown_value(name, value), level: level_of(level),
+                                  overridden: false });
     }
     git_config_iterator_free(it);
-    let list = items_mut::<GitConfigItem>(items);
-    // Stable: the order of each file kept
-    list.sort_by_key(|&i| (*i).level);
+    mark_overridden(&mut list);
+    list
+}
+
+/// Sort by level, keeping the order of each file, and mark the overridden
+fn mark_overridden(list: &mut [GitConfigItem]) {
+    list.sort_by_key(|i| i.level);
     // key -> closest level + 1
-    let mut closest: HashMap<&[u8], u32> = HashMap::new();
-    for &i in list.iter() {
-        let l = closest.entry(cstr((*i).key).unwrap_or_default()).or_insert(0);
-        *l = (*l).max((*i).level as u32 + 1);
+    let mut closest: HashMap<Vec<u8>, u32> = HashMap::new();
+    for i in list.iter() {
+        let l = closest.entry(i.key.to_bytes().to_vec()).or_insert(0);
+        *l = (*l).max(i.level as u32 + 1);
     }
-    for &i in list.iter() {
-        (*i).overridden = (closest[cstr((*i).key).unwrap_or_default()] > (*i).level as u32 + 1) as Gboolean;
+    for i in list.iter_mut() {
+        i.overridden = closest[i.key.to_bytes()] > i.level as u32 + 1;
     }
-    items
 }
 
-unsafe fn sort_by_name<T>(a: *mut GPtrArray, name: impl Fn(&T) -> *mut c_char) {
-    items_mut::<T>(a).sort_by(|&x, &y| cstr(name(&*x)).cmp(&cstr(name(&*y))));
-}
-
-unsafe fn read_remotes(repo: *mut Repo) -> *mut GPtrArray {
-    let remotes = glib::g_ptr_array_new_with_free_func(Some(remote_free));
+unsafe fn read_remotes(repo: *mut Repo) -> Vec<GitRemoteInfo> {
+    let mut remotes = Vec::new();
     let mut names = GitStrarray { strings: null_mut(), count: 0 };
     if git_remote_list(&mut names, repo) != 0 {
         return remotes;
@@ -358,19 +318,18 @@ unsafe fn read_remotes(repo: *mut Repo) -> *mut GPtrArray {
         if git_remote_lookup(&mut remote, repo, n) != 0 {
             continue;
         }
-        let r = new::<GitRemoteInfo>();
-        (*r).name = valid(n);
         let url = git_remote_url(remote);
-        (*r).url = git_mask_url(url);
         let push = git_remote_pushurl(remote);
-        if !push.is_null() && cstr(push) != cstr(url) {
-            (*r).push_url = git_mask_url(push);
-        }
-        glib::g_ptr_array_add(remotes, r.cast());
+        let push_url = if !push.is_null() && cstr(push) != cstr(url) {
+            Some(cstring(&mask_url(cstr(push).unwrap_or_default())))
+        } else {
+            None
+        };
+        remotes.push(GitRemoteInfo { name: valid(n), url: cstring(&mask_url(cstr(url).unwrap_or_default())), push_url });
         git_remote_free(remote);
     }
     git_strarray_dispose(&mut names);
-    sort_by_name::<GitRemoteInfo>(remotes, |r| r.name);
+    remotes.sort_by(|x, y| x.name.cmp(&y.name));
     remotes
 }
 
@@ -383,12 +342,12 @@ unsafe fn read_upstream(repo: *mut Repo, r: *mut Reference, b: &mut GitBranchSta
     }
     let full = cstr(name.ptr).unwrap_or_default();
     let shortened = full.strip_prefix(b"refs/remotes/").or_else(|| full.strip_prefix(b"refs/heads/")).unwrap_or(full);
-    b.upstream = strdup(&glib::make_valid(shortened));
+    b.upstream = Some(cstring(&glib::make_valid(shortened)));
     let mut up: *mut Reference = null_mut();
     let mut mine = Oid([0; 64]);
     let mut theirs = Oid([0; 64]);
     if git_reference_lookup(&mut up, repo, name.ptr) != 0 {
-        b.gone = 1;
+        b.gone = true;
     } else if git_reference_name_to_id(&mut mine, repo, git_reference_name(r)) == 0 && git_reference_name_to_id(&mut theirs, repo, name.ptr) == 0 {
         let (mut ahead, mut behind) = (0usize, 0usize);
         if git_graph_ahead_behind(&mut ahead, &mut behind, repo, &mine, &theirs) == 0 {
@@ -400,8 +359,8 @@ unsafe fn read_upstream(repo: *mut Repo, r: *mut Reference, b: &mut GitBranchSta
     git_buf_dispose(&mut name);
 }
 
-unsafe fn read_branches(repo: *mut Repo) -> *mut GPtrArray {
-    let branches = glib::g_ptr_array_new_with_free_func(Some(branch_free));
+unsafe fn read_branches(repo: *mut Repo) -> Vec<GitBranchState> {
+    let mut branches = Vec::new();
     let mut it: *mut c_void = null_mut();
     if git_branch_iterator_new(&mut it, repo, GIT_BRANCH_LOCAL) != 0 {
         return branches;
@@ -411,54 +370,52 @@ unsafe fn read_branches(repo: *mut Repo) -> *mut GPtrArray {
     while git_branch_next(&mut r, &mut ty, it) == 0 {
         let mut name: *const c_char = std::ptr::null();
         if git_branch_name(&mut name, r) == 0 && !name.is_null() {
-            let b = new::<GitBranchState>();
-            (*b).name = valid(name);
-            (*b).is_head = (git_branch_is_head(r) == 1) as Gboolean;
-            read_upstream(repo, r, &mut *b);
-            glib::g_ptr_array_add(branches, b.cast());
+            let mut b = GitBranchState { name: valid(name), is_head: git_branch_is_head(r) == 1,
+                                         ..GitBranchState::default() };
+            read_upstream(repo, r, &mut b);
+            branches.push(b);
         }
         git_reference_free(r);
     }
     git_branch_iterator_free(it);
-    sort_by_name::<GitBranchState>(branches, |b| b.name);
+    branches.sort_by(|x, y| x.name.cmp(&y.name));
     branches
 }
 
 /// The global config file in use: ~/.gitconfig, else the XDG one
-unsafe fn global_config_path() -> *mut c_char {
+unsafe fn global_config_path() -> Option<CString> {
     let mut buf = GitBuf { ptr: null_mut(), reserved: 0, size: 0 };
-    let mut path = null_mut();
+    let mut path = None;
     if (git_config_find_global(&mut buf) == 0 && !buf.ptr.is_null()) || (git_config_find_xdg(&mut buf) == 0 && !buf.ptr.is_null()) {
-        path = glib::g_strdup(buf.ptr);
+        path = cstr(buf.ptr).map(cstring);
     }
     git_buf_dispose(&mut buf);
     path
 }
 
-/// # Safety
-/// `root` is NULL or a C string.
-pub unsafe extern "C" fn git_repo_info_read(root: *const c_char) -> *mut GitRepoInfo {
-    let repo = git_lib_open_raw(root);
-    if repo.is_null() {
-        return null_mut();
-    }
-    let info = &mut *new::<GitRepoInfo>();
+/// What the work tree at root is set up with; None if root is no work tree
+pub fn git_repo_info_read(root: &[u8]) -> Option<GitRepoInfo> {
+    let repo = git_lib_open(root)?;
+    let mut info = GitRepoInfo::default();
+    // SAFETY: the repository opened, kept until the end
+    unsafe { read_info(repo.as_raw(), &mut info) };
+    Some(info)
+}
+
+unsafe fn read_info(repo: *mut Repo, info: &mut GitRepoInfo) {
     let mut cfg: *mut c_void = null_mut();
     if git_repository_config_snapshot(&mut cfg, repo) == 0 {
         info.user_name = effective(cfg, c"user.name", Some(&mut info.user_name_level));
         info.user_email = effective(cfg, c"user.email", Some(&mut info.user_email_level));
         let mut sign = 0;
-        info.signs = (git_config_get_bool(&mut sign, cfg, c"commit.gpgsign".as_ptr()) == 0 && sign != 0) as Gboolean;
+        info.signs = git_config_get_bool(&mut sign, cfg, c"commit.gpgsign".as_ptr()) == 0 && sign != 0;
         info.signing_key = effective(cfg, c"user.signingkey", None);
         info.config = read_config(cfg);
         git_config_free(cfg);
-    } else {
-        info.config = glib::g_ptr_array_new_with_free_func(Some(config_item_free));
     }
     info.remotes = read_remotes(repo);
     info.branches = read_branches(repo);
-    info.repo_config = g_build_filename(git_repository_path(repo), c"config".as_ptr(), std::ptr::null::<c_char>());
+    let dir = cstr(git_repository_path(repo)).unwrap_or_default();
+    info.repo_config = cstring(&glib::build_filename(dir, b"config"));
     info.global_config = global_config_path();
-    git_repository_free(repo);
-    info
 }

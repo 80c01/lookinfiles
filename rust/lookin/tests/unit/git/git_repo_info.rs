@@ -2,10 +2,9 @@
 //! temporary folder with libgit2 (no git program); libgit2 looks for the
 //! system, XDG and global files there only.
 
-use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, tmp_dir, Suite};
 use lookin::git::git_repo_info::*;
-use lookin::glib::GPtrArray;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint, c_void, CString};
 use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
@@ -73,9 +72,7 @@ extern "C" {
 }
 
 fn mask(url: Option<&str>) -> String {
-    let u = url.map(cstr);
-    // SAFETY: NULL or a C string; the result handed over
-    unsafe { owned(git_mask_url(u.as_ref().map_or(null(), |u| u.as_ptr()))) }.unwrap()
+    String::from_utf8(git_mask_url(url.unwrap_or_default().as_bytes())).unwrap()
 }
 
 fn mask_url() {
@@ -97,9 +94,7 @@ fn mask_url() {
 }
 
 fn secret(key: Option<&str>) -> bool {
-    let k = key.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { git_config_key_secret(k.as_ref().map_or(null(), |k| k.as_ptr())) != 0 }
+    git_config_key_secret(key.unwrap_or_default().as_bytes())
 }
 
 fn secret_keys() {
@@ -132,23 +127,16 @@ fn commit(repo: *mut c_void, id: &mut Oid) {
     }
 }
 
-fn items<T>(a: *mut GPtrArray) -> Vec<&'static T> {
-    // SAFETY: a live array of T; the case stops using the items before the
-    // array is freed
-    unsafe { (0..(*a).len as usize).map(|i| &*(*(*a).pdata.add(i) as *const T)).collect() }
+fn text<'a>(p: impl Into<Option<&'a CString>>) -> Option<&'a str> {
+    p.into().map(|p| p.to_str().unwrap())
 }
 
-fn text(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a string of the live information
-    unsafe { borrowed(p) }
+fn item<'a>(info: &'a GitRepoInfo, key: &str, level: c_int) -> Option<&'a GitConfigItem> {
+    info.config.iter().find(|it| text(&it.key) == Some(key) && it.level == level)
 }
 
-fn item(info: &GitRepoInfo, key: &str, level: c_int) -> Option<&'static GitConfigItem> {
-    items::<GitConfigItem>(info.config).into_iter().find(|it| text(it.key) == Some(key) && it.level == level)
-}
-
-fn branch(info: &GitRepoInfo, name: &str) -> Option<&'static GitBranchState> {
-    items::<GitBranchState>(info.branches).into_iter().find(|b| text(b.name) == Some(name))
+fn branch<'a>(info: &'a GitRepoInfo, name: &str) -> Option<&'a GitBranchState> {
+    info.branches.iter().find(|b| text(&b.name) == Some(name))
 }
 
 fn read() {
@@ -208,66 +196,65 @@ fn read() {
         assert_eq!(git_config_set_string(cfg, c"branch.old.merge".as_ptr(), c"refs/heads/old".as_ptr()), 0);
         git_config_free(cfg);
 
-        let infop = git_repo_info_read(d.as_ptr());
-        assert!(!infop.is_null());
-        let info = &*infop;
+        let infop = git_repo_info_read(dir.to_str().unwrap().as_bytes());
+        assert!(infop.is_some());
+        let info = &infop.unwrap();
         // Identity: the name from the global file, the email from the repository's
-        assert_eq!(text(info.user_name), Some("Global Name"));
+        assert_eq!(text(info.user_name.as_ref()), Some("Global Name"));
         assert_eq!(info.user_name_level, GIT_CONFIG_GLOBAL);
-        assert_eq!(text(info.user_email), Some("me@work.org"));
+        assert_eq!(text(info.user_email.as_ref()), Some("me@work.org"));
         assert_eq!(info.user_email_level, GIT_CONFIG_REPOSITORY);
-        assert!(info.signs != 0);
-        assert!(info.signing_key.is_null());
+        assert!(info.signs);
+        assert!(info.signing_key.is_none());
 
         // Config: the global email overridden, the token hidden
         let it = item(info, "user.email", GIT_CONFIG_GLOBAL);
         assert!(it.is_some());
-        assert!(it.unwrap().overridden != 0);
+        assert!(it.unwrap().overridden);
         let it = item(info, "user.email", GIT_CONFIG_REPOSITORY).unwrap();
-        assert!(it.overridden == 0);
+        assert!(!it.overridden);
         let it = item(info, "user.name", GIT_CONFIG_GLOBAL).unwrap();
-        assert!(it.overridden == 0);
+        assert!(!it.overridden);
         let it = item(info, "github.token", GIT_CONFIG_GLOBAL).unwrap();
-        assert_eq!(text(it.value), Some("•••"));
+        assert_eq!(text(&it.value), Some("•••"));
         let it = item(info, "remote.origin.url", GIT_CONFIG_REPOSITORY).unwrap();
-        assert_eq!(text(it.value), Some("https://me:•••@host/x.git"));
+        assert_eq!(text(&it.value), Some("https://me:•••@host/x.git"));
         // By level: the global entries before the repository's
-        let config = items::<GitConfigItem>(info.config);
+        let config = &info.config;
         for i in 1..config.len() {
             assert!(config[i - 1].level <= config[i].level);
         }
 
         // Remotes
-        let remotes = items::<GitRemoteInfo>(info.remotes);
+        let remotes = &info.remotes;
         assert_eq!(remotes.len(), 1);
-        let r = remotes[0];
-        assert_eq!(text(r.name), Some("origin"));
-        assert_eq!(text(r.url), Some("https://me:•••@host/x.git"));
-        assert_eq!(text(r.push_url), Some("ssh://git@host/x.git"));
+        let r = &remotes[0];
+        assert_eq!(text(&r.name), Some("origin"));
+        assert_eq!(text(&r.url), Some("https://me:•••@host/x.git"));
+        assert_eq!(text(r.push_url.as_ref()), Some("ssh://git@host/x.git"));
 
         // Branches
-        assert_eq!((*info.branches).len, 3);
+        assert_eq!(info.branches.len(), 3);
         let b = branch(info, &main_name);
         assert!(b.is_some());
         let b = b.unwrap();
-        assert!(b.is_head != 0);
-        assert_eq!(text(b.upstream), Some("origin/main"));
-        assert!(b.gone == 0);
+        assert!(b.is_head);
+        assert_eq!(text(b.upstream.as_ref()), Some("origin/main"));
+        assert!(!b.gone);
         assert_eq!(b.ahead, 1);
         assert_eq!(b.behind, 0);
         let b = branch(info, "old").unwrap();
-        assert_eq!(text(b.upstream), Some("origin/old"));
-        assert!(b.gone != 0);
+        assert_eq!(text(b.upstream.as_ref()), Some("origin/old"));
+        assert!(b.gone);
         let b = branch(info, "solo").unwrap();
-        assert!(b.upstream.is_null());
-        assert!(b.is_head == 0);
+        assert!(b.upstream.is_none());
+        assert!(!b.is_head);
 
-        assert!(text(info.repo_config).unwrap().ends_with("config"));
-        assert_eq!(text(info.global_config), global.to_str());
-        git_repo_info_free(infop);
+        assert!(text(&info.repo_config).unwrap().ends_with("config"));
+        assert_eq!(text(info.global_config.as_ref()), global.to_str());
 
         git_repository_free(repo);
-        assert!(git_repo_info_read(h.as_ptr()).is_null());
+        assert!(git_repo_info_read(home.to_str().unwrap().as_bytes()).is_none());
         std::fs::remove_dir_all(&tmp).unwrap();
         git_libgit2_shutdown();
     }
