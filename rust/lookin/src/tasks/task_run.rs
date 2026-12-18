@@ -27,8 +27,7 @@ use crate::tasks::task_detect::{task_detect, task_detect_project_dir};
 use crate::tasks::task_latex::{task_latex_output, task_latex_root, task_latex_tasks};
 use crate::tasks::task_page::{task_page_add_message, task_page_append_output, task_page_begin, task_page_finish,
                               task_page_present, task_page_set_actions};
-use crate::tasks::task_parse::{task_parse_clean_line, task_parser_add_matcher, task_parser_feed, task_parser_finish,
-                               task_parser_free, task_parser_messages, task_parser_new, TaskMessage, TaskParser,
+use crate::tasks::task_parse::{clean_line, Message, TaskParser,
                                MSG_ERROR, MSG_NOTE, MSG_WARNING};
 use crate::tasks::task_picker::task_picker_show;
 use crate::tasks::task_remote::{task_remote_free, task_remote_local_path, task_remote_start, task_remote_stop,
@@ -83,7 +82,7 @@ struct Run {
     remote: *const TaskRemote,
     in_: *mut gio::GInputStream,
     cancellable: *mut gio::GCancellable,
-    parser: *mut TaskParser,
+    parser: TaskParser,
     /// the Build page written to (owned ref), or NULL
     page: *mut Widget,
     /// the line being read
@@ -104,8 +103,8 @@ struct Run {
     quiet: bool,
     /// LaTeX: its .log was read
     log_read: bool,
-    /// LaTeX: the messages of its .log (TaskMessage*, files here), or NULL
-    latex_msgs: *mut gffi::GPtrArray,
+    /// LaTeX: the messages of its .log (files here), once read
+    latex_msgs: Option<Vec<Message>>,
     /// LaTeX: its PDF, when there is one
     pdf: *mut c_char,
     /// replaced by another run, or the application quits
@@ -198,12 +197,8 @@ unsafe fn run_unref(r: *mut Run) {
     }
     clear_object(&mut r.in_);
     clear_object(&mut r.cancellable);
-    task_parser_free(r.parser);
     clear_object(&mut r.page);
     gffi::g_free(r.last_line.cast());
-    if !r.latex_msgs.is_null() {
-        gffi::g_ptr_array_unref(r.latex_msgs);
-    }
     gffi::g_free(r.pdf.cast());
 }
 
@@ -246,43 +241,34 @@ unsafe extern "C" fn on_kill_timeout(data: *mut c_void) -> Gboolean {
     gffi::G_SOURCE_REMOVE
 }
 
-const NO_MESSAGE: TaskMessage =
-    TaskMessage { kind: MSG_ERROR, file: null_mut(), line: 0, column: 0, text: null_mut(), output_line: 0 };
+/// The bytes of a C string (NULL: none)
+unsafe fn c_bytes(s: *const c_char) -> Vec<u8> {
+    crate::glib::cstr(s).unwrap_or_default().to_vec()
+}
 
 /// m as seen here: on a remote machine, its file (a folder of the machine)
-/// where the machine is seen, or in the text when it is outside; *out holds
-/// the strings to free (task_message_clear())
-unsafe fn message_here(r: *mut Run, m: *const TaskMessage, out: &mut TaskMessage) -> *const TaskMessage {
-    *out = NO_MESSAGE;
-    if (*r).remote.is_null() || (*m).file.is_null() {
-        return m;
+/// where the machine is seen, or in the text when it is outside
+unsafe fn message_here(r: *mut Run, m: &Message) -> Message {
+    let Some(file) = m.file.as_deref().filter(|_| !(*r).remote.is_null()) else { return m.clone() };
+    let f = crate::glib::cstring(file);
+    let local = task_remote_local_path((*r).remote, f.as_ptr());
+    let mut out = Message { file: crate::glib::cstr(local).map(<[u8]>::to_vec), ..m.clone() };
+    gffi::g_free(local.cast());
+    if out.file.is_none() {
+        let mut text = file.to_vec();
+        if m.line > 0 {
+            text.extend_from_slice(format!(":{}", m.line).as_bytes());
+        }
+        text.extend_from_slice(b": ");
+        text.extend_from_slice(&m.text);
+        out.text = text;
     }
-    let m = &*m;
-    *out = TaskMessage { kind: m.kind, file: null_mut(), line: m.line, column: m.column, text: null_mut(),
-                         output_line: m.output_line };
-    out.file = task_remote_local_path((*r).remote, m.file);
-    out.text = if !out.file.is_null() {
-        gffi::g_strdup(m.text)
-    } else if m.line > 0 {
-        gffi::g_strdup_printf(c"%s:%d: %s".as_ptr(), m.file, m.line, m.text)
-    } else {
-        gffi::g_strdup_printf(c"%s: %s".as_ptr(), m.file, m.text)
-    };
     out
 }
 
-unsafe fn task_message_clear(m: &mut TaskMessage) {
-    gffi::g_free(m.file.cast());
-    gffi::g_free(m.text.cast());
-}
-
-unsafe extern "C" fn task_message_free(p: *mut c_void) {
-    task_message_clear(&mut *(p as *mut TaskMessage));
-    gffi::g_free(p);
-}
-
-unsafe fn messages(p: *const TaskParser) -> &'static [*mut TaskMessage] {
-    crate::glib::ptr_array_items::<TaskMessage>(task_parser_messages(p))
+/// The number of messages the parser of r found
+unsafe fn message_count(r: *const Run) -> usize {
+    (*r).parser.messages().len()
 }
 
 unsafe fn g_items<'a, T>(a: *const gffi::GPtrArray) -> &'a [*mut T] {
@@ -292,50 +278,44 @@ unsafe fn g_items<'a, T>(a: *const gffi::GPtrArray) -> &'a [*mut T] {
 /// The page shows the messages the parser added since it had shown
 /// `before` of them
 unsafe fn show_new_messages(r: *mut Run, before: usize) {
-    for &m in messages((*r).parser).iter().skip(before) {
-        let mut here = NO_MESSAGE;
-        task_page_add_message((*r).page, message_here(r, m, &mut here));
-        task_message_clear(&mut here);
+    let new = (*r).parser.messages()[before..].to_vec();
+    for m in &new {
+        task_page_add_message((*r).page, Some(&message_here(r, m)));
     }
 }
 
 /// A complete line of output (without its newline) into the parser and the
 /// page's text
 unsafe fn take_line(r: *mut Run, line: &[u8], shown: &mut Vec<u8>) {
-    let raw = gffi::g_strndup(line.as_ptr().cast(), line.len());
-    let before = messages((*r).parser).len();
-    task_parser_feed((*r).parser, raw);
+    // The line ends at a NUL
+    let raw = line.split(|&c| c == 0).next().unwrap_or_default();
+    let before = message_count(r);
+    (*r).parser.feed(raw);
     // LaTeX: the messages come from its .log, at the end
     if (*(*r).def).tex_root.is_null() {
         show_new_messages(r, before);
     }
-    let clean = task_parse_clean_line(raw);
-    shown.extend_from_slice(CStr::from_ptr(clean).to_bytes());
+    let clean = clean_line(raw);
+    shown.extend_from_slice(&clean);
     shown.push(b'\n');
-    if *clean != 0 {
+    if !clean.is_empty() {
         gffi::g_free((*r).last_line.cast());
-        (*r).last_line = gffi::g_strchomp(gffi::g_strchug(gffi::g_strdup(clean)));
+        (*r).last_line = gffi::g_strchomp(gffi::g_strchug(crate::glib::strdup(&clean)));
     }
-    gffi::g_free(clean.cast());
-    gffi::g_free(raw.cast());
 }
 
 /// The messages of r with a file go to the diagnostics: underlined in the
 /// editor tabs, listed in the Problems tab, until the next task
-unsafe fn publish_diagnostics(r: *mut Run, msgs: &[*mut TaskMessage], local: bool) {
+unsafe fn publish_diagnostics(r: *mut Run, msgs: &[Message], local: bool) {
     let entries = gffi::g_ptr_array_new_with_free_func(Some(entry_free));
     let def = &*(*r).def;
     let source = gffi::g_path_get_basename(if def.shell != 0 { c"sh".as_ptr() } else { *def.argv });
-    for &msg in msgs {
-        let mut here = NO_MESSAGE;
-        let m = if local { msg as *const TaskMessage } else { message_here(r, msg, &mut here) };
-        let m = &*m;
-        if m.file.is_null() || m.line <= 0 {
-            task_message_clear(&mut here);
-            continue;
-        }
+    for msg in msgs {
+        let here = if local { None } else { Some(message_here(r, msg)) };
+        let m = here.as_ref().unwrap_or(msg);
+        let Some(file) = m.file.as_deref().filter(|_| m.line > 0) else { continue };
         let e = gffi::g_malloc0(std::mem::size_of::<CodeDiagEntry>()) as *mut CodeDiagEntry;
-        (*e).path = gffi::g_strdup(m.file);
+        (*e).path = crate::glib::strdup(file);
         let line = m.line - 1;
         let column = (m.column - 1).max(0);
         (*e).diag = LspDiagnostic {
@@ -348,11 +328,10 @@ unsafe fn publish_diagnostics(r: *mut Run, msgs: &[*mut TaskMessage], local: boo
                 MSG_WARNING => LSP_SEVERITY_WARNING,
                 _ => LSP_SEVERITY_INFO,
             },
-            message: gffi::g_strdup(m.text),
+            message: crate::glib::strdup(&m.text),
             source: gffi::g_strdup(source),
         };
         gffi::g_ptr_array_add(entries, e.cast());
-        task_message_clear(&mut here);
     }
     code_diag_set_task((*r).app, entries);
     gffi::g_ptr_array_unref(entries);
@@ -363,39 +342,39 @@ unsafe extern "C" fn entry_free(p: *mut c_void) {
     code_diag_entry_free(p.cast());
 }
 
-unsafe fn count_kind(msgs: &[*mut TaskMessage], kind: c_int) -> c_uint {
-    msgs.iter().filter(|&&m| (*m).kind == kind).count() as c_uint
+fn count_kind(msgs: &[Message], kind: c_int) -> c_uint {
+    msgs.iter().filter(|m| m.kind == kind).count() as c_uint
 }
 
 unsafe fn finish_run(r: *mut Run) {
     let app = (*r).app;
     let st = run_state(app);
-    let before = messages((*r).parser).len();
-    task_parser_finish((*r).parser);
-    let msgs: &[*mut TaskMessage] = if !(*r).latex_msgs.is_null() {
-        let msgs = g_items::<TaskMessage>((*r).latex_msgs);
-        for &m in msgs {
-            task_page_add_message((*r).page, m);
+    let before = message_count(r);
+    (*r).parser.finish();
+    let latex = (*r).latex_msgs.clone();
+    let msgs: Vec<Message> = if let Some(msgs) = latex {
+        for m in &msgs {
+            task_page_add_message((*r).page, Some(m));
         }
         msgs
     } else {
         show_new_messages(r, before);
-        messages((*r).parser)
+        (*r).parser.messages().to_vec()
     };
 
     let success = !(*r).stopped && (*r).success;
     let status = if !(*r).stopped { (*r).exit_status } else { -1 };
-    let mut errors = count_kind(msgs, MSG_ERROR);
-    let warnings = count_kind(msgs, MSG_WARNING);
+    let mut errors = count_kind(&msgs, MSG_ERROR);
+    let warnings = count_kind(&msgs, MSG_WARNING);
     // A failure with no message: its last line says why
     if !success && !(*r).stopped && errors == 0 && !(*r).last_line.is_null() {
-        let m = TaskMessage { text: (*r).last_line, ..NO_MESSAGE };
-        task_page_add_message((*r).page, &m);
+        let m = Message { text: c_bytes((*r).last_line), ..Message::default() };
+        task_page_add_message((*r).page, Some(&m));
         errors = 1;
     }
     let usec = gffi::g_get_monotonic_time() - (*r).started;
     task_page_finish((*r).page, success as Gboolean, status, (*r).stopped as Gboolean, usec, errors, warnings);
-    publish_diagnostics(r, msgs, !(*r).latex_msgs.is_null());
+    publish_diagnostics(r, &msgs, (*r).latex_msgs.is_some());
     let def = &*(*r).def;
     // LaTeX: its PDF in the preview, else the Build tab says why
     if !def.tex_root.is_null() && !(*r).stopped {
@@ -477,7 +456,7 @@ unsafe extern "C" fn on_log_read(_source: *mut gobject::GObject, result: *mut gi
     let r = job.r;
     if !(*r).dead {
         let dir = gffi::g_path_get_dirname(job.root);
-        (*r).latex_msgs = gffi::g_ptr_array_new_with_free_func(Some(task_message_free));
+        let mut latex_msgs = Vec::new();
         // Errors first, then warnings and bad boxes, each in log order
         for k in LATEX_MSG_ERROR..=LATEX_MSG_BADBOX {
             for lm in job.msgs.iter().filter(|m| m.kind == k) {
@@ -485,13 +464,15 @@ unsafe extern "C" fn on_log_read(_source: *mut gobject::GObject, result: *mut gi
                 let lm_file = lm_file.as_ref().map_or(null(), |f| f.as_ptr());
                 let lm_text = crate::glib::cstring(&lm.text);
                 let lm_context = lm.context.as_deref().map(crate::glib::cstring).filter(|c| !c.is_empty());
-                let m = gffi::g_malloc0(std::mem::size_of::<TaskMessage>()) as *mut TaskMessage;
-                (*m).kind = match lm.kind {
-                    LATEX_MSG_ERROR => MSG_ERROR,
-                    LATEX_MSG_WARNING => MSG_WARNING,
-                    _ => MSG_NOTE,
+                let mut m = Message {
+                    kind: match lm.kind {
+                        LATEX_MSG_ERROR => MSG_ERROR,
+                        LATEX_MSG_WARNING => MSG_WARNING,
+                        _ => MSG_NOTE,
+                    },
+                    line: lm.line,
+                    ..Message::default()
                 };
-                (*m).line = lm.line;
                 let file = if lm_file.is_null() {
                     null_mut()
                 } else if gffi::g_path_is_absolute(lm_file) == 0 {
@@ -507,15 +488,19 @@ unsafe extern "C" fn on_log_read(_source: *mut gobject::GObject, result: *mut gi
                 };
                 if file.is_null() && !lm_file.is_null() {
                     // A file of the machine not seen here: named in the text
-                    (*m).text = gffi::g_strdup_printf(c"%s:%d: %s".as_ptr(), lm_file, lm.line, text);
-                    gffi::g_free(text.cast());
+                    let t = gffi::g_strdup_printf(c"%s:%d: %s".as_ptr(), lm_file, lm.line, text);
+                    m.text = c_bytes(t);
+                    gffi::g_free(t.cast());
                 } else {
-                    (*m).text = text;
+                    m.text = c_bytes(text);
                 }
-                (*m).file = file;
-                gffi::g_ptr_array_add((*r).latex_msgs, m.cast());
+                gffi::g_free(text.cast());
+                m.file = crate::glib::cstr(file).map(<[u8]>::to_vec);
+                gffi::g_free(file.cast());
+                latex_msgs.push(m);
             }
         }
+        (*r).latex_msgs = Some(latex_msgs);
         gffi::g_free(dir.cast());
         (*r).pdf = std::mem::replace(&mut job.pdf, null_mut());
         (*r).log_read = true;
@@ -727,10 +712,10 @@ unsafe fn drop_current(app: *mut AppData, quiet: bool) {
 }
 
 /// The parser of def's output, the tools in dir
-unsafe fn new_parser(def: *const TaskDef, dir: *const c_char) -> *mut TaskParser {
-    let parser = task_parser_new(dir);
-    if !(*def).matcher.is_null() {
-        task_parser_add_matcher(parser, (*def).matcher); // checked when read
+unsafe fn new_parser(def: *const TaskDef, dir: *const c_char) -> TaskParser {
+    let mut parser = TaskParser::new(crate::glib::cstr(dir));
+    if let Some(matcher) = crate::glib::cstr((*def).matcher) {
+        parser.add_matcher(matcher); // checked when read
     }
     parser
 }
@@ -740,8 +725,8 @@ unsafe fn not_started(page: *mut Widget, why: *mut c_char) {
     if page.is_null() {
         return;
     }
-    let m = TaskMessage { text: why, ..NO_MESSAGE };
-    task_page_add_message(page, &m);
+    let m = Message { text: c_bytes(why), ..Message::default() };
+    task_page_add_message(page, Some(&m));
     task_page_finish(page, 0, -1, 0, 0, 1, 0);
     gobject::g_object_unref(page.cast());
 }
@@ -768,7 +753,7 @@ unsafe fn new_run(app: *mut AppData, def: *const TaskDef, page: *mut Widget, ref
         stopped: false,
         quiet: false,
         log_read: false,
-        latex_msgs: null_mut(),
+        latex_msgs: None,
         pdf: null_mut(),
         dead: false,
         then: None,
@@ -837,7 +822,6 @@ unsafe fn start_local(app: *mut AppData, def: *const TaskDef, page: *mut Widget)
 unsafe extern "C" fn on_remote_ready(data: *mut c_void, remote_dir: *const c_char) {
     let r = data as *mut Run;
     // The tools write the folders of the machine
-    task_parser_free((*r).parser);
     (*r).parser = new_parser((*r).def, remote_dir);
 }
 

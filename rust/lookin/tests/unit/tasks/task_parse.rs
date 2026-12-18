@@ -1,9 +1,8 @@
 //! task_parse: messages in the output of build and test commands.
 
-use crate::support::{borrowed, cstr, owned, Suite};
-use lookin::glib::GPtrArray;
+use crate::support::Suite;
 use lookin::tasks::task_parse::*;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "task_parse",
@@ -29,76 +28,50 @@ const TASK_MSG_ERROR: c_int = 0;
 const TASK_MSG_WARNING: c_int = 1;
 const TASK_MSG_NOTE: c_int = 2;
 
-fn new_parser(dir: &str) -> *mut TaskParser {
-    let d = cstr(dir);
-    // SAFETY: a C string
-    unsafe { task_parser_new(d.as_ptr()) }
+fn new_parser(dir: &str) -> TaskParser {
+    TaskParser::new(Some(dir.as_bytes()))
 }
 
-fn feed(p: *mut TaskParser, line: &str) {
-    let l = cstr(line);
-    // SAFETY: a live parser, a C string
-    unsafe { task_parser_feed(p, l.as_ptr()) };
+fn feed(p: &mut TaskParser, line: &str) {
+    p.feed(line.as_bytes());
 }
 
-fn finish(p: *mut TaskParser) {
-    // SAFETY: a live parser
-    unsafe { task_parser_finish(p) };
+fn finish(p: &mut TaskParser) {
+    p.finish();
 }
 
-fn add_matcher(p: *mut TaskParser, pattern: &str) -> bool {
-    let s = cstr(pattern);
-    // SAFETY: a live parser, a C string
-    unsafe { task_parser_add_matcher(p, s.as_ptr()) != 0 }
+fn add_matcher(p: &mut TaskParser, pattern: &str) -> bool {
+    p.add_matcher(pattern.as_bytes())
 }
 
 /// The messages of output (lines split on '\n') run in dir
-fn parse(dir: &str, output: &str) -> *mut TaskParser {
-    let p = new_parser(dir);
+fn parse(dir: &str, output: &str) -> TaskParser {
+    let mut p = new_parser(dir);
     for l in output.split('\n') {
-        feed(p, l);
+        feed(&mut p, l);
     }
-    finish(p);
+    finish(&mut p);
     p
 }
 
-fn messages(p: *mut TaskParser) -> *const GPtrArray {
-    // SAFETY: a live parser
-    unsafe { task_parser_messages(p) }
+fn msg(p: &TaskParser, i: u32) -> &Message {
+    &p.messages()[i as usize]
 }
 
-fn msg(p: *mut TaskParser, i: u32) -> &'static TaskMessage {
-    let msgs = messages(p);
-    // SAFETY: the messages of a live parser; the case stops using them
-    // before freeing it
-    unsafe {
-        assert!(i < (*msgs).len);
-        &*(*(*msgs).pdata.add(i as usize) as *const TaskMessage)
-    }
+fn n_msgs(p: &TaskParser) -> u32 {
+    p.messages().len() as u32
 }
 
-fn n_msgs(p: *mut TaskParser) -> u32 {
-    // SAFETY: the messages of a live parser
-    unsafe { (*messages(p)).len }
+fn count(p: &TaskParser, kind: c_int) -> u32 {
+    p.count(kind)
 }
 
-fn count(p: *mut TaskParser, kind: c_int) -> u32 {
-    // SAFETY: a live parser
-    unsafe { task_parser_count(p, kind) }
-}
-
-fn text(s: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a string of a live message
-    unsafe { borrowed(s) }
-}
-
-fn free(p: *mut TaskParser) {
-    // SAFETY: a parser of task_parser_new(), not used after
-    unsafe { task_parser_free(p) };
+fn text(s: Option<&[u8]>) -> Option<&str> {
+    s.map(|s| std::str::from_utf8(s).unwrap())
 }
 
 fn gcc() {
-    let p = parse(
+    let p = &mut parse(
         "/proj",
         concat!(
             "cc -Wall -c src/main.c -o build/main.o\n",
@@ -116,24 +89,23 @@ fn gcc() {
     );
     assert_eq!(n_msgs(p), 4);
     assert_eq!(msg(p, 0).kind, TASK_MSG_ERROR);
-    assert_eq!(text(msg(p, 0).file), Some("/proj/src/main.c"));
+    assert_eq!(text(msg(p, 0).file.as_deref()), Some("/proj/src/main.c"));
     assert_eq!(msg(p, 0).line, 12);
     assert_eq!(msg(p, 0).column, 5);
-    assert_eq!(text(msg(p, 0).text), Some("'x' undeclared (first use in this function)"));
+    assert_eq!(text(Some(&msg(p, 0).text)), Some("'x' undeclared (first use in this function)"));
     assert_eq!(msg(p, 0).output_line, 2);
     assert_eq!(msg(p, 1).kind, TASK_MSG_NOTE);
     assert_eq!(msg(p, 2).kind, TASK_MSG_WARNING);
-    assert_eq!(text(msg(p, 2).file), Some("/proj/src/util.h"));
+    assert_eq!(text(msg(p, 2).file.as_deref()), Some("/proj/src/util.h"));
     assert_eq!(msg(p, 3).line, 20);
     assert_eq!(msg(p, 3).column, 0);
     assert_eq!(count(p, TASK_MSG_ERROR), 2);
     assert_eq!(count(p, TASK_MSG_WARNING), 1);
     assert_eq!(count(p, TASK_MSG_NOTE), 1);
-    free(p);
 }
 
 fn make_directories() {
-    let p = parse(
+    let p = &mut parse(
         "/proj",
         concat!(
             "make -C lib\n",
@@ -149,15 +121,14 @@ fn make_directories() {
         ),
     );
     assert_eq!(n_msgs(p), 4);
-    assert_eq!(text(msg(p, 0).file), Some("/proj/lib/util.c"));
-    assert_eq!(text(msg(p, 1).file), Some("/proj/lib/sub/deep.c"));
-    assert_eq!(text(msg(p, 2).file), Some("/proj/main.c"));
-    assert_eq!(text(msg(p, 3).file), Some("/proj/src/a.c"));
-    free(p);
+    assert_eq!(text(msg(p, 0).file.as_deref()), Some("/proj/lib/util.c"));
+    assert_eq!(text(msg(p, 1).file.as_deref()), Some("/proj/lib/sub/deep.c"));
+    assert_eq!(text(msg(p, 2).file.as_deref()), Some("/proj/main.c"));
+    assert_eq!(text(msg(p, 3).file.as_deref()), Some("/proj/src/a.c"));
 }
 
 fn colours_and_repeats() {
-    let p = parse(
+    let p = &mut parse(
         "/proj",
         concat!(
             "\x1b[01m\x1b[Ksrc/a.c:1:2:\x1b[m\x1b[K \x1b[01;31m\x1b[Kerror: \x1b[m\x1b[Kbad\n",
@@ -166,18 +137,15 @@ fn colours_and_repeats() {
         ),
     );
     assert_eq!(n_msgs(p), 2);
-    assert_eq!(text(msg(p, 0).text), Some("bad"));
-    assert_eq!(text(msg(p, 1).file), Some("/proj/src/b.c"));
+    assert_eq!(text(Some(&msg(p, 0).text)), Some("bad"));
+    assert_eq!(text(msg(p, 1).file.as_deref()), Some("/proj/src/b.c"));
     assert_eq!(msg(p, 1).kind, TASK_MSG_WARNING);
-    let line = cstr("\x1b]8;;file:///x\x07link\x1b]8;;\x07 \x1b[1mbold\x1b[0m");
-    // SAFETY: a C string; the result handed over
-    let clean = unsafe { owned(task_parse_clean_line(line.as_ptr())) };
-    assert_eq!(clean.as_deref(), Some("link bold"));
-    free(p);
+    let clean = clean_line(b"\x1b]8;;file:///x\x07link\x1b]8;;\x07 \x1b[1mbold\x1b[0m");
+    assert_eq!(clean, b"link bold");
 }
 
 fn not_places() {
-    let p = parse(
+    let p = &mut parse(
         "/proj",
         concat!(
             "Started at 12:30:45 today\n",
@@ -190,11 +158,10 @@ fn not_places() {
         ),
     );
     assert_eq!(n_msgs(p), 0);
-    free(p);
 }
 
 fn linker() {
-    let p = parse(
+    let p = &mut parse(
         "/proj",
         concat!(
             "/usr/bin/ld: /tmp/ccX.o: in function `main':\n",
@@ -203,14 +170,13 @@ fn linker() {
         ),
     );
     assert_eq!(n_msgs(p), 1);
-    assert_eq!(text(msg(p, 0).file), Some("/proj/main.c"));
+    assert_eq!(text(msg(p, 0).file.as_deref()), Some("/proj/main.c"));
     assert_eq!(msg(p, 0).line, 5);
-    assert_eq!(text(msg(p, 0).text), Some("undefined reference to `helper'"));
-    free(p);
+    assert_eq!(text(Some(&msg(p, 0).text)), Some("undefined reference to `helper'"));
 }
 
 fn rust() {
-    let p = parse(
+    let p = &mut parse(
         "/proj",
         concat!(
             "   Compiling demo v0.1.0 (/proj)\n",
@@ -236,21 +202,20 @@ fn rust() {
     );
     assert_eq!(n_msgs(p), 4);
     assert_eq!(msg(p, 0).kind, TASK_MSG_WARNING);
-    assert_eq!(text(msg(p, 0).text), Some("unused variable: `y`"));
-    assert_eq!(text(msg(p, 0).file), Some("/proj/src/main.rs"));
+    assert_eq!(text(Some(&msg(p, 0).text)), Some("unused variable: `y`"));
+    assert_eq!(text(msg(p, 0).file.as_deref()), Some("/proj/src/main.rs"));
     assert_eq!(msg(p, 0).line, 3);
     assert_eq!(msg(p, 0).column, 9);
     assert_eq!(msg(p, 1).kind, TASK_MSG_ERROR);
-    assert_eq!(text(msg(p, 1).text), Some("mismatched types"));
-    assert_eq!(text(msg(p, 2).file), Some("/proj/src/lib.rs"));
-    assert_eq!(text(msg(p, 2).text), Some("attempt to divide by zero"));
-    assert_eq!(text(msg(p, 3).text), Some("boom"));
+    assert_eq!(text(Some(&msg(p, 1).text)), Some("mismatched types"));
+    assert_eq!(text(msg(p, 2).file.as_deref()), Some("/proj/src/lib.rs"));
+    assert_eq!(text(Some(&msg(p, 2).text)), Some("attempt to divide by zero"));
+    assert_eq!(text(Some(&msg(p, 3).text)), Some("boom"));
     assert_eq!(msg(p, 3).line, 2);
-    free(p);
 }
 
 fn tsc_and_msvc() {
-    let p = parse(
+    let p = &mut parse(
         "/web",
         concat!(
             "src/app.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.\n",
@@ -259,17 +224,16 @@ fn tsc_and_msvc() {
         ),
     );
     assert_eq!(n_msgs(p), 3);
-    assert_eq!(text(msg(p, 0).file), Some("/web/src/app.ts"));
+    assert_eq!(text(msg(p, 0).file.as_deref()), Some("/web/src/app.ts"));
     assert_eq!(msg(p, 0).line, 12);
     assert_eq!(msg(p, 0).column, 5);
-    assert_eq!(text(msg(p, 0).text), Some("TS2322: Type 'string' is not assignable to type 'number'."));
+    assert_eq!(text(Some(&msg(p, 0).text)), Some("TS2322: Type 'string' is not assignable to type 'number'."));
     assert_eq!(msg(p, 1).kind, TASK_MSG_WARNING);
     assert_eq!(msg(p, 2).line, 7);
-    free(p);
 }
 
 fn eslint() {
-    let p = parse(
+    let p = &mut parse(
         "/web",
         concat!(
             "\n",
@@ -281,16 +245,15 @@ fn eslint() {
         ),
     );
     assert_eq!(n_msgs(p), 2);
-    assert_eq!(text(msg(p, 0).file), Some("/web/src/index.js"));
+    assert_eq!(text(msg(p, 0).file.as_deref()), Some("/web/src/index.js"));
     assert_eq!(msg(p, 0).line, 3);
     assert_eq!(msg(p, 0).column, 7);
     assert_eq!(msg(p, 1).kind, TASK_MSG_WARNING);
-    assert_eq!(text(msg(p, 1).text), Some("Unexpected console statement                no-console"));
-    free(p);
+    assert_eq!(text(Some(&msg(p, 1).text)), Some("Unexpected console statement                no-console"));
 }
 
 fn python() {
-    let p = parse(
+    let p = &mut parse(
         "/py",
         concat!(
             "Traceback (most recent call last):\n",
@@ -306,17 +269,16 @@ fn python() {
         ),
     );
     assert_eq!(n_msgs(p), 3);
-    assert_eq!(text(msg(p, 0).file), Some("/py/app/main.py"));
+    assert_eq!(text(msg(p, 0).file.as_deref()), Some("/py/app/main.py"));
     assert_eq!(msg(p, 0).line, 5);
-    assert_eq!(text(msg(p, 0).text), Some("ValueError: bad input"));
-    assert_eq!(text(msg(p, 1).file), Some("/py/tests/test_x.py"));
+    assert_eq!(text(Some(&msg(p, 0).text)), Some("ValueError: bad input"));
+    assert_eq!(text(msg(p, 1).file.as_deref()), Some("/py/tests/test_x.py"));
     assert_eq!(msg(p, 1).kind, TASK_MSG_ERROR);
     assert_eq!(msg(p, 2).kind, TASK_MSG_WARNING);
-    free(p);
 }
 
 fn go() {
-    let p = parse(
+    let p = &mut parse(
         "/go",
         concat!(
             "# demo\n",
@@ -326,15 +288,14 @@ fn go() {
         ),
     );
     assert_eq!(n_msgs(p), 2);
-    assert_eq!(text(msg(p, 0).file), Some("/go/main.go"));
-    assert_eq!(text(msg(p, 0).text), Some("undefined: fmt.Printn"));
-    assert_eq!(text(msg(p, 1).file), Some("/go/add_test.go"));
+    assert_eq!(text(msg(p, 0).file.as_deref()), Some("/go/main.go"));
+    assert_eq!(text(Some(&msg(p, 0).text)), Some("undefined: fmt.Printn"));
+    assert_eq!(text(msg(p, 1).file.as_deref()), Some("/go/add_test.go"));
     assert_eq!(msg(p, 1).line, 9);
-    free(p);
 }
 
 fn matcher() {
-    let p = new_parser("/proj");
+    let p = &mut new_parser("/proj");
     assert!(!add_matcher(p, "("));
     assert!(!add_matcher(p, "^(?<file>.*)$"));
     assert!(add_matcher(p, "^\\[(?<severity>\\w+)\\] (?<file>\\S+) line (?<line>\\d+)(?:, col (?<column>\\d+))?: (?<message>.*)$"));
@@ -344,12 +305,11 @@ fn matcher() {
     finish(p);
     assert_eq!(n_msgs(p), 3);
     assert_eq!(msg(p, 0).kind, TASK_MSG_WARNING);
-    assert_eq!(text(msg(p, 0).file), Some("/proj/lib/a.lua"));
+    assert_eq!(text(msg(p, 0).file.as_deref()), Some("/proj/lib/a.lua"));
     assert_eq!(msg(p, 0).line, 4);
     assert_eq!(msg(p, 0).column, 2);
-    assert_eq!(text(msg(p, 0).text), Some("shadowed name"));
+    assert_eq!(text(Some(&msg(p, 0).text)), Some("shadowed name"));
     assert_eq!(msg(p, 1).kind, TASK_MSG_ERROR);
     assert_eq!(msg(p, 1).column, 0);
-    assert_eq!(text(msg(p, 2).file), Some("/proj/src/c.c"));
-    free(p);
+    assert_eq!(text(msg(p, 2).file.as_deref()), Some("/proj/src/c.c"));
 }

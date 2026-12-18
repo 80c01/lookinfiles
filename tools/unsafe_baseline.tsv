@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18123	33996	6269	0	0	262
+# total	18098	33948	6258	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -357,11 +357,10 @@ rust/lookin/src/tasks/task_config.rs	7	30	3	0	0	0
 rust/lookin/src/tasks/task_def.rs	5	32	4	0	0	0
 rust/lookin/src/tasks/task_detect.rs	16	28	5	0	0	0
 rust/lookin/src/tasks/task_latex.rs	10	37	4	0	0	0
-rust/lookin/src/tasks/task_page.rs	51	106	31	0	0	1
-rust/lookin/src/tasks/task_parse.rs	12	20	9	0	0	0
+rust/lookin/src/tasks/task_page.rs	51	105	30	0	0	1
 rust/lookin/src/tasks/task_picker.rs	23	67	18	0	0	1
 rust/lookin/src/tasks/task_remote.rs	26	56	14	0	0	0
-rust/lookin/src/tasks/task_run.rs	48	133	15	0	0	0
+rust/lookin/src/tasks/task_run.rs	46	121	14	0	0	0
 rust/lookin/src/tasks/task_run_find.rs	17	43	11	0	0	0
 rust/lookin/src/terminal/term_layout.rs	31	71	13	0	0	0
 rust/lookin/src/terminal/term_widget.rs	64	164	39	0	0	1
@@ -782,8 +781,7 @@ rust/lookin/tests/unit/tasks/task_choice.rs	3	10	0	0	0	0
 rust/lookin/tests/unit/tasks/task_config.rs	8	11	0	0	0	0
 rust/lookin/tests/unit/tasks/task_detect.rs	13	12	0	0	0	0
 rust/lookin/tests/unit/tasks/task_latex.rs	12	5	0	0	0	0
-rust/lookin/tests/unit/tasks/task_page.rs	30	43	2	0	0	0
-rust/lookin/tests/unit/tasks/task_parse.rs	11	13	0	0	0	0
+rust/lookin/tests/unit/tasks/task_page.rs	30	41	2	0	0	0
 rust/lookin/tests/unit/tasks/task_picker.rs	27	20	2	0	0	0
 rust/lookin/tests/unit/tasks/task_remote.rs	23	18	4	0	0	0
 rust/lookin/tests/unit/tasks/task_run.rs	20	23	1	0	0	0

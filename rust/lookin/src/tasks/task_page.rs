@@ -14,7 +14,7 @@ use crate::editor::editor::editor_open_at;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_set_movable, editor_remove_page};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::gettext::{ntr, tr};
-use crate::tasks::task_parse::{TaskMessage, MSG_ERROR, MSG_NOTE, MSG_WARNING};
+use crate::tasks::task_parse::{Message, MSG_ERROR, MSG_NOTE, MSG_WARNING};
 use crate::theme::icons::{icon_button_new, icon_image_new, icon_label_new};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use crate::theme::theme::theme_add_css;
@@ -672,23 +672,20 @@ unsafe fn shown_file(bp: &BuildPage, path: *const c_char) -> *mut c_char {
 /// A message read in the output
 ///
 /// # Safety
-/// `page` is NULL or a widget; `msg` NULL or a TaskMessage.
-pub unsafe extern "C" fn task_page_add_message(page: *mut Widget, msg: *const TaskMessage) {
+/// `page` is NULL or a widget.
+pub unsafe fn task_page_add_message(page: *mut Widget, msg: Option<&Message>) {
     let bp = page_state(page);
-    if bp.is_null() || msg.is_null() {
-        return;
-    }
+    let Some(m) = msg.filter(|_| !bp.is_null()) else { return };
     let b = &mut *bp;
-    let m = &*msg;
     let obj: TaskMsgItem = glib::Object::new();
     {
         let it = &mut *obj.imp().d.get();
         it.kind = m.kind;
-        it.path = gffi::g_strdup(m.file);
-        it.shown = if m.file.is_null() { null_mut() } else { shown_file(b, m.file) };
+        it.path = m.file.as_deref().map_or(null_mut(), crate::glib::strdup);
+        it.shown = if it.path.is_null() { null_mut() } else { shown_file(b, it.path) };
         it.line = m.line;
         it.column = m.column;
-        it.text = gffi::g_strdup(m.text);
+        it.text = crate::glib::strdup(&m.text);
         it.output_line = m.output_line;
     }
     let ptr: *mut gobject::GObject =

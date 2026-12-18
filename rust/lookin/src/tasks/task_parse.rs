@@ -1,29 +1,36 @@
 //! The messages in the output of a build or test command
 //! (tasks/task_parse.rs)
 
-use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray, Regex, RegexMatch, REGEX_OPTIMIZE};
+#![forbid(unsafe_code)]
+
+use crate::glib::{self, Regex, RegexMatch, REGEX_OPTIMIZE};
 use std::collections::HashSet;
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_int, CStr, CString};
 
 // TaskMsgKind
 pub const MSG_ERROR: c_int = 0;
 pub const MSG_WARNING: c_int = 1;
 pub const MSG_NOTE: c_int = 2;
 
-/// TaskMessage
-#[repr(C)]
-pub struct TaskMessage {
+/// A message found in the output
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Message {
+    /// MSG_ERROR, MSG_WARNING or MSG_NOTE
     pub kind: c_int,
-    pub file: *mut c_char,
+    /// its file, absolute
+    pub file: Option<Vec<u8>>,
+    /// 1-based, 0 for none
     pub line: c_int,
     pub column: c_int,
-    pub text: *mut c_char,
+    pub text: Vec<u8>,
+    /// the line of output it was read at (1-based)
     pub output_line: u32,
 }
 
-extern "C" {
-    fn g_path_is_absolute(file_name: *const c_char) -> Gboolean;
+/// g_path_is_absolute(): "/..." (and on Windows "\\...", "C:\\..." or "C:/...")
+fn path_is_absolute(p: &[u8]) -> bool {
+    let sep = |c: Option<&u8>| c == Some(&b'/') || (cfg!(windows) && c == Some(&b'\\'));
+    sep(p.first()) || (cfg!(windows) && p.first().is_some_and(u8::is_ascii_alphabetic) && p.get(1) == Some(&b':') && sep(p.get(2)))
 }
 
 /// A rust panic waiting for its text on the next line
@@ -34,14 +41,14 @@ struct Panic {
     output_line: u32,
 }
 
-/// TaskParser (opaque to C)
+/// The messages of a command's output, fed one line at a time
 pub struct TaskParser {
     /// The command's directory
     base: Vec<u8>,
     /// Directories entered (make, ninja), innermost last
     dirs: Vec<Vec<u8>>,
-    /// TaskMessage*, handed to C by task_parser_messages()
-    messages: *mut GPtrArray,
+    /// The messages found, in output order
+    messages: Vec<Message>,
     /// Keys of the messages kept
     seen: HashSet<Vec<u8>>,
     /// Lines read
@@ -72,85 +79,87 @@ pub struct TaskParser {
     matchers: Vec<Regex>,
 }
 
-unsafe extern "C" fn message_free(m: *mut c_void) {
-    let msg = m as *mut TaskMessage;
-    glib::g_free((*msg).file.cast());
-    glib::g_free((*msg).text.cast());
-    glib::g_free(m);
-}
-
 fn regex(pattern: &[u8]) -> Regex {
     Regex::new(pattern, REGEX_OPTIMIZE).expect("built-in pattern")
 }
 
 fn canonicalize(file: &[u8], relative_to: Option<&[u8]>) -> Vec<u8> {
-    let f = cstring(file);
-    let r = relative_to.map(cstring);
-    // SAFETY: C strings; GLib returns a new string
-    unsafe { glib::take(glib::g_canonicalize_filename(f.as_ptr(), r.as_ref().map_or(std::ptr::null(), |r| r.as_ptr()))).unwrap_or_default() }
+    glib::canonicalize_filename(file, relative_to)
 }
 
-/// # Safety
-/// `dir` is NULL or a C string.
-pub unsafe extern "C" fn task_parser_new(dir: *const c_char) -> *mut TaskParser {
-    let p = TaskParser {
-        base: canonicalize(cstr(dir).unwrap_or(b"."), None),
-        dirs: Vec::new(),
-        messages: glib::g_ptr_array_new_with_free_func(Some(message_free)),
-        seen: HashSet::new(),
-        line_no: 0,
-        counts: [0; 3],
-        rust_kind: MSG_ERROR,
-        rust_text: None,
-        panic: None,
-        eslint_file: None,
-        in_traceback: false,
-        frame_file: None,
-        frame_line: 0,
-        project_frame_file: None,
-        project_frame_line: 0,
-        re_dir: regex(b"^(?:\\S*?make(?:\\.exe)?(?:\\[\\d+\\])?|ninja): (Entering|Leaving) directory [`'\xe2\x80\x98\"](.*)['\xe2\x80\x99\"]$"),
-        re_place: regex(b"^\\s*((?:[A-Za-z]:)?[^\\s:\"'()<>|*?]+):(\\d+):(?:(\\d+):)?\\s*(?:(fatal error|error|warning|note|remark)\\s*:\\s*)?(.*)$"),
-        re_linker: regex(b"^(?:\\S*[/\\\\])?(?:ld|ld\\.\\w+|collect2|lld)(?:\\.exe)?: (.*)$"),
-        re_rust: regex(b"^(error|warning)(?:\\[\\w+\\])?: (.+)$"),
-        re_arrow: regex(b"^\\s*--> (.+?):(\\d+):(\\d+)$"),
-        re_panic: regex(b"panicked at (?:'(.*)', )?(.+?):(\\d+):(\\d+):?$"),
-        re_tsc: regex(b"^(.+?)\\((\\d+),(\\d+)\\): (error|warning) (.+)$"),
-        re_tsc2: regex(b"^(.+?):(\\d+):(\\d+) - (error|warning) (.+)$"),
-        re_eslint: regex(b"^\\s+(\\d+):(\\d+)\\s+(error|warning)\\s+(.+?)\\s*$"),
-        re_frame: regex(b"^\\s+File \"(.+)\", line (\\d+)"),
-        matchers: Vec::new(),
-    };
-    Box::into_raw(Box::new(p))
-}
-
-/// # Safety
-/// `p` is NULL or from task_parser_new().
-pub unsafe extern "C" fn task_parser_free(p: *mut TaskParser) {
-    if p.is_null() {
-        return;
+impl TaskParser {
+    /// A parser of the output of a command run in dir (None: ".")
+    pub fn new(dir: Option<&[u8]>) -> TaskParser {
+        TaskParser {
+            base: canonicalize(dir.unwrap_or(b"."), None),
+            dirs: Vec::new(),
+            messages: Vec::new(),
+            seen: HashSet::new(),
+            line_no: 0,
+            counts: [0; 3],
+            rust_kind: MSG_ERROR,
+            rust_text: None,
+            panic: None,
+            eslint_file: None,
+            in_traceback: false,
+            frame_file: None,
+            frame_line: 0,
+            project_frame_file: None,
+            project_frame_line: 0,
+            re_dir: regex(b"^(?:\\S*?make(?:\\.exe)?(?:\\[\\d+\\])?|ninja): (Entering|Leaving) directory [`'\xe2\x80\x98\"](.*)['\xe2\x80\x99\"]$"),
+            re_place: regex(b"^\\s*((?:[A-Za-z]:)?[^\\s:\"'()<>|*?]+):(\\d+):(?:(\\d+):)?\\s*(?:(fatal error|error|warning|note|remark)\\s*:\\s*)?(.*)$"),
+            re_linker: regex(b"^(?:\\S*[/\\\\])?(?:ld|ld\\.\\w+|collect2|lld)(?:\\.exe)?: (.*)$"),
+            re_rust: regex(b"^(error|warning)(?:\\[\\w+\\])?: (.+)$"),
+            re_arrow: regex(b"^\\s*--> (.+?):(\\d+):(\\d+)$"),
+            re_panic: regex(b"panicked at (?:'(.*)', )?(.+?):(\\d+):(\\d+):?$"),
+            re_tsc: regex(b"^(.+?)\\((\\d+),(\\d+)\\): (error|warning) (.+)$"),
+            re_tsc2: regex(b"^(.+?):(\\d+):(\\d+) - (error|warning) (.+)$"),
+            re_eslint: regex(b"^\\s+(\\d+):(\\d+)\\s+(error|warning)\\s+(.+?)\\s*$"),
+            re_frame: regex(b"^\\s+File \"(.+)\", line (\\d+)"),
+            matchers: Vec::new(),
+        }
     }
-    let p = Box::from_raw(p);
-    glib::g_ptr_array_unref(p.messages);
-}
 
-/// # Safety
-/// `p` is from task_parser_new().
-pub unsafe extern "C" fn task_parser_messages(p: *const TaskParser) -> *const GPtrArray {
-    (*p).messages
-}
+    /// The messages found so far, in output order
+    pub fn messages(&self) -> &[Message] {
+        &self.messages
+    }
 
-/// # Safety
-/// `p` is from task_parser_new().
-pub unsafe extern "C" fn task_parser_count(p: *const TaskParser, kind: c_int) -> u32 {
-    (*p).counts.get(kind as u32 as usize).copied().unwrap_or(0)
+    /// The number of messages of a kind (MSG_*)
+    pub fn count(&self, kind: c_int) -> u32 {
+        self.counts.get(kind as u32 as usize).copied().unwrap_or(0)
+    }
+
+    /// One more pattern for the messages (a GRegex with named groups file
+    /// and line, maybe column, kind and text); false when it is not one
+    pub fn add_matcher(&mut self, pattern: &[u8]) -> bool {
+        let Some(re) = Regex::new(pattern, REGEX_OPTIMIZE) else { return false };
+        if re.string_number(c"file") < 0 || re.string_number(c"line") < 0 {
+            return false;
+        }
+        self.matchers.push(re);
+        true
+    }
+
+    /// The output has ended: the messages still waiting are added; the
+    /// number of messages added
+    pub fn finish(&mut self) -> u32 {
+        let mut added = self.flush_panic(None);
+        self.drop_rust_head();
+        if self.in_traceback {
+            added += self.end_traceback(None, self.line_no);
+        }
+        added
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Lines
 // ---------------------------------------------------------------------------
 
-fn clean_line(line: &[u8]) -> Vec<u8> {
+/// A line of output as shown: valid UTF-8, without terminal escapes, what a
+/// carriage return rewrites dropped; it ends at a NUL
+pub fn clean_line(line: &[u8]) -> Vec<u8> {
     let valid = glib::make_valid(line);
     let at = |i: usize| valid.get(i).copied().unwrap_or(0);
     let mut out = Vec::with_capacity(valid.len());
@@ -195,14 +204,6 @@ fn clean_line(line: &[u8]) -> Vec<u8> {
     out
 }
 
-/// # Safety
-/// `line` is NULL or a C string.
-pub unsafe extern "C" fn task_parse_clean_line(line: *const c_char) -> *mut c_char {
-    match cstr(line) {
-        Some(l) => strdup(&clean_line(l)),
-        None => strdup(b""),
-    }
-}
 
 /// The number of group n ("" or none: 0), as (gint)g_ascii_strtoll()
 fn int_of(s: Option<Vec<u8>>) -> c_int {
@@ -272,19 +273,7 @@ impl TaskParser {
         if !self.seen.insert(key) {
             return false;
         }
-        // SAFETY: a new TaskMessage, its strings from g_malloc()
-        unsafe {
-            let m = glib::g_malloc0(std::mem::size_of::<TaskMessage>()) as *mut TaskMessage;
-            *m = TaskMessage {
-                kind,
-                file: path.map_or(null_mut(), |p| strdup(&p)),
-                line,
-                column,
-                text: strdup(stripped),
-                output_line,
-            };
-            glib::g_ptr_array_add(self.messages, m.cast());
-        }
+        self.messages.push(Message { kind, file: path, line, column, text: stripped.to_vec(), output_line });
         self.counts[kind as usize] += 1;
         true
     }
@@ -391,7 +380,8 @@ impl TaskParser {
         true
     }
 
-    fn feed(&mut self, raw: &[u8]) -> u32 {
+    /// A line of output (without its newline); the number of messages added
+    pub fn feed(&mut self, raw: &[u8]) -> u32 {
         let text_bytes = clean_line(raw);
         let text_c = CString::new(text_bytes.clone()).unwrap_or_default();
         let text = text_c.as_c_str();
@@ -510,8 +500,7 @@ impl TaskParser {
         }
         let drive = text_bytes.first().is_some_and(|c| c.is_ascii_alphabetic()) && text_bytes.get(1) == Some(&b':');
         let first_colon = text_bytes.iter().position(|&c| c == b':');
-        // SAFETY: a C string
-        if unsafe { g_path_is_absolute(text.as_ptr()) } != 0 && first_colon == drive.then_some(1) {
+        if path_is_absolute(&text_bytes) && first_colon == drive.then_some(1) {
             self.eslint_file = Some(text_bytes);
             return added;
         }
@@ -527,36 +516,6 @@ impl TaskParser {
         self.feed_place(text, out_line, &mut added, MSG_ERROR);
         added
     }
-}
-
-/// # Safety
-/// `p` is from task_parser_new(); `pattern` NULL or a C string.
-pub unsafe extern "C" fn task_parser_add_matcher(p: *mut TaskParser, pattern: *const c_char) -> Gboolean {
-    let Some(pattern) = cstr(pattern) else { return 0 };
-    let Some(re) = Regex::new(pattern, REGEX_OPTIMIZE) else { return 0 };
-    if re.string_number(c"file") < 0 || re.string_number(c"line") < 0 {
-        return 0;
-    }
-    (*p).matchers.push(re);
-    1
-}
-
-/// # Safety
-/// `p` is from task_parser_new(); `line` NULL or a C string.
-pub unsafe extern "C" fn task_parser_feed(p: *mut TaskParser, line: *const c_char) -> u32 {
-    (*p).feed(cstr(line).unwrap_or_default())
-}
-
-/// # Safety
-/// `p` is from task_parser_new().
-pub unsafe extern "C" fn task_parser_finish(p: *mut TaskParser) -> u32 {
-    let p = &mut *p;
-    let mut added = p.flush_panic(None);
-    p.drop_rust_head();
-    if p.in_traceback {
-        added += p.end_traceback(None, p.line_no);
-    }
-    added
 }
 
 #[cfg(test)]

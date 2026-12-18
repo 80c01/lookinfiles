@@ -18,10 +18,10 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_types::{AppData, VirtualLayout};
 use lookin::tasks::task_page::*;
-use lookin::tasks::task_parse::TaskMessage;
+use lookin::tasks::task_parse::Message;
 use lookin::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_int, c_uint};
 use std::mem::MaybeUninit;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -236,30 +236,15 @@ fn append(page: *mut GtkWidget, text: Option<&str>) {
     unsafe { task_page_append_output(page, t.as_ref().map_or(std::ptr::null(), |t| t.as_ptr())) };
 }
 
-/// A TaskMessage and the strings it points to
-struct Msg {
-    m: TaskMessage,
-    _file: Option<std::ffi::CString>,
-    _text: std::ffi::CString,
-}
+type Msg = Message;
 
 fn msg(kind: c_int, file: Option<&str>, line: c_int, column: c_int, text: &str, output_line: u32) -> Msg {
-    let f = file.map(cstr);
-    let t = cstr(text);
-    let m = TaskMessage {
-        kind,
-        file: f.as_ref().map_or(null_mut(), |f| f.as_ptr() as *mut c_char),
-        line,
-        column,
-        text: t.as_ptr() as *mut c_char,
-        output_line,
-    };
-    Msg { m, _file: f, _text: t }
+    Message { kind, file: file.map(|f| f.as_bytes().to_vec()), line, column, text: text.as_bytes().to_vec(), output_line }
 }
 
 fn add(page: *mut GtkWidget, m: Option<&Msg>) {
-    // SAFETY: NULL or a run's page, NULL or a message (read only)
-    unsafe { task_page_add_message(page, m.map_or(std::ptr::null(), |m| &m.m)) };
+    // SAFETY: NULL or a run's page
+    unsafe { task_page_add_message(page, m) };
 }
 
 fn finish(page: *mut GtkWidget, success: bool, status: c_int, stopped: bool, usec: i64, errors: c_uint, warnings: c_uint) {
