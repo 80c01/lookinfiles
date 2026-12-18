@@ -6,6 +6,7 @@ use crate::support::msg_builder::{msg_add_string, msg_build};
 use crate::support::ole_builder::OleBuilder;
 use crate::support::preview_doc::Doc;
 use crate::support::tnef_builder::tnef_build;
+use crate::support::utf8::utf8;
 use crate::support::{borrowed, cstr, owned, Suite};
 use glib::ffi::{g_bytes_get_data, g_bytes_get_size, g_bytes_new, g_bytes_unref, g_clear_error, g_ptr_array_unref, GBytes, GError};
 use lookin::core::file_types::{file_kind_detect, file_kind_from_name, file_kind_of_path};
@@ -21,6 +22,7 @@ use lookin::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
 use lookin::mail::mail_view::{mail_view_message, MailMessage, MailPart};
 use crate::support::ole_builder::{ole_free as ole_reader_free, ole_new_from_bytes as ole_reader_new_from_bytes};
 use lookin::office::ole_reader::OleReader;
+use lookin::preview::preview_doc::OwnedDoc;
 use lookin::preview::preview_formats::{preview_format_build, preview_format_build_file, PreviewInput};
 use std::ffi::{c_char, c_int, c_void};
 use std::path::Path;
@@ -871,10 +873,12 @@ fn put32(p: &mut [u8], v: u32) {
     p[..4].copy_from_slice(&v.to_le_bytes());
 }
 
-fn store_preview(h: &[u8], name: &str, file_size: i64) -> Doc {
-    let n = cstr(name);
-    // SAFETY: the bytes and their length; a C string; the document handed over
-    Doc::from_raw(unsafe { mail_store_preview(h.as_ptr(), h.len(), n.as_ptr(), file_size) })
+fn store_preview(h: &[u8], name: &str, file_size: i64) -> Option<OwnedDoc> {
+    mail_store_preview(h, name.as_bytes(), file_size)
+}
+
+fn text_of(doc: &OwnedDoc) -> &str {
+    utf8(doc.text()).unwrap()
 }
 
 fn stores() {
@@ -897,8 +901,8 @@ fn stores() {
     h[8..10].copy_from_slice(b"SO");
     h[10] = 14;
     put32(&mut h[168..], 1000000);
-    let doc = store_preview(&h, "old.ost", 5000);
-    let t = doc.text();
+    let doc = store_preview(&h, "old.ost", 5000).unwrap();
+    let t = text_of(&doc);
     assert!(t.contains("Outlook offline store (OST) · ANSI"));
     assert!(t.contains("Encryption"));
     assert!(t.contains("none"));
@@ -908,7 +912,7 @@ fn stores() {
     for n in (0..600).step_by(13) {
         let doc = store_preview(&h[..n], "x.pst", -1);
         if n < 4 {
-            assert!(doc.is_null());
+            assert!(doc.is_none());
         }
     }
     // A DBX count that cannot be a message count is not shown
@@ -916,10 +920,10 @@ fn stores() {
     d[..4].copy_from_slice(b"\xCF\xAD\x12\xFE");
     put32(&mut d[4..], 0x6F74FDC5);
     put32(&mut d[0xC4..], 0x7FFFFFFF);
-    let doc = store_preview(&d, "x.dbx", 4096);
-    assert!(!doc.text().contains("2147483647"));
+    let doc = store_preview(&d, "x.dbx", 4096).unwrap();
+    assert!(!text_of(&doc).contains("2147483647"));
     drop(doc);
-    assert!(store_preview(b"From x", "x", 6).is_null());
+    assert!(store_preview(b"From x", "x", 6).is_none());
 
     // Detection by content, then by name
     assert_eq!(detect("backup", &h[..64]), FILE_KIND_MAIL);

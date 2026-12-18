@@ -519,11 +519,12 @@ pub(super) unsafe fn build_mail(input: &PreviewInput, _cancellable: *mut c_void,
     }
     let full_len = g_mapped_file_get_length(map);
     let data = g_mapped_file_get_contents(map).cast::<c_char>();
-    if !data.is_null() && mail_store::mail_store_looks_like(data.cast(), full_len) != 0 {
+    if !data.is_null() && mail_store::mail_store_looks_like(super::bytes(data, full_len)) {
         // Outlook stores can be gigabytes: their header only
-        let doc = mail_store::mail_store_preview(data.cast(), full_len.min(MAIL_STORE_HEADER_BYTES), input.name, full_len as i64);
+        let head = super::bytes(data, full_len.min(MAIL_STORE_HEADER_BYTES));
+        let doc = mail_store::mail_store_preview(head, glib::cstr(input.name).unwrap_or_default(), full_len as i64);
         g_mapped_file_unref(map);
-        return doc;
+        return doc.map_or(null_mut(), |d| d.into_raw());
     }
     if !data.is_null() && mail_box_looks_like(data, full_len) != 0 {
         let doc = build_mailbox(input, data, full_len);

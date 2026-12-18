@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 19730 | -611 |
-| raw_ptr | 38798 | 37092 | -1706 |
-| extern_fn | 6957 | 6785 | -172 |
+| unsafe | 20341 | 19721 | -620 |
+| raw_ptr | 38798 | 37079 | -1719 |
+| extern_fn | 6957 | 6783 | -174 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 264 | +0 |
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 33.2 %
+## Step 3: file parsers: 33.6 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 3459 now). 33 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 3437 now). 34 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -109,7 +109,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | mail/mail_dir.rs | 6 | 6 | 24 | 24 |  |
 | mail/mail_message.rs | 21 | 21 | 64 | 64 |  |
 | mail/mail_msg.rs | 16 | 17 | 47 | 49 | in progress |
-| mail/mail_store.rs | 9 | 9 | 13 | 13 |  |
+| mail/mail_store.rs | 9 | 0 | 13 | 0 | safe |
 | mail/mail_tnef.rs | 7 | 7 | 15 | 15 |  |
 | mail/mail_view.rs | 15 | 15 | 46 | 46 |  |
 | org/org_doc.rs | 64 | 64 | 161 | 161 |  |

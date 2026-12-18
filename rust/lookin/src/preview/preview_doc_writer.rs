@@ -32,6 +32,12 @@ impl DocWriter<'_> {
         unsafe { set_layout(self.doc, monospace, wrap) }
     }
 
+    /// doc->monospace only (wrap kept)
+    pub fn set_monospace(&mut self) {
+        // SAFETY: a document (from_raw())
+        unsafe { set_monospace(self.doc) }
+    }
+
     /// Its text so far
     pub fn text(&self) -> &[u8] {
         // SAFETY: a document, not changed while &self is borrowed

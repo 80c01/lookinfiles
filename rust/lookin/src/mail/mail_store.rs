@@ -1,11 +1,11 @@
 //! Mail stores: Outlook .pst / .ost and Outlook Express .dbx headers
 //! (mail/mail_store.rs)
 
-use crate::preview::preview_doc::{self as pd, PreviewDoc};
+#![forbid(unsafe_code)]
+
+use crate::preview::preview_doc::{DocWriter, OwnedDoc};
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstring, Gboolean};
-use std::ffi::{c_char, CStr};
-use std::ptr::null_mut;
+use crate::glib::{self, Arg};
 
 /// Bytes of the file start to pass in
 pub const MAIL_STORE_HEADER_BYTES: usize = 1024;
@@ -14,10 +14,6 @@ const DBX_MAGIC: &[u8; 4] = b"\xCF\xAD\x12\xFE";
 const DBX_MESSAGES: u32 = 0x6F74_FDC5;
 const DBX_FOLDERS: u32 = 0x6F74_FDC6;
 const DBX_COUNT_OFFSET: usize = 0xC4;
-
-extern "C" {
-    fn g_format_size(size: u64) -> *mut c_char;
-}
 
 fn u16le(p: &[u8]) -> u16 {
     u16::from_le_bytes([p[0], p[1]])
@@ -35,60 +31,29 @@ fn looks_like(h: &[u8]) -> bool {
     h.len() >= 4 && (&h[..4] == b"!BDN" || &h[..4] == DBX_MAGIC)
 }
 
-unsafe fn head<'a>(head: *const u8, len: usize) -> Option<&'a [u8]> {
-    if head.is_null() {
-        None
-    } else if len == 0 {
-        Some(&[])
-    } else {
-        Some(std::slice::from_raw_parts(head, len))
-    }
-}
-
-/// # Safety
-/// `head` is NULL or holds len bytes.
-pub unsafe extern "C" fn mail_store_looks_like(h: *const u8, len: usize) -> Gboolean {
-    head(h, len).is_some_and(looks_like) as Gboolean
+/// Whether the file start h is an Outlook or Outlook Express store
+pub fn mail_store_looks_like(h: &[u8]) -> bool {
+    looks_like(h)
 }
 
 /// "1.2 MB (1234567 bytes)"
-unsafe fn size_text(bytes: u64) -> CStringOwned {
-    let s = g_format_size(bytes);
-    let count = cstring(bytes.to_string().as_bytes());
+fn size_text(bytes: u64) -> Vec<u8> {
     let format = ntr("%1$s (%2$s byte)", "%1$s (%2$s bytes)", bytes.min(1_000_000));
-    let out = glib::g_strdup_printf(format.as_ptr(), s, count.as_ptr());
-    glib::g_free(s.cast());
-    CStringOwned(out)
+    glib::printf(&format, &[Arg::S(&glib::format_size(bytes)), Arg::S(bytes.to_string().as_bytes())])
 }
 
-/// A g_malloc'd string, freed on drop
-struct CStringOwned(*mut c_char);
-
-impl Drop for CStringOwned {
-    fn drop(&mut self) {
-        // SAFETY: a g_malloc'd string
-        unsafe { glib::g_free(self.0.cast()) }
-    }
-}
-
-unsafe fn field(doc: *mut PreviewDoc, label: &CStr, value: &[u8]) {
-    pd::preview_doc_field(doc, label.as_ptr(), cstring(value).as_ptr());
-}
-
-unsafe fn size_fields(doc: *mut PreviewDoc, recorded: u64, file_size: i64) {
+fn size_fields(doc: &mut DocWriter, recorded: u64, file_size: i64) {
     if recorded == 0 {
         return;
     }
-    let s = size_text(recorded);
-    pd::preview_doc_field(doc, tr("Size in header").as_ptr(), s.0);
+    doc.field(tr("Size in header").as_bytes(), &size_text(recorded));
     if file_size >= 0 && (file_size as u64) < recorded {
-        pd::preview_doc_note(doc, tr("\nThe file is shorter than its header says: it is truncated.").as_ptr());
+        doc.note(tr("\nThe file is shorter than its header says: it is truncated.").as_bytes());
     }
 }
 
-unsafe fn pst_card(h: &[u8], name: *const c_char, file_size: i64) -> *mut PreviewDoc {
-    let doc = pd::preview_doc_new();
-    pd::set_monospace(doc); // aligned fields
+fn pst_card(doc: &mut DocWriter, h: &[u8], name: &[u8], file_size: i64) {
+    doc.set_monospace(); // aligned fields
     let len = h.len();
     let ost = len >= 10 && &h[8..10] == b"SO";
     let ver = if len >= 12 { u16le(&h[10..]) } else { 0 };
@@ -102,8 +67,8 @@ unsafe fn pst_card(h: &[u8], name: *const c_char, file_size: i64) -> *mut Previe
     } else {
         tr("unknown version")
     };
-    let subtitle = cstring(&[what.as_bytes(), " · ".as_bytes(), charset.as_bytes()].concat());
-    pd::preview_doc_title(doc, name, subtitle.as_ptr());
+    let subtitle = [what.as_bytes(), " · ".as_bytes(), charset.as_bytes()].concat();
+    doc.title(name, Some(&subtitle));
     let detail = if ver == 36 {
         tr(" (Unicode, 4 KB pages: Outlook 2013 and later)")
     } else if unicode {
@@ -113,7 +78,7 @@ unsafe fn pst_card(h: &[u8], name: *const c_char, file_size: i64) -> *mut Previe
     } else {
         c"".to_owned()
     };
-    field(doc, &tr("Format version"), &[ver.to_string().as_bytes(), detail.as_bytes()].concat());
+    doc.field(tr("Format version").as_bytes(), &[ver.to_string().as_bytes(), detail.as_bytes()].concat());
     // The root structure and the encryption byte: their place depends on the version
     let (mut eof, mut crypt) = (0u64, -1i32);
     if unicode && len > 513 {
@@ -132,56 +97,50 @@ unsafe fn pst_card(h: &[u8], name: *const c_char, file_size: i64) -> *mut Previe
             16 => c"Windows Information Protection".to_owned(),
             _ => tr("unknown"),
         };
-        pd::preview_doc_field(doc, tr("Encryption").as_ptr(), value.as_ptr());
+        doc.field(tr("Encryption").as_bytes(), value.as_bytes());
     }
-    pd::preview_doc_note(
-        doc,
+    doc.note(
         tr("\nFolders and messages are not read: export them from Outlook (or with readpst) to mbox or .eml files to preview them here.")
-        .as_ptr(),
+        .as_bytes(),
     );
-    doc
 }
 
-unsafe fn dbx_card(h: &[u8], name: *const c_char, file_size: i64) -> *mut PreviewDoc {
-    let doc = pd::preview_doc_new();
-    pd::set_monospace(doc); // aligned fields
+fn dbx_card(doc: &mut DocWriter, h: &[u8], name: &[u8], file_size: i64) {
+    doc.set_monospace(); // aligned fields
     let type_ = if h.len() >= 8 { u32le(&h[4..]) } else { 0 };
     let kind = match type_ {
         DBX_MESSAGES => tr("Outlook Express mail folder (DBX)"),
         DBX_FOLDERS => tr("Outlook Express folder list (DBX)"),
         _ => tr("Outlook Express database (DBX)"),
     };
-    pd::preview_doc_title(doc, name, kind.as_ptr());
+    doc.title(name, Some(kind.as_bytes()));
     if type_ == DBX_MESSAGES && h.len() >= DBX_COUNT_OFFSET + 4 {
         let count = u32le(&h[DBX_COUNT_OFFSET..]);
         // A message takes more than 16 bytes: a larger count is not one
         if file_size < 0 || count as i64 * 16 <= file_size {
-            field(doc, &tr("Messages"), count.to_string().as_bytes());
+            doc.field(tr("Messages").as_bytes(), count.to_string().as_bytes());
         }
     }
     if file_size >= 0 {
-        let s = size_text(file_size as u64);
-        pd::preview_doc_field(doc, tr("Size").as_ptr(), s.0);
+        doc.field(tr("Size").as_bytes(), &size_text(file_size as u64));
     }
-    pd::preview_doc_note(
-        doc,
+    doc.note(
         tr("\nMessages are not read: export them from Outlook Express (or with undbx) to .eml files to preview them here.")
-        .as_ptr(),
+        .as_bytes(),
     );
-    doc
 }
 
-/// # Safety
-/// `h` is NULL or holds len bytes; `name` a C string.
-pub unsafe extern "C" fn mail_store_preview(h: *const u8, len: usize, name: *const c_char, file_size: i64) -> *mut PreviewDoc {
-    match head(h, len) {
-        Some(h) if looks_like(h) => {
-            if &h[..4] == b"!BDN" {
-                pst_card(h, name, file_size)
-            } else {
-                dbx_card(h, name, file_size)
-            }
-        }
-        _ => null_mut(),
+/// The card of a store from its first bytes h (MAIL_STORE_HEADER_BYTES
+/// are enough), None when it is not one
+pub fn mail_store_preview(h: &[u8], name: &[u8], file_size: i64) -> Option<OwnedDoc> {
+    if !looks_like(h) {
+        return None;
     }
+    let mut doc = OwnedDoc::new();
+    if &h[..4] == b"!BDN" {
+        pst_card(&mut doc.writer(), h, name, file_size);
+    } else {
+        dbx_card(&mut doc.writer(), h, name, file_size);
+    }
+    Some(doc)
 }
