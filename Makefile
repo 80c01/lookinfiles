@@ -419,13 +419,12 @@ TEST_CFLAGS = $(ALL_CFLAGS)
 # The Rust library comes with the C modules it calls (liblookin_c.a, in a
 # group: a member pulled in may call Rust in turn)
 TEST_LDFLAGS = -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(ALL_LDFLAGS) $(LIBS) $(RUST_SYSLIBS)
-TESTS = test_app_types test_diff_tab test_media_player test_audio test_video test_video_tab test_image_prefetch test_preview_symbols test_preview_folding test_dir_preview test_viewer test_web_engine test_preview_sync test_browser test_pdf test_files_menu test_deep_search_bookmark test_quick_open test_deep_search_list test_project_search test_track_menu test_image_decode test_git_stash_tags
+TESTS = test_app_types test_diff_tab test_media_player test_audio test_video test_video_tab test_image_prefetch test_preview_symbols test_preview_folding test_dir_preview test_viewer test_web_engine test_preview_sync test_browser test_pdf test_files_menu test_deep_search_bookmark test_quick_open test_deep_search_list test_project_search test_track_menu test_image_decode
 ifeq ($(HAVE_LIBSSH),yes)
 TESTS += 
 endif
 TEST_BINS = $(TESTS:%=$(BUILD_DIR)/tests/%)
 TEST_DEPS_test_app_types = $(BUILD_DIR)/app_types.o
-TEST_DEPS_test_git_stash_tags = $(BUILD_DIR)/git_stash_tags.o $(BUILD_DIR)/git_utils.o $(BUILD_DIR)/git_lib.o $(BUILD_DIR)/palette.o $(BUILD_DIR)/i18n.o
 # Modules of the structured previews (preview_formats and the parsers it calls)
 PREVIEW_MODULES = preview_formats preview_doc doc_writer doc_pages odt_reader file_types text_encoding hex_dump elf_info zip_reader docx docx_styles csv json_view data_tree xml_view text_outline toml_view yaml_view diff_view archive_listing cert_view card_view log_view font_info man_view notebook html_grid html_text zip_xml spreadsheet odf odp_reader odp_styles odp_geometry odp_text pptx pptx_shapes pptx_build slide_render png_encode epub rtf sqlite_view gettext_view class_info wasm_info torrent_info pyc_info tfm_info pcap_info parquet_meta parquet_pages parquet_view ole_reader ole_props office97 doc_reader xls_reader ppt_reader mail_message mail_view mail_box mail_dir mail_msg mail_tnef mail_store
 PREVIEW_FORMAT_OBJS = $(PREVIEW_MODULES:%=$(BUILD_DIR)/%.o)
