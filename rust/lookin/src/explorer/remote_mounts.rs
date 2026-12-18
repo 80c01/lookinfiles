@@ -1,50 +1,45 @@
 //! The folder a remote machine's files are seen at, and the cleanup of
 //! the sshfs mounts of earlier versions (explorer/remote_mounts.rs)
 
-use crate::glib::{self, cstr, cstring, strdup, GPtrArray, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::null_mut;
+use crate::core::app_paths::{app_cache_path, app_runtime_path};
+use crate::glib::{self, path_bytes};
+use std::ffi::c_int;
 
 const MOUNTS_FILE: &str = "/proc/self/mounts";
 const SEP: &[u8] = if cfg!(windows) { b"\\" } else { b"/" };
 
-extern "C" {
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_mkdir_with_parents(pathname: *const c_char, mode: c_int) -> c_int;
+/// g_build_filename(dir, name): the separators between them collapsed
+fn build_in(dir: &[u8], name: &[u8]) -> Vec<u8> {
+    let sep = |c: &u8| SEP.contains(c) || *c == b'/';
+    let mut d = dir.len();
+    while d > 1 && sep(&dir[d - 1]) {
+        d -= 1;
+    }
+    let n = name.iter().position(|c| !sep(c)).unwrap_or(name.len());
+    [&dir[..d], SEP, &name[n..]].concat()
 }
 
-/// g_build_filename(dir, name) as bytes, dir freed (NULL: None)
-unsafe fn build_in(dir: *mut c_char, name: &[u8]) -> Option<Vec<u8>> {
-    if dir.is_null() {
+/// path, created (0700) with its parents; None when it cannot be
+fn created(path: Vec<u8>) -> Option<Vec<u8>> {
+    let mut b = std::fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    b.create(glib::path_from_bytes(&path)).ok()?;
+    Some(path)
+}
+
+/// The folder the remote folders are seen in, created; None when it cannot be
+pub fn remote_mounts_root() -> Option<Vec<u8>> {
+    created(build_in(&path_bytes(&app_runtime_path()?), b"remotes"))
+}
+
+/// The folder of a machine, created; None for no id, or when it cannot be
+pub fn remote_mounts_dir(machine_id: &[u8]) -> Option<Vec<u8>> {
+    if machine_id.is_empty() {
         return None;
     }
-    let n = cstring(name);
-    let path = glib::take(g_build_filename(dir, n.as_ptr(), std::ptr::null::<c_char>()));
-    glib::g_free(dir.cast());
-    path
-}
-
-/// path, created (0700), as a new C string; NULL when it cannot be
-fn created(path: Option<Vec<u8>>) -> *mut c_char {
-    let Some(path) = path else { return null_mut() };
-    let c = cstring(&path);
-    // SAFETY: a C string
-    if unsafe { g_mkdir_with_parents(c.as_ptr(), 0o700) } != 0 {
-        return null_mut();
-    }
-    strdup(&path)
-}
-
-pub extern "C" fn remote_mounts_root() -> *mut c_char {
-    // SAFETY: a new string or NULL, freed by build_in()
-    created(unsafe { build_in(crate::core::app_paths::app_runtime_path().map_or(std::ptr::null_mut(), |p| crate::glib::strdup(&crate::glib::path_bytes(&p))), b"remotes") })
-}
-
-/// # Safety
-/// `machine_id` is NULL or a C string.
-pub unsafe extern "C" fn remote_mounts_dir(machine_id: *const c_char) -> *mut c_char {
-    let Some(id) = cstr(machine_id).filter(|i| !i.is_empty()) else { return null_mut() };
-    created(build_in(remote_mounts_root(), id))
+    created(build_in(&remote_mounts_root()?, machine_id))
 }
 
 /// A field of /proc/self/mounts with its octal escapes (\040 for a space) decoded
@@ -65,7 +60,7 @@ fn decode_field(field: &[u8]) -> Vec<u8> {
 }
 
 /// Mount points of the sshfs mounts of mounts_text inside root
-pub fn parse(mounts_text: &[u8], root: &[u8]) -> Vec<Vec<u8>> {
+pub fn remote_mounts_parse(mounts_text: &[u8], root: &[u8]) -> Vec<Vec<u8>> {
     if root.is_empty() {
         return Vec::new();
     }
@@ -83,48 +78,30 @@ pub fn parse(mounts_text: &[u8], root: &[u8]) -> Vec<Vec<u8>> {
     found
 }
 
-/// # Safety
-/// `mounts_text` and `root` are NULL or C strings.
-pub unsafe extern "C" fn remote_mounts_parse(mounts_text: *const c_char, root: *const c_char) -> *mut GPtrArray {
-    let found = match (cstr(mounts_text), cstr(root)) {
-        (Some(text), Some(root)) => parse(text, root),
-        _ => Vec::new(),
-    };
-    let items: Vec<*mut c_char> = found.iter().map(|p| strdup(p)).collect();
-    glib::ptr_array_from(&items, glib::g_free)
-}
-
 /// sshfs mount points under root, now
 fn mounted_under(root: &[u8]) -> Vec<Vec<u8>> {
     let text = std::fs::read(MOUNTS_FILE).unwrap_or_default();
-    parse(glib::until_nul(&text), root)
+    remote_mounts_parse(glib::until_nul(&text), root)
 }
 
-fn is_mounted(path: &[u8]) -> bool {
+/// Whether an sshfs file system is mounted at path
+pub fn remote_mounts_is_mounted(path: &[u8]) -> bool {
     mounted_under(&glib::dirname(path)).iter().any(|p| p == path)
-}
-
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn remote_mounts_is_mounted(path: *const c_char) -> Gboolean {
-    cstr(path).is_some_and(is_mounted) as Gboolean
 }
 
 fn owner_file(path: &[u8]) -> std::path::PathBuf {
     glib::path_from_bytes(&[path, b".owner"].concat())
 }
 
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn remote_mounts_claim(path: *const c_char) {
+/// Mark the mount at path as this process's
+pub fn remote_mounts_claim(path: &[u8]) {
     if cfg!(unix) {
-        if let Some(path) = cstr(path) {
-            let _ = std::fs::write(owner_file(path), format!("{}\n", std::process::id()));
-        }
+        let _ = std::fs::write(owner_file(path), format!("{}\n", std::process::id()));
     }
 }
 
-fn owner(path: &[u8]) -> c_int {
+/// The process that claimed the mount at path, 0 for none
+pub fn remote_mounts_owner(path: &[u8]) -> c_int {
     match std::fs::read(owner_file(path)) {
         Ok(text) => {
             let v = glib::ascii_strtoll(glib::until_nul(&text)).0;
@@ -136,12 +113,6 @@ fn owner(path: &[u8]) -> c_int {
         }
         Err(_) => 0,
     }
-}
-
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn remote_mounts_owner(path: *const c_char) -> c_int {
-    cstr(path).map_or(0, owner)
 }
 
 /// Run an unmount command quietly; TRUE when it succeeded
@@ -157,8 +128,10 @@ fn run_quiet(argv: &[&[u8]]) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-fn unmount(path: &[u8]) -> bool {
-    if is_mounted(path) {
+/// Unmount path, then remove its owner file and the folder when empty;
+/// false when it stays mounted
+pub fn remote_mounts_unmount(path: &[u8]) -> bool {
+    if remote_mounts_is_mounted(path) {
         let tries: [&[&[u8]]; 5] = [
             &[b"fusermount3", b"-u", path],
             &[b"fusermount", b"-u", path],
@@ -168,12 +141,12 @@ fn unmount(path: &[u8]) -> bool {
             &[b"fusermount", b"-uz", path],
         ];
         for t in tries {
-            if !is_mounted(path) {
+            if !remote_mounts_is_mounted(path) {
                 break;
             }
             run_quiet(t);
         }
-        if is_mounted(path) {
+        if remote_mounts_is_mounted(path) {
             return false;
         }
     }
@@ -182,53 +155,39 @@ fn unmount(path: &[u8]) -> bool {
     true
 }
 
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn remote_mounts_unmount(path: *const c_char) -> Gboolean {
-    cstr(path).map_or(true, unmount) as Gboolean
-}
-
 #[cfg(unix)]
 fn process_alive(pid: c_int) -> bool {
-    extern "C" {
-        fn kill(pid: c_int, sig: c_int) -> c_int;
-    }
-    const EPERM: i32 = 1;
     // SAFETY: signal 0 only checks that the process exists
-    pid > 0 && (unsafe { kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(EPERM))
+    pid > 0 && (unsafe { libc::kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
 }
 
 /// Unmount the mounts under root; with owners, keep those of a running instance
-fn cleanup_root(root: &[u8], owners: bool) -> c_uint {
+fn cleanup_root(root: &[u8], owners: bool) -> u32 {
     let mut count = 0;
     for point in mounted_under(root) {
         #[cfg(unix)]
         {
-            let pid = if owners { owner(&point) } else { 0 };
+            let pid = if owners { remote_mounts_owner(&point) } else { 0 };
             if pid != 0 && pid as u32 != std::process::id() && process_alive(pid) {
                 continue;
             }
         }
         #[cfg(not(unix))]
         let _ = owners;
-        if unmount(&point) {
+        if remote_mounts_unmount(&point) {
             count += 1;
         }
     }
     count
 }
 
-pub extern "C" fn remote_mounts_cleanup_stale() -> c_uint {
+/// Unmount the mounts a crashed session left (the sshfs mounts of earlier
+/// versions); the number unmounted
+pub fn remote_mounts_cleanup_stale() -> u32 {
     let mut count = 0;
-    let root = remote_mounts_root();
-    // SAFETY: NULL or a new string, freed here; the cache folder likewise
-    unsafe {
-        if let Some(r) = cstr(root) {
-            count += cleanup_root(r, true);
-        }
-        glib::g_free(root.cast::<c_void>());
-        let legacy = build_in(crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_cache_path())), b"remotes").unwrap_or_default();
-        count += cleanup_root(&legacy, false);
+    if let Some(r) = remote_mounts_root() {
+        count += cleanup_root(&r, true);
     }
-    count
+    let legacy = build_in(&path_bytes(&app_cache_path()), b"remotes");
+    count + cleanup_root(&legacy, false)
 }

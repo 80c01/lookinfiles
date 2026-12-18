@@ -211,7 +211,7 @@ pub unsafe extern "C" fn remote_machine_disk_local(rm: *mut RemoteMachine, root:
     let hash = gffi::g_compute_checksum_for_string(gffi::G_CHECKSUM_SHA1, rc.as_ptr(), -1);
     *hash.add(12) = 0;
     let name = gffi::g_strdup_printf(c"disk-%s-%s".as_ptr(), hash, (*rm).id);
-    let local = remote_mounts_dir(name);
+    let local = remote_mounts_dir(g::cstr(name).unwrap_or_default()).map_or(null_mut(), |d| g::strdup(&d));
     gffi::g_free(name.cast());
     gffi::g_free(hash.cast());
     if local.is_null() {
@@ -648,7 +648,7 @@ pub unsafe extern "C" fn remote_free(app: *mut AppData) {
     for rm in items::<RemoteMachine>(remote_machine_list(app)) {
         if !rm.is_null() {
             if (*rm).is_connected != FALSE && !(*rm).mount_point.is_null() {
-                remote_mounts_unmount((*rm).mount_point);
+                remote_mounts_unmount(g::cstr((*rm).mount_point).unwrap_or_default());
             }
             remote_machine_free(rm);
         }

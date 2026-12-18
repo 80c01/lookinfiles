@@ -776,7 +776,7 @@ pub(crate) unsafe fn connect_machine(app: *mut AppData, rm: *mut RemoteMachine, 
     if app.is_null() || rm.is_null() {
         return false;
     }
-    let mount_dir = remote_mounts_dir((*rm).id);
+    let mount_dir = remote_mounts_dir(crate::glib::cstr((*rm).id).unwrap_or_default()).map_or(null_mut(), |d| crate::glib::strdup(&d));
     if mount_dir.is_null() {
         remote_show_message(app, tr_static("Connection Failed"),
                             tr_static("Could not create a private folder for the machine. Check that $XDG_RUNTIME_DIR (or the temporary folder) is yours and closed to other users."));
@@ -849,7 +849,7 @@ pub unsafe extern "C" fn remote_disconnect_machine(app: *mut AppData, rm: *mut R
         return FALSE;
     }
     if !(*rm).mount_point.is_null() {
-        remote_mounts_unmount((*rm).mount_point);
+        remote_mounts_unmount(crate::glib::cstr((*rm).mount_point).unwrap_or_default());
     }
     remote_session_close(rm);
     remote_machine_clear_disk_mounts(rm);

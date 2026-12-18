@@ -2,7 +2,7 @@
 //! parsing, owner files. $XDG_RUNTIME_DIR points to a temporary directory;
 //! nothing is mounted.
 
-use crate::support::{borrowed, cstr, owned, Suite};
+use crate::support::Suite;
 use lookin::explorer::remote_mounts::{
     remote_mounts_claim, remote_mounts_dir, remote_mounts_is_mounted, remote_mounts_owner, remote_mounts_parse,
     remote_mounts_unmount,
@@ -33,27 +33,19 @@ fn fini() {
 }
 
 fn dir_of(id: Option<&str>) -> Option<String> {
-    let i = id.map(cstr);
-    // SAFETY: NULL or a C string; the result is NULL or g_malloc'd
-    unsafe { owned(remote_mounts_dir(i.as_ref().map_or(std::ptr::null(), |i| i.as_ptr()))) }
+    remote_mounts_dir(id.unwrap_or_default().as_bytes()).map(|d| String::from_utf8(d).unwrap())
 }
 
 fn is_mounted(dir: &str) -> bool {
-    let d = cstr(dir);
-    // SAFETY: a C string
-    unsafe { remote_mounts_is_mounted(d.as_ptr()) != 0 }
+    remote_mounts_is_mounted(dir.as_bytes())
 }
 
 fn owner(dir: &str) -> i32 {
-    let d = cstr(dir);
-    // SAFETY: a C string
-    unsafe { remote_mounts_owner(d.as_ptr()) }
+    remote_mounts_owner(dir.as_bytes())
 }
 
 fn unmount(dir: &str) -> bool {
-    let d = cstr(dir);
-    // SAFETY: a C string
-    unsafe { remote_mounts_unmount(d.as_ptr()) != 0 }
+    remote_mounts_unmount(dir.as_bytes())
 }
 
 fn dir_in_runtime() {
@@ -67,15 +59,7 @@ fn dir_in_runtime() {
 }
 
 fn parse_list(text: Option<&str>, root: &str) -> Vec<String> {
-    let (t, r) = (text.map(cstr), cstr(root));
-    // SAFETY: NULL or C strings; the array (of g_malloc'd paths) is
-    // unreferenced once read
-    unsafe {
-        let a = remote_mounts_parse(t.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()), r.as_ptr()) as *mut glib::ffi::GPtrArray;
-        let v = (0..(*a).len as usize).map(|i| borrowed(*(*a).pdata.add(i) as *const _).unwrap().to_string()).collect();
-        glib::ffi::g_ptr_array_unref(a);
-        v
-    }
+    remote_mounts_parse(text.unwrap_or_default().as_bytes(), root.as_bytes()).into_iter().map(|p| String::from_utf8(p).unwrap()).collect()
 }
 
 fn parse() {
@@ -103,9 +87,7 @@ fn parse() {
 fn owner_and_unmount() {
     let dir = dir_of(Some("rem_owner")).unwrap();
     assert_eq!(owner(&dir), 0);
-    let d = cstr(&dir);
-    // SAFETY: a C string
-    unsafe { remote_mounts_claim(d.as_ptr()) };
+    remote_mounts_claim(dir.as_bytes());
     assert_eq!(owner(&dir), std::process::id() as i32);
 
     // Not mounted: the owner file and the empty mount point go
