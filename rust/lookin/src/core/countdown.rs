@@ -1,19 +1,10 @@
 //! A countdown that restarts, stops or counts on below 0 on expiry
 //! (core/countdown.rs)
 
-use crate::glib::{cstr, strdup, Gboolean};
-use crate::glib::{g_date_time_add_days, g_date_time_unref, GDateTime};
-use std::ffi::{c_char, c_int, c_void};
+#![forbid(unsafe_code)]
 
-extern "C" {
-    fn g_date_time_new_from_unix_utc_usec(usec: i64) -> *mut GDateTime;
-    fn g_date_time_to_timezone(dt: *mut GDateTime, tz: *mut c_void) -> *mut GDateTime;
-    fn g_date_time_new(tz: *mut c_void, y: c_int, m: c_int, d: c_int, h: c_int, min: c_int, s: f64) -> *mut GDateTime;
-    fn g_date_time_get_year(dt: *mut GDateTime) -> c_int;
-    fn g_date_time_get_month(dt: *mut GDateTime) -> c_int;
-    fn g_date_time_get_day_of_month(dt: *mut GDateTime) -> c_int;
-    fn g_date_time_to_unix_usec(dt: *mut GDateTime) -> i64;
-}
+use gtk4::glib::{DateTime, TimeZone};
+use std::ffi::c_int;
 
 pub const SECOND: i64 = 1_000_000;
 const HALF_SECOND: i64 = SECOND / 2;
@@ -25,14 +16,13 @@ pub const RESTART: c_int = 0;
 pub const STOP: c_int = 1;
 pub const OVERTIME: c_int = 2;
 
-/// Countdown
-#[repr(C)]
+/// A countdown (times in microseconds)
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Countdown {
     pub duration: i64,
     pub deadline: i64,
     pub left: i64,
-    pub paused: Gboolean,
+    pub paused: bool,
     pub cycle: u32,
     pub expiry: c_int,
 }
@@ -42,13 +32,13 @@ impl Countdown {
         self.duration = duration.max(SECOND);
         self.deadline = now + self.duration;
         self.left = self.duration;
-        self.paused = 0;
+        self.paused = false;
         self.cycle = 1;
         self.expiry = RESTART;
     }
 
     pub fn left(&mut self, now: i64) -> i64 {
-        if self.paused != 0 {
+        if self.paused {
             return self.left;
         }
         if now >= self.deadline {
@@ -77,6 +67,30 @@ impl Countdown {
             self.left = 0; // paused in overtime
         }
         self.expiry = expiry;
+    }
+
+    /// Stopped at 0 (STOP)
+    pub fn expired(&mut self, now: i64) -> bool {
+        self.expiry == STOP && self.left(now) <= 0
+    }
+
+    /// Counting on below 0 (OVERTIME)
+    pub fn overtime(&mut self, now: i64) -> bool {
+        self.expiry == OVERTIME && self.left(now) <= 0
+    }
+
+    pub fn pause(&mut self, now: i64) {
+        if !self.paused {
+            self.left = self.left(now);
+            self.paused = true;
+        }
+    }
+
+    pub fn resume(&mut self, now: i64) {
+        if self.paused {
+            self.deadline = now + self.left;
+            self.paused = false;
+        }
     }
 }
 
@@ -183,109 +197,46 @@ pub fn parse_time(text: &[u8]) -> Option<(c_int, c_int)> {
     Some((h, m))
 }
 
-pub unsafe extern "C" fn countdown_start(c: *mut Countdown, duration: i64, now: i64) {
-    (*c).start(duration, now)
-}
-
-pub unsafe extern "C" fn countdown_left(c: *mut Countdown, now: i64) -> i64 {
-    (*c).left(now)
-}
-
-pub unsafe extern "C" fn countdown_expired(c: *mut Countdown, now: i64) -> Gboolean {
-    ((*c).expiry == STOP && (*c).left(now) <= 0) as Gboolean
-}
-
-pub unsafe extern "C" fn countdown_overtime(c: *mut Countdown, now: i64) -> Gboolean {
-    ((*c).expiry == OVERTIME && (*c).left(now) <= 0) as Gboolean
-}
-
-pub unsafe extern "C" fn countdown_set_expiry(c: *mut Countdown, expiry: c_int, now: i64) {
-    (*c).set_expiry(expiry, now)
-}
-
-pub unsafe extern "C" fn countdown_pause(c: *mut Countdown, now: i64) {
-    let c = &mut *c;
-    if c.paused == 0 {
-        c.left = c.left(now);
-        c.paused = 1;
-    }
-}
-
-pub unsafe extern "C" fn countdown_resume(c: *mut Countdown, now: i64) {
-    let c = &mut *c;
-    if c.paused != 0 {
-        c.deadline = now + c.left;
-        c.paused = 0;
-    }
-}
-
-pub extern "C" fn countdown_seconds(left: i64) -> i64 {
-    seconds(left)
-}
-
-pub extern "C" fn countdown_inverted(left: i64, blink: Gboolean) -> Gboolean {
+/// Whether the countdown shows inverted colours: at 0 and below, in the
+/// last minute (blinking twice a second in the last ten seconds)
+pub fn inverted(left: i64, blink: bool) -> bool {
     let secs = seconds(left);
-    let inverted = if secs <= 0 {
+    if secs <= 0 {
         true
     } else if secs > WARNING_SECONDS {
         false
-    } else if blink == 0 || secs > BLINK_SECONDS {
+    } else if !blink || secs > BLINK_SECONDS {
         true
     } else {
         within_second(left) > HALF_SECOND
-    };
-    inverted as Gboolean
+    }
 }
 
-pub extern "C" fn countdown_next_change(left: i64, blink: Gboolean) -> i64 {
+/// The time until the text or the colours of the countdown change
+pub fn next_change(left: i64, blink: bool) -> i64 {
     if left <= 0 {
         return SECOND - (-left) % SECOND;
     }
     let rest = within_second(left);
-    if blink != 0 && seconds(left) <= BLINK_SECONDS && rest > HALF_SECOND {
+    if blink && seconds(left) <= BLINK_SECONDS && rest > HALF_SECOND {
         rest - HALF_SECOND
     } else {
         rest
     }
 }
 
-pub extern "C" fn countdown_format(left: i64, duration: i64) -> *mut c_char {
-    strdup(format(left, duration).as_bytes())
-}
-
-/// # Safety
-/// `tz` is a GTimeZone.
-pub unsafe extern "C" fn countdown_until(tz: *mut c_void, hour: c_int, minute: c_int, now: i64) -> i64 {
-    let utc = g_date_time_new_from_unix_utc_usec(now);
-    let local = g_date_time_to_timezone(utc, tz);
-    let mut deadline = now + 24 * 3600 * SECOND;
+/// The next hour:minute in the time zone tz after now (today, tomorrow
+/// or the day after), now plus a day when none is found
+pub fn until(tz: &TimeZone, hour: c_int, minute: c_int, now: i64) -> i64 {
+    let fallback = now + 24 * 3600 * SECOND;
+    let Ok(local) = DateTime::from_unix_utc(now.div_euclid(SECOND)).and_then(|utc| utc.to_timezone(tz)) else { return fallback };
     for day in 0..=2 {
-        let base = g_date_time_add_days(local, day);
-        let target = g_date_time_new(tz, g_date_time_get_year(base), g_date_time_get_month(base), g_date_time_get_day_of_month(base), hour, minute, 0.0);
-        let at = if target.is_null() { now } else { g_date_time_to_unix_usec(target) };
-        if !target.is_null() {
-            g_date_time_unref(target);
-        }
-        g_date_time_unref(base);
+        let Ok(base) = local.add_days(day) else { continue };
+        let target = DateTime::new(tz, base.year(), base.month(), base.day_of_month(), hour, minute, 0.0);
+        let at = target.map_or(now, |t| t.to_unix() * SECOND);
         if at > now {
-            deadline = at;
-            break;
+            return at;
         }
     }
-    g_date_time_unref(local);
-    g_date_time_unref(utc);
-    deadline
-}
-
-/// # Safety
-/// `text` is NULL or a C string; `hour` and `minute` are valid.
-pub unsafe extern "C" fn countdown_parse_time(text: *const c_char, hour: *mut c_int, minute: *mut c_int) -> Gboolean {
-    match cstr(text).and_then(parse_time) {
-        Some((h, m)) => {
-            *hour = h;
-            *minute = m;
-            1
-        }
-        None => 0,
-    }
+    fallback
 }

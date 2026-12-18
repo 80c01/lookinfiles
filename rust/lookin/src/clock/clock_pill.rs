@@ -13,10 +13,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::core::countdown::{countdown_expired, countdown_format, countdown_inverted, countdown_left,
-                             countdown_next_change, countdown_overtime, countdown_parse_time, countdown_pause,
-                             countdown_resume, countdown_set_expiry, countdown_start, countdown_until, Countdown,
-                             OVERTIME, RESTART, SECOND, STOP};
+use crate::core::countdown::{self, Countdown, OVERTIME, RESTART, SECOND, STOP};
 use crate::core::settings_store::Settings;
 use crate::gettext::tr_static;
 use crate::theme::icons::icon_image_new;
@@ -202,7 +199,7 @@ unsafe fn update_popover_page(t: &mut Timer, text: *const c_char, expired: bool,
         glib::g_strdup(tr_static("Off"))
     } else if expired {
         glib::g_strdup_printf(tr_static("%s — expired"), text)
-    } else if t.countdown.paused != FALSE {
+    } else if t.countdown.paused {
         glib::g_strdup_printf(tr_static("%s — paused"), text)
     } else if overtime {
         glib::g_strdup_printf(tr_static("%s — overtime"), text)
@@ -218,7 +215,7 @@ unsafe fn update_popover_page(t: &mut Timer, text: *const c_char, expired: bool,
         gtk::gtk_label_set_text(t.status.cast(), status);
     }
     glib::g_free(status.cast());
-    let paused = t.enabled && t.countdown.paused != FALSE;
+    let paused = t.enabled && t.countdown.paused;
     set_button_label(t.pause, if paused { tr_static("_Resume") } else { tr_static("_Pause") });
     gtk::gtk_widget_set_sensitive(t.pause, (t.enabled && !expired && t.until < 0) as Gboolean);
     gtk::gtk_widget_set_sensitive(t.reset, t.enabled as Gboolean);
@@ -236,7 +233,7 @@ unsafe fn without_minus(text: *const c_char) -> *const c_char {
 
 unsafe fn update_tooltip(t: &mut Timer, left: i64, text: *const c_char, expired: bool, overtime: bool) {
     let c = &t.countdown;
-    let paused = c.paused != FALSE;
+    let paused = c.paused;
     // The tooltip changes once a minute (and on a click)
     let minutes = if left > 0 { (left + MINUTE - 1) / MINUTE } else { -(-left / MINUTE) };
     let minute = ((minutes * 2 + paused as i64) * 2 + overtime as i64) * 3 + t.expiry as i64;
@@ -244,7 +241,7 @@ unsafe fn update_tooltip(t: &mut Timer, left: i64, text: *const c_char, expired:
         return;
     }
     t.tooltip_minute = minute;
-    let total = countdown_format(c.duration, c.duration);
+    let total = crate::glib::strdup(countdown::format(c.duration, c.duration).as_bytes());
     let target = if t.until >= 0 { time_of_day(&*t.pill, t.until) } else { null_mut() };
     let n = t.number;
     let state = if !target.is_null() {
@@ -295,17 +292,17 @@ unsafe fn update_timer(t: &mut Timer, now: i64, blink: Gboolean) {
         update_popover_page(t, null_mut(), false, false);
         return;
     }
-    let mut left = countdown_left(&mut t.countdown, now);
+    let mut left = t.countdown.left(now);
     if t.until >= 0 && t.countdown.cycle > 1 {
         arm_until(t, now); // restarted: the same time the next day
-        left = countdown_left(&mut t.countdown, now);
+        left = t.countdown.left(now);
     }
-    let overtime = countdown_overtime(&mut t.countdown, now) != FALSE;
+    let overtime = t.countdown.overtime(now);
     let expired = left <= 0 && !overtime;
-    let text = countdown_format(left, t.countdown.duration);
+    let text = crate::glib::strdup(countdown::format(left, t.countdown.duration).as_bytes());
     gtk::gtk_label_set_text(t.label.cast(), text);
-    let paused = t.countdown.paused != FALSE;
-    set_class(t.button, c"clock-timer-inverse", expired || (!paused && countdown_inverted(left, blink) != FALSE));
+    let paused = t.countdown.paused;
+    set_class(t.button, c"clock-timer-inverse", expired || (!paused && countdown::inverted(left, blink != FALSE)));
     set_class(t.button, c"clock-timer-paused", paused && !expired && !(*t.pill).frozen);
     update_tooltip(t, left, text, expired, overtime);
     update_popover_page(t, text, expired, overtime);
@@ -337,12 +334,12 @@ unsafe fn schedule(p: *mut ClockPill) {
     let mut delay = unit - now % unit;
     let blink = animations_on(pr.clock);
     for t in pr.timers.iter_mut() {
-        if !t.enabled || t.countdown.paused != FALSE {
+        if !t.enabled || t.countdown.paused {
             continue;
         }
-        let left = countdown_left(&mut t.countdown, now);
+        let left = t.countdown.left(now);
         if left > 0 || t.countdown.expiry == OVERTIME {
-            delay = delay.min(countdown_next_change(left, blink));
+            delay = delay.min(countdown::next_change(left, blink != FALSE));
         }
     }
     pr.source = glib::g_timeout_add((delay / 1000) as c_uint + 1, Some(on_tick), p.cast());
@@ -369,13 +366,13 @@ unsafe extern "C" fn on_tick(data: *mut c_void) -> Gboolean {
 unsafe fn toggle_pause(t: *mut Timer) {
     let t = &mut *t;
     let now = glib::g_get_real_time();
-    if !t.enabled || t.until >= 0 || countdown_expired(&mut t.countdown, now) != FALSE {
+    if !t.enabled || t.until >= 0 || t.countdown.expired(now) {
         return;
     }
-    if t.countdown.paused != FALSE {
-        countdown_resume(&mut t.countdown, now);
+    if t.countdown.paused {
+        t.countdown.resume(now);
     } else {
-        countdown_pause(&mut t.countdown, now);
+        t.countdown.pause(now);
     }
     refresh(t.pill);
 }
@@ -383,7 +380,7 @@ unsafe fn toggle_pause(t: *mut Timer) {
 /// Room for the full duration (and the minus sign of overtime): the bar
 /// does not move
 unsafe fn set_label_width(t: &mut Timer) {
-    let full = countdown_format(t.countdown.duration, t.countdown.duration);
+    let full = crate::glib::strdup(countdown::format(t.countdown.duration, t.countdown.duration).as_bytes());
     let width = libc::strlen(full) as c_int + (t.expiry == OVERTIME) as c_int;
     gtk::gtk_label_set_width_chars(t.label.cast(), width);
     glib::g_free(full.cast());
@@ -392,10 +389,10 @@ unsafe fn set_label_width(t: &mut Timer) {
 /// A new cycle of minutes, starting now (0: the timer is hidden, its
 /// duration kept for the popover)
 unsafe fn start_countdown(t: &mut Timer, duration: i64, now: i64) {
-    countdown_start(&mut t.countdown, duration, now);
-    countdown_set_expiry(&mut t.countdown, t.expiry, now);
+    t.countdown.start(duration, now);
+    t.countdown.set_expiry(t.expiry, now);
     if (*t.pill).frozen {
-        countdown_pause(&mut t.countdown, now);
+        t.countdown.pause(now);
     }
     set_label_width(t);
     set_class(t.button, c"clock-timer-inverse", false);
@@ -416,9 +413,7 @@ unsafe fn start_minutes(t: *mut Timer, minutes: c_int) {
 
 /// A new cycle up to the next t.until
 unsafe fn arm_until(t: &mut Timer, now: i64) {
-    let tz = glib::g_time_zone_new_local();
-    let deadline = countdown_until(tz.cast(), t.until / 60, t.until % 60, now);
-    glib::g_time_zone_unref(tz);
+    let deadline = countdown::until(&gtk4::glib::TimeZone::local(), t.until / 60, t.until % 60, now);
     start_countdown(t, deadline - now, now);
 }
 
@@ -438,7 +433,7 @@ unsafe fn set_expiry(t: *mut Timer, expiry: c_int) {
         return;
     }
     tr_.expiry = expiry;
-    countdown_set_expiry(&mut tr_.countdown, expiry, glib::g_get_real_time());
+    tr_.countdown.set_expiry(expiry, glib::g_get_real_time());
     set_label_width(tr_);
     tr_.tooltip_minute = -1;
     refresh(tr_.pill);
@@ -474,13 +469,12 @@ unsafe extern "C" fn on_spin_activate(_spin: *mut gtk::GtkSpinButton, data: *mut
 }
 
 unsafe fn start_entry(t: *mut Timer) {
-    let (mut hour, mut minute): (c_int, c_int) = (0, 0);
     let entry = (*t).until_entry;
-    if countdown_parse_time(gtk::gtk_editable_get_text(entry.cast()), &mut hour, &mut minute) == FALSE {
+    let Some((hour, minute)) = crate::glib::cstr(gtk::gtk_editable_get_text(entry.cast())).and_then(countdown::parse_time) else {
         gtk::gtk_widget_add_css_class(entry, c"error".as_ptr());
         gtk::gtk_widget_grab_focus(entry);
         return;
-    }
+    };
     start_until(t, hour, minute);
     popdown(entry);
 }
@@ -849,7 +843,7 @@ unsafe fn timer_init(p: *mut ClockPill, t: *mut Timer, number: c_uint) {
     gtk::gtk_widget_add_controller(tm.button, right.cast());
     tm.minutes = DEFAULT_MINUTES;
     tm.until = -1;
-    countdown_start(&mut tm.countdown, DEFAULT_MINUTES as i64 * MINUTE, glib::g_get_real_time());
+    tm.countdown.start(DEFAULT_MINUTES as i64 * MINUTE, glib::g_get_real_time());
     tm.tooltip_minute = -1;
 }
 
