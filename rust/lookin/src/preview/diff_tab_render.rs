@@ -30,11 +30,7 @@ const GUTTER_PAD_RIGHT: c_int = 8;
 const GUTTER_BAR_WIDTH: c_int = 3;
 const GUTTER_MIN_DIGITS: c_int = 2;
 
-/// SideDiffKind (side_diff.h)
-const SIDE_DIFF_EQUAL: c_int = 0;
-const SIDE_DIFF_ADDED: c_int = 1;
-const SIDE_DIFF_REMOVED: c_int = 2;
-const SIDE_DIFF_MODIFIED: c_int = 3;
+use crate::formats::side_diff::{SIDE_DIFF_ADDED, SIDE_DIFF_EQUAL, SIDE_DIFF_MODIFIED, SIDE_DIFF_REMOVED};
 
 /// DiffGutterPane of the header
 #[repr(C)]

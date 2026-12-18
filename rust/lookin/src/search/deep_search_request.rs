@@ -4,10 +4,10 @@ use crate::search::deep_search_tab::deep_search_tab_run_saved;
 use crate::core::app_types::AppData;
 use crate::search::deep_search_store::{saved_deep_search_clear, saved_deep_search_init, SavedDeepSearch};
 use gtk4::glib::ffi as glib;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_char;
 use std::mem::MaybeUninit;
 
-const DEEP_KIND_FILES: c_int = 1; // DeepKind of deep_query.h
+use crate::search::deep_query::DEEP_KIND_FILES;
 
 /// DeepSearchRequest of app_types.h
 #[repr(C)]

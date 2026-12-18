@@ -7,6 +7,9 @@ use crate::glib::{self, cstring, Gboolean};
 use std::ffi::{c_char, CStr};
 use std::ptr::null_mut;
 
+/// Bytes of the file start to pass in
+pub const MAIL_STORE_HEADER_BYTES: usize = 1024;
+
 const DBX_MAGIC: &[u8; 4] = b"\xCF\xAD\x12\xFE";
 const DBX_MESSAGES: u32 = 0x6F74_FDC5;
 const DBX_FOLDERS: u32 = 0x6F74_FDC6;

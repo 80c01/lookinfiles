@@ -55,24 +55,13 @@ const DIR_PREVIEW_ROWS: c_uint = 200;
 /// Name column width in characters (longer names are cut with "…")
 const DIR_PREVIEW_NAME_MIN: c_long = 8;
 const DIR_PREVIEW_NAME_MAX: c_long = 40;
-/// PREVIEW_BYTES (app_types.h)
-const PREVIEW_BYTES: usize = 64 * 1024;
-/// DIR_SUMMARY_SCAN_LIMIT (dir_summary.h)
-const DIR_SUMMARY_SCAN_LIMIT: u32 = 5000;
-/// SortMode (app_types.h) and DirSummarySort (dir_summary.h)
-const SORT_DATE: c_int = 1;
-const SORT_SIZE: c_int = 2;
-const SORT_EXT: c_int = 3;
-const DIR_SUMMARY_SORT_NAME: c_int = 0;
-const DIR_SUMMARY_SORT_DATE: c_int = 1;
-const DIR_SUMMARY_SORT_SIZE: c_int = 2;
-const DIR_SUMMARY_SORT_EXT: c_int = 3;
-/// FileKind (file_types.h)
-const FILE_KIND_TEXT: c_int = 0;
-const FILE_KIND_MARKDOWN: c_int = 1;
-const FILE_KIND_ORG: c_int = 3;
-/// ORG_GLOBAL_SHOW_ALL (org_render.h)
-const ORG_GLOBAL_SHOW_ALL: c_int = 0;
+use crate::core::app_types::PREVIEW_BYTES;
+use crate::preview::dir_summary::DIR_SUMMARY_SCAN_LIMIT;
+use crate::core::app_types::{SORT_DATE, SORT_EXT, SORT_SIZE};
+use crate::preview::dir_summary::{DIR_SUMMARY_SORT_DATE, DIR_SUMMARY_SORT_EXT, DIR_SUMMARY_SORT_NAME,
+                                  DIR_SUMMARY_SORT_SIZE};
+use crate::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_TEXT};
+use crate::org::org_render::ORG_GLOBAL_SHOW_ALL;
 /// FONT_SCALE_TITLE (fonts.h)
 const FONT_SCALE_TITLE: f64 = 1.2;
 

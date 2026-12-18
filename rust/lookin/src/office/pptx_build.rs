@@ -17,7 +17,7 @@ use crate::office::pptx::Slide;
 
 const MAX_TABLE_CELLS: u32 = 4096;
 const MAX_LEVELS: usize = 9;
-const SLIDE_NO_COLOR: u32 = 0xFFFF_FFFF;
+use crate::office::slide_render::SLIDE_NO_COLOR;
 
 // Scheme colours
 const C_DK1: usize = 0;
@@ -36,10 +36,8 @@ const KIND_BODY: c_int = 1;
 const KIND_OTHER: c_int = 2;
 
 // SlideAlign, SlideAnchor
-const SLIDE_ALIGN_CENTER: c_int = 1;
-const SLIDE_ANCHOR_TOP: c_int = 0;
-const SLIDE_ANCHOR_MIDDLE: c_int = 1;
-const SLIDE_ANCHOR_BOTTOM: c_int = 2;
+use crate::office::slide_render::{SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE,
+                                  SLIDE_ANCHOR_TOP};
 
 /// PptxTheme (pptx_shapes_private.h)
 #[repr(C)]

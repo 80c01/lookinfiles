@@ -18,8 +18,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, CStr, CString};
 use std::ptr::null_mut;
 
-/// PREVIEW_BYTES of app_types.h
-const PREVIEW_BYTES: c_int = 64 * 1024;
+use crate::core::app_types::PREVIEW_BYTES;
 
 const HR_LINE: &[u8] = "────────────────────────────────────────────────────────────────────────\n".as_bytes();
 
@@ -912,7 +911,7 @@ pub unsafe extern "C" fn html_parse(html_text: *const c_char, doc_path: *const c
         let total = g_format_size(total_size.max(0) as u64);
         let hdr = g::g_strdup_printf(
             tr("[ PREVIEW ] %1$s (%2$s in all)\nShowing the first %3$d KB of this large file.\n\n").as_ptr(),
-            file_name, total, PREVIEW_BYTES / 1024);
+            file_name, total, (PREVIEW_BYTES as c_int) / 1024);
         g::g_free(total.cast());
         let hdr = g::take(hdr).unwrap_or_default();
         ctx.insert_tag_text(&hdr, c"html_preview_header");

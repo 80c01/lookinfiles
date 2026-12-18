@@ -16,12 +16,10 @@ use crate::workspace::session_store::{session_snapshot_new_id, session_snapshot_
                                       session_target_make};
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gffi;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_char;
 use std::ptr::null_mut;
 
-/// APP_RESPONSE_OK / CANCEL (dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 /// Name of the bookmark to create; NULL when cancelled (caller frees)
 unsafe fn ask_name(app: *mut AppData, initial: *const c_char) -> *mut c_char {

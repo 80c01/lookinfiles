@@ -32,7 +32,7 @@ use std::ffi::{c_char, c_int, CStr};
 use std::ptr::null_mut;
 
 // SidebarView (app_types.h)
-const SIDEBAR_VIEW_FILES: c_int = 0;
+use crate::core::app_types::SIDEBAR_VIEW_FILES;
 
 /// The keys of a set, sorted, as a NULL-terminated vector (g_strfreev)
 unsafe fn set_to_strv(set: *mut gl::GHashTable) -> *mut *mut c_char {

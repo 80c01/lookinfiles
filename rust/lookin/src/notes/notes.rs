@@ -37,10 +37,8 @@ use std::ffi::{c_char, c_double, c_int, c_uint, c_void};
 use std::ptr::null_mut;
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
 
-/// SIDEBAR_VIEW_NOTES (app_types.h)
-const SIDEBAR_VIEW_NOTES: c_int = 2;
-/// NOTES_STORE_TRASH (notes_store.h)
-const NOTES_STORE_TRASH: &std::ffi::CStr = c".trash";
+use crate::core::app_types::SIDEBAR_VIEW_NOTES;
+use crate::notes::notes_store::NOTES_STORE_TRASH;
 
 /// What the selected row of the Notes view is (NotesSelectionType)
 pub(crate) const SEL_NONE: c_int = 0;

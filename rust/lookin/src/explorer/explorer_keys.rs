@@ -46,13 +46,8 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
-/// SIDEBAR_VIEW_* (app_types.h)
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
-const SIDEBAR_VIEW_NOTES: c_int = 2;
-/// FILE_KIND_* (file_types.h)
-const FILE_KIND_VIDEO: c_int = 6;
-const FILE_KIND_AUDIO: c_int = 7;
+use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES};
+use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_VIDEO};
 /// G_FILE_TEST_IS_DIR
 const FILE_TEST_IS_DIR: c_int = 1 << 2;
 /// GDK modifiers

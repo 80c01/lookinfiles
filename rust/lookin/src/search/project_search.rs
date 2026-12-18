@@ -38,15 +38,12 @@ const FALSE: Gboolean = 0;
 
 const RESPONSE_SEARCH: c_int = 1;
 // AppResponse of dialog.h
-const APP_RESPONSE_CANCEL: c_int = -6;
+use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 // TextSearchStop
-const TEXT_SEARCH_MAX_RESULTS_HIT: c_int = 1;
-const TEXT_SEARCH_MAX_BYTES_HIT: c_int = 2;
+use crate::search::text_search::{TEXT_SEARCH_MAX_BYTES_HIT, TEXT_SEARCH_MAX_RESULTS_HIT};
 // text_search.h, code_index.h
-const TEXT_SEARCH_MAX_FILES: u32 = 100000; // files listed
-const TEXT_SEARCH_MAX_BYTES: u32 = 512 * 1024 * 1024; // bytes read in all
-const TEXT_SEARCH_MAX_FILE_BYTES: u32 = 4 * 1024 * 1024; // CODE_INDEX_MAX_FILE_BYTES
-const TEXT_SEARCH_MAX_RESULTS: u32 = 5000; // CODE_INDEX_MAX_REFERENCES
+use crate::search::text_search::{TEXT_SEARCH_MAX_BYTES, TEXT_SEARCH_MAX_FILES, TEXT_SEARCH_MAX_FILE_BYTES,
+                                 TEXT_SEARCH_MAX_RESULTS};
 
 /// TextSearchOptions of text_search.h
 #[repr(C)]

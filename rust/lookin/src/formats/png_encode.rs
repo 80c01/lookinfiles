@@ -4,6 +4,9 @@ use crate::glib;
 use std::ffi::{c_int, c_void};
 use std::sync::OnceLock;
 
+/// Level for pictures that only live until they are shown: fast, a bit larger
+pub const PNG_ENCODE_FAST: c_int = 1;
+
 /// CRC-32 of PNG chunks (ISO 3309, as zlib's crc32)
 fn crc_table() -> &'static [u32; 256] {
     static TABLE: OnceLock<[u32; 256]> = OnceLock::new();

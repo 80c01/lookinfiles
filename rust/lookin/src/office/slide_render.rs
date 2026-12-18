@@ -18,12 +18,25 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::mem::size_of;
 use std::ptr::null_mut;
 
+pub const SLIDE_NO_COLOR: u32 = 0xFFFF_FFFF;
+
+/// SlideAlign
+pub const SLIDE_ALIGN_LEFT: c_int = 0;
+pub const SLIDE_ALIGN_CENTER: c_int = 1;
+pub const SLIDE_ALIGN_RIGHT: c_int = 2;
+pub const SLIDE_ALIGN_JUSTIFY: c_int = 3;
+
+/// SlideAnchor
+pub const SLIDE_ANCHOR_TOP: c_int = 0;
+pub const SLIDE_ANCHOR_MIDDLE: c_int = 1;
+pub const SLIDE_ANCHOR_BOTTOM: c_int = 2;
+
 const RENDER_WIDTH: f64 = 960.0; // pixels of a slide picture
 const DEFAULT_FONT: &CStr = c"sans"; // fallback family of Pango
 const ROUND_RECT_RATIO: f64 = 0.1667;
 const NO_COLOR: u32 = 0xFFFF_FFFF; // SLIDE_NO_COLOR
 const IMAGE_ZOOM_MAX: f64 = 3.0; // PREVIEW_DOC_IMAGE_ZOOM_MAX
-const PNG_ENCODE_FAST: c_int = 1;
+use crate::formats::png_encode::PNG_ENCODE_FAST;
 
 const ALIGN_CENTER: c_int = 1; // SlideAlign
 const ALIGN_RIGHT: c_int = 2;

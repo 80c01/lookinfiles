@@ -47,10 +47,8 @@ use std::ptr::{null, null_mut};
 
 /// G_FILE_TEST_IS_DIR
 const FILE_TEST_IS_DIR: c_int = 1 << 2;
-/// SORT_COUNT (app_types.h)
-const SORT_COUNT: c_int = 4;
-/// FILE_KIND_VIDEO (file_types.h)
-const FILE_KIND_VIDEO: c_int = 6;
+use crate::core::app_types::SORT_COUNT;
+use crate::core::file_types::FILE_KIND_VIDEO;
 
 type Row = *mut ExplorerRow;
 

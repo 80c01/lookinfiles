@@ -11,6 +11,8 @@ use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
+pub const PROFILE_MS_LEN: usize = 32;
+
 /// PROFILE_SLOW_FRAME_US
 const SLOW_FRAME_US: i64 = 16667;
 /// PROFILE_SAMPLE_SECONDS

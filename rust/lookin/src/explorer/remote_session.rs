@@ -28,11 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
 
-/// APP_RESPONSE_OK / CANCEL / YES / NO (dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
-const APP_RESPONSE_YES: c_int = -8;
-const APP_RESPONSE_NO: c_int = -9;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK, APP_RESPONSE_YES};
 /// SSH_ASKPASS_SECRET / CONFIRM / NOTICE and SSH_LINK_ASK_* (same order)
 const ASK_CONFIRM: c_int = 1;
 const ASK_NOTICE: c_int = 2;

@@ -66,26 +66,11 @@ type Widget = gtk::GtkWidget;
 const TRUE: gffi::gboolean = 1;
 const FALSE: gffi::gboolean = 0;
 
-/// SIDEBAR_VIEW_NOTES (app_types.h)
-const SIDEBAR_VIEW_NOTES: c_int = 2;
-/// EDITOR_MODE_* (app_types.h)
-const EDITOR_MODE_VIM: c_int = 1;
-const EDITOR_MODE_EMACS: c_int = 2;
-const EDITOR_MODE_ORGMODE: c_int = 3;
-/// NAV_STYLE_VIM, NAV_PREFIX_*, NavAction (nav_keys.h)
-const NAV_STYLE_VIM: c_int = 1;
-const NAV_PREFIX_NONE: c_int = 0;
-const NAV_PREFIX_CTRL_W: c_int = 3;
-const NAV_NONE: c_int = 0;
-const NAV_PANEL_NEXT: c_int = 19;
-const NAV_PANEL_PREV: c_int = 20;
-const NAV_TAB_NEXT: c_int = 23;
-const NAV_TAB_PREV: c_int = 24;
-const NAV_TAB_CLOSE: c_int = 25;
-const NAV_QUICK_OPEN: c_int = 26;
-const NAV_WORKSPACE_SYMBOLS: c_int = 27;
-/// PREFERENCES_APPEARANCE (preferences.h)
-const PREFERENCES_APPEARANCE: &CStr = c"appearance";
+use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, SIDEBAR_VIEW_NOTES};
+use crate::explorer::nav_keys::{NAV_NONE, NAV_PANEL_NEXT, NAV_PANEL_PREV, NAV_PREFIX_CTRL_W, NAV_PREFIX_NONE,
+                                NAV_QUICK_OPEN, NAV_STYLE_VIM, NAV_TAB_CLOSE, NAV_TAB_NEXT, NAV_TAB_PREV,
+                                NAV_WORKSPACE_SYMBOLS};
+use crate::chrome::preferences::PREFERENCES_APPEARANCE;
 
 const CONTROL: u32 = gdk::GDK_CONTROL_MASK;
 const ALT: u32 = gdk::GDK_ALT_MASK;

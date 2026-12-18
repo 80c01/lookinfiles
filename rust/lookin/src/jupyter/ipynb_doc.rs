@@ -10,6 +10,24 @@ use crate::markup::html_grid::html_grid_is_static;
 use std::ffi::{c_char, c_int, c_long, c_uint, c_void};
 use std::ptr::{null, null_mut};
 
+/// IpynbCellType
+pub const IPYNB_CELL_CODE: std::ffi::c_int = 0;
+pub const IPYNB_CELL_MARKDOWN: std::ffi::c_int = 1;
+pub const IPYNB_CELL_RAW: std::ffi::c_int = 2;
+
+/// IpynbOutputKind
+pub const IPYNB_OUTPUT_TEXT: c_int = 0;
+pub const IPYNB_OUTPUT_ERROR: c_int = 1;
+pub const IPYNB_OUTPUT_IMAGE: c_int = 2;
+pub const IPYNB_OUTPUT_MATH: c_int = 3;
+pub const IPYNB_OUTPUT_HTML: c_int = 4;
+pub const IPYNB_OUTPUT_MARKDOWN: c_int = 5;
+
+/// IpynbCellFlag
+pub const IPYNB_FLAG_HEADING_COLLAPSED: std::ffi::c_int = 0;
+pub const IPYNB_FLAG_OUTPUTS_HIDDEN: std::ffi::c_int = 1;
+pub const IPYNB_FLAG_SOURCE_HIDDEN: std::ffi::c_int = 2;
+
 // JsonValueType
 const JSON_OBJECT: c_int = 0;
 const JSON_ARRAY: c_int = 1;

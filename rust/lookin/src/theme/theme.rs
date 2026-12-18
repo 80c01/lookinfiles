@@ -23,8 +23,7 @@ use std::ptr::null_mut;
 type Gboolean = glib::gboolean;
 const TRUE: Gboolean = 1;
 
-/// THEME_DEFAULT_NAME (theme_store.h)
-const THEME_DEFAULT_NAME: &CStr = c"Dark Modern";
+use crate::theme::theme_store::THEME_DEFAULT_NAME;
 
 /// The global stylesheet
 const DATA: &str = include_str!("theme.css");

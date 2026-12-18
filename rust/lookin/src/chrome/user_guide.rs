@@ -1,8 +1,11 @@
 //! The user guide built into the binary (src/chrome/user_guide.h)
 
 use crate::glib::{self, cstr, strdup, Gboolean};
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::null_mut;
+
+/// The first page of the guide (its table of contents)
+pub const USER_GUIDE_HOME: &CStr = c"user-guide/README.md";
 
 /// Resource path of the pages (guide.gresource.xml, made by the Makefile)
 const GUIDE_PREFIX: &str = "/org/lookin/guide/";

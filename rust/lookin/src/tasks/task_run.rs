@@ -61,13 +61,9 @@ const LOG_MAX_BYTES: u64 = 16 * 1024 * 1024;
 
 // AppEvent
 // LspSeverity
-const LSP_SEVERITY_ERROR: c_int = 1;
-const LSP_SEVERITY_WARNING: c_int = 2;
-const LSP_SEVERITY_INFO: c_int = 3;
+use crate::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_INFO, LSP_SEVERITY_WARNING};
 // LatexMsgKind
-const LATEX_MSG_ERROR: c_int = 0;
-const LATEX_MSG_WARNING: c_int = 1;
-const LATEX_MSG_BADBOX: c_int = 2;
+use crate::latex::latex_log::{LATEX_MSG_BADBOX, LATEX_MSG_ERROR, LATEX_MSG_WARNING};
 
 /// TaskRunResult
 pub const TASK_RUN_NO_TASK: c_int = 0;

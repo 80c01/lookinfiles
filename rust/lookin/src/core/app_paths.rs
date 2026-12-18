@@ -1,8 +1,13 @@
 //! Application name and its per-user directories (src/core/app_paths.h)
 
 use crate::glib::{self, cstr, path_bytes, path_from_bytes, strdup};
-use std::ffi::c_char;
+use std::ffi::{c_char, CStr};
 use std::path::{Path, PathBuf};
+
+pub const APP_NAME: &CStr = c"LookinFiles";
+
+/// Application ID: names the .desktop file, the metainfo and the icon (data/)
+pub const APP_ID: &CStr = c"io.github._80c01.LookinFiles";
 
 /// APP_DIR_NAME
 pub const APP_DIR_NAME: &str = "lookinfiles";

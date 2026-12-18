@@ -57,23 +57,11 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicI32, Ordering};
 
-/// PREVIEW_THRESHOLD and PREVIEW_BYTES (app_types.h)
-const PREVIEW_THRESHOLD: i64 = 512 * 1024;
-const PREVIEW_BYTES: usize = 64 * 1024;
-/// FILE_SNIFF_BYTES (file_types.h)
-const FILE_SNIFF_BYTES: usize = 4096;
-/// FileKind (file_types.h)
-const FILE_KIND_MARKDOWN: c_int = 1;
-const FILE_KIND_HTML: c_int = 2;
-const FILE_KIND_ORG: c_int = 3;
-const FILE_KIND_VIDEO: c_int = 6;
-const FILE_KIND_AUDIO: c_int = 7;
-/// PreviewDisplay (preview_busy.h)
-const PREVIEW_DISPLAY_TEXT: c_int = 0;
-const PREVIEW_DISPLAY_DOC: c_int = 1;
-const PREVIEW_DISPLAY_RENDERED: c_int = 2;
-/// PROFILE_MS_LEN (profile.h)
-const PROFILE_MS_LEN: usize = 32;
+use crate::core::app_types::{PREVIEW_BYTES, PREVIEW_THRESHOLD};
+use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_HTML, FILE_KIND_MARKDOWN, FILE_KIND_ORG,
+                              FILE_KIND_VIDEO, FILE_SNIFF_BYTES};
+use crate::preview::preview_busy::{PREVIEW_DISPLAY_DOC, PREVIEW_DISPLAY_RENDERED, PREVIEW_DISPLAY_TEXT};
+use crate::core::profile::PROFILE_MS_LEN;
 
 extern "C" {
     fn g_utf8_validate(s: *const c_char, max_len: isize, end: *mut *const c_char) -> Gboolean;

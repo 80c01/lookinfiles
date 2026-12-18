@@ -27,7 +27,8 @@ const FALSE: Gboolean = 0;
 const NAV_MARK: &CStr = c"lookin-nav-keys";
 const FOCUS_MARK: &CStr = c"lookin-focus-target";
 const EDITOR_TABS_GROUP: &CStr = c"editor-tabs";
-const TERM_TABS_GROUP: &CStr = c"term-tabs"; // terminal.h
+/// Group name of the terminal notebooks (their tabs move between them only)
+pub const TERM_TABS_GROUP: &CStr = c"term-tabs";
 const HISTORY_KEY: &CStr = c"lookin-focus-history";
 const HOLD_KEY: &CStr = c"lookin-focus-hold";
 const BACK_KEY: &CStr = c"lookin-focus-back";
@@ -41,8 +42,7 @@ pub const FOCUS_AREA_PREVIEW: c_int = 2;
 pub const FOCUS_AREA_PAGE: c_int = 3;
 pub const FOCUS_AREA_EDITOR: c_int = 4;
 
-/// NavStyle Emacs (nav_keys.h)
-const NAV_STYLE_EMACS: c_int = 2;
+use crate::explorer::nav_keys::NAV_STYLE_EMACS;
 
 /// FocusInfo
 #[repr(C)]

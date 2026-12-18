@@ -13,6 +13,8 @@ use crate::code::code_symbol::{
 };
 use crate::git::git_utils::{find_git_root, git_list_files};
 
+pub const CODE_INDEX_MAX_FILES: c_uint = 20000;
+
 const MAX_FILES: c_uint = 20000;
 const MAX_BYTES: usize = 96 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;

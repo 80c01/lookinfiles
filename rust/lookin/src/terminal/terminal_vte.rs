@@ -101,19 +101,16 @@ fn termprop_string() -> Option<TermpropString> {
 }
 
 // Group name of the terminal notebooks (TERM_TABS_GROUP)
-const TERM_TABS_GROUP: &CStr = c"term-tabs";
+use crate::terminal::terminal::TERM_TABS_GROUP;
 
 // PaneZone
-const PANE_ZONE_CENTER: c_int = 0;
-const PANE_ZONE_LEFT: c_int = 1;
-const PANE_ZONE_RIGHT: c_int = 2;
-const PANE_ZONE_BOTTOM: c_int = 4;
+use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT};
 
 // AppEvent
 
 // PaletteRole and FontRole
 use crate::theme::palette::{PAL_ANSI_BLACK, PAL_BG_TERMINAL, PAL_EDITOR_SELECTION, PAL_TERM_CURSOR, PAL_TERM_FG};
-const FONT_CODE: c_int = 1;
+use crate::theme::fonts::FONT_CODE;
 
 /// The terminal panel: a stack with one box of panes per workspace
 struct Terminal {
@@ -437,8 +434,7 @@ unsafe fn spawn_shell(app: *mut AppData, term: *mut VteTerminal, cwd: *const c_c
 }
 
 // SshArgvFlags
-const SSH_ARGV_TTY: c_int = 1;
-const SSH_ARGV_NO_MUX: c_int = 4;
+use crate::core::ssh_session::{SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 
 #[path = "terminal_panes.rs"]
 mod panes;

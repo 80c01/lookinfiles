@@ -70,21 +70,13 @@ use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
-/// FileKind (file_types.h)
-const FILE_KIND_VIDEO: c_int = 6;
-const FILE_KIND_AUDIO: c_int = 7;
+use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_VIDEO};
 /// G_FILE_TEST_IS_DIR
 const G_FILE_TEST_IS_DIR: c_int = 1 << 2;
-/// SIDEBAR_VIEW_GAMES (app_types.h)
-const SIDEBAR_VIEW_GAMES: c_int = 4;
-/// PathKind (path_kind.h)
-const PATH_KIND_UNKNOWN: c_int = 0;
-const PATH_KIND_DIR: c_int = 1;
-const PATH_KIND_FILE: c_int = 2;
-/// NOTE_TYPE_CANVAS (note_types.h)
-const NOTE_TYPE_CANVAS: c_int = 3;
-/// FIT_IMAGE_MAX_WIDTH (image_utils.h)
-const FIT_IMAGE_MAX_WIDTH: c_int = 2560;
+use crate::core::app_types::SIDEBAR_VIEW_GAMES;
+use crate::core::path_kind::{PATH_KIND_DIR, PATH_KIND_FILE, PATH_KIND_UNKNOWN};
+use crate::notes::note_types::NOTE_TYPE_CANVAS;
+use crate::media::image_utils::FIT_IMAGE_MAX_WIDTH;
 
 extern "C" {
     fn g_get_os_info(key: *const c_char) -> *mut c_char;

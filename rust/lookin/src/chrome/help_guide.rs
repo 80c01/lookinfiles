@@ -43,8 +43,7 @@ const MATCH_TAG: &CStr = c"help-search-match";
 const CURRENT_TAG: &CStr = c"help-search-current";
 /// USER_GUIDE_SEARCH_PREFIX (user_guide_search.h)
 const SEARCH_PREFIX: &[u8] = b"search:";
-/// USER_GUIDE_HOME (user_guide.h)
-const USER_GUIDE_HOME: &CStr = c"user-guide/README.md";
+use crate::chrome::user_guide::USER_GUIDE_HOME;
 /// USER_GUIDE_ACTION_WELCOME (user_guide.h)
 const ACTION_WELCOME: &CStr = c"welcome";
 // UserGuideLink

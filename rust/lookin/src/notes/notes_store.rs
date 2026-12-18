@@ -7,11 +7,12 @@ use crate::notes::notebook_icons::notebook_icon_normalize;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::null_mut;
 
+pub const NOTES_STORE_TRASH: &std::ffi::CStr = c".trash";
+
 const MANIFEST: &CStr = c"notes.xml";
 const TRASH: &CStr = c".trash";
 const ICON_DEFAULT: &CStr = c"notebook";
-const NOTE_TYPE_TEXT: c_int = 0;
-const NOTE_TYPE_CANVAS: c_int = 3;
+use crate::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_TEXT};
 // GFileTest
 const FILE_TEST_IS_DIR: c_int = 1 << 2;
 const FILE_TEST_EXISTS: c_int = 1 << 4;

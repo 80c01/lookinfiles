@@ -51,16 +51,12 @@ const GIT_MORE_MARGIN_ROWS: f64 = 10.0;
 const GIT_ITEM_KEY: &CStr = c"lookin-git-item";
 /// Data of the view's widget: the GitHistory, freed with it
 const GIT_HISTORY_KEY: &CStr = c"lookin-git-history";
-const GIT_DIFF_MAX_LINES: c_uint = 5000;
+use crate::git::git_diff_text::GIT_DIFF_MAX_LINES;
 const INVALID: c_uint = gtk::GTK_INVALID_LIST_POSITION;
 
-const NAV_STYLE_VIM: c_int = 1;
-const NAV_STYLE_EMACS: c_int = 2;
+use crate::widgets::panels::{NAV_STYLE_EMACS, NAV_STYLE_VIM};
 
-const GIT_REF_HEAD: c_int = 0;
-const GIT_REF_BRANCH: c_int = 1;
-const GIT_REF_TAG: c_int = 2;
-const GIT_REF_REMOTE: c_int = 3;
+use crate::git::git_refs::{GIT_REF_BRANCH, GIT_REF_HEAD, GIT_REF_REMOTE, GIT_REF_TAG};
 
 pub struct GitHistory {
     app: *mut AppData,

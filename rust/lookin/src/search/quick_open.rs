@@ -47,10 +47,10 @@ const RESPONSE_SHOW: c_int = 1;
 const RESPONSE_EDIT: c_int = 2;
 const MAX_SHOWN: usize = 200;
 // AppResponse of dialog.h
-const APP_RESPONSE_CANCEL: c_int = -6;
-const SIDEBAR_VIEW_FILES: c_int = 0;
+use crate::widgets::dialog::APP_RESPONSE_CANCEL;
+use crate::core::app_types::SIDEBAR_VIEW_FILES;
 const G_FILE_TEST_EXISTS: c_int = 1 << 4;
-const CODE_INDEX_MAX_FILES: c_uint = 20000;
+use crate::code::code_index::CODE_INDEX_MAX_FILES;
 
 struct Picker {
     app: *mut AppData,

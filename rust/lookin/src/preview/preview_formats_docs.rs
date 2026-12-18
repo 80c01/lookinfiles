@@ -27,10 +27,8 @@ use crate::preview::preview_doc::{preview_doc_add_font_file, preview_doc_add_fon
 
 /// ODP_MAX_DRAWN, PPTX_MAX_DRAWN, OFFICE97_MAX_DRAWN
 const MAX_DRAWN: c_uint = 20;
-/// MAIL_STORE_HEADER_BYTES (mail_store.h)
-const MAIL_STORE_HEADER_BYTES: usize = 1024;
-/// ELF_INFO_LABEL_WIDTH (elf_info.h)
-const ELF_INFO_LABEL_WIDTH: usize = 14;
+use crate::mail::mail_store::MAIL_STORE_HEADER_BYTES;
+use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 
 extern "C" {
     fn g_get_real_time() -> i64;

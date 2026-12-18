@@ -27,12 +27,10 @@ use std::ptr::{null, null_mut};
 
 type Row = *mut ExplorerRow;
 
-const LOCAL_MACHINE_ROW: &CStr = c"local_machine";
-const LOCAL_DISKS_ROW: &CStr = c"machine_disks";
+pub const LOCAL_MACHINE_ROW: &CStr = c"local_machine";
+pub const LOCAL_DISKS_ROW: &CStr = c"machine_disks";
 const LOCAL_DISK_ROW: &CStr = c"disk";
-/// SIDEBAR_VIEW_FILES / SIDEBAR_VIEW_REMOTE (app_types.h)
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
+use crate::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 
 /// The disks listed by the last local_machine_append_row(), the volume
 /// monitor whose changes redraw the view, and what is collapsed (for the

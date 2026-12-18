@@ -16,7 +16,7 @@ const DEFAULT_LABEL_WIDTH: f64 = 17.0; // 0.6 cm
 const MAX_CELLS: u32 = 4096;
 const MAX_COLUMNS: u32 = 64;
 const MAX_REPEAT: c_int = 256;
-const SLIDE_NO_COLOR: u32 = 0xFFFF_FFFF;
+use crate::office::slide_render::SLIDE_NO_COLOR;
 
 // SlideAlign, SlideAnchor
 const ALIGN_LEFT: c_int = 0;

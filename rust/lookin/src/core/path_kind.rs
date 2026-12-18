@@ -7,6 +7,12 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_void, CString};
 
+/// PathKind
+pub const PATH_KIND_UNKNOWN: c_int = 0;
+pub const PATH_KIND_DIR: c_int = 1;
+pub const PATH_KIND_FILE: c_int = 2;
+pub const PATH_KIND_MISSING: c_int = 3;
+
 const UNKNOWN: c_int = 0;
 const DIR: c_int = 1;
 const FILE: c_int = 2;

@@ -37,7 +37,7 @@ type Gboolean = glib::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-const SIDEBAR_VIEW_GAMES: c_int = 4; // app_types.h
+use crate::core::app_types::SIDEBAR_VIEW_GAMES;
 
 /// Longest pause allowed between two keys of the secret sequence
 const SEQUENCE_KEY_TIMEOUT_US: i64 = 1000 * 1000;

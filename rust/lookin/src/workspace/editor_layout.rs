@@ -30,10 +30,7 @@ use std::ptr::{null, null_mut};
 /// Share of a split's first child, kept on the GtkPaned and applied by
 /// workspace.c (as for the session and the terminal panes)
 const PANED_FRAC_KEY: &CStr = c"term-paned-frac";
-/// LAYOUT_EDITOR_FILES
-const LAYOUT_EDITOR_FILES: c_uint = 0;
-/// LAYOUT_TOOL_PREVIEW
-const LAYOUT_TOOL_PREVIEW: c_int = -1;
+use crate::workspace::layout_store::{LAYOUT_EDITOR_FILES, LAYOUT_TOOL_PREVIEW};
 /// TAB_TREE_TERMINAL
 const TAB_TREE_TERMINAL: c_uint = c_uint::MAX;
 /// TAB_TREE_TOOL

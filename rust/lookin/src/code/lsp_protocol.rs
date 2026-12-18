@@ -9,6 +9,11 @@ use crate::glib::{self, c_i64_of, cstr, strdup, Gboolean, GString};
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
 
+/// LspSeverity
+pub const LSP_SEVERITY_ERROR: c_int = 1;
+pub const LSP_SEVERITY_WARNING: c_int = 2;
+pub const LSP_SEVERITY_INFO: c_int = 3;
+
 #[path = "lsp_protocol_parse.rs"]
 mod parse;
 pub use parse::*;

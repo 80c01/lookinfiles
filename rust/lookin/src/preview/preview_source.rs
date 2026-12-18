@@ -17,8 +17,7 @@ const PLAYER_COPY_MAX_BYTES: u64 = 512 * 1024 * 1024;
 /// The copies kept, in all
 const CACHE_MAX_BYTES: u64 = 1 << 30;
 const IMAGE_COPY_MAX_BYTES: u64 = 16 * 1024 * 1024;
-/// PREVIEW_BYTES of app_types.h
-const PREVIEW_BYTES: u64 = 64 * 1024;
+use crate::core::app_types::PREVIEW_BYTES;
 
 /// G_FILE_TEST_IS_REGULAR
 const FILE_TEST_IS_REGULAR: u32 = 1 << 0;
@@ -58,7 +57,7 @@ pub unsafe extern "C" fn preview_source_open(path: *const c_char, head: Gboolean
     }
     if vfs_is_remote(path) != 0 {
         let mut error: *mut c_void = null_mut();
-        let bytes = vfs_read(path, if head != 0 { PREVIEW_BYTES } else { u64::MAX }, null_mut(), cancel, &mut error);
+        let bytes = vfs_read(path, if head != 0 { PREVIEW_BYTES as u64 } else { u64::MAX }, null_mut(), cancel, &mut error);
         if !bytes.is_null() {
             return Box::into_raw(Box::new(PreviewSource { fp: null_mut(), mem: bytes as *mut gffi::GBytes, pos: 0 }));
         }

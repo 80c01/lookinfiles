@@ -25,10 +25,8 @@ use std::ptr::{null, null_mut};
 
 type Widget = gtk::GtkWidget;
 
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
-const APP_RESPONSE_CLOSE: c_int = -7;
-const SIDEBAR_VIEW_FILES: c_int = 0;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
+use crate::core::app_types::SIDEBAR_VIEW_FILES;
 const G_FILE_TEST_IS_DIR: c_int = 1 << 2;
 
 /// An extern "C" callback of any signature as the GCallback g_signal_connect_data() takes

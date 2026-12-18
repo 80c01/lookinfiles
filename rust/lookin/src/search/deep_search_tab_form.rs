@@ -41,8 +41,7 @@ const KEY_F5: c_uint = 0xffc2;
 const KEY_ESCAPE: c_uint = 0xff1b;
 const KEY_DOWN: c_uint = 0xff54;
 const KEY_KP_DOWN: c_uint = 0xff99;
-/// FILE_FAMILY_OTHER
-const FILE_FAMILY_OTHER: c_int = 7;
+use crate::core::file_types::FILE_FAMILY_OTHER;
 
 extern "C" {
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;

@@ -27,12 +27,11 @@ use std::ptr::null_mut;
 type Gboolean = glib::gboolean;
 const FALSE: Gboolean = 0;
 
-/// MINIMAP_WIDTH (app_types.h)
-pub const MINIMAP_WIDTH: c_int = 110;
+pub use crate::core::app_types::MINIMAP_WIDTH;
 /// MINIMAP_MAX_SCALE (minimap_geometry.h)
 const MINIMAP_MAX_SCALE: f64 = 0.25;
-/// MINIMAP_TEXTURE_SOURCE (minimap.h)
-const MINIMAP_TEXTURE_SOURCE: &CStr = c"minimap-source";
+/// The surface a texture was made from (set by pdf_worker)
+pub const MINIMAP_TEXTURE_SOURCE: &CStr = c"minimap-source";
 
 /// Height of the offscreen render, in minimap heights: scrolling within it
 /// only repaints, past it the render is rebuilt around the new position
@@ -40,6 +39,7 @@ const CACHE_SCREENS: c_int = 3;
 /// A visibility change that may come from a height estimate is checked
 /// again one frame later (minimap.rs)
 pub const SETTLE_MS: c_uint = 16;
+
 /// Longest time the previous render stands in for a layout in progress
 const LAYOUT_WAIT_US: i64 = 200 * 1000;
 /// Pause in a resize after which the render is redrawn at the new size:
@@ -49,9 +49,7 @@ const RESIZE_SETTLE_US: i64 = 120 * 1000;
 const FILL_LINES: c_int = 32;
 const FILL_BUDGET_US: i64 = 4000;
 
-/// FILE_KIND_PDF, FILE_KIND_PRESENTATION (file_types.h)
-const FILE_KIND_PDF: c_int = 5;
-const FILE_KIND_PRESENTATION: c_int = 12;
+use crate::core::file_types::{FILE_KIND_PDF, FILE_KIND_PRESENTATION};
 
 /// Offscreen render of the part of the document around what the minimap
 /// shows (the minimap scrolls over long documents)

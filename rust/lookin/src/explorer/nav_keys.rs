@@ -4,6 +4,33 @@
 use crate::gdk::{key, to_lower, ALT_MASK, CONTROL_MASK, SHIFT_MASK};
 use std::ffi::{c_char, c_int};
 
+/// NavStyle
+pub const NAV_STYLE_NOTEPAD: c_int = 0;
+pub const NAV_STYLE_VIM: c_int = 1;
+pub const NAV_STYLE_EMACS: c_int = 2;
+
+/// NavPrefix
+pub const NAV_PREFIX_NONE: c_int = 0;
+pub const NAV_PREFIX_CTRL_W: c_int = 3;
+
+/// NavAction
+pub const NAV_NONE: c_int = 0;
+pub const NAV_FORWARD: c_int = 5;
+pub const NAV_BACKWARD: c_int = 6;
+pub const NAV_PANEL_NEXT: c_int = 19;
+pub const NAV_PANEL_PREV: c_int = 20;
+pub const NAV_TAB_NEXT: c_int = 23;
+pub const NAV_TAB_PREV: c_int = 24;
+pub const NAV_TAB_CLOSE: c_int = 25;
+pub const NAV_QUICK_OPEN: c_int = 26;
+pub const NAV_WORKSPACE_SYMBOLS: c_int = 27;
+
+/// NavSearchKey
+pub const NAV_SEARCH_KEY_NEXT: c_int = 1;
+pub const NAV_SEARCH_KEY_PREV: c_int = 2;
+pub const NAV_SEARCH_KEY_ACCEPT: c_int = 3;
+pub const NAV_SEARCH_KEY_CANCEL: c_int = 4;
+
 // NavStyle
 pub const NOTEPAD: c_int = 0;
 pub const VIM: c_int = 1;

@@ -39,8 +39,7 @@ const IO_ERROR_INVALID_DATA: c_int = 35;
 const IO_ERROR_BROKEN_PIPE: c_int = 44; // and CONNECTION_CLOSED
 const IO_ERROR_NOT_CONNECTED: c_int = 45;
 
-const SFTP_ATTR_SIZE: u32 = 0x01;
-const SFTP_ATTR_ACMODTIME: u32 = 0x08;
+use crate::core::sftp_proto::{SFTP_ATTR_ACMODTIME, SFTP_ATTR_SIZE};
 
 type SourceFunc = unsafe extern "C" fn(*mut c_void) -> Gboolean;
 

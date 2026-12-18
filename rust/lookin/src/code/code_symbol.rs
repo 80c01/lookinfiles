@@ -8,6 +8,13 @@ use crate::glib::{self, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, CStr};
 use std::ptr::null_mut;
 
+/// CodeLang
+pub const CODE_LANG_NONE: c_int = 0;
+pub const CODE_LANG_C: c_int = 1;
+
+/// CODE_LANG_LATEX
+pub const CODE_LANG_LAST: c_int = 27;
+
 // CodeLang
 pub const LANG_NONE: c_int = 0;
 pub const LANG_C: c_int = 1;

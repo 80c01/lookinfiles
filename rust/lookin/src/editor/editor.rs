@@ -13,8 +13,7 @@ use crate::core::file_types::{file_content_is_text, file_kind_from_name, file_ki
                               file_kind_of_path, is_org_file};
 use crate::core::text_encoding::{text_encoding_to_utf8, text_final_break, text_line_ending_detect};
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
-use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MODE_ORGMODE, EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT,
-                                 EDITOR_MOVE_UP};
+use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes::{editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status,
                                   editor_tab_file_text, editor_tab_label_update};
 use crate::editor::editor_notebooks::{editor_after_current_removed, editor_cleanup_notebook, editor_get_all_notebooks,
@@ -49,18 +48,21 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
-/// EDIT_MAX_BYTES: the editing size cap
-pub const EDIT_MAX_BYTES: i64 = 2 * 1024 * 1024;
-/// FILE_SNIFF_BYTES (file_types.h)
-const FILE_SNIFF_BYTES: usize = 4096;
-/// APP_RESPONSE_OK, APP_RESPONSE_CANCEL (dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
+pub use crate::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP,
+                                     TAB_ACTION_CLOSE, TAB_ACTION_COMPARE_HEAD, TAB_ACTION_COMPARE_SAVED,
+                                     TAB_ACTION_COMPARE_SELECT, TAB_ACTION_COMPARE_WITH, TAB_ACTION_COPY_NAME,
+                                     TAB_ACTION_COPY_PATH, TAB_ACTION_COPY_RELATIVE, TAB_ACTION_LINE_NUMBERS,
+                                     TAB_ACTION_MINIMAP, TAB_ACTION_MODE_EMACS, TAB_ACTION_MODE_NOTEPAD,
+                                     TAB_ACTION_MODE_VIM, TAB_ACTION_MOVE_DOWN, TAB_ACTION_MOVE_LEFT,
+                                     TAB_ACTION_MOVE_RIGHT, TAB_ACTION_MOVE_UP, TAB_ACTION_PAGE_EXTRA,
+                                     TAB_ACTION_PREVIEW_UPDATES, TAB_ACTION_RELOAD, TAB_ACTION_SPLIT_DOWN,
+                                     TAB_ACTION_SPLIT_RIGHT, TAB_ACTION_TAGBAR, TAB_ACTION_WRAP};
+
+pub use crate::editor::editor_defs::EDIT_MAX_BYTES;
+use crate::core::file_types::FILE_SNIFF_BYTES;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 // PaneZone (pane_geometry.h)
-const PANE_ZONE_LEFT: c_int = 1;
-const PANE_ZONE_RIGHT: c_int = 2;
-const PANE_ZONE_TOP: c_int = 3;
-const PANE_ZONE_BOTTOM: c_int = 4;
+use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_LEFT, PANE_ZONE_RIGHT, PANE_ZONE_TOP};
 
 /// Opens a file in a page of its own (editor.h)
 pub type EditorOpenHook =

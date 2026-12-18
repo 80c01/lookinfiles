@@ -8,11 +8,18 @@ use std::ffi::{c_char, c_int, c_long, c_void, CStr};
 use std::ptr::null_mut;
 use crate::core::file_types::file_kind_from_name;
 
+/// Entries kept at most: a larger directory is reported as truncated
+pub const DIR_SUMMARY_SCAN_LIMIT: u32 = 5000;
+
+/// DirSummarySort
+pub const DIR_SUMMARY_SORT_NAME: c_int = 0;
+pub const DIR_SUMMARY_SORT_DATE: c_int = 1;
+pub const DIR_SUMMARY_SORT_SIZE: c_int = 2;
+pub const DIR_SUMMARY_SORT_EXT: c_int = 3;
+
 const SCAN_LIMIT: u32 = 5000;
 // DirSummarySort
-const SORT_DATE: c_int = 1;
-const SORT_SIZE: c_int = 2;
-const SORT_EXT: c_int = 3;
+use crate::explorer::dir_scan::{SORT_DATE, SORT_EXT, SORT_SIZE};
 // FileKind
 const KIND_LAST: usize = 40;
 const KIND_IMAGE: usize = 4;

@@ -29,14 +29,12 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
-const WATCH_MAX_BYTES: i64 = 2 * 1024 * 1024; // matches EDIT_MAX_BYTES
+use crate::editor::editor_defs::EDIT_MAX_BYTES;
 const WATCH_DEBOUNCE_MS: c_uint = 150;
 const BUFFER_WATCH_KEY: &CStr = c"editor-buffer-watch";
 const BANNER_KEY: &CStr = c"editor-watch-banner";
-/// FILE_SNIFF_BYTES (file_types.h)
-const FILE_SNIFF_BYTES: usize = 4096;
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
+use crate::core::file_types::FILE_SNIFF_BYTES;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 const RESP_OVERWRITE: c_int = 1;
 const RESP_RELOAD: c_int = 2;
 
@@ -453,7 +451,7 @@ unsafe fn disk_matches_buffer(tab: *mut EditorTab, cur: &EditorStamp) -> bool {
     if tab.is_null() || (*tab).path.is_null() || (*tab).buffer.is_null() || cur.exists == 0 {
         return false;
     }
-    if cur.file.size > WATCH_MAX_BYTES {
+    if cur.file.size > EDIT_MAX_BYTES {
         return false;
     }
     let mut disk: *mut c_char = null_mut();
@@ -583,7 +581,7 @@ pub unsafe extern "C" fn editor_watch_reload_tab(app: *mut AppData, tab: *mut Ed
         }
         return FALSE;
     }
-    if cur.file.size > WATCH_MAX_BYTES {
+    if cur.file.size > EDIT_MAX_BYTES {
         if !error_out.is_null() {
             *error_out = glib::g_strdup_printf(tr_static("%s is too large to reload"), name);
         }

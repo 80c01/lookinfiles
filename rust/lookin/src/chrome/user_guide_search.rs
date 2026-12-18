@@ -11,7 +11,7 @@ const MAX_HITS: usize = 100;
 /// Characters of an excerpt longer than this are cut around the first match
 const EXCERPT_CHARS: i64 = 200;
 const EXCERPT_BEFORE: i64 = 60;
-const USER_GUIDE_HOME: &[u8] = b"user-guide/README.md";
+use crate::chrome::user_guide::USER_GUIDE_HOME;
 
 /// UserGuideHit
 #[repr(C)]
@@ -648,7 +648,7 @@ fn search(query: Option<&[u8]>) -> Vec<Hit> {
     let mut found = Vec::new();
     for pass in 0..3 {
         for page in &pages {
-            let home = page.as_slice() == USER_GUIDE_HOME;
+            let home = page.as_slice() == USER_GUIDE_HOME.to_bytes();
             let guide = page.starts_with(b"user-guide/");
             if (pass == 0) != home || (pass == 1) != (guide && !home) {
                 continue;

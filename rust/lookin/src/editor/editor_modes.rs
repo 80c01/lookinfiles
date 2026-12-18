@@ -51,10 +51,7 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
 // Case changes (editor_modes.h)
-const CASE_LOWER: c_int = 0;
-const CASE_UPPER: c_int = 1;
-const CASE_TOGGLE: c_int = 2;
-const CASE_CAPITALIZE: c_int = 3;
+pub use crate::editor::editor_defs::{CASE_CAPITALIZE, CASE_LOWER, CASE_TOGGLE, CASE_UPPER};
 
 unsafe fn iter() -> GtkTextIter {
     std::mem::zeroed()

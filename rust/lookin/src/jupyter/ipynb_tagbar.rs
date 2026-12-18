@@ -26,7 +26,7 @@ type Widget = gtk::GtkWidget;
 const REFRESH_DELAY_MS: c_uint = 600; // pause in the changes before the headings are read again
 const CURSOR_DELAY_MS: c_uint = 80; // moves to another cell are followed after this pause
 
-const NAV_STYLE_NOTEPAD: c_int = 0;
+use crate::widgets::panels::NAV_STYLE_NOTEPAD;
 
 /// struct IpynbTagbar
 pub struct IpynbTagbar {

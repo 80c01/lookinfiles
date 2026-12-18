@@ -5,6 +5,10 @@ use crate::glib::{self, cstr, cstring, strdup, strv, Gboolean};
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::null_mut;
 
+/// PsSource
+pub const PS_SOURCE_POSTSCRIPT: c_int = 0;
+pub const PS_SOURCE_DVI: c_int = 1;
+
 const CACHE_KEEP: usize = 16;
 const SOURCE_DVI: c_int = 1;
 

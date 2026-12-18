@@ -32,13 +32,8 @@ use std::ptr::{null, null_mut};
 const FOLD_TAG: &CStr = c"org_folded";
 const GLOBAL_STATE_KEY: &CStr = c"org_editor_global_fold";
 
-/// OrgFoldKind (org_doc.h)
-const ORG_FOLD_NONE: c_int = 0;
-const ORG_FOLD_HEADING: c_int = 1;
-const ORG_FOLD_DRAWER: c_int = 2;
-/// OrgTsField (org_time.h)
-const ORG_TS_FIELD_DAY: c_int = 2;
-const ORG_TS_FIELD_MINUTE: c_int = 4;
+use crate::org::org_doc::{ORG_FOLD_DRAWER, ORG_FOLD_HEADING, ORG_FOLD_NONE};
+use crate::org::org_time::{ORG_TS_FIELD_DAY, ORG_TS_FIELD_MINUTE};
 
 fn key(k: c_int) -> c_uint {
     k as c_uint

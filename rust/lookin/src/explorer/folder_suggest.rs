@@ -13,8 +13,7 @@ use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gffi;
 use std::ffi::{c_char, c_int, c_void, CStr};
 
-const PATH_SUGGEST_FOLDERS: c_int = 0;
-const PATH_SUGGEST_MAX: u32 = 50;
+use crate::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_MAX};
 
 unsafe fn folders_of(app: *mut AppData) -> &'static [*mut c_char] {
     g::ptr_array_items((*nav_history_recent(app)).folders)

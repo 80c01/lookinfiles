@@ -43,8 +43,7 @@ type Gboolean = glib::gboolean;
 const DIFF_TAB_KEY: &CStr = c"diff-tab";
 const DIFF_MAX_BYTES: u64 = 4 * 1024 * 1024;
 const DIFF_TAB_MAX_CHARS: c_int = 24;
-/// FILE_SNIFF_BYTES (file_types.h)
-const FILE_SNIFF_BYTES: usize = 4096;
+use crate::core::file_types::FILE_SNIFF_BYTES;
 
 /// DiffSourceKind
 const DIFF_SRC_FILES: c_int = 0;

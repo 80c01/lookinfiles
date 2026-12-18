@@ -4,6 +4,12 @@
 use crate::glib::{self, strdup, GArray, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 
+/// SideDiffKind
+pub const SIDE_DIFF_EQUAL: c_int = 0;
+pub const SIDE_DIFF_ADDED: c_int = 1;
+pub const SIDE_DIFF_REMOVED: c_int = 2;
+pub const SIDE_DIFF_MODIFIED: c_int = 3;
+
 /// SIDE_DIFF_MAX_LINES
 const MAX_LINES: usize = 50000;
 const MAX_EDITS: i32 = 2000;

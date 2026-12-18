@@ -46,11 +46,7 @@ type Gboolean = gffi::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-/// NavStyle (nav_keys.h)
-const NAV_STYLE_VIM: c_int = 1;
-const NAV_STYLE_EMACS: c_int = 2;
-/// NAV_PREFIX_NONE
-const NAV_PREFIX_NONE: c_int = 0;
+use crate::widgets::panels::{NAV_PREFIX_NONE, NAV_STYLE_EMACS, NAV_STYLE_VIM};
 
 type DescribeFunc =
     unsafe extern "C" fn(*mut AppData, *const c_char, *mut *mut c_char, *mut *mut c_char, *mut *mut c_char) -> Gboolean;

@@ -33,7 +33,7 @@ type Gboolean = glib::gboolean;
 
 const CHARTS_KEY: &CStr = c"lookin-deep-search-charts";
 const DATE_GROUPS_MAX: u32 = 24; // bars of the dates at most
-const DISK_SIZE_COUNT: usize = 10;
+use crate::core::disk_scan::DISK_SIZE_COUNT;
 
 /// DeepSearchRange of deep_search_list.h
 #[repr(C)]

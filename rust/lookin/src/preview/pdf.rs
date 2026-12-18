@@ -53,8 +53,7 @@ mod with_poppler {
     const FONT_SCALE_SMALL: f64 = 0.85;
     /// PANGO_WEIGHT_BOLD
     const WEIGHT_BOLD: c_int = 700;
-    /// FILE_KIND_PDF (file_types.h)
-    const FILE_KIND_PDF: c_int = 5;
+    use crate::core::file_types::FILE_KIND_PDF;
 
     /// The state of the UI thread
     struct Ui {

@@ -29,8 +29,7 @@ type Gboolean = gffi::gboolean;
 const FALSE: Gboolean = 0;
 
 const RESPONSE_RENAME: c_int = 1;
-/// APP_RESPONSE_CANCEL
-const APP_RESPONSE_CANCEL: c_int = -6;
+use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 
 struct RenameCtx {
     app: *mut AppData,

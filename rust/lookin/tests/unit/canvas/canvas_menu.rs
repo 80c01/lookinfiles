@@ -12,7 +12,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::graphene::ffi::graphene_point_t;
 use lookin::canvas::canvas_doc::*;
-use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_viewport::canvas_viewport_zoom_step;
 use lookin::glib::ptr_array_items;
 use lookin::test_hooks;

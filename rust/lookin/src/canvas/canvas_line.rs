@@ -16,8 +16,7 @@ use std::ptr::null_mut;
 
 const HIT_SLACK: f64 = 6.0; // room around the stroke that still picks it
 const PICK_MAX: c_int = 64; // lines skipped at most by one pick
-const CANVAS_LINE_HANDLE: f64 = 8.0;
-const CANVAS_LINE_MID_MIN: f64 = 4.0 * CANVAS_LINE_HANDLE;
+use crate::canvas::canvas_geometry::{CANVAS_LINE_HANDLE, CANVAS_LINE_MID_MIN};
 
 /// (x, y) (page coordinates) is on the stroke of the line or arrow it
 ///
@@ -31,7 +30,7 @@ pub unsafe extern "C" fn canvas_line_hits(it: *const CanvasItem, x: f64, y: f64)
     let d = canvas_curve_distance((*pts).data as *const f64, (*pts).len, x, y);
     gl::g_array_unref(pts.cast());
     let slack = (*it).stroke_width as f64 / 2.0 + HIT_SLACK;
-    (d <= if slack > CANVAS_LINE_HANDLE { slack } else { CANVAS_LINE_HANDLE }) as Gboolean
+    (d <= slack.max(CANVAS_LINE_HANDLE as f64)) as Gboolean
 }
 
 /// The widget under (x, y) on the page surface, as gtk_widget_pick(), but a
@@ -75,7 +74,7 @@ pub unsafe extern "C" fn canvas_line_handle_at(it: *const CanvasItem, x: f64, y:
     let xy = std::slice::from_raw_parts((*pts).data as *const f64, 2 * n as usize);
     let mut best: c_int = -1;
     let mut best_mid = FALSE;
-    let mut best_d = CANVAS_LINE_HANDLE;
+    let mut best_d = CANVAS_LINE_HANDLE as f64;
     // The points first: an end wins over a middle close to it
     for i in 0..n as usize {
         let d = (x - xy[2 * i]).hypot(y - xy[2 * i + 1]);
@@ -86,7 +85,7 @@ pub unsafe extern "C" fn canvas_line_handle_at(it: *const CanvasItem, x: f64, y:
     }
     if best < 0 {
         for i in 0..(n as usize).saturating_sub(1) {
-            if (xy[2 * i + 2] - xy[2 * i]).hypot(xy[2 * i + 3] - xy[2 * i + 1]) < CANVAS_LINE_MID_MIN {
+            if (xy[2 * i + 2] - xy[2 * i]).hypot(xy[2 * i + 3] - xy[2 * i + 1]) < CANVAS_LINE_MID_MIN as f64 {
                 continue;
             }
             let (mut mx, mut my) = (0.0, 0.0);

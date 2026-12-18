@@ -31,8 +31,7 @@ const OFFICE97_POWERPOINT: c_int = 4;
 const OFFICE97_OUTLOOK_MSG: c_int = 5;
 
 // OleEntryType
-const OLE_ENTRY_STORAGE: c_int = 1;
-const OLE_ENTRY_STREAM: c_int = 2;
+use crate::office::ole_reader::{OLE_ENTRY_STORAGE, OLE_ENTRY_STREAM};
 
 extern "C" {
     fn g_format_size(size: u64) -> *mut c_char;

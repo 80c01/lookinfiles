@@ -14,9 +14,7 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::null;
 
 const BINDINGS_KEY: &CStr = c"text-tags-bindings";
-/// FONT_UI, FONT_CODE of fonts.h
-const FONT_UI: c_int = 0;
-const FONT_CODE: c_int = 1;
+use crate::theme::fonts::{FONT_CODE, FONT_UI};
 const LOG_LEVEL_WARNING: c_int = 1 << 4;
 
 extern "C" {

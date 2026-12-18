@@ -18,8 +18,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
-/// app_types.h
-const PREVIEW_BYTES: usize = 64 * 1024;
+use crate::core::app_types::PREVIEW_BYTES;
 /// text_chunks.h
 const TEXT_CHUNKS_MAX_BYTES: i64 = 8 * 1024 * 1024;
 

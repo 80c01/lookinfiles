@@ -30,7 +30,7 @@ const OBJECT_TABLE: c_int = 2;
 const OBJECT_CODE: c_int = 3;
 const OBJECT_MATH: c_int = 4;
 
-const FONT_UI: c_int = 0;
+use crate::theme::fonts::FONT_UI;
 const PANGO_SCALE: c_int = 1024;
 
 unsafe fn iter_at(buffer: *mut gtk::GtkTextBuffer, offset: c_int) -> gtk::GtkTextIter {

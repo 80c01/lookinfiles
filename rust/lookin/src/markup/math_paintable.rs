@@ -25,7 +25,7 @@ extern "C" {
     fn pango_cairo_font_map_get_default() -> *mut c_void;
 }
 
-const FONT_CODE: c_int = 1;
+use crate::theme::fonts::FONT_CODE;
 const PANGO_SCALE: f64 = 1024.0;
 
 // TexKind

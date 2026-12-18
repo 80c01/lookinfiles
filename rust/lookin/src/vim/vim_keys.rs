@@ -6,6 +6,8 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use std::ffi::{c_char, c_int, c_uint};
 
+pub const VIM_KEY_ESC: u32 = 0xE001;
+
 pub const KEY_ESC: u32 = 0xE001;
 pub const KEY_CR: u32 = 0xE002;
 pub const KEY_BS: u32 = 0xE003;

@@ -9,6 +9,11 @@ use crate::workspace::tab_tree::{tab_tree_free, tab_tree_notebook_count, tab_tre
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
+/// In editor_splits, the tab entry that marks a pane holding files
+pub const LAYOUT_EDITOR_FILES: c_uint = 0;
+pub const LAYOUT_TOOL_PREVIEW: c_int = -1;
+pub const TERM_LAYOUT_MAX_TABS: c_int = 32;
+
 const GRID_MIN_W: c_int = 520; // LAYOUT_GRID_MIN_W
 const GRID_MIN_H: c_int = 240; // LAYOUT_GRID_MIN_H
 const PREVIEW_MIN_FRAC: f64 = 0.25; // LAYOUT_PREVIEW_MIN_FRAC

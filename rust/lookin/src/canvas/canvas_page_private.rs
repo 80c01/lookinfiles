@@ -15,72 +15,44 @@ pub const TRUE: Gboolean = 1;
 pub const FALSE: Gboolean = 0;
 
 // canvas_doc.h: CanvasBlockKind
-pub const CANVAS_BLOCK_TEXT: c_int = 0;
-pub const CANVAS_BLOCK_IMAGE: c_int = 1;
-pub const CANVAS_BLOCK_SHAPE: c_int = 2;
-pub const CANVAS_BLOCK_TABLE: c_int = 3;
+pub use crate::canvas::canvas_doc::{CANVAS_BLOCK_IMAGE, CANVAS_BLOCK_SHAPE, CANVAS_BLOCK_TABLE,
+                                    CANVAS_BLOCK_TEXT};
 
 // CanvasStyle
-pub const CANVAS_STYLE_BOLD: c_uint = 1 << 0;
-pub const CANVAS_STYLE_ITALIC: c_uint = 1 << 1;
-pub const CANVAS_STYLE_UNDERLINE: c_uint = 1 << 2;
-pub const CANVAS_STYLE_STRIKE: c_uint = 1 << 3;
-pub const CANVAS_STYLE_CODE: c_uint = 1 << 4;
-pub const CANVAS_STYLE_HEADING: c_uint = 1 << 5;
-pub const CANVAS_STYLE_SUBHEADING: c_uint = 1 << 6;
-pub const CANVAS_STYLE_HIGHLIGHT: c_uint = 1 << 7;
-pub const CANVAS_STYLE_SERIF: c_uint = 1 << 8;
-pub const CANVAS_STYLE_MONO: c_uint = 1 << 9;
-pub const CANVAS_STYLE_SMALL: c_uint = 1 << 10;
-pub const CANVAS_STYLE_LARGE: c_uint = 1 << 11;
-pub const CANVAS_STYLE_MUTED: c_uint = 1 << 12;
-pub const CANVAS_STYLE_ACCENT: c_uint = 1 << 13;
-pub const CANVAS_STYLE_DANGER: c_uint = 1 << 14;
-pub const CANVAS_STYLE_SUCCESS: c_uint = 1 << 15;
-pub const CANVAS_STYLE_WARNING: c_uint = 1 << 16;
+pub use crate::canvas::canvas_doc::{CANVAS_STYLE_ACCENT, CANVAS_STYLE_BOLD, CANVAS_STYLE_CODE,
+                                    CANVAS_STYLE_DANGER, CANVAS_STYLE_HEADING, CANVAS_STYLE_HIGHLIGHT,
+                                    CANVAS_STYLE_ITALIC, CANVAS_STYLE_LARGE, CANVAS_STYLE_MONO,
+                                    CANVAS_STYLE_MUTED, CANVAS_STYLE_SERIF, CANVAS_STYLE_SMALL,
+                                    CANVAS_STYLE_STRIKE, CANVAS_STYLE_SUBHEADING, CANVAS_STYLE_SUCCESS,
+                                    CANVAS_STYLE_UNDERLINE, CANVAS_STYLE_WARNING};
 
 // CanvasShapeType
-pub const CANVAS_SHAPE_RECT: c_int = 0;
-pub const CANVAS_SHAPE_ROUND_RECT: c_int = 1;
-pub const CANVAS_SHAPE_ELLIPSE: c_int = 2;
-pub const CANVAS_SHAPE_DIAMOND: c_int = 3;
-pub const CANVAS_SHAPE_LINE: c_int = 4;
-pub const CANVAS_SHAPE_ARROW: c_int = 5;
-pub const CANVAS_SHAPE_FREEHAND: c_int = 6;
+pub use crate::canvas::canvas_doc::{CANVAS_SHAPE_ARROW, CANVAS_SHAPE_DIAMOND, CANVAS_SHAPE_ELLIPSE,
+                                    CANVAS_SHAPE_FREEHAND, CANVAS_SHAPE_LINE, CANVAS_SHAPE_RECT,
+                                    CANVAS_SHAPE_ROUND_RECT};
 
 // CanvasFillStyle
-pub const CANVAS_FILL_NONE: c_int = 0;
-pub const CANVAS_FILL_SOLID: c_int = 1;
-pub const CANVAS_FILL_SKETCH: c_int = 2;
+pub use crate::canvas::canvas_doc::{CANVAS_FILL_NONE, CANVAS_FILL_SKETCH, CANVAS_FILL_SOLID};
 
-pub const CANVAS_PAGE_FILE: &CStr = c"page.xml";
-pub const CANVAS_MEDIA_DIR: &CStr = c"media";
-pub const CANVAS_EXT: &CStr = c".canvas";
+pub use crate::canvas::canvas_doc::{CANVAS_EXT, CANVAS_MEDIA_DIR, CANVAS_PAGE_FILE};
 
 // canvas_geometry.h
-pub const CANVAS_DEFAULT_GRID: c_int = 16;
-pub const CANVAS_LINE_PAD: c_int = 16;
-pub const CANVAS_LINE_HANDLE: c_int = 8;
-pub const CANVAS_LINE_MID_MIN: c_int = 4 * CANVAS_LINE_HANDLE;
+pub use crate::canvas::canvas_geometry::{CANVAS_DEFAULT_GRID, CANVAS_LINE_HANDLE, CANVAS_LINE_MID_MIN,
+                                         CANVAS_LINE_PAD};
 // CanvasAlignOp
-pub const CANVAS_ALIGN_LEFT: c_int = 0;
-pub const CANVAS_ALIGN_CENTER_H: c_int = 1;
-pub const CANVAS_ALIGN_RIGHT: c_int = 2;
-pub const CANVAS_ALIGN_TOP: c_int = 3;
-pub const CANVAS_ALIGN_MIDDLE_V: c_int = 4;
-pub const CANVAS_ALIGN_BOTTOM: c_int = 5;
-pub const CANVAS_DISTRIBUTE_H: c_int = 6;
-pub const CANVAS_DISTRIBUTE_V: c_int = 7;
+pub use crate::canvas::canvas_geometry::{CANVAS_ALIGN_BOTTOM, CANVAS_ALIGN_CENTER_H, CANVAS_ALIGN_LEFT,
+                                         CANVAS_ALIGN_MIDDLE_V, CANVAS_ALIGN_RIGHT, CANVAS_ALIGN_TOP,
+                                         CANVAS_DISTRIBUTE_H, CANVAS_DISTRIBUTE_V};
 // CanvasOutline
-pub const CANVAS_OUTLINE_RECT: c_int = 0;
-pub const CANVAS_OUTLINE_ELLIPSE: c_int = 1;
-pub const CANVAS_OUTLINE_DIAMOND: c_int = 2;
+pub use crate::canvas::canvas_geometry::{CANVAS_OUTLINE_DIAMOND, CANVAS_OUTLINE_ELLIPSE, CANVAS_OUTLINE_RECT};
 
 // canvas_item.h
 pub const ITEM_KEY: &CStr = c"canvas-item";
 pub const MIN_TEXT_WIDTH: c_int = 80;
 pub const MIN_IMAGE_SIZE: c_int = 24;
 pub const MIN_SHAPE_SIZE: c_int = 16;
+
+/// Class of the blocks selected with others (canvas_page.c)
 pub const CANVAS_SELECTED_CLASS: &CStr = c"canvas-selected";
 
 // canvas_page_private.h
@@ -103,20 +75,14 @@ pub const CANVAS_TOOL_COUNT: CanvasTool = 10;
 
 // canvas_text.h: CanvasPreset
 pub type CanvasPreset = c_int;
-pub const CANVAS_PRESET_H1: CanvasPreset = 0;
-pub const CANVAS_PRESET_H2: CanvasPreset = 1;
-pub const CANVAS_PRESET_BODY: CanvasPreset = 2;
-pub const CANVAS_PRESET_QUOTE: CanvasPreset = 3;
-pub const CANVAS_TEXT_STYLE_COUNT: usize = 17;
+pub use crate::canvas::canvas_text::{CANVAS_PRESET_BODY, CANVAS_PRESET_H1, CANVAS_PRESET_H2,
+                                     CANVAS_PRESET_QUOTE, CANVAS_TEXT_STYLE_COUNT};
 
 // canvas_table.h: CanvasTableAction
 pub type CanvasTableAction = c_int;
-pub const CANVAS_TABLE_ROW_ABOVE: CanvasTableAction = 0;
-pub const CANVAS_TABLE_ROW_BELOW: CanvasTableAction = 1;
-pub const CANVAS_TABLE_ROW_DELETE: CanvasTableAction = 2;
-pub const CANVAS_TABLE_COL_LEFT: CanvasTableAction = 3;
-pub const CANVAS_TABLE_COL_RIGHT: CanvasTableAction = 4;
-pub const CANVAS_TABLE_COL_DELETE: CanvasTableAction = 5;
+pub use crate::canvas::canvas_table::{CANVAS_TABLE_COL_DELETE, CANVAS_TABLE_COL_LEFT, CANVAS_TABLE_COL_RIGHT,
+                                      CANVAS_TABLE_ROW_ABOVE, CANVAS_TABLE_ROW_BELOW,
+                                      CANVAS_TABLE_ROW_DELETE};
 
 /// Opaque structures of the page's parts
 #[repr(C)]

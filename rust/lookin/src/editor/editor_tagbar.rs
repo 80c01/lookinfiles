@@ -36,9 +36,7 @@ const CURSOR_DELAY_MS: c_uint = 80; // cursor moves are followed after this paus
 const TAGBAR_KEY: &CStr = c"editor-tagbar";
 const FOCUS_KEY: &CStr = c"tagbar-focus";
 
-const NAV_STYLE_NOTEPAD: c_int = 0;
-const NAV_STYLE_VIM: c_int = 1;
-const NAV_STYLE_EMACS: c_int = 2;
+use crate::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 
 /// struct Tagbar (app_types.h: EditorTab tagbar)
 pub struct Tagbar {

@@ -17,17 +17,11 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
-/// APP_RESPONSE_OK / CANCEL / CLOSE (dialog.h)
-pub(crate) const APP_RESPONSE_OK: c_int = -5;
-pub(crate) const APP_RESPONSE_CANCEL: c_int = -6;
-const APP_RESPONSE_CLOSE: c_int = -7;
+pub(crate) use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+use crate::widgets::dialog::APP_RESPONSE_CLOSE;
 
-/// NoteType values (note_types.h)
-pub(crate) const NOTE_TYPE_TEXT: c_int = 0;
-pub(crate) const NOTE_TYPE_MARKDOWN: c_int = 1;
-pub(crate) const NOTE_TYPE_ORG: c_int = 2;
-pub(crate) const NOTE_TYPE_CANVAS: c_int = 3;
-pub(crate) const NOTE_TYPE_COUNT: usize = 4;
+pub(crate) use crate::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_COUNT, NOTE_TYPE_MARKDOWN,
+                                          NOTE_TYPE_ORG, NOTE_TYPE_TEXT};
 
 pub(crate) unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
     let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);

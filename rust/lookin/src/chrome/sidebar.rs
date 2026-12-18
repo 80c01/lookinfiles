@@ -39,11 +39,8 @@ type Gboolean = glib::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
-const SIDEBAR_VIEW_NOTES: c_int = 2;
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
-const SIDEBAR_VIEW_GAMES: c_int = 4;
+use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
+                             SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 
 /// Private to this file: the header's widgets updated by sidebar_header_update()
 #[repr(C)]

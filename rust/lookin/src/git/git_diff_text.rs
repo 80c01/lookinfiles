@@ -13,6 +13,8 @@ use gtk4::pango::ffi as pango;
 use std::ffi::{c_char, c_int, c_uint, CStr};
 use std::ptr::{null, null_mut};
 
+pub const GIT_DIFF_MAX_LINES: c_uint = 5000;
+
 /// text cut after max_lines lines, with a note of how many are left out
 /// (takes text, returns it or a new string)
 ///

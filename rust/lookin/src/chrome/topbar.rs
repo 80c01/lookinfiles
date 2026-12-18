@@ -47,13 +47,9 @@ type Gboolean = glib::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
-const SORT_COUNT: usize = 4;
-const EDITOR_MODE_NOTEPAD: c_int = 0;
-const EDITOR_MODE_VIM: c_int = 1;
-const EDITOR_MODE_EMACS: c_int = 2;
-const NAV_PREFIX_NONE: c_int = 0;
+use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS,
+                             SIDEBAR_VIEW_FILES, SORT_COUNT};
+use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 const HISTORY_MENU_MAX: c_uint = 15;
 const GDK_BUTTON_SECONDARY: c_uint = 3;
 
@@ -757,7 +753,7 @@ unsafe fn build_breadcrumbs(app: *mut AppData, crumbs: *mut Widget) {
 /// # Safety
 /// `app` is an AppData; main thread.
 pub unsafe extern "C" fn update_path_label(app: *mut AppData) {
-    const SORT_NAMES: [&CStr; SORT_COUNT] = [c"name", c"date", c"size", c"ext"];
+    const SORT_NAMES: [&CStr; SORT_COUNT as usize] = [c"name", c"date", c"size", c"ext"];
     let t = bar_get(app);
 
     if !t.path_label.is_null() {

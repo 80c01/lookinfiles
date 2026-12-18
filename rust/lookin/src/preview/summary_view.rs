@@ -29,8 +29,7 @@ const COLUMN_GAP: &CStr = c"    ";
 const INDENT: &CStr = c"  ";
 /// FONT_SCALE_TITLE of fonts.h: title of a preview card
 const FONT_SCALE_TITLE: f64 = 1.2;
-/// PREVIEW_SUMMARY_NAME_MAX of preview_summary.h
-const PREVIEW_SUMMARY_NAME_MAX: c_long = 40;
+use crate::preview::preview_summary::PREVIEW_SUMMARY_NAME_MAX;
 
 /// PreviewSummaryKind (preview_summary.h)
 const TITLE: c_int = 0;

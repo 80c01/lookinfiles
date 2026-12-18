@@ -225,7 +225,7 @@ fn open() {
         spin_until(buf, "before", app, 0);
         assert_eq!(glib::ffi::g_list_length((*app).editors), 1);
         let cap = (*(*app).editors).data as *mut EditorTab;
-        assert_eq!(g::gtk_text_buffer_get_char_count((*cap).buffer), EDIT_MAX_BYTES);
+        assert_eq!(g::gtk_text_buffer_get_char_count((*cap).buffer) as i64, EDIT_MAX_BYTES);
         // A text file: a tab with its text, named and with the remote path
         set_text(buf, "before");
         remote_open(app, c"open.txt", c"/virtual/er/open.txt");

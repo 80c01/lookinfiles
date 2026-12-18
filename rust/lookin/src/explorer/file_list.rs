@@ -43,12 +43,8 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 use crate::core::app_events::{APP_EVENT_LAYOUT_REBUILT, APP_EVENT_PREVIEW_STALE};
 
-/// SIDEBAR_VIEW_* (app_types.h)
-pub(crate) const SIDEBAR_VIEW_FILES: c_int = 0;
-pub(crate) const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
-pub(crate) const SIDEBAR_VIEW_NOTES: c_int = 2;
-pub(crate) const SIDEBAR_VIEW_REMOTE: c_int = 3;
-pub(crate) const SIDEBAR_VIEW_GAMES: c_int = 4;
+pub(crate) use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
+                                        SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 /// A level with more changes than this is rebuilt (one model change instead
 /// of many)
 const MERGE_MAX_CHANGES: c_uint = 64;

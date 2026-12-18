@@ -20,9 +20,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
-/// PathCopyKind of path_copy.h
-const PATH_COPY_NAME: c_int = 0;
-const PATH_COPY_RELATIVE: c_int = 1;
+use crate::core::path_copy::{PATH_COPY_NAME, PATH_COPY_RELATIVE};
 
 /// PreviewMenuAction
 const ACTION_COPY_VALUE_PATH: c_int = 0;

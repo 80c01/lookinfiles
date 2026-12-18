@@ -16,6 +16,15 @@ use std::ptr::null_mut;
 use gtk4::ffi::{GtkWidget, GtkWindow};
 use gtk4::glib::gobject_ffi as gobject;
 
+/// AppResponse
+pub const APP_RESPONSE_REJECT: c_int = -2;
+pub const APP_RESPONSE_OK: c_int = -5;
+pub const APP_RESPONSE_CANCEL: c_int = -6;
+pub const APP_RESPONSE_CLOSE: c_int = -7;
+pub const APP_RESPONSE_YES: c_int = -8;
+pub const APP_RESPONSE_NO: c_int = -9;
+pub const APP_RESPONSE_APPLY: c_int = -10;
+
 const RESPONSE_KEY: &CStr = c"app-dialog-response";
 /// The dialogs shown, on the overlay (a Box<Stack>)
 const STACK_KEY: &CStr = c"app-dialog-stack";

@@ -26,11 +26,10 @@ use std::ptr::{null, null_mut};
 
 type Row = *mut ExplorerRow;
 
-const MACHINE_WSL_ROW: &CStr = c"machine_wsl";
+pub const MACHINE_WSL_ROW: &CStr = c"machine_wsl";
 const WSL_DISTRO_ROW: &CStr = c"wsl_distro";
-const LOCAL_MACHINE_ROW: &CStr = c"local_machine";
-/// SIDEBAR_VIEW_REMOTE (app_types.h)
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
+use crate::explorer::local_machine::LOCAL_MACHINE_ROW;
+use crate::core::app_types::SIDEBAR_VIEW_REMOTE;
 
 /// The distributions listed (NULL until then), whether a listing runs or
 /// is done, whether the WSL row is collapsed (session only)

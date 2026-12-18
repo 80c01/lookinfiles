@@ -25,8 +25,7 @@ const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
 const DOMAIN: &CStr = c"lookinfiles";
-/// NAV_PREFIX_NONE
-const NAV_PREFIX_NONE: c_int = 0;
+use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 
 extern "C" {
     fn g_dgettext(domain: *const c_char, msgid: *const c_char) -> *const c_char;

@@ -19,6 +19,14 @@ use crate::core::ssh_process::{
 };
 use crate::core::vfs::{vfs_exec, vfs_is_remote, vfs_spawn};
 
+pub const DEEP_SEARCH_MAX_HITS: u32 = 1_000_000;
+
+/// DeepSearchState
+pub const DEEP_SEARCH_RUNNING: c_int = 0;
+pub const DEEP_SEARCH_STOPPED: c_int = 2;
+pub const DEEP_SEARCH_FULL: c_int = 3;
+pub const DEEP_SEARCH_NO_FOLDER: c_int = 4;
+
 const MAX_HITS: u64 = 1_000_000; // DEEP_SEARCH_MAX_HITS
 const MAX_COUNT: c_uint = 9999; // DEEP_SEARCH_MAX_COUNT
 const REMOTE_BATCH_FILES: usize = 256; // files whose content one grep searches

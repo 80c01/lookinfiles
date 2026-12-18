@@ -8,8 +8,7 @@ use crate::glib::{self, Gboolean, FALSE, TRUE};
 use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::null_mut;
 
-/// FILE_KIND_TEXT (app_types.h)
-const FILE_KIND_TEXT: c_int = 0;
+use crate::core::file_types::FILE_KIND_TEXT;
 
 /// Private to this file (app->preview_state)
 struct PreviewState {

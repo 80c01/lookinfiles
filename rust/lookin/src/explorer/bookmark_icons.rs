@@ -16,11 +16,8 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
-const PATH_KIND_UNKNOWN: c_int = 0;
-const PATH_KIND_DIR: c_int = 1;
-const PATH_KIND_FILE: c_int = 2;
-const PATH_KIND_MISSING: c_int = 3;
-const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
+use crate::core::path_kind::{PATH_KIND_DIR, PATH_KIND_FILE, PATH_KIND_MISSING, PATH_KIND_UNKNOWN};
+use crate::core::app_types::SIDEBAR_VIEW_BOOKMARKS;
 
 /// TRUE for a URL target ("https://..."), FALSE for a path
 ///

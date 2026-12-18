@@ -13,8 +13,7 @@ use crate::notes::notes_store::{notes_store_find_path, NoteItem, NotebookItem, N
 use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
 
-/// NOTE_TYPE_CANVAS (note_types.h)
-const NOTE_TYPE_CANVAS: c_int = 3;
+use crate::notes::note_types::NOTE_TYPE_CANVAS;
 
 type DescribeFunc =
     unsafe extern "C" fn(*mut AppData, *const c_char, *mut *mut c_char, *mut *mut c_char, *mut *mut c_char) -> Gboolean;

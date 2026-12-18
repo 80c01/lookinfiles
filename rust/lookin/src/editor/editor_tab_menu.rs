@@ -30,10 +30,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_double, c_int, c_void, CStr};
 use std::ptr::null_mut;
 
-/// PATH_COPY_* (path_copy.h)
-const PATH_COPY_NAME: c_int = 0;
-const PATH_COPY_RELATIVE: c_int = 1;
-const PATH_COPY_ABSOLUTE: c_int = 2;
+use crate::core::path_copy::{PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
 const G_CONNECT_SWAPPED: u32 = 2;
 
 struct TabMenuData {

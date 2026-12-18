@@ -57,8 +57,7 @@ const BREAKDOWN_MIN_WIDTH: c_int = 270;
 // AppEvent
 
 // GitFilterMode
-const GIT_FILTER_NONE: c_int = 0;
-const GIT_FILTER_REPO: c_int = 1;
+use crate::git::git_filter::{GIT_FILTER_NONE, GIT_FILTER_REPO};
 
 /// One reading of the tree: the scan lives as long as its worker
 struct ScanJob {

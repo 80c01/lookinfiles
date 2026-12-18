@@ -15,8 +15,7 @@ use gtk4::glib::ffi as glib;
 use std::ffi::{c_char, c_int};
 use std::ptr::null;
 
-/// FileKind (file_types.h)
-const FILE_KIND_IMAGE: c_int = 4;
+use crate::core::file_types::FILE_KIND_IMAGE;
 
 /// Rows decoded ahead, from the selection: going down first
 const NEIGHBOUR_OFFSETS: [c_int; 3] = [1, -1, 2];

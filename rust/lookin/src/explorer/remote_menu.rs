@@ -40,14 +40,11 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
-/// Row types (local_machine.h, machine_disks.h, machine_wsl.h, machine_containers.h)
-const LOCAL_DISKS_ROW: &CStr = c"machine_disks";
-const MACHINE_DISKS_ROW: &CStr = c"remote_disks";
-const MACHINE_DISK_ROW: &CStr = c"remote_disk";
-const MACHINE_WSL_ROW: &CStr = c"machine_wsl";
-const CONTAINERS_ROW: &CStr = c"containers";
-/// CONTAINER_RESTART (containers.h)
-const CONTAINER_RESTART: c_int = 2;
+use crate::explorer::local_machine::LOCAL_DISKS_ROW;
+use crate::explorer::machine_disks::{MACHINE_DISKS_ROW, MACHINE_DISK_ROW};
+use crate::explorer::machine_wsl::MACHINE_WSL_ROW;
+use crate::explorer::machine_containers::CONTAINERS_ROW;
+use crate::core::containers::CONTAINER_RESTART;
 const GDK_CONTROL_MASK: c_uint = 1 << 2;
 const KEY_RETURN: c_uint = 0xff0d;
 const KEY_KP_ENTER: c_uint = 0xff8d;

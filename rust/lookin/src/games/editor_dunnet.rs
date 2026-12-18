@@ -25,7 +25,7 @@ const FALSE: Gboolean = 0;
 
 const DUNNET_BUF_KEY: &CStr = c"dunnet-buffer-state";
 const DUNNET_BUFFER_NAME: &CStr = c"*dungeon*";
-const EDITOR_MODE_EMACS: c_int = 2;
+use crate::core::app_types::EDITOR_MODE_EMACS;
 
 struct DunnetBuffer {
     game: *mut DunnetState,

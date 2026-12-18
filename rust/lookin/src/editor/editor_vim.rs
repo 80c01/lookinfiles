@@ -53,20 +53,12 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
 // VimMode (vim_engine.h)
-const VIM_MODE_NORMAL: c_int = 0;
-const VIM_MODE_INSERT: c_int = 1;
-const VIM_MODE_REPLACE: c_int = 2;
-const VIM_MODE_VISUAL: c_int = 3;
-const VIM_MODE_VISUAL_LINE: c_int = 4;
-const VIM_MODE_VISUAL_BLOCK: c_int = 5;
-const VIM_MODE_CMDLINE: c_int = 6;
-const VIM_MODE_OPERATOR_PENDING: c_int = 7;
+use crate::vim::vim_engine::{VIM_MODE_CMDLINE, VIM_MODE_INSERT, VIM_MODE_NORMAL, VIM_MODE_OPERATOR_PENDING,
+                             VIM_MODE_REPLACE, VIM_MODE_VISUAL, VIM_MODE_VISUAL_BLOCK, VIM_MODE_VISUAL_LINE};
 
 // VimScroll (vim_engine.h)
-const VIM_SCROLL_CURSOR_CENTER: c_int = 0;
-const VIM_SCROLL_CURSOR_TOP: c_int = 1;
-const VIM_SCROLL_CURSOR_BOTTOM: c_int = 2;
-const VIM_SCROLL_LINES: c_int = 3;
+use crate::vim::vim_engine::{VIM_SCROLL_CURSOR_BOTTOM, VIM_SCROLL_CURSOR_CENTER, VIM_SCROLL_CURSOR_TOP,
+                             VIM_SCROLL_LINES};
 
 /// The views of a split file share one engine (one undo history,
 /// registers, mode, like Vim's windows on a buffer): kept on the buffer

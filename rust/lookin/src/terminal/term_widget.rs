@@ -25,6 +25,12 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 use std::sync::OnceLock;
 
+/// VtePtyFlags
+pub const VTE_PTY_DEFAULT: c_int = 0;
+
+/// VteFormat
+pub const VTE_FORMAT_TEXT: c_int = 1;
+
 type Gboolean = gffi::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
@@ -33,21 +39,10 @@ const TERM_SCROLLBACK: c_int = 10000;
 const WHEEL_LINES: c_double = 3.0;
 
 // vt_screen.h
-const VT_ATTR_BOLD: u16 = 1 << 0;
-const VT_ATTR_DIM: u16 = 1 << 1;
-const VT_ATTR_ITALIC: u16 = 1 << 2;
-const VT_ATTR_UNDERLINE: u16 = 1 << 3;
-const VT_ATTR_INVERSE: u16 = 1 << 5;
-const VT_ATTR_HIDDEN: u16 = 1 << 6;
-const VT_ATTR_STRIKE: u16 = 1 << 7;
-const VT_ATTR_WIDE_TAIL: u16 = 1 << 8;
-const VT_MODE_APP_CURSOR: c_uint = 1 << 0;
-const VT_MODE_BRACKETED_PASTE: c_uint = 1 << 1;
-const VT_MODE_ALT_SCREEN: c_uint = 1 << 2;
-const VT_MODE_CURSOR_HIDDEN: c_uint = 1 << 3;
-const VT_MODE_FOCUS_EVENTS: c_uint = 1 << 4;
-const VT_CHANGE_TITLE: c_uint = 1 << 0;
-const VT_CHANGE_BELL: c_uint = 1 << 1;
+use crate::terminal::vt_screen::{VT_ATTR_BOLD, VT_ATTR_DIM, VT_ATTR_HIDDEN, VT_ATTR_INVERSE, VT_ATTR_ITALIC,
+                                 VT_ATTR_STRIKE, VT_ATTR_UNDERLINE, VT_ATTR_WIDE_TAIL, VT_CHANGE_BELL,
+                                 VT_CHANGE_TITLE, VT_MODE_ALT_SCREEN, VT_MODE_APP_CURSOR,
+                                 VT_MODE_BRACKETED_PASTE, VT_MODE_CURSOR_HIDDEN, VT_MODE_FOCUS_EVENTS};
 
 /// VtCell (vt_screen.h), as the screen stores it
 #[repr(C)]

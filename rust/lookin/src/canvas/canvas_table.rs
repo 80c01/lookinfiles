@@ -16,6 +16,14 @@ use std::cell::Cell;
 use std::ffi::{c_int, c_ulong, c_void, CStr};
 use std::ptr::null_mut;
 
+/// CanvasTableAction
+pub const CANVAS_TABLE_ROW_ABOVE: c_int = 0;
+pub const CANVAS_TABLE_ROW_BELOW: c_int = 1;
+pub const CANVAS_TABLE_ROW_DELETE: c_int = 2;
+pub const CANVAS_TABLE_COL_LEFT: c_int = 3;
+pub const CANVAS_TABLE_COL_RIGHT: c_int = 4;
+pub const CANVAS_TABLE_COL_DELETE: c_int = 5;
+
 type Widget = gtk::GtkWidget;
 type Gboolean = gl::gboolean;
 const TRUE: Gboolean = 1;

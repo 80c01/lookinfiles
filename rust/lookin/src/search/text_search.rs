@@ -7,6 +7,22 @@ use std::io::Read;
 use std::ptr::null_mut;
 use crate::code::code_index::code_reference_free;
 
+/// Files listed
+pub const TEXT_SEARCH_MAX_FILES: u32 = 100000;
+
+/// Bytes read in all
+pub const TEXT_SEARCH_MAX_BYTES: u32 = 512 * 1024 * 1024;
+
+/// CODE_INDEX_MAX_FILE_BYTES
+pub const TEXT_SEARCH_MAX_FILE_BYTES: u32 = 4 * 1024 * 1024;
+
+/// CODE_INDEX_MAX_REFERENCES
+pub const TEXT_SEARCH_MAX_RESULTS: u32 = 5000;
+
+/// TextSearchStop
+pub const TEXT_SEARCH_MAX_RESULTS_HIT: c_int = 1;
+pub const TEXT_SEARCH_MAX_BYTES_HIT: c_int = 2;
+
 /// Limits (text_search.h, code_index.h)
 const MAX_BYTES: usize = 512 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;

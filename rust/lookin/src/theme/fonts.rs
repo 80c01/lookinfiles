@@ -4,6 +4,18 @@ use crate::glib::{self, cstr, strdup, Gboolean, MainThreadCell};
 use std::cell::UnsafeCell;
 use std::ffi::{c_char, c_int, CStr, CString};
 
+/// Fonts.h
+pub const FONT_UI: c_int = 0;
+pub const FONT_CODE: c_int = 1;
+
+/// FONT_UI, FONT_CODE
+pub const FONT_COUNT: usize = 2;
+
+pub const FONT_SCALE_H1: f64 = 2.0;
+pub const FONT_SCALE_H4: f64 = 1.0;
+pub const FONTS_MIN_SIZE: c_int = 6;
+pub const FONTS_MAX_SIZE: c_int = 72;
+
 const UI: usize = 0;
 const CODE: usize = 1;
 const COUNT: usize = 2;

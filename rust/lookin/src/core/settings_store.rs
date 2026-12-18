@@ -4,6 +4,37 @@ use crate::core::app_paths::app_config_dir;
 use crate::glib::{self, cstr, Gboolean, KeyFile, KEY_FILE_KEEP_COMMENTS};
 use std::ffi::{c_char, c_int, c_void, CStr};
 
+/// SettingsEditor
+pub const SETTINGS_EDITOR_NOTEPAD: c_int = 0;
+pub const SETTINGS_EDITOR_VIM: c_int = 1;
+pub const SETTINGS_EDITOR_EMACS: c_int = 2;
+
+pub const SETTINGS_MIN_WIDTH: c_int = 400;
+pub const SETTINGS_MIN_HEIGHT: c_int = 300;
+pub const SETTINGS_MAX_SIZE: c_int = 16384;
+pub const SETTINGS_MAX_COLUMN: c_int = 1000;
+pub const SETTINGS_MAX_TIMER_MINUTES: c_int = 1440;
+
+/// SettingsPanel
+pub const SETTINGS_PANEL_KEEP: c_int = 0;
+pub const SETTINGS_PANEL_SHOW: c_int = 1;
+pub const SETTINGS_PANEL_HIDE: c_int = 2;
+
+/// SettingsPlace
+pub const SETTINGS_PLACE_KEEP: c_int = 0;
+pub const SETTINGS_PLACE_BELOW: c_int = 1;
+pub const SETTINGS_PLACE_BESIDE: c_int = 2;
+
+/// SettingsSsh
+pub const SETTINGS_SSH_AUTO: c_int = 0;
+pub const SETTINGS_SSH_LIBSSH: c_int = 1;
+pub const SETTINGS_SSH_OPENSSH: c_int = 2;
+
+/// SettingsExpiry
+pub const SETTINGS_EXPIRY_RESTART: c_int = 0;
+pub const SETTINGS_EXPIRY_STOP: c_int = 1;
+pub const SETTINGS_EXPIRY_COUNT_ON: c_int = 2;
+
 const MIN_WIDTH: c_int = 400;
 const MIN_HEIGHT: c_int = 300;
 const MAX_SIZE: c_int = 16384;

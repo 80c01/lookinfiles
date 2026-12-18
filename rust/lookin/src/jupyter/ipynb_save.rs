@@ -33,9 +33,7 @@ extern "C" {
 }
 
 // AppResponse (dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
-const APP_RESPONSE_NO: c_int = -9;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK};
 
 unsafe fn doc(t: *mut IpynbTab) -> *mut IpynbDoc {
     (*t).doc.cast()

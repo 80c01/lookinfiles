@@ -17,7 +17,7 @@ const PT_UNICODE: u16 = 0x001F;
 const PT_BINARY: u16 = 0x0102;
 const PT_SYSTIME: u32 = 0x0040;
 
-const OLE_ENTRY_STORAGE: c_int = 1;
+use crate::office::ole_reader::OLE_ENTRY_STORAGE;
 const G_IO_ERROR_INVALID_DATA: c_int = 35;
 
 extern "C" {

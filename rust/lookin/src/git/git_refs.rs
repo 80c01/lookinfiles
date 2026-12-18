@@ -4,6 +4,12 @@
 use crate::glib::{self, cstr, strdup, GHashTable, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 
+/// GitRefKind
+pub const GIT_REF_HEAD: c_int = 0;
+pub const GIT_REF_BRANCH: c_int = 1;
+pub const GIT_REF_TAG: c_int = 2;
+pub const GIT_REF_REMOTE: c_int = 3;
+
 const REF_HEAD: c_int = 0;
 const REF_BRANCH: c_int = 1;
 const REF_TAG: c_int = 2;

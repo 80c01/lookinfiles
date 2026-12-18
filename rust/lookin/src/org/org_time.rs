@@ -4,6 +4,10 @@
 use crate::glib::{self, cstr, strdup, Gboolean, GDateTime};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 
+/// OrgTsField
+pub const ORG_TS_FIELD_DAY: c_int = 2;
+pub const ORG_TS_FIELD_MINUTE: c_int = 4;
+
 // OrgTsField
 const FIELD_YEAR: c_int = 0;
 const FIELD_MONTH: c_int = 1;

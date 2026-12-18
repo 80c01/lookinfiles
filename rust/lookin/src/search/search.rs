@@ -28,16 +28,10 @@ type Widget = gtk::GtkWidget;
 /// matches counted for the Emacs [n/total]
 const SEARCH_MAX_COUNT: c_int = 1000;
 
-/// NavStyle (nav_keys.h)
-const NAV_STYLE_VIM: c_int = 1;
-const NAV_STYLE_EMACS: c_int = 2;
-const NAV_STYLE_NOTEPAD: c_int = 0;
+use crate::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 
-/// NavSearchKey (nav_keys.h)
-const NAV_SEARCH_KEY_NEXT: c_int = 1;
-const NAV_SEARCH_KEY_PREV: c_int = 2;
-const NAV_SEARCH_KEY_ACCEPT: c_int = 3;
-const NAV_SEARCH_KEY_CANCEL: c_int = 4;
+use crate::explorer::nav_keys::{NAV_SEARCH_KEY_ACCEPT, NAV_SEARCH_KEY_CANCEL, NAV_SEARCH_KEY_NEXT,
+                                NAV_SEARCH_KEY_PREV};
 
 /// Search bar of the explorer or the preview, drawn like the search of an
 /// editor tab in the global mode: Notepad find bar, Emacs I-search

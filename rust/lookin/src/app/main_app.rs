@@ -67,12 +67,9 @@ use std::ptr::{null, null_mut};
 const TRUE: c_int = 1;
 const FALSE: c_int = 0;
 
-/// app_types.h, note_types.h
-const SIDEBAR_VIEW_NOTES: c_int = 2;
-const NOTE_TYPE_CANVAS: c_int = 3;
-const EDITOR_MODE_NOTEPAD: c_int = 0;
-const EDITOR_MODE_VIM: c_int = 1;
-const EDITOR_MODE_EMACS: c_int = 2;
+use crate::core::app_types::SIDEBAR_VIEW_NOTES;
+use crate::notes::note_types::NOTE_TYPE_CANVAS;
+use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 
 #[cfg(have_vte)]
 use crate::terminal::terminal::terminal_free;
@@ -287,7 +284,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
             return 0;
         } else if bytes == b"-V" || bytes == b"--version" {
             let mut out = std::io::stdout().lock();
-            let _ = writeln!(out, "{APP_NAME} {APP_VERSION}");
+            let _ = writeln!(out, "{} {APP_VERSION}", APP_NAME.to_string_lossy());
             let _ = out.flush();
             return 0;
         } else if bytes == b"-n" || bytes == b"--note" {
@@ -330,7 +327,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     }
 
     gffi::g_set_prgname(name.as_ptr());
-    let app_name = CString::new(APP_NAME).unwrap_or_default();
+    let app_name = APP_NAME.to_owned();
     gffi::g_set_application_name(app_name.as_ptr());
 
     // Force GTK 4 built-in Default dark theme to avoid GTK 3 system theme CSS errors

@@ -43,11 +43,10 @@ const FALSE: Gboolean = 0;
 const GIT_STASH_VIEW_KEY: &CStr = c"lookin-git-stash-view";
 /// Data of a row's box and of a menu: the GtkListItem / the row
 const GIT_STASH_ITEM_KEY: &CStr = c"lookin-git-stash-item";
-const GIT_DIFF_MAX_LINES: c_uint = 5000;
+use crate::git::git_diff_text::GIT_DIFF_MAX_LINES;
 const INVALID: c_uint = gtk::GTK_INVALID_LIST_POSITION;
 
-const NAV_STYLE_VIM: c_int = 1;
-const NAV_STYLE_EMACS: c_int = 2;
+use crate::widgets::panels::{NAV_STYLE_EMACS, NAV_STYLE_VIM};
 
 /// The groups of the list, in their order
 const GROUP_STASHES: usize = 0;

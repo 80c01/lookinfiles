@@ -15,8 +15,7 @@ use gtk4::pango::ffi as pango;
 use std::ffi::{c_char, CStr, CString};
 use std::ptr::null;
 
-/// TEXT_SCROLLBAR_CLEARANCE of app_types.h
-const TEXT_SCROLLBAR_CLEARANCE: i32 = 14;
+use crate::core::app_types::TEXT_SCROLLBAR_CLEARANCE;
 const PANGO_SCALE: i32 = 1024;
 const JUSTIFY_CENTER: i32 = 2;
 

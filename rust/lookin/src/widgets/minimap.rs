@@ -21,6 +21,8 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
+pub use crate::widgets::minimap_render::MINIMAP_TEXTURE_SOURCE;
+
 type Widget = gtk::GtkWidget;
 type Gboolean = glib::gboolean;
 const TRUE: Gboolean = 1;

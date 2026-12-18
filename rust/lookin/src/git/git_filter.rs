@@ -7,6 +7,11 @@ use std::ptr::null_mut;
 use crate::core::disk_scan::disk_scan_set_filter;
 use crate::git::git_utils::{find_git_root, git_list_files_by_kind, git_path_prefix};
 
+/// GitFilterMode
+pub const GIT_FILTER_NONE: c_int = 0;
+pub const GIT_FILTER_REPO: c_int = 1;
+pub const GIT_FILTER_IGNORED: c_int = 2;
+
 // GitFilterMode
 const MODE_NONE: c_int = 0;
 const MODE_REPO: c_int = 1;

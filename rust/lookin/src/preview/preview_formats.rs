@@ -145,8 +145,7 @@ extern "C" {
     ) -> Gboolean;
 }
 
-/// ARCHIVE_ENTRY_DIR
-const ARCHIVE_ENTRY_DIR: c_int = 1;
+use crate::formats::archive_listing::ARCHIVE_ENTRY_DIR;
 
 /// A string from GLib, freed with g_free() when dropped (NULL allowed)
 pub(crate) struct GStr(pub(crate) *mut c_char);

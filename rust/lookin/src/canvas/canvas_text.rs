@@ -13,6 +13,12 @@ use std::ptr::null_mut;
 
 use TagVal::{D, I, S};
 
+/// CanvasPreset
+pub const CANVAS_PRESET_H1: c_int = 0;
+pub const CANVAS_PRESET_H2: c_int = 1;
+pub const CANVAS_PRESET_BODY: c_int = 2;
+pub const CANVAS_PRESET_QUOTE: c_int = 3;
+
 type Gboolean = gl::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
@@ -38,7 +44,7 @@ const PRESET_BODY: c_int = 2;
 const PRESET_QUOTE: c_int = 3;
 
 // fonts.h
-const FONT_SCALE_H1: f64 = 2.0;
+use crate::theme::fonts::FONT_SCALE_H1;
 const FONT_SCALE_H2: f64 = 1.5;
 const FONT_SCALE_H3: f64 = 1.25;
 const FONT_SCALE_SMALL: f64 = 0.85;

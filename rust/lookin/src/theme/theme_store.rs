@@ -10,9 +10,10 @@ use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
-const FONT_COUNT: usize = 2;
-const FONTS_MIN_SIZE: i64 = 6;
-const FONTS_MAX_SIZE: i64 = 72;
+use crate::theme::fonts::{FONTS_MAX_SIZE, FONTS_MIN_SIZE, FONT_COUNT};
+
+/// Name of the default theme: the palette and font defaults
+pub const THEME_DEFAULT_NAME: &CStr = c"Dark Modern";
 const PAL_COUNT: c_int = crate::theme::palette::ROLES.len() as c_int;
 const DEFAULT_NAME: &[u8] = b"Dark Modern"; // THEME_DEFAULT_NAME
 /// Resource path of the bundled .ini files of themes/ (theme.gresource.xml,
@@ -391,7 +392,7 @@ unsafe fn parse_fonts_group(kf: *mut c_void, t: &mut Theme, error: *mut *mut c_v
             } else if key == size_key.to_bytes() {
                 known = true;
                 let (size, read) = glib::ascii_strtoll(&v);
-                if v.is_empty() || read != v.len() || !(FONTS_MIN_SIZE..=FONTS_MAX_SIZE).contains(&size) {
+                if v.is_empty() || read != v.len() || !((FONTS_MIN_SIZE as i64)..=(FONTS_MAX_SIZE as i64)).contains(&size) {
                     let range = format!(" is not a size in pixels ({FONTS_MIN_SIZE} to {FONTS_MAX_SIZE})");
                     return fail(error, &[&b"[Fonts] "[..], &key, b": ", &quoted(&v), range.as_bytes()].concat());
                 }
@@ -787,7 +788,7 @@ pub unsafe extern "C" fn theme_store_load_fonts(path: *const c_char, fonts: *mut
         }
         let mut error: *mut c_void = null_mut();
         let size = g_key_file_get_integer(kf, c"Fonts".as_ptr(), size_key.as_ptr(), &mut error);
-        if error.is_null() && (FONTS_MIN_SIZE..=FONTS_MAX_SIZE).contains(&(size as i64)) {
+        if error.is_null() && ((FONTS_MIN_SIZE as i64)..=(FONTS_MAX_SIZE as i64)).contains(&(size as i64)) {
             f.size[r] = size;
         }
         if !error.is_null() {

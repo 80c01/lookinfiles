@@ -28,8 +28,7 @@ use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 type Gboolean = glib::gboolean;
 
-/// PREVIEW_FOLD_AUTO, PREVIEW_FOLD_OPEN (preview_doc.h)
-const PREVIEW_FOLD_AUTO: c_int = 0;
+use crate::preview::preview_doc::PREVIEW_FOLD_AUTO;
 const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;
 /// PREVIEW_FOLD_MARK_OPEN (▾), PREVIEW_FOLD_MARK_CLOSED (▸)
 const MARK_OPEN: u32 = 0x25BE;

@@ -7,10 +7,13 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 use crate::git::git_lib::{git_lib_open, git_lib_patch_line};
 
+pub const GIT_CHANGE_GROUPS: usize = 3;
+
 /// GitChangeGroup
-const GIT_CHANGE_STAGED: c_int = 0;
-const GIT_CHANGE_UNSTAGED: c_int = 1;
-const GIT_CHANGE_UNTRACKED: c_int = 2;
+/// GitChangeGroup
+pub const GIT_CHANGE_STAGED: c_int = 0;
+pub const GIT_CHANGE_UNSTAGED: c_int = 1;
+pub const GIT_CHANGE_UNTRACKED: c_int = 2;
 
 /// GIT_CHANGE_MAX_SIZE
 const MAX_SIZE: i64 = 4 * 1024 * 1024;

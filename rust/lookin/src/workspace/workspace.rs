@@ -60,14 +60,8 @@ type Widget = gtk::GtkWidget;
 const TRUE: gffi::gboolean = 1;
 const FALSE: gffi::gboolean = 0;
 
-/// SIDEBAR_VIEW_* (app_types.h)
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
-const SIDEBAR_VIEW_NOTES: c_int = 2;
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
-/// SORT_NAME, SORT_COUNT (app_types.h)
-const SORT_NAME: c_int = 0;
-const SORT_COUNT: c_int = 4;
+use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES,
+                             SIDEBAR_VIEW_REMOTE, SORT_COUNT, SORT_NAME};
 /// SPLIT_SIDE_DEFAULT_SHARE (split_ratio.h)
 pub(crate) const SPLIT_SIDE_DEFAULT_SHARE: f64 = 0.25;
 

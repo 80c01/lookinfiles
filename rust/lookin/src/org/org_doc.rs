@@ -8,6 +8,11 @@ use std::collections::BTreeSet;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
+/// OrgFoldKind
+pub const ORG_FOLD_NONE: c_int = 0;
+pub const ORG_FOLD_HEADING: c_int = 1;
+pub const ORG_FOLD_DRAWER: c_int = 2;
+
 const TAGS_COLUMN: c_int = 77;
 const PLANNING_KW: [&[u8]; 3] = [b"CLOSED:", b"DEADLINE:", b"SCHEDULED:"];
 // OrgFoldKind

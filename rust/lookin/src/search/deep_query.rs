@@ -8,10 +8,14 @@ use std::ptr::null_mut;
 use crate::core::file_types::file_family_from_name;
 use crate::search::text_search::text_search_check;
 
+/// DeepKind of deep_query.h
+pub const DEEP_KIND_FILES: c_int = 1;
+pub const DEEP_KIND_FOLDERS: c_int = 2;
+
 // DeepKind
 const KIND_FILES: c_int = 1;
 const KIND_FOLDERS: c_int = 2;
-const FILE_FAMILY_COUNT: c_int = 8;
+use crate::core::file_types::FILE_FAMILY_COUNT;
 
 extern "C" {
     fn sscanf(s: *const c_char, format: *const c_char, ...) -> c_int;

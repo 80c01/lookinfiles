@@ -67,9 +67,7 @@ const TRANSPORT_OPENSSH: c_int = 0;
 const TRANSPORT_OPENSSH_MUX: c_int = 1;
 const TRANSPORT_LIBSSH: c_int = 2;
 // CodeLang
-const CODE_LANG_NONE: c_int = 0;
-const CODE_LANG_C: c_int = 1;
-const CODE_LANG_LAST: c_int = 27; // CODE_LANG_LATEX
+use crate::code::code_symbol::{CODE_LANG_C, CODE_LANG_LAST, CODE_LANG_NONE};
 
 const DOMAIN: &CStr = c"lookinfiles";
 

@@ -5,6 +5,31 @@ use crate::glib::Gboolean;
 use std::f64::consts::PI;
 use std::ffi::{c_int, c_uint};
 
+pub const CANVAS_DEFAULT_GRID: c_int = 16;
+
+/// CanvasAlignOp
+pub const CANVAS_ALIGN_LEFT: c_int = 0;
+pub const CANVAS_ALIGN_CENTER_H: c_int = 1;
+pub const CANVAS_ALIGN_RIGHT: c_int = 2;
+pub const CANVAS_ALIGN_TOP: c_int = 3;
+pub const CANVAS_ALIGN_MIDDLE_V: c_int = 4;
+pub const CANVAS_ALIGN_BOTTOM: c_int = 5;
+pub const CANVAS_DISTRIBUTE_H: c_int = 6;
+pub const CANVAS_DISTRIBUTE_V: c_int = 7;
+
+pub const CANVAS_LINE_PAD: c_int = 16;
+
+/// Distance from a point or segment middle of a selected line that grabs it
+pub const CANVAS_LINE_HANDLE: c_int = 8;
+
+/// Segments shorter than this have no middle handle
+pub const CANVAS_LINE_MID_MIN: c_int = 4 * CANVAS_LINE_HANDLE;
+
+/// CanvasOutline
+pub const CANVAS_OUTLINE_RECT: c_int = 0;
+pub const CANVAS_OUTLINE_ELLIPSE: c_int = 1;
+pub const CANVAS_OUTLINE_DIAMOND: c_int = 2;
+
 const SNAP_THRESHOLD: c_int = 6;
 const CURVE_SAMPLES: c_int = 24; // per segment, for bounds and distances
 

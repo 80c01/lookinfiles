@@ -9,11 +9,12 @@ use std::ptr::{null, null_mut};
 use crate::core::file_types::file_extension;
 use crate::core::vfs::{vfs_is_remote, vfs_list};
 
-/// DirScanSort
+/// Sort orders of the explorer (AppData sort_mode)
 pub const SORT_NAME: c_int = 0;
 pub const SORT_DATE: c_int = 1;
 pub const SORT_SIZE: c_int = 2;
 pub const SORT_EXT: c_int = 3;
+pub const SORT_COUNT: c_int = 4;
 
 /// DIR_SCAN_SELF
 const SELF: &CStr = c".";

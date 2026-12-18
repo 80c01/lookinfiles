@@ -92,18 +92,14 @@ type Widget = gtk::GtkWidget;
 const TRUE: c_int = 1;
 const FALSE: c_int = 0;
 
-/// APP_NAME, APP_ID of core/app_paths.h
-pub(crate) const APP_NAME: &str = "LookinFiles";
-const APP_ID: &CStr = c"io.github._80c01.LookinFiles";
+pub(crate) use crate::core::app_paths::APP_NAME;
+use crate::core::app_paths::APP_ID;
 /// APP_VERSION: the release version the Makefile passes (tools/version.sh),
 /// else the one of core/app_paths.h (rust/lookin/build.rs)
 pub(crate) const APP_VERSION: &str = env!("LOOKIN_APP_VERSION");
 
-/// app_types.h
-const PREVIEW_TEXT_PADDING_X: c_int = 10;
-const PREVIEW_TEXT_PADDING_Y: c_int = 6;
-const TEXT_SCROLLBAR_CLEARANCE: c_int = 14;
-const SORT_NAME: c_int = 0;
+use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, SORT_NAME,
+                             TEXT_SCROLLBAR_CLEARANCE};
 const GDK_BUTTON_PRIMARY: c_uint = 1;
 
 
@@ -223,7 +219,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     let window = gtk::gtk_window_new();
     frame_watch_attach(window); // LOOKIN_PROFILE: frame timings
     connect(window.cast(), c"destroy", on_window_destroy as *const (), main_loop.cast());
-    let title = crate::glib::cstring(format!("{APP_NAME} {APP_VERSION}").as_bytes());
+    let title = crate::glib::cstring(format!("{} {APP_VERSION}", APP_NAME.to_string_lossy()).as_bytes());
     gtk::gtk_window_set_title(window.cast(), title.as_ptr());
     gtk::gtk_window_set_default_icon_name(APP_ID.as_ptr());
     gtk::gtk_window_set_default_size(window.cast(), win_width, win_height);

@@ -8,6 +8,22 @@ use std::collections::VecDeque;
 use std::ffi::{c_char, c_int, c_uint, CString};
 use std::ptr::null;
 
+pub const VT_ATTR_BOLD: u16 = 1 << 0;
+pub const VT_ATTR_DIM: u16 = 1 << 1;
+pub const VT_ATTR_ITALIC: u16 = 1 << 2;
+pub const VT_ATTR_UNDERLINE: u16 = 1 << 3;
+pub const VT_ATTR_INVERSE: u16 = 1 << 5;
+pub const VT_ATTR_HIDDEN: u16 = 1 << 6;
+pub const VT_ATTR_STRIKE: u16 = 1 << 7;
+pub const VT_ATTR_WIDE_TAIL: u16 = 1 << 8;
+pub const VT_MODE_APP_CURSOR: c_uint = 1 << 0;
+pub const VT_MODE_BRACKETED_PASTE: c_uint = 1 << 1;
+pub const VT_MODE_ALT_SCREEN: c_uint = 1 << 2;
+pub const VT_MODE_CURSOR_HIDDEN: c_uint = 1 << 3;
+pub const VT_MODE_FOCUS_EVENTS: c_uint = 1 << 4;
+pub const VT_CHANGE_TITLE: c_uint = 1 << 0;
+pub const VT_CHANGE_BELL: c_uint = 1 << 1;
+
 const MAX_PARAMS: usize = 16;
 const MAX_STRING: usize = 4096; // OSC text kept (titles)
 

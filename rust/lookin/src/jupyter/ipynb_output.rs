@@ -30,15 +30,11 @@ const IMAGE_MAX_HEIGHT: c_int = 480;
 const TABLE_MAX_ROWS: c_uint = 200; // of a table's body; pandas shows 60 at most by default
 const CELL_MAX_CHARS: std::ffi::c_long = 60; // a longer cell is cut (whole in its tooltip)
 
-const FONT_UI: c_int = 0;
+use crate::theme::fonts::FONT_UI;
 
 // IpynbOutputKind (ipynb_doc.h)
-const IPYNB_OUTPUT_TEXT: c_int = 0;
-const IPYNB_OUTPUT_ERROR: c_int = 1;
-const IPYNB_OUTPUT_IMAGE: c_int = 2;
-const IPYNB_OUTPUT_MATH: c_int = 3;
-const IPYNB_OUTPUT_HTML: c_int = 4;
-const IPYNB_OUTPUT_MARKDOWN: c_int = 5;
+use crate::jupyter::ipynb_doc::{IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE,
+                                IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH, IPYNB_OUTPUT_TEXT};
 
 /// IpynbOutput (ipynb_doc.h): field for field
 #[repr(C)]

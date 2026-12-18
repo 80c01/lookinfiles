@@ -31,10 +31,7 @@ const LAUNCHER_KEY: &CStr = c"lookin-launcher-tab";
 const DOMAIN: &CStr = c"lookinfiles";
 
 // EditorMode
-const EDITOR_MODE_NOTEPAD: c_int = 0;
-const EDITOR_MODE_VIM: c_int = 1;
-const EDITOR_MODE_EMACS: c_int = 2;
-const EDITOR_MODE_ORGMODE: c_int = 3;
+use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 
 extern "C" {
     fn g_dgettext(domain: *const c_char, msgid: *const c_char) -> *const c_char;

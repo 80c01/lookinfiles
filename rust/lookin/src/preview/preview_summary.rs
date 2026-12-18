@@ -17,14 +17,16 @@ use std::ptr::{null, null_mut};
 use crate::core::file_types::file_family_name;
 use crate::explorer::explorer_row::{explorer_row_child, explorer_row_is, explorer_row_n_children};
 
+/// Item name column (longer names are not padded)
+pub const PREVIEW_SUMMARY_NAME_MAX: c_long = 40;
+
 const NAME_MAX: c_long = 40; // PREVIEW_SUMMARY_NAME_MAX
 const FIELD_WIDTH: c_long = 14; // label column of "Label: value" lines
 const KEY_WIDTH: c_long = 26; // key column of the shortcut lists
-const PREVIEW_BYTES: u64 = 64 * 1024;
-const NOTE_TYPE_CANVAS: c_int = 3;
-const FILE_FAMILY_OTHER: c_int = 7;
-const DEEP_KIND_FILES: c_int = 1;
-const DEEP_KIND_FOLDERS: c_int = 2;
+use crate::core::app_types::PREVIEW_BYTES;
+use crate::notes::note_types::NOTE_TYPE_CANVAS;
+use crate::core::file_types::FILE_FAMILY_OTHER;
+use crate::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
 const FILE_TEST_IS_DIR: c_int = 1 << 2;
 
 // PreviewSummaryKind
@@ -385,7 +387,7 @@ pub unsafe extern "C" fn preview_summary_canvas_lines(name: *const c_char, path:
     // Bounded read: a larger page is only opened in the Canvas tab
     let page = glib::take(g_build_filename(path, c"page.xml".as_ptr(), null::<c_char>())).unwrap_or_default();
     let page = std::ffi::OsStr::from_encoded_bytes_unchecked(&page);
-    let too_large = std::fs::metadata(page).is_ok_and(|m| m.len() > PREVIEW_BYTES);
+    let too_large = std::fs::metadata(page).is_ok_and(|m| m.len() > (PREVIEW_BYTES as u64));
     let doc: *mut CanvasDoc = if too_large { null_mut() } else { canvas_doc_load(path, null_mut()) };
     if !doc.is_null() {
         let kinds: Vec<c_int> = canvas_doc::blocks(doc).iter().map(|&b| (*b).kind).collect();

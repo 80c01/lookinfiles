@@ -43,9 +43,7 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
 // Case conversion modes (editor_modes.h)
-const CASE_LOWER: c_int = 0;
-const CASE_UPPER: c_int = 1;
-const CASE_CAPITALIZE: c_int = 3;
+use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_LOWER, CASE_UPPER};
 
 const ISEARCH_TAG: &CStr = c"emacs_isearch";
 const ISEARCH_LAZY_TAG: &CStr = c"emacs_isearch_lazy";

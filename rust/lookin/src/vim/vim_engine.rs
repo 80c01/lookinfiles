@@ -24,6 +24,22 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
 
+/// VimMode
+pub const VIM_MODE_NORMAL: c_int = 0;
+pub const VIM_MODE_INSERT: c_int = 1;
+pub const VIM_MODE_REPLACE: c_int = 2;
+pub const VIM_MODE_VISUAL: c_int = 3;
+pub const VIM_MODE_VISUAL_LINE: c_int = 4;
+pub const VIM_MODE_VISUAL_BLOCK: c_int = 5;
+pub const VIM_MODE_CMDLINE: c_int = 6;
+pub const VIM_MODE_OPERATOR_PENDING: c_int = 7;
+
+/// VimScroll
+pub const VIM_SCROLL_CURSOR_CENTER: c_int = 0;
+pub const VIM_SCROLL_CURSOR_TOP: c_int = 1;
+pub const VIM_SCROLL_CURSOR_BOTTOM: c_int = 2;
+pub const VIM_SCROLL_LINES: c_int = 3;
+
 pub type E = *mut VimEngine;
 pub type Gpointer = *mut c_void;
 

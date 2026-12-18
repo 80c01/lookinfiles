@@ -7,6 +7,9 @@ use std::ffi::{c_char, c_uint, c_void, CStr};
 use std::io::{Read, Seek, SeekFrom};
 use std::ptr::null_mut;
 
+/// Width of the field labels in elf_info_format() (values start one column after)
+pub const ELF_INFO_LABEL_WIDTH: usize = 14;
+
 /// Width of the field labels in elf_info_format()
 const LABEL_WIDTH: usize = 14;
 /// At most this many exported symbol names are kept (the count is exact)

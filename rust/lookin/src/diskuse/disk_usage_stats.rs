@@ -48,9 +48,7 @@ const AGE_COUNT: usize = 6;
 const KIND_COUNT: usize = 8;
 
 // GitFilterMode
-const GIT_FILTER_NONE: c_int = 0;
-const GIT_FILTER_REPO: c_int = 1;
-const GIT_FILTER_IGNORED: c_int = 2;
+use crate::git::git_filter::{GIT_FILTER_IGNORED, GIT_FILTER_NONE, GIT_FILTER_REPO};
 
 /// DiskExtension of disk_stats.h
 #[repr(C)]

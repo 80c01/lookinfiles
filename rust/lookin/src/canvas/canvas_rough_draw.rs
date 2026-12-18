@@ -22,8 +22,7 @@ const SHAPE_ARROW: c_int = 5;
 const SHAPE_FREEHAND: c_int = 6;
 const FILL_SOLID: c_int = 1;
 const FILL_SKETCH: c_int = 2;
-const CANVAS_LINE_PAD: f64 = 16.0;
-const CANVAS_LINE_MID_MIN: f64 = 32.0;
+use crate::canvas::canvas_geometry::{CANVAS_LINE_MID_MIN, CANVAS_LINE_PAD};
 
 /// Resolve color string (e.g. "accent", "danger", "muted", "fg") to RGB
 unsafe fn resolve_color(name: *const c_char) -> (f64, f64, f64) {
@@ -159,7 +158,7 @@ fn max0(v: f64) -> f64 {
 
 fn point_map_get(m: &PointMap, i: usize) -> (f64, f64) {
     let p = &m.pts[i];
-    let pad = CANVAS_LINE_PAD;
+    let pad = CANVAS_LINE_PAD as f64;
     (canvas_map_coord(p.x, m.bx, m.bw, pad, max0(m.width - 2.0 * pad)),
      canvas_map_coord(p.y, m.by, m.bh, pad, max0(m.height - 2.0 * pad)))
 }
@@ -394,7 +393,7 @@ pub unsafe extern "C" fn canvas_rough_draw_line_handles(cr: *mut cairo::cairo_t,
     let (br, bg, bb) = rgb(PAL_BG_VIEW as c_int);
     cairo::cairo_set_line_width(cr, 1.5);
     for i in 0..n - 1 {
-        if (xy[2 * i + 2] - xy[2 * i]).hypot(xy[2 * i + 3] - xy[2 * i + 1]) < CANVAS_LINE_MID_MIN {
+        if (xy[2 * i + 2] - xy[2 * i]).hypot(xy[2 * i + 3] - xy[2 * i + 1]) < CANVAS_LINE_MID_MIN as f64 {
             continue;
         }
         let (mut x, mut y) = (0.0, 0.0);

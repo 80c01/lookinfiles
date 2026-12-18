@@ -5,7 +5,6 @@ use crate::support::app::gstr;
 use crate::support::{borrowed, cstr, owned, set_contents, tmp_dir, Suite};
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_doc::{canvas_doc_export_markdown, canvas_doc_export_path, canvas_doc_to_markdown};
-use lookin::canvas::canvas_page_private::*;
 use lookin::glib::{array_items, ptr_array_items};
 use std::ffi::{c_char, c_void};
 use std::path::{Path, PathBuf};

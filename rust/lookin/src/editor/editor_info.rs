@@ -20,8 +20,7 @@ use std::ptr::{null, null_mut};
 
 const PLACE_KEY: &CStr = c"editor-info-place";
 
-const LSP_SEVERITY_ERROR: c_int = 1;
-const LSP_SEVERITY_WARNING: c_int = 2;
+use crate::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING};
 
 /// EditorInfo
 #[repr(C)]

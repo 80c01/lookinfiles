@@ -23,17 +23,13 @@ use gtk4::cairo::ffi as cairo_ffi;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
 
-/// app_types.h
-const PREVIEW_TEXT_PADDING_X: c_int = 10;
-const TEXT_SCROLLBAR_CLEARANCE: c_int = 14;
+use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, TEXT_SCROLLBAR_CLEARANCE};
 /// fonts.h
 const FONT_SCALE_TITLE: f64 = 1.2;
-const FONT_SCALE_H1: f64 = 2.0;
+use crate::theme::fonts::FONT_SCALE_H1;
 const FONT_SCALE_H2: f64 = 1.5;
 const FONT_SCALE_H3: f64 = 1.25;
-/// PreviewDocFormat
-const PREVIEW_DOC_HTML: c_int = 1;
-const PREVIEW_DOC_MARKDOWN: c_int = 2;
+use crate::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 /// PreviewStyle
 const STYLE_FONT: c_int = 33;
 const STYLE_FAMILY: c_int = 37;

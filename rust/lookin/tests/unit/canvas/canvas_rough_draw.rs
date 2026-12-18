@@ -9,7 +9,6 @@ use crate::support::display::no_display;
 use crate::support::{setenv, Suite};
 use gtk4::cairo::ffi as cairo;
 use lookin::canvas::canvas_doc::*;
-use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_rough_draw::*;
 use lookin::glib::{array_from, g_array_unref};
 use lookin::theme::palette::palette_rgb;

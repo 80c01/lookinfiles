@@ -11,6 +11,8 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CString};
 use std::ptr::{null, null_mut};
 use std::sync::{Mutex, MutexGuard};
 
+pub const DISK_SIZE_COUNT: usize = 10;
+
 #[path = "disk_scan_tree.rs"]
 mod tree;
 pub use tree::*;

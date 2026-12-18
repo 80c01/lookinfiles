@@ -47,9 +47,7 @@ const CARD_MAX_WIDTH: c_int = 620;
 const CARD_MIN_WIDTH: c_int = 160;
 const CARD_MAX_HEIGHT: c_int = 320;
 const HELP_KEY: &CStr = c"code-help";
-/// EditorMode: EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE
-const EDITOR_MODE_EMACS: c_int = 2;
-const EDITOR_MODE_ORGMODE: c_int = 3;
+use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CardKind {

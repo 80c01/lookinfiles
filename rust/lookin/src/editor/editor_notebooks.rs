@@ -23,17 +23,11 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
 // PaneZone (pane_geometry.h)
-const PANE_ZONE_CENTER: c_int = 0;
-const PANE_ZONE_LEFT: c_int = 1;
-const PANE_ZONE_RIGHT: c_int = 2;
-const PANE_ZONE_TOP: c_int = 3;
-const PANE_ZONE_BOTTOM: c_int = 4;
+use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT,
+                                    PANE_ZONE_TOP};
 
 // PaneDirection (pane_geometry.h)
-const PANE_DIR_RIGHT: c_int = 0;
-const PANE_DIR_LEFT: c_int = 1;
-const PANE_DIR_UP: c_int = 2;
-const PANE_DIR_DOWN: c_int = 3;
+use crate::widgets::pane_geometry::{PANE_DIR_DOWN, PANE_DIR_LEFT, PANE_DIR_RIGHT, PANE_DIR_UP};
 
 const MOVABLE_PAGE_KEY: &CStr = c"editor-movable-page";
 const PAGE_FILE_KEY: &CStr = c"editor-page-file";

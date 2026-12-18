@@ -2,7 +2,6 @@
 
 use crate::support::Suite;
 use lookin::canvas::canvas_geometry::*;
-use lookin::canvas::canvas_page_private::*;
 use std::ffi::c_int;
 use std::ptr::null;
 

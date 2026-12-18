@@ -17,6 +17,11 @@ use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
+pub use crate::canvas::canvas_page_private::{CANVAS_TOOL_ARROW, CANVAS_TOOL_COUNT, CANVAS_TOOL_DIAMOND,
+                                             CANVAS_TOOL_ELLIPSE, CANVAS_TOOL_ERASER, CANVAS_TOOL_LINE,
+                                             CANVAS_TOOL_PENCIL, CANVAS_TOOL_RECT, CANVAS_TOOL_SELECT,
+                                             CANVAS_TOOL_TABLE, CANVAS_TOOL_TEXT};
+
 type Widget = gtk::GtkWidget;
 type Gboolean = gl::gboolean;
 const TRUE: Gboolean = 1;

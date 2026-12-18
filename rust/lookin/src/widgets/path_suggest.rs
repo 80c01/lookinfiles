@@ -11,13 +11,19 @@ use gtk4::glib;
 use gtk4::glib::translate::{from_glib_borrow, Borrowed, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::gobject_ffi as gobject;
 use crate::theme::icons::{file_type_image_set, glyph_image_new, glyph_image_set, icon_image_new};
+
+/// PathSuggestKind
+pub const PATH_SUGGEST_FOLDERS: c_int = 0;
+pub const PATH_SUGGEST_PROGRAMS: c_int = 1;
+
+pub const PATH_SUGGEST_MAX: c_uint = 50;
 
 const SUGGEST_KEY: &CStr = c"lookin-path-suggest";
 /// Entries read from one folder

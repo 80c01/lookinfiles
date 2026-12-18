@@ -38,13 +38,8 @@ const SAVE_DELAY_MS: c_uint = 600;
 const VIEW_KEY: &CStr = c"lookin-debug-config-view";
 const FIELD_KEY: &CStr = c"debug-field";
 const MAX_FOUND: u32 = 30;
-/// PATH_SUGGEST_MAX, PATH_SUGGEST_FOLDERS, PATH_SUGGEST_PROGRAMS
-const PATH_SUGGEST_MAX: c_uint = 50;
-const PATH_SUGGEST_FOLDERS: c_int = 0;
-const PATH_SUGGEST_PROGRAMS: c_int = 1;
-/// DebugKind
-const DEBUG_KIND_NONE: c_int = 0;
-const DEBUG_KIND_PYTHON: c_int = 2;
+use crate::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_MAX, PATH_SUGGEST_PROGRAMS};
+use crate::debug::debug_launch::{DEBUG_KIND_NONE, DEBUG_KIND_PYTHON};
 
 extern "C" {
     fn g_find_program_in_path(program: *const c_char) -> *mut c_char;

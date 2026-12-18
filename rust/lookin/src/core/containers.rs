@@ -4,6 +4,14 @@
 use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int, c_void};
 
+/// ContainerAction
+pub const CONTAINER_START: c_int = 0;
+pub const CONTAINER_STOP: c_int = 1;
+pub const CONTAINER_RESTART: c_int = 2;
+
+/// Exit status of containers_list_command() when the program is missing
+pub const CONTAINERS_MISSING: c_int = 127;
+
 const PODMAN: c_int = 1;
 const ENGINE_COUNT: c_int = 2;
 

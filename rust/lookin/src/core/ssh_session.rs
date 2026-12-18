@@ -8,6 +8,13 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::null_mut;
 use std::sync::Mutex;
 
+/// SshArgvFlags
+pub const SSH_ARGV_TTY: c_int = 1;
+pub const SSH_ARGV_NO_MUX: c_int = 4;
+
+/// SshTransport
+pub const SSH_TRANSPORT_LIBSSH: c_int = 2;
+
 #[cfg(have_libssh)]
 use super::ssh_link::{ssh_link_enabled, ssh_link_lookup, ssh_link_open_channel_sync, ssh_link_set_enabled, ssh_link_unref, SshLink};
 #[cfg(have_libssh)]

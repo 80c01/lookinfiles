@@ -24,14 +24,10 @@ pub(crate) const MAX_RENDER_PAGES: c_int = 20;
 pub(crate) const PAGE_SCALE_KEY: &CStr = c"pdf-page-scale";
 /// Bookmarks read for the tagbar at most
 const MAX_BOOKMARKS: usize = 2000;
-/// PREVIEW_BYTES (app_types.h)
-pub(crate) const PREVIEW_BYTES: usize = 64 * 1024;
-/// MINIMAP_TEXTURE_SOURCE, MINIMAP_SOURCE_WIDTH (minimap.h)
-const MINIMAP_TEXTURE_SOURCE: &CStr = c"minimap-source";
+pub(crate) use crate::core::app_types::PREVIEW_BYTES;
+use crate::widgets::minimap::MINIMAP_TEXTURE_SOURCE;
 const MINIMAP_SOURCE_WIDTH: c_int = 2 * crate::widgets::minimap_render::MINIMAP_WIDTH;
-/// PsSource (ps_convert.h)
-const PS_SOURCE_POSTSCRIPT: c_int = 0;
-const PS_SOURCE_DVI: c_int = 1;
+use crate::preview::ps_convert::{PS_SOURCE_DVI, PS_SOURCE_POSTSCRIPT};
 /// PopplerActionType, PopplerDestType (poppler-action.h)
 const POPPLER_ACTION_GOTO_DEST: c_int = 2;
 const POPPLER_DEST_NAMED: c_int = 9;

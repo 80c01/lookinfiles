@@ -18,7 +18,7 @@ const MAX_PICTURE: usize = 16 * 1024 * 1024;
 const MAX_DEPTH: usize = 96;
 const MAX_LEVELS: usize = 9;
 const EMU_PER_PT: f64 = 12700.0;
-const SLIDE_NO_COLOR: u32 = 0xFFFF_FFFF;
+use crate::office::slide_render::SLIDE_NO_COLOR;
 
 // Scheme colours
 const C_DK1: usize = 0;
@@ -30,13 +30,9 @@ const KIND_BODY: usize = 1;
 const KIND_OTHER: usize = 2;
 
 // SlideAlign, SlideAnchor, SlideGeometry, SlidePathOp (slide_render.h)
-const SLIDE_ALIGN_LEFT: c_int = 0;
-const SLIDE_ALIGN_CENTER: c_int = 1;
-const SLIDE_ALIGN_RIGHT: c_int = 2;
-const SLIDE_ALIGN_JUSTIFY: c_int = 3;
-const SLIDE_ANCHOR_TOP: c_int = 0;
-const SLIDE_ANCHOR_MIDDLE: c_int = 1;
-const SLIDE_ANCHOR_BOTTOM: c_int = 2;
+use crate::office::slide_render::{SLIDE_ALIGN_CENTER, SLIDE_ALIGN_JUSTIFY, SLIDE_ALIGN_LEFT,
+                                  SLIDE_ALIGN_RIGHT, SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE,
+                                  SLIDE_ANCHOR_TOP};
 const GEOM_RECT: c_int = 0;
 const GEOM_ROUND_RECT: c_int = 1;
 const GEOM_ELLIPSE: c_int = 2;

@@ -17,7 +17,7 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use gtk4::pango::ffi as pango;
 use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_char, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
 type Widget = gtk::GtkWidget;
@@ -28,9 +28,7 @@ const FALSE: Gboolean = 0;
 const GIT_COMMIT_BOX_KEY: &CStr = c"lookin-git-commit-box";
 
 // GitWriteOp
-const GIT_WRITE_COMMIT: c_int = 3;
-const GIT_WRITE_AMEND: c_int = 4;
-const GIT_WRITE_HEAD_MESSAGE: c_int = 5;
+use crate::git::git_stage::{GIT_WRITE_AMEND, GIT_WRITE_COMMIT, GIT_WRITE_HEAD_MESSAGE};
 
 /// After a commit: its short hash
 pub type GitCommittedFunc = Option<unsafe extern "C" fn(short_id: *const c_char, data: *mut c_void)>;

@@ -29,7 +29,7 @@ type Widget = gtk::GtkWidget;
 type Gboolean = gffi::gboolean;
 
 const RESPONSE_RUN: c_int = 1;
-const APP_RESPONSE_CANCEL: c_int = -6;
+use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 
 mod imp {
     use super::*;

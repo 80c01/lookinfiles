@@ -42,17 +42,10 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
-/// SIDEBAR_VIEW_FILES (app_types.h)
-const SIDEBAR_VIEW_FILES: c_int = 0;
-/// FILE_KIND_BINARY (file_types.h)
-const FILE_KIND_BINARY: c_int = 8;
-/// PATH_COPY_* (path_copy.h)
-const PATH_COPY_NAME: c_int = 0;
-const PATH_COPY_RELATIVE: c_int = 1;
-const PATH_COPY_ABSOLUTE: c_int = 2;
-/// NAV_STYLE_* (nav_keys.h)
-const NAV_STYLE_VIM: c_int = 1;
-const NAV_STYLE_EMACS: c_int = 2;
+use crate::core::app_types::SIDEBAR_VIEW_FILES;
+use crate::core::file_types::FILE_KIND_BINARY;
+use crate::core::path_copy::{PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
+use crate::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_VIM};
 const GDK_BUTTON_SECONDARY: c_uint = 3;
 
 #[derive(Clone, Copy, PartialEq)]

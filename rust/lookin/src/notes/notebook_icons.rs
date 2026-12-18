@@ -2,6 +2,9 @@
 
 use std::ffi::{c_char, CStr};
 
+pub const NOTEBOOK_ICON_DEFAULT: &std::ffi::CStr = c"notebook";
+pub const BOOKMARK_FOLDER_ICON_DEFAULT: &CStr = c"folder";
+
 /// A static C string pointer that can live in a static
 #[repr(transparent)]
 pub struct StaticStr(*const c_char);

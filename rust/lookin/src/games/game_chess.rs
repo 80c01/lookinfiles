@@ -25,7 +25,7 @@ type Gboolean = glib::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-const FONT_UI: c_int = 0; // fonts.h
+use crate::theme::fonts::FONT_UI;
 
 const PIECE_PAWN: i32 = 1;
 const PIECE_KNIGHT: i32 = 2;

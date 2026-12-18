@@ -18,7 +18,7 @@ const DEFAULT_W_INT: i32 = 160;
 const DEFAULT_H: i32 = 100;
 const CLICK_SIZE: i32 = 6; // a drag smaller than this is a click
 const PENCIL_STEP: f64 = 2.0; // pencil points closer than this are dropped
-const CANVAS_LINE_PAD: i32 = 16;
+use crate::canvas::canvas_geometry::CANVAS_LINE_PAD;
 
 const POINT_SIZE: c_uint = std::mem::size_of::<CanvasPoint>() as c_uint;
 

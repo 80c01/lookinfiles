@@ -24,7 +24,7 @@ type Widget = gtk::GtkWidget;
 type Gboolean = glib::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
-const FONT_UI: c_int = 0; // fonts.h
+use crate::theme::fonts::FONT_UI;
 
 // (untyped, as the other modules declare them)
 extern "C" {

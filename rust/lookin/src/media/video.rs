@@ -21,8 +21,7 @@ const TRUE: gl::gboolean = 1;
 const FALSE: gl::gboolean = 0;
 const USEC_PER_SEC: i64 = 1_000_000;
 const SEEK_STEP_US: i64 = 5 * USEC_PER_SEC;
-/// FILE_KIND_VIDEO (file_types.h)
-const FILE_KIND_VIDEO: c_int = 6;
+use crate::core::file_types::FILE_KIND_VIDEO;
 const GDK_KEY_LEFT: c_uint = 0xff51;
 const GDK_KEY_RIGHT: c_uint = 0xff53;
 

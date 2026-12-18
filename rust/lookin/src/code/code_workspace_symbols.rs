@@ -44,8 +44,7 @@ const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
 const RESPONSE_GO: c_int = 1;
-/// APP_RESPONSE_CANCEL
-const APP_RESPONSE_CANCEL: c_int = -6;
+use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 const DEBOUNCE_MS: c_uint = 120;
 const MAX_RESULTS: c_uint = 200;
 /// CODE_SYM_N_KINDS

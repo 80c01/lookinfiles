@@ -46,10 +46,8 @@ const KERNEL_BUSY: c_int = 3;
 const KERNEL_DEAD: c_int = 4;
 
 // AppResponse (dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
-/// PATH_SUGGEST_PROGRAMS
-const PATH_SUGGEST_PROGRAMS: c_int = 1;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+use crate::widgets::path_suggest::PATH_SUGGEST_PROGRAMS;
 
 /// The last run of a cell (t->timings)
 #[repr(C)]

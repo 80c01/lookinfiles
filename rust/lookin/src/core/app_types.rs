@@ -10,6 +10,34 @@ use gtk4::gio::ffi::GCancellable;
 use gtk4::glib::ffi::{GHashTable, GList, GMainLoop, GPtrArray};
 use std::ffi::{c_char, c_int, c_void};
 
+/// Above 512 KB: preview only
+pub const PREVIEW_THRESHOLD: i64 = 512 * 1024;
+
+/// First 64 KB loaded
+pub const PREVIEW_BYTES: usize = 64 * 1024;
+
+/// Minimap width in pixels
+pub const MINIMAP_WIDTH: c_int = 110;
+
+/// Text viewer padding in pixels for text/code preview
+pub const PREVIEW_TEXT_PADDING_X: c_int = 10;
+pub const PREVIEW_TEXT_PADDING_Y: c_int = 6;
+pub const SIDEBAR_VIEW_FILES: c_int = 0;
+pub const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
+pub const SIDEBAR_VIEW_NOTES: c_int = 2;
+pub const SIDEBAR_VIEW_REMOTE: c_int = 3;
+
+/// App_types.h
+pub const SIDEBAR_VIEW_GAMES: c_int = 4;
+
+/// EditorMode
+pub const EDITOR_MODE_NOTEPAD: c_int = 0;
+pub const EDITOR_MODE_VIM: c_int = 1;
+pub const EDITOR_MODE_EMACS: c_int = 2;
+pub const EDITOR_MODE_ORGMODE: c_int = 3;
+pub use crate::explorer::dir_scan::{SORT_COUNT, SORT_DATE, SORT_EXT, SORT_NAME, SORT_SIZE};
+pub const TEXT_SCROLLBAR_CLEARANCE: c_int = 14;
+
 /// MAX_VIRTUAL_LAYOUTS
 pub const MAX_VIRTUAL_LAYOUTS: usize = 8;
 

@@ -6,6 +6,25 @@ use crate::glib::{self, cstr, is_space, Gboolean};
 use std::ffi::{c_char, c_int, CStr};
 use crate::core::text_encoding::text_encoding_detect;
 
+/// FileKind
+pub const FILE_KIND_TEXT: c_int = 0;
+pub const FILE_KIND_MARKDOWN: c_int = 1;
+pub const FILE_KIND_HTML: c_int = 2;
+pub const FILE_KIND_ORG: c_int = 3;
+pub const FILE_KIND_IMAGE: c_int = 4;
+pub const FILE_KIND_PDF: c_int = 5;
+pub const FILE_KIND_VIDEO: c_int = 6;
+pub const FILE_KIND_AUDIO: c_int = 7;
+pub const FILE_KIND_BINARY: c_int = 8;
+pub const FILE_KIND_PRESENTATION: c_int = 12;
+
+/// Number of leading bytes file_kind_detect() needs
+pub const FILE_SNIFF_BYTES: usize = 4096;
+
+/// FileFamily
+pub const FILE_FAMILY_OTHER: c_int = 7;
+pub const FILE_FAMILY_COUNT: c_int = 8;
+
 // FileKind
 const TEXT: c_int = 0;
 const MARKDOWN: c_int = 1;

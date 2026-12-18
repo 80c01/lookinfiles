@@ -17,7 +17,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
-const FONT_CODE: c_int = 1;
+use crate::theme::fonts::FONT_CODE;
 const FONT_SCALE_CODE: f64 = 0.92;
 
 macro_rules! callback {

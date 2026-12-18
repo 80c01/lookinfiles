@@ -9,11 +9,10 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, CStr, CString};
 use std::ptr::null;
 
-/// FONT_SCALE_* of theme/fonts.h
-pub const FONT_SCALE_H1: f64 = 2.0;
+pub use crate::theme::fonts::FONT_SCALE_H1;
 pub const FONT_SCALE_H2: f64 = 1.5;
 pub const FONT_SCALE_H3: f64 = 1.25;
-pub const FONT_SCALE_H4: f64 = 1.0;
+pub use crate::theme::fonts::FONT_SCALE_H4;
 pub const FONT_SCALE_H5: f64 = 0.875;
 pub const FONT_SCALE_H6: f64 = 0.85;
 pub const FONT_SCALE_SMALL: f64 = 0.85;

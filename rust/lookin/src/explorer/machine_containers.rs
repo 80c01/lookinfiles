@@ -35,22 +35,16 @@ use std::ptr::{null, null_mut};
 
 type Row = *mut ExplorerRow;
 
-const CONTAINERS_ROW: &CStr = c"containers";
+pub const CONTAINERS_ROW: &CStr = c"containers";
 const CONTAINER_ROW: &CStr = c"container";
 const CONTAINER_HINT_ROW: &CStr = c"container_hint";
-const LOCAL_MACHINE_ROW: &CStr = c"local_machine";
+use crate::explorer::local_machine::LOCAL_MACHINE_ROW;
 /// CONTAINER_ENGINE_COUNT, CONTAINER_START / STOP / RESTART,
 /// CONTAINERS_MISSING (containers.h)
 const ENGINE_COUNT: c_int = 2;
-const CONTAINER_START: c_int = 0;
-const CONTAINER_STOP: c_int = 1;
-const CONTAINER_RESTART: c_int = 2;
-const CONTAINERS_MISSING: c_int = 127;
-/// SSH_ARGV_TTY | SSH_ARGV_NO_MUX (ssh_session.h)
-const SSH_ARGV_TTY: c_int = 1;
-const SSH_ARGV_NO_MUX: c_int = 4;
-/// SIDEBAR_VIEW_REMOTE (app_types.h)
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
+use crate::core::containers::{CONTAINERS_MISSING, CONTAINER_RESTART, CONTAINER_START, CONTAINER_STOP};
+use crate::core::ssh_session::{SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
+use crate::core::app_types::SIDEBAR_VIEW_REMOTE;
 
 /// What is known of one engine on one machine
 #[derive(Default)]

@@ -36,8 +36,7 @@ const TAB_DROP_KEY: &CStr = c"tab-drop";
 const INTERNAL_DRAG_KEY: &CStr = c"tab-drop-internal-drag";
 const INSERT_BAR_WIDTH: f64 = 3.0;
 
-/// PaneZone
-const PANE_ZONE_CENTER: c_int = 0;
+use crate::widgets::pane_geometry::PANE_ZONE_CENTER;
 
 pub type TabDropFunc = Option<unsafe extern "C" fn(*mut Notebook, *mut Widget, c_int, c_int, *mut c_void)>;
 pub type TabDragDoneFunc = Option<unsafe extern "C" fn(*mut Notebook, *mut c_void)>;

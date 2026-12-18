@@ -32,9 +32,7 @@ pub const PREVIEW_FULL_PAGES: c_int = 1;
 pub const PREVIEW_FULL_SLIDES: c_int = 2;
 
 
-/// APP_RESPONSE_* (dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 struct PreviewFull {
     app: *mut AppData,

@@ -39,10 +39,8 @@ const FALSE: Gboolean = 0;
 const CODE_NAV_HISTORY: c_uint = 100;
 /// CODE_LANG_NONE
 const LANG_NONE: c_int = 0;
-/// EDITOR_MODE_ORGMODE
-const EDITOR_MODE_ORGMODE: c_int = 3;
-/// FILE_KIND_TEXT
-const FILE_KIND_TEXT: c_int = 0;
+use crate::core::app_types::EDITOR_MODE_ORGMODE;
+use crate::core::file_types::FILE_KIND_TEXT;
 
 /// CodeNavMessageFunc
 pub type CodeNavMessageFunc = Option<unsafe extern "C" fn(tab: *mut EditorTab, message: *const c_char)>;

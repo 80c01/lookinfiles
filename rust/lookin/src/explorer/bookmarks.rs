@@ -17,8 +17,7 @@ use crate::explorer::explorer_row::{explorer_row_append, explorer_row_append_con
                                     explorer_row_find, explorer_row_is, explorer_row_n_children, explorer_row_set_badge,
                                     explorer_row_set_bm_id, explorer_row_set_glyph, ExplorerRow};
 use crate::explorer::explorer_tree::{explorer_tree_clear, explorer_tree_get_root, explorer_tree_set_expanded};
-use crate::explorer::file_list::SIDEBAR_VIEW_BOOKMARKS;
-use crate::explorer::file_list::SIDEBAR_VIEW_FILES;
+use crate::explorer::file_list::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 use crate::explorer::tree_nav::{reveal_row, reveal_row_quietly, select_first_row,
                                 tree_nav_block_selection_handler, tree_nav_selected, tree_nav_unblock_selection_handler};
 use crate::gettext::{ntr, tr_static};
@@ -38,11 +37,8 @@ extern "C" {
     fn g_log(domain: *const c_char, level: c_int, format: *const c_char, ...);
 }
 
-/// BOOKMARK_FOLDER_ICON_DEFAULT (notebook_icons.h)
-const BOOKMARK_FOLDER_ICON_DEFAULT: &CStr = c"folder";
-/// APP_RESPONSE_REJECT / OK (dialog.h)
-const APP_RESPONSE_REJECT: c_int = -2;
-const APP_RESPONSE_OK: c_int = -5;
+use crate::notes::notebook_icons::BOOKMARK_FOLDER_ICON_DEFAULT;
+use crate::widgets::dialog::{APP_RESPONSE_OK, APP_RESPONSE_REJECT};
 
 /// One item of the bookmark tree
 pub(crate) struct Item {

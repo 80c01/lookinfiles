@@ -47,8 +47,7 @@ const GDK_SHIFT_MASK: c_uint = 1 << 0;
 const GDK_CONTROL_MASK: c_uint = 1 << 2;
 const GDK_ALT_MASK: c_uint = 1 << 3;
 const GDK_SUPER_MASK: c_uint = 1 << 26;
-/// NAV_PREFIX_NONE (app_types.h)
-const NAV_PREFIX_NONE: c_int = 0;
+use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 
 struct PreviewTagbar {
     app: *mut AppData,

@@ -3,6 +3,11 @@
 use crate::glib::{self, cstr, strdup, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 
+/// LatexMsgKind
+pub const LATEX_MSG_ERROR: c_int = 0;
+pub const LATEX_MSG_WARNING: c_int = 1;
+pub const LATEX_MSG_BADBOX: c_int = 2;
+
 const ERROR: c_int = 0;
 const WARNING: c_int = 1;
 const BADBOX: c_int = 2;

@@ -7,6 +7,15 @@ use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 use crate::code::lsp_protocol::lsp_json_append_string;
 
+/// DebugKind
+pub const DEBUG_KIND_NONE: c_int = 0;
+pub const DEBUG_KIND_PYTHON: c_int = 2;
+
+/// DebugAdapter
+pub const DEBUG_ADAPTER_NONE: c_int = 0;
+pub const DEBUG_ADAPTER_GDB: c_int = 2;
+pub const DEBUG_ADAPTER_DEBUGPY: c_int = 3;
+
 // DebugKind
 const KIND_NONE: c_int = 0;
 const KIND_NATIVE: c_int = 1;

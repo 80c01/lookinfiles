@@ -68,16 +68,10 @@ const CURRENT_TAG: &CStr = c"debug-current-line";
 const ATTACHED_KEY: &CStr = c"lookin-debug-attached";
 const STOP_WAIT_MS: c_uint = 2000;
 
-/// DebugKind, DebugAdapter (debug_launch.h)
-const DEBUG_KIND_NONE: c_int = 0;
-const DEBUG_KIND_PYTHON: c_int = 2;
-const DEBUG_ADAPTER_NONE: c_int = 0;
-const DEBUG_ADAPTER_GDB: c_int = 2;
-const DEBUG_ADAPTER_DEBUGPY: c_int = 3;
+use crate::debug::debug_launch::{DEBUG_ADAPTER_DEBUGPY, DEBUG_ADAPTER_GDB, DEBUG_ADAPTER_NONE,
+                                 DEBUG_KIND_NONE, DEBUG_KIND_PYTHON};
 
-/// AppDialog responses
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 const FILE_TEST_IS_REGULAR: gffi::GFileTest = gffi::G_FILE_TEST_IS_REGULAR;
 const FILE_TEST_IS_DIR: gffi::GFileTest = gffi::G_FILE_TEST_IS_DIR;

@@ -50,20 +50,16 @@ type Gboolean = glib::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-const FONT_COUNT: usize = 2; // FONT_UI, FONT_CODE
-const FONTS_MIN_SIZE: c_int = 6;
-const FONTS_MAX_SIZE: c_int = 72;
+use crate::theme::fonts::{FONTS_MAX_SIZE, FONTS_MIN_SIZE, FONT_COUNT};
 const PAL_COUNT: c_int = crate::theme::palette::ROLES.len() as c_int;
 /// Colours shown for each theme in the list: bg_view, fg_text, accent,
 /// syn_keyword, syn_string, syn_function
 const SWATCHES: [c_int; 6] = [PAL_BG_VIEW as c_int, PAL_FG_TEXT as c_int, PAL_ACCENT as c_int, PAL_SYN_KEYWORD as c_int,
                                PAL_SYN_STRING as c_int, PAL_SYN_FUNCTION as c_int];
-const THEME_DEFAULT_NAME: &CStr = c"Dark Modern";
+use crate::theme::theme_store::THEME_DEFAULT_NAME;
 
 
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
-const APP_RESPONSE_CLOSE: c_int = -7;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 
 const THEMES_RESPONSE_SAVE_AS: c_int = 1;
 const THEMES_RESPONSE_EDIT: c_int = 2;

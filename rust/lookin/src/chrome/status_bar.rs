@@ -40,8 +40,7 @@ type Gboolean = glib::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SORT_COUNT: c_int = 4;
+use crate::core::app_types::{SIDEBAR_VIEW_FILES, SORT_COUNT};
 
 extern "C" {
     fn g_dpgettext2(domain: *const c_char, context: *const c_char, msgid: *const c_char) -> *const c_char;

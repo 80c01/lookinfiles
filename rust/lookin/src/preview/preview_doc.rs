@@ -7,6 +7,16 @@ use crate::glib::{self, cstr, GArray, GHashTable, GPtrArray, GString, Gboolean};
 use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
+/// PreviewDocFormat
+pub const PREVIEW_DOC_HTML: c_int = 1;
+pub const PREVIEW_DOC_MARKDOWN: c_int = 2;
+
+/// Largest image_zoom (memory: the textures of the zoomed slides)
+pub const PREVIEW_DOC_IMAGE_ZOOM_MAX: f64 = 3.0;
+
+/// PreviewFold.level: everything open unless the document is too long
+pub const PREVIEW_FOLD_AUTO: c_int = 0;
+
 // PreviewStyle (the values used in Rust)
 pub const STYLE_PLAIN: c_int = 0;
 pub const STYLE_TITLE: c_int = 1;
@@ -41,9 +51,11 @@ const IMAGE_CHAR: &[u8] = "\u{fffc}".as_bytes();
 /// PREVIEW_FOLD_AUTO, PREVIEW_FOLD_OPEN
 pub const FOLD_AUTO: c_int = 0;
 pub const FOLD_OPEN: c_int = c_int::MAX;
+
 /// PREVIEW_FOLD_MARK_OPEN, PREVIEW_FOLD_MARK_CLOSED
 pub const FOLD_MARK_OPEN: &str = "\u{25be}";
 pub const FOLD_MARK_CLOSED: &str = "\u{25b8}";
+
 /// PreviewAlign: LEFT .. JUSTIFY
 const ALIGN_JUSTIFY: c_int = 3;
 

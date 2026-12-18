@@ -35,7 +35,7 @@ type Widget = gtk::GtkWidget;
 type Gesture = gtk::GtkGesture;
 
 const BAND_THRESHOLD: f64 = 4.0; // pointer moves before a press on the page draws a band
-const CANVAS_DEFAULT_GRID: c_int = 16;
+use crate::canvas::canvas_geometry::CANVAS_DEFAULT_GRID;
 const RECT_SIZE: c_uint = std::mem::size_of::<CanvasRect>() as c_uint;
 
 unsafe fn shift_held(gesture: *mut Gesture) -> bool {

@@ -19,10 +19,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
-/// APP_RESPONSE_REJECT / OK / CANCEL (dialog.h)
-const APP_RESPONSE_REJECT: c_int = -2;
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT};
 
 /// BookmarkDialogSpec (bookmark_dialog.h)
 #[repr(C)]

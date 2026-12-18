@@ -29,7 +29,7 @@ use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr};
 use std::ptr::null_mut;
 
 const EXPAND_KEY: &CStr = c"editor-expand";
-const VIM_KEY_ESC: u32 = 0xE001;
+use crate::vim::vim_keys::VIM_KEY_ESC;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Span {

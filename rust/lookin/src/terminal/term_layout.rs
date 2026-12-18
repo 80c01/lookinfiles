@@ -19,8 +19,7 @@ type Widget = gtk::GtkWidget;
 type Gboolean = gffi::gboolean;
 type CPtrArray = gffi::GPtrArray;
 
-/// TERM_LAYOUT_MAX_TABS (layout_store.h)
-const TERM_LAYOUT_MAX_TABS: c_int = 32;
+use crate::workspace::layout_store::TERM_LAYOUT_MAX_TABS;
 
 // ---------------------------------------------------------------------------
 // Pane tree of saved layouts (layout_store.h)

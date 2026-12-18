@@ -17,15 +17,10 @@ pub const IPYNB_RUN_RUNNING: IpynbRunState = 2;
 pub const IPYNB_RUN_OK: IpynbRunState = 3;
 pub const IPYNB_RUN_ERROR: IpynbRunState = 4;
 
-/// IpynbCellType
-pub const IPYNB_CELL_CODE: std::ffi::c_int = 0;
-pub const IPYNB_CELL_MARKDOWN: std::ffi::c_int = 1;
-pub const IPYNB_CELL_RAW: std::ffi::c_int = 2;
+pub use crate::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CELL_RAW};
 
-/// IpynbCellFlag
-pub const IPYNB_FLAG_HEADING_COLLAPSED: std::ffi::c_int = 0;
-pub const IPYNB_FLAG_OUTPUTS_HIDDEN: std::ffi::c_int = 1;
-pub const IPYNB_FLAG_SOURCE_HIDDEN: std::ffi::c_int = 2;
+pub use crate::jupyter::ipynb_doc::{IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN,
+                                    IPYNB_FLAG_SOURCE_HIDDEN};
 
 /// Of the name in the tab label
 pub const IPYNB_TAB_MAX_CHARS: c_uint = 24;

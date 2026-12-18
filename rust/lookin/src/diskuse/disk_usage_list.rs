@@ -47,9 +47,7 @@ const COL_FILES: c_int = 3;
 const COL_DATE: c_int = 4;
 
 // NavPrefix, NavAction
-const NAV_PREFIX_NONE: c_int = 0;
-const NAV_FORWARD: c_int = 5;
-const NAV_BACKWARD: c_int = 6;
+use crate::explorer::nav_keys::{NAV_BACKWARD, NAV_FORWARD, NAV_PREFIX_NONE};
 
 #[derive(Clone, Copy, PartialEq, Default)]
 enum RowKind {

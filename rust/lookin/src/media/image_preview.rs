@@ -27,14 +27,11 @@ use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 /// Most zoom in / out, relative to the fitted size (image_preview.h)
 pub const PREVIEW_ZOOM_MIN: f64 = 0.1;
 pub const PREVIEW_ZOOM_MAX: f64 = 8.0;
-/// preview_doc.h
-const PREVIEW_DOC_IMAGE_ZOOM_MAX: f64 = 3.0;
+use crate::preview::preview_doc::PREVIEW_DOC_IMAGE_ZOOM_MAX;
 /// fonts.h
 const FONT_SCALE_TITLE: f64 = 1.2;
 const FONT_SCALE_SMALL: f64 = 0.85;
-/// FileKind (file_types.h)
-const FILE_KIND_IMAGE: c_int = 4;
-const FILE_KIND_PDF: c_int = 5;
+use crate::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_PDF};
 
 /// PangoWeight
 const PANGO_WEIGHT_BOLD: c_int = 700;

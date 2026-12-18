@@ -23,41 +23,17 @@ const ERR_TAIL: usize = 2048; // bytes of ssh's error output kept
 const POSIX_RENAME: &CStr = c"posix-rename@openssh.com";
 
 // Packet types and status codes (sftp_proto.h)
-const SFTP_INIT: u8 = 1;
-const SFTP_VERSION: u8 = 2;
-pub(crate) const SFTP_OPEN: u8 = 3;
-pub(crate) const SFTP_CLOSE: u8 = 4;
-pub(crate) const SFTP_READ: u8 = 5;
-pub(crate) const SFTP_WRITE: u8 = 6;
-const SFTP_LSTAT: u8 = 7;
-pub(crate) const SFTP_FSTAT: u8 = 8;
-pub(crate) const SFTP_FSETSTAT: u8 = 10;
-pub(crate) const SFTP_OPENDIR: u8 = 11;
-pub(crate) const SFTP_READDIR: u8 = 12;
-pub(crate) const SFTP_REMOVE: u8 = 13;
-const SFTP_MKDIR: u8 = 14;
-const SFTP_RMDIR: u8 = 15;
-const SFTP_REALPATH: u8 = 16;
-const SFTP_STAT: u8 = 17;
-const SFTP_RENAME: u8 = 18;
-const SFTP_STATUS: u8 = 101;
-const SFTP_HANDLE: u8 = 102;
-pub(crate) const SFTP_DATA: u8 = 103;
-pub(crate) const SFTP_NAME: u8 = 104;
-pub(crate) const SFTP_ATTRS: u8 = 105;
-const SFTP_EXTENDED: u8 = 200;
-const SFTP_OK: u32 = 0;
-pub(crate) const SFTP_EOF: u32 = 1;
-pub(crate) const SFTP_NO_SUCH_FILE: u32 = 2;
-pub(crate) const SFTP_PERMISSION_DENIED: u32 = 3;
-pub(crate) const SFTP_FAILURE: u32 = 4;
-pub(crate) const SFTP_OPEN_READ: u32 = 0x01;
-pub(crate) const SFTP_OPEN_WRITE: u32 = 0x02;
-pub(crate) const SFTP_OPEN_CREAT: u32 = 0x08;
-pub(crate) const SFTP_OPEN_TRUNC: u32 = 0x10;
-pub(crate) const SFTP_OPEN_EXCL: u32 = 0x20;
-pub(crate) const SFTP_ATTR_SIZE: u32 = 0x01;
-pub(crate) const SFTP_ATTR_PERMISSIONS: u32 = 0x04;
+use crate::core::sftp_proto::{SFTP_INIT, SFTP_VERSION};
+pub(crate) use crate::core::sftp_proto::{SFTP_CLOSE, SFTP_OPEN, SFTP_READ, SFTP_WRITE};
+use crate::core::sftp_proto::SFTP_LSTAT;
+pub(crate) use crate::core::sftp_proto::{SFTP_FSETSTAT, SFTP_FSTAT, SFTP_OPENDIR, SFTP_READDIR, SFTP_REMOVE};
+use crate::core::sftp_proto::{SFTP_HANDLE, SFTP_MKDIR, SFTP_REALPATH, SFTP_RENAME, SFTP_RMDIR, SFTP_STAT,
+                              SFTP_STATUS};
+pub(crate) use crate::core::sftp_proto::{SFTP_ATTRS, SFTP_DATA, SFTP_NAME};
+use crate::core::sftp_proto::{SFTP_EXTENDED, SFTP_OK};
+pub(crate) use crate::core::sftp_proto::{SFTP_ATTR_PERMISSIONS, SFTP_ATTR_SIZE, SFTP_EOF, SFTP_FAILURE,
+                                         SFTP_NO_SUCH_FILE, SFTP_OPEN_CREAT, SFTP_OPEN_EXCL, SFTP_OPEN_READ,
+                                         SFTP_OPEN_TRUNC, SFTP_OPEN_WRITE, SFTP_PERMISSION_DENIED};
 
 // GIOErrorEnum
 const IO_ERROR_CANCELLED: c_int = 19;

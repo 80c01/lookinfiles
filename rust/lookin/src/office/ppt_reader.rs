@@ -25,7 +25,7 @@ const PICTURES_MAX_STREAM: usize = 64 * 1024 * 1024;
 const MAX_DEPTH: i32 = 16;
 const MAX_SLIDES: usize = 2000;
 const EMU_PER_PT: f64 = 12700.0;
-const SLIDE_NO_COLOR: u32 = 0xFFFF_FFFF;
+use crate::office::slide_render::SLIDE_NO_COLOR;
 const IO_ERROR_PERMISSION_DENIED: c_int = 14;
 const IO_ERROR_INVALID_DATA: c_int = 35;
 

@@ -10,6 +10,14 @@ use crate::core::vfs::{vfs_exec, vfs_is_remote};
 use crate::git::git_lib::{git_lib_open, git_lib_ready, git_lib_short_id};
 
 /// GitWriteOp
+pub const GIT_WRITE_STAGE: c_int = 0;
+pub const GIT_WRITE_UNSTAGE: c_int = 1;
+pub const GIT_WRITE_DISCARD: c_int = 2;
+pub const GIT_WRITE_COMMIT: c_int = 3;
+pub const GIT_WRITE_AMEND: c_int = 4;
+pub const GIT_WRITE_HEAD_MESSAGE: c_int = 5;
+
+/// GitWriteOp
 const WRITE_STAGE: c_int = 0;
 const WRITE_UNSTAGE: c_int = 1;
 const WRITE_DISCARD: c_int = 2;

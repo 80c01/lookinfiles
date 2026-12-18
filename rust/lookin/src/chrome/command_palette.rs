@@ -58,16 +58,13 @@ const FALSE: Gboolean = 0;
 
 const RESPONSE_RUN: c_int = 1;
 const RECENT_MAX: usize = 8;
-const APP_RESPONSE_CANCEL: c_int = -6;
-const EDITOR_MODE_NOTEPAD: c_int = 0;
+use crate::widgets::dialog::APP_RESPONSE_CANCEL;
+use crate::core::app_types::EDITOR_MODE_NOTEPAD;
 // EditorFoldAction
-const EDITOR_FOLD_CLOSE: c_int = 1;
-const EDITOR_FOLD_OPEN: c_int = 2;
-const EDITOR_FOLD_CLOSE_EVERYTHING: c_int = 6;
-const EDITOR_FOLD_OPEN_EVERYTHING: c_int = 7;
+use crate::editor::editor_fold::{EDITOR_FOLD_CLOSE, EDITOR_FOLD_CLOSE_EVERYTHING, EDITOR_FOLD_OPEN,
+                                 EDITOR_FOLD_OPEN_EVERYTHING};
 // ChangeCase
-const CASE_LOWER: c_int = 0;
-const CASE_UPPER: c_int = 1;
+use crate::editor::editor_modes::{CASE_LOWER, CASE_UPPER};
 
 /// A command: run on the app, and on the current editor tab when it needs
 /// one (tab: NULL otherwise)

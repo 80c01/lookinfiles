@@ -19,7 +19,6 @@ use lookin::canvas::canvas_clip::*;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_item::canvas_item_select;
 use lookin::canvas::canvas_page::*;
-use lookin::canvas::canvas_page_private::*;
 use lookin::glib::ptr_array_items;
 use std::ffi::{c_char, CStr};
 use std::ptr::{null, null_mut};

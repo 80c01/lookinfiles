@@ -33,9 +33,7 @@ const VIEW_KEY: &CStr = c"editor-latex";
 /// One level of indentation inside a new environment (as Tab indents)
 const INDENT_UNIT: &str = "    ";
 
-/// APP_RESPONSE_OK, APP_RESPONSE_CANCEL (dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 /// LatexPrefix
 const PREFIX_NONE: c_int = 0;

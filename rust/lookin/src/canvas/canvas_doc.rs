@@ -6,6 +6,49 @@ use crate::glib::{self, cstr, cstring, GArray, GMarkupParser, GPtrArray, Gboolea
 use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
+pub const CANVAS_PAGE_FILE: &CStr = c"page.xml";
+pub const CANVAS_MEDIA_DIR: &CStr = c"media";
+pub const CANVAS_EXT: &CStr = c".canvas";
+
+/// CanvasBlockKind
+pub const CANVAS_BLOCK_TEXT: c_int = 0;
+pub const CANVAS_BLOCK_IMAGE: c_int = 1;
+pub const CANVAS_BLOCK_SHAPE: c_int = 2;
+pub const CANVAS_BLOCK_TABLE: c_int = 3;
+
+/// CanvasStyle
+pub const CANVAS_STYLE_BOLD: c_uint = 1 << 0;
+pub const CANVAS_STYLE_ITALIC: c_uint = 1 << 1;
+pub const CANVAS_STYLE_UNDERLINE: c_uint = 1 << 2;
+pub const CANVAS_STYLE_STRIKE: c_uint = 1 << 3;
+pub const CANVAS_STYLE_CODE: c_uint = 1 << 4;
+pub const CANVAS_STYLE_HEADING: c_uint = 1 << 5;
+pub const CANVAS_STYLE_SUBHEADING: c_uint = 1 << 6;
+pub const CANVAS_STYLE_HIGHLIGHT: c_uint = 1 << 7;
+pub const CANVAS_STYLE_SERIF: c_uint = 1 << 8;
+pub const CANVAS_STYLE_MONO: c_uint = 1 << 9;
+pub const CANVAS_STYLE_SMALL: c_uint = 1 << 10;
+pub const CANVAS_STYLE_LARGE: c_uint = 1 << 11;
+pub const CANVAS_STYLE_MUTED: c_uint = 1 << 12;
+pub const CANVAS_STYLE_ACCENT: c_uint = 1 << 13;
+pub const CANVAS_STYLE_DANGER: c_uint = 1 << 14;
+pub const CANVAS_STYLE_SUCCESS: c_uint = 1 << 15;
+pub const CANVAS_STYLE_WARNING: c_uint = 1 << 16;
+
+/// CanvasShapeType
+pub const CANVAS_SHAPE_RECT: c_int = 0;
+pub const CANVAS_SHAPE_ROUND_RECT: c_int = 1;
+pub const CANVAS_SHAPE_ELLIPSE: c_int = 2;
+pub const CANVAS_SHAPE_DIAMOND: c_int = 3;
+pub const CANVAS_SHAPE_LINE: c_int = 4;
+pub const CANVAS_SHAPE_ARROW: c_int = 5;
+pub const CANVAS_SHAPE_FREEHAND: c_int = 6;
+
+/// CanvasFillStyle
+pub const CANVAS_FILL_NONE: c_int = 0;
+pub const CANVAS_FILL_SOLID: c_int = 1;
+pub const CANVAS_FILL_SKETCH: c_int = 2;
+
 #[path = "canvas_doc_export.rs"]
 mod export;
 pub use export::{canvas_doc_export_markdown, canvas_doc_export_path, canvas_doc_to_markdown};

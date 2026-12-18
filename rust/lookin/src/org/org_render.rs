@@ -18,6 +18,8 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::null_mut;
 
+pub const ORG_GLOBAL_SHOW_ALL: c_int = 0;
+
 extern "C" {
     fn g_path_is_absolute(file_name: *const c_char) -> c_int;
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;

@@ -9,6 +9,8 @@ use crate::glib::{self, cstr, cstring, Gboolean, GArray};
 use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void, CStr};
 use std::ptr::{null, null_mut};
 
+pub const ARCHIVE_ENTRY_DIR: c_int = 1;
+
 type GError = *mut c_void;
 
 const TAR_BLOCK: usize = 512;

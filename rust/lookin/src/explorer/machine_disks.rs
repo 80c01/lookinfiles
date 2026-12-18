@@ -32,14 +32,12 @@ use std::ptr::{null, null_mut};
 
 type Row = *mut ExplorerRow;
 
-const MACHINE_DISKS_ROW: &CStr = c"remote_disks";
-const MACHINE_DISK_ROW: &CStr = c"remote_disk";
+pub const MACHINE_DISKS_ROW: &CStr = c"remote_disks";
+pub const MACHINE_DISK_ROW: &CStr = c"remote_disk";
 const MACHINE_HINT_ROW: &CStr = c"remote_hint";
 const REMOTE_DISKS_COMMAND: &CStr =
     c"findmnt -P -b -o TARGET,SOURCE,FSTYPE,SIZE,AVAIL 2>/dev/null || df -P -k 2>/dev/null";
-/// SIDEBAR_VIEW_FILES / SIDEBAR_VIEW_REMOTE (app_types.h)
-const SIDEBAR_VIEW_FILES: c_int = 0;
-const SIDEBAR_VIEW_REMOTE: c_int = 3;
+use crate::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 
 /// Per machine id: its disks, why they could not be listed, whether a
 /// listing runs, whether its row is expanded and its Disks row collapsed

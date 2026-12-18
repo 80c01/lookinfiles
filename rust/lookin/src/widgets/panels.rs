@@ -25,13 +25,9 @@ use std::ffi::{c_int, c_uint, c_void};
 use std::ptr::null_mut;
 
 // NavStyle (nav_keys.h)
-const NAV_STYLE_NOTEPAD: c_int = 0;
-const NAV_STYLE_VIM: c_int = 1;
-const NAV_STYLE_EMACS: c_int = 2;
+pub use crate::explorer::nav_keys::{NAV_PREFIX_NONE, NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 // EditorMode (app_types.h)
-const EDITOR_MODE_VIM: c_int = 1;
-const EDITOR_MODE_EMACS: c_int = 2;
-const EDITOR_MODE_ORGMODE: c_int = 3;
+use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 // GtkOrientation
 const HORIZONTAL: c_int = 0;
 const VERTICAL: c_int = 1;

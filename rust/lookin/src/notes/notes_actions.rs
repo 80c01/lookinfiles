@@ -25,8 +25,7 @@ use gtk4::glib::ffi as gffi;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
 
-/// NOTEBOOK_ICON_DEFAULT (notebook_icons.h)
-pub(crate) const NOTEBOOK_ICON_DEFAULT: &std::ffi::CStr = c"notebook";
+pub(crate) use crate::notes::notebook_icons::NOTEBOOK_ICON_DEFAULT;
 
 extern "C" {
     fn g_rename(oldfilename: *const c_char, newfilename: *const c_char) -> c_int;

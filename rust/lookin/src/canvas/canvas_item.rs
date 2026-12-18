@@ -27,6 +27,9 @@ use gtk4::gsk::ffi as gsk;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
+pub use crate::canvas::canvas_page_private::{CANVAS_SELECTED_CLASS, MIN_IMAGE_SIZE, MIN_SHAPE_SIZE,
+                                             MIN_TEXT_WIDTH};
+
 type Widget = gtk::GtkWidget;
 type Buffer = gtk::GtkTextBuffer;
 type Iter = gtk::GtkTextIter;

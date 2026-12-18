@@ -13,8 +13,9 @@ use gtk4::glib::ffi as gffi;
 use std::ffi::{c_char, c_int};
 
 /// PathCopyKind
-const PATH_COPY_NAME: c_int = 0;
-const PATH_COPY_RELATIVE: c_int = 1;
+/// PathCopyKind
+pub const PATH_COPY_NAME: c_int = 0;
+pub const PATH_COPY_RELATIVE: c_int = 1;
 pub const PATH_COPY_ABSOLUTE: c_int = 2;
 
 /// Whether path is in a git repository (Copy Git Relative Path is shown)

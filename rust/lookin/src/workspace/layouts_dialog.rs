@@ -16,9 +16,7 @@ use std::ffi::{c_int, CStr};
 
 const RESPONSE_SAVE: c_int = 1;
 const RESPONSE_DELETE: c_int = 2;
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
-const APP_RESPONSE_CLOSE: c_int = -7;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 
 unsafe fn margins(w: *mut GtkWidget) {
     gtk::gtk_widget_set_margin_top(w, 14);

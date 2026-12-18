@@ -53,13 +53,8 @@ pub(crate) const PAGE_KEY: &CStr = c"lookin-deep-search-tab";
 /// results and counters shown again while the search runs
 const TICK_MS: c_uint = 200;
 
-/// DeepSearchState (deep_search.h)
-const DEEP_SEARCH_RUNNING: c_int = 0;
-const DEEP_SEARCH_STOPPED: c_int = 2;
-const DEEP_SEARCH_FULL: c_int = 3;
-const DEEP_SEARCH_NO_FOLDER: c_int = 4;
-/// DEEP_SEARCH_MAX_HITS
-const DEEP_SEARCH_MAX_HITS: u32 = 1_000_000;
+use crate::search::deep_search::{DEEP_SEARCH_FULL, DEEP_SEARCH_MAX_HITS, DEEP_SEARCH_NO_FOLDER,
+                                 DEEP_SEARCH_RUNNING, DEEP_SEARCH_STOPPED};
 /// G_FILE_TEST_IS_DIR
 const FILE_TEST_IS_DIR: c_int = 4;
 /// GDK_BUTTON_MIDDLE, GDK_BUTTON_SECONDARY

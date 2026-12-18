@@ -3,6 +3,13 @@
 use crate::glib::{cstr, Gboolean};
 use std::ffi::{c_char, c_int, CStr};
 
+/// NoteType
+pub const NOTE_TYPE_TEXT: c_int = 0;
+pub const NOTE_TYPE_MARKDOWN: c_int = 1;
+pub const NOTE_TYPE_ORG: c_int = 2;
+pub const NOTE_TYPE_CANVAS: c_int = 3;
+pub const NOTE_TYPE_COUNT: usize = 4;
+
 const TEXT: c_int = 0;
 const MARKDOWN: c_int = 1;
 const ORG: c_int = 2;

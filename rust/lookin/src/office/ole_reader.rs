@@ -5,6 +5,10 @@ use crate::glib::{self, cstr, cstring, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::null_mut;
 
+/// OleEntryType
+pub const OLE_ENTRY_STORAGE: c_int = 1;
+pub const OLE_ENTRY_STREAM: c_int = 2;
+
 const MAGIC: &[u8; 8] = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1";
 const FREESECT: u32 = 0xFFFF_FFFF;
 const ENDOFCHAIN: u32 = 0xFFFF_FFFE;

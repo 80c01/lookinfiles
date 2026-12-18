@@ -32,10 +32,8 @@ use std::ptr::null_mut;
 const PREVIEW_DELAY_MS: c_uint = 120;
 
 // SettingsPanel and SettingsPlace (settings_store.h)
-const SETTINGS_PANEL_SHOW: c_int = 1;
-const SETTINGS_PANEL_HIDE: c_int = 2;
-const SETTINGS_PLACE_BELOW: c_int = 1;
-const SETTINGS_PLACE_BESIDE: c_int = 2;
+use crate::core::settings_store::{SETTINGS_PANEL_HIDE, SETTINGS_PANEL_SHOW, SETTINGS_PLACE_BELOW,
+                                  SETTINGS_PLACE_BESIDE};
 
 struct Switcher {
     app: *mut AppData,

@@ -29,8 +29,7 @@ use std::ptr::null_mut;
 type Widget = gtk::GtkWidget;
 
 // AppResponse of dialog.h
-const APP_RESPONSE_OK: i32 = -5;
-const APP_RESPONSE_CANCEL: i32 = -6;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 struct SaveHint {
     hint: *mut Widget,

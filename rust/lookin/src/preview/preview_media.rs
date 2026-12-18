@@ -10,10 +10,7 @@ use crate::preview::image_prefetch::image_prefetch_neighbours;
 use gtk4::ffi as gtk;
 use std::ffi::{c_char, c_int};
 
-/// FileKind (file_types.h)
-const FILE_KIND_PDF: c_int = 5;
-const FILE_KIND_VIDEO: c_int = 6;
-const FILE_KIND_AUDIO: c_int = 7;
+use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_PDF, FILE_KIND_VIDEO};
 
 /// Leave the player page and stop the players (before a text preview)
 ///

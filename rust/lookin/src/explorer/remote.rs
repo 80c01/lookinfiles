@@ -66,17 +66,11 @@ type Row = *mut ExplorerRow;
 
 pub(crate) const REMOTE_ROW: &CStr = c"remote";
 pub(crate) const REMOTE_FOLDER_ROW: &CStr = c"remote_folder";
-/// LOCAL_MACHINE_ROW (local_machine.h)
-const LOCAL_MACHINE_ROW: &CStr = c"local_machine";
-/// BOOKMARK_FOLDER_ICON_DEFAULT (notebook_icons.h)
-const BOOKMARK_FOLDER_ICON_DEFAULT: &CStr = c"folder";
-/// SIDEBAR_VIEW_* (app_types.h)
-const SIDEBAR_VIEW_FILES: c_int = 0;
-pub(crate) const SIDEBAR_VIEW_REMOTE: c_int = 3;
-/// APP_RESPONSE_* (dialog.h)
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
-const APP_RESPONSE_APPLY: c_int = -10;
+use crate::explorer::local_machine::LOCAL_MACHINE_ROW;
+use crate::notes::notebook_icons::BOOKMARK_FOLDER_ICON_DEFAULT;
+use crate::core::app_types::SIDEBAR_VIEW_FILES;
+pub(crate) use crate::core::app_types::SIDEBAR_VIEW_REMOTE;
+use crate::widgets::dialog::{APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 /// GTK_INVALID_LIST_POSITION
 const INVALID_LIST_POSITION: c_uint = c_uint::MAX;
 

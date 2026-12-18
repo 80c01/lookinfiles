@@ -12,6 +12,8 @@ use gtk4::ffi as gtk;
 use std::ffi::{c_char, c_int};
 use std::ptr::null;
 
+pub use crate::widgets::focus_route::TERM_TABS_GROUP;
+
 #[cfg(have_vte)]
 #[path = "terminal_vte.rs"]
 mod vte_panel;

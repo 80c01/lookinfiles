@@ -40,43 +40,26 @@ type Gboolean = glib::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-const EDITOR_MODE_NOTEPAD: c_int = 0;
-const EDITOR_MODE_VIM: c_int = 1;
-const EDITOR_MODE_EMACS: c_int = 2;
-const EDITOR_MODE_ORGMODE: c_int = 3;
-const NAV_PREFIX_NONE: c_int = 0;
+use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 
 // SettingsEditor, SettingsPanel, SettingsPlace, SettingsExpiry, SettingsSsh
-const SETTINGS_EDITOR_NOTEPAD: c_int = 0;
-const SETTINGS_EDITOR_VIM: c_int = 1;
-const SETTINGS_EDITOR_EMACS: c_int = 2;
-const SETTINGS_PANEL_KEEP: c_int = 0;
-const SETTINGS_PANEL_SHOW: c_int = 1;
-const SETTINGS_PANEL_HIDE: c_int = 2;
-const SETTINGS_PLACE_KEEP: c_int = 0;
-const SETTINGS_PLACE_BELOW: c_int = 1;
-const SETTINGS_PLACE_BESIDE: c_int = 2;
-const SETTINGS_EXPIRY_RESTART: c_int = 0;
-const SETTINGS_EXPIRY_STOP: c_int = 1;
-const SETTINGS_EXPIRY_COUNT_ON: c_int = 2;
-const SETTINGS_SSH_AUTO: c_int = 0;
-const SETTINGS_SSH_LIBSSH: c_int = 1;
-const SETTINGS_SSH_OPENSSH: c_int = 2;
-const SETTINGS_MIN_WIDTH: c_int = 400;
-const SETTINGS_MIN_HEIGHT: c_int = 300;
-const SETTINGS_MAX_SIZE: c_int = 16384;
-const SETTINGS_MAX_COLUMN: c_int = 1000;
-const SETTINGS_MAX_TIMER_MINUTES: c_int = 1440;
-const SSH_TRANSPORT_LIBSSH: c_int = 2;
+use crate::core::settings_store::{SETTINGS_EDITOR_EMACS, SETTINGS_EDITOR_NOTEPAD, SETTINGS_EDITOR_VIM,
+                                  SETTINGS_EXPIRY_COUNT_ON, SETTINGS_EXPIRY_RESTART, SETTINGS_EXPIRY_STOP,
+                                  SETTINGS_MAX_COLUMN, SETTINGS_MAX_SIZE, SETTINGS_MAX_TIMER_MINUTES,
+                                  SETTINGS_MIN_HEIGHT, SETTINGS_MIN_WIDTH, SETTINGS_PANEL_HIDE,
+                                  SETTINGS_PANEL_KEEP, SETTINGS_PANEL_SHOW, SETTINGS_PLACE_BELOW,
+                                  SETTINGS_PLACE_BESIDE, SETTINGS_PLACE_KEEP, SETTINGS_SSH_AUTO,
+                                  SETTINGS_SSH_LIBSSH, SETTINGS_SSH_OPENSSH};
+use crate::core::ssh_session::SSH_TRANSPORT_LIBSSH;
 
-const APP_RESPONSE_OK: c_int = -5;
-const APP_RESPONSE_CANCEL: c_int = -6;
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 /// Responses of the page buttons other than the Appearance ones (themes.h)
 const RESPONSE_EDIT_LSP: c_int = 20;
 const RESPONSE_CURRENT_SIZE: c_int = 21;
 
-const PREFERENCES_APPEARANCE: &CStr = c"appearance";
+pub const PREFERENCES_APPEARANCE: &CStr = c"appearance";
 
 /// Drop-down order of the SSH transports
 const SSH_CHOICES: [c_int; 3] = [SETTINGS_SSH_AUTO, SETTINGS_SSH_LIBSSH, SETTINGS_SSH_OPENSSH];
