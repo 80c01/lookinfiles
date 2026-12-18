@@ -78,7 +78,7 @@ struct ListLevel {
 
 /// Renderer context
 struct Ctx<'a> {
-    out: *mut MdOut,
+    out: Box<MdOut>,
     doc_dir: Option<CString>,
     text: &'a [u8],
     p_cur: usize,
@@ -118,7 +118,7 @@ struct Ctx<'a> {
 
 impl Ctx<'_> {
     unsafe fn append(&mut self, b: &[u8]) {
-        md_out_append(self.out, b.as_ptr().cast(), b.len() as isize);
+        md_out_append(&mut self.out, b);
     }
 
     fn tag_name(&self, tag: Active) -> &CStr {
@@ -128,8 +128,12 @@ impl Ctx<'_> {
         }
     }
 
-    unsafe fn tag_from(&self, start: c_int, tag: Active) {
-        md_out_tag_from(self.out, start, self.tag_name(tag).as_ptr());
+    unsafe fn tag_from(&mut self, start: c_int, tag: Active) {
+        let name = match tag {
+            Active::Name(n) => n.to_bytes(),
+            Active::Li => self.current_li_tag.as_bytes(),
+        };
+        md_out_tag_from(&mut self.out, start, Some(name));
     }
 
     unsafe fn ensure_newlines(&mut self, count: c_int) {
@@ -194,9 +198,9 @@ impl Ctx<'_> {
         if text.is_empty() {
             return;
         }
-        let start = md_out_offset(self.out);
+        let start = md_out_offset(&self.out);
         self.append(text);
-        md_out_tag_from(self.out, start, tag_name.as_ptr());
+        md_out_tag_from(&mut self.out, start, Some(tag_name.to_bytes()));
         if self.in_li && !self.current_li_tag.as_bytes().is_empty() {
             self.tag_from(start, Active::Li);
         }
@@ -205,7 +209,7 @@ impl Ctx<'_> {
 
     /// Theme glyph (icons.rs) at the insertion point, then a space
     unsafe fn insert_glyph(&mut self, glyph: &CStr, tag_name: &CStr) {
-        md_out_add_glyph(self.out, glyph.as_ptr(), tag_name.as_ptr());
+        md_out_add_glyph(&mut self.out, Some(glyph.to_bytes()), Some(tag_name.to_bytes()));
         self.trailing_newlines = 0;
     }
 
@@ -222,10 +226,10 @@ impl Ctx<'_> {
             self.li_has_text = true;
         }
         if self.line_needs_quote_bar && self.quote_depth > 0 {
-            md_out_append_tagged(self.out, c"  │ ".as_ptr(), c"html_quote_bar".as_ptr());
+            md_out_append_tagged(&mut self.out, "  │ ".as_bytes(), Some(b"html_quote_bar"));
             self.line_needs_quote_bar = false;
         }
-        let start = md_out_offset(self.out);
+        let start = md_out_offset(&self.out);
         self.append(text);
         for i in 0..self.active_tags.len() {
             self.tag_from(start, self.active_tags[i]);
@@ -652,7 +656,8 @@ unsafe fn open_img(ctx: &mut Ctx, full_tag: &[u8]) {
     };
     if !pix.is_null() {
         ctx.ensure_newlines(1);
-        md_out_add_image(ctx.out, pix.cast());
+        let image: gtk4::glib::Object = gtk4::glib::translate::from_glib_none(pix.cast::<gtk4::glib::gobject_ffi::GObject>());
+        md_out_add_image(&mut ctx.out, &image);
         gobject::g_object_unref(pix.cast());
         ctx.trailing_newlines = 0; // the image is on the line: end it
         ctx.ensure_newlines(1);
@@ -878,7 +883,7 @@ fn skipped_element(t: &[u8], p: usize) -> Option<&'static [u8]> {
 /// # Safety
 /// `html_text` is a C string; `doc_path` and `file_name` NULL or C strings.
 pub unsafe extern "C" fn html_parse(html_text: *const c_char, doc_path: *const c_char, is_preview: c_int,
-                                    file_name: *const c_char, total_size: i64) -> *mut MdOut {
+                                    file_name: *const c_char, total_size: i64) -> Box<MdOut> {
     let t = g::cstr(html_text).unwrap_or_default();
     let mut ctx = Ctx {
         out: md_out_new(),
@@ -1050,6 +1055,5 @@ pub unsafe extern "C" fn render_html_to_buffer(buffer: *mut gtk::GtkTextBuffer, 
                                                html_text: *const c_char, doc_path: *const c_char, is_preview: c_int,
                                                file_name: *const c_char, total_size: i64) {
     let out = html_parse(html_text, doc_path, is_preview, file_name, total_size);
-    md_out_show(buffer, view, out);
-    md_out_free(out);
+    md_out_show(buffer, view, &out);
 }

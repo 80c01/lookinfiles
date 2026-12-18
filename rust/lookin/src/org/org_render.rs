@@ -93,24 +93,21 @@ fn utf8_skip(c: u8) -> usize {
 }
 
 struct Render {
-    out: *mut MdOut,
+    out: std::cell::RefCell<Box<MdOut>>,
     doc_dir: Option<CString>,
 }
 
 impl Render {
     fn offset(&self) -> c_int {
-        // SAFETY: out is from md_out_new()
-        unsafe { md_out_offset(self.out) }
+        md_out_offset(&self.out.borrow())
     }
 
     fn append(&self, text: &[u8]) {
-        // SAFETY: out is from md_out_new(); text holds len bytes
-        unsafe { md_out_append(self.out, text.as_ptr().cast(), text.len() as isize) }
+        md_out_append(&mut self.out.borrow_mut(), text)
     }
 
     fn tag_from(&self, start: c_int, tag: &CStr) {
-        // SAFETY: out is from md_out_new()
-        unsafe { md_out_tag_from(self.out, start, tag.as_ptr()) }
+        md_out_tag_from(&mut self.out.borrow_mut(), start, Some(tag.to_bytes()))
     }
 
     /// text with tag over it (append_tagged_len())
@@ -125,7 +122,7 @@ impl Render {
     /// New line info for the next preview line
     unsafe fn line_info_new(&self, line_maps: *mut gffi::GPtrArray, file_line: usize) -> *mut OrgLineInfo {
         let info = g::g_malloc0(std::mem::size_of::<OrgLineInfo>()) as *mut OrgLineInfo;
-        (*info).buffer_line = md_out_line(self.out);
+        (*info).buffer_line = md_out_line(&self.out.borrow());
         (*info).file_line = file_line as c_int;
         gffi::g_ptr_array_add(line_maps, info.cast());
         info
@@ -149,12 +146,13 @@ impl Render {
         let pix = if local.is_null() { null_mut() } else { pixbuf_from_file(local, FIT_IMAGE_MAX_WIDTH) };
         g::g_free(local.cast());
         if !pix.is_null() {
-            md_out_add_image(self.out, pix.cast());
+            let image: gtk4::glib::Object = gtk4::glib::translate::from_glib_none(pix.cast::<gtk4::glib::gobject_ffi::GObject>());
+            md_out_add_image(&mut self.out.borrow_mut(), &image);
             gobject::g_object_unref(pix.cast());
             return;
         }
         let start = self.offset();
-        md_out_add_glyph(self.out, c"image".as_ptr(), std::ptr::null());
+        md_out_add_glyph(&mut self.out.borrow_mut(), Some(b"image"), None);
         let mut ph = b"[".to_vec();
         ph.extend_from_slice(label);
         ph.push(b']');
@@ -478,12 +476,12 @@ pub unsafe extern "C" fn org_render_parse(
     folded_lines: *mut gffi::GHashTable,
     global_fold: c_int,
     line_maps_out: *mut *mut gffi::GPtrArray,
-) -> *mut MdOut {
+) -> Box<MdOut> {
     let out = md_out_new();
     let line_maps = gffi::g_ptr_array_new_with_free_func(Some(org_line_info_free));
     *line_maps_out = line_maps;
     let Some(text) = g::cstr(org_text) else { return out };
-    let r = Render { out, doc_dir: g::cstr(doc_path).map(|p| cstring(&g::dirname(p))) };
+    let r = Render { out: std::cell::RefCell::new(out), doc_dir: g::cstr(doc_path).map(|p| cstring(&g::dirname(p))) };
     // g_strsplit(): no line in an empty text
     let lines: Vec<&[u8]> = if text.is_empty() { Vec::new() } else { text.split(|&c| c == b'\n').collect() };
 
@@ -518,7 +516,7 @@ pub unsafe extern "C" fn org_render_parse(
                 || global_fold == ORG_GLOBAL_CONTENTS
                 || (!folded_lines.is_null()
                     && gffi::g_hash_table_contains(folded_lines, i as c_int as isize as *const c_void) != 0);
-            md_out_mark_source(out, i as c_int);
+            md_out_mark_source(&mut r.out.borrow_mut(), i as c_int);
             r.heading(r.line_info_new(line_maps, i), raw, hlevel, is_folded);
             if is_folded {
                 skip_until_heading_level = hlevel;
@@ -528,7 +526,7 @@ pub unsafe extern "C" fn org_render_parse(
         if skip_until_heading_level > 0 {
             continue; // inside a folded subtree
         }
-        md_out_mark_source(out, i as c_int);
+        md_out_mark_source(&mut r.out.borrow_mut(), i as c_int);
 
         let trimmed = strip(raw);
         // Drawer lines: :PROPERTIES: ... :END:
@@ -572,5 +570,5 @@ pub unsafe extern "C" fn org_render_parse(
             }
         }
     }
-    out
+    r.out.into_inner()
 }

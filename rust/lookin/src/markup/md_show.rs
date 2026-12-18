@@ -6,11 +6,10 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::glib::array_items;
 use crate::markup::markdown_link::{markdown_link_add, markdown_link_clear};
 use crate::markup::markdown_table::markdown_table_insert_grid;
 use crate::markup::math_paintable::math_paintable_new;
-use crate::markup::md_out::{MdLinkSpan, MdObject, MdOut, MdSpan};
+use crate::markup::md_out::{MdObject, MdOut};
 use crate::media::inline_animation::inline_image_new;
 use crate::theme::fonts::fonts_size;
 use crate::theme::icons::glyph_paintable;
@@ -175,8 +174,8 @@ unsafe fn insert_math(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextVi
     } else {
         gtk4::glib::translate::from_glib_none(gtk::gtk_widget_get_pango_context(view.cast()))
     };
-    let tex = if o.text.is_null() { &b""[..] } else { CStr::from_ptr(o.text).to_bytes() };
-    let (math, descent) = math_paintable_new(pc.as_ref(), tex, !o.name.is_null(), fonts_size(FONT_UI) as f64);
+    let tex = o.text.as_deref().unwrap_or_default();
+    let (math, descent) = math_paintable_new(pc.as_ref(), tex, o.name.is_some(), fonts_size(FONT_UI) as f64);
     let offset = gtk::gtk_text_iter_get_offset(at);
     gtk::gtk_text_buffer_insert_paintable(buffer, at, gtk4::glib::translate::ToGlibPtr::to_glib_none(&math).0);
     if descent <= 0 {
@@ -196,7 +195,12 @@ unsafe fn insert_math(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextVi
 unsafe fn show_object(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView, o: &MdObject) {
     if o.kind == OBJECT_CODE {
         #[cfg(have_gsv)]
-        gsv::highlight_code(buffer, o.offset, o.text, o.name);
+        {
+            let code = o.text.as_deref().map(crate::glib::cstring);
+            let info = o.name.as_deref().map(crate::glib::cstring);
+            gsv::highlight_code(buffer, o.offset, code.as_ref().map_or(null(), |c| c.as_ptr()),
+                                info.as_ref().map_or(null(), |c| c.as_ptr()));
+        }
         return;
     }
     let mut at = iter_at(buffer, o.offset);
@@ -205,18 +209,21 @@ unsafe fn show_object(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextVi
     gtk::gtk_text_buffer_delete(buffer, &mut at, &mut after);
     match o.kind {
         OBJECT_IMAGE => {
-            let fit = inline_image_new(o.image.cast(), view);
+            let image: *mut gtk4::glib::gobject_ffi::GObject =
+                o.image.as_ref().map_or(std::ptr::null_mut(), |i| gtk4::glib::translate::ToGlibPtr::to_glib_none(i).0);
+            let fit = inline_image_new(image.cast(), view);
             gtk::gtk_text_buffer_insert_paintable(buffer, &mut at, fit.cast());
             gobject::g_object_unref(fit.cast());
         }
         OBJECT_GLYPH => {
-            let glyph = glyph_paintable(o.name);
+            let name = o.name.as_deref().map(crate::glib::cstring);
+            let glyph = glyph_paintable(name.as_ref().map_or(null(), |c| c.as_ptr()));
             gtk::gtk_text_buffer_insert_paintable(buffer, &mut at, glyph.cast());
             gobject::g_object_unref(glyph.cast());
         }
         OBJECT_TABLE => {
             if !view.is_null() {
-                markdown_table_insert_grid(buffer, view, &mut at, o.rows, o.aligns, o.cols);
+                markdown_table_insert_grid(buffer, view, &mut at, &o.rows, &o.aligns, o.cols);
             }
         }
         OBJECT_MATH => insert_math(buffer, view, &mut at, o),
@@ -228,23 +235,22 @@ unsafe fn show_object(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextVi
 /// natural size). The tags must exist in the buffer's tag table.
 ///
 /// # Safety
-/// `buffer` is a GtkTextBuffer, `view` NULL or its view, `md` from md_out_new().
-pub unsafe extern "C" fn md_out_show(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView, md: *const MdOut) {
-    let md = &*md;
+/// `buffer` is a GtkTextBuffer, `view` NULL or its view.
+pub unsafe fn md_out_show(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView, md: &MdOut) {
     let rs_buffer: gtk4::TextBuffer = gtk4::glib::translate::from_glib_none(buffer);
     markdown_link_clear(&rs_buffer);
-    gtk::gtk_text_buffer_set_text(buffer, (*md.text).str, (*md.text).len as c_int);
-    for o in array_items::<MdObject>(md.objects) {
+    gtk::gtk_text_buffer_set_text(buffer, md.text.as_ptr().cast(), md.text.len() as c_int);
+    for o in &md.objects {
         show_object(buffer, view, o);
     }
     // Tags by name, looked up once per name
     let table = gtk::gtk_text_buffer_get_tag_table(buffer);
     let mut last_name: *const c_char = null();
     let mut last_tag: *mut gtk::GtkTextTag = std::ptr::null_mut();
-    for span in array_items::<MdSpan>(md.spans) {
-        if span.tag != last_name {
-            last_name = span.tag; // interned
-            last_tag = gtk::gtk_text_tag_table_lookup(table, span.tag);
+    for span in &md.spans {
+        if span.tag.as_ptr() != last_name {
+            last_name = span.tag.as_ptr(); // interned
+            last_tag = gtk::gtk_text_tag_table_lookup(table, span.tag.as_ptr());
         }
         if !last_tag.is_null() {
             let a = iter_at(buffer, span.start);
@@ -252,10 +258,8 @@ pub unsafe extern "C" fn md_out_show(buffer: *mut gtk::GtkTextBuffer, view: *mut
             gtk::gtk_text_buffer_apply_tag(buffer, last_tag, &a, &b);
         }
     }
-    for link in array_items::<MdLinkSpan>(md.links) {
-        if !link.url.is_null() {
-            let (a, b) = (rs_buffer.iter_at_offset(link.start), rs_buffer.iter_at_offset(link.end));
-            markdown_link_add(&rs_buffer, &a, &b, CStr::from_ptr(link.url).to_bytes());
-        }
+    for link in &md.links {
+        let (a, b) = (rs_buffer.iter_at_offset(link.start), rs_buffer.iter_at_offset(link.end));
+        markdown_link_add(&rs_buffer, &a, &b, &link.url);
     }
 }

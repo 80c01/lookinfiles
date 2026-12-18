@@ -15,9 +15,9 @@ use lookin::markup::markdown::ensure_markdown_tags;
 use lookin::markup::markdown_link::{markdown_link_add, markdown_link_attach, markdown_link_count, markdown_link_get};
 use lookin::markup::md_out::*;
 use lookin::markup::md_show::md_out_show;
-use std::ffi::{c_void, CStr};
+use std::ffi::CStr;
 use std::mem::MaybeUninit;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "md_show",
@@ -71,10 +71,8 @@ fn ensure(buffer: *mut g::GtkTextBuffer) {
     unsafe { ensure_markdown_tags(buffer) };
 }
 
-fn append(md: *mut MdOut, text: &str) {
-    let t = cstr(text);
-    // SAFETY: a live MdOut, a C string
-    unsafe { md_out_append(md, t.as_ptr(), -1) };
+fn append(md: &mut MdOut, text: &str) {
+    md_out_append(md, text.as_bytes());
 }
 
 /// The names of the tags at offset with their object
@@ -118,18 +116,15 @@ fn text_tags_links() {
         markdown_link_add(&rb, &a, &b, b"old.md");
     }
 
-    let md = md_out_new();
-    // SAFETY: a live MdOut, C strings; then shown and freed
-    unsafe {
-        md_out_append_tagged(md, c"Bold".as_ptr(), c"md_bold".as_ptr());
-        append(md, " and ");
-        let start = md_out_offset(md);
-        append(md, "link");
-        md_out_link_from(md, start, c"http://x.org".as_ptr());
-        md_out_append_tagged(md, c" odd".as_ptr(), c"no_such_tag".as_ptr());
-        md_out_show(buffer, view, md);
-        md_out_free(md);
-    }
+    let mut md = md_out_new();
+    md_out_append_tagged(&mut md, b"Bold", Some(b"md_bold"));
+    append(&mut md, " and ");
+    let start = md_out_offset(&md);
+    append(&mut md, "link");
+    md_out_link_from(&mut md, start, b"http://x.org");
+    md_out_append_tagged(&mut md, b" odd", Some(b"no_such_tag"));
+    // SAFETY: a live buffer and its view
+    unsafe { md_out_show(buffer, view, &md) };
 
     let (a, b) = bounds(buffer);
     // SAFETY: iterators of the buffer; a new string handed over
@@ -152,21 +147,9 @@ fn text_tags_links() {
     }
 }
 
-unsafe extern "C" fn unref_array(p: *mut c_void) {
-    // SAFETY: a GPtrArray of the rows
-    unsafe { glib::ffi::g_ptr_array_unref(p.cast()) };
-}
-
 /// A table of one row of one cell "x": (rows, aligns)
-fn one_cell() -> (*mut glib::ffi::GPtrArray, *mut glib::ffi::GPtrArray) {
-    // SAFETY: new arrays owning g_strdup'd strings
-    unsafe {
-        let rows = glib::ffi::g_ptr_array_new_with_free_func(Some(unref_array));
-        let cells = glib::ffi::g_ptr_array_new_with_free_func(Some(glib::ffi::g_free));
-        glib::ffi::g_ptr_array_add(cells, glib::ffi::g_strdup(c"x".as_ptr()).cast());
-        glib::ffi::g_ptr_array_add(rows, cells.cast());
-        (rows, glib::ffi::g_ptr_array_new_with_free_func(Some(glib::ffi::g_free)))
-    }
+fn one_cell() -> (Vec<Vec<Vec<u8>>>, Vec<Vec<u8>>) {
+    (vec![vec![b"x".to_vec()]], Vec::new())
 }
 
 fn objects() {
@@ -176,22 +159,17 @@ fn objects() {
     // SAFETY: GTK is started
     let buffer = unsafe { g::gtk_text_buffer_new(null_mut()) };
     ensure(buffer);
-    let md = md_out_new();
-    append(md, "a");
-    // SAFETY: a live MdOut; the pixbuf is referenced by it; the rows handed
-    // over; then shown and freed
-    unsafe {
-        let pix = gtk4::gdk_pixbuf::ffi::gdk_pixbuf_new(gtk4::gdk_pixbuf::ffi::GDK_COLORSPACE_RGB, 0, 8, 30, 20);
-        md_out_add_image(md, pix.cast());
-        gobject::g_object_unref(pix.cast());
-        md_out_add_glyph(md, c"note".as_ptr(), null());
-        md_out_add_math(md, c"a_{i_j}".as_ptr(), 0);
-        let (rows, aligns) = one_cell();
-        md_out_add_table(md, rows.cast(), aligns.cast(), 1);
-        append(md, "z");
-        md_out_show(buffer, null_mut(), md);
-        md_out_free(md);
-    }
+    let mut md = md_out_new();
+    append(&mut md, "a");
+    let pix = gtk4::gdk_pixbuf::Pixbuf::new(gtk4::gdk_pixbuf::Colorspace::Rgb, false, 8, 30, 20).expect("a pixbuf");
+    md_out_add_image(&mut md, pix.upcast_ref());
+    md_out_add_glyph(&mut md, Some(b"note"), None);
+    md_out_add_math(&mut md, Some(b"a_{i_j}"), false);
+    let (rows, aligns) = one_cell();
+    md_out_add_table(&mut md, rows, aligns, 1);
+    append(&mut md, "z");
+    // SAFETY: a live buffer, no view
+    unsafe { md_out_show(buffer, null_mut(), &md) };
 
     let p = paintable_at(buffer, 1);
     assert!(!p.is_null());
@@ -237,11 +215,10 @@ fn table_view() {
         let win = window(sw);
         let buffer = g::gtk_text_view_get_buffer(view);
         ensure(buffer);
-        let md = md_out_new();
+        let mut md = md_out_new();
         let (rows, aligns) = one_cell();
-        md_out_add_table(md, rows.cast(), aligns.cast(), 1);
-        md_out_show(buffer, view, md);
-        md_out_free(md);
+        md_out_add_table(&mut md, rows, aligns, 1);
+        md_out_show(buffer, view, &md);
         let it = iter_at(buffer, 0);
         assert!(!g::gtk_text_iter_get_child_anchor(&it).is_null());
         g::gtk_window_destroy(win.cast());
@@ -258,17 +235,14 @@ fn code() {
     // SAFETY: GTK is started
     let buffer = unsafe { g::gtk_text_buffer_new(null_mut()) };
     ensure(buffer);
-    let md = md_out_new();
-    let code = cstr("int main(void) { return 0; }\n");
-    append(md, "> ");
-    // SAFETY: a live MdOut, C strings; then shown and freed
-    unsafe {
-        let start = md_out_offset(md);
-        md_out_append(md, code.as_ptr(), -1);
-        md_out_add_code(md, start, code.as_ptr(), c"C{.line-numbers}".as_ptr());
-        md_out_show(buffer, null_mut(), md);
-        md_out_free(md);
-    }
+    let mut md = md_out_new();
+    let code = b"int main(void) { return 0; }\n";
+    append(&mut md, "> ");
+    let start = md_out_offset(&md);
+    md_out_append(&mut md, code);
+    md_out_add_code(&mut md, start, Some(code), Some(b"C{.line-numbers}"));
+    // SAFETY: a live buffer, no view
+    unsafe { md_out_show(buffer, null_mut(), &md) };
     // "int": a keyword colour
     let coloured = tags_at(buffer, 2).iter().any(|(n, _)| n.as_deref().is_some_and(|n| n.starts_with("md_hl_")));
     assert!(coloured);

@@ -6,7 +6,6 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::glib::GPtrArray;
 use crate::markup::markdown_link::{markdown_link_connect_label, markdown_link_enabled};
 use crate::markup::md_out::{md_out_append_tagged, MdOut};
 use crate::theme::fonts::fonts_family;
@@ -74,10 +73,6 @@ fn clean_table_cell_text(text: &[u8]) -> Vec<u8> {
     clean
 }
 
-unsafe fn strdup(b: &[u8]) -> *mut c_char {
-    crate::glib::strdup(b)
-}
-
 unsafe fn cstr<'a>(p: *const c_char) -> &'a [u8] {
     if p.is_null() {
         b""
@@ -86,14 +81,11 @@ unsafe fn cstr<'a>(p: *const c_char) -> &'a [u8] {
     }
 }
 
-/// Cells of a table row ("| a | b |"), trimmed; "\|" is a pipe. Free with
-/// g_ptr_array_unref().
-///
-/// # Safety
-/// `row_str` is a C string.
-pub unsafe extern "C" fn markdown_table_split_row(row_str: *const c_char) -> *mut GPtrArray {
-    let cells = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-    let s = cstr(row_str);
+/// Cells of a table row ("| a | b |", up to a NUL byte), trimmed; "\|" is
+/// a pipe
+pub fn markdown_table_split_row(row_str: &[u8]) -> Vec<Vec<u8>> {
+    let mut cells = Vec::new();
+    let s = crate::glib::until_nul(row_str);
     let mut p = 0;
     while at(s, p) == b' ' {
         p += 1;
@@ -116,7 +108,7 @@ pub unsafe extern "C" fn markdown_table_split_row(row_str: *const c_char) -> *mu
             if at(s, rest) == 0 {
                 break;
             }
-            glib::g_ptr_array_add(cells, strdup(crate::glib::strip(&cur)).cast());
+            cells.push(crate::glib::strip(&cur).to_vec());
             cur.clear();
             p += 1;
             continue;
@@ -125,9 +117,9 @@ pub unsafe extern "C" fn markdown_table_split_row(row_str: *const c_char) -> *mu
         p += 1;
     }
     if !cur.is_empty() {
-        glib::g_ptr_array_add(cells, strdup(crate::glib::strip(&cur)).cast());
+        cells.push(crate::glib::strip(&cur).to_vec());
     }
-    cells.cast()
+    cells
 }
 
 unsafe fn escape(b: &[u8]) -> Vec<u8> {
@@ -398,30 +390,24 @@ unsafe extern "C" fn on_frame_scroll(ctrl: *mut gtk::GtkEventControllerScroll, _
 type ScrollHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerScroll, f64, f64, *mut c_void) -> glib::gboolean;
 type AdjHandler = unsafe extern "C" fn(*mut gtk::GtkAdjustment, *mut c_void);
 
-unsafe fn ptr_items<'a>(a: *const GPtrArray) -> &'a [*mut c_char] {
-    crate::glib::ptr_array_items::<c_char>(a)
-}
-
 /// Table as a grid widget in the text (VS Code: no vertical borders, a line
 /// under the header, faint lines between rows; CSS in theme.c)
 ///
 /// # Safety
-/// `buffer` is the buffer of `view`, `iter` an iterator of it; rows a
-/// GPtrArray of GPtrArrays of C strings, aligns a GPtrArray of C strings.
-pub unsafe extern "C" fn markdown_table_insert_grid(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView,
-                                                    iter: *mut gtk::GtkTextIter, rows: *mut GPtrArray,
-                                                    aligns: *mut GPtrArray, cols: c_uint) {
+/// `buffer` is the buffer of `view`, `iter` an iterator of it.
+pub unsafe fn markdown_table_insert_grid(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView,
+                                         iter: *mut gtk::GtkTextIter, rows: &[Vec<Vec<u8>>], aligns: &[Vec<u8>],
+                                         cols: c_uint) {
     if cols == 0 {
         return;
     }
     let grid = gtk::gtk_grid_new();
     gtk::gtk_widget_add_css_class(grid, c"md-table".as_ptr());
-    let row_list = crate::glib::ptr_array_items::<GPtrArray>(rows);
-    let align_list = ptr_items(aligns);
-    for (r, &cells) in row_list.iter().enumerate() {
-        let cell_list = ptr_items(cells);
+    let row_list = rows;
+    let align_list = aligns;
+    for (r, cell_list) in row_list.iter().enumerate() {
         for c in 0..cols as usize {
-            let text = if c < cell_list.len() { cstr(cell_list[c]) } else { b"" };
+            let text: &[u8] = if c < cell_list.len() { crate::glib::until_nul(&cell_list[c]) } else { b"" };
             let links = markdown_link_enabled(&from_glib_none(buffer));
             let markup = crate::glib::cstring(&cell_markup(text, links));
             let label = gtk::gtk_label_new(std::ptr::null());
@@ -430,7 +416,7 @@ pub unsafe extern "C" fn markdown_table_insert_grid(buffer: *mut gtk::GtkTextBuf
                 // borrowed: the label is still floating
                 markdown_link_connect_label(&from_glib_borrow(label.cast::<gtk::GtkLabel>()), &from_glib_borrow(view));
             }
-            let align = if c < align_list.len() { cell_align(cstr(align_list[c])) } else { 0.0 };
+            let align = if c < align_list.len() { cell_align(crate::glib::until_nul(&align_list[c])) } else { 0.0 };
             gtk::gtk_label_set_xalign(label.cast(), align);
             gtk::gtk_label_set_wrap(label.cast(), glib::GTRUE);
             gtk::gtk_label_set_wrap_mode(label.cast(), gtk4::pango::ffi::PANGO_WRAP_WORD_CHAR);
@@ -475,29 +461,22 @@ pub unsafe extern "C" fn markdown_table_insert_grid(buffer: *mut gtk::GtkTextBuf
 
 /// Without a view (no widgets): a text table with box-drawing borders
 ///
-/// # Safety
-/// `out` is from md_out_new(); rows a GPtrArray of GPtrArrays of C strings
-/// (g_free()d: their cells are replaced by their plain text).
-pub unsafe extern "C" fn markdown_table_append_text(out: *mut MdOut, rows: *mut GPtrArray, cols: c_uint) {
+/// The cells of rows are replaced by their plain text.
+pub fn markdown_table_append_text(out: &mut MdOut, rows: &mut [Vec<Vec<u8>>], cols: c_uint) {
     if cols == 0 {
         return;
     }
-    let row_list = crate::glib::ptr_array_items::<GPtrArray>(rows);
-    for &rc in row_list {
-        let rc = rc as *mut glib::GPtrArray;
-        for c in 0..(*rc).len as usize {
-            let slot = (*rc).pdata.add(c);
-            let cleaned = strdup(&clean_table_cell_text(cstr(*slot as *const c_char)));
-            glib::g_free(*slot);
-            *slot = cleaned.cast();
+    for rc in rows.iter_mut() {
+        for cell in rc.iter_mut() {
+            *cell = crate::glib::until_nul(&clean_table_cell_text(crate::glib::until_nul(cell))).to_vec();
         }
     }
+    let row_list = &*rows;
     let cols = cols as usize;
     let mut col_widths = vec![3usize; cols];
-    for &rc in row_list {
-        let cells = ptr_items(rc);
+    for cells in row_list {
         for c in 0..cells.len().min(cols) {
-            let clen = crate::glib::utf8_strlen(cstr(cells[c]));
+            let clen = crate::glib::utf8_strlen(&cells[c]);
             if clen > col_widths[c] {
                 col_widths[c] = clen;
             }
@@ -523,18 +502,14 @@ pub unsafe extern "C" fn markdown_table_append_text(out: *mut MdOut, rows: *mut 
             border_bot.push_str("┘\n");
         }
     }
-    let tagged = |text: &[u8], tag: &CStr| {
-        let t = crate::glib::cstring(text);
-        md_out_append_tagged(out, t.as_ptr(), tag.as_ptr());
-    };
+    let mut tagged = |text: &[u8], tag: &CStr| md_out_append_tagged(out, text, Some(tag.to_bytes()));
 
     tagged(border_top.as_bytes(), c"md_table_border");
 
-    for (r, &rc) in row_list.iter().enumerate() {
-        let cells = ptr_items(rc);
+    for (r, cells) in row_list.iter().enumerate() {
         let mut row_str = "│".as_bytes().to_vec();
         for c in 0..cols {
-            let cell_text = if c < cells.len() { cstr(cells[c]) } else { b"" };
+            let cell_text: &[u8] = if c < cells.len() { &cells[c] } else { b"" };
             let clen = crate::glib::utf8_strlen(cell_text);
             let pad = col_widths[c].saturating_sub(clen);
             row_str.push(b' ');

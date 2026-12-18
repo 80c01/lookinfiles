@@ -10,14 +10,13 @@
 use crate::support::display::{no_display, window};
 use crate::support::md_out::{span_tag, Out};
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
-use glib::ffi::GPtrArray;
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::markup::markdown_link::markdown_link_attach;
 use lookin::markup::markdown_table::*;
 use lookin::markup::md_out::md_out_new;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::c_int;
 use std::mem::MaybeUninit;
 use std::time::{Duration, Instant};
 
@@ -33,28 +32,13 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-/// The strings of a GPtrArray of C strings
-fn items(a: *mut GPtrArray) -> Vec<String> {
-    // SAFETY: a live GPtrArray of C strings
-    unsafe {
-        (0..(*a).len as usize)
-            .map(|i| CStr::from_ptr(*(*a).pdata.add(i) as *const c_char).to_str().unwrap().to_string())
-            .collect()
-    }
-}
-
-fn joined(cells: *mut GPtrArray) -> String {
-    items(cells).iter().map(|c| format!("{{{c}}}")).collect()
+fn joined(cells: &[Vec<u8>]) -> String {
+    cells.iter().map(|c| format!("{{{}}}", std::str::from_utf8(c).unwrap())).collect()
 }
 
 #[track_caller]
 fn check_split(row: &str, expected: &str) {
-    let r = cstr(row);
-    // SAFETY: a C string; the array is handed over
-    let cells = unsafe { markdown_table_split_row(r.as_ptr()) }.cast::<GPtrArray>();
-    assert_eq!(joined(cells), expected);
-    // SAFETY: the array handed over
-    unsafe { glib::ffi::g_ptr_array_unref(cells) };
+    assert_eq!(joined(&markdown_table_split_row(row.as_bytes())), expected);
 }
 
 fn split() {
@@ -67,32 +51,14 @@ fn split() {
     check_split("| `c` | **b** ", "{`c`}{**b**}");
 }
 
-unsafe extern "C" fn unref_array(p: *mut c_void) {
-    // SAFETY: a GPtrArray of rows_of()
-    unsafe { glib::ffi::g_ptr_array_unref(p.cast()) };
-}
-
-fn rows_of(rows: &[&[&str]]) -> *mut GPtrArray {
-    // SAFETY: new arrays owning g_strdup'd strings
-    unsafe {
-        let out = glib::ffi::g_ptr_array_new_with_free_func(Some(unref_array));
-        for r in rows {
-            let cells = glib::ffi::g_ptr_array_new_with_free_func(Some(glib::ffi::g_free));
-            for c in *r {
-                let c = cstr(c);
-                glib::ffi::g_ptr_array_add(cells, glib::ffi::g_strdup(c.as_ptr()).cast());
-            }
-            glib::ffi::g_ptr_array_add(out, cells.cast());
-        }
-        out
-    }
+fn rows_of(rows: &[&[&str]]) -> Vec<Vec<Vec<u8>>> {
+    rows.iter().map(|r| r.iter().map(|c| c.as_bytes().to_vec()).collect()).collect()
 }
 
 fn text() {
-    let rs = rows_of(&[&["Name", "`Size`"], &["**big** file", "[a link](x.md)"], &["\\*x"]]);
-    let md = Out(md_out_new());
-    // SAFETY: a live MdOut and rows
-    unsafe { markdown_table_append_text(md.0, rs.cast(), 2) };
+    let mut rs = rows_of(&[&["Name", "`Size`"], &["**big** file", "[a link](x.md)"], &["\\*x"]]);
+    let mut md = Out(md_out_new());
+    markdown_table_append_text(&mut md.0, &mut rs, 2);
     assert_eq!(
         md.text(),
         concat!(
@@ -112,18 +78,12 @@ fn text() {
     assert_eq!(span_tag(&md.spans()[2]), "md_table_border");
     assert_eq!(span_tag(&md.spans()[3]), "md_table");
     // The cells are now plain
-    // SAFETY: row 1 of rs is a GPtrArray of C strings
-    let row1 = unsafe { *(*rs).pdata.add(1) } as *mut GPtrArray;
-    assert_eq!(items(row1)[0], "big file");
+    assert_eq!(rs[1][0], b"big file");
     drop(md);
     // No column: nothing
-    let md = Out(md_out_new());
-    // SAFETY: a live MdOut and rows
-    unsafe { markdown_table_append_text(md.0, rs.cast(), 0) };
+    let mut md = Out(md_out_new());
+    markdown_table_append_text(&mut md.0, &mut rs, 0);
     assert_eq!(md.n_chars(), 0);
-    drop(md);
-    // SAFETY: the rows of rows_of()
-    unsafe { glib::ffi::g_ptr_array_unref(rs) };
 }
 
 thread_local! {
@@ -180,20 +140,13 @@ fn grid() {
     // SAFETY: a live buffer, a C string
     unsafe { g::gtk_text_buffer_set_text(buf, c"before\nafter\n".as_ptr(), -1) };
     let rs = rows_of(&[&["H1", "H2", "H3"], &["`code`", "**b** _i_", "[go](target.md)"], &["~~s~~"]]);
-    // SAFETY: new arrays owning g_strdup'd strings
-    let aligns = unsafe {
-        let a = glib::ffi::g_ptr_array_new_with_free_func(Some(glib::ffi::g_free));
-        for s in [c":--", c"--:", c":-:"] {
-            glib::ffi::g_ptr_array_add(a, glib::ffi::g_strdup(s.as_ptr()).cast());
-        }
-        a
-    };
+    let aligns: Vec<Vec<u8>> = [":--", "--:", ":-:"].iter().map(|s| s.as_bytes().to_vec()).collect();
     // SAFETY: the view's buffer and iterators; the grid's widgets live in
     // the window
     unsafe {
         let mut it = MaybeUninit::<g::GtkTextIter>::uninit();
         g::gtk_text_buffer_get_iter_at_line(buf, it.as_mut_ptr(), 1);
-        markdown_table_insert_grid(buf, view, it.as_mut_ptr(), rs.cast(), aligns.cast(), 3);
+        markdown_table_insert_grid(buf, view, it.as_mut_ptr(), &rs, &aligns, 3);
         let mut at = MaybeUninit::<g::GtkTextIter>::uninit();
         g::gtk_text_buffer_get_iter_at_offset(buf, at.as_mut_ptr(), 7);
         let anchor = g::gtk_text_iter_get_child_anchor(at.as_ptr());
@@ -245,7 +198,5 @@ fn grid() {
         assert!(w <= 400);
         assert!(h > 0);
         g::gtk_window_destroy(win.cast());
-        glib::ffi::g_ptr_array_unref(rs);
-        glib::ffi::g_ptr_array_unref(aligns);
     }
 }

@@ -12,7 +12,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use lookin::core::app_types::{AppData, EditorTab};
-use lookin::markup::md_out::{md_out_append, md_out_free, md_out_mark_source, md_out_new};
+use lookin::markup::md_out::{md_out_append, md_out_mark_source, md_out_new};
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_file, preview_state_set_page};
 use lookin::preview::preview_sync::*;
 use std::ffi::{c_char, c_int, CString};
@@ -179,7 +179,7 @@ fn show(f: &Fixture, path: &str, text: &str, first_line: c_int, keep: bool) {
     set_text(f, text);
     // SAFETY: as above
     unsafe {
-        preview_sync_showing(f.app, p.as_ptr(), null(), keep as c_int);
+        preview_sync_showing(f.app, p.as_ptr(), None, keep as c_int);
         if first_line >= 0 {
             preview_sync_text_lines(f.app, first_line);
         }
@@ -265,7 +265,7 @@ fn kept() {
         g::gtk_widget_set_visible(parent, 0);
         preview_sync_loading(f.app, p.as_ptr());
         g::gtk_widget_set_visible(parent, 1);
-        preview_sync_showing(f.app, p.as_ptr(), null(), 1);
+        preview_sync_showing(f.app, p.as_ptr(), None, 1);
     }
     settle(&f);
     assert_eq!(top_line(&f), 0);
@@ -306,16 +306,15 @@ fn goto() {
     let p = cstr(PATH);
     // SAFETY: a new MdOut, freed here; the app and its buffer
     unsafe {
-        let md = md_out_new();
+        let mut md = md_out_new();
         for i in 0..200 {
-            md_out_mark_source(md, i * 2);
-            md_out_append(md, c"para\n".as_ptr(), -1);
+            md_out_mark_source(&mut md, i * 2);
+            md_out_append(&mut md, b"para\n");
         }
         goto_line(f.app, Some(PATH), 160);
         preview_sync_loading(f.app, p.as_ptr());
-        g::gtk_text_buffer_set_text((*f.app).buffer, (*(*md).text).str, -1);
-        preview_sync_showing(f.app, p.as_ptr(), md, 1);
-        md_out_free(md);
+        g::gtk_text_buffer_set_text((*f.app).buffer, md.text.as_ptr().cast(), md.text.len() as i32);
+        preview_sync_showing(f.app, p.as_ptr(), Some(&md), 1);
     }
     settle(&f);
     let at = line_at(&f, 0.3);
@@ -394,7 +393,7 @@ fn editor() {
     set_text(&f, &text);
     // SAFETY: as above
     unsafe {
-        preview_sync_showing(f.app, p.as_ptr(), null(), 1);
+        preview_sync_showing(f.app, p.as_ptr(), None, 1);
         preview_sync_text_lines(f.app, 0);
     }
     settle(&f);
@@ -421,7 +420,7 @@ fn editor() {
     // SAFETY: the app; C strings
     unsafe {
         preview_sync_loading(f.app, elsewhere.as_ptr());
-        preview_sync_showing(f.app, p.as_ptr(), null(), 1);
+        preview_sync_showing(f.app, p.as_ptr(), None, 1);
         preview_sync_text_lines(f.app, 0);
     }
     settle(&f);

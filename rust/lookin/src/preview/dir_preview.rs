@@ -21,7 +21,7 @@ use crate::glib::{printf_u, Gboolean, FALSE, TRUE};
 use crate::mail::mail_dir::mail_dir_preview;
 use crate::markup::markdown::ensure_markdown_tags;
 use crate::markup::markdown_parse::markdown_parse;
-use crate::markup::md_out::{md_out_free, MdOut};
+use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
 use crate::org::org_render::org_render_parse;
 use crate::org::orgmode::orgmode_show;
@@ -88,7 +88,7 @@ struct DirPreviewJob {
     readme_text: *mut c_char,
     readme_size: i64,
     /// a Markdown or Org README, parsed by the worker (its pictures read there)
-    readme_md: *mut MdOut,
+    readme_md: Option<Box<MdOut>>,
     /// an Org README's line maps
     readme_lines: *mut glib::GPtrArray,
     /// Maildir / MH folder: its message table instead
@@ -113,9 +113,6 @@ unsafe extern "C" fn job_free(data: *mut c_void) {
     glib::g_free(job.branch.cast());
     glib::g_free(job.readme_path.cast());
     glib::g_free(job.readme_text.cast());
-    if !job.readme_md.is_null() {
-        md_out_free(job.readme_md);
-    }
     if !job.readme_lines.is_null() {
         glib::g_ptr_array_unref(job.readme_lines);
     }
@@ -161,11 +158,11 @@ unsafe fn read_readme(job: &mut DirPreviewJob) {
     let truncated = (job.readme_size > PREVIEW_BYTES as i64) as Gboolean;
     match file_kind_from_name(readme) {
         FILE_KIND_MARKDOWN => {
-            job.readme_md = markdown_parse(job.readme_text, job.readme_path, truncated, readme, job.readme_size, TRUE);
+            job.readme_md = Some(markdown_parse(job.readme_text, job.readme_path, truncated, readme, job.readme_size, TRUE));
         }
         FILE_KIND_ORG => {
-            job.readme_md = org_render_parse(job.readme_text, job.readme_path, truncated, readme, job.readme_size,
-                                             null_mut(), ORG_GLOBAL_SHOW_ALL, &mut job.readme_lines);
+            job.readme_md = Some(org_render_parse(job.readme_text, job.readme_path, truncated, readme, job.readme_size,
+                                             null_mut(), ORG_GLOBAL_SHOW_ALL, &mut job.readme_lines));
         }
         _ => {}
     }
@@ -527,14 +524,14 @@ unsafe fn render_readme(app: *mut AppData, job: &DirPreviewJob) {
     }
     let truncated = job.readme_size > PREVIEW_BYTES as i64;
     // Not parsed: shown as plain text
-    let kind = if !job.readme_md.is_null() { file_kind_from_name((*job.summary).readme) } else { FILE_KIND_TEXT };
-    match kind {
-        FILE_KIND_MARKDOWN => {
+    let kind = if job.readme_md.is_some() { file_kind_from_name((*job.summary).readme) } else { FILE_KIND_TEXT };
+    match (kind, job.readme_md.as_deref()) {
+        (FILE_KIND_MARKDOWN, Some(md)) => {
             ensure_markdown_tags(buffer);
-            md_out_show(buffer, (*app).text_view.cast(), job.readme_md);
+            md_out_show(buffer, (*app).text_view.cast(), md);
         }
-        FILE_KIND_ORG => {
-            orgmode_show(buffer, (*app).text_view.cast(), job.readme_md, job.readme_lines);
+        (FILE_KIND_ORG, Some(md)) => {
+            orgmode_show(buffer, (*app).text_view.cast(), md, job.readme_lines);
         }
         _ => {
             gtk::gtk_text_buffer_set_text(buffer, c"".as_ptr(), 0);
@@ -591,7 +588,7 @@ unsafe fn cache_job(job: &mut DirPreviewJob) {
         readme_path: std::mem::replace(&mut job.readme_path, null_mut()),
         readme_text: std::mem::replace(&mut job.readme_text, null_mut()),
         readme_size: job.readme_size,
-        readme_md: std::mem::replace(&mut job.readme_md, null_mut()),
+        readme_md: job.readme_md.take(),
         readme_lines: std::mem::replace(&mut job.readme_lines, null_mut()),
         mail: null_mut(), // never cached: always NULL here
         cached_shown: false,
@@ -888,7 +885,7 @@ pub unsafe extern "C" fn dir_preview_show(app: *mut AppData, name: *const c_char
         readme_path: null_mut(),
         readme_text: null_mut(),
         readme_size: 0,
-        readme_md: null_mut(),
+        readme_md: None,
         readme_lines: null_mut(),
         mail: null_mut(),
         cached_shown: false,

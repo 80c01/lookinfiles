@@ -5,15 +5,15 @@
 //! picture as a glyph with its label, the preview banner, empty and NULL
 //! texts. No display needed.
 
-use crate::support::garray::{items, ptr_item, ptr_len};
+use crate::support::garray::{ptr_item, ptr_len};
 use crate::support::{borrowed, cstr, Suite};
 use glib::ffi::{
     g_direct_equal, g_direct_hash, g_hash_table_add, g_hash_table_new, g_hash_table_remove_all, g_hash_table_unref,
     g_ptr_array_unref, GHashTable, GPtrArray,
 };
-use lookin::markup::md_out::{md_out_free, MdObject, MdOut, MdSpan};
+use lookin::markup::md_out::MdOut;
 use lookin::org::org_render::{org_render_parse, OrgLineInfo};
-use std::ffi::{c_int, CStr};
+use std::ffi::c_int;
 use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
@@ -52,9 +52,9 @@ fn parse(
     let p = |c: &Option<std::ffi::CString>| c.as_ref().map_or(null(), |c| c.as_ptr());
     let mut m: *mut glib::ffi::GPtrArray = null_mut();
     // SAFETY: C strings or NULL; folded NULL or a live table; maps handed over
-    let out = unsafe {
+    let out = Box::into_raw(unsafe {
         org_render_parse(p(&o), p(&d), is_preview as c_int, p(&f), total, folded.cast(), global, (&mut m as *mut *mut GPtrArray).cast())
-    };
+    });
     *maps = m;
     out
 }
@@ -65,7 +65,7 @@ fn render(org: &str, folded: *mut GHashTable, global: c_int, maps: &mut *mut GPt
 
 fn text(out: *const MdOut) -> &'static str {
     // SAFETY: a live MdOut; its text kept while used
-    unsafe { CStr::from_ptr((*(*out).text).str as *const _).to_str().unwrap() }
+    unsafe { std::str::from_utf8(&(*out).text).unwrap() }
 }
 
 fn range_text(out: *const MdOut, start: c_int, end: c_int) -> String {
@@ -75,9 +75,8 @@ fn range_text(out: *const MdOut, start: c_int, end: c_int) -> String {
 /// The text of the n-th span of tag (None: none)
 fn span_text(out: *const MdOut, tag: &str, mut n: c_int) -> Option<String> {
     // SAFETY: the spans of a live MdOut, their tags static strings
-    for s in unsafe { items::<MdSpan>((*out).spans.cast()) } {
-        // SAFETY: a static tag name
-        if unsafe { borrowed(s.tag) } == Some(tag) {
+    for s in unsafe { &(*out).spans } {
+        if s.tag.to_str().ok() == Some(tag) {
             if n == 0 {
                 return Some(range_text(out, s.start, s.end));
             }
@@ -115,7 +114,7 @@ fn len(maps: *mut GPtrArray) -> usize {
 fn free(out: *mut MdOut, maps: *mut GPtrArray) {
     // SAFETY: the results of org_render_parse(), freed once
     unsafe {
-        md_out_free(out);
+        drop(Box::from_raw(out));
         g_ptr_array_unref(maps);
     }
 }
@@ -295,7 +294,7 @@ fn picture_banner() {
     assert!(text(out).starts_with("  [ PREVIEW ] doc.org (1234 bytes total)  •  Org-mode\n\n  "));
     assert!(text(out).ends_with("[Pic]\n"));
     // SAFETY: the objects of a live MdOut
-    let objects = unsafe { items::<MdObject>((*out).objects.cast()) };
+    let objects = unsafe { &(*out).objects };
     assert_eq!(objects.len(), 1);
     assert_eq!(objects[0].kind, MD_OBJECT_GLYPH);
     assert!(info(maps, 0).link_target.is_null());

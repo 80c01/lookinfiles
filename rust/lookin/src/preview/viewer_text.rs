@@ -19,7 +19,7 @@ use crate::markup::html_tags::ensure_html_tags;
 use gtk4::glib::translate::from_glib_none;
 use crate::markup::markdown::ensure_markdown_tags;
 use crate::markup::markdown_parse::markdown_parse;
-use crate::markup::md_out::{md_out_free, MdOut};
+use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
 use crate::org::org_fold::org_fold_state_copy;
 use crate::org::org_render::org_render_parse;
@@ -99,7 +99,7 @@ struct TextPreviewTaskData {
     /// structured preview (preview_formats) or hex dump
     doc: *mut PreviewDoc,
     /// Markdown, HTML or Org parsed for the rendered view
-    md: *mut MdOut,
+    md: Option<Box<MdOut>>,
     /// Org: OrgLineInfo of the preview lines
     org_lines: *mut glib::GPtrArray,
     /// Org fold state at the selection (copy), or NULL
@@ -136,7 +136,6 @@ unsafe extern "C" fn text_preview_task_data_free(data: *mut c_void) {
     glib::g_free(td.content_type.cast());
     glib::g_free(td.utf8_text.cast());
     preview_doc_free(td.doc);
-    md_out_free(td.md);
     if !td.org_lines.is_null() {
         glib::g_ptr_array_unref(td.org_lines);
     }
@@ -320,14 +319,14 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
     if !td.render_raw && td.doc.is_null() {
         match td.kind {
             FILE_KIND_MARKDOWN => {
-                td.md = markdown_parse(td.utf8_text, td.full, td.preview as Gboolean, td.name, td.fsize, TRUE);
+                td.md = Some(markdown_parse(td.utf8_text, td.full, td.preview as Gboolean, td.name, td.fsize, TRUE));
             }
             FILE_KIND_HTML => {
-                td.md = html_parse(td.utf8_text, td.full, td.preview as c_int, td.name, td.fsize);
+                td.md = Some(html_parse(td.utf8_text, td.full, td.preview as c_int, td.name, td.fsize));
             }
             FILE_KIND_ORG => {
-                td.md = org_render_parse(td.utf8_text, td.full, td.preview as c_int, td.name, td.fsize,
-                                         td.org_folded, td.org_global_fold, &mut td.org_lines);
+                td.md = Some(org_render_parse(td.utf8_text, td.full, td.preview as c_int, td.name, td.fsize,
+                                              td.org_folded, td.org_global_fold, &mut td.org_lines));
             }
             _ => {}
         }
@@ -388,7 +387,7 @@ unsafe fn cache_text_preview(td: &mut TextPreviewTaskData) {
         preview: td.preview,
         utf8_text: std::mem::replace(&mut td.utf8_text, null_mut()),
         doc: std::mem::replace(&mut td.doc, null_mut()),
-        md: std::mem::replace(&mut td.md, null_mut()),
+        md: td.md.take(),
         org_lines: std::mem::replace(&mut td.org_lines, null_mut()),
         org_folded: std::mem::replace(&mut td.org_folded, null_mut()),
         org_global_fold: td.org_global_fold,
@@ -404,7 +403,7 @@ unsafe fn cache_text_preview(td: &mut TextPreviewTaskData) {
         unchanged: td.unchanged,
     });
     let bytes = TASK_DATA_BYTES
-        + if kept.md.is_null() { 0 } else { (*(*kept.md).text).len * 2 }
+        + kept.md.as_ref().map_or(0, |md| md.text.len() * 2)
         + if kept.utf8_text.is_null() { 0 } else { CStr::from_ptr(kept.utf8_text).to_bytes().len() }
         + preview_doc_size(kept.doc);
     let key = preview_cache_key(kept.full, kept.render_raw, kept.page, kept.whole, kept.fold, kept.zoom);
@@ -602,7 +601,7 @@ unsafe fn show_text_preview(td: &TextPreviewTaskData) {
     }
     preview_media_leave_players(app);
 
-    preview_sync_showing(app, td.full, td.md,
+    preview_sync_showing(app, td.full, td.md.as_deref(),
                          (td.error_msg.is_null() && (td.doc.is_null() || (*td.doc).scroll_to_end == FALSE))
                          as Gboolean);
     search_forget_viewer_match(app);
@@ -652,12 +651,18 @@ unsafe fn show_text_preview(td: &TextPreviewTaskData) {
     if is_md {
         // Parsed by the worker (text_preview_thread_func())
         ensure_markdown_tags(buffer);
-        md_out_show(buffer, view, td.md);
+        if let Some(md) = td.md.as_deref() {
+            md_out_show(buffer, view, md);
+        }
     } else if is_html {
         ensure_html_tags(&from_glib_none(buffer));
-        md_out_show(buffer, view, td.md);
+        if let Some(md) = td.md.as_deref() {
+            md_out_show(buffer, view, md);
+        }
     } else if is_org {
-        orgmode_show(buffer, view, td.md, td.org_lines);
+        if let Some(md) = td.md.as_deref() {
+            orgmode_show(buffer, view, md, td.org_lines);
+        }
     } else {
         show_plain_text(app, td, code);
     }
@@ -696,7 +701,7 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
         preview: false,
         utf8_text: null_mut(),
         doc: null_mut(),
-        md: null_mut(),
+        md: None,
         org_lines: null_mut(),
         org_folded: null_mut(),
         org_global_fold: 0,

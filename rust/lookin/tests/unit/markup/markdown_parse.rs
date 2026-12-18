@@ -120,14 +120,14 @@ fn inline() {
     // A formula; a closing dollar needs no space before it and no digit after
     let out = parse(Some("$x$ and $a $b$2 c$\n"));
     assert_eq!(out.objects().len(), 2);
-    assert_eq!(text_of(out.objects()[0].text), Some("x"));
-    assert_eq!(text_of(out.objects()[1].text), Some("a $b$2 c"));
+    assert_eq!(text_of(&out.objects()[0].text), Some("x"));
+    assert_eq!(text_of(&out.objects()[1].text), Some("a $b$2 c"));
     drop(out);
 
     let out = parse(Some("[a [nested] label](http://x \"t\") and <https://auto>\n"));
     assert_eq!(out.links().len(), 2);
-    assert_eq!(text_of(out.links()[0].url), Some("http://x"));
-    assert_eq!(text_of(out.links()[1].url), Some("https://auto"));
+    assert_eq!(std::str::from_utf8(&out.links()[0].url).ok(), Some("http://x"));
+    assert_eq!(std::str::from_utf8(&out.links()[1].url).ok(), Some("https://auto"));
     drop(out);
 
     let out = parse(None);

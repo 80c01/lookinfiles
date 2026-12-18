@@ -1,51 +1,32 @@
 //! The output of the rich text parsers (markup/md_out.rs) read by the
 //! suites: its text, spans and objects.
 
-use lookin::glib::array_items;
-use lookin::markup::md_out::{md_out_free, MdLinkSpan, MdObject, MdOut, MdSpan};
-use std::ffi::CStr;
+use lookin::markup::md_out::{MdLinkSpan, MdObject, MdOut, MdSpan};
 
-/// An MdOut freed when dropped (g_autoptr(MdOut))
-pub struct Out(pub *mut MdOut);
-
-impl Drop for Out {
-    fn drop(&mut self) {
-        // SAFETY: an MdOut of a parser, freed once
-        unsafe { md_out_free(self.0) };
-    }
-}
+/// The MdOut of a parser
+pub struct Out(pub Box<MdOut>);
 
 impl Out {
-    fn out(&self) -> &MdOut {
-        assert!(!self.0.is_null());
-        // SAFETY: a live MdOut
-        unsafe { &*self.0 }
-    }
-
     /// The text (out->text->str)
     pub fn text(&self) -> &str {
-        // SAFETY: the GString of a live MdOut, valid UTF-8
-        unsafe { CStr::from_ptr((*self.out().text).str) }.to_str().expect("UTF-8")
+        std::str::from_utf8(&self.0.text).expect("UTF-8")
     }
 
     pub fn spans(&self) -> &[MdSpan] {
-        // SAFETY: a GArray of MdSpan of a live MdOut
-        unsafe { array_items(self.out().spans) }
+        &self.0.spans
     }
 
     pub fn objects(&self) -> &[MdObject] {
-        // SAFETY: a GArray of MdObject of a live MdOut
-        unsafe { array_items(self.out().objects) }
+        &self.0.objects
     }
 
     pub fn links(&self) -> &[MdLinkSpan] {
-        // SAFETY: a GArray of MdLinkSpan of a live MdOut
-        unsafe { array_items(self.out().links) }
+        &self.0.links
     }
 
     /// out->n_chars
     pub fn n_chars(&self) -> i32 {
-        self.out().n_chars
+        self.0.n_chars
     }
 
     /// The text of the first span of tag (None: none)
@@ -58,9 +39,9 @@ impl Out {
         self.spans().iter().filter(|s| span_tag(s) == tag).count()
     }
 
-    /// out->sources (a GArray of MdSource)
-    pub fn sources(&self) -> *const lookin::glib::GArray {
-        self.out().sources
+    /// out->sources
+    pub fn sources(&self) -> &[lookin::markup::md_out::MdSource] {
+        &self.0.sources
     }
 
     /// The text from character offset a to b
@@ -83,12 +64,10 @@ impl Out {
 
 /// The tag name of a span
 pub fn span_tag(s: &MdSpan) -> &str {
-    // SAFETY: an interned tag name
-    unsafe { CStr::from_ptr(s.tag) }.to_str().unwrap_or("")
+    s.tag.to_str().unwrap_or("")
 }
 
 /// A string of the output (an object's text, a link's URL)
-pub fn text_of(p: *const std::ffi::c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a string of an MdOut alive while compared
-    unsafe { super::borrowed(p) }
+pub fn text_of(p: &Option<Vec<u8>>) -> Option<&str> {
+    p.as_deref().and_then(|p| std::str::from_utf8(p).ok())
 }

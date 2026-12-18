@@ -74,16 +74,21 @@ fn cstring(b: &[u8]) -> CString {
 struct Out(*mut MdOut);
 
 impl Out {
+    /// The MdOut (one borrow at a time: the parser is single-threaded)
+    unsafe fn md(self) -> &'static mut MdOut {
+        &mut *self.0
+    }
+
     unsafe fn offset(self) -> c_int {
-        md_out_offset(self.0)
+        md_out_offset(self.md())
     }
 
     unsafe fn append(self, b: &[u8]) {
-        md_out_append(self.0, b.as_ptr().cast(), b.len() as isize);
+        md_out_append(self.md(), b);
     }
 
     unsafe fn tag_from(self, start: c_int, tag: &CStr) {
-        md_out_tag_from(self.0, start, tag.as_ptr());
+        md_out_tag_from(self.md(), start, Some(tag.to_bytes()));
     }
 
     unsafe fn tagged(self, b: &[u8], tag: &CStr) {
@@ -93,23 +98,16 @@ impl Out {
     }
 
     unsafe fn link_from(self, start: c_int, url: &[u8]) {
-        let url = cstring(url);
-        md_out_link_from(self.0, start, url.as_ptr());
+        md_out_link_from(self.md(), start, url);
     }
 
     unsafe fn display_math(self, tex: &[u8]) {
-        let tex = cstring(tex);
-        md_out_add_display_math(self.0, tex.as_ptr());
+        md_out_add_display_math(self.md(), Some(tex));
     }
 
     /// The last byte of the text
     unsafe fn last_byte(self) -> Option<u8> {
-        let text = &*(*self.0).text;
-        if text.len == 0 {
-            None
-        } else {
-            Some(*text.str.add(text.len - 1) as u8)
-        }
+        self.md().text.last().copied()
     }
 }
 
@@ -175,12 +173,13 @@ unsafe fn append_image(out: Out, alt: &[u8], url: &[u8], doc_dir: Option<&CStr>,
     }
     glib::g_free(img_path.cast());
     if !pix.is_null() {
-        md_out_add_image(out.0, pix.cast());
+        let image: gtk4::glib::Object = gtk4::glib::translate::from_glib_none(pix.cast::<gtk4::glib::gobject_ffi::GObject>());
+        md_out_add_image(out.md(), &image);
         gobject::g_object_unref(pix.cast());
         return;
     }
     let start = out.offset();
-    md_out_add_glyph(out.0, c"image".as_ptr(), std::ptr::null());
+    md_out_add_glyph(out.md(), Some(b"image"), None);
     let mut placeholder = Vec::with_capacity(alt.len() + 2);
     placeholder.push(b'[');
     placeholder.extend_from_slice(alt);
@@ -434,14 +433,14 @@ unsafe fn append_inline(out: Out, text: &[u8], doc_dir: Option<&CStr>) {
         // Math: $x$, $$x$$, \(x\), \[x\], \begin{align}...\end{align}
         if c == b'$' || (c == b'\\' && (c1 == b'(' || c1 == b'[' || c1 == b'b')) {
             if let Some((tex, mut end, display)) = find_math(s, p) {
-                let ctex = cstring(&tex);
+                let ctex = crate::glib::until_nul(&tex);
                 if display {
-                    md_out_add_display_math(out.0, ctex.as_ptr());
+                    md_out_add_display_math(out.md(), Some(ctex));
                     while at(s, end) == b' ' {
                         end += 1;
                     }
                 } else {
-                    md_out_add_math(out.0, ctex.as_ptr(), 0);
+                    md_out_add_math(out.md(), Some(ctex), false);
                 }
                 p = end;
                 continue;
@@ -778,7 +777,7 @@ impl Parser<'_> {
         let mut line = i + 1;
         let mut c = 0;
         while c < code.len() {
-            md_out_mark_source(out.0, line as c_int);
+            md_out_mark_source(out.md(), line as c_int);
             let len = match find_byte(&code, c, b'\n') {
                 Some(nl) => nl - c + 1,
                 None => code.len() - c,
@@ -788,9 +787,7 @@ impl Parser<'_> {
             line += 1;
         }
         out.tag_from(code_start, c"md_code_block");
-        let ccode = cstring(&code);
-        let cinfo = cstring(info);
-        md_out_add_code(out.0, code_start, ccode.as_ptr(), cinfo.as_ptr());
+        md_out_add_code(out.md(), code_start, Some(&code), Some(info));
         out.tagged(b" \n", c"md_code_pad");
         out.tagged(b"\n", c"md_block_gap");
         j
@@ -851,7 +848,7 @@ impl Parser<'_> {
         if let Some(alert) = alert {
             self.alert_tag = Some(alert.tag);
             out.tagged("▌ ".as_bytes(), alert.tag);
-            md_out_add_glyph(out.0, alert.glyph.as_ptr(), alert.tag.as_ptr());
+            md_out_add_glyph(out.md(), Some(alert.glyph.to_bytes()), Some(alert.tag.to_bytes()));
             let mut title = alert.title.to_vec();
             title.push(b'\n');
             out.tagged(&title, alert.tag);
@@ -866,12 +863,9 @@ impl Parser<'_> {
 
     /// Table from line i (header and separator rows checked). Returns its last line.
     unsafe fn parse_table(&mut self, mut i: usize) -> usize {
-        let rows = glib::g_ptr_array_new_with_free_func(Some(ptr_array_unref));
-        let row = |line: &[u8]| {
-            let c = cstring(line);
-            markdown_table_split_row(c.as_ptr())
-        };
-        glib::g_ptr_array_add(rows, row(self.lines[i]).cast()); // header
+        let mut rows = Vec::new();
+        let row = |line: &[u8]| markdown_table_split_row(line);
+        rows.push(row(self.lines[i])); // header
         let aligns = row(self.lines[i + 1]);
         i += 2; // skip header and separator row
         while i < self.lines.len() {
@@ -879,23 +873,15 @@ impl Parser<'_> {
             if at(r, 0) != b'|' {
                 break;
             }
-            glib::g_ptr_array_add(rows, row(self.lines[i]).cast());
+            rows.push(row(self.lines[i]));
             i += 1;
         }
-        let mut max_cols = 0;
-        for k in 0..(*rows).len as usize {
-            let cells = *(*rows).pdata.add(k) as *mut glib::GPtrArray;
-            max_cols = max_cols.max((*cells).len);
-        }
+        let max_cols = rows.iter().map(|r| r.len() as u32).max().unwrap_or(0);
         if max_cols == 0 {
-            glib::g_ptr_array_unref(rows);
-            glib::g_ptr_array_unref(aligns.cast());
         } else if self.widget_tables {
-            md_out_add_table(self.out.0, rows.cast(), aligns.cast(), max_cols);
+            md_out_add_table(self.out.md(), rows, aligns, max_cols);
         } else {
-            markdown_table_append_text(self.out.0, rows.cast(), max_cols);
-            glib::g_ptr_array_unref(rows);
-            glib::g_ptr_array_unref(aligns.cast());
+            markdown_table_append_text(self.out.md(), &mut rows, max_cols);
         }
         i - 1
     }
@@ -1035,10 +1021,6 @@ impl Parser<'_> {
     }
 }
 
-unsafe extern "C" fn ptr_array_unref(p: *mut std::ffi::c_void) {
-    glib::g_ptr_array_unref(p.cast());
-}
-
 /// doc_path: the Markdown file (relative pictures), or NULL. is_preview: the
 /// text stops before the end of the file (a banner says so, with file_name
 /// and total_size). widget_tables: tables as objects (grid widgets when
@@ -1048,8 +1030,8 @@ unsafe extern "C" fn ptr_array_unref(p: *mut std::ffi::c_void) {
 /// `markdown_text`, `doc_path` and `file_name` are NULL or C strings.
 pub unsafe extern "C" fn markdown_parse(markdown_text: *const c_char, doc_path: *const c_char, is_preview: glib::gboolean,
                                         file_name: *const c_char, total_size: i64, widget_tables: glib::gboolean)
-                                        -> *mut MdOut {
-    let out = Out(md_out_new());
+                                        -> Box<MdOut> {
+    let out = Out(Box::into_raw(md_out_new()));
     let doc_dir_c = if doc_path.is_null() { None } else { Some(cstring(&crate::glib::dirname(CStr::from_ptr(doc_path).to_bytes()))) };
     if is_preview != 0 {
         let name: &[u8] = if file_name.is_null() { b"file" } else { CStr::from_ptr(file_name).to_bytes() };
@@ -1069,7 +1051,7 @@ pub unsafe extern "C" fn markdown_parse(markdown_text: *const c_char, doc_path: 
 
     let mut i = 0usize;
     while i < num_lines {
-        md_out_mark_source(out.0, i as c_int);
+        md_out_mark_source(out.md(), i as c_int);
         let line = ps.lines[i];
         let trim = skip_spaces(line);
 
@@ -1178,5 +1160,5 @@ pub unsafe extern "C" fn markdown_parse(markdown_text: *const c_char, doc_path: 
         i += 1;
     }
     out.tag_from(0, c"md_body");
-    out.0
+    Box::from_raw(out.0)
 }

@@ -1,274 +1,197 @@
-//! Output of the rich text parsers (markup/md_out.rs): the structures
-//! stay those of the header, read by md_show.c and the parsers in C
+//! Output of the rich text parsers (markup/md_out.rs): the text, its tag
+//! ranges, links, objects and source lines, shown by md_show
 
-use crate::glib::{self, cstr, g_string_append_len, g_string_free, g_string_new, GArray, GPtrArray, GString, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+#![forbid(unsafe_code)]
+
+use crate::glib;
+use std::collections::HashMap;
+use std::ffi::{c_int, c_uint, CStr, CString};
+use std::sync::Mutex;
 
 /// Character standing for an object (MD_OUT_OBJECT_CHAR)
 const OBJECT_CHAR: &[u8] = "\u{fffc}".as_bytes();
 
-const OBJECT_IMAGE: c_int = 0;
-const OBJECT_GLYPH: c_int = 1;
-const OBJECT_TABLE: c_int = 2;
-const OBJECT_CODE: c_int = 3;
-const OBJECT_MATH: c_int = 4;
+pub const OBJECT_IMAGE: c_int = 0;
+pub const OBJECT_GLYPH: c_int = 1;
+pub const OBJECT_TABLE: c_int = 2;
+pub const OBJECT_CODE: c_int = 3;
+pub const OBJECT_MATH: c_int = 4;
 
-/// MdObject
-#[repr(C)]
+/// An object of the text (a picture, a glyph, a table, code, a formula)
+#[derive(Default)]
 pub struct MdObject {
+    /// OBJECT_*
     pub kind: c_int,
+    /// Its character offset in the text
     pub offset: c_int,
-    pub name: *mut c_char,
-    pub text: *mut c_char,
-    pub image: *mut c_void,
-    pub rows: *mut GPtrArray,
-    pub aligns: *mut GPtrArray,
+    /// Glyph: its icon name; code: the fence info; math: Some for a
+    /// display formula
+    pub name: Option<Vec<u8>>,
+    /// Code, or the TeX of a formula
+    pub text: Option<Vec<u8>>,
+    pub image: Option<gtk4::glib::Object>,
+    /// Table: the cells of its rows, the alignment of its columns
+    pub rows: Vec<Vec<Vec<u8>>>,
+    pub aligns: Vec<Vec<u8>>,
     pub cols: c_uint,
 }
 
-/// MdSpan
-#[repr(C)]
+/// The text from start to end (character offsets) has tag
 pub struct MdSpan {
     pub start: c_int,
     pub end: c_int,
-    pub tag: *const c_char,
+    /// Interned: one address per name
+    pub tag: &'static CStr,
 }
 
-/// MdLinkSpan
-#[repr(C)]
+/// The text from start to end is a link to url
 pub struct MdLinkSpan {
     pub start: c_int,
     pub end: c_int,
-    pub url: *mut c_char,
+    pub url: Vec<u8>,
 }
 
-/// MdSource
-#[repr(C)]
+/// Source line shown from the character offset on
 #[derive(Clone, Copy)]
 pub struct MdSource {
     pub offset: c_int,
     pub line: c_int,
 }
 
-/// MdOut
-#[repr(C)]
+/// The text and what goes with it
+#[derive(Default)]
 pub struct MdOut {
-    pub text: *mut GString,
+    pub text: Vec<u8>,
     pub n_chars: c_int,
     pub n_lines: c_int,
-    pub spans: *mut GArray,
-    pub links: *mut GArray,
-    pub objects: *mut GArray,
-    pub sources: *mut GArray,
+    pub spans: Vec<MdSpan>,
+    pub links: Vec<MdLinkSpan>,
+    pub objects: Vec<MdObject>,
+    pub sources: Vec<MdSource>,
 }
 
-extern "C" {
-    fn g_array_set_clear_func(array: *mut GArray, clear: unsafe extern "C" fn(*mut c_void));
-    fn g_intern_string(s: *const c_char) -> *const c_char;
-    fn g_object_ref(object: *mut c_void) -> *mut c_void;
-    fn g_object_unref(object: *mut c_void);
-}
-
-unsafe extern "C" fn object_clear(data: *mut c_void) {
-    let o = &mut *(data as *mut MdObject);
-    glib::g_free(o.name.cast());
-    glib::g_free(o.text.cast());
-    if !o.image.is_null() {
-        let image = std::mem::replace(&mut o.image, std::ptr::null_mut());
-        g_object_unref(image);
+/// The tag name (up to a NUL byte), one address per name, as
+/// g_intern_string() gives
+fn intern(tag: &[u8]) -> &'static CStr {
+    static TAGS: Mutex<Option<HashMap<Vec<u8>, &'static CStr>>> = Mutex::new(None);
+    let tag = glib::until_nul(tag);
+    let mut tags = TAGS.lock().unwrap_or_else(|e| e.into_inner());
+    let tags = tags.get_or_insert_with(HashMap::new);
+    if let Some(t) = tags.get(tag) {
+        return t;
     }
-    if !o.rows.is_null() {
-        glib::g_ptr_array_unref(o.rows);
-    }
-    if !o.aligns.is_null() {
-        glib::g_ptr_array_unref(o.aligns);
-    }
+    let t: &'static CStr = Box::leak(CString::new(tag).unwrap_or_default().into_boxed_c_str());
+    tags.insert(tag.to_vec(), t);
+    t
 }
 
-unsafe extern "C" fn link_clear(data: *mut c_void) {
-    glib::g_free((*(data as *mut MdLinkSpan)).url.cast());
+pub fn md_out_new() -> Box<MdOut> {
+    Box::default()
 }
 
-fn push<T>(array: *mut GArray, value: T) {
-    // SAFETY: array holds elements of type T
-    unsafe { glib::g_array_append_vals(array, (&value as *const T).cast(), 1) };
+pub fn md_out_offset(out: &MdOut) -> c_int {
+    out.n_chars
 }
 
-/// The elements of a GArray of T
-///
-/// # Safety
-/// `array` is NULL or a GArray of T.
-unsafe fn items<'a, T>(array: *const GArray) -> &'a mut [T] {
-    if array.is_null() || (*array).len == 0 {
-        return &mut [];
-    }
-    std::slice::from_raw_parts_mut((*array).data.cast(), (*array).len as usize)
+pub fn md_out_line(out: &MdOut) -> c_int {
+    out.n_lines
 }
 
-pub extern "C" fn md_out_new() -> *mut MdOut {
-    let size = |n: usize| n as u32;
-    // SAFETY: plain GLib allocations, filled before they are returned
-    unsafe {
-        let out = glib::g_malloc0(std::mem::size_of::<MdOut>()) as *mut MdOut;
-        (*out).text = g_string_new(std::ptr::null());
-        (*out).spans = glib::g_array_new(0, 0, size(std::mem::size_of::<MdSpan>()));
-        (*out).links = glib::g_array_new(0, 0, size(std::mem::size_of::<MdLinkSpan>()));
-        g_array_set_clear_func((*out).links, link_clear);
-        (*out).objects = glib::g_array_new(0, 1, size(std::mem::size_of::<MdObject>()));
-        g_array_set_clear_func((*out).objects, object_clear);
-        (*out).sources = glib::g_array_new(0, 0, size(std::mem::size_of::<MdSource>()));
-        out
-    }
+/// Append text (all its bytes)
+pub fn md_out_append(out: &mut MdOut, text: &[u8]) {
+    out.text.extend_from_slice(text);
+    out.n_chars += glib::utf8_strlen(text) as c_int;
+    out.n_lines += text.iter().filter(|&&c| c == b'\n').count() as c_int;
 }
 
-/// # Safety
-/// `out` is NULL or from md_out_new().
-pub unsafe extern "C" fn md_out_free(out: *mut MdOut) {
-    if out.is_null() {
-        return;
-    }
-    g_string_free((*out).text, 1);
-    glib::g_array_unref((*out).spans);
-    glib::g_array_unref((*out).links);
-    glib::g_array_unref((*out).objects);
-    glib::g_array_unref((*out).sources);
-    glib::g_free(out.cast());
-}
-
-/// # Safety
-/// `out` is from md_out_new().
-pub unsafe extern "C" fn md_out_offset(out: *const MdOut) -> c_int {
-    (*out).n_chars
-}
-
-/// # Safety
-/// `out` is from md_out_new().
-pub unsafe extern "C" fn md_out_line(out: *const MdOut) -> c_int {
-    (*out).n_lines
-}
-
-unsafe fn append(out: *mut MdOut, text: &[u8]) {
-    g_string_append_len((*out).text, text.as_ptr().cast(), text.len() as isize);
-    (*out).n_chars += glib::utf8_strlen(text) as c_int;
-    (*out).n_lines += text.iter().filter(|&&c| c == b'\n').count() as c_int;
-}
-
-/// # Safety
-/// `out` is from md_out_new(); `text` is NULL, a C string (len < 0) or
-/// holds len bytes.
-pub unsafe extern "C" fn md_out_append(out: *mut MdOut, text: *const c_char, len: isize) {
-    if text.is_null() {
-        return;
-    }
-    let bytes = if len < 0 { cstr(text).unwrap_or_default() } else { std::slice::from_raw_parts(text.cast(), len as usize) };
-    append(out, bytes);
-}
-
-/// # Safety
-/// `out` is from md_out_new(); `text` and `tag` are NULL or C strings.
-pub unsafe extern "C" fn md_out_append_tagged(out: *mut MdOut, text: *const c_char, tag: *const c_char) {
-    let start = (*out).n_chars;
-    md_out_append(out, text, -1);
+/// Append text (up to a NUL byte) with tag (None: none)
+pub fn md_out_append_tagged(out: &mut MdOut, text: &[u8], tag: Option<&[u8]>) {
+    let start = out.n_chars;
+    md_out_append(out, glib::until_nul(text));
     md_out_tag_from(out, start, tag);
 }
 
-/// # Safety
-/// `out` is from md_out_new(); `tag` is NULL or a C string.
-pub unsafe extern "C" fn md_out_tag_from(out: *mut MdOut, start: c_int, tag: *const c_char) {
-    if tag.is_null() || start >= (*out).n_chars {
+/// Tag the text from start to here (nothing if empty, or no tag)
+pub fn md_out_tag_from(out: &mut MdOut, start: c_int, tag: Option<&[u8]>) {
+    let Some(tag) = tag else { return };
+    if start >= out.n_chars {
         return;
     }
-    push((*out).spans, MdSpan { start, end: (*out).n_chars, tag: g_intern_string(tag) });
+    out.spans.push(MdSpan { start, end: out.n_chars, tag: intern(tag) });
 }
 
-/// # Safety
-/// `out` is from md_out_new(); `url` is NULL or a C string.
-pub unsafe extern "C" fn md_out_link_from(out: *mut MdOut, start: c_int, url: *const c_char) {
-    if url.is_null() || start >= (*out).n_chars {
+/// A link to url (up to a NUL byte) on the text from start to here
+pub fn md_out_link_from(out: &mut MdOut, start: c_int, url: &[u8]) {
+    if start >= out.n_chars {
         return;
     }
-    push((*out).links, MdLinkSpan { start, end: (*out).n_chars, url: glib::g_strdup(url) });
+    out.links.push(MdLinkSpan { start, end: out.n_chars, url: glib::until_nul(url).to_vec() });
 }
 
 /// Adds an object here, then its character when it takes room in the text
-unsafe fn add_object(out: *mut MdOut, object: MdObject, in_text: bool) {
-    push((*out).objects, object);
+fn add_object(out: &mut MdOut, object: MdObject, in_text: bool) {
+    out.objects.push(object);
     if in_text {
-        append(out, OBJECT_CHAR);
+        md_out_append(out, OBJECT_CHAR);
     }
 }
 
-fn object(kind: c_int, offset: c_int) -> MdObject {
-    MdObject {
-        kind,
-        offset,
-        name: std::ptr::null_mut(),
-        text: std::ptr::null_mut(),
-        image: std::ptr::null_mut(),
-        rows: std::ptr::null_mut(),
-        aligns: std::ptr::null_mut(),
-        cols: 0,
-    }
+/// The bytes up to a NUL, as g_strdup() copies them
+fn dup(s: Option<&[u8]>) -> Option<Vec<u8>> {
+    s.map(|s| glib::until_nul(s).to_vec())
 }
 
-/// # Safety
-/// `out` is from md_out_new(); `image` is a GObject.
-pub unsafe extern "C" fn md_out_add_image(out: *mut MdOut, image: *mut c_void) {
-    add_object(out, MdObject { image: g_object_ref(image), ..object(OBJECT_IMAGE, (*out).n_chars) }, true);
+pub fn md_out_add_image(out: &mut MdOut, image: &gtk4::glib::Object) {
+    let offset = out.n_chars;
+    add_object(out, MdObject { kind: OBJECT_IMAGE, offset, image: Some(image.clone()), ..Default::default() }, true);
 }
 
-/// # Safety
-/// `out` is from md_out_new(); `glyph` and `tag` are NULL or C strings.
-pub unsafe extern "C" fn md_out_add_glyph(out: *mut MdOut, glyph: *const c_char, tag: *const c_char) {
-    let start = (*out).n_chars;
-    add_object(out, MdObject { name: glib::g_strdup(glyph), ..object(OBJECT_GLYPH, start) }, true);
-    append(out, b" ");
+/// The glyph (icon name) and a space, both with tag
+pub fn md_out_add_glyph(out: &mut MdOut, glyph: Option<&[u8]>, tag: Option<&[u8]>) {
+    let start = out.n_chars;
+    add_object(out, MdObject { kind: OBJECT_GLYPH, offset: start, name: dup(glyph), ..Default::default() }, true);
+    md_out_append(out, b" ");
     md_out_tag_from(out, start, tag);
 }
 
-/// # Safety
-/// `out` is from md_out_new(); rows and aligns are owned by the object.
-pub unsafe extern "C" fn md_out_add_table(out: *mut MdOut, rows: *mut GPtrArray, aligns: *mut GPtrArray, cols: c_uint) {
-    add_object(out, MdObject { rows, aligns, cols, ..object(OBJECT_TABLE, (*out).n_chars) }, true);
-    append(out, b"\n");
+/// A table on a line of its own
+pub fn md_out_add_table(out: &mut MdOut, rows: Vec<Vec<Vec<u8>>>, aligns: Vec<Vec<u8>>, cols: c_uint) {
+    let offset = out.n_chars;
+    add_object(out, MdObject { kind: OBJECT_TABLE, offset, rows, aligns, cols, ..Default::default() }, true);
+    md_out_append(out, b"\n");
 }
 
-/// # Safety
-/// `out` is from md_out_new(); `tex` is NULL or a C string.
-pub unsafe extern "C" fn md_out_add_math(out: *mut MdOut, tex: *const c_char, display: Gboolean) {
-    let name = if display != 0 { glib::g_strdup(c"display".as_ptr()) } else { std::ptr::null_mut() };
-    add_object(out, MdObject { text: glib::g_strdup(tex), name, ..object(OBJECT_MATH, (*out).n_chars) }, true);
+pub fn md_out_add_math(out: &mut MdOut, tex: Option<&[u8]>, display: bool) {
+    let name = display.then(|| b"display".to_vec());
+    let offset = out.n_chars;
+    add_object(out, MdObject { kind: OBJECT_MATH, offset, text: dup(tex), name, ..Default::default() }, true);
 }
 
-/// # Safety
-/// `out` is from md_out_new(); `tex` is NULL or a C string.
-pub unsafe extern "C" fn md_out_add_display_math(out: *mut MdOut, tex: *const c_char) {
-    let text = &*(*out).text;
-    if text.len > 0 && *text.str.add(text.len - 1) != b'\n' as c_char {
-        append(out, b"\n");
+/// A display formula on a line of its own
+pub fn md_out_add_display_math(out: &mut MdOut, tex: Option<&[u8]>) {
+    if out.text.last().is_some_and(|&c| c != b'\n') {
+        md_out_append(out, b"\n");
     }
-    let start = (*out).n_chars;
-    md_out_add_math(out, tex, 1);
-    append(out, b"\n");
-    md_out_tag_from(out, start, c"md_math_display".as_ptr());
+    let start = out.n_chars;
+    md_out_add_math(out, tex, true);
+    md_out_append(out, b"\n");
+    md_out_tag_from(out, start, Some(b"md_math_display"));
 }
 
-/// # Safety
-/// `out` is from md_out_new(); `code` and `info` are NULL or C strings.
-pub unsafe extern "C" fn md_out_add_code(out: *mut MdOut, start: c_int, code: *const c_char, info: *const c_char) {
-    add_object(out, MdObject { name: glib::g_strdup(info), text: glib::g_strdup(code), ..object(OBJECT_CODE, start) }, false);
+/// Code from start, highlighted by its language (info)
+pub fn md_out_add_code(out: &mut MdOut, start: c_int, code: Option<&[u8]>, info: Option<&[u8]>) {
+    add_object(out, MdObject { kind: OBJECT_CODE, offset: start, name: dup(info), text: dup(code), ..Default::default() }, false);
 }
 
-/// # Safety
-/// `out` is from md_out_new().
-pub unsafe extern "C" fn md_out_mark_source(out: *mut MdOut, line: c_int) {
-    if let Some(last) = items::<MdSource>((*out).sources).last() {
+/// Source line line is shown from here
+pub fn md_out_mark_source(out: &mut MdOut, line: c_int) {
+    if let Some(last) = out.sources.last() {
         // Same offset: the lines since the last point printed nothing
-        if line <= last.line || last.offset == (*out).n_chars {
+        if line <= last.line || last.offset == out.n_chars {
             return;
         }
     }
-    push((*out).sources, MdSource { offset: (*out).n_chars, line });
+    out.sources.push(MdSource { offset: out.n_chars, line });
 }
 
 /// The last point whose key is at or before value (the first one if none)
@@ -277,14 +200,12 @@ fn last_at_or_before(sources: &[MdSource], key: impl Fn(&MdSource) -> c_int, val
     sources.get(after.saturating_sub(1)).copied()
 }
 
-/// # Safety
-/// `sources` is NULL or a GArray of MdSource.
-pub unsafe extern "C" fn md_source_offset(sources: *const GArray, line: c_int) -> c_int {
-    last_at_or_before(items(sources), |s| s.line, line).map_or(-1, |s| s.offset)
+/// The offset where source line line is shown, or -1
+pub fn md_source_offset(sources: &[MdSource], line: c_int) -> c_int {
+    last_at_or_before(sources, |s| s.line, line).map_or(-1, |s| s.offset)
 }
 
-/// # Safety
-/// `sources` is NULL or a GArray of MdSource.
-pub unsafe extern "C" fn md_source_line(sources: *const GArray, offset: c_int) -> c_int {
-    last_at_or_before(items(sources), |s| s.offset, offset).map_or(-1, |s| s.line)
+/// The source line shown at offset, or -1
+pub fn md_source_line(sources: &[MdSource], offset: c_int) -> c_int {
+    last_at_or_before(sources, |s| s.offset, offset).map_or(-1, |s| s.line)
 }

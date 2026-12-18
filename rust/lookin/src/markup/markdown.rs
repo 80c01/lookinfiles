@@ -8,7 +8,6 @@ use crate::markup::html_tags::{tag_make, TagVal, FONT_SCALE_CODE, FONT_SCALE_H1,
                                WEIGHT_BOLD, WRAP_NONE};
 use gtk4::glib::translate::from_glib_none;
 use crate::markup::markdown_parse::markdown_parse;
-use crate::markup::md_out::md_out_free;
 use crate::markup::md_show::md_out_show;
 use gtk4::ffi as gtk;
 use gtk4::glib::gobject_ffi as gobject;
@@ -161,6 +160,5 @@ pub unsafe extern "C" fn render_markdown_to_buffer(buffer: *mut gtk::GtkTextBuff
                                                    markdown_text: *const c_char, doc_path: *const c_char,
                                                    is_preview: i32, file_name: *const c_char, total_size: i64) {
     let md = markdown_parse(markdown_text, doc_path, is_preview, file_name, total_size, (!view.is_null()) as i32);
-    md_out_show(buffer, view, md);
-    md_out_free(md);
+    md_out_show(buffer, view, &md);
 }

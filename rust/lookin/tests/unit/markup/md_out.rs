@@ -56,21 +56,16 @@ fn find_object(out: &Out, kind: c_int) -> Option<&MdObject> {
 }
 
 fn offset(out: &Out) -> c_int {
-    // SAFETY: a live MdOut
-    unsafe { md_out_offset(out.0) }
+    md_out_offset(&out.0)
 }
 
 fn offsets() {
-    let out = Out(md_out_new());
-    // SAFETY: a live MdOut and C string literals
-    unsafe { md_out_append(out.0, c"é".as_ptr(), -1) };
+    let mut out = Out(md_out_new());
+    md_out_append(&mut out.0, "é".as_bytes());
     assert_eq!(offset(&out), 1);
-    // SAFETY: as above
-    unsafe {
-        md_out_append_tagged(out.0, c"àb".as_ptr(), c"md_bold".as_ptr());
-        md_out_tag_from(out.0, 3, c"md_italic".as_ptr()); // empty: ignored
-        md_out_add_glyph(out.0, c"note".as_ptr(), c"md_alert_note".as_ptr());
-    }
+    md_out_append_tagged(&mut out.0, "àb".as_bytes(), Some(b"md_bold"));
+    md_out_tag_from(&mut out.0, 3, Some(b"md_italic")); // empty: ignored
+    md_out_add_glyph(&mut out.0, Some(b"note"), Some(b"md_alert_note"));
     assert_eq!(offset(&out), 5);
     assert_eq!(out.text(), format!("éàb{OBJ} "));
     assert_eq!(out.spans().len(), 2);
@@ -78,7 +73,7 @@ fn offsets() {
     assert!(out.has_span("md_alert_note", &format!("{OBJ} ")));
     let glyph = find_object(&out, MD_OBJECT_GLYPH).expect("a glyph");
     assert_eq!(glyph.offset, 3);
-    assert_eq!(text_of(glyph.name), Some("note"));
+    assert_eq!(text_of(&glyph.name), Some("note"));
 }
 
 fn inline() {
@@ -90,7 +85,7 @@ fn inline() {
     assert!(out.has_span("md_link", "lien"));
     assert_eq!(out.links().len(), 1);
     let link = &out.links()[0];
-    assert_eq!(text_of(link.url), Some("u.md"));
+    assert_eq!(std::str::from_utf8(&link.url).ok(), Some("u.md"));
     assert_eq!(out.chars(link.start, link.end), "lien");
     // The whole text has the body tag
     assert!(out.has_span("md_body", out.text()));
@@ -105,8 +100,8 @@ fn blocks() {
     assert!(out.has_span("md_alert_note", "Note\n"));
     assert!(out.has_span("md_code_block", "int x;\n"));
     let code = find_object(&out, MD_OBJECT_CODE).expect("a code object");
-    assert_eq!(text_of(code.name), Some("c"));
-    assert_eq!(text_of(code.text), Some("int x;\n"));
+    assert_eq!(text_of(&code.name), Some("c"));
+    assert_eq!(text_of(&code.text), Some("int x;\n"));
     assert_eq!(out.chars(code.offset, code.offset + 6), "int x;");
     assert!(find_object(&out, MD_OBJECT_GLYPH).is_some());
 }
@@ -122,8 +117,8 @@ fn formulas(markdown: &str) -> String {
         if !s.is_empty() {
             s.push('|');
         }
-        let text = text_of(o.text).unwrap_or("(null)");
-        if o.name.is_null() {
+        let text = text_of(&o.text).unwrap_or("(null)");
+        if o.name.is_none() {
             s.push_str(text);
         } else {
             s.push_str(&format!("[{text}]"));
@@ -161,11 +156,8 @@ fn tables() {
     let widgets = md(text_md);
     let table = find_object(&widgets, MD_OBJECT_TABLE).expect("a table");
     assert_eq!(table.cols, 2);
-    // SAFETY: the GPtrArrays of a live table object
-    unsafe {
-        assert_eq!((*table.rows).len, 2);
-        assert_eq!((*table.aligns).len, 2);
-    }
+    assert_eq!(table.rows.len(), 2);
+    assert_eq!(table.aligns.len(), 2);
     assert_eq!(widgets.chars(table.offset, table.offset + 2), format!("{OBJ}\n"));
 
     let text = parse(text_md, None, false, None, 0, false);
@@ -224,7 +216,7 @@ fn image_forms() {
     let badge = parse("[![b](a.png)](https://example.com/ci) after", Some(doc), false, None, 0, true);
     assert!(find_object(&badge, MD_OBJECT_IMAGE).is_some());
     assert!(badge.has_span("md_link", OBJ));
-    assert_eq!(text_of(badge.links()[0].url), Some("https://example.com/ci"));
+    assert_eq!(std::str::from_utf8(&badge.links()[0].url).ok(), Some("https://example.com/ci"));
     assert!(badge.text().contains(" after"));
     drop(badge);
     // SAFETY: the pixbuf made above
@@ -240,13 +232,11 @@ fn preview_banner() {
 }
 
 fn source_offset(out: Option<&Out>, line: c_int) -> c_int {
-    // SAFETY: NULL or the sources of a live MdOut
-    unsafe { md_source_offset(out.map_or(null(), |o| o.sources()), line) }
+    md_source_offset(out.map_or(&[], |o| o.sources()), line)
 }
 
 fn source_line(out: Option<&Out>, offset: c_int) -> c_int {
-    // SAFETY: as above
-    unsafe { md_source_line(out.map_or(null(), |o| o.sources()), offset) }
+    md_source_line(out.map_or(&[], |o| o.sources()), offset)
 }
 
 /// The text shown from the offset of source line line

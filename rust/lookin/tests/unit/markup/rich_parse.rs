@@ -92,11 +92,9 @@ fn org_lines() {
     }
     // Each file line starts where it is shown (the editor's line in the
     // preview)
-    // SAFETY: the sources of a live MdOut
-    let body = unsafe { md_source_offset(out.sources(), 5) };
+    let body = md_source_offset(out.sources(), 5);
     assert!(out.from_char(body).starts_with("  corps"));
-    // SAFETY: as above
-    assert_eq!(unsafe { md_source_line(out.sources(), body + 3) }, 5);
+    assert_eq!(md_source_line(out.sources(), body + 3), 5);
     let heading = lines.get(0);
     assert_eq!(heading.heading_level, 1);
     // SAFETY: the info's string

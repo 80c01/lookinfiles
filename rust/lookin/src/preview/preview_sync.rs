@@ -10,7 +10,7 @@
 
 use crate::preview::preview_state::{preview_state_page, preview_state_path};
 use crate::core::app_types::{AppData, EditorTab};
-use crate::markup::md_out::{md_source_line, md_source_offset, MdOut};
+use crate::markup::md_out::{md_source_line, md_source_offset, MdOut, MdSource};
 use crate::preview::preview_folding::preview_folding_restoring;
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
@@ -32,8 +32,8 @@ struct PreviewSync {
     path: *mut c_char,
     /// Its page (mailbox messages)
     page: c_uint,
-    /// MdSource of a rendered document, or NULL
-    sources: *mut glib::GArray,
+    /// MdSource of a rendered document, or None
+    sources: Option<Vec<MdSource>>,
     /// Text shown line by line from this buffer line, or -1
     first_line: c_int,
     /// The view goes back to a line once shown
@@ -86,7 +86,7 @@ unsafe fn sync_get(app: *mut AppData) -> *mut PreviewSync {
         (*app).preview_sync = Box::into_raw(Box::new(PreviewSync {
             path: null_mut(),
             page: 0,
-            sources: null_mut(),
+            sources: None,
             first_line: -1,
             keep: false,
             restore: false,
@@ -123,8 +123,8 @@ unsafe fn text_view(app: *mut AppData) -> *mut gtk::GtkTextView {
 
 /// Offset in the preview of source line line, -1 if the preview has no lines
 unsafe fn line_offset(app: *mut AppData, s: *mut PreviewSync, line: c_int) -> c_int {
-    if !(*s).sources.is_null() {
-        return md_source_offset((*s).sources.cast(), line);
+    if let Some(sources) = &(*s).sources {
+        return md_source_offset(sources, line);
     }
     if (*s).first_line < 0 {
         return -1;
@@ -136,8 +136,8 @@ unsafe fn line_offset(app: *mut AppData, s: *mut PreviewSync, line: c_int) -> c_
 
 /// Source line at offset of the preview, -1 if the preview has no lines
 unsafe fn offset_line(app: *mut AppData, s: *mut PreviewSync, offset: c_int) -> c_int {
-    if !(*s).sources.is_null() {
-        return md_source_line((*s).sources.cast(), offset);
+    if let Some(sources) = &(*s).sources {
+        return md_source_line(sources, offset);
     }
     if (*s).first_line < 0 {
         return -1;
@@ -520,7 +520,7 @@ pub unsafe extern "C" fn preview_sync_loading(app: *mut AppData, path: *const c_
 /// # Safety
 /// `app` the application's data with its text view; path NULL or a
 /// string; md NULL or a rendered document.
-pub unsafe extern "C" fn preview_sync_showing(app: *mut AppData, path: *const c_char, md: *const MdOut, keep: Gboolean) {
+pub unsafe fn preview_sync_showing(app: *mut AppData, path: *const c_char, md: Option<&MdOut>, keep: Gboolean) {
     let s = sync_get(app);
     let keep = keep != 0;
     settle_stop(app, s);
@@ -539,13 +539,7 @@ pub unsafe extern "C" fn preview_sync_showing(app: *mut AppData, path: *const c_
         (*s).path = glib::g_strdup(path);
     }
     (*s).page = preview_state_page(app);
-    if !(*s).sources.is_null() {
-        glib::g_array_unref((*s).sources);
-        (*s).sources = null_mut();
-    }
-    if !md.is_null() && !(*md).sources.is_null() && (*(*md).sources).len > 0 {
-        (*s).sources = glib::g_array_copy((*md).sources.cast());
-    }
+    (*s).sources = md.filter(|md| !md.sources.is_empty()).map(|md| md.sources.clone());
     (*s).first_line = -1;
     (*s).synced_offset = -1;
     (*s).keep = keep;
@@ -594,9 +588,6 @@ pub unsafe extern "C" fn preview_sync_free(app: *mut AppData) {
         gobject::g_object_remove_weak_pointer((*s).window.cast(), weak_slot(&mut (*s).window));
     }
     untrack(app, s);
-    if !(*s).sources.is_null() {
-        glib::g_array_unref((*s).sources);
-    }
     glib::g_free((*s).path.cast());
     glib::g_free((*s).goto_path.cast());
     drop(Box::from_raw(s));

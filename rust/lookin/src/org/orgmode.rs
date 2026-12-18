@@ -13,7 +13,7 @@ use crate::core::file_types::is_org_file;
 use crate::glib::{self as g, Gboolean, GDateTime};
 use crate::markup::html_tags::{tag_make, TagVal, FONT_SCALE_SMALL, STYLE_ITALIC, WEIGHT_BOLD};
 use gtk4::glib::translate::from_glib_none;
-use crate::markup::md_out::{md_out_free, MdOut};
+use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
 use crate::org::org_doc::{
     org_heading_level, org_line, org_lines_join, org_lines_new, org_todo_config_free, org_todo_config_new,
@@ -143,7 +143,7 @@ unsafe extern "C" fn ptr_array_unref(data: gffi::gpointer) {
 pub unsafe extern "C" fn orgmode_show(
     buffer: *mut gtk::GtkTextBuffer,
     view: *mut gtk::GtkTextView,
-    out: *const MdOut,
+    out: &MdOut,
     line_maps: *mut gffi::GPtrArray,
 ) {
     ensure_orgmode_tags(buffer);
@@ -180,9 +180,8 @@ pub unsafe extern "C" fn render_orgmode_to_buffer(
     let mut line_maps: *mut gffi::GPtrArray = null_mut();
     let out =
         org_render_parse(org_text, doc_path, is_preview, file_name, total_size, folded_lines, global_fold, &mut line_maps);
-    orgmode_show(buffer, view, out, line_maps);
+    orgmode_show(buffer, view, &out, line_maps);
     gffi::g_ptr_array_unref(line_maps);
-    md_out_free(out);
 }
 
 /// The line info of the preview line target_buf_line, NULL if none
