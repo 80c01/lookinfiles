@@ -20,7 +20,7 @@ use crate::core::app_events::{app_emit, app_notice};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::{vfs_exec, vfs_file_get_contents, vfs_file_test, vfs_is_remote};
 use crate::gettext::{ntr, tr};
-use crate::latex::latex_log::{latex_log_parse, LatexMessage};
+use crate::latex::latex_log;
 use crate::tasks::task_choice::{task_choice_load, task_choice_path, task_choice_save};
 use crate::tasks::task_def::{task_def_copy, task_def_equal, task_def_free, TaskDef};
 use crate::tasks::task_detect::{task_detect, task_detect_project_dir};
@@ -438,8 +438,8 @@ struct LogJob {
     /// a reference
     r: *mut Run,
     root: *mut c_char,
-    /// LatexMessage* of the log
-    msgs: *mut CPtrArray,
+    /// The messages of the log
+    msgs: Vec<latex_log::Message>,
     /// when it exists
     pdf: *mut c_char,
 }
@@ -447,9 +447,6 @@ struct LogJob {
 unsafe extern "C" fn log_job_free(data: *mut c_void) {
     let job = Box::from_raw(data as *mut LogJob);
     gffi::g_free(job.root.cast());
-    if !job.msgs.is_null() {
-        gffi::g_ptr_array_unref(job.msgs.cast());
-    }
     gffi::g_free(job.pdf.cast());
 }
 
@@ -462,7 +459,7 @@ unsafe extern "C" fn log_thread(task: *mut gio::GTask, _source: *mut gobject::GO
     if vfs_file_get_contents(log_path, LOG_MAX_BYTES, &mut log, &mut len, null_mut()) != 0 {
         // Logs of 8-bit input files are not UTF-8
         let valid = gffi::g_utf8_make_valid(log, len as isize);
-        job.msgs = latex_log_parse(valid, -1);
+        job.msgs = latex_log::parse(CStr::from_ptr(valid).to_bytes());
         gffi::g_free(valid.cast());
         gffi::g_free(log.cast());
     }
@@ -482,16 +479,12 @@ unsafe extern "C" fn on_log_read(_source: *mut gobject::GObject, result: *mut gi
         let dir = gffi::g_path_get_dirname(job.root);
         (*r).latex_msgs = gffi::g_ptr_array_new_with_free_func(Some(task_message_free));
         // Errors first, then warnings and bad boxes, each in log order
-        let lms = crate::glib::ptr_array_items::<LatexMessage>(job.msgs);
         for k in LATEX_MSG_ERROR..=LATEX_MSG_BADBOX {
-            if job.msgs.is_null() {
-                break;
-            }
-            for &lm in lms {
-                let lm = &*lm;
-                if lm.kind != k {
-                    continue;
-                }
+            for lm in job.msgs.iter().filter(|m| m.kind == k) {
+                let lm_file = lm.file.as_deref().map(crate::glib::cstring);
+                let lm_file = lm_file.as_ref().map_or(null(), |f| f.as_ptr());
+                let lm_text = crate::glib::cstring(&lm.text);
+                let lm_context = lm.context.as_deref().map(crate::glib::cstring).filter(|c| !c.is_empty());
                 let m = gffi::g_malloc0(std::mem::size_of::<TaskMessage>()) as *mut TaskMessage;
                 (*m).kind = match lm.kind {
                     LATEX_MSG_ERROR => MSG_ERROR,
@@ -499,23 +492,22 @@ unsafe extern "C" fn on_log_read(_source: *mut gobject::GObject, result: *mut gi
                     _ => MSG_NOTE,
                 };
                 (*m).line = lm.line;
-                let file = if lm.file.is_null() {
+                let file = if lm_file.is_null() {
                     null_mut()
-                } else if gffi::g_path_is_absolute(lm.file) == 0 {
-                    gffi::g_canonicalize_filename(lm.file, dir)
+                } else if gffi::g_path_is_absolute(lm_file) == 0 {
+                    gffi::g_canonicalize_filename(lm_file, dir)
                 } else if !(*r).remote.is_null() {
-                    task_remote_local_path((*r).remote, lm.file)
+                    task_remote_local_path((*r).remote, lm_file)
                 } else {
-                    gffi::g_strdup(lm.file)
+                    gffi::g_strdup(lm_file)
                 };
-                let text = if !lm.context.is_null() && *lm.context != 0 {
-                    gffi::g_strdup_printf(c"%s — %s".as_ptr(), lm.text, lm.context)
-                } else {
-                    gffi::g_strdup(lm.text)
+                let text = match &lm_context {
+                    Some(context) => gffi::g_strdup_printf(c"%s — %s".as_ptr(), lm_text.as_ptr(), context.as_ptr()),
+                    None => gffi::g_strdup(lm_text.as_ptr()),
                 };
-                if file.is_null() && !lm.file.is_null() {
+                if file.is_null() && !lm_file.is_null() {
                     // A file of the machine not seen here: named in the text
-                    (*m).text = gffi::g_strdup_printf(c"%s:%d: %s".as_ptr(), lm.file, lm.line, text);
+                    (*m).text = gffi::g_strdup_printf(c"%s:%d: %s".as_ptr(), lm_file, lm.line, text);
                     gffi::g_free(text.cast());
                 } else {
                     (*m).text = text;
@@ -539,7 +531,7 @@ unsafe fn maybe_finish(r: *mut Run) {
     if !(*(*r).def).tex_root.is_null() && !(*r).stopped && !(*r).log_read {
         // Its messages are in the .log (warnings, bad boxes too), read in a worker
         let job = Box::into_raw(Box::new(LogJob { r: run_ref(r), root: gffi::g_strdup((*(*r).def).tex_root),
-                                                  msgs: null_mut(), pdf: null_mut() }));
+                                                  msgs: Vec::new(), pdf: null_mut() }));
         let task = gio::g_task_new(null_mut(), null_mut(), Some(on_log_read), null_mut());
         gio::g_task_set_task_data(task, job.cast(), Some(log_job_free));
         gio::g_task_run_in_thread(task, Some(log_thread));

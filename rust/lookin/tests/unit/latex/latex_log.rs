@@ -1,11 +1,9 @@
 //! latex_log: messages of a TeX log.
 
-use crate::support::{borrowed, cstr, Suite};
-use glib::ffi::g_ptr_array_unref;
-use lookin::glib::GPtrArray;
+use crate::support::utf8::{utf8, AsUtf8};
+use crate::support::Suite;
 use lookin::latex::latex_log::*;
-use std::ffi::{c_char, c_int};
-use std::ptr::null;
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "latex_log",
@@ -23,43 +21,29 @@ pub const SUITE: Suite = Suite {
 
 use lookin::latex::latex_log::{LATEX_MSG_BADBOX, LATEX_MSG_ERROR, LATEX_MSG_WARNING};
 
-/// The messages of a log, unreferenced when dropped
-struct Msgs(*mut GPtrArray);
-
-impl Drop for Msgs {
-    fn drop(&mut self) {
-        // SAFETY: the array of latex_log_parse()
-        unsafe { g_ptr_array_unref(self.0.cast()) };
-    }
-}
+/// The messages of a log
+struct Msgs(Vec<Message>);
 
 impl Msgs {
     fn len(&self) -> u32 {
-        // SAFETY: a live array
-        unsafe { (*self.0).len }
+        self.0.len() as u32
     }
 
-    fn msg(&self, i: u32) -> &LatexMessage {
-        assert!(i < self.len());
-        // SAFETY: an index below the length of an array of LatexMessage
-        unsafe { &*(*(*self.0).pdata.add(i as usize) as *const LatexMessage) }
+    fn msg(&self, i: u32) -> &Message {
+        &self.0[i as usize]
     }
 
     fn count(&self, kind: c_int) -> u32 {
-        // SAFETY: a live array
-        unsafe { latex_log_count(self.0, kind) }
+        count(&self.0, kind) as u32
     }
 }
 
 fn parse(log: &str) -> Msgs {
-    let l = cstr(log);
-    // SAFETY: a C string
-    Msgs(unsafe { latex_log_parse(l.as_ptr(), -1) })
+    Msgs(lookin::latex::latex_log::parse(log.as_bytes()))
 }
 
-fn text(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a C string of a live message
-    unsafe { borrowed(p) }
+fn text<T: AsUtf8 + ?Sized>(v: &T) -> Option<&str> {
+    utf8(v)
 }
 
 fn file_line_error() {
@@ -84,13 +68,13 @@ l.7 \\begin{itemz}\n                \n\
     let msgs = parse(log);
     assert_eq!(msgs.len(), 2);
     assert_eq!(msgs.msg(0).kind, LATEX_MSG_ERROR);
-    assert_eq!(text(msgs.msg(0).file), Some("./main.tex"));
+    assert_eq!(text(&msgs.msg(0).file), Some("./main.tex"));
     assert_eq!(msgs.msg(0).line, 5);
-    assert_eq!(text(msgs.msg(0).text), Some("Undefined control sequence."));
-    assert_eq!(text(msgs.msg(0).context), Some("Hello \\foo {} world"));
-    assert_eq!(text(msgs.msg(1).text), Some("LaTeX Error: Environment itemz undefined."));
+    assert_eq!(text(&msgs.msg(0).text), Some("Undefined control sequence."));
+    assert_eq!(text(&msgs.msg(0).context), Some("Hello \\foo {} world"));
+    assert_eq!(text(&msgs.msg(1).text), Some("LaTeX Error: Environment itemz undefined."));
     assert_eq!(msgs.msg(1).line, 7);
-    assert_eq!(text(msgs.msg(1).context), Some("\\begin{itemz}"));
+    assert_eq!(text(&msgs.msg(1).context), Some("\\begin{itemz}"));
     assert_eq!(msgs.count(LATEX_MSG_ERROR), 2);
     assert_eq!(msgs.count(LATEX_MSG_WARNING), 0);
 }
@@ -106,12 +90,12 @@ l.3 x^\n      2\n\
 <*> main.tex\n";
     let msgs = parse(log);
     assert_eq!(msgs.len(), 2);
-    assert_eq!(text(msgs.msg(0).file), Some("./chapters/intro.tex"));
+    assert_eq!(text(&msgs.msg(0).file), Some("./chapters/intro.tex"));
     assert_eq!(msgs.msg(0).line, 3);
-    assert_eq!(text(msgs.msg(0).text), Some("Missing $ inserted."));
-    assert_eq!(text(msgs.msg(0).context), Some("x^ 2"));
+    assert_eq!(text(&msgs.msg(0).text), Some("Missing $ inserted."));
+    assert_eq!(text(&msgs.msg(0).context), Some("x^ 2"));
     // intro.tex and end.tex are closed: back in main.tex
-    assert_eq!(text(msgs.msg(1).file), Some("./main.tex"));
+    assert_eq!(text(&msgs.msg(1).file), Some("./main.tex"));
     assert_eq!(msgs.msg(1).line, 0);
 }
 
@@ -134,15 +118,15 @@ LaTeX Warning: There were undefined references.\n\
     let msgs = parse(log);
     assert_eq!(msgs.len(), 4);
     assert_eq!(msgs.msg(0).kind, LATEX_MSG_WARNING);
-    assert_eq!(text(msgs.msg(0).text), Some("Reference `fig:x' on page 1 undefined"));
-    assert_eq!(text(msgs.msg(0).file), Some("./sec.tex"));
+    assert_eq!(text(&msgs.msg(0).text), Some("Reference `fig:x' on page 1 undefined"));
+    assert_eq!(text(&msgs.msg(0).file), Some("./sec.tex"));
     assert_eq!(msgs.msg(0).line, 12);
-    assert_eq!(text(msgs.msg(1).text), Some("Token not allowed in a PDF string (Unicode): removing `math shift'"));
+    assert_eq!(text(&msgs.msg(1).text), Some("Token not allowed in a PDF string (Unicode): removing `math shift'"));
     assert_eq!(msgs.msg(1).line, 20);
-    assert_eq!(text(msgs.msg(2).text), Some("Font shape `OT1/cmr/bx/sc' undefined using `OT1/cmr/bx/n' instead"));
-    assert_eq!(text(msgs.msg(2).file), Some("./main.tex"));
+    assert_eq!(text(&msgs.msg(2).text), Some("Font shape `OT1/cmr/bx/sc' undefined using `OT1/cmr/bx/n' instead"));
+    assert_eq!(text(&msgs.msg(2).file), Some("./main.tex"));
     assert_eq!(msgs.msg(2).line, 30);
-    assert_eq!(text(msgs.msg(3).text), Some("There were undefined references."));
+    assert_eq!(text(&msgs.msg(3).text), Some("There were undefined references."));
     assert_eq!(msgs.msg(3).line, 0);
 }
 
@@ -163,11 +147,11 @@ l.20 \\x\n\
     let msgs = parse(log);
     assert_eq!(msgs.len(), 4);
     assert_eq!(msgs.msg(0).kind, LATEX_MSG_BADBOX);
-    assert_eq!(text(msgs.msg(0).text), Some("Overfull \\hbox (15.2pt too wide)"));
+    assert_eq!(text(&msgs.msg(0).text), Some("Overfull \\hbox (15.2pt too wide)"));
     assert_eq!(msgs.msg(0).line, 8);
-    assert_eq!(text(msgs.msg(1).text), Some("Underfull \\vbox (badness 10000)"));
+    assert_eq!(text(&msgs.msg(1).text), Some("Underfull \\vbox (badness 10000)"));
     assert_eq!(msgs.msg(1).line, 0);
-    assert_eq!(text(msgs.msg(2).file), Some("./main.tex"));
+    assert_eq!(text(&msgs.msg(2).file), Some("./main.tex"));
     assert_eq!(msgs.msg(2).line, 14);
     assert_eq!(msgs.count(LATEX_MSG_BADBOX), 3);
     assert_eq!(msgs.msg(3).kind, LATEX_MSG_ERROR);
@@ -183,17 +167,15 @@ fn wrapped_lines() {
     let text_ = "w".repeat(79 - warning.len() - 1);
     log.push_str(&format!("{warning}{text_} \n"));
     log.push_str("on input line 4.\n");
-    // SAFETY: the bytes of log and their count
-    let msgs = Msgs(unsafe { latex_log_parse(log.as_ptr().cast(), log.len() as isize) });
+    let msgs = parse(&log);
     assert_eq!(msgs.len(), 1);
     let file = format!("/a/{dir}/chapter.tex");
-    assert_eq!(text(msgs.msg(0).file), Some(file.as_str()));
+    assert_eq!(text(&msgs.msg(0).file), Some(file.as_str()));
     assert_eq!(msgs.msg(0).line, 4);
 }
 
 fn empty() {
-    // SAFETY: NULL and no length
-    let msgs = Msgs(unsafe { latex_log_parse(null(), 0) });
+    let msgs = parse("");
     assert_eq!(msgs.len(), 0);
     drop(msgs);
     let msgs = parse("No pages of output.\n");

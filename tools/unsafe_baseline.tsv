@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18296	34240	6344	0	0	262
+# total	18285	34225	6341	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -272,7 +272,6 @@ rust/lookin/src/jupyter/ipynb_tab_private.rs	11	51	4	0	0	0
 rust/lookin/src/jupyter/ipynb_tagbar.rs	23	28	19	0	0	0
 rust/lookin/src/latex/latex_build.rs	9	28	7	0	0	0
 rust/lookin/src/latex/latex_edit.rs	6	13	5	0	0	0
-rust/lookin/src/latex/latex_log.rs	3	11	3	0	0	0
 rust/lookin/src/latex/latex_root.rs	4	11	5	0	0	0
 rust/lookin/src/latex/latex_sync.rs	28	84	14	0	0	1
 rust/lookin/src/latex/latex_synctex.rs	5	12	4	0	0	0
@@ -372,7 +371,7 @@ rust/lookin/src/tasks/task_page.rs	51	106	31	0	0	1
 rust/lookin/src/tasks/task_parse.rs	12	20	9	0	0	0
 rust/lookin/src/tasks/task_picker.rs	23	67	18	0	0	1
 rust/lookin/src/tasks/task_remote.rs	26	56	14	0	0	0
-rust/lookin/src/tasks/task_run.rs	48	134	15	0	0	0
+rust/lookin/src/tasks/task_run.rs	48	133	15	0	0	0
 rust/lookin/src/tasks/task_run_find.rs	17	43	11	0	0	0
 rust/lookin/src/terminal/term_layout.rs	31	71	13	0	0	0
 rust/lookin/src/terminal/term_widget.rs	64	164	39	0	0	1
@@ -674,7 +673,6 @@ rust/lookin/tests/unit/jupyter/ipynb_tab.rs	32	34	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_tagbar.rs	9	6	0	0	0	0
 rust/lookin/tests/unit/latex/latex_build.rs	15	12	3	0	0	0
 rust/lookin/tests/unit/latex/latex_edit.rs	5	0	0	0	0	0
-rust/lookin/tests/unit/latex/latex_log.rs	8	3	0	0	0	0
 rust/lookin/tests/unit/latex/latex_root.rs	8	0	0	0	0	0
 rust/lookin/tests/unit/latex/latex_sync.rs	37	13	0	0	0	0
 rust/lookin/tests/unit/latex/latex_synctex.rs	6	2	0	0	0	0

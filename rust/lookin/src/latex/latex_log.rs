@@ -1,7 +1,9 @@
 //! Messages of a TeX log (latex/latex_log.rs)
 
-use crate::glib::{self, cstr, strdup, GPtrArray};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+#![forbid(unsafe_code)]
+
+use crate::glib;
+use std::ffi::c_int;
 
 /// LatexMsgKind
 pub const LATEX_MSG_ERROR: c_int = 0;
@@ -19,17 +21,7 @@ const CONTEXT_LINES: usize = 12;
 /// Lines of box content shown after an overfull / underfull \hbox
 const BADBOX_LINES: usize = 12;
 
-/// LatexMessage: allocated with g_malloc0, freed by message_free()
-#[repr(C)]
-pub struct LatexMessage {
-    pub kind: c_int,
-    pub file: *mut c_char,
-    pub line: c_int,
-    pub text: *mut c_char,
-    pub context: *mut c_char,
-}
-
-/// A message while the log is read
+/// A message of the log
 #[derive(Debug, Clone, PartialEq)]
 pub struct Message {
     pub kind: c_int,
@@ -37,14 +29,6 @@ pub struct Message {
     pub line: i32,
     pub text: Vec<u8>,
     pub context: Option<Vec<u8>>,
-}
-
-unsafe extern "C" fn message_free(p: *mut c_void) {
-    let m = p as *mut LatexMessage;
-    glib::g_free((*m).file.cast());
-    glib::g_free((*m).text.cast());
-    glib::g_free((*m).context.cast());
-    glib::g_free(m.cast());
 }
 
 /// The lines of the log, those wrapped by TeX joined again (each as C
@@ -248,6 +232,7 @@ fn badbox_text(line: &[u8]) -> (Vec<u8>, i32) {
     (line[..cut].to_vec(), lineno)
 }
 
+/// The messages of a log, in its order (up to a NUL byte)
 pub fn parse(log: &[u8]) -> Vec<Message> {
     let mut msgs = Vec::new();
     let lines = unwrapped_lines(log);
@@ -305,35 +290,7 @@ pub fn parse(log: &[u8]) -> Vec<Message> {
     msgs
 }
 
-fn dup(s: &Option<Vec<u8>>) -> *mut c_char {
-    s.as_ref().map_or(std::ptr::null_mut(), |s| strdup(s))
-}
-
-/// # Safety
-/// `log` is NULL, a C string when len < 0, or holds len bytes.
-pub unsafe extern "C" fn latex_log_parse(log: *const c_char, len: isize) -> *mut GPtrArray {
-    let text: &[u8] = if log.is_null() {
-        &[]
-    } else if len < 0 {
-        cstr(log).unwrap_or_default()
-    } else if len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(log.cast(), len as usize)
-    };
-    let items: Vec<*mut LatexMessage> = parse(text)
-        .iter()
-        .map(|m| {
-            let p = glib::g_malloc0(std::mem::size_of::<LatexMessage>()) as *mut LatexMessage;
-            *p = LatexMessage { kind: m.kind, file: dup(&m.file), line: m.line, text: strdup(&m.text), context: dup(&m.context) };
-            p
-        })
-        .collect();
-    glib::ptr_array_from(&items, message_free)
-}
-
-/// # Safety
-/// `msgs` is NULL or from latex_log_parse().
-pub unsafe extern "C" fn latex_log_count(msgs: *const GPtrArray, kind: c_int) -> c_uint {
-    glib::ptr_array_items::<LatexMessage>(msgs).iter().filter(|&&m| (*m).kind == kind).count() as c_uint
+/// The messages of a kind
+pub fn count(msgs: &[Message], kind: c_int) -> usize {
+    msgs.iter().filter(|m| m.kind == kind).count()
 }
