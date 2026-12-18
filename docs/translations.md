@@ -87,7 +87,7 @@ it (`user_guide_read_localized()`), else in English.
 
 ## Where the catalogs are found
 
-`i18n_locale_dir()` takes the first existing directory among:
+`i18n::locale_dir()` takes the first existing directory among:
 `$LOOKINFILES_LOCALEDIR`, `<exe dir>/build/locale` (source tree),
 `<exe dir>/share/locale` (Windows portable folder),
 `<exe dir>/../share/locale` (installed, AppImage), then `$(PREFIX)/share/locale`.

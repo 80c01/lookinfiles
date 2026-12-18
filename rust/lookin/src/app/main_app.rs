@@ -245,7 +245,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     }
     profile::init(); // LOOKIN_PROFILE: the origin of the start-up timings
     tune_malloc();
-    i18n_init(if argc > 0 { *argv } else { null_mut() }); // before any message is printed
+    i18n_init(if argc > 0 && !(*argv).is_null() { Some(CStr::from_ptr(*argv)) } else { None }); // before any message is printed
     let mut start_fullscreen = false;
     // A new user: no configuration folder yet (before anything writes to it)
     let mut config_dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));

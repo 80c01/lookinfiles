@@ -2,8 +2,12 @@
 //! directory of the catalogs. The _() macros stay in i18n.h (gettext, GLib);
 //! the Rust side translates with crate::gettext.
 
-use crate::glib::{self, Gboolean};
-use std::ffi::{c_char, c_int, c_void};
+use crate::glib;
+use std::ffi::{c_char, CStr};
+#[cfg(windows)]
+use std::ffi::c_void;
+use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::ptr::null_mut;
 
 /// The catalogs' install directory: the Makefile's LOCALEDIR, given to cargo
@@ -13,20 +17,10 @@ const LOCALEDIR: &str = match option_env!("LOOKIN_LOCALEDIR") {
     None => "/usr/local/share/locale",
 };
 
-const GETTEXT_PACKAGE: &std::ffi::CStr = c"lookinfiles";
-const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
-
-extern "C" {
-    fn g_getenv(variable: *const c_char) -> *const c_char;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_file_test(filename: *const c_char, test: c_int) -> Gboolean;
-    fn g_path_get_dirname(file_name: *const c_char) -> *mut c_char;
-    fn g_find_program_in_path(program: *const c_char) -> *mut c_char;
-}
+const GETTEXT_PACKAGE: &CStr = c"lookinfiles";
 
 #[cfg(not(windows))]
 extern "C" {
-    fn g_file_read_link(filename: *const c_char, error: *mut *mut c_void) -> *mut c_char;
     fn bindtextdomain(domain: *const c_char, dir: *const c_char) -> *mut c_char;
     fn bind_textdomain_codeset(domain: *const c_char, codeset: *const c_char) -> *mut c_char;
     fn textdomain(domain: *const c_char) -> *mut c_char;
@@ -48,47 +42,31 @@ extern "system" {
     fn GetModuleFileNameW(module: *mut c_void, name: *mut u16, size: u32) -> u32;
 }
 
-/// The directory holding <lang>/LC_MESSAGES/lookinfiles.mo (see i18n.h)
-///
-/// # Safety
-/// `exe_dir` and `fallback` are NULL or C strings
-#[no_mangle]
-pub unsafe extern "C" fn i18n_locale_dir(exe_dir: *const c_char, fallback: *const c_char) -> *mut c_char {
-    let env = g_getenv(c"LOOKINFILES_LOCALEDIR".as_ptr());
-    if !env.is_null() && *env != 0 {
-        return glib::g_strdup(env);
+/// The directory holding <lang>/LC_MESSAGES/lookinfiles.mo (see i18n.h):
+/// $LOOKINFILES_LOCALEDIR, else build/locale, share/locale or
+/// ../share/locale next to the executable, else fallback
+pub fn locale_dir(exe_dir: Option<&Path>, fallback: &Path) -> PathBuf {
+    if let Some(env) = std::env::var_os("LOOKINFILES_LOCALEDIR").filter(|e| !e.is_empty()) {
+        return PathBuf::from(env);
     }
-    if !exe_dir.is_null() {
-        let n: *const c_char = null_mut();
-        let candidates = [
-            g_build_filename(exe_dir, c"build".as_ptr(), c"locale".as_ptr(), n),
-            g_build_filename(exe_dir, c"share".as_ptr(), c"locale".as_ptr(), n),
-            g_build_filename(exe_dir, c"..".as_ptr(), c"share".as_ptr(), c"locale".as_ptr(), n),
-        ];
-        let mut found: *mut c_char = null_mut();
-        for c in candidates {
-            if found.is_null() && g_file_test(c, G_FILE_TEST_IS_DIR) != 0 {
-                found = c;
-            } else {
-                glib::g_free(c.cast());
-            }
-        }
-        if !found.is_null() {
+    if let Some(exe_dir) = exe_dir {
+        let candidates = [&["build", "locale"][..], &["share", "locale"], &["..", "share", "locale"]];
+        if let Some(found) = candidates.iter().map(|parts| parts.iter().fold(exe_dir.to_path_buf(), |p, part| p.join(part))).find(|c| c.is_dir()) {
             return found;
         }
     }
-    glib::g_strdup(fallback)
+    fallback.to_path_buf()
 }
 
-/// The running executable's path, NULL if not known
+/// The running executable's path, if known
 #[cfg(not(windows))]
-unsafe fn executable_path() -> *mut c_char {
-    g_file_read_link(c"/proc/self/exe".as_ptr(), null_mut())
+fn executable_path() -> Option<PathBuf> {
+    std::fs::read_link("/proc/self/exe").ok()
 }
 
 /// The running executable's path, NULL if not known
 #[cfg(windows)]
-unsafe fn executable_path() -> *mut c_char {
+unsafe fn executable_path_c() -> *mut c_char {
     const MAX_PATH: u32 = 260;
     let mut wpath = [0u16; MAX_PATH as usize];
     let n = GetModuleFileNameW(null_mut(), wpath.as_mut_ptr(), MAX_PATH);
@@ -99,33 +77,29 @@ unsafe fn executable_path() -> *mut c_char {
     }
 }
 
-/// The running executable's directory, NULL if it cannot be found
-unsafe fn executable_dir(argv0: *const c_char) -> *mut c_char {
-    let mut exe = executable_path();
-    if exe.is_null() && !argv0.is_null() {
-        exe = g_find_program_in_path(argv0);
-    }
-    if exe.is_null() {
-        return null_mut();
-    }
-    let dir = g_path_get_dirname(exe);
-    glib::g_free(exe.cast());
-    dir
+/// The running executable's path, if known
+#[cfg(windows)]
+fn executable_path() -> Option<PathBuf> {
+    // SAFETY: a new string or NULL, taken
+    unsafe { glib::take(executable_path_c()) }.map(|p| glib::path_from_bytes(&p))
+}
+
+/// The running executable's directory, if it can be found
+fn executable_dir(argv0: Option<&CStr>) -> Option<PathBuf> {
+    let exe = executable_path().or_else(|| gtk4::glib::find_program_in_path(glib::path_from_bytes(argv0?.to_bytes())))?;
+    // g_path_get_dirname(): "." for a bare name
+    Some(exe.parent().filter(|d| !d.as_os_str().is_empty()).map_or_else(|| PathBuf::from("."), Path::to_path_buf))
 }
 
 /// Set the locale and bind the catalogs (first thing in main())
-///
-/// # Safety
-/// `argv0` is NULL or a C string
-#[no_mangle]
-pub unsafe extern "C" fn i18n_init(argv0: *const c_char) {
-    libc::setlocale(libc::LC_ALL, c"".as_ptr());
+pub fn i18n_init(argv0: Option<&CStr>) {
     let exe_dir = executable_dir(argv0);
-    let fallback = glib::cstring(LOCALEDIR.as_bytes());
-    let dir = i18n_locale_dir(exe_dir, fallback.as_ptr());
-    bindtextdomain(GETTEXT_PACKAGE.as_ptr(), dir);
-    bind_textdomain_codeset(GETTEXT_PACKAGE.as_ptr(), c"UTF-8".as_ptr());
-    textdomain(GETTEXT_PACKAGE.as_ptr());
-    glib::g_free(dir.cast());
-    glib::g_free(exe_dir.cast());
+    let dir = glib::cstring(&glib::path_bytes(&locale_dir(exe_dir.as_deref(), Path::new(LOCALEDIR))));
+    // SAFETY: C strings; the results are GLib's and libintl's
+    unsafe {
+        libc::setlocale(libc::LC_ALL, c"".as_ptr());
+        bindtextdomain(GETTEXT_PACKAGE.as_ptr(), dir.as_ptr());
+        bind_textdomain_codeset(GETTEXT_PACKAGE.as_ptr(), c"UTF-8".as_ptr());
+        textdomain(GETTEXT_PACKAGE.as_ptr());
+    }
 }

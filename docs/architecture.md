@@ -145,7 +145,7 @@ Layers, from bottom to top
   folder's date changes when an entry comes, goes or is renamed) and the
   previewed remote file (unit-tested).
 - `i18n` — translations: `i18n_init()` (first call of `main()`: locale and
-  catalog directory, `i18n_locale_dir()`), and the gettext macros `_()`,
+  catalog directory, `locale_dir()`), and the gettext macros `_()`,
   `N_()`, `C_()`, `ngettext()` (docs/translations.md).
 - `file_types` — file type detection: by name (`file_extension()`,
   `is_*_file()`, `file_kind_from_name()`) and by content (`FileKind`,

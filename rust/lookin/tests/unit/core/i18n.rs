@@ -1,7 +1,7 @@
 //! i18n: the folder of the translations.
 
-use crate::support::{cstr, owned, setenv, tmp_dir, unsetenv, Suite};
-use lookin::core::i18n::i18n_locale_dir;
+use crate::support::{setenv, tmp_dir, unsetenv, Suite};
+use lookin::core::i18n;
 use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
@@ -30,10 +30,7 @@ fn remove_tree(path: &Path) {
 }
 
 fn locale_dir(exe_dir: Option<&Path>, fallback: &str) -> Option<String> {
-    let e = exe_dir.map(|p| cstr(p.to_str().unwrap()));
-    let f = cstr(fallback);
-    // SAFETY: NULL or C strings; the result handed over
-    unsafe { owned(i18n_locale_dir(e.as_ref().map_or(std::ptr::null(), |e| e.as_ptr()), f.as_ptr())) }
+    Some(i18n::locale_dir(exe_dir, Path::new(fallback)).to_str().unwrap().to_string())
 }
 
 fn s(p: PathBuf) -> Option<String> {
