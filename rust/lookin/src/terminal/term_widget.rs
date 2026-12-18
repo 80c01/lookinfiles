@@ -7,7 +7,8 @@
 //! Written on the C API of GTK (a GtkWidget subclass registered by hand), as
 //! the C was.
 
-use crate::terminal::vt_pty::{vt_pty_free, vt_pty_resize, vt_pty_spawn, vt_pty_write, GPid, VtPty};
+use crate::terminal::vt_pty::{GPid, Pty};
+use gtk4::glib::translate::IntoGlibPtr;
 use crate::terminal::vt_screen::{VtCell as Cell, VtScreen};
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
@@ -52,7 +53,7 @@ pub type VteTerminalSpawnAsyncCallback =
 pub struct VteTerminal {
     parent_instance: gtk::GtkWidget,
     screen: *mut VtScreen,
-    pty: *mut VtPty,
+    pty: Option<Pty>, // written None in init (the instance starts zeroed)
     pid: GPid,
     child_watch: c_uint,
 
@@ -223,25 +224,42 @@ unsafe fn update_metrics(t: *mut VteTerminal) {
 // Output and input
 // ---------------------------------------------------------------------------
 
-unsafe fn send(t: *mut VteTerminal, data: *const c_char, len: isize) {
-    if (*t).pty.is_null() {
-        return;
+/// The strings of a NULL-terminated vector
+unsafe fn strv_items<'a>(v: *mut *mut c_char) -> Vec<&'a CStr> {
+    let mut out = Vec::new();
+    let mut p = v;
+    while !p.is_null() && !(*p).is_null() {
+        out.push(CStr::from_ptr(*p));
+        p = p.add(1);
     }
-    vt_pty_write((*t).pty, data, if len < 0 { libc::strlen(data) } else { len as usize });
+    out
+}
+
+/// Bytes to the program, if one runs
+unsafe fn pty_write(t: *mut VteTerminal, data: &[u8]) {
+    if let Some(pty) = &(*t).pty {
+        pty.write(data);
+    }
+}
+
+unsafe fn send(t: *mut VteTerminal, data: *const c_char, len: isize) {
+    let Some(pty) = &(*t).pty else {
+        return;
+    };
+    let len = if len < 0 { libc::strlen(data) } else { len as usize };
+    pty.write(if len == 0 { &[] } else { std::slice::from_raw_parts(data.cast::<u8>(), len) });
     if (*t).scroll != 0 {
         (*t).scroll = 0;
         gtk::gtk_widget_queue_draw(widget(t));
     }
 }
 
-unsafe extern "C" fn on_output(data: *const c_char, len: usize, user_data: *mut c_void) {
-    let t = user_data as *mut VteTerminal;
+unsafe fn on_output(t: *mut VteTerminal, bytes: &[u8]) {
     let before = (*(*t).screen).scrolled();
-    let bytes = if len == 0 { &[][..] } else { std::slice::from_raw_parts(data.cast::<u8>(), len) };
     let changes = (*(*t).screen).feed(bytes);
     let reply = (*(*t).screen).take_reply();
     if !reply.is_empty() {
-        vt_pty_write((*t).pty, reply.as_ptr().cast(), reply.len());
+        pty_write(t, &reply);
     }
     // A view scrolled back stays on the same lines
     if (*t).scroll > 0 {
@@ -415,7 +433,7 @@ unsafe extern "C" fn on_key_pressed(ctrl: *mut gtk::GtkEventControllerKey, keyva
         scroll_view(t, if keyval == GDK_KEY_Page_Up as c_uint { page } else { -page });
         return TRUE;
     }
-    if (*t).pty.is_null() {
+    if (*t).pty.is_none() {
         return FALSE;
     }
     let mut out: Vec<u8> = Vec::new();
@@ -484,7 +502,7 @@ unsafe extern "C" fn on_focus_enter(_ctrl: *mut gtk::GtkEventControllerFocus, da
     (*t).focused = true;
     im_focus_in(t);
     if (*(*t).screen).modes() & VT_MODE_FOCUS_EVENTS != 0 {
-        vt_pty_write((*t).pty, c"\x1b[I".as_ptr(), 3);
+        pty_write(t, b"\x1b[I");
     }
     gtk::gtk_widget_queue_draw(widget(t));
 }
@@ -494,7 +512,7 @@ unsafe extern "C" fn on_focus_leave(_ctrl: *mut gtk::GtkEventControllerFocus, da
     im_focus_out(t);
     (*t).focused = false;
     if (*(*t).screen).modes() & VT_MODE_FOCUS_EVENTS != 0 {
-        vt_pty_write((*t).pty, c"\x1b[O".as_ptr(), 3);
+        pty_write(t, b"\x1b[O");
     }
     gtk::gtk_widget_queue_draw(widget(t));
 }
@@ -650,7 +668,7 @@ unsafe extern "C" fn on_scroll(ctrl: *mut gtk::GtkEventControllerScroll, _dx: c_
             c"\x1b[B"
         };
         for _ in 0..lines.abs() {
-            vt_pty_write((*t).pty, key.as_ptr(), 3);
+            pty_write(t, &key.to_bytes()[..3]);
         }
         return TRUE;
     }
@@ -857,7 +875,9 @@ unsafe extern "C" fn vte_terminal_size_allocate(w: *mut gtk::GtkWidget, width: c
     let rows = (height / (*t).cell_h).max(1);
     if cols != (*(*t).screen).cols() || rows != (*(*t).screen).rows() {
         (*(*t).screen).resize(cols, rows);
-        vt_pty_resize((*t).pty, cols, rows);
+        if let Some(pty) = &(*t).pty {
+            pty.resize(cols, rows);
+        }
         (*t).scroll = (*t).scroll.min((*(*t).screen).scrollback());
     }
 }
@@ -871,8 +891,7 @@ unsafe extern "C" fn on_child_exit(pid: GPid, status: c_int, data: *mut c_void) 
     (*t).child_watch = 0;
     (*t).pid = no_pid();
     gffi::g_spawn_close_pid(pid);
-    vt_pty_free((*t).pty);
-    (*t).pty = null_mut();
+    (*t).pty = None;
     gobject::g_object_ref(t.cast());
     gobject::g_signal_emit(t.cast(), SIG_CHILD_EXITED.load(Ordering::Relaxed), 0, status);
     gobject::g_object_unref(t.cast());
@@ -901,17 +920,25 @@ pub unsafe extern "C" fn vte_terminal_spawn_async(t: *mut VteTerminal, _pty_flag
     let mut error: *mut gffi::GError = null_mut();
     let mut pid: GPid = no_pid();
     let mut spawned = false;
-    if !(*t).pty.is_null() {
+    if (*t).pty.is_some() {
         gffi::g_set_error_literal(&mut error, gtk4::gio::ffi::g_io_error_quark(), gtk4::gio::ffi::G_IO_ERROR_BUSY,
                                   c"The terminal already runs a program".as_ptr());
     } else {
-        (*t).pty = vt_pty_spawn(argv, working_directory, envv,
-                                (spawn_flags & gffi::G_SPAWN_SEARCH_PATH != 0) as Gboolean,
-                                (*(*t).screen).cols(), (*(*t).screen).rows(), Some(on_output), t.cast(),
-                                &mut pid, (&mut error as *mut *mut gffi::GError).cast());
-        spawned = !(*t).pty.is_null();
+        let args = strv_items(argv);
+        let env = (!envv.is_null()).then(|| strv_items(envv));
+        let cwd = (!working_directory.is_null()).then(|| CStr::from_ptr(working_directory));
+        match Pty::spawn(&args, cwd, env.as_deref(), spawn_flags & gffi::G_SPAWN_SEARCH_PATH != 0,
+                         (*(*t).screen).cols(), (*(*t).screen).rows(),
+                         Box::new(move |data: &[u8]| on_output(t, data))) {
+            Ok((pty, child)) => {
+                (*t).pty = Some(pty);
+                pid = child;
+                spawned = true;
+            }
+            Err(e) => error = e.map_or(null_mut(), |e| e.into_glib_ptr()),
+        }
     }
-    if (*t).pty.is_null() && !error.is_null() {
+    if (*t).pty.is_none() && !error.is_null() {
         let msg = gffi::g_strdup_printf(c"[ %s ]\r\n".as_ptr(), (*error).message);
         (*(*t).screen).feed(CStr::from_ptr(msg).to_bytes());
         gffi::g_free(msg.cast());
@@ -1090,8 +1117,7 @@ unsafe extern "C" fn vte_terminal_dispose(object: *mut gobject::GObject) {
         gffi::g_source_remove((*t).child_watch);
         (*t).child_watch = 0;
     }
-    vt_pty_free((*t).pty); // ends the shell
-    (*t).pty = null_mut();
+    (*t).pty = None; // ends the shell
     if (*t).pid != no_pid() {
         #[cfg(windows)]
         gffi::g_spawn_close_pid((*t).pid);
@@ -1173,6 +1199,7 @@ unsafe extern "C" fn instance_init(instance: *mut gobject::GTypeInstance, _klass
             rgba(if i & 1 != 0 { v } else { 0.0 }, if i & 2 != 0 { v } else { 0.0 }, if i & 4 != 0 { v } else { 0.0 })
         };
     }
+    std::ptr::addr_of_mut!((*t).pty).write(None);
     (*t).screen = Box::into_raw(Box::new(VtScreen::new(80, 24, TERM_SCROLLBACK)));
     update_metrics(t);
 

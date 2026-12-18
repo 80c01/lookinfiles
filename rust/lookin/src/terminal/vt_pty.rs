@@ -4,8 +4,8 @@
 
 use crate::gettext::tr;
 use crate::glib::{self, cstr, Gboolean};
-use std::ffi::{c_char, c_int, c_void, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ptr::{null_mut, NonNull};
 
 /// VtPtyOutputFunc
 pub type VtPtyOutputFunc = Option<unsafe extern "C" fn(*const c_char, usize, *mut c_void)>;
@@ -33,8 +33,8 @@ unsafe fn spawn_error(error: *mut *mut c_void, code: c_int, format: &CString, ar
 }
 
 /// g_return_val_if_fail(argv != NULL && argv[0] != NULL, NULL)
-unsafe fn argv_ok(argv: *mut *mut c_char) -> bool {
-    if argv.is_null() || (*argv).is_null() {
+fn argv_ok(argv: &[&CStr]) -> bool {
+    if argv.is_empty() {
         glib::return_if_fail_warning(c"vt_pty_spawn", c"argv != NULL && argv[0] != NULL");
         return false;
     }
@@ -328,42 +328,81 @@ mod imp;
 
 pub use imp::VtPty;
 
-/// # Safety
-/// `argv` is a NULL-terminated vector of C strings; `cwd` NULL or a C
-/// string; `envv` NULL or a NULL-terminated vector; `pid` NULL or a GPid
-/// location; `error` NULL or a GError location.
-pub unsafe extern "C" fn vt_pty_spawn(
-    argv: *mut *mut c_char,
-    cwd: *const c_char,
-    envv: *mut *mut c_char,
-    search_path: Gboolean,
-    cols: c_int,
-    rows: c_int,
-    output: VtPtyOutputFunc,
-    user_data: *mut c_void,
-    pid: *mut GPid,
-    error: *mut *mut c_void,
-) -> *mut VtPty {
-    if !argv_ok(argv) {
-        return null_mut();
+/// What the program writes to the terminal, as it comes
+pub type PtyOutput = Box<dyn FnMut(&[u8])>;
+
+/// A program running in a pseudo-terminal, hung up and closed when dropped
+pub struct Pty {
+    raw: NonNull<VtPty>,
+    /// The output function the pty calls (Box::into_raw, freed on drop)
+    output: *mut PtyOutput,
+}
+
+/// The pty's output to its PtyOutput: user_data is the PtyOutput of the
+/// Pty, alive while its sources are; data holds len bytes
+unsafe extern "C" fn output_trampoline(data: *const c_char, len: usize, user_data: *mut c_void) {
+    let f = &mut *user_data.cast::<PtyOutput>();
+    f(if len == 0 { &[] } else { std::slice::from_raw_parts(data.cast(), len) });
+}
+
+/// A NULL-terminated copy of a vector of strings
+fn strv(items: &[&CStr]) -> Vec<*mut c_char> {
+    items.iter().map(|s| s.as_ptr().cast_mut()).chain([null_mut()]).collect()
+}
+
+impl Pty {
+    /// Run argv (the first in PATH with search_path) in a new pty of cols x
+    /// rows, in cwd, with envv (None: this process's), output called with
+    /// what it writes; the pty and the process, or GLib's error (None: no
+    /// detail)
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn(argv: &[&CStr], cwd: Option<&CStr>, envv: Option<&[&CStr]>, search_path: bool, cols: c_int,
+                 rows: c_int, output: PtyOutput) -> Result<(Pty, GPid), Option<gtk4::glib::Error>> {
+        if !argv_ok(argv) {
+            return Err(None);
+        }
+        let mut argv = strv(argv);
+        let mut envv = envv.map(strv);
+        let output = Box::into_raw(Box::new(output));
+        let mut error: *mut gtk4::glib::ffi::GError = null_mut();
+        // SAFETY: NULL-terminated vectors of the caller's strings, kept
+        // while the call runs; output lives until the Pty is dropped
+        unsafe {
+            let mut pid: GPid = std::mem::zeroed(); // 0 or NULL: no process
+            let raw = imp::spawn(argv.as_mut_ptr(), cwd.map_or(std::ptr::null(), CStr::as_ptr),
+                                 envv.as_mut().map_or(null_mut(), |e| e.as_mut_ptr()), search_path, cols, rows,
+                                 Some(output_trampoline), output.cast(), &mut pid,
+                                 (&mut error as *mut *mut gtk4::glib::ffi::GError).cast());
+            match NonNull::new(raw) {
+                Some(raw) => Ok((Pty { raw, output }, pid)),
+                None => {
+                    drop(Box::from_raw(output));
+                    Err((!error.is_null()).then(|| gtk4::glib::translate::from_glib_full(error)))
+                }
+            }
+        }
     }
-    imp::spawn(argv, cwd, envv, search_path != 0, cols, rows, output, user_data, pid, error)
+
+    /// Send data to the program (kept until the pty takes it)
+    pub fn write(&self, data: &[u8]) {
+        // SAFETY: a live pty; data holds data.len() bytes
+        unsafe { imp::write(self.raw.as_ptr(), data.as_ptr().cast(), data.len()) }
+    }
+
+    /// The terminal is now cols x rows
+    pub fn resize(&self, cols: c_int, rows: c_int) {
+        // SAFETY: a live pty
+        unsafe { imp::resize(self.raw.as_ptr(), cols, rows) }
+    }
 }
 
-/// # Safety
-/// `pty` is NULL or a pty; `data` holds len bytes.
-pub unsafe extern "C" fn vt_pty_write(pty: *mut VtPty, data: *const c_char, len: usize) {
-    imp::write(pty, data, len);
-}
-
-/// # Safety
-/// `pty` is NULL or a pty.
-pub unsafe extern "C" fn vt_pty_resize(pty: *mut VtPty, cols: c_int, rows: c_int) {
-    imp::resize(pty, cols, rows);
-}
-
-/// # Safety
-/// `pty` is NULL or a pty, not used afterwards.
-pub unsafe extern "C" fn vt_pty_free(pty: *mut VtPty) {
-    imp::free(pty);
+impl Drop for Pty {
+    fn drop(&mut self) {
+        // SAFETY: the pty and output function of spawn(), freed once (the
+        // pty's sources first, then the function they called)
+        unsafe {
+            imp::free(self.raw.as_ptr());
+            drop(Box::from_raw(self.output));
+        }
+    }
 }
