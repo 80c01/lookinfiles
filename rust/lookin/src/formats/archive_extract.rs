@@ -2,38 +2,22 @@
 //! through zip_reader, the other formats through libarchive
 //! (`have_libarchive`).
 
-use crate::core::app_paths::app_cache_dir;
-use crate::formats::zip_reader;
+use crate::core::app_paths::app_cache_path;
+use crate::formats::zip_reader::ZipReader;
 use crate::gettext::tr;
-use crate::glib::{self, cstr, cstring, Gboolean};
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::null_mut;
+use crate::glib;
+use gtk4::gio::{Cancellable, IOErrorEnum};
+use gtk4::glib::Error;
+use std::ffi::CStr;
 
-type GError = *mut c_void;
-
-/// G_IO_ERROR_FAILED, NOT_SUPPORTED, CANCELLED
-use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
-#[cfg(not(have_libarchive))]
-use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED as IO_ERROR_NOT_SUPPORTED;
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut GError, domain: u32, code: c_int, message: *const c_char);
-    fn g_format_size(size: u64) -> *mut c_char;
-    fn g_compute_checksum_for_string(kind: c_int, s: *const c_char, len: isize) -> *mut c_char;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_file_set_contents(path: *const c_char, contents: *const c_char, len: isize, error: *mut GError) -> Gboolean;
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-}
-
-unsafe fn set_error(error: *mut GError, code: c_int, message: &[u8]) {
-    g_set_error_literal(error, g_io_error_quark(), code, cstring(message).as_ptr());
+/// A GIOError of a code and a message
+fn error(code: IOErrorEnum, message: &[u8]) -> Error {
+    glib::io_error(code, message)
 }
 
 /// A translated format with one `%s` filled in (g_set_error's printf)
-unsafe fn format_s(format: &CStr, arg: &[u8]) -> Vec<u8> {
-    glib::take(glib::g_strdup_printf(format.as_ptr(), cstring(arg).as_ptr())).unwrap_or_default()
+fn format_s(format: &CStr, arg: &[u8]) -> Vec<u8> {
+    glib::printf_s(format, arg)
 }
 
 /// name ends with suffix (ASCII case ignored) and is longer
@@ -50,16 +34,14 @@ const LIBARCHIVE_EXTS: &[&[u8]] = &[
 #[cfg(not(have_libarchive))]
 const LIBARCHIVE_EXTS: &[&[u8]] = &[];
 
-/// # Safety
-/// `name` is NULL or a C string.
-pub unsafe extern "C" fn archive_extract_can_browse(name: *const c_char) -> Gboolean {
-    let Some(name) = cstr(name) else { return 0 };
-    ZIP_EXTS.iter().chain(LIBARCHIVE_EXTS).any(|e| has_suffix_ci(name, e)) as Gboolean
+/// The name is of an archive the explorer opens as a folder
+pub fn archive_extract_can_browse(name: &[u8]) -> bool {
+    ZIP_EXTS.iter().chain(LIBARCHIVE_EXTS).any(|e| has_suffix_ci(name, e))
 }
 
 /// The entry path without empty, "." and ".." components (none if it has a
 /// ".." or nothing is left); on Windows '\\' separates too and ':' is refused
-fn clean_path(entry: &[u8]) -> Option<Vec<u8>> {
+pub fn archive_extract_clean_path(entry: &[u8]) -> Option<Vec<u8>> {
     let unified: Vec<u8> = if cfg!(windows) { entry.iter().map(|&c| if c == b'\\' { b'/' } else { c }).collect() } else { entry.to_vec() };
     let mut kept: Vec<&[u8]> = Vec::new();
     for part in unified.split(|&c| c == b'/') {
@@ -78,15 +60,6 @@ fn clean_path(entry: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-/// # Safety
-/// `entry` is NULL or a C string.
-pub unsafe extern "C" fn archive_extract_clean_path(entry: *const c_char) -> *mut c_char {
-    match cstr(entry).and_then(clean_path) {
-        Some(p) => glib::strdup(&p),
-        None => null_mut(),
-    }
-}
-
 /// Size and modification time (seconds) of a file, as g_stat() gives them
 fn size_mtime(path: &[u8]) -> Option<(i64, i64)> {
     let m = std::fs::metadata(glib::path_from_bytes(path)).ok()?;
@@ -102,83 +75,54 @@ fn size_mtime(path: &[u8]) -> Option<(i64, i64)> {
     }
 }
 
-/// G_CHECKSUM_SHA1
-use gtk4::glib::ffi::G_CHECKSUM_SHA1 as CHECKSUM_SHA1;
-
-/// # Safety
-/// `archive` and `entry` are NULL or C strings.
-pub unsafe extern "C" fn archive_extract_cache_path(archive: *const c_char, entry: *const c_char) -> *mut c_char {
-    let Some(clean) = cstr(entry).and_then(clean_path) else { return null_mut() };
-    let Some(archive) = cstr(archive) else { return null_mut() };
-    let Some((size, mtime)) = size_mtime(archive) else { return null_mut() };
-    let key = cstring(&[archive, format!("|{size}|{mtime}").as_bytes()].concat());
-    let id = g_compute_checksum_for_string(CHECKSUM_SHA1, key.as_ptr(), -1);
-    let cache = app_cache_dir();
+/// The cache file of an entry of an archive (cache/archive/<sha1 of the
+/// archive, its size and time>/<entry>), none for an entry outside the
+/// archive or an archive that is gone
+pub fn archive_extract_cache_path(archive: &[u8], entry: &[u8]) -> Option<Vec<u8>> {
+    let clean = archive_extract_clean_path(entry)?;
+    let (size, mtime) = size_mtime(archive)?;
+    let key = [glib::until_nul(archive), format!("|{size}|{mtime}").as_bytes()].concat();
+    let mut sum = gtk4::glib::Checksum::new(gtk4::glib::ChecksumType::Sha1)?;
+    sum.update(&key);
+    let id = sum.string()?;
     // native separators all along
     let clean: Vec<u8> = clean.iter().map(|&c| if c == b'/' { std::path::MAIN_SEPARATOR as u8 } else { c }).collect();
-    let clean = cstring(&clean);
-    let path = g_build_filename(cache, c"archive".as_ptr(), id, clean.as_ptr(), std::ptr::null::<c_char>());
-    glib::g_free(cache.cast());
-    glib::g_free(id.cast());
-    path
+    // g_build_filename(): the parts have no separator at their ends
+    let path = app_cache_path().join("archive").join(id.as_str()).join(glib::path_from_bytes(&clean));
+    Some(glib::path_bytes(&path).into_owned())
 }
 
 /// Replace dest by a file holding data (written next to it, then renamed)
-unsafe fn write_dest(dest: *const c_char, data: &[u8], error: *mut GError) -> bool {
-    let dir = glib::g_path_get_dirname(dest);
-    if glib::g_mkdir_with_parents(dir, 0o700) != 0 {
-        set_error(error, IO_ERROR_FAILED, &format_s(&tr("cannot create %s"), cstr(dir).unwrap_or_default()));
-        glib::g_free(dir.cast());
-        return false;
+fn write_dest(dest: &[u8], data: &[u8]) -> Result<(), Error> {
+    let dir = glib::dirname(dest);
+    if gtk4::glib::mkdir_with_parents(glib::path_from_bytes(&dir), 0o700) != 0 {
+        return Err(error(IOErrorEnum::Failed, &format_s(&tr("cannot create %s"), &dir)));
     }
-    glib::g_free(dir.cast());
-    let data = if data.is_empty() { c"".to_bytes() } else { data };
-    g_file_set_contents(dest, data.as_ptr().cast(), data.len() as isize, error) != 0
+    gtk4::glib::file_set_contents(glib::path_from_bytes(dest), data)
 }
 
-unsafe fn extract_zip(archive: *const c_char, entry: *const c_char, dest: *const c_char, max_size: u64, error: *mut GError) -> bool {
-    let zip = zip_reader::zip_reader_open(archive, error);
-    if zip.is_null() {
-        return false;
+fn extract_zip(archive: &[u8], entry: &[u8], dest: &[u8], max_size: u64) -> Result<(), Error> {
+    let zip = ZipReader::open(archive)?;
+    if !zip.has(entry) {
+        return Err(error(IOErrorEnum::Failed, &format_s(&tr("no such entry: %s"), entry)));
     }
-    let ok = extract_zip_entry(zip, entry, dest, max_size, error);
-    zip_reader::zip_reader_free(zip);
-    ok
-}
-
-unsafe fn extract_zip_entry(zip: *mut zip_reader::ZipReader, entry: *const c_char, dest: *const c_char, max_size: u64, error: *mut GError) -> bool {
-    if zip_reader::zip_reader_has(zip, entry) == 0 {
-        set_error(error, IO_ERROR_FAILED, &format_s(&tr("no such entry: %s"), cstr(entry).unwrap_or_default()));
-        return false;
+    if let Some(size) = zip.size(entry).filter(|&s| s > max_size) {
+        return Err(error(IOErrorEnum::Failed, &format_s(&tr("entry too large (%s)"), &glib::format_size(size))));
     }
-    let size = zip_reader::zip_reader_get_size(zip, entry);
-    if size >= 0 && size as u64 > max_size {
-        let text = glib::take(g_format_size(size as u64)).unwrap_or_default();
-        set_error(error, IO_ERROR_FAILED, &format_s(&tr("entry too large (%s)"), &text));
-        return false;
-    }
-    let data = zip_reader::zip_reader_read(zip, entry, max_size as usize, error);
-    if data.is_null() {
-        return false;
-    }
-    let mut len = 0usize;
-    let bytes = g_bytes_get_data(data, &mut len).cast::<u8>();
-    let slice = if bytes.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(bytes, len) };
-    let ok = write_dest(dest, slice, error);
-    g_bytes_unref(data);
-    ok
+    let data = zip.read(entry, max_size as usize)?;
+    write_dest(dest, &data)
 }
 
 #[cfg(have_libarchive)]
 mod libarchive {
-    use super::{format_s, set_error, write_dest, GError, IO_ERROR_FAILED};
+    use super::{error, format_s, write_dest};
     use crate::gettext::tr;
-    use crate::glib::{self, cstr, Gboolean};
-    use std::ffi::{c_char, c_int, c_void};
+    use crate::glib;
+    use gtk4::gio::{prelude::CancellableExt, Cancellable, IOErrorEnum};
+    use gtk4::glib::Error;
+    use std::ffi::{c_char, c_int, c_void, CStr};
     use std::ptr::null_mut;
 
-    const NOT_SUPPORTED: c_int = 15;
-    const CANCELLED: c_int = 19;
     const ARCHIVE_OK: c_int = 0;
     /// AE_IFREG
     const AE_IFREG: u32 = 0o100000;
@@ -215,9 +159,14 @@ mod libarchive {
         fn archive_entry_filetype(e: *mut Entry) -> Mode;
         fn archive_entry_size_is_set(e: *mut Entry) -> c_int;
         fn archive_entry_size(e: *mut Entry) -> i64;
+    }
 
-        fn g_cancellable_is_cancelled(cancellable: *mut c_void) -> Gboolean;
-        fn g_format_size(size: u64) -> *mut c_char;
+    /// What an entry header says
+    struct EntryInfo {
+        name: Option<Vec<u8>>,
+        filetype: u32,
+        /// None when not set
+        size: Option<i64>,
     }
 
     /// The archive, freed when dropped
@@ -231,87 +180,113 @@ mod libarchive {
     }
 
     impl Reader {
-        unsafe fn error_string(&self) -> Option<&[u8]> {
-            cstr(archive_error_string(self.0))
+        /// The archive at path with every filter and format; Err: the
+        /// reader, to tell why it could not open it
+        fn open(path: &CStr) -> Result<Reader, Reader> {
+            // SAFETY: a new archive, freed by the Reader; a C string path
+            unsafe {
+                let a = Reader(archive_read_new());
+                archive_read_support_filter_all(a.0);
+                archive_read_support_format_all(a.0);
+                if archive_read_open_filename(a.0, path.as_ptr(), 64 * 1024) == ARCHIVE_OK {
+                    Ok(a)
+                } else {
+                    Err(a)
+                }
+            }
+        }
+
+        fn error_string(&self) -> Option<Vec<u8>> {
+            // SAFETY: an archive; NULL or a C string it keeps
+            unsafe { glib::cstr(archive_error_string(self.0)).map(<[u8]>::to_vec) }
+        }
+
+        /// The next header (the data of the current entry skipped first
+        /// when skip), none at the end or on an error
+        fn next_entry(&mut self, skip: bool) -> Option<EntryInfo> {
+            let mut e = null_mut();
+            // SAFETY: an open archive and an entry location; the entry is
+            // valid until the next header, its strings copied here
+            unsafe {
+                if skip {
+                    archive_read_data_skip(self.0);
+                }
+                if archive_read_next_header(self.0, &mut e) != ARCHIVE_OK {
+                    return None;
+                }
+                let string = |p: *const c_char| glib::cstr(p).map(<[u8]>::to_vec);
+                Some(EntryInfo {
+                    name: string(archive_entry_pathname_utf8(e)).or_else(|| string(archive_entry_pathname(e))),
+                    filetype: archive_entry_filetype(e) as u32,
+                    size: (archive_entry_size_is_set(e) != 0).then(|| archive_entry_size(e)),
+                })
+            }
+        }
+
+        /// Data of the current entry into buf: the bytes read, 0 at the
+        /// end, < 0 on an error
+        fn read_data(&mut self, buf: &mut [u8]) -> isize {
+            // SAFETY: an open archive; buf holds its length
+            unsafe { archive_read_data(self.0, buf.as_mut_ptr().cast(), buf.len()) }
         }
     }
 
-    pub(super) unsafe fn extract(archive: *const c_char, entry: &[u8], dest: *const c_char, max_size: u64, cancellable: *mut c_void, error: *mut GError) -> bool {
-        let a = Reader(archive_read_new());
-        archive_read_support_filter_all(a.0);
-        archive_read_support_format_all(a.0);
-        if archive_read_open_filename(a.0, archive, 64 * 1024) != ARCHIVE_OK {
-            let unknown = tr("unknown archive format");
-            set_error(error, NOT_SUPPORTED, a.error_string().unwrap_or(unknown.to_bytes()));
-            return false;
-        }
-        let mut ok = false;
-        let mut found = false;
-        let mut ae = null_mut();
-        while archive_read_next_header(a.0, &mut ae) == ARCHIVE_OK {
-            if g_cancellable_is_cancelled(cancellable) != 0 {
-                set_error(error, CANCELLED, tr("cancelled").to_bytes());
-                break;
+    fn is_cancelled(cancellable: Option<&Cancellable>) -> bool {
+        cancellable.is_some_and(|c| c.is_cancelled())
+    }
+
+    pub(super) fn extract(archive: &[u8], entry: &[u8], dest: &[u8], max_size: u64, cancellable: Option<&Cancellable>) -> Result<(), Error> {
+        let path = glib::cstring(archive);
+        let mut a = match Reader::open(&path) {
+            Ok(a) => a,
+            Err(a) => {
+                let message = a.error_string().unwrap_or_else(|| tr("unknown archive format").into_bytes());
+                return Err(error(IOErrorEnum::NotSupported, &message));
             }
-            let mut name = archive_entry_pathname_utf8(ae);
-            if name.is_null() {
-                name = archive_entry_pathname(ae);
+        };
+        let mut skip = false;
+        while let Some(e) = a.next_entry(skip) {
+            skip = true;
+            if is_cancelled(cancellable) {
+                return Err(error(IOErrorEnum::Cancelled, tr("cancelled").as_bytes()));
             }
-            let valid = glib::take(glib::g_utf8_make_valid(if name.is_null() { c"".as_ptr() } else { name }, -1)).unwrap_or_default();
-            if valid != entry {
-                archive_read_data_skip(a.0);
+            if glib::make_valid(&e.name.unwrap_or_default()) != entry {
                 continue;
             }
-            found = true;
-            if archive_entry_filetype(ae) as u32 != AE_IFREG {
-                set_error(error, IO_ERROR_FAILED, &format_s(&tr("not a regular file: %s"), entry));
-                break;
+            if e.filetype != AE_IFREG {
+                return Err(error(IOErrorEnum::Failed, &format_s(&tr("not a regular file: %s"), entry)));
             }
-            if archive_entry_size_is_set(ae) != 0 && archive_entry_size(ae) as u64 > max_size {
-                let text = glib::take(g_format_size(archive_entry_size(ae) as u64)).unwrap_or_default();
-                set_error(error, IO_ERROR_FAILED, &format_s(&tr("entry too large (%s)"), &text));
-                break;
+            if let Some(size) = e.size.filter(|&s| s as u64 > max_size) {
+                return Err(error(IOErrorEnum::Failed, &format_s(&tr("entry too large (%s)"), &glib::format_size(size as u64))));
             }
             let mut buf: Vec<u8> = Vec::new();
             let mut chunk = vec![0u8; CHUNK];
-            let mut read_ok = true;
             loop {
-                let n = archive_read_data(a.0, chunk.as_mut_ptr().cast(), CHUNK);
+                let n = a.read_data(&mut chunk);
                 if n == 0 {
                     break;
                 }
                 // guint arithmetic, as the C
-                if n < 0 || (buf.len() as u32).wrapping_add(n as u32) as u64 > max_size || g_cancellable_is_cancelled(cancellable) != 0 {
-                    let message: &[u8] = match a.error_string() {
+                if n < 0 || (buf.len() as u32).wrapping_add(n as u32) as u64 > max_size || is_cancelled(cancellable) {
+                    let message = match a.error_string() {
                         Some(e) if n < 0 => e,
-                        _ => b"cannot read the entry",
+                        _ => b"cannot read the entry".to_vec(),
                     };
-                    set_error(error, IO_ERROR_FAILED, message);
-                    read_ok = false;
-                    break;
+                    return Err(error(IOErrorEnum::Failed, &message));
                 }
                 buf.extend_from_slice(&chunk[..n as usize]);
             }
-            if read_ok {
-                ok = write_dest(dest, &buf, error);
-            }
-            break;
+            return write_dest(dest, &buf);
         }
-        if !found && !error.is_null() && (*error).is_null() {
-            set_error(error, IO_ERROR_FAILED, &format_s(&tr("no such entry: %s"), entry));
-        }
-        ok
+        Err(error(IOErrorEnum::Failed, &format_s(&tr("no such entry: %s"), entry)))
     }
 }
 
-/// # Safety
-/// `archive`, `entry` and `dest` are C strings; `cancellable` NULL or a
-/// GCancellable; `error` NULL or a GError** to fill.
-pub unsafe extern "C" fn archive_extract_entry(archive: *const c_char, entry: *const c_char, dest: *const c_char, max_size: u64, cancellable: *mut c_void, error: *mut GError) -> Gboolean {
-    let path = cstr(archive).unwrap_or_default();
-    let Ok(mut f) = std::fs::File::open(glib::path_from_bytes(path)) else {
-        set_error(error, IO_ERROR_FAILED, &format_s(&tr("cannot open %s"), path));
-        return 0;
+/// Writes the entry of an archive to dest (its folders created), when it
+/// holds at most max_size bytes; or why it cannot
+pub fn archive_extract_entry(archive: &[u8], entry: &[u8], dest: &[u8], max_size: u64, cancellable: Option<&Cancellable>) -> Result<(), Error> {
+    let Ok(mut f) = std::fs::File::open(glib::path_from_bytes(archive)) else {
+        return Err(error(IOErrorEnum::Failed, &format_s(&tr("cannot open %s"), archive)));
     };
     let mut head = [0u8; 4];
     let mut got = 0;
@@ -323,17 +298,16 @@ pub unsafe extern "C" fn archive_extract_entry(archive: *const c_char, entry: *c
     }
     drop(f);
     if got == 4 && &head[..2] == b"PK" && (head[2] == 3 || head[2] == 5) {
-        return extract_zip(archive, entry, dest, max_size, error) as Gboolean;
+        return extract_zip(archive, entry, dest, max_size);
     }
     #[cfg(have_libarchive)]
     {
-        libarchive::extract(archive, cstr(entry).unwrap_or_default(), dest, max_size, cancellable, error) as Gboolean
+        libarchive::extract(archive, entry, dest, max_size, cancellable)
     }
     #[cfg(not(have_libarchive))]
     {
         let _ = cancellable;
-        set_error(error, IO_ERROR_NOT_SUPPORTED, tr("this format needs libarchive").to_bytes());
-        0
+        Err(error(IOErrorEnum::NotSupported, tr("this format needs libarchive").as_bytes()))
     }
 }
 
@@ -343,9 +317,9 @@ mod tests {
 
     #[test]
     fn clean() {
-        assert_eq!(clean_path(b"a//./b/"), Some(b"a/b".to_vec()));
-        assert_eq!(clean_path(b"a/../b"), None);
-        assert_eq!(clean_path(b"./"), None);
+        assert_eq!(archive_extract_clean_path(b"a//./b/"), Some(b"a/b".to_vec()));
+        assert_eq!(archive_extract_clean_path(b"a/../b"), None);
+        assert_eq!(archive_extract_clean_path(b"./"), None);
         assert!(has_suffix_ci(b"x.ZIP", b".zip"));
         assert!(!has_suffix_ci(b".zip", b".zip"));
     }

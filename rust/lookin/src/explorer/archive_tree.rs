@@ -163,8 +163,7 @@ unsafe extern "C" fn list_thread(task: *mut gio::GTask, _source: *mut gobject::G
     let mut root = ArcNode::new(b"", b"", None, true);
     let mut dirs: HashMap<Vec<u8>, *mut ArcNode> = HashMap::new();
     for e in &l.entries {
-        let path = g::cstring(&e.path);
-        let Some(clean) = g::take(archive_extract_clean_path(path.as_ptr())) else { continue };
+        let Some(clean) = archive_extract_clean_path(g::until_nul(&e.path)) else { continue };
         if e.kind == ENTRY_DIR {
             ensure_dir(&mut root, &mut dirs, &clean);
         } else {
@@ -330,21 +329,14 @@ unsafe extern "C" fn extract_data_free(data: *mut c_void) {
 unsafe extern "C" fn extract_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, task_data: *mut c_void,
                                     cancellable: *mut gio::GCancellable) {
     let d = &mut *(task_data as *mut ExtractData);
-    let mut error: *mut c_void = null_mut();
-    let ok = archive_extract_entry(d.archive.as_ptr(), d.entry.as_ptr(), d.dest.as_ptr(), MAX_EXTRACT,
-                                   cancellable.cast(), &mut error);
-    if ok == FALSE {
-        let e = error as *mut gffi::GError;
-        d.error = Some(if e.is_null() {
-            tr("cannot extract the entry")
-        } else {
-            CStr::from_ptr((*e).message).to_owned()
-        });
-        if !e.is_null() {
-            gffi::g_error_free(e);
-        }
+    let cancellable: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+    let result = archive_extract_entry(d.archive.to_bytes(), d.entry.to_bytes(), d.dest.to_bytes(), MAX_EXTRACT, cancellable.as_ref());
+    if let Err(e) = &result {
+        // The message was a C string; none: no error was set
+        let message = e.message();
+        d.error = Some(if message.is_empty() { tr("cannot extract the entry") } else { g::cstring(message.as_bytes()) });
     }
-    gio::g_task_return_boolean(task, ok);
+    gio::g_task_return_boolean(task, result.is_ok() as Gboolean);
 }
 
 unsafe extern "C" fn on_extracted(_source: *mut gobject::GObject, result: *mut gio::GAsyncResult, _data: *mut c_void) {
@@ -379,10 +371,10 @@ pub unsafe extern "C" fn archive_tree_resolve(app: *mut AppData, row: Row) -> *m
         return null_mut();
     }
     let entry = (*row).path.add(libc::strlen((*arc).path) + 2); // skip "!/"
-    let dest = archive_extract_cache_path((*arc).path, entry);
-    if dest.is_null() {
+    let Some(dest) = archive_extract_cache_path(CStr::from_ptr((*arc).path).to_bytes(), CStr::from_ptr(entry).to_bytes()) else {
         return null_mut();
-    }
+    };
+    let dest = g::strdup(&dest);
     if gffi::g_file_test(dest, gffi::G_FILE_TEST_IS_REGULAR) != FALSE {
         return dest;
     }

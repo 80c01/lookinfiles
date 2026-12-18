@@ -361,7 +361,7 @@ unsafe fn make_entry_row(parent: Row, app: *mut AppData, node: *const DirScanNod
         }
     } else {
         let is_buf = !app.is_null() && (*app).sidebar_view == SIDEBAR_VIEW_NOTES;
-        let as_archive = !is_buf && archive_extract_can_browse(e.name) != FALSE;
+        let as_archive = !is_buf && archive_extract_can_browse(crate::glib::cstr(e.name).unwrap_or_default());
         row = explorer_row_new_child(parent, as_archive as Gboolean,
                                      if is_buf { c"buffer".as_ptr() } else { c"file".as_ptr() }, e.name, e.name,
                                      can_full);

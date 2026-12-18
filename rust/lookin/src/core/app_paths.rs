@@ -29,6 +29,11 @@ pub extern "C" fn app_cache_dir() -> *mut c_char {
     under(unsafe { glib::g_get_user_cache_dir() })
 }
 
+/// app_cache_dir() as a path
+pub fn app_cache_path() -> std::path::PathBuf {
+    gtk4::glib::user_cache_dir().join(APP_DIR_NAME)
+}
+
 #[cfg(unix)]
 extern "C" {
     fn getuid() -> u32;
