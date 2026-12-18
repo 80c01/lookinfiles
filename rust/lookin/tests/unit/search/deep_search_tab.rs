@@ -20,10 +20,10 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
 use lookin::core::app_types::AppData;
-use lookin::search::deep_search_store::{saved_deep_search_clear, saved_deep_search_init, SavedDeepSearch};
+use lookin::search::deep_search_store::SavedDeepSearch;
 use lookin::search::deep_search_tab::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::{c_int, c_uint, c_void, CStr, CString};
 use std::path::Path;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -466,8 +466,22 @@ fn assert_error(w: &World, f: i32, prefix: &str) {
 }
 
 fn read_saved(app: *mut AppData, s: &mut SavedDeepSearch) -> bool {
-    // SAFETY: the app; a SavedDeepSearch to fill
-    unsafe { deep_search_tab_read_saved(app, s) != 0 }
+    // SAFETY: the app
+    match unsafe { deep_search_tab_read_saved(app) } {
+        Some(read) => {
+            *s = read;
+            true
+        }
+        None => false,
+    }
+}
+
+fn st(p: &Option<CString>) -> Option<&str> {
+    p.as_deref().map(|p| p.to_str().unwrap())
+}
+
+fn dup(s: &CStr) -> Option<CString> {
+    Some(s.to_owned())
 }
 
 fn errors() {
@@ -509,8 +523,7 @@ fn errors() {
     set_active(option(&w, "Regular Expression, PCRE Syntax (Alt+R)"), true);
     set_field(&w, F_CONTENT, "(");
     assert_error(&w, F_CONTENT, "Invalid regular expression: ");
-    // SAFETY: zeroed, not filled on failure
-    let mut s: SavedDeepSearch = unsafe { std::mem::zeroed() };
+    let mut s = SavedDeepSearch::default();
     assert!(!read_saved(app, &mut s)); // the error shown
     set_field(&w, F_CONTENT, "hel+o");
     search_and_wait(&w);
@@ -525,25 +538,20 @@ fn saved() {
     }
     let w = world_new();
     let app = w.app;
-    // SAFETY: zeroed, then initialized by saved_deep_search_init
-    let mut s: SavedDeepSearch = unsafe { std::mem::zeroed() };
+    let mut s = SavedDeepSearch::default();
     assert!(!read_saved(app, &mut s)); // no tab
-    // SAFETY: a SavedDeepSearch filled with GLib strings and cleared here
-    unsafe {
-        saved_deep_search_init(&mut s);
-        s.use_current_folder = 1;
-        s.name = glib::g_strdup(c"c".as_ptr());
-        s.family = FILE_FAMILY_CODE;
-        s.extensions = glib::g_strdup(c"txt".as_ptr()); // a category wins
-        s.content_opts.regex = 1;
-        s.content_opts.fuzzy = 1; // not with a regex
-        s.kind = DEEP_KIND_FILES;
-        s.depth = glib::g_strdup(c"4".as_ptr());
-        s.exclude = glib::g_strdup(c"sub".as_ptr());
-        s.one_filesystem = 0;
-        deep_search_tab_run_saved(app, &s);
-        saved_deep_search_clear(&mut s);
-    }
+    s.use_current_folder = true;
+    s.name = dup(c"c");
+    s.family = FILE_FAMILY_CODE;
+    s.extensions = dup(c"txt"); // a category wins
+    s.content_opts.regex = 1;
+    s.content_opts.fuzzy = 1; // not with a regex
+    s.kind = DEEP_KIND_FILES;
+    s.depth = dup(c"4");
+    s.exclude = dup(c"sub");
+    s.one_filesystem = false;
+    // SAFETY: the app
+    unsafe { deep_search_tab_run_saved(app, &s) };
     let end = Instant::now() + Duration::from_secs(10);
     while visible(stop_button(&w)) && Instant::now() < end {
         iterate(false);
@@ -551,48 +559,36 @@ fn saved() {
     assert_eq!(field_text(&w, F_FOLDER), w.dir);
     assert!(status(&w).starts_with("1 found · ")); // b.c
     assert!(has_class(field(&w, F_EXT), c"ds-off"));
-    // SAFETY: zeroed, filled by the read
-    let mut back: SavedDeepSearch = unsafe { std::mem::zeroed() };
+    let mut back = SavedDeepSearch::default();
     assert!(read_saved(app, &mut back));
-    // SAFETY: the strings of the search read, cleared here
-    unsafe {
-        assert_eq!(borrowed(back.folder), Some(w.dir.as_str()));
-        assert_eq!(back.use_current_folder, 0);
-        assert_eq!(borrowed(back.name), Some("c"));
-        assert_eq!(back.family, FILE_FAMILY_CODE);
-        assert!(back.extensions.is_null());
-        assert!(back.content_opts.regex != 0);
-        assert_eq!(back.content_opts.fuzzy, 0);
-        assert_eq!(back.kind, DEEP_KIND_FILES);
-        assert_eq!(borrowed(back.depth), Some("4"));
-        assert_eq!(borrowed(back.exclude), Some("sub"));
-        assert!(back.content.is_null());
-        assert_eq!(back.one_filesystem, 0);
-        saved_deep_search_clear(&mut back);
-    }
+    assert_eq!(st(&back.folder), Some(w.dir.as_str()));
+    assert!(!back.use_current_folder);
+    assert_eq!(st(&back.name), Some("c"));
+    assert_eq!(back.family, FILE_FAMILY_CODE);
+    assert!(back.extensions.is_none());
+    assert!(back.content_opts.regex != 0);
+    assert_eq!(back.content_opts.fuzzy, 0);
+    assert_eq!(back.kind, DEEP_KIND_FILES);
+    assert_eq!(st(&back.depth), Some("4"));
+    assert_eq!(st(&back.exclude), Some("sub"));
+    assert!(back.content.is_none());
+    assert!(!back.one_filesystem);
     // Typing extensions sets "Any category" back; spaces stripped
     set_field(&w, F_EXT, " txt ");
     assert!(!has_class(field(&w, F_EXT), c"ds-off"));
     set_field(&w, F_FOLDER, "");
     assert!(read_saved(app, &mut back));
-    // SAFETY: as above
-    unsafe {
-        assert_eq!(back.family, -1);
-        assert_eq!(borrowed(back.extensions), Some("txt"));
-        assert!(back.folder.is_null());
-        assert!(back.use_current_folder != 0);
-        saved_deep_search_clear(&mut back);
-    }
+    assert_eq!(back.family, -1);
+    assert_eq!(st(&back.extensions), Some("txt"));
+    assert!(back.folder.is_none());
+    assert!(back.use_current_folder);
     // The explorer's folder asked: the folder saved left aside
     let sub = cstr(&format!("{}/sub", w.dir));
-    // SAFETY: as above
-    unsafe {
-        saved_deep_search_init(&mut s);
-        s.use_current_folder = 1;
-        s.folder = glib::g_strdup(sub.as_ptr());
-        deep_search_tab_run_saved(app, &s);
-        saved_deep_search_clear(&mut s);
-    }
+    s = SavedDeepSearch::default();
+    s.use_current_folder = true;
+    s.folder = Some(sub);
+    // SAFETY: the app
+    unsafe { deep_search_tab_run_saved(app, &s) };
     wait_end(&w);
     assert_eq!(field_text(&w, F_FOLDER), w.dir);
     // The category again empties them

@@ -8,7 +8,7 @@
 //! Needs a display: skipped without one.
 
 use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
@@ -269,15 +269,15 @@ fn notice(app: *mut AppData) -> Option<String> {
 }
 
 fn store_path(id: &str) -> String {
-    let i = cstr(id);
-    // SAFETY: a C string; a new string
-    unsafe { owned(deep_search_store_path(i.as_ptr())) }.unwrap()
+    String::from_utf8(deep_search_store_path(id.as_bytes()).unwrap()).unwrap()
 }
 
-fn store_load(path: &str) -> *mut SavedDeepSearch {
-    let p = cstr(path);
-    // SAFETY: a C string
-    unsafe { deep_search_store_load(p.as_ptr()) }
+fn store_load(path: &str) -> Option<SavedDeepSearch> {
+    deep_search_store_load(path.as_bytes())
+}
+
+fn st(p: &Option<std::ffi::CString>) -> Option<&str> {
+    p.as_deref().map(|p| p.to_str().unwrap())
 }
 
 fn save() {
@@ -303,16 +303,11 @@ fn save() {
     assert!(!xml.contains("  My search"));
     let id = last_id().unwrap();
     let path = store_path(&id);
-    let s = store_load(&path);
-    assert!(!s.is_null());
-    // SAFETY: a loaded search, freed here
-    unsafe {
-        assert_eq!(borrowed((*s).folder), Some(w.dir.as_str()));
-        assert_eq!((*s).use_current_folder, 0);
-        assert_eq!(borrowed((*s).extensions), Some("c, h"));
-        assert_eq!(borrowed((*s).min_size), Some("1024"));
-        saved_deep_search_free(s);
-    }
+    let s = store_load(&path).expect("a saved search");
+    assert_eq!(st(&s.folder), Some(w.dir.as_str()));
+    assert!(!s.use_current_folder);
+    assert_eq!(st(&s.extensions), Some("c, h"));
+    assert_eq!(st(&s.min_size), Some("1024"));
     let _ = std::fs::remove_file(&path);
     world_free(w);
 }
@@ -330,26 +325,16 @@ fn current_folder() {
     assert_eq!(a.seen, 1);
     assert!(a.hint_after.as_deref().unwrap().contains("current folder"));
     assert_ne!(a.hint_before, a.hint_after);
-    // SAFETY: a zeroed SavedDeepSearch filled and cleared here
-    let def = unsafe {
-        let mut cur: SavedDeepSearch = std::mem::zeroed();
-        assert!(deep_search_tab_read_saved(w.app, &mut cur) != 0);
-        let def = owned(saved_deep_search_default_name(&cur)).unwrap();
-        saved_deep_search_clear(&mut cur);
-        def
-    };
+    // SAFETY: the app
+    let cur = unsafe { deep_search_tab_read_saved(w.app) }.expect("criteria");
+    let def = String::from_utf8(saved_deep_search_default_name(Some(&cur))).unwrap();
     assert_eq!(a.initial.as_deref(), Some(def.as_str()));
     assert_eq!(notice(w.app), Some(format!("Saved search “{def}” to bookmarks")));
     let id = last_id().unwrap();
     let path = store_path(&id);
-    let s = store_load(&path);
-    assert!(!s.is_null());
-    // SAFETY: a loaded search, freed here
-    unsafe {
-        assert!((*s).use_current_folder != 0);
-        assert!((*s).folder.is_null());
-        saved_deep_search_free(s);
-    }
+    let s = store_load(&path).expect("a saved search");
+    assert!(s.use_current_folder);
+    assert!(s.folder.is_none());
     // Opened: the search runs in the tab, the target taken
     // SAFETY: the app
     unsafe { deep_search_tab_close(w.app) };
@@ -357,7 +342,7 @@ fn current_folder() {
     let idc = cstr(&id);
     // SAFETY: the app; a C string
     unsafe {
-        (*w.app).deep_search_open_target = deep_search_target_make(idc.as_ptr());
+        (*w.app).deep_search_open_target = glib::g_strdup(cstr(&String::from_utf8(deep_search_target_make(idc.as_bytes()).unwrap()).unwrap()).as_ptr());
         deep_search_bookmark_open(w.app);
     }
     spin(100);
@@ -365,11 +350,9 @@ fn current_folder() {
     unsafe {
         assert!((*w.app).deep_search_open_target.is_null());
         assert!(!(*w.app).deep_search_page.is_null());
-        let mut back: SavedDeepSearch = std::mem::zeroed();
-        assert!(deep_search_tab_read_saved(w.app, &mut back) != 0);
-        assert_eq!(borrowed(back.extensions), Some("c, h"));
-        assert_eq!(borrowed(back.min_size), Some("1024"));
-        saved_deep_search_clear(&mut back);
+        let back = deep_search_tab_read_saved(w.app).expect("criteria");
+        assert_eq!(st(&back.extensions), Some("c, h"));
+        assert_eq!(st(&back.min_size), Some("1024"));
     }
     let _ = std::fs::remove_file(&path);
     world_free(w);

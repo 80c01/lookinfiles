@@ -5,12 +5,12 @@
 //! Needs a display: skipped without one.
 
 use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
+use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_types::AppData;
 use lookin::search::deep_search_request::{deep_search_request_run, DeepSearchRequest};
-use lookin::search::deep_search_store::{saved_deep_search_clear, SavedDeepSearch};
+use lookin::search::deep_search_store::SavedDeepSearch;
 use lookin::search::deep_search_tab::{deep_search_tab_close, deep_search_tab_read_saved};
 use std::ffi::{c_void, CString};
 use std::path::PathBuf;
@@ -78,18 +78,13 @@ fn world_free(w: &mut World) {
     unsafe { glib::ffi::g_free((*w.app).base_dir.cast()) };
 }
 
-fn s(p: *const std::ffi::c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a string of the SavedDeepSearch, read before it is cleared
-    unsafe { borrowed(p) }
+fn s(p: &Option<std::ffi::CString>) -> Option<&str> {
+    p.as_deref().map(|p| p.to_str().unwrap())
 }
 
 fn read_saved(app: *mut AppData) -> SavedDeepSearch {
-    // SAFETY: zeroed is a valid SavedDeepSearch to fill; app is the world's
-    unsafe {
-        let mut s: SavedDeepSearch = std::mem::zeroed();
-        assert!(deep_search_tab_read_saved(app, &mut s) != 0);
-        s
-    }
+    // SAFETY: app is the world's
+    unsafe { deep_search_tab_read_saved(app) }.expect("criteria")
 }
 
 fn run() {
@@ -124,24 +119,22 @@ fn run() {
         let nb = (*app).notebook.cast::<g::GtkNotebook>();
         assert_eq!(g::gtk_notebook_get_current_page(nb), g::gtk_notebook_page_num(nb, (*app).deep_search_page));
     }
-    let mut sv = read_saved(app);
-    assert_eq!(s(sv.folder), w.dir.to_str());
-    assert_eq!(sv.use_current_folder, 0);
-    assert_eq!(s(sv.extensions), Some("c, h"));
-    assert_eq!(s(sv.min_size), Some("1024"));
-    assert_eq!(s(sv.max_size), Some("10M"));
-    assert_eq!(s(sv.after), Some("7d"));
-    assert_eq!(s(sv.before), Some("2030-01-01"));
-    assert_eq!(s(sv.exclude), Some("/build"));
-    assert!(sv.name.is_null());
-    assert!(sv.content.is_null());
-    assert!(sv.depth.is_null());
+    let sv = read_saved(app);
+    assert_eq!(s(&sv.folder), w.dir.to_str());
+    assert!(!sv.use_current_folder);
+    assert_eq!(s(&sv.extensions), Some("c, h"));
+    assert_eq!(s(&sv.min_size), Some("1024"));
+    assert_eq!(s(&sv.max_size), Some("10M"));
+    assert_eq!(s(&sv.after), Some("7d"));
+    assert_eq!(s(&sv.before), Some("2030-01-01"));
+    assert_eq!(s(&sv.exclude), Some("/build"));
+    assert!(sv.name.is_none());
+    assert!(sv.content.is_none());
+    assert!(sv.depth.is_none());
     assert_eq!(sv.family, -1);
     assert_eq!(sv.kind, DEEP_KIND_FILES);
-    assert!(sv.hidden != 0);
-    assert!(sv.one_filesystem != 0);
-    // SAFETY: filled by deep_search_tab_read_saved()
-    unsafe { saved_deep_search_clear(&mut sv) };
+    assert!(sv.hidden);
+    assert!(sv.one_filesystem);
     // Only a folder: the other criteria empty
     let bare = DeepSearchRequest {
         folder: dir.as_ptr(),
@@ -158,22 +151,21 @@ fn run() {
         deep_search_request_run(app);
     }
     spin(100);
-    let mut sv = read_saved(app);
-    assert_eq!(s(sv.folder), w.dir.to_str());
-    assert!(sv.extensions.is_null());
-    assert!(sv.min_size.is_null());
-    assert!(sv.max_size.is_null());
-    assert!(sv.after.is_null());
-    assert!(sv.before.is_null());
-    assert!(sv.exclude.is_null());
+    let sv = read_saved(app);
+    assert_eq!(s(&sv.folder), w.dir.to_str());
+    assert!(sv.extensions.is_none());
+    assert!(sv.min_size.is_none());
+    assert!(sv.max_size.is_none());
+    assert!(sv.after.is_none());
+    assert!(sv.before.is_none());
+    assert!(sv.exclude.is_none());
     assert_eq!(sv.kind, DEEP_KIND_FILES);
-    assert!(sv.hidden != 0);
-    // SAFETY: filled by deep_search_tab_read_saved()
-    unsafe { saved_deep_search_clear(&mut sv) };
+    assert!(sv.hidden);
     // The request is borrowed: left as it was
     // SAFETY: the app's field
     unsafe { assert!((*app).deep_search_request == (&bare as *const DeepSearchRequest).cast::<c_void>()) };
-    assert_eq!(s(r.folder), w.dir.to_str());
+    // SAFETY: the request's C string
+    assert_eq!(unsafe { std::ffi::CStr::from_ptr(r.folder) }.to_str().ok(), w.dir.to_str());
     world_free(&mut w);
 }
 

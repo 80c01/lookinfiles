@@ -40,7 +40,7 @@ pub unsafe extern "C" fn bookmark_icon_apply(row: *mut ExplorerRow) {
     explorer_row_set_icon_name(row, base);
     let glyph = if !session_target_id(target).is_null() {
         c"view-dual"
-    } else if !deep_search_target_id(target).is_null() {
+    } else if crate::glib::cstr(target).and_then(deep_search_target_id).is_some() {
         c"edit-find"
     } else if is_uri {
         c"link"

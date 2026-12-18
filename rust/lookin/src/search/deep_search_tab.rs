@@ -31,8 +31,8 @@ use crate::search::deep_search_preview::{deep_search_page_notebook, deep_search_
                                          deep_search_preview_free, deep_search_preview_new,
                                          deep_search_preview_result, deep_search_show_preview_panel,
                                          DeepSearchPreview};
-use crate::search::deep_search_store::{saved_deep_search_init, SavedDeepSearch};
-use crate::search::deep_search_tab_form::{apply_form, build_form, clear_errors, dup_nonempty, field_text, folder_path,
+use crate::search::deep_search_store::SavedDeepSearch;
+use crate::search::deep_search_tab_form::{apply_form, build_form, clear_errors, dup_nonempty, field_text, folder_path, take_cstring,
                                           on_page_key, option_on, read_form, set_entry, show_error, OPT_CASE,
                                           OPT_COUNT, OPT_FUZZY, OPT_REGEX, OPT_WORD};
 use crate::theme::icons::{icon_button_new, icon_button_set_content, icon_label_new};
@@ -454,9 +454,7 @@ unsafe fn clear_results(dt: &mut DeepSearchTab) {
 /// Every criterion back to its default (the folder stays), no result
 unsafe fn reset_search(dt: &mut DeepSearchTab) {
     clear_results(dt);
-    let mut empty: SavedDeepSearch = std::mem::zeroed();
-    saved_deep_search_init(&mut empty);
-    apply_form(dt, &empty);
+    apply_form(dt, &SavedDeepSearch::default());
     gtk::gtk_widget_grab_focus(dt.name);
 }
 
@@ -829,11 +827,11 @@ pub unsafe extern "C" fn deep_search_tab_show(app: *mut AppData, path: *const c_
 /// Read and validate the criteria of the open Deep Search tab into out
 ///
 /// # Safety
-/// `app` NULL or the application, `out` NULL or a SavedDeepSearch to fill.
-pub unsafe extern "C" fn deep_search_tab_read_saved(app: *mut AppData, out: *mut SavedDeepSearch) -> Gboolean {
+/// `app` NULL or the application.
+pub unsafe fn deep_search_tab_read_saved(app: *mut AppData) -> Option<SavedDeepSearch> {
     let dt = tab_state(app);
-    if dt.is_null() || out.is_null() {
-        return FALSE;
+    if dt.is_null() {
+        return None;
     }
     let dt = &mut *dt;
     clear_errors(dt);
@@ -841,40 +839,40 @@ pub unsafe extern "C" fn deep_search_tab_read_saved(app: *mut AppData, out: *mut
     let ok = read_form(dt, &mut q);
     deep_query_clear(&mut q);
     if !ok {
-        return FALSE;
+        return None;
     }
-    saved_deep_search_init(out);
-    let o = &mut *out;
-    o.folder = folder_path(dt);
-    o.use_current_folder = o.folder.is_null() as Gboolean;
-    o.name = dup_nonempty(field_text(dt.name), false);
+    let mut out = SavedDeepSearch::default();
+    let o = &mut out;
+    o.folder = take_cstring(folder_path(dt));
+    o.use_current_folder = o.folder.is_none();
+    o.name = take_cstring(dup_nonempty(field_text(dt.name), false));
     o.family = (gtk::gtk_drop_down_get_selected(dt.family.cast()) as c_int).wrapping_sub(1);
     if o.family < 0 {
-        o.extensions = dup_nonempty(field_text(dt.extensions), true);
+        o.extensions = take_cstring(dup_nonempty(field_text(dt.extensions), true));
     }
-    o.content = dup_nonempty(field_text(dt.content), false);
+    o.content = take_cstring(dup_nonempty(field_text(dt.content), false));
     o.content_opts.match_case = option_on(dt, OPT_CASE) as Gboolean;
     o.content_opts.whole_word = option_on(dt, OPT_WORD) as Gboolean;
     o.content_opts.regex = option_on(dt, OPT_REGEX) as Gboolean;
     o.content_opts.fuzzy = (o.content_opts.regex == FALSE && option_on(dt, OPT_FUZZY)) as Gboolean;
     o.kind = gtk::gtk_drop_down_get_selected(dt.kind.cast()) as c_int;
-    o.min_size = dup_nonempty(field_text(dt.min_size), true);
-    o.max_size = dup_nonempty(field_text(dt.max_size), true);
-    o.after = dup_nonempty(field_text(dt.after), true);
-    o.before = dup_nonempty(field_text(dt.before), true);
-    o.exclude = dup_nonempty(field_text(dt.exclude), true);
-    o.depth = dup_nonempty(field_text(dt.depth), true);
-    o.hidden = gtk::gtk_check_button_get_active(dt.hidden.cast());
-    o.one_filesystem = gtk::gtk_check_button_get_active(dt.one_fs.cast());
-    TRUE
+    o.min_size = take_cstring(dup_nonempty(field_text(dt.min_size), true));
+    o.max_size = take_cstring(dup_nonempty(field_text(dt.max_size), true));
+    o.after = take_cstring(dup_nonempty(field_text(dt.after), true));
+    o.before = take_cstring(dup_nonempty(field_text(dt.before), true));
+    o.exclude = take_cstring(dup_nonempty(field_text(dt.exclude), true));
+    o.depth = take_cstring(dup_nonempty(field_text(dt.depth), true));
+    o.hidden = gtk::gtk_check_button_get_active(dt.hidden.cast()) != FALSE;
+    o.one_filesystem = gtk::gtk_check_button_get_active(dt.one_fs.cast()) != FALSE;
+    Some(out)
 }
 
 /// Show the tab, fill the form from saved and start the search
 ///
 /// # Safety
-/// `app` NULL or the application, `saved` NULL or a SavedDeepSearch.
-pub unsafe extern "C" fn deep_search_tab_run_saved(app: *mut AppData, saved: *const SavedDeepSearch) {
-    if app.is_null() || saved.is_null() {
+/// `app` NULL or the application.
+pub unsafe fn deep_search_tab_run_saved(app: *mut AppData, saved: &SavedDeepSearch) {
+    if app.is_null() {
         return;
     }
     let dt = ensure_page(app);
@@ -882,10 +880,10 @@ pub unsafe extern "C" fn deep_search_tab_run_saved(app: *mut AppData, saved: *co
         return;
     }
     let dt = &mut *dt;
-    let s = &*saved;
+    let s = saved;
     clear_results(dt);
-    let folder = if s.use_current_folder == FALSE && !s.folder.is_null() && *s.folder != 0 {
-        s.folder
+    let folder = if let Some(f) = s.folder.as_deref().filter(|f| !s.use_current_folder && !f.is_empty()) {
+        f.as_ptr()
     } else if !(*app).base_dir.is_null() {
         (*app).base_dir
     } else {

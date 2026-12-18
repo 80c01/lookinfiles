@@ -11,7 +11,7 @@ use crate::core::wsl_distros::{self, WslDistro};
 use crate::gettext::{ctr_static, ntr, tr};
 use crate::glib::{self, cstr, cstring, GPtrArray, Gboolean};
 use crate::notes::note_types::{note_type_from_badge, note_type_from_filename, note_type_name};
-use crate::search::deep_search_store::{deep_search_store_load, deep_search_store_path, deep_search_target_id, saved_deep_search_free, SavedDeepSearch, TextSearchOptions};
+use crate::search::deep_search_store::{deep_search_store_load, deep_search_store_path, deep_search_target_id, SavedDeepSearch, TextSearchOptions};
 use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
 use crate::core::file_types::file_family_name;
@@ -456,11 +456,12 @@ fn format_search_options(opts: &TextSearchOptions) -> Option<CString> {
 }
 
 /// # Safety
-/// `name` is NULL or a C string; `saved` NULL or a SavedDeepSearch.
-pub unsafe extern "C" fn preview_summary_search_lines(name: *const c_char, saved: *const SavedDeepSearch) -> *mut GPtrArray {
-    let Some(saved) = saved.as_ref() else {
+/// `name` is NULL or a C string.
+pub unsafe fn preview_summary_search_lines(name: *const c_char, saved: Option<&SavedDeepSearch>) -> *mut GPtrArray {
+    let Some(saved) = saved else {
         return null_mut();
     };
+    let p = |o: &Option<CString>| o.as_deref().map_or(null(), CStr::as_ptr);
     let keys = [
         (key("Enter"), tr("Run this search in Deep Search")),
         (key("F2 / r"), tr("Rename or move bookmark")),
@@ -470,17 +471,17 @@ pub unsafe extern "C" fn preview_summary_search_lines(name: *const c_char, saved
     let lines = lines_new();
     add_title(lines, &glib::printf_s(&tr("Saved Search: %s"), cstr(name).unwrap_or_default()), c"edit-find".as_ptr());
     let current = tr("Current folder");
-    add_field(lines, &tr("Folder"), if saved.use_current_folder == 0 && nonempty(saved.folder) { saved.folder } else { current.as_ptr() });
-    if nonempty(saved.name) {
-        add_field(lines, &tr("Name"), saved.name);
+    add_field(lines, &tr("Folder"), if !saved.use_current_folder && nonempty(p(&saved.folder)) { p(&saved.folder) } else { current.as_ptr() });
+    if nonempty(p(&saved.name)) {
+        add_field(lines, &tr("Name"), p(&saved.name));
     }
     if saved.family >= 0 && saved.family < FILE_FAMILY_OTHER {
         add_field(lines, &tr("Category"), file_family_name(saved.family).as_ptr());
-    } else if nonempty(saved.extensions) {
-        add_field(lines, &tr("Extensions"), saved.extensions);
+    } else if nonempty(p(&saved.extensions)) {
+        add_field(lines, &tr("Extensions"), p(&saved.extensions));
     }
-    if nonempty(saved.content) {
-        add_field(lines, &tr("Contains"), saved.content);
+    if nonempty(p(&saved.content)) {
+        add_field(lines, &tr("Contains"), p(&saved.content));
         if let Some(opts) = format_search_options(&saved.content_opts) {
             add_field(lines, &tr("Options"), opts.as_ptr());
         }
@@ -490,22 +491,22 @@ pub unsafe extern "C" fn preview_summary_search_lines(name: *const c_char, saved
     } else if saved.kind == DEEP_KIND_FOLDERS {
         add_field(lines, &tr("Type"), tr("Folders").as_ptr());
     }
-    if let Some(size) = format_range(saved.min_size, saved.max_size) {
+    if let Some(size) = format_range(p(&saved.min_size), p(&saved.max_size)) {
         add_field(lines, &tr("Size"), size.as_ptr());
     }
-    if let Some(dates) = format_range(saved.after, saved.before) {
+    if let Some(dates) = format_range(p(&saved.after), p(&saved.before)) {
         add_field(lines, &tr("Last change"), dates.as_ptr());
     }
-    if nonempty(saved.exclude) {
-        add_field(lines, &tr("Exclude"), saved.exclude);
+    if nonempty(p(&saved.exclude)) {
+        add_field(lines, &tr("Exclude"), p(&saved.exclude));
     }
-    if nonempty(saved.depth) {
-        add_field(lines, &tr("Depth"), saved.depth);
+    if nonempty(p(&saved.depth)) {
+        add_field(lines, &tr("Depth"), p(&saved.depth));
     }
-    if saved.hidden != 0 {
+    if saved.hidden {
         add_field(lines, &tr("Hidden entries"), tr("Yes").as_ptr());
     }
-    if saved.one_filesystem == 0 {
+    if !saved.one_filesystem {
         add_field(lines, &tr("This filesystem only"), tr("No").as_ptr());
     }
     add_shortcuts(lines, &keys);
@@ -526,7 +527,7 @@ unsafe fn add_items(lines: *mut GPtrArray, row: *mut ExplorerRow) -> usize {
                 Some(cstring(&glib::printf_u(&detail, &[count as u32]))),
             )
         } else if is(child, c"bookmark") {
-            let detail = if deep_search_target_id((*child).path).is_null() { cstr((*child).path).map(cstring) } else { Some(tr("Saved search")) };
+            let detail = if cstr((*child).path).and_then(deep_search_target_id).is_none() { cstr((*child).path).map(cstring) } else { Some(tr("Saved search")) };
             (child_name.to_vec(), detail)
         } else if is(child, c"note") {
             (child_name.to_vec(), Some(note_type_name(note_type_from_badge(cstr(badge_text).unwrap_or_default())).into()))
@@ -552,15 +553,10 @@ pub unsafe extern "C" fn preview_summary_container_lines(row: *mut ExplorerRow) 
     let name = cstr(name_ptr).unwrap_or_default();
     let path = (*row).path;
     if is(row, c"bookmark") {
-        let id = deep_search_target_id(path);
-        if !id.is_null() {
-            let spath = deep_search_store_path(id);
-            let saved = deep_search_store_load(spath);
-            glib::g_free(spath.cast());
-            if !saved.is_null() {
-                let lines = preview_summary_search_lines(name_ptr, saved);
-                saved_deep_search_free(saved);
-                return lines;
+        if let Some(id) = cstr(path).and_then(deep_search_target_id) {
+            let saved = deep_search_store_path(id).and_then(|spath| deep_search_store_load(&spath));
+            if saved.is_some() {
+                return preview_summary_search_lines(name_ptr, saved.as_ref());
             }
             let lines = lines_new();
             add_title(lines, &glib::printf_s(&tr("Saved Search: %s"), name), c"edit-find".as_ptr());
@@ -804,6 +800,6 @@ pub unsafe extern "C" fn preview_summary_canvas(name: *const c_char, path: *cons
 
 /// # Safety
 /// As preview_summary_search_lines().
-pub unsafe extern "C" fn preview_summary_search(name: *const c_char, saved: *const SavedDeepSearch) -> *mut c_char {
+pub unsafe fn preview_summary_search(name: *const c_char, saved: Option<&SavedDeepSearch>) -> *mut c_char {
     to_text_and_free(preview_summary_search_lines(name, saved))
 }

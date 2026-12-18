@@ -77,7 +77,7 @@ pub unsafe extern "C" fn bookmarks_activate_selected(app: *mut AppData) {
 
     // A saved deep search opens the Deep Search tab and runs it
     // (deep_search_bookmark.c)
-    if !deep_search_target_id(target).is_null() {
+    if crate::glib::cstr(target).and_then(deep_search_target_id).is_some() {
         gffi::g_free((*app).deep_search_open_target.cast());
         (*app).deep_search_open_target = gffi::g_strdup(target);
         app_emit(app, APP_EVENT_OPEN_SEARCH_BOOKMARK);

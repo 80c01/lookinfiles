@@ -783,6 +783,27 @@ impl KeyFile {
         g_free(dir.cast());
         g_key_file_save_to_file(self.0, path.as_ptr(), error)
     }
+
+    /// save(), the error of GLib when it fails (None: no detail)
+    pub fn save_to(&self, path: &CStr) -> Result<(), Option<::glib::Error>> {
+        let mut error: *mut ::glib::ffi::GError = std::ptr::null_mut();
+        // SAFETY: a GError location; the error is taken when set
+        unsafe {
+            if self.save(path, (&mut error as *mut *mut ::glib::ffi::GError).cast()) != 0 {
+                return Ok(());
+            }
+            Err((!error.is_null()).then(|| ::glib::translate::from_glib_full(error)))
+        }
+    }
+
+    /// g_key_file_has_group()
+    pub fn has_group(&self, group: &CStr) -> bool {
+        extern "C" {
+            fn g_key_file_has_group(kf: *mut c_void, group: *const c_char) -> Gboolean;
+        }
+        // SAFETY: a C string
+        unsafe { g_key_file_has_group(self.0, group.as_ptr()) != 0 }
+    }
 }
 
 impl Default for KeyFile {

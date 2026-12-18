@@ -11,11 +11,10 @@ use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::explorer::bookmark_dialog::{bookmark_display_location, bookmark_message};
 use crate::gettext::tr_static;
-use crate::glib::{cstr, printf_s, strdup};
+use crate::glib::{cstr, cstring, printf_s, strdup, Gboolean};
 use crate::search::deep_search_store::{deep_search_store_load, deep_search_store_new_id, deep_search_store_path,
                                        deep_search_store_save, deep_search_target_id, deep_search_target_make,
-                                       saved_deep_search_clear, saved_deep_search_default_name,
-                                       saved_deep_search_free, SavedDeepSearch};
+                                       saved_deep_search_default_name};
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
                              app_dialog_new_empty, app_dialog_run, app_dialog_set_default_response,
                              app_dialog_set_width};
@@ -23,7 +22,6 @@ use gtk4::ffi as gtk;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_uint, c_void, CStr};
-use std::mem::MaybeUninit;
 use std::ptr::null_mut;
 
 type Widget = gtk::GtkWidget;
@@ -69,13 +67,12 @@ pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
     if bookmarks_loaded(app) == 0 {
         return;
     }
-    let mut saved = MaybeUninit::<SavedDeepSearch>::zeroed();
-    if deep_search_tab_read_saved(app, saved.as_mut_ptr()) == 0 {
+    let Some(mut saved) = deep_search_tab_read_saved(app) else {
         return;
-    }
-    let saved = saved.assume_init_mut();
+    };
+    let saved = &mut saved;
 
-    let initial = saved_deep_search_default_name(saved);
+    let initial = strdup(&saved_deep_search_default_name(Some(saved)));
     let mut def_folder: c_uint = 0;
     let folders = bookmarks_folder_names(app, &mut def_folder);
 
@@ -105,8 +102,8 @@ pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
     gtk::gtk_box_append(bx.cast(), folder_dd);
 
     let cur_check = gtk::gtk_check_button_new_with_label(tr_static("Search the explorer's current folder when opened"));
-    gtk::gtk_check_button_set_active(cur_check.cast(), saved.use_current_folder);
-    if saved.folder.is_null() {
+    gtk::gtk_check_button_set_active(cur_check.cast(), saved.use_current_folder as Gboolean);
+    if saved.folder.is_none() {
         gtk::gtk_widget_set_sensitive(cur_check, 0);
     }
     gtk::gtk_box_append(bx.cast(), cur_check);
@@ -120,7 +117,7 @@ pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
 
     let mut sh = SaveHint {
         hint,
-        shown_folder: if saved.folder.is_null() { null_mut() } else { bookmark_display_location(saved.folder) },
+        shown_folder: saved.folder.as_ref().map_or(null_mut(), |f| bookmark_display_location(f.as_ptr())),
     };
     let sh_ptr: *mut SaveHint = &mut sh;
     update_hint(cur_check.cast(), sh_ptr.cast());
@@ -130,7 +127,7 @@ pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
 
     let mut name: *mut c_char = null_mut();
     let mut folder_idx = def_folder;
-    let mut use_current = saved.use_current_folder;
+    let mut use_current = saved.use_current_folder as Gboolean;
     if app_dialog_run(dlg.cast(), entry) == APP_RESPONSE_OK {
         name = glib::g_strchomp(glib::g_strchug(glib::g_strdup(gtk::gtk_editable_get_text(entry.cast()))));
         if *name == 0 {
@@ -146,17 +143,19 @@ pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
     glib::g_free(initial.cast());
 
     if !name.is_null() {
-        saved.use_current_folder = use_current;
+        saved.use_current_folder = use_current != 0;
         if use_current != 0 {
-            glib::g_free(saved.folder.cast());
-            saved.folder = null_mut();
+            saved.folder = None;
         }
         let id = deep_search_store_new_id();
-        let path = deep_search_store_path(id);
-        let target = deep_search_target_make(id);
-        let mut err: *mut glib::GError = null_mut();
-        if !path.is_null() && !target.is_null() && deep_search_store_save(saved, path, (&mut err as *mut *mut glib::GError).cast()) != 0 {
-            bookmarks_add_fixed_at(app, name, target, folder_idx);
+        let path = deep_search_store_path(id.as_bytes());
+        let target = deep_search_target_make(id.as_bytes()).map(|t| cstring(&t));
+        let saved_ok = match (&path, &target) {
+            (Some(path), Some(_)) => deep_search_store_save(saved, path),
+            _ => Err(None),
+        };
+        if let (Ok(()), Some(target)) = (&saved_ok, &target) {
+            bookmarks_add_fixed_at(app, name, target.as_ptr(), folder_idx);
             // TRANSLATORS: %s is the bookmark name
             let notice = printf_s(CStr::from_ptr(tr_static("Saved search “%s” to bookmarks")),
                                   cstr(name).unwrap_or_default());
@@ -164,21 +163,16 @@ pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
             app_notice(app, notice, 0);
             glib::g_free(notice.cast());
         } else {
-            let reason = if err.is_null() { tr_static("unknown error") } else { (*err).message as *const c_char };
-            let msg = strdup(&printf_s(CStr::from_ptr(tr_static("Could not save the search:\n%s")),
-                                       cstr(reason).unwrap_or_default()));
+            let reason = match &saved_ok {
+                Err(Some(err)) => err.message().as_bytes().to_vec(),
+                _ => cstr(tr_static("unknown error")).unwrap_or_default().to_vec(),
+            };
+            let msg = strdup(&printf_s(CStr::from_ptr(tr_static("Could not save the search:\n%s")), &reason));
             bookmark_message(app, tr_static("Save Search"), msg, tr_static("_Close"), std::ptr::null());
             glib::g_free(msg.cast());
         }
-        if !err.is_null() {
-            glib::g_error_free(err);
-        }
-        glib::g_free(target.cast());
-        glib::g_free(path.cast());
-        glib::g_free(id.cast());
         glib::g_free(name.cast());
     }
-    saved_deep_search_clear(saved);
 }
 
 /// APP_EVENT_OPEN_SEARCH_BOOKMARK: load app->deep_search_open_target
@@ -188,15 +182,16 @@ pub unsafe extern "C" fn deep_search_bookmark_open(app: *mut AppData) {
         return;
     }
     let target = std::mem::replace(&mut (*app).deep_search_open_target, null_mut());
-    let path = deep_search_store_path(deep_search_target_id(target));
-    let saved = deep_search_store_load(path);
-    if saved.is_null() {
-        bookmark_message(app, tr_static("Open Search"), tr_static("Could not open this saved search."),
-                         tr_static("_Close"), std::ptr::null());
-    } else {
-        deep_search_tab_run_saved(app, saved);
-        saved_deep_search_free(saved);
+    let saved = cstr(target)
+        .and_then(deep_search_target_id)
+        .and_then(deep_search_store_path)
+        .and_then(|path| deep_search_store_load(&path));
+    match saved {
+        None => {
+            bookmark_message(app, tr_static("Open Search"), tr_static("Could not open this saved search."),
+                             tr_static("_Close"), std::ptr::null());
+        }
+        Some(saved) => deep_search_tab_run_saved(app, &saved),
     }
-    glib::g_free(path.cast());
     glib::g_free(target.cast());
 }

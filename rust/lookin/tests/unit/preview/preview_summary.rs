@@ -11,9 +11,8 @@ use lookin::explorer::explorer_row::*;
 use lookin::explorer::remote_store::RemoteMachine;
 use lookin::glib::ptr_array_items;
 use lookin::preview::preview_summary::*;
-use lookin::search::deep_search_store::{saved_deep_search_clear, saved_deep_search_init, SavedDeepSearch};
+use lookin::search::deep_search_store::SavedDeepSearch;
 use std::ffi::{c_char, c_int, c_long};
-use std::mem::MaybeUninit;
 use std::path::Path;
 use std::ptr::{null, null_mut};
 
@@ -405,20 +404,13 @@ fn bookmark_folder_and_trash() {
     unref(root);
 }
 
-fn dup(s: &str) -> *mut c_char {
-    let c = cstr(s);
-    // SAFETY: a g_malloc'd copy, freed by saved_deep_search_clear()
-    unsafe { glib::ffi::g_strdup(c.as_ptr()) }
+fn dup(s: &str) -> Option<std::ffi::CString> {
+    Some(cstr(s))
 }
 
 fn saved_search() {
-    let mut s = MaybeUninit::<SavedDeepSearch>::uninit();
-    // SAFETY: saved_deep_search_init() fills every field
-    let mut s = unsafe {
-        saved_deep_search_init(s.as_mut_ptr());
-        s.assume_init()
-    };
-    s.use_current_folder = 1;
+    let mut s = SavedDeepSearch::default();
+    s.use_current_folder = true;
     s.name = dup("*.c");
     s.family = FILE_FAMILY_CODE;
     s.content = dup("TODO");
@@ -430,11 +422,11 @@ fn saved_search() {
     s.before = dup("today");
     s.exclude = dup("build/");
     s.depth = dup("3");
-    s.hidden = 1;
-    s.one_filesystem = 0;
+    s.hidden = true;
+    s.one_filesystem = false;
 
     // SAFETY: a C string and a saved search
-    let t = text(unsafe { preview_summary_search(c"Recent TODOs".as_ptr(), &s) }).unwrap();
+    let t = text(unsafe { preview_summary_search(c"Recent TODOs".as_ptr(), Some(&s)) }).unwrap();
     assert!(t.contains("Saved Search: Recent TODOs\n"));
     assert!(t.contains("Current folder"));
     assert!(t.contains("*.c"));
@@ -446,10 +438,8 @@ fn saved_search() {
     assert!(t.contains("build/"));
     assert!(t.contains("Hidden entries:"));
     assert!(t.contains("Run this search in Deep Search"));
-    // SAFETY: the search filled above
-    unsafe { saved_deep_search_clear(&mut s) };
-    // SAFETY: NULL is allowed
-    assert!(unsafe { preview_summary_search(c"x".as_ptr(), null()) }.is_null());
+    // SAFETY: a C string
+    assert!(unsafe { preview_summary_search(c"x".as_ptr(), None) }.is_null());
 
     // Bookmark folder lists a saved search as "Saved search", not its raw URI
     let root = new_root();

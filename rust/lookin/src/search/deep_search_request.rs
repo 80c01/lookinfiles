@@ -2,10 +2,9 @@
 
 use crate::search::deep_search_tab::deep_search_tab_run_saved;
 use crate::core::app_types::AppData;
-use crate::search::deep_search_store::{saved_deep_search_clear, saved_deep_search_init, SavedDeepSearch};
-use gtk4::glib::ffi as glib;
+use crate::glib::{cstr, cstring};
+use crate::search::deep_search_store::SavedDeepSearch;
 use std::ffi::c_char;
-use std::mem::MaybeUninit;
 
 use crate::search::deep_query::DEEP_KIND_FILES;
 
@@ -29,18 +28,18 @@ pub unsafe extern "C" fn deep_search_request_run(app: *mut AppData) {
         return;
     }
     let r = &*r;
-    let mut s = MaybeUninit::<SavedDeepSearch>::zeroed();
-    saved_deep_search_init(s.as_mut_ptr());
-    let s = s.assume_init_mut();
-    s.folder = glib::g_strdup(r.folder);
-    s.extensions = glib::g_strdup(r.extensions);
-    s.min_size = glib::g_strdup(r.min_size);
-    s.max_size = glib::g_strdup(r.max_size);
-    s.after = glib::g_strdup(r.after);
-    s.before = glib::g_strdup(r.before);
-    s.exclude = glib::g_strdup(r.exclude);
-    s.kind = DEEP_KIND_FILES;
-    s.hidden = 1; // as the Disk Usage tab counts them
-    deep_search_tab_run_saved(app, s);
-    saved_deep_search_clear(s);
+    let dup = |p: *const c_char| cstr(p).map(cstring);
+    let s = SavedDeepSearch {
+        folder: dup(r.folder),
+        extensions: dup(r.extensions),
+        min_size: dup(r.min_size),
+        max_size: dup(r.max_size),
+        after: dup(r.after),
+        before: dup(r.before),
+        exclude: dup(r.exclude),
+        kind: DEEP_KIND_FILES,
+        hidden: true, // as the Disk Usage tab counts them
+        ..SavedDeepSearch::default()
+    };
+    deep_search_tab_run_saved(app, &s);
 }

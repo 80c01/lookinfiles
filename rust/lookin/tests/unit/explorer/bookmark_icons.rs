@@ -155,7 +155,7 @@ fn apply() {
     let (ws, search) = unsafe {
         (
             cstr(&owned(session_target_make(c"0123abcd".as_ptr())).unwrap()),
-            cstr(&owned(deep_search_target_make(c"0123abcd".as_ptr())).unwrap()),
+            cstr(&String::from_utf8(deep_search_target_make(b"0123abcd").unwrap()).unwrap()),
         )
     };
     let r = append(root_row, "bookmark", "w", "old", &ws);

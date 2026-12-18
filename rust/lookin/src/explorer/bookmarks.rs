@@ -694,8 +694,7 @@ unsafe fn bm_remove_snapshots(it: &Item) {
         if !id.is_null() {
             session_snapshot_remove(id);
         }
-        let search_id = deep_search_target_id(it.target.as_ptr());
-        if !search_id.is_null() {
+        if let Some(search_id) = deep_search_target_id(it.target.as_bytes()) {
             deep_search_store_remove(search_id);
         }
     }

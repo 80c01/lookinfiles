@@ -25,7 +25,7 @@ use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
 
 /// The option toggles of the content, and their keys (with Alt), as in
@@ -182,6 +182,16 @@ pub(crate) unsafe fn set_entry(e: *mut Widget, text: *const c_char) {
     gtk::gtk_editable_set_text(e.cast(), if text.is_null() { c"".as_ptr() } else { text });
 }
 
+/// set_entry() of a field of a saved search
+pub(crate) unsafe fn set_entry_opt(e: *mut Widget, text: &Option<CString>) {
+    set_entry(e, text.as_deref().map_or(null(), CStr::as_ptr));
+}
+
+/// A g_malloc'd string (NULL: none) as a field of a saved search, freed
+pub(crate) unsafe fn take_cstring(p: *mut c_char) -> Option<CString> {
+    crate::glib::take(p).map(|v| crate::glib::cstring(&v))
+}
+
 /// A copy of text (stripped), NULL when empty
 pub(crate) unsafe fn dup_nonempty(text: &[u8], strip: bool) -> *mut c_char {
     if text.is_empty() {
@@ -200,25 +210,29 @@ pub(crate) unsafe fn dup_nonempty(text: &[u8], strip: bool) -> *mut c_char {
 
 /// Fill the criteria widgets from s (without touching the folder)
 pub(crate) unsafe fn apply_form(dt: &DeepSearchTab, s: &SavedDeepSearch) {
-    set_entry(dt.name, s.name);
+    set_entry_opt(dt.name, &s.name);
     let family = if s.family >= 0 && s.family < FILE_FAMILY_OTHER { (s.family + 1) as c_uint } else { 0 };
     gtk::gtk_drop_down_set_selected(dt.family.cast(), family);
-    set_entry(dt.extensions, if s.family >= 0 { c"".as_ptr() } else { s.extensions });
-    set_entry(dt.content, s.content);
+    if s.family >= 0 {
+        set_entry(dt.extensions, c"".as_ptr());
+    } else {
+        set_entry_opt(dt.extensions, &s.extensions);
+    }
+    set_entry_opt(dt.content, &s.content);
     gtk::gtk_toggle_button_set_active(dt.options[OPT_CASE].cast(), s.content_opts.match_case);
     gtk::gtk_toggle_button_set_active(dt.options[OPT_WORD].cast(), s.content_opts.whole_word);
     gtk::gtk_toggle_button_set_active(dt.options[OPT_REGEX].cast(), s.content_opts.regex);
     gtk::gtk_toggle_button_set_active(dt.options[OPT_FUZZY].cast(),
                                       (s.content_opts.regex == FALSE && s.content_opts.fuzzy != FALSE) as Gboolean);
     gtk::gtk_drop_down_set_selected(dt.kind.cast(), s.kind as c_uint);
-    set_entry(dt.min_size, s.min_size);
-    set_entry(dt.max_size, s.max_size);
-    set_entry(dt.after, s.after);
-    set_entry(dt.before, s.before);
-    set_entry(dt.exclude, s.exclude);
-    set_entry(dt.depth, s.depth);
-    gtk::gtk_check_button_set_active(dt.hidden.cast(), s.hidden);
-    gtk::gtk_check_button_set_active(dt.one_fs.cast(), s.one_filesystem);
+    set_entry_opt(dt.min_size, &s.min_size);
+    set_entry_opt(dt.max_size, &s.max_size);
+    set_entry_opt(dt.after, &s.after);
+    set_entry_opt(dt.before, &s.before);
+    set_entry_opt(dt.exclude, &s.exclude);
+    set_entry_opt(dt.depth, &s.depth);
+    gtk::gtk_check_button_set_active(dt.hidden.cast(), s.hidden as Gboolean);
+    gtk::gtk_check_button_set_active(dt.one_fs.cast(), s.one_filesystem as Gboolean);
 }
 
 unsafe extern "C" fn on_entry_activate(_entry: *mut gtk::GtkEntry, data: *mut c_void) {
