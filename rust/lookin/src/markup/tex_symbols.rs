@@ -3,9 +3,9 @@
 //! arrows, delimiters (\alpha: α), big operators, function names, accents
 //! and the negated relations of \not.
 
-use crate::glib::Gboolean;
-use std::ffi::{c_char, c_int, CStr};
-use std::ptr::null;
+#![forbid(unsafe_code)]
+
+use std::ffi::{c_int, CStr};
 
 // TexClass (tex_math.rs)
 const ORD: c_int = 0;
@@ -31,20 +31,20 @@ const ACCENT_LEFTARROW: c_int = 6;
 const ACCENT_OVERBRACE: c_int = 7;
 const ACCENT_UNDERBRACE: c_int = 8;
 
-/// TexSymbol (tex_symbols.rs)
-#[repr(C)]
+/// A command that stands for one character
+#[derive(Debug)]
 pub struct TexSymbol {
-    name: *const c_char, // without its backslash
-    pub(crate) text: *const c_char,
-    pub(crate) cls: c_int,
-    pub(crate) italic: Gboolean, // lowercase Greek: italic, as TeX sets it
+    /// Without its backslash
+    pub name: &'static CStr,
+    pub text: &'static CStr,
+    /// TexClass (tex_math.rs)
+    pub cls: c_int,
+    /// Lowercase Greek: italic, as TeX sets it
+    pub italic: bool,
 }
 
-// SAFETY: the pointers are to static strings, never written
-unsafe impl Sync for TexSymbol {}
-
 const fn sym(name: &'static CStr, text: &'static CStr, cls: c_int, italic: bool) -> TexSymbol {
-    TexSymbol { name: name.as_ptr(), text: text.as_ptr(), cls, italic: italic as Gboolean }
+    TexSymbol { name, text, cls, italic }
 }
 
 /// Commands that stand for one character
@@ -251,73 +251,45 @@ static NEGATED: [(&CStr, &CStr); 20] = [
     (c"∃", c"∄"), (c"≃", c"≄"), (c"≺", c"⊀"), (c"≻", c"⊁"),
 ];
 
-unsafe fn bytes<'a>(p: *const c_char) -> Option<&'a [u8]> {
-    if p.is_null() {
-        None
-    } else {
-        Some(CStr::from_ptr(p).to_bytes())
-    }
+/// The symbol \name (up to a NUL byte)
+pub fn tex_symbol_find(name: &[u8]) -> Option<&'static TexSymbol> {
+    let name = until_nul(name);
+    SYMBOLS.iter().find(|s| s.name.to_bytes() == name)
 }
 
-/// The symbol \name, or NULL
-///
-/// # Safety
-/// `name` a C string.
-pub unsafe extern "C" fn tex_symbol_find(name: *const c_char) -> *const TexSymbol {
-    let Some(name) = bytes(name) else { return null() };
-    SYMBOLS.iter().find(|s| CStr::from_ptr(s.name).to_bytes() == name).map_or(null(), |s| s as *const TexSymbol)
-}
-
-/// The symbol written text ("≤" typed as such), or NULL
-///
-/// # Safety
-/// `text` a C string.
-pub unsafe extern "C" fn tex_symbol_find_text(text: *const c_char) -> *const TexSymbol {
-    let Some(text) = bytes(text) else { return null() };
-    SYMBOLS.iter().find(|s| CStr::from_ptr(s.text).to_bytes() == text).map_or(null(), |s| s as *const TexSymbol)
+/// The symbol written text ("≤" typed as such)
+pub fn tex_symbol_find_text(text: &[u8]) -> Option<&'static TexSymbol> {
+    let text = until_nul(text);
+    SYMBOLS.iter().find(|s| s.text.to_bytes() == text)
 }
 
 /// \sum, \int...: its glyph and where its scripts go
-///
-/// # Safety
-/// `name` a C string; `text`, `limits` valid.
-pub unsafe extern "C" fn tex_symbol_big_op(name: *const c_char, text: *mut *const c_char, limits: *mut c_int) -> Gboolean {
-    lookup(&BIG_OPS, name, text, limits)
+pub fn tex_symbol_big_op(name: &[u8]) -> Option<(&'static CStr, c_int)> {
+    lookup(&BIG_OPS, name)
 }
 
 /// \sin, \lim...: its upright text and where its scripts go
-///
-/// # Safety
-/// `name` a C string; `text`, `limits` valid.
-pub unsafe extern "C" fn tex_symbol_function(name: *const c_char, text: *mut *const c_char, limits: *mut c_int) -> Gboolean {
-    lookup(&FUNCTIONS, name, text, limits)
+pub fn tex_symbol_function(name: &[u8]) -> Option<(&'static CStr, c_int)> {
+    lookup(&FUNCTIONS, name)
 }
 
-unsafe fn lookup(table: &[(&CStr, &CStr, c_int)], name: *const c_char, text: *mut *const c_char, limits: *mut c_int) -> Gboolean {
-    let Some(name) = bytes(name) else { return 0 };
-    let Some((_, t, l)) = table.iter().find(|e| e.0.to_bytes() == name) else { return 0 };
-    *text = t.as_ptr();
-    *limits = *l;
-    1
+fn until_nul(s: &[u8]) -> &[u8] {
+    &s[..s.iter().position(|&c| c == 0).unwrap_or(s.len())]
 }
 
-/// \hat, \vec...: its kind and glyph (NULL for drawn accents)
-///
-/// # Safety
-/// `name` a C string; `kind`, `glyph` valid.
-pub unsafe extern "C" fn tex_symbol_accent(name: *const c_char, kind: *mut c_int, glyph: *mut *const c_char) -> Gboolean {
-    let Some(name) = bytes(name) else { return 0 };
-    let Some((_, k, g)) = ACCENTS.iter().find(|e| e.0.to_bytes() == name) else { return 0 };
-    *kind = *k;
-    *glyph = g.map_or(null(), |g| g.as_ptr());
-    1
+fn lookup(table: &'static [(&'static CStr, &'static CStr, c_int)], name: &[u8]) -> Option<(&'static CStr, c_int)> {
+    let name = until_nul(name);
+    table.iter().find(|e| e.0.to_bytes() == name).map(|e| (e.1, e.2))
 }
 
-/// "≠" for "=", or NULL
-///
-/// # Safety
-/// `rel` a C string.
-pub unsafe extern "C" fn tex_symbol_negated(rel: *const c_char) -> *const c_char {
-    let Some(rel) = bytes(rel) else { return null() };
-    NEGATED.iter().find(|e| e.0.to_bytes() == rel).map_or(null(), |e| e.1.as_ptr())
+/// \hat, \vec...: its kind and glyph (None for drawn accents)
+pub fn tex_symbol_accent(name: &[u8]) -> Option<(c_int, Option<&'static CStr>)> {
+    let name = until_nul(name);
+    ACCENTS.iter().find(|e| e.0.to_bytes() == name).map(|e| (e.1, e.2))
+}
+
+/// "≠" for "="
+pub fn tex_symbol_negated(rel: &[u8]) -> Option<&'static CStr> {
+    let rel = until_nul(rel);
+    NEGATED.iter().find(|e| e.0.to_bytes() == rel).map(|e| e.1)
 }

@@ -5,7 +5,7 @@
 
 use crate::glib::{self, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use crate::markup::tex_symbols::{
     tex_symbol_accent, tex_symbol_big_op, tex_symbol_find, tex_symbol_find_text, tex_symbol_function,
     tex_symbol_negated,
@@ -348,8 +348,8 @@ fn char_class(c: u32) -> c_int {
     // SAFETY: room for any UTF-8 sequence and its NUL
     unsafe {
         g_unichar_to_utf8(c, buf.as_mut_ptr().cast());
-        tex_symbol_find_text(buf.as_ptr().cast()).as_ref().map_or(ORD, |s| s.cls)
     }
+    tex_symbol_find_text(&buf).map_or(ORD, |s| s.cls)
 }
 
 // --- Parser ---
@@ -378,12 +378,6 @@ struct Parser {
 
 fn has_prefix(s: &[u8], prefix: &[u8]) -> bool {
     s.starts_with(prefix)
-}
-
-/// The bytes of a C string up to its NUL
-fn c_bytes(p: *const c_char) -> Vec<u8> {
-    // SAFETY: NULL or a C string of tex_symbols
-    unsafe { glib::cstr(p).map(|b| b.to_vec()).unwrap_or_default() }
 }
 
 /// Text of \text{...}: escapes resolved, $ signs dropped, spaces kept
@@ -616,8 +610,7 @@ impl Parser {
                 b"{" => b"{".to_vec(),
                 b"}" => b"}".to_vec(),
                 b"|" => "‖".as_bytes().to_vec(),
-                // SAFETY: a C string
-                _ => unsafe { tex_symbol_find(glib::cstring(&name).as_ptr()).as_ref() }.map_or(Vec::new(), |s| c_bytes(s.text)),
+                _ => tex_symbol_find(&name).map_or(Vec::new(), |s| s.text.to_bytes().to_vec()),
             };
         }
         let start = self.p;
@@ -751,37 +744,32 @@ impl Parser {
             [c] if b"#$%&_".contains(c) => return Some(atom_new(name, ORD, 0)),
             _ => {}
         }
-        let cname = glib::cstring(name);
-        // SAFETY: tex_symbols reads a C string and returns static data
-        unsafe {
-            if let Some(sym) = tex_symbol_find(cname.as_ptr()).as_ref() {
+        {
+            if let Some(sym) = tex_symbol_find(name) {
                 let mut font = 0;
-                if sym.italic != 0 && self.variant != Variant::Roman && self.variant != Variant::Bold {
+                if sym.italic && self.variant != Variant::Roman && self.variant != Variant::Bold {
                     font |= FONT_ITALIC;
                 }
                 if self.variant == Variant::Bold || self.variant == Variant::BoldItalic {
                     font |= FONT_BOLD;
                 }
-                return Some(atom_new(&c_bytes(sym.text), sym.cls, font));
+                return Some(atom_new(sym.text.to_bytes(), sym.cls, font));
             }
-            let mut text: *const c_char = null();
-            let mut limits: c_int = 0;
-            if tex_symbol_big_op(cname.as_ptr(), &mut text, &mut limits) != 0 {
-                let mut n = atom_new(&c_bytes(text), OP, 0);
+            if let Some((text, limits)) = tex_symbol_big_op(name) {
+                let mut n = atom_new(text.to_bytes(), OP, 0);
                 n.big = 1;
                 n.limits = limits;
                 return Some(n);
             }
-            if tex_symbol_function(cname.as_ptr(), &mut text, &mut limits) != 0 {
-                let mut n = atom_new(&c_bytes(text), OP, 0);
+            if let Some((text, limits)) = tex_symbol_function(name) {
+                let mut n = atom_new(text.to_bytes(), OP, 0);
                 n.limits = limits;
                 return Some(n);
             }
-            let mut accent: c_int = 0;
-            if tex_symbol_accent(cname.as_ptr(), &mut accent, &mut text) != 0 {
+            if let Some((accent, text)) = tex_symbol_accent(name) {
                 let mut n = node_new(ACCENT);
                 n.style = accent;
-                n.text = (!text.is_null()).then(|| c_bytes(text));
+                n.text = text.map(|t| t.to_bytes().to_vec());
                 n.body = Some(self.parse_arg());
                 if accent == ACCENT_OVERBRACE || accent == ACCENT_UNDERBRACE {
                     n.limits = LIMITS_ALWAYS;
@@ -1029,14 +1017,13 @@ impl Parser {
                 return Some(n);
             }
             let text = n.text.take().unwrap_or_default();
-            // SAFETY: a C string; tex_symbols returns static text or NULL
-            let negated = unsafe { tex_symbol_negated(glib::cstring(&text).as_ptr()) };
-            n.text = Some(if negated.is_null() {
-                let mut t = glib::until_nul(&text).to_vec();
-                t.extend_from_slice("\u{338}".as_bytes());
-                t
-            } else {
-                c_bytes(negated)
+            n.text = Some(match tex_symbol_negated(&text) {
+                None => {
+                    let mut t = glib::until_nul(&text).to_vec();
+                    t.extend_from_slice("\u{338}".as_bytes());
+                    t
+                }
+                Some(negated) => negated.to_bytes().to_vec(),
             });
             return Some(n);
         }

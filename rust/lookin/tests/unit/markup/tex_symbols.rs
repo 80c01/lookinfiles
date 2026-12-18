@@ -1,11 +1,13 @@
 //! tex_symbols: symbols by name and by text (the first of a shared text
 //! wins), big operators, functions, accents, negated relations.
 
-use crate::support::{borrowed, cstr, Suite};
+use crate::support::utf8::utf8;
+use crate::support::Suite;
 use lookin::markup::tex_symbols::{
     tex_symbol_accent, tex_symbol_big_op, tex_symbol_find, tex_symbol_find_text, tex_symbol_function, tex_symbol_negated,
+    TexSymbol,
 };
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "tex_symbols",
@@ -22,47 +24,25 @@ const TEX_INNER: c_int = 7;
 // TexLimits (markup/tex_math.rs)
 const TEX_LIMITS_SIDE: c_int = 0;
 const TEX_LIMITS_DISPLAY: c_int = 1;
-const TEX_LIMITS_ALWAYS: c_int = 2;
 // TexAccent (markup/tex_math.rs)
 const TEX_ACCENT_WIDE: c_int = 1;
 const TEX_ACCENT_VEC: c_int = 4;
-const TEX_ACCENT_UNDERBRACE: c_int = 8;
-
-/// TexSymbol as markup/tex_symbols.rs declares it (the Rust keeps its
-/// fields to the crate)
-#[repr(C)]
-struct TexSymbol {
-    name: *const c_char,
-    text: *const c_char,
-    cls: c_int,
-    italic: c_int,
-}
 
 fn find_sym(name: &str) -> Option<&'static TexSymbol> {
-    let n = cstr(name);
-    // SAFETY: a C string; the result is NULL or a static TexSymbol of the
-    // header's layout
-    unsafe { (tex_symbol_find(n.as_ptr()) as *const TexSymbol).as_ref() }
+    tex_symbol_find(name.as_bytes())
 }
 
 fn find_text(text: &str) -> Option<&'static TexSymbol> {
-    let t = cstr(text);
-    // SAFETY: as find_sym()
-    unsafe { (tex_symbol_find_text(t.as_ptr()) as *const TexSymbol).as_ref() }
-}
-
-fn str_of(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a static string of the table
-    unsafe { borrowed(p) }
+    tex_symbol_find_text(text.as_bytes())
 }
 
 fn find() {
     let s = find_sym("alpha").expect("alpha");
-    assert_eq!(str_of(s.text), Some("α"));
+    assert_eq!(utf8(s.text), Some("α"));
     assert_eq!(s.cls, TEX_ORD);
-    assert!(s.italic != 0);
+    assert!(s.italic);
     let s = find_sym("Gamma").expect("Gamma");
-    assert!(s.italic == 0); // uppercase Greek: upright
+    assert!(!s.italic); // uppercase Greek: upright
     assert_eq!(find_sym("leq").unwrap().cls, TEX_REL);
     assert_eq!(find_sym("ldots").unwrap().cls, TEX_INNER);
     assert_eq!(find_sym("langle").unwrap().cls, TEX_OPEN);
@@ -70,62 +50,40 @@ fn find() {
     assert!(find_sym("\\alpha").is_none());
     assert!(find_sym("").is_none());
     // "≤" is \leq and \le: the first
-    assert_eq!(str_of(find_text("≤").unwrap().name), Some("leq"));
-    assert_eq!(str_of(find_text("{").unwrap().name), Some("lbrace"));
+    assert_eq!(utf8(find_text("≤").unwrap().name), Some("leq"));
+    assert_eq!(utf8(find_text("{").unwrap().name), Some("lbrace"));
     assert!(find_text("<=").is_none());
 }
 
-fn big_op(name: &str, text: &mut *const c_char, limits: &mut c_int) -> bool {
-    let n = cstr(name);
-    // SAFETY: a C string and two out pointers
-    unsafe { tex_symbol_big_op(n.as_ptr(), text, limits) != 0 }
+fn big_op(name: &str) -> Option<(&'static str, c_int)> {
+    tex_symbol_big_op(name.as_bytes()).map(|(t, l)| (utf8(t).unwrap(), l))
 }
 
-fn function(name: &str, text: &mut *const c_char, limits: &mut c_int) -> bool {
-    let n = cstr(name);
-    // SAFETY: a C string and two out pointers
-    unsafe { tex_symbol_function(n.as_ptr(), text, limits) != 0 }
+fn function(name: &str) -> Option<(&'static str, c_int)> {
+    tex_symbol_function(name.as_bytes()).map(|(t, l)| (utf8(t).unwrap(), l))
 }
 
 fn operators() {
-    let mut text: *const c_char = std::ptr::null();
-    let mut limits = TEX_LIMITS_ALWAYS;
-    assert!(big_op("sum", &mut text, &mut limits));
-    assert_eq!(str_of(text), Some("∑"));
-    assert_eq!(limits, TEX_LIMITS_DISPLAY);
-    assert!(big_op("int", &mut text, &mut limits));
-    assert_eq!(limits, TEX_LIMITS_SIDE);
-    assert!(!big_op("sin", &mut text, &mut limits));
-    assert!(function("liminf", &mut text, &mut limits));
-    assert_eq!(str_of(text), Some("lim inf"));
-    assert_eq!(limits, TEX_LIMITS_DISPLAY);
-    assert!(function("sin", &mut text, &mut limits));
-    assert_eq!(limits, TEX_LIMITS_SIDE);
-    assert!(!function("sum", &mut text, &mut limits));
+    assert_eq!(big_op("sum"), Some(("∑", TEX_LIMITS_DISPLAY)));
+    assert_eq!(big_op("int").map(|o| o.1), Some(TEX_LIMITS_SIDE));
+    assert!(big_op("sin").is_none());
+    assert_eq!(function("liminf"), Some(("lim inf", TEX_LIMITS_DISPLAY)));
+    assert_eq!(function("sin").map(|o| o.1), Some(TEX_LIMITS_SIDE));
+    assert!(function("sum").is_none());
 }
 
-fn accent(name: &str, kind: &mut c_int, glyph: &mut *const c_char) -> bool {
-    let n = cstr(name);
-    // SAFETY: a C string and two out pointers
-    unsafe { tex_symbol_accent(n.as_ptr(), kind, glyph) != 0 }
+fn accent(name: &str) -> Option<(c_int, Option<&'static str>)> {
+    tex_symbol_accent(name.as_bytes()).map(|(k, g)| (k, g.map(|g| utf8(g).unwrap())))
 }
 
 fn negated(rel: &str) -> Option<&'static str> {
-    let r = cstr(rel);
-    // SAFETY: a C string; the result is NULL or static
-    str_of(unsafe { tex_symbol_negated(r.as_ptr()) })
+    tex_symbol_negated(rel.as_bytes()).map(|n| utf8(n).unwrap())
 }
 
 fn accents() {
-    let mut kind = TEX_ACCENT_UNDERBRACE;
-    let mut glyph: *const c_char = c"".as_ptr();
-    assert!(accent("widehat", &mut kind, &mut glyph));
-    assert_eq!(kind, TEX_ACCENT_WIDE);
-    assert_eq!(str_of(glyph), Some("ˆ"));
-    assert!(accent("vec", &mut kind, &mut glyph));
-    assert_eq!(kind, TEX_ACCENT_VEC);
-    assert!(glyph.is_null()); // drawn
-    assert!(!accent("hats", &mut kind, &mut glyph));
+    assert_eq!(accent("widehat"), Some((TEX_ACCENT_WIDE, Some("ˆ"))));
+    assert_eq!(accent("vec"), Some((TEX_ACCENT_VEC, None))); // drawn
+    assert!(accent("hats").is_none());
     assert_eq!(negated("="), Some("≠"));
     assert_eq!(negated("≺"), Some("⊀"));
     assert_eq!(negated("≠"), None);
