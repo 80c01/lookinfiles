@@ -1,28 +1,15 @@
 //! Back / forward history of code navigation jumps (code/jump_list.rs)
 
-use crate::glib::{cstr, g_free, strdup};
-use std::ffi::{c_char, c_int};
+#![forbid(unsafe_code)]
 
-/// JumpLocation: its path is a GLib string, freed with the location
-#[repr(C)]
+use std::ffi::c_int;
+
+/// A place in the history
+#[derive(Clone, Debug, PartialEq)]
 pub struct JumpLocation {
-    pub path: *mut c_char,
+    pub path: Vec<u8>,
     pub line: c_int,
     pub column: c_int,
-}
-
-impl JumpLocation {
-    fn path(&self) -> &[u8] {
-        // SAFETY: path is a C string made by strdup()
-        unsafe { cstr(self.path).unwrap_or_default() }
-    }
-}
-
-impl Drop for JumpLocation {
-    fn drop(&mut self) {
-        // SAFETY: path was allocated by g_malloc
-        unsafe { g_free(self.path.cast()) }
-    }
 }
 
 pub struct JumpList {
@@ -33,21 +20,28 @@ pub struct JumpList {
 
 impl JumpList {
     fn same_place(loc: &JumpLocation, path: &[u8], line: c_int) -> bool {
-        loc.line == line && loc.path() == path
+        loc.line == line && loc.path == path
     }
 
     fn append(&mut self, path: &[u8], line: c_int, column: c_int) {
         if self.items.last().is_some_and(|l| Self::same_place(l, path, line)) {
             self.items.pop();
         }
-        self.items.push(JumpLocation { path: strdup(path), line, column });
+        self.items.push(JumpLocation { path: path.to_vec(), line, column });
         while self.items.len() > self.max {
             self.items.remove(0);
             self.pos = self.pos.saturating_sub(1);
         }
     }
 
-    fn push(&mut self, path: &[u8], line: c_int, column: c_int) {
+    /// A history of max locations at most (at least 2)
+    pub fn new(max: u32) -> JumpList {
+        let max = if max > 1 { max as usize } else { 2 };
+        JumpList { items: Vec::new(), pos: 0, max }
+    }
+
+    /// A jump from path: forward history dropped
+    pub fn push(&mut self, path: &[u8], line: c_int, column: c_int) {
         self.items.truncate(self.pos);
         self.append(path, line, column);
         self.pos = self.items.len();
@@ -69,103 +63,73 @@ impl JumpList {
         }
         dropped
     }
-}
 
-pub extern "C" fn jump_list_new(max: u32) -> *mut JumpList {
-    let max = if max > 1 { max as usize } else { 2 };
-    Box::into_raw(Box::new(JumpList { items: Vec::new(), pos: 0, max }))
-}
-
-/// # Safety
-/// `list` is NULL or from jump_list_new().
-pub unsafe extern "C" fn jump_list_free(list: *mut JumpList) {
-    if !list.is_null() {
-        drop(Box::from_raw(list));
+    /// One step back; path (None: nowhere) is where the cursor is now,
+    /// remembered for forward when leaving the live position
+    pub fn back(&mut self, path: Option<&[u8]>, line: c_int, column: c_int) -> Option<&JumpLocation> {
+        if self.items.is_empty() {
+            return None;
+        }
+        self.leave_live(path, line, column);
+        if self.pos == 0 {
+            return None;
+        }
+        self.pos -= 1;
+        Some(&self.items[self.pos])
     }
-}
 
-/// # Safety
-/// `list` is NULL or from jump_list_new(); `path` NULL or a C string.
-pub unsafe extern "C" fn jump_list_push(list: *mut JumpList, path: *const c_char, line: c_int, column: c_int) {
-    if let (Some(list), Some(path)) = (list.as_mut(), cstr(path)) {
-        list.push(path, line, column);
+    /// One step forward
+    pub fn forward(&mut self) -> Option<&JumpLocation> {
+        if self.pos + 1 >= self.items.len() {
+            return None;
+        }
+        self.pos += 1;
+        Some(&self.items[self.pos])
     }
-}
 
-/// # Safety
-/// As jump_list_push().
-pub unsafe extern "C" fn jump_list_back(list: *mut JumpList, path: *const c_char, line: c_int, column: c_int) -> *const JumpLocation {
-    let Some(list) = list.as_mut() else { return std::ptr::null() };
-    if list.items.is_empty() {
-        return std::ptr::null();
+    /// Straight to location index (as numbered before the call), path as
+    /// for back(); None for the current one or out of range
+    pub fn go_to(&mut self, index: u32, path: Option<&[u8]>, line: c_int, column: c_int) -> Option<&JumpLocation> {
+        let index = index as usize;
+        if index >= self.items.len() {
+            return None;
+        }
+        let dropped = self.leave_live(path, line, column);
+        if index < dropped || index - dropped == self.pos {
+            return None;
+        }
+        self.pos = index - dropped;
+        Some(&self.items[self.pos])
     }
-    list.leave_live(cstr(path), line, column);
-    if list.pos == 0 {
-        return std::ptr::null();
+
+    /// Location index, oldest first
+    pub fn nth(&self, index: u32) -> Option<&JumpLocation> {
+        self.items.get(index as usize)
     }
-    list.pos -= 1;
-    &list.items[list.pos]
-}
 
-/// # Safety
-/// `list` is NULL or from jump_list_new().
-pub unsafe extern "C" fn jump_list_forward(list: *mut JumpList) -> *const JumpLocation {
-    let Some(list) = list.as_mut() else { return std::ptr::null() };
-    if list.pos + 1 >= list.items.len() {
-        return std::ptr::null();
+    pub fn len(&self) -> u32 {
+        self.items.len() as u32
     }
-    list.pos += 1;
-    &list.items[list.pos]
-}
 
-/// # Safety
-/// As jump_list_push().
-pub unsafe extern "C" fn jump_list_go_to(list: *mut JumpList, index: u32, path: *const c_char, line: c_int, column: c_int) -> *const JumpLocation {
-    let Some(list) = list.as_mut() else { return std::ptr::null() };
-    let index = index as usize;
-    if index >= list.items.len() {
-        return std::ptr::null();
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
     }
-    let dropped = list.leave_live(cstr(path), line, column);
-    if index < dropped || index - dropped == list.pos {
-        return std::ptr::null();
+
+    /// Index of the location shown, len() when not walking
+    pub fn position(&self) -> u32 {
+        self.pos as u32
     }
-    list.pos = index - dropped;
-    &list.items[list.pos]
-}
 
-/// # Safety
-/// `list` is NULL or from jump_list_new().
-pub unsafe extern "C" fn jump_list_nth(list: *mut JumpList, index: u32) -> *const JumpLocation {
-    match list.as_ref().and_then(|l| l.items.get(index as usize)) {
-        Some(loc) => loc,
-        None => std::ptr::null(),
-    }
-}
-
-/// # Safety
-/// `list` is NULL or from jump_list_new().
-pub unsafe extern "C" fn jump_list_length(list: *mut JumpList) -> u32 {
-    list.as_ref().map_or(0, |l| l.items.len() as u32)
-}
-
-/// # Safety
-/// `list` is NULL or from jump_list_new().
-pub unsafe extern "C" fn jump_list_position(list: *mut JumpList) -> u32 {
-    list.as_ref().map_or(0, |l| l.pos as u32)
-}
-
-/// # Safety
-/// As jump_list_push().
-pub unsafe extern "C" fn jump_list_forget_file(list: *mut JumpList, path: *const c_char) {
-    let (Some(list), Some(path)) = (list.as_mut(), cstr(path)) else { return };
-    for i in (0..list.items.len()).rev() {
-        if list.items[i].path() == path {
-            list.items.remove(i);
-            if list.pos > i {
-                list.pos -= 1;
+    /// Drop every location in path
+    pub fn forget_file(&mut self, path: &[u8]) {
+        for i in (0..self.items.len()).rev() {
+            if self.items[i].path == path {
+                self.items.remove(i);
+                if self.pos > i {
+                    self.pos -= 1;
+                }
             }
         }
+        self.pos = self.pos.min(self.items.len());
     }
-    list.pos = list.pos.min(list.items.len());
 }

@@ -1,7 +1,8 @@
 //! jump_list: back / forward history of code navigation jumps.
 
-use crate::support::{borrowed, cstr, Suite};
-use lookin::code::jump_list::*;
+use crate::support::Suite;
+use lookin::code::jump_list::{JumpList, JumpLocation};
+use std::cell::RefCell;
 
 pub const SUITE: Suite = Suite {
     name: "jump_list",
@@ -21,64 +22,44 @@ pub const SUITE: Suite = Suite {
 /// A location returned, as (path, line)
 type Loc = Option<(String, i32)>;
 
-fn loc(l: *const JumpLocation) -> Loc {
-    // SAFETY: NULL or a location of the list, read at once
-    unsafe { l.as_ref().map(|l| (borrowed(l.path).unwrap().to_string(), l.line)) }
+fn loc(l: Option<&JumpLocation>) -> Loc {
+    l.map(|l| (String::from_utf8(l.path.clone()).unwrap(), l.line))
 }
 
 fn at(p: &str, l: i32) -> Loc {
     Some((p.to_string(), l))
 }
 
-/// A list of the case, freed when dropped
-struct J(*mut JumpList);
+/// A list of the case
+struct J(RefCell<JumpList>);
 
 impl J {
     fn new(max: u32) -> J {
-        J(jump_list_new(max))
+        J(RefCell::new(JumpList::new(max)))
     }
     fn push(&self, p: &str, line: i32, col: i32) {
-        let p = cstr(p);
-        // SAFETY: a live list, a C string
-        unsafe { jump_list_push(self.0, p.as_ptr(), line, col) };
+        self.0.borrow_mut().push(p.as_bytes(), line, col);
     }
     fn back(&self, p: &str, line: i32, col: i32) -> Loc {
-        let p = cstr(p);
-        // SAFETY: as push()
-        loc(unsafe { jump_list_back(self.0, p.as_ptr(), line, col) })
+        loc(self.0.borrow_mut().back(Some(p.as_bytes()), line, col))
     }
     fn forward(&self) -> Loc {
-        // SAFETY: a live list
-        loc(unsafe { jump_list_forward(self.0) })
+        loc(self.0.borrow_mut().forward())
     }
     fn go_to(&self, i: u32, p: &str, line: i32, col: i32) -> Loc {
-        let p = cstr(p);
-        // SAFETY: as push()
-        loc(unsafe { jump_list_go_to(self.0, i, p.as_ptr(), line, col) })
+        loc(self.0.borrow_mut().go_to(i, Some(p.as_bytes()), line, col))
     }
     fn nth(&self, i: u32) -> Loc {
-        // SAFETY: a live list
-        loc(unsafe { jump_list_nth(self.0, i) })
+        loc(self.0.borrow().nth(i))
     }
     fn len(&self) -> u32 {
-        // SAFETY: a live list
-        unsafe { jump_list_length(self.0) }
+        self.0.borrow().len()
     }
     fn position(&self) -> u32 {
-        // SAFETY: a live list
-        unsafe { jump_list_position(self.0) }
+        self.0.borrow().position()
     }
     fn forget(&self, p: &str) {
-        let p = cstr(p);
-        // SAFETY: as push()
-        unsafe { jump_list_forget_file(self.0, p.as_ptr()) };
-    }
-}
-
-impl Drop for J {
-    fn drop(&mut self) {
-        // SAFETY: the list of new(), freed once
-        unsafe { jump_list_free(self.0) };
+        self.0.borrow_mut().forget_file(p.as_bytes());
     }
 }
 

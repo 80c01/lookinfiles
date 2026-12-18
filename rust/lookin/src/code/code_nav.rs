@@ -17,12 +17,12 @@ use crate::code::code_scan::{code_scan_doc_comment, code_scan_local_definition, 
 use crate::code::code_symbol::{code_lang_detect, code_lang_family, code_lang_from_name, code_symbol_kind_name,
                                code_word_at};
 use crate::code::code_tags::{code_tags_index_free, code_tags_index_new, code_tags_program, CodeTagsIndex};
-use crate::code::jump_list::{jump_list_back, jump_list_forget_file, jump_list_forward, jump_list_new, jump_list_push,
-                             JumpList, JumpLocation};
+use crate::code::jump_list::{JumpList, JumpLocation};
 use crate::code::lsp_protocol::LspLocation;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::vfs_file_get_contents;
 use crate::gettext::tr_static;
+use crate::glib as g;
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
@@ -50,7 +50,7 @@ pub type CodeNavFoundFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: 
                                                         doc: *const c_char, root: *const c_char, data: *mut c_void)>;
 
 struct CodeNav {
-    jumps: *mut JumpList,
+    jumps: JumpList,
     cancellable: *mut gio::GCancellable,      // lookup in progress
     serial: c_uint,                           // of the latest lookup: older answers are dropped
     find_cancellable: *mut gio::GCancellable, // code_nav_find() in progress
@@ -94,7 +94,7 @@ unsafe extern "C" fn tags_index_free(p: *mut c_void) {
 unsafe fn nav_of(app: *mut AppData) -> *mut CodeNav {
     if (*app).code_nav.is_null() {
         let nav = Box::new(CodeNav {
-            jumps: jump_list_new(CODE_NAV_HISTORY),
+            jumps: JumpList::new(CODE_NAV_HISTORY),
             cancellable: null_mut(),
             serial: 0,
             find_cancellable: null_mut(),
@@ -216,7 +216,7 @@ unsafe fn jump(app: *mut AppData, from: *mut EditorTab, path: *const c_char, lin
     let (l, c) = if origin.is_null() { (0, 0) } else { cursor_of(from) };
     let dest = editor_open_at(app, path, line, index);
     if !dest.is_null() && !origin.is_null() {
-        jump_list_push((*nav).jumps, origin, l, c);
+        (*nav).jumps.push(g::cstr(origin).unwrap_or_default(), l, c);
     }
     gffi::g_free(origin.cast());
     dest
@@ -326,7 +326,7 @@ pub unsafe extern "C" fn code_nav_remember(app: *mut AppData, path: *const c_cha
         return;
     }
     let canon = gffi::g_canonicalize_filename(path, null());
-    jump_list_push((*nav_of(app)).jumps, canon, line, index);
+    (*nav_of(app)).jumps.push(g::cstr(canon).unwrap_or_default(), line, index);
     gffi::g_free(canon.cast());
 }
 
@@ -746,17 +746,17 @@ unsafe fn walk_history(app: *mut AppData, tab: *mut EditorTab, back: bool, messa
         (line, col) = cursor_of(tab);
     }
     loop {
-        let loc: *const JumpLocation =
-            if back { jump_list_back((*nav).jumps, path, line, col) } else { jump_list_forward((*nav).jumps) };
-        if loc.is_null() {
+        let jumps = &mut (*nav).jumps;
+        let loc: Option<JumpLocation> = if back { jumps.back(g::cstr(path), line, col) } else { jumps.forward() }.cloned();
+        let Some(loc) = loc else {
             say(message, tab, if back { tr_static("No previous location") } else { tr_static("No next location") });
             gffi::g_free(path.cast());
             return FALSE;
-        }
-        let where_ = gffi::g_strdup((*loc).path);
-        let where_line = (*loc).line;
+        };
+        let where_ = g::strdup(&loc.path);
+        let where_line = loc.line;
         // Show the location; FALSE when its file cannot be opened
-        if !editor_open_at(app, (*loc).path, (*loc).line, (*loc).column).is_null() {
+        if !editor_open_at(app, where_, loc.line, loc.column).is_null() {
             let dest = editor_find_tab(app, where_);
             let base = gffi::g_path_get_basename(where_);
             let msg = gffi::g_strdup_printf(if back { tr_static("Back to %1$s:%2$d") } else { tr_static("Forward to %1$s:%2$d") },
@@ -769,7 +769,7 @@ unsafe fn walk_history(app: *mut AppData, tab: *mut EditorTab, back: bool, messa
             return TRUE;
         }
         // The file is gone: forget it and try the next location
-        jump_list_forget_file((*nav).jumps, where_);
+        (*nav).jumps.forget_file(&loc.path);
         gffi::g_free(where_.cast());
     }
 }

@@ -2,9 +2,7 @@
 //! workspace's explorer showed (back / forward), and the recent folders and
 //! files of every session (recent.ini, Alt+R, quick open).
 
-use crate::code::jump_list::{jump_list_back, jump_list_forward, jump_list_free, jump_list_go_to, jump_list_length,
-                             jump_list_new, jump_list_nth, jump_list_position, jump_list_push, JumpList,
-                             JumpLocation};
+use crate::code::jump_list::JumpList;
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::vfs::vfs_file_test;
 use crate::glib::{self as g, cstr, Gboolean, GPtrArray, FALSE};
@@ -21,7 +19,7 @@ const G_FILE_TEST_IS_DIR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32;
 
 /// VirtualLayout.dir_history
 struct FolderHistory {
-    folders: *mut JumpList,
+    folders: JumpList,
     selection: *mut gffi::GHashTable, // folder -> name of the entry selected when left
 }
 
@@ -54,7 +52,7 @@ unsafe fn history_of(app: *mut AppData) -> *mut FolderHistory {
     let ws = &mut (*app).workspaces[(*app).current_ws as usize];
     if ws.dir_history.is_null() {
         let h = Box::new(FolderHistory {
-            folders: jump_list_new(FOLDER_HISTORY_MAX),
+            folders: JumpList::new(FOLDER_HISTORY_MAX),
             selection: gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal),
                                                    Some(gffi::g_free), Some(gffi::g_free)),
         });
@@ -96,7 +94,7 @@ pub unsafe extern "C" fn nav_history_folder_changed(app: *mut AppData, old_dir: 
     let h = history_of(app);
     if !h.is_null() && !old_dir.is_null() {
         if !WALKING.get() {
-            jump_list_push((*h).folders, old_dir, 0, 0);
+            (*h).folders.push(g::cstr(old_dir).unwrap_or_default(), 0, 0);
         }
         if let Some(name) = entry_name(cstr(old_dir), cstr(selected)) {
             if gffi::g_hash_table_size((*h).selection) >= SELECTION_MAX {
@@ -124,8 +122,8 @@ pub unsafe extern "C" fn nav_history_file_opened(app: *mut AppData, path: *const
 
 /// Index of the folder shown: the length when not walking the history
 unsafe fn current_index(h: *mut FolderHistory) -> u32 {
-    let len = jump_list_length((*h).folders);
-    let pos = jump_list_position((*h).folders);
+    let len = (*h).folders.len();
+    let pos = (*h).folders.position();
     if pos < len {
         pos
     } else {
@@ -140,17 +138,13 @@ unsafe fn walk(app: *mut AppData, back: bool) -> *mut c_char {
         return null_mut();
     }
     loop {
-        let loc: *const JumpLocation = if back {
-            jump_list_back((*h).folders, (*app).base_dir, 0, 0)
-        } else {
-            jump_list_forward((*h).folders)
-        };
-        if loc.is_null() {
-            return null_mut();
-        }
-        if gffi::g_strcmp0((*loc).path, (*app).base_dir) != 0 && vfs_file_test(crate::glib::cstr((*loc).path).unwrap_or_default(), G_FILE_TEST_IS_DIR) {
+        let folders = &mut (*h).folders;
+        let loc = if back { folders.back(cstr((*app).base_dir), 0, 0) } else { folders.forward() };
+        let Some(loc) = loc else { return null_mut() };
+        let path = g::cstring(&loc.path);
+        if Some(loc.path.as_slice()) != cstr((*app).base_dir) && vfs_file_test(&loc.path, G_FILE_TEST_IS_DIR) {
             WALKING.set(true);
-            return gffi::g_strdup((*loc).path);
+            return g::strdup(path.as_bytes());
         }
     }
 }
@@ -184,24 +178,21 @@ pub unsafe extern "C" fn nav_history_go(app: *mut AppData, back: Gboolean, steps
     let out_of_range = if back != FALSE {
         steps > cur
     } else {
-        cur.wrapping_add(steps) >= jump_list_length((*h).folders)
+        cur.wrapping_add(steps) >= (*h).folders.len()
     };
     if out_of_range {
         return null_mut();
     }
     let index = if back != FALSE { cur - steps } else { cur.wrapping_add(steps) };
-    let target = jump_list_nth((*h).folders, index);
-    if target.is_null() || !vfs_file_test(crate::glib::cstr((*target).path).unwrap_or_default(), G_FILE_TEST_IS_DIR) {
+    let Some(target) = (*h).folders.nth(index) else { return null_mut() };
+    if !vfs_file_test(&target.path, G_FILE_TEST_IS_DIR) {
         return null_mut();
     }
-    let loc = jump_list_go_to((*h).folders, index, (*app).base_dir, 0, 0);
-    if loc.is_null() {
-        return null_mut();
-    }
-    let walking = gffi::g_strcmp0((*loc).path, (*app).base_dir) != 0;
+    let Some(loc) = (*h).folders.go_to(index, cstr((*app).base_dir), 0, 0) else { return null_mut() };
+    let walking = Some(loc.path.as_slice()) != cstr((*app).base_dir);
     WALKING.set(walking);
     if walking {
-        gffi::g_strdup((*loc).path)
+        g::strdup(&loc.path)
     } else {
         null_mut()
     }
@@ -217,7 +208,7 @@ pub unsafe extern "C" fn nav_history_can_go(app: *mut AppData, back: Gboolean) -
         return FALSE;
     }
     let cur = current_index(h);
-    (if back != FALSE { cur > 0 } else { cur.wrapping_add(1) < jump_list_length((*h).folders) }) as Gboolean
+    (if back != FALSE { cur > 0 } else { cur.wrapping_add(1) < (*h).folders.len() }) as Gboolean
 }
 
 /// The folders before / after the current one, nearest first
@@ -231,10 +222,12 @@ pub unsafe extern "C" fn nav_history_folders(app: *mut AppData, back: Gboolean) 
         return out.cast();
     }
     let cur = current_index(h);
-    let len = jump_list_length((*h).folders);
+    let len = (*h).folders.len();
     let indexes: Vec<u32> = if back != FALSE { (0..cur).rev().collect() } else { (cur + 1..len).collect() };
     for i in indexes {
-        gffi::g_ptr_array_add(out, gffi::g_strdup((*jump_list_nth((*h).folders, i)).path).cast());
+        if let Some(loc) = (*h).folders.nth(i) {
+            gffi::g_ptr_array_add(out, g::strdup(&loc.path).cast());
+        }
     }
     out.cast()
 }
@@ -267,7 +260,6 @@ pub unsafe extern "C" fn nav_history_recent(_app: *mut AppData) -> *const Recent
 pub unsafe extern "C" fn nav_history_workspace_removed(ws: *mut VirtualLayout) {
     if !ws.is_null() && !(*ws).dir_history.is_null() {
         let h = Box::from_raw((*ws).dir_history as *mut FolderHistory);
-        jump_list_free(h.folders);
         gffi::g_hash_table_destroy(h.selection);
         (*ws).dir_history = null_mut();
     }
