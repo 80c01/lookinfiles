@@ -116,3 +116,150 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_list.rs | 22 | 0 | 55 | 0 | safe |
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
+
+## Step 4: layer 1 (foundation): 0.0 %
+
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 8500 now). 13 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+
+| module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
+|---|---:|---:|---:|---:|---|
+| canvas/canvas_doc.rs | 52 | 52 | 184 | 184 |  |
+| canvas/canvas_history.rs | 9 | 9 | 17 | 17 |  |
+| canvas/canvas_text.rs | 19 | 19 | 29 | 29 |  |
+| chrome/user_guide.rs | 13 | 13 | 43 | 43 |  |
+| chrome/user_guide_search.rs | 14 | 14 | 27 | 27 |  |
+| code/code_outline_tree.rs | 17 | 17 | 37 | 37 |  |
+| code/code_symbol.rs | 10 | 10 | 24 | 24 |  |
+| code/code_tags.rs | 34 | 34 | 99 | 99 |  |
+| code/jump_list.rs | 11 | 11 | 19 | 19 |  |
+| code/lsp_protocol.rs | 33 | 33 | 90 | 90 |  |
+| core/app_paths.rs | 7 | 7 | 9 | 9 |  |
+| core/containers.rs | 9 | 9 | 36 | 36 |  |
+| core/countdown.rs | 9 | 9 | 22 | 22 |  |
+| core/date_bins.rs | 2 | 2 | 6 | 6 |  |
+| core/diagnostics.rs | 23 | 23 | 89 | 89 |  |
+| core/disk_remote.rs | 7 | 7 | 20 | 20 |  |
+| core/disk_scan.rs | 32 | 32 | 126 | 126 |  |
+| core/disk_volumes.rs | 14 | 14 | 89 | 89 |  |
+| core/file_types.rs | 12 | 12 | 18 | 18 |  |
+| core/folder_complete.rs | 5 | 5 | 15 | 15 |  |
+| core/i18n.rs | 5 | 5 | 41 | 41 |  |
+| core/line_diff.rs | 3 | 3 | 8 | 8 |  |
+| core/memory_trim.rs | 3 | 3 | 0 | 0 |  |
+| core/module_path.rs | 1 | 1 | 5 | 5 |  |
+| core/path_globs.rs | 3 | 3 | 5 | 5 |  |
+| core/path_kind.rs | 4 | 4 | 5 | 5 |  |
+| core/proc_query.rs | 6 | 6 | 10 | 10 |  |
+| core/profile.rs | 29 | 29 | 43 | 43 |  |
+| core/remote_disks.rs | 5 | 5 | 18 | 18 |  |
+| core/run_time.rs | 0 | 0 | 1 | 1 |  |
+| core/settings_store.rs | 5 | 5 | 13 | 13 |  |
+| core/sftp_client.rs | 61 | 61 | 292 | 292 |  |
+| core/sftp_proto.rs | 20 | 20 | 46 | 46 |  |
+| core/ssh_askpass.rs | 18 | 18 | 122 | 122 |  |
+| core/ssh_session.rs | 60 | 60 | 235 | 235 |  |
+| core/sunburst_layout.rs | 3 | 3 | 8 | 8 |  |
+| core/sysstat.rs | 33 | 33 | 89 | 89 |  |
+| core/sysstat_host.rs | 12 | 12 | 23 | 23 |  |
+| core/sysstat_remote.rs | 3 | 3 | 23 | 23 |  |
+| core/text_encoding.rs | 9 | 9 | 18 | 18 |  |
+| core/treemap_layout.rs | 2 | 2 | 3 | 3 |  |
+| core/ui_probe.rs | 6 | 6 | 13 | 13 |  |
+| core/vfs.rs | 62 | 62 | 206 | 206 |  |
+| core/vfs_cache.rs | 6 | 6 | 43 | 43 |  |
+| core/vfs_watch.rs | 16 | 16 | 47 | 47 |  |
+| core/wsl_distros.rs | 10 | 10 | 25 | 25 |  |
+| core/xml_text.rs | 1 | 1 | 4 | 4 |  |
+| editor/editor_stamp.rs | 4 | 4 | 8 | 8 |  |
+| editor/file_save.rs | 3 | 3 | 23 | 23 |  |
+| explorer/dir_scan.rs | 26 | 26 | 100 | 100 |  |
+| explorer/explorer_row.rs | 38 | 38 | 54 | 54 |  |
+| explorer/nav_keys.rs | 1 | 1 | 2 | 2 |  |
+| explorer/remote_mounts.rs | 11 | 11 | 16 | 16 |  |
+| explorer/trash_restore.rs | 16 | 16 | 50 | 50 |  |
+| formats/archive_extract.rs | 5 | 5 | 23 | 23 |  |
+| formats/png_encode.rs | 0 | 0 | 0 | 0 | safe |
+| formats/zip_reader.rs | 0 | 0 | 0 | 0 | safe |
+| games/dunnet.rs | 8 | 8 | 13 | 13 |  |
+| git/git_code_stats.rs | 19 | 19 | 97 | 97 |  |
+| git/git_filter.rs | 5 | 5 | 18 | 18 |  |
+| git/git_graph.rs | 2 | 2 | 9 | 9 |  |
+| git/git_lib.rs | 6 | 6 | 40 | 40 |  |
+| git/git_log.rs | 7 | 7 | 71 | 71 |  |
+| git/git_mirror.rs | 14 | 14 | 80 | 80 |  |
+| git/git_refs.rs | 6 | 6 | 48 | 48 |  |
+| git/git_remote.rs | 17 | 17 | 62 | 62 |  |
+| git/git_repo_info.rs | 20 | 20 | 144 | 144 |  |
+| git/git_space.rs | 10 | 10 | 40 | 40 |  |
+| git/git_stage.rs | 30 | 30 | 266 | 266 |  |
+| git/git_stash_tags.rs | 14 | 14 | 104 | 104 |  |
+| git/git_state.rs | 16 | 16 | 32 | 32 |  |
+| git/git_stats.rs | 12 | 12 | 71 | 71 |  |
+| git/git_utils.rs | 36 | 36 | 227 | 227 |  |
+| git/git_worktree.rs | 15 | 15 | 112 | 112 |  |
+| git/git_worktree_remote.rs | 9 | 9 | 37 | 37 |  |
+| jupyter/ipynb_doc.rs | 47 | 47 | 87 | 87 |  |
+| jupyter/ipynb_kernel.rs | 54 | 54 | 211 | 211 |  |
+| jupyter/ipynb_outline.rs | 7 | 7 | 17 | 17 |  |
+| jupyter/ipynb_python.rs | 20 | 20 | 100 | 100 |  |
+| latex/latex_edit.rs | 6 | 6 | 13 | 13 |  |
+| latex/latex_log.rs | 3 | 3 | 11 | 11 |  |
+| latex/latex_root.rs | 4 | 4 | 11 | 11 |  |
+| latex/latex_synctex.rs | 5 | 5 | 12 | 12 |  |
+| mail/mail_message.rs | 0 | 0 | 0 | 0 | safe |
+| markup/html_grid.rs | 0 | 0 | 0 | 0 | safe |
+| markup/html_text.rs | 0 | 0 | 0 | 0 | safe |
+| markup/tex_math.rs | 0 | 0 | 0 | 0 | safe |
+| media/gif_decoder.rs | 10 | 10 | 28 | 28 |  |
+| media/media_tracks.rs | 2 | 2 | 8 | 8 |  |
+| media/webp_decoder.rs | 10 | 10 | 47 | 47 |  |
+| notes/note_types.rs | 4 | 4 | 9 | 9 |  |
+| notes/notebook_icons.rs | 4 | 4 | 7 | 7 |  |
+| notes/notes_store.rs | 25 | 25 | 122 | 122 |  |
+| office/doc_pages.rs | 38 | 38 | 51 | 51 |  |
+| office/doc_writer.rs | 0 | 0 | 0 | 0 | safe |
+| office/docx.rs | 0 | 0 | 0 | 0 | safe |
+| office/odp_reader.rs | 0 | 0 | 0 | 0 | safe |
+| office/ole_reader.rs | 0 | 0 | 0 | 0 | safe |
+| office/pptx.rs | 0 | 0 | 0 | 0 | safe |
+| office/slide_render.rs | 25 | 25 | 30 | 30 |  |
+| org/org_doc.rs | 63 | 63 | 160 | 160 |  |
+| org/org_table.rs | 0 | 0 | 0 | 0 | safe |
+| org/org_time.rs | 0 | 0 | 0 | 0 | safe |
+| preview/dir_summary.rs | 16 | 16 | 35 | 35 |  |
+| preview/preview_cache.rs | 9 | 9 | 20 | 20 |  |
+| preview/preview_doc.rs | 48 | 48 | 135 | 135 |  |
+| preview/preview_formats.rs | 44 | 44 | 133 | 133 |  |
+| preview/preview_media.rs | 2 | 2 | 4 | 4 |  |
+| preview/preview_source.rs | 6 | 6 | 24 | 24 |  |
+| preview/web_address.rs | 6 | 6 | 4 | 4 |  |
+| preview/web_keys.rs | 1 | 1 | 0 | 0 |  |
+| search/deep_query.rs | 16 | 16 | 50 | 50 |  |
+| search/deep_search.rs | 21 | 21 | 69 | 69 |  |
+| search/deep_search_remote.rs | 5 | 5 | 19 | 19 |  |
+| search/deep_search_store.rs | 11 | 11 | 40 | 40 |  |
+| search/fuzzy_match.rs | 2 | 2 | 6 | 6 |  |
+| search/remote_search.rs | 13 | 13 | 62 | 62 |  |
+| search/text_search.rs | 17 | 17 | 64 | 64 |  |
+| tasks/task_choice.rs | 4 | 4 | 60 | 60 |  |
+| tasks/task_config.rs | 7 | 7 | 30 | 30 |  |
+| tasks/task_def.rs | 5 | 5 | 32 | 32 |  |
+| tasks/task_detect.rs | 16 | 16 | 28 | 28 |  |
+| tasks/task_parse.rs | 12 | 12 | 20 | 20 |  |
+| terminal/vt_pty.rs | 16 | 16 | 72 | 72 |  |
+| terminal/vt_screen.rs | 17 | 17 | 25 | 25 |  |
+| theme/file_type_icons.rs | 2 | 2 | 4 | 4 |  |
+| theme/fonts.rs | 3 | 3 | 8 | 8 |  |
+| theme/image_theme.rs | 3 | 3 | 6 | 6 |  |
+| theme/palette.rs | 6 | 6 | 18 | 18 |  |
+| theme/text_tags.rs | 8 | 8 | 34 | 34 |  |
+| theme/theme_store.rs | 31 | 31 | 191 | 191 |  |
+| vim/vim_engine.rs | 87 | 87 | 49 | 49 |  |
+| vim/vim_keys.rs | 6 | 6 | 5 | 5 |  |
+| widgets/minimap_geometry.rs | 4 | 4 | 4 | 4 |  |
+| widgets/pane_geometry.rs | 3 | 3 | 4 | 4 |  |
+| widgets/split_ratio.rs | 1 | 1 | 2 | 2 |  |
+| workspace/layout_history_stack.rs | 18 | 18 | 30 | 30 |  |
+| workspace/layout_store.rs | 39 | 39 | 149 | 149 |  |
+| workspace/session_store.rs | 23 | 23 | 88 | 88 |  |
+| workspace/tab_tree.rs | 13 | 13 | 24 | 24 |  |

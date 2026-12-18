@@ -41,6 +41,9 @@ PROGRESS = os.path.join(ROOT, "docs", "unsafe-progress.md")
 START_REV = "3307512e"
 # Step 3: the foundation modules (tools/check_deps.py RULES) that parse files
 PARSER_DIRS = ("formats", "office", "markup", "mail", "org")
+# Step 4: the layer 1 modules (docs/architecture.md, "1. Foundation"), from
+# the state at the end of step 3
+STEP4_REV = "19b7d485"
 
 
 def strip(src):
@@ -203,6 +206,28 @@ def parser_modules():
     return out
 
 
+def layer1_modules():
+    """The files of the modules listed under "1. Foundation" of
+    docs/architecture.md"""
+    names, on = [], False
+    with open(os.path.join(ROOT, "docs", "architecture.md"), encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("**1. Foundation"):
+                on = True
+            elif line.startswith("**2. "):
+                break
+            elif on:
+                m = re.match(r"- `([a-z0-9_]+)`", line)
+                if m:
+                    names.append(m.group(1))
+    files = {}
+    for root, _, fs in os.walk(os.path.join(ROOT, "rust", "lookin", "src")):
+        for f in fs:
+            if f.endswith(".rs"):
+                files.setdefault(f[:-3], []).append(os.path.relpath(os.path.join(root, f), ROOT))
+    return sorted(p for n in set(names) for p in files.get(n, []))
+
+
 def pct(done, total):
     return 100.0 if total == 0 else 100.0 * done / total
 
@@ -240,6 +265,22 @@ def progress():
               "| module | unsafe start | unsafe now | raw ptr start | raw ptr now | |", "|---|---:|---:|---:|---:|---|"]
     for p in mods:
         a, b = start.get(p, zero), now.get(p, zero)
+        mark = "safe" if p in safe else ("" if (b[U], b[R]) == (a[U], a[R]) else "in progress")
+        lines.append(f"| {p[len('rust/lookin/src/'):]} | {a[U]} | {b[U]} | {a[R]} | {b[R]} | {mark} |")
+    # Step 4
+    s4 = load_rev(STEP4_REV)
+    mods = layer1_modules()
+    w0 = sum(s4.get(p, zero)[U] + s4.get(p, zero)[R] for p in mods)
+    w1 = sum(now.get(p, zero)[U] + now.get(p, zero)[R] for p in mods)
+    safe = [p for p in mods if now.get(p, zero)[U] == 0 and now.get(p, zero)[R] == 0]
+    lines += ["", f"## Step 4: layer 1 (foundation): {pct(w0 - w1, w0):.1f} %", "",
+              f"Progress = the share of `unsafe` + raw pointers gone from the {len(mods)} modules of layer 1 "
+              f"(docs/architecture.md) since the end of step 3 ({w0} then, {w1} now). {len(safe)} modules "
+              "are fully safe. A module that calls a C library keeps its calls in a few private, "
+              "commented wrappers: it counts as done when its public API is safe.", "",
+              "| module | unsafe start | unsafe now | raw ptr start | raw ptr now | |", "|---|---:|---:|---:|---:|---|"]
+    for p in mods:
+        a, b = s4.get(p, zero), now.get(p, zero)
         mark = "safe" if p in safe else ("" if (b[U], b[R]) == (a[U], a[R]) else "in progress")
         lines.append(f"| {p[len('rust/lookin/src/'):]} | {a[U]} | {b[U]} | {a[R]} | {b[R]} | {mark} |")
     with open(PROGRESS, "w", encoding="utf-8") as f:

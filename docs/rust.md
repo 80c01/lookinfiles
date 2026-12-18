@@ -77,8 +77,13 @@ when only the main thread uses it) and `transmute`, and compares them with
   `make unsafe-baseline` and commit `tools/unsafe_baseline.tsv` with the
   change.
 - `python3 tools/unsafe_ratchet.py summary` gives the totals by directory.
+- A module that calls a C library (libgit2, libssh, GIO without a binding
+  in gtk4-rs...) keeps those calls in a few private functions, each with its
+  `// SAFETY:` comment; its public API takes and returns Rust types (slices,
+  `String`, `Vec`, `Result`), never a raw pointer. A module with nothing of
+  the kind starts with `#![forbid(unsafe_code)]`.
 - The progress of the reduction (whole code, `MainThreadCell` statics, file
-  parsers) is in [unsafe-progress.md](unsafe-progress.md), rewritten by
+  parsers, layer 1) is in [unsafe-progress.md](unsafe-progress.md), rewritten by
   `make unsafe-baseline`.
 
 
