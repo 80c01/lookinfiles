@@ -1,4 +1,4 @@
-"""Fake Jupyter bridge for tests/test_ipynb_kernel.c: speaks the protocol of
+"""Fake Jupyter bridge for rust/lookin/tests/unit/jupyter/ipynb_kernel.rs: speaks the protocol of
 data/jupyter/ipynb_bridge.py without jupyter_client. Code "fail" raises,
 "ask" asks for a line and prints it, "quit" makes the bridge exit, any other
 code is printed back; "complete" gives the builtins starting with the word
