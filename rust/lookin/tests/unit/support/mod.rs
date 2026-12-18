@@ -15,6 +15,7 @@ pub mod gif_writer;
 pub mod garray;
 pub mod preview_doc;
 pub mod md_out;
+pub mod media_test_files;
 pub mod terminal_spy;
 pub mod runner;
 pub mod widget_tree;
