@@ -566,7 +566,7 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
     let has_detail = !it.detail.is_null();
     let markup = gffi::g_markup_printf_escaped(c"<b>%s</b>  <span foreground=\"%s\">%s%s%s · %s:%d</span>".as_ptr(),
                                                it.name,
-                                               palette_color(PAL_FG_SUBTLE as c_int),
+                                               palette_color(PAL_FG_SUBTLE as c_int).as_ptr(),
                                                it.kind,
                                                if has_detail { c" · ".as_ptr() } else { c"".as_ptr() },
                                                if has_detail { it.detail as *const c_char } else { c"".as_ptr() },

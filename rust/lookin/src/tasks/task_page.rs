@@ -250,7 +250,7 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
         gffi::g_strdup(it.shown)
     };
     let markup = gffi::g_markup_printf_escaped(c"%s  <span foreground=\"%s\">%s</span>".as_ptr(), it.text,
-                                               palette_color(PAL_FG_SUBTLE as c_int), place);
+                                               palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), place);
     gtk::gtk_label_set_markup(child.cast(), markup);
     gtk::gtk_widget_set_tooltip_text(child, it.text);
     gffi::g_free(markup.cast());
@@ -547,7 +547,7 @@ unsafe fn set_header(bp: &BuildPage, state: *const c_char) {
     let dir = short_dir(bp.dir);
     let markup = gffi::g_markup_printf_escaped(c"<b>%s</b>  <span foreground=\"%s\">%s</span>  %s".as_ptr(),
                                                if bp.task_label.is_null() { c"".as_ptr() } else { bp.task_label },
-                                               palette_color(PAL_FG_SUBTLE as c_int), dir, state);
+                                               palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), dir, state);
     gtk::gtk_label_set_markup(bp.header.cast(), markup);
     gffi::g_free(markup.cast());
     gffi::g_free(dir.cast());
@@ -910,7 +910,7 @@ pub unsafe extern "C" fn task_page_open(app: *mut AppData) -> *mut Widget {
     }
     if fresh {
         let markup = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
-                                                   palette_color(PAL_FG_SUBTLE as c_int),
+                                                   palette_color(PAL_FG_SUBTLE as c_int).as_ptr(),
                                                    tr("No task run yet — press F7 to build the project").as_ptr());
         gtk::gtk_label_set_markup((*bp).header.cast(), markup);
         gffi::g_free(markup.cast());

@@ -237,7 +237,7 @@ mod gsv {
             return std::ptr::null_mut();
         }
         let path = g_build_filename(dir, c"vscode-dark.xml".as_ptr(), std::ptr::null::<c_char>());
-        let mut xml = palette::expand(VSCODE_SCHEME_XML.as_bytes());
+        let mut xml = palette::palette_expand(VSCODE_SCHEME_XML.as_bytes());
         if !STATE.with(|s| s.borrow().dark) {
             // Styles the scheme does not set come from GtkSourceView's light scheme
             xml = replace_first(&xml, b"parent-scheme=\"Adwaita-dark\"", b"parent-scheme=\"Adwaita\"");

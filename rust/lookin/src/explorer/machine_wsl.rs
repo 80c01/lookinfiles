@@ -160,7 +160,7 @@ unsafe fn append_distro_row(parent: Row, d: *const WslDistro) {
         text = with;
     }
     let badge = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
-                                              palette_color(if running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as c_int), text);
+                                              palette_color(if running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as c_int).as_ptr(), text);
     explorer_row_set_badge(row, badge);
     gffi::g_free(badge.cast());
     gffi::g_free(text.cast());
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn machine_wsl_append(local_row: Row, app: *mut AppData) {
     let group = explorer_row_append_container(local_row, MACHINE_WSL_ROW.as_ptr(), c"WSL".as_ptr(), c"WSL".as_ptr(),
                                               c"".as_ptr());
     explorer_row_set_glyph(group, c"computer".as_ptr());
-    let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int),
+    let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int).as_ptr(),
                                       (*DISTROS.get()).len);
     explorer_row_set_badge(group, count);
     gffi::g_free(count.cast());

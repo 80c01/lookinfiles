@@ -58,7 +58,7 @@ fn resolve(s: &[u8]) -> Option<CString> {
         b"@font_code" => Some(crate::glib::cstring(fonts_family(FONT_CODE).as_bytes())),
         b"@font_ui" => Some(crate::glib::cstring(fonts_family(FONT_UI).as_bytes())),
         b"@font_serif" => Some(c"serif".to_owned()),
-        _ => palette::lookup(&s[1..]).map(|r| crate::glib::cstring(&crate::glib::static_str(palette::palette_color(r as c_int)))),
+        _ => palette::palette_lookup(&s[1..]).map(|r| CStr::to_owned(&palette::palette_color(r as c_int))),
     }
 }
 

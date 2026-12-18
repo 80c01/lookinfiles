@@ -29,7 +29,9 @@ unsafe fn resolve_color(name: *const c_char) -> (f64, f64, f64) {
     let mut role = PAL_FG as c_int;
     if !name.is_null() && *name != 0 {
         let key = if *name as u8 == b'@' { name.add(1) } else { name };
-        if palette_lookup(key, &mut role) == 0 {
+        if let Some(r) = palette_lookup(CStr::from_ptr(key).to_bytes()) {
+            role = r as c_int;
+        } else {
             role = match CStr::from_ptr(key).to_bytes() {
                 b"accent" => PAL_ACCENT,
                 b"danger" | b"error" => PAL_ERROR,
@@ -44,10 +46,7 @@ unsafe fn resolve_color(name: *const c_char) -> (f64, f64, f64) {
 }
 
 fn rgb(role: c_int) -> (f64, f64, f64) {
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    // SAFETY: writable doubles
-    unsafe { palette_rgb(role, &mut r, &mut g, &mut b) };
-    (r, g, b)
+    palette_rgb(role)
 }
 
 /// Pseudo-random jitter based on coordinates

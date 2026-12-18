@@ -156,7 +156,7 @@ unsafe fn ensure_tags(buffer: *mut gtk::GtkTextBuffer) {
 
 unsafe fn palette_value(role: c_int) -> u32 {
     let mut rgb = 0u32;
-    preview_color_parse(palette_color(role), &mut rgb);
+    preview_color_parse(palette_color(role).as_ptr(), &mut rgb);
     rgb
 }
 
@@ -183,7 +183,7 @@ unsafe fn arg_tag(buffer: *mut gtk::GtkTextBuffer, style: c_int, arg: *const c_c
         return null_mut();
     }
     let bg = palette_color(PAL_BG_VIEW);
-    let name = glib::g_strdup_printf(c"%s:%s:%s".as_ptr(), prefix.as_ptr(), arg, bg);
+    let name = glib::g_strdup_printf(c"%s:%s:%s".as_ptr(), prefix.as_ptr(), arg, bg.as_ptr());
     let table = gtk::gtk_text_buffer_get_tag_table(buffer);
     let mut tag = gtk::gtk_text_tag_table_lookup(table, name);
     if !tag.is_null() {

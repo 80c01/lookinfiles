@@ -356,9 +356,8 @@ pub unsafe extern "C" fn git_relative_path(path: *const c_char) -> *mut c_char {
 
 /// Explorer badge: the status letter in bold, in the role's colour
 fn badge_markup(role: c_int, letter: &[u8]) -> Vec<u8> {
-    // SAFETY: a static colour name
-    let colour = unsafe { cstr(palette_color(role)) }.unwrap_or_default();
-    [b"<span foreground=\"", colour, b"\" weight=\"bold\">", letter, b"</span>"].concat()
+    let colour = palette_color(role);
+    [b"<span foreground=\"", colour.to_bytes(), b"\" weight=\"bold\">", letter, b"</span>"].concat()
 }
 
 unsafe fn table_replace(table: *mut GHashTable, key: &[u8], value: &[u8]) {

@@ -243,15 +243,14 @@ fn scheme() {
     unsafe { apply_vscode_scheme(b, v) };
     // SAFETY: a live view
     assert_eq!(unsafe { borrowed(g::gtk_widget_get_name(v)) }, Some("viewer"));
-    // SAFETY: the palette keeps its strings
-    let bg_view: Option<&str> = unsafe { borrowed(palette_color(pal("bg_view"))) };
-    assert_eq!(text_background(b).as_deref(), bg_view);
+    let bg_view = palette_color(pal("bg_view"));
+    assert_eq!(text_background(b).as_deref(), Some(bg_view.as_str()));
     let xml = scheme_file();
     assert!(xml.contains("parent-scheme=\"Adwaita-dark\""));
     assert!(!xml.contains("@bg_view"));
     // A new palette on a light base: written again, set on the buffer
     // SAFETY: a valid role and colour string
-    unsafe { palette_set(pal("bg_view"), c"#fafafa".as_ptr()) };
+    palette_set(pal("bg_view"), b"#fafafa");
     text_style_refresh_scheme(0);
     assert_eq!(text_background(b).as_deref(), Some("#fafafa"));
     assert!(scheme_file().contains("parent-scheme=\"Adwaita\""));

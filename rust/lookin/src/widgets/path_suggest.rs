@@ -443,7 +443,7 @@ fn on_bind(s: &Suggest, item: &gtk4::ListItem) {
                 g_markup_printf_escaped(
                     c"%s  <span foreground=\"%s\">%s</span>".as_ptr(),
                     n.as_ptr(),
-                    crate::theme::palette::palette_color(crate::theme::palette::PAL_FG_SUBTLE as c_int),
+                    crate::theme::palette::palette_color(crate::theme::palette::PAL_FG_SUBTLE as c_int).as_ptr(),
                     p.as_ptr(),
                 )
             }

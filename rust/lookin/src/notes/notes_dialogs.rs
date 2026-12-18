@@ -118,7 +118,7 @@ unsafe fn update_note_dialog_preview(d: *mut NoteDialogData) {
 
     let markup = gffi::g_markup_printf_escaped(c"%s <b>%s%s</b>  <span foreground=\"%s\">(%s)</span>".as_ptr(),
                                               tr_static("File Preview:"), disp_title, ext,
-                                              palette_color(PAL_FG_SUBTLE as c_int), note_type_name(t));
+                                              palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), note_type_name(t));
     gtk::gtk_label_set_markup((*d).preview_label.cast(), markup);
     gffi::g_free(markup.cast());
     gffi::g_free(title.cast());

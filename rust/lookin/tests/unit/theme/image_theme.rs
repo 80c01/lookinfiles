@@ -55,7 +55,7 @@ fn derive(px: Option<&[u8]>, w: i32, h: i32, stride: i32, channels: i32, t: &mut
 /// Every role is a colour and the main text pairs are readable
 fn check_theme(t: &ImageTheme) {
     for i in 0..PAL_COUNT {
-        let norm = palette::parse_color(t.color(i).as_bytes()).expect("a colour");
+        let norm = palette::palette_parse_color(t.color(i).as_bytes()).expect("a colour");
         assert_eq!(&norm[..7], t.color(i).as_bytes());
     }
     for role in ["fg", "fg_text", "fg_strong"] {

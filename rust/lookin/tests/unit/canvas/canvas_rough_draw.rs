@@ -126,10 +126,7 @@ fn red_of(r: f64, a: f64) -> u32 {
 }
 
 fn rgb(role: c_int) -> (f64, f64, f64) {
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    // SAFETY: valid locations
-    unsafe { palette_rgb(role, &mut r, &mut g, &mut b) };
-    (r, g, b)
+    palette_rgb(role)
 }
 
 fn shape(doc: *mut CanvasDoc, ty: c_int, fill: c_int, rough: bool) -> *mut CanvasBlock {

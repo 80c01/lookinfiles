@@ -434,8 +434,7 @@ fn args() {
     assert!(!arg_tag_at(&f, 11, "pd_scale:0.21").is_null());
     assert!(!arg_tag_at(&f, 12, "pd_scale:9.99").is_null());
     // Navy made readable on the dark view: still blue, lighter
-    // SAFETY: palette strings live for the program
-    let bg_view = unsafe { borrowed(palette_color(pal("bg_view"))) }.unwrap();
+    let bg_view = palette_color(pal("bg_view"));
     let color_name = format!("pd_color:#000080:{bg_view}");
     let color_tag = arg_tag_at(&f, 5, "pd_color:#000080:");
     // Named with the background it was made readable on

@@ -540,7 +540,7 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
         let hit = hits.iter().flatten().any(|&q| q >= from && q < to);
         let esc = glib::g_markup_escape_text(ch, next.offset_from(ch));
         if hit {
-            glib::g_string_append_printf(markup, c"<span foreground=\"%s\"><b>%s</b></span>".as_ptr(), accent, esc);
+            glib::g_string_append_printf(markup, c"<span foreground=\"%s\"><b>%s</b></span>".as_ptr(), accent.as_ptr(), esc);
         } else {
             glib::g_string_append(markup, esc);
         }

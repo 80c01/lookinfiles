@@ -88,8 +88,7 @@ pub unsafe extern "C" fn canvas_export_picture(surface: *mut Widget, path: *cons
     };
     let cr = cairo::cairo_create(target);
     cairo::cairo_scale(cr, scale, scale);
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    palette_rgb(PAL_BG_VIEW as c_int, &mut r, &mut g, &mut b);
+    let (r, g, b) = palette_rgb(PAL_BG_VIEW as c_int);
     cairo::cairo_set_source_rgb(cr, r, g, b);
     cairo::cairo_paint(cr);
     cairo::cairo_translate(cr, -x as f64, -y as f64);

@@ -614,7 +614,7 @@ mod t {
             g::gtk_widget_grab_focus(PREVIEW.get());
             assert_eq!(terminal_step_tab(app, 1), 0);
             // The theme again: the palette's new terminal background
-            assert!(palette_set(PAL_BG_TERMINAL as c_int, c"#336699".as_ptr()) != 0);
+            assert!(palette_set(PAL_BG_TERMINAL as c_int, b"#336699"));
             terminal_refresh_theme();
             let mut bg: gd::GdkRGBA = std::mem::zeroed();
             vte_terminal_get_color_background_for_draw(a.cast(), &mut bg);

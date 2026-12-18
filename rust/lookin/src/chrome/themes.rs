@@ -466,8 +466,7 @@ unsafe extern "C" fn draw_swatch(area: *mut gtk::GtkDrawingArea, cr: *mut cairo:
     gdk::gdk_cairo_set_source_rgba(cr.cast(), &color);
     cairo::cairo_rectangle(cr, 0.5, 0.5, (width - 1) as f64, (height - 1) as f64);
     cairo::cairo_fill_preserve(cr);
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    palette_rgb(PAL_BORDER_STRONG as c_int, &mut r, &mut g, &mut b);
+    let (r, g, b) = palette_rgb(PAL_BORDER_STRONG as c_int);
     cairo::cairo_set_source_rgb(cr, r, g, b);
     cairo::cairo_set_line_width(cr, 1.0);
     cairo::cairo_stroke(cr);
@@ -494,7 +493,7 @@ unsafe fn theme_row(themes: *mut glib::GPtrArray, t: *const Theme, in_use: bool)
         let area = gtk::gtk_drawing_area_new();
         gtk::gtk_drawing_area_set_content_width(area.cast(), 14);
         gtk::gtk_drawing_area_set_content_height(area.cast(), 14);
-        gobject::g_object_set_data_full(area.cast(), c"color".as_ptr(), glib::g_strdup(palette_color(role)).cast(),
+        gobject::g_object_set_data_full(area.cast(), c"color".as_ptr(), glib::g_strdup(palette_color(role).as_ptr()).cast(),
                                         Some(glib::g_free));
         gtk::gtk_drawing_area_set_draw_func(area.cast(), Some(draw_swatch), null_mut(), None);
         append(swatches, area);
@@ -926,7 +925,7 @@ unsafe fn save_from_image(d: *mut ThemesPage) {
     } else if let Some(colors) = colors {
         // The current look with the image's colours, saved as a new theme
         for r in 0..PAL_COUNT {
-            palette_set(r, colors.colors[r as usize].as_ptr().cast());
+            palette_set(r, colors.color(r as usize).as_bytes());
         }
         let udir = theme_store_user_dir();
         let mut error: *mut glib::GError = null_mut();

@@ -43,10 +43,7 @@ fn pixel(hover: bool, w: i32, h: i32, x: i32, y: i32) -> u32 {
 }
 
 fn rgb(r: usize) -> (f64, f64, f64) {
-    let (mut cr, mut cg, mut cb) = (0.0, 0.0, 0.0);
-    // SAFETY: three locations
-    unsafe { palette_rgb(r as i32, &mut cr, &mut cg, &mut cb) };
-    (cr, cg, cb)
+    palette_rgb(r as i32)
 }
 
 fn pack(c: (f64, f64, f64)) -> u32 {
@@ -80,9 +77,7 @@ fn assert_line(p: u32, line: u32, fill: u32) {
 }
 
 fn set(r: usize, value: &str) {
-    let v = cstr(value);
-    // SAFETY: a C string
-    unsafe { palette_set(r as i32, v.as_ptr()) };
+    palette_set(r as i32, value.as_bytes());
 }
 
 fn draw() {

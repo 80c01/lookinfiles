@@ -111,8 +111,7 @@ fn kept_and_roles() {
     ensure(&buf);
     assert_eq!(table_size(&buf), size);
 
-    // SAFETY: a valid role and colour string
-    assert!(unsafe { palette_set(pal("success"), c"#123456".as_ptr()) } != 0);
+    assert!(palette_set(pal("success"), b"#123456"));
     text_tags_refresh_all();
     let c: gtk4::gdk::RGBA = tag(&buf, "md_alert_tip").property("foreground-rgba");
     assert_eq!(c.to_str().as_str(), "rgb(18,52,86)");

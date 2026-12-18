@@ -269,8 +269,7 @@ unsafe extern "C" fn tet_tick(user_data: *mut c_void) -> Gboolean {
 }
 
 unsafe fn tet_draw_block(cr: *mut cairo::cairo_t, x: f32, y: f32, size: f32, role: usize, ghost: bool) {
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    palette_rgb(role as c_int, &mut r, &mut g, &mut b);
+    let (r, g, b) = palette_rgb(role as c_int);
     if ghost {
         cairo::cairo_set_source_rgba(cr, r, g, b, 0.35);
         cairo::cairo_rectangle(cr, (x + 2.0) as f64, (y + 2.0) as f64, (size - 4.0) as f64, (size - 4.0) as f64);
@@ -296,8 +295,7 @@ unsafe fn tet_draw_block(cr: *mut cairo::cairo_t, x: f32, y: f32, size: f32, rol
 }
 
 unsafe fn rgb_of(role: usize) -> (f64, f64, f64) {
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    palette_rgb(role as c_int, &mut r, &mut g, &mut b);
+    let (r, g, b) = palette_rgb(role as c_int);
     (r, g, b)
 }
 

@@ -169,9 +169,7 @@ fn activate() {
 
 /// Pixels of the render close to role's colour
 fn count_colour(s: &mut gtk4::cairo::ImageSurface, role: usize) -> i32 {
-    let (mut r, mut gr, mut b) = (0.0, 0.0, 0.0);
-    // SAFETY: three locations
-    unsafe { palette_rgb(role as c_int, &mut r, &mut gr, &mut b) };
+    let (r, gr, b) = palette_rgb(role as c_int);
     let (w, h, stride) = (s.width() as usize, s.height() as usize, s.stride() as usize);
     let data = s.data().expect("surface data");
     let mut n = 0;

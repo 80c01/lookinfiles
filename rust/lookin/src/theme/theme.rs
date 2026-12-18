@@ -43,12 +43,8 @@ thread_local! {
 
 /// The palette's colours defined, then the source with its font roles expanded
 unsafe fn sheet_load(sheet: &Sheet) {
-    let defines = palette_css_defines();
-    let source = crate::glib::cstring(&fonts_expand(sheet.source.to_bytes()));
-    let css = glib::g_strconcat(defines, source.as_ptr(), std::ptr::null::<c_char>());
-    gtk::gtk_css_provider_load_from_string(sheet.provider, css);
-    glib::g_free(css.cast());
-    glib::g_free(defines.cast());
+    let css = crate::glib::cstring(&[palette_css_defines(), fonts_expand(sheet.source.to_bytes())].concat());
+    gtk::gtk_css_provider_load_from_string(sheet.provider, css.as_ptr());
 }
 
 /// The global stylesheet sits just below the others: with the same

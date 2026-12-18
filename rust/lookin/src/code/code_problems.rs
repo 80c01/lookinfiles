@@ -404,7 +404,7 @@ unsafe fn populate(pp: *mut ProblemsPage) {
     gffi::g_hash_table_destroy(open);
 
     let m = if total == 0 {
-        gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(), palette_color(PAL_FG_SUBTLE as c_int),
+        gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(), palette_color(PAL_FG_SUBTLE as c_int).as_ptr(),
                                       tr_static("No problems detected in this workspace's files"))
     } else {
         let es = gffi::g_strdup_printf(ntr("%u error", "%u errors", total_err as u64).as_ptr(), total_err);
@@ -415,14 +415,14 @@ unsafe fn populate(pp: *mut ProblemsPage) {
             let is = gffi::g_strdup_printf(ntr("%u info", "%u infos", total_info as u64).as_ptr(), total_info);
             let m = gffi::g_markup_printf_escaped(
                 c"<span foreground=\"%s\"><b>%s</b></span> · <span foreground=\"%s\"><b>%s</b></span> · <span foreground=\"%s\">%s</span>".as_ptr(),
-                palette_color(err_role as c_int), es, palette_color(warn_role as c_int), ws,
-                palette_color(PAL_LINK as c_int), is);
+                palette_color(err_role as c_int).as_ptr(), es, palette_color(warn_role as c_int).as_ptr(), ws,
+                palette_color(PAL_LINK as c_int).as_ptr(), is);
             gffi::g_free(is.cast());
             m
         } else {
             gffi::g_markup_printf_escaped(
                 c"<span foreground=\"%s\"><b>%s</b></span> · <span foreground=\"%s\"><b>%s</b></span>".as_ptr(),
-                palette_color(err_role as c_int), es, palette_color(warn_role as c_int), ws)
+                palette_color(err_role as c_int).as_ptr(), es, palette_color(warn_role as c_int).as_ptr(), ws)
         };
         gffi::g_free(es.cast());
         gffi::g_free(ws.cast());
@@ -494,7 +494,7 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
         gtk::gtk_widget_set_visible(icon, TRUE);
         file_type_image_set(icon, it.shown, FALSE);
         gffi::g_markup_printf_escaped(c"<b>%s</b>  <span foreground=\"%s\">(%u)</span>".as_ptr(), it.shown,
-                                      palette_color(PAL_FG_SUBTLE as c_int), it.count)
+                                      palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), it.count)
     } else {
         gtk::gtk_widget_set_margin_start(bx, 22);
         gtk::gtk_widget_set_margin_end(bx, 6);
@@ -507,7 +507,7 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
         };
         let m = gffi::g_markup_printf_escaped(
             c"<span foreground=\"%s\"><b>%s</b></span>  %s  <span foreground=\"%s\">%s (%d:%d)</span>".as_ptr(),
-            palette_color(role as c_int), tag, it.message, palette_color(PAL_FG_SUBTLE as c_int), src, it.line + 1,
+            palette_color(role as c_int).as_ptr(), tag, it.message, palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), src, it.line + 1,
             it.column + 1);
         gffi::g_free(src.cast());
         m

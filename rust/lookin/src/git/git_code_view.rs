@@ -163,8 +163,7 @@ unsafe fn fill_parts(v: &mut GitCodeView, s: *const GitCodeStats) {
 }
 
 unsafe fn set_color(cr: *mut cairo::cairo_t, role: usize) {
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    palette_rgb(role as c_int, &mut r, &mut g, &mut b);
+    let (r, g, b) = palette_rgb(role as c_int);
     cairo::cairo_set_source_rgb(cr, r, g, b);
 }
 

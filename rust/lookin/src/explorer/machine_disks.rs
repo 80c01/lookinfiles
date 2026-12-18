@@ -203,12 +203,12 @@ unsafe fn append_disk_row(parent: Row, d: &Disk) {
         let avail = gffi::g_format_size(d.avail);
         let text = gffi::g_strdup_printf(tr("%1$s, %2$s free").as_ptr(), target.as_ptr(), avail);
         let b = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
-                                              palette_color(PAL_FG_SUBTLE as c_int), text);
+                                              palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), text);
         gffi::g_free(text.cast());
         gffi::g_free(avail.cast());
         b
     } else {
-        gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(), palette_color(PAL_FG_SUBTLE as c_int),
+        gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(), palette_color(PAL_FG_SUBTLE as c_int).as_ptr(),
                                       target.as_ptr())
     };
     explorer_row_set_badge(row, badge);
@@ -239,7 +239,7 @@ pub unsafe extern "C" fn machine_disks_append(machine_row: Row, app: *mut AppDat
     let (disks, error) = MD.with_borrow(|md| (md.lists.get(&id).cloned(), md.errors.get(&id).cloned()));
     if let Some(disks) = disks {
         let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(),
-                                          palette_color(PAL_FG_FAINT as c_int), disks.len() as std::ffi::c_uint);
+                                          palette_color(PAL_FG_FAINT as c_int).as_ptr(), disks.len() as std::ffi::c_uint);
         explorer_row_set_badge(group, count);
         gffi::g_free(count.cast());
         for d in disks.iter() {

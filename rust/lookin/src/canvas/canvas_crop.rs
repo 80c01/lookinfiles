@@ -232,10 +232,7 @@ unsafe fn crop_changed(st: *mut CropState) {
 // --- Drawing ---------------------------------------------------------------
 
 fn rgb(role: c_int) -> (f64, f64, f64) {
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    // SAFETY: writable doubles
-    unsafe { palette_rgb(role, &mut r, &mut g, &mut b) };
-    (r, g, b)
+    palette_rgb(role)
 }
 
 unsafe fn draw_handle(cr: *mut cairo::cairo_t, x: f64, y: f64) {

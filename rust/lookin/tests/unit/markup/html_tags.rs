@@ -122,8 +122,7 @@ fn roles() {
     palette_reset();
     let buf = &new_buffer();
     ensure_html_tags(buf);
-    // SAFETY: a valid role and colour string
-    assert!(unsafe { palette_set(pal("link"), c"#123456".as_ptr()) } != 0);
+    assert!(palette_set(pal("link"), b"#123456"));
     text_tags_refresh_all();
     assert_eq!(fg(&tag(buf, "html_link")), "rgb(18,52,86)");
     palette_reset();

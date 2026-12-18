@@ -196,7 +196,7 @@ unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: 
 /// Terminal colours from the palette (text, background, cursor, selection
 /// and the 16 ANSI colours: normal row then bright row) and the code font
 unsafe fn parse_role(rgba: *mut gdk::GdkRGBA, role: usize) {
-    gdk::gdk_rgba_parse(rgba, palette_color(role as c_int));
+    gdk::gdk_rgba_parse(rgba, palette_color(role as c_int).as_ptr());
 }
 
 unsafe fn apply_terminal_theme(term: *mut VteTerminal) {

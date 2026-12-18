@@ -2,7 +2,7 @@
 //! text_tags.rs): text tags whose colours and fonts are palette / font
 //! roles, set again after a theme change. Headless.
 
-use crate::support::{assert_expected_messages, borrowed, cstr, expect_message, owned, Suite};
+use crate::support::{assert_expected_messages, cstr, expect_message, owned, Suite};
 use gtk4::ffi as gtk;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::theme::fonts::{fonts_family, fonts_reset, fonts_set};
@@ -176,15 +176,12 @@ fn resolve_of(s: &str) -> Option<String> {
     text_tags_resolve(s)
 }
 
-fn st(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: a static string of the palette or fonts
-    unsafe { borrowed(p) }
+fn st(text: &std::ffi::CStr) -> Option<&str> {
+    text.to_str().ok()
 }
 
 fn set_color(role: &str, value: &str) {
-    let v = cstr(value);
-    // SAFETY: a C string
-    unsafe { palette_set(pal(role), v.as_ptr()) };
+    palette_set(pal(role), value.as_bytes());
 }
 
 fn buffer() -> *mut gtk::GtkTextBuffer {

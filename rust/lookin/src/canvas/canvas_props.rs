@@ -183,8 +183,7 @@ unsafe extern "C" fn on_preview_draw(area: *mut gtk::GtkDrawingArea, cr: *mut ca
     let kind = get_int(area.cast(), c"kind");
     let value = get_int(area.cast(), c"value");
     if kind == PREVIEW_WIDTH {
-        let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-        palette_rgb(PAL_FG as c_int, &mut r, &mut g, &mut b);
+        let (r, g, b) = palette_rgb(PAL_FG as c_int);
         cairo::cairo_set_source_rgb(cr, r, g, b);
         cairo::cairo_set_line_width(cr, value as f64);
         cairo::cairo_set_line_cap(cr, cairo::LINE_CAP_ROUND);

@@ -83,8 +83,7 @@ unsafe extern "C" fn chart_free(data: *mut c_void) {
 }
 
 unsafe fn set_color(cr: *mut cairo::cairo_t, role: usize, alpha: f64) {
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    palette_rgb(role as c_int, &mut r, &mut g, &mut b);
+    let (r, g, b) = palette_rgb(role as c_int);
     cairo::cairo_set_source_rgba(cr, r, g, b, alpha);
 }
 

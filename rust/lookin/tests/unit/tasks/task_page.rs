@@ -140,9 +140,7 @@ fn rows(page: *mut GtkWidget) -> c_uint {
 
 /// fmt with %s for the subtle colour (each one)
 fn sub(fmt: &str) -> String {
-    // SAFETY: a valid role
-    let subtle = unsafe { borrowed(palette_color(PAL_FG_SUBTLE as c_int)) }.unwrap();
-    fmt.replace("%s", subtle)
+    fmt.replace("%s", palette_color(PAL_FG_SUBTLE as c_int).as_str())
 }
 
 #[track_caller]

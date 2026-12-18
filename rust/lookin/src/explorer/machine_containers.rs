@@ -317,7 +317,7 @@ unsafe fn append_container_row(parent: Row, c: &Container) {
     let state = if running { ctr_static("container", "running") } else { ctr_static("container", "stopped") };
     let text = gffi::g_strdup_printf(c"%s \xc2\xb7 %s".as_ptr(), c.image.as_ptr(), state);
     let badge = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
-                                              palette_color(if running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as c_int), text);
+                                              palette_color(if running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as c_int).as_ptr(), text);
     explorer_row_set_badge(row, badge);
     gffi::g_free(badge.cast());
     gffi::g_free(text.cast());
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn machine_containers_append(machine_row: Row, app: *mut A
             continue;
         }
         let list = list.unwrap_or_default();
-        let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int),
+        let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int).as_ptr(),
                                           list.len() as c_uint);
         explorer_row_set_badge(group, count);
         gffi::g_free(count.cast());

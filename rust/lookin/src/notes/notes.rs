@@ -238,7 +238,7 @@ unsafe fn apply_note_icon(row: *mut ExplorerRow, type_: c_int) {
 
 /// A count in the faint colour
 unsafe fn count_badge(n: c_uint) -> *mut c_char {
-    gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int), n)
+    gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int).as_ptr(), n)
 }
 
 pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut AppData) {
@@ -283,7 +283,7 @@ pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut App
                 };
                 let type_badge = if *badge != 0 {
                     gffi::g_markup_printf_escaped(c"<span foreground=\"%s\" size=\"small\">%s</span>".as_ptr(),
-                                                  palette_color(badge_role as c_int), badge)
+                                                  palette_color(badge_role as c_int).as_ptr(), badge)
                 } else {
                     gffi::g_strdup(c"".as_ptr())
                 };
@@ -317,7 +317,7 @@ pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut App
             let origin = if (*tnote).original_nb.is_null() { c"General".as_ptr() } else { (*tnote).original_nb as *const c_char };
             let origin_badge =
                 gffi::g_markup_printf_escaped(tr_static("<span foreground=\"%s\" size=\"small\">from %s</span>"),
-                                              palette_color(PAL_FG_FAINT as c_int), origin);
+                                              palette_color(PAL_FG_FAINT as c_int).as_ptr(), origin);
             let row = explorer_row_append(trash_row, c"trash_note".as_ptr(), (*tnote).title, (*tnote).title, (*tnote).path);
             apply_note_icon(row, (*tnote).type_);
             explorer_row_set_badge(row, origin_badge);

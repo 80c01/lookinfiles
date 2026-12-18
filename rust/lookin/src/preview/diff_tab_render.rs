@@ -99,8 +99,7 @@ pub unsafe extern "C" fn diff_gutter_pane_refresh(gp: *mut DiffGutterPane) {
 }
 
 unsafe fn source_role(cr: *mut cairo::cairo_t, role: usize) {
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    palette_rgb(role as c_int, &mut r, &mut g, &mut b);
+    let (r, g, b) = palette_rgb(role as c_int);
     cairo::cairo_set_source_rgb(cr, r, g, b);
 }
 
@@ -134,8 +133,7 @@ unsafe extern "C" fn gutter_draw(_area: *mut gtk::GtkDrawingArea, cr: *mut cairo
     let bottom = vis.y + vis.height;
 
     let layout = gtk::gtk_widget_create_pango_layout((*gp).view, c"".as_ptr());
-    let (mut fg_r, mut fg_g, mut fg_b) = (0.0, 0.0, 0.0);
-    palette_rgb(PAL_FG_SUBTLE as c_int, &mut fg_r, &mut fg_g, &mut fg_b);
+    let (fg_r, fg_g, fg_b) = palette_rgb(PAL_FG_SUBTLE as c_int);
 
     let is_right = (*gp).is_right != 0;
     let mut line = first;

@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 17599 | -2742 |
-| raw_ptr | 38798 | 32782 | -6016 |
-| extern_fn | 6957 | 6016 | -941 |
+| unsafe | 20341 | 17563 | -2778 |
+| raw_ptr | 38798 | 32762 | -6036 |
+| extern_fn | 6957 | 6005 | -952 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -117,9 +117,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 18.5 %
+## Step 4: layer 1 (foundation): 18.8 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 6927 now). 53 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 6902 now). 54 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -195,7 +195,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | git/git_stash_tags.rs | 14 | 14 | 104 | 104 |  |
 | git/git_state.rs | 16 | 16 | 32 | 32 |  |
 | git/git_stats.rs | 12 | 12 | 71 | 71 |  |
-| git/git_utils.rs | 36 | 38 | 227 | 228 | in progress |
+| git/git_utils.rs | 36 | 37 | 227 | 228 | in progress |
 | git/git_worktree.rs | 15 | 15 | 112 | 112 |  |
 | git/git_worktree_remote.rs | 9 | 9 | 37 | 37 |  |
 | jupyter/ipynb_doc.rs | 47 | 47 | 87 | 87 |  |
@@ -251,7 +251,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | theme/file_type_icons.rs | 2 | 0 | 4 | 0 | safe |
 | theme/fonts.rs | 3 | 0 | 8 | 0 | safe |
 | theme/image_theme.rs | 3 | 0 | 6 | 0 | safe |
-| theme/palette.rs | 6 | 6 | 18 | 18 |  |
+| theme/palette.rs | 6 | 0 | 18 | 0 | safe |
 | theme/text_tags.rs | 8 | 7 | 34 | 31 | in progress |
 | theme/theme_store.rs | 31 | 31 | 191 | 191 |  |
 | vim/vim_engine.rs | 87 | 87 | 49 | 49 |  |

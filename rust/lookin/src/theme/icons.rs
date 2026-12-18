@@ -638,11 +638,10 @@ fn coloured_paintable(gicon: *mut gio::GIcon, color: &[u8]) -> *mut gdkffi::GdkP
             );
             *p.imp().icon.borrow_mut() = Some(glib::translate::from_glib_full(icon));
         }
-        let role_name = cstring(&[b"icon_".as_slice(), color].concat());
-        let mut role = crate::theme::palette::PAL_FG as c_int;
-        palette_lookup(role_name.as_ptr(), &mut role);
+        let role_name = [b"icon_".as_slice(), color].concat();
+        let role = palette_lookup(&role_name).unwrap_or(crate::theme::palette::PAL_FG) as c_int;
         let mut rgba = gdkffi::GdkRGBA { red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0 };
-        if gdkffi::gdk_rgba_parse(&mut rgba, palette_color(role)) == 0 {
+        if gdkffi::gdk_rgba_parse(&mut rgba, palette_color(role).as_ptr()) == 0 {
             rgba = gdkffi::GdkRGBA { red: 0.5, green: 0.5, blue: 0.5, alpha: 1.0 };
         }
         p.imp().color.set([rgba.red, rgba.green, rgba.blue, rgba.alpha]);

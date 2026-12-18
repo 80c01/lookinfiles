@@ -215,7 +215,7 @@ unsafe extern "C" fn on_choice_bind(_f: *mut gtk::GtkSignalListItemFactory, item
         c"".as_ptr()
     };
     let markup = gffi::g_markup_printf_escaped(c"<b>%s</b>  <span foreground=\"%s\">%s</span>".as_ptr(), def.label.as_ptr(),
-                                               palette_color(PAL_FG_SUBTLE as c_int), where_);
+                                               palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), where_);
     gtk::gtk_label_set_markup(gtk::gtk_list_item_get_child(item).cast(), markup);
     gffi::g_free(markup.cast());
 }

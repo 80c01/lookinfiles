@@ -32,8 +32,7 @@ const LANE_COLORS: [usize; 8] = [PAL_ACCENT_FG, PAL_GIT_ADDED, PAL_ICON_ORANGE, 
                                  PAL_ICON_PINK, PAL_DIFF_HUNK_FG, PAL_ICON_YELLOW];
 
 unsafe fn set_lane_color(cr: *mut cairo::cairo_t, color: c_uint) {
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    palette_rgb(LANE_COLORS[color as usize % LANE_COLORS.len()] as c_int, &mut r, &mut g, &mut b);
+    let (r, g, b) = palette_rgb(LANE_COLORS[color as usize % LANE_COLORS.len()] as c_int);
     cairo::cairo_set_source_rgb(cr, r, g, b);
 }
 

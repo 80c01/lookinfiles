@@ -290,12 +290,12 @@ fn list() {
     remove_dir(&dir);
 }
 
-fn color(name: &str) -> Option<&'static str> {
-    s(palette_color(pal(name)))
+fn color(name: &str) -> Option<String> {
+    Some(palette_color(pal(name)).as_str().to_owned())
 }
 
 fn default_color(name: &str) -> Option<&'static str> {
-    s(palette_default(pal(name)))
+    palette_default(pal(name)).to_str().ok()
 }
 
 fn apply_inheritance() {
@@ -308,9 +308,9 @@ fn apply_inheritance() {
     assert!(themes.apply("Child", Some(&mut dark), Some(&mut error)));
     no_error(error);
     assert!(dark == 0); // inherited
-    assert_eq!(color("fg"), Some("#111111"));
-    assert_eq!(color("accent"), Some("#333333"));
-    assert_eq!(color("bg_window"), default_color("bg_window"));
+    assert_eq!(color("fg").as_deref(), Some("#111111"));
+    assert_eq!(color("accent").as_deref(), Some("#333333"));
+    assert_eq!(color("bg_window").as_deref(), default_color("bg_window"));
     assert_eq!(fonts_family(FONT_CODE), "Hack");
     assert_eq!(fonts_size(FONT_CODE), 15);
     assert_eq!(fonts_size(FONT_UI), 13);
@@ -318,7 +318,7 @@ fn apply_inheritance() {
     // Back to the default: everything reset
     assert!(themes.apply(THEME_DEFAULT_NAME, Some(&mut dark), None));
     assert!(dark != 0);
-    assert_eq!(color("fg"), default_color("fg"));
+    assert_eq!(color("fg").as_deref(), default_color("fg"));
     assert_eq!(fonts_size(FONT_CODE), 13);
     drop(themes);
     remove_dir(&dir);
@@ -341,7 +341,7 @@ fn apply_errors() {
     assert!(!themes.apply("Nope", None, Some(&mut error)));
     clear_error(&mut error);
     // Nothing changed
-    assert_eq!(color("fg"), default_color("fg"));
+    assert_eq!(color("fg").as_deref(), default_color("fg"));
     drop(themes);
     remove_dir(&dir);
 }
@@ -356,11 +356,8 @@ fn save_round_trip() {
     let dir = make_dir();
     palette_reset();
     fonts_reset();
-    // SAFETY: C strings
-    unsafe {
-        palette_set(pal("accent"), c"#abcdef".as_ptr());
-        fonts_set(FONT_UI, Some(b"Ubuntu, sans-serif"), 15);
-    }
+    palette_set(pal("accent"), b"#abcdef");
+    fonts_set(FONT_UI, Some(b"Ubuntu, sans-serif"), 15);
     let mut error = null_mut();
     let path = save_current(&dir, "My  Theme!", false, &mut error);
     no_error(error);
@@ -372,7 +369,7 @@ fn save_round_trip() {
     let mut dark = 1;
     assert!(themes.apply("My  Theme!", Some(&mut dark), None));
     assert!(dark == 0);
-    assert_eq!(color("accent"), Some("#abcdef"));
+    assert_eq!(color("accent").as_deref(), Some("#abcdef"));
     assert_eq!(fonts_family(FONT_UI), "Ubuntu, sans-serif");
     assert_eq!(fonts_size(FONT_UI), 15);
     assert_eq!(save_current(&dir, "  ", true, &mut error), None);
@@ -454,9 +451,7 @@ fn channel(c: f64) -> f64 {
 }
 
 fn luminance(role: c_int) -> f64 {
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    // SAFETY: three out values
-    unsafe { palette_rgb(role, &mut r, &mut g, &mut b) };
+    let (r, g, b) = palette_rgb(role);
     0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
 }
 
@@ -491,8 +486,8 @@ fn assert_readable(themes: &Themes, name: &str) {
         assert!(
             c >= min,
             "{name}: {:?} on {:?} is {c:.2}:1 (needs {min:.1})",
-            s(palette_name(pal(text))),
-            s(palette_name(pal(background)))
+            palette_name(pal(text)),
+            palette_name(pal(background))
         );
     }
 }

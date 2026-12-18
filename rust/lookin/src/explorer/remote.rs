@@ -144,15 +144,15 @@ unsafe fn remote_append_machine_row(parent: Row, app: *mut AppData, rm: *mut Rem
     let status_markup = if (*rm).is_connected != FALSE {
         gffi::g_markup_printf_escaped(
             c"<span foreground=\"%s\" weight=\"bold\">\u{25cf} %s</span>  <span foreground=\"%s\">(%s:%d)</span>".as_ptr(),
-            palette_color(PAL_SUCCESS as c_int),
+            palette_color(PAL_SUCCESS as c_int).as_ptr(),
             tr_static("Connected"),
-            palette_color(PAL_FG_SUBTLE as c_int),
+            palette_color(PAL_FG_SUBTLE as c_int).as_ptr(),
             target,
             (*rm).port,
         )
     } else {
         gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s:%d</span>".as_ptr(),
-                                      palette_color(PAL_FG_SUBTLE as c_int), target, (*rm).port)
+                                      palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), target, (*rm).port)
     };
     // The row path holds the machine id (see remote_get_selected())
     let name = if (*rm).name.is_null() { (*rm).host } else { (*rm).name };
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn remote_append_rows(root: Row, app: *mut AppData) {
         let n = remote_folder_count(app, folder);
         if n > 0 {
             let badge = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(),
-                                              palette_color(PAL_FG_FAINT as c_int), n);
+                                              palette_color(PAL_FG_FAINT as c_int).as_ptr(), n);
             explorer_row_set_badge(row, badge);
             gffi::g_free(badge.cast());
         }

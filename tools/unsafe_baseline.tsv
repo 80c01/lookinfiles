@@ -1,11 +1,11 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17599	32782	6016	0	0	262
+# total	17563	32762	6005	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
 rust/lookin/src/canvas/canvas_clip.rs	20	52	10	0	0	0
-rust/lookin/src/canvas/canvas_crop.rs	27	54	15	0	0	0
+rust/lookin/src/canvas/canvas_crop.rs	26	54	15	0	0	0
 rust/lookin/src/canvas/canvas_doc.rs	52	184	30	0	0	0
 rust/lookin/src/canvas/canvas_doc_export.rs	4	11	3	0	0	0
 rust/lookin/src/canvas/canvas_drag.rs	36	74	17	0	0	0
@@ -25,7 +25,7 @@ rust/lookin/src/canvas/canvas_page_private.rs	28	68	23	0	0	0
 rust/lookin/src/canvas/canvas_preview.rs	4	9	3	0	0	0
 rust/lookin/src/canvas/canvas_props.rs	33	90	17	0	0	0
 rust/lookin/src/canvas/canvas_rotate.rs	13	24	8	0	0	0
-rust/lookin/src/canvas/canvas_rough_draw.rs	13	16	2	0	0	0
+rust/lookin/src/canvas/canvas_rough_draw.rs	12	16	2	0	0	0
 rust/lookin/src/canvas/canvas_table.rs	17	32	12	0	0	0
 rust/lookin/src/canvas/canvas_table_bar.rs	9	23	8	0	0	1
 rust/lookin/src/canvas/canvas_text.rs	19	29	13	0	0	0
@@ -234,7 +234,7 @@ rust/lookin/src/git/git_stats.rs	12	71	13	0	0	0
 rust/lookin/src/git/git_stats_charts.rs	24	44	7	0	0	1
 rust/lookin/src/git/git_stats_view.rs	20	48	11	0	0	0
 rust/lookin/src/git/git_tab.rs	24	66	16	0	0	0
-rust/lookin/src/git/git_utils.rs	38	228	21	0	0	0
+rust/lookin/src/git/git_utils.rs	37	228	21	0	0	0
 rust/lookin/src/git/git_utils_show.rs	8	78	2	0	0	0
 rust/lookin/src/git/git_worktree.rs	15	112	7	0	0	0
 rust/lookin/src/git/git_worktree_remote.rs	9	37	6	0	0	0
@@ -362,7 +362,6 @@ rust/lookin/src/terminal/vt_screen.rs	17	25	15	0	0	0
 rust/lookin/src/test_hooks.rs	60	98	2	0	0	1
 rust/lookin/src/theme/icon_sets.rs	9	28	4	0	0	0
 rust/lookin/src/theme/icons.rs	40	78	15	0	0	0
-rust/lookin/src/theme/palette.rs	6	18	11	0	0	0
 rust/lookin/src/theme/text_style.rs	13	69	9	0	0	0
 rust/lookin/src/theme/text_tags.rs	7	31	4	0	0	0
 rust/lookin/src/theme/theme.rs	6	6	4	0	0	0
@@ -425,7 +424,7 @@ rust/lookin/tests/unit/canvas/canvas_crop.rs	16	18	2	0	0	0
 rust/lookin/tests/unit/canvas/canvas_doc.rs	30	18	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_drag.rs	19	17	1	0	0	0
 rust/lookin/tests/unit/canvas/canvas_draw.rs	16	17	0	0	0	0
-rust/lookin/tests/unit/canvas/canvas_export.rs	11	8	0	0	0	0
+rust/lookin/tests/unit/canvas/canvas_export.rs	10	8	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_float.rs	14	16	3	0	0	1
 rust/lookin/tests/unit/canvas/canvas_format_bar.rs	16	21	6	0	0	0
 rust/lookin/tests/unit/canvas/canvas_geometry.rs	15	1	0	0	0	0
@@ -439,7 +438,7 @@ rust/lookin/tests/unit/canvas/canvas_page.rs	17	8	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_preview.rs	4	6	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_props.rs	24	30	6	0	0	0
 rust/lookin/tests/unit/canvas/canvas_rotate.rs	8	4	0	0	0	0
-rust/lookin/tests/unit/canvas/canvas_rough_draw.rs	24	9	0	0	0	0
+rust/lookin/tests/unit/canvas/canvas_rough_draw.rs	23	9	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_table.rs	10	15	1	0	0	0
 rust/lookin/tests/unit/canvas/canvas_table_bar.rs	11	13	1	0	0	0
 rust/lookin/tests/unit/canvas/canvas_text.rs	18	22	0	0	0	0
@@ -455,7 +454,7 @@ rust/lookin/tests/unit/chrome/new_tab_menu.rs	14	16	0	0	0	0
 rust/lookin/tests/unit/chrome/preferences.rs	20	23	3	0	0	0
 rust/lookin/tests/unit/chrome/sidebar.rs	39	27	4	0	0	1
 rust/lookin/tests/unit/chrome/status_bar.rs	56	37	5	0	0	1
-rust/lookin/tests/unit/chrome/themes.rs	51	48	8	0	0	1
+rust/lookin/tests/unit/chrome/themes.rs	50	48	8	0	0	1
 rust/lookin/tests/unit/chrome/topbar.rs	39	35	4	0	0	1
 rust/lookin/tests/unit/chrome/ui.rs	12	11	3	0	0	0
 rust/lookin/tests/unit/chrome/user_guide.rs	8	3	0	0	0	0
@@ -632,11 +631,8 @@ rust/lookin/tests/unit/jupyter/ipynb_tagbar.rs	9	6	0	0	0	0
 rust/lookin/tests/unit/latex/latex_build.rs	15	12	3	0	0	0
 rust/lookin/tests/unit/latex/latex_sync.rs	37	13	0	0	0	0
 rust/lookin/tests/unit/mail/mail.rs	4	7	0	0	0	0
-rust/lookin/tests/unit/markup/html_tags.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/markup/markdown.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/markup/markdown_link.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/markup/markdown_table.rs	1	1	0	0	0	0
-rust/lookin/tests/unit/markup/math_paintable.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/markup/md_out.rs	5	1	0	0	0	0
 rust/lookin/tests/unit/markup/md_show.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/markup/rich_parse.rs	8	6	0	0	0	0
@@ -683,8 +679,8 @@ rust/lookin/tests/unit/preview/pdf.rs	54	27	1	0	0	0
 rust/lookin/tests/unit/preview/preview_busy.rs	23	22	2	0	0	0
 rust/lookin/tests/unit/preview/preview_cache.rs	10	8	1	0	0	0
 rust/lookin/tests/unit/preview/preview_doc.rs	47	10	0	0	0	0
-rust/lookin/tests/unit/preview/preview_doc_view.rs	51	41	0	0	0	0
-rust/lookin/tests/unit/preview/preview_folding.rs	40	17	1	0	0	0
+rust/lookin/tests/unit/preview/preview_doc_view.rs	50	41	0	0	0	0
+rust/lookin/tests/unit/preview/preview_folding.rs	39	17	1	0	0	0
 rust/lookin/tests/unit/preview/preview_formats.rs	12	9	0	0	0	0
 rust/lookin/tests/unit/preview/preview_full.rs	25	21	2	0	0	0
 rust/lookin/tests/unit/preview/preview_location.rs	24	11	1	0	0	0
@@ -750,8 +746,8 @@ rust/lookin/tests/unit/sysmon/sysmon_procs.rs	27	24	0	0	0	0
 rust/lookin/tests/unit/sysmon/sysmon_tab.rs	20	29	0	0	0	0
 rust/lookin/tests/unit/tasks/task_detect.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/tasks/task_latex.rs	2	0	0	0	0	0
-rust/lookin/tests/unit/tasks/task_page.rs	30	41	2	0	0	0
-rust/lookin/tests/unit/tasks/task_picker.rs	23	16	0	0	0	0
+rust/lookin/tests/unit/tasks/task_page.rs	29	41	2	0	0	0
+rust/lookin/tests/unit/tasks/task_picker.rs	22	16	0	0	0	0
 rust/lookin/tests/unit/tasks/task_remote.rs	18	12	4	0	0	0
 rust/lookin/tests/unit/tasks/task_run.rs	20	23	1	0	0	0
 rust/lookin/tests/unit/terminal/term_layout.rs	34	29	2	0	0	0
@@ -761,17 +757,16 @@ rust/lookin/tests/unit/terminal/vt_pty.rs	13	25	3	0	0	0
 rust/lookin/tests/unit/terminal/vt_screen.rs	18	2	0	0	0	0
 rust/lookin/tests/unit/theme/icon_sets.rs	7	1	0	0	0	0
 rust/lookin/tests/unit/theme/icons.rs	16	4	0	0	0	0
-rust/lookin/tests/unit/theme/palette.rs	7	1	0	0	0	0
-rust/lookin/tests/unit/theme/text_style.rs	19	22	0	0	0	0
-rust/lookin/tests/unit/theme/text_tags.rs	12	19	0	0	0	0
-rust/lookin/tests/unit/theme/theme.rs	11	2	1	0	0	0
-rust/lookin/tests/unit/theme/theme_store.rs	30	26	0	0	0	0
+rust/lookin/tests/unit/theme/text_style.rs	17	22	0	0	0	0
+rust/lookin/tests/unit/theme/text_tags.rs	10	18	0	0	0	0
+rust/lookin/tests/unit/theme/theme.rs	10	2	1	0	0	0
+rust/lookin/tests/unit/theme/theme_store.rs	28	26	0	0	0	0
 rust/lookin/tests/unit/vim/vim_engine.rs	69	30	12	0	0	0
 rust/lookin/tests/unit/vim/vim_ex.rs	8	6	0	0	0	0
 rust/lookin/tests/unit/vim/vim_motion.rs	9	2	0	0	0	0
 rust/lookin/tests/unit/vim/vim_parse.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/vim/vim_regex.rs	6	5	0	0	0	0
-rust/lookin/tests/unit/widgets/add_button.rs	5	2	0	0	0	0
+rust/lookin/tests/unit/widgets/add_button.rs	3	2	0	0	0	0
 rust/lookin/tests/unit/widgets/after_frame.rs	22	18	8	0	0	1
 rust/lookin/tests/unit/widgets/color_column.rs	12	12	0	0	0	0
 rust/lookin/tests/unit/widgets/dialog.rs	17	20	4	0	0	1
@@ -779,7 +774,7 @@ rust/lookin/tests/unit/widgets/diff_gutter.rs	23	53	3	0	0	0
 rust/lookin/tests/unit/widgets/filler_lines.rs	9	11	0	0	0	0
 rust/lookin/tests/unit/widgets/focus_route.rs	47	53	9	0	0	2
 rust/lookin/tests/unit/widgets/frame_watch.rs	7	9	5	0	0	1
-rust/lookin/tests/unit/widgets/histogram.rs	13	13	2	0	0	0
+rust/lookin/tests/unit/widgets/histogram.rs	12	13	2	0	0	0
 rust/lookin/tests/unit/widgets/icon_picker.rs	12	15	1	0	0	0
 rust/lookin/tests/unit/widgets/minimap.rs	15	17	1	0	0	0
 rust/lookin/tests/unit/widgets/outline_pane.rs	46	35	7	0	0	0

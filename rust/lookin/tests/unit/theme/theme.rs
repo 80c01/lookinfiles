@@ -8,7 +8,7 @@
 //! temporary one. Needs a display: skipped without one.
 
 use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
+use crate::support::{cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use lookin::theme::fonts::fonts_expand;
 use lookin::theme::palette::{palette_color, ROLES};
@@ -84,9 +84,8 @@ fn color_of(w: *mut g::GtkWidget) -> String {
     }
 }
 
-fn color(role: c_int) -> &'static str {
-    // SAFETY: the palette keeps its strings
-    unsafe { borrowed(palette_color(role)) }.unwrap()
+fn color(role: c_int) -> String {
+    palette_color(role).as_str().to_owned()
 }
 
 /// The colour of role as gdk_rgba_to_string() gives it

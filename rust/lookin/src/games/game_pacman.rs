@@ -414,8 +414,7 @@ unsafe extern "C" fn pac_tick(user_data: *mut c_void) -> Gboolean {
 }
 
 unsafe fn rgb_of(role: usize) -> (f64, f64, f64) {
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    palette_rgb(role as c_int, &mut r, &mut g, &mut b);
+    let (r, g, b) = palette_rgb(role as c_int);
     (r, g, b)
 }
 

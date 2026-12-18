@@ -7,7 +7,7 @@
 //! without one.
 
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, iterate, Suite};
+use crate::support::{cstr, iterate, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
@@ -307,11 +307,8 @@ fn marks() {
     assert!(tagged(&f, "fold_cursor_line", 31));
     assert!(!tagged(&f, "fold_cursor_line", 32));
     // Their colours: the block background, the hover one
-    // SAFETY: palette strings live for the program
-    unsafe {
-        assert_eq!(Some(tag_background(&f, "fold_scope").as_str()), borrowed(palette_color(pal("bg_block"))));
-        assert_eq!(Some(tag_background(&f, "fold_cursor_line").as_str()), borrowed(palette_color(pal("bg_hover"))));
-    }
+    assert_eq!(tag_background(&f, "fold_scope"), palette_color(pal("bg_block")).as_str());
+    assert_eq!(tag_background(&f, "fold_cursor_line"), palette_color(pal("bg_hover")).as_str());
     // The cursor line tag above all others
     let line = lookup(&f, "fold_cursor_line");
     // SAFETY: a live tag and buffer

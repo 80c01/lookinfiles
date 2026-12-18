@@ -367,7 +367,7 @@ unsafe fn set_badge(row: *mut ExplorerRow, glyph: &CStr, text: *const c_char) {
     (*row).glyph = glib::g_strdup(glyph.as_ptr());
     glib::g_free((*row).badge.cast());
     (*row).badge = glib::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
-                                                 palette_color(PAL_ACCENT_FG as c_int), text);
+                                                 palette_color(PAL_ACCENT_FG as c_int).as_ptr(), text);
 }
 
 unsafe fn game_row(parent: *mut ExplorerRow, name: &CStr, label: *const c_char, path: &CStr, genre: *const c_char)

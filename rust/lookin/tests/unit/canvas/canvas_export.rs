@@ -75,9 +75,7 @@ fn load(path: &Path) -> *mut px::GdkPixbuf {
 }
 
 fn bg() -> (i32, i32, i32) {
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    // SAFETY: valid locations
-    unsafe { palette_rgb(PAL_BG_VIEW, &mut r, &mut g, &mut b) };
+    let (r, g, b) = palette_rgb(PAL_BG_VIEW);
     ((r * 255.0 + 0.5) as i32, (g * 255.0 + 0.5) as i32, (b * 255.0 + 0.5) as i32)
 }
 

@@ -241,14 +241,13 @@ unsafe extern "C" fn on_draw_cores(_area: *mut gtk::GtkDrawingArea, cr: *mut cai
     }
     let gap = if n > 32 { 1.0 } else { 2.0 };
     let w = ((width as f64 - gap * (n - 1) as f64) / n as f64).max(1.0);
-    let (mut r, mut g, mut b) = (0.0, 0.0, 0.0);
-    palette_rgb(PAL_BG_INPUT as c_int, &mut r, &mut g, &mut b);
+    let (mut r, mut g, mut b) = palette_rgb(PAL_BG_INPUT as c_int);
     cairo::cairo_set_source_rgb(cr, r, g, b);
     for i in 0..n {
         cairo::cairo_rectangle(cr, (w + gap) * i as f64, 0.0, w, height as f64);
     }
     cairo::cairo_fill(cr);
-    palette_rgb(PAL_ACCENT_FG as c_int, &mut r, &mut g, &mut b);
+    (r, g, b) = palette_rgb(PAL_ACCENT_FG as c_int);
     cairo::cairo_set_source_rgb(cr, r, g, b);
     for (i, value) in st.core_values.iter().enumerate() {
         let v = value.clamp(0.0, 100.0) / 100.0;

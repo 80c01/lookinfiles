@@ -417,9 +417,8 @@ unsafe fn draw_playing_card(cr: *mut cairo::cairo_t, x: f32, y: f32, w: f32, h: 
     cairo::cairo_stroke(cr);
 
     // Suit and rank colours: hearts and diamonds red, spades and clubs dark
-    let (mut tr, mut tg, mut tb) = (0.0, 0.0, 0.0);
     let role = if is_red(c) { PAL_ICON_RED } else { PAL_ANSI_BLACK };
-    palette_rgb(role as c_int, &mut tr, &mut tg, &mut tb);
+    let (tr, tg, tb) = palette_rgb(role as c_int);
     cairo::cairo_set_source_rgb(cr, tr, tg, tb);
 
     let layout: *mut pango::PangoLayout = pango_cairo_create_layout(cr.cast()).cast();

@@ -299,8 +299,7 @@ fn current_name() -> String {
 }
 
 fn bg_view() -> String {
-    // SAFETY: the palette's colour
-    unsafe { borrowed(palette_color(PAL_BG_VIEW as c_int)) }.unwrap().to_owned()
+    palette_color(PAL_BG_VIEW as c_int).as_str().to_owned()
 }
 
 /// themes_apply(): its result; with_error: the error asked (and freed)

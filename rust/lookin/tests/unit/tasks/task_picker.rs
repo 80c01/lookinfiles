@@ -223,8 +223,7 @@ fn show() {
     // The rows: label in bold, the command, else the folder when not the project's
     spin(100);
     let rows = [("make", ""), ("make test", "/p/proj/sub"), ("Fast &lt;b&gt;", "./run --fast")];
-    // SAFETY: the colour is a static string
-    let subtle = unsafe { borrowed(palette_color(PAL_FG_SUBTLE as c_int)) }.unwrap();
+    let subtle = palette_color(PAL_FG_SUBTLE as c_int);
     for (label, detail) in rows {
         let want = format!("<b>{label}</b>  <span foreground=\"{subtle}\">{detail}</span>");
         assert!(has_label(d, &want));

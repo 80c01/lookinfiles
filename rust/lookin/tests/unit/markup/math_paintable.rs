@@ -109,8 +109,7 @@ fn colour() {
     if no_display() {
         return;
     }
-    // SAFETY: a valid role and colour string
-    assert!(unsafe { palette_set(pal("fg_text"), c"#ff0000".as_ptr()) } != 0);
+    assert!(palette_set(pal("fg_text"), b"#ff0000"));
     // a fraction bar: solid pixels
     let p = new(None, "\\frac{WWW}{WWW}", true, 40.0, None);
     let mut s = draw(&p);

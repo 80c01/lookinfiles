@@ -88,11 +88,11 @@ unsafe fn append_disk_row(parent: Row, v: &DiskVolume) {
     if let Some(path) = &v.path {
         if *path != v.name {
             badge = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
-                                                  palette_color(PAL_FG_SUBTLE as c_int), path.as_ptr());
+                                                  palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), path.as_ptr());
         }
     } else {
         badge = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
-                                              palette_color(PAL_FG_FAINT as c_int), tr("not mounted").as_ptr());
+                                              palette_color(PAL_FG_FAINT as c_int).as_ptr(), tr("not mounted").as_ptr());
     }
     if !badge.is_null() {
         explorer_row_set_badge(row, badge);
@@ -122,11 +122,11 @@ pub unsafe extern "C" fn local_machine_append_row(parent: Row, app: *mut AppData
     let badge = if local_machine_is_current(app) != FALSE {
         gffi::g_markup_printf_escaped(
             c"<span foreground=\"%s\" weight=\"bold\">\xe2\x97\x8f %s</span>  <span foreground=\"%s\">(%s)</span>".as_ptr(),
-            palette_color(PAL_SUCCESS as c_int), this.as_ptr(), palette_color(PAL_FG_SUBTLE as c_int),
+            palette_color(PAL_SUCCESS as c_int).as_ptr(), this.as_ptr(), palette_color(PAL_FG_SUBTLE as c_int).as_ptr(),
             gffi::g_get_user_name())
     } else {
         gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s (%s)</span>".as_ptr(),
-                                      palette_color(PAL_FG_SUBTLE as c_int), this.as_ptr(), gffi::g_get_user_name())
+                                      palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), this.as_ptr(), gffi::g_get_user_name())
     };
     explorer_row_set_badge(row, badge);
     gffi::g_free(badge.cast());
@@ -134,7 +134,7 @@ pub unsafe extern "C" fn local_machine_append_row(parent: Row, app: *mut AppData
     let label = tr("Disks");
     let disks_row = explorer_row_append_container(row, LOCAL_DISKS_ROW.as_ptr(), label.as_ptr(), label.as_ptr(), c"".as_ptr());
     explorer_row_set_glyph(disks_row, c"root".as_ptr());
-    let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int),
+    let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int).as_ptr(),
                                       disks.len() as c_uint);
     explorer_row_set_badge(disks_row, count);
     gffi::g_free(count.cast());

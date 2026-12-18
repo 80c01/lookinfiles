@@ -399,7 +399,7 @@ unsafe fn bm_append_children(app: *mut AppData, parent: *mut ExplorerRow, pos: &
             explorer_row_set_glyph(row, icon);
             if count > 0 {
                 let badge = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(),
-                                                  palette_color(PAL_FG_FAINT as c_int), count as c_uint);
+                                                  palette_color(PAL_FG_FAINT as c_int).as_ptr(), count as c_uint);
                 explorer_row_set_badge(row, badge);
                 gffi::g_free(badge.cast());
             }
@@ -413,7 +413,7 @@ unsafe fn bm_append_children(app: *mut AppData, parent: *mut ExplorerRow, pos: &
             bookmark_icon_check(app, target.as_ptr());
             let loc = bookmark_display_location(target.as_ptr());
             let badge = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\" size=\"small\">%s</span>".as_ptr(),
-                                                      palette_color(PAL_FG_FAINT as c_int), loc);
+                                                      palette_color(PAL_FG_FAINT as c_int).as_ptr(), loc);
             let row = explorer_row_append(parent, c"bookmark".as_ptr(), name.as_ptr(), name.as_ptr(), target.as_ptr());
             bookmark_icon_apply(row);
             explorer_row_set_badge(row, badge);

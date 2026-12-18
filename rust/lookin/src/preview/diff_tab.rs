@@ -465,11 +465,11 @@ unsafe fn apply_diff_result(dt: *mut DiffTab, doc: *mut SideDiffDoc, error_msg: 
         let markup = glib::g_markup_printf_escaped(
             c"<span foreground=\"%s\">+%u</span>  <span foreground=\"%s\">-%u</span>  <span foreground=\"%s\">· %u %s%s</span>"
                 .as_ptr(),
-            palette_color(PAL_DIFF_ADDED_FG as c_int),
+            palette_color(PAL_DIFF_ADDED_FG as c_int).as_ptr(),
             (*doc).added,
-            palette_color(PAL_DIFF_REMOVED_FG as c_int),
+            palette_color(PAL_DIFF_REMOVED_FG as c_int).as_ptr(),
             (*doc).removed,
-            palette_color(PAL_FG_SUBTLE as c_int),
+            palette_color(PAL_FG_SUBTLE as c_int).as_ptr(),
             n_hunks,
             if n_hunks == 1 { tr_static("hunk") } else { tr_static("hunks") },
             if (*doc).truncated { tr_static(" (truncated)") } else { c"".as_ptr() },

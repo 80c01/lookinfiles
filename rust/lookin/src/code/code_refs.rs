@@ -260,7 +260,7 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
         file_type_image_set(icon, if it.icon_name.is_null() { base } else { it.icon_name }, FALSE);
         let m = gffi::g_markup_printf_escaped(c"<b>%s</b>  <span foreground=\"%s\">%s · %u</span>".as_ptr(),
                                               if it.title.is_null() { base } else { it.title },
-                                              palette_color(PAL_FG_SUBTLE as c_int), it.shown, it.count);
+                                              palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), it.shown, it.count);
         gffi::g_free(base.cast());
         m
     } else {
@@ -293,8 +293,8 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
         let after = gffi::g_strndup(line[hit_end..].as_ptr().cast(), to - hit_end);
         let m = gffi::g_markup_printf_escaped(
             c"<span foreground=\"%s\">%5d</span>  %s%s<span background=\"%s\"><b>%s</b></span>%s%s".as_ptr(),
-            palette_color(PAL_FG_SUBTLE as c_int), it.line + 1, if from > 0 { c"…".as_ptr() } else { c"".as_ptr() },
-            before, palette_color(PAL_EDITOR_MATCH as c_int), name, after,
+            palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), it.line + 1, if from > 0 { c"…".as_ptr() } else { c"".as_ptr() },
+            before, palette_color(PAL_EDITOR_MATCH as c_int).as_ptr(), name, after,
             if to < line.len() { c"…".as_ptr() } else { c"".as_ptr() });
         gffi::g_free(after.cast());
         gffi::g_free(name.cast());
@@ -676,7 +676,7 @@ pub(crate) unsafe fn show_references(app: *mut AppData, tab: *mut EditorTab, mes
         hint = gffi::g_strdup_printf(tr_static("%s; Enter opens"), source);
     }
     let tail = gffi::g_markup_printf_escaped(c" <span foreground=\"%s\">(%s)</span>".as_ptr(),
-                                             palette_color(PAL_FG_SUBTLE as c_int), hint);
+                                             palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), hint);
     let markup = gffi::g_strconcat(sentence, tail, null::<c_char>());
     gffi::g_free(tail.cast());
     gffi::g_free(sentence.cast());
@@ -733,7 +733,7 @@ unsafe fn set_search(rp: &mut RefsPage, query: *const c_char, refs: *mut gffi::G
     let warn = if note.is_null() {
         gffi::g_strdup(c"".as_ptr())
     } else {
-        gffi::g_markup_printf_escaped(c" <span foreground=\"%s\">· %s</span>".as_ptr(), palette_color(PAL_WARNING as c_int),
+        gffi::g_markup_printf_escaped(c" <span foreground=\"%s\">· %s</span>".as_ptr(), palette_color(PAL_WARNING as c_int).as_ptr(),
                                       note)
     };
     let bold = gffi::g_markup_printf_escaped(c"<b>%s</b>".as_ptr(), query);
@@ -750,7 +750,7 @@ unsafe fn set_search(rp: &mut RefsPage, query: *const c_char, refs: *mut gffi::G
     gffi::g_free(bold.cast());
     let hint = if n > 0 { gffi::g_strdup_printf(tr_static("%s; Enter opens"), how) } else { gffi::g_strdup(how) };
     let tail = gffi::g_markup_printf_escaped(c" <span foreground=\"%s\">(%s)</span>".as_ptr(),
-                                             palette_color(PAL_FG_SUBTLE as c_int), hint);
+                                             palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), hint);
     gffi::g_free(hint.cast());
     let all = gffi::g_strconcat(markup, warn, tail, null::<c_char>());
     gtk::gtk_label_set_markup(rp.header.cast(), all);
@@ -963,7 +963,7 @@ pub unsafe extern "C" fn code_refs_open(app: *mut AppData, search: Gboolean) -> 
             tr_static("No references yet — press Shift+F12 on a name in an editor tab")
         };
         let markup = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
-                                                   palette_color(PAL_FG_SUBTLE as c_int), empty);
+                                                   palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), empty);
         gtk::gtk_label_set_markup((*rp).header.cast(), markup);
         gffi::g_free(markup.cast());
     }

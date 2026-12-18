@@ -24,7 +24,7 @@ impl ImageTheme {
 
 /// The index of a palette role by its name (bg_view: PAL_BG_VIEW)
 fn r(name: &[u8]) -> usize {
-    palette::lookup(name).unwrap_or(0)
+    palette::palette_lookup(name).unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------
@@ -145,7 +145,7 @@ fn hue_diff(a: f64, b: f64) -> f64 {
 }
 
 fn luminance_hex(hex: &[u8]) -> f64 {
-    let Some(norm) = palette::parse_color(hex) else { return -1.0 };
+    let Some(norm) = palette::palette_parse_color(hex) else { return -1.0 };
     let v = u32::from_str_radix(std::str::from_utf8(&norm[1..7]).unwrap_or("0"), 16).unwrap_or(0);
     0.2126 * to_linear(((v >> 16) & 0xff) as f64 / 255.0) + 0.7152 * to_linear(((v >> 8) & 0xff) as f64 / 255.0) + 0.0722 * to_linear((v & 0xff) as f64 / 255.0)
 }

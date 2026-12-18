@@ -388,7 +388,7 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
     gtk::gtk_label_set_text(label.cast(), if it.label.is_null() { c"".as_ptr() } else { it.label });
     if !it.detail.is_null() && *it.detail != 0 {
         let m = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
-                                              palette_color(PAL_FG_SUBTLE as c_int), it.detail);
+                                              palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), it.detail);
         gtk::gtk_label_set_markup(detail.cast(), m);
         gffi::g_free(m.cast());
         gtk::gtk_widget_set_visible(detail, TRUE);

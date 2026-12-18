@@ -290,8 +290,8 @@ unsafe fn wild_render(st: *mut EditorModeState) {
         }
         let shown = if i == (*st).vim_wild_index {
             glib::g_markup_printf_escaped(c"<span background=\"%s\" foreground=\"%s\">%s</span>".as_ptr(),
-                                          palette_color(PAL_HIGHLIGHT as c_int),
-                                          palette_color(PAL_HIGHLIGHT_FG as c_int), item(i))
+                                          palette_color(PAL_HIGHLIGHT as c_int).as_ptr(),
+                                          palette_color(PAL_HIGHLIGHT_FG as c_int).as_ptr(), item(i))
         } else {
             glib::g_markup_escape_text(item(i), -1)
         };

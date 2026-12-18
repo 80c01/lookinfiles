@@ -362,16 +362,13 @@ unsafe fn parse_theme_group(kf: *mut c_void, t: &mut Theme, error: *mut *mut c_v
 unsafe fn parse_colors_group(kf: *mut c_void, t: &mut Theme, error: *mut *mut c_void) -> bool {
     for key in keys(kf, c"Colors") {
         let v = value(kf, c"Colors", &key);
-        let k = cstring(&key);
-        let mut color = [0 as c_char; 8];
-        if palette_lookup(k.as_ptr(), null_mut()) == 0 {
+        if palette_lookup(&key).is_none() {
             return fail(error, &[&b"[Colors] "[..], &key, b": unknown colour role"].concat());
         }
-        let vc = cstring(&v);
-        if palette_parse_color(vc.as_ptr(), color.as_mut_ptr()) == 0 {
+        let Some(color) = palette_parse_color(&v) else {
             return fail(error, &[&b"[Colors] "[..], &key, b": ", &quoted(&v), b" is not a colour (#rgb or #rrggbb)"].concat());
-        }
-        glib::g_hash_table_replace(t.colors, glib::strdup(&key).cast(), glib::g_strdup(color.as_ptr()).cast());
+        };
+        glib::g_hash_table_replace(t.colors, glib::strdup(&key).cast(), glib::strdup(&color[..7]).cast());
     }
     true
 }
@@ -614,9 +611,8 @@ pub unsafe extern "C" fn theme_store_apply(themes: *mut GPtrArray, name: *const 
             set_icon_set(if set == b"default" { null_mut() } else { glib::strdup(set) });
         }
         for (key, value) in glib::hash_table_pairs(t.colors) {
-            let mut role: c_int = 0;
-            if palette_lookup(key.cast(), &mut role) != 0 {
-                palette_set(role, value.cast());
+            if let Some(role) = palette_lookup(cstr(key.cast()).unwrap_or_default()) {
+                palette_set(role as c_int, cstr(value.cast()).unwrap_or_default());
             }
         }
         for r in 0..FONT_COUNT {
@@ -642,9 +638,9 @@ pub unsafe extern "C" fn theme_store_current_to_ini(name: *const c_char, dark: G
         g_key_file_set_string(kf, c"Theme".as_ptr(), c"icons".as_ptr(), icons);
     }
     for i in 0..PAL_COUNT {
-        g_key_file_set_string(kf, c"Colors".as_ptr(), palette_name(i), palette_color(i));
-        let comment = cstring(&[b" ", cstr(palette_description(i)).unwrap_or_default()].concat());
-        g_key_file_set_comment(kf, c"Colors".as_ptr(), palette_name(i), comment.as_ptr(), null_mut());
+        g_key_file_set_string(kf, c"Colors".as_ptr(), palette_name(i).as_ptr(), palette_color(i).as_ptr());
+        let comment = cstring(&[b" ", palette_description(i).to_bytes()].concat());
+        g_key_file_set_comment(kf, c"Colors".as_ptr(), palette_name(i).as_ptr(), comment.as_ptr(), null_mut());
     }
     for (r, (family_key, size_key)) in FONT_KEYS.iter().enumerate() {
         g_key_file_set_string(kf, c"Fonts".as_ptr(), family_key.as_ptr(), cstring(fonts_family(r as c_int).as_bytes()).as_ptr());
