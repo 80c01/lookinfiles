@@ -191,6 +191,8 @@ pub fn assert_expected_messages() {
     unsafe {
         glib::ffi::g_test_assert_expected_messages_internal(std::ptr::null(), file.as_ptr(), at.line() as i32, c"".as_ptr())
     };
+}
+
 /// The strings of a NULL-terminated vector handed over (freed with
 /// g_strfreev; NULL: None)
 ///
