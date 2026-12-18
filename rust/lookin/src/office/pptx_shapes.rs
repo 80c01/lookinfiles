@@ -7,7 +7,8 @@ use crate::formats::zip_reader::{zip_reader_read, ZipReader};
 use crate::formats::zip_xml::{zip_xml_parse, zip_xml_relationships};
 use crate::glib::{self, cstr, GMarkupParser, GPtrArray, Gboolean};
 use crate::office::odp_geometry::SlidePathStep;
-use crate::office::pptx_build::{LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun};
+use crate::office::pptx_build::{LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun, C_COUNT, C_DK1, KIND_BODY,
+                                 KIND_OTHER, KIND_TITLE, MAX_LEVELS};
 use crate::office::pptx_theme::{Attrs, B_ANCHOR, B_BOTTOM, B_LEFT, B_RIGHT, B_SCALE, B_TOP, B_WRAP, LS_AFTER, LS_ALIGN, LS_BASELINE, LS_BEFORE, LS_BOLD, LS_BULLET, LS_BULLET_COLOR, LS_BULLET_FONT, LS_BULLET_SCALE, LS_COLOR, LS_FONT, LS_INDENT, LS_ITALIC, LS_LINE, LS_MARL, LS_SIZE, LS_STRIKE, LS_UNDERLINE, SCHEME_NAMES, add_c, change_luminance, clamp_c, local, mul_c, parse_color, pptx_ls_clear, pptx_tint, shade, sub_c, u32_of};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
@@ -16,18 +17,8 @@ use crate::office::slide_render::{slide_shape_free, slide_shape_new};
 const MAX_PART: usize = 32 * 1024 * 1024;
 const MAX_PICTURE: usize = 16 * 1024 * 1024;
 const MAX_DEPTH: usize = 96;
-const MAX_LEVELS: usize = 9;
 const EMU_PER_PT: f64 = 12700.0;
 use crate::office::slide_render::SLIDE_NO_COLOR;
-
-// Scheme colours
-const C_DK1: usize = 0;
-const C_COUNT: usize = 12;
-
-
-const KIND_TITLE: usize = 0;
-const KIND_BODY: usize = 1;
-const KIND_OTHER: usize = 2;
 
 // SlideAlign, SlideAnchor, SlideGeometry, SlidePathOp (slide_render.rs)
 use crate::office::slide_render::{SLIDE_ALIGN_CENTER, SLIDE_ALIGN_JUSTIFY, SLIDE_ALIGN_LEFT,
@@ -666,9 +657,9 @@ unsafe extern "C" fn tree_start(_ctx: *mut c_void, name: *const c_char, names: *
     if local.starts_with(b"lvl") && local.ends_with(b"pPr") && local.len() > 3 && (b'1'..=b'9').contains(&local[3]) {
         let lvl = (local[3] - b'1') as usize;
         p.ls = match p.up(1) {
-            b"titleStyle" => &mut (*p.tree).styles[KIND_TITLE][lvl],
-            b"bodyStyle" => &mut (*p.tree).styles[KIND_BODY][lvl],
-            b"otherStyle" => &mut (*p.tree).styles[KIND_OTHER][lvl],
+            b"titleStyle" => &mut (*p.tree).styles[KIND_TITLE as usize][lvl],
+            b"bodyStyle" => &mut (*p.tree).styles[KIND_BODY as usize][lvl],
+            b"otherStyle" => &mut (*p.tree).styles[KIND_OTHER as usize][lvl],
             b"lstStyle" if !s.is_null() && p.cell.is_null() => &mut (*s).lst[lvl],
             _ => null_mut(),
         };

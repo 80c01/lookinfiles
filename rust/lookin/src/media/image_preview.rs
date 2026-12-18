@@ -28,9 +28,7 @@ use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 pub const PREVIEW_ZOOM_MIN: f64 = 0.1;
 pub const PREVIEW_ZOOM_MAX: f64 = 8.0;
 use crate::preview::preview_doc::PREVIEW_DOC_IMAGE_ZOOM_MAX;
-/// fonts.rs
-const FONT_SCALE_TITLE: f64 = 1.2;
-const FONT_SCALE_SMALL: f64 = 0.85;
+use crate::theme::fonts::{FONT_SCALE_SMALL, FONT_SCALE_TITLE};
 use crate::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_PDF};
 
 /// PangoWeight

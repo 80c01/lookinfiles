@@ -7,6 +7,8 @@ use std::ffi::{c_char, c_int};
 include!(concat!(env!("OUT_DIR"), "/palette_roles.rs"));
 
 const COUNT: usize = ROLES.len();
+/// Number of palette roles
+pub const PAL_COUNT: c_int = COUNT as c_int;
 
 /// Current values; an empty entry means the default
 static CURRENT: MainThreadCell<[[u8; 8]; COUNT]> = MainThreadCell(UnsafeCell::new([[0; 8]; COUNT]));

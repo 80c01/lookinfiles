@@ -9,14 +9,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, CStr, CString};
 use std::ptr::null;
 
-pub use crate::theme::fonts::FONT_SCALE_H1;
-pub const FONT_SCALE_H2: f64 = 1.5;
-pub const FONT_SCALE_H3: f64 = 1.25;
-pub use crate::theme::fonts::FONT_SCALE_H4;
-pub const FONT_SCALE_H5: f64 = 0.875;
-pub const FONT_SCALE_H6: f64 = 0.85;
-pub const FONT_SCALE_SMALL: f64 = 0.85;
-pub const FONT_SCALE_CODE: f64 = 0.92;
+pub use crate::theme::fonts::{FONT_SCALE_CODE, FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3, FONT_SCALE_H4, FONT_SCALE_H5, FONT_SCALE_H6, FONT_SCALE_SMALL};
 
 /// PangoWeight, PangoStyle, PangoUnderline and GtkWrapMode values
 pub use gtk4::pango::ffi::PANGO_WEIGHT_BOLD as WEIGHT_BOLD;

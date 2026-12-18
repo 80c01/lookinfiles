@@ -48,9 +48,7 @@ mod with_poppler {
     const FIRST_RENDER_PAGES: c_int = 3;
     /// Pages rendered by each next task: they show as they come
     const NEXT_RENDER_PAGES: c_int = 3;
-    /// FONT_SCALE_TITLE, FONT_SCALE_SMALL (fonts.rs)
-    const FONT_SCALE_TITLE: f64 = 1.2;
-    const FONT_SCALE_SMALL: f64 = 0.85;
+    use crate::theme::fonts::{FONT_SCALE_SMALL, FONT_SCALE_TITLE};
     /// PANGO_WEIGHT_BOLD
     use gtk4::pango::ffi::PANGO_WEIGHT_BOLD as WEIGHT_BOLD;
     use crate::core::file_types::FILE_KIND_PDF;

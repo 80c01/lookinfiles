@@ -14,7 +14,7 @@ use crate::theme::fonts::{FONTS_MAX_SIZE, FONTS_MIN_SIZE, FONT_COUNT};
 
 /// Name of the default theme: the palette and font defaults
 pub const THEME_DEFAULT_NAME: &CStr = c"Dark Modern";
-const PAL_COUNT: c_int = crate::theme::palette::ROLES.len() as c_int;
+use crate::theme::palette::PAL_COUNT;
 const DEFAULT_NAME: &[u8] = b"Dark Modern"; // THEME_DEFAULT_NAME
 /// Resource path of the bundled .ini files of themes/ (theme.gresource.xml,
 /// made by the Makefile)

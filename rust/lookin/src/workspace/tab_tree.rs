@@ -8,10 +8,12 @@ use crate::glib::{self, cstr, strdup, GArray, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 
 const MAX_TABS: u32 = 256;
-/// TAB_TREE_TERMINAL
-const TERMINAL: u32 = u32::MAX;
-/// TAB_TREE_TOOL
-const TOOL: u32 = u32::MAX - 1;
+/// The terminal panel in a notebook's tabs (in place of a file index)
+pub const TAB_TREE_TERMINAL: u32 = u32::MAX;
+/// A tool tab (Search, Git...) in a notebook's tabs
+pub const TAB_TREE_TOOL: u32 = u32::MAX - 1;
+const TERMINAL: u32 = TAB_TREE_TERMINAL;
+const TOOL: u32 = TAB_TREE_TOOL;
 
 /// TabTreeNode
 #[repr(C)]

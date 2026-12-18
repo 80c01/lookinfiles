@@ -44,11 +44,7 @@ const PRESET_BODY: c_int = 2;
 const PRESET_QUOTE: c_int = 3;
 
 // fonts.rs
-use crate::theme::fonts::FONT_SCALE_H1;
-const FONT_SCALE_H2: f64 = 1.5;
-const FONT_SCALE_H3: f64 = 1.25;
-const FONT_SCALE_SMALL: f64 = 0.85;
-const FONT_SCALE_CODE: f64 = 0.92;
+use crate::theme::fonts::{FONT_SCALE_CODE, FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3, FONT_SCALE_SMALL};
 
 // Pango values
 use gtk4::pango::ffi::PANGO_WEIGHT_BOLD as WEIGHT_BOLD;

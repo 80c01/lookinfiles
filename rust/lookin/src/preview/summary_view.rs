@@ -27,8 +27,7 @@ extern "C" {
 const COLUMN_GAP: &CStr = c"    ";
 /// Items and keys under their heading
 const INDENT: &CStr = c"  ";
-/// FONT_SCALE_TITLE of fonts.rs: title of a preview card
-const FONT_SCALE_TITLE: f64 = 1.2;
+use crate::theme::fonts::FONT_SCALE_TITLE;
 use crate::preview::preview_summary::PREVIEW_SUMMARY_NAME_MAX;
 
 /// PreviewSummaryKind (preview_summary.rs)

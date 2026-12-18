@@ -7,13 +7,12 @@
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::zip_xml::{zip_xml_attr, zip_xml_local, zip_xml_parse};
 use crate::glib::{self, cstr, GMarkupParser};
-use crate::office::pptx_build::{BodyProps, LevelStyle, PptxTheme};
+use crate::office::pptx_build::{BodyProps, LevelStyle, PptxTheme, C_COUNT};
 use crate::preview::preview_doc::preview_color_parse;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
 const MAX_PART: usize = 32 * 1024 * 1024;
-const C_COUNT: usize = 12;
 
 extern "C" {
     fn g_ascii_strtod(s: *const c_char, end: *mut *mut c_char) -> f64;

@@ -16,24 +16,22 @@ use crate::office::slide_render::{
 use crate::office::pptx::Slide;
 
 const MAX_TABLE_CELLS: u32 = 4096;
-const MAX_LEVELS: usize = 9;
+pub(crate) const MAX_LEVELS: usize = 9;
 use crate::office::slide_render::SLIDE_NO_COLOR;
 
 // Scheme colours
-const C_DK1: usize = 0;
-const C_LT1: usize = 1;
-const C_ACCENT1: usize = 4;
-const C_ACCENT3: usize = 6;
-const C_COUNT: usize = 12;
+pub(crate) const C_DK1: usize = 0;
+pub(crate) const C_LT1: usize = 1;
+pub(crate) const C_ACCENT1: usize = 4;
+pub(crate) const C_ACCENT3: usize = 6;
+pub(crate) const C_COUNT: usize = 12;
 
 // LevelStyle.set
-const LS_SIZE: c_uint = 1 << 3;
-const LS_BULLET_COLOR: c_uint = 1 << 12;
-const LS_BULLET_SCALE: c_uint = 1 << 13;
+use crate::office::pptx_theme::{LS_BULLET_COLOR, LS_BULLET_SCALE, LS_SIZE};
 
-const KIND_TITLE: c_int = 0;
-const KIND_BODY: c_int = 1;
-const KIND_OTHER: c_int = 2;
+pub(crate) const KIND_TITLE: c_int = 0;
+pub(crate) const KIND_BODY: c_int = 1;
+pub(crate) const KIND_OTHER: c_int = 2;
 
 // SlideAlign, SlideAnchor
 use crate::office::slide_render::{SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE,

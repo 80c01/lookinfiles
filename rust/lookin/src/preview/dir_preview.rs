@@ -62,8 +62,7 @@ use crate::preview::dir_summary::{DIR_SUMMARY_SORT_DATE, DIR_SUMMARY_SORT_EXT, D
                                   DIR_SUMMARY_SORT_SIZE};
 use crate::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_TEXT};
 use crate::org::org_render::ORG_GLOBAL_SHOW_ALL;
-/// FONT_SCALE_TITLE (fonts.rs)
-const FONT_SCALE_TITLE: f64 = 1.2;
+use crate::theme::fonts::FONT_SCALE_TITLE;
 
 extern "C" {
     fn g_format_size(size: u64) -> *mut c_char;

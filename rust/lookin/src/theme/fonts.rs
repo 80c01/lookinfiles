@@ -11,8 +11,19 @@ pub const FONT_CODE: c_int = 1;
 /// FONT_UI, FONT_CODE
 pub const FONT_COUNT: usize = 2;
 
+/// Scales of the text of rendered documents (headings, then the others)
 pub const FONT_SCALE_H1: f64 = 2.0;
+pub const FONT_SCALE_H2: f64 = 1.5;
+pub const FONT_SCALE_H3: f64 = 1.25;
 pub const FONT_SCALE_H4: f64 = 1.0;
+pub const FONT_SCALE_H5: f64 = 0.875;
+pub const FONT_SCALE_H6: f64 = 0.85;
+/// Title of a preview card
+pub const FONT_SCALE_TITLE: f64 = 1.2;
+/// Metadata, captions, labels
+pub const FONT_SCALE_SMALL: f64 = 0.85;
+/// Inline code and code blocks in documents
+pub const FONT_SCALE_CODE: f64 = 0.92;
 pub const FONTS_MIN_SIZE: c_int = 6;
 pub const FONTS_MAX_SIZE: c_int = 72;
 

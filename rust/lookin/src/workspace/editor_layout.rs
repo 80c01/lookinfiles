@@ -31,10 +31,8 @@ use std::ptr::{null, null_mut};
 /// workspace.c (as for the session and the terminal panes)
 const PANED_FRAC_KEY: &CStr = c"term-paned-frac";
 use crate::workspace::layout_store::{LAYOUT_EDITOR_FILES, LAYOUT_TOOL_PREVIEW};
-/// TAB_TREE_TERMINAL
-const TAB_TREE_TERMINAL: c_uint = c_uint::MAX;
-/// TAB_TREE_TOOL
-const TAB_TREE_TOOL: c_uint = c_uint::MAX - 1;
+use crate::workspace::tab_tree::TAB_TREE_TERMINAL;
+use crate::workspace::tab_tree::TAB_TREE_TOOL;
 
 #[cfg(have_vte)]
 extern "C" {

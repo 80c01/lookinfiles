@@ -28,8 +28,7 @@ use std::ptr::null_mut;
 /// Share of a split's first child, kept on the GtkPaned by panels.c and
 /// applied by workspace.c (also used by the terminal panes)
 const PANED_FRAC_KEY: &CStr = c"term-paned-frac";
-/// TAB_TREE_TERMINAL
-const TAB_TREE_TERMINAL: c_uint = c_uint::MAX;
+use crate::workspace::tab_tree::TAB_TREE_TERMINAL;
 
 #[cfg(have_vte)]
 extern "C" {

@@ -24,11 +24,7 @@ use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
 
 use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, TEXT_SCROLLBAR_CLEARANCE};
-/// fonts.rs
-const FONT_SCALE_TITLE: f64 = 1.2;
-use crate::theme::fonts::FONT_SCALE_H1;
-const FONT_SCALE_H2: f64 = 1.5;
-const FONT_SCALE_H3: f64 = 1.25;
+use crate::theme::fonts::{FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3, FONT_SCALE_TITLE};
 use crate::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 /// PreviewStyle
 const STYLE_FONT: c_int = 33;
