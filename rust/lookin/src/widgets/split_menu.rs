@@ -205,13 +205,8 @@ unsafe fn both_sides_shown(paned: *mut Widget) -> bool {
 }
 
 /// The shares of a set, as a slice
-unsafe fn shares_of(set: c_int) -> &'static [f64] {
-    let mut count: c_int = 0;
-    let p = split_ratio_shares(set, &mut count);
-    if p.is_null() || count <= 0 {
-        return &[];
-    }
-    std::slice::from_raw_parts(p, count as usize)
+fn shares_of(set: c_int) -> &'static [f64] {
+    split_ratio_shares(set)
 }
 
 unsafe fn hook_sides(menu: M, paned: *mut Widget) -> c_int {
@@ -378,7 +373,7 @@ unsafe extern "C" fn on_draw(area: *mut gtk::GtkDrawingArea, raw: *mut cairo::ff
         }
         let share = shares_of((*menu).shares)[kind - BTN_RATIO];
         let current = collapsed == SIDE_NONE &&
-                      split_ratio_matches(pos, max, share, start_min(paned), end_min(paned)) != FALSE;
+                      split_ratio_matches(pos, max, share, start_min(paned), end_min(paned));
         draw_ratio(&cr, share, lit, current);
     }
     if insensitive {
@@ -494,7 +489,7 @@ unsafe fn update_buttons(menu: M, sides: c_int) {
             even_tip(vertical, i)
         };
         gtk::gtk_widget_set_tooltip_text(b, tip);
-        gtk::gtk_widget_set_sensitive(b, split_ratio_reachable(max, shares[i], smin, emin));
+        gtk::gtk_widget_set_sensitive(b, split_ratio_reachable(max, shares[i], smin, emin) as Gboolean);
     }
     gtk::gtk_widget_set_visible(m.buttons[BTN_DEFAULT], (m.def >= 0) as Gboolean);
     gtk::gtk_widget_set_tooltip_text(m.buttons[BTN_DEFAULT], tr_static("Default Width (Double-Click the Border)"));

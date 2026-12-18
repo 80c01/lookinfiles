@@ -1,11 +1,12 @@
 //! Split shares and collapsed sides (widgets/split_ratio.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::cmacros::{clamp, lround_i32};
-use crate::glib::{Gboolean, FALSE};
 use std::ffi::c_int;
 
 /// SPLIT_RATIO_COUNT
-const RATIO_COUNT: usize = 3;
+pub const RATIO_COUNT: usize = 3;
 /// SPLIT_COLLAPSE_SLACK
 const COLLAPSE_SLACK: i32 = 2;
 /// SPLIT_RATIO_SLACK
@@ -16,7 +17,7 @@ pub const SHARES_EVEN: c_int = 0;
 pub const SHARES_SIDE: c_int = 1;
 
 /// SplitSide
-const SIDE_NONE: c_int = 0;
+pub const SIDE_NONE: c_int = 0;
 pub const SIDE_START: c_int = 1 << 0;
 pub const SIDE_END: c_int = 1 << 1;
 
@@ -28,17 +29,12 @@ pub const SIDE_MAX_SHARE: f64 = 0.40;
 static EVEN: [f64; RATIO_COUNT] = [1.0 / 3.0, 0.5, 2.0 / 3.0];
 static SIDE: [f64; 2] = [0.2, 0.5];
 
-/// # Safety
-/// `count` is NULL or points to a gint.
-pub unsafe extern "C" fn split_ratio_shares(set: c_int, count: *mut c_int) -> *const f64 {
-    let side = set == SHARES_SIDE;
-    if !count.is_null() {
-        *count = if side { SIDE.len() as c_int } else { RATIO_COUNT as c_int };
-    }
-    if side {
-        SIDE.as_ptr()
+/// The shares of a set (SHARES_EVEN or SHARES_SIDE)
+pub fn split_ratio_shares(set: c_int) -> &'static [f64] {
+    if set == SHARES_SIDE {
+        &SIDE
     } else {
-        EVEN.as_ptr()
+        &EVEN
     }
 }
 
@@ -55,37 +51,37 @@ fn exact(max: i32, share: f64) -> i32 {
     lround_i32(clamp(share, 0.0, 1.0) * max as f64)
 }
 
-pub extern "C" fn split_ratio_position(max: c_int, share: f64, min_start: c_int, min_end: c_int) -> c_int {
+pub fn split_ratio_position(max: c_int, share: f64, min_start: c_int, min_end: c_int) -> c_int {
     if max <= 0 {
         return 0;
     }
     keep_minimums(exact(max, share), max, min_start, min_end)
 }
 
-pub extern "C" fn split_ratio_width(width: c_int, max: c_int, min_start: c_int, min_end: c_int) -> c_int {
+pub fn split_ratio_width(width: c_int, max: c_int, min_start: c_int, min_end: c_int) -> c_int {
     if width <= 0 || max <= 0 {
         return -1;
     }
     keep_minimums(width, max, min_start, min_end)
 }
 
-pub extern "C" fn split_ratio_reachable(max: c_int, share: f64, min_start: c_int, min_end: c_int) -> Gboolean {
+pub fn split_ratio_reachable(max: c_int, share: f64, min_start: c_int, min_end: c_int) -> bool {
     if max <= 0 {
-        return FALSE;
+        return false;
     }
     let pos = split_ratio_position(max, share, min_start, min_end) as i64;
-    ((pos - exact(max, share) as i64).abs() <= RATIO_SLACK) as Gboolean
+    (pos - exact(max, share) as i64).abs() <= RATIO_SLACK
 }
 
-pub extern "C" fn split_ratio_matches(pos: c_int, max: c_int, share: f64, min_start: c_int, min_end: c_int) -> Gboolean {
+pub fn split_ratio_matches(pos: c_int, max: c_int, share: f64, min_start: c_int, min_end: c_int) -> bool {
     if max <= 0 {
-        return FALSE;
+        return false;
     }
     let want = split_ratio_position(max, share, min_start, min_end) as i64;
-    ((pos as i64 - want).abs() <= RATIO_SLACK) as Gboolean
+    (pos as i64 - want).abs() <= RATIO_SLACK
 }
 
-pub extern "C" fn split_ratio_collapsed(pos: c_int, max: c_int) -> c_int {
+pub fn split_ratio_collapsed(pos: c_int, max: c_int) -> c_int {
     if max <= 4 * COLLAPSE_SLACK {
         SIDE_NONE
     } else if pos <= COLLAPSE_SLACK {
@@ -97,7 +93,7 @@ pub extern "C" fn split_ratio_collapsed(pos: c_int, max: c_int) -> c_int {
     }
 }
 
-pub extern "C" fn split_ratio_expand(max: c_int, before_share: f64, min_start: c_int, min_end: c_int) -> c_int {
+pub fn split_ratio_expand(max: c_int, before_share: f64, min_start: c_int, min_end: c_int) -> c_int {
     if max <= 0 {
         return 0;
     }
@@ -108,7 +104,7 @@ pub extern "C" fn split_ratio_expand(max: c_int, before_share: f64, min_start: c
     split_ratio_position(max, share, min_start, min_end)
 }
 
-pub extern "C" fn split_ratio_fit(natural: c_int, total: c_int, max_share: f64) -> c_int {
+pub fn split_ratio_fit(natural: c_int, total: c_int, max_share: f64) -> c_int {
     if natural <= 0 || total <= 0 {
         return -1;
     }
@@ -125,6 +121,6 @@ mod tests {
         assert_eq!(split_ratio_position(10, 0.5, 8, 8), 5);
         assert_eq!(split_ratio_width(50, 100, 80, 80), 50);
         assert_eq!(split_ratio_collapsed(i32::MIN, 100), SIDE_START);
-        assert_eq!(split_ratio_matches(i32::MIN, i32::MAX, 1.0, 0, 0), FALSE);
+        assert!(!split_ratio_matches(i32::MIN, i32::MAX, 1.0, 0, 0));
     }
 }

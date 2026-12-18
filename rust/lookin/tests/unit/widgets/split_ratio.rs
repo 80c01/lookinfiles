@@ -2,7 +2,6 @@
 
 use crate::support::Suite;
 use lookin::widgets::split_ratio::*;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "split_ratio",
@@ -20,13 +19,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// widgets/split_ratio.rs
-const SPLIT_RATIO_COUNT: c_int = 3;
-const SPLIT_SHARES_EVEN: c_int = 0;
-const SPLIT_SHARES_SIDE: c_int = 1;
-const SPLIT_SIDE_NONE: c_int = 0;
-const SPLIT_SIDE_START: c_int = 1 << 0;
-const SPLIT_SIDE_END: c_int = 1 << 1;
 
 fn position_of_shares() {
     assert_eq!(split_ratio_position(900, 1.0 / 3.0, 0, 0), 300);
@@ -48,21 +40,21 @@ fn position_keeps_minimum_sizes() {
 }
 
 fn reachable_and_matches() {
-    assert!(split_ratio_reachable(900, 0.5, 150, 150) != 0);
-    assert!(split_ratio_reachable(300, 1.0 / 3.0, 150, 0) == 0);
-    assert!(split_ratio_reachable(0, 0.5, 0, 0) == 0);
-    assert!(split_ratio_matches(452, 900, 0.5, 0, 0) != 0);
-    assert!(split_ratio_matches(460, 900, 0.5, 0, 0) == 0);
-    assert!(split_ratio_matches(150, 300, 1.0 / 3.0, 150, 0) != 0);
+    assert!(split_ratio_reachable(900, 0.5, 150, 150));
+    assert!(!split_ratio_reachable(300, 1.0 / 3.0, 150, 0));
+    assert!(!split_ratio_reachable(0, 0.5, 0, 0));
+    assert!(split_ratio_matches(452, 900, 0.5, 0, 0));
+    assert!(!split_ratio_matches(460, 900, 0.5, 0, 0));
+    assert!(split_ratio_matches(150, 300, 1.0 / 3.0, 150, 0));
 }
 
 fn collapsed_sides() {
-    assert_eq!(split_ratio_collapsed(0, 900), SPLIT_SIDE_START);
-    assert_eq!(split_ratio_collapsed(2, 900), SPLIT_SIDE_START);
-    assert_eq!(split_ratio_collapsed(900, 900), SPLIT_SIDE_END);
-    assert_eq!(split_ratio_collapsed(898, 900), SPLIT_SIDE_END);
-    assert_eq!(split_ratio_collapsed(450, 900), SPLIT_SIDE_NONE);
-    assert_eq!(split_ratio_collapsed(0, 4), SPLIT_SIDE_NONE);
+    assert_eq!(split_ratio_collapsed(0, 900), SIDE_START);
+    assert_eq!(split_ratio_collapsed(2, 900), SIDE_START);
+    assert_eq!(split_ratio_collapsed(900, 900), SIDE_END);
+    assert_eq!(split_ratio_collapsed(898, 900), SIDE_END);
+    assert_eq!(split_ratio_collapsed(450, 900), SIDE_NONE);
+    assert_eq!(split_ratio_collapsed(0, 4), SIDE_NONE);
 }
 
 fn expand() {
@@ -75,21 +67,18 @@ fn expand() {
 }
 
 fn share_sets() {
-    let (mut n_even, mut n_side) = (0, 0);
-    // SAFETY: static arrays of the returned counts
-    unsafe {
-        let even = std::slice::from_raw_parts(split_ratio_shares(SPLIT_SHARES_EVEN, &mut n_even), n_even as usize);
-        let side = std::slice::from_raw_parts(split_ratio_shares(SPLIT_SHARES_SIDE, &mut n_side), n_side as usize);
-        assert_eq!(n_even, SPLIT_RATIO_COUNT);
+    {
+        let even = split_ratio_shares(SHARES_EVEN);
+        let side = split_ratio_shares(SHARES_SIDE);
+        assert_eq!(even.len(), RATIO_COUNT);
         assert!((even[1] - 0.5).abs() <= 1e-9);
         for i in 1..even.len() {
             assert!(even[i - 1] < even[i]);
         }
         // A side panel: a fifth and a half, its other widths are absolute
-        assert_eq!(n_side, 2);
+        assert_eq!(side.len(), 2);
         assert!((side[0] - 0.2).abs() <= 1e-9);
         assert!((side[1] - 0.5).abs() <= 1e-9);
-        assert!(!split_ratio_shares(SPLIT_SHARES_EVEN, std::ptr::null_mut()).is_null());
     }
 }
 
