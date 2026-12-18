@@ -1,36 +1,29 @@
 //! The Markdown renderer (markup/markdown.rs): its text tags, and
 //! Markdown parsed (markdown_parse) and shown in a text buffer (md_show)
-//!
-//! Written on the C API of GTK, as the C was.
+
+#![forbid(unsafe_code)]
 
 use crate::markup::html_tags::{tag_make, TagVal, FONT_SCALE_CODE, FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3,
                                FONT_SCALE_H4, FONT_SCALE_H5, FONT_SCALE_H6, FONT_SCALE_SMALL, STYLE_ITALIC,
                                WEIGHT_BOLD, WRAP_NONE};
-use gtk4::glib::translate::from_glib_none;
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_show::md_out_show;
-use gtk4::ffi as gtk;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::pango::ffi as pango;
-use std::ffi::{c_char, CStr, CString};
-use std::ptr::null;
+use gtk4::prelude::*;
+use std::ffi::CStr;
 
 use crate::core::app_types::TEXT_SCROLLBAR_CLEARANCE;
-use gtk4::pango::ffi::PANGO_SCALE;
-use gtk4::ffi::GTK_JUSTIFY_CENTER as JUSTIFY_CENTER;
+const PANGO_SCALE: i32 = gtk4::pango::SCALE;
+const JUSTIFY_CENTER: i32 = gtk4::ffi::GTK_JUSTIFY_CENTER;
 
 use TagVal::{D, I, S};
 
 /// The text tags of the Markdown renderer, created once per buffer
-///
-/// # Safety
-/// `buffer` is a GtkTextBuffer.
-pub unsafe extern "C" fn ensure_markdown_tags(buffer: *mut gtk::GtkTextBuffer) {
-    let tt = gtk::gtk_text_buffer_get_tag_table(buffer);
+pub fn ensure_markdown_tags(buffer: &gtk4::TextBuffer) {
+    let tt = buffer.tag_table();
 
     // Colours and fonts as roles ("@accent"): they follow theme changes
     let create = |name: &CStr, props: &[(&CStr, TagVal)]| {
-        tag_make(&from_glib_none(buffer), name, true, props);
+        tag_make(buffer, name, true, props);
     };
 
     // VS Code Markdown preview look (Dark+): headings in the text colour with
@@ -128,39 +121,30 @@ pub unsafe extern "C" fn ensure_markdown_tags(buffer: *mut gtk::GtkTextBuffer) {
     for d in 0..8 {
         let text_x = 34 + d * 24;
         for (kind, w) in KINDS {
-            let tname = CString::new(format!("md_li_{kind}_d{d}")).unwrap_or_default();
-            if gtk::gtk_text_tag_table_lookup(tt, tname.as_ptr()).is_null() {
-                let tabs = pango::pango_tab_array_new_with_positions(1, 1, pango::PANGO_TAB_LEFT, w);
-                let tag = gtk::gtk_text_buffer_create_tag(buffer, tname.as_ptr(), null::<c_char>());
-                gobject::g_object_set(tag.cast(), c"left-margin".as_ptr(), text_x - w, c"indent".as_ptr(), -w,
-                                      c"tabs".as_ptr(), tabs, null::<c_char>());
-                pango::pango_tab_array_free(tabs);
+            let tname = format!("md_li_{kind}_d{d}");
+            if tt.lookup(&tname).is_none() {
+                let mut tabs = gtk4::pango::TabArray::new(1, true);
+                tabs.set_tab(0, gtk4::pango::TabAlign::Left, w);
+                buffer.create_tag(Some(&tname), &[("left-margin", &(text_x - w)), ("indent", &-w), ("tabs", &tabs)]);
             }
         }
         // Continuation paragraph of a list item: aligned with the item text
         for k in 0..2 {
-            let tname = CString::new(format!("md_li_p_{}_d{d}", if k == 0 { "ul" } else { "ol" })).unwrap_or_default();
-            if gtk::gtk_text_tag_table_lookup(tt, tname.as_ptr()).is_null() {
-                let tag = gtk::gtk_text_buffer_create_tag(buffer, tname.as_ptr(), null::<c_char>());
-                gobject::g_object_set(tag.cast(), c"left-margin".as_ptr(), text_x, c"indent".as_ptr(), 0,
-                                      c"pixels-above-lines".as_ptr(), 6, c"pixels-below-lines".as_ptr(), 4,
-                                      null::<c_char>());
+            let tname = format!("md_li_p_{}_d{d}", if k == 0 { "ul" } else { "ol" });
+            if tt.lookup(&tname).is_none() {
+                buffer.create_tag(Some(&tname), &[("left-margin", &text_x), ("indent", &0i32),
+                                                  ("pixels-above-lines", &6i32), ("pixels-below-lines", &4i32)]);
             }
         }
     }
 }
 
 /// Parse and show Markdown in buffer. With a view, tables are grid widgets
-/// anchored in the text; without (NULL), text tables.
-///
-/// # Safety
-/// `buffer` is a GtkTextBuffer, `view` NULL or its view; the strings NULL or
-/// C strings.
-pub unsafe extern "C" fn render_markdown_to_buffer(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView,
-                                                   markdown_text: *const c_char, doc_path: *const c_char,
-                                                   is_preview: i32, file_name: *const c_char, total_size: i64) {
-    let md = markdown_parse(crate::glib::cstr(markdown_text).unwrap_or_default(), crate::glib::cstr(doc_path), is_preview != 0,
-                            crate::glib::cstr(file_name), total_size, !view.is_null());
-    md_out_show(&gtk4::glib::translate::from_glib_none(buffer),
-                    Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(view)), &md);
+/// anchored in the text; without (None), text tables. The strings are read
+/// up to a NUL.
+pub fn render_markdown_to_buffer(buffer: &gtk4::TextBuffer, view: Option<&gtk4::TextView>, markdown_text: &[u8],
+                                 doc_path: Option<&[u8]>, is_preview: bool, file_name: Option<&[u8]>,
+                                 total_size: i64) {
+    let md = markdown_parse(markdown_text, doc_path, is_preview, file_name, total_size, view.is_some());
+    md_out_show(buffer, view, &md);
 }

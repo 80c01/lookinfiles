@@ -247,9 +247,9 @@ unsafe fn show_card(hp: *mut CodeHelp, kind: CardKind, markdown_in: *const c_cha
     let markdown = cstring(markdown);
     ensure_popover(h);
     let buf = gtk::gtk_text_view_get_buffer(h.text.cast());
-    ensure_markdown_tags(buf);
+    ensure_markdown_tags(&gtk4::glib::translate::from_glib_none(buf));
     gtk::gtk_text_buffer_set_text(buf, c"".as_ptr(), 0);
-    render_markdown_to_buffer(buf, null_mut(), markdown.as_ptr(), null(), FALSE, null(), 0);
+    render_markdown_to_buffer(&gtk4::glib::translate::from_glib_none(buf), None, markdown.to_bytes(), None, false, None, 0);
     // No empty line at the end
     let mut end: gtk::GtkTextIter = std::mem::zeroed();
     gtk::gtk_text_buffer_get_end_iter(buf, &mut end);

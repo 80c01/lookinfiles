@@ -177,8 +177,9 @@ unsafe fn output_rich(text: *const c_char, html: bool, doc_path: *const c_char) 
         render_html_to_buffer(&from_glib_none(buffer), Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(view.cast::<gtk::GtkTextView>())),
                               crate::glib::cstr(valid).unwrap_or_default(), crate::glib::cstr(doc_path), false, None, 0);
     } else {
-        ensure_markdown_tags(buffer);
-        render_markdown_to_buffer(buffer, view.cast(), valid, doc_path, 0, std::ptr::null(), 0);
+        ensure_markdown_tags(&gtk4::glib::translate::from_glib_none(buffer));
+        render_markdown_to_buffer(&gtk4::glib::translate::from_glib_none(buffer), Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(view.cast::<gtk::GtkTextView>())),
+                                  crate::glib::cstr(valid).unwrap_or_default(), crate::glib::cstr(doc_path), false, None, 0);
     }
     gl::g_free(valid.cast());
     // Without the blank lines the renderers leave at the end

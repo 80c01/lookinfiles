@@ -460,8 +460,9 @@ pub unsafe extern "C" fn preview_doc_show(view: *mut gtk::GtkTextView, doc: *con
     if doc.format == PREVIEW_DOC_MARKDOWN {
         set_view_monospace(widget, 0);
         gtk::gtk_text_view_set_wrap_mode(view, gtk::GTK_WRAP_WORD_CHAR);
-        ensure_markdown_tags(buffer);
-        render_markdown_to_buffer(buffer, view, (*doc.text).str, path, 0, name, size);
+        ensure_markdown_tags(&gtk4::glib::translate::from_glib_none(buffer));
+        render_markdown_to_buffer(&gtk4::glib::translate::from_glib_none(buffer), Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(view)),
+                                  crate::glib::cstr((*doc.text).str).unwrap_or_default(), crate::glib::cstr(path), false, crate::glib::cstr(name), size);
         return;
     }
     set_view_monospace(widget, doc.monospace);

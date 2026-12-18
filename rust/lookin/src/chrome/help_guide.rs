@@ -194,8 +194,9 @@ unsafe fn load_page(hg: *mut HelpGuide, page: *const c_char) {
         text = crate::glib::g_strdup_printf(tr_static("# Page Not Found\n\nThe user guide has no page `%s`.\n"), page);
     }
     let buffer = guide_buffer(hg);
-    ensure_markdown_tags(buffer);
-    render_markdown_to_buffer(buffer, (*hg).view.cast(), text, null(), FALSE, null(), 0);
+    ensure_markdown_tags(&gtk4::glib::translate::from_glib_none(buffer));
+    render_markdown_to_buffer(&gtk4::glib::translate::from_glib_none(buffer), Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>((*hg).view.cast::<gtk::GtkTextView>())),
+                              crate::glib::cstr(text).unwrap_or_default(), None, false, None, 0);
     let mut start: gtk::GtkTextIter = std::mem::zeroed();
     gtk::gtk_text_buffer_get_start_iter(buffer, &mut start);
     gtk::gtk_text_buffer_place_cursor(buffer, &start);

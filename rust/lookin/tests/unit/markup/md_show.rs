@@ -36,8 +36,7 @@ fn paintable_at(buffer: &gtk4::TextBuffer, offset: i32) -> Option<gtk4::gdk::Pai
 }
 
 fn ensure(buffer: &gtk4::TextBuffer) {
-    // SAFETY: a live buffer
-    unsafe { ensure_markdown_tags(buffer.to_glib_none().0) };
+    ensure_markdown_tags(buffer);
 }
 
 fn append(md: &mut MdOut, text: &str) {

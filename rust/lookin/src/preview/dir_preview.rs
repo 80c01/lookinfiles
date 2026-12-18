@@ -528,7 +528,7 @@ unsafe fn render_readme(app: *mut AppData, job: &DirPreviewJob) {
     let kind = if job.readme_md.is_some() { file_kind_from_name((*job.summary).readme) } else { FILE_KIND_TEXT };
     match (kind, job.readme_md.as_deref()) {
         (FILE_KIND_MARKDOWN, Some(md)) => {
-            ensure_markdown_tags(buffer);
+            ensure_markdown_tags(&gtk4::glib::translate::from_glib_none(buffer));
             md_out_show(&gtk4::glib::translate::from_glib_none(buffer),
                     Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>((*app).text_view.cast::<gtk4::ffi::GtkTextView>())), md);
         }

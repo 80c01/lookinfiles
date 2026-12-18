@@ -652,7 +652,7 @@ unsafe fn show_text_preview(td: &TextPreviewTaskData) {
     let view = (*app).text_view.cast::<gtk::GtkTextView>();
     if is_md {
         // Parsed by the worker (text_preview_thread_func())
-        ensure_markdown_tags(buffer);
+        ensure_markdown_tags(&gtk4::glib::translate::from_glib_none(buffer));
         if let Some(md) = td.md.as_deref() {
             md_out_show(&gtk4::glib::translate::from_glib_none(buffer),
                     Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(view)), md);

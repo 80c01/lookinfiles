@@ -153,7 +153,8 @@ unsafe fn show_markdown(t: *mut IpynbTab, index: c_uint, render: bool) {
     if render {
         gl::g_hash_table_remove((*t).editing, key_ptr(key));
         let buffer = gtk::gtk_text_view_get_buffer(rendered.cast());
-        render_markdown_to_buffer(buffer, rendered.cast(), valid, (*t).path, 0, null(), 0);
+        render_markdown_to_buffer(&gtk4::glib::translate::from_glib_none(buffer), Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(rendered.cast::<gtk::GtkTextView>())),
+                                  crate::glib::cstr(valid).unwrap_or_default(), crate::glib::cstr((*t).path), false, None, 0);
         // A heading on the first line: no space above it, under the cell bar
         let mut start = MaybeUninit::<gtk::GtkTextIter>::zeroed();
         gtk::gtk_text_buffer_get_start_iter(buffer, start.as_mut_ptr());
@@ -332,7 +333,7 @@ unsafe fn rendered_view_new(t: *mut IpynbTab, index: c_uint) -> *mut Widget {
     gtk::gtk_text_view_set_bottom_margin(rendered.cast(), 8);
     set_view_monospace(rendered, 0);
     let buffer = gtk::gtk_text_view_get_buffer(rendered.cast());
-    ensure_markdown_tags(buffer);
+    ensure_markdown_tags(&gtk4::glib::translate::from_glib_none(buffer));
     // Created after the Markdown tags: it wins over their space above
     let names = [c"pixels-above-lines".as_ptr()];
     let mut value = MaybeUninit::<gobject::GValue>::zeroed();
