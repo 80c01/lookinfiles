@@ -14,13 +14,13 @@ use lookin::org::org_doc::{
     org_heading_at, org_heading_build, org_heading_clear, org_heading_next, org_heading_parent, org_heading_parse,
     org_insert_heading, org_link_at, org_link_find_internal, org_link_format, org_move_subtree, org_priority, org_promote,
     org_set_planning, org_set_tags, org_startup_visibility, org_subtree_end, org_todo_config_free, org_todo_config_new,
-    org_todo_cycle, org_todo_is_done, org_toggle_heading, OrgTodoConfig,
+    org_lines_edit, org_todo_cycle, org_todo_is_done, org_toggle_heading, OrgTodoConfig,
 };
 use lookin::org::org_list::{
     org_ctrl_c_minus, org_cycle_bullet, org_indent_item, org_insert_item, org_item_parse, org_move_item, org_toggle_checkbox,
     org_update_statistics,
 };
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{c_char, c_int};
 use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
@@ -74,16 +74,15 @@ struct OrgHeading {
     tags: *mut c_char,
 }
 
-/// OrgItem of org/org_doc.rs (its Rust fields are private)
-#[repr(C)]
-#[derive(Default)]
-struct OrgItem {
-    indent: c_int,
-    bullet: [c_char; 12],
-    ordered: i32,
-    number: c_int,
-    checkbox: c_char,
-    content: c_int,
+/// A list command of org_list (safe lines) run on the lines array of the
+/// case, the position copied in and out
+fn on_list(lines: *mut GPtrArray, p: &mut OrgPos,
+           f: impl FnOnce(&mut lookin::org::org_doc::Lines, &mut lookin::org::org_doc::OrgPos) -> bool) -> bool {
+    let mut lp = lookin::org::org_doc::OrgPos { line: p.line, col: p.col };
+    // SAFETY: lines of org_lines_new()
+    let r = unsafe { org_lines_edit(l(lines), |v| f(v, &mut lp)) };
+    (p.line, p.col) = (lp.line, lp.col);
+    r
 }
 
 type Lines = *mut lookin::glib::GPtrArray;
@@ -199,35 +198,29 @@ fn op_toggle_heading(lines: *mut GPtrArray, p: &mut OrgPos, _d: Option<&str>) ->
     unsafe { org_toggle_heading(l(lines), p.ptr()) != 0 }
 }
 fn op_insert_item(lines: *mut GPtrArray, p: &mut OrgPos, d: c_int) -> bool {
-    // SAFETY: see above
-    unsafe { org_insert_item(l(lines), p.ptr(), d) != 0 }
+    on_list(lines, p, |v, lp| org_insert_item(v, lp, d != 0))
 }
 fn op_indent_item(lines: *mut GPtrArray, p: &mut OrgPos, d: c_int) -> bool {
-    // SAFETY: see above
-    unsafe { org_indent_item(l(lines), p.ptr(), d, null_mut()) != 0 }
+    on_list(lines, p, |v, lp| org_indent_item(v, lp, d, &mut None))
 }
 fn op_move_item(lines: *mut GPtrArray, p: &mut OrgPos, d: c_int) -> bool {
-    // SAFETY: see above
-    unsafe { org_move_item(l(lines), p.ptr(), d, null_mut(), null_mut()) != 0 }
+    on_list(lines, p, |v, lp| org_move_item(v, lp, d, None, &mut None))
 }
 fn op_bullet(lines: *mut GPtrArray, p: &mut OrgPos, d: c_int) -> bool {
-    // SAFETY: see above
-    unsafe { org_cycle_bullet(l(lines), p.ptr(), d) != 0 }
+    on_list(lines, p, |v, lp| org_cycle_bullet(v, lp, d))
 }
 fn op_checkbox(lines: *mut GPtrArray, p: &mut OrgPos, _d: Option<&str>) -> bool {
     let cfg = config_new(lines);
-    // SAFETY: see above
-    let r = unsafe { org_toggle_checkbox(l(lines), p.ptr(), null_mut()) != 0 };
+    let r = on_list(lines, p, |v, lp| org_toggle_checkbox(v, lp, &mut None));
     if r {
-        // SAFETY: see above
-        unsafe { org_update_statistics(l(lines), cfg.cast()) };
+        // SAFETY: a config of config_new()
+        on_list(lines, p, |v, _| org_update_statistics(v, unsafe { cfg.as_ref() }));
     }
     config_free(cfg);
     r
 }
 fn op_ctrl_c_minus(lines: *mut GPtrArray, p: &mut OrgPos, _d: Option<&str>) -> bool {
-    // SAFETY: see above
-    unsafe { org_ctrl_c_minus(l(lines), p.ptr()) != 0 }
+    on_list(lines, p, |v, lp| org_ctrl_c_minus(v, lp))
 }
 fn op_template(lines: *mut GPtrArray, p: &mut OrgPos, _d: Option<&str>) -> bool {
     // SAFETY: see above
@@ -377,23 +370,18 @@ fn collect_tags() {
 }
 
 fn item_parse() {
-    let mut it = OrgItem::default();
-    let ip = (&mut it as *mut OrgItem).cast();
-    // SAFETY: C strings; an item of ours
-    unsafe {
-        assert!(org_item_parse(c"  - [X] done".as_ptr(), ip) != 0);
-        assert_eq!(it.indent, 2);
-        assert_eq!(CStr::from_ptr(it.bullet.as_ptr()).to_str(), Ok("-"));
-        assert_eq!(it.checkbox, b'X' as c_char);
-        assert_eq!(it.content, 8);
-        assert!(org_item_parse(c"12) twelve".as_ptr(), ip) != 0);
-        assert!(it.ordered != 0);
-        assert_eq!(it.number, 12);
-        assert!(org_item_parse(c"* heading".as_ptr(), ip) == 0);
-        assert!(org_item_parse(c"  * star item".as_ptr(), ip) != 0);
-        assert!(org_item_parse(c"-----".as_ptr(), ip) == 0);
-        assert!(org_item_parse(c"-1 is negative".as_ptr(), ip) == 0);
-    }
+    let it = org_item_parse(b"  - [X] done").expect("an item");
+    assert_eq!(it.indent, 2);
+    assert_eq!(it.bullet(), b"-");
+    assert_eq!(it.checkbox, b'X');
+    assert_eq!(it.content, 8);
+    let it = org_item_parse(b"12) twelve").expect("an item");
+    assert!(it.ordered);
+    assert_eq!(it.number, 12);
+    assert!(org_item_parse(b"* heading").is_none());
+    assert!(org_item_parse(b"  * star item").is_some());
+    assert!(org_item_parse(b"-----").is_none());
+    assert!(org_item_parse(b"-1 is negative").is_none());
 }
 
 fn links() {

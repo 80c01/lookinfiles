@@ -16,7 +16,7 @@ use gtk4::glib::translate::from_glib_none;
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
 use crate::org::org_doc::{
-    org_heading_level, org_line, org_lines_join, org_lines_new, org_todo_config_free, org_todo_config_new,
+    org_heading_level, org_line, org_lines_edit, org_lines_join, org_lines_new, org_todo_config_free, org_todo_config_new,
     org_todo_cycle, OrgPos, OrgTodoConfig,
 };
 use crate::org::org_fold::{orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
@@ -238,10 +238,10 @@ unsafe fn op_cycle_todo(lines: *mut g::GPtrArray, pos: *mut OrgPos, cfg: *mut Or
 }
 
 unsafe fn op_toggle_checkbox(lines: *mut g::GPtrArray, pos: *mut OrgPos, cfg: *mut OrgTodoConfig, _now: *mut GDateTime) -> bool {
-    if org_toggle_checkbox(lines, pos.cast(), null_mut()) == 0 {
+    if !org_lines_edit(lines.cast(), |l| org_toggle_checkbox(l, &*pos, &mut None)) {
         return false;
     }
-    org_update_statistics(lines, cfg.cast());
+    org_lines_edit(lines.cast(), |l| org_update_statistics(l, cfg.as_ref()));
     true
 }
 

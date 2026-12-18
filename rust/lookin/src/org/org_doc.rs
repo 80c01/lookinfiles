@@ -26,7 +26,7 @@ const STARTUP_OVERVIEW: c_int = 1;
 const STARTUP_CONTENTS: c_int = 2;
 
 use crate::glib::GDateTime;
-use crate::org::org_list::{org_item_parse, org_update_statistics, OrgItem};
+use crate::org::org_list::{org_item_parse, org_update_statistics};
 
 extern "C" {
     fn g_ptr_array_insert(array: *mut GPtrArray, index: c_int, data: *mut c_void);
@@ -48,10 +48,11 @@ pub struct OrgPos {
 
 /// OrgSwap (org_doc.rs)
 #[repr(C)]
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct OrgSwap {
-    pub(crate) start: c_int,
-    pub(crate) mid: c_int,
-    pub(crate) end: c_int,
+    pub start: c_int,
+    pub mid: c_int,
+    pub end: c_int,
 }
 
 /// OrgTodoConfig (org_doc.rs): GLib containers, read by org_list.rs too
@@ -87,23 +88,55 @@ struct Heading {
 
 // --- Lines (the GPtrArray of C strings the editor owns) ---
 
-fn n_lines(lines: *mut GPtrArray) -> c_int {
-    // SAFETY: a lines array
-    unsafe { (*lines).len as c_int }
+/// Lines to read: the GPtrArray of C strings the editor owns, or the
+/// lines of the safe modules (org_list, org_table)
+trait Src<'a>: Copy {
+    fn count(self) -> c_int;
+    /// Line i, "" out of range
+    fn get(self, i: c_int) -> &'a [u8];
 }
 
-/// Line i, "" out of range. The bytes stay valid until the line changes:
-/// copy them before changing lines.
-fn ln(lines: *mut GPtrArray, i: c_int) -> &'static [u8] {
-    if lines.is_null() || i < 0 || i as u32 >= unsafe { (*lines).len } {
-        return b"";
+impl Src<'static> for *mut GPtrArray {
+    fn count(self) -> c_int {
+        // SAFETY: a lines array
+        unsafe { (*self).len as c_int }
     }
-    // SAFETY: a C string of the array
-    unsafe { cstr(*(*lines).pdata.add(i as usize) as *const c_char).unwrap_or_default() }
+
+    /// The bytes stay valid until the line changes: copy them before
+    /// changing lines.
+    fn get(self, i: c_int) -> &'static [u8] {
+        if self.is_null() || i < 0 || i >= self.count() {
+            return b"";
+        }
+        // SAFETY: a C string of the array
+        unsafe { cstr(*(*self).pdata.add(i as usize) as *const c_char).unwrap_or_default() }
+    }
+}
+
+impl<'a> Src<'a> for &'a [Vec<u8>] {
+    fn count(self) -> c_int {
+        self.len() as c_int
+    }
+
+    fn get(self, i: c_int) -> &'a [u8] {
+        if i < 0 {
+            return b"";
+        }
+        self.get(i as usize).map_or(b"", |l| l.as_slice())
+    }
+}
+
+fn n_lines<'a, S: Src<'a>>(lines: S) -> c_int {
+    lines.count()
+}
+
+/// Line i, "" out of range
+fn ln<'a, S: Src<'a>>(lines: S, i: c_int) -> &'a [u8] {
+    lines.get(i)
 }
 
 /// Lines that hold content: a final empty line never belongs to a subtree
-fn limit(lines: *mut GPtrArray) -> c_int {
+fn limit<'a, S: Src<'a>>(lines: S) -> c_int {
     let n = n_lines(lines);
     if n > 1 && ln(lines, n - 1).is_empty() {
         n - 1
@@ -655,7 +688,7 @@ fn heading_at(lines: *mut GPtrArray, line: c_int) -> c_int {
     (0..=line).rev().find(|&i| heading_level(ln(lines, i)) > 0).unwrap_or(-1)
 }
 
-fn heading_parent(lines: *mut GPtrArray, h: c_int) -> c_int {
+fn heading_parent<'a, S: Src<'a>>(lines: S, h: c_int) -> c_int {
     let level = heading_level(ln(lines, h));
     if level <= 1 {
         return -1;
@@ -669,7 +702,7 @@ fn heading_parent(lines: *mut GPtrArray, h: c_int) -> c_int {
         .unwrap_or(-1)
 }
 
-fn subtree_end(lines: *mut GPtrArray, h: c_int) -> c_int {
+fn subtree_end<'a, S: Src<'a>>(lines: S, h: c_int) -> c_int {
     let limit = limit(lines);
     let level = heading_level(ln(lines, h));
     if level == 0 {
@@ -686,7 +719,7 @@ fn subtree_end(lines: *mut GPtrArray, h: c_int) -> c_int {
     i
 }
 
-fn entry_end(lines: *mut GPtrArray, h: c_int) -> c_int {
+fn entry_end<'a, S: Src<'a>>(lines: S, h: c_int) -> c_int {
     let limit = limit(lines);
     let mut i = h + 1;
     while i < limit && heading_level(ln(lines, i)) == 0 {
@@ -780,6 +813,66 @@ pub unsafe extern "C" fn org_heading_next(lines: *mut GPtrArray, line: c_int, di
 /// a C string.
 pub unsafe extern "C" fn org_heading_find_title(lines: *mut GPtrArray, cfg: *const OrgTodoConfig, title: *const c_char) -> c_int {
     heading_find_title(lines, cfg, cstr(title))
+}
+
+/// f run on the lines of a lines array as the safe modules take them, the
+/// lines that changed written back
+///
+/// # Safety
+/// `lines` is a lines array.
+pub unsafe fn org_lines_edit<R>(lines: *mut GPtrArray, f: impl FnOnce(&mut Lines) -> R) -> R {
+    let mut v: Lines = (0..n_lines(lines)).map(|i| ln(lines, i).to_vec()).collect();
+    let r = f(&mut v);
+    let n = n_lines(lines);
+    for (i, l) in v.iter().enumerate() {
+        let i = i as c_int;
+        if i >= n {
+            insert_line(lines, i, l);
+        } else if ln(lines, i) != l.as_slice() {
+            set_line(lines, i, l);
+        }
+    }
+    for i in (v.len() as c_int..n).rev() {
+        remove_line(lines, i);
+    }
+    r
+}
+
+/// heading_parent() of the lines of the safe modules
+pub fn lines_heading_parent(lines: &[Vec<u8>], h: c_int) -> c_int {
+    heading_parent(lines, h)
+}
+
+/// subtree_end() of the lines of the safe modules
+pub fn lines_subtree_end(lines: &[Vec<u8>], h: c_int) -> c_int {
+    subtree_end(lines, h)
+}
+
+/// entry_end() of the lines of the safe modules
+pub fn lines_entry_end(lines: &[Vec<u8>], h: c_int) -> c_int {
+    entry_end(lines, h)
+}
+
+fn cfg_ptr(cfg: Option<&OrgTodoConfig>) -> *const OrgTodoConfig {
+    cfg.map_or(std::ptr::null(), |c| c as *const OrgTodoConfig)
+}
+
+/// The TODO keyword of a heading line and whether it means done (None:
+/// no heading or no keyword)
+pub fn heading_todo_state(line: &[u8], cfg: Option<&OrgTodoConfig>) -> Option<bool> {
+    let c = cfg_ptr(cfg);
+    // SAFETY: NULL or a configuration of org_todo_config_new()
+    unsafe {
+        let kw = heading_parse(line, c)?.keyword?;
+        Some(is_done(c, Some(&kw)))
+    }
+}
+
+/// A heading line rebuilt (tags aligned) when it has tags, else None
+pub fn heading_rebuilt_with_tags(line: &[u8], cfg: Option<&OrgTodoConfig>) -> Option<Vec<u8>> {
+    // SAFETY: NULL or a configuration of org_todo_config_new()
+    let h = unsafe { heading_parse(glib::until_nul(line), cfg_ptr(cfg)) }?;
+    h.tags.is_some().then(|| heading_build(&h))
 }
 
 /// ":NAME:" drawer start (not ":END:")
@@ -983,10 +1076,8 @@ pub unsafe extern "C" fn org_toggle_heading(lines: *mut GPtrArray, pos: *mut Org
     let new_level = if h >= 0 { heading_level(ln(lines, h)) + 1 } else { 1 };
     let mut text = vec![b'*'; new_level as usize];
     text.push(b' ');
-    let mut it = std::mem::zeroed::<OrgItem>();
-    let cl = glib::cstring(&l);
-    if org_item_parse(cl.as_ptr(), &mut it) != 0 {
-        text.extend_from_slice(match it.checkbox as u8 {
+    if let Some(it) = org_item_parse(&l) {
+        text.extend_from_slice(match it.checkbox {
             b'X' => b"DONE ".as_slice(),
             0 => b"",
             _ => b"TODO ",
@@ -1245,7 +1336,7 @@ unsafe fn todo_set(lines: *mut GPtrArray, pos: &mut OrgPos, h: c_int, cfg: *cons
         heading_store(lines, Some(&mut *pos), h, old_tc, &hd);
     }
     log_state_change(lines, pos, h, cfg, old.as_deref(), keyword, now);
-    org_update_statistics(lines, cfg.cast());
+    org_lines_edit(lines, |l| org_update_statistics(l, cfg.as_ref()));
     true
 }
 
