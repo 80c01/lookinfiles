@@ -1,16 +1,11 @@
 //! ppt_reader: PowerPoint 97-2003 streams built in memory (records,
 //! drawings, text styles, persist directory) read as slides.
 
-use crate::support::garray::{ptr_item, ptr_len};
 use crate::support::ole_builder::{ob_put32, OleBuilder};
-use crate::support::slide::{Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR};
-use crate::support::{borrowed, Suite};
-use glib::ffi::{g_bytes_get_data, g_bytes_unref, g_error_free, GError};
-use crate::support::ole_builder::{ole_free as ole_reader_free, ole_new_from_bytes as ole_reader_new_from_bytes};
-use lookin::office::ppt_reader::ppt_reader_read;
-use lookin::office::slide_render::slide_deck_free;
-use std::ffi::{c_char, c_int};
-use std::ptr::null_mut;
+use crate::support::slide::{opt_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR};
+use crate::support::Suite;
+use lookin::office::ole_reader::OleReader;
+use lookin::office::ppt_reader::{ppt_reader_read, PptReadError};
 
 pub const SUITE: Suite = Suite {
     name: "ppt_reader",
@@ -147,28 +142,7 @@ impl Rec {
     }
 }
 
-/// A deck, freed with it
-struct Deck(*mut SlideDeck);
-
-impl Drop for Deck {
-    fn drop(&mut self) {
-        // SAFETY: a deck of ours, freed once (NULL allowed)
-        unsafe { slide_deck_free(self.0.cast()) };
-    }
-}
-
-impl Deck {
-    fn get(&self) -> &SlideDeck {
-        // SAFETY: a live deck of the header's layout
-        unsafe { &*self.0 }
-    }
-    fn slide(&self, i: usize) -> &Slide {
-        // SAFETY: the deck's slides
-        unsafe { ptr_item(self.get().slides, i) }
-    }
-}
-
-fn read_deck(stream: &[u8], current_user: Option<&[u8]>, pictures: Option<&[u8]>, encrypted: Option<&mut c_int>, error: &mut *mut GError) -> Deck {
+fn read_deck(stream: &[u8], current_user: Option<&[u8]>, pictures: Option<&[u8]>) -> Result<SlideDeck, PptReadError> {
     let mut ob = OleBuilder::new();
     ob.add("PowerPoint Document", stream);
     if let Some(cu) = current_user {
@@ -177,42 +151,29 @@ fn read_deck(stream: &[u8], current_user: Option<&[u8]>, pictures: Option<&[u8]>
     if let Some(p) = pictures {
         ob.add("Pictures", p);
     }
-    let file = ob.finish();
-    // SAFETY: a GBytes of ours (the reader keeps its own reference); NULL or
-    // outputs of ours; the deck handed over; the reader and bytes freed
-    unsafe {
-        let ole = ole_reader_new_from_bytes(file.cast(), null_mut());
-        assert!(!ole.is_null());
-        let deck = ppt_reader_read(ole, encrypted.map_or(null_mut(), |e| e), (error as *mut *mut GError).cast());
-        ole_reader_free(ole);
-        g_bytes_unref(file);
-        Deck(deck.cast())
-    }
+    let file = glib::Bytes::from_owned(ob.finish_vec());
+    let mut ole = OleReader::from_bytes(&file).expect("a compound file");
+    ppt_reader_read(&mut ole)
 }
 
 fn para_of(s: &SlideShape, i: usize) -> &SlideParagraph {
-    // SAFETY: the shape's paragraphs
-    unsafe { ptr_item(s.paragraphs, i) }
+    &s.paragraphs[i]
 }
 
 fn run_of(s: &SlideShape, para: usize, run: usize) -> &SlideRun {
-    // SAFETY: the paragraph's runs
-    unsafe { ptr_item(para_of(s, para).runs, run) }
+    &para_of(s, para).runs[run]
 }
 
 fn shape_of(s: &Slide, i: usize) -> &SlideShape {
-    // SAFETY: the slide's shapes
-    unsafe { ptr_item(s.shapes, i) }
+    &s.shapes[i]
 }
 
 fn n_shapes(s: &Slide) -> usize {
-    // SAFETY: the slide's shapes
-    unsafe { ptr_len(s.shapes) }
+    s.shapes.len()
 }
 
-fn st<'a>(p: *const c_char) -> Option<&'a str> {
-    // SAFETY: NULL or a string of a live deck
-    unsafe { borrowed(p) }
+fn st(b: Option<&Vec<u8>>) -> Option<String> {
+    opt_text(b)
 }
 
 fn persist_master() {
@@ -307,37 +268,29 @@ fn persist_master() {
     ob_put32(&mut cu[16..], edit as u32);
     let stream = s.a;
 
-    let mut err = null_mut();
-    let mut enc: c_int = 1;
-    let deck = read_deck(&stream, Some(&cu), None, Some(&mut enc), &mut err);
-    assert!(err.is_null());
-    assert!(enc == 0);
-    assert_eq!(deck.get().width, 500.0);
-    assert_eq!(deck.get().height, 375.0);
-    assert_eq!(st(deck.get().font), Some("Georgia"));
-    // SAFETY: the deck's slides
-    assert_eq!(unsafe { ptr_len(deck.get().slides) }, 2);
+    let deck = read_deck(&stream, Some(&cu), None).expect("a deck");
+    assert_eq!(deck.width, 500.0);
+    assert_eq!(deck.height, 375.0);
+    assert_eq!(st(deck.font.as_ref()).as_deref(), Some("Georgia"));
+    assert_eq!(deck.slides.len(), 2);
     // In the slide list's order, not the stream's
-    let first = deck.slide(0);
-    assert_eq!(st(first.title), Some("First"));
+    let first = &deck.slides[0];
+    assert_eq!(st(first.title.as_ref()).as_deref(), Some("First"));
     assert_eq!(first.background, 0x204060); // the master's, scheme colour 2
     assert_eq!(n_shapes(first), 1); // the default title box
     let title = shape_of(first, 0);
     assert_eq!(run_of(title, 0, 0).size, 60.0);
     assert_eq!(para_of(title, 0).align, SLIDE_ALIGN_RIGHT);
-    assert_eq!(st(run_of(title, 0, 0).font), Some("Georgia"));
-    let second = deck.slide(1);
+    assert_eq!(st(run_of(title, 0, 0).font.as_ref()).as_deref(), Some("Georgia"));
+    let second = &deck.slides[1];
     assert_eq!(n_shapes(second), 2); // the master's object, not its prompt
-    // SAFETY: the shape's paragraphs
-    assert_eq!(unsafe { ptr_len(shape_of(second, 0).paragraphs) }, 0);
-    assert_eq!(st(second.title), Some("Second"));
-    assert_eq!(st(run_of(shape_of(second, 1), 0, 0).text), Some("Second\nline"));
-    drop(deck);
+    assert_eq!(shape_of(second, 0).paragraphs.len(), 0);
+    assert_eq!(st(second.title.as_ref()).as_deref(), Some("Second"));
+    assert_eq!(text(&run_of(shape_of(second, 1), 0, 0).text), "Second\nline");
 
     // Without "Current User": the slides in stream order
-    let deck = read_deck(&stream, None, None, None, &mut err);
-    assert!(err.is_null());
-    assert_eq!(st(deck.slide(0).title), Some("Second"));
+    let deck = read_deck(&stream, None, None).expect("a deck");
+    assert_eq!(st(deck.slides[0].title.as_ref()).as_deref(), Some("Second"));
 }
 
 fn shapes() {
@@ -416,10 +369,8 @@ fn shapes() {
     p.close_rec(blip);
     let pictures = p.a;
 
-    let mut err = null_mut();
-    let deck = read_deck(&stream, None, Some(&pictures), None, &mut err);
-    assert!(err.is_null());
-    let slide = deck.slide(0);
+    let deck = read_deck(&stream, None, Some(&pictures)).expect("a deck");
+    let slide = &deck.slides[0];
     assert_eq!(n_shapes(slide), 3);
     let e = shape_of(slide, 0);
     assert_eq!(e.geometry, SLIDE_GEOM_ELLIPSE);
@@ -427,7 +378,7 @@ fn shapes() {
     assert_eq!(e.y, 120.0);
     assert_eq!(e.w, 50.0);
     assert_eq!(e.rotation, 90.0);
-    assert!(e.flip_h != 0 && e.flip_v == 0);
+    assert!(e.flip_h && !e.flip_v);
     assert_eq!(e.fill, 0xFFFFFF); // an autoshape's defaults
     assert_eq!(e.line, 0);
     assert_eq!(e.line_width, 0.75);
@@ -436,17 +387,14 @@ fn shapes() {
     assert_eq!(lo.line, SLIDE_NO_COLOR);
     assert_eq!(lo.inset_left, 1.0);
     assert_eq!(lo.anchor, SLIDE_ANCHOR_MIDDLE);
-    assert!(lo.no_wrap != 0);
+    assert!(lo.no_wrap);
     let pic = shape_of(slide, 2);
-    assert!(!pic.picture.is_null());
-    let mut n = 0usize;
-    // SAFETY: the picture's GBytes, n bytes
-    let bmp = unsafe { std::slice::from_raw_parts(g_bytes_get_data(pic.picture, &mut n) as *const u8, n) };
-    assert_eq!(n, 14 + 48);
+    let bmp: &[u8] = pic.picture.as_ref().expect("a picture");
+    assert_eq!(bmp.len(), 14 + 48);
     assert!(bmp[0] == b'B' && bmp[1] == b'M');
     assert_eq!(bmp[2] as u32 | (bmp[3] as u32) << 8, 62);
     assert_eq!(bmp[10] as u32 | (bmp[11] as u32) << 8, 14 + 40 + 4 * 256);
-    assert_eq!(st(slide.notes), Some("Speak up"));
+    assert_eq!(st(slide.notes.as_ref()).as_deref(), Some("Speak up"));
 }
 
 fn text_styles() {
@@ -485,43 +433,34 @@ fn text_styles() {
     s.close_rec(sl);
     let stream = s.a;
 
-    let mut err = null_mut();
-    let deck = read_deck(&stream, None, None, None, &mut err);
-    assert!(err.is_null());
-    let slide = deck.slide(0);
-    assert_eq!(st(slide.title), Some("One"));
+    let deck = read_deck(&stream, None, None).expect("a deck");
+    let slide = &deck.slides[0];
+    assert_eq!(st(slide.title.as_ref()).as_deref(), Some("One"));
     let bx = shape_of(slide, 0);
-    // SAFETY: the shape's paragraphs
-    assert_eq!(unsafe { ptr_len(bx.paragraphs) }, 2); // not the empty one after the last CR
+    assert_eq!(bx.paragraphs.len(), 2); // not the empty one after the last CR
     let p0 = para_of(bx, 0);
-    assert_eq!(st(p0.bullet), Some("-"));
+    assert_eq!(st(p0.bullet.as_ref()).as_deref(), Some("-"));
     assert_eq!(p0.bullet_color, 0x00FF00);
     assert_eq!(p0.left, 27.0);
     assert_eq!(p0.indent, -27.0);
-    // SAFETY: the paragraph's runs
-    assert_eq!(unsafe { ptr_len(p0.runs) }, 2);
-    assert_eq!(st(run_of(bx, 0, 0).text), Some("On"));
-    assert!(run_of(bx, 0, 0).bold != 0);
+    assert_eq!(p0.runs.len(), 2);
+    assert_eq!(text(&run_of(bx, 0, 0).text), "On");
+    assert!(run_of(bx, 0, 0).bold);
     assert_eq!(run_of(bx, 0, 0).size, 30.0);
     assert_eq!(run_of(bx, 0, 1).color, 0xFF0000);
     assert_eq!(run_of(bx, 0, 1).size, 32.0);
     let p1 = para_of(bx, 1);
-    assert_eq!(st(p1.bullet), Some("\u{2022}"));
+    assert_eq!(st(p1.bullet.as_ref()).as_deref(), Some("\u{2022}"));
     assert_eq!(p1.left, 54.0);
-    assert_eq!(st(run_of(bx, 1, 0).text), Some("Two\nx"));
+    assert_eq!(text(&run_of(bx, 1, 0).text), "Two\nx");
     assert_eq!(run_of(bx, 1, 0).size, 28.0);
 }
 
-/// g_assert_error(err, G_IO_ERROR, code), then the error cleared
-fn take_error(err: &mut *mut GError, code: c_int) {
-    assert!(!err.is_null());
-    // SAFETY: the error of ours, freed once
-    unsafe {
-        assert_eq!((**err).domain, gio::ffi::g_io_error_quark());
-        assert_eq!((**err).code, code);
-        g_error_free(*err);
-    }
-    *err = null_mut();
+/// The reading failed with G_IO_ERROR code, encrypted or not
+fn assert_error(result: Result<SlideDeck, PptReadError>, code: gio::IOErrorEnum, encrypted: bool) {
+    let e = result.expect_err("an error");
+    assert_eq!(e.error.kind::<gio::IOErrorEnum>(), Some(code));
+    assert_eq!(e.encrypted, encrypted);
 }
 
 fn errors() {
@@ -530,13 +469,6 @@ fn errors() {
     s.atom(0, 0x2F14, b"");
     s.close_rec(doc);
     let stream = s.a;
-    let mut err = null_mut();
-    let mut enc: c_int = 0;
-    assert!(read_deck(&stream, None, None, Some(&mut enc), &mut err).0.is_null());
-    assert!(enc != 0);
-    take_error(&mut err, gio::ffi::G_IO_ERROR_PERMISSION_DENIED);
-
-    assert!(read_deck(b"abc", None, None, Some(&mut enc), &mut err).0.is_null());
-    assert!(enc == 0);
-    take_error(&mut err, gio::ffi::G_IO_ERROR_INVALID_DATA);
+    assert_error(read_deck(&stream, None, None), gio::IOErrorEnum::PermissionDenied, true);
+    assert_error(read_deck(b"abc", None, None), gio::IOErrorEnum::InvalidData, false);
 }

@@ -9,11 +9,7 @@ use crate::office::pptx_theme::{pptx_body_merge, pptx_ls_clear, pptx_ls_merge, p
 use crate::preview::preview_doc::preview_symbol_text;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::{null, null_mut};
-use crate::office::slide_render::{
-    slide_new, slide_paragraph_add_run, slide_paragraph_new, slide_shape_new, slide_shape_text, slide_table_cell,
-    slide_table_new,
-};
-use crate::office::pptx::Slide;
+use crate::office::slide_render::{Slide, SlideParagraph, SlideShape, SlideTable};
 
 const MAX_TABLE_CELLS: u32 = 4096;
 pub(crate) const MAX_LEVELS: usize = 9;
@@ -145,104 +141,6 @@ pub struct PptxTree {
     pub(crate) show_master_sp: Gboolean,
 }
 
-/// SlideRun (slide_render.rs; shared with odp_text)
-#[repr(C)]
-pub struct SlideRun {
-    pub(crate) text: *mut c_char,
-    pub(crate) font: *mut c_char,
-    pub(crate) size: f64,
-    pub(crate) bold: Gboolean,
-    pub(crate) italic: Gboolean,
-    pub(crate) underline: Gboolean,
-    pub(crate) strike: Gboolean,
-    pub(crate) baseline: c_int,
-    pub(crate) color: u32,
-}
-
-/// SlideParagraph (slide_render.rs)
-#[repr(C)]
-pub struct SlideParagraph {
-    pub(crate) runs: *mut GPtrArray,
-    pub(crate) align: c_int,
-    pub(crate) left: f64,
-    pub(crate) indent: f64,
-    pub(crate) space_before: f64,
-    pub(crate) space_after: f64,
-    pub(crate) line_spacing: f64,
-    pub(crate) bullet: *mut c_char,
-    pub(crate) bullet_color: u32,
-    pub(crate) bullet_scale: f64,
-    pub(crate) bullet_font: *mut c_char,
-    pub(crate) size: f64,
-}
-
-/// SlideCell (slide_render.rs)
-#[repr(C)]
-pub struct SlideCell {
-    pub(crate) paragraphs: *mut GPtrArray,
-    pub(crate) fill: u32,
-    pub(crate) col_span: c_uint,
-    pub(crate) row_span: c_uint,
-    pub(crate) merged: Gboolean,
-    pub(crate) anchor: c_int,
-}
-
-/// SlideTable (slide_render.rs)
-#[repr(C)]
-pub struct SlideTable {
-    pub(crate) rows: c_uint,
-    pub(crate) cols: c_uint,
-    pub(crate) col_widths: *mut f64,
-    pub(crate) row_heights: *mut f64,
-    pub(crate) cells: *mut SlideCell,
-    pub(crate) border: u32,
-}
-
-/// SlideShape (slide_render.rs)
-#[repr(C)]
-pub struct SlideShape {
-    pub(crate) x: f64,
-    pub(crate) y: f64,
-    pub(crate) w: f64,
-    pub(crate) h: f64,
-    pub(crate) rotation: f64,
-    pub(crate) flip_h: Gboolean,
-    pub(crate) flip_v: Gboolean,
-    pub(crate) geometry: c_int,
-    pub(crate) path: *mut GArray,
-    pub(crate) path_w: f64,
-    pub(crate) path_h: f64,
-    pub(crate) fill: u32,
-    pub(crate) fill_end: u32,
-    pub(crate) gradient_angle: f64,
-    pub(crate) line: u32,
-    pub(crate) line_width: f64,
-    pub(crate) fill_opacity: f64,
-    pub(crate) line_opacity: f64,
-    pub(crate) line_dashed: Gboolean,
-    pub(crate) shadow: u32,
-    pub(crate) shadow_dx: f64,
-    pub(crate) shadow_dy: f64,
-    pub(crate) shadow_opacity: f64,
-    pub(crate) picture: *mut c_void,
-    pub(crate) picture_tile_w: f64,
-    pub(crate) picture_tile_h: f64,
-    pub(crate) paragraphs: *mut GPtrArray,
-    pub(crate) anchor: c_int,
-    pub(crate) inset_left: f64,
-    pub(crate) inset_top: f64,
-    pub(crate) inset_right: f64,
-    pub(crate) inset_bottom: f64,
-    pub(crate) no_wrap: Gboolean,
-    pub(crate) font_scale: f64,
-    pub(crate) shrink_to_fit: Gboolean,
-    pub(crate) table: *mut c_void, // SlideTable, as odp_reader.rs declares it
-}
-
-extern "C" {
-    fn g_array_copy(array: *mut GArray) -> *mut GArray;
-    fn g_bytes_ref(bytes: *mut c_void) -> *mut c_void;
-}
 
 /// The items of a GPtrArray as T pointers
 unsafe fn items<'a, T>(a: *mut GPtrArray) -> &'a [*mut T] {
@@ -373,7 +271,7 @@ fn auto_number(scheme: &[u8], n: c_int) -> Vec<u8> {
 /// Paragraphs with their inherited styles: chain = master text style, then
 /// the master and layout placeholders' list styles, then the shape's
 #[allow(clippy::too_many_arguments)]
-unsafe fn build_paragraphs(raw: *mut GPtrArray, out: *mut GPtrArray, kind: c_int, ph_type: *const c_char, chains: &[*const LevelStyle], theme: &PptxTheme, master: Option<&PptxTree>, font_color: u32, bold: bool) {
+unsafe fn build_paragraphs(raw: *mut GPtrArray, out: &mut Vec<SlideParagraph>, kind: c_int, ph_type: *const c_char, chains: &[*const LevelStyle], theme: &PptxTheme, master: Option<&PptxTree>, font_color: u32, bold: bool) {
     let mut counters = [0 as c_int; MAX_LEVELS];
     for &rp in items::<RawPara>(raw) {
         let rp = &*rp;
@@ -391,7 +289,7 @@ unsafe fn build_paragraphs(raw: *mut GPtrArray, out: *mut GPtrArray, kind: c_int
             eff.bold = 1;
         }
         pptx_ls_merge(&mut eff, &rp.ppr);
-        let sp = &mut *slide_paragraph_new();
+        let mut sp = SlideParagraph::new();
         sp.align = eff.align;
         sp.left = eff.marl;
         sp.indent = eff.indent;
@@ -407,14 +305,14 @@ unsafe fn build_paragraphs(raw: *mut GPtrArray, out: *mut GPtrArray, kind: c_int
             rs.bullet = glib::g_strdup(eff.bullet);
             rs.bullet_font = glib::g_strdup(eff.bullet_font);
             pptx_ls_merge(&mut rs, &rr.rpr);
-            let text = if rr.text.is_null() { c"\n".as_ptr() } else { rr.text };
-            let run = &mut *slide_paragraph_add_run(sp, text, -1);
-            run.font = glib::g_strdup(rs.font);
+            let text = if rr.text.is_null() { &b"\n"[..] } else { cstr(rr.text).unwrap_or_default() };
+            let run = sp.add_run(text);
+            run.font = cstr(rs.font).map(<[u8]>::to_vec);
             run.size = if rs.size > 0.0 { rs.size } else { 18.0 };
-            run.bold = rs.bold;
-            run.italic = rs.italic;
-            run.underline = rs.underline;
-            run.strike = rs.strike;
+            run.bold = rs.bold != 0;
+            run.italic = rs.italic != 0;
+            run.underline = rs.underline != 0;
+            run.strike = rs.strike != 0;
             run.baseline = rs.baseline;
             run.color = rs.color;
             has_text |= !rr.text.is_null() && *rr.text != 0;
@@ -423,10 +321,10 @@ unsafe fn build_paragraphs(raw: *mut GPtrArray, out: *mut GPtrArray, kind: c_int
         if let (Some(bullet), true) = (cstr(eff.bullet), has_text) {
             if bullet.first() == Some(&b'#') {
                 counters[lvl] += 1;
-                sp.bullet = glib::strdup(&auto_number(&bullet[1..], counters[lvl]));
+                sp.bullet = Some(glib::until_nul(&auto_number(&bullet[1..], counters[lvl])).to_vec());
             } else {
-                sp.bullet = preview_symbol_text(eff.bullet, eff.bullet_font);
-                sp.bullet_font = null_mut();
+                sp.bullet = glib::take(preview_symbol_text(eff.bullet, eff.bullet_font));
+                sp.bullet_font = None;
             }
             if eff.set & LS_BULLET_COLOR != 0 {
                 sp.bullet_color = eff.bullet_color;
@@ -436,7 +334,7 @@ unsafe fn build_paragraphs(raw: *mut GPtrArray, out: *mut GPtrArray, kind: c_int
         for c in counters.iter_mut().skip(lvl + 1) {
             *c = 0;
         }
-        glib::g_ptr_array_add(out, (sp as *mut SlideParagraph).cast());
+        out.push(sp);
         pptx_ls_clear(&mut eff);
     }
 }
@@ -456,7 +354,7 @@ unsafe fn default_box(s: &PShape, w: f64, h: f64, out: &mut SlideShape) {
     out.h = b[3] * h;
 }
 
-unsafe fn build_table(s: &PShape, theme: &PptxTheme, master: Option<&PptxTree>) -> *mut SlideTable {
+unsafe fn build_table(s: &PShape, theme: &PptxTheme, master: Option<&PptxTree>) -> Option<Box<SlideTable>> {
     let rows_a = items::<GPtrArray>(s.rows);
     let grid_len = (*s.grid).len;
     let rows = rows_a.len() as c_uint;
@@ -465,27 +363,27 @@ unsafe fn build_table(s: &PShape, theme: &PptxTheme, master: Option<&PptxTree>) 
         cols = cols.max((*r).len);
     }
     if rows == 0 || cols == 0 || rows.wrapping_mul(cols) > MAX_TABLE_CELLS {
-        return null_mut();
+        return None;
     }
-    let t = &mut *slide_table_new(rows, cols);
+    let mut t = Box::new(SlideTable::new(rows, cols));
     let width = if (*s.shape).w > 0.0 { (*s.shape).w } else { 400.0 };
     for c in 0..cols as usize {
         let g = if c < grid_len as usize { garray_f64(s.grid, c) } else { 0.0 };
-        *t.col_widths.add(c) = if c < grid_len as usize && g > 0.0 { g } else { width / cols as f64 };
+        t.col_widths[c] = if c < grid_len as usize && g > 0.0 { g } else { width / cols as f64 };
     }
     let styled = s.table_styled != 0 || s.first_row != 0;
     let accent = theme.colors[C_ACCENT1];
     t.border = if styled { theme.colors[C_LT1] } else { theme.colors[C_DK1] };
     let chain = [master.map_or(null(), |m| m.styles[KIND_OTHER as usize].as_ptr())];
     for (r, &row) in rows_a.iter().enumerate() {
-        *t.row_heights.add(r) = if r < (*s.heights).len as usize { garray_f64(s.heights, r) } else { 0.0 };
+        t.row_heights[r] = if r < (*s.heights).len as usize { garray_f64(s.heights, r) } else { 0.0 };
         let header = styled && s.first_row != 0 && r == 0;
         for (c, &rc) in items::<RawCell>(row).iter().enumerate().take(cols as usize) {
             let rc = &*rc;
-            let cell = &mut *slide_table_cell(t, r as c_uint, c as c_uint);
+            let Some(cell) = t.cell(r as c_uint, c as c_uint) else { continue };
             cell.col_span = rc.col_span;
             cell.row_span = rc.row_span;
-            cell.merged = rc.merged;
+            cell.merged = rc.merged != 0;
             cell.anchor = rc.anchor;
             cell.fill = rc.fill;
             if cell.fill == SLIDE_NO_COLOR && styled {
@@ -493,10 +391,10 @@ unsafe fn build_table(s: &PShape, theme: &PptxTheme, master: Option<&PptxTree>) 
                 let band = r as c_int - if s.first_row != 0 { 1 } else { 0 };
                 cell.fill = if header { accent } else { pptx_tint(accent, if s.band_rows != 0 && band % 2 == 0 { 0.4 } else { 0.2 }) };
             }
-            build_paragraphs(rc.paras, cell.paragraphs, KIND_OTHER, null(), &chain, theme, master, if header { theme.colors[C_LT1] } else { SLIDE_NO_COLOR }, header);
+            build_paragraphs(rc.paras, &mut cell.paragraphs, KIND_OTHER, null(), &chain, theme, master, if header { theme.colors[C_LT1] } else { SLIDE_NO_COLOR }, header);
         }
     }
-    t
+    Some(t)
 }
 
 /// The first of the shape and its layout and master placeholders with `has`
@@ -509,15 +407,15 @@ fn first<'a>(s: &'a PShape, lp: Option<&'a PShape>, mp: Option<&'a PShape>, has:
 }
 
 /// A slide shape from the shape and its layout and master placeholders
-unsafe fn build_shape(s: &PShape, lp: Option<&PShape>, mp: Option<&PShape>, master: Option<&PptxTree>, theme: &PptxTheme, width: f64, height: f64) -> *mut SlideShape {
-    let out = &mut *slide_shape_new();
+unsafe fn build_shape(s: &PShape, lp: Option<&PShape>, mp: Option<&PShape>, master: Option<&PptxTree>, theme: &PptxTheme, width: f64, height: f64) -> SlideShape {
+    let mut out = SlideShape::new();
     let src = &*s.shape;
     out.rotation = src.rotation;
     out.flip_h = src.flip_h;
     out.flip_v = src.flip_v;
     out.geometry = src.geometry;
-    if !src.path.is_null() {
-        out.path = g_array_copy(src.path);
+    if src.path.is_some() {
+        out.path = src.path.clone();
         out.path_w = src.path_w;
         out.path_h = src.path_h;
     }
@@ -528,7 +426,7 @@ unsafe fn build_shape(s: &PShape, lp: Option<&PShape>, mp: Option<&PShape>, mast
         out.w = ps.w;
         out.h = ps.h;
     } else if s.is_ph != 0 {
-        default_box(s, width, height, out);
+        default_box(s, width, height, &mut out);
     }
     // Fill and outline: the shape's, its placeholders', its style
     let fill = first(s, lp, mp, |p| p.fill_set != 0);
@@ -537,9 +435,7 @@ unsafe fn build_shape(s: &PShape, lp: Option<&PShape>, mp: Option<&PShape>, mast
     out.gradient_angle = fill.map_or(0.0, |f| (*f.shape).gradient_angle);
     out.line = first(s, lp, mp, |p| p.line_set != 0).map_or(s.ref_line, |l| (*l.shape).line);
     out.line_width = src.line_width;
-    if !src.picture.is_null() {
-        out.picture = g_bytes_ref(src.picture);
-    }
+    out.picture = src.picture.clone();
 
     let kind = kind_of(s);
     let mut body = BodyProps {
@@ -567,7 +463,7 @@ unsafe fn build_shape(s: &PShape, lp: Option<&PShape>, mp: Option<&PShape>, mast
     out.inset_top = body.top;
     out.inset_right = body.right;
     out.inset_bottom = body.bottom;
-    out.no_wrap = body.no_wrap;
+    out.no_wrap = body.no_wrap != 0;
     out.font_scale = if body.font_scale > 0.0 { body.font_scale } else { 1.0 };
 
     let chain = [
@@ -576,17 +472,17 @@ unsafe fn build_shape(s: &PShape, lp: Option<&PShape>, mp: Option<&PShape>, mast
         lp.map_or(null(), |p| p.lst.as_ptr()),
         s.lst.as_ptr(),
     ];
-    build_paragraphs(s.paras, out.paragraphs, kind, s.ph_type, &chain, theme, master, s.ref_font, false);
+    build_paragraphs(s.paras, &mut out.paragraphs, kind, s.ph_type, &chain, theme, master, s.ref_font, false);
     if !s.rows.is_null() {
-        out.table = build_table(s, theme, master).cast();
+        out.table = build_table(s, theme, master);
     }
-    if !s.label.is_null() && out.table.is_null() {
-        let para = slide_paragraph_new();
-        (*para).align = SLIDE_ALIGN_CENTER;
-        let run = &mut *slide_paragraph_add_run(para, s.label, -1);
+    if !s.label.is_null() && out.table.is_none() {
+        let mut para = SlideParagraph::new();
+        para.align = SLIDE_ALIGN_CENTER;
+        let run = para.add_run(cstr(s.label).unwrap_or_default());
         run.color = theme.colors[C_ACCENT3];
-        run.font = glib::g_strdup(theme.minor);
-        glib::g_ptr_array_add(out.paragraphs, para.cast());
+        run.font = cstr(theme.minor).map(<[u8]>::to_vec);
+        out.paragraphs.push(para);
         out.anchor = SLIDE_ANCHOR_MIDDLE;
         out.line = theme.colors[C_ACCENT3];
     }
@@ -598,22 +494,22 @@ unsafe fn add_tree_shapes(slide: &mut Slide, tree: &PptxTree, master: Option<&Pp
     for &s in items::<PShape>(tree.shapes) {
         let s = &*s;
         if s.is_ph == 0 && s.has_xfrm != 0 {
-            glib::g_ptr_array_add(slide.shapes, build_shape(s, None, None, master, theme, width, height).cast());
+            slide.shapes.push(build_shape(s, None, None, master, theme, width, height));
         }
     }
 }
 
 /// # Safety
 /// `tree` and `theme` are valid; `layout` and `master` NULL or valid
-pub unsafe extern "C" fn pptx_build_slide(tree: *const PptxTree, layout: *const PptxTree, master: *const PptxTree, theme: *const PptxTheme, width: f64, height: f64) -> *mut Slide {
+pub unsafe fn pptx_build_slide(tree: *const PptxTree, layout: *const PptxTree, master: *const PptxTree, theme: *const PptxTheme, width: f64, height: f64) -> Slide {
     let (tree, layout_r, master_r, theme) = (&*tree, layout.as_ref(), master.as_ref(), &*theme);
-    let slide = &mut *slide_new();
+    let mut slide = Slide::new();
     let bg = if tree.has_bg != 0 { Some(tree) } else { layout_r.filter(|l| l.has_bg != 0).or(master_r.filter(|m| m.has_bg != 0)) };
     if let Some(bg) = bg {
         slide.background = bg.bg;
         slide.background_end = bg.bg_end;
         if !bg.bg_picture.is_null() {
-            slide.background_picture = g_bytes_ref(bg.bg_picture);
+            slide.background_picture = Some(::glib::translate::from_glib_none(bg.bg_picture.cast::<::glib::ffi::GBytes>()));
         }
     } else {
         slide.background = theme.colors[master_r.map_or(C_LT1, |m| m.clr_map[1] as usize)];
@@ -621,15 +517,15 @@ pub unsafe extern "C" fn pptx_build_slide(tree: *const PptxTree, layout: *const 
     let show_layout = tree.show_master_sp != 0;
     let show_master = show_layout && layout_r.is_none_or_shown();
     if let (Some(m), true) = (master_r, show_master) {
-        add_tree_shapes(slide, m, master_r, theme, width, height);
+        add_tree_shapes(&mut slide, m, master_r, theme, width, height);
     }
     if let (Some(l), true) = (layout_r, show_layout) {
-        add_tree_shapes(slide, l, master_r, theme, width, height);
+        add_tree_shapes(&mut slide, l, master_r, theme, width, height);
     }
 
     // Shapes nobody positioned (minimal files) share the body's area
-    let mut loose: Vec<*mut SlideShape> = Vec::new();
-    let mut body_box: *mut SlideShape = null_mut();
+    let mut loose: Vec<SlideShape> = Vec::new();
+    let mut body_box: Option<usize> = None; // in slide.shapes
     for &s in items::<PShape>(tree.shapes) {
         let s = &*s;
         let lp = find_placeholder(layout, s, true).as_ref();
@@ -637,43 +533,42 @@ pub unsafe extern "C" fn pptx_build_slide(tree: *const PptxTree, layout: *const 
         let out = build_shape(s, lp, mp, master_r, theme, width, height);
         let positioned = s.has_xfrm != 0 || lp.is_some_and(|p| p.has_xfrm != 0) || mp.is_some_and(|p| p.has_xfrm != 0);
         let kind = kind_of(s);
+        if slide.title.is_none() && kind == KIND_TITLE {
+            let text = out.text();
+            if !text.is_empty() {
+                slide.title = Some(text);
+            }
+        }
         if s.is_ph == 0 && !positioned {
             loose.push(out);
         } else {
             if s.is_ph != 0 && !positioned && kind == KIND_BODY {
-                body_box = out;
+                body_box = Some(slide.shapes.len());
             }
-            glib::g_ptr_array_add(slide.shapes, out.cast());
-        }
-        if slide.title.is_null() && kind == KIND_TITLE {
-            let text = slide_shape_text(out);
-            if *text != 0 {
-                slide.title = text;
-            } else {
-                glib::g_free(text.cast());
-            }
+            slide.shapes.push(out);
         }
     }
     if !loose.is_empty() {
         let mut b = [0.05 * width, 0.233 * height, 0.9 * width, 0.66 * height];
-        if !body_box.is_null() && (*(*body_box).paragraphs).len > 0 {
-            (*body_box).w = b[2] / 2.0 - 9.0;
+        if let Some(body) = body_box.map(|i| &mut slide.shapes[i]).filter(|b| !b.paragraphs.is_empty()) {
+            body.w = b[2] / 2.0 - 9.0;
             b[0] += b[2] / 2.0 + 9.0;
             b[2] = b[2] / 2.0 - 9.0;
         }
-        let each = b[3] / loose.len() as f64;
-        for (i, &s) in loose.iter().enumerate() {
-            let s = &mut *s;
+        let n = loose.len();
+        let each = b[3] / n as f64;
+        for (i, mut s) in loose.into_iter().enumerate() {
             s.x = b[0];
             s.y = b[1] + each * i as f64;
             s.w = b[2];
             s.h = each - 9.0;
-            if let Some(t) = s.table.cast::<SlideTable>().as_mut() {
+            let w = s.w;
+            if let Some(t) = s.table.as_mut() {
                 for c in 0..t.cols as usize {
-                    *t.col_widths.add(c) = s.w / t.cols as f64;
+                    t.col_widths[c] = w / t.cols as f64;
                 }
             }
-            glib::g_ptr_array_add(slide.shapes, (s as *mut SlideShape).cast());
+            slide.shapes.push(s);
         }
     }
     slide

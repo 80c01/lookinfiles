@@ -6,13 +6,13 @@
 use crate::formats::zip_reader::{zip_reader_read, ZipReader};
 use crate::formats::zip_xml::{zip_xml_parse, zip_xml_relationships};
 use crate::glib::{self, cstr, GMarkupParser, GPtrArray, Gboolean};
-use crate::office::odp_geometry::SlidePathStep;
+use crate::office::slide_render::SlidePathStep;
 use crate::office::pptx_build::{LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun, C_COUNT, C_DK1, KIND_BODY,
                                  KIND_OTHER, KIND_TITLE, MAX_LEVELS};
 use crate::office::pptx_theme::{Attrs, B_ANCHOR, B_BOTTOM, B_LEFT, B_RIGHT, B_SCALE, B_TOP, B_WRAP, LS_AFTER, LS_ALIGN, LS_BASELINE, LS_BEFORE, LS_BOLD, LS_BULLET, LS_BULLET_COLOR, LS_BULLET_FONT, LS_BULLET_SCALE, LS_COLOR, LS_FONT, LS_INDENT, LS_ITALIC, LS_LINE, LS_MARL, LS_SIZE, LS_STRIKE, LS_UNDERLINE, SCHEME_NAMES, add_c, change_luminance, clamp_c, local, mul_c, parse_color, pptx_ls_clear, pptx_tint, shade, sub_c, u32_of};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
-use crate::office::slide_render::{slide_shape_free, slide_shape_new};
+use crate::office::slide_render::SlideShape;
 
 const MAX_PART: usize = 32 * 1024 * 1024;
 const MAX_PICTURE: usize = 16 * 1024 * 1024;
@@ -80,7 +80,7 @@ unsafe extern "C" fn row_free(data: *mut c_void) {
 
 unsafe fn pshape_new() -> *mut PShape {
     let s = glib::g_malloc0(std::mem::size_of::<PShape>()).cast::<PShape>();
-    (*s).shape = slide_shape_new();
+    (*s).shape = Box::into_raw(Box::new(SlideShape::new()));
     (*s).ref_fill = SLIDE_NO_COLOR;
     (*s).ref_line = SLIDE_NO_COLOR;
     (*s).ref_font = SLIDE_NO_COLOR;
@@ -91,7 +91,7 @@ unsafe fn pshape_new() -> *mut PShape {
 
 unsafe extern "C" fn pshape_free(data: *mut c_void) {
     let s = &mut *data.cast::<PShape>();
-    slide_shape_free(s.shape);
+    drop(Box::from_raw(s.shape));
     glib::g_free(s.ph_type.cast());
     for ls in &mut s.lst {
         pptx_ls_clear(ls);
@@ -469,43 +469,43 @@ impl Parse {
         if local == b"path" {
             self.path_w = a.num(c"w", 0.0);
             self.path_h = a.num(c"h", 0.0);
-            if s.path.is_null() && self.path_w > 0.0 && self.path_h > 0.0 {
-                s.path = glib::g_array_new(0, 1, std::mem::size_of::<SlidePathStep>() as u32);
+            if s.path.is_none() && self.path_w > 0.0 && self.path_h > 0.0 {
+                s.path = Some(Vec::new());
                 s.path_w = self.path_w;
                 s.path_h = self.path_h;
                 s.geometry = GEOM_PATH;
             }
             return;
         }
-        if s.path.is_null() || (*s.path).len > 20000 {
+        let Some(path) = s.path.as_mut().filter(|p| p.len() <= 20000) else {
             return;
-        }
-        let push = |st: SlidePathStep| glib::g_array_append_vals(s.path, (&st as *const SlidePathStep).cast(), 1);
+        };
         if local == b"close" {
-            push(SlidePathStep { op: PATH_CLOSE, x: [0.0; 3], y: [0.0; 3] });
+            path.push(SlidePathStep { op: PATH_CLOSE, x: [0.0; 3], y: [0.0; 3] });
         } else if local == b"pt" {
             let (x, y) = (a.num(c"x", 0.0), a.num(c"y", 0.0));
             match self.up(1) {
                 b"moveTo" => {
-                    push(SlidePathStep { op: PATH_MOVE, x: [x, 0.0, 0.0], y: [y, 0.0, 0.0] });
+                    path.push(SlidePathStep { op: PATH_MOVE, x: [x, 0.0, 0.0], y: [y, 0.0, 0.0] });
                 }
                 b"lnTo" => {
-                    push(SlidePathStep { op: PATH_LINE, x: [x, 0.0, 0.0], y: [y, 0.0, 0.0] });
+                    path.push(SlidePathStep { op: PATH_LINE, x: [x, 0.0, 0.0], y: [y, 0.0, 0.0] });
                 }
                 b"cubicBezTo" => {
                     // Three points make one curve
-                    let n = (*s.path).len as usize;
-                    let last = if n > 0 { (*s.path).data.cast::<SlidePathStep>().add(n - 1) } else { null_mut() };
                     let filled = self.bez_filled;
-                    if last.is_null() || (*last).op != PATH_CURVE || filled == 3 {
-                        push(SlidePathStep { op: PATH_CURVE, x: [x; 3], y: [y; 3] });
-                        self.bez_filled = 1;
-                    } else {
-                        for k in filled..3 {
-                            (*last).x[k] = x;
-                            (*last).y[k] = y;
+                    match path.last_mut() {
+                        Some(last) if last.op == PATH_CURVE && filled != 3 => {
+                            for k in filled..3 {
+                                last.x[k] = x;
+                                last.y[k] = y;
+                            }
+                            self.bez_filled = filled + 1;
                         }
-                        self.bez_filled = filled + 1;
+                        _ => {
+                            path.push(SlidePathStep { op: PATH_CURVE, x: [x; 3], y: [y; 3] });
+                            self.bez_filled = 1;
+                        }
                     }
                 }
                 _ => {}
@@ -721,8 +721,8 @@ unsafe extern "C" fn tree_start(_ctx: *mut c_void, name: *const c_char, names: *
         }
         b"xfrm" => {
             sh.rotation = a.num(c"rot", 0.0) / 60000.0;
-            sh.flip_h = a.flag(c"flipH") as Gboolean;
-            sh.flip_v = a.flag(c"flipV") as Gboolean;
+            sh.flip_h = a.flag(c"flipH");
+            sh.flip_v = a.flag(c"flipV");
         }
         b"off" | b"ext" => {
             if p.up(1) == b"xfrm" {
@@ -746,10 +746,7 @@ unsafe extern "C" fn tree_start(_ctx: *mut c_void, name: *const c_char, names: *
         b"blip" => {
             let pic = p.read_picture(a.raw(c"embed"));
             if !pic.is_null() {
-                if !sh.picture.is_null() {
-                    g_bytes_unref(sh.picture);
-                }
-                sh.picture = pic;
+                sh.picture = Some(::glib::translate::from_glib_full(pic.cast::<::glib::ffi::GBytes>()));
             }
         }
         b"graphicData" => {

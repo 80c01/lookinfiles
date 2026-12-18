@@ -4,12 +4,11 @@
 //! slide_render paragraphs and tables. odp_styles stays in C.
 
 use crate::office::odp_styles::{odp_cascade_add, odp_cascade_append, odp_cascade_font_size, odp_cascade_get, odp_cascade_get_either, odp_color, odp_first_family, odp_length, odp_list_label, odp_node_attr, odp_node_is, odp_percent, odp_styles_font, odp_styles_list, odp_styles_template_part};
-use crate::glib::{self, cstr, GPtrArray, Gboolean};
+use crate::glib::{self, cstr};
 use crate::office::odt_reader::{OdpCascade, OdpList, OdpListLevel, OdpNode, OdpStyles, LIST_LEVELS};
-use crate::office::pptx_build::{SlideParagraph, SlideRun, SlideTable};
+use crate::office::slide_render::{SlideParagraph, SlideRun, SlideTable};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
-use crate::office::slide_render::{slide_paragraph_add_run, slide_paragraph_new, slide_table_cell, slide_table_new};
+use std::ptr::null;
 
 const DEFAULT_SIZE: f64 = 18.0;
 const DEFAULT_LABEL_WIDTH: f64 = 17.0; // 0.6 cm
@@ -45,8 +44,6 @@ pub(crate) struct OdpTextContext {
 
 extern "C" {
     // As odt_reader.rs and odp_reader.rs declare them
-    fn g_utf8_strup(s: *const c_char, len: isize) -> *mut c_char;
-    fn g_utf8_strdown(s: *const c_char, len: isize) -> *mut c_char;
 }
 
 /// The children of a node
@@ -94,7 +91,7 @@ fn default_size(ctx: &OdpTextContext) -> f64 {
 
 struct Inline<'a> {
     ctx: &'a OdpTextContext,
-    para: *mut SlideParagraph,
+    para: &'a mut SlideParagraph,
     last_space: bool, // collapse spaces, none at the start
 }
 
@@ -107,17 +104,16 @@ fn is_dark(rgb: u32) -> bool {
 unsafe fn style_run(ctx: &OdpTextContext, c: &OdpCascade, r: &mut SlideRun) {
     let mut is_family = 0;
     let font = odp_cascade_get_either(c, c"style:font-name".as_ptr(), c"fo:font-family".as_ptr(), &mut is_family);
-    glib::g_free(r.font.cast());
-    r.font = if is_family != 0 { odp_first_family(font) } else { glib::g_strdup(odp_styles_font(ctx.styles, font)) };
+    r.font = if is_family != 0 { glib::take(odp_first_family(font)) } else { cstr(odp_styles_font(ctx.styles, font)).map(<[u8]>::to_vec) };
     r.size = odp_cascade_font_size(c, default_size(ctx));
     let weight = get(c, c"fo:font-weight");
-    r.bold = (!weight.is_null() && (eq(weight, b"bold") || atoi(weight) >= 600)) as Gboolean;
+    r.bold = !weight.is_null() && (eq(weight, b"bold") || atoi(weight) >= 600);
     let style = get(c, c"fo:font-style");
-    r.italic = (eq(style, b"italic") || eq(style, b"oblique")) as Gboolean;
+    r.italic = eq(style, b"italic") || eq(style, b"oblique");
     let under = get(c, c"style:text-underline-style");
-    r.underline = (!under.is_null() && !eq(under, b"none")) as Gboolean;
+    r.underline = !under.is_null() && !eq(under, b"none");
     let strike = get(c, c"style:text-line-through-style");
-    r.strike = (!strike.is_null() && !eq(strike, b"none")) as Gboolean;
+    r.strike = !strike.is_null() && !eq(strike, b"none");
     r.baseline = 0;
     if let Some(pos) = cstr(get(c, c"style:text-position")) {
         let v = glib::ascii_strtod(pos).0;
@@ -165,14 +161,14 @@ unsafe fn add_text(inl: &mut Inline, c: &OdpCascade, text: &[u8], collapse: bool
     if s.is_empty() {
         return;
     }
-    let r = &mut *slide_paragraph_add_run(inl.para, s.as_ptr().cast(), s.len() as isize);
-    style_run(inl.ctx, c, r);
+    let ctx = inl.ctx;
+    let r = inl.para.add_run(&s);
+    style_run(ctx, c, r);
     let transform = get(c, c"fo:text-transform");
     let up = eq(transform, b"uppercase");
     if up || eq(transform, b"lowercase") {
-        let t = if up { g_utf8_strup(r.text, -1) } else { g_utf8_strdown(r.text, -1) };
-        glib::g_free(r.text.cast());
-        r.text = t;
+        let text = glib::until_nul(&r.text);
+        r.text = if up { glib::utf8_strup(text) } else { glib::utf8_strdown(text) };
     }
 }
 
@@ -234,7 +230,7 @@ fn symbol_font(font: Option<&[u8]>) -> bool {
     font.is_some_and(|f| f.eq_ignore_ascii_case(b"StarSymbol") || f.eq_ignore_ascii_case(b"OpenSymbol"))
 }
 
-unsafe fn add_paragraph(ctx: &OdpTextContext, node: *const OdpNode, ls: &mut ListState, out: *mut GPtrArray) {
+unsafe fn add_paragraph(ctx: &OdpTextContext, node: *const OdpNode, ls: &mut ListState, out: &mut Vec<SlideParagraph>) {
     let mut pc = OdpCascade::new();
     odp_cascade_add(&mut pc, ctx.styles, c"paragraph".as_ptr(), attr(node, c"text:style-name"));
     if let (Some(prefix), true) = (cstr(ctx.outline_prefix), ls.level > 1) {
@@ -243,7 +239,7 @@ unsafe fn add_paragraph(ctx: &OdpTextContext, node: *const OdpNode, ls: &mut Lis
     }
     odp_cascade_append(&mut pc, &ctx.base);
 
-    let p = &mut *slide_paragraph_new();
+    let mut p = SlideParagraph::new();
     p.size = odp_cascade_font_size(&pc, default_size(ctx));
     p.align = parse_align(cstr(get(&pc, c"fo:text-align")));
     p.space_before = odp_length(get(&pc, c"fo:margin-top"), 0.0);
@@ -269,10 +265,10 @@ unsafe fn add_paragraph(ctx: &OdpTextContext, node: *const OdpNode, ls: &mut Lis
                     } else {
                         ls.counters[lv].wrapping_add(1)
                     };
-                    p.bullet = odp_list_label(l, ls.counters[lv]);
+                    p.bullet = glib::take(odp_list_label(l, ls.counters[lv]));
                 }
-                Some(l) => p.bullet = glib::g_strdup(l.bullet),
-                None => p.bullet = glib::strdup("•".as_bytes()),
+                Some(l) => p.bullet = cstr(l.bullet).map(<[u8]>::to_vec),
+                None => p.bullet = Some("•".as_bytes().to_vec()),
             }
             match l {
                 Some(l) if l.label_alignment != 0 => {
@@ -288,7 +284,7 @@ unsafe fn add_paragraph(ctx: &OdpTextContext, node: *const OdpNode, ls: &mut Lis
             if let Some(l) = l {
                 p.bullet_scale = l.size_percent;
                 p.bullet_color = if l.color != 0xFFFF_FFFF { l.color } else { SLIDE_NO_COLOR };
-                p.bullet_font = if symbol_font(cstr(l.font)) { null_mut() } else { glib::g_strdup(l.font) };
+                p.bullet_font = if symbol_font(cstr(l.font)) { None } else { cstr(l.font).map(<[u8]>::to_vec) };
                 // Numbers take the text's size
                 if l.numbered != 0 {
                     p.bullet_scale = 0.0;
@@ -301,18 +297,14 @@ unsafe fn add_paragraph(ctx: &OdpTextContext, node: *const OdpNode, ls: &mut Lis
         }
     }
 
-    let mut inl = Inline { ctx, para: p, last_space: true };
+    let mut inl = Inline { ctx, para: &mut p, last_space: true };
     add_inline(&mut inl, node, &pc);
     // Trailing space of the paragraph
-    let runs = p.runs;
-    if !runs.is_null() && (*runs).len > 0 {
-        let last = &mut *(*(*runs).pdata.add((*runs).len as usize - 1)).cast::<SlideRun>();
-        if let Some(t) = cstr(last.text) {
-            let keep = t.iter().rposition(|&ch| !glib::is_space(ch)).map_or(0, |i| i + 1);
-            *last.text.add(keep) = 0;
-        }
+    if let Some(last) = p.runs.last_mut() {
+        let keep = glib::until_nul(&last.text).iter().rposition(|&ch| !glib::is_space(ch)).map_or(0, |i| i + 1);
+        last.text.truncate(keep);
     }
-    glib::g_ptr_array_add(out, (p as *mut SlideParagraph).cast());
+    out.push(p);
 }
 
 trait Labelled {
@@ -326,7 +318,7 @@ impl Labelled for Option<&OdpListLevel> {
     }
 }
 
-unsafe fn add_block(ctx: &OdpTextContext, container: *const OdpNode, ls: &mut ListState, out: *mut GPtrArray) {
+unsafe fn add_block(ctx: &OdpTextContext, container: *const OdpNode, ls: &mut ListState, out: &mut Vec<SlideParagraph>) {
     let mut first = true;
     for &n in children(container) {
         if is(n, c"text:p") || is(n, c"text:h") {
@@ -368,9 +360,9 @@ unsafe fn add_block(ctx: &OdpTextContext, container: *const OdpNode, ls: &mut Li
 }
 
 /// # Safety
-/// `ctx` is an OdpTextContext; `container` NULL or an OdpNode; `out` an array
+/// `ctx` is an OdpTextContext; `container` NULL or an OdpNode
 /// (opaque pointers: the Odp types are crate-private)
-pub unsafe extern "C" fn odp_text_paragraphs(ctx: *const c_void, container: *const c_void, out: *mut GPtrArray) {
+pub unsafe fn odp_text_paragraphs(ctx: *const c_void, container: *const c_void, out: &mut Vec<SlideParagraph>) {
     if container.is_null() {
         return;
     }
@@ -444,7 +436,7 @@ unsafe fn cell_fill(c: &OdpCascade) -> u32 {
 
 /// # Safety
 /// `ctx` is an OdpTextContext; `table` an OdpNode
-pub unsafe extern "C" fn odp_text_table(ctx: *const c_void, table: *const c_void, width: f64, height: f64) -> *mut c_void {
+pub unsafe fn odp_text_table(ctx: *const c_void, table: *const c_void, width: f64, height: f64) -> Option<Box<SlideTable>> {
     let (ctx, table) = (&*ctx.cast::<OdpTextContext>(), table.cast::<OdpNode>());
     let mut column_nodes = Vec::new();
     let mut row_nodes = Vec::new();
@@ -484,19 +476,20 @@ pub unsafe extern "C" fn odp_text_table(ctx: *const c_void, table: *const c_void
         }
     }
     if cols == 0 || rows.is_empty() {
-        return null_mut();
+        return None;
     }
     let nrows = (rows.len() as u32).min(MAX_CELLS / cols);
-    let t = &mut *slide_table_new(nrows, cols);
+    let mut table_box = Box::new(SlideTable::new(nrows, cols));
+    let t: &mut SlideTable = &mut table_box;
     let mut total = 0.0;
     for c in 0..cols as usize {
         let w = col_widths.get(c).copied().unwrap_or(0.0);
-        *t.col_widths.add(c) = w;
+        t.col_widths[c] = w;
         total += w;
     }
     if total <= 0.0 {
         for c in 0..cols as usize {
-            *t.col_widths.add(c) = width / cols as f64;
+            t.col_widths[c] = width / cols as f64;
         }
     }
     let template_name = attr(table, c"table:template-name");
@@ -510,7 +503,7 @@ pub unsafe extern "C" fn odp_text_table(ctx: *const c_void, table: *const c_void
         if h <= 0.0 {
             h = odp_length(get(&rc, c"style:min-row-height"), 0.0);
         }
-        *t.row_heights.add(r as usize) = if h > 0.0 { h } else { height / nrows as f64 };
+        t.row_heights[r as usize] = if h > 0.0 { h } else { height / nrows as f64 };
         let row_default = attr(row, c"table:default-cell-style-name");
         let mut c: u32 = 0;
         for &node in children(row) {
@@ -523,9 +516,9 @@ pub unsafe extern "C" fn odp_text_table(ctx: *const c_void, table: *const c_void
             }
             let mut rep = repeat_of(node, c"table:number-columns-repeated");
             while rep > 0 && c < cols {
-                let cell = &mut *slide_table_cell(t, r, c);
+                let cell = &mut t.cells[(r * cols + c) as usize];
                 if covered {
-                    cell.merged = 1;
+                    cell.merged = true;
                     rep -= 1;
                     c += 1;
                     continue;
@@ -580,7 +573,7 @@ pub unsafe extern "C" fn odp_text_table(ctx: *const c_void, table: *const c_void
                 if cell.fill != SLIDE_NO_COLOR {
                     sub.background = cell.fill;
                 }
-                odp_text_paragraphs((&sub as *const OdpTextContext).cast(), node.cast(), cell.paragraphs);
+                odp_text_paragraphs((&sub as *const OdpTextContext).cast(), node.cast(), &mut cell.paragraphs);
                 rep -= 1;
                 c += 1;
             }
@@ -589,20 +582,18 @@ pub unsafe extern "C" fn odp_text_table(ctx: *const c_void, table: *const c_void
     // Cells covered by a span
     for r in 0..nrows {
         for c in 0..cols {
-            let cell = &*slide_table_cell(t, r, c);
-            if cell.merged != 0 {
+            let Some(cell) = t.cell_at(r, c).filter(|cell| !cell.merged) else {
                 continue;
-            }
+            };
             let (row_span, col_span) = (cell.row_span, cell.col_span);
             for dr in 0..row_span {
                 for dc in 0..col_span {
-                    let o = slide_table_cell(t, r + dr, c + dc);
-                    if !o.is_null() && (dr > 0 || dc > 0) {
-                        (*o).merged = 1;
+                    if let Some(o) = t.cell(r + dr, c + dc).filter(|_| dr > 0 || dc > 0) {
+                        o.merged = true;
                     }
                 }
             }
         }
     }
-    (t as *mut SlideTable).cast()
+    Some(table_box)
 }

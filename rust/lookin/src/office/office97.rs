@@ -6,7 +6,7 @@ use crate::mail::mail_msg::mail_msg_read;
 use crate::mail::mail_view::{mail_view_message, MAIL_VIEW_MAX_PART};
 use crate::office::doc_reader::doc_reader_preview;
 use crate::office::ppt_reader::ppt_reader_read;
-use crate::office::slide_render::{slide_deck_free, slide_deck_preview};
+use crate::office::slide_render::slide_deck_preview;
 use crate::office::xls_reader::xls_reader_read;
 use crate::office::ole_props::{ole_properties_card, ole_properties_new, ole_properties_read, ole_properties_subtitle, OleProperties};
 use crate::preview::preview_doc::{self, preview_doc_add_table, preview_doc_append_len, preview_doc_field, preview_doc_new, preview_doc_note, preview_doc_section, preview_doc_title, preview_table_add_row, preview_table_free, preview_table_new, preview_table_set_header, preview_table_set_right_aligned, PreviewDoc};
@@ -235,7 +235,6 @@ pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_ch
     }
     let format = office97_format(ole);
     let mut err: *mut GErrorHead = null_mut();
-    let mut encrypted: Gboolean = 0;
     match format {
         OFFICE97_OUTLOOK_MSG => {
             let msg = match mail_msg_read(&mut *ole, MAIL_VIEW_MAX_PART) {
@@ -254,19 +253,19 @@ pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_ch
             let subtitle = subtitle_with_size(props.as_ref(), format, size);
             let title = props.as_ref().and_then(|p| p.title.as_deref()).map(glib::until_nul).or(glib::cstr(name)).unwrap_or_default();
             match doc_reader_preview(&mut *ole, title, Some(&subtitle), max_text, raw == 0, zoom) {
-                Ok(text) => return text.into_raw(),
+                Ok(text) => text.into_raw(),
                 Err(e) => {
-                    encrypted = e.encrypted as Gboolean;
+                    let encrypted = e.encrypted as Gboolean;
                     glib::set_gerror(err_out(&mut err), e.error);
+                    summary_because(ole, name, size, encrypted, &tr("The text cannot be read: %s."), &mut err)
                 }
             }
-            summary_because(ole, name, size, encrypted, &tr("The text cannot be read: %s."), &mut err)
         }
         OFFICE97_EXCEL | OFFICE97_EXCEL5 => {
             let book = match xls_reader_read(&mut *ole, SHEETS_SHOWN, SHEET_ROWS) {
                 Ok(book) => book,
                 Err(e) => {
-                    encrypted = e.encrypted as Gboolean;
+                    let encrypted = e.encrypted as Gboolean;
                     glib::set_gerror(err_out(&mut err), e.error);
                     return summary_because(ole, name, size, encrypted, &tr("The cells cannot be read: %s."), &mut err);
                 }
@@ -297,17 +296,20 @@ pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_ch
             doc
         }
         OFFICE97_POWERPOINT => {
-            let deck = Owned(ppt_reader_read(ole.cast(), &mut encrypted, err_out(&mut err)), slide_deck_free);
-            if deck.0.is_null() {
-                return summary_because(ole, name, size, encrypted, &tr("The slides cannot be read: %s."), &mut err);
-            }
+            let deck = match ppt_reader_read(&mut *ole) {
+                Ok(deck) => deck,
+                Err(e) => {
+                    let encrypted = e.encrypted as Gboolean;
+                    glib::set_gerror(err_out(&mut err), e.error);
+                    return summary_because(ole, name, size, encrypted, &tr("The slides cannot be read: %s."), &mut err);
+                }
+            };
             // Title and subtitle with the slide count found
             let mut props = ole_properties_read(&mut *ole).unwrap_or_else(ole_properties_new);
-            props.slides = (*(*deck.0).slides).len as c_int;
-            let subtitle = glib::cstring(&subtitle_with_size(Some(&props), format, size));
-            let title_c = props.title.as_deref().map(glib::cstring);
-            let title = title_c.as_ref().map_or(name, |t| t.as_ptr());
-            slide_deck_preview(deck.0, title, subtitle.as_ptr(), max_drawn, zoom)
+            props.slides = deck.slides.len() as c_int;
+            let subtitle = subtitle_with_size(Some(&props), format, size);
+            let title = props.title.as_deref().map(glib::until_nul).or(glib::cstr(name)).unwrap_or_default();
+            slide_deck_preview(&deck, title, Some(&subtitle), max_drawn, zoom).into_raw()
         }
         _ => office97_summary(ole, name, size, null_mut()),
     }

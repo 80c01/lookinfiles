@@ -24,11 +24,7 @@ use crate::explorer::explorer_row::{
     explorer_row_append, explorer_row_insert_rows, explorer_row_new_child, explorer_row_new_root, explorer_row_set_badge,
     explorer_row_set_glyph, explorer_row_set_icon_name, explorer_row_set_loaded,
 };
-use crate::office::pptx::Slide;
-use crate::office::pptx_build::SlideShape;
-use crate::office::slide_render::{
-    slide_deck_free, slide_deck_new, slide_deck_preview, slide_new, slide_render_png, slide_shape_new,
-};
+use crate::office::slide_render::{slide_deck_preview, slide_render_png, Slide, SlideDeck, SlideShape};
 use crate::preview::preview_doc::preview_doc_free;
 use gtk4::gdk_pixbuf::{Colorspace, Pixbuf, PixbufLoader};
 use gtk4::glib::ffi as gffi;
@@ -254,31 +250,31 @@ fn bench_slides() -> i32 {
     // SAFETY: the deck, slides and shapes are made and filled here, then
     // freed with the deck; each GBytes is referenced by what holds it
     unsafe {
-        let deck = slide_deck_new(720.0, 405.0);
+        let mut deck = SlideDeck::new(720.0, 405.0);
         let mut bytes = gffi::g_bytes_get_size(background);
         for i in 0..N {
-            let slide = slide_new();
-            (*slide).background_picture = gffi::g_bytes_ref(background).cast();
-            let shape = slide_shape_new();
-            (*shape).x = 60.0;
-            (*shape).y = 60.0;
-            (*shape).w = 600.0;
-            (*shape).h = f64::from(400 * 600) / 600.0 * 0.66;
+            let mut slide = Slide::new();
+            slide.background_picture = Some(from_glib_none(background));
+            let mut shape = SlideShape::new();
+            shape.x = 60.0;
+            shape.y = 60.0;
+            shape.w = 600.0;
+            shape.h = f64::from(400 * 600) / 600.0 * 0.66;
             let picture = photo_jpeg(3000, 2000, i + 2);
-            (*shape).picture = picture.cast();
             bytes += gffi::g_bytes_get_size(picture);
-            glib::g_ptr_array_add((*slide).shapes, shape.cast());
-            glib::g_ptr_array_add((*deck).slides, slide.cast());
+            shape.picture = Some(gtk4::glib::translate::from_glib_full(picture));
+            slide.shapes.push(shape);
+            deck.slides.push(slide);
         }
         println!("  presentation       {N} slides, {:.1} MB of pictures", bytes as f64 / 1_048_576.0);
 
         // One picture decoded alone, for scale
         let start = Instant::now();
-        let first = *(*(*deck).slides).pdata as *const Slide;
-        let shape = *(*(*first).shapes).pdata as *const SlideShape;
+        let first = &deck.slides[0];
         let loader = PixbufLoader::new();
-        let data: gtk4::glib::Bytes = from_glib_none((*shape).picture as *mut gffi::GBytes);
-        let _ = loader.write_bytes(&data);
+        if let Some(data) = &first.shapes[0].picture {
+            let _ = loader.write_bytes(data);
+        }
         let _ = loader.close();
         drop(loader);
         println!("  one photo decoded  {:>8.1} ms  (3000 x 2000 JPEG)", since_ms(start));
@@ -286,18 +282,14 @@ fn bench_slides() -> i32 {
         // BENCH_SLIDES_DUMP=<file>: the first slide as drawn, to compare renders
         if let Ok(dump) = std::env::var("BENCH_SLIDES_DUMP") {
             if !dump.is_empty() {
-                let png = slide_render_png(deck, first, 960) as *mut gffi::GBytes;
-                if !png.is_null() {
-                    let mut len = 0;
-                    let data = gffi::g_bytes_get_data(png, &mut len);
-                    let _ = std::fs::write(&dump, std::slice::from_raw_parts(data as *const u8, len));
-                    gffi::g_bytes_unref(png);
+                if let Some(png) = slide_render_png(&deck, first, 960) {
+                    let _ = std::fs::write(&dump, png);
                 }
             }
         }
 
         let start = Instant::now();
-        let doc = slide_deck_preview(deck, c"Bench".as_ptr(), c"".as_ptr(), N, 1.0);
+        let doc = slide_deck_preview(&deck, b"Bench", Some(b""), N, 1.0).into_raw();
         let total = since_ms(start);
         println!(
             "  preview            {total:>8.1} ms  ({:.1} ms per slide, {} pictures)",
@@ -305,7 +297,7 @@ fn bench_slides() -> i32 {
             (*(*doc).images).len
         );
         preview_doc_free(doc);
-        slide_deck_free(deck);
+        drop(deck);
         gffi::g_bytes_unref(background);
 
         let max_ms = budget("BENCH_SLIDES_MS", BUDGET_SLIDES_MS);

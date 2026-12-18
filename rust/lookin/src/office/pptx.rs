@@ -4,7 +4,7 @@
 use crate::preview::preview_doc::PreviewDoc;
 use crate::formats::zip_xml::{zip_xml_attr, zip_xml_dirname, zip_xml_local, zip_xml_parse, zip_xml_relationships, zip_xml_resolve};
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstr, cstring, GMarkupParser, GPtrArray};
+use crate::glib::{self, cstr, cstring, GMarkupParser};
 use crate::formats::zip_reader::ZipReader;
 use crate::office::pptx_build::{pptx_build_slide, pptx_tree_notes, PptxTheme, PptxTree};
 use std::collections::HashMap;
@@ -13,33 +13,11 @@ use std::ptr::null_mut;
 use crate::formats::zip_reader::{zip_reader_free, zip_reader_has, zip_reader_open, zip_reader_read};
 use crate::office::pptx_shapes::{pptx_tree_free, pptx_tree_read};
 use crate::office::pptx_theme::{pptx_theme_font, pptx_theme_free, pptx_theme_read};
-use crate::office::slide_render::{slide_deck_free, slide_deck_new, slide_deck_preview};
+use crate::office::slide_render::{slide_deck_preview, SlideDeck};
 
 const MAX_PART: usize = 32 * 1024 * 1024;
 const EMU_PER_PT: f64 = 12700.0;
 const MAX_SLIDES: usize = 2000;
-
-/// Slide (slide_render.rs): the field set here
-#[repr(C)]
-pub struct Slide {
-    pub(crate) title: *mut c_char,
-    pub(crate) background: u32,
-    pub(crate) background_end: u32,
-    pub(crate) background_picture: *mut c_void,
-    pub(crate) background_tile_w: f64,
-    pub(crate) background_tile_h: f64,
-    pub(crate) shapes: *mut GPtrArray,
-    pub(crate) notes: *mut c_char,
-}
-
-/// SlideDeck (slide_render.rs)
-#[repr(C)]
-pub struct SlideDeck {
-    pub(crate) width: f64,
-    pub(crate) height: f64,
-    pub(crate) font: *mut c_char,
-    pub(crate) slides: *mut GPtrArray,
-}
 
 extern "C" {
     fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
@@ -147,20 +125,20 @@ impl Cache {
 
 /// # Safety
 /// `path` is a C string; `error` NULL or a GError location.
-pub unsafe extern "C" fn pptx_read_deck(path: *const c_char, error: *mut *mut c_void) -> *mut SlideDeck {
+pub unsafe fn pptx_read_deck(path: *const c_char, error: *mut *mut c_void) -> Option<SlideDeck> {
     let zip = zip_reader_open(path, error);
     if zip.is_null() {
-        return null_mut();
+        return None;
     }
     let mut pres = PresParse { ids: Vec::new(), width: 720.0, height: 540.0 };
     let presentation = c"ppt/presentation.xml";
     if zip_xml_parse(zip.cast(), presentation.as_ptr(), MAX_PART, 0, &PRES_PARSER, (&mut pres as *mut PresParse).cast(), error) == 0 {
         zip_reader_free(zip);
-        return null_mut();
+        return None;
     }
     let rels = zip_xml_relationships(zip.cast(), presentation.as_ptr());
     let mut c = Cache { zip, theme: null_mut(), masters: HashMap::new(), layouts: HashMap::new() };
-    let deck = slide_deck_new(pres.width, pres.height);
+    let mut deck = SlideDeck::new(pres.width, pres.height);
     for id in &pres.ids {
         let part = glib::g_hash_table_lookup(rels, id.as_ptr().cast()) as *const c_char;
         if part.is_null() || zip_reader_has(zip, part) == 0 {
@@ -184,34 +162,33 @@ pub unsafe extern "C" fn pptx_read_deck(path: *const c_char, error: *mut *mut c_
             };
         }
         let tree = pptx_tree_read(zip, part, c.theme, master);
-        let slide = pptx_build_slide(tree.cast(), layout.cast(), master.cast(), c.theme.cast(), (*deck).width, (*deck).height).cast::<Slide>();
+        let mut slide = pptx_build_slide(tree.cast(), layout.cast(), master.cast(), c.theme.cast(), deck.width, deck.height);
         pptx_tree_free(tree);
         if let Some(notes_part) = related_part(zip, part, b"/notesSlide") {
             let notes = pptx_tree_read(zip, notes_part.as_ptr(), c.theme, master);
-            (*slide).notes = pptx_tree_notes(notes.cast());
+            slide.notes = glib::take(pptx_tree_notes(notes.cast()));
             pptx_tree_free(notes);
         }
-        glib::g_ptr_array_add((*deck).slides, slide.cast());
+        deck.slides.push(slide);
     }
-    (*deck).font = glib::g_strdup(pptx_theme_font(c.theme));
+    deck.font = cstr(pptx_theme_font(c.theme)).map(<[u8]>::to_vec);
     pptx_theme_free(c.theme);
     for (_, t) in c.masters.drain().chain(c.layouts.drain()) {
         pptx_tree_free(t);
     }
     g_hash_table_destroy(rels);
     zip_reader_free(zip);
-    deck
+    Some(deck)
 }
 
 /// # Safety
 /// `path` is a C string; `name` and `size_text` NULL or C strings;
 /// `n_slides` NULL or a location; `error` NULL or a GError location.
 pub unsafe extern "C" fn pptx_file_preview(path: *const c_char, name: *const c_char, size_text: *const c_char, n_slides: *mut c_uint, zoom: f64, max_drawn: c_uint, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let deck = pptx_read_deck(path, error);
-    if deck.is_null() {
+    let Some(deck) = pptx_read_deck(path, error) else {
         return null_mut();
-    }
-    let n = (*(*deck).slides).len;
+    };
+    let n = deck.slides.len() as c_uint;
     if !n_slides.is_null() {
         *n_slides = n;
     }
@@ -222,8 +199,5 @@ pub unsafe extern "C" fn pptx_file_preview(path: *const c_char, name: *const c_c
         subtitle.extend_from_slice(" · ".as_bytes());
         subtitle.extend_from_slice(s);
     }
-    let title = if name.is_null() { c"".as_ptr() } else { name };
-    let doc = slide_deck_preview(deck, title, cstring(&subtitle).as_ptr(), max_drawn, zoom);
-    slide_deck_free(deck);
-    doc
+    slide_deck_preview(&deck, cstr(name).unwrap_or_default(), Some(&subtitle), max_drawn, zoom).into_raw()
 }

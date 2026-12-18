@@ -373,3 +373,12 @@ impl DocWriter<'_> {
         unsafe { preview_doc_append_doc(self.doc, other.0) }
     }
 }
+
+/// The character a list bullet shows (preview_symbol_text()): text in a
+/// symbol font (None: none) mapped to its Unicode look, "•" for none
+pub fn symbol_text(text: Option<&[u8]>, font: Option<&[u8]>) -> Vec<u8> {
+    let text = text.map(glib::cstring);
+    let font = font.map(glib::cstring);
+    // SAFETY: C strings or NULL; the result is a new string
+    unsafe { glib::take(preview_symbol_text(text.as_ref().map_or(null(), |t| t.as_ptr()), font.as_ref().map_or(null(), |f| f.as_ptr()))) }.unwrap_or_default()
+}

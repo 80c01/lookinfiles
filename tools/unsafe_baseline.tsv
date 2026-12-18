@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	19003	35742	6575	0	0	262
+# total	18862	35523	6549	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -263,7 +263,7 @@ rust/lookin/src/git/git_utils.rs	36	227	21	0	0	0
 rust/lookin/src/git/git_utils_show.rs	8	78	2	0	0	0
 rust/lookin/src/git/git_worktree.rs	15	112	7	0	0	0
 rust/lookin/src/git/git_worktree_remote.rs	9	37	6	0	0	0
-rust/lookin/src/glib.rs	98	375	11	0	0	0
+rust/lookin/src/glib.rs	99	375	11	0	0	0
 rust/lookin/src/gtk_glue.rs	12	12	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	12	33	9	0	0	0
 rust/lookin/src/jupyter/ipynb_complete.rs	32	79	16	0	0	0
@@ -316,17 +316,16 @@ rust/lookin/src/office/docx.rs	39	97	11	0	0	0
 rust/lookin/src/office/docx_styles.rs	30	67	18	0	0	0
 rust/lookin/src/office/epub.rs	18	94	10	0	0	0
 rust/lookin/src/office/odf.rs	12	86	9	0	0	0
-rust/lookin/src/office/odp_reader.rs	37	80	2	0	0	0
+rust/lookin/src/office/odp_reader.rs	36	64	1	0	0	0
 rust/lookin/src/office/odp_styles.rs	59	155	36	0	0	0
-rust/lookin/src/office/odp_text.rs	18	41	2	0	0	0
+rust/lookin/src/office/odp_text.rs	18	30	0	0	0	0
 rust/lookin/src/office/odt_reader.rs	23	72	4	0	0	0
 rust/lookin/src/office/office97.rs	11	33	6	0	0	0
-rust/lookin/src/office/ppt_reader.rs	16	42	1	0	0	0
-rust/lookin/src/office/pptx.rs	5	45	3	0	0	0
-rust/lookin/src/office/pptx_build.rs	14	59	2	0	0	0
-rust/lookin/src/office/pptx_shapes.rs	26	62	10	0	0	0
+rust/lookin/src/office/pptx.rs	5	38	2	0	0	0
+rust/lookin/src/office/pptx_build.rs	14	34	1	0	0	0
+rust/lookin/src/office/pptx_shapes.rs	26	61	10	0	0	0
 rust/lookin/src/office/pptx_theme.rs	15	38	9	0	0	0
-rust/lookin/src/office/slide_render.rs	44	76	24	0	0	1
+rust/lookin/src/office/slide_render.rs	25	30	4	0	0	1
 rust/lookin/src/org/org_doc.rs	63	160	41	0	0	0
 rust/lookin/src/org/org_fold.rs	7	18	5	0	0	0
 rust/lookin/src/org/org_render.rs	8	20	2	0	0	0
@@ -344,7 +343,7 @@ rust/lookin/src/preview/preview_cache.rs	9	20	9	0	0	0
 rust/lookin/src/preview/preview_doc.rs	48	135	39	0	0	0
 rust/lookin/src/preview/preview_doc_table.rs	17	23	12	0	0	0
 rust/lookin/src/preview/preview_doc_view.rs	15	43	4	0	0	1
-rust/lookin/src/preview/preview_doc_writer.rs	43	12	0	0	0	0
+rust/lookin/src/preview/preview_doc_writer.rs	44	12	0	0	0	0
 rust/lookin/src/preview/preview_folding.rs	20	57	10	0	0	1
 rust/lookin/src/preview/preview_formats.rs	44	133	7	0	0	0
 rust/lookin/src/preview/preview_formats_docs.rs	29	127	0	0	0	0
@@ -418,7 +417,7 @@ rust/lookin/src/theme/text_style.rs	13	69	9	0	0	0
 rust/lookin/src/theme/text_tags.rs	8	34	5	0	0	0
 rust/lookin/src/theme/theme.rs	6	8	4	0	0	0
 rust/lookin/src/theme/theme_store.rs	31	191	17	0	0	0
-rust/lookin/src/tools/bench_tool.rs	18	9	0	0	0	0
+rust/lookin/src/tools/bench_tool.rs	18	4	0	0	0	0
 rust/lookin/src/tools/preview_tool.rs	9	2	0	0	0	0
 rust/lookin/src/vim/vim_engine.rs	87	49	43	0	0	6
 rust/lookin/src/vim/vim_engine_ex.rs	22	13	5	0	0	0
@@ -753,12 +752,11 @@ rust/lookin/tests/unit/office/doc_writer.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/office/docx.rs	32	25	0	0	0	0
 rust/lookin/tests/unit/office/epub.rs	4	13	0	0	0	0
 rust/lookin/tests/unit/office/odf.rs	2	7	0	0	0	0
-rust/lookin/tests/unit/office/odp_reader.rs	59	69	0	0	0	0
+rust/lookin/tests/unit/office/odp_reader.rs	40	65	0	0	0	0
 rust/lookin/tests/unit/office/odt_reader.rs	11	26	0	0	0	0
-rust/lookin/tests/unit/office/office97.rs	27	17	0	0	0	0
-rust/lookin/tests/unit/office/ppt_reader.rs	15	7	0	0	0	0
-rust/lookin/tests/unit/office/pptx.rs	40	35	0	0	0	0
-rust/lookin/tests/unit/office/slide_render.rs	40	25	0	0	0	0
+rust/lookin/tests/unit/office/office97.rs	10	9	0	0	0	0
+rust/lookin/tests/unit/office/pptx.rs	23	32	0	0	0	0
+rust/lookin/tests/unit/office/slide_render.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/office/spreadsheet.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/org/org_doc.rs	29	37	0	0	0	0
 rust/lookin/tests/unit/org/org_fold.rs	12	16	1	0	0	0
@@ -833,7 +831,6 @@ rust/lookin/tests/unit/support/preview_doc.rs	15	6	0	0	0	0
 rust/lookin/tests/unit/support/runner.rs	5	5	1	0	0	1
 rust/lookin/tests/unit/support/saved_layout.rs	4	7	0	0	0	0
 rust/lookin/tests/unit/support/sftp_test_server.rs	19	20	0	0	0	0
-rust/lookin/tests/unit/support/slide.rs	0	19	0	0	0	0
 rust/lookin/tests/unit/support/ssh_test_server.rs	70	109	26	0	0	0
 rust/lookin/tests/unit/support/terminal_spy.rs	4	2	0	0	0	0
 rust/lookin/tests/unit/support/text.rs	14	14	0	0	0	0

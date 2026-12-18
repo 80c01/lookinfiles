@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
+pub use crate::office::slide_render::SlidePathStep;
 use std::f64::consts::PI;
 use std::ffi::c_int;
 
@@ -19,14 +20,6 @@ const PATH_LINE: c_int = 1;
 const PATH_CURVE: c_int = 2;
 const PATH_CLOSE: c_int = 3;
 
-/// SlidePathStep (slide_render.rs)
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SlidePathStep {
-    pub op: c_int,
-    pub x: [f64; 3],
-    pub y: [f64; 3],
-}
 
 /// A custom shape geometry (draw:enhanced-geometry)
 #[derive(Clone, Debug, Default)]

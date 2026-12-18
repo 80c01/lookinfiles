@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 19003 | -1338 |
-| raw_ptr | 38798 | 35742 | -3056 |
-| extern_fn | 6957 | 6575 | -382 |
+| unsafe | 20341 | 18862 | -1479 |
+| raw_ptr | 38798 | 35523 | -3275 |
+| extern_fn | 6957 | 6549 | -408 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 63.5 %
+## Step 3: file parsers: 67.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 1891 now). 59 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 1707 now). 60 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -77,19 +77,19 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | office/epub.rs | 18 | 18 | 94 | 94 |  |
 | office/odf.rs | 12 | 12 | 86 | 86 |  |
 | office/odp_geometry.rs | 9 | 0 | 30 | 0 | safe |
-| office/odp_reader.rs | 37 | 37 | 83 | 80 | in progress |
+| office/odp_reader.rs | 37 | 36 | 83 | 64 | in progress |
 | office/odp_styles.rs | 59 | 59 | 155 | 155 |  |
-| office/odp_text.rs | 18 | 18 | 41 | 41 |  |
+| office/odp_text.rs | 18 | 18 | 41 | 30 | in progress |
 | office/odt_reader.rs | 23 | 23 | 79 | 72 | in progress |
 | office/office97.rs | 11 | 11 | 33 | 33 |  |
 | office/ole_props.rs | 15 | 0 | 47 | 0 | safe |
 | office/ole_reader.rs | 20 | 0 | 71 | 0 | safe |
-| office/ppt_reader.rs | 14 | 16 | 35 | 42 | in progress |
-| office/pptx.rs | 5 | 5 | 45 | 45 |  |
-| office/pptx_build.rs | 14 | 14 | 59 | 59 |  |
-| office/pptx_shapes.rs | 26 | 26 | 62 | 62 |  |
+| office/ppt_reader.rs | 14 | 0 | 35 | 0 | safe |
+| office/pptx.rs | 5 | 5 | 45 | 38 | in progress |
+| office/pptx_build.rs | 14 | 14 | 59 | 34 | in progress |
+| office/pptx_shapes.rs | 26 | 26 | 62 | 61 | in progress |
 | office/rtf.rs | 5 | 0 | 12 | 0 | safe |
-| office/slide_render.rs | 44 | 44 | 76 | 76 |  |
+| office/slide_render.rs | 44 | 25 | 76 | 30 | in progress |
 | office/spreadsheet.rs | 32 | 0 | 147 | 0 | safe |
 | office/xls_reader.rs | 6 | 0 | 32 | 0 | safe |
 | markup/html.rs | 16 | 0 | 14 | 0 | safe |

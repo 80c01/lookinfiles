@@ -1512,3 +1512,9 @@ pub fn unichar_iszerowidth(c: u32) -> bool {
 extern "C" {
     fn g_utf8_strup(s: *const c_char, len: isize) -> *mut c_char;
 }
+
+/// g_utf8_strdown() of UTF-8 text
+pub fn utf8_strdown(text: &[u8]) -> Vec<u8> {
+    // SAFETY: text holds text.len() bytes; the result is a new string
+    unsafe { take(::glib::ffi::g_utf8_strdown(text.as_ptr().cast(), text.len() as isize)) }.unwrap_or_default()
+}

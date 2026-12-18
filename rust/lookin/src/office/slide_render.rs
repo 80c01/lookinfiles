@@ -1,21 +1,18 @@
 //! Slides of presentations (.pptx, .ppt, .odp) drawn like PowerPoint draws
-//! them (office/slide_render.rs): the model of the slides (the C layout,
-//! mirrored in pptx.rs and pptx_build.rs) and its drawing with cairo and
-//! Pango into a picture per slide, and the preview of a deck.
+//! them (office/slide_render.rs): the model of the slides (plain Rust,
+//! filled by the readers) and its drawing with cairo and Pango into a
+//! picture per slide, and the preview of a deck.
 
-use super::pptx::{Slide, SlideDeck};
-use super::pptx_build::{SlideCell, SlideParagraph, SlideRun, SlideShape, SlideTable};
 use crate::formats::png_encode::png_encode_xrgb32;
 use crate::gettext::tr;
-use crate::glib::{self, cstr, GArray, GPtrArray, Gboolean};
+use crate::glib::{self, Gboolean};
 use crate::preview::preview_doc::{
-    preview_doc_add_pixels, preview_doc_add_span, preview_doc_append, preview_doc_append_len, preview_doc_new, preview_doc_note, preview_doc_offset,
-    preview_doc_title, PreviewDoc,
+    preview_doc_add_pixels, preview_doc_add_span, preview_doc_append, preview_doc_append_len, preview_doc_note, preview_doc_offset, preview_doc_title,
+    OwnedDoc,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::mem::size_of;
 use std::ptr::null_mut;
 
 pub const SLIDE_NO_COLOR: u32 = 0xFFFF_FFFF;
@@ -91,12 +88,128 @@ use gtk4::cairo::ffi::EXTEND_REPEAT;
 type Ptr = *mut c_void;
 type DestroyFunc = unsafe extern "C" fn(*mut c_void);
 
-/// SlidePathStep
-#[repr(C)]
-struct PathStep {
-    op: c_int,
-    x: [f64; 3],
-    y: [f64; 3],
+/// A step of a custom outline (SlidePathOp and its points)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SlidePathStep {
+    pub op: c_int,
+    pub x: [f64; 3],
+    pub y: [f64; 3],
+}
+
+/// A run of text in one format
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SlideRun {
+    pub text: Vec<u8>,
+    pub font: Option<Vec<u8>>, // None: the deck's
+    pub size: f64,             // points
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+    pub baseline: c_int, // > 0 superscript, < 0 subscript
+    pub color: u32,
+}
+
+/// A paragraph of a text box or a cell
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlideParagraph {
+    pub runs: Vec<SlideRun>,
+    pub align: c_int, // SlideAlign
+    pub left: f64,    // points
+    pub indent: f64,
+    pub space_before: f64,
+    pub space_after: f64,
+    pub line_spacing: f64, // factor, 0: single
+    pub bullet: Option<Vec<u8>>,
+    pub bullet_color: u32,
+    pub bullet_scale: f64,
+    pub bullet_font: Option<Vec<u8>>,
+    pub size: f64, // of an empty paragraph, and of its new runs
+}
+
+/// A cell of a table
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlideCell {
+    pub paragraphs: Vec<SlideParagraph>,
+    pub fill: u32,
+    pub col_span: c_uint,
+    pub row_span: c_uint,
+    pub merged: bool, // covered by a spanning cell
+    pub anchor: c_int,
+}
+
+/// A table: rows x cols cells, row by row
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlideTable {
+    pub rows: c_uint,
+    pub cols: c_uint,
+    pub col_widths: Vec<f64>,  // points
+    pub row_heights: Vec<f64>, // points, at least
+    pub cells: Vec<SlideCell>,
+    pub border: u32,
+}
+
+/// A shape of a slide, in points
+#[derive(Clone, Debug)]
+pub struct SlideShape {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub rotation: f64, // degrees, clockwise
+    pub flip_h: bool,
+    pub flip_v: bool,
+    pub geometry: c_int,
+    pub path: Option<Vec<SlidePathStep>>, // GEOM_PATH, in a path_w x path_h box
+    pub path_w: f64,
+    pub path_h: f64,
+    pub fill: u32,
+    pub fill_end: u32, // gradient
+    pub gradient_angle: f64,
+    pub line: u32,
+    pub line_width: f64,
+    pub fill_opacity: f64,
+    pub line_opacity: f64,
+    pub line_dashed: bool,
+    pub shadow: u32,
+    pub shadow_dx: f64,
+    pub shadow_dy: f64,
+    pub shadow_opacity: f64,
+    pub picture: Option<::glib::Bytes>, // encoded
+    pub picture_tile_w: f64,
+    pub picture_tile_h: f64,
+    pub paragraphs: Vec<SlideParagraph>,
+    pub anchor: c_int,
+    pub inset_left: f64,
+    pub inset_top: f64,
+    pub inset_right: f64,
+    pub inset_bottom: f64,
+    pub no_wrap: bool,
+    pub font_scale: f64,
+    pub shrink_to_fit: bool,
+    pub table: Option<Box<SlideTable>>,
+}
+
+/// A slide
+#[derive(Clone, Debug)]
+pub struct Slide {
+    pub title: Option<Vec<u8>>,
+    pub background: u32,
+    pub background_end: u32, // gradient
+    pub background_picture: Option<::glib::Bytes>,
+    pub background_tile_w: f64,
+    pub background_tile_h: f64,
+    pub shapes: Vec<SlideShape>,
+    pub notes: Option<Vec<u8>>,
+}
+
+/// A deck of slides, width x height points
+#[derive(Clone, Debug)]
+pub struct SlideDeck {
+    pub width: f64,
+    pub height: f64,
+    pub font: Option<Vec<u8>>,
+    pub slides: Vec<Slide>,
 }
 
 /// PangoAttribute
@@ -192,7 +305,6 @@ extern "C" {
     fn gdk_pixbuf_read_pixels(pix: Ptr) -> *const u8;
     fn g_bytes_get_data(bytes: Ptr, size: *mut usize) -> *const c_void;
     fn g_bytes_new_with_free_func(data: *const c_void, size: usize, free_func: Option<DestroyFunc>, user_data: Ptr) -> Ptr;
-    fn g_bytes_unref(bytes: Ptr);
 }
 
 /// MAX() and MIN() of glib.h: the second when the comparison fails (NaN)
@@ -223,202 +335,142 @@ fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
     }
 }
 
-unsafe fn items<'a, T>(a: *const GPtrArray) -> &'a [*mut T] {
-    glib::ptr_array_items(a)
-}
-
 // ---- Model ----
 
-unsafe fn new0<T>() -> *mut T {
-    glib::g_malloc0(size_of::<T>()).cast()
-}
-
-unsafe extern "C" fn slide_free_notify(p: *mut c_void) {
-    slide_free(p.cast());
-}
-
-unsafe extern "C" fn shape_free_notify(p: *mut c_void) {
-    slide_shape_free(p.cast());
-}
-
-unsafe extern "C" fn paragraph_free_notify(p: *mut c_void) {
-    slide_paragraph_free(p.cast());
-}
-
-unsafe extern "C" fn run_free(p: *mut c_void) {
-    let r = p as *mut SlideRun;
-    glib::g_free((*r).text.cast());
-    glib::g_free((*r).font.cast());
-    glib::g_free(p);
-}
-
-/// # Safety
-/// Returns a deck to free with slide_deck_free().
-pub unsafe extern "C" fn slide_deck_new(width: f64, height: f64) -> *mut SlideDeck {
-    let deck = new0::<SlideDeck>();
-    (*deck).width = if width > 0.0 { width } else { 720.0 };
-    (*deck).height = if height > 0.0 { height } else { 540.0 };
-    (*deck).slides = glib::g_ptr_array_new_with_free_func(Some(slide_free_notify));
-    deck
-}
-
-/// # Safety
-/// `deck` is NULL or a deck of slide_deck_new().
-pub unsafe extern "C" fn slide_deck_free(deck: *mut SlideDeck) {
-    if deck.is_null() {
-        return;
-    }
-    glib::g_ptr_array_unref((*deck).slides);
-    glib::g_free((*deck).font.cast());
-    glib::g_free(deck.cast());
-}
-
-/// # Safety
-/// Returns a slide to free with slide_free().
-pub unsafe extern "C" fn slide_new() -> *mut Slide {
-    let s = new0::<Slide>();
-    (*s).background = 0xFFFFFF;
-    (*s).background_end = NO_COLOR;
-    (*s).shapes = glib::g_ptr_array_new_with_free_func(Some(shape_free_notify));
-    s
-}
-
-/// # Safety
-/// `slide` is NULL or a slide of slide_new().
-pub unsafe extern "C" fn slide_free(slide: *mut Slide) {
-    if slide.is_null() {
-        return;
-    }
-    glib::g_ptr_array_unref((*slide).shapes);
-    if !(*slide).background_picture.is_null() {
-        g_bytes_unref((*slide).background_picture);
-    }
-    glib::g_free((*slide).title.cast());
-    glib::g_free((*slide).notes.cast());
-    glib::g_free(slide.cast());
-}
-
-/// # Safety
-/// Returns a shape to free with slide_shape_free().
-pub unsafe extern "C" fn slide_shape_new() -> *mut SlideShape {
-    let s = new0::<SlideShape>();
-    (*s).fill = NO_COLOR;
-    (*s).fill_end = NO_COLOR;
-    (*s).line = NO_COLOR;
-    (*s).line_width = 0.75;
-    (*s).fill_opacity = 1.0;
-    (*s).line_opacity = 1.0;
-    (*s).shadow = NO_COLOR;
-    (*s).paragraphs = glib::g_ptr_array_new_with_free_func(Some(paragraph_free_notify));
-    (*s).inset_left = 7.2;
-    (*s).inset_right = 7.2;
-    (*s).inset_top = 3.6;
-    (*s).inset_bottom = 3.6;
-    (*s).font_scale = 1.0;
-    s
-}
-
-/// # Safety
-/// `shape` is NULL or a shape of slide_shape_new().
-pub unsafe extern "C" fn slide_shape_free(shape: *mut SlideShape) {
-    if shape.is_null() {
-        return;
-    }
-    glib::g_ptr_array_unref((*shape).paragraphs);
-    if !(*shape).path.is_null() {
-        glib::g_array_unref((*shape).path);
-    }
-    if !(*shape).picture.is_null() {
-        g_bytes_unref((*shape).picture);
-    }
-    slide_table_free((*shape).table.cast());
-    glib::g_free(shape.cast());
-}
-
-/// # Safety
-/// Returns a paragraph to free with slide_paragraph_free().
-pub unsafe extern "C" fn slide_paragraph_new() -> *mut SlideParagraph {
-    let p = new0::<SlideParagraph>();
-    (*p).runs = glib::g_ptr_array_new_with_free_func(Some(run_free));
-    (*p).bullet_color = NO_COLOR;
-    (*p).size = 18.0;
-    p
-}
-
-/// # Safety
-/// `para` is NULL or a paragraph of slide_paragraph_new().
-pub unsafe extern "C" fn slide_paragraph_free(para: *mut SlideParagraph) {
-    if para.is_null() {
-        return;
-    }
-    glib::g_ptr_array_unref((*para).runs);
-    glib::g_free((*para).bullet.cast());
-    glib::g_free((*para).bullet_font.cast());
-    glib::g_free(para.cast());
-}
-
-/// # Safety
-/// `para` is a paragraph, `text` NULL or `len` bytes (-1: up to its NUL).
-pub unsafe extern "C" fn slide_paragraph_add_run(para: *mut SlideParagraph, text: *const c_char, len: isize) -> *mut SlideRun {
-    let r = new0::<SlideRun>();
-    (*r).text = glib::g_utf8_make_valid(if text.is_null() { c"".as_ptr() } else { text }, len);
-    (*r).size = (*para).size;
-    glib::g_ptr_array_add((*para).runs, r.cast());
-    r
-}
-
-/// # Safety
-/// Returns a table to free with slide_table_free().
-pub unsafe extern "C" fn slide_table_new(rows: c_uint, cols: c_uint) -> *mut SlideTable {
-    let t = new0::<SlideTable>();
-    (*t).rows = rows;
-    (*t).cols = cols;
-    (*t).col_widths = glib::g_malloc0(size_of::<f64>() * cols.max(1) as usize).cast();
-    (*t).row_heights = glib::g_malloc0(size_of::<f64>() * rows.max(1) as usize).cast();
-    let n = rows.wrapping_mul(cols);
-    (*t).cells = glib::g_malloc0(size_of::<SlideCell>() * n.max(1) as usize).cast();
-    for i in 0..n as usize {
-        let c = &mut *(*t).cells.add(i);
-        c.paragraphs = glib::g_ptr_array_new_with_free_func(Some(paragraph_free_notify));
-        c.fill = NO_COLOR;
-        c.col_span = 1;
-        c.row_span = 1;
-    }
-    (*t).border = 0x000000;
-    t
-}
-
-/// # Safety
-/// `table` is NULL or a table of slide_table_new().
-pub unsafe extern "C" fn slide_table_free(table: *mut SlideTable) {
-    if table.is_null() {
-        return;
-    }
-    for i in 0..(*table).rows.wrapping_mul((*table).cols) as usize {
-        glib::g_ptr_array_unref((*(*table).cells.add(i)).paragraphs);
-    }
-    glib::g_free((*table).cells.cast());
-    glib::g_free((*table).col_widths.cast());
-    glib::g_free((*table).row_heights.cast());
-    glib::g_free(table.cast());
-}
-
-/// # Safety
-/// `table` is a table of slide_table_new().
-pub unsafe extern "C" fn slide_table_cell(table: *mut SlideTable, row: c_uint, col: c_uint) -> *mut SlideCell {
-    let t = &*table;
-    if row < t.rows && col < t.cols {
-        t.cells.add((row * t.cols + col) as usize)
-    } else {
-        null_mut()
+impl SlideDeck {
+    /// An empty deck (720 x 540 points when a size is not positive)
+    pub fn new(width: f64, height: f64) -> SlideDeck {
+        SlideDeck { width: if width > 0.0 { width } else { 720.0 }, height: if height > 0.0 { height } else { 540.0 }, font: None, slides: Vec::new() }
     }
 }
 
-unsafe fn append_paragraphs_text(out: &mut Vec<u8>, paragraphs: *const GPtrArray) {
-    for &p in items::<SlideParagraph>(paragraphs) {
+impl Slide {
+    /// A white slide
+    pub fn new() -> Slide {
+        Slide { title: None, background: 0xFFFFFF, background_end: NO_COLOR, background_picture: None, background_tile_w: 0.0, background_tile_h: 0.0, shapes: Vec::new(), notes: None }
+    }
+}
+
+impl Default for Slide {
+    fn default() -> Self {
+        Slide::new()
+    }
+}
+
+impl SlideShape {
+    /// A rectangle with no fill, no line, the insets of PowerPoint
+    pub fn new() -> SlideShape {
+        SlideShape {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+            rotation: 0.0,
+            flip_h: false,
+            flip_v: false,
+            geometry: GEOM_RECT,
+            path: None,
+            path_w: 0.0,
+            path_h: 0.0,
+            fill: NO_COLOR,
+            fill_end: NO_COLOR,
+            gradient_angle: 0.0,
+            line: NO_COLOR,
+            line_width: 0.75,
+            fill_opacity: 1.0,
+            line_opacity: 1.0,
+            line_dashed: false,
+            shadow: NO_COLOR,
+            shadow_dx: 0.0,
+            shadow_dy: 0.0,
+            shadow_opacity: 0.0,
+            picture: None,
+            picture_tile_w: 0.0,
+            picture_tile_h: 0.0,
+            paragraphs: Vec::new(),
+            anchor: SLIDE_ANCHOR_TOP,
+            inset_left: 7.2,
+            inset_top: 3.6,
+            inset_right: 7.2,
+            inset_bottom: 3.6,
+            no_wrap: false,
+            font_scale: 1.0,
+            shrink_to_fit: false,
+            table: None,
+        }
+    }
+
+    /// Its text: the paragraphs then the cells, a line per paragraph
+    pub fn text(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        append_paragraphs_text(&mut out, &self.paragraphs);
+        if let Some(t) = &self.table {
+            for c in &t.cells {
+                append_paragraphs_text(&mut out, &c.paragraphs);
+            }
+        }
+        out
+    }
+}
+
+impl Default for SlideShape {
+    fn default() -> Self {
+        SlideShape::new()
+    }
+}
+
+impl SlideParagraph {
+    /// An empty paragraph, 18 points
+    pub fn new() -> SlideParagraph {
+        SlideParagraph { runs: Vec::new(), align: SLIDE_ALIGN_LEFT, left: 0.0, indent: 0.0, space_before: 0.0, space_after: 0.0, line_spacing: 0.0, bullet: None, bullet_color: NO_COLOR, bullet_scale: 0.0, bullet_font: None, size: 18.0 }
+    }
+
+    /// A new run of text (made valid UTF-8) at the paragraph's size
+    pub fn add_run(&mut self, text: &[u8]) -> &mut SlideRun {
+        let run = SlideRun { text: glib::make_valid(text), size: self.size, ..SlideRun::default() };
+        self.runs.push(run);
+        self.runs.last_mut().expect("the run just added")
+    }
+}
+
+impl Default for SlideParagraph {
+    fn default() -> Self {
+        SlideParagraph::new()
+    }
+}
+
+impl SlideTable {
+    /// A table of empty cells
+    pub fn new(rows: c_uint, cols: c_uint) -> SlideTable {
+        let cell = SlideCell { paragraphs: Vec::new(), fill: NO_COLOR, col_span: 1, row_span: 1, merged: false, anchor: SLIDE_ANCHOR_TOP };
+        let n = rows as usize * cols as usize;
+        SlideTable { rows, cols, col_widths: vec![0.0; cols as usize], row_heights: vec![0.0; rows as usize], cells: vec![cell; n], border: 0x000000 }
+    }
+
+    /// The cell at row, col (None out of the table)
+    pub fn cell(&mut self, row: c_uint, col: c_uint) -> Option<&mut SlideCell> {
+        if row < self.rows && col < self.cols {
+            self.cells.get_mut((row * self.cols + col) as usize)
+        } else {
+            None
+        }
+    }
+
+    /// The cell at row, col to read
+    pub fn cell_at(&self, row: c_uint, col: c_uint) -> Option<&SlideCell> {
+        if row < self.rows && col < self.cols {
+            self.cells.get((row * self.cols + col) as usize)
+        } else {
+            None
+        }
+    }
+}
+
+fn append_paragraphs_text(out: &mut Vec<u8>, paragraphs: &[SlideParagraph]) {
+    for p in paragraphs {
         let mut line = Vec::new();
-        for &r in items::<SlideRun>((*p).runs) {
-            line.extend_from_slice(cstr((*r).text).unwrap_or(b""));
+        for r in &p.runs {
+            line.extend_from_slice(glib::until_nul(&r.text));
         }
         let line = glib::strip(&line);
         if !line.is_empty() {
@@ -428,21 +480,6 @@ unsafe fn append_paragraphs_text(out: &mut Vec<u8>, paragraphs: *const GPtrArray
             out.extend_from_slice(line);
         }
     }
-}
-
-/// # Safety
-/// `shape` is a shape of slide_shape_new().
-pub unsafe extern "C" fn slide_shape_text(shape: *const SlideShape) -> *mut c_char {
-    let s = &*shape;
-    let mut out = Vec::new();
-    append_paragraphs_text(&mut out, s.paragraphs);
-    let t = s.table as *const SlideTable;
-    if !t.is_null() {
-        for i in 0..(*t).rows.wrapping_mul((*t).cols) as usize {
-            append_paragraphs_text(&mut out, (*(*t).cells.add(i)).paragraphs);
-        }
-    }
-    glib::strdup(&out)
 }
 
 // ---- Drawing ----
@@ -497,7 +534,9 @@ unsafe extern "C" fn on_size_prepared(loader: Ptr, w: c_int, h: c_int, data: Ptr
 /// Cairo surface of an encoded picture (premultiplied ARGB) for drawing it
 /// want_w x want_h pixels (decoded no larger; 0: its own size), NULL if the
 /// format cannot be decoded. New reference.
-unsafe fn picture_surface(data: Ptr, want_w: c_int, want_h: c_int) -> Ptr {
+unsafe fn picture_surface(picture: &::glib::Bytes, want_w: c_int, want_h: c_int) -> Ptr {
+    let data: *mut ::glib::ffi::GBytes = ::glib::translate::ToGlibPtr::to_glib_none(picture).0;
+    let data: Ptr = data.cast();
     let key = (data as usize, want_w, want_h);
     let cached = PICTURE_CACHE.with(|c| c.borrow().as_ref().and_then(|m| m.get(&key).copied()));
     if let Some(s) = cached {
@@ -563,7 +602,7 @@ unsafe fn device_length(cr: Ptr, mut dx: f64, mut dy: f64) -> c_int {
 /// A picture stretched over the box, or repeated at tile_w x tile_h pixels
 /// when they are positive, with an opacity
 #[allow(clippy::too_many_arguments)]
-unsafe fn draw_picture(cr: Ptr, data: Ptr, x: f64, y: f64, w: f64, h: f64, tile_w: f64, tile_h: f64, alpha: f64) {
+unsafe fn draw_picture(cr: Ptr, data: &::glib::Bytes, x: f64, y: f64, w: f64, h: f64, tile_w: f64, tile_h: f64, alpha: f64) {
     let tiled = tile_w > 0.0 && tile_h > 0.0;
     let (box_w, box_h) = if tiled { (tile_w, tile_h) } else { (w, h) };
     let surface = if w > 0.0 && h > 0.0 { picture_surface(data, device_length(cr, box_w, 0.0), device_length(cr, 0.0, box_h)) } else { null_mut() };
@@ -657,9 +696,9 @@ unsafe fn geometry_path(cr: Ptr, s: &SlideShape, w: f64, h: f64) {
             polygon(cr, &pts);
         }
         GEOM_PATH => {
-            if !s.path.is_null() && s.path_w > 0.0 && s.path_h > 0.0 {
+            if let Some(path) = s.path.as_ref().filter(|_| s.path_w > 0.0 && s.path_h > 0.0) {
                 let (sx, sy) = (w / s.path_w, h / s.path_h);
-                for st in glib::array_items::<PathStep>(s.path as *const GArray) {
+                for st in path {
                     match st.op {
                         PATH_MOVE => cairo_move_to(cr, st.x[0] * sx, st.y[0] * sy),
                         PATH_LINE => cairo_line_to(cr, st.x[0] * sx, st.y[0] * sy),
@@ -696,9 +735,10 @@ unsafe fn add_color_attr(list: Ptr, rgb: u32, start: usize, end: usize) {
 }
 
 /// A font description of a family at size pixels (at least 1)
-unsafe fn font_desc(family: *const c_char, size: f64) -> Ptr {
+unsafe fn font_desc(family: &[u8], size: f64) -> Ptr {
     let fd = pango_font_description_new();
-    pango_font_description_set_family(fd, family);
+    let family = glib::cstring(family);
+    pango_font_description_set_family(fd, family.as_ptr());
     pango_font_description_set_absolute_size(fd, cmax(size, 1.0) * PANGO_SCALE);
     fd
 }
@@ -710,23 +750,23 @@ unsafe fn paragraph_layout(cr: Ptr, deck: &SlideDeck, p: &SlideParagraph, width:
     let layout = pango_cairo_create_layout(cr);
     let mut text: Vec<u8> = Vec::new();
     let attrs = pango_attr_list_new();
-    let deck_font = if deck.font.is_null() { DEFAULT_FONT.as_ptr() } else { deck.font as *const c_char };
-    let runs = items::<SlideRun>(p.runs);
-    let first = runs.first().map(|&r| &*r);
+    let deck_font = deck.font.as_deref().unwrap_or(DEFAULT_FONT.to_bytes());
+    let runs = &p.runs;
+    let first = runs.first();
     let first_size = first.map_or(p.size, |r| r.size);
     let (left, indent) = (p.left * scale, p.indent * scale);
-    let has_text = runs.iter().any(|&r| *(*r).text != 0);
+    let has_text = runs.iter().any(|r| !glib::until_nul(&r.text).is_empty());
 
     // Bullet, then a tab to the text margin
-    if !p.bullet.is_null() && has_text {
+    if let (Some(bullet), true) = (&p.bullet, has_text) {
         let start = text.len();
-        text.extend_from_slice(cstr(p.bullet).unwrap_or(b""));
+        text.extend_from_slice(glib::until_nul(bullet));
         let end = text.len();
         let size = first_size * (if p.bullet_scale > 0.0 { p.bullet_scale } else { 1.0 }) * font_scale * scale;
-        let family = if !p.bullet_font.is_null() {
-            p.bullet_font as *const c_char
-        } else if let Some(f) = first.filter(|f| !f.font.is_null()) {
-            f.font as *const c_char
+        let family = if let Some(f) = &p.bullet_font {
+            &f[..]
+        } else if let Some(f) = first.and_then(|f| f.font.as_deref()) {
+            f
         } else {
             deck_font
         };
@@ -747,25 +787,24 @@ unsafe fn paragraph_layout(cr: Ptr, deck: &SlideDeck, p: &SlideParagraph, width:
             pango_tab_array_free(tabs);
         }
     }
-    for &r in runs {
-        let r = &*r;
+    for r in runs {
         let start = text.len();
-        text.extend_from_slice(cstr(r.text).unwrap_or(b""));
+        text.extend_from_slice(glib::until_nul(&r.text));
         let end = text.len();
         if end == start {
             continue;
         }
         let size = r.size * font_scale * scale * (if r.baseline != 0 { 0.7 } else { 1.0 });
-        let fd = font_desc(if r.font.is_null() { deck_font } else { r.font }, size);
-        pango_font_description_set_weight(fd, if r.bold != 0 { WEIGHT_BOLD } else { WEIGHT_NORMAL });
-        pango_font_description_set_style(fd, if r.italic != 0 { PANGO_STYLE_ITALIC } else { STYLE_NORMAL });
+        let fd = font_desc(r.font.as_deref().unwrap_or(deck_font), size);
+        pango_font_description_set_weight(fd, if r.bold { WEIGHT_BOLD } else { WEIGHT_NORMAL });
+        pango_font_description_set_style(fd, if r.italic { PANGO_STYLE_ITALIC } else { STYLE_NORMAL });
         add_attr(attrs, pango_attr_font_desc_new(fd), start, end);
         pango_font_description_free(fd);
         add_color_attr(attrs, r.color, start, end);
-        if r.underline != 0 {
+        if r.underline {
             add_attr(attrs, pango_attr_underline_new(UNDERLINE_SINGLE), start, end);
         }
-        if r.strike != 0 {
+        if r.strike {
             add_attr(attrs, pango_attr_strikethrough_new(1), start, end);
         }
         if r.baseline != 0 {
@@ -810,14 +849,13 @@ fn spacing(p: &SlideParagraph, i: usize, n: usize, scale: f64) -> (f64, f64) {
 }
 
 /// Height of paragraphs width wide (pixels)
-unsafe fn paragraphs_height(cr: Ptr, deck: &SlideDeck, paragraphs: *const GPtrArray, w: f64, scale: f64, font_scale: f64, wrap: bool) -> f64 {
-    let paras = items::<SlideParagraph>(paragraphs);
+unsafe fn paragraphs_height(cr: Ptr, deck: &SlideDeck, paras: &[SlideParagraph], w: f64, scale: f64, font_scale: f64, wrap: bool) -> f64 {
     let mut total = 0.0;
-    for (i, &p) in paras.iter().enumerate() {
-        let (layout, _) = paragraph_layout(cr, deck, &*p, w, scale, font_scale, wrap);
+    for (i, p) in paras.iter().enumerate() {
+        let (layout, _) = paragraph_layout(cr, deck, p, w, scale, font_scale, wrap);
         let lh = pixel_height(layout);
         glib::g_object_unref(layout);
-        let (before, after) = spacing(&*p, i, paras.len(), scale);
+        let (before, after) = spacing(p, i, paras.len(), scale);
         total += lh as f64 + before + after;
     }
     total
@@ -825,16 +863,15 @@ unsafe fn paragraphs_height(cr: Ptr, deck: &SlideDeck, paragraphs: *const GPtrAr
 
 /// Draw paragraphs in the box (pixels), anchored
 #[allow(clippy::too_many_arguments)]
-unsafe fn draw_paragraphs(cr: Ptr, deck: &SlideDeck, paragraphs: *const GPtrArray, x: f64, y: f64, w: f64, h: f64, anchor: c_int, scale: f64, font_scale: f64, wrap: bool) {
-    let paras = items::<SlideParagraph>(paragraphs);
+unsafe fn draw_paragraphs(cr: Ptr, deck: &SlideDeck, paras: &[SlideParagraph], x: f64, y: f64, w: f64, h: f64, anchor: c_int, scale: f64, font_scale: f64, wrap: bool) {
     if paras.is_empty() {
         return;
     }
     let mut layouts = Vec::with_capacity(paras.len());
     let mut total = 0.0;
-    for (i, &p) in paras.iter().enumerate() {
-        let (layout, off) = paragraph_layout(cr, deck, &*p, w, scale, font_scale, wrap);
-        let (before, after) = spacing(&*p, i, paras.len(), scale);
+    for (i, p) in paras.iter().enumerate() {
+        let (layout, off) = paragraph_layout(cr, deck, p, w, scale, font_scale, wrap);
+        let (before, after) = spacing(p, i, paras.len(), scale);
         total += pixel_height(layout) as f64 + before + after;
         layouts.push((layout, off));
     }
@@ -844,8 +881,7 @@ unsafe fn draw_paragraphs(cr: Ptr, deck: &SlideDeck, paragraphs: *const GPtrArra
         _ => y,
     };
     let mut cy = top;
-    for (i, (&p, &(layout, off))) in paras.iter().zip(layouts.iter()).enumerate() {
-        let p = &*p;
+    for (i, (p, &(layout, off))) in paras.iter().zip(layouts.iter()).enumerate() {
         if i > 0 {
             cy += p.space_before * scale;
         }
@@ -874,24 +910,24 @@ unsafe fn draw_table(cr: Ptr, deck: &SlideDeck, t: &SlideTable, x: f64, y: f64, 
     let mut ys = vec![0.0; rows + 1];
     xs[0] = x;
     for c in 0..cols {
-        xs[c + 1] = xs[c] + *t.col_widths.add(c) * scale;
+        xs[c + 1] = xs[c] + t.col_widths[c] * scale;
     }
-    let cell = |r: usize, c: usize| &*t.cells.add(r * cols + c);
+    let cell = |r: usize, c: usize| &t.cells[r * cols + c];
     let span_end = |at: usize, span: c_uint, n: usize| (at as c_uint).wrapping_add(span.max(1)).min(n as c_uint) as usize;
     ys[0] = y;
     for r in 0..rows {
         // A row grows to fit its text like in PowerPoint
-        let mut height = *t.row_heights.add(r) * scale;
+        let mut height = t.row_heights[r] * scale;
         for c in 0..cols {
             let cl = cell(r, c);
-            if cl.merged != 0 || cl.row_span > 1 {
+            if cl.merged || cl.row_span > 1 {
                 continue;
             }
             let end = span_end(c, cl.col_span, cols);
             let w = xs[end] - xs[c] - 14.4 * scale;
             let mut need = 7.2 * scale;
-            for &p in items::<SlideParagraph>(cl.paragraphs) {
-                let (l, _) = paragraph_layout(cr, deck, &*p, w, scale, 1.0, true);
+            for p in &cl.paragraphs {
+                let (l, _) = paragraph_layout(cr, deck, p, w, scale, 1.0, true);
                 need += pixel_height(l) as f64;
                 glib::g_object_unref(l);
             }
@@ -902,7 +938,7 @@ unsafe fn draw_table(cr: Ptr, deck: &SlideDeck, t: &SlideTable, x: f64, y: f64, 
     for r in 0..rows {
         for c in 0..cols {
             let cl = cell(r, c);
-            if cl.merged != 0 {
+            if cl.merged {
                 continue;
             }
             let (ce, re) = (span_end(c, cl.col_span, cols), span_end(r, cl.row_span, rows));
@@ -918,14 +954,14 @@ unsafe fn draw_table(cr: Ptr, deck: &SlideDeck, t: &SlideTable, x: f64, y: f64, 
                 cairo_rectangle(cr, cx, cy, cw, ch);
                 cairo_stroke(cr);
             }
-            draw_paragraphs(cr, deck, cl.paragraphs, cx + 7.2 * scale, cy + 3.6 * scale, cw - 14.4 * scale, ch - 7.2 * scale, cl.anchor, scale, 1.0, true);
+            draw_paragraphs(cr, deck, &cl.paragraphs, cx + 7.2 * scale, cy + 3.6 * scale, cw - 14.4 * scale, ch - 7.2 * scale, cl.anchor, scale, 1.0, true);
         }
     }
 }
 
 unsafe fn draw_shape(cr: Ptr, deck: &SlideDeck, s: &SlideShape, scale: f64) {
     let (x, y, w, h) = (s.x * scale, s.y * scale, s.w * scale, s.h * scale);
-    let (flip_h, flip_v) = (s.flip_h != 0, s.flip_v != 0);
+    let (flip_h, flip_v) = (s.flip_h, s.flip_v);
     cairo_save(cr);
     cairo_translate(cr, x + w / 2.0, y + h / 2.0);
     if s.rotation != 0.0 {
@@ -939,7 +975,7 @@ unsafe fn draw_shape(cr: Ptr, deck: &SlideDeck, s: &SlideShape, scale: f64) {
         cairo_translate(cr, if flip_h { w } else { 0.0 }, if flip_v { h } else { 0.0 });
         cairo_scale(cr, if flip_h { -1.0 } else { 1.0 }, if flip_v { -1.0 } else { 1.0 });
     }
-    let has_fill = s.fill != NO_COLOR || !s.picture.is_null();
+    let has_fill = s.fill != NO_COLOR || s.picture.is_some();
     if s.shadow != NO_COLOR && (has_fill || s.line != NO_COLOR) {
         cairo_save(cr);
         cairo_translate(cr, s.shadow_dx * scale * (if flip_h { -1.0 } else { 1.0 }), s.shadow_dy * scale * (if flip_v { -1.0 } else { 1.0 }));
@@ -954,14 +990,14 @@ unsafe fn draw_shape(cr: Ptr, deck: &SlideDeck, s: &SlideShape, scale: f64) {
         }
         cairo_restore(cr);
     }
-    if !s.picture.is_null() {
+    if let Some(picture) = &s.picture {
         // A picture fills the geometry: clipped to anything but a rectangle
         cairo_save(cr);
         if s.geometry != GEOM_RECT && s.geometry != GEOM_LINE {
             geometry_path(cr, s, w, h);
             cairo_clip(cr);
         }
-        draw_picture(cr, s.picture, 0.0, 0.0, w, h, s.picture_tile_w * scale, s.picture_tile_h * scale, s.fill_opacity);
+        draw_picture(cr, picture, 0.0, 0.0, w, h, s.picture_tile_w * scale, s.picture_tile_h * scale, s.fill_opacity);
         cairo_restore(cr);
     }
     if s.fill != NO_COLOR && s.geometry != GEOM_LINE && s.fill_opacity > 0.0 {
@@ -986,7 +1022,7 @@ unsafe fn draw_shape(cr: Ptr, deck: &SlideDeck, s: &SlideShape, scale: f64) {
         cairo_set_source_rgba(cr, r, g, b, cmin(s.line_opacity, 1.0));
         let lw = cmax(s.line_width * scale, 1.0);
         cairo_set_line_width(cr, lw);
-        if s.line_dashed != 0 {
+        if s.line_dashed {
             let dashes = [4.0 * lw, 3.0 * lw];
             cairo_set_dash(cr, dashes.as_ptr(), 2, 0.0);
         }
@@ -995,19 +1031,19 @@ unsafe fn draw_shape(cr: Ptr, deck: &SlideDeck, s: &SlideShape, scale: f64) {
     }
     cairo_restore(cr);
 
-    if !s.table.is_null() {
-        draw_table(cr, deck, &*(s.table as *const SlideTable), 0.0, 0.0, scale);
+    if let Some(t) = &s.table {
+        draw_table(cr, deck, t, 0.0, 0.0, scale);
     }
-    if (*s.paragraphs).len > 0 {
+    if !s.paragraphs.is_empty() {
         let (il, it) = (s.inset_left * scale, s.inset_top * scale);
         let (iw, ih) = (w - il - s.inset_right * scale, h - it - s.inset_bottom * scale);
         let mut font_scale = s.font_scale;
-        if s.shrink_to_fit != 0 {
-            while font_scale > 0.3 && paragraphs_height(cr, deck, s.paragraphs, cmax(iw, 1.0), scale, font_scale, s.no_wrap == 0) > ih {
+        if s.shrink_to_fit {
+            while font_scale > 0.3 && paragraphs_height(cr, deck, &s.paragraphs, cmax(iw, 1.0), scale, font_scale, !s.no_wrap) > ih {
                 font_scale *= 0.94;
             }
         }
-        draw_paragraphs(cr, deck, s.paragraphs, il, it, cmax(iw, 1.0), ih, s.anchor, scale, font_scale, s.no_wrap == 0);
+        draw_paragraphs(cr, deck, &s.paragraphs, il, it, cmax(iw, 1.0), ih, s.anchor, scale, font_scale, !s.no_wrap);
     }
     cairo_restore(cr);
 }
@@ -1030,117 +1066,130 @@ unsafe fn draw_slide(deck: &SlideDeck, slide: &Slide, width: c_int) -> Ptr {
         set_color(cr, slide.background);
     }
     cairo_paint(cr);
-    if !slide.background_picture.is_null() {
-        draw_picture(cr, slide.background_picture, 0.0, 0.0, width as f64, height as f64, slide.background_tile_w * scale, slide.background_tile_h * scale, 1.0);
+    if let Some(picture) = &slide.background_picture {
+        draw_picture(cr, picture, 0.0, 0.0, width as f64, height as f64, slide.background_tile_w * scale, slide.background_tile_h * scale, 1.0);
     }
-    for &s in items::<SlideShape>(slide.shapes) {
-        draw_shape(cr, deck, &*s, scale);
+    for s in &slide.shapes {
+        draw_shape(cr, deck, s, scale);
     }
     cairo_destroy(cr);
     cairo_surface_flush(surface);
     surface
 }
 
-/// # Safety
-/// `deck` and `slide` are a deck and one of its slides.
-pub unsafe extern "C" fn slide_render_png(deck: *const SlideDeck, slide: *const Slide, width: c_int) -> *mut c_void {
-    let surface = draw_slide(&*deck, &*slide, width);
-    if surface.is_null() {
-        return null_mut();
+/// The slide drawn width pixels wide, as a PNG (None if it cannot be)
+pub fn slide_render_png(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option<Vec<u8>> {
+    // SAFETY: a surface of ours, read then destroyed
+    unsafe {
+        let surface = draw_slide(deck, slide, width);
+        if surface.is_null() {
+            return None;
+        }
+        let (w, h, stride) = (cairo_image_surface_get_width(surface), cairo_image_surface_get_height(surface), cairo_image_surface_get_stride(surface));
+        let data = cairo_image_surface_get_data(surface);
+        let png = if data.is_null() || h <= 0 || stride <= 0 {
+            None
+        } else {
+            png_encode_xrgb32(std::slice::from_raw_parts(data, h as usize * stride as usize), w, h, stride, PNG_ENCODE_FAST)
+        };
+        cairo_surface_destroy(surface);
+        png
     }
-    let (w, h, stride) = (cairo_image_surface_get_width(surface), cairo_image_surface_get_height(surface), cairo_image_surface_get_stride(surface));
-    let data = cairo_image_surface_get_data(surface);
-    let png = if data.is_null() || h <= 0 || stride <= 0 {
-        None
-    } else {
-        png_encode_xrgb32(std::slice::from_raw_parts(data, h as usize * stride as usize), w, h, stride, PNG_ENCODE_FAST)
-    };
-    cairo_surface_destroy(surface);
-    png.map_or(null_mut(), |png| crate::glib::bytes_new(&png))
 }
 
-/// # Safety
-/// `deck` and `slide` are a deck and one of its slides, the outs writable.
-pub unsafe extern "C" fn slide_render_pixels(deck: *const SlideDeck, slide: *const Slide, width: c_int, out_width: *mut c_int, out_height: *mut c_int, out_stride: *mut c_int) -> *mut c_void {
-    let surface = draw_slide(&*deck, &*slide, width);
-    if surface.is_null() {
-        return null_mut();
+/// The pixels of a slide drawn width pixels wide (premultiplied ARGB32)
+pub struct SlidePixels {
+    pub data: ::glib::Bytes,
+    pub width: c_int,
+    pub height: c_int,
+    pub stride: c_int,
+}
+
+/// The slide drawn width pixels wide, as pixels (None if it cannot be)
+pub fn slide_render_pixels(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option<SlidePixels> {
+    // SAFETY: a surface of ours, handed to the bytes that keep its memory
+    unsafe {
+        let surface = draw_slide(deck, slide, width);
+        if surface.is_null() {
+            return None;
+        }
+        let (width, height, stride) = (cairo_image_surface_get_width(surface), cairo_image_surface_get_height(surface), cairo_image_surface_get_stride(surface));
+        // The surface's own memory, freed with the bytes: no copy
+        let size = stride as usize * height as usize;
+        let bytes = g_bytes_new_with_free_func(cairo_image_surface_get_data(surface).cast(), size, Some(cairo_surface_destroy), surface);
+        let data: ::glib::Bytes = ::glib::translate::from_glib_full(bytes.cast::<::glib::ffi::GBytes>());
+        Some(SlidePixels { data, width, height, stride })
     }
-    *out_width = cairo_image_surface_get_width(surface);
-    *out_height = cairo_image_surface_get_height(surface);
-    *out_stride = cairo_image_surface_get_stride(surface);
-    // The surface's own memory, freed with the bytes: no copy
-    let size = *out_stride as usize * *out_height as usize;
-    g_bytes_new_with_free_func(cairo_image_surface_get_data(surface).cast(), size, Some(cairo_surface_destroy), surface)
 }
 
 // ---- Preview ----
 
-/// # Safety
-/// `deck` is a deck, `title` and `subtitle` NULL or C strings.
-pub unsafe extern "C" fn slide_deck_preview(deck: *const SlideDeck, title: *const c_char, subtitle: *const c_char, max_drawn: c_uint, zoom: f64) -> *mut PreviewDoc {
-    let deck = &*deck;
+/// The preview of a deck: title and subtitle, then the first max_drawn
+/// slides drawn (at zoom, 0: 1), the others listed
+pub fn slide_deck_preview(deck: &SlideDeck, title: &[u8], subtitle: Option<&[u8]>, max_drawn: c_uint, zoom: f64) -> OwnedDoc {
     let outer = PICTURE_CACHE.with(|c| c.borrow_mut().replace(HashMap::new()));
-    let doc = preview_doc_new();
-    (*doc).paged = 1;
-    (*doc).image_zoom = if zoom > 0.0 { cmin(zoom, IMAGE_ZOOM_MAX) } else { 1.0 };
-    let width = (RENDER_WIDTH * (*doc).image_zoom).round() as i64 as c_int;
-    preview_doc_title(doc, title, subtitle);
-    let slides = items::<Slide>(deck.slides);
-    let n = slides.len() as c_uint;
-    (*doc).parts_drawn = max_drawn.min(n);
-    (*doc).parts = n;
-    for (i, &s) in slides.iter().enumerate() {
-        let s = &*s;
-        let number = i as c_uint + 1;
-        let label = if !s.title.is_null() && *s.title != 0 {
-            glib::g_strdup_printf(tr("Slide %1$u · %2$s").as_ptr(), number, s.title)
-        } else {
-            glib::g_strdup_printf(tr("Slide %u").as_ptr(), number)
-        };
-        let mut c = label;
-        while *c != 0 {
-            if *c == b'\n' as c_char {
-                *c = b' ' as c_char;
+    let out = OwnedDoc::new();
+    let doc = out.as_ptr();
+    // SAFETY: a document of ours; the pixels referenced by the document
+    unsafe {
+        (*doc).paged = 1;
+        (*doc).image_zoom = if zoom > 0.0 { cmin(zoom, IMAGE_ZOOM_MAX) } else { 1.0 };
+        let width = (RENDER_WIDTH * (*doc).image_zoom).round() as i64 as c_int;
+        let title = glib::cstring(title);
+        let subtitle = subtitle.map(glib::cstring);
+        preview_doc_title(doc, title.as_ptr(), subtitle.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()));
+        let slides = &deck.slides;
+        let n = slides.len() as c_uint;
+        (*doc).parts_drawn = max_drawn.min(n);
+        (*doc).parts = n;
+        for (i, s) in slides.iter().enumerate() {
+            let number = i as c_uint + 1;
+            let mut label = match s.title.as_deref().map(glib::until_nul).filter(|t| !t.is_empty()) {
+                Some(t) => glib::printf(&tr("Slide %1$u · %2$s"), &[glib::Arg::U(number), glib::Arg::S(t)]),
+                None => glib::printf_u(&tr("Slide %u"), &[number]),
+            };
+            for c in label.iter_mut() {
+                if *c == b'\n' {
+                    *c = b' ';
+                }
             }
-            c = c.add(1);
-        }
-        let i = i as c_uint;
-        if i == max_drawn {
-            let note = glib::printf_u(&tr("The first %1$u of %2$u slides are drawn; the others are listed."), &[max_drawn, n]);
-            let note = glib::cstring(&note);
-            preview_doc_note(doc, note.as_ptr());
+            let i = i as c_uint;
+            if i == max_drawn {
+                let note = glib::printf_u(&tr("The first %1$u of %2$u slides are drawn; the others are listed."), &[max_drawn, n]);
+                let note = glib::cstring(&note);
+                preview_doc_note(doc, note.as_ptr());
+                preview_doc_append_len(doc, c"\n".as_ptr(), 1);
+            }
+            let label = glib::cstring(&label);
+            preview_doc_append(doc, if i < max_drawn { STYLE_SECTION } else { STYLE_DIM }, label.as_ptr());
+            preview_doc_append_len(doc, c"\n".as_ptr(), 1);
+            if i >= max_drawn {
+                continue;
+            }
+            // Pixels, not PNG: nothing to compress here or to decode in the
+            // view (on the main thread, through glycin on GTK 4.20+)
+            if let Some(px) = slide_render_pixels(deck, s, width) {
+                let data: *mut ::glib::ffi::GBytes = ::glib::translate::ToGlibPtr::to_glib_none(&px.data).0;
+                preview_doc_add_pixels(doc, data.cast(), px.width, px.height, px.stride, width);
+                preview_doc_append_len(doc, c"\n".as_ptr(), 1);
+            }
+            if let Some(notes) = s.notes.as_deref().map(glib::until_nul).filter(|n| !n.is_empty()) {
+                let start = preview_doc_offset(doc);
+                let notes = glib::cstring(notes);
+                preview_doc_append(doc, STYLE_DIM, notes.as_ptr());
+                preview_doc_add_span(doc, start, preview_doc_offset(doc), STYLE_ITALIC);
+                preview_doc_append_len(doc, c"\n".as_ptr(), 1);
+            }
             preview_doc_append_len(doc, c"\n".as_ptr(), 1);
         }
-        preview_doc_append(doc, if i < max_drawn { STYLE_SECTION } else { STYLE_DIM }, label);
-        preview_doc_append_len(doc, c"\n".as_ptr(), 1);
-        glib::g_free(label.cast());
-        if i >= max_drawn {
-            continue;
+        if n == 0 {
+            preview_doc_note(doc, tr("(no slides)").as_ptr());
         }
-        // Pixels, not PNG: nothing to compress here or to decode in the
-        // view (on the main thread, through glycin on GTK 4.20+)
-        let (mut pw, mut ph, mut stride) = (0, 0, 0);
-        let pixels = slide_render_pixels(deck, s, width, &mut pw, &mut ph, &mut stride);
-        if !pixels.is_null() {
-            preview_doc_add_pixels(doc, pixels, pw, ph, stride, width);
-            preview_doc_append_len(doc, c"\n".as_ptr(), 1);
-            g_bytes_unref(pixels);
-        }
-        if !s.notes.is_null() && *s.notes != 0 {
-            let start = preview_doc_offset(doc);
-            preview_doc_append(doc, STYLE_DIM, s.notes);
-            preview_doc_add_span(doc, start, preview_doc_offset(doc), STYLE_ITALIC);
-            preview_doc_append_len(doc, c"\n".as_ptr(), 1);
-        }
-        preview_doc_append_len(doc, c"\n".as_ptr(), 1);
-    }
-    if n == 0 {
-        preview_doc_note(doc, tr("(no slides)").as_ptr());
     }
     let cache = PICTURE_CACHE.with(|c| std::mem::replace(&mut *c.borrow_mut(), outer));
     for (_, s) in cache.into_iter().flatten() {
-        cairo_surface_destroy(s as Ptr);
+        // SAFETY: the references the cache took
+        unsafe { cairo_surface_destroy(s as Ptr) };
     }
-    doc
+    out
 }

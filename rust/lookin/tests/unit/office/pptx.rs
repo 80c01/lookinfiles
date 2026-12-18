@@ -3,17 +3,16 @@
 use crate::support::garray::{items, ptr_item, ptr_len};
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{
-    Slide, SlideCell, SlideDeck, SlideParagraph, SlidePathStep, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ALIGN_JUSTIFY,
+    opt_text, Slide, SlideCell, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ALIGN_JUSTIFY,
     SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_GEOM_PATH, SLIDE_GEOM_PENTAGON, SLIDE_PATH_CLOSE, SLIDE_PATH_CURVE,
 };
 use crate::support::zip_builder::ZipBuilder;
-use crate::support::{borrowed, cstr, owned, Suite};
+use crate::support::{borrowed, cstr, Suite};
 use glib::ffi::{g_bytes_get_data, g_bytes_unref, g_error_free, GArray, GBytes, GError, GPtrArray};
 use lookin::formats::zip_reader::{zip_reader_free, zip_reader_new_from_bytes, ZipReader};
 use lookin::office::pptx::{pptx_file_preview, pptx_read_deck};
 use lookin::office::pptx_shapes::{pptx_tree_free, pptx_tree_read};
 use lookin::office::pptx_theme::{pptx_theme_font, pptx_theme_free, pptx_theme_read, pptx_tint};
-use lookin::office::slide_render::{slide_deck_free, slide_shape_text, slide_table_cell};
 use lookin::preview::preview_doc::PreviewImage;
 use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::{null, null_mut};
@@ -163,41 +162,30 @@ fn s<'a>(p: *const c_char) -> Option<&'a str> {
     unsafe { borrowed(p) }
 }
 
-/// A deck, freed with it (g_autoptr(SlideDeck))
-struct Deck(*mut SlideDeck);
-
-impl Drop for Deck {
-    fn drop(&mut self) {
-        // SAFETY: a deck of ours, freed once (NULL allowed)
-        unsafe { slide_deck_free(self.0.cast()) };
-    }
-}
+/// The deck of a file (None: unreadable, the error set)
+struct Deck(Option<SlideDeck>);
 
 impl Deck {
     fn get(&self) -> &SlideDeck {
-        // SAFETY: a live deck of the header's layout
-        unsafe { &*self.0 }
+        self.0.as_ref().expect("a deck")
     }
     fn slide(&self, i: usize) -> &Slide {
-        // SAFETY: the deck's slides
-        unsafe { ptr_item(self.get().slides, i) }
+        &self.get().slides[i]
     }
 }
 
 fn read_deck(path: &str, error: &mut *mut GError) -> Deck {
     let p = cstr(path);
-    // SAFETY: a C string; an error slot of ours; the deck handed over
-    Deck(unsafe { pptx_read_deck(p.as_ptr(), (error as *mut *mut GError).cast()) }.cast())
+    // SAFETY: a C string; an error slot of ours
+    Deck(unsafe { pptx_read_deck(p.as_ptr(), (error as *mut *mut GError).cast()) })
 }
 
 fn shapes(slide: &Slide) -> impl Iterator<Item = &SlideShape> {
-    // SAFETY: the slide's shapes, of the header's layout
-    (0..unsafe { ptr_len(slide.shapes) }).map(move |i| unsafe { ptr_item::<SlideShape>(slide.shapes, i) })
+    slide.shapes.iter()
 }
 
 fn shape_text(sh: &SlideShape) -> String {
-    // SAFETY: a live shape; the text handed over
-    unsafe { owned(slide_shape_text((sh as *const SlideShape).cast())) }.unwrap()
+    crate::support::slide::shape_text(sh)
 }
 
 /// First shape of a slide whose text starts with prefix (None if none)
@@ -206,13 +194,11 @@ fn shape_with_text<'a>(slide: &'a Slide, prefix: &str) -> Option<&'a SlideShape>
 }
 
 fn para(sh: &SlideShape, i: usize) -> &SlideParagraph {
-    // SAFETY: the shape's paragraphs
-    unsafe { ptr_item(sh.paragraphs, i) }
+    &sh.paragraphs[i]
 }
 
 fn run(p: &SlideParagraph, i: usize) -> &SlideRun {
-    // SAFETY: the paragraph's runs
-    unsafe { ptr_item(p.runs, i) }
+    &p.runs[i]
 }
 
 fn first_run(sh: &SlideShape, p: usize) -> &SlideRun {
@@ -224,35 +210,31 @@ fn minimal() {
     let mut error = null_mut();
     let deck = read_deck("tests/fixtures/preview/roadmap.pptx", &mut error);
     assert!(error.is_null());
-    // SAFETY: the deck's slides
-    assert_eq!(unsafe { ptr_len(deck.get().slides) }, 2);
+    assert_eq!(deck.get().slides.len(), 2);
     let s1 = deck.slide(0);
-    assert_eq!(s(s1.title), Some("Lookin roadmap"));
+    assert_eq!(opt_text(s1.title.as_ref()).as_deref(), Some("Lookin roadmap"));
     let title = shape_with_text(s1, "Lookin roadmap").unwrap();
     assert_eq!(first_run(title, 0).size, 54.0);
     assert_eq!(para(title, 0).align, SLIDE_ALIGN_CENTER);
     let sub = shape_with_text(s1, "Autumn 2026").unwrap();
-    assert!(para(sub, 0).bullet.is_null());
+    assert!(para(sub, 0).bullet.is_none());
 
     let s2 = deck.slide(1);
-    assert_eq!(s(s2.notes), Some("Secret speaker notes"));
+    assert_eq!(opt_text(s2.notes.as_ref()).as_deref(), Some("Secret speaker notes"));
     let body = shape_with_text(s2, "Archives").unwrap();
-    assert_eq!(s(para(body, 0).bullet), Some("\u{2022}"));
-    assert!(first_run(body, 0).bold != 0);
+    assert_eq!(opt_text(para(body, 0).bullet.as_ref()).as_deref(), Some("\u{2022}"));
+    assert!(first_run(body, 0).bold);
     assert!(first_run(body, 1).size < first_run(body, 0).size);
     // The table and picture, unpositioned, share the body's area
     let table = shape_with_text(s2, "Format").unwrap();
-    assert!(!table.table.is_null());
-    // SAFETY: the shape's table
-    assert_eq!(unsafe { (*table.table).rows }, 2);
+    assert_eq!(table.table.as_ref().expect("a table").rows, 2);
     assert!(table.x > body.x + body.w);
-    let picture = shapes(s2).any(|sh| !sh.picture.is_null());
+    let picture = shapes(s2).any(|sh| sh.picture.is_some());
     assert!(picture);
 }
 
 fn cell(sh: &SlideShape, row: u32, col: u32) -> &SlideCell {
-    // SAFETY: the shape's table; a cell in range, of the header's layout
-    unsafe { &*(slide_table_cell(sh.table.cast(), row, col) as *const SlideCell) }
+    sh.table.as_ref().and_then(|t| t.cell_at(row, col)).expect("a cell")
 }
 
 fn inheritance() {
@@ -261,24 +243,22 @@ fn inheritance() {
     assert!(error.is_null());
     assert_eq!(deck.get().width, 960.0);
     assert_eq!(deck.get().height, 540.0);
-    assert_eq!(s(deck.get().font), Some("DejaVu Sans"));
-    // SAFETY: the deck's slides
-    assert_eq!(unsafe { ptr_len(deck.get().slides) }, 3);
+    assert_eq!(opt_text(deck.get().font.as_ref()).as_deref(), Some("DejaVu Sans"));
+    assert_eq!(deck.get().slides.len(), 3);
 
     // Title slide: the layout's gradient, no master shapes, its placeholders
     let s1 = deck.slide(0);
     assert_eq!(s1.background, 0x1F2A44);
     assert_eq!(s1.background_end, 0x2E6BD6);
-    // SAFETY: the slide's shapes
-    assert_eq!(unsafe { ptr_len(s1.shapes) }, 2);
+    assert_eq!(s1.shapes.len(), 2);
     let title = shape_with_text(s1, "Previews that look right").unwrap();
     assert_eq!(title.x, 72.0);
     assert_eq!(title.w, 816.0);
     assert_eq!(title.anchor, SLIDE_ANCHOR_BOTTOM);
     let r = first_run(title, 0);
     assert_eq!(r.size, 54.0);
-    assert!(r.bold != 0); // master title style
-    assert_eq!(s(r.font), Some("DejaVu Serif")); // +mj-lt
+    assert!(r.bold); // master title style
+    assert_eq!(opt_text(r.font.as_ref()).as_deref(), Some("DejaVu Serif")); // +mj-lt
     assert_eq!(r.color, 0xFFFFFF); // layout list style: bg1
     let sub = shape_with_text(s1, "Autumn").unwrap();
     assert_eq!(first_run(sub, 0).color, 0xD9D9D9); // bg1, lumMod 85%
@@ -286,7 +266,7 @@ fn inheritance() {
     // Content slide: master band, layout footer, master background
     let s2 = deck.slide(1);
     assert_eq!(s2.background, 0xEEF1F6);
-    assert_eq!(s(s2.notes), Some("Mention the colour fixes."));
+    assert_eq!(opt_text(s2.notes.as_ref()).as_deref(), Some("Mention the colour fixes."));
     let band = shapes(s2).next().unwrap();
     assert_eq!(band.fill, 0x2E6BD6);
     assert!(shape_with_text(s2, "Lookin · preview deck").is_some());
@@ -294,19 +274,19 @@ fn inheritance() {
     assert_eq!(body.w, 420.0); // layout placeholder
     assert_eq!(body.font_scale, 0.925);
     let p0 = para(body, 0);
-    assert_eq!(s(p0.bullet), Some("\u{2022}"));
+    assert_eq!(opt_text(p0.bullet.as_ref()).as_deref(), Some("\u{2022}"));
     assert_eq!(p0.bullet_color, 0xE8833A);
     assert_eq!(p0.left, 18.0);
     assert_eq!(p0.indent, -18.0);
     assert_eq!(first_run(body, 0).color, 0x404040); // tx1 lumMod 75% lumOff 25%
     let red = run(p0, 1);
-    assert!(red.italic != 0);
+    assert!(red.italic);
     assert_eq!(red.color, 0xC0392B);
     let p1 = para(body, 1);
-    assert_eq!(s(p1.bullet), Some("\u{2013}"));
+    assert_eq!(opt_text(p1.bullet.as_ref()).as_deref(), Some("\u{2013}"));
     assert_eq!(first_run(body, 1).size, 20.0);
-    assert_eq!(s(para(body, 3).bullet), Some("1."));
-    assert_eq!(s(para(body, 4).bullet), Some("2."));
+    assert_eq!(opt_text(para(body, 3).bullet.as_ref()).as_deref(), Some("1."));
+    assert_eq!(opt_text(para(body, 4).bullet.as_ref()).as_deref(), Some("2."));
     // Group: child coordinates scaled into the group's box; style references
     let circle = shape_with_text(s2, "3\u{d7}").unwrap();
     assert_eq!(circle.x, 500.0);
@@ -320,8 +300,7 @@ fn inheritance() {
         if sh.geometry == SLIDE_GEOM_PATH {
             star = true;
             assert_eq!(sh.rotation, 15.0);
-            // SAFETY: the shape's path
-            assert_eq!(unsafe { (*sh.path).len }, 11);
+            assert_eq!(sh.path.as_ref().map(Vec::len), Some(11));
             assert_eq!(sh.line, 0xE8833A);
             assert_eq!(sh.line_width, 1.5);
         }
@@ -331,16 +310,13 @@ fn inheritance() {
     // Table style: header row, banded rows
     let s3 = deck.slide(2);
     let table = shape_with_text(s3, "Format").unwrap();
-    // SAFETY: the shape's table, its column widths
-    unsafe {
-        assert_eq!((*table.table).cols, 3);
-        assert_eq!(*(*table.table).col_widths, 400.0);
-    }
+    let t = table.table.as_ref().expect("a table");
+    assert_eq!(t.cols, 3);
+    assert_eq!(t.col_widths[0], 400.0);
     let head = cell(table, 0, 0);
     assert_eq!(head.fill, 0x2E6BD6);
-    // SAFETY: the cell's paragraphs
-    let hr = run(unsafe { ptr_item::<SlideParagraph>(head.paragraphs, 0) }, 0);
-    assert!(hr.bold != 0);
+    let hr = run(&head.paragraphs[0], 0);
+    assert!(hr.bold);
     assert_eq!(hr.color, 0xFFFFFF);
     assert_ne!(cell(table, 1, 0).fill, cell(table, 2, 0).fill);
 }
@@ -397,7 +373,7 @@ fn not_a_presentation() {
     unsafe { g_error_free(error) };
     error = null_mut();
     let deck = read_deck("/nonexistent.pptx", &mut error);
-    assert!(deck.0.is_null());
+    assert!(deck.0.is_none());
     assert!(!error.is_null());
     // SAFETY: as above
     unsafe { g_error_free(error) };
@@ -541,7 +517,7 @@ fn tree_shapes() {
     near(sh.w, 20.0);
     near(sh.h, 10.0);
     assert_eq!(sh.rotation, 90.0);
-    assert!(sh.flip_v != 0 && sh.flip_h == 0);
+    assert!(sh.flip_v && !sh.flip_h);
     assert_eq!(sh.geometry, SLIDE_GEOM_PENTAGON);
     assert_eq!(sh.fill, 0x203864); // accent1 at half its luminance
     assert!(a.fill_set != 0);
@@ -552,8 +528,7 @@ fn tree_shapes() {
     let csh = unsafe { &*c.shape };
     assert_eq!(csh.geometry, SLIDE_GEOM_PATH);
     assert_eq!(csh.path_w, 100.0);
-    // SAFETY: the shape's GArray of SlidePathStep
-    let path: &[SlidePathStep] = unsafe { items(csh.path) };
+    let path = csh.path.as_deref().expect("a path");
     assert_eq!(path.len(), 4);
     let (c1, c2) = (&path[1], &path[2]);
     assert_eq!(c1.op, SLIDE_PATH_CURVE);

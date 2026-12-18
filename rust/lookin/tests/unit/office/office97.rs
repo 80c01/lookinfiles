@@ -2,22 +2,21 @@
 //! built in memory (support/ole_builder.rs) and the LibreOffice fixtures of
 //! tests/fixtures/preview.
 
-use crate::support::garray::{ptr_item, ptr_len};
 use crate::support::ole_builder::{ob_put16, ob_put32, OleBuilder};
 use crate::support::preview_doc::Doc;
-use crate::support::slide::{Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR};
-use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
+use crate::support::slide::{opt_text, shape_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR};
+use crate::support::{borrowed, cstr, tmp_dir, Suite};
 use glib::ffi::{g_bytes_get_data, g_bytes_unref, g_error_free, GBytes, GError};
 use lookin::office::office97::office97_preview;
 use crate::support::utf8::utf8;
 use lookin::preview::preview_doc::OwnedDoc;
 use lookin::office::ole_props::{ole_properties_card, ole_properties_new, ole_properties_parse, ole_properties_subtitle, OleProperties};
 use crate::support::ole_builder::{ole_free as ole_reader_free, ole_open as ole_reader_open};
+use lookin::office::ole_reader::OleReader;
 use lookin::office::ppt_reader::ppt_reader_read;
-use lookin::office::slide_render::{slide_deck_free, slide_shape_text};
 use lookin::preview::preview_doc::{preview_paragraph_parse, PreviewParagraph, PreviewSpan};
 use lookin::preview::preview_formats::preview_format_build_file;
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 
@@ -148,11 +147,6 @@ fn summary_stream() -> Vec<u8> {
         prop(18, 30, b"Microsoft Office Word", 0, 0),
     ];
     property_set(false, &p)
-}
-
-fn st<'a>(p: *const c_char) -> Option<&'a str> {
-    // SAFETY: NULL or a string of a live record
-    unsafe { borrowed(p) }
 }
 
 fn parse_props(data: &[u8], props: &mut OleProperties) -> bool {
@@ -973,60 +967,31 @@ fn presentation_preview(stream: &[u8]) -> Doc {
     preview_of(&file, "deck.ppt")
 }
 
-/// A deck, freed with it
-struct Deck(*mut SlideDeck);
-
-impl Drop for Deck {
-    fn drop(&mut self) {
-        // SAFETY: a deck of ours, freed once
-        unsafe { slide_deck_free(self.0.cast()) };
-    }
-}
-
-impl Deck {
-    fn get(&self) -> &SlideDeck {
-        // SAFETY: a live deck of the header's layout
-        unsafe { &*self.0 }
-    }
-    fn slide(&self, i: usize) -> &Slide {
-        // SAFETY: the deck's slides
-        unsafe { ptr_item(self.get().slides, i) }
-    }
+/// The slides of a compound file
+fn deck_of(path: &str) -> SlideDeck {
+    let mut ole = OleReader::open(&cstr(path)).expect("a compound file");
+    ppt_reader_read(&mut ole).expect("a deck")
 }
 
 /// The slides of a PowerPoint Document stream
-fn ppt_deck(stream: &[u8]) -> Deck {
+fn ppt_deck(stream: &[u8]) -> SlideDeck {
     let mut ob = OleBuilder::new();
     ob.add("PowerPoint Document", stream);
     let file = build(ob);
     let path = temp_file(&file, "deck.ppt");
-    let p = cstr(path.path());
-    let mut err: *mut GError = null_mut();
-    // SAFETY: a C string; an error slot of ours; the reader freed; the deck
-    // handed over
-    unsafe {
-        let ole = ole_reader_open(p.as_ptr(), (&mut err as *mut *mut GError).cast());
-        assert!(err.is_null());
-        let deck = ppt_reader_read(ole, null_mut(), (&mut err as *mut *mut GError).cast());
-        assert!(err.is_null());
-        ole_reader_free(ole);
-        Deck(deck.cast())
-    }
+    deck_of(path.path())
 }
 
 fn shape_of(s: &Slide, i: usize) -> &SlideShape {
-    // SAFETY: the slide's shapes
-    unsafe { ptr_item(s.shapes, i) }
+    &s.shapes[i]
 }
 
 fn para_of(s: &SlideShape, i: usize) -> &SlideParagraph {
-    // SAFETY: the shape's paragraphs
-    unsafe { ptr_item(s.paragraphs, i) }
+    &s.paragraphs[i]
 }
 
 fn run_of(s: &SlideShape, para: usize, run: usize) -> &SlideRun {
-    // SAFETY: the paragraph's runs
-    unsafe { ptr_item(para_of(s, para).runs, run) }
+    &para_of(s, para).runs[run]
 }
 
 fn ppt_synthetic() {
@@ -1041,17 +1006,15 @@ fn ppt_synthetic() {
     assert_eq!(unsafe { (*doc.get().images).len }, 2);
     drop(doc);
     let deck = ppt_deck(&stream);
-    let s1 = deck.slide(0);
-    // SAFETY: the slide's shapes
-    assert_eq!(unsafe { ptr_len(s1.shapes) }, 2);
+    let s1 = &deck.slides[0];
+    assert_eq!(s1.shapes.len(), 2);
     let title = shape_of(s1, 0);
     assert_eq!(run_of(title, 0, 0).size, 44.0);
     let body = shape_of(s1, 1);
-    // SAFETY: the shape's paragraphs
-    assert_eq!(unsafe { ptr_len(body.paragraphs) }, 2);
-    assert_eq!(st(para_of(body, 0).bullet), Some("\u{2022}"));
-    assert_eq!(st(run_of(body, 1, 0).text), Some("Food € drinks"));
-    let s2 = deck.slide(1);
+    assert_eq!(body.paragraphs.len(), 2);
+    assert_eq!(opt_text(para_of(body, 0).bullet.as_ref()).as_deref(), Some("\u{2022}"));
+    assert_eq!(text(&run_of(body, 1, 0).text), "Food € drinks");
+    let s2 = &deck.slides[1];
     assert_eq!(para_of(shape_of(s2, 0), 0).align, SLIDE_ALIGN_CENTER);
     drop(deck);
     let stream = ppt_stream(true);
@@ -1161,15 +1124,13 @@ fn ppt_drawn() -> Vec<u8> {
 fn ppt_drawing() {
     let stream = ppt_drawn();
     let deck = ppt_deck(&stream);
-    assert_eq!(deck.get().width, 720.0);
-    assert_eq!(deck.get().height, 405.0);
-    // SAFETY: the deck's slides
-    assert_eq!(unsafe { ptr_len(deck.get().slides) }, 1);
-    let slide = deck.slide(0);
+    assert_eq!(deck.width, 720.0);
+    assert_eq!(deck.height, 405.0);
+    assert_eq!(deck.slides.len(), 1);
+    let slide = &deck.slides[0];
     assert_eq!(slide.background, 0x102040);
-    assert_eq!(st(slide.title), Some("Hello"));
-    // SAFETY: the slide's shapes
-    assert_eq!(unsafe { ptr_len(slide.shapes) }, 2);
+    assert_eq!(opt_text(slide.title.as_ref()).as_deref(), Some("Hello"));
+    assert_eq!(slide.shapes.len(), 2);
     let rect = shape_of(slide, 0);
     assert_eq!(rect.x, 72.0);
     assert_eq!(rect.y, 72.0);
@@ -1180,8 +1141,8 @@ fn ppt_drawing() {
     assert_eq!(rect.anchor, SLIDE_ANCHOR_MIDDLE);
     assert_eq!(para_of(rect, 0).align, SLIDE_ALIGN_CENTER);
     let r = run_of(rect, 0, 0);
-    assert_eq!(st(r.text), Some("Hello"));
-    assert!(r.bold != 0);
+    assert_eq!(text(&r.text), "Hello");
+    assert!(r.bold);
     assert_eq!(r.size, 40.0);
     assert_eq!(r.color, 0x008000);
     // The group child, mapped from its child space; flipped
@@ -1190,7 +1151,7 @@ fn ppt_drawing() {
     assert_eq!(ell.x, 144.0 + 72.0);
     assert_eq!(ell.y, 288.0);
     assert_eq!(ell.w, 72.0);
-    assert!(ell.flip_v != 0);
+    assert!(ell.flip_v);
     assert_eq!(ell.fill, 0xFF0000);
     assert_eq!(ell.line, 0x0000FF);
 }
@@ -1206,30 +1167,20 @@ fn ppt_fixture() {
     assert_eq!(unsafe { (*doc.get().images).len }, 2);
     drop(doc);
 
-    let path = cstr(&fixture_path("roadmap.ppt"));
-    // SAFETY: a C string; the reader freed at the end; the deck handed over
-    let ole = unsafe { ole_reader_open(path.as_ptr(), null_mut()) };
-    // SAFETY: as above
-    let deck = Deck(unsafe { ppt_reader_read(ole, null_mut(), null_mut()) }.cast());
-    let s2 = deck.slide(1);
+    let deck = deck_of(&fixture_path("roadmap.ppt"));
+    let s2 = &deck.slides[1];
     let mut bullets = false;
-    // SAFETY: the slide's shapes
-    for i in 0..unsafe { ptr_len(s2.shapes) } {
-        let s = shape_of(s2, i);
-        // SAFETY: a live shape; the text handed over
-        let text = unsafe { owned(slide_shape_text((s as *const SlideShape).cast())) }.unwrap();
+    for s in &s2.shapes {
+        let text = shape_text(s);
         assert!(!text.contains("Click to edit"));
         if text.starts_with("Archives") {
             assert_eq!(text, "Archives\nSpreadsheets – old and new\nMail files");
-            assert_eq!(st(para_of(s, 0).bullet), Some("\u{2022}"));
+            assert_eq!(opt_text(para_of(s, 0).bullet.as_ref()).as_deref(), Some("\u{2022}"));
             assert_eq!(s.fill, SLIDE_NO_COLOR); // LibreOffice's style, not drawn
             bullets = true;
         }
     }
     assert!(bullets);
-    drop(deck);
-    // SAFETY: the reader of ours
-    unsafe { ole_reader_free(ole) };
 }
 
 fn ppt_truncated() {
