@@ -242,13 +242,12 @@ pub unsafe extern "C" fn mail_msg_rtf_part(data: *const u8, len: usize) -> *mut 
     }
     let mut rn = 0;
     let r = g_bytes_get_data(raw, &mut rn);
-    let h = crate::office::rtf::rtf_to_html(r.cast(), rn, 256 * 1024, null_mut());
+    let data = if r.is_null() || rn == 0 { &[][..] } else { std::slice::from_raw_parts(r.cast::<u8>(), rn) };
+    let html = crate::office::rtf::rtf_to_html(data, 256 * 1024);
     g_bytes_unref(raw);
-    if h.is_null() {
-        return null_mut();
-    }
-    let n = CStr::from_ptr(h).to_bytes().len();
-    mail_msg_part_new(c"text/html".as_ptr(), c"utf-8".as_ptr(), glib::g_bytes_new_take(h.cast(), n))
+    let Ok(html) = html else { return null_mut() };
+    // NUL-terminated, as the C string it was
+    mail_msg_part_new(c"text/html".as_ptr(), c"utf-8".as_ptr(), glib::g_bytes_new_take(glib::strdup(&html).cast(), html.len()))
 }
 
 /// # Safety

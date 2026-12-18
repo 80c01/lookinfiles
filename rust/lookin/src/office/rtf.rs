@@ -1,20 +1,10 @@
 //! Rich Text Format (.rtf) converted to simple HTML (office/rtf.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
-use crate::glib::{self, cstring, strdup};
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
-
-// GIOErrorEnum
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_markup_escape_text(text: *const c_char, len: isize) -> *mut c_char;
-    fn g_base64_encode(data: *const u8, len: usize) -> *mut c_char;
-    fn g_unichar_to_utf8(c: u32, out: *mut c_char) -> c_int;
-}
+use crate::glib::{self, markup_escape};
+use std::ffi::c_int;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Dest {
@@ -59,12 +49,6 @@ struct Rtf {
     text_len: usize,
     max_text: usize,
     truncated: bool,
-}
-
-/// g_markup_escape_text() of text, up to its first NUL as g_string_append()
-fn markup_escape(text: &[u8]) -> Vec<u8> {
-    // SAFETY: text holds text.len() bytes; GLib returns a new string
-    unsafe { glib::take(g_markup_escape_text(text.as_ptr().cast(), text.len() as isize)) }.unwrap_or_default()
 }
 
 impl Rtf {
@@ -138,11 +122,7 @@ impl Rtf {
     }
 
     fn emit_char(&mut self, c: u32) {
-        let mut buf = [0 as c_char; 8];
-        // SAFETY: buf holds the 6 bytes at most of a character
-        let n = unsafe { g_unichar_to_utf8(c, buf.as_mut_ptr()) } as usize;
-        let bytes: Vec<u8> = buf[..n].iter().map(|&b| b as u8).collect();
-        self.emit(&bytes);
+        self.emit(&glib::unichar_to_utf8(c));
     }
 
     fn end_par(&mut self) {
@@ -185,11 +165,7 @@ impl Rtf {
 
     /// A byte of the code page as UTF-8
     fn emit_codepage_byte(&mut self, byte: u8) {
-        let convert = |from: &[u8]| {
-            let from = cstring(from);
-            // SAFETY: one byte converted into a new string
-            unsafe { glib::take(glib::g_convert([byte as c_char].as_ptr(), 1, c"UTF-8".as_ptr(), from.as_ptr(), null_mut(), null_mut(), null_mut())) }
-        };
+        let convert = |from: &[u8]| glib::convert(&[byte], c"UTF-8", &glib::cstring(from));
         let utf8 = convert(self.charset.as_deref().unwrap_or(b"WINDOWS-1252")).or_else(|| convert(b"ISO-8859-1"));
         if let Some(utf8) = utf8 {
             self.emit(glib::until_nul(&utf8));
@@ -281,8 +257,7 @@ impl Rtf {
         }
         let hex = |c: u8| (c as char).to_digit(16).unwrap_or(0) as u8;
         let bytes: Vec<u8> = self.pict.chunks_exact(2).map(|p| hex(p[0]) << 4 | hex(p[1])).collect();
-        // SAFETY: bytes holds bytes.len() bytes; GLib returns a new string
-        let b64 = unsafe { glib::take(g_base64_encode(bytes.as_ptr(), bytes.len())) }.unwrap_or_default();
+        let b64 = glib::base64_encode(&bytes);
         self.open_par();
         self.out.extend_from_slice(format!("<img src=\"data:{mime};base64,").as_bytes());
         self.out.extend_from_slice(&b64);
@@ -477,13 +452,11 @@ fn convert(rtf: &[u8], max_text: usize) -> Vec<u8> {
     doc
 }
 
-/// # Safety
-/// `rtf` is NULL or len bytes; `error` NULL or a GError location.
-pub unsafe extern "C" fn rtf_to_html(rtf: *const c_char, len: usize, max_text: usize, error: *mut *mut c_void) -> *mut c_char {
-    let data: &[u8] = if rtf.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(rtf.cast(), len) };
-    if len < 5 || !data.starts_with(b"{\\rtf") {
-        g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, tr("not an RTF document").as_ptr());
-        return null_mut();
+/// The HTML of an RTF document (its text cut past max_text bytes), or why
+/// it cannot be read
+pub fn rtf_to_html(rtf: &[u8], max_text: usize) -> Result<Vec<u8>, Vec<u8>> {
+    if rtf.len() < 5 || !rtf.starts_with(b"{\\rtf") {
+        return Err(tr("not an RTF document").into_bytes());
     }
-    strdup(&convert(data, max_text))
+    Ok(convert(rtf, max_text))
 }

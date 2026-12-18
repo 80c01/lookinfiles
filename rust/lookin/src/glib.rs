@@ -1055,6 +1055,45 @@ pub fn printf_s(format: &std::ffi::CStr, s: &[u8]) -> Vec<u8> {
     unsafe { take(g_strdup_printf(format.as_ptr(), s.as_ptr())).unwrap_or_default() }
 }
 
+// --- Text helpers of the office parsers ---
+
+/// g_markup_escape_text() of text, as C reads the result (up to a NUL)
+pub fn markup_escape(text: &[u8]) -> Vec<u8> {
+    extern "C" {
+        fn g_markup_escape_text(text: *const c_char, len: isize) -> *mut c_char;
+    }
+    // SAFETY: text holds text.len() bytes; GLib returns a new string
+    unsafe { take(g_markup_escape_text(text.as_ptr().cast(), text.len() as isize)) }.unwrap_or_default()
+}
+
+/// g_base64_encode() of data
+pub fn base64_encode(data: &[u8]) -> Vec<u8> {
+    extern "C" {
+        fn g_base64_encode(data: *const u8, len: usize) -> *mut c_char;
+    }
+    // SAFETY: data holds data.len() bytes; GLib returns a new string
+    unsafe { take(g_base64_encode(data.as_ptr(), data.len())) }.unwrap_or_default()
+}
+
+/// g_unichar_to_utf8() of any value (up to 6 bytes, as GLib writes them)
+pub fn unichar_to_utf8(c: u32) -> Vec<u8> {
+    extern "C" {
+        fn g_unichar_to_utf8(c: u32, out: *mut c_char) -> std::ffi::c_int;
+    }
+    let mut buf = [0 as c_char; 8];
+    // SAFETY: buf holds the 6 bytes at most of a character
+    let n = unsafe { g_unichar_to_utf8(c, buf.as_mut_ptr()) } as usize;
+    buf[..n].iter().map(|&b| b as u8).collect()
+}
+
+/// g_convert() of text from a charset to another, as C reads the result
+/// (up to a NUL); None when it fails
+pub fn convert(text: &[u8], to: &CStr, from: &CStr) -> Option<Vec<u8>> {
+    // SAFETY: text holds text.len() bytes, C strings for the charsets; the
+    // result is a new string
+    unsafe { take(g_convert(text.as_ptr().cast(), text.len() as isize, to.as_ptr(), from.as_ptr(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

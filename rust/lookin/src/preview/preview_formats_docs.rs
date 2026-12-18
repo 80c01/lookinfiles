@@ -239,7 +239,14 @@ unsafe fn whole_text(input: &PreviewInput, error: *mut *mut c_void) -> Option<(O
 
 pub(super) unsafe fn build_rtf(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let Some((whole, text, len)) = whole_text(input, error) else { return null_mut() };
-    let html = rtf::rtf_to_html(text, len, MAX_TEXT, error);
+    let data = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
+    let html = match rtf::rtf_to_html(data, MAX_TEXT) {
+        Ok(html) => glib::strdup(&html),
+        Err(message) => {
+            set_error(error, IO_ERROR_INVALID_DATA, glib::cstring(&message).as_ptr());
+            null_mut()
+        }
+    };
     drop(whole);
     new_source_take(SOURCE_HTML, html)
 }
