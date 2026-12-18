@@ -4,8 +4,7 @@
 
 use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
 use crate::search::deep_query::{
-    deep_filter_excluded, deep_filter_free, deep_filter_has_content, deep_filter_match_entry, deep_filter_new, deep_query_clear,
-    deep_query_copy, DeepFilter, DeepQuery,
+    DeepFilter, DeepQuery,
 };
 use crate::search::deep_search_remote::{deep_remote_find_command, deep_remote_parse_entry, deep_remote_parse_matches, DeepRemoteEntry};
 use crate::search::remote_search::remote_search_grep_input_command;
@@ -104,7 +103,7 @@ unsafe impl Send for Shared {}
 pub struct DeepSearch {
     root: *mut c_char,
     query: DeepQuery,
-    filter: *mut DeepFilter,
+    filter: DeepFilter,
     matcher: *mut TextMatcher, // worker only
     root_dev: u64,
     cancel: *mut c_void, // borrowed during deep_search_run()
@@ -166,10 +165,7 @@ pub unsafe extern "C" fn deep_search_new(root: *const c_char, q: *const DeepQuer
     if q.is_null() {
         return null_mut();
     }
-    let filter = deep_filter_new(q);
-    if filter.is_null() {
-        return null_mut();
-    }
+    let Some(filter) = DeepFilter::new(&*q) else { return null_mut() };
     let path = strdup(if r.is_empty() { b"." } else { r });
     // No trailing separator, but a filesystem root keeps its own
     let mut len = cstr(path).unwrap_or_default().len();
@@ -177,8 +173,7 @@ pub unsafe extern "C" fn deep_search_new(root: *const c_char, q: *const DeepQuer
         len -= 1;
         *path.add(len) = 0;
     }
-    let mut query: DeepQuery = std::mem::zeroed();
-    deep_query_copy(&mut query, q);
+    let query = (*q).clone();
     Box::into_raw(Box::new(DeepSearch {
         root: path,
         query,
@@ -197,11 +192,9 @@ pub unsafe extern "C" fn deep_search_free(s: *mut DeepSearch) {
         return;
     }
     let mut s = Box::from_raw(s);
-    deep_filter_free(s.filter);
     if !s.matcher.is_null() {
         drop(Box::from_raw(s.matcher));
     }
-    deep_query_clear(&mut s.query);
     let shared = s.shared.get_mut().unwrap_or_else(|e| e.into_inner());
     glib::g_ptr_array_unref(shared.pending);
     deep_search_progress_clear(&mut shared.progress);
@@ -363,7 +356,7 @@ unsafe fn read_dir(s: &DeepSearch, dir: &DirTodo, todo: &mut VecDeque<DirTodo>) 
             go_on = false;
             break;
         }
-        if name.first() == Some(&b'.') && q.hidden == 0 {
+        if name.first() == Some(&b'.') && !q.hidden {
             continue;
         }
         let name_c = glib::cstring(name);
@@ -373,11 +366,11 @@ unsafe fn read_dir(s: &DeepSearch, dir: &DirTodo, todo: &mut VecDeque<DirTodo>) 
             s.lock().progress.unreadable += 1;
             continue;
         };
-        if deep_filter_excluded(s.filter, relative(s, &path).as_ptr(), st.is_dir as Gboolean) != 0 {
+        if s.filter.excluded(relative(s, &path).as_bytes(), st.is_dir) {
             continue;
         }
         tested += 1;
-        if deep_filter_match_entry(s.filter, name_c.as_ptr(), st.is_dir as Gboolean, st.size, st.mtime) != 0 {
+        if s.filter.match_entry(name_c.as_bytes(), st.is_dir, st.size, st.mtime) {
             let hit = new_hit();
             (*hit).is_dir = st.is_dir as Gboolean;
             (*hit).is_link = st.is_link as Gboolean;
@@ -397,7 +390,7 @@ unsafe fn read_dir(s: &DeepSearch, dir: &DirTodo, todo: &mut VecDeque<DirTodo>) 
         let enter = st.is_dir
             && (q.max_depth <= 0 || dir.depth < q.max_depth as u32)
             && !is_pseudo_dir(&path)
-            && !(q.one_filesystem != 0 && st.dev != s.root_dev);
+            && !(q.one_filesystem && st.dev != s.root_dev);
         if enter {
             subdirs.push(DirTodo { path, depth: dir.depth + 1 });
         }
@@ -442,7 +435,7 @@ unsafe fn grep_batch(s: &DeepSearch, batch: &mut Vec<Pending>) -> bool {
         names.extend_from_slice(p.rel.as_bytes_with_nul()); // with its NUL
         bytes += (*p.hit).size;
     }
-    let cmd = glib::cstring(&remote_search_grep_input_command(cstr(s.query.content).unwrap_or_default(),
+    let cmd = glib::cstring(&remote_search_grep_input_command(s.query.content.as_deref().unwrap_or_default(),
                                                               &s.query.content_opts, MAX_COUNT));
     let input = g_bytes_new(names.as_ptr().cast(), names.len());
     let mut status = 0;
@@ -454,7 +447,7 @@ unsafe fn grep_batch(s: &DeepSearch, batch: &mut Vec<Pending>) -> bool {
         let mut len = 0usize;
         let data = g_bytes_get_data(out, &mut len).cast::<u8>();
         let data = if data.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(data, len) };
-        found = deep_remote_parse_matches(data, cstr(s.query.content).unwrap_or_default(), &s.query.content_opts, MAX_COUNT);
+        found = deep_remote_parse_matches(data, s.query.content.as_deref().unwrap_or_default(), &s.query.content_opts, MAX_COUNT);
         g_bytes_unref(out);
     }
     {
@@ -511,7 +504,7 @@ unsafe fn remote_entry(s: &DeepSearch, e: &DeepRemoteEntry, excluded: &mut HashS
     if below_excluded(excluded, rel) {
         return true;
     }
-    if deep_filter_excluded(s.filter, rel_c.as_ptr(), is_dir as Gboolean) != 0 {
+    if s.filter.excluded(rel, is_dir) {
         if is_dir {
             excluded.insert(rel.to_vec());
         }
@@ -527,10 +520,10 @@ unsafe fn remote_entry(s: &DeepSearch, e: &DeepRemoteEntry, excluded: &mut HashS
         }
     }
     let name = match rel.iter().rposition(|&c| c == b'/') {
-        Some(i) => rel_c.as_ptr().add(i + 1),
-        None => rel_c.as_ptr(),
+        Some(i) => &rel[i + 1..],
+        None => rel,
     };
-    if deep_filter_match_entry(s.filter, name, is_dir as Gboolean, e.size, e.mtime) == 0 {
+    if !s.filter.match_entry(name, is_dir, e.size, e.mtime) {
         return true;
     }
     let hit = new_hit();
@@ -539,7 +532,7 @@ unsafe fn remote_entry(s: &DeepSearch, e: &DeepRemoteEntry, excluded: &mut HashS
     (*hit).is_link = (e.type_ == b'l') as Gboolean;
     (*hit).size = e.size;
     (*hit).mtime = e.mtime;
-    if cstr(s.query.content).map_or(true, |c| c.is_empty()) || deep_filter_has_content(s.filter) == 0 {
+    if s.query.content.as_deref().map_or(true, |c| c.is_empty()) || !s.filter.has_content() {
         return add_hit(s, hit);
     }
     if e.type_ != b'f' {
@@ -625,8 +618,8 @@ pub unsafe extern "C" fn deep_search_run(s: *mut DeepSearch, cancel: *mut c_void
     match std::fs::metadata(glib::path_from_bytes(&root)).map(|m| stat_of(&m)) {
         Ok(st) if st.is_dir => {
             (*s).root_dev = st.dev;
-            if deep_filter_has_content((*s).filter) != 0 {
-                (*s).matcher = TextMatcher::new(cstr((*s).query.content).unwrap_or_default(), &(*s).query.content_opts)
+            if (*s).filter.has_content() {
+                (*s).matcher = TextMatcher::new((*s).query.content.as_deref().unwrap_or_default(), &(*s).query.content_opts)
                     .map_or(null_mut(), |m| Box::into_raw(Box::new(m)));
             }
             let mut todo = VecDeque::new();

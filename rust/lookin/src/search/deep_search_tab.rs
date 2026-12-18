@@ -19,7 +19,7 @@ use crate::editor::editor_tab_menu::editor_page_show_context_menu_extra;
 use crate::explorer::file_list_nav::reveal_path_in_tree;
 use crate::gettext::{ctr_static, ntr, tr};
 use crate::glib::{cstr, printf_s, printf_u, Gboolean, FALSE, TRUE};
-use crate::search::deep_query::{deep_query_clear, DeepQuery};
+use crate::search::deep_query::DeepQuery;
 use crate::search::deep_search::{deep_search_free, deep_search_new, deep_search_progress_clear, deep_search_root,
                                  deep_search_run, deep_search_take, DeepSearch, DeepSearchProgress};
 use crate::search::deep_search_charts::{deep_search_charts_add, deep_search_charts_new, deep_search_charts_on_layout,
@@ -337,9 +337,8 @@ pub(crate) unsafe fn start_search(dt: &mut DeepSearchTab) {
         gffi::g_free(root.cast());
         return;
     }
-    let mut q: DeepQuery = std::mem::zeroed();
+    let mut q = DeepQuery::default();
     if !read_form(dt, &mut q) {
-        deep_query_clear(&mut q);
         gffi::g_free(root.cast());
         return;
     }
@@ -349,10 +348,10 @@ pub(crate) unsafe fn start_search(dt: &mut DeepSearchTab) {
     }
     dt.cancel = gio::g_cancellable_new();
     let job = Box::into_raw(Box::new(SearchJob { search: deep_search_new(root, &q) }));
-    deep_search_list_reset(dt.list, deep_search_root((*job).search), (!q.content.is_null()) as Gboolean);
+    deep_search_list_reset(dt.list, deep_search_root((*job).search), q.content.is_some() as Gboolean);
     deep_search_charts_reset(dt.charts);
     dt.ranged = false;
-    deep_query_clear(&mut q);
+    drop(q);
     gffi::g_free(root.cast());
     dt.running = (*job).search;
     dt.started = gffi::g_get_monotonic_time();
@@ -835,9 +834,9 @@ pub unsafe fn deep_search_tab_read_saved(app: *mut AppData) -> Option<SavedDeepS
     }
     let dt = &mut *dt;
     clear_errors(dt);
-    let mut q: DeepQuery = std::mem::zeroed();
+    let mut q = DeepQuery::default();
     let ok = read_form(dt, &mut q);
-    deep_query_clear(&mut q);
+    drop(q);
     if !ok {
         return None;
     }

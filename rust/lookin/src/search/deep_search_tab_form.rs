@@ -11,8 +11,7 @@ use crate::core::remote_path::remote_path_parse;
 use crate::explorer::folder_suggest::{folder_suggest_attach, folder_suggest_is_open};
 use crate::gettext::tr;
 use crate::glib::{cstr, printf_s, Gboolean, FALSE, TRUE};
-use crate::search::deep_query::{deep_query_check, deep_query_init, deep_query_parse_date, deep_query_parse_size,
-                                DeepQuery};
+use crate::search::deep_query::{deep_query_check, deep_query_parse_date, deep_query_parse_size, DeepQuery};
 use crate::search::deep_search_date::deep_search_calendar_button;
 use crate::search::deep_search_list::{deep_search_list_count, deep_search_list_view};
 use crate::search::deep_search_store::SavedDeepSearch;
@@ -79,8 +78,10 @@ pub(crate) unsafe fn clear_errors(dt: &DeepSearchTab) {
     show_error(dt, null_mut(), None);
 }
 
-unsafe fn read_size(dt: &DeepSearchTab, field: *mut Widget, out: *mut i64) -> bool {
-    if deep_query_parse_size(field_ptr(field), out) != FALSE {
+unsafe fn read_size(dt: &DeepSearchTab, field: *mut Widget, out: &mut i64) -> bool {
+    *out = -1;
+    if let Some(size) = deep_query_parse_size(field_text(field)) {
+        *out = size;
         return true;
     }
     // TRANSLATORS: %s is the size typed
@@ -88,9 +89,11 @@ unsafe fn read_size(dt: &DeepSearchTab, field: *mut Widget, out: *mut i64) -> bo
     false
 }
 
-unsafe fn read_date(dt: &DeepSearchTab, field: *mut Widget, now: *mut gffi::GDateTime, end_of_day: bool,
-                    out: *mut i64) -> bool {
-    if deep_query_parse_date(field_ptr(field), now.cast(), end_of_day as Gboolean, out) != FALSE {
+unsafe fn read_date(dt: &DeepSearchTab, field: *mut Widget, now: &gtk4::glib::DateTime, end_of_day: bool,
+                    out: &mut i64) -> bool {
+    *out = 0;
+    if let Some(date) = deep_query_parse_date(field_text(field), now, end_of_day) {
+        *out = date;
         return true;
     }
     // TRANSLATORS: %s is the date typed; keep today, yesterday and the units in English, they are what is read
@@ -102,27 +105,26 @@ unsafe fn read_date(dt: &DeepSearchTab, field: *mut Widget, now: *mut gffi::GDat
 /// The criteria of the form into q; false (the error shown) when one is
 /// wrong
 pub(crate) unsafe fn read_form(dt: &DeepSearchTab, q: &mut DeepQuery) -> bool {
-    deep_query_init(q);
-    q.name = gffi::g_strdup(field_ptr(dt.name));
-    q.extensions = gffi::g_strdup(field_ptr(dt.extensions));
+    *q = DeepQuery::default();
+    q.name = Some(field_text(dt.name).to_vec());
+    q.extensions = Some(field_text(dt.extensions).to_vec());
     q.family = (gtk::gtk_drop_down_get_selected(dt.family.cast()) as c_int).wrapping_sub(1); // 0: any
-    q.exclude = gffi::g_strdup(field_ptr(dt.exclude));
+    q.exclude = Some(field_text(dt.exclude).to_vec());
     if !field_text(dt.content).is_empty() {
-        q.content = gffi::g_strdup(field_ptr(dt.content));
+        q.content = Some(field_text(dt.content).to_vec());
     }
     q.content_opts.match_case = option_on(dt, OPT_CASE) as Gboolean;
     q.content_opts.whole_word = option_on(dt, OPT_WORD) as Gboolean;
     q.content_opts.regex = option_on(dt, OPT_REGEX) as Gboolean;
     q.content_opts.fuzzy = option_on(dt, OPT_FUZZY) as Gboolean;
     q.kind = gtk::gtk_drop_down_get_selected(dt.kind.cast()) as c_int;
-    q.hidden = gtk::gtk_check_button_get_active(dt.hidden.cast());
-    q.one_filesystem = gtk::gtk_check_button_get_active(dt.one_fs.cast());
+    q.hidden = gtk::gtk_check_button_get_active(dt.hidden.cast()) != FALSE;
+    q.one_filesystem = gtk::gtk_check_button_get_active(dt.one_fs.cast()) != FALSE;
     if !read_size(dt, dt.min_size, &mut q.min_size) || !read_size(dt, dt.max_size, &mut q.max_size) {
         return false;
     }
-    let now = gffi::g_date_time_new_now_local();
-    let dates = read_date(dt, dt.after, now, false, &mut q.after) && read_date(dt, dt.before, now, true, &mut q.before);
-    gffi::g_date_time_unref(now);
+    let Ok(now) = gtk4::glib::DateTime::now_local() else { return false };
+    let dates = read_date(dt, dt.after, &now, false, &mut q.after) && read_date(dt, dt.before, &now, true, &mut q.before);
     if !dates {
         return false;
     }
@@ -137,16 +139,16 @@ pub(crate) unsafe fn read_form(dt: &DeepSearchTab, q: &mut DeepQuery) -> bool {
         return false;
     }
     q.max_depth = levels as c_int;
-    if !q.content.is_null() {
-        if let Some(why) = text_search_check(crate::glib::cstr(q.content).unwrap_or_default(), &q.content_opts) {
+    if let Some(content) = &q.content {
+        if let Some(why) = text_search_check(content, &q.content_opts) {
             // TRANSLATORS: %s is the error of the regular expression
             show_error(dt, dt.content, Some(printf_s(&tr("Invalid regular expression: %s"), &why)));
             return false;
         }
     }
-    let why = deep_query_check(q); // the sizes or the dates in the wrong order
-    if !why.is_null() {
-        show_error(dt, null_mut(), crate::glib::take(why));
+    if let Some(why) = deep_query_check(q) {
+        // the sizes or the dates in the wrong order
+        show_error(dt, null_mut(), Some(why));
         return false;
     }
     true

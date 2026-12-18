@@ -71,9 +71,11 @@ unsafe extern "C" fn on_calendar_shown(_popover: *mut gtk::GtkPopover, data: *mu
     let cal = data as *mut gtk::GtkCalendar;
     let entry = get_data(cal.cast(), CAL_ENTRY_KEY) as *mut gtk::GtkEditable;
     let now = glib::g_date_time_new_now_local();
-    let mut when: i64 = 0;
     let mut t: *mut glib::GDateTime = null_mut();
-    if deep_query_parse_date(gtk::gtk_editable_get_text(entry), now.cast(), 0, &mut when) != 0 && when > 0 {
+    let text = crate::glib::cstr(gtk::gtk_editable_get_text(entry)).unwrap_or_default();
+    let now_rs: gtk4::glib::DateTime = gtk4::glib::translate::from_glib_none(now.cast::<gtk4::glib::ffi::GDateTime>());
+    let when = deep_query_parse_date(text, &now_rs, false).unwrap_or(0);
+    if when > 0 {
         t = glib::g_date_time_new_from_unix_local(when);
     }
     set_data(cal.cast(), CAL_SYNC_KEY, 1 as *mut c_void);

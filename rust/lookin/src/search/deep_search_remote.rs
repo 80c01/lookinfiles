@@ -39,11 +39,11 @@ pub fn deep_remote_find_command(q: &DeepQuery) -> Vec<u8> {
     if q.max_depth > 0 {
         s += &format!(" -maxdepth {}", q.max_depth);
     }
-    if q.one_filesystem != 0 {
+    if q.one_filesystem {
         s += " -xdev";
     }
     s += " \\( -path /proc -o -path /sys -o -path /dev";
-    if q.hidden == 0 {
+    if !q.hidden {
         s += " -o -name '.*'";
     }
     s += " \\) -prune -o -printf '%y %s %T@ %P\\0' 2>/dev/null; exit 0";

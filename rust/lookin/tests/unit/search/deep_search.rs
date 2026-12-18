@@ -2,10 +2,9 @@
 
 use crate::support::{borrowed, cstr, Suite};
 use lookin::glib::ptr_array_items;
-use lookin::search::deep_query::{deep_query_clear, deep_query_init, DeepQuery};
+use lookin::search::deep_query::DeepQuery;
 use lookin::search::deep_search::*;
 use std::ffi::{c_char, c_int, c_void};
-use std::mem::MaybeUninit;
 use std::path::Path;
 use std::ptr::null_mut;
 
@@ -73,23 +72,15 @@ fn remove_tree(path: &str) {
 }
 
 fn new_query() -> DeepQuery {
-    let mut q = MaybeUninit::<DeepQuery>::uninit();
-    // SAFETY: deep_query_init() fills every field
-    unsafe {
-        deep_query_init(q.as_mut_ptr());
-        q.assume_init()
-    }
+    DeepQuery::default()
 }
 
 fn clear(q: &mut DeepQuery) {
-    // SAFETY: an initialized query
-    unsafe { deep_query_clear(q) };
+    *q = DeepQuery::default();
 }
 
-fn dup(s: &str) -> *mut c_char {
-    let c = cstr(s);
-    // SAFETY: a g_malloc'd copy, freed by deep_query_clear()
-    unsafe { glib::ffi::g_strdup(c.as_ptr()) }
+fn dup(s: &str) -> Option<Vec<u8>> {
+    Some(s.as_bytes().to_vec())
 }
 
 fn new_search(root: &str, q: &DeepQuery) -> *mut DeepSearch {
@@ -152,7 +143,7 @@ fn all() {
     assert!(p.current.is_null());
     progress_clear(&mut p);
     // Hidden names too
-    q.hidden = 1;
+    q.hidden = true;
     let got = run(&root, &q, None);
     assert!(got.starts_with(".hidden.c a.c"));
     clear(&mut q);

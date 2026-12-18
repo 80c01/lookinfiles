@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	16810	30794	5652	0	0	262
+# total	16775	30743	5641	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -316,8 +316,8 @@ rust/lookin/src/preview/viewer_text.rs	16	44	7	0	0	0
 rust/lookin/src/preview/web_address.rs	1	1	1	0	0	0
 rust/lookin/src/preview/web_engine.rs	39	63	36	0	0	0
 rust/lookin/src/preview/web_keys.rs	0	0	1	0	0	0
-rust/lookin/src/search/deep_query.rs	16	49	11	0	0	0
-rust/lookin/src/search/deep_search.rs	21	64	8	0	0	0
+rust/lookin/src/search/deep_query.rs	3	7	0	0	0	0
+rust/lookin/src/search/deep_search.rs	21	63	8	0	0	0
 rust/lookin/src/search/deep_search_bookmark.rs	6	15	5	0	0	1
 rust/lookin/src/search/deep_search_charts.rs	20	39	13	0	0	2
 rust/lookin/src/search/deep_search_date.rs	20	39	14	0	0	7
@@ -325,7 +325,7 @@ rust/lookin/src/search/deep_search_list.rs	58	117	44	0	0	10
 rust/lookin/src/search/deep_search_preview.rs	13	29	11	0	0	1
 rust/lookin/src/search/deep_search_request.rs	1	10	1	0	0	0
 rust/lookin/src/search/deep_search_tab.rs	62	169	38	0	0	1
-rust/lookin/src/search/deep_search_tab_form.rs	39	85	16	0	0	0
+rust/lookin/src/search/deep_search_tab_form.rs	39	82	16	0	0	0
 rust/lookin/src/search/project_search.rs	42	107	25	0	0	5
 rust/lookin/src/search/quick_open.rs	32	71	24	0	0	6
 rust/lookin/src/search/remote_search.rs	1	5	0	0	0	0
@@ -675,14 +675,12 @@ rust/lookin/tests/unit/preview/summary_view.rs	17	14	1	0	0	0
 rust/lookin/tests/unit/preview/text_chunks.rs	20	4	0	0	0	0
 rust/lookin/tests/unit/preview/viewer.rs	58	14	5	0	0	1
 rust/lookin/tests/unit/preview/web_engine.rs	25	7	7	0	0	0
-rust/lookin/tests/unit/search/deep_query.rs	17	4	0	0	0	0
-rust/lookin/tests/unit/search/deep_search.rs	18	5	0	0	0	0
+rust/lookin/tests/unit/search/deep_search.rs	15	4	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_bookmark.rs	28	9	1	0	0	0
 rust/lookin/tests/unit/search/deep_search_charts.rs	17	10	1	0	0	0
 rust/lookin/tests/unit/search/deep_search_date.rs	18	5	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_list.rs	26	16	3	0	0	0
 rust/lookin/tests/unit/search/deep_search_preview.rs	26	13	3	0	0	0
-rust/lookin/tests/unit/search/deep_search_remote.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_request.rs	13	8	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_tab.rs	48	10	2	0	0	0
 rust/lookin/tests/unit/search/project_search.rs	30	6	0	0	0	0

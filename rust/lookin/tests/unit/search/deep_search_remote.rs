@@ -2,9 +2,8 @@
 //! grep's lines.
 
 use crate::support::Suite;
-use lookin::search::deep_query::{deep_query_clear, deep_query_init, DeepQuery, TextSearchOptions};
+use lookin::search::deep_query::{DeepQuery, TextSearchOptions};
 use lookin::search::deep_search_remote::{deep_remote_find_command, deep_remote_parse_entry, deep_remote_parse_matches};
-use std::mem::MaybeUninit;
 
 pub const SUITE: Suite = Suite {
     name: "deep_search_remote",
@@ -17,24 +16,17 @@ fn find_command(q: &DeepQuery) -> String {
     String::from_utf8(deep_remote_find_command(q)).expect("command")
 }
 fn command() {
-    let mut q = MaybeUninit::<DeepQuery>::uninit();
-    // SAFETY: deep_query_init() fills every field
-    let mut q = unsafe {
-        deep_query_init(q.as_mut_ptr());
-        q.assume_init()
-    };
+    let mut q = DeepQuery::default();
     let cmd = find_command(&q);
     assert!(cmd.starts_with("printf 'r 0 0 .\\0'; find \"$PWD\" -mindepth 1 \\("));
     assert!(cmd.contains("-o -name '.*'"));
     assert!(!cmd.contains("-maxdepth"));
-    q.hidden = 1;
+    q.hidden = true;
     q.max_depth = 2;
-    q.one_filesystem = 1;
+    q.one_filesystem = true;
     let cmd = find_command(&q);
     assert!(cmd.contains("-mindepth 1 -maxdepth 2 -xdev"));
     assert!(!cmd.contains("-name '.*'"));
-    // SAFETY: the query initialized above
-    unsafe { deep_query_clear(&mut q) };
 }
 
 fn parse_entry(record: &str) -> bool {

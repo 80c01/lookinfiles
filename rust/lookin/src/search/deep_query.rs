@@ -1,12 +1,12 @@
 //! The criteria of a deep search (search/deep_query.rs)
 
+use crate::core::file_types::{file_family_from_name, FILE_FAMILY_COUNT};
 use crate::core::path_globs::PathGlobs;
 use crate::gettext::tr;
-use crate::glib::{self, cstr, cstring, Gboolean, GDateTime};
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
-use crate::core::file_types::file_family_from_name;
+use crate::glib::{self, cstring, Gboolean};
 use crate::search::text_search::text_search_check;
+use gtk4::glib::DateTime;
+use std::ffi::{c_char, c_int};
 
 /// DeepKind of deep_query.rs
 pub const DEEP_KIND_FILES: c_int = 1;
@@ -15,140 +15,104 @@ pub const DEEP_KIND_FOLDERS: c_int = 2;
 // DeepKind
 const KIND_FILES: c_int = 1;
 const KIND_FOLDERS: c_int = 2;
-use crate::core::file_types::FILE_FAMILY_COUNT;
 
 extern "C" {
-    fn sscanf(s: *const c_char, format: *const c_char, ...) -> c_int;
-    fn g_date_time_add_months(dt: *mut GDateTime, months: c_int) -> *mut GDateTime;
-    fn g_date_time_add_years(dt: *mut GDateTime, years: c_int) -> *mut GDateTime;
-    fn g_date_time_add_seconds(dt: *mut GDateTime, seconds: f64) -> *mut GDateTime;
-    fn g_date_time_new(tz: *mut c_void, y: c_int, m: c_int, d: c_int, h: c_int, min: c_int, s: f64) -> *mut GDateTime;
-    fn g_date_time_get_timezone(dt: *mut GDateTime) -> *mut c_void;
-    fn g_date_time_get_year(dt: *mut GDateTime) -> c_int;
-    fn g_date_time_get_month(dt: *mut GDateTime) -> c_int;
-    fn g_date_time_get_day_of_month(dt: *mut GDateTime) -> c_int;
-    fn g_pattern_spec_new(pattern: *const c_char) -> *mut c_void;
-    fn g_pattern_spec_free(pspec: *mut c_void);
-    fn g_pattern_spec_match(pspec: *mut c_void, len: usize, string: *const c_char, reversed: *const c_char) -> Gboolean;
+    fn g_pattern_spec_new(pattern: *const c_char) -> *mut PatternSpecRaw;
+    fn g_pattern_spec_free(pspec: *mut PatternSpecRaw);
+    fn g_pattern_spec_match(pspec: *mut PatternSpecRaw, len: usize, string: *const c_char, reversed: *const c_char) -> Gboolean;
 }
 
 pub use crate::search::text_search::TextSearchOptions;
 
-/// DeepQuery
-#[repr(C)]
+/// The criteria of a deep search; a text is None when not given
+#[derive(Clone, Debug, PartialEq)]
 pub struct DeepQuery {
-    pub name: *mut c_char,
-    pub extensions: *mut c_char,
+    /// A part of the name, or a pattern of it (* and ?)
+    pub name: Option<Vec<u8>>,
+    /// "c, h, md"
+    pub extensions: Option<Vec<u8>>,
+    /// A FileFamily, -1 for any
     pub family: c_int,
-    pub exclude: *mut c_char,
-    pub content: *mut c_char,
+    /// Paths left out (path_globs)
+    pub exclude: Option<Vec<u8>>,
+    pub content: Option<Vec<u8>>,
     pub content_opts: TextSearchOptions,
+    /// 0, DEEP_KIND_FILES or DEEP_KIND_FOLDERS
     pub kind: c_int,
+    /// Bytes, -1 for no limit
     pub min_size: i64,
     pub max_size: i64,
+    /// Unix times, 0 for no limit
     pub after: i64,
     pub before: i64,
-    pub hidden: Gboolean,
-    pub one_filesystem: Gboolean,
+    pub hidden: bool,
+    pub one_filesystem: bool,
+    /// 0 for no limit
     pub max_depth: c_int,
 }
 
-const EMPTY: DeepQuery = DeepQuery {
-    name: null_mut(),
-    extensions: null_mut(),
-    family: -1,
-    exclude: null_mut(),
-    content: null_mut(),
-    content_opts: TextSearchOptions { match_case: 0, whole_word: 0, regex: 0, fuzzy: 0 },
-    kind: 0,
-    min_size: -1,
-    max_size: -1,
-    after: 0,
-    before: 0,
-    hidden: 0,
-    one_filesystem: 0,
-    max_depth: 0,
-};
-
-/// # Safety
-/// `q` points to a DeepQuery (its strings are not freed).
-pub unsafe extern "C" fn deep_query_init(q: *mut DeepQuery) {
-    std::ptr::write(q, EMPTY);
-}
-
-/// # Safety
-/// `q` is NULL or an initialized DeepQuery.
-pub unsafe extern "C" fn deep_query_clear(q: *mut DeepQuery) {
-    let Some(r) = q.as_mut() else { return };
-    for p in [r.name, r.extensions, r.exclude, r.content] {
-        glib::g_free(p.cast());
-    }
-    deep_query_init(q);
-}
-
-/// # Safety
-/// `dst` points to a DeepQuery (overwritten), `src` to an initialized one.
-pub unsafe extern "C" fn deep_query_copy(dst: *mut DeepQuery, src: *const DeepQuery) {
-    let s = &*src;
-    std::ptr::write(
-        dst,
+impl Default for DeepQuery {
+    fn default() -> Self {
         DeepQuery {
-            name: glib::g_strdup(s.name),
-            extensions: glib::g_strdup(s.extensions),
-            exclude: glib::g_strdup(s.exclude),
-            content: glib::g_strdup(s.content),
-            ..std::ptr::read(src)
-        },
-    );
+            name: None,
+            extensions: None,
+            family: -1,
+            exclude: None,
+            content: None,
+            content_opts: TextSearchOptions::default(),
+            kind: 0,
+            min_size: -1,
+            max_size: -1,
+            after: 0,
+            before: 0,
+            hidden: false,
+            one_filesystem: false,
+            max_depth: 0,
+        }
+    }
 }
 
-unsafe fn blank(s: *const c_char) -> bool {
-    cstr(s).map_or(true, |b| b.iter().all(|&c| glib::is_space(c)))
+/// A text not given or only spaces
+fn blank(s: Option<&[u8]>) -> bool {
+    s.map_or(true, |b| glib::until_nul(b).iter().all(|&c| glib::is_space(c)))
 }
 
 /// g_ascii_strdown() then g_strstrip()
 fn down_strip(s: &[u8]) -> Vec<u8> {
-    glib::strip(&s.to_ascii_lowercase()).to_vec()
+    glib::strip(&glib::until_nul(s).to_ascii_lowercase()).to_vec()
 }
 
-/// # Safety
-/// `text` is NULL or a C string; `out` points to an i64.
-pub unsafe extern "C" fn deep_query_parse_size(text: *const c_char, out: *mut i64) -> Gboolean {
-    *out = -1;
-    if blank(text) {
-        return 1;
+/// A size typed ("42", "500k", "1.5 MB", "3 KiB"): its bytes, -1 when
+/// blank, None when it is no size
+pub fn deep_query_parse_size(text: &[u8]) -> Option<i64> {
+    if blank(Some(text)) {
+        return Some(-1);
     }
-    let s = cstring(&down_strip(cstr(text).unwrap_or_default()));
-    let mut end: *mut c_char = null_mut();
-    let v = glib::g_ascii_strtod(s.as_ptr(), &mut end);
-    let rest = &s.as_bytes()[end.offset_from(s.as_ptr()) as usize..];
-    let mut ok = end.cast_const() != s.as_ptr() && v >= 0.0;
-    let mut scale = 1.0f64;
-    if ok {
-        let mut i = rest.iter().take_while(|&&c| c == b' ').count();
-        let k = 1024.0f64;
-        scale = match rest.get(i) {
-            Some(b'k') => k,
-            Some(b'm') => k * k,
-            Some(b'g') => k * k * k,
-            Some(b't') => k * k * k * k,
-            _ => 1.0,
-        };
-        if scale > 1.0 {
-            i += 1;
-            if rest.get(i) == Some(&b'i') {
-                i += 1; // KiB, MiB
-            }
+    let s = down_strip(text);
+    let (v, used) = glib::ascii_strtod(&s);
+    let rest = &s[used..];
+    if used == 0 || v < 0.0 {
+        return None;
+    }
+    let mut i = rest.iter().take_while(|&&c| c == b' ').count();
+    let k = 1024.0f64;
+    let scale = match rest.get(i) {
+        Some(b'k') => k,
+        Some(b'm') => k * k,
+        Some(b'g') => k * k * k,
+        Some(b't') => k * k * k * k,
+        _ => 1.0,
+    };
+    if scale > 1.0 {
+        i += 1;
+        if rest.get(i) == Some(&b'i') {
+            i += 1; // KiB, MiB
         }
-        if rest.get(i) == Some(&b'b') {
-            i += 1;
-        }
-        ok = i == rest.len() && v * scale < 9.0e18;
     }
-    if ok {
-        *out = (v * scale + 0.5) as i64;
+    if rest.get(i) == Some(&b'b') {
+        i += 1;
     }
-    ok as Gboolean
+    (i == rest.len() && v * scale < 9.0e18).then(|| (v * scale + 0.5) as i64)
 }
 
 /// Units of a time ago: seconds, 0 for months, -1 for years
@@ -180,7 +144,7 @@ const UNITS: [(&[u8], i64); 23] = [
 
 /// "7d", "30min", "1 year"...: the time that far back from now (months and
 /// years by the calendar)
-unsafe fn time_ago(s: &[u8], now: *mut GDateTime) -> Option<i64> {
+fn time_ago(s: &[u8], now: &DateTime) -> Option<i64> {
     let (n, used) = glib::ascii_strtoull(s, 10);
     if used == 0 || n > 100000 {
         return None;
@@ -191,237 +155,261 @@ unsafe fn time_ago(s: &[u8], now: *mut GDateTime) -> Option<i64> {
     }
     let &(_, seconds) = UNITS.iter().find(|(unit, _)| *unit == end)?;
     let t = match seconds {
-        0 => g_date_time_add_months(now, -(n as c_int)),
-        -1 => g_date_time_add_years(now, -(n as c_int)),
-        _ => g_date_time_add_seconds(now, -(n as f64) * seconds as f64),
+        0 => now.add_months(-(n as i32)),
+        -1 => now.add_years(-(n as i32)),
+        _ => now.add_seconds(-(n as f64) * seconds as f64),
     };
-    if t.is_null() {
-        return None;
-    }
-    let out = glib::g_date_time_to_unix(t);
-    glib::g_date_time_unref(t);
-    Some(out)
+    t.ok().map(|t| t.to_unix())
 }
 
 /// The start of the day of t, plus days
-unsafe fn day_start(t: *mut GDateTime, days: c_int) -> i64 {
-    let d = g_date_time_new(g_date_time_get_timezone(t), g_date_time_get_year(t), g_date_time_get_month(t), g_date_time_get_day_of_month(t), 0, 0, 0.0);
-    let moved = glib::g_date_time_add_days(d, days);
-    let out = glib::g_date_time_to_unix(moved);
-    glib::g_date_time_unref(moved);
-    glib::g_date_time_unref(d);
-    out
+fn day_start(t: &DateTime, days: c_int) -> i64 {
+    DateTime::new(&t.timezone(), t.year(), t.month(), t.day_of_month(), 0, 0, 0.0)
+        .and_then(|d| d.add_days(days))
+        .map_or(0, |d| d.to_unix())
 }
 
-/// # Safety
-/// `text` is NULL or a C string; `now` a GDateTime; `out` points to an i64.
-pub unsafe extern "C" fn deep_query_parse_date(text: *const c_char, now: *mut GDateTime, end_of_day: Gboolean, out: *mut i64) -> Gboolean {
-    *out = 0;
-    if blank(text) {
-        return 1;
+/// sscanf()'s %d: spaces, a sign, digits (as strtol() then a cast to int)
+fn scan_int(s: &[u8], i: &mut usize) -> Option<c_int> {
+    let mut j = *i;
+    while j < s.len() && matches!(s[j], b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r') {
+        j += 1;
     }
-    let s = down_strip(cstr(text).unwrap_or_default());
-    let eod = end_of_day != 0;
+    let neg = s.get(j) == Some(&b'-');
+    if matches!(s.get(j), Some(b'-' | b'+')) {
+        j += 1;
+    }
+    let start = j;
+    let mut v: i64 = 0;
+    while j < s.len() && s[j].is_ascii_digit() {
+        v = v.saturating_mul(10).saturating_add((s[j] - b'0') as i64);
+        j += 1;
+    }
+    if j == start {
+        return None;
+    }
+    *i = j;
+    Some((if neg { v.saturating_neg() } else { v }) as c_int)
+}
+
+/// sscanf(s, "%d-%d-%d %d:%d%c"): the fields read and their count
+fn scan_date(s: &[u8]) -> (usize, [c_int; 5]) {
+    let mut v = [0 as c_int; 5];
+    let mut i = 0;
+    for (n, sep) in [(0, b'-'), (1, b'-'), (2, b' '), (3, b':'), (4, 0)] {
+        let Some(x) = scan_int(s, &mut i) else { return (n, v) };
+        v[n] = x;
+        match sep {
+            b' ' => {
+                while i < s.len() && matches!(s[i], b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r') {
+                    i += 1;
+                }
+            }
+            0 => return (if i < s.len() { 6 } else { 5 }, v), // %c: any byte left
+            c => {
+                if s.get(i) != Some(&c) {
+                    return (n + 1, v);
+                }
+                i += 1;
+            }
+        }
+    }
+    (5, v)
+}
+
+/// A date typed ("2026-11-01", "2026-11-01 14:30", "today", "yesterday",
+/// "7d", "3h", "6m"...) from now: its Unix time (the end of the day with
+/// end_of_day), 0 when blank, None when it is no date
+pub fn deep_query_parse_date(text: &[u8], now: &DateTime, end_of_day: bool) -> Option<i64> {
+    if blank(Some(text)) {
+        return Some(0);
+    }
+    let s = down_strip(text);
     if s == b"today" {
-        *out = day_start(now, eod as c_int);
-        return 1;
+        return Some(day_start(now, end_of_day as c_int));
     }
     if s == b"yesterday" {
-        *out = day_start(now, if eod { 0 } else { -1 });
-        return 1;
+        return Some(day_start(now, if end_of_day { 0 } else { -1 }));
     }
     if s.first().is_some_and(u8::is_ascii_digit) && !s.contains(&b'-') {
-        return match time_ago(&s, now) {
-            Some(t) => {
-                *out = t;
-                1
-            }
-            None => 0,
-        };
+        return time_ago(&s, now);
     }
-    let (mut y, mut mo, mut d, mut h, mut mi) = (0 as c_int, 0 as c_int, 0 as c_int, 0 as c_int, 0 as c_int);
-    let mut tail: c_char = 0;
-    let cs = cstring(&s);
-    let n = sscanf(cs.as_ptr(), c"%d-%d-%d %d:%d%c".as_ptr(), &mut y, &mut mo, &mut d, &mut h, &mut mi, &mut tail);
+    let (n, [y, mo, d, h, mi]) = scan_date(&s);
     if (n == 3 || n == 5) && (1..=9999).contains(&y) && (1..=12).contains(&mo) && (1..=31).contains(&d) && (0..24).contains(&h) && (0..60).contains(&mi) {
-        let t = g_date_time_new(g_date_time_get_timezone(now), y, mo, d, h, mi, 0.0);
-        if !t.is_null() {
-            *out = glib::g_date_time_to_unix(t);
-            if n == 3 && eod {
-                *out = day_start(t, 1);
-            }
-            glib::g_date_time_unref(t);
-            return 1;
+        if let Ok(t) = DateTime::new(&now.timezone(), y, mo, d, h, mi, 0.0) {
+            return Some(if n == 3 && end_of_day { day_start(&t, 1) } else { t.to_unix() });
         }
     }
-    0
+    None
 }
 
-/// # Safety
-/// `q` points to an initialized DeepQuery.
-pub unsafe extern "C" fn deep_query_check(q: *const DeepQuery) -> *mut c_char {
-    let q = &*q;
-    if q.family >= 0 && !blank(q.extensions) {
-        return glib::strdup(tr("Give extensions or a category, not both").as_bytes());
+/// Why the query cannot run (criteria in conflict, an invalid regular
+/// expression), None when it can
+pub fn deep_query_check(q: &DeepQuery) -> Option<Vec<u8>> {
+    if q.family >= 0 && !blank(q.extensions.as_deref()) {
+        return Some(tr("Give extensions or a category, not both").into_bytes());
     }
     if q.min_size >= 0 && q.max_size >= 0 && q.min_size > q.max_size {
-        return glib::strdup(tr("The minimum size is over the maximum").as_bytes());
+        return Some(tr("The minimum size is over the maximum").into_bytes());
     }
     if q.after > 0 && q.before > 0 && q.after >= q.before {
-        return glib::strdup(tr("The first date is not before the second").as_bytes());
+        return Some(tr("The first date is not before the second").into_bytes());
     }
-    if !blank(q.content) {
-        if let Some(why) = text_search_check(cstr(q.content).unwrap_or_default(), &q.content_opts) {
+    if !blank(q.content.as_deref()) {
+        if let Some(why) = text_search_check(q.content.as_deref().unwrap_or_default(), &q.content_opts) {
             // TRANSLATORS: %s is the error of the regular expression
-            let why = glib::cstring(&why);
-            return glib::g_strdup_printf(tr("Invalid regular expression: %s").as_ptr(), why.as_ptr());
+            return Some(glib::printf_s(&tr("Invalid regular expression: %s"), &why));
         }
     }
-    null_mut()
+    None
 }
 
-/// DeepFilter (opaque to C): the query compiled
+/// GPatternSpec (opaque)
+#[repr(C)]
+struct PatternSpecRaw {
+    _private: [u8; 0],
+}
+
+/// A GPatternSpec, freed when dropped
+struct PatternSpec(*mut PatternSpecRaw);
+
+impl PatternSpec {
+    fn new(pattern: &[u8]) -> PatternSpec {
+        let c = cstring(pattern);
+        // SAFETY: a C string; a new spec, ours
+        PatternSpec(unsafe { g_pattern_spec_new(c.as_ptr()) })
+    }
+
+    /// g_pattern_spec_match() of the whole string (cut at a NUL)
+    fn matches(&self, s: &[u8]) -> bool {
+        let c = cstring(s);
+        // SAFETY: a live spec and a C string of that length
+        unsafe { g_pattern_spec_match(self.0, c.as_bytes().len(), c.as_ptr(), std::ptr::null()) != 0 }
+    }
+}
+
+impl Drop for PatternSpec {
+    fn drop(&mut self) {
+        // SAFETY: our spec, freed once
+        unsafe { g_pattern_spec_free(self.0) }
+    }
+}
+
+/// The query compiled
 pub struct DeepFilter {
     q: DeepQuery,
     /// Substring of the name, case folded
     name_fold: Option<Vec<u8>>,
     /// Or a GPatternSpec of the whole name, case folded
-    name_glob: *mut c_void,
+    name_glob: Option<PatternSpec>,
     /// ".c", ".tar.gz": case folded
     exts: Option<Vec<Vec<u8>>>,
     exclude: Option<PathGlobs>,
     content: bool,
 }
 
-impl Drop for DeepFilter {
-    fn drop(&mut self) {
-        // SAFETY: what the filter owns
-        unsafe {
-            deep_query_clear(&mut self.q);
-            if !self.name_glob.is_null() {
-                g_pattern_spec_free(self.name_glob);
+/// g_utf8_make_valid() then g_utf8_casefold()
+fn fold(s: &[u8]) -> Vec<u8> {
+    glib::casefold(&glib::make_valid(s))
+}
+
+impl DeepFilter {
+    /// None when the query cannot run (deep_query_check())
+    pub fn new(q: &DeepQuery) -> Option<DeepFilter> {
+        if deep_query_check(q).is_some() {
+            return None;
+        }
+        let mut f = DeepFilter { q: q.clone(), name_fold: None, name_glob: None, exts: None, exclude: None, content: false };
+        if !blank(q.name.as_deref()) {
+            let folded = fold(glib::strip(glib::until_nul(q.name.as_deref().unwrap_or_default())));
+            if folded.iter().any(|&c| c == b'*' || c == b'?') {
+                f.name_glob = Some(PatternSpec::new(&folded));
+            } else {
+                f.name_fold = Some(folded);
             }
         }
-    }
-}
-
-/// g_utf8_make_valid() then g_utf8_casefold()
-unsafe fn fold(s: &[u8]) -> Vec<u8> {
-    let valid = glib::make_valid(s);
-    glib::take(glib::g_utf8_casefold(valid.as_ptr().cast(), valid.len() as isize)).unwrap_or_default()
-}
-
-/// # Safety
-/// `q` points to an initialized DeepQuery.
-pub unsafe extern "C" fn deep_filter_new(q: *const DeepQuery) -> *mut DeepFilter {
-    let why = deep_query_check(q);
-    if !why.is_null() {
-        glib::g_free(why.cast());
-        return null_mut();
-    }
-    let qr = &*q;
-    let mut f = Box::new(DeepFilter { q: EMPTY, name_fold: None, name_glob: null_mut(), exts: None, exclude: None, content: false });
-    deep_query_copy(&mut f.q, q);
-    if !blank(qr.name) {
-        let folded = fold(glib::strip(cstr(qr.name).unwrap_or_default()));
-        if folded.iter().any(|&c| c == b'*' || c == b'?') {
-            f.name_glob = g_pattern_spec_new(cstring(&folded).as_ptr());
-        } else {
-            f.name_fold = Some(folded);
+        if !blank(q.extensions.as_deref()) {
+            let exts: Vec<Vec<u8>> = glib::until_nul(q.extensions.as_deref().unwrap_or_default())
+                .split(|&c| c == b',' || c == b' ' || c == b';')
+                .filter_map(|p| {
+                    let start = p.iter().position(|&c| c != b'*').unwrap_or(p.len()); // "*.c"
+                    let p = &p[start..];
+                    let start = p.iter().position(|&c| c != b'.').unwrap_or(p.len());
+                    let e = &p[start..];
+                    (!e.is_empty()).then(|| [&b"."[..], &fold(e)].concat())
+                })
+                .collect();
+            if !exts.is_empty() {
+                f.exts = Some(exts);
+            }
         }
+        f.exclude = q.exclude.as_deref().and_then(|e| PathGlobs::from_bytes(glib::until_nul(e)));
+        f.content = !blank(q.content.as_deref());
+        Some(f)
     }
-    if !blank(qr.extensions) {
-        let exts: Vec<Vec<u8>> = cstr(qr.extensions)
-            .unwrap_or_default()
-            .split(|&c| c == b',' || c == b' ' || c == b';')
-            .filter_map(|p| {
-                let start = p.iter().position(|&c| c != b'*').unwrap_or(p.len()); // "*.c"
-                let p = &p[start..];
-                let start = p.iter().position(|&c| c != b'.').unwrap_or(p.len());
-                let e = &p[start..];
-                (!e.is_empty()).then(|| [&b"."[..], &fold(e)].concat())
-            })
-            .collect();
-        if !exts.is_empty() {
-            f.exts = Some(exts);
-        }
-    }
-    f.exclude = cstr(qr.exclude).and_then(PathGlobs::from_bytes);
-    f.content = !blank(qr.content);
-    Box::into_raw(f)
-}
 
-/// # Safety
-/// `f` is NULL or from deep_filter_new().
-pub unsafe extern "C" fn deep_filter_free(f: *mut DeepFilter) {
-    if !f.is_null() {
-        drop(Box::from_raw(f));
-    }
-}
-
-/// # Safety
-/// `f` is NULL or a DeepFilter; `rel` NULL or a C string.
-pub unsafe extern "C" fn deep_filter_excluded(f: *const DeepFilter, rel: *const c_char, is_dir: Gboolean) -> Gboolean {
-    let (Some(f), Some(r)) = (f.as_ref(), cstr(rel)) else { return 0 };
-    let Some(exclude) = &f.exclude else { return 0 };
-    if is_dir == 0 {
-        return exclude.matches_bytes(r) as Gboolean;
-    }
-    // "build/" matches a folder by what is under it
-    exclude.matches_bytes(&[r, b"/"].concat()) as Gboolean
-}
-
-/// # Safety
-/// `f` is NULL or a DeepFilter.
-pub unsafe extern "C" fn deep_filter_has_content(f: *const DeepFilter) -> Gboolean {
-    f.as_ref().is_some_and(|f| f.content) as Gboolean
-}
-
-/// # Safety
-/// `f` is NULL or a DeepFilter; `name` NULL or a C string.
-pub unsafe extern "C" fn deep_filter_match_entry(f: *const DeepFilter, name: *const c_char, is_dir: Gboolean, size: u64, mtime: i64) -> Gboolean {
-    let (Some(f), Some(nm)) = (f.as_ref(), cstr(name)) else { return 0 };
-    let q = &f.q;
-    // Criteria of files only: folders never pass them
-    let family = q.family >= 0 && q.family < FILE_FAMILY_COUNT;
-    let files_only = q.kind == KIND_FILES || f.exts.is_some() || family || f.content || q.min_size >= 0 || q.max_size >= 0;
-    if if is_dir != 0 { files_only } else { q.kind == KIND_FOLDERS } {
-        return 0;
-    }
-    if is_dir == 0 {
-        if q.min_size >= 0 && size < q.min_size as u64 {
-            return 0;
+    /// rel (a path in the folder searched) is left out
+    pub fn excluded(&self, rel: &[u8], is_dir: bool) -> bool {
+        let Some(globs) = &self.exclude else { return false };
+        let r = glib::until_nul(rel);
+        if !is_dir {
+            return globs.matches_bytes(r);
         }
-        if q.max_size >= 0 && size > q.max_size as u64 {
-            return 0;
+        // "build/" matches a folder by what is under it
+        globs.matches_bytes(&[r, b"/"].concat())
+    }
+
+    /// The files are searched for a text
+    pub fn has_content(&self) -> bool {
+        self.content
+    }
+
+    /// An entry passes the criteria but the content
+    pub fn match_entry(&self, name: &[u8], is_dir: bool, size: u64, mtime: i64) -> bool {
+        let nm = glib::until_nul(name);
+        let q = &self.q;
+        // Criteria of files only: folders never pass them
+        let family = q.family >= 0 && q.family < FILE_FAMILY_COUNT;
+        let files_only = q.kind == KIND_FILES || self.exts.is_some() || family || self.content || q.min_size >= 0 || q.max_size >= 0;
+        if if is_dir { files_only } else { q.kind == KIND_FOLDERS } {
+            return false;
         }
-    }
-    if q.after > 0 && mtime < q.after {
-        return 0;
-    }
-    if q.before > 0 && mtime >= q.before {
-        return 0;
-    }
-    if f.name_fold.is_none() && f.name_glob.is_null() && f.exts.is_none() && !family {
-        return 1;
-    }
-    let folded = fold(nm);
-    let mut ok = true;
-    if let Some(sub) = &f.name_fold {
-        ok = folded.windows(sub.len()).any(|w| w == &sub[..]);
-    }
-    if ok && !f.name_glob.is_null() {
-        let c = cstring(&folded);
-        ok = g_pattern_spec_match(f.name_glob, folded.len(), c.as_ptr(), std::ptr::null()) != 0;
-    }
-    if ok && family {
-        ok = file_family_from_name(nm) == q.family;
-    }
-    if ok {
-        if let Some(exts) = &f.exts {
-            // not the whole name: ".c" is no C file
-            ok = exts.iter().any(|e| folded.len() > e.len() && folded.ends_with(e));
+        if !is_dir {
+            if q.min_size >= 0 && size < q.min_size as u64 {
+                return false;
+            }
+            if q.max_size >= 0 && size > q.max_size as u64 {
+                return false;
+            }
         }
+        if q.after > 0 && mtime < q.after {
+            return false;
+        }
+        if q.before > 0 && mtime >= q.before {
+            return false;
+        }
+        if self.name_fold.is_none() && self.name_glob.is_none() && self.exts.is_none() && !family {
+            return true;
+        }
+        let folded = fold(nm);
+        let mut ok = true;
+        if let Some(sub) = &self.name_fold {
+            ok = folded.windows(sub.len()).any(|w| w == &sub[..]);
+        }
+        if ok {
+            if let Some(glob) = &self.name_glob {
+                ok = glob.matches(&folded);
+            }
+        }
+        if ok && family {
+            ok = file_family_from_name(nm) == q.family;
+        }
+        if ok {
+            if let Some(exts) = &self.exts {
+                // not the whole name: ".c" is no C file
+                ok = exts.iter().any(|e| folded.len() > e.len() && folded.ends_with(e));
+            }
+        }
+        ok
     }
-    ok as Gboolean
 }
