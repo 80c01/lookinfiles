@@ -1,7 +1,7 @@
 //! JSON pretty-printing for the preview (formats/json_view.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
-use crate::formats::data_tree::{self as dt, DataTreeNode};
+use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
@@ -740,30 +740,30 @@ pub unsafe extern "C" fn json_view_build(doc: *mut PreviewDoc, text: *const c_ch
 // --- Tree ---
 
 /// The row of node under parent, named key, at path
-unsafe fn add_row(parent: *mut DataTreeNode, node: &JsonValue, key: *const c_char, path: &mut Vec<u8>) {
+unsafe fn add_row(tree: &mut DataTree, parent: DataTreeNode, node: &JsonValue, key: Option<&[u8]>, path: &mut Vec<u8>) {
     let kind = match node.kind {
         Kind::Object => TREE_OBJECT,
         Kind::Array => TREE_ARRAY,
         _ => TREE_VALUE,
     };
-    let row = dt::data_tree_add(parent, kind, key, cstring(path).as_ptr());
+    let row = tree.add(parent, kind, key, Some(path));
     if kind == TREE_VALUE {
-        dt::data_tree_set_value(row, node.text.cast(), node.len as isize, scalar_style(node));
+        tree.set_value(row, raw(node.text, node.len), scalar_style(node));
         return;
     }
     if node.cut {
-        dt::data_tree_set_cut(row);
+        tree.set_cut(row);
     }
-    add_children(row, node, path);
+    add_children(tree, row, node, path);
 }
 
 /// Members by name, items by index
-unsafe fn add_children(row: *mut DataTreeNode, node: &JsonValue, path: &mut Vec<u8>) {
+unsafe fn add_children(tree: &mut DataTree, row: DataTreeNode, node: &JsonValue, path: &mut Vec<u8>) {
     let path_len = path.len();
     for (i, child) in node.items().iter().enumerate() {
         let key = if child.key.is_null() { i.to_string().into_bytes() } else { dup_key(child) };
         path_push(path, child, i);
-        add_row(row, child, cstring(&key).as_ptr(), path);
+        add_row(tree, row, child, Some(&key), path);
         path.truncate(path_len);
     }
 }
@@ -775,34 +775,32 @@ pub unsafe extern "C" fn json_view_build_tree(doc: *mut PreviewDoc, text: *const
         return 0;
     };
     let info = document_info(&values, at_end);
-    let tree = dt::data_tree_new();
-    let root = dt::data_tree_root(tree);
+    let mut tree = DataTree::new();
+    let root = tree.root();
     let mut path = b"$".to_vec();
     if info.lines != 0 {
         for (i, v) in values.iter().enumerate() {
             path = format!("$[{i}]").into_bytes();
-            let key = cstring(i.to_string().as_bytes());
-            add_row(root, v, key.as_ptr(), &mut path);
+            add_row(&mut tree, root, v, Some(i.to_string().as_bytes()), &mut path);
         }
     } else {
         let value = &values[0];
         if value.children.is_some() {
-            add_children(root, value, &mut path); // the members of the document are the first level
+            add_children(&mut tree, root, value, &mut path); // the members of the document are the first level
             if value.cut {
-                dt::data_tree_set_cut(root);
+                tree.set_cut(root);
             }
         } else {
-            add_row(root, value, null(), &mut path);
+            add_row(&mut tree, root, value, None, &mut path);
         }
     }
     drop(values);
     let body = pd::preview_doc_new();
-    let level = dt::data_tree_level(tree, fold);
+    let level = tree.level(fold.as_ref());
     note_long(body, fold, level);
-    dt::data_tree_print(tree, body, fold, level);
+    tree.print(&mut pd::DocWriter::from_raw(body), fold.as_ref(), level);
     append_summary(doc, &info, note, body);
     pd::preview_doc_free(body);
-    dt::data_tree_free(tree);
     1
 }
 

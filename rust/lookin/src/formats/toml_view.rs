@@ -1,13 +1,12 @@
 //! TOML preview (formats/toml_view.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
-use crate::formats::data_tree::{self as dt, DataTree, DataTreeNode};
+use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, Gboolean};
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use crate::preview::preview_doc::{preview_doc_append_doc, preview_doc_count};
 
 const MAX_DEPTH: c_int = 128;
@@ -44,7 +43,7 @@ struct Section {
     path: Vec<u8>,
     block: c_uint,
     /// Its row in the tree, if one is built
-    row: *mut DataTreeNode,
+    row: Option<DataTreeNode>,
 }
 
 struct Parser<'a> {
@@ -63,15 +62,10 @@ struct Parser<'a> {
     array_counts: HashMap<Vec<u8>, c_uint>,
     n_tables: c_uint,
     n_keys: c_uint,
-    /// The tree (toml_view_build_tree()), NULL for the text
-    tree: *mut DataTree,
+    /// The tree (toml_view_build_tree()), None for the text
+    tree: Option<DataTree>,
     /// Path -> row of the tables made so far
-    rows: HashMap<Vec<u8>, *mut DataTreeNode>,
-}
-
-/// C string of a path or key (they hold no NUL: parts are cut at one)
-fn c(s: &[u8]) -> CString {
-    cstring(s)
+    rows: HashMap<Vec<u8>, DataTreeNode>,
 }
 
 /// path[index]
@@ -262,20 +256,18 @@ impl Parser<'_> {
 
     /// The table or array row at path under parent (named key), made if
     /// missing
-    fn table_row(&mut self, parent: *mut DataTreeNode, key: &[u8], path: &[u8], kind: c_int) -> *mut DataTreeNode {
+    fn table_row(&mut self, parent: DataTreeNode, key: &[u8], path: &[u8], kind: c_int) -> DataTreeNode {
         if let Some(&row) = self.rows.get(path) {
             return row;
         }
-        let (k, p) = (c(key), c(path));
-        // SAFETY: a node of the tree, C strings
-        let row = unsafe { dt::data_tree_add(parent, kind, k.as_ptr(), p.as_ptr()) };
+        let row = self.tree.as_mut().expect("a tree").add(parent, kind, Some(key), Some(path));
         self.rows.insert(path.to_vec(), row);
         row
     }
 
     /// The tables named by parts[from, to) under row (at path prefix):
     /// a.b.c = 1 and [a.b.c] make a and b if they are not there yet
-    fn walk_tables(&mut self, mut row: *mut DataTreeNode, prefix: &[u8], parts: &[Vec<u8>], from: usize, to: usize) -> *mut DataTreeNode {
+    fn walk_tables(&mut self, mut row: DataTreeNode, prefix: &[u8], parts: &[Vec<u8>], from: usize, to: usize) -> DataTreeNode {
         let mut path = prefix.to_vec();
         for part in &parts[from..to] {
             if !path.is_empty() {
@@ -288,14 +280,11 @@ impl Parser<'_> {
     }
 
     /// The row a statement of the current table goes under
-    fn section_row(&self, section: Option<usize>) -> *mut DataTreeNode {
-        if self.tree.is_null() {
-            return null_mut();
-        }
+    fn section_row(&self, section: Option<usize>) -> Option<DataTreeNode> {
+        let tree = self.tree.as_ref()?;
         match section {
             Some(i) => self.open[i].row,
-            // SAFETY: the tree
-            None => unsafe { dt::data_tree_root(self.tree) },
+            None => Some(tree.root()),
         }
     }
 
@@ -331,7 +320,7 @@ impl Parser<'_> {
 
     /// An array or inline table: items until close, a block when on several
     /// lines
-    fn parse_container(&mut self, path: &[u8], depth: c_int, row: *mut DataTreeNode) -> bool {
+    fn parse_container(&mut self, path: &[u8], depth: c_int, row: Option<DataTreeNode>) -> bool {
         let table = self.cur() == b'{';
         let close = if table { b'}' } else { b']' };
         let first = self.line_at(self.pos);
@@ -347,9 +336,8 @@ impl Parser<'_> {
                     return self.fail(&if table { tr("missing }") } else { tr("missing ]") });
                 }
                 self.at_cut = true;
-                if !row.is_null() {
-                    // SAFETY: a node of the tree
-                    unsafe { dt::data_tree_set_cut(row) };
+                if let (Some(row), Some(tree)) = (row, self.tree.as_mut()) {
+                    tree.set_cut(row);
                 }
                 break;
             }
@@ -364,7 +352,7 @@ impl Parser<'_> {
                 let mut ok = self.parse_key(&mut parts);
                 if ok {
                     let key_path = join_path(path, &parts, 0);
-                    let under = if row.is_null() { null_mut() } else { self.walk_tables(row, path, &parts, 0, parts.len() - 1) };
+                    let under = row.map(|row| self.walk_tables(row, path, &parts, 0, parts.len() - 1));
                     let key = parts[parts.len() - 1].clone();
                     let mut key_end = self.pos;
                     while key_end > key_start && (self.text[key_end - 1] == b' ' || self.text[key_end - 1] == b'\t') {
@@ -408,18 +396,16 @@ impl Parser<'_> {
     }
 
     /// A value; its row goes under parent (NULL: no tree), named key
-    fn parse_value(&mut self, path: &[u8], depth: c_int, parent: *mut DataTreeNode, key: &[u8]) -> bool {
+    fn parse_value(&mut self, path: &[u8], depth: c_int, parent: Option<DataTreeNode>, key: &[u8]) -> bool {
         if self.at_end() || matches!(self.cur(), b'\n' | b'\r' | b'#') {
             return self.fail(&tr("expected a value"));
         }
         let ch = self.cur();
         if ch == b'[' || ch == b'{' {
-            let row = if parent.is_null() {
-                null_mut()
-            } else {
-                let (k, p) = (c(key), c(path));
-                // SAFETY: a node of the tree, C strings
-                unsafe { dt::data_tree_add(parent, if ch == b'{' { TREE_OBJECT } else { TREE_ARRAY }, k.as_ptr(), p.as_ptr()) }
+            let kind = if ch == b'{' { TREE_OBJECT } else { TREE_ARRAY };
+            let row = match (parent, self.tree.as_mut()) {
+                (Some(parent), Some(tree)) => Some(tree.add(parent, kind, Some(key), Some(path))),
+                _ => None,
             };
             return self.parse_container(path, depth, row);
         }
@@ -428,19 +414,15 @@ impl Parser<'_> {
         if !(if string { self.parse_string() } else { self.parse_scalar() }) {
             return false;
         }
-        if !parent.is_null() {
+        if let (Some(parent), Some(tree)) = (parent, self.tree.as_mut()) {
             // C read one byte past the text when a cut string ended in a
             // backslash: the value stops at the end of the text
             let n = self.pos.min(self.text.len()) - start;
             let word = &self.text[start..start + n];
             let keyword = !string && (word == b"true" || word == b"false");
             let style = if string { STYLE_STRING } else if keyword { STYLE_KEYWORD } else { STYLE_NUMBER };
-            let (k, p) = (c(key), c(path));
-            // SAFETY: a node of the tree, C strings; the value is n bytes of the text
-            unsafe {
-                let node = dt::data_tree_add(parent, TREE_VALUE, k.as_ptr(), p.as_ptr());
-                dt::data_tree_set_value(node, self.text.as_ptr().add(start).cast(), n as isize, style);
-            }
+            let node = tree.add(parent, TREE_VALUE, Some(key), Some(path));
+            tree.set_value(node, word, style);
         }
         true
     }
@@ -486,20 +468,19 @@ impl Parser<'_> {
             None => (Vec::new(), 0),
         };
         let mut path = join_path(&prefix, &parts, from);
-        let mut row = null_mut();
-        if !self.tree.is_null() {
+        let mut row = None;
+        if let Some(section_row) = self.section_row(parent) {
             // The tables before its last part, then the table (an entry of the
             // array of tables)
-            let under = self.walk_tables(self.section_row(parent), &prefix, &parts, from, parts.len() - 1);
+            let under = self.walk_tables(section_row, &prefix, &parts, from, parts.len() - 1);
             let name = parts[parts.len() - 1].clone();
-            row = self.table_row(under, &name, &path, if array { TREE_ARRAY } else { TREE_OBJECT });
+            let mut r = self.table_row(under, &name, &path, if array { TREE_ARRAY } else { TREE_OBJECT });
             if array {
-                // SAFETY: a node of the tree
-                let index = unsafe { dt::data_tree_n_children(row) };
-                let (k, e) = (c(index.to_string().as_bytes()), c(&indexed(&path, index)));
-                // SAFETY: a node of the tree, C strings
-                row = unsafe { dt::data_tree_add(row, TREE_OBJECT, k.as_ptr(), e.as_ptr()) };
+                let tree = self.tree.as_mut().expect("a tree");
+                let index = tree.n_children(r);
+                r = tree.add(r, TREE_OBJECT, Some(index.to_string().as_bytes()), Some(&indexed(&path, index)));
             }
+            row = Some(r);
         }
         if array {
             let count = self.array_counts.entry(path.clone()).or_insert(0);
@@ -536,7 +517,7 @@ impl Parser<'_> {
         self.add_token(start, end, STYLE_KEY);
         let prefix = section.map_or(Vec::new(), |i| self.open[i].path.clone());
         let path = join_path(&prefix, &parts, 0);
-        let under = if self.tree.is_null() { null_mut() } else { self.walk_tables(self.section_row(section), &prefix, &parts, 0, parts.len() - 1) };
+        let under = self.section_row(section).map(|row| self.walk_tables(row, &prefix, &parts, 0, parts.len() - 1));
         let key = parts[parts.len() - 1].clone();
         self.note_path(start, &path);
         let mut ok = if !self.at_end() && self.cur() == b'=' { true } else { self.fail(&tr("expected =")) };
@@ -616,7 +597,7 @@ impl Parser<'_> {
 ///
 /// # Safety
 /// `text` holds len bytes; `error` is NULL or a GError location.
-unsafe fn parse_text<'a>(text: *const c_char, len: usize, cut: bool, tree: *mut DataTree, error: *mut *mut c_void) -> (Parser<'a>, bool) {
+unsafe fn parse_text<'a>(text: *const c_char, len: usize, cut: bool, tree: Option<DataTree>, error: *mut *mut c_void) -> (Parser<'a>, bool) {
     let mut bytes: &[u8] = if text.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len) };
     if cut {
         // The last line is incomplete
@@ -654,7 +635,7 @@ unsafe fn note_long(doc: *mut PreviewDoc, fold: *const PreviewFold, level: c_int
 /// PreviewFold; `info` NULL or a TomlViewInfo; `error` NULL or a GError
 /// location.
 pub unsafe extern "C" fn toml_view_append(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const PreviewFold, info: *mut TomlViewInfo, error: *mut *mut c_void) -> Gboolean {
-    let (mut p, ok) = parse_text(text, len, cut != 0, null_mut(), error);
+    let (mut p, ok) = parse_text(text, len, cut != 0, None, error);
     if ok {
         let level = p.outline.level(fold.as_ref());
         if !info.is_null() {
@@ -705,22 +686,21 @@ pub unsafe extern "C" fn toml_view_build(doc: *mut PreviewDoc, text: *const c_ch
 /// # Safety
 /// As toml_view_build().
 pub unsafe extern "C" fn toml_view_build_tree(doc: *mut PreviewDoc, text: *const c_char, len: usize, cut: Gboolean, fold: *const PreviewFold, note: *const c_char, error: *mut *mut c_void) -> Gboolean {
-    let tree = dt::data_tree_new();
-    let (p, ok) = parse_text(text, len, cut != 0, tree, error);
+    let (mut p, ok) = parse_text(text, len, cut != 0, Some(DataTree::new()), error);
     let (n_tables, n_keys) = (p.n_tables, p.n_keys);
+    let mut tree = p.tree.take().unwrap_or_default();
     drop(p);
     if ok {
         if cut != 0 {
-            dt::data_tree_set_cut(dt::data_tree_root(tree));
+            tree.set_cut(tree.root());
         }
         let body = pd::preview_doc_new();
-        let level = dt::data_tree_level(tree, fold);
+        let level = tree.level(fold.as_ref());
         note_long(body, fold, level);
-        dt::data_tree_print(tree, body, fold, level);
+        tree.print(&mut pd::DocWriter::from_raw(body), fold.as_ref(), level);
         append_summary(doc, n_tables, n_keys, note, body);
         pd::preview_doc_free(body);
     }
-    dt::data_tree_free(tree);
     ok as Gboolean
 }
 

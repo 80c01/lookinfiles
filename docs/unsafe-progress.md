@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 20053 | -288 |
-| raw_ptr | 38798 | 38095 | -703 |
-| extern_fn | 6957 | 6880 | -77 |
+| unsafe | 20341 | 20014 | -327 |
+| raw_ptr | 38798 | 38034 | -764 |
+| extern_fn | 6957 | 6870 | -87 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 264 | +0 |
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 13.0 %
+## Step 3: file parsers: 14.6 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 4509 now). 20 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 4426 now). 21 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -42,13 +42,13 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | formats/cert_view.rs | 20 | 20 | 67 | 67 |  |
 | formats/class_info.rs | 5 | 0 | 26 | 0 | safe |
 | formats/csv.rs | 5 | 0 | 17 | 0 | safe |
-| formats/data_tree.rs | 15 | 15 | 28 | 28 |  |
+| formats/data_tree.rs | 15 | 0 | 28 | 0 | safe |
 | formats/diff_view.rs | 7 | 0 | 16 | 0 | safe |
 | formats/elf_info.rs | 11 | 11 | 37 | 37 |  |
 | formats/font_info.rs | 5 | 5 | 55 | 55 |  |
 | formats/gettext_view.rs | 9 | 9 | 35 | 35 |  |
 | formats/hex_dump.rs | 1 | 0 | 2 | 0 | safe |
-| formats/json_view.rs | 33 | 33 | 78 | 78 |  |
+| formats/json_view.rs | 33 | 33 | 78 | 75 | in progress |
 | formats/log_view.rs | 3 | 0 | 7 | 0 | safe |
 | formats/man_view.rs | 9 | 0 | 6 | 0 | safe |
 | formats/notebook.rs | 17 | 17 | 38 | 38 |  |
@@ -62,11 +62,11 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | formats/sqlite_view.rs | 18 | 18 | 67 | 67 |  |
 | formats/text_outline.rs | 16 | 0 | 23 | 0 | safe |
 | formats/tfm_info.rs | 11 | 0 | 36 | 0 | safe |
-| formats/toml_view.rs | 21 | 14 | 43 | 42 | in progress |
+| formats/toml_view.rs | 21 | 7 | 43 | 31 | in progress |
 | formats/torrent_info.rs | 6 | 0 | 34 | 0 | safe |
 | formats/wasm_info.rs | 7 | 0 | 21 | 0 | safe |
-| formats/xml_view.rs | 19 | 19 | 37 | 37 |  |
-| formats/yaml_view.rs | 26 | 24 | 42 | 41 | in progress |
+| formats/xml_view.rs | 19 | 15 | 37 | 33 | in progress |
+| formats/yaml_view.rs | 26 | 21 | 42 | 33 | in progress |
 | formats/zip_reader.rs | 17 | 17 | 66 | 66 |  |
 | formats/zip_xml.rs | 11 | 11 | 61 | 61 |  |
 | office/doc_pages.rs | 42 | 42 | 77 | 77 |  |

@@ -269,6 +269,12 @@ impl OwnedDoc {
         unsafe { preview_doc_fold_find(self.0, id.as_ptr()).as_ref() }
     }
 
+    /// The innermost fold point around a character offset
+    pub fn fold_at(&self, offset: c_int) -> Option<&PreviewFoldPoint> {
+        // SAFETY: a document; the point is the document's
+        unsafe { preview_doc_fold_at(self.0, offset).as_ref() }
+    }
+
     /// The path of the value at a character offset
     pub fn path_at(&self, offset: c_int) -> Option<&[u8]> {
         // SAFETY: a document; the path is the document's
@@ -287,6 +293,13 @@ impl OwnedFold {
     pub fn get(&self) -> &PreviewFold {
         // SAFETY: a fold of preview_fold_new()
         unsafe { &*self.0 }
+    }
+
+    /// Opens a folded block or folds an open one, by id (up to a NUL)
+    pub fn toggle(&mut self, id: &[u8]) {
+        let id = glib::cstring(id);
+        // SAFETY: a fold of preview_fold_new() and a C string
+        unsafe { preview_fold_toggle(self.0, id.as_ptr()) }
     }
 }
 

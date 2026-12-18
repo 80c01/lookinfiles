@@ -1,12 +1,11 @@
 //! YAML preview (formats/yaml_view.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
-use crate::formats::data_tree::{self as dt, DataTree, DataTreeNode};
+use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
 use crate::preview::preview_doc::{preview_doc_append_doc, preview_doc_count};
 
 const NO_BLOCK: c_uint = c_uint::MAX;
@@ -54,7 +53,7 @@ struct Node {
     depth: c_int,
     block: c_uint,
     count: c_uint,
-    row: *mut DataTreeNode,
+    row: Option<DataTreeNode>,
 }
 
 struct Parser<'a> {
@@ -88,8 +87,8 @@ struct Parser<'a> {
     root: c_char,
     n_root: c_uint,
     any_token: bool,
-    tree: *mut DataTree,
-    value_row: *mut DataTreeNode,
+    tree: Option<DataTree>,
+    value_row: Option<DataTreeNode>,
     value_text: Vec<u8>,
     value_style: c_int,
     block_folded: bool,
@@ -129,7 +128,7 @@ fn scalar_style(s: &[u8]) -> c_int {
 }
 
 impl<'a> Parser<'a> {
-    unsafe fn new(text: &'a [u8], cut: bool, tree: *mut DataTree, error: *mut *mut c_void) -> Self {
+    unsafe fn new(text: &'a [u8], cut: bool, tree: Option<DataTree>, error: *mut *mut c_void) -> Self {
         Self {
             text,
             error,
@@ -162,7 +161,7 @@ impl<'a> Parser<'a> {
             n_root: 0,
             any_token: false,
             tree,
-            value_row: null_mut(),
+            value_row: None,
             value_text: Vec::new(),
             value_style: STYLE_PLAIN,
             block_folded: false,
@@ -297,38 +296,27 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parent_row(&self) -> *mut DataTreeNode {
-        self.open.last().map_or(null_mut(), |n| n.row)
+    fn parent_row(&self) -> Option<DataTreeNode> {
+        self.open.last().and_then(|n| n.row)
     }
 
-    unsafe fn flush_value(&mut self) {
-        if !self.value_row.is_null() {
-            let ptr = if self.value_text.is_empty() {
-                c"".as_ptr()
-            } else {
-                self.value_text.as_ptr().cast()
-            };
-            dt::data_tree_set_value(self.value_row, ptr, self.value_text.len() as isize, self.value_style);
-            self.value_row = null_mut();
+    fn flush_value(&mut self) {
+        if let (Some(row), Some(tree)) = (self.value_row.take(), self.tree.as_mut()) {
+            tree.set_value(row, &self.value_text, self.value_style);
         }
     }
 
-    unsafe fn start_value(&mut self, parent: *mut DataTreeNode, key: Option<&[u8]>, path: &[u8]) {
-        if self.tree.is_null() || parent.is_null() {
-            return;
-        }
+    fn start_value(&mut self, parent: Option<DataTreeNode>, key: Option<&[u8]>, path: &[u8]) {
+        let Some(parent) = parent.filter(|_| self.tree.is_some()) else { return };
         self.flush_value();
-        let key_c = key.map(cstring);
-        let key_ptr = key_c.as_ref().map_or(std::ptr::null(), |k| k.as_ptr());
-        let path_c = (!path.is_empty()).then(|| cstring(path));
-        let path_ptr = path_c.as_ref().map_or(std::ptr::null(), |p| p.as_ptr());
-        self.value_row = dt::data_tree_add(parent, TREE_VALUE, key_ptr, path_ptr);
+        let path = (!path.is_empty()).then_some(path);
+        self.value_row = self.tree.as_mut().map(|tree| tree.add(parent, TREE_VALUE, key, path));
         self.value_text.clear();
         self.value_style = STYLE_PLAIN;
     }
 
     fn add_value_text(&mut self, start: usize, end: usize, style: c_int, separator: &[u8]) {
-        if self.value_row.is_null() {
+        if self.value_row.is_none() {
             return;
         }
         if !self.value_text.is_empty() {
@@ -347,16 +335,15 @@ impl<'a> Parser<'a> {
         }
     }
 
-    unsafe fn document_row(&self, kind: c_int, path: &[u8]) -> *mut DataTreeNode {
-        if self.tree.is_null() {
-            return null_mut();
+    fn document_row(&mut self, kind: c_int, path: &[u8]) -> Option<DataTreeNode> {
+        let doc = self.doc;
+        let many_docs = self.many_docs;
+        let tree = self.tree.as_mut()?;
+        if !many_docs {
+            return Some(tree.root());
         }
-        if !self.many_docs {
-            return dt::data_tree_root(self.tree);
-        }
-        let key = cstring(format!("{}", self.doc).as_bytes());
-        let path_c = cstring(path);
-        dt::data_tree_add(dt::data_tree_root(self.tree), kind, key.as_ptr(), path_c.as_ptr())
+        let root = tree.root();
+        Some(tree.add(root, kind, Some(format!("{doc}").as_bytes()), Some(path)))
     }
 
     unsafe fn push(&mut self, kind: NodeKind, indent: c_int, path: &[u8], depth: c_int, first: c_uint, key: Option<&[u8]>) -> bool {
@@ -364,7 +351,6 @@ impl<'a> Parser<'a> {
             let line_start = self.outline.line_start(first);
             return self.fail_at(line_start, &tr("nested too deeply"));
         }
-        let path_c = cstring(path);
         let block = if depth > 0 {
             self.outline.add_block(first, first, Some(path), depth, if kind == NodeKind::Map { OUTLINE_KEYS } else { OUTLINE_ITEMS }, 0, false)
         } else {
@@ -374,12 +360,11 @@ impl<'a> Parser<'a> {
         let parent = self.parent_row();
         let row = if depth == 0 {
             self.document_row(row_kind, path)
-        } else if !parent.is_null() {
-            let key_c = key.map(cstring);
-            let key_ptr = key_c.as_ref().map_or(std::ptr::null(), |k| k.as_ptr());
-            dt::data_tree_add(parent, row_kind, key_ptr, path_c.as_ptr())
         } else {
-            null_mut()
+            match (parent, self.tree.as_mut()) {
+                (Some(parent), Some(tree)) => Some(tree.add(parent, row_kind, key, Some(path))),
+                _ => None,
+            }
         };
         self.open.push(Node {
             kind,
@@ -629,11 +614,9 @@ impl<'a> Parser<'a> {
     }
 
     unsafe fn start_scalar_document(&mut self, prefix: &[u8]) {
-        if self.tree.is_null() {
-            return;
-        }
+        let Some(root) = self.tree.as_ref().map(DataTree::root) else { return };
         let key = self.many_docs.then(|| format!("{}", self.doc).into_bytes());
-        self.start_value(dt::data_tree_root(self.tree), key.as_deref(), prefix);
+        self.start_value(Some(root), key.as_deref(), prefix);
     }
 
     unsafe fn parse_entry(&mut self, line: c_uint, pos: usize, indent: c_int) -> bool {
@@ -902,7 +885,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-unsafe fn parse_text<'a>(text: *const c_char, mut len: usize, cut: bool, tree: *mut DataTree, error: *mut *mut c_void) -> (Parser<'a>, bool) {
+unsafe fn parse_text<'a>(text: *const c_char, mut len: usize, cut: bool, tree: Option<DataTree>, error: *mut *mut c_void) -> (Parser<'a>, bool) {
     let mut slice = if text.is_null() || len == 0 {
         &[]
     } else {
@@ -941,7 +924,7 @@ pub unsafe extern "C" fn yaml_view_append(
     info: *mut YamlViewInfo,
     error: *mut *mut c_void,
 ) -> Gboolean {
-    let (mut p, ok) = parse_text(text, len, cut != 0, null_mut(), error);
+    let (mut p, ok) = parse_text(text, len, cut != 0, None, error);
     if ok {
         let result = YamlViewInfo {
             n_documents: p.n_documents.max(1),
@@ -1023,8 +1006,8 @@ pub unsafe extern "C" fn yaml_view_build_tree(
     note: *const c_char,
     error: *mut *mut c_void,
 ) -> Gboolean {
-    let tree = dt::data_tree_new();
-    let (p, ok) = parse_text(text, len, cut != 0, tree, error);
+    let (mut p, ok) = parse_text(text, len, cut != 0, Some(DataTree::new()), error);
+    let mut tree = p.tree.take().unwrap_or_default();
     let mut info = YamlViewInfo {
         n_documents: p.n_documents.max(1),
         root: p.root,
@@ -1035,15 +1018,14 @@ pub unsafe extern "C" fn yaml_view_build_tree(
     drop(p);
     if ok {
         if cut != 0 {
-            dt::data_tree_set_cut(dt::data_tree_root(tree));
+            tree.set_cut(tree.root());
         }
         let body = pd::preview_doc_new();
-        info.level = dt::data_tree_level(tree, fold);
+        info.level = tree.level(fold.as_ref());
         note_long(body, fold, info.level);
-        dt::data_tree_print(tree, body, fold, info.level);
+        tree.print(&mut pd::DocWriter::from_raw(body), fold.as_ref(), info.level);
         append_summary(doc, &info, note, body);
         pd::preview_doc_free(body);
     }
-    dt::data_tree_free(tree);
     ok as Gboolean
 }
