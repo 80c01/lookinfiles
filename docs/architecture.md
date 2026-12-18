@@ -686,7 +686,7 @@ Layers, from bottom to top
   language server or the scanner, Markdown headings (ATX, Setext, outside
   fences and front matter), headings from the tag names of rendered
   previews (`code_outline_heading_tag_level()`), the tree (nested in
-  containers, grouped by kind) and the entry at a line. Tested in `tests/test_code_outline_tree.c`.
+  containers, grouped by kind) and the entry at a line. Tested in `rust/lookin/tests/unit/code/code_outline_tree.rs`.
 - `code_symbol`, `code_scan_c`, `code_scan_tex`, `code_scan`, `code_index` — the built-in
   code index of code navigation (code-nav.md): languages and the
   identifier under the cursor (`code_word_at()`), symbol scanners
