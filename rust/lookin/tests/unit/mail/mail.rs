@@ -7,7 +7,7 @@ use crate::support::preview_doc::Doc;
 use crate::support::tnef_builder::tnef_build;
 use crate::support::utf8::utf8;
 use crate::support::{cstr, Suite};
-use glib::ffi::{GBytes, GError};
+use glib::ffi::GBytes;
 use lookin::core::file_types::{file_kind_detect, file_kind_from_name, file_kind_of_path};
 use lookin::mail::mail_box::{mail_box_looks_like, mail_box_message, mail_box_scan, MailBox, MailBoxEntry};
 use lookin::mail::mail_dir::{mail_dir_kind, mail_dir_preview};
@@ -279,12 +279,14 @@ fn mail_path(name: &str) -> String {
 }
 
 fn build_file(path: &str, name: &str) -> (Doc, c_int) {
-    let (p, n) = (cstr(path), cstr(name));
-    let mut err: *mut GError = null_mut();
     let mut kind = FILE_KIND_TEXT;
-    // SAFETY: C strings; outputs of ours; the document handed over
-    let doc = Doc::from_raw(unsafe { preview_format_build_file(p.as_ptr(), n.as_ptr(), 1 << 20, 0, null_mut(), &mut kind, (&mut err as *mut *mut GError).cast()) });
-    assert!(err.is_null(), "error building {name}");
+    let doc = match preview_format_build_file(path.as_bytes(), name.as_bytes(), 1 << 20, false, None, Some(&mut kind)) {
+        Ok(d) => Doc::from_raw(d.into_raw()),
+        Err(e) => {
+            assert!(e.is_none(), "error building {name}");
+            Doc::from_raw(std::ptr::null_mut())
+        }
+    };
     (doc, kind)
 }
 
@@ -363,18 +365,27 @@ fn mailbox_page(name: &str, page: u32) -> Doc {
     let path = mail_path(name);
     let size = std::fs::metadata(&path).expect("stat").len() as i64;
     let (p, n) = (cstr(&path), cstr(name));
-    // SAFETY: plain data, the fields set below
-    let mut input: PreviewInput = unsafe { std::mem::zeroed() };
-    input.path = p.as_ptr();
-    input.name = n.as_ptr();
-    input.size = size;
-    input.kind = FILE_KIND_MAIL;
-    input.page = page;
-    let mut err: *mut GError = null_mut();
-    // SAFETY: an input of ours; an error slot; the document handed over
-    let doc = Doc::from_raw(unsafe { preview_format_build(&input, null_mut(), (&mut err as *mut *mut GError).cast()) });
-    assert!(err.is_null());
-    doc
+    let input = PreviewInput {
+        path: &p,
+        name: &n,
+        size,
+        kind: FILE_KIND_MAIL,
+        head: &[],
+        text: None,
+        text_truncated: false,
+        page,
+        fold: None,
+        raw: false,
+        zoom: 0.0,
+        whole: false,
+    };
+    match preview_format_build(&input, None) {
+        Ok(d) => Doc::from_raw(d.into_raw()),
+        Err(e) => {
+            assert!(e.is_none());
+            Doc::from_raw(std::ptr::null_mut())
+        }
+    }
 }
 
 struct Box_(Option<MailBox>);

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17139	31441	5801	0	0	262
+# total	17122	31397	5794	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -299,7 +299,7 @@ rust/lookin/src/preview/preview_doc_table.rs	17	23	12	0	0	0
 rust/lookin/src/preview/preview_doc_view.rs	15	43	4	0	0	1
 rust/lookin/src/preview/preview_doc_writer.rs	45	13	0	0	0	0
 rust/lookin/src/preview/preview_folding.rs	20	57	10	0	0	1
-rust/lookin/src/preview/preview_formats.rs	44	133	7	0	0	0
+rust/lookin/src/preview/preview_formats.rs	42	111	0	0	0	0
 rust/lookin/src/preview/preview_formats_docs.rs	29	127	0	0	0	0
 rust/lookin/src/preview/preview_full.rs	11	32	10	0	0	1
 rust/lookin/src/preview/preview_location.rs	13	43	9	0	0	1
@@ -316,7 +316,7 @@ rust/lookin/src/preview/ps_convert.rs	5	61	4	0	0	0
 rust/lookin/src/preview/summary_view.rs	9	24	1	0	0	0
 rust/lookin/src/preview/text_chunks.rs	12	35	9	0	0	1
 rust/lookin/src/preview/viewer.rs	19	48	9	0	0	0
-rust/lookin/src/preview/viewer_text.rs	16	47	7	0	0	0
+rust/lookin/src/preview/viewer_text.rs	16	44	7	0	0	0
 rust/lookin/src/preview/web_address.rs	1	1	1	0	0	0
 rust/lookin/src/preview/web_engine.rs	39	63	36	0	0	0
 rust/lookin/src/preview/web_keys.rs	0	0	1	0	0	0
@@ -364,7 +364,6 @@ rust/lookin/src/theme/text_style.rs	13	69	9	0	0	0
 rust/lookin/src/theme/text_tags.rs	1	2	0	0	0	0
 rust/lookin/src/theme/theme.rs	6	2	4	0	0	0
 rust/lookin/src/tools/bench_tool.rs	17	4	0	0	0	0
-rust/lookin/src/tools/preview_tool.rs	4	2	0	0	0	0
 rust/lookin/src/vim/vim_engine.rs	87	49	43	0	0	6
 rust/lookin/src/vim/vim_engine_ex.rs	22	13	5	0	0	0
 rust/lookin/src/vim/vim_engine_ex_cmds.rs	21	25	1	0	0	0
@@ -624,7 +623,7 @@ rust/lookin/tests/unit/jupyter/ipynb_tab.rs	32	34	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_tagbar.rs	9	6	0	0	0	0
 rust/lookin/tests/unit/latex/latex_build.rs	15	12	3	0	0	0
 rust/lookin/tests/unit/latex/latex_sync.rs	37	13	0	0	0	0
-rust/lookin/tests/unit/mail/mail.rs	4	7	0	0	0	0
+rust/lookin/tests/unit/mail/mail.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/markup/markdown_link.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/markup/markdown_table.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/markup/md_out.rs	5	1	0	0	0	0
@@ -654,7 +653,7 @@ rust/lookin/tests/unit/office/doc_writer.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/office/docx.rs	5	0	0	0	0	0
 rust/lookin/tests/unit/office/odp_reader.rs	4	1	0	0	0	0
 rust/lookin/tests/unit/office/odt_reader.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/office/office97.rs	6	3	0	0	0	0
+rust/lookin/tests/unit/office/office97.rs	5	0	0	0	0	0
 rust/lookin/tests/unit/office/pptx.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/office/slide_render.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/office/spreadsheet.rs	1	0	0	0	0	0
@@ -672,7 +671,7 @@ rust/lookin/tests/unit/preview/preview_busy.rs	23	22	2	0	0	0
 rust/lookin/tests/unit/preview/preview_doc.rs	47	10	0	0	0	0
 rust/lookin/tests/unit/preview/preview_doc_view.rs	50	41	0	0	0	0
 rust/lookin/tests/unit/preview/preview_folding.rs	39	17	1	0	0	0
-rust/lookin/tests/unit/preview/preview_formats.rs	12	9	0	0	0	0
+rust/lookin/tests/unit/preview/preview_formats.rs	5	1	0	0	0	0
 rust/lookin/tests/unit/preview/preview_full.rs	25	21	2	0	0	0
 rust/lookin/tests/unit/preview/preview_location.rs	24	11	1	0	0	0
 rust/lookin/tests/unit/preview/preview_media.rs	15	8	0	0	0	0

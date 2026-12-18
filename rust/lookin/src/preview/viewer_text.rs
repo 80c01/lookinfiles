@@ -193,23 +193,21 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
     let mut contents = glib::g_malloc(cap + 1) as *mut c_char;
     let mut len = read(&mut fp, contents, 0, FILE_SNIFF_BYTES);
     td.kind = file_kind_detect(crate::glib::cstr(td.name).unwrap_or_default(), std::slice::from_raw_parts(contents.cast(), len));
-    let structured = preview_format_has_builder(td.kind) != FALSE
-        && (!td.render_raw || preview_format_has_raw_builder(td.kind) != FALSE);
+    let structured = preview_format_has_builder(td.kind)
+        && (!td.render_raw || preview_format_has_raw_builder(td.kind));
     let mut input = PreviewInput {
-        path: td.full,
-        name: td.name,
+        path: CStr::from_ptr(td.full),
+        name: CStr::from_ptr(td.name),
         size: td.fsize,
         kind: td.kind,
-        head: contents.cast(),
-        head_len: len.min(FILE_SNIFF_BYTES),
-        text: null(),
-        text_len: 0,
-        text_truncated: FALSE,
+        head: std::slice::from_raw_parts(contents.cast::<u8>(), len.min(FILE_SNIFF_BYTES)),
+        text: None,
+        text_truncated: false,
         page: td.page,
-        fold: td.fold.cast(),
-        raw: td.render_raw as Gboolean,
+        fold: td.fold.as_ref(),
+        raw: td.render_raw,
         zoom: td.zoom,
-        whole: td.whole as Gboolean,
+        whole: td.whole,
     };
 
     if file_kind_is_media(td.kind) {
@@ -241,9 +239,12 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
                 Ok(local) => td.local = local.map_or(null_mut(), |l| crate::glib::strdup(&l)),
                 Err(e) => err = e.into_glib_ptr(),
             }
-            input.path = if !td.local.is_null() { td.local } else { td.full };
+            input.path = CStr::from_ptr(if !td.local.is_null() { td.local } else { td.full });
             if err.is_null() {
-                td.doc = preview_format_build(&input, cancellable.cast(), (&mut err as *mut *mut glib::GError).cast()).cast();
+                match preview_format_build(&input, cancel.as_ref()) {
+                    Ok(doc) => td.doc = doc.into_raw().cast(),
+                    Err(e) => err = e.map_or(null_mut(), |e| e.into_glib_ptr()),
+                }
             }
         }
         if td.doc.is_null() {
@@ -257,8 +258,10 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
                 }
                 len += n;
             }
-            let reason = if err.is_null() { null() } else { (*err).message as *const c_char };
-            td.doc = preview_format_hex_dump(td.name, td.kind, td.fsize, contents.cast(), len, reason).cast();
+            let reason = if err.is_null() { None } else { crate::glib::cstr((*err).message) };
+            td.doc = preview_format_hex_dump(CStr::from_ptr(td.name).to_bytes(), td.kind, td.fsize,
+                                             std::slice::from_raw_parts(contents.cast::<u8>(), len), reason)
+                .into_raw().cast();
         }
         if !err.is_null() {
             glib::g_error_free(err);
@@ -310,19 +313,17 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
 
     if structured {
         // Shown as plain text when the structured preview fails (invalid JSON...)
-        let text_len = CStr::from_ptr(td.utf8_text).to_bytes().len();
-        input.head = td.utf8_text.cast();
-        input.head_len = text_len.min(FILE_SNIFF_BYTES);
-        input.text = td.utf8_text;
-        input.text_len = text_len;
-        input.text_truncated = td.preview as Gboolean;
-        if preview_format_reads_file(&input) != FALSE {
+        let text = CStr::from_ptr(td.utf8_text);
+        input.head = &text.to_bytes()[..text.to_bytes().len().min(FILE_SNIFF_BYTES)];
+        input.text = Some(text);
+        input.text_truncated = td.preview;
+        if preview_format_reads_file(&input) {
             // remote: a copy to open
             td.local = preview_source_local(full, false, cancel.as_ref()).ok().flatten()
                 .map_or(null_mut(), |l| crate::glib::strdup(&l));
-            input.path = if !td.local.is_null() { td.local } else { td.full };
+            input.path = CStr::from_ptr(if !td.local.is_null() { td.local } else { td.full });
         }
-        td.doc = preview_format_build(&input, cancellable.cast(), null_mut()).cast();
+        td.doc = preview_format_build(&input, cancel.as_ref()).map_or(null_mut(), |d| d.into_raw().cast());
     }
     // Rendered documents are parsed here: the UI thread only puts them in the view
     if !td.render_raw && td.doc.is_null() {

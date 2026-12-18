@@ -6,7 +6,6 @@ use crate::support::ole_builder::{ob_put16, ob_put32, OleBuilder};
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{opt_text, shape_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR};
 use crate::support::{borrowed, cstr, tmp_dir, Suite};
-use glib::ffi::GError;
 use lookin::office::office97::office97_preview;
 use crate::support::utf8::utf8;
 use lookin::preview::preview_doc::OwnedDoc;
@@ -17,7 +16,6 @@ use lookin::preview::preview_doc::{preview_paragraph_parse, PreviewParagraph, Pr
 use lookin::preview::preview_formats::preview_format_build_file;
 use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "office97",
@@ -256,12 +254,14 @@ fn not_compound() {
     assert!(preview_file(path.path(), "broken.doc", 23, false).is_err());
 }
 
-fn build_file(path: &str, name: &str, raw: bool, kind: Option<&mut c_int>, err: &mut *mut GError) -> Option<Doc> {
-    let (p, n) = (cstr(path), cstr(name));
-    // SAFETY: C strings; NULL cancellable; NULL or outputs of ours; the
-    // document handed over
-    let d = unsafe { preview_format_build_file(p.as_ptr(), n.as_ptr(), 65536, raw.into(), null_mut(), kind.map_or(null_mut(), |k| k), (err as *mut *mut GError).cast()) };
-    (!d.is_null()).then(|| Doc::from_raw(d))
+fn build_file(path: &str, name: &str, raw: bool, kind: Option<&mut c_int>, err: &mut Option<glib::Error>) -> Option<Doc> {
+    match preview_format_build_file(path.as_bytes(), name.as_bytes(), 65536, raw, None, kind) {
+        Ok(d) => Some(Doc::from_raw(d.into_raw())),
+        Err(e) => {
+            *err = e;
+            None
+        }
+    }
 }
 
 fn fixture_path(name: &str) -> String {
@@ -271,11 +271,11 @@ fn fixture_path(name: &str) -> String {
 /// Preview of a fixture through the whole pipeline
 fn fixture(name: &str) -> Option<Doc> {
     let path = fixture_path(name);
-    let mut err = null_mut();
+    let mut err = None;
     let mut kind = FILE_KIND_TEXT;
     // Word documents: their text view (m), which the tests read
     let doc = build_file(&path, name, name.ends_with(".doc"), Some(&mut kind), &mut err);
-    assert!(err.is_null());
+    assert!(err.is_none());
     assert_eq!(kind, FILE_KIND_OLE);
     doc
 }
@@ -570,9 +570,9 @@ fn word6() {
 /// The default view of a Word document: its pages (Letter in this file)
 fn word_fixture_pages() {
     let path = fixture_path("report.doc");
-    let mut err = null_mut();
+    let mut err = None;
     let doc = build_file(&path, "report.doc", false, None, &mut err);
-    assert!(err.is_null());
+    assert!(err.is_none());
     let doc = doc.unwrap();
     assert!(doc.get().paged != 0);
     assert!(doc.text().starts_with("Quarterly Report\nWord 97-2003 document · Lookin UI test · "));
@@ -583,7 +583,7 @@ fn word_fixture_pages() {
     // Other compound files have no text view: the viewer shows their bytes
     let xls = fixture_path("budget.xls");
     assert!(build_file(&xls, "budget.xls", true, None, &mut err).is_none());
-    assert!(err.is_null());
+    assert!(err.is_none());
 }
 
 fn word_fixture() {

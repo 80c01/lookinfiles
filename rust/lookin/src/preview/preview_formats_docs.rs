@@ -5,7 +5,7 @@
 
 use super::{
     cprintf, get_contents, is_opendocument, new_mono, new_source, new_source_take, note_truncated_text, set_error, set_label_width, set_pages,
-    titled_body, Doc, GStr, PreviewInput, Table, IO_ERROR_INVALID_DATA, IO_ERROR_NOT_SUPPORTED, MAX_TEXT, SOURCE_HTML, SOURCE_MARKDOWN,
+    titled_body, Doc, GStr, RawInput, Table, IO_ERROR_INVALID_DATA, IO_ERROR_NOT_SUPPORTED, MAX_TEXT, SOURCE_HTML, SOURCE_MARKDOWN,
 };
 use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::formats::{
@@ -56,7 +56,7 @@ const ZLIB_FORMAT_GZIP: c_int = 1;
 
 // --- Certificates and keys ---
 
-pub(super) unsafe fn build_certificate(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_certificate(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let (data, len) = if !input.text.is_null() {
         // g_strndup(): the bytes after a NUL are NULs
         let text = std::slice::from_raw_parts(input.text.cast::<u8>(), input.text_len);
@@ -78,7 +78,7 @@ pub(super) unsafe fn build_certificate(input: &PreviewInput, _cancellable: *mut 
 
 // --- gettext catalogs ---
 
-pub(super) unsafe fn build_translation(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_translation(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let catalog = if !input.text.is_null() {
         let text = if input.text_len == 0 { &[][..] } else { std::slice::from_raw_parts(input.text.cast::<u8>(), input.text_len) };
         gettext_view::gettext_parse_po(text)
@@ -112,7 +112,7 @@ pub(super) unsafe fn build_translation(input: &PreviewInput, _cancellable: *mut 
 
 // --- SQLite databases, Apache Parquet ---
 
-pub(super) unsafe fn build_database(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_database(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let body = Doc::new();
     let path = glib::cstr(input.path).unwrap_or_default();
     if let Err(e) = sqlite_view::sqlite_view_append(&mut pd::DocWriter::from_raw(body.0), path, super::bytes(input.head, input.head_len)) {
@@ -134,7 +134,7 @@ unsafe fn give_error(error: *mut *mut c_void, e: gtk4::glib::Error) {
 }
 
 /// Apache Parquet: only the footer and the first pages are read
-pub(super) unsafe fn build_parquet(input: &PreviewInput, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_parquet(input: &RawInput, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     use gtk4::glib::translate::{from_glib_full, from_glib_none};
     let body = Doc::new();
     let file: gtk4::gio::File = from_glib_full(g_file_new_for_path(input.path).cast::<gtk4::gio::ffi::GFile>());
@@ -151,7 +151,7 @@ pub(super) unsafe fn build_parquet(input: &PreviewInput, cancellable: *mut c_voi
 // TRANSLATORS: a pangram of your language for the font sample
 fn font_sample() -> std::ffi::CString { tr("The quick brown fox jumps over the lazy dog") }
 
-pub(super) unsafe fn build_font(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_font(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     use gtk4::glib::translate::from_glib_full;
     let file: gtk4::gio::File = from_glib_full(g_file_new_for_path(input.path).cast::<gtk4::gio::ffi::GFile>());
     match font_info::font_info_read_file(&file) {
@@ -163,7 +163,7 @@ pub(super) unsafe fn build_font(input: &PreviewInput, _cancellable: *mut c_void,
     }
 }
 
-unsafe fn font_doc(input: &PreviewInput, info: &font_info::FontInfo) -> *mut PreviewDoc {
+unsafe fn font_doc(input: &RawInput, info: &font_info::FontInfo) -> *mut PreviewDoc {
     let doc = pd::preview_doc_new();
     pd::set_monospace(doc);
     let mut w = pd::DocWriter::from_raw(doc);
@@ -241,7 +241,7 @@ unsafe fn font_doc(input: &PreviewInput, info: &font_info::FontInfo) -> *mut Pre
 
 /// The text of the input, or the whole file when the text was cut (up to
 /// 32 MiB); none when the file cannot be read
-unsafe fn whole_text(input: &PreviewInput, error: *mut *mut c_void) -> Option<(Option<GStr>, *const c_char, usize)> {
+unsafe fn whole_text(input: &RawInput, error: *mut *mut c_void) -> Option<(Option<GStr>, *const c_char, usize)> {
     if input.text_truncated != 0 && !input.path.is_null() && input.size <= 32 * 1024 * 1024 {
         let (whole, len) = get_contents(input.path, error)?;
         let text = whole.ptr();
@@ -250,7 +250,7 @@ unsafe fn whole_text(input: &PreviewInput, error: *mut *mut c_void) -> Option<(O
     Some((None, input.text, input.text_len))
 }
 
-pub(super) unsafe fn build_rtf(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_rtf(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let Some((whole, text, len)) = whole_text(input, error) else { return null_mut() };
     let data = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
     let html = match rtf::rtf_to_html(data, MAX_TEXT) {
@@ -264,7 +264,7 @@ pub(super) unsafe fn build_rtf(input: &PreviewInput, _cancellable: *mut c_void, 
     new_source_take(SOURCE_HTML, html)
 }
 
-pub(super) unsafe fn build_ebook(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_ebook(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     match epub::epub_file_to_html(glib::cstr(input.path).unwrap_or_default(), MAX_TEXT) {
         Ok((html, _)) => new_source_take(SOURCE_HTML, glib::strdup(&html)),
         Err(e) => {
@@ -274,7 +274,7 @@ pub(super) unsafe fn build_ebook(input: &PreviewInput, _cancellable: *mut c_void
     }
 }
 
-pub(super) unsafe fn build_presentation(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_presentation(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let size = super::size_text(input.size);
     let drawn = if input.whole != 0 { c_uint::MAX } else { MAX_DRAWN };
     let (path, name) = (glib::cstr(input.path).unwrap_or_default(), glib::cstr(input.name).unwrap_or_default());
@@ -293,7 +293,7 @@ pub(super) unsafe fn build_presentation(input: &PreviewInput, _cancellable: *mut
 const SHEETS_SHOWN: c_uint = 3;
 const SHEET_ROWS: c_uint = 300;
 
-pub(super) unsafe fn build_spreadsheet(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_spreadsheet(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let path = glib::cstr(input.path).unwrap_or_default();
     let book = match spreadsheet::spreadsheet_read(path, SHEETS_SHOWN, SHEET_ROWS) {
         Ok(book) => book,
@@ -318,7 +318,7 @@ pub(super) unsafe fn build_spreadsheet(input: &PreviewInput, _cancellable: *mut 
 
 // --- Jupyter notebooks ---
 
-pub(super) unsafe fn build_notebook(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_notebook(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let Some((whole, text, len)) = whole_text(input, error) else { return null_mut() };
     let data = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
     let result = notebook::notebook_to_markdown(data);
@@ -369,7 +369,7 @@ unsafe fn gunzip_text(path: *const c_char, max: usize, error: *mut *mut c_void) 
     Some(GStr(glib::g_utf8_make_valid(data.as_ptr().cast(), len as isize)))
 }
 
-pub(super) unsafe fn build_manpage(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_manpage(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let unzipped;
     let (text, len) = if input.text.is_null() {
         let head = super::bytes(input.head, input.head_len);
@@ -396,7 +396,7 @@ pub(super) unsafe fn build_manpage(input: &PreviewInput, _cancellable: *mut c_vo
 
 // --- ELF executables, libraries, objects ---
 
-pub(super) unsafe fn build_elf(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_elf(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let info = match elf_info::elf_info_read_file(glib::cstr(input.path).unwrap_or_default()) {
         Ok(info) => info,
         Err(why) => {
@@ -459,7 +459,7 @@ unsafe fn mailbox_row(table: &Table, e: &MailBoxEntry, number: c_uint) {
 }
 
 /// An mbox: the message list (page 0), then one message per page
-unsafe fn build_mailbox(input: &PreviewInput, data: *const c_char, len: usize) -> *mut PreviewDoc {
+unsafe fn build_mailbox(input: &RawInput, data: *const c_char, len: usize) -> *mut PreviewDoc {
     let bytes = super::bytes(data, len);
     let mailbox = mail_box_scan(bytes);
     let entries = mailbox.as_ref().map_or(&[][..], |m| &m.entries[..]);
@@ -509,7 +509,7 @@ unsafe fn build_mailbox(input: &PreviewInput, data: *const c_char, len: usize) -
     doc
 }
 
-pub(super) unsafe fn build_mail(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_mail(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     // The raw bytes: the viewer's text is converted to UTF-8 already
     if input.path.is_null() {
         set_error(error, IO_ERROR_NOT_SUPPORTED, tr("no file").as_ptr());
@@ -553,7 +553,7 @@ pub(super) unsafe fn build_mail(input: &PreviewInput, _cancellable: *mut c_void,
 }
 
 /// A Thunderbird index (.msf)
-unsafe fn mork_doc(input: &PreviewInput) -> *mut PreviewDoc {
+unsafe fn mork_doc(input: &RawInput) -> *mut PreviewDoc {
     let doc = pd::preview_doc_new();
     let name = glib::cstr(input.name).unwrap_or_default();
     let mailbox = if name.len() > 4 { &name[..name.len() - 4] } else { name };
@@ -566,7 +566,7 @@ unsafe fn mork_doc(input: &PreviewInput) -> *mut PreviewDoc {
 
 // --- Office 97-2003 and other compound files, Word and OpenDocument ---
 
-pub(super) unsafe fn build_ole(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_ole(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let drawn = if input.whole != 0 { c_uint::MAX } else { MAX_DRAWN };
     let path = std::ffi::CStr::from_ptr(input.path);
     match office97_preview(path, glib::cstr(input.name).unwrap_or_default(), input.size, MAX_TEXT, input.zoom, drawn, input.raw != 0) {
@@ -578,7 +578,7 @@ pub(super) unsafe fn build_ole(input: &PreviewInput, _cancellable: *mut c_void, 
     }
 }
 
-pub(super) unsafe fn build_document(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_document(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     if !is_opendocument(input) {
         let size = super::size_text(input.size);
         let (path, name) = (glib::cstr(input.path).unwrap_or_default(), glib::cstr(input.name).unwrap_or_default());
@@ -616,7 +616,7 @@ pub(super) unsafe fn build_document(input: &PreviewInput, _cancellable: *mut c_v
 /// A parser that writes the preview of a file's bytes, or says why it cannot
 type AppendSafe = fn(&mut pd::DocWriter, &[u8]) -> Result<(), Vec<u8>>;
 
-unsafe fn build_binary_doc(input: &PreviewInput, label: std::ffi::CString, max_size: usize, append: AppendSafe,
+unsafe fn build_binary_doc(input: &RawInput, label: std::ffi::CString, max_size: usize, append: AppendSafe,
                                 error: *mut *mut c_void) -> *mut PreviewDoc {
     let contents = if input.size > max_size as i64 { None } else { get_contents(input.path, error) };
     let Some((data, len)) = contents else {
@@ -636,26 +636,26 @@ unsafe fn build_binary_doc(input: &PreviewInput, label: std::ffi::CString, max_s
     titled_body(input, label.as_ptr(), body.as_ptr()) // copied: body is freed here
 }
 
-pub(super) unsafe fn build_class(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_class(input: &RawInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
     build_binary_doc(input, tr("Java class file"), 16 * 1024 * 1024, class_info::class_info_append, e)
 }
 
-pub(super) unsafe fn build_wasm(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_wasm(input: &RawInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
     build_binary_doc(input, tr("WebAssembly binary"), 32 * 1024 * 1024, wasm_info::wasm_info_append, e)
 }
 
-pub(super) unsafe fn build_torrent(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_torrent(input: &RawInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
     build_binary_doc(input, tr("BitTorrent metainfo"), 16 * 1024 * 1024, torrent_info::torrent_info_append, e)
 }
 
-pub(super) unsafe fn build_pyc(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_pyc(input: &RawInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
     build_binary_doc(input, tr("Python bytecode"), 16 * 1024 * 1024, pyc_info::pyc_info_append, e)
 }
 
-pub(super) unsafe fn build_tfm(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_tfm(input: &RawInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
     build_binary_doc(input, tr("TeX font metric"), 16 * 1024 * 1024, tfm_info::tfm_info_append, e)
 }
 
-pub(super) unsafe fn build_pcap(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) unsafe fn build_pcap(input: &RawInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
     build_binary_doc(input, tr("Packet capture"), 32 * 1024 * 1024, pcap_info::pcap_info_append, e)
 }

@@ -14,14 +14,12 @@ use crate::core::file_types::{
     file_content_is_text, file_extension, file_kind_detect, file_kind_is_media, file_kind_is_text,
     file_kind_label, file_kind_of_path, BINARY, PARQUET, SNIFF_BYTES,
 };
-use crate::preview::preview_doc::preview_doc_free;
 use crate::preview::preview_formats::{preview_format_build_file, preview_format_has_builder};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_void, CStr, CString};
+use std::ffi::{c_int, CString};
 use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
 use std::time::Instant;
 
 /// Same text limit as the viewer reads for files up to PREVIEW_THRESHOLD
@@ -80,40 +78,24 @@ fn run_bench(files: &[PathBuf]) -> i32 {
     for path in files {
         let (cpath, name) = (c_path(path), c_name(path));
         let mut kind = file_kind_of_path(cpath.as_bytes(), name.as_bytes());
-        if preview_format_has_builder(kind) == 0 {
+        if !preview_format_has_builder(kind) {
             continue;
         }
-        let mut error: *mut c_void = null_mut();
         let t0 = Instant::now();
-        // SAFETY: C strings, no cancellable, kind and error to fill
-        let doc = unsafe {
-            preview_format_build_file(cpath.as_ptr(), name.as_ptr(), TEXT_LIMIT, 0, null_mut(), &mut kind, &mut error)
-        };
+        let doc = preview_format_build_file(cpath.to_bytes(), name.to_bytes(), TEXT_LIMIT, false, None, Some(&mut kind));
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         let budget = if file_kind_is_text(kind) { BUDGET_TEXT_MS } else { BUDGET_BINARY_MS };
         times[kind as usize].push(ms);
-        let failed = if doc.is_null() {
-            let message = if error.is_null() {
-                String::new()
-            } else {
-                // SAFETY: a GError set by the call
-                unsafe { CStr::from_ptr((*(error as *mut gtk4::glib::ffi::GError)).message) }.to_string_lossy().into_owned()
-            };
-            format!("  (failed: {message})")
-        } else {
-            String::new()
+        let failed = match &doc {
+            Err(error) => format!("  (failed: {})", error.as_ref().map_or("", |e| e.message())),
+            Ok(_) => String::new(),
         };
         println!("{:<14} {:>9.1}  {}{}", label(kind), ms, path.display(), failed);
         if ms > budget {
             println!("  OVER BUDGET: {ms:.1} ms > {budget:.0} ms");
             status = 1;
         }
-        if !error.is_null() {
-            // SAFETY: the GError of the call, freed once
-            unsafe { gtk4::glib::ffi::g_error_free(error.cast()) };
-        }
-        // SAFETY: the document of the call, or NULL
-        unsafe { preview_doc_free(doc) };
+        drop(doc);
     }
     println!("\n{:<14} {:>6} {:>9} {:>9}", "kind", "files", "p95 ms", "max ms");
     for (kind, t) in times.iter_mut().enumerate() {
@@ -132,7 +114,7 @@ fn kind_level(kind: c_int, text: bool) -> u32 {
     if kind == BINARY {
         return 0;
     }
-    if text || file_kind_is_media(kind) || preview_format_has_builder(kind) != 0 {
+    if text || file_kind_is_media(kind) || preview_format_has_builder(kind) {
         return 1; // at least a summary or the text itself
     }
     0 // known binary format without a builder: hex dump

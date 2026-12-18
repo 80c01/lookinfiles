@@ -5,7 +5,7 @@ use lookin::preview::preview_doc::{preview_doc_fold_find, preview_doc_free, Prev
 use lookin::preview::preview_formats::*;
 use std::ffi::{c_int, CStr};
 use std::path::Path;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "preview_formats",
@@ -62,8 +62,6 @@ const FILE_KIND_PARQUET: c_int = 40;
 // PreviewDocFormat (preview/preview_doc.rs)
 const PREVIEW_DOC_TEXT: c_int = 0;
 use lookin::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
-/// G_IO_ERROR_NOT_SUPPORTED (gio/gioenums.h)
-use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED;
 
 /// A PreviewDoc freed when dropped (g_autoptr(PreviewDoc))
 struct Doc(*mut PreviewDoc);
@@ -99,16 +97,43 @@ impl Doc {
 }
 
 fn has_builder(kind: c_int) -> bool {
-    preview_format_has_builder(kind) != 0
+    preview_format_has_builder(kind)
 }
 
 fn has_raw_builder(kind: c_int) -> bool {
-    preview_format_has_raw_builder(kind) != 0
+    preview_format_has_raw_builder(kind)
 }
 
-fn input() -> PreviewInput {
-    // SAFETY: plain data, all zero ({...} designated initializers)
-    unsafe { std::mem::zeroed() }
+/// An input of path, name and kind, the rest zero ({...} designated
+/// initializers)
+fn input<'a>(path: &'a CStr, name: &'a CStr, kind: c_int) -> PreviewInput<'a> {
+    PreviewInput {
+        path,
+        name,
+        size: 0,
+        kind,
+        head: &[],
+        text: None,
+        text_truncated: false,
+        page: 0,
+        fold: None,
+        raw: false,
+        zoom: 0.0,
+        whole: false,
+    }
+}
+
+/// A built document, NULL on failure
+fn doc_of(result: Result<lookin::preview::preview_doc::OwnedDoc, Option<glib::Error>>, error: Option<&mut Option<glib::Error>>) -> Doc {
+    match result {
+        Ok(doc) => Doc(doc.into_raw()),
+        Err(e) => {
+            if let Some(error) = error {
+                *error = e;
+            }
+            Doc(null_mut())
+        }
+    }
 }
 
 fn registry() {
@@ -116,28 +141,13 @@ fn registry() {
     assert!(has_builder(FILE_KIND_DOCUMENT));
     assert!(!has_builder(FILE_KIND_TEXT));
     assert!(!has_builder(FILE_KIND_IMAGE));
-    let mut inp = input();
-    inp.path = c"/nonexistent".as_ptr();
-    inp.name = c"x".as_ptr();
-    inp.kind = FILE_KIND_TEXT;
-    let mut error: *mut glib::ffi::GError = null_mut();
-    // SAFETY: an input of static strings, an error location
-    unsafe {
-        assert!(preview_format_build(&inp, null_mut(), (&mut error as *mut *mut glib::ffi::GError).cast()).is_null());
-        assert!(!error.is_null());
-        assert_eq!((*error).domain, gio::ffi::g_io_error_quark());
-        assert_eq!((*error).code, G_IO_ERROR_NOT_SUPPORTED);
-        glib::ffi::g_error_free(error);
-    }
+    let inp = input(c"/nonexistent", c"x", FILE_KIND_TEXT);
+    let error = preview_format_build(&inp, None).err().flatten().expect("an error");
+    assert!(error.matches(gio::IOErrorEnum::NotSupported));
 }
 
 fn hex(name: &str, kind: c_int, size: i64, data: &[u8], reason: Option<&str>) -> Doc {
-    let (n, r) = (cstr(name), reason.map(cstr));
-    // SAFETY: C strings or NULL, data of len bytes (NULL when empty)
-    Doc(unsafe {
-        preview_format_hex_dump(n.as_ptr(), kind, size, if data.is_empty() { null() } else { data.as_ptr() }, data.len(),
-                                r.as_ref().map_or(null(), |r| r.as_ptr()))
-    })
+    Doc(preview_format_hex_dump(name.as_bytes(), kind, size, data, reason.map(str::as_bytes)).into_raw())
 }
 
 fn hex_dump() {
@@ -152,18 +162,13 @@ fn hex_dump() {
 }
 
 /// preview_format_build_file(); kind and error filled when given
-fn build_file(path: &str, name: &str, limit: usize, raw: bool, kind: Option<&mut c_int>, error: Option<&mut *mut glib::ffi::GError>) -> Doc {
-    let (p, n) = (cstr(path), cstr(name));
-    // SAFETY: C strings, NULL or out locations
-    Doc(unsafe {
-        preview_format_build_file(p.as_ptr(), n.as_ptr(), limit, raw.into(), null_mut(), kind.map_or(null_mut(), |k| k as *mut c_int),
-                                  error.map_or(null_mut(), |e| (e as *mut *mut glib::ffi::GError).cast()))
-    })
+fn build_file(path: &str, name: &str, limit: usize, raw: bool, kind: Option<&mut c_int>, error: Option<&mut Option<glib::Error>>) -> Doc {
+    doc_of(preview_format_build_file(path.as_bytes(), name.as_bytes(), limit, raw, None, kind), error)
 }
 
-fn no_error(error: *mut glib::ffi::GError) {
-    // SAFETY: NULL or an error
-    assert!(error.is_null(), "{:?}", unsafe { crate::support::borrowed((*error).message) });
+#[track_caller]
+fn no_error(error: &Option<glib::Error>) {
+    assert!(error.is_none(), "{:?}", error.as_ref().map(|e| e.message().to_owned()));
 }
 
 fn elf() {
@@ -172,9 +177,9 @@ fn elf() {
         return;
     }
     let mut kind = FILE_KIND_TEXT;
-    let mut error = null_mut();
+    let mut error = None;
     let doc = build_file("/bin/true", "true", 0, false, Some(&mut kind), Some(&mut error));
-    no_error(error);
+    no_error(&error);
     assert_eq!(kind, FILE_KIND_EXECUTABLE);
     assert!(doc.text().starts_with("true\n"));
     assert!(doc.text().contains("Architecture"));
@@ -183,10 +188,10 @@ fn elf() {
 fn word_document() {
     let path = "tests/ui/fixtures/report.docx";
     let mut kind = FILE_KIND_TEXT;
-    let mut error = null_mut();
+    let mut error = None;
     // The text view (m)
     let doc = build_file(path, "report.docx", 0, true, Some(&mut kind), Some(&mut error));
-    no_error(error);
+    no_error(&error);
     assert_eq!(kind, FILE_KIND_DOCUMENT);
     assert_eq!(doc.d().format, PREVIEW_DOC_TEXT);
     assert!(doc.d().paged == 0);
@@ -196,7 +201,7 @@ fn word_document() {
     assert!(has_raw_builder(FILE_KIND_DOCUMENT));
     // The default view: its pages
     let pages = build_file(path, "report.docx", 0, false, None, Some(&mut error));
-    no_error(error);
+    no_error(&error);
     assert!(pages.d().paged != 0);
     assert!(pages.text().starts_with("Quarterly Report\nWord document · Lookin UI test · "));
     assert!(pages.text().contains("Page 1 of "));
@@ -204,10 +209,10 @@ fn word_document() {
     assert!(pages.n_images() >= 1);
     // OpenDocument text: pages, and its HTML as text view
     let odt = build_file("tests/fixtures/preview/report.odt", "report.odt", 0, false, None, Some(&mut error));
-    no_error(error);
+    no_error(&error);
     assert!(odt.d().paged != 0);
     let odt_text = build_file("tests/fixtures/preview/report.odt", "report.odt", 0, true, None, Some(&mut error));
-    no_error(error);
+    no_error(&error);
     assert_eq!(odt_text.d().format, PREVIEW_DOC_HTML);
     assert!(odt_text.text().contains("<h1>Quarterly report</h1>"));
 }
@@ -216,9 +221,9 @@ fn word_document() {
 fn build_fixture(name: &str, expected: c_int) -> Doc {
     let path = Path::new("tests").join("fixtures").join("preview").join(name);
     let mut kind = FILE_KIND_TEXT;
-    let mut error = null_mut();
+    let mut error = None;
     let doc = build_file(path.to_str().unwrap(), name, 512 * 1024, false, Some(&mut kind), Some(&mut error));
-    no_error(error);
+    no_error(&error);
     assert_eq!(kind, expected);
     assert!(!doc.0.is_null());
     doc
@@ -248,18 +253,12 @@ fn json() {
     let json_len = json_text.len();
     json_text.push(0); // NUL-terminated, as g_file_get_contents() gives it
     let jp = cstr(json_path.to_str().unwrap());
-    let mut raw_in = input();
-    raw_in.path = jp.as_ptr();
-    raw_in.name = c"sample.json".as_ptr();
+    let mut raw_in = input(&jp, c"sample.json", FILE_KIND_JSON);
     raw_in.size = json_len as i64;
-    raw_in.kind = FILE_KIND_JSON;
-    raw_in.head = json_text.as_ptr();
-    raw_in.head_len = json_len;
-    raw_in.text = json_text.as_ptr().cast();
-    raw_in.text_len = json_len;
-    raw_in.raw = 1;
-    // SAFETY: an input whose strings and bytes outlive the call
-    let raw = Doc(unsafe { preview_format_build(&raw_in, null_mut(), null_mut()) });
+    raw_in.head = &json_text[..json_len];
+    raw_in.text = Some(CStr::from_bytes_with_nul(&json_text).unwrap());
+    raw_in.raw = true;
+    let raw = doc_of(preview_format_build(&raw_in, None), None);
     assert!(raw.text().starts_with("Object · 10 keys\n\n{\n  \"name\": \"lookin-demo\",\n"));
     drop(raw);
     let lines = build_fixture("events.jsonl", FILE_KIND_JSON);
@@ -414,12 +413,10 @@ fn damaged_document() {
     let dir = tmp_dir();
     let path = dir.join("broken.docx");
     std::fs::write(&path, b"PK\x03\x04garbage").unwrap();
-    let mut error = null_mut();
+    let mut error = None;
     let doc = build_file(path.to_str().unwrap(), "broken.docx", 0, false, None, Some(&mut error));
     assert!(doc.0.is_null());
-    assert!(!error.is_null());
-    // SAFETY: the error set above
-    unsafe { glib::ffi::g_error_free(error) };
+    assert!(error.is_some());
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_dir(&dir);
 }
