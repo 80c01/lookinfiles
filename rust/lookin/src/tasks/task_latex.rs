@@ -108,7 +108,7 @@ unsafe fn add_candidates(dir: *const c_char, prefix: &[u8], skip: *const c_char,
         }
         let path = build(dir, entry.as_ptr());
         let text = if cstr(path.as_ptr()) != cstr(skip) { read_text(path.as_ptr()) } else { None };
-        if let Some(text) = text.filter(|t| latex_root_is_main(t.as_ptr()) != 0) {
+        if let Some(text) = text.filter(|t| latex_root_is_main(t.to_bytes())) {
             c.names.push(cstring(&[prefix, entry.as_bytes()].concat()));
             c.texts.push(text);
             c.stems.push(stem.to_owned());
@@ -123,20 +123,19 @@ pub unsafe extern "C" fn task_latex_root(path: *const c_char) -> *mut c_char {
     let Some(own) = read_text(path) else { return null_mut() };
     let dir = owned(glib::g_path_get_dirname(path)).unwrap_or_default();
     let mut root: *mut c_char = null_mut();
-    let magic = latex_root_magic(own.as_ptr());
-    if !magic.is_null() {
-        root = g_canonicalize_filename(magic, dir.as_ptr());
+    if let Some(magic) = latex_root_magic(own.to_bytes()) {
+        let magic = cstring(&magic);
+        root = g_canonicalize_filename(magic.as_ptr(), dir.as_ptr());
         if vfs_file_test(root, FILE_TEST_IS_REGULAR) == 0 && !cstr(root).unwrap_or_default().ends_with(b".tex") {
             let with_ext = glib::strdup(&[cstr(root).unwrap_or_default(), b".tex"].concat());
             glib::g_free(root.cast());
             root = with_ext;
         }
-        glib::g_free(magic.cast());
         if vfs_file_test(root, FILE_TEST_IS_REGULAR) == 0 {
             glib::g_free(root.cast());
             root = null_mut();
         }
-    } else if latex_root_is_main(own.as_ptr()) != 0 {
+    } else if latex_root_is_main(own.to_bytes()) {
         root = glib::strdup(p);
     } else {
         // A chapter: the document of its folder or of the one above that
@@ -154,11 +153,11 @@ pub unsafe extern "C" fn task_latex_root(path: *const c_char) -> *mut c_char {
         if c.names.is_empty() && parent != dir && mount.as_ref() != Some(&dir) {
             add_candidates(parent.as_ptr(), b"../", path, &stem_up, &mut c);
         }
-        let ptrs = |v: &Vec<CString>| v.iter().map(|s| s.as_ptr()).collect::<Vec<_>>();
-        let (names, texts, stems) = (ptrs(&c.names), ptrs(&c.texts), ptrs(&c.stems));
-        let i = latex_root_choose(names.as_ptr(), texts.as_ptr(), stems.as_ptr(), names.len() as u32);
+        let candidates: Vec<(&[u8], &[u8], &[u8])> =
+            c.names.iter().zip(&c.texts).zip(&c.stems).map(|((n, t), s)| (n.to_bytes(), t.to_bytes(), s.to_bytes())).collect();
+        let i = latex_root_choose(&candidates);
         if i >= 0 {
-            root = g_canonicalize_filename(names[i as usize], dir.as_ptr());
+            root = g_canonicalize_filename(c.names[i as usize].as_ptr(), dir.as_ptr());
         }
     }
     root
@@ -203,12 +202,12 @@ pub unsafe extern "C" fn task_latex_tasks(root: *const c_char) -> *mut GPtrArray
     let dir = owned(glib::g_path_get_dirname(root)).unwrap_or_default();
     let name = owned(g_path_get_basename(root)).unwrap_or_default();
     let text = read_text(root);
-    let engine = latex_root_engine(text.as_ref().map_or(c"".as_ptr(), |t| t.as_ptr()));
+    let engine = latex_root_engine(text.as_ref().map_or(&b""[..], |t| t.to_bytes()));
     // On a remote machine latexmk is run there (TeX Live has it)
     let remote = vfs_is_remote(root) != 0;
     let latexmk = if remote { Some(c"latexmk".to_owned()) } else { owned(g_find_program_in_path(c"latexmk".as_ptr())) };
     let tectonic = if latexmk.is_none() { owned(g_find_program_in_path(c"tectonic".as_ptr())) } else { None };
-    let engine_name = CStr::from_ptr(latex_root_engine_name(engine));
+    let engine_name = latex_root_engine_name(engine);
     let tex = if latexmk.is_none() && tectonic.is_none() { owned(g_find_program_in_path(engine_name.as_ptr())) } else { None };
     let (interaction, file_line, synctex) = (c"-interaction=nonstopmode", c"-file-line-error", c"-synctex=1");
     if let Some(latexmk) = latexmk {

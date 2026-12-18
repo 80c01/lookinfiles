@@ -1,9 +1,8 @@
 //! latex_root: the main document of a LaTeX file.
 
-use crate::support::{borrowed, cstr, owned, CStrv, Suite};
+use crate::support::Suite;
 use lookin::latex::latex_root::*;
 use std::ffi::c_int;
-use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "latex_root",
@@ -12,33 +11,26 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// LatexEngine (latex/latex_root.rs)
-const LATEX_ENGINE_PDFLATEX: c_int = 0;
-const LATEX_ENGINE_XELATEX: c_int = 1;
-const LATEX_ENGINE_LUALATEX: c_int = 2;
+const LATEX_ENGINE_PDFLATEX: c_int = PDFLATEX;
+const LATEX_ENGINE_XELATEX: c_int = XELATEX;
+const LATEX_ENGINE_LUALATEX: c_int = LUALATEX;
 
 fn root_magic(text: &str) -> Option<String> {
-    let t = cstr(text);
-    // SAFETY: a C string; the result is handed over
-    unsafe { owned(latex_root_magic(t.as_ptr())) }
+    latex_root_magic(text.as_bytes()).map(|m| String::from_utf8(m).unwrap())
 }
 
 fn main_doc(text: &str) -> bool {
-    let t = cstr(text);
-    // SAFETY: a C string
-    unsafe { latex_root_is_main(t.as_ptr()) != 0 }
+    latex_root_is_main(text.as_bytes())
 }
 
 fn engine_of(text: &str) -> c_int {
-    let t = cstr(text);
-    // SAFETY: a C string
-    unsafe { latex_root_engine(t.as_ptr()) }
+    latex_root_engine(text.as_bytes())
 }
 
 fn choose_of(names: &[&str], texts: &[&str], stems: &[&str], n: u32) -> c_int {
-    let (a, b, c) = (CStrv::new(names), CStrv::new(texts), CStrv::new(stems));
-    // SAFETY: arrays of at least n strings (n is never more than their length)
-    unsafe { latex_root_choose(a.as_ptr(), b.as_ptr(), c.as_ptr(), n) }
+    let candidates: Vec<(&[u8], &[u8], &[u8])> =
+        (0..n as usize).map(|i| (names[i].as_bytes(), texts[i].as_bytes(), stems[i].as_bytes())).collect();
+    latex_root_choose(&candidates)
 }
 
 fn magic() {
@@ -46,8 +38,6 @@ fn magic() {
     assert_eq!(root_magic("  %!TeX root=main.tex\n").as_deref(), Some("main.tex"));
     assert_eq!(root_magic("\\section{Intro}\n% a comment\n"), None);
     assert_eq!(root_magic("% !TEX root =\n"), None);
-    // SAFETY: NULL is allowed
-    assert!(unsafe { latex_root_magic(null()) }.is_null());
 }
 
 fn is_main() {
@@ -56,8 +46,7 @@ fn is_main() {
     assert!(!main_doc("% \\documentclass{article}\n\\section{A}\n"));
     assert!(!main_doc("100\\% \\documentclassx\n"));
     assert!(main_doc("100\\% done\n\\documentclass{article}\n"));
-    // SAFETY: NULL is allowed
-    assert!(unsafe { latex_root_is_main(null()) } == 0);
+    assert!(!main_doc(""));
 }
 
 fn engine() {
@@ -68,11 +57,8 @@ fn engine() {
     assert_eq!(engine_of("\\usepackage{amsmath, unicode-math}\n"), LATEX_ENGINE_XELATEX);
     assert_eq!(engine_of("\\usepackage{luacode}\n"), LATEX_ENGINE_LUALATEX);
     assert_eq!(engine_of("% \\usepackage{fontspec}\n\\usepackage{fontspecx}\n"), LATEX_ENGINE_PDFLATEX);
-    // SAFETY: static strings
-    unsafe {
-        assert_eq!(borrowed(latex_root_engine_name(LATEX_ENGINE_XELATEX)), Some("xelatex"));
-        assert_eq!(borrowed(latex_root_engine_name(LATEX_ENGINE_PDFLATEX)), Some("pdflatex"));
-    }
+    assert_eq!(latex_root_engine_name(LATEX_ENGINE_XELATEX), c"xelatex");
+    assert_eq!(latex_root_engine_name(LATEX_ENGINE_PDFLATEX), c"pdflatex");
 }
 
 fn choose() {
@@ -93,8 +79,7 @@ fn choose() {
     // None fits
     let two = ["a.tex", "b.tex"];
     assert_eq!(choose_of(&two, &texts, &other, 2), -1);
-    // SAFETY: NULL arrays of no item
-    assert_eq!(unsafe { latex_root_choose(null(), null(), null(), 0) }, -1);
+    assert_eq!(latex_root_choose(&[]), -1);
 
     // \input forms: with ./ and .tex, without braces; not in a comment
     let up = ["../thesis.tex", "../main.tex"];

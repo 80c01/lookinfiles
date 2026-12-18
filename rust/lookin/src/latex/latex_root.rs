@@ -1,11 +1,14 @@
 //! The main document of a LaTeX file (latex/latex_root.rs)
 
-use crate::glib::{self, cstr, strdup, Gboolean};
-use std::ffi::{c_char, c_int, c_uint};
+#![forbid(unsafe_code)]
 
-const PDFLATEX: c_int = 0;
-const XELATEX: c_int = 1;
-const LUALATEX: c_int = 2;
+use crate::glib;
+use std::ffi::{c_int, CStr};
+
+/// LatexEngine
+pub const PDFLATEX: c_int = 0;
+pub const XELATEX: c_int = 1;
+pub const LUALATEX: c_int = 2;
 
 /// Magic comments are read in the first lines only
 const MAGIC_LINES: usize = 20;
@@ -178,58 +181,48 @@ fn includes(t: &[u8], stem: &[u8]) -> bool {
     false
 }
 
-/// # Safety
-/// `text` is NULL or a C string.
-pub unsafe extern "C" fn latex_root_magic(text: *const c_char) -> *mut c_char {
-    cstr(text).and_then(|t| magic_value(t, b"root")).map_or(std::ptr::null_mut(), |v| strdup(&v))
+/// The file named by a "% !TEX root = file" comment
+pub fn latex_root_magic(text: &[u8]) -> Option<Vec<u8>> {
+    magic_value(text, b"root")
 }
 
-/// # Safety
-/// `text` is NULL or a C string.
-pub unsafe extern "C" fn latex_root_is_main(text: *const c_char) -> Gboolean {
-    cstr(text).is_some_and(|text| {
-        let t = uncommented(text);
-        uses_command(&t, b"\\documentclass") || uses_command(&t, b"\\documentstyle")
-    }) as Gboolean
+/// Whether text is a main document (\documentclass)
+pub fn latex_root_is_main(text: &[u8]) -> bool {
+    let t = uncommented(text);
+    uses_command(&t, b"\\documentclass") || uses_command(&t, b"\\documentstyle")
 }
 
-/// # Safety
-/// `text` is NULL or a C string.
-pub unsafe extern "C" fn latex_root_engine(text: *const c_char) -> c_int {
-    engine(cstr(text))
+/// The engine (PDFLATEX...) text asks for
+pub fn latex_root_engine(text: &[u8]) -> c_int {
+    engine(Some(text))
 }
 
-pub extern "C" fn latex_root_engine_name(engine: c_int) -> *const c_char {
+/// The program of an engine
+pub fn latex_root_engine_name(engine: c_int) -> &'static CStr {
     match engine {
         XELATEX => c"xelatex",
         LUALATEX => c"lualatex",
         _ => c"pdflatex",
     }
-    .as_ptr()
 }
 
-/// # Safety
-/// `names` and `texts` hold n entries, `stems` is NULL or holds n entries;
-/// entries are NULL or C strings (names are not NULL).
-pub unsafe extern "C" fn latex_root_choose(names: *const *const c_char, texts: *const *const c_char, stems: *const *const c_char, n: c_uint) -> c_int {
+/// The main document of a chapter among candidates (name, text, stem of
+/// the chapter): the one that includes it, else the only one, else
+/// main.tex; -1 when none fits
+pub fn latex_root_choose(candidates: &[(&[u8], &[u8], &[u8])]) -> c_int {
     let (mut including, mut main_tex) = (-1, -1);
-    for i in 0..n as usize {
-        let Some(text) = cstr(*texts.add(i)) else { continue };
+    for (i, &(name, text, stem)) in candidates.iter().enumerate() {
         let t = uncommented(text);
-        if including < 0 && !stems.is_null() {
-            if let Some(stem) = cstr(*stems.add(i)) {
-                if includes(&t, stem) {
-                    including = i as c_int;
-                }
-            }
+        if including < 0 && includes(&t, stem) {
+            including = i as c_int;
         }
-        if main_tex < 0 && glib::basename(cstr(*names.add(i)).unwrap_or_default()) == b"main.tex" {
+        if main_tex < 0 && glib::basename(name) == b"main.tex" {
             main_tex = i as c_int;
         }
     }
     if including >= 0 {
         including
-    } else if n == 1 {
+    } else if candidates.len() == 1 {
         0
     } else {
         main_tex
