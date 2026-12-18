@@ -4,7 +4,6 @@
 use crate::support::gif_writer::{gif_begin, gif_frame, put_byte, PALETTE};
 use crate::support::{owned, Suite};
 use lookin::media::gif_decoder::*;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "gif_decoder",
@@ -22,69 +21,56 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-fn bytes_of(data: &[u8]) -> *mut glib::ffi::GBytes {
-    // SAFETY: a copy of data
-    unsafe { glib::ffi::g_bytes_new(data.as_ptr().cast(), data.len()) }
+fn decoder(data: &[u8]) -> Result<GifDecoder, glib::Error> {
+    GifDecoder::new(&glib::Bytes::from(data))
 }
 
-fn decoder(data: &[u8], err: *mut *mut glib::ffi::GError) -> *mut GifDecoder {
-    let bytes = bytes_of(data);
-    // SAFETY: a GBytes (the decoder keeps its own reference), NULL or an
-    // error location
-    unsafe {
-        let gif = gif_decoder_new(bytes.cast(), err.cast());
-        glib::ffi::g_bytes_unref(bytes);
-        gif
+fn gif_end(mut a: Vec<u8>) -> GifDecoder {
+    put_byte(&mut a, 0x3B);
+    decoder(&a).expect("a decoder")
+}
+
+fn width(gif: &GifDecoder) -> i32 {
+    gif.width()
+}
+
+fn height(gif: &GifDecoder) -> i32 {
+    gif.height()
+}
+
+fn frame_count(gif: &GifDecoder) -> u32 {
+    gif.frame_count()
+}
+
+fn play_count(gif: &GifDecoder) -> u32 {
+    gif.play_count()
+}
+
+fn next(gif: &mut GifDecoder, delay: Option<&mut u32>) -> bool {
+    match gif.next_frame() {
+        Some(d) => {
+            if let Some(delay) = delay {
+                *delay = d;
+            }
+            true
+        }
+        None => false,
     }
 }
 
-fn gif_end(mut a: Vec<u8>) -> *mut GifDecoder {
-    put_byte(&mut a, 0x3B);
-    let mut err: *mut glib::ffi::GError = null_mut();
-    let gif = decoder(&a, &mut err);
-    assert!(err.is_null());
-    assert!(!gif.is_null());
-    gif
+fn free(gif: GifDecoder) {
+    drop(gif);
 }
 
-fn width(gif: *mut GifDecoder) -> i32 {
-    // SAFETY: a live decoder
-    unsafe { gif_decoder_get_width(gif) }
-}
-
-fn height(gif: *mut GifDecoder) -> i32 {
-    // SAFETY: a live decoder
-    unsafe { gif_decoder_get_height(gif) }
-}
-
-fn frame_count(gif: *mut GifDecoder) -> u32 {
-    // SAFETY: a live decoder
-    unsafe { gif_decoder_get_frame_count(gif) }
-}
-
-fn play_count(gif: *mut GifDecoder) -> u32 {
-    // SAFETY: a live decoder
-    unsafe { gif_decoder_get_play_count(gif) }
-}
-
-fn next(gif: *mut GifDecoder, delay: Option<&mut u32>) -> bool {
-    // SAFETY: a live decoder, NULL or a delay to fill
-    unsafe { gif_decoder_next_frame(gif, delay.map_or(null_mut(), |d| d as *mut u32)) != 0 }
-}
-
-fn free(gif: *mut GifDecoder) {
-    // SAFETY: a decoder of gif_decoder_new()
-    unsafe { gif_decoder_free(gif) };
-}
-
-fn canvas(gif: *mut GifDecoder) -> &'static [u8] {
-    let n = (width(gif) * height(gif) * 4) as usize;
-    // SAFETY: the RGBA canvas of a live decoder, width x height pixels
-    unsafe { std::slice::from_raw_parts(gif_decoder_get_canvas(gif), n) }
+fn canvas(gif: &GifDecoder) -> &[u8] {
+    let n = (width(&gif) * height(&gif) * 4) as usize;
+    let c = gif.canvas();
+    assert_eq!(c.len(), n);
+    c
 }
 
 /// Colour index drawn at x, y: 0..3, or -1 if transparent
-fn pixel_at(gif: *mut GifDecoder, x: i32, y: i32) -> i32 {
+fn pixel_at(gif: &GifDecoder, x: i32, y: i32) -> i32 {
     let at = ((y * width(gif) + x) * 4) as usize;
     let p = &canvas(gif)[at..at + 4];
     if p[3] == 0 {
@@ -102,35 +88,30 @@ fn pixel_at(gif: *mut GifDecoder, x: i32, y: i32) -> i32 {
 // --- Tests ---
 
 fn not_a_gif() {
-    let mut err: *mut glib::ffi::GError = null_mut();
-    assert!(decoder(b"\x89PNG\r\n\x1a\nxxxxxxxxxx", &mut err).is_null());
-    assert!(!err.is_null());
-    // SAFETY: the error set above
-    unsafe { glib::ffi::g_clear_error(&mut err) };
+    let err = decoder(b"\x89PNG\r\n\x1a\nxxxxxxxxxx").err().expect("an error");
+    assert!(!err.message().is_empty());
 
     // Zero-sized canvas
-    assert!(decoder(b"GIF89a\0\0\0\0\0\0\0;", &mut err).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { glib::ffi::g_clear_error(&mut err) };
+    assert!(decoder(b"GIF89a\0\0\0\0\0\0\0;").is_err());
 }
 
 fn single_frame() {
     let idx: [u8; 6] = [0, 1, 2, 3, 2, 1];
     let mut a = gif_begin(3, 2, -1);
     gif_frame(&mut a, 0, 0, 3, 2, &idx, 0, -1, 0);
-    let gif = gif_end(a);
-    assert_eq!(width(gif), 3);
-    assert_eq!(height(gif), 2);
-    assert_eq!(frame_count(gif), 1);
-    assert_eq!(play_count(gif), 1);
+    let mut gif = gif_end(a);
+    assert_eq!(width(&gif), 3);
+    assert_eq!(height(&gif), 2);
+    assert_eq!(frame_count(&gif), 1);
+    assert_eq!(play_count(&gif), 1);
     let mut delay = 0;
-    assert!(next(gif, Some(&mut delay)));
+    assert!(next(&mut gif, Some(&mut delay)));
     assert_eq!(delay, 100); // 0 cs is shown 100 ms
     for i in 0..6 {
-        assert_eq!(pixel_at(gif, i % 3, i / 3), idx[i as usize] as i32);
+        assert_eq!(pixel_at(&gif, i % 3, i / 3), idx[i as usize] as i32);
     }
-    assert!(!next(gif, Some(&mut delay)));
-    assert!(!next(gif, Some(&mut delay)));
+    assert!(!next(&mut gif, Some(&mut delay)));
+    assert!(!next(&mut gif, Some(&mut delay)));
     free(gif);
 }
 
@@ -140,12 +121,12 @@ fn long_stream() {
     let idx: Vec<u8> = (0..w * h).map(|i| ((i * 7 + i / 13) % 4) as u8).collect();
     let mut a = gif_begin(w, h, -1);
     gif_frame(&mut a, 0, 0, w, h, &idx, 0, -1, 4);
-    let gif = gif_end(a);
+    let mut gif = gif_end(a);
     let mut delay = 0;
-    assert!(next(gif, Some(&mut delay)));
+    assert!(next(&mut gif, Some(&mut delay)));
     assert_eq!(delay, 40);
     for i in 0..w * h {
-        assert_eq!(pixel_at(gif, (i % w) as i32, (i / w) as i32), idx[i as usize] as i32);
+        assert_eq!(pixel_at(&gif, (i % w) as i32, (i / w) as i32), idx[i as usize] as i32);
     }
     free(gif);
 }
@@ -160,32 +141,32 @@ fn disposal() {
     gif_frame(&mut a, 1, 0, 2, 1, &two_green, 3, -1, 5); // then restore previous
     gif_frame(&mut a, 2, 0, 2, 1, &blue_hole, 2, 0, 5); // then clear its area
     gif_frame(&mut a, 0, 0, 1, 1, &two_green, 0, -1, 5);
-    let gif = gif_end(a);
-    assert_eq!(frame_count(gif), 4);
-    assert_eq!(play_count(gif), 0); // forever
+    let mut gif = gif_end(a);
+    assert_eq!(frame_count(&gif), 4);
+    assert_eq!(play_count(&gif), 0); // forever
 
-    assert!(next(gif, None));
+    assert!(next(&mut gif, None));
     for x in 0..4 {
-        assert_eq!(pixel_at(gif, x, 0), 1);
+        assert_eq!(pixel_at(&gif, x, 0), 1);
     }
-    assert!(next(gif, None));
+    assert!(next(&mut gif, None));
     let f2 = [1, 2, 2, 1];
     for x in 0..4 {
-        assert_eq!(pixel_at(gif, x, 0), f2[x as usize]);
+        assert_eq!(pixel_at(&gif, x, 0), f2[x as usize]);
     }
     // Frame 2 restored: red again, then blue at 2, transparent pixel keeps red
-    assert!(next(gif, None));
+    assert!(next(&mut gif, None));
     let f3 = [1, 1, 3, 1];
     for x in 0..4 {
-        assert_eq!(pixel_at(gif, x, 0), f3[x as usize]);
+        assert_eq!(pixel_at(&gif, x, 0), f3[x as usize]);
     }
     // Frame 3's area cleared to transparent, green drawn at 0
-    assert!(next(gif, None));
+    assert!(next(&mut gif, None));
     let f4 = [2, 1, -1, -1];
     for x in 0..4 {
-        assert_eq!(pixel_at(gif, x, 0), f4[x as usize]);
+        assert_eq!(pixel_at(&gif, x, 0), f4[x as usize]);
     }
-    assert!(!next(gif, None));
+    assert!(!next(&mut gif, None));
     free(gif);
 }
 
@@ -195,16 +176,16 @@ fn clipping() {
     let mut a = gif_begin(4, 4, 1);
     gif_frame(&mut a, 2, 2, 3, 3, &idx, 0, -1, 1);
     gif_frame(&mut a, 9, 9, 3, 3, &idx, 0, -1, 1);
-    let gif = gif_end(a);
-    assert_eq!(play_count(gif), 2);
-    assert!(next(gif, None));
+    let mut gif = gif_end(a);
+    assert_eq!(play_count(&gif), 2);
+    assert!(next(&mut gif, None));
     for y in 0..4 {
         for x in 0..4 {
-            assert_eq!(pixel_at(gif, x, y), if x >= 2 && y >= 2 { 3 } else { -1 });
+            assert_eq!(pixel_at(&gif, x, y), if x >= 2 && y >= 2 { 3 } else { -1 });
         }
     }
-    assert!(next(gif, None)); // fully outside: no change
-    assert_eq!(pixel_at(gif, 3, 3), 3);
+    assert!(next(&mut gif, None)); // fully outside: no change
+    assert_eq!(pixel_at(&gif, 3, 3), 3);
     free(gif);
 }
 
@@ -217,10 +198,9 @@ fn truncated() {
     put_byte(&mut a, 0x3B);
     for len in 0..a.len() {
         // A copy of exactly len bytes, so overreads show under valgrind / ASan
-        let gif = decoder(&a[..len], null_mut());
-        if !gif.is_null() {
+        if let Ok(mut gif) = decoder(&a[..len]) {
             let mut frames = 0;
-            while next(gif, None) {
+            while next(&mut gif, None) {
                 frames += 1;
             }
             assert!(frames <= 2);
@@ -245,10 +225,9 @@ fn garbage() {
             let r = range(0, 10);
             put_byte(&mut a, if r == 0 { 0x2C } else if r == 1 { 0x21 } else { range(0, 256) as u32 });
         }
-        let gif = decoder(&a, null_mut());
-        assert!(!gif.is_null());
+        let mut gif = decoder(&a).expect("a decoder");
         let mut guard = 0;
-        while next(gif, None) && guard < 1000 {
+        while next(&mut gif, None) && guard < 1000 {
             guard += 1;
         }
         assert!(guard < 1000);
@@ -269,17 +248,16 @@ fn imagemagick_fixture() {
         "75613b18253362eac4d569b6b67f4ef20b20f1e793afb099077a0b276d78be58",
     ];
     let contents = std::fs::read("tests/fixtures/gif/layers.gif").unwrap();
-    let gif = decoder(&contents, null_mut());
-    assert!(!gif.is_null());
-    assert_eq!(width(gif), 48);
-    assert_eq!(height(gif), 32);
-    assert_eq!(frame_count(gif), 4);
-    assert_eq!(play_count(gif), 2); // -loop 2: one repeat stored
+    let mut gif = decoder(&contents).expect("a decoder");
+    assert_eq!(width(&gif), 48);
+    assert_eq!(height(&gif), 32);
+    assert_eq!(frame_count(&gif), 4);
+    assert_eq!(play_count(&gif), 2); // -loop 2: one repeat stored
     for expected in EXPECTED {
         let mut delay = 0;
-        assert!(next(gif, Some(&mut delay)));
+        assert!(next(&mut gif, Some(&mut delay)));
         assert_eq!(delay, 70);
-        let mut frame = canvas(gif).to_vec();
+        let mut frame = canvas(&gif).to_vec();
         for p in frame.chunks_mut(4) {
             if p[3] == 0 {
                 p[..3].fill(0);
@@ -291,6 +269,6 @@ fn imagemagick_fixture() {
         };
         assert_eq!(sum.as_deref(), Some(expected));
     }
-    assert!(!next(gif, None));
+    assert!(!next(&mut gif, None));
     free(gif);
 }

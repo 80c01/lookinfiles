@@ -5,9 +5,7 @@
 
 use crate::glib::return_if_fail_warning;
 use crate::gtk_glue::adopt;
-use crate::media::gif_decoder::{gif_decoder_free, gif_decoder_get_canvas, gif_decoder_get_frame_count,
-                                gif_decoder_get_height, gif_decoder_get_play_count, gif_decoder_get_width,
-                                gif_decoder_new, gif_decoder_next_frame, GifDecoder};
+use crate::media::gif_decoder::GifDecoder;
 use crate::media::image_utils::texture_new_for_pixbuf;
 use crate::media::webp_decoder::{webp_decoder_free, webp_decoder_get_canvas, webp_decoder_get_frame_count,
                                  webp_decoder_get_height, webp_decoder_get_play_count, webp_decoder_get_width,
@@ -78,7 +76,7 @@ pub unsafe extern "C" fn animation_frames_free(frames: *mut AnimationFrames) {
 
 /// A GIF or a WebP decoder: one of them is set
 struct Source {
-    gif: *mut GifDecoder,
+    gif: Option<GifDecoder>,
     webp: *mut WebpDecoder,
 }
 
@@ -95,47 +93,47 @@ impl Source {
         let bytes = gl::g_mapped_file_get_bytes(mapped);
         gl::g_mapped_file_unref(mapped);
         let webp = webp_decoder_new(bytes.cast());
-        let gif = if webp.is_null() { gif_decoder_new(bytes.cast(), null_mut()) } else { null_mut() };
+        let gif = if webp.is_null() {
+            GifDecoder::new(&gtk4::glib::translate::from_glib_none(bytes)).ok()
+        } else {
+            None
+        };
         gl::g_bytes_unref(bytes);
-        let src = Source { gif, webp };
-        if webp.is_null() && gif.is_null() {
+        if webp.is_null() && gif.is_none() {
             None
         } else {
-            Some(src)
+            Some(Source { gif, webp })
         }
     }
 
     unsafe fn frame_count(&self) -> c_uint {
-        if !self.webp.is_null() {
-            webp_decoder_get_frame_count(self.webp)
-        } else {
-            gif_decoder_get_frame_count(self.gif)
+        match &self.gif {
+            Some(gif) => gif.frame_count(),
+            None => webp_decoder_get_frame_count(self.webp),
         }
     }
 
     unsafe fn play_count(&self) -> c_uint {
-        if !self.webp.is_null() {
-            webp_decoder_get_play_count(self.webp)
-        } else {
-            gif_decoder_get_play_count(self.gif)
+        match &self.gif {
+            Some(gif) => gif.play_count(),
+            None => webp_decoder_get_play_count(self.webp),
         }
     }
 
-    unsafe fn next_frame(&self, delay: &mut c_uint) -> bool {
-        let next = if !self.webp.is_null() {
-            webp_decoder_next_frame(self.webp, delay)
-        } else {
-            gif_decoder_next_frame(self.gif, delay)
-        };
-        next != FALSE
+    unsafe fn next_frame(&mut self, delay: &mut c_uint) -> bool {
+        match &mut self.gif {
+            Some(gif) => gif.next_frame().map(|d| *delay = d).is_some(),
+            None => webp_decoder_next_frame(self.webp, delay) != FALSE,
+        }
     }
 
     /// Texture of the decoder's canvas scaled to width x height
     unsafe fn canvas_texture(&self, width: c_int, height: c_int) -> *mut gdkffi::GdkTexture {
-        let webp = !self.webp.is_null();
-        let w = if webp { webp_decoder_get_width(self.webp) } else { gif_decoder_get_width(self.gif) };
-        let h = if webp { webp_decoder_get_height(self.webp) } else { gif_decoder_get_height(self.gif) };
-        let pixels = if webp { webp_decoder_get_canvas(self.webp) } else { gif_decoder_get_canvas(self.gif) };
+        let (w, h, pixels) = match &self.gif {
+            Some(gif) => (gif.width(), gif.height(), gif.canvas().as_ptr()),
+            None => (webp_decoder_get_width(self.webp), webp_decoder_get_height(self.webp),
+                     webp_decoder_get_canvas(self.webp)),
+        };
         let canvas =
             pixbuf::gdk_pixbuf_new_from_data(pixels, pixbuf::GDK_COLORSPACE_RGB, 1, 8, w, h, w * 4, None, null_mut());
         // Both calls copy the pixels: the canvas changes with the next frame
@@ -159,7 +157,6 @@ impl Drop for Source {
         // SAFETY: decoders of this source, or NULL
         unsafe {
             webp_decoder_free(self.webp);
-            gif_decoder_free(self.gif);
         }
     }
 }
@@ -175,7 +172,7 @@ impl Drop for Source {
 pub unsafe extern "C" fn animation_frames_load(path: *const c_char, width: c_int, height: c_int,
                                                cancellable: *mut gio::GCancellable)
                                                -> *mut AnimationFrames {
-    let Some(src) = Source::open(path) else { return null_mut() };
+    let Some(mut src) = Source::open(path) else { return null_mut() };
     let count = src.frame_count();
     if count < 2 {
         return null_mut();

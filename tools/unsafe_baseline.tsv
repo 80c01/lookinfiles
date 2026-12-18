@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17529	32701	5990	0	0	262
+# total	17508	32656	5982	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -259,10 +259,9 @@ rust/lookin/src/jupyter/ipynb_tagbar.rs	23	28	19	0	0	0
 rust/lookin/src/latex/latex_build.rs	9	28	7	0	0	0
 rust/lookin/src/latex/latex_sync.rs	28	83	14	0	0	1
 rust/lookin/src/mainloop.rs	10	19	6	0	0	0
-rust/lookin/src/media/animation.rs	9	10	4	0	0	0
+rust/lookin/src/media/animation.rs	9	9	4	0	0	0
 rust/lookin/src/media/audio.rs	28	76	14	0	0	1
 rust/lookin/src/media/exif.rs	11	38	6	0	0	0
-rust/lookin/src/media/gif_decoder.rs	10	28	8	0	0	0
 rust/lookin/src/media/image_decode.rs	38	102	12	0	0	1
 rust/lookin/src/media/image_preview.rs	22	61	14	0	0	1
 rust/lookin/src/media/image_utils.rs	21	29	14	0	0	1
@@ -638,7 +637,7 @@ rust/lookin/tests/unit/markup/rich_parse.rs	8	6	0	0	0	0
 rust/lookin/tests/unit/media/animation.rs	10	9	4	0	0	1
 rust/lookin/tests/unit/media/audio.rs	28	5	0	0	0	0
 rust/lookin/tests/unit/media/exif.rs	7	9	0	0	0	0
-rust/lookin/tests/unit/media/gif_decoder.rs	15	16	0	0	0	0
+rust/lookin/tests/unit/media/gif_decoder.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/media/image_decode.rs	26	16	2	0	0	0
 rust/lookin/tests/unit/media/image_preview.rs	30	23	2	0	0	0
 rust/lookin/tests/unit/media/image_utils.rs	19	11	1	0	0	0

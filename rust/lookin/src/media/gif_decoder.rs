@@ -1,35 +1,24 @@
 //! GIF (87a / 89a) decoder: frames composed one at a time on an RGBA
 //! canvas (media/gif_decoder.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
-use crate::glib::{self, cstring, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::null_mut;
+use crate::glib::{printf, Arg};
+use std::ffi::{c_int, c_uint};
 
 /// Largest canvas accepted, in pixels
 const MAX_PIXELS: u64 = 64 * 1024 * 1024;
 const LZW_MAX_CODES: usize = 4096;
-// GIOErrorEnum
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 // Disposal methods of the Graphic Control Extension
 const DISPOSE_NONE: c_int = 0;
 const DISPOSE_BACKGROUND: c_int = 2;
 const DISPOSE_PREVIOUS: c_int = 3;
 
-extern "C" {
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_ref(bytes: *mut c_void) -> *mut c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-}
-
-/// GifDecoder (opaque to C)
+/// A GIF being decoded: its frames, one at a time
 pub struct GifDecoder {
-    bytes: *mut c_void,
-    data: *const u8,
-    len: usize,
+    data: glib::Bytes,
     width: c_int,
     height: c_int,
     global_colors: [u8; 256 * 3],
@@ -83,14 +72,15 @@ fn color_table_count(packed: u8) -> c_uint {
 }
 
 impl GifDecoder {
-    fn bytes(&self) -> &'static [u8] {
-        // SAFETY: the data of the GBytes the decoder holds a reference to
-        unsafe { std::slice::from_raw_parts(self.data, self.len) }
+    /// The file's bytes (a new reference: not borrowed from self)
+    fn bytes(&self) -> glib::Bytes {
+        self.data.clone()
     }
 
     /// Application extension at pos (the byte after the 0xFF label): loop count
     fn read_application(&mut self, mut pos: usize) {
-        let d = self.bytes();
+        let data = self.bytes();
+        let d: &[u8] = &data;
         if pos + 12 > d.len() || d[pos] != 11 {
             return;
         }
@@ -108,7 +98,8 @@ impl GifDecoder {
 
     /// Walk the blocks once: count the images, find the loop extension
     fn scan_blocks(&mut self, mut pos: usize) {
-        let d = self.bytes();
+        let data = self.bytes();
+        let d: &[u8] = &data;
         let len = d.len();
         while pos < len {
             let kind = d[pos];
@@ -178,7 +169,8 @@ impl GifDecoder {
     /// Decode the image whose descriptor is at self.pos (after the 0x2C
     /// byte) and draw it. False if the data ends before the image.
     fn draw_image(&mut self, dispose: c_int, transparent: c_int) -> bool {
-        let d = self.bytes();
+        let data = self.bytes();
+        let d: &[u8] = &data;
         let len = d.len();
         let mut pos = self.pos;
         if pos + 9 > len {
@@ -260,8 +252,11 @@ impl GifDecoder {
         true
     }
 
-    fn next_frame(&mut self) -> Option<c_uint> {
-        let d = self.bytes();
+    /// Draw the next frame on the canvas: its delay in ms, None after the
+    /// last one
+    pub fn next_frame(&mut self) -> Option<c_uint> {
+        let data = self.bytes();
+        let d: &[u8] = &data;
         let len = d.len();
         let mut dispose = DISPOSE_NONE;
         let mut transparent = -1;
@@ -421,116 +416,78 @@ fn interlaced_row(mut n: c_int, height: c_int) -> c_int {
     height - 1
 }
 
-unsafe fn fail(error: *mut *mut c_void, message: &[u8]) -> *mut GifDecoder {
-    g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, cstring(message).as_ptr());
-    null_mut()
+fn invalid(message: &[u8]) -> glib::Error {
+    glib::Error::new(gio::IOErrorEnum::InvalidData, &String::from_utf8_lossy(message))
 }
 
-/// # Safety
-/// `data` is a GBytes; `error` NULL or a GError location.
-pub unsafe extern "C" fn gif_decoder_new(data: *mut c_void, error: *mut *mut c_void) -> *mut GifDecoder {
-    if data.is_null() {
-        glib::return_if_fail_warning(c"gif_decoder_new", c"data != NULL");
-        return null_mut();
-    }
-    let mut len = 0;
-    let p = g_bytes_get_data(data, &mut len) as *const u8;
-    let d: &[u8] = if p.is_null() { &[] } else { std::slice::from_raw_parts(p, len) };
-    if len < 13 || (&d[..6] != b"GIF87a" && &d[..6] != b"GIF89a") {
-        return fail(error, tr("Not a GIF image").as_bytes());
-    }
-    let width = read_u16(d, 6) as c_int;
-    let height = read_u16(d, 8) as c_int;
-    if width <= 0 || height <= 0 || width as u64 * height as u64 > MAX_PIXELS {
-        let msg = glib::g_strdup_printf(tr("Invalid GIF size %1$d x %2$d").as_ptr(), width, height);
-        return fail(error, &glib::take(msg).unwrap_or_default());
-    }
-    let pixels = width as usize * height as usize;
-    let mut gif = Box::new(GifDecoder {
-        bytes: g_bytes_ref(data),
-        data: p,
-        len,
-        width,
-        height,
-        global_colors: [0; 256 * 3],
-        global_count: color_table_count(d[10]),
-        frame_count: 0,
-        play_count: 1,
-        pos: 13,
-        done: false,
-        canvas: vec![0; pixels * 4],
-        saved: None,
-        indices: vec![0; pixels],
-        prev_dispose: DISPOSE_NONE,
-        prev: (0, 0, 0, 0),
-    });
-    let mut pos = 13;
-    if gif.global_count > 0 {
-        let table = gif.global_count as usize * 3;
-        // Truncated: keep what is there, rest black
-        let kept = table.min(len - pos);
-        gif.global_colors[..kept].copy_from_slice(&d[pos..pos + kept]);
-        pos += table;
-    }
-    gif.pos = pos;
-    if pos < len {
-        gif.scan_blocks(pos);
-    } else {
-        gif.done = true;
-    }
-    Box::into_raw(gif)
-}
-
-/// # Safety
-/// `gif` is NULL or a decoder of gif_decoder_new().
-pub unsafe extern "C" fn gif_decoder_free(gif: *mut GifDecoder) {
-    if gif.is_null() {
-        return;
-    }
-    let gif = Box::from_raw(gif);
-    g_bytes_unref(gif.bytes);
-}
-
-/// # Safety
-/// `gif` is a decoder of gif_decoder_new().
-pub unsafe extern "C" fn gif_decoder_get_width(gif: *mut GifDecoder) -> c_int {
-    (*gif).width
-}
-
-/// # Safety
-/// `gif` is a decoder of gif_decoder_new().
-pub unsafe extern "C" fn gif_decoder_get_height(gif: *mut GifDecoder) -> c_int {
-    (*gif).height
-}
-
-/// # Safety
-/// `gif` is a decoder of gif_decoder_new().
-pub unsafe extern "C" fn gif_decoder_get_frame_count(gif: *mut GifDecoder) -> c_uint {
-    (*gif).frame_count
-}
-
-/// # Safety
-/// `gif` is a decoder of gif_decoder_new().
-pub unsafe extern "C" fn gif_decoder_get_play_count(gif: *mut GifDecoder) -> c_uint {
-    (*gif).play_count
-}
-
-/// # Safety
-/// `gif` is a decoder of gif_decoder_new().
-pub unsafe extern "C" fn gif_decoder_get_canvas(gif: *mut GifDecoder) -> *const u8 {
-    (*gif).canvas.as_ptr()
-}
-
-/// # Safety
-/// `gif` is a decoder of gif_decoder_new(); `delay_ms` NULL or a location.
-pub unsafe extern "C" fn gif_decoder_next_frame(gif: *mut GifDecoder, delay_ms: *mut c_uint) -> Gboolean {
-    match (*gif).next_frame() {
-        Some(delay) => {
-            if !delay_ms.is_null() {
-                *delay_ms = delay;
-            }
-            1
+impl GifDecoder {
+    /// A decoder of the GIF file data (an error saying why it is none)
+    pub fn new(data: &glib::Bytes) -> Result<GifDecoder, glib::Error> {
+        let d: &[u8] = data;
+        let len = d.len();
+        if len < 13 || (&d[..6] != b"GIF87a" && &d[..6] != b"GIF89a") {
+            return Err(invalid(tr("Not a GIF image").as_bytes()));
         }
-        None => 0,
+        let width = read_u16(d, 6) as c_int;
+        let height = read_u16(d, 8) as c_int;
+        if width <= 0 || height <= 0 || width as u64 * height as u64 > MAX_PIXELS {
+            let msg = printf(&tr("Invalid GIF size %1$d x %2$d"), &[Arg::D(width), Arg::D(height)]);
+            return Err(invalid(&msg));
+        }
+        let pixels = width as usize * height as usize;
+        let mut gif = GifDecoder {
+            data: data.clone(),
+            width,
+            height,
+            global_colors: [0; 256 * 3],
+            global_count: color_table_count(d[10]),
+            frame_count: 0,
+            play_count: 1,
+            pos: 13,
+            done: false,
+            canvas: vec![0; pixels * 4],
+            saved: None,
+            indices: vec![0; pixels],
+            prev_dispose: DISPOSE_NONE,
+            prev: (0, 0, 0, 0),
+        };
+        let mut pos = 13;
+        if gif.global_count > 0 {
+            let table = gif.global_count as usize * 3;
+            // Truncated: keep what is there, rest black
+            let kept = table.min(len - pos);
+            gif.global_colors[..kept].copy_from_slice(&d[pos..pos + kept]);
+            pos += table;
+        }
+        gif.pos = pos;
+        if pos < len {
+            gif.scan_blocks(pos);
+        } else {
+            gif.done = true;
+        }
+        Ok(gif)
+    }
+
+    pub fn width(&self) -> c_int {
+        self.width
+    }
+
+    pub fn height(&self) -> c_int {
+        self.height
+    }
+
+    /// The frames found
+    pub fn frame_count(&self) -> c_uint {
+        self.frame_count
+    }
+
+    /// How many times the animation is played (0: forever)
+    pub fn play_count(&self) -> c_uint {
+        self.play_count
+    }
+
+    /// The RGBA canvas, width x height pixels, as the last frame left it
+    pub fn canvas(&self) -> &[u8] {
+        &self.canvas
     }
 }
