@@ -2,15 +2,12 @@
 //! (tasks/task_config.rs)
 
 use crate::gettext::tr;
-use crate::glib::{self, cstr, cstring, strdup, GPtrArray};
-use crate::tasks::task_def::{task_def_free, task_def_new, TaskDef};
+use crate::glib::{self, cstr, cstring};
+use crate::tasks::task_def::TaskDef;
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::ptr::null_mut;
 
 extern "C" {
-    fn g_quark_from_static_string(s: *const c_char) -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
     fn g_regex_new(pattern: *const c_char, compile: c_int, matching: c_int, error: *mut *mut c_void) -> *mut c_void;
     fn g_regex_get_string_number(regex: *const c_void, name: *const c_char) -> c_int;
     fn g_regex_unref(regex: *mut c_void);
@@ -22,6 +19,27 @@ struct GErrorHead {
     domain: u32,
     code: c_int,
     message: *mut c_char,
+}
+
+/// Ok(the pattern has the groups file and line), Err(why it is no regular
+/// expression); g_regex_new() itself, as the pattern may be any bytes
+fn regex_groups(pattern: &[u8]) -> Result<bool, Vec<u8>> {
+    let p = cstring(pattern);
+    let mut err: *mut c_void = null_mut();
+    // SAFETY: a C string; the regex and the error are GLib's, freed here
+    unsafe {
+        let re = g_regex_new(p.as_ptr(), 0, 0, &mut err);
+        if re.is_null() {
+            let why = if err.is_null() { Vec::new() } else { cstr((*(err as *mut GErrorHead)).message).unwrap_or_default().to_vec() };
+            if !err.is_null() {
+                glib::g_error_free(err);
+            }
+            return Err(why);
+        }
+        let groups = g_regex_get_string_number(re, c"file".as_ptr()) >= 0 && g_regex_get_string_number(re, c"line".as_ptr()) >= 0;
+        g_regex_unref(re);
+        Ok(groups)
+    }
 }
 
 enum Value {
@@ -43,16 +61,7 @@ struct Parser<'a> {
 
 /// A printf of C with string arguments
 fn format(fmt: &CString, args: &[&[u8]]) -> CString {
-    let a: Vec<CString> = args.iter().map(|s| cstring(s)).collect();
-    // SAFETY: a format of C strings with as many %s as arguments
-    let p = unsafe {
-        match a.len() {
-            1 => glib::g_strdup_printf(fmt.as_ptr(), a[0].as_ptr()),
-            _ => glib::g_strdup_printf(fmt.as_ptr(), a[0].as_ptr(), a[1].as_ptr()),
-        }
-    };
-    // SAFETY: a g_malloc'd string
-    cstring(&unsafe { glib::take(p) }.unwrap_or_default())
+    cstring(&glib::printf_strs(fmt, args))
 }
 
 /// g_string_append_unichar() of a code point below 0x10000
@@ -321,7 +330,7 @@ fn set_key(ps: &mut Parser, t: &mut TaskTable, key: &[u8], v: Value) -> bool {
 }
 
 /// A complete task: a name, one command, a matcher that compiles
-unsafe fn check_table(ps: &mut Parser, t: &TaskTable) -> bool {
+fn check_table(ps: &mut Parser, t: &TaskTable) -> bool {
     ps.line = t.line;
     if t.name.as_ref().map_or(true, Vec::is_empty) {
         return ps.fail(tr("the task has no name"));
@@ -334,15 +343,10 @@ unsafe fn check_table(ps: &mut Parser, t: &TaskTable) -> bool {
         return ps.fail(tr("the command is empty"));
     }
     if let Some(m) = &t.matcher {
-        let mut err: *mut c_void = null_mut();
-        let re = g_regex_new(cstring(m).as_ptr(), 0, 0, &mut err);
-        if re.is_null() {
-            let why = cstr((*(err as *mut GErrorHead)).message).unwrap_or_default().to_vec();
-            glib::g_error_free(err);
-            return ps.fail(format(&tr("the matcher is not a valid regular expression: %s"), &[&why]));
-        }
-        let groups = g_regex_get_string_number(re, c"file".as_ptr()) >= 0 && g_regex_get_string_number(re, c"line".as_ptr()) >= 0;
-        g_regex_unref(re);
+        let groups = match regex_groups(m) {
+            Ok(groups) => groups,
+            Err(why) => return ps.fail(format(&tr("the matcher is not a valid regular expression: %s"), &[&why])),
+        };
         if !groups {
             return ps.fail(tr("the matcher needs the groups (?<file>...) and (?<line>...)"));
         }
@@ -350,49 +354,36 @@ unsafe fn check_table(ps: &mut Parser, t: &TaskTable) -> bool {
     true
 }
 
-/// A NULL-ended array of C strings for the length of the vector
-fn ptrs(v: &[CString]) -> Vec<*const c_char> {
-    v.iter().map(|s| s.as_ptr()).chain(std::iter::once(std::ptr::null())).collect()
-}
-
-unsafe fn table_task(t: &TaskTable, dir: *const c_char) -> *mut TaskDef {
-    let mut argv: Vec<CString> = Vec::new();
+fn table_task(t: &TaskTable, dir: &[u8]) -> TaskDef {
+    let mut argv: Vec<Vec<u8>> = Vec::new();
     if let Some(cmd) = &t.command {
         let shell: &[&[u8]] = if cfg!(windows) { &[b"cmd.exe", b"/d", b"/s", b"/c"] } else { &[b"sh", b"-c"] };
-        argv.extend(shell.iter().map(|a| cstring(a)));
-        argv.push(cstring(cmd));
+        argv.extend(shell.iter().map(|a| a.to_vec()));
+        argv.push(cmd.clone());
     } else {
-        argv.extend(t.args.iter().flatten().map(|a| cstring(a)));
+        argv.extend(t.args.iter().flatten().cloned());
     }
     let cwd = match &t.cwd {
-        Some(c) => glib::g_canonicalize_filename(cstring(c).as_ptr(), dir),
-        None => glib::g_strdup(dir),
+        Some(c) => glib::canonicalize_filename(c, Some(dir)),
+        None => dir.to_vec(),
     };
-    let name = cstring(t.name.as_deref().unwrap_or_default());
-    let def = task_def_new(name.as_ptr(), ptrs(&argv).as_ptr(), cwd);
-    glib::g_free(cwd.cast());
-    let d = &mut *def;
+    let mut d = TaskDef::new(t.name.as_deref().unwrap_or_default(), &argv, &cwd);
     if let Some(cmd) = &t.command {
-        d.detail = strdup(cmd);
-        d.shell = 1;
+        d.detail = Some(cstring(cmd));
+        d.shell = true;
     } else {
-        d.detail = strdup(&t.args.as_deref().unwrap_or_default().join(&b' '));
+        d.detail = Some(cstring(&t.args.as_deref().unwrap_or_default().join(&b' ')));
     }
-    if let Some(env) = t.env.as_ref().filter(|e| !e.is_empty()) {
-        let v = glib::g_malloc0((env.len() + 1) * std::mem::size_of::<*mut c_char>()) as *mut *mut c_char;
-        for (i, e) in env.iter().enumerate() {
-            *v.add(i) = strdup(e);
-        }
-        d.env = v;
+    if let Some(env) = &t.env {
+        d.env = env.iter().map(|e| cstring(e)).collect();
     }
-    d.matcher = t.matcher.as_deref().map_or(null_mut(), strdup);
-    def
+    d.matcher = t.matcher.as_deref().map(cstring);
+    d
 }
 
-/// # Safety
-/// `dir` is a C string.
-pub unsafe extern "C" fn task_config_path(dir: *const c_char) -> *mut c_char {
-    g_build_filename(dir, c".lookinfiles".as_ptr(), c"tasks.toml".as_ptr(), std::ptr::null::<c_char>())
+/// <dir>/.lookinfiles/tasks.toml
+pub fn task_config_path(dir: &[u8]) -> Vec<u8> {
+    glib::build_filename(&glib::build_filename(dir, b".lookinfiles"), b"tasks.toml")
 }
 
 fn parse(ps: &mut Parser) -> Option<Vec<TaskTable>> {
@@ -451,34 +442,24 @@ fn parse(ps: &mut Parser) -> Option<Vec<TaskTable>> {
     Some(tables)
 }
 
-unsafe extern "C" fn def_free(p: *mut c_void) {
-    task_def_free(p.cast());
-}
-
-/// # Safety
-/// `text` is NULL or a C string; `dir` NULL or a C string; `error` NULL or
-/// a GError location.
-pub unsafe extern "C" fn task_config_parse(text: *const c_char, dir: *const c_char, error: *mut *mut c_void) -> *mut GPtrArray {
-    let mut ps = Parser { t: cstr(text).unwrap_or_default(), p: 0, line: 1, error: None };
+/// The tasks of the text of a tasks.toml of the folder dir, the default one
+/// first; Err: "line <n>: <what is wrong>" (translated)
+pub fn task_config_parse(text: &[u8], dir: &[u8]) -> Result<Vec<TaskDef>, Vec<u8>> {
+    // the text as a C string: what follows a NUL is not read
+    let text = &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())];
+    let mut ps = Parser { t: text, p: 0, line: 1, error: None };
     let tables = parse(&mut ps).filter(|tables| tables.iter().all(|t| check_table(&mut ps, t)));
     let Some(tables) = tables else {
-        if let (false, Some((line, message))) = (error.is_null(), ps.error) {
-            // TRANSLATORS: %1$d is a line of .lookinfiles/tasks.toml, %2$s what is wrong there
-            let fmt = tr("line %1$d: %2$s");
-            let msg = glib::take(glib::g_strdup_printf(fmt.as_ptr(), line, message.as_ptr())).unwrap_or_default();
-            g_set_error_literal(error, g_quark_from_static_string(c"task-config-error".as_ptr()), 0, cstring(&msg).as_ptr());
-        }
-        return null_mut();
+        let (line, message) = ps.error.unwrap_or_default();
+        // TRANSLATORS: %1$d is a line of .lookinfiles/tasks.toml, %2$s what is wrong there
+        return Err(glib::printf(&tr("line %1$d: %2$s"), &[glib::Arg::D(line), glib::Arg::S(message.to_bytes())]));
     };
-    let tasks = glib::g_ptr_array_new_with_free_func(Some(def_free));
     let first_default = tables.iter().position(|t| t.is_default);
-    if let Some(i) = first_default {
-        glib::g_ptr_array_add(tasks, table_task(&tables[i], dir).cast());
-    }
+    let mut tasks: Vec<TaskDef> = first_default.map(|i| table_task(&tables[i], dir)).into_iter().collect();
     for (i, t) in tables.iter().enumerate() {
         if Some(i) != first_default {
-            glib::g_ptr_array_add(tasks, table_task(t, dir).cast());
+            tasks.push(table_task(t, dir));
         }
     }
-    tasks
+    Ok(tasks)
 }

@@ -1,11 +1,9 @@
 //! task_config: the tasks of .lookinfiles/tasks.toml.
 
-use crate::support::{borrowed, cstr, Suite};
-use glib::ffi::{g_error_free, g_ptr_array_unref, GError, GPtrArray};
+use crate::support::Suite;
 use lookin::tasks::task_config::task_config_parse;
 use lookin::tasks::task_def::TaskDef;
-use std::ffi::c_char;
-use std::ptr::null_mut;
+use std::ffi::{CStr, CString};
 
 pub const SUITE: Suite = Suite {
     name: "task_config",
@@ -14,29 +12,31 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-fn task(tasks: *mut GPtrArray, i: u32) -> &'static TaskDef {
-    // SAFETY: a live array of TaskDefs; the task lives until the array is
-    // freed (the case stops using it before)
-    unsafe {
-        assert!(i < (*tasks).len);
-        &*(*(*tasks).pdata.add(i as usize) as *const TaskDef)
+fn task(tasks: &[TaskDef], i: u32) -> &TaskDef {
+    assert!((i as usize) < tasks.len());
+    &tasks[i as usize]
+}
+
+fn text(p: &CStr) -> Option<&str> {
+    p.to_str().ok()
+}
+
+fn opt(p: &Option<CString>) -> Option<&str> {
+    p.as_deref().and_then(|p| p.to_str().ok())
+}
+
+fn nth(v: &[CString], i: usize) -> Option<&str> {
+    v.get(i).and_then(|a| a.to_str().ok())
+}
+
+fn parse(text: &str, error: &mut Option<String>) -> Option<Vec<TaskDef>> {
+    match task_config_parse(text.as_bytes(), b"/proj") {
+        Ok(tasks) => Some(tasks),
+        Err(message) => {
+            *error = Some(String::from_utf8(message).unwrap());
+            None
+        }
     }
-}
-
-fn text(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: a string of a live task
-    unsafe { borrowed(p) }
-}
-
-fn nth(v: *mut *mut c_char, i: usize) -> Option<&'static str> {
-    // SAFETY: v has more than i items (its NULL end included)
-    text(unsafe { *v.add(i) })
-}
-
-fn parse(text: &str, error: &mut *mut GError) -> *mut GPtrArray {
-    let (t, d) = (cstr(text), cstr("/proj"));
-    // SAFETY: C strings; error a location
-    unsafe { task_config_parse(t.as_ptr(), d.as_ptr(), (error as *mut *mut GError).cast()) }.cast()
 }
 
 fn tasks() {
@@ -53,59 +53,47 @@ args = [\n    \"make\",  # the program\n    \"-C\", 'build',\n    \"install\",\n
 ]\n\
 matcher = '^(?<file>[^:]+):(?<line>\\d+): (?<message>.*)$'\n\
 default = true\n";
-    let mut error: *mut GError = null_mut();
-    let tasks = parse(text_, &mut error);
-    assert!(error.is_null());
-    // SAFETY: a live array
-    assert_eq!(unsafe { (*tasks).len }, 2);
+    let mut error = None;
+    let tasks = parse(text_, &mut error).unwrap();
+    assert!(error.is_none());
+    assert_eq!(tasks.len(), 2);
     // The default one first
-    let install = task(tasks, 0);
-    assert_eq!(text(install.label), Some("install"));
-    assert_eq!(nth(install.argv, 0), Some("make"));
-    assert_eq!(nth(install.argv, 2), Some("build"));
-    assert_eq!(nth(install.argv, 3), Some("install"));
-    assert_eq!(nth(install.argv, 4), None);
-    assert_eq!(text(install.detail), Some("make -C build install"));
-    assert_eq!(text(install.dir), Some("/proj"));
-    assert_eq!(text(install.matcher), Some("^(?<file>[^:]+):(?<line>\\d+): (?<message>.*)$"));
-    assert!(install.env.is_null());
-    let fast = task(tasks, 1);
-    assert_eq!(text(fast.label), Some("fast tests"));
+    let install = task(&tasks, 0);
+    assert_eq!(text(&install.label), Some("install"));
+    assert_eq!(nth(&install.argv, 0), Some("make"));
+    assert_eq!(nth(&install.argv, 2), Some("build"));
+    assert_eq!(nth(&install.argv, 3), Some("install"));
+    assert_eq!(nth(&install.argv, 4), None);
+    assert_eq!(opt(&install.detail), Some("make -C build install"));
+    assert_eq!(text(&install.dir), Some("/proj"));
+    assert_eq!(opt(&install.matcher), Some("^(?<file>[^:]+):(?<line>\\d+): (?<message>.*)$"));
+    assert!(install.env.is_empty());
+    let fast = task(&tasks, 1);
+    assert_eq!(text(&fast.label), Some("fast tests"));
     #[cfg(not(windows))]
     {
-        assert_eq!(nth(fast.argv, 0), Some("sh"));
-        assert_eq!(nth(fast.argv, 1), Some("-c"));
-        assert_eq!(nth(fast.argv, 2), Some("./run_tests.sh --fast && echo \"done\""));
+        assert_eq!(nth(&fast.argv, 0), Some("sh"));
+        assert_eq!(nth(&fast.argv, 1), Some("-c"));
+        assert_eq!(nth(&fast.argv, 2), Some("./run_tests.sh --fast && echo \"done\""));
     }
-    assert_eq!(text(fast.detail), Some("./run_tests.sh --fast && echo \"done\""));
-    assert_eq!(text(fast.dir), Some("/proj/tests"));
-    assert_eq!(nth(fast.env, 0), Some("CC=clang"));
-    assert_eq!(nth(fast.env, 1), Some("V=1"));
-    assert_eq!(nth(fast.env, 2), None);
-    // SAFETY: the array returned
-    unsafe { g_ptr_array_unref(tasks) };
-    let tasks = parse("", &mut error);
-    assert!(error.is_null());
-    // SAFETY: a live array, then freed
-    unsafe {
-        assert_eq!((*tasks).len, 0);
-        g_ptr_array_unref(tasks);
-    }
+    assert_eq!(opt(&fast.detail), Some("./run_tests.sh --fast && echo \"done\""));
+    assert_eq!(text(&fast.dir), Some("/proj/tests"));
+    assert_eq!(nth(&fast.env, 0), Some("CC=clang"));
+    assert_eq!(nth(&fast.env, 1), Some("V=1"));
+    assert_eq!(nth(&fast.env, 2), None);
+    let tasks = parse("", &mut error).unwrap();
+    assert!(error.is_none());
+    assert_eq!(tasks.len(), 0);
 }
 
 /// text is refused, the error naming line
 fn refused(text_: &str, line: i32, part: &str) {
-    let mut error: *mut GError = null_mut();
+    let mut error = None;
     let tasks = parse(text_, &mut error);
-    assert!(tasks.is_null());
-    assert!(!error.is_null());
-    // SAFETY: the error set, freed after
-    unsafe {
-        let message = borrowed((*error).message).unwrap();
-        if !message.contains(&line.to_string()) || !message.contains(part) {
-            panic!("unexpected error for {text_}: {message}");
-        }
-        g_error_free(error);
+    assert!(tasks.is_none());
+    let message = error.unwrap();
+    if !message.contains(&line.to_string()) || !message.contains(part) {
+        panic!("unexpected error for {text_}: {message}");
     }
 }
 

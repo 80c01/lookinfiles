@@ -20,9 +20,9 @@ struct FindJob {
     n_latex: c_uint,
     /// found: the project's folder, or NULL
     project: *mut c_char,
-    tasks: *mut gffi::GPtrArray,
-    /// what is wrong with its tasks file, or NULL
-    problem: *mut c_char,
+    tasks: Vec<TaskDef>,
+    /// what is wrong with its tasks file
+    problem: Option<std::ffi::CString>,
 }
 
 unsafe extern "C" fn find_job_free(data: *mut c_void) {
@@ -32,10 +32,6 @@ unsafe extern "C" fn find_job_free(data: *mut c_void) {
     gffi::g_free(job.start_file.cast());
     gffi::g_free(job.tex_root.cast());
     gffi::g_free(job.project.cast());
-    gffi::g_free(job.problem.cast());
-    if !job.tasks.is_null() {
-        gffi::g_ptr_array_unref(job.tasks);
-    }
 }
 
 /// The processors of the remote machine of dir, 0 for this computer's (or
@@ -65,37 +61,26 @@ unsafe fn remote_processors(dir: *const c_char) -> c_uint {
     n
 }
 
-unsafe extern "C" fn def_free(p: *mut c_void) {
-    task_def_free(p.cast());
-}
-
 unsafe extern "C" fn find_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                  _cancellable: *mut gio::GCancellable) {
     let job = &mut *(data as *mut FindJob);
     // A .tex file: the tasks of its document first
     job.tex_root = if job.start_file.is_null() { null_mut() } else { task_latex_root(job.start_file) };
-    let latex: *mut gffi::GPtrArray =
-        if job.tex_root.is_null() { null_mut() } else { task_latex_tasks(job.tex_root).cast() };
+    let latex = task_latex_tasks((!job.tex_root.is_null()).then(|| CStr::from_ptr(job.tex_root)));
     if !job.quiet {
-        job.project = task_detect_project_dir(job.start);
-        if !job.project.is_null() {
-            job.tasks = task_detect(job.project, remote_processors(job.project), &mut job.problem).cast();
+        if let Some(project) = task_detect_project_dir(CStr::from_ptr(job.start).to_bytes()) {
+            job.project = crate::glib::strdup(&project);
+            let (tasks, problem) = task_detect(&project, remote_processors(job.project));
+            job.tasks = tasks;
+            job.problem = problem.map(|p| crate::glib::cstring(&p));
         }
     }
-    if !latex.is_null() && (*latex).len > 0 {
+    if !latex.is_empty() {
         if job.project.is_null() {
             job.project = gffi::g_path_get_dirname(job.tex_root);
         }
-        if job.tasks.is_null() {
-            job.tasks = gffi::g_ptr_array_new_with_free_func(Some(def_free));
-        }
-        for (i, &t) in g_items::<TaskDef>(latex).iter().enumerate() {
-            gffi::g_ptr_array_insert(job.tasks, i as c_int, task_def_copy(t).cast());
-        }
-        job.n_latex = (*latex).len;
-    }
-    if !latex.is_null() {
-        gffi::g_ptr_array_unref(latex);
+        job.n_latex = latex.len() as c_uint;
+        job.tasks.splice(0..0, latex);
     }
     gio::g_task_return_boolean(task, 1);
 }
@@ -116,7 +101,7 @@ unsafe fn found(job: &mut FindJob) {
     let app = job.app;
     let st = run_state(app);
     clear_object(&mut (*st).finding);
-    let tasks: &[*mut TaskDef] = g_items::<TaskDef>(job.tasks);
+    let tasks: &[TaskDef] = &job.tasks;
     if !job.start_file.is_null() && job.n_latex == 0 && (job.quiet || tasks.is_empty()) {
         if job.tex_root.is_null() {
             let name = gffi::g_path_get_basename(job.start_file);
@@ -135,18 +120,18 @@ unsafe fn found(job: &mut FindJob) {
         // A save compiles the document: the LaTeX task chosen in the project,
         // else its first; never in place of another task running
         let cur = (*st).current;
-        if !cur.is_null() && (*(*cur).def).tex_root.is_null() {
+        if !cur.is_null() && (*cur).def.tex_root.is_none() {
             let msg = gffi::g_strdup_printf(tr("%s is running: the document is compiled with F7 once it ends").as_ptr(),
-                                            (*(*cur).def).label);
+                                            (*cur).def.label.as_ptr());
             notice(app, msg);
             gffi::g_free(msg.cast());
             return;
         }
-        let chosen = gffi::g_hash_table_lookup((*st).chosen, job.project.cast()) as *const TaskDef;
-        let mut def = tasks[0];
-        if !chosen.is_null() {
-            for &t in &tasks[..job.n_latex as usize] {
-                if !(*t).tex_root.is_null() && task_def_equal(t, chosen) != 0 {
+        let chosen = (*st).chosen.get(CStr::from_ptr(job.project).to_bytes()).cloned();
+        let mut def = &tasks[0];
+        if chosen.is_some() {
+            for t in &tasks[..job.n_latex as usize] {
+                if t.tex_root.is_some() && task_def_equal(Some(t), chosen.as_ref()) {
                     def = t;
                 }
             }
@@ -154,9 +139,9 @@ unsafe fn found(job: &mut FindJob) {
         start_run(app, def, job.project, true);
         return;
     }
-    if !job.problem.is_null() {
+    if let Some(problem) = &job.problem {
         // Said, and the other tasks still offered
-        let msg = gffi::g_strdup_printf(tr("Tasks file left out: %s").as_ptr(), job.problem);
+        let msg = gffi::g_strdup_printf(tr("Tasks file left out: %s").as_ptr(), problem.as_ptr());
         notice(app, msg);
         gffi::g_free(msg.cast());
         if tasks.is_empty() {
@@ -170,18 +155,18 @@ unsafe fn found(job: &mut FindJob) {
         gffi::g_free(msg.cast());
         return;
     }
-    let chosen = gffi::g_hash_table_lookup((*st).chosen, job.project.cast()) as *const TaskDef;
+    let chosen = (*st).chosen.get(CStr::from_ptr(job.project).to_bytes()).cloned();
     if job.choose {
-        task_picker_show(app, job.project, job.tasks.cast(), chosen, Some(run_chosen));
+        task_picker_show(app, job.project, tasks, chosen.as_ref(), Some(run_chosen));
         return;
     }
     // The task chosen last in this project when it is still there, else the
     // default one
-    let mut def = tasks[0];
-    if !chosen.is_null() {
-        for &t in tasks {
+    let mut def = &tasks[0];
+    if chosen.is_some() {
+        for t in tasks {
             // The task as found now: its matcher too, which is not kept
-            if task_def_equal(t, chosen) != 0 {
+            if task_def_equal(Some(t), chosen.as_ref()) {
                 def = t;
             }
         }
@@ -222,7 +207,7 @@ unsafe fn find_tasks_from(app: *mut AppData, start: *mut c_char, tex: *mut c_cha
     let cancellable = gio::g_cancellable_new();
     let job = Box::into_raw(Box::new(FindJob { app, cancellable, start, start_file: tex, choose, quiet,
                                                tex_root: null_mut(), n_latex: 0, project: null_mut(),
-                                               tasks: null_mut(), problem: null_mut() }));
+                                               tasks: Vec::new(), problem: None }));
     (*st).finding = gobject::g_object_ref(cancellable.cast()).cast();
     let task = gio::g_task_new(null_mut(), cancellable, Some(on_found), null_mut());
     gio::g_task_set_task_data(task, job.cast(), Some(find_job_free));
@@ -239,15 +224,13 @@ unsafe fn find_tasks(app: *mut AppData, choose: bool) {
 /// The header's Run Again button: the task run last, wherever it was
 unsafe extern "C" fn run_last(app: *mut AppData) {
     let st = run_state(app);
-    if (*st).last.is_null() {
+    let Some(def) = (*st).last.clone() else {
         find_tasks(app, false);
         return;
-    }
-    let def = task_def_copy((*st).last);
+    };
     let project = gffi::g_strdup((*st).last_project);
-    start_run(app, def, project, false);
+    start_run(app, &def, project, false);
     gffi::g_free(project.cast());
-    task_def_free(def);
 }
 
 unsafe extern "C" fn stop_action(app: *mut AppData) {
@@ -295,7 +278,7 @@ pub unsafe extern "C" fn task_run_build_then(app: *mut AppData, done: TaskRunDon
     tell_pending(app, TASK_RUN_FAILED); // an older wait, replaced
     (*st).then = done;
     (*st).then_data = data;
-    if in_build_page(app) && !(*st).last.is_null() {
+    if in_build_page(app) && (*st).last.is_some() {
         run_last(app);
         return;
     }
@@ -345,8 +328,6 @@ pub unsafe extern "C" fn task_run_free(app: *mut AppData) {
     (*st).then = None; // at exit: nobody waits any more
     drop_current(app, true);
     let st = Box::from_raw(st);
-    task_def_free(st.last);
     gffi::g_free(st.last_project.cast());
-    gffi::g_hash_table_unref(st.chosen);
     (*app).task_run = null_mut();
 }

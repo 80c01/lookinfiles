@@ -1,13 +1,11 @@
 //! task_detect: the tasks of a project.
 
-use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
-use glib::ffi::{g_get_num_processors, g_ptr_array_unref};
-use lookin::glib::GPtrArray;
-use lookin::tasks::task_def::{task_def_copy, task_def_equal, task_def_free, TaskDef};
-use lookin::tasks::task_detect::*;
-use std::ffi::c_char;
+use crate::support::{tmp_dir, Suite};
+use glib::ffi::g_get_num_processors;
+use lookin::tasks::task_def::{task_def_equal, TaskDef};
+use lookin::tasks::task_detect;
+use std::ffi::CStr;
 use std::path::Path;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "task_detect",
@@ -16,21 +14,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// The strings of an array joined with commas; the array freed
-fn join(names: *mut GPtrArray) -> String {
-    // SAFETY: a live array of C strings, freed here
-    unsafe {
-        let v: Vec<&str> = (0..(*names).len as usize).map(|i| borrowed(*(*names).pdata.add(i) as *const c_char).unwrap()).collect();
-        let s = v.join(",");
-        g_ptr_array_unref(names.cast());
-        s
-    }
-}
-
 fn make_targets_of(text: Option<&str>) -> String {
-    let t = text.map(cstr);
-    // SAFETY: NULL or a C string
-    join(unsafe { task_detect_make_targets(t.as_ref().map_or(std::ptr::null(), |t| t.as_ptr())) }.cast())
+    let t = text.unwrap_or_default();
+    task_detect::make_targets(t.as_bytes()).iter().map(|n| std::str::from_utf8(n).unwrap()).collect::<Vec<_>>().join(",")
 }
 
 fn make_targets() {
@@ -56,9 +42,7 @@ fn make_targets() {
 }
 
 fn npm_of(text: &str) -> String {
-    let t = cstr(text);
-    // SAFETY: a C string
-    join(unsafe { task_detect_npm_scripts(t.as_ptr()) }.cast())
+    task_detect::npm_scripts(text.as_bytes()).iter().map(|n| String::from_utf8(n.clone()).unwrap()).collect::<Vec<_>>().join(",")
 }
 
 fn npm_scripts() {
@@ -82,48 +66,35 @@ fn write_file(dir: &Path, name: &str, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-fn task(tasks: *mut GPtrArray, i: usize) -> &'static TaskDef {
-    // SAFETY: a live array of TaskDefs; the case stops using the task
-    // before the array is freed
-    unsafe {
-        assert!(i < (*tasks).len as usize);
-        &*(*(*tasks).pdata.add(i) as *const TaskDef)
+fn task(tasks: &[TaskDef], i: usize) -> &TaskDef {
+    assert!(i < tasks.len());
+    &tasks[i]
+}
+
+fn text(s: &CStr) -> Option<&str> {
+    s.to_str().ok()
+}
+
+fn len(tasks: &[TaskDef]) -> u32 {
+    tasks.len() as u32
+}
+
+/// The labels of the tasks joined with commas
+fn labels(tasks: Vec<TaskDef>) -> String {
+    let v: Vec<&str> = (0..len(&tasks) as usize).map(|i| text(&task(&tasks, i).label).unwrap()).collect();
+    v.join(",")
+}
+
+fn detect(dir: &Path, problem: Option<&mut Option<String>>) -> Vec<TaskDef> {
+    let (tasks, found) = task_detect::task_detect(dir.to_str().unwrap().as_bytes(), 0);
+    if let Some(problem) = problem {
+        *problem = found.map(|p| String::from_utf8(p).unwrap());
     }
-}
-
-fn text(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a string of a live task
-    unsafe { borrowed(p) }
-}
-
-fn len(tasks: *mut GPtrArray) -> u32 {
-    // SAFETY: a live array
-    unsafe { (*tasks).len }
-}
-
-fn unref(tasks: *mut GPtrArray) {
-    // SAFETY: a live array, not used after
-    unsafe { g_ptr_array_unref(tasks.cast()) };
-}
-
-/// The labels of the tasks joined with commas; the array freed
-fn labels(tasks: *mut GPtrArray) -> String {
-    let v: Vec<&str> = (0..len(tasks) as usize).map(|i| text(task(tasks, i).label).unwrap()).collect();
-    let s = v.join(",");
-    unref(tasks);
-    s
-}
-
-fn detect(dir: &Path, problem: *mut *mut c_char) -> *mut GPtrArray {
-    let d = cstr(dir.to_str().unwrap());
-    // SAFETY: a C string, NULL or a location
-    unsafe { task_detect(d.as_ptr(), 0, problem) }.cast()
+    tasks
 }
 
 fn project_dir(start: &Path) -> Option<String> {
-    let s = cstr(start.to_str().unwrap());
-    // SAFETY: a C string; the result handed over
-    unsafe { owned(task_detect_project_dir(s.as_ptr())) }
+    task_detect::task_detect_project_dir(start.to_str().unwrap().as_bytes()).map(|d| String::from_utf8(d).unwrap())
 }
 
 fn projects() {
@@ -147,7 +118,7 @@ fn projects() {
 
     let dir = project_dir(&tmp.join("c/src/deep")).unwrap();
     assert_eq!(dir, t("c"));
-    let s = labels(detect(Path::new(&dir), null_mut()));
+    let s = labels(detect(Path::new(&dir), None));
     // Every processor: make -j<n> (plain make on a single one)
     // SAFETY: no precondition
     let n = unsafe { g_get_num_processors() };
@@ -155,58 +126,45 @@ fn projects() {
     assert_eq!(s, want_labels);
 
     let dir = tmp.join("web");
-    let tasks = detect(&dir, null_mut());
-    let first = task(tasks, 0);
-    // SAFETY: argv of a live task holds the program and its arguments
-    unsafe {
-        assert_eq!(text(*first.argv), Some("pnpm"));
-        assert_eq!(text(*first.argv.add(2)), Some("build"));
-    }
-    assert_eq!(text(first.dir), dir.to_str());
+    let tasks = detect(&dir, None);
+    let first = task(&tasks, 0);
+    assert_eq!(text(&first.argv[0]), Some("pnpm"));
+    assert_eq!(text(&first.argv[2]), Some("build"));
+    assert_eq!(text(&first.dir), dir.to_str());
     let s = labels(tasks);
     assert_eq!(s, "pnpm run build,pnpm run dev");
 
     // A crate of a Cargo workspace builds from the workspace's folder
-    let tasks = detect(&tmp.join("rs/crates/a"), null_mut());
-    assert_eq!(len(tasks), 5);
+    let tasks = detect(&tmp.join("rs/crates/a"), None);
+    assert_eq!(len(&tasks), 5);
     let root = t("rs");
-    assert_eq!(text(task(tasks, 0).dir), Some(root.as_str()));
-    assert_eq!(text(task(tasks, 0).label), Some("cargo build"));
-    // SAFETY: tasks of a live array; the copy freed here
-    unsafe {
-        let copy = task_def_copy(task(tasks, 0));
-        assert!(task_def_equal(copy, task(tasks, 0)) != 0);
-        assert!(task_def_equal(copy, task(tasks, 1)) == 0);
-        task_def_free(copy);
-    }
-    unref(tasks);
+    assert_eq!(text(&task(&tasks, 0).dir), Some(root.as_str()));
+    assert_eq!(text(&task(&tasks, 0).label), Some("cargo build"));
+    let copy = task(&tasks, 0).clone();
+    assert!(task_def_equal(Some(&copy), Some(task(&tasks, 0))));
+    assert!(!task_def_equal(Some(&copy), Some(task(&tasks, 1))));
 
-    let s = labels(detect(&tmp.join("cm"), null_mut()));
+    let s = labels(detect(&tmp.join("cm"), None));
     let want_cmake = format!("cmake --build build --parallel {n}");
     assert_eq!(s, want_cmake);
 
-    let tasks = detect(&tmp.join("empty"), null_mut());
-    assert_eq!(len(tasks), 0);
-    unref(tasks);
+    let tasks = detect(&tmp.join("empty"), None);
+    assert_eq!(len(&tasks), 0);
 
     // The project's own tasks come first; the file alone makes a project
     let dir = project_dir(&tmp.join("own/sub")).unwrap();
     assert_eq!(dir, t("own"));
-    let tasks = detect(Path::new(&dir), null_mut());
-    assert_eq!(text(task(tasks, 0).label), Some("lint"));
-    assert_eq!(len(tasks), 3);
-    unref(tasks);
+    let tasks = detect(Path::new(&dir), None);
+    assert_eq!(text(&task(&tasks, 0).label), Some("lint"));
+    assert_eq!(len(&tasks), 3);
 
     // A broken file is said and left out, the other tasks kept
-    let mut problem: *mut c_char = null_mut();
-    let tasks = detect(&tmp.join("bad"), &mut problem);
-    // SAFETY: the message handed over
-    let problem = unsafe { owned(problem) };
+    let mut problem = None;
+    let tasks = detect(&tmp.join("bad"), Some(&mut problem));
     assert!(problem.is_some());
     assert!(problem.unwrap().contains("tasks.toml"));
-    assert_eq!(len(tasks), 3);
-    assert_eq!(text(task(tasks, 0).label), Some("go build ./..."));
-    unref(tasks);
+    assert_eq!(len(&tasks), 3);
+    assert_eq!(text(&task(&tasks, 0).label), Some("go build ./..."));
 
     std::fs::remove_dir_all(&tmp).unwrap();
 }

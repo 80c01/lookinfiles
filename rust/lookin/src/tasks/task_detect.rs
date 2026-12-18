@@ -1,9 +1,9 @@
 //! The build and test tasks of a project (tasks/task_detect.rs)
 
-use crate::glib::{self, cstr, cstring, strdup, Gboolean, GErrorHead, GPtrArray};
+use crate::glib::{self, cstr, cstring, Gboolean};
 use crate::tasks::task_config::{task_config_parse, task_config_path};
-use crate::tasks::task_def::{task_def_copy, task_def_free, task_def_new, TaskDef};
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
+use crate::tasks::task_def::TaskDef;
+use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::null_mut;
 use crate::core::vfs::{vfs_file_get_contents, vfs_file_test, vfs_is_remote, vfs_list, vfs_mount_of};
 
@@ -42,15 +42,12 @@ struct VfsEntry {
 }
 
 extern "C" {
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_canonicalize_filename(filename: *const c_char, relative_to: *const c_char) -> *mut c_char;
     fn g_get_num_processors() -> c_uint;
 }
 
 /// g_build_filename() of two parts
-unsafe fn build(dir: &[u8], name: &[u8]) -> Vec<u8> {
-    let (d, n) = (cstring(dir), cstring(name));
-    glib::take(g_build_filename(d.as_ptr(), n.as_ptr(), std::ptr::null::<c_char>())).unwrap_or_default()
+fn build(dir: &[u8], name: &[u8]) -> Vec<u8> {
+    glib::build_filename(dir, name)
 }
 
 /// Files are read through vfs: a remote machine's over SFTP, others here
@@ -64,9 +61,14 @@ fn has_file(dir: &[u8], name: &[u8]) -> bool {
 
 /// The text of dir/name up to its first NUL, at most MAX_FILE_BYTES
 fn read_file(dir: &[u8], name: &[u8]) -> Option<Vec<u8>> {
+    read_path(&build(dir, name))
+}
+
+/// The text of path up to its first NUL, at most MAX_FILE_BYTES
+fn read_path(path: &[u8]) -> Option<Vec<u8>> {
     // SAFETY: a C string path; vfs hands a g_malloc'd string
     unsafe {
-        let path = cstring(&build(dir, name));
+        let path = cstring(path);
         let mut text: *mut c_char = null_mut();
         let mut len = 0usize;
         if vfs_file_get_contents(path.as_ptr(), MAX_FILE_BYTES as u64, &mut text, &mut len, null_mut()) == 0 {
@@ -125,24 +127,22 @@ fn home_dir() -> Option<Vec<u8>> {
     unsafe { cstr(glib::g_get_home_dir()).map(|h| h.to_vec()) }
 }
 
-/// # Safety
-/// `start` is NULL or a C string.
-pub unsafe extern "C" fn task_detect_project_dir(start: *const c_char) -> *mut c_char {
-    if start.is_null() {
-        return null_mut();
-    }
-    let Some(mut dir) = owned(g_canonicalize_filename(start, std::ptr::null())) else { return null_mut() };
+/// The project folder of start: the first folder holding a build file from
+/// start up, not above the home folder (nor, on a remote machine, the folder
+/// it is seen at); None when there is none
+pub fn task_detect_project_dir(start: &[u8]) -> Option<Vec<u8>> {
+    let mut dir = glib::canonicalize_filename(start, None);
     let home = home_dir();
     // On a remote machine, not above the folder it is seen at
     let mount = mount_of(&dir);
     loop {
         if has_marker(&dir) {
-            return strdup(&dir);
+            return Some(dir);
         }
         let parent = glib::dirname(&dir);
         let top = parent == dir || Some(&dir) == home.as_ref() || Some(&dir) == mount.as_ref();
         if top {
-            return null_mut();
+            return None;
         }
         dir = parent;
     }
@@ -166,7 +166,9 @@ fn add_unique<'a>(list: &mut Vec<&'a [u8]>, name: &'a [u8]) {
     }
 }
 
-fn make_targets(makefile: &[u8]) -> Vec<&[u8]> {
+/// The targets of a Makefile a person runs: its .PHONY targets that have a
+/// rule, else its plain rules
+pub fn make_targets(makefile: &[u8]) -> Vec<&[u8]> {
     let mut rules = Vec::new();
     let mut phony = Vec::new();
     for line in makefile.split(|&c| c == b'\n') {
@@ -206,16 +208,6 @@ fn make_targets(makefile: &[u8]) -> Vec<&[u8]> {
         }
     }
     out
-}
-
-fn strings_array(items: &[&[u8]]) -> *mut GPtrArray {
-    glib::ptr_array_from(&items.iter().map(|s| strdup(s)).collect::<Vec<_>>(), glib::g_free)
-}
-
-/// # Safety
-/// `makefile` is NULL or a C string.
-pub unsafe extern "C" fn task_detect_make_targets(makefile: *const c_char) -> *mut GPtrArray {
-    strings_array(&make_targets(cstr(makefile).unwrap_or_default()))
 }
 
 // ---------------------------------------------------------------------------
@@ -269,7 +261,8 @@ fn read_string(s: &[u8], i: &mut usize) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn npm_scripts(json: &[u8]) -> Vec<Vec<u8>> {
+/// The names of the scripts of a package.json
+pub fn npm_scripts(json: &[u8]) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     const KEY: &[u8] = b"\"scripts\"";
     let Some(start) = json.windows(KEY.len()).position(|w| w == KEY) else { return out };
@@ -304,30 +297,18 @@ fn npm_scripts(json: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// # Safety
-/// `package_json` is NULL or a C string.
-pub unsafe extern "C" fn task_detect_npm_scripts(package_json: *const c_char) -> *mut GPtrArray {
-    let scripts = npm_scripts(cstr(package_json).unwrap_or_default());
-    strings_array(&scripts.iter().map(|s| s.as_slice()).collect::<Vec<_>>())
-}
-
 // ---------------------------------------------------------------------------
 // Tasks
 // ---------------------------------------------------------------------------
 
 /// The tasks found so far, in their folder
 struct Tasks {
-    list: Vec<*mut TaskDef>,
+    list: Vec<TaskDef>,
 }
 
 impl Tasks {
     fn add(&mut self, dir: &[u8], label: &[u8], argv: &[&[u8]]) {
-        let args: Vec<CString> = argv.iter().map(|a| cstring(a)).collect();
-        let mut ptrs: Vec<*const c_char> = args.iter().map(|a| a.as_ptr()).collect();
-        ptrs.push(std::ptr::null());
-        let (l, d) = (cstring(label), cstring(dir));
-        // SAFETY: C strings and a NULL-ended argv, copied by task_def_new
-        self.list.push(unsafe { task_def_new(l.as_ptr(), ptrs.as_ptr(), d.as_ptr()) });
+        self.list.push(TaskDef::new(label, argv, dir));
     }
 }
 
@@ -439,8 +420,7 @@ fn add_go(tasks: &mut Tasks, dir: &[u8]) {
 
 /// The first of the build folders names under dir holding file, or None
 fn build_dir_with(dir: &[u8], names: &[&'static [u8]], file: &[u8]) -> Option<&'static [u8]> {
-    // SAFETY: C strings
-    names.iter().copied().find(|n| has_file(&unsafe { build(dir, n) }, file))
+    names.iter().copied().find(|n| has_file(&build(dir, n), file))
 }
 
 fn add_cmake_meson_ninja(tasks: &mut Tasks, dir: &[u8], jobs_n: c_uint) {
@@ -474,52 +454,31 @@ fn add_python(tasks: &mut Tasks, dir: &[u8]) {
     tasks.add(dir, b"pytest", &[python, b"-m", b"pytest"]);
 }
 
-/// The project's own tasks (.lookinfiles/tasks.toml)
-unsafe fn add_config(tasks: &mut Tasks, dir: *const c_char, problem: *mut *mut c_char) {
+/// The project's own tasks (.lookinfiles/tasks.toml); problem: what is
+/// wrong with the file
+fn add_config(tasks: &mut Tasks, dir: &[u8], problem: &mut Option<Vec<u8>>) {
     let path = task_config_path(dir);
-    let mut text: *mut c_char = null_mut();
-    if vfs_file_get_contents(path, MAX_FILE_BYTES as u64, &mut text, null_mut(), null_mut()) != 0 {
-        let mut error: *mut c_void = null_mut();
-        let own = task_config_parse(text, dir, &mut error);
-        if !own.is_null() {
-            for &d in glib::ptr_array_items::<TaskDef>(own) {
-                tasks.list.push(task_def_copy(d));
-            }
-            glib::g_ptr_array_unref(own);
-        } else if !problem.is_null() {
-            let message = if error.is_null() { None } else { cstr((*(error as *mut GErrorHead)).message) };
-            let p = cstr(path).unwrap_or_default();
-            *problem = strdup(&cat(&[p, b": ", message.unwrap_or(b"(null)")]));
-        }
-        if !error.is_null() {
-            glib::g_error_free(error);
-        }
-        glib::g_free(text.cast());
+    let Some(text) = read_path(&path) else { return };
+    match task_config_parse(&text, dir) {
+        Ok(own) => tasks.list.extend(own),
+        Err(message) => *problem = Some(cat(&[&path, b": ", &message])),
     }
-    glib::g_free(path.cast());
 }
 
-unsafe extern "C" fn def_free(p: *mut c_void) {
-    task_def_free(p.cast());
-}
-
-/// # Safety
-/// `dir` is NULL or a C string; `problem` NULL or a string location.
-pub unsafe extern "C" fn task_detect(dir: *const c_char, jobs: c_uint, problem: *mut *mut c_char) -> *mut GPtrArray {
+/// The tasks of the project folder dir, run with jobs processors (0: this
+/// computer's), the default one first; and what is wrong with its tasks
+/// file, if anything
+pub fn task_detect(dir: &[u8], jobs: c_uint) -> (Vec<TaskDef>, Option<Vec<u8>>) {
     let mut tasks = Tasks { list: Vec::new() };
-    if !problem.is_null() {
-        *problem = null_mut();
-    }
-    if let Some(d) = cstr(dir) {
-        add_config(&mut tasks, dir, problem);
-        add_make(&mut tasks, d, jobs);
-        add_cargo(&mut tasks, d);
-        add_cmake_meson_ninja(&mut tasks, d, jobs);
-        add_npm(&mut tasks, d);
-        add_go(&mut tasks, d);
-        add_python(&mut tasks, d);
-    }
-    glib::ptr_array_from(&tasks.list, def_free)
+    let mut problem = None;
+    add_config(&mut tasks, dir, &mut problem);
+    add_make(&mut tasks, dir, jobs);
+    add_cargo(&mut tasks, dir);
+    add_cmake_meson_ninja(&mut tasks, dir, jobs);
+    add_npm(&mut tasks, dir);
+    add_go(&mut tasks, dir);
+    add_python(&mut tasks, dir);
+    (tasks.list, problem)
 }
 
 #[cfg(test)]

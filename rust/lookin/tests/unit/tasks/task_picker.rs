@@ -13,14 +13,13 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_types::AppData;
-use lookin::glib::GPtrArray;
-use lookin::tasks::task_def::{task_def_free, task_def_new, TaskDef};
+use lookin::tasks::task_def::TaskDef;
 use lookin::tasks::task_picker::task_picker_show;
 use lookin::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use lookin::widgets::dialog::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "task_picker",
@@ -44,9 +43,9 @@ fn calls() -> String {
     CALLS.with(|c| c.borrow().clone())
 }
 
-unsafe extern "C" fn on_run(app: *mut AppData, def: *const TaskDef, project: *const c_char) {
-    // SAFETY: a live task, a C string
-    let (label, dir, project) = unsafe { (borrowed((*def).label), borrowed((*def).dir), borrowed(project)) };
+unsafe fn on_run(app: *mut AppData, def: &TaskDef, project: *const c_char) {
+    // SAFETY: a C string
+    let (label, dir, project) = (def.label.to_str().ok(), def.dir.to_str().ok(), unsafe { borrowed(project) });
     let s = format!("[run {} {} {} {}]", !app.is_null() as i32, label.unwrap(), dir.unwrap(), project.unwrap());
     CALLS.with(|c| c.borrow_mut().push_str(&s));
 }
@@ -120,26 +119,16 @@ fn key(w: *mut GtkWidget, keyval: c_int) -> bool {
     handled != 0
 }
 
-fn task(label: &str, detail: Option<&str>, dir: &str) -> *mut TaskDef {
-    let (l, d) = (cstr(label), cstr(dir));
-    let argv = [c"make".as_ptr(), l.as_ptr(), null()];
-    // SAFETY: C strings, a NULL-ended vector
-    unsafe {
-        let def = task_def_new(l.as_ptr(), argv.as_ptr(), d.as_ptr());
-        (*def).detail = detail.map_or(null_mut(), |s| glib::ffi::g_strdup(cstr(s).as_ptr()));
-        def
-    }
+fn task(label: &str, detail: Option<&str>, dir: &str) -> TaskDef {
+    let mut def = TaskDef::new(label.as_bytes(), &["make", label], dir.as_bytes());
+    def.detail = detail.map(cstr);
+    def
 }
 
 struct World {
     app: *mut AppData,
     win: *mut GtkWidget,
-    tasks: *mut GPtrArray,
-}
-
-unsafe extern "C" fn free_task(p: glib::ffi::gpointer) {
-    // SAFETY: a task of the array
-    unsafe { task_def_free(p.cast()) };
+    tasks: Vec<TaskDef>,
 }
 
 fn world_new() -> World {
@@ -151,15 +140,13 @@ fn world_new() -> World {
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"x".as_ptr())));
         g::gtk_window_present(win.cast());
         (*app).window = win.cast();
-        let tasks = glib::ffi::g_ptr_array_new_with_free_func(Some(free_task));
-        glib::ffi::g_ptr_array_add(tasks, task("make", None, "/p/proj").cast());
-        glib::ffi::g_ptr_array_add(tasks, task("make test", None, "/p/proj/sub").cast());
-        glib::ffi::g_ptr_array_add(tasks, task("Fast <b>", Some("./run --fast"), "/p/proj").cast());
+        let mut tasks = vec![task("make", None, "/p/proj"), task("make test", None, "/p/proj/sub"),
+                             task("Fast <b>", Some("./run --fast"), "/p/proj")];
         for i in 0..20 {
-            glib::ffi::g_ptr_array_add(tasks, task(&format!("target{i:02}"), None, "/p/proj").cast());
+            tasks.push(task(&format!("target{i:02}"), None, "/p/proj"));
         }
         spin(50);
-        World { app, win, tasks: tasks.cast() }
+        World { app, win, tasks }
     }
 }
 
@@ -168,7 +155,6 @@ fn world_free(w: &World) {
     unsafe {
         g::gtk_window_destroy(w.win.cast());
         spin(30);
-        glib::ffi::g_ptr_array_unref(w.tasks.cast());
         glib::ffi::g_free(w.app.cast());
     }
 }
@@ -188,10 +174,10 @@ fn selected(sel: *mut g::GtkSingleSelection) -> c_uint {
     unsafe { g::gtk_single_selection_get_selected(sel) }
 }
 
-fn picker(w: &World, project: &str, chosen: *const TaskDef) {
+fn picker(w: &World, project: &str, chosen: Option<&TaskDef>) {
     let p = cstr(project);
-    // SAFETY: the world's AppData, a C string, the world's tasks, NULL or a task
-    unsafe { task_picker_show(w.app, p.as_ptr(), w.tasks, chosen, Some(on_run)) };
+    // SAFETY: the world's AppData, a C string
+    unsafe { task_picker_show(w.app, p.as_ptr(), &w.tasks, chosen, Some(on_run)) };
 }
 
 fn is_open(w: &World) -> bool {
@@ -219,7 +205,7 @@ fn show() {
     }
     let w = world_new();
     let chosen = task("Fast <b>", Some("./run --fast"), "/p/proj");
-    picker(&w, "/p/proj", chosen);
+    picker(&w, "/p/proj", Some(&chosen));
     spin(50);
     assert!(is_open(&w));
     let d = find(w.win, app_dialog_get_type());
@@ -244,7 +230,7 @@ fn show() {
         assert!(has_label(d, &want));
     }
     // A second picker over it: not shown
-    picker(&w, "/p/proj", null());
+    picker(&w, "/p/proj", None);
     // Keys
     assert!(key(entry, gdk::GDK_KEY_Down));
     assert_eq!(selected(sel), 3);
@@ -284,12 +270,10 @@ fn show() {
     assert_eq!(calls(), "[run 1 make test /p/proj/sub /p/proj]");
     spin(50);
     assert!(!is_open(&w));
-    // SAFETY: the task of the case, not used after
-    unsafe { task_def_free(chosen) };
 
     // A row activated; nothing chosen: the first selected
     CALLS.with(|c| c.borrow_mut().clear());
-    picker(&w, "/p/proj", null());
+    picker(&w, "/p/proj", None);
     let d = find(w.win, app_dialog_get_type());
     assert_eq!(selected(selection_of(d)), 0);
     // SAFETY: the dialog's list view; activate (guint)
@@ -299,20 +283,20 @@ fn show() {
 
     // The Run button; Escape; Cancel
     CALLS.with(|c| c.borrow_mut().clear());
-    picker(&w, "/p/other/proj", null());
+    picker(&w, "/p/other/proj", None);
     let d = find(w.win, app_dialog_get_type());
     assert!(has_label(d, "In /p/other/proj"));
     // SAFETY: the dialog
     emit(unsafe { app_dialog_get_widget_for_response(d.cast(), 1) }, c"clicked");
     assert_eq!(calls(), "[run 1 make /p/proj /p/other/proj]");
     spin(50);
-    picker(&w, "/p/proj", null());
+    picker(&w, "/p/proj", None);
     let d = find(w.win, app_dialog_get_type());
     // SAFETY: a GTK type
     assert!(key(find(d, unsafe { g::gtk_search_entry_get_type() }), gdk::GDK_KEY_Escape));
     spin(50);
     assert!(!is_open(&w));
-    picker(&w, "/p/proj", null());
+    picker(&w, "/p/proj", None);
     let d = find(w.win, app_dialog_get_type());
     // SAFETY: the dialog
     emit(unsafe { app_dialog_get_widget_for_response(d.cast(), APP_RESPONSE_CANCEL) }, c"clicked");
@@ -323,7 +307,7 @@ fn show() {
     // No window: nothing
     // SAFETY: the world's AppData
     unsafe { (*w.app).window = null_mut() };
-    picker(&w, "/p/proj", null());
+    picker(&w, "/p/proj", None);
     assert!(!is_open(&w));
     world_free(&w);
 }

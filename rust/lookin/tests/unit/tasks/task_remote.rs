@@ -3,7 +3,7 @@
 use crate::support::{cstr, owned, setenv, tmp_dir, Suite};
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown, vfs_unmount};
-use lookin::tasks::task_def::{task_def_free, task_def_new, TaskDef};
+use lookin::tasks::task_def::TaskDef;
 use lookin::tasks::task_remote::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void};
@@ -84,33 +84,22 @@ fn fini() {
     }
 }
 
-fn new_def(label: &str, argv: &[&str], dir: &str) -> *mut TaskDef {
-    let (l, d) = (cstr(label), cstr(dir));
-    let a: Vec<_> = argv.iter().map(|s| cstr(s)).collect();
-    let mut v: Vec<*const c_char> = a.iter().map(|s| s.as_ptr()).collect();
-    v.push(null());
-    // SAFETY: C strings, a NULL-ended vector (copied)
-    unsafe { task_def_new(l.as_ptr(), v.as_ptr(), d.as_ptr()) }
+fn new_def(label: &str, argv: &[&str], dir: &str) -> TaskDef {
+    TaskDef::new(label.as_bytes(), argv, dir.as_bytes())
 }
 
-fn line_of(def: *const TaskDef) -> String {
-    // SAFETY: a task; the line handed over
-    unsafe { owned(task_remote_command_line(def)) }.unwrap()
+fn line_of(def: &TaskDef) -> String {
+    String::from_utf8(task_remote_command_line(def)).unwrap()
 }
 
 fn command_line() {
-    let def = new_def("make -j4", &["make", "-j4", "it's"], "/mnt/m");
-    assert_eq!(line_of(def), "exec 2>&1; echo \"@@lookinfiles-task $$\"; exec 'make' '-j4' 'it'\\''s'");
+    let mut def = new_def("make -j4", &["make", "-j4", "it's"], "/mnt/m");
+    assert_eq!(line_of(&def), "exec 2>&1; echo \"@@lookinfiles-task $$\"; exec 'make' '-j4' 'it'\\''s'");
 
-    // SAFETY: the task of the case, freed here
-    unsafe {
-        let env = [c"CC=clang".as_ptr(), null()];
-        (*def).env = glib::ffi::g_strdupv(env.as_ptr() as *mut *mut c_char);
-        (*def).shell = 1;
-        (*def).detail = glib::ffi::g_strdup(c"./run.sh && echo ok".as_ptr());
-        assert_eq!(line_of(def), "exec 2>&1; echo \"@@lookinfiles-task $$\"; exec env 'CC=clang' sh -c './run.sh && echo ok'");
-        task_def_free(def);
-    }
+    def.env = vec![c"CC=clang".into()];
+    def.shell = true;
+    def.detail = Some(c"./run.sh && echo ok".into());
+    assert_eq!(line_of(&def), "exec 2>&1; echo \"@@lookinfiles-task $$\"; exec env 'CC=clang' sh -c './run.sh && echo ok'");
 }
 
 fn parse_pid(line: Option<&str>) -> c_int {
@@ -180,13 +169,11 @@ unsafe extern "C" fn on_done(data: *mut c_void, status: c_int, error: *const c_c
 const FUNCS: TaskRemoteFuncs = TaskRemoteFuncs { ready: Some(on_ready), output: Some(on_output), done: Some(on_done) };
 
 /// Start def; the Seen it reports to
-fn start(def: *mut TaskDef) -> Box<Seen> {
+fn start(def: TaskDef) -> Box<Seen> {
     let mut s = Box::new(Seen { ready: None, out: Vec::new(), status: 0, error: None, done: false, t: null() });
-    // SAFETY: a task (copied), the callbacks, the boxed Seen (kept until
-    // seen_free())
+    // SAFETY: the callbacks, the boxed Seen (kept until seen_free())
     unsafe {
-        s.t = task_remote_start(def, &FUNCS, (&mut *s as *mut Seen).cast());
-        task_def_free(def);
+        s.t = task_remote_start(&def, &FUNCS, (&mut *s as *mut Seen).cast());
     }
     s
 }

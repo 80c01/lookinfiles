@@ -7,7 +7,7 @@
 
 use crate::core::app_types::AppData;
 use crate::gettext::tr;
-use crate::tasks::task_def::{task_def_copy, task_def_equal, task_def_free, TaskDef};
+use crate::tasks::task_def::{task_def_equal, TaskDef};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
                              app_dialog_is_open, app_dialog_new_empty, app_dialog_present, app_dialog_response,
@@ -21,7 +21,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use gtk4::glib::subclass::prelude::*;
 use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib, IntoGlibPtr};
 use gtk4::pango::ffi as pango;
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
@@ -34,15 +34,10 @@ use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 mod imp {
     use super::*;
 
+    #[derive(Default)]
     pub struct TaskChoice {
-        /// owned
-        pub(super) def: Cell<*mut TaskDef>,
-    }
-
-    impl Default for TaskChoice {
-        fn default() -> Self {
-            TaskChoice { def: Cell::new(null_mut()) }
-        }
+        /// set once, when made
+        pub(super) def: RefCell<TaskDef>,
     }
 
     #[glib::object_subclass]
@@ -52,22 +47,17 @@ mod imp {
         type ParentType = glib::Object;
     }
 
-    impl ObjectImpl for TaskChoice {
-        fn dispose(&self) {
-            // SAFETY: a TaskDef of task_def_copy(), owned
-            unsafe { task_def_free(self.def.replace(null_mut())) };
-        }
-    }
+    impl ObjectImpl for TaskChoice {}
 }
 
 glib::wrapper! {
     pub struct TaskChoice(ObjectSubclass<imp::TaskChoice>);
 }
 
-/// The TaskDef of a TaskChoice (alive as long as it)
-unsafe fn def_of(item: *mut c_void) -> *mut TaskDef {
+/// The TaskDef of a TaskChoice (alive as long as it, never changed once set)
+unsafe fn def_of<'a>(item: *mut c_void) -> &'a TaskDef {
     let obj: Borrowed<TaskChoice> = from_glib_borrow(item as *mut <TaskChoice as glib::object::ObjectType>::GlibType);
-    obj.imp().def.get()
+    &*obj.imp().def.as_ptr()
 }
 
 fn choice_type() -> gffi::GType {
@@ -76,7 +66,7 @@ fn choice_type() -> gffi::GType {
 }
 
 /// TaskPickerRun: what the chosen task does, def among the tasks of project
-pub type TaskPickerRun = Option<unsafe extern "C" fn(app: *mut AppData, def: *const TaskDef, project: *const c_char)>;
+pub type TaskPickerRun = Option<unsafe fn(app: *mut AppData, def: &TaskDef, project: *const c_char)>;
 
 struct Picker {
     app: *mut AppData,
@@ -126,8 +116,8 @@ unsafe extern "C" fn filter_func(item: *mut gobject::GObject, data: *mut c_void)
     if p.needle.is_null() || *p.needle == 0 {
         return 1;
     }
-    let def = &*def_of(item.cast());
-    let found = holds(def.label, p.needle) || (!def.detail.is_null() && holds(def.detail, p.needle));
+    let def = def_of(item.cast());
+    let found = holds(def.label.as_ptr(), p.needle) || def.detail.as_ref().is_some_and(|d| holds(d.as_ptr(), p.needle));
     found as Gboolean
 }
 
@@ -149,13 +139,12 @@ unsafe fn run_selected(p: *mut Picker) {
     }
     let app = (*p).app;
     let run = (*p).run;
-    let def = task_def_copy(def_of(item.cast()));
+    let def = def_of(item.cast()).clone();
     let project = gffi::g_strdup((*p).project);
     app_dialog_destroy((*p).dialog.cast()); // frees p
     if let Some(run) = run {
-        run(app, def, project);
+        run(app, &def, project);
     }
-    task_def_free(def);
     gffi::g_free(project.cast());
 }
 
@@ -216,16 +205,16 @@ unsafe extern "C" fn on_choice_setup(_f: *mut gtk::GtkSignalListItemFactory, ite
 unsafe extern "C" fn on_choice_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem,
                                     data: *mut c_void) {
     let project = data as *const c_char;
-    let def = &*def_of(gtk::gtk_list_item_get_item(item).cast());
+    let def = def_of(gtk::gtk_list_item_get_item(item).cast());
     // A named task's command; the folder when it is not the project's
-    let where_ = if !def.detail.is_null() {
-        def.detail as *const c_char
-    } else if gffi::g_strcmp0(def.dir, project) != 0 {
-        def.dir
+    let where_ = if let Some(detail) = &def.detail {
+        detail.as_ptr()
+    } else if gffi::g_strcmp0(def.dir.as_ptr(), project) != 0 {
+        def.dir.as_ptr()
     } else {
         c"".as_ptr()
     };
-    let markup = gffi::g_markup_printf_escaped(c"<b>%s</b>  <span foreground=\"%s\">%s</span>".as_ptr(), def.label,
+    let markup = gffi::g_markup_printf_escaped(c"<b>%s</b>  <span foreground=\"%s\">%s</span>".as_ptr(), def.label.as_ptr(),
                                                palette_color(PAL_FG_SUBTLE as c_int), where_);
     gtk::gtk_label_set_markup(gtk::gtk_list_item_get_child(item).cast(), markup);
     gffi::g_free(markup.cast());
@@ -238,24 +227,22 @@ type FactoryHandler = unsafe extern "C" fn(*mut gtk::GtkSignalListItemFactory, *
 type ActivateHandler = unsafe extern "C" fn(*mut gtk::GtkListView, c_uint, *mut c_void);
 type ResponseHandler = unsafe extern "C" fn(*mut c_void, c_int, *mut c_void);
 
-/// The list of tasks (TaskDef*, copied) of project, chosen (may be NULL)
-/// selected first; run is called with the one chosen
+/// The list of tasks (copied) of project, chosen (if any) selected first;
+/// run is called with the one chosen
 ///
 /// # Safety
-/// `app` is the application's data; `project` a C string; `tasks` a
-/// GPtrArray of TaskDef*; `chosen` NULL or a TaskDef.
-pub unsafe extern "C" fn task_picker_show(app: *mut AppData, project: *const c_char,
-                                          tasks: *const crate::glib::GPtrArray, chosen: *const TaskDef,
-                                          run: TaskPickerRun) {
+/// `app` is the application's data; `project` a C string.
+pub unsafe fn task_picker_show(app: *mut AppData, project: *const c_char, tasks: &[TaskDef], chosen: Option<&TaskDef>,
+                               run: TaskPickerRun) {
     if (*app).window.is_null() || app_dialog_is_open((*app).window.cast()) != 0 {
         return;
     }
     let store = gio::g_list_store_new(choice_type());
     let mut selected: c_uint = 0;
-    for (i, &def) in crate::glib::ptr_array_items::<TaskDef>(tasks).iter().enumerate() {
+    for (i, def) in tasks.iter().enumerate() {
         let obj: TaskChoice = glib::Object::new();
-        obj.imp().def.set(task_def_copy(def));
-        if task_def_equal(obj.imp().def.get(), chosen) != 0 {
+        *obj.imp().def.borrow_mut() = def.clone();
+        if task_def_equal(Some(def), chosen) {
             selected = i as c_uint;
         }
         let c: *mut gobject::GObject =

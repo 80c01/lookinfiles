@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 18072 | -2269 |
-| raw_ptr | 38798 | 33875 | -4923 |
-| extern_fn | 6957 | 6240 | -717 |
+| unsafe | 20341 | 18004 | -2337 |
+| raw_ptr | 38798 | 33649 | -5149 |
+| extern_fn | 6957 | 6214 | -743 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -117,9 +117,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 6.4 %
+## Step 4: layer 1 (foundation): 8.3 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 7955 now). 38 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 7797 now). 39 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -241,10 +241,10 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | search/fuzzy_match.rs | 2 | 2 | 6 | 6 |  |
 | search/remote_search.rs | 13 | 13 | 62 | 62 |  |
 | search/text_search.rs | 17 | 17 | 64 | 64 |  |
-| tasks/task_choice.rs | 4 | 4 | 60 | 60 |  |
-| tasks/task_config.rs | 7 | 7 | 30 | 30 |  |
-| tasks/task_def.rs | 5 | 5 | 32 | 32 |  |
-| tasks/task_detect.rs | 16 | 16 | 28 | 28 |  |
+| tasks/task_choice.rs | 4 | 2 | 60 | 1 | in progress |
+| tasks/task_config.rs | 7 | 1 | 30 | 10 | in progress |
+| tasks/task_def.rs | 5 | 0 | 32 | 0 | safe |
+| tasks/task_detect.rs | 16 | 7 | 28 | 3 | in progress |
 | tasks/task_parse.rs | 12 | 0 | 20 | 0 | safe |
 | terminal/vt_pty.rs | 16 | 16 | 72 | 72 |  |
 | terminal/vt_screen.rs | 17 | 17 | 25 | 25 |  |

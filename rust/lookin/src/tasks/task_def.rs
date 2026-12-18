@@ -1,73 +1,46 @@
 //! A build or test task (tasks/task_def.rs)
 
-use crate::glib::{self, cstr, Gboolean};
-use std::ffi::c_char;
+#![forbid(unsafe_code)]
 
-extern "C" {
-    fn g_strdupv(v: *const *mut c_char) -> *mut *mut c_char;
-    fn g_strv_equal(a: *const *const c_char, b: *const *const c_char) -> Gboolean;
-}
+use crate::glib::cstring;
+use std::ffi::CString;
 
-/// TaskDef
-#[repr(C)]
+/// A task: what it runs, where, and how it is shown
+#[derive(Clone, Debug, Default)]
 pub struct TaskDef {
-    pub label: *mut c_char,
-    pub detail: *mut c_char,
-    pub argv: *mut *mut c_char,
-    pub dir: *mut c_char,
-    pub env: *mut *mut c_char,
-    pub matcher: *mut c_char,
-    pub shell: Gboolean,
-    pub tex_root: *mut c_char,
+    /// the name shown
+    pub label: CString,
+    /// what it runs, shown under the label (tasks.toml), or None
+    pub detail: Option<CString>,
+    pub argv: Vec<CString>,
+    /// the folder it runs in
+    pub dir: CString,
+    /// "NAME=value" added to the environment
+    pub env: Vec<CString>,
+    /// the regular expression of its messages (tasks.toml), or None
+    pub matcher: Option<CString>,
+    /// argv runs detail with the shell
+    pub shell: bool,
+    /// the main document of a LaTeX task, or None
+    pub tex_root: Option<CString>,
 }
 
-/// # Safety
-/// `label` and `dir` are NULL or C strings; `argv` NULL or a NULL-ended
-/// array of C strings.
-pub unsafe extern "C" fn task_def_new(label: *const c_char, argv: *const *const c_char, dir: *const c_char) -> *mut TaskDef {
-    let def = glib::g_malloc0(std::mem::size_of::<TaskDef>()) as *mut TaskDef;
-    (*def).label = glib::g_strdup(label);
-    (*def).argv = g_strdupv(argv.cast());
-    (*def).dir = glib::g_strdup(dir);
-    def
-}
-
-/// # Safety
-/// `def` is NULL or a TaskDef.
-pub unsafe extern "C" fn task_def_copy(def: *const TaskDef) -> *mut TaskDef {
-    let Some(d) = def.as_ref() else { return std::ptr::null_mut() };
-    let copy = task_def_new(d.label, d.argv.cast(), d.dir);
-    (*copy).detail = glib::g_strdup(d.detail);
-    (*copy).env = g_strdupv(d.env);
-    (*copy).matcher = glib::g_strdup(d.matcher);
-    (*copy).shell = d.shell;
-    (*copy).tex_root = glib::g_strdup(d.tex_root);
-    copy
-}
-
-/// # Safety
-/// `def` is NULL or a TaskDef.
-pub unsafe extern "C" fn task_def_free(def: *mut TaskDef) {
-    let Some(d) = def.as_ref() else { return };
-    for p in [d.label, d.detail, d.dir, d.matcher, d.tex_root] {
-        glib::g_free(p.cast());
+impl TaskDef {
+    /// A task running argv in dir (the strings cut at a NUL)
+    pub fn new<A: AsRef<[u8]>>(label: &[u8], argv: &[A], dir: &[u8]) -> TaskDef {
+        TaskDef { label: cstring(label), argv: argv.iter().map(|a| cstring(a.as_ref())).collect(), dir: cstring(dir), ..TaskDef::default() }
     }
-    glib::g_strfreev_notify(d.argv.cast());
-    glib::g_strfreev_notify(d.env.cast());
-    glib::g_free(def.cast());
-}
 
-/// NULL and an empty array are equal
-unsafe fn strv_equal(a: *mut *mut c_char, b: *mut *mut c_char) -> bool {
-    if a.is_null() || b.is_null() {
-        return (a.is_null() || (*a).is_null()) && (b.is_null() || (*b).is_null());
+    /// The same command: folder, argv and environment (not the label)
+    pub fn same_command(&self, other: &TaskDef) -> bool {
+        self.dir == other.dir && self.argv == other.argv && self.env == other.env
     }
-    g_strv_equal(a.cast(), b.cast()) != 0
 }
 
-/// # Safety
-/// `a` and `b` are NULL or TaskDefs.
-pub unsafe extern "C" fn task_def_equal(a: *const TaskDef, b: *const TaskDef) -> Gboolean {
-    let (Some(x), Some(y)) = (a.as_ref(), b.as_ref()) else { return (a == b) as Gboolean };
-    (cstr(x.dir) == cstr(y.dir) && strv_equal(x.argv, y.argv) && strv_equal(x.env, y.env)) as Gboolean
+/// a and b run the same command; two None are equal
+pub fn task_def_equal(a: Option<&TaskDef>, b: Option<&TaskDef>) -> bool {
+    match (a, b) {
+        (Some(x), Some(y)) => x.same_command(y),
+        (x, y) => x.is_none() && y.is_none(),
+    }
 }

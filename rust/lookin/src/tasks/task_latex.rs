@@ -1,8 +1,8 @@
 //! The LaTeX tasks of a .tex file (tasks/task_latex.rs)
 
-use crate::glib::{self, cstr, cstring, Gboolean, GPtrArray};
+use crate::glib::{self, cstr, cstring, Gboolean};
 use crate::latex::latex_root::{latex_root_choose, latex_root_engine, latex_root_engine_name, latex_root_is_main, latex_root_magic};
-use crate::tasks::task_def::{task_def_free, task_def_new};
+use crate::tasks::task_def::TaskDef;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::null_mut;
 use crate::core::vfs::{vfs_file_get_contents, vfs_file_test, vfs_is_remote, vfs_list, vfs_mount_of};
@@ -172,33 +172,32 @@ pub unsafe extern "C" fn task_latex_output(root: *const c_char, ext: *const c_ch
 }
 
 /// Add the task argv (the name of root last)
-unsafe fn add_task(tasks: *mut GPtrArray, dir: &CStr, name: &CStr, argv: &[&CStr], root: *const c_char) {
-    let mut v: Vec<*const c_char> = argv.iter().map(|a| a.as_ptr()).collect();
-    v.push(name.as_ptr());
-    v.push(std::ptr::null());
+unsafe fn add_task(tasks: &mut Vec<TaskDef>, dir: &CStr, name: &CStr, argv: &[&CStr], root: Option<&CStr>) {
+    let v: Vec<&[u8]> = argv.iter().chain([&name]).map(|a| a.to_bytes()).collect();
     let program = owned(g_path_get_basename(argv[0].as_ptr())).unwrap_or_default();
-    let label = if root.is_null() {
+    let label = if root.is_none() {
         // latexmk -C main.tex
         [program.as_bytes(), b" ", argv[1].to_bytes(), b" ", name.to_bytes()].concat()
     } else {
         [program.as_bytes(), b" ", name.to_bytes()].concat()
     };
-    let def = task_def_new(cstring(&label).as_ptr(), v.as_ptr(), dir.as_ptr());
-    (*def).tex_root = glib::g_strdup(root);
-    glib::g_ptr_array_add(tasks, def.cast());
+    let mut def = TaskDef::new(&label, &v, dir.to_bytes());
+    def.tex_root = root.map(CStr::to_owned);
+    tasks.push(def);
 }
 
-unsafe extern "C" fn def_free(p: *mut c_void) {
-    task_def_free(p.cast());
+/// The tasks compiling the main document root (None: none): with latexmk,
+/// else Tectonic, else the engine of the document
+pub fn task_latex_tasks(root: Option<&CStr>) -> Vec<TaskDef> {
+    let mut tasks = Vec::new();
+    let Some(root_c) = root else { return tasks };
+    // SAFETY: C strings
+    unsafe { latex_tasks(&mut tasks, root_c) };
+    tasks
 }
 
-/// # Safety
-/// `root` is NULL or a C string.
-pub unsafe extern "C" fn task_latex_tasks(root: *const c_char) -> *mut GPtrArray {
-    let tasks = glib::g_ptr_array_new_with_free_func(Some(def_free));
-    if root.is_null() {
-        return tasks;
-    }
+unsafe fn latex_tasks(tasks: &mut Vec<TaskDef>, root_c: &CStr) {
+    let root = root_c.as_ptr();
     let dir = owned(glib::g_path_get_dirname(root)).unwrap_or_default();
     let name = owned(g_path_get_basename(root)).unwrap_or_default();
     let text = read_text(root);
@@ -224,12 +223,11 @@ pub unsafe extern "C" fn task_latex_tasks(root: *const c_char) -> *mut GPtrArray
             });
         }
         argv.extend([interaction, file_line, synctex]);
-        add_task(tasks, &dir, &name, &argv, root);
-        add_task(tasks, &dir, &name, &[&base, c"-C"], std::ptr::null());
+        add_task(tasks, &dir, &name, &argv, Some(root_c));
+        add_task(tasks, &dir, &name, &[&base, c"-C"], None);
     } else if tectonic.is_some() {
-        add_task(tasks, &dir, &name, &[c"tectonic", c"--keep-logs", c"--synctex"], root);
+        add_task(tasks, &dir, &name, &[c"tectonic", c"--keep-logs", c"--synctex"], Some(root_c));
     } else if tex.is_some() {
-        add_task(tasks, &dir, &name, &[engine_name, interaction, file_line, synctex], root);
+        add_task(tasks, &dir, &name, &[engine_name, interaction, file_line, synctex], Some(root_c));
     }
-    tasks
 }

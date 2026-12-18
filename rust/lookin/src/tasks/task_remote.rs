@@ -1,9 +1,9 @@
 //! A build or test task run on a remote machine (tasks/task_remote.rs)
 
 use crate::gettext::tr;
-use crate::glib::{self, cstr, cstring, strdup, Gboolean};
-use crate::tasks::task_def::{task_def_copy, task_def_free, TaskDef};
-use std::ffi::{c_char, c_int, c_void, CString};
+use crate::glib::{self, cstr, cstring, Gboolean};
+use crate::tasks::task_def::TaskDef;
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -57,7 +57,7 @@ struct Running {
 pub struct TaskRemote {
     /// task_remote_free() was called
     cancelled: AtomicBool,
-    def: *mut TaskDef,
+    def: TaskDef,
     funcs: TaskRemoteFuncs,
     data: *mut c_void,
     running: Mutex<Running>,
@@ -66,57 +66,41 @@ pub struct TaskRemote {
     places: Mutex<Option<(CString, CString)>>,
 }
 
-// SAFETY: def is read only and freed last; data and funcs are used on the
-// main thread only; proc is behind the mutex
+// SAFETY: def is read only; data and funcs are used on the main thread
+// only; proc is behind the mutex
 unsafe impl Send for TaskRemote {}
 unsafe impl Sync for TaskRemote {}
 
-impl Drop for TaskRemote {
-    fn drop(&mut self) {
-        // SAFETY: def is the copy made at the start
-        unsafe { task_def_free(self.def) };
-    }
+/// A quoted argument for the shell
+fn quote(arg: &CStr) -> Vec<u8> {
+    // SAFETY: a C string; the result is a new string, taken
+    unsafe { glib::take(ssh_session_quote(arg.as_ptr())).unwrap_or_default() }
 }
 
-/// A g_malloc'd quoted argument for the shell
-unsafe fn quote(arg: *const c_char) -> Vec<u8> {
-    glib::take(ssh_session_quote(arg)).unwrap_or_default()
-}
-
-/// The items of a NULL-ended array of C strings
-unsafe fn strv<'a>(v: *mut *mut c_char) -> impl Iterator<Item = *mut c_char> + 'a {
-    let mut i = 0;
-    std::iter::from_fn(move || {
-        if v.is_null() || (*v.add(i)).is_null() {
-            return None;
-        }
-        i += 1;
-        Some(*v.add(i - 1))
-    })
-}
-
-/// # Safety
-/// `def` points to a TaskDef.
-pub unsafe extern "C" fn task_remote_command_line(def: *const TaskDef) -> *mut c_char {
-    let def = &*def;
+/// The shell command running def on its machine: its process id first,
+/// then the task, errors merged into the output
+pub fn task_remote_command_line(def: &TaskDef) -> Vec<u8> {
     let mut s = [&b"exec 2>&1; echo \""[..], PID_MARK, b"$$\"; exec"].concat();
-    if !def.env.is_null() && !(*def.env).is_null() {
+    if !def.env.is_empty() {
         s.extend_from_slice(b" env");
-        for e in strv(def.env) {
+        for e in &def.env {
             s.push(b' ');
             s.extend(quote(e));
         }
     }
-    if def.shell != 0 && !def.detail.is_null() {
-        s.extend_from_slice(b" sh -c ");
-        s.extend(quote(def.detail));
-    } else {
-        for a in strv(def.argv) {
-            s.push(b' ');
-            s.extend(quote(a));
+    match def.detail.as_deref().filter(|_| def.shell) {
+        Some(detail) => {
+            s.extend_from_slice(b" sh -c ");
+            s.extend(quote(detail));
+        }
+        None => {
+            for a in &def.argv {
+                s.push(b' ');
+                s.extend(quote(a));
+            }
         }
     }
-    strdup(&s)
+    s
 }
 
 fn parse_pid(line: &[u8]) -> c_int {
@@ -280,10 +264,10 @@ unsafe fn take_error(error: &mut *mut c_void) -> Option<CString> {
 
 unsafe fn remote_thread(t: Arc<TaskRemote>) {
     let mut error: *mut c_void = null_mut();
-    let def = &*t.def;
-    let mount = vfs_mount_of(def.dir);
+    let def = &t.def;
+    let mount = vfs_mount_of(def.dir.as_ptr());
     let root = if mount.is_null() { null_mut() } else { vfs_remote_absolute(mount, null_mut(), &mut error) };
-    let dir = if root.is_null() { null_mut() } else { vfs_remote_absolute(def.dir, null_mut(), &mut error) };
+    let dir = if root.is_null() { null_mut() } else { vfs_remote_absolute(def.dir.as_ptr(), null_mut(), &mut error) };
     if dir.is_null() {
         let msg = take_error(&mut error).unwrap_or_else(|| tr("the folder is not on a remote machine"));
         post(&t, EventKind::Done(-1, Some(msg)));
@@ -295,9 +279,8 @@ unsafe fn remote_thread(t: Arc<TaskRemote>) {
     let root = glib::take(root).unwrap_or_default();
     *t.places.lock().unwrap_or_else(|e| e.into_inner()) = Some((cstring(&mount), cstring(&root)));
     let dir = cstring(&glib::take(dir).unwrap_or_default());
-    let line = task_remote_command_line(t.def);
-    let proc = if t.cancelled.load(Ordering::SeqCst) { null_mut() } else { vfs_spawn(def.dir, line, &mut error) };
-    glib::g_free(line.cast());
+    let line = cstring(&task_remote_command_line(def));
+    let proc = if t.cancelled.load(Ordering::SeqCst) { null_mut() } else { vfs_spawn(def.dir.as_ptr(), line.as_ptr(), &mut error) };
     if proc.is_null() {
         post(&t, EventKind::Done(-1, take_error(&mut error)));
         return;
@@ -332,12 +315,11 @@ struct SendPtr<T>(T);
 unsafe impl<T> Send for SendPtr<T> {}
 
 /// # Safety
-/// `def` points to a TaskDef; `funcs` to TaskRemoteFuncs, called with
-/// `data` on the main thread.
-pub unsafe extern "C" fn task_remote_start(def: *const TaskDef, funcs: *const TaskRemoteFuncs, data: *mut c_void) -> *const TaskRemote {
+/// `funcs` points to TaskRemoteFuncs, called with `data` on the main thread.
+pub unsafe fn task_remote_start(def: &TaskDef, funcs: *const TaskRemoteFuncs, data: *mut c_void) -> *const TaskRemote {
     let t = Arc::new(TaskRemote {
         cancelled: AtomicBool::new(false),
-        def: task_def_copy(def),
+        def: def.clone(),
         funcs: *funcs,
         data,
         running: Mutex::new(Running { proc: null_mut(), pid: 0 }),
@@ -371,7 +353,7 @@ pub unsafe extern "C" fn task_remote_stop(t: *const TaskRemote, kill_now: Gboole
     }
     // The children first: once their parent is gone they cannot be found
     let sig = if kill_now != 0 { "KILL" } else { "TERM" };
-    let dir = SendPtr(glib::g_strdup((*t.def).dir));
+    let dir = SendPtr(glib::g_strdup(t.def.dir.as_ptr()));
     let command = cstring(format!("pkill -{sig} -P {pid} 2>/dev/null; kill -{sig} {pid} 2>/dev/null; true").as_bytes());
     let job = move || {
         let dir = dir;

@@ -22,7 +22,7 @@ use crate::core::vfs::{vfs_exec, vfs_file_get_contents, vfs_file_test, vfs_is_re
 use crate::gettext::{ntr, tr};
 use crate::latex::latex_log;
 use crate::tasks::task_choice::{task_choice_load, task_choice_path, task_choice_save};
-use crate::tasks::task_def::{task_def_copy, task_def_equal, task_def_free, TaskDef};
+use crate::tasks::task_def::{task_def_equal, TaskDef};
 use crate::tasks::task_detect::{task_detect, task_detect_project_dir};
 use crate::tasks::task_latex::{task_latex_output, task_latex_root, task_latex_tasks};
 use crate::tasks::task_page::{task_page_add_message, task_page_append_output, task_page_begin, task_page_finish,
@@ -37,6 +37,7 @@ use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
+use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 use crate::core::app_events::APP_EVENT_FILES_CHANGED;
@@ -47,7 +48,6 @@ pub use find::{task_run_again, task_run_build_then, task_run_choose, task_run_fr
 
 type Widget = gtk::GtkWidget;
 type Gboolean = gffi::gboolean;
-type CPtrArray = crate::glib::GPtrArray;
 
 /// Output read at a time
 const READ_BYTES: usize = 65536;
@@ -75,7 +75,7 @@ pub type TaskRunDoneFunc = Option<unsafe extern "C" fn(app: *mut AppData, result
 struct Run {
     refs: c_int,
     app: *mut AppData,
-    def: *mut TaskDef,
+    def: TaskDef,
     /// here, or NULL
     proc_: *mut gio::GSubprocess,
     /// on a remote machine, or NULL
@@ -115,10 +115,10 @@ struct Run {
 }
 
 struct TaskRun {
-    /// project folder -> TaskDef* chosen last there
-    chosen: *mut gffi::GHashTable,
+    /// project folder -> the task chosen last there
+    chosen: HashMap<Vec<u8>, TaskDef>,
     /// the task run last (Run Again)
-    last: *mut TaskDef,
+    last: Option<TaskDef>,
     /// "no LaTeX compiler" said once
     told_no_tex: bool,
     /// its project's folder
@@ -134,12 +134,10 @@ struct TaskRun {
 
 unsafe fn run_state(app: *mut AppData) -> *mut TaskRun {
     if (*app).task_run.is_null() {
-        let path = task_choice_path();
         // the choices of the last sessions
-        let st = Box::new(TaskRun { chosen: task_choice_load(path).cast(), last: null_mut(), told_no_tex: false,
+        let st = Box::new(TaskRun { chosen: task_choice_load(&task_choice_path()), last: None, told_no_tex: false,
                                     last_project: null_mut(), current: null_mut(), then: None,
                                     then_data: null_mut(), finding: null_mut() });
-        gffi::g_free(path.cast());
         (*app).task_run = Box::into_raw(st).cast();
     }
     (*app).task_run.cast()
@@ -190,7 +188,6 @@ unsafe fn run_unref(r: *mut Run) {
     if r.kill_id != 0 {
         gffi::g_source_remove(r.kill_id);
     }
-    task_def_free(r.def);
     clear_object(&mut r.proc_);
     if !r.remote.is_null() {
         task_remote_free(r.remote);
@@ -271,10 +268,6 @@ unsafe fn message_count(r: *const Run) -> usize {
     (*r).parser.messages().len()
 }
 
-unsafe fn g_items<'a, T>(a: *const gffi::GPtrArray) -> &'a [*mut T] {
-    crate::glib::ptr_array_items::<T>(a as *const CPtrArray)
-}
-
 /// The page shows the messages the parser added since it had shown
 /// `before` of them
 unsafe fn show_new_messages(r: *mut Run, before: usize) {
@@ -292,7 +285,7 @@ unsafe fn take_line(r: *mut Run, line: &[u8], shown: &mut Vec<u8>) {
     let before = message_count(r);
     (*r).parser.feed(raw);
     // LaTeX: the messages come from its .log, at the end
-    if (*(*r).def).tex_root.is_null() {
+    if (*r).def.tex_root.is_none() {
         show_new_messages(r, before);
     }
     let clean = clean_line(raw);
@@ -308,8 +301,8 @@ unsafe fn take_line(r: *mut Run, line: &[u8], shown: &mut Vec<u8>) {
 /// editor tabs, listed in the Problems tab, until the next task
 unsafe fn publish_diagnostics(r: *mut Run, msgs: &[Message], local: bool) {
     let entries = gffi::g_ptr_array_new_with_free_func(Some(entry_free));
-    let def = &*(*r).def;
-    let source = gffi::g_path_get_basename(if def.shell != 0 { c"sh".as_ptr() } else { *def.argv });
+    let def = &(*r).def;
+    let source = gffi::g_path_get_basename(if def.shell { c"sh".as_ptr() } else { def.argv.first().map_or(null(), |a| a.as_ptr()) });
     for msg in msgs {
         let here = if local { None } else { Some(message_here(r, msg)) };
         let m = here.as_ref().unwrap_or(msg);
@@ -375,9 +368,9 @@ unsafe fn finish_run(r: *mut Run) {
     let usec = gffi::g_get_monotonic_time() - (*r).started;
     task_page_finish((*r).page, success as Gboolean, status, (*r).stopped as Gboolean, usec, errors, warnings);
     publish_diagnostics(r, &msgs, (*r).latex_msgs.is_some());
-    let def = &*(*r).def;
+    let def = &(*r).def;
     // LaTeX: its PDF in the preview, else the Build tab says why
-    if !def.tex_root.is_null() && !(*r).stopped {
+    if def.tex_root.is_some() && !(*r).stopped {
         if !(*r).pdf.is_null() {
             latex_build_show_built(app, (*r).pdf);
         } else {
@@ -386,20 +379,20 @@ unsafe fn finish_run(r: *mut Run) {
     }
 
     let msg = if (*r).stopped {
-        gffi::g_strdup_printf(tr("%s stopped").as_ptr(), def.label)
+        gffi::g_strdup_printf(tr("%s stopped").as_ptr(), def.label.as_ptr())
     } else if errors > 0 && !success {
         gffi::g_strdup_printf(ntr("%1$s: %2$u error (Build tab)", "%1$s: %2$u errors (Build tab)", errors as u64)
                                   .as_ptr(),
-                              def.label, errors)
+                              def.label.as_ptr(), errors)
     } else if !success {
-        gffi::g_strdup_printf(tr("%s failed (Build tab)").as_ptr(), def.label)
+        gffi::g_strdup_printf(tr("%s failed (Build tab)").as_ptr(), def.label.as_ptr())
     } else if warnings > 0 {
         gffi::g_strdup_printf(ntr("%1$s done: %2$u warning (Build tab)", "%1$s done: %2$u warnings (Build tab)",
                                   warnings as u64)
                                   .as_ptr(),
-                              def.label, warnings)
+                              def.label.as_ptr(), warnings)
     } else {
-        gffi::g_strdup_printf(tr("%s done").as_ptr(), def.label)
+        gffi::g_strdup_printf(tr("%s done").as_ptr(), def.label.as_ptr())
     };
     notice(app, msg);
     gffi::g_free(msg.cast());
@@ -513,9 +506,9 @@ unsafe fn maybe_finish(r: *mut Run) {
     if (*r).dead || !(*r).output_done || !(*r).exited {
         return;
     }
-    if !(*(*r).def).tex_root.is_null() && !(*r).stopped && !(*r).log_read {
+    if let Some(root) = (*r).def.tex_root.as_ref().filter(|_| !(*r).stopped && !(*r).log_read) {
         // Its messages are in the .log (warnings, bad boxes too), read in a worker
-        let job = Box::into_raw(Box::new(LogJob { r: run_ref(r), root: gffi::g_strdup((*(*r).def).tex_root),
+        let job = Box::into_raw(Box::new(LogJob { r: run_ref(r), root: gffi::g_strdup(root.as_ptr()),
                                                   msgs: Vec::new(), pdf: null_mut() }));
         let task = gio::g_task_new(null_mut(), null_mut(), Some(on_log_read), null_mut());
         gio::g_task_set_task_data(task, job.cast(), Some(log_job_free));
@@ -712,10 +705,10 @@ unsafe fn drop_current(app: *mut AppData, quiet: bool) {
 }
 
 /// The parser of def's output, the tools in dir
-unsafe fn new_parser(def: *const TaskDef, dir: *const c_char) -> TaskParser {
+unsafe fn new_parser(def: &TaskDef, dir: *const c_char) -> TaskParser {
     let mut parser = TaskParser::new(crate::glib::cstr(dir));
-    if let Some(matcher) = crate::glib::cstr((*def).matcher) {
-        parser.add_matcher(matcher); // checked when read
+    if let Some(matcher) = &def.matcher {
+        parser.add_matcher(matcher.to_bytes()); // checked when read
     }
     parser
 }
@@ -731,16 +724,16 @@ unsafe fn not_started(page: *mut Widget, why: *mut c_char) {
     gobject::g_object_unref(page.cast());
 }
 
-unsafe fn new_run(app: *mut AppData, def: *const TaskDef, page: *mut Widget, refs: c_int) -> *mut Run {
+unsafe fn new_run(app: *mut AppData, def: &TaskDef, page: *mut Widget, refs: c_int) -> *mut Run {
     Box::into_raw(Box::new(Run {
         refs,
         app,
-        def: task_def_copy(def),
+        def: def.clone(),
         proc_: null_mut(),
         remote: null(),
         in_: null_mut(),
         cancellable: gio::g_cancellable_new(),
-        parser: new_parser(def, (*def).dir),
+        parser: new_parser(def, def.dir.as_ptr()),
         page,
         partial: Vec::new(),
         last_line: null_mut(),
@@ -762,11 +755,12 @@ unsafe fn new_run(app: *mut AppData, def: *const TaskDef, page: *mut Widget, ref
 }
 
 /// def run here (page: its Build page, taken), or NULL when it did not start
-unsafe fn start_local(app: *mut AppData, def: *const TaskDef, page: *mut Widget) -> *mut Run {
-    let d = &*def;
-    let program = gffi::g_find_program_in_path(*d.argv);
+unsafe fn start_local(app: *mut AppData, def: &TaskDef, page: *mut Widget) -> *mut Run {
+    let d = def;
+    let argv0 = d.argv.first().map_or(null(), |a| a.as_ptr());
+    let program = gffi::g_find_program_in_path(argv0);
     if program.is_null() {
-        let msg = gffi::g_strdup_printf(tr("%s: program not found (install it or add it to PATH)").as_ptr(), *d.argv);
+        let msg = gffi::g_strdup_printf(tr("%s: program not found (install it or add it to PATH)").as_ptr(), argv0);
         not_started(page, msg);
         notice(app, msg);
         gffi::g_free(msg.cast());
@@ -774,24 +768,18 @@ unsafe fn start_local(app: *mut AppData, def: *const TaskDef, page: *mut Widget)
     }
 
     let mut argv: Vec<*const c_char> = vec![program];
-    let mut a = d.argv.add(1);
-    while !(*a).is_null() {
-        argv.push(*a);
-        a = a.add(1);
-    }
+    argv.extend(d.argv.iter().skip(1).map(|a| a.as_ptr()));
     argv.push(null());
     let launcher = gio::g_subprocess_launcher_new(gio::G_SUBPROCESS_FLAGS_STDIN_PIPE
                                                   | gio::G_SUBPROCESS_FLAGS_STDOUT_PIPE
                                                   | gio::G_SUBPROCESS_FLAGS_STDERR_MERGE);
-    gio::g_subprocess_launcher_set_cwd(launcher, d.dir);
-    let mut e = d.env;
-    while !e.is_null() && !(*e).is_null() {
-        let kv = gffi::g_strsplit(*e, c"=".as_ptr(), 2);
+    gio::g_subprocess_launcher_set_cwd(launcher, d.dir.as_ptr());
+    for e in &d.env {
+        let kv = gffi::g_strsplit(e.as_ptr(), c"=".as_ptr(), 2);
         if !(*kv).is_null() && !(*kv.add(1)).is_null() {
             gio::g_subprocess_launcher_setenv(launcher, *kv, *kv.add(1), 1);
         }
         gffi::g_strfreev(kv);
-        e = e.add(1);
     }
     #[cfg(unix)]
     gio::g_subprocess_launcher_set_child_setup(launcher, Some(child_setup), null_mut(), None);
@@ -801,7 +789,7 @@ unsafe fn start_local(app: *mut AppData, def: *const TaskDef, page: *mut Widget)
     gffi::g_free(program.cast());
     if proc_.is_null() {
         not_started(page, (*error).message);
-        let msg = gffi::g_strdup_printf(tr("%1$s did not start: %2$s").as_ptr(), d.label, (*error).message);
+        let msg = gffi::g_strdup_printf(tr("%1$s did not start: %2$s").as_ptr(), d.label.as_ptr(), (*error).message);
         notice(app, msg);
         gffi::g_free(msg.cast());
         gffi::g_error_free(error);
@@ -822,7 +810,7 @@ unsafe fn start_local(app: *mut AppData, def: *const TaskDef, page: *mut Widget)
 unsafe extern "C" fn on_remote_ready(data: *mut c_void, remote_dir: *const c_char) {
     let r = data as *mut Run;
     // The tools write the folders of the machine
-    (*r).parser = new_parser((*r).def, remote_dir);
+    (*r).parser = new_parser(&(*r).def, remote_dir);
 }
 
 unsafe extern "C" fn on_remote_output(data: *mut c_void, bytes: *const c_char, len: usize) {
@@ -853,7 +841,7 @@ static REMOTE_FUNCS: TaskRemoteFuncs =
     TaskRemoteFuncs { ready: Some(on_remote_ready), output: Some(on_remote_output), done: Some(on_remote_done) };
 
 /// def run on the remote machine its folder is on (page: taken)
-unsafe fn start_remote(app: *mut AppData, def: *const TaskDef, page: *mut Widget) -> *mut Run {
+unsafe fn start_remote(app: *mut AppData, def: &TaskDef, page: *mut Widget) -> *mut Run {
     let r = new_run(app, def, page, 2); // st->current and the calls of r->remote
     (*r).remote = task_remote_start(def, &REMOTE_FUNCS, r.cast());
     r
@@ -861,11 +849,10 @@ unsafe fn start_remote(app: *mut AppData, def: *const TaskDef, page: *mut Widget
 
 /// Run def, a task of the project in folder project; quiet: a LaTeX
 /// document saved (nothing else saved first, the Build tab stays behind)
-unsafe fn start_run(app: *mut AppData, def: *const TaskDef, project: *const c_char, quiet: bool) {
+unsafe fn start_run(app: *mut AppData, def: &TaskDef, project: *const c_char, quiet: bool) {
     let st = run_state(app);
     drop_current(app, false);
-    task_def_free((*st).last);
-    (*st).last = task_def_copy(def);
+    (*st).last = Some(def.clone());
     if (*st).last_project.cast_const() != project {
         gffi::g_free((*st).last_project.cast());
         (*st).last_project = gffi::g_strdup(project);
@@ -873,10 +860,10 @@ unsafe fn start_run(app: *mut AppData, def: *const TaskDef, project: *const c_ch
     let saved = if !quiet && (*app).settings.task_save_first != 0 { save_under(app, project) } else { 0 };
     code_diag_set_task(app, null_mut()); // the last task's messages are old now
 
-    let d = &*def;
+    let d = def;
     // A LaTeX document: its PDF in the preview comes first
-    let page = task_page_begin(app, d.label, d.dir, (!quiet && d.tex_root.is_null()) as Gboolean);
-    let r = if vfs_is_remote(d.dir) != 0 { start_remote(app, def, page) } else { start_local(app, def, page) };
+    let page = task_page_begin(app, d.label.as_ptr(), d.dir.as_ptr(), (!quiet && d.tex_root.is_none()) as Gboolean);
+    let r = if vfs_is_remote(d.dir.as_ptr()) != 0 { start_remote(app, def, page) } else { start_local(app, def, page) };
     if r.is_null() {
         tell_pending(app, TASK_RUN_FAILED);
         return;
@@ -893,14 +880,14 @@ unsafe fn start_run(app: *mut AppData, def: *const TaskDef, project: *const c_ch
         gffi::g_strdup_printf(ntr("Running %1$s… (%2$u unsaved file)", "Running %1$s… (%2$u unsaved files)",
                                   unsaved as u64)
                                   .as_ptr(),
-                              d.label, unsaved)
+                              d.label.as_ptr(), unsaved)
     } else if saved > 0 {
         gffi::g_strdup_printf(ntr("Running %1$s… (%2$u file saved)", "Running %1$s… (%2$u files saved)",
                                   saved as u64)
                                   .as_ptr(),
-                              d.label, saved)
+                              d.label.as_ptr(), saved)
     } else {
-        gffi::g_strdup_printf(tr("Running %s…").as_ptr(), d.label)
+        gffi::g_strdup_printf(tr("Running %s…").as_ptr(), d.label.as_ptr())
     };
     notice(app, msg);
     gffi::g_free(msg.cast());
@@ -933,15 +920,12 @@ pub unsafe extern "C" fn task_run_stop(app: *mut AppData) -> Gboolean {
 
 /// Shift+F7 chose def among the tasks of project: kept as its choice (also
 /// for the next sessions), then run
-unsafe extern "C" fn run_chosen(app: *mut AppData, def: *const TaskDef, project: *const c_char) {
+unsafe fn run_chosen(app: *mut AppData, def: &TaskDef, project: *const c_char) {
     let st = run_state(app);
-    gffi::g_hash_table_replace((*st).chosen, gffi::g_strdup(project).cast(), task_def_copy(def).cast());
-    let path = task_choice_path();
-    let mut error: *mut gffi::GError = null_mut();
-    if task_choice_save(path, (*st).chosen.cast(), (&mut error as *mut *mut gffi::GError).cast()) == 0 {
-        gffi::g_printerr(c"[ Task choice not saved: %s ]\n".as_ptr(), (*error).message);
-        gffi::g_error_free(error);
+    (*st).chosen.insert(CStr::from_ptr(project).to_bytes().to_vec(), def.clone());
+    if let Err(error) = task_choice_save(&task_choice_path(), &(*st).chosen) {
+        let message = crate::glib::cstring(error.message().as_bytes());
+        gffi::g_printerr(c"[ Task choice not saved: %s ]\n".as_ptr(), message.as_ptr());
     }
-    gffi::g_free(path.cast());
     start_run(app, def, project, false);
 }

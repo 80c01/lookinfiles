@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18072	33875	6240	0	0	262
+# total	18004	33649	6214	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -351,16 +351,15 @@ rust/lookin/src/search/text_search.rs	17	64	9	0	0	0
 rust/lookin/src/sysmon/sysmon_indicator.rs	8	17	7	0	0	1
 rust/lookin/src/sysmon/sysmon_procs.rs	33	77	18	0	0	2
 rust/lookin/src/sysmon/sysmon_tab.rs	57	131	27	0	0	4
-rust/lookin/src/tasks/task_choice.rs	4	60	4	0	0	0
-rust/lookin/src/tasks/task_config.rs	7	30	3	0	0	0
-rust/lookin/src/tasks/task_def.rs	5	32	4	0	0	0
-rust/lookin/src/tasks/task_detect.rs	16	28	5	0	0	0
-rust/lookin/src/tasks/task_latex.rs	10	37	4	0	0	0
+rust/lookin/src/tasks/task_choice.rs	2	1	0	0	0	0
+rust/lookin/src/tasks/task_config.rs	1	10	0	0	0	0
+rust/lookin/src/tasks/task_detect.rs	7	3	0	0	0	0
+rust/lookin/src/tasks/task_latex.rs	10	31	2	0	0	0
 rust/lookin/src/tasks/task_page.rs	51	105	30	0	0	1
-rust/lookin/src/tasks/task_picker.rs	23	67	18	0	0	1
-rust/lookin/src/tasks/task_remote.rs	26	56	14	0	0	0
-rust/lookin/src/tasks/task_run.rs	46	121	14	0	0	0
-rust/lookin/src/tasks/task_run_find.rs	17	43	11	0	0	0
+rust/lookin/src/tasks/task_picker.rs	22	61	16	0	0	1
+rust/lookin/src/tasks/task_remote.rs	23	48	12	0	0	0
+rust/lookin/src/tasks/task_run.rs	45	106	13	0	0	0
+rust/lookin/src/tasks/task_run_find.rs	16	36	10	0	0	0
 rust/lookin/src/terminal/term_layout.rs	31	71	13	0	0	0
 rust/lookin/src/terminal/term_widget.rs	64	164	39	0	0	1
 rust/lookin/src/terminal/terminal.rs	5	13	4	0	0	0
@@ -774,13 +773,11 @@ rust/lookin/tests/unit/support/zip_builder.rs	2	2	0	0	0	0
 rust/lookin/tests/unit/sysmon/sysmon_indicator.rs	19	11	0	0	0	0
 rust/lookin/tests/unit/sysmon/sysmon_procs.rs	32	30	1	0	0	0
 rust/lookin/tests/unit/sysmon/sysmon_tab.rs	20	29	0	0	0	0
-rust/lookin/tests/unit/tasks/task_choice.rs	3	10	0	0	0	0
-rust/lookin/tests/unit/tasks/task_config.rs	8	11	0	0	0	0
-rust/lookin/tests/unit/tasks/task_detect.rs	13	12	0	0	0	0
-rust/lookin/tests/unit/tasks/task_latex.rs	12	5	0	0	0	0
+rust/lookin/tests/unit/tasks/task_detect.rs	1	0	0	0	0	0
+rust/lookin/tests/unit/tasks/task_latex.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/tasks/task_page.rs	30	41	2	0	0	0
-rust/lookin/tests/unit/tasks/task_picker.rs	27	20	2	0	0	0
-rust/lookin/tests/unit/tasks/task_remote.rs	23	18	4	0	0	0
+rust/lookin/tests/unit/tasks/task_picker.rs	23	16	0	0	0	0
+rust/lookin/tests/unit/tasks/task_remote.rs	20	12	4	0	0	0
 rust/lookin/tests/unit/tasks/task_run.rs	20	23	1	0	0	0
 rust/lookin/tests/unit/terminal/term_layout.rs	34	29	2	0	0	0
 rust/lookin/tests/unit/terminal/term_widget.rs	49	34	5	0	0	1
