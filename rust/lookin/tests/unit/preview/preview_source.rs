@@ -63,8 +63,7 @@ fn init() {
     std::fs::write(&program, format!("#!/bin/sh\nexec '{}' -p /preview_source \"$@\"\n", exe.display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let p = cstr(program.to_str().unwrap());
-    // SAFETY: a C string, copied
-    unsafe { ssh_session_set_program(p.as_ptr()) };
+        ssh_session_set_program(Some(p.to_bytes()));
     ROOT.set(tmp_dir("preview-source-XXXXXX")).unwrap();
     RUNTIME.set(runtime).unwrap();
 }

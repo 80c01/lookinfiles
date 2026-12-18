@@ -92,7 +92,7 @@ unsafe fn grep_command(list: Option<&str>, query: *const c_char, opts: &TextSear
     // here afterwards (text_search.rs)
     let q = cstr(query).unwrap_or_default();
     let pattern = if opts.fuzzy != 0 { fuzzy_pattern(glib::until_nul(q)) } else { q.to_vec() };
-    let quoted = glib::take(ssh_session_quote(cstring(&pattern).as_ptr())).unwrap_or_default();
+    let quoted = ssh_session_quote(&pattern);
     let source = list.map_or(String::new(), |l| format!("{{ {l}; }} 2>/dev/null | "));
     let max = if max_per_file > 0 { format!(" -m {max_per_file}") } else { String::new() };
     let kind = if opts.fuzzy != 0 {

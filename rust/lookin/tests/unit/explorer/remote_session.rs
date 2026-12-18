@@ -222,8 +222,7 @@ fn init() {
     std::fs::write(&program, format!("#!/bin/sh\nexec '{}' -p /remote_session \"$@\"\n", exe.display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let p = cstr(&program);
-    // SAFETY: a C string, copied
-    unsafe { ssh_session_set_program(p.as_ptr()) };
+        ssh_session_set_program(Some(p.to_bytes()));
     let rdir = lookin::core::app_paths::app_runtime_path().unwrap().to_str().unwrap().to_string();
     let _ = DIRS.set(Dirs { program, runtime, home, blocker: format!("{rdir}/ssh") });
 }
@@ -441,7 +440,7 @@ fn setup(mux: bool) {
             // The askpass helper: this program through the script (the C
             // test's program answered as the helper without arguments of
             // its own)
-            ssh_session_set_env(c"SSH_ASKPASS".as_ptr(), p.as_ptr());
+            ssh_session_set_env(b"SSH_ASKPASS", Some(p.to_bytes()));
         }
     }
     let app = app();

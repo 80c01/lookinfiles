@@ -258,7 +258,7 @@ pub unsafe extern "C" fn git_remote_patch_of(diff: *const c_char, path: *const c
 /// `top` is a C string; `path` NULL or a C string.
 pub unsafe extern "C" fn git_remote_change_patch(top: *const c_char, path: *const c_char, group: c_int) -> *mut c_char {
     let Some(p) = cstr(path).filter(|p| !p.is_empty()) else { return null_mut() };
-    let q = glib::take(ssh_session_quote(path)).unwrap_or_default();
+    let q = ssh_session_quote(p);
     let tail = format!(" 2>/dev/null | head -c {PATCH_MAX}; exit 0");
     // Staged: the whole index, for the renames (as git_worktree.c);
     // untracked: the whole file

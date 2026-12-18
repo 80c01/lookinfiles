@@ -206,8 +206,7 @@ fn init() {
     std::fs::write(&program, format!("#!/bin/sh\nexec '{}' -p /remote \"$@\"\n", exe.display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let p = cstr(&program);
-    // SAFETY: a C string, copied
-    unsafe { ssh_session_set_program(p.as_ptr()) };
+        ssh_session_set_program(Some(p.to_bytes()));
     fake::install(); // no disk
     let _ = DIRS.set(Dirs { root });
 }

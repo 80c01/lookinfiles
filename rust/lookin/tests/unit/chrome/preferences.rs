@@ -251,7 +251,7 @@ fn modes() {
         gffi::g_free(a.cast());
     }
     preferences_apply_ssh(SETTINGS_SSH_OPENSSH);
-    assert_ne!(ssh_session_transport(null()), SSH_TRANSPORT_LIBSSH);
+    assert_ne!(ssh_session_transport(), SSH_TRANSPORT_LIBSSH);
     preferences_apply_ssh(SETTINGS_SSH_AUTO);
 }
 

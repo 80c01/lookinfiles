@@ -51,8 +51,7 @@ fn init() {
     std::fs::write(&ssh, FAKE_SSH).unwrap();
     std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
     let program = cstr(ssh.to_str().unwrap());
-    // SAFETY: a C string
-    unsafe { ssh_session_set_program(program.as_ptr()) };
+        ssh_session_set_program(Some(program.to_bytes()));
     setenv("LOOKINFILES_SSH_LIBSSH", "0"); // the ssh program
     let runtime = tmp_dir("task-remote-run-XXXXXX");
     setenv("XDG_RUNTIME_DIR", runtime.to_str().unwrap()); // the sockets' folder

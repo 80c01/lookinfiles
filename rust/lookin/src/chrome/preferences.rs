@@ -415,13 +415,13 @@ unsafe fn remote_page(p: *mut Preferences, s: *const Settings) -> *mut Widget {
     gtk::gtk_widget_set_hexpand(gtk::gtk_grid_get_child_at(grid.cast(), 0, 0), TRUE);
     append(b, grid);
     let env = glib::g_getenv(c"LOOKINFILES_SSH_LIBSSH".as_ptr());
-    if ssh_session_has_libssh() == FALSE {
+    if !ssh_session_has_libssh() {
         gtk::gtk_widget_set_sensitive((*p).ssh, FALSE);
         append(b, hint_label(tr_static("This build has no libssh: the ssh program is used.")));
     } else if !env.is_null() && *env != 0 {
         append(b, hint_label(tr_static("LOOKINFILES_SSH_LIBSSH is set: it wins over this choice.")));
     }
-    let libssh = ssh_session_transport(null()) == SSH_TRANSPORT_LIBSSH;
+    let libssh = ssh_session_transport() == SSH_TRANSPORT_LIBSSH;
     let now = glib::g_strdup_printf(tr("In use now: %s").as_ptr(),
                                     if libssh { tr_static("built-in libssh") } else { tr_static("the ssh program") });
     append(b, hint_label(now));

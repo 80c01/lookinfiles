@@ -487,7 +487,7 @@ unsafe fn job_new(path: *const c_char, error: *mut *mut c_void) -> *mut Job {
         mode: 0,
         replace: false,
         op: 0,
-        no_login: ssh_session_shares_connection() == 0 && g_main_context_is_owner(g_main_context_default()) != 0,
+        no_login: !ssh_session_shares_connection() && g_main_context_is_owner(g_main_context_default()) != 0,
         waiting: 0,
     }))
 }
@@ -632,7 +632,7 @@ fn know(path: &[u8], e: &VfsEntry) {
 
 /// command run in the remote folder of j
 unsafe fn command_in(j: *const Job, command: *const c_char) -> CString {
-    let dir = glib::take(ssh_session_quote((*j).remote.as_ptr())).unwrap_or_default();
+    let dir = ssh_session_quote((*j).remote.as_bytes());
     let line = [b"cd ", &dir[..], b" && { ", cstr(command).unwrap_or_default(), b"; }"].concat();
     glib::cstring(&line)
 }

@@ -199,7 +199,7 @@ unsafe fn paths_command(verb: &[u8], paths: *const *const c_char) -> *mut c_char
     s.extend_from_slice(verb);
     s.extend_from_slice(b" --");
     for p in path_list(paths) {
-        let q = glib::take(ssh_session_quote(p)).unwrap_or_default();
+        let q = ssh_session_quote(cstr(p).unwrap_or_default());
         s.push(b' ');
         s.extend_from_slice(&q);
     }

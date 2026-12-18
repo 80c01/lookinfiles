@@ -416,7 +416,7 @@ unsafe extern "C" fn on_master_missing(t: *const SshTarget, data: *mut c_void) {
 pub unsafe extern "C" fn remote_session_open_master(rm: *mut RemoteMachine) {
     // Without multiplexing or libssh there is no shared connection: the
     // files' session opens again by itself (vfs.rs)
-    if !rm.is_null() && !(*rm).id.is_null() && ssh_session_shares_connection() != FALSE {
+    if !rm.is_null() && !(*rm).id.is_null() && ssh_session_shares_connection() {
         open_master(rm, true);
     }
 }
@@ -503,7 +503,7 @@ pub unsafe extern "C" fn remote_session_connect(app: *mut AppData, rm: *mut Remo
     gffi::g_free(notice.cast());
 
     let mut ok;
-    if ssh_session_shares_connection() != FALSE {
+    if ssh_session_shares_connection() {
         let e = open_master(rm, true);
         if (*e).starting {
             let l = gffi::g_main_loop_new(null_mut(), FALSE);

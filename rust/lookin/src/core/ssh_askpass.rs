@@ -91,8 +91,7 @@ fn read_line(input: &gio::DataInputStream) -> Result<Option<Secret>, gtk4::glib:
 
 /// ssh_session_set_env(): value None removes name
 fn set_env(name: &CStr, value: Option<&CStr>) {
-    // SAFETY: C strings or NULL
-    unsafe { ssh_session_set_env(name.as_ptr(), value.map_or(std::ptr::null(), CStr::as_ptr)) }
+    ssh_session_set_env(name.to_bytes(), value.map(CStr::to_bytes))
 }
 
 /// What the instance serves with (main thread)

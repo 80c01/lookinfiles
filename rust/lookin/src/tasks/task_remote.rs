@@ -73,8 +73,7 @@ unsafe impl Sync for TaskRemote {}
 
 /// A quoted argument for the shell
 fn quote(arg: &CStr) -> Vec<u8> {
-    // SAFETY: a C string; the result is a new string, taken
-    unsafe { glib::take(ssh_session_quote(arg.as_ptr())).unwrap_or_default() }
+    ssh_session_quote(arg.to_bytes())
 }
 
 /// The shell command running def on its machine: its process id first,

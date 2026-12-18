@@ -300,9 +300,9 @@ unsafe fn start_remote(ci: *mut CodeIntel, lines: *mut *mut c_char, root: *const
         there = abs;
     }
     let script = lsp_config_launch_script(lines);
-    let q = ssh_session_quote(script);
+    let q = ssh_session_quote(crate::glib::cstr(script).unwrap_or_default());
     let mut command = b"exec \"${SHELL:-/bin/sh}\" -lc ".to_vec();
-    command.extend_from_slice(&s_of(q));
+    command.extend_from_slice(&q);
     let command = strdup(&command);
     let mut error: *mut c_void = null_mut();
     let argv = vfs_command_argv(root, command, &mut error);
@@ -326,7 +326,6 @@ unsafe fn start_remote(ci: *mut CodeIntel, lines: *mut *mut c_char, root: *const
         gffi::g_ptr_array_unref(argv.cast());
     }
     gffi::g_free(command.cast());
-    gffi::g_free(q.cast());
     gffi::g_free(script.cast());
     gffi::g_free(mount.cast());
     client

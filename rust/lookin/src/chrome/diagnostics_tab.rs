@@ -759,7 +759,7 @@ unsafe extern "C" fn on_checked(_source: *mut gobject::GObject, res: *mut gio::G
     }
     // With libssh the ssh program is not used: not missing
     let ssh = diagnostics_find_mut(&mut (*job).items, b"ssh");
-    if let Some(ssh) = ssh.filter(|s| s.found.is_none() && ssh_session_transport(null()) == TRANSPORT_LIBSSH) {
+    if let Some(ssh) = ssh.filter(|s| s.found.is_none() && ssh_session_transport() == TRANSPORT_LIBSSH) {
         ssh.found = Some(CStr::from_ptr(tr_static("Not needed: remote machines use the built-in libssh")).to_owned());
     }
     let items = std::mem::take(&mut (*job).items);
@@ -852,7 +852,7 @@ unsafe extern "C" fn on_remote_checked(_status: c_int, out: *const c_char, err: 
 unsafe fn run_remote_checks(st: *mut DiagTab, rm: *mut RemoteMachine) {
     let name = if !(*rm).name.is_null() && *(*rm).name != 0 { (*rm).name } else { (*rm).host };
     let target: SshTarget = remote_machine_target(rm);
-    let transport = ssh_session_transport(&target);
+    let transport = ssh_session_transport();
     if (*rm).is_connected == 0 {
         let mut info_items = Vec::new();
         add_transport_item(&mut info_items, transport);

@@ -76,8 +76,7 @@ fn init() {
     std::fs::write(&fake, FAKE_SSH).unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
     let f = cstr(fake.to_str().unwrap());
-    // SAFETY: a C string, copied
-    unsafe { ssh_session_set_program(f.as_ptr()) };
+        ssh_session_set_program(Some(f.to_bytes()));
     *TMP_DIR.lock().unwrap() = Some(dir);
 }
 
@@ -160,9 +159,8 @@ fn argv() {
     assert!(has_arg(&argv, "-N"));
     assert!(has_arg(&argv, "ControlMaster=yes"));
 
-    // SAFETY: a C string; the text handed over
-    let q = unsafe { owned(ssh_session_quote(c"it's".as_ptr())) };
-    assert_eq!(q.as_deref(), Some("'it'\\''s'"));
+    let q = ssh_session_quote(b"it's");
+    assert_eq!(q, b"'it'\\''s'");
 }
 
 static MISSING: Mutex<(u32, Option<String>)> = Mutex::new((0, None));
@@ -202,7 +200,7 @@ fn master_missing() {
 }
 
 fn control_path() {
-    assert!(ssh_session_can_multiplex() != 0);
+    assert!(ssh_session_can_multiplex());
     let a = target("srv", Some("me"), 0, None);
     let b = target("srv", Some("me"), 22, None);
     let c = target("srv", Some("me"), 2222, None);
@@ -280,9 +278,7 @@ fn exec_async(t: &Target, cmd: &str, input: Option<&str>, r: *mut Result) {
 }
 
 fn set_env(name: &str, value: Option<&str>) {
-    let (n, v) = (cstr(name), value.map(cstr));
-    // SAFETY: C strings or NULL
-    unsafe { ssh_session_set_env(n.as_ptr(), v.as_ref().map_or(null(), |v| v.as_ptr())) };
+    ssh_session_set_env(name.as_bytes(), value.map(str::as_bytes));
 }
 
 fn exec_sync(t: &Target, cmd: &str, status: &mut c_int, out: &mut *mut c_void, error: &mut *mut GError) -> bool {
@@ -398,8 +394,7 @@ fn master() {
     }
 
     // ssh missing
-    // SAFETY: a C string, copied
-    unsafe { ssh_session_set_program(c"/nonexistent/ssh".as_ptr()) };
+        ssh_session_set_program(Some(b"/nonexistent/ssh"));
     res(r).calls = 0;
     res(r).text = None;
     let m = master_start(&t, r);
@@ -412,31 +407,29 @@ fn master() {
 }
 
 fn transport() {
-    let t = target("srv", Some("me"), 22, None);
     let saved = std::env::var("LOOKINFILES_SSH_LIBSSH").ok();
     unsetenv("LOOKINFILES_SSH_LIBSSH");
-    assert_eq!(ssh_session_transport(&t.t), SSH_TRANSPORT_OPENSSH_MUX);
-    assert_eq!(ssh_session_transport(null()), SSH_TRANSPORT_OPENSSH_MUX);
+    assert_eq!(ssh_session_transport(), SSH_TRANSPORT_OPENSSH_MUX);
     #[cfg(have_libssh)]
     {
         setenv("LOOKINFILES_SSH_LIBSSH", "1");
-        assert_eq!(ssh_session_transport(&t.t), SSH_TRANSPORT_LIBSSH);
+        assert_eq!(ssh_session_transport(), SSH_TRANSPORT_LIBSSH);
         setenv("LOOKINFILES_SSH_LIBSSH", "0");
-        assert_eq!(ssh_session_transport(&t.t), SSH_TRANSPORT_OPENSSH_MUX);
+        assert_eq!(ssh_session_transport(), SSH_TRANSPORT_OPENSSH_MUX);
         // The Preferences choice: used when the variable is not set
         ssh_session_choose_libssh(1);
-        assert_eq!(ssh_session_transport(&t.t), SSH_TRANSPORT_OPENSSH_MUX); // the variable wins
+        assert_eq!(ssh_session_transport(), SSH_TRANSPORT_OPENSSH_MUX); // the variable wins
         unsetenv("LOOKINFILES_SSH_LIBSSH");
-        assert_eq!(ssh_session_transport(&t.t), SSH_TRANSPORT_LIBSSH);
+        assert_eq!(ssh_session_transport(), SSH_TRANSPORT_LIBSSH);
         ssh_session_choose_libssh(0);
-        assert_eq!(ssh_session_transport(&t.t), SSH_TRANSPORT_OPENSSH_MUX);
+        assert_eq!(ssh_session_transport(), SSH_TRANSPORT_OPENSSH_MUX);
         ssh_session_choose_libssh(-1); // the default: the ssh program here
-        assert_eq!(ssh_session_transport(&t.t), SSH_TRANSPORT_OPENSSH_MUX);
+        assert_eq!(ssh_session_transport(), SSH_TRANSPORT_OPENSSH_MUX);
     }
     #[cfg(not(have_libssh))]
     {
         ssh_session_choose_libssh(1); // no libssh: no effect
-        assert_eq!(ssh_session_transport(&t.t), SSH_TRANSPORT_OPENSSH_MUX);
+        assert_eq!(ssh_session_transport(), SSH_TRANSPORT_OPENSSH_MUX);
         ssh_session_choose_libssh(-1);
     }
     match saved {

@@ -98,8 +98,7 @@ fn init() {
     std::fs::write(&ssh, FAKE_SSH).unwrap();
     std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
     let p = cstr(&ssh);
-    // SAFETY: a C string
-    unsafe { ssh_session_set_program(p.as_ptr()) };
+        ssh_session_set_program(Some(p.to_bytes()));
     setenv("FAKE_DIR", &fake_dir);
     setenv("PATH", &format!("{fake_dir}/bin-local:{fake_dir}/tools"));
     FAKE_DIR.set(fake_dir);

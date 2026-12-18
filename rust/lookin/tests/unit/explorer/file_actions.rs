@@ -106,7 +106,7 @@ fn init() {
     let p = cstr(program.to_str().unwrap());
     // SAFETY: a C string, copied; a hook of the right signature
     unsafe {
-        ssh_session_set_program(p.as_ptr());
+        ssh_session_set_program(Some(p.to_bytes()));
         editor_set_open_hook(Some(on_open));
     }
     ROOT.set(root.to_str().unwrap().to_string()).unwrap();

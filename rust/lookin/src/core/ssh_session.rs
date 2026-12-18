@@ -159,19 +159,17 @@ pub unsafe extern "C" fn ssh_session_on_master_missing(func: SshMasterMissingFun
     s.missing_data = data as usize;
 }
 
-/// # Safety
-/// `prog` NULL or a C string.
-pub unsafe extern "C" fn ssh_session_set_program(prog: *const c_char) {
-    settings().program = glib::cstr(prog).filter(|p| !p.is_empty()).map(glib::cstring);
+/// The ssh program to run (None or "": "ssh" from the PATH)
+pub fn ssh_session_set_program(prog: Option<&[u8]>) {
+    settings().program = prog.map(glib::until_nul).filter(|p| !p.is_empty()).map(glib::cstring);
 }
 
-/// # Safety
-/// `name` and `value` NULL or C strings.
-pub unsafe extern "C" fn ssh_session_set_env(name: *const c_char, value: *const c_char) {
-    let Some(name) = glib::cstr(name) else { return };
+/// A variable set for the ssh programs started (None: unset)
+pub fn ssh_session_set_env(name: &[u8], value: Option<&[u8]>) {
+    let name = glib::until_nul(name);
     let mut s = settings();
     s.envs.retain(|(n, _)| n.as_slice() != name);
-    if let Some(v) = glib::cstr(value) {
+    if let Some(v) = value {
         s.envs.push((name.to_vec(), glib::cstring(v)));
     }
 }
@@ -219,43 +217,44 @@ unsafe fn sockets_dir() -> Option<CString> {
     Some(dir)
 }
 
-pub extern "C" fn ssh_session_can_multiplex() -> Gboolean {
+pub fn ssh_session_can_multiplex() -> bool {
     #[cfg(windows)]
     {
-        0 // the Windows OpenSSH client has no ControlMaster
+        false // the Windows OpenSSH client has no ControlMaster
     }
     #[cfg(not(windows))]
     {
         // SAFETY: no arguments
-        unsafe { sockets_dir() }.is_some() as Gboolean
+        unsafe { sockets_dir() }.is_some()
     }
 }
 
-pub extern "C" fn ssh_session_shares_connection() -> Gboolean {
+pub fn ssh_session_shares_connection() -> bool {
     #[cfg(have_libssh)]
     if ssh_link_enabled() != 0 {
-        return 1;
+        return true;
     }
     ssh_session_can_multiplex()
 }
 
-pub extern "C" fn ssh_session_has_libssh() -> Gboolean {
-    cfg!(have_libssh) as Gboolean
+pub fn ssh_session_has_libssh() -> bool {
+    cfg!(have_libssh)
 }
 
-pub extern "C" fn ssh_session_choose_libssh(choice: c_int) {
+pub fn ssh_session_choose_libssh(choice: c_int) {
     #[cfg(have_libssh)]
     ssh_link_set_enabled(choice);
     #[cfg(not(have_libssh))]
     let _ = choice;
 }
 
-pub extern "C" fn ssh_session_transport(_target: *const SshTarget) -> c_int {
+/// How the commands reach a machine: SSH_TRANSPORT_*
+pub fn ssh_session_transport() -> c_int {
     #[cfg(have_libssh)]
     if ssh_link_enabled() != 0 {
         return TRANSPORT_LIBSSH;
     }
-    if ssh_session_can_multiplex() != 0 {
+    if ssh_session_can_multiplex() {
         TRANSPORT_OPENSSH_MUX
     } else {
         TRANSPORT_OPENSSH
@@ -263,7 +262,7 @@ pub extern "C" fn ssh_session_transport(_target: *const SshTarget) -> c_int {
 }
 
 unsafe fn control_path(t: *const SshTarget) -> Option<CString> {
-    if t.is_null() || (*t).host.is_null() || ssh_session_can_multiplex() == 0 {
+    if t.is_null() || (*t).host.is_null() || !ssh_session_can_multiplex() {
         return None;
     }
     let dir = sockets_dir()?;
@@ -287,7 +286,8 @@ pub unsafe extern "C" fn ssh_session_control_path(t: *const SshTarget) -> *mut c
     control_path(t).map_or(null_mut(), |p| glib::strdup(p.as_bytes()))
 }
 
-pub extern "C" fn ssh_session_cleanup_stale() -> c_uint {
+/// Remove the sockets of instances that ended; how many
+pub fn ssh_session_cleanup_stale() -> c_uint {
     #[allow(unused_mut)]
     let mut removed = 0;
     #[cfg(unix)]
@@ -471,10 +471,20 @@ pub unsafe extern "C" fn ssh_session_argv(t: *const SshTarget, flags: c_int) -> 
     ptr_array(&argv)
 }
 
-/// # Safety
-/// `arg` NULL or a C string.
-pub unsafe extern "C" fn ssh_session_quote(arg: *const c_char) -> *mut c_char {
-    glib::g_shell_quote(if arg.is_null() { c"".as_ptr() } else { arg })
+/// arg quoted for the remote shell (g_shell_quote())
+pub fn ssh_session_quote(arg: &[u8]) -> Vec<u8> {
+    let arg = glib::until_nul(arg);
+    let mut out = Vec::with_capacity(arg.len() + 2);
+    out.push(b'\'');
+    for &c in arg {
+        if c == b'\'' {
+            out.extend_from_slice(b"'\\''");
+        } else {
+            out.push(c);
+        }
+    }
+    out.push(b'\'');
+    out
 }
 
 /// In the child: no controlling terminal (ssh asks through SSH_ASKPASS,

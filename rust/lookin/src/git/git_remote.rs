@@ -173,8 +173,8 @@ pub unsafe extern "C" fn git_remote_checkout(dir: *const c_char, branch: *const 
         Some(s) if s + 1 < b.len() => &b[s + 1..],
         _ => b,
     };
-    let q_local = glib::take(ssh_session_quote(cstring(local).as_ptr())).unwrap_or_default();
-    let q_branch = glib::take(ssh_session_quote(branch)).unwrap_or_default();
+    let q_local = ssh_session_quote(local);
+    let q_branch = ssh_session_quote(cstr(branch).unwrap_or_default());
     let cmd = if slash.is_some() {
         [&b"git checkout "[..], &q_local, b" 2>&1 || git checkout --track ", &q_branch, b" 2>&1"].concat()
     } else {
