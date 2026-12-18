@@ -21,7 +21,7 @@ pub const SUITE: Suite = Suite {
 pub const SUITE: Suite = Suite { name: "vt_pty", display: false, cases: &[("missing_program", missing_program)], ..Suite::BASE };
 
 // GSpawnError (glib/gspawn.h)
-const G_SPAWN_ERROR_NOENT: i32 = 8;
+use gtk4::glib::ffi::G_SPAWN_ERROR_NOENT;
 
 struct Run {
     out: Vec<u8>,

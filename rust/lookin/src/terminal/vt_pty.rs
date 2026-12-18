@@ -10,11 +10,9 @@ use std::ptr::null_mut;
 /// VtPtyOutputFunc
 pub type VtPtyOutputFunc = Option<unsafe extern "C" fn(*const c_char, usize, *mut c_void)>;
 
-// GSpawnError
 #[cfg(unix)]
-const SPAWN_ERROR_FORK: c_int = 0;
-const SPAWN_ERROR_NOENT: c_int = 8;
-const SPAWN_ERROR_FAILED: c_int = 15;
+use gtk4::glib::ffi::G_SPAWN_ERROR_FORK as SPAWN_ERROR_FORK;
+use gtk4::glib::ffi::{G_SPAWN_ERROR_FAILED as SPAWN_ERROR_FAILED, G_SPAWN_ERROR_NOENT as SPAWN_ERROR_NOENT};
 
 extern "C" {
     fn g_spawn_error_quark() -> u32;
