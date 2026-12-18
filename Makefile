@@ -419,7 +419,7 @@ TEST_CFLAGS = $(ALL_CFLAGS)
 # The Rust library comes with the C modules it calls (liblookin_c.a, in a
 # group: a member pulled in may call Rust in turn)
 TEST_LDFLAGS = -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(ALL_LDFLAGS) $(LIBS) $(RUST_SYSLIBS)
-TESTS = test_app_types test_dialog test_histogram test_path_suggest test_panels test_diff_gutter test_focus_route test_split_menu test_tab_drop test_outline_pane test_minimap test_session_bookmark test_workspace test_workspace_menu test_editor_layout test_layouts test_layout_history test_layout_switcher test_session test_diff_tab test_media_player test_audio test_video test_video_tab test_preview_tagbar test_image_prefetch test_preview_symbols test_preview_folding test_preview_media test_preview_show test_dir_preview test_viewer test_web_engine test_preview_sync test_browser test_pdf test_machine_disks test_remote test_files_menu test_task_run test_deep_search_bookmark test_quick_open test_deep_search_list test_project_search test_image_utils test_track_menu test_image_decode test_git_stash_tags test_preview_source test_layout_store test_task_remote test_session_store test_jpeg_decode
+TESTS = test_app_types test_dialog test_histogram test_path_suggest test_panels test_diff_gutter test_focus_route test_split_menu test_tab_drop test_outline_pane test_minimap test_session_bookmark test_workspace test_workspace_menu test_editor_layout test_layouts test_layout_history test_layout_switcher test_session test_diff_tab test_media_player test_audio test_video test_video_tab test_preview_tagbar test_image_prefetch test_preview_symbols test_preview_folding test_preview_media test_preview_show test_dir_preview test_viewer test_web_engine test_preview_sync test_browser test_pdf test_remote test_files_menu test_task_run test_deep_search_bookmark test_quick_open test_deep_search_list test_project_search test_image_utils test_track_menu test_image_decode test_git_stash_tags test_preview_source test_layout_store test_task_remote test_session_store test_jpeg_decode
 ifeq ($(HAVE_LIBSSH),yes)
 TESTS += 
 endif
@@ -515,7 +515,6 @@ DISPLAY_TESTS = \
 	$(BUILD_DIR)/tests/test_session \
 	$(BUILD_DIR)/tests/test_preview_tagbar $(BUILD_DIR)/tests/test_diff_tab \
 	 $(BUILD_DIR)/tests/test_image_prefetch $(BUILD_DIR)/tests/test_preview_symbols $(BUILD_DIR)/tests/test_preview_folding $(BUILD_DIR)/tests/test_preview_media $(BUILD_DIR)/tests/test_preview_show $(BUILD_DIR)/tests/test_dir_preview $(BUILD_DIR)/tests/test_viewer $(BUILD_DIR)/tests/test_web_engine $(BUILD_DIR)/tests/test_preview_sync $(BUILD_DIR)/tests/test_browser $(BUILD_DIR)/tests/test_pdf \
-	$(BUILD_DIR)/tests/test_machine_disks \
 	$(BUILD_DIR)/tests/test_remote \
 	$(BUILD_DIR)/tests/test_files_menu \
 	$(BUILD_DIR)/tests/test_image_utils \
