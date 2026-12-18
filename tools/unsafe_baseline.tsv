@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	19241	36230	6658	0	0	262
+# total	19218	36198	6648	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -264,7 +264,7 @@ rust/lookin/src/git/git_utils.rs	36	227	21	0	0	0
 rust/lookin/src/git/git_utils_show.rs	8	78	2	0	0	0
 rust/lookin/src/git/git_worktree.rs	15	112	7	0	0	0
 rust/lookin/src/git/git_worktree_remote.rs	9	37	6	0	0	0
-rust/lookin/src/glib.rs	85	360	11	0	0	0
+rust/lookin/src/glib.rs	95	373	11	0	0	0
 rust/lookin/src/gtk_glue.rs	12	12	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	12	33	9	0	0	0
 rust/lookin/src/jupyter/ipynb_complete.rs	32	79	16	0	0	0
@@ -330,12 +330,11 @@ rust/lookin/src/office/pptx_build.rs	14	59	2	0	0	0
 rust/lookin/src/office/pptx_shapes.rs	26	62	10	0	0	0
 rust/lookin/src/office/pptx_theme.rs	15	38	9	0	0	0
 rust/lookin/src/office/slide_render.rs	44	76	24	0	0	1
-rust/lookin/src/org/org_doc.rs	64	161	41	0	0	0
+rust/lookin/src/org/org_doc.rs	61	162	41	0	0	0
 rust/lookin/src/org/org_fold.rs	7	18	5	0	0	0
 rust/lookin/src/org/org_list.rs	22	55	12	0	0	0
 rust/lookin/src/org/org_render.rs	8	20	2	0	0	0
 rust/lookin/src/org/org_table.rs	21	42	13	0	0	0
-rust/lookin/src/org/org_time.rs	18	39	10	0	0	0
 rust/lookin/src/org/orgmode.rs	17	41	10	0	0	0
 rust/lookin/src/preview/browser.rs	67	128	43	0	0	0
 rust/lookin/src/preview/diff_tab.rs	70	209	42	0	0	0
@@ -772,7 +771,6 @@ rust/lookin/tests/unit/org/org_doc.rs	35	37	0	0	0	0
 rust/lookin/tests/unit/org/org_fold.rs	12	16	1	0	0	0
 rust/lookin/tests/unit/org/org_render.rs	12	20	0	0	0	0
 rust/lookin/tests/unit/org/org_table.rs	6	7	1	0	0	0
-rust/lookin/tests/unit/org/org_time.rs	12	7	0	0	0	0
 rust/lookin/tests/unit/org/orgmode.rs	24	20	1	0	0	0
 rust/lookin/tests/unit/preview/browser.rs	59	21	7	0	0	0
 rust/lookin/tests/unit/preview/diff_tab.rs	92	34	2	0	0	0

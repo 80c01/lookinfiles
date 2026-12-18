@@ -1273,6 +1273,89 @@ pub fn markup_parse(xml: &[u8], flags: std::ffi::c_int, handler: &mut dyn Markup
     }
 }
 
+// --- GDate (the Org timestamps) ---
+
+extern "C" {
+    fn g_date_new() -> *mut c_void;
+    fn g_date_free(d: *mut c_void);
+    fn g_date_set_dmy(d: *mut c_void, day: u8, month: std::ffi::c_int, year: u16);
+    fn g_date_valid_dmy(day: u8, month: std::ffi::c_int, year: u16) -> Gboolean;
+    fn g_date_get_year(d: *const c_void) -> u16;
+    fn g_date_get_month(d: *const c_void) -> std::ffi::c_int;
+    fn g_date_get_day(d: *const c_void) -> u8;
+    fn g_date_get_julian(d: *const c_void) -> u32;
+    fn g_date_get_weekday(d: *const c_void) -> std::ffi::c_int;
+    fn g_date_add_days(d: *mut c_void, n: u32);
+    fn g_date_subtract_days(d: *mut c_void, n: u32);
+    fn g_date_add_months(d: *mut c_void, n: u32);
+    fn g_date_subtract_months(d: *mut c_void, n: u32);
+}
+
+/// A GDate of GLib (its calendar rules and checks), freed when dropped
+pub struct GDate(*mut c_void);
+
+impl GDate {
+    /// g_date_set_dmy() on a new GDate (invalid values leave it invalid)
+    pub fn new_dmy(day: u8, month: std::ffi::c_int, year: u16) -> GDate {
+        // SAFETY: a new GDate, set from plain values
+        unsafe {
+            let d = g_date_new();
+            g_date_set_dmy(d, day, month, year);
+            GDate(d)
+        }
+    }
+
+    /// g_date_valid_dmy()
+    pub fn valid_dmy(day: u8, month: std::ffi::c_int, year: u16) -> bool {
+        // SAFETY: plain values
+        unsafe { g_date_valid_dmy(day, month, year) != 0 }
+    }
+
+    /// (year, month, day)
+    pub fn dmy(&self) -> (u16, std::ffi::c_int, u8) {
+        // SAFETY: self.0 is a GDate
+        unsafe { (g_date_get_year(self.0), g_date_get_month(self.0), g_date_get_day(self.0)) }
+    }
+
+    pub fn julian(&self) -> u32 {
+        // SAFETY: self.0 is a GDate
+        unsafe { g_date_get_julian(self.0) }
+    }
+
+    /// 1 (Monday) to 7, 0 for an invalid date
+    pub fn weekday(&self) -> std::ffi::c_int {
+        // SAFETY: self.0 is a GDate
+        unsafe { g_date_get_weekday(self.0) }
+    }
+
+    pub fn add_days(&mut self, n: u32) {
+        // SAFETY: self.0 is a GDate
+        unsafe { g_date_add_days(self.0, n) }
+    }
+
+    pub fn subtract_days(&mut self, n: u32) {
+        // SAFETY: self.0 is a GDate
+        unsafe { g_date_subtract_days(self.0, n) }
+    }
+
+    pub fn add_months(&mut self, n: u32) {
+        // SAFETY: self.0 is a GDate
+        unsafe { g_date_add_months(self.0, n) }
+    }
+
+    pub fn subtract_months(&mut self, n: u32) {
+        // SAFETY: self.0 is a GDate
+        unsafe { g_date_subtract_months(self.0, n) }
+    }
+}
+
+impl Drop for GDate {
+    fn drop(&mut self) {
+        // SAFETY: a GDate of g_date_new()
+        unsafe { g_date_free(self.0) }
+    }
+}
+
 // --- File names of the Markdown parser ---
 
 /// g_filename_from_uri() of uri (cut at a NUL); None when it is no file: URI

@@ -634,17 +634,14 @@ unsafe fn replace_line(l: *mut GPtrArray, i: c_int, text: &[u8]) {
 unsafe fn cmd_timestamp_shift(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, _msg: *mut *mut c_char) -> bool {
     let line = org_doc::org_line(l, (*p).line);
     let b = org_doc::org_col_to_byte(line, (*p).col);
-    let (mut s, mut e): (c_int, c_int) = (0, 0);
-    let mut ts = OrgTimestamp::default();
-    if org_time::org_timestamp_find(line, b, &mut s, &mut e, &mut ts) == FALSE {
+    let Some((s, e, mut ts)) = org_time::org_timestamp_find(cbytes(line), b) else {
         return false;
-    }
+    };
     let f = if a.ch == b'd' { ORG_TS_FIELD_DAY } else { org_time::org_timestamp_field_at(&ts, b - s) };
     org_time::org_timestamp_add(&mut ts, f, if f == ORG_TS_FIELD_MINUTE { 5 * a.arg } else { a.arg });
     let t = org_time::org_timestamp_format(&ts);
     let lb = cbytes(line);
-    let nl = [&lb[..s as usize], cbytes(t), &lb[e as usize..]].concat();
-    glib::g_free(t.cast());
+    let nl = [&lb[..s as usize], &t, &lb[e as usize..]].concat();
     replace_line(l, (*p).line, &nl);
     true
 }
@@ -655,7 +652,9 @@ unsafe fn cmd_insert_text(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, _m
     let b = org_doc::org_col_to_byte(line, (*p).col);
     let (mut s, mut e) = (b, b);
     if a.ch == b't' {
-        org_time::org_timestamp_find(line, b, &mut s, &mut e, null_mut());
+        if let Some((ts_s, ts_e, _)) = org_time::org_timestamp_find(cbytes(line), b) {
+            (s, e) = (ts_s, ts_e);
+        }
     }
     let lb = cbytes(line);
     let text = cbytes(a.text);
@@ -707,7 +706,9 @@ unsafe extern "C" fn on_date_answer(tab: *mut EditorTab, text: *const c_char, da
     let mut ts = OrgTimestamp::default();
     ts.active = (*data != b'[' as c_char) as Gboolean;
     let now: *mut glib::GDateTime = crate::test_hooks::g_date_time_new_now_local().cast();
-    let ok = org_time::org_timestamp_read(text, now.cast(), &mut ts) != FALSE;
+    let ok = org_time::org_timestamp_read(Some(cbytes(text)),
+                                          &gtk4::glib::translate::from_glib_none(now.cast::<gtk4::glib::ffi::GDateTime>()),
+                                          &mut ts);
     if ok && with_time && ts.has_time == FALSE {
         ts.has_time = TRUE;
         ts.hour = glib::g_date_time_get_hour(now);
@@ -718,19 +719,18 @@ unsafe extern "C" fn on_date_answer(tab: *mut EditorTab, text: *const c_char, da
         echo_bytes(tab, &[b"Cannot read the date \"", cbytes(text), b"\""].concat());
         return;
     }
-    let t = org_time::org_timestamp_format(&ts);
+    let t = crate::glib::cstring(&org_time::org_timestamp_format(&ts));
     if planning {
         a.text = data;
-        a.text2 = t;
+        a.text2 = t.as_ptr();
         if org_run(tab, cmd_planning, Some(a), false) {
-            echo_bytes(tab, &[cbytes(data), b" ", cbytes(t)].concat());
+            echo_bytes(tab, &[cbytes(data), b" ", t.as_bytes()].concat());
         }
     } else {
-        a.text = t;
+        a.text = t.as_ptr();
         a.ch = b't';
         org_run(tab, cmd_insert_text, Some(a), false);
     }
-    glib::g_free(t.cast());
 }
 
 unsafe fn prompt_date(tab: *mut EditorTab, what: &CStr) {
@@ -1528,8 +1528,7 @@ unsafe fn handle_shift_arrow(tab: *mut EditorTab, keyval: c_uint) -> bool {
     let dir = if keyval == key(gdk::GDK_KEY_Right) || keyval == key(gdk::GDK_KEY_Up) { 1 } else { -1 };
     let pos = cursor_pos(tab);
     let l = line_text(tab, pos.line);
-    let on_ts = org_time::org_timestamp_find(l, org_doc::org_col_to_byte(l, pos.col), null_mut(), null_mut(), null_mut())
-        != FALSE;
+    let on_ts = org_time::org_timestamp_find(cbytes(l), org_doc::org_col_to_byte(l, pos.col)).is_some();
     glib::g_free(l.cast());
     if on_ts {
         run_simple(tab, cmd_timestamp_shift, dir, if horizontal { b'd' } else { 0 }, false);

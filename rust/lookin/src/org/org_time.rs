@@ -1,8 +1,13 @@
 //! Org-mode timestamps: parsing, formatting, field arithmetic, repeaters
 //! and the date prompt (org/org_time.rs)
 
-use crate::glib::{self, cstr, strdup, Gboolean, GDateTime};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+#![forbid(unsafe_code)]
+
+use crate::glib::{self, GDate, Gboolean};
+use std::ffi::c_int;
+
+/// The current time a timestamp is made from
+pub type Now = gtk4::glib::DateTime;
 
 /// OrgTsField
 pub const ORG_TS_FIELD_DAY: c_int = 2;
@@ -22,97 +27,57 @@ const DAY_NAMES: [&std::ffi::CStr; 7] = [c"Mon", c"Tue", c"Wed", c"Thu", c"Fri",
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct OrgTimestamp {
-    pub(crate) active: Gboolean,
-    year: c_int,
-    month: c_int,
-    day: c_int,
-    pub(crate) has_time: Gboolean,
-    pub(crate) hour: c_int,
-    pub(crate) minute: c_int,
-    has_end: Gboolean,
-    end_hour: c_int,
-    end_minute: c_int,
-    repeat_kind: [u8; 3],
-    repeat_n: c_int,
-    repeat_unit: u8,
-    warn_kind: [u8; 3],
-    warn_n: c_int,
-    warn_unit: u8,
-    off_year: c_int,
-    off_month: c_int,
-    off_day: c_int,
-    off_dayname: c_int,
-    off_hour: c_int,
-    off_minute: c_int,
-    off_end_hour: c_int,
-    off_end_minute: c_int,
-    off_repeat: c_int,
+    pub active: Gboolean,
+    pub year: c_int,
+    pub month: c_int,
+    pub day: c_int,
+    pub has_time: Gboolean,
+    pub hour: c_int,
+    pub minute: c_int,
+    pub has_end: Gboolean,
+    pub end_hour: c_int,
+    pub end_minute: c_int,
+    pub repeat_kind: [u8; 3],
+    pub repeat_n: c_int,
+    pub repeat_unit: u8,
+    pub warn_kind: [u8; 3],
+    pub warn_n: c_int,
+    pub warn_unit: u8,
+    pub off_year: c_int,
+    pub off_month: c_int,
+    pub off_day: c_int,
+    pub off_dayname: c_int,
+    pub off_hour: c_int,
+    pub off_minute: c_int,
+    pub off_end_hour: c_int,
+    pub off_end_minute: c_int,
+    pub off_repeat: c_int,
 }
 
-extern "C" {
-    fn g_date_new() -> *mut c_void;
-    fn g_date_free(d: *mut c_void);
-    fn g_date_set_dmy(d: *mut c_void, day: u8, month: c_int, year: u16);
-    fn g_date_valid_dmy(day: u8, month: c_int, year: u16) -> Gboolean;
-    fn g_date_get_year(d: *const c_void) -> u16;
-    fn g_date_get_month(d: *const c_void) -> c_int;
-    fn g_date_get_day(d: *const c_void) -> u8;
-    fn g_date_get_julian(d: *const c_void) -> u32;
-    fn g_date_get_weekday(d: *const c_void) -> c_int;
-    fn g_date_add_days(d: *mut c_void, n: c_uint);
-    fn g_date_subtract_days(d: *mut c_void, n: c_uint);
-    fn g_date_add_months(d: *mut c_void, n: c_uint);
-    fn g_date_subtract_months(d: *mut c_void, n: c_uint);
-    fn g_date_time_get_year(dt: *mut GDateTime) -> c_int;
-    fn g_date_time_get_month(dt: *mut GDateTime) -> c_int;
-    fn g_date_time_get_day_of_month(dt: *mut GDateTime) -> c_int;
-    fn g_date_time_get_hour(dt: *mut GDateTime) -> c_int;
-    fn g_date_time_get_minute(dt: *mut GDateTime) -> c_int;
+/// The GDate of ts (GLib truncates the fields to its types)
+fn date_of(ts: &OrgTimestamp) -> GDate {
+    GDate::new_dmy(ts.day as u8, ts.month, ts.year as u16)
 }
 
-/// A GDate of GLib, freed when dropped
-struct Date(*mut c_void);
-
-impl Date {
-    /// The date of ts (GLib truncates the fields to its types)
-    fn of(ts: &OrgTimestamp) -> Date {
-        // SAFETY: a new GDate, set from plain values
-        unsafe {
-            let d = g_date_new();
-            g_date_set_dmy(d, ts.day as u8, ts.month, ts.year as u16);
-            Date(d)
-        }
-    }
-
-    fn store(&self, ts: &mut OrgTimestamp) {
-        // SAFETY: self.0 is a GDate
-        unsafe {
-            ts.year = g_date_get_year(self.0) as c_int;
-            ts.month = g_date_get_month(self.0);
-            ts.day = g_date_get_day(self.0) as c_int;
-        }
-    }
-}
-
-impl Drop for Date {
-    fn drop(&mut self) {
-        // SAFETY: a GDate of g_date_new()
-        unsafe { g_date_free(self.0) }
-    }
+fn store(d: &GDate, ts: &mut OrgTimestamp) {
+    let (y, m, day) = d.dmy();
+    ts.year = y as c_int;
+    ts.month = m;
+    ts.day = day as c_int;
 }
 
 fn valid_dmy(day: c_int, month: c_int, year: c_int) -> bool {
-    // SAFETY: plain values
-    unsafe { g_date_valid_dmy(day as u8, month, year as u16) != 0 }
+    GDate::valid_dmy(day as u8, month, year as u16)
 }
 
-pub extern "C" fn org_day_name(year: c_int, month: c_int, day: c_int) -> *const c_char {
+/// The English day name of a date, "???" when it is invalid
+pub fn org_day_name(year: c_int, month: c_int, day: c_int) -> &'static [u8] {
     if !valid_dmy(day, month, year) {
-        return c"???".as_ptr();
+        return b"???";
     }
-    let d = Date::of(&OrgTimestamp { year, month, day, ..Default::default() });
-    // SAFETY: a valid GDate: its weekday is 1..7
-    DAY_NAMES[(unsafe { g_date_get_weekday(d.0) } - 1) as usize].as_ptr()
+    let d = date_of(&OrgTimestamp { year, month, day, ..Default::default() });
+    // A valid GDate: its weekday is 1..7
+    DAY_NAMES[(d.weekday() - 1) as usize].to_bytes()
 }
 
 /// Read exactly n digits at s[*i] (*i moved past those read, also on failure)
@@ -277,14 +242,10 @@ fn parse(s: &[u8], ts: &mut OrgTimestamp) -> bool {
     true
 }
 
-/// # Safety
-/// `s` is NULL or len bytes; `ts` an OrgTimestamp.
-pub unsafe extern "C" fn org_timestamp_parse(s: *const u8, len: usize, ts: *mut OrgTimestamp) -> Gboolean {
-    if s.is_null() {
-        *ts = cleared();
-        return 0;
-    }
-    parse(std::slice::from_raw_parts(s, len), &mut *ts) as Gboolean
+/// Parse a whole timestamp ("<2026-10-28 Wed 10:00 +1w>"); on failure ts
+/// keeps what was read before the error
+pub fn org_timestamp_parse(s: &[u8], ts: &mut OrgTimestamp) -> bool {
+    parse(s, ts)
 }
 
 /// The kind of a repeater or warning ("" when none)
@@ -292,11 +253,9 @@ fn kind_str(k: &[u8; 3]) -> &[u8] {
     glib::until_nul(k)
 }
 
-/// # Safety
-/// `ts` points to an OrgTimestamp.
-pub unsafe extern "C" fn org_timestamp_format(ts: *const OrgTimestamp) -> *mut c_char {
-    let ts = &*ts;
-    let day = cstr(org_day_name(ts.year, ts.month, ts.day)).unwrap_or_default();
+/// The text of ts, its day name recomputed
+pub fn org_timestamp_format(ts: &OrgTimestamp) -> Vec<u8> {
+    let day = org_day_name(ts.year, ts.month, ts.day);
     let mut out = vec![if ts.active != 0 { b'<' } else { b'[' }];
     out.extend(format!("{:04}-{:02}-{:02} ", ts.year, ts.month, ts.day).bytes());
     out.extend_from_slice(day);
@@ -315,13 +274,12 @@ pub unsafe extern "C" fn org_timestamp_format(ts: *const OrgTimestamp) -> *mut c
         }
     }
     out.push(if ts.active != 0 { b'>' } else { b']' });
-    strdup(glib::until_nul(&out))
+    glib::until_nul(&out).to_vec()
 }
 
-/// # Safety
-/// `line` is NULL or a C string; `start`, `end` and `ts` NULL or locations.
-pub unsafe extern "C" fn org_timestamp_find(line: *const c_char, col: c_int, start: *mut c_int, end: *mut c_int, ts: *mut OrgTimestamp) -> Gboolean {
-    let Some(l) = cstr(line) else { return 0 };
+/// The timestamp of line (up to a NUL) around byte col: (start, end, ts)
+pub fn org_timestamp_find(line: &[u8], col: c_int) -> Option<(c_int, c_int, OrgTimestamp)> {
+    let l = glib::until_nul(line);
     for i in 0..l.len() {
         let close = match l[i] {
             b'<' => b'>',
@@ -338,25 +296,14 @@ pub unsafe extern "C" fn org_timestamp_find(line: *const c_char, col: c_int, sta
         }
         let mut tmp = cleared();
         if parse(&l[i..e], &mut tmp) {
-            if !start.is_null() {
-                *start = i as c_int;
-            }
-            if !end.is_null() {
-                *end = e as c_int;
-            }
-            if !ts.is_null() {
-                *ts = tmp;
-            }
-            return 1;
+            return Some((i as c_int, e as c_int, tmp));
         }
     }
-    0
+    None
 }
 
-/// # Safety
-/// `ts` points to an OrgTimestamp.
-pub unsafe extern "C" fn org_timestamp_field_at(ts: *const OrgTimestamp, rel: c_int) -> c_int {
-    let ts = &*ts;
+/// The field (OrgTsField) at byte rel of the timestamp's text
+pub fn org_timestamp_field_at(ts: &OrgTimestamp, rel: c_int) -> c_int {
     let after = |off: c_int| off >= 0 && rel >= off;
     if after(ts.off_repeat) {
         FIELD_REPEAT
@@ -380,29 +327,23 @@ pub unsafe extern "C" fn org_timestamp_field_at(ts: *const OrgTimestamp, rel: c_
 }
 
 fn add_days(ts: &mut OrgTimestamp, n: c_int) {
-    let d = Date::of(ts);
-    // SAFETY: d is a GDate
-    unsafe {
-        if n >= 0 {
-            g_date_add_days(d.0, n as c_uint);
-        } else {
-            g_date_subtract_days(d.0, n.wrapping_neg() as c_uint);
-        }
+    let mut d = date_of(ts);
+    if n >= 0 {
+        d.add_days(n as u32);
+    } else {
+        d.subtract_days(n.wrapping_neg() as u32);
     }
-    d.store(ts);
+    store(&d, ts);
 }
 
 fn add_months(ts: &mut OrgTimestamp, n: c_int) {
-    let d = Date::of(ts);
-    // SAFETY: d is a GDate
-    unsafe {
-        if n >= 0 {
-            g_date_add_months(d.0, n as c_uint);
-        } else {
-            g_date_subtract_months(d.0, n.wrapping_neg() as c_uint);
-        }
+    let mut d = date_of(ts);
+    if n >= 0 {
+        d.add_months(n as u32);
+    } else {
+        d.subtract_months(n.wrapping_neg() as u32);
     }
-    d.store(ts);
+    store(&d, ts);
 }
 
 /// Add minutes to the start time (and the end time), carrying into days
@@ -423,10 +364,8 @@ fn add_minutes(ts: &mut OrgTimestamp, n: c_int) {
     }
 }
 
-/// # Safety
-/// `ts` points to an OrgTimestamp.
-pub unsafe extern "C" fn org_timestamp_add(ts: *mut OrgTimestamp, field: c_int, n: c_int) {
-    let ts = &mut *ts;
+/// Add n to a field (OrgTsField) of ts
+pub fn org_timestamp_add(ts: &mut OrgTimestamp, field: c_int, n: c_int) {
     match field {
         FIELD_YEAR => add_months(ts, n.wrapping_mul(12)),
         FIELD_MONTH => add_months(ts, n),
@@ -439,19 +378,17 @@ pub unsafe extern "C" fn org_timestamp_add(ts: *mut OrgTimestamp, field: c_int, 
     }
 }
 
-/// # Safety
-/// `ts` points to an OrgTimestamp; `now` is a GDateTime.
-pub unsafe extern "C" fn org_timestamp_from_datetime(ts: *mut OrgTimestamp, now: *mut GDateTime, active: Gboolean, with_time: Gboolean) {
-    let ts = &mut *ts;
+/// The timestamp of now (with its time of day when with_time)
+pub fn org_timestamp_from_datetime(ts: &mut OrgTimestamp, now: &Now, active: Gboolean, with_time: Gboolean) {
     *ts = cleared();
     ts.active = active;
-    ts.year = g_date_time_get_year(now);
-    ts.month = g_date_time_get_month(now);
-    ts.day = g_date_time_get_day_of_month(now);
+    ts.year = now.year();
+    ts.month = now.month();
+    ts.day = now.day_of_month();
     if with_time != 0 {
         ts.has_time = 1;
-        ts.hour = g_date_time_get_hour(now);
-        ts.minute = g_date_time_get_minute(now);
+        ts.hour = now.hour();
+        ts.minute = now.minute();
     }
 }
 
@@ -470,18 +407,14 @@ fn add_interval(ts: &mut OrgTimestamp, n: c_int, unit: u8) {
 
 /// Comparable key of a timestamp (minutes since year 0, roughly ordered)
 fn ts_key(ts: &OrgTimestamp) -> i64 {
-    let d = Date::of(ts);
-    // SAFETY: d is a GDate
-    let days = unsafe { g_date_get_julian(d.0) } as i64;
+    let days = date_of(ts).julian() as i64;
     days * 24 * 60 + if ts.has_time != 0 { (ts.hour * 60 + ts.minute) as i64 } else { 0 }
 }
 
-/// # Safety
-/// `ts` points to an OrgTimestamp; `now` is a GDateTime.
-pub unsafe extern "C" fn org_timestamp_apply_repeater(ts: *mut OrgTimestamp, now: *mut GDateTime) -> Gboolean {
-    let t = &mut *ts;
+/// Move ts by its repeater (from now for ".+" and "++"); false without one
+pub fn org_timestamp_apply_repeater(t: &mut OrgTimestamp, now: &Now) -> bool {
     if t.repeat_kind[0] == 0 || t.repeat_n <= 0 {
-        return 0;
+        return false;
     }
     let mut cur = cleared();
     org_timestamp_from_datetime(&mut cur, now, t.active, 1);
@@ -506,17 +439,16 @@ pub unsafe extern "C" fn org_timestamp_apply_repeater(ts: *mut OrgTimestamp, now
         }
         _ => add_interval(t, n, unit),
     }
-    1
+    true
 }
 
-/// # Safety
-/// `a` and `b` point to OrgTimestamps.
-pub unsafe extern "C" fn org_timestamp_minutes_between(a: *const OrgTimestamp, b: *const OrgTimestamp) -> i64 {
-    ts_key(&*b) - ts_key(&*a)
+/// Minutes from a to b
+pub fn org_timestamp_minutes_between(a: &OrgTimestamp, b: &OrgTimestamp) -> i64 {
+    ts_key(b) - ts_key(a)
 }
 
 /// The date prompt; false when the input is not read
-unsafe fn read(s: &[u8], now: *mut GDateTime, ts: &mut OrgTimestamp, active: Gboolean) -> bool {
+fn read(s: &[u8], now: &Now, ts: &mut OrgTimestamp, active: Gboolean) -> bool {
     let len = s.len();
     if len == 0 || s == b"today" || s == b"." {
         return true;
@@ -555,8 +487,7 @@ unsafe fn read(s: &[u8], now: *mut GDateTime, ts: &mut OrgTimestamp, active: Gbo
     for (d, name) in DAY_NAMES.iter().enumerate() {
         let low = name.to_bytes().to_ascii_lowercase();
         if s.starts_with(&low) && len <= 9 && s[len - 1].is_ascii_alphabetic() {
-            let gd = Date::of(ts);
-            let today = g_date_get_weekday(gd.0) - 1;
+            let today = date_of(ts).weekday() - 1;
             let delta = (d as c_int - today + 7) % 7;
             add_days(ts, if delta == 0 { 7 } else { delta });
             return true;
@@ -617,12 +548,11 @@ unsafe fn read(s: &[u8], now: *mut GDateTime, ts: &mut OrgTimestamp, active: Gbo
     true
 }
 
-/// # Safety
-/// `input` is NULL or a C string; `now` a GDateTime; `ts` an OrgTimestamp.
-pub unsafe extern "C" fn org_timestamp_read(input: *const c_char, now: *mut GDateTime, ts: *mut OrgTimestamp) -> Gboolean {
-    let ts = &mut *ts;
+/// The date prompt: input (up to a NUL; None as "") read from now into ts,
+/// keeping its active flag; false when it is not read
+pub fn org_timestamp_read(input: Option<&[u8]>, now: &Now, ts: &mut OrgTimestamp) -> bool {
     let active = ts.active;
     org_timestamp_from_datetime(ts, now, active, 0);
-    let lower = cstr(input).unwrap_or_default().to_ascii_lowercase();
-    read(glib::strip(&lower), now, ts, active) as Gboolean
+    let lower = glib::until_nul(input.unwrap_or_default()).to_ascii_lowercase();
+    read(glib::strip(&lower), now, ts, active)
 }

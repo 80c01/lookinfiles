@@ -3,7 +3,7 @@
 //! on the same lines through the helpers exported here.
 
 use crate::glib::{self, cstr, GPtrArray, Gboolean};
-use crate::org::org_time::{org_timestamp_apply_repeater, org_timestamp_format, org_timestamp_from_datetime, org_timestamp_minutes_between, org_timestamp_parse, OrgTimestamp};
+use crate::org::org_time::{org_timestamp_apply_repeater, org_timestamp_format, org_timestamp_from_datetime, org_timestamp_minutes_between, org_timestamp_parse, Now, OrgTimestamp};
 use std::collections::BTreeSet;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
@@ -1080,21 +1080,24 @@ pub unsafe extern "C" fn org_set_planning(lines: *mut GPtrArray, pos: *mut OrgPo
 }
 
 fn ts_format(ts: &OrgTimestamp) -> Vec<u8> {
-    // SAFETY: a timestamp; a new string
-    unsafe { glib::take(org_timestamp_format(ts)).unwrap_or_default() }
+    org_timestamp_format(ts)
+}
+
+/// now as the caller gave it (a GDateTime)
+fn now_of(now: *mut GDateTime) -> Now {
+    // SAFETY: a GDateTime: a new reference taken
+    unsafe { gtk4::glib::translate::from_glib_none(now.cast::<gtk4::glib::ffi::GDateTime>()) }
 }
 
 fn ts_now(now: *mut GDateTime) -> OrgTimestamp {
     let mut ts = OrgTimestamp::default();
-    // SAFETY: now as the caller gave it
-    unsafe { org_timestamp_from_datetime(&mut ts, now, 0, 1) };
+    org_timestamp_from_datetime(&mut ts, &now_of(now), 0, 1);
     ts
 }
 
 fn ts_parse(text: &[u8]) -> Option<OrgTimestamp> {
     let mut ts = OrgTimestamp::default();
-    // SAFETY: text.len() bytes
-    (unsafe { org_timestamp_parse(text.as_ptr(), text.len(), &mut ts) } != 0).then_some(ts)
+    org_timestamp_parse(text, &mut ts).then_some(ts)
 }
 
 /// Shift the repeating SCHEDULED / DEADLINE timestamps of heading h; the
@@ -1113,8 +1116,7 @@ fn apply_repeaters(lines: *mut GPtrArray, h: c_int, now: *mut GDateTime) -> Opti
         let Some(mut ts) = ts_parse(&ts_text) else {
             continue;
         };
-        // SAFETY: a timestamp, now as given
-        if unsafe { org_timestamp_apply_repeater(&mut ts, now) } == 0 {
+        if !org_timestamp_apply_repeater(&mut ts, &now_of(now)) {
             continue;
         }
         let nt = ts_format(&ts);

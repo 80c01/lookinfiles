@@ -1,12 +1,11 @@
 //! org_time: Org-mode timestamps.
 
-use crate::support::{cstr, owned, Suite};
-use glib::ffi::{g_date_time_new, g_date_time_unref, g_time_zone_new_utc, g_time_zone_unref, GDateTime};
+use crate::support::Suite;
 use lookin::org::org_time::{
     org_timestamp_add, org_timestamp_apply_repeater, org_timestamp_field_at, org_timestamp_find, org_timestamp_format,
-    org_timestamp_minutes_between, org_timestamp_parse, org_timestamp_read, OrgTimestamp as ROrgTimestamp,
+    org_timestamp_minutes_between, org_timestamp_parse, org_timestamp_read, Now, OrgTimestamp,
 };
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{c_int, CStr};
 
 pub const SUITE: Suite = Suite {
     name: "org_time",
@@ -30,75 +29,25 @@ const ORG_TS_FIELD_HOUR: c_int = 3;
 use lookin::org::org_time::ORG_TS_FIELD_MINUTE;
 const ORG_TS_FIELD_REPEAT: c_int = 5;
 
-/// OrgTimestamp of org/org_time.rs (its Rust fields are private)
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct OrgTimestamp {
-    active: i32,
-    year: c_int,
-    month: c_int,
-    day: c_int,
-    has_time: i32,
-    hour: c_int,
-    minute: c_int,
-    has_end: i32,
-    end_hour: c_int,
-    end_minute: c_int,
-    repeat_kind: [u8; 3],
-    repeat_n: c_int,
-    repeat_unit: u8,
-    warn_kind: [u8; 3],
-    warn_n: c_int,
-    warn_unit: u8,
-    off_year: c_int,
-    off_month: c_int,
-    off_day: c_int,
-    off_dayname: c_int,
-    off_hour: c_int,
-    off_minute: c_int,
-    off_end_hour: c_int,
-    off_end_minute: c_int,
-    off_repeat: c_int,
-}
-
-const _: () = assert!(std::mem::size_of::<OrgTimestamp>() == std::mem::size_of::<ROrgTimestamp>());
-
-impl OrgTimestamp {
-    fn ptr(&self) -> *const ROrgTimestamp {
-        (self as *const OrgTimestamp).cast()
-    }
-    fn mut_ptr(&mut self) -> *mut ROrgTimestamp {
-        (self as *mut OrgTimestamp).cast()
-    }
-}
-
 /// A NUL-ended char array as text
 fn chars(a: &[u8; 3]) -> &str {
     CStr::from_bytes_until_nul(a).ok().and_then(|c| c.to_str().ok()).unwrap_or("")
 }
 
-fn fixed_now() -> *mut GDateTime {
-    // SAFETY: GLib constructors; the zone unreferenced here
-    unsafe {
-        let tz = g_time_zone_new_utc();
-        let dt = g_date_time_new(tz, 2026, 10, 29, 9, 30, 0.0); // a Thursday
-        g_time_zone_unref(tz);
-        dt
-    }
+fn fixed_now() -> Now {
+    Now::new(&gtk4::glib::TimeZone::utc(), 2026, 10, 29, 9, 30, 0.0).expect("a date") // a Thursday
 }
 
 fn parse(s: &str) -> OrgTimestamp {
     let mut ts = OrgTimestamp::default();
-    // SAFETY: s.len() bytes; a timestamp of ours
-    assert!(unsafe { org_timestamp_parse(s.as_ptr(), s.len(), ts.mut_ptr()) } != 0);
+    assert!(org_timestamp_parse(s.as_bytes(), &mut ts));
     ts
 }
 
 /// ASSERT_FORMAT() of the C
 fn assert_format(ts: &OrgTimestamp, expected: &str) {
-    // SAFETY: a timestamp of ours; the text handed over
-    let got = unsafe { owned(org_timestamp_format(ts.ptr())) };
-    assert_eq!(got.as_deref(), Some(expected));
+    let got = org_timestamp_format(ts);
+    assert_eq!(std::str::from_utf8(&got).ok(), Some(expected));
 }
 
 fn parse_format() {
@@ -124,22 +73,23 @@ fn parse_format() {
     assert_format(&ts, "<2026-02-28 Sat .+2d>");
 
     let mut bad = OrgTimestamp::default();
-    // SAFETY: the lengths given are within the strings; a timestamp of ours
-    unsafe {
-        assert!(org_timestamp_parse(b"<2026-13-01>".as_ptr(), 12, bad.mut_ptr()) == 0);
-        assert!(org_timestamp_parse(b"<2026-10-29]".as_ptr(), 12, bad.mut_ptr()) == 0);
-        assert!(org_timestamp_parse(b"[[link]]".as_ptr(), 8, bad.mut_ptr()) == 0);
-    }
+    assert!(!org_timestamp_parse(b"<2026-13-01>", &mut bad));
+    assert!(!org_timestamp_parse(b"<2026-10-29]", &mut bad));
+    assert!(!org_timestamp_parse(b"[[link]]", &mut bad));
 }
 
 fn find(line: &CStr, col: c_int, s: &mut c_int, e: &mut c_int, ts: &mut OrgTimestamp) -> bool {
-    // SAFETY: a C string; outputs of ours
-    unsafe { org_timestamp_find(line.as_ptr(), col, s, e, ts.mut_ptr()) != 0 }
+    match org_timestamp_find(line.to_bytes(), col) {
+        Some((fs, fe, fts)) => {
+            (*s, *e, *ts) = (fs, fe, fts);
+            true
+        }
+        None => false,
+    }
 }
 
 fn field_at(ts: &OrgTimestamp, rel: c_int) -> c_int {
-    // SAFETY: a timestamp of ours
-    unsafe { org_timestamp_field_at(ts.ptr(), rel) }
+    org_timestamp_field_at(ts, rel)
 }
 
 fn find_and_fields() {
@@ -162,8 +112,7 @@ fn find_and_fields() {
 }
 
 fn add_field(ts: &mut OrgTimestamp, field: c_int, n: c_int) {
-    // SAFETY: a timestamp of ours
-    unsafe { org_timestamp_add(ts.mut_ptr(), field, n) };
+    org_timestamp_add(ts, field, n);
 }
 
 fn add() {
@@ -184,34 +133,29 @@ fn add() {
     assert_format(&ts, "<2026-10-29 Thu +3w>");
 }
 
-fn apply_repeater(ts: &mut OrgTimestamp, now: *mut GDateTime) -> bool {
-    // SAFETY: a timestamp of ours; a live date
-    unsafe { org_timestamp_apply_repeater(ts.mut_ptr(), now.cast()) != 0 }
+fn apply_repeater(ts: &mut OrgTimestamp, now: &Now) -> bool {
+    org_timestamp_apply_repeater(ts, now)
 }
 
 fn repeater() {
     let now = fixed_now();
     let mut ts = parse("<2026-10-01 Thu +1m>");
-    assert!(apply_repeater(&mut ts, now));
+    assert!(apply_repeater(&mut ts, &now));
     assert_format(&ts, "<2026-11-01 Sun +1m>");
     ts = parse("<2026-10-01 Thu ++1w>");
-    assert!(apply_repeater(&mut ts, now));
+    assert!(apply_repeater(&mut ts, &now));
     assert_format(&ts, "<2026-11-05 Thu ++1w>"); // first one after today
     ts = parse("<2026-10-01 Thu 08:00 .+2d>");
-    assert!(apply_repeater(&mut ts, now));
+    assert!(apply_repeater(&mut ts, &now));
     assert_format(&ts, "<2026-10-31 Sat 08:00 .+2d>");
     ts = parse("<2026-10-01 Thu>");
-    assert!(!apply_repeater(&mut ts, now));
-    // SAFETY: the date of fixed_now(), unreferenced once
-    unsafe { g_date_time_unref(now) };
+    assert!(!apply_repeater(&mut ts, &now));
 }
 
 fn check_read(input: &str, expected: Option<&str>) {
     let now = fixed_now();
     let mut ts = OrgTimestamp { active: 1, ..Default::default() };
-    let i = cstr(input);
-    // SAFETY: a C string; a live date; a timestamp of ours
-    let ok = unsafe { org_timestamp_read(i.as_ptr() as *const c_char, now.cast(), ts.mut_ptr()) } != 0;
+    let ok = org_timestamp_read(Some(input.as_bytes()), &now, &mut ts);
     match expected {
         None => assert!(!ok),
         Some(expected) => {
@@ -219,8 +163,6 @@ fn check_read(input: &str, expected: Option<&str>) {
             assert_format(&ts, expected);
         }
     }
-    // SAFETY: the date of fixed_now(), unreferenced once
-    unsafe { g_date_time_unref(now) };
 }
 
 fn read() {
@@ -243,6 +185,5 @@ fn read() {
 fn minutes_between() {
     let a = parse("[2026-10-29 Thu 23:30]");
     let b = parse("[2026-10-30 Fri 01:05]");
-    // SAFETY: timestamps of ours
-    assert_eq!(unsafe { org_timestamp_minutes_between(a.ptr(), b.ptr()) }, 95);
+    assert_eq!(org_timestamp_minutes_between(&a, &b), 95);
 }
