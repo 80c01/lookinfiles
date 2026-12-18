@@ -200,3 +200,46 @@ pub unsafe fn gtk_event_controller_get_current_event_state(
         None => unsafe { real_gtk_event_controller_get_current_event_state(controller) },
     }
 }
+
+extern "C" {
+    #[link_name = "gtk_window_fullscreen"]
+    fn real_gtk_window_fullscreen(window: *mut c_void);
+    #[link_name = "gtk_window_unfullscreen"]
+    fn real_gtk_window_unfullscreen(window: *mut c_void);
+    #[link_name = "gtk_window_is_fullscreen"]
+    fn real_gtk_window_is_fullscreen(window: *mut c_void) -> i32;
+}
+
+/// A window made fullscreen, or not, and asked whether it is: the panels'
+/// toggle_fullscreen (the f key); the test of explorer_keys keeps the
+/// state itself (a window manager may not answer under Xvfb)
+pub static WINDOW_FULLSCREEN: Hook<unsafe fn(*mut c_void)> = Hook::new();
+pub static WINDOW_UNFULLSCREEN: Hook<unsafe fn(*mut c_void)> = Hook::new();
+pub static WINDOW_IS_FULLSCREEN: Hook<unsafe fn(*mut c_void) -> i32> = Hook::new();
+
+/// # Safety
+/// As gtk_window_fullscreen()
+pub unsafe fn gtk_window_fullscreen(window: *mut c_void) {
+    match WINDOW_FULLSCREEN.get() {
+        Some(f) => unsafe { f(window) },
+        None => unsafe { real_gtk_window_fullscreen(window) },
+    }
+}
+
+/// # Safety
+/// As gtk_window_unfullscreen()
+pub unsafe fn gtk_window_unfullscreen(window: *mut c_void) {
+    match WINDOW_UNFULLSCREEN.get() {
+        Some(f) => unsafe { f(window) },
+        None => unsafe { real_gtk_window_unfullscreen(window) },
+    }
+}
+
+/// # Safety
+/// As gtk_window_is_fullscreen()
+pub unsafe fn gtk_window_is_fullscreen(window: *mut c_void) -> i32 {
+    match WINDOW_IS_FULLSCREEN.get() {
+        Some(f) => unsafe { f(window) },
+        None => unsafe { real_gtk_window_is_fullscreen(window) },
+    }
+}

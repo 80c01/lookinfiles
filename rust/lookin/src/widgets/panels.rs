@@ -127,22 +127,17 @@ pub unsafe extern "C" fn app_nav_style(app: *mut AppData) -> c_int {
 /// `win` is a GtkWindow.
 #[no_mangle]
 pub unsafe extern "C" fn window_is_fullscreen(win: *mut GtkWindow) -> Gboolean {
-    adopt();
-    let win: Borrowed<gtk4::Window> = from_glib_borrow(win);
-    win.is_fullscreen() as Gboolean
+    crate::test_hooks::gtk_window_is_fullscreen(win.cast())
 }
 
 /// # Safety
 /// `window` is a GtkWindow.
 #[no_mangle]
 pub unsafe extern "C" fn toggle_fullscreen(window: *mut GtkWindow) {
-    adopt();
-    let fullscreen = window_is_fullscreen(window) != 0;
-    let win: Borrowed<gtk4::Window> = from_glib_borrow(window);
-    if fullscreen {
-        win.unfullscreen();
+    if window_is_fullscreen(window) != 0 {
+        crate::test_hooks::gtk_window_unfullscreen(window.cast());
     } else {
-        win.fullscreen();
+        crate::test_hooks::gtk_window_fullscreen(window.cast());
     }
 }
 
