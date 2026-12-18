@@ -681,7 +681,7 @@ Layers, from bottom to top
   the host (`editor_vim`) implements `VimHost` (messages, command line
   entry, scroll, clipboard, `:w` / `:q`). In Insert mode text keys are left
   to the text view and recorded from the buffer signals. Tested in
-  `tests/test_vim_engine.c` by typing keys on a headless buffer.
+  `rust/lookin/tests/unit/vim/vim_engine.rs` by typing keys on a headless buffer.
 - `code_outline_tree` — outline of a file (code-nav.md): entries from a
   language server or the scanner, Markdown headings (ATX, Setext, outside
   fences and front matter), headings from the tag names of rendered
