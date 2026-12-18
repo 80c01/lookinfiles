@@ -128,6 +128,13 @@ impl OwnedDoc {
         OwnedDoc(preview_doc_new())
     }
 
+    /// A document of a format given by its source (PREVIEW_DOC_HTML...),
+    /// up to a NUL byte
+    pub fn new_source(format: c_int, source: &[u8]) -> Self {
+        // SAFETY: a new string, taken by the document
+        OwnedDoc(unsafe { preview_doc_new_source(format, glib::strdup(source)) })
+    }
+
     /// Writes into it
     pub fn writer(&mut self) -> DocWriter<'_> {
         // SAFETY: a document of preview_doc_new(), borrowed with self

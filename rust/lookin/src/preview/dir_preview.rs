@@ -226,7 +226,9 @@ unsafe extern "C" fn job_thread(task: *mut gio::GTask, _source: *mut gobject::GO
     let job = &mut *task_data.cast::<DirPreviewJob>();
     job.summary = dir_summary_new();
     // Mail folders: the messages, not the cur / new / tmp listing
-    job.mail = mail_dir_preview(job.full, job.name, DIR_PREVIEW_ROWS, cancellable.cast());
+    let c: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+    job.mail = mail_dir_preview(crate::glib::cstr(job.full).unwrap_or_default(), crate::glib::cstr(job.name).unwrap_or_default(),
+                                DIR_PREVIEW_ROWS, c.as_ref()).map_or(std::ptr::null_mut(), |d| d.into_raw());
     if !job.mail.is_null() || remote_listing(job, cancellable) {
         if gio::g_task_return_error_if_cancelled(task) != FALSE {
             return;

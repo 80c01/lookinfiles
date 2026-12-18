@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 19721 | -620 |
-| raw_ptr | 38798 | 37079 | -1719 |
-| extern_fn | 6957 | 6783 | -174 |
+| unsafe | 20341 | 19601 | -740 |
+| raw_ptr | 38798 | 36832 | -1966 |
+| extern_fn | 6957 | 6754 | -203 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 264 | +0 |
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 33.6 %
+## Step 3: file parsers: 39.4 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 3437 now). 34 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 3138 now). 40 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -105,13 +105,13 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | markup/md_show.rs | 6 | 6 | 46 | 46 |  |
 | markup/tex_math.rs | 19 | 19 | 30 | 30 |  |
 | markup/tex_symbols.rs | 9 | 9 | 27 | 27 |  |
-| mail/mail_box.rs | 10 | 10 | 25 | 25 |  |
-| mail/mail_dir.rs | 6 | 6 | 24 | 24 |  |
-| mail/mail_message.rs | 21 | 21 | 64 | 64 |  |
-| mail/mail_msg.rs | 16 | 17 | 47 | 49 | in progress |
+| mail/mail_box.rs | 10 | 0 | 25 | 0 | safe |
+| mail/mail_dir.rs | 6 | 0 | 24 | 0 | safe |
+| mail/mail_message.rs | 21 | 0 | 64 | 0 | safe |
+| mail/mail_msg.rs | 16 | 0 | 47 | 0 | safe |
 | mail/mail_store.rs | 9 | 0 | 13 | 0 | safe |
-| mail/mail_tnef.rs | 7 | 7 | 15 | 15 |  |
-| mail/mail_view.rs | 15 | 15 | 46 | 46 |  |
+| mail/mail_tnef.rs | 7 | 0 | 15 | 0 | safe |
+| mail/mail_view.rs | 15 | 0 | 46 | 0 | safe |
 | org/org_doc.rs | 64 | 64 | 161 | 161 |  |
 | org/org_list.rs | 22 | 22 | 55 | 55 |  |
 | org/org_table.rs | 21 | 21 | 42 | 42 |  |

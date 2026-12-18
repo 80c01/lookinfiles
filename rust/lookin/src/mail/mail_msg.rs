@@ -2,13 +2,13 @@
 //! streams of an OLE2 compound file read into a MailMessage; the compressed
 //! RTF (LZFu) decoder; helpers shared with mail_tnef.
 
+#![forbid(unsafe_code)]
+
 use super::mail_view::{MailMessage, MailPart};
 use crate::gettext::tr;
-use crate::glib::{self, cstr};
+use crate::glib;
 use crate::office::ole_reader::OleReader;
-use std::ffi::{c_char, c_int, c_long, c_void, CStr};
-use std::ptr::{null, null_mut};
-use crate::mail::mail_message::{mail_message_free, mail_message_parse, mail_to_utf8};
+use crate::mail::mail_message::{mail_message_parse, mail_to_utf8};
 
 const PROP_MAX: usize = 4 * 1024 * 1024;
 
@@ -18,20 +18,6 @@ const PT_BINARY: u16 = 0x0102;
 const PT_SYSTIME: u32 = 0x0040;
 
 use crate::office::ole_reader::OLE_ENTRY_STORAGE;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA;
-
-extern "C" {
-    // MailMessage* as c_void, as the other modules declare them
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_get_size(bytes: *mut c_void) -> usize;
-    fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;
-    fn g_bytes_ref(bytes: *mut c_void) -> *mut c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_io_error_quark() -> u32;
-    fn g_content_type_guess(filename: *const c_char, data: *const u8, data_size: usize, result_uncertain: *mut c_int) -> *mut c_char;
-    fn g_content_type_get_mime_type(content_type: *const c_char) -> *mut c_char;
-}
 
 fn u32_at(p: &[u8], i: usize) -> u32 {
     u32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]])
@@ -101,37 +87,18 @@ fn decompress(data: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn bytes_of(v: &[u8]) -> *mut c_void {
-    // SAFETY: v holds v.len() bytes, copied
-    unsafe { g_bytes_new(v.as_ptr().cast(), v.len()) }
-}
-
-/// # Safety
-/// `data` is NULL or holds len bytes
-pub unsafe extern "C" fn mail_msg_decompress_rtf(data: *const u8, len: usize) -> *mut c_void {
-    if data.is_null() {
-        return null_mut();
-    }
-    decompress(std::slice::from_raw_parts(data, len)).map_or(null_mut(), |v| bytes_of(&v))
+/// The RTF of a compressed RTF stream (LZFu or stored); None when it is
+/// not one
+pub fn mail_msg_decompress_rtf(data: &[u8]) -> Option<Vec<u8>> {
+    decompress(data)
 }
 
 // --- Properties ---
 
 /// A property stream of a storage (prefix: "" or "__attach_version1.0_#00000000/")
-unsafe fn prop(ole: *mut OleReader, prefix: &[u8], id: u16, kind: u16) -> *mut c_void {
+fn prop(ole: &mut OleReader, prefix: &[u8], id: u16, kind: u16) -> Option<Vec<u8>> {
     let path = [prefix, format!("__substg1.0_{id:04X}{kind:04X}").as_bytes()].concat();
-    ole_read(ole, &path, PROP_MAX)
-}
-
-/// A stream as GBytes (a NUL after the data), NULL on an error
-unsafe fn ole_read(ole: *mut OleReader, path: &[u8], max_size: usize) -> *mut c_void {
-    (*ole).read(path, max_size).map_or(null_mut(), |d| glib::bytes_new_nul(&d))
-}
-
-unsafe fn bytes_data<'a>(b: *mut c_void) -> (*const u8, &'a [u8]) {
-    let mut n = 0;
-    let d = g_bytes_get_data(b, &mut n).cast::<u8>();
-    (d, if d.is_null() || n == 0 { &[] } else { std::slice::from_raw_parts(d, n) })
+    ole.read(&path, PROP_MAX).ok()
 }
 
 /// UTF-16LE to UTF-8, trailing NUL units cut; None when invalid
@@ -140,46 +107,33 @@ pub(crate) fn utf16le(d: &[u8]) -> Option<Vec<u8>> {
     while units.last() == Some(&0) {
         units.pop();
     }
-    // SAFETY: units holds units.len() values; the result is a new string
-    unsafe { glib::take(glib::g_utf16_to_utf8(units.as_ptr(), units.len() as c_long, null_mut(), null_mut(), null_mut())) }
-        .map(|s| glib::until_nul(&s).to_vec())
+    glib::utf16_to_utf8(&units)
 }
 
 /// A string property, Unicode first, then 8-bit (Windows-1252)
-unsafe fn prop_string(ole: *mut OleReader, prefix: &[u8], id: u16) -> Option<Vec<u8>> {
-    let mut s = None;
-    let b = prop(ole, prefix, id, PT_UNICODE);
-    if !b.is_null() {
-        s = utf16le(bytes_data(b).1);
-        g_bytes_unref(b);
-    } else {
-        let b = prop(ole, prefix, id, PT_STRING8);
-        if !b.is_null() {
-            let (d, slice) = bytes_data(b);
-            let mut n = slice.len();
-            while n > 0 && slice[n - 1] == 0 {
+fn prop_string(ole: &mut OleReader, prefix: &[u8], id: u16) -> Option<Vec<u8>> {
+    let s = match prop(ole, prefix, id, PT_UNICODE) {
+        Some(b) => utf16le(&b),
+        None => prop(ole, prefix, id, PT_STRING8).map(|b| {
+            let mut n = b.len();
+            while n > 0 && b[n - 1] == 0 {
                 n -= 1;
             }
-            s = glib::take(mail_to_utf8(d.cast(), n, null())).map(|v| glib::until_nul(&v).to_vec());
-            g_bytes_unref(b);
-        }
-    }
+            mail_to_utf8(&b[..n], None)
+        }),
+    };
     s.map(|v| glib::strip(&v).to_vec()).filter(|v| !v.is_empty())
 }
 
 /// A PT_SYSTIME of the fixed property table, as Unix time; -1 when absent
-unsafe fn prop_time(ole: *mut OleReader, prefix: &[u8], id: u32, header: usize) -> i64 {
-    let b = ole_read(ole, &[prefix, b"__properties_version1.0"].concat(), PROP_MAX);
-    if b.is_null() {
-        return -1;
-    }
-    let d = bytes_data(b).1;
+fn prop_time(ole: &mut OleReader, prefix: &[u8], id: u32, header: usize) -> i64 {
+    let Ok(d) = ole.read(&[prefix, b"__properties_version1.0"].concat(), PROP_MAX) else { return -1 };
     let mut t = -1;
     let mut p = header;
     while p + 16 <= d.len() {
-        let tag = u32_at(d, p);
+        let tag = u32_at(&d, p);
         if tag & 0xFFFF == PT_SYSTIME && tag >> 16 == id {
-            let ft = u32_at(d, p + 8) as u64 | (u32_at(d, p + 12) as u64) << 32;
+            let ft = u32_at(&d, p + 8) as u64 | (u32_at(&d, p + 12) as u64) << 32;
             if ft != 0 {
                 t = (ft / 10_000_000) as i64 - 11_644_473_600;
             }
@@ -187,116 +141,70 @@ unsafe fn prop_time(ole: *mut OleReader, prefix: &[u8], id: u32, header: usize) 
         }
         p += 16;
     }
-    g_bytes_unref(b);
     t
 }
 
-/// # Safety
-/// `kind` and `charset` are NULL or C strings; takes `data`
-pub unsafe extern "C" fn mail_msg_part_new(kind: *const c_char, charset: *const c_char, data: *mut c_void) -> *mut MailPart {
-    let p = glib::g_malloc0(std::mem::size_of::<MailPart>()).cast::<MailPart>();
-    (*p).content_type = cstr(kind).map_or(null_mut(), glib::strdup);
-    (*p).charset = cstr(charset).map_or(null_mut(), glib::strdup);
-    (*p).data = data;
-    (*p).size = if data.is_null() { 0 } else { g_bytes_get_size(data) };
-    p
+/// A part of a type and charset holding data (None: not read)
+pub fn mail_msg_part_new(kind: Option<&[u8]>, charset: Option<&[u8]>, data: Option<Vec<u8>>) -> MailPart {
+    MailPart {
+        content_type: kind.map(|k| glib::until_nul(k).to_vec()).unwrap_or_default(),
+        charset: charset.map(|c| glib::until_nul(c).to_vec()),
+        size: data.as_ref().map_or(0, Vec::len),
+        data,
+        ..MailPart::default()
+    }
 }
 
-/// MailPart free for parts built here: mail_message_free() frees the tree
-unsafe extern "C" fn part_free_shallow(p: *mut c_void) {
-    let part = p.cast::<MailPart>();
-    let Some(r) = part.as_ref() else { return };
-    for s in [r.content_type, r.charset, r.filename, r.content_id] {
-        glib::g_free(s.cast());
-    }
-    if !r.data.is_null() {
-        g_bytes_unref(r.data);
-    }
-    if !r.children.is_null() {
-        glib::g_ptr_array_unref(r.children);
-    }
-    mail_message_free(r.message.cast());
-    glib::g_free(part.cast());
-}
-
-/// headers: a NUL-terminated header block, as C passes it, or NULL
-unsafe fn message_new(headers: *const c_char) -> *mut MailMessage {
-    let h = if headers.is_null() { c"".as_ptr() } else { headers };
-    let msg = mail_message_parse(h, CStr::from_ptr(h).to_bytes().len(), 0).cast::<MailMessage>();
+/// A message of a header block (up to a NUL byte; None: no headers) whose
+/// root is an empty multipart/mixed, for the caller's parts
+pub fn mail_msg_message_new(headers: Option<&[u8]>) -> MailMessage {
+    let mut msg = mail_message_parse(glib::until_nul(headers.unwrap_or_default()), 0);
     // The parsed header block has a text body: replaced by the caller's parts
-    part_free_shallow((*msg).root.cast());
-    let root = mail_msg_part_new(c"multipart/mixed".as_ptr(), null(), null_mut());
-    (*root).children = glib::g_ptr_array_new_with_free_func(Some(part_free_shallow));
-    (*msg).root = root;
+    msg.root = mail_msg_part_new(Some(b"multipart/mixed"), None, None);
+    msg.root.children = Some(Vec::new());
     msg
 }
 
-/// # Safety
-/// `headers` is NULL or a C string
-pub unsafe extern "C" fn mail_msg_message_new(headers: *const c_char) -> *mut MailMessage {
-    message_new(headers)
+/// The text/html part of a compressed RTF stream, None when it cannot be read
+pub fn mail_msg_rtf_part(data: &[u8]) -> Option<MailPart> {
+    let raw = decompress(data)?;
+    let html = crate::office::rtf::rtf_to_html(&raw, 256 * 1024).ok()?;
+    // Read as the C string it was
+    Some(mail_msg_part_new(Some(b"text/html"), Some(b"utf-8"), Some(glib::until_nul(&html).to_vec())))
 }
 
-/// # Safety
-/// `data` is NULL or holds len bytes
-pub unsafe extern "C" fn mail_msg_rtf_part(data: *const u8, len: usize) -> *mut MailPart {
-    let raw = mail_msg_decompress_rtf(data, len);
-    if raw.is_null() {
-        return null_mut();
-    }
-    let mut rn = 0;
-    let r = g_bytes_get_data(raw, &mut rn);
-    let data = if r.is_null() || rn == 0 { &[][..] } else { std::slice::from_raw_parts(r.cast::<u8>(), rn) };
-    let html = crate::office::rtf::rtf_to_html(data, 256 * 1024);
-    g_bytes_unref(raw);
-    let Ok(html) = html else { return null_mut() };
-    // NUL-terminated, as the C string it was
-    mail_msg_part_new(c"text/html".as_ptr(), c"utf-8".as_ptr(), glib::g_bytes_new_take(glib::strdup(&html).cast(), html.len()))
-}
-
-/// # Safety
-/// `name` is a C string
-pub unsafe extern "C" fn mail_msg_guess_type(name: *const c_char) -> *mut c_char {
-    let mut uncertain = 0;
-    let ct = g_content_type_guess(name, null(), 0, &mut uncertain);
-    let mime = if ct.is_null() { null_mut() } else { g_content_type_get_mime_type(ct) };
-    glib::g_free(ct.cast());
-    if mime.is_null() {
-        glib::strdup(b"application/octet-stream")
-    } else {
-        mime
+/// The MIME type of a file name ("application/octet-stream" when unknown)
+pub fn mail_msg_guess_type(name: &[u8]) -> Vec<u8> {
+    let path = glib::path_from_bytes(glib::until_nul(name));
+    let (ct, _) = gtk4::gio::content_type_guess(Some(path), None::<&[u8]>);
+    match gtk4::gio::content_type_get_mime_type(&ct) {
+        Some(mime) => mime.as_bytes().to_vec(),
+        None => b"application/octet-stream".to_vec(),
     }
 }
 
-unsafe fn add_part(msg: *mut MailMessage, part: *mut MailPart) {
-    glib::g_ptr_array_add((*(*msg).root).children, part.cast());
+fn add_part(msg: &mut MailMessage, part: MailPart) {
+    msg.root.children.get_or_insert_with(Vec::new).push(part);
 }
 
-unsafe fn replace(field: &mut *mut c_char, value: Option<Vec<u8>>) {
+fn replace(field: &mut Option<Vec<u8>>, value: Option<Vec<u8>>) {
     if let Some(v) = value {
-        glib::g_free((*field).cast());
-        *field = glib::strdup(&v);
+        *field = Some(glib::until_nul(&v).to_vec());
     }
 }
 
-/// # Safety
-/// `ole` is an OleReader; `error` NULL or a GError location
-pub unsafe extern "C" fn mail_msg_read(ole: *mut c_void, max_part: usize, error: *mut *mut c_void) -> *mut MailMessage {
-    let ole = ole.cast::<OleReader>();
+/// The message of an Outlook .msg compound file, or why it cannot be read
+pub fn mail_msg_read(ole: &mut OleReader, max_part: usize) -> Result<MailMessage, Vec<u8>> {
     let subject = prop_string(ole, b"", 0x0037);
     let klass = prop_string(ole, b"", 0x001A);
-    let mut body = prop(ole, b"", 0x1000, PT_UNICODE);
-    if body.is_null() {
-        body = prop(ole, b"", 0x1000, PT_STRING8);
-    }
-    if subject.is_none() && klass.is_none() && body.is_null() {
-        g_set_error_literal(error, g_io_error_quark(), G_IO_ERROR_INVALID_DATA, tr("no message properties").as_ptr());
-        return null_mut();
+    let body = prop(ole, b"", 0x1000, PT_UNICODE).or_else(|| prop(ole, b"", 0x1000, PT_STRING8));
+    if subject.is_none() && klass.is_none() && body.is_none() {
+        return Err(tr("no message properties").into_bytes());
     }
     // The transport headers, when the message came by SMTP: a whole header block
-    let headers = prop_string(ole, b"", 0x007D).map(|h| glib::cstring(&h));
-    let msg = message_new(headers.as_ref().map_or(null(), |h| h.as_ptr()));
-    let m = &mut *msg;
+    let headers = prop_string(ole, b"", 0x007D);
+    let mut msg = mail_msg_message_new(headers.as_deref());
+    let m = &mut msg;
     replace(&mut m.subject, subject);
     let sender = prop_string(ole, b"", 0x0C1A);
     let mut email = prop_string(ole, b"", 0x5D01);
@@ -322,72 +230,57 @@ pub unsafe extern "C" fn mail_msg_read(ole: *mut c_void, max_part: usize, error:
     if t >= 0 {
         m.date = t;
     }
-    m.encrypted = klass.as_ref().is_some_and(|k| k.starts_with(b"IPM.Note.SMIME") && !k.windows(6).any(|w| w == b"Signed")) as c_int;
+    m.encrypted = klass.as_ref().is_some_and(|k| k.starts_with(b"IPM.Note.SMIME") && !k.windows(6).any(|w| w == b"Signed"));
 
     // Body: plain text, else HTML, else the compressed RTF
-    if !body.is_null() {
-        if (*ole).has(b"__substg1.0_1000001F") {
+    if let Some(body) = body {
+        if ole.has(b"__substg1.0_1000001F") {
             // UTF-16 to UTF-8
-            let text = match utf16le(bytes_data(body).1) {
-                Some(s) => bytes_of(&s),
-                None => g_bytes_new(c"".as_ptr().cast(), 0),
-            };
-            add_part(msg, mail_msg_part_new(c"text/plain".as_ptr(), c"utf-8".as_ptr(), text));
+            let text = utf16le(&body).unwrap_or_default();
+            add_part(m, mail_msg_part_new(Some(b"text/plain"), Some(b"utf-8"), Some(text)));
         } else {
-            add_part(msg, mail_msg_part_new(c"text/plain".as_ptr(), c"windows-1252".as_ptr(), g_bytes_ref(body)));
+            add_part(m, mail_msg_part_new(Some(b"text/plain"), Some(b"windows-1252"), Some(body)));
         }
-        g_bytes_unref(body);
     } else {
-        let mut html = prop(ole, b"", 0x1013, PT_BINARY);
-        if html.is_null() {
-            html = prop(ole, b"", 0x1013, PT_UNICODE);
-        }
-        let rtf = if html.is_null() { prop(ole, b"", 0x1009, PT_BINARY) } else { null_mut() };
-        if !html.is_null() {
-            add_part(msg, mail_msg_part_new(c"text/html".as_ptr(), null(), html));
-        } else if !rtf.is_null() {
-            let mut n = 0;
-            let d = g_bytes_get_data(rtf, &mut n);
-            let part = mail_msg_rtf_part(d.cast(), n);
-            if !part.is_null() {
-                add_part(msg, part);
-            }
-            g_bytes_unref(rtf);
+        let html = prop(ole, b"", 0x1013, PT_BINARY).or_else(|| prop(ole, b"", 0x1013, PT_UNICODE));
+        let rtf = if html.is_none() { prop(ole, b"", 0x1009, PT_BINARY) } else { None };
+        if let Some(html) = html {
+            add_part(m, mail_msg_part_new(Some(b"text/html"), None, Some(html)));
+        } else if let Some(part) = rtf.and_then(|r| mail_msg_rtf_part(&r)) {
+            add_part(m, part);
         }
     }
 
     // Attachments
-    for i in 0..(*ole).n_entries() {
-        let Some(info) = (*ole).info(i).filter(|info| info.depth == 0 && info.type_ == OLE_ENTRY_STORAGE) else { continue };
+    for i in 0..ole.n_entries() {
+        let Some(info) = ole.info(i).filter(|info| info.depth == 0 && info.type_ == OLE_ENTRY_STORAGE) else { continue };
         let entry_name = info.name.to_bytes().to_vec();
-        let entry_name = &entry_name[..];
         if !entry_name.starts_with(b"__attach_version1.0_#") {
             continue;
         }
-        let prefix = [entry_name, b"/"].concat();
+        let prefix = [&entry_name[..], b"/"].concat();
         let name = prop_string(ole, &prefix, 0x3707).or_else(|| prop_string(ole, &prefix, 0x3704)).or_else(|| prop_string(ole, &prefix, 0x3001));
         let mime = prop_string(ole, &prefix, 0x370E);
-        let idx = (*ole).index_of(&[&prefix[..], b"__substg1.0_37010102"].concat());
-        let size = idx.and_then(|i| (*ole).info(i)).map_or(0, |di| di.size);
+        let idx = ole.index_of(&[&prefix[..], b"__substg1.0_37010102"].concat());
+        let size = idx.and_then(|i| ole.info(i)).map_or(0, |di| di.size);
         let data = match idx {
-            Some(i) if size <= max_part as u64 => (*ole).read_entry(i, max_part).map_or(null_mut(), |d| glib::bytes_new_nul(&d)),
-            _ => null_mut(),
+            Some(i) if size <= max_part as u64 => ole.read_entry(i, max_part).ok(),
+            _ => None,
         };
-        let mime_c = mime.as_deref().map(glib::cstring);
-        let part = mail_msg_part_new(mime_c.as_ref().map_or(null(), |c| c.as_ptr()), null(), data);
-        if (*part).content_type.is_null() {
-            let n = glib::cstring(name.as_deref().unwrap_or(b"file"));
-            (*part).content_type = mail_msg_guess_type(n.as_ptr());
+        let read = data.is_some();
+        let mut part = mail_msg_part_new(mime.as_deref(), None, data);
+        if mime.is_none() {
+            part.content_type = mail_msg_guess_type(name.as_deref().unwrap_or(b"file"));
         }
-        (*part).filename = match &name {
-            Some(n) => glib::strdup(n),
-            None => glib::strdup(tr("(attachment)").as_bytes()),
-        };
-        (*part).attachment = 1;
-        if data.is_null() {
-            (*part).size = size as usize;
+        part.filename = Some(match &name {
+            Some(n) => glib::until_nul(n).to_vec(),
+            None => tr("(attachment)").into_bytes(),
+        });
+        part.attachment = true;
+        if !read {
+            part.size = size as usize;
         }
-        add_part(msg, part);
+        add_part(m, part);
     }
-    msg
+    Ok(msg)
 }

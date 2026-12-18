@@ -3,51 +3,40 @@
 //! Content-Length headers honoured; only the beginning and the end of a
 //! large file are scanned.
 
-use crate::glib::{self, cstr, GPtrArray, Gboolean};
-use std::ffi::{c_char, c_uint, c_void};
-use std::ptr::null_mut;
-use crate::mail::mail_message::{mail_message_free, mail_message_header, mail_message_parse, mail_parse_date};
+#![forbid(unsafe_code)]
+
+use super::mail_view::MailMessage;
+use crate::glib;
+use crate::mail::mail_message::{mail_message_header, mail_message_parse, mail_parse_date};
 
 /// Files up to this size are scanned whole
 const FULL_SCAN: usize = 16 * 1024 * 1024;
 /// Larger ones: this much of their beginning and of their end
 const PART_SCAN: usize = 4 * 1024 * 1024;
-const MAX_ENTRIES: c_uint = 20000;
+const MAX_ENTRIES: usize = 20000;
 const HEADER_LIMIT: usize = 64 * 1024;
 
-/// MailBoxEntry
-#[repr(C)]
+/// A message of a mailbox: where it is, what its headers say
+#[derive(Debug, Default)]
 pub struct MailBoxEntry {
+    /// Of its From line
     pub offset: usize,
     pub length: usize,
-    pub from: *mut c_char,
-    pub subject: *mut c_char,
+    pub from: Option<Vec<u8>>,
+    pub subject: Option<Vec<u8>>,
     pub date: i64,
-    pub attachments: Gboolean,
+    /// multipart/mixed
+    pub attachments: bool,
 }
 
-/// MailBox
-#[repr(C)]
+/// The messages found
+#[derive(Debug, Default)]
 pub struct MailBox {
-    pub entries: *mut GPtrArray,
-    pub complete: Gboolean,
-    pub head_count: c_uint,
-}
-
-/// The beginning of MailMessage (mail/mail_message.rs)
-#[repr(C)]
-struct MailMessage {
-    from: *mut c_char,
-    to: *mut c_char,
-    cc: *mut c_char,
-    subject: *mut c_char,
-    date_raw: *mut c_char,
-    date: i64,
-}
-
-extern "C" {
-    // MailMessage* as c_void, as preview_formats_docs and capi declare them
-    fn g_ptr_array_steal_index(array: *mut GPtrArray, index: c_uint) -> *mut c_void;
+    pub entries: Vec<MailBoxEntry>,
+    /// Scanned to the end (else the beginning and the end only)
+    pub complete: bool,
+    /// The entries of the beginning (when not complete)
+    pub head_count: u32,
 }
 
 fn find_byte(s: &[u8], c: u8) -> Option<usize> {
@@ -82,47 +71,14 @@ fn looks_like(data: &[u8]) -> bool {
     colon != 0 && p[..colon].iter().all(|&c| c > b' ' && c <= b'~')
 }
 
-unsafe fn bytes<'a>(data: *const c_char, len: usize) -> &'a [u8] {
-    if data.is_null() || len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(data.cast(), len)
-    }
-}
-
-/// # Safety
-/// `data` is NULL or holds len bytes
-pub unsafe extern "C" fn mail_box_looks_like(data: *const c_char, len: usize) -> Gboolean {
-    (!data.is_null() && looks_like(bytes(data, len))) as Gboolean
-}
-
-unsafe extern "C" fn entry_free(p: *mut c_void) {
-    let e = p.cast::<MailBoxEntry>();
-    glib::g_free((*e).from.cast());
-    glib::g_free((*e).subject.cast());
-    glib::g_free(e.cast());
-}
-
-/// # Safety
-/// `mailbox` is NULL or a MailBox of mail_box_scan()
-pub unsafe extern "C" fn mail_box_free(mailbox: *mut MailBox) {
-    if mailbox.is_null() {
-        return;
-    }
-    glib::g_ptr_array_unref((*mailbox).entries);
-    glib::g_free(mailbox.cast());
-}
-
-unsafe fn dup(p: *const c_char) -> *mut c_char {
-    match cstr(p) {
-        Some(s) => glib::strdup(s),
-        None => null_mut(),
-    }
+/// Whether data is an mbox
+pub fn mail_box_looks_like(data: &[u8]) -> bool {
+    looks_like(data)
 }
 
 /// The entry of the message whose From line is at p; returns it, the start
 /// of its body and its Content-Length (-1 when none)
-unsafe fn read_entry(data: &[u8], p: usize) -> (*mut MailBoxEntry, usize, i64) {
+fn read_entry(data: &[u8], p: usize) -> (MailBoxEntry, usize, i64) {
     let end = data.len();
     let nl = find_byte(&data[p..], b'\n').map(|i| p + i);
     let h = nl.map_or(end, |n| n + 1);
@@ -140,33 +96,25 @@ unsafe fn read_entry(data: &[u8], p: usize) -> (*mut MailBoxEntry, usize, i64) {
         }
         he = l + 1;
     }
-    let m = mail_message_parse(data[h..].as_ptr().cast(), he - h, 0).cast::<MailMessage>();
-    let e = glib::g_malloc0(std::mem::size_of::<MailBoxEntry>()).cast::<MailBoxEntry>();
-    (*e).offset = p;
-    (*e).from = dup((*m).from);
-    (*e).subject = dup((*m).subject);
-    (*e).date = (*m).date;
-    if let (true, Some(nl)) = ((*e).date < 0, nl) {
+    let m: MailMessage = mail_message_parse(&data[h..he], 0);
+    let mut e = MailBoxEntry { offset: p, from: m.from.clone(), subject: m.subject.clone(), date: m.date, ..MailBoxEntry::default() };
+    if let (true, Some(nl)) = (e.date < 0, nl) {
         // No Date header: the date of the From line ("From a@b Mon Nov  2 08:00:00 2026")
         let line = glib::until_nul(&data[p + 5..nl]);
-        (*e).date = match find_byte(line, b' ') {
-            Some(sp) => {
-                let c = glib::cstring(&line[sp + 1..]);
-                mail_parse_date(c.as_ptr())
-            }
+        e.date = match find_byte(line, b' ') {
+            Some(sp) => mail_parse_date(&line[sp + 1..]),
             None => -1,
         };
     }
-    let ct = cstr(mail_message_header(m.cast(), c"Content-Type".as_ptr()));
-    (*e).attachments = ct.is_some_and(|ct| ct.len() >= 15 && ct[..15].eq_ignore_ascii_case(b"multipart/mixed")) as Gboolean;
-    let cl = cstr(mail_message_header(m.cast(), c"Content-Length".as_ptr()));
+    let ct = mail_message_header(&m, b"Content-Type");
+    e.attachments = ct.is_some_and(|ct| ct.len() >= 15 && ct[..15].eq_ignore_ascii_case(b"multipart/mixed"));
+    let cl = mail_message_header(&m, b"Content-Length");
     let content_length = cl.map_or(-1, |cl| glib::ascii_strtoll(cl).0);
-    mail_message_free(m.cast());
     (e, he, content_length)
 }
 
 /// Entries of [from, to) (whole messages only when to < end of data)
-unsafe fn scan_range(data: &[u8], from: usize, to: usize, out: *mut GPtrArray, max: c_uint) {
+fn scan_range(data: &[u8], from: usize, to: usize, out: &mut Vec<MailBoxEntry>, max: usize) {
     let end = data.len();
     // Start at a separator: after a blank line, or at the very start
     let mut p = if from > 0 {
@@ -190,11 +138,12 @@ unsafe fn scan_range(data: &[u8], from: usize, to: usize, out: *mut GPtrArray, m
         return;
     };
     loop {
-        if p >= to || (*out).len >= max {
+        if p >= to || out.len() >= max {
             break;
         }
         let (e, body, clen) = read_entry(data, p);
-        glib::g_ptr_array_add(out, e.cast());
+        out.push(e);
+        let e = out.last_mut().expect("just added");
         // Next separator: after Content-Length bytes (mboxcl), else the next
         // "From " line after a blank line
         if clen >= 0 && clen <= (end - body) as i64 {
@@ -203,7 +152,7 @@ unsafe fn scan_range(data: &[u8], from: usize, to: usize, out: *mut GPtrArray, m
                 cand += 1;
             }
             if cand == end || from_line(data, cand) {
-                (*e).length = cand - p;
+                e.length = cand - p;
                 if cand < end {
                     p = cand;
                     continue;
@@ -224,7 +173,7 @@ unsafe fn scan_range(data: &[u8], from: usize, to: usize, out: *mut GPtrArray, m
             }
             q = hit + 1;
         }
-        (*e).length = next.unwrap_or(end) - p;
+        e.length = next.unwrap_or(end) - p;
         match next {
             Some(n) => p = n,
             None => break,
@@ -232,63 +181,49 @@ unsafe fn scan_range(data: &[u8], from: usize, to: usize, out: *mut GPtrArray, m
     }
 }
 
-unsafe fn entry(array: *mut GPtrArray, i: c_uint) -> *mut MailBoxEntry {
-    (*(*array).pdata.add(i as usize)).cast()
-}
-
-/// # Safety
-/// `data` is NULL or holds len bytes
-pub unsafe extern "C" fn mail_box_scan(data: *const c_char, len: usize) -> *mut MailBox {
-    if mail_box_looks_like(data, len) == 0 {
-        return null_mut();
+/// The messages of an mbox; None when it is not one
+pub fn mail_box_scan(data: &[u8]) -> Option<MailBox> {
+    if !looks_like(data) {
+        return None;
     }
-    let d = bytes(data, len);
-    let mailbox = glib::g_malloc0(std::mem::size_of::<MailBox>()).cast::<MailBox>();
-    let entries = glib::g_ptr_array_new_with_free_func(Some(entry_free));
-    (*mailbox).entries = entries;
+    let len = data.len();
+    let mut mailbox = MailBox::default();
+    let entries = &mut mailbox.entries;
     if len <= FULL_SCAN {
-        scan_range(d, 0, len, entries, MAX_ENTRIES);
-        (*mailbox).complete = ((*entries).len < MAX_ENTRIES) as Gboolean;
-        return mailbox;
+        scan_range(data, 0, len, entries, MAX_ENTRIES);
+        mailbox.complete = entries.len() < MAX_ENTRIES;
+        return Some(mailbox);
     }
     // The beginning, then the end of a large mailbox
-    scan_range(d, 0, PART_SCAN, entries, MAX_ENTRIES / 2);
-    let head_count = (*entries).len;
-    (*mailbox).head_count = head_count;
-    let tail = glib::g_ptr_array_new_with_free_func(Some(entry_free));
-    scan_range(d, len - PART_SCAN, len, tail, MAX_ENTRIES / 2);
-    let mut i = 0;
-    while i < (*tail).len {
-        let e = entry(tail, i);
-        let n = (*entries).len;
-        if n > 0 && (*e).offset <= (*entry(entries, n - 1)).offset {
-            i += 1;
+    scan_range(data, 0, PART_SCAN, entries, MAX_ENTRIES / 2);
+    let head_count = entries.len();
+    let mut tail = Vec::new();
+    scan_range(data, len - PART_SCAN, len, &mut tail, MAX_ENTRIES / 2);
+    for e in tail {
+        if entries.last().is_some_and(|last| e.offset <= last.offset) {
             continue;
         }
-        glib::g_ptr_array_add(entries, g_ptr_array_steal_index(tail, i));
+        entries.push(e);
     }
-    glib::g_ptr_array_unref(tail);
     // The last head entry ran into the middle: stop it at the scanned part
     if head_count > 0 {
-        let e = entry(entries, head_count - 1);
-        let next = if head_count < (*entries).len { (*entry(entries, head_count)).offset } else { len };
-        (*e).length = (*e).length.min(next.wrapping_sub((*e).offset));
+        let next = entries.get(head_count).map_or(len, |e| e.offset);
+        let e = &mut entries[head_count - 1];
+        e.length = e.length.min(next.wrapping_sub(e.offset));
     }
-    mailbox
+    mailbox.head_count = head_count as u32;
+    Some(mailbox)
 }
 
-/// # Safety
-/// `mailbox` is NULL or a MailBox of `data` (len bytes)
-pub unsafe extern "C" fn mail_box_message(mailbox: *const MailBox, i: c_uint, data: *const c_char, len: usize, max_part: usize) -> *mut c_void {
-    if mailbox.is_null() || i >= (*(*mailbox).entries).len {
-        return null_mut();
-    }
-    let e = &*entry((*mailbox).entries, i);
+/// Message i of a mailbox scanned from data
+pub fn mail_box_message(mailbox: &MailBox, i: u32, data: &[u8], max_part: usize) -> Option<MailMessage> {
+    let e = mailbox.entries.get(i as usize)?;
+    let len = data.len();
     if e.offset >= len {
-        return null_mut();
+        return None;
     }
     let n = e.length.min(len - e.offset);
-    let msg = &bytes(data, len)[e.offset..e.offset + n];
+    let msg = &data[e.offset..e.offset + n];
     // Skip the From line, unquote ">From " lines (mboxo / mboxrd)
     let mut s = find_byte(msg, b'\n').map_or(n, |nl| nl + 1);
     let mut text = Vec::with_capacity(n - s);
@@ -304,7 +239,5 @@ pub unsafe extern "C" fn mail_box_message(mailbox: *const MailBox, i: c_uint, da
         text.extend_from_slice(&msg[s..le]);
         s = le;
     }
-    // A NUL after the text, as a GString has
-    text.push(0);
-    mail_message_parse(text.as_ptr().cast(), text.len() - 1, max_part).cast()
+    Some(mail_message_parse(&text, max_part))
 }

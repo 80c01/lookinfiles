@@ -18,8 +18,8 @@ use crate::mail::mail_view::MAIL_VIEW_MAX_PART;
 use crate::office::{docx, epub, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
-use crate::mail::mail_box::{mail_box_free, mail_box_looks_like, mail_box_message, mail_box_scan};
-use crate::mail::mail_message::{mail_message_free, mail_message_parse};
+use crate::mail::mail_box::{mail_box_looks_like, MailBoxEntry, mail_box_message, mail_box_scan};
+use crate::mail::mail_message::mail_message_parse;
 use crate::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
 use crate::mail::mail_view::{mail_view_format_date, mail_view_message};
 use crate::office::office97::office97_preview;
@@ -53,17 +53,6 @@ extern "C" {
 
 /// G_ZLIB_COMPRESSOR_FORMAT_GZIP
 const ZLIB_FORMAT_GZIP: c_int = 1;
-
-/// MailBoxEntry (mail_box.rs)
-#[repr(C)]
-struct MailBoxEntry {
-    offset: usize,
-    length: usize,
-    from: *mut c_char,
-    subject: *mut c_char,
-    date: i64,
-    attachments: Gboolean,
-}
 
 // --- Certificates and keys ---
 
@@ -447,37 +436,40 @@ const MAILBOX_ROWS_SHOWN: c_uint = 500;
 
 unsafe fn mailbox_row(table: &Table, e: &MailBoxEntry, number: c_uint) {
     let num = cprintf!(c"%u", number);
-    let date = GStr(mail_view_format_date(e.date));
+    let date = glib::cstring(&mail_view_format_date(e.date).unwrap_or_default());
     let size = super::size_text(e.length as i64);
     let (no_subject, yes) = (tr("(no subject)"), tr("yes"));
-    let or_empty = |p: *const c_char| if p.is_null() { c"".as_ptr() } else { p };
-    let subject = if e.subject.is_null() { no_subject.as_ptr() } else { e.subject };
-    let attachments = if e.attachments != 0 { yes.as_ptr() } else { c"".as_ptr() };
-    table.row(&[num.ptr(), or_empty(date.ptr()), or_empty(e.from), subject, size.ptr(), attachments]);
+    let from = glib::cstring(e.from.as_deref().unwrap_or_default());
+    let subject = e.subject.as_deref().map_or(no_subject, glib::cstring);
+    let attachments = if e.attachments { yes.as_ptr() } else { c"".as_ptr() };
+    table.row(&[num.ptr(), date.as_ptr(), from.as_ptr(), subject.as_ptr(), size.ptr(), attachments]);
 }
 
 /// An mbox: the message list (page 0), then one message per page
 unsafe fn build_mailbox(input: &PreviewInput, data: *const c_char, len: usize) -> *mut PreviewDoc {
-    let mailbox = mail_box_scan(data, len);
-    let entries = if mailbox.is_null() { &[] } else { glib::ptr_array_items::<MailBoxEntry>((*mailbox).entries) };
+    let bytes = super::bytes(data, len);
+    let mailbox = mail_box_scan(bytes);
+    let entries = mailbox.as_ref().map_or(&[][..], |m| &m.entries[..]);
     let n = entries.len() as c_uint;
     let size = super::size_text(input.size);
     let doc;
     if input.page > 0 && input.page <= n {
-        let msg = mail_box_message(mailbox, input.page - 1, data, len, MAIL_VIEW_MAX_PART);
-        let more = if (*mailbox).complete != 0 { c"".as_ptr() } else { c"+".as_ptr() };
+        let mailbox = mailbox.as_ref().expect("entries come from a scan");
+        let msg = mail_box_message(mailbox, input.page - 1, bytes, MAIL_VIEW_MAX_PART);
+        let more = if mailbox.complete { c"".as_ptr() } else { c"+".as_ptr() };
         // TRANSLATORS: %3$s is "+" when the mailbox was not read to the end
         let subtitle = cprintf!(tr("Message %1$u of %2$u%3$s · %4$s · PgUp / PgDn"), input.page, n, more, input.name);
-        doc = mail_view_message(msg, subtitle.ptr());
-        if !msg.is_null() {
-            mail_message_free(msg.cast());
-        }
+        // A message past the data: an empty one
+        doc = match msg {
+            Some(msg) => mail_view_message(&msg, glib::cstr(subtitle.ptr())).into_raw(),
+            None => mail_view_message(&Default::default(), glib::cstr(subtitle.ptr())).into_raw(),
+        };
     } else {
         doc = new_mono();
-        let subtitle = if !mailbox.is_null() && (*mailbox).complete != 0 {
+        let subtitle = if mailbox.as_ref().is_some_and(|m| m.complete) {
             cprintf!(ntr("Mailbox · %1$u message · %2$s", "Mailbox · %1$u messages · %2$s", n as u64), n, size.ptr())
         } else {
-            let head = if mailbox.is_null() { 0 } else { (*mailbox).head_count };
+            let head = mailbox.as_ref().map_or(0, |m| m.head_count);
             cprintf!(tr("Mailbox · %1$s · the first %2$u and last %3$u messages shown"), size.ptr(), head, n.wrapping_sub(head))
         };
         pd::preview_doc_title(doc, input.name, subtitle.ptr());
@@ -492,7 +484,7 @@ unsafe fn build_mailbox(input: &PreviewInput, data: *const c_char, len: usize) -
                 table.row(&[c"…".as_ptr(), c"".as_ptr(), c"".as_ptr(), c"".as_ptr(), c"".as_ptr(), c"".as_ptr()]);
                 i = n - MAILBOX_ROWS_SHOWN;
             }
-            mailbox_row(&table, &*entries[i as usize], i + 1);
+            mailbox_row(&table, &entries[i as usize], i + 1);
             i += 1;
         }
         pd::preview_doc_add_table(doc, table.0);
@@ -501,9 +493,6 @@ unsafe fn build_mailbox(input: &PreviewInput, data: *const c_char, len: usize) -
         }
     }
     set_pages(doc, n);
-    if !mailbox.is_null() {
-        mail_box_free(mailbox);
-    }
     doc
 }
 
@@ -526,7 +515,7 @@ pub(super) unsafe fn build_mail(input: &PreviewInput, _cancellable: *mut c_void,
         g_mapped_file_unref(map);
         return doc.map_or(null_mut(), |d| d.into_raw());
     }
-    if !data.is_null() && mail_box_looks_like(data, full_len) != 0 {
+    if !data.is_null() && mail_box_looks_like(super::bytes(data, full_len)) {
         let doc = build_mailbox(input, data, full_len);
         g_mapped_file_unref(map);
         return doc;
@@ -537,23 +526,17 @@ pub(super) unsafe fn build_mail(input: &PreviewInput, _cancellable: *mut c_void,
         return mork_doc(input);
     }
     let len = full_len.min(MAIL_MAX_FILE);
-    let tnef = mail_tnef_looks_like(data.cast(), len) != 0;
-    let msg = if tnef {
-        mail_tnef_read(data.cast(), len, MAIL_VIEW_MAX_PART, null_mut())
-    } else if data.is_null() {
-        mail_message_parse(c"".as_ptr(), 0, MAIL_VIEW_MAX_PART)
-    } else {
-        mail_message_parse(data, len, MAIL_VIEW_MAX_PART)
-    };
+    let bytes = super::bytes(data, len);
+    let tnef = mail_tnef_looks_like(bytes);
+    let msg = if tnef { mail_tnef_read(bytes, MAIL_VIEW_MAX_PART).ok() } else { Some(mail_message_parse(bytes, MAIL_VIEW_MAX_PART)) };
     g_mapped_file_unref(map);
     let size = super::size_text(input.size);
     let kind = if tnef { c"Outlook TNEF (winmail.dat)".to_owned() } else { tr("Mail message") };
     let subtitle = cprintf!(c"%s · %s", kind.as_ptr(), size.ptr());
-    let doc = mail_view_message(msg.cast(), subtitle.ptr());
-    if !msg.is_null() {
-        mail_message_free(msg);
+    match msg {
+        Some(msg) => mail_view_message(&msg, glib::cstr(subtitle.ptr())).into_raw(),
+        None => crate::preview::preview_doc::preview_doc_new(), // never: TNEF was checked
     }
-    doc
 }
 
 /// A Thunderbird index (.msf)

@@ -121,7 +121,7 @@ RULES = {
     "ppt_reader": "ole_reader,preview_doc,slide_render,i18n,ppt_text,pptx,pptx_build",
     "mail_message": "mail_view",
     "mail_view": "mail_message,preview_doc,i18n",
-    "mail_box": "mail_message",
+    "mail_box": "mail_message,mail_view",
     "mail_dir": "mail_message,preview_doc,i18n",
     "mail_msg": "mail_message,ole_reader,rtf,i18n,mail_view",
     "mail_tnef": "mail_message,mail_msg,i18n,mail_view",

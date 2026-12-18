@@ -3,25 +3,14 @@
 //! UTF-8, and the queries the viewers use (body, attachments, cid parts).
 //! The MailMessage and MailPart structs are those of mail_view.rs.
 
+#![forbid(unsafe_code)]
+
 use super::mail_view::{MailMessage, MailPart};
-use crate::glib::{self, cstr, GPtrArray, Gboolean};
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::{null, null_mut};
+use crate::glib;
+use std::ffi::c_int;
 
 const MAX_DEPTH: c_int = 10;
 const MAX_PARTS: u32 = 500;
-
-extern "C" {
-    fn g_convert(s: *const c_char, len: isize, to: *const c_char, from: *const c_char, read: *mut usize, written: *mut usize, error: *mut *mut c_void) -> *mut c_char;
-    fn g_utf8_validate(s: *const c_char, max_len: isize, end: *mut *const c_char) -> Gboolean;
-    fn g_utf8_make_valid(s: *const c_char, len: isize) -> *mut c_char;
-    fn g_strndup(s: *const c_char, n: usize) -> *mut c_char;
-    fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_ptr_array_new() -> *mut GPtrArray;
-    fn g_date_time_new_utc(year: c_int, month: c_int, day: c_int, hour: c_int, minute: c_int, seconds: f64) -> *mut glib::GDateTime;
-}
 
 /// The byte at i, NUL past the end (C reads up to the terminator)
 fn at(s: &[u8], i: usize) -> u8 {
@@ -35,13 +24,11 @@ fn find(s: &[u8], i: usize, c: u8) -> Option<usize> {
 
 // --- Charsets ---
 
-/// # Safety
-/// `data` is NULL or holds len bytes; `charset` NULL or a C string
-pub unsafe extern "C" fn mail_to_utf8(data: *const c_char, len: usize, charset: *const c_char) -> *mut c_char {
-    // g_bytes_get_data() gives NULL for an empty part
-    let (data, len) = if data.is_null() { (c"".as_ptr(), 0) } else { (data, len) };
-    let cs = cstr(charset).map(|c| {
-        let c = glib::strip(c).to_ascii_lowercase();
+/// Text of a charset as UTF-8 (up to a NUL byte, as C reads it): the
+/// declared charset, else UTF-8, else Windows-1252, else made valid
+pub fn mail_to_utf8(data: &[u8], charset: Option<&[u8]>) -> Vec<u8> {
+    let cs = charset.map(|c| {
+        let c = glib::strip(glib::until_nul(c)).to_ascii_lowercase();
         // Mail clients write Windows-1252 and call it ISO-8859-1 or ASCII
         match &c[..] {
             b"iso-8859-1" | b"latin1" | b"us-ascii" | b"ascii" | b"iso8859-1" => b"windows-1252".to_vec(),
@@ -49,44 +36,33 @@ pub unsafe extern "C" fn mail_to_utf8(data: *const c_char, len: usize, charset: 
             _ => c,
         }
     });
-    let n = len as isize;
-    let valid = || g_utf8_validate(data, n, null_mut()) != 0;
-    let mut out = null_mut();
+    let valid = || glib::utf8_valid(data);
+    let mut out = None;
     match &cs {
         None => {
             if valid() {
-                out = g_strndup(data, len);
+                out = Some(data.to_vec());
             }
         }
         Some(c) if c == b"utf-8" => {
             if valid() {
-                out = g_strndup(data, len);
+                out = Some(data.to_vec());
             }
         }
-        Some(c) => {
-            let c = glib::cstring(c);
-            out = g_convert(data, n, c"UTF-8".as_ptr(), c.as_ptr(), null_mut(), null_mut(), null_mut());
-        }
+        Some(c) => out = glib::convert(data, c"UTF-8", &glib::cstring(c)),
     }
-    if out.is_null() && valid() {
-        out = g_strndup(data, len);
+    if out.is_none() && valid() {
+        out = Some(data.to_vec());
     }
-    if out.is_null() {
-        out = g_convert(data, n, c"UTF-8".as_ptr(), c"WINDOWS-1252".as_ptr(), null_mut(), null_mut(), null_mut());
-    }
-    if out.is_null() {
-        out = g_utf8_make_valid(data, n);
-    }
-    out
+    let out = out
+        .or_else(|| glib::convert(data, c"UTF-8", c"WINDOWS-1252"))
+        .unwrap_or_else(|| glib::make_valid(data));
+    glib::until_nul(&out).to_vec()
 }
 
-/// mail_to_utf8() of bytes, as C reads the result (up to a NUL)
+/// mail_to_utf8() of bytes
 fn to_utf8(data: &[u8], charset: Option<&[u8]>) -> Vec<u8> {
-    let cs = charset.map(glib::cstring);
-    // SAFETY: data holds data.len() bytes; the result is a new string
-    unsafe { glib::take(mail_to_utf8(data.as_ptr().cast(), data.len(), cs.as_ref().map_or(null(), |c| c.as_ptr()))) }
-        .map(|v| glib::until_nul(&v).to_vec())
-        .unwrap_or_default()
+    mail_to_utf8(data, charset)
 }
 
 // --- Transfer encodings ---
@@ -212,13 +188,9 @@ fn decode_header(raw: &[u8]) -> Vec<u8> {
     glib::strip(&out).to_vec()
 }
 
-/// # Safety
-/// `raw` is NULL or a C string
-pub unsafe extern "C" fn mail_decode_header(raw: *const c_char) -> *mut c_char {
-    match cstr(raw) {
-        Some(r) => glib::strdup(&decode_header(r)),
-        None => null_mut(),
-    }
+/// A header value decoded: encoded words, folding, raw 8-bit text
+pub fn mail_decode_header(raw: &[u8]) -> Vec<u8> {
+    decode_header(raw)
 }
 
 const MONTHS: [&[u8]; 12] = [b"jan", b"feb", b"mar", b"apr", b"may", b"jun", b"jul", b"aug", b"sep", b"oct", b"nov", b"dec"];
@@ -299,61 +271,44 @@ fn parse_date(text: &[u8]) -> i64 {
     if day < 0 || month < 0 || year < 0 || hh < 0 || mm < 0 {
         return -1;
     }
-    // SAFETY: plain GLib calls; the date is freed here
-    unsafe {
-        let dt = g_date_time_new_utc(year, month, day, hh, mm, ss as f64);
-        if dt.is_null() {
-            return -1;
-        }
-        let t = glib::g_date_time_to_unix(dt) - zone as i64 * 60;
-        glib::g_date_time_unref(dt);
-        t
+    match gtk4::glib::DateTime::from_utc(year, month, day, hh, mm, ss as f64) {
+        Ok(dt) => dt.to_unix() - zone as i64 * 60,
+        Err(_) => -1,
     }
 }
 
-/// # Safety
-/// `text` is NULL or a C string
-pub unsafe extern "C" fn mail_parse_date(text: *const c_char) -> i64 {
-    cstr(text).map_or(-1, parse_date)
+/// A Date header as Unix time, -1 when it is not a date
+pub fn mail_parse_date(text: &[u8]) -> i64 {
+    parse_date(glib::until_nul(text))
 }
 
 /// The value of the first header named so in a header array
-unsafe fn header_in(headers: *mut GPtrArray, name: &[u8]) -> *const c_char {
-    if headers.is_null() {
-        return null();
-    }
+fn header_in<'a>(headers: &'a [Vec<u8>], name: &[u8]) -> Option<&'a [u8]> {
     let n = name.len();
-    for i in 0..(*headers).len as usize {
-        let h = *(*headers).pdata.add(i) as *const c_char;
-        let hb = CStr::from_ptr(h).to_bytes();
+    for hb in headers {
         if hb.len() >= n && hb[..n].eq_ignore_ascii_case(name) && at(hb, n) == b':' {
             let mut v = n + 1;
             while matches!(at(hb, v), b' ' | b'\t') {
                 v += 1;
             }
-            return h.add(v);
+            return Some(&hb[v.min(hb.len())..]);
         }
     }
-    null()
+    None
 }
 
-/// # Safety
-/// `msg` is NULL or a MailMessage; `name` a C string
-pub unsafe extern "C" fn mail_message_header(msg: *const MailMessage, name: *const c_char) -> *const c_char {
-    match msg.as_ref() {
-        Some(m) => header_in(m.headers, CStr::from_ptr(name).to_bytes()),
-        None => null(),
-    }
+/// The value of the first header named so (not decoded)
+pub fn mail_message_header<'a>(msg: &'a MailMessage, name: &[u8]) -> Option<&'a [u8]> {
+    header_in(&msg.headers, name)
 }
 
-/// Header lines of s up to the blank line (a GPtrArray of C strings) and
-/// the offset of the body
-unsafe fn read_headers(s: &[u8]) -> (*mut GPtrArray, usize) {
-    let headers = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
+/// Header lines of s up to the blank line and the offset of the body
+fn read_headers(s: &[u8]) -> (Vec<Vec<u8>>, usize) {
+    let mut headers = Vec::new();
     let mut cur: Option<Vec<u8>> = None;
     let end = s.len();
     let mut p = 0;
-    let push = |cur: Vec<u8>| glib::g_ptr_array_add(headers, glib::strdup(glib::until_nul(&cur)).cast());
+    let push = |headers: &mut Vec<Vec<u8>>, cur: Vec<u8>| headers.push(glib::until_nul(&cur).to_vec());
     while p < end {
         let nl = find(s, p, b'\n');
         let le = nl.unwrap_or(end);
@@ -379,14 +334,14 @@ unsafe fn read_headers(s: &[u8]) -> (*mut GPtrArray, usize) {
                 break;
             }
             if let Some(c) = cur.take() {
-                push(c);
+                push(&mut headers, c);
             }
             cur = Some(line.to_vec());
         }
         p = next;
     }
     if let Some(c) = cur {
-        push(c);
+        push(&mut headers, c);
     }
     (headers, p)
 }
@@ -487,42 +442,36 @@ fn main_value(value: Option<&[u8]>) -> Option<Vec<u8>> {
 
 // --- MIME tree ---
 
-fn opt_dup(v: Option<Vec<u8>>) -> *mut c_char {
-    v.map_or(null_mut(), |v| glib::strdup(&v))
-}
-
-unsafe fn parse_part(headers: *mut GPtrArray, body: &[u8], max_part: usize, depth: c_int, count: &mut u32) -> *mut MailPart {
-    let part = &mut *glib::g_malloc0(std::mem::size_of::<MailPart>()).cast::<MailPart>();
+fn parse_part(headers: &[Vec<u8>], body: &[u8], max_part: usize, depth: c_int, count: &mut u32) -> MailPart {
+    let mut part = MailPart::default();
     *count += 1;
-    let ctype = cstr(header_in(headers, b"Content-Type"));
+    let ctype = header_in(headers, b"Content-Type");
     let content_type = main_value(ctype).filter(|t| !t.is_empty() && t.contains(&b'/')).unwrap_or_else(|| b"text/plain".to_vec());
-    part.content_type = glib::strdup(&content_type);
-    part.charset = opt_dup(header_param(ctype, b"charset").map(|c| c.to_ascii_lowercase()));
-    let disp = cstr(header_in(headers, b"Content-Disposition"));
-    part.attachment = (main_value(disp).as_deref() == Some(b"attachment")) as Gboolean;
-    part.filename = opt_dup(header_param(disp, b"filename").or_else(|| header_param(ctype, b"name")));
-    if let Some(cid) = cstr(header_in(headers, b"Content-ID")) {
+    part.content_type = glib::until_nul(&content_type).to_vec();
+    part.charset = header_param(ctype, b"charset").map(|c| glib::until_nul(&c).to_ascii_lowercase());
+    let disp = header_in(headers, b"Content-Disposition");
+    part.attachment = main_value(disp).as_deref() == Some(b"attachment");
+    part.filename = header_param(disp, b"filename").or_else(|| header_param(ctype, b"name")).map(|f| glib::until_nul(&f).to_vec());
+    if let Some(cid) = header_in(headers, b"Content-ID") {
         let mut c = glib::strip(cid);
         if c.len() >= 2 && c[0] == b'<' && c[c.len() - 1] == b'>' {
             c = &c[1..c.len() - 1];
         }
-        part.content_id = glib::strdup(c);
+        part.content_id = Some(glib::until_nul(c).to_vec());
     }
     let body_len = body.len();
     if content_type.starts_with(b"multipart/") && depth < MAX_DEPTH {
         let boundary = header_param(ctype, b"boundary");
-        part.children = glib::g_ptr_array_new_with_free_func(Some(part_free));
+        let mut children = Vec::new();
         if let Some(boundary) = boundary.filter(|b| !b.is_empty()) {
             let delim = [&b"--"[..], &boundary].concat();
             let dl = delim.len();
             let end = body_len;
             let mut p = 0;
             let mut part_start: Option<usize> = None;
-            let add = |count: &mut u32, from: usize, to: usize| {
+            let add = |children: &mut Vec<MailPart>, count: &mut u32, from: usize, to: usize| {
                 let (sub_headers, sub_body) = read_headers(&body[from..to]);
-                let child = parse_part(sub_headers, &body[from + sub_body..to], max_part, depth + 1, count);
-                glib::g_ptr_array_add(part.children, child.cast());
-                glib::g_ptr_array_unref(sub_headers);
+                children.push(parse_part(&sub_headers, &body[from + sub_body..to], max_part, depth + 1, count));
             };
             while p < end && *count < MAX_PARTS {
                 let nl = find(body, p, b'\n');
@@ -538,7 +487,7 @@ unsafe fn parse_part(headers: *mut GPtrArray, body: &[u8], max_part: usize, dept
                         if pe > start && body[pe - 1] == b'\r' {
                             pe -= 1;
                         }
-                        add(count, start, pe);
+                        add(&mut children, count, start, pe);
                     }
                     if line.len() >= dl + 2 && line[dl] == b'-' && line[dl + 1] == b'-' {
                         part_start = None;
@@ -550,13 +499,14 @@ unsafe fn parse_part(headers: *mut GPtrArray, body: &[u8], max_part: usize, dept
             }
             if let Some(start) = part_start.filter(|&s| s < end) {
                 // Truncated: the last part runs to the end
-                add(count, start, end);
+                add(&mut children, count, start, end);
             }
         }
+        part.children = Some(children);
         part.size = body_len;
         return part;
     }
-    let enc = main_value(cstr(header_in(headers, b"Content-Transfer-Encoding")));
+    let enc = main_value(header_in(headers, b"Content-Transfer-Encoding"));
     let b64 = enc.as_deref() == Some(b"base64");
     let qp = enc.as_deref() == Some(b"quoted-printable");
     part.size = if b64 { body_len * 3 / 4 } else { body_len };
@@ -569,52 +519,38 @@ unsafe fn parse_part(headers: *mut GPtrArray, body: &[u8], max_part: usize, dept
             body.to_vec()
         };
         part.size = bytes.len();
-        part.data = g_bytes_new(bytes.as_ptr().cast(), bytes.len());
         if content_type.starts_with(b"message/rfc822") && depth < MAX_DEPTH {
-            part.message = parse_message(&bytes, max_part, depth + 1, count);
+            part.message = Some(Box::new(parse_message(&bytes, max_part, depth + 1, count)));
         }
+        part.data = Some(bytes);
     }
     part
 }
 
-unsafe extern "C" fn part_free(p: *mut c_void) {
-    let Some(part) = p.cast::<MailPart>().as_mut() else { return };
-    for s in [part.content_type, part.charset, part.filename, part.content_id] {
-        glib::g_free(s.cast());
-    }
-    if !part.data.is_null() {
-        g_bytes_unref(part.data);
-    }
-    if !part.children.is_null() {
-        glib::g_ptr_array_unref(part.children);
-    }
-    mail_message_free(part.message);
-    glib::g_free(p);
-}
-
-unsafe fn parse_message(data: &[u8], max_part: usize, depth: c_int, count: &mut u32) -> *mut MailMessage {
-    let msg = &mut *glib::g_malloc0(std::mem::size_of::<MailMessage>()).cast::<MailMessage>();
+fn parse_message(data: &[u8], max_part: usize, depth: c_int, count: &mut u32) -> MailMessage {
     let (headers, body) = read_headers(data);
+    let decoded = |name: &[u8]| header_in(&headers, name).map(|v| glib::until_nul(&decode_header(v)).to_vec());
+    let date = header_in(&headers, b"Date");
+    let mut msg = MailMessage {
+        from: decoded(b"From"),
+        to: decoded(b"To"),
+        cc: decoded(b"Cc"),
+        subject: decoded(b"Subject"),
+        date_raw: date.map(<[u8]>::to_vec),
+        date: date.map_or(-1, parse_date),
+        message_id: header_in(&headers, b"Message-ID").map(<[u8]>::to_vec),
+        ..MailMessage::default()
+    };
+    msg.root = parse_part(&headers, &data[body..], max_part, depth, count);
     msg.headers = headers;
-    let decoded = |name: &[u8]| cstr(header_in(headers, name)).map_or(null_mut(), |v| glib::strdup(&decode_header(v)));
-    msg.from = decoded(b"From");
-    msg.to = decoded(b"To");
-    msg.cc = decoded(b"Cc");
-    msg.subject = decoded(b"Subject");
-    let date = cstr(header_in(headers, b"Date"));
-    msg.date_raw = date.map_or(null_mut(), glib::strdup);
-    msg.date = date.map_or(-1, parse_date);
-    msg.message_id = cstr(header_in(headers, b"Message-ID")).map_or(null_mut(), glib::strdup);
-    msg.root = parse_part(headers, &data[body..], max_part, depth, count);
-    let ct = CStr::from_ptr((*msg.root).content_type).to_bytes();
-    msg.encrypted = matches!(ct, b"multipart/encrypted" | b"application/pkcs7-mime" | b"application/x-pkcs7-mime") as Gboolean;
+    let ct = &msg.root.content_type[..];
+    msg.encrypted = matches!(ct, b"multipart/encrypted" | b"application/pkcs7-mime" | b"application/x-pkcs7-mime");
     msg
 }
 
-/// # Safety
-/// `data` is NULL or holds len bytes
-pub unsafe extern "C" fn mail_message_parse(data: *const c_char, len: usize, max_part: usize) -> *mut MailMessage {
-    let mut data: &[u8] = if data.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(data.cast(), len) };
+/// A message (or an emlx file); parts over max_part bytes are not decoded
+pub fn mail_message_parse(data: &[u8], max_part: usize) -> MailMessage {
+    let mut data = data;
     // emlx: a byte count line comes first
     let mut i = 0;
     while i < data.len() && i < 12 && data[i].is_ascii_digit() {
@@ -633,100 +569,73 @@ pub unsafe extern "C" fn mail_message_parse(data: *const c_char, len: usize, max
     parse_message(data, max_part, 0, &mut count)
 }
 
-/// # Safety
-/// `msg` is NULL or a MailMessage
-pub unsafe extern "C" fn mail_message_free(msg: *mut MailMessage) {
-    let Some(m) = msg.as_mut() else { return };
-    for s in [m.from, m.to, m.cc, m.subject, m.date_raw, m.message_id] {
-        glib::g_free(s.cast());
-    }
-    part_free(m.root.cast());
-    glib::g_ptr_array_unref(m.headers);
-    glib::g_free(msg.cast());
-}
-
 // --- Queries ---
 
-unsafe fn children<'a>(part: &MailPart) -> &'a [*mut MailPart] {
-    let a = part.children;
-    if a.is_null() || (*a).len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts((*a).pdata.cast::<*mut MailPart>(), (*a).len as usize)
+fn find_body<'a>(p: &'a MailPart, kind: &[u8], depth: c_int) -> Option<&'a MailPart> {
+    if depth > MAX_DEPTH {
+        return None;
     }
-}
-
-unsafe fn find_body(part: *const MailPart, kind: &[u8], depth: c_int) -> *const MailPart {
-    let Some(p) = part.as_ref().filter(|_| depth <= MAX_DEPTH) else { return null() };
-    if !p.children.is_null() {
+    if let Some(children) = &p.children {
         // message/rfc822 children are attachments: not searched
-        return children(p).iter().map(|&c| find_body(c, kind, depth + 1)).find(|h| !h.is_null()).unwrap_or(null());
+        return children.iter().find_map(|c| find_body(c, kind, depth + 1));
     }
-    if p.attachment == 0 && CStr::from_ptr(p.content_type).to_bytes() == kind && !p.data.is_null() {
-        part
+    if !p.attachment && p.content_type == kind && p.data.is_some() {
+        Some(p)
     } else {
-        null()
+        None
     }
 }
 
-/// # Safety
-/// `msg` is NULL or a MailMessage
-pub unsafe extern "C" fn mail_message_body(msg: *const MailMessage, html: Gboolean) -> *const MailPart {
-    match msg.as_ref() {
-        Some(m) => find_body(m.root, if html != 0 { b"text/html" } else { b"text/plain" }, 0),
-        None => null(),
-    }
+/// The plain text (or HTML) body
+pub fn mail_message_body(msg: &MailMessage, html: bool) -> Option<&MailPart> {
+    find_body(&msg.root, if html { b"text/html" } else { b"text/plain" }, 0)
 }
 
-unsafe fn collect_attachments(part: *const MailPart, plain: *const MailPart, html: *const MailPart, out: *mut GPtrArray, depth: c_int) {
-    let Some(p) = part.as_ref().filter(|_| depth <= MAX_DEPTH) else { return };
-    if !p.children.is_null() {
-        for &c in children(p) {
+fn collect_attachments<'a>(p: &'a MailPart, plain: Option<&MailPart>, html: Option<&MailPart>, out: &mut Vec<&'a MailPart>,
+                           depth: c_int) {
+    if depth > MAX_DEPTH {
+        return;
+    }
+    if let Some(children) = &p.children {
+        for c in children {
             collect_attachments(c, plain, html, out, depth + 1);
         }
         return;
     }
-    if part == plain || part == html {
+    let is = |b: Option<&MailPart>| b.is_some_and(|b| std::ptr::eq(b, p));
+    if is(plain) || is(html) {
         return;
     }
-    let text_body = CStr::from_ptr(p.content_type).to_bytes().starts_with(b"text/") && p.filename.is_null() && p.attachment == 0;
-    if !p.filename.is_null() || p.attachment != 0 || !p.message.is_null() || (!text_body && p.content_id.is_null()) {
-        glib::g_ptr_array_add(out, part as *mut c_void);
+    let text_body = p.content_type.starts_with(b"text/") && p.filename.is_none() && !p.attachment;
+    if p.filename.is_some() || p.attachment || p.message.is_some() || (!text_body && p.content_id.is_none()) {
+        out.push(p);
     }
 }
 
-/// # Safety
-/// `msg` is NULL or a MailMessage
-pub unsafe extern "C" fn mail_message_attachments(msg: *const MailMessage) -> *mut GPtrArray {
-    let out = g_ptr_array_new();
-    if let Some(m) = msg.as_ref() {
-        collect_attachments(m.root, mail_message_body(msg, 0), mail_message_body(msg, 1), out, 0);
-    }
+/// The attachments (forwarded messages too), in order
+pub fn mail_message_attachments(msg: &MailMessage) -> Vec<&MailPart> {
+    let mut out = Vec::new();
+    collect_attachments(&msg.root, mail_message_body(msg, false), mail_message_body(msg, true), &mut out, 0);
     out
 }
 
-unsafe fn find_cid(part: *const MailPart, cid: &[u8], depth: c_int) -> *const MailPart {
-    let Some(p) = part.as_ref().filter(|_| depth <= MAX_DEPTH) else { return null() };
-    if cstr(p.content_id) == Some(cid) {
-        return part;
+fn find_cid<'a>(p: &'a MailPart, cid: &[u8], depth: c_int) -> Option<&'a MailPart> {
+    if depth > MAX_DEPTH {
+        return None;
     }
-    children(p).iter().map(|&c| find_cid(c, cid, depth + 1)).find(|h| !h.is_null()).unwrap_or(null())
+    if p.content_id.as_deref() == Some(cid) {
+        return Some(p);
+    }
+    p.children.as_deref().unwrap_or_default().iter().find_map(|c| find_cid(c, cid, depth + 1))
 }
 
-/// # Safety
-/// `msg` is NULL or a MailMessage; `cid` NULL or a C string
-pub unsafe extern "C" fn mail_message_find_cid(msg: *const MailMessage, cid: *const c_char) -> *const MailPart {
-    match (msg.as_ref(), cstr(cid)) {
-        (Some(m), Some(c)) => find_cid(m.root, c, 0),
-        _ => null(),
-    }
+/// The part of a Content-ID (a cid: URL without its scheme)
+pub fn mail_message_find_cid<'a>(msg: &'a MailMessage, cid: &[u8]) -> Option<&'a MailPart> {
+    find_cid(&msg.root, glib::until_nul(cid), 0)
 }
 
-/// # Safety
-/// `part` is NULL or a MailPart
-pub unsafe extern "C" fn mail_part_text(part: *const MailPart) -> *mut c_char {
-    let Some(p) = part.as_ref().filter(|p| !p.data.is_null()) else { return null_mut() };
-    let mut n = 0;
-    let d = g_bytes_get_data(p.data, &mut n);
-    mail_to_utf8(d.cast(), n, p.charset)
+/// The text of a part as UTF-8, None when it was not read
+pub fn mail_part_text(part: &MailPart) -> Option<Vec<u8>> {
+    let data = part.data.as_deref()?;
+    Some(mail_to_utf8(data, part.charset.as_deref()))
 }

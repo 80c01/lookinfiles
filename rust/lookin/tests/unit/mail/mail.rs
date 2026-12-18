@@ -1,32 +1,30 @@
 //! mail_message and mail_view (and the mail previews of preview_formats):
 //! headers, MIME, charsets and the fixtures of tests/fixtures/mail.
 
-use crate::support::garray::{ptr_item, ptr_len};
 use crate::support::msg_builder::{msg_add_string, msg_build};
 use crate::support::ole_builder::OleBuilder;
 use crate::support::preview_doc::Doc;
 use crate::support::tnef_builder::tnef_build;
 use crate::support::utf8::utf8;
-use crate::support::{borrowed, cstr, owned, Suite};
-use glib::ffi::{g_bytes_get_data, g_bytes_get_size, g_bytes_new, g_bytes_unref, g_clear_error, g_ptr_array_unref, GBytes, GError};
+use crate::support::{cstr, Suite};
+use glib::ffi::{GBytes, GError};
 use lookin::core::file_types::{file_kind_detect, file_kind_from_name, file_kind_of_path};
-use lookin::mail::mail_box::{mail_box_free, mail_box_looks_like, mail_box_message, mail_box_scan, MailBox, MailBoxEntry};
+use lookin::mail::mail_box::{mail_box_looks_like, mail_box_message, mail_box_scan, MailBox, MailBoxEntry};
 use lookin::mail::mail_dir::{mail_dir_kind, mail_dir_preview};
 use lookin::mail::mail_message::{
-    mail_decode_header, mail_message_attachments, mail_message_body, mail_message_find_cid, mail_message_free, mail_message_header, mail_message_parse,
+    mail_decode_header, mail_message_attachments, mail_message_body, mail_message_find_cid, mail_message_header, mail_message_parse,
     mail_parse_date, mail_part_text, mail_to_utf8,
 };
 use lookin::mail::mail_msg::{mail_msg_decompress_rtf, mail_msg_read};
 use lookin::mail::mail_store::mail_store_preview;
 use lookin::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
 use lookin::mail::mail_view::{mail_view_message, MailMessage, MailPart};
-use crate::support::ole_builder::{ole_free as ole_reader_free, ole_new_from_bytes as ole_reader_new_from_bytes};
 use lookin::office::ole_reader::OleReader;
 use lookin::preview::preview_doc::OwnedDoc;
 use lookin::preview::preview_formats::{preview_format_build, preview_format_build_file, PreviewInput};
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::c_int;
 use std::path::Path;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "mail",
@@ -68,101 +66,38 @@ const MAIL_DIR_MAILDIR: c_int = 1;
 const MAIL_DIR_MH: c_int = 2;
 use lookin::mail::mail_store::MAIL_STORE_HEADER_BYTES;
 
-/// A parsed message, freed with it
-struct Msg(*mut MailMessage);
-
-impl Drop for Msg {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: a message of ours, freed once
-            unsafe { mail_message_free(self.0) };
-        }
-    }
-}
-
-impl Msg {
-    fn get(&self) -> &MailMessage {
-        assert!(!self.0.is_null());
-        // SAFETY: a live message
-        unsafe { &*self.0 }
-    }
-    fn root(&self) -> &MailPart {
-        // SAFETY: the root part of a live message
-        unsafe { &*self.get().root }
-    }
-}
+type Msg = MailMessage;
 
 fn parse_n(text: &[u8], max_part: usize) -> Msg {
-    // SAFETY: the bytes and their length
-    Msg(unsafe { mail_message_parse(text.as_ptr().cast(), text.len(), max_part) })
+    mail_message_parse(text, max_part)
 }
 
 fn parse(text: &str) -> Msg {
     parse_n(text.as_bytes(), 1 << 20)
 }
 
-fn s<'a>(p: *const c_char) -> Option<&'a str> {
-    // SAFETY: NULL or a string the message keeps
-    unsafe { borrowed(p) }
+fn s(p: &Option<Vec<u8>>) -> Option<&str> {
+    utf8(p)
 }
 
 fn decode(raw: &[u8]) -> Option<String> {
-    let c = std::ffi::CString::new(raw).unwrap();
-    // SAFETY: a C string; the result handed over
-    unsafe { owned(mail_decode_header(c.as_ptr())) }
+    utf8(&mail_decode_header(raw)).map(str::to_string)
 }
 
 fn date(text: &str) -> i64 {
-    let c = cstr(text);
-    // SAFETY: a C string
-    unsafe { mail_parse_date(c.as_ptr()) }
+    mail_parse_date(text.as_bytes())
 }
 
-fn part_text(p: *const MailPart) -> Option<String> {
-    // SAFETY: NULL or a part of a live message; the text handed over
-    unsafe { owned(mail_part_text(p)) }
+fn part_text(p: Option<&MailPart>) -> Option<String> {
+    p.and_then(mail_part_text).map(|t| utf8(&t).unwrap().to_string())
 }
 
-fn body(m: &Msg, html: bool) -> *const MailPart {
-    // SAFETY: a live message
-    unsafe { mail_message_body(m.0, html.into()) }
+fn body(m: &Msg, html: bool) -> Option<&MailPart> {
+    mail_message_body(m, html)
 }
 
-fn bytes_of<'a>(b: *mut c_void) -> &'a [u8] {
-    let mut n = 0usize;
-    // SAFETY: live bytes
-    let d = unsafe { g_bytes_get_data(b.cast(), &mut n) };
-    if n == 0 {
-        return &[];
-    }
-    // SAFETY: n bytes at d
-    unsafe { std::slice::from_raw_parts(d.cast(), n) }
-}
-
-/// mail_message_attachments(), unreffed with it
-struct Atts(*mut lookin::glib::GPtrArray);
-
-impl Drop for Atts {
-    fn drop(&mut self) {
-        // SAFETY: our reference
-        unsafe { g_ptr_array_unref(self.0.cast()) };
-    }
-}
-
-impl Atts {
-    fn of(m: &Msg) -> Atts {
-        // SAFETY: a live message
-        Atts(unsafe { mail_message_attachments(m.0) })
-    }
-    fn len(&self) -> usize {
-        // SAFETY: a live array
-        unsafe { ptr_len(self.0.cast()) }
-    }
-    fn at(&self, i: usize) -> &MailPart {
-        assert!(i < self.len());
-        // SAFETY: a live array of parts
-        unsafe { ptr_item::<MailPart>(self.0.cast(), i) }
-    }
+fn data_of(p: &MailPart) -> &[u8] {
+    p.data.as_deref().unwrap()
 }
 
 fn encoded_words() {
@@ -173,8 +108,6 @@ fn encoded_words() {
     // Raw 8-bit (Windows-1252), folded lines, broken encoded words
     assert_eq!(decode(b"Caf\xe9\r\n\tcr\xe8me").as_deref(), Some("Café crème"));
     assert_eq!(decode(b"=?UTF-8?X?bad?= =?UTF-8?B?").as_deref(), Some("=?UTF-8?X?bad?= =?UTF-8?B?"));
-    // SAFETY: NULL is allowed
-    assert!(unsafe { mail_decode_header(null()) }.is_null());
 }
 
 fn dates() {
@@ -182,8 +115,7 @@ fn dates() {
     assert_eq!(date("29 Oct 2026 17:02:00 GMT"), 1793293320);
     assert_eq!(date("Thu, 29 Oct 26 12:02 EST"), 1793293320);
     assert_eq!(date("yesterday"), -1);
-    // SAFETY: NULL is allowed
-    assert_eq!(unsafe { mail_parse_date(null()) }, -1);
+    assert_eq!(date(""), -1);
 }
 
 /// Unix time of a UTC date
@@ -207,15 +139,15 @@ fn dates_edges() {
 fn mime_edges() {
     // RFC 2231: charset, percent escapes, continuations encoded and not
     let m = parse("Content-Type: application/octet-stream;\n name*0*=utf-8''%E2%82%AC%20x; name*1=\".txt\"\n\ndata");
-    assert_eq!(s(m.root().filename), Some("€ x.txt"));
+    assert_eq!(s(&m.root.filename), Some("€ x.txt"));
     drop(m);
     let m = parse("Content-Type: text/plain; charset*=''UTF-8; name=\"=?UTF-8?Q?caf=C3=A9?=.txt\"\n\ndata");
-    assert_eq!(s(m.root().charset), Some("utf-8"));
-    assert_eq!(s(m.root().filename), Some("café.txt"));
+    assert_eq!(s(&m.root.charset), Some("utf-8"));
+    assert_eq!(s(&m.root.filename), Some("café.txt"));
     drop(m);
     // Quoted-printable: soft line breaks and escapes
     let m = parse("Content-Transfer-Encoding: quoted-printable\n\nab=\r\ncd=3D=\nef =E9");
-    assert_eq!(bytes_of(m.root().data), b"abcd=ef \xe9");
+    assert_eq!(data_of(&m.root), b"abcd=ef \xe9");
     drop(m);
     // multipart/related: the inline image is found by its cid and is not an
     // attachment; the forwarded message is one
@@ -224,55 +156,43 @@ fn mime_edges() {
                 --in\nContent-Type: image/png\nContent-ID: <img1>\nContent-Transfer-Encoding: base64\n\niVBORw==\n--in--\n\
                 --out\nContent-Type: message/rfc822\n\nSubject: inner\n\ninner body\n--out--\n";
     let m = parse(text);
-    assert_eq!(s(m.get().subject), Some("été"));
-    assert_eq!(m.get().encrypted, 0);
-    let find = |cid: Option<&str>| {
-        let c = cid.map(cstr);
-        // SAFETY: a live message; NULL or a C string
-        unsafe { mail_message_find_cid(m.0, c.as_ref().map_or(null(), |c| c.as_ptr())) }
-    };
-    let img = find(Some("img1"));
-    assert!(!img.is_null());
-    // SAFETY: a part of the message
-    let img = unsafe { &*img };
-    assert_eq!(s(img.content_type), Some("image/png"));
-    assert_eq!(s(img.content_id), Some("img1"));
-    // SAFETY: the part's bytes
-    assert_eq!(unsafe { g_bytes_get_size(img.data.cast()) }, 4);
-    assert!(find(Some("img2")).is_null());
-    assert!(find(None).is_null());
-    assert!(body(&m, false).is_null());
+    assert_eq!(s(&m.subject), Some("été"));
+    assert!(!m.encrypted);
+    let find = |cid: &str| mail_message_find_cid(&m, cid.as_bytes());
+    let img = find("img1").unwrap();
+    assert_eq!(utf8(&img.content_type), Some("image/png"));
+    assert_eq!(s(&img.content_id), Some("img1"));
+    assert_eq!(data_of(img).len(), 4);
+    assert!(find("img2").is_none());
+    assert!(find("").is_none());
+    assert!(body(&m, false).is_none());
     assert_eq!(part_text(body(&m, true)).as_deref(), Some("<img src=\"cid:img1\">"));
-    let att = Atts::of(&m);
+    let att = mail_message_attachments(&m);
     assert_eq!(att.len(), 1);
-    let fwd = att.at(0);
-    assert!(!fwd.message.is_null());
-    // SAFETY: the forwarded message of the part
-    assert_eq!(s(unsafe { (*fwd.message).subject }), Some("inner"));
+    let fwd = att[0];
+    assert_eq!(s(&fwd.message.as_ref().unwrap().subject), Some("inner"));
     drop(att);
     drop(m);
     // Encrypted messages are flagged
     let m = parse("Content-Type: multipart/encrypted; boundary=e\n\n--e\n\nx\n--e--\n");
-    assert!(m.get().encrypted != 0);
+    assert!(m.encrypted);
     drop(m);
     let m = parse("Content-Type: application/pkcs7-mime; smime-type=enveloped-data\n\nx");
-    assert!(m.get().encrypted != 0);
+    assert!(m.encrypted);
     drop(m);
     // An empty part reads as empty text
     let m = parse("Content-Type: multipart/mixed; boundary=b\n\n--b\n\n--b--\n");
-    // SAFETY: the children of the root
-    let first = unsafe { ptr_item::<MailPart>(m.root().children.cast(), 0) };
-    assert_eq!(part_text(first).as_deref(), Some(""));
+    let first = &m.root.children.as_ref().unwrap()[0];
+    assert_eq!(part_text(Some(first)).as_deref(), Some(""));
     drop(m);
     // emlx: the byte count cuts the message
     let m = parse("12 \nSubject: a\n\nbody");
-    assert_eq!(s(m.get().subject), Some("a"));
-    assert_eq!(m.root().size, 0);
+    assert_eq!(s(&m.subject), Some("a"));
+    assert_eq!(m.root.size, 0);
 }
 
 fn children_len(p: &MailPart) -> usize {
-    // SAFETY: a live array of the part
-    unsafe { ptr_len(p.children.cast()) }
+    p.children.as_ref().map_or(0, Vec::len)
 }
 
 fn mime_limits() {
@@ -284,7 +204,7 @@ fn mime_limits() {
     }
     t += "--f--\n";
     let m = parse(&t);
-    assert_eq!(children_len(m.root()), 500);
+    assert_eq!(children_len(&m.root), 500);
     drop(m);
     // Nesting past MAX_DEPTH (10): the deepest multipart is a leaf
     let mut t = String::new();
@@ -293,16 +213,15 @@ fn mime_limits() {
     }
     t += "\nleaf\n";
     let m = parse(&t);
-    let mut p = m.root();
+    let mut p = &m.root;
     let mut depth = 0;
-    while !p.children.is_null() && children_len(p) > 0 {
-        // SAFETY: a child of a live part
-        p = unsafe { ptr_item::<MailPart>(p.children.cast(), 0) };
+    while p.children.is_some() && children_len(p) > 0 {
+        p = &p.children.as_ref().unwrap()[0];
         depth += 1;
     }
     assert_eq!(depth, 10);
-    assert!(p.children.is_null());
-    assert_eq!(s(p.content_type), Some("multipart/mixed"));
+    assert!(p.children.is_none());
+    assert_eq!(utf8(&p.content_type), Some("multipart/mixed"));
 }
 
 fn mime() {
@@ -311,27 +230,26 @@ fn mime() {
                 SGVsbG8gw6l0w6kh\r\n--XYZ\r\nContent-Type: application/octet-stream;\r\n name*0=\"long-\";\r\n name*1=\"name.bin\"\r\n\
                 Content-Disposition: attachment\r\n\r\nraw bytes\r\n--XYZ--\r\nepilogue";
     let m = parse(text);
-    assert_eq!(s(m.get().subject), Some("hi"));
-    assert_eq!(s(m.root().content_type), Some("multipart/mixed"));
-    assert_eq!(children_len(m.root()), 2);
+    assert_eq!(s(&m.subject), Some("hi"));
+    assert_eq!(utf8(&m.root.content_type), Some("multipart/mixed"));
+    assert_eq!(children_len(&m.root), 2);
     assert_eq!(part_text(body(&m, false)).as_deref(), Some("Hello été!"));
-    let att = Atts::of(&m);
+    let att = mail_message_attachments(&m);
     assert_eq!(att.len(), 1);
-    let p = att.at(0);
-    assert_eq!(s(p.filename), Some("long-name.bin"));
+    let p = att[0];
+    assert_eq!(s(&p.filename), Some("long-name.bin"));
     assert_eq!(p.size, 9);
     drop(att);
-    // SAFETY: a live message; a C string
-    assert_eq!(s(unsafe { mail_message_header(m.0, c"to".as_ptr()) }), Some("c@d"));
+    assert_eq!(mail_message_header(&m, b"to").and_then(|v| utf8(v)), Some("c@d"));
     drop(m);
     // No headers at all: a text body
     let m = parse("just text\n");
-    assert!(m.get().subject.is_null());
+    assert!(m.subject.is_none());
     assert_eq!(part_text(body(&m, false)).as_deref(), Some("just text\n"));
     drop(m);
     // emlx: byte count line first
     let m = parse("26\nSubject: apple\n\nbody text\nplist garbage");
-    assert_eq!(s(m.get().subject), Some("apple"));
+    assert_eq!(s(&m.subject), Some("apple"));
     assert_eq!(part_text(body(&m, false)).as_deref(), Some("body text\n"));
     drop(m);
     // Truncated multipart: the last part runs to the end
@@ -340,14 +258,12 @@ fn mime() {
     drop(m);
     // Parts larger than the limit are listed, not decoded
     let big = parse_n(b"Content-Type: image/png\n\n0123456789", 4);
-    assert!(big.root().data.is_null());
-    assert_eq!(big.root().size, 10);
+    assert!(big.root.data.is_none());
+    assert_eq!(big.root.size, 10);
 }
 
 fn to_utf8(data: &[u8], charset: &str) -> Option<String> {
-    let c = cstr(charset);
-    // SAFETY: the bytes and their length; a C string; the text handed over
-    unsafe { owned(mail_to_utf8(data.as_ptr().cast(), data.len(), c.as_ptr())) }
+    utf8(&mail_to_utf8(data, Some(charset.as_bytes()))).map(str::to_string)
 }
 
 fn charsets() {
@@ -465,52 +381,36 @@ fn mailbox_page(name: &str, page: u32) -> Doc {
     doc
 }
 
-/// A mailbox scan, freed with it
-struct Box_(*mut MailBox);
-
-impl Drop for Box_ {
-    fn drop(&mut self) {
-        // SAFETY: a scan of ours, freed once
-        unsafe { mail_box_free(self.0) };
-    }
-}
+struct Box_(Option<MailBox>);
 
 impl Box_ {
     fn scan(data: &[u8]) -> Box_ {
-        // SAFETY: the bytes and their length
-        Box_(unsafe { mail_box_scan(data.as_ptr().cast(), data.len()) })
+        Box_(mail_box_scan(data))
     }
     fn get(&self) -> &MailBox {
-        assert!(!self.0.is_null());
-        // SAFETY: a live scan
-        unsafe { &*self.0 }
+        self.0.as_ref().unwrap()
     }
     fn len(&self) -> usize {
-        // SAFETY: the scan's entries
-        unsafe { ptr_len(self.get().entries.cast()) }
+        self.get().entries.len()
     }
     fn entry(&self, i: usize) -> &MailBoxEntry {
-        assert!(i < self.len());
-        // SAFETY: an entry of the scan
-        unsafe { ptr_item::<MailBoxEntry>(self.get().entries.cast(), i) }
+        &self.get().entries[i]
     }
     fn message(&self, i: u32, data: &[u8]) -> Msg {
-        // SAFETY: a live scan and the bytes it read
-        Msg(unsafe { mail_box_message(self.0, i, data.as_ptr().cast(), data.len(), 1 << 20) }.cast())
+        mail_box_message(self.get(), i, data, 1 << 20).unwrap()
     }
 }
 
 fn mbox() {
     let data = std::fs::read("tests/fixtures/mail/Inbox").expect("Inbox");
-    // SAFETY: the bytes and their length
-    assert!(unsafe { mail_box_looks_like(data.as_ptr().cast(), data.len()) } != 0);
+    assert!(mail_box_looks_like(&data));
     assert_eq!(detect("Inbox", &data), FILE_KIND_MAIL);
     let bx = Box_::scan(&data);
-    assert!(bx.get().complete != 0);
+    assert!(bx.get().complete);
     assert_eq!(bx.len(), 3);
     let e = bx.entry(1);
-    assert_eq!(s(e.subject), Some("Re: Lunch? ✓"));
-    assert!(e.attachments != 0);
+    assert_eq!(s(&e.subject), Some("Re: Lunch? ✓"));
+    assert!(e.attachments);
     // >From unquoted in the message
     let m = bx.message(0, &data);
     assert!(part_text(body(&m, false)).unwrap().contains("\nFrom the office, at noon."));
@@ -532,8 +432,7 @@ fn mbox() {
     let bx = Box_::scan(&data);
     assert_eq!(bx.len(), 2);
     drop(bx);
-    // SAFETY: the bytes and their length
-    assert!(unsafe { mail_box_scan(c"not a mailbox".as_ptr(), 13) }.is_null());
+    assert!(mail_box_scan(b"not a mailbox").is_none());
 }
 
 fn mbox_large() {
@@ -549,11 +448,11 @@ fn mbox_large() {
         t.push('\n');
     }
     let bx = Box_::scan(t.as_bytes());
-    assert_eq!(bx.get().complete, 0);
+    assert!(!bx.get().complete);
     assert!(bx.get().head_count > 100);
-    assert_eq!(s(bx.entry(0).subject), Some("message 0"));
+    assert_eq!(s(&bx.entry(0).subject), Some("message 0"));
     let want = format!("message {}", i - 1);
-    assert_eq!(s(bx.entry(bx.len() - 1).subject), Some(want.as_str()));
+    assert_eq!(s(&bx.entry(bx.len() - 1).subject), Some(want.as_str()));
     for k in 1..bx.len() {
         let (a, b) = (bx.entry(k - 1), bx.entry(k));
         assert!(a.offset + a.length <= b.offset);
@@ -580,15 +479,11 @@ fn mbox_pages() {
 // --- Maildir and MH ---
 
 fn dir_kind(path: &str) -> c_int {
-    let p = cstr(path);
-    // SAFETY: a C string
-    unsafe { mail_dir_kind(p.as_ptr()) }
+    mail_dir_kind(path.as_bytes())
 }
 
 fn dir_preview(path: &str, name: &str, max: u32) -> Doc {
-    let (p, n) = (cstr(path), cstr(name));
-    // SAFETY: C strings; NULL cancellable; the document handed over
-    Doc::from_raw(unsafe { mail_dir_preview(p.as_ptr(), n.as_ptr(), max, null_mut()) })
+    Doc::from_raw(mail_dir_preview(path.as_bytes(), name.as_bytes(), max, None).map_or(null_mut(), OwnedDoc::into_raw))
 }
 
 fn mail_dirs() {
@@ -628,114 +523,77 @@ fn mail_dirs() {
 
 // --- Outlook .msg ---
 
-/// An OLE reader of bytes (or NULL), freed with it
-struct Ole(*mut OleReader);
-
-impl Drop for Ole {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: a reader of ours, freed once
-            unsafe { ole_reader_free(self.0) };
-        }
-    }
+/// Bytes of a builder (their reference taken)
+fn take_bytes(b: *mut GBytes) -> glib::Bytes {
+    // SAFETY: a new reference of the builder, handed over
+    unsafe { glib::translate::from_glib_full(b) }
 }
 
-fn ole_of(b: *mut GBytes, err: Option<&mut *mut GError>) -> Ole {
-    // SAFETY: live bytes (the reader takes its own reference); NULL or an error slot
-    Ole(unsafe { ole_reader_new_from_bytes(b.cast(), err.map_or(null_mut(), |e| (e as *mut *mut GError).cast())) })
+fn ole_of(b: &glib::Bytes) -> Option<OleReader> {
+    OleReader::from_bytes(b).ok()
 }
 
-fn msg_read(ole: &Ole, err: Option<&mut *mut GError>) -> Msg {
-    // SAFETY: a live reader; NULL or an error slot
-    Msg(unsafe { mail_msg_read(ole.0.cast(), 1 << 20, err.map_or(null_mut(), |e| (e as *mut *mut GError).cast())) })
+fn msg_read(ole: &mut OleReader) -> Result<Msg, Vec<u8>> {
+    mail_msg_read(ole, 1 << 20)
 }
 
-fn view(m: &Msg, subtitle: &std::ffi::CStr) -> Doc {
-    // SAFETY: a live message; a C string; the document handed over
-    Doc::from_raw(unsafe { mail_view_message(m.0.cast(), subtitle.as_ptr()) })
+fn view(m: &Msg, subtitle: &str) -> Doc {
+    Doc::from_raw(mail_view_message(m, Some(subtitle.as_bytes())).into_raw())
 }
 
-fn msg_doc(bytes: *mut GBytes) -> Doc {
-    let mut err = null_mut();
-    let ole = ole_of(bytes, Some(&mut err));
-    assert!(err.is_null());
-    let m = msg_read(&ole, Some(&mut err));
-    assert!(err.is_null());
-    assert!(!m.0.is_null());
-    view(&m, c"Outlook message")
-}
-
-fn clear(err: &mut *mut GError) {
-    // SAFETY: an error slot of ours
-    unsafe { g_clear_error(err) };
-}
-
-fn unref(b: *mut GBytes) {
-    // SAFETY: our reference
-    unsafe { g_bytes_unref(b) };
+fn msg_doc(bytes: &glib::Bytes) -> Doc {
+    let mut ole = ole_of(bytes).unwrap();
+    let m = msg_read(&mut ole).unwrap();
+    view(&m, "Outlook message")
 }
 
 fn msg() {
-    let b = msg_build(true, None);
-    let mut err = null_mut();
-    let ole = ole_of(b, Some(&mut err));
-    assert!(err.is_null());
-    let m = msg_read(&ole, Some(&mut err));
-    assert!(err.is_null());
-    let mm = m.get();
-    assert_eq!(s(mm.subject), Some("Quarterly figures – Q3"));
-    assert_eq!(s(mm.from), Some("Ann Müller <ann@example.org>"));
-    assert_eq!(s(mm.to), Some("Bob; Carol"));
-    assert_eq!(s(mm.cc), Some("Team"));
+    let b = take_bytes(msg_build(true, None));
+    let mut ole = ole_of(&b).unwrap();
+    let mm = msg_read(&mut ole).unwrap();
+    assert_eq!(s(&mm.subject), Some("Quarterly figures – Q3"));
+    assert_eq!(s(&mm.from), Some("Ann Müller <ann@example.org>"));
+    assert_eq!(s(&mm.to), Some("Bob; Carol"));
+    assert_eq!(s(&mm.cc), Some("Team"));
     assert_eq!(mm.date, 1793293320);
-    assert_eq!(mm.encrypted, 0);
-    drop(m);
+    assert!(!mm.encrypted);
+    drop(mm);
     drop(ole);
 
-    let doc = msg_doc(b);
+    let doc = msg_doc(&b);
     let t = doc.text();
     assert!(t.contains("The figures are attached."));
     assert!(t.contains("figures.csv"));
     assert!(!t.contains('\r'));
     drop(doc);
-    unref(b);
 
     // No plain body: the RTF one, as HTML
-    let b = msg_build(false, Some("{\\rtf1\\ansi\\pard Hello from {\\b RTF}\\par}"));
-    let doc = msg_doc(b);
+    let b = take_bytes(msg_build(false, Some("{\\rtf1\\ansi\\pard Hello from {\\b RTF}\\par}")));
+    let doc = msg_doc(&b);
     assert_eq!(doc.get().format, PREVIEW_DOC_HTML);
     assert!(doc.text().contains("Hello from"));
     drop(doc);
-    unref(b);
 
     // Not a message: no properties
     let mut ob = OleBuilder::new();
     ob.add("Other", b"x");
-    let b = ob.finish();
-    let ole = ole_of(b, None);
-    assert!(!ole.0.is_null());
-    assert!(msg_read(&ole, Some(&mut err)).0.is_null());
-    assert!(!err.is_null());
-    clear(&mut err);
+    let b = take_bytes(ob.finish());
+    let mut ole = ole_of(&b).unwrap();
+    assert!(msg_read(&mut ole).is_err());
     drop(ole);
-    unref(b);
 
     // Encrypted S/MIME class
     let mut ob = OleBuilder::new();
     msg_add_string(&mut ob, "", 0x001A, "IPM.Note.SMIME");
     msg_add_string(&mut ob, "", 0x0037, "Secret");
-    let b = ob.finish();
-    let ole = ole_of(b, None);
-    let m = msg_read(&ole, None);
-    assert!(m.get().encrypted != 0);
-    drop(m);
-    drop(ole);
-    unref(b);
+    let b = take_bytes(ob.finish());
+    let mut ole = ole_of(&b).unwrap();
+    let m = msg_read(&mut ole).unwrap();
+    assert!(m.encrypted);
 }
 
-fn decompress(data: &[u8]) -> *mut c_void {
-    // SAFETY: the bytes and their length
-    unsafe { mail_msg_decompress_rtf(data.as_ptr(), data.len()) }
+fn decompress(data: &[u8]) -> Option<Vec<u8>> {
+    mail_msg_decompress_rtf(data)
 }
 
 fn msg_rtf() {
@@ -744,39 +602,30 @@ fn msg_rtf() {
         0x2d, 0x00, 0x00, 0x00, 0x2b, 0x00, 0x00, 0x00, 0x4c, 0x5a, 0x46, 0x75, 0xf1, 0xc5, 0xc7, 0xa7, 0x03, 0x00, 0x0a, 0x00, 0x72, 0x63, 0x70, 0x67, 0x31,
         0x32, 0x35, 0x42, 0x32, 0x0a, 0xf3, 0x20, 0x68, 0x65, 0x6c, 0x09, 0x00, 0x20, 0x62, 0x77, 0x05, 0xb0, 0x6c, 0x64, 0x7d, 0x0a, 0x80, 0x0f, 0xa0,
     ];
-    let r = decompress(&LZFU);
-    assert!(!r.is_null());
-    assert_eq!(bytes_of(r), b"{\\rtf1\\ansi\\ansicpg1252\\pard hello world}\r\n");
-    unref(r.cast());
+    let r = decompress(&LZFU).unwrap();
+    assert_eq!(r, b"{\\rtf1\\ansi\\ansicpg1252\\pard hello world}\r\n");
     // Truncated: what was decoded, never past the input
     for cut in 0..LZFU.len() {
-        let r = decompress(&LZFU[..cut]);
-        if !r.is_null() {
-            assert!(bytes_of(r).len() <= 43);
-            unref(r.cast());
+        if let Some(r) = decompress(&LZFU[..cut]) {
+            assert!(r.len() <= 43);
         }
     }
     // Unknown method
     let mut bad = [0u8; 16];
     bad[..12].copy_from_slice(&[12, 0, 0, 0, 4, 0, 0, 0, b'X', b'X', b'X', b'X']);
-    assert!(decompress(&bad).is_null());
+    assert!(decompress(&bad).is_none());
 }
 
 /// Read a .msg from bytes, whatever comes out (no crash)
 fn read_any(data: &[u8]) {
-    // SAFETY: the bytes are copied
-    let part = unsafe { g_bytes_new(data.as_ptr().cast(), data.len()) };
-    let ole = ole_of(part, None);
-    if !ole.0.is_null() {
-        drop(msg_read(&ole, None));
+    if let Some(mut ole) = ole_of(&glib::Bytes::from(data)) {
+        drop(msg_read(&mut ole));
     }
-    drop(ole);
-    unref(part);
 }
 
 fn msg_damaged() {
-    let b = msg_build(true, None);
-    let d = bytes_of(b.cast()).to_vec();
+    let b = take_bytes(msg_build(true, None));
+    let d = b.to_vec();
     let n = d.len();
     // Truncations and flipped bytes: no crash
     for cut in (0..n).step_by(97) {
@@ -789,7 +638,6 @@ fn msg_damaged() {
         read_any(&copy);
         copy[i] = old;
     }
-    unref(b);
 
     // The fixture, through the preview
     let (doc, kind) = build_file(&mail_path("sample.msg"), "sample.msg");
@@ -800,33 +648,29 @@ fn msg_damaged() {
 
 // --- TNEF winmail.dat ---
 
-fn tnef_read(d: &[u8], max_part: usize, err: Option<&mut *mut GError>) -> Msg {
-    // SAFETY: the bytes and their length; NULL or an error slot
-    Msg(unsafe { mail_tnef_read(d.as_ptr(), d.len(), max_part, err.map_or(null_mut(), |e| (e as *mut *mut GError).cast())) })
+fn tnef_read(d: &[u8], max_part: usize) -> Result<Msg, Vec<u8>> {
+    mail_tnef_read(d, max_part)
 }
 
 fn tnef() {
     let d = tnef_build();
     let n = d.len();
-    // SAFETY: the bytes and their length
-    assert!(unsafe { mail_tnef_looks_like(d.as_ptr(), n) } != 0);
-    let mut err = null_mut();
-    let m = tnef_read(&d, 1 << 20, Some(&mut err));
-    assert!(err.is_null());
-    assert_eq!(s(m.get().subject), Some("Café menu"));
-    assert_eq!(s(m.get().from), Some("Chef Léon <leon@example.org>"));
-    assert_eq!(m.get().date, 1793179800); // 2026-10-28 09:30
-    let att = Atts::of(&m);
+    assert!(mail_tnef_looks_like(&d));
+    let m = tnef_read(&d, 1 << 20).unwrap();
+    assert_eq!(s(&m.subject), Some("Café menu"));
+    assert_eq!(s(&m.from), Some("Chef Léon <leon@example.org>"));
+    assert_eq!(m.date, 1793179800); // 2026-10-28 09:30
+    let att = mail_message_attachments(&m);
     assert_eq!(att.len(), 2);
-    let (p0, p1) = (att.at(0), att.at(1));
-    assert_eq!(s(p0.filename), Some("menu de la semaine.txt"));
-    assert_eq!(s(p0.content_type), Some("text/plain"));
+    let (p0, p1) = (att[0], att[1]);
+    assert_eq!(s(&p0.filename), Some("menu de la semaine.txt"));
+    assert_eq!(utf8(&p0.content_type), Some("text/plain"));
     assert_eq!(p0.size, 19);
-    assert_eq!(s(p1.filename), Some("photo.png"));
-    assert_eq!(s(p1.content_type), Some("image/png"));
+    assert_eq!(s(&p1.filename), Some("photo.png"));
+    assert_eq!(utf8(&p1.content_type), Some("image/png"));
     assert_eq!(p1.size, 300);
     drop(att);
-    let doc = view(&m, c"TNEF");
+    let doc = view(&m, "TNEF");
     assert_eq!(doc.get().format, PREVIEW_DOC_HTML);
     assert!(doc.text().contains("soupe à l'oignon"));
     assert!(doc.text().contains("menu de la semaine.txt"));
@@ -834,30 +678,26 @@ fn tnef() {
     drop(m);
 
     // Attachments over the part limit: listed with their size
-    let m = tnef_read(&d, 100, None);
-    let att = Atts::of(&m);
-    let p1 = att.at(1);
-    assert!(p1.data.is_null());
+    let m = tnef_read(&d, 100).unwrap();
+    let att = mail_message_attachments(&m);
+    let p1 = att[1];
+    assert!(p1.data.is_none());
     assert_eq!(p1.size, 300);
     drop(att);
     drop(m);
 
     // Truncated anywhere, bytes flipped: what was read, no crash
     for cut in (6..n).step_by(7) {
-        let m = tnef_read(&d[..cut], 1 << 20, None);
-        assert!(!m.0.is_null());
+        assert!(tnef_read(&d[..cut], 1 << 20).is_ok());
     }
     let mut copy = d.clone();
     for i in (6..n).step_by(5) {
         let old = copy[i];
         copy[i] ^= 0xFF;
-        let m = tnef_read(&copy, 1 << 20, None);
-        assert!(!m.0.is_null());
+        assert!(tnef_read(&copy, 1 << 20).is_ok());
         copy[i] = old;
     }
-    assert!(tnef_read(b"From: x\n\n", 100, Some(&mut err)).0.is_null());
-    assert!(!err.is_null());
-    clear(&mut err);
+    assert!(tnef_read(b"From: x\n\n", 100).is_err());
 
     // Detection: by content and by name; the fixture
     assert_eq!(detect("attachment.bin", &d[..n.min(64)]), FILE_KIND_MAIL);

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	19721	37079	6783	0	0	264
+# total	19601	36832	6754	0	0	264
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -289,12 +289,6 @@ rust/lookin/src/latex/latex_log.rs	3	11	3	0	0	0
 rust/lookin/src/latex/latex_root.rs	4	11	5	0	0	0
 rust/lookin/src/latex/latex_sync.rs	28	84	14	0	0	1
 rust/lookin/src/latex/latex_synctex.rs	5	12	4	0	0	0
-rust/lookin/src/mail/mail_box.rs	10	25	5	0	0	0
-rust/lookin/src/mail/mail_dir.rs	6	24	2	0	0	0
-rust/lookin/src/mail/mail_message.rs	21	64	11	0	0	0
-rust/lookin/src/mail/mail_msg.rs	17	49	7	0	0	0
-rust/lookin/src/mail/mail_tnef.rs	7	15	2	0	0	0
-rust/lookin/src/mail/mail_view.rs	15	46	2	0	0	0
 rust/lookin/src/mainloop.rs	10	19	6	0	0	0
 rust/lookin/src/markup/html.rs	16	14	2	0	0	0
 rust/lookin/src/markup/html_grid.rs	7	17	5	0	0	0
@@ -369,10 +363,10 @@ rust/lookin/src/preview/preview_cache.rs	9	20	9	0	0	0
 rust/lookin/src/preview/preview_doc.rs	48	135	39	0	0	0
 rust/lookin/src/preview/preview_doc_table.rs	17	23	12	0	0	0
 rust/lookin/src/preview/preview_doc_view.rs	15	43	4	0	0	1
-rust/lookin/src/preview/preview_doc_writer.rs	39	12	0	0	0	0
+rust/lookin/src/preview/preview_doc_writer.rs	40	12	0	0	0	0
 rust/lookin/src/preview/preview_folding.rs	20	57	10	0	0	1
 rust/lookin/src/preview/preview_formats.rs	44	143	7	0	0	0
-rust/lookin/src/preview/preview_formats_docs.rs	29	130	0	0	0	0
+rust/lookin/src/preview/preview_formats_docs.rs	29	127	0	0	0	0
 rust/lookin/src/preview/preview_full.rs	11	32	10	0	0	1
 rust/lookin/src/preview/preview_location.rs	13	43	9	0	0	1
 rust/lookin/src/preview/preview_media.rs	2	4	2	0	0	0
@@ -745,7 +739,7 @@ rust/lookin/tests/unit/latex/latex_log.rs	8	3	0	0	0	0
 rust/lookin/tests/unit/latex/latex_root.rs	8	0	0	0	0	0
 rust/lookin/tests/unit/latex/latex_sync.rs	37	13	0	0	0	0
 rust/lookin/tests/unit/latex/latex_synctex.rs	6	2	0	0	0	0
-rust/lookin/tests/unit/mail/mail.rs	52	28	0	0	0	0
+rust/lookin/tests/unit/mail/mail.rs	7	7	0	0	0	0
 rust/lookin/tests/unit/markup/html.rs	3	0	0	0	0	0
 rust/lookin/tests/unit/markup/html_grid.rs	11	2	0	0	0	0
 rust/lookin/tests/unit/markup/html_tags.rs	2	0	0	0	0	0

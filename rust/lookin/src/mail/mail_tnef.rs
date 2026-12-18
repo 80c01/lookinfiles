@@ -2,12 +2,12 @@
 //! property blocks of a Transport Neutral Encapsulation Format stream read
 //! into a MailMessage, like an Outlook .msg.
 
+#![forbid(unsafe_code)]
+
 use super::mail_msg::{mail_msg_guess_type, mail_msg_message_new, mail_msg_part_new, mail_msg_rtf_part, utf16le};
 use super::mail_view::{MailMessage, MailPart};
 use crate::gettext::tr;
-use crate::glib::{self, GDateTime};
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::{null, null_mut};
+use crate::glib;
 use crate::mail::mail_message::mail_to_utf8;
 
 const MAIL_TNEF_SIGNATURE: u32 = 0x223E_9F78;
@@ -37,14 +37,6 @@ const PT_BINARY: u16 = 0x0102;
 const MV_FLAG: u16 = 0x1000;
 
 const MAX_PROPS: u32 = 10000;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA;
-
-extern "C" {
-    fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_io_error_quark() -> u32;
-    fn g_date_time_new_utc(year: c_int, month: c_int, day: c_int, hour: c_int, minute: c_int, seconds: f64) -> *mut GDateTime;
-}
 
 fn u16_at(p: &[u8], i: usize) -> u16 {
     u16::from_le_bytes([p[i], p[i + 1]])
@@ -58,10 +50,9 @@ fn looks_like(data: &[u8]) -> bool {
     data.len() >= 6 && u32_at(data, 0) == MAIL_TNEF_SIGNATURE
 }
 
-/// # Safety
-/// `data` is NULL or holds len bytes
-pub unsafe extern "C" fn mail_tnef_looks_like(data: *const u8, len: usize) -> glib::Gboolean {
-    (!data.is_null() && looks_like(std::slice::from_raw_parts(data, len))) as glib::Gboolean
+/// Whether data is a TNEF stream
+pub fn mail_tnef_looks_like(data: &[u8]) -> bool {
+    looks_like(data)
 }
 
 // --- MAPI property blocks ---
@@ -197,9 +188,7 @@ fn string8(d: &[u8], charset: &[u8]) -> Vec<u8> {
     while n > 0 && d[n - 1] == 0 {
         n -= 1;
     }
-    let cs = glib::cstring(charset);
-    // SAFETY: d holds n bytes; mail_to_utf8 returns a new string
-    unsafe { glib::take(mail_to_utf8(d.as_ptr().cast(), n, cs.as_ptr())) }.map(|s| glib::until_nul(&s).to_vec()).unwrap_or_default()
+    mail_to_utf8(&d[..n], Some(charset))
 }
 
 /// A string property (Unicode or 8-bit); None when absent or blank
@@ -237,17 +226,8 @@ fn dtr_time(d: &[u8]) -> i64 {
     if d.len() < 12 {
         return -1;
     }
-    let f = |i| u16_at(d, i) as c_int;
-    // SAFETY: plain GLib calls; the date is freed here
-    unsafe {
-        let dt = g_date_time_new_utc(f(0), f(2), f(4), f(6), f(8), f(10) as f64);
-        if dt.is_null() {
-            return -1;
-        }
-        let t = glib::g_date_time_to_unix(dt);
-        glib::g_date_time_unref(dt);
-        t
-    }
+    let f = |i| u16_at(d, i) as i32;
+    gtk4::glib::DateTime::from_utc(f(0), f(2), f(4), f(6), f(8), f(10) as f64).map_or(-1, |dt| dt.to_unix())
 }
 
 /// attFrom: a TRP (id, sizes) then the display name and the address
@@ -280,30 +260,22 @@ fn set_field<T>(field: &mut Option<T>, value: Option<T>) {
 }
 
 /// A message field set when the value is there
-unsafe fn set_c(field: &mut *mut c_char, value: Option<Vec<u8>>) {
+fn set_c(field: &mut Option<Vec<u8>>, value: Option<Vec<u8>>) {
     if let Some(v) = value {
-        glib::g_free((*field).cast());
-        *field = glib::strdup(&v);
+        *field = Some(glib::until_nul(&v).to_vec());
     }
 }
 
-unsafe fn add_part(msg: *mut MailMessage, part: *mut MailPart) {
-    glib::g_ptr_array_add((*(*msg).root).children, part.cast());
+fn add_part(msg: &mut MailMessage, part: MailPart) {
+    msg.root.children.get_or_insert_with(Vec::new).push(part);
 }
 
-fn bytes_of(v: &[u8]) -> *mut c_void {
-    // SAFETY: v holds v.len() bytes, copied
-    unsafe { g_bytes_new(v.as_ptr().cast(), v.len()) }
-}
-
-/// # Safety
-/// `data` is NULL or holds len bytes; `error` NULL or a GError location
-pub unsafe extern "C" fn mail_tnef_read(data: *const u8, len: usize, max_part: usize, error: *mut *mut c_void) -> *mut MailMessage {
-    if mail_tnef_looks_like(data, len) == 0 {
-        g_set_error_literal(error, g_io_error_quark(), G_IO_ERROR_INVALID_DATA, tr("not a TNEF stream").as_ptr());
-        return null_mut();
+/// The message of a TNEF stream, or why it cannot be read
+pub fn mail_tnef_read(data: &[u8], max_part: usize) -> Result<MailMessage, Vec<u8>> {
+    if !looks_like(data) {
+        return Err(tr("not a TNEF stream").into_bytes());
     }
-    let data = std::slice::from_raw_parts(data, len);
+    let len = data.len();
     let mut charset: Vec<u8> = b"windows-1252".to_vec();
     let (mut subject, mut from, mut klass, mut body) = (None, None, None, None);
     let mut date = -1;
@@ -361,8 +333,8 @@ pub unsafe extern "C" fn mail_tnef_read(data: *const u8, len: usize, max_part: u
         }
     }
 
-    let msg = mail_msg_message_new(null());
-    let m = &mut *msg;
+    let mut msg = mail_msg_message_new(None);
+    let m = &mut msg;
     let props: &[Prop] = message_props.as_deref().unwrap_or_default();
     // The MAPI properties are more complete than the attributes
     set_c(&mut m.subject, prop_string(props, 0x0037, &charset).or(subject));
@@ -387,47 +359,42 @@ pub unsafe extern "C" fn mail_tnef_read(data: *const u8, len: usize, max_part: u
     }
     m.date = date;
     set_field(&mut klass, prop_string(props, 0x001A, &charset));
-    m.encrypted = klass.as_ref().is_some_and(|k| k.starts_with(b"IPM.Note.SMIME") && !k.windows(6).any(|w| w == b"Signed")) as c_int;
+    m.encrypted = klass.as_ref().is_some_and(|k| k.starts_with(b"IPM.Note.SMIME") && !k.windows(6).any(|w| w == b"Signed"));
 
     // Body: plain text, else HTML, else compressed RTF
     let text = prop_string(props, 0x1000, &charset).or(body);
     let html = find_prop(props, 0x1013);
     let rtf = find_prop(props, 0x1009);
     if let Some(text) = text {
-        add_part(msg, mail_msg_part_new(c"text/plain".as_ptr(), c"utf-8".as_ptr(), bytes_of(&text)));
+        add_part(m, mail_msg_part_new(Some(b"text/plain"), Some(b"utf-8"), Some(text)));
     } else if let Some(h) = html.filter(|h| h.kind == PT_BINARY) {
-        add_part(msg, mail_msg_part_new(c"text/html".as_ptr(), null(), bytes_of(h.value)));
+        add_part(m, mail_msg_part_new(Some(b"text/html"), None, Some(h.value.to_vec())));
     } else if let Some(h) = html.filter(|h| h.kind == PT_UNICODE) {
         if let Some(h) = utf16le(h.value) {
-            add_part(msg, mail_msg_part_new(c"text/html".as_ptr(), c"utf-8".as_ptr(), bytes_of(&h)));
+            add_part(m, mail_msg_part_new(Some(b"text/html"), Some(b"utf-8"), Some(h)));
         }
-    } else if let Some(r) = rtf.filter(|r| r.kind == PT_BINARY) {
-        let part = mail_msg_rtf_part(r.value.as_ptr(), r.value.len());
-        if !part.is_null() {
-            add_part(msg, part);
-        }
+    } else if let Some(part) = rtf.filter(|r| r.kind == PT_BINARY).and_then(|r| mail_msg_rtf_part(r.value)) {
+        add_part(m, part);
     }
 
     for a in &attachments {
         let name = a.long_name.as_ref().or(a.title.as_ref());
         let size = a.data.map_or(0, |d| d.len());
         let bytes = match a.data {
-            Some(d) if d.len() <= max_part => bytes_of(d),
-            _ => null_mut(),
+            Some(d) if d.len() <= max_part => Some(d.to_vec()),
+            _ => None,
         };
-        let mime = a.mime.as_deref().map(glib::cstring);
-        let part = &mut *mail_msg_part_new(mime.as_ref().map_or(null(), |c| c.as_ptr()), null(), bytes);
-        if part.content_type.is_null() {
-            let n = glib::cstring(name.map_or(&b"file"[..], |n| &n[..]));
-            part.content_type = mail_msg_guess_type(n.as_ptr());
+        let mut part = mail_msg_part_new(a.mime.as_deref(), None, bytes);
+        if a.mime.is_none() {
+            part.content_type = mail_msg_guess_type(name.map_or(&b"file"[..], |n| &n[..]));
         }
-        part.filename = match name {
-            Some(n) => glib::strdup(n),
-            None => glib::strdup(tr("(attachment)").as_bytes()),
-        };
-        part.attachment = 1;
+        part.filename = Some(match name {
+            Some(n) => glib::until_nul(n).to_vec(),
+            None => tr("(attachment)").into_bytes(),
+        });
+        part.attachment = true;
         part.size = size;
-        add_part(msg, part);
+        add_part(m, part);
     }
-    msg
+    Ok(msg)
 }

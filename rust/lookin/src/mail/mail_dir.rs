@@ -2,13 +2,14 @@
 //! mail/mail_dir.rs): a table of the newest messages instead of the
 //! plain listing.
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstr, Gboolean};
-use crate::preview::preview_doc as pd;
-use crate::preview::preview_doc::PreviewDoc;
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::null_mut;
-use crate::mail::mail_message::{mail_message_free, mail_message_parse};
+use crate::glib::{self, Arg};
+use crate::preview::preview_doc::{DocTable, OwnedDoc};
+use gtk4::gio::prelude::*;
+use std::ffi::c_int;
+use crate::mail::mail_message::mail_message_parse;
 
 const HEADER_BYTES: usize = 64 * 1024;
 const MAX_FILES: usize = 100000;
@@ -17,27 +18,6 @@ const MAX_FILES: usize = 100000;
 const MAIL_DIR_NONE: c_int = 0;
 const MAIL_DIR_MAILDIR: c_int = 1;
 const MAIL_DIR_MH: c_int = 2;
-
-/// The beginning of MailMessage (mail/mail_message.rs)
-#[repr(C)]
-struct MailMessage {
-    from: *mut c_char,
-    to: *mut c_char,
-    cc: *mut c_char,
-    subject: *mut c_char,
-    date_raw: *mut c_char,
-    date: i64,
-}
-
-extern "C" {
-    // MailMessage* as c_void, as the other modules declare them
-    fn g_date_time_format(datetime: *mut glib::GDateTime, format: *const c_char) -> *mut c_char;
-    fn g_cancellable_is_cancelled(cancellable: *mut c_void) -> Gboolean;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_dir_open(path: *const c_char, flags: c_uint, error: *mut *mut c_void) -> *mut c_void;
-    fn g_dir_read_name(dir: *mut c_void) -> *const c_char;
-    fn g_dir_close(dir: *mut c_void);
-}
 
 struct Item {
     path: Vec<u8>,
@@ -50,10 +30,10 @@ struct Item {
     date: i64,
 }
 
+/// g_build_filename() of a folder and a name
 fn join(dir: &[u8], child: &[u8]) -> Vec<u8> {
-    let (d, c) = (glib::cstring(dir), glib::cstring(child));
-    // SAFETY: C strings; the result is a new string
-    unsafe { glib::take(g_build_filename(d.as_ptr(), c.as_ptr(), std::ptr::null::<c_char>())) }.unwrap_or_default()
+    let path = glib::path_from_bytes(glib::until_nul(dir)).join(glib::path_from_bytes(glib::until_nul(child)));
+    glib::path_bytes(&path).into_owned()
 }
 
 fn metadata(path: &[u8]) -> Option<std::fs::Metadata> {
@@ -76,10 +56,9 @@ fn kind(path: &[u8]) -> c_int {
     }
 }
 
-/// # Safety
-/// `path` is NULL or a C string
-pub unsafe extern "C" fn mail_dir_kind(path: *const c_char) -> c_int {
-    cstr(path).map_or(MAIL_DIR_NONE, kind)
+/// MAIL_DIR_MAILDIR, MAIL_DIR_MH or MAIL_DIR_NONE
+pub fn mail_dir_kind(path: &[u8]) -> c_int {
+    kind(path)
 }
 
 #[cfg(unix)]
@@ -102,22 +81,9 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 
 /// The names of a folder, in the order g_dir_read_name() gives them
 fn read_dir(dir: &[u8]) -> Option<Vec<Vec<u8>>> {
-    let d = glib::cstring(dir);
-    // SAFETY: a C string; the names are copied before the next read
-    unsafe {
-        let gdir = g_dir_open(d.as_ptr(), 0, null_mut());
-        if gdir.is_null() {
-            return None;
-        }
-        let mut names = Vec::new();
-        loop {
-            let name = g_dir_read_name(gdir);
-            let Some(n) = cstr(name) else { break };
-            names.push(n.to_vec());
-        }
-        g_dir_close(gdir);
-        Some(names)
-    }
+    let entries = std::fs::read_dir(glib::path_from_bytes(glib::until_nul(dir))).ok()?;
+    // g_dir_read_name() stops at the first error
+    Some(entries.map_while(Result::ok).map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned()).collect())
 }
 
 /// Files of dir as Items (Maildir: unread in new/, flags after ":2,")
@@ -153,7 +119,7 @@ fn list_files(dir: &[u8], maildir_new: bool, mh: bool, out: &mut Vec<Item>) {
     }
 }
 
-unsafe fn read_headers(it: &mut Item) {
+fn read_headers(it: &mut Item) {
     use std::io::Read;
     let Ok(f) = std::fs::File::open(glib::path_from_bytes(&it.path)) else { return };
     let mut buf = Vec::with_capacity(HEADER_BYTES);
@@ -170,12 +136,10 @@ unsafe fn read_headers(it: &mut Item) {
             len = e + 2;
         }
     }
-    let m = mail_message_parse(buf.as_ptr().cast(), len, 0);
-    let msg = &*m.cast::<MailMessage>();
-    it.from = cstr(msg.from).map(<[u8]>::to_vec);
-    it.subject = cstr(msg.subject).map(<[u8]>::to_vec);
+    let msg = mail_message_parse(&buf[..len], 0);
+    it.from = msg.from;
+    it.subject = msg.subject;
     it.date = if msg.date >= 0 { msg.date } else { it.mtime };
-    mail_message_free(m);
 }
 
 /// MH "unseen: 1-3 7" sequence marks
@@ -205,26 +169,17 @@ fn format_date(t: i64) -> Vec<u8> {
     if t < 0 {
         return Vec::new();
     }
-    // SAFETY: GLib calls on a date time owned here
-    unsafe {
-        let dt = glib::g_date_time_new_from_unix_local(t);
-        if dt.is_null() {
-            return Vec::new();
-        }
-        let s = glib::take(g_date_time_format(dt, c"%Y-%m-%d %H:%M".as_ptr()));
-        glib::g_date_time_unref(dt);
-        s.unwrap_or_default()
-    }
+    glib::format_local_time(t, c"%Y-%m-%d %H:%M").unwrap_or_default()
 }
 
-/// # Safety
-/// `path` and `name` are NULL or C strings; `cancellable` NULL or a GCancellable
-pub unsafe extern "C" fn mail_dir_preview(path: *const c_char, name: *const c_char, max_messages: c_uint, cancellable: *mut c_void) -> *mut PreviewDoc {
+/// The table of the newest max_messages messages of a mail folder, None
+/// when path is not one
+pub fn mail_dir_preview(path: &[u8], name: &[u8], max_messages: u32, cancellable: Option<&gtk4::gio::Cancellable>)
+                        -> Option<OwnedDoc> {
     let k = mail_dir_kind(path);
     if k == MAIL_DIR_NONE {
-        return null_mut();
+        return None;
     }
-    let path = cstr(path).unwrap_or_default();
     let mut items: Vec<Item> = Vec::new();
     let mut folders: Vec<Vec<u8>> = Vec::new();
     if k == MAIL_DIR_MAILDIR {
@@ -241,13 +196,13 @@ pub unsafe extern "C" fn mail_dir_preview(path: *const c_char, name: *const c_ch
         list_files(path, false, true, &mut items);
         mh_unseen(path, &mut items);
     }
-    let total = items.len() as c_uint;
-    let unread = items.iter().filter(|it| it.unread).count() as c_uint;
+    let total = items.len() as u32;
+    let unread = items.iter().filter(|it| it.unread).count() as u32;
     // The newest messages, shown oldest first (newest last, like a mail client)
     items.sort_by(|x, y| y.mtime.cmp(&x.mtime));
     items.truncate(max_messages as usize);
     for it in items.iter_mut() {
-        if g_cancellable_is_cancelled(cancellable) != 0 {
+        if cancellable.is_some_and(|c| c.is_cancelled()) {
             break;
         }
         read_headers(it);
@@ -257,48 +212,39 @@ pub unsafe extern "C" fn mail_dir_preview(path: *const c_char, name: *const c_ch
     }
     items.sort_by(|x, y| x.mtime.cmp(&y.mtime));
 
-    let doc = pd::preview_doc_new();
-    (*doc).monospace = 1;
-    (*doc).wrap = 0;
+    let mut owned = OwnedDoc::new();
+    let mut doc = owned.writer();
+    doc.set_layout(true, false);
     let kind_label = if k == MAIL_DIR_MAILDIR { tr("Maildir folder") } else { tr("MH folder") };
-    let format = ntr("%1$s · %2$u message, %3$u unread", "%1$s · %2$u messages, %3$u unread", total as std::ffi::c_ulong as u64);
-    let subtitle = glib::g_strdup_printf(format.as_ptr(), kind_label.as_ptr(), total, unread);
-    pd::preview_doc_title(doc, name, subtitle);
-    glib::g_free(subtitle.cast());
+    let format = ntr("%1$s · %2$u message, %3$u unread", "%1$s · %2$u messages, %3$u unread", total as u64);
+    let subtitle = glib::printf(&format, &[Arg::S(kind_label.as_bytes()), Arg::U(total), Arg::U(unread)]);
+    doc.title(name, Some(&subtitle));
     if !folders.is_empty() {
-        let list = glib::cstring(&folders.join(" · ".as_bytes()));
-        pd::preview_doc_field(doc, tr("Folders").as_ptr(), list.as_ptr());
+        doc.field(tr("Folders").as_bytes(), &folders.join(" · ".as_bytes()));
     }
     if items.is_empty() {
-        pd::preview_doc_note(doc, tr("\n(empty)").as_ptr());
+        doc.note(tr("\n(empty)").as_bytes());
     } else {
-        let table = pd::preview_table_new(4);
-        let header = [tr("Date"), tr("From"), tr("Subject"), tr("Status")];
-        let header_ptrs: Vec<*const c_char> = header.iter().map(|h| h.as_ptr()).collect();
-        pd::preview_table_set_header(table, header_ptrs.as_ptr());
+        let mut table = DocTable::new(4);
+        table.set_header(&[tr("Date").as_bytes(), tr("From").as_bytes(), tr("Subject").as_bytes(), tr("Status").as_bytes()]);
         let no_subject = tr("(no subject)");
         for it in &items {
-            let date = glib::cstring(&format_date(it.date));
+            let date = format_date(it.date);
             let mut status = if it.unread { tr("unread") } else if it.replied { tr("replied") } else { tr("read") }.into_bytes();
             if it.flagged {
                 status.extend_from_slice(tr(", flagged").as_bytes());
             }
-            let status = glib::cstring(&status);
-            let from = glib::cstring(it.from.as_deref().unwrap_or_default());
-            let subject = it.subject.as_deref().map(glib::cstring);
-            let subject_ptr = subject.as_ref().map_or(no_subject.as_ptr(), |s| s.as_ptr());
-            let row = [date.as_ptr(), from.as_ptr(), subject_ptr, status.as_ptr()];
-            pd::preview_table_add_row(table, row.as_ptr(), 4);
+            let from = it.from.as_deref().unwrap_or_default();
+            let subject = it.subject.as_deref().unwrap_or(no_subject.as_bytes());
+            table.add_row(&[&date[..], from, subject, &status]);
         }
-        pd::preview_doc_append_len(doc, c"\n".as_ptr(), 1);
-        pd::preview_doc_add_table(doc, table);
-        pd::preview_table_free(table);
-        let shown = items.len() as c_uint;
+        doc.append(b"\n");
+        doc.add_table(&table);
+        let shown = items.len() as u32;
         if total > shown {
-            let note = glib::g_strdup_printf(tr("The newest %1$u of %2$u messages are shown.").as_ptr(), shown, total);
-            pd::preview_doc_note(doc, note);
-            glib::g_free(note.cast());
+            doc.note(&glib::printf_u(&tr("The newest %1$u of %2$u messages are shown."), &[shown, total]));
         }
     }
-    doc
+    drop(doc);
+    Some(owned)
 }

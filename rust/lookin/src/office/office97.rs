@@ -2,7 +2,6 @@
 //! the stream names, then its reader builds the preview; encrypted files, reader failures and other compound files show
 //! the property card and the stream list.
 
-use crate::mail::mail_message::mail_message_free;
 use crate::mail::mail_msg::mail_msg_read;
 use crate::mail::mail_view::{mail_view_message, MAIL_VIEW_MAX_PART};
 use crate::office::doc_reader::doc_reader_preview;
@@ -239,13 +238,16 @@ pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_ch
     let mut encrypted: Gboolean = 0;
     match format {
         OFFICE97_OUTLOOK_MSG => {
-            let msg = Owned(mail_msg_read(ole.cast(), MAIL_VIEW_MAX_PART, err_out(&mut err)), mail_message_free);
-            if msg.0.is_null() {
-                return summary_because(ole, name, size, 0, &tr("The message cannot be read: %s."), &mut err);
-            }
+            let msg = match mail_msg_read(&mut *ole, MAIL_VIEW_MAX_PART) {
+                Ok(msg) => msg,
+                Err(message) => {
+                    glib::set_gerror(err_out(&mut err), glib::io_error(::gio::IOErrorEnum::InvalidData, &message));
+                    return summary_because(ole, name, size, 0, &tr("The message cannot be read: %s."), &mut err);
+                }
+            };
             let size_text = glib::cstring(&size_text(size));
             let subtitle = owned(glib::g_strdup_printf(tr("Outlook message · %s").as_ptr(), size_text.as_ptr()));
-            mail_view_message(msg.0.cast(), subtitle.0)
+            mail_view_message(&msg, glib::cstr(subtitle.0)).into_raw()
         }
         OFFICE97_WORD => {
             let props = ole_properties_read(&mut *ole);
