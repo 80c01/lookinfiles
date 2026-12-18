@@ -38,7 +38,7 @@ pub struct EditorSnapshot {
     /// pages of the panel
     panel_count: usize,
     /// the panel's splits, tabs being indices in pages; NULL if empty
-    panel: *mut TabTreeNode,
+    panel: Option<TabTreeNode>,
     /// indices in pages of the preview notebook's tabs, in order
     preview: Vec<c_uint>,
     /// current page of the preview notebook
@@ -88,38 +88,34 @@ unsafe fn is_placeable(app: *mut AppData, page: *mut GtkWidget) -> bool {
 }
 
 unsafe fn snapshot_widget(app: *mut AppData, w: *mut GtkWidget, pages: &mut Vec<*mut gobject::GWeakRef>)
-                          -> *mut TabTreeNode {
+                          -> Option<TabTreeNode> {
     if w.is_null() {
-        return null_mut();
+        return None;
     }
     if is_notebook(w) {
         let nb: *mut GtkNotebook = w.cast();
-        let node = tab_tree_notebook_new();
+        let mut node = tab_tree_notebook_new();
         let current = gtk::gtk_notebook_get_current_page(nb);
         for p in 0..nb_pages(nb) {
             let page = nb_page(nb, p);
             if !is_placeable(app, page) {
                 continue;
             }
-            let pos = tab_tree_notebook_add(node, pages.len() as c_uint);
+            let pos = tab_tree_notebook_add(&mut node, pages.len() as c_uint);
             if p == current {
-                (*node).current = pos as c_int;
+                node.current = pos as c_int;
             }
             pages.push(weak_ref_new(page));
         }
-        if (*(*node).tabs).len == 0 {
-            tab_tree_free(node);
-            return null_mut();
-        }
-        return node;
+        return (!node.tabs.is_empty()).then_some(node);
     }
     if !is_paned(w) {
-        return null_mut();
+        return None;
     }
     let first = snapshot_widget(app, gtk::gtk_paned_get_start_child(w.cast()), pages);
     let second = snapshot_widget(app, gtk::gtk_paned_get_end_child(w.cast()), pages);
     let vertical = gtk::gtk_orientable_get_orientation(w.cast()) == gtk::GTK_ORIENTATION_VERTICAL;
-    tab_tree_split_new(vertical as Gboolean, paned_frac(w), first, second)
+    tab_tree_split_new(vertical, paned_frac(w), first, second)
 }
 
 /// Exact arrangement of the editor tabs
@@ -127,7 +123,7 @@ unsafe fn snapshot_widget(app: *mut AppData, w: *mut GtkWidget, pages: &mut Vec<
 /// # Safety
 /// `app` the application's data.
 pub unsafe extern "C" fn editor_layout_snapshot(app: *mut AppData) -> *mut EditorSnapshot {
-    let mut snap = Box::new(EditorSnapshot { pages: Vec::new(), panel_count: 0, panel: null_mut(),
+    let mut snap = Box::new(EditorSnapshot { pages: Vec::new(), panel_count: 0, panel: None,
                                              preview: Vec::new(), preview_current: null_mut(),
                                              focused: null_mut() });
     if !(*app).editor_box.is_null() {
@@ -167,17 +163,14 @@ pub unsafe extern "C" fn editor_snapshot_free(snap: *mut EditorSnapshot) {
     for &r in &snap.pages {
         weak_ref_free(r.cast());
     }
-    tab_tree_free(snap.panel);
     weak_ref_free(snap.preview_current.cast());
     weak_ref_free(snap.focused.cast());
 }
 
-unsafe fn map_panel_leaves(node: *const TabTreeNode, snap: *const EditorSnapshot,
+unsafe fn map_panel_leaves(node: Option<&TabTreeNode>, snap: *const EditorSnapshot,
                            map: &mut HashMap<*mut GtkWidget, c_int>, next_pane: &mut c_int) {
-    if node.is_null() {
-        return;
-    }
-    if (*node).is_notebook != FALSE {
+    let Some(node) = node else { return };
+    if node.is_notebook {
         let pane = *next_pane;
         *next_pane += 1;
         for &t in tabs_of(node) {
@@ -189,8 +182,8 @@ unsafe fn map_panel_leaves(node: *const TabTreeNode, snap: *const EditorSnapshot
         }
         return;
     }
-    map_panel_leaves((*node).first, snap, map, next_pane);
-    map_panel_leaves((*node).second, snap, map, next_pane);
+    map_panel_leaves(node.first.as_deref(), snap, map, next_pane);
+    map_panel_leaves(node.second.as_deref(), snap, map, next_pane);
 }
 
 unsafe fn build_pane_map(snap: *const EditorSnapshot) -> HashMap<*mut GtkWidget, c_int> {
@@ -199,7 +192,7 @@ unsafe fn build_pane_map(snap: *const EditorSnapshot) -> HashMap<*mut GtkWidget,
         return map;
     }
     let mut next_pane = 0;
-    map_panel_leaves((*snap).panel, snap, &mut map, &mut next_pane);
+    map_panel_leaves((*snap).panel.as_ref(), snap, &mut map, &mut next_pane);
     for &i in &(*snap).preview {
         let page = snap_page_get(snap, i);
         if !page.is_null() {
@@ -314,7 +307,7 @@ pub unsafe extern "C" fn editor_layout_restore(app: *mut AppData, snap: *const E
     let s = &*snap;
     // Every page of the panel into its first notebook, the editor tabs and
     // terminals of the preview notebook back there
-    let root = if !s.panel.is_null() { panel_root(app) } else { null_mut() };
+    let root = if s.panel.is_some() { panel_root(app) } else { null_mut() };
     let mut i = 0;
     while i < s.panel_count && !root.is_null() {
         let mut page = snap_page_get(snap, i as c_uint);
@@ -373,7 +366,7 @@ pub unsafe extern "C" fn editor_layout_restore(app: *mut AppData, snap: *const E
         editor_remove_empty_notebooks(app);
         let mut leaves = Vec::new();
         let mut nodes = Vec::new();
-        build(app, s.panel, root, &mut leaves, &mut nodes);
+        build(app, s.panel.as_ref(), root, &mut leaves, &mut nodes);
         for (k, &nb) in leaves.iter().enumerate() {
             let node = nodes[k];
             let tabs = tabs_of(node);
@@ -383,7 +376,7 @@ pub unsafe extern "C" fn editor_layout_restore(app: *mut AppData, snap: *const E
                 clear(&mut page);
             }
             let mut current =
-                if (*node).current >= 0 { snap_page_get(snap, tabs[(*node).current as usize]) } else { null_mut() };
+                if node.current >= 0 { snap_page_get(snap, tabs[node.current as usize]) } else { null_mut() };
             order_pages(nb, snap, tabs, current);
             clear(&mut current);
         }

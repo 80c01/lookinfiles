@@ -8,7 +8,7 @@ use glib::ffi::{g_key_file_free, g_key_file_has_key, g_key_file_new, g_key_file_
 use lookin::glib::GPtrArray;
 use lookin::widgets::split_ratio::SIDE_MAX_SHARE;
 use lookin::workspace::layout_store::*;
-use lookin::workspace::tab_tree::{tab_tree_free, tab_tree_notebook_count, tab_tree_parse, tab_tree_terminal_count};
+use lookin::workspace::tab_tree::{tab_tree_notebook_count, tab_tree_parse, tab_tree_terminal_count};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::path::Path;
 use std::ptr::null_mut;
@@ -483,11 +483,10 @@ fn grid() {
         // SAFETY: the text and tree made, freed once read
         unsafe {
             let text = layout_store_grid_splits(files as u32, 0, 0);
-            let tree = tab_tree_parse(text);
-            assert!(!tree.is_null());
-            assert_eq!(tab_tree_notebook_count(tree), *want);
-            assert_eq!(tab_tree_terminal_count(tree), 0);
-            tab_tree_free(tree);
+            let tree = tab_tree_parse(cstr_bytes(text));
+            assert!(tree.is_some());
+            assert_eq!(tab_tree_notebook_count(tree.as_ref()), *want);
+            assert_eq!(tab_tree_terminal_count(tree.as_ref()), 0);
             glib::ffi::g_free(text.cast());
         }
     }
@@ -511,9 +510,7 @@ fn expect_grid(files: u32, w: c_int, h: c_int, want: &str) {
     unsafe {
         let text = layout_store_grid_splits(files, w, h);
         assert_eq!(s(text), Some(want));
-        let tree = tab_tree_parse(text);
-        assert!(!tree.is_null());
-        tab_tree_free(tree);
+        assert!(tab_tree_parse(cstr_bytes(text)).is_some());
         glib::ffi::g_free(text.cast());
     }
 }
@@ -725,4 +722,12 @@ fn presets() {
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_dir(&dir).unwrap();
     }
+}
+
+/// The bytes of a C string of the module (NULL: none)
+///
+/// # Safety
+/// `p` NULL or a C string alive while the bytes are read.
+unsafe fn cstr_bytes<'a>(p: *const std::ffi::c_char) -> &'a [u8] {
+    lookin::glib::cstr(p).unwrap_or_default()
 }

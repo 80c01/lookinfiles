@@ -3,7 +3,7 @@
 
 use crate::glib::{cstr, Gboolean, GDestroyNotify};
 use crate::workspace::layout_store::{term_layout_free, term_layout_parse, SavedLayout, TermLayoutNode};
-use crate::workspace::tab_tree::{tab_tree_free, tab_tree_parse, TabTreeNode};
+use crate::workspace::tab_tree::{tab_tree_parse, TabTreeNode};
 use std::ffi::{c_char, c_uint, c_void};
 use std::ptr::null_mut;
 
@@ -167,18 +167,34 @@ unsafe fn same_term_tree(a: *const TermLayoutNode, b: *const TermLayoutNode) -> 
 }
 
 /// Same editor pane splits and proportions (contents inside a leaf compared by snapshot)
-unsafe fn same_tab_tree(a: *const TabTreeNode, b: *const TabTreeNode) -> bool {
-    if a == b {
-        return true;
-    }
-    let (Some(a), Some(b)) = (a.as_ref(), b.as_ref()) else { return false };
+fn same_tab_tree(a: Option<&TabTreeNode>, b: Option<&TabTreeNode>) -> bool {
+    let (a, b) = match (a, b) {
+        (None, None) => return true,
+        (Some(a), Some(b)) => (a, b),
+        _ => return false,
+    };
     if a.is_notebook != b.is_notebook {
         return false;
     }
-    if a.is_notebook != 0 {
+    if a.is_notebook {
         return true;
     }
-    a.vertical == b.vertical && same_frac(a.frac, b.frac) && same_tab_tree(a.first, b.first) && same_tab_tree(a.second, b.second)
+    a.vertical == b.vertical
+        && same_frac(a.frac, b.frac)
+        && same_tab_tree(a.first.as_deref(), b.first.as_deref())
+        && same_tab_tree(a.second.as_deref(), b.second.as_deref())
+}
+
+/// same_text() of editor splits
+unsafe fn same_tab_text(a: *const c_char, b: *const c_char) -> bool {
+    let (ca, cb) = (cstr(a).unwrap_or_default(), cstr(b).unwrap_or_default());
+    if ca.is_empty() || cb.is_empty() {
+        return ca.is_empty() == cb.is_empty();
+    }
+    match (tab_tree_parse(ca), tab_tree_parse(cb)) {
+        (Some(ta), Some(tb)) => same_tab_tree(Some(&ta), Some(&tb)),
+        _ => ca == cb,
+    }
 }
 
 /// Both empty, or both parsed to the same tree (or equal when one does not
@@ -219,7 +235,7 @@ pub unsafe extern "C" fn layout_history_same_panels(a: *const SavedLayout, b: *c
         if a.term_vis != 0 && !same_text(a.terminals, b.terminals, term_layout_parse, term_layout_free, same_term_tree) {
             return false;
         }
-        if a.editor_dedicated != 0 && !same_text(a.editor_splits, b.editor_splits, tab_tree_parse, tab_tree_free, same_tab_tree) {
+        if a.editor_dedicated != 0 && !same_tab_text(a.editor_splits, b.editor_splits) {
             return false;
         }
         if a.tagbars != b.tagbars {

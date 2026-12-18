@@ -1,11 +1,10 @@
 //! The editor tabs of a workspace as text (workspace/tab_tree.rs)
-//!
-//! The nodes are C structures: C reads their fields (the tabs GArray
-//! included), so they are allocated with g_malloc0() as the C code did.
+
+#![forbid(unsafe_code)]
 
 use crate::cmacros;
-use crate::glib::{self, cstr, strdup, GArray, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use crate::glib;
+use std::ffi::c_int;
 
 const MAX_TABS: u32 = 256;
 /// The terminal panel in a notebook's tabs (in place of a file index)
@@ -15,95 +14,62 @@ pub const TAB_TREE_TOOL: u32 = u32::MAX - 1;
 const TERMINAL: u32 = TAB_TREE_TERMINAL;
 const TOOL: u32 = TAB_TREE_TOOL;
 
-/// TabTreeNode
-#[repr(C)]
+/// A notebook (its tabs) or a split in two
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TabTreeNode {
-    pub is_notebook: Gboolean,
-    pub tabs: *mut GArray,
+    pub is_notebook: bool,
+    pub tabs: Vec<u32>,
     pub current: c_int,
     pub focused: c_int,
-    pub vertical: Gboolean,
+    pub vertical: bool,
     pub frac: f64,
-    pub first: *mut TabTreeNode,
-    pub second: *mut TabTreeNode,
+    pub first: Option<Box<TabTreeNode>>,
+    pub second: Option<Box<TabTreeNode>>,
 }
 
-extern "C" {
-    fn g_array_free(array: *mut GArray, free_segment: Gboolean) -> *mut c_char;
+/// An empty notebook
+pub fn tab_tree_notebook_new() -> TabTreeNode {
+    TabTreeNode { is_notebook: true, current: -1, focused: -1, ..Default::default() }
 }
 
-unsafe fn node_new() -> *mut TabTreeNode {
-    glib::g_malloc0(std::mem::size_of::<TabTreeNode>()) as *mut TabTreeNode
+/// Add a tab (a file index, TAB_TREE_TERMINAL or TAB_TREE_TOOL) to a
+/// notebook: its position
+pub fn tab_tree_notebook_add(notebook: &mut TabTreeNode, file: u32) -> u32 {
+    notebook.tabs.push(file);
+    notebook.tabs.len() as u32 - 1
 }
 
-unsafe fn tabs<'a>(n: *const TabTreeNode) -> &'a [u32] {
-    glib::array_items::<u32>((*n).tabs)
+/// A split of first and second (frac clamped); the one there is when the
+/// other is None
+pub fn tab_tree_split_new(vertical: bool, frac: f64, first: Option<TabTreeNode>, second: Option<TabTreeNode>) -> Option<TabTreeNode> {
+    let (first, second) = match (first, second) {
+        (Some(f), Some(s)) => (f, s),
+        (f, s) => return f.or(s),
+    };
+    Some(TabTreeNode {
+        vertical,
+        frac: cmacros::clamp(frac, 0.05, 0.95),
+        first: Some(Box::new(first)),
+        second: Some(Box::new(second)),
+        ..Default::default()
+    })
 }
 
-pub extern "C" fn tab_tree_notebook_new() -> *mut TabTreeNode {
-    // SAFETY: a new zeroed node
-    unsafe {
-        let n = node_new();
-        (*n).is_notebook = 1;
-        (*n).tabs = glib::array_from::<u32>(&[]);
-        (*n).current = -1;
-        (*n).focused = -1;
-        n
-    }
-}
-
-/// # Safety
-/// `notebook` is a notebook node.
-pub unsafe extern "C" fn tab_tree_notebook_add(notebook: *mut TabTreeNode, file: c_uint) -> c_uint {
-    glib::g_array_append_vals((*notebook).tabs, (&file as *const u32).cast::<c_void>(), 1);
-    (*(*notebook).tabs).len - 1
-}
-
-/// # Safety
-/// `first` and `second` are NULL or nodes, owned by the result.
-pub unsafe extern "C" fn tab_tree_split_new(vertical: Gboolean, frac: f64, first: *mut TabTreeNode, second: *mut TabTreeNode) -> *mut TabTreeNode {
-    if first.is_null() || second.is_null() {
-        return if first.is_null() { second } else { first };
-    }
-    let n = node_new();
-    (*n).vertical = vertical;
-    (*n).frac = cmacros::clamp(frac, 0.05, 0.95);
-    (*n).first = first;
-    (*n).second = second;
-    n
-}
-
-/// # Safety
-/// `node` is NULL or a node of this module.
-pub unsafe extern "C" fn tab_tree_free(node: *mut TabTreeNode) {
-    if node.is_null() {
-        return;
-    }
-    if !(*node).tabs.is_null() {
-        g_array_free((*node).tabs, 1);
-    }
-    tab_tree_free((*node).first);
-    tab_tree_free((*node).second);
-    glib::g_free(node.cast());
-}
-
-/// # Safety
-/// `node` is NULL or a node.
-pub unsafe extern "C" fn tab_tree_notebook_count(node: *const TabTreeNode) -> c_uint {
-    match node.as_ref() {
+/// The notebooks of a tree
+pub fn tab_tree_notebook_count(node: Option<&TabTreeNode>) -> u32 {
+    match node {
         None => 0,
-        Some(n) if n.is_notebook != 0 => 1,
-        Some(n) => tab_tree_notebook_count(n.first) + tab_tree_notebook_count(n.second),
+        Some(n) if n.is_notebook => 1,
+        Some(n) => tab_tree_notebook_count(n.first.as_deref()) + tab_tree_notebook_count(n.second.as_deref()),
     }
 }
 
-/// # Safety
-/// `node` is NULL or a node.
-pub unsafe extern "C" fn tab_tree_terminal_count(node: *const TabTreeNode) -> c_uint {
-    match node.as_ref() {
+/// The terminal tabs of a tree
+pub fn tab_tree_terminal_count(node: Option<&TabTreeNode>) -> u32 {
+    match node {
         None => 0,
-        Some(n) if n.is_notebook == 0 => tab_tree_terminal_count(n.first) + tab_tree_terminal_count(n.second),
-        Some(_) => tabs(node).iter().filter(|&&t| t == TERMINAL).count() as c_uint,
+        Some(n) if !n.is_notebook => tab_tree_terminal_count(n.first.as_deref()) + tab_tree_terminal_count(n.second.as_deref()),
+        Some(n) => n.tabs.iter().filter(|&&t| t == TERMINAL).count() as u32,
     }
 }
 
@@ -118,22 +84,20 @@ impl Parser<'_> {
         self.s.get(self.p).copied().unwrap_or(0)
     }
 
-    unsafe fn notebook(&mut self) -> *mut TabTreeNode {
+    fn notebook(&mut self) -> Option<TabTreeNode> {
         self.p += 1; // '['
-        let n = tab_tree_notebook_new();
+        let mut n = tab_tree_notebook_new();
         while self.peek() != b']' {
-            let len = (*(*n).tabs).len;
+            let len = n.tabs.len() as u32;
             if len > 0 {
                 if self.peek() != b',' {
-                    tab_tree_free(n);
-                    return std::ptr::null_mut();
+                    return None;
                 }
                 self.p += 1;
             }
             let c = self.peek();
             if (!c.is_ascii_digit() && c != b't' && c != b'o') || len >= MAX_TABS {
-                tab_tree_free(n);
-                return std::ptr::null_mut();
+                return None;
             }
             let tab = match c {
                 b't' => {
@@ -152,82 +116,78 @@ impl Parser<'_> {
                     }
                     if v > i32::MAX as u64 {
                         // never a terminal or tool entry
-                        tab_tree_free(n);
-                        return std::ptr::null_mut();
+                        return None;
                     }
                     v as u32
                 }
             };
-            let pos = tab_tree_notebook_add(n, tab) as c_int;
+            let pos = tab_tree_notebook_add(&mut n, tab) as c_int;
             loop {
                 match self.peek() {
-                    b'*' => (*n).current = pos,
-                    b'!' => (*n).focused = pos,
+                    b'*' => n.current = pos,
+                    b'!' => n.focused = pos,
                     _ => break,
                 }
                 self.p += 1;
             }
         }
         self.p += 1; // ']'
-        if (*(*n).tabs).len == 0 {
-            tab_tree_free(n);
-            return std::ptr::null_mut();
+        if n.tabs.is_empty() {
+            return None;
         }
-        n
+        Some(n)
     }
 
-    unsafe fn node(&mut self, depth: i32) -> *mut TabTreeNode {
+    fn node(&mut self, depth: i32) -> Option<TabTreeNode> {
         if depth > 16 {
-            return std::ptr::null_mut();
+            return None;
         }
         let c = self.peek();
         if c == b'[' {
             return self.notebook();
         }
         if (c != b'H' && c != b'V') || self.s.get(self.p + 1) != Some(&b':') {
-            return std::ptr::null_mut();
+            return None;
         }
-        let vertical = (c == b'V') as Gboolean;
+        let vertical = c == b'V';
         self.p += 2;
         let (frac, read) = glib::ascii_strtod(&self.s[self.p..]);
         if read == 0 || self.s.get(self.p + read) != Some(&b'(') {
-            return std::ptr::null_mut();
+            return None;
         }
         self.p += read + 1;
-        let first = self.node(depth + 1);
-        if first.is_null() || self.peek() != b',' {
-            tab_tree_free(first);
-            return std::ptr::null_mut();
+        let first = self.node(depth + 1)?;
+        if self.peek() != b',' {
+            return None;
         }
         self.p += 1;
-        let second = self.node(depth + 1);
-        if second.is_null() || self.peek() != b')' {
-            tab_tree_free(first);
-            tab_tree_free(second);
-            return std::ptr::null_mut();
+        let second = self.node(depth + 1)?;
+        if self.peek() != b')' {
+            return None;
         }
         self.p += 1;
-        tab_tree_split_new(vertical, frac, first, second)
+        tab_tree_split_new(vertical, frac, Some(first), Some(second))
     }
 }
 
-/// # Safety
-/// `text` is NULL or a C string.
-pub unsafe extern "C" fn tab_tree_parse(text: *const c_char) -> *mut TabTreeNode {
-    let Some(s) = cstr(text).filter(|s| !s.is_empty()) else { return std::ptr::null_mut() };
+/// The tree of a text of tab_tree_to_string(); None when it is none
+pub fn tab_tree_parse(text: &[u8]) -> Option<TabTreeNode> {
+    let s = glib::until_nul(text);
+    if s.is_empty() {
+        return None;
+    }
     let mut parser = Parser { s, p: 0 };
-    let n = parser.node(0);
-    if !n.is_null() && parser.p < s.len() {
-        tab_tree_free(n);
-        return std::ptr::null_mut();
+    let n = parser.node(0)?;
+    if parser.p < s.len() {
+        return None;
     }
-    n
+    Some(n)
 }
 
-unsafe fn append_node(s: &mut Vec<u8>, n: *const TabTreeNode) {
-    if (*n).is_notebook != 0 {
+fn append_node(s: &mut Vec<u8>, n: &TabTreeNode) {
+    if n.is_notebook {
         s.push(b'[');
-        for (i, &tab) in tabs(n).iter().enumerate() {
+        for (i, &tab) in n.tabs.iter().enumerate() {
             if i > 0 {
                 s.push(b',');
             }
@@ -236,32 +196,35 @@ unsafe fn append_node(s: &mut Vec<u8>, n: *const TabTreeNode) {
                 TOOL => s.push(b'o'),
                 _ => s.extend_from_slice(tab.to_string().as_bytes()),
             }
-            if i as c_int == (*n).current {
+            if i as c_int == n.current {
                 s.push(b'*');
             }
-            if i as c_int == (*n).focused {
+            if i as c_int == n.focused {
                 s.push(b'!');
             }
         }
         s.push(b']');
         return;
     }
-    s.push(if (*n).vertical != 0 { b'V' } else { b'H' });
+    s.push(if n.vertical { b'V' } else { b'H' });
     s.push(b':');
-    s.extend_from_slice(glib::ascii_formatd(c"%.3f", (*n).frac).as_bytes());
+    s.extend_from_slice(glib::ascii_formatd(c"%.3f", n.frac).as_bytes());
     s.push(b'(');
-    append_node(s, (*n).first);
+    if let Some(f) = &n.first {
+        append_node(s, f);
+    }
     s.push(b',');
-    append_node(s, (*n).second);
+    if let Some(f) = &n.second {
+        append_node(s, f);
+    }
     s.push(b')');
 }
 
-/// # Safety
-/// `node` is NULL or a node.
-pub unsafe extern "C" fn tab_tree_to_string(node: *const TabTreeNode) -> *mut c_char {
+/// The text of a tree ("" for None)
+pub fn tab_tree_to_string(node: Option<&TabTreeNode>) -> Vec<u8> {
     let mut s = Vec::new();
-    if !node.is_null() {
-        append_node(&mut s, node);
+    if let Some(n) = node {
+        append_node(&mut s, n);
     }
-    strdup(&s)
+    s
 }

@@ -4,7 +4,7 @@
 
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstr, cstring, GPtrArray, Gboolean};
-use crate::workspace::tab_tree::{tab_tree_free, tab_tree_notebook_count, tab_tree_parse, tab_tree_terminal_count, tab_tree_to_string};
+use crate::workspace::tab_tree::{tab_tree_notebook_count, tab_tree_parse, tab_tree_terminal_count, tab_tree_to_string};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
@@ -183,10 +183,9 @@ pub unsafe extern "C" fn saved_layout_summary(layout: *const SavedLayout) -> *mu
         parts.push(tr("Preview").into_bytes());
     }
     if l.editor_dedicated != 0 {
-        let tree = tab_tree_parse(l.editor_splits);
-        let panes = tab_tree_notebook_count(tree);
-        let terms = tab_tree_terminal_count(tree);
-        tab_tree_free(tree);
+        let tree = tab_tree_parse(cstr(l.editor_splits).unwrap_or_default());
+        let panes = tab_tree_notebook_count(tree.as_ref());
+        let terms = tab_tree_terminal_count(tree.as_ref());
         let pane_text = (panes > 1).then(|| glib::printf_u(&ntr("%u pane", "%u panes", panes as u64), &[panes]));
         let term_text = (terms > 0).then(|| glib::printf_u(&ntr("%u terminal", "%u terminals", terms as u64), &[terms]));
         parts.push(match (pane_text, term_text) {
@@ -288,10 +287,9 @@ pub unsafe extern "C" fn saved_layout_read(kf: *mut c_void, group: *const c_char
     term_layout_free(tree);
     glib::g_free(terms.cast());
     let splits = get_string(kf, group, c"EditorSplits");
-    let editor = tab_tree_parse(splits);
+    let editor = tab_tree_parse(cstr(splits).unwrap_or_default());
     glib::g_free(l.editor_splits.cast());
-    l.editor_splits = if editor.is_null() { glib::strdup(b"") } else { tab_tree_to_string(editor) };
-    tab_tree_free(editor);
+    l.editor_splits = glib::strdup(&tab_tree_to_string(editor.as_ref()));
     glib::g_free(splits.cast());
     let tools = get_string(kf, group, c"ToolTabs");
     glib::g_free(l.tool_tabs.cast());

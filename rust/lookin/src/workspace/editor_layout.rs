@@ -11,13 +11,13 @@ use crate::editor::editor::editor_close_tab;
 use crate::editor::editor_notebooks::{editor_get_all_notebooks, editor_move_page_to, editor_move_tab_to,
                                       editor_notebook_new, editor_notebook_split, editor_page_is_movable,
                                       editor_page_layout_key, editor_remove_empty_notebooks};
-use crate::glib::{array_items, Gboolean, FALSE, TRUE};
+use crate::glib::{Gboolean, FALSE, TRUE};
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{terminal_attach_tab, terminal_detach_tab};
 #[cfg(have_vte)]
 use crate::terminal::terminal::{terminal_add_tab, terminal_move_tab};
 use crate::workspace::layout_store::{layout_store_tool_tab_place, layout_store_tool_tabs_add};
-use crate::workspace::tab_tree::{tab_tree_free, tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse,
+use crate::workspace::tab_tree::{tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse,
                                  tab_tree_split_new, tab_tree_terminal_count, tab_tree_to_string, TabTreeNode};
 use gtk4::ffi as gtk;
 use gtk4::ffi::{GtkNotebook, GtkWidget};
@@ -96,8 +96,8 @@ unsafe fn all_notebooks(app: *mut AppData) -> Vec<*mut GtkNotebook> {
     out
 }
 
-unsafe fn tabs_of<'a>(node: *const TabTreeNode) -> &'a [c_uint] {
-    array_items::<c_uint>((*node).tabs)
+fn tabs_of(node: &TabTreeNode) -> &[c_uint] {
+    &node.tabs
 }
 
 // ---------------------------------------------------------------------------
@@ -107,28 +107,23 @@ unsafe fn tabs_of<'a>(node: *const TabTreeNode) -> &'a [c_uint] {
 /// "[0,t,o...]": the files marker when it holds files, a "t" per terminal
 /// tab, an "o" per tool tab (editor_page_layout_key()); NULL when it holds
 /// none of them
-unsafe fn capture_notebook(app: *mut AppData, nb: *mut GtkNotebook) -> *mut TabTreeNode {
-    let node = tab_tree_notebook_new();
+unsafe fn capture_notebook(app: *mut AppData, nb: *mut GtkNotebook) -> Option<TabTreeNode> {
+    let mut node = tab_tree_notebook_new();
     let mut files = false;
     for p in 0..nb_pages(nb) {
         let page = nb_page(nb, p);
         if is_terminal(page) {
-            tab_tree_notebook_add(node, TAB_TREE_TERMINAL);
+            tab_tree_notebook_add(&mut node, TAB_TREE_TERMINAL);
         } else if !editor_page_layout_key(page).is_null() {
-            tab_tree_notebook_add(node, TAB_TREE_TOOL);
+            tab_tree_notebook_add(&mut node, TAB_TREE_TOOL);
         } else if !tab_of_page(app, page).is_null() || is_other(app, page) {
             files = true;
         }
     }
     if files {
-        let marker: c_uint = LAYOUT_EDITOR_FILES;
-        gl::g_array_prepend_vals((*node).tabs.cast(), (&marker as *const c_uint).cast(), 1);
+        node.tabs.insert(0, LAYOUT_EDITOR_FILES);
     }
-    if (*(*node).tabs).len == 0 {
-        tab_tree_free(node);
-        return null_mut();
-    }
-    node
+    (!node.tabs.is_empty()).then_some(node)
 }
 
 unsafe fn paned_frac(paned: *mut GtkWidget) -> f64 {
@@ -149,20 +144,20 @@ unsafe fn paned_frac(paned: *mut GtkWidget) -> f64 {
     }
 }
 
-unsafe fn capture_widget(app: *mut AppData, w: *mut GtkWidget) -> *mut TabTreeNode {
+unsafe fn capture_widget(app: *mut AppData, w: *mut GtkWidget) -> Option<TabTreeNode> {
     if w.is_null() {
-        return null_mut();
+        return None;
     }
     if is_notebook(w) {
         return capture_notebook(app, w.cast());
     }
     if !is_paned(w) {
-        return null_mut();
+        return None;
     }
     let first = capture_widget(app, gtk::gtk_paned_get_start_child(w.cast()));
     let second = capture_widget(app, gtk::gtk_paned_get_end_child(w.cast()));
     let vertical = gtk::gtk_orientable_get_orientation(w.cast()) == gtk::GTK_ORIENTATION_VERTICAL;
-    tab_tree_split_new(vertical as Gboolean, paned_frac(w), first, second)
+    tab_tree_split_new(vertical, paned_frac(w), first, second)
 }
 
 /// Shape of the current workspace's editor panel; "" when it is not shown
@@ -175,9 +170,7 @@ pub unsafe extern "C" fn editor_layout_capture(app: *mut AppData) -> *mut c_char
         return gl::g_strdup(c"".as_ptr());
     }
     let tree = capture_widget(app, gtk::gtk_widget_get_first_child((*app).editor_box));
-    let text = tab_tree_to_string(tree);
-    tab_tree_free(tree);
-    text
+    crate::glib::strdup(&tab_tree_to_string(tree.as_ref()))
 }
 
 /// The tool pages of nb (pane: its place) added to *text
@@ -198,11 +191,9 @@ unsafe fn capture_tools_widget(app: *mut AppData, w: *mut GtkWidget, pane: &mut 
         return;
     }
     if is_notebook(w) {
-        let node = capture_notebook(app, w.cast());
-        if !node.is_null() {
+        if capture_notebook(app, w.cast()).is_some() {
             capture_tools_of(w.cast(), *pane, text);
             *pane += 1;
-            tab_tree_free(node);
         }
         return;
     }
@@ -330,10 +321,7 @@ pub unsafe extern "C" fn editor_layout_file_count(app: *mut AppData) -> c_uint {
 /// # Safety
 /// `text` NULL or a string.
 pub unsafe extern "C" fn editor_layout_wanted_terminals(text: *const c_char) -> c_uint {
-    let tree = tab_tree_parse(text);
-    let n = tab_tree_terminal_count(tree);
-    tab_tree_free(tree);
-    n
+    tab_tree_terminal_count(tab_tree_parse(crate::glib::cstr(text).unwrap_or_default()).as_ref())
 }
 
 // ---------------------------------------------------------------------------
@@ -357,27 +345,28 @@ unsafe extern "C" fn free_frac(data: *mut c_void) {
 }
 
 /// Split nb as node describes; leaves gets the notebooks, nodes their descriptions
-unsafe fn build(app: *mut AppData, node: *const TabTreeNode, nb: *mut GtkNotebook, leaves: &mut Vec<*mut GtkNotebook>,
-                nodes: &mut Vec<*const TabTreeNode>) {
-    if (*node).is_notebook != FALSE {
+unsafe fn build<'a>(app: *mut AppData, node: Option<&'a TabTreeNode>, nb: *mut GtkNotebook,
+                    leaves: &mut Vec<*mut GtkNotebook>, nodes: &mut Vec<&'a TabTreeNode>) {
+    let Some(node) = node else { return };
+    if node.is_notebook {
         leaves.push(nb);
         nodes.push(node);
         return;
     }
-    let second = editor_notebook_split(app, nb, (*node).vertical);
+    let second = editor_notebook_split(app, nb, node.vertical as Gboolean);
     if second.is_null() {
-        build(app, (*node).first, nb, leaves, nodes);
+        build(app, node.first.as_deref(), nb, leaves, nodes);
         return;
     }
     let frac = gl::g_malloc(std::mem::size_of::<f64>()) as *mut f64;
-    *frac = (*node).frac;
+    *frac = node.frac;
     gobject::g_object_set_data_full(gtk::gtk_widget_get_parent(second).cast(), PANED_FRAC_KEY.as_ptr(), frac.cast(),
                                     Some(free_frac));
-    build(app, (*node).first, nb, leaves, nodes);
-    build(app, (*node).second, second.cast(), leaves, nodes);
+    build(app, node.first.as_deref(), nb, leaves, nodes);
+    build(app, node.second.as_deref(), second.cast(), leaves, nodes);
 }
 
-unsafe fn holds_files(node: *const TabTreeNode) -> bool {
+fn holds_files(node: &TabTreeNode) -> bool {
     tabs_of(node).iter().any(|&tab| tab != TAB_TREE_TERMINAL && tab != TAB_TREE_TOOL)
 }
 
@@ -427,12 +416,12 @@ unsafe fn assign_files(files: &[*mut EditorTab], ranks: &[c_uint], n_panes: usiz
 /// Gather every tab of the panel in root, split it as tree describes and
 /// place the tabs (see editor_layout_apply())
 #[allow(clippy::too_many_arguments)]
-unsafe fn rebuild(app: *mut AppData, tree: *const TabTreeNode, root: *mut GtkNotebook, files: &mut [*mut EditorTab],
+unsafe fn rebuild(app: *mut AppData, tree: &TabTreeNode, root: *mut GtkNotebook, files: &mut [*mut EditorTab],
                   ranks: &[c_uint], terms: &[*mut GtkWidget], others: &mut Vec<*mut GtkWidget>,
                   currents: &mut Vec<*mut GtkWidget>, mut focused: *mut EditorTab, spare: *mut gl::GPtrArray,
                   tools: *const c_char) {
     #[cfg(have_vte)]
-    let wanted = tab_tree_terminal_count(tree);
+    let wanted = tab_tree_terminal_count(Some(tree));
     #[cfg(not(have_vte))]
     let _ = terms;
 
@@ -463,7 +452,7 @@ unsafe fn rebuild(app: *mut AppData, tree: *const TabTreeNode, root: *mut GtkNot
     }
     let mut leaves = Vec::new();
     let mut nodes = Vec::new();
-    build(app, tree, root, &mut leaves, &mut nodes);
+    build(app, Some(tree), root, &mut leaves, &mut nodes);
 
     // The file tabs to the panes of files
     let mut file_panes: Vec<usize> = (0..leaves.len()).filter(|&i| holds_files(nodes[i])).collect();
@@ -594,9 +583,8 @@ pub unsafe extern "C" fn editor_layout_apply(app: *mut AppData, text: *const c_c
 /// strings, `spare` NULL or an array of referenced terminals.
 pub unsafe extern "C" fn editor_layout_apply_spare(app: *mut AppData, text: *const c_char, spare: *mut gl::GPtrArray,
                                                    tools: *const c_char) {
-    let tree = tab_tree_parse(text);
-    if tree.is_null() || app.is_null() || (*app).editor_box.is_null() {
-        tab_tree_free(tree);
+    let Some(tree) = tab_tree_parse(crate::glib::cstr(text).unwrap_or_default()) else { return };
+    if app.is_null() || (*app).editor_box.is_null() {
         return;
     }
     let focused = if !gl::g_list_find((*app).editors, (*app).last_focused_editor.cast()).is_null() {
@@ -644,19 +632,18 @@ pub unsafe extern "C" fn editor_layout_apply_spare(app: *mut AppData, text: *con
             }
         }
     }
-    let wanted = tab_tree_terminal_count(tree);
+    let wanted = tab_tree_terminal_count(Some(&tree));
     let root = if !files.is_empty() || !terms.is_empty() || !others.is_empty() || wanted > 0 {
         panel_root(app)
     } else {
         null_mut()
     };
     if !root.is_null() {
-        rebuild(app, tree, root, &mut files, &ranks, &terms, &mut others, &mut currents, focused, spare, tools);
+        rebuild(app, &tree, root, &mut files, &ranks, &terms, &mut others, &mut currents, focused, spare, tools);
     }
     for t in terms {
         gobject::g_object_unref(t.cast());
     }
-    tab_tree_free(tree);
 }
 
 #[path = "editor_snapshot.rs"]

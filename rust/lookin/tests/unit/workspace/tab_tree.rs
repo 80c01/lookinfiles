@@ -1,8 +1,7 @@
 //! tab_tree: the editor tabs of a workspace as text.
 
-use crate::support::{cstr, owned, Suite};
+use crate::support::Suite;
 use lookin::workspace::tab_tree::*;
-use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
     name: "tab_tree",
@@ -11,29 +10,13 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// workspace/tab_tree.rs
-const TAB_TREE_TERMINAL: u32 = u32::MAX;
 
-fn parse(text: &str) -> *mut TabTreeNode {
-    let t = cstr(text);
-    // SAFETY: a C string
-    unsafe { tab_tree_parse(t.as_ptr()) }
+fn parse(text: &str) -> Option<TabTreeNode> {
+    tab_tree_parse(text.as_bytes())
 }
 
-fn to_string(n: *const TabTreeNode) -> String {
-    // SAFETY: NULL or a tree; the text is handed over
-    unsafe { owned(tab_tree_to_string(n)) }.unwrap()
-}
-
-fn free(n: *mut TabTreeNode) {
-    // SAFETY: a tree of the case
-    unsafe { tab_tree_free(n) };
-}
-
-/// Tab i of a notebook (g_array_index(tabs, guint, i))
-fn tab(n: *const TabTreeNode, i: usize) -> u32 {
-    // SAFETY: a notebook with more than i tabs
-    unsafe { *((*(*n).tabs).data as *const u32).add(i) }
+fn to_string(n: Option<&TabTreeNode>) -> String {
+    String::from_utf8(tab_tree_to_string(n)).unwrap()
 }
 
 fn round_trip() {
@@ -47,62 +30,48 @@ fn round_trip() {
     ];
     for text in texts {
         let n = parse(text);
-        assert!(!n.is_null());
-        assert_eq!(to_string(n), text);
-        free(n);
+        assert!(n.is_some());
+        assert_eq!(to_string(n.as_ref()), text);
     }
 }
 
 fn fields() {
-    let n = parse("H:0.250([0*,2],[1!])");
-    assert!(!n.is_null());
-    // SAFETY: a live tree
-    unsafe {
-        assert!((*n).is_notebook == 0);
-        assert!((*n).vertical == 0);
-        assert!(((*n).frac - 0.25).abs() <= 1e-9);
-        assert!((*(*n).first).is_notebook != 0);
-        assert_eq!((*(*(*n).first).tabs).len, 2);
-        assert_eq!(tab((*n).first, 1), 2);
-        assert_eq!((*(*n).first).current, 0);
-        assert_eq!((*(*n).first).focused, -1);
-        assert_eq!((*(*n).second).current, -1);
-        assert_eq!((*(*n).second).focused, 0);
-    }
-    free(n);
+    let n = parse("H:0.250([0*,2],[1!])").unwrap();
+    assert!(!n.is_notebook);
+    assert!(!n.vertical);
+    assert!((n.frac - 0.25).abs() <= 1e-9);
+    let (first, second) = (n.first.as_deref().unwrap(), n.second.as_deref().unwrap());
+    assert!(first.is_notebook);
+    assert_eq!(first.tabs.len(), 2);
+    assert_eq!(first.tabs[1], 2);
+    assert_eq!(first.current, 0);
+    assert_eq!(first.focused, -1);
+    assert_eq!(second.current, -1);
+    assert_eq!(second.focused, 0);
     // A terminal tab
-    let n = parse("[0,t*]");
-    assert_eq!(tab(n, 1), TAB_TREE_TERMINAL);
-    // SAFETY: a live tree
-    assert_eq!(unsafe { (*n).current }, 1);
-    free(n);
+    let n = parse("[0,t*]").unwrap();
+    assert_eq!(n.tabs[1], TAB_TREE_TERMINAL);
+    assert_eq!(n.current, 1);
     // The fraction is clamped
-    let n = parse("V:1.5([0],[1])");
-    // SAFETY: a live tree
-    assert!((unsafe { (*n).frac } - 0.95).abs() <= 1e-9);
-    free(n);
+    let n = parse("V:1.5([0],[1])").unwrap();
+    assert!((n.frac - 0.95).abs() <= 1e-9);
 }
 
 fn build() {
-    // SAFETY: trees built and freed by the case
-    unsafe {
-        let a = tab_tree_notebook_new();
-        tab_tree_notebook_add(a, 3);
-        (*a).current = tab_tree_notebook_add(a, 1) as i32;
-        let b = tab_tree_notebook_new();
-        (*b).focused = tab_tree_notebook_add(b, 0) as i32;
-        let n = tab_tree_split_new(1, 0.6, a, b);
-        assert_eq!(to_string(n), "V:0.600([3,1*],[0!])");
-        free(n);
-        // A split with one side missing is that side
-        let a = tab_tree_notebook_new();
-        tab_tree_notebook_add(a, 0);
-        let n = tab_tree_split_new(0, 0.5, null_mut(), a);
-        assert!(n == a);
-        free(n);
-        assert!(tab_tree_split_new(0, 0.5, null_mut(), null_mut()).is_null());
-    }
-    assert_eq!(to_string(null()), "");
+    let mut a = tab_tree_notebook_new();
+    tab_tree_notebook_add(&mut a, 3);
+    a.current = tab_tree_notebook_add(&mut a, 1) as i32;
+    let mut b = tab_tree_notebook_new();
+    b.focused = tab_tree_notebook_add(&mut b, 0) as i32;
+    let n = tab_tree_split_new(true, 0.6, Some(a), Some(b));
+    assert_eq!(to_string(n.as_ref()), "V:0.600([3,1*],[0!])");
+    // A split with one side missing is that side
+    let mut a = tab_tree_notebook_new();
+    tab_tree_notebook_add(&mut a, 0);
+    let n = tab_tree_split_new(false, 0.5, None, Some(a.clone()));
+    assert!(n == Some(a));
+    assert!(tab_tree_split_new(false, 0.5, None, None).is_none());
+    assert_eq!(to_string(None), "");
 }
 
 fn invalid() {
@@ -111,21 +80,15 @@ fn invalid() {
         "[99999999999]", "T", "[tt]", "[t1]",
     ];
     for text in bad {
-        assert!(parse(text).is_null(), "{text}");
+        assert!(parse(text).is_none(), "{text}");
     }
-    // SAFETY: NULL is allowed
-    assert!(unsafe { tab_tree_parse(null()) }.is_null());
 }
 
 fn counts() {
-    // SAFETY: NULL, then a live tree
-    unsafe {
-        assert_eq!(tab_tree_notebook_count(null()), 0);
-        assert_eq!(tab_tree_terminal_count(null()), 0);
-        let n = parse("H:0.500([0,t],V:0.400([t,t*],[1]))");
-        assert!(!n.is_null());
-        assert_eq!(tab_tree_notebook_count(n), 3);
-        assert_eq!(tab_tree_terminal_count(n), 3);
-        free(n);
-    }
+    assert_eq!(tab_tree_notebook_count(None), 0);
+    assert_eq!(tab_tree_terminal_count(None), 0);
+    let n = parse("H:0.500([0,t],V:0.400([t,t*],[1]))");
+    assert!(n.is_some());
+    assert_eq!(tab_tree_notebook_count(n.as_ref()), 3);
+    assert_eq!(tab_tree_terminal_count(n.as_ref()), 3);
 }
