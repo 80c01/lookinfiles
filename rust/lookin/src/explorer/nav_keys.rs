@@ -1,8 +1,10 @@
 //! Navigation keys of the explorer and viewer panels in each global mode
 //! (explorer/nav_keys.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::gdk::{key, to_lower, ALT_MASK, CONTROL_MASK, SHIFT_MASK};
-use std::ffi::{c_char, c_int};
+use std::ffi::{c_int, CStr};
 
 /// NavStyle
 pub const NAV_STYLE_NOTEPAD: c_int = 0;
@@ -251,7 +253,8 @@ fn notepad_key(keyval: u32, state: u32) -> c_int {
     }
 }
 
-pub extern "C" fn nav_keys_ctrl_x(keyval: u32, state: u32) -> c_int {
+/// The second key of C-x in Emacs mode
+pub fn nav_keys_ctrl_x(keyval: u32, state: u32) -> c_int {
     if state & ALT_MASK != 0 {
         return CANCEL;
     }
@@ -320,18 +323,19 @@ pub fn lookup(style: c_int, prefix: c_int, keyval: u32, state: u32, next: &mut c
     }
 }
 
-/// # Safety
-/// `next_prefix` is NULL or valid.
-pub unsafe extern "C" fn nav_keys_lookup(style: c_int, prefix: c_int, keyval: u32, state: u32, next_prefix: *mut c_int) -> c_int {
+/// The action of a key in a navigation style; next_prefix (when given)
+/// gets the prefix the next key continues
+pub fn nav_keys_lookup(style: c_int, prefix: c_int, keyval: u32, state: u32, next_prefix: Option<&mut c_int>) -> c_int {
     let mut next = PREFIX_NONE;
     let a = lookup(style, prefix, keyval, state, &mut next);
-    if !next_prefix.is_null() {
-        *next_prefix = next;
+    if let Some(n) = next_prefix {
+        *n = next;
     }
     a
 }
 
-pub extern "C" fn nav_keys_search_lookup(style: c_int, keyval: u32, state: u32) -> c_int {
+/// The search bar key of a navigation style
+pub fn nav_keys_search_lookup(style: c_int, keyval: u32, state: u32) -> c_int {
     let mods = state & CTRL_ALT;
     let shift = state & SHIFT_MASK != 0;
     let enter = matches!(keyval, key::RETURN | key::KP_ENTER | key::ISO_ENTER);
@@ -356,11 +360,11 @@ pub extern "C" fn nav_keys_search_lookup(style: c_int, keyval: u32, state: u32) 
     }
 }
 
-pub extern "C" fn nav_style_name(style: c_int) -> *const c_char {
+/// The name of a navigation style
+pub fn nav_style_name(style: c_int) -> &'static CStr {
     match style {
         VIM => c"Vim",
         EMACS => c"Emacs",
         _ => c"Notepad",
     }
-    .as_ptr()
 }

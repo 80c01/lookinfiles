@@ -584,8 +584,8 @@ unsafe extern "C" fn on_key(_controller: *mut gtk::GtkEventControllerKey, keyval
     }
 }
 
-unsafe fn nav_keys_lookup_of(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType, next: *mut c_int) -> c_int {
-    nav::nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, next)
+unsafe fn nav_keys_lookup_of(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType, next: &mut c_int) -> c_int {
+    nav::nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, Some(next))
 }
 
 /// The mouse's back / forward buttons

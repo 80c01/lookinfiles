@@ -1355,7 +1355,7 @@ unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorMo
     // go through the Vim engine and the Emacs C-x prefix
     if (*tab).mode == EDITOR_MODE_VIM || (*tab).mode == EDITOR_MODE_NOTEPAD {
         let style = if (*tab).mode == EDITOR_MODE_VIM { VIM } else { NOTEPAD };
-        let action = nav_keys_lookup(style, PREFIX_NONE, keyval, state, null_mut());
+        let action = nav_keys_lookup(style, PREFIX_NONE, keyval, state, None);
         if action == TAB_NEXT || action == TAB_PREV {
             editor_modes_step_tab(tab, if action == TAB_NEXT { 1 } else { -1 });
             return TRUE;

@@ -1417,7 +1417,7 @@ unsafe fn handle_window_command(tab: *mut EditorTab, st: *mut EditorModeState, k
         }
     }
     let mut next: c_int = nav_keys::PREFIX_NONE;
-    let action = nav_keys::nav_keys_lookup(nav_keys::VIM, nav_keys::PREFIX_CTRL_W, keyval, state, &mut next);
+    let action = nav_keys::nav_keys_lookup(nav_keys::VIM, nav_keys::PREFIX_CTRL_W, keyval, state, Some(&mut next));
     if action == nav_keys::PENDING {
         return TRUE; // a modifier pressed alone
     }

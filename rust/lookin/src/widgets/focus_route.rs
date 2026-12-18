@@ -734,7 +734,7 @@ unsafe extern "C" fn on_notebook_key(ctrl: *mut gtk::GtkEventControllerKey, keyv
         return FALSE;
     }
     let mut next = nav_keys::PREFIX_NONE;
-    let action = nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, &mut next);
+    let action = nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, Some(&mut next));
     (*app).nav_prefix = next;
     match action {
         nav_keys::PENDING => TRUE,
@@ -828,7 +828,7 @@ unsafe extern "C" fn on_list_key(controller: *mut gtk::GtkEventControllerKey, ke
     let app = (*ln).app;
     let list = gtk::gtk_event_controller_get_widget(controller.cast());
     let mut next = nav_keys::PREFIX_NONE;
-    let action = nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, &mut next);
+    let action = nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, Some(&mut next));
     (*app).nav_prefix = next;
     if action != nav_keys::RECENTER && action != nav_keys::PENDING && !is_modifier_key(keyval) {
         (*app).nav_recenter_step = 0;

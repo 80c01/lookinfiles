@@ -474,7 +474,7 @@ pub(super) unsafe extern "C" fn on_list_key(_ctrl: *mut gtk::GtkEventControllerK
         None => nav_keys::NOTEPAD,
     };
     let mut next = nav_keys::PREFIX_NONE;
-    let action = nav_keys_lookup(style, (*p).prefix, keyval, state, &mut next);
+    let action = nav_keys_lookup(style, (*p).prefix, keyval, state, Some(&mut next));
     (*p).prefix = next;
     if action != nav_keys::RECENTER && action != nav_keys::PENDING {
         (*p).recenter_step = 0;

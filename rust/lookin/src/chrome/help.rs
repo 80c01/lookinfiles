@@ -501,7 +501,7 @@ unsafe fn fill_help_panel(app: *mut AppData, panel: *mut Widget) {
     let query = if !filter.is_null() { gtk::gtk_editable_get_text(filter.cast()) } else { c"".as_ptr() };
     let style = app_nav_style(app);
     // TRANSLATORS: %s is Notepad, Vim or Emacs
-    let mode = crate::glib::g_strdup_printf(tr_static("(%s mode)"), nav_style_name(style));
+    let mode = crate::glib::g_strdup_printf(tr_static("(%s mode)"), nav_style_name(style).as_ptr());
     let title = gffi::g_markup_printf_escaped(c"<b>%s</b> %s".as_ptr(), tr_static("Keyboard Shortcuts"), mode);
     gffi::g_free(mode.cast());
     gtk::gtk_label_set_markup(title_label.cast(), title);
@@ -650,7 +650,7 @@ pub unsafe extern "C" fn on_help_key_press(_controller: *mut gtk::GtkEventContro
         }
         return FALSE; // typed into the field
     }
-    let action = nav_keys_lookup(app_nav_style(app), NAV_PREFIX_NONE, keyval, state, null_mut());
+    let action = nav_keys_lookup(app_nav_style(app), NAV_PREFIX_NONE, keyval, state, None);
     if action == SEARCH || action == SEARCH_BACKWARD {
         let filter = data_of((*app).help_window, c"help-filter");
         gtk::gtk_widget_grab_focus(filter);

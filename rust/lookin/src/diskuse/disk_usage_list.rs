@@ -396,7 +396,7 @@ unsafe extern "C" fn on_key(_controller: *mut gtk::GtkEventControllerKey, keyval
         return 1;
     }
     let mut next = NAV_PREFIX_NONE;
-    match nav_keys_lookup(app_nav_style((*dl).app), NAV_PREFIX_NONE, keyval, state, &mut next) {
+    match nav_keys_lookup(app_nav_style((*dl).app), NAV_PREFIX_NONE, keyval, state, Some(&mut next)) {
         NAV_FORWARD => {
             let r = selected_row(dl);
             if !r.is_null() && row_of(r).kind == RowKind::Dir {

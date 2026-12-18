@@ -54,8 +54,7 @@ use lookin::explorer::nav_keys::{NAV_SEARCH_KEY_ACCEPT, NAV_SEARCH_KEY_CANCEL, N
                                  NAV_SEARCH_KEY_PREV};
 
 fn lk(style: c_int, prefix: c_int, keyval: c_int, state: u32, next: Option<&mut c_int>) -> c_int {
-    // SAFETY: next is NULL or an out pointer
-    unsafe { nav_keys_lookup(style, prefix, keyval as u32, state, next.map_or(std::ptr::null_mut(), |n| n as *mut c_int)) }
+    nav_keys_lookup(style, prefix, keyval as u32, state, next)
 }
 
 fn look(style: c_int, keyval: c_int, state: u32) -> c_int {

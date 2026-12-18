@@ -385,7 +385,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
         let ctrl_w = state & (CONTROL | ALT | SHIFT) == CONTROL && gdk_keyval_to_lower(keyval) == GDK_KEY_w as c_uint;
         if ctrl_w || (*app).nav_prefix == NAV_PREFIX_CTRL_W {
             let mut next = NAV_PREFIX_NONE;
-            let action = nav_keys_lookup(NAV_STYLE_VIM, (*app).nav_prefix, keyval, state, &mut next);
+            let action = nav_keys_lookup(NAV_STYLE_VIM, (*app).nav_prefix, keyval, state, Some(&mut next));
             (*app).nav_prefix = next;
             match action {
                 NAV_PANEL_NEXT | NAV_PANEL_PREV | NAV_TAB_CLOSE | NAV_TAB_NEXT | NAV_TAB_PREV => {
@@ -454,7 +454,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     }
 
     // Quick open: Emacs C-x C-f in the explorer, the viewer and the list pages
-    if info.nav_keys != FALSE && nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, null_mut()) == NAV_QUICK_OPEN {
+    if info.nav_keys != FALSE && nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, None) == NAV_QUICK_OPEN {
         (*app).nav_prefix = NAV_PREFIX_NONE;
         quick_open_show(app);
         return TRUE;
@@ -462,7 +462,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
 
     // Symbols of the project: Emacs M-g s in the explorer, the viewer and the list pages
     if info.nav_keys != FALSE
-       && nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, null_mut()) == NAV_WORKSPACE_SYMBOLS
+       && nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, None) == NAV_WORKSPACE_SYMBOLS
     {
         (*app).nav_prefix = NAV_PREFIX_NONE;
         code_workspace_symbols_show(app, null_mut(), None);
@@ -472,7 +472,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // Navigation keys of the global mode go to the explorer, the viewer and
     // the list pages (Emacs C-s / C-r search there, Vim Ctrl+W starts a
     // window command)
-    if info.nav_keys != FALSE && nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, null_mut()) != NAV_NONE {
+    if info.nav_keys != FALSE && nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, None) != NAV_NONE {
         return FALSE;
     }
 

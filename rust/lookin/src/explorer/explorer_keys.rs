@@ -485,7 +485,7 @@ pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventContro
 
     let prefix = (*app).nav_prefix;
     let mut next = nav::PREFIX_NONE;
-    let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, &mut next);
+    let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
     if prefix == nav::PREFIX_CTRL_X || prefix == nav::PREFIX_CTRL_W || prefix == nav::PREFIX_META_G {

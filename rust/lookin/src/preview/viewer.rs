@@ -171,7 +171,7 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
     if prefix == nav_keys::PREFIX_CTRL_X || prefix == nav_keys::PREFIX_CTRL_W || prefix == nav_keys::PREFIX_META_G {
         let mut next = nav_keys::PREFIX_NONE;
-        let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, &mut next);
+        let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
         (*app).nav_prefix = next;
         run_viewer_nav(app, action);
         return TRUE;
@@ -221,7 +221,7 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
     }
 
     let mut next = nav_keys::PREFIX_NONE;
-    let action = nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, &mut next);
+    let action = nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, Some(&mut next));
     (*app).nav_prefix = next;
     match action {
         nav_keys::NONE => {}

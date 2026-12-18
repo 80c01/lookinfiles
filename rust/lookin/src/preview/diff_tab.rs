@@ -834,7 +834,7 @@ unsafe extern "C" fn on_key_pressed(_ctrl: *mut gtk::GtkEventControllerKey, keyv
     // Panel/tab navigation keys from the global mode
     let style = app_nav_style((*dt).app);
     let mut next_pref = PREFIX_NONE;
-    let act = nav_keys_lookup(style, (*dt).nav_prefix, keyval, state, &mut next_pref);
+    let act = nav_keys_lookup(style, (*dt).nav_prefix, keyval, state, Some(&mut next_pref));
     (*dt).nav_prefix = next_pref;
     if act == PENDING {
         return glib::GTRUE;
