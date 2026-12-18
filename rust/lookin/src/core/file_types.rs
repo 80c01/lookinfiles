@@ -83,7 +83,7 @@ pub const SNIFF_BYTES: usize = 4096;
 
 /// The extension of name (after its last dot, a dot-file's leading dot not
 /// counted), "" for none
-fn ext_of(name: &[u8]) -> &[u8] {
+pub fn ext_of(name: &[u8]) -> &[u8] {
     match name.iter().rposition(|&c| c == b'.') {
         Some(dot) if dot > 0 => &name[dot + 1..],
         _ => b"",

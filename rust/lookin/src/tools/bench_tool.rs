@@ -17,7 +17,7 @@
 //! row, listing included), BENCH_SLIDES_MS (preview of the presentation).
 
 use crate::glib;
-use crate::explorer::dir_scan::{dir_scan_node_free, dir_scan_read, DirScanEntry, SORT_DATE, SORT_EXT, SORT_NAME, SORT_SIZE};
+use crate::explorer::dir_scan::{dir_scan_read, DirScanNode, SORT_DATE, SORT_EXT, SORT_NAME, SORT_SIZE};
 use crate::explorer::explorer_row::{
     explorer_row_append, explorer_row_insert_rows, explorer_row_new_child, explorer_row_new_root, explorer_row_set_badge,
     explorer_row_set_glyph, explorer_row_set_icon_name, explorer_row_set_loaded,
@@ -99,13 +99,9 @@ fn time_scan(dir: &CStr, sort: i32) -> (f64, u32) {
     let mut entries = 0;
     for slot in &mut t {
         let start = Instant::now();
-        // SAFETY: a C string; no expanded table, no cancellable
-        let node = unsafe { dir_scan_read(dir.as_ptr(), 0, sort, null_mut(), null_mut()) };
+        let node = dir_scan_read(dir.to_bytes(), false, sort, None, None);
         *slot = start.elapsed().as_secs_f64() * 1000.0;
-        // SAFETY: the node of the call, or NULL
-        entries = unsafe { if node.is_null() || (*node).entries.is_null() { 0 } else { (*(*node).entries).len } };
-        // SAFETY: the node of the call
-        unsafe { dir_scan_node_free(node) };
+        entries = node.entries.len() as u32;
     }
     t.sort_by(f64::total_cmp);
     (t[RUNS / 2], entries)
@@ -115,22 +111,20 @@ fn time_scan(dir: &CStr, sort: i32) -> (f64, u32) {
 ///
 /// # Safety
 /// `root` is a root row, `node` a listing of dir_scan_read().
-unsafe fn make_rows(root: *mut c_void, node: *const crate::explorer::dir_scan::DirScanNode) {
+unsafe fn make_rows(root: *mut c_void, node: &DirScanNode) {
     unsafe {
-        let entries = (*node).entries;
-        let n = (*entries).len;
         let rows = glib::g_ptr_array_new_with_free_func(Some(glib::g_object_unref));
-        for i in 0..n as usize {
-            let e = &*((*entries).data as *const DirScanEntry).add(i);
-            let full = gffi::g_build_filename((*node).dirname, e.name, null_mut::<c_void>());
-            let kind = if e.is_dir != 0 { c"dir" } else { c"file" };
-            let row = explorer_row_new_child(root.cast(), e.is_dir, kind.as_ptr(), e.name, e.name, full);
-            if e.is_dir != 0 {
+        for e in &node.entries {
+            let name = e.name.as_ptr();
+            let full = gffi::g_build_filename(node.dirname.as_ptr(), name, null_mut::<c_void>());
+            let kind = if e.is_dir { c"dir" } else { c"file" };
+            let row = explorer_row_new_child(root.cast(), e.is_dir.into(), kind.as_ptr(), name, name, full);
+            if e.is_dir {
                 explorer_row_set_glyph(row, c"folder".as_ptr());
                 explorer_row_set_loaded(row, 0);
                 explorer_row_append(row, c"-".as_ptr(), c"".as_ptr(), c"...".as_ptr(), c"".as_ptr());
             } else {
-                explorer_row_set_icon_name(row, e.name);
+                explorer_row_set_icon_name(row, name);
             }
             explorer_row_set_badge(row, c"".as_ptr());
             glib::g_ptr_array_add(rows, row.cast());
@@ -158,18 +152,16 @@ fn bench_scan(dir: &Path, n: u32) -> i32 {
     }
 
     let heap0 = heap_bytes();
-    // SAFETY: a C string; no expanded table, no cancellable
-    let node = unsafe { dir_scan_read(cdir.as_ptr(), 0, SORT_NAME, null_mut(), null_mut()) };
+    let node = dir_scan_read(cdir.to_bytes(), false, SORT_NAME, None, None);
     let heap_listing = heap_bytes();
     // SAFETY: a new root row
     let root = unsafe { explorer_row_new_root() };
     let start = Instant::now();
     // SAFETY: the root and the listing just made
-    unsafe { make_rows(root.cast(), node) };
+    unsafe { make_rows(root.cast(), &node) };
     let rows_ms = start.elapsed().as_secs_f64() * 1000.0;
     let heap_rows = heap_bytes();
-    // SAFETY: the listing just made
-    let count = unsafe { (*(*node).entries).len };
+    let count = node.entries.len() as u32;
     let per = |bytes: i64| if count > 0 { bytes as f64 / f64::from(count) } else { 0.0 };
     let (listing_bytes, row_bytes) = (per(heap_listing - heap0), per(heap_rows - heap_listing));
     println!("  rows               {rows_ms:>8.1} ms  ({count} rows)");
@@ -178,11 +170,9 @@ fn bench_scan(dir: &Path, n: u32) -> i32 {
         listing_bytes + row_bytes
     );
     let start = Instant::now();
-    // SAFETY: the root row and the listing, each freed once
-    unsafe {
-        glib::g_object_unref(root.cast());
-        dir_scan_node_free(node);
-    }
+    // SAFETY: the root row, freed once
+    unsafe { glib::g_object_unref(root.cast()) };
+    drop(node);
     println!("  free               {:>8.1} ms", start.elapsed().as_secs_f64() * 1000.0);
 
     // Budgets scale with the number of entries

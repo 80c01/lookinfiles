@@ -12,7 +12,7 @@ use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_progra
 use lookin::core::vfs::*;
 use lookin::core::vfs_cache::{vfs_cache_copy, vfs_cache_dir, vfs_cache_trim};
 use lookin::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, vfs_watch_poll, vfs_watch_stamp};
-use lookin::explorer::dir_scan::{dir_scan_node_free, dir_scan_read, DirScanEntry};
+use lookin::explorer::dir_scan::dir_scan_read;
 use lookin::preview::preview_cache::FileStamp;
 use lookin::preview::preview_source::{preview_source_local, preview_source_stamp, PreviewSource};
 use std::cell::Cell;
@@ -367,10 +367,6 @@ fn threads() {
     let _ = std::fs::remove_file(&sock);
 }
 
-unsafe fn scan_entry<'a>(node: *mut lookin::explorer::dir_scan::DirScanNode, i: usize) -> &'a DirScanEntry {
-    unsafe { &*((*(*node).entries).data as *const DirScanEntry).add(i) }
-}
-
 /// The explorer's listing: over SFTP while the master is open, else
 /// unreadable, never the local folder the machine is seen at (here with
 /// other files)
@@ -392,29 +388,23 @@ fn dir_scan() {
     mount(m, &remote);
 
     let mc = c(&mnt);
-    // SAFETY: the nodes of the case
-    unsafe {
-        let node = dir_scan_read(mc.as_ptr(), 0, DIR_SCAN_SORT_NAME, null_mut(), null_mut());
-        assert_eq!((*node).unreadable, 0);
-        assert_eq!((*(*node).entries).len, 3); // no .hidden
-        assert_eq!(s(scan_entry(node, 0).name), Some("zdir")); // folders first
-        assert!(scan_entry(node, 0).is_dir != 0);
-        assert_eq!(s(scan_entry(node, 1).name), Some("a.txt"));
-        assert_eq!(scan_entry(node, 1).size, 1);
-        dir_scan_node_free(node);
+    let node = dir_scan_read(mc.to_bytes(), false, DIR_SCAN_SORT_NAME, None, None);
+    assert!(!node.unreadable);
+    assert_eq!(node.entries.len(), 3); // no .hidden
+    assert_eq!(node.entries[0].name.to_str().ok(), Some("zdir")); // folders first
+    assert!(node.entries[0].is_dir);
+    assert_eq!(node.entries[1].name.to_str().ok(), Some("a.txt"));
+    assert_eq!(node.entries[1].size, 1);
 
-        let missing = c(&mnt.join("missing"));
-        let node = dir_scan_read(missing.as_ptr(), 0, DIR_SCAN_SORT_NAME, null_mut(), null_mut());
-        assert!((*node).unreadable != 0);
-        dir_scan_node_free(node);
+    let missing = c(&mnt.join("missing"));
+    let node = dir_scan_read(missing.to_bytes(), false, DIR_SCAN_SORT_NAME, None, None);
+    assert!(node.unreadable);
 
-        let _ = std::fs::remove_file(&sock); // no master (and a new connection): unreadable, never the local folder
-        unmount(m);
-        mount(m, &remote);
-        let node = dir_scan_read(mc.as_ptr(), 0, DIR_SCAN_SORT_NAME, null_mut(), null_mut());
-        assert!((*node).unreadable != 0);
-        dir_scan_node_free(node);
-    }
+    let _ = std::fs::remove_file(&sock); // no master (and a new connection): unreadable, never the local folder
+    unmount(m);
+    mount(m, &remote);
+    let node = dir_scan_read(mc.to_bytes(), false, DIR_SCAN_SORT_NAME, None, None);
+    assert!(node.unreadable);
     unmount(m);
 }
 

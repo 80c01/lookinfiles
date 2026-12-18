@@ -12,8 +12,8 @@ use crate::core::app_types::AppData;
 use crate::core::profile;
 use crate::core::vfs::vfs_is_remote;
 use crate::explorer::archive_tree::archive_tree_handle_row_toggled;
-use crate::explorer::dir_scan::{dir_scan_add_self, dir_scan_collect_expand_all, dir_scan_is_self, dir_scan_node_free,
-                                dir_scan_read, dir_scan_read_async, dir_scan_read_finish, DirScanEntry, DirScanNode};
+use crate::explorer::dir_scan::{dir_scan_add_self, dir_scan_collect_expand_all, dir_scan_is_self, dir_scan_read,
+                                dir_scan_read_async, DirScanEntry, DirScanNode, PathSet};
 use crate::explorer::explorer_row::{explorer_row_append, explorer_row_child, explorer_row_insert_rows, explorer_row_is,
                                     explorer_row_n_children, explorer_row_new_child, explorer_row_remove_at,
                                     explorer_row_remove_children, explorer_row_set_badge, explorer_row_set_glyph,
@@ -292,42 +292,52 @@ unsafe fn append_placeholder(parent: Row, name: *const c_char, label: *const c_c
     explorer_row_append(parent, c"-".as_ptr(), name, label, path);
 }
 
-unsafe fn entry(node: *const DirScanNode, i: c_uint) -> *const DirScanEntry {
-    ((*(*node).entries).data as *const DirScanEntry).add(i as usize)
+unsafe fn entry<'a>(node: *const DirScanNode, i: c_uint) -> &'a DirScanEntry {
+    &(*node).entries[i as usize]
 }
 
 unsafe fn n_entries(node: *const DirScanNode) -> c_uint {
-    (*(*node).entries).len
+    (*node).entries.len() as c_uint
 }
 
 /// Expanded level of the folder entry i of node, NULL if it was not expanded
 unsafe fn entry_child_node(node: *const DirScanNode, i: c_uint) -> *const DirScanNode {
-    let children = (*node).children;
-    if !children.is_null() && i < (*children).len {
-        *(*children).pdata.add(i as usize) as *const DirScanNode
-    } else {
-        null()
+    (*node).child(i as usize).map_or(null(), |c| c as *const DirScanNode)
+}
+
+/// The paths of a set of C strings (NULL: None)
+unsafe fn path_set(table: *mut gffi::GHashTable) -> Option<PathSet> {
+    if table.is_null() {
+        return None;
     }
+    let mut set = PathSet::new();
+    let mut iter: gffi::GHashTableIter = std::mem::zeroed();
+    let mut key: gffi::gpointer = null_mut();
+    gffi::g_hash_table_iter_init(&mut iter, table);
+    while gffi::g_hash_table_iter_next(&mut iter, &mut key, null_mut()) != FALSE {
+        set.insert(bytes(key as *const c_char).to_vec());
+    }
+    Some(set)
 }
 
 /// Canonical path of entry i (node->dirname is canonical, a name has no
 /// '/'; the "." entry is the directory itself). Caller frees.
 unsafe fn entry_path(node: *const DirScanNode, i: c_uint) -> *mut c_char {
-    let name = (*entry(node, i)).name;
-    if dir_scan_is_self(name) != FALSE {
-        return gffi::g_strdup((*node).dirname);
+    let name = &entry(node, i).name;
+    if dir_scan_is_self(name.to_bytes()) {
+        return gffi::g_strdup((*node).dirname.as_ptr());
     }
-    gffi::g_build_filename((*node).dirname, name, null::<c_char>())
+    gffi::g_build_filename((*node).dirname.as_ptr(), name.as_ptr(), null::<c_char>())
 }
 
 /// The "." row of the top level, standing for the directory shown
 pub(crate) unsafe fn row_is_self(row: Row) -> bool {
-    !row.is_null() && is(row, c"dir") && dir_scan_is_self((*row).name) != FALSE
+    !row.is_null() && is(row, c"dir") && dir_scan_is_self(bytes((*row).name))
 }
 
 /// The top level listing of the files view: with its "." entry when the
 /// hidden entries are shown
-unsafe fn add_self_entry(node: *mut DirScanNode, show_hidden: Gboolean) {
+fn add_self_entry(node: &mut DirScanNode, show_hidden: Gboolean) {
     if show_hidden != FALSE {
         dir_scan_add_self(node);
     }
@@ -336,22 +346,23 @@ unsafe fn add_self_entry(node: *mut DirScanNode, show_hidden: Gboolean) {
 /// The row of entry i of node, made for parent but not added to it (new
 /// reference), with its expanded levels below it
 unsafe fn make_entry_row(parent: Row, app: *mut AppData, node: *const DirScanNode, i: c_uint) -> Row {
-    let e = &*entry(node, i);
+    let e = entry(node, i);
+    let name = e.name.as_ptr();
     let child_node = entry_child_node(node, i);
     let can_full = entry_path(node, i);
     let b = if app.is_null() { null() } else { git_state_badge((*app).git_state.cast(), can_full) };
     let git_badge = if b.is_null() { c"".as_ptr() } else { b };
     let row;
-    if e.is_dir != FALSE && dir_scan_is_self(e.name) != FALSE {
+    if e.is_dir && dir_scan_is_self(e.name.to_bytes()) {
         // The directory shown: no expander (its rows are the level itself)
-        row = explorer_row_new_child(parent, FALSE, c"dir".as_ptr(), e.name, e.name, can_full);
+        row = explorer_row_new_child(parent, FALSE, c"dir".as_ptr(), name, name, can_full);
         explorer_row_set_glyph(row, c"folder".as_ptr());
         explorer_row_set_badge(row, git_badge);
         explorer_row_set_loaded(row, TRUE);
-    } else if e.is_dir != FALSE {
+    } else if e.is_dir {
         // Bare names: the tree draws the icons (explorer_tree.c)
         let is_expanded = !child_node.is_null();
-        row = explorer_row_new_child(parent, TRUE, c"dir".as_ptr(), e.name, e.name, can_full);
+        row = explorer_row_new_child(parent, TRUE, c"dir".as_ptr(), name, name, can_full);
         explorer_row_set_glyph(row, c"folder".as_ptr());
         explorer_row_set_badge(row, git_badge);
         explorer_row_set_loaded(row, is_expanded as Gboolean);
@@ -362,11 +373,11 @@ unsafe fn make_entry_row(parent: Row, app: *mut AppData, node: *const DirScanNod
         }
     } else {
         let is_buf = !app.is_null() && (*app).sidebar_view == SIDEBAR_VIEW_NOTES;
-        let as_archive = !is_buf && archive_extract_can_browse(crate::glib::cstr(e.name).unwrap_or_default());
+        let as_archive = !is_buf && archive_extract_can_browse(e.name.to_bytes());
         row = explorer_row_new_child(parent, as_archive as Gboolean,
-                                     if is_buf { c"buffer".as_ptr() } else { c"file".as_ptr() }, e.name, e.name,
+                                     if is_buf { c"buffer".as_ptr() } else { c"file".as_ptr() }, name, name,
                                      can_full);
-        explorer_row_set_icon_name(row, e.name);
+        explorer_row_set_icon_name(row, name);
         if as_archive {
             // Rows start loaded: the first expansion must list the archive
             explorer_row_set_loaded(row, FALSE);
@@ -417,10 +428,10 @@ unsafe fn apply_dir_node_to_rows(parent: Row, app: *mut AppData, node: *const Di
     if node.is_null() {
         return;
     }
-    if (*node).unreadable != FALSE {
+    if (*node).unreadable {
         append_placeholder(parent, c"(cannot read directory)".as_ptr(),
                            if top { tr_static("(cannot read directory)") } else { tr_static("  (cannot read directory)") },
-                           (*node).dirname);
+                           (*node).dirname.as_ptr());
         return;
     }
     if n_entries(node) == 0 && !top {
@@ -435,20 +446,19 @@ unsafe fn apply_dir_node_to_rows(parent: Row, app: *mut AppData, node: *const Di
 
 /// Read one directory level into parent's children
 unsafe fn populate_level(parent: Row, app: *mut AppData, dirname: *const c_char, show_hidden: Gboolean, sort_mode: c_int) {
-    let exp = if app.is_null() { null_mut() } else { (*app).expanded_paths };
+    let exp = if app.is_null() { None } else { path_set((*app).expanded_paths.cast()) };
     let start = profile::start();
-    let node = dir_scan_read(dirname, show_hidden, sort_mode, exp.cast(), null_mut());
+    let mut node = dir_scan_read(bytes(dirname), show_hidden != FALSE, sort_mode, exp.as_ref(), None);
     if (*parent).is_root != FALSE {
-        add_self_entry(node, show_hidden);
+        add_self_entry(&mut node, show_hidden);
     }
     profile::done(start, || {
-        let n = if !node.is_null() && !(*node).entries.is_null() { n_entries(node) } else { 0 };
+        let n = node.entries.len();
         [b"scan ", bytes(dirname), format!(": {n} entries (UI thread)").as_bytes()].concat()
     });
     let start = profile::start();
-    apply_dir_node_to_rows(parent, app, node);
+    apply_dir_node_to_rows(parent, app, &node);
     profile::done(start, || [b"rows ", bytes(dirname)].concat());
-    dir_scan_node_free(node);
 }
 
 /// Fill the tree with a directory listing, synchronously (start-up); the
@@ -490,8 +500,8 @@ struct MergeResult {
 
 /// The row shows entry i of node (same kind, name and path)
 unsafe fn row_shows_entry(row: Row, node: *const DirScanNode, i: c_uint) -> bool {
-    let e = &*entry(node, i);
-    if !is(row, if e.is_dir != FALSE { c"dir" } else { c"file" }) || !same((*row).name, e.name) {
+    let e = entry(node, i);
+    if !is(row, if e.is_dir { c"dir" } else { c"file" }) || !same((*row).name, e.name.as_ptr()) {
         return false;
     }
     let path = entry_path(node, i);
@@ -517,8 +527,7 @@ unsafe fn rebuild_level(app: *mut AppData, parent: Row, node: *const DirScanNode
 unsafe fn merge_level(app: *mut AppData, parent: Row, node: *const DirScanNode, out: &mut MergeResult) {
     let n_old = explorer_row_n_children(parent);
     let listable = !node.is_null()
-        && (*node).unreadable == FALSE
-        && !(*node).entries.is_null()
+        && !(*node).unreadable
         && (n_entries(node) > 0 || (*parent).is_root != FALSE);
     let first = explorer_row_child(parent, 0);
     if !listable || (!first.is_null() && is(first, c"-")) {
@@ -529,7 +538,7 @@ unsafe fn merge_level(app: *mut AppData, parent: Row, node: *const DirScanNode, 
     // name -> entry index (a name twice: the last one, as the C's table)
     let mut index: HashMap<&[u8], c_uint> = HashMap::new();
     for i in 0..n_new {
-        index.insert(bytes((*entry(node, i)).name), i);
+        index.insert(entry(node, i).name.to_bytes(), i);
     }
     // Plan: which rows stay (in the entries' order)
     let mut kept: Vec<i64> = Vec::with_capacity(n_old as usize); // entry index of each row, -1 when it goes
@@ -621,28 +630,26 @@ unsafe fn merge_scan(app: *mut AppData, root_node: *const DirScanNode) {
 struct LevelRead {
     app: *mut AppData,
     row: Row,
-    /// profile_start()
+    /// profile::start()
     start_us: i64,
 }
 
 /// Level of an expanded folder read: shown if the row still waits for it
 /// (not collapsed, rescanned or dropped with the tree meanwhile)
-unsafe extern "C" fn on_level_read(_source: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let lr = Box::from_raw(data as *mut LevelRead);
+unsafe fn on_level_read(lr: LevelRead, node: Option<DirScanNode>) {
     let app = lr.app;
     let row = lr.row;
-    let node = dir_scan_read_finish(res);
     profile::done(lr.start_us, || {
-        let n = if !node.is_null() && !(*node).entries.is_null() { n_entries(node) } else { 0 };
+        let n = node.as_ref().map_or(0, |n| n.entries.len());
         [b"expand ", bytes((*row).path), format!(": {n} entries (scan, worker)").as_bytes()].concat()
     });
     let start = profile::start();
-    if !node.is_null()
-        && (*row).loaded == FALSE
+    if let Some(node) = node.as_ref().filter(|_| {
+        (*row).loaded == FALSE
         && (*app).sidebar_view == SIDEBAR_VIEW_FILES
         && explorer_tree_contains((*app).tree, row) != FALSE
         && explorer_tree_is_expanded((*app).tree, row) != FALSE
-    {
+    }) {
         explorer_row_remove_children(row);
         apply_dir_node_to_rows(row, app, node);
         explorer_row_set_loaded(row, TRUE);
@@ -652,7 +659,6 @@ unsafe extern "C" fn on_level_read(_source: *mut c_void, res: *mut c_void, data:
         sync_directory_monitors(app);
         profile::done(start, || [b"expand ", bytes((*row).path), b" (rows)"].concat());
     }
-    dir_scan_node_free(node);
     gobject::g_object_unref(row.cast());
 }
 
@@ -666,9 +672,11 @@ unsafe fn on_dir_expanded(app: *mut AppData, row: Row) {
         }
     }
     if (*row).loaded == FALSE && *(*row).path != 0 {
-        let lr = Box::new(LevelRead { app, row: gobject::g_object_ref(row.cast()).cast(), start_us: profile::start() });
-        dir_scan_read_async((*row).path, (*app).show_hidden, (*app).sort_mode, (*app).expanded_paths.cast(),
-                            Some(on_level_read), Box::into_raw(lr).cast());
+        let lr = LevelRead { app, row: gobject::g_object_ref(row.cast()).cast(), start_us: profile::start() };
+        // SAFETY: the app outlives the read; the row is referenced until it ends
+        let ready = Box::new(move |node| unsafe { on_level_read(lr, node) });
+        dir_scan_read_async(bytes((*row).path), (*app).show_hidden != FALSE, (*app).sort_mode,
+                            path_set((*app).expanded_paths.cast()), ready);
     }
 }
 
@@ -727,10 +735,10 @@ struct DirScanTaskData {
     dirname: *mut c_char,
     show_hidden: Gboolean,
     sort_mode: c_int,
-    expanded_snapshot: *mut gffi::GHashTable,
+    expanded_snapshot: PathSet,
     select_path: *mut c_char,
     select_name: *mut c_char,
-    root_node: *mut DirScanNode,
+    root_node: Option<DirScanNode>,
     /// workspace switch or reveal: preview the restored selection
     refresh_preview: bool,
     /// check of rows already shown: keep their selection and preview
@@ -745,27 +753,8 @@ unsafe extern "C" fn dir_scan_task_data_free(data: *mut c_void) {
     }
     let td = Box::from_raw(data as *mut DirScanTaskData);
     gffi::g_free(td.dirname.cast());
-    if !td.expanded_snapshot.is_null() {
-        gffi::g_hash_table_destroy(td.expanded_snapshot);
-    }
     gffi::g_free(td.select_path.cast());
     gffi::g_free(td.select_name.cast());
-    dir_scan_node_free(td.root_node);
-}
-
-unsafe fn clone_string_set(src: *mut gffi::GHashTable) -> *mut gffi::GHashTable {
-    let copy: *mut gffi::GHashTable =
-        crate::glib::g_hash_table_new_full(crate::glib::g_str_hash, crate::glib::g_str_equal, Some(crate::glib::g_free), None)
-            .cast();
-    if !src.is_null() {
-        let mut iter: gffi::GHashTableIter = std::mem::zeroed();
-        let mut key: gffi::gpointer = null_mut();
-        gffi::g_hash_table_iter_init(&mut iter, src);
-        while gffi::g_hash_table_iter_next(&mut iter, &mut key, null_mut()) != FALSE {
-            gffi::g_hash_table_add(copy, gffi::g_strdup(key as *const c_char).cast());
-        }
-    }
-    copy
 }
 
 unsafe extern "C" fn dir_scan_thread_func(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
@@ -774,12 +763,15 @@ unsafe extern "C" fn dir_scan_thread_func(task: *mut gio::GTask, _source: *mut g
     if gio::g_task_return_error_if_cancelled(task) != FALSE {
         return;
     }
+    let cancellable: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+    let show_hidden = td.show_hidden != FALSE;
     if td.expand_all {
-        dir_scan_collect_expand_all(td.dirname, td.show_hidden, EXPAND_ALL_MAX_ROWS, td.expanded_snapshot.cast(),
-                                    cancellable.cast());
+        dir_scan_collect_expand_all(bytes(td.dirname), show_hidden, EXPAND_ALL_MAX_ROWS, &mut td.expanded_snapshot,
+                                    cancellable.as_ref());
     }
-    td.root_node = dir_scan_read(td.dirname, td.show_hidden, td.sort_mode, td.expanded_snapshot.cast(), cancellable.cast());
-    add_self_entry(td.root_node, td.show_hidden);
+    let mut node = dir_scan_read(bytes(td.dirname), show_hidden, td.sort_mode, Some(&td.expanded_snapshot), cancellable.as_ref());
+    add_self_entry(&mut node, td.show_hidden);
+    td.root_node = Some(node);
     if gio::g_task_return_error_if_cancelled(task) != FALSE {
         return;
     }
@@ -792,7 +784,7 @@ unsafe fn rows_match_node(app: *mut AppData, parent: Row, node: *const DirScanNo
     if (*parent).is_root != FALSE && (*app).sidebar_view != SIDEBAR_VIEW_FILES {
         return false;
     }
-    if node.is_null() || (*node).unreadable != FALSE || (*node).entries.is_null() {
+    if node.is_null() || (*node).unreadable {
         return false;
     }
     let n = n_entries(node);
@@ -804,9 +796,9 @@ unsafe fn rows_match_node(app: *mut AppData, parent: Row, node: *const DirScanNo
         return false;
     }
     for i in 0..n {
-        let e = &*entry(node, i);
+        let e = entry(node, i);
         let row = explorer_row_child(parent, i);
-        if !is(row, if e.is_dir != FALSE { c"dir" } else { c"file" }) || !same((*row).name, e.name) {
+        if !is(row, if e.is_dir { c"dir" } else { c"file" }) || !same((*row).name, e.name.as_ptr()) {
             return false;
         }
         let full = entry_path(node, i);
@@ -815,7 +807,7 @@ unsafe fn rows_match_node(app: *mut AppData, parent: Row, node: *const DirScanNo
         if !same_path {
             return false;
         }
-        if e.is_dir != FALSE && !row_is_self(row) {
+        if e.is_dir && !row_is_self(row) {
             let child_node = entry_child_node(node, i);
             let expanded = !child_node.is_null();
             if ((*row).loaded != FALSE) != expanded || (explorer_tree_is_expanded((*app).tree, row) != FALSE) != expanded {
@@ -860,19 +852,16 @@ unsafe extern "C" fn on_dir_scan_ready(_source: *mut gobject::GObject, res: *mut
     let td = &mut *td;
     let app = td.app;
     (*app).dir_scan_pending = FALSE;
-    if td.root_node.is_null() {
+    let Some(root_node) = td.root_node.as_ref().map(|n| n as *const DirScanNode) else {
         return;
-    }
+    };
     if td.expand_all && !(*app).expanded_paths.is_null() {
-        let mut iter: gffi::GHashTableIter = std::mem::zeroed();
-        let mut key: gffi::gpointer = null_mut();
-        gffi::g_hash_table_iter_init(&mut iter, td.expanded_snapshot);
-        while gffi::g_hash_table_iter_next(&mut iter, &mut key, null_mut()) != FALSE {
-            gffi::g_hash_table_add((*app).expanded_paths, gffi::g_strdup(key as *const c_char).cast());
+        for path in &td.expanded_snapshot {
+            gffi::g_hash_table_add((*app).expanded_paths.cast(), crate::glib::strdup(path).cast());
         }
     }
 
-    if rows_match_node(app, explorer_tree_get_root((*app).tree), td.root_node) {
+    if rows_match_node(app, explorer_tree_get_root((*app).tree), root_node) {
         // Nothing changed: the rows, their expansion and the scroll position stay
         if td.keep_view && !tree_nav_selected(app).is_null() {
             start_async_git_scan(app);
@@ -906,10 +895,10 @@ unsafe extern "C" fn on_dir_scan_ready(_source: *mut gobject::GObject, res: *mut
     let merged = rows_list_dir(app, td.dirname);
     set_batch_expanding(true);
     if merged {
-        merge_scan(app, td.root_node);
+        merge_scan(app, root_node);
     } else {
         explorer_tree_clear((*app).tree);
-        apply_dir_node_to_rows(explorer_tree_get_root((*app).tree), app, td.root_node);
+        apply_dir_node_to_rows(explorer_tree_get_root((*app).tree), app, root_node);
         reexpand_paths_recursive(app, explorer_tree_get_root((*app).tree));
         bookmarks_reexpand(app);
         notes_reexpand(app);
@@ -957,10 +946,10 @@ pub(crate) unsafe fn start_async_dir_scan(app: *mut AppData, dirname: *const c_c
         dirname: gffi::g_canonicalize_filename(dirname, null()),
         show_hidden: (*app).show_hidden,
         sort_mode: (*app).sort_mode,
-        expanded_snapshot: clone_string_set((*app).expanded_paths),
+        expanded_snapshot: path_set((*app).expanded_paths.cast()).unwrap_or_default(),
         select_path: if select_path.is_null() { null_mut() } else { gffi::g_canonicalize_filename(select_path, null()) },
         select_name: gffi::g_strdup(select_name),
-        root_node: null_mut(),
+        root_node: None,
         refresh_preview: preview || ((*app).switching_ws != FALSE && !keep_view),
         keep_view,
         expand_all,

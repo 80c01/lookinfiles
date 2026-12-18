@@ -169,6 +169,26 @@ pub fn casefold(s: &[u8]) -> Vec<u8> {
     unsafe { take(g_utf8_casefold(s.as_ptr().cast(), s.len() as isize)).unwrap_or_default() }
 }
 
+/// g_utf8_collate() of a and b (each cut at a NUL)
+pub fn utf8_collate(a: &[u8], b: &[u8]) -> std::ffi::c_int {
+    extern "C" {
+        fn g_utf8_collate(a: *const c_char, b: *const c_char) -> std::ffi::c_int;
+    }
+    let (a, b) = (cstring(a), cstring(b));
+    // SAFETY: C strings
+    unsafe { g_utf8_collate(a.as_ptr(), b.as_ptr()) }
+}
+
+/// g_utf8_collate_key() of s (cut at a NUL): keys compare as bytes
+pub fn utf8_collate_key(s: &[u8]) -> Vec<u8> {
+    extern "C" {
+        fn g_utf8_collate_key(s: *const c_char, len: isize) -> *mut c_char;
+    }
+    let s = cstring(s);
+    // SAFETY: a C string; GLib returns a new string
+    unsafe { take(g_utf8_collate_key(s.as_ptr(), -1)).unwrap_or_default() }
+}
+
 /// A static GLib string (g_get_user_config_dir()...) as bytes
 pub fn static_str(p: *const c_char) -> Vec<u8> {
     // SAFETY: GLib returns a string it keeps for the life of the process
