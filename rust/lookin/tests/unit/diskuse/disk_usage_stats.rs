@@ -243,7 +243,7 @@ fn format_size(n: u64) -> String {
     unsafe { owned(gffi::g_format_size(n)) }.unwrap()
 }
 
-fn show(stats: *mut GtkWidget, scan: *const lookin::core::disk_scan::DiskScan, git: *const GitSpace, mode: c_int) {
+fn show(stats: *mut GtkWidget, scan: *const lookin::core::disk_scan::DiskScan, git: Option<&GitSpace>, mode: c_int) {
     // SAFETY: NULL or a live widget; NULL or a scan; NULL or a GitSpace
     unsafe { disk_usage_stats_show(stats, scan, git, mode) };
 }
@@ -291,7 +291,7 @@ fn scan() {
     // SAFETY: a new widget
     let win = unsafe { display::window(stats) };
     assert_labels(stats, None, "The statistics come once the folder is read|");
-    show(stats, scan, null(), GIT_FILTER_NONE);
+    show(stats, scan, None, GIT_FILTER_NONE);
     assert_labels(
         stats,
         Some(c"du-section"),
@@ -360,7 +360,7 @@ fn scan() {
     unsafe {
         let plain = disk_usage_stats_new(Some(on_reveal), Some(on_filter), None, null_mut());
         gobject::g_object_ref_sink(plain.cast());
-        show(plain, scan, null(), GIT_FILTER_NONE);
+        show(plain, scan, None, GIT_FILTER_NONE);
         assert!(button(plain, ".c").is_null());
         assert!(button(plain, "Less than a day").is_null());
         assert!(!button(plain, "sub/x.mp4").is_null());
@@ -368,14 +368,14 @@ fn scan() {
     }
 
     // Back to the note
-    show(stats, null(), null(), GIT_FILTER_NONE);
+    show(stats, null(), None, GIT_FILTER_NONE);
     assert_labels(stats, None, "The statistics come once the folder is read|");
     // Calls on NULL and on another widget
-    show(null_mut(), scan, null(), GIT_FILTER_NONE);
+    show(null_mut(), scan, None, GIT_FILTER_NONE);
     // SAFETY: GTK initialized; the label released here; the window; the scan
     unsafe {
         let label: *mut GtkWidget = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()).cast();
-        show(label, scan, null(), GIT_FILTER_NONE);
+        show(label, scan, None, GIT_FILTER_NONE);
         assert_eq!(text(g::gtk_label_get_text(label.cast())), Some("x"));
         gobject::g_object_unref(label.cast());
         g::gtk_window_destroy(win.cast());
@@ -383,12 +383,6 @@ fn scan() {
     }
     folder_free(&root);
     clear_calls();
-}
-
-fn dup(s: &str) -> *mut c_char {
-    let c = cstr(s);
-    // SAFETY: a C string
-    unsafe { gffi::g_strdup(c.as_ptr()) }
 }
 
 fn git() {
@@ -404,27 +398,19 @@ fn git() {
     // SAFETY: a new widget
     let win = unsafe { display::window(stats) };
 
-    // SAFETY: GArrays of GitSpaceEntry, freed at the end
-    let (ignored_top, tracked_top) = unsafe {
-        let size = std::mem::size_of::<GitSpaceEntry>() as c_uint;
-        (gffi::g_array_new(0, 1, size), gffi::g_array_new(0, 1, size))
-    };
     let mut git = GitSpace {
-        top: dup("/repo"),
-        top_shown: dup("machine:/repo"),
-        inside: 1,
+        top: cstr("/repo"),
+        top_shown: Some(cstr("machine:/repo")),
+        inside: true,
         tracked: DiskTally { size: 3100, count: 2 },
         untracked: DiskTally { size: 0, count: 0 },
         ignored: DiskTally { size: 200000, count: 1 },
         history: DiskTally { size: 5000, count: 9 },
         nested: DiskTally { size: 0, count: 0 },
-        ignored_top: ignored_top.cast(),
-        tracked_top: tracked_top.cast(),
+        ignored_top: vec![GitSpaceEntry { path: cstr(&format!("{r}/sub")), size: 200000, count: 1, dir: true }],
+        tracked_top: Vec::new(),
     };
-    let e = GitSpaceEntry { path: dup(&format!("{r}/sub")), size: 200000, count: 1, dir: 1 };
-    // SAFETY: an array of GitSpaceEntry
-    unsafe { gffi::g_array_append_vals(ignored_top, (&e as *const GitSpaceEntry).cast(), 1) };
-    show(stats, scan, &git, GIT_FILTER_NONE);
+    show(stats, scan, Some(&git), GIT_FILTER_NONE);
     let sections = labels(stats, Some(c"du-section"));
     assert!(sections.starts_with("Overview|Git Repository|By Kind|"));
     assert!(sections.contains("|Largest Files|Largest Ignored Entries|"));
@@ -443,20 +429,18 @@ fn git() {
     clear_calls();
     // Untracked files: a row; outside the tree: no top
     git.untracked = DiskTally { size: 0, count: 4 };
-    git.inside = 0;
-    show(stats, scan, &git, GIT_FILTER_NONE);
+    git.inside = false;
+    show(stats, scan, Some(&git), GIT_FILTER_NONE);
     assert!(!button(stats, "Untracked").is_null());
     assert!(find_label(stats, "Repository").is_null());
     // No top as shown: the top
-    git.inside = 1;
-    // SAFETY: a GLib string
-    unsafe { gffi::g_free(git.top_shown.cast()) };
-    git.top_shown = null_mut();
-    show(stats, scan, &git, GIT_FILTER_NONE);
+    git.inside = true;
+    git.top_shown = None;
+    show(stats, scan, Some(&git), GIT_FILTER_NONE);
     assert_eq!(fact(stats, "Repository"), Some("/repo"));
 
     // A tree read with a filter: its groups cannot be searched
-    show(stats, scan, null(), GIT_FILTER_REPO);
+    show(stats, scan, None, GIT_FILTER_REPO);
     assert_eq!(fact(stats, "Counted"), Some("The repository files (tracked and untracked)"));
     assert!(button(stats, ".c").is_null());
     assert!(button(stats, "Less than a day").is_null());
@@ -464,16 +448,12 @@ fn git() {
     assert!(unsafe { g::gtk_widget_get_focusable(first_area(stats)) } == 0);
     click(stats, "Count All Files");
     assert_eq!(tooltip(button(stats, "Count All Files")), Some("Count All Files Again"));
-    show(stats, scan, null(), GIT_FILTER_IGNORED);
+    show(stats, scan, None, GIT_FILTER_IGNORED);
     assert_eq!(fact(stats, "Counted"), Some("The ignored files"));
     assert_eq!(calls(), "[filter 0]");
     // SAFETY: the window, the strings and arrays of the case, the scan
     unsafe {
         g::gtk_window_destroy(win.cast());
-        gffi::g_free(e.path.cast());
-        gffi::g_array_unref(ignored_top);
-        gffi::g_array_unref(tracked_top);
-        gffi::g_free(git.top.cast());
         disk_scan_free(scan);
     }
     folder_free(&root);

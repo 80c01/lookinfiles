@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17442	32481	5955	0	0	262
+# total	17430	32442	5950	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -137,8 +137,8 @@ rust/lookin/src/debug/debug_tab.rs	58	163	41	0	0	1
 rust/lookin/src/diskuse/disk_usage_charts.rs	10	43	7	0	0	0
 rust/lookin/src/diskuse/disk_usage_list.rs	51	109	34	0	0	1
 rust/lookin/src/diskuse/disk_usage_map.rs	24	59	15	0	0	1
-rust/lookin/src/diskuse/disk_usage_stats.rs	40	93	12	0	0	1
-rust/lookin/src/diskuse/disk_usage_tab.rs	58	153	34	0	0	1
+rust/lookin/src/diskuse/disk_usage_stats.rs	40	91	11	0	0	1
+rust/lookin/src/diskuse/disk_usage_tab.rs	58	151	34	0	0	1
 rust/lookin/src/diskuse/disk_usage_views.rs	14	32	12	0	0	1
 rust/lookin/src/diskuse/disk_usage_wheel.rs	24	55	14	0	0	1
 rust/lookin/src/editor/editor.rs	69	178	49	0	0	2
@@ -225,7 +225,7 @@ rust/lookin/src/git/git_refs.rs	6	48	4	0	0	0
 rust/lookin/src/git/git_remote.rs	17	62	12	0	0	0
 rust/lookin/src/git/git_repo_info.rs	20	144	8	0	0	0
 rust/lookin/src/git/git_repo_view.rs	35	70	17	0	0	0
-rust/lookin/src/git/git_space.rs	10	40	5	0	0	0
+rust/lookin/src/git/git_space.rs	7	13	1	0	0	0
 rust/lookin/src/git/git_stage.rs	30	266	20	0	0	0
 rust/lookin/src/git/git_stash_tags.rs	14	104	10	0	0	0
 rust/lookin/src/git/git_stash_view.rs	68	136	41	0	0	0
@@ -523,7 +523,7 @@ rust/lookin/tests/unit/debug/debug_tab.rs	22	33	4	0	0	0
 rust/lookin/tests/unit/diskuse/disk_usage_charts.rs	26	38	1	0	0	0
 rust/lookin/tests/unit/diskuse/disk_usage_list.rs	64	57	5	0	0	0
 rust/lookin/tests/unit/diskuse/disk_usage_map.rs	27	24	3	0	0	0
-rust/lookin/tests/unit/diskuse/disk_usage_stats.rs	37	37	4	0	0	0
+rust/lookin/tests/unit/diskuse/disk_usage_stats.rs	33	34	4	0	0	0
 rust/lookin/tests/unit/diskuse/disk_usage_tab.rs	42	61	6	0	0	1
 rust/lookin/tests/unit/diskuse/disk_usage_views.rs	27	41	5	0	0	0
 rust/lookin/tests/unit/diskuse/disk_usage_wheel.rs	29	26	4	0	0	0
@@ -600,7 +600,7 @@ rust/lookin/tests/unit/git/git_refs.rs	9	84	0	0	0	0
 rust/lookin/tests/unit/git/git_remote.rs	15	11	1	0	0	0
 rust/lookin/tests/unit/git/git_repo_info.rs	6	84	0	0	0	0
 rust/lookin/tests/unit/git/git_repo_view.rs	6	5	1	0	0	0
-rust/lookin/tests/unit/git/git_space.rs	11	9	0	0	0	0
+rust/lookin/tests/unit/git/git_space.rs	6	4	0	0	0	0
 rust/lookin/tests/unit/git/git_stage.rs	25	40	1	0	0	0
 rust/lookin/tests/unit/git/git_stash_tags.rs	17	71	0	0	0	0
 rust/lookin/tests/unit/git/git_stash_view.rs	5	8	0	0	0	0

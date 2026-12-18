@@ -499,9 +499,9 @@ unsafe fn show_git_filter(ds: *mut DuStats, mode: c_int) {
 unsafe fn show_git(ds: *mut DuStats, git: &GitSpace, st: &DiskStats) {
     let g = section(&*ds, tr("Git Repository").as_ptr());
     let mut row = 0;
-    if git.inside != 0 {
+    if git.inside {
         // TRANSLATORS: the top of the git work tree holding the folder analysed
-        let top = if !git.top_shown.is_null() { git.top_shown } else { git.top };
+        let top = git.top_shown.as_ref().unwrap_or(&git.top).as_ptr();
         fact(g, row, tr("Repository").as_ptr(), glib::g_strdup(top));
         row += 1;
     }
@@ -526,14 +526,13 @@ unsafe fn show_git(ds: *mut DuStats, git: &GitSpace, st: &DiskStats) {
     }
 }
 
-unsafe fn show_git_entries(ds: *mut DuStats, title: *const c_char, entries: *const GArray, root: *const c_char) {
-    let entries = array_items::<GitSpaceEntry>(entries);
+unsafe fn show_git_entries(ds: *mut DuStats, title: *const c_char, entries: &[GitSpaceEntry], root: *const c_char) {
     if entries.is_empty() {
         return;
     }
     let g = section(&*ds, title);
     for (i, e) in entries.iter().enumerate() {
-        path_row(ds, g, i as c_int, e.path, e.dir != 0, e.size, root);
+        path_row(ds, g, i as c_int, e.path.as_ptr(), e.dir, e.size, root);
     }
 }
 
@@ -565,8 +564,7 @@ unsafe fn show_errors(ds: &DuStats, st: &DiskStats) {
 ///
 /// # Safety
 /// `stats` is NULL or a widget; `scan` and `git` NULL or valid.
-pub unsafe extern "C" fn disk_usage_stats_show(stats: *mut Widget, scan: *const DiskScan, git: *const GitSpace,
-                                               mode: c_int) {
+pub unsafe fn disk_usage_stats_show(stats: *mut Widget, scan: *const DiskScan, git: Option<&GitSpace>, mode: c_int) {
     let ds = if stats.is_null() {
         null_mut()
     } else {
@@ -598,7 +596,7 @@ pub unsafe extern "C" fn disk_usage_stats_show(stats: *mut Widget, scan: *const 
     (*ds).root = if mode == GIT_FILTER_NONE && (*ds).search.is_some() { glib::g_strdup(root) } else { null_mut() };
     (*ds).sizes = st.sizes;
     show_overview(&*ds, st, root);
-    if let Some(git) = git.as_ref() {
+    if let Some(git) = git {
         show_git(ds, git, st);
     } else if mode != GIT_FILTER_NONE {
         show_git_filter(ds, mode);
@@ -610,9 +608,9 @@ pub unsafe extern "C" fn disk_usage_stats_show(stats: *mut Widget, scan: *const 
         show_extensions(ds, st);
         show_largest(ds, st, root);
     }
-    if let Some(git) = git.as_ref() {
-        show_git_entries(ds, tr("Largest Ignored Entries").as_ptr(), git.ignored_top, root);
-        show_git_entries(ds, tr("Largest Tracked Files").as_ptr(), git.tracked_top, root);
+    if let Some(git) = git {
+        show_git_entries(ds, tr("Largest Ignored Entries").as_ptr(), &git.ignored_top, root);
+        show_git_entries(ds, tr("Largest Tracked Files").as_ptr(), &git.tracked_top, root);
     }
     show_errors(&*ds, st);
 }
@@ -639,6 +637,6 @@ pub unsafe extern "C" fn disk_usage_stats_new(reveal: Reveal, filter: Filter, se
     gtk::gtk_widget_set_vexpand(scroll, 1);
     gtk::gtk_scrolled_window_set_child(scroll.cast(), bx);
     gobject::g_object_set_data_full(scroll.cast(), STATS_KEY.as_ptr(), ds.cast(), Some(stats_free));
-    disk_usage_stats_show(scroll, null(), null(), GIT_FILTER_NONE);
+    disk_usage_stats_show(scroll, null(), None, GIT_FILTER_NONE);
     scroll
 }
