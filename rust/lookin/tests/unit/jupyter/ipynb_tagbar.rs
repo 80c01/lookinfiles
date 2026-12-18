@@ -1,0 +1,211 @@
+//! ipynb_tagbar: the tagbar of a notebook tab made by hand
+//! (support/ipynb_test_tab.rs), its cells beside it (the effects of the
+//! tab's functions logged): hidden at first, shown with the headings read at
+//! once, toggled (the focus in the list, then back in the current cell),
+//! read again after a pause once changed, a row activated focusing its
+//! cell, released (then every call does nothing). Needs a display.
+
+use crate::support::display::no_display;
+use crate::support::ipynb_test_tab::{build_cells, spin, tab, take_calls, IPYNB_TEST_DOC};
+use crate::support::{setenv, Suite};
+use glib::ffi as gl;
+use glib::gobject_ffi as go;
+use gtk4::ffi as g;
+use lookin::jupyter::ipynb_doc::{ipynb_doc_insert_cell, ipynb_doc_remove_cell, ipynb_doc_set_source};
+use lookin::jupyter::ipynb_tab_private::IpynbTab;
+use lookin::jupyter::ipynb_tagbar::{
+    ipynb_tagbar_changed, ipynb_tagbar_cursor_moved, ipynb_tagbar_has_focus, ipynb_tagbar_list, ipynb_tagbar_release, ipynb_tagbar_set_shown,
+    ipynb_tagbar_shown, ipynb_tagbar_toggle, ipynb_tagbar_wrap,
+};
+use std::ffi::c_uint;
+use std::ptr::null_mut;
+
+pub const SUITE: Suite = Suite {
+    name: "ipynb_tagbar",
+    display: true,
+    init: Some(init),
+    cases: &[("shown", shown), ("changed", changed), ("go_to", go_to), ("release", release)],
+    ..Suite::BASE
+};
+
+// IPYNB_CELL_MARKDOWN of src/jupyter/ipynb_doc.h
+const IPYNB_CELL_MARKDOWN: i32 = 1;
+
+fn init() {
+    setenv("LANGUAGE", "C");
+}
+
+fn assert_calls(expected: &str) {
+    assert_eq!(take_calls(), expected);
+}
+
+/// The tab with its cells beside the tagbar
+unsafe fn tagbar_tab() -> (*mut IpynbTab, *mut g::GtkWidget) {
+    unsafe {
+        let (t, win) = tab(Some(IPYNB_TEST_DOC));
+        go::g_object_ref((*t).scroll.cast());
+        g::gtk_box_remove((*t).root.cast(), (*t).scroll);
+        let paned = ipynb_tagbar_wrap(t, (*t).scroll);
+        go::g_object_unref((*t).scroll.cast());
+        assert!(go::g_type_check_instance_is_a(paned.cast(), g::gtk_paned_get_type()) != 0);
+        g::gtk_widget_set_vexpand(paned, 1);
+        g::gtk_box_prepend((*t).root.cast(), paned);
+        assert!(!(*t).tagbar.is_null());
+        (t, win)
+    }
+}
+
+unsafe fn rows(t: *mut IpynbTab) -> c_uint {
+    unsafe {
+        let list = ipynb_tagbar_list(t);
+        assert!(!list.is_null());
+        gtk4::gio::ffi::g_list_model_get_n_items(g::gtk_list_view_get_model(list.cast()).cast())
+    }
+}
+
+fn destroy(win: *mut g::GtkWidget) {
+    // SAFETY: the case's window
+    unsafe { g::gtk_window_destroy(win.cast()) };
+}
+
+fn shown() {
+    if no_display() {
+        return;
+    }
+    // SAFETY: GTK initialized; the tab of the case, live until its window goes
+    unsafe {
+        let (t, win) = tagbar_tab();
+        spin(50);
+        assert_eq!(ipynb_tagbar_shown(t), 0);
+        assert!(ipynb_tagbar_list(t).is_null());
+        assert_eq!(ipynb_tagbar_has_focus(t), 0);
+        // Changes while hidden: nothing read yet
+        ipynb_tagbar_changed(t);
+        ipynb_tagbar_cursor_moved(t);
+        spin(50);
+        // Shown: the headings at once (# Title, ## Part under it)
+        ipynb_tagbar_set_shown(t, 1);
+        assert!(ipynb_tagbar_shown(t) != 0);
+        assert_eq!(rows(t), 2);
+        assert_eq!(ipynb_tagbar_has_focus(t), 0);
+        assert_calls("");
+        // Toggled: hidden, the focus back in the current cell; shown, the focus in the list
+        (*t).current = 3;
+        ipynb_tagbar_toggle(t);
+        assert_eq!(ipynb_tagbar_shown(t), 0);
+        assert_calls("focus(3,0)");
+        ipynb_tagbar_toggle(t);
+        spin(50);
+        assert!(ipynb_tagbar_shown(t) != 0);
+        assert!(ipynb_tagbar_has_focus(t) != 0);
+        assert_calls("");
+        assert_eq!(rows(t), 2);
+        ipynb_tagbar_release(t);
+        destroy(win);
+    }
+}
+
+fn changed() {
+    if no_display() {
+        return;
+    }
+    // SAFETY: as in shown()
+    unsafe {
+        let (t, win) = tagbar_tab();
+        ipynb_tagbar_set_shown(t, 1);
+        assert_eq!(rows(t), 2);
+        // A heading added: read again after a pause, not at once
+        ipynb_doc_insert_cell((*t).doc.cast(), 4, IPYNB_CELL_MARKDOWN);
+        ipynb_doc_set_source((*t).doc.cast(), 4, c"# End".as_ptr());
+        build_cells(t);
+        ipynb_tagbar_changed(t);
+        spin(100);
+        assert_eq!(rows(t), 2);
+        let mut i = 0;
+        while i < 300 && rows(t) != 3 {
+            spin(10);
+            i += 1;
+        }
+        assert_eq!(rows(t), 3);
+        // Hidden: marked stale, read when shown again
+        ipynb_tagbar_set_shown(t, 0);
+        ipynb_doc_remove_cell((*t).doc.cast(), 4);
+        ipynb_doc_remove_cell((*t).doc.cast(), 2);
+        build_cells(t);
+        ipynb_tagbar_changed(t);
+        ipynb_tagbar_set_shown(t, 1);
+        assert_eq!(rows(t), 1);
+        // The cursor followed after a pause: the heading of the current cell selected
+        (*t).current = 1;
+        ipynb_tagbar_cursor_moved(t);
+        let sel = g::gtk_list_view_get_model(ipynb_tagbar_list(t).cast()) as *mut g::GtkSingleSelection;
+        g::gtk_single_selection_set_selected(sel, g::GTK_INVALID_LIST_POSITION);
+        let mut i = 0;
+        while i < 300 && g::gtk_single_selection_get_selected(sel) != 0 {
+            spin(10);
+            i += 1;
+        }
+        assert_eq!(g::gtk_single_selection_get_selected(sel), 0);
+        assert_calls("");
+        ipynb_tagbar_release(t);
+        destroy(win);
+    }
+}
+
+fn go_to() {
+    if no_display() {
+        return;
+    }
+    // SAFETY: as in shown()
+    unsafe {
+        let (t, win) = tagbar_tab();
+        g::gtk_window_set_default_size(win.cast(), 400, 120);
+        ipynb_tagbar_set_shown(t, 1);
+        spin(100);
+        // ## Part (cell 2): focused, then at the top of the view
+        go::g_signal_emit_by_name(ipynb_tagbar_list(t).cast(), c"activate".as_ptr(), 1 as c_uint);
+        assert_calls("focus(2,0)");
+        assert_eq!((*t).current, 2);
+        spin(100);
+        let cell = g::gtk_widget_get_parent(*(*(*t).views).pdata.add(2) as *mut g::GtkWidget);
+        let origin = gtk4::graphene::ffi::graphene_point_t { x: 0.0, y: 0.0 };
+        let mut top = gtk4::graphene::ffi::graphene_point_t { x: 0.0, y: 0.0 };
+        assert!(g::gtk_widget_compute_point(cell, (*t).cells_box, &origin, &mut top) != 0);
+        let adj = g::gtk_scrolled_window_get_vadjustment((*t).scroll.cast());
+        let want = (top.y as f64).min(g::gtk_adjustment_get_upper(adj) - g::gtk_adjustment_get_page_size(adj));
+        assert_eq!(g::gtk_adjustment_get_value(adj), want);
+        assert!(want > 0.0);
+        ipynb_tagbar_release(t);
+        destroy(win);
+    }
+}
+
+fn release() {
+    if no_display() {
+        return;
+    }
+    // SAFETY: as in shown()
+    unsafe {
+        let (t, win) = tagbar_tab();
+        ipynb_tagbar_set_shown(t, 1);
+        ipynb_tagbar_changed(t);
+        ipynb_tagbar_cursor_moved(t);
+        let tagbar = (*t).tagbar;
+        assert!(!gl::g_main_context_find_source_by_user_data(null_mut(), tagbar).is_null());
+        ipynb_tagbar_release(t);
+        // Its timers removed (the tagbar is freed with the widget)
+        assert!(gl::g_main_context_find_source_by_user_data(null_mut(), tagbar).is_null());
+        assert!((*t).tagbar.is_null());
+        assert_eq!(ipynb_tagbar_shown(t), 0);
+        assert!(ipynb_tagbar_list(t).is_null());
+        assert_eq!(ipynb_tagbar_has_focus(t), 0);
+        ipynb_tagbar_toggle(t);
+        ipynb_tagbar_set_shown(t, 0);
+        ipynb_tagbar_changed(t);
+        ipynb_tagbar_cursor_moved(t);
+        ipynb_tagbar_release(t);
+        spin(800); // no timer left on the tagbar
+        assert_calls("");
+        destroy(win);
+    }
+}
