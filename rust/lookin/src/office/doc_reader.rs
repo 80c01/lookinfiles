@@ -3,13 +3,14 @@
 //! font table written with doc_writer; header and footer stories; the page
 //! of the first section; the single 8-bit piece of Word 6 / 95 files.
 
-use crate::preview::preview_doc::PreviewDoc;
+#![forbid(unsafe_code)]
+
+use crate::preview::preview_doc::OwnedDoc;
 use crate::gettext::tr;
-use crate::glib::{self, Gboolean};
+use crate::glib;
 use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocPara, DocRun};
 use crate::office::ole_reader::OleReader;
-use std::ffi::{c_char, c_int, c_void, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_int, CString};
 use crate::office::doc_pages::doc_pages_or_text;
 
 const WORD_MAX_STREAM: usize = 64 * 1024 * 1024;
@@ -22,20 +23,11 @@ const NO_STYLE: u16 = 0x0FFF;
 const LINE_BREAK: u32 = 0x2028;
 const TWIPS_PER_PT: f64 = 20.0;
 const COLOR_NONE: u32 = 0xFFFF_FFFF;
-use gtk4::gio::ffi::G_IO_ERROR_PERMISSION_DENIED as IO_ERROR_PERMISSION_DENIED;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 // PreviewAlign
 const ALIGN_LEFT: c_int = 0;
 const ALIGN_CENTER: c_int = 1;
 const ALIGN_RIGHT: c_int = 2;
 const ALIGN_JUSTIFY: c_int = 3;
-
-extern "C" {
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_io_error_quark() -> u32;
-}
 
 fn u16_at(b: &[u8], i: usize) -> u16 {
     u16::from_le_bytes([b[i], b[i + 1]])
@@ -571,7 +563,7 @@ impl<'a> Out<'a> {
         run
     }
 
-    unsafe fn flush(&mut self) {
+    fn flush(&mut self) {
         if !self.has_pending {
             return;
         }
@@ -585,7 +577,7 @@ impl<'a> Out<'a> {
     }
 
     /// Table structure for a paragraph in or out of a table
-    unsafe fn ensure_structure(&mut self, in_table: bool) {
+    fn ensure_structure(&mut self, in_table: bool) {
         if !in_table {
             if self.table_open {
                 self.w.table_end();
@@ -609,7 +601,7 @@ impl<'a> Out<'a> {
         }
     }
 
-    unsafe fn append_char(&mut self, dc: &DocChar, c: u32, para: &ParaProps) {
+    fn append_char(&mut self, dc: &DocChar, c: u32, para: &ParaProps) {
         self.ensure_structure(para.in_table);
         let run = char_at(self.runs, dc.fc);
         let pr = para_at(self.paras, dc.fc);
@@ -633,7 +625,7 @@ impl<'a> Out<'a> {
         push_char(&mut self.pending, c);
     }
 
-    unsafe fn end_paragraph(&mut self, p: &ParaProps) {
+    fn end_paragraph(&mut self, p: &ParaProps) {
         self.flush();
         self.ensure_structure(p.in_table);
         let mut para = DocPara::plain();
@@ -669,7 +661,7 @@ impl<'a> Out<'a> {
         self.w.end_paragraph(Some(&para), label, None);
     }
 
-    unsafe fn render(&mut self, chars: &[DocChar]) {
+    fn render(&mut self, chars: &[DocChar]) {
         let mut fields: Vec<Field> = Vec::new();
         let mut para = ParaProps::unset();
         let mut cur: Option<Option<usize>> = None;
@@ -916,7 +908,7 @@ fn read_page_setup(word: &[u8], table: &[u8], fc: u32, lcb: u32, page: &mut DocP
 }
 
 /// A story (header, footer) written alone; NULL when it is empty
-unsafe fn render_story(doc: &Doc, cp_from: u32, cp_to: u32, font: Option<&[u8]>, size: f64) -> Option<DocModel> {
+fn render_story(doc: &Doc, cp_from: u32, cp_to: u32, font: Option<&[u8]>, size: f64) -> Option<DocModel> {
     if cp_to <= cp_from.wrapping_add(1) {
         return None;
     }
@@ -925,10 +917,6 @@ unsafe fn render_story(doc: &Doc, cp_from: u32, cp_to: u32, font: Option<&[u8]>,
     let mut o = Out::new(doc, font, size, MAX_HEADER_CHARS);
     o.render(&chars);
     Some(o.w.finish_model())
-}
-
-unsafe fn set_error(error: *mut *mut c_void, code: c_int, message: CString) {
-    g_set_error_literal(error, g_io_error_quark(), code, message.as_ptr());
 }
 
 /// What the FIB of a Word 97+ file gives
@@ -940,58 +928,49 @@ struct Fib {
     lcb_hdd: u32,
 }
 
-/// # Safety
-/// `ole` is an OleReader; `title` and `subtitle` NULL or C strings;
-/// `encrypted` NULL or a gboolean; `error` NULL or a GError location
-pub unsafe extern "C" fn doc_reader_preview(ole: *mut OleReader, title: *const c_char, subtitle: *const c_char, max_text: usize, pages: Gboolean, zoom: f64, encrypted: *mut Gboolean, error: *mut *mut c_void) -> *mut PreviewDoc {
-    if !encrypted.is_null() {
-        *encrypted = 0;
-    }
-    let wb = ole_reader_read(ole, c"WordDocument".as_ptr(), WORD_MAX_STREAM, error);
-    if wb.is_null() {
-        return null_mut();
-    }
-    let result = preview_word(ole, wb, title, subtitle, max_text, pages, zoom, encrypted, error);
-    g_bytes_unref(wb);
-    result
+/// Why a document cannot be shown
+#[derive(Debug)]
+pub struct DocReadError {
+    pub error: ::glib::Error,
+    pub encrypted: bool, // the document needs its password
 }
 
-unsafe fn bytes<'a>(b: *mut c_void) -> &'a [u8] {
-    let mut len = 0;
-    let p = g_bytes_get_data(b, &mut len);
-    if len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(p.cast(), len)
-    }
+fn invalid(message: CString) -> ::glib::Error {
+    glib::io_error(::gio::IOErrorEnum::InvalidData, message.as_bytes())
+}
+
+/// The preview of the Word document of a compound file: the text view or
+/// the pages (pages), title and subtitle on top, max_text characters at
+/// most
+pub fn doc_reader_preview(ole: &mut OleReader, title: &[u8], subtitle: Option<&[u8]>, max_text: usize, pages: bool, zoom: f64) -> Result<OwnedDoc, DocReadError> {
+    let failed = |error| DocReadError { error, encrypted: false };
+    let word = ole.read(b"WordDocument", WORD_MAX_STREAM).map_err(failed)?;
+    preview_word(ole, &word, title, subtitle, max_text, pages, zoom)
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn preview_word(ole: *mut OleReader, wb: *mut c_void, title: *const c_char, subtitle: *const c_char, max_text: usize, pages: Gboolean, zoom: f64, encrypted: *mut Gboolean, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let word = bytes(wb);
+fn preview_word(ole: &mut OleReader, word: &[u8], title: &[u8], subtitle: Option<&[u8]>, max_text: usize, pages: bool, zoom: f64) -> Result<OwnedDoc, DocReadError> {
+    let failed = |error| DocReadError { error, encrypted: false };
     if word.len() < 0x20 {
-        set_error(error, IO_ERROR_INVALID_DATA, tr("the document header is truncated"));
-        return null_mut();
+        return Err(failed(invalid(tr("the document header is truncated"))));
     }
     let (ident, nfib, flags) = (u16_at(word, 0), u16_at(word, 2), u16_at(word, 0x0A));
     if ident != 0xA5EC && ident != 0xA5DC {
-        set_error(error, IO_ERROR_INVALID_DATA, tr("not a Word document"));
-        return null_mut();
+        return Err(failed(invalid(tr("not a Word document"))));
     }
     if flags & 0x0100 != 0 {
-        if !encrypted.is_null() {
-            *encrypted = 1;
-        }
-        set_error(error, IO_ERROR_PERMISSION_DENIED, tr("the document is encrypted"));
-        return null_mut();
+        let error = glib::io_error(::gio::IOErrorEnum::PermissionDenied, tr("the document is encrypted").as_bytes());
+        return Err(DocReadError { error, encrypted: true });
     }
     let limit = max_text.wrapping_mul(2).wrapping_add(1024); // characters read (field codes are skipped)
     let mut chars: Vec<DocChar> = Vec::new();
     let mut doc = Doc { word, table: &[], clx: &[], sheet: Sheet { styles: Vec::new(), default_font: UNSET, fonts: Vec::new() }, paras: Vec::new(), runs: Vec::new() };
-    let mut tb: *mut c_void = null_mut();
+    let mut error: Option<::glib::Error> = None;
+    let mut tb: Option<Vec<u8>> = None;
     let mut ok = false;
     let mut fib = Fib { ccp_text: 0, ccp_ftn: 0, ccp_hdd: 0, fc_hdd: 0, lcb_hdd: 0 };
     let mut page = DocPageSetup::default();
+    let mut table_fclcb = None;
     if nfib < 0xC0 {
         // Word 6 / 95: one 8-bit piece from fcMin to fcMac
         let (fc_min, fc_mac) = (u32_at(word, 0x18), u32_at(word, 0x1C));
@@ -1018,53 +997,52 @@ unsafe fn preview_word(ole: *mut OleReader, wb: *mut c_void, title: *const c_cha
                 fib.ccp_ftn = u32_at(word, rg_lw + 16);
                 fib.ccp_hdd = u32_at(word, rg_lw + 20);
             }
-            let fclcb = |i: usize| u32_at(word, rg + 4 * i);
-            let name = if flags & 0x0200 != 0 { c"1Table" } else { c"0Table" };
-            tb = ole_reader_read(ole, name.as_ptr(), TABLE_MAX_STREAM, error);
-            if !tb.is_null() {
-                let table = bytes(tb);
-                doc.table = table;
-                let (fc_clx, lcb_clx) = (fclcb(66), fclcb(67));
-                match table_slice(table, fc_clx, lcb_clx) {
-                    Some(clx) if lcb_clx > 0 => {
-                        doc.clx = clx;
-                        ok = read_pieces(word, clx, 0, fib.ccp_text, limit, &mut chars);
-                    }
-                    _ => {}
+            let name: &[u8] = if flags & 0x0200 != 0 { b"1Table" } else { b"0Table" };
+            match ole.read(name, TABLE_MAX_STREAM) {
+                Ok(t) => {
+                    tb = Some(t);
+                    table_fclcb = Some(rg);
                 }
-                if !ok && !error.is_null() && (*error).is_null() {
-                    set_error(error, IO_ERROR_INVALID_DATA, tr("damaged piece table"));
-                }
-                if let Some(plc) = table_slice(table, fclcb(26), fclcb(27)) {
-                    read_fkps(word, plc, Some(&mut doc.paras), None);
-                }
-                if let Some(plc) = table_slice(table, fclcb(24), fclcb(25)) {
-                    read_fkps(word, plc, None, Some(&mut doc.runs));
-                }
-                read_styles(&mut doc.sheet, table, fclcb(2), fclcb(3));
-                read_fonts(&mut doc.sheet, table, fclcb(30), fclcb(31));
-                fib.fc_hdd = fclcb(22);
-                fib.lcb_hdd = fclcb(23);
-                read_page_setup(word, table, fclcb(12), fclcb(13), &mut page);
+                Err(e) => error = Some(e),
             }
         } else {
-            set_error(error, IO_ERROR_INVALID_DATA, tr("the document header is damaged"));
+            error = Some(invalid(tr("the document header is damaged")));
         }
     }
-    let mut result = null_mut();
+    if let (Some(table), Some(rg)) = (tb.as_deref(), table_fclcb) {
+        let fclcb = |i: usize| u32_at(word, rg + 4 * i);
+        doc.table = table;
+        let (fc_clx, lcb_clx) = (fclcb(66), fclcb(67));
+        match table_slice(table, fc_clx, lcb_clx) {
+            Some(clx) if lcb_clx > 0 => {
+                doc.clx = clx;
+                ok = read_pieces(word, clx, 0, fib.ccp_text, limit, &mut chars);
+            }
+            _ => {}
+        }
+        if !ok && error.is_none() {
+            error = Some(invalid(tr("damaged piece table")));
+        }
+        if let Some(plc) = table_slice(table, fclcb(26), fclcb(27)) {
+            read_fkps(word, plc, Some(&mut doc.paras), None);
+        }
+        if let Some(plc) = table_slice(table, fclcb(24), fclcb(25)) {
+            read_fkps(word, plc, None, Some(&mut doc.runs));
+        }
+        read_styles(&mut doc.sheet, table, fclcb(2), fclcb(3));
+        read_fonts(&mut doc.sheet, table, fclcb(30), fclcb(31));
+        fib.fc_hdd = fclcb(22);
+        fib.lcb_hdd = fclcb(23);
+        read_page_setup(word, table, fclcb(12), fclcb(13), &mut page);
+    }
     if ok {
-        result = render_document(&doc, &chars, &fib, &page, title, subtitle, max_text, pages, zoom);
-    } else if !error.is_null() && (*error).is_null() {
-        set_error(error, IO_ERROR_INVALID_DATA, tr("the text of the document cannot be found"));
+        return Ok(render_document(&doc, &chars, &fib, &page, title, subtitle, max_text, pages, zoom));
     }
-    if !tb.is_null() {
-        g_bytes_unref(tb);
-    }
-    result
+    Err(failed(error.unwrap_or_else(|| invalid(tr("the text of the document cannot be found")))))
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn render_document(doc: &Doc, chars: &[DocChar], fib: &Fib, page: &DocPageSetup, title: *const c_char, subtitle: *const c_char, max_text: usize, pages: Gboolean, zoom: f64) -> *mut PreviewDoc {
+fn render_document(doc: &Doc, chars: &[DocChar], fib: &Fib, page: &DocPageSetup, title: &[u8], subtitle: Option<&[u8]>, max_text: usize, pages: bool, zoom: f64) -> OwnedDoc {
     // Normal text at the preview's size
     let normal = resolve_char(&doc.sheet, 0, None);
     let size = if normal.size > 0 { normal.size as f64 / 2.0 } else { 10.0 };
@@ -1093,17 +1071,6 @@ unsafe fn render_document(doc: &Doc, chars: &[DocChar], fib: &Fib, page: &DocPag
         }
     }
     let note = truncated.then(|| tr("The document continues; the preview stops here."));
-    doc_pages_or_text(pages != 0, glib::cstr(title).unwrap_or_default(), glib::cstr(subtitle), page, header.as_ref(), &body, footer.as_ref(), note.as_ref().map(|n| n.to_bytes()), zoom).into_raw()
+    doc_pages_or_text(pages, title, subtitle, page, header.as_ref(), &body, footer.as_ref(), note.as_ref().map(|n| n.to_bytes()), zoom)
 }
 
-/// The stream at path as GBytes (a NUL after the data), NULL with error set
-/// when it cannot be read
-unsafe fn ole_reader_read(ole: *mut OleReader, path: *const c_char, max_size: usize, error: *mut *mut c_void) -> *mut c_void {
-    match (*ole).read(std::ffi::CStr::from_ptr(path).to_bytes(), max_size) {
-        Ok(d) => glib::bytes_new_nul(&d),
-        Err(e) => {
-            glib::set_gerror(error, e);
-            null_mut()
-        }
-    }
-}

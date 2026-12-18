@@ -4,13 +4,10 @@
 use crate::support::ole_builder::{ob_put16, ob_put32, OleBuilder};
 use crate::support::preview_doc::Doc;
 use crate::support::{borrowed, Suite};
-use glib::ffi::{g_bytes_unref, g_error_free, GBytes, GError};
 use lookin::office::doc_reader::doc_reader_preview;
-use crate::support::ole_builder::{ole_free as ole_reader_free, ole_new_from_bytes as ole_reader_new_from_bytes};
 use lookin::office::ole_reader::OleReader;
 use lookin::preview::preview_doc::{preview_paragraph_parse, PreviewParagraph, PreviewSpan};
 use std::ffi::c_int;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "doc_reader",
@@ -93,7 +90,7 @@ fn fkp_page(page: &mut [u8], runs: &[Run], papx: bool, end: u32) {
     }
 }
 
-fn doc_file(d: &DocSpec) -> *mut GBytes {
+fn doc_file(d: &DocSpec) -> glib::Bytes {
     let n_text = d.text.len() as u32;
     let n_hdd = d.stories.map_or(0, |s| s.len() as u32);
     let mut f = vec![0u8; 8 * 512];
@@ -162,7 +159,7 @@ fn doc_file(d: &DocSpec) -> *mut GBytes {
     let mut ob = OleBuilder::new();
     ob.add("WordDocument", &f);
     ob.add("1Table", &t);
-    ob.finish()
+    glib::Bytes::from_owned(ob.finish_vec())
 }
 
 /// A style sheet of n styles
@@ -201,41 +198,37 @@ fn stsh_add(st: &mut Vec<u8>, sti: u32, stk: u32, base: u32, para: &[u8], chr: &
     ob_put16(&mut st[2..], cstd); // cstd
 }
 
-fn new_ole(file: *mut GBytes) -> *mut OleReader {
-    // SAFETY: a GBytes of ours (the reader keeps its own reference)
-    unsafe { ole_reader_new_from_bytes(file.cast(), null_mut()) }
+fn new_ole(file: &glib::Bytes) -> OleReader {
+    OleReader::from_bytes(file).expect("a compound file")
 }
+
+type Error = Option<glib::Error>;
 
 /// The document of a reader (None on an error)
-fn preview_of(ole: *mut OleReader, title: &std::ffi::CStr, subtitle: &std::ffi::CStr, max_text: usize, encrypted: Option<&mut c_int>, error: Option<&mut *mut GError>) -> Option<Doc> {
-    // SAFETY: a live reader; C strings; NULL or outputs of ours; the
-    // document handed over
-    let d = unsafe {
-        doc_reader_preview(
-            ole,
-            title.as_ptr(),
-            subtitle.as_ptr(),
-            max_text,
-            0,
-            1.0,
-            encrypted.map_or(null_mut(), |e| e),
-            error.map_or(null_mut(), |e| (e as *mut *mut GError).cast()),
-        )
-    };
-    (!d.is_null()).then(|| Doc::from_raw(d))
+fn preview_of(ole: &mut OleReader, title: &str, subtitle: &str, max_text: usize, encrypted: Option<&mut c_int>, error: Option<&mut Error>) -> Option<Doc> {
+    match doc_reader_preview(ole, title.as_bytes(), Some(subtitle.as_bytes()), max_text, false, 1.0) {
+        Ok(doc) => {
+            if let Some(e) = encrypted {
+                *e = 0;
+            }
+            Some(Doc::from_raw(doc.into_raw()))
+        }
+        Err(e) => {
+            if let Some(enc) = encrypted {
+                *enc = e.encrypted as c_int;
+            }
+            if let Some(slot) = error {
+                *slot = Some(e.error);
+            }
+            None
+        }
+    }
 }
 
-fn read_spec(d: &DocSpec, max_text: usize, encrypted: Option<&mut c_int>, error: Option<&mut *mut GError>) -> Option<Doc> {
+fn read_spec(d: &DocSpec, max_text: usize, encrypted: Option<&mut c_int>, error: Option<&mut Error>) -> Option<Doc> {
     let file = doc_file(d);
-    let ole = new_ole(file);
-    assert!(!ole.is_null());
-    let doc = preview_of(ole, c"t.doc", c"Word", max_text, encrypted, error);
-    // SAFETY: the reader and bytes of ours
-    unsafe {
-        ole_reader_free(ole);
-        g_bytes_unref(file);
-    }
-    doc
+    let mut ole = new_ole(&file);
+    preview_of(&mut ole, "t.doc", "Word", max_text, encrypted, error)
 }
 
 /// First span of a style covering the text "what" (None if none)
@@ -270,9 +263,9 @@ fn char_flags() {
     const RGB: &[u8] = &[0x70, 0x68, 1, 2, 3, 0xFF];
     let chpx = [run(0, 6, 0, FLIP), run(6, 12, 0, KEEP), run(12, 18, 0, HIDE), run(18, 24, 0, SUB), run(24, 30, 0, RGB)];
     let d = DocSpec { text: b"plain bold+ HIDE! lower auto\r", chpx: &chpx, stsh: Some(&st), ..Default::default() };
-    let mut error = null_mut();
+    let mut error = None;
     let doc = read_spec(&d, 1000, None, Some(&mut error));
-    assert!(error.is_null());
+    assert!(error.is_none());
     let doc = doc.unwrap();
     let t = doc.text();
     assert!(t.contains("\n\nplain bold+ lower auto\n"));
@@ -358,52 +351,41 @@ fn truncated_and_stories() {
 }
 
 /// g_assert_error(error, G_IO_ERROR, code), then the error cleared
-fn take_error(error: &mut *mut GError, code: c_int, message: Option<&str>) {
-    assert!(!error.is_null());
-    // SAFETY: the error of ours, freed once
-    unsafe {
-        assert_eq!((**error).domain, gio::ffi::g_io_error_quark());
-        assert_eq!((**error).code, code);
-        if let Some(m) = message {
-            assert_eq!(borrowed((**error).message), Some(m));
-        }
-        g_error_free(*error);
+fn take_error(error: &mut Error, code: gio::IOErrorEnum, message: Option<&str>) {
+    let e = error.take().expect("an error");
+    assert_eq!(e.kind::<gio::IOErrorEnum>(), Some(code));
+    if let Some(m) = message {
+        assert_eq!(e.message(), m);
     }
-    *error = null_mut();
 }
 
 /// The message of an error, then the error cleared (g_assert_cmpstr on
 /// error->message: the domain unchecked, as in the C)
-fn take_message(error: &mut *mut GError, message: &str) {
-    assert!(!error.is_null());
-    // SAFETY: the error of ours, freed once
-    unsafe {
-        assert_eq!(borrowed((**error).message), Some(message));
-        g_error_free(*error);
-    }
-    *error = null_mut();
+fn take_message(error: &mut Error, message: &str) {
+    let e = error.take().expect("an error");
+    assert_eq!(e.message(), message);
 }
 
-fn file_of(streams: &[(&str, &[u8])]) -> *mut GBytes {
+fn file_of(streams: &[(&str, &[u8])]) -> glib::Bytes {
     let mut ob = OleBuilder::new();
     for (name, data) in streams {
         ob.add(name, data);
     }
-    ob.finish()
+    glib::Bytes::from_owned(ob.finish_vec())
 }
 
 fn errors() {
     let mut enc: c_int = 1;
-    let mut error = null_mut();
+    let mut error = None;
     let d = DocSpec { text: b"secret\r", flags: 0x0100, ..Default::default() };
     assert!(read_spec(&d, 100, Some(&mut enc), Some(&mut error)).is_none());
     assert!(enc != 0);
-    take_error(&mut error, gio::ffi::G_IO_ERROR_PERMISSION_DENIED, None);
+    take_error(&mut error, gio::IOErrorEnum::PermissionDenied, None);
 
     // Word 6: the text from fcMin to fcMac
     let w6 = DocSpec { text: b"Old\x96text\r", nfib: 0x65, ..Default::default() };
     let doc = read_spec(&w6, 100, Some(&mut enc), Some(&mut error));
-    assert!(error.is_null());
+    assert!(error.is_none());
     assert!(enc == 0);
     assert!(doc.unwrap().text().contains("Old\u{2013}text\n"));
 
@@ -411,13 +393,13 @@ fn errors() {
     struct Bad {
         byte0: u8,
         len: usize,
-        code: c_int,
+        code: gio::IOErrorEnum,
         message: &'static str,
     }
     let bad = [
-        Bad { byte0: 0x00, len: 4096, code: gio::ffi::G_IO_ERROR_INVALID_DATA, message: "not a Word document" },
-        Bad { byte0: 0xEC, len: 16, code: gio::ffi::G_IO_ERROR_INVALID_DATA, message: "the document header is truncated" },
-        Bad { byte0: 0xEC, len: 40, code: gio::ffi::G_IO_ERROR_INVALID_DATA, message: "the text of the document cannot be found" },
+        Bad { byte0: 0x00, len: 4096, code: gio::IOErrorEnum::InvalidData, message: "not a Word document" },
+        Bad { byte0: 0xEC, len: 16, code: gio::IOErrorEnum::InvalidData, message: "the document header is truncated" },
+        Bad { byte0: 0xEC, len: 40, code: gio::IOErrorEnum::InvalidData, message: "the text of the document cannot be found" },
     ];
     for b in &bad {
         let mut w = [0u8; 4096];
@@ -425,14 +407,9 @@ fn errors() {
         w[1] = 0xA5;
         ob_put16(&mut w[2..], 0xC1);
         let file = file_of(&[("WordDocument", &w[..b.len])]);
-        let ole = new_ole(file);
-        assert!(preview_of(ole, c"t", c"s", 100, None, Some(&mut error)).is_none());
+        let mut ole = new_ole(&file);
+        assert!(preview_of(&mut ole, "t", "s", 100, None, Some(&mut error)).is_none());
         take_error(&mut error, b.code, Some(b.message));
-        // SAFETY: the reader and bytes of ours
-        unsafe {
-            ole_reader_free(ole);
-            g_bytes_unref(file);
-        }
     }
     // A header without its fibRgFcLcb
     let mut w = [0u8; 4096];
@@ -440,34 +417,19 @@ fn errors() {
     ob_put16(&mut w[2..], 0xC1);
     ob_put16(&mut w[32..], 14);
     let file = file_of(&[("WordDocument", &w)]);
-    let ole = new_ole(file);
-    assert!(preview_of(ole, c"t", c"s", 100, None, Some(&mut error)).is_none());
+    let mut ole = new_ole(&file);
+    assert!(preview_of(&mut ole, "t", "s", 100, None, Some(&mut error)).is_none());
     take_message(&mut error, "the document header is damaged");
     // No table stream
     ob_put16(&mut w[62..], 22);
     ob_put16(&mut w[64 + 88..], 93);
-    // SAFETY: the reader and bytes of ours
-    unsafe {
-        ole_reader_free(ole);
-        g_bytes_unref(file);
-    }
     let file = file_of(&[("WordDocument", &w)]);
-    let ole = new_ole(file);
-    assert!(preview_of(ole, c"t", c"s", 100, None, Some(&mut error)).is_none());
-    take_error(&mut error, gio::ffi::G_IO_ERROR_NOT_FOUND, None);
-    // SAFETY: as above
-    unsafe {
-        ole_reader_free(ole);
-        g_bytes_unref(file);
-    }
+    let mut ole = new_ole(&file);
+    assert!(preview_of(&mut ole, "t", "s", 100, None, Some(&mut error)).is_none());
+    take_error(&mut error, gio::IOErrorEnum::NotFound, None);
     // A piece table that is not one
     let file = file_of(&[("WordDocument", &w), ("0Table", b"\x03\x00\x00\x00\x00")]);
-    let ole = new_ole(file);
-    assert!(preview_of(ole, c"t", c"s", 100, None, Some(&mut error)).is_none());
+    let mut ole = new_ole(&file);
+    assert!(preview_of(&mut ole, "t", "s", 100, None, Some(&mut error)).is_none());
     take_message(&mut error, "damaged piece table");
-    // SAFETY: as above
-    unsafe {
-        ole_reader_free(ole);
-        g_bytes_unref(file);
-    }
 }

@@ -251,12 +251,14 @@ pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_ch
         }
         OFFICE97_WORD => {
             let props = ole_properties_read(&mut *ole);
-            let subtitle = glib::cstring(&subtitle_with_size(props.as_ref(), format, size));
-            let title_c = props.as_ref().and_then(|p| p.title.as_deref()).map(glib::cstring);
-            let title = title_c.as_ref().map_or(name, |t| t.as_ptr());
-            let text = doc_reader_preview(ole.cast(), title, subtitle.as_ptr(), max_text, (raw == 0) as Gboolean, zoom, &mut encrypted, err_out(&mut err));
-            if !text.is_null() {
-                return text;
+            let subtitle = subtitle_with_size(props.as_ref(), format, size);
+            let title = props.as_ref().and_then(|p| p.title.as_deref()).map(glib::until_nul).or(glib::cstr(name)).unwrap_or_default();
+            match doc_reader_preview(&mut *ole, title, Some(&subtitle), max_text, raw == 0, zoom) {
+                Ok(text) => return text.into_raw(),
+                Err(e) => {
+                    encrypted = e.encrypted as Gboolean;
+                    glib::set_gerror(err_out(&mut err), e.error);
+                }
             }
             summary_because(ole, name, size, encrypted, &tr("The text cannot be read: %s."), &mut err)
         }
