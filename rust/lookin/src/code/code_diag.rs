@@ -13,10 +13,9 @@ use crate::editor::editor::editor_find_tab;
 use crate::code::lsp_protocol::{lsp_diagnostic_free, LspDiagnostic};
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
-use crate::theme::text_tags::text_tag_make;
+use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 use crate::core::app_events::APP_EVENT_DIAGNOSTICS_CHANGED;
@@ -84,28 +83,15 @@ enum TagValue {
 
 /// text_tag_create() of the properties
 unsafe fn tag_create(buf: *mut gtk::GtkTextBuffer, name: &CStr, props: &[(&CStr, TagValue)]) -> *mut gtk::GtkTextTag {
-    let mut values: Vec<gobject::GValue> = Vec::with_capacity(props.len());
-    let names: Vec<*const c_char> = props.iter().map(|(n, _)| n.as_ptr()).collect();
-    for (_, v) in props {
-        let mut gv: gobject::GValue = std::mem::zeroed();
-        match v {
-            TagValue::Str(s) => {
-                gobject::g_value_init(&mut gv, gobject::G_TYPE_STRING);
-                gobject::g_value_set_static_string(&mut gv, s.as_ptr());
-            }
-            TagValue::Int(i) => {
-                // PangoUnderline: an enum property, set from its type
-                gobject::g_value_init(&mut gv, gtk4::pango::ffi::pango_underline_get_type());
-                gobject::g_value_set_enum(&mut gv, *i);
-            }
-        }
-        values.push(gv);
-    }
-    let tag = text_tag_make(buf, name.as_ptr(), FALSE, props.len() as u32, names.as_ptr(), values.as_ptr(), null(), null());
-    for v in values.iter_mut() {
-        gobject::g_value_unset(v);
-    }
-    tag
+    // An int: PangoUnderline, an enum property set from its type
+    let props: Vec<(&CStr, TagVal)> = props
+        .iter()
+        .map(|(n, v)| (*n, match v {
+            TagValue::Str(s) => TagVal::S(s),
+            TagValue::Int(i) => TagVal::I(*i),
+        }))
+        .collect();
+    gtk4::glib::object::ObjectType::as_ptr(&text_tag_create(&gtk4::glib::translate::from_glib_none(buf), Some(name), false, &props))
 }
 
 unsafe fn ensure_diag_tags(buf: *mut gtk::GtkTextBuffer) {

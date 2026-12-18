@@ -1,189 +1,193 @@
 //! Text tags that follow the theme (theme/text_tags.rs): a string value
 //! may name a palette role ("@accent") or a font role ("@font_code"),
 //! resolved now and remembered, set again by text_tags_refresh_all().
-//! text_tag_create() and text_tag_ensure() are C wrappers of the header
-//! (C-variadic) that collect the properties for text_tag_make().
+//! text_tag_create() makes a tag (or finds it) with its properties.
 
 use crate::theme::fonts::fonts_family;
-use crate::theme::palette;
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::ptr::null;
-
-const BINDINGS_KEY: &CStr = c"text-tags-bindings";
 use crate::theme::fonts::{FONT_CODE, FONT_UI};
-const LOG_LEVEL_WARNING: c_int = gtk4::glib::ffi::G_LOG_LEVEL_WARNING as c_int;
+use crate::theme::palette;
+use gtk4::glib::{self, prelude::*};
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ffi::{c_char, c_int, CStr};
 
 extern "C" {
     fn g_log(domain: *const c_char, level: c_int, format: *const c_char, ...);
 }
 
-/// A property set from a role
-struct Binding {
-    property: CString,
-    /// "@accent"
-    role: CString,
+/// A warning of the default domain (as g_warning() in C)
+fn warn(message: &str) {
+    let m = crate::glib::cstring(message.as_bytes());
+    // SAFETY: a format and a C string for its %s
+    unsafe {
+        g_log(std::ptr::null(), glib::ffi::G_LOG_LEVEL_WARNING as c_int, c"%s".as_ptr(), m.as_ptr());
+    }
 }
 
-type Bindings = Vec<Binding>;
+/// A property value of a text tag: a string (a role such as "@accent"
+/// too), a number of the property's type
+#[derive(Clone, Copy, Debug)]
+pub enum TagVal<'a> {
+    S(&'a CStr),
+    I(i32),
+    D(f64),
+}
+
+/// The tags with bindings: their properties set from a role ("@accent"),
+/// the last role of each property
+struct Bound {
+    tag: glib::WeakRef<gtk4::TextTag>,
+    bindings: Vec<(String, String)>,
+}
 
 thread_local! {
-    /// Tags with bindings (weak references: dropped when finalized)
-    static BOUND: RefCell<Vec<*mut gobject::GObject>> = const { RefCell::new(Vec::new()) };
-}
-
-unsafe extern "C" fn on_tag_finalized(_data: *mut c_void, where_: *mut gobject::GObject) {
-    BOUND.with(|b| {
-        let mut b = b.borrow_mut();
-        // g_ptr_array_remove_fast(): the last one takes its place
-        if let Some(i) = b.iter().position(|&t| t == where_) {
-            b.swap_remove(i);
-        }
-    });
-}
-
-unsafe extern "C" fn bindings_free(p: *mut c_void) {
-    drop(Box::from_raw(p as *mut Bindings));
+    /// By the tag's address; an entry leaves when its tag is finalized
+    static BOUND: RefCell<HashMap<usize, Bound>> = RefCell::new(HashMap::new());
 }
 
 /// "@role" -> its current value, None if s is not a role
-fn resolve(s: &[u8]) -> Option<CString> {
+fn resolve(s: &[u8]) -> Option<String> {
     if s.first() != Some(&b'@') {
         return None;
     }
     match s {
-        b"@font_code" => Some(crate::glib::cstring(fonts_family(FONT_CODE).as_bytes())),
-        b"@font_ui" => Some(crate::glib::cstring(fonts_family(FONT_UI).as_bytes())),
-        b"@font_serif" => Some(c"serif".to_owned()),
-        _ => palette::palette_lookup(&s[1..]).map(|r| CStr::to_owned(&palette::palette_color(r as c_int))),
+        b"@font_code" => Some(fonts_family(FONT_CODE)),
+        b"@font_ui" => Some(fonts_family(FONT_UI)),
+        b"@font_serif" => Some("serif".to_owned()),
+        _ => palette::palette_lookup(&s[1..]).map(|r| palette::palette_color(r as c_int).as_str().to_owned()),
     }
 }
 
 /// "@role" -> its current value, None if s is not a role
 pub fn text_tags_resolve(s: &str) -> Option<String> {
-    resolve(s.as_bytes()).map(|v| v.to_string_lossy().into_owned())
+    resolve(s.as_bytes())
 }
 
-/// Set a string-valued property (string or GdkRGBA) from a value
-unsafe fn set_string_property(tag: *mut gtk::GtkTextTag, pspec: *mut gobject::GParamSpec, value: *const c_char) {
-    let object = tag as *mut gobject::GObject;
-    if (*pspec).value_type == gtk4::gdk::ffi::gdk_rgba_get_type() {
-        let mut rgba = std::mem::zeroed::<gtk4::gdk::ffi::GdkRGBA>();
-        if !value.is_null() && gtk4::gdk::ffi::gdk_rgba_parse(&mut rgba, value) != 0 {
-            gobject::g_object_set(object, (*pspec).name, &rgba as *const _, null::<c_char>());
+/// Set a string-valued property (string or GdkRGBA) from a value; a colour
+/// that does not parse leaves it
+fn set_string_property(tag: &gtk4::TextTag, pspec: &glib::ParamSpec, value: Option<&str>) {
+    if pspec.value_type() == gtk4::gdk::RGBA::static_type() {
+        if let Some(rgba) = value.and_then(|v| gtk4::gdk::RGBA::parse(v).ok()) {
+            tag.set_property(pspec.name(), rgba);
         }
     } else {
-        gobject::g_object_set(object, (*pspec).name, value, null::<c_char>());
+        tag.set_property(pspec.name(), value);
     }
 }
 
-unsafe fn bind(tag: *mut gtk::GtkTextTag, property: &CStr, role: &CStr) {
-    let object = tag as *mut gobject::GObject;
-    let mut bindings = gobject::g_object_get_data(object, BINDINGS_KEY.as_ptr()) as *mut Bindings;
-    if bindings.is_null() {
-        bindings = Box::into_raw(Box::default());
-        gobject::g_object_set_data_full(object, BINDINGS_KEY.as_ptr(), bindings.cast(), Some(bindings_free));
-        BOUND.with(|b| b.borrow_mut().push(object));
-        gobject::g_object_weak_ref(object, Some(on_tag_finalized), std::ptr::null_mut());
+fn bind(tag: &gtk4::TextTag, property: &str, role: &str) {
+    let key = tag.as_ptr() as usize;
+    let added = BOUND.with(|b| {
+        let mut b = b.borrow_mut();
+        let entry = b.entry(key).or_insert_with(|| Bound { tag: glib::WeakRef::new(), bindings: Vec::new() });
+        let added = entry.tag.upgrade().as_ref() != Some(tag);
+        if added {
+            entry.tag.set(Some(tag));
+            entry.bindings.clear();
+        }
+        match entry.bindings.iter_mut().find(|(p, _)| p == property) {
+            Some(b) => b.1 = role.to_owned(),
+            None => entry.bindings.push((property.to_owned(), role.to_owned())),
+        }
+        added
+    });
+    if added {
+        tag.add_weak_ref_notify_local(move || {
+            BOUND.with(|b| {
+                let mut b = b.borrow_mut();
+                // Not a newer tag at the same address
+                if b.get(&key).is_some_and(|e| e.tag.upgrade().is_none()) {
+                    b.remove(&key);
+                }
+            });
+        });
     }
-    let bindings = &mut *bindings;
-    if let Some(b) = bindings.iter_mut().find(|b| b.property.as_c_str() == property) {
-        b.role = role.to_owned();
-        return;
-    }
-    bindings.push(Binding { property: property.to_owned(), role: role.to_owned() });
 }
 
-/// What text_tag_create() and text_tag_ensure() do, with the properties
-/// collected by their C wrappers (text_tags.rs)
-///
-/// # Safety
-/// `buffer` is a GtkTextBuffer; `names` and `values` hold n entries (names
-/// of GtkTextTag properties, their values, strings for string and GdkRGBA
-/// ones); stop_name and stop_error NULL or C strings.
-pub unsafe extern "C" fn text_tag_make(
-    buffer: *mut gtk::GtkTextBuffer,
-    name: *const c_char,
-    ensure: glib::gboolean,
-    n: u32,
-    names: *const *const c_char,
-    values: *const gobject::GValue,
-    stop_name: *const c_char,
-    stop_error: *const c_char,
-) -> *mut gtk::GtkTextTag {
-    if ensure != 0 {
-        let tag = gtk::gtk_text_tag_table_lookup(gtk::gtk_text_buffer_get_tag_table(buffer), name);
-        if !tag.is_null() {
+/// The value of a property of type ty (a string one for GdkRGBA)
+fn tag_value(ty: glib::Type, value: TagVal) -> glib::Value {
+    if ty == glib::Type::STRING || ty == gtk4::gdk::RGBA::static_type() {
+        return match value {
+            TagVal::S(s) => s.to_str().unwrap_or_default().to_value(),
+            _ => None::<&str>.to_value(),
+        };
+    }
+    let (i, d) = match value {
+        TagVal::I(i) => (i, i as f64),
+        TagVal::D(d) => (d as i32, d),
+        TagVal::S(_) => (0, 0.0),
+    };
+    if ty == glib::Type::F64 {
+        d.to_value()
+    } else if ty == glib::Type::F32 {
+        (d as f32).to_value()
+    } else if ty == glib::Type::BOOL {
+        (i != 0).to_value()
+    } else if ty.is_a(glib::Type::ENUM) {
+        glib::EnumClass::with_type(ty).and_then(|c| c.to_value(i)).unwrap_or_else(|| glib::Value::from_type(ty))
+    } else if ty == glib::Type::U32 {
+        (i as u32).to_value()
+    } else {
+        i.to_value()
+    }
+}
+
+/// The tag name of buffer (with ensure: the one there is, as is) with the
+/// properties of props, names of GtkTextTag properties: string and
+/// GdkRGBA values may be roles, followed on theme changes. An unknown
+/// property is warned about and ends the list.
+pub fn text_tag_create(buffer: &gtk4::TextBuffer, name: Option<&CStr>, ensure: bool, props: &[(&CStr, TagVal)])
+                       -> gtk4::TextTag {
+    let name = name.map(|n| n.to_str().unwrap_or_default());
+    let table = buffer.tag_table();
+    if ensure {
+        if let Some(tag) = name.and_then(|n| table.lookup(n)) {
             return tag;
         }
     }
-    let tag = gtk::gtk_text_buffer_create_tag(buffer, name, null::<c_char>());
-    let klass = (*(tag as *mut gobject::GTypeInstance)).g_class as *mut gobject::GObjectClass;
-    for i in 0..n as usize {
-        let property = *names.add(i);
-        let value = values.add(i);
-        let pspec = gobject::g_object_class_find_property(klass, property);
-        let ty = (*pspec).value_type;
-        if ty == gobject::G_TYPE_STRING || ty == gtk4::gdk::ffi::gdk_rgba_get_type() {
-            let v = gobject::g_value_get_string(value);
-            let resolved = if v.is_null() { None } else { resolve(CStr::from_ptr(v).to_bytes()) };
-            if resolved.is_some() {
-                bind(tag, CStr::from_ptr(property), CStr::from_ptr(v));
-            }
-            set_string_property(tag, pspec, resolved.as_deref().map_or(v, CStr::as_ptr));
-        } else {
-            gobject::g_object_set_property(tag as *mut gobject::GObject, property, value);
+    // As gtk_text_tag_new() (TextTag::new() wants GTK set up from Rust)
+    let tag: gtk4::TextTag = glib::Object::builder().property("name", name).build();
+    if !table.add(&tag) {
+        // GTK warned: a tag of that name is there
+        if let Some(there) = name.and_then(|n| table.lookup(n)) {
+            return there;
         }
     }
-    if !stop_name.is_null() {
-        g_log(null(), LOG_LEVEL_WARNING, c"text_tag_create: no property \"%s\"".as_ptr(), stop_name);
-    } else if !stop_error.is_null() {
-        g_log(null(), LOG_LEVEL_WARNING, c"text_tag_create: %s".as_ptr(), stop_error);
+    for &(pname, value) in props {
+        let pname = pname.to_str().unwrap_or_default();
+        let Some(pspec) = tag.find_property(pname) else {
+            warn(&format!("text_tag_create: no property \"{pname}\""));
+            break;
+        };
+        let ty = pspec.value_type();
+        if ty == glib::Type::STRING || ty == gtk4::gdk::RGBA::static_type() {
+            let v = match value {
+                TagVal::S(s) => s.to_str().ok(),
+                _ => None,
+            };
+            let resolved = v.and_then(|v| resolve(v.as_bytes()));
+            if let (Some(v), Some(_)) = (v, &resolved) {
+                bind(&tag, pname, v);
+            }
+            set_string_property(&tag, &pspec, resolved.as_deref().or(v));
+        } else {
+            tag.set_property_from_value(pname, &tag_value(ty, value));
+        }
     }
     tag
 }
 
-/// text_tag_make() on a buffer of gtk4-rs: the properties names[i] set to
-/// values[i] (of the properties' types; strings for string and GdkRGBA
-/// ones); stop_name, a property not found that ended the list, is warned
-/// about
-pub fn text_tag_make_values(buffer: &gtk4::TextBuffer, name: &CStr, ensure: bool, names: &[&CStr],
-                            values: &[gtk4::glib::Value], stop_name: Option<&CStr>) -> gtk4::TextTag {
-    use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
-    let n = names.len().min(values.len());
-    let names: Vec<*const c_char> = names.iter().map(|n| n.as_ptr()).collect();
-    // SAFETY: a live buffer; n property names and values (glib::Value is
-    // a transparent GValue); C strings
-    unsafe {
-        let tag = text_tag_make(buffer.to_glib_none().0, name.as_ptr(), ensure as glib::gboolean, n as u32,
-                                names.as_ptr(), values.as_ptr().cast::<gobject::GValue>(),
-                                stop_name.map_or(null(), CStr::as_ptr), null());
-        from_glib_none(tag)
-    }
-}
-
 /// Resolve the role values of every tag made by text_tag_create() again
-pub extern "C" fn text_tags_refresh_all() {
-    // By index on the live list, as setting a property may run code that
-    // makes or frees tags (no borrow is held across it)
-    let mut i = 0;
-    while let Some(tag) = BOUND.with(|b| b.borrow().get(i).copied()) {
-        i += 1;
-        // SAFETY: a live tag (the weak reference drops finalized ones)
-        unsafe {
-            let bindings = gobject::g_object_get_data(tag, BINDINGS_KEY.as_ptr()) as *const Bindings;
-            let Some(bindings) = bindings.as_ref() else { continue };
-            let klass = (*(tag as *mut gobject::GTypeInstance)).g_class as *mut gobject::GObjectClass;
-            for b in bindings {
-                let pspec = gobject::g_object_class_find_property(klass, b.property.as_ptr());
-                if let Some(value) = resolve(b.role.as_bytes()) {
-                    if !pspec.is_null() {
-                        set_string_property(tag as *mut gtk::GtkTextTag, pspec, value.as_ptr());
-                    }
-                }
+pub fn text_tags_refresh_all() {
+    // The tags first: setting a property may run code that makes or frees
+    // tags (no borrow is held across it)
+    let tags: Vec<_> = BOUND.with(|b| b.borrow().values().map(|e| (e.tag.clone(), e.bindings.clone())).collect());
+    for (tag, bindings) in tags {
+        let Some(tag) = tag.upgrade() else { continue };
+        for (property, role) in &bindings {
+            if let (Some(value), Some(pspec)) = (resolve(role.as_bytes()), tag.find_property(property)) {
+                set_string_property(&tag, &pspec, Some(&value));
             }
         }
     }

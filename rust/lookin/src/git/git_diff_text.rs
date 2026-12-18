@@ -5,10 +5,9 @@
 //! Written on the C API of GTK, as the C was.
 
 use crate::gettext::ntr;
-use crate::theme::text_tags::text_tag_make;
+use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
 use gtk4::pango::ffi as pango;
 use std::ffi::{c_char, c_int, c_uint, CStr};
 use std::ptr::{null, null_mut};
@@ -48,26 +47,11 @@ pub unsafe extern "C" fn git_diff_text_cut(text: *mut c_char, max_lines: c_uint)
 /// text_tag_create() with string properties (roles) and an int one
 unsafe fn tag_create(buffer: *mut gtk::GtkTextBuffer, name: &CStr, strings: &[(&CStr, &CStr)],
                      int: Option<(&CStr, c_int)>) {
-    let mut names: Vec<*const c_char> = Vec::new();
-    let mut values: Vec<gobject::GValue> = Vec::new();
-    for (property, value) in strings {
-        let mut v: gobject::GValue = std::mem::zeroed();
-        gobject::g_value_init(&mut v, gobject::G_TYPE_STRING);
-        gobject::g_value_set_static_string(&mut v, value.as_ptr());
-        names.push(property.as_ptr());
-        values.push(v);
-    }
+    let mut props: Vec<(&CStr, TagVal)> = strings.iter().map(|&(p, v)| (p, TagVal::S(v))).collect();
     if let Some((property, value)) = int {
-        let mut v: gobject::GValue = std::mem::zeroed();
-        gobject::g_value_init(&mut v, gobject::G_TYPE_INT);
-        gobject::g_value_set_int(&mut v, value);
-        names.push(property.as_ptr());
-        values.push(v);
+        props.push((property, TagVal::I(value)));
     }
-    text_tag_make(buffer, name.as_ptr(), 0, names.len() as u32, names.as_ptr(), values.as_ptr(), null(), null());
-    for v in values.iter_mut() {
-        gobject::g_value_unset(v);
-    }
+    text_tag_create(&gtk4::glib::translate::from_glib_none(buffer), Some(name), false, &props);
 }
 
 /// The tags of the diff lines, once per buffer

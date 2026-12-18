@@ -15,13 +15,13 @@ use crate::explorer::tree_nav::{select_row, tree_nav_selected};
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::theme::icons::icon_button_new;
-use crate::theme::text_tags::text_tag_make;
+use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::widgets::panels::app_nav_style;
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 type Widget = gtk::GtkWidget;
 
@@ -451,13 +451,7 @@ const VIEWER_MAX_TAGGED: c_int = 20000;
 
 unsafe fn viewer_tag(buf: *mut gtk::GtkTextBuffer, name: &CStr, bg: &'static CStr) -> *mut gtk::GtkTextTag {
     let table = gtk::gtk_text_buffer_get_tag_table(buf);
-    // text_tag_ensure(buf, name, "background", bg, NULL)
-    let mut v: gobject::GValue = std::mem::zeroed();
-    gobject::g_value_init(&mut v, gobject::G_TYPE_STRING);
-    gobject::g_value_set_static_string(&mut v, bg.as_ptr());
-    let names = [c"background".as_ptr()];
-    let tag = text_tag_make(buf, name.as_ptr(), TRUE, 1, names.as_ptr(), &v, null(), null());
-    gobject::g_value_unset(&mut v);
+    let tag = gtk4::glib::object::ObjectType::as_ptr(&text_tag_create(&gtk4::glib::translate::from_glib_none(buf), Some(name), true, &[(c"background", TagVal::S(bg))]));
     // Above the syntax highlighting
     gtk::gtk_text_tag_set_priority(tag, gtk::gtk_text_tag_table_get_size(table) - 1);
     tag

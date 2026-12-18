@@ -32,7 +32,7 @@ mod with_poppler {
     use crate::search::search::search_forget_viewer_match;
     use crate::theme::icons::text_insert_file_icon;
     use crate::theme::text_style::{apply_viewer_language, set_view_monospace, set_view_text_padding};
-    use crate::theme::text_tags::text_tag_make;
+    use crate::theme::text_tags::{text_tag_create, TagVal};
     use crate::widgets::minimap::minimap_viewer_is_hidden;
     use crate::widgets::minimap_render::MINIMAP_WIDTH;
     use gtk4::gdk::ffi as gdk;
@@ -94,33 +94,15 @@ mod with_poppler {
     /// text_tag_create() of these properties (role values such as "@fg_strong"
     /// resolved and followed by text_tags)
     unsafe fn tag_create(buffer: *mut gtk::GtkTextBuffer, name: &CStr, props: &[(&CStr, Val)]) {
-        let klass = gobject::g_type_class_ref(gtk::gtk_text_tag_get_type()) as *mut gobject::GObjectClass;
-        let mut values: Vec<gobject::GValue> = Vec::with_capacity(props.len());
-        let mut names: Vec<*const c_char> = Vec::with_capacity(props.len());
-        for (property, val) in props {
-            let pspec = gobject::g_object_class_find_property(klass, property.as_ptr());
-            let mut v: gobject::GValue = std::mem::zeroed();
-            gobject::g_value_init(&mut v, (*pspec).value_type);
-            match val {
-                Val::Int(i) => {
-                    if gobject::g_type_check_value_holds(&v, gobject::G_TYPE_ENUM) != FALSE {
-                        gobject::g_value_set_enum(&mut v, *i);
-                    } else {
-                        gobject::g_value_set_int(&mut v, *i);
-                    }
-                }
-                Val::Double(d) => gobject::g_value_set_double(&mut v, *d),
-                Val::Str(s) => gobject::g_value_set_string(&mut v, s.as_ptr()),
-            }
-            values.push(v);
-            names.push(property.as_ptr());
-        }
-        text_tag_make(buffer, name.as_ptr(), FALSE, props.len() as u32, names.as_ptr(), values.as_ptr(), null(),
-                      null());
-        for v in values.iter_mut() {
-            gobject::g_value_unset(v);
-        }
-        gobject::g_type_class_unref(klass.cast());
+        let props: Vec<(&CStr, TagVal)> = props
+            .iter()
+            .map(|(n, v)| (*n, match v {
+                Val::Int(i) => TagVal::I(*i),
+                Val::Double(d) => TagVal::D(*d),
+                Val::Str(s) => TagVal::S(s),
+            }))
+            .collect();
+        text_tag_create(&gtk4::glib::translate::from_glib_none(buffer), Some(name), false, &props);
     }
 
     unsafe fn ensure_pdf_tags(buffer: *mut gtk::GtkTextBuffer) {

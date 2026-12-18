@@ -14,7 +14,7 @@ use crate::code::code_symbol::{code_is_word_char, code_lang_from_name, code_word
 use crate::code::lsp_highlight::lsp_highlight_parse;
 use crate::code::lsp_protocol::lsp_params_position;
 use crate::core::app_types::{AppData, EditorTab};
-use crate::theme::text_tags::text_tag_make;
+use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
@@ -96,12 +96,8 @@ unsafe fn clear(h: &mut Highlight) {
 
 unsafe fn ensure_tag(buf: *mut gtk::GtkTextBuffer) {
     if gtk::gtk_text_tag_table_lookup(gtk::gtk_text_buffer_get_tag_table(buf), HIGHLIGHT_TAG.as_ptr()).is_null() {
-        let mut v: gobject::GValue = std::mem::zeroed();
-        gobject::g_value_init(&mut v, gobject::G_TYPE_STRING);
-        gobject::g_value_set_static_string(&mut v, c"@editor_occurrence".as_ptr());
-        let names = [c"background".as_ptr()];
-        text_tag_make(buf, HIGHLIGHT_TAG.as_ptr(), FALSE, 1, names.as_ptr(), &v, null(), null());
-        gobject::g_value_unset(&mut v);
+        text_tag_create(&gtk4::glib::translate::from_glib_none(buf), Some(HIGHLIGHT_TAG), false,
+                        &[(c"background", TagVal::S(c"@editor_occurrence"))]);
     }
 }
 

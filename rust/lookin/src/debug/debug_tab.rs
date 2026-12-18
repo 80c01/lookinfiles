@@ -19,7 +19,7 @@ use crate::debug::debug_config_view::{debug_config_view_new, debug_config_view_r
 use crate::gettext::tr_static;
 use crate::theme::icons::{icon_button_new, icon_label_new};
 use crate::theme::text_style::{set_view_monospace, set_view_text_padding};
-use crate::theme::text_tags::text_tag_make;
+use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::theme::theme::theme_add_css;
 use crate::widgets::focus_route::{focus_route_attach_list, focus_route_focus_page};
 use crate::widgets::panels::paned_use_thin_handle;
@@ -443,12 +443,7 @@ unsafe fn action_button(t: *mut DebugTab, bar: *mut Widget, a: c_int, icon: &CSt
 
 /// text_tag_create() with one string property (a role)
 unsafe fn tag_create(buf: *mut gtk::GtkTextBuffer, name: &CStr, property: &CStr, value: &CStr) {
-    let mut v: gobject::GValue = std::mem::zeroed();
-    gobject::g_value_init(&mut v, gobject::G_TYPE_STRING);
-    gobject::g_value_set_static_string(&mut v, value.as_ptr());
-    let names = [property.as_ptr()];
-    text_tag_make(buf, name.as_ptr(), FALSE, 1, names.as_ptr(), &v, null(), null());
-    gobject::g_value_unset(&mut v);
+    text_tag_create(&gtk4::glib::translate::from_glib_none(buf), Some(name), false, &[(property, TagVal::S(value))]);
 }
 
 unsafe fn ensure_tags(buf: *mut gtk::GtkTextBuffer) {

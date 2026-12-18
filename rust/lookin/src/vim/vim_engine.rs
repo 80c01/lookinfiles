@@ -18,7 +18,7 @@ use super::vim_parse::{parse, VimCmd};
 use super::vim_text::{at_line, at_mark, at_offset, buf_slice, find_prev_char, get_char, next, push_char, It};
 use crate::glib::{cstr, cstring, strdup, until_nul, Gboolean};
 pub use super::vim_engine_state::*;
-use crate::theme::text_tags::text_tag_make;
+use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_void};
@@ -577,12 +577,7 @@ pub unsafe fn set_line_indent(e: E, line: c_int, width: c_int) {
 unsafe fn ensure_tag(buf: *mut gtk::GtkTextBuffer, name: &std::ffi::CStr, bg: &'static std::ffi::CStr) -> *mut gtk::GtkTextTag {
     let table = gtk::gtk_text_buffer_get_tag_table(buf);
     // bg: a palette role ("@editor_selection"), followed on theme changes
-    let mut value: gobject::GValue = std::mem::zeroed();
-    gobject::g_value_init(&mut value, gobject::G_TYPE_STRING);
-    gobject::g_value_set_static_string(&mut value, bg.as_ptr());
-    let names = [c"background".as_ptr()];
-    let tag = text_tag_make(buf, name.as_ptr(), 1, 1, names.as_ptr(), &value, null(), null());
-    gobject::g_value_unset(&mut value);
+    let tag = gtk4::glib::object::ObjectType::as_ptr(&text_tag_create(&gtk4::glib::translate::from_glib_none(buf), Some(name), true, &[(c"background", TagVal::S(bg))]));
     gtk::gtk_text_tag_set_priority(tag, gtk::gtk_text_tag_table_get_size(table) - 1);
     tag
 }

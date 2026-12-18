@@ -24,7 +24,7 @@ use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_cursor_moved;
 use crate::theme::icons::icon_button_new;
 use crate::theme::text_style::{apply_buffer_language, set_view_monospace};
-use crate::theme::text_tags::text_tag_make;
+use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gl;
@@ -335,12 +335,7 @@ unsafe fn rendered_view_new(t: *mut IpynbTab, index: c_uint) -> *mut Widget {
     let buffer = gtk::gtk_text_view_get_buffer(rendered.cast());
     ensure_markdown_tags(&gtk4::glib::translate::from_glib_none(buffer));
     // Created after the Markdown tags: it wins over their space above
-    let names = [c"pixels-above-lines".as_ptr()];
-    let mut value = MaybeUninit::<gobject::GValue>::zeroed();
-    gobject::g_value_init(value.as_mut_ptr(), gobject::G_TYPE_INT);
-    gobject::g_value_set_int(value.as_mut_ptr(), 0);
-    text_tag_make(buffer, c"ipynb_first_line".as_ptr(), 1, 1, names.as_ptr(), value.as_ptr(), null(), null());
-    gobject::g_value_unset(value.as_mut_ptr());
+    text_tag_create(&gtk4::glib::translate::from_glib_none(buffer), Some(c"ipynb_first_line"), true, &[(c"pixels-above-lines", TagVal::I(0))]);
     gtk::gtk_widget_set_tooltip_text(rendered, tr_static("Double-click or Enter to edit the Markdown"));
     set_cell_index(rendered.cast(), index);
     track_focus(t, rendered);

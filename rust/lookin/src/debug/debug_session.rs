@@ -46,7 +46,7 @@ use crate::debug::debug_tab::{debug_tab_append, debug_tab_clear, debug_tab_reope
 use crate::gettext::{tr, tr_static};
 use crate::glib::{array_items, ptr_array_items, GArray, GPtrArray};
 use crate::jupyter::ipynb_python::{ipynb_python_venv_environ, ipynb_python_venv_of};
-use crate::theme::text_tags::text_tag_make;
+use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
                              app_dialog_new_empty, app_dialog_run, app_dialog_set_default_response,
                              app_dialog_set_width};
@@ -338,12 +338,7 @@ unsafe fn clear_current(s: S) {
 
 /// text_tag_create() with one string property (a role)
 unsafe fn tag_create(buf: *mut gtk::GtkTextBuffer, name: &CStr, property: &CStr, value: &CStr) {
-    let mut v: gobject::GValue = std::mem::zeroed();
-    gobject::g_value_init(&mut v, gobject::G_TYPE_STRING);
-    gobject::g_value_set_static_string(&mut v, value.as_ptr());
-    let names = [property.as_ptr()];
-    text_tag_make(buf, name.as_ptr(), FALSE, 1, names.as_ptr(), &v, null(), null());
-    gobject::g_value_unset(&mut v);
+    text_tag_create(&gtk4::glib::translate::from_glib_none(buf), Some(name), false, &[(property, TagVal::S(value))]);
 }
 
 unsafe fn show_current(s: S, tab: *mut EditorTab, line: c_int) {

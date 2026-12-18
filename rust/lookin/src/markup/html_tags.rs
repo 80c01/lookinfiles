@@ -3,8 +3,8 @@
 //!
 #![forbid(unsafe_code)]
 
-use crate::theme::text_tags::text_tag_make_values;
-use gtk4::glib::{self, prelude::*};
+use crate::theme::text_tags::text_tag_create;
+use gtk4::glib::prelude::*;
 use gtk4::prelude::*;
 use std::ffi::CStr;
 
@@ -16,60 +16,12 @@ pub use gtk4::pango::ffi::PANGO_STYLE_ITALIC as STYLE_ITALIC;
 pub use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
 pub use gtk4::ffi::GTK_WRAP_NONE as WRAP_NONE;
 
-/// A property value of a text tag, as text_tag_create() collects it: a
-/// string (a role such as "@accent" too), a number of the property's type
-#[derive(Clone, Copy)]
-pub enum TagVal<'a> {
-    S(&'a CStr),
-    I(i32),
-    D(f64),
-}
-
-/// The value of a property of type ty (a string one for GdkRGBA)
-fn tag_value(ty: glib::Type, value: TagVal) -> glib::Value {
-    if ty == glib::Type::STRING || ty == gtk4::gdk::RGBA::static_type() {
-        return match value {
-            TagVal::S(s) => s.to_str().unwrap_or_default().to_value(),
-            _ => None::<&str>.to_value(),
-        };
-    }
-    let (i, d) = match value {
-        TagVal::I(i) => (i, i as f64),
-        TagVal::D(d) => (d as i32, d),
-        TagVal::S(_) => (0, 0.0),
-    };
-    if ty == glib::Type::F64 {
-        d.to_value()
-    } else if ty == glib::Type::F32 {
-        (d as f32).to_value()
-    } else if ty == glib::Type::BOOL {
-        (i != 0).to_value()
-    } else if ty.is_a(glib::Type::ENUM) {
-        glib::EnumClass::with_type(ty).and_then(|c| c.to_value(i)).unwrap_or_else(|| glib::Value::from_type(ty))
-    } else if ty == glib::Type::U32 {
-        (i as u32).to_value()
-    } else {
-        i.to_value()
-    }
-}
+pub use crate::theme::text_tags::TagVal;
 
 /// text_tag_create() (ensure FALSE) or text_tag_ensure() (TRUE) with the
 /// properties of props (names of GtkTextTag properties)
 pub fn tag_make(buffer: &gtk4::TextBuffer, name: &CStr, ensure: bool, props: &[(&CStr, TagVal)]) -> gtk4::TextTag {
-    let class = glib::Class::<glib::Object>::from_type(gtk4::TextTag::static_type());
-    let mut names = Vec::with_capacity(props.len());
-    let mut values = Vec::with_capacity(props.len());
-    let mut stop_name = None;
-    for &(pname, value) in props {
-        let pspec = class.as_ref().and_then(|c| c.find_property(pname.to_str().unwrap_or_default()));
-        let Some(pspec) = pspec else {
-            stop_name = Some(pname);
-            break;
-        };
-        names.push(pname);
-        values.push(tag_value(pspec.value_type(), value));
-    }
-    text_tag_make_values(buffer, name, ensure, &names, &values, stop_name)
+    text_tag_create(buffer, Some(name), ensure, props)
 }
 
 use TagVal::{D, I, S};

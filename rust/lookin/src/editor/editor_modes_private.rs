@@ -232,19 +232,6 @@ pub unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), da
 /// `buffer` is a text buffer.
 pub unsafe fn tag_strings(buffer: *mut gtk4::ffi::GtkTextBuffer, name: &CStr, ensure: bool, props: &[(&CStr, &CStr)])
                           -> *mut gtk4::ffi::GtkTextTag {
-    use gtk4::glib::gobject_ffi as gobject;
-    let mut values: Vec<gobject::GValue> = Vec::with_capacity(props.len());
-    let names: Vec<*const c_char> = props.iter().map(|(n, _)| n.as_ptr()).collect();
-    for (_, v) in props {
-        let mut gv: gobject::GValue = std::mem::zeroed();
-        gobject::g_value_init(&mut gv, gobject::G_TYPE_STRING);
-        gobject::g_value_set_string(&mut gv, v.as_ptr());
-        values.push(gv);
-    }
-    let tag = crate::theme::text_tags::text_tag_make(buffer, name.as_ptr(), ensure as Gboolean, props.len() as u32,
-                                                     names.as_ptr(), values.as_ptr(), std::ptr::null(), std::ptr::null());
-    for v in values.iter_mut() {
-        gobject::g_value_unset(v);
-    }
-    tag
+    let props: Vec<(&CStr, crate::theme::text_tags::TagVal)> = props.iter().map(|&(n, v)| (n, crate::theme::text_tags::TagVal::S(v))).collect();
+    gtk4::glib::object::ObjectType::as_ptr(&crate::theme::text_tags::text_tag_create(&gtk4::glib::translate::from_glib_none(buffer), Some(name), ensure, &props))
 }

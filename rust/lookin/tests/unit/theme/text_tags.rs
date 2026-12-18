@@ -1,5 +1,4 @@
-//! text_tags (rust/lookin/src/theme/text_tags.rs, its C-variadic wrappers in
-//! text_tags.rs): text tags whose colours and fonts are palette / font
+//! text_tags (rust/lookin/src/theme/text_tags.rs): text tags whose colours and fonts are palette / font
 //! roles, set again after a theme change. Headless.
 
 use crate::support::{assert_expected_messages, cstr, expect_message, owned, Suite};
@@ -7,8 +6,8 @@ use gtk4::ffi as gtk;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::theme::fonts::{fonts_family, fonts_reset, fonts_set};
 use lookin::theme::palette::{palette_default, palette_reset, palette_set, ROLES};
-use lookin::theme::text_tags::{text_tag_make, text_tags_refresh_all, text_tags_resolve};
-use std::ffi::{c_char, c_int, CString};
+use lookin::theme::text_tags::{text_tag_create, text_tags_refresh_all, text_tags_resolve, TagVal};
+use std::ffi::{c_int, CStr, CString};
 
 pub const SUITE: Suite = Suite {
     name: "text_tags",
@@ -30,7 +29,7 @@ fn pal(name: &str) -> c_int {
     ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as c_int
 }
 
-/// A property value, as the C-variadic text_tag_create() takes it
+/// A property value of text_tag_create()
 #[derive(Clone, Copy)]
 enum V<'a> {
     S(&'a str),
@@ -38,60 +37,28 @@ enum V<'a> {
     D(f64),
 }
 
-/// text_tag_create() (ensure false) / text_tag_ensure() (true) of
-/// text_tags.rs: the properties collected as text_tag_make_valist() does
-/// (string and GdkRGBA properties as strings, the others of their type; an
-/// unknown property ends the list), then text_tag_make()
+/// text_tag_create() (ensure false) / text_tag_ensure() (true): string
+/// and GdkRGBA properties as strings, the others of their type; an
+/// unknown property ends the list
 fn tag_make(buf: *mut gtk::GtkTextBuffer, name: Option<&str>, ensure: bool, props: &[(&str, V)]) -> *mut gtk::GtkTextTag {
     let name = name.map(cstr);
     let pnames: Vec<CString> = props.iter().map(|p| cstr(p.0)).collect();
     let svalues: Vec<Option<CString>> = props.iter().map(|p| if let V::S(s) = p.1 { Some(cstr(s)) } else { None }).collect();
-    // SAFETY: the GObject C API on a live buffer; the strings live until the
-    // tag is made; the values are unset after
-    unsafe {
-        let klass = gobject::g_type_class_ref(gtk::gtk_text_tag_get_type()) as *mut gobject::GObjectClass;
-        let mut names: Vec<*const c_char> = Vec::new();
-        let mut values: Vec<gobject::GValue> = Vec::new();
-        let mut stop_name: *const c_char = std::ptr::null();
-        for (i, (_, value)) in props.iter().enumerate() {
-            let pspec = gobject::g_object_class_find_property(klass, pnames[i].as_ptr());
-            if pspec.is_null() {
-                stop_name = pnames[i].as_ptr();
-                break;
-            }
-            let ty = (*pspec).value_type;
-            let mut v: gobject::GValue = std::mem::zeroed();
-            if ty == gobject::G_TYPE_STRING || ty == gtk4::gdk::ffi::gdk_rgba_get_type() {
-                gobject::g_value_init(&mut v, gobject::G_TYPE_STRING);
-                gobject::g_value_set_static_string(&mut v, svalues[i].as_ref().map_or(std::ptr::null(), |s| s.as_ptr()));
-            } else {
-                gobject::g_value_init(&mut v, ty);
-                match (gobject::g_type_fundamental(ty), value) {
-                    (gobject::G_TYPE_DOUBLE, V::D(d)) => gobject::g_value_set_double(&mut v, *d),
-                    (gobject::G_TYPE_ENUM, V::I(n)) => gobject::g_value_set_enum(&mut v, *n),
-                    (gobject::G_TYPE_INT, V::I(n)) => gobject::g_value_set_int(&mut v, *n),
-                    _ => panic!("a value of the property's type"),
-                }
-            }
-            names.push(pnames[i].as_ptr());
-            values.push(v);
-        }
-        let tag = text_tag_make(
-            buf,
-            name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()),
-            ensure.into(),
-            names.len() as u32,
-            names.as_ptr(),
-            values.as_ptr(),
-            stop_name,
-            std::ptr::null(),
-        );
-        for v in values.iter_mut() {
-            gobject::g_value_unset(v);
-        }
-        gobject::g_type_class_unref(klass.cast());
-        tag
-    }
+    let values: Vec<(&CStr, TagVal)> = props
+        .iter()
+        .enumerate()
+        .map(|(i, (_, v))| {
+            (pnames[i].as_c_str(), match v {
+                V::S(_) => TagVal::S(svalues[i].as_deref().unwrap()),
+                V::I(n) => TagVal::I(*n),
+                V::D(d) => TagVal::D(*d),
+            })
+        })
+        .collect();
+    // SAFETY: a live buffer
+    let buffer: gtk4::TextBuffer = unsafe { gtk4::glib::translate::from_glib_none(buf) };
+    let tag = text_tag_create(&buffer, name.as_deref(), ensure, &values);
+    gtk4::glib::object::ObjectType::as_ptr(&tag)
 }
 
 fn create(buf: *mut gtk::GtkTextBuffer, name: Option<&str>, props: &[(&str, V)]) -> *mut gtk::GtkTextTag {

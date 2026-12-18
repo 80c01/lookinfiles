@@ -19,7 +19,7 @@ use crate::markup::markdown_link::{markdown_link_activate, markdown_link_attach,
 use crate::preview::browser::browser_open;
 use crate::theme::icons::{icon_button_new, icon_label_new};
 use crate::theme::text_style::{apply_viewer_background, set_view_monospace, set_view_text_padding};
-use crate::theme::text_tags::text_tag_make;
+use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::theme::theme::theme_add_css;
 use crate::widgets::focus_route::{focus_route_mark_nav, focus_route_return, focus_route_return_target,
                                   focus_route_step_tab};
@@ -222,13 +222,7 @@ unsafe fn load_page(hg: *mut HelpGuide, page: *const c_char) {
 }
 
 unsafe fn match_tag(buffer: *mut gtk::GtkTextBuffer, name: &CStr, bg: &'static CStr) -> *mut gtk::GtkTextTag {
-    // text_tag_ensure(buffer, name, "background", bg, NULL)
-    let mut v: gobject::GValue = std::mem::zeroed();
-    gobject::g_value_init(&mut v, gobject::G_TYPE_STRING);
-    gobject::g_value_set_static_string(&mut v, bg.as_ptr());
-    let names = [c"background".as_ptr()];
-    let tag = text_tag_make(buffer, name.as_ptr(), TRUE, 1, names.as_ptr(), &v, null(), null());
-    gobject::g_value_unset(&mut v);
+    let tag = gtk4::glib::object::ObjectType::as_ptr(&text_tag_create(&gtk4::glib::translate::from_glib_none(buffer), Some(name), true, &[(c"background", TagVal::S(bg))]));
     // Above the Markdown tags
     gtk::gtk_text_tag_set_priority(tag, gtk::gtk_text_tag_table_get_size(gtk::gtk_text_buffer_get_tag_table(buffer)) - 1);
     tag
