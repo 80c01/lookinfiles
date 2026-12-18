@@ -13,7 +13,7 @@
  *
  * Kinds without a builder (plain text, Markdown, HTML, Org, media) keep
  * their own renderers in the viewer. No widgets: unit-tested, and used by
- * the preview benchmark (tools/preview_tool.c). */
+ * the preview benchmark (lookin::tools::preview_tool). */
 
 typedef struct {
     const gchar* path;        /* file on disk */

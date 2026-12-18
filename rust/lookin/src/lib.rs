@@ -16,6 +16,11 @@ pub mod app {
     pub mod main_app;
     pub mod main_window;
 }
+/// The benchmark and report programs (rust/lookin/examples)
+pub mod tools {
+    pub mod bench_tool;
+    pub mod preview_tool;
+}
 
 pub mod canvas {
     pub mod canvas_bind;

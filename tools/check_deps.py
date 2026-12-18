@@ -4,7 +4,8 @@
 A module (rust/lookin/src/<dir>/<module>.rs) depends on another when it
 names it: `crate::<dir>::<module>`, `crate::<dir>::{<module>, ...}` or
 `super::<module>`. Comments do not count. The entry point
-(rust/lookin/src/app/) may depend on anything.
+(rust/lookin/src/app/) and the benchmark tools (tools/) may depend on
+anything.
 
 Checked, each printing one line per problem:
 - RULES: the modules a module may use (foundation and leaf modules stay
@@ -421,7 +422,7 @@ def main():
             problems.append(f"layering: {name}.rs uses {dep} (allowed: {', '.join(sorted(allowed)) or 'none'})")
     for name in sorted(deps):
         here = dir_of[name]
-        if here == "app":
+        if here in ("app", "tools"):
             continue
         if here not in DIR_DEPS:
             problems.append(f"dirs: {here}/ has no entry in DIR_DEPS (tools/check_deps.py)")

@@ -411,14 +411,10 @@ pot:
 po-update: pot
 	@for po in $(PO_FILES); do echo "== $$po"; $(MSGMERGE) --update --backup=none $$po po/$(GETTEXT_DOMAIN).pot || exit 1; done
 
-# The C tools (tools/*.c) link the Rust library and the C modules it calls
-# (liblookin_c.a, in a group: a member pulled in may call Rust in turn)
-TOOL_CFLAGS = $(ALL_CFLAGS)
-TOOL_LDFLAGS = -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(ALL_LDFLAGS) $(LIBS) $(RUST_SYSLIBS)
-
-# Preview benchmark and coverage report (tools/preview_tool.c, docs/previews.md)
-$(BUILD_DIR)/preview_tool: tools/preview_tool.c $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
-	$(CC) $(TOOL_CFLAGS) $(DEPFLAGS) -o $@ $< $(TOOL_LDFLAGS)
+# Preview benchmark and coverage report (lookin::tools::preview_tool, docs/previews.md)
+$(BUILD_DIR)/preview_tool: $(C_LIB) $(RUST_SRCS) $(FLAGS_STAMP) | $(BUILD_DIR)
+	+@$(CARGO_ENV) $(CARGO) build $(CARGO_FLAGS) -p lookin --example preview_tool -q
+	@cp $(CARGO_TARGET_DIR)/release/examples/preview_tool $@
 
 # Times every structured preview on the fixtures and large generated files
 bench-preview: $(BUILD_DIR)/preview_tool
@@ -426,8 +422,9 @@ bench-preview: $(BUILD_DIR)/preview_tool
 
 # Explorer and application benchmarks (docs/performance.md): make bench runs
 # them all with the preview one; each fails when a result exceeds its budget
-$(BUILD_DIR)/bench_tool: tools/bench_tool.c $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
-	$(CC) $(TOOL_CFLAGS) $(DEPFLAGS) -o $@ $< $(TOOL_LDFLAGS)
+$(BUILD_DIR)/bench_tool: $(C_LIB) $(RUST_SRCS) $(FLAGS_STAMP) | $(BUILD_DIR)
+	+@$(CARGO_ENV) $(CARGO) build $(CARGO_FLAGS) -p lookin --example bench_tool -q
+	@cp $(CARGO_TARGET_DIR)/release/examples/bench_tool $@
 
 # Listing and rows of a folder of 100 000 entries (BENCH_ENTRIES to change it)
 bench-scan: $(BUILD_DIR)/bench_tool
@@ -554,6 +551,6 @@ uninstall:
 	rm -f $(DESTDIR)$(MODULEDIR)/lookinfiles-webkit.so
 	rm -f $(LINGUAS:%=$(DESTDIR)$(LOCALEDIR)/%/LC_MESSAGES/$(GETTEXT_DOMAIN).mo)
 
--include $(DEPS) $(BUILD_DIR)/ssh_relay_main.d $(BUILD_DIR)/preview_tool.d $(BUILD_DIR)/bench_tool.d
+-include $(DEPS) $(BUILD_DIR)/ssh_relay_main.d
 
 .PHONY: all translations pot po-update asan deps clean dist install uninstall test unit check ui-test ui-shots bench bench-scan bench-slides bench-app bench-preview preview-coverage deb appimage windows-zip windows-exe

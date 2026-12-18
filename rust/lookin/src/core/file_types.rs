@@ -15,7 +15,7 @@ const IMAGE: c_int = 4;
 const PDF: c_int = 5;
 const VIDEO: c_int = 6;
 const AUDIO: c_int = 7;
-const BINARY: c_int = 8;
+pub const BINARY: c_int = 8;
 const EXECUTABLE: c_int = 9;
 const DOCUMENT: c_int = 10;
 const SPREADSHEET: c_int = 11;
@@ -47,7 +47,7 @@ const TORRENT: c_int = 36;
 const PYC: c_int = 37;
 const TFM: c_int = 38;
 const PCAP: c_int = 39;
-const PARQUET: c_int = 40;
+pub const PARQUET: c_int = 40;
 
 // FileFamily
 const FAMILY_DOCUMENTS: c_int = 0;
@@ -60,7 +60,7 @@ const FAMILY_PROGRAMS: c_int = 6;
 const FAMILY_OTHER: c_int = 7;
 
 /// FILE_SNIFF_BYTES
-const SNIFF_BYTES: usize = 4096;
+pub const SNIFF_BYTES: usize = 4096;
 
 extern "C" {
     fn g_path_get_basename(file_name: *const c_char) -> *mut c_char;

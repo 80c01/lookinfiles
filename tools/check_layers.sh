@@ -33,7 +33,7 @@ done
 
 # Project headers are included by their path from src/ ("canvas/canvas_doc.h"),
 # never by a bare name that only resolves next to the including file
-for f in $SRC_CH tests/*.c tests/*.h tools/*.c; do
+for f in $SRC_CH tests/*.c; do
     [ -f "$f" ] || continue  # a glob with no match
     for inc in $(sed -n 's/^#include "\([^"]*\)".*/\1/p' "$f"); do
         [ -f "src/$inc" ] && continue

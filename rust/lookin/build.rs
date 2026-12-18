@@ -143,13 +143,16 @@ fn test_link() {
     println!("cargo:rerun-if-env-changed=LOOKIN_C_LIB_DIR");
     println!("cargo:rerun-if-env-changed=LOOKIN_LINK");
     let Ok(dir) = std::env::var("LOOKIN_C_LIB_DIR") else { return };
+    // The unit test binary and the tools of examples/ link the C files.
     // Whole: the GResources (themes, user guide...) register from
     // constructors that nothing references
-    println!("cargo:rustc-link-arg-tests=-Wl,--whole-archive");
-    println!("cargo:rustc-link-arg-tests={dir}/liblookin_c.a");
-    println!("cargo:rustc-link-arg-tests=-Wl,--no-whole-archive");
-    for flag in std::env::var("LOOKIN_LINK").unwrap_or_default().split_whitespace() {
-        println!("cargo:rustc-link-arg-tests={flag}");
+    for kind in ["tests", "examples"] {
+        println!("cargo:rustc-link-arg-{kind}=-Wl,--whole-archive");
+        println!("cargo:rustc-link-arg-{kind}={dir}/liblookin_c.a");
+        println!("cargo:rustc-link-arg-{kind}=-Wl,--no-whole-archive");
+        for flag in std::env::var("LOOKIN_LINK").unwrap_or_default().split_whitespace() {
+            println!("cargo:rustc-link-arg-{kind}={flag}");
+        }
     }
 }
 
