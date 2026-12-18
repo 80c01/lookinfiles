@@ -14,7 +14,7 @@ use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_execution_count, ipynb_doc_kernel, ipynb_doc_kernel_name, ipynb_doc_set_source, ipynb_doc_to_json};
-use lookin::jupyter::ipynb_kernel::ipynb_kernel_get_state;
+use lookin::jupyter::ipynb_kernel::IpynbKernel;
 use lookin::jupyter::ipynb_run::{ipynb_run_bar, ipynb_run_cell, ipynb_run_from, ipynb_run_input_row_new, ipynb_run_state, ipynb_run_stop};
 use lookin::jupyter::ipynb_tab_private::{IpynbRunState, IpynbTab, IPYNB_RUN_ERROR, IPYNB_RUN_NONE, IPYNB_RUN_OK, IPYNB_RUN_RUNNING, IPYNB_RUN_WAITING};
 use std::cell::RefCell;
@@ -141,7 +141,7 @@ fn iterate_blocking() {
 unsafe fn wait_idle(t: *mut IpynbTab) {
     let end = Instant::now() + Duration::from_secs(10);
     unsafe {
-        while (gl::g_hash_table_size((*t).running.cast()) > 0 || (*t).kernel.is_null() || ipynb_kernel_get_state((*t).kernel.cast()) != IPYNB_KERNEL_IDLE)
+        while (gl::g_hash_table_size((*t).running.cast()) > 0 || (*t).kernel.is_null() || (*(*t).kernel.cast::<IpynbKernel>()).state() != IPYNB_KERNEL_IDLE)
             && Instant::now() < end
         {
             iterate_blocking();

@@ -11,7 +11,7 @@
 use crate::gettext::tr_static;
 use crate::glib::Gboolean;
 use crate::jupyter::ipynb_doc::ipynb_doc_cell_type;
-use crate::jupyter::ipynb_kernel::{ipynb_kernel_complete, ipynb_kernel_get_state};
+use crate::jupyter::ipynb_kernel::IpynbKernel;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::theme::theme::theme_add_css;
 use gtk4::ffi as gtk;
@@ -431,10 +431,8 @@ unsafe fn focused_code_view(t: *mut IpynbTab) -> *mut Widget {
 }
 
 unsafe fn kernel_ready(t: *mut IpynbTab) -> bool {
-    if (*t).kernel.is_null() {
-        return false;
-    }
-    let state = ipynb_kernel_get_state((*t).kernel.cast());
+    let Some(k) = (*t).kernel.cast::<IpynbKernel>().as_ref() else { return false };
+    let state = k.state();
     state == KERNEL_IDLE || state == KERNEL_BUSY
 }
 
@@ -471,7 +469,9 @@ unsafe fn request(t: *mut IpynbTab, view: *mut Widget) {
         (*c).serial = 1;
         (*c).waiting = 1;
     }
-    ipynb_kernel_complete((*t).kernel.cast(), (*c).waiting, code, (*c).request_cursor);
+    if let Some(k) = (*t).kernel.cast::<IpynbKernel>().as_ref() {
+        k.complete((*c).waiting, crate::glib::cstr(code).unwrap_or_default(), (*c).request_cursor);
+    }
     gl::g_free(code.cast());
 }
 

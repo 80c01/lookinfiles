@@ -10,13 +10,13 @@
 
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{build_cells, gtk_str, set_no_focus, set_on_build, spin, tab, take_calls, IPYNB_TEST_DOC};
-use crate::support::{owned, setenv, CStrv, Suite};
+use crate::support::{owned, setenv, Suite};
 use gio::ffi as gi;
 use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_key, ipynb_doc_cell_source, ipynb_doc_cell_type, ipynb_doc_n_cells, ipynb_doc_remove_cell};
-use lookin::jupyter::ipynb_kernel::{ipynb_kernel_new, ipynb_kernel_start};
+use lookin::jupyter::ipynb_kernel::{IpynbKernel, IpynbKernelCallbacks};
 use lookin::jupyter::ipynb_menu::{ipynb_menu_add_text, ipynb_menu_attach};
 use lookin::jupyter::ipynb_run::ipynb_run_stop;
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
@@ -224,9 +224,10 @@ fn cell_menu() {
         }
         build_cells(t);
         // Run: the code cells sent to a kernel (one that starts and stays silent)
-        (*t).kernel = ipynb_kernel_new(null(), null_mut()).cast();
-        let argv = CStrv::new(&["sh", "-c", "cat > /dev/null"]);
-        assert!(ipynb_kernel_start((*t).kernel.cast(), argv.as_ptr(), null(), c"".as_ptr(), gl::g_get_tmp_dir(), null_mut()) != 0);
+        let k = IpynbKernel::new(IpynbKernelCallbacks::default());
+        let tmp = glib::tmp_dir();
+        assert!(k.start(&[b"sh", b"-c", b"cat > /dev/null"], None, b"", tmp.to_str().unwrap().as_bytes()).is_ok());
+        (*t).kernel = Box::into_raw(Box::new(k)).cast();
         choose(t, 3, "Run Cell");
         assert_eq!(gl::g_hash_table_size((*t).running.cast()), 1);
         assert!(gl::g_hash_table_contains((*t).running.cast(), key(t, 3)) != 0);

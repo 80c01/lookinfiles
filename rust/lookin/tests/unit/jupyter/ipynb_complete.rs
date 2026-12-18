@@ -9,15 +9,14 @@
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{gtk_str, spin, tab};
 use crate::support::{owned, setenv, CStrv, Suite};
-use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::gdk::ffi as gd;
 use gtk4::ffi as g;
 use lookin::jupyter::ipynb_complete::{ipynb_complete_attach, ipynb_complete_hide, ipynb_complete_key, ipynb_complete_release, ipynb_complete_reply};
-use lookin::jupyter::ipynb_kernel::{ipynb_kernel_free, ipynb_kernel_get_state, ipynb_kernel_new, ipynb_kernel_start, IpynbKernel};
+use lookin::jupyter::ipynb_kernel::{IpynbKernel, IpynbKernelCallbacks};
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
 use std::ffi::{c_int, c_uint};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -38,18 +37,27 @@ const DOC: &str = concat!(
 
 /// A kernel whose bridge says it is idle (idle: else it says nothing)
 fn kernel_new(idle: bool) -> *mut IpynbKernel {
-    // SAFETY: a kernel of ours; a NULL-terminated argv; C strings
-    unsafe {
-        let k = ipynb_kernel_new(null(), null_mut());
-        let script = if idle { "printf '%s\\n' '{\"ev\": \"status\", \"state\": \"idle\"}'; cat > /dev/null" } else { "cat > /dev/null" };
-        let argv = CStrv::new(&["sh", "-c", script]);
-        assert!(ipynb_kernel_start(k, argv.as_ptr(), null(), c"".as_ptr(), gl::g_get_tmp_dir(), null_mut()) != 0);
-        let end = Instant::now() + Duration::from_secs(10);
-        while idle && ipynb_kernel_get_state(k) != IPYNB_KERNEL_IDLE && Instant::now() < end {
-            gl::g_main_context_iteration(null_mut(), 1);
-        }
-        k
+    let k = IpynbKernel::new(IpynbKernelCallbacks::default());
+    let script = if idle { "printf '%s\\n' '{\"ev\": \"status\", \"state\": \"idle\"}'; cat > /dev/null" } else { "cat > /dev/null" };
+    let tmp = glib::tmp_dir();
+    assert!(k.start(&[b"sh", b"-c", script.as_bytes()], None, b"", tmp.to_str().unwrap().as_bytes()).is_ok());
+    let end = Instant::now() + Duration::from_secs(10);
+    while idle && k.state() != IPYNB_KERNEL_IDLE && Instant::now() < end {
+        glib::MainContext::default().iteration(true);
     }
+    Box::into_raw(Box::new(k))
+}
+
+/// The state of the tab's kernel
+fn kernel_state(k: *mut std::ffi::c_void) -> i32 {
+    // SAFETY: a kernel of kernel_new()
+    unsafe { (*k.cast::<IpynbKernel>()).state() }
+}
+
+/// Free a kernel of kernel_new()
+fn kernel_free(k: *mut std::ffi::c_void) {
+    // SAFETY: a kernel of kernel_new(), not used afterwards
+    drop(unsafe { Box::from_raw(k.cast::<IpynbKernel>()) });
 }
 
 unsafe fn view_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
@@ -66,7 +74,7 @@ unsafe fn setup(kernel: bool) -> (*mut IpynbTab, *mut g::GtkWidget) {
         ipynb_complete_attach(t, view_of(t, 0));
         if kernel {
             (*t).kernel = kernel_new(true).cast();
-            assert_eq!(ipynb_kernel_get_state((*t).kernel.cast()), IPYNB_KERNEL_IDLE);
+            assert_eq!(kernel_state((*t).kernel), IPYNB_KERNEL_IDLE);
         }
         spin(30);
         (t, win)
@@ -79,7 +87,7 @@ unsafe fn teardown(t: *mut IpynbTab, win: *mut g::GtkWidget) {
         assert!((*t).complete.is_null());
         spin(10);
         if !(*t).kernel.is_null() {
-            ipynb_kernel_free((*t).kernel.cast());
+            kernel_free((*t).kernel);
             (*t).kernel = null_mut();
         }
         g::gtk_window_destroy(win.cast());
@@ -326,7 +334,7 @@ fn where_it_asks() {
         g::gtk_label_set_text((*t).status.cast(), c"".as_ptr());
         assert!(key(t, gd::GDK_KEY_space, gd::GDK_CONTROL_MASK));
         assert_eq!(status(t).as_deref(), Some("Completion asks the kernel: run a cell to start it"));
-        ipynb_kernel_free((*t).kernel.cast());
+        kernel_free((*t).kernel);
         (*t).kernel = kernel_new(true).cast();
         // Tab at the start of a line, after a space, with a selection: indents
         focus_at(t, 0, 0);

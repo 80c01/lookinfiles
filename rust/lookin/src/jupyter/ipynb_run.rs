@@ -22,7 +22,8 @@ use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gl;
 use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use gtk4::glib::translate::from_glib_none;
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::mem::MaybeUninit;
 use std::ptr::{null, null_mut};
 
@@ -57,8 +58,14 @@ unsafe fn doc(t: *mut IpynbTab) -> *mut IpynbDoc {
     (*t).doc.cast()
 }
 
-unsafe fn kernel(t: *mut IpynbTab) -> *mut IpynbKernel {
-    (*t).kernel.cast()
+/// The tab's kernel (a Box of ensure_kernel())
+unsafe fn kernel<'a>(t: *mut IpynbTab) -> Option<&'a IpynbKernel> {
+    (*t).kernel.cast::<IpynbKernel>().as_ref()
+}
+
+/// A kernel that runs (or starts)
+unsafe fn kernel_on(t: *mut IpynbTab) -> bool {
+    kernel(t).is_some_and(|k| k.state() != KERNEL_OFF)
 }
 
 fn key_ptr(key: c_uint) -> *const c_void {
@@ -72,9 +79,11 @@ unsafe fn is(s: *const c_char, literal: &CStr) -> bool {
 
 /// g_clear_pointer(&t->kernel, ipynb_kernel_free)
 unsafe fn clear_kernel(t: *mut IpynbTab) {
-    let k = kernel(t);
+    let k = (*t).kernel.cast::<IpynbKernel>();
     (*t).kernel = null_mut();
-    ipynb_kernel_free(k);
+    if !k.is_null() {
+        drop(Box::from_raw(k));
+    }
 }
 
 unsafe fn clear_string(s: &mut *mut c_char) {
@@ -197,7 +206,7 @@ unsafe fn set_kernel_error(t: *mut IpynbTab, error: *const c_char, details: *con
 }
 
 unsafe fn update_kernel_label(t: *mut IpynbTab) {
-    let state = if kernel(t).is_null() { KERNEL_OFF } else { ipynb_kernel_get_state(kernel(t)) };
+    let state = kernel(t).map_or(KERNEL_OFF, IpynbKernel::state);
     let label = (*t).kernel_state;
     if state == KERNEL_OFF && !(*t).kernel_error.is_null() {
         gtk::gtk_label_set_text(label.cast(), (*t).kernel_error);
@@ -283,26 +292,32 @@ unsafe fn forget_running(t: *mut IpynbTab) {
 
 // --- Kernel events ---
 
-unsafe extern "C" fn on_state(state: c_int, data: *mut c_void) {
-    let t = data as *mut IpynbTab;
-    update_kernel_label(t);
-    if state == KERNEL_DEAD || state == KERNEL_OFF {
-        forget_running(t);
+fn on_state(state: c_int, data: *mut c_void) {
+    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
+    unsafe {
+        let t = data as *mut IpynbTab;
+        update_kernel_label(t);
+        if state == KERNEL_DEAD || state == KERNEL_OFF {
+            forget_running(t);
+        }
     }
 }
 
-unsafe extern "C" fn on_started(kernelspec: *const c_char, language_info: *const c_char, _display: *const c_char,
+fn on_started(kernelspec: *const c_char, language_info: *const c_char, _display: *const c_char,
                                 python: *const c_char, env: *const c_char, data: *mut c_void) {
-    let t = data as *mut IpynbTab;
-    set_kernel_error(t, null(), null());
-    gl::g_free((*t).kernel_python.cast());
-    (*t).kernel_python = gl::g_strdup(python);
-    gl::g_free((*t).kernel_env.cast());
-    (*t).kernel_env = gl::g_strdup(env);
-    update_kernel_label(t);
-    if ipynb_doc_set_kernel_info(doc(t), kernelspec, language_info) != 0 {
-        ipynb_tab_mark_changed(t);
-        ipynb_tab_update_info(t);
+    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
+    unsafe {
+        let t = data as *mut IpynbTab;
+        set_kernel_error(t, null(), null());
+        gl::g_free((*t).kernel_python.cast());
+        (*t).kernel_python = gl::g_strdup(python);
+        gl::g_free((*t).kernel_env.cast());
+        (*t).kernel_env = gl::g_strdup(env);
+        update_kernel_label(t);
+        if ipynb_doc_set_kernel_info(doc(t), kernelspec, language_info) != 0 {
+            ipynb_tab_mark_changed(t);
+            ipynb_tab_update_info(t);
+        }
     }
 }
 
@@ -368,30 +383,36 @@ unsafe fn failure_text(t: *mut IpynbTab, code: *const c_char, message: *const c_
     g_strdup_printf(tr_static("Kernel error: %s"), message)
 }
 
-unsafe extern "C" fn on_failed(code: *const c_char, message: *const c_char, data: *mut c_void) {
-    let t = data as *mut IpynbTab;
-    let text = failure_text(t, code, message);
-    if is(code, c"command") {
-        ipynb_tab_set_status(t, text, 1); // the kernel still runs
-    } else {
-        // Kept in the kernel's label: a later "Saved" does not hide it
-        set_kernel_error(t, text, if is(code, c"exited") { message } else { null() });
-        forget_running(t);
+fn on_failed(code: *const c_char, message: *const c_char, data: *mut c_void) {
+    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
+    unsafe {
+        let t = data as *mut IpynbTab;
+        let text = failure_text(t, code, message);
+        if is(code, c"command") {
+            ipynb_tab_set_status(t, text, 1); // the kernel still runs
+        } else {
+            // Kept in the kernel's label: a later "Saved" does not hide it
+            set_kernel_error(t, text, if is(code, c"exited") { message } else { null() });
+            forget_running(t);
+        }
+        gl::g_free(text.cast());
+        update_kernel_label(t);
     }
-    gl::g_free(text.cast());
-    update_kernel_label(t);
 }
 
-unsafe extern "C" fn on_execute_input(key: c_uint, count: c_int, data: *mut c_void) {
-    let t = data as *mut IpynbTab;
-    let index = ipynb_doc_find_cell(doc(t), key);
-    if index < 0 {
-        return;
+fn on_execute_input(key: c_uint, count: c_int, data: *mut c_void) {
+    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
+    unsafe {
+        let t = data as *mut IpynbTab;
+        let index = ipynb_doc_find_cell(doc(t), key);
+        if index < 0 {
+            return;
+        }
+        ipynb_doc_set_execution_count(doc(t), index as c_uint, count);
+        ipynb_tab_mark_changed(t);
+        timing_start(t, key);
+        queue_refresh(t, key);
     }
-    ipynb_doc_set_execution_count(doc(t), index as c_uint, count);
-    ipynb_tab_mark_changed(t);
-    timing_start(t, key);
-    queue_refresh(t, key);
 }
 
 /// Remove the outputs of a cell, keeping its execution count
@@ -401,75 +422,117 @@ unsafe fn clear_outputs(t: *mut IpynbTab, index: c_uint) {
     ipynb_doc_set_execution_count(doc(t), index, count);
 }
 
-unsafe extern "C" fn on_output(key: c_uint, json: *const c_char, data: *mut c_void) {
-    let t = data as *mut IpynbTab;
-    let index = ipynb_doc_find_cell(doc(t), key);
-    if index < 0 {
-        return; // deleted while it runs
+fn on_output(key: c_uint, json: *const c_char, data: *mut c_void) {
+    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
+    unsafe {
+        let t = data as *mut IpynbTab;
+        let index = ipynb_doc_find_cell(doc(t), key);
+        if index < 0 {
+            return; // deleted while it runs
+        }
+        if (*t).clear_wait == key {
+            (*t).clear_wait = 0;
+            clear_outputs(t, index as c_uint);
+        }
+        if ipynb_doc_append_output(doc(t), index as c_uint, json, libc::strlen(json), null_mut()) == 0 {
+            return;
+        }
+        ipynb_tab_mark_changed(t);
+        queue_refresh(t, key);
     }
-    if (*t).clear_wait == key {
-        (*t).clear_wait = 0;
+}
+
+fn on_clear_output(key: c_uint, wait: Gboolean, data: *mut c_void) {
+    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
+    unsafe {
+        let t = data as *mut IpynbTab;
+        let index = ipynb_doc_find_cell(doc(t), key);
+        if index < 0 {
+            return;
+        }
+        if wait != 0 {
+            (*t).clear_wait = key; // at its next output: no flicker
+            return;
+        }
         clear_outputs(t, index as c_uint);
+        ipynb_tab_mark_changed(t);
+        queue_refresh(t, key);
     }
-    if ipynb_doc_append_output(doc(t), index as c_uint, json, libc::strlen(json), null_mut()) == 0 {
-        return;
-    }
-    ipynb_tab_mark_changed(t);
-    queue_refresh(t, key);
 }
 
-unsafe extern "C" fn on_clear_output(key: c_uint, wait: Gboolean, data: *mut c_void) {
-    let t = data as *mut IpynbTab;
-    let index = ipynb_doc_find_cell(doc(t), key);
-    if index < 0 {
-        return;
+fn on_done(key: c_uint, status: *const c_char, data: *mut c_void) {
+    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
+    unsafe {
+        let t = data as *mut IpynbTab;
+        gl::g_hash_table_remove((*t).running, key_ptr(key));
+        timing_stop(t, key, status);
+        if (*t).clear_wait == key {
+            (*t).clear_wait = 0;
+        }
+        queue_refresh(t, key);
     }
-    if wait != 0 {
-        (*t).clear_wait = key; // at its next output: no flicker
-        return;
-    }
-    clear_outputs(t, index as c_uint);
-    ipynb_tab_mark_changed(t);
-    queue_refresh(t, key);
 }
 
-unsafe extern "C" fn on_done(key: c_uint, status: *const c_char, data: *mut c_void) {
-    let t = data as *mut IpynbTab;
-    gl::g_hash_table_remove((*t).running, key_ptr(key));
-    timing_stop(t, key, status);
-    if (*t).clear_wait == key {
-        (*t).clear_wait = 0;
+fn on_input_request(prompt: *const c_char, password: Gboolean, data: *mut c_void) {
+    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
+    unsafe {
+        let t = data as *mut IpynbTab;
+        gtk::gtk_label_set_text((*t).input_prompt.cast(), if *prompt != 0 { prompt } else { tr_static("Input:") });
+        gtk::gtk_widget_set_visible((*t).input_entry, (password == 0) as Gboolean);
+        gtk::gtk_widget_set_visible((*t).input_password, password);
+        gtk::gtk_editable_set_text((*t).input_entry.cast(), c"".as_ptr());
+        gtk::gtk_editable_set_text((*t).input_password.cast(), c"".as_ptr());
+        gtk::gtk_widget_set_visible((*t).input_row, 1);
+        gtk::gtk_widget_grab_focus(if password != 0 { (*t).input_password } else { (*t).input_entry });
     }
-    queue_refresh(t, key);
 }
 
-unsafe extern "C" fn on_input_request(prompt: *const c_char, password: Gboolean, data: *mut c_void) {
-    let t = data as *mut IpynbTab;
-    gtk::gtk_label_set_text((*t).input_prompt.cast(), if *prompt != 0 { prompt } else { tr_static("Input:") });
-    gtk::gtk_widget_set_visible((*t).input_entry, (password == 0) as Gboolean);
-    gtk::gtk_widget_set_visible((*t).input_password, password);
-    gtk::gtk_editable_set_text((*t).input_entry.cast(), c"".as_ptr());
-    gtk::gtk_editable_set_text((*t).input_password.cast(), c"".as_ptr());
-    gtk::gtk_widget_set_visible((*t).input_row, 1);
-    gtk::gtk_widget_grab_focus(if password != 0 { (*t).input_password } else { (*t).input_entry });
-}
-
-unsafe extern "C" fn on_complete(request: c_uint, matches: *const *const c_char, kinds: *const *const c_char,
+fn on_complete(request: c_uint, matches: *const *const c_char, kinds: *const *const c_char,
                                  start: c_int, end: c_int, data: *mut c_void) {
-    ipynb_complete_reply(data.cast(), request, matches, kinds, start, end);
+    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
+    unsafe {
+        ipynb_complete_reply(data.cast(), request, matches, kinds, start, end);
+    }
 }
 
-static CALLBACKS: IpynbKernelCallbacks = IpynbKernelCallbacks {
-    state_changed: Some(on_state),
-    started: Some(on_started),
-    failed: Some(on_failed),
-    execute_input: Some(on_execute_input),
-    output: Some(on_output),
-    clear_output: Some(on_clear_output),
-    done: Some(on_done),
-    input_request: Some(on_input_request),
-    complete: Some(on_complete),
-};
+/// A C string of a callback's text
+fn c_of(s: &[u8]) -> CString {
+    crate::glib::cstring(s)
+}
+
+fn ptr_of(s: &Option<CString>) -> *const c_char {
+    s.as_ref().map_or(null(), |c| c.as_ptr())
+}
+
+/// The kernel's callbacks, for the tab t
+fn callbacks(t: *mut IpynbTab) -> IpynbKernelCallbacks {
+    let d = t.cast::<c_void>();
+    // t outlives its kernel, which calls none of them once dropped
+    // (ipynb_run_stop())
+    IpynbKernelCallbacks {
+        state_changed: Some(Box::new(move |state| on_state(state, d))),
+        started: Some(Box::new(move |spec, info, display, python, env| {
+            let (spec, info, display) = (spec.map(c_of), info.map(c_of), display.map(c_of));
+            let (python, env) = (c_of(python), c_of(env));
+            on_started(ptr_of(&spec), ptr_of(&info), ptr_of(&display), python.as_ptr(), env.as_ptr(), d)
+        })),
+        failed: Some(Box::new(move |code, message| on_failed(c_of(code).as_ptr(), c_of(message).as_ptr(), d))),
+        execute_input: Some(Box::new(move |cell, count| on_execute_input(cell, count, d))),
+        output: Some(Box::new(move |cell, json| on_output(cell, c_of(json).as_ptr(), d))),
+        clear_output: Some(Box::new(move |cell, wait| on_clear_output(cell, wait as Gboolean, d))),
+        done: Some(Box::new(move |cell, status| on_done(cell, c_of(status).as_ptr(), d))),
+        input_request: Some(Box::new(move |prompt, password| {
+            on_input_request(c_of(prompt).as_ptr(), password as Gboolean, d)
+        })),
+        complete: Some(Box::new(move |request, matches, kinds, start, end| {
+            let matches: Vec<CString> = matches.iter().map(|m| c_of(m)).collect();
+            let kinds: Vec<CString> = kinds.iter().map(|k| c_of(k)).collect();
+            let m: Vec<*const c_char> = matches.iter().map(|c| c.as_ptr()).chain([null()]).collect();
+            let k: Vec<*const c_char> = kinds.iter().map(|c| c.as_ptr()).chain([null()]).collect();
+            on_complete(request, m.as_ptr(), k.as_ptr(), start, end, d)
+        })),
+    }
+}
 
 // --- Starting the kernel ---
 
@@ -575,7 +638,7 @@ unsafe fn bridge_argv(t: *mut IpynbTab, cwd: *mut *mut c_char, envp: *mut *mut *
 
 /// A running (or starting) kernel; FALSE when it cannot start
 unsafe fn ensure_kernel(t: *mut IpynbTab) -> bool {
-    if !kernel(t).is_null() && ipynb_kernel_get_state(kernel(t)) != KERNEL_OFF {
+    if kernel_on(t) {
         return true;
     }
     clear_kernel(t);
@@ -587,28 +650,43 @@ unsafe fn ensure_kernel(t: *mut IpynbTab) -> bool {
     let mut envp: *mut *mut c_char = null_mut();
     set_kernel_error(t, null(), null());
     let argv = bridge_argv(t, &mut cwd, &mut envp, &mut error);
+    let mut message = None;
     if !argv.is_null() {
-        (*t).kernel = ipynb_kernel_new(&CALLBACKS, t.cast()).cast();
+        (*t).kernel = Box::into_raw(Box::new(IpynbKernel::new(callbacks(t)))).cast();
         if cwd.is_null() {
             cwd = gl::g_strdup((*t).dir);
         }
-        if ipynb_kernel_start(kernel(t), argv as *const *const c_char, envp as *const *const c_char,
-                              ipynb_doc_kernel_name(doc(t)), cwd, (&mut error as *mut *mut gl::GError).cast()) == 0
-        {
+        let args = crate::glib::strv_items(argv);
+        let env = (!envp.is_null()).then(|| crate::glib::strv_items(envp));
+        let env: Option<Vec<&[u8]>> = env.as_ref().map(|e| e.iter().map(Vec::as_slice).collect());
+        let started = kernel(t).map(|k| {
+            k.start(&args.iter().map(Vec::as_slice).collect::<Vec<_>>(), env.as_deref(),
+                    crate::glib::cstr(ipynb_doc_kernel_name(doc(t))).unwrap_or_default(),
+                    crate::glib::cstr(cwd).unwrap_or_default())
+        });
+        if let Some(Err(e)) = started {
+            message = Some(c_of(e.message().as_bytes()));
             clear_kernel(t);
         }
         gl::g_strfreev(argv);
     }
     gl::g_strfreev(envp);
     gl::g_free(cwd.cast());
-    if kernel(t).is_null() {
-        set_kernel_error(t, if !error.is_null() { (*error).message } else { tr_static("No kernel") }, null());
+    if kernel(t).is_none() {
+        let text = if let Some(m) = &message {
+            m.as_ptr()
+        } else if !error.is_null() {
+            (*error).message
+        } else {
+            tr_static("No kernel")
+        };
+        set_kernel_error(t, text, null());
         if !error.is_null() {
             gl::g_error_free(error);
         }
     }
     update_kernel_label(t);
-    !kernel(t).is_null()
+    kernel(t).is_some()
 }
 
 // --- Choosing the kernel ---
@@ -637,24 +715,22 @@ unsafe fn menu_message(t: *mut IpynbTab, text: *const c_char) {
 
 unsafe extern "C" fn on_kernel_chosen(item: *mut gtk::GtkButton, data: *mut c_void) {
     let t = data as *mut IpynbTab;
-    let spec = get_data(item.cast(), SPEC_KEY) as *const IpynbKernelSpec;
+    let spec = &*(get_data(item.cast(), SPEC_KEY) as *const IpynbKernelSpec);
     gtk::gtk_menu_button_popdown((*t).kernel_button.cast());
-    let on = !kernel(t).is_null() && ipynb_kernel_get_state(kernel(t)) != KERNEL_OFF;
-    if on && gl::g_strcmp0((*spec).name, ipynb_doc_kernel_name(doc(t))) == 0 {
+    let on = kernel_on(t);
+    if on && crate::glib::cstr(ipynb_doc_kernel_name(doc(t))) == Some(crate::glib::until_nul(&spec.name)) {
         return; // already that one
     }
     // The kernel running goes: its variables with it
     clear_kernel(t);
     forget_running(t);
-    let kernelspec = ipynb_kernel_spec_to_json(spec);
-    let language_info = ipynb_kernel_spec_language_info(spec);
-    if ipynb_doc_set_kernel_info(doc(t), kernelspec, language_info) != 0 {
+    let kernelspec = c_of(&spec.to_json());
+    let language_info = spec.language_info().map(|l| c_of(&l));
+    if ipynb_doc_set_kernel_info(doc(t), kernelspec.as_ptr(), ptr_of(&language_info)) != 0 {
         ipynb_tab_mark_changed(t);
         ipynb_tab_update_info(t);
         ipynb_tab_rebuild_cells(t); // highlighted with its language
     }
-    gl::g_free(kernelspec.cast());
-    gl::g_free(language_info.cast());
     ensure_kernel(t);
 }
 
@@ -662,7 +738,7 @@ unsafe extern "C" fn on_kernel_chosen(item: *mut gtk::GtkButton, data: *mut c_vo
 
 /// The kernel stops and starts again (if it ran) with another Python
 unsafe fn python_changed(t: *mut IpynbTab, python: *const c_char) {
-    let on = !kernel(t).is_null() && ipynb_kernel_get_state(kernel(t)) != KERNEL_OFF;
+    let on = kernel_on(t);
     clear_kernel(t);
     forget_running(t);
     if on {
@@ -840,55 +916,53 @@ unsafe fn menu_add_python(t: *mut IpynbTab) {
     gtk::gtk_box_append((*t).kernel_menu.cast(), item);
 }
 
-/// The kernels listed (specs NULL: why not) fill the menu
-unsafe fn fill_kernel_menu(t: *mut IpynbTab, specs: *mut gl::GPtrArray, code: *const c_char, message: *const c_char) {
-    if specs.is_null() {
-        let mut text = failure_text(t, code, message);
-        // The whole error output: the menu has room for it
-        if is(code, c"exited") && !message.is_null() && !libc::strchr(message, b'\n' as c_int).is_null() {
-            let full = g_strdup_printf(c"%s\n\n%s".as_ptr(), text, message);
+/// The kernels listed (or why not) fill the menu
+unsafe fn fill_kernel_menu(t: *mut IpynbTab, listed: Result<Vec<IpynbKernelSpec>, IpynbKernelListError>) {
+    let specs = match listed {
+        Ok(specs) => specs,
+        Err((code, message)) => {
+            let (code, message) = (c_of(&code), c_of(&message));
+            let (code, message) = (code.as_ptr(), message.as_ptr());
+            let mut text = failure_text(t, code, message);
+            // The whole error output: the menu has room for it
+            if is(code, c"exited") && !libc::strchr(message, b'\n' as c_int).is_null() {
+                let full = g_strdup_printf(c"%s\n\n%s".as_ptr(), text, message);
+                gl::g_free(text.cast());
+                text = full;
+            }
+            menu_message(t, text);
             gl::g_free(text.cast());
-            text = full;
+            return;
         }
-        menu_message(t, text);
-        gl::g_free(text.cast());
-        return;
-    }
-    if (*specs).len == 0 {
+    };
+    if specs.is_empty() {
         menu_message(t, tr_static("No kernel installed (e.g. pip install ipykernel)"));
-        gl::g_ptr_array_unref(specs);
         return;
     }
     menu_clear(t);
-    let current = ipynb_doc_kernel_name(doc(t));
-    for i in 0..(*specs).len as usize {
-        let slot = (*specs).pdata.add(i);
-        let spec = *slot as *mut IpynbKernelSpec;
-        let item = menu_item((*spec).display_name);
-        if gl::g_strcmp0((*spec).name, current) == 0 {
+    let current = crate::glib::cstr(ipynb_doc_kernel_name(doc(t)));
+    for spec in specs {
+        let item = menu_item(c_of(&spec.display_name).as_ptr());
+        if current == Some(crate::glib::until_nul(&spec.name)) {
             gtk::gtk_widget_add_css_class(item, c"menu-item-current".as_ptr());
         }
-        gtk::gtk_widget_set_tooltip_text(item, (*spec).name);
+        gtk::gtk_widget_set_tooltip_text(item, c_of(&spec.name).as_ptr());
         // The item keeps its spec
-        *slot = null_mut();
         unsafe extern "C" fn spec_free(data: *mut c_void) {
-            ipynb_kernel_spec_free(data.cast());
+            drop(Box::from_raw(data.cast::<IpynbKernelSpec>()));
         }
-        gobject::g_object_set_data_full(item.cast(), SPEC_KEY.as_ptr(), spec.cast(), Some(spec_free));
+        gobject::g_object_set_data_full(item.cast(), SPEC_KEY.as_ptr(), Box::into_raw(Box::new(spec)).cast(), Some(spec_free));
         connect(item.cast(), c"clicked", on_kernel_chosen as Clicked, t.cast());
         gtk::gtk_box_append((*t).kernel_menu.cast(), item);
     }
-    gl::g_ptr_array_unref(specs);
 }
 
-unsafe extern "C" fn on_kernels_listed(specs: *mut crate::glib::GPtrArray, code: *const c_char, message: *const c_char,
-                                       data: *mut c_void) {
-    let t = data as *mut IpynbTab;
+unsafe fn on_kernels_listed(t: *mut IpynbTab, listed: Result<Vec<IpynbKernelSpec>, IpynbKernelListError>) {
     if !(*t).list_cancel.is_null() {
         gobject::g_object_unref((*t).list_cancel.cast());
         (*t).list_cancel = null_mut();
     }
-    fill_kernel_menu(t, specs.cast(), code, message);
+    fill_kernel_menu(t, listed);
     menu_add_python(t);
 }
 
@@ -909,8 +983,13 @@ unsafe extern "C" fn on_kernel_menu_show(_popover: *mut Widget, data: *mut c_voi
     }
     menu_message(t, tr_static("Looking for kernels…"));
     (*t).list_cancel = gio::g_cancellable_new().cast();
-    ipynb_kernel_list(argv as *const *const c_char, envp as *const *const c_char, (*t).list_cancel, on_kernels_listed,
-                      t.cast());
+    let cancel: gtk4::gio::Cancellable = from_glib_none((*t).list_cancel.cast::<gio::GCancellable>());
+    let args = crate::glib::strv_items(argv);
+    let env = (!envp.is_null()).then(|| crate::glib::strv_items(envp));
+    let env: Option<Vec<&[u8]>> = env.as_ref().map(|e| e.iter().map(Vec::as_slice).collect());
+    // SAFETY: t outlives the listing, cancelled when the tab closes (ipynb_run_stop())
+    let done = Box::new(move |listed| unsafe { on_kernels_listed(t, listed) });
+    ipynb_kernel_list(&args.iter().map(Vec::as_slice).collect::<Vec<_>>(), env.as_deref(), Some(&cancel), done);
     gl::g_strfreev(argv);
     gl::g_strfreev(envp);
 }
@@ -945,7 +1024,9 @@ pub unsafe extern "C" fn ipynb_run_cell(t: *mut IpynbTab, index: c_uint) {
     ipynb_tab_refresh_cell(t, index);
     ipynb_tab_mark_changed(t);
     let source = ipynb_doc_cell_source(doc(t), index);
-    ipynb_kernel_execute(kernel(t), key, source);
+    if let Some(k) = kernel(t) {
+        k.execute(key, crate::glib::cstr(source).unwrap_or_default());
+    }
     gl::g_free(source.cast());
 }
 
@@ -1004,25 +1085,27 @@ unsafe extern "C" fn on_run_all(_button: *mut gtk::GtkButton, data: *mut c_void)
 
 unsafe extern "C" fn on_interrupt(_button: *mut gtk::GtkButton, data: *mut c_void) {
     let t = data as *mut IpynbTab;
-    if !kernel(t).is_null() {
-        ipynb_kernel_interrupt(kernel(t));
+    if let Some(k) = kernel(t) {
+        k.interrupt();
     }
 }
 
 unsafe extern "C" fn on_restart(_button: *mut gtk::GtkButton, data: *mut c_void) {
     let t = data as *mut IpynbTab;
-    if kernel(t).is_null() {
+    if kernel(t).is_none() {
         return;
     }
     forget_running(t);
-    ipynb_kernel_restart(kernel(t));
+    if let Some(k) = kernel(t) {
+        k.restart();
+    }
     ipynb_tab_set_status(t, tr_static("Kernel restarted"), 0);
 }
 
 unsafe extern "C" fn on_input_activate(entry: *mut Widget, data: *mut c_void) {
     let t = data as *mut IpynbTab;
-    if !kernel(t).is_null() {
-        ipynb_kernel_input(kernel(t), gtk::gtk_editable_get_text(entry.cast()));
+    if let Some(k) = kernel(t) {
+        k.input(crate::glib::cstr(gtk::gtk_editable_get_text(entry.cast())).unwrap_or_default());
     }
     gtk::gtk_widget_set_visible((*t).input_row, 0);
     ipynb_tab_focus_cell(t, (*t).current);
