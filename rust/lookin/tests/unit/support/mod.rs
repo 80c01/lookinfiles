@@ -11,6 +11,7 @@ pub mod code_types;
 pub mod diff_tab_spy;
 pub mod fake_lsp;
 pub mod text;
+pub mod gif_writer;
 pub mod garray;
 pub mod preview_doc;
 pub mod md_out;

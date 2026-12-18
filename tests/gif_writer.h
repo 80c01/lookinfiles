@@ -1,5 +1,5 @@
 /* Minimal GIF writer for the unit tests (palette of 4 colours,
- * literal LZW codes), from tests/test_gif_decoder.c */
+ * literal LZW codes), from rust/lookin/tests/unit/media/gif_decoder.rs */
 #ifndef GIF_WRITER_H
 #define GIF_WRITER_H
 #include <glib.h>
