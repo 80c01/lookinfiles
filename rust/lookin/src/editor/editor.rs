@@ -71,9 +71,9 @@ pub type EditorOpenHook =
 /// The close (or extra item) callback of a movable page's tab menu (editor.rs)
 pub type EditorPageCloseFunc = unsafe extern "C" fn(child: *mut GtkWidget, data: *mut c_void);
 
-static mut OPEN_HOOK: EditorOpenHook = None;
+static OPEN_HOOK: std::sync::Mutex<EditorOpenHook> = std::sync::Mutex::new(None);
 /// Pending status bar refresh after a page switch
-static mut STATUS_IDLE_ID: c_uint = 0;
+static STATUS_IDLE_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 #[cfg(have_gsv)]
 extern "C" {
@@ -300,12 +300,12 @@ pub unsafe extern "C" fn editor_apply_language(buffer: *mut GtkTextBuffer, name:
 /// # Safety
 /// Called from the interface thread.
 pub unsafe extern "C" fn editor_set_open_hook(hook: EditorOpenHook) {
-    OPEN_HOOK = hook;
+    *OPEN_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
 }
 
 /// The hook opens full (not open in an editor tab) in a page of its own
 unsafe fn open_by_hook(app: *mut AppData, name: *const c_char, full: *const c_char, dedicated: bool) -> bool {
-    let Some(hook) = OPEN_HOOK else { return false };
+    let Some(hook) = *OPEN_HOOK.lock().unwrap_or_else(|e| e.into_inner()) else { return false };
     if !editor_find_tab(app, full).is_null() {
         return false;
     }
@@ -860,7 +860,7 @@ pub unsafe extern "C" fn editor_open_at(app: *mut AppData, path: *const c_char, 
 }
 
 unsafe extern "C" fn emit_status_changed_idle(data: *mut c_void) -> Gboolean {
-    STATUS_IDLE_ID = 0;
+    STATUS_IDLE_ID.store(0, std::sync::atomic::Ordering::Relaxed);
     app_emit(data.cast(), APP_EVENT_STATUS_CHANGED);
     FALSE
 }
@@ -910,8 +910,8 @@ pub unsafe extern "C" fn on_editor_switch_page_changed(notebook: *mut GtkNoteboo
     // Also on the preview page: the bar then shows the default editor mode.
     // "switch-page" runs before the notebook changes its current page and
     // moves the focus, so refresh once the switch is done.
-    if STATUS_IDLE_ID == 0 {
-        STATUS_IDLE_ID = glib::g_idle_add(Some(emit_status_changed_idle), app.cast());
+    if STATUS_IDLE_ID.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        STATUS_IDLE_ID.store(glib::g_idle_add(Some(emit_status_changed_idle), app.cast()), std::sync::atomic::Ordering::Relaxed);
     }
     minimap_update_visibility(app);
 }

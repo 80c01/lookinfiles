@@ -25,8 +25,8 @@ use gtk4::ffi::{GtkTextBuffer, GtkTextIter, GtkTextMark, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{addr_of_mut, null_mut};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 const VIEW_KEY: &CStr = c"editor-latex";
@@ -60,8 +60,9 @@ static MIRRORING: AtomicBool = AtomicBool::new(false);
 /// An undo or a redo replays edits: their partners' edits come with them
 static REPLAYING: AtomicI32 = AtomicI32::new(0);
 /// Names offered next by the prompts
-static mut LAST_ENV: *mut c_char = null_mut();
-static mut LAST_COMMAND: *mut c_char = null_mut();
+// The names answered last (the defaults of the next prompts)
+static LAST_ENV: std::sync::Mutex<Option<CString>> = std::sync::Mutex::new(None);
+static LAST_COMMAND: std::sync::Mutex<Option<CString>> = std::sync::Mutex::new(None);
 
 unsafe fn is_latex(tab: *mut EditorTab) -> bool {
     if tab.is_null() || (*tab).path.is_null() || code_lang_from_name((*tab).path) != LANG_LATEX {
@@ -399,14 +400,10 @@ unsafe fn go_to(tab: *mut EditorTab, wher: GoTo) {
 // Prompts
 // ---------------------------------------------------------------------------
 
-unsafe fn default_env() -> *const c_char {
-    let last = *addr_of_mut!(LAST_ENV);
-    if last.is_null() { c"itemize".as_ptr() } else { last }
-}
-
-unsafe fn default_command() -> *const c_char {
-    let last = *addr_of_mut!(LAST_COMMAND);
-    if last.is_null() { c"emph".as_ptr() } else { last }
+/// The default name of the prompt: the name answered last
+fn default_name(env: bool) -> CString {
+    let (last, fallback) = if env { (&LAST_ENV, c"itemize") } else { (&LAST_COMMAND, c"emph") };
+    last.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| fallback.to_owned())
 }
 
 /// Use the name answered (the default when empty): TRUE when valid
@@ -417,7 +414,7 @@ unsafe fn take_answer(tab: *mut EditorTab, answer: *const c_char, env: bool) -> 
     }
     if *name == 0 {
         glib::g_free(name.cast());
-        name = glib::g_strdup(if env { default_env() } else { default_command() });
+        name = glib::g_strdup(default_name(env).as_ptr());
     }
     if latex_edit_valid_name(name, -1) == FALSE {
         let msg = if env { c"Not an environment name" } else { c"Not a command name" };
@@ -427,13 +424,12 @@ unsafe fn take_answer(tab: *mut EditorTab, answer: *const c_char, env: bool) -> 
     }
     if env {
         insert_env(tab, bytes(name));
-        glib::g_free((*addr_of_mut!(LAST_ENV)).cast());
-        *addr_of_mut!(LAST_ENV) = name;
     } else {
         wrap_command(tab, bytes(name));
-        glib::g_free((*addr_of_mut!(LAST_COMMAND)).cast());
-        *addr_of_mut!(LAST_COMMAND) = name;
     }
+    let last = if env { &LAST_ENV } else { &LAST_COMMAND };
+    *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(CStr::from_ptr(name).to_owned());
+    glib::g_free(name.cast());
     true
 }
 
@@ -443,7 +439,7 @@ unsafe extern "C" fn on_emacs_answer(tab: *mut EditorTab, text: *const c_char, d
 
 unsafe fn emacs_ask(tab: *mut EditorTab, env: bool) {
     let mut text: Vec<u8> = if env { b"Environment type (default ".to_vec() } else { b"Macro (default ".to_vec() };
-    text.extend_from_slice(bytes(if env { default_env() } else { default_command() }));
+    text.extend_from_slice(default_name(env).to_bytes());
     text.extend_from_slice(b"): ");
     let prompt = glib::g_strndup(text.as_ptr().cast(), text.len());
     emacs_prompt(tab, prompt, c"".as_ptr(), Some(on_emacs_answer),
@@ -477,7 +473,7 @@ unsafe fn dialog_ask(tab: *mut EditorTab, env: bool) {
     gtk::gtk_label_set_wrap(label.cast(), TRUE);
     gtk::gtk_box_append(bx.cast(), label);
     let entry = gtk::gtk_entry_new();
-    gtk::gtk_editable_set_text(entry.cast(), if env { default_env() } else { default_command() });
+    gtk::gtk_editable_set_text(entry.cast(), default_name(env).as_ptr());
     gtk::gtk_entry_set_activates_default(entry.cast(), TRUE);
     gtk::gtk_box_append(bx.cast(), entry);
     let mut answer: *mut c_char = null_mut();

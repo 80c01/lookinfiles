@@ -74,10 +74,10 @@ pub struct EditorWatchHooks {
     pub notify: Option<unsafe extern "C" fn(tab: *mut EditorTab, msg: *const c_char, is_error: Gboolean)>,
 }
 
-static mut WATCH_HOOKS: EditorWatchHooks = EditorWatchHooks { auto_reload: None, notify: None };
+static WATCH_HOOKS: std::sync::Mutex<EditorWatchHooks> = std::sync::Mutex::new(EditorWatchHooks { auto_reload: None, notify: None });
 
 unsafe fn hooks() -> EditorWatchHooks {
-    *std::ptr::addr_of!(WATCH_HOOKS)
+    *WATCH_HOOKS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Register mode hooks (called once at startup)
@@ -85,7 +85,7 @@ unsafe fn hooks() -> EditorWatchHooks {
 /// # Safety
 /// `hooks` is NULL or EditorWatchHooks; main thread.
 pub unsafe extern "C" fn editor_watch_set_hooks(h: *const EditorWatchHooks) {
-    WATCH_HOOKS = if h.is_null() { EditorWatchHooks { auto_reload: None, notify: None } } else { *h };
+    *WATCH_HOOKS.lock().unwrap_or_else(|e| e.into_inner()) = if h.is_null() { EditorWatchHooks { auto_reload: None, notify: None } } else { *h };
 }
 
 unsafe fn watch_state(app: *mut AppData) -> *mut EditorWatch {

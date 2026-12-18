@@ -84,17 +84,16 @@ fn cstring(b: Vec<u8>) -> std::ffi::CString {
     std::ffi::CString::new(b).unwrap_or_default()
 }
 
-static mut CSS_LOADED: bool = false;
+static CSS_LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// CSS for visual clones
 ///
 /// # Safety
 /// GTK initialized.
 pub unsafe extern "C" fn editor_modes_load_css() {
-    if CSS_LOADED {
+    if CSS_LOADED.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    CSS_LOADED = true;
 
     // The three modes share one bar look (the app's status bar colours and
     // sizes); each keeps its own content: monospace Emacs mode line and Vim

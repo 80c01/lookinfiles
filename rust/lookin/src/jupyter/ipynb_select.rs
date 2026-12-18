@@ -20,13 +20,12 @@ type Widget = gtk::GtkWidget;
 
 const HEAD_INDEX_KEY: &std::ffi::CStr = c"lookin-ipynb-head-index";
 
-static mut CSS_DONE: bool = false;
+static CSS_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 unsafe fn ensure_css() {
-    if CSS_DONE {
+    if CSS_DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    CSS_DONE = true;
     theme_add_css(c".ipynb-tab .ipynb-cell.ipynb-selected { border-left-color: @accent; }.ipynb-tab .ipynb-cell.ipynb-selected > .ipynb-cell-head { background-color: @bg_selected; border-radius: 3px 3px 0 0; }".as_ptr());
 }
 
@@ -309,8 +308,10 @@ pub unsafe extern "C" fn ipynb_select_set_type(t: *mut IpynbTab, index: c_uint, 
 
 // --- Copy, cut, paste, merge ---
 
-/// The cells copied last (IpynbCell*, owned), for every notebook tab
-static mut CLIPBOARD: *mut gl::GPtrArray = null_mut();
+thread_local! {
+    /// The cells copied last (IpynbCell*, owned), for every notebook tab
+    static CLIPBOARD: std::cell::Cell<*mut gl::GPtrArray> = const { std::cell::Cell::new(null_mut()) };
+}
 
 unsafe extern "C" fn free_cell(cell: *mut c_void) {
     ipynb_cell_free(cell.cast());
@@ -331,10 +332,10 @@ pub unsafe extern "C" fn ipynb_select_copy(t: *mut IpynbTab, index: c_uint) {
     if last >= ipynb_doc_n_cells(doc(t)) {
         return;
     }
-    if CLIPBOARD.is_null() {
-        CLIPBOARD = gl::g_ptr_array_new_with_free_func(Some(free_cell));
+    if CLIPBOARD.get().is_null() {
+        CLIPBOARD.set(gl::g_ptr_array_new_with_free_func(Some(free_cell)));
     }
-    let clipboard = CLIPBOARD;
+    let clipboard = CLIPBOARD.get();
     gl::g_ptr_array_set_size(clipboard, 0);
     for i in first..=last {
         gl::g_ptr_array_add(clipboard, ipynb_doc_copy_cell(doc(t), i).cast());
@@ -356,7 +357,7 @@ pub unsafe extern "C" fn ipynb_select_cut(t: *mut IpynbTab, index: c_uint) {
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_select_paste(t: *mut IpynbTab, index: c_uint) {
-    let clipboard = CLIPBOARD;
+    let clipboard = CLIPBOARD.get();
     if clipboard.is_null() || (*clipboard).len == 0 {
         ipynb_tab_set_status(t, tr_static("No cells to paste: copy some first"), 0);
         return;

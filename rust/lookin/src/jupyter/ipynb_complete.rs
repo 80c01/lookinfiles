@@ -52,13 +52,12 @@ pub struct IpynbComplete {
     end: c_int,
 }
 
-static mut CSS_DONE: bool = false;
+static CSS_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 unsafe fn ensure_css() {
-    if CSS_DONE {
+    if CSS_DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    CSS_DONE = true;
     theme_add_css(
         concat!(
             "popover.ipynb-complete > contents { padding: 2px; background-color: @bg_raised;",

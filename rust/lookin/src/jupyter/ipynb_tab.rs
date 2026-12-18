@@ -37,13 +37,12 @@ const IPYNB_TAB_KEY: &CStr = c"lookin-ipynb-tab";
 const MAX_NOTEBOOK_BYTES: u64 = 64 * 1024 * 1024;
 const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 
-static mut CSS_DONE: bool = false;
+static CSS_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 unsafe fn ensure_css() {
-    if CSS_DONE {
+    if CSS_DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    CSS_DONE = true;
     theme_add_css(
         concat!(
             ".ipynb-tab { background-color: @bg_view; }",

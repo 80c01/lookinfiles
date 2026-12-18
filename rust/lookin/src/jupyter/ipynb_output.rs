@@ -46,13 +46,12 @@ pub struct IpynbOutput {
     pub mime: *mut c_char,
 }
 
-static mut CSS_DONE: bool = false;
+static CSS_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 unsafe fn ensure_css() {
-    if CSS_DONE {
+    if CSS_DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    CSS_DONE = true;
     theme_add_css(concat!(
         ".ipynb-tab .ipynb-table label { padding: 3px 10px; color: @fg_text; font-family: @font_ui;",
         " font-size: @size_bar; }",

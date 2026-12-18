@@ -281,7 +281,7 @@ pub unsafe extern "C" fn editor_session_capture(app: *mut AppData, ws: c_int, fi
 pub type EditorSessionPageHook =
     Option<unsafe extern "C" fn(app: *mut AppData, path: *const c_char, nb: *mut gtk::GtkNotebook) -> *mut gtk::GtkWidget>;
 
-static mut PAGE_HOOK: EditorSessionPageHook = None;
+static PAGE_HOOK: std::sync::Mutex<EditorSessionPageHook> = std::sync::Mutex::new(None);
 
 /// Opens path as a page of its own in nb (a video tab) when it takes that
 /// file, else returns NULL: the restore tries it before an editor tab
@@ -289,7 +289,7 @@ static mut PAGE_HOOK: EditorSessionPageHook = None;
 /// # Safety
 /// Called on the main thread.
 pub unsafe extern "C" fn editor_session_set_page_hook(hook: EditorSessionPageHook) {
-    PAGE_HOOK = hook;
+    *PAGE_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
 }
 
 /// The directory of a Canvas note (canvas_doc.rs: "<title>.canvas/")
@@ -417,7 +417,8 @@ unsafe fn restore_notebook(r: &mut Restore, node: *const TabTreeNode, nb: *mut g
             }
             continue;
         }
-        let own = match PAGE_HOOK {
+        let hook = *PAGE_HOOK.lock().unwrap_or_else(|e| e.into_inner());
+        let own = match hook {
             Some(hook) => hook(r.app, file, nb),
             None => null_mut(),
         };

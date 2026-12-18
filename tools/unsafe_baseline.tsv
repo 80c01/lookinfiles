@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	20343	38802	6957	15	9	264
+# total	20341	38798	6957	0	9	264
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -130,7 +130,7 @@ rust/lookin/src/core/ssh_relay_helper.rs	17	74	4	0	0	0
 rust/lookin/src/core/ssh_relay_helper_windows.rs	11	18	0	0	0	0
 rust/lookin/src/core/ssh_session.rs	60	235	40	0	0	0
 rust/lookin/src/core/ssh_trace.rs	8	22	8	0	0	0
-rust/lookin/src/core/ssh_watch.rs	9	10	7	1	0	0
+rust/lookin/src/core/ssh_watch.rs	9	10	7	0	0	0
 rust/lookin/src/core/ssh_watch_windows.rs	12	8	3	0	0	0
 rust/lookin/src/core/sunburst_layout.rs	3	8	4	0	0	0
 rust/lookin/src/core/sysstat.rs	33	89	24	0	0	0
@@ -160,30 +160,30 @@ rust/lookin/src/diskuse/disk_usage_stats.rs	40	93	12	0	0	1
 rust/lookin/src/diskuse/disk_usage_tab.rs	58	154	34	0	0	1
 rust/lookin/src/diskuse/disk_usage_views.rs	14	32	12	0	0	1
 rust/lookin/src/diskuse/disk_usage_wheel.rs	24	55	14	0	0	1
-rust/lookin/src/editor/editor.rs	69	179	49	2	0	2
+rust/lookin/src/editor/editor.rs	69	179	49	0	0	2
 rust/lookin/src/editor/editor_block_cursor.rs	13	28	8	0	0	1
 rust/lookin/src/editor/editor_emacs.rs	59	122	15	0	0	0
 rust/lookin/src/editor/editor_expand.rs	17	34	8	0	0	0
 rust/lookin/src/editor/editor_fold.rs	52	89	20	0	0	0
 rust/lookin/src/editor/editor_info.rs	10	39	6	0	0	0
-rust/lookin/src/editor/editor_latex.rs	43	103	11	2	0	1
+rust/lookin/src/editor/editor_latex.rs	41	99	11	0	0	1
 rust/lookin/src/editor/editor_lines.rs	12	12	4	0	0	0
-rust/lookin/src/editor/editor_modes.rs	54	96	33	1	0	0
+rust/lookin/src/editor/editor_modes.rs	54	96	33	0	0	0
 rust/lookin/src/editor/editor_modes_private.rs	7	67	4	0	0	1
 rust/lookin/src/editor/editor_mx.rs	3	5	3	0	0	0
-rust/lookin/src/editor/editor_notebooks.rs	64	157	40	1	0	1
+rust/lookin/src/editor/editor_notebooks.rs	64	157	40	0	0	1
 rust/lookin/src/editor/editor_notepad.rs	40	107	20	0	0	0
 rust/lookin/src/editor/editor_org.rs	89	213	16	0	0	0
 rust/lookin/src/editor/editor_remote.rs	6	39	5	0	0	0
 rust/lookin/src/editor/editor_request.rs	1	1	1	0	0	0
-rust/lookin/src/editor/editor_session.rs	27	87	5	1	0	0
+rust/lookin/src/editor/editor_session.rs	27	87	5	0	0	0
 rust/lookin/src/editor/editor_stamp.rs	4	8	3	0	0	0
 rust/lookin/src/editor/editor_swap.rs	5	7	4	0	0	0
 rust/lookin/src/editor/editor_tab_menu.rs	23	88	11	0	0	0
 rust/lookin/src/editor/editor_tagbar.rs	42	81	28	0	0	0
 rust/lookin/src/editor/editor_view.rs	30	72	17	0	0	0
 rust/lookin/src/editor/editor_vim.rs	73	155	40	0	0	0
-rust/lookin/src/editor/editor_watch.rs	43	109	22	1	0	1
+rust/lookin/src/editor/editor_watch.rs	43	109	22	0	0	1
 rust/lookin/src/editor/file_save.rs	3	23	1	0	0	0
 rust/lookin/src/editor/line_comment.rs	2	8	2	0	0	0
 rust/lookin/src/explorer/archive_tree.rs	18	46	10	0	1	0
@@ -294,18 +294,18 @@ rust/lookin/src/git/git_worktree_remote.rs	9	37	6	0	0	0
 rust/lookin/src/glib.rs	60	293	8	0	0	0
 rust/lookin/src/gtk_glue.rs	8	8	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	12	33	9	0	0	0
-rust/lookin/src/jupyter/ipynb_complete.rs	32	79	16	1	0	0
+rust/lookin/src/jupyter/ipynb_complete.rs	32	79	16	0	0	0
 rust/lookin/src/jupyter/ipynb_doc.rs	48	91	37	0	0	0
-rust/lookin/src/jupyter/ipynb_fold.rs	30	56	15	1	0	0
+rust/lookin/src/jupyter/ipynb_fold.rs	30	56	15	0	0	0
 rust/lookin/src/jupyter/ipynb_kernel.rs	54	211	33	0	0	0
 rust/lookin/src/jupyter/ipynb_menu.rs	20	46	16	0	0	1
 rust/lookin/src/jupyter/ipynb_outline.rs	7	17	5	0	0	0
-rust/lookin/src/jupyter/ipynb_output.rs	14	35	4	1	0	1
+rust/lookin/src/jupyter/ipynb_output.rs	14	35	4	0	0	1
 rust/lookin/src/jupyter/ipynb_python.rs	20	100	10	0	0	0
 rust/lookin/src/jupyter/ipynb_run.rs	64	202	33	0	0	0
 rust/lookin/src/jupyter/ipynb_save.rs	15	38	8	0	0	0
-rust/lookin/src/jupyter/ipynb_select.rs	27	40	21	2	0	0
-rust/lookin/src/jupyter/ipynb_tab.rs	35	85	24	1	0	0
+rust/lookin/src/jupyter/ipynb_select.rs	27	40	21	0	0	0
+rust/lookin/src/jupyter/ipynb_tab.rs	35	85	24	0	0	0
 rust/lookin/src/jupyter/ipynb_tab_cells.rs	54	113	36	0	0	0
 rust/lookin/src/jupyter/ipynb_tab_private.rs	11	51	4	0	0	0
 rust/lookin/src/jupyter/ipynb_tagbar.rs	23	28	19	0	0	0

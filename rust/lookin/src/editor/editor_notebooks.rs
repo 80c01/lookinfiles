@@ -37,7 +37,7 @@ const APP_KEY: &CStr = c"app";
 /// A hook run on each new editor notebook (editor.rs)
 pub type EditorNotebookHook = Option<unsafe extern "C" fn(app: *mut AppData, nb: *mut GtkNotebook)>;
 
-static mut NOTEBOOK_HOOK: EditorNotebookHook = None;
+static NOTEBOOK_HOOK: std::sync::Mutex<EditorNotebookHook> = std::sync::Mutex::new(None);
 
 
 #[cfg(have_vte)]
@@ -224,7 +224,7 @@ pub unsafe extern "C" fn editor_notebook_enable_tab_drop(app: *mut AppData, nb: 
 /// # Safety
 /// `hook` NULL or a function.
 pub unsafe extern "C" fn editor_set_notebook_hook(hook: EditorNotebookHook) {
-    NOTEBOOK_HOOK = hook;
+    *NOTEBOOK_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
 }
 
 /// # Safety
@@ -241,7 +241,8 @@ pub unsafe extern "C" fn editor_notebook_new(app: *mut AppData) -> *mut GtkWidge
     connect(nb.cast(), c"switch-page", on_editor_switch_page_changed as *const (), app.cast());
     connect(nb.cast(), c"page-reordered", on_notebook_page_reordered as *const (), app.cast());
     editor_notebook_enable_tab_drop(app, nb);
-    if let Some(hook) = NOTEBOOK_HOOK {
+    let hook = *NOTEBOOK_HOOK.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(hook) = hook {
         hook(app, nb.cast());
     }
     nb

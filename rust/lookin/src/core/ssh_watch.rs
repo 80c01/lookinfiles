@@ -5,7 +5,7 @@
 
 use ::glib::ffi::{gboolean, gpointer, GSource, GSourceFunc, GSourceFuncs};
 use std::ffi::{c_int, c_uint};
-use std::ptr::{addr_of_mut, null_mut};
+use std::ptr::null_mut;
 
 use gtk4::glib::ffi::G_IO_IN;
 use gtk4::glib::ffi::G_IO_OUT;
@@ -60,7 +60,8 @@ mod win;
 #[cfg(windows)]
 use win as host;
 
-static mut WATCH_FUNCS: GSourceFuncs = GSourceFuncs {
+// Read only: GLib takes it as a mutable pointer but never writes it
+static WATCH_FUNCS: GSourceFuncs = GSourceFuncs {
     prepare: Some(host::prepare),
     check: Some(host::check),
     dispatch: Some(dispatch),
@@ -85,7 +86,7 @@ pub unsafe extern "C" fn ssh_watch_new(fd: i64, cond: c_uint) -> *mut GSource {
     if fd < 0 {
         return null_mut();
     }
-    let source = ::glib::ffi::g_source_new(addr_of_mut!(WATCH_FUNCS), std::mem::size_of::<SshWatch>() as c_uint);
+    let source = ::glib::ffi::g_source_new(std::ptr::addr_of!(WATCH_FUNCS).cast_mut(), std::mem::size_of::<SshWatch>() as c_uint);
     let w = &mut *source.cast::<SshWatch>();
     w.want = cond & (G_IO_IN | G_IO_OUT);
     if !host::start(source, fd) {

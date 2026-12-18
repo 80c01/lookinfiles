@@ -35,13 +35,12 @@ const SRC_FIRST_KEY: &CStr = c"lookin-ipynb-src-first"; // on a code cell's view
 const SRC_MORE_KEY: &CStr = c"lookin-ipynb-src-more"; // on a code cell's view: "… n more lines" in it
 const OUT_COUNT_KEY: &CStr = c"lookin-ipynb-out-count"; // on a code cell's view: how many outputs it shows
 
-static mut CSS_DONE: bool = false;
+static CSS_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 unsafe fn ensure_css() {
-    if CSS_DONE {
+    if CSS_DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    CSS_DONE = true;
     // The arrows: the icons and colour of the explorer's tree expanders
     theme_add_css(concat!(
         ".ipynb-tab button.ipynb-fold { padding: 0; min-width: 16px; min-height: 16px; border: none;",
