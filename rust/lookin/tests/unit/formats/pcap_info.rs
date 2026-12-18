@@ -1,11 +1,9 @@
 //! pcap_info: PCAP / PCAPNG packet capture preview.
 
-use crate::support::garray::items;
-use crate::support::preview_doc::Doc;
-use crate::support::{borrowed, Suite};
-use glib::ffi::{g_clear_error, GArray, GError};
-use lookin::formats::pcap_info::{pcap_info_append, pcap_info_free, pcap_info_parse, PcapInfo as RPcapInfo};
-use std::ffi::{c_char, c_uint, c_void};
+use crate::support::utf8::utf8;
+use crate::support::Suite;
+use lookin::formats::pcap_info::{pcap_info_append, pcap_info_parse};
+use lookin::preview::preview_doc::OwnedDoc;
 
 pub const SUITE: Suite = Suite {
     name: "pcap_info",
@@ -18,38 +16,6 @@ pub const SUITE: Suite = Suite {
     ],
     ..Suite::BASE
 };
-
-/// PcapPacket of formats/pcap_info.rs (its Rust fields are private)
-#[repr(C)]
-struct PcapPacket {
-    num: c_uint,
-    time_offset: f64,
-    ts_sec: i64,
-    ts_usec: u32,
-    cap_len: u32,
-    orig_len: u32,
-    src: *mut c_char,
-    dst: *mut c_char,
-    protocol: *const c_char,
-    summary: *mut c_char,
-}
-
-/// PcapInfo of formats/pcap_info.rs
-#[repr(C)]
-struct PcapInfo {
-    format: *const c_char,
-    link_name: *const c_char,
-    linktype: u32,
-    snaplen: u32,
-    major_version: u32,
-    minor_version: u32,
-    total_packets: c_uint,
-    total_cap_bytes: u64,
-    total_orig_bytes: u64,
-    start_time: i64,
-    end_time: i64,
-    packets: *mut GArray, // PcapPacket
-}
 
 fn append_be16(b: &mut Vec<u8>, val: u16) {
     b.extend_from_slice(&val.to_be_bytes());
@@ -106,59 +72,40 @@ fn build_synthetic_pcap() -> Vec<u8> {
     b
 }
 
-fn parse(data: Option<&[u8]>, error: &mut *mut GError) -> *mut RPcapInfo {
-    let (p, n) = data.map_or((std::ptr::null(), 0), |d| (d.as_ptr(), d.len()));
-    // SAFETY: NULL or len bytes; error a GError* to fill
-    unsafe { pcap_info_parse(p, n, error as *mut *mut GError as *mut *mut c_void) }
-}
-
 fn pcap_parsing() {
     let b = build_synthetic_pcap();
-    let mut error: *mut GError = std::ptr::null_mut();
-    let info = parse(Some(&b), &mut error);
-    assert!(error.is_null());
-    assert!(!info.is_null());
-    // SAFETY: the info parsed (laid out as PcapInfo), freed at the end
-    unsafe {
-        let i = &*(info as *const PcapInfo);
-        assert_eq!(borrowed(i.format), Some("libpcap (microsecond)"));
-        assert_eq!(borrowed(i.link_name), Some("Ethernet"));
-        assert_eq!(i.linktype, 1);
-        assert_eq!(i.snaplen, 65535);
-        assert_eq!(i.total_packets, 2);
-        assert_eq!(i.total_cap_bytes, 96);
-        assert_eq!(i.total_orig_bytes, 96);
+    let i = pcap_info_parse(&b).unwrap();
+    assert_eq!(utf8(&i.format), Some("libpcap (microsecond)"));
+    assert_eq!(utf8(&i.link_name), Some("Ethernet"));
+    assert_eq!(i.linktype, 1);
+    assert_eq!(i.snaplen, 65535);
+    assert_eq!(i.total_packets, 2);
+    assert_eq!(i.total_cap_bytes, 96);
+    assert_eq!(i.total_orig_bytes, 96);
 
-        let packets: &[PcapPacket] = items(i.packets);
-        assert_eq!(packets.len(), 2);
+    let packets = &i.packets;
+    assert_eq!(packets.len(), 2);
 
-        let p1 = &packets[0];
-        assert_eq!(p1.num, 1);
-        assert_eq!(borrowed(p1.protocol), Some("TCP"));
-        assert_eq!(borrowed(p1.src), Some("192.168.1.10:12345"));
-        assert_eq!(borrowed(p1.dst), Some("1.1.1.1:443"));
-        assert!(borrowed(p1.summary).unwrap().contains("SYN"));
+    let p1 = &packets[0];
+    assert_eq!(p1.num, 1);
+    assert_eq!(utf8(&p1.protocol), Some("TCP"));
+    assert_eq!(utf8(&p1.src), Some("192.168.1.10:12345"));
+    assert_eq!(utf8(&p1.dst), Some("1.1.1.1:443"));
+    assert!(utf8(&p1.summary).unwrap().contains("SYN"));
 
-        let p2 = &packets[1];
-        assert_eq!(p2.num, 2);
-        assert_eq!(borrowed(p2.protocol), Some("DNS"));
-        assert_eq!(borrowed(p2.src), Some("192.168.1.10:54321"));
-        assert_eq!(borrowed(p2.dst), Some("8.8.8.8:53"));
-
-        pcap_info_free(info);
-    }
+    let p2 = &packets[1];
+    assert_eq!(p2.num, 2);
+    assert_eq!(utf8(&p2.protocol), Some("DNS"));
+    assert_eq!(utf8(&p2.src), Some("192.168.1.10:54321"));
+    assert_eq!(utf8(&p2.dst), Some("8.8.8.8:53"));
 }
 
 fn pcap_doc_append() {
     let b = build_synthetic_pcap();
-    let doc = Doc::new();
-    let mut error: *mut GError = std::ptr::null_mut();
-    // SAFETY: a live document; b.len() bytes; error a GError* to fill
-    let ok = unsafe { pcap_info_append(doc.ptr(), b.as_ptr(), b.len(), &mut error as *mut *mut GError as *mut *mut c_void) };
-    assert!(error.is_null());
-    assert!(ok != 0);
+    let mut doc = OwnedDoc::new();
+    assert!(pcap_info_append(&mut doc.writer(), &b).is_ok());
 
-    let text = doc.text();
+    let text = std::str::from_utf8(doc.text()).unwrap();
     assert!(text.contains("libpcap"));
     assert!(text.contains("Ethernet"));
     assert!(text.contains("2 packets"));
@@ -188,28 +135,15 @@ fn pcapng_parsing() {
     append_be32(&mut b, 65535); // snaplen
     append_be32(&mut b, 20); // block len
 
-    let mut error: *mut GError = std::ptr::null_mut();
-    let info = parse(Some(&b), &mut error);
-    assert!(error.is_null());
-    assert!(!info.is_null());
-    // SAFETY: the info parsed (laid out as PcapInfo), freed at the end
-    unsafe {
-        let i = &*(info as *const PcapInfo);
-        assert_eq!(borrowed(i.format), Some("pcapng"));
-        assert_eq!(borrowed(i.link_name), Some("Ethernet"));
-        assert_eq!(i.linktype, 1);
-        pcap_info_free(info);
-    }
+    let i = pcap_info_parse(&b).unwrap();
+    assert_eq!(utf8(&i.format), Some("pcapng"));
+    assert_eq!(utf8(&i.link_name), Some("Ethernet"));
+    assert_eq!(i.linktype, 1);
 }
 
 fn pcap_invalid() {
-    let mut error: *mut GError = std::ptr::null_mut();
-    assert!(parse(None, &mut error).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { g_clear_error(&mut error) };
+    assert!(pcap_info_parse(&[]).is_err());
 
     let bad = [0x11, 0x22, 0x33, 0x44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    assert!(parse(Some(&bad), &mut error).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { g_clear_error(&mut error) };
+    assert!(pcap_info_parse(&bad).is_err());
 }

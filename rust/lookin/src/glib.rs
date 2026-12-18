@@ -978,9 +978,93 @@ pub fn printf_f(format: &std::ffi::CStr, args: &[f64]) -> Vec<u8> {
     }
 }
 
+/// An argument of printf()
+#[derive(Clone, Copy, Debug)]
+pub enum Arg<'a> {
+    /// %s (up to a NUL byte)
+    S(&'a [u8]),
+    /// %u, %x, %X (guint)
+    U(u32),
+    /// %d (gint)
+    D(i32),
+    /// %ld (glong)
+    L(std::ffi::c_long),
+    /// %f, %g (double, the locale's decimal separator)
+    F(f64),
+}
+
+/// An argument as passed to C
+enum CArg {
+    S(std::ffi::CString),
+    U(std::ffi::c_uint),
+    D(std::ffi::c_int),
+    L(std::ffi::c_long),
+    F(f64),
+}
+
+/// g_strdup_printf() of `f` and up to three arguments of any of the types
+/// of CArg, the call written for each combination of types
+macro_rules! printf_call {
+    ($f:expr; [$($pre:expr),*]; []) => {
+        g_strdup_printf($f $(, $pre)*)
+    };
+    ($f:expr; [$($pre:expr),*]; [$x:expr $(, $rest:expr)*]) => {
+        match $x {
+            CArg::S(v) => printf_call!($f; [$($pre,)* v.as_ptr()]; [$($rest),*]),
+            CArg::U(v) => printf_call!($f; [$($pre,)* *v]; [$($rest),*]),
+            CArg::D(v) => printf_call!($f; [$($pre,)* *v]; [$($rest),*]),
+            CArg::L(v) => printf_call!($f; [$($pre,)* *v]; [$($rest),*]),
+            CArg::F(v) => printf_call!($f; [$($pre,)* *v]; [$($rest),*]),
+        }
+    };
+}
+
+/// g_strdup_printf() of a format and up to three arguments (a translated
+/// format may reorder them: "%2$s ... %1$u"); the arguments must be those
+/// the format takes, in type and number
+pub fn printf(format: &std::ffi::CStr, args: &[Arg]) -> Vec<u8> {
+    let c: Vec<CArg> = args
+        .iter()
+        .map(|a| match *a {
+            Arg::S(s) => CArg::S(cstring(s)),
+            Arg::U(v) => CArg::U(v),
+            Arg::D(v) => CArg::D(v),
+            Arg::L(v) => CArg::L(v),
+            Arg::F(v) => CArg::F(v),
+        })
+        .collect();
+    let f = format.as_ptr();
+    // SAFETY: the format takes these arguments (the caller's word); the
+    // result is copied then freed
+    unsafe {
+        let p = match c.as_slice() {
+            [] => printf_call!(f; []; []),
+            [a] => printf_call!(f; []; [a]),
+            [a, b] => printf_call!(f; []; [a, b]),
+            [a, b, d] => printf_call!(f; []; [a, b, d]),
+            _ => return Vec::new(),
+        };
+        take(p).unwrap_or_default()
+    }
+}
+
 /// g_strdup_printf() of a format taking one string
 pub fn printf_s(format: &std::ffi::CStr, s: &[u8]) -> Vec<u8> {
     let s = cstring(s);
     // SAFETY: a format taking one string; the result is copied then freed
     unsafe { take(g_strdup_printf(format.as_ptr(), s.as_ptr())).unwrap_or_default() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn printf_types_and_order() {
+        assert_eq!(printf(c"%s-%u-%d", &[Arg::S(b"a"), Arg::U(7), Arg::D(-2)]), b"a-7--2");
+        assert_eq!(printf(c"%2$s %1$u", &[Arg::U(3), Arg::S(b"x")]), b"x 3");
+        assert_eq!(printf(c"%ld %.1f", &[Arg::L(-40), Arg::F(0.25)]).len(), 7);
+        assert_eq!(printf(c"%s", &[Arg::S(b"cut\0here")]), b"cut");
+        assert_eq!(printf(c"plain", &[]), b"plain");
+    }
 }

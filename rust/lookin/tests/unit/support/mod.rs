@@ -32,6 +32,7 @@ pub mod sftp_test_server;
 pub mod slide;
 pub mod ssh_test_server;
 pub mod tnef_builder;
+pub mod utf8;
 pub mod zip_builder;
 
 use std::ffi::{c_char, CStr, CString};

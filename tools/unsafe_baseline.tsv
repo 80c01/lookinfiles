@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	20284	38579	6942	0	0	264
+# total	20267	38508	6938	0	0	264
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -235,7 +235,6 @@ rust/lookin/src/formats/parquet_codec.rs	7	26	2	0	0	0
 rust/lookin/src/formats/parquet_meta.rs	10	32	6	0	0	0
 rust/lookin/src/formats/parquet_pages.rs	22	32	3	0	0	0
 rust/lookin/src/formats/parquet_view.rs	17	74	4	0	0	0
-rust/lookin/src/formats/pcap_info.rs	10	41	3	0	0	0
 rust/lookin/src/formats/png_encode.rs	2	12	1	0	0	0
 rust/lookin/src/formats/side_diff.rs	3	17	3	0	0	0
 rust/lookin/src/formats/sqlite_view.rs	18	67	4	0	0	0
@@ -286,7 +285,7 @@ rust/lookin/src/git/git_utils.rs	36	227	21	0	0	0
 rust/lookin/src/git/git_utils_show.rs	8	78	2	0	0	0
 rust/lookin/src/git/git_worktree.rs	15	112	7	0	0	0
 rust/lookin/src/git/git_worktree_remote.rs	9	37	6	0	0	0
-rust/lookin/src/glib.rs	64	297	8	0	0	0
+rust/lookin/src/glib.rs	65	297	8	0	0	0
 rust/lookin/src/gtk_glue.rs	8	8	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	12	33	9	0	0	0
 rust/lookin/src/jupyter/ipynb_complete.rs	32	79	16	0	0	0
@@ -401,7 +400,7 @@ rust/lookin/src/preview/preview_doc_view.rs	15	43	4	0	0	1
 rust/lookin/src/preview/preview_doc_writer.rs	25	9	0	0	0	0
 rust/lookin/src/preview/preview_folding.rs	20	57	10	0	0	1
 rust/lookin/src/preview/preview_formats.rs	46	158	9	0	0	0
-rust/lookin/src/preview/preview_formats_docs.rs	30	137	1	0	0	0
+rust/lookin/src/preview/preview_formats_docs.rs	28	130	0	0	0	0
 rust/lookin/src/preview/preview_full.rs	11	32	10	0	0	1
 rust/lookin/src/preview/preview_location.rs	13	43	9	0	0	1
 rust/lookin/src/preview/preview_media.rs	2	4	2	0	0	0
@@ -729,7 +728,6 @@ rust/lookin/tests/unit/formats/log_view.rs	3	0	0	0	0	0
 rust/lookin/tests/unit/formats/man_view.rs	3	0	0	0	0	0
 rust/lookin/tests/unit/formats/notebook.rs	5	8	0	0	0	0
 rust/lookin/tests/unit/formats/parquet_view.rs	29	39	1	0	0	0
-rust/lookin/tests/unit/formats/pcap_info.rs	6	23	0	0	0	0
 rust/lookin/tests/unit/formats/png_encode.rs	3	6	0	0	0	0
 rust/lookin/tests/unit/formats/side_diff.rs	8	2	0	0	0	0
 rust/lookin/tests/unit/formats/sqlite_view.rs	5	5	0	0	0	0

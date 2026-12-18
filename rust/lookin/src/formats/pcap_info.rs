@@ -1,59 +1,50 @@
 //! PCAP / PCAPNG packet captures: their summary and first packets
 //! (formats/pcap_info.rs)
 
-use crate::preview::preview_doc::{self as pd, PreviewDoc};
-use crate::gettext::{ntr, tr, tr_static};
-use crate::glib::{self, cstring, strdup, Gboolean, GArray};
-use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CString};
-use std::ptr::null_mut;
+#![forbid(unsafe_code)]
+
+use crate::preview::preview_doc::{DocTable, DocWriter};
+use crate::gettext::{ntr, tr};
+use crate::glib::{self, Arg};
+use std::ffi::{CStr, CString};
 
 const MAX_PACKETS_SAVED: u32 = 100;
 const PCAP_MAGIC_USEC_BE: u32 = 0xA1B2C3D4;
 const PCAP_MAGIC_NSEC_BE: u32 = 0xA1B23C4D;
 const PCAPNG_BLOCK_SHB: u32 = 0x0A0D0D0A;
 const PCAPNG_BYTE_ORDER: u32 = 0x1A2B3C4D;
-// GIOErrorEnum
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
-
-/// PcapPacket
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// A packet kept (the first MAX_PACKETS_SAVED)
+#[derive(Debug)]
 pub struct PcapPacket {
-    num: c_uint,
-    time_offset: f64,
-    ts_sec: i64,
-    ts_usec: u32,
-    cap_len: u32,
-    orig_len: u32,
-    src: *mut c_char,
-    dst: *mut c_char,
-    protocol: *const c_char,
-    summary: *mut c_char,
+    pub num: u32,
+    /// seconds since the first packet
+    pub time_offset: f64,
+    pub ts_sec: i64,
+    pub ts_usec: u32,
+    pub cap_len: u32,
+    pub orig_len: u32,
+    pub src: Option<Vec<u8>>,
+    pub dst: Option<Vec<u8>>,
+    pub protocol: &'static CStr,
+    pub summary: Option<Vec<u8>>,
 }
 
-/// PcapInfo
-#[repr(C)]
+/// What a capture holds
+#[derive(Debug)]
 pub struct PcapInfo {
-    format: *const c_char,
-    link_name: *const c_char,
-    linktype: u32,
-    snaplen: u32,
-    major_version: u32,
-    minor_version: u32,
-    total_packets: c_uint,
-    total_cap_bytes: u64,
-    total_orig_bytes: u64,
-    start_time: i64,
-    end_time: i64,
-    packets: *mut GArray,
-}
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_format_size(size: u64) -> *mut c_char;
-    fn g_date_time_format(datetime: *mut glib::GDateTime, format: *const c_char) -> *mut c_char;
-    fn g_array_free(array: *mut GArray, free_segment: Gboolean) -> *mut c_char;
+    /// "pcapng" or "libpcap (...)", translated
+    pub format: Vec<u8>,
+    pub link_name: &'static CStr,
+    pub linktype: u32,
+    pub snaplen: u32,
+    pub major_version: u32,
+    pub minor_version: u32,
+    pub total_packets: u32,
+    pub total_cap_bytes: u64,
+    pub total_orig_bytes: u64,
+    pub start_time: i64,
+    pub end_time: i64,
+    pub packets: Vec<PcapPacket>,
 }
 
 fn r16(p: &[u8], le: bool) -> u16 {
@@ -73,7 +64,7 @@ fn r32(p: &[u8], le: bool) -> u32 {
     }
 }
 
-fn linktype_name(lt: u32) -> *const c_char {
+fn linktype_name(lt: u32) -> &'static CStr {
     match lt {
         0 => c"Null/Loopback",
         1 => c"Ethernet",
@@ -82,20 +73,6 @@ fn linktype_name(lt: u32) -> *const c_char {
         105 => c"IEEE 802.11 (WiFi)",
         113 => c"Linux Cooked (SLL)",
         _ => c"Unknown Link Layer",
-    }
-    .as_ptr()
-}
-
-/// A printf of C with string arguments
-fn format_s(fmt: &CString, args: &[&CString]) -> Vec<u8> {
-    // SAFETY: a format of C strings with as many %s as arguments
-    unsafe {
-        let p = match args {
-            [a] => glib::g_strdup_printf(fmt.as_ptr(), a.as_ptr()),
-            [a, b] => glib::g_strdup_printf(fmt.as_ptr(), a.as_ptr(), b.as_ptr()),
-            _ => glib::g_strdup_printf(fmt.as_ptr()),
-        };
-        glib::take(p).unwrap_or_default()
     }
 }
 
@@ -111,12 +88,12 @@ fn ipv6_short(p: &[u8], a: usize, b: usize) -> String {
 struct Decoded {
     src: Option<Vec<u8>>,
     dst: Option<Vec<u8>>,
-    proto: *const c_char,
+    proto: &'static CStr,
     info: Option<Vec<u8>>,
 }
 
 fn decode_packet(pkt: &[u8], linktype: u32) -> Decoded {
-    let mut d = Decoded { src: None, dst: None, proto: c"Raw".as_ptr(), info: None };
+    let mut d = Decoded { src: None, dst: None, proto: c"Raw", info: None };
     let cap_len = pkt.len();
     let mut payload = pkt;
     let mut ethertype: u16 = 0;
@@ -155,7 +132,7 @@ fn decode_packet(pkt: &[u8], linktype: u32) -> Decoded {
                 let flags = l4[13];
                 d.src = Some(format!("{src_ip}:{sport}").into_bytes());
                 d.dst = Some(format!("{dst_ip}:{dport}").into_bytes());
-                d.proto = c"TCP".as_ptr();
+                d.proto = c"TCP";
                 let names: Vec<&str> = [(0x02, "SYN"), (0x10, "ACK"), (0x01, "FIN"), (0x04, "RST"), (0x08, "PSH")].iter().filter(|(bit, _)| flags & bit != 0).map(|&(_, n)| n).collect();
                 d.info = Some(format!("[{}]", names.join(", ")).into_bytes());
             } else if ip_proto == 17 && l4.len() >= 8 {
@@ -173,14 +150,13 @@ fn decode_packet(pkt: &[u8], linktype: u32) -> Decoded {
                     c"NTP"
                 } else {
                     c"UDP"
-                }
-                .as_ptr();
+                };
                 d.info = Some(format!("Length={ulen}").into_bytes());
             } else if ip_proto == 1 && l4.len() >= 2 {
                 // ICMP
                 d.src = Some(src_ip.clone().into_bytes());
                 d.dst = Some(dst_ip.clone().into_bytes());
-                d.proto = c"ICMP".as_ptr();
+                d.proto = c"ICMP";
                 d.info = Some(match l4[0] {
                     8 => tr("Echo (ping) request").into_bytes(),
                     0 => tr("Echo (ping) reply").into_bytes(),
@@ -192,7 +168,7 @@ fn decode_packet(pkt: &[u8], linktype: u32) -> Decoded {
         if d.src.is_none() {
             d.src = Some(src_ip.into_bytes());
             d.dst = Some(dst_ip.into_bytes());
-            d.proto = c"IPv4".as_ptr();
+            d.proto = c"IPv4";
         }
     } else if ethertype == 0x86DD && plen >= 40 {
         // IPv6
@@ -203,57 +179,48 @@ fn decode_packet(pkt: &[u8], linktype: u32) -> Decoded {
             17 => c"UDP6",
             58 => c"ICMPv6",
             _ => c"IPv6",
-        }
-        .as_ptr();
+        };
     } else if ethertype == 0x0806 && plen >= 28 {
         // ARP
-        d.proto = c"ARP".as_ptr();
+        d.proto = c"ARP";
         let op = u16::from_be_bytes([payload[6], payload[7]]);
-        let (src, dst) = (cstring(ipv4(&payload[14..]).as_bytes()), cstring(ipv4(&payload[24..]).as_bytes()));
+        let (src, dst) = (ipv4(&payload[14..]).into_bytes(), ipv4(&payload[24..]).into_bytes());
         if op == 1 {
-            d.info = Some(format_s(&tr("Who has %1$s? Tell %2$s"), &[&dst, &src]));
+            d.info = Some(glib::printf_strs(&tr("Who has %1$s? Tell %2$s"), &[&dst, &src]));
         } else if op == 2 {
-            d.info = Some(format_s(&tr("%s is at sender MAC"), &[&src]));
+            d.info = Some(glib::printf_strs(&tr("%s is at sender MAC"), &[&src]));
         }
-        d.src = Some(src.into_bytes());
-        d.dst = Some(dst.into_bytes());
+        d.src = Some(src);
+        d.dst = Some(dst);
     }
     if d.src.is_none() && cap_len >= 12 && linktype == 1 {
         let mac = |p: &[u8]| format!("{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", p[0], p[1], p[2], p[3], p[4], p[5]).into_bytes();
         d.src = Some(mac(&pkt[6..]));
         d.dst = Some(mac(&pkt[..]));
-        d.proto = c"Ethernet".as_ptr();
+        d.proto = c"Ethernet";
     }
     d
 }
 
-/// # Safety
-/// `info` is NULL or a PcapInfo of pcap_info_parse().
-pub unsafe extern "C" fn pcap_info_free(info: *mut PcapInfo) {
-    let Some(i) = info.as_ref() else { return };
-    if !i.packets.is_null() {
-        for p in glib::array_items::<PcapPacket>(i.packets) {
-            glib::g_free(p.src.cast());
-            glib::g_free(p.dst.cast());
-            glib::g_free(p.summary.cast());
-        }
-        g_array_free(i.packets, 1);
+fn fail(message: CString) -> Result<PcapInfo, Vec<u8>> {
+    Err(message.into_bytes())
+}
+
+fn new_info(format: Vec<u8>, linktype: u32) -> PcapInfo {
+    PcapInfo {
+        format,
+        link_name: linktype_name(linktype),
+        linktype,
+        snaplen: 0,
+        major_version: 0,
+        minor_version: 0,
+        total_packets: 0,
+        total_cap_bytes: 0,
+        total_orig_bytes: 0,
+        start_time: 0,
+        end_time: 0,
+        packets: Vec::new(),
     }
-    glib::g_free(info.cast());
-}
-
-unsafe fn fail(error: *mut *mut c_void, message: &CString) -> *mut PcapInfo {
-    g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, message.as_ptr());
-    null_mut()
-}
-
-unsafe fn new_info(format: *const c_char, linktype: u32) -> &'static mut PcapInfo {
-    let info = &mut *(glib::g_malloc0(std::mem::size_of::<PcapInfo>()) as *mut PcapInfo);
-    info.format = format;
-    info.linktype = linktype;
-    info.link_name = linktype_name(linktype);
-    info.packets = glib::g_array_new(0, 1, std::mem::size_of::<PcapPacket>() as u32);
-    info
 }
 
 /// Count a packet, and keep it while fewer than MAX_PACKETS_SAVED are
@@ -263,7 +230,7 @@ struct Counter {
 
 impl Counter {
     #[allow(clippy::too_many_arguments)]
-    unsafe fn add(&mut self, info: &mut PcapInfo, ts_sec: i64, ts_usec: u32, cur_ts: f64, cap_len: u32, orig_len: u32, data: Option<&[u8]>) {
+    fn add(&mut self, info: &mut PcapInfo, ts_sec: i64, ts_usec: u32, cur_ts: f64, cap_len: u32, orig_len: u32, data: Option<&[u8]>) {
         info.total_packets += 1;
         info.total_cap_bytes += cap_len as u64;
         info.total_orig_bytes += orig_len as u64;
@@ -272,7 +239,7 @@ impl Counter {
             info.start_time = ts_sec;
         }
         info.end_time = ts_sec;
-        let Some(data) = data.filter(|_| (*info.packets).len < MAX_PACKETS_SAVED) else { return };
+        let Some(data) = data.filter(|_| info.packets.len() < MAX_PACKETS_SAVED as usize) else { return };
         let d = decode_packet(data, info.linktype);
         let pkt = PcapPacket {
             num: info.total_packets,
@@ -281,19 +248,19 @@ impl Counter {
             ts_usec,
             cap_len,
             orig_len,
-            src: d.src.map_or(null_mut(), |s| strdup(&s)),
-            dst: d.dst.map_or(null_mut(), |s| strdup(&s)),
+            src: d.src,
+            dst: d.dst,
             protocol: d.proto,
-            summary: d.info.map_or(null_mut(), |s| strdup(&s)),
+            summary: d.info,
         };
-        glib::g_array_append_vals(info.packets, (&pkt as *const PcapPacket).cast(), 1);
+        info.packets.push(pkt);
     }
 }
 
-unsafe fn parse_classic_pcap(data: &[u8], error: *mut *mut c_void) -> *mut PcapInfo {
+fn parse_classic_pcap(data: &[u8]) -> Result<PcapInfo, Vec<u8>> {
     let len = data.len();
     if len < 24 {
-        return fail(error, &tr("file too small for PCAP header"));
+        return fail(tr("file too small for PCAP header"));
     }
     let raw_magic = r32(data, false);
     let (is_le, is_nsec) = if raw_magic == PCAP_MAGIC_USEC_BE {
@@ -305,10 +272,10 @@ unsafe fn parse_classic_pcap(data: &[u8], error: *mut *mut c_void) -> *mut PcapI
     } else if raw_magic == 0x4D3CB2A1 || (data[0] == 0x4D && data[1] == 0x3C) {
         (true, true)
     } else {
-        return fail(error, &tr("unrecognized PCAP magic number"));
+        return fail(tr("unrecognized PCAP magic number"));
     };
-    let format = if is_nsec { tr_static("libpcap (nanosecond)") } else { tr_static("libpcap (microsecond)") };
-    let info = new_info(format, r32(&data[20..], is_le));
+    let format = if is_nsec { tr("libpcap (nanosecond)") } else { tr("libpcap (microsecond)") };
+    let mut info = new_info(format.into_bytes(), r32(&data[20..], is_le));
     info.major_version = r16(&data[4..], is_le) as u32;
     info.minor_version = r16(&data[6..], is_le) as u32;
     info.snaplen = r32(&data[16..], is_le);
@@ -324,20 +291,20 @@ unsafe fn parse_classic_pcap(data: &[u8], error: *mut *mut c_void) -> *mut PcapI
             break;
         }
         let cur_ts = ts_sec as f64 + if is_nsec { ts_usec as f64 / 1e9 } else { ts_usec as f64 / 1e6 };
-        counter.add(info, ts_sec as i64, ts_usec, cur_ts, cap_len, orig_len, Some(&data[pos..pos + cap_len as usize]));
+        counter.add(&mut info, ts_sec as i64, ts_usec, cur_ts, cap_len, orig_len, Some(&data[pos..pos + cap_len as usize]));
         pos += cap_len as usize;
     }
-    info
+    Ok(info)
 }
 
-unsafe fn parse_pcapng(data: &[u8], error: *mut *mut c_void) -> *mut PcapInfo {
+fn parse_pcapng(data: &[u8]) -> Result<PcapInfo, Vec<u8>> {
     let len = data.len();
     if len < 32 || r32(data, false) != PCAPNG_BLOCK_SHB {
-        return fail(error, &tr("not a valid pcapng file"));
+        return fail(tr("not a valid pcapng file"));
     }
     let is_le = r32(&data[8..], false) != PCAPNG_BYTE_ORDER;
     // Ethernet by default
-    let info = new_info(c"pcapng".as_ptr(), 1);
+    let mut info = new_info(b"pcapng".to_vec(), 1);
     info.snaplen = 65535;
     let mut counter = Counter { first_ts: -1.0 };
     let mut pos = 0;
@@ -362,93 +329,68 @@ unsafe fn parse_pcapng(data: &[u8], error: *mut *mut c_void) -> *mut PcapInfo {
             // Standard microsecond resolution
             let cur_ts = ts64 as f64 / 1e6;
             let body = (28 + cap_len as usize <= block_len).then(|| &data[pos + 28..pos + 28 + cap_len as usize]);
-            counter.add(info, (ts64 / 1_000_000) as i64, (ts64 % 1_000_000) as u32, cur_ts, cap_len, orig_len, body);
+            counter.add(&mut info, (ts64 / 1_000_000) as i64, (ts64 % 1_000_000) as u32, cur_ts, cap_len, orig_len, body);
         }
         pos += block_len;
     }
-    info
+    Ok(info)
 }
 
-/// # Safety
-/// `data` is NULL or len bytes; `error` NULL or a GError location.
-pub unsafe extern "C" fn pcap_info_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut PcapInfo {
-    if data.is_null() || len < 24 {
-        return fail(error, &tr("file too small for packet capture"));
+/// The capture's summary and first packets, or why it cannot be read
+pub fn pcap_info_parse(data: &[u8]) -> Result<PcapInfo, Vec<u8>> {
+    if data.len() < 24 {
+        return fail(tr("file too small for packet capture"));
     }
-    let d = std::slice::from_raw_parts(data, len);
-    if d[..4] == [0x0A, 0x0D, 0x0D, 0x0A] {
-        parse_pcapng(d, error)
+    if data[..4] == [0x0A, 0x0D, 0x0D, 0x0A] {
+        parse_pcapng(data)
     } else {
-        parse_classic_pcap(d, error)
+        parse_classic_pcap(data)
     }
 }
 
-fn format_size(n: u64) -> CString {
-    // SAFETY: GLib returns a new string
-    cstring(&unsafe { glib::take(g_format_size(n)) }.unwrap_or_default())
-}
-
-/// # Safety
-/// `doc` is a PreviewDoc; `data` NULL or len bytes; `error` NULL or a
-/// GError location.
-pub unsafe extern "C" fn pcap_info_append(doc: *mut PreviewDoc, data: *const u8, len: usize, error: *mut *mut c_void) -> Gboolean {
-    let info = pcap_info_parse(data, len, error);
-    let Some(i) = info.as_ref() else { return 0 };
-    pd::set_layout(doc, true, false);
-    pd::preview_doc_field(doc, tr("Format").as_ptr(), i.format);
-    let link = glib::take(glib::g_strdup_printf(tr("%1$s (linktype %2$u)").as_ptr(), i.link_name, i.linktype as c_uint)).unwrap_or_default();
-    pd::preview_doc_field(doc, tr("Link layer").as_ptr(), cstring(&link).as_ptr());
+/// The preview of a capture, or why it cannot be read
+pub fn pcap_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> {
+    let i = pcap_info_parse(data)?;
+    doc.set_layout(true, false);
+    doc.field(tr("Format").as_bytes(), &i.format);
+    let link = glib::printf(&tr("%1$s (linktype %2$u)"), &[Arg::S(i.link_name.to_bytes()), Arg::U(i.linktype)]);
+    doc.field(tr("Link layer").as_bytes(), &link);
     if i.snaplen > 0 {
-        pd::preview_doc_field(doc, tr("Snap length").as_ptr(), format_size(i.snaplen as u64).as_ptr());
+        doc.field(tr("Snap length").as_bytes(), &glib::format_size(i.snaplen as u64));
     }
-    let (cap, orig) = (format_size(i.total_cap_bytes), format_size(i.total_orig_bytes));
+    let (cap, orig) = (glib::format_size(i.total_cap_bytes), glib::format_size(i.total_orig_bytes));
     let fmt = ntr("%1$u packet (captured %2$s, wire %3$s)", "%1$u packets (captured %2$s, wire %3$s)", i.total_packets as u64);
-    let pkts = glib::take(glib::g_strdup_printf(fmt.as_ptr(), i.total_packets, cap.as_ptr(), orig.as_ptr())).unwrap_or_default();
-    pd::preview_doc_field(doc, tr("Captured").as_ptr(), cstring(&pkts).as_ptr());
+    doc.field(tr("Captured").as_bytes(), &glib::printf(&fmt, &[Arg::U(i.total_packets), Arg::S(&cap), Arg::S(&orig)]));
     if i.start_time > 0 && i.end_time >= i.start_time {
-        let dt1 = glib::g_date_time_new_from_unix_local(i.start_time);
-        let dt2 = glib::g_date_time_new_from_unix_local(i.end_time);
-        if !dt1.is_null() && !dt2.is_null() {
-            let s1 = g_date_time_format(dt1, c"%Y-%m-%d %H:%M:%S".as_ptr());
-            let s2 = g_date_time_format(dt2, c"%H:%M:%S".as_ptr());
-            let dur = (i.end_time - i.start_time) as c_long;
-            let range = glib::take(glib::g_strdup_printf(tr("%1$s .. %2$s (%3$ld sec)").as_ptr(), s1, s2, dur)).unwrap_or_default();
-            pd::preview_doc_field(doc, tr("Time range").as_ptr(), cstring(&range).as_ptr());
-            glib::g_free(s2.cast());
-            glib::g_free(s1.cast());
-        }
-        for dt in [dt1, dt2] {
-            if !dt.is_null() {
-                glib::g_date_time_unref(dt);
-            }
+        let s1 = glib::format_local_time(i.start_time, c"%Y-%m-%d %H:%M:%S");
+        let s2 = glib::format_local_time(i.end_time, c"%H:%M:%S");
+        if let (Some(s1), Some(s2)) = (s1, s2) {
+            let dur = (i.end_time - i.start_time) as std::ffi::c_long;
+            let range = glib::printf(&tr("%1$s .. %2$s (%3$ld sec)"), &[Arg::S(&s1), Arg::S(&s2), Arg::L(dur)]);
+            doc.field(tr("Time range").as_bytes(), &range);
         }
     }
-    let packets = glib::array_items::<PcapPacket>(i.packets);
-    if !packets.is_empty() {
-        pd::append(doc, b"\n");
-        let table = pd::preview_table_new(7);
-        let header = [tr("No."), tr("Time (s)"), tr("Source"), tr("Destination"), tr("Proto"), tr("Len"), tr("Info")];
-        let hp: Vec<*const c_char> = header.iter().map(|h| h.as_ptr()).collect();
-        pd::preview_table_set_header(table, hp.as_ptr());
+    if !i.packets.is_empty() {
+        doc.append(b"\n");
+        let mut table = DocTable::new(7);
+        table.set_header(&[tr("No."), tr("Time (s)"), tr("Source"), tr("Destination"), tr("Proto"), tr("Len"), tr("Info")].map(CString::into_bytes));
         for col in [0, 1, 5] {
-            pd::preview_table_set_right_aligned(table, col);
+            table.set_right_aligned(col);
         }
-        pd::preview_table_set_max_cell_width(table, 50);
-        let or_empty = |p: *const c_char| if p.is_null() { c"".as_ptr() } else { p };
-        for p in packets {
-            let num = cstring(p.num.to_string().as_bytes());
-            let time = cstring(&glib::take(glib::g_strdup_printf(c"%.6f".as_ptr(), p.time_offset)).unwrap_or_default());
-            let len = cstring(p.cap_len.to_string().as_bytes());
-            let row = [num.as_ptr(), time.as_ptr(), or_empty(p.src), or_empty(p.dst), or_empty(p.protocol), len.as_ptr(), or_empty(p.summary)];
-            pd::preview_table_add_row(table, row.as_ptr(), 7);
+        table.set_max_cell_width(50);
+        for p in &i.packets {
+            let num = p.num.to_string();
+            let time = glib::printf_f(c"%.6f", &[p.time_offset]);
+            let len = p.cap_len.to_string();
+            let or_empty = |v: &Option<Vec<u8>>| v.clone().unwrap_or_default();
+            table.add_row(&[num.as_bytes(), &time, &or_empty(&p.src), &or_empty(&p.dst), p.protocol.to_bytes(), len.as_bytes(),
+                            &or_empty(&p.summary)]);
         }
-        pd::preview_doc_add_table(doc, table);
-        pd::preview_table_free(table);
-        if i.total_packets > packets.len() as c_uint {
-            let note = glib::take(glib::g_strdup_printf(tr("\nShowing first %1$u of %2$u captured packets.").as_ptr(), packets.len() as c_uint, i.total_packets)).unwrap_or_default();
-            pd::preview_doc_note(doc, cstring(&note).as_ptr());
+        doc.add_table(&table);
+        if i.total_packets > i.packets.len() as u32 {
+            let note = glib::printf_u(&tr("\nShowing first %1$u of %2$u captured packets."), &[i.packets.len() as u32, i.total_packets]);
+            doc.note(&note);
         }
     }
-    pcap_info_free(info);
-    1
+    Ok(())
 }

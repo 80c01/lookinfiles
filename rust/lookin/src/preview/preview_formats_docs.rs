@@ -556,29 +556,10 @@ pub(super) unsafe fn build_document(input: &PreviewInput, _cancellable: *mut c_v
 
 // --- Binary formats read whole ---
 
-type AppendBytes = unsafe extern "C" fn(*mut PreviewDoc, *const u8, usize, *mut *mut c_void) -> Gboolean;
-
-unsafe fn build_binary_doc(input: &PreviewInput, label: std::ffi::CString, max_size: usize, append: AppendBytes, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let contents = if input.size > max_size as i64 { None } else { get_contents(input.path, error) };
-    let Some((data, len)) = contents else {
-        if !error.is_null() && (*error).is_null() {
-            set_error(error, IO_ERROR_INVALID_DATA, tr("file too large").as_ptr());
-        }
-        return null_mut();
-    };
-    let body = Doc::new();
-    let ok = append(body.0, data.ptr().cast(), len, error) != 0;
-    drop(data);
-    if !ok {
-        return null_mut();
-    }
-    titled_body(input, label.as_ptr(), body.0)
-}
-
 /// A parser that writes the preview of a file's bytes, or says why it cannot
 type AppendSafe = fn(&mut pd::DocWriter, &[u8]) -> Result<(), Vec<u8>>;
 
-unsafe fn build_binary_doc_safe(input: &PreviewInput, label: std::ffi::CString, max_size: usize, append: AppendSafe,
+unsafe fn build_binary_doc(input: &PreviewInput, label: std::ffi::CString, max_size: usize, append: AppendSafe,
                                 error: *mut *mut c_void) -> *mut PreviewDoc {
     let contents = if input.size > max_size as i64 { None } else { get_contents(input.path, error) };
     let Some((data, len)) = contents else {
@@ -599,23 +580,23 @@ unsafe fn build_binary_doc_safe(input: &PreviewInput, label: std::ffi::CString, 
 }
 
 pub(super) unsafe fn build_class(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
-    build_binary_doc_safe(input, tr("Java class file"), 16 * 1024 * 1024, class_info::class_info_append, e)
+    build_binary_doc(input, tr("Java class file"), 16 * 1024 * 1024, class_info::class_info_append, e)
 }
 
 pub(super) unsafe fn build_wasm(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
-    build_binary_doc_safe(input, tr("WebAssembly binary"), 32 * 1024 * 1024, wasm_info::wasm_info_append, e)
+    build_binary_doc(input, tr("WebAssembly binary"), 32 * 1024 * 1024, wasm_info::wasm_info_append, e)
 }
 
 pub(super) unsafe fn build_torrent(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
-    build_binary_doc_safe(input, tr("BitTorrent metainfo"), 16 * 1024 * 1024, torrent_info::torrent_info_append, e)
+    build_binary_doc(input, tr("BitTorrent metainfo"), 16 * 1024 * 1024, torrent_info::torrent_info_append, e)
 }
 
 pub(super) unsafe fn build_pyc(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
-    build_binary_doc_safe(input, tr("Python bytecode"), 16 * 1024 * 1024, pyc_info::pyc_info_append, e)
+    build_binary_doc(input, tr("Python bytecode"), 16 * 1024 * 1024, pyc_info::pyc_info_append, e)
 }
 
 pub(super) unsafe fn build_tfm(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
-    build_binary_doc_safe(input, tr("TeX font metric"), 16 * 1024 * 1024, tfm_info::tfm_info_append, e)
+    build_binary_doc(input, tr("TeX font metric"), 16 * 1024 * 1024, tfm_info::tfm_info_append, e)
 }
 
 pub(super) unsafe fn build_pcap(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
