@@ -1,9 +1,9 @@
 //! note_types: note type extensions, names and the strings stored in
 //! notes.xml. Headless.
 
-use crate::support::{borrowed, cstr, Suite};
+use crate::support::Suite;
 use lookin::notes::note_types::*;
-use std::ffi::{c_char, c_int, CString};
+use std::ffi::{c_int, CStr};
 
 pub const SUITE: Suite = Suite {
     name: "note_types",
@@ -16,41 +16,28 @@ pub const SUITE: Suite = Suite {
 use lookin::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_COUNT, NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG,
                                 NOTE_TYPE_TEXT};
 
-fn c(s: Option<&str>) -> Option<CString> {
-    s.map(cstr)
-}
-
-fn p(s: &Option<CString>) -> *const c_char {
-    s.as_ref().map_or(std::ptr::null(), |s| s.as_ptr())
+fn b(s: Option<&str>) -> &[u8] {
+    s.unwrap_or_default().as_bytes()
 }
 
 fn type_of(name: Option<&str>) -> c_int {
-    let n = c(name);
-    // SAFETY: NULL or a C string
-    unsafe { note_type_from_filename(p(&n)) }
+    note_type_from_filename(b(name))
 }
 
 fn has_ext(name: Option<&str>) -> bool {
-    let n = c(name);
-    // SAFETY: NULL or a C string
-    unsafe { note_type_has_note_ext(p(&n)) != 0 }
+    note_type_has_note_ext(b(name))
 }
 
 fn from_str(s: Option<&str>, name: Option<&str>) -> c_int {
-    let (s, n) = (c(s), c(name));
-    // SAFETY: NULL or C strings
-    unsafe { note_type_from_str(p(&s), p(&n)) }
+    note_type_from_str(s.map(str::as_bytes), b(name))
 }
 
 fn from_badge(s: Option<&str>) -> c_int {
-    let s = c(s);
-    // SAFETY: NULL or a C string
-    unsafe { note_type_from_badge(p(&s)) }
+    note_type_from_badge(b(s))
 }
 
-fn text(s: *const c_char) -> Option<&'static str> {
-    // SAFETY: the module's static strings
-    unsafe { borrowed(s) }
+fn text(s: &'static CStr) -> Option<&'static str> {
+    s.to_str().ok()
 }
 
 fn from_filename() {
@@ -77,11 +64,8 @@ fn has_note_ext() {
 
 fn str() {
     for t in 0..(NOTE_TYPE_COUNT as c_int) {
-        // SAFETY: the module's static strings passed back
-        unsafe {
-            assert_eq!(note_type_from_str(note_type_to_str(t), std::ptr::null()), t);
-            assert_eq!(note_type_from_badge(note_type_badge(t)), t);
-        }
+        assert_eq!(note_type_from_str(Some(note_type_to_str(t).to_bytes()), b""), t);
+        assert_eq!(note_type_from_badge(note_type_badge(t).to_bytes()), t);
     }
     assert_eq!(text(note_type_to_str(NOTE_TYPE_MARKDOWN)), Some("markdown"));
     // Former name of Markdown notes in notes.xml

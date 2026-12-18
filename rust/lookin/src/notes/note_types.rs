@@ -1,7 +1,8 @@
 //! Note types of the notes view (notes/note_types.rs)
 
-use crate::glib::{cstr, Gboolean};
-use std::ffi::{c_char, c_int, CStr};
+#![forbid(unsafe_code)]
+
+use std::ffi::{c_int, CStr};
 
 /// NoteType
 pub const NOTE_TYPE_TEXT: c_int = 0;
@@ -49,7 +50,8 @@ fn ext_is(ext: &[u8], list: &[&[u8]]) -> bool {
     list.iter().any(|e| ext.eq_ignore_ascii_case(e))
 }
 
-pub fn from_filename(filename: &[u8]) -> c_int {
+/// The type of a note file from its extension (plain text by default)
+pub fn note_type_from_filename(filename: &[u8]) -> c_int {
     let ext = extension(filename);
     if ext_is(ext, &ORG_EXTS) {
         ORG
@@ -62,27 +64,21 @@ pub fn from_filename(filename: &[u8]) -> c_int {
     }
 }
 
-/// # Safety
-/// `filename` is NULL or a C string.
-pub unsafe extern "C" fn note_type_from_filename(filename: *const c_char) -> c_int {
-    from_filename(cstr(filename).unwrap_or_default())
+/// Whether filename has the extension of a note type
+pub fn note_type_has_note_ext(filename: &[u8]) -> bool {
+    let ext = extension(filename);
+    ext.eq_ignore_ascii_case(b"txt") || ext.eq_ignore_ascii_case(b"canvas") || ext_is(ext, &ORG_EXTS) || ext_is(ext, &MARKDOWN_EXTS)
 }
 
-/// # Safety
-/// `filename` is NULL or a C string.
-pub unsafe extern "C" fn note_type_has_note_ext(filename: *const c_char) -> Gboolean {
-    let ext = extension(cstr(filename).unwrap_or_default());
-    (ext.eq_ignore_ascii_case(b"txt") || ext.eq_ignore_ascii_case(b"canvas") || ext_is(ext, &ORG_EXTS) || ext_is(ext, &MARKDOWN_EXTS)) as Gboolean
+/// The name of a type in notes.xml
+pub fn note_type_to_str(t: c_int) -> &'static CStr {
+    info(t).str
 }
 
-pub extern "C" fn note_type_to_str(t: c_int) -> *const c_char {
-    info(t).str.as_ptr()
-}
-
-/// # Safety
-/// `str` and `filename` are NULL or C strings.
-pub unsafe extern "C" fn note_type_from_str(str: *const c_char, filename: *const c_char) -> c_int {
-    if let Some(s) = cstr(str) {
+/// The type named str in notes.xml ("rich": Markdown), else the type of
+/// filename
+pub fn note_type_from_str(str: Option<&[u8]>, filename: &[u8]) -> c_int {
+    if let Some(s) = str {
         if let Some(t) = TYPES.iter().position(|i| s.eq_ignore_ascii_case(i.str.to_bytes())) {
             return t as c_int;
         }
@@ -93,23 +89,25 @@ pub unsafe extern "C" fn note_type_from_str(str: *const c_char, filename: *const
     note_type_from_filename(filename)
 }
 
-pub extern "C" fn note_type_ext(t: c_int) -> *const c_char {
-    info(t).ext.as_ptr()
+/// The file extension of a type (with its dot)
+pub fn note_type_ext(t: c_int) -> &'static CStr {
+    info(t).ext
 }
 
-pub extern "C" fn note_type_name(t: c_int) -> *const c_char {
-    info(t).name.as_ptr()
+/// The name of a type shown to the user
+pub fn note_type_name(t: c_int) -> &'static CStr {
+    info(t).name
 }
 
-pub extern "C" fn note_type_badge(t: c_int) -> *const c_char {
-    info(t).badge.as_ptr()
+/// The badge of a type in the notes view ("" for plain text)
+pub fn note_type_badge(t: c_int) -> &'static CStr {
+    info(t).badge
 }
 
-/// # Safety
-/// `badge` is NULL or a C string.
-pub unsafe extern "C" fn note_type_from_badge(badge: *const c_char) -> c_int {
-    match cstr(badge) {
-        Some(b) if !b.is_empty() => TYPES.iter().position(|i| i.badge.to_bytes() == b).map_or(TEXT, |t| t as c_int),
-        _ => TEXT,
+/// The type of a badge (plain text for none or an unknown one)
+pub fn note_type_from_badge(badge: &[u8]) -> c_int {
+    if badge.is_empty() {
+        return TEXT;
     }
+    TYPES.iter().position(|i| i.badge.to_bytes() == badge).map_or(TEXT, |t| t as c_int)
 }

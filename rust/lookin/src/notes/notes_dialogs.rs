@@ -114,11 +114,11 @@ unsafe fn update_note_dialog_preview(d: *mut NoteDialogData) {
     let disp_title = if !title.is_null() && *title != 0 { title as *const c_char } else { tr_static("Untitled") };
 
     let t = note_dialog_type(d);
-    let ext = note_type_ext(t);
+    let ext = note_type_ext(t).as_ptr();
 
     let markup = gffi::g_markup_printf_escaped(c"%s <b>%s%s</b>  <span foreground=\"%s\">(%s)</span>".as_ptr(),
                                               tr_static("File Preview:"), disp_title, ext,
-                                              palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), note_type_name(t));
+                                              palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), note_type_name(t).as_ptr());
     gtk::gtk_label_set_markup((*d).preview_label.cast(), markup);
     gffi::g_free(markup.cast());
     gffi::g_free(title.cast());

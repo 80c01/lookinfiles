@@ -203,7 +203,7 @@ pub unsafe extern "C" fn notes_store_save(mgr: *const NotesManager, error: *mut 
     for nb in items::<NotebookItem>(m.notebooks) {
         push_owned(&mut out, g_markup_printf_escaped(c"  <notebook name=\"%s\" icon=\"%s\" expanded=\"%s\">\n".as_ptr(), nb.name, nb.icon, true_false(nb.expanded)));
         for note in items::<NoteItem>(nb.notes) {
-            push_owned(&mut out, g_markup_printf_escaped(c"    <note filename=\"%s\" title=\"%s\" type=\"%s\"/>\n".as_ptr(), note.filename, note.title, note_type_to_str(note.type_)));
+            push_owned(&mut out, g_markup_printf_escaped(c"    <note filename=\"%s\" title=\"%s\" type=\"%s\"/>\n".as_ptr(), note.filename, note.title, note_type_to_str(note.type_).as_ptr()));
         }
         out.extend_from_slice(b"  </notebook>\n");
     }
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn notes_store_save(mgr: *const NotesManager, error: *mut 
                 t.title,
                 original,
                 t.trashed_at as std::ffi::c_longlong,
-                note_type_to_str(t.type_),
+                note_type_to_str(t.type_).as_ptr(),
             ),
         );
     }
@@ -285,7 +285,7 @@ unsafe extern "C" fn parse_start(_ctx: *mut c_void, element: *const c_char, name
         let cur = &mut *st.current_nb;
         let note_path = build(cur.path, filename);
         if g_file_test(note_path, FILE_TEST_EXISTS) != 0 {
-            let note = note_item_new(filename, title_or(title, filename), note_path, note_type_from_str(type_, filename));
+            let note = note_item_new(filename, title_or(title, filename), note_path, note_type_from_str(crate::glib::cstr(type_), crate::glib::cstr(filename).unwrap_or_default()));
             cur.notes = g_list_append(cur.notes, note.cast());
         }
         glib::g_free(note_path.cast());
@@ -298,7 +298,7 @@ unsafe extern "C" fn parse_start(_ctx: *mut c_void, element: *const c_char, name
         if g_file_test(t_path, FILE_TEST_EXISTS) != 0 {
             let tat = if trashed_at.is_null() { g_get_real_time() / 1_000_000 } else { g_ascii_strtoll(trashed_at, null_mut(), 10) };
             let original = if original_nb.is_null() { c"General".as_ptr() } else { original_nb };
-            let item = trash_item_new(filename, title_or(title, filename), t_path, original, tat, note_type_from_str(type_, filename));
+            let item = trash_item_new(filename, title_or(title, filename), t_path, original, tat, note_type_from_str(crate::glib::cstr(type_), crate::glib::cstr(filename).unwrap_or_default()));
             mgr.trash = g_list_append(mgr.trash, item.cast());
         }
         glib::g_free(t_path.cast());
@@ -369,17 +369,17 @@ unsafe fn reconcile_with_disk(mgr: &mut NotesManager) {
             }
             let fpath = build(full_dir, fname.as_ptr());
             // Notes are files, and Canvas directories
-            if g_file_test(fpath, FILE_TEST_IS_DIR) == 0 || note_type_from_filename(fname.as_ptr()) == NOTE_TYPE_CANVAS {
+            if g_file_test(fpath, FILE_TEST_IS_DIR) == 0 || note_type_from_filename(fname.as_bytes()) == NOTE_TYPE_CANVAS {
                 let found = items::<NoteItem>(target.notes).any(|note| cstr(note.filename) == Some(fname.as_bytes()));
                 if !found {
                     // Strip extension for display title if present
                     let mut title = fname.as_bytes();
-                    if note_type_has_note_ext(fname.as_ptr()) != 0 {
+                    if note_type_has_note_ext(fname.as_bytes()) {
                         if let Some(dot) = title.iter().rposition(|&c| c == b'.') {
                             title = &title[..dot];
                         }
                     }
-                    let item = note_item_new(fname.as_ptr(), cstring(title).as_ptr(), fpath, note_type_from_filename(fname.as_ptr()));
+                    let item = note_item_new(fname.as_ptr(), cstring(title).as_ptr(), fpath, note_type_from_filename(fname.as_bytes()));
                     target.notes = g_list_append(target.notes, item.cast());
                 }
             }

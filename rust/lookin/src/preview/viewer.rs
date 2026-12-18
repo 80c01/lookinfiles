@@ -673,7 +673,7 @@ unsafe fn show_selected_row(app: *mut AppData) {
                       "local_machine", "disk"]
         .iter()
         .any(|t| !type_.is_null() && CStr::from_ptr(type_).to_bytes() == t.as_bytes());
-    let canvas = !full.is_null() && note_type_from_filename(full) == NOTE_TYPE_CANVAS;
+    let canvas = !full.is_null() && note_type_from_filename(crate::glib::cstr(full).unwrap_or_default()) == NOTE_TYPE_CANVAS;
     let (mut summary, lines) = row_summary(app, row, type_, name, full, canvas);
     // A bookmark's target is never read here (a slow mount would freeze the
     // window): its kind comes from bookmark_icon_check(), which selects the

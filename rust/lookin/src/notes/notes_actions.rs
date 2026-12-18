@@ -110,7 +110,7 @@ unsafe fn open_note(app: *mut AppData, type_: c_int, name: *const c_char, title:
 /// Write a note titled title of type in notebook nb (under a free file
 /// name) and list it; returns its path (free it)
 unsafe fn create_note(app: *mut AppData, nb: *mut NotebookItem, title: *const c_char, type_: c_int) -> *mut c_char {
-    let ext = note_type_ext(type_);
+    let ext = note_type_ext(type_).as_ptr();
     let mut filename = gffi::g_strdup_printf(c"%s%s".as_ptr(), title, ext);
     let mut file_path = build2((*nb).path, filename);
     // If file exists, find an available unique filename
@@ -250,7 +250,7 @@ pub unsafe extern "C" fn notes_find_or_create(app: *mut AppData, spec: *const c_
 
     // A note extension (.org, .md, .txt...) chooses the file; otherwise the title does
     let ext_len = file_extension(crate::glib::cstr(name).unwrap_or_default()).len();
-    let by_filename = note_type_has_note_ext(name) != 0;
+    let by_filename = note_type_has_note_ext(crate::glib::cstr(name).unwrap_or_default());
 
     let mut l = (*mgr).notebooks;
     while !l.is_null() {
@@ -287,11 +287,11 @@ pub unsafe extern "C" fn notes_find_or_create(app: *mut AppData, spec: *const c_
     if by_filename {
         title = gffi::g_strndup(name, libc::strlen(name) - ext_len - 1);
         filename = gffi::g_strdup(name);
-        type_ = note_type_from_filename(name);
+        type_ = note_type_from_filename(crate::glib::cstr(name).unwrap_or_default());
     } else {
         title = gffi::g_strdup(name);
         type_ = NOTE_TYPE_MARKDOWN;
-        filename = gffi::g_strdup_printf(c"%s%s".as_ptr(), title, note_type_ext(type_));
+        filename = gffi::g_strdup_printf(c"%s%s".as_ptr(), title, note_type_ext(type_).as_ptr());
     }
     let file_path = build2((*nb).path, filename);
     if !exists(file_path) && !note_create_on_disk(type_, file_path, title) {
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn notes_convert_selected_type(app: *mut AppData, target_t
         return;
     }
 
-    let ext = note_type_ext(target_type);
+    let ext = note_type_ext(target_type).as_ptr();
     let new_filename = gffi::g_strdup_printf(c"%s%s".as_ptr(), (*note).title, ext);
     let new_path = build2((*nb).path, new_filename);
 
@@ -462,7 +462,7 @@ unsafe fn notes_edit_note(app: *mut AppData, nb: *mut NotebookItem, note: *mut N
         return;
     }
 
-    let ext = note_type_ext(new_type);
+    let ext = note_type_ext(new_type).as_ptr();
     let new_filename = gffi::g_strdup_printf(c"%s%s".as_ptr(), new_title, ext);
     let new_path = build2((*dest_nb).path, new_filename);
 
@@ -731,7 +731,7 @@ pub unsafe extern "C" fn notes_restore_selected(app: *mut AppData) {
         gffi::g_free(nb_path.cast());
     }
 
-    let ext = note_type_ext((*tnote).type_);
+    let ext = note_type_ext((*tnote).type_).as_ptr();
     let mut note_filename = gffi::g_strdup_printf(c"%s%s".as_ptr(), (*tnote).title, ext);
     let mut target_path = build2((*dest_nb).path, note_filename);
 

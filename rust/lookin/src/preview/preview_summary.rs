@@ -371,7 +371,7 @@ unsafe fn add_count(lines: *mut GPtrArray, label: *const c_char, n: usize) {
 /// # Safety
 /// `name` and `path` are NULL or C strings.
 pub unsafe extern "C" fn preview_summary_canvas_lines(name: *const c_char, path: *const c_char) -> *mut GPtrArray {
-    if path.is_null() || note_type_from_filename(path) != NOTE_TYPE_CANVAS || g_file_test(path, FILE_TEST_IS_DIR) == 0 {
+    if path.is_null() || note_type_from_filename(crate::glib::cstr(path).unwrap_or_default()) != NOTE_TYPE_CANVAS || g_file_test(path, FILE_TEST_IS_DIR) == 0 {
         return null_mut();
     }
     let keys = [
@@ -529,7 +529,7 @@ unsafe fn add_items(lines: *mut GPtrArray, row: *mut ExplorerRow) -> usize {
             let detail = if deep_search_target_id((*child).path).is_null() { cstr((*child).path).map(cstring) } else { Some(tr("Saved search")) };
             (child_name.to_vec(), detail)
         } else if is(child, c"note") {
-            (child_name.to_vec(), cstr(note_type_name(note_type_from_badge(badge_text))).map(cstring))
+            (child_name.to_vec(), Some(note_type_name(note_type_from_badge(cstr(badge_text).unwrap_or_default())).into()))
         } else {
             (child_name.to_vec(), cstr(badge_text).map(cstring)) // e.g. "from General"
         };

@@ -400,7 +400,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
             if (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
                 toggle_notes_view(app);
             }
-            if note_type_from_filename(note_path) == NOTE_TYPE_CANVAS {
+            if note_type_from_filename(crate::glib::cstr(note_path).unwrap_or_default()) == NOTE_TYPE_CANVAS {
                 select_by_path(app, note_path);
                 let title = gffi::g_path_get_basename(note_path);
                 // ".canvas"

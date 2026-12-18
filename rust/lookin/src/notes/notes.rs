@@ -231,7 +231,7 @@ unsafe fn apply_notebook_icon(row: *mut ExplorerRow, nb: *const NotebookItem) {
 
 /// A note shows the VS Code icon of its type's extension (.md, .org...)
 unsafe fn apply_note_icon(row: *mut ExplorerRow, type_: c_int) {
-    let name = gffi::g_strconcat(c"note".as_ptr(), note_type_ext(type_), std::ptr::null::<c_char>());
+    let name = gffi::g_strconcat(c"note".as_ptr(), note_type_ext(type_).as_ptr(), std::ptr::null::<c_char>());
     explorer_row_set_icon_name(row, name);
     gffi::g_free(name.cast());
 }
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut App
                 nl = (*nl).next;
                 let row = explorer_row_append(nb_row, c"note".as_ptr(), (*note).title, (*note).title, (*note).path);
                 apply_note_icon(row, (*note).type_);
-                let badge = note_type_badge((*note).type_);
+                let badge = note_type_badge((*note).type_).as_ptr();
                 let badge_role = if (*note).type_ == NOTE_TYPE_ORG {
                     PAL_SYN_CONTROL
                 } else if (*note).type_ == NOTE_TYPE_CANVAS {
