@@ -243,3 +243,59 @@ pub unsafe fn gtk_window_is_fullscreen(window: *mut c_void) -> i32 {
         None => unsafe { real_gtk_window_is_fullscreen(window) },
     }
 }
+
+extern "C" {
+    #[link_name = "gtk_file_launcher_launch"]
+    fn real_gtk_file_launcher_launch(launcher: *mut c_void, parent: *mut c_void, cancellable: *mut c_void,
+                                     callback: gtk4::gio::ffi::GAsyncReadyCallback, data: *mut c_void);
+    #[link_name = "gtk_file_launcher_launch_finish"]
+    fn real_gtk_file_launcher_launch_finish(launcher: *mut c_void, result: *mut c_void,
+                                            error: *mut *mut c_void) -> i32;
+}
+
+/// The default application opened on a file, and its answer: files_menu's
+/// Open With Default App; the test of files_menu records the file and
+/// answers itself (done, dismissed, no application)
+pub static FILE_LAUNCHER_LAUNCH: Hook<
+    unsafe fn(*mut c_void, *mut c_void, *mut c_void, gtk4::gio::ffi::GAsyncReadyCallback, *mut c_void),
+> = Hook::new();
+pub static FILE_LAUNCHER_LAUNCH_FINISH: Hook<unsafe fn(*mut c_void, *mut c_void, *mut *mut c_void) -> i32> =
+    Hook::new();
+
+/// # Safety
+/// As gtk_file_launcher_launch()
+pub unsafe fn gtk_file_launcher_launch(launcher: *mut c_void, parent: *mut c_void, cancellable: *mut c_void,
+                                       callback: gtk4::gio::ffi::GAsyncReadyCallback, data: *mut c_void) {
+    match FILE_LAUNCHER_LAUNCH.get() {
+        Some(f) => unsafe { f(launcher, parent, cancellable, callback, data) },
+        None => unsafe { real_gtk_file_launcher_launch(launcher, parent, cancellable, callback, data) },
+    }
+}
+
+/// # Safety
+/// As gtk_file_launcher_launch_finish()
+pub unsafe fn gtk_file_launcher_launch_finish(launcher: *mut c_void, result: *mut c_void,
+                                              error: *mut *mut c_void) -> i32 {
+    match FILE_LAUNCHER_LAUNCH_FINISH.get() {
+        Some(f) => unsafe { f(launcher, result, error) },
+        None => unsafe { real_gtk_file_launcher_launch_finish(launcher, result, error) },
+    }
+}
+
+extern "C" {
+    #[link_name = "gtk_gesture_single_get_current_button"]
+    fn real_gtk_gesture_single_get_current_button(gesture: *mut c_void) -> u32;
+}
+
+/// The button of a click gesture: the back / forward buttons of files_menu
+/// and of browser tabs; the tests give the button pressed (a press emitted by hand has none)
+pub static GESTURE_SINGLE_GET_CURRENT_BUTTON: Hook<unsafe fn(*mut c_void) -> u32> = Hook::new();
+
+/// # Safety
+/// As gtk_gesture_single_get_current_button()
+pub unsafe fn gtk_gesture_single_get_current_button(gesture: *mut c_void) -> u32 {
+    match GESTURE_SINGLE_GET_CURRENT_BUTTON.get() {
+        Some(f) => unsafe { f(gesture) },
+        None => unsafe { real_gtk_gesture_single_get_current_button(gesture) },
+    }
+}

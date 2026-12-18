@@ -45,7 +45,7 @@ use std::ptr::{null, null_mut};
 /// SIDEBAR_VIEW_FILES (app_types.h)
 const SIDEBAR_VIEW_FILES: c_int = 0;
 /// FILE_KIND_BINARY (file_types.h)
-const FILE_KIND_BINARY: c_int = 0;
+const FILE_KIND_BINARY: c_int = 8;
 /// PATH_COPY_* (path_copy.h)
 const PATH_COPY_NAME: c_int = 0;
 const PATH_COPY_RELATIVE: c_int = 1;
@@ -102,7 +102,8 @@ unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: 
 unsafe extern "C" fn on_launch_done(source: *mut gobject::GObject, res: *mut gio::GAsyncResult, data: *mut c_void) {
     let app = data.cast::<AppData>();
     let mut err: *mut gffi::GError = null_mut();
-    if gtk::gtk_file_launcher_launch_finish(source.cast(), res, &mut err) == FALSE {
+    let err_out = (&mut err as *mut *mut gffi::GError).cast();
+    if crate::test_hooks::gtk_file_launcher_launch_finish(source.cast(), res.cast(), err_out) == FALSE {
         if gffi::g_error_matches(err, gtk::gtk_dialog_error_quark(), gtk::GTK_DIALOG_ERROR_DISMISSED) == FALSE {
             let msg = gffi::g_strdup_printf(tr_static("Cannot open with the default application: %s"), (*err).message);
             app_notice(app, msg, FALSE);
@@ -121,7 +122,8 @@ unsafe fn open_default_app(app: *mut AppData, path: *const c_char) {
     }
     let file = gio::g_file_new_for_path(path);
     let launcher = gtk::gtk_file_launcher_new(file);
-    gtk::gtk_file_launcher_launch(launcher, (*app).window, null_mut(), Some(on_launch_done), app.cast());
+    crate::test_hooks::gtk_file_launcher_launch(launcher.cast(), (*app).window.cast(), null_mut(), Some(on_launch_done),
+                                                app.cast());
     gobject::g_object_unref(file.cast());
 }
 
@@ -370,7 +372,7 @@ unsafe extern "C" fn on_right_click(gesture: *mut gtk::GtkGestureClick, _n_press
 unsafe extern "C" fn on_side_button(gesture: *mut gtk::GtkGestureClick, _n_press: c_int, _x: f64, _y: f64,
                                     data: *mut c_void) {
     let app = data.cast::<AppData>();
-    let button = gtk::gtk_gesture_single_get_current_button(gesture.cast());
+    let button = crate::test_hooks::gtk_gesture_single_get_current_button(gesture.cast());
     if button != 8 && button != 9 {
         gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_DENIED); // left to the others
         return;
