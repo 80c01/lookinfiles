@@ -267,7 +267,7 @@ unsafe extern "C" fn bm_parse_start(_ctx: *mut gffi::GMarkupParseContext, elemen
     if gffi::g_strcmp0(element, c"folder".as_ptr()) == 0 {
         let mut item = b.new_item(true, if named { name } else { tr_static("Folder") }, null());
         item.expanded = gffi::g_strcmp0(expanded, c"true".as_ptr()) == 0;
-        item.icon = bookmark_folder_icon_normalize(icon);
+        item.icon = bookmark_folder_icon_normalize(crate::glib::cstr(icon)).as_ptr();
         st.current = b.append(&st.current, item);
     } else if gffi::g_strcmp0(element, c"bookmark".as_ptr()) == 0 && !target.is_null() && *target != 0 {
         let fallback = bookmark_default_name(target);

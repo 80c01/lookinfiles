@@ -348,7 +348,7 @@ pub unsafe extern "C" fn remote_folder_add(app: *mut AppData, name: *const c_cha
         }
     }
     (*folder).name = folder_name(name);
-    (*folder).icon = bookmark_folder_icon_normalize(icon);
+    (*folder).icon = bookmark_folder_icon_normalize(crate::glib::cstr(icon)).as_ptr();
     (*folder).expanded = TRUE;
     let s = store(app);
     (*s).folders = gffi::g_list_append((*s).folders, folder.cast());
@@ -444,7 +444,7 @@ unsafe fn parse_folder_element(app: *mut AppData, names: *mut *const c_char, val
     let folder = new0::<RemoteFolder>();
     (*folder).id = gffi::g_strdup(id);
     (*folder).name = folder_name(name);
-    (*folder).icon = bookmark_folder_icon_normalize(icon);
+    (*folder).icon = bookmark_folder_icon_normalize(crate::glib::cstr(icon)).as_ptr();
     (*folder).expanded = (gffi::g_strcmp0(expanded, c"false".as_ptr()) != 0) as Gboolean;
     let s = store(app);
     (*s).folders = gffi::g_list_append((*s).folders, folder.cast());

@@ -1,8 +1,7 @@
 //! notebook_icons: notebook and bookmark folder icon names.
 
-use crate::support::{borrowed, cstr, Suite};
+use crate::support::Suite;
 use lookin::notes::notebook_icons::{bookmark_folder_icon_normalize, notebook_icon_normalize, NOTEBOOK_ICONS};
-use std::ffi::c_char;
 
 pub const SUITE: Suite = Suite {
     name: "notebook_icons",
@@ -20,33 +19,17 @@ pub const SUITE: Suite = Suite {
 const NOTEBOOK_ICON_DEFAULT: &str = "notebook";
 const BOOKMARK_FOLDER_ICON_DEFAULT: &str = "folder";
 
-/// The presets (NOTEBOOK_ICONS without its NULL end)
+/// The presets
 fn presets() -> Vec<&'static str> {
-    // NOTEBOOK_ICONS is an array of C string pointers (repr(transparent)),
-    // NULL-terminated
-    let p = NOTEBOOK_ICONS.as_ptr() as *const *const c_char;
-    let mut v = Vec::new();
-    let mut i = 0;
-    // SAFETY: the array ends with NULL; its strings are static literals
-    unsafe {
-        while !(*p.add(i)).is_null() {
-            v.push(borrowed(*p.add(i)).unwrap());
-            i += 1;
-        }
-    }
-    v
+    NOTEBOOK_ICONS.iter().map(|c| c.to_str().unwrap()).collect()
 }
 
 fn notebook(s: Option<&str>) -> Option<&'static str> {
-    let c = s.map(cstr);
-    // SAFETY: NULL or a C string; the result is a static string
-    unsafe { borrowed(notebook_icon_normalize(c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()))) }
+    notebook_icon_normalize(s.map(str::as_bytes)).to_str().ok()
 }
 
 fn folder(s: Option<&str>) -> Option<&'static str> {
-    let c = s.map(cstr);
-    // SAFETY: NULL or a C string; the result is a static string
-    unsafe { borrowed(bookmark_folder_icon_normalize(c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()))) }
+    bookmark_folder_icon_normalize(s.map(str::as_bytes)).to_str().ok()
 }
 
 fn presets_kept() {

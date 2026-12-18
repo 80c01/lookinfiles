@@ -372,8 +372,9 @@ pub(crate) unsafe fn notes_prompt_notebook(parent_win: *mut gtk::GtkWindow, titl
     gtk::gtk_widget_set_margin_top(icon_lbl, 6);
     gtk::gtk_box_append(bx.cast(), icon_lbl);
 
-    (*dp).icon = notebook_icon_normalize(init_icon);
-    let grid = icon_picker_new(NOTEBOOK_ICONS.as_ptr().cast(), (*dp).icon, Some(on_notebook_icon_changed), dp.cast());
+    (*dp).icon = notebook_icon_normalize(crate::glib::cstr(init_icon)).as_ptr();
+    // icon_picker_new() keeps the strings, static, not the array
+    let grid = icon_picker_new(NOTEBOOK_ICONS.iter().map(|i| i.as_ptr()).chain([std::ptr::null()]).collect::<Vec<_>>().as_ptr(), (*dp).icon, Some(on_notebook_icon_changed), dp.cast());
     gtk::gtk_box_append(bx.cast(), grid);
 
     // Live Preview: the row as the explorer will show it

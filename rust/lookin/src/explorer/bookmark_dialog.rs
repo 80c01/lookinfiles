@@ -276,7 +276,7 @@ pub unsafe extern "C" fn bookmark_item_dialog(app: *mut AppData, spec: *const Bo
     let fixed_target = !is_folder && (!session_target_id(spec.target).is_null() || !deep_search_target_id(spec.target).is_null());
     if is_folder {
         gtk::gtk_box_append(bx.cast(), field_label(tr_static("Icon")));
-        picker = icon_picker_new(NOTEBOOK_ICONS.as_ptr().cast(), spec.icon, None, null_mut());
+        picker = icon_picker_new(NOTEBOOK_ICONS.iter().map(|i| i.as_ptr()).chain([std::ptr::null()]).collect::<Vec<_>>().as_ptr(), spec.icon, None, null_mut());
         gtk::gtk_box_append(bx.cast(), picker);
     } else {
         gtk::gtk_box_append(bx.cast(), field_label(tr_static("Location")));

@@ -661,7 +661,7 @@ unsafe fn remote_folder_dialog(app: *mut AppData, title: *const c_char, ok_label
     let name_ent = create_labeled_entry(bx, tr_static("Name:"), init_name, tr_static("e.g. Production"));
     gtk::gtk_entry_set_activates_default(name_ent.cast(), TRUE);
     gtk::gtk_box_append(bx.cast(), field_label(tr_static("Icon:")));
-    let picker = icon_picker_new(NOTEBOOK_ICONS.as_ptr().cast(), init_icon, None, null_mut());
+    let picker = icon_picker_new(NOTEBOOK_ICONS.iter().map(|i| i.as_ptr()).chain([std::ptr::null()]).collect::<Vec<_>>().as_ptr(), init_icon, None, null_mut());
     gtk::gtk_box_append(bx.cast(), picker);
 
     let resp = remote_run_modal(dlg, APP_RESPONSE_CANCEL, name_ent);

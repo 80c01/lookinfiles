@@ -127,7 +127,7 @@ unsafe extern "C" fn note_item_free_notify(p: *mut c_void) {
 /// The strings are NULL or C strings.
 pub unsafe extern "C" fn notebook_item_new(name: *const c_char, icon: *const c_char, path: *const c_char) -> *mut NotebookItem {
     let nb = new0::<NotebookItem>();
-    *nb = NotebookItem { name: glib::g_strdup(name), icon: glib::g_strdup(notebook_icon_normalize(icon)), path: glib::g_strdup(path), expanded: 1, notes: null_mut() };
+    *nb = NotebookItem { name: glib::g_strdup(name), icon: glib::g_strdup(notebook_icon_normalize(crate::glib::cstr(icon)).as_ptr()), path: glib::g_strdup(path), expanded: 1, notes: null_mut() };
     nb
 }
 

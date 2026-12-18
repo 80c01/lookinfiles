@@ -370,10 +370,7 @@ fn folders() -> Folders {
 }
 
 fn notebook_icon(i: usize) -> *const c_char {
-    // NOTEBOOK_ICONS is an array of C string pointers (repr(transparent))
-    let p = NOTEBOOK_ICONS.as_ptr() as *const *const c_char;
-    // SAFETY: i is inside the array
-    unsafe { *p.add(i) }
+    NOTEBOOK_ICONS[i].as_ptr()
 }
 
 struct Out {
