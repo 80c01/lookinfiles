@@ -14,6 +14,7 @@ pub mod md_out;
 pub mod terminal_spy;
 pub mod runner;
 pub mod widget_tree;
+pub mod saved_layout;
 
 use std::ffi::{c_char, CStr, CString};
 use std::time::{Duration, Instant};
