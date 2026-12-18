@@ -12,9 +12,54 @@ use std::time::{Duration, Instant};
 /// A suite still running after this long is killed and fails
 const TIMEOUT: Duration = Duration::from_secs(600);
 
-/// The first display number tried by the xvfb-run of each parallel slot
-/// (`-n`, slot added): parallel `xvfb-run -a` may otherwise pick the same
+/// The first display number tried for the xvfb-run of a parallel slot:
+/// parallel `xvfb-run -a` may otherwise pick the same
 const XVFB_BASE: usize = 120;
+
+/// A display number for the xvfb-run of a slot, claimed by a file in /tmp
+/// (removed on drop) so that another runner at the same time (two `make
+/// unit` at once) never takes it: two xvfb-run starting on one number race,
+/// and a suite then reaches the other's Xvfb ("Authorization required") and
+/// fails. A claim whose runner is gone is taken over.
+struct Display {
+    number: usize,
+    claim: PathBuf,
+}
+
+impl Display {
+    fn claim(from: usize) -> Display {
+        let mut n = from;
+        loop {
+            let claim = PathBuf::from(format!("/tmp/lookin-unit-display-{n}"));
+            if !Path::new(&format!("/tmp/.X{n}-lock")).exists() {
+                match std::fs::OpenOptions::new().write(true).create_new(true).open(&claim) {
+                    Ok(mut f) => {
+                        use std::io::Write;
+                        let _ = write!(f, "{}", std::process::id());
+                        return Display { number: n, claim };
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                        let pid = std::fs::read_to_string(&claim).ok().and_then(|p| p.trim().parse::<i32>().ok());
+                        // SAFETY: signal 0 only checks that the process exists
+                        let gone = pid.is_some_and(|p| p > 0 && unsafe { libc::kill(p, 0) } != 0
+                                                   && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH));
+                        if gone && std::fs::remove_file(&claim).is_ok() {
+                            continue; // its runner is gone: try it again
+                        }
+                    }
+                    Err(_) => {}
+                }
+            }
+            n += 1;
+        }
+    }
+}
+
+impl Drop for Display {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.claim);
+    }
+}
 
 pub fn main(suites: &[&'static Suite]) -> ExitCode {
     // Lossy: an argument may be no UTF-8 (a suite's own program run with
@@ -67,6 +112,8 @@ fn parent(exe: &str, names: &[String], suites: &[&'static Suite]) -> ExitCode {
     let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut running: Vec<Running> = Vec::new();
     let mut free: Vec<usize> = (0..jobs).rev().collect();
+    // The display of each slot, claimed when first needed
+    let mut displays: Vec<Option<Display>> = (0..jobs).map(|_| None).collect();
     let (mut passed, mut failed) = (0, Vec::new());
     let total = todo.len();
     while !todo.is_empty() || !running.is_empty() {
@@ -77,8 +124,13 @@ fn parent(exe: &str, names: &[String], suites: &[&'static Suite]) -> ExitCode {
             let out = File::create(&log).expect("log file");
             let err = out.try_clone().expect("log file");
             let mut cmd = if suite.display && xvfb {
+                if displays[slot].is_none() {
+                    let after = displays.iter().flatten().map(|d| d.number + 1).max().unwrap_or(XVFB_BASE);
+                    displays[slot] = Some(Display::claim(after));
+                }
+                let number = displays[slot].as_ref().unwrap().number;
                 let mut c = Command::new("xvfb-run");
-                c.args(["-a", "-n", &(XVFB_BASE + slot).to_string()]).arg(&exe);
+                c.args(["-a", "-n", &number.to_string()]).arg(&exe);
                 c
             } else {
                 Command::new(&exe)
