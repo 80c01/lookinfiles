@@ -5,9 +5,7 @@
 //! change. Needs a display: skipped without one.
 
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, setenv, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::translate::FromGlibPtrNone;
+use crate::support::{borrowed, setenv, Suite};
 use gtk4::prelude::*;
 use lookin::markup::html_tags::ensure_html_tags;
 use lookin::theme::fonts::fonts_family;
@@ -37,42 +35,20 @@ fn pal(name: &str) -> c_int {
     ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as c_int
 }
 
-fn new_buffer() -> *mut g::GtkTextBuffer {
-    // SAFETY: GTK is started
-    unsafe { g::gtk_text_buffer_new(std::ptr::null_mut()) }
+fn new_buffer() -> gtk4::TextBuffer {
+    gtk4::TextBuffer::new(None)
 }
 
-fn unref(buf: *mut g::GtkTextBuffer) {
-    // SAFETY: the reference of new_buffer()
-    unsafe { glib::gobject_ffi::g_object_unref(buf.cast()) };
+fn lookup(buf: &gtk4::TextBuffer, name: &str) -> Option<gtk4::TextTag> {
+    buf.tag_table().lookup(name)
 }
 
-fn ensure(buf: *mut g::GtkTextBuffer) {
-    // SAFETY: a live buffer
-    unsafe { ensure_html_tags(buf) };
+fn table_size(buf: &gtk4::TextBuffer) -> i32 {
+    buf.tag_table().size()
 }
 
-fn table(buf: *mut g::GtkTextBuffer) -> *mut g::GtkTextTagTable {
-    // SAFETY: a live buffer
-    unsafe { g::gtk_text_buffer_get_tag_table(buf) }
-}
-
-fn lookup(buf: *mut g::GtkTextBuffer, name: &str) -> *mut g::GtkTextTag {
-    let n = cstr(name);
-    // SAFETY: a live table
-    unsafe { g::gtk_text_tag_table_lookup(table(buf), n.as_ptr()) }
-}
-
-fn table_size(buf: *mut g::GtkTextBuffer) -> i32 {
-    // SAFETY: a live table
-    unsafe { g::gtk_text_tag_table_get_size(table(buf)) }
-}
-
-fn tag(buf: *mut g::GtkTextBuffer, name: &str) -> gtk4::TextTag {
-    let t = lookup(buf, name);
-    assert!(!t.is_null());
-    // SAFETY: a tag of the table (a new reference taken)
-    unsafe { gtk4::TextTag::from_glib_none(t) }
+fn tag(buf: &gtk4::TextBuffer, name: &str) -> gtk4::TextTag {
+    lookup(buf, name).expect("a tag")
 }
 
 fn fg(t: &gtk4::TextTag) -> String {
@@ -85,8 +61,8 @@ fn tags() {
         return;
     }
     palette_reset();
-    let buf = new_buffer();
-    ensure(buf);
+    let buf = &new_buffer();
+    ensure_html_tags(buf);
     let h1 = tag(buf, "html_h1");
     assert_eq!(h1.property::<f64>("scale"), FONT_SCALE_H1);
     assert_eq!(h1.property::<i32>("weight"), gtk4::pango::ffi::PANGO_WEIGHT_BOLD);
@@ -113,40 +89,31 @@ fn tags() {
     assert_eq!(pol7.property::<i32>("left-margin"), 18 + 7 * 20 + 19);
     assert_eq!(pol7.property::<i32>("indent"), 0);
     assert_eq!(pol7.property::<i32>("pixels-above-lines"), 6);
-    assert!(lookup(buf, "html_li_ul_d8").is_null());
+    assert!(lookup(buf, "html_li_ul_d8").is_none());
     assert_eq!(table_size(buf), 38 + 40);
-    unref(buf);
 }
 
 fn kept() {
     if no_display() {
         return;
     }
-    let buf = new_buffer();
-    // SAFETY: a live buffer; GTK copies the name
-    let mine = unsafe {
-        let t = g::gtk_text_tag_new(c"html_h2".as_ptr());
-        let tt = gtk4::TextTag::from_glib_none(t);
-        tt.set_property("weight", 300i32);
-        g::gtk_text_tag_table_add(table(buf), t);
-        glib::gobject_ffi::g_object_unref(t.cast());
-        let t2 = g::gtk_text_tag_new(c"html_li_ol_d2".as_ptr());
-        gtk4::TextTag::from_glib_none(t2).set_property("left-margin", 5i32);
-        g::gtk_text_tag_table_add(table(buf), t2);
-        glib::gobject_ffi::g_object_unref(t2.cast());
-        t
-    };
-    ensure(buf);
-    assert!(lookup(buf, "html_h2") == mine);
+    let buf = &new_buffer();
+    let mine = gtk4::TextTag::new(Some("html_h2"));
+    mine.set_property("weight", 300i32);
+    buf.tag_table().add(&mine);
+    let t2 = gtk4::TextTag::new(Some("html_li_ol_d2"));
+    t2.set_property("left-margin", 5i32);
+    buf.tag_table().add(&t2);
+    ensure_html_tags(buf);
+    assert!(lookup(buf, "html_h2") == Some(mine));
     assert_eq!(tag(buf, "html_h2").property::<i32>("weight"), 300);
     assert_eq!(tag(buf, "html_li_ol_d2").property::<i32>("left-margin"), 5);
     let code = lookup(buf, "html_code");
-    assert!(!code.is_null());
+    assert!(code.is_some());
     let size = table_size(buf);
-    ensure(buf);
+    ensure_html_tags(buf);
     assert!(lookup(buf, "html_code") == code);
     assert_eq!(table_size(buf), size);
-    unref(buf);
 }
 
 fn roles() {
@@ -154,8 +121,8 @@ fn roles() {
         return;
     }
     palette_reset();
-    let buf = new_buffer();
-    ensure(buf);
+    let buf = &new_buffer();
+    ensure_html_tags(buf);
     // SAFETY: a valid role and colour string
     assert!(unsafe { palette_set(pal("link"), c"#123456".as_ptr()) } != 0);
     text_tags_refresh_all();
@@ -163,5 +130,4 @@ fn roles() {
     palette_reset();
     text_tags_refresh_all();
     assert_ne!(fg(&tag(buf, "html_link")), "rgb(18,52,86)");
-    unref(buf);
 }

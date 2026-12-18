@@ -8,6 +8,7 @@
 //! Written on the C API of GTK, as the C was.
 
 use crate::markup::html_tags::{tag_make, TagVal};
+use gtk4::glib::translate::from_glib_none;
 use crate::preview::preview_summary::PreviewSummaryLine;
 use crate::theme::icons::{glyph_paintable, text_insert_file_icon, text_insert_glyph};
 use gtk4::ffi as gtk;
@@ -46,15 +47,15 @@ unsafe fn ensure_tags(buffer: *mut gtk::GtkTextBuffer) {
         return;
     }
     // Same look as the directory preview header and sections
-    tag_make(buffer, c"sum_title", false,
+    tag_make(&from_glib_none(buffer), c"sum_title", false,
              &[(c"weight", I(600)), (c"scale", D(FONT_SCALE_TITLE)), (c"foreground", S(c"@fg_strong")),
                (c"pixels-below-lines", I(4))]);
-    tag_make(buffer, c"sum_dim", false, &[(c"foreground", S(c"@fg_subtle"))]);
-    tag_make(buffer, c"sum_section", false,
+    tag_make(&from_glib_none(buffer), c"sum_dim", false, &[(c"foreground", S(c"@fg_subtle"))]);
+    tag_make(&from_glib_none(buffer), c"sum_section", false,
              &[(c"weight", I(600)), (c"foreground", S(c"@fg_strong")), (c"paragraph-background", S(c"@bg_block")),
                (c"pixels-above-lines", I(6)), (c"pixels-below-lines", I(6))]);
-    tag_make(buffer, c"sum_key", false, &[(c"weight", I(600)), (c"foreground", S(c"@fg_strong"))]);
-    tag_make(buffer, c"sum_row", false, &[(c"pixels-above-lines", I(2)), (c"pixels-below-lines", I(2))]);
+    tag_make(&from_glib_none(buffer), c"sum_key", false, &[(c"weight", I(600)), (c"foreground", S(c"@fg_strong"))]);
+    tag_make(&from_glib_none(buffer), c"sum_row", false, &[(c"pixels-above-lines", I(2)), (c"pixels-below-lines", I(2))]);
     // Their tab stops are set for each summary
     gtk::gtk_text_buffer_create_tag(buffer, c"sum_tabs_fields".as_ptr(), null::<c_char>());
     gtk::gtk_text_buffer_create_tag(buffer, c"sum_tabs_items".as_ptr(), null::<c_char>());

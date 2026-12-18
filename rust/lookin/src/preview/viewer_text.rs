@@ -16,6 +16,7 @@ use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::markup::html::html_parse;
 use crate::markup::html_tags::ensure_html_tags;
+use gtk4::glib::translate::from_glib_none;
 use crate::markup::markdown::ensure_markdown_tags;
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_out::{md_out_free, MdOut};
@@ -653,7 +654,7 @@ unsafe fn show_text_preview(td: &TextPreviewTaskData) {
         ensure_markdown_tags(buffer);
         md_out_show(buffer, view, td.md);
     } else if is_html {
-        ensure_html_tags(buffer);
+        ensure_html_tags(&from_glib_none(buffer));
         md_out_show(buffer, view, td.md);
     } else if is_org {
         orgmode_show(buffer, view, td.md, td.org_lines);

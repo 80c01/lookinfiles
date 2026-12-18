@@ -152,6 +152,25 @@ pub unsafe extern "C" fn text_tag_make(
     tag
 }
 
+/// text_tag_make() on a buffer of gtk4-rs: the properties names[i] set to
+/// values[i] (of the properties' types; strings for string and GdkRGBA
+/// ones); stop_name, a property not found that ended the list, is warned
+/// about
+pub fn text_tag_make_values(buffer: &gtk4::TextBuffer, name: &CStr, ensure: bool, names: &[&CStr],
+                            values: &[gtk4::glib::Value], stop_name: Option<&CStr>) -> gtk4::TextTag {
+    use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+    let n = names.len().min(values.len());
+    let names: Vec<*const c_char> = names.iter().map(|n| n.as_ptr()).collect();
+    // SAFETY: a live buffer; n property names and values (glib::Value is
+    // a transparent GValue); C strings
+    unsafe {
+        let tag = text_tag_make(buffer.to_glib_none().0, name.as_ptr(), ensure as glib::gboolean, n as u32,
+                                names.as_ptr(), values.as_ptr().cast::<gobject::GValue>(),
+                                stop_name.map_or(null(), CStr::as_ptr), null());
+        from_glib_none(tag)
+    }
+}
+
 /// Resolve the role values of every tag made by text_tag_create() again
 pub extern "C" fn text_tags_refresh_all() {
     // By index on the live list, as setting a property may run code that

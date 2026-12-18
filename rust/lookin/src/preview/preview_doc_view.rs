@@ -7,6 +7,7 @@
 
 use crate::markup::html::render_html_to_buffer;
 use crate::markup::html_tags::{ensure_html_tags, tag_make, TagVal::{D, I, S}};
+use gtk4::glib::translate::from_glib_none;
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use crate::media::image_utils::{pixbuf_from_bytes, texture_new_for_pixbuf};
 use crate::preview::preview_doc::{preview_color_contrast, preview_color_format, preview_color_parse,
@@ -104,7 +105,7 @@ unsafe fn ensure_tags(buffer: *mut gtk::GtkTextBuffer) {
         return;
     }
     let t = |name: &CStr, props: &[(&CStr, crate::markup::html_tags::TagVal)]| {
-        tag_make(buffer, name, false, props);
+        tag_make(&from_glib_none(buffer), name, false, props);
     };
     t(c"pd_title", &[(c"weight", I(700)), (c"scale", D(FONT_SCALE_TITLE))]);
     t(c"pd_dim", &[(c"foreground", S(c"@fg_subtle"))]);
@@ -450,7 +451,7 @@ pub unsafe extern "C" fn preview_doc_show(view: *mut gtk::GtkTextView, doc: *con
     if doc.format == PREVIEW_DOC_HTML {
         set_view_monospace(widget, 0);
         gtk::gtk_text_view_set_wrap_mode(view, gtk::GTK_WRAP_WORD_CHAR);
-        ensure_html_tags(buffer);
+        ensure_html_tags(&from_glib_none(buffer));
         render_html_to_buffer(buffer, view, (*doc.text).str, path, 0, name, size);
         return;
     }

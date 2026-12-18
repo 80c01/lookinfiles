@@ -8,6 +8,7 @@ use crate::formats::side_diff::{SideDiffDoc, SideDiffRow, SideDiffSpan};
 use crate::gettext::tr;
 use crate::glib::{GArray, GPtrArray, Gboolean};
 use crate::markup::html_tags::{tag_make, TagVal};
+use gtk4::glib::translate::from_glib_none;
 use crate::theme::palette::{palette_rgb, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_DIFF_ADDED_BG, PAL_DIFF_REMOVED_BG,
                             PAL_FG_SUBTLE, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED, PAL_GUTTER_MODIFIED};
 use gtk4::cairo::ffi as cairo;
@@ -242,17 +243,17 @@ unsafe fn ensure_diff_tags(buf: *mut gtk::GtkTextBuffer) {
     use TagVal::{I, S};
     const BOLD: i32 = 700; // PANGO_WEIGHT_BOLD
     use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
-    tag_make(buf, c"diff-added", true, &[(c"paragraph-background", S(c"@diff_added_bg"))]);
-    tag_make(buf, c"diff-removed", true, &[(c"paragraph-background", S(c"@diff_removed_bg"))]);
-    tag_make(buf, c"diff-filler", true, &[(c"paragraph-background", S(c"@bg_block"))]);
-    tag_make(buf, c"diff-added-word", true,
+    tag_make(&from_glib_none(buf), c"diff-added", true, &[(c"paragraph-background", S(c"@diff_added_bg"))]);
+    tag_make(&from_glib_none(buf), c"diff-removed", true, &[(c"paragraph-background", S(c"@diff_removed_bg"))]);
+    tag_make(&from_glib_none(buf), c"diff-filler", true, &[(c"paragraph-background", S(c"@bg_block"))]);
+    tag_make(&from_glib_none(buf), c"diff-added-word", true,
              &[(c"foreground", S(c"@diff_added_fg")), (c"weight", I(BOLD)), (c"underline", I(UNDERLINE_SINGLE))]);
-    tag_make(buf, c"diff-removed-word", true,
+    tag_make(&from_glib_none(buf), c"diff-removed-word", true,
              &[(c"foreground", S(c"@diff_removed_fg")), (c"weight", I(BOLD)), (c"underline", I(UNDERLINE_SINGLE))]);
-    tag_make(buf, c"diff-hunk", true,
+    tag_make(&from_glib_none(buf), c"diff-hunk", true,
              &[(c"foreground", S(c"@diff_hunk_fg")), (c"paragraph-background", S(c"@diff_hunk_bg")),
                (c"weight", I(BOLD))]);
-    tag_make(buf, c"diff-subtle", true, &[(c"foreground", S(c"@fg_subtle"))]);
+    tag_make(&from_glib_none(buf), c"diff-subtle", true, &[(c"foreground", S(c"@fg_subtle"))]);
 }
 
 unsafe fn apply_line_tag(buf: *mut gtk::GtkTextBuffer, tag: &CStr, line: c_int) {

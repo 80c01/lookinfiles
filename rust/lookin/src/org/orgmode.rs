@@ -12,6 +12,7 @@ use crate::core::app_types::AppData;
 use crate::core::file_types::is_org_file;
 use crate::glib::{self as g, Gboolean, GDateTime};
 use crate::markup::html_tags::{tag_make, TagVal, FONT_SCALE_SMALL, STYLE_ITALIC, WEIGHT_BOLD};
+use gtk4::glib::translate::from_glib_none;
 use crate::markup::md_out::{md_out_free, MdOut};
 use crate::markup::md_show::md_out_show;
 use crate::org::org_doc::{
@@ -67,7 +68,7 @@ pub extern "C" fn orgmode_install_gtksourceview_spec() {
 pub unsafe extern "C" fn ensure_orgmode_tags(buffer: *mut gtk::GtkTextBuffer) {
     // Colours and fonts as roles ("@accent"): they follow theme changes
     let create = |name: &CStr, props: &[(&CStr, TagVal)]| {
-        tag_make(buffer, name, true, props);
+        tag_make(&from_glib_none(buffer), name, true, props);
     };
     let bold = (c"weight", I(WEIGHT_BOLD));
     let fg = |role: &'static CStr| (c"foreground", S(role));

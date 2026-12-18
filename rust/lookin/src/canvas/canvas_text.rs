@@ -5,6 +5,8 @@
 //! Written on the C API of GTK, as the C was.
 
 use crate::markup::html_tags::{tag_make, TagVal};
+use gtk4::glib::translate::from_glib_none;
+use gtk4::prelude::ObjectType;
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gl;
@@ -88,7 +90,7 @@ pub unsafe extern "C" fn canvas_text_style_tag(buffer: *mut Buffer, bit_index: c
     if !tag.is_null() {
         return tag;
     }
-    let ensure = |props: &[(&CStr, TagVal)]| tag_make(buffer, name, true, props);
+    let ensure = |props: &[(&CStr, TagVal)]| tag_make(&from_glib_none(buffer), name, true, props).as_ptr();
     match bit_index {
         0 => ensure(&[(c"weight", I(WEIGHT_BOLD))]),
         1 => ensure(&[(c"style", I(STYLE_ITALIC_P))]),
@@ -131,7 +133,7 @@ pub unsafe extern "C" fn canvas_text_ensure_tags(buffer: *mut Buffer) {
     for level in 1..=6 {
         let name = indent_name(level);
         if lookup(buffer, &name).is_null() {
-            tag_make(buffer, &name, true, &[(c"left-margin", I(level * 24))]);
+            tag_make(&from_glib_none(buffer), &name, true, &[(c"left-margin", I(level * 24))]);
         }
     }
 }

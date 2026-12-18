@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	20215	38412	6920	0	0	264
+# total	20206	38398	6919	0	0	264
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -315,7 +315,6 @@ rust/lookin/src/mail/mail_view.rs	15	46	2	0	0	0
 rust/lookin/src/mainloop.rs	10	19	6	0	0	0
 rust/lookin/src/markup/html.rs	16	14	2	0	0	0
 rust/lookin/src/markup/html_grid.rs	7	17	5	0	0	0
-rust/lookin/src/markup/html_tags.rs	2	6	1	0	0	0
 rust/lookin/src/markup/html_text.rs	6	18	6	0	0	0
 rust/lookin/src/markup/markdown.rs	2	6	2	0	0	0
 rust/lookin/src/markup/markdown_link.rs	24	56	21	0	0	1
@@ -462,7 +461,7 @@ rust/lookin/src/theme/icons.rs	39	78	15	0	0	0
 rust/lookin/src/theme/image_theme.rs	3	6	2	0	0	0
 rust/lookin/src/theme/palette.rs	6	18	11	0	0	0
 rust/lookin/src/theme/text_style.rs	12	63	9	0	0	0
-rust/lookin/src/theme/text_tags.rs	7	33	5	0	0	0
+rust/lookin/src/theme/text_tags.rs	8	34	5	0	0	0
 rust/lookin/src/theme/theme.rs	6	8	4	0	0	0
 rust/lookin/src/theme/theme_store.rs	31	191	17	0	0	0
 rust/lookin/src/tools/bench_tool.rs	18	9	0	0	0	0
@@ -786,7 +785,7 @@ rust/lookin/tests/unit/latex/latex_synctex.rs	6	2	0	0	0	0
 rust/lookin/tests/unit/mail/mail.rs	53	28	0	0	0	0
 rust/lookin/tests/unit/markup/html.rs	3	0	0	0	0	0
 rust/lookin/tests/unit/markup/html_grid.rs	11	2	0	0	0	0
-rust/lookin/tests/unit/markup/html_tags.rs	10	9	0	0	0	0
+rust/lookin/tests/unit/markup/html_tags.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/markup/html_text.rs	6	1	0	0	0	0
 rust/lookin/tests/unit/markup/markdown.rs	14	12	0	0	0	0
 rust/lookin/tests/unit/markup/markdown_link.rs	30	30	1	0	0	0

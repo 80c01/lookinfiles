@@ -171,7 +171,7 @@ fn show() {
     // SAFETY: GTK is started; the buffer is released below
     unsafe {
         let buffer = g::gtk_text_buffer_new(null_mut());
-        ensure_html_tags(buffer);
+        ensure_html_tags(&gtk4::glib::translate::from_glib_none(buffer));
         render_html_to_buffer(buffer, null_mut(), c"<b>bold</b> text".as_ptr(), null(), 0, null(), 0);
         let mut a = MaybeUninit::<g::GtkTextIter>::uninit();
         let mut b = MaybeUninit::<g::GtkTextIter>::uninit();

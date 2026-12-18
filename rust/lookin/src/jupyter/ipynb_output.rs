@@ -21,6 +21,7 @@ use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CString};
 use std::mem::MaybeUninit;
 use crate::markup::html::render_html_to_buffer;
 use crate::markup::html_tags::ensure_html_tags;
+use gtk4::glib::translate::from_glib_none;
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use crate::markup::math_paintable::math_paintable_new;
 
@@ -170,7 +171,7 @@ unsafe fn output_rich(text: *const c_char, html: bool, doc_path: *const c_char) 
     let buffer = gtk::gtk_text_view_get_buffer(view.cast());
     let valid = gl::g_utf8_make_valid(text, -1);
     if html {
-        ensure_html_tags(buffer);
+        ensure_html_tags(&from_glib_none(buffer));
         render_html_to_buffer(buffer, view.cast(), valid, doc_path, 0, std::ptr::null(), 0);
     } else {
         ensure_markdown_tags(buffer);

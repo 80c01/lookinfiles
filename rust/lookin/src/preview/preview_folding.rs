@@ -13,6 +13,8 @@ use crate::preview::preview_state::preview_state_path;
 use crate::core::app_events::app_emit;
 use crate::core::app_types::AppData;
 use crate::markup::html_tags::{tag_make, TagVal::S};
+use gtk4::glib::translate::from_glib_none;
+use gtk4::prelude::ObjectType;
 use crate::preview::preview_doc::{
     preview_doc_add_fold, preview_doc_fold_at, preview_doc_fold_find, preview_doc_free, preview_doc_new,
     preview_fold_copy, preview_fold_free, preview_fold_new, preview_fold_toggle, PreviewDoc, PreviewFold,
@@ -129,8 +131,8 @@ unsafe fn update_marks(app: *mut AppData) {
         return;
     }
     let buffer = (*app).buffer;
-    let scope = tag_make(buffer, c"fold_scope", true, &[(c"paragraph-background", S(c"@bg_block"))]);
-    let line = tag_make(buffer, c"fold_cursor_line", true, &[(c"paragraph-background", S(c"@bg_hover"))]);
+    let scope = tag_make(&from_glib_none(buffer), c"fold_scope", true, &[(c"paragraph-background", S(c"@bg_block"))]).as_ptr();
+    let line = tag_make(&from_glib_none(buffer), c"fold_cursor_line", true, &[(c"paragraph-background", S(c"@bg_hover"))]).as_ptr();
     let mut start = std::mem::zeroed::<gtk::GtkTextIter>();
     let mut end = std::mem::zeroed::<gtk::GtkTextIter>();
     gtk::gtk_text_buffer_get_bounds(buffer, &mut start, &mut end);

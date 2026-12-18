@@ -1,13 +1,12 @@
 //! Text tags of the HTML preview (markup/html_tags.rs): created once per
 //! buffer with role colours and fonts that follow the theme
 //!
-//! Written on the C API of GTK, as the C was.
+#![forbid(unsafe_code)]
 
-use crate::theme::text_tags::text_tag_make;
-use gtk4::ffi as gtk;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, CStr, CString};
-use std::ptr::null;
+use crate::theme::text_tags::text_tag_make_values;
+use gtk4::glib::{self, prelude::*};
+use gtk4::prelude::*;
+use std::ffi::CStr;
 
 pub use crate::theme::fonts::{FONT_SCALE_CODE, FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3, FONT_SCALE_H4, FONT_SCALE_H5, FONT_SCALE_H6, FONT_SCALE_SMALL};
 
@@ -26,68 +25,59 @@ pub enum TagVal<'a> {
     D(f64),
 }
 
+/// The value of a property of type ty (a string one for GdkRGBA)
+fn tag_value(ty: glib::Type, value: TagVal) -> glib::Value {
+    if ty == glib::Type::STRING || ty == gtk4::gdk::RGBA::static_type() {
+        return match value {
+            TagVal::S(s) => s.to_str().unwrap_or_default().to_value(),
+            _ => None::<&str>.to_value(),
+        };
+    }
+    let (i, d) = match value {
+        TagVal::I(i) => (i, i as f64),
+        TagVal::D(d) => (d as i32, d),
+        TagVal::S(_) => (0, 0.0),
+    };
+    if ty == glib::Type::F64 {
+        d.to_value()
+    } else if ty == glib::Type::F32 {
+        (d as f32).to_value()
+    } else if ty == glib::Type::BOOL {
+        (i != 0).to_value()
+    } else if ty.is_a(glib::Type::ENUM) {
+        glib::EnumClass::with_type(ty).and_then(|c| c.to_value(i)).unwrap_or_else(|| glib::Value::from_type(ty))
+    } else if ty == glib::Type::U32 {
+        (i as u32).to_value()
+    } else {
+        i.to_value()
+    }
+}
+
 /// text_tag_create() (ensure FALSE) or text_tag_ensure() (TRUE) with the
-/// properties of props
-///
-/// # Safety
-/// `buffer` is a GtkTextBuffer; the names are properties of GtkTextTag.
-pub unsafe fn tag_make(buffer: *mut gtk::GtkTextBuffer, name: &CStr, ensure: bool, props: &[(&CStr, TagVal)])
-                       -> *mut gtk::GtkTextTag {
-    let klass = gobject::g_type_class_ref(gtk::gtk_text_tag_get_type()) as *mut gobject::GObjectClass;
-    let mut names: Vec<*const c_char> = Vec::with_capacity(props.len());
-    let mut values: Vec<gobject::GValue> = Vec::with_capacity(props.len());
-    let mut stop_name: *const c_char = null();
-    for (pname, value) in props {
-        let pspec = gobject::g_object_class_find_property(klass, pname.as_ptr());
-        if pspec.is_null() {
-            stop_name = pname.as_ptr();
+/// properties of props (names of GtkTextTag properties)
+pub fn tag_make(buffer: &gtk4::TextBuffer, name: &CStr, ensure: bool, props: &[(&CStr, TagVal)]) -> gtk4::TextTag {
+    let class = glib::Class::<glib::Object>::from_type(gtk4::TextTag::static_type());
+    let mut names = Vec::with_capacity(props.len());
+    let mut values = Vec::with_capacity(props.len());
+    let mut stop_name = None;
+    for &(pname, value) in props {
+        let pspec = class.as_ref().and_then(|c| c.find_property(pname.to_str().unwrap_or_default()));
+        let Some(pspec) = pspec else {
+            stop_name = Some(pname);
             break;
-        }
-        let ty = (*pspec).value_type;
-        let mut v: gobject::GValue = std::mem::zeroed();
-        if ty == gobject::G_TYPE_STRING || ty == gtk4::gdk::ffi::gdk_rgba_get_type() {
-            gobject::g_value_init(&mut v, gobject::G_TYPE_STRING);
-            if let TagVal::S(s) = value {
-                gobject::g_value_set_static_string(&mut v, s.as_ptr());
-            }
-        } else {
-            gobject::g_value_init(&mut v, ty);
-            let fundamental = gobject::g_type_fundamental(ty);
-            let (i, d) = match value {
-                TagVal::I(i) => (*i, *i as f64),
-                TagVal::D(d) => (*d as i32, *d),
-                TagVal::S(_) => (0, 0.0),
-            };
-            match fundamental {
-                gobject::G_TYPE_DOUBLE => gobject::g_value_set_double(&mut v, d),
-                gobject::G_TYPE_FLOAT => gobject::g_value_set_float(&mut v, d as f32),
-                gobject::G_TYPE_BOOLEAN => gobject::g_value_set_boolean(&mut v, i),
-                gobject::G_TYPE_ENUM => gobject::g_value_set_enum(&mut v, i),
-                gobject::G_TYPE_UINT => gobject::g_value_set_uint(&mut v, i as u32),
-                _ => gobject::g_value_set_int(&mut v, i),
-            }
-        }
-        names.push(pname.as_ptr());
-        values.push(v);
+        };
+        names.push(pname);
+        values.push(tag_value(pspec.value_type(), value));
     }
-    let tag = text_tag_make(buffer, name.as_ptr(), ensure as i32, names.len() as u32, names.as_ptr(), values.as_ptr(),
-                            stop_name, null());
-    for v in values.iter_mut() {
-        gobject::g_value_unset(v);
-    }
-    gobject::g_type_class_unref(klass.cast());
-    tag
+    text_tag_make_values(buffer, name, ensure, &names, &values, stop_name)
 }
 
 use TagVal::{D, I, S};
 
 /// Text tags of the HTML preview (html_title, html_h1..., html_code...),
 /// created once per buffer
-///
-/// # Safety
-/// `buffer` is a GtkTextBuffer.
-pub unsafe extern "C" fn ensure_html_tags(buffer: *mut gtk::GtkTextBuffer) {
-    let tt = gtk::gtk_text_buffer_get_tag_table(buffer);
+pub fn ensure_html_tags(buffer: &gtk4::TextBuffer) {
+    let tt = buffer.tag_table();
 
     // Colours and fonts as roles ("@accent"): they follow theme changes
     let create = |name: &CStr, props: &[(&CStr, TagVal)]| {
@@ -167,26 +157,23 @@ pub unsafe extern "C" fn ensure_html_tags(buffer: *mut gtk::GtkTextBuffer) {
 
     for d in 0..8 {
         let base_margin = 18 + d * 20;
-        let plain = |name: String, props: &[(&CStr, i32)]| {
-            let tname = CString::new(name).unwrap_or_default();
-            if gtk::gtk_text_tag_table_lookup(tt, tname.as_ptr()).is_null() {
-                let tag = gtk::gtk_text_buffer_create_tag(buffer, tname.as_ptr(), null::<c_char>());
-                for (p, v) in props {
-                    gobject::g_object_set(tag.cast(), p.as_ptr(), *v, null::<c_char>());
-                }
+        let plain = |name: String, props: &[(&str, i32)]| {
+            if tt.lookup(&name).is_none() {
+                let props: Vec<(&str, &dyn ToValue)> = props.iter().map(|(p, v)| (*p, v as &dyn ToValue)).collect();
+                buffer.create_tag(Some(&name), &props);
             }
         };
         // Unordered list item: bullet at base_margin, text & wrapped lines at base_margin + 14
-        plain(format!("html_li_ul_d{d}"), &[(c"left-margin", base_margin), (c"indent", -14)]);
+        plain(format!("html_li_ul_d{d}"), &[("left-margin", base_margin), ("indent", -14)]);
         // Ordered list item: number at base_margin, text & wrapped lines at base_margin + 19
-        plain(format!("html_li_ol_d{d}"), &[(c"left-margin", base_margin), (c"indent", -19)]);
+        plain(format!("html_li_ol_d{d}"), &[("left-margin", base_margin), ("indent", -19)]);
         // Task list item: checkbox at base_margin, text & wrapped lines at base_margin + 17
-        plain(format!("html_li_task_d{d}"), &[(c"left-margin", base_margin), (c"indent", -17)]);
+        plain(format!("html_li_task_d{d}"), &[("left-margin", base_margin), ("indent", -17)]);
         // Continuation paragraph in unordered list: aligns with text at base_margin + 14
-        plain(format!("html_li_p_ul_d{d}"), &[(c"left-margin", base_margin + 14), (c"indent", 0),
-                                              (c"pixels-above-lines", 6), (c"pixels-below-lines", 4)]);
+        plain(format!("html_li_p_ul_d{d}"), &[("left-margin", base_margin + 14), ("indent", 0),
+                                              ("pixels-above-lines", 6), ("pixels-below-lines", 4)]);
         // Continuation paragraph in ordered / task list: aligns with text at base_margin + 19
-        plain(format!("html_li_p_ol_d{d}"), &[(c"left-margin", base_margin + 19), (c"indent", 0),
-                                              (c"pixels-above-lines", 6), (c"pixels-below-lines", 4)]);
+        plain(format!("html_li_p_ol_d{d}"), &[("left-margin", base_margin + 19), ("indent", 0),
+                                              ("pixels-above-lines", 6), ("pixels-below-lines", 4)]);
     }
 }
