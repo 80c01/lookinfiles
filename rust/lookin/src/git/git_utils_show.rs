@@ -4,7 +4,7 @@ use super::DiffDelta;
 use crate::glib::{self, cstr, GString};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
-use crate::git::git_lib::{git_lib_open, git_lib_patch_line, git_lib_short_id, git_lib_signature_date};
+use crate::git::git_lib::{git_lib_open_raw, git_lib_patch_line, git_lib_short_id, git_lib_signature_date};
 
 type Repo = c_void;
 type Object = c_void;
@@ -143,7 +143,7 @@ unsafe fn append_commit_header(out: &mut Vec<u8>, c: *mut Object) {
         for i in 0..count {
             let mut p: *mut Object = null_mut();
             if git_commit_parent(&mut p, c, i) == 0 {
-                let id = glib::take(git_lib_short_id(p)).unwrap_or_default();
+                let id = git_lib_short_id(p);
                 out.push(b' ');
                 out.extend_from_slice(&id);
                 git_commit_free(p);
@@ -152,7 +152,7 @@ unsafe fn append_commit_header(out: &mut Vec<u8>, c: *mut Object) {
         out.push(b'\n');
     }
     if let Some(author) = git_commit_author(c).as_ref() {
-        let date = glib::take(git_lib_signature_date(std::ptr::from_ref(&author.when).cast())).unwrap_or_default();
+        let date = git_lib_signature_date(author.when.time, author.when.offset).into_bytes();
         let field = |p: *mut c_char| cstr(p).unwrap_or(b"(null)");
         out.extend_from_slice(&[b"Author: ", field(author.name), b" <", field(author.email), b">\n"].concat());
         out.extend_from_slice(&[&b"Date:   "[..], &date, b"\n"].concat());
@@ -402,7 +402,7 @@ pub unsafe extern "C" fn git_show_commit(root: *const c_char, hash: *const c_cha
     if cstr(hash).is_none_or(<[u8]>::is_empty) {
         return null_mut();
     }
-    let repo = git_lib_open(root);
+    let repo = git_lib_open_raw(root);
     if repo.is_null() {
         return null_mut();
     }

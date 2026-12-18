@@ -1,7 +1,7 @@
 //! The history of a repository through libgit2, filtered by words and by a
 //! path (git/git_log.rs). Worker threads only.
 
-use super::git_lib::{git_lib_open, git_lib_short_id};
+use super::git_lib::{git_lib_open_raw, git_lib_short_id};
 use super::git_utils::{git_commit_info_free, git_relative_date, GitCommitInfo};
 use crate::glib::{self, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
@@ -179,7 +179,7 @@ unsafe fn commit_info(c: *mut Object, hash: &[u8], now: i64) -> *mut GitCommitIn
     let ci = glib::g_malloc0(std::mem::size_of::<GitCommitInfo>()).cast::<GitCommitInfo>();
     *ci = GitCommitInfo {
         hash: glib::strdup(hash),
-        short_hash: git_lib_short_id(c),
+        short_hash: glib::strdup(&git_lib_short_id(c)),
         subject: glib::strdup(&glib::make_valid(bytes(git_commit_summary(c)))),
         message: glib::strdup(&message),
         author: glib::strdup(&glib::make_valid(name)),
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn git_read_log(root: *const c_char, mut skip: c_uint, max
     if !more.is_null() {
         *more = 0;
     }
-    let repo = git_lib_open(root);
+    let repo = git_lib_open_raw(root);
     if repo.is_null() {
         return null_mut();
     }

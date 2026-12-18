@@ -3,7 +3,7 @@
 use crate::glib::{self, cstr, strdup, GArray, GHashTable, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
-use crate::git::git_lib::git_lib_open;
+use crate::git::git_lib::git_lib_open_raw;
 
 /// Commits looked at between two checks of the cancellable
 const CANCEL_STEP: u32 = 256;
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn git_stats_finish(s: *mut GitStats) {
 /// # Safety
 /// `root` is NULL or a C string; `cancellable` NULL or a GCancellable.
 pub unsafe extern "C" fn git_stats_read(root: *const c_char, cancellable: *mut c_void) -> *mut GitStats {
-    let repo = git_lib_open(root);
+    let repo = git_lib_open_raw(root);
     if repo.is_null() {
         return null_mut();
     }

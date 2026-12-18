@@ -4,7 +4,7 @@
 use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
-use crate::git::git_lib::{git_lib_open, git_lib_short_id, git_lib_signature_date};
+use crate::git::git_lib::{git_lib_open_raw, git_lib_short_id, git_lib_signature_date};
 use crate::git::git_utils::git_show_commit;
 
 // libgit2 (git2.h)
@@ -166,7 +166,7 @@ unsafe fn to_ptr_array(items: Vec<*mut c_void>, free: glib::GDestroyNotify) -> *
 /// # Safety
 /// `root` is NULL or a C string.
 pub unsafe extern "C" fn git_read_stashes(root: *const c_char) -> *mut GPtrArray {
-    let repo = git_lib_open(root);
+    let repo = git_lib_open_raw(root);
     if repo.is_null() {
         return null_mut();
     }
@@ -200,7 +200,7 @@ unsafe extern "C" fn on_tag(ref_name: *const c_char, id: *mut Oid, data: *mut c_
     let mut target: *mut Object = null_mut();
     if git_object_peel(&mut target, obj, OBJECT_COMMIT) == 0 {
         tr.hash = oid_text(git_commit_id(target));
-        tr.short_hash = git_lib_short_id(target);
+        tr.short_hash = glib::strdup(&git_lib_short_id(target));
         if tr.message.is_null() {
             tr.message = clean_text(git_commit_message(target));
         }
@@ -221,7 +221,7 @@ unsafe extern "C" fn on_tag(ref_name: *const c_char, id: *mut Oid, data: *mut c_
 /// # Safety
 /// `root` is NULL or a C string.
 pub unsafe extern "C" fn git_read_tags(root: *const c_char) -> *mut GPtrArray {
-    let repo = git_lib_open(root);
+    let repo = git_lib_open_raw(root);
     if repo.is_null() {
         return null_mut();
     }
@@ -262,7 +262,7 @@ unsafe fn append_tag_header(out: &mut Vec<u8>, tag: *const Object) {
     out.extend_from_slice(cstr(git_tag_name(tag)).unwrap_or(b"(null)"));
     out.push(b'\n');
     if let Some(tagger) = git_tag_tagger(tag).as_ref() {
-        let date = glib::take(git_lib_signature_date(std::ptr::from_ref(&tagger.when).cast())).unwrap_or_default();
+        let date = git_lib_signature_date(tagger.when.time, tagger.when.offset).into_bytes();
         out.extend_from_slice(b"Tagger: ");
         out.extend_from_slice(cstr(tagger.name).unwrap_or(b"(null)"));
         out.extend_from_slice(b" <");
@@ -286,7 +286,7 @@ unsafe fn append_tag_header(out: &mut Vec<u8>, tag: *const Object) {
 /// `root` is a C string; `name` NULL or a C string.
 pub unsafe extern "C" fn git_show_tag(root: *const c_char, name: *const c_char) -> *mut c_char {
     let Some(name) = cstr(name).filter(|n| !n.is_empty()) else { return null_mut() };
-    let repo = git_lib_open(root);
+    let repo = git_lib_open_raw(root);
     if repo.is_null() {
         return null_mut();
     }

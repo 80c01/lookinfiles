@@ -6,7 +6,7 @@ use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
-use crate::git::git_lib::git_lib_open;
+use crate::git::git_lib::git_lib_open_raw;
 
 const MASK: &[u8] = "•••".as_bytes();
 /// A user name in a URL this long is taken for a token
@@ -438,7 +438,7 @@ unsafe fn global_config_path() -> *mut c_char {
 /// # Safety
 /// `root` is NULL or a C string.
 pub unsafe extern "C" fn git_repo_info_read(root: *const c_char) -> *mut GitRepoInfo {
-    let repo = git_lib_open(root);
+    let repo = git_lib_open_raw(root);
     if repo.is_null() {
         return null_mut();
     }

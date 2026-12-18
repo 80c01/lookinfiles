@@ -7,7 +7,7 @@ use crate::glib::{self, cstr, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 use crate::core::vfs::{vfs_exec, vfs_is_remote};
-use crate::git::git_lib::{git_lib_open, git_lib_ready, git_lib_short_id};
+use crate::git::git_lib::{git_lib_open_raw, git_lib_ready, git_lib_short_id};
 
 /// GitWriteOp
 pub const GIT_WRITE_STAGE: c_int = 0;
@@ -171,7 +171,7 @@ unsafe fn set_git_error(error: *mut *mut c_void, what: &CStr) {
 }
 
 unsafe fn open_repo(root: *const c_char, error: *mut *mut c_void) -> *mut Repo {
-    let repo = git_lib_open(root);
+    let repo = git_lib_open_raw(root);
     if repo.is_null() {
         set_error(error, G_IO_ERROR_NOT_FOUND, tr("Not a git work tree").to_bytes());
     }
@@ -483,7 +483,7 @@ unsafe fn commit_in(repo: *mut Repo, message: *const c_char, amend: bool, error:
     }
     let mut made: *mut Object = null_mut();
     if git_object_lookup(&mut made, repo, &id, OBJECT_COMMIT) == 0 {
-        let result = git_lib_short_id(made);
+        let result = glib::strdup(&git_lib_short_id(made));
         git_object_free(made);
         result
     } else {
@@ -560,7 +560,7 @@ pub unsafe extern "C" fn git_head_message(root: *const c_char) -> *mut c_char {
         }
         return out;
     }
-    let repo = git_lib_open(root);
+    let repo = git_lib_open_raw(root);
     if repo.is_null() {
         return null_mut();
     }

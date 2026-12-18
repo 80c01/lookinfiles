@@ -1,11 +1,10 @@
 //! git_lib: work trees opened, patch lines printed as git prints them,
 //! git's default date format.
 
-use crate::support::{cstr, owned, tmp_dir, Suite};
-use glib::ffi::{g_string_free, g_string_new, GString};
-use lookin::git::git_lib::{git_lib_open, git_lib_patch_line, git_lib_ready, git_lib_signature_date};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use crate::support::{cstr, tmp_dir, Suite};
+use lookin::git::git_lib::{git_lib_open, git_lib_patch_text, git_lib_ready, git_lib_signature_date, GitRepo};
+use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "git_lib",
@@ -14,107 +13,53 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// libgit2 (git2/diff.h, git2/types.h)
-const GIT_DIFF_LINE_ADDITION: c_char = b'+' as c_char;
-const GIT_DIFF_LINE_DELETION: c_char = b'-' as c_char;
-const GIT_DIFF_LINE_DEL_EOFNL: c_char = b'<' as c_char;
-const GIT_DIFF_LINE_FILE_HDR: c_char = b'F' as c_char;
-const GIT_DIFF_LINE_HUNK_HDR: c_char = b'H' as c_char;
-
-/// git_diff_file
-#[repr(C)]
-#[derive(Default)]
-struct DiffFile {
-    id: [u8; 20],
-    path: usize,
-    size: u64,
-    flags: u32,
-    mode: u16,
-    id_abbrev: u16,
-}
-
-/// git_diff_delta
-#[repr(C)]
-#[derive(Default)]
-struct DiffDelta {
-    status: c_int,
-    flags: u32,
-    similarity: u16,
-    nfiles: u16,
-    old_file: DiffFile,
-    new_file: DiffFile,
-}
-
-/// git_diff_line
-#[repr(C)]
-struct DiffLine {
-    origin: c_char,
-    old_lineno: c_int,
-    new_lineno: c_int,
-    num_lines: c_int,
-    content_len: usize,
-    content_offset: i64,
-    content: *const c_char,
-}
-
-/// git_time
-#[repr(C)]
-struct GitTime {
-    time: i64,
-    offset: c_int,
-    sign: c_char,
-}
+// libgit2 (git2/diff.h)
+const GIT_DIFF_LINE_ADDITION: u8 = b'+';
+const GIT_DIFF_LINE_DELETION: u8 = b'-';
+const GIT_DIFF_LINE_DEL_EOFNL: u8 = b'<';
+const GIT_DIFF_LINE_FILE_HDR: u8 = b'F';
+const GIT_DIFF_LINE_HUNK_HDR: u8 = b'H';
 
 extern "C" {
     fn git_repository_init(out: *mut *mut c_void, path: *const c_char, is_bare: c_uint) -> c_int;
     fn git_repository_free(repo: *mut c_void);
 }
 
-fn print(out: *mut GString, delta: &DiffDelta, origin: c_char, content: &str) {
-    let line = DiffLine {
-        origin,
-        old_lineno: 0,
-        new_lineno: 0,
-        num_lines: 0,
-        content_len: content.len(),
-        content_offset: 0,
-        content: content.as_ptr().cast(),
-    };
-    // SAFETY: a delta and a line laid out as libgit2's, out a GString
-    let r = unsafe { git_lib_patch_line((delta as *const DiffDelta).cast(), null(), (&line as *const DiffLine).cast(), out.cast()) };
-    assert_eq!(r, 0);
+/// The sizes of the delta's files: both 0, no content
+#[derive(Default)]
+struct Delta {
+    old_size: u64,
+    new_size: u64,
+}
+
+fn print(out: &mut Vec<u8>, delta: &Delta, origin: u8, content: &str) {
+    git_lib_patch_text(out, origin, content.as_bytes(), delta.old_size == 0 && delta.new_size == 0);
 }
 
 fn patch_line() {
-    let mut delta = DiffDelta::default();
-    // SAFETY: a new GString, freed at the end
-    let out = unsafe { g_string_new(null()) };
+    let mut delta = Delta::default();
+    let mut out = Vec::new();
+    let out = &mut out;
     // Empty on both sides: no "---" / "+++", up to the first empty row
     print(out, &delta, GIT_DIFF_LINE_FILE_HDR, "diff --git a/e b/e\nnew file mode 100644\n--- /dev/null\n+++ b/e\n+++x\n\nafter\n");
-    delta.new_file.size = 3;
+    delta.new_size = 3;
     print(out, &delta, GIT_DIFF_LINE_FILE_HDR, "--- a/f\n+++ b/f\n");
     print(out, &delta, GIT_DIFF_LINE_HUNK_HDR, "@@ -1 +1 @@ \t\r\n");
     print(out, &delta, GIT_DIFF_LINE_DELETION, "old\n");
     print(out, &delta, GIT_DIFF_LINE_ADDITION, "new\n");
     print(out, &delta, GIT_DIFF_LINE_DEL_EOFNL, "\n\\ No newline at end of file\n");
-    // SAFETY: out is a GString with a NUL-terminated text
-    unsafe {
-        assert_eq!(
-            CStr::from_ptr((*out).str).to_str().unwrap(),
-            "diff --git a/e b/e\nnew file mode 100644\n+++x\n\
+    assert_eq!(
+        std::str::from_utf8(out).unwrap(),
+        "diff --git a/e b/e\nnew file mode 100644\n+++x\n\
 --- a/f\n+++ b/f\n\
 @@ -1 +1 @@\n\
 -old\n+new\n\
 \n\\ No newline at end of file\n"
-        );
-        g_string_free(out, 1);
-    }
+    );
 }
 
 fn date(time: i64, offset: c_int) -> String {
-    let when = GitTime { time, offset, sign: if offset < 0 { b'-' } else { b'+' } as c_char };
-    // SAFETY: a git_time; the result is handed over
-    unsafe { owned(git_lib_signature_date((&when as *const GitTime).cast())) }.unwrap()
+    git_lib_signature_date(time, offset)
 }
 
 fn signature_date() {
@@ -124,10 +69,8 @@ fn signature_date() {
     assert_eq!(date(i64::MAX, 0), "");
 }
 
-fn lib_open(path: Option<&std::path::Path>) -> *mut c_void {
-    let p = path.map(|p| cstr(p.to_str().unwrap()));
-    // SAFETY: NULL or a C string
-    unsafe { git_lib_open(p.as_ref().map_or(null(), |p| p.as_ptr())) }
+fn lib_open(path: &std::path::Path) -> Option<GitRepo> {
+    git_lib_open(path.to_str().unwrap().as_bytes())
 }
 
 fn open() {
@@ -146,12 +89,8 @@ fn open() {
         git_repository_free(r);
     }
     std::fs::create_dir(&sub).unwrap();
-    let r = lib_open(Some(&work));
-    assert!(!r.is_null());
-    // SAFETY: the repository opened
-    unsafe { git_repository_free(r) };
-    assert!(lib_open(Some(&sub)).is_null()); // no search upwards
-    assert!(lib_open(Some(&bare)).is_null());
-    assert!(lib_open(None).is_null());
+    assert!(lib_open(&work).is_some()); // freed when dropped
+    assert!(lib_open(&sub).is_none()); // no search upwards
+    assert!(lib_open(&bare).is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }

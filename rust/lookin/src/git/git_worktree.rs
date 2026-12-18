@@ -5,7 +5,7 @@ use crate::gettext::tr_static;
 use crate::glib::{self, GPtrArray, GString, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
-use crate::git::git_lib::{git_lib_open, git_lib_patch_line};
+use crate::git::git_lib::{git_lib_open_raw, git_lib_patch_line};
 
 pub const GIT_CHANGE_GROUPS: usize = 3;
 
@@ -341,7 +341,7 @@ pub unsafe extern "C" fn git_read_changes(root: *const c_char, max: c_uint, canc
     if !more.is_null() {
         *more = 0;
     }
-    let repo = git_lib_open(root);
+    let repo = git_lib_open_raw(root);
     if repo.is_null() {
         return null_mut();
     }
@@ -374,7 +374,7 @@ pub unsafe extern "C" fn git_read_changes(root: *const c_char, max: c_uint, canc
 /// # Safety
 /// `root` is NULL or a C string; `cancellable` NULL or a GCancellable
 pub unsafe extern "C" fn git_count_changes(root: *const c_char, cancellable: *mut c_void) -> c_int {
-    let repo = git_lib_open(root);
+    let repo = git_lib_open_raw(root);
     if repo.is_null() {
         return -1;
     }
@@ -440,7 +440,7 @@ pub unsafe extern "C" fn git_change_patch(root: *const c_char, path: *const c_ch
     if path.is_null() || *path == 0 {
         return null_mut();
     }
-    let repo = git_lib_open(root);
+    let repo = git_lib_open_raw(root);
     if repo.is_null() {
         return null_mut();
     }

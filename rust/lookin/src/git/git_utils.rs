@@ -13,7 +13,7 @@ use std::ptr::{null, null_mut};
 #[path = "git_utils_show.rs"]
 mod show;
 pub use show::git_show_commit;
-use crate::git::git_lib::git_lib_open;
+use crate::git::git_lib::git_lib_open_raw;
 
 type Repo = c_void;
 type Reference = c_void;
@@ -406,7 +406,7 @@ unsafe fn add_status(statuses: *mut GHashTable, git_root: &[u8], rel: &[u8], rol
 unsafe fn scan_git_repo_into(statuses: *mut GHashTable, raw_root: &[u8]) {
     let git_root = canonical(raw_root);
     let c_root = glib::cstring(&git_root);
-    let repo = git_lib_open(c_root.as_ptr());
+    let repo = git_lib_open_raw(c_root.as_ptr());
     let mut list: *mut StatusList = null_mut();
     let mut opts: StatusOptions = std::mem::zeroed();
     git_status_options_init(&mut opts, 1);
@@ -668,7 +668,7 @@ unsafe fn open_repo_of(dir: &[u8]) -> *mut Repo {
     match find_root(dir) {
         Some(root) => {
             let c = glib::cstring(&root);
-            git_lib_open(c.as_ptr())
+            git_lib_open_raw(c.as_ptr())
         }
         None => null_mut(),
     }
@@ -742,7 +742,7 @@ pub unsafe extern "C" fn git_checkout_branch(dir: *const c_char, branch_name: *c
     let (Some(d), Some(name)) = (cstr(dir), cstr(branch_name).filter(|n| !n.is_empty())) else { return fail(b"Invalid argument".to_vec()) };
     let Some(root) = find_root(d) else { return fail(b"Not in a Git repository".to_vec()) };
     let c_root = glib::cstring(&root);
-    let repo = git_lib_open(c_root.as_ptr());
+    let repo = git_lib_open_raw(c_root.as_ptr());
     if repo.is_null() {
         return fail(b"Failed to open repository".to_vec());
     }
@@ -870,7 +870,7 @@ pub unsafe extern "C" fn git_read_head_blob(path: *const c_char, len: *mut usize
     let Some(root) = find_root(&dirname(&full)) else { return null_mut() };
     let Some(rel) = path_below(&root, &full) else { return null_mut() };
     let c_root = glib::cstring(&root);
-    let repo = git_lib_open(c_root.as_ptr());
+    let repo = git_lib_open_raw(c_root.as_ptr());
     if repo.is_null() {
         return null_mut();
     }
@@ -1014,7 +1014,7 @@ pub fn list_files_by_kind(root: &[u8], with_ignored: bool, func: &mut dyn FnMut(
 }
 
 unsafe fn list_files_by_kind_git(root: *const c_char, with_ignored: bool, func: &mut dyn FnMut(&[u8], c_int) -> bool) -> bool {
-    let repo = git_lib_open(root);
+    let repo = git_lib_open_raw(root);
     if repo.is_null() {
         return false;
     }

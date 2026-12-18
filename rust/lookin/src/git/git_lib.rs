@@ -4,7 +4,7 @@
 
 use crate::glib;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use std::ptr::{null_mut, NonNull};
 use std::sync::Once;
 
 const REPOSITORY_OPEN_NO_SEARCH: c_uint = 1;
@@ -54,13 +54,6 @@ struct GitBuf {
     size: usize,
 }
 
-#[repr(C)]
-struct GitTime {
-    time: i64,
-    offset: c_int,
-    sign: c_char,
-}
-
 extern "C" {
     fn git_libgit2_init() -> c_int;
     fn git_repository_open_ext(out: *mut *mut c_void, path: *const c_char, flags: c_uint, ceiling_dirs: *const c_char) -> c_int;
@@ -70,21 +63,10 @@ extern "C" {
     fn git_object_id(obj: *const c_void) -> *const c_void;
     fn git_oid_tostr_s(oid: *const c_void) -> *mut c_char;
     fn git_buf_dispose(buf: *mut GitBuf);
-    fn g_date_time_new_from_unix_utc(t: i64) -> *mut glib::GDateTime;
-    fn g_time_zone_new_offset(seconds: i32) -> *mut c_void;
-    fn g_time_zone_unref(tz: *mut c_void);
-    fn g_date_time_to_timezone(dt: *mut glib::GDateTime, tz: *mut c_void) -> *mut glib::GDateTime;
-    fn g_date_time_get_day_of_week(dt: *mut glib::GDateTime) -> c_int;
-    fn g_date_time_get_month(dt: *mut glib::GDateTime) -> c_int;
-    fn g_date_time_get_day_of_month(dt: *mut glib::GDateTime) -> c_int;
-    fn g_date_time_get_hour(dt: *mut glib::GDateTime) -> c_int;
-    fn g_date_time_get_minute(dt: *mut glib::GDateTime) -> c_int;
-    fn g_date_time_get_second(dt: *mut glib::GDateTime) -> c_int;
-    fn g_date_time_get_year(dt: *mut glib::GDateTime) -> c_int;
 }
 
 /// libgit2 is initialised (once, until the process exits)
-pub extern "C" fn git_lib_ready() {
+pub fn git_lib_ready() {
     static ONCE: Once = Once::new();
     // SAFETY: plain libgit2 call
     ONCE.call_once(|| unsafe {
@@ -92,52 +74,74 @@ pub extern "C" fn git_lib_ready() {
     });
 }
 
-/// The repository whose work tree starts at root, NULL if none (or bare)
+/// A repository opened by git_lib_open(), freed when dropped
+pub struct GitRepo(NonNull<c_void>);
+
+impl GitRepo {
+    /// The git_repository, still owned
+    pub(crate) fn as_raw(&self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+
+    /// The git_repository, handed over (git_repository_free() it)
+    pub(crate) fn into_raw(self) -> *mut c_void {
+        let p = self.0.as_ptr();
+        std::mem::forget(self);
+        p
+    }
+}
+
+impl Drop for GitRepo {
+    fn drop(&mut self) {
+        // SAFETY: a repository of git_lib_open(), freed once
+        unsafe { git_repository_free(self.0.as_ptr()) };
+    }
+}
+
+/// The repository whose work tree starts at root (no search upwards),
+/// None if none (or bare)
+pub fn git_lib_open(root: &[u8]) -> Option<GitRepo> {
+    git_lib_ready();
+    let root = glib::cstring(root);
+    let mut repo = null_mut();
+    // SAFETY: a C string and a location for the repository; then the
+    // repository opened, freed by GitRepo
+    unsafe {
+        if git_repository_open_ext(&mut repo, root.as_ptr(), REPOSITORY_OPEN_NO_SEARCH, std::ptr::null()) != 0 {
+            return None;
+        }
+        let repo = GitRepo(NonNull::new(repo)?);
+        (git_repository_is_bare(repo.as_raw()) == 0).then_some(repo)
+    }
+}
+
+/// git_lib_open() of a C string (NULL: none), the repository handed over
+/// (NULL if none), for the libgit2 code of the git/ modules
 ///
 /// # Safety
 /// `root` NULL or a C string.
-pub unsafe extern "C" fn git_lib_open(root: *const c_char) -> *mut c_void {
-    if root.is_null() {
-        return null_mut();
-    }
-    git_lib_ready();
-    let mut repo = null_mut();
-    if git_repository_open_ext(&mut repo, root, REPOSITORY_OPEN_NO_SEARCH, std::ptr::null()) != 0 {
-        return null_mut();
-    }
-    if git_repository_is_bare(repo) != 0 {
-        git_repository_free(repo);
-        return null_mut();
-    }
-    repo
+pub(crate) unsafe fn git_lib_open_raw(root: *const c_char) -> *mut c_void {
+    glib::cstr(root).and_then(git_lib_open).map_or(null_mut(), GitRepo::into_raw)
 }
 
-unsafe fn append(out: *mut c_void, bytes: &[u8]) {
-    glib::g_string_append_len(out.cast(), bytes.as_ptr().cast(), bytes.len() as isize);
-}
-
-/// git_diff_print() callback (data: a GString): the patch as git prints it
-///
-/// # Safety
-/// The pointers libgit2 gives its print callback; `data` a GString.
-pub unsafe extern "C" fn git_lib_patch_line(delta: *const c_void, _hunk: *const c_void, line: *const c_void, data: *mut c_void) -> c_int {
-    let delta = &*delta.cast::<DiffDelta>();
-    let line = &*line.cast::<DiffLine>();
-    let content = if line.content_len == 0 { &[][..] } else { std::slice::from_raw_parts(line.content.cast::<u8>(), line.content_len) };
-    match line.origin {
+/// A line of a patch appended to out as git prints it: origin is libgit2's
+/// (' ', '+', '-', 'F' for a file header, 'H' for a hunk header...);
+/// no_content: the file is empty on both sides
+pub fn git_lib_patch_text(out: &mut Vec<u8>, origin: u8, content: &[u8], no_content: bool) {
+    match origin as c_char {
         LINE_CONTEXT | LINE_ADDITION | LINE_DELETION => {
-            append(data, &[line.origin as u8]);
-            append(data, content);
+            out.push(origin);
+            out.extend_from_slice(content);
         }
         LINE_HUNK_HDR => {
             let mut len = content.len();
             while len > 0 && content[len - 1].is_ascii_whitespace() {
                 len -= 1;
             }
-            append(data, &content[..len]);
-            append(data, b"\n");
+            out.extend_from_slice(&content[..len]);
+            out.push(b'\n');
         }
-        LINE_FILE_HDR if delta.old_file.size == 0 && delta.new_file.size == 0 => {
+        LINE_FILE_HDR if no_content => {
             // No content on either side: git prints no "---" / "+++" lines.
             // The header is read up to a NUL, and up to its first empty row
             let hdr = content.split(|&b| b == 0).next().unwrap_or(&[]);
@@ -146,13 +150,27 @@ pub unsafe extern "C" fn git_lib_patch_line(delta: *const c_void, _hunk: *const 
                     break;
                 }
                 if !row.starts_with(b"--- ") && !row.starts_with(b"+++ ") {
-                    append(data, row);
-                    append(data, b"\n");
+                    out.extend_from_slice(row);
+                    out.push(b'\n');
                 }
             }
         }
-        _ => append(data, content),
+        _ => out.extend_from_slice(content),
     }
+}
+
+/// git_diff_print() callback (data: a GString): the patch as git prints it
+///
+/// # Safety
+/// The pointers libgit2 gives its print callback; `data` a GString.
+pub(crate) unsafe extern "C" fn git_lib_patch_line(delta: *const c_void, _hunk: *const c_void, line: *const c_void,
+                                                   data: *mut c_void) -> c_int {
+    let delta = &*delta.cast::<DiffDelta>();
+    let line = &*line.cast::<DiffLine>();
+    let content = if line.content_len == 0 { &[][..] } else { std::slice::from_raw_parts(line.content.cast::<u8>(), line.content_len) };
+    let mut text = Vec::new();
+    git_lib_patch_text(&mut text, line.origin as u8, content, delta.old_file.size == 0 && delta.new_file.size == 0);
+    glib::g_string_append_len(data.cast(), text.as_ptr().cast(), text.len() as isize);
     0
 }
 
@@ -160,56 +178,41 @@ pub unsafe extern "C" fn git_lib_patch_line(delta: *const c_void, _hunk: *const 
 ///
 /// # Safety
 /// `obj` a git_object.
-pub unsafe extern "C" fn git_lib_short_id(obj: *const c_void) -> *mut c_char {
+pub(crate) unsafe fn git_lib_short_id(obj: *const c_void) -> Vec<u8> {
     let mut buf = GitBuf { ptr: null_mut(), reserved: 0, size: 0 };
     let id = if git_object_short_id(&mut buf, obj) == 0 && !buf.ptr.is_null() {
         let b = std::slice::from_raw_parts(buf.ptr.cast::<u8>(), buf.size);
-        glib::strdup(b.split(|&c| c == 0).next().unwrap_or(&[]))
+        b.split(|&c| c == 0).next().unwrap_or(&[]).to_vec()
     } else {
         let full = CStr::from_ptr(git_oid_tostr_s(git_object_id(obj))).to_bytes();
-        glib::strdup(&full[..full.len().min(7)])
+        full[..full.len().min(7)].to_vec()
     };
     git_buf_dispose(&mut buf);
     id
 }
 
-/// git's default date format, in the signature's time zone and in English
-/// whatever the locale: "Thu Nov 5 14:03:12 2026 +0100"
-///
-/// # Safety
-/// `when` a git_time.
-pub unsafe extern "C" fn git_lib_signature_date(when: *const c_void) -> *mut c_char {
+/// git's default date format of a time (seconds since the epoch) in a
+/// zone (offset in minutes), in English whatever the locale:
+/// "Thu Nov 5 14:03:12 2026 +0100"; "" past the dates GLib holds
+pub fn git_lib_signature_date(time: i64, offset: c_int) -> String {
     const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let when = &*when.cast::<GitTime>();
-    let utc = g_date_time_new_from_unix_utc(when.time);
-    if utc.is_null() {
-        return glib::strdup(b"");
-    }
-    let tz = g_time_zone_new_offset(when.offset.wrapping_mul(60));
-    let t = g_date_time_to_timezone(utc, tz);
-    let text = if t.is_null() {
-        // Past year 9999 in that zone (the C read a NULL time there)
-        String::new()
-    } else {
-        let offset = when.offset.wrapping_abs();
-        let s = format!(
-            "{} {} {} {:02}:{:02}:{:02} {} {}{:02}{:02}",
-            DAYS[(g_date_time_get_day_of_week(t) - 1) as usize],
-            MONTHS[(g_date_time_get_month(t) - 1) as usize],
-            g_date_time_get_day_of_month(t),
-            g_date_time_get_hour(t),
-            g_date_time_get_minute(t),
-            g_date_time_get_second(t),
-            g_date_time_get_year(t),
-            if when.offset < 0 { '-' } else { '+' },
-            offset / 60,
-            offset % 60
-        );
-        glib::g_date_time_unref(t);
-        s
-    };
-    g_time_zone_unref(tz);
-    glib::g_date_time_unref(utc);
-    glib::strdup(text.as_bytes())
+    let Ok(utc) = gtk4::glib::DateTime::from_unix_utc(time) else { return String::new() };
+    let tz = gtk4::glib::TimeZone::from_offset(offset.wrapping_mul(60));
+    // Past year 9999 in that zone: none
+    let Ok(t) = utc.to_timezone(&tz) else { return String::new() };
+    let abs = offset.wrapping_abs();
+    format!(
+        "{} {} {} {:02}:{:02}:{:02} {} {}{:02}{:02}",
+        DAYS[(t.day_of_week() - 1) as usize],
+        MONTHS[(t.month() - 1) as usize],
+        t.day_of_month(),
+        t.hour(),
+        t.minute(),
+        t.second(),
+        t.year(),
+        if offset < 0 { '-' } else { '+' },
+        abs / 60,
+        abs % 60
+    )
 }

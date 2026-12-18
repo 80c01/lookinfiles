@@ -5,7 +5,7 @@ use crate::glib::{self, cstr, strdup, Gboolean, GHashTable, GPtrArray};
 use std::cmp::Ordering;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
-use crate::git::git_lib::git_lib_open;
+use crate::git::git_lib::git_lib_open_raw;
 
 /// Files larger than this are left out
 const MAX_BYTES: usize = 8 * 1024 * 1024;
@@ -477,7 +477,7 @@ pub unsafe extern "C" fn git_code_stats_read(root: *const c_char, unless_tree: *
     if !unchanged.is_null() {
         *unchanged = 0;
     }
-    let repo = git_lib_open(root);
+    let repo = git_lib_open_raw(root);
     if repo.is_null() {
         return null_mut();
     }
