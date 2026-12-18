@@ -1,6 +1,6 @@
 //! The criteria of a deep search (search/deep_query.rs)
 
-use crate::core::path_globs::{path_globs_free, path_globs_match, path_globs_new, PathGlobs};
+use crate::core::path_globs::PathGlobs;
 use crate::gettext::tr;
 use crate::glib::{self, cstr, cstring, Gboolean, GDateTime};
 use std::ffi::{c_char, c_int, c_void};
@@ -299,7 +299,7 @@ pub struct DeepFilter {
     name_glob: *mut c_void,
     /// ".c", ".tar.gz": case folded
     exts: Option<Vec<Vec<u8>>>,
-    exclude: *mut PathGlobs,
+    exclude: Option<PathGlobs>,
     content: bool,
 }
 
@@ -311,7 +311,6 @@ impl Drop for DeepFilter {
             if !self.name_glob.is_null() {
                 g_pattern_spec_free(self.name_glob);
             }
-            path_globs_free(self.exclude);
         }
     }
 }
@@ -331,7 +330,7 @@ pub unsafe extern "C" fn deep_filter_new(q: *const DeepQuery) -> *mut DeepFilter
         return null_mut();
     }
     let qr = &*q;
-    let mut f = Box::new(DeepFilter { q: EMPTY, name_fold: None, name_glob: null_mut(), exts: None, exclude: null_mut(), content: false });
+    let mut f = Box::new(DeepFilter { q: EMPTY, name_fold: None, name_glob: null_mut(), exts: None, exclude: None, content: false });
     deep_query_copy(&mut f.q, q);
     if !blank(qr.name) {
         let folded = fold(glib::strip(cstr(qr.name).unwrap_or_default()));
@@ -357,7 +356,7 @@ pub unsafe extern "C" fn deep_filter_new(q: *const DeepQuery) -> *mut DeepFilter
             f.exts = Some(exts);
         }
     }
-    f.exclude = path_globs_new(qr.exclude);
+    f.exclude = cstr(qr.exclude).and_then(PathGlobs::from_bytes);
     f.content = !blank(qr.content);
     Box::into_raw(f)
 }
@@ -374,14 +373,12 @@ pub unsafe extern "C" fn deep_filter_free(f: *mut DeepFilter) {
 /// `f` is NULL or a DeepFilter; `rel` NULL or a C string.
 pub unsafe extern "C" fn deep_filter_excluded(f: *const DeepFilter, rel: *const c_char, is_dir: Gboolean) -> Gboolean {
     let (Some(f), Some(r)) = (f.as_ref(), cstr(rel)) else { return 0 };
-    if f.exclude.is_null() {
-        return 0;
-    }
+    let Some(exclude) = &f.exclude else { return 0 };
     if is_dir == 0 {
-        return path_globs_match(f.exclude, rel);
+        return exclude.matches_bytes(r) as Gboolean;
     }
     // "build/" matches a folder by what is under it
-    path_globs_match(f.exclude, cstring(&[r, b"/"].concat()).as_ptr())
+    exclude.matches_bytes(&[r, b"/"].concat()) as Gboolean
 }
 
 /// # Safety

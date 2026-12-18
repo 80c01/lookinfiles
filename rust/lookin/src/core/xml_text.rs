@@ -1,7 +1,6 @@
 //! The visible text of an XML line (core/xml_text.rs)
 
-use crate::glib::strdup;
-use std::ffi::{c_char, c_int};
+#![forbid(unsafe_code)]
 
 /// g_unichar_validate()
 fn valid_char(v: u64) -> bool {
@@ -83,21 +82,4 @@ pub fn text_line(line: &[u8], column: i32, length: i32) -> Option<(Vec<u8>, i32,
         return None;
     }
     Some((out, new_from as i32, (new_to - new_from) as i32))
-}
-
-/// # Safety
-/// `line` is NULL or a C string; `column` and `length` NULL or valid.
-pub unsafe extern "C" fn xml_text_line(line: *const c_char, column: *mut c_int, length: *mut c_int) -> *mut c_char {
-    let Some(text) = crate::glib::cstr(line) else { return std::ptr::null_mut() };
-    if column.is_null() || length.is_null() {
-        return std::ptr::null_mut();
-    }
-    match text_line(text, *column, *length) {
-        Some((out, c, l)) => {
-            *column = c;
-            *length = l;
-            strdup(&out)
-        }
-        None => std::ptr::null_mut(),
-    }
 }

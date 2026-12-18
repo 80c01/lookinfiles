@@ -1,7 +1,7 @@
 //! xml_text: the visible text of an XML line.
 
-use crate::support::{cstr, owned, Suite};
-use lookin::core::xml_text::xml_text_line;
+use crate::support::Suite;
+use lookin::core::xml_text::text_line;
 
 pub const SUITE: Suite = Suite {
     name: "xml_text",
@@ -14,11 +14,10 @@ pub const SUITE: Suite = Suite {
 /// onto it; checks that the match still shows needle_text
 fn clean(line: &str, needle: &str, needle_text: &str) -> Option<String> {
     let at = line.find(needle).expect("needle in line");
-    let mut column = at as i32;
-    let mut length = needle.len() as i32;
-    let l = cstr(line);
-    // SAFETY: a C string and two ints to update; the result is handed over
-    let text = unsafe { owned(xml_text_line(l.as_ptr(), &mut column, &mut length)) };
+    let (text, column, length) = match text_line(line.as_bytes(), at as i32, needle.len() as i32) {
+        Some((t, c, l)) => (Some(String::from_utf8(t).unwrap()), c, l),
+        None => (None, 0, 0),
+    };
     if let Some(t) = &text {
         assert_eq!(length, needle_text.len() as i32);
         assert_eq!(&t.as_bytes()[column as usize..(column + length) as usize], needle_text.as_bytes());

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18353	34312	6381	0	0	262
+# total	18345	34299	6377	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -105,7 +105,6 @@ rust/lookin/src/core/line_diff.rs	3	8	2	0	0	0
 rust/lookin/src/core/memory_trim.rs	1	0	0	0	0	0
 rust/lookin/src/core/module_path.rs	1	5	2	0	0	0
 rust/lookin/src/core/path_copy.rs	2	4	2	0	0	0
-rust/lookin/src/core/path_globs.rs	3	5	3	0	0	0
 rust/lookin/src/core/path_kind.rs	4	5	4	0	0	0
 rust/lookin/src/core/proc_query.rs	6	10	5	0	0	0
 rust/lookin/src/core/profile.rs	4	0	0	0	0	0
@@ -142,7 +141,6 @@ rust/lookin/src/core/vfs.rs	62	206	39	0	0	0
 rust/lookin/src/core/vfs_cache.rs	6	43	3	0	0	0
 rust/lookin/src/core/vfs_watch.rs	16	47	14	0	0	0
 rust/lookin/src/core/wsl_distros.rs	10	25	8	0	0	0
-rust/lookin/src/core/xml_text.rs	1	4	1	0	0	0
 rust/lookin/src/debug/dap_client.rs	24	142	16	0	0	0
 rust/lookin/src/debug/dap_protocol.rs	37	103	32	0	0	0
 rust/lookin/src/debug/debug_config.rs	12	100	11	0	0	0
@@ -349,7 +347,7 @@ rust/lookin/src/preview/viewer_text.rs	16	53	7	0	0	0
 rust/lookin/src/preview/web_address.rs	6	4	3	0	0	0
 rust/lookin/src/preview/web_engine.rs	39	63	36	0	0	0
 rust/lookin/src/preview/web_keys.rs	1	0	1	0	0	0
-rust/lookin/src/search/deep_query.rs	16	50	11	0	0	0
+rust/lookin/src/search/deep_query.rs	16	49	11	0	0	0
 rust/lookin/src/search/deep_search.rs	21	69	8	0	0	0
 rust/lookin/src/search/deep_search_bookmark.rs	6	19	5	0	0	1
 rust/lookin/src/search/deep_search_charts.rs	20	39	13	0	0	2
@@ -362,7 +360,7 @@ rust/lookin/src/search/deep_search_store.rs	11	40	11	0	0	0
 rust/lookin/src/search/deep_search_tab.rs	62	171	40	0	0	1
 rust/lookin/src/search/deep_search_tab_form.rs	37	84	16	0	0	0
 rust/lookin/src/search/fuzzy_match.rs	2	6	2	0	0	0
-rust/lookin/src/search/project_search.rs	42	117	25	0	0	5
+rust/lookin/src/search/project_search.rs	41	114	25	0	0	5
 rust/lookin/src/search/quick_open.rs	32	72	24	0	0	6
 rust/lookin/src/search/remote_search.rs	13	62	9	0	0	0
 rust/lookin/src/search/search.rs	45	82	23	0	0	1
@@ -547,7 +545,6 @@ rust/lookin/tests/unit/core/i18n.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/line_diff.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/module_path.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/path_copy.rs	6	5	0	0	0	0
-rust/lookin/tests/unit/core/path_globs.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/path_kind.rs	5	7	1	0	0	0
 rust/lookin/tests/unit/core/proc_query.rs	3	0	0	0	0	0
 rust/lookin/tests/unit/core/profile.rs	2	0	0	0	0	0
@@ -571,7 +568,6 @@ rust/lookin/tests/unit/core/text_encoding.rs	6	2	0	0	0	0
 rust/lookin/tests/unit/core/ui_probe.rs	5	2	1	0	0	0
 rust/lookin/tests/unit/core/vfs.rs	34	15	1	0	0	0
 rust/lookin/tests/unit/core/wsl_distros.rs	12	3	0	0	0	0
-rust/lookin/tests/unit/core/xml_text.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/debug/dap_client.rs	23	38	6	0	0	0
 rust/lookin/tests/unit/debug/dap_protocol.rs	9	16	0	0	0	0
 rust/lookin/tests/unit/debug/debug_config.rs	14	19	0	0	0	0

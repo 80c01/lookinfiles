@@ -1,7 +1,6 @@
 //! Path patterns separated by commas, as in .gitignore (core/path_globs.rs)
 
-use crate::glib::{cstr, Gboolean};
-use std::ffi::c_char;
+#![forbid(unsafe_code)]
 
 struct Glob {
     pattern: Vec<char>,
@@ -9,7 +8,7 @@ struct Glob {
     dir_only: bool, // folders only (trailing slash)
 }
 
-/// PathGlobs (opaque to C)
+/// A list of path patterns
 pub struct PathGlobs {
     globs: Vec<Glob>,
 }
@@ -61,10 +60,20 @@ impl PathGlobs {
         (!globs.is_empty()).then_some(PathGlobs { globs })
     }
 
+    /// new() of a list in bytes (invalid UTF-8 replaced)
+    pub fn from_bytes(list: &[u8]) -> Option<PathGlobs> {
+        PathGlobs::new(&String::from_utf8_lossy(list))
+    }
+
     /// rel ("dir/file.c") matches one of the patterns
     pub fn matches(&self, rel: &str) -> bool {
         let rel: Vec<char> = rel.chars().collect();
         self.globs.iter().any(|g| glob_match(g, &rel))
+    }
+
+    /// matches() of a path in bytes (invalid UTF-8 replaced)
+    pub fn matches_bytes(&self, rel: &[u8]) -> bool {
+        self.matches(&String::from_utf8_lossy(rel))
     }
 }
 
@@ -86,32 +95,6 @@ fn glob_match(g: &Glob, rel: &[char]) -> bool {
         name = c + 1;
     }
     false
-}
-
-/// # Safety
-/// `list` is NULL or a NUL-terminated string.
-pub unsafe extern "C" fn path_globs_new(list: *const c_char) -> *mut PathGlobs {
-    match cstr(list).and_then(|l| PathGlobs::new(&String::from_utf8_lossy(l))) {
-        Some(g) => Box::into_raw(Box::new(g)),
-        None => std::ptr::null_mut(),
-    }
-}
-
-/// # Safety
-/// `globs` is NULL or from path_globs_new().
-pub unsafe extern "C" fn path_globs_free(globs: *mut PathGlobs) {
-    if !globs.is_null() {
-        drop(Box::from_raw(globs));
-    }
-}
-
-/// # Safety
-/// `globs` is NULL or from path_globs_new(); `rel` NULL or a C string.
-pub unsafe extern "C" fn path_globs_match(globs: *const PathGlobs, rel: *const c_char) -> Gboolean {
-    match (globs.as_ref(), cstr(rel)) {
-        (Some(g), Some(r)) => g.matches(&String::from_utf8_lossy(r)) as Gboolean,
-        _ => 0,
-    }
 }
 
 #[cfg(test)]

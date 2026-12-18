@@ -13,9 +13,9 @@ use crate::code::code_refs::{code_refs_attach_search, code_refs_detach_search, c
 use crate::editor::editor::editor_current_tab;
 use crate::code::code_index::{code_index_project_root, code_index_some_files, code_reference_free, CodeReference};
 use crate::core::app_types::{AppData, VirtualLayout};
-use crate::core::path_globs::{path_globs_free, path_globs_match, path_globs_new, PathGlobs};
+use crate::core::path_globs::PathGlobs;
 use crate::core::vfs::vfs_is_remote;
-use crate::core::xml_text::xml_text_line;
+use crate::core::xml_text::text_line;
 use crate::gettext::{ntr, tr_static};
 use crate::glib::{cstr, printf_s, printf_u, strdup};
 use crate::search::remote_search::remote_search_files;
@@ -157,14 +157,15 @@ unsafe extern "C" fn search_free(data: *mut c_void) {
 }
 
 struct Filter {
-    include: *mut PathGlobs,
-    exclude: *mut PathGlobs,
+    include: Option<PathGlobs>,
+    exclude: Option<PathGlobs>,
 }
 
 unsafe extern "C" fn keep_file(rel: *const c_char, data: *mut c_void) -> Gboolean {
     let f = &*(data as *const Filter);
-    ((f.include.is_null() || path_globs_match(f.include, rel) != 0)
-        && (f.exclude.is_null() || path_globs_match(f.exclude, rel) == 0)) as Gboolean
+    let rel = cstr(rel);
+    let hit = |g: &PathGlobs| rel.is_some_and(|r| g.matches_bytes(r));
+    (f.include.as_ref().is_none_or(hit) && !f.exclude.as_ref().is_some_and(hit)) as Gboolean
 }
 
 /// In the files named xml_name, the occurrences in the text only, shown
@@ -183,21 +184,23 @@ unsafe fn only_xml_text(refs: *mut gffi::GPtrArray, xml_name: *const c_char) {
         if base != name {
             continue;
         }
-        let text = xml_text_line((*r).text, &mut (*r).column, &mut (*r).length);
-        if text.is_null() {
-            gffi::g_ptr_array_remove_index(refs, i); // keeps the order
-        } else {
-            gffi::g_free((*r).text.cast());
-            (*r).text = text;
+        match cstr((*r).text).and_then(|t| text_line(t, (*r).column, (*r).length)) {
+            None => {
+                gffi::g_ptr_array_remove_index(refs, i); // keeps the order
+            }
+            Some((text, column, length)) => {
+                (*r).column = column;
+                (*r).length = length;
+                gffi::g_free((*r).text.cast());
+                (*r).text = strdup(&text);
+            }
         }
     }
 }
 
-unsafe fn globs(list: &[u8]) -> *mut PathGlobs {
-    let c = strdup(list);
-    let g = path_globs_new(c);
-    gffi::g_free(c.cast());
-    g
+/// The patterns of list (up to a NUL, as a C string)
+fn globs(list: &[u8]) -> Option<PathGlobs> {
+    PathGlobs::from_bytes(list.split(|&c| c == 0).next().unwrap_or_default())
 }
 
 unsafe extern "C" fn search_thread(_task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
@@ -224,8 +227,7 @@ unsafe extern "C" fn search_thread(_task: *mut gio::GTask, _source: *mut gobject
                 gffi::g_error_free(error);
             }
         }
-        path_globs_free(f.include);
-        path_globs_free(f.exclude);
+        drop(f);
         if !xml_name.is_null() {
             only_xml_text(s.refs, xml_name);
         }
@@ -233,8 +235,7 @@ unsafe extern "C" fn search_thread(_task: *mut gio::GTask, _source: *mut gobject
     }
     let files = code_index_some_files(s.root, s.scope.ignored as Gboolean, Some(keep_file), fp.cast(),
                                       TEXT_SEARCH_MAX_FILES, cancellable.cast(), &mut s.cut_files);
-    path_globs_free(f.include);
-    path_globs_free(f.exclude);
+    drop(f);
     s.refs = text_search_files(s.query, (&s.opts as *const TextSearchOptions).cast(), files, cancellable.cast(),
                                (&mut s.stats as *mut TextSearchStats).cast())
         .cast();

@@ -1,7 +1,7 @@
 //! path_globs: path patterns.
 
-use crate::support::{cstr, Suite};
-use lookin::core::path_globs::{path_globs_free, path_globs_match, path_globs_new};
+use crate::support::Suite;
+use lookin::core::path_globs::PathGlobs;
 
 pub const SUITE: Suite = Suite {
     name: "path_globs",
@@ -11,24 +11,13 @@ pub const SUITE: Suite = Suite {
 };
 
 fn matches(list: &str, rel: &str) -> bool {
-    let (list, rel) = (cstr(list), cstr(rel));
-    // SAFETY: C strings; the globs freed once
-    unsafe {
-        let g = path_globs_new(list.as_ptr());
-        let hit = path_globs_match(g, rel.as_ptr()) != 0;
-        path_globs_free(g);
-        hit
-    }
+    PathGlobs::new(list).is_some_and(|g| g.matches(rel))
 }
 
 fn empty() {
-    // SAFETY: NULL or C strings
-    unsafe {
-        assert!(path_globs_new(std::ptr::null()).is_null());
-        assert!(path_globs_new(c"".as_ptr()).is_null());
-        assert!(path_globs_new(c" , ,/ ".as_ptr()).is_null());
-        assert!(path_globs_match(std::ptr::null(), c"a.c".as_ptr()) == 0);
-    }
+    assert!(PathGlobs::new("").is_none());
+    assert!(PathGlobs::new(" , ,/ ").is_none());
+    assert!(PathGlobs::from_bytes(b"").is_none());
 }
 
 fn names() {
