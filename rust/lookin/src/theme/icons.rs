@@ -446,8 +446,8 @@ pub unsafe extern "C" fn file_type_image_new() -> *mut gtk::GtkWidget {
 /// `image` is a GtkImage; name a C string.
 pub unsafe extern "C" fn file_type_image_set(image: *mut gtk::GtkWidget, name: *const c_char, is_dir: c_int) {
     adopt();
-    let ft = file_type_icon(name, is_dir);
-    set_coloured_image(image, file_type_gicon(name_of(ft.icon), is_dir != 0), name_of(ft.color));
+    let ft = file_type_icon(name_of(name), is_dir != 0);
+    set_coloured_image(image, file_type_gicon(ft.icon.as_bytes(), is_dir != 0), ft.color.as_bytes());
 }
 
 /// Glyph, bundled icon (lookin-<bundled>-symbolic), file-type icon colour
@@ -656,8 +656,8 @@ fn coloured_paintable(gicon: *mut gio::GIcon, color: &[u8]) -> *mut gdkffi::GdkP
 /// A C string.
 pub unsafe extern "C" fn file_type_paintable(name: *const c_char, is_dir: c_int) -> *mut gdkffi::GdkPaintable {
     adopt();
-    let ft = file_type_icon(name, is_dir);
-    coloured_paintable(file_type_gicon(name_of(ft.icon), is_dir != 0), name_of(ft.color))
+    let ft = file_type_icon(name_of(name), is_dir != 0);
+    coloured_paintable(file_type_gicon(ft.icon.as_bytes(), is_dir != 0), ft.color.as_bytes())
 }
 
 /// # Safety

@@ -143,10 +143,7 @@ pub extern "C" fn apply_panel_borders() {
             f.borrow_mut()
                 .get_or_insert_with(|| {
                     let mut css = String::new();
-                    // StaticStr is repr(transparent) over its pointer
-                    let names = FILE_TYPE_ICON_COLORS.as_ptr() as *const *const c_char;
-                    for c in (0..).map(|i| *names.add(i)).take_while(|c| !c.is_null()) {
-                        let c = CStr::from_ptr(c).to_string_lossy();
+                    for c in FILE_TYPE_ICON_COLORS {
                         css.push_str(&format!("image.file-type-icon.ft-{c} {{ color: @icon_{c}; }}\n"));
                     }
                     CString::new(css).unwrap_or_default()

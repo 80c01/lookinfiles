@@ -1,8 +1,7 @@
 //! file_type_icons: VS Code Seti file icons.
 
-use crate::support::{borrowed, cstr, Suite};
+use crate::support::Suite;
 use lookin::theme::file_type_icons::{file_type_icon, FileTypeIcon, FILE_TYPE_ICON_COLORS};
-use std::ffi::c_char;
 
 pub const SUITE: Suite = Suite {
     name: "file_type_icons",
@@ -19,21 +18,15 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
+/// No name (a NULL in C) is the empty name
 fn icon_of(name: Option<&str>, is_dir: bool) -> FileTypeIcon {
-    let n = name.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { file_type_icon(n.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()), is_dir.into()) }
-}
-
-fn s(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a static string of the table
-    unsafe { borrowed(p) }
+    file_type_icon(name.unwrap_or("").as_bytes(), is_dir)
 }
 
 fn assert_icon(name: Option<&str>, icon: &str, color: &str) {
     let ft = icon_of(name, false);
-    assert_eq!(s(ft.icon), Some(icon), "{name:?}");
-    assert_eq!(s(ft.color), Some(color), "{name:?}");
+    assert_eq!(ft.icon, icon, "{name:?}");
+    assert_eq!(ft.color, color, "{name:?}");
 }
 
 fn extensions() {
@@ -87,28 +80,14 @@ fn defaults() {
     assert_icon(Some("noext"), "default", "white");
     assert_icon(Some(""), "default", "white");
     assert_icon(None, "default", "white");
-    assert_eq!(s(icon_of(Some("src"), true).icon), Some("folder"));
+    assert_eq!(icon_of(Some("src"), true).icon, "folder");
 }
 
 /// Every colour of the table is a known colour (a palette role icon_<color>)
 fn colors_known() {
     let names = ["a.c", "a.h", "a.md", "a.js", "a.sh", "a.zip", "a.pdf", "a.vue", "a.rs", "a.yml", "a.ds_store", "TODO"];
-    // FILE_TYPE_ICON_COLORS: a NULL-terminated array of C strings
-    // (StaticStr is a transparent pointer)
-    let colors = FILE_TYPE_ICON_COLORS.as_ptr() as *const *const c_char;
     for name in names {
-        let color = s(icon_of(Some(name), false).color);
-        let mut known = false;
-        let mut j = 0;
-        loop {
-            // SAFETY: within the NULL-terminated array
-            let c = unsafe { *colors.add(j) };
-            if c.is_null() {
-                break;
-            }
-            known = known || s(c) == color;
-            j += 1;
-        }
-        assert!(known);
+        let color = icon_of(Some(name), false).color;
+        assert!(FILE_TYPE_ICON_COLORS.contains(&color), "{name}: {color}");
     }
 }
