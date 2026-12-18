@@ -30,22 +30,20 @@ pub unsafe extern "C" fn lsp_fold_params(path: *const c_char) -> *mut c_char {
 /// # Safety
 /// `result` is NULL or a JsonValue.
 pub unsafe extern "C" fn lsp_fold_parse(result: *const JsonValue, n_lines: c_int) -> *mut GArray {
-    if result.is_null() || jv::json_value_get_type(result) != jv::ARRAY {
-        if !result.is_null() && jv::json_value_get_type(result) == jv::KEYWORD {
+    let Some(result) = result.as_ref().filter(|r| r.kind() == jv::ARRAY) else {
+        if result.as_ref().is_some_and(|r| r.kind() == jv::KEYWORD) {
             // null: no ranges
             return glib::array_from::<FoldRange>(&[]);
         }
         return null_mut();
-    }
+    };
     let mut ranges = Vec::new();
-    for i in 0..jv::json_value_get_length(result) {
-        let item = jv::json_value_get_item(result, i);
-        let mut r = FoldRange { start: jv::whole_member(item, c"startLine"), end: jv::whole_member(item, c"endLine"), kind: KIND_REGION };
+    for item in (0..result.len()).filter_map(|i| result.item(i)) {
+        let mut r = FoldRange { start: item.whole_member(b"startLine"), end: item.whole_member(b"endLine"), kind: KIND_REGION };
         if r.start < 0 || r.end < 0 {
             continue;
         }
-        let kind = jv::member(item, c"kind");
-        let k = if kind.is_null() { None } else { glib::take(jv::json_value_dup_string(kind)) };
+        let k = item.get(b"kind").and_then(JsonValue::string);
         match k.as_deref() {
             Some(b"comment") => r.kind = KIND_COMMENT,
             Some(b"imports") => r.kind = KIND_IMPORTS,

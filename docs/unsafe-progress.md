@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 16337 | -4004 |
-| raw_ptr | 38798 | 29600 | -9198 |
-| extern_fn | 6957 | 5454 | -1503 |
+| unsafe | 20341 | 16298 | -4043 |
+| raw_ptr | 38798 | 29546 | -9252 |
+| extern_fn | 6957 | 5443 | -1514 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 90.7 %
+## Step 3: file parsers: 91.5 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 483 now). 74 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 441 now). 75 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -48,7 +48,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | formats/font_info.rs | 5 | 0 | 55 | 0 | safe |
 | formats/gettext_view.rs | 9 | 0 | 35 | 0 | safe |
 | formats/hex_dump.rs | 1 | 0 | 2 | 0 | safe |
-| formats/json_view.rs | 33 | 14 | 78 | 28 | in progress |
+| formats/json_view.rs | 33 | 0 | 78 | 0 | safe |
 | formats/log_view.rs | 3 | 0 | 7 | 0 | safe |
 | formats/man_view.rs | 9 | 0 | 6 | 0 | safe |
 | formats/notebook.rs | 17 | 0 | 38 | 0 | safe |
@@ -119,7 +119,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 
 ## Step 4: layer 1 (foundation): 53.8 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 3931 now). 71 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 3928 now). 71 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -132,7 +132,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | code/code_symbol.rs | 10 | 0 | 24 | 0 | safe |
 | code/code_tags.rs | 34 | 0 | 99 | 0 | safe |
 | code/jump_list.rs | 11 | 0 | 19 | 0 | safe |
-| code/lsp_protocol.rs | 33 | 33 | 90 | 90 |  |
+| code/lsp_protocol.rs | 33 | 32 | 90 | 90 | in progress |
 | core/app_paths.rs | 7 | 1 | 9 | 1 | in progress |
 | core/containers.rs | 9 | 0 | 36 | 0 | safe |
 | core/countdown.rs | 9 | 0 | 22 | 0 | safe |
@@ -198,7 +198,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | git/git_utils.rs | 36 | 29 | 227 | 190 | in progress |
 | git/git_worktree.rs | 15 | 15 | 112 | 92 | in progress |
 | git/git_worktree_remote.rs | 9 | 1 | 37 | 2 | in progress |
-| jupyter/ipynb_doc.rs | 47 | 47 | 87 | 87 |  |
+| jupyter/ipynb_doc.rs | 47 | 45 | 87 | 87 | in progress |
 | jupyter/ipynb_kernel.rs | 54 | 0 | 211 | 0 | safe |
 | jupyter/ipynb_outline.rs | 7 | 7 | 17 | 17 |  |
 | jupyter/ipynb_python.rs | 20 | 2 | 100 | 3 | in progress |

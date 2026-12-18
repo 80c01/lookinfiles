@@ -2,7 +2,7 @@
 //! notebook as an owned JSON tree whose members keep their order and whose
 //! numbers and keywords keep their text, written back as Jupyter writes it.
 
-use crate::formats::json_view::{json_value_dup_key, json_value_dup_string, json_value_free, json_value_get, json_value_get_item, json_value_get_length, json_value_get_number, json_value_get_type, json_value_parse, JsonValue};
+use crate::formats::json_view::JsonValue;
 use crate::formats::notebook::{notebook_data_uri, notebook_inline_attachments, notebook_strip_ansi};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstr, cstring, GPtrArray, Gboolean};
@@ -103,24 +103,19 @@ fn node_new(kind: NodeType, text: Option<&[u8]>) -> Node {
     Node { kind, key: None, text: text.map(<[u8]>::to_vec), children: Vec::new(), cell_key: 0 }
 }
 
-unsafe fn owned(p: *mut c_char) -> Option<Vec<u8>> {
-    glib::take(p)
-}
-
-unsafe fn node_from_json(v: *const JsonValue, key: Option<Vec<u8>>) -> Node {
-    let t = json_value_get_type(v);
+fn node_from_json(v: &JsonValue, key: Option<Vec<u8>>) -> Node {
+    let t = v.kind();
     let mut n = node_new(NodeType::Raw, None);
     n.key = key;
     if t == JSON_OBJECT || t == JSON_ARRAY {
         let object = t == JSON_OBJECT;
         n.kind = if object { NodeType::Object } else { NodeType::Array };
-        for i in 0..json_value_get_length(v) {
-            let item = json_value_get_item(v, i);
-            n.children.push(node_from_json(item, if object { owned(json_value_dup_key(item)) } else { None }));
+        for item in (0..v.len()).filter_map(|i| v.item(i)) {
+            n.children.push(node_from_json(item, if object { item.key_text() } else { None }));
         }
     } else {
         n.kind = if t == JSON_STRING { NodeType::String } else { NodeType::Raw };
-        n.text = owned(json_value_dup_string(v));
+        n.text = v.string();
     }
     n
 }
@@ -311,30 +306,32 @@ unsafe fn set_error(error: *mut *mut c_void, message: &[u8]) {
     g_set_error_literal(error, g_file_error_quark(), FILE_ERROR_INVAL, m.as_ptr());
 }
 
-/// The JSON value in text, freed on drop
-struct Json(*mut JsonValue);
-
-impl Drop for Json {
-    fn drop(&mut self) {
-        // SAFETY: from json_value_parse()
-        unsafe { json_value_free(self.0) }
+/// The JSON value in the len bytes of text, or None with error set
+///
+/// # Safety
+/// `text` is NULL or holds len bytes; `error` is NULL or a GError location.
+unsafe fn parse_json(text: *const c_char, len: usize, error: *mut *mut c_void) -> Option<Box<JsonValue>> {
+    let bytes: &[u8] = if text.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len) };
+    match JsonValue::parse(bytes) {
+        Ok(v) => Some(v),
+        Err(message) => {
+            glib::set_gerror(error, glib::io_error(gtk4::gio::IOErrorEnum::InvalidData, &message));
+            None
+        }
     }
 }
 
 /// # Safety
 /// `text` holds len bytes; `error` is NULL or a GError location.
 pub unsafe extern "C" fn ipynb_doc_parse(text: *const c_char, len: usize, error: *mut *mut c_void) -> *mut IpynbDoc {
-    let json = Json(json_value_parse(text, len, error));
-    if json.0.is_null() {
-        return null_mut();
-    }
-    let format = json_value_get(json.0, c"nbformat".as_ptr());
-    let cells = json_value_get(json.0, c"cells".as_ptr());
-    if json_value_get_type(json.0) != JSON_OBJECT || cells.is_null() || json_value_get_type(cells) != JSON_ARRAY || json_value_get_number(format) != 4.0 {
+    let Some(json) = parse_json(text, len, error) else { return null_mut() };
+    let format = json.get(b"nbformat").map_or(0.0, JsonValue::number);
+    let cells = json.get(b"cells");
+    if json.kind() != JSON_OBJECT || cells.is_none_or(|c| c.kind() != JSON_ARRAY) || format != 4.0 {
         set_error(error, tr("Not a Jupyter notebook (nbformat 4)").as_bytes());
         return null_mut();
     }
-    let mut doc = IpynbDoc { root: node_from_json(json.0, None), next_key: 0, language: None, extension: None, kernel: None };
+    let mut doc = IpynbDoc { root: node_from_json(&json, None), next_key: 0, language: None, extension: None, kernel: None };
     // Cells that are not objects cannot be edited: dropped
     let list = doc.cells_mut();
     list.children.retain(Node::is_object);
@@ -1024,15 +1021,12 @@ pub unsafe extern "C" fn ipynb_doc_set_execution_count(doc: *mut IpynbDoc, index
 
 /// The JSON object in text as a tree, or None with error set
 unsafe fn node_parse_object(text: *const c_char, len: usize, error: *mut *mut c_void) -> Option<Node> {
-    let json = Json(json_value_parse(text, len, error));
-    if json.0.is_null() {
-        return None;
-    }
-    if json_value_get_type(json.0) != JSON_OBJECT {
+    let json = parse_json(text, len, error)?;
+    if json.kind() != JSON_OBJECT {
         set_error(error, b"not a JSON object");
         return None;
     }
-    Some(node_from_json(json.0, None))
+    Some(node_from_json(&json, None))
 }
 
 /// A string member as lines, as nbformat stores multiline text

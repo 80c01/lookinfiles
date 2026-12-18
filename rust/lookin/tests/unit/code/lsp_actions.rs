@@ -5,10 +5,10 @@
 use crate::support::{borrowed, cstr, owned, Suite};
 use lookin::code::lsp_actions::*;
 use lookin::code::lsp_protocol::{lsp_workspace_edit_free, LspDiagnostic, LspFileEdits, LspTextEdit, LspWorkspaceEdit};
-use lookin::formats::json_view::{json_value_free, json_value_parse, JsonValue};
+use lookin::formats::json_view::JsonValue;
 use lookin::glib::{ptr_array_items, GPtrArray};
 use std::ffi::{c_char, c_int};
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "lsp_actions",
@@ -35,16 +35,12 @@ struct CodeAction {
 
 /// The value of a JSON text (the text is kept with the tree: freed together)
 fn parse(json: &str) -> (*mut JsonValue, std::ffi::CString) {
-    let keep = cstr(json);
-    // SAFETY: keep holds json.len() bytes and outlives the tree
-    let v = unsafe { json_value_parse(keep.as_ptr(), json.len(), null_mut()) };
-    assert!(!v.is_null());
-    (v, keep)
+    (Box::into_raw(JsonValue::parse(json.as_bytes()).expect("JSON")), cstr(json))
 }
 
 fn free(v: *mut JsonValue) {
-    // SAFETY: a value of parse()
-    unsafe { json_value_free(v) };
+    // SAFETY: a value of parse(), not used afterwards
+    drop(unsafe { Box::from_raw(v) });
 }
 
 fn unref(a: *mut GPtrArray) {

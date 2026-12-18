@@ -2,7 +2,7 @@
 //! read and written asynchronously with GIO on the thread-default main
 //! context, messages of lsp_protocol.
 
-use crate::formats::json_view as jv;
+use crate::formats::json_view::JsonValue;
 use crate::code::lsp_protocol::{
     lsp_capabilities_free, lsp_frame, lsp_language_id, lsp_map_paths, lsp_message_free, lsp_message_parse, lsp_notification,
     lsp_params_cancel, lsp_params_did_change, lsp_params_did_close, lsp_params_did_open, lsp_params_initialize,
@@ -287,8 +287,7 @@ unsafe fn handle(c: *mut LspClient, msg: *mut LspMessage) {
             // A server request: answer it so the server does not wait
             let mut result = null_mut();
             if cstr(m.method) == Some(b"workspace/configuration") {
-                let items = jv::member(m.params, c"items");
-                let n = if items.is_null() { 0 } else { jv::json_value_get_length(items) };
+                let n = m.params.as_ref().and_then(|p| p.get(b"items")).map_or(0, JsonValue::len);
                 let mut arr = b"[".to_vec();
                 for i in 0..n {
                     arr.extend_from_slice(if i > 0 { b",{}" } else { b"{}" });

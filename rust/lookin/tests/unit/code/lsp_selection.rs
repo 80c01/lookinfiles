@@ -3,7 +3,7 @@
 
 use crate::support::{owned, Suite};
 use lookin::code::lsp_selection::{lsp_selection_params, lsp_selection_parse};
-use lookin::formats::json_view::{json_value_free, json_value_parse, JsonValue};
+use lookin::formats::json_view::JsonValue;
 use lookin::glib::{array_items, g_array_unref};
 use std::ffi::c_int;
 
@@ -25,15 +25,12 @@ struct LspSelection {
 }
 
 fn parse(json: &str) -> *mut JsonValue {
-    // SAFETY: json holds json.len() bytes
-    let v = unsafe { json_value_parse(json.as_ptr().cast(), json.len(), std::ptr::null_mut()) };
-    assert!(!v.is_null());
-    v
+    Box::into_raw(JsonValue::parse(json.as_bytes()).expect("JSON"))
 }
 
 fn free(v: *mut JsonValue) {
-    // SAFETY: a value of parse()
-    unsafe { json_value_free(v) };
+    // SAFETY: a value of parse(), not used afterwards
+    drop(unsafe { Box::from_raw(v) });
 }
 
 fn parse_case() {

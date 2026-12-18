@@ -460,58 +460,53 @@ pub struct LspMessage {
 }
 
 /// A member of obj as a string (NULL for objects, arrays and null)
-pub(crate) unsafe fn dup_member(obj: *const JsonValue, key: &CStr) -> *mut c_char {
-    let v = jv::member(obj, key);
-    if v.is_null() {
-        return null_mut();
-    }
-    let t = jv::json_value_get_type(v);
+pub(crate) fn dup_member(obj: Option<&JsonValue>, key: &CStr) -> *mut c_char {
+    let Some(v) = obj.and_then(|o| o.get(key.to_bytes())) else { return null_mut() };
+    let t = v.kind();
     if t == jv::OBJECT || t == jv::ARRAY {
         return null_mut();
     }
-    let s = jv::json_value_dup_string(v);
-    if t == jv::KEYWORD && cstr(s) == Some(b"null") {
-        glib::g_free(s.cast());
-        return null_mut();
+    match v.string() {
+        Some(s) if t == jv::KEYWORD && glib::until_nul(&s) == b"null" => null_mut(),
+        Some(s) => glib::strdup(&s),
+        None => null_mut(),
     }
-    s
 }
 
 /// # Safety
 /// `body` is a GLib-allocated string of len bytes (taken).
 pub unsafe extern "C" fn lsp_message_parse(body: *mut c_char, len: usize) -> *mut LspMessage {
-    let root = jv::json_value_parse(body, len, null_mut());
-    if root.is_null() || jv::json_value_get_type(root) != jv::OBJECT {
-        if !root.is_null() {
-            jv::json_value_free(root);
-        }
+    let text: &[u8] = if body.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(body.cast(), len) };
+    let Some(root_box) = JsonValue::parse(text).ok().filter(|r| r.kind() == jv::OBJECT) else {
         glib::g_free(body.cast());
         return null_mut();
-    }
+    };
     let m = glib::g_malloc0(std::mem::size_of::<LspMessage>()).cast::<LspMessage>();
     (*m).body = body;
-    (*m).root = root;
+    (*m).root = Box::into_raw(root_box);
+    let root = (*m).root.as_ref();
     (*m).method = dup_member(root, c"method");
     (*m).id = -1;
-    let id = jv::member(root, c"id");
-    if !id.is_null() && jv::json_value_get_type(id) != jv::KEYWORD {
-        let raw = jv::json_value_dup_string(id);
+    let id = root.and_then(|r| r.get(b"id"));
+    if let Some(id) = id.filter(|id| id.kind() != jv::KEYWORD) {
+        let raw = id.string().map_or(null_mut(), |s| glib::strdup(&s));
         if !(*m).method.is_null() {
-            if jv::json_value_get_type(id) == jv::STRING {
+            if id.kind() == jv::STRING {
                 let mut s = Vec::new();
                 json_string(&mut s, bytes(raw));
                 (*m).id_json = gstr(&s);
             } else {
                 (*m).id_json = cstr(raw).map_or(null_mut(), gstr); // g_strdup(NULL) for objects and arrays
             }
-        } else if jv::json_value_get_type(id) == jv::NUMBER {
-            (*m).id = c_i64_of(jv::json_value_get_number(id));
+        } else if id.kind() == jv::NUMBER {
+            (*m).id = c_i64_of(id.number());
         }
         glib::g_free(raw.cast());
     }
-    (*m).result = jv::member(root, c"result");
-    (*m).error = jv::member(root, c"error");
-    (*m).params = jv::member(root, c"params");
+    let get = |key: &[u8]| root.and_then(|r| r.get(key)).map_or(std::ptr::null(), |v| v as *const JsonValue);
+    (*m).result = get(b"result");
+    (*m).error = get(b"error");
+    (*m).params = get(b"params");
     m
 }
 
@@ -521,7 +516,9 @@ pub unsafe extern "C" fn lsp_message_free(msg: *mut LspMessage) {
     if msg.is_null() {
         return;
     }
-    jv::json_value_free((*msg).root);
+    if !(*msg).root.is_null() {
+        drop(Box::from_raw((*msg).root));
+    }
     glib::g_free((*msg).body.cast());
     glib::g_free((*msg).method.cast());
     glib::g_free((*msg).id_json.cast());

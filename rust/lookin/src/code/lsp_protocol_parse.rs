@@ -34,40 +34,80 @@ unsafe fn alloc<T>() -> *mut T {
     glib::g_malloc0(std::mem::size_of::<T>()).cast()
 }
 
-unsafe fn kind(v: *const JsonValue) -> c_int {
-    jv::json_value_get_type(v)
+/// A value of the message, or none
+type J<'a> = Option<&'a JsonValue>;
+
+/// "No such value", as the NULL of the C-shaped readers was
+trait Absent {
+    fn is_null(&self) -> bool;
 }
 
-/// The items of an array (none when v is NULL or not an array)
-unsafe fn items(v: *const JsonValue) -> impl Iterator<Item = *const JsonValue> {
-    let n = if !v.is_null() && kind(v) == jv::ARRAY { jv::json_value_get_length(v) } else { 0 };
-    (0..n).map(move |i| jv::json_value_get_item(v, i))
+impl Absent for J<'_> {
+    fn is_null(&self) -> bool {
+        self.is_none()
+    }
+}
+
+/// The kind of a value (KEYWORD for none)
+fn kind(v: J) -> c_int {
+    v.map_or(jv::KEYWORD, JsonValue::kind)
+}
+
+/// The member key of v (none for none or not an object)
+fn member<'a>(v: J<'a>, key: &CStr) -> J<'a> {
+    v.and_then(|v| v.get(key.to_bytes()))
+}
+
+/// Members of an object, items of an array (0 for none or a scalar)
+fn len(v: J) -> c_uint {
+    v.map_or(0, |v| v.len() as c_uint)
+}
+
+fn item(v: J, i: c_uint) -> J {
+    v.and_then(|v| v.item(i as usize))
+}
+
+/// A scalar as a new string (NULL for none)
+fn dup_string(v: J) -> *mut c_char {
+    v.and_then(JsonValue::string).map_or(null_mut(), |s| glib::strdup(&s))
+}
+
+/// The name of a member as a new string (NULL for none)
+fn dup_key(v: J) -> *mut c_char {
+    v.and_then(JsonValue::key_text).map_or(null_mut(), |s| glib::strdup(&s))
+}
+
+fn number(v: J) -> f64 {
+    v.map_or(0.0, JsonValue::number)
+}
+
+/// The items of an array (none when v is none or not an array)
+fn items(v: J) -> impl Iterator<Item = J> {
+    let n = if kind(v) == jv::ARRAY { len(v) } else { 0 };
+    (0..n).map(move |i| item(v, i))
 }
 
 /// (gint) of a member's number
-unsafe fn int_of(v: *const JsonValue) -> c_int {
-    c_int_of(jv::json_value_get_number(v))
+fn int_of(v: J) -> c_int {
+    c_int_of(number(v))
 }
 
 /// (guint) of a number as x86-64 gcc converts it (through a 64-bit integer)
-unsafe fn uint_of(v: *const JsonValue) -> c_uint {
-    c_i64_of(jv::json_value_get_number(v)) as c_uint
+fn uint_of(v: J) -> c_uint {
+    c_i64_of(number(v)) as c_uint
 }
 
-unsafe fn is_null(v: *const JsonValue) -> bool {
-    if v.is_null() {
-        return true;
-    }
-    if kind(v) != jv::KEYWORD {
+fn is_null(v: J) -> bool {
+    let Some(x) = v else { return true };
+    if x.kind() != jv::KEYWORD {
         return false;
     }
-    let s = glib::take(jv::json_value_dup_string(v));
-    matches!(s.as_deref(), Some(b"null") | Some(b"false"))
+    matches!(x.string().as_deref(), Some(b"null") | Some(b"false"))
 }
 
 /// A capability: present and not null / false
-unsafe fn provides(caps: *const JsonValue, key: &CStr) -> bool {
-    !caps.is_null() && !is_null(jv::json_value_get(caps, key.as_ptr()))
+fn provides(caps: J, key: &CStr) -> bool {
+    !caps.is_null() && !is_null(member(caps, key))
 }
 
 /// LspCapabilities
@@ -97,9 +137,9 @@ pub struct LspCapabilities {
 
 /// The strings of an array appended to out (only those not in it yet when
 /// dedup; an empty one is always "in it", as strstr() finds it)
-unsafe fn append_triggers(out: &mut Vec<u8>, list: *const JsonValue, dedup: bool) {
+unsafe fn append_triggers(out: &mut Vec<u8>, list: J, dedup: bool) {
     for item in items(list) {
-        let t = glib::take(jv::json_value_dup_string(item));
+        let t = glib::take(dup_string(item));
         if let Some(t) = t {
             if !dedup || !contains(out, &t) {
                 out.extend_from_slice(&t);
@@ -116,8 +156,9 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
 /// # Safety
 /// `result` is NULL or a JsonValue.
 pub unsafe extern "C" fn lsp_parse_capabilities(result: *const JsonValue) -> *mut LspCapabilities {
+    let result: J = result.as_ref();
     let c = alloc::<LspCapabilities>();
-    let caps = jv::member(result, c"capabilities");
+    let caps = member(result, c"capabilities");
     let enc = glib::take(dup_member(caps, c"positionEncoding"));
     (*c).utf8_positions = (enc.as_deref() == Some(b"utf-8")) as Gboolean;
     (*c).definition = provides(caps, c"definitionProvider") as Gboolean;
@@ -132,34 +173,34 @@ pub unsafe extern "C" fn lsp_parse_capabilities(result: *const JsonValue) -> *mu
     (*c).formatting = provides(caps, c"documentFormattingProvider") as Gboolean;
     (*c).range_formatting = provides(caps, c"documentRangeFormattingProvider") as Gboolean;
     (*c).code_action = provides(caps, c"codeActionProvider") as Gboolean;
-    let ca = jv::member(caps, c"codeActionProvider");
+    let ca = member(caps, c"codeActionProvider");
     if !ca.is_null() && kind(ca) == jv::OBJECT {
         (*c).code_action_resolve = provides(ca, c"resolveProvider") as Gboolean;
     }
     (*c).execute_command = provides(caps, c"executeCommandProvider") as Gboolean;
-    let ren = jv::member(caps, c"renameProvider");
+    let ren = member(caps, c"renameProvider");
     if !ren.is_null() && kind(ren) == jv::OBJECT {
         (*c).prepare_rename = provides(ren, c"prepareProvider") as Gboolean;
     }
     let mut triggers = Vec::new();
-    let sig = jv::member(caps, c"signatureHelpProvider");
-    append_triggers(&mut triggers, jv::member(sig, c"triggerCharacters"), false);
-    append_triggers(&mut triggers, jv::member(sig, c"retriggerCharacters"), true);
+    let sig = member(caps, c"signatureHelpProvider");
+    append_triggers(&mut triggers, member(sig, c"triggerCharacters"), false);
+    append_triggers(&mut triggers, member(sig, c"retriggerCharacters"), true);
     (*c).signature_triggers = gstr(&triggers);
 
     let mut comp_tr = Vec::new();
-    let comp = jv::member(caps, c"completionProvider");
-    append_triggers(&mut comp_tr, jv::member(comp, c"triggerCharacters"), true);
+    let comp = member(caps, c"completionProvider");
+    append_triggers(&mut comp_tr, member(comp, c"triggerCharacters"), true);
     (*c).completion_triggers = gstr(&comp_tr);
 
-    let info = jv::member(result, c"serverInfo");
+    let info = member(result, c"serverInfo");
     (*c).server_name = dup_member(info, c"name");
 
     (*c).providers = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), None);
-    let n = if !caps.is_null() && kind(caps) == jv::OBJECT { jv::json_value_get_length(caps) } else { 0 };
+    let n = if !caps.is_null() && kind(caps) == jv::OBJECT { len(caps) } else { 0 };
     for i in 0..n {
-        let member = jv::json_value_get_item(caps, i);
-        let key = jv::json_value_dup_key(member);
+        let member = item(caps, i);
+        let key = dup_key(member);
         if !key.is_null() && bytes(key).ends_with(b"Provider") && !is_null(member) {
             g_hash_table_add((*c).providers, key.cast());
         } else {
@@ -209,13 +250,13 @@ pub unsafe extern "C" fn lsp_location_free(loc: *mut LspLocation) {
     glib::g_free(loc.cast());
 }
 
-unsafe fn read_position(range: *const JsonValue, line: &mut c_int, column: &mut c_int) -> bool {
-    let start = jv::member(range, c"start");
+fn read_position(range: J, line: &mut c_int, column: &mut c_int) -> bool {
+    let start = member(range, c"start");
     if start.is_null() {
         return false;
     }
-    let l = jv::json_value_get(start, c"line".as_ptr());
-    let c = jv::json_value_get(start, c"character".as_ptr());
+    let l = member(start, c"line");
+    let c = member(start, c"character");
     if l.is_null() || c.is_null() {
         return false;
     }
@@ -224,15 +265,15 @@ unsafe fn read_position(range: *const JsonValue, line: &mut c_int, column: &mut 
     true
 }
 
-unsafe fn add_location(out: *mut GPtrArray, item: *const JsonValue) {
+unsafe fn add_location(out: *mut GPtrArray, item: J) {
     if item.is_null() || kind(item) != jv::OBJECT {
         return;
     }
-    let link = !jv::json_value_get(item, c"targetUri".as_ptr()).is_null();
+    let link = !member(item, c"targetUri").is_null();
     let uri = dup_member(item, if link { c"targetUri" } else { c"uri" });
-    let mut range = jv::json_value_get(item, if link { c"targetSelectionRange" } else { c"range" }.as_ptr());
+    let mut range = member(item, if link { c"targetSelectionRange" } else { c"range" });
     if range.is_null() && link {
-        range = jv::json_value_get(item, c"targetRange".as_ptr());
+        range = member(item, c"targetRange");
     }
     let (mut line, mut col) = (0, 0);
     let path = lsp_uri_to_path(uri);
@@ -259,6 +300,7 @@ unsafe extern "C" fn location_free(p: *mut c_void) {
 /// # Safety
 /// `result` is NULL or a JsonValue.
 pub unsafe extern "C" fn lsp_parse_locations(result: *const JsonValue) -> *mut GPtrArray {
+    let result: J = result.as_ref();
     let out = ptr_array(location_free);
     if result.is_null() {
         return out;
@@ -274,12 +316,12 @@ pub unsafe extern "C" fn lsp_parse_locations(result: *const JsonValue) -> *mut G
 }
 
 /// One MarkedString / MarkupContent as Markdown
-unsafe fn marked_string(v: *const JsonValue) -> *mut c_char {
+unsafe fn marked_string(v: J) -> *mut c_char {
     if v.is_null() {
         return null_mut();
     }
     if kind(v) == jv::STRING {
-        return jv::json_value_dup_string(v);
+        return dup_string(v);
     }
     if kind(v) != jv::OBJECT {
         return null_mut();
@@ -308,10 +350,11 @@ fn is_blank(c: u8) -> bool {
 /// # Safety
 /// `result` is NULL or a JsonValue.
 pub unsafe extern "C" fn lsp_parse_hover(result: *const JsonValue) -> *mut c_char {
+    let result: J = result.as_ref();
     if is_null(result) {
         return null_mut();
     }
-    let contents = jv::json_value_get(result, c"contents".as_ptr());
+    let contents = member(result, c"contents");
     if contents.is_null() {
         return null_mut();
     }
@@ -368,45 +411,46 @@ pub unsafe extern "C" fn lsp_signature_free(sig: *mut LspSignature) {
 /// # Safety
 /// `result` is NULL or a JsonValue.
 pub unsafe extern "C" fn lsp_parse_signature_help(result: *const JsonValue) -> *mut LspSignature {
+    let result: J = result.as_ref();
     if is_null(result) {
         return null_mut();
     }
-    let sigs = jv::json_value_get(result, c"signatures".as_ptr());
-    if sigs.is_null() || kind(sigs) != jv::ARRAY || jv::json_value_get_length(sigs) == 0 {
+    let sigs = member(result, c"signatures");
+    if sigs.is_null() || kind(sigs) != jv::ARRAY || len(sigs) == 0 {
         return null_mut();
     }
-    let n = jv::json_value_get_length(sigs);
-    let av = jv::json_value_get(result, c"activeSignature".as_ptr());
+    let n = len(sigs);
+    let av = member(result, c"activeSignature");
     let mut active = if av.is_null() { 0 } else { uint_of(av) };
     if active >= n {
         active = 0;
     }
-    let s = jv::json_value_get_item(sigs, active);
+    let s = item(sigs, active);
     let sig = alloc::<LspSignature>();
     (*sig).label = dup_member(s, c"label");
     if (*sig).label.is_null() {
         (*sig).label = gstr(b"");
     }
-    (*sig).documentation = marked_string(jv::member(s, c"documentation"));
+    (*sig).documentation = marked_string(member(s, c"documentation"));
     (*sig).count = n;
     (*sig).param_start = -1;
     (*sig).param_end = -1;
-    let mut ap = jv::member(s, c"activeParameter");
+    let mut ap = member(s, c"activeParameter");
     if ap.is_null() || is_null(ap) {
-        ap = jv::json_value_get(result, c"activeParameter".as_ptr());
+        ap = member(result, c"activeParameter");
     }
-    let params = jv::member(s, c"parameters");
+    let params = member(s, c"parameters");
     if !ap.is_null() && !params.is_null() && kind(params) == jv::ARRAY {
         let index = uint_of(ap);
-        if index < jv::json_value_get_length(params) {
-            let label = jv::member(jv::json_value_get_item(params, index), c"label");
+        if index < len(params) {
+            let label = member(item(params, index), c"label");
             let text = (*sig).label;
-            if !label.is_null() && kind(label) == jv::ARRAY && jv::json_value_get_length(label) == 2 {
+            if !label.is_null() && kind(label) == jv::ARRAY && len(label) == 2 {
                 // UTF-16 offsets
-                (*sig).param_start = lsp_column_to_byte(text, -1, int_of(jv::json_value_get_item(label, 0)), 0);
-                (*sig).param_end = lsp_column_to_byte(text, -1, int_of(jv::json_value_get_item(label, 1)), 0);
+                (*sig).param_start = lsp_column_to_byte(text, -1, int_of(item(label, 0)), 0);
+                (*sig).param_end = lsp_column_to_byte(text, -1, int_of(item(label, 1)), 0);
             } else if !label.is_null() && kind(label) == jv::STRING {
-                let name = glib::take(jv::json_value_dup_string(label)).unwrap_or_default();
+                let name = glib::take(dup_string(label)).unwrap_or_default();
                 let l = bytes(text);
                 // Search after the opening parenthesis (the name may contain it)
                 let from = l.iter().position(|&c| c == b'(').unwrap_or(0);
@@ -464,26 +508,26 @@ unsafe extern "C" fn symbol_free(p: *mut c_void) {
     lsp_symbol_free(p.cast());
 }
 
-unsafe fn add_symbols(out: *mut GPtrArray, list: *const JsonValue, container: *const c_char) {
+unsafe fn add_symbols(out: *mut GPtrArray, list: J, container: *const c_char) {
     for item in items(list) {
         let sym = alloc::<LspSymbol>();
         (*sym).name = dup_member(item, c"name");
         (*sym).detail = dup_member(item, c"detail");
-        let k = jv::member(item, c"kind");
+        let k = member(item, c"kind");
         (*sym).kind = lsp_symbol_kind(if k.is_null() { 0 } else { int_of(k) });
-        let location = jv::member(item, c"location");
+        let location = member(item, c"location");
         let ok;
         if !location.is_null() {
             // SymbolInformation
             let uri = dup_member(location, c"uri");
             (*sym).path = lsp_uri_to_path(uri);
             glib::g_free(uri.cast());
-            ok = read_position(jv::json_value_get(location, c"range".as_ptr()), &mut (*sym).line, &mut (*sym).column);
+            ok = read_position(member(location, c"range"), &mut (*sym).line, &mut (*sym).column);
             (*sym).container = dup_member(item, c"containerName");
         } else {
-            let mut range = jv::member(item, c"selectionRange");
+            let mut range = member(item, c"selectionRange");
             if range.is_null() {
-                range = jv::member(item, c"range");
+                range = member(item, c"range");
             }
             ok = read_position(range, &mut (*sym).line, &mut (*sym).column);
             (*sym).container = cstr(container).map_or(null_mut(), gstr);
@@ -493,13 +537,14 @@ unsafe fn add_symbols(out: *mut GPtrArray, list: *const JsonValue, container: *c
             continue;
         }
         g_ptr_array_add(out, sym.cast());
-        add_symbols(out, jv::member(item, c"children"), (*sym).name);
+        add_symbols(out, member(item, c"children"), (*sym).name);
     }
 }
 
 /// # Safety
 /// `result` is NULL or a JsonValue.
 pub unsafe extern "C" fn lsp_parse_symbols(result: *const JsonValue) -> *mut GPtrArray {
+    let result: J = result.as_ref();
     let out = ptr_array(symbol_free);
     add_symbols(out, result, std::ptr::null());
     out
@@ -535,6 +580,7 @@ unsafe extern "C" fn diagnostic_free(p: *mut c_void) {
 /// # Safety
 /// `params` is NULL or a JsonValue, `path` writable.
 pub unsafe extern "C" fn lsp_parse_diagnostics(params: *const JsonValue, path: *mut *mut c_char) -> *mut GPtrArray {
+    let params: J = params.as_ref();
     *path = null_mut();
     if params.is_null() {
         return null_mut();
@@ -546,19 +592,19 @@ pub unsafe extern "C" fn lsp_parse_diagnostics(params: *const JsonValue, path: *
         return null_mut();
     }
     let out = ptr_array(diagnostic_free);
-    for d in items(jv::json_value_get(params, c"diagnostics".as_ptr())) {
-        let range = jv::member(d, c"range");
+    for d in items(member(params, c"diagnostics")) {
+        let range = member(d, c"range");
         let diag = alloc::<LspDiagnostic>();
         if !read_position(range, &mut (*diag).line, &mut (*diag).column) {
             lsp_diagnostic_free(diag);
             continue;
         }
-        let end = jv::member(range, c"end");
-        let el = jv::member(end, c"line");
-        let ec = jv::member(end, c"character");
+        let end = member(range, c"end");
+        let el = member(end, c"line");
+        let ec = member(end, c"character");
         (*diag).end_line = if el.is_null() { (*diag).line } else { int_of(el) };
         (*diag).end_column = if ec.is_null() { (*diag).column } else { int_of(ec) };
-        let sev = jv::member(d, c"severity");
+        let sev = member(d, c"severity");
         (*diag).severity = if sev.is_null() { SEVERITY_ERROR } else { int_of(sev) };
         if (*diag).severity < SEVERITY_ERROR || (*diag).severity > SEVERITY_HINT {
             (*diag).severity = SEVERITY_ERROR;
@@ -576,20 +622,20 @@ pub unsafe extern "C" fn lsp_parse_diagnostics(params: *const JsonValue, path: *
 // --- Completion ---
 
 /// A Range's four numbers
-unsafe fn read_range(range: *const JsonValue) -> Option<[c_int; 4]> {
+fn read_range(range: J) -> Option<[c_int; 4]> {
     if range.is_null() || kind(range) != jv::OBJECT {
         return None;
     }
-    let start = jv::json_value_get(range, c"start".as_ptr());
-    let end = jv::json_value_get(range, c"end".as_ptr());
+    let start = member(range, c"start");
+    let end = member(range, c"end");
     if start.is_null() || end.is_null() {
         return None;
     }
     let v = [
-        jv::json_value_get(start, c"line".as_ptr()),
-        jv::json_value_get(start, c"character".as_ptr()),
-        jv::json_value_get(end, c"line".as_ptr()),
-        jv::json_value_get(end, c"character".as_ptr()),
+        member(start, c"line"),
+        member(start, c"character"),
+        member(end, c"line"),
+        member(end, c"character"),
     ];
     if v.iter().any(|p| p.is_null()) {
         return None;
@@ -598,7 +644,7 @@ unsafe fn read_range(range: *const JsonValue) -> Option<[c_int; 4]> {
 }
 
 /// CodeSymbolKind of an LSP CompletionItemKind
-fn completion_kind(k: c_int) -> c_int {
+unsafe fn completion_kind(k: c_int) -> c_int {
     match k {
         2 | 4 => SYM_METHOD,                // Method, Constructor
         3 => SYM_FUNCTION,                  // Function
@@ -670,6 +716,7 @@ pub unsafe extern "C" fn lsp_completion_list_free(list: *mut LspCompletionList) 
 /// # Safety
 /// `result` is NULL or a JsonValue.
 pub unsafe extern "C" fn lsp_parse_completions(result: *const JsonValue) -> *mut LspCompletionList {
+    let result: J = result.as_ref();
     let out = alloc::<LspCompletionList>();
     (*out).items = ptr_array(completion_item_free);
     if is_null(result) {
@@ -679,9 +726,9 @@ pub unsafe extern "C" fn lsp_parse_completions(result: *const JsonValue) -> *mut
         result
     } else if kind(result) == jv::OBJECT {
         (*out).incomplete = provides(result, c"isIncomplete") as Gboolean;
-        jv::json_value_get(result, c"items".as_ptr())
+        member(result, c"items")
     } else {
-        std::ptr::null()
+        None
     };
     if arr.is_null() || kind(arr) != jv::ARRAY {
         return out;
@@ -698,17 +745,17 @@ pub unsafe extern "C" fn lsp_parse_completions(result: *const JsonValue) -> *mut
         let it = alloc::<LspCompletionItem>();
         (*it).label = label;
         (*it).detail = dup_member(obj, c"detail");
-        (*it).documentation = marked_string(jv::json_value_get(obj, c"documentation".as_ptr()));
+        (*it).documentation = marked_string(member(obj, c"documentation"));
         (*it).insert_text = dup_member(obj, c"insertText");
         (*it).filter_text = dup_member(obj, c"filterText");
         (*it).sort_text = dup_member(obj, c"sortText");
-        let k = jv::json_value_get(obj, c"kind".as_ptr());
+        let k = member(obj, c"kind");
         (*it).kind = completion_kind(if k.is_null() { 0 } else { int_of(k) });
-        let te = jv::json_value_get(obj, c"textEdit".as_ptr());
+        let te = member(obj, c"textEdit");
         if !te.is_null() && kind(te) == jv::OBJECT {
-            let mut rng = jv::json_value_get(te, c"range".as_ptr());
+            let mut rng = member(te, c"range");
             if rng.is_null() {
-                rng = jv::json_value_get(te, c"insert".as_ptr()); // InsertReplaceEdit
+                rng = member(te, c"insert"); // InsertReplaceEdit
             }
             let nt = dup_member(te, c"newText");
             match (nt.is_null(), if nt.is_null() { None } else { read_range(rng) }) {
@@ -806,6 +853,7 @@ pub unsafe extern "C" fn lsp_parse_prepare_rename(
     end_col: *mut c_int,
     placeholder: *mut *mut c_char,
 ) -> Gboolean {
+    let result: J = result.as_ref();
     if !placeholder.is_null() {
         *placeholder = null_mut();
     }
@@ -820,7 +868,7 @@ pub unsafe extern "C" fn lsp_parse_prepare_rename(
     if is_null(result) || kind(result) != jv::OBJECT {
         return 0;
     }
-    let rng = jv::json_value_get(result, c"range".as_ptr());
+    let rng = member(result, c"range");
     if !rng.is_null() {
         let Some(v) = read_range(rng) else { return 0 };
         set(v);
@@ -836,11 +884,11 @@ pub unsafe extern "C" fn lsp_parse_prepare_rename(
     provides(result, c"defaultBehavior") as Gboolean
 }
 
-unsafe fn append_edits_for_path(ws: *mut LspWorkspaceEdit, path: &[u8], arr: *const JsonValue) {
+unsafe fn append_edits_for_path(ws: *mut LspWorkspaceEdit, path: &[u8], arr: J) {
     if arr.is_null() || kind(arr) != jv::ARRAY {
         return;
     }
-    let n = jv::json_value_get_length(arr);
+    let n = len(arr);
     if n == 0 {
         return;
     }
@@ -859,7 +907,7 @@ unsafe fn append_edits_for_path(ws: *mut LspWorkspaceEdit, path: &[u8], arr: *co
         if item.is_null() || kind(item) != jv::OBJECT {
             continue;
         }
-        let Some([sl, sc, el, ec]) = read_range(jv::json_value_get(item, c"range".as_ptr())) else { continue };
+        let Some([sl, sc, el, ec]) = read_range(member(item, c"range")) else { continue };
         let mut nt = dup_member(item, c"newText");
         if nt.is_null() {
             nt = gstr(b"");
@@ -871,7 +919,7 @@ unsafe fn append_edits_for_path(ws: *mut LspWorkspaceEdit, path: &[u8], arr: *co
 }
 
 /// The path of a file URI, appended edits from arr
-unsafe fn append_uri_edits(ws: *mut LspWorkspaceEdit, uri: *mut c_char, arr: *const JsonValue) {
+unsafe fn append_uri_edits(ws: *mut LspWorkspaceEdit, uri: *mut c_char, arr: J) {
     let path = glib::take(lsp_uri_to_path(uri));
     glib::g_free(uri.cast());
     if let Some(path) = path {
@@ -882,31 +930,32 @@ unsafe fn append_uri_edits(ws: *mut LspWorkspaceEdit, uri: *mut c_char, arr: *co
 /// # Safety
 /// `result` is NULL or a JsonValue.
 pub unsafe extern "C" fn lsp_parse_workspace_edit(result: *const JsonValue) -> *mut LspWorkspaceEdit {
+    let result: J = result.as_ref();
     if is_null(result) || kind(result) != jv::OBJECT {
         return null_mut();
     }
     let ws = alloc::<LspWorkspaceEdit>();
     (*ws).files = ptr_array(file_edits_free);
     // Prefer documentChanges when present (per LSP spec), else changes
-    let doc_changes = jv::json_value_get(result, c"documentChanges".as_ptr());
+    let doc_changes = member(result, c"documentChanges");
     if !doc_changes.is_null() && kind(doc_changes) == jv::ARRAY {
         for entry in items(doc_changes) {
             if entry.is_null() || kind(entry) != jv::OBJECT {
                 continue;
             }
-            let td = jv::json_value_get(entry, c"textDocument".as_ptr());
-            let edits = jv::json_value_get(entry, c"edits".as_ptr());
+            let td = member(entry, c"textDocument");
+            let edits = member(entry, c"edits");
             if td.is_null() || edits.is_null() {
                 continue;
             }
             append_uri_edits(ws, dup_member(td, c"uri"), edits);
         }
     } else {
-        let changes = jv::json_value_get(result, c"changes".as_ptr());
+        let changes = member(result, c"changes");
         if !changes.is_null() && kind(changes) == jv::OBJECT {
-            for i in 0..jv::json_value_get_length(changes) {
-                let arr = jv::json_value_get_item(changes, i);
-                append_uri_edits(ws, jv::json_value_dup_key(arr), arr);
+            for i in 0..len(changes) {
+                let arr = item(changes, i);
+                append_uri_edits(ws, dup_key(arr), arr);
             }
         }
     }

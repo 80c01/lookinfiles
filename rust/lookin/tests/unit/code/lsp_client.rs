@@ -13,7 +13,7 @@ use lookin::code::lsp_protocol::{
     lsp_parse_workspace_edit, lsp_workspace_edit_free, LspCompletionItem, LspFileEdits, LspLocation, LspMessage,
     LspSymbol, LspTextEdit,
 };
-use lookin::formats::json_view::json_value_dup_string;
+use lookin::formats::json_view::JsonValue;
 use lookin::glib::{ptr_array_items, GPtrArray};
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::ptr::{null, null_mut};
@@ -195,7 +195,7 @@ unsafe extern "C" fn on_executed(_client: *mut LspClient, msg: *const LspMessage
         ctx.failures += 1;
         return;
     }
-    ctx.last = owned(json_value_dup_string((*msg).result));
+    ctx.last = (*msg).result.as_ref().and_then(JsonValue::string).map(|v| String::from_utf8(v).unwrap());
     ctx.answers += 1;
 }
 

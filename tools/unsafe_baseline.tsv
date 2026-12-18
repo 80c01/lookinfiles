@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	16337	29600	5454	0	0	262
+# total	16298	29546	5443	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -72,14 +72,14 @@ rust/lookin/src/code/code_scan_tex.rs	10	9	3	0	0	0
 rust/lookin/src/code/code_symbols.rs	29	92	20	0	0	4
 rust/lookin/src/code/code_workspace_symbols.rs	32	120	21	0	0	1
 rust/lookin/src/code/fold_ranges.rs	8	17	7	0	0	0
-rust/lookin/src/code/lsp_actions.rs	19	43	11	0	0	0
+rust/lookin/src/code/lsp_actions.rs	15	39	11	0	0	0
 rust/lookin/src/code/lsp_client.rs	38	204	28	0	0	0
 rust/lookin/src/code/lsp_config.rs	6	35	4	0	0	0
 rust/lookin/src/code/lsp_edit.rs	4	16	2	0	0	0
 rust/lookin/src/code/lsp_fold.rs	2	4	2	0	0	0
 rust/lookin/src/code/lsp_highlight.rs	1	2	1	0	0	0
-rust/lookin/src/code/lsp_protocol.rs	33	90	27	0	0	0
-rust/lookin/src/code/lsp_protocol_parse.rs	43	98	28	0	0	0
+rust/lookin/src/code/lsp_protocol.rs	32	90	27	0	0	0
+rust/lookin/src/code/lsp_protocol_parse.rs	36	85	28	0	0	0
 rust/lookin/src/code/lsp_selection.rs	2	4	2	0	0	0
 rust/lookin/src/code/selection_ranges.rs	3	7	2	0	0	0
 rust/lookin/src/core/app_events.rs	12	20	10	0	0	0
@@ -123,7 +123,7 @@ rust/lookin/src/core/vfs_cache.rs	3	3	0	0	0	0
 rust/lookin/src/core/vfs_watch.rs	1	0	0	0	0	0
 rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
 rust/lookin/src/debug/dap_client.rs	24	142	16	0	0	0
-rust/lookin/src/debug/dap_protocol.rs	37	103	32	0	0	0
+rust/lookin/src/debug/dap_protocol.rs	30	94	32	0	0	0
 rust/lookin/src/debug/debug_config.rs	12	100	11	0	0	0
 rust/lookin/src/debug/debug_config_view.rs	36	114	17	0	0	1
 rust/lookin/src/debug/debug_launch.rs	18	55	9	0	0	0
@@ -192,7 +192,6 @@ rust/lookin/src/explorer/trash_restore.rs	1	0	0	0	0	0
 rust/lookin/src/explorer/tree_nav.rs	24	28	19	0	0	0
 rust/lookin/src/formats/archive_extract.rs	5	23	0	0	0	0
 rust/lookin/src/formats/archive_listing_libarchive.rs	6	33	0	0	0	0
-rust/lookin/src/formats/json_view.rs	14	28	11	0	0	0
 rust/lookin/src/formats/parquet_codec.rs	1	2	0	0	0	0
 rust/lookin/src/formats/sqlite_view.rs	15	31	2	0	0	0
 rust/lookin/src/games/editor_dunnet.rs	12	19	4	0	0	0
@@ -238,7 +237,7 @@ rust/lookin/src/glib.rs	126	414	12	0	0	0
 rust/lookin/src/gtk_glue.rs	12	12	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	12	33	9	0	0	0
 rust/lookin/src/jupyter/ipynb_complete.rs	32	79	16	0	0	0
-rust/lookin/src/jupyter/ipynb_doc.rs	47	87	36	0	0	0
+rust/lookin/src/jupyter/ipynb_doc.rs	45	87	36	0	0	0
 rust/lookin/src/jupyter/ipynb_fold.rs	30	56	15	0	0	0
 rust/lookin/src/jupyter/ipynb_menu.rs	20	46	16	0	0	1
 rust/lookin/src/jupyter/ipynb_outline.rs	7	17	5	0	0	0
@@ -464,14 +463,14 @@ rust/lookin/tests/unit/code/code_symbols.rs	17	16	1	0	0	0
 rust/lookin/tests/unit/code/code_tags.rs	2	8	0	0	0	0
 rust/lookin/tests/unit/code/code_workspace_symbols.rs	16	14	0	0	0	0
 rust/lookin/tests/unit/code/fold_ranges.rs	7	3	0	0	0	0
-rust/lookin/tests/unit/code/lsp_actions.rs	11	13	0	0	0	0
+rust/lookin/tests/unit/code/lsp_actions.rs	10	13	0	0	0	0
 rust/lookin/tests/unit/code/lsp_client.rs	24	46	11	0	0	0
 rust/lookin/tests/unit/code/lsp_config.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/code/lsp_edit.rs	6	10	1	0	0	0
-rust/lookin/tests/unit/code/lsp_fold.rs	5	2	0	0	0	0
-rust/lookin/tests/unit/code/lsp_highlight.rs	4	2	0	0	0	0
+rust/lookin/tests/unit/code/lsp_fold.rs	4	2	0	0	0	0
+rust/lookin/tests/unit/code/lsp_highlight.rs	3	2	0	0	0	0
 rust/lookin/tests/unit/code/lsp_protocol.rs	19	7	0	0	0	0
-rust/lookin/tests/unit/code/lsp_selection.rs	5	2	0	0	0	0
+rust/lookin/tests/unit/code/lsp_selection.rs	4	2	0	0	0	0
 rust/lookin/tests/unit/code/selection_ranges.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/app_events.rs	17	11	5	0	0	0
 rust/lookin/tests/unit/core/app_paths.rs	1	0	0	0	0	0

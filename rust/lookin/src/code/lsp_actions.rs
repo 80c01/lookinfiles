@@ -3,7 +3,7 @@
 use crate::code::lsp_protocol::lsp_parse_workspace_edit;
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 use crate::code::lsp_protocol::{lsp_json_append_string, lsp_path_to_uri, lsp_text_edit_free, lsp_workspace_edit_free};
 
@@ -152,30 +152,39 @@ pub unsafe extern "C" fn lsp_params_execute_command(command: *const c_char, argu
 
 // --- Results ---
 
-unsafe fn is_type(v: *const JsonValue, ty: c_int) -> bool {
-    !v.is_null() && jv::json_value_get_type(v) == ty
+type J<'a> = Option<&'a JsonValue>;
+
+fn is_type(v: J, ty: c_int) -> bool {
+    v.is_some_and(|v| v.kind() == ty)
+}
+
+fn get<'a>(obj: J<'a>, key: &[u8]) -> J<'a> {
+    obj.and_then(|o| o.get(key))
 }
 
 /// The string member key of obj (newly allocated), or NULL
-unsafe fn dup_string(obj: *const JsonValue, key: &CStr) -> *mut c_char {
-    let v = jv::member(obj, key);
-    if is_type(v, jv::STRING) {
-        jv::json_value_dup_string(v)
-    } else {
-        null_mut()
+fn dup_string(obj: J, key: &[u8]) -> *mut c_char {
+    match get(obj, key) {
+        Some(v) if v.kind() == jv::STRING => v.string().map_or(null_mut(), |s| strdup(&s)),
+        _ => null_mut(),
     }
 }
 
-unsafe fn is_true(v: *const JsonValue) -> bool {
-    is_type(v, jv::KEYWORD) && glib::take(jv::json_value_dup_string(v)).as_deref() == Some(b"true")
+fn is_true(v: J) -> bool {
+    is_type(v, jv::KEYWORD) && v.and_then(JsonValue::string).as_deref() == Some(b"true")
 }
 
-unsafe fn read_position(pos: *const JsonValue) -> Option<(c_int, c_int)> {
-    let (l, c) = (jv::member(pos, c"line"), jv::member(pos, c"character"));
-    if !is_type(l, jv::NUMBER) || !is_type(c, jv::NUMBER) {
+fn read_position(pos: J) -> Option<(c_int, c_int)> {
+    let (l, c) = (get(pos, b"line")?, get(pos, b"character")?);
+    if l.kind() != jv::NUMBER || c.kind() != jv::NUMBER {
         return None;
     }
-    Some((glib::c_int_of(jv::json_value_get_number(l)), glib::c_int_of(jv::json_value_get_number(c))))
+    Some((glib::c_int_of(l.number()), glib::c_int_of(c.number())))
+}
+
+/// The pointer of a value for the C-shaped parsers (NULL for none)
+fn ptr(v: J) -> *const JsonValue {
+    v.map_or(std::ptr::null(), |v| v)
 }
 
 unsafe extern "C" fn text_edit_free(p: *mut c_void) {
@@ -185,18 +194,13 @@ unsafe extern "C" fn text_edit_free(p: *mut c_void) {
 /// # Safety
 /// `result` is NULL or a JsonValue.
 pub unsafe extern "C" fn lsp_parse_text_edits(result: *const JsonValue) -> *mut GPtrArray {
-    if !is_type(result, jv::ARRAY) {
-        return null_mut();
-    }
+    let Some(result) = result.as_ref().filter(|r| r.kind() == jv::ARRAY) else { return null_mut() };
     let out = glib::g_ptr_array_new_with_free_func(Some(text_edit_free));
-    for i in 0..jv::json_value_get_length(result) {
-        let item = jv::json_value_get_item(result, i);
-        let range = if is_type(item, jv::OBJECT) { jv::json_value_get(item, c"range".as_ptr()) } else { std::ptr::null() };
-        if range.is_null() {
-            continue;
-        }
-        let (Some((sl, sc)), Some((el, ec))) = (read_position(jv::json_value_get(range, c"start".as_ptr())), read_position(jv::json_value_get(range, c"end".as_ptr()))) else { continue };
-        let mut text = dup_string(item, c"newText");
+    for i in 0..result.len() {
+        let item = result.item(i);
+        let Some(range) = get(item, b"range") else { continue };
+        let (Some((sl, sc)), Some((el, ec))) = (read_position(range.get(b"start")), read_position(range.get(b"end"))) else { continue };
+        let mut text = dup_string(item, b"newText");
         if text.is_null() {
             text = strdup(b"");
         }
@@ -208,48 +212,47 @@ pub unsafe extern "C" fn lsp_parse_text_edits(result: *const JsonValue) -> *mut 
 }
 
 /// A Command ({title, command, arguments}) into action
-unsafe fn read_command(a: &mut LspCodeAction, cmd: *const JsonValue) {
-    let name = dup_string(cmd, c"command");
+unsafe fn read_command(a: &mut LspCodeAction, cmd: J) {
+    let name = dup_string(cmd, b"command");
     if name.is_null() {
         return;
     }
     glib::g_free(a.command.cast());
     a.command = name;
-    let args = jv::json_value_get(cmd, c"arguments".as_ptr());
+    let args = get(cmd, b"arguments").filter(|v| v.kind() == jv::ARRAY);
     glib::g_free(a.arguments.cast());
-    a.arguments = if is_type(args, jv::ARRAY) { jv::json_value_to_json(args) } else { null_mut() };
+    a.arguments = args.map_or(null_mut(), |v| strdup(&v.to_json()));
 }
 
 /// # Safety
 /// `item` is NULL or a JsonValue.
 pub unsafe extern "C" fn lsp_parse_code_action(item: *const JsonValue) -> *mut LspCodeAction {
-    if !is_type(item, jv::OBJECT) {
-        return null_mut();
-    }
-    let title = dup_string(item, c"title");
+    let Some(obj) = item.as_ref().filter(|i| i.kind() == jv::OBJECT) else { return null_mut() };
+    let item = Some(obj);
+    let title = dup_string(item, b"title");
     if title.is_null() {
         return null_mut();
     }
     let ap = glib::g_malloc0(std::mem::size_of::<LspCodeAction>()) as *mut LspCodeAction;
     let a = &mut *ap;
     a.title = title;
-    a.json = jv::json_value_to_json(item);
-    let command = jv::json_value_get(item, c"command".as_ptr());
+    a.json = strdup(&obj.to_json());
+    let command = get(item, b"command");
     if is_type(command, jv::STRING) {
         // A bare Command
         read_command(a, item);
         return ap;
     }
-    a.kind = dup_string(item, c"kind");
-    a.preferred = is_true(jv::json_value_get(item, c"isPreferred".as_ptr())) as Gboolean;
-    let disabled = jv::json_value_get(item, c"disabled".as_ptr());
+    a.kind = dup_string(item, b"kind");
+    a.preferred = is_true(get(item, b"isPreferred")) as Gboolean;
+    let disabled = get(item, b"disabled");
     if is_type(disabled, jv::OBJECT) {
-        a.disabled = dup_string(disabled, c"reason");
+        a.disabled = dup_string(disabled, b"reason");
         if a.disabled.is_null() {
             a.disabled = strdup(b"");
         }
     }
-    a.edit = lsp_parse_workspace_edit(jv::json_value_get(item, c"edit".as_ptr())).cast();
+    a.edit = lsp_parse_workspace_edit(ptr(get(item, b"edit"))).cast();
     if is_type(command, jv::OBJECT) {
         read_command(a, command);
     }
@@ -277,12 +280,10 @@ unsafe extern "C" fn free_action(p: *mut c_void) {
 /// # Safety
 /// `result` is NULL or a JsonValue.
 pub unsafe extern "C" fn lsp_parse_code_actions(result: *const JsonValue) -> *mut GPtrArray {
-    if !is_type(result, jv::ARRAY) {
-        return null_mut();
-    }
+    let Some(result) = result.as_ref().filter(|r| r.kind() == jv::ARRAY) else { return null_mut() };
     let mut groups: [Vec<*mut LspCodeAction>; 4] = Default::default();
-    for i in 0..jv::json_value_get_length(result) {
-        let a = lsp_parse_code_action(jv::json_value_get_item(result, i));
+    for i in 0..result.len() {
+        let a = lsp_parse_code_action(ptr(result.item(i)));
         if !a.is_null() {
             groups[rank(&*a)].push(a);
         }
@@ -297,8 +298,9 @@ pub unsafe extern "C" fn lsp_parse_code_actions(result: *const JsonValue) -> *mu
 /// # Safety
 /// `params` is NULL or a JsonValue.
 pub unsafe extern "C" fn lsp_parse_apply_edit(params: *const JsonValue) -> *mut c_void {
+    let params = params.as_ref();
     if is_type(params, jv::OBJECT) {
-        lsp_parse_workspace_edit(jv::json_value_get(params, c"edit".as_ptr())).cast()
+        lsp_parse_workspace_edit(ptr(get(params, b"edit"))).cast()
     } else {
         null_mut()
     }

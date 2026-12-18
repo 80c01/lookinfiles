@@ -30,7 +30,7 @@ use lookin::code::code_intel::{
 use lookin::code::lsp_protocol::{LspDiagnostic, LspLocation};
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::EDITOR_MODE_ORGMODE;
-use lookin::formats::json_view::{json_value_to_json, JsonValue};
+use lookin::formats::json_view::JsonValue;
 use glib::ffi::GPtrArray;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void};
@@ -167,7 +167,7 @@ unsafe extern "C" fn on_completion(_app: *mut AppData, _tab: *mut EditorTab, _li
 
 unsafe extern "C" fn on_result(_app: *mut AppData, _tab: *mut EditorTab, result: *const JsonValue, utf8: c_int,
                                data: *mut c_void) {
-    let json = if result.is_null() { "NULL".to_string() } else { owned(json_value_to_json(result)).unwrap() };
+    let json = result.as_ref().map_or_else(|| "NULL".to_string(), |r| String::from_utf8(r.to_json()).unwrap());
     calls_push(&format!("[result {} u{utf8} {json}]", data as usize as i32));
 }
 

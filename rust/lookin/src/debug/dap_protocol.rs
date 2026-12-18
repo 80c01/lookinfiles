@@ -196,46 +196,43 @@ pub extern "C" fn dap_args_disconnect(terminate: Gboolean) -> *mut c_char {
 
 // --- Incoming ---
 
-unsafe fn is_type(v: *const JsonValue, kind: c_int) -> bool {
-    !v.is_null() && jv::json_value_get_type(v) == kind
+type J<'a> = Option<&'a JsonValue>;
+
+fn is_type(v: J, kind: c_int) -> bool {
+    v.is_some_and(|v| v.kind() == kind)
 }
 
-/// obj.key (NULL when obj is NULL or not an object)
-unsafe fn get(obj: *const JsonValue, key: &CStr) -> *const JsonValue {
-    jv::json_value_get(obj, key.as_ptr())
+/// obj.key (None when obj is None or not an object)
+fn get<'a>(obj: J<'a>, key: &CStr) -> J<'a> {
+    obj.and_then(|o| o.get(key.to_bytes()))
 }
 
-unsafe fn dup_string(obj: *const JsonValue, key: &CStr) -> *mut c_char {
-    let v = get(obj, key);
-    if is_type(v, jv::STRING) {
-        jv::json_value_dup_string(v)
-    } else {
-        null_mut()
+fn dup_string(obj: J, key: &CStr) -> *mut c_char {
+    match get(obj, key) {
+        Some(v) if v.kind() == jv::STRING => v.string().map_or(null_mut(), |s| strdup(&s)),
+        _ => null_mut(),
     }
 }
 
 /// A string, or the raw text of a number or keyword (a value printed by
 /// some adapters as a number)
-unsafe fn dup_text(obj: *const JsonValue, key: &CStr) -> *mut c_char {
-    let v = get(obj, key);
-    if v.is_null() || is_type(v, jv::OBJECT) || is_type(v, jv::ARRAY) {
-        return null_mut();
-    }
-    jv::json_value_dup_string(v)
-}
-
-unsafe fn get_int(obj: *const JsonValue, key: &CStr, fallback: i64) -> i64 {
-    let v = get(obj, key);
-    if is_type(v, jv::NUMBER) {
-        c_i64_of(jv::json_value_get_number(v))
-    } else {
-        fallback
+fn dup_text(obj: J, key: &CStr) -> *mut c_char {
+    match get(obj, key) {
+        Some(v) if v.kind() != jv::OBJECT && v.kind() != jv::ARRAY => v.string().map_or(null_mut(), |s| strdup(&s)),
+        _ => null_mut(),
     }
 }
 
-unsafe fn get_bool(obj: *const JsonValue, key: &CStr) -> Gboolean {
+fn get_int(obj: J, key: &CStr, fallback: i64) -> i64 {
+    match get(obj, key) {
+        Some(v) if v.kind() == jv::NUMBER => c_i64_of(v.number()),
+        _ => fallback,
+    }
+}
+
+fn get_bool(obj: J, key: &CStr) -> Gboolean {
     let v = get(obj, key);
-    (is_type(v, jv::KEYWORD) && glib::take(jv::json_value_dup_string(v)).as_deref() == Some(b"true")) as Gboolean
+    (is_type(v, jv::KEYWORD) && v.and_then(JsonValue::string).as_deref() == Some(b"true")) as Gboolean
 }
 
 /// # Safety
@@ -244,19 +241,19 @@ pub unsafe extern "C" fn dap_message_parse(body: *mut c_char, len: usize) -> *mu
     if body.is_null() {
         return null_mut();
     }
-    let root = jv::json_value_parse(body, len, null_mut());
-    if root.is_null() || !is_type(root, jv::OBJECT) {
-        if !root.is_null() {
-            jv::json_value_free(root);
-        }
+    let parsed = JsonValue::parse(std::slice::from_raw_parts(body.cast::<u8>(), len)).ok();
+    let Some(root_box) = parsed.filter(|r| r.kind() == jv::OBJECT) else {
         glib::g_free(body.cast());
         return null_mut();
-    }
-    let kind = glib::take(dup_string(root, c"type"));
+    };
+    let root = Box::into_raw(root_box);
+    let rootj: J = root.as_ref();
+    let kind = glib::take(dup_string(rootj, c"type"));
     let m = glib::g_malloc0(std::mem::size_of::<DapMessage>()) as *mut DapMessage;
     let msg = &mut *m;
     msg.text = body;
     msg.root = root;
+    let root = rootj;
     msg.seq = get_int(root, c"seq", 0);
     match kind.as_deref() {
         Some(b"response") => {
@@ -266,7 +263,7 @@ pub unsafe extern "C" fn dap_message_parse(body: *mut c_char, len: usize) -> *mu
             msg.command = dup_string(root, c"command");
             msg.message = dup_string(root, c"message");
             let err = get(get(root, c"body"), c"error");
-            if msg.success == 0 && !err.is_null() {
+            if msg.success == 0 && err.is_some() {
                 // A richer message: body.error.format
                 let format = dup_string(err, c"format");
                 if !format.is_null() {
@@ -274,17 +271,17 @@ pub unsafe extern "C" fn dap_message_parse(body: *mut c_char, len: usize) -> *mu
                     msg.message = format;
                 }
             }
-            msg.body = get(root, c"body");
+            msg.body = get(root, c"body").map_or(null(), |v| v);
         }
         Some(b"event") => {
             msg.kind = MSG_EVENT;
             msg.event = dup_string(root, c"event");
-            msg.body = get(root, c"body");
+            msg.body = get(root, c"body").map_or(null(), |v| v);
         }
         Some(b"request") => {
             msg.kind = MSG_REQUEST;
             msg.command = dup_string(root, c"command");
-            msg.arguments = get(root, c"arguments");
+            msg.arguments = get(root, c"arguments").map_or(null(), |v| v);
         }
         _ => {
             dap_message_free(m);
@@ -299,7 +296,7 @@ pub unsafe extern "C" fn dap_message_parse(body: *mut c_char, len: usize) -> *mu
 pub unsafe extern "C" fn dap_message_free(msg: *mut DapMessage) {
     let Some(m) = msg.as_ref() else { return };
     if !m.root.is_null() {
-        jv::json_value_free(m.root);
+        drop(Box::from_raw(m.root));
     }
     for p in [m.text, m.command, m.event, m.message] {
         glib::g_free(p.cast());
@@ -310,6 +307,7 @@ pub unsafe extern "C" fn dap_message_free(msg: *mut DapMessage) {
 /// # Safety
 /// `body` is NULL or a JsonValue; `out` a DapCapabilities.
 pub unsafe extern "C" fn dap_parse_capabilities(body: *const JsonValue, out: *mut DapCapabilities) {
+    let body: J = body.as_ref();
     let out = &mut *out;
     out.configuration_done = get_bool(body, c"supportsConfigurationDoneRequest");
     out.conditional_breakpoints = get_bool(body, c"supportsConditionalBreakpoints");
@@ -364,12 +362,9 @@ pub unsafe extern "C" fn dap_stopped_clear(s: *mut DapStopped) {
 
 /// The items of body.key, an array (empty when none), or None when there
 /// is no such array
-unsafe fn list_of(body: *const JsonValue, key: &CStr) -> Option<Vec<*const JsonValue>> {
-    let v = get(body, key);
-    if !is_type(v, jv::ARRAY) {
-        return None;
-    }
-    Some((0..jv::json_value_get_length(v)).map(|i| jv::json_value_get_item(v, i)).collect())
+fn list_of<'a>(body: J<'a>, key: &CStr) -> Option<Vec<J<'a>>> {
+    let v = get(body, key).filter(|v| v.kind() == jv::ARRAY)?;
+    Some((0..v.len()).map(|i| v.item(i)).collect())
 }
 
 /// A zeroed T from g_malloc0()
@@ -402,6 +397,7 @@ unsafe extern "C" fn variable_free_notify(p: *mut c_void) {
 /// # Safety
 /// `body` is NULL or a JsonValue.
 pub unsafe extern "C" fn dap_parse_threads(body: *const JsonValue) -> *mut GPtrArray {
+    let body: J = body.as_ref();
     let Some(list) = list_of(body, c"threads") else { return null_mut() };
     let items: Vec<*mut DapThread> = list
         .into_iter()
@@ -421,6 +417,7 @@ pub unsafe extern "C" fn dap_parse_threads(body: *const JsonValue) -> *mut GPtrA
 /// # Safety
 /// `body` is NULL or a JsonValue.
 pub unsafe extern "C" fn dap_parse_stack(body: *const JsonValue) -> *mut GPtrArray {
+    let body: J = body.as_ref();
     let Some(list) = list_of(body, c"stackFrames") else { return null_mut() };
     let items: Vec<*mut DapFrame> = list
         .into_iter()
@@ -440,6 +437,7 @@ pub unsafe extern "C" fn dap_parse_stack(body: *const JsonValue) -> *mut GPtrArr
 /// # Safety
 /// `body` is NULL or a JsonValue.
 pub unsafe extern "C" fn dap_parse_scopes(body: *const JsonValue) -> *mut GPtrArray {
+    let body: J = body.as_ref();
     let Some(list) = list_of(body, c"scopes") else { return null_mut() };
     let items: Vec<*mut DapScope> = list
         .into_iter()
@@ -457,6 +455,7 @@ pub unsafe extern "C" fn dap_parse_scopes(body: *const JsonValue) -> *mut GPtrAr
 /// # Safety
 /// `body` is NULL or a JsonValue.
 pub unsafe extern "C" fn dap_parse_variables(body: *const JsonValue) -> *mut GPtrArray {
+    let body: J = body.as_ref();
     let Some(list) = list_of(body, c"variables") else { return null_mut() };
     let items: Vec<*mut DapVariable> = list
         .into_iter()
@@ -475,6 +474,7 @@ pub unsafe extern "C" fn dap_parse_variables(body: *const JsonValue) -> *mut GPt
 /// # Safety
 /// `body` is NULL or a JsonValue; `lines` NULL or a GArray location.
 pub unsafe extern "C" fn dap_parse_breakpoints(body: *const JsonValue, lines: *mut *mut GArray) -> *mut GArray {
+    let body: J = body.as_ref();
     let list = list_of(body, c"breakpoints").unwrap_or_default();
     if !lines.is_null() {
         *lines = g_array_new(0, 1, std::mem::size_of::<c_int>() as u32);
@@ -494,6 +494,7 @@ pub unsafe extern "C" fn dap_parse_breakpoints(body: *const JsonValue, lines: *m
 /// # Safety
 /// `body` is NULL or a JsonValue; `reference` NULL or a number location.
 pub unsafe extern "C" fn dap_parse_evaluate(body: *const JsonValue, reference: *mut i64) -> *mut c_char {
+    let body: J = body.as_ref();
     if !reference.is_null() {
         *reference = get_int(body, c"variablesReference", 0);
     }
@@ -503,6 +504,7 @@ pub unsafe extern "C" fn dap_parse_evaluate(body: *const JsonValue, reference: *
 /// # Safety
 /// `body` is NULL or a JsonValue; `out` a DapStopped.
 pub unsafe extern "C" fn dap_parse_stopped(body: *const JsonValue, out: *mut DapStopped) -> Gboolean {
+    let body: J = body.as_ref();
     let out = &mut *out;
     *out = DapStopped { reason: null_mut(), text: null_mut(), thread_id: 0, all_threads: 0 };
     if !is_type(body, jv::OBJECT) {
@@ -521,6 +523,7 @@ pub unsafe extern "C" fn dap_parse_stopped(body: *const JsonValue, out: *mut Dap
 /// # Safety
 /// `body` is NULL or a JsonValue; `category` NULL or a string location.
 pub unsafe extern "C" fn dap_parse_output(body: *const JsonValue, category: *mut *mut c_char) -> *mut c_char {
+    let body: J = body.as_ref();
     if !category.is_null() {
         *category = dup_string(body, c"category");
     }
@@ -530,13 +533,15 @@ pub unsafe extern "C" fn dap_parse_output(body: *const JsonValue, category: *mut
 /// # Safety
 /// `body` is NULL or a JsonValue.
 pub unsafe extern "C" fn dap_parse_exited(body: *const JsonValue) -> c_int {
+    let body: J = body.as_ref();
     get_int(body, c"exitCode", -1) as c_int
 }
 
 /// # Safety
 /// `body` is NULL or a JsonValue; the others are locations.
 pub unsafe extern "C" fn dap_parse_breakpoint_event(body: *const JsonValue, verified: *mut Gboolean, line: *mut c_int, path: *mut *mut c_char) -> Gboolean {
-    let bp = if body.is_null() { null() } else { get(body, c"breakpoint") };
+    let body: J = body.as_ref();
+    let bp = get(body, c"breakpoint");
     if !is_type(bp, jv::OBJECT) {
         return 0;
     }

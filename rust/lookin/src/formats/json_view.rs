@@ -1,15 +1,14 @@
 //! JSON pretty-printing for the preview (formats/json_view.rs), and the
 //! JSON values the protocols read (LSP, DAP, Jupyter). The parser and the
-//! printer are safe Rust; the json_value_* functions at the end are the
-//! C-shaped API of the modules not moved yet, small wrappers of the safe
-//! methods of JsonValue.
+//! printer are safe Rust.
+
+#![forbid(unsafe_code)]
 
 use crate::preview::preview_doc::{self as pd, count_text, fold_is_folded, DocWriter, OwnedDoc, PreviewFold};
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::gettext::{ntr, tr};
 use crate::glib;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_uint, CStr};
 use std::sync::Arc;
 
 /// Most lines written; the rest is replaced by a note
@@ -996,113 +995,6 @@ fn append_json(out: &mut Vec<u8>, v: &JsonValue) {
             }
         }
     }
-}
-
-// --- The C-shaped API of the modules not moved yet ---
-
-/// The bytes of a pointer and a length (none for NULL)
-///
-/// # Safety
-/// `text` is NULL or holds len bytes.
-unsafe fn text_slice<'a>(text: *const c_char, len: usize) -> &'a [u8] {
-    if text.is_null() || len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(text.cast(), len)
-    }
-}
-
-/// # Safety
-/// `text` holds len bytes (copied); `error` is NULL or a GError location.
-pub unsafe extern "C" fn json_value_parse(text: *const c_char, len: usize, error: *mut *mut c_void) -> *mut JsonValue {
-    match JsonValue::parse(text_slice(text, len)) {
-        Ok(v) => Box::into_raw(v),
-        Err(message) => {
-            glib::set_gerror(error, glib::io_error(gtk4::gio::IOErrorEnum::InvalidData, &message));
-            null_mut()
-        }
-    }
-}
-
-/// # Safety
-/// `value` is NULL or from json_value_parse().
-pub unsafe extern "C" fn json_value_free(value: *mut JsonValue) {
-    if !value.is_null() {
-        drop(Box::from_raw(value));
-    }
-}
-
-/// # Safety
-/// `value` is a JsonValue (C crashed on NULL: KEYWORD here).
-pub unsafe extern "C" fn json_value_get_type(value: *const JsonValue) -> c_int {
-    value.as_ref().map_or(KEYWORD, JsonValue::kind)
-}
-
-/// # Safety
-/// `value` is NULL or a JsonValue; `key` NULL or a C string.
-pub unsafe extern "C" fn json_value_get(value: *const JsonValue, key: *const c_char) -> *const JsonValue {
-    match (value.as_ref(), glib::cstr(key)) {
-        (Some(v), Some(key)) => v.get(key).map_or(null(), |c| c as *const JsonValue),
-        _ => null(),
-    }
-}
-
-/// # Safety
-/// `value` is NULL or a JsonValue.
-pub unsafe extern "C" fn json_value_get_length(value: *const JsonValue) -> c_uint {
-    value.as_ref().map_or(0, |v| v.len() as c_uint)
-}
-
-/// # Safety
-/// `value` is NULL or a JsonValue.
-pub unsafe extern "C" fn json_value_get_item(value: *const JsonValue, index: c_uint) -> *const JsonValue {
-    value.as_ref().and_then(|v| v.item(index as usize)).map_or(null(), |c| c as *const JsonValue)
-}
-
-/// # Safety
-/// `member` is NULL or a JsonValue.
-pub unsafe extern "C" fn json_value_dup_key(member: *const JsonValue) -> *mut c_char {
-    member.as_ref().and_then(JsonValue::key_text).map_or(null_mut(), |k| glib::strdup(&k))
-}
-
-/// # Safety
-/// `value` is NULL or a JsonValue.
-pub unsafe extern "C" fn json_value_dup_string(value: *const JsonValue) -> *mut c_char {
-    value.as_ref().and_then(JsonValue::string).map_or(null_mut(), |s| glib::strdup(&s))
-}
-
-/// # Safety
-/// `value` is NULL or a JsonValue.
-pub unsafe extern "C" fn json_value_dup_text(value: *const JsonValue) -> *mut c_char {
-    value.as_ref().and_then(JsonValue::text).map_or(null_mut(), |s| glib::strdup(&s))
-}
-
-/// # Safety
-/// `value` is NULL or a JsonValue.
-pub unsafe extern "C" fn json_value_get_number(value: *const JsonValue) -> f64 {
-    value.as_ref().map_or(0.0, JsonValue::number)
-}
-
-/// The member key of v (NULL when v is NULL or has none)
-///
-/// # Safety
-/// `v` is NULL or a JsonValue.
-pub unsafe fn member(v: *const JsonValue, key: &CStr) -> *const JsonValue {
-    v.as_ref().and_then(|v| v.get(key.to_bytes())).map_or(null(), |c| c as *const JsonValue)
-}
-
-/// A whole number >= 0 member of v, or -1
-///
-/// # Safety
-/// `v` is NULL or a JsonValue.
-pub unsafe fn whole_member(v: *const JsonValue, key: &CStr) -> c_int {
-    v.as_ref().map_or(-1, |v| v.whole_member(key.to_bytes()))
-}
-
-/// # Safety
-/// `value` is NULL or a JsonValue.
-pub unsafe extern "C" fn json_value_to_json(value: *const JsonValue) -> *mut c_char {
-    glib::strdup(&value.as_ref().map_or_else(|| b"null".to_vec(), JsonValue::to_json))
 }
 
 #[cfg(test)]

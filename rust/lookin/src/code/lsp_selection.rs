@@ -33,28 +33,31 @@ pub unsafe extern "C" fn lsp_selection_params(path: *const c_char, line: c_int, 
     strdup(&out)
 }
 
+/// A whole number >= 0 member of v, or -1
+fn whole(v: Option<&JsonValue>, key: &[u8]) -> c_int {
+    v.map_or(-1, |v| v.whole_member(key))
+}
+
 /// # Safety
 /// `result` is NULL or a JsonValue.
 pub unsafe extern "C" fn lsp_selection_parse(result: *const JsonValue) -> *mut GArray {
-    if result.is_null() || jv::json_value_get_type(result) != jv::ARRAY || jv::json_value_get_length(result) == 0 {
-        return null_mut();
-    }
+    let Some(result) = result.as_ref().filter(|r| r.kind() == jv::ARRAY && !r.is_empty()) else { return null_mut() };
     let mut out = Vec::new();
-    let mut sel = jv::json_value_get_item(result, 0);
+    let mut sel = result.item(0);
     let mut depth = 0;
-    while !sel.is_null() && jv::json_value_get_type(sel) == jv::OBJECT && depth < SELECTION_DEPTH_MAX {
-        let range = jv::member(sel, c"range");
-        let (start, end) = (jv::member(range, c"start"), jv::member(range, c"end"));
+    while let Some(cur) = sel.filter(|s| s.kind() == jv::OBJECT && depth < SELECTION_DEPTH_MAX) {
+        let range = cur.get(b"range");
+        let (start, end) = (range.and_then(|r| r.get(b"start")), range.and_then(|r| r.get(b"end")));
         let s = LspSelection {
-            line: jv::whole_member(start, c"line"),
-            column: jv::whole_member(start, c"character"),
-            end_line: jv::whole_member(end, c"line"),
-            end_column: jv::whole_member(end, c"character"),
+            line: whole(start, b"line"),
+            column: whole(start, b"character"),
+            end_line: whole(end, b"line"),
+            end_column: whole(end, b"character"),
         };
         if s.line >= 0 && s.column >= 0 && s.end_line >= 0 && s.end_column >= 0 {
             out.push(s);
         }
-        sel = jv::json_value_get(sel, c"parent".as_ptr());
+        sel = cur.get(b"parent");
         depth += 1;
     }
     if out.is_empty() {
