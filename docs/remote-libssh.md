@@ -389,14 +389,14 @@ Settled here so that every step is written the same way.
   ends (`relay helper:` lines in `LOOKINFILES_SSH_LOG`, an absolute path:
   its current folder may differ), never what goes through.
 - **Tests** (`rust/lookin/tests/unit/core/ssh_relay.rs`, against the libssh test server in
-  `tests/ssh_test_server.h`, which has fixed commands `hello`, `exit42`,
+  `rust/lookin/tests/unit/support/ssh_test_server.rs`, which has fixed commands `hello`, `exit42`,
   `echo`, `flood`, `hang` and a pty shell): frames round-trip, exit status
   passed on, stderr kept apart, ticket used
   twice / expired / wrong refused, ticket file `0600` and gone after use,
   a relay that stops reading does not
   stall another channel of the same link, link lost gives exit 255.
 
-### Tests (`tests/test_ssh_link.c`, `rust/lookin/tests/unit/core/ssh_channel.rs`)
+### Tests (`rust/lookin/tests/unit/core/ssh_link.rs`, `rust/lookin/tests/unit/core/ssh_channel.rs`)
 
 The sandbox has no sshd. libssh ships a server API (`libssh/server.h`): a
 test server on a loopback port with a generated host key, password and

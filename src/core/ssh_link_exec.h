@@ -4,7 +4,8 @@
 /* A remote command run on an `exec` channel of a libssh link (ssh_link.h):
  * no ssh program started, no login of its own. ssh_session.c uses it for
  * ssh_exec_sync() / ssh_exec_async() when the machine has a link. Built
- * only with libssh. GIO only, no widgets; unit-tested with test_ssh_link. */
+ * only with libssh. GIO only, no widgets; unit-tested by the ssh_link suite
+ * (rust/lookin/tests/unit/core/ssh_link.rs). */
 #include "core/ssh_link.h"
 
 #include <gio/gio.h>
