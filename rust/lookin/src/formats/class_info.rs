@@ -1,36 +1,30 @@
 //! Java bytecode (.class): the class, its fields and methods
 //! (formats/class_info.rs)
 
-use crate::preview::preview_doc::{self as pd, PreviewDoc, STYLE_PLAIN};
+#![forbid(unsafe_code)]
+
+use crate::preview::preview_doc::{DocWriter, STYLE_PLAIN};
 use crate::gettext::tr;
-use crate::glib::{self, cstring, strdup, Gboolean, GPtrArray};
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
-use std::ptr::null_mut;
+use crate::glib;
 
 const JAVA_CLASS_MAGIC: u32 = 0xCAFEBABE;
 const MAX_FIELDS_SHOWN: u32 = 200;
 const MAX_METHODS_SHOWN: u32 = 300;
-// GIOErrorEnum
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
-
-/// ClassInfo
-#[repr(C)]
+/// What a class file declares (names with dots: "java.lang.String")
+#[derive(Debug, Default)]
 pub struct ClassInfo {
-    major: u16,
-    minor: u16,
-    access_flags: u16,
-    this_class: *mut c_char,
-    super_class: *mut c_char,
-    interfaces: *mut GPtrArray,
-    source_file: *mut c_char,
-    fields: *mut GPtrArray,
-    methods: *mut GPtrArray,
-}
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_ptr_array_free(array: *mut GPtrArray, free_segment: Gboolean) -> *mut *mut c_void;
+    pub major: u16,
+    pub minor: u16,
+    pub access_flags: u16,
+    pub this_class: Option<Vec<u8>>,
+    /// None for java.lang.Object
+    pub super_class: Option<Vec<u8>>,
+    pub interfaces: Vec<Vec<u8>>,
+    pub source_file: Option<Vec<u8>>,
+    /// "public static final int MAX", at most MAX_FIELDS_SHOWN
+    pub fields: Vec<Vec<u8>>,
+    /// "public int count()", at most MAX_METHODS_SHOWN
+    pub methods: Vec<Vec<u8>>,
 }
 
 struct Reader<'a> {
@@ -212,24 +206,8 @@ fn member_flags(flags: u16) -> Vec<u8> {
     names.iter().filter(|(bit, _)| flags & bit != 0).flat_map(|(_, n)| n.bytes()).collect()
 }
 
-/// # Safety
-/// `info` is NULL or a ClassInfo of class_info_parse().
-pub unsafe extern "C" fn class_info_free(info: *mut ClassInfo) {
-    let Some(i) = info.as_ref() else { return };
-    for p in [i.this_class, i.super_class, i.source_file] {
-        glib::g_free(p.cast());
-    }
-    for a in [i.interfaces, i.fields, i.methods] {
-        if !a.is_null() {
-            g_ptr_array_free(a, 1);
-        }
-    }
-    glib::g_free(info.cast());
-}
-
-unsafe fn fail(error: *mut *mut c_void, message: &[u8]) -> *mut ClassInfo {
-    g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, cstring(message).as_ptr());
-    null_mut()
+fn fail(message: std::ffi::CString) -> Result<ClassInfo, Vec<u8>> {
+    Err(message.into_bytes())
 }
 
 /// The constant pool, None when it is corrupted
@@ -281,55 +259,37 @@ fn read_pool(r: &mut Reader, count: u16) -> Option<Vec<CpEntry>> {
     Some(cp)
 }
 
-/// A GPtrArray of g_malloc'd strings
-unsafe fn string_array(items: &[Vec<u8>]) -> *mut GPtrArray {
-    let a = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-    for s in items {
-        glib::g_ptr_array_add(a, strdup(s).cast());
+/// The class file data, or why it cannot be read
+pub fn class_info_parse(data: &[u8]) -> Result<ClassInfo, Vec<u8>> {
+    if data.len() < 10 {
+        return fail(tr("file too small for Java class"));
     }
-    a
-}
-
-/// # Safety
-/// `data` is NULL or len bytes; `error` NULL or a GError location.
-pub unsafe extern "C" fn class_info_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut ClassInfo {
-    if data.is_null() || len < 10 {
-        return fail(error, tr("file too small for Java class").as_bytes());
-    }
-    let mut r = Reader { data: std::slice::from_raw_parts(data, len), pos: 0 };
+    let mut r = Reader { data, pos: 0 };
     let magic = r.u32().unwrap_or(0);
     if magic != JAVA_CLASS_MAGIC {
-        let msg = glib::take(glib::g_strdup_printf(tr("not a Java class (bad magic 0x%08X)").as_ptr(), magic as c_uint)).unwrap_or_default();
-        return fail(error, &msg);
+        return Err(glib::printf_u(&tr("not a Java class (bad magic 0x%08X)"), &[magic]));
     }
-    let (Some(minor), Some(major)) = (r.u16(), r.u16()) else { return fail(error, tr("truncated class header").as_bytes()) };
+    let (Some(minor), Some(major)) = (r.u16(), r.u16()) else { return fail(tr("truncated class header")) };
     let cp_count = r.u16().unwrap_or(0);
     if cp_count == 0 {
-        return fail(error, tr("invalid constant pool count").as_bytes());
+        return fail(tr("invalid constant pool count"));
     }
-    let Some(cp) = read_pool(&mut r, cp_count) else { return fail(error, tr("corrupted constant pool").as_bytes()) };
+    let Some(cp) = read_pool(&mut r, cp_count) else { return fail(tr("corrupted constant pool")) };
     let (Some(access_flags), Some(this_idx), Some(super_idx), Some(interfaces_count)) = (r.u16(), r.u16(), r.u16(), r.u16()) else {
-        return fail(error, tr("truncated class declaration").as_bytes());
+        return fail(tr("truncated class declaration"));
     };
-    let info = &mut *(glib::g_malloc0(std::mem::size_of::<ClassInfo>()) as *mut ClassInfo);
-    info.major = major;
-    info.minor = minor;
-    info.access_flags = access_flags;
-    info.this_class = cp_class_name(&cp, this_idx).map_or(null_mut(), |n| strdup(&class_name(n)));
-    if let Some(s) = cp_class_name(&cp, super_idx).filter(|s| *s != b"java/lang/Object") {
-        info.super_class = strdup(&class_name(s));
-    }
-    let mut interfaces = Vec::new();
+    let mut info = ClassInfo { major, minor, access_flags, ..ClassInfo::default() };
+    info.this_class = cp_class_name(&cp, this_idx).map(class_name);
+    info.super_class = cp_class_name(&cp, super_idx).filter(|s| *s != b"java/lang/Object").map(class_name);
     for _ in 0..interfaces_count {
         if let Some(idx) = r.u16() {
             if let Some(n) = cp_class_name(&cp, idx) {
-                interfaces.push(class_name(n));
+                info.interfaces.push(class_name(n));
             }
         }
     }
-    info.interfaces = string_array(&interfaces);
     // Fields
-    let mut fields = Vec::new();
+    let fields = &mut info.fields;
     if let Some(count) = r.u16() {
         let mut i = 0;
         while i < count && r.more() {
@@ -344,9 +304,8 @@ pub unsafe extern "C" fn class_info_parse(data: *const u8, len: usize, error: *m
             i += 1;
         }
     }
-    info.fields = string_array(&fields);
     // Methods
-    let mut methods = Vec::new();
+    let methods = &mut info.methods;
     if let Some(count) = r.u16() {
         let mut i = 0;
         while i < count && r.more() {
@@ -360,7 +319,6 @@ pub unsafe extern "C" fn class_info_parse(data: *const u8, len: usize, error: *m
             i += 1;
         }
     }
-    info.methods = string_array(&methods);
     // Attributes (look for SourceFile)
     if let Some(count) = r.u16() {
         let mut a = 0;
@@ -368,8 +326,7 @@ pub unsafe extern "C" fn class_info_parse(data: *const u8, len: usize, error: *m
             let (Some(name), Some(alen)) = (r.u16(), r.u32()) else { break };
             if cp_utf8(&cp, name) == Some(b"SourceFile") && alen == 2 {
                 if let Some(sidx) = r.u16() {
-                    glib::g_free(info.source_file.cast());
-                    info.source_file = cp_utf8(&cp, sidx).map_or(null_mut(), strdup);
+                    info.source_file = cp_utf8(&cp, sidx).map(<[u8]>::to_vec);
                 }
             } else if !r.skip(alen as usize) {
                 break;
@@ -377,49 +334,39 @@ pub unsafe extern "C" fn class_info_parse(data: *const u8, len: usize, error: *m
             a += 1;
         }
     }
-    info
+    Ok(info)
 }
 
-/// # Safety
-/// `doc` is a PreviewDoc; `data` NULL or len bytes; `error` NULL or a
-/// GError location.
-pub unsafe extern "C" fn class_info_append(doc: *mut PreviewDoc, data: *const u8, len: usize, error: *mut *mut c_void) -> Gboolean {
-    let info = class_info_parse(data, len, error);
-    let Some(i) = info.as_ref() else { return 0 };
-    pd::set_layout(doc, true, false);
-    let (major, minor) = (i.major as c_uint, i.minor as c_uint);
+/// The preview of a class file, or why it cannot be read
+pub fn class_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> {
+    let i = class_info_parse(data)?;
+    doc.set_layout(true, false);
+    let (major, minor) = (i.major as u32, i.minor as u32);
     let target = match java_version_name(i.major) {
-        Some(v) => glib::g_strdup_printf(tr("%1$s (class %2$u.%3$u)").as_ptr(), cstring(v.as_bytes()).as_ptr(), major, minor),
-        None => glib::g_strdup_printf(tr("class %1$u.%2$u").as_ptr(), major, minor),
+        Some(v) => glib::printf_su(&tr("%1$s (class %2$u.%3$u)"), v.as_bytes(), &[major, minor]),
+        None => glib::printf_u(&tr("class %1$u.%2$u"), &[major, minor]),
     };
-    let target = glib::take(target).unwrap_or_default();
-    let this = if i.this_class.is_null() { c"(unnamed)".as_ptr() } else { i.this_class };
-    pd::preview_doc_field(doc, tr("Class").as_ptr(), this);
-    pd::preview_doc_field(doc, tr("Target").as_ptr(), cstring(&target).as_ptr());
-    if !i.super_class.is_null() {
-        pd::preview_doc_field(doc, tr("Extends").as_ptr(), i.super_class);
+    doc.field(tr("Class").as_bytes(), i.this_class.as_deref().unwrap_or(b"(unnamed)"));
+    doc.field(tr("Target").as_bytes(), &target);
+    if let Some(s) = &i.super_class {
+        doc.field(tr("Extends").as_bytes(), s);
     }
-    let ifaces = glib::ptr_array_items::<c_char>(i.interfaces);
-    if !ifaces.is_empty() {
-        let joined: Vec<&[u8]> = ifaces.iter().map(|&p| glib::cstr(p).unwrap_or_default()).collect();
-        pd::preview_doc_field(doc, tr("Implements").as_ptr(), cstring(&joined.join(&b", "[..])).as_ptr());
+    if !i.interfaces.is_empty() {
+        doc.field(tr("Implements").as_bytes(), &i.interfaces.join(&b", "[..]));
     }
-    if !i.source_file.is_null() {
-        pd::preview_doc_field(doc, tr("Source file").as_ptr(), i.source_file);
+    if let Some(s) = &i.source_file {
+        doc.field(tr("Source file").as_bytes(), s);
     }
-    for (items, title) in [(i.fields, tr("Fields (%u)")), (i.methods, tr("Methods (%u)"))] {
-        let list = glib::ptr_array_items::<c_char>(items);
+    for (list, title) in [(&i.fields, tr("Fields (%u)")), (&i.methods, tr("Methods (%u)"))] {
         if list.is_empty() {
             continue;
         }
-        let title: CString = cstring(&glib::printf_u(&title, &[list.len() as u32]));
-        pd::preview_doc_section(doc, title.as_ptr());
-        for &m in list {
-            pd::preview_doc_append(doc, STYLE_PLAIN, c"  ".as_ptr());
-            pd::preview_doc_append(doc, STYLE_PLAIN, m);
-            pd::append(doc, b"\n");
+        doc.section(&glib::printf_u(&title, &[list.len() as u32]));
+        for m in list {
+            doc.append_styled(STYLE_PLAIN, b"  ");
+            doc.append_styled(STYLE_PLAIN, m);
+            doc.append(b"\n");
         }
     }
-    class_info_free(info);
-    1
+    Ok(())
 }

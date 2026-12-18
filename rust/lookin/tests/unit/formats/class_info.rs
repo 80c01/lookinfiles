@@ -1,11 +1,8 @@
 //! class_info: Java class file preview.
 
-use crate::support::garray::{ptr_len, ptr_str};
-use crate::support::preview_doc::Doc;
-use crate::support::{borrowed, Suite};
-use glib::ffi::{g_clear_error, GError, GPtrArray};
-use lookin::formats::class_info::{class_info_append, class_info_free, class_info_parse, ClassInfo as RClassInfo};
-use std::ffi::{c_char, c_void};
+use crate::support::Suite;
+use lookin::formats::class_info::{class_info_append, class_info_parse};
+use lookin::preview::preview_doc::OwnedDoc;
 
 pub const SUITE: Suite = Suite {
     name: "class_info",
@@ -13,20 +10,6 @@ pub const SUITE: Suite = Suite {
     cases: &[("valid", class_valid), ("doc_append", class_doc_append), ("invalid", class_invalid)],
     ..Suite::BASE
 };
-
-/// ClassInfo of formats/class_info.rs (its Rust fields are private)
-#[repr(C)]
-struct ClassInfo {
-    major: u16,
-    minor: u16,
-    access_flags: u16,
-    this_class: *mut c_char,
-    super_class: *mut c_char,
-    interfaces: *mut GPtrArray,
-    source_file: *mut c_char,
-    fields: *mut GPtrArray,
-    methods: *mut GPtrArray,
-}
 
 /// Minimal Java .class builder in memory
 fn cb_new(major: u16, minor: u16) -> Vec<u8> {
@@ -139,50 +122,34 @@ fn build_synthetic_class() -> Vec<u8> {
     b
 }
 
-fn parse(data: Option<&[u8]>, error: &mut *mut GError) -> *mut RClassInfo {
-    let (p, n) = data.map_or((std::ptr::null(), 0), |d| (d.as_ptr(), d.len()));
-    // SAFETY: NULL or len bytes; error a GError* to fill
-    unsafe { class_info_parse(p, n, error as *mut *mut GError as *mut *mut c_void) }
+fn text(b: &[u8]) -> &str {
+    std::str::from_utf8(b).unwrap()
 }
 
 fn class_valid() {
     let bytes = build_synthetic_class();
-    let mut error: *mut GError = std::ptr::null_mut();
-    let info = parse(Some(&bytes), &mut error);
-    assert!(error.is_null());
-    assert!(!info.is_null());
-    // SAFETY: the info parsed (laid out as ClassInfo), freed at the end
-    unsafe {
-        let i = &*(info as *const ClassInfo);
-        assert_eq!(i.major, 61);
-        assert_eq!(borrowed(i.this_class), Some("com.example.TestClass"));
-        assert!(i.super_class.is_null()); // java.lang.Object is omitted
-        assert_eq!(ptr_len(i.interfaces), 1);
-        assert_eq!(ptr_str(i.interfaces, 0), "java.io.Serializable");
-        assert_eq!(borrowed(i.source_file), Some("TestClass.java"));
+    let i = class_info_parse(&bytes).unwrap();
+    assert_eq!(i.major, 61);
+    assert_eq!(i.this_class.as_deref(), Some(&b"com.example.TestClass"[..]));
+    assert!(i.super_class.is_none()); // java.lang.Object is omitted
+    assert_eq!(i.interfaces, [b"java.io.Serializable".to_vec()]);
+    assert_eq!(i.source_file.as_deref(), Some(&b"TestClass.java"[..]));
 
-        assert_eq!(ptr_len(i.fields), 1);
-        assert!(ptr_str(i.fields, 0).contains("MAX_COUNT"));
-        assert!(ptr_str(i.fields, 0).contains("int"));
+    assert_eq!(i.fields.len(), 1);
+    assert!(text(&i.fields[0]).contains("MAX_COUNT"));
+    assert!(text(&i.fields[0]).contains("int"));
 
-        assert_eq!(ptr_len(i.methods), 2);
-        assert!(ptr_str(i.methods, 0).contains("new ()"));
-        assert!(ptr_str(i.methods, 1).contains("int getCount()"));
-
-        class_info_free(info);
-    }
+    assert_eq!(i.methods.len(), 2);
+    assert!(text(&i.methods[0]).contains("new ()"));
+    assert!(text(&i.methods[1]).contains("int getCount()"));
 }
 
 fn class_doc_append() {
     let bytes = build_synthetic_class();
-    let doc = Doc::new();
-    let mut error: *mut GError = std::ptr::null_mut();
-    // SAFETY: a live document; bytes.len() bytes; error a GError* to fill
-    let ok = unsafe { class_info_append(doc.ptr(), bytes.as_ptr(), bytes.len(), &mut error as *mut *mut GError as *mut *mut c_void) };
-    assert!(error.is_null());
-    assert!(ok != 0);
+    let mut doc = OwnedDoc::new();
+    assert!(class_info_append(&mut doc.writer(), &bytes).is_ok());
 
-    let text = doc.text();
+    let text = text(doc.text());
     assert!(text.contains("com.example.TestClass"));
     assert!(text.contains("Java 17"));
     assert!(text.contains("java.io.Serializable"));
@@ -192,23 +159,15 @@ fn class_doc_append() {
 }
 
 fn class_invalid() {
-    let mut error: *mut GError = std::ptr::null_mut();
-    assert!(parse(None, &mut error).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { g_clear_error(&mut error) };
+    assert!(class_info_parse(&[]).is_err());
 
-    let bad_magic = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3D];
-    assert!(parse(Some(&bad_magic), &mut error).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { g_clear_error(&mut error) };
+    let bad_magic = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3D, 0x00, 0x00];
+    let error = class_info_parse(&bad_magic).unwrap_err();
+    assert!(text(&error).contains("0x00000000"));
 
     let truncated = [0xCA, 0xFE, 0xBA, 0xBE, 0x00, 0x00];
-    assert!(parse(Some(&truncated), &mut error).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { g_clear_error(&mut error) };
+    assert!(class_info_parse(&truncated).is_err());
 
     let truncated_cp = [0xCA, 0xFE, 0xBA, 0xBE, 0x00, 0x00, 0x00, 0x3D, 0x00, 0x05, 0x01];
-    assert!(parse(Some(&truncated_cp), &mut error).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { g_clear_error(&mut error) };
+    assert!(class_info_parse(&truncated_cp).is_err());
 }

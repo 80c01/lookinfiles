@@ -575,8 +575,31 @@ unsafe fn build_binary_doc(input: &PreviewInput, label: std::ffi::CString, max_s
     titled_body(input, label.as_ptr(), body.0)
 }
 
+/// A parser that writes the preview of a file's bytes, or says why it cannot
+type AppendSafe = fn(&mut pd::DocWriter, &[u8]) -> Result<(), Vec<u8>>;
+
+unsafe fn build_binary_doc_safe(input: &PreviewInput, label: std::ffi::CString, max_size: usize, append: AppendSafe,
+                                error: *mut *mut c_void) -> *mut PreviewDoc {
+    let contents = if input.size > max_size as i64 { None } else { get_contents(input.path, error) };
+    let Some((data, len)) = contents else {
+        if !error.is_null() && (*error).is_null() {
+            set_error(error, IO_ERROR_INVALID_DATA, tr("file too large").as_ptr());
+        }
+        return null_mut();
+    };
+    let bytes = if len == 0 { &[][..] } else { std::slice::from_raw_parts(data.ptr().cast::<u8>(), len) };
+    let mut body = pd::OwnedDoc::new();
+    let result = append(&mut body.writer(), bytes);
+    drop(data);
+    if let Err(message) = result {
+        set_error(error, IO_ERROR_INVALID_DATA, glib::cstring(&message).as_ptr());
+        return null_mut();
+    }
+    titled_body(input, label.as_ptr(), body.as_ptr()) // copied: body is freed here
+}
+
 pub(super) unsafe fn build_class(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
-    build_binary_doc(input, tr("Java class file"), 16 * 1024 * 1024, class_info::class_info_append, e)
+    build_binary_doc_safe(input, tr("Java class file"), 16 * 1024 * 1024, class_info::class_info_append, e)
 }
 
 pub(super) unsafe fn build_wasm(input: &PreviewInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
