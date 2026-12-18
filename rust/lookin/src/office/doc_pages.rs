@@ -8,7 +8,7 @@ use super::doc_writer::{doc_model_preview, doc_page_setup_fix, doc_writer_page, 
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Gboolean};
 use crate::preview::preview_doc::{
-    preview_doc_add_pixels, preview_doc_append, preview_doc_append_len, preview_doc_new, preview_doc_note, preview_doc_title, PreviewDoc,
+    preview_doc_add_pixels, preview_doc_append, preview_doc_append_len, preview_doc_note, preview_doc_title, OwnedDoc,
 };
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
@@ -823,15 +823,19 @@ impl Pager {
     }
 }
 
+fn model_ptr(m: Option<&DocModel>) -> *const DocModel {
+    m.map_or(std::ptr::null(), |m| m as *const DocModel)
+}
+
 /// Pages the body fills (nothing drawn)
-///
-/// # Safety
-/// `setup` and `body` valid; `header`, `footer` NULL or valid.
-pub unsafe extern "C" fn doc_pages_count(setup: *const DocPageSetup, header: *const DocModel, body: *const DocModel, footer: *const DocModel) -> c_uint {
-    let pg = Pager::run(&*setup, header, &*body, footer, 1.0, 0);
-    let n = pg.n_pages;
-    pg.clear();
-    n
+pub fn doc_pages_count(setup: &DocPageSetup, header: Option<&DocModel>, body: &DocModel, footer: Option<&DocModel>) -> c_uint {
+    // SAFETY: live models, borrowed for the call; the pager is cleared
+    unsafe {
+        let pg = Pager::run(setup, model_ptr(header), body, model_ptr(footer), 1.0, 0);
+        let n = pg.n_pages;
+        pg.clear();
+        n
+    }
 }
 
 unsafe extern "C" fn surface_destroy_notify(data: *mut c_void) {
@@ -839,71 +843,72 @@ unsafe extern "C" fn surface_destroy_notify(data: *mut c_void) {
 }
 
 /// The preview: title, subtitle and page count, then the pages drawn at
-/// zoom (0: 1), then the note (may be NULL). header and footer may be NULL.
-///
-/// # Safety
-/// `setup` and `body` valid; the others NULL or valid.
-pub unsafe extern "C" fn doc_pages_preview(title: *const c_char, subtitle: *const c_char, setup: *const DocPageSetup, header: *const DocModel, body: *const DocModel, footer: *const DocModel, note: *const c_char, zoom: f64) -> *mut PreviewDoc {
-    let doc = preview_doc_new();
-    (*doc).paged = 1;
-    (*doc).image_zoom = if zoom > 0.0 { cmin(zoom, IMAGE_ZOOM_MAX) } else { 1.0 };
-    let mut fixed = DocPageSetup { ..*setup };
-    doc_page_setup_fix(&mut fixed);
-    let scale = PX_PER_PT * (*doc).image_zoom;
-    let page_px = cmax(fixed.width * scale * fixed.height * scale, 1.0);
-    let budget = PIXEL_BUDGET / page_px;
-    // CLAMP(budget, 1, DOC_PAGES_MAX_DRAWN)
-    let max_drawn = (if budget > MAX_DRAWN { MAX_DRAWN } else if budget < 1.0 { 1.0 } else { budget }) as c_uint;
+/// zoom (0: 1), then the note
+#[allow(clippy::too_many_arguments)]
+pub fn doc_pages_preview(title: &[u8], subtitle: Option<&[u8]>, setup: &DocPageSetup, header: Option<&DocModel>, body: &DocModel, footer: Option<&DocModel>, note: Option<&[u8]>, zoom: f64) -> OwnedDoc {
+    let out = OwnedDoc::new();
+    let doc = out.as_ptr();
+    // SAFETY: a document of ours; live models, borrowed for the call; the
+    // surfaces of the pager, referenced by the pixels that keep them
+    unsafe {
+        (*doc).paged = 1;
+        (*doc).image_zoom = if zoom > 0.0 { cmin(zoom, IMAGE_ZOOM_MAX) } else { 1.0 };
+        let mut fixed = *setup;
+        doc_page_setup_fix(&mut fixed);
+        let scale = PX_PER_PT * (*doc).image_zoom;
+        let page_px = cmax(fixed.width * scale * fixed.height * scale, 1.0);
+        let budget = PIXEL_BUDGET / page_px;
+        // CLAMP(budget, 1, DOC_PAGES_MAX_DRAWN)
+        let max_drawn = (if budget > MAX_DRAWN { MAX_DRAWN } else if budget < 1.0 { 1.0 } else { budget }) as c_uint;
 
-    let pg = Pager::run(&fixed, header, &*body, footer, (*doc).image_zoom, max_drawn);
-    let count = glib::printf_u(&ntr("%u page", "%u pages", pg.n_pages as u64), &[pg.n_pages]);
-    let full = match glib::cstr(subtitle) {
-        Some(sub) if !sub.is_empty() => [sub, " · ".as_bytes(), &count].concat(),
-        _ => count,
-    };
-    let title = glib::cstring(glib::cstr(title).unwrap_or(b""));
-    preview_doc_title(doc, title.as_ptr(), glib::cstring(&full).as_ptr());
-    let n_drawn = pg.surfaces.len() as c_uint;
-    for (i, &s) in pg.surfaces.iter().enumerate() {
-        cairo_surface_flush(s);
-        let label = glib::printf_u(&tr("Page %1$u of %2$u"), &[i as u32 + 1, pg.n_pages]);
-        preview_doc_append(doc, STYLE_DIM, glib::cstring(&label).as_ptr());
-        preview_doc_append_len(doc, c"\n".as_ptr(), 1);
-        let (w, h) = (cairo_image_surface_get_width(s), cairo_image_surface_get_height(s));
-        let stride = cairo_image_surface_get_stride(s);
-        // The surface's own memory, freed with the bytes: no copy
-        let pixels = g_bytes_new_with_free_func(
-            cairo_image_surface_get_data(s).cast(),
-            stride as usize * h as usize,
-            Some(surface_destroy_notify),
-            cairo_surface_reference(s),
-        );
-        preview_doc_add_pixels(doc, pixels, w, h, stride, w);
-        g_bytes_unref(pixels);
-        preview_doc_append_len(doc, c"\n\n".as_ptr(), 2);
+        let pg = Pager::run(&fixed, model_ptr(header), body, model_ptr(footer), (*doc).image_zoom, max_drawn);
+        let count = glib::printf_u(&ntr("%u page", "%u pages", pg.n_pages as u64), &[pg.n_pages]);
+        let full = match subtitle {
+            Some(sub) if !glib::until_nul(sub).is_empty() => [glib::until_nul(sub), " · ".as_bytes(), &count].concat(),
+            _ => count,
+        };
+        let title = glib::cstring(title);
+        preview_doc_title(doc, title.as_ptr(), glib::cstring(&full).as_ptr());
+        let n_drawn = pg.surfaces.len() as c_uint;
+        for (i, &s) in pg.surfaces.iter().enumerate() {
+            cairo_surface_flush(s);
+            let label = glib::printf_u(&tr("Page %1$u of %2$u"), &[i as u32 + 1, pg.n_pages]);
+            preview_doc_append(doc, STYLE_DIM, glib::cstring(&label).as_ptr());
+            preview_doc_append_len(doc, c"\n".as_ptr(), 1);
+            let (w, h) = (cairo_image_surface_get_width(s), cairo_image_surface_get_height(s));
+            let stride = cairo_image_surface_get_stride(s);
+            // The surface's own memory, freed with the bytes: no copy
+            let pixels = g_bytes_new_with_free_func(
+                cairo_image_surface_get_data(s).cast(),
+                stride as usize * h as usize,
+                Some(surface_destroy_notify),
+                cairo_surface_reference(s),
+            );
+            preview_doc_add_pixels(doc, pixels, w, h, stride, w);
+            g_bytes_unref(pixels);
+            preview_doc_append_len(doc, c"\n\n".as_ptr(), 2);
+        }
+        if n_drawn < pg.n_pages {
+            let more = glib::printf_u(&tr("The first %1$u of %2$u pages are drawn; the text view (m) shows the whole document."), &[n_drawn, pg.n_pages]);
+            preview_doc_note(doc, glib::cstring(&more).as_ptr());
+        }
+        if let Some(note) = note {
+            preview_doc_note(doc, glib::cstring(note).as_ptr());
+        }
+        pg.clear();
     }
-    if n_drawn < pg.n_pages {
-        let more = glib::printf_u(&tr("The first %1$u of %2$u pages are drawn; the text view (m) shows the whole document."), &[n_drawn, pg.n_pages]);
-        preview_doc_note(doc, glib::cstring(&more).as_ptr());
-    }
-    if !note.is_null() {
-        preview_doc_note(doc, note);
-    }
-    pg.clear();
-    doc
+    out
 }
 
 /// The page view (pages) or the text view (doc_model_preview() under
 /// doc_writer_page()) of a document
-///
-/// # Safety
-/// As doc_pages_preview().
-pub unsafe extern "C" fn doc_pages_or_text(pages: Gboolean, title: *const c_char, subtitle: *const c_char, setup: *const DocPageSetup, header: *const DocModel, body: *const DocModel, footer: *const DocModel, note: *const c_char, zoom: f64) -> *mut PreviewDoc {
-    if pages != 0 {
+#[allow(clippy::too_many_arguments)]
+pub fn doc_pages_or_text(pages: bool, title: &[u8], subtitle: Option<&[u8]>, setup: &DocPageSetup, header: Option<&DocModel>, body: &DocModel, footer: Option<&DocModel>, note: Option<&[u8]>, zoom: f64) -> OwnedDoc {
+    if pages {
         return doc_pages_preview(title, subtitle, setup, header, body, footer, note, zoom);
     }
-    let h = header.as_ref().map(doc_model_preview);
-    let b = doc_model_preview(&*body);
-    let f = footer.as_ref().map(doc_model_preview);
-    doc_writer_page(glib::cstr(title).unwrap_or_default(), glib::cstr(subtitle), h.as_ref(), Some(&b), f.as_ref(), glib::cstr(note)).into_raw()
+    let h = header.map(doc_model_preview);
+    let b = doc_model_preview(body);
+    let f = footer.map(doc_model_preview);
+    doc_writer_page(title, subtitle, h.as_ref(), Some(&b), f.as_ref(), note)
 }

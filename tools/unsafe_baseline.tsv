@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	19028	35818	6579	0	0	262
+# total	19024	35787	6576	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -311,16 +311,16 @@ rust/lookin/src/notes/notes_actions.rs	35	110	21	0	0	0
 rust/lookin/src/notes/notes_dialogs.rs	20	85	8	0	0	1
 rust/lookin/src/notes/notes_search.rs	5	28	5	0	0	0
 rust/lookin/src/notes/notes_store.rs	25	122	17	0	0	0
-rust/lookin/src/office/doc_pages.rs	39	69	13	0	0	1
-rust/lookin/src/office/doc_reader.rs	12	35	1	0	0	0
-rust/lookin/src/office/docx.rs	39	98	11	0	0	0
+rust/lookin/src/office/doc_pages.rs	38	51	10	0	0	1
+rust/lookin/src/office/doc_reader.rs	12	34	1	0	0	0
+rust/lookin/src/office/docx.rs	39	97	11	0	0	0
 rust/lookin/src/office/docx_styles.rs	30	67	18	0	0	0
 rust/lookin/src/office/epub.rs	18	94	10	0	0	0
 rust/lookin/src/office/odf.rs	12	86	9	0	0	0
 rust/lookin/src/office/odp_reader.rs	37	80	2	0	0	0
 rust/lookin/src/office/odp_styles.rs	59	155	36	0	0	0
 rust/lookin/src/office/odp_text.rs	18	41	2	0	0	0
-rust/lookin/src/office/odt_reader.rs	23	74	4	0	0	0
+rust/lookin/src/office/odt_reader.rs	23	72	4	0	0	0
 rust/lookin/src/office/office97.rs	11	33	6	0	0	0
 rust/lookin/src/office/ppt_reader.rs	16	42	1	0	0	0
 rust/lookin/src/office/pptx.rs	5	45	3	0	0	0
@@ -748,7 +748,7 @@ rust/lookin/tests/unit/notes/notebook_icons.rs	3	2	0	0	0	0
 rust/lookin/tests/unit/notes/notes.rs	35	23	1	0	0	0
 rust/lookin/tests/unit/notes/notes_search.rs	5	19	2	0	0	0
 rust/lookin/tests/unit/notes/notes_store.rs	17	15	1	0	0	0
-rust/lookin/tests/unit/office/doc_pages.rs	6	15	0	0	0	0
+rust/lookin/tests/unit/office/doc_pages.rs	3	6	0	0	0	0
 rust/lookin/tests/unit/office/doc_reader.rs	11	11	0	0	0	0
 rust/lookin/tests/unit/office/doc_writer.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/office/docx.rs	32	25	0	0	0	0

@@ -9,7 +9,7 @@ use crate::glib::{self, Gboolean};
 use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocPara, DocRun};
 use crate::office::ole_reader::OleReader;
 use std::ffi::{c_char, c_int, c_void, CString};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use crate::office::doc_pages::doc_pages_or_text;
 
 const WORD_MAX_STREAM: usize = 64 * 1024 * 1024;
@@ -1093,8 +1093,7 @@ unsafe fn render_document(doc: &Doc, chars: &[DocChar], fib: &Fib, page: &DocPag
         }
     }
     let note = truncated.then(|| tr("The document continues; the preview stops here."));
-    let model = |m: &Option<DocModel>| m.as_ref().map_or(null(), |m| m as *const DocModel);
-    doc_pages_or_text(pages, title, subtitle, page, model(&header), &body, model(&footer), note.as_ref().map_or(null(), |n| n.as_ptr()), zoom)
+    doc_pages_or_text(pages != 0, glib::cstr(title).unwrap_or_default(), glib::cstr(subtitle), page, header.as_ref(), &body, footer.as_ref(), note.as_ref().map(|n| n.to_bytes()), zoom).into_raw()
 }
 
 /// The stream at path as GBytes (a NUL after the data), NULL with error set

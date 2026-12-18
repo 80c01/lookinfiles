@@ -632,17 +632,9 @@ pub unsafe extern "C" fn odt_reader_pages(zip: *mut ZipReader, name: *const c_ch
         subtitle.extend_from_slice(" · ".as_bytes());
         subtitle.extend_from_slice(s);
     }
-    let subtitle = cstring(&subtitle);
-    let title = if !o.title.is_null() {
-        o.title as *const c_char
-    } else if !name.is_null() {
-        name
-    } else {
-        c"".as_ptr()
-    };
+    let title = cstr(o.title).or(cstr(name)).unwrap_or_default();
     let note = (o.truncated != 0).then(|| tr("Document truncated: only the beginning is shown."));
-    let model = |m: &Option<DocModel>| m.as_ref().map_or(null(), |m| m as *const DocModel);
-    let doc = doc_pages_preview(title, subtitle.as_ptr(), &o.page, model(&o.header), &o.body, model(&o.footer), note.as_ref().map_or(null(), |n| n.as_ptr()), zoom);
+    let doc = doc_pages_preview(title, Some(&subtitle), &o.page, o.header.as_ref(), &o.body, o.footer.as_ref(), note.as_ref().map(|n| n.to_bytes()), zoom).into_raw();
     odt_document_free(odt);
     doc
 }

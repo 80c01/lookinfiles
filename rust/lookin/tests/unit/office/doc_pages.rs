@@ -1,7 +1,7 @@
 //! doc_pages: documents drawn page by page.
 
 use crate::support::preview_doc::Doc;
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use glib::ffi::{g_bytes_get_data, g_bytes_new_take, GBytes};
 use gtk4::gdk_pixbuf::ffi as px;
 use lookin::office::doc_pages::{doc_pages_count, doc_pages_or_text, doc_pages_preview};
@@ -40,10 +40,6 @@ fn page_init() -> DocPageSetup {
 }
 
 type Model = DocModel;
-
-fn opt(m: Option<&Model>) -> *const DocModel {
-    m.map_or(null(), |m| m as *const DocModel)
-}
 
 fn new_writer(font: Option<&str>, size: f64) -> DocBuilder {
     DocBuilder::new(font.map(str::as_bytes), size)
@@ -92,8 +88,7 @@ fn one_line(text: &str) -> Model {
 }
 
 fn count(page: &DocPageSetup, header: Option<&Model>, body: &Model, footer: Option<&Model>) -> c_uint {
-    // SAFETY: a DocPageSetup of the header's layout; NULL or live models
-    unsafe { doc_pages_count((page as *const DocPageSetup).cast(), opt(header), body as *const DocModel, opt(footer)) }
+    doc_pages_count(page, header, body, footer)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -107,23 +102,7 @@ fn preview(
     note: Option<&str>,
     zoom: f64,
 ) -> Doc {
-    let t = cstr(title);
-    let s = subtitle.map(cstr);
-    let n = note.map(cstr);
-    // SAFETY: C strings or NULL; a DocPageSetup of the header's layout; NULL
-    // or live models; the document handed over
-    Doc::from_raw(unsafe {
-        doc_pages_preview(
-            t.as_ptr(),
-            s.as_ref().map_or(null(), |s| s.as_ptr()),
-            (page as *const DocPageSetup).cast(),
-            opt(header),
-            body as *const DocModel,
-            opt(footer),
-            n.as_ref().map_or(null(), |n| n.as_ptr()),
-            zoom,
-        )
-    })
+    Doc::from_raw(doc_pages_preview(title.as_bytes(), subtitle.map(str::as_bytes), page, header, body, footer, note.map(str::as_bytes), zoom).into_raw())
 }
 
 fn images(doc: &Doc) -> &[PreviewImage] {
@@ -372,10 +351,7 @@ fn limits() {
 }
 
 fn pages_or_text(pages: bool, page: &DocPageSetup, header: &Model, body: &Model) -> Doc {
-    // SAFETY: C strings; a DocPageSetup of the header's layout; live models
-    Doc::from_raw(unsafe {
-        doc_pages_or_text(pages.into(), c"T".as_ptr(), c"S".as_ptr(), (page as *const DocPageSetup).cast(), header as *const DocModel, body as *const DocModel, null(), null(), 1.0)
-    })
+    Doc::from_raw(doc_pages_or_text(pages, b"T", Some(b"S"), page, Some(header), body, None, None, 1.0).into_raw())
 }
 
 fn text_view() {

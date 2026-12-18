@@ -789,11 +789,9 @@ pub unsafe extern "C" fn docx_to_preview(zip: *mut ZipReader, name: *const c_cha
             subtitle.extend_from_slice(" · ".as_bytes());
             subtitle.extend_from_slice(s);
         }
-        let title = cstring(title.as_deref().or(cstr(name)).unwrap_or_default());
-        let subtitle = cstring(&subtitle);
+        let title = title.as_deref().or(cstr(name)).unwrap_or_default();
         let note = d.truncated.then(|| tr("Document truncated: only the beginning is shown."));
-        let model = |m: &Option<DocModel>| m.as_ref().map_or(null(), |m| m as *const DocModel);
-        doc = doc_pages_or_text(pages, title.as_ptr(), subtitle.as_ptr(), &d.page, model(&header), &body, model(&footer), opt_ptr(&note), zoom);
+        doc = doc_pages_or_text(pages != 0, title, Some(&subtitle), &d.page, header.as_ref(), &body, footer.as_ref(), note.as_ref().map(|n| n.to_bytes()), zoom).into_raw();
     } else {
         g_propagate_error(error, err);
     }
