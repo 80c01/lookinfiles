@@ -6,12 +6,11 @@ use crate::support::ole_builder::{ob_put16, ob_put32, OleBuilder};
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{opt_text, shape_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR};
 use crate::support::{borrowed, cstr, tmp_dir, Suite};
-use glib::ffi::{g_bytes_get_data, g_bytes_unref, GBytes, GError};
+use glib::ffi::GError;
 use lookin::office::office97::office97_preview;
 use crate::support::utf8::utf8;
 use lookin::preview::preview_doc::OwnedDoc;
 use lookin::office::ole_props::{ole_properties_card, ole_properties_new, ole_properties_parse, ole_properties_subtitle, OleProperties};
-use crate::support::ole_builder::{ole_free as ole_reader_free, ole_open as ole_reader_open};
 use lookin::office::ole_reader::OleReader;
 use lookin::office::ppt_reader::ppt_reader_read;
 use lookin::preview::preview_doc::{preview_paragraph_parse, PreviewParagraph, PreviewSpan};
@@ -211,19 +210,6 @@ fn temp_file(data: &[u8], name: &str) -> TempFile {
     let path = dir.join(name);
     std::fs::write(&path, data).unwrap();
     TempFile(path)
-}
-
-fn bytes_of<'a>(b: *mut GBytes) -> &'a [u8] {
-    let mut len = 0usize;
-    // SAFETY: a live GBytes of len bytes
-    unsafe {
-        let p = g_bytes_get_data(b, &mut len) as *const u8;
-        if len == 0 {
-            &[]
-        } else {
-            std::slice::from_raw_parts(p, len)
-        }
-    }
 }
 
 fn build(ob: OleBuilder) -> Vec<u8> {
@@ -626,16 +612,8 @@ fn word_fixture() {
 /// A stream of a fixture (ole_reader_read)
 fn fixture_stream(name: &str, stream: &str) -> Vec<u8> {
     let path = cstr(&fixture_path(name));
-    let s = cstr(stream);
-    // SAFETY: C strings; the reader and bytes of ours, freed
-    unsafe {
-        let ole = ole_reader_open(path.as_ptr(), null_mut());
-        let b: *mut GBytes = crate::support::ole_builder::ole_read(ole, s.as_ptr(), 1 << 20);
-        ole_reader_free(ole);
-        let v = bytes_of(b).to_vec();
-        g_bytes_unref(b);
-        v
-    }
+    let mut ole = OleReader::open(&path).unwrap();
+    ole.read(stream.as_bytes(), 1 << 20).unwrap_or_default()
 }
 
 /// Every truncation of the WordDocument stream fails cleanly

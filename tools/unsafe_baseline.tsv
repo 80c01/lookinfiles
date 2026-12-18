@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18412	34381	6414	0	0	262
+# total	18405	34362	6414	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -736,7 +736,7 @@ rust/lookin/tests/unit/office/doc_writer.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/office/docx.rs	5	0	0	0	0	0
 rust/lookin/tests/unit/office/odp_reader.rs	4	1	0	0	0	0
 rust/lookin/tests/unit/office/odt_reader.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/office/office97.rs	8	6	0	0	0	0
+rust/lookin/tests/unit/office/office97.rs	6	3	0	0	0	0
 rust/lookin/tests/unit/office/pptx.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/office/slide_render.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/office/spreadsheet.rs	1	0	0	0	0	0
@@ -807,7 +807,7 @@ rust/lookin/tests/unit/support/ipynb_test_tab.rs	19	25	6	0	0	2
 rust/lookin/tests/unit/support/media_test_files.rs	7	33	2	0	0	2
 rust/lookin/tests/unit/support/mod.rs	21	11	0	0	0	0
 rust/lookin/tests/unit/support/msg_builder.rs	0	1	0	0	0	0
-rust/lookin/tests/unit/support/ole_builder.rs	6	17	0	0	0	0
+rust/lookin/tests/unit/support/ole_builder.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/support/org_test_util.rs	5	7	0	0	0	0
 rust/lookin/tests/unit/support/preview_doc.rs	15	6	0	0	0	0
 rust/lookin/tests/unit/support/runner.rs	5	5	1	0	0	1
