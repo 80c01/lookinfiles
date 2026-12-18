@@ -1,13 +1,13 @@
 //! ssh_askpass: prompts of the helper relayed to the instance over loopback
 //! TCP. The helper side runs in a thread, the instance in the main loop.
 
-use crate::support::{borrowed, cstr, owned, setenv, unsetenv, Suite};
+use crate::support::{cstr, setenv, unsetenv, Suite};
 use lookin::core::ssh_askpass::{
     ssh_askpass_address, ssh_askpass_is_helper, ssh_askpass_reply, ssh_askpass_request, ssh_askpass_serve, ssh_askpass_stop, Request,
     SSH_ASKPASS_CONFIRM, SSH_ASKPASS_NOTICE, SSH_ASKPASS_SECRET,
 };
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::{c_int, CStr, CString};
 
 pub const SUITE: Suite = Suite {
     name: "ssh_askpass",
@@ -45,9 +45,9 @@ fn run(a: &mut Ask) {
             .spawn(move || {
                 let p = p;
                 let a = &mut *p.0;
-                let mut answer: *mut c_char = std::ptr::null_mut();
-                a.ok = ssh_askpass_request(a.address.as_ptr(), a.kind, a.prompt.as_ptr(), &mut answer, std::ptr::null_mut()) != 0;
-                a.answer = owned(answer);
+                let answer = ssh_askpass_request(a.address.as_bytes(), a.kind, a.prompt.as_bytes());
+                a.ok = answer.is_ok();
+                a.answer = answer.ok().map(|s| String::from_utf8(s.as_bytes().to_vec()).unwrap());
                 glib::ffi::g_main_loop_quit(a.main_loop); // thread-safe
             })
             .unwrap();
@@ -69,30 +69,26 @@ thread_local! {
     static LAST: RefCell<Last> = RefCell::new(Last::default());
 }
 
-unsafe extern "C" fn on_ask(req: *mut Request, kind: c_int, prompt: *const c_char, _data: *mut c_void) {
-    // SAFETY: the prompt is a C string for the call
-    let p = unsafe { borrowed(prompt) }.map(str::to_string);
+fn on_ask(req: Option<Box<Request>>, kind: c_int, prompt: &CStr) {
+    let p = prompt.to_str().ok().map(str::to_string);
     let next = LAST.with_borrow_mut(|l| {
         l.prompt = p;
         l.kind = kind;
-        l.request_null = req.is_null();
+        l.request_null = req.is_none();
         l.next_answer
     });
-    if !req.is_null() {
+    if let Some(req) = req {
         let n = next.map(cstr);
-        // SAFETY: the request of the call; NULL or a C string
-        unsafe { ssh_askpass_reply(req, n.as_ref().map_or(std::ptr::null(), |n| n.as_ptr())) };
+        ssh_askpass_reply(req, n.as_deref());
     }
 }
 
 fn address() -> Option<String> {
-    // SAFETY: the module's string, read at once
-    unsafe { borrowed(ssh_askpass_address()) }.map(str::to_string)
+    ssh_askpass_address().map(|a| a.into_string().unwrap())
 }
 
 fn roundtrip() {
-    // SAFETY: a C string, a callback of this suite
-    assert!(unsafe { ssh_askpass_serve(c"/opt/lookinfiles".as_ptr(), Some(on_ask), std::ptr::null_mut(), std::ptr::null_mut()) } != 0);
+    assert!(ssh_askpass_serve(c"/opt/lookinfiles", Some(std::rc::Rc::new(on_ask))).is_ok());
     let addr = address();
     assert!(addr.is_some());
     let addr = addr.unwrap();
@@ -140,20 +136,17 @@ fn roundtrip() {
     assert!(!a.ok);
     assert!(LAST.with_borrow(|l| l.prompt.is_none()));
 
-    // SAFETY: the server of this case
-    unsafe { ssh_askpass_stop() };
+    ssh_askpass_stop();
     assert!(address().is_none());
 }
 
 fn is_helper() {
-    let (a0, a1) = (cstr("lookinfiles"), cstr("Password:"));
-    let mut args = [a0.as_ptr() as *mut c_char, a1.as_ptr() as *mut c_char, std::ptr::null_mut()];
-    // SAFETY: argc items of argv
-    let helper = |argc: c_int, args: &mut [*mut c_char; 3]| unsafe { ssh_askpass_is_helper(argc, args.as_mut_ptr()) != 0 };
+    // The arguments themselves are not looked at: their number is
+    let helper = |argc: c_int| ssh_askpass_is_helper(argc);
     unsetenv(SSH_ASKPASS_ENV);
-    assert!(!helper(2, &mut args));
+    assert!(!helper(2));
     setenv(SSH_ASKPASS_ENV, "1234:abcd");
-    assert!(helper(2, &mut args));
-    assert!(!helper(1, &mut args));
+    assert!(helper(2));
+    assert!(!helper(1));
     unsetenv(SSH_ASKPASS_ENV);
 }

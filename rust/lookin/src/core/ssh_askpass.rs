@@ -3,12 +3,15 @@
 //! prompt (g_strescape()d); the instance answers "OK <answer escaped>" or
 //! "NO".
 
-use crate::glib::{self, cstr, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use crate::core::ssh_session::ssh_session_set_env;
+use crate::glib;
+use gtk4::gio::{self, prelude::*};
+use gtk4::glib::translate::from_glib_full;
+use std::cell::RefCell;
+use std::ffi::{c_char, c_int, CStr, CString};
 use std::io::Write;
 use std::ptr::null_mut;
-use std::sync::Mutex;
-use crate::core::ssh_session::ssh_session_set_env;
+use std::rc::Rc;
 
 const ASKPASS_ENV: &CStr = c"LOOKINFILES_ASKPASS";
 
@@ -16,75 +19,99 @@ pub const SSH_ASKPASS_SECRET: c_int = 0;
 pub const SSH_ASKPASS_CONFIRM: c_int = 1;
 pub const SSH_ASKPASS_NOTICE: c_int = 2;
 
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_ARGUMENT as IO_ERROR_INVALID_ARGUMENT;
-use gtk4::gio::ffi::G_IO_ERROR_CLOSED as IO_ERROR_CLOSED;
-use gtk4::gio::ffi::G_IO_ERROR_CANCELLED as IO_ERROR_CANCELLED;
-const NEWLINE_LF: c_int = 0;
-const SOCKET_FAMILY_IPV4: c_int = 2;
-use gtk4::gio::ffi::G_SOCKET_TYPE_STREAM as SOCKET_TYPE_STREAM;
-use gtk4::gio::ffi::G_SOCKET_PROTOCOL_TCP as SOCKET_PROTOCOL_TCP;
+/// SshAskpassFunc: a prompt of ssh (kind, prompt), its request to answer
+/// with ssh_askpass_reply() (None for a notice, answered already)
+pub type AskFunc = Rc<dyn Fn(Option<Box<Request>>, c_int, &CStr)>;
 
-/// SshAskpassFunc
-pub type AskFunc = unsafe extern "C" fn(request: *mut Request, kind: c_int, prompt: *const c_char, data: *mut c_void);
-type AsyncReady = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
-type IncomingFunc = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> Gboolean;
+/// Bytes wiped when dropped (a password)
+pub struct Secret(Vec<u8>);
 
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_clear_error(error: *mut *mut c_void);
-    fn g_error_matches(error: *const c_void, domain: u32, code: c_int) -> Gboolean;
-    fn g_object_ref(object: *mut c_void) -> *mut c_void;
-    fn g_strescape(source: *const c_char, exceptions: *const c_char) -> *mut c_char;
-    fn g_strcompress(source: *const c_char) -> *mut c_char;
-    fn g_ascii_strtoll(nptr: *const c_char, endptr: *mut *mut c_char, base: c_uint) -> i64;
-    fn g_getenv(name: *const c_char) -> *const c_char;
-    fn g_random_int_range(begin: i32, end: i32) -> i32;
-    fn g_signal_connect_data(instance: *mut c_void, signal: *const c_char, handler: IncomingFunc, data: *mut c_void, destroy: *mut c_void, flags: c_int) -> std::ffi::c_ulong;
-    fn g_io_stream_get_input_stream(stream: *mut c_void) -> *mut c_void;
-    fn g_io_stream_get_output_stream(stream: *mut c_void) -> *mut c_void;
-    fn g_io_stream_close(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_output_stream_write_all(stream: *mut c_void, buffer: *const c_void, count: usize, written: *mut usize, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_data_input_stream_new(base: *mut c_void) -> *mut c_void;
-    fn g_data_input_stream_set_newline_type(stream: *mut c_void, kind: c_int);
-    fn g_data_input_stream_read_line_async(stream: *mut c_void, priority: c_int, cancellable: *mut c_void, callback: AsyncReady, data: *mut c_void);
-    fn g_data_input_stream_read_line_finish_utf8(stream: *mut c_void, res: *mut c_void, length: *mut usize, error: *mut *mut c_void) -> *mut c_char;
-    fn g_data_input_stream_read_line(stream: *mut c_void, length: *mut usize, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut c_char;
-    fn g_socket_service_new() -> *mut c_void;
-    fn g_socket_service_start(service: *mut c_void);
-    fn g_socket_service_stop(service: *mut c_void);
-    fn g_socket_listener_add_address(listener: *mut c_void, address: *mut c_void, kind: c_int, protocol: c_int, source: *mut c_void, effective: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_socket_listener_close(listener: *mut c_void);
-    fn g_inet_address_new_loopback(family: c_int) -> *mut c_void;
-    fn g_inet_socket_address_new(address: *mut c_void, port: u16) -> *mut c_void;
-    fn g_inet_socket_address_get_port(address: *mut c_void) -> u16;
-    fn g_socket_client_new() -> *mut c_void;
-    fn g_socket_client_set_enable_proxy(client: *mut c_void, enable: Gboolean);
-    fn g_socket_client_connect_to_host(client: *mut c_void, host: *const c_char, port: u16, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut c_void;
+impl Secret {
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
 }
 
-/// What the instance serves with
+impl Drop for Secret {
+    fn drop(&mut self) {
+        self.0.iter_mut().for_each(|b| *b = 0);
+        std::hint::black_box(&self.0);
+    }
+}
+
+extern "C" {
+    fn g_strescape(source: *const c_char, exceptions: *const c_char) -> *mut c_char;
+    fn g_strcompress(source: *const c_char) -> *mut c_char;
+}
+
+/// A C string of GLib as a Secret, wiped before it is freed
+///
+/// # Safety
+/// `p` a C string to g_free().
+unsafe fn take_secret(p: *mut c_char) -> Secret {
+    let n = CStr::from_ptr(p).to_bytes().len();
+    let s = Secret(std::slice::from_raw_parts(p.cast::<u8>(), n).to_vec());
+    std::ptr::write_bytes(p, 0, n);
+    glib::g_free(p.cast());
+    s
+}
+
+/// g_strescape() of a C string (no exceptions)
+fn strescape(s: &CStr) -> Secret {
+    // SAFETY: a C string; GLib returns a new string
+    unsafe { take_secret(g_strescape(s.as_ptr(), std::ptr::null())) }
+}
+
+/// g_strcompress() of a C string (cut at a NUL it makes)
+fn strcompress(s: &CStr) -> Secret {
+    // SAFETY: a C string; GLib returns a new string
+    unsafe { take_secret(g_strcompress(s.as_ptr())) }
+}
+
+/// g_data_input_stream_read_line(): the line (wiped when dropped), None at
+/// the end of the stream
+fn read_line(input: &gio::DataInputStream) -> Result<Option<Secret>, gtk4::glib::Error> {
+    let (mut len, mut error) = (0usize, null_mut());
+    // SAFETY: a live stream; the line GLib returns is ours, len bytes long
+    unsafe {
+        let line = gio::ffi::g_data_input_stream_read_line(input.as_ptr(), &mut len, null_mut(), &mut error);
+        if !error.is_null() {
+            glib::g_free(line.cast());
+            return Err(from_glib_full(error));
+        }
+        if line.is_null() {
+            return Ok(None);
+        }
+        let s = Secret(std::slice::from_raw_parts(line.cast::<u8>(), len).to_vec());
+        std::ptr::write_bytes(line, 0, len);
+        glib::g_free(line.cast());
+        Ok(Some(s))
+    }
+}
+
+/// ssh_session_set_env(): value None removes name
+fn set_env(name: &CStr, value: Option<&CStr>) {
+    // SAFETY: C strings or NULL
+    unsafe { ssh_session_set_env(name.as_ptr(), value.map_or(std::ptr::null(), CStr::as_ptr)) }
+}
+
+/// What the instance serves with (main thread)
+#[derive(Default)]
 struct State {
-    service: *mut c_void,
+    service: Option<gio::SocketService>,
     token: Option<CString>,
     address: Option<CString>, // "<port>:<token>"
     display_set: bool,        // DISPLAY given to ssh by ssh_askpass_serve()
     ask: Option<AskFunc>,
-    ask_data: *mut c_void,
 }
 
-// SAFETY: used on the main thread; the lock only orders the accesses
-unsafe impl Send for State {}
-
-static STATE: Mutex<State> = Mutex::new(State { service: null_mut(), token: None, address: None, display_set: false, ask: None, ask_data: null_mut() });
-
-fn state() -> std::sync::MutexGuard<'static, State> {
-    STATE.lock().unwrap_or_else(|e| e.into_inner())
+thread_local! {
+    static STATE: RefCell<State> = RefCell::new(State::default());
 }
 
 /// SshAskpassRequest
 pub struct Request {
-    conn: *mut c_void,
+    conn: gio::SocketConnection,
 }
 
 // ---------------------------------------------------------------------------
@@ -92,16 +119,10 @@ pub struct Request {
 // ---------------------------------------------------------------------------
 
 struct Incoming {
-    conn: *mut c_void,
-    input: *mut c_void,
+    conn: gio::SocketConnection,
+    input: gio::DataInputStream,
     line: u32, // lines read
     kind: c_int,
-}
-
-unsafe fn incoming_free(c: *mut Incoming) {
-    let c = Box::from_raw(c);
-    glib::g_object_unref(c.input);
-    glib::g_object_unref(c.conn);
 }
 
 /// Same strings, in a time that does not tell how much of them matched
@@ -113,101 +134,77 @@ fn same_secret(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-unsafe fn write_line(conn: *mut c_void, line: &[u8]) {
-    let out = g_io_stream_get_output_stream(conn);
+fn write_line(conn: &gio::SocketConnection, line: &[u8]) {
+    let out = conn.output_stream();
     // A few bytes to a local socket: never blocks for long
-    g_output_stream_write_all(out, line.as_ptr().cast(), line.len(), null_mut(), null_mut(), null_mut());
-    g_output_stream_write_all(out, c"\n".as_ptr().cast(), 1, null_mut(), null_mut(), null_mut());
-    g_io_stream_close(conn, null_mut(), null_mut());
+    let _ = out.write_all(line, gio::Cancellable::NONE);
+    let _ = out.write_all(b"\n", gio::Cancellable::NONE);
+    let _ = conn.close(gio::Cancellable::NONE);
 }
 
-/// A C string wiped before it is freed
-unsafe fn wipe_free(p: *mut c_char) {
-    if !p.is_null() {
-        let n = CStr::from_ptr(p).to_bytes().len();
-        std::ptr::write_bytes(p, 0, n);
+/// Answer a request: None says no
+pub fn ssh_askpass_reply(req: Box<Request>, answer: Option<&CStr>) {
+    match answer {
+        None => write_line(&req.conn, b"NO"),
+        Some(answer) => {
+            let esc = strescape(answer);
+            let mut line = Secret(b"OK ".to_vec());
+            line.0.extend_from_slice(esc.as_bytes());
+            write_line(&req.conn, line.as_bytes());
+        }
     }
-    glib::g_free(p.cast());
 }
 
-/// # Safety
-/// `req` is NULL or a request not answered yet; `answer` NULL or a C string.
-pub unsafe extern "C" fn ssh_askpass_reply(req: *mut Request, answer: *const c_char) {
-    if req.is_null() {
-        return;
-    }
-    let req = Box::from_raw(req);
-    if answer.is_null() {
-        write_line(req.conn, b"NO");
-    } else {
-        let esc = g_strescape(answer, std::ptr::null());
-        let mut line = b"OK ".to_vec();
-        line.extend_from_slice(CStr::from_ptr(esc).to_bytes());
-        write_line(req.conn, &line);
-        line.iter_mut().for_each(|b| *b = 0);
-        std::hint::black_box(&line);
-        wipe_free(esc);
-    }
-    glib::g_object_unref(req.conn);
+fn read_next(c: Incoming) {
+    let input = c.input.clone();
+    input.read_line_utf8_async(gtk4::glib::Priority::DEFAULT, gio::Cancellable::NONE, move |res| on_line(c, res));
 }
 
-unsafe extern "C" fn on_line(source: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let c = data.cast::<Incoming>();
-    let line = g_data_input_stream_read_line_finish_utf8(source, res, null_mut(), null_mut());
-    let token = state().token.clone();
-    let Some(token) = token.filter(|_| !line.is_null()) else {
-        // closed, not UTF-8, or no longer serving
-        glib::g_free(line.cast());
-        incoming_free(c);
-        return;
+fn on_line(mut c: Incoming, res: Result<Option<gtk4::glib::GString>, gtk4::glib::Error>) {
+    let line = res.ok().flatten();
+    let token = STATE.with_borrow(|st| st.token.clone());
+    let (Some(token), Some(line)) = (token, line) else {
+        return; // closed, not UTF-8, or no longer serving
     };
-    (*c).line += 1;
-    let text = CStr::from_ptr(line).to_bytes();
-    if (*c).line == 1 && !same_secret(text, token.as_bytes()) {
-        glib::g_free(line.cast());
-        incoming_free(c);
+    c.line += 1;
+    let text = line.as_bytes();
+    if c.line == 1 && !same_secret(text, token.as_bytes()) {
         return;
     }
-    if (*c).line == 2 {
-        (*c).kind = match text {
+    if c.line == 2 {
+        c.kind = match text {
             b"1" => SSH_ASKPASS_CONFIRM,
             b"2" => SSH_ASKPASS_NOTICE,
             _ => SSH_ASKPASS_SECRET,
         };
     }
-    if (*c).line < 3 {
-        glib::g_free(line.cast());
-        g_data_input_stream_read_line_async((*c).input, 0, null_mut(), on_line, c.cast());
+    if c.line < 3 {
+        read_next(c);
         return;
     }
-    let prompt = g_strcompress(line);
-    glib::g_free(line.cast());
-    let req = Box::into_raw(Box::new(Request { conn: g_object_ref((*c).conn) }));
-    let kind = (*c).kind;
-    incoming_free(c);
-    let (ask, ask_data) = {
-        let st = state();
-        (st.ask, st.ask_data)
-    };
+    let prompt = glib::cstring(strcompress(&glib::cstring(line.as_bytes())).as_bytes());
+    drop(line);
+    let req = Box::new(Request { conn: c.conn.clone() });
+    let kind = c.kind;
+    drop(c);
+    let ask = STATE.with_borrow(|st| st.ask.clone());
     if kind == SSH_ASKPASS_NOTICE {
         if let Some(f) = ask {
-            f(null_mut(), kind, prompt, ask_data);
+            f(None, kind, &prompt);
         }
-        ssh_askpass_reply(req, c"".as_ptr());
+        ssh_askpass_reply(req, Some(c""));
     } else if let Some(f) = ask {
-        f(req, kind, prompt, ask_data);
+        f(Some(req), kind, &prompt);
     } else {
-        ssh_askpass_reply(req, std::ptr::null());
+        ssh_askpass_reply(req, None);
     }
-    glib::g_free(prompt.cast());
 }
 
-unsafe extern "C" fn on_incoming(_svc: *mut c_void, conn: *mut c_void, _source: *mut c_void, _data: *mut c_void) -> Gboolean {
-    let input = g_data_input_stream_new(g_io_stream_get_input_stream(conn));
-    g_data_input_stream_set_newline_type(input, NEWLINE_LF);
-    let c = Box::into_raw(Box::new(Incoming { conn: g_object_ref(conn), input, line: 0, kind: SSH_ASKPASS_SECRET }));
-    g_data_input_stream_read_line_async(input, 0, null_mut(), on_line, c.cast());
-    1
+fn on_incoming(conn: &gio::SocketConnection) -> bool {
+    let input = gio::DataInputStream::new(&conn.input_stream());
+    input.set_newline_type(gio::DataStreamNewlineType::Lf);
+    read_next(Incoming { conn: conn.clone(), input, line: 0, kind: SSH_ASKPASS_SECRET });
+    true
 }
 
 /// 128 random bits in hex, from the system's generator when there is one
@@ -224,86 +221,70 @@ fn new_token() -> CString {
     }
     if !ok {
         for b in bytes.iter_mut() {
-            // SAFETY: plain GLib call
-            *b = unsafe { g_random_int_range(0, 256) } as u8;
+            *b = gtk4::glib::random_int_range(0, 256) as u8;
         }
     }
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     glib::cstring(hex.as_bytes())
 }
 
-/// # Safety
-/// `program` is a C string; `ask` NULL or a function; `error` NULL or a
-/// GError location. Main thread.
-pub unsafe extern "C" fn ssh_askpass_serve(program: *const c_char, ask: Option<AskFunc>, data: *mut c_void, error: *mut *mut c_void) -> Gboolean {
+/// Listen on loopback for the prompts of ssh (program: this program, the
+/// helper ssh runs); ask shows them. Main thread.
+pub fn ssh_askpass_serve(program: &CStr, ask: Option<AskFunc>) -> Result<(), gtk4::glib::Error> {
     ssh_askpass_stop();
-    let svc = g_socket_service_new();
-    let lo = g_inet_address_new_loopback(SOCKET_FAMILY_IPV4);
-    let addr = g_inet_socket_address_new(lo, 0);
-    let mut bound = null_mut();
-    let ok = g_socket_listener_add_address(svc, addr, SOCKET_TYPE_STREAM, SOCKET_PROTOCOL_TCP, null_mut(), &mut bound, error);
-    glib::g_object_unref(addr);
-    glib::g_object_unref(lo);
-    if ok == 0 {
-        glib::g_object_unref(svc);
-        return 0;
-    }
-    let port = g_inet_socket_address_get_port(bound);
-    glib::g_object_unref(bound);
+    let svc = gio::SocketService::new();
+    let lo = gio::InetAddress::new_loopback(gio::SocketFamily::Ipv4);
+    let addr = gio::InetSocketAddress::new(&lo, 0);
+    let bound = svc.add_address(&addr, gio::SocketType::Stream, gio::SocketProtocol::Tcp, None::<&gtk4::glib::Object>)?;
+    let port = bound.downcast_ref::<gio::InetSocketAddress>().map_or(0, |a| a.port());
+    drop(bound);
     let token = new_token();
     let address = glib::cstring(format!("{}:", port).as_bytes());
     let address = glib::cstring(&[address.as_bytes(), token.as_bytes()].concat());
-    g_signal_connect_data(svc, c"incoming".as_ptr(), on_incoming, null_mut(), null_mut(), 0);
-    g_socket_service_start(svc);
-    let display_set = cfg!(not(windows)) && g_getenv(c"DISPLAY".as_ptr()).is_null();
-    {
-        let mut st = state();
-        st.service = svc;
+    svc.connect_incoming(|_svc, conn, _source| on_incoming(conn));
+    svc.start();
+    let display_set = cfg!(not(windows)) && std::env::var_os("DISPLAY").is_none();
+    set_env(ASKPASS_ENV, Some(&address));
+    STATE.with_borrow_mut(|st| {
+        st.service = Some(svc);
         st.token = Some(token);
         st.ask = ask;
-        st.ask_data = data;
         st.display_set = display_set;
-        ssh_session_set_env(ASKPASS_ENV.as_ptr(), address.as_ptr());
         st.address = Some(address);
-    }
-    ssh_session_set_env(c"SSH_ASKPASS".as_ptr(), program);
-    ssh_session_set_env(c"SSH_ASKPASS_REQUIRE".as_ptr(), c"force".as_ptr()); // OpenSSH 8.4+
+    });
+    set_env(c"SSH_ASKPASS", Some(program));
+    set_env(c"SSH_ASKPASS_REQUIRE", Some(c"force")); // OpenSSH 8.4+
     if display_set {
         // Older OpenSSH runs SSH_ASKPASS only with a DISPLAY (and no terminal)
-        ssh_session_set_env(c"DISPLAY".as_ptr(), c":0".as_ptr());
+        set_env(c"DISPLAY", Some(c":0"));
     }
-    1
+    Ok(())
 }
 
-/// # Safety
-/// The string lives until the next serve or stop.
-pub unsafe extern "C" fn ssh_askpass_address() -> *const c_char {
-    state().address.as_ref().map_or(std::ptr::null(), |a| a.as_ptr())
+/// "<port>:<token>" while serving
+pub fn ssh_askpass_address() -> Option<CString> {
+    STATE.with_borrow(|st| st.address.clone())
 }
 
-/// # Safety
-/// Main thread.
-pub unsafe extern "C" fn ssh_askpass_stop() {
-    let (service, display_set) = {
-        let mut st = state();
-        let s = std::mem::replace(&mut st.service, null_mut());
+/// Stop listening. Main thread.
+pub fn ssh_askpass_stop() {
+    let (service, display_set) = STATE.with_borrow_mut(|st| {
+        let s = st.service.take();
         st.token = None;
         st.address = None;
         st.ask = None;
-        st.ask_data = null_mut();
         let d = std::mem::replace(&mut st.display_set, false);
         (s, d)
-    };
-    if !service.is_null() {
-        g_socket_service_stop(service);
-        g_socket_listener_close(service);
-        glib::g_object_unref(service);
+    });
+    if let Some(service) = service {
+        service.stop();
+        service.close();
     }
-    ssh_session_set_env(ASKPASS_ENV.as_ptr(), std::ptr::null());
-    ssh_session_set_env(c"SSH_ASKPASS".as_ptr(), std::ptr::null());
-    ssh_session_set_env(c"SSH_ASKPASS_REQUIRE".as_ptr(), std::ptr::null());
+    set_env(ASKPASS_ENV, None);
+    set_env(c"SSH_ASKPASS", None);
+    set_env(c"SSH_ASKPASS_REQUIRE", None);
     if display_set {
-        ssh_session_set_env(c"DISPLAY".as_ptr(), std::ptr::null());
+        set_env(c"DISPLAY", None);
     }
 }
 
@@ -311,91 +292,73 @@ pub unsafe extern "C" fn ssh_askpass_stop() {
 // The helper
 // ---------------------------------------------------------------------------
 
-unsafe fn set_error(error: *mut *mut c_void, code: c_int, message: &CStr) {
-    g_set_error_literal(error, g_io_error_quark(), code, message.as_ptr());
+fn io_error(code: gio::IOErrorEnum, message: &str) -> gtk4::glib::Error {
+    gtk4::glib::Error::new(code, message)
 }
 
-/// # Safety
-/// `where_` and `prompt` are NULL or C strings; `answer` a location;
-/// `error` NULL or a GError location. Blocks.
-pub unsafe extern "C" fn ssh_askpass_request(where_: *const c_char, kind: c_int, prompt: *const c_char, answer: *mut *mut c_char, error: *mut *mut c_void) -> Gboolean {
-    *answer = null_mut();
-    let w = cstr(where_).unwrap_or_default();
+/// Ask the instance at where_ ("<port>:<token>") a prompt of a kind: the
+/// answer. Blocks.
+pub fn ssh_askpass_request(where_: &[u8], kind: c_int, prompt: &[u8]) -> Result<Secret, gtk4::glib::Error> {
+    let w = glib::until_nul(where_);
     let colon = w.iter().position(|&c| c == b':');
-    let port = if colon.is_some() { g_ascii_strtoll(where_, null_mut(), 10) } else { 0 };
+    let port = if colon.is_some() { glib::ascii_strtoll(w).0 } else { 0 };
     let Some(colon) = colon.filter(|_| port > 0 && port <= 65535) else {
-        set_error(error, IO_ERROR_INVALID_ARGUMENT, c"bad LOOKINFILES_ASKPASS");
-        return 0;
+        return Err(io_error(gio::IOErrorEnum::InvalidArgument, "bad LOOKINFILES_ASKPASS"));
     };
-    let client = g_socket_client_new();
-    g_socket_client_set_enable_proxy(client, 0); // the instance is on this machine
-    let conn = g_socket_client_connect_to_host(client, c"127.0.0.1".as_ptr(), port as u16, null_mut(), error);
-    glib::g_object_unref(client);
-    if conn.is_null() {
-        return 0;
+    let client = gio::SocketClient::new();
+    client.set_enable_proxy(false); // the instance is on this machine
+    let conn = client.connect_to_host("127.0.0.1", port as u16, gio::Cancellable::NONE)?;
+    drop(client);
+    let esc = strescape(&glib::cstring(prompt));
+    let msg = [&w[colon + 1..], b"\n", kind.to_string().as_bytes(), b"\n", esc.as_bytes(), b"\n"].concat();
+    let written = conn.output_stream().write_all(&msg, gio::Cancellable::NONE).map(|_| ());
+    let line = written.and_then(|()| {
+        let input = gio::DataInputStream::new(&conn.input_stream());
+        input.set_newline_type(gio::DataStreamNewlineType::Lf);
+        read_line(&input)
+    });
+    let _ = conn.close(gio::Cancellable::NONE);
+    drop(conn);
+    let Some(line) = line? else {
+        return Err(io_error(gio::IOErrorEnum::Closed, "no answer"));
+    };
+    let text = glib::until_nul(line.as_bytes());
+    if !text.starts_with(b"OK ") {
+        return Err(io_error(gio::IOErrorEnum::Cancelled, "cancelled"));
     }
-    let esc = glib::take(g_strescape(if prompt.is_null() { c"".as_ptr() } else { prompt }, std::ptr::null())).unwrap_or_default();
-    let msg = [&w[colon + 1..], b"\n", kind.to_string().as_bytes(), b"\n", &esc, b"\n"].concat();
-    let out = g_io_stream_get_output_stream(conn);
-    let ok = g_output_stream_write_all(out, msg.as_ptr().cast(), msg.len(), null_mut(), null_mut(), error) != 0;
-    let mut line = null_mut();
-    if ok {
-        let input = g_data_input_stream_new(g_io_stream_get_input_stream(conn));
-        g_data_input_stream_set_newline_type(input, NEWLINE_LF);
-        line = g_data_input_stream_read_line(input, null_mut(), null_mut(), error);
-        glib::g_object_unref(input);
-    }
-    g_io_stream_close(conn, null_mut(), null_mut());
-    glib::g_object_unref(conn);
-    if line.is_null() {
-        if ok && !error.is_null() && (*error).is_null() {
-            set_error(error, IO_ERROR_CLOSED, c"no answer");
-        }
-        return 0;
-    }
-    let ok = CStr::from_ptr(line).to_bytes().starts_with(b"OK ");
-    if ok {
-        *answer = g_strcompress(line.add(3));
-    }
-    wipe_free(line);
-    if !ok {
-        set_error(error, IO_ERROR_CANCELLED, c"cancelled");
-    }
-    ok as Gboolean
+    let rest = Secret([&text[3..], b"\0"].concat());
+    Ok(strcompress(CStr::from_bytes_until_nul(rest.as_bytes()).unwrap_or_default()))
 }
 
-/// # Safety
-/// Plain environment lookup.
-pub unsafe extern "C" fn ssh_askpass_is_helper(argc: c_int, _argv: *mut *mut c_char) -> Gboolean {
-    let w = g_getenv(ASKPASS_ENV.as_ptr());
-    (argc == 2 && !w.is_null() && *w != 0) as Gboolean
+/// Whether this process is the helper ssh runs (SSH_ASKPASS): one argument
+/// and LOOKINFILES_ASKPASS set
+pub fn ssh_askpass_is_helper(argc: c_int) -> bool {
+    argc == 2 && std::env::var_os("LOOKINFILES_ASKPASS").is_some_and(|w| !w.is_empty())
 }
 
-/// # Safety
-/// `argv` holds `argc` C strings.
-pub unsafe extern "C" fn ssh_askpass_helper_main(argc: c_int, argv: *mut *mut c_char) -> c_int {
-    let kind = match cstr(g_getenv(c"SSH_ASKPASS_PROMPT".as_ptr())) {
+/// The helper: asks the instance and prints the answer; args are the
+/// program's (the prompt second)
+pub fn ssh_askpass_helper_main(args: &[&[u8]]) -> c_int {
+    let env = |name: &str| std::env::var_os(name).map(|v| glib::path_bytes(std::path::Path::new(&v)).into_owned());
+    let kind = match env("SSH_ASKPASS_PROMPT").as_deref() {
         Some(b"confirm") => SSH_ASKPASS_CONFIRM,
         Some(b"none") => SSH_ASKPASS_NOTICE,
         _ => SSH_ASKPASS_SECRET,
     };
-    let prompt = if argc > 1 { *argv.add(1) as *const c_char } else { c"".as_ptr() };
-    let mut answer = null_mut();
-    let mut error = null_mut();
-    if ssh_askpass_request(g_getenv(ASKPASS_ENV.as_ptr()), kind, prompt, &mut answer, &mut error) == 0 {
-        if !error.is_null() && g_error_matches(error, g_io_error_quark(), IO_ERROR_CANCELLED) == 0 {
-            let e = &*error.cast::<glib::GErrorHead>();
-            let msg = cstr(e.message).unwrap_or_default();
-            let mut err = std::io::stderr();
-            let _ = err.write_all(&[b"lookinfiles askpass: ", msg, b"\n"].concat());
+    let prompt = args.get(1).copied().unwrap_or_default();
+    let answer = match ssh_askpass_request(&env("LOOKINFILES_ASKPASS").unwrap_or_default(), kind, prompt) {
+        Ok(answer) => answer,
+        Err(e) => {
+            if !e.matches(gio::IOErrorEnum::Cancelled) {
+                let mut err = std::io::stderr();
+                let _ = err.write_all(&[b"lookinfiles askpass: ", e.message().as_bytes(), b"\n"].concat());
+            }
+            return 1;
         }
-        g_clear_error(&mut error);
-        return 1;
-    }
+    };
     let mut out = std::io::stdout();
-    let _ = out.write_all(CStr::from_ptr(answer).to_bytes());
+    let _ = out.write_all(answer.as_bytes());
     let _ = out.write_all(b"\n");
     let _ = out.flush();
-    wipe_free(answer);
     0
 }

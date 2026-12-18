@@ -5,7 +5,7 @@
 
 use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
-use crate::core::ssh_askpass::{ssh_askpass_reply, ssh_askpass_serve, ssh_askpass_stop, Request};
+use crate::core::ssh_askpass::{ssh_askpass_reply, ssh_askpass_serve, ssh_askpass_stop, AskFunc, Request};
 #[cfg(have_libssh)]
 use crate::core::ssh_link::{ssh_link_close, ssh_link_connect, ssh_link_enabled, ssh_link_is_up, ssh_link_reply,
                             ssh_link_unref, SshLink, SshLinkAsk};
@@ -162,14 +162,13 @@ unsafe fn show_prompt_dialog(app: *mut AppData, notice: bool, confirm: bool, pro
     gffi::g_free(text.cast());
 }
 
+/// `request` a Request of on_ask() (Box::into_raw()), answered once
 unsafe fn reply_askpass(request: *mut c_void, answer: *const c_char) {
-    ssh_askpass_reply(request.cast(), answer);
+    if !request.is_null() {
+        ssh_askpass_reply(Box::from_raw(request.cast::<Request>()), (!answer.is_null()).then(|| CStr::from_ptr(answer)));
+    }
 }
 
-/// A prompt of ssh (in English, as ssh writes it): a dialog over the window
-unsafe extern "C" fn on_ask(request: *mut Request, kind: c_int, prompt: *const c_char, data: *mut c_void) {
-    show_prompt_dialog(data.cast(), kind == ASK_NOTICE, kind == ASK_CONFIRM, prompt, request.cast(), reply_askpass);
-}
 
 #[cfg(have_libssh)]
 unsafe fn reply_link(request: *mut c_void, answer: *const c_char) {
@@ -215,15 +214,18 @@ pub unsafe extern "C" fn remote_session_init(app: *mut AppData, argv0: *const c_
     let exe = program_path(argv0);
     #[cfg(have_libssh)]
     ssh_relay_set_program(exe);
-    let mut error: *mut c_void = null_mut();
-    if exe.is_null() || ssh_askpass_serve(exe, Some(on_ask), app.cast(), &mut error) == FALSE {
+    // A prompt of ssh (in English, as ssh writes it): a dialog over the window
+    let ask: AskFunc = std::rc::Rc::new(move |request, kind, prompt| {
+        let request = request.map_or(null_mut(), Box::into_raw);
+        // SAFETY: the application lives as long as the prompts; the request
+        // goes back to reply_askpass()
+        unsafe { show_prompt_dialog(app, kind == ASK_NOTICE, kind == ASK_CONFIRM, prompt.as_ptr(), request.cast(), reply_askpass) }
+    });
+    let served = if exe.is_null() { Err(None) } else { ssh_askpass_serve(CStr::from_ptr(exe), Some(ask)).map_err(Some) };
+    if let Err(e) = served {
         // ssh can still use keys and the agent; a password just cannot be asked
-        let e = error as *mut gffi::GError;
-        let why = if e.is_null() { c"program path unknown".as_ptr() } else { (*e).message as *const c_char };
-        gffi::g_log(null(), gffi::G_LOG_LEVEL_DEBUG, c"ssh prompts not available: %s".as_ptr(), why);
-        if !e.is_null() {
-            gffi::g_error_free(e);
-        }
+        let why = e.map_or_else(|| c"program path unknown".to_owned(), |e| crate::glib::cstring(e.message().as_bytes()));
+        gffi::g_log(null(), gffi::G_LOG_LEVEL_DEBUG, c"ssh prompts not available: %s".as_ptr(), why.as_ptr());
     }
     gffi::g_free(exe.cast());
 }

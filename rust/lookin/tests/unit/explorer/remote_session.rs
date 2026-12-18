@@ -30,7 +30,7 @@ use lookin::explorer::remote_store::{remote_machine_add, remote_machine_delete, 
                                      remote_machine_target, RemoteMachine};
 use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void, CString, OsStr};
+use std::ffi::{c_char, c_int, c_void, OsStr};
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
@@ -202,14 +202,9 @@ fn init() {
     if all.len() >= 3 && all[1] == "-p" && all[2] == "/remote_session" {
         let raw: Vec<&std::ffi::OsString> = std::iter::once(&all[0]).chain(all[3..].iter()).collect();
         let args: Vec<String> = raw.iter().map(|a| a.to_string_lossy().into_owned()).collect();
-        let cargs: Vec<CString> = raw.iter().map(|a| CString::new(a.as_bytes()).unwrap()).collect();
-        let mut argv: Vec<*mut c_char> = cargs.iter().map(|c| c.as_ptr().cast_mut()).collect();
-        argv.push(null_mut());
-        // SAFETY: argc C strings and a NULL
-        unsafe {
-            if ssh_askpass_is_helper(args.len() as c_int, argv.as_mut_ptr()) != 0 {
-                std::process::exit(ssh_askpass_helper_main(args.len() as c_int, argv.as_mut_ptr()));
-            }
+        if ssh_askpass_is_helper(args.len() as c_int) {
+            let bytes: Vec<&[u8]> = raw.iter().map(|a| a.as_bytes()).collect();
+            std::process::exit(ssh_askpass_helper_main(&bytes));
         }
         if ssh_host(&args).is_some() {
             fake_ssh(&args);
@@ -236,8 +231,7 @@ fn init() {
 fn fini() {
     if !app().is_null() {
         remote_session_shutdown();
-        // SAFETY: a plain query
-        assert!(unsafe { ssh_askpass_address() }.is_null());
+        assert!(ssh_askpass_address().is_none());
     }
     if let Some(d) = DIRS.get() {
         let _ = std::process::Command::new("rm").args(["-rf", &d.home, &d.runtime, &d.program]).status();
@@ -443,7 +437,7 @@ fn setup(mux: bool) {
             (*app).window = win.cast();
             let p = cstr(&dirs().program);
             remote_session_init(app, p.as_ptr());
-            assert!(!ssh_askpass_address().is_null());
+            assert!(ssh_askpass_address().is_some());
             // The askpass helper: this program through the script (the C
             // test's program answered as the helper without arguments of
             // its own)

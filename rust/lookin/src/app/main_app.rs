@@ -235,8 +235,9 @@ fn tune_malloc() {
 /// argv holds argc NUL-terminated strings, as main() receives them.
 pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_int {
     // Started by ssh to ask for a password: ask the running instance, no window
-    if ssh_askpass_is_helper(argc, argv) != 0 {
-        return ssh_askpass_helper_main(argc, argv);
+    if ssh_askpass_is_helper(argc) {
+        let args: Vec<&[u8]> = (0..argc.max(0) as usize).map(|i| crate::glib::cstr(*argv.add(i)).unwrap_or_default()).collect();
+        return ssh_askpass_helper_main(&args);
     }
     // Started as an SSH channel relay: copy stdio to a channel of the instance
     #[cfg(have_libssh)]
