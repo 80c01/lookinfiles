@@ -26,8 +26,7 @@ use crate::org::org_render::org_render_parse;
 use crate::org::orgmode::orgmode_show;
 use crate::preview::preview_busy::{preview_busy_expect_slow, preview_busy_learn, preview_busy_show_then,
                                    preview_busy_start, preview_busy_stop};
-use crate::preview::preview_cache::{file_stamp_equal, preview_cache_insert, preview_cache_lookup, preview_cache_new,
-                                    FileStamp, PreviewCache};
+use crate::preview::preview_cache::{FileStamp, PreviewCache};
 use crate::preview::preview_doc::{preview_doc_free, preview_doc_size, preview_fold_free, preview_fold_signature,
                                   PreviewDoc, PreviewFold};
 use crate::preview::preview_doc_view::preview_doc_show;
@@ -167,7 +166,7 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
     td.kind = file_kind_from_name(crate::glib::cstr(td.name).unwrap_or_default());
     td.has_stamp = preview_source_stamp(td.full, &mut td.stamp) != FALSE; // over SFTP for a remote file
     td.fsize = if td.has_stamp { td.stamp.size } else { -1 };
-    if td.has_stamp && td.has_cached && file_stamp_equal(&td.stamp, &td.cached_stamp) != FALSE {
+    if td.has_stamp && td.has_cached && td.stamp == td.cached_stamp {
         td.unchanged = true;
         gio::g_task_return_boolean(task, TRUE);
         return;
@@ -340,21 +339,23 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
 
 /// Previews already built (the worker's results), shown again at once when a
 /// file is selected again or a workspace comes back to it
-const PREVIEW_CACHE_ENTRIES: c_uint = 24;
+const PREVIEW_CACHE_ENTRIES: usize = 24;
 const PREVIEW_CACHE_BYTES: usize = 16 * 1024 * 1024;
+
+/// A finished preview owned by the cache
+struct CachedPreview(*mut TextPreviewTaskData);
+
+impl Drop for CachedPreview {
+    fn drop(&mut self) {
+        // SAFETY: owned
+        unsafe { text_preview_task_data_free(self.0.cast()) };
+    }
+}
 
 thread_local! {
     /// The interface thread's cache
-    static PREVIEW_CACHE: std::cell::Cell<*mut PreviewCache> = const { std::cell::Cell::new(null_mut()) };
-}
-
-unsafe fn preview_cache() -> *mut PreviewCache {
-    PREVIEW_CACHE.with(|c| {
-        if c.get().is_null() {
-            c.set(preview_cache_new(PREVIEW_CACHE_ENTRIES, PREVIEW_CACHE_BYTES, Some(text_preview_task_data_free)));
-        }
-        c.get()
-    })
+    static PREVIEW_CACHE: std::cell::RefCell<PreviewCache<CachedPreview>> =
+        std::cell::RefCell::new(PreviewCache::new(PREVIEW_CACHE_ENTRIES, PREVIEW_CACHE_BYTES));
 }
 
 /// Cache key: the file and the settings the worker built the preview with
@@ -410,8 +411,10 @@ unsafe fn cache_text_preview(td: &mut TextPreviewTaskData) {
         + if kept.utf8_text.is_null() { 0 } else { CStr::from_ptr(kept.utf8_text).to_bytes().len() }
         + preview_doc_size(kept.doc);
     let key = preview_cache_key(kept.full, kept.render_raw, kept.page, kept.whole, kept.fold, kept.zoom);
-    let stamp: *const FileStamp = &kept.stamp;
-    preview_cache_insert(preview_cache(), key, stamp, Box::into_raw(kept).cast(), bytes);
+    let stamp = kept.stamp;
+    let value = CachedPreview(Box::into_raw(kept));
+    // (the previews dropped only free memory: no call back into the cache)
+    PREVIEW_CACHE.with(|c| c.borrow_mut().insert(CStr::from_ptr(key).to_bytes(), stamp, value, bytes));
     glib::g_free(key.cast());
 }
 
@@ -731,7 +734,11 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
     let mut cached: *mut TextPreviewTaskData = null_mut();
     if other {
         let key = preview_cache_key(full, td.render_raw, td.page, td.whole, td.fold, td.zoom);
-        cached = preview_cache_lookup(preview_cache(), key, &mut td.cached_stamp).cast();
+        let k = CStr::from_ptr(key).to_bytes();
+        if let Some((p, stamp)) = PREVIEW_CACHE.with(|c| c.borrow_mut().lookup(k).map(|(p, s)| (p.0, s))) {
+            cached = p;
+            td.cached_stamp = stamp;
+        }
         glib::g_free(key.cast());
     }
     if !cached.is_null() {

@@ -4,7 +4,7 @@
 
 use crate::core::vfs::{vfs_is_remote, vfs_read, vfs_stat, VfsEntry};
 use crate::core::vfs_cache::{vfs_cache_copy, vfs_cache_trim};
-use crate::preview::preview_cache::{file_stamp_read, FileStamp};
+use crate::preview::preview_cache::{stamp_of, FileStamp};
 use crate::glib::{Gboolean, FALSE, TRUE};
 use gtk4::glib::ffi as gffi;
 use std::ffi::{c_char, c_void};
@@ -45,7 +45,13 @@ pub unsafe extern "C" fn preview_source_stamp(path: *const c_char, stamp: *mut F
         gffi::g_error_free(error as *mut gffi::GError);
         return FALSE;
     }
-    file_stamp_read(path, stamp)
+    match crate::glib::cstr(path).and_then(stamp_of) {
+        Some(s) => {
+            *stamp = s;
+            TRUE
+        }
+        None => FALSE,
+    }
 }
 
 /// path opened for reading, NULL when it cannot be read: a remote file is

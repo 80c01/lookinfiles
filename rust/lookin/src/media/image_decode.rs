@@ -13,8 +13,7 @@ use crate::media::exif::{exif_find_preview, exif_info_free, exif_parse, exif_rea
                          ExifInfo};
 use crate::media::image_utils::{file_may_be_animated, pixbuf_from_bytes, pixbuf_from_file, texture_new_for_pixbuf};
 use crate::media::webp_decoder::webp_is_webp;
-use crate::preview::preview_cache::{file_stamp_equal, file_stamp_read, preview_cache_insert, preview_cache_lookup,
-                                    preview_cache_new, FileStamp, PreviewCache};
+use crate::preview::preview_cache::{stamp_of, FileStamp, PreviewCache};
 use gtk4::gdk::ffi as gdkffi;
 use gtk4::gdk_pixbuf::ffi as pixbuf;
 use gtk4::gio::ffi as gio;
@@ -41,7 +40,7 @@ const MAX_RAW_FILE: u64 = 256 * 1024 * 1024;
 /// before and those decoded ahead. Each is found by the box it was fitted
 /// to (a hit reads nothing) and by the size it is shown at (the same image
 /// fitted to another box of the same fit: a hit reads the header only).
-const CACHE_ENTRIES: u32 = 24;
+const CACHE_ENTRIES: usize = 24;
 const CACHE_BYTES: usize = 96 * 1024 * 1024;
 
 /// ImageDecodeSize: how an image is shown, fitted to a box (or 1:1 with
@@ -118,10 +117,19 @@ unsafe fn decoded_copy(d: *const ImageDecoded) -> *mut ImageDecoded {
 
 // --- Cache of the decoded images (shared by the workers) ---
 
-struct Cache(*mut PreviewCache);
-// SAFETY: only used under CACHE's lock
-unsafe impl Send for Cache {}
-static CACHE: Mutex<Cache> = Mutex::new(Cache(null_mut()));
+/// A decoded image owned by the cache
+struct Cached(*mut ImageDecoded);
+// SAFETY: owned, only used under CACHE's lock (its texture is immutable)
+unsafe impl Send for Cached {}
+
+impl Drop for Cached {
+    fn drop(&mut self) {
+        // SAFETY: owned
+        unsafe { image_decoded_free(self.0) };
+    }
+}
+
+static CACHE: Mutex<Option<PreviewCache<Cached>>> = Mutex::new(None);
 
 unsafe fn cache_key(path: *const c_char, size: &ImageDecodeSize) -> *mut c_char {
     gl::g_strdup_printf(c"%s\n%d\n%.4f\n%d\n%d".as_ptr(), path, (size.render_raw != FALSE) as c_int, size.zoom,
@@ -134,16 +142,11 @@ unsafe fn shown_key(path: *const c_char, size: &ImageDecodeSize, d: *const Image
 }
 
 unsafe fn cache_lookup(key: *const c_char, stamp: *const FileStamp) -> *mut ImageDecoded {
-    let cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if cache.0.is_null() {
-        return null_mut();
-    }
-    let mut cached = std::mem::zeroed::<FileStamp>();
-    let d = preview_cache_lookup(cache.0, key, &mut cached) as *const ImageDecoded;
-    if !d.is_null() && file_stamp_equal(&cached, stamp) != FALSE {
-        decoded_copy(d)
-    } else {
-        null_mut()
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(cache) = cache.as_mut() else { return null_mut() };
+    match cache.lookup(CStr::from_ptr(key).to_bytes()) {
+        Some((d, cached)) if cached == *stamp => decoded_copy(d.0),
+        _ => null_mut(),
     }
 }
 
@@ -155,10 +158,8 @@ unsafe fn cache_insert(key: *const c_char, stamp: *const FileStamp, d: *const Im
                  * 4;
     }
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if cache.0.is_null() {
-        cache.0 = preview_cache_new(CACHE_ENTRIES, CACHE_BYTES, Some(decoded_free_notify));
-    }
-    preview_cache_insert(cache.0, key, stamp, decoded_copy(d).cast(), bytes);
+    cache.get_or_insert_with(|| PreviewCache::new(CACHE_ENTRIES, CACHE_BYTES))
+         .insert(CStr::from_ptr(key).to_bytes(), *stamp, Cached(decoded_copy(d)), bytes);
 }
 
 // --- Decoding ---
@@ -632,8 +633,9 @@ fn profile_done(start: i64, label: impl FnOnce() -> String) {
 unsafe extern "C" fn decode_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                    cancellable: *mut gio::GCancellable) {
     let job = &*(data as *const Job);
-    let mut stamp = std::mem::zeroed::<FileStamp>();
-    let cached = job.size.zoom == 1.0 && file_stamp_read(job.path.as_ptr(), &mut stamp) != FALSE;
+    let found = if job.size.zoom == 1.0 { stamp_of(job.path.to_bytes()) } else { None };
+    let cached = found.is_some();
+    let stamp = found.unwrap_or_default();
     let mut d = if cached { cache_lookup(job.key.as_ptr(), &stamp) } else { null_mut() };
     if d.is_null() {
         let start = profile::start();

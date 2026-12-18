@@ -28,8 +28,7 @@ use crate::org::orgmode::orgmode_show;
 use crate::preview::dir_summary::{dir_summary_count_git, dir_summary_equal, dir_summary_format_age, dir_summary_free,
                                   dir_summary_git_letter, dir_summary_kinds_line, dir_summary_new, dir_summary_pad,
                                   dir_summary_sort, dir_summary_add, DirGitCounts, DirSummary, DirSummaryEntry};
-use crate::preview::preview_cache::{preview_cache_insert, preview_cache_lookup, preview_cache_new, FileStamp,
-                                    PreviewCache};
+use crate::preview::preview_cache::{FileStamp, PreviewCache};
 use crate::preview::preview_doc::{preview_doc_free, PreviewDoc};
 use crate::preview::preview_doc_view::preview_doc_show;
 use crate::preview::preview_source::{preview_source_close, preview_source_open, preview_source_read,
@@ -548,21 +547,29 @@ unsafe fn render_readme(app: *mut AppData, job: &DirPreviewJob) {
 }
 
 /// Overviews already read, shown again at once (then checked in the background)
-const DIR_CACHE_ENTRIES: c_uint = 16;
+const DIR_CACHE_ENTRIES: usize = 16;
 const DIR_CACHE_BYTES: usize = 4 * 1024 * 1024;
+
+/// A finished job owned by the cache
+struct CachedJob(*mut DirPreviewJob);
+
+impl Drop for CachedJob {
+    fn drop(&mut self) {
+        // SAFETY: owned
+        unsafe { job_free(self.0.cast()) };
+    }
+}
 
 thread_local! {
     /// The interface thread's cache
-    static DIR_CACHE: std::cell::Cell<*mut PreviewCache> = const { std::cell::Cell::new(null_mut()) };
+    static DIR_CACHE: std::cell::RefCell<PreviewCache<CachedJob>> =
+        std::cell::RefCell::new(PreviewCache::new(DIR_CACHE_ENTRIES, DIR_CACHE_BYTES));
 }
 
-unsafe fn dir_cache() -> *mut PreviewCache {
-    DIR_CACHE.with(|c| {
-        if c.get().is_null() {
-            c.set(preview_cache_new(DIR_CACHE_ENTRIES, DIR_CACHE_BYTES, Some(job_free)));
-        }
-        c.get()
-    })
+/// The cached job of key (owned by the cache), or NULL
+unsafe fn dir_cache_lookup(key: *const c_char) -> *mut DirPreviewJob {
+    let key = CStr::from_ptr(key).to_bytes();
+    DIR_CACHE.with(|c| c.borrow_mut().lookup(key).map_or(null_mut(), |(job, _)| job.0))
 }
 
 unsafe fn dir_cache_key(job: &DirPreviewJob) -> *mut c_char {
@@ -601,7 +608,9 @@ unsafe fn cache_job(job: &mut DirPreviewJob) {
     let bytes = 128 + (*(*kept.summary).entries).len as usize * (std::mem::size_of::<DirSummaryEntry>() + 24) + text_len;
     let key = dir_cache_key(&kept);
     let none = FileStamp { size: 0, mtime_ns: 0, inode: 0 };
-    preview_cache_insert(dir_cache(), key, &none, Box::into_raw(kept).cast(), bytes);
+    let value = CachedJob(Box::into_raw(kept));
+    // (the jobs dropped only free memory: no call back into the cache)
+    DIR_CACHE.with(|c| c.borrow_mut().insert(CStr::from_ptr(key).to_bytes(), none, value, bytes));
     glib::g_free(key.cast());
 }
 
@@ -739,7 +748,7 @@ unsafe extern "C" fn job_ready(_source: *mut gobject::GObject, res: *mut gio::GA
         render_job(app, job);
     } else {
         let key = dir_cache_key(job);
-        let cached = preview_cache_lookup(dir_cache(), key, null_mut()).cast::<DirPreviewJob>();
+        let cached = dir_cache_lookup(key);
         glib::g_free(key.cast());
         // Nothing changed since the cached overview shown: leave it (and its scroll)
         if !(job.cached_shown && !cached.is_null() && jobs_equal(&*cached, job)) {
@@ -901,7 +910,7 @@ pub unsafe extern "C" fn dir_preview_show(app: *mut AppData, name: *const c_char
     }
 
     let key = dir_cache_key(&job);
-    let cached = preview_cache_lookup(dir_cache(), key, null_mut()).cast::<DirPreviewJob>();
+    let cached = dir_cache_lookup(key);
     glib::g_free(key.cast());
     if !cached.is_null() {
         (*cached).app = app;
