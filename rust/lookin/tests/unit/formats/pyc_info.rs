@@ -1,11 +1,8 @@
 //! pyc_info: Python bytecode preview.
 
-use crate::support::garray::{ptr_item, ptr_len, ptr_str};
-use crate::support::preview_doc::Doc;
-use crate::support::{borrowed, Suite};
-use glib::ffi::{g_clear_error, GError, GPtrArray};
-use lookin::formats::pyc_info::{pyc_info_append, pyc_info_free, pyc_info_parse, PycInfo as RPycInfo};
-use std::ffi::{c_char, c_void};
+use crate::support::Suite;
+use lookin::formats::pyc_info::{pyc_info_append, pyc_info_parse};
+use lookin::preview::preview_doc::OwnedDoc;
 
 pub const SUITE: Suite = Suite {
     name: "pyc_info",
@@ -13,37 +10,6 @@ pub const SUITE: Suite = Suite {
     cases: &[("synthetic", pyc_synthetic), ("doc_append", pyc_doc_append), ("invalid", pyc_invalid)],
     ..Suite::BASE
 };
-
-/// PycFunction of formats/pyc_info.rs (its Rust fields are private)
-#[repr(C)]
-struct PycFunction {
-    name: *mut c_char,
-    qualname: *mut c_char,
-    firstlineno: u32,
-    argcount: u32,
-    flags: u32,
-}
-
-/// PycInfo of formats/pyc_info.rs
-#[repr(C)]
-struct PycInfo {
-    magic: u16,
-    python_version: *const c_char,
-    flags: u32,
-    hash_based: i32,
-    check_hash: i32,
-    source_mtime: i64,
-    source_size: u32,
-    hash_hex: *mut c_char,
-    filename: *mut c_char,
-    main_name: *mut c_char,
-    main_firstlineno: u32,
-    main_argcount: u32,
-    main_flags: u32,
-    functions: *mut GPtrArray, // PycFunction*
-    names: *mut GPtrArray,     // gchar*
-    varnames: *mut GPtrArray,  // gchar*
-}
 
 fn append_int32(b: &mut Vec<u8>, val: i32) {
     b.extend_from_slice(&val.to_le_bytes());
@@ -125,55 +91,34 @@ fn build_synthetic_pyc() -> Vec<u8> {
     b
 }
 
-fn parse(data: Option<&[u8]>, error: &mut *mut GError) -> *mut RPycInfo {
-    let (p, n) = data.map_or((std::ptr::null(), 0), |d| (d.as_ptr(), d.len()));
-    // SAFETY: NULL or len bytes; error a GError* to fill
-    unsafe { pyc_info_parse(p, n, error as *mut *mut GError as *mut *mut c_void) }
-}
-
 fn pyc_synthetic() {
     let b = build_synthetic_pyc();
-    let mut error: *mut GError = std::ptr::null_mut();
-    let info = parse(Some(&b), &mut error);
-    assert!(error.is_null());
-    assert!(!info.is_null());
-    // SAFETY: the info parsed (laid out as PycInfo), freed at the end
-    unsafe {
-        let i = &*(info as *const PycInfo);
-        assert_eq!(i.magic, 3495);
-        assert_eq!(borrowed(i.python_version), Some("Python 3.11"));
-        assert!(i.hash_based == 0);
-        assert_eq!(i.source_mtime, 1700000000);
-        assert_eq!(i.source_size, 123);
-        assert_eq!(borrowed(i.filename), Some("math_app.py"));
-        assert_eq!(borrowed(i.main_name), Some("<module>"));
-        assert_eq!(i.main_firstlineno, 1);
+    let i = pyc_info_parse(&b).unwrap();
+    assert_eq!(i.magic, 3495);
+    assert_eq!(i.python_version, c"Python 3.11");
+    assert!(!i.hash_based);
+    assert_eq!(i.source_mtime, 1700000000);
+    assert_eq!(i.source_size, 123);
+    assert_eq!(i.filename.as_deref(), Some(&b"math_app.py"[..]));
+    assert_eq!(i.main_name.as_deref(), Some(&b"<module>"[..]));
+    assert_eq!(i.main_firstlineno, 1);
 
-        assert_eq!(ptr_len(i.functions), 1);
-        let f: &PycFunction = ptr_item(i.functions, 0);
-        assert_eq!(borrowed(f.name), Some("add"));
-        assert_eq!(borrowed(f.qualname), Some("Calculator.add"));
-        assert_eq!(f.firstlineno, 10);
-        assert_eq!(f.argcount, 2);
+    assert_eq!(i.functions.len(), 1);
+    let f = &i.functions[0];
+    assert_eq!(f.name, b"add");
+    assert_eq!(f.qualname.as_deref(), Some(&b"Calculator.add"[..]));
+    assert_eq!(f.firstlineno, 10);
+    assert_eq!(f.argcount, 2);
 
-        assert_eq!(ptr_len(i.names), 2);
-        assert_eq!(ptr_str(i.names, 0), "os");
-        assert_eq!(ptr_str(i.names, 1), "sys");
-
-        pyc_info_free(info);
-    }
+    assert_eq!(i.names, [b"os".to_vec(), b"sys".to_vec()]);
 }
 
 fn pyc_doc_append() {
     let b = build_synthetic_pyc();
-    let doc = Doc::new();
-    let mut error: *mut GError = std::ptr::null_mut();
-    // SAFETY: a live document; b.len() bytes; error a GError* to fill
-    let ok = unsafe { pyc_info_append(doc.ptr(), b.as_ptr(), b.len(), &mut error as *mut *mut GError as *mut *mut c_void) };
-    assert!(error.is_null());
-    assert!(ok != 0);
+    let mut doc = OwnedDoc::new();
+    assert!(pyc_info_append(&mut doc.writer(), &b).is_ok());
 
-    let text = doc.text();
+    let text = std::str::from_utf8(doc.text()).unwrap();
     assert!(text.contains("Python 3.11"));
     assert!(text.contains("math_app.py"));
     assert!(text.contains("123 bytes") || text.contains("123"));
@@ -182,18 +127,11 @@ fn pyc_doc_append() {
 }
 
 fn pyc_invalid() {
-    let mut error: *mut GError = std::ptr::null_mut();
-    assert!(parse(None, &mut error).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { g_clear_error(&mut error) };
+    assert!(pyc_info_parse(&[]).is_err());
 
     let bad_magic = [b'P', b'Y', b'C', b'0', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    assert!(parse(Some(&bad_magic), &mut error).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { g_clear_error(&mut error) };
+    assert!(pyc_info_parse(&bad_magic).is_err());
 
     let truncated = [0xA7, 0x0D, b'\r', b'\n'];
-    assert!(parse(Some(&truncated), &mut error).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { g_clear_error(&mut error) };
+    assert!(pyc_info_parse(&truncated).is_err());
 }

@@ -1,54 +1,37 @@
 //! Python compiled bytecode (.pyc, .pyo) parser and preview builder
 //! (formats/pyc_info.rs)
 
-use crate::preview::preview_doc::{self as pd, PreviewDoc};
+#![forbid(unsafe_code)]
+
+use crate::preview::preview_doc::{DocTable, DocWriter, STYLE_PLAIN};
 use crate::gettext::tr;
-use crate::glib::{self, cstring, strdup, Gboolean, GPtrArray};
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::null_mut;
+use crate::glib;
+use std::ffi::CStr;
 
 const MAX_PYC_DEPTH: u32 = 40;
 const MAX_FUNCS_SHOWN: usize = 80;
 const MAX_NAMES_SHOWN: usize = 60;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
-/// PycFunction
-#[repr(C)]
-pub struct PycFunction {
-    name: *mut c_char,
-    qualname: *mut c_char,
-    firstlineno: u32,
-    argcount: u32,
-    flags: u32,
-}
-
-/// PycInfo
-#[repr(C)]
+/// What a .pyc file holds
+#[derive(Debug)]
 pub struct PycInfo {
-    magic: u16,
-    python_version: *const c_char,
-    flags: u32,
-    hash_based: Gboolean,
-    check_hash: Gboolean,
-    source_mtime: i64,
-    source_size: u32,
-    hash_hex: *mut c_char,
-    filename: *mut c_char,
-    main_name: *mut c_char,
-    main_firstlineno: u32,
-    main_argcount: u32,
-    main_flags: u32,
-    functions: *mut GPtrArray,
-    names: *mut GPtrArray,
-    varnames: *mut GPtrArray,
-}
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_strdup_printf(format: *const c_char, ...) -> *mut c_char;
-    fn g_format_size(size: u64) -> *mut c_char;
-    fn g_date_time_format(datetime: *mut glib::GDateTime, format: *const c_char) -> *mut c_char;
+    pub magic: u16,
+    pub python_version: &'static CStr,
+    pub flags: u32,
+    pub hash_based: bool,
+    pub check_hash: bool,
+    pub source_mtime: i64,
+    pub source_size: u32,
+    pub hash_hex: Option<Vec<u8>>,
+    pub filename: Option<Vec<u8>>,
+    /// None when the root object is no code object
+    pub main_name: Option<Vec<u8>>,
+    pub main_firstlineno: u32,
+    pub main_argcount: u32,
+    pub main_flags: u32,
+    pub functions: Vec<PycFunction>,
+    pub names: Vec<Vec<u8>>,
+    pub varnames: Vec<Vec<u8>>,
 }
 
 fn magic_to_version(magic: u16) -> &'static CStr {
@@ -338,15 +321,17 @@ impl Reader<'_> {
     }
 }
 
-struct Function {
-    name: Vec<u8>,
-    qualname: Option<Vec<u8>>,
-    firstlineno: u32,
-    argcount: u32,
-    flags: u32,
+/// A function or class of the module, at most MAX_FUNCS_SHOWN
+#[derive(Debug)]
+pub struct PycFunction {
+    pub name: Vec<u8>,
+    pub qualname: Option<Vec<u8>>,
+    pub firstlineno: u32,
+    pub argcount: u32,
+    pub flags: u32,
 }
 
-fn collect_code(pool: &[MValue], code: usize, funcs: &mut Vec<Function>) {
+fn collect_code(pool: &[MValue], code: usize, funcs: &mut Vec<PycFunction>) {
     let MValue::Code(c) = &pool[code] else { return };
     let Some(MValue::Tuple(items)) = c.consts.map(|i| &pool[i]) else { return };
     for &item in items {
@@ -355,7 +340,7 @@ fn collect_code(pool: &[MValue], code: usize, funcs: &mut Vec<Function>) {
         }
         let Some(i) = item else { continue };
         if let MValue::Code(f) = &pool[i] {
-            funcs.push(Function {
+            funcs.push(PycFunction {
                 name: f.name.clone().unwrap_or_else(|| b"<unnamed>".to_vec()),
                 qualname: f.qualname.clone(),
                 firstlineno: f.firstlineno.max(0) as u32,
@@ -382,29 +367,17 @@ fn collect_strings(pool: &[MValue], tuple: Option<usize>, out: &mut Vec<Vec<u8>>
     }
 }
 
-fn opt_strdup(s: &Option<Vec<u8>>) -> *mut c_char {
-    s.as_ref().map_or(null_mut(), |s| strdup(s))
-}
-
-unsafe fn set_error(error: *mut *mut c_void, message: &CStr) {
-    g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, message.as_ptr());
-}
-
 fn le32(d: &[u8]) -> u32 {
     u32::from_le_bytes([d[0], d[1], d[2], d[3]])
 }
 
-/// # Safety
-/// `data` holds len bytes; `error` is NULL or a GError location.
-pub unsafe extern "C" fn pyc_info_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut PycInfo {
-    if data.is_null() || len < 16 {
-        set_error(error, &tr("file too small for Python bytecode"));
-        return null_mut();
+/// The contents of a .pyc file, or why it cannot be read
+pub fn pyc_info_parse(data: &[u8]) -> Result<PycInfo, Vec<u8>> {
+    if data.len() < 16 {
+        return Err(tr("file too small for Python bytecode").into_bytes());
     }
-    let data = std::slice::from_raw_parts(data, len);
     if data[2] != b'\r' || data[3] != b'\n' {
-        set_error(error, &tr("invalid .pyc magic delimiter"));
-        return null_mut();
+        return Err(tr("invalid .pyc magic delimiter").into_bytes());
     }
     let magic = u16::from_le_bytes([data[0], data[1]]);
     let (mut flags, mut hash_based, mut check_hash, mut source_mtime, mut source_size) = (0u32, false, false, 0i64, 0u32);
@@ -435,146 +408,91 @@ pub unsafe extern "C" fn pyc_info_parse(data: *const u8, len: usize, error: *mut
     let mut r = Reader { data, pos, magic, pool: Vec::new(), ref_table: Vec::new() };
     let root = r.object(0);
 
-    let info = glib::g_malloc0(std::mem::size_of::<PycInfo>()) as *mut PycInfo;
-    let i = &mut *info;
-    i.magic = magic;
-    i.python_version = magic_to_version(magic).as_ptr();
-    i.flags = flags;
-    i.hash_based = hash_based as Gboolean;
-    i.check_hash = check_hash as Gboolean;
-    i.source_mtime = source_mtime;
-    i.source_size = source_size;
-    i.hash_hex = opt_strdup(&hash_hex);
-    i.functions = glib::g_ptr_array_new_with_free_func(None);
-    i.names = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-    i.varnames = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-
+    let mut i = PycInfo {
+        magic,
+        python_version: magic_to_version(magic),
+        flags,
+        hash_based,
+        check_hash,
+        source_mtime,
+        source_size,
+        hash_hex,
+        filename: None,
+        main_name: None,
+        main_firstlineno: 0,
+        main_argcount: 0,
+        main_flags: 0,
+        functions: Vec::new(),
+        names: Vec::new(),
+        varnames: Vec::new(),
+    };
     if let Some(MValue::Code(c)) = root.map(|x| &r.pool[x]) {
-        i.filename = opt_strdup(&c.filename);
-        i.main_name = strdup(c.name.as_deref().unwrap_or(b"<module>"));
+        i.filename = c.filename.clone();
+        i.main_name = Some(c.name.clone().unwrap_or_else(|| b"<module>".to_vec()));
         i.main_firstlineno = if c.firstlineno > 0 { c.firstlineno as u32 } else { 1 };
         i.main_argcount = c.argcount.max(0) as u32;
         i.main_flags = c.flags as u32;
-        let mut funcs = Vec::new();
-        collect_code(&r.pool, root.unwrap_or_default(), &mut funcs);
-        for f in funcs {
-            let p = glib::g_malloc0(std::mem::size_of::<PycFunction>()) as *mut PycFunction;
-            *p = PycFunction { name: strdup(&f.name), qualname: opt_strdup(&f.qualname), firstlineno: f.firstlineno, argcount: f.argcount, flags: f.flags };
-            glib::g_ptr_array_add(i.functions, p.cast());
-        }
-        for (tuple, out) in [(c.names, i.names), (c.varnames, i.varnames)] {
-            let mut strings = Vec::new();
-            collect_strings(&r.pool, tuple, &mut strings);
-            for s in strings {
-                glib::g_ptr_array_add(out, strdup(&s).cast());
-            }
-        }
+        collect_code(&r.pool, root.unwrap_or_default(), &mut i.functions);
+        collect_strings(&r.pool, c.names, &mut i.names);
+        collect_strings(&r.pool, c.varnames, &mut i.varnames);
     }
-    info
+    Ok(i)
 }
 
-/// # Safety
-/// `info` is NULL or from pyc_info_parse().
-pub unsafe extern "C" fn pyc_info_free(info: *mut PycInfo) {
-    let Some(i) = info.as_mut() else { return };
-    glib::g_free(i.hash_hex.cast());
-    glib::g_free(i.filename.cast());
-    glib::g_free(i.main_name.cast());
-    if !i.functions.is_null() {
-        for &f in glib::ptr_array_items::<PycFunction>(i.functions) {
-            glib::g_free((*f).name.cast());
-            glib::g_free((*f).qualname.cast());
-            glib::g_free(f.cast());
-        }
-        glib::g_ptr_array_unref(i.functions);
-    }
-    for a in [i.names, i.varnames] {
-        if !a.is_null() {
-            glib::g_ptr_array_unref(a);
-        }
-    }
-    glib::g_free(info.cast());
+fn line_of(doc: &mut DocWriter, text: &[u8]) {
+    doc.append_styled(STYLE_PLAIN, text);
+    doc.append(b"\n");
 }
 
-unsafe fn field(doc: *mut PreviewDoc, label: &CStr, value: &[u8]) {
-    let v = cstring(value);
-    pd::preview_doc_field(doc, label.as_ptr(), v.as_ptr());
-}
+/// The preview of a .pyc file, or why it cannot be read
+pub fn pyc_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> {
+    let i = pyc_info_parse(data)?;
+    doc.set_layout(true, false);
 
-fn line_of(doc: *mut PreviewDoc, text: &[u8]) {
-    let t = cstring(text);
-    // SAFETY: a document and a C string
-    unsafe {
-        pd::preview_doc_append(doc, pd::STYLE_PLAIN, t.as_ptr());
-        pd::append(doc, b"\n");
+    let ver = glib::printf_su(&tr("%1$s (magic %2$u)"), i.python_version.to_bytes(), &[i.magic as u32]);
+    doc.field(tr("Version").as_bytes(), &ver);
+    if let Some(f) = &i.filename {
+        doc.field(tr("Source file").as_bytes(), f);
     }
-}
-
-/// # Safety
-/// `doc` is a PreviewDoc; `data` holds len bytes; `error` is NULL or a
-/// GError location.
-pub unsafe extern "C" fn pyc_info_append(doc: *mut PreviewDoc, data: *const u8, len: usize, error: *mut *mut c_void) -> Gboolean {
-    let info = pyc_info_parse(data, len, error);
-    let Some(i) = info.as_ref() else { return 0 };
-    pd::set_layout(doc, true, false);
-
-    let ver = glib::take(g_strdup_printf(tr("%1$s (magic %2$u)").as_ptr(), i.python_version, i.magic as u32)).unwrap_or_default();
-    field(doc, &tr("Version"), &ver);
-    if let Some(f) = glib::cstr(i.filename) {
-        field(doc, &tr("Source file"), f);
-    }
-    if i.hash_based != 0 {
-        let state: &[u8] = if i.check_hash != 0 { b"checked" } else { b"unchecked" };
-        let h = [glib::cstr(i.hash_hex).unwrap_or_default(), b" (", state, b")"].concat();
-        field(doc, &tr("Hash (PEP 552)"), &h);
+    if i.hash_based {
+        let state: &[u8] = if i.check_hash { b"checked" } else { b"unchecked" };
+        let h = [i.hash_hex.as_deref().unwrap_or_default(), b" (", state, b")"].concat();
+        doc.field(tr("Hash (PEP 552)").as_bytes(), &h);
     } else {
         if i.source_size > 0 {
-            field(doc, &tr("Source size"), &glib::take(g_format_size(i.source_size as u64)).unwrap_or_default());
+            doc.field(tr("Source size").as_bytes(), &glib::format_size(i.source_size as u64));
         }
         if i.source_mtime > 0 {
-            let dt = glib::g_date_time_new_from_unix_local(i.source_mtime);
-            if !dt.is_null() {
-                let d = glib::take(g_date_time_format(dt, c"%Y-%m-%d %H:%M:%S".as_ptr())).unwrap_or_default();
-                field(doc, &tr("Source modified"), &d);
-                glib::g_date_time_unref(dt);
+            if let Some(d) = glib::format_local_time(i.source_mtime, c"%Y-%m-%d %H:%M:%S") {
+                doc.field(tr("Source modified").as_bytes(), &d);
             }
         }
     }
-    if !i.main_name.is_null() {
-        let main = glib::take(g_strdup_printf(tr("%1$s (starts line %2$u)").as_ptr(), i.main_name, i.main_firstlineno)).unwrap_or_default();
-        field(doc, &tr("Entry point"), &main);
+    if let Some(main_name) = &i.main_name {
+        let main = glib::printf_su(&tr("%1$s (starts line %2$u)"), main_name, &[i.main_firstlineno]);
+        doc.field(tr("Entry point").as_bytes(), &main);
     }
 
-    let functions = glib::ptr_array_items::<PycFunction>(i.functions);
-    if !functions.is_empty() {
-        pd::append(doc, b"\n");
-        pd::preview_doc_section(doc, tr("Functions and Classes").as_ptr());
-        let table = pd::preview_table_new(3);
-        let header = [tr("Name"), tr("Line"), tr("Args")];
-        let header_ptrs: Vec<*const c_char> = header.iter().map(|h| h.as_ptr()).collect();
-        pd::preview_table_set_header(table, header_ptrs.as_ptr());
-        pd::preview_table_set_right_aligned(table, 1);
-        pd::preview_table_set_right_aligned(table, 2);
-        pd::preview_table_set_max_cell_width(table, 60);
-        for &f in functions {
-            let f = &*f;
-            let line = cstring(f.firstlineno.to_string().as_bytes());
-            let args = cstring(f.argcount.to_string().as_bytes());
-            let name = if f.qualname.is_null() { f.name } else { f.qualname };
-            let row = [name as *const c_char, line.as_ptr(), args.as_ptr()];
-            pd::preview_table_add_row(table, row.as_ptr(), 3);
+    if !i.functions.is_empty() {
+        doc.append(b"\n");
+        doc.section(tr("Functions and Classes").as_bytes());
+        let mut table = DocTable::new(3);
+        table.set_header(&[tr("Name").as_bytes(), tr("Line").as_bytes(), tr("Args").as_bytes()]);
+        table.set_right_aligned(1);
+        table.set_right_aligned(2);
+        table.set_max_cell_width(60);
+        for f in &i.functions {
+            let name = f.qualname.as_deref().unwrap_or(&f.name);
+            table.add_row(&[name, f.firstlineno.to_string().as_bytes(), f.argcount.to_string().as_bytes()]);
         }
-        pd::preview_doc_add_table(doc, table);
-        pd::preview_table_free(table);
+        doc.add_table(&table);
     }
 
-    let names = glib::ptr_array_items::<c_char>(i.names);
-    if !names.is_empty() {
-        pd::append(doc, b"\n");
-        pd::preview_doc_section(doc, tr("Referenced Symbols").as_ptr());
+    if !i.names.is_empty() {
+        doc.append(b"\n");
+        doc.section(tr("Referenced Symbols").as_bytes());
         let mut line = b"  ".to_vec();
-        for &sym in names {
-            let sym = glib::cstr(sym).unwrap_or_default();
+        for sym in &i.names {
             if line.len() > 2 {
                 line.extend_from_slice(b", ");
             }
@@ -588,8 +506,7 @@ pub unsafe extern "C" fn pyc_info_append(doc: *mut PreviewDoc, data: *const u8, 
             line_of(doc, &line);
         }
     }
-    pyc_info_free(info);
-    1
+    Ok(())
 }
 
 #[cfg(test)]
