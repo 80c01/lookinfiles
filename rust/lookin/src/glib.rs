@@ -1181,3 +1181,35 @@ pub fn utf8_substring(text: &[u8], start: usize, end: usize) -> Vec<u8> {
     // SAFETY: a C string; GLib returns a new string
     unsafe { take(g_utf8_substring(text.as_ptr(), start as std::ffi::c_long, end as std::ffi::c_long)).unwrap_or_default() }
 }
+
+/// sscanf() of a format made of "%<width>d" conversions only (as
+/// "%4d%2d%2d"): the numbers read, as many as converted. Text past a NUL
+/// is not read.
+pub fn scan_ints(text: &[u8], widths: &[usize]) -> Vec<i32> {
+    let text = until_nul(text);
+    let mut pos = 0;
+    let mut values = Vec::new();
+    for &width in widths {
+        while pos < text.len() && c_isspace(text[pos]) {
+            pos += 1;
+        }
+        let end = (pos + width).min(text.len());
+        let mut p = pos;
+        let negative = p < end && text[p] == b'-';
+        if p < end && matches!(text[p], b'-' | b'+') {
+            p += 1;
+        }
+        let digits = p;
+        let mut value: i32 = 0;
+        while p < end && text[p].is_ascii_digit() {
+            value = value.wrapping_mul(10).wrapping_add((text[p] - b'0') as i32);
+            p += 1;
+        }
+        if p == digits {
+            break;
+        }
+        values.push(if negative { value.wrapping_neg() } else { value });
+        pos = p;
+    }
+    values
+}

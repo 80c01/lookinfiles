@@ -80,8 +80,8 @@ pub(super) unsafe fn build_certificate(input: &PreviewInput, _cancellable: *mut 
         (std::slice::from_raw_parts(data.ptr().cast::<u8>(), len).to_vec(), len)
     };
     let body = Doc::new();
-    let ok = cert_view::cert_view_append(body.0, data.as_ptr(), len, g_get_real_time() / 1_000_000, error) != 0;
-    if !ok {
+    if let Err(message) = cert_view::cert_view_append(&mut pd::DocWriter::from_raw(body.0), &data[..len], g_get_real_time() / 1_000_000) {
+        set_error(error, IO_ERROR_INVALID_DATA, glib::cstring(&message).as_ptr());
         return null_mut();
     }
     titled_body(input, if input.text.is_null() { c"DER".as_ptr() } else { c"PEM".as_ptr() }, body.0)
