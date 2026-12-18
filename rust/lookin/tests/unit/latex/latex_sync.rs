@@ -565,7 +565,7 @@ fn insert_line(t: usize) -> (c_int, c_int) {
 
 #[cfg(have_poppler)]
 fn ctrl_click_poppler() {
-    use lookin::latex::latex_synctex::latex_synctex_edit_arg;
+    use lookin::latex::latex_synctex::edit_arg;
     use lookin::preview::pdf::pdf_preview_show_point;
     setup();
     let app = app();
@@ -610,8 +610,7 @@ fn ctrl_click_poppler() {
         let (mut x, mut y): (c_int, c_int) = (0, 0);
         g::gtk_text_view_buffer_to_window_coords((*app).text_view.cast(), g::GTK_TEXT_WINDOW_WIDGET, bx, by, &mut x, &mut y);
         let py = 30.0 / scale;
-        let pdf = cstr(&in_dir("doc.pdf"));
-        let arg = owned(latex_synctex_edit_arg(1, 20.0 / scale, py, pdf.as_ptr())).unwrap();
+        let arg = String::from_utf8(edit_arg(1, 20.0 / scale, py, in_dir("doc.pdf").as_bytes())).unwrap();
         let want_edit = format!("edit -o {arg}\n").replace(&dir(), "D");
         (x, y, py, want_edit)
     };

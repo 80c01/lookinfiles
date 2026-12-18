@@ -6,8 +6,7 @@ use crate::editor::editor::editor_open_at;
 use crate::preview::pdf::{pdf_preview_page_at, pdf_preview_point_align, pdf_preview_show_point};
 use crate::preview::preview_state::{preview_state_path, preview_state_raw};
 use crate::core::app_types::{AppData, EditorTab};
-use crate::latex::latex_synctex::{latex_synctex_edit_arg, latex_synctex_file, latex_synctex_parse_edit,
-                                  latex_synctex_parse_view};
+use crate::latex::latex_synctex;
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
@@ -87,11 +86,9 @@ unsafe fn synced_pdf(app: *mut AppData) -> *const c_char {
     if pdf.is_null() || !CStr::from_ptr(pdf).to_bytes().ends_with(b".pdf") || preview_state_raw(app) != 0 {
         return null();
     }
-    let synctex = latex_synctex_file(pdf);
-    if synctex.is_null() {
+    if latex_synctex::synctex_file(CStr::from_ptr(pdf).to_bytes()).is_none() {
         return null();
     }
-    gffi::g_free(synctex.cast());
     pdf
 }
 
@@ -184,10 +181,8 @@ unsafe extern "C" fn on_view_done(source: *mut gobject::GObject, result: *mut gi
         gobject::g_object_unref((*st).running.cast());
         (*st).running = null_mut();
     }
-    let mut page: c_int = 0;
-    let mut y: f64 = 0.0;
     let mut pdf = gobject::g_object_steal_data(source, c"latex-sync-pdf".as_ptr()) as *mut c_char;
-    if latex_synctex_parse_view(out, &mut page, &mut y) != 0 {
+    if let Some((page, y)) = crate::glib::cstr(out).and_then(latex_synctex::parse_view) {
         gffi::g_free((*st).place_pdf.cast());
         (*st).place_pdf = pdf;
         pdf = null_mut();
@@ -351,11 +346,12 @@ unsafe extern "C" fn on_edit_done(source: *mut gobject::GObject, result: *mut gi
     }
     let c = gobject::g_object_get_data(source, c"latex-sync-click".as_ptr()) as *mut EditClick;
     let dir = gffi::g_path_get_dirname((*c).pdf);
-    let mut input: *mut c_char = null_mut();
-    let mut line: c_int = 0;
-    if latex_synctex_parse_edit(out, dir, &mut input, &mut line) != 0
-        && gffi::g_file_test(input, gffi::G_FILE_TEST_IS_REGULAR) != 0
-    {
+    let found = crate::glib::cstr(out).and_then(|o| latex_synctex::parse_edit(o, crate::glib::cstr(dir)));
+    let (input, line) = match found {
+        Some((input, line)) => (crate::glib::strdup(&input), line),
+        None => (null_mut(), 0),
+    };
+    if !input.is_null() && gffi::g_file_test(input, gffi::G_FILE_TEST_IS_REGULAR) != 0 {
         // The PDF stays where it is: the place clicked is the cursor's
         gffi::g_free((*st).place_pdf.cast());
         (*st).place_pdf = gffi::g_strdup((*c).pdf);
@@ -395,7 +391,7 @@ unsafe extern "C" fn on_preview_click(gesture: *mut gtk::GtkGestureClick, n_pres
     }
     gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
 
-    let arg = latex_synctex_edit_arg(page, px, py, pdf);
+    let arg = crate::glib::strdup(&latex_synctex::edit_arg(page, px, py, CStr::from_ptr(pdf).to_bytes()));
     let argv: [*const c_char; 5] = [c"synctex".as_ptr(), c"edit".as_ptr(), c"-o".as_ptr(), arg, null()];
     let launcher = launcher_in(pdf);
     let proc_ = gio::g_subprocess_launcher_spawnv(launcher, argv.as_ptr(), null_mut());

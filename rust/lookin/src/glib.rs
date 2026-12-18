@@ -181,6 +181,16 @@ extern "C" {
     pub fn g_ascii_formatd(buf: *mut c_char, len: i32, format: *const c_char, d: f64) -> *mut c_char;
 }
 
+/// g_canonicalize_filename() of bytes (cut at a NUL byte): filename made
+/// absolute from relative_to (None: the current folder), "." and ".."
+/// resolved without looking at the disk
+pub fn canonicalize_filename(filename: &[u8], relative_to: Option<&[u8]>) -> Vec<u8> {
+    let f = cstring(filename);
+    let r = relative_to.map(cstring);
+    // SAFETY: C strings; GLib returns a new string
+    unsafe { take(g_canonicalize_filename(f.as_ptr(), r.as_ref().map_or(std::ptr::null(), |r| r.as_ptr()))) }.unwrap_or_default()
+}
+
 /// g_ascii_strtod() of the start of s: the value and the bytes read
 pub fn ascii_strtod(s: &[u8]) -> (f64, usize) {
     let c = std::ffi::CString::new(s.split(|&b| b == 0).next().unwrap_or_default()).unwrap_or_default();

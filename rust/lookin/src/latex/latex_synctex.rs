@@ -1,7 +1,9 @@
 //! SyncTeX places of a LaTeX source (latex/latex_synctex.rs)
 
-use crate::glib::{self, cstr, path_from_bytes, strdup, Gboolean};
-use std::ffi::{c_char, c_int, CString};
+#![forbid(unsafe_code)]
+
+use crate::glib::{self, path_from_bytes};
+use std::ffi::c_int;
 
 /// The SyncTeX file of pdf when one exists
 pub fn synctex_file(pdf: &[u8]) -> Option<Vec<u8>> {
@@ -22,6 +24,7 @@ fn result_lines(output: &[u8]) -> Option<impl Iterator<Item = &[u8]>> {
     )
 }
 
+/// The page (from 0) and the height of the output of "synctex view"
 pub fn parse_view(output: &[u8]) -> Option<(c_int, f64)> {
     let mut page: Option<c_int> = None;
     let mut y: Option<f64> = None;
@@ -45,19 +48,22 @@ pub fn parse_view(output: &[u8]) -> Option<(c_int, f64)> {
     Some((page?, y?))
 }
 
+/// The input file (made absolute from dir) and line (from 0) of the
+/// output of "synctex edit"
 pub fn parse_edit(output: &[u8], dir: Option<&[u8]>) -> Option<(Vec<u8>, c_int)> {
+    let dir = dir.filter(|d| !d.contains(&0)); // a C string or none
     let mut input: Option<Vec<u8>> = None;
     let mut line: Option<c_int> = None;
-    let dir = dir.and_then(|d| CString::new(d).ok());
     for l in result_lines(output)? {
         if l.starts_with(b"Output:") && input.is_some() {
             break;
         }
         if let (Some(rest), None) = (l.strip_prefix(b"Input:"), &input) {
             if !rest.is_empty() {
-                let rest = CString::new(rest).ok()?;
-                // SAFETY: C strings; GLib returns a new string
-                input = unsafe { glib::take(glib::g_canonicalize_filename(rest.as_ptr(), dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()))) };
+                if rest.contains(&0) {
+                    return None; // not a C string
+                }
+                input = Some(glib::canonicalize_filename(rest, dir));
             }
         } else if let (Some(rest), Some(_), None) = (l.strip_prefix(b"Line:"), &input, line) {
             let (n, read) = glib::ascii_strtoll(rest);
@@ -69,45 +75,12 @@ pub fn parse_edit(output: &[u8], dir: Option<&[u8]>) -> Option<(Vec<u8>, c_int)>
     Some((input?, line?))
 }
 
-/// # Safety
-/// `pdf` is NULL or a C string.
-pub unsafe extern "C" fn latex_synctex_file(pdf: *const c_char) -> *mut c_char {
-    cstr(pdf).and_then(synctex_file).map_or(std::ptr::null_mut(), |p| strdup(&p))
-}
-
-/// # Safety
-/// `output` is NULL or a C string; `page` and `y` are valid.
-pub unsafe extern "C" fn latex_synctex_parse_view(output: *const c_char, page: *mut c_int, y: *mut f64) -> Gboolean {
-    match cstr(output).and_then(parse_view) {
-        Some((p, v)) => {
-            *page = p;
-            *y = v;
-            1
-        }
-        None => 0,
-    }
-}
-
-/// # Safety
-/// `pdf` is a C string.
-pub unsafe extern "C" fn latex_synctex_edit_arg(page: c_int, x: f64, y: f64, pdf: *const c_char) -> *mut c_char {
+/// The argument of "synctex edit -o": page (from 0), x and y in points,
+/// the PDF
+pub fn edit_arg(page: c_int, x: f64, y: f64, pdf: &[u8]) -> Vec<u8> {
     let xs = glib::ascii_formatd(c"%.2f", x);
     let ys = glib::ascii_formatd(c"%.2f", y);
     let mut out = format!("{}:{xs}:{ys}:", page.wrapping_add(1)).into_bytes();
-    out.extend_from_slice(cstr(pdf).unwrap_or(b"(null)"));
-    strdup(&out)
+    out.extend_from_slice(pdf);
+    out
 }
-
-/// # Safety
-/// `output` and `dir` are NULL or C strings; `input` and `line` are valid.
-pub unsafe extern "C" fn latex_synctex_parse_edit(output: *const c_char, dir: *const c_char, input: *mut *mut c_char, line: *mut c_int) -> Gboolean {
-    match cstr(output).and_then(|o| parse_edit(o, cstr(dir))) {
-        Some((i, l)) => {
-            *input = strdup(&i);
-            *line = l;
-            1
-        }
-        None => 0,
-    }
-}
-
