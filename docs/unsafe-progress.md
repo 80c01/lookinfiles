@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 19153 | -1188 |
-| raw_ptr | 38798 | 36036 | -2762 |
-| extern_fn | 6957 | 6616 | -341 |
+| unsafe | 20341 | 19130 | -1211 |
+| raw_ptr | 38798 | 35986 | -2812 |
+| extern_fn | 6957 | 6609 | -348 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 57.3 %
+## Step 3: file parsers: 58.3 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 2213 now). 56 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 2158 now). 57 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -51,7 +51,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | formats/json_view.rs | 33 | 14 | 78 | 28 | in progress |
 | formats/log_view.rs | 3 | 0 | 7 | 0 | safe |
 | formats/man_view.rs | 9 | 0 | 6 | 0 | safe |
-| formats/notebook.rs | 17 | 17 | 38 | 38 |  |
+| formats/notebook.rs | 17 | 0 | 38 | 0 | safe |
 | formats/parquet_meta.rs | 10 | 0 | 32 | 0 | safe |
 | formats/parquet_pages.rs | 22 | 0 | 32 | 0 | safe |
 | formats/parquet_view.rs | 17 | 0 | 74 | 0 | safe |

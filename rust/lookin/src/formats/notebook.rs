@@ -1,37 +1,27 @@
 //! Jupyter notebooks to Markdown (formats/notebook.rs)
 
-use crate::formats::json_view as jv;
+#![forbid(unsafe_code)]
+
+use crate::formats::json_view::{JsonValue, ARRAY};
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstr, cstring, strdup, take};
+use crate::glib;
 use crate::markup::html_grid;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
 
 const MAX_OUTPUT_LINES: u32 = 60;
 const MAX_TABLE_ROWS: u32 = 60;
 const MAX_IMAGE: usize = 4 * 1024 * 1024;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
-/// NotebookInfo
-#[repr(C)]
+/// What a notebook says of itself
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct NotebookInfo {
-    pub n_cells: c_uint,
-    pub n_code: c_uint,
-    pub language: *mut c_char,
-    pub kernel: *mut c_char,
-}
-
-pub type NotebookAttachmentFunc = Option<unsafe extern "C" fn(name: *const c_char, data: *mut c_void) -> *mut c_char>;
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_uri_unescape_string(escaped_string: *const c_char, illegal_characters: *const c_char) -> *mut c_char;
-    fn g_base64_encode(data: *const u8, len: usize) -> *mut c_char;
+    pub n_cells: u32,
+    pub n_code: u32,
+    pub language: Option<Vec<u8>>,
+    pub kernel: Option<Vec<u8>>,
 }
 
 /// Text without ANSI CSI escape sequences (ESC [ ... <alpha>)
-fn strip_ansi(text: &[u8]) -> Vec<u8> {
+pub fn notebook_strip_ansi(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     let mut i = 0;
     while i < text.len() {
@@ -52,13 +42,6 @@ fn strip_ansi(text: &[u8]) -> Vec<u8> {
     out
 }
 
-/// # Safety
-/// `text` is NULL or a C string.
-pub unsafe extern "C" fn notebook_strip_ansi(text: *const c_char) -> *mut c_char {
-    let Some(s) = cstr(text) else { return null_mut() };
-    strdup(&strip_ansi(s))
-}
-
 /// Fence that does not appear in the text
 fn fence_for(text: &[u8]) -> &'static [u8] {
     if text.windows(3).any(|w| w == b"```") {
@@ -70,7 +53,7 @@ fn fence_for(text: &[u8]) -> &'static [u8] {
 
 /// Fenced block of text (language may be empty), cut to max_lines
 fn append_block(md: &mut Vec<u8>, text: &[u8], language: &[u8], max_lines: u32) {
-    let clean = strip_ansi(text);
+    let clean = notebook_strip_ansi(text);
     let fence = fence_for(&clean);
     md.extend_from_slice(fence);
     md.extend_from_slice(language);
@@ -95,7 +78,8 @@ fn append_block(md: &mut Vec<u8>, text: &[u8], language: &[u8], max_lines: u32) 
     md.extend_from_slice(b"\n\n");
 }
 
-fn data_uri(mime: &[u8], b64: &[u8]) -> Vec<u8> {
+/// "data:<mime>;base64,<b64 without its white space>"
+pub fn notebook_data_uri(mime: &[u8], b64: &[u8]) -> Vec<u8> {
     let mut uri = Vec::with_capacity(13 + mime.len() + b64.len());
     uri.extend_from_slice(b"data:");
     uri.extend_from_slice(mime);
@@ -108,15 +92,9 @@ fn data_uri(mime: &[u8], b64: &[u8]) -> Vec<u8> {
     uri
 }
 
-/// # Safety
-/// `mime` and `b64` are NULL or C strings.
-pub unsafe extern "C" fn notebook_data_uri(mime: *const c_char, b64: *const c_char) -> *mut c_char {
-    let mime = cstr(mime).unwrap_or(b"(null)");
-    let b64 = cstr(b64).unwrap_or_default();
-    strdup(&data_uri(mime, b64))
-}
-
-fn inline_attachments_with(source: &[u8], mut lookup: impl FnMut(&[u8]) -> Option<Vec<u8>>) -> Vec<u8> {
+/// source with each "attachment:<name>" link the lookup knows replaced by
+/// what it gives for the unescaped name
+pub fn notebook_inline_attachments(source: &[u8], mut lookup: impl FnMut(&[u8]) -> Option<Vec<u8>>) -> Vec<u8> {
     const PREFIX: &[u8] = b"attachment:";
     let mut out = Vec::with_capacity(source.len());
     let mut p = 0;
@@ -128,9 +106,7 @@ fn inline_attachments_with(source: &[u8], mut lookup: impl FnMut(&[u8]) -> Optio
             .position(|&b| matches!(b, b')' | b'"' | b'\'' | b' ' | b'\t' | b'\n' | b'>'))
             .unwrap_or(source.len() - name_start);
         let escaped = &source[name_start..name_start + len];
-        let esc_c = cstring(escaped);
-        // SAFETY: esc_c is a valid C string; GLib returns a new string or NULL
-        let plain = unsafe { take(g_uri_unescape_string(esc_c.as_ptr(), std::ptr::null())) };
+        let plain = glib::uri_unescape(escaped);
         let uri = lookup(plain.as_deref().unwrap_or(escaped));
         out.extend_from_slice(&source[p..hit]);
         if let Some(u) = uri {
@@ -144,68 +120,38 @@ fn inline_attachments_with(source: &[u8], mut lookup: impl FnMut(&[u8]) -> Optio
     out
 }
 
-/// # Safety
-/// `source` is NULL or a C string; `func` is valid to call with `data`.
-pub unsafe extern "C" fn notebook_inline_attachments(
-    source: *const c_char,
-    func: NotebookAttachmentFunc,
-    data: *mut c_void,
-) -> *mut c_char {
-    let Some(src) = cstr(source) else { return null_mut() };
-    let Some(cb) = func else { return strdup(src) };
-    let out = inline_attachments_with(src, |name| {
-        let c = cstring(name);
-        take(cb(c.as_ptr(), data))
-    });
-    strdup(&out)
+/// A value's string, as a C string kept it (cut at a NUL)
+fn string(v: Option<&JsonValue>) -> Option<Vec<u8>> {
+    v?.string().map(|s| glib::until_nul(&s).to_vec())
 }
 
-/// Owned wrapper around a parsed JsonValue tree
-struct JsonDoc(*mut jv::JsonValue);
-
-impl Drop for JsonDoc {
-    fn drop(&mut self) {
-        // SAFETY: self.0 came from json_value_parse
-        unsafe { jv::json_value_free(self.0) }
-    }
+/// A value's text (string or array of strings), cut at a NUL
+fn text_of(v: Option<&JsonValue>) -> Option<Vec<u8>> {
+    v?.text().map(|s| glib::until_nul(&s).to_vec())
 }
 
-/// Safety: callers pass valid JsonValue pointers from a live JsonDoc
-unsafe fn jv_get(v: *const jv::JsonValue, key: &CStr) -> *const jv::JsonValue {
-    jv::json_value_get(v, key.as_ptr())
-}
-
-unsafe fn jv_dup_string(v: *const jv::JsonValue) -> Option<Vec<u8>> {
-    take(jv::json_value_dup_string(v))
-}
-
-unsafe fn jv_dup_text(v: *const jv::JsonValue) -> Option<Vec<u8>> {
-    take(jv::json_value_dup_text(v))
-}
-
-unsafe fn jv_dup_key(v: *const jv::JsonValue) -> Option<Vec<u8>> {
-    take(jv::json_value_dup_key(v))
+/// get() through a missing value
+fn get<'a>(v: Option<&'a JsonValue>, key: &[u8]) -> Option<&'a JsonValue> {
+    v?.get(key)
 }
 
 /// Base64 data of an image output, with the line breaks Jupyter adds removed
-unsafe fn image_data(v: *const jv::JsonValue) -> Option<Vec<u8>> {
-    let mut data = jv_dup_text(v)?;
+fn image_data(v: Option<&JsonValue>) -> Option<Vec<u8>> {
+    let mut data = text_of(v)?;
     data.retain(|&b| b != b'\n' && b != b'\r' && b != b' ');
     Some(data)
 }
 
 /// The data: URI of attachment `name` of the cell's `attachments` object
-unsafe fn json_attachment(attachments: *const jv::JsonValue, name: &[u8]) -> Option<Vec<u8>> {
-    let key = cstring(name);
-    let bundle = jv::json_value_get(attachments, key.as_ptr());
-    let n = jv::json_value_get_length(bundle);
-    for i in 0..n {
-        let member = jv::json_value_get_item(bundle, i);
-        let Some(mime) = jv_dup_key(member) else { continue };
+fn json_attachment(attachments: &JsonValue, name: &[u8]) -> Option<Vec<u8>> {
+    let bundle = attachments.get(glib::until_nul(name))?;
+    for i in 0..bundle.len() {
+        let member = bundle.item(i)?;
+        let Some(mime) = member.key_text().map(|k| glib::until_nul(&k).to_vec()) else { continue };
         if mime.starts_with(b"image/") {
-            if let Some(b64) = jv_dup_text(member) {
+            if let Some(b64) = text_of(Some(member)) {
                 if b64.len() <= MAX_IMAGE {
-                    return Some(data_uri(&mime, &b64));
+                    return Some(notebook_data_uri(&mime, &b64));
                 }
             }
         }
@@ -213,8 +159,8 @@ unsafe fn json_attachment(attachments: *const jv::JsonValue, name: &[u8]) -> Opt
     None
 }
 
-unsafe fn append_html(md: &mut Vec<u8>, data: *const jv::JsonValue, label: Option<&[u8]>) -> bool {
-    let Some(html) = jv_dup_text(jv_get(data, c"text/html")) else {
+fn append_html(md: &mut Vec<u8>, data: Option<&JsonValue>, label: Option<&[u8]>) -> bool {
+    let Some(html) = text_of(get(data, b"text/html")) else {
         return false;
     };
     if !html_grid::html_grid_is_static(&html) {
@@ -234,26 +180,26 @@ unsafe fn append_html(md: &mut Vec<u8>, data: *const jv::JsonValue, label: Optio
     true
 }
 
-unsafe fn append_rich_output(md: &mut Vec<u8>, data: *const jv::JsonValue, label: Option<&[u8]>) {
-    const IMAGES: [&CStr; 3] = [c"image/png", c"image/jpeg", c"image/gif"];
+fn append_rich_output(md: &mut Vec<u8>, data: Option<&JsonValue>, label: Option<&[u8]>) {
+    const IMAGES: [&[u8]; 3] = [b"image/png", b"image/jpeg", b"image/gif"];
     if append_html(md, data, label) {
         return;
     }
-    let markdown = jv_get(data, c"text/markdown");
-    if !markdown.is_null() {
-        if let Some(text) = jv_dup_text(markdown) {
+    let markdown = get(data, b"text/markdown");
+    if markdown.is_some() {
+        if let Some(text) = text_of(markdown) {
             md.extend_from_slice(&text);
         }
         md.extend_from_slice(b"\n\n");
         return;
     }
     for mime in IMAGES {
-        let img = jv_get(data, mime);
-        if !img.is_null() {
+        let img = get(data, mime);
+        if img.is_some() {
             if let Some(b64) = image_data(img) {
                 if b64.len() <= MAX_IMAGE {
                     md.extend_from_slice(b"![output](data:");
-                    md.extend_from_slice(mime.to_bytes());
+                    md.extend_from_slice(mime);
                     md.extend_from_slice(b";base64,");
                     md.extend_from_slice(&b64);
                     md.extend_from_slice(b")\n\n");
@@ -266,22 +212,17 @@ unsafe fn append_rich_output(md: &mut Vec<u8>, data: *const jv::JsonValue, label
             return;
         }
     }
-    let svg = jv_get(data, c"image/svg+xml");
-    if !svg.is_null() {
-        if let Some(text) = jv_dup_text(svg) {
-            if text.len() <= MAX_IMAGE {
-                if let Some(b64) = take(g_base64_encode(text.as_ptr(), text.len())) {
-                    md.extend_from_slice(b"![output](data:image/svg+xml;base64,");
-                    md.extend_from_slice(&b64);
-                    md.extend_from_slice(b")\n\n");
-                    return;
-                }
-            }
+    if let Some(svg) = text_of(get(data, b"image/svg+xml")) {
+        if svg.len() <= MAX_IMAGE {
+            md.extend_from_slice(b"![output](data:image/svg+xml;base64,");
+            md.extend_from_slice(glib::until_nul(&glib::base64_encode(&svg)));
+            md.extend_from_slice(b")\n\n");
+            return;
         }
     }
-    let latex = jv_get(data, c"text/latex");
-    if !latex.is_null() {
-        if let Some(text) = jv_dup_text(latex) {
+    let latex = get(data, b"text/latex");
+    if latex.is_some() {
+        if let Some(text) = text_of(latex) {
             let tex = glib::strip(&text);
             if tex.starts_with(b"$")
                 || tex.starts_with(b"\\[")
@@ -307,9 +248,9 @@ unsafe fn append_rich_output(md: &mut Vec<u8>, data: *const jv::JsonValue, label
             }
         }
     }
-    let plain = jv_get(data, c"text/plain");
-    if !plain.is_null() {
-        let text = jv_dup_text(plain);
+    let plain = get(data, b"text/plain");
+    if plain.is_some() {
+        let text = text_of(plain);
         if let Some(l) = label {
             md.push(b'*');
             md.extend_from_slice(l);
@@ -318,29 +259,29 @@ unsafe fn append_rich_output(md: &mut Vec<u8>, data: *const jv::JsonValue, label
         append_block(md, text.as_deref().unwrap_or_default(), b"", MAX_OUTPUT_LINES);
         return;
     }
-    if !jv_get(data, c"text/html").is_null() {
+    if get(data, b"text/html").is_some() {
         md.push(b'*');
         md.extend_from_slice(tr("(HTML output)").as_bytes());
         md.extend_from_slice(b"*\n\n");
     }
 }
 
-unsafe fn append_outputs(md: &mut Vec<u8>, outputs: *const jv::JsonValue, count: Option<&[u8]>) {
-    let n = jv::json_value_get_length(outputs);
-    for i in 0..n {
-        let out = jv::json_value_get_item(outputs, i);
-        let Some(kind) = jv_dup_string(jv_get(out, c"output_type")) else { continue };
+fn append_outputs(md: &mut Vec<u8>, outputs: Option<&JsonValue>, count: Option<&[u8]>) {
+    let Some(outputs) = outputs else { return };
+    for i in 0..outputs.len() {
+        let out = outputs.item(i);
+        let Some(kind) = string(get(out, b"output_type")) else { continue };
         match kind.as_slice() {
             b"stream" => {
-                let name = jv_dup_string(jv_get(out, c"name"));
-                let text = jv_dup_text(jv_get(out, c"text"));
+                let name = string(get(out, b"name"));
+                let text = text_of(get(out, b"text"));
                 if name.as_deref() == Some(b"stderr") {
                     md.extend_from_slice(b"*stderr*\n\n");
                 }
                 append_block(md, text.as_deref().unwrap_or_default(), b"", MAX_OUTPUT_LINES);
             }
             b"execute_result" | b"display_data" | b"pyout" => {
-                let data = jv_get(out, c"data");
+                let data = get(out, b"data");
                 let label = (kind.as_slice() != b"display_data").then_some(count).flatten().map(|c| {
                     let mut l = Vec::with_capacity(c.len() + 7);
                     l.extend_from_slice(b"Out [");
@@ -348,22 +289,22 @@ unsafe fn append_outputs(md: &mut Vec<u8>, outputs: *const jv::JsonValue, count:
                     l.extend_from_slice(b"]:");
                     l
                 });
-                append_rich_output(md, if !data.is_null() { data } else { out }, label.as_deref());
+                append_rich_output(md, data.or(out), label.as_deref());
             }
             b"error" | b"pyerr" => {
                 let mut err = Vec::new();
-                let tb = jv_get(out, c"traceback");
-                let n_tb = jv::json_value_get_length(tb);
+                let tb = get(out, b"traceback");
+                let n_tb = tb.map_or(0, JsonValue::len);
                 for k in 0..n_tb {
-                    let line = jv_dup_string(jv::json_value_get_item(tb, k));
+                    let line = string(tb.and_then(|t| t.item(k)));
                     if let Some(l) = line {
                         err.extend_from_slice(&l);
                     }
                     err.push(b'\n');
                 }
                 if err.is_empty() {
-                    let ename = jv_dup_string(jv_get(out, c"ename"));
-                    let evalue = jv_dup_string(jv_get(out, c"evalue"));
+                    let ename = string(get(out, b"ename"));
+                    let evalue = string(get(out, b"evalue"));
                     err.extend_from_slice(ename.as_deref().unwrap_or(b"Error"));
                     err.extend_from_slice(b": ");
                     if let Some(ev) = evalue {
@@ -377,54 +318,37 @@ unsafe fn append_outputs(md: &mut Vec<u8>, outputs: *const jv::JsonValue, count:
     }
 }
 
-/// # Safety
-/// `text` holds `len` bytes (or is NULL with `len == 0`); `info` is NULL or a
-/// `NotebookInfo`; `error` is NULL or a `GError*` location.
-pub unsafe extern "C" fn notebook_to_markdown(
-    text: *const c_char,
-    len: usize,
-    info: *mut NotebookInfo,
-    error: *mut *mut c_void,
-) -> *mut c_char {
-    let (text, len) = if text.is_null() { (c"".as_ptr(), 0) } else { (text, len) };
-    let root_ptr = jv::json_value_parse(text, len, error);
-    if root_ptr.is_null() {
-        return null_mut();
+/// The Markdown of a Jupyter notebook and what it says of itself, or why
+/// it cannot be read (an invalid data error)
+pub fn notebook_to_markdown(text: &[u8]) -> Result<(Vec<u8>, NotebookInfo), Vec<u8>> {
+    let root = JsonValue::parse(text)?;
+    let root = Some(&*root);
+    let mut cells = get(root, b"cells");
+    if cells.is_none() {
+        let sheets = get(root, b"worksheets");
+        cells = get(sheets.and_then(|s| s.item(0)), b"cells");
     }
-    let root = JsonDoc(root_ptr);
-    let mut cells = jv_get(root.0, c"cells");
-    if cells.is_null() {
-        let sheets = jv_get(root.0, c"worksheets");
-        cells = jv_get(jv::json_value_get_item(sheets, 0), c"cells");
-    }
-    if cells.is_null() || jv::json_value_get_type(cells) != jv::ARRAY {
-        g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, tr("not a Jupyter notebook (no cells)").as_ptr());
-        return null_mut();
-    }
+    let Some(cells) = cells.filter(|c| c.kind() == ARRAY) else {
+        return Err(tr("not a Jupyter notebook (no cells)").into_bytes());
+    };
 
-    let meta = jv_get(root.0, c"metadata");
-    let language = jv_dup_string(jv_get(jv_get(meta, c"language_info"), c"name"))
-        .or_else(|| jv_dup_string(jv_get(jv_get(meta, c"kernelspec"), c"language")));
-    let kernel = jv_dup_string(jv_get(jv_get(meta, c"kernelspec"), c"display_name"));
+    let meta = get(root, b"metadata");
+    let language = string(get(get(meta, b"language_info"), b"name")).or_else(|| string(get(get(meta, b"kernelspec"), b"language")));
+    let kernel = string(get(get(meta, b"kernelspec"), b"display_name"));
 
     let mut md = Vec::new();
-    let n_cells = jv::json_value_get_length(cells);
+    let n_cells = cells.len() as u32;
     let mut n_code = 0u32;
-    for i in 0..n_cells {
-        let cell = jv::json_value_get_item(cells, i);
-        let kind = jv_dup_string(jv_get(cell, c"cell_type"));
-        let mut src = jv_get(cell, c"source");
-        if src.is_null() {
-            src = jv_get(cell, c"input");
-        }
-        let source = jv_dup_text(src);
+    for i in 0..cells.len() {
+        let cell = cells.item(i);
+        let kind = string(get(cell, b"cell_type"));
+        let src = get(cell, b"source").or_else(|| get(cell, b"input"));
+        let source = text_of(src);
         match kind.as_deref() {
             Some(b"markdown") | Some(b"heading") => {
-                let attachments = jv_get(cell, c"attachments");
-                let shown = if !attachments.is_null() {
-                    source.as_deref().map(|s| inline_attachments_with(s, |name| json_attachment(attachments, name)))
-                } else {
-                    None
+                let shown = match get(cell, b"attachments") {
+                    Some(attachments) => source.as_deref().map(|s| notebook_inline_attachments(s, |name| json_attachment(attachments, name))),
+                    None => None,
                 };
                 if let Some(t) = shown.as_deref().or(source.as_deref()) {
                     md.extend_from_slice(t);
@@ -433,11 +357,8 @@ pub unsafe extern "C" fn notebook_to_markdown(
             }
             Some(b"code") => {
                 n_code += 1;
-                let mut count_v = jv_get(cell, c"execution_count");
-                if count_v.is_null() {
-                    count_v = jv_get(cell, c"prompt_number");
-                }
-                let mut count = jv_dup_string(count_v);
+                let count_v = get(cell, b"execution_count").or_else(|| get(cell, b"prompt_number"));
+                let mut count = string(count_v);
                 if count.as_deref() == Some(b"null") {
                     count = None;
                 }
@@ -445,7 +366,7 @@ pub unsafe extern "C" fn notebook_to_markdown(
                 md.extend_from_slice(count.as_deref().unwrap_or(b" "));
                 md.extend_from_slice(b"]:*\n\n");
                 append_block(&mut md, source.as_deref().unwrap_or_default(), language.as_deref().unwrap_or_default(), u32::MAX);
-                append_outputs(&mut md, jv_get(cell, c"outputs"), count.as_deref());
+                append_outputs(&mut md, get(cell, b"outputs"), count.as_deref());
             }
             _ => {
                 if let Some(src) = source.as_deref() {
@@ -454,23 +375,7 @@ pub unsafe extern "C" fn notebook_to_markdown(
             }
         }
     }
-
-    if let Some(info) = info.as_mut() {
-        info.n_cells = n_cells;
-        info.n_code = n_code;
-        info.language = language.as_deref().map(strdup).unwrap_or(null_mut());
-        info.kernel = kernel.as_deref().map(strdup).unwrap_or(null_mut());
-    }
-    strdup(&md)
-}
-
-/// # Safety
-/// `info` is NULL or a `NotebookInfo`.
-pub unsafe extern "C" fn notebook_info_clear(info: *mut NotebookInfo) {
-    if let Some(info) = info.as_mut() {
-        glib::g_free(info.language.cast());
-        info.language = null_mut();
-        glib::g_free(info.kernel.cast());
-        info.kernel = null_mut();
-    }
+    // The Markdown was a C string
+    let md = glib::until_nul(&md).to_vec();
+    Ok((md, NotebookInfo { n_cells, n_code, language, kernel }))
 }

@@ -1,9 +1,7 @@
 //! notebook: Jupyter notebooks to Markdown.
 
-use crate::support::{borrowed, owned, Suite};
-use glib::ffi::{g_error_free, GError};
-use lookin::formats::notebook::{notebook_info_clear, notebook_strip_ansi, notebook_to_markdown, NotebookInfo};
-use std::ffi::c_void;
+use crate::support::Suite;
+use lookin::formats::notebook::{notebook_strip_ansi, notebook_to_markdown, NotebookInfo};
 
 pub const SUITE: Suite = Suite {
     name: "notebook",
@@ -17,27 +15,25 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-fn to_markdown(text: &[u8], info: Option<&mut NotebookInfo>, error: Option<&mut *mut GError>) -> Option<String> {
-    let i = info.map_or(std::ptr::null_mut(), |i| i as *mut NotebookInfo);
-    let e = error.map_or(std::ptr::null_mut(), |e| e as *mut *mut GError as *mut *mut c_void);
-    // SAFETY: text holds len bytes; i NULL or an info, e NULL or a GError* to fill
-    unsafe { owned(notebook_to_markdown(text.as_ptr().cast(), text.len(), i, e)) }
+fn to_markdown(text: &[u8]) -> Result<(String, NotebookInfo), String> {
+    match notebook_to_markdown(text) {
+        Ok((md, info)) => Ok((String::from_utf8(md).unwrap(), info)),
+        Err(e) => Err(String::from_utf8(e).unwrap()),
+    }
+}
+
+/// The Markdown, none on an error
+fn md_of(text: &[u8]) -> Option<String> {
+    to_markdown(text).ok().map(|(md, _)| md)
 }
 
 fn fixture() {
     let text = std::fs::read("tests/fixtures/preview/analysis.ipynb").unwrap();
-    let mut info = NotebookInfo { n_cells: 0, n_code: 0, language: std::ptr::null_mut(), kernel: std::ptr::null_mut() };
-    let mut error: *mut GError = std::ptr::null_mut();
-    let md = to_markdown(&text, Some(&mut info), Some(&mut error));
-    assert!(error.is_null());
+    let (md, info) = to_markdown(&text).unwrap();
     assert_eq!(info.n_cells, 5);
     assert_eq!(info.n_code, 4);
-    // SAFETY: strings the info keeps
-    unsafe {
-        assert_eq!(borrowed(info.language), Some("python"));
-        assert_eq!(borrowed(info.kernel), Some("Python 3"));
-    }
-    let md = md.unwrap();
+    assert_eq!(info.language.as_deref(), Some(&b"python"[..]));
+    assert_eq!(info.kernel.as_deref(), Some(&b"Python 3"[..]));
     assert!(md.starts_with("# Sales analysis\n\nMonthly totals, **by region**:\n- north\n- south\n\n"));
     assert!(md.contains("*In [1]:*\n\n```python\nimport math\ntotal = sum([12, 30, 8])\nprint(\"total:\", total)\n```\n\n"));
     assert!(md.contains("```\ntotal: 50\n```\n\n"));
@@ -49,8 +45,6 @@ fn fixture() {
     // ANSI colours removed from tracebacks
     assert!(md.contains("ZeroDivisionError: division by zero"));
     assert!(!md.contains('\x1b'));
-    // SAFETY: the info filled above
-    unsafe { notebook_info_clear(&mut info) };
 }
 
 fn long_output_and_errors() {
@@ -62,28 +56,23 @@ fn long_output_and_errors() {
         nb.push_str(&format!("line {i}\\n"));
     }
     nb.push_str("\"}]}]}");
-    let md = to_markdown(nb.as_bytes(), None, None).unwrap();
+    let md = md_of(nb.as_bytes()).unwrap();
     assert!(md.contains("*stderr*"));
     assert!(md.contains("line 59\n… (41 more lines)\n"));
     assert!(!md.contains("line 60"));
-    let mut error: *mut GError = std::ptr::null_mut();
-    assert!(to_markdown(b"{\"a\": 1}", None, Some(&mut error)).is_none());
-    assert!(!error.is_null());
-    // SAFETY: the error set
-    unsafe { g_error_free(error) };
+    assert_eq!(to_markdown(b"{\"a\": 1}").err().as_deref(), Some("not a Jupyter notebook (no cells)"));
+    assert!(to_markdown(b"{\"a\": ").is_err());
     // A formula output is display math for the Markdown renderer; other LaTeX is not
     let sympy = "{\"cells\": [{\"cell_type\": \"code\", \"source\": \"x\", \"outputs\": [\
                  {\"output_type\": \"display_data\", \"data\": {\"text/latex\": \"$\\\\displaystyle x^{2}$\", \
                  \"text/plain\": \"x**2\"}}, \
                  {\"output_type\": \"display_data\", \"data\": {\"text/latex\": \"\\\\begin{tabular}\", \
                  \"text/plain\": \"table\"}}]}]}";
-    let md = to_markdown(sympy.as_bytes(), None, None).unwrap();
+    let md = md_of(sympy.as_bytes()).unwrap();
     assert!(md.contains("$$\\displaystyle x^{2}$$\n"));
     assert!(md.contains("table"));
     assert!(!md.contains("tabular"));
-    // SAFETY: a C string; the result handed over
-    let s = unsafe { owned(notebook_strip_ansi(c"\x1b[1;31mred\x1b[0m text".as_ptr())) };
-    assert_eq!(s.as_deref(), Some("red text"));
+    assert_eq!(notebook_strip_ansi(b"\x1b[1;31mred\x1b[0m text"), b"red text");
 }
 
 /// A DataFrame (HTML with its plain text) as a Markdown table; scripted
@@ -95,7 +84,7 @@ fn html_outputs() {
               \"<tbody><tr><th>0</th><td>1</td></tr></tbody></table>\"], \"text/plain\": \"   a\\n0  1\"}}, \
               {\"output_type\": \"display_data\", \"data\": {\"text/html\": \"<div></div><script>p()</script>\", \
               \"text/plain\": \"Figure()\"}}]}]}";
-    let md = to_markdown(nb.as_bytes(), None, None);
+    let md = md_of(nb.as_bytes());
     assert!(md.is_some());
     let md = md.unwrap();
     assert!(md.contains("*Out [1]:*\n\n|  | a |\n| ---: | ---: |\n| **0** | 1 |\n\n"));
@@ -106,6 +95,6 @@ fn html_outputs() {
 fn attachments() {
     let nb = "{\"cells\": [{\"cell_type\": \"markdown\", \"source\": \"![p](attachment:my%20shot.png) ![q](attachment:none.png)\", \
               \"attachments\": {\"my shot.png\": {\"image/png\": \"iVBO\\nRw==\"}}}]}";
-    let md = to_markdown(nb.as_bytes(), None, None);
+    let md = md_of(nb.as_bytes());
     assert_eq!(md.as_deref(), Some("![p](data:image/png;base64,iVBORw==) ![q](attachment:none.png)\n\n"));
 }

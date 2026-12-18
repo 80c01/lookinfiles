@@ -416,37 +416,29 @@ pub unsafe extern "C" fn ipynb_doc_cell_source(doc: *const IpynbDoc, index: c_ui
     glib::strdup(&(*doc).source(index))
 }
 
-/// The data: URI of attachment name of a cell's attachments (data)
-unsafe extern "C" fn node_attachment(name: *const c_char, data: *mut c_void) -> *mut c_char {
-    let attachments = &*data.cast::<Node>();
-    let Some(bundle) = attachments.get(cstr(name).unwrap_or_default()).filter(|b| b.is_object()) else {
-        return null_mut();
-    };
+/// The data: URI of attachment name of a cell's attachments
+fn node_attachment(attachments: &Node, name: &[u8]) -> Option<Vec<u8>> {
+    let bundle = attachments.get(glib::until_nul(name)).filter(|b| b.is_object())?;
     for c in &bundle.children {
         let Some(mime) = c.key.as_deref().filter(|k| k.starts_with(b"image/")) else {
             continue;
         };
         if let Some(b64) = c.text_of() {
-            let (mime, b64) = (cstring(mime), cstring(&b64));
-            let uri = notebook_data_uri(mime.as_ptr(), b64.as_ptr());
-            if !uri.is_null() {
-                return uri;
-            }
+            return Some(notebook_data_uri(glib::until_nul(mime), glib::until_nul(&b64)));
         }
     }
-    null_mut()
+    None
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_cell_markdown(doc: *const IpynbDoc, index: c_uint) -> *mut c_char {
-    let source = ipynb_doc_cell_source(doc, index);
+    let source = (*doc).source(index);
+    let source = glib::until_nul(&source);
     let Some(attachments) = get((*doc).cell(index), b"attachments") else {
-        return source;
+        return glib::strdup(source);
     };
-    let shown = notebook_inline_attachments(source, Some(node_attachment), (attachments as *const Node).cast_mut().cast());
-    glib::g_free(source.cast());
-    shown
+    glib::strdup(&notebook_inline_attachments(source, |name| node_attachment(attachments, name)))
 }
 
 unsafe fn set_source(doc: *mut IpynbDoc, index: c_uint, source: &[u8]) {
@@ -501,8 +493,7 @@ pub unsafe extern "C" fn ipynb_doc_cell_execution_count(doc: *const IpynbDoc, in
 
 /// Text cut to max_lines lines (0: all), with a note on what was left out
 unsafe fn cut_lines(text: &[u8], max_lines: c_uint) -> Vec<u8> {
-    let t = cstring(text);
-    let clean = glib::take(notebook_strip_ansi(t.as_ptr())).unwrap_or_default();
+    let clean = notebook_strip_ansi(glib::until_nul(text));
     if max_lines == 0 {
         return clean;
     }

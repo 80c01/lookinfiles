@@ -310,22 +310,25 @@ pub(super) unsafe fn build_spreadsheet(input: &PreviewInput, _cancellable: *mut 
 
 pub(super) unsafe fn build_notebook(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let Some((whole, text, len)) = whole_text(input, error) else { return null_mut() };
-    let mut info = notebook::NotebookInfo { n_cells: 0, n_code: 0, language: null_mut(), kernel: null_mut() };
-    let md = GStr(notebook::notebook_to_markdown(text, len, &mut info, error));
+    let data = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
+    let result = notebook::notebook_to_markdown(data);
     drop(whole);
-    if md.0.is_null() {
-        return null_mut();
-    }
+    let (md, info) = match result {
+        Ok(r) => r,
+        Err(message) => {
+            set_error(error, IO_ERROR_INVALID_DATA, glib::cstring(&message).as_ptr());
+            return null_mut();
+        }
+    };
     let cells = cprintf!(ntr("Jupyter notebook · %1$u cell (%2$u code)", "Jupyter notebook · %1$u cells (%2$u code)", info.n_cells as u64), info.n_cells, info.n_code);
     let mut page = b"*".to_vec();
     page.extend_from_slice(cells.bytes());
-    if let Some(kernel) = glib::cstr(info.kernel) {
+    if let Some(kernel) = &info.kernel {
         page.extend_from_slice(" · ".as_bytes());
         page.extend_from_slice(kernel);
     }
     page.extend_from_slice(b"*\n\n");
-    page.extend_from_slice(md.bytes());
-    notebook::notebook_info_clear(&mut info);
+    page.extend_from_slice(&md);
     new_source(SOURCE_MARKDOWN, &page)
 }
 
