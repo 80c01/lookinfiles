@@ -158,7 +158,8 @@ unsafe fn read_readme(job: &mut DirPreviewJob) {
     let truncated = (job.readme_size > PREVIEW_BYTES as i64) as Gboolean;
     match file_kind_from_name(readme) {
         FILE_KIND_MARKDOWN => {
-            job.readme_md = Some(markdown_parse(job.readme_text, job.readme_path, truncated, readme, job.readme_size, TRUE));
+            job.readme_md = Some(markdown_parse(crate::glib::cstr(job.readme_text).unwrap_or_default(), crate::glib::cstr(job.readme_path),
+                                               truncated != 0, crate::glib::cstr(readme), job.readme_size, true));
         }
         FILE_KIND_ORG => {
             job.readme_md = Some(org_render_parse(job.readme_text, job.readme_path, truncated, readme, job.readme_size,

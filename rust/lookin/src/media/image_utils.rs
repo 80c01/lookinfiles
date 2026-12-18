@@ -12,7 +12,7 @@ use gtk4::glib;
 use gtk4::glib::ffi as gl;
 use gtk4::glib::gobject_ffi as gobject;
 use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::{FromGlibPtrNone, IntoGlibPtr, ToGlibPtr};
+use gtk4::glib::translate::{FromGlibPtrFull, FromGlibPtrNone, IntoGlibPtr, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -106,6 +106,27 @@ pub unsafe extern "C" fn pixbuf_from_data_uri(uri: *const c_char, max_width: c_i
     let pix = pixbuf_from_bytes(decoded, len, max_width);
     gl::g_free(decoded.cast());
     pix
+}
+
+/// pixbuf_from_data_uri() of uri (cut at a NUL), for safe callers
+pub fn image_from_data_uri(uri: &[u8], max_width: c_int) -> Option<gtk4::gdk_pixbuf::Pixbuf> {
+    let c = crate::glib::cstring(uri);
+    // SAFETY: a C string; the result is a new reference or NULL
+    unsafe { Option::from_glib_full(pixbuf_from_data_uri(c.as_ptr(), max_width)) }
+}
+
+/// image_file_local() of path (cut at a NUL), for safe callers
+pub fn image_local_file(path: &[u8]) -> Option<Vec<u8>> {
+    let c = crate::glib::cstring(path);
+    // SAFETY: a C string; the result is a new string or NULL
+    unsafe { crate::glib::take(image_file_local(c.as_ptr())) }
+}
+
+/// pixbuf_from_file() of path (cut at a NUL), for safe callers
+pub fn image_from_file(path: &[u8], max_width: c_int) -> Option<gtk4::gdk_pixbuf::Pixbuf> {
+    let c = crate::glib::cstring(path);
+    // SAFETY: a C string; the result is a new reference or NULL
+    unsafe { Option::from_glib_full(pixbuf_from_file(c.as_ptr(), max_width)) }
 }
 
 /// What image_file_local() asks (NULL: the plain test); set once at start

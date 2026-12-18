@@ -37,14 +37,8 @@ const MD_OBJECT_MATH: c_int = 4;
 
 /// markdown_parse() with NULL for the strings not given
 fn parse(md: &str, doc_path: Option<&str>, is_preview: bool, file_name: Option<&str>, total: i64, widget_tables: bool) -> Out {
-    let m = cstr(md);
-    let d = doc_path.map(cstr);
-    let f = file_name.map(cstr);
-    // SAFETY: C strings or NULL; the MdOut is freed by Out
-    Out(unsafe {
-        markdown_parse(m.as_ptr(), d.as_ref().map_or(null(), |d| d.as_ptr()), is_preview.into(),
-                       f.as_ref().map_or(null(), |f| f.as_ptr()), total, widget_tables.into())
-    })
+    Out(markdown_parse(md.as_bytes(), doc_path.map(str::as_bytes), is_preview, file_name.map(str::as_bytes), total,
+                       widget_tables))
 }
 
 fn md(text: &str) -> Out {

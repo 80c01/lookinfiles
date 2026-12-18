@@ -7,7 +7,7 @@
 //! display needed.
 
 use crate::support::md_out::{text_of, Out};
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use lookin::markup::markdown_parse::markdown_parse;
 use std::ffi::c_int;
 
@@ -28,9 +28,7 @@ fn init() {
 }
 
 fn parse(md: Option<&str>) -> Out {
-    let m = md.map(cstr);
-    // SAFETY: NULL or a C string; the MdOut is freed by Out
-    Out(unsafe { markdown_parse(m.as_ref().map_or(std::ptr::null(), |m| m.as_ptr()), std::ptr::null(), 0, std::ptr::null(), 0, 1) })
+    Out(markdown_parse(md.unwrap_or("").as_bytes(), None, false, None, 0, true))
 }
 
 fn check_span(out: &Out, tag: &str, expected: &str) {

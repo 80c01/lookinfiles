@@ -159,6 +159,7 @@ pub unsafe extern "C" fn ensure_markdown_tags(buffer: *mut gtk::GtkTextBuffer) {
 pub unsafe extern "C" fn render_markdown_to_buffer(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView,
                                                    markdown_text: *const c_char, doc_path: *const c_char,
                                                    is_preview: i32, file_name: *const c_char, total_size: i64) {
-    let md = markdown_parse(markdown_text, doc_path, is_preview, file_name, total_size, (!view.is_null()) as i32);
+    let md = markdown_parse(crate::glib::cstr(markdown_text).unwrap_or_default(), crate::glib::cstr(doc_path), is_preview != 0,
+                            crate::glib::cstr(file_name), total_size, !view.is_null());
     md_out_show(buffer, view, &md);
 }

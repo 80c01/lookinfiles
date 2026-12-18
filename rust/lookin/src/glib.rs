@@ -1273,6 +1273,49 @@ pub fn markup_parse(xml: &[u8], flags: std::ffi::c_int, handler: &mut dyn Markup
     }
 }
 
+// --- File names of the Markdown parser ---
+
+/// g_filename_from_uri() of uri (cut at a NUL); None when it is no file: URI
+pub fn filename_from_uri(uri: &[u8]) -> Option<Vec<u8>> {
+    extern "C" {
+        fn g_filename_from_uri(uri: *const c_char, hostname: *mut *mut c_char, error: *mut *mut c_void) -> *mut c_char;
+    }
+    let c = cstring(uri);
+    // SAFETY: a C string; GLib returns a new string or NULL
+    unsafe { take(g_filename_from_uri(c.as_ptr(), std::ptr::null_mut(), std::ptr::null_mut())) }
+}
+
+/// g_path_is_absolute() of path (cut at a NUL)
+pub fn path_is_absolute(path: &[u8]) -> bool {
+    extern "C" {
+        fn g_path_is_absolute(path: *const c_char) -> Gboolean;
+    }
+    let c = cstring(path);
+    // SAFETY: a C string
+    unsafe { g_path_is_absolute(c.as_ptr()) != 0 }
+}
+
+/// g_build_filename() of two parts (each cut at a NUL)
+pub fn build_filename(dir: &[u8], name: &[u8]) -> Vec<u8> {
+    extern "C" {
+        fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
+    }
+    let (d, n) = (cstring(dir), cstring(name));
+    // SAFETY: C strings ended by NULL; GLib returns a new string
+    unsafe { take(g_build_filename(d.as_ptr(), n.as_ptr(), std::ptr::null::<c_char>())) }.unwrap_or_default()
+}
+
+/// g_uri_unescape_string() of s (cut at a NUL); None when an escape is
+/// invalid or gives a NUL
+pub fn uri_unescape(s: &[u8]) -> Option<Vec<u8>> {
+    extern "C" {
+        fn g_uri_unescape_string(s: *const c_char, illegal: *const c_char) -> *mut c_char;
+    }
+    let c = cstring(s);
+    // SAFETY: a C string; GLib returns a new string or NULL
+    unsafe { take(g_uri_unescape_string(c.as_ptr(), std::ptr::null())) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -319,7 +319,8 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
     if !td.render_raw && td.doc.is_null() {
         match td.kind {
             FILE_KIND_MARKDOWN => {
-                td.md = Some(markdown_parse(td.utf8_text, td.full, td.preview as Gboolean, td.name, td.fsize, TRUE));
+                td.md = Some(markdown_parse(crate::glib::cstr(td.utf8_text).unwrap_or_default(), crate::glib::cstr(td.full),
+                                            td.preview, crate::glib::cstr(td.name), td.fsize, true));
             }
             FILE_KIND_HTML => {
                 td.md = Some(html_parse(td.utf8_text, td.full, td.preview as c_int, td.name, td.fsize));

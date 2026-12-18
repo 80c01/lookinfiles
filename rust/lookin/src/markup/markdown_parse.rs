@@ -8,14 +8,15 @@
 //! made the C read past the string: the port stops at its end. The callers
 //! hand it valid UTF-8.
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
 use crate::markup::markdown_table::{markdown_table_append_text, markdown_table_split_row};
 use crate::markup::md_out::*;
-use crate::media::image_utils::{image_file_local, pixbuf_from_data_uri, pixbuf_from_file, FIT_IMAGE_MAX_WIDTH};
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, CStr, CString};
-use std::ptr::null_mut;
+use crate::media::image_utils::{image_from_data_uri, image_from_file, image_local_file, FIT_IMAGE_MAX_WIDTH};
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::ffi::{c_int, CStr, CString};
 
 /// The byte at i, 0 past the end (the NUL of the C string)
 fn at(s: &[u8], i: usize) -> u8 {
@@ -65,54 +66,50 @@ fn char_len(s: &[u8], i: usize) -> usize {
     n.min(s.len().saturating_sub(i)).max(1)
 }
 
-fn cstring(b: &[u8]) -> CString {
-    crate::glib::cstring(b)
-}
-
-/// The output being built
+/// The output being built (one borrow at a time: the parser is
+/// single-threaded)
 #[derive(Clone, Copy)]
-struct Out(*mut MdOut);
+struct Out<'a>(&'a RefCell<Box<MdOut>>);
 
-impl Out {
-    /// The MdOut (one borrow at a time: the parser is single-threaded)
-    unsafe fn md(self) -> &'static mut MdOut {
-        &mut *self.0
+impl Out<'_> {
+    fn with<R>(self, f: impl FnOnce(&mut MdOut) -> R) -> R {
+        f(&mut self.0.borrow_mut())
     }
 
-    unsafe fn offset(self) -> c_int {
-        md_out_offset(self.md())
+    fn offset(self) -> c_int {
+        md_out_offset(&self.0.borrow())
     }
 
-    unsafe fn append(self, b: &[u8]) {
-        md_out_append(self.md(), b);
+    fn append(self, b: &[u8]) {
+        self.with(|m| md_out_append(m, b));
     }
 
-    unsafe fn tag_from(self, start: c_int, tag: &CStr) {
-        md_out_tag_from(self.md(), start, Some(tag.to_bytes()));
+    fn tag_from(self, start: c_int, tag: &CStr) {
+        self.with(|m| md_out_tag_from(m, start, Some(tag.to_bytes())));
     }
 
-    unsafe fn tagged(self, b: &[u8], tag: &CStr) {
+    fn tagged(self, b: &[u8], tag: &CStr) {
         let start = self.offset();
         self.append(b);
         self.tag_from(start, tag);
     }
 
-    unsafe fn link_from(self, start: c_int, url: &[u8]) {
-        md_out_link_from(self.md(), start, url);
+    fn link_from(self, start: c_int, url: &[u8]) {
+        self.with(|m| md_out_link_from(m, start, url));
     }
 
-    unsafe fn display_math(self, tex: &[u8]) {
-        md_out_add_display_math(self.md(), Some(tex));
+    fn display_math(self, tex: &[u8]) {
+        self.with(|m| md_out_add_display_math(m, Some(tex)));
     }
 
     /// The last byte of the text
-    unsafe fn last_byte(self) -> Option<u8> {
-        self.md().text.last().copied()
+    fn last_byte(self) -> Option<u8> {
+        self.0.borrow().text.last().copied()
     }
 }
 
 /// A link's text, recorded with its url
-unsafe fn append_link(out: Out, text: &[u8], url: &[u8]) {
+fn append_link(out: Out, text: &[u8], url: &[u8]) {
     let start = out.offset();
     out.append(text);
     out.tag_from(start, c"md_link");
@@ -122,64 +119,49 @@ unsafe fn append_link(out: Out, text: &[u8], url: &[u8]) {
 /// The file a picture's url names: a path (absolute or from doc_dir) or a
 /// file: URI. %-escapes and a ?query or #fragment (GitHub's "?raw=true")
 /// are dropped when the url as written names no file. NULL if none.
-unsafe fn image_path(url: &[u8], doc_dir: Option<&CStr>) -> *mut c_char {
+fn image_path(url: &[u8], doc_dir: Option<&[u8]>) -> Option<Vec<u8>> {
     if url.starts_with(b"data:") {
-        return null_mut();
+        return None;
     }
-    let curl = cstring(url);
     if url.starts_with(b"file:") {
-        return glib::g_filename_from_uri(curl.as_ptr(), null_mut(), null_mut());
+        return crate::glib::filename_from_uri(url);
     }
     if find(url, 0, b"://").is_some() {
-        return null_mut(); // remote pictures are never fetched
+        return None; // remote pictures are never fetched
     }
-    let mut plain: Vec<u8> = url.to_vec();
+    let mut plain: Vec<u8> = crate::glib::until_nul(url).to_vec();
     for _attempt in 0..2 {
-        let cplain = cstring(&plain);
-        let path = if glib::g_path_is_absolute(cplain.as_ptr()) != 0 {
-            glib::g_strdup(cplain.as_ptr())
-        } else if let Some(dir) = doc_dir {
-            glib::g_build_filename(dir.as_ptr(), cplain.as_ptr(), std::ptr::null::<c_char>())
+        let path = if crate::glib::path_is_absolute(&plain) {
+            Some(plain.clone())
         } else {
-            null_mut()
+            doc_dir.map(|dir| crate::glib::build_filename(dir, &plain))
         };
-        let local = image_file_local(path); // a copy for a remote machine's file
-        glib::g_free(path.cast());
-        if !local.is_null() {
-            return local;
+        // A copy for a remote machine's file
+        if let Some(local) = path.and_then(|p| image_local_file(&p)) {
+            return Some(local);
         }
         let cut = plain.iter().position(|&c| c == b'?' || c == b'#').unwrap_or(plain.len());
         plain.truncate(cut);
-        let cplain = cstring(&plain);
-        let unescaped = glib::g_uri_unescape_string(cplain.as_ptr(), std::ptr::null());
-        if unescaped.is_null() {
-            break;
+        match crate::glib::uri_unescape(&plain) {
+            Some(u) => plain = u,
+            None => break,
         }
-        plain = CStr::from_ptr(unescaped).to_bytes().to_vec();
-        glib::g_free(unescaped.cast());
     }
-    null_mut()
+    None
 }
 
 /// ![alt](url) or <img>: the picture (read now), at most max_width pixels
 /// wide, else its alt text with a glyph
-unsafe fn append_image(out: Out, alt: &[u8], url: &[u8], doc_dir: Option<&CStr>, max_width: c_int) {
+fn append_image(out: Out, alt: &[u8], url: &[u8], doc_dir: Option<&[u8]>, max_width: c_int) {
     // Natural size, shrunk to the view width (VS Code)
-    let curl = cstring(url);
-    let mut pix = pixbuf_from_data_uri(curl.as_ptr(), max_width);
-    let img_path = if pix.is_null() { image_path(url, doc_dir) } else { null_mut() };
-    if !img_path.is_null() {
-        pix = pixbuf_from_file(img_path, max_width);
-    }
-    glib::g_free(img_path.cast());
-    if !pix.is_null() {
-        let image: gtk4::glib::Object = gtk4::glib::translate::from_glib_none(pix.cast::<gtk4::glib::gobject_ffi::GObject>());
-        md_out_add_image(out.md(), &image);
-        gobject::g_object_unref(pix.cast());
+    let pix = image_from_data_uri(url, max_width)
+        .or_else(|| image_path(url, doc_dir).and_then(|path| image_from_file(&path, max_width)));
+    if let Some(pix) = pix {
+        out.with(|m| md_out_add_image(m, pix.upcast_ref()));
         return;
     }
     let start = out.offset();
-    md_out_add_glyph(out.md(), Some(b"image"), None);
+    out.with(|m| md_out_add_glyph(m, Some(b"image"), None));
     let mut placeholder = Vec::with_capacity(alt.len() + 2);
     placeholder.push(b'[');
     placeholder.extend_from_slice(alt);
@@ -295,7 +277,7 @@ fn html_attr(s: &[u8], tag: usize, len: usize, name: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// <img src="..." alt="..." width="..."> of len bytes at tag
-unsafe fn append_html_image(out: Out, s: &[u8], tag: usize, len: usize, doc_dir: Option<&CStr>) {
+fn append_html_image(out: Out, s: &[u8], tag: usize, len: usize, doc_dir: Option<&[u8]>) {
     let Some(src) = html_attr(s, tag, len, b"src") else { return };
     let alt = html_attr(s, tag, len, b"alt");
     let width = html_attr(s, tag, len, b"width");
@@ -313,7 +295,7 @@ unsafe fn append_html_image(out: Out, s: &[u8], tag: usize, len: usize, doc_dir:
 }
 
 /// inner rendered with tag over it
-unsafe fn append_inline_tagged(out: Out, inner: &[u8], tag: &CStr, doc_dir: Option<&CStr>) {
+fn append_inline_tagged(out: Out, inner: &[u8], tag: &CStr, doc_dir: Option<&[u8]>) {
     let start = out.offset();
     append_inline(out, inner, doc_dir);
     out.tag_from(start, tag);
@@ -424,7 +406,7 @@ fn find_math(s: &[u8], p: usize) -> Option<(Vec<u8>, usize, bool)> {
 }
 
 /// Inline formatting: emphasis, code, links, pictures, autolinks, entities, math
-unsafe fn append_inline(out: Out, text: &[u8], doc_dir: Option<&CStr>) {
+fn append_inline(out: Out, text: &[u8], doc_dir: Option<&[u8]>) {
     let s = text;
     let mut p = 0usize;
     while at(s, p) != 0 {
@@ -435,12 +417,12 @@ unsafe fn append_inline(out: Out, text: &[u8], doc_dir: Option<&CStr>) {
             if let Some((tex, mut end, display)) = find_math(s, p) {
                 let ctex = crate::glib::until_nul(&tex);
                 if display {
-                    md_out_add_display_math(out.md(), Some(ctex));
+                    out.with(|m| md_out_add_display_math(m, Some(ctex)));
                     while at(s, end) == b' ' {
                         end += 1;
                     }
                 } else {
-                    md_out_add_math(out.md(), Some(ctex), false);
+                    out.with(|m| md_out_add_math(m, Some(ctex), false));
                 }
                 p = end;
                 continue;
@@ -709,9 +691,9 @@ fn gather_item_text(lines: &[&[u8]], i: &mut usize, first: &[u8]) -> Vec<u8> {
 }
 
 struct Parser<'a> {
-    out: Out,
+    out: Out<'a>,
     lines: Vec<&'a [u8]>,
-    doc_dir: Option<&'a CStr>,
+    doc_dir: Option<&'a [u8]>,
     widget_tables: bool,
     prev_was_empty: bool,
     alert_tag: Option<&'static CStr>, // inside a GitHub alert: its colour tag
@@ -728,7 +710,7 @@ fn skip_spaces(s: &[u8]) -> &[u8] {
 impl Parser<'_> {
     /// Fenced code block from line i: a padded panel, highlighted like the
     /// editor. Returns the closing fence line.
-    unsafe fn parse_fence(&mut self, i: usize, trim: &[u8]) -> usize {
+    fn parse_fence(&mut self, i: usize, trim: &[u8]) -> usize {
         let out = self.out;
         let fence = trim[0];
         let mut fence_len = 0;
@@ -777,7 +759,7 @@ impl Parser<'_> {
         let mut line = i + 1;
         let mut c = 0;
         while c < code.len() {
-            md_out_mark_source(out.md(), line as c_int);
+            out.with(|m| md_out_mark_source(m, line as c_int));
             let len = match find_byte(&code, c, b'\n') {
                 Some(nl) => nl - c + 1,
                 None => code.len() - c,
@@ -787,7 +769,7 @@ impl Parser<'_> {
             line += 1;
         }
         out.tag_from(code_start, c"md_code_block");
-        md_out_add_code(out.md(), code_start, Some(&code), Some(info));
+        out.with(|m| md_out_add_code(m, code_start, Some(&code), Some(info)));
         out.tagged(b" \n", c"md_code_pad");
         out.tagged(b"\n", c"md_block_gap");
         j
@@ -797,7 +779,7 @@ impl Parser<'_> {
     /// environment) standing alone on its lines: shown centred. Returns its
     /// last line, or None when the lines are not one (then they are a
     /// paragraph).
-    unsafe fn parse_display_math(&mut self, i: usize, trim: &[u8]) -> Option<usize> {
+    fn parse_display_math(&mut self, i: usize, trim: &[u8]) -> Option<usize> {
         const MAX_MATH_LINES: usize = 200;
         let mut text = trim.to_vec();
         let mut last = None;
@@ -823,7 +805,7 @@ impl Parser<'_> {
     }
 
     /// text rendered inline, then a line break, all with tag; h1/h2 get a rule under
-    unsafe fn append_heading(&mut self, text: &[u8], level: usize) {
+    fn append_heading(&mut self, text: &[u8], level: usize) {
         let tag = CString::new(format!("md_h{level}")).unwrap_or_default();
         let start = self.out.offset();
         append_inline(self.out, text, self.doc_dir);
@@ -835,7 +817,7 @@ impl Parser<'_> {
     }
 
     /// Quote line (tinted panel with a bar) or GitHub alert title
-    unsafe fn parse_quote(&mut self, trim: &[u8]) {
+    fn parse_quote(&mut self, trim: &[u8]) {
         let out = self.out;
         let q_text = skip_spaces(&trim[1..]);
         let mut alert = None;
@@ -848,7 +830,7 @@ impl Parser<'_> {
         if let Some(alert) = alert {
             self.alert_tag = Some(alert.tag);
             out.tagged("▌ ".as_bytes(), alert.tag);
-            md_out_add_glyph(out.md(), Some(alert.glyph.to_bytes()), Some(alert.tag.to_bytes()));
+            out.with(|m| md_out_add_glyph(m, Some(alert.glyph.to_bytes()), Some(alert.tag.to_bytes())));
             let mut title = alert.title.to_vec();
             title.push(b'\n');
             out.tagged(&title, alert.tag);
@@ -862,7 +844,7 @@ impl Parser<'_> {
     }
 
     /// Table from line i (header and separator rows checked). Returns its last line.
-    unsafe fn parse_table(&mut self, mut i: usize) -> usize {
+    fn parse_table(&mut self, mut i: usize) -> usize {
         let mut rows = Vec::new();
         let row = |line: &[u8]| markdown_table_split_row(line);
         rows.push(row(self.lines[i])); // header
@@ -879,16 +861,16 @@ impl Parser<'_> {
         let max_cols = rows.iter().map(|r| r.len() as u32).max().unwrap_or(0);
         if max_cols == 0 {
         } else if self.widget_tables {
-            md_out_add_table(self.out.md(), rows, aligns, max_cols);
+            self.out.with(|m| md_out_add_table(m, rows, aligns, max_cols));
         } else {
-            markdown_table_append_text(self.out.md(), &mut rows, max_cols);
+            self.out.with(|m| markdown_table_append_text(m, &mut rows, max_cols));
         }
         i - 1
     }
 
     /// A list item: its marker (with marker_tag) and its text, the line with
     /// line_tag (hanging indent of its kind and level)
-    unsafe fn append_item(&mut self, i: &mut usize, marker: &[u8], marker_tag: &CStr, text: &[u8], line_tag: &CStr) {
+    fn append_item(&mut self, i: &mut usize, marker: &[u8], marker_tag: &CStr, text: &[u8], line_tag: &CStr) {
         let out = self.out;
         let start = out.offset();
         out.tagged(marker, marker_tag);
@@ -901,7 +883,7 @@ impl Parser<'_> {
     }
 
     /// List items of line i; false if it is none
-    unsafe fn parse_list_item(&mut self, i: &mut usize, line: &'_ [u8]) -> bool {
+    fn parse_list_item(&mut self, i: &mut usize, line: &'_ [u8]) -> bool {
         let mut leading_spaces = 0usize;
         while at(line, leading_spaces) == b' ' {
             leading_spaces += 1;
@@ -985,7 +967,7 @@ impl Parser<'_> {
     /// Paragraph from line i: consecutive source lines join into one wrapped
     /// paragraph (like VS Code); a line ending with two spaces or a backslash
     /// breaks. Returns its last line.
-    unsafe fn parse_paragraph(&mut self, i: usize) -> usize {
+    fn parse_paragraph(&mut self, i: usize) -> usize {
         let mut para: Vec<u8> = Vec::new();
         let mut j = i;
         loop {
@@ -1026,32 +1008,32 @@ impl Parser<'_> {
 /// and total_size). widget_tables: tables as objects (grid widgets when
 /// shown); FALSE: text tables with box-drawing borders.
 ///
-/// # Safety
-/// `markdown_text`, `doc_path` and `file_name` are NULL or C strings.
-pub unsafe extern "C" fn markdown_parse(markdown_text: *const c_char, doc_path: *const c_char, is_preview: glib::gboolean,
-                                        file_name: *const c_char, total_size: i64, widget_tables: glib::gboolean)
-                                        -> Box<MdOut> {
-    let out = Out(Box::into_raw(md_out_new()));
-    let doc_dir_c = if doc_path.is_null() { None } else { Some(cstring(&crate::glib::dirname(CStr::from_ptr(doc_path).to_bytes()))) };
-    if is_preview != 0 {
-        let name: &[u8] = if file_name.is_null() { b"file" } else { CStr::from_ptr(file_name).to_bytes() };
+/// Each string is read up to a NUL, as the C did.
+pub fn markdown_parse(markdown_text: &[u8], doc_path: Option<&[u8]>, is_preview: bool, file_name: Option<&[u8]>,
+                      total_size: i64, widget_tables: bool)
+                      -> Box<MdOut> {
+    let cell = RefCell::new(md_out_new());
+    let out = Out(&cell);
+    let doc_dir = doc_path.map(|p| crate::glib::dirname(crate::glib::until_nul(p)));
+    if is_preview {
+        let name: &[u8] = file_name.map_or(b"file", crate::glib::until_nul);
         let mut banner = b"  [ PREVIEW ] ".to_vec();
         banner.extend_from_slice(name);
         banner.extend_from_slice(format!(" ({total_size} bytes total) — Display truncated\n\n").as_bytes());
         out.tagged(&banner, c"md_preview_banner");
     }
 
-    let text: &[u8] = if markdown_text.is_null() { b"" } else { CStr::from_ptr(markdown_text).to_bytes() };
+    let text: &[u8] = crate::glib::until_nul(markdown_text);
     // g_strsplit(): no line for an empty text
     let lines: Vec<&[u8]> = if text.is_empty() { Vec::new() } else { text.split(|&c| c == b'\n').collect() };
-    let mut ps = Parser { out, lines, doc_dir: doc_dir_c.as_deref(), widget_tables: widget_tables != 0,
+    let mut ps = Parser { out, lines, doc_dir: doc_dir.as_deref(), widget_tables,
                           prev_was_empty: false, alert_tag: None, last_was_li: false, last_li_level: 0,
                           last_li_is_ordered: false };
     let num_lines = ps.lines.len();
 
     let mut i = 0usize;
     while i < num_lines {
-        md_out_mark_source(out.md(), i as c_int);
+        out.with(|m| md_out_mark_source(m, i as c_int));
         let line = ps.lines[i];
         let trim = skip_spaces(line);
 
@@ -1160,5 +1142,6 @@ pub unsafe extern "C" fn markdown_parse(markdown_text: *const c_char, doc_path: 
         i += 1;
     }
     out.tag_from(0, c"md_body");
-    Box::from_raw(out.0)
+    drop(ps);
+    cell.into_inner()
 }
