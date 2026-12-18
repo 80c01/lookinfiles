@@ -6,7 +6,7 @@ use crate::support::ole_builder::{ob_put32, OleBuilder};
 use crate::support::slide::{Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR};
 use crate::support::{borrowed, Suite};
 use glib::ffi::{g_bytes_get_data, g_bytes_unref, g_error_free, GError};
-use lookin::office::ole_reader::{ole_reader_free, ole_reader_new_from_bytes};
+use crate::support::ole_builder::{ole_free as ole_reader_free, ole_new_from_bytes as ole_reader_new_from_bytes};
 use lookin::office::ppt_reader::ppt_reader_read;
 use lookin::office::slide_render::slide_deck_free;
 use std::ffi::{c_char, c_int};

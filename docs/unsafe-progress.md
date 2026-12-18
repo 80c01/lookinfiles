@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 20238 | -103 |
-| raw_ptr | 38798 | 38461 | -337 |
-| extern_fn | 6957 | 6930 | -27 |
+| unsafe | 20341 | 20215 | -126 |
+| raw_ptr | 38798 | 38412 | -386 |
+| extern_fn | 6957 | 6920 | -37 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 264 | +0 |
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 5.8 %
+## Step 3: file parsers: 7.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 4882 now). 11 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 4819 now). 12 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -70,7 +70,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | formats/zip_reader.rs | 17 | 17 | 66 | 66 |  |
 | formats/zip_xml.rs | 11 | 11 | 61 | 61 |  |
 | office/doc_pages.rs | 42 | 42 | 77 | 77 |  |
-| office/doc_reader.rs | 13 | 13 | 34 | 34 |  |
+| office/doc_reader.rs | 13 | 14 | 34 | 39 | in progress |
 | office/doc_writer.rs | 59 | 59 | 110 | 110 |  |
 | office/docx.rs | 39 | 39 | 100 | 100 |  |
 | office/docx_styles.rs | 31 | 31 | 71 | 71 |  |
@@ -81,17 +81,17 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | office/odp_styles.rs | 59 | 59 | 155 | 155 |  |
 | office/odp_text.rs | 18 | 18 | 41 | 41 |  |
 | office/odt_reader.rs | 23 | 23 | 79 | 79 |  |
-| office/office97.rs | 11 | 11 | 33 | 33 |  |
+| office/office97.rs | 11 | 11 | 33 | 34 | in progress |
 | office/ole_props.rs | 15 | 15 | 47 | 47 |  |
-| office/ole_reader.rs | 20 | 20 | 71 | 71 |  |
-| office/ppt_reader.rs | 14 | 14 | 35 | 35 |  |
+| office/ole_reader.rs | 20 | 0 | 71 | 0 | safe |
+| office/ppt_reader.rs | 14 | 16 | 35 | 42 | in progress |
 | office/pptx.rs | 5 | 5 | 45 | 45 |  |
 | office/pptx_build.rs | 14 | 14 | 59 | 59 |  |
 | office/pptx_shapes.rs | 26 | 26 | 62 | 62 |  |
 | office/rtf.rs | 5 | 0 | 12 | 0 | safe |
 | office/slide_render.rs | 44 | 44 | 76 | 76 |  |
 | office/spreadsheet.rs | 32 | 32 | 147 | 147 |  |
-| office/xls_reader.rs | 6 | 6 | 32 | 32 |  |
+| office/xls_reader.rs | 6 | 8 | 32 | 39 | in progress |
 | markup/html.rs | 16 | 16 | 14 | 14 |  |
 | markup/html_grid.rs | 7 | 7 | 17 | 17 |  |
 | markup/html_tags.rs | 2 | 2 | 6 | 6 |  |
@@ -108,7 +108,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | mail/mail_box.rs | 10 | 10 | 25 | 25 |  |
 | mail/mail_dir.rs | 6 | 6 | 24 | 24 |  |
 | mail/mail_message.rs | 21 | 21 | 64 | 64 |  |
-| mail/mail_msg.rs | 16 | 16 | 47 | 47 |  |
+| mail/mail_msg.rs | 16 | 17 | 47 | 49 | in progress |
 | mail/mail_store.rs | 9 | 9 | 13 | 13 |  |
 | mail/mail_tnef.rs | 7 | 7 | 15 | 15 |  |
 | mail/mail_view.rs | 15 | 15 | 46 | 46 |  |

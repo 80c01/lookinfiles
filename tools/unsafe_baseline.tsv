@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	20238	38461	6930	0	0	264
+# total	20215	38412	6920	0	0	264
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -281,7 +281,7 @@ rust/lookin/src/git/git_utils.rs	36	227	21	0	0	0
 rust/lookin/src/git/git_utils_show.rs	8	78	2	0	0	0
 rust/lookin/src/git/git_worktree.rs	15	112	7	0	0	0
 rust/lookin/src/git/git_worktree_remote.rs	9	37	6	0	0	0
-rust/lookin/src/glib.rs	69	302	8	0	0	0
+rust/lookin/src/glib.rs	73	317	8	0	0	0
 rust/lookin/src/gtk_glue.rs	8	8	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	12	33	9	0	0	0
 rust/lookin/src/jupyter/ipynb_complete.rs	32	79	16	0	0	0
@@ -308,7 +308,7 @@ rust/lookin/src/latex/latex_synctex.rs	5	12	4	0	0	0
 rust/lookin/src/mail/mail_box.rs	10	25	5	0	0	0
 rust/lookin/src/mail/mail_dir.rs	6	24	2	0	0	0
 rust/lookin/src/mail/mail_message.rs	21	64	11	0	0	0
-rust/lookin/src/mail/mail_msg.rs	16	47	7	0	0	0
+rust/lookin/src/mail/mail_msg.rs	17	49	7	0	0	0
 rust/lookin/src/mail/mail_store.rs	9	13	2	0	0	0
 rust/lookin/src/mail/mail_tnef.rs	7	15	2	0	0	0
 rust/lookin/src/mail/mail_view.rs	15	46	2	0	0	0
@@ -350,7 +350,7 @@ rust/lookin/src/notes/notes_dialogs.rs	20	85	8	0	0	1
 rust/lookin/src/notes/notes_search.rs	5	28	5	0	0	0
 rust/lookin/src/notes/notes_store.rs	25	122	17	0	0	0
 rust/lookin/src/office/doc_pages.rs	42	77	13	0	0	1
-rust/lookin/src/office/doc_reader.rs	13	34	1	0	0	0
+rust/lookin/src/office/doc_reader.rs	14	39	1	0	0	0
 rust/lookin/src/office/doc_writer.rs	59	110	28	0	0	0
 rust/lookin/src/office/docx.rs	39	100	11	0	0	0
 rust/lookin/src/office/docx_styles.rs	31	71	20	0	0	0
@@ -361,17 +361,16 @@ rust/lookin/src/office/odp_reader.rs	37	83	2	0	0	0
 rust/lookin/src/office/odp_styles.rs	59	155	36	0	0	0
 rust/lookin/src/office/odp_text.rs	18	41	2	0	0	0
 rust/lookin/src/office/odt_reader.rs	23	79	4	0	0	0
-rust/lookin/src/office/office97.rs	11	33	6	0	0	0
+rust/lookin/src/office/office97.rs	11	34	6	0	0	0
 rust/lookin/src/office/ole_props.rs	15	47	6	0	0	0
-rust/lookin/src/office/ole_reader.rs	20	71	10	0	0	0
-rust/lookin/src/office/ppt_reader.rs	14	35	1	0	0	0
+rust/lookin/src/office/ppt_reader.rs	16	42	1	0	0	0
 rust/lookin/src/office/pptx.rs	5	45	3	0	0	0
 rust/lookin/src/office/pptx_build.rs	14	59	2	0	0	0
 rust/lookin/src/office/pptx_shapes.rs	26	62	10	0	0	0
 rust/lookin/src/office/pptx_theme.rs	15	38	9	0	0	0
 rust/lookin/src/office/slide_render.rs	44	76	24	0	0	1
 rust/lookin/src/office/spreadsheet.rs	32	147	21	0	0	0
-rust/lookin/src/office/xls_reader.rs	6	32	1	0	0	0
+rust/lookin/src/office/xls_reader.rs	8	39	1	0	0	0
 rust/lookin/src/org/org_doc.rs	64	161	41	0	0	0
 rust/lookin/src/org/org_fold.rs	7	18	5	0	0	0
 rust/lookin/src/org/org_list.rs	22	55	12	0	0	0
@@ -829,7 +828,6 @@ rust/lookin/tests/unit/office/odf.rs	2	7	0	0	0	0
 rust/lookin/tests/unit/office/odp_reader.rs	66	83	0	0	0	0
 rust/lookin/tests/unit/office/odt_reader.rs	19	41	0	0	0	0
 rust/lookin/tests/unit/office/office97.rs	31	18	0	0	0	0
-rust/lookin/tests/unit/office/ole_reader.rs	18	31	0	0	0	0
 rust/lookin/tests/unit/office/ppt_reader.rs	15	7	0	0	0	0
 rust/lookin/tests/unit/office/pptx.rs	40	35	0	0	0	0
 rust/lookin/tests/unit/office/slide_render.rs	40	25	0	0	0	0
@@ -904,7 +902,7 @@ rust/lookin/tests/unit/support/md_out.rs	8	3	0	0	0	0
 rust/lookin/tests/unit/support/media_test_files.rs	7	33	2	0	0	2
 rust/lookin/tests/unit/support/mod.rs	21	11	0	0	0	0
 rust/lookin/tests/unit/support/msg_builder.rs	0	1	0	0	0	0
-rust/lookin/tests/unit/support/ole_builder.rs	1	1	0	0	0	0
+rust/lookin/tests/unit/support/ole_builder.rs	6	17	0	0	0	0
 rust/lookin/tests/unit/support/org_test_util.rs	5	7	0	0	0	0
 rust/lookin/tests/unit/support/preview_doc.rs	10	6	0	0	0	0
 rust/lookin/tests/unit/support/runner.rs	5	5	1	0	0	1

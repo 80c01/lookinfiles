@@ -5,7 +5,7 @@
 use super::mail_view::{MailMessage, MailPart};
 use crate::gettext::tr;
 use crate::glib::{self, cstr};
-use crate::office::ole_reader::{self as ole_r, OleEntryInfo, OleReader};
+use crate::office::ole_reader::OleReader;
 use std::ffi::{c_char, c_int, c_long, c_void, CStr};
 use std::ptr::{null, null_mut};
 use crate::mail::mail_message::{mail_message_free, mail_message_parse, mail_to_utf8};
@@ -119,8 +119,13 @@ pub unsafe extern "C" fn mail_msg_decompress_rtf(data: *const u8, len: usize) ->
 
 /// A property stream of a storage (prefix: "" or "__attach_version1.0_#00000000/")
 unsafe fn prop(ole: *mut OleReader, prefix: &[u8], id: u16, kind: u16) -> *mut c_void {
-    let path = glib::cstring(&[prefix, format!("__substg1.0_{id:04X}{kind:04X}").as_bytes()].concat());
-    ole_r::ole_reader_read(ole, path.as_ptr(), PROP_MAX, null_mut())
+    let path = [prefix, format!("__substg1.0_{id:04X}{kind:04X}").as_bytes()].concat();
+    ole_read(ole, &path, PROP_MAX)
+}
+
+/// A stream as GBytes (a NUL after the data), NULL on an error
+unsafe fn ole_read(ole: *mut OleReader, path: &[u8], max_size: usize) -> *mut c_void {
+    (*ole).read(path, max_size).map_or(null_mut(), |d| glib::bytes_new_nul(&d))
 }
 
 unsafe fn bytes_data<'a>(b: *mut c_void) -> (*const u8, &'a [u8]) {
@@ -164,8 +169,7 @@ unsafe fn prop_string(ole: *mut OleReader, prefix: &[u8], id: u16) -> Option<Vec
 
 /// A PT_SYSTIME of the fixed property table, as Unix time; -1 when absent
 unsafe fn prop_time(ole: *mut OleReader, prefix: &[u8], id: u32, header: usize) -> i64 {
-    let path = glib::cstring(&[prefix, b"__properties_version1.0"].concat());
-    let b = ole_r::ole_reader_read(ole, path.as_ptr(), PROP_MAX, null_mut());
+    let b = ole_read(ole, &[prefix, b"__properties_version1.0"].concat(), PROP_MAX);
     if b.is_null() {
         return -1;
     }
@@ -322,7 +326,7 @@ pub unsafe extern "C" fn mail_msg_read(ole: *mut c_void, max_part: usize, error:
 
     // Body: plain text, else HTML, else the compressed RTF
     if !body.is_null() {
-        if ole_r::ole_reader_has(ole, c"__substg1.0_1000001F".as_ptr()) != 0 {
+        if (*ole).has(b"__substg1.0_1000001F") {
             // UTF-16 to UTF-8
             let text = match utf16le(bytes_data(body).1) {
                 Some(s) => bytes_of(&s),
@@ -353,22 +357,22 @@ pub unsafe extern "C" fn mail_msg_read(ole: *mut c_void, max_part: usize, error:
     }
 
     // Attachments
-    for i in 0..ole_r::ole_reader_get_n_entries(ole) {
-        let mut info: OleEntryInfo = std::mem::zeroed();
-        if ole_r::ole_reader_get_info(ole, i, &mut info) == 0 || info.depth != 0 || info.type_ != OLE_ENTRY_STORAGE {
+    for i in 0..(*ole).n_entries() {
+        let Some(info) = (*ole).info(i).filter(|info| info.depth == 0 && info.type_ == OLE_ENTRY_STORAGE) else { continue };
+        let entry_name = info.name.to_bytes().to_vec();
+        let entry_name = &entry_name[..];
+        if !entry_name.starts_with(b"__attach_version1.0_#") {
             continue;
         }
-        let Some(entry_name) = cstr(info.name).filter(|n| n.starts_with(b"__attach_version1.0_#")) else { continue };
         let prefix = [entry_name, b"/"].concat();
         let name = prop_string(ole, &prefix, 0x3707).or_else(|| prop_string(ole, &prefix, 0x3704)).or_else(|| prop_string(ole, &prefix, 0x3001));
         let mime = prop_string(ole, &prefix, 0x370E);
-        let data_path = glib::cstring(&[&prefix[..], b"__substg1.0_37010102"].concat());
-        let idx = ole_r::ole_reader_find(ole, data_path.as_ptr());
-        let mut di: OleEntryInfo = std::mem::zeroed();
-        if idx >= 0 {
-            ole_r::ole_reader_get_info(ole, idx as u32, &mut di);
-        }
-        let data = if idx >= 0 && di.size <= max_part as u64 { ole_r::ole_reader_read_entry(ole, idx as u32, max_part, null_mut()) } else { null_mut() };
+        let idx = (*ole).index_of(&[&prefix[..], b"__substg1.0_37010102"].concat());
+        let size = idx.and_then(|i| (*ole).info(i)).map_or(0, |di| di.size);
+        let data = match idx {
+            Some(i) if size <= max_part as u64 => (*ole).read_entry(i, max_part).map_or(null_mut(), |d| glib::bytes_new_nul(&d)),
+            _ => null_mut(),
+        };
         let mime_c = mime.as_deref().map(glib::cstring);
         let part = mail_msg_part_new(mime_c.as_ref().map_or(null(), |c| c.as_ptr()), null(), data);
         if (*part).content_type.is_null() {
@@ -381,7 +385,7 @@ pub unsafe extern "C" fn mail_msg_read(ole: *mut c_void, max_part: usize, error:
         };
         (*part).attachment = 1;
         if data.is_null() {
-            (*part).size = di.size as usize;
+            (*part).size = size as usize;
         }
         add_part(msg, part);
     }

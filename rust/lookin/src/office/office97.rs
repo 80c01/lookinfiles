@@ -13,7 +13,7 @@ use crate::office::ole_props::{ole_properties_card, ole_properties_free, ole_pro
 use crate::preview::preview_doc::{self, preview_doc_add_table, preview_doc_append_len, preview_doc_field, preview_doc_new, preview_doc_note, preview_doc_section, preview_doc_title, preview_table_add_row, preview_table_free, preview_table_new, preview_table_set_header, preview_table_set_right_aligned, PreviewDoc};
 use crate::gettext::{ntr, tr, tr_static};
 use crate::glib::{self, GErrorHead, Gboolean};
-use crate::office::ole_reader::{ole_reader_free, ole_reader_get_info, ole_reader_get_n_entries, ole_reader_has, ole_reader_open, OleEntryInfo, OleReader};
+use crate::office::ole_reader::OleReader;
 use crate::office::spreadsheet::{spreadsheet_append_sheets, workbook_free, Sheet};
 use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
@@ -65,7 +65,7 @@ fn owned(p: *mut c_char) -> Owned<c_char> {
 }
 
 unsafe fn has(ole: *const OleReader, path: &CStr) -> bool {
-    ole_reader_has(ole, path.as_ptr()) != 0
+    (*ole).has(path.to_bytes())
 }
 
 /// The format from the stream names
@@ -85,9 +85,8 @@ pub unsafe extern "C" fn office97_format(ole: *const OleReader) -> c_int {
     if has(ole, c"PowerPoint Document") {
         return OFFICE97_POWERPOINT;
     }
-    for i in 0..ole_reader_get_n_entries(ole) {
-        let mut info: OleEntryInfo = std::mem::zeroed();
-        if ole_reader_get_info(ole, i, &mut info) != 0 && info.depth == 0 && CStr::from_ptr(info.name).to_bytes().starts_with(b"__substg1.0_") {
+    for i in 0..(*ole).n_entries() {
+        if (*ole).info(i).is_some_and(|info| info.depth == 0 && info.name.to_bytes().starts_with(b"__substg1.0_")) {
             return OFFICE97_OUTLOOK_MSG;
         }
     }
@@ -163,19 +162,16 @@ pub unsafe extern "C" fn office97_summary(ole: *mut OleReader, name: *const c_ch
         preview_doc_note(doc, reason);
     }
     preview_doc_section(doc, tr("Streams").as_ptr());
-    let n = ole_reader_get_n_entries(ole);
+    let n = (*ole).n_entries();
     let table = Owned(preview_table_new(2), preview_table_free);
     let (h_name, h_size) = (tr("Name"), tr("Size"));
     let header = [h_name.as_ptr(), h_size.as_ptr()];
     preview_table_set_header(table.0, header.as_ptr());
     preview_table_set_right_aligned(table.0, 1);
     for i in 0..n.min(MAX_STREAMS_LISTED) {
-        let mut info: OleEntryInfo = std::mem::zeroed();
-        if ole_reader_get_info(ole, i, &mut info) == 0 {
-            continue;
-        }
+        let Some(info) = (*ole).info(i) else { continue };
         let mut label = vec![b' '; (info.depth as i64 * 2).unsigned_abs() as usize];
-        label.extend_from_slice(&printable(CStr::from_ptr(info.name).to_bytes()));
+        label.extend_from_slice(&printable(info.name.to_bytes()));
         if info.type_ == OLE_ENTRY_STORAGE {
             label.push(b'/');
         }
@@ -222,11 +218,14 @@ unsafe fn subtitle_with_size(props: *const OleProperties, format: c_int, size: i
 /// `path` is a C string, `name` NULL or one, `error` NULL or a GError slot
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_char, size: i64, max_text: usize, zoom: c_double, max_drawn: c_uint, raw: Gboolean, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let ole_guard = Owned(ole_reader_open(path, error), ole_reader_free);
-    if ole_guard.0.is_null() {
-        return null_mut();
-    }
-    let ole = ole_guard.0;
+    let mut reader = match OleReader::open(CStr::from_ptr(path)) {
+        Ok(reader) => reader,
+        Err(e) => {
+            glib::set_gerror(error, e);
+            return null_mut();
+        }
+    };
+    let ole: *mut OleReader = &mut reader;
     if raw != 0 && office97_format(ole) != OFFICE97_WORD {
         return null_mut(); // the hex dump
     }

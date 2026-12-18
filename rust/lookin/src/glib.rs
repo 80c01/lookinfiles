@@ -1094,6 +1094,68 @@ pub fn convert(text: &[u8], to: &CStr, from: &CStr) -> Option<Vec<u8>> {
     unsafe { take(g_convert(text.as_ptr().cast(), text.len() as isize, to.as_ptr(), from.as_ptr(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())) }
 }
 
+/// g_utf16_to_utf8() of UTF-16 units, as C reads the result (up to a
+/// NUL); None when they are not valid UTF-16
+pub fn utf16_to_utf8(units: &[u16]) -> Option<Vec<u8>> {
+    // SAFETY: units.len() units; GLib returns a new string or NULL
+    unsafe { take(g_utf16_to_utf8(units.as_ptr(), units.len() as std::ffi::c_long, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())) }
+}
+
+/// A GIOError of a code and a message (lossy UTF-8)
+pub fn io_error(code: ::gio::IOErrorEnum, message: &[u8]) -> ::glib::Error {
+    ::glib::Error::new(code, &String::from_utf8_lossy(message))
+}
+
+/// Stores an error in a GError location (NULL: dropped; set already: kept,
+/// as g_set_error() keeps it)
+///
+/// # Safety
+/// `location` is NULL or points to a GError* (NULL or an error).
+pub unsafe fn set_gerror(location: *mut *mut c_void, error: ::glib::Error) {
+    use ::glib::translate::IntoGlibPtr;
+    if !location.is_null() && (*location).is_null() {
+        let e: *mut ::glib::ffi::GError = error.into_glib_ptr();
+        *location = e.cast();
+    }
+}
+
+/// A file mapped in memory, read-only (g_mapped_file_new()), as bytes
+pub fn map_file(path: &CStr) -> Result<::glib::Bytes, ::glib::Error> {
+    use ::glib::translate::from_glib_full;
+    extern "C" {
+        fn g_mapped_file_new(filename: *const c_char, writable: Gboolean, error: *mut *mut c_void) -> *mut c_void;
+        fn g_mapped_file_get_bytes(file: *mut c_void) -> *mut ::glib::ffi::GBytes;
+        fn g_mapped_file_unref(file: *mut c_void);
+    }
+    let mut error: *mut c_void = std::ptr::null_mut();
+    // SAFETY: a C string; the map is unreffed once its GBytes holds it
+    unsafe {
+        let map = g_mapped_file_new(path.as_ptr(), FALSE, &mut error);
+        if map.is_null() {
+            return Err(from_glib_full(error.cast::<::glib::ffi::GError>()));
+        }
+        let bytes = g_mapped_file_get_bytes(map);
+        g_mapped_file_unref(map);
+        Ok(from_glib_full(bytes))
+    }
+}
+
+/// A new GBytes of data with a NUL after it, not counted (as C strings
+/// read it)
+pub fn bytes_new_nul(data: &[u8]) -> *mut c_void {
+    extern "C" {
+        fn g_bytes_new_from_bytes(bytes: *mut c_void, offset: usize, length: usize) -> *mut c_void;
+        fn g_bytes_unref(bytes: *mut c_void);
+    }
+    let whole = bytes_new(&[data, b"\0"].concat());
+    // SAFETY: whole holds data.len() + 1 bytes
+    unsafe {
+        let bytes = g_bytes_new_from_bytes(whole, 0, data.len());
+        g_bytes_unref(whole);
+        bytes
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -292,7 +292,7 @@ pub unsafe extern "C" fn ole_properties_read(ole: *mut c_void) -> *mut OleProper
     let props = ole_properties_new();
     let mut any = false;
     for stream in [c"\x05SummaryInformation", c"\x05DocumentSummaryInformation"] {
-        let b = crate::office::ole_reader::ole_reader_read(ole.cast(), stream.as_ptr(), PROPS_MAX_BYTES, null_mut());
+        let b = (*ole.cast::<crate::office::ole_reader::OleReader>()).read(stream.to_bytes(), PROPS_MAX_BYTES).map_or(null_mut(), |d| glib::bytes_new_nul(&d));
         if b.is_null() {
             continue;
         }

@@ -9,7 +9,7 @@ use crate::glib::{self, Gboolean};
 use crate::office::doc_writer::{
     doc_model_free, doc_page_setup_init, doc_para_init, doc_run_init, doc_writer_cell_end, doc_writer_cell_start, doc_writer_end_paragraph, doc_writer_finish_model, doc_writer_length, doc_writer_new, doc_writer_page_break, doc_writer_row_end, doc_writer_row_start, doc_writer_table_end, doc_writer_table_start, doc_writer_text, DocModel, DocPageSetup, DocPara, DocRun, DocWriter,
 };
-use crate::office::ole_reader::{ole_reader_read, OleReader};
+use crate::office::ole_reader::OleReader;
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::ptr::{null, null_mut};
 use crate::office::doc_pages::doc_pages_or_text;
@@ -1105,4 +1105,16 @@ unsafe fn render_document(doc: &Doc, chars: &[DocChar], fib: &Fib, page: &DocPag
     doc_model_free(header);
     doc_model_free(footer);
     result
+}
+
+/// The stream at path as GBytes (a NUL after the data), NULL with error set
+/// when it cannot be read
+unsafe fn ole_reader_read(ole: *mut OleReader, path: *const c_char, max_size: usize, error: *mut *mut c_void) -> *mut c_void {
+    match (*ole).read(std::ffi::CStr::from_ptr(path).to_bytes(), max_size) {
+        Ok(d) => glib::bytes_new_nul(&d),
+        Err(e) => {
+            glib::set_gerror(error, e);
+            null_mut()
+        }
+    }
 }

@@ -1,9 +1,11 @@
 //! Read-only access to OLE2 compound files (office/ole_reader.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
-use crate::glib::{self, cstr, cstring, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+use crate::glib::{self, cstring, io_error};
+use ::gio::IOErrorEnum;
+use std::ffi::{c_int, c_uint, CStr, CString};
 
 /// OleEntryType
 pub const OLE_ENTRY_STORAGE: c_int = 1;
@@ -19,35 +21,22 @@ const MAX_DEPTH: c_int = 32;
 const STORAGE: u8 = 1;
 const STREAM: u8 = 2;
 const ROOT: u8 = 5;
-// GIOErrorEnum
-use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
-use gtk4::gio::ffi::G_IO_ERROR_IS_DIRECTORY as IO_ERROR_IS_DIRECTORY;
-use gtk4::gio::ffi::G_IO_ERROR_NO_SPACE as IO_ERROR_NO_SPACE;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_mapped_file_new(filename: *const c_char, writable: Gboolean, error: *mut *mut c_void) -> *mut c_void;
-    fn g_mapped_file_get_contents(file: *mut c_void) -> *const u8;
-    fn g_mapped_file_get_length(file: *mut c_void) -> usize;
-    fn g_mapped_file_unref(file: *mut c_void);
-    fn g_bytes_ref(bytes: *mut c_void) -> *mut c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_new_from_bytes(bytes: *mut c_void, offset: usize, length: usize) -> *mut c_void;
-    fn g_format_size(size: u64) -> *mut c_char;
-}
-
-/// OleEntryInfo
-#[repr(C)]
-pub struct OleEntryInfo {
-    pub name: *const c_char,
-    pub path: *const c_char,
+/// An entry of the directory, in tree order
+#[derive(Clone, Copy, Debug)]
+pub struct OleEntryInfo<'a> {
+    pub name: &'a CStr,
+    /// "Storage/Stream"
+    pub path: Option<&'a CStr>,
+    /// OLE_ENTRY_STORAGE or OLE_ENTRY_STREAM
     pub type_: c_int,
+    /// 0 for a storage
     pub size: u64,
+    /// 0 at the top
     pub depth: c_int,
 }
+
+/// An error of the reader
+pub type OleError = ::glib::Error;
 
 struct DirEntry {
     name: CString,
@@ -62,11 +51,10 @@ struct DirEntry {
     depth: c_int,
 }
 
-/// OleReader (opaque to C)
+/// A compound file open for reading
 pub struct OleReader {
-    data: *mut c_void,
-    map: *mut c_void,
-    buf: *const u8,
+    /// The mapped file or the bytes given
+    data: ::glib::Bytes,
     len: usize,
     shift: u32,
     ssz: usize,
@@ -80,20 +68,6 @@ pub struct OleReader {
     ministream: Option<Vec<u8>>,
 }
 
-impl Drop for OleReader {
-    fn drop(&mut self) {
-        // SAFETY: the references this reader holds
-        unsafe {
-            if !self.map.is_null() {
-                g_mapped_file_unref(self.map);
-            }
-            if !self.data.is_null() {
-                g_bytes_unref(self.data);
-            }
-        }
-    }
-}
-
 const MINI_SHIFT: u32 = 6;
 
 fn u16le(p: &[u8]) -> u16 {
@@ -104,15 +78,9 @@ fn u32le(p: &[u8]) -> u32 {
     u32::from_le_bytes([p[0], p[1], p[2], p[3]])
 }
 
-unsafe fn set_error(error: *mut *mut c_void, code: c_int, message: &[u8]) {
-    g_set_error_literal(error, g_io_error_quark(), code, cstring(message).as_ptr());
-}
-
 /// "damaged compound file: <what>"
-unsafe fn fail(error: *mut *mut c_void, what: &CStr) {
-    let m = glib::g_strdup_printf(tr("damaged compound file: %s").as_ptr(), what.as_ptr());
-    g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, m);
-    glib::g_free(m.cast());
+fn fail(what: &CStr) -> OleError {
+    io_error(IOErrorEnum::InvalidData, &glib::printf_s(&tr("damaged compound file: %s"), what.to_bytes()))
 }
 
 /// A set of sector numbers, as the bit arrays of the C
@@ -134,12 +102,7 @@ impl Seen {
 
 impl OleReader {
     fn buf(&self) -> &[u8] {
-        if self.len == 0 {
-            &[]
-        } else {
-            // SAFETY: the mapped file or the bytes, held by the reader
-            unsafe { std::slice::from_raw_parts(self.buf, self.len) }
-        }
+        &self.data[..self.len]
     }
 
     /// Sector s, None when it is outside the file
@@ -152,33 +115,30 @@ impl OleReader {
     }
 
     /// Bytes of a regular chain, at most limit bytes (None when damaged)
-    unsafe fn read_chain(&self, start: u32, limit: usize, error: *mut *mut c_void) -> Option<Vec<u8>> {
+    fn read_chain(&self, start: u32, limit: usize) -> Result<Vec<u8>, OleError> {
         let mut out = Vec::new();
         let mut seen = Seen::new(self.fat.len() as u32);
         let mut s = start;
         while s != ENDOFCHAIN && out.len() < limit {
             let p = if (s as usize) < self.fat.len() { self.sector(s) } else { None };
             let Some(p) = p else {
-                fail(error, &tr("sector out of range"));
-                return None;
+                return Err(fail(&tr("sector out of range")));
             };
             if seen.check(s) {
-                fail(error, &tr("loop in a sector chain"));
-                return None;
+                return Err(fail(&tr("loop in a sector chain")));
             }
             out.extend_from_slice(&p[..self.ssz.min(limit - out.len())]);
             s = self.fat[s as usize];
         }
-        Some(out)
+        Ok(out)
     }
 
-    unsafe fn load_fat(&mut self, h: &[u8], error: *mut *mut c_void) -> bool {
+    fn load_fat(&mut self, h: &[u8]) -> Result<(), OleError> {
         let n_fat_sectors = u32le(&h[0x2C..]);
         let difat_start = u32le(&h[0x44..]);
         let n_difat = u32le(&h[0x48..]);
         if n_fat_sectors == 0 || n_fat_sectors > self.n_sectors {
-            fail(error, &tr("bad FAT size"));
-            return false;
+            return Err(fail(&tr("bad FAT size")));
         }
         let per = (self.ssz / 4) as u32;
         let mut fat_sectors: Vec<u32> = Vec::with_capacity(n_fat_sectors as usize);
@@ -192,8 +152,7 @@ impl OleReader {
         let mut i = 0;
         while i < n_difat && fat_sectors.len() < n_fat_sectors as usize {
             let Some(p) = self.sector(d) else {
-                fail(error, &tr("DIFAT sector out of range"));
-                return false;
+                return Err(fail(&tr("DIFAT sector out of range")));
             };
             for j in 0..per as usize - 1 {
                 if fat_sectors.len() >= n_fat_sectors as usize {
@@ -205,27 +164,24 @@ impl OleReader {
             i += 1;
         }
         if fat_sectors.len() < n_fat_sectors as usize {
-            fail(error, &tr("incomplete DIFAT"));
-            return false;
+            return Err(fail(&tr("incomplete DIFAT")));
         }
         let mut fat = Vec::with_capacity(n_fat_sectors.wrapping_mul(per) as usize);
         for &fs in &fat_sectors {
             let Some(p) = self.sector(fs) else {
-                fail(error, &tr("FAT sector out of range"));
-                return false;
+                return Err(fail(&tr("FAT sector out of range")));
             };
             fat.extend((0..per as usize).map(|j| u32le(&p[j * 4..])));
         }
         self.fat = fat;
-        true
+        Ok(())
     }
 
-    unsafe fn load_dir(&mut self, start: u32, error: *mut *mut c_void) -> bool {
-        let Some(raw) = self.read_chain(start, MAX_DIR_ENTRIES * 128, error) else { return false };
+    fn load_dir(&mut self, start: u32) -> Result<(), OleError> {
+        let raw = self.read_chain(start, MAX_DIR_ENTRIES * 128)?;
         let n = raw.len() / 128;
         if n == 0 {
-            fail(error, &tr("empty directory"));
-            return false;
+            return Err(fail(&tr("empty directory")));
         }
         self.dir = raw
             .chunks_exact(128)
@@ -251,10 +207,9 @@ impl OleReader {
             })
             .collect();
         if self.dir[0].type_ != ROOT {
-            fail(error, &tr("no root entry"));
-            return false;
+            return Err(fail(&tr("no root entry")));
         }
-        true
+        Ok(())
     }
 
     /// Children of a storage (the nodes of its sibling tree), sorted by name
@@ -325,52 +280,15 @@ fn utf16_name(p: &[u8], bytes: u16) -> CString {
     }
     let n = bytes as usize / 2 - 1;
     let w: Vec<u16> = (0..n).map(|i| u16le(&p[i * 2..])).collect();
-    // SAFETY: n UTF-16 units; GLib returns a new string or NULL
-    let s = unsafe { glib::take(glib::g_utf16_to_utf8(w.as_ptr(), n as std::ffi::c_long, null_mut(), null_mut(), null_mut())) };
+    let s = glib::utf16_to_utf8(&w);
     let s = s.unwrap_or_else(|| w.iter().map(|&c| if c < 0x80 { c as u8 } else { b'?' }).collect());
     cstring(glib::until_nul(&s))
 }
 
-unsafe fn open_buffer(mut ole: Box<OleReader>, error: *mut *mut c_void) -> *mut OleReader {
-    let buf = ole.buf();
-    if buf.len() < 512 || &buf[..8] != MAGIC {
-        set_error(error, IO_ERROR_INVALID_DATA, tr("not a compound file").as_bytes());
-        return null_mut();
-    }
-    let h = buf[..512].to_vec();
-    let shift = u16le(&h[0x1E..]) as u32;
-    if u16le(&h[0x1C..]) != 0xFFFE || (shift != 9 && shift != 12) || u16le(&h[0x20..]) != 6 {
-        fail(error, &tr("unsupported header"));
-        return null_mut();
-    }
-    ole.shift = shift;
-    ole.ssz = 1 << shift;
-    ole.mini_cutoff = u32le(&h[0x38..]);
-    if ole.mini_cutoff == 0 || ole.mini_cutoff > 0x10000 {
-        ole.mini_cutoff = 4096;
-    }
-    ole.n_sectors = if ole.len <= ole.ssz { 0 } else { ((ole.len - 1) / ole.ssz).min(u32::MAX as usize - 1) as u32 };
-    if !ole.load_fat(&h, error) || !ole.load_dir(u32le(&h[0x30..]), error) {
-        return null_mut();
-    }
-    // Mini FAT
-    let minifat_start = u32le(&h[0x3C..]);
-    if minifat_start != ENDOFCHAIN && minifat_start != FREESECT {
-        let Some(raw) = ole.read_chain(minifat_start, u32le(&h[0x40..]) as usize * ole.ssz, error) else { return null_mut() };
-        ole.minifat = raw.chunks_exact(4).map(u32le).collect();
-    }
-    let mut seen = vec![false; ole.dir.len()];
-    seen[0] = true;
-    let child = ole.dir[0].child;
-    ole.walk(child, None, 0, &mut seen);
-    Box::into_raw(ole)
-}
-
-fn empty(data: *mut c_void, map: *mut c_void, buf: *const u8, len: usize) -> Box<OleReader> {
-    Box::new(OleReader {
+fn open_buffer(data: ::glib::Bytes) -> Result<OleReader, OleError> {
+    let len = data.len();
+    let mut ole = OleReader {
         data,
-        map,
-        buf,
         len,
         shift: 9,
         ssz: 512,
@@ -381,163 +299,132 @@ fn empty(data: *mut c_void, map: *mut c_void, buf: *const u8, len: usize) -> Box
         dir: Vec::new(),
         order: Vec::new(),
         ministream: None,
-    })
-}
-
-/// # Safety
-/// `path` is a C string; `error` NULL or a GError location.
-pub unsafe extern "C" fn ole_reader_open(path: *const c_char, error: *mut *mut c_void) -> *mut OleReader {
-    let map = g_mapped_file_new(path, 0, error);
-    if map.is_null() {
-        return null_mut();
-    }
-    open_buffer(empty(null_mut(), map, g_mapped_file_get_contents(map), g_mapped_file_get_length(map)), error)
-}
-
-/// # Safety
-/// `data` is a GBytes (a reference is kept); `error` NULL or a GError location.
-pub unsafe extern "C" fn ole_reader_new_from_bytes(data: *mut c_void, error: *mut *mut c_void) -> *mut OleReader {
-    let data = g_bytes_ref(data);
-    let mut len = 0;
-    let buf = g_bytes_get_data(data, &mut len);
-    open_buffer(empty(data, null_mut(), buf.cast(), len), error)
-}
-
-/// # Safety
-/// `ole` is NULL or from ole_reader_open() / ole_reader_new_from_bytes().
-pub unsafe extern "C" fn ole_reader_free(ole: *mut OleReader) {
-    if !ole.is_null() {
-        drop(Box::from_raw(ole));
-    }
-}
-
-/// # Safety
-/// `ole` is NULL or an OleReader.
-pub unsafe extern "C" fn ole_reader_get_n_entries(ole: *const OleReader) -> c_uint {
-    ole.as_ref().map_or(0, |o| o.order.len() as c_uint)
-}
-
-/// # Safety
-/// `ole` is NULL or an OleReader; `info` points to an OleEntryInfo.
-pub unsafe extern "C" fn ole_reader_get_info(ole: *const OleReader, i: c_uint, info: *mut OleEntryInfo) -> Gboolean {
-    let Some(d) = ole.as_ref().and_then(|o| o.entry(i)) else { return 0 };
-    *info = OleEntryInfo {
-        name: d.name.as_ptr(),
-        path: d.path.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
-        type_: d.type_ as c_int,
-        size: if d.type_ == STREAM { d.size } else { 0 },
-        depth: d.depth,
     };
-    1
-}
-
-/// # Safety
-/// `ole` is NULL or an OleReader; `path` NULL or a C string.
-pub unsafe extern "C" fn ole_reader_find(ole: *const OleReader, path: *const c_char) -> c_int {
-    match (ole.as_ref(), cstr(path)) {
-        (Some(o), Some(p)) => o.find(p).map_or(-1, |i| i as c_int),
-        _ => -1,
+    let buf = ole.buf();
+    if buf.len() < 512 || &buf[..8] != MAGIC {
+        return Err(io_error(IOErrorEnum::InvalidData, tr("not a compound file").as_bytes()));
     }
-}
-
-/// # Safety
-/// As ole_reader_find().
-pub unsafe extern "C" fn ole_reader_has(ole: *const OleReader, path: *const c_char) -> Gboolean {
-    (ole_reader_find(ole, path) >= 0) as Gboolean
-}
-
-/// # Safety
-/// `ole` is NULL or an OleReader.
-pub unsafe extern "C" fn ole_reader_get_root_clsid(ole: *const OleReader) -> *const u8 {
-    match ole.as_ref() {
-        Some(o) if o.dir[0].clsid.iter().any(|&b| b != 0) => o.dir[0].clsid.as_ptr(),
-        _ => std::ptr::null(),
+    let h = buf[..512].to_vec();
+    let shift = u16le(&h[0x1E..]) as u32;
+    if u16le(&h[0x1C..]) != 0xFFFE || (shift != 9 && shift != 12) || u16le(&h[0x20..]) != 6 {
+        return Err(fail(&tr("unsupported header")));
     }
+    ole.shift = shift;
+    ole.ssz = 1 << shift;
+    ole.mini_cutoff = u32le(&h[0x38..]);
+    if ole.mini_cutoff == 0 || ole.mini_cutoff > 0x10000 {
+        ole.mini_cutoff = 4096;
+    }
+    ole.n_sectors = if ole.len <= ole.ssz { 0 } else { ((ole.len - 1) / ole.ssz).min(u32::MAX as usize - 1) as u32 };
+    ole.load_fat(&h)?;
+    ole.load_dir(u32le(&h[0x30..]))?;
+    // Mini FAT
+    let minifat_start = u32le(&h[0x3C..]);
+    if minifat_start != ENDOFCHAIN && minifat_start != FREESECT {
+        let raw = ole.read_chain(minifat_start, u32le(&h[0x40..]) as usize * ole.ssz)?;
+        ole.minifat = raw.chunks_exact(4).map(u32le).collect();
+    }
+    let mut seen = vec![false; ole.dir.len()];
+    seen[0] = true;
+    let child = ole.dir[0].child;
+    ole.walk(child, None, 0, &mut seen);
+    Ok(ole)
 }
 
-/// The bytes of a stream from the mini stream
-unsafe fn read_mini(o: &mut OleReader, start: u32, size: usize, error: *mut *mut c_void) -> Option<Vec<u8>> {
-    if o.ministream.is_none() {
-        let (rs, rsize) = (o.dir[0].start, o.dir[0].size);
-        o.ministream = Some(o.read_chain(rs, rsize.min(u32::MAX as u64) as usize, error)?);
+impl OleReader {
+    /// The compound file at path (mapped, not read)
+    pub fn open(path: &CStr) -> Result<OleReader, OleError> {
+        open_buffer(glib::map_file(path)?)
     }
-    let mini = o.ministream.as_deref().unwrap_or_default();
-    let msz = 1usize << MINI_SHIFT;
-    let mut out = Vec::with_capacity(size + 1);
-    let mut seen = Seen::new(o.minifat.len() as u32);
-    let mut s = start;
-    while out.len() < size {
-        let off = (s as usize) << MINI_SHIFT;
-        if s == ENDOFCHAIN || s as usize >= o.minifat.len() || off + msz > mini.len() || seen.check(s) {
-            fail(error, &tr("mini stream chain"));
-            return None;
+
+    /// The compound file in data (a reference is kept)
+    pub fn from_bytes(data: &::glib::Bytes) -> Result<OleReader, OleError> {
+        open_buffer(data.clone())
+    }
+
+    /// Its entries, storages and streams, the root left out
+    pub fn n_entries(&self) -> c_uint {
+        self.order.len() as c_uint
+    }
+
+    /// Entry i in tree order
+    pub fn info(&self, i: c_uint) -> Option<OleEntryInfo<'_>> {
+        let d = self.entry(i)?;
+        Some(OleEntryInfo {
+            name: &d.name,
+            path: d.path.as_deref(),
+            type_: d.type_ as c_int,
+            size: if d.type_ == STREAM { d.size } else { 0 },
+            depth: d.depth,
+        })
+    }
+
+    /// The index of the entry at path ("Storage/Stream", ASCII case ignored)
+    pub fn index_of(&self, path: &[u8]) -> Option<c_uint> {
+        self.find(path).map(|i| i as c_uint)
+    }
+
+    /// Whether there is an entry at path
+    pub fn has(&self, path: &[u8]) -> bool {
+        self.find(path).is_some()
+    }
+
+    /// The CLSID of the root, None when it is all zeros
+    pub fn root_clsid(&self) -> Option<&[u8; 16]> {
+        Some(&self.dir[0].clsid).filter(|c| c.iter().any(|&b| b != 0))
+    }
+
+    /// The bytes of a stream from the mini stream
+    fn read_mini(&mut self, start: u32, size: usize) -> Result<Vec<u8>, OleError> {
+        if self.ministream.is_none() {
+            let (rs, rsize) = (self.dir[0].start, self.dir[0].size);
+            self.ministream = Some(self.read_chain(rs, rsize.min(u32::MAX as u64) as usize)?);
         }
-        out.extend_from_slice(&mini[off..off + msz.min(size - out.len())]);
-        s = o.minifat[s as usize];
-    }
-    Some(out)
-}
-
-/// # Safety
-/// `ole` is NULL or an OleReader; `error` NULL or a GError location.
-pub unsafe extern "C" fn ole_reader_read_entry(ole: *mut OleReader, i: c_uint, max_size: usize, error: *mut *mut c_void) -> *mut c_void {
-    let Some(o) = ole.as_mut() else {
-        set_error(error, IO_ERROR_NOT_FOUND, tr("no such stream").as_bytes());
-        return null_mut();
-    };
-    let Some(d) = o.entry(i) else {
-        set_error(error, IO_ERROR_NOT_FOUND, tr("no such stream").as_bytes());
-        return null_mut();
-    };
-    if d.type_ != STREAM {
-        let m = glib::g_strdup_printf(tr("%s is a storage").as_ptr(), d.name.as_ptr());
-        g_set_error_literal(error, g_io_error_quark(), IO_ERROR_IS_DIRECTORY, m);
-        glib::g_free(m.cast());
-        return null_mut();
-    }
-    if d.size > max_size as u64 {
-        let size = g_format_size(d.size);
-        let m = glib::g_strdup_printf(tr("%1$s is too large (%2$s)").as_ptr(), d.name.as_ptr(), size);
-        g_set_error_literal(error, g_io_error_quark(), IO_ERROR_NO_SPACE, m);
-        glib::g_free(m.cast());
-        glib::g_free(size.cast());
-        return null_mut();
-    }
-    let (size, start) = (d.size as usize, d.start);
-    let mut out = if size < o.mini_cutoff as usize {
-        match read_mini(o, start, size, error) {
-            Some(v) => v,
-            None => return null_mut(),
+        let mini = self.ministream.as_deref().unwrap_or_default();
+        let msz = 1usize << MINI_SHIFT;
+        let mut out = Vec::with_capacity(size + 1);
+        let mut seen = Seen::new(self.minifat.len() as u32);
+        let mut s = start;
+        while out.len() < size {
+            let off = (s as usize) << MINI_SHIFT;
+            if s == ENDOFCHAIN || s as usize >= self.minifat.len() || off + msz > mini.len() || seen.check(s) {
+                return Err(fail(&tr("mini stream chain")));
+            }
+            out.extend_from_slice(&mini[off..off + msz.min(size - out.len())]);
+            s = self.minifat[s as usize];
         }
-    } else {
-        let Some(v) = o.read_chain(start, size, error) else { return null_mut() };
+        Ok(out)
+    }
+
+    /// The bytes of stream i, when it holds at most max_size bytes
+    pub fn read_entry(&mut self, i: c_uint, max_size: usize) -> Result<Vec<u8>, OleError> {
+        let Some(d) = self.entry(i) else {
+            return Err(io_error(IOErrorEnum::NotFound, tr("no such stream").as_bytes()));
+        };
+        if d.type_ != STREAM {
+            return Err(io_error(IOErrorEnum::IsDirectory, &glib::printf_s(&tr("%s is a storage"), d.name.as_bytes())));
+        }
+        if d.size > max_size as u64 {
+            let size = glib::format_size(d.size);
+            let m = glib::printf(&tr("%1$s is too large (%2$s)"), &[glib::Arg::S(d.name.as_bytes()), glib::Arg::S(&size)]);
+            return Err(io_error(IOErrorEnum::NoSpace, &m));
+        }
+        let (size, start) = (d.size as usize, d.start);
+        if size < self.mini_cutoff as usize {
+            return self.read_mini(start, size);
+        }
+        let v = self.read_chain(start, size)?;
         if v.len() < size {
-            fail(error, &tr("stream shorter than its size"));
-            return null_mut();
+            return Err(fail(&tr("stream shorter than its size")));
         }
-        v
-    };
-    out.push(0); // the NUL after the data, not counted
-    let n = out.len();
-    let p = glib::g_malloc(n) as *mut u8;
-    std::ptr::copy_nonoverlapping(out.as_ptr(), p, n);
-    let whole = glib::g_bytes_new_take(p.cast(), n);
-    let bytes = g_bytes_new_from_bytes(whole, 0, size);
-    g_bytes_unref(whole);
-    bytes
-}
-
-/// # Safety
-/// `ole` is NULL or an OleReader; `path` NULL or a C string; `error` NULL
-/// or a GError location.
-pub unsafe extern "C" fn ole_reader_read(ole: *mut OleReader, path: *const c_char, max_size: usize, error: *mut *mut c_void) -> *mut c_void {
-    let i = ole_reader_find(ole, path);
-    if i < 0 {
-        let p = if path.is_null() { c"".as_ptr() } else { path };
-        let m = glib::g_strdup_printf(tr("no stream %s").as_ptr(), p);
-        g_set_error_literal(error, g_io_error_quark(), IO_ERROR_NOT_FOUND, m);
-        glib::g_free(m.cast());
-        return null_mut();
+        Ok(v)
     }
-    ole_reader_read_entry(ole, i as c_uint, max_size, error)
+
+    /// The bytes of the stream at path, when it holds at most max_size bytes
+    pub fn read(&mut self, path: &[u8], max_size: usize) -> Result<Vec<u8>, OleError> {
+        let Some(i) = self.find(path) else {
+            return Err(io_error(IOErrorEnum::NotFound, &glib::printf_s(&tr("no stream %s"), path)));
+        };
+        self.read_entry(i as c_uint, max_size)
+    }
 }

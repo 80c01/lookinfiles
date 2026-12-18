@@ -7,7 +7,7 @@
 
 use crate::gettext::tr;
 use crate::glib::{self, Gboolean, GPtrArray};
-use crate::office::ole_reader::{ole_reader_has, ole_reader_read, OleReader};
+use crate::office::ole_reader::OleReader;
 use crate::office::pptx::{Slide, SlideDeck};
 use crate::office::pptx_build::{SlideParagraph, SlideShape};
 use crate::office::ppt_text::{CRun, Cf, LEVELS, Look, MASTER_PER_PT, PRun, Pf, RT_TEXT_BYTES, RT_TEXT_CHARS, TEXT_TYPES, TT_CENTER_TITLE, TT_OTHER, TT_TITLE, apply_cf, apply_pf, atom_chars, default_styles, parse_cf, parse_pf, read_master_style, rec_at, records, style_type, u16_at, u32_at, unichar_utf8};
@@ -998,4 +998,20 @@ unsafe fn read_slides(ppt: &Ppt) -> *mut SlideDeck {
         glib::g_ptr_array_add((*deck).slides, slide.cast());
     }
     deck
+}
+
+/// The stream at path as GBytes (a NUL after the data), NULL with error set
+/// when it cannot be read
+unsafe fn ole_reader_read(ole: *mut OleReader, path: *const c_char, max_size: usize, error: *mut *mut c_void) -> *mut c_void {
+    match (*ole).read(std::ffi::CStr::from_ptr(path).to_bytes(), max_size) {
+        Ok(d) => glib::bytes_new_nul(&d),
+        Err(e) => {
+            glib::set_gerror(error, e);
+            null_mut()
+        }
+    }
+}
+
+unsafe fn ole_reader_has(ole: *const OleReader, path: *const c_char) -> Gboolean {
+    (*ole).has(std::ffi::CStr::from_ptr(path).to_bytes()) as Gboolean
 }

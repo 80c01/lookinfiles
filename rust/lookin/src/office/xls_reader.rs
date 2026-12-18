@@ -4,7 +4,7 @@
 
 use crate::gettext::{tr, tr_static};
 use crate::glib::{self, Gboolean};
-use crate::office::ole_reader::{ole_reader_has, ole_reader_read, OleReader};
+use crate::office::ole_reader::OleReader;
 use crate::office::spreadsheet::{spreadsheet_format_number, spreadsheet_sheet_add, spreadsheet_workbook_new, Sheet, Workbook};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
@@ -604,4 +604,20 @@ pub unsafe extern "C" fn xls_reader_read(ole: *mut OleReader, max_sheets: c_uint
     }
     g_bytes_unref(stream);
     book
+}
+
+/// The stream at path as GBytes (a NUL after the data), NULL with error set
+/// when it cannot be read
+unsafe fn ole_reader_read(ole: *mut OleReader, path: *const c_char, max_size: usize, error: *mut *mut c_void) -> *mut c_void {
+    match (*ole).read(std::ffi::CStr::from_ptr(path).to_bytes(), max_size) {
+        Ok(d) => glib::bytes_new_nul(&d),
+        Err(e) => {
+            glib::set_gerror(error, e);
+            null_mut()
+        }
+    }
+}
+
+unsafe fn ole_reader_has(ole: *const OleReader, path: *const c_char) -> Gboolean {
+    (*ole).has(std::ffi::CStr::from_ptr(path).to_bytes()) as Gboolean
 }

@@ -217,3 +217,60 @@ impl OleBuilder {
         unsafe { g_bytes_new(v.as_ptr().cast(), v.len()) }
     }
 }
+
+// --- The C-shaped calls of the readers not moved to the safe API yet ---
+
+use lookin::office::ole_reader::OleReader;
+use std::ffi::{c_char, c_void, CStr};
+
+/// A reader of the bytes as a pointer (free with ole_free()), NULL with the
+/// error set when they are not a compound file
+///
+/// # Safety
+/// `b` is a GBytes; `error` NULL or a GError location.
+pub unsafe fn ole_new_from_bytes(b: *mut GBytes, error: *mut *mut c_void) -> *mut OleReader {
+    use glib::translate::from_glib_none;
+    let bytes: glib::Bytes = from_glib_none(b);
+    ole_result(OleReader::from_bytes(&bytes), error)
+}
+
+/// The reader of a file as a pointer (free with ole_free())
+///
+/// # Safety
+/// `path` is a C string; `error` NULL or a GError location.
+pub unsafe fn ole_open(path: *const c_char, error: *mut *mut c_void) -> *mut OleReader {
+    ole_result(OleReader::open(CStr::from_ptr(path)), error)
+}
+
+fn ole_result(r: Result<OleReader, glib::Error>, error: *mut *mut c_void) -> *mut OleReader {
+    match r {
+        Ok(ole) => Box::into_raw(Box::new(ole)),
+        Err(e) => {
+            use glib::translate::IntoGlibPtr;
+            if !error.is_null() {
+                // SAFETY: a GError location
+                unsafe { *error = IntoGlibPtr::<*mut glib::ffi::GError>::into_glib_ptr(e).cast() };
+            }
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// # Safety
+/// `ole` is NULL or of ole_new_from_bytes() / ole_open(), freed once.
+pub unsafe fn ole_free(ole: *mut OleReader) {
+    if !ole.is_null() {
+        drop(Box::from_raw(ole));
+    }
+}
+
+/// A stream as GBytes, NULL when it cannot be read
+///
+/// # Safety
+/// `ole` is a reader of ole_open(); `path` a C string.
+pub unsafe fn ole_read(ole: *mut OleReader, path: *const c_char, max_size: usize) -> *mut GBytes {
+    match (*ole).read(CStr::from_ptr(path).to_bytes(), max_size) {
+        Ok(d) => g_bytes_new(d.as_ptr().cast(), d.len()),
+        Err(_) => std::ptr::null_mut(),
+    }
+}

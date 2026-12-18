@@ -10,7 +10,7 @@ use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
 use glib::ffi::{g_bytes_get_data, g_bytes_unref, g_error_free, GBytes, GError};
 use lookin::office::office97::office97_preview;
 use lookin::office::ole_props::{ole_properties_card, ole_properties_free, ole_properties_new, ole_properties_parse, ole_properties_subtitle, OleProperties};
-use lookin::office::ole_reader::{ole_reader_free, ole_reader_open, ole_reader_read};
+use crate::support::ole_builder::{ole_free as ole_reader_free, ole_open as ole_reader_open};
 use lookin::office::ppt_reader::ppt_reader_read;
 use lookin::office::slide_render::{slide_deck_free, slide_shape_text};
 use lookin::preview::preview_doc::{preview_doc_new, preview_paragraph_parse, PreviewParagraph, PreviewSpan};
@@ -656,7 +656,7 @@ fn fixture_stream(name: &str, stream: &str) -> Vec<u8> {
     // SAFETY: C strings; the reader and bytes of ours, freed
     unsafe {
         let ole = ole_reader_open(path.as_ptr(), null_mut());
-        let b: *mut GBytes = ole_reader_read(ole, s.as_ptr(), 1 << 20, null_mut()).cast();
+        let b: *mut GBytes = crate::support::ole_builder::ole_read(ole, s.as_ptr(), 1 << 20);
         ole_reader_free(ole);
         let v = bytes_of(b).to_vec();
         g_bytes_unref(b);
