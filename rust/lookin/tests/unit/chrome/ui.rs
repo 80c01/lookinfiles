@@ -1,0 +1,270 @@
+//! ui on an application of its own (a window with the explorer, the
+//! preview notebook and the terminal box; no terminal, no editor): the pane
+//! pair built (viewer and terminal, the viewer shrinking only beside, the
+//! event), its orientation set again and toggled (the workspace's
+//! orientation, the events), the idle that restores the shares, the focus
+//! cycle (explorer, preview, back; a hidden explorer skipped), keys
+//! (Ctrl+Shift+L toggles, an unknown key not taken, Ctrl+Q quits only a
+//! running loop and confirms first), close_shown_tab() with nothing to
+//! close, ui_confirm_quit() without unsaved changes saving the session.
+//! Needs a display: skipped without.
+
+use crate::support::display::{self, no_display};
+use crate::support::{owned, setenv, tmp_dir, Suite};
+use glib::ffi as gffi;
+use glib::gobject_ffi as gobject;
+use gtk4::ffi as g;
+use gtk4::ffi::GtkWidget;
+use gtk4::gdk::ffi as gdk;
+use lookin::chrome::ui::*;
+use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use lookin::core::app_types::AppData;
+use lookin::widgets::dialog::app_dialog_window_overlay_new;
+use lookin::workspace::session_store::session_default_path;
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_int, c_uint, c_void};
+use std::path::{Path, PathBuf};
+use std::ptr::null_mut;
+
+pub const SUITE: Suite = Suite {
+    name: "ui",
+    display: true,
+    cases: &[("layout", layout), ("focus", focus), ("quit", quit)],
+    init: Some(init),
+    fini: Some(fini),
+    ..Suite::BASE
+};
+
+thread_local! {
+    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
+    static DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static REBUILT: Cell<i32> = const { Cell::new(0) };
+    static CHANGED: Cell<i32> = const { Cell::new(0) };
+}
+
+fn init() {
+    setenv("LANGUAGE", "C");
+    let dir = tmp_dir("test_ui-XXXXXX");
+    setenv("XDG_CONFIG_HOME", dir.join("config").to_str().unwrap());
+    setenv("XDG_DATA_HOME", dir.join("data").to_str().unwrap());
+    DIR.with(|d| *d.borrow_mut() = Some(dir));
+}
+
+fn fini() {
+    if let Some(dir) = DIR.with(|d| d.borrow_mut().take()) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+unsafe extern "C" fn on_rebuilt(a: *mut AppData) {
+    assert!(a == APP.get());
+    REBUILT.set(REBUILT.get() + 1);
+}
+
+unsafe extern "C" fn on_changed(a: *mut AppData) {
+    assert!(a == APP.get());
+    CHANGED.set(CHANGED.get() + 1);
+}
+
+fn spin(ms: u64) {
+    let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    while std::time::Instant::now() < end {
+        if !crate::support::iterate(false) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+}
+
+fn setup() -> *mut AppData {
+    let dir = DIR.with(|d| d.borrow().clone()).unwrap();
+    let dir = crate::support::cstr(dir.to_str().unwrap());
+    // SAFETY: a zeroed AppData (as g_new0) with the widgets ui uses; GTK
+    // initialized
+    unsafe {
+        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        APP.set(app);
+        let a = &mut *app;
+        a.base_dir = gffi::g_strdup(dir.as_ptr());
+        a.num_workspaces = 1;
+        let ws = &mut a.workspaces[0];
+        ws.files_vis = 1;
+        ws.preview_vis = 1;
+        ws.base_dir = gffi::g_strdup(dir.as_ptr());
+        ws.expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
+        a.expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
+        a.tree_view = g::gtk_entry_new();
+        a.left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        g::gtk_box_append(a.left_vbox.cast(), a.tree_view);
+        a.text_view = g::gtk_text_view_new();
+        a.buffer = gobject::g_object_ref(g::gtk_text_view_get_buffer(a.text_view.cast()).cast()).cast();
+        a.notebook = g::gtk_notebook_new();
+        g::gtk_notebook_append_page(a.notebook.cast(), a.text_view, g::gtk_label_new(c"Preview".as_ptr()));
+        a.viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        g::gtk_box_append(a.viewer_box.cast(), a.notebook);
+        a.term_scroll = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        g::gtk_widget_set_visible(a.term_scroll, 0);
+        a.main_paned = g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL);
+        g::gtk_paned_set_start_child(a.main_paned.cast(), a.left_vbox);
+        g::gtk_paned_set_position(a.main_paned.cast(), 200);
+        let win = display::window(app_dialog_window_overlay_new(a.main_paned));
+        WIN.set(win);
+        g::gtk_window_set_default_size(win.cast(), 800, 500);
+        a.window = win.cast();
+        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
+        REBUILT.set(0);
+        CHANGED.set(0);
+        app
+    }
+}
+
+fn teardown() {
+    let app = APP.get();
+    // SAFETY: the window and AppData of setup()
+    unsafe {
+        g::gtk_window_destroy(WIN.get().cast());
+        app_events_free(app);
+        gobject::g_object_unref((*app).buffer.cast());
+    }
+}
+
+fn key(app: *mut AppData, keyval: c_int, state: c_uint) -> bool {
+    // SAFETY: no controller is needed; the AppData of setup()
+    unsafe { on_window_key_press(null_mut(), keyval as c_uint, 0, state, app.cast()) != 0 }
+}
+
+fn layout() {
+    if no_display() {
+        return;
+    }
+    let app = setup();
+    // SAFETY (the calls of the case): the AppData of setup() and its widgets
+    unsafe {
+        layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
+        let rp = (*app).right_paned;
+        assert!(gobject::g_type_check_instance_is_a(rp.cast(), g::gtk_paned_get_type()) != 0);
+        assert!(g::gtk_paned_get_end_child((*app).main_paned.cast()) == rp);
+        assert!(g::gtk_paned_get_start_child(rp.cast()) == (*app).viewer_box);
+        assert!(g::gtk_paned_get_end_child(rp.cast()) == (*app).term_scroll);
+        assert!(g::gtk_paned_get_resize_start_child(rp.cast()) == 0);
+        assert!(g::gtk_paned_get_resize_end_child(rp.cast()) != 0);
+        assert!(g::gtk_paned_get_shrink_start_child(rp.cast()) != 0); // beside: the viewer shrinks
+        assert!(g::gtk_paned_get_shrink_end_child(rp.cast()) != 0);
+        let (mut w, mut h) = (0, 0);
+        g::gtk_widget_get_size_request((*app).term_scroll, &mut w, &mut h);
+        assert_eq!(w, 120);
+        assert_eq!(h, 80);
+        assert_eq!(REBUILT.get(), 1);
+        // Built again: the same pair, stacked; the viewer no longer shrinks
+        layout_build(app, g::GTK_ORIENTATION_VERTICAL);
+        assert!((*app).right_paned == rp);
+        assert_eq!(g::gtk_orientable_get_orientation(rp.cast()), g::GTK_ORIENTATION_VERTICAL);
+        assert!(g::gtk_paned_get_shrink_start_child(rp.cast()) == 0);
+        assert_eq!(REBUILT.get(), 2);
+        // Toggled: beside again, the workspace records it
+        layout_toggle(app);
+        assert_eq!(g::gtk_orientable_get_orientation(rp.cast()), g::GTK_ORIENTATION_HORIZONTAL);
+        assert_eq!((*app).workspaces[0].right_orient, g::GTK_ORIENTATION_HORIZONTAL);
+        assert!(g::gtk_paned_get_shrink_start_child(rp.cast()) != 0);
+        assert_eq!(CHANGED.get(), 1);
+        assert_eq!(REBUILT.get(), 3);
+        // Ctrl+Shift+L toggles too; a plain key is not the window's
+        assert!(key(app, gdk::GDK_KEY_L, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
+        assert_eq!((*app).workspaces[0].right_orient, g::GTK_ORIENTATION_VERTICAL);
+        assert_eq!(CHANGED.get(), 2);
+        assert!(!key(app, gdk::GDK_KEY_a, 0));
+        assert!(!key(app, gdk::GDK_KEY_L, gdk::GDK_SHIFT_MASK));
+        assert!(!key(app, gdk::GDK_KEY_l, gdk::GDK_CONTROL_MASK));
+        assert_eq!(CHANGED.get(), 2);
+        // The idle restoring the shares: once
+        assert!(layout_position_idle(app.cast()) == 0);
+        assert_eq!(REBUILT.get(), 5);
+    }
+    teardown();
+}
+
+fn focus_of() -> *mut GtkWidget {
+    // SAFETY: the window of setup()
+    unsafe { g::gtk_window_get_focus(WIN.get().cast()) }
+}
+
+fn in_tree(app: *mut AppData, f: *mut GtkWidget) -> bool {
+    // SAFETY: the AppData of setup(); f NULL or a widget
+    unsafe { f == (*app).tree_view || (!f.is_null() && g::gtk_widget_is_ancestor(f, (*app).tree_view) != 0) }
+}
+
+fn focus() {
+    if no_display() {
+        return;
+    }
+    let app = setup();
+    // SAFETY (the calls of the case): the AppData of setup() and its widgets
+    unsafe {
+        layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
+        spin(100);
+        g::gtk_widget_grab_focus((*app).tree_view);
+        focus_next_panel(app);
+        spin(30);
+        assert!(focus_of() == (*app).text_view);
+        focus_next_panel(app); // two panels: back to the explorer
+        spin(30);
+        assert!(in_tree(app, focus_of()));
+        focus_prev_panel(app);
+        spin(30);
+        assert!(focus_of() == (*app).text_view);
+        // Alt+Left / Alt+Right: the same cycle
+        assert!(key(app, gdk::GDK_KEY_Left, gdk::GDK_ALT_MASK));
+        spin(30);
+        assert!(in_tree(app, focus_of()));
+        // The explorer hidden: only the preview
+        g::gtk_widget_set_visible((*app).left_vbox, 0);
+        focus_adjacent_panel(1, app);
+        spin(30);
+        assert!(focus_of() == (*app).text_view);
+        focus_adjacent_panel(-1, app);
+        spin(30);
+        assert!(focus_of() == (*app).text_view);
+        // Nothing to close
+        close_shown_tab(app);
+        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.cast()), 1);
+    }
+    teardown();
+}
+
+unsafe extern "C" fn quit_once(data: *mut c_void) -> gffi::gboolean {
+    // SAFETY: the AppData of setup()
+    unsafe { ui_quit(data.cast()) };
+    gffi::G_SOURCE_REMOVE
+}
+
+fn quit() {
+    if no_display() {
+        return;
+    }
+    let app = setup();
+    // SAFETY (the calls of the case): the AppData of setup(), its loop
+    unsafe {
+        layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
+        let session = owned(session_default_path()).unwrap();
+        let session = Path::new(&session);
+        let _ = std::fs::remove_file(session);
+        // No unsaved change: confirmed, the session saved
+        assert!(ui_confirm_quit(app) != 0);
+        assert!(session.exists());
+        // Ctrl+Q: taken; a loop that does not run is left alone
+        (*app).main_loop = gffi::g_main_loop_new(null_mut(), 0).cast();
+        let _ = std::fs::remove_file(session);
+        assert!(key(app, gdk::GDK_KEY_q, gdk::GDK_CONTROL_MASK));
+        assert!(session.exists()); // confirmed first
+        assert!(gffi::g_main_loop_is_running((*app).main_loop.cast()) == 0);
+        // A running loop: left
+        gffi::g_idle_add(Some(quit_once), app.cast());
+        gffi::g_main_loop_run((*app).main_loop.cast()); // returns once ui_quit() leaves it
+        assert!(gffi::g_main_loop_is_running((*app).main_loop.cast()) == 0);
+        gffi::g_main_loop_unref((*app).main_loop.cast());
+        (*app).main_loop = null_mut();
+        ui_quit(app); // no loop: nothing
+    }
+    teardown();
+}
