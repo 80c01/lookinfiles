@@ -15,7 +15,7 @@ use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_entr
                                      code_outline_heading_tag_level, code_outline_sort, CodeOutlineEntry};
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
 use crate::core::app_types::AppData;
-use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save, Settings};
+use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::gettext::tr_static;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::widgets::focus_route::focus_route_panel_action;
@@ -317,16 +317,12 @@ unsafe extern "C" fn escape(data: *mut c_void) {
 
 unsafe fn save_setting(app: *mut AppData) {
     let path = settings_store_path();
-    let mut s: Settings = std::mem::zeroed();
-    settings_store_load(path, &mut s);
+    let mut s = settings_store_load(&path);
     s.preview_tagbar = (*app).settings.preview_tagbar;
-    let mut error: *mut c_void = null_mut();
-    if settings_store_save(path, &s, &mut error) == 0 {
-        let message = (*(error as *mut glib::GError)).message;
-        glib::g_printerr(c"[ Tagbar setting not saved: %s ]\n".as_ptr(), message);
-        glib::g_clear_error((&mut error as *mut *mut c_void).cast());
+    if let Err(e) = settings_store_save(&path, &s) {
+        let message = crate::glib::cstring(e.message().as_bytes());
+        glib::g_printerr(c"[ Tagbar setting not saved: %s ]\n".as_ptr(), message.as_ptr());
     }
-    glib::g_free(path.cast());
 }
 
 unsafe fn set_wanted(pt: T, wanted: bool) {

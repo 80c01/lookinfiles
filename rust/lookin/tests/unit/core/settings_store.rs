@@ -1,9 +1,7 @@
 //! settings_store: settings.ini.
 
-use crate::support::{borrowed, cstr, tmp_dir, Suite};
-use lookin::core::settings_store::{
-    settings_defaults, settings_editor_name, settings_editor_parse, settings_store_load, settings_store_save, Settings,
-};
+use crate::support::{tmp_dir, Suite};
+use lookin::core::settings_store::{load as load_into, settings_editor_name, settings_editor_parse, settings_store_save, Settings};
 use std::ffi::c_int;
 use std::path::Path;
 
@@ -32,9 +30,13 @@ use lookin::core::settings_store::{SETTINGS_SSH_AUTO, SETTINGS_SSH_OPENSSH};
 use lookin::core::settings_store::{SETTINGS_EXPIRY_COUNT_ON, SETTINGS_EXPIRY_RESTART};
 
 fn parse(name: Option<&str>, e: &mut c_int) -> bool {
-    let n = name.map(cstr);
-    // SAFETY: NULL or a C string; an output of ours
-    unsafe { settings_editor_parse(n.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()), e) != 0 }
+    match name.and_then(|n| settings_editor_parse(n.as_bytes())) {
+        Some(i) => {
+            *e = i;
+            true
+        }
+        None => false,
+    }
 }
 
 fn editor_names() {
@@ -46,31 +48,21 @@ fn editor_names() {
     assert!(!parse(Some("nano"), &mut e));
     assert!(!parse(None, &mut e));
     assert_eq!(e, SETTINGS_EDITOR_EMACS); // unchanged
-    // SAFETY: static strings
-    unsafe {
-        assert_eq!(borrowed(settings_editor_name(SETTINGS_EDITOR_NOTEPAD)), Some("notepad"));
-        assert_eq!(borrowed(settings_editor_name(SETTINGS_EDITOR_VIM)), Some("vim"));
-    }
+    assert_eq!(settings_editor_name(SETTINGS_EDITOR_NOTEPAD), c"notepad");
+    assert_eq!(settings_editor_name(SETTINGS_EDITOR_VIM), c"vim");
 }
 
 fn load(path: &Path, s: &mut Settings) -> bool {
-    let p = cstr(path.to_str().unwrap());
-    // SAFETY: a C string; settings of ours
-    unsafe { settings_store_load(p.as_ptr(), s) != 0 }
+    load_into(Some(path), s)
 }
 
 fn save(path: &Path, s: &Settings) -> bool {
-    let p = cstr(path.to_str().unwrap());
-    // SAFETY: a C string; settings of ours; no error wanted
-    unsafe { settings_store_save(p.as_ptr(), s, std::ptr::null_mut()) != 0 }
+    settings_store_save(path, s).is_ok()
 }
 
 /// Settings with defaults (their state before a load fills them)
 fn defaults() -> Settings {
-    let mut s = Settings::default();
-    // SAFETY: settings of ours
-    unsafe { settings_defaults(&mut s) };
-    s
+    Settings::default()
 }
 
 fn missing_file() {

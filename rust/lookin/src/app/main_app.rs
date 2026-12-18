@@ -23,7 +23,7 @@ use crate::core::app_paths::APP_DIR_NAME;
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::i18n::i18n_init;
 use crate::core::profile;
-use crate::core::settings_store::{settings_store_load, settings_store_path, Settings};
+use crate::core::settings_store::{settings_store_load, settings_store_path};
 use crate::core::ssh_askpass::{ssh_askpass_helper_main, ssh_askpass_is_helper};
 use crate::core::ui_probe::ui_probe_install;
 use crate::debug::debug_session::debug_free;
@@ -252,10 +252,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     let first_launch = gffi::g_file_test(config_dir, gffi::G_FILE_TEST_IS_DIR) == 0;
     gffi::g_free(config_dir.cast());
     // Preferences (settings.ini), then the command line over them
-    let mut prefs: Settings = std::mem::zeroed();
-    let settings_path = settings_store_path();
-    settings_store_load(settings_path, &mut prefs);
-    gffi::g_free(settings_path.cast());
+    let prefs = settings_store_load(&settings_store_path());
     preferences::preferences_apply_ssh(prefs.ssh); // before any connection
     profile::mark("settings");
     let mut win_width = prefs.width;

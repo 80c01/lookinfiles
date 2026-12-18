@@ -1,7 +1,11 @@
 //! User preferences kept in settings.ini (core/settings_store.rs)
 
-use crate::glib::{self, cstr, Gboolean, KeyFile, KEY_FILE_KEEP_COMMENTS};
-use std::ffi::{c_char, c_int, c_void, CStr};
+#![forbid(unsafe_code)]
+
+use crate::glib::{self, Gboolean};
+use gtk4::glib::KeyFileFlags;
+use std::ffi::{c_int, CStr};
+use std::path::{Path, PathBuf};
 
 /// SettingsEditor
 pub const SETTINGS_EDITOR_NOTEPAD: c_int = 0;
@@ -53,7 +57,7 @@ const EXPIRY_NAMES: [&CStr; 3] = [c"restart", c"stop", c"count-on"];
 const SSH_NAMES: [&CStr; 3] = [c"auto", c"libssh", c"openssh"];
 const EDITOR_NAMES: [&CStr; 3] = [c"notepad", c"vim", c"emacs"];
 
-/// Settings
+/// The preferences
 #[repr(C)]
 pub struct Settings {
     pub editor: c_int,
@@ -113,48 +117,88 @@ impl Default for Settings {
     }
 }
 
-/// # Safety
-/// `s` points to a Settings.
-pub unsafe extern "C" fn settings_defaults(s: *mut Settings) {
-    s.write(Settings::default());
-}
-
 /// The index of name in names (any case)
 fn index_of(name: &[u8], names: &[&CStr]) -> Option<c_int> {
     names.iter().position(|n| n.to_bytes().eq_ignore_ascii_case(name)).map(|i| i as c_int)
 }
 
-/// # Safety
-/// `name` is NULL or a C string; `editor` points to a SettingsEditor.
-pub unsafe extern "C" fn settings_editor_parse(name: *const c_char, editor: *mut c_int) -> Gboolean {
-    match cstr(name).and_then(|n| index_of(n, &EDITOR_NAMES)) {
-        Some(i) => {
-            *editor = i;
-            1
-        }
-        None => 0,
-    }
+/// The editor (SETTINGS_EDITOR_*) named name (any case)
+pub fn settings_editor_parse(name: &[u8]) -> Option<c_int> {
+    index_of(name, &EDITOR_NAMES)
 }
 
-pub extern "C" fn settings_editor_name(editor: c_int) -> *const c_char {
-    EDITOR_NAMES.get(editor as u32 as usize).unwrap_or(&EDITOR_NAMES[0]).as_ptr()
+/// The name of an editor ("notepad" when unknown)
+pub fn settings_editor_name(editor: c_int) -> &'static CStr {
+    EDITOR_NAMES.get(editor as u32 as usize).unwrap_or(&EDITOR_NAMES[0])
 }
 
-extern "C" {
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-}
-
-pub extern "C" fn settings_store_path() -> *mut c_char {
-    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
-    // SAFETY: dir is a C string, freed after the join
-    unsafe {
-        let path = g_build_filename(dir, c"settings.ini".as_ptr(), std::ptr::null::<c_char>());
-        glib::g_free(dir.cast());
-        path
-    }
+/// app_config_path()/settings.ini
+pub fn settings_store_path() -> PathBuf {
+    crate::core::app_paths::app_config_path().join("settings.ini")
 }
 
 const LAYOUTS: &CStr = c"Layouts";
+
+/// A GKeyFile, its groups and keys as C string literals (ASCII)
+struct KeyFile(gtk4::glib::KeyFile);
+
+fn name(s: &CStr) -> &str {
+    s.to_str().unwrap_or_default()
+}
+
+impl KeyFile {
+    fn new() -> Self {
+        KeyFile(gtk4::glib::KeyFile::new())
+    }
+
+    fn load(&self, path: &Path, flags: KeyFileFlags) -> bool {
+        self.0.load_from_file(path, flags).is_ok()
+    }
+
+    fn has_key(&self, group: &CStr, key: &CStr) -> bool {
+        self.0.has_key(name(group), name(key)).unwrap_or(false)
+    }
+
+    fn string(&self, group: &CStr, key: &CStr) -> Option<Vec<u8>> {
+        self.0.string(name(group), name(key)).ok().map(|v| v.as_bytes().to_vec())
+    }
+
+    fn boolean(&self, group: &CStr, key: &CStr) -> Option<bool> {
+        self.0.boolean(name(group), name(key)).ok()
+    }
+
+    fn integer(&self, group: &CStr, key: &CStr) -> Option<c_int> {
+        self.0.integer(name(group), name(key)).ok()
+    }
+
+    fn set_string(&self, group: &CStr, key: &CStr, value: &CStr) {
+        self.0.set_string(name(group), name(key), name(value));
+    }
+
+    fn set_boolean(&self, group: &CStr, key: &CStr, value: bool) {
+        self.0.set_boolean(name(group), name(key), value);
+    }
+
+    fn set_integer(&self, group: &CStr, key: &CStr, value: c_int) {
+        self.0.set_integer(name(group), name(key), value);
+    }
+
+    fn remove_key(&self, group: &CStr, key: &CStr) {
+        let _ = self.0.remove_key(name(group), name(key));
+    }
+
+    /// Creates the file's folder (0700), then saves
+    fn save(&self, path: &Path) -> Result<(), gtk4::glib::Error> {
+        if let Some(dir) = path.parent() {
+            let mut builder = std::fs::DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+            let _ = builder.create(dir);
+        }
+        self.0.save_to_file(path)
+    }
+}
 
 /// A panel rule: true shows, false hides, missing or invalid keeps
 fn read_panel(kf: &KeyFile, key: &CStr) -> c_int {
@@ -180,10 +224,12 @@ fn read_int(kf: &KeyFile, group: &CStr, key: &CStr, min: c_int, max: c_int, def:
     kf.integer(group, key).filter(|v| (min..=max).contains(v)).unwrap_or(def)
 }
 
-pub fn load(path: Option<&CStr>, s: &mut Settings) -> bool {
+/// The settings of the file at path in s (the defaults first); false
+/// when it cannot be read
+pub fn load(path: Option<&Path>, s: &mut Settings) -> bool {
     *s = Settings::default();
     let kf = KeyFile::new();
-    if !path.is_some_and(|p| kf.load(p, 0)) {
+    if !path.is_some_and(|p| kf.load(p, KeyFileFlags::NONE)) {
         return false;
     }
     let bool_of = |group: &CStr, key: &CStr, def: Gboolean| kf.boolean(group, key).map_or(def, Gboolean::from);
@@ -226,22 +272,20 @@ pub fn load(path: Option<&CStr>, s: &mut Settings) -> bool {
     true
 }
 
-/// # Safety
-/// `path` is NULL or a C string; `s` points to a Settings.
-pub unsafe extern "C" fn settings_store_load(path: *const c_char, s: *mut Settings) -> Gboolean {
-    let path = (!path.is_null()).then(|| CStr::from_ptr(path));
-    load(path, &mut *s) as Gboolean
+/// The settings of the file at path (the defaults where it has none)
+pub fn settings_store_load(path: &Path) -> Settings {
+    let mut s = Settings::default();
+    load(Some(path), &mut s);
+    s
 }
 
-/// # Safety
-/// `path` is a C string; `s` a Settings; `error` NULL or a GError location.
-pub unsafe extern "C" fn settings_store_save(path: *const c_char, s: *const Settings, error: *mut *mut c_void) -> Gboolean {
-    let s = &*s;
-    let path = CStr::from_ptr(path);
+/// Write s into the file at path (its other groups and comments kept),
+/// its folder created
+pub fn settings_store_save(path: &Path, s: &Settings) -> Result<(), gtk4::glib::Error> {
     let kf = KeyFile::new();
-    kf.load(path, KEY_FILE_KEEP_COMMENTS);
+    kf.load(path, KeyFileFlags::KEEP_COMMENTS);
     let on = |v: Gboolean| v != 0;
-    kf.set_string(c"Editor", c"mode", CStr::from_ptr(settings_editor_name(s.editor)));
+    kf.set_string(c"Editor", c"mode", settings_editor_name(s.editor));
     kf.set_boolean(c"Editor", c"line-numbers", on(s.line_numbers));
     kf.set_boolean(c"Editor", c"wrap", on(s.wrap));
     kf.set_boolean(c"Editor", c"tagbar", on(s.tagbar));
@@ -269,5 +313,5 @@ pub unsafe extern "C" fn settings_store_save(path: *const c_char, s: *const Sett
     kf.set_integer(c"Window", c"width", s.width);
     kf.set_integer(c"Window", c"height", s.height);
     kf.set_boolean(c"Window", c"welcome", on(s.welcome));
-    kf.save(path, error)
+    kf.save(path)
 }

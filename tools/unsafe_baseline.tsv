@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18240	34180	6324	0	0	262
+# total	18222	34156	6318	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -39,7 +39,7 @@ rust/lookin/src/chrome/help.rs	14	38	9	0	0	1
 rust/lookin/src/chrome/help_guide.rs	54	134	23	0	0	1
 rust/lookin/src/chrome/launcher_tab.rs	35	94	21	0	0	1
 rust/lookin/src/chrome/new_tab_menu.rs	14	31	11	0	0	2
-rust/lookin/src/chrome/preferences.rs	33	107	8	0	0	1
+rust/lookin/src/chrome/preferences.rs	33	104	8	0	0	1
 rust/lookin/src/chrome/sidebar.rs	33	93	21	0	0	2
 rust/lookin/src/chrome/status_bar.rs	44	148	25	0	0	1
 rust/lookin/src/chrome/themes.rs	56	147	20	0	0	1
@@ -105,7 +105,6 @@ rust/lookin/src/core/path_copy.rs	2	4	2	0	0	0
 rust/lookin/src/core/profile.rs	4	0	0	0	0	0
 rust/lookin/src/core/remote_disks.rs	5	18	4	0	0	0
 rust/lookin/src/core/remote_path.rs	14	46	9	0	0	0
-rust/lookin/src/core/settings_store.rs	5	13	6	0	0	0
 rust/lookin/src/core/sftp_client.rs	61	292	31	0	0	0
 rust/lookin/src/core/sftp_client_files.rs	31	94	10	0	0	0
 rust/lookin/src/core/sftp_proto.rs	20	46	18	0	0	0
@@ -329,7 +328,7 @@ rust/lookin/src/preview/preview_state.rs	21	35	19	0	0	0
 rust/lookin/src/preview/preview_summary.rs	42	135	21	0	0	0
 rust/lookin/src/preview/preview_symbols.rs	5	23	5	0	0	0
 rust/lookin/src/preview/preview_sync.rs	32	83	16	0	0	3
-rust/lookin/src/preview/preview_tagbar.rs	38	74	24	0	0	1
+rust/lookin/src/preview/preview_tagbar.rs	38	70	24	0	0	1
 rust/lookin/src/preview/ps_convert.rs	5	61	4	0	0	0
 rust/lookin/src/preview/summary_view.rs	9	24	1	0	0	0
 rust/lookin/src/preview/text_chunks.rs	12	35	9	0	0	1
@@ -432,7 +431,7 @@ rust/lookin/src/workspace/layout_history.rs	22	40	12	0	0	0
 rust/lookin/src/workspace/layout_history_stack.rs	18	30	14	0	0	0
 rust/lookin/src/workspace/layout_store.rs	39	149	26	0	0	0
 rust/lookin/src/workspace/layout_switcher.rs	29	56	23	0	0	7
-rust/lookin/src/workspace/layouts.rs	27	55	14	0	0	0
+rust/lookin/src/workspace/layouts.rs	27	52	14	0	0	0
 rust/lookin/src/workspace/layouts_dialog.rs	22	52	11	0	0	2
 rust/lookin/src/workspace/session.rs	11	48	4	0	0	0
 rust/lookin/src/workspace/session_bookmark.rs	3	8	2	0	0	0
@@ -475,7 +474,7 @@ rust/lookin/tests/unit/chrome/help.rs	19	18	2	0	0	0
 rust/lookin/tests/unit/chrome/help_guide.rs	23	31	1	0	0	0
 rust/lookin/tests/unit/chrome/launcher_tab.rs	22	31	0	0	0	0
 rust/lookin/tests/unit/chrome/new_tab_menu.rs	14	16	0	0	0	0
-rust/lookin/tests/unit/chrome/preferences.rs	23	23	3	0	0	0
+rust/lookin/tests/unit/chrome/preferences.rs	20	23	3	0	0	0
 rust/lookin/tests/unit/chrome/sidebar.rs	39	27	4	0	0	1
 rust/lookin/tests/unit/chrome/status_bar.rs	56	37	5	0	0	1
 rust/lookin/tests/unit/chrome/themes.rs	52	48	8	0	0	1
@@ -484,7 +483,7 @@ rust/lookin/tests/unit/chrome/ui.rs	12	11	3	0	0	0
 rust/lookin/tests/unit/chrome/user_guide.rs	9	3	0	0	0	0
 rust/lookin/tests/unit/chrome/user_guide_search.rs	18	15	0	0	0	0
 rust/lookin/tests/unit/chrome/welcome_tab.rs	12	12	2	0	0	0
-rust/lookin/tests/unit/clock/clock_pill.rs	33	4	0	0	0	0
+rust/lookin/tests/unit/clock/clock_pill.rs	31	4	0	0	0	0
 rust/lookin/tests/unit/code/code_actions.rs	16	10	1	0	0	0
 rust/lookin/tests/unit/code/code_complete.rs	15	8	1	0	0	0
 rust/lookin/tests/unit/code/code_diag.rs	15	21	6	0	0	2
@@ -534,7 +533,6 @@ rust/lookin/tests/unit/core/path_copy.rs	6	5	0	0	0	0
 rust/lookin/tests/unit/core/profile.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/remote_disks.rs	7	3	0	0	0	0
 rust/lookin/tests/unit/core/remote_path.rs	30	24	0	0	0	0
-rust/lookin/tests/unit/core/settings_store.rs	5	0	0	0	0	0
 rust/lookin/tests/unit/core/sftp_client.rs	40	66	2	0	0	0
 rust/lookin/tests/unit/core/sftp_proto.rs	5	10	0	0	0	0
 rust/lookin/tests/unit/core/ssh_askpass.rs	9	10	1	0	0	0
@@ -737,7 +735,7 @@ rust/lookin/tests/unit/preview/preview_state.rs	20	2	0	0	0	0
 rust/lookin/tests/unit/preview/preview_summary.rs	37	9	0	0	0	0
 rust/lookin/tests/unit/preview/preview_symbols.rs	12	10	0	0	0	0
 rust/lookin/tests/unit/preview/preview_sync.rs	28	10	0	0	0	0
-rust/lookin/tests/unit/preview/preview_tagbar.rs	40	12	1	0	0	0
+rust/lookin/tests/unit/preview/preview_tagbar.rs	38	12	1	0	0	0
 rust/lookin/tests/unit/preview/ps_convert.rs	3	0	0	0	0	0
 rust/lookin/tests/unit/preview/summary_view.rs	17	14	1	0	0	0
 rust/lookin/tests/unit/preview/text_chunks.rs	20	4	0	0	0	0
@@ -843,7 +841,7 @@ rust/lookin/tests/unit/workspace/layout_history.rs	17	14	2	0	0	0
 rust/lookin/tests/unit/workspace/layout_history_stack.rs	14	12	1	0	0	0
 rust/lookin/tests/unit/workspace/layout_store.rs	43	35	1	0	0	0
 rust/lookin/tests/unit/workspace/layout_switcher.rs	33	17	4	0	0	0
-rust/lookin/tests/unit/workspace/layouts.rs	28	27	4	0	0	0
+rust/lookin/tests/unit/workspace/layouts.rs	27	26	4	0	0	0
 rust/lookin/tests/unit/workspace/session.rs	37	24	2	0	0	0
 rust/lookin/tests/unit/workspace/session_bookmark.rs	16	7	1	0	0	0
 rust/lookin/tests/unit/workspace/session_store.rs	10	8	0	0	0	0

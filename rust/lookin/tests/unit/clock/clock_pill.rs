@@ -10,7 +10,7 @@ use glib::ffi::g_usleep;
 use glib::gobject_ffi::{g_object_unref, g_signal_emit_by_name, g_type_check_instance_is_a, GTypeInstance};
 use gtk4::ffi as g;
 use lookin::clock::clock_pill::{clock_pill_new, clock_pill_set_display, clock_pill_set_expiry, clock_pill_set_timer};
-use lookin::core::settings_store::{settings_defaults, Settings};
+use lookin::core::settings_store::Settings;
 use std::ffi::c_int;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -131,10 +131,7 @@ fn visible_page(popover: W) -> W {
 }
 
 fn settings(shown: bool, h12: bool, seconds: bool, timers: bool, minutes: c_int) -> Settings {
-    // SAFETY: a plain struct, filled by settings_defaults()
-    let mut s: Settings = unsafe { std::mem::zeroed() };
-    // SAFETY: a Settings of ours
-    unsafe { settings_defaults(&mut s) };
+    let mut s = Settings::default();
     s.clock_shown = shown.into();
     s.clock_12h = h12.into();
     s.clock_seconds = seconds.into();

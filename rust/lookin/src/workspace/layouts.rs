@@ -10,7 +10,7 @@ use crate::code::code_problems::{code_problems_close, code_problems_open};
 use crate::code::code_refs::{code_refs_close, code_refs_open};
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
 use crate::core::app_types::AppData;
-use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save, Settings};
+use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::debug::debug_tab::{debug_tab_close, debug_tab_open};
 use crate::editor::editor::editor_set_dedicated;
 use crate::editor::editor_tagbar::{editor_tagbar_set_shown, editor_tagbar_set_width, editor_tagbar_states_free,
@@ -118,18 +118,15 @@ unsafe fn save_tagbars(app: *mut AppData, l: &SavedLayout) {
         return;
     }
     let path = settings_store_path();
-    let mut s: Settings = std::mem::zeroed();
-    settings_store_load(path, &mut s);
+    let mut s = settings_store_load(&path);
     s.tagbar = (*app).settings.tagbar;
     s.preview_tagbar = (*app).settings.preview_tagbar;
-    let mut error: *mut gl::GError = null_mut();
-    if settings_store_save(path, &s, (&mut error as *mut *mut gl::GError).cast()) == FALSE {
-        let msg = gl::g_strdup_printf(c"[ Tagbar setting not saved: %s ]\n".as_ptr(), (*error).message);
+    if let Err(e) = settings_store_save(&path, &s) {
+        let message = crate::glib::cstring(e.message().as_bytes());
+        let msg = gl::g_strdup_printf(c"[ Tagbar setting not saved: %s ]\n".as_ptr(), message.as_ptr());
         gl::g_printerr(c"%s".as_ptr(), msg);
         gl::g_free(msg.cast());
-        gl::g_clear_error(&mut error);
     }
-    gl::g_free(path.cast());
 }
 
 // ---------------------------------------------------------------------------

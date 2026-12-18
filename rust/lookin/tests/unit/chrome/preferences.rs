@@ -8,7 +8,7 @@
 //! and the dialogs are the real ones. Needs a display: skipped without one.
 
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, unsetenv, Suite};
+use crate::support::{borrowed, cstr, setenv, tmp_dir, unsetenv, Suite};
 use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
@@ -17,7 +17,7 @@ use lookin::chrome::preferences::*;
 use lookin::chrome::topbar::topbar_new;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
 use lookin::core::app_types::AppData;
-use lookin::core::settings_store::{settings_defaults, settings_store_load, settings_store_path, Settings};
+use lookin::core::settings_store::{settings_store_load, settings_store_path, Settings};
 use lookin::core::ssh_session::ssh_session_transport;
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
@@ -25,7 +25,6 @@ use lookin::search::search::search_init;
 use lookin::widgets::dialog::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void};
-use std::mem::MaybeUninit;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 
@@ -198,9 +197,7 @@ unsafe extern "C" fn drive(_data: *mut c_void) -> gffi::gboolean {
 }
 
 fn settings_text() -> String {
-    // SAFETY: the path owned
-    let p = unsafe { owned(settings_store_path()) }.unwrap();
-    std::fs::read_to_string(p).unwrap_or_default()
+    std::fs::read_to_string(settings_store_path()).unwrap_or_default()
 }
 
 fn setup() {
@@ -216,7 +213,7 @@ fn setup() {
         APP.with(|a| a.set(app));
         (*app).num_workspaces = 1;
         search_init(app);
-        settings_defaults(&mut (*app).settings);
+        std::ptr::write(&mut (*app).settings, Settings::default());
         (*app).text_view = g::gtk_text_view_new();
         (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
@@ -235,12 +232,7 @@ fn setup() {
 }
 
 fn defaults() -> Settings {
-    let mut s = MaybeUninit::<Settings>::zeroed();
-    // SAFETY: settings_defaults() sets every field
-    unsafe {
-        settings_defaults(s.as_mut_ptr());
-        s.assume_init()
-    }
+    Settings::default()
 }
 
 fn modes() {
@@ -343,14 +335,7 @@ fn run(section: Option<&str>, f: Option<Act>, response: c_int) {
 }
 
 fn load_settings() -> Settings {
-    let mut s = defaults();
-    // SAFETY: the path owned; the settings
-    unsafe {
-        let path = settings_store_path();
-        settings_store_load(path, &mut s);
-        gffi::g_free(path.cast());
-    }
-    s
+    settings_store_load(&settings_store_path())
 }
 
 fn dialog() {

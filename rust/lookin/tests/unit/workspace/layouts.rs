@@ -165,12 +165,6 @@ mod vte {
     }
 
     /// The text of the file at path (g_malloc'd, freed), "" when unreadable
-    fn file_text(path: *mut std::ffi::c_char) -> String {
-        // SAFETY: a path handed over
-        let path = unsafe { owned(path) }.unwrap();
-        std::fs::read_to_string(path).unwrap_or_default()
-    }
-
     fn vbox() -> *mut GtkWidget {
         // SAFETY: GTK initialized
         unsafe { g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0) }
@@ -385,11 +379,11 @@ mod vte {
             assert!(notebook_of((*a).container) != (*app).notebook);
             assert!(notebook_of((*b).container) != (*app).notebook);
             assert_eq!(terminals(), 2);
-            let settings = file_text(settings_store_path());
+            let settings = std::fs::read_to_string(settings_store_path()).unwrap_or_default();
             assert!(settings.contains("[Preview]\ntagbar=true"));
             assert!(settings.contains("tagbar=true\nminimap"));
             // A layout without tagbars leaves settings.ini alone
-            let path = owned(settings_store_path()).unwrap();
+            let path = settings_store_path();
             let _ = std::fs::remove_file(&path);
             lf.tagbars = 0;
             layouts_apply(app, l);

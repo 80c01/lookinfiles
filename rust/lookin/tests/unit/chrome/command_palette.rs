@@ -21,7 +21,7 @@ use lookin::chrome::command_palette::command_palette_show;
 use lookin::chrome::preferences::preferences_show;
 use lookin::core::app_events::{app_events_subscribe, app_notice_get, APP_EVENT_QUIT};
 use lookin::core::app_types::{AppData, EditorMode, EditorTab};
-use lookin::core::settings_store::settings_defaults;
+use lookin::core::settings_store::Settings;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::widgets::dialog::*;
 use std::cell::{Cell, RefCell};
@@ -306,7 +306,7 @@ fn setup() {
     unsafe {
         let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
         (*app).num_workspaces = 1;
-        settings_defaults(&mut (*app).settings);
+        (*app).settings = Settings::default();
         let tab = gffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
         (*tab).view = g::gtk_text_view_new();
         (*tab).name = gffi::g_strdup(c"tab.txt".as_ptr());

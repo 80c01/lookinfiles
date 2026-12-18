@@ -8,7 +8,7 @@
 //! display: skipped without one.
 
 use crate::support::display::no_display;
-use crate::support::{cstr, iterate, owned, setenv, tmp_dir, Suite};
+use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
@@ -17,7 +17,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::code::code_outline_tree::{code_outline_entries_new, code_outline_heading_new};
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
 use lookin::core::app_types::AppData;
-use lookin::core::settings_store::{settings_store_load, settings_store_path, Settings};
+use lookin::core::settings_store::{settings_store_load, settings_store_path};
 use lookin::preview::preview_tagbar::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint};
@@ -236,23 +236,16 @@ fn activate(list: W, i: c_uint) {
 
 /// The preference saved in settings.ini, -1 without the file
 fn saved_pref() -> c_int {
-    // SAFETY: the path is ours; a zeroed Settings filled by the load
-    unsafe {
-        let path = settings_store_path();
-        let mut out = -1;
-        if glib::g_file_test(path, glib::G_FILE_TEST_EXISTS) != 0 {
-            let mut st: Settings = std::mem::zeroed();
-            settings_store_load(path, &mut st);
-            out = st.preview_tagbar;
-        }
-        glib::g_free(path.cast());
-        out
+    let path = settings_store_path();
+    if path.exists() {
+        settings_store_load(&path).preview_tagbar
+    } else {
+        -1
     }
 }
 
 fn settings_path() -> String {
-    // SAFETY: a new string
-    unsafe { owned(settings_store_path()).unwrap() }
+    settings_store_path().to_str().unwrap().to_string()
 }
 
 fn pref(app: *mut AppData) -> c_int {

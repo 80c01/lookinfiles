@@ -568,8 +568,7 @@ unsafe fn apply_editor_mode(app: *mut AppData, mode: c_int) {
 
 unsafe fn save_settings(p: *mut Preferences) {
     let path = settings_store_path();
-    let mut s: Settings = std::mem::zeroed();
-    settings_store_load(path, &mut s);
+    let mut s = settings_store_load(&path);
     s.editor = choice_selected((*p).mode, &MODES, MODES[0]);
     s.line_numbers = active((*p).line_numbers);
     s.wrap = active((*p).wrap);
@@ -595,12 +594,10 @@ unsafe fn save_settings(p: *mut Preferences) {
     s.auto_terminal_place = choice_selected((*p).auto_place, &PLACE_CHOICES, SETTINGS_PLACE_KEEP);
     // Read at the next launch: the machines connected now keep their transport
     s.ssh = choice_selected((*p).ssh, &SSH_CHOICES, SETTINGS_SSH_AUTO);
-    let mut error: *mut glib::GError = null_mut();
-    if settings_store_save(path, &s, (&mut error as *mut *mut glib::GError).cast()) == FALSE {
-        glib::g_printerr(c"[ Preferences not saved: %s ]\n".as_ptr(), (*error).message);
-        glib::g_clear_error(&mut error);
+    if let Err(e) = settings_store_save(&path, &s) {
+        let message = crate::glib::cstring(e.message().as_bytes());
+        glib::g_printerr(c"[ Preferences not saved: %s ]\n".as_ptr(), message.as_ptr());
     }
-    glib::g_free(path.cast());
 
     let app = (*p).app;
     let old = &(*app).settings;
@@ -679,10 +676,7 @@ pub unsafe extern "C" fn preferences_show(app: *mut AppData, section: *const c_c
     app_dialog_set_default_response((*p).dialog, APP_RESPONSE_OK);
     app_dialog_set_width((*p).dialog, 680);
 
-    let settings_path = settings_store_path();
-    let mut s: Settings = std::mem::zeroed();
-    settings_store_load(settings_path, &mut s);
-    glib::g_free(settings_path.cast());
+    let s = settings_store_load(&settings_store_path());
 
     let stack = gtk::gtk_stack_new();
     (*p).stack = stack.cast();
