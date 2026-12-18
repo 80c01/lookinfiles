@@ -75,6 +75,12 @@ impl Doc {
         parts.join("|")
     }
 
+    /// The fold point holding a character offset
+    pub fn fold_at(&self, offset: std::ffi::c_int) -> Option<&PreviewFoldPoint> {
+        // SAFETY: a live document; the point it keeps
+        unsafe { lookin::preview::preview_doc::preview_doc_fold_at(self.0, offset).as_ref() }
+    }
+
     /// How many images it holds
     pub fn n_images(&self) -> usize {
         // SAFETY: a live document; its images are a GArray

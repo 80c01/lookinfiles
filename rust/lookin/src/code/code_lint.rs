@@ -4,7 +4,6 @@
 use crate::preview::preview_doc::preview_doc_new;
 use crate::glib::{self, cstr, strdup, GPtrArray};
 use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
 use crate::code::lsp_protocol::lsp_diagnostic_free;
 use crate::core::file_types::file_kind_from_name;
 use crate::formats::json_view::json_view_append;
@@ -34,13 +33,6 @@ struct LspDiagnostic {
     source: *mut c_char,
 }
 
-/// The head of a GError
-#[repr(C)]
-struct GErrorHead {
-    domain: u32,
-    code: c_int,
-    message: *mut c_char,
-}
 
 fn source_name(kind: c_int) -> Option<&'static std::ffi::CStr> {
     match kind {
@@ -166,11 +158,16 @@ pub unsafe extern "C" fn code_lint_check(path: *const c_char, text: *const c_cha
         return out;
     }
     let doc = preview_doc_new();
-    let mut err: *mut c_void = null_mut();
     // The error of the safe parsers ("line 3, column 7: missing >")
     let mut message: Option<Vec<u8>> = None;
     let ok = match file_kind_from_name(path) {
-        KIND_JSON => json_view_append(doc, text, len, null_mut(), &mut err),
+        KIND_JSON => match json_view_append(&mut crate::preview::preview_doc::DocWriter::from_raw(doc), t) {
+            Ok(_) => 1,
+            Err(m) => {
+                message = Some(m).filter(|m| !m.is_empty());
+                0
+            }
+        },
         KIND_TOML => match toml_view_append(&mut crate::preview::preview_doc::DocWriter::from_raw(doc), t, false, None) {
             Ok(_) => 1,
             Err(m) => {
@@ -195,9 +192,8 @@ pub unsafe extern "C" fn code_lint_check(path: *const c_char, text: *const c_cha
         _ => 1,
     };
     preview_doc_free(doc);
-    if ok == 0 && (message.is_some() || !err.is_null()) {
-        let raw = if err.is_null() { message.as_deref() } else { cstr((*(err as *mut GErrorHead)).message) };
-        let (line, char_col, msg) = match raw {
+    if ok == 0 && message.is_some() {
+        let (line, char_col, msg) = match message.as_deref() {
             Some(r) => parse_error_location(r),
             None => (0, 0, Vec::new()),
         };
@@ -205,9 +201,6 @@ pub unsafe extern "C" fn code_lint_check(path: *const c_char, text: *const c_cha
         let d = glib::g_malloc0(std::mem::size_of::<LspDiagnostic>()) as *mut LspDiagnostic;
         *d = LspDiagnostic { line, column: col, end_line: line, end_column: end_col, severity: SEVERITY_ERROR, message: strdup(&msg), source: glib::g_strdup(src) };
         glib::g_ptr_array_add(out, d.cast());
-    }
-    if !err.is_null() {
-        glib::g_error_free(err);
     }
     out
 }
