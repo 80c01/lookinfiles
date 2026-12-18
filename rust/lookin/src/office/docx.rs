@@ -1,19 +1,20 @@
 //! Word documents (.docx) shown like Word (office/docx.rs): the parts are
-//! parsed into a doc_writer; docx_styles.c (styles, numbering) stays in C.
+//! parsed into a doc_writer; docx_styles.rs reads the styles and numbering.
 
-use crate::preview::preview_doc::PreviewDoc;
-use crate::formats::zip_reader::{zip_reader_free, zip_reader_get_size, zip_reader_has, zip_reader_open, zip_reader_read, ZipReader};
-use crate::formats::zip_xml::{zip_xml_dirname, zip_xml_parse, zip_xml_resolve, zip_xml_stop};
+#![forbid(unsafe_code)]
+
+use crate::formats::zip_reader::ZipReader;
+use crate::formats::zip_xml::{xml_dirname, xml_resolve, zip_xml_read};
 use crate::gettext::tr;
-use crate::glib::{self, cstr, cstring, GHashTable, GMarkupParser, Gboolean};
-use crate::office::docx_styles::{
-    docx_numbering_free, docx_numbering_label, docx_numbering_read, docx_para_property, docx_para_props_merge, docx_para_props_to_para, docx_run_property, docx_run_props_clear, docx_run_props_merge, docx_run_props_to_run, docx_styles_free, docx_styles_para, docx_styles_read, docx_styles_run, DocxParaProps, DocxRunProps, PP_LEVEL, PP_NUM,
-};
-use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup};
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
-use std::ptr::{null, null_mut};
+use crate::glib::{self, MarkupFlow, MarkupHandler, StrHashOrder};
 use crate::office::doc_pages::doc_pages_or_text;
-use crate::preview::preview_doc::preview_symbol_text;
+use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup};
+use crate::office::docx_styles::{
+    docx_numbering_label, docx_numbering_read, docx_para_property, docx_para_props_merge, docx_para_props_to_para, docx_run_property, docx_run_props_merge, docx_run_props_to_run, docx_styles_para, docx_styles_read, docx_styles_run, DocxNumbering, DocxParaProps, DocxRunProps, DocxStyles, PP_LEVEL,
+    PP_NUM,
+};
+use crate::preview::preview_doc::{symbol_text, OwnedDoc};
+use std::ffi::{c_int, c_uint};
 
 const MAX_XML: usize = 64 * 1024 * 1024; // DOCX_MAX_XML
 const MAX_PART: usize = 16 * 1024 * 1024; // relationships, headers, properties
@@ -22,61 +23,17 @@ const MAX_IMAGES_TOTAL: usize = 48 * 1024 * 1024; // all embedded images
 const MAX_HEADER_TEXT: usize = 4096;
 const EMU_PER_PT: f64 = 12700.0;
 const LINE_BREAK: &str = "\u{2028}"; // a new line in the same paragraph
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
-/// A zeroed C struct (memset 0)
-fn zeroed<T>() -> T {
-    // SAFETY: only used for the plain C structs above and DocRun / DocPara
-    // (integers, doubles and pointers: all zero is valid)
-    unsafe { std::mem::zeroed() }
-}
-
-type Names = *mut *const c_char;
-
-extern "C" {
-    fn g_unichar_to_utf8(c: u32, out: *mut c_char) -> c_int;
-    fn g_bytes_get_size(bytes: *mut c_void) -> usize;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_propagate_error(dest: *mut *mut c_void, src: *mut c_void);
-}
+/// The attributes of an element, by full name ("w:val")
+type Attrs<'a> = &'a [(&'a [u8], &'a [u8])];
 
 /// Attribute key of an element (exact name, prefix included)
-unsafe fn attr<'a>(names: Names, values: Names, key: &[u8]) -> Option<&'a [u8]> {
-    let mut i = 0;
-    while !(*names.add(i)).is_null() {
-        if cstr(*names.add(i)) == Some(key) {
-            return cstr(*values.add(i));
-        }
-        i += 1;
-    }
-    None
+fn attr<'a>(attrs: Attrs<'a>, key: &[u8]) -> Option<&'a [u8]> {
+    attrs.iter().find(|(n, _)| *n == key).map(|&(_, v)| v)
 }
 
-unsafe fn attr_on(names: Names, values: Names) -> bool {
-    attr(names, values, b"w:val").map_or(true, |v| !(v == b"0" || v == b"false" || v == b"off"))
-}
-
-fn take(p: *mut c_char) -> Vec<u8> {
-    // SAFETY: a new string or NULL
-    unsafe { glib::take(p).unwrap_or_default() }
-}
-
-fn resolve(dir: &[u8], target: &[u8]) -> Vec<u8> {
-    let (d, t) = (cstring(dir), cstring(target));
-    // SAFETY: C strings
-    take(unsafe { zip_xml_resolve(d.as_ptr(), t.as_ptr()) })
-}
-
-fn dirname(part: &[u8]) -> Vec<u8> {
-    let p = cstring(part);
-    // SAFETY: a C string
-    take(unsafe { zip_xml_dirname(p.as_ptr()) })
-}
-
-fn opt_ptr(s: &Option<CString>) -> *const c_char {
-    s.as_ref().map_or(null(), |s| s.as_ptr())
+fn attr_on(attrs: Attrs) -> bool {
+    attr(attrs, b"w:val").map_or(true, |v| !(v == b"0" || v == b"false" || v == b"off"))
 }
 
 // ---- Relationships (_rels/<part>.rels) ----
@@ -87,93 +44,90 @@ struct Rel {
     external: bool,
 }
 
-unsafe extern "C" fn rel_free(data: *mut c_void) {
-    drop(Box::from_raw(data.cast::<Rel>()));
+/// The relationships of a part by Id, in the order of the GHashTable the
+/// C kept them in (the first of a type is the first in that order)
+struct Rels {
+    list: Vec<Rel>,
+    order: StrHashOrder,
 }
 
-unsafe extern "C" fn rels_start(_ctx: *mut c_void, name: *const c_char, names: Names, values: Names, data: *mut c_void, _error: *mut *mut c_void) {
-    if cstr(name) != Some(b"Relationship") {
-        return;
-    }
-    let (Some(id), Some(target)) = (attr(names, values, b"Id"), attr(names, values, b"Target")) else {
-        return;
-    };
-    let rel = Rel { kind: attr(names, values, b"Type").map(|t| t.to_vec()), target: target.to_vec(), external: attr(names, values, b"TargetMode") == Some(b"External") };
-    glib::g_hash_table_replace(data.cast(), glib::strdup(id).cast(), Box::into_raw(Box::new(rel)).cast());
-}
-
-static RELS_PARSER: GMarkupParser = GMarkupParser { start_element: Some(rels_start), ..GMarkupParser::NONE };
-
-unsafe fn rels_new() -> *mut GHashTable {
-    glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(rel_free))
-}
-
-unsafe fn parse_rels(zip: *mut ZipReader, rels_name: &[u8], rels: *mut GHashTable) {
-    let n = cstring(rels_name);
-    zip_xml_parse(zip.cast(), n.as_ptr(), MAX_PART, 1, &RELS_PARSER, rels.cast(), null_mut());
-}
-
-/// Relationships of a part (empty table if it has none)
-unsafe fn read_rels(zip: *mut ZipReader, part: &[u8]) -> *mut GHashTable {
-    let rels = rels_new();
-    let dir = dirname(part);
-    let base = glib::basename(part);
-    let name = if dir.is_empty() { [&b"_rels/"[..], base, b".rels"].concat() } else { [&dir[..], b"/_rels/", base, b".rels"].concat() };
-    parse_rels(zip, &name, rels);
-    rels
-}
-
-unsafe fn rel_lookup<'a>(rels: *mut GHashTable, id: Option<&[u8]>) -> Option<&'a Rel> {
-    let id = cstring(id?);
-    glib::g_hash_table_lookup(rels, id.as_ptr().cast()).cast::<Rel>().as_ref()
-}
-
-/// Target part of the first internal relationship of this type ("/styles")
-unsafe fn rel_part(rels: *mut GHashTable, dir: &[u8], type_suffix: &[u8]) -> Option<Vec<u8>> {
-    for (_, v) in glib::hash_table_pairs(rels) {
-        let r = &*v.cast::<Rel>();
-        if !r.external && r.kind.as_ref().is_some_and(|k| k.ends_with(type_suffix)) {
-            return Some(resolve(dir, &r.target));
+impl MarkupHandler for Rels {
+    fn start(&mut self, name: &[u8], attrs: Attrs) -> MarkupFlow {
+        if name != b"Relationship" {
+            return MarkupFlow::Go;
         }
+        let (Some(id), Some(target)) = (attr(attrs, b"Id"), attr(attrs, b"Target")) else {
+            return MarkupFlow::Go;
+        };
+        let rel = Rel { kind: attr(attrs, b"Type").map(|t| t.to_vec()), target: target.to_vec(), external: attr(attrs, b"TargetMode") == Some(b"External") };
+        match self.order.get(id) {
+            Some(i) => self.list[i] = rel,
+            None => {
+                self.order.insert(id, self.list.len());
+                self.list.push(rel);
+            }
+        }
+        MarkupFlow::Go
     }
-    None
 }
 
-unsafe fn has(zip: *mut ZipReader, name: &[u8]) -> bool {
-    let n = cstring(name);
-    zip_reader_has(zip, n.as_ptr()) != 0
+impl Rels {
+    fn read(zip: &ZipReader, rels_name: &[u8]) -> Rels {
+        let mut rels = Rels { list: Vec::new(), order: StrHashOrder::new() };
+        let _ = zip_xml_read(zip, rels_name, MAX_PART, true, &mut rels);
+        rels
+    }
+
+    /// Relationships of a part (none if it has none)
+    fn of_part(zip: &ZipReader, part: &[u8]) -> Rels {
+        let dir = xml_dirname(part);
+        let base = glib::basename(part);
+        let name = if dir.is_empty() { [&b"_rels/"[..], base, b".rels"].concat() } else { [dir, b"/_rels/", base, b".rels"].concat() };
+        Rels::read(zip, &name)
+    }
+
+    fn lookup(&self, id: Option<&[u8]>) -> Option<&Rel> {
+        self.order.get(id?).map(|i| &self.list[i])
+    }
+
+    /// Target part of the first internal relationship of this type ("/styles")
+    fn part(&self, dir: &[u8], type_suffix: &[u8]) -> Option<Vec<u8>> {
+        for i in self.order.values() {
+            let r = &self.list[i];
+            if !r.external && r.kind.as_ref().is_some_and(|k| k.ends_with(type_suffix)) {
+                return Some(xml_resolve(dir, &r.target));
+            }
+        }
+        None
+    }
 }
 
 /// Main document part named by the package relationships
-unsafe fn main_part_name(zip: *mut ZipReader) -> Option<Vec<u8>> {
-    let rels = rels_new();
-    parse_rels(zip, b"_rels/.rels", rels);
-    let main = rel_part(rels, b"", b"/officeDocument");
-    glib::g_hash_table_destroy(rels);
-    match main {
-        Some(m) if has(zip, &m) => Some(m),
-        _ => has(zip, b"word/document.xml").then(|| b"word/document.xml".to_vec()),
+fn main_part_name(zip: &ZipReader) -> Option<Vec<u8>> {
+    let rels = Rels::read(zip, b"_rels/.rels");
+    match rels.part(b"", b"/officeDocument") {
+        Some(m) if zip.has(&m) => Some(m),
+        _ => zip.has(b"word/document.xml").then(|| b"word/document.xml".to_vec()),
     }
 }
 
-/// # Safety
-/// `zip` is a ZipReader.
-pub unsafe extern "C" fn docx_is_document(zip: *mut ZipReader) -> Gboolean {
-    main_part_name(zip).is_some() as Gboolean
+/// Whether an archive is a Word document
+pub fn docx_is_document(zip: &ZipReader) -> bool {
+    main_part_name(zip).is_some()
 }
 
 // ---- Document, headers and footers ----
 
-struct DocParse {
-    zip: *mut ZipReader,
-    part_dir: Vec<u8>,     // directory of the part ("word")
-    rels: *mut GHashTable, // of the part
-    styles: *mut c_void,
-    num: *mut c_void,
+struct DocParse<'a> {
+    zip: &'a ZipReader,
+    part_dir: Vec<u8>, // directory of the part ("word")
+    rels: Rels,        // of the part
+    styles: &'a DocxStyles,
+    num: &'a mut DocxNumbering,
     w: DocBuilder,
     max_text: usize,
     truncated: bool,
-    image_bytes: *mut usize,
+    image_bytes: usize, // of all the stories
 
     skip_depth: c_int,    // > 0 inside an ignored element
     drawing_depth: c_int, // > 0 inside a picture
@@ -185,13 +139,13 @@ struct DocParse {
     in_p: bool,
     in_ppr: bool,
     ppr_skip: c_int, // > 0 inside the paragraph mark's rPr or a section
-    p_style: Option<CString>,
+    p_style: Option<Vec<u8>>,
     p_direct: DocxParaProps,
 
     // Run
     in_run: bool,
     in_rpr: bool,
-    r_style: Option<CString>,
+    r_style: Option<Vec<u8>>,
     r_direct: DocxRunProps,
     r_eff: DocxRunProps,
     r_eff_valid: bool,
@@ -213,17 +167,17 @@ struct DocParse {
     header_default: bool,
     footer_rid: Option<Vec<u8>>,
     footer_default: bool,
-    sections: c_uint, // w:sectPr seen
+    sections: c_uint,   // w:sectPr seen
     page: DocPageSetup, // of the first section
 }
 
-impl DocParse {
-    unsafe fn new(zip: *mut ZipReader, part: &[u8], styles: *mut c_void, num: *mut c_void, w: DocBuilder, max_text: usize, image_bytes: *mut usize) -> DocParse {
-        let page = DocPageSetup::default();
+impl<'a> DocParse<'a> {
+    #[allow(clippy::too_many_arguments)]
+    fn new(zip: &'a ZipReader, part: &[u8], styles: &'a DocxStyles, num: &'a mut DocxNumbering, w: DocBuilder, max_text: usize, image_bytes: usize) -> DocParse<'a> {
         DocParse {
             zip,
-            part_dir: dirname(part),
-            rels: read_rels(zip, part),
+            part_dir: xml_dirname(part).to_vec(),
+            rels: Rels::of_part(zip, part),
             styles,
             num,
             w,
@@ -239,12 +193,12 @@ impl DocParse {
             in_ppr: false,
             ppr_skip: 0,
             p_style: None,
-            p_direct: zeroed(),
+            p_direct: DocxParaProps::default(),
             in_run: false,
             in_rpr: false,
             r_style: None,
-            r_direct: zeroed(),
-            r_eff: zeroed(),
+            r_direct: DocxRunProps::default(),
+            r_eff: DocxRunProps::default(),
             r_eff_valid: false,
             in_text: false,
             in_math_text: false,
@@ -261,96 +215,161 @@ impl DocParse {
             footer_rid: None,
             footer_default: false,
             sections: 0,
-            page,
+            page: DocPageSetup::default(),
         }
     }
-}
 
-impl Drop for DocParse {
-    fn drop(&mut self) {
-        // SAFETY: the table and the props are ours
-        unsafe {
-            glib::g_hash_table_destroy(self.rels);
-            docx_run_props_clear(&mut self.r_direct);
-            docx_run_props_clear(&mut self.r_eff);
+    fn start_pending_cell(&mut self) {
+        if self.tbl_depth != 1 || !self.cell_pending {
+            return;
+        }
+        if !self.row_started {
+            self.w.row_start(self.row_header);
+            self.row_started = true;
+        }
+        self.w.cell_start(self.grid_span);
+        self.cell_pending = false;
+    }
+
+    /// Paragraph properties are known: a page break before it
+    fn end_paragraph_properties(&mut self) {
+        let mut eff = docx_styles_para(self.styles, self.p_style.as_deref());
+        docx_para_props_merge(&mut eff, &self.p_direct);
+        if eff.page_break_before {
+            self.w.page_break();
         }
     }
-}
 
-unsafe fn start_pending_cell(d: &mut DocParse) {
-    if d.tbl_depth != 1 || !d.cell_pending {
-        return;
+    fn end_paragraph(&mut self) {
+        self.in_p = false;
+        let mut eff = docx_styles_para(self.styles, self.p_style.as_deref());
+        let num_id = if self.p_direct.set & PP_NUM != 0 { self.p_direct.num_id } else { eff.num_id };
+        let ilvl = if self.p_direct.set & PP_LEVEL != 0 { self.p_direct.ilvl } else { eff.ilvl };
+        let mut label_props = docx_styles_run(self.styles, self.p_style.as_deref(), None);
+        let label = if num_id > 0 { docx_numbering_label(self.num, num_id, ilvl, &mut eff, &mut label_props) } else { None };
+        docx_para_props_merge(&mut eff, &self.p_direct);
+        let para = docx_para_props_to_para(&eff);
+        let mut label_run = docx_run_props_to_run(&label_props);
+        label_run.underline = false;
+        label_run.strike = false;
+        self.w.end_paragraph(Some(&para), label.as_deref(), Some(&label_run));
+        self.p_style = None;
+        self.p_direct = DocxParaProps::default();
     }
-    if !d.row_started {
-        d.w.row_start(d.row_header);
-        d.row_started = true;
-    }
-    d.w.cell_start(d.grid_span);
-    d.cell_pending = false;
-}
 
-/// Paragraph properties are known: a page break before it
-unsafe fn end_paragraph_properties(d: &mut DocParse) {
-    let mut eff: DocxParaProps = zeroed();
-    docx_styles_para(d.styles, opt_ptr(&d.p_style), &mut eff);
-    docx_para_props_merge(&mut eff, &d.p_direct);
-    if eff.page_break_before != 0 {
-        d.w.page_break();
+    /// Picture: formats the preview cannot decode (EMF, WMF...) or too large
+    /// ones are named instead
+    fn emit_image(&mut self) {
+        let Some(rel) = self.rels.lookup(self.img_rid.as_deref()).filter(|r| !r.external) else {
+            return;
+        };
+        let part = xml_resolve(&self.part_dir, &rel.target);
+        let name = match &self.img_name {
+            Some(n) if !n.is_empty() => n.clone(),
+            _ => glib::basename(&part).to_vec(),
+        };
+        let size = self.zip.size(&part).map_or(-1, |s| s as i64);
+        let mut image = None;
+        if is_shown_image(&part) && size > 0 && size as u64 <= MAX_IMAGE as u64 && self.image_bytes + size as usize <= MAX_IMAGES_TOTAL {
+            image = self.zip.read(&part, MAX_IMAGE).ok();
+        }
+        if let Some(data) = &image {
+            self.image_bytes += data.len();
+        }
+        self.start_pending_cell();
+        let image = image.map(::glib::Bytes::from_owned);
+        self.w.image(image.as_ref(), self.img_width, Some(&name));
     }
-}
 
-unsafe fn end_paragraph(d: &mut DocParse) {
-    d.in_p = false;
-    let mut eff: DocxParaProps = zeroed();
-    docx_styles_para(d.styles, opt_ptr(&d.p_style), &mut eff);
-    let num_id = if d.p_direct.set & PP_NUM != 0 { d.p_direct.num_id } else { eff.num_id };
-    let ilvl = if d.p_direct.set & PP_LEVEL != 0 { d.p_direct.ilvl } else { eff.ilvl };
-    let mut label_props: DocxRunProps = zeroed();
-    docx_styles_run(d.styles, opt_ptr(&d.p_style), null(), &mut label_props);
-    let label = if num_id > 0 { docx_numbering_label(d.num, num_id, ilvl, &mut eff, &mut label_props) } else { null_mut() };
-    docx_para_props_merge(&mut eff, &d.p_direct);
-    let para = docx_para_props_to_para(&eff);
-    let mut label_run = docx_run_props_to_run(&label_props);
-    label_run.underline = false;
-    label_run.strike = false;
-    d.w.end_paragraph(Some(&para), cstr(label), Some(&label_run));
-    glib::g_free(label.cast());
-    docx_run_props_clear(&mut label_props);
-    d.p_style = None;
-    d.p_direct = zeroed();
+    fn start_picture_element(&mut self, name: &[u8], attrs: Attrs) {
+        match name {
+            b"a:blip" if attr(attrs, b"r:embed").is_some() => self.img_rid = attr(attrs, b"r:embed").map(|v| v.to_vec()),
+            b"v:imagedata" if attr(attrs, b"r:id").is_some() => self.img_rid = attr(attrs, b"r:id").map(|v| v.to_vec()),
+            b"v:shape" if self.img_width <= 0.0 => self.img_width = vml_width(attr(attrs, b"style")),
+            b"wp:extent" if attr(attrs, b"cx").is_some() => self.img_width = glib::ascii_strtod(attr(attrs, b"cx").unwrap_or_default()).0 / EMU_PER_PT,
+            b"wp:docPr" => {
+                let non_empty = |k: &[u8]| attr(attrs, k).filter(|v| !v.is_empty());
+                self.img_name = non_empty(b"descr").or_else(|| non_empty(b"title")).or_else(|| attr(attrs, b"name")).map(|v| v.to_vec());
+            }
+            _ => {}
+        }
+    }
+
+    /// Section properties: the page of the first section, the first default
+    /// header and footer
+    fn start_section_element(&mut self, name: &[u8], attrs: Attrs) {
+        let p = &mut self.page;
+        if self.sections == 1 && name == b"w:pgSz" {
+            p.width = twips_attr(attrs, b"w:w", p.width);
+            p.height = twips_attr(attrs, b"w:h", p.height);
+            return;
+        }
+        if self.sections == 1 && name == b"w:pgMar" {
+            p.top = twips_attr(attrs, b"w:top", p.top);
+            p.bottom = twips_attr(attrs, b"w:bottom", p.bottom);
+            p.left = twips_attr(attrs, b"w:left", p.left);
+            p.right = twips_attr(attrs, b"w:right", p.right);
+            p.header = twips_attr(attrs, b"w:header", p.header);
+            p.footer = twips_attr(attrs, b"w:footer", p.footer);
+            return;
+        }
+        let header = name == b"w:headerReference";
+        if !header && name != b"w:footerReference" {
+            return;
+        }
+        let rid = attr(attrs, b"r:id");
+        let is_default = attr(attrs, b"w:type") == Some(b"default");
+        let (slot, slot_default) = if header { (&mut self.header_rid, &mut self.header_default) } else { (&mut self.footer_rid, &mut self.footer_default) };
+        if let Some(rid) = rid {
+            if slot.is_none() || (is_default && !*slot_default) {
+                *slot = Some(rid.to_vec());
+                *slot_default = is_default;
+            }
+        }
+    }
+
+    /// Properties of the current run, with the styles
+    fn run_props(&mut self) -> &DocxRunProps {
+        if !self.r_eff_valid {
+            self.r_eff = docx_styles_run(self.styles, self.p_style.as_deref(), self.r_style.as_deref());
+            docx_run_props_merge(&mut self.r_eff, &self.r_direct);
+            self.r_eff_valid = true;
+        }
+        &self.r_eff
+    }
+
+    /// Writes text in the run's format: Stop once the text is long enough
+    fn write_text(&mut self, text: &[u8], math: bool) -> MarkupFlow {
+        let p = self.run_props();
+        if p.hidden {
+            return MarkupFlow::Go;
+        }
+        let mut run = docx_run_props_to_run(p);
+        self.start_pending_cell();
+        run.link = self.link;
+        if math {
+            run.italic = true;
+            run.vert = self.math_vert;
+        }
+        self.w.text(text, &run);
+        if self.w.length() >= self.max_text {
+            self.truncated = true;
+            return MarkupFlow::Stop;
+        }
+        MarkupFlow::Go
+    }
+
+    fn start_run(&mut self) {
+        self.in_run = true;
+        self.r_style = None;
+        self.r_direct = DocxRunProps::default();
+        self.r_eff_valid = false;
+    }
 }
 
 fn is_shown_image(path: &[u8]) -> bool {
     const SHOWN: [&[u8]; 9] = [b".png", b".jpg", b".jpeg", b".gif", b".bmp", b".tif", b".tiff", b".webp", b".svg"];
     path.iter().rposition(|&c| c == b'.').is_some_and(|dot| SHOWN.iter().any(|s| path[dot..].eq_ignore_ascii_case(s)))
-}
-
-/// Picture: formats the preview cannot decode (EMF, WMF...) or too large
-/// ones are named instead
-unsafe fn emit_image(d: &mut DocParse) {
-    let Some(rel) = rel_lookup(d.rels, d.img_rid.as_deref()).filter(|r| !r.external) else {
-        return;
-    };
-    let part = resolve(&d.part_dir, &rel.target);
-    let name = match &d.img_name {
-        Some(n) if !n.is_empty() => n.clone(),
-        _ => glib::basename(&part).to_vec(),
-    };
-    let cpart = cstring(&part);
-    let size = zip_reader_get_size(d.zip, cpart.as_ptr());
-    let mut bytes = null_mut();
-    if is_shown_image(&part) && size > 0 && size as u64 <= MAX_IMAGE as u64 && *d.image_bytes + size as usize <= MAX_IMAGES_TOTAL {
-        bytes = zip_reader_read(d.zip, cpart.as_ptr(), MAX_IMAGE, null_mut());
-    }
-    if !bytes.is_null() {
-        *d.image_bytes += g_bytes_get_size(bytes);
-    }
-    start_pending_cell(d);
-    let image = (!bytes.is_null()).then(|| gtk4::glib::translate::from_glib_none::<_, gtk4::glib::Bytes>(bytes.cast::<gtk4::glib::ffi::GBytes>()));
-    d.w.image(image.as_ref(), d.img_width, Some(&name));
-    if !bytes.is_null() {
-        g_bytes_unref(bytes);
-    }
 }
 
 fn is_skipped_element(name: &[u8]) -> bool {
@@ -395,301 +414,205 @@ fn vml_width(style: Option<&[u8]>) -> f64 {
     }
 }
 
-unsafe fn start_picture_element(d: &mut DocParse, name: &[u8], names: Names, values: Names) {
-    match name {
-        b"a:blip" if attr(names, values, b"r:embed").is_some() => d.img_rid = attr(names, values, b"r:embed").map(|v| v.to_vec()),
-        b"v:imagedata" if attr(names, values, b"r:id").is_some() => d.img_rid = attr(names, values, b"r:id").map(|v| v.to_vec()),
-        b"v:shape" if d.img_width <= 0.0 => d.img_width = vml_width(attr(names, values, b"style")),
-        b"wp:extent" if attr(names, values, b"cx").is_some() => d.img_width = glib::ascii_strtod(attr(names, values, b"cx").unwrap_or_default()).0 / EMU_PER_PT,
-        b"wp:docPr" => {
-            let non_empty = |k: &[u8]| attr(names, values, k).filter(|v| !v.is_empty());
-            d.img_name = non_empty(b"descr").or_else(|| non_empty(b"title")).or_else(|| attr(names, values, b"name")).map(|v| v.to_vec());
-        }
-        _ => {}
-    }
-}
-
 /// Twips (1/20 point) of an attribute, unsigned; fallback when missing
-unsafe fn twips_attr(names: Names, values: Names, key: &[u8], fallback: f64) -> f64 {
-    attr(names, values, key).map_or(fallback, |v| glib::ascii_strtod(v).0.abs() / 20.0)
+fn twips_attr(attrs: Attrs, key: &[u8], fallback: f64) -> f64 {
+    attr(attrs, key).map_or(fallback, |v| glib::ascii_strtod(v).0.abs() / 20.0)
 }
 
-/// Section properties: the page of the first section, the first default
-/// header and footer
-unsafe fn start_section_element(d: &mut DocParse, name: &[u8], names: Names, values: Names) {
-    let p = &mut d.page;
-    if d.sections == 1 && name == b"w:pgSz" {
-        p.width = twips_attr(names, values, b"w:w", p.width);
-        p.height = twips_attr(names, values, b"w:h", p.height);
-        return;
-    }
-    if d.sections == 1 && name == b"w:pgMar" {
-        p.top = twips_attr(names, values, b"w:top", p.top);
-        p.bottom = twips_attr(names, values, b"w:bottom", p.bottom);
-        p.left = twips_attr(names, values, b"w:left", p.left);
-        p.right = twips_attr(names, values, b"w:right", p.right);
-        p.header = twips_attr(names, values, b"w:header", p.header);
-        p.footer = twips_attr(names, values, b"w:footer", p.footer);
-        return;
-    }
-    let header = name == b"w:headerReference";
-    if !header && name != b"w:footerReference" {
-        return;
-    }
-    let rid = attr(names, values, b"r:id");
-    let is_default = attr(names, values, b"w:type") == Some(b"default");
-    let (slot, slot_default) = if header { (&mut d.header_rid, &mut d.header_default) } else { (&mut d.footer_rid, &mut d.footer_default) };
-    if let Some(rid) = rid {
-        if slot.is_none() || (is_default && !*slot_default) {
-            *slot = Some(rid.to_vec());
-            *slot_default = is_default;
+fn val(v: Option<&[u8]>) -> Option<Vec<u8>> {
+    v.map(<[u8]>::to_vec)
+}
+
+impl MarkupHandler for DocParse<'_> {
+    fn start(&mut self, name: &[u8], attrs: Attrs) -> MarkupFlow {
+        let d = self;
+        if d.skip_depth > 0 {
+            d.skip_depth += 1;
+            return MarkupFlow::Go;
         }
-    }
-}
-
-/// Properties of the current run, with the styles
-unsafe fn run_props(d: &mut DocParse) -> *const DocxRunProps {
-    if !d.r_eff_valid {
-        docx_run_props_clear(&mut d.r_eff);
-        docx_styles_run(d.styles, opt_ptr(&d.p_style), opt_ptr(&d.r_style), &mut d.r_eff);
-        docx_run_props_merge(&mut d.r_eff, &d.r_direct);
-        d.r_eff_valid = true;
-    }
-    &d.r_eff
-}
-
-unsafe fn write_text(d: &mut DocParse, text: *const c_char, len: isize, math: bool, error: *mut *mut c_void) {
-    let p = run_props(d);
-    if (*p).hidden != 0 {
-        return;
-    }
-    start_pending_cell(d);
-    let mut run = docx_run_props_to_run(&*p);
-    run.link = d.link;
-    if math {
-        run.italic = true;
-        run.vert = d.math_vert;
-    }
-    if !text.is_null() {
-        let bytes = if len < 0 { cstr(text).unwrap_or_default() } else { std::slice::from_raw_parts(text.cast::<u8>(), len as usize) };
-        d.w.text(bytes, &run);
-    }
-    if d.w.length() >= d.max_text {
-        d.truncated = true;
-        zip_xml_stop(error);
-    }
-}
-
-unsafe fn write_str(d: &mut DocParse, text: &str, error: *mut *mut c_void) {
-    write_text(d, text.as_ptr().cast(), text.len() as isize, false, error);
-}
-
-unsafe fn start_run(d: &mut DocParse) {
-    d.in_run = true;
-    d.r_style = None;
-    docx_run_props_clear(&mut d.r_direct);
-    d.r_eff_valid = false;
-}
-
-fn val(v: Option<&[u8]>) -> Option<CString> {
-    v.map(cstring)
-}
-
-unsafe extern "C" fn doc_start(_ctx: *mut c_void, cname: *const c_char, names: Names, values: Names, data: *mut c_void, error: *mut *mut c_void) {
-    let d = &mut *data.cast::<DocParse>();
-    let name = cstr(cname).unwrap_or_default();
-    if d.skip_depth > 0 {
-        d.skip_depth += 1;
-        return;
-    }
-    if d.drawing_depth > 0 {
-        d.drawing_depth += 1;
-        start_picture_element(d, name, names, values);
-        return;
-    }
-    if d.in_sect {
-        start_section_element(d, name, names, values);
-        return;
-    }
-    if is_skipped_element(name) {
-        d.skip_depth = 1;
-        return;
-    }
-    if name == b"w:drawing" || name == b"w:pict" || name == b"w:object" {
-        d.drawing_depth = 1;
-        d.img_rid = None;
-        d.img_name = None;
-        d.img_width = 0.0;
-        return;
-    }
-    if name == b"w:sectPr" {
-        d.in_sect = true;
-        d.sections += 1;
-        return;
-    }
-    if d.in_ppr && d.ppr_skip > 0 {
-        d.ppr_skip += 1;
-        return;
-    }
-
-    if name == b"w:p" {
-        start_pending_cell(d);
-        d.p_style = None;
-        d.p_direct = zeroed();
-        d.in_p = true;
-        d.link = false;
-    } else if d.in_p && !d.in_run && name == b"w:pPr" {
-        d.in_ppr = true;
-    } else if d.in_ppr {
-        if name == b"w:pStyle" {
-            d.p_style = val(attr(names, values, b"w:val"));
-        } else if name == b"w:rPr" {
-            d.ppr_skip = 1; // the paragraph mark
-        } else {
-            docx_para_property(&mut d.p_direct, cname, names, values);
+        if d.drawing_depth > 0 {
+            d.drawing_depth += 1;
+            d.start_picture_element(name, attrs);
+            return MarkupFlow::Go;
         }
-    } else if name == b"w:r" {
-        start_run(d);
-    } else if d.in_run && name == b"w:rPr" {
-        d.in_rpr = true;
-    } else if d.in_rpr {
-        if name == b"w:rStyle" {
-            d.r_style = val(attr(names, values, b"w:val"));
-        } else {
-            docx_run_property(d.styles, &mut d.r_direct, cname, names, values);
+        if d.in_sect {
+            d.start_section_element(name, attrs);
+            return MarkupFlow::Go;
         }
-        d.r_eff_valid = false;
-    } else if name == b"w:t" {
-        d.in_text = true;
-    } else if name == b"m:t" {
-        d.in_math_text = true;
-    } else if d.in_p && name == b"m:sup" {
-        d.math_vert = 1;
-    } else if d.in_p && name == b"m:sub" {
-        d.math_vert = -1;
-    } else if d.in_p && name == b"m:den" {
-        write_text(d, c"/".as_ptr(), 1, true, error);
-    } else if d.in_p && (name == b"w:tab" || name == b"w:ptab") {
-        write_str(d, "\t", error);
-    } else if d.in_p && (name == b"w:br" || name == b"w:cr") {
-        match attr(names, values, b"w:type") {
-            Some(b"page") => d.w.page_break(),
-            None | Some(b"textWrapping") => write_str(d, LINE_BREAK, error),
+        if is_skipped_element(name) {
+            d.skip_depth = 1;
+            return MarkupFlow::Go;
+        }
+        if name == b"w:drawing" || name == b"w:pict" || name == b"w:object" {
+            d.drawing_depth = 1;
+            d.img_rid = None;
+            d.img_name = None;
+            d.img_width = 0.0;
+            return MarkupFlow::Go;
+        }
+        if name == b"w:sectPr" {
+            d.in_sect = true;
+            d.sections += 1;
+            return MarkupFlow::Go;
+        }
+        if d.in_ppr && d.ppr_skip > 0 {
+            d.ppr_skip += 1;
+            return MarkupFlow::Go;
+        }
+
+        if name == b"w:p" {
+            d.start_pending_cell();
+            d.p_style = None;
+            d.p_direct = DocxParaProps::default();
+            d.in_p = true;
+            d.link = false;
+        } else if d.in_p && !d.in_run && name == b"w:pPr" {
+            d.in_ppr = true;
+        } else if d.in_ppr {
+            if name == b"w:pStyle" {
+                d.p_style = val(attr(attrs, b"w:val"));
+            } else if name == b"w:rPr" {
+                d.ppr_skip = 1; // the paragraph mark
+            } else {
+                docx_para_property(&mut d.p_direct, name, attrs);
+            }
+        } else if name == b"w:r" {
+            d.start_run();
+        } else if d.in_run && name == b"w:rPr" {
+            d.in_rpr = true;
+        } else if d.in_rpr {
+            if name == b"w:rStyle" {
+                d.r_style = val(attr(attrs, b"w:val"));
+            } else {
+                docx_run_property(Some(d.styles), &mut d.r_direct, name, attrs);
+            }
+            d.r_eff_valid = false;
+        } else if name == b"w:t" {
+            d.in_text = true;
+        } else if name == b"m:t" {
+            d.in_math_text = true;
+        } else if d.in_p && name == b"m:sup" {
+            d.math_vert = 1;
+        } else if d.in_p && name == b"m:sub" {
+            d.math_vert = -1;
+        } else if d.in_p && name == b"m:den" {
+            return d.write_text(b"/", true);
+        } else if d.in_p && (name == b"w:tab" || name == b"w:ptab") {
+            return d.write_text(b"\t", false);
+        } else if d.in_p && (name == b"w:br" || name == b"w:cr") {
+            match attr(attrs, b"w:type") {
+                Some(b"page") => d.w.page_break(),
+                None | Some(b"textWrapping") => return d.write_text(LINE_BREAK.as_bytes(), false),
+                _ => {}
+            }
+        } else if d.in_p && name == b"w:noBreakHyphen" {
+            return d.write_text(b"-", false);
+        } else if d.in_p && name == b"w:sym" {
+            if let Some(code) = attr(attrs, b"w:char") {
+                let utf8 = glib::unichar_to_utf8(glib::ascii_strtoull(code, 16).0 as u32);
+                let text = symbol_text(Some(glib::until_nul(&utf8)), attr(attrs, b"w:font"));
+                return d.write_text(glib::until_nul(&text), false);
+            }
+        } else if d.in_p && name == b"w:hyperlink" {
+            d.link = d.rels.lookup(attr(attrs, b"r:id")).is_some_and(|r| r.external);
+        } else if name == b"w:tbl" {
+            d.start_pending_cell(); // a table nested at the start of a cell
+            d.tbl_depth += 1;
+            d.w.table_start();
+        } else if d.tbl_depth == 1 && name == b"w:tr" {
+            d.row_started = false;
+            d.row_header = false;
+        } else if d.tbl_depth == 1 && name == b"w:tblHeader" {
+            d.row_header = attr_on(attrs);
+        } else if d.tbl_depth == 1 && name == b"w:tc" {
+            d.cell_pending = true;
+            d.grid_span = 1;
+        } else if d.tbl_depth == 1 && name == b"w:gridSpan" {
+            d.grid_span = attr(attrs, b"w:val").map_or(1, |v| glib::ascii_strtoll(v).0.clamp(1, 64) as c_uint);
+        }
+        MarkupFlow::Go
+    }
+
+    fn end(&mut self, name: &[u8]) -> MarkupFlow {
+        let d = self;
+        if d.skip_depth > 0 {
+            d.skip_depth -= 1;
+            return MarkupFlow::Go;
+        }
+        if d.drawing_depth > 0 {
+            d.drawing_depth -= 1;
+            if d.drawing_depth == 0 && d.in_p {
+                d.emit_image();
+            }
+            return MarkupFlow::Go;
+        }
+        if d.in_sect {
+            d.in_sect = name != b"w:sectPr";
+            return MarkupFlow::Go;
+        }
+        if d.in_ppr && d.ppr_skip > 0 {
+            d.ppr_skip -= 1;
+            return MarkupFlow::Go;
+        }
+
+        match name {
+            b"w:p" => {
+                if d.in_p {
+                    d.end_paragraph();
+                }
+            }
+            b"w:pPr" if d.in_ppr => {
+                d.in_ppr = false;
+                d.end_paragraph_properties();
+            }
+            b"w:r" => {
+                d.in_run = false;
+                d.in_rpr = false;
+            }
+            b"w:rPr" => d.in_rpr = false,
+            b"w:t" => d.in_text = false,
+            b"m:t" => d.in_math_text = false,
+            b"m:sup" | b"m:sub" => d.math_vert = 0,
+            b"w:hyperlink" => d.link = false,
+            b"w:tc" if d.tbl_depth == 1 => {
+                d.start_pending_cell();
+                d.w.cell_end();
+            }
+            b"w:tr" if d.tbl_depth == 1 => {
+                d.w.row_end();
+                d.row_started = false;
+            }
+            b"w:tbl" if d.tbl_depth > 0 => {
+                d.w.table_end();
+                d.tbl_depth -= 1;
+            }
             _ => {}
         }
-    } else if d.in_p && name == b"w:noBreakHyphen" {
-        write_str(d, "-", error);
-    } else if d.in_p && name == b"w:sym" {
-        if let Some(code) = attr(names, values, b"w:char") {
-            let mut utf8 = [0 as c_char; 8];
-            g_unichar_to_utf8(glib::ascii_strtoull(code, 16).0 as u32, utf8.as_mut_ptr());
-            let font = val(attr(names, values, b"w:font"));
-            let text = preview_symbol_text(utf8.as_ptr(), opt_ptr(&font));
-            write_text(d, text, -1, false, error);
-            glib::g_free(text.cast());
-        }
-    } else if d.in_p && name == b"w:hyperlink" {
-        d.link = rel_lookup(d.rels, attr(names, values, b"r:id")).is_some_and(|r| r.external);
-    } else if name == b"w:tbl" {
-        start_pending_cell(d); // a table nested at the start of a cell
-        d.tbl_depth += 1;
-        d.w.table_start();
-    } else if d.tbl_depth == 1 && name == b"w:tr" {
-        d.row_started = false;
-        d.row_header = false;
-    } else if d.tbl_depth == 1 && name == b"w:tblHeader" {
-        d.row_header = attr_on(names, values);
-    } else if d.tbl_depth == 1 && name == b"w:tc" {
-        d.cell_pending = true;
-        d.grid_span = 1;
-    } else if d.tbl_depth == 1 && name == b"w:gridSpan" {
-        d.grid_span = attr(names, values, b"w:val").map_or(1, |v| glib::ascii_strtoll(v).0.clamp(1, 64) as c_uint);
-    }
-}
-
-unsafe extern "C" fn doc_end(_ctx: *mut c_void, cname: *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let d = &mut *data.cast::<DocParse>();
-    let name = cstr(cname).unwrap_or_default();
-    if d.skip_depth > 0 {
-        d.skip_depth -= 1;
-        return;
-    }
-    if d.drawing_depth > 0 {
-        d.drawing_depth -= 1;
-        if d.drawing_depth == 0 && d.in_p {
-            emit_image(d);
-        }
-        return;
-    }
-    if d.in_sect {
-        d.in_sect = name != b"w:sectPr";
-        return;
-    }
-    if d.in_ppr && d.ppr_skip > 0 {
-        d.ppr_skip -= 1;
-        return;
+        MarkupFlow::Go
     }
 
-    match name {
-        b"w:p" => {
-            if d.in_p {
-                end_paragraph(d);
-            }
+    fn text(&mut self, text: &[u8], _element: &[u8]) -> MarkupFlow {
+        let d = self;
+        if d.skip_depth > 0 || d.drawing_depth > 0 || !d.in_p || text.is_empty() {
+            return MarkupFlow::Go;
         }
-        b"w:pPr" if d.in_ppr => {
-            d.in_ppr = false;
-            end_paragraph_properties(d);
+        if d.in_text {
+            d.write_text(text, false)
+        } else if d.in_math_text {
+            d.write_text(text, true)
+        } else {
+            MarkupFlow::Go
         }
-        b"w:r" => {
-            d.in_run = false;
-            d.in_rpr = false;
-        }
-        b"w:rPr" => d.in_rpr = false,
-        b"w:t" => d.in_text = false,
-        b"m:t" => d.in_math_text = false,
-        b"m:sup" | b"m:sub" => d.math_vert = 0,
-        b"w:hyperlink" => d.link = false,
-        b"w:tc" if d.tbl_depth == 1 => {
-            start_pending_cell(d);
-            d.w.cell_end();
-        }
-        b"w:tr" if d.tbl_depth == 1 => {
-            d.w.row_end();
-            d.row_started = false;
-        }
-        b"w:tbl" if d.tbl_depth > 0 => {
-            d.w.table_end();
-            d.tbl_depth -= 1;
-        }
-        _ => {}
     }
-}
-
-unsafe extern "C" fn doc_text(_ctx: *mut c_void, text: *const c_char, len: usize, data: *mut c_void, error: *mut *mut c_void) {
-    let d = &mut *data.cast::<DocParse>();
-    if d.skip_depth > 0 || d.drawing_depth > 0 || !d.in_p || len == 0 {
-        return;
-    }
-    if d.in_text {
-        write_text(d, text, len as isize, false, error);
-    } else if d.in_math_text {
-        write_text(d, text, len as isize, true, error);
-    }
-}
-
-static DOC_PARSER: GMarkupParser = GMarkupParser { start_element: Some(doc_start), end_element: Some(doc_end), text: Some(doc_text), ..GMarkupParser::NONE };
-
-/// Parse a part into the writer; FALSE with error on malformed XML
-unsafe fn parse_story(d: &mut DocParse, part: &[u8], max_size: usize, optional: bool, error: *mut *mut c_void) -> bool {
-    let p = cstring(part);
-    zip_xml_parse(d.zip.cast(), p.as_ptr(), max_size, optional as Gboolean, &DOC_PARSER, (d as *mut DocParse).cast(), error) != 0
 }
 
 /// The text of a header or footer part
-unsafe fn read_story(zip: *mut ZipReader, part: &[u8], styles: *mut c_void, num: *mut c_void, size: f64, font: *const c_char, image_bytes: *mut usize) -> DocModel {
-    let w = DocBuilder::new(cstr(font), size);
-    let mut d = DocParse::new(zip, part, styles, num, w, MAX_HEADER_TEXT, image_bytes);
-    parse_story(&mut d, part, MAX_PART, true, null_mut());
+#[allow(clippy::too_many_arguments)]
+fn read_story(zip: &ZipReader, part: &[u8], styles: &DocxStyles, num: &mut DocxNumbering, size: f64, font: Option<&[u8]>, image_bytes: &mut usize) -> DocModel {
+    let w = DocBuilder::new(font, size);
+    let mut d = DocParse::new(zip, part, styles, num, w, MAX_HEADER_TEXT, *image_bytes);
+    let _ = zip_xml_read(zip, part, MAX_PART, true, &mut d);
+    *image_bytes = d.image_bytes;
     d.w.finish_model()
 }
 
@@ -702,30 +625,30 @@ struct CoreParse {
     creator: Vec<u8>,
 }
 
-unsafe extern "C" fn core_start(_ctx: *mut c_void, name: *const c_char, _names: Names, _values: Names, data: *mut c_void, _error: *mut *mut c_void) {
-    let cp = &mut *data.cast::<CoreParse>();
-    cp.field = match cstr(name) {
-        Some(b"dc:creator") => Some(false),
-        Some(b"dc:title") => Some(true),
-        _ => None,
-    };
-}
+impl MarkupHandler for CoreParse {
+    fn start(&mut self, name: &[u8], _attrs: Attrs) -> MarkupFlow {
+        self.field = match name {
+            b"dc:creator" => Some(false),
+            b"dc:title" => Some(true),
+            _ => None,
+        };
+        MarkupFlow::Go
+    }
 
-unsafe extern "C" fn core_end(_ctx: *mut c_void, _name: *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    (*data.cast::<CoreParse>()).field = None;
-}
+    fn end(&mut self, _name: &[u8]) -> MarkupFlow {
+        self.field = None;
+        MarkupFlow::Go
+    }
 
-unsafe extern "C" fn core_text(_ctx: *mut c_void, text: *const c_char, len: usize, data: *mut c_void, _error: *mut *mut c_void) {
-    let cp = &mut *data.cast::<CoreParse>();
-    let t = std::slice::from_raw_parts(text.cast::<u8>(), len);
-    match cp.field {
-        Some(true) => cp.title.extend_from_slice(t),
-        Some(false) => cp.creator.extend_from_slice(t),
-        None => {}
+    fn text(&mut self, t: &[u8], _element: &[u8]) -> MarkupFlow {
+        match self.field {
+            Some(true) => self.title.extend_from_slice(t),
+            Some(false) => self.creator.extend_from_slice(t),
+            None => {}
+        }
+        MarkupFlow::Go
     }
 }
-
-static CORE_PARSER: GMarkupParser = GMarkupParser { start_element: Some(core_start), end_element: Some(core_end), text: Some(core_text), ..GMarkupParser::NONE };
 
 fn stripped_or_null(s: &[u8]) -> Option<Vec<u8>> {
     let s = &s[..s.iter().position(|&c| c == 0).unwrap_or(s.len())];
@@ -734,85 +657,60 @@ fn stripped_or_null(s: &[u8]) -> Option<Vec<u8>> {
 
 // ---- Entry points ----
 
-/// # Safety
-/// `zip` is a ZipReader; `name` and `size_text` NULL or C strings; `error`
-/// NULL or a GError location.
-pub unsafe extern "C" fn docx_to_preview(zip: *mut ZipReader, name: *const c_char, size_text: *const c_char, max_text: usize, pages: Gboolean, zoom: f64, error: *mut *mut c_void) -> *mut PreviewDoc {
-    if zip.is_null() {
-        glib::return_if_fail_warning(c"docx_to_preview", c"zip != NULL");
-        return null_mut();
-    }
+/// The preview of a Word document in an archive: its pages, or its text
+/// (pages FALSE); size_text, the file's size, goes in the subtitle
+pub fn docx_to_preview(zip: &ZipReader, name: &[u8], size_text: Option<&[u8]>, max_text: usize, pages: bool, zoom: f64) -> Result<OwnedDoc, ::glib::Error> {
     let Some(main) = main_part_name(zip) else {
-        g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, tr("Not a Word document").as_ptr());
-        return null_mut();
+        return Err(glib::io_error(::gio::IOErrorEnum::InvalidData, tr("Not a Word document").to_bytes()));
     };
-    let dir = dirname(&main);
-    let rels = read_rels(zip, &main);
-    let styles_part = rel_part(rels, &dir, b"/styles").unwrap_or_else(|| resolve(&dir, b"styles.xml"));
-    let numbering_part = rel_part(rels, &dir, b"/numbering").unwrap_or_else(|| resolve(&dir, b"numbering.xml"));
-    let theme_part = rel_part(rels, &dir, b"/theme").map(|t| cstring(&t));
-    let sp = cstring(&styles_part);
-    let styles = docx_styles_read(zip.cast(), sp.as_ptr(), opt_ptr(&theme_part));
-    let np = cstring(&numbering_part);
-    let num = docx_numbering_read(zip.cast(), np.as_ptr(), styles);
+    let dir = xml_dirname(&main).to_vec();
+    let rels = Rels::of_part(zip, &main);
+    let styles_part = rels.part(&dir, b"/styles").unwrap_or_else(|| xml_resolve(&dir, b"styles.xml"));
+    let numbering_part = rels.part(&dir, b"/numbering").unwrap_or_else(|| xml_resolve(&dir, b"numbering.xml"));
+    let theme_part = rels.part(&dir, b"/theme");
+    let styles = docx_styles_read(zip, Some(&styles_part), theme_part.as_deref());
+    let mut num = docx_numbering_read(zip, Some(&numbering_part), Some(&styles));
 
     // The size and font of normal text: the preview's own size
-    let mut normal: DocxRunProps = zeroed();
-    docx_styles_run(styles, null(), null(), &mut normal);
+    let normal = docx_styles_run(&styles, None, None);
     let size = if normal.size > 0.0 { normal.size } else { 10.0 };
 
-    let mut image_bytes: usize = 0;
-    let w = DocBuilder::new(cstr(normal.font), size);
-    let image_bytes: *mut usize = &mut image_bytes;
-    let mut d = DocParse::new(zip, &main, styles, num, w, max_text, image_bytes);
-    let mut doc = null_mut();
-    let mut err: *mut c_void = null_mut();
-    if parse_story(&mut d, &main, MAX_XML, false, &mut err) {
-        let body = d.w.finish_model();
-        let story = |rid: &Option<Vec<u8>>| match rel_lookup(d.rels, rid.as_deref()).filter(|r| !r.external) {
-            Some(r) => Some(read_story(zip, &resolve(&dir, &r.target), styles, num, size, normal.font, image_bytes)),
-            None => None,
-        };
-        let header = story(&d.header_rid);
-        let footer = story(&d.footer_rid);
-
-        let mut cp = CoreParse::default();
-        zip_xml_parse(zip.cast(), c"docProps/core.xml".as_ptr(), MAX_PART, 1, &CORE_PARSER, (&mut cp as *mut CoreParse).cast(), null_mut());
-        let title = stripped_or_null(&cp.title);
-        let author = stripped_or_null(&cp.creator);
-        let mut subtitle = tr("Word document").into_bytes();
-        if let Some(a) = &author {
-            subtitle.extend_from_slice(" · ".as_bytes());
-            subtitle.extend_from_slice(a);
-        }
-        if let Some(s) = cstr(size_text) {
-            subtitle.extend_from_slice(" · ".as_bytes());
-            subtitle.extend_from_slice(s);
-        }
-        let title = title.as_deref().or(cstr(name)).unwrap_or_default();
-        let note = d.truncated.then(|| tr("Document truncated: only the beginning is shown."));
-        doc = doc_pages_or_text(pages != 0, title, Some(&subtitle), &d.page, header.as_ref(), &body, footer.as_ref(), note.as_ref().map(|n| n.to_bytes()), zoom).into_raw();
-    } else {
-        g_propagate_error(error, err);
-    }
+    let w = DocBuilder::new(normal.font.as_deref(), size);
+    let mut d = DocParse::new(zip, &main, &styles, &mut num, w, max_text, 0);
+    zip_xml_read(zip, &main, MAX_XML, false, &mut d)?;
+    let body = d.w.finish_model();
+    let (doc_rels, header_rid, footer_rid, page, truncated) = (std::mem::replace(&mut d.rels, Rels { list: Vec::new(), order: StrHashOrder::new() }), d.header_rid.take(), d.footer_rid.take(), d.page, d.truncated);
+    let mut image_bytes = d.image_bytes;
     drop(d);
-    docx_run_props_clear(&mut normal);
-    docx_numbering_free(num);
-    docx_styles_free(styles);
-    glib::g_hash_table_destroy(rels);
-    doc
+    let mut story = |rid: &Option<Vec<u8>>| match doc_rels.lookup(rid.as_deref()).filter(|r| !r.external) {
+        Some(r) => Some(read_story(zip, &xml_resolve(&dir, &r.target), &styles, &mut num, size, normal.font.as_deref(), &mut image_bytes)),
+        None => None,
+    };
+    let header = story(&header_rid);
+    let footer = story(&footer_rid);
+
+    let mut cp = CoreParse::default();
+    let _ = zip_xml_read(zip, b"docProps/core.xml", MAX_PART, true, &mut cp);
+    let title = stripped_or_null(&cp.title);
+    let author = stripped_or_null(&cp.creator);
+    let mut subtitle = tr("Word document").into_bytes();
+    if let Some(a) = &author {
+        subtitle.extend_from_slice(" · ".as_bytes());
+        subtitle.extend_from_slice(a);
+    }
+    if let Some(s) = size_text {
+        subtitle.extend_from_slice(" · ".as_bytes());
+        subtitle.extend_from_slice(s);
+    }
+    let title = title.as_deref().unwrap_or(name);
+    let note = truncated.then(|| tr("Document truncated: only the beginning is shown."));
+    Ok(doc_pages_or_text(pages, title, Some(&subtitle), &page, header.as_ref(), &body, footer.as_ref(), note.as_ref().map(|n| n.to_bytes()), zoom))
 }
 
-/// # Safety
-/// `path` is a C string; the rest as docx_to_preview().
-pub unsafe extern "C" fn docx_file_preview(path: *const c_char, name: *const c_char, size_text: *const c_char, max_text: usize, pages: Gboolean, zoom: f64, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let zip = zip_reader_open(path, error.cast());
-    if zip.is_null() {
-        return null_mut();
-    }
-    let doc = docx_to_preview(zip, name, size_text, max_text, pages, zoom, error);
-    zip_reader_free(zip);
-    doc
+/// The preview of a Word document file (see docx_to_preview())
+pub fn docx_file_preview(path: &[u8], name: &[u8], size_text: Option<&[u8]>, max_text: usize, pages: bool, zoom: f64) -> Result<OwnedDoc, ::glib::Error> {
+    let zip = ZipReader::open(path)?;
+    docx_to_preview(&zip, name, size_text, max_text, pages, zoom)
 }
 
 #[cfg(test)]

@@ -3,17 +3,16 @@
 use crate::support::garray::items;
 use crate::support::preview_doc::Doc;
 use crate::support::zip_builder::ZipBuilder;
-use crate::support::{borrowed, cstr, owned, CStrv, Suite};
-use glib::ffi::{g_bytes_get_size, g_bytes_unref, g_error_free, GError};
-use lookin::formats::zip_reader::{zip_reader_free, zip_reader_new_from_bytes, ZipReader};
+use crate::support::{borrowed, cstr, Suite};
+use glib::ffi::g_bytes_get_size;
+use lookin::formats::zip_reader::ZipReader;
 use lookin::office::docx::{docx_file_preview, docx_is_document, docx_to_preview};
 use lookin::office::docx_styles::{
-    docx_numbering_free, docx_numbering_label, docx_numbering_read, docx_para_property, docx_run_property, docx_run_props_clear,
-    docx_styles_free, docx_styles_para, docx_styles_read, docx_styles_run,
+    docx_numbering_label, docx_numbering_read, docx_para_property, docx_run_property, docx_styles_para, docx_styles_read, docx_styles_run, DocxParaProps,
+    DocxRunProps, DocxStyles, RP_BOLD as DOCX_RP_BOLD, RP_SIZE as DOCX_RP_SIZE,
 };
 use lookin::preview::preview_doc::{preview_paragraph_parse, PreviewImage, PreviewParagraph, PreviewSpan};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "docx",
@@ -66,58 +65,6 @@ const PREVIEW_ALIGN_RIGHT: c_int = 2;
 const PREVIEW_ALIGN_JUSTIFY: c_int = 3;
 /// PREVIEW_DOC_IMAGE_CHAR of preview/preview_doc.rs
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
-// DocxRunSet of office/docx_styles.rs
-const DOCX_RP_BOLD: c_uint = 1 << 0;
-const DOCX_RP_SIZE: c_uint = 1 << 7;
-
-/// DocxRunProps of office/docx_styles.rs (the Rust keeps its fields private)
-#[repr(C)]
-struct DocxRunProps {
-    set: c_uint,
-    bold: c_int,
-    italic: c_int,
-    underline: c_int,
-    strike: c_int,
-    caps: c_int,
-    hidden: c_int,
-    vert: c_int,
-    size: f64,
-    color: u32,
-    highlight: u32,
-    font: *mut c_char,
-}
-
-/// DocxParaProps of office/docx_styles.rs
-#[repr(C)]
-struct DocxParaProps {
-    set: c_uint,
-    align: c_int,
-    left: f64,
-    right: f64,
-    first: f64,
-    before: f64,
-    after: f64,
-    num_id: c_int,
-    ilvl: c_int,
-    page_break_before: c_int,
-    outline: c_int,
-}
-
-fn run_props() -> DocxRunProps {
-    // SAFETY: a plain struct, all zeros ({ 0 } in the C)
-    unsafe { std::mem::zeroed() }
-}
-
-fn para_props() -> DocxParaProps {
-    // SAFETY: as above
-    unsafe { std::mem::zeroed() }
-}
-
-fn run_clear(r: &mut DocxRunProps) {
-    // SAFETY: a DocxRunProps of the header's layout, its font NULL or owned
-    unsafe { docx_run_props_clear((r as *mut DocxRunProps).cast()) };
-}
-
 macro_rules! w_ns {
     () => {
         "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" \
@@ -221,7 +168,7 @@ const PNG: [u8; 70] = [
     0x82,
 ];
 
-fn make_docx(body: &str, with_parts: bool) -> *mut glib::ffi::GBytes {
+fn make_docx(body: &str, with_parts: bool) -> Vec<u8> {
     let doc = format!(
         concat!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
@@ -251,42 +198,22 @@ fn make_docx(body: &str, with_parts: bool) -> *mut glib::ffi::GBytes {
         zb.add_full("word/media/image1.png", &PNG, false, 0);
         zb.add("word/media/image2.emf", "EMF data", false);
     }
-    zb.finish()
+    zb.finish_vec()
 }
 
-fn zip_of(bytes: *mut glib::ffi::GBytes, error: Option<&mut *mut GError>) -> *mut ZipReader {
-    // SAFETY: a GBytes of ours (the reader keeps its own reference); NULL or
-    // an error slot of ours
-    unsafe { zip_reader_new_from_bytes(bytes.cast(), error.map_or(null_mut(), |e| (e as *mut *mut GError).cast())) }
+fn zip_of(bytes: Vec<u8>) -> Result<ZipReader, glib::Error> {
+    ZipReader::from_bytes(&glib::Bytes::from_owned(bytes))
 }
 
-fn to_preview(zip: *mut ZipReader, name: &str, size: Option<&str>, max_text: usize, pages: bool, zoom: f64, err: &mut *mut GError) -> Option<Doc> {
-    let n = cstr(name);
-    let s = size.map(cstr);
-    // SAFETY: a live reader; C strings or NULL; an error slot of ours; the
-    // document handed over
-    let d = unsafe {
-        docx_to_preview(zip, n.as_ptr(), s.as_ref().map_or(null(), |s| s.as_ptr()), max_text, pages.into(), zoom, (err as *mut *mut GError).cast())
-    };
-    (!d.is_null()).then(|| Doc::from_raw(d))
+fn to_preview(zip: &ZipReader, name: &str, size: Option<&str>, max_text: usize, pages: bool, zoom: f64) -> Result<Doc, glib::Error> {
+    let doc = docx_to_preview(zip, name.as_bytes(), size.map(str::as_bytes), max_text, pages, zoom)?;
+    Ok(Doc::from_raw(doc.into_raw()))
 }
 
 fn convert_full(body: &str, with_parts: bool, max_text: usize) -> Doc {
-    let bytes = make_docx(body, with_parts);
-    let mut err = null_mut();
-    let zip = zip_of(bytes, Some(&mut err));
-    assert!(err.is_null());
-    // SAFETY: a live reader
-    assert!(unsafe { docx_is_document(zip) } != 0);
-    let doc = to_preview(zip, "test.docx", Some("4 kB"), max_text, false, 0.0, &mut err);
-    assert!(err.is_null());
-    let doc = doc.unwrap();
-    // SAFETY: the reader and bytes of ours
-    unsafe {
-        zip_reader_free(zip);
-        g_bytes_unref(bytes);
-    }
-    doc
+    let zip = zip_of(make_docx(body, with_parts)).expect("a ZIP archive");
+    assert!(docx_is_document(&zip));
+    to_preview(&zip, "test.docx", Some("4 kB"), max_text, false, 0.0).expect("a preview")
 }
 
 /// Offset (in bytes here, in characters in the C) of the body: after the
@@ -632,57 +559,21 @@ fn truncation() {
     assert!(doc.text().len() < 1200);
 }
 
-/// g_assert_error(err, domain, code), then the error cleared
-fn take_error(err: &mut *mut GError, domain: glib::ffi::GQuark, code: c_int) {
-    assert!(!err.is_null());
-    // SAFETY: the error of ours, freed once
-    unsafe {
-        assert_eq!((**err).domain, domain);
-        assert_eq!((**err).code, code);
-        g_error_free(*err);
-    }
-    *err = null_mut();
-}
-
 fn not_a_document() {
     let mut zb = ZipBuilder::new(false);
     zb.add("mimetype", "application/vnd.oasis.opendocument.text", false);
     zb.add("content.xml", "<office:document-content/>", true);
-    let bytes = zb.finish();
-    let zip = zip_of(bytes, None);
-    assert!(!zip.is_null());
-    // SAFETY: a live reader
-    assert!(unsafe { docx_is_document(zip) } == 0);
-    let mut err = null_mut();
-    assert!(to_preview(zip, "x", None, 1000, false, 0.0, &mut err).is_none());
-    // SAFETY: the domain of GIO errors
-    take_error(&mut err, unsafe { gio::ffi::g_io_error_quark() }, gio::ffi::G_IO_ERROR_INVALID_DATA);
-    // SAFETY: the reader and bytes of ours
-    unsafe {
-        zip_reader_free(zip);
-        g_bytes_unref(bytes);
-    }
-
-    // SAFETY: C strings; an error slot of ours
-    let d = unsafe { docx_file_preview(c"/nonexistent.docx".as_ptr(), c"x".as_ptr(), null(), 1000, 0, 0.0, (&mut err as *mut *mut GError).cast()) };
-    assert!(d.is_null());
-    assert!(!err.is_null());
-    // SAFETY: the error of ours
-    unsafe { g_error_free(err) };
+    let zip = zip_of(zb.finish_vec()).expect("a ZIP archive");
+    assert!(!docx_is_document(&zip));
+    let err = to_preview(&zip, "x", None, 1000, false, 0.0).err().expect("an error");
+    assert!(err.matches(gio::IOErrorEnum::InvalidData));
+    assert!(docx_file_preview(b"/nonexistent.docx", b"x", None, 1000, false, 0.0).is_err());
 }
 
 fn malformed_xml() {
-    let bytes = make_docx("<w:p><w:r><w:t>unclosed</w:r></w:p>", false);
-    let zip = zip_of(bytes, None);
-    let mut err = null_mut();
-    assert!(to_preview(zip, "x", None, 1000, false, 0.0, &mut err).is_none());
-    // SAFETY: the domain of markup errors
-    take_error(&mut err, unsafe { glib::ffi::g_markup_error_quark() }, glib::ffi::G_MARKUP_ERROR_PARSE);
-    // SAFETY: the reader and bytes of ours
-    unsafe {
-        zip_reader_free(zip);
-        g_bytes_unref(bytes);
-    }
+    let zip = zip_of(make_docx("<w:p><w:r><w:t>unclosed</w:r></w:p>", false)).expect("a ZIP archive");
+    let err = to_preview(&zip, "x", None, 1000, false, 0.0).err().expect("an error");
+    assert!(err.matches(glib::MarkupError::Parse));
 }
 
 /// Pages: the size and margins of the section, a page break
@@ -702,13 +593,8 @@ fn pages() {
     zb.add("[Content_Types].xml", "<Types/>", true);
     zb.add("_rels/.rels", PACKAGE_RELS, true);
     zb.add("word/document.xml", xml, true);
-    let bytes = zb.finish();
-    let mut err = null_mut();
-    let zip = zip_of(bytes, Some(&mut err));
-    assert!(err.is_null());
-    let doc = to_preview(zip, "a5.docx", None, 100000, true, 1.0, &mut err);
-    assert!(err.is_null());
-    let doc = doc.unwrap();
+    let zip = zip_of(zb.finish_vec()).expect("a ZIP archive");
+    let doc = to_preview(&zip, "a5.docx", None, 100000, true, 1.0).expect("a preview");
     assert!(doc.get().paged != 0);
     assert!(doc.text().contains("Word document · 2 pages"));
     // SAFETY: the GArray of PreviewImage the document keeps
@@ -717,17 +603,11 @@ fn pages() {
     // A5: 419.55 x 595.3 pt at 1.6 pixels per point
     assert_eq!(imgs[0].width, 671);
     assert_eq!(imgs[0].height, 952);
-    drop(doc);
-    // SAFETY: the reader and bytes of ours
-    unsafe {
-        zip_reader_free(zip);
-        g_bytes_unref(bytes);
-    }
 }
 
 // ---- docx_styles directly ----
 
-fn styles_zip(styles: Option<&str>, theme: Option<&str>, numbering: Option<&str>) -> *mut ZipReader {
+fn styles_zip(styles: Option<&str>, theme: Option<&str>, numbering: Option<&str>) -> ZipReader {
     let mut zb = ZipBuilder::new(false);
     if let Some(s) = styles {
         zb.add("styles.xml", s, true);
@@ -738,49 +618,31 @@ fn styles_zip(styles: Option<&str>, theme: Option<&str>, numbering: Option<&str>
     if let Some(n) = numbering {
         zb.add("numbering.xml", n, false);
     }
-    let bytes = zb.finish();
-    let zip = zip_of(bytes, None);
-    // SAFETY: the bytes of ours (the reader keeps its own reference)
-    unsafe { g_bytes_unref(bytes) };
-    assert!(!zip.is_null());
-    zip
+    zip_of(zb.finish_vec()).expect("a ZIP archive")
 }
 
-fn opt_c(s: Option<&str>) -> Option<std::ffi::CString> {
-    s.map(cstr)
+fn styles_run(st: &DocxStyles, para: Option<&str>, run: Option<&str>) -> DocxRunProps {
+    docx_styles_run(st, para.map(str::as_bytes), run.map(str::as_bytes))
 }
 
-fn ptr_of(s: &Option<std::ffi::CString>) -> *const c_char {
-    s.as_ref().map_or(null(), |s| s.as_ptr())
-}
-
-fn styles_run(st: *mut c_void, para: Option<&str>, run: Option<&str>, r: &mut DocxRunProps) {
-    let (p, q) = (opt_c(para), opt_c(run));
-    // SAFETY: live styles; C strings or NULL; a DocxRunProps of the header's layout
-    unsafe { docx_styles_run(st, ptr_of(&p), ptr_of(&q), (r as *mut DocxRunProps).cast()) };
-}
-
-fn styles_para(st: *mut c_void, para: &str, p: &mut DocxParaProps) {
-    let s = cstr(para);
-    // SAFETY: live styles; a C string; a DocxParaProps of the header's layout
-    unsafe { docx_styles_para(st, s.as_ptr(), (p as *mut DocxParaProps).cast()) };
+fn styles_para(st: &DocxStyles, para: &str) -> DocxParaProps {
+    docx_styles_para(st, Some(para.as_bytes()))
 }
 
 fn font(r: &DocxRunProps) -> Option<&str> {
-    // SAFETY: NULL or the font the props own
-    unsafe { borrowed(r.font) }
+    r.font.as_deref().map(|f| std::str::from_utf8(f).expect("UTF-8"))
 }
 
-fn para_property(pp: &mut DocxParaProps, name: &CStr, names: &CStrv, values: &CStrv) -> bool {
-    // SAFETY: a DocxParaProps of the header's layout; a C string; NULL-ended
-    // vectors of C strings
-    unsafe { docx_para_property((pp as *mut DocxParaProps).cast(), name.as_ptr(), names.as_ptr().cast_mut(), values.as_ptr().cast_mut()) != 0 }
+fn props<'a>(pairs: &'a [(&'a str, &'a str)]) -> Vec<(&'a [u8], &'a [u8])> {
+    pairs.iter().map(|(n, v)| (n.as_bytes(), v.as_bytes())).collect()
 }
 
-fn run_property(rp: &mut DocxRunProps, name: &CStr, names: &CStrv, values: &CStrv) -> bool {
-    // SAFETY: NULL styles; a DocxRunProps of the header's layout; a C
-    // string; NULL-ended vectors of C strings
-    unsafe { docx_run_property(null(), (rp as *mut DocxRunProps).cast(), name.as_ptr(), names.as_ptr().cast_mut(), values.as_ptr().cast_mut()) != 0 }
+fn para_property(pp: &mut DocxParaProps, name: &str, attrs: &[(&str, &str)]) -> bool {
+    docx_para_property(pp, name.as_bytes(), &props(attrs))
+}
+
+fn run_property(rp: &mut DocxRunProps, name: &str, attrs: &[(&str, &str)]) -> bool {
+    docx_run_property(None, rp, name.as_bytes(), &props(attrs))
 }
 
 fn styles_api() {
@@ -809,77 +671,55 @@ fn styles_api() {
     let theme = "<a:theme xmlns:a=\"urn:a\"><a:fontScheme><a:majorFont><a:latin typeface=\"Cambria\"/></a:majorFont>\
                  <a:minorFont><a:latin typeface=\"Calibri\"/></a:minorFont></a:fontScheme></a:theme>";
     let zip = styles_zip(Some(&xml), Some(theme), None);
-    // SAFETY: a live reader; C strings; the styles handed over
-    let st = unsafe { docx_styles_read(zip.cast(), c"styles.xml".as_ptr(), c"theme.xml".as_ptr()) };
+    let st = docx_styles_read(&zip, Some(b"styles.xml"), Some(b"theme.xml"));
 
     // A heading style without formatting of its own: Word's look
-    let mut r = run_props();
-    let mut p = para_props();
-    styles_run(st, Some("H2"), None, &mut r);
+    let r = styles_run(&st, Some("H2"), None);
     assert_eq!(r.size, 13.0);
-    assert!(r.bold != 0);
+    assert!(r.bold);
     assert_eq!(font(&r), Some("Calibri")); // the theme's minor font by default
-    run_clear(&mut r);
-    styles_para(st, "H2", &mut p);
+    let p = styles_para(&st, "H2");
     assert_eq!(p.outline, 2);
     // Title: large, not bold, no outline level
-    styles_run(st, Some("T"), None, &mut r);
+    let r = styles_run(&st, Some("T"), None);
     assert_eq!(r.size, 28.0);
-    assert!(r.bold == 0);
-    run_clear(&mut r);
-    styles_para(st, "T", &mut p);
+    assert!(!r.bold);
+    let p = styles_para(&st, "T");
     assert_eq!(p.outline, 0);
-    styles_para(st, "O", &mut p);
+    let p = styles_para(&st, "O");
     assert_eq!(p.outline, 4);
     // A basedOn cycle ends; the run style comes after the paragraph style
-    styles_run(st, Some("A"), None, &mut r);
-    assert!(r.bold != 0);
-    assert!(r.italic != 0);
-    run_clear(&mut r);
-    styles_run(st, Some("L0"), None, &mut r);
-    assert!(r.bold != 0);
-    assert!(r.italic == 0);
-    run_clear(&mut r);
+    let r = styles_run(&st, Some("A"), None);
+    assert!(r.bold);
+    assert!(r.italic);
+    let r = styles_run(&st, Some("L0"), None);
+    assert!(r.bold);
+    assert!(!r.italic);
     // Theme font by name; shading does not replace a highlight; table
     // properties are skipped
-    styles_run(st, None, Some("M"), &mut r);
+    let r = styles_run(&st, None, Some("M"));
     assert_eq!(font(&r), Some("Cambria"));
     assert_eq!(r.highlight, 0xFFFF00);
     assert_eq!(r.size, 0.0);
-    run_clear(&mut r);
-    // SAFETY: the styles and reader of ours
-    unsafe {
-        docx_styles_free(st);
-        zip_reader_free(zip);
-    }
 
     // Properties one by one
-    let names = CStrv::new(&["w:val"]);
-    let v20 = CStrv::new(&["20"]);
-    let v9 = CStrv::new(&["9"]);
-    let v0 = CStrv::new(&["0"]);
-    let none = CStrv::new(&["none"]);
-    let mut pp = para_props();
-    assert!(para_property(&mut pp, c"w:ilvl", &names, &v20));
+    let mut pp = DocxParaProps::default();
+    assert!(para_property(&mut pp, "w:ilvl", &[("w:val", "20")]));
     assert_eq!(pp.ilvl, 8);
-    assert!(para_property(&mut pp, c"w:outlineLvl", &names, &v9));
+    assert!(para_property(&mut pp, "w:outlineLvl", &[("w:val", "9")]));
     assert_eq!(pp.outline, 0);
-    assert!(!para_property(&mut pp, c"w:keepNext", &names, &v0));
-    let ind_names = CStrv::new(&["w:start", "w:hanging", "w:firstLine"]);
-    let ind_values = CStrv::new(&["720", "360", "100"]);
-    assert!(para_property(&mut pp, c"w:ind", &ind_names, &ind_values));
+    assert!(!para_property(&mut pp, "w:keepNext", &[("w:val", "0")]));
+    assert!(para_property(&mut pp, "w:ind", &[("w:start", "720"), ("w:hanging", "360"), ("w:firstLine", "100")]));
     assert_eq!(pp.left, 36.0);
     assert_eq!(pp.first, -18.0);
-    let mut rp = run_props();
-    run_clear(&mut rp);
-    assert!(run_property(&mut rp, c"w:u", &names, &none));
-    assert!(rp.underline == 0);
-    assert!(run_property(&mut rp, c"w:b", &names, &v0));
-    assert!(rp.bold == 0);
+    let mut rp = DocxRunProps::default();
+    assert!(run_property(&mut rp, "w:u", &[("w:val", "none")]));
+    assert!(!rp.underline);
+    assert!(run_property(&mut rp, "w:b", &[("w:val", "0")]));
+    assert!(!rp.bold);
     assert!(rp.set & DOCX_RP_BOLD != 0);
-    assert!(!run_property(&mut rp, c"w:sz", &names, &v0)); // not a size
+    assert!(!run_property(&mut rp, "w:sz", &[("w:val", "0")])); // not a size
     assert!(rp.set & DOCX_RP_SIZE == 0);
-    run_clear(&mut rp);
 }
 
 fn numbering_api() {
@@ -904,8 +744,7 @@ fn numbering_api() {
          </w:numbering>"
     );
     let zip = styles_zip(None, None, Some(numbering));
-    // SAFETY: a live reader; a C string; NULL styles; the numbering handed over
-    let num = unsafe { docx_numbering_read(zip.cast(), c"numbering.xml".as_ptr(), null()) };
+    let mut num = docx_numbering_read(&zip, Some(b"numbering.xml"), None);
     // Each call takes the next item; a level restarts after a higher one
     let items: [(c_int, c_int, Option<&str>); 12] = [
         (1, 0, Some("IV.")),
@@ -922,23 +761,14 @@ fn numbering_api() {
         (9, 0, None),
     ];
     for (i, &(id, lvl, label)) in items.iter().enumerate() {
-        let mut p = para_props();
-        let mut r = run_props();
-        run_clear(&mut r);
-        // SAFETY: live numbering; props of the header's layout; the label
-        // handed over
-        let got = unsafe { owned(docx_numbering_label(num, id, lvl, (&mut p as *mut DocxParaProps).cast(), (&mut r as *mut DocxRunProps).cast())) };
+        let mut p = DocxParaProps::default();
+        let mut r = DocxRunProps::default();
+        let got = docx_numbering_label(&mut num, id, lvl, &mut p, &mut r).map(|l| String::from_utf8(l).expect("UTF-8"));
         assert_eq!(got.as_deref(), label, "item {i}");
         if i == 0 {
             assert_eq!(p.left, 36.0);
             assert_eq!(p.first, -18.0);
             assert_eq!(font(&r), Some("Arial"));
         }
-        run_clear(&mut r);
-    }
-    // SAFETY: the numbering and reader of ours
-    unsafe {
-        docx_numbering_free(num);
-        zip_reader_free(zip);
     }
 }

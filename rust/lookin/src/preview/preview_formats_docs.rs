@@ -584,7 +584,14 @@ pub(super) unsafe fn build_ole(input: &PreviewInput, _cancellable: *mut c_void, 
 pub(super) unsafe fn build_document(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     if !is_opendocument(input) {
         let size = super::size_text(input.size);
-        return docx::docx_file_preview(input.path, input.name, size.ptr(), MAX_TEXT, (input.raw == 0) as Gboolean, input.zoom, error);
+        let (path, name) = (glib::cstr(input.path).unwrap_or_default(), glib::cstr(input.name).unwrap_or_default());
+        return match docx::docx_file_preview(path, name, glib::cstr(size.ptr()), MAX_TEXT, input.raw == 0, input.zoom) {
+            Ok(doc) => doc.into_raw(),
+            Err(e) => {
+                glib::set_gerror(error, e);
+                null_mut()
+            }
+        };
     }
     if input.raw == 0 {
         let size = super::size_text(input.size);

@@ -3,13 +3,15 @@
 //! defaults (styles.xml), the theme fonts (theme1.xml) and the list
 //! numbering with its labels (numbering.xml).
 
-use crate::formats::zip_xml::{zip_xml_attr, zip_xml_local, zip_xml_parse};
-use crate::glib::{self, cstr, GMarkupParser, Gboolean};
+#![forbid(unsafe_code)]
+
+use crate::formats::zip_reader::ZipReader;
+use crate::formats::zip_xml::{xml_attr, xml_local, zip_xml_read};
+use crate::glib::{self, MarkupFlow, MarkupHandler};
 use crate::office::doc_writer::{DocPara, DocRun};
-use crate::preview::preview_doc::{preview_color_parse, preview_symbol_text};
+use crate::preview::preview_doc::{color_parse, symbol_text};
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 16 * 1024 * 1024;
 const MAX_LEVELS: usize = 9;
@@ -17,14 +19,14 @@ const MAX_STYLE_CHAIN: usize = 16;
 const TWIPS_PER_PT: f64 = 20.0;
 const COLOR_NONE: u32 = 0xFFFF_FFFF; // DOC_COLOR_NONE
 
-pub(crate) const RP_BOLD: c_uint = 1 << 0;
+pub const RP_BOLD: c_uint = 1 << 0;
 const RP_ITALIC: c_uint = 1 << 1;
 const RP_UNDERLINE: c_uint = 1 << 2;
 const RP_STRIKE: c_uint = 1 << 3;
 const RP_CAPS: c_uint = 1 << 4;
 const RP_HIDDEN: c_uint = 1 << 5;
 const RP_VERT: c_uint = 1 << 6;
-pub(crate) const RP_SIZE: c_uint = 1 << 7;
+pub const RP_SIZE: c_uint = 1 << 7;
 const RP_COLOR: c_uint = 1 << 8;
 const RP_HIGHLIGHT: c_uint = 1 << 9;
 const RP_FONT: c_uint = 1 << 10;
@@ -35,8 +37,8 @@ const PP_RIGHT: c_uint = 1 << 2;
 const PP_FIRST: c_uint = 1 << 3;
 const PP_BEFORE: c_uint = 1 << 4;
 const PP_AFTER: c_uint = 1 << 5;
-pub(crate) const PP_NUM: c_uint = 1 << 6;
-pub(crate) const PP_LEVEL: c_uint = 1 << 7;
+pub const PP_NUM: c_uint = 1 << 6;
+pub const PP_LEVEL: c_uint = 1 << 7;
 const PP_PAGE_BREAK: c_uint = 1 << 8;
 const PP_OUTLINE: c_uint = 1 << 9;
 
@@ -46,71 +48,58 @@ const ALIGN_CENTER: c_int = 1;
 const ALIGN_RIGHT: c_int = 2;
 const ALIGN_JUSTIFY: c_int = 3;
 
-/// DocxRunProps (docx_styles.rs)
-#[repr(C)]
+/// Run properties: the set ones are flagged in set (RP_*)
+#[derive(Clone, Debug)]
 pub struct DocxRunProps {
-    pub(crate) set: c_uint,
-    pub(crate) bold: Gboolean,
-    pub(crate) italic: Gboolean,
-    pub(crate) underline: Gboolean,
-    pub(crate) strike: Gboolean,
-    pub(crate) caps: Gboolean,
-    pub(crate) hidden: Gboolean,
-    pub(crate) vert: c_int,
-    pub(crate) size: f64,
-    pub(crate) color: u32,
-    pub(crate) highlight: u32,
-    pub(crate) font: *mut c_char,
+    pub set: c_uint,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+    pub caps: bool,
+    pub hidden: bool,
+    pub vert: c_int,
+    pub size: f64,
+    pub color: u32,
+    pub highlight: u32,
+    pub font: Option<Vec<u8>>,
 }
 
-/// DocxParaProps (docx_styles.rs)
-#[repr(C)]
-#[derive(Clone, Copy)]
+impl Default for DocxRunProps {
+    /// Cleared properties (docx_run_props_clear())
+    fn default() -> DocxRunProps {
+        DocxRunProps { set: 0, bold: false, italic: false, underline: false, strike: false, caps: false, hidden: false, vert: 0, size: 0.0, color: COLOR_NONE, highlight: COLOR_NONE, font: None }
+    }
+}
+
+/// Paragraph properties: the set ones are flagged in set (PP_*)
+#[derive(Clone, Copy, Debug, Default)]
 pub struct DocxParaProps {
-    pub(crate) set: c_uint,
-    pub(crate) align: c_int,
-    pub(crate) left: f64,
-    pub(crate) right: f64,
-    pub(crate) first: f64,
-    pub(crate) before: f64,
-    pub(crate) after: f64,
-    pub(crate) num_id: c_int,
-    pub(crate) ilvl: c_int,
-    pub(crate) page_break_before: Gboolean,
-    pub(crate) outline: c_int,
+    pub set: c_uint,
+    pub align: c_int,
+    pub left: f64,
+    pub right: f64,
+    pub first: f64,
+    pub before: f64,
+    pub after: f64,
+    pub num_id: c_int,
+    pub ilvl: c_int,
+    pub page_break_before: bool,
+    pub outline: c_int,
 }
 
-type Names = *mut *const c_char;
-
-fn run_zero() -> DocxRunProps {
-    DocxRunProps { set: 0, bold: 0, italic: 0, underline: 0, strike: 0, caps: 0, hidden: 0, vert: 0, size: 0.0, color: 0, highlight: 0, font: null_mut() }
-}
-
-/// A cleared DocxRunProps (docx_run_props_clear() of zeroes)
-fn run_new() -> DocxRunProps {
-    DocxRunProps { color: COLOR_NONE, highlight: COLOR_NONE, ..run_zero() }
-}
-
-fn para_zero() -> DocxParaProps {
-    DocxParaProps { set: 0, align: 0, left: 0.0, right: 0.0, first: 0.0, before: 0.0, after: 0.0, num_id: 0, ilvl: 0, page_break_before: 0, outline: 0 }
-}
+/// The attributes of an element, by full name ("w:val")
+type Attrs<'a> = &'a [(&'a [u8], &'a [u8])];
 
 // ---- Attributes ----
 
-unsafe fn attr<'a>(names: Names, values: Names, key: &[u8]) -> Option<&'a [u8]> {
-    let mut i = 0;
-    while !(*names.add(i)).is_null() {
-        if cstr(*names.add(i)) == Some(key) {
-            return cstr(*values.add(i));
-        }
-        i += 1;
-    }
-    None
+fn attr<'a>(attrs: Attrs<'a>, key: &[u8]) -> Option<&'a [u8]> {
+    attrs.iter().find(|(n, _)| *n == key).map(|&(_, v)| v)
 }
 
 /// On/off property such as <w:b/> or <w:b w:val="0"/>
-unsafe fn attr_on(names: Names, values: Names) -> bool {
-    !matches!(attr(names, values, b"w:val"), Some(b"0" | b"false" | b"off"))
+fn attr_on(attrs: Attrs) -> bool {
+    !matches!(attr(attrs, b"w:val"), Some(b"0" | b"false" | b"off"))
 }
 
 /// CLAMP() of C (NaN stays NaN)
@@ -124,8 +113,8 @@ fn clamp_f(x: f64, lo: f64, hi: f64) -> f64 {
     }
 }
 
-unsafe fn attr_number(names: Names, values: Names, key: &[u8]) -> Option<f64> {
-    let v = attr(names, values, key).filter(|v| !v.is_empty())?;
+fn attr_number(attrs: Attrs, key: &[u8]) -> Option<f64> {
+    let v = attr(attrs, key).filter(|v| !v.is_empty())?;
     let (n, used) = glib::ascii_strtod(v);
     if used == 0 {
         return None;
@@ -134,23 +123,14 @@ unsafe fn attr_number(names: Names, values: Names, key: &[u8]) -> Option<f64> {
 }
 
 /// Twips attribute in points
-unsafe fn attr_twips(names: Names, values: Names, key: &[u8]) -> Option<f64> {
-    attr_number(names, values, key).map(|v| v / TWIPS_PER_PT)
+fn attr_twips(attrs: Attrs, key: &[u8]) -> Option<f64> {
+    attr_number(attrs, key).map(|v| v / TWIPS_PER_PT)
 }
 
 // ---- Properties ----
 
-/// # Safety
-/// `p` is a DocxRunProps
-pub unsafe extern "C" fn docx_run_props_clear(p: *mut DocxRunProps) {
-    glib::g_free((*p).font.cast());
-    *p = run_new();
-}
-
-/// # Safety
-/// `dst` and `src` are DocxRunProps
-pub unsafe extern "C" fn docx_run_props_merge(dst: *mut DocxRunProps, src: *const DocxRunProps) {
-    let (d, src) = (&mut *dst, &*src);
+/// The properties src sets, over d
+pub fn docx_run_props_merge(d: &mut DocxRunProps, src: &DocxRunProps) {
     let s = src.set;
     if s & RP_BOLD != 0 {
         d.bold = src.bold;
@@ -183,16 +163,13 @@ pub unsafe extern "C" fn docx_run_props_merge(dst: *mut DocxRunProps, src: *cons
         d.highlight = src.highlight;
     }
     if s & RP_FONT != 0 {
-        glib::g_free(d.font.cast());
-        d.font = cstr(src.font).map_or(null_mut(), glib::strdup);
+        d.font = src.font.clone();
     }
     d.set |= s;
 }
 
-/// # Safety
-/// `dst` and `src` are DocxParaProps
-pub unsafe extern "C" fn docx_para_props_merge(dst: *mut DocxParaProps, src: *const DocxParaProps) {
-    let (d, src) = (&mut *dst, &*src);
+/// The properties src sets, over d
+pub fn docx_para_props_merge(d: &mut DocxParaProps, src: &DocxParaProps) {
     let s = src.set;
     if s & PP_ALIGN != 0 {
         d.align = src.align;
@@ -228,18 +205,15 @@ pub unsafe extern "C" fn docx_para_props_merge(dst: *mut DocxParaProps, src: *co
 }
 
 /// The run format of properties
-///
-/// # Safety
-/// `p.font` is NULL or a C string
-pub unsafe fn docx_run_props_to_run(p: &DocxRunProps) -> DocRun {
+pub fn docx_run_props_to_run(p: &DocxRunProps) -> DocRun {
     let mut r = DocRun::plain();
-    r.font = cstr(p.font).map(<[u8]>::to_vec);
+    r.font = p.font.clone();
     r.size = p.size;
-    r.bold = p.bold != 0;
-    r.italic = p.italic != 0;
-    r.underline = p.underline != 0;
-    r.strike = p.strike != 0;
-    r.caps = p.caps != 0;
+    r.bold = p.bold;
+    r.italic = p.italic;
+    r.underline = p.underline;
+    r.strike = p.strike;
+    r.caps = p.caps;
     r.vert = p.vert;
     r.color = p.color;
     r.highlight = p.highlight;
@@ -282,14 +256,6 @@ fn highlight_color(name: &[u8]) -> Option<u32> {
     COLORS.iter().find(|c| c.0 == name).map(|c| c.1)
 }
 
-/// preview_color_parse() of bytes
-fn color_parse(text: &[u8]) -> Option<u32> {
-    let c = glib::cstring(text);
-    let mut rgb = 0u32;
-    // SAFETY: c is a C string
-    (unsafe { preview_color_parse(c.as_ptr(), &mut rgb) } != 0).then_some(rgb)
-}
-
 // ---- Styles and theme ----
 
 struct Style {
@@ -300,14 +266,7 @@ struct Style {
     ppr: DocxParaProps,
 }
 
-impl Drop for Style {
-    fn drop(&mut self) {
-        // SAFETY: the font is NULL or a string of ours
-        unsafe { glib::g_free(self.rpr.font.cast()) };
-    }
-}
-
-/// DocxStyles (opaque in C)
+/// The styles of a document, its defaults and theme fonts
 pub struct DocxStyles {
     styles: HashMap<Vec<u8>, Style>,
     default_para: Option<Vec<u8>>,
@@ -317,13 +276,6 @@ pub struct DocxStyles {
     minor_font: Option<Vec<u8>>,
 }
 
-impl Drop for DocxStyles {
-    fn drop(&mut self) {
-        // SAFETY: as Style
-        unsafe { glib::g_free(self.rpr.font.cast()) };
-    }
-}
-
 /// The theme fonts (major, minor) a w:rFonts may name
 type Fonts<'a> = Option<(Option<&'a [u8]>, Option<&'a [u8]>)>;
 
@@ -331,9 +283,9 @@ fn fonts_of(s: Option<&DocxStyles>) -> Fonts<'_> {
     s.map(|s| (s.major_font.as_deref(), s.minor_font.as_deref()))
 }
 
-unsafe fn run_property(fonts: Fonts, p: &mut DocxRunProps, name: &[u8], names: Names, values: Names) -> bool {
-    let val = attr(names, values, b"w:val");
-    let on = attr_on(names, values) as Gboolean;
+fn run_property(fonts: Fonts, p: &mut DocxRunProps, name: &[u8], attrs: Attrs) -> bool {
+    let val = attr(attrs, b"w:val");
+    let on = attr_on(attrs);
     match name {
         b"w:b" => {
             p.bold = on;
@@ -344,7 +296,7 @@ unsafe fn run_property(fonts: Fonts, p: &mut DocxRunProps, name: &[u8], names: N
             p.set |= RP_ITALIC;
         }
         b"w:u" => {
-            p.underline = (val != Some(b"none")) as Gboolean;
+            p.underline = val != Some(b"none");
             p.set |= RP_UNDERLINE;
         }
         b"w:strike" | b"w:dstrike" => {
@@ -367,8 +319,8 @@ unsafe fn run_property(fonts: Fonts, p: &mut DocxRunProps, name: &[u8], names: N
             };
             p.set |= RP_VERT;
         }
-        b"w:sz" if attr_number(names, values, b"w:val").is_some_and(|n| n > 0.0) => {
-            p.size = attr_number(names, values, b"w:val").unwrap_or_default() / 2.0;
+        b"w:sz" if attr_number(attrs, b"w:val").is_some_and(|n| n > 0.0) => {
+            p.size = attr_number(attrs, b"w:val").unwrap_or_default() / 2.0;
             p.set |= RP_SIZE;
         }
         b"w:color" if val.is_some() => {
@@ -380,7 +332,7 @@ unsafe fn run_property(fonts: Fonts, p: &mut DocxRunProps, name: &[u8], names: N
             p.set |= RP_HIGHLIGHT;
         }
         b"w:shd" => {
-            if let Some(rgb) = attr(names, values, b"w:fill").and_then(color_parse) {
+            if let Some(rgb) = attr(attrs, b"w:fill").and_then(color_parse) {
                 if p.set & RP_HIGHLIGHT == 0 {
                     p.highlight = rgb;
                     p.set |= RP_HIGHLIGHT;
@@ -388,14 +340,13 @@ unsafe fn run_property(fonts: Fonts, p: &mut DocxRunProps, name: &[u8], names: N
             }
         }
         b"w:rFonts" => {
-            let mut font = attr(names, values, b"w:ascii").or_else(|| attr(names, values, b"w:hAnsi"));
-            let theme = attr(names, values, b"w:asciiTheme");
+            let mut font = attr(attrs, b"w:ascii").or_else(|| attr(attrs, b"w:hAnsi"));
+            let theme = attr(attrs, b"w:asciiTheme");
             if let (None, Some(theme), Some((major, minor))) = (font, theme, fonts) {
                 font = if theme.starts_with(b"major") { major } else { minor };
             }
             if let Some(f) = font.filter(|f| !f.is_empty()) {
-                glib::g_free(p.font.cast());
-                p.font = glib::strdup(f);
+                p.font = Some(f.to_vec());
                 p.set |= RP_FONT;
             }
         }
@@ -404,9 +355,9 @@ unsafe fn run_property(fonts: Fonts, p: &mut DocxRunProps, name: &[u8], names: N
     true
 }
 
-unsafe fn para_property(p: &mut DocxParaProps, name: &[u8], names: Names, values: Names) -> bool {
-    let val = attr(names, values, b"w:val");
-    let number = || attr_number(names, values, b"w:val");
+fn para_property(p: &mut DocxParaProps, name: &[u8], attrs: Attrs) -> bool {
+    let val = attr(attrs, b"w:val");
+    let number = || attr_number(attrs, b"w:val");
     match name {
         b"w:jc" if val.is_some() => {
             p.align = match val.unwrap_or_default() {
@@ -418,30 +369,30 @@ unsafe fn para_property(p: &mut DocxParaProps, name: &[u8], names: Names, values
             p.set |= PP_ALIGN;
         }
         b"w:ind" => {
-            if let Some(n) = attr_twips(names, values, b"w:left").or_else(|| attr_twips(names, values, b"w:start")) {
+            if let Some(n) = attr_twips(attrs, b"w:left").or_else(|| attr_twips(attrs, b"w:start")) {
                 p.left = n;
                 p.set |= PP_LEFT;
             }
-            if let Some(n) = attr_twips(names, values, b"w:right").or_else(|| attr_twips(names, values, b"w:end")) {
+            if let Some(n) = attr_twips(attrs, b"w:right").or_else(|| attr_twips(attrs, b"w:end")) {
                 p.right = n;
                 p.set |= PP_RIGHT;
             }
-            if let Some(n) = attr_twips(names, values, b"w:hanging") {
+            if let Some(n) = attr_twips(attrs, b"w:hanging") {
                 // black_box: LLVM would fold -(x / 20) into x / -20, which keeps
                 // the sign of a NaN (C flips it)
                 p.first = -std::hint::black_box(n);
                 p.set |= PP_FIRST;
-            } else if let Some(n) = attr_twips(names, values, b"w:firstLine") {
+            } else if let Some(n) = attr_twips(attrs, b"w:firstLine") {
                 p.first = n;
                 p.set |= PP_FIRST;
             }
         }
         b"w:spacing" => {
-            if let Some(n) = attr_twips(names, values, b"w:before") {
+            if let Some(n) = attr_twips(attrs, b"w:before") {
                 p.before = n;
                 p.set |= PP_BEFORE;
             }
-            if let Some(n) = attr_twips(names, values, b"w:after") {
+            if let Some(n) = attr_twips(attrs, b"w:after") {
                 p.after = n;
                 p.set |= PP_AFTER;
             }
@@ -455,7 +406,7 @@ unsafe fn para_property(p: &mut DocxParaProps, name: &[u8], names: Names, values
             p.set |= PP_LEVEL;
         }
         b"w:pageBreakBefore" => {
-            p.page_break_before = attr_on(names, values) as Gboolean;
+            p.page_break_before = attr_on(attrs);
             p.set |= PP_PAGE_BREAK;
         }
         b"w:outlineLvl" if number().is_some() => {
@@ -469,18 +420,15 @@ unsafe fn para_property(p: &mut DocxParaProps, name: &[u8], names: Names, values
     true
 }
 
-/// # Safety
-/// `styles` is NULL or a DocxStyles; `p` a DocxRunProps; the others the
-/// arguments of a GMarkup start element
-pub unsafe extern "C" fn docx_run_property(styles: *const c_void, p: *mut DocxRunProps, name: *const c_char, names: Names, values: Names) -> Gboolean {
-    run_property(fonts_of(styles.cast::<DocxStyles>().as_ref()), &mut *p, cstr(name).unwrap_or_default(), names, values) as Gboolean
+/// A run property element (w:b, w:sz...) into p: FALSE if it is none
+pub fn docx_run_property(styles: Option<&DocxStyles>, p: &mut DocxRunProps, name: &[u8], attrs: Attrs) -> bool {
+    run_property(fonts_of(styles), p, name, attrs)
 }
 
-/// # Safety
-/// `p` is a DocxParaProps; the others the arguments of a GMarkup start
-/// element
-pub unsafe extern "C" fn docx_para_property(p: *mut DocxParaProps, name: *const c_char, names: Names, values: Names) -> Gboolean {
-    para_property(&mut *p, cstr(name).unwrap_or_default(), names, values) as Gboolean
+/// A paragraph property element (w:jc, w:ind...) into p: FALSE if it is
+/// none
+pub fn docx_para_property(p: &mut DocxParaProps, name: &[u8], attrs: Attrs) -> bool {
+    para_property(p, name, attrs)
 }
 
 struct StylesParse<'a> {
@@ -494,66 +442,85 @@ struct StylesParse<'a> {
     skip: c_int,
 }
 
-unsafe extern "C" fn styles_start(_ctx: *mut c_void, name: *const c_char, names: Names, values: Names, data: *mut c_void, _error: *mut *mut c_void) {
-    let sp = &mut *data.cast::<StylesParse>();
-    let name = cstr(name).unwrap_or_default();
-    if sp.skip > 0 || matches!(name, b"w:tblStylePr" | b"w:tblPr" | b"w:trPr" | b"w:tcPr") {
-        sp.skip += 1;
-        return;
+impl MarkupHandler for StylesParse<'_> {
+    fn start(&mut self, name: &[u8], attrs: Attrs) -> MarkupFlow {
+        let sp = self;
+        if sp.skip > 0 || matches!(name, b"w:tblStylePr" | b"w:tblPr" | b"w:trPr" | b"w:tcPr") {
+            sp.skip += 1;
+            return MarkupFlow::Go;
+        }
+        let cur_set = sp.cur.is_some();
+        if name == b"w:rPrDefault" {
+            sp.in_rpr_default = true;
+        } else if name == b"w:pPrDefault" {
+            sp.in_ppr_default = true;
+        } else if name == b"w:style" {
+            sp.cur = None;
+            if let Some(id) = attr(attrs, b"w:styleId") {
+                let st = Style { based_on: None, heading: 0, rpr: DocxRunProps::default(), ppr: DocxParaProps::default() };
+                sp.styles.styles.insert(id.to_vec(), st);
+                sp.cur = Some(id.to_vec());
+                if attr(attrs, b"w:type") == Some(b"paragraph") && attr(attrs, b"w:default") == Some(b"1") && sp.styles.default_para.is_none() {
+                    sp.styles.default_para = Some(id.to_vec());
+                }
+            }
+        } else if name == b"w:name" && cur_set {
+            let st = sp.cur_style();
+            let v = attr(attrs, b"w:val");
+            if v.unwrap_or_default().eq_ignore_ascii_case(b"title") {
+                st.heading = 10;
+            } else if let Some(v) = v.filter(|v| v.len() >= 8 && v[..8].eq_ignore_ascii_case(b"heading ")) {
+                if let Some(&d @ b'1'..=b'9') = v.get(8) {
+                    st.heading = (d - b'0') as c_int;
+                }
+            }
+        } else if sp.in_ppr && cur_set && name == b"w:outlineLvl" {
+            let lvl = attr(attrs, b"w:val").map_or(9, |v| glib::ascii_strtoll(v).0 as c_int);
+            let st = sp.cur_style();
+            if st.heading == 0 && (0..9).contains(&lvl) {
+                st.heading = lvl + 1;
+            }
+        } else if name == b"w:basedOn" && cur_set {
+            let v = attr(attrs, b"w:val").map(|v| v.to_vec());
+            sp.cur_style().based_on = v;
+        } else if name == b"w:pPr" {
+            sp.in_ppr = true;
+        } else if name == b"w:rPr" {
+            sp.in_rpr = true;
+        } else if sp.in_rpr {
+            let DocxStyles { styles, rpr, major_font, minor_font, .. } = &mut *sp.styles;
+            let fonts = Some((major_font.as_deref(), minor_font.as_deref()));
+            if let Some(id) = &sp.cur {
+                let st = styles.get_mut(id).expect("the current style is in the table");
+                run_property(fonts, &mut st.rpr, name, attrs);
+            } else if sp.in_rpr_default {
+                run_property(fonts, rpr, name, attrs);
+            }
+        } else if sp.in_ppr {
+            if cur_set {
+                para_property(&mut sp.cur_style().ppr, name, attrs);
+            } else if sp.in_ppr_default {
+                para_property(&mut sp.styles.ppr, name, attrs);
+            }
+        }
+        MarkupFlow::Go
     }
-    let cur_set = sp.cur.is_some();
-    if name == b"w:rPrDefault" {
-        sp.in_rpr_default = true;
-    } else if name == b"w:pPrDefault" {
-        sp.in_ppr_default = true;
-    } else if name == b"w:style" {
-        sp.cur = None;
-        if let Some(id) = attr(names, values, b"w:styleId") {
-            let st = Style { based_on: None, heading: 0, rpr: run_new(), ppr: para_zero() };
-            sp.styles.styles.insert(id.to_vec(), st);
-            sp.cur = Some(id.to_vec());
-            if attr(names, values, b"w:type") == Some(b"paragraph") && attr(names, values, b"w:default") == Some(b"1") && sp.styles.default_para.is_none() {
-                sp.styles.default_para = Some(id.to_vec());
-            }
+
+    fn end(&mut self, name: &[u8]) -> MarkupFlow {
+        let sp = self;
+        if sp.skip > 0 {
+            sp.skip -= 1;
+            return MarkupFlow::Go;
         }
-    } else if name == b"w:name" && cur_set {
-        let st = sp.cur_style();
-        let v = attr(names, values, b"w:val");
-        if v.unwrap_or_default().eq_ignore_ascii_case(b"title") {
-            st.heading = 10;
-        } else if let Some(v) = v.filter(|v| v.len() >= 8 && v[..8].eq_ignore_ascii_case(b"heading ")) {
-            if let Some(&d @ b'1'..=b'9') = v.get(8) {
-                st.heading = (d - b'0') as c_int;
-            }
+        match name {
+            b"w:style" => sp.cur = None,
+            b"w:rPrDefault" => sp.in_rpr_default = false,
+            b"w:pPrDefault" => sp.in_ppr_default = false,
+            b"w:pPr" => sp.in_ppr = false,
+            b"w:rPr" => sp.in_rpr = false,
+            _ => {}
         }
-    } else if sp.in_ppr && cur_set && name == b"w:outlineLvl" {
-        let lvl = attr(names, values, b"w:val").map_or(9, |v| glib::ascii_strtoll(v).0 as c_int);
-        let st = sp.cur_style();
-        if st.heading == 0 && (0..9).contains(&lvl) {
-            st.heading = lvl + 1;
-        }
-    } else if name == b"w:basedOn" && cur_set {
-        let v = attr(names, values, b"w:val").map(|v| v.to_vec());
-        sp.cur_style().based_on = v;
-    } else if name == b"w:pPr" {
-        sp.in_ppr = true;
-    } else if name == b"w:rPr" {
-        sp.in_rpr = true;
-    } else if sp.in_rpr {
-        let DocxStyles { styles, rpr, major_font, minor_font, .. } = &mut *sp.styles;
-        let fonts = Some((major_font.as_deref(), minor_font.as_deref()));
-        if let Some(id) = &sp.cur {
-            let st = styles.get_mut(id).expect("the current style is in the table");
-            run_property(fonts, &mut st.rpr, name, names, values);
-        } else if sp.in_rpr_default {
-            run_property(fonts, rpr, name, names, values);
-        }
-    } else if sp.in_ppr {
-        if cur_set {
-            para_property(&mut sp.cur_style().ppr, name, names, values);
-        } else if sp.in_ppr_default {
-            para_property(&mut sp.styles.ppr, name, names, values);
-        }
+        MarkupFlow::Go
     }
 }
 
@@ -564,84 +531,59 @@ impl StylesParse<'_> {
     }
 }
 
-unsafe extern "C" fn styles_end(_ctx: *mut c_void, name: *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let sp = &mut *data.cast::<StylesParse>();
-    if sp.skip > 0 {
-        sp.skip -= 1;
-        return;
-    }
-    match cstr(name).unwrap_or_default() {
-        b"w:style" => sp.cur = None,
-        b"w:rPrDefault" => sp.in_rpr_default = false,
-        b"w:pPrDefault" => sp.in_ppr_default = false,
-        b"w:pPr" => sp.in_ppr = false,
-        b"w:rPr" => sp.in_rpr = false,
-        _ => {}
-    }
-}
-
-static STYLES_PARSER: GMarkupParser = GMarkupParser { start_element: Some(styles_start), end_element: Some(styles_end), ..GMarkupParser::NONE };
-
 struct ThemeParse<'a> {
     styles: &'a mut DocxStyles,
     /// 1 major, 2 minor, 0 elsewhere
     in_major: c_int,
 }
 
-unsafe extern "C" fn theme_start(_ctx: *mut c_void, name: *const c_char, names: Names, values: Names, data: *mut c_void, _error: *mut *mut c_void) {
-    let tp = &mut *data.cast::<ThemeParse>();
-    let local = cstr(zip_xml_local(name)).unwrap_or_default();
-    if local == b"majorFont" {
-        tp.in_major = 1;
-    } else if local == b"minorFont" {
-        tp.in_major = 2;
-    } else if local == b"latin" && tp.in_major > 0 {
-        let face = cstr(zip_xml_attr(names, values, c"typeface".as_ptr()));
-        let slot = if tp.in_major == 1 { &mut tp.styles.major_font } else { &mut tp.styles.minor_font };
-        if let Some(f) = face.filter(|f| !f.is_empty()) {
-            if slot.is_none() {
-                *slot = Some(f.to_vec());
+impl MarkupHandler for ThemeParse<'_> {
+    fn start(&mut self, name: &[u8], attrs: Attrs) -> MarkupFlow {
+        let tp = self;
+        let local = xml_local(name);
+        if local == b"majorFont" {
+            tp.in_major = 1;
+        } else if local == b"minorFont" {
+            tp.in_major = 2;
+        } else if local == b"latin" && tp.in_major > 0 {
+            let face = xml_attr(attrs, b"typeface");
+            let slot = if tp.in_major == 1 { &mut tp.styles.major_font } else { &mut tp.styles.minor_font };
+            if let Some(f) = face.filter(|f| !f.is_empty()) {
+                if slot.is_none() {
+                    *slot = Some(f.to_vec());
+                }
             }
         }
+        MarkupFlow::Go
+    }
+
+    fn end(&mut self, name: &[u8]) -> MarkupFlow {
+        let local = xml_local(name);
+        if local == b"majorFont" || local == b"minorFont" {
+            self.in_major = 0;
+        }
+        MarkupFlow::Go
     }
 }
 
-unsafe extern "C" fn theme_end(_ctx: *mut c_void, name: *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let local = cstr(zip_xml_local(name)).unwrap_or_default();
-    if local == b"majorFont" || local == b"minorFont" {
-        (*data.cast::<ThemeParse>()).in_major = 0;
-    }
-}
-
-static THEME_PARSER: GMarkupParser = GMarkupParser { start_element: Some(theme_start), end_element: Some(theme_end), ..GMarkupParser::NONE };
-
-/// # Safety
-/// `zip` is a ZipReader; the parts NULL or C strings
-pub unsafe extern "C" fn docx_styles_read(zip: *mut c_void, styles_part: *const c_char, theme_part: *const c_char) -> *mut c_void {
-    let mut s = Box::new(DocxStyles { styles: HashMap::new(), default_para: None, rpr: run_new(), ppr: para_zero(), major_font: None, minor_font: None });
-    if !theme_part.is_null() {
+/// The styles and theme fonts of a document (parts None or missing: none)
+pub fn docx_styles_read(zip: &ZipReader, styles_part: Option<&[u8]>, theme_part: Option<&[u8]>) -> DocxStyles {
+    let mut s = DocxStyles { styles: HashMap::new(), default_para: None, rpr: DocxRunProps::default(), ppr: DocxParaProps::default(), major_font: None, minor_font: None };
+    if let Some(part) = theme_part {
         let mut tp = ThemeParse { styles: &mut s, in_major: 0 };
-        zip_xml_parse(zip, theme_part, MAX_PART, 1, &THEME_PARSER, (&mut tp as *mut ThemeParse).cast(), null_mut());
+        let _ = zip_xml_read(zip, part, MAX_PART, true, &mut tp);
     }
-    if !styles_part.is_null() {
+    if let Some(part) = styles_part {
         let mut sp = StylesParse { styles: &mut s, cur: None, in_rpr_default: false, in_ppr_default: false, in_ppr: false, in_rpr: false, skip: 0 };
-        zip_xml_parse(zip, styles_part, MAX_PART, 1, &STYLES_PARSER, (&mut sp as *mut StylesParse).cast(), null_mut());
+        let _ = zip_xml_read(zip, part, MAX_PART, true, &mut sp);
     }
     if s.rpr.set & RP_FONT == 0 {
         if let Some(f) = &s.minor_font {
-            s.rpr.font = glib::strdup(f);
+            s.rpr.font = Some(f.clone());
             s.rpr.set |= RP_FONT;
         }
     }
-    Box::into_raw(s).cast()
-}
-
-/// # Safety
-/// `s` is NULL or a DocxStyles of docx_styles_read()
-pub unsafe extern "C" fn docx_styles_free(s: *mut c_void) {
-    if !s.is_null() {
-        drop(Box::from_raw(s.cast::<DocxStyles>()));
-    }
+    s
 }
 
 /// Styles from the base of the chain to id itself
@@ -655,18 +597,14 @@ fn style_chain<'a>(s: &'a DocxStyles, id: Option<&[u8]>) -> Vec<&'a Style> {
     chain
 }
 
-/// # Safety
-/// `styles` is a DocxStyles; `para_style` NULL or a C string; `out` a
-/// DocxParaProps
-pub unsafe extern "C" fn docx_styles_para(styles: *const c_void, para_style: *const c_char, out: *mut DocxParaProps) {
-    let s = &*styles.cast::<DocxStyles>();
-    let out = &mut *out;
-    *out = para_zero();
-    docx_para_props_merge(out, &s.ppr);
-    let id = cstr(para_style).or(s.default_para.as_deref());
+/// The paragraph properties of a paragraph style (None: the default one)
+pub fn docx_styles_para(s: &DocxStyles, para_style: Option<&[u8]>) -> DocxParaProps {
+    let mut out = DocxParaProps::default();
+    docx_para_props_merge(&mut out, &s.ppr);
+    let id = para_style.or(s.default_para.as_deref());
     let mut heading = 0;
     for st in style_chain(s, id) {
-        docx_para_props_merge(out, &st.ppr);
+        docx_para_props_merge(&mut out, &st.ppr);
         if st.heading > 0 {
             heading = st.heading;
         }
@@ -676,23 +614,21 @@ pub unsafe extern "C" fn docx_styles_para(styles: *const c_void, para_style: *co
         out.outline = heading;
         out.set |= PP_OUTLINE;
     }
+    out
 }
 
-/// # Safety
-/// `styles` is a DocxStyles; the styles NULL or C strings; `out` a
-/// DocxRunProps (overwritten)
-pub unsafe extern "C" fn docx_styles_run(styles: *const c_void, para_style: *const c_char, run_style: *const c_char, out: *mut DocxRunProps) {
+/// The run properties of a paragraph style (None: the default one) and
+/// a run style
+pub fn docx_styles_run(s: &DocxStyles, para_style: Option<&[u8]>, run_style: Option<&[u8]>) -> DocxRunProps {
     const SIZES: [f64; 11] = [0.0, 16.0, 13.0, 12.0, 11.0, 11.0, 11.0, 11.0, 11.0, 11.0, 28.0];
-    let s = &*styles.cast::<DocxStyles>();
-    std::ptr::write(out, run_new());
-    let out = &mut *out;
-    docx_run_props_merge(out, &s.rpr);
-    let ids = [cstr(para_style).or(s.default_para.as_deref()), cstr(run_style)];
+    let mut out = DocxRunProps::default();
+    docx_run_props_merge(&mut out, &s.rpr);
+    let ids = [para_style.or(s.default_para.as_deref()), run_style];
     for (k, id) in ids.into_iter().enumerate() {
         let mut styled = 0;
         let mut heading = 0;
         for st in style_chain(s, id) {
-            docx_run_props_merge(out, &st.rpr);
+            docx_run_props_merge(&mut out, &st.rpr);
             styled |= st.rpr.set;
             if st.heading > 0 {
                 heading = st.heading;
@@ -702,10 +638,11 @@ pub unsafe extern "C" fn docx_styles_run(styles: *const c_void, para_style: *con
         if k == 0 && heading > 0 && styled & (RP_SIZE | RP_BOLD) == 0 {
             let size = SIZES[heading as usize];
             out.size = if size > out.size { size } else { out.size };
-            out.bold = (heading <= 9) as Gboolean;
+            out.bold = heading <= 9;
             out.set |= RP_SIZE | RP_BOLD;
         }
     }
+    out
 }
 
 // ---- Numbering ----
@@ -720,13 +657,6 @@ struct Level {
     rpr: DocxRunProps,
 }
 
-impl Drop for Level {
-    fn drop(&mut self) {
-        // SAFETY: as Style
-        unsafe { glib::g_free(self.rpr.font.cast()) };
-    }
-}
-
 struct AbstractNum {
     levels: [Level; MAX_LEVELS],
 }
@@ -739,7 +669,7 @@ struct Num {
     counts: [c_int; MAX_LEVELS],
 }
 
-/// DocxNumbering (opaque in C)
+/// The list numbering of a document, with the items counted so far
 pub struct DocxNumbering {
     /// abstractNumId + 1 -> levels
     abstracts: HashMap<c_int, AbstractNum>,
@@ -759,96 +689,88 @@ struct NumParse<'a> {
 }
 
 /// A level index of an attribute, -1 when absent or out of range
-unsafe fn level_attr(names: Names, values: Names, key: &[u8]) -> c_int {
-    match attr_number(names, values, key) {
+fn level_attr(attrs: Attrs, key: &[u8]) -> c_int {
+    match attr_number(attrs, key) {
         Some(n) if n >= 0.0 && n < MAX_LEVELS as f64 => glib::c_int_of(n),
         _ => -1,
     }
 }
 
-unsafe extern "C" fn num_start(_ctx: *mut c_void, name: *const c_char, names: Names, values: Names, data: *mut c_void, _error: *mut *mut c_void) {
-    let np = &mut *data.cast::<NumParse>();
-    let name = cstr(name).unwrap_or_default();
-    let val = attr(names, values, b"w:val");
-    let number = |key: &[u8]| attr_number(names, values, key);
-    if name == b"w:abstractNum" {
-        np.abs = None;
-        np.lvl = -1;
-        if let Some(n) = number(b"w:abstractNumId") {
-            let key = glib::c_int_of(n).wrapping_add(1);
-            let levels = std::array::from_fn(|_| Level { start: 1, format: None, text: None, ppr: para_zero(), rpr: run_new() });
-            np.num.abstracts.insert(key, AbstractNum { levels });
-            np.abs = Some(key);
+impl MarkupHandler for NumParse<'_> {
+    fn start(&mut self, name: &[u8], attrs: Attrs) -> MarkupFlow {
+        let np = self;
+        let val = attr(attrs, b"w:val");
+        let number = |key: &[u8]| attr_number(attrs, key);
+        if name == b"w:abstractNum" {
+            np.abs = None;
+            np.lvl = -1;
+            if let Some(n) = number(b"w:abstractNumId") {
+                let key = glib::c_int_of(n).wrapping_add(1);
+                let levels = std::array::from_fn(|_| Level { start: 1, format: None, text: None, ppr: DocxParaProps::default(), rpr: DocxRunProps::default() });
+                np.num.abstracts.insert(key, AbstractNum { levels });
+                np.abs = Some(key);
+            }
+        } else if np.abs.is_some() && name == b"w:lvl" {
+            np.lvl = level_attr(attrs, b"w:ilvl");
+        } else if let (Some(key), true) = (np.abs, np.lvl >= 0) {
+            let fonts = fonts_of(np.styles);
+            let l = &mut np.num.abstracts.get_mut(&key).expect("the current abstract is in the table").levels[np.lvl as usize];
+            if name == b"w:pPr" {
+                np.in_ppr = true;
+            } else if name == b"w:rPr" {
+                np.in_rpr = true;
+            } else if np.in_ppr {
+                para_property(&mut l.ppr, name, attrs);
+            } else if np.in_rpr {
+                run_property(fonts, &mut l.rpr, name, attrs);
+            } else if name == b"w:start" && number(b"w:val").is_some() {
+                l.start = glib::c_int_of(number(b"w:val").unwrap_or_default());
+            } else if name == b"w:numFmt" && val.is_some() {
+                l.format = val.map(|v| v.to_vec());
+            } else if name == b"w:lvlText" && val.is_some() {
+                l.text = val.map(|v| v.to_vec());
+            }
+        } else if name == b"w:num" && number(b"w:numId").is_some() {
+            let key = glib::c_int_of(number(b"w:numId").unwrap_or_default());
+            np.num.nums.insert(key, Num { abstract_id: -1, start_override: [-1; MAX_LEVELS], counts: [0; MAX_LEVELS] });
+            np.cur_num = Some(key);
+        } else if let Some(key) = np.cur_num {
+            let n = np.num.nums.get_mut(&key).expect("the current num is in the table");
+            if name == b"w:abstractNumId" && number(b"w:val").is_some() {
+                n.abstract_id = glib::c_int_of(number(b"w:val").unwrap_or_default());
+            } else if name == b"w:lvlOverride" {
+                np.override_lvl = level_attr(attrs, b"w:ilvl");
+            } else if np.override_lvl >= 0 && name == b"w:startOverride" && number(b"w:val").is_some() {
+                n.start_override[np.override_lvl as usize] = glib::c_int_of(number(b"w:val").unwrap_or_default());
+            }
         }
-    } else if np.abs.is_some() && name == b"w:lvl" {
-        np.lvl = level_attr(names, values, b"w:ilvl");
-    } else if let (Some(key), true) = (np.abs, np.lvl >= 0) {
-        let fonts = fonts_of(np.styles);
-        let l = &mut np.num.abstracts.get_mut(&key).expect("the current abstract is in the table").levels[np.lvl as usize];
-        if name == b"w:pPr" {
-            np.in_ppr = true;
-        } else if name == b"w:rPr" {
-            np.in_rpr = true;
-        } else if np.in_ppr {
-            para_property(&mut l.ppr, name, names, values);
-        } else if np.in_rpr {
-            run_property(fonts, &mut l.rpr, name, names, values);
-        } else if name == b"w:start" && number(b"w:val").is_some() {
-            l.start = glib::c_int_of(number(b"w:val").unwrap_or_default());
-        } else if name == b"w:numFmt" && val.is_some() {
-            l.format = val.map(|v| v.to_vec());
-        } else if name == b"w:lvlText" && val.is_some() {
-            l.text = val.map(|v| v.to_vec());
+        MarkupFlow::Go
+    }
+
+    fn end(&mut self, name: &[u8]) -> MarkupFlow {
+        let np = self;
+        match name {
+            b"w:abstractNum" => np.abs = None,
+            b"w:lvl" => np.lvl = -1,
+            b"w:num" => np.cur_num = None,
+            b"w:lvlOverride" => np.override_lvl = -1,
+            b"w:pPr" => np.in_ppr = false,
+            b"w:rPr" => np.in_rpr = false,
+            _ => {}
         }
-    } else if name == b"w:num" && number(b"w:numId").is_some() {
-        let key = glib::c_int_of(number(b"w:numId").unwrap_or_default());
-        np.num.nums.insert(key, Num { abstract_id: -1, start_override: [-1; MAX_LEVELS], counts: [0; MAX_LEVELS] });
-        np.cur_num = Some(key);
-    } else if let Some(key) = np.cur_num {
-        let n = np.num.nums.get_mut(&key).expect("the current num is in the table");
-        if name == b"w:abstractNumId" && number(b"w:val").is_some() {
-            n.abstract_id = glib::c_int_of(number(b"w:val").unwrap_or_default());
-        } else if name == b"w:lvlOverride" {
-            np.override_lvl = level_attr(names, values, b"w:ilvl");
-        } else if np.override_lvl >= 0 && name == b"w:startOverride" && number(b"w:val").is_some() {
-            n.start_override[np.override_lvl as usize] = glib::c_int_of(number(b"w:val").unwrap_or_default());
-        }
+        MarkupFlow::Go
     }
 }
 
-unsafe extern "C" fn num_end(_ctx: *mut c_void, name: *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let np = &mut *data.cast::<NumParse>();
-    match cstr(name).unwrap_or_default() {
-        b"w:abstractNum" => np.abs = None,
-        b"w:lvl" => np.lvl = -1,
-        b"w:num" => np.cur_num = None,
-        b"w:lvlOverride" => np.override_lvl = -1,
-        b"w:pPr" => np.in_ppr = false,
-        b"w:rPr" => np.in_rpr = false,
-        _ => {}
+/// The numbering of a document (part None or missing: none); styles give
+/// the theme fonts
+pub fn docx_numbering_read(zip: &ZipReader, part: Option<&[u8]>, styles: Option<&DocxStyles>) -> DocxNumbering {
+    let mut num = DocxNumbering { abstracts: HashMap::new(), nums: HashMap::new() };
+    if let Some(part) = part {
+        let mut np = NumParse { num: &mut num, styles, abs: None, lvl: -1, cur_num: None, override_lvl: -1, in_ppr: false, in_rpr: false };
+        let _ = zip_xml_read(zip, part, MAX_PART, true, &mut np);
     }
-}
-
-static NUM_PARSER: GMarkupParser = GMarkupParser { start_element: Some(num_start), end_element: Some(num_end), ..GMarkupParser::NONE };
-
-/// # Safety
-/// `zip` is a ZipReader; `part` NULL or a C string; `styles` NULL or a
-/// DocxStyles
-pub unsafe extern "C" fn docx_numbering_read(zip: *mut c_void, part: *const c_char, styles: *const c_void) -> *mut c_void {
-    let mut num = Box::new(DocxNumbering { abstracts: HashMap::new(), nums: HashMap::new() });
-    if !part.is_null() {
-        let mut np = NumParse { num: &mut num, styles: styles.cast::<DocxStyles>().as_ref(), abs: None, lvl: -1, cur_num: None, override_lvl: -1, in_ppr: false, in_rpr: false };
-        zip_xml_parse(zip, part, MAX_PART, 1, &NUM_PARSER, (&mut np as *mut NumParse).cast(), null_mut());
-    }
-    Box::into_raw(num).cast()
-}
-
-/// # Safety
-/// `num` is NULL or a DocxNumbering of docx_numbering_read()
-pub unsafe extern "C" fn docx_numbering_free(num: *mut c_void) {
-    if !num.is_null() {
-        drop(Box::from_raw(num.cast::<DocxNumbering>()));
-    }
+    num
 }
 
 /// a..z, then aa..zz like Word
@@ -883,13 +805,11 @@ fn append_number(out: &mut Vec<u8>, n: c_int, format: Option<&[u8]>) {
     }
 }
 
-/// # Safety
-/// `num` is NULL or a DocxNumbering; `para` a DocxParaProps; `label_run`
-/// a DocxRunProps
-pub unsafe extern "C" fn docx_numbering_label(num: *mut c_void, num_id: c_int, ilvl: c_int, para: *mut DocxParaProps, label_run: *mut DocxRunProps) -> *mut c_char {
-    let Some(num) = num.cast::<DocxNumbering>().as_mut() else { return null_mut() };
-    let Some(n) = num.nums.get_mut(&num_id) else { return null_mut() };
-    let Some(a) = num.abstracts.get(&n.abstract_id.wrapping_add(1)) else { return null_mut() };
+/// The label of the next item of a list (None: no list or no label); its
+/// level's properties go into para and label_run
+pub fn docx_numbering_label(num: &mut DocxNumbering, num_id: c_int, ilvl: c_int, para: &mut DocxParaProps, label_run: &mut DocxRunProps) -> Option<Vec<u8>> {
+    let n = num.nums.get_mut(&num_id)?;
+    let a = num.abstracts.get(&n.abstract_id.wrapping_add(1))?;
     let ilvl = ilvl.clamp(0, MAX_LEVELS as c_int - 1) as usize;
     n.counts[ilvl] = n.counts[ilvl].wrapping_add(1);
     for c in &mut n.counts[ilvl + 1..] {
@@ -899,8 +819,7 @@ pub unsafe extern "C" fn docx_numbering_label(num: *mut c_void, num_id: c_int, i
     docx_para_props_merge(para, &level.ppr);
     docx_run_props_merge(label_run, &level.rpr);
     if level.format.as_deref() == Some(b"bullet") {
-        let text = level.text.as_deref().map(glib::cstring);
-        return preview_symbol_text(text.as_ref().map_or(null(), |t| t.as_ptr()), level.rpr.font);
+        return Some(symbol_text(level.text.as_deref(), level.rpr.font.as_deref()));
     }
     let fallback = [b'%', b'1' + ilvl as u8, b'.'];
     let text = level.text.as_deref().unwrap_or(&fallback);
@@ -917,9 +836,5 @@ pub unsafe extern "C" fn docx_numbering_label(num: *mut c_void, num_id: c_int, i
             i += 1;
         }
     }
-    if out.is_empty() {
-        null_mut()
-    } else {
-        glib::strdup(&out)
-    }
+    (!out.is_empty()).then_some(out)
 }
