@@ -1,11 +1,8 @@
 //! wasm_info: WebAssembly preview.
 
-use crate::support::garray::{ptr_len, ptr_str};
-use crate::support::preview_doc::Doc;
 use crate::support::Suite;
-use glib::ffi::{g_clear_error, GError};
-use lookin::formats::wasm_info::{wasm_info_append, wasm_info_free, wasm_info_parse};
-use std::ffi::c_void;
+use lookin::formats::wasm_info::{wasm_info_append, wasm_info_parse};
+use lookin::preview::preview_doc::OwnedDoc;
 
 pub const SUITE: Suite = Suite {
     name: "wasm_info",
@@ -82,51 +79,27 @@ fn build_synthetic_wasm() -> Vec<u8> {
     b
 }
 
-fn parse(data: Option<&[u8]>, error: &mut *mut GError) -> *mut lookin::formats::wasm_info::WasmInfo {
-    let (p, n) = data.map_or((std::ptr::null(), 0), |d| (d.as_ptr(), d.len()));
-    // SAFETY: NULL or len bytes; error a GError* to fill
-    unsafe { wasm_info_parse(p, n, error as *mut *mut GError as *mut *mut c_void) }
-}
-
 fn wasm_valid() {
     let b = build_synthetic_wasm();
-    let mut error: *mut GError = std::ptr::null_mut();
-    let info = parse(Some(&b), &mut error);
-    assert!(error.is_null());
-    assert!(!info.is_null());
-    // SAFETY: the info parsed, freed at the end
-    unsafe {
-        let i = &*info;
-        assert_eq!(i.version, 1);
-        assert_eq!(i.n_types, 1);
-        assert_eq!(i.n_imported_funcs, 1);
-        assert_eq!(i.n_defined_funcs, 1);
-        assert_eq!(i.n_mems, 1);
-        assert_eq!(i.mem_initial_pages, 2);
-        assert_eq!(i.mem_max_pages, 10);
-        assert!(i.has_mem_max != 0);
-
-        assert_eq!(ptr_len(i.imports.cast()), 1);
-        assert_eq!(ptr_str(i.imports.cast(), 0), "env.print (func)");
-
-        assert_eq!(ptr_len(i.exports.cast()), 2);
-        assert_eq!(ptr_str(i.exports.cast(), 0), "memory (memory)");
-        assert_eq!(ptr_str(i.exports.cast(), 1), "add (func #1)");
-
-        wasm_info_free(info);
-    }
+    let i = wasm_info_parse(&b).unwrap();
+    assert_eq!(i.version, 1);
+    assert_eq!(i.n_types, 1);
+    assert_eq!(i.n_imported_funcs, 1);
+    assert_eq!(i.n_defined_funcs, 1);
+    assert_eq!(i.n_mems, 1);
+    assert_eq!(i.mem_initial_pages, 2);
+    assert_eq!(i.mem_max_pages, 10);
+    assert!(i.has_mem_max);
+    assert_eq!(i.imports, [b"env.print (func)".to_vec()]);
+    assert_eq!(i.exports, [b"memory (memory)".to_vec(), b"add (func #1)".to_vec()]);
 }
 
 fn wasm_doc_append() {
     let b = build_synthetic_wasm();
-    let doc = Doc::new();
-    let mut error: *mut GError = std::ptr::null_mut();
-    // SAFETY: a live document; b.len() bytes; error a GError* to fill
-    let ok = unsafe { wasm_info_append(doc.ptr(), b.as_ptr(), b.len(), &mut error as *mut *mut GError as *mut *mut c_void) };
-    assert!(error.is_null());
-    assert!(ok != 0);
+    let mut doc = OwnedDoc::new();
+    assert!(wasm_info_append(&mut doc.writer(), &b).is_ok());
 
-    let text = doc.text();
+    let text = std::str::from_utf8(doc.text()).unwrap();
     assert!(text.contains("Version 1"));
     assert!(text.contains("1 defined, 1 imported"));
     assert!(text.contains("2 pages (128 KB)"));
@@ -135,18 +108,11 @@ fn wasm_doc_append() {
 }
 
 fn wasm_invalid() {
-    let mut error: *mut GError = std::ptr::null_mut();
-    assert!(parse(None, &mut error).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { g_clear_error(&mut error) };
+    assert!(wasm_info_parse(&[]).is_err());
 
     let bad_magic = [b'W', b'A', b'S', b'M', 1, 0, 0, 0];
-    assert!(parse(Some(&bad_magic), &mut error).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { g_clear_error(&mut error) };
+    assert!(wasm_info_parse(&bad_magic).is_err());
 
     let truncated = [0, b'a', b's', b'm'];
-    assert!(parse(Some(&truncated), &mut error).is_null());
-    // SAFETY: NULL or the error set
-    unsafe { g_clear_error(&mut error) };
+    assert!(wasm_info_parse(&truncated).is_err());
 }

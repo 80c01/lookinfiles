@@ -1,43 +1,14 @@
 //! WebAssembly (.wasm) binary parser and preview (formats/wasm_info.rs)
 
-use crate::preview::preview_doc::{self as pd, PreviewDoc, STYLE_PLAIN};
-use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstring, strdup, GPtrArray, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+#![forbid(unsafe_code)]
 
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
+use crate::preview::preview_doc::{DocWriter, STYLE_PLAIN};
+use crate::gettext::{ntr, tr};
+use crate::glib;
+use std::ffi::{CStr, CString};
+
 const MAX_IMPORTS: usize = 100;
 const MAX_EXPORTS: usize = 150;
-
-/// WasmInfo
-#[repr(C)]
-pub struct WasmInfo {
-    pub version: u32,
-    pub n_types: c_uint,
-    pub n_imported_funcs: c_uint,
-    pub n_imported_mems: c_uint,
-    pub n_imported_tables: c_uint,
-    pub n_imported_globals: c_uint,
-    pub n_defined_funcs: c_uint,
-    pub n_tables: c_uint,
-    pub n_mems: c_uint,
-    pub mem_initial_pages: u64,
-    pub mem_max_pages: u64,
-    pub has_mem_max: Gboolean,
-    pub n_globals: c_uint,
-    pub n_exports: c_uint,
-    pub n_data_segments: c_uint,
-    pub total_data_bytes: u64,
-    pub imports: *mut GPtrArray,
-    pub exports: *mut GPtrArray,
-}
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_ptr_array_free(array: *mut GPtrArray, free_seg: Gboolean) -> *mut *mut c_void;
-}
 
 struct Reader<'a> {
     data: &'a [u8],
@@ -89,28 +60,29 @@ impl Reader<'_> {
 }
 
 /// The parsed module, its lists as Rust strings
-#[derive(Default)]
-struct Parsed {
-    version: u32,
-    n_types: u32,
-    n_imported_funcs: u32,
-    n_imported_mems: u32,
-    n_imported_tables: u32,
-    n_imported_globals: u32,
-    n_defined_funcs: u32,
-    n_tables: u32,
-    n_mems: u32,
-    mem_initial_pages: u64,
-    mem_max_pages: u64,
-    has_mem_max: bool,
-    n_globals: u32,
-    n_exports: u32,
-    n_data_segments: u32,
-    imports: Vec<Vec<u8>>,
-    exports: Vec<Vec<u8>>,
+/// What a WebAssembly module declares
+#[derive(Debug, Default)]
+pub struct WasmInfo {
+    pub version: u32,
+    pub n_types: u32,
+    pub n_imported_funcs: u32,
+    pub n_imported_mems: u32,
+    pub n_imported_tables: u32,
+    pub n_imported_globals: u32,
+    pub n_defined_funcs: u32,
+    pub n_tables: u32,
+    pub n_mems: u32,
+    pub mem_initial_pages: u64,
+    pub mem_max_pages: u64,
+    pub has_mem_max: bool,
+    pub n_globals: u32,
+    pub n_exports: u32,
+    pub n_data_segments: u32,
+    pub imports: Vec<Vec<u8>>,
+    pub exports: Vec<Vec<u8>>,
 }
 
-fn parse_imports(r: &mut Reader, end: usize, info: &mut Parsed) {
+fn parse_imports(r: &mut Reader, end: usize, info: &mut WasmInfo) {
     let Some(count) = r.leb128_u32() else { return };
     let mut i = 0;
     while i < count && r.pos < end {
@@ -156,7 +128,7 @@ fn parse_imports(r: &mut Reader, end: usize, info: &mut Parsed) {
     }
 }
 
-fn parse_exports(r: &mut Reader, end: usize, info: &mut Parsed) {
+fn parse_exports(r: &mut Reader, end: usize, info: &mut WasmInfo) {
     let Some(count) = r.leb128_u32() else { return };
     info.n_exports = count;
     let mut i = 0;
@@ -167,9 +139,7 @@ fn parse_exports(r: &mut Reader, end: usize, info: &mut Parsed) {
         let Some(idx) = r.leb128_u32() else { break };
         if info.exports.len() < MAX_EXPORTS {
             let entry = if kind == 0 {
-                let (n, f) = (cstring(&name), tr("%1$s (func #%2$u)"));
-                // SAFETY: a format of one string then one number
-                unsafe { glib::take(glib::g_strdup_printf(f.as_ptr(), n.as_ptr(), idx as c_uint)) }.unwrap_or_default()
+                glib::printf_su(&tr("%1$s (func #%2$u)"), &name, &[idx])
             } else {
                 let desc: &[u8] = match kind {
                     1 => b"table",
@@ -184,7 +154,7 @@ fn parse_exports(r: &mut Reader, end: usize, info: &mut Parsed) {
     }
 }
 
-fn parse_memory(r: &mut Reader, info: &mut Parsed) {
+fn parse_memory(r: &mut Reader, info: &mut WasmInfo) {
     let Some(count) = r.leb128_u32() else { return };
     info.n_mems = count;
     for i in 0..count {
@@ -204,7 +174,7 @@ fn parse_memory(r: &mut Reader, info: &mut Parsed) {
     }
 }
 
-fn parse(data: &[u8]) -> Result<Parsed, CString> {
+fn parse(data: &[u8]) -> Result<WasmInfo, CString> {
     if data.len() < 8 {
         return Err(tr("file too small for WebAssembly binary"));
     }
@@ -213,7 +183,7 @@ fn parse(data: &[u8]) -> Result<Parsed, CString> {
     }
     let mut r = Reader { data, pos: 4 };
     let version = r.u32_le().ok_or_else(|| tr("truncated version header"))?;
-    let mut info = Parsed { version, ..Default::default() };
+    let mut info = WasmInfo { version, ..Default::default() };
     while r.pos < data.len() {
         let Some(id) = r.u8() else { break };
         let Some(len) = r.leb128_u32() else { break };
@@ -234,121 +204,57 @@ fn parse(data: &[u8]) -> Result<Parsed, CString> {
     Ok(info)
 }
 
-/// # Safety
-/// `data` holds len bytes (or is NULL); `error` NULL or a GError location.
-pub unsafe extern "C" fn wasm_info_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut WasmInfo {
-    let bytes = if data.is_null() { &[][..] } else { std::slice::from_raw_parts(data, len) };
-    let p = match parse(bytes) {
-        Ok(p) => p,
-        Err(message) => {
-            g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, message.as_ptr());
-            return null_mut();
-        }
-    };
-    let list = |items: &[Vec<u8>]| glib::ptr_array_from(&items.iter().map(|s| strdup(s)).collect::<Vec<_>>(), glib::g_free);
-    let info = glib::g_malloc0(std::mem::size_of::<WasmInfo>()) as *mut WasmInfo;
-    info.write(WasmInfo {
-        version: p.version,
-        n_types: p.n_types,
-        n_imported_funcs: p.n_imported_funcs,
-        n_imported_mems: p.n_imported_mems,
-        n_imported_tables: p.n_imported_tables,
-        n_imported_globals: p.n_imported_globals,
-        n_defined_funcs: p.n_defined_funcs,
-        n_tables: p.n_tables,
-        n_mems: p.n_mems,
-        mem_initial_pages: p.mem_initial_pages,
-        mem_max_pages: p.mem_max_pages,
-        has_mem_max: p.has_mem_max as Gboolean,
-        n_globals: p.n_globals,
-        n_exports: p.n_exports,
-        n_data_segments: p.n_data_segments,
-        total_data_bytes: 0,
-        imports: list(&p.imports),
-        exports: list(&p.exports),
-    });
-    info
+/// The module's declarations, or why it cannot be read
+pub fn wasm_info_parse(data: &[u8]) -> Result<WasmInfo, Vec<u8>> {
+    parse(data).map_err(CString::into_bytes)
 }
 
-/// # Safety
-/// `info` is NULL or from wasm_info_parse().
-pub unsafe extern "C" fn wasm_info_free(info: *mut WasmInfo) {
-    let Some(i) = info.as_ref() else { return };
-    if !i.imports.is_null() {
-        g_ptr_array_free(i.imports, 1);
-    }
-    if !i.exports.is_null() {
-        g_ptr_array_free(i.exports, 1);
-    }
-    glib::g_free(info.cast());
-}
-
-unsafe fn field(doc: *mut PreviewDoc, label: &CStr, value: &[u8]) {
-    pd::preview_doc_field(doc, label.as_ptr(), cstring(value).as_ptr());
-}
-
-/// g_strdup_printf() of a translated format and string arguments
-unsafe fn printf_s(format: &CStr, args: &[&[u8]]) -> Vec<u8> {
-    let c: Vec<_> = args.iter().map(|a| cstring(a)).collect();
-    let p = match c.as_slice() {
-        [a, b] => glib::g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr()),
-        [a, b, d] => glib::g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr(), d.as_ptr()),
-        _ => glib::g_strdup_printf(format.as_ptr()),
-    };
-    glib::take(p).unwrap_or_default()
-}
-
-unsafe fn list(doc: *mut PreviewDoc, title: &CStr, items: &[*mut c_char]) {
+fn list(doc: &mut DocWriter, title: &CStr, items: &[Vec<u8>]) {
     if items.is_empty() {
         return;
     }
-    let t = cstring(&glib::printf_u(title, &[items.len() as c_uint]));
-    pd::preview_doc_section(doc, t.as_ptr());
-    for &item in items {
-        pd::preview_doc_append(doc, STYLE_PLAIN, c"  • ".as_ptr());
-        pd::preview_doc_append(doc, STYLE_PLAIN, item);
-        pd::append(doc, b"\n");
+    doc.section(&glib::printf_u(title, &[items.len() as u32]));
+    for item in items {
+        doc.append_styled(STYLE_PLAIN, "  • ".as_bytes());
+        doc.append_styled(STYLE_PLAIN, item);
+        doc.append(b"\n");
     }
 }
 
-/// # Safety
-/// `doc` is a PreviewDoc; `data` holds len bytes; `error` NULL or a GError
-/// location.
-pub unsafe extern "C" fn wasm_info_append(doc: *mut PreviewDoc, data: *const u8, len: usize, error: *mut *mut c_void) -> Gboolean {
-    let info = wasm_info_parse(data, len, error);
-    let Some(i) = info.as_ref() else { return 0 };
-    pd::set_layout(doc, true, false);
-    field(doc, &tr("Format"), &glib::printf_u(&tr("Version %u"), &[i.version]));
+/// The preview of a module, or why it cannot be read
+pub fn wasm_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> {
+    let i = wasm_info_parse(data)?;
+    doc.set_layout(true, false);
+    doc.field(tr("Format").as_bytes(), &glib::printf_u(&tr("Version %u"), &[i.version]));
     let total_funcs = i.n_imported_funcs.wrapping_add(i.n_defined_funcs);
-    field(doc, &tr("Functions"), &glib::printf_u(&tr("%1$u (%2$u defined, %3$u imported)"), &[total_funcs, i.n_defined_funcs, i.n_imported_funcs]));
+    doc.field(tr("Functions").as_bytes(), &glib::printf_u(&tr("%1$u (%2$u defined, %3$u imported)"), &[total_funcs, i.n_defined_funcs, i.n_imported_funcs]));
     if i.n_types > 0 {
-        field(doc, &tr("Types"), i.n_types.to_string().as_bytes());
+        doc.field(tr("Types").as_bytes(), i.n_types.to_string().as_bytes());
     }
     if i.n_mems.wrapping_add(i.n_imported_mems) > 0 {
         let pages = i.mem_initial_pages.to_string();
         let kbs = i.mem_initial_pages.wrapping_mul(64).to_string();
         let max = i.mem_max_pages.to_string();
-        let text = if i.has_mem_max != 0 {
-            printf_s(&tr("%1$s pages (%2$s KB), max %3$s pages"), &[pages.as_bytes(), kbs.as_bytes(), max.as_bytes()])
+        let text = if i.has_mem_max {
+            glib::printf_strs(&tr("%1$s pages (%2$s KB), max %3$s pages"), &[pages.as_bytes(), kbs.as_bytes(), max.as_bytes()])
         } else {
-            printf_s(&tr("%1$s pages (%2$s KB), unbounded"), &[pages.as_bytes(), kbs.as_bytes()])
+            glib::printf_strs(&tr("%1$s pages (%2$s KB), unbounded"), &[pages.as_bytes(), kbs.as_bytes()])
         };
-        field(doc, &tr("Memory"), &text);
+        doc.field(tr("Memory").as_bytes(), &text);
     }
     let tables = i.n_tables.wrapping_add(i.n_imported_tables);
     if tables > 0 {
-        field(doc, &tr("Tables"), tables.to_string().as_bytes());
+        doc.field(tr("Tables").as_bytes(), tables.to_string().as_bytes());
     }
     let globals = i.n_globals.wrapping_add(i.n_imported_globals);
     if globals > 0 {
-        field(doc, &tr("Globals"), globals.to_string().as_bytes());
+        doc.field(tr("Globals").as_bytes(), globals.to_string().as_bytes());
     }
     if i.n_data_segments > 0 {
         let n = i.n_data_segments;
-        field(doc, &tr("Data"), &glib::printf_u(&ntr("%u segment", "%u segments", n as u64), &[n]));
+        doc.field(tr("Data").as_bytes(), &glib::printf_u(&ntr("%u segment", "%u segments", n as u64), &[n]));
     }
-    list(doc, &tr("Imports (%u)"), glib::ptr_array_items(i.imports));
-    list(doc, &tr("Exports (%u)"), glib::ptr_array_items(i.exports));
-    wasm_info_free(info);
-    1
+    list(doc, &tr("Imports (%u)"), &i.imports);
+    list(doc, &tr("Exports (%u)"), &i.exports);
+    Ok(())
 }
