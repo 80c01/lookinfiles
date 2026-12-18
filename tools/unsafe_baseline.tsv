@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17663	32877	6051	0	0	262
+# total	17659	32867	6049	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -269,10 +269,9 @@ rust/lookin/src/media/image_decode.rs	37	103	12	0	0	1
 rust/lookin/src/media/image_preview.rs	22	61	14	0	0	1
 rust/lookin/src/media/image_utils.rs	21	29	14	0	0	1
 rust/lookin/src/media/inline_animation.rs	7	20	6	0	0	0
-rust/lookin/src/media/media_player.rs	60	85	15	0	0	0
+rust/lookin/src/media/media_player.rs	60	83	15	0	0	0
 rust/lookin/src/media/media_player_gst.rs	6	104	6	0	0	0
 rust/lookin/src/media/media_tags.rs	7	25	4	0	0	0
-rust/lookin/src/media/media_tracks.rs	2	8	2	0	0	0
 rust/lookin/src/media/track_menu.rs	12	28	8	0	0	2
 rust/lookin/src/media/video.rs	22	58	15	0	0	1
 rust/lookin/src/media/video_tab.rs	43	88	28	0	0	7
@@ -660,7 +659,6 @@ rust/lookin/tests/unit/media/inline_animation.rs	3	2	0	0	0	0
 rust/lookin/tests/unit/media/jpeg_decode.rs	13	14	3	0	0	0
 rust/lookin/tests/unit/media/media_player.rs	25	6	3	0	0	1
 rust/lookin/tests/unit/media/media_tags.rs	7	13	0	0	0	0
-rust/lookin/tests/unit/media/media_tracks.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/media/track_menu.rs	31	2	0	0	0	0
 rust/lookin/tests/unit/media/video.rs	29	6	0	0	0	0
 rust/lookin/tests/unit/media/video_tab.rs	78	27	1	0	0	0

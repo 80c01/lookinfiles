@@ -1,8 +1,7 @@
 //! media_tracks: track labels, subtitle files.
 
-use crate::support::{cstr, owned, strv, CStrv, Suite};
-use lookin::media::media_tracks::{media_subtitle_files, media_track_label};
-use std::ffi::CString;
+use crate::support::Suite;
+use lookin::media::media_tracks::{media_track_label, subtitle_files as files};
 
 pub const SUITE: Suite = Suite {
     name: "media_tracks",
@@ -11,16 +10,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-fn opt(s: Option<&str>) -> Option<CString> {
-    s.map(cstr)
-}
-
 fn check_label(language: Option<&str>, title: Option<&str>, index: u32, expected: &str) {
-    let (l, t) = (opt(language), opt(title));
-    let p = |c: &Option<CString>| c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
-    // SAFETY: NULL or C strings; the label is g_malloc'd
-    let label = unsafe { owned(media_track_label(p(&l), p(&t), index)) };
-    assert_eq!(label.as_deref(), Some(expected));
+    let label = media_track_label(language.map(str::as_bytes), title.map(str::as_bytes), index);
+    assert_eq!(String::from_utf8(label).unwrap(), expected);
 }
 
 fn label() {
@@ -35,9 +27,8 @@ fn label() {
 }
 
 fn subtitles(video: &str, names: &[&str]) -> Vec<String> {
-    let (v, n) = (cstr(video), CStrv::new(names));
-    // SAFETY: a C string and a NULL-terminated array; the result is a strv
-    unsafe { strv(media_subtitle_files(v.as_ptr(), n.as_ptr())) }
+    let names: Vec<&[u8]> = names.iter().map(|n| n.as_bytes()).collect();
+    files(video.as_bytes(), &names).iter().map(|n| String::from_utf8(n.to_vec()).unwrap()).collect()
 }
 
 fn subtitle_files() {

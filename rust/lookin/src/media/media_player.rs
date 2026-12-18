@@ -17,7 +17,7 @@ mod player {
     use crate::media::media_player_gst::*;
     use super::MEDIA_TRACK_AUDIO;
     use crate::gettext::tr_static;
-    use crate::media::media_tracks::{media_subtitle_files, media_track_label};
+    use crate::media::media_tracks::{media_track_label, subtitle_files};
     use gtk4::ffi as gtk;
     use gtk4::gdk;
     use gtk4::gdk::ffi as gdkffi;
@@ -486,7 +486,7 @@ mod player {
                 language = code;
             }
         }
-        let label = media_track_label(language, title, shown_index);
+        let label = crate::glib::strdup(&media_track_label(crate::glib::cstr(language), crate::glib::cstr(title), shown_index));
         gl::g_free(code.cast());
         gl::g_free(lang_name.cast());
         gl::g_free(title.cast());
@@ -762,9 +762,9 @@ mod player {
             names.push(gl::g_strdup(n));
         }
         gl::g_dir_close(dir);
-        names.push(null_mut());
         let base = gl::g_path_get_basename(path);
-        p.sub_files.set(media_subtitle_files(base, names.as_ptr() as *const *const c_char));
+        let list: Vec<&[u8]> = names.iter().filter_map(|&n| crate::glib::cstr(n)).collect();
+        p.sub_files.set(crate::glib::strv(&subtitle_files(crate::glib::cstr(base).unwrap_or_default(), &list)));
         gl::g_free(base.cast());
         for n in names {
             gl::g_free(n.cast());
