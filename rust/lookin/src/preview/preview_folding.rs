@@ -24,11 +24,10 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 type Gboolean = glib::gboolean;
 
-/// APP_EVENT_PREVIEW_STALE (app_events.h)
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 /// PREVIEW_FOLD_AUTO, PREVIEW_FOLD_OPEN (preview_doc.h)
 const PREVIEW_FOLD_AUTO: c_int = 0;
 const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;

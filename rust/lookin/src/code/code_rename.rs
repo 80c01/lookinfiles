@@ -22,6 +22,7 @@ use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
+use crate::core::app_events::APP_EVENT_FILES_CHANGED;
 
 type Widget = gtk::GtkWidget;
 type Gboolean = gffi::gboolean;
@@ -30,8 +31,6 @@ const FALSE: Gboolean = 0;
 const RESPONSE_RENAME: c_int = 1;
 /// APP_RESPONSE_CANCEL
 const APP_RESPONSE_CANCEL: c_int = -6;
-/// APP_EVENT_FILES_CHANGED
-const APP_EVENT_FILES_CHANGED: c_int = 5;
 
 struct RenameCtx {
     app: *mut AppData,

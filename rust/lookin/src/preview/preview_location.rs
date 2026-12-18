@@ -13,11 +13,10 @@ use crate::preview::preview_doc::{preview_doc_add_path, preview_doc_free, previe
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::core::app_events::APP_EVENT_PREVIEW_LOCATION;
 
-/// APP_EVENT_PREVIEW_LOCATION (app_events.h)
-const APP_EVENT_PREVIEW_LOCATION: c_int = 17;
 /// GDK_KEY_y and the modifiers
 const KEY_Y: c_uint = 0x079;
 const GDK_SHIFT_MASK: c_uint = 1 << 0;

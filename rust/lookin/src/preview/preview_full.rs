@@ -19,6 +19,7 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_long, c_ulong, c_void};
 use std::ptr::null_mut;
+use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 /// Above this size, ask first: showing the text can freeze the window a while
 const PREVIEW_FULL_CONFIRM_BYTES: i64 = 64 * 1024 * 1024;
@@ -30,8 +31,6 @@ pub const PREVIEW_FULL_BYTES: c_int = 0;
 pub const PREVIEW_FULL_PAGES: c_int = 1;
 pub const PREVIEW_FULL_SLIDES: c_int = 2;
 
-/// APP_EVENT_PREVIEW_STALE (app_events.h)
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 
 /// APP_RESPONSE_* (dialog.h)
 const APP_RESPONSE_OK: c_int = -5;

@@ -32,6 +32,7 @@ use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 extern "C" {
     fn g_log(domain: *const c_char, level: c_int, format: *const c_char, ...);
@@ -39,8 +40,6 @@ extern "C" {
 
 /// BOOKMARK_FOLDER_ICON_DEFAULT (notebook_icons.h)
 const BOOKMARK_FOLDER_ICON_DEFAULT: &CStr = c"folder";
-/// APP_EVENT_* (app_events.h)
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 /// APP_RESPONSE_REJECT / OK (dialog.h)
 const APP_RESPONSE_REJECT: c_int = -2;
 const APP_RESPONSE_OK: c_int = -5;

@@ -1,12 +1,11 @@
 //! app_events: the event bus: subscriptions in order, emits, the handlers'
-//! limit, notices, the layout hold, and APP_EVENT_COUNT the same in C and
-//! Rust.
+//! limit, notices, the layout hold, and the events numbered without a gap.
 
 use crate::support::{borrowed, Suite};
 use lookin::core::app_events::{
-    app_emit, app_events_free, app_events_rust_count, app_events_subscribe, app_layout_begin, app_layout_held, app_layout_hold,
+    app_emit, app_events_free, app_events_subscribe, app_layout_begin, app_layout_held, app_layout_hold,
     app_layout_release, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED, APP_EVENT_LAYOUT_CHANGED,
-    APP_EVENT_QUIT, APP_EVENT_STATUS_CHANGED,
+    APP_EVENT_COUNT, APP_EVENT_QUIT, APP_EVENT_SHOW_WELCOME, APP_EVENT_STATUS_CHANGED,
 };
 use lookin::core::app_types::AppData;
 use std::cell::RefCell;
@@ -24,16 +23,6 @@ pub const SUITE: Suite = Suite {
     ],
     ..Suite::BASE
 };
-
-/// APP_EVENT_COUNT of src/core/app_events.h: the members of its enum
-/// before APP_EVENT_COUNT (the C side the Rust must match)
-fn c_event_count() -> c_int {
-    let header = std::fs::read_to_string("src/core/app_events.h").expect("src/core/app_events.h");
-    let body = &header[header.find("typedef enum {").expect("the AppEvent enum")..];
-    let body = &body[..body.find("APP_EVENT_COUNT").expect("APP_EVENT_COUNT")];
-    // Members: "APP_EVENT_X," or "APP_EVENT_X = 0," at the start of a line
-    body.lines().map(str::trim_start).filter(|l| l.starts_with("APP_EVENT_")).count() as c_int
-}
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -96,7 +85,7 @@ fn assert_expected_messages() {
 fn emit() {
     clear();
     let app = new_app();
-    let n = c_event_count();
+    let n = APP_EVENT_COUNT as c_int;
     // SAFETY: the case's AppData, freed at the end; static handlers
     unsafe {
         app_emit(app, APP_EVENT_CHROME_CHANGED); // nothing subscribed
@@ -219,5 +208,7 @@ fn layout() {
 }
 
 fn count() {
-    assert_eq!(app_events_rust_count(), c_event_count());
+    // The events are numbered from 0 without a gap: the last is COUNT - 1
+    assert_eq!(APP_EVENT_SHOW_WELCOME, APP_EVENT_COUNT as c_int - 1);
+    assert_eq!(APP_EVENT_CHROME_CHANGED, 0);
 }

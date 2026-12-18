@@ -35,12 +35,10 @@ use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_double, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
 
 /// SIDEBAR_VIEW_NOTES (app_types.h)
 const SIDEBAR_VIEW_NOTES: c_int = 2;
-/// APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE (app_events.h)
-const APP_EVENT_CHROME_CHANGED: c_int = 0;
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 /// NOTES_STORE_TRASH (notes_store.h)
 const NOTES_STORE_TRASH: &std::ffi::CStr = c".trash";
 

@@ -17,15 +17,14 @@ use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::AppData;
 use lookin::git::git_changes::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::{c_uint, c_void};
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
+use lookin::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_PATH};
 
 pub const SUITE: Suite = Suite { name: "git_changes", display: true, cases: &[("view", view)], ..Suite::BASE };
 
 // AppEventType (src/core/app_events.h)
-const APP_EVENT_GIT_STATUS_CHANGED: c_int = 7;
-const APP_EVENT_PREVIEW_PATH: c_int = 18;
 
 thread_local! {
     static COUNTED: Cell<u32> = const { Cell::new(12345) };

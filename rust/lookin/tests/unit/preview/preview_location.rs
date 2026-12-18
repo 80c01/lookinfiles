@@ -18,6 +18,7 @@ use std::cell::Cell;
 use std::ffi::c_uint;
 use std::mem::MaybeUninit;
 use std::ptr::{null, null_mut};
+use lookin::core::app_events::APP_EVENT_PREVIEW_LOCATION;
 
 pub const SUITE: Suite = Suite {
     name: "preview_location",
@@ -31,8 +32,6 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-/// APP_EVENT_PREVIEW_LOCATION (src/core/app_events.h)
-const APP_EVENT_PREVIEW_LOCATION: std::ffi::c_int = 17;
 
 thread_local! {
     static EVENTS: Cell<i32> = const { Cell::new(0) };

@@ -25,9 +25,10 @@ use crate::explorer::explorer_tree::explorer_tree_toggle_expanded;
 use crate::explorer::file_actions::{file_action_new_file, file_action_new_folder, file_action_rename_selected,
                                     file_action_trash_selected};
 use crate::explorer::file_list::{cancel_git_status_scan, same, start_async_dir_scan, toggle_sidebar_view,
-                                 APP_EVENT_LAYOUT_REBUILT, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
+                                 SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
                                  SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 use crate::explorer::file_moves::file_moves_undo;
+use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
 use crate::explorer::fs_watch::{fs_watch_forget_dir_changes, monitor_directory, monitor_file};
 use crate::explorer::nav_history::{nav_history_back, nav_history_folder_changed, nav_history_forward, nav_history_go,
                                    nav_history_selection};

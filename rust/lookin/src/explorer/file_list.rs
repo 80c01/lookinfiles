@@ -41,6 +41,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::{APP_EVENT_LAYOUT_REBUILT, APP_EVENT_PREVIEW_STALE};
 
 /// SIDEBAR_VIEW_* (app_types.h)
 pub(crate) const SIDEBAR_VIEW_FILES: c_int = 0;
@@ -48,10 +49,6 @@ pub(crate) const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
 pub(crate) const SIDEBAR_VIEW_NOTES: c_int = 2;
 pub(crate) const SIDEBAR_VIEW_REMOTE: c_int = 3;
 pub(crate) const SIDEBAR_VIEW_GAMES: c_int = 4;
-/// APP_EVENT_LAYOUT_REBUILT (app_events.h)
-pub(crate) const APP_EVENT_LAYOUT_REBUILT: c_int = 4;
-/// APP_EVENT_PREVIEW_STALE (app_events.h)
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 /// A level with more changes than this is rebuilt (one model change instead
 /// of many)
 const MERGE_MAX_CHANGES: c_uint = 64;

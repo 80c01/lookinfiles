@@ -14,9 +14,9 @@ use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::AppData;
 use lookin::git::git_repo_view::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::ptr::null_mut;
+use lookin::core::app_events::APP_EVENT_EDIT_PATH;
 
 pub const SUITE: Suite = Suite {
     name: "git_repo_view",
@@ -27,7 +27,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // AppEventType (src/core/app_events.h)
-const APP_EVENT_EDIT_PATH: c_int = 19;
 
 thread_local! {
     static ASKED: RefCell<Option<String>> = const { RefCell::new(None) };

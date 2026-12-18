@@ -21,8 +21,6 @@ use gtk4::gdk::ffi::{
 };
 use lookin::core::app_events::app_events_subscribe;
 
-/// AppEventType (src/core/app_events.h)
-const APP_EVENT_PREVIEW_STALE: std::ffi::c_int = 6;
 use lookin::core::app_types::AppData;
 use lookin::org::org_fold::{org_fold_free, org_fold_state};
 use lookin::org::orgmode::{
@@ -34,6 +32,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint, CStr};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
+use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 pub const SUITE: Suite = Suite {
     name: "orgmode",

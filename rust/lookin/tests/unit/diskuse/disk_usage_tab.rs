@@ -27,6 +27,7 @@ use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
+use lookin::core::app_events::APP_EVENT_RUN_DEEP_SEARCH;
 
 pub const SUITE: Suite = Suite {
     name: "disk_usage_tab",
@@ -36,8 +37,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// APP_EVENT_RUN_DEEP_SEARCH (app_events.h)
-const APP_EVENT_RUN_DEEP_SEARCH: c_int = 15;
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };

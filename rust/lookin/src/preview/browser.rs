@@ -37,12 +37,11 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
+use crate::core::app_events::APP_EVENT_ADD_BOOKMARK;
 
 type Gboolean = glib::gboolean;
 
 const PAGE_KEY: &CStr = c"lookin-browser";
-/// APP_EVENT_ADD_BOOKMARK (app_events.h)
-const APP_EVENT_ADD_BOOKMARK: c_int = 16;
 /// WebEngineChange (web_engine.h)
 const WEB_ENGINE_TITLE: c_uint = 1 << 0;
 const WEB_ENGINE_URI: c_uint = 1 << 1;

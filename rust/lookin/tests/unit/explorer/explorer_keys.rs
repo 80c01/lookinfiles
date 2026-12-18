@@ -43,6 +43,7 @@ use lookin::widgets::dialog::{app_dialog_get_type, app_dialog_response, app_dial
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint, c_void, CString};
 use std::ptr::{null, null_mut};
+use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 pub const SUITE: Suite = Suite {
     name: "explorer_keys",
@@ -77,7 +78,6 @@ const FILE_KIND_VIDEO: c_int = 6;
 const FILE_KIND_AUDIO: c_int = 7;
 const FILE_KIND_BINARY: c_int = 8;
 // AppEvent of core/app_events.h
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 // AppResponse of widgets/dialog.h
 const APP_RESPONSE_CANCEL: c_int = -6;
 

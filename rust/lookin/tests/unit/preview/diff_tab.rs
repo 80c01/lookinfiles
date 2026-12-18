@@ -29,6 +29,7 @@ use lookin::preview::diff_tab::{diff_tab_close_shown, diff_tab_free, diff_tab_op
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, CString};
 use std::ptr::{null, null_mut};
+use lookin::core::app_events::APP_EVENT_STATUS_CHANGED;
 
 pub const SUITE: Suite = Suite {
     name: "diff_tab",
@@ -46,8 +47,6 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-/// APP_EVENT_STATUS_CHANGED (src/core/app_events.h)
-const APP_EVENT_STATUS_CHANGED: c_int = 1;
 
 thread_local! {
     /// The folder of the test's files

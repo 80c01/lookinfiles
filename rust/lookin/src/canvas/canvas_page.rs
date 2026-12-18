@@ -39,6 +39,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 type Widget = gtk::GtkWidget;
 
@@ -46,7 +47,6 @@ const SAVE_DELAY_MS: c_uint = 800; // autosave after the last change
 const PAGE_MARGIN: c_int = 400; // room around blocks
 const MAX_NEW_IMAGE_WIDTH: c_int = 640;
 const HISTORY_LIMIT: c_uint = 100; // undo steps kept
-const APP_EVENT_PREVIEW_STALE: c_int = 6; // app_events.h
 const LOG_LEVEL_WARNING: c_int = 1 << 4;
 
 /// The free function of an array of widgets it holds a reference on

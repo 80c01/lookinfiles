@@ -56,8 +56,6 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-/// APP_EVENT_PREVIEW_STALE (src/core/app_events.h)
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 /// FILE_KIND_TEXT, FILE_KIND_PDF (src/core/file_types.h)
 const FILE_KIND_TEXT: c_int = 0;
 const FILE_KIND_PDF: c_int = 5;
@@ -319,6 +317,7 @@ fn world_free(w: World) {
 
 #[cfg(have_poppler)]
 use poppler_cases::*;
+use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 #[cfg(have_poppler)]
 mod poppler_cases {

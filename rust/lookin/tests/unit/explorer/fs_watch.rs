@@ -16,11 +16,12 @@ use lookin::core::app_types::{AppData, EditorTab};
 use lookin::explorer::fs_watch::*;
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_file};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_char;
 use std::io::Write;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
+use lookin::core::app_events::{APP_EVENT_FILES_CHANGED, APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
 
 pub const SUITE: Suite = Suite {
     name: "fs_watch",
@@ -30,10 +31,6 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-/// APP_EVENT_FILES_CHANGED, APP_EVENT_PREVIEW_STALE, APP_EVENT_GIT_STATUS_CHANGED (src/core/app_events.h)
-const APP_EVENT_FILES_CHANGED: c_int = 5;
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
-const APP_EVENT_GIT_STATUS_CHANGED: c_int = 7;
 
 thread_local! {
     static ROOT: RefCell<PathBuf> = RefCell::new(PathBuf::new());

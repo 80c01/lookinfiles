@@ -35,6 +35,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::path::PathBuf;
 use std::ptr::null_mut;
+use lookin::core::app_events::{APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE};
 
 pub const SUITE: Suite = Suite {
     name: "editor",
@@ -57,8 +58,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // AppEvent (core/app_events.h)
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
-const APP_EVENT_LATEX_SAVED: c_int = 21;
 // FileKind (core/file_types.h)
 const FILE_KIND_TEXT: c_int = 0;
 const FILE_KIND_IMAGE: c_int = 4;

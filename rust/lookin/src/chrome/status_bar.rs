@@ -33,6 +33,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_QUIT};
 
 type Widget = gtk::GtkWidget;
 type Gboolean = glib::gboolean;
@@ -41,8 +42,6 @@ const FALSE: Gboolean = 0;
 
 const SIDEBAR_VIEW_FILES: c_int = 0;
 const SORT_COUNT: c_int = 4;
-const APP_EVENT_GIT_STATUS_CHANGED: c_int = 7;
-const APP_EVENT_QUIT: c_int = 20;
 
 extern "C" {
     fn g_dpgettext2(domain: *const c_char, context: *const c_char, msgid: *const c_char) -> *const c_char;

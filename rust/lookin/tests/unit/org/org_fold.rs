@@ -7,14 +7,13 @@ use crate::support::{cstr, Suite};
 use glib::ffi::{g_free, g_hash_table_contains, g_hash_table_size, g_hash_table_unref, g_malloc0, GHashTable};
 use lookin::core::app_events::app_events_subscribe;
 
-/// AppEventType (src/core/app_events.h)
-const APP_EVENT_PREVIEW_STALE: std::ffi::c_int = 6;
 use lookin::core::app_types::AppData;
 use lookin::org::org_fold::{org_fold_free, org_fold_state, org_fold_state_copy, orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
 use lookin::preview::preview_state::preview_state_set_file;
 use std::cell::Cell;
 use std::ffi::c_int;
 use std::ptr::null_mut;
+use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 pub const SUITE: Suite = Suite {
     name: "org_fold",

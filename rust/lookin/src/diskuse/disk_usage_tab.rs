@@ -39,6 +39,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use gtk4::pango::ffi as pango;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_RUN_DEEP_SEARCH};
 
 type Widget = gtk::GtkWidget;
 type Gboolean = gffi::gboolean;
@@ -54,9 +55,6 @@ const STATS_MIN_WIDTH: c_int = 200;
 const BREAKDOWN_MIN_WIDTH: c_int = 270;
 
 // AppEvent
-const APP_EVENT_CHROME_CHANGED: c_int = 0;
-const APP_EVENT_LAYOUT_REBUILT: c_int = 4;
-const APP_EVENT_RUN_DEEP_SEARCH: c_int = 15;
 
 // GitFilterMode
 const GIT_FILTER_NONE: c_int = 0;

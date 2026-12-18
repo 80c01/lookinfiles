@@ -23,11 +23,11 @@ use lookin::glib::ptr_array_items;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
+use lookin::core::app_events::APP_EVENT_DIAGNOSTICS_CHANGED;
 
 pub const SUITE: Suite = Suite { name: "code_diag", display: true, cases: &[("store", store)], ..Suite::BASE };
 
 // AppEvent (src/core/app_events.h)
-const APP_EVENT_DIAGNOSTICS_CHANGED: c_int = 2;
 // LspSeverity (src/code/lsp_protocol.h)
 const LSP_SEVERITY_ERROR: c_int = 1;
 const LSP_SEVERITY_WARNING: c_int = 2;

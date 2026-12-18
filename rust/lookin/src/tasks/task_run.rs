@@ -40,6 +40,7 @@ use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::APP_EVENT_FILES_CHANGED;
 
 #[path = "task_run_find.rs"]
 mod find;
@@ -59,7 +60,6 @@ const STOP_GRACE_MS: c_uint = 3000;
 const LOG_MAX_BYTES: u64 = 16 * 1024 * 1024;
 
 // AppEvent
-const APP_EVENT_FILES_CHANGED: c_int = 5;
 // LspSeverity
 const LSP_SEVERITY_ERROR: c_int = 1;
 const LSP_SEVERITY_WARNING: c_int = 2;

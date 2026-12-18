@@ -11,12 +11,11 @@ use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gl;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_void, CStr};
+use crate::core::app_events::APP_EVENT_SAVE_WORKSPACE_BOOKMARK;
 
 type Widget = gtk::GtkWidget;
 const FALSE: gl::gboolean = 0;
 
-/// APP_EVENT_SAVE_WORKSPACE_BOOKMARK
-const APP_EVENT_SAVE_WORKSPACE_BOOKMARK: c_int = 11;
 const ACTION_KEY: &CStr = c"action";
 
 /// WorkspaceCloseFn

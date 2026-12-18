@@ -13,9 +13,8 @@ use crate::glib::Gboolean;
 use gtk4::glib::ffi as glib;
 use std::ffi::{c_int, c_void};
 use std::ptr::null_mut;
+use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
-/// APP_EVENT_PREVIEW_STALE (app_events.h)
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 
 /// struct OrgFold (private to this module)
 #[repr(C)]

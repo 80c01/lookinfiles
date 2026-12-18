@@ -31,6 +31,7 @@ use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::APP_EVENT_SHOW_WELCOME;
 
 type Widget = gtk::GtkWidget;
 type Gboolean = gffi::gboolean;
@@ -50,8 +51,6 @@ const ACTION_WELCOME: &CStr = c"welcome";
 const LINK_PAGE: c_int = 1;
 const LINK_WEB: c_int = 2;
 const LINK_APP: c_int = 3;
-/// APP_EVENT_SHOW_WELCOME (app_events.h: the last event)
-const APP_EVENT_SHOW_WELCOME: c_int = 22;
 
 /// A place in the history: a page, the first character shown and the words
 /// highlighted

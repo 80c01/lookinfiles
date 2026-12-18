@@ -28,6 +28,7 @@ use std::ffi::{c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
+use lookin::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
 
 pub const SUITE: Suite = Suite {
     name: "themes",
@@ -44,9 +45,6 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-/// APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE (app_events.h)
-const APP_EVENT_GIT_STATUS_CHANGED: c_int = 7;
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 /// THEME_DEFAULT_NAME (theme_store.h)
 const THEME_DEFAULT_NAME: &str = "Dark Modern";
 /// FONT_UI, FONT_CODE, FONTS_MAX_SIZE (fonts.h)

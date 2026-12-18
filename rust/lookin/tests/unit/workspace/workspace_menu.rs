@@ -19,6 +19,7 @@ use std::cell::Cell;
 use std::ffi::c_int;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
+use lookin::core::app_events::APP_EVENT_SAVE_WORKSPACE_BOOKMARK;
 
 pub const SUITE: Suite = Suite {
     name: "workspace_menu",
@@ -34,8 +35,6 @@ pub const SUITE: Suite = Suite {
     fini: None,
 };
 
-/// APP_EVENT_SAVE_WORKSPACE_BOOKMARK (core/app_events.h)
-const APP_EVENT_SAVE_WORKSPACE_BOOKMARK: c_int = 11;
 
 thread_local! {
     static SAVES: Cell<i32> = const { Cell::new(0) };

@@ -47,13 +47,12 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
+use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 /// EDIT_MAX_BYTES: the editing size cap
 pub const EDIT_MAX_BYTES: i64 = 2 * 1024 * 1024;
 /// FILE_SNIFF_BYTES (file_types.h)
 const FILE_SNIFF_BYTES: usize = 4096;
-/// APP_EVENT_PREVIEW_STALE (app_events.h)
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 /// APP_RESPONSE_OK, APP_RESPONSE_CANCEL (dialog.h)
 const APP_RESPONSE_OK: c_int = -5;
 const APP_RESPONSE_CANCEL: c_int = -6;

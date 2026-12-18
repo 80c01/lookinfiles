@@ -43,6 +43,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_ulong, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
 
 type Widget = gtk::GtkWidget;
 type Gboolean = glib::gboolean;
@@ -59,8 +60,6 @@ const SWATCHES: [c_int; 6] = [PAL_BG_VIEW as c_int, PAL_FG_TEXT as c_int, PAL_AC
                                PAL_SYN_STRING as c_int, PAL_SYN_FUNCTION as c_int];
 const THEME_DEFAULT_NAME: &CStr = c"Dark Modern";
 
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
-const APP_EVENT_GIT_STATUS_CHANGED: c_int = 7;
 
 const APP_RESPONSE_OK: c_int = -5;
 const APP_RESPONSE_CANCEL: c_int = -6;

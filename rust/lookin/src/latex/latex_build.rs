@@ -16,11 +16,8 @@ use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::null_mut;
+use crate::core::app_events::{APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE};
 
-/// APP_EVENT_PREVIEW_STALE
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
-/// APP_EVENT_LATEX_SAVED
-const APP_EVENT_LATEX_SAVED: c_int = 21;
 
 #[repr(C)]
 struct LatexBuild {

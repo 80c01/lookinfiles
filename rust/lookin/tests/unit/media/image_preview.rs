@@ -27,6 +27,7 @@ use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
+use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 pub const SUITE: Suite = Suite {
     name: "image_preview",
@@ -45,8 +46,6 @@ const FILE_KIND_TEXT: c_int = 0;
 const FILE_KIND_IMAGE: c_int = 4;
 const FILE_KIND_PDF: c_int = 5;
 const FILE_KIND_DOCUMENT: c_int = 10;
-/// APP_EVENT_PREVIEW_STALE (src/core/app_events.h)
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };

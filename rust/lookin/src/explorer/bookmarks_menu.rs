@@ -25,11 +25,8 @@ use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::{APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK};
 
-/// APP_EVENT_* (app_events.h)
-const APP_EVENT_SAVE_WORKSPACE_BOOKMARK: c_int = 11;
-const APP_EVENT_OPEN_WORKSPACE_BOOKMARK: c_int = 12;
-const APP_EVENT_OPEN_SEARCH_BOOKMARK: c_int = 14;
 /// GDK keys and modifiers
 const GDK_CONTROL_MASK: c_uint = 1 << 2;
 const GDK_ALT_MASK: c_uint = 1 << 3;

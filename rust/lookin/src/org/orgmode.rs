@@ -29,9 +29,8 @@ use std::ffi::{c_char, c_int, c_uint, CStr};
 use std::ptr::{null, null_mut};
 
 use TagVal::{D, I, S};
+use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
-/// APP_EVENT_PREVIEW_STALE of app_events.h
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 const UNDERLINE_SINGLE: i32 = 1;
 
 /// The GtkSourceView 5 language spec of Org (Dark+ styles)

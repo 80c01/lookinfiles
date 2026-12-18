@@ -46,8 +46,6 @@ const CASES: &[(&str, fn())] = &[("no_engine", no_engine)];
 pub const SUITE: Suite = Suite { name: "browser", display: true, cases: CASES, init: Some(init), fini: Some(fini),
                                  ..Suite::BASE };
 
-/// APP_EVENT_ADD_BOOKMARK (app_events.h)
-const APP_EVENT_ADD_BOOKMARK: std::ffi::c_int = 16;
 
 thread_local! {
     /// events, notices, launches
@@ -450,6 +448,7 @@ mod keys {
 }
 #[cfg(have_webkit)]
 use keys::*;
+use lookin::core::app_events::APP_EVENT_ADD_BOOKMARK;
 
 #[cfg(have_webkit)]
 fn open() {

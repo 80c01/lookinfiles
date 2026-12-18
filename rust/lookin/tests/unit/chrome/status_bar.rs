@@ -36,6 +36,7 @@ use std::ffi::{c_char, c_int, c_uint};
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
+use lookin::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_LOCATION};
 
 pub const SUITE: Suite = Suite {
     name: "status_bar",
@@ -52,9 +53,6 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-/// APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_LOCATION (app_events.h)
-const APP_EVENT_GIT_STATUS_CHANGED: c_int = 7;
-const APP_EVENT_PREVIEW_LOCATION: c_int = 17;
 /// SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_BOOKMARKS (app_types.h)
 const SIDEBAR_VIEW_FILES: c_int = 0;
 const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;

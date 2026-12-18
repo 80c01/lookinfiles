@@ -22,6 +22,7 @@ use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
+use lookin::core::app_events::APP_EVENT_PREVIEW_PATH;
 
 pub const SUITE: Suite = Suite {
     name: "deep_search_preview",
@@ -37,8 +38,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// APP_EVENT_PREVIEW_PATH of app_events.h (private in the Rust)
-const APP_EVENT_PREVIEW_PATH: c_int = 18;
 
 fn init() {
     setenv("LANGUAGE", "C");

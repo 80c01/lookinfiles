@@ -45,6 +45,7 @@ use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
 use std::ptr::{addr_of_mut, null, null_mut};
+use crate::core::app_events::APP_EVENT_SAVE_SEARCH_BOOKMARK;
 
 pub(crate) type Widget = gtk::GtkWidget;
 
@@ -61,8 +62,6 @@ const DEEP_SEARCH_NO_FOLDER: c_int = 4;
 const DEEP_SEARCH_MAX_HITS: u32 = 1_000_000;
 /// G_FILE_TEST_IS_DIR
 const FILE_TEST_IS_DIR: c_int = 4;
-/// APP_EVENT_SAVE_SEARCH_BOOKMARK
-const APP_EVENT_SAVE_SEARCH_BOOKMARK: c_int = 13;
 /// GDK_BUTTON_MIDDLE, GDK_BUTTON_SECONDARY
 const BUTTON_MIDDLE: c_uint = 2;
 const BUTTON_SECONDARY: c_uint = 3;

@@ -30,14 +30,13 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::null_mut;
+use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 
 type Widget = gtk::GtkWidget;
 type Gboolean = glib::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-const APP_EVENT_CHROME_CHANGED: c_int = 0; // app_events.h
-const APP_EVENT_LAYOUT_REBUILT: c_int = 4;
 const SIDEBAR_VIEW_GAMES: c_int = 4; // app_types.h
 
 /// Longest pause allowed between two keys of the secret sequence

@@ -38,6 +38,7 @@ use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, c_void};
 use std::path::Path;
 use std::ptr::{null, null_mut};
+use lookin::core::app_events::{APP_EVENT_CLOSE_TAB, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
 
 pub const SUITE: Suite = Suite {
     name: "viewer",
@@ -46,10 +47,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// APP_EVENT_* (src/core/app_events.h)
-const APP_EVENT_STATUS_CHANGED: c_int = 1;
-const APP_EVENT_LAYOUT_CHANGED: c_int = 3;
-const APP_EVENT_CLOSE_TAB: c_int = 10;
 /// FILE_KIND_TEXT, FILE_KIND_MARKDOWN (src/core/file_types.h)
 const FILE_KIND_TEXT: c_int = 0;
 const FILE_KIND_MARKDOWN: c_int = 1;

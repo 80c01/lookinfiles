@@ -22,6 +22,7 @@ use gtk4::glib::ffi as gl;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 /// Most zoom in / out, relative to the fitted size (image_preview.h)
 pub const PREVIEW_ZOOM_MIN: f64 = 0.1;
@@ -35,8 +36,6 @@ const FONT_SCALE_SMALL: f64 = 0.85;
 const FILE_KIND_IMAGE: c_int = 4;
 const FILE_KIND_PDF: c_int = 5;
 
-/// AppEvent (app_events.h)
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 /// PangoWeight
 const PANGO_WEIGHT_BOLD: c_int = 700;
 

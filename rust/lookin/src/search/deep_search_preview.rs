@@ -17,11 +17,11 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
+use crate::core::app_events::APP_EVENT_PREVIEW_PATH;
 
 type Widget = gtk::GtkWidget;
 type Gboolean = glib::gboolean;
 
-const APP_EVENT_PREVIEW_PATH: c_int = 18; // AppEvent of app_events.h
 const PREVIEW_WAIT_MS: u32 = 50; // the result moved to is previewed after the list's next frame
 
 /// DeepSearchPreview

@@ -23,6 +23,7 @@ use lookin::theme::palette::{palette_color, ROLES};
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::{null, null_mut};
+use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 pub const SUITE: Suite = Suite {
     name: "preview_folding",
@@ -38,8 +39,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// APP_EVENT_PREVIEW_STALE (src/core/app_events.h)
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 /// PREVIEW_FOLD_AUTO, PREVIEW_FOLD_OPEN (src/preview/preview_doc.h)
 const PREVIEW_FOLD_AUTO: c_int = 0;
 const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;

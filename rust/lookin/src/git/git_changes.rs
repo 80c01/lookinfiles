@@ -43,6 +43,7 @@ use gtk4::pango::ffi as pango;
 use std::cell::{Cell, UnsafeCell};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_PATH, APP_EVENT_PREVIEW_STALE};
 
 type Widget = gtk::GtkWidget;
 type Gboolean = gffi::gboolean;
@@ -69,9 +70,6 @@ const GIT_WRITE_UNSTAGE: c_int = 1;
 const GIT_WRITE_DISCARD: c_int = 2;
 const GIT_WRITE_COMMIT: c_int = 3;
 
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
-const APP_EVENT_GIT_STATUS_CHANGED: c_int = 7;
-const APP_EVENT_PREVIEW_PATH: c_int = 18;
 const APP_RESPONSE_OK: c_int = -5;
 const APP_RESPONSE_CANCEL: c_int = -6;
 

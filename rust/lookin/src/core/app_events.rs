@@ -1,4 +1,4 @@
-//! The application event bus (src/core/app_events.h): lower-level modules
+//! The application event bus: lower-level modules
 //! tell the window chrome that something changed without depending on it.
 //! Handlers run synchronously, in subscription order, before app_emit()
 //! returns.
@@ -8,25 +8,70 @@ use crate::glib::{self, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
 
-/// APP_EVENT_COUNT (rust/lookin/tests/unit/core/app_events.rs checks it against the C enum)
+/// The number of events
 pub const APP_EVENT_COUNT: usize = 23;
-/// APP_EVENT_CHROME_CHANGED
+
+// The events (AppEvent), numbered from 0
+/// State shown in the top bar changed: directory, sort, hidden files,
+/// panel visibility, sidebar view, remote connection, editor docking
 pub const APP_EVENT_CHROME_CHANGED: c_int = 0;
-/// APP_EVENT_STATUS_CHANGED
+/// Selection, file info or editor mode shown in the status bar changed
 pub const APP_EVENT_STATUS_CHANGED: c_int = 1;
-/// APP_EVENT_LAYOUT_CHANGED
+/// Language server diagnostics changed for a file: refresh Problems panel
+pub const APP_EVENT_DIAGNOSTICS_CHANGED: c_int = 2;
+/// Panel visibility or split fractions changed: snapshot the current workspace
 pub const APP_EVENT_LAYOUT_CHANGED: c_int = 3;
-/// APP_EVENT_LAYOUT_REBUILT
+/// Panes were shown, hidden or rebuilt: re-apply the saved split positions
 pub const APP_EVENT_LAYOUT_REBUILT: c_int = 4;
-/// APP_EVENT_FILES_CHANGED
+/// Files were created, renamed or saved on disk: refresh the explorer listing
 pub const APP_EVENT_FILES_CHANGED: c_int = 5;
-/// A panel asks for the focus to go to the next / previous panel
+/// The file shown in the preview changed (saved, Org state toggled): re-render it
+pub const APP_EVENT_PREVIEW_STALE: c_int = 6;
+/// The repository state changed (.git updated): refresh the Git badges in the tree
+pub const APP_EVENT_GIT_STATUS_CHANGED: c_int = 7;
+/// A panel asked for the keyboard focus to go to the next / previous panel
+/// (Emacs C-x o, Vim Ctrl+W w / W, Notepad F6 / Shift+F6)
 pub const APP_EVENT_FOCUS_NEXT_PANEL: c_int = 8;
 pub const APP_EVENT_FOCUS_PREV_PANEL: c_int = 9;
-/// A panel asks to close the focused editor tab
+/// A panel asked to close the focused editor tab, else the current one if
+/// it is on screen (Vim Ctrl+W c from the explorer, viewer or a list page)
 pub const APP_EVENT_CLOSE_TAB: c_int = 10;
-/// APP_EVENT_QUIT
+/// The bookmarks view or the workspace map asked to save workspace
+/// app->session_save_ws as a bookmark / the bookmarks view to open the
+/// saved workspace in app->session_open_target (taken by the handler)
+pub const APP_EVENT_SAVE_WORKSPACE_BOOKMARK: c_int = 11;
+pub const APP_EVENT_OPEN_WORKSPACE_BOOKMARK: c_int = 12;
+/// Deep Search asked to save its criteria as a bookmark / the bookmarks
+/// view asked to run the saved search in app->deep_search_open_target
+/// (taken by the handler)
+pub const APP_EVENT_SAVE_SEARCH_BOOKMARK: c_int = 13;
+pub const APP_EVENT_OPEN_SEARCH_BOOKMARK: c_int = 14;
+/// The Disk Usage tab asked to list the files of a group in the Deep
+/// Search tab: app->deep_search_request (borrowed while it runs)
+pub const APP_EVENT_RUN_DEEP_SEARCH: c_int = 15;
+/// A browser tab asked to bookmark app->bookmark_add_target, named
+/// app->bookmark_add_name (both taken by the handler)
+pub const APP_EVENT_ADD_BOOKMARK: c_int = 16;
+/// The path of the value at the preview cursor changed (JSON): show it
+pub const APP_EVENT_PREVIEW_LOCATION: c_int = 17;
+/// A Deep Search result asked to be previewed: app->preview_request_path
+/// (taken by the handler) at app->preview_request_line, the Preview tab
+/// in front of its notebook
+pub const APP_EVENT_PREVIEW_PATH: c_int = 18;
+/// A file asked to be opened in an editor tab by a module that does not
+/// depend on the editor (the Repository view of the Git tab):
+/// app->edit_request_path (taken by the handler)
+pub const APP_EVENT_EDIT_PATH: c_int = 19;
+/// Ctrl+Q pressed where the window does not see it (a popover): quit,
+/// after confirming unsaved changes
 pub const APP_EVENT_QUIT: c_int = 20;
+/// A .tex file was saved while compiling on save is on:
+/// app->latex_saved_path (taken by the handler)
+pub const APP_EVENT_LATEX_SAVED: c_int = 21;
+/// A lookinfiles:welcome link of the user guide was followed: open the
+/// Welcome tab (which itself opens the guide)
+pub const APP_EVENT_SHOW_WELCOME: c_int = 22;
+
 const MAX_HANDLERS: usize = 4; // APP_EVENT_MAX_HANDLERS
 
 /// AppEventHandler
@@ -216,12 +261,6 @@ pub unsafe extern "C" fn app_layout_release(app: *mut AppData) {
 pub unsafe extern "C" fn app_layout_held(app: *mut AppData) -> Gboolean {
     let ev = events_of(app);
     (!ev.is_null() && (*ev).layout_held) as Gboolean
-}
-
-/// APP_EVENT_COUNT of the Rust, for rust/lookin/tests/unit/core/app_events.rs
-#[no_mangle]
-pub extern "C" fn app_events_rust_count() -> c_int {
-    APP_EVENT_COUNT as c_int
 }
 
 // The C declares the handler argument as a plain function pointer

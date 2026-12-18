@@ -17,9 +17,8 @@ use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
 
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
-const APP_EVENT_GIT_STATUS_CHANGED: c_int = 7;
 
 /// Private to this file (AppData.fs_watch)
 struct FsWatch {

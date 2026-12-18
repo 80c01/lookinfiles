@@ -19,13 +19,12 @@ use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::APP_EVENT_DIAGNOSTICS_CHANGED;
 
 type Gboolean = gffi::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-/// APP_EVENT_DIAGNOSTICS_CHANGED
-const APP_EVENT_DIAGNOSTICS_CHANGED: c_int = 2;
 /// LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING
 const SEVERITY_ERROR: c_int = 1;
 const SEVERITY_WARNING: c_int = 2;

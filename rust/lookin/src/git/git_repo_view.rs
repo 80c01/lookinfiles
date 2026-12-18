@@ -26,13 +26,13 @@ use gtk4::pango::ffi as pango;
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::APP_EVENT_EDIT_PATH;
 
 type Widget = gtk::GtkWidget;
 type Gboolean = glib::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-const APP_EVENT_EDIT_PATH: c_int = 19;
 /// Data of the view's widget: the GitRepoView, freed with it
 const REPO_VIEW_KEY: &CStr = c"lookin-git-repo-view";
 

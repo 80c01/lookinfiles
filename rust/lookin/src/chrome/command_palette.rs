@@ -49,6 +49,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr};
 use std::ptr::{null, null_mut};
+use crate::core::app_events::APP_EVENT_QUIT;
 
 type Widget = gtk::GtkWidget;
 type Gboolean = glib::gboolean;
@@ -58,7 +59,6 @@ const FALSE: Gboolean = 0;
 const RESPONSE_RUN: c_int = 1;
 const RECENT_MAX: usize = 8;
 const APP_RESPONSE_CANCEL: c_int = -6;
-const APP_EVENT_QUIT: c_int = 20;
 const EDITOR_MODE_NOTEPAD: c_int = 0;
 // EditorFoldAction
 const EDITOR_FOLD_CLOSE: c_int = 1;

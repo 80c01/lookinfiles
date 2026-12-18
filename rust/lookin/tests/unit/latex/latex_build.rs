@@ -24,10 +24,11 @@ use lookin::latex::latex_build::*;
 use lookin::latex::latex_sync::{latex_sync_free, latex_sync_init};
 use lookin::preview::preview_state::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int};
+use std::ffi::c_char;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
+use lookin::core::app_events::{APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE};
 
 pub const SUITE: Suite = Suite {
     name: "latex_build",
@@ -38,8 +39,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // AppEvent (app_events.h)
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
-const APP_EVENT_LATEX_SAVED: c_int = 21;
 
 fn init() {
     setenv("LANGUAGE", "C");

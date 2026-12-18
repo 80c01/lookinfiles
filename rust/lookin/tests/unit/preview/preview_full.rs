@@ -20,6 +20,7 @@ use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_d
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_void};
 use std::ptr::{null, null_mut};
+use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 pub const SUITE: Suite = Suite {
     name: "preview_full",
@@ -33,8 +34,6 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-/// APP_EVENT_PREVIEW_STALE (src/core/app_events.h)
-const APP_EVENT_PREVIEW_STALE: c_int = 6;
 /// APP_RESPONSE_OK, APP_RESPONSE_CANCEL (src/widgets/dialog.h)
 const APP_RESPONSE_OK: c_int = -5;
 const APP_RESPONSE_CANCEL: c_int = -6;

@@ -12,6 +12,7 @@ use crate::gettext::tr;
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as glib;
 use std::ffi::{c_char, c_int};
+use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 #[cfg(have_poppler)]
 pub use with_poppler::*;
@@ -55,8 +56,6 @@ mod with_poppler {
     const WEIGHT_BOLD: c_int = 700;
     /// FILE_KIND_PDF (file_types.h)
     const FILE_KIND_PDF: c_int = 5;
-    /// APP_EVENT_PREVIEW_STALE (app_events.h)
-    const APP_EVENT_PREVIEW_STALE: c_int = 6;
 
     /// The state of the UI thread
     struct Ui {

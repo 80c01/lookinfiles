@@ -47,6 +47,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::os::unix::fs::DirBuilderExt;
 use std::ptr::null_mut;
+use lookin::core::app_events::APP_EVENT_OPEN_WORKSPACE_BOOKMARK;
 
 pub const SUITE: Suite = Suite {
     name: "bookmarks",
@@ -67,7 +68,6 @@ pub const SUITE: Suite = Suite {
 const SIDEBAR_VIEW_FILES: c_int = 0;
 const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
 // AppEvent of core/app_events.h
-const APP_EVENT_OPEN_WORKSPACE_BOOKMARK: c_int = 12;
 // AppResponse of widgets/dialog.h
 const APP_RESPONSE_REJECT: c_int = -2;
 const APP_RESPONSE_OK: c_int = -5;
