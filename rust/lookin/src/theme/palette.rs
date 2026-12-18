@@ -1,7 +1,7 @@
 //! Application colours by role (src/theme/palette.h)
 
-use crate::glib::{self, cstr, strdup, Gboolean, MainThreadCell};
-use std::cell::UnsafeCell;
+use crate::glib::{self, cstr, strdup, Gboolean};
+use std::sync::Mutex;
 use std::ffi::{c_char, c_int};
 
 include!(concat!(env!("OUT_DIR"), "/palette_roles.rs"));
@@ -10,34 +10,30 @@ const COUNT: usize = ROLES.len();
 /// Number of palette roles
 pub const PAL_COUNT: c_int = COUNT as c_int;
 
-/// Current values; an empty entry means the default
-static CURRENT: MainThreadCell<[[u8; 8]; COUNT]> = MainThreadCell(UnsafeCell::new([[0; 8]; COUNT]));
+/// Current values; an empty entry means the default (global, not per
+/// thread: a worker thread may read the palette too)
+static CURRENT: Mutex<[[u8; 8]; COUNT]> = Mutex::new([[0; 8]; COUNT]);
+
+fn with_current<R>(f: impl FnOnce(&mut [[u8; 8]; COUNT]) -> R) -> R {
+    f(&mut CURRENT.lock().unwrap_or_else(|e| e.into_inner()))
+}
 
 fn valid_role(role: c_int) -> Option<usize> {
     usize::try_from(role).ok().filter(|&r| r < COUNT)
 }
 
-fn current(role: usize) -> *mut [u8; 8] {
-    // SAFETY: an element of the static array
-    unsafe { (*CURRENT.0.get()).as_mut_ptr().add(role) }
-}
-
+/// The value of a role as a C string, valid until the role changes (the
+/// static storage of the role, or its default)
 fn color(role: usize) -> *const c_char {
-    // SAFETY: the static storage of the role
-    unsafe {
-        let cur = current(role);
-        if (*cur)[0] != 0 {
-            cur as *const c_char
-        } else {
-            ROLES[role].1.as_ptr()
-        }
-    }
+    with_current(|cur| if cur[role][0] != 0 { cur[role].as_ptr().cast() } else { ROLES[role].1.as_ptr() })
 }
 
 /// The value of a role as bytes ("#rrggbb")
-pub fn color_bytes(role: usize) -> &'static [u8] {
-    // SAFETY: static storage
-    unsafe { cstr(color(role)).unwrap_or_default() }
+pub fn color_bytes(role: usize) -> Vec<u8> {
+    with_current(|cur| {
+        let c = if cur[role][0] != 0 { &cur[role][..] } else { ROLES[role].1.to_bytes() };
+        c.iter().take_while(|&&b| b != 0).copied().collect()
+    })
 }
 
 #[no_mangle]
@@ -156,7 +152,7 @@ pub unsafe extern "C" fn palette_set(role: c_int, value: *const c_char) -> Gbool
     };
     match cstr(value).and_then(parse_color) {
         Some(c) => {
-            *current(r) = c;
+            with_current(|cur| cur[r] = c);
             1
         }
         None => 0,
@@ -165,10 +161,7 @@ pub unsafe extern "C" fn palette_set(role: c_int, value: *const c_char) -> Gbool
 
 #[no_mangle]
 pub extern "C" fn palette_reset() {
-    for r in 0..COUNT {
-        // SAFETY: the static storage, main thread
-        unsafe { *current(r) = [0; 8] };
-    }
+    with_current(|cur| *cur = [[0; 8]; COUNT]);
 }
 
 #[no_mangle]
@@ -178,7 +171,7 @@ pub extern "C" fn palette_css_defines() -> *mut c_char {
         css.extend_from_slice(b"@define-color ");
         css.extend_from_slice(role.0.to_bytes());
         css.push(b' ');
-        css.extend_from_slice(color_bytes(r));
+        css.extend_from_slice(&color_bytes(r));
         css.extend_from_slice(b";\n");
     }
     strdup(&css)
@@ -192,7 +185,7 @@ pub fn expand(text: &[u8]) -> Vec<u8> {
         if text[p] == b'@' {
             let end = p + 1 + text[p + 1..].iter().take_while(|&&c| c.is_ascii_alphanumeric() || c == b'_').count();
             if let Some(r) = lookup(&text[p + 1..end]) {
-                out.extend_from_slice(color_bytes(r));
+                out.extend_from_slice(&color_bytes(r));
                 p = end;
                 continue;
             }

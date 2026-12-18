@@ -237,7 +237,7 @@ unsafe fn append_highlighted(out: &mut Vec<u8>, text: &[u8], from: usize, to: us
         let esc_b = cstr(esc).unwrap_or_default();
         if hit {
             out.extend_from_slice(b"<span foreground=\"");
-            out.extend_from_slice(accent);
+            out.extend_from_slice(&accent);
             out.extend_from_slice(b"\"><b>");
             out.extend_from_slice(esc_b);
             out.extend_from_slice(b"</b></span>");
@@ -280,7 +280,7 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
     append_highlighted(&mut markup, rel, base, len, pos);
     if base > 0 {
         markup.extend_from_slice(b"  <span foreground=\"");
-        markup.extend_from_slice(color_bytes(PAL_FG_SUBTLE));
+        markup.extend_from_slice(&color_bytes(PAL_FG_SUBTLE));
         markup.extend_from_slice(b"\">");
         append_highlighted(&mut markup, rel, 0, base - 1, pos);
         markup.extend_from_slice(b"</span>");
