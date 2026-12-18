@@ -419,7 +419,7 @@ TEST_CFLAGS = $(ALL_CFLAGS)
 # The Rust library comes with the C modules it calls (liblookin_c.a, in a
 # group: a member pulled in may call Rust in turn)
 TEST_LDFLAGS = -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(ALL_LDFLAGS) $(LIBS) $(RUST_SYSLIBS)
-TESTS = test_app_types test_image_prefetch test_browser
+TESTS = test_app_types test_image_prefetch
 ifeq ($(HAVE_LIBSSH),yes)
 TESTS += 
 endif
@@ -470,7 +470,6 @@ preview-coverage: $(BUILD_DIR)/preview_tool
 
 # TEST_WRAP_<test>: -Wl,--wrap=<function> flags, the test giving
 # __wrap_<function> in place of a module it does not run for real
-TEST_WRAP_test_browser = -Wl,--wrap=gtk_uri_launcher_launch -Wl,--wrap=gtk_gesture_single_get_current_button
 
 .SECONDEXPANSION:
 # test_web_engine opens stand-ins of the WebKit module (tests/web_engine_fake.c):
@@ -481,7 +480,7 @@ endif
 $(BUILD_DIR)/tests/fake-webkit/%/lookinfiles-webkit.so: tests/web_engine_fake.c src/preview/web_engine_module.h src/preview/web_engine.h $(FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(TEST_CFLAGS) -fPIC -shared -DFAKE_$* -o $@ $<
- $(BUILD_DIR)/tests/test_browser \
+ \
 	$(BUILD_DIR)/tests/test_files_menu: $(WEB_ENGINE_FAKES)
 $(BUILD_DIR)/tests/%: tests/%.c $$(filter-out $$(RUST_OBJS),$$(TEST_DEPS_$$*)) $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/tests
@@ -490,7 +489,7 @@ $(BUILD_DIR)/tests/%: tests/%.c $$(filter-out $$(RUST_OBJS),$$(TEST_DEPS_$$*)) $
 # Tests of widget modules: they need a display, under xvfb-run when there
 # is none (skipped when xvfb-run is missing too)
 DISPLAY_TESTS = \
-	 $(BUILD_DIR)/tests/test_image_prefetch $(BUILD_DIR)/tests/test_browser \
+	 $(BUILD_DIR)/tests/test_image_prefetch \
 	
 
 # Only the unit test binary (rust/lookin/tests/unit), no C test; T="suite

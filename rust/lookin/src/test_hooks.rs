@@ -149,7 +149,8 @@ extern "C" {
 }
 
 /// A URI launched (callback a GAsyncReadyCallback passed as a pointer):
-/// editor_org's links; the test of editor_org logs them
+/// editor_org's links and browser's addresses not for a tab; the tests
+/// of editor_org and browser log them
 pub static URI_LAUNCHER_LAUNCH: Hook<unsafe fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void, *mut c_void)> =
     Hook::new();
 

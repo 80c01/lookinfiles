@@ -100,7 +100,7 @@ unsafe fn connect<F: Copy>(object: *mut c_void, signal: &CStr, handler: F, data:
 /// The default application for uri (the system browser for web pages)
 unsafe fn launch_external(app: *mut AppData, uri: *const c_char) {
     let launcher = gtk::gtk_uri_launcher_new(uri);
-    gtk::gtk_uri_launcher_launch(launcher, (*app).window, null_mut(), None, null_mut());
+    crate::test_hooks::gtk_uri_launcher_launch(launcher.cast(), (*app).window.cast(), null_mut(), null_mut(), null_mut());
     gobject::g_object_unref(launcher.cast());
 }
 
@@ -483,7 +483,7 @@ unsafe extern "C" fn on_label_right_click(gesture: *mut gtk::GtkGestureClick, _n
 unsafe extern "C" fn on_side_button(gesture: *mut gtk::GtkGestureClick, _n_press: c_int, _x: c_double, _y: c_double,
                                     data: *mut c_void) {
     let bt: *mut BrowserTab = data.cast();
-    let button = gtk::gtk_gesture_single_get_current_button(gesture.cast());
+    let button = crate::test_hooks::gtk_gesture_single_get_current_button(gesture.cast());
     if button != 8 && button != 9 {
         gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_DENIED);
         return;
