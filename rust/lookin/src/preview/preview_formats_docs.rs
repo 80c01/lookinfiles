@@ -92,7 +92,8 @@ pub(super) unsafe fn build_certificate(input: &PreviewInput, _cancellable: *mut 
 
 pub(super) unsafe fn build_translation(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let catalog = if !input.text.is_null() {
-        gettext_view::gettext_parse_po(input.text, input.text_len, error)
+        let text = if input.text_len == 0 { &[][..] } else { std::slice::from_raw_parts(input.text.cast::<u8>(), input.text_len) };
+        gettext_view::gettext_parse_po(text)
     } else {
         let contents = if input.size > 64 * 1024 * 1024 { None } else { get_contents(input.path, error) };
         let Some((data, len)) = contents else {
@@ -101,19 +102,23 @@ pub(super) unsafe fn build_translation(input: &PreviewInput, _cancellable: *mut 
             }
             return null_mut();
         };
-        gettext_view::gettext_parse_mo(data.ptr().cast(), len, error)
+        let bytes = if len == 0 { &[][..] } else { std::slice::from_raw_parts(data.ptr().cast::<u8>(), len) };
+        gettext_view::gettext_parse_mo(bytes)
     };
-    if catalog.is_null() {
-        return null_mut();
-    }
+    let catalog = match catalog {
+        Ok(catalog) => catalog,
+        Err(message) => {
+            set_error(error, IO_ERROR_INVALID_DATA, glib::cstring(&message).as_ptr());
+            return null_mut();
+        }
+    };
     let doc = new_mono();
     let size = super::size_text(input.size);
     let format = if input.text.is_null() { tr("gettext compiled translations (.mo) · %s") } else { tr("gettext translations (.po) · %s") };
     let subtitle = cprintf!(format, size.ptr());
     pd::preview_doc_title(doc, input.name, subtitle.ptr());
     note_truncated_text(doc, input);
-    gettext_view::gettext_view_append(doc, catalog);
-    gettext_view::gettext_catalog_free(catalog);
+    gettext_view::gettext_view_append(&mut pd::DocWriter::from_raw(doc), &catalog);
     doc
 }
 

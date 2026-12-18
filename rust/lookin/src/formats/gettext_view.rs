@@ -1,34 +1,14 @@
 //! gettext catalogs for the preview (formats/gettext_view.rs)
 
-use crate::preview::preview_doc::{
-    self as pd, preview_doc_add_table, preview_doc_field, preview_doc_note, preview_table_add_row, preview_table_free, preview_table_new,
-    preview_table_set_header, preview_table_set_max_cell_width, PreviewDoc,
-};
+#![forbid(unsafe_code)]
+
+use crate::preview::preview_doc::{DocTable, DocWriter};
 use crate::gettext::tr;
-use crate::glib::{self, cstr, strdup, GArray, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+use crate::glib;
+use std::ffi::c_uint;
 
 /// Messages shown in the table (GETTEXT_VIEW_MAX_ROWS)
 const MAX_ROWS: u32 = 500;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
-
-/// GettextMessage
-#[repr(C)]
-pub struct GettextMessage {
-    pub context: *mut c_char,
-    pub id: *mut c_char,
-    pub plural: *mut c_char,
-    pub translation: *mut c_char,
-    pub fuzzy: Gboolean,
-}
-
-/// GettextCatalog
-#[repr(C)]
-pub struct GettextCatalog {
-    pub messages: *mut GArray,
-    pub header: *mut c_char,
-}
 
 /// A message as read
 #[derive(Debug, Default, PartialEq)]
@@ -56,13 +36,6 @@ impl Catalog {
             self.messages.push(m);
         }
     }
-}
-
-extern "C" {
-    fn g_array_set_clear_func(array: *mut GArray, clear: unsafe extern "C" fn(*mut c_void));
-    fn g_array_free(array: *mut GArray, free_segment: Gboolean) -> *mut c_char;
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
 }
 
 /// The bytes of s from start up to a NUL (the C string there)
@@ -239,83 +212,18 @@ pub fn header_field(header: Option<&[u8]>, field: &[u8]) -> Option<Vec<u8>> {
     })
 }
 
-unsafe extern "C" fn message_clear(data: *mut c_void) {
-    let m = &mut *(data as *mut GettextMessage);
-    glib::g_free(m.context.cast());
-    glib::g_free(m.id.cast());
-    glib::g_free(m.plural.cast());
-    glib::g_free(m.translation.cast());
+/// A .mo catalog, or why it cannot be read
+pub fn gettext_parse_mo(data: &[u8]) -> Result<Catalog, Vec<u8>> {
+    parse_mo(data).ok_or_else(|| tr("not a gettext catalog").into_bytes())
 }
 
-fn dup(v: &Option<Vec<u8>>) -> *mut c_char {
-    v.as_ref().map_or(null_mut(), |v| strdup(v))
+/// A .po catalog, or why it cannot be read
+pub fn gettext_parse_po(text: &[u8]) -> Result<Catalog, Vec<u8>> {
+    parse_po(text).ok_or_else(|| tr("no messages").into_bytes())
 }
 
-fn to_c(c: Catalog) -> *mut GettextCatalog {
-    // SAFETY: GLib allocations filled before they are returned
-    unsafe {
-        let messages = glib::g_array_new(0, 1, std::mem::size_of::<GettextMessage>() as u32);
-        g_array_set_clear_func(messages, message_clear);
-        for m in &c.messages {
-            let cm = GettextMessage { context: dup(&m.context), id: strdup(&m.id), plural: dup(&m.plural), translation: strdup(&m.translation), fuzzy: m.fuzzy as Gboolean };
-            glib::g_array_append_vals(messages, (&cm as *const GettextMessage).cast(), 1);
-        }
-        let out = glib::g_malloc0(std::mem::size_of::<GettextCatalog>()) as *mut GettextCatalog;
-        *out = GettextCatalog { messages, header: dup(&c.header) };
-        out
-    }
-}
-
-unsafe fn set_error(error: *mut *mut c_void, message: &CStr) {
-    g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, message.as_ptr());
-}
-
-/// # Safety
-/// `data` holds len bytes; `error` is NULL or a GError location.
-pub unsafe extern "C" fn gettext_parse_mo(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut GettextCatalog {
-    let bytes = if data.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(data, len) };
-    match parse_mo(bytes) {
-        Some(c) => to_c(c),
-        None => {
-            g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, tr("not a gettext catalog").as_ptr());
-            null_mut()
-        }
-    }
-}
-
-/// # Safety
-/// `text` holds len bytes; `error` is NULL or a GError location.
-pub unsafe extern "C" fn gettext_parse_po(text: *const c_char, len: usize, error: *mut *mut c_void) -> *mut GettextCatalog {
-    let bytes = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast(), len) };
-    match parse_po(bytes) {
-        Some(c) => to_c(c),
-        None => {
-            set_error(error, &tr("no messages"));
-            null_mut()
-        }
-    }
-}
-
-/// # Safety
-/// `catalog` is NULL or from gettext_parse_*().
-pub unsafe extern "C" fn gettext_catalog_free(catalog: *mut GettextCatalog) {
-    if catalog.is_null() {
-        return;
-    }
-    g_array_free((*catalog).messages, 1);
-    glib::g_free((*catalog).header.cast());
-    glib::g_free(catalog.cast());
-}
-
-/// # Safety
-/// `catalog` is from gettext_parse_*(); `field` is a C string.
-pub unsafe extern "C" fn gettext_header_field(catalog: *const GettextCatalog, field: *const c_char) -> *mut c_char {
-    dup(&header_field(cstr((*catalog).header), cstr(field).unwrap_or_default()))
-}
-
-/// # Safety
-/// `doc` is a PreviewDoc; `catalog` is from gettext_parse_*().
-pub unsafe extern "C" fn gettext_view_append(doc: *mut PreviewDoc, catalog: *const GettextCatalog) {
+/// The header fields, the counts, then the first messages of a catalog
+pub fn gettext_view_append(doc: &mut DocWriter, catalog: &Catalog) {
     let fields = [
         ("Project-Id-Version", tr("Project")),
         ("Language", tr("Language")),
@@ -324,50 +232,38 @@ pub unsafe extern "C" fn gettext_view_append(doc: *mut PreviewDoc, catalog: *con
         ("PO-Revision-Date", tr("Revised")),
         ("Plural-Forms", tr("Plural forms")),
     ];
-    let header = cstr((*catalog).header);
+    // The strings were C strings: each ends at a NUL it may hold
+    let header = catalog.header.as_deref().map(glib::until_nul);
     for (field, label) in &fields {
-        let v = header_field(header, field.as_bytes()).map(|v| CString::new(v).unwrap_or_default());
-        preview_doc_field(doc, label.as_ptr(), v.as_ref().map_or(std::ptr::null(), |v| v.as_ptr()));
+        let v = header_field(header, field.as_bytes());
+        doc.field(label.as_bytes(), v.as_deref().unwrap_or_default());
     }
-    let messages = (*catalog).messages;
-    let items: &[GettextMessage] = if (*messages).len == 0 { &[] } else { std::slice::from_raw_parts((*messages).data.cast(), (*messages).len as usize) };
-    let fuzzy = items.iter().filter(|m| m.fuzzy != 0).count() as c_uint;
-    let translated = items.iter().filter(|m| m.fuzzy == 0 && cstr(m.translation).is_some_and(|t| !t.is_empty())).count() as c_uint;
+    let items = &catalog.messages;
+    let fuzzy = items.iter().filter(|m| m.fuzzy).count() as c_uint;
+    let translated = items.iter().filter(|m| !m.fuzzy && !glib::until_nul(&m.translation).is_empty()).count() as c_uint;
     let total = items.len() as c_uint;
-    let counts = CString::new(glib::printf_u(&tr("%1$u translated, %2$u fuzzy, %3$u untranslated"), &[translated, fuzzy, total - translated - fuzzy])).unwrap_or_default();
-    let label = CString::new(total.to_string()).unwrap_or_default();
-    preview_doc_field(doc, tr("Messages").as_ptr(), label.as_ptr());
-    preview_doc_field(doc, c"".as_ptr(), counts.as_ptr());
-    pd::append(doc, b"\n");
+    let counts = glib::printf_u(&tr("%1$u translated, %2$u fuzzy, %3$u untranslated"), &[translated, fuzzy, total - translated - fuzzy]);
+    doc.field(tr("Messages").as_bytes(), total.to_string().as_bytes());
+    doc.field(b"", &counts);
+    doc.append(b"\n");
     if total == 0 {
         return;
     }
-    let t = preview_table_new(2);
-    let (original, translation) = (tr("Original"), tr("Translation"));
-    preview_table_set_header(t, [original.as_ptr(), translation.as_ptr()].as_ptr());
-    preview_table_set_max_cell_width(t, 60);
+    let mut t = DocTable::new(2);
+    t.set_header(&[tr("Original"), tr("Translation")].map(|h| h.into_bytes()));
+    t.set_max_cell_width(60);
     let fuzzy_format = tr("%s (fuzzy)");
     for m in items.iter().take(MAX_ROWS as usize) {
-        let id = cstr(m.id).unwrap_or_default();
-        let original = match cstr(m.context) {
-            Some(ctx) => [id, b" [", ctx, b"]"].concat(),
+        let id = glib::until_nul(&m.id);
+        let original = match &m.context {
+            Some(ctx) => [id, b" [", glib::until_nul(ctx), b"]"].concat(),
             None => id.to_vec(),
         };
-        let original = CString::new(original).unwrap_or_default();
-        let translation = if m.fuzzy != 0 {
-            let p = glib::g_strdup_printf(fuzzy_format.as_ptr(), m.translation);
-            let s = CString::new(cstr(p).unwrap_or_default()).unwrap_or_default();
-            glib::g_free(p.cast());
-            s
-        } else {
-            CString::new(cstr(m.translation).unwrap_or_default()).unwrap_or_default()
-        };
-        preview_table_add_row(t, [original.as_ptr(), translation.as_ptr()].as_ptr(), 2);
+        let translation = if m.fuzzy { glib::printf_s(&fuzzy_format, &m.translation) } else { glib::until_nul(&m.translation).to_vec() };
+        t.add_row(&[original, translation]);
     }
-    preview_doc_add_table(doc, t);
-    preview_table_free(t);
+    doc.add_table(&t);
     if total > MAX_ROWS {
-        let note = CString::new(glib::printf_u(&tr("Showing the first %u messages."), &[MAX_ROWS])).unwrap_or_default();
-        preview_doc_note(doc, note.as_ptr());
+        doc.note(&glib::printf_u(&tr("Showing the first %u messages."), &[MAX_ROWS]));
     }
 }
