@@ -558,7 +558,14 @@ unsafe fn mork_doc(input: &PreviewInput) -> *mut PreviewDoc {
 
 pub(super) unsafe fn build_ole(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let drawn = if input.whole != 0 { c_uint::MAX } else { MAX_DRAWN };
-    office97_preview(input.path, input.name, input.size, MAX_TEXT, input.zoom, drawn, input.raw, error)
+    let path = std::ffi::CStr::from_ptr(input.path);
+    match office97_preview(path, glib::cstr(input.name).unwrap_or_default(), input.size, MAX_TEXT, input.zoom, drawn, input.raw != 0) {
+        Ok(doc) => doc.map_or(null_mut(), pd::OwnedDoc::into_raw),
+        Err(e) => {
+            glib::set_gerror(error, e);
+            null_mut()
+        }
+    }
 }
 
 pub(super) unsafe fn build_document(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {

@@ -382,3 +382,14 @@ pub fn symbol_text(text: Option<&[u8]>, font: Option<&[u8]>) -> Vec<u8> {
     // SAFETY: C strings or NULL; the result is a new string
     unsafe { glib::take(preview_symbol_text(text.as_ref().map_or(null(), |t| t.as_ptr()), font.as_ref().map_or(null(), |f| f.as_ptr()))) }.unwrap_or_default()
 }
+
+impl OwnedDoc {
+    /// A document a C-shaped function made, now owned
+    ///
+    /// # Safety
+    /// `doc` is a document of preview_doc_new() nobody else frees
+    pub unsafe fn from_raw(doc: *mut PreviewDoc) -> OwnedDoc {
+        assert!(!doc.is_null());
+        OwnedDoc(doc)
+    }
+}

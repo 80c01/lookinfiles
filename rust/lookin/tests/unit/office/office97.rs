@@ -6,7 +6,7 @@ use crate::support::ole_builder::{ob_put16, ob_put32, OleBuilder};
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{opt_text, shape_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR};
 use crate::support::{borrowed, cstr, tmp_dir, Suite};
-use glib::ffi::{g_bytes_get_data, g_bytes_unref, g_error_free, GBytes, GError};
+use glib::ffi::{g_bytes_get_data, g_bytes_unref, GBytes, GError};
 use lookin::office::office97::office97_preview;
 use crate::support::utf8::utf8;
 use lookin::preview::preview_doc::OwnedDoc;
@@ -230,13 +230,10 @@ fn build(ob: OleBuilder) -> Vec<u8> {
     ob.finish_vec()
 }
 
-fn preview_file(path: &str, name: &str, size: i64, raw: bool, error: Option<&mut *mut GError>) -> Option<Doc> {
-    let (p, n) = (cstr(path), cstr(name));
-    // SAFETY: C strings; NULL or an error slot of ours; the document handed over
-    let d = unsafe {
-        office97_preview(p.as_ptr(), n.as_ptr(), size, 65536, 1.0, OFFICE97_MAX_DRAWN, raw.into(), error.map_or(null_mut(), |e| (e as *mut *mut GError).cast()))
-    };
-    (!d.is_null()).then(|| Doc::from_raw(d))
+/// The preview of a file (None: the hex dump, or an error)
+fn preview_file(path: &str, name: &str, size: i64, raw: bool) -> Result<Option<Doc>, glib::Error> {
+    let doc = office97_preview(&cstr(path), name.as_bytes(), size, 65536, 1.0, OFFICE97_MAX_DRAWN, raw)?;
+    Ok(doc.map(|d| Doc::from_raw(d.into_raw())))
 }
 
 fn unknown_compound_file() {
@@ -247,10 +244,7 @@ fn unknown_compound_file() {
     ob.add("Storage/Inner", b"yz");
     let file = build(ob);
     let path = temp_file(&file, "drawing.vsd");
-    let mut err = null_mut();
-    let doc = preview_file(path.path(), "drawing.vsd", file.len() as i64, false, Some(&mut err));
-    assert!(err.is_null());
-    let doc = doc.unwrap();
+    let doc = preview_file(path.path(), "drawing.vsd", file.len() as i64, false).unwrap().unwrap();
     let t = doc.text();
     assert!(t.contains("Compound file"));
     assert!(t.contains("Café budget"));
@@ -265,7 +259,7 @@ fn encrypted() {
     ob.add("EncryptedPackage", b"....");
     let file = build(ob);
     let path = temp_file(&file, "secret.doc");
-    let doc = preview_file(path.path(), "secret.doc", 1024, false, None).unwrap();
+    let doc = preview_file(path.path(), "secret.doc", 1024, false).unwrap().unwrap();
     assert!(doc.text().contains("Encrypted"));
 }
 
@@ -273,11 +267,7 @@ fn not_compound() {
     let junk = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1 but truncated\0"; // the C literal with its NUL
     assert_eq!(junk.len(), 23);
     let path = temp_file(junk, "broken.doc");
-    let mut err = null_mut();
-    assert!(preview_file(path.path(), "broken.doc", 23, false, Some(&mut err)).is_none());
-    assert!(!err.is_null());
-    // SAFETY: the error of ours
-    unsafe { g_error_free(err) };
+    assert!(preview_file(path.path(), "broken.doc", 23, false).is_err());
 }
 
 fn build_file(path: &str, name: &str, raw: bool, kind: Option<&mut c_int>, err: &mut *mut GError) -> Option<Doc> {
@@ -352,11 +342,8 @@ fn word97_stream(ansi: &[u8], utf8: &str, flags: u16, table: &mut Vec<u8>) -> Ve
 
 fn preview_of(file: &[u8], name: &str) -> Doc {
     let path = temp_file(file, name);
-    let mut err = null_mut();
     // Word documents: their text (the raw view), which the tests read
-    let doc = preview_file(path.path(), name, file.len() as i64, name.ends_with(".doc"), Some(&mut err));
-    assert!(err.is_null());
-    doc.unwrap()
+    preview_file(path.path(), name, file.len() as i64, name.ends_with(".doc")).unwrap().unwrap()
 }
 
 /// First span of a style covering the text "what" (None if none)

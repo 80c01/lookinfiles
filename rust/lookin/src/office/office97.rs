@@ -2,20 +2,21 @@
 //! the stream names, then its reader builds the preview; encrypted files, reader failures and other compound files show
 //! the property card and the stream list.
 
+#![forbid(unsafe_code)]
+
+use crate::gettext::{ntr, tr};
+use crate::glib::{self, Arg};
 use crate::mail::mail_msg::mail_msg_read;
 use crate::mail::mail_view::{mail_view_message, MAIL_VIEW_MAX_PART};
 use crate::office::doc_reader::doc_reader_preview;
+use crate::office::ole_props::{ole_properties_card, ole_properties_new, ole_properties_read, ole_properties_subtitle, OleProperties};
+use crate::office::ole_reader::OleReader;
 use crate::office::ppt_reader::ppt_reader_read;
 use crate::office::slide_render::slide_deck_preview;
-use crate::office::xls_reader::xls_reader_read;
-use crate::office::ole_props::{ole_properties_card, ole_properties_new, ole_properties_read, ole_properties_subtitle, OleProperties};
-use crate::preview::preview_doc::{self, preview_doc_add_table, preview_doc_append_len, preview_doc_field, preview_doc_new, preview_doc_note, preview_doc_section, preview_doc_title, preview_table_add_row, preview_table_free, preview_table_new, preview_table_set_header, preview_table_set_right_aligned, PreviewDoc};
-use crate::gettext::{ntr, tr, tr_static};
-use crate::glib::{self, GErrorHead, Gboolean};
-use crate::office::ole_reader::OleReader;
 use crate::office::spreadsheet::spreadsheet_append_sheets;
-use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use crate::office::xls_reader::xls_reader_read;
+use crate::preview::preview_doc::{DocTable, OwnedDoc};
+use std::ffi::{c_double, c_int, c_uint, CStr};
 
 const MAX_STREAMS_LISTED: u32 = 200;
 const SHEETS_SHOWN: c_uint = 3;
@@ -32,60 +33,22 @@ const OFFICE97_OUTLOOK_MSG: c_int = 5;
 // OleEntryType
 use crate::office::ole_reader::{OLE_ENTRY_STORAGE, OLE_ENTRY_STREAM};
 
-extern "C" {
-    fn g_format_size(size: u64) -> *mut c_char;
-    fn g_clear_error(error: *mut *mut c_void);
-}
-
-/// Frees what it holds when it goes (g_autoptr / g_free of the C)
-struct Owned<T>(*mut T, unsafe extern "C" fn(*mut T));
-
-impl<T> Drop for Owned<T> {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: the pointer is owned and freed by its own function
-            unsafe { (self.1)(self.0) }
-        }
-    }
-}
-
-/// A GError location as the readers take it
-fn err_out(e: &mut *mut GErrorHead) -> *mut *mut c_void {
-    (e as *mut *mut GErrorHead).cast()
-}
-
-unsafe extern "C" fn free(p: *mut c_char) {
-    glib::g_free(p.cast());
-}
-
-/// A string to g_free()
-fn owned(p: *mut c_char) -> Owned<c_char> {
-    Owned(p, free)
-}
-
-unsafe fn has(ole: *const OleReader, path: &CStr) -> bool {
-    (*ole).has(path.to_bytes())
-}
-
 /// The format from the stream names
-///
-/// # Safety
-/// `ole` is an OleReader
-pub unsafe extern "C" fn office97_format(ole: *const OleReader) -> c_int {
-    if has(ole, c"WordDocument") {
+pub fn office97_format(ole: &OleReader) -> c_int {
+    if ole.has(b"WordDocument") {
         return OFFICE97_WORD;
     }
-    if has(ole, c"Workbook") {
+    if ole.has(b"Workbook") {
         return OFFICE97_EXCEL;
     }
-    if has(ole, c"Book") {
+    if ole.has(b"Book") {
         return OFFICE97_EXCEL5;
     }
-    if has(ole, c"PowerPoint Document") {
+    if ole.has(b"PowerPoint Document") {
         return OFFICE97_POWERPOINT;
     }
-    for i in 0..(*ole).n_entries() {
-        if (*ole).info(i).is_some_and(|info| info.depth == 0 && info.name.to_bytes().starts_with(b"__substg1.0_")) {
+    for i in 0..ole.n_entries() {
+        if ole.info(i).is_some_and(|info| info.depth == 0 && info.name.to_bytes().starts_with(b"__substg1.0_")) {
             return OFFICE97_OUTLOOK_MSG;
         }
     }
@@ -93,15 +56,16 @@ pub unsafe extern "C" fn office97_format(ole: *const OleReader) -> c_int {
 }
 
 /// "Word 97-2003 document", "Compound file"...
-pub extern "C" fn office97_format_label(format: c_int) -> *const c_char {
+pub fn office97_format_label(format: c_int) -> Vec<u8> {
     match format {
-        OFFICE97_WORD => tr_static("Word 97-2003 document"),
-        OFFICE97_EXCEL => tr_static("Excel 97-2003 workbook"),
-        OFFICE97_EXCEL5 => tr_static("Excel 5.0/95 workbook"),
-        OFFICE97_POWERPOINT => tr_static("PowerPoint 97-2003 presentation"),
-        OFFICE97_OUTLOOK_MSG => tr_static("Outlook message"),
-        _ => tr_static("Compound file"),
+        OFFICE97_WORD => tr("Word 97-2003 document"),
+        OFFICE97_EXCEL => tr("Excel 97-2003 workbook"),
+        OFFICE97_EXCEL5 => tr("Excel 5.0/95 workbook"),
+        OFFICE97_POWERPOINT => tr("PowerPoint 97-2003 presentation"),
+        OFFICE97_OUTLOOK_MSG => tr("Outlook message"),
+        _ => tr("Compound file"),
     }
+    .into_bytes()
 }
 
 /// Stream names start with control characters ("\005SummaryInformation")
@@ -117,16 +81,10 @@ fn printable(name: &[u8]) -> Vec<u8> {
     s
 }
 
-/// g_format_size() as bytes
-fn format_size(size: u64) -> Vec<u8> {
-    // SAFETY: a new string, copied then freed
-    unsafe { glib::take(g_format_size(size)).unwrap_or_default() }
-}
-
 /// The size as text, "" when unknown
 fn size_text(size: i64) -> Vec<u8> {
     if size >= 0 {
-        format_size(size as u64)
+        glib::format_size(size as u64)
     } else {
         Vec::new()
     }
@@ -140,146 +98,137 @@ fn dot_join(a: &[u8], b: &[u8]) -> Vec<u8> {
     s
 }
 
-/// The fallback: title, property card, a note (reason, may be NULL) and the
+/// The fallback: title, property card, a note (the reason, if any) and the
 /// stream list
-///
-/// # Safety
-/// `ole` is an OleReader; `name` and `reason` are NULL or C strings
-pub unsafe extern "C" fn office97_summary(ole: *mut OleReader, name: *const c_char, size: i64, reason: *const c_char) -> *mut PreviewDoc {
-    let doc = preview_doc_new();
+pub fn office97_summary(ole: &mut OleReader, name: &[u8], size: i64, reason: Option<&[u8]>) -> OwnedDoc {
+    let mut out = OwnedDoc::new();
+    let mut doc = out.writer();
     let format = office97_format(ole);
-    let subtitle = glib::cstring(&dot_join(CStr::from_ptr(office97_format_label(format)).to_bytes(), &size_text(size)));
-    preview_doc_title(doc, name, subtitle.as_ptr());
-    let props = ole_properties_read(&mut *ole);
+    doc.title(name, Some(&dot_join(&office97_format_label(format), &size_text(size))));
+    let props = ole_properties_read(ole);
     if let Some(p) = &props {
-        ole_properties_card(&mut preview_doc::DocWriter::from_raw(doc), p);
+        ole_properties_card(&mut doc, p);
     }
-    if !reason.is_null() {
+    if let Some(reason) = reason {
         if props.is_some() {
-            preview_doc_append_len(doc, c"\n".as_ptr(), 1);
+            doc.append(b"\n");
         }
-        preview_doc_note(doc, reason);
+        doc.note(reason);
     }
-    preview_doc_section(doc, tr("Streams").as_ptr());
-    let n = (*ole).n_entries();
-    let table = Owned(preview_table_new(2), preview_table_free);
-    let (h_name, h_size) = (tr("Name"), tr("Size"));
-    let header = [h_name.as_ptr(), h_size.as_ptr()];
-    preview_table_set_header(table.0, header.as_ptr());
-    preview_table_set_right_aligned(table.0, 1);
+    doc.section(tr("Streams").as_bytes());
+    let n = ole.n_entries();
+    let mut table = DocTable::new(2);
+    table.set_header(&[tr("Name").as_bytes(), tr("Size").as_bytes()]);
+    table.set_right_aligned(1);
     for i in 0..n.min(MAX_STREAMS_LISTED) {
-        let Some(info) = (*ole).info(i) else { continue };
+        let Some(info) = ole.info(i) else { continue };
         let mut label = vec![b' '; (info.depth as i64 * 2).unsigned_abs() as usize];
         label.extend_from_slice(&printable(info.name.to_bytes()));
         if info.type_ == OLE_ENTRY_STORAGE {
             label.push(b'/');
         }
-        let bytes = if info.type_ == OLE_ENTRY_STREAM { format_size(info.size) } else { Vec::new() };
-        let (label, bytes) = (glib::cstring(&label), glib::cstring(&bytes));
-        let row = [label.as_ptr(), bytes.as_ptr()];
-        preview_table_add_row(table.0, row.as_ptr(), 2);
+        let bytes = if info.type_ == OLE_ENTRY_STREAM { glib::format_size(info.size) } else { Vec::new() };
+        table.add_row(&[label, bytes]);
     }
-    preview_doc_add_table(doc, table.0);
+    doc.add_table(&table);
     if n > MAX_STREAMS_LISTED {
-        let note = glib::printf_u(&tr("The first %1$u of %2$u entries are listed."), &[MAX_STREAMS_LISTED, n]);
-        let note = glib::cstring(&note);
-        preview_doc_note(doc, note.as_ptr());
+        doc.note(&glib::printf_u(&tr("The first %1$u of %2$u entries are listed."), &[MAX_STREAMS_LISTED, n]));
     }
-    doc
+    out
 }
 
-/// g_strdup_printf(format, message) as a C string to keep
-unsafe fn with_message(format: &CStr, err: *mut GErrorHead) -> Owned<c_char> {
-    owned(glib::g_strdup_printf(format.as_ptr(), (*err).message))
+/// Why a reader gave up: encrypted, or its error
+enum Failure {
+    Encrypted,
+    Error(::glib::Error),
+}
+
+impl Failure {
+    fn of(error: ::glib::Error, encrypted: bool) -> Failure {
+        if encrypted {
+            Failure::Encrypted
+        } else {
+            Failure::Error(error)
+        }
+    }
 }
 
 /// The summary with the reason a reader gave up
 /// (format: the translated "... cannot be read: %s.")
-unsafe fn summary_because(ole: *mut OleReader, name: *const c_char, size: i64, encrypted: Gboolean, format: &CStr, err: &mut *mut GErrorHead) -> *mut PreviewDoc {
-    let reason = if encrypted != 0 { owned(glib::strdup(tr("Encrypted: the content needs the password.").to_bytes())) } else { with_message(format, *err) };
-    g_clear_error((err as *mut *mut GErrorHead).cast());
-    office97_summary(ole, name, size, reason.0)
+fn summary_because(ole: &mut OleReader, name: &[u8], size: i64, failure: Failure, format: &CStr) -> OwnedDoc {
+    let reason = match failure {
+        Failure::Encrypted => tr("Encrypted: the content needs the password.").into_bytes(),
+        Failure::Error(e) => glib::printf_s(format, e.message().as_bytes()),
+    };
+    office97_summary(ole, name, size, Some(&reason))
 }
 
 /// The subtitle of the properties with the size after it
-unsafe fn subtitle_with_size(props: Option<&OleProperties>, format: c_int, size: i64) -> Vec<u8> {
-    let subtitle = ole_properties_subtitle(props, CStr::from_ptr(office97_format_label(format)).to_bytes());
+fn subtitle_with_size(props: Option<&OleProperties>, format: c_int, size: i64) -> Vec<u8> {
+    let subtitle = ole_properties_subtitle(props, &office97_format_label(format));
     if size >= 0 {
-        dot_join(&subtitle, &format_size(size as u64))
+        dot_join(&subtitle, &glib::format_size(size as u64))
     } else {
         subtitle
     }
 }
 
-/// The preview of the compound file at path (see office97.rs)
-///
-/// # Safety
-/// `path` is a C string, `name` NULL or one, `error` NULL or a GError slot
+/// The Outlook message of a compound file as mail_view shows it
+fn outlook_message(ole: &mut OleReader, subtitle: &[u8]) -> Result<OwnedDoc, ::glib::Error> {
+    let msg = mail_msg_read(ole, MAIL_VIEW_MAX_PART).map_err(|message| glib::io_error(::gio::IOErrorEnum::InvalidData, &message))?;
+    Ok(mail_view_message(&msg, Some(subtitle)))
+}
+
+/// The preview of the compound file at path (see office97.rs); None for
+/// the hex dump (raw, not a Word document)
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_char, size: i64, max_text: usize, zoom: c_double, max_drawn: c_uint, raw: Gboolean, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let mut reader = match OleReader::open(CStr::from_ptr(path)) {
-        Ok(reader) => reader,
-        Err(e) => {
-            glib::set_gerror(error, e);
-            return null_mut();
-        }
-    };
-    let ole: *mut OleReader = &mut reader;
-    if raw != 0 && office97_format(ole) != OFFICE97_WORD {
-        return null_mut(); // the hex dump
+pub fn office97_preview(path: &CStr, name: &[u8], size: i64, max_text: usize, zoom: c_double, max_drawn: c_uint, raw: bool) -> Result<Option<OwnedDoc>, ::glib::Error> {
+    let mut reader = OleReader::open(path)?;
+    let ole = &mut reader;
+    if raw && office97_format(ole) != OFFICE97_WORD {
+        return Ok(None); // the hex dump
     }
     // Encrypted documents: only their properties can be read
-    if has(ole, c"EncryptedSummary") || has(ole, c"EncryptionInfo") {
+    if ole.has(b"EncryptedSummary") || ole.has(b"EncryptionInfo") {
         let reason = tr("Encrypted: the content needs the password.");
-        return office97_summary(ole, name, size, reason.as_ptr());
+        return Ok(Some(office97_summary(ole, name, size, Some(reason.as_bytes()))));
     }
     let format = office97_format(ole);
-    let mut err: *mut GErrorHead = null_mut();
-    match format {
+    let doc = match format {
         OFFICE97_OUTLOOK_MSG => {
-            let msg = match mail_msg_read(&mut *ole, MAIL_VIEW_MAX_PART) {
-                Ok(msg) => msg,
-                Err(message) => {
-                    glib::set_gerror(err_out(&mut err), glib::io_error(::gio::IOErrorEnum::InvalidData, &message));
-                    return summary_because(ole, name, size, 0, &tr("The message cannot be read: %s."), &mut err);
-                }
-            };
-            let size_text = glib::cstring(&size_text(size));
-            let subtitle = owned(glib::g_strdup_printf(tr("Outlook message · %s").as_ptr(), size_text.as_ptr()));
-            mail_view_message(&msg, glib::cstr(subtitle.0)).into_raw()
+            let subtitle = glib::printf_s(&tr("Outlook message · %s"), &size_text(size));
+            match outlook_message(ole, &subtitle) {
+                Ok(doc) => doc,
+                Err(e) => summary_because(ole, name, size, Failure::Error(e), &tr("The message cannot be read: %s.")),
+            }
         }
         OFFICE97_WORD => {
-            let props = ole_properties_read(&mut *ole);
+            let props = ole_properties_read(ole);
             let subtitle = subtitle_with_size(props.as_ref(), format, size);
-            let title = props.as_ref().and_then(|p| p.title.as_deref()).map(glib::until_nul).or(glib::cstr(name)).unwrap_or_default();
-            match doc_reader_preview(&mut *ole, title, Some(&subtitle), max_text, raw == 0, zoom) {
-                Ok(text) => text.into_raw(),
-                Err(e) => {
-                    let encrypted = e.encrypted as Gboolean;
-                    glib::set_gerror(err_out(&mut err), e.error);
-                    summary_because(ole, name, size, encrypted, &tr("The text cannot be read: %s."), &mut err)
-                }
+            let title = props.as_ref().and_then(|p| p.title.as_deref()).map(glib::until_nul).unwrap_or(name).to_vec();
+            match doc_reader_preview(ole, &title, Some(&subtitle), max_text, !raw, zoom) {
+                Ok(text) => text,
+                Err(e) => summary_because(ole, name, size, Failure::of(e.error, e.encrypted), &tr("The text cannot be read: %s.")),
             }
         }
         OFFICE97_EXCEL | OFFICE97_EXCEL5 => {
-            let book = match xls_reader_read(&mut *ole, SHEETS_SHOWN, SHEET_ROWS) {
+            let book = match xls_reader_read(ole, SHEETS_SHOWN, SHEET_ROWS) {
                 Ok(book) => book,
                 Err(e) => {
-                    let encrypted = e.encrypted as Gboolean;
-                    glib::set_gerror(err_out(&mut err), e.error);
-                    return summary_because(ole, name, size, encrypted, &tr("The cells cannot be read: %s."), &mut err);
+                    let failure = Failure::of(e.error, e.encrypted);
+                    return Ok(Some(summary_because(ole, name, size, failure, &tr("The cells cannot be read: %s."))));
                 }
             };
             // Like .xlsx: title, properties, sheet names, then the grids
-            let doc = preview_doc_new();
-            preview_doc::set_layout(doc, true, false);
+            let mut out = OwnedDoc::new();
+            let mut doc = out.writer();
+            doc.set_layout(true, false);
             let sheets = &book.sheets;
-            let size_text = glib::cstring(&size_text(size));
             let format = ntr("%1$s · %2$u sheet · %3$s", "%1$s · %2$u sheets · %3$s", sheets.len() as u64);
-            let subtitle = owned(glib::g_strdup_printf(format.as_ptr(), book.format.as_ptr(), sheets.len() as c_uint, size_text.as_ptr()));
-            preview_doc_title(doc, name, subtitle.0);
-            if let Some(p) = ole_properties_read(&mut *ole) {
-                ole_properties_card(&mut preview_doc::DocWriter::from_raw(doc), &p);
+            let subtitle = glib::printf(&format, &[Arg::S(book.format.as_bytes()), Arg::U(sheets.len() as c_uint), Arg::S(&size_text(size))]);
+            doc.title(name, Some(&subtitle));
+            if let Some(p) = ole_properties_read(ole) {
+                ole_properties_card(&mut doc, &p);
             }
             if sheets.len() > 1 {
                 let mut names = Vec::new();
@@ -289,28 +238,27 @@ pub unsafe extern "C" fn office97_preview(path: *const c_char, name: *const c_ch
                     }
                     names.extend_from_slice(&sheet.name);
                 }
-                let names = glib::cstring(&names);
-                preview_doc_field(doc, tr("Sheets").as_ptr(), names.as_ptr());
+                doc.field(tr("Sheets").as_bytes(), &names);
             }
-            spreadsheet_append_sheets(&mut preview_doc::DocWriter::from_raw(doc), &book, SHEETS_SHOWN, SHEET_ROWS);
-            doc
+            spreadsheet_append_sheets(&mut doc, &book, SHEETS_SHOWN, SHEET_ROWS);
+            out
         }
         OFFICE97_POWERPOINT => {
-            let deck = match ppt_reader_read(&mut *ole) {
+            let deck = match ppt_reader_read(ole) {
                 Ok(deck) => deck,
                 Err(e) => {
-                    let encrypted = e.encrypted as Gboolean;
-                    glib::set_gerror(err_out(&mut err), e.error);
-                    return summary_because(ole, name, size, encrypted, &tr("The slides cannot be read: %s."), &mut err);
+                    let failure = Failure::of(e.error, e.encrypted);
+                    return Ok(Some(summary_because(ole, name, size, failure, &tr("The slides cannot be read: %s."))));
                 }
             };
             // Title and subtitle with the slide count found
-            let mut props = ole_properties_read(&mut *ole).unwrap_or_else(ole_properties_new);
+            let mut props = ole_properties_read(ole).unwrap_or_else(ole_properties_new);
             props.slides = deck.slides.len() as c_int;
             let subtitle = subtitle_with_size(Some(&props), format, size);
-            let title = props.title.as_deref().map(glib::until_nul).or(glib::cstr(name)).unwrap_or_default();
-            slide_deck_preview(&deck, title, Some(&subtitle), max_drawn, zoom).into_raw()
+            let title = props.title.as_deref().map(glib::until_nul).unwrap_or(name);
+            slide_deck_preview(&deck, title, Some(&subtitle), max_drawn, zoom)
         }
-        _ => office97_summary(ole, name, size, null_mut()),
-    }
+        _ => office97_summary(ole, name, size, None),
+    };
+    Ok(Some(doc))
 }
