@@ -137,13 +137,13 @@ unsafe extern "C" fn on_note_dlg_response(_dlg: *mut c_void, response_id: c_int,
 }
 
 /// The note dialog (title, type); true on OK with *out_title (caller
-/// frees) and *out_type. notebooks: when non-NULL, a "Notebook" drop-down
+/// frees) and *out_type. notebooks: when given, a "Notebook" drop-down
 /// lists them, starts on *io_nb and returns the choice there (moving the
 /// note); focus_notebook gives it the focus instead of the title
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn notes_prompt_note(parent_win: *mut gtk::GtkWindow, title: *const c_char, ok_btn_text: *const c_char,
                                        init_title: *const c_char, init_type: c_int, existing: bool,
-                                       notebooks: *mut crate::notes::notes_store::GList, io_nb: *mut *mut NotebookItem, focus_notebook: bool,
+                                       notebooks: Option<&[*mut NotebookItem]>, io_nb: *mut *mut NotebookItem, focus_notebook: bool,
                                        out_title: &mut *mut c_char, out_type: &mut c_int) -> bool {
     *out_title = null_mut();
     *out_type = init_type;
@@ -165,7 +165,7 @@ pub(crate) unsafe fn notes_prompt_note(parent_win: *mut gtk::GtkWindow, title: *
 
     let mut nb_dd: *mut gtk::GtkWidget = null_mut();
     let mut nb_items: Vec<*mut NotebookItem> = Vec::new();
-    if !notebooks.is_null() && !io_nb.is_null() {
+    if let Some(notebooks) = notebooks.filter(|_| !io_nb.is_null()) {
         let nb_lbl = gtk::gtk_label_new(tr_static("Notebook:"));
         gtk::gtk_widget_set_halign(nb_lbl, gtk::GTK_ALIGN_START);
         gtk::gtk_widget_set_margin_top(nb_lbl, 6);
@@ -173,15 +173,12 @@ pub(crate) unsafe fn notes_prompt_note(parent_win: *mut gtk::GtkWindow, title: *
 
         let mut labels: Vec<*const c_char> = Vec::new();
         let mut init_idx: c_uint = 0;
-        let mut l = notebooks;
-        while !l.is_null() {
-            let nb = (*l).data as *mut NotebookItem;
+        for &nb in notebooks {
             if nb == *io_nb {
                 init_idx = nb_items.len() as c_uint;
             }
             nb_items.push(nb);
-            labels.push((*nb).name);
-            l = (*l).next;
+            labels.push((*nb).name.as_ptr());
         }
         labels.push(std::ptr::null());
         nb_dd = gtk::gtk_drop_down_new_from_strings(labels.as_ptr());

@@ -25,8 +25,7 @@ use crate::notes::notes_actions::{notes_activate_selected, notes_convert_selecte
                                   notes_move_reorder, notes_move_selected, notes_new_note, notes_new_notebook,
                                   notes_restore_selected, notes_toggle_collapse_expand, notes_toggle_sort};
 use crate::notes::notes_dialogs::{connect, NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG, NOTE_TYPE_TEXT};
-use crate::notes::notes_store::{notes_store_free, notes_store_load, notes_store_save, NoteItem, NotebookItem,
-                                NotesManager, TrashNoteItem};
+use crate::notes::notes_store::{notes_store_load, notes_store_save, NoteItem, NotebookItem, NotesManager, TrashNoteItem};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_SYN_CONTROL, PAL_SYN_FUNCTION, PAL_SYN_TYPE};
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
@@ -73,36 +72,9 @@ unsafe fn build2(a: *const c_char, b: *const c_char) -> *mut c_char {
     gffi::g_build_filename(a, b, std::ptr::null::<c_char>())
 }
 
-/// GLib list functions on the lists of notes_store.rs
-pub(crate) mod lst {
-    use crate::notes::notes_store::GList;
-    use gtk4::glib::ffi as gffi;
-    use std::ffi::{c_int, c_uint, c_void};
-
-    pub(crate) unsafe fn append(l: *mut GList, data: *mut c_void) -> *mut GList {
-        gffi::g_list_append(l.cast(), data).cast()
-    }
-    pub(crate) unsafe fn remove(l: *mut GList, data: *const c_void) -> *mut GList {
-        gffi::g_list_remove(l.cast(), data).cast()
-    }
-    pub(crate) unsafe fn insert(l: *mut GList, data: *mut c_void, position: c_int) -> *mut GList {
-        gffi::g_list_insert(l.cast(), data, position).cast()
-    }
-    pub(crate) unsafe fn index(l: *mut GList, data: *const c_void) -> c_int {
-        gffi::g_list_index(l.cast(), data)
-    }
-    pub(crate) unsafe fn find(l: *mut GList, data: *const c_void) -> *mut GList {
-        gffi::g_list_find(l.cast(), data).cast()
-    }
-    pub(crate) unsafe fn length(l: *mut GList) -> c_uint {
-        gffi::g_list_length(l.cast())
-    }
-    pub(crate) unsafe fn sort(l: *mut GList, compare: gffi::GCompareFunc) -> *mut GList {
-        gffi::g_list_sort(l.cast(), compare).cast()
-    }
-    pub(crate) unsafe fn free_full(l: *mut GList, free: gffi::GDestroyNotify) {
-        gffi::g_list_free_full(l.cast(), free)
-    }
+/// The bytes of NULL or a C string
+pub(crate) unsafe fn cstr_bytes<'a>(p: *const c_char) -> Option<&'a [u8]> {
+    crate::glib::cstr(p)
 }
 
 /// app->notes_mgr, or NULL
@@ -141,10 +113,8 @@ pub unsafe extern "C" fn notes_save(app: *mut AppData) {
     if mgr.is_null() {
         return;
     }
-    let mut error: *mut gffi::GError = null_mut();
-    if notes_store_save(mgr, (&mut error as *mut *mut gffi::GError).cast()) == 0 {
-        gffi::g_printerr(c"[ Notes manifest not saved: %s ]\n".as_ptr(), (*error).message);
-        gffi::g_clear_error(&mut error);
+    if let Err(e) = notes_store_save(&*mgr) {
+        gtk4::glib::g_printerr!("[ Notes manifest not saved: {} ]\n", e.message());
     }
 }
 
@@ -203,7 +173,7 @@ pub unsafe extern "C" fn notes_init(app: *mut AppData) {
     }
     notes_migrate_legacy_buffers();
     let root = notes_get_root_dir();
-    (*app).notes_mgr = notes_store_load(root).cast();
+    (*app).notes_mgr = Box::into_raw(notes_store_load(crate::glib::cstr(root).unwrap_or_default())).cast();
     gffi::g_free(root.cast());
     notes_save(app);
 }
@@ -215,7 +185,7 @@ pub unsafe extern "C" fn notes_free(app: *mut AppData) {
     let mgr = notes_mgr_of(app);
     (*app).notes_mgr = null_mut();
     if !mgr.is_null() {
-        notes_store_free(mgr);
+        drop(Box::from_raw(mgr));
     }
 }
 
@@ -225,8 +195,8 @@ pub unsafe extern "C" fn notes_free(app: *mut AppData) {
 
 /// A notebook row shows the icon its user chose
 unsafe fn apply_notebook_icon(row: *mut ExplorerRow, nb: *const NotebookItem) {
-    explorer_row_set_glyph(row, (*nb).icon);
-    explorer_row_set_label(row, (*nb).name);
+    explorer_row_set_glyph(row, (*nb).icon.as_ptr());
+    explorer_row_set_label(row, (*nb).name.as_ptr());
 }
 
 /// A note shows the VS Code icon of its type's extension (.md, .org...)
@@ -251,27 +221,21 @@ pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut App
     }
 
     // 1. Notebooks
-    let mut l = (*mgr).notebooks;
-    while !l.is_null() {
-        let nb = (*l).data as *mut NotebookItem;
-        l = (*l).next;
-        let nb_row = explorer_row_append_container(root, c"notebook".as_ptr(), (*nb).name, (*nb).name, (*nb).path);
-        apply_notebook_icon(nb_row, nb);
-        let n_notes = lst::length((*nb).notes);
+    for nb in &(*mgr).notebooks {
+        let nb_row = explorer_row_append_container(root, c"notebook".as_ptr(), nb.name.as_ptr(), nb.name.as_ptr(), nb.path.as_ptr());
+        apply_notebook_icon(nb_row, &**nb);
+        let n_notes = nb.notes.len() as c_uint;
         if n_notes > 0 {
             let badge = count_badge(n_notes);
             explorer_row_set_badge(nb_row, badge);
             gffi::g_free(badge.cast());
         }
 
-        if (*nb).notes.is_null() {
+        if nb.notes.is_empty() {
             explorer_row_append(nb_row, c"-".as_ptr(), c"".as_ptr(), tr_static("  (empty)"), c"".as_ptr());
         } else {
-            let mut nl = (*nb).notes;
-            while !nl.is_null() {
-                let note = (*nl).data as *mut NoteItem;
-                nl = (*nl).next;
-                let row = explorer_row_append(nb_row, c"note".as_ptr(), (*note).title, (*note).title, (*note).path);
+            for note in &nb.notes {
+                let row = explorer_row_append(nb_row, c"note".as_ptr(), note.title.as_ptr(), note.title.as_ptr(), note.path.as_ptr());
                 apply_note_icon(row, (*note).type_);
                 let badge = note_type_badge((*note).type_).as_ptr();
                 let badge_role = if (*note).type_ == NOTE_TYPE_ORG {
@@ -295,7 +259,7 @@ pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut App
 
     // 2. Trash Bin
     let trash_dir = notes_get_trash_dir();
-    let n_trash = lst::length((*mgr).trash);
+    let n_trash = (*mgr).trash.len() as c_uint;
     let t_label = gffi::g_strdup(if n_trash == 0 { tr_static("Trash (empty)") } else { tr_static("Trash") });
     let trash_row = explorer_row_append_container(root, c"trash".as_ptr(), c"Trash".as_ptr(), t_label, trash_dir);
     explorer_row_set_glyph(trash_row, c"trash".as_ptr());
@@ -307,19 +271,16 @@ pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut App
         gffi::g_free(t_badge.cast());
     }
 
-    if (*mgr).trash.is_null() {
+    if (*mgr).trash.is_empty() {
         explorer_row_append(trash_row, c"-".as_ptr(), c"".as_ptr(), tr_static("  (trash is empty)"), c"".as_ptr());
     } else {
-        let mut tl = (*mgr).trash;
-        while !tl.is_null() {
-            let tnote = (*tl).data as *mut TrashNoteItem;
-            tl = (*tl).next;
-            let origin = if (*tnote).original_nb.is_null() { c"General".as_ptr() } else { (*tnote).original_nb as *const c_char };
+        for tnote in &(*mgr).trash {
+            let origin = tnote.original_nb.as_ptr();
             let origin_badge =
                 gffi::g_markup_printf_escaped(tr_static("<span foreground=\"%s\" size=\"small\">from %s</span>"),
                                               palette_color(PAL_FG_FAINT as c_int).as_ptr(), origin);
-            let row = explorer_row_append(trash_row, c"trash_note".as_ptr(), (*tnote).title, (*tnote).title, (*tnote).path);
-            apply_note_icon(row, (*tnote).type_);
+            let row = explorer_row_append(trash_row, c"trash_note".as_ptr(), tnote.title.as_ptr(), tnote.title.as_ptr(), tnote.path.as_ptr());
+            apply_note_icon(row, tnote.type_);
             explorer_row_set_badge(row, origin_badge);
             gffi::g_free(origin_badge.cast());
         }
@@ -341,16 +302,11 @@ pub unsafe extern "C" fn notes_reexpand(app: *mut AppData) {
         let row = explorer_row_child(root, i);
         i += 1;
         if explorer_row_is(row, c"notebook".as_ptr()) != 0 {
-            let mut l = (*mgr).notebooks;
-            while !l.is_null() {
-                let nb = (*l).data as *mut NotebookItem;
-                if gffi::g_strcmp0((*nb).name, (*row).name) == 0 && (*nb).expanded != 0 {
-                    explorer_tree_set_expanded((*app).tree, row, 1);
-                    break;
-                }
-                l = (*l).next;
+            let name = cstr_bytes((*row).name);
+            if (*mgr).notebooks.iter().any(|nb| Some(nb.name.to_bytes()) == name && nb.expanded) {
+                explorer_tree_set_expanded((*app).tree, row, 1);
             }
-        } else if explorer_row_is(row, c"trash".as_ptr()) != 0 && (*mgr).trash_expanded != 0 {
+        } else if explorer_row_is(row, c"trash".as_ptr()) != 0 && (*mgr).trash_expanded {
             explorer_tree_set_expanded((*app).tree, row, 1);
         }
     }
@@ -366,20 +322,16 @@ pub unsafe extern "C" fn notes_handle_row_toggled(app: *mut AppData, row: *mut E
     }
 
     if explorer_row_is(row, c"notebook".as_ptr()) != 0 {
-        let mut l = (*mgr).notebooks;
-        while !l.is_null() {
-            let nb = (*l).data as *mut NotebookItem;
-            if gffi::g_strcmp0((*nb).name, (*row).name) == 0 {
-                (*nb).expanded = expanded;
-                notes_save(app);
-                apply_notebook_icon(row, nb);
-                break;
-            }
-            l = (*l).next;
+        let name = cstr_bytes((*row).name);
+        if let Some(nb) = (*mgr).notebooks.iter_mut().find(|nb| Some(nb.name.to_bytes()) == name) {
+            nb.expanded = expanded != 0;
+            let nb: *const NotebookItem = &**nb;
+            notes_save(app);
+            apply_notebook_icon(row, nb);
         }
         1
     } else if explorer_row_is(row, c"trash".as_ptr()) != 0 {
-        (*mgr).trash_expanded = expanded;
+        (*mgr).trash_expanded = expanded != 0;
         notes_save(app);
         1
     } else {
@@ -453,51 +405,41 @@ pub(crate) unsafe fn notes_selected_info(app: *mut AppData, out_nb: *mut *mut No
     let path = (*row).path;
     let name = (*row).name;
 
+    let (name, path) = (cstr_bytes(name), cstr_bytes(path));
     if gffi::g_strcmp0(type_, c"notebook".as_ptr()) == 0 {
-        let mut l = (*mgr).notebooks;
-        while !l.is_null() {
-            let nb = (*l).data as *mut NotebookItem;
-            if gffi::g_strcmp0((*nb).name, name) == 0 || (!path.is_null() && gffi::g_strcmp0((*nb).path, path) == 0) {
+        for nb in (*mgr).notebooks.iter_mut() {
+            if Some(nb.name.to_bytes()) == name || (path.is_some() && Some(nb.path.to_bytes()) == path) {
                 if !out_nb.is_null() {
-                    *out_nb = nb;
+                    *out_nb = &mut **nb;
                 }
                 return SEL_NOTEBOOK;
             }
-            l = (*l).next;
         }
-    } else if gffi::g_strcmp0(type_, c"note".as_ptr()) == 0 && !path.is_null() {
-        let mut l = (*mgr).notebooks;
-        while !l.is_null() {
-            let nb = (*l).data as *mut NotebookItem;
-            let mut nl = (*nb).notes;
-            while !nl.is_null() {
-                let note = (*nl).data as *mut NoteItem;
-                if gffi::g_strcmp0((*note).path, path) == 0 {
+    } else if gffi::g_strcmp0(type_, c"note".as_ptr()) == 0 && path.is_some() {
+        for nb in (*mgr).notebooks.iter_mut() {
+            let nb_ptr: *mut NotebookItem = &mut **nb;
+            for note in nb.notes.iter_mut() {
+                if Some(note.path.to_bytes()) == path {
                     if !out_nb.is_null() {
-                        *out_nb = nb;
+                        *out_nb = nb_ptr;
                     }
                     if !out_note.is_null() {
-                        *out_note = note;
+                        *out_note = &mut **note;
                     }
                     return SEL_NOTE;
                 }
-                nl = (*nl).next;
             }
-            l = (*l).next;
         }
     } else if gffi::g_strcmp0(type_, c"trash".as_ptr()) == 0 {
         return SEL_TRASH;
-    } else if gffi::g_strcmp0(type_, c"trash_note".as_ptr()) == 0 && !path.is_null() {
-        let mut tl = (*mgr).trash;
-        while !tl.is_null() {
-            let t = (*tl).data as *mut TrashNoteItem;
-            if gffi::g_strcmp0((*t).path, path) == 0 {
+    } else if gffi::g_strcmp0(type_, c"trash_note".as_ptr()) == 0 && path.is_some() {
+        for t in (*mgr).trash.iter_mut() {
+            if Some(t.path.to_bytes()) == path {
                 if !out_trash.is_null() {
-                    *out_trash = t;
+                    *out_trash = &mut **t;
                 }
                 return SEL_TRASH_NOTE;
             }
-            tl = (*tl).next;
         }
     }
     SEL_NONE

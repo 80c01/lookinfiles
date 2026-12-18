@@ -4,12 +4,12 @@
 //! file of a Canvas note opened, no manager.
 
 use crate::support::{borrowed, owned, Suite};
-use glib::ffi::{g_free, g_list_append, g_malloc0, g_strdup};
+use glib::ffi::{g_free, g_malloc0};
 use lookin::core::app_types::AppData;
 use lookin::notes::notes_search::notes_search_area;
-use lookin::notes::notes_store::{note_item_new, notebook_item_new, notes_store_free, NotesManager};
+use lookin::notes::notes_store::{NoteItem, NotebookItem, NotesManager};
 use std::ffi::{c_char, c_int};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "notes_search",
@@ -54,23 +54,15 @@ fn area() {
 fn describe() {
     let a = the_area();
     let (desc, open) = (a.describe.unwrap(), a.open.unwrap());
+    let mut nb = NotebookItem::new(b"Work", Some(b"book"), b"/n/Work");
+    nb.notes.push(NoteItem::new(b"Plan.md", b"Plan <1>", b"/n/Work/Plan.md", NOTE_TYPE_MARKDOWN));
+    nb.notes.push(NoteItem::new(b"", b"Board", b"/n/Work/Board.canvas", NOTE_TYPE_CANVAS));
+    let mut mgr = Box::new(NotesManager { root: c"/n".to_owned(), ..NotesManager::default() });
+    mgr.notebooks.push(nb);
+    let m = Box::into_raw(mgr);
     // SAFETY: a manager and an AppData built as the C test did (g_new0),
     // freed at the end; the strings are C literals
     unsafe {
-        let m = g_malloc0(std::mem::size_of::<NotesManager>()) as *mut NotesManager;
-        (*m).root = g_strdup(c"/n".as_ptr());
-        let nb = notebook_item_new(c"Work".as_ptr(), c"book".as_ptr(), c"/n/Work".as_ptr());
-        (*nb).notes = g_list_append(
-            (*nb).notes.cast(),
-            note_item_new(c"Plan.md".as_ptr(), c"Plan <1>".as_ptr(), c"/n/Work/Plan.md".as_ptr(), NOTE_TYPE_MARKDOWN).cast(),
-        )
-        .cast();
-        (*nb).notes = g_list_append(
-            (*nb).notes.cast(),
-            note_item_new(null(), c"Board".as_ptr(), c"/n/Work/Board.canvas".as_ptr(), NOTE_TYPE_CANVAS).cast(),
-        )
-        .cast();
-        (*m).notebooks = g_list_append((*m).notebooks.cast(), nb.cast()).cast();
         let app = g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
         (*app).notes_mgr = m.cast();
         let (mut title, mut detail, mut icon): (*mut c_char, *mut c_char, *mut c_char) = (null_mut(), null_mut(), null_mut());
@@ -95,6 +87,6 @@ fn describe() {
         assert!(desc(app, c"/n/Work/Plan.md".as_ptr(), &mut title, &mut detail, &mut icon) == 0);
         assert!(open(app, c"/n/Work/Plan.md".as_ptr(), 3, 0) == 0);
         g_free(app.cast());
-        notes_store_free(m);
+        drop(Box::from_raw(m));
     }
 }

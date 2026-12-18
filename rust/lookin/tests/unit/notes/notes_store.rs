@@ -1,11 +1,11 @@
 //! notes_store: notebooks on disk and notes.xml
 
-use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
+use crate::support::{tmp_dir, Suite};
 use glib::ffi as gffi;
 use lookin::notes::notes_store::*;
-use std::ffi::{c_char, c_int};
+use std::ffi::{c_int, CStr};
 use std::path::Path;
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "notes_store",
@@ -31,68 +31,32 @@ fn write_file(dir: &Path, name: &str, text: &str) {
     std::fs::write(dir.join(name), text).unwrap();
 }
 
-fn list<T>(l: *mut GList) -> Vec<*mut T> {
-    let mut v = Vec::new();
-    let mut l = l;
-    // SAFETY: the nodes of a live list
-    while let Some(node) = unsafe { l.as_ref() } {
-        v.push(node.data as *mut T);
-        l = node.next;
-    }
-    v
+fn text(c: &CStr) -> Option<&str> {
+    c.to_str().ok()
 }
 
-fn notebook_at(mgr: *mut NotesManager, i: usize) -> &'static mut NotebookItem {
-    // SAFETY: a live manager; the case stops using the notebook before
-    // freeing it
-    unsafe { &mut *list::<NotebookItem>((*mgr).notebooks)[i] }
+fn load(root: &Path) -> Box<NotesManager> {
+    notes_store_load(root.to_str().unwrap().as_bytes())
 }
 
-fn note_at(nb: &NotebookItem, i: usize) -> &'static mut NoteItem {
-    // SAFETY: a live notebook; the case stops using the note before
-    // freeing it
-    unsafe { &mut *list::<NoteItem>(nb.notes)[i] }
-}
-
-fn text(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a string of a live item
-    unsafe { borrowed(p) }
-}
-
-fn load(root: &Path) -> *mut NotesManager {
-    let r = cstr(root.to_str().unwrap());
-    // SAFETY: a C string
-    unsafe { notes_store_load(r.as_ptr()) }
-}
-
-fn trash_dir(mgr: *mut NotesManager) -> String {
-    // SAFETY: a live manager; the path handed over
-    unsafe { owned(notes_store_trash_dir(mgr)) }.unwrap()
-}
-
-fn free(mgr: *mut NotesManager) {
-    // SAFETY: a manager of notes_store_load(), not used after
-    unsafe { notes_store_free(mgr) };
+fn trash_dir(mgr: &NotesManager) -> String {
+    String::from_utf8(notes_store_trash_dir(mgr)).unwrap()
 }
 
 /// An empty root gets a General notebook with a welcome note
 fn empty_root() {
     let root = tmp_dir("notes-XXXXXX");
-    let mgr = load(&root);
-    assert!(!mgr.is_null());
-    // SAFETY: the live manager
-    let m = unsafe { &*mgr };
-    assert_eq!(list::<NotebookItem>(m.notebooks).len(), 1);
-    let gen = notebook_at(mgr, 0);
-    assert_eq!(text(gen.name), Some("General"));
-    assert_eq!(list::<NoteItem>(gen.notes).len(), 1);
-    let welcome = note_at(gen, 0);
-    assert_eq!(text(welcome.title), Some("Welcome Note"));
-    assert!(Path::new(text(welcome.path).unwrap()).is_file());
+    let m = load(&root);
+    assert_eq!(m.notebooks.len(), 1);
+    let gen = &m.notebooks[0];
+    assert_eq!(text(&gen.name), Some("General"));
+    assert_eq!(gen.notes.len(), 1);
+    let welcome = &gen.notes[0];
+    assert_eq!(text(&welcome.title), Some("Welcome Note"));
+    assert!(Path::new(text(&welcome.path).unwrap()).is_file());
     assert_eq!(m.next_note_id, 1);
-    let trash = trash_dir(mgr);
+    let trash = trash_dir(&m);
     assert!(Path::new(&trash).is_dir());
-    free(mgr);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -103,15 +67,13 @@ fn reconcile() {
     write_file(&work, "Plan.md", "# Plan\n");
     write_file(&work, ".hidden", "x");
     let mgr = load(&root);
-    // SAFETY: the live manager
-    assert_eq!(list::<NotebookItem>(unsafe { (*mgr).notebooks }).len(), 1); // no General added
-    let nb = notebook_at(mgr, 0);
-    assert_eq!(text(nb.name), Some("Work"));
-    assert_eq!(list::<NoteItem>(nb.notes).len(), 1);
-    assert_eq!(text(note_at(nb, 0).filename), Some("Plan.md"));
-    assert_eq!(text(note_at(nb, 0).title), Some("Plan"));
-    assert_eq!(note_at(nb, 0).type_, NOTE_TYPE_MARKDOWN);
-    free(mgr);
+    assert_eq!(mgr.notebooks.len(), 1); // no General added
+    let nb = &mgr.notebooks[0];
+    assert_eq!(text(&nb.name), Some("Work"));
+    assert_eq!(nb.notes.len(), 1);
+    assert_eq!(text(&nb.notes[0].filename), Some("Plan.md"));
+    assert_eq!(text(&nb.notes[0].title), Some("Plan"));
+    assert_eq!(nb.notes[0].type_, NOTE_TYPE_MARKDOWN);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -123,66 +85,55 @@ fn save_load() {
     write_file(&a, "one.txt", "1");
     write_file(&a, "two.txt", "2");
     write_file(&b, "three.org", "* 3");
-    let mgr = load(&root);
-    // SAFETY (the list and manager changes of the case): the live manager,
-    // its lists changed with GLib's list functions as the C did
-    unsafe {
-        assert_eq!(list::<NotebookItem>((*mgr).notebooks).len(), 2);
+    let mut mgr = load(&root);
+    assert_eq!(mgr.notebooks.len(), 2);
 
-        // Beta first, Alpha's notes reversed and renamed, Alpha collapsed
-        let alpha = list::<NotebookItem>((*mgr).notebooks).into_iter().find(|&nb| text((*nb).name) == Some("Alpha"));
-        assert!(alpha.is_some());
-        let alpha = alpha.unwrap();
-        (*mgr).notebooks = gffi::g_list_remove((*mgr).notebooks.cast(), alpha.cast()).cast();
-        (*mgr).notebooks = gffi::g_list_append((*mgr).notebooks.cast(), alpha.cast()).cast();
-        // Disk order is not sorted: put two.txt first whatever it was
-        let mut first = note_at(&*alpha, 0);
-        if text(first.filename) != Some("two.txt") {
-            (*alpha).notes = gffi::g_list_reverse((*alpha).notes.cast()).cast();
-            first = note_at(&*alpha, 0);
-        }
-        assert_eq!(text(first.filename), Some("two.txt"));
-        (*alpha).expanded = 0;
-        gffi::g_free(first.title.cast());
-        first.title = gffi::g_strdup(c"Second <&> note".as_ptr());
-        (*mgr).sort_mode = 2;
-        (*mgr).next_note_id = 7;
-        (*mgr).trash_expanded = 1;
-
-        // A trashed note whose file exists, and one whose file is gone
-        let trash = trash_dir(mgr);
-        write_file(Path::new(&trash), "old.md", "old");
-        let old_path = cstr(Path::new(&trash).join("old.md").to_str().unwrap());
-        let old = trash_item_new(c"old.md".as_ptr(), c"Old".as_ptr(), old_path.as_ptr(), c"Beta".as_ptr(), 42, NOTE_TYPE_MARKDOWN);
-        (*mgr).trash = gffi::g_list_append((*mgr).trash.cast(), old.cast()).cast();
-        let gone_path = cstr(Path::new(&trash).join("gone.txt").to_str().unwrap());
-        let gone = trash_item_new(c"gone.txt".as_ptr(), c"Gone".as_ptr(), gone_path.as_ptr(), c"Beta".as_ptr(), 43, NOTE_TYPE_TEXT);
-        (*mgr).trash = gffi::g_list_append((*mgr).trash.cast(), gone.cast()).cast();
-        assert!(notes_store_save(mgr, null_mut()) != 0);
-        free(mgr);
-
-        let mgr = load(&root);
-        assert_eq!((*mgr).sort_mode, 2);
-        assert_eq!((*mgr).next_note_id, 7);
-        assert!((*mgr).trash_expanded != 0);
-        assert_eq!(list::<NotebookItem>((*mgr).notebooks).len(), 2);
-        assert_eq!(text(notebook_at(mgr, 0).name), Some("Beta"));
-        let alpha = notebook_at(mgr, 1);
-        assert_eq!(text(alpha.name), Some("Alpha"));
-        assert!(alpha.expanded == 0);
-        assert_eq!(list::<NoteItem>(alpha.notes).len(), 2);
-        assert_eq!(text(note_at(alpha, 0).filename), Some("two.txt"));
-        assert_eq!(text(note_at(alpha, 0).title), Some("Second <&> note"));
-        assert_eq!(text(note_at(alpha, 1).filename), Some("one.txt"));
-        let trash = list::<TrashNoteItem>((*mgr).trash);
-        assert_eq!(trash.len(), 1);
-        let t = &*trash[0];
-        assert_eq!(text(t.filename), Some("old.md"));
-        assert_eq!(text(t.original_nb), Some("Beta"));
-        assert_eq!(t.trashed_at, 42);
-        assert_eq!(t.type_, NOTE_TYPE_MARKDOWN);
-        free(mgr);
+    // Beta first, Alpha's notes reversed and renamed, Alpha collapsed
+    let at = mgr.notebooks.iter().position(|nb| text(&nb.name) == Some("Alpha"));
+    assert!(at.is_some());
+    let alpha = mgr.notebooks.remove(at.unwrap());
+    mgr.notebooks.push(alpha);
+    let alpha = mgr.notebooks.last_mut().unwrap();
+    // Disk order is not sorted: put two.txt first whatever it was
+    if text(&alpha.notes[0].filename) != Some("two.txt") {
+        alpha.notes.reverse();
     }
+    assert_eq!(text(&alpha.notes[0].filename), Some("two.txt"));
+    alpha.expanded = false;
+    alpha.notes[0].title = c"Second <&> note".to_owned();
+    mgr.sort_mode = 2;
+    mgr.next_note_id = 7;
+    mgr.trash_expanded = true;
+
+    // A trashed note whose file exists, and one whose file is gone
+    let trash = trash_dir(&mgr);
+    write_file(Path::new(&trash), "old.md", "old");
+    let old_path = Path::new(&trash).join("old.md");
+    mgr.trash.push(TrashNoteItem::new(b"old.md", b"Old", old_path.to_str().unwrap().as_bytes(), b"Beta", 42, NOTE_TYPE_MARKDOWN));
+    let gone_path = Path::new(&trash).join("gone.txt");
+    mgr.trash.push(TrashNoteItem::new(b"gone.txt", b"Gone", gone_path.to_str().unwrap().as_bytes(), b"Beta", 43, NOTE_TYPE_TEXT));
+    assert!(notes_store_save(&mgr).is_ok());
+    drop(mgr);
+
+    let mgr = load(&root);
+    assert_eq!(mgr.sort_mode, 2);
+    assert_eq!(mgr.next_note_id, 7);
+    assert!(mgr.trash_expanded);
+    assert_eq!(mgr.notebooks.len(), 2);
+    assert_eq!(text(&mgr.notebooks[0].name), Some("Beta"));
+    let alpha = &mgr.notebooks[1];
+    assert_eq!(text(&alpha.name), Some("Alpha"));
+    assert!(!alpha.expanded);
+    assert_eq!(alpha.notes.len(), 2);
+    assert_eq!(text(&alpha.notes[0].filename), Some("two.txt"));
+    assert_eq!(text(&alpha.notes[0].title), Some("Second <&> note"));
+    assert_eq!(text(&alpha.notes[1].filename), Some("one.txt"));
+    assert_eq!(mgr.trash.len(), 1);
+    let t = &mgr.trash[0];
+    assert_eq!(text(&t.filename), Some("old.md"));
+    assert_eq!(text(&t.original_nb), Some("Beta"));
+    assert_eq!(t.trashed_at, 42);
+    assert_eq!(t.type_, NOTE_TYPE_MARKDOWN);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -199,10 +150,9 @@ fn missing_note() {
     )
     .unwrap();
     let mgr = load(&root);
-    let nb = notebook_at(mgr, 0);
-    assert_eq!(list::<NoteItem>(nb.notes).len(), 1);
-    assert_eq!(text(note_at(nb, 0).title), Some("Kept"));
-    free(mgr);
+    let nb = &mgr.notebooks[0];
+    assert_eq!(nb.notes.len(), 1);
+    assert_eq!(text(&nb.notes[0].title), Some("Kept"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -216,46 +166,22 @@ fn malformed_manifest() {
     let mgr = load(&root);
     // SAFETY: C strings
     unsafe { gffi::g_test_assert_expected_messages_internal(null(), c"notes_store.rs".as_ptr(), line!() as c_int, c"malformed_manifest".as_ptr()) };
-    // SAFETY: the live manager
-    assert_eq!(list::<NotebookItem>(unsafe { (*mgr).notebooks }).len(), 1);
-    assert_eq!(text(note_at(notebook_at(mgr, 0), 0).filename), Some("a.txt"));
-    free(mgr);
+    assert_eq!(mgr.notebooks.len(), 1);
+    assert_eq!(text(&mgr.notebooks[0].notes[0].filename), Some("a.txt"));
     let _ = std::fs::remove_dir_all(&root);
-}
-
-unsafe extern "C" fn free_notebook(p: gffi::gpointer) {
-    // SAFETY: a notebook of the list
-    unsafe { notebook_item_free(p.cast()) };
-}
-
-fn find(mgr: *const NotesManager, path: &str, nb: *mut *mut NotebookItem, note: *mut *mut NoteItem) -> bool {
-    let p = cstr(path);
-    // SAFETY: NULL or a manager, a C string, NULL or locations
-    unsafe { notes_store_find_path(mgr, p.as_ptr(), nb, note) != 0 }
 }
 
 /// A note found by its path, a file of a Canvas note by its folder
 fn find_path() {
-    // SAFETY (the building of the manager): items of the module, linked
-    // with GLib's list functions as the C did
-    unsafe {
-        let mut mgr: NotesManager = std::mem::zeroed();
-        let work = notebook_item_new(c"Work".as_ptr(), null(), c"/n/Work".as_ptr());
-        let plan = note_item_new(c"Plan.md".as_ptr(), c"Plan".as_ptr(), c"/n/Work/Plan.md".as_ptr(), NOTE_TYPE_MARKDOWN);
-        let board = note_item_new(c"Board.canvas".as_ptr(), c"Board".as_ptr(), c"/n/Work/Board.canvas".as_ptr(), NOTE_TYPE_CANVAS);
-        (*work).notes = gffi::g_list_append(gffi::g_list_append(null_mut(), plan.cast()), board.cast()).cast();
-        mgr.notebooks = gffi::g_list_append(null_mut(), work.cast()).cast();
+    let mut work = NotebookItem::new(b"Work", None, b"/n/Work");
+    work.notes.push(NoteItem::new(b"Plan.md", b"Plan", b"/n/Work/Plan.md", NOTE_TYPE_MARKDOWN));
+    work.notes.push(NoteItem::new(b"Board.canvas", b"Board", b"/n/Work/Board.canvas", NOTE_TYPE_CANVAS));
+    let mut mgr = NotesManager::default();
+    mgr.notebooks.push(work);
 
-        let mut nb: *mut NotebookItem = null_mut();
-        let mut note: *mut NoteItem = null_mut();
-        assert!(find(&mgr, "/n/Work/Plan.md", &mut nb, &mut note));
-        assert!(nb == work && note == plan);
-        assert!(find(&mgr, "/n/Work/Board.canvas/page.xml", null_mut(), &mut note));
-        assert!(note == board);
-        assert!(!find(&mgr, "/n/Work/Plan.md.bak", null_mut(), null_mut()));
-        assert!(!find(&mgr, "/n/Work/Other.md", null_mut(), null_mut()));
-        assert!(!find(null(), "/n/Work/Plan.md", null_mut(), null_mut()));
-
-        gffi::g_list_free_full(mgr.notebooks.cast(), Some(free_notebook));
-    }
+    assert_eq!(notes_store_find_path(&mgr, b"/n/Work/Plan.md"), Some((0, 0)));
+    assert_eq!(notes_store_find_path(&mgr, b"/n/Work/Board.canvas/page.xml"), Some((0, 1)));
+    assert_eq!(notes_store_find_path(&mgr, b"/n/Work/Plan.md.bak"), None);
+    assert_eq!(notes_store_find_path(&mgr, b"/n/Work/Other.md"), None);
+    assert_eq!(notes_store_find_path(&NotesManager::default(), b"/n/Work/Plan.md"), None);
 }

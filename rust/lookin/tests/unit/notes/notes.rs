@@ -442,7 +442,7 @@ fn mgr(w: &World) -> *mut NotesManager {
 
 fn trash_len(m: *mut NotesManager) -> c_uint {
     // SAFETY: the manager
-    unsafe { gffi::g_list_length((*m).trash.cast()) }
+    unsafe { (*m).trash.len() as c_uint }
 }
 
 fn trash() {
@@ -461,14 +461,14 @@ fn trash() {
         assert!(!exists("General/Gone.md"));
         let mgr = mgr(&w);
         assert_eq!(trash_len(mgr), 1);
-        let t = (*(*mgr).trash).data as *mut TrashNoteItem;
-        assert_eq!(s((*t).title), Some("Gone"));
-        assert_eq!(s((*t).original_nb), Some("General"));
+        let t: &TrashNoteItem = &(*mgr).trash[0];
+        assert_eq!(t.title.to_str().ok(), Some("Gone"));
+        assert_eq!(t.original_nb.to_str().ok(), Some("General"));
         // named with the time (read again for trashed_at: a second may pass)
-        let filename = s((*t).filename).unwrap();
+        let filename = t.filename.to_str().unwrap();
         assert!(filename.ends_with("_Gone.md"));
-        let named = gffi::g_ascii_strtoll((*t).filename, null_mut(), 10);
-        assert!(named == (*t).trashed_at || named + 1 == (*t).trashed_at);
+        let named = gffi::g_ascii_strtoll(t.filename.as_ptr(), null_mut(), 10);
+        assert!(named == t.trashed_at || named + 1 == t.trashed_at);
         let trash = child(top(&w), 1);
         assert_eq!(s((*trash).label), Some("Trash"));
         let tr = child(trash, 0);
@@ -479,7 +479,7 @@ fn trash() {
         assert!(reveal_row(w.app, tr) != 0);
         notes_restore_selected(w.app);
         assert!(exists("General/Gone.md"));
-        assert!((*mgr).trash.is_null());
+        assert!((*mgr).trash.is_empty());
         assert_eq!(selected_name(&w), Some("Gone"));
         notes_delete_selected(w.app);
         assert_eq!(trash_len(mgr), 1);
@@ -490,7 +490,7 @@ fn trash() {
         assert_eq!(trash_len(mgr), 1);
         set_answer(Some(""));
         notes_empty_trash(w.app);
-        assert!((*mgr).trash.is_null());
+        assert!((*mgr).trash.is_empty());
         let d = std::fs::read_dir(in_root(".trash"));
         assert!(d.is_ok());
         assert!(d.unwrap().next().is_none());
@@ -537,7 +537,7 @@ fn keys() {
         notes_new_notebook(w.app);
         wait_dialogs(2); // a notice would come
         assert_eq!(DIALOGS_SEEN.get(), 1);
-        assert_eq!(gffi::g_list_length((*mgr(&w)).notebooks.cast()), 2);
+        assert_eq!((*mgr(&w)).notebooks.len(), 2);
         // Left to others
         (*w.app).nav_prefix = 2;
         assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK));
