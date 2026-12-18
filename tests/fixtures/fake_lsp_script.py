@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A language server driven by a unit test (tests/fake_lsp.h), for the tests
+"""A language server driven by a unit test (rust/lookin/tests/unit/support/fake_lsp.rs), for the tests
 of the modules that ask code_intel. Usage: fake_lsp_script.py <dir>.
 
 - initialize is answered with <dir>/caps.json ({"name": ..., "capabilities":
