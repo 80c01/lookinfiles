@@ -7,12 +7,12 @@
 //! pane handled). Needs a display: skipped without one.
 
 use crate::support::display::no_display;
-use crate::support::garray::{items, ptr_item, ptr_len};
-use crate::support::{borrowed, cstr, iterate, owned, setenv, Suite};
+use crate::support::garray::items;
+use crate::support::{cstr, iterate, owned, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::formats::side_diff::{side_diff_compute, side_diff_free, SideDiffDoc, SideDiffRow, SideDiffSpan};
+use lookin::formats::side_diff::{side_diff_compute, SideDiffDoc, SideDiffRow, SideDiffSpan};
 use lookin::preview::diff_tab_render::{diff_gutter_pane_init, diff_gutter_pane_refresh, diff_render_split,
                                        diff_render_unified, DiffGutterPane};
 use std::ffi::{c_char, c_int, c_uint};
@@ -38,19 +38,25 @@ use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE;
 
 type Buf = *mut g::GtkTextBuffer;
 
+/// A diff on the heap, as the diff tab keeps it (side_diff_free())
 fn diff(left: &str, right: &str) -> *mut SideDiffDoc {
-    // SAFETY: two texts of their byte lengths
-    unsafe { side_diff_compute(left.as_ptr().cast(), left.len(), right.as_ptr().cast(), right.len()) }
+    Box::into_raw(Box::new(side_diff_compute(left.as_bytes(), right.as_bytes())))
+}
+
+/// # Safety
+/// `doc` is a diff of diff(), freed once.
+unsafe fn side_diff_free(doc: *mut SideDiffDoc) {
+    drop(Box::from_raw(doc));
 }
 
 fn rows_len(doc: *mut SideDiffDoc) -> usize {
     // SAFETY: a live doc
-    unsafe { ptr_len((*doc).rows.cast()) }
+    unsafe { (*doc).rows.len() }
 }
 
 fn row(doc: *mut SideDiffDoc, i: usize) -> *mut SideDiffRow {
-    // SAFETY: a live doc; the row is a g_malloc'd SideDiffRow owned by it
-    unsafe { ptr_item::<SideDiffRow>((*doc).rows.cast(), i) as *const SideDiffRow as *mut SideDiffRow }
+    // SAFETY: a live doc owning its rows
+    unsafe { &mut (*doc).rows[i] }
 }
 
 fn new_buffer() -> Buf {
@@ -152,8 +158,8 @@ fn split() {
         let line = i as c_int;
         // SAFETY: a live row
         unsafe {
-            assert_eq!(Some(line_text(l, line).as_str()), borrowed((*rw).left_text));
-            assert_eq!(Some(line_text(r, line).as_str()), borrowed((*rw).right_text));
+            assert_eq!(line_text(l, line).as_bytes(), &(*rw).left_text[..]);
+            assert_eq!(line_text(r, line).as_bytes(), &(*rw).right_text[..]);
         }
         // SAFETY: a live row
         match unsafe { (*rw).kind } {
@@ -207,9 +213,7 @@ fn split() {
             if (*rw).kind != SIDE_DIFF_MODIFIED {
                 continue;
             }
-            glib::g_free((*rw).left_text.cast());
-            (*rw).left_text = glib::g_strdup(c"éé abc".as_ptr());
-            glib::g_array_set_size((*rw).left_spans.cast(), 0);
+            (*rw).left_text = "éé abc".as_bytes().to_vec();
             // "a" (bytes 5 to 6, characters 3 to 4); empty, reversed, past
             // the line's 8 bytes
             let spans = [
@@ -219,7 +223,7 @@ fn split() {
                 SideDiffSpan { start: 6, end: 99 },
                 SideDiffSpan { start: 7, end: 10 },
             ];
-            glib::g_array_append_vals((*rw).left_spans.cast(), spans.as_ptr().cast(), spans.len() as c_uint);
+            (*rw).left_spans = spans.to_vec();
         }
     }
     // SAFETY: as above
@@ -429,7 +433,7 @@ fn gutter() {
         for i in 0..1000 {
             a.push_str(&format!("line {i}\n"));
         }
-        let doc = side_diff_compute(c"x\n".as_ptr(), 2, a.as_ptr().cast(), a.len());
+        let doc = diff("x\n", &a);
         *doc_ptr = doc;
         g::gtk_window_present(win.cast());
         diff_render_split(doc, other.cast(), buf.cast(), null_mut(), &mut gp);

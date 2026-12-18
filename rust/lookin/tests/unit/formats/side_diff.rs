@@ -1,9 +1,9 @@
 //! side_diff: side-by-side alignment, fillers, UTF-8 intra-line spans,
 //! hunks and budget fallback.
 
-use crate::support::garray::{items, ptr_item, ptr_len};
-use crate::support::{borrowed, Suite};
-use lookin::formats::side_diff::{side_diff_compute, side_diff_free, SideDiffDoc, SideDiffRow, SideDiffSpan};
+use crate::support::utf8::utf8;
+use crate::support::Suite;
+use lookin::formats::side_diff::{side_diff_compute, SideDiffDoc, SideDiffRow, SideDiffSpan};
 
 pub const SUITE: Suite = Suite {
     name: "side_diff",
@@ -21,42 +21,29 @@ pub const SUITE: Suite = Suite {
 // SideDiffKind (formats/side_diff.rs)
 use lookin::formats::side_diff::{SIDE_DIFF_ADDED, SIDE_DIFF_EQUAL, SIDE_DIFF_MODIFIED, SIDE_DIFF_REMOVED};
 
-/// A diff, freed with it
-struct Diff(*mut SideDiffDoc);
-
-impl Drop for Diff {
-    fn drop(&mut self) {
-        // SAFETY: a doc of side_diff_compute(), freed once
-        unsafe { side_diff_free(self.0) };
-    }
-}
+/// A diff
+struct Diff(SideDiffDoc);
 
 impl Diff {
     fn compute(a: &str, b: &str) -> Diff {
-        // SAFETY: two texts of len bytes
-        Diff(unsafe { side_diff_compute(a.as_ptr().cast(), a.len(), b.as_ptr().cast(), b.len()) })
+        Diff(side_diff_compute(a.as_bytes(), b.as_bytes()))
     }
     fn get(&self) -> &SideDiffDoc {
-        // SAFETY: a live doc
-        unsafe { &*self.0 }
+        &self.0
     }
     fn rows(&self) -> usize {
-        // SAFETY: a live GPtrArray
-        unsafe { ptr_len(self.get().rows.cast()) }
+        self.0.rows.len()
     }
     fn hunks(&self) -> u32 {
-        // SAFETY: a live GArray
-        unsafe { (*self.get().hunks.cast::<glib::ffi::GArray>()).len }
+        self.0.hunks.len() as u32
     }
     fn row(&self, i: usize) -> &SideDiffRow {
-        // SAFETY: a live GPtrArray of SideDiffRow
-        unsafe { ptr_item(self.get().rows.cast(), i) }
+        &self.0.rows[i]
     }
 }
 
-fn s(p: *mut std::ffi::c_char) -> Option<&'static str> {
-    // SAFETY: a string of a live row (the case keeps its diff)
-    unsafe { borrowed(p) }
+fn s(p: &[u8]) -> Option<&str> {
+    utf8(p)
 }
 
 fn identical_and_empty() {
@@ -89,19 +76,19 @@ fn add_remove_and_fillers() {
     assert_eq!(r0.kind, SIDE_DIFF_ADDED);
     assert_eq!(r0.left_line, 0);
     assert_eq!(r0.right_line, 1);
-    assert_eq!(s(r0.right_text), Some("zero"));
+    assert_eq!(s(&r0.right_text), Some("zero"));
 
     let r2 = d.row(2);
     assert_eq!(r2.kind, SIDE_DIFF_REMOVED);
     assert_eq!(r2.left_line, 2);
     assert_eq!(r2.right_line, 0);
-    assert_eq!(s(r2.left_text), Some("two"));
+    assert_eq!(s(&r2.left_text), Some("two"));
 
     let r4 = d.row(4);
     assert_eq!(r4.kind, SIDE_DIFF_ADDED);
     assert_eq!(r4.left_line, 0);
     assert_eq!(r4.right_line, 4);
-    assert_eq!(s(r4.right_text), Some("four"));
+    assert_eq!(s(&r4.right_text), Some("four"));
 }
 
 fn modified_inline_utf8() {
@@ -112,11 +99,10 @@ fn modified_inline_utf8() {
 
     let r = d.row(0);
     assert_eq!(r.kind, SIDE_DIFF_MODIFIED);
-    assert!(!r.left_spans.is_null());
-    assert!(!r.right_spans.is_null());
-    // SAFETY: GArrays of SideDiffSpan the row keeps
-    let (ls, rs): (&[SideDiffSpan], &[SideDiffSpan]) = unsafe { (items(r.left_spans.cast()), items(r.right_spans.cast())) };
-    let (left, right) = (s(r.left_text).unwrap(), s(r.right_text).unwrap());
+    assert!(!r.left_spans.is_empty());
+    assert!(!r.right_spans.is_empty());
+    let (ls, rs): (&[SideDiffSpan], &[SideDiffSpan]) = (&r.left_spans, &r.right_spans);
+    let (left, right) = (s(&r.left_text).unwrap(), s(&r.right_text).unwrap());
     assert_eq!(&left.as_bytes()[ls[0].start as usize..ls[0].end as usize], b"old");
     assert_eq!(&right.as_bytes()[rs[0].start as usize..rs[0].end as usize], b"nouveau");
 }

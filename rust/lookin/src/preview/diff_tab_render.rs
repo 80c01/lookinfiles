@@ -6,17 +6,16 @@
 
 use crate::formats::side_diff::{SideDiffDoc, SideDiffRow, SideDiffSpan};
 use crate::gettext::tr;
-use crate::glib::{GArray, GPtrArray, Gboolean};
+use crate::glib::{GArray, Gboolean};
 use crate::markup::html_tags::{tag_make, TagVal};
 use gtk4::glib::translate::from_glib_none;
 use crate::theme::palette::{palette_rgb, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_DIFF_ADDED_BG, PAL_DIFF_REMOVED_BG,
                             PAL_FG_SUBTLE, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED, PAL_GUTTER_MODIFIED};
 use gtk4::cairo::ffi as cairo;
 use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use gtk4::pango::ffi as pango;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
 extern "C" {
@@ -46,19 +45,8 @@ pub struct DiffGutterPane {
     pub width: c_int,
 }
 
-unsafe fn rows<'a>(doc: *mut SideDiffDoc) -> &'a [*mut SideDiffRow] {
-    let a = (*doc).rows as *mut GPtrArray;
-    if a.is_null() || (*a).len == 0 {
-        return &[];
-    }
-    std::slice::from_raw_parts((*a).pdata as *const *mut SideDiffRow, (*a).len as usize)
-}
-
-unsafe fn array<'a, T>(a: *mut GArray) -> &'a [T] {
-    if a.is_null() || (*a).len == 0 {
-        return &[];
-    }
-    std::slice::from_raw_parts((*a).data as *const T, (*a).len as usize)
+unsafe fn rows<'a>(doc: *mut SideDiffDoc) -> &'a [SideDiffRow] {
+    &(*doc).rows
 }
 
 unsafe fn append<T>(a: *mut GArray, v: T) {
@@ -73,8 +61,8 @@ unsafe fn gutter_wanted_width(gp: *mut DiffGutterPane) -> c_int {
     let mut max_line = 1;
     let doc = if (*gp).doc_ptr.is_null() { null_mut() } else { *(*gp).doc_ptr };
     if !doc.is_null() {
-        for &r in rows(doc).iter().rev() {
-            let n = if (*gp).is_right != 0 { (*r).right_line } else { (*r).left_line };
+        for r in rows(doc).iter().rev() {
+            let n = if (*gp).is_right != 0 { r.right_line } else { r.left_line };
             if n > 0 {
                 max_line = n;
                 break;
@@ -165,7 +153,7 @@ unsafe extern "C" fn gutter_draw(_area: *mut gtk::GtkDrawingArea, cr: *mut cairo
             continue;
         }
 
-        let row = &*all[line as usize];
+        let row = &all[line as usize];
         let src_line = if is_right { row.right_line } else { row.left_line };
 
         if src_line == 0 {
@@ -269,18 +257,14 @@ unsafe fn apply_line_tag(buf: *mut gtk::GtkTextBuffer, tag: &CStr, line: c_int) 
     gtk::gtk_text_buffer_apply_tag_by_name(buf, tag.as_ptr(), &s, &e);
 }
 
-unsafe fn apply_byte_spans(buf: *mut gtk::GtkTextBuffer, tag: &CStr, line: c_int, line_text: *const c_char,
-                           spans: *mut GArray) {
-    if spans.is_null() || (*spans).len == 0 {
-        return;
-    }
-    let line_len = libc::strlen(line_text);
-    for sp in array::<SideDiffSpan>(spans) {
-        if sp.start >= sp.end || sp.end as usize > line_len {
+unsafe fn apply_byte_spans(buf: *mut gtk::GtkTextBuffer, tag: &CStr, line: c_int, line_text: &[u8],
+                           spans: &[SideDiffSpan]) {
+    for sp in spans {
+        if sp.start >= sp.end || sp.end as usize > line_text.len() {
             continue;
         }
-        let cstart = glib::g_utf8_pointer_to_offset(line_text, line_text.add(sp.start as usize));
-        let cend = glib::g_utf8_pointer_to_offset(line_text, line_text.add(sp.end as usize));
+        let cstart = crate::glib::utf8_strlen(&line_text[..sp.start as usize]);
+        let cend = crate::glib::utf8_strlen(&line_text[..sp.end as usize]);
         let mut s: gtk::GtkTextIter = std::mem::zeroed();
         let mut e: gtk::GtkTextIter = std::mem::zeroed();
         gtk::gtk_text_buffer_get_iter_at_line_offset(buf, &mut s, line, cstart as c_int);
@@ -300,21 +284,20 @@ pub unsafe extern "C" fn diff_render_split(doc: *mut SideDiffDoc, left_buf: *mut
                                            right_gutter: *mut DiffGutterPane) {
     let mut ls: Vec<u8> = Vec::with_capacity(4096);
     let mut rs: Vec<u8> = Vec::with_capacity(4096);
-    for (i, &r) in rows(doc).iter().enumerate() {
+    for (i, r) in rows(doc).iter().enumerate() {
         if i > 0 {
             ls.push(b'\n');
             rs.push(b'\n');
         }
-        ls.extend_from_slice(CStr::from_ptr((*r).left_text).to_bytes());
-        rs.extend_from_slice(CStr::from_ptr((*r).right_text).to_bytes());
+        ls.extend_from_slice(&r.left_text);
+        rs.extend_from_slice(&r.right_text);
     }
     set_text(left_buf, &ls);
     set_text(right_buf, &rs);
 
     ensure_diff_tags(left_buf);
     ensure_diff_tags(right_buf);
-    for (i, &r) in rows(doc).iter().enumerate() {
-        let r = &*r;
+    for (i, r) in rows(doc).iter().enumerate() {
         let i = i as c_int;
         if r.kind == SIDE_DIFF_ADDED {
             apply_line_tag(left_buf, c"diff-filler", i);
@@ -325,8 +308,8 @@ pub unsafe extern "C" fn diff_render_split(doc: *mut SideDiffDoc, left_buf: *mut
         } else if r.kind == SIDE_DIFF_MODIFIED {
             apply_line_tag(left_buf, c"diff-removed", i);
             apply_line_tag(right_buf, c"diff-added", i);
-            apply_byte_spans(left_buf, c"diff-removed-word", i, r.left_text, r.left_spans);
-            apply_byte_spans(right_buf, c"diff-added-word", i, r.right_text, r.right_spans);
+            apply_byte_spans(left_buf, c"diff-removed-word", i, &r.left_text, &r.left_spans);
+            apply_byte_spans(right_buf, c"diff-added-word", i, &r.right_text, &r.right_spans);
         }
     }
     diff_gutter_pane_refresh(left_gutter);
@@ -349,7 +332,7 @@ pub unsafe extern "C" fn diff_render_unified(doc: *mut SideDiffDoc, unified_buf:
     g_array_set_size(unified_src_right, 0);
 
     ensure_diff_tags(unified_buf);
-    let hunks = array::<c_uint>((*doc).hunks);
+    let hunks = &(*doc).hunks;
     if hunks.is_empty() {
         let text = tr("Files are identical.");
         gtk::gtk_text_buffer_set_text(unified_buf, text.as_ptr(), -1);
@@ -361,8 +344,7 @@ pub unsafe extern "C" fn diff_render_unified(doc: *mut SideDiffDoc, unified_buf:
     let mut out: Vec<u8> = Vec::with_capacity(4096);
     let mut line_tags: Vec<c_int> = Vec::new();
     let n = all.len() as c_uint;
-    let kind = |i: c_uint| (*all[i as usize]).kind;
-    let text = |p: *mut c_char| CStr::from_ptr(p).to_bytes();
+    let kind = |i: c_uint| all[i as usize].kind;
     // One unified line: its tag and its source line
     let push = |line_tags: &mut Vec<c_int>, k: c_int, sl: c_int, sr: Gboolean| {
         line_tags.push(k);
@@ -395,7 +377,7 @@ pub unsafe extern "C" fn diff_render_unified(doc: *mut SideDiffDoc, unified_buf:
         let (mut l_first, mut r_first) = (0, 0);
         let (mut l_cnt, mut r_cnt) = (0u32, 0u32);
         for i in win_start..win_end {
-            let r = &*all[i as usize];
+            let r = &all[i as usize];
             if r.left_line > 0 {
                 if l_first == 0 {
                     l_first = r.left_line;
@@ -421,10 +403,10 @@ pub unsafe extern "C" fn diff_render_unified(doc: *mut SideDiffDoc, unified_buf:
 
         let mut i = win_start;
         while i < win_end {
-            let r = &*all[i as usize];
+            let r = &all[i as usize];
             if r.kind == SIDE_DIFF_EQUAL {
                 out.extend_from_slice(format!("\n{} {}   ", pad5(r.left_line), pad5(r.right_line)).as_bytes());
-                out.extend_from_slice(text(r.right_text));
+                out.extend_from_slice(&r.right_text);
                 push(&mut line_tags, 0, r.right_line, 1);
                 i += 1;
             } else {
@@ -433,18 +415,18 @@ pub unsafe extern "C" fn diff_render_unified(doc: *mut SideDiffDoc, unified_buf:
                     i += 1;
                 }
                 for j in b_start..i {
-                    let cr = &*all[j as usize];
+                    let cr = &all[j as usize];
                     if cr.left_line > 0 {
                         out.extend_from_slice(format!("\n{}       - ", pad5(cr.left_line)).as_bytes());
-                        out.extend_from_slice(text(cr.left_text));
+                        out.extend_from_slice(&cr.left_text);
                         push(&mut line_tags, 2, cr.left_line, 0);
                     }
                 }
                 for j in b_start..i {
-                    let cr = &*all[j as usize];
+                    let cr = &all[j as usize];
                     if cr.right_line > 0 {
                         out.extend_from_slice(format!("\n      {} + ", pad5(cr.right_line)).as_bytes());
-                        out.extend_from_slice(text(cr.right_text));
+                        out.extend_from_slice(&cr.right_text);
                         push(&mut line_tags, 3, cr.right_line, 1);
                     }
                 }

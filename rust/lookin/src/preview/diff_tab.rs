@@ -15,7 +15,7 @@ use crate::editor::editor_notebooks::{editor_add_page_like_file, editor_page_set
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::explorer::nav_keys::{nav_keys_lookup, PANEL_NEXT, PANEL_PREV, PENDING, PREFIX_NONE, TAB_CLOSE, TAB_NEXT,
                                 TAB_PREV};
-use crate::formats::side_diff::{side_diff_compute, side_diff_free, SideDiffDoc, SideDiffRow};
+use crate::formats::side_diff::{side_diff_compute, SideDiffDoc, SideDiffRow};
 use crate::gettext::{tr, tr_static};
 use crate::git::git_mirror::git_mirror_head_blob;
 use crate::git::git_utils::git_read_head_blob;
@@ -147,16 +147,20 @@ unsafe fn array<'a, T>(a: *mut glib::GArray) -> &'a [T] {
     std::slice::from_raw_parts((*a).data as *const T, (*a).len as usize)
 }
 
-unsafe fn doc_hunks(doc: *mut SideDiffDoc) -> *mut glib::GArray {
-    (*doc).hunks.cast()
+unsafe fn doc_rows<'a>(doc: *mut SideDiffDoc) -> &'a [SideDiffRow] {
+    &(*doc).rows
 }
 
-unsafe fn doc_rows<'a>(doc: *mut SideDiffDoc) -> &'a [*mut SideDiffRow] {
-    let a: *mut glib::GPtrArray = (*doc).rows.cast();
-    if a.is_null() || (*a).len == 0 {
-        return &[];
+/// Frees a diff of side_diff_new() (NULL allowed)
+unsafe fn side_diff_free(doc: *mut SideDiffDoc) {
+    if !doc.is_null() {
+        drop(Box::from_raw(doc));
     }
-    std::slice::from_raw_parts((*a).pdata as *const *mut SideDiffRow, (*a).len as usize)
+}
+
+/// A diff on the heap, for the tab and its gutters
+fn side_diff_new(left: &[u8], right: &[u8]) -> *mut SideDiffDoc {
+    Box::into_raw(Box::new(side_diff_compute(left, right)))
 }
 
 unsafe fn basename(path: *const c_char) -> Vec<u8> {
@@ -337,14 +341,14 @@ unsafe fn is_unified_mode(dt: *mut DiffTab) -> bool {
     cstr(name) == Some(b"unified".as_slice())
 }
 
-/// The hunks of the mode shown (NULL without a diff in split mode)
-unsafe fn shown_hunks(dt: *mut DiffTab, unified: bool) -> *mut glib::GArray {
+/// The hunks of the mode shown (none without a diff in split mode)
+unsafe fn shown_hunks<'a>(dt: *mut DiffTab, unified: bool) -> &'a [c_uint] {
     if unified {
-        (*dt).unified_hunks
+        array::<c_uint>((*dt).unified_hunks)
     } else if !(*dt).doc.is_null() {
-        doc_hunks((*dt).doc)
+        &(*(*dt).doc).hunks
     } else {
-        null_mut()
+        &[]
     }
 }
 
@@ -355,7 +359,7 @@ unsafe fn set_text(label: *mut GtkWidget, text: &[u8]) {
 
 unsafe fn update_hunk_ui(dt: *mut DiffTab) {
     let hunks = shown_hunks(dt, is_unified_mode(dt));
-    let total: c_uint = if hunks.is_null() { 0 } else { (*hunks).len };
+    let total = hunks.len() as c_uint;
     gtk::gtk_widget_set_sensitive((*dt).prev_btn, (total > 0) as Gboolean);
     gtk::gtk_widget_set_sensitive((*dt).next_btn, (total > 0) as Gboolean);
     if total == 0 {
@@ -370,10 +374,10 @@ unsafe fn update_hunk_ui(dt: *mut DiffTab) {
 unsafe fn jump_to_hunk(dt: *mut DiffTab, idx: c_int) {
     let unified = is_unified_mode(dt);
     let hunks = shown_hunks(dt, unified);
-    if hunks.is_null() || (*hunks).len == 0 {
+    if hunks.is_empty() {
         return;
     }
-    let n = (*hunks).len as c_int;
+    let n = hunks.len() as c_int;
     let mut idx = idx;
     if idx < 0 {
         idx = n - 1;
@@ -383,7 +387,7 @@ unsafe fn jump_to_hunk(dt: *mut DiffTab, idx: c_int) {
     }
     (*dt).current_hunk = idx;
 
-    let row = array::<c_uint>(hunks)[idx as usize];
+    let row = hunks[idx as usize];
     let buf = if unified { (*dt).unified_buf } else { (*dt).right_buf };
     let view = if unified { (*dt).unified_view } else { (*dt).right_view };
     let mut it: gtk::GtkTextIter = std::mem::zeroed();
@@ -400,14 +404,14 @@ unsafe fn jump_to_hunk(dt: *mut DiffTab, idx: c_int) {
 
 unsafe fn step_hunk(dt: *mut DiffTab, dir: c_int) {
     let hunks = shown_hunks(dt, is_unified_mode(dt));
-    if hunks.is_null() || (*hunks).len == 0 {
+    if hunks.is_empty() {
         return;
     }
     let next = if (*dt).current_hunk < 0 {
         if dir > 0 {
             0
         } else {
-            (*hunks).len as c_int - 1
+            hunks.len() as c_int - 1
         }
     } else {
         (*dt).current_hunk + dir
@@ -454,7 +458,7 @@ unsafe fn apply_diff_result(dt: *mut DiffTab, doc: *mut SideDiffDoc, error_msg: 
     }
 
     (*dt).doc = doc;
-    let n_hunks = (*doc_hunks(doc)).len;
+    let n_hunks = (*doc).hunks.len() as c_uint;
     if n_hunks == 0 {
         gtk::gtk_label_set_text((*dt).stats_label.cast(), tr_static("Files are identical"));
     } else {
@@ -468,7 +472,7 @@ unsafe fn apply_diff_result(dt: *mut DiffTab, doc: *mut SideDiffDoc, error_msg: 
             palette_color(PAL_FG_SUBTLE as c_int),
             n_hunks,
             if n_hunks == 1 { tr_static("hunk") } else { tr_static("hunks") },
-            if (*doc).truncated != 0 { tr_static(" (truncated)") } else { c"".as_ptr() },
+            if (*doc).truncated { tr_static(" (truncated)") } else { c"".as_ptr() },
         );
         gtk::gtk_label_set_markup((*dt).stats_label.cast(), markup);
         glib::g_free(markup.cast());
@@ -628,11 +632,9 @@ unsafe extern "C" fn diff_worker(task: *mut gio::GTask, _source: *mut gobject::G
     }
 
     if (*td).error.is_null() && gio::g_cancellable_is_cancelled(cancellable) == 0 {
-        (*td).doc = if (*td).swapped {
-            side_diff_compute(r_text, r_len, l_text, l_len)
-        } else {
-            side_diff_compute(l_text, l_len, r_text, r_len)
-        };
+        let bytes = |p: *const c_char, n: usize| if p.is_null() || n == 0 { &[][..] } else { std::slice::from_raw_parts(p.cast::<u8>(), n) };
+        let (l, r) = (bytes(l_text, l_len), bytes(r_text, r_len));
+        (*td).doc = if (*td).swapped { side_diff_new(r, l) } else { side_diff_new(l, r) };
     }
     glib::g_free(l_text.cast());
     glib::g_free(r_text.cast());
@@ -722,16 +724,16 @@ unsafe fn open_current_in_editor(dt: *mut DiffTab) {
         let mut it: gtk::GtkTextIter = std::mem::zeroed();
         gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut it, gtk::gtk_text_buffer_get_insert(buf));
         let row_idx = (gtk::gtk_text_iter_get_line(&it) as c_uint as usize).min(rows.len() - 1);
-        let r = rows[row_idx];
+        let r = &rows[row_idx];
         if on_left && !lpath.is_null() {
             target = lpath;
-            line = if (*r).left_line > 0 { (*r).left_line - 1 } else { ((*r).right_line - 1).max(0) };
+            line = if r.left_line > 0 { r.left_line - 1 } else { (r.right_line - 1).max(0) };
         } else if !rpath.is_null() {
             target = rpath;
-            line = if (*r).right_line > 0 { (*r).right_line - 1 } else { ((*r).left_line - 1).max(0) };
+            line = if r.right_line > 0 { r.right_line - 1 } else { (r.left_line - 1).max(0) };
         } else if !lpath.is_null() {
             target = lpath;
-            line = if (*r).left_line > 0 { (*r).left_line - 1 } else { 0 };
+            line = if r.left_line > 0 { r.left_line - 1 } else { 0 };
         }
     }
     if target.is_null() {

@@ -1,8 +1,10 @@
 //! Side-by-side line diff with UTF-8 intra-line spans
 //! (formats/side_diff.rs)
 
-use crate::glib::{self, strdup, GArray, GPtrArray, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+#![forbid(unsafe_code)]
+
+use crate::glib;
+use std::ffi::{c_int, c_uint};
 
 /// SideDiffKind
 pub const SIDE_DIFF_EQUAL: c_int = 0;
@@ -27,58 +29,32 @@ pub struct SideDiffSpan {
     pub end: c_uint,
 }
 
-/// SideDiffRow: allocated with g_malloc0, freed by row_free()
-#[repr(C)]
+/// A row of the two sides
+#[derive(Debug)]
 pub struct SideDiffRow {
     pub kind: c_int,
+    /// 1-based line numbers, 0 for a filler
     pub left_line: c_int,
     pub right_line: c_int,
-    pub left_text: *mut c_char,
-    pub right_text: *mut c_char,
-    pub left_spans: *mut GArray,
-    pub right_spans: *mut GArray,
+    /// The lines, valid UTF-8 (up to a NUL)
+    pub left_text: Vec<u8>,
+    pub right_text: Vec<u8>,
+    /// The changed middle of a modified line (none or one)
+    pub left_spans: Vec<SideDiffSpan>,
+    pub right_spans: Vec<SideDiffSpan>,
 }
 
-/// SideDiffDoc
-#[repr(C)]
+/// The diff of two texts
+#[derive(Debug, Default)]
 pub struct SideDiffDoc {
-    pub rows: *mut GPtrArray,
-    pub hunks: *mut GArray,
-    pub added: c_uint,
-    pub removed: c_uint,
-    pub modified: c_uint,
-    pub truncated: Gboolean,
-}
-
-unsafe extern "C" fn row_free(data: *mut c_void) {
-    let r = data as *mut SideDiffRow;
-    if r.is_null() {
-        return;
-    }
-    glib::g_free((*r).left_text.cast());
-    glib::g_free((*r).right_text.cast());
-    if !(*r).left_spans.is_null() {
-        glib::g_array_unref((*r).left_spans);
-    }
-    if !(*r).right_spans.is_null() {
-        glib::g_array_unref((*r).right_spans);
-    }
-    glib::g_free(r.cast());
-}
-
-/// # Safety
-/// `doc` is NULL or from side_diff_compute().
-pub unsafe extern "C" fn side_diff_free(doc: *mut SideDiffDoc) {
-    if doc.is_null() {
-        return;
-    }
-    if !(*doc).rows.is_null() {
-        glib::g_ptr_array_unref((*doc).rows);
-    }
-    if !(*doc).hunks.is_null() {
-        glib::g_array_unref((*doc).hunks);
-    }
-    glib::g_free(doc.cast());
+    pub rows: Vec<SideDiffRow>,
+    /// The first row of each change
+    pub hunks: Vec<u32>,
+    pub added: u32,
+    pub removed: u32,
+    pub modified: u32,
+    /// MAX_LINES reached on a side
+    pub truncated: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -185,34 +161,22 @@ fn inline_spans(a: &[u8], b: &[u8]) -> (Option<SideDiffSpan>, Option<SideDiffSpa
     (span(la), span(lb))
 }
 
-/// A row as computed
-struct Row {
-    kind: c_int,
-    left_line: i32,
-    right_line: i32,
-    left: Vec<u8>,
-    right: Vec<u8>,
-    spans: (Option<SideDiffSpan>, Option<SideDiffSpan>),
-}
-
-#[derive(Default)]
-struct Doc {
-    rows: Vec<Row>,
-    hunks: Vec<u32>,
-    added: u32,
-    removed: u32,
-    modified: u32,
-    truncated: bool,
-}
-
-impl Doc {
+impl SideDiffDoc {
     fn row(&mut self, kind: c_int, left_line: i32, left: Option<&Line>, right_line: i32, right: Option<&Line>) {
         let left = left.map_or(Vec::new(), |l| dup_valid_utf8(l.s));
         let right = right.map_or(Vec::new(), |l| dup_valid_utf8(l.s));
         // The C strings end at a NUL that make_valid() may leave
         let (left, right) = (glib::until_nul(&left).to_vec(), glib::until_nul(&right).to_vec());
-        let spans = if kind == MODIFIED { inline_spans(&left, &right) } else { (None, None) };
-        self.rows.push(Row { kind, left_line, right_line, left, right, spans });
+        let (left_span, right_span) = if kind == MODIFIED { inline_spans(&left, &right) } else { (None, None) };
+        self.rows.push(SideDiffRow {
+            kind,
+            left_line,
+            right_line,
+            left_text: left,
+            right_text: right,
+            left_spans: left_span.into_iter().collect(),
+            right_spans: right_span.into_iter().collect(),
+        });
     }
 
     /// A change: dels lines of a from ai against adds lines of b from bi
@@ -291,8 +255,9 @@ fn myers(a: &[Line], b: &[Line], ins: &mut [u8], del_at: &mut [u32]) -> bool {
     found >= 0
 }
 
-fn compute(left: &[u8], right: &[u8]) -> Doc {
-    let mut doc = Doc::default();
+/// The side-by-side diff of two texts
+pub fn side_diff_compute(left: &[u8], right: &[u8]) -> SideDiffDoc {
+    let mut doc = SideDiffDoc::default();
     let a = split_lines(left, &mut doc.truncated);
     let b = split_lines(right, &mut doc.truncated);
     let (n, m) = (a.len(), b.len());
@@ -346,49 +311,5 @@ fn compute(left: &[u8], right: &[u8]) -> Doc {
         let (la, lb) = (n - suf + i, m - suf + i);
         doc.row(EQUAL, (la + 1) as i32, Some(&a[la]), (lb + 1) as i32, Some(&b[lb]));
     }
-    doc
-}
-
-fn spans(s: Option<SideDiffSpan>) -> *mut GArray {
-    s.map_or(std::ptr::null_mut(), |s| glib::array_from(&[s]))
-}
-
-/// # Safety
-/// `left` and `right` are NULL or hold their length in bytes.
-pub unsafe extern "C" fn side_diff_compute(left: *const c_char, left_len: usize, right: *const c_char, right_len: usize) -> *mut SideDiffDoc {
-    let bytes = |p: *const c_char, n: usize| -> &[u8] {
-        if p.is_null() || n == 0 {
-            &[]
-        } else {
-            std::slice::from_raw_parts(p.cast(), n)
-        }
-    };
-    let d = compute(bytes(left, left_len), bytes(right, right_len));
-    let rows: Vec<*mut SideDiffRow> = d
-        .rows
-        .iter()
-        .map(|r| {
-            let p = glib::g_malloc0(std::mem::size_of::<SideDiffRow>()) as *mut SideDiffRow;
-            *p = SideDiffRow {
-                kind: r.kind,
-                left_line: r.left_line,
-                right_line: r.right_line,
-                left_text: strdup(&r.left),
-                right_text: strdup(&r.right),
-                left_spans: spans(r.spans.0),
-                right_spans: spans(r.spans.1),
-            };
-            p
-        })
-        .collect();
-    let doc = glib::g_malloc0(std::mem::size_of::<SideDiffDoc>()) as *mut SideDiffDoc;
-    *doc = SideDiffDoc {
-        rows: glib::ptr_array_from(&rows, row_free),
-        hunks: glib::array_from(&d.hunks),
-        added: d.added,
-        removed: d.removed,
-        modified: d.modified,
-        truncated: d.truncated as Gboolean,
-    };
     doc
 }
