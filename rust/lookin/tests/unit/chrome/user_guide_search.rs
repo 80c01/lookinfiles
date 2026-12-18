@@ -1,8 +1,8 @@
 //! user_guide_search: searching the user guide by section, matches without
 //! case or accents, the excerpts and the results page. Headless.
 
-use crate::support::{cstr, owned, Suite};
-use lookin::chrome::user_guide::user_guide_read;
+use crate::support::Suite;
+use lookin::chrome::user_guide;
 use lookin::chrome::user_guide_search::*;
 
 pub const SUITE: Suite = Suite {
@@ -196,9 +196,7 @@ fn guide() {
         if i > 0 {
             assert!(hit(&hits, i - 1).score >= h.score);
         }
-        let page = cstr(std::str::from_utf8(&h.page).unwrap());
-        // SAFETY: the page name, a C string; the text is handed over
-        let text = unsafe { owned(user_guide_read(page.as_ptr())) };
+        let text = user_guide::read(Some(&h.page));
         assert!(text.is_some());
     }
     let hits = search("zzqqxx-not-in-the-guide");

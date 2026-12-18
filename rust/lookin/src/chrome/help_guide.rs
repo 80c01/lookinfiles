@@ -6,7 +6,7 @@
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use crate::chrome::diagnostics_tab::diagnostics_tab_show;
 use crate::chrome::help::toggle_help_panel;
-use crate::chrome::user_guide::{user_guide_anchor, user_guide_read_localized, user_guide_resolve_link, user_guide_title};
+use crate::chrome::user_guide::{self, USER_GUIDE_LINK_APP, USER_GUIDE_LINK_PAGE, USER_GUIDE_LINK_WEB};
 use crate::chrome::user_guide_search::{user_guide_match_ranges, user_guide_search_page};
 use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_CLOSE_TAB,
                               APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_REBUILT};
@@ -48,10 +48,9 @@ const SEARCH_PREFIX: &[u8] = b"search:";
 use crate::chrome::user_guide::USER_GUIDE_HOME;
 /// USER_GUIDE_ACTION_WELCOME (user_guide.rs)
 const ACTION_WELCOME: &CStr = c"welcome";
-// UserGuideLink
-const LINK_PAGE: c_int = 1;
-const LINK_WEB: c_int = 2;
-const LINK_APP: c_int = 3;
+const LINK_PAGE: c_int = USER_GUIDE_LINK_PAGE;
+const LINK_WEB: c_int = USER_GUIDE_LINK_WEB;
+const LINK_APP: c_int = USER_GUIDE_LINK_APP;
 
 /// A place in the history: a page, the first character shown and the words
 /// highlighted
@@ -164,9 +163,8 @@ unsafe fn find_anchor(hg: *mut HelpGuide, anchor: *const c_char, iter: *mut gtk:
                 gtk::gtk_text_iter_forward_to_line_end(&mut end);
             }
             let text = gtk::gtk_text_iter_get_text(&line, &end);
-            let id = user_guide_anchor(g_strstrip(text));
-            let found = str_eq(id, anchor);
-            gffi::g_free(id.cast());
+            let id = crate::glib::cstring(&user_guide::anchor(crate::glib::cstr(g_strstrip(text)).unwrap_or_default()));
+            let found = str_eq(id.as_ptr(), anchor);
             gffi::g_free(text.cast());
             if found {
                 *iter = line;
@@ -192,7 +190,7 @@ unsafe fn load_page(hg: *mut HelpGuide, page: *const c_char) {
     let mut text = if results {
         crate::glib::strdup(&user_guide_search_page(crate::glib::cstr(query).unwrap_or_default()))
     } else {
-        user_guide_read_localized(page)
+        user_guide::read_localized(crate::glib::cstr(page)).map_or(null_mut(), |t| crate::glib::strdup(&t))
     };
     if text.is_null() {
         text = crate::glib::g_strdup_printf(tr_static("# Page Not Found\n\nThe user guide has no page `%s`.\n"), page);
@@ -210,7 +208,7 @@ unsafe fn load_page(hg: *mut HelpGuide, page: *const c_char) {
     let title = if results {
         crate::glib::g_strdup_printf(tr_static("Search: %s"), query)
     } else {
-        user_guide_title(text)
+        crate::glib::cstr(text).and_then(user_guide::title).map_or(null_mut(), |t| crate::glib::strdup(&t))
     };
     gtk::gtk_label_set_text((*hg).title.cast(), if !title.is_null() { title } else { tr_static("User Guide") });
     gffi::g_free(title.cast());
@@ -372,12 +370,18 @@ unsafe fn step_history(hg: *mut HelpGuide, step: c_int) {
 /// A link of the page was clicked or chosen with Enter
 unsafe extern "C" fn on_link(_view: *mut gtk::GtkTextView, url: *const c_char, data: *mut c_void) {
     let hg = data as *mut HelpGuide;
-    let mut page: *mut c_char = null_mut();
-    let mut anchor: *mut c_char = null_mut();
     // The results page names pages from docs/; the page a result opens
     // keeps the searched words highlighted
     let results = is_results((*hg).current);
-    match user_guide_resolve_link(if results { null() } else { (*hg).current }, url, &mut page, &mut anchor) {
+    let (kind, page, anchor) = match crate::glib::cstr(url) {
+        Some(href) => user_guide::resolve_link(if results { None } else { crate::glib::cstr((*hg).current) }, href),
+        None => (user_guide::USER_GUIDE_LINK_NONE, None, None),
+    };
+    let page = page.map(|p| crate::glib::cstring(&p));
+    let anchor = anchor.map(|a| crate::glib::cstring(&a));
+    let page = page.as_ref().map_or(null(), |p| p.as_ptr());
+    let anchor = anchor.as_ref().map_or(null(), |a| a.as_ptr());
+    match kind {
         LINK_PAGE => go_to(hg, page, anchor, 0, true, if results { (*hg).highlight } else { null() }),
         LINK_WEB => browser_open((*hg).app, url), // a browser tab, or the default browser
         LINK_APP => {
@@ -394,8 +398,6 @@ unsafe extern "C" fn on_link(_view: *mut gtk::GtkTextView, url: *const c_char, d
             gffi::g_free(msg.cast());
         }
     }
-    gffi::g_free(page.cast());
-    gffi::g_free(anchor.cast());
 }
 
 /// Tab / Shift+Tab: select the next / previous link of the page

@@ -1,8 +1,8 @@
 //! The user guide built into the binary (chrome/user_guide.rs)
 
-use crate::glib::{self, cstr, strdup, Gboolean};
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::ptr::null_mut;
+use crate::glib::{self, Gboolean};
+use gtk4::gio;
+use std::ffi::{c_int, CStr};
 
 /// The first page of the guide (its table of contents)
 pub const USER_GUIDE_HOME: &CStr = c"user-guide/README.md";
@@ -12,25 +12,25 @@ const GUIDE_PREFIX: &str = "/org/lookin/guide/";
 /// Translated pages: <lang>/<page> (docs/l10n/, see the Makefile)
 const GUIDE_L10N_PREFIX: &str = "/org/lookin/guide-l10n/";
 
-const LINK_NONE: c_int = 0;
-const LINK_PAGE: c_int = 1;
-const LINK_WEB: c_int = 2;
-const LINK_APP: c_int = 3;
+/// UserGuideLink: what a link of the guide points to
+pub const USER_GUIDE_LINK_NONE: c_int = 0;
+pub const USER_GUIDE_LINK_PAGE: c_int = 1;
+pub const USER_GUIDE_LINK_WEB: c_int = 2;
+pub const USER_GUIDE_LINK_APP: c_int = 3;
+const LINK_NONE: c_int = USER_GUIDE_LINK_NONE;
+const LINK_PAGE: c_int = USER_GUIDE_LINK_PAGE;
+const LINK_WEB: c_int = USER_GUIDE_LINK_WEB;
+const LINK_APP: c_int = USER_GUIDE_LINK_APP;
 
 extern "C" {
-    fn g_resources_lookup_data(path: *const c_char, flags: c_int, error: *mut *mut c_void) -> *mut c_void;
-    fn g_resources_enumerate_children(path: *const c_char, flags: c_int, error: *mut *mut c_void) -> *mut *mut c_char;
-    fn g_resources_get_info(path: *const c_char, flags: c_int, size: *mut usize, flags_out: *mut u32, error: *mut *mut c_void) -> Gboolean;
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_get_language_names() -> *const *const c_char;
-    fn g_uri_parse_scheme(uri: *const c_char) -> *mut c_char;
     fn g_unichar_isalnum(c: u32) -> Gboolean;
     fn g_unichar_tolower(c: u32) -> u32;
 }
 
-fn c(s: &[u8]) -> CString {
-    CString::new(glib::until_nul(s)).unwrap_or_default()
+/// A resource path as a string: up to a NUL, None if not UTF-8 (no
+/// resource has such a name)
+fn res_path(s: &[u8]) -> Option<&str> {
+    std::str::from_utf8(glib::until_nul(s)).ok()
 }
 
 fn valid_name(name: Option<&[u8]>) -> bool {
@@ -39,20 +39,8 @@ fn valid_name(name: Option<&[u8]>) -> bool {
 
 /// Valid UTF-8 text of the resource at path
 fn read_resource(path: &[u8]) -> Option<Vec<u8>> {
-    let path = c(path);
-    // SAFETY: path is a C string; the bytes are released after the copy
-    unsafe {
-        let bytes = g_resources_lookup_data(path.as_ptr(), 0, null_mut());
-        if bytes.is_null() {
-            return None;
-        }
-        let mut len = 0usize;
-        let data = g_bytes_get_data(bytes, &mut len);
-        let slice = if data.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(data as *const u8, len) };
-        let text = glib::make_valid(slice);
-        g_bytes_unref(bytes);
-        Some(text)
-    }
+    let bytes = gio::resources_lookup_data(res_path(path)?, gio::ResourceLookupFlags::NONE).ok()?;
+    Some(glib::make_valid(&bytes))
 }
 
 pub fn read(page: Option<&[u8]>) -> Option<Vec<u8>> {
@@ -67,37 +55,18 @@ pub fn read_in(page: Option<&[u8]>, lang: Option<&[u8]>) -> Option<Vec<u8>> {
     read_resource(&[GUIDE_L10N_PREFIX.as_bytes(), lang?, b"/", page?].concat())
 }
 
-fn dup(v: Option<Vec<u8>>) -> *mut c_char {
-    v.map_or(null_mut(), |v| strdup(&v))
-}
-
-/// # Safety
-/// `page` is NULL or a C string.
-pub unsafe extern "C" fn user_guide_read(page: *const c_char) -> *mut c_char {
-    dup(read(cstr(page)))
-}
-
-/// # Safety
-/// `page` and `lang` are NULL or C strings.
-pub unsafe extern "C" fn user_guide_read_in(page: *const c_char, lang: *const c_char) -> *mut c_char {
-    dup(read_in(cstr(page), cstr(lang)))
-}
-
-/// # Safety
-/// `page` is NULL or a C string.
-pub unsafe extern "C" fn user_guide_read_localized(page: *const c_char) -> *mut c_char {
-    let mut langs = g_get_language_names();
-    while !(*langs).is_null() {
-        let lang = cstr(*langs).unwrap_or_default();
+/// The text of page, in the user's language when translated
+pub fn read_localized(page: Option<&[u8]>) -> Option<Vec<u8>> {
+    for lang in gtk4::glib::language_names() {
+        let lang = lang.as_str().as_bytes();
         if lang == b"C" || lang == b"POSIX" {
             break; // the untranslated guide
         }
-        if let Some(text) = read_in(cstr(page), Some(lang)) {
-            return strdup(&text);
+        if let Some(text) = read_in(page, Some(lang)) {
+            return Some(text);
         }
-        langs = langs.add(1);
     }
-    user_guide_read(page)
+    read(page)
 }
 
 /// The text of the first "# " heading outside code blocks
@@ -113,42 +82,27 @@ pub fn title(markdown: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-/// # Safety
-/// `markdown` is NULL or a C string.
-pub unsafe extern "C" fn user_guide_title(markdown: *const c_char) -> *mut c_char {
-    dup(cstr(markdown).and_then(title))
-}
-
 /// The pages under dir (a resource path ending in '/')
 fn collect_pages(dir: &[u8], pages: &mut Vec<Vec<u8>>) {
-    let cdir = c(dir);
-    // SAFETY: cdir is a C string; children is a NULL-terminated vector freed here
-    unsafe {
-        let children = g_resources_enumerate_children(cdir.as_ptr(), 0, null_mut());
-        if children.is_null() {
-            return;
+    let Some(path) = res_path(dir) else { return };
+    let Ok(children) = gio::resources_enumerate_children(path, gio::ResourceLookupFlags::NONE) else { return };
+    for child in children {
+        let child = child.as_str().as_bytes();
+        let path = [dir, child].concat();
+        if child.ends_with(b"/") {
+            collect_pages(&path, pages);
+        } else {
+            pages.push(path[GUIDE_PREFIX.len()..].to_vec());
         }
-        let mut p = children;
-        while !(*p).is_null() {
-            let child = cstr(*p).unwrap_or_default();
-            let path = [dir, child].concat();
-            if child.ends_with(b"/") {
-                collect_pages(&path, pages);
-            } else {
-                pages.push(path[GUIDE_PREFIX.len()..].to_vec());
-            }
-            p = p.add(1);
-        }
-        glib::g_strfreev_notify(children.cast());
     }
 }
 
-pub extern "C" fn user_guide_pages() -> *mut *mut c_char {
+/// Every page of the guide, sorted
+pub fn pages() -> Vec<Vec<u8>> {
     let mut pages = Vec::new();
     collect_pages(GUIDE_PREFIX.as_bytes(), &mut pages);
     pages.sort();
-    let refs: Vec<&[u8]> = pages.iter().map(Vec::as_slice).collect();
-    glib::strv(&refs)
+    pages
 }
 
 /// The directory of a page (g_path_get_dirname for these relative names)
@@ -190,9 +144,19 @@ fn join_page(from: Option<&[u8]>, path: &[u8]) -> (Vec<u8>, bool) {
 }
 
 fn page_exists(page: &[u8]) -> bool {
-    let path = c(&[GUIDE_PREFIX.as_bytes(), page].concat());
-    // SAFETY: path is a C string
-    unsafe { g_resources_get_info(path.as_ptr(), 0, null_mut(), null_mut(), null_mut()) != 0 }
+    let path = [GUIDE_PREFIX.as_bytes(), page].concat();
+    res_path(&path).is_some_and(|p| gio::resources_get_info(p, gio::ResourceLookupFlags::NONE).is_ok())
+}
+
+/// Whether uri starts with a scheme, as g_uri_parse_scheme() reads it
+/// (RFC 3986: a letter, then letters, digits, "+", "-" or ".", then ":")
+fn has_scheme(uri: &[u8]) -> bool {
+    let uri = glib::until_nul(uri);
+    if !uri.first().is_some_and(u8::is_ascii_alphabetic) {
+        return false;
+    }
+    let end = uri.iter().position(|c| !(c.is_ascii_alphanumeric() || b"+-.".contains(c)));
+    end.is_some_and(|e| uri[e] == b':')
 }
 
 /// What href, written in page from, points to: the kind, the page (or the
@@ -217,13 +181,8 @@ pub fn resolve_link(from: Option<&[u8]>, href: &[u8]) -> (c_int, Option<Vec<u8>>
         }
         return (LINK_APP, Some(name), anchor);
     }
-    let chref = c(href);
-    // SAFETY: chref is a C string; the scheme returned is freed
-    let scheme = unsafe { g_uri_parse_scheme(chref.as_ptr()) };
-    if !scheme.is_null() {
+    if has_scheme(href) {
         // file:, ftp:...
-        // SAFETY: from g_uri_parse_scheme()
-        unsafe { glib::g_free(scheme.cast()) };
         return (LINK_NONE, None, None);
     }
     let (path, anchor) = split(href);
@@ -241,20 +200,16 @@ pub fn resolve_link(from: Option<&[u8]>, href: &[u8]) -> (c_int, Option<Vec<u8>>
     }
 }
 
-/// # Safety
-/// `from` and `href` are NULL or C strings; the out pointers NULL or valid.
-pub unsafe extern "C" fn user_guide_resolve_link(from: *const c_char, href: *const c_char, out_page: *mut *mut c_char, out_anchor: *mut *mut c_char) -> c_int {
-    let (kind, page, anchor) = match cstr(href) {
-        Some(h) => resolve_link(cstr(from), h),
-        None => (LINK_NONE, None, None),
-    };
-    if !out_page.is_null() {
-        *out_page = dup(page);
-    }
-    if !out_anchor.is_null() {
-        *out_anchor = dup(anchor);
-    }
-    kind
+/// g_unichar_isalnum()
+fn is_alnum(c: u32) -> bool {
+    // SAFETY: GLib's Unicode tables, any value
+    unsafe { g_unichar_isalnum(c) != 0 }
+}
+
+/// g_unichar_tolower()
+fn to_lower(c: u32) -> u32 {
+    // SAFETY: GLib's Unicode tables, any value
+    unsafe { g_unichar_tolower(c) }
 }
 
 /// Anchor of a heading as GitHub makes it
@@ -264,16 +219,9 @@ pub fn anchor(heading: &[u8]) -> Vec<u8> {
         let c = ch as u32;
         if ch == ' ' {
             out.push('-');
-        // SAFETY: GLib Unicode tables
-        } else if ch == '-' || ch == '_' || unsafe { g_unichar_isalnum(c) != 0 } {
-            out.push(char::from_u32(unsafe { g_unichar_tolower(c) }).unwrap_or(ch));
+        } else if ch == '-' || ch == '_' || is_alnum(c) {
+            out.push(char::from_u32(to_lower(c)).unwrap_or(ch));
         }
     }
     out.into_bytes()
-}
-
-/// # Safety
-/// `heading` is NULL or a C string.
-pub unsafe extern "C" fn user_guide_anchor(heading: *const c_char) -> *mut c_char {
-    strdup(&anchor(cstr(heading).unwrap_or_default()))
 }

@@ -1,13 +1,13 @@
 //! user_guide: the user guide pages built into the binary
 //! (docs/user-guide/ and the reference pages) and their titles. Headless.
 
-use crate::support::{borrowed, cstr, owned, Suite};
+use crate::support::{cstr, owned, Suite};
 use glib::ffi as gffi;
-use gtk4::gio::ffi as gio;
-use lookin::chrome::user_guide::*;
+use gtk4::gio;
+use lookin::chrome::user_guide::{self as guide, *};
 use lookin::core::diagnostics::{diagnostics_find, diagnostics_items};
-use std::ffi::{c_char, c_int};
-use std::ptr::{null, null_mut};
+use std::ffi::c_int;
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "user_guide",
@@ -27,51 +27,30 @@ pub const SUITE: Suite = Suite {
 
 /// USER_GUIDE_HOME (user_guide.rs)
 const USER_GUIDE_HOME: &str = "user-guide/README.md";
-// UserGuideLink (user_guide.rs)
-const USER_GUIDE_LINK_NONE: c_int = 0;
-const USER_GUIDE_LINK_PAGE: c_int = 1;
-const USER_GUIDE_LINK_WEB: c_int = 2;
-const USER_GUIDE_LINK_APP: c_int = 3;
+
+fn string(v: Vec<u8>) -> String {
+    String::from_utf8(v).unwrap()
+}
 
 fn read(page: Option<&str>) -> Option<String> {
-    let p = page.map(cstr);
-    // SAFETY: NULL or a C string; the text owned
-    unsafe { owned(user_guide_read(p.as_ref().map_or(null(), |p| p.as_ptr()))) }
+    guide::read(page.map(str::as_bytes)).map(string)
 }
 
 fn read_in(page: &str, lang: &str) -> Option<String> {
-    let (p, l) = (cstr(page), cstr(lang));
-    // SAFETY: C strings; the text owned
-    unsafe { owned(user_guide_read_in(p.as_ptr(), l.as_ptr())) }
+    guide::read_in(Some(page.as_bytes()), Some(lang.as_bytes())).map(string)
 }
 
 fn title_of(text: Option<&str>) -> Option<String> {
-    let t = text.map(cstr);
-    // SAFETY: NULL or a C string; the title owned
-    unsafe { owned(user_guide_title(t.as_ref().map_or(null(), |t| t.as_ptr()))) }
+    guide::title(text?.as_bytes()).map(string)
 }
 
 fn anchor_of(heading: &str) -> String {
-    let h = cstr(heading);
-    // SAFETY: a C string; the anchor owned
-    unsafe { owned(user_guide_anchor(h.as_ptr())) }.unwrap()
+    string(guide::anchor(heading.as_bytes()))
 }
 
-/// user_guide_pages(), as strings
+/// The pages of the guide, as strings
 fn guide_pages() -> Vec<String> {
-    // SAFETY: a NULL-ended vector, freed here
-    unsafe {
-        let v = user_guide_pages();
-        assert!(!v.is_null());
-        let mut out = Vec::new();
-        let mut i = 0;
-        while !(*v.add(i)).is_null() {
-            out.push(borrowed(*v.add(i)).unwrap().to_owned());
-            i += 1;
-        }
-        gffi::g_strfreev(v);
-        out
-    }
+    guide::pages().into_iter().map(string).collect()
 }
 
 fn home() {
@@ -129,17 +108,11 @@ fn title() {
     assert!(title_of(None).is_none());
 }
 
-/// user_guide_resolve_link(): the kind, the page and the anchor
+/// resolve_link(): the kind, the page and the anchor (no link: none)
 fn resolve(from: &str, href: Option<&str>) -> (c_int, Option<String>, Option<String>) {
-    let f = cstr(from);
-    let h = href.map(cstr);
-    let mut p: *mut c_char = null_mut();
-    let mut a: *mut c_char = null_mut();
-    // SAFETY: C strings (or NULL), out locations; the outputs owned
-    unsafe {
-        let kind = user_guide_resolve_link(f.as_ptr(), h.as_ref().map_or(null(), |h| h.as_ptr()), &mut p, &mut a);
-        (kind, owned(p), owned(a))
-    }
+    let Some(href) = href else { return (USER_GUIDE_LINK_NONE, None, None) };
+    let (kind, page, anchor) = guide::resolve_link(Some(from.as_bytes()), href.as_bytes());
+    (kind, page.map(string), anchor.map(string))
 }
 
 #[track_caller]
@@ -313,22 +286,8 @@ fn check_links(lang: &str) -> u32 {
 
 /// g_resources_enumerate_children(), as strings (None: no such folder)
 fn children(dir: &str) -> Option<Vec<String>> {
-    let d = cstr(dir);
-    // SAFETY: a C string; the vector freed here
-    unsafe {
-        let v = gio::g_resources_enumerate_children(d.as_ptr(), gio::G_RESOURCE_LOOKUP_FLAGS_NONE, null_mut());
-        if v.is_null() {
-            return None;
-        }
-        let mut out = Vec::new();
-        let mut i = 0;
-        while !(*v.add(i)).is_null() {
-            out.push(borrowed(*v.add(i)).unwrap().to_owned());
-            i += 1;
-        }
-        gffi::g_strfreev(v);
-        Some(out)
-    }
+    let v = gio::resources_enumerate_children(dir, gio::ResourceLookupFlags::NONE).ok()?;
+    Some(v.iter().map(|c| c.to_string()).collect())
 }
 
 /// Every translation covers every page of the guide, has no page the guide

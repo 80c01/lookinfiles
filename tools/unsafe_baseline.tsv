@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17393	32372	5935	0	0	262
+# total	17372	32325	5928	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -36,7 +36,7 @@ rust/lookin/src/capi.rs	0	21	0	0	0	0
 rust/lookin/src/chrome/command_palette.rs	72	150	10	0	0	1
 rust/lookin/src/chrome/diagnostics_tab.rs	54	176	25	0	0	1
 rust/lookin/src/chrome/help.rs	14	38	9	0	0	1
-rust/lookin/src/chrome/help_guide.rs	54	133	23	0	0	1
+rust/lookin/src/chrome/help_guide.rs	54	131	23	0	0	1
 rust/lookin/src/chrome/launcher_tab.rs	35	94	21	0	0	1
 rust/lookin/src/chrome/new_tab_menu.rs	14	31	11	0	0	2
 rust/lookin/src/chrome/preferences.rs	33	104	8	0	0	1
@@ -45,8 +45,8 @@ rust/lookin/src/chrome/status_bar.rs	44	148	25	0	0	1
 rust/lookin/src/chrome/themes.rs	56	146	20	0	0	1
 rust/lookin/src/chrome/topbar.rs	51	117	26	0	0	1
 rust/lookin/src/chrome/ui.rs	20	35	14	0	0	1
-rust/lookin/src/chrome/user_guide.rs	13	43	7	0	0	0
-rust/lookin/src/chrome/user_guide_search.rs	5	1	0	0	0	0
+rust/lookin/src/chrome/user_guide.rs	2	0	0	0	0	0
+rust/lookin/src/chrome/user_guide_search.rs	3	1	0	0	0	0
 rust/lookin/src/chrome/welcome_tab.rs	30	75	13	0	0	1
 rust/lookin/src/clock/clock_pill.rs	71	128	36	0	0	7
 rust/lookin/src/code/code_actions.rs	24	66	16	0	0	1
@@ -455,8 +455,7 @@ rust/lookin/tests/unit/chrome/status_bar.rs	56	37	5	0	0	1
 rust/lookin/tests/unit/chrome/themes.rs	50	48	8	0	0	1
 rust/lookin/tests/unit/chrome/topbar.rs	39	35	4	0	0	1
 rust/lookin/tests/unit/chrome/ui.rs	12	11	3	0	0	0
-rust/lookin/tests/unit/chrome/user_guide.rs	8	3	0	0	0	0
-rust/lookin/tests/unit/chrome/user_guide_search.rs	1	0	0	0	0	0
+rust/lookin/tests/unit/chrome/user_guide.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/chrome/welcome_tab.rs	12	12	2	0	0	0
 rust/lookin/tests/unit/clock/clock_pill.rs	31	4	0	0	0	0
 rust/lookin/tests/unit/code/code_actions.rs	16	10	1	0	0	0

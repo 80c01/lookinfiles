@@ -35,24 +35,16 @@ extern "C" {
     fn g_unichar_isalnum(c: u32) -> Gboolean;
 }
 
-// ---- The pages (user_guide.rs, still C-shaped) ----
+// ---- The pages (user_guide.rs) ----
 
 /// Every page of the guide
 fn guide_pages() -> Vec<Vec<u8>> {
-    // SAFETY: a NULL-terminated vector of new strings, freed
-    unsafe {
-        let v = user_guide::user_guide_pages();
-        let items = glib::strv_items(v);
-        glib::g_strfreev_notify(v.cast());
-        items
-    }
+    user_guide::pages()
 }
 
 /// The text of page, in the user's language when translated
 fn read_localized(page: &[u8]) -> Option<Vec<u8>> {
-    let p = glib::cstring(page);
-    // SAFETY: a C string; a new string or NULL
-    unsafe { glib::take(user_guide::user_guide_read_localized(p.as_ptr())) }
+    user_guide::read_localized(Some(page))
 }
 
 // ---- UTF-8 as GLib walks it (g_utf8_get_char(), g_utf8_next_char()) ----
