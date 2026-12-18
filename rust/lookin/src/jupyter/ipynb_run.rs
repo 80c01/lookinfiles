@@ -6,7 +6,6 @@
 use crate::core::remote_path::{remote_path_display, remote_path_locate};
 use crate::core::app_paths::app_config_dir;
 use crate::core::folder_complete::folder_complete_tilde;
-use crate::core::run_time::run_time_format;
 use crate::core::ssh_session::{ssh_session_argv, SshTarget};
 use crate::gettext::tr_static;
 use crate::glib::{g_strdup_printf, Gboolean};
@@ -165,11 +164,11 @@ pub unsafe extern "C" fn ipynb_run_state(t: *mut IpynbTab, index: c_uint, text: 
         *text = gl::g_strdup(tr_static("waiting"));
         return IPYNB_RUN_WAITING;
     }
-    let took = run_time_format(if (*timing).took >= 0 {
+    let took = crate::glib::strdup(crate::core::run_time::format(if (*timing).took >= 0 {
         (*timing).took
     } else {
         gl::g_get_monotonic_time() - (*timing).start
-    });
+    }).as_bytes());
     let state = if (*timing).took < 0 {
         IPYNB_RUN_RUNNING
     } else if (*timing).failed != 0 {

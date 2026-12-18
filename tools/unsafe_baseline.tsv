@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18405	34362	6414	0	0	262
+# total	18404	34361	6413	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -111,7 +111,6 @@ rust/lookin/src/core/proc_query.rs	6	10	5	0	0	0
 rust/lookin/src/core/profile.rs	29	43	19	0	0	0
 rust/lookin/src/core/remote_disks.rs	5	18	4	0	0	0
 rust/lookin/src/core/remote_path.rs	14	46	9	0	0	0
-rust/lookin/src/core/run_time.rs	0	1	1	0	0	0
 rust/lookin/src/core/settings_store.rs	5	13	6	0	0	0
 rust/lookin/src/core/sftp_client.rs	61	292	31	0	0	0
 rust/lookin/src/core/sftp_client_files.rs	31	94	10	0	0	0
@@ -557,7 +556,6 @@ rust/lookin/tests/unit/core/proc_query.rs	3	0	0	0	0	0
 rust/lookin/tests/unit/core/profile.rs	14	0	0	0	0	0
 rust/lookin/tests/unit/core/remote_disks.rs	7	3	0	0	0	0
 rust/lookin/tests/unit/core/remote_path.rs	30	24	0	0	0	0
-rust/lookin/tests/unit/core/run_time.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/settings_store.rs	5	0	0	0	0	0
 rust/lookin/tests/unit/core/sftp_client.rs	40	66	2	0	0	0
 rust/lookin/tests/unit/core/sftp_proto.rs	5	10	0	0	0	0

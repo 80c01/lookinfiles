@@ -13,7 +13,6 @@ use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::editor::editor::editor_open_at;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_set_movable, editor_remove_page};
 use crate::core::app_types::{AppData, VirtualLayout};
-use crate::core::run_time::run_time_format;
 use crate::gettext::{ntr, tr};
 use crate::tasks::task_parse::{TaskMessage, MSG_ERROR, MSG_NOTE, MSG_WARNING};
 use crate::theme::icons::{icon_button_new, icon_image_new, icon_label_new};
@@ -722,7 +721,7 @@ pub unsafe extern "C" fn task_page_finish(page: *mut Widget, success: Gboolean, 
     flush_output(b);
     b.running = false;
     gtk::gtk_widget_set_sensitive(b.stop, 0);
-    let time = run_time_format(usec);
+    let time = crate::glib::strdup(crate::core::run_time::format(usec).as_bytes());
     let counts = counts_text(errors, warnings);
     let end = if stopped != 0 {
         gffi::g_strdup(tr("stopped").as_ptr())

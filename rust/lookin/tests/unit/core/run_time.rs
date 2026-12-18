@@ -1,7 +1,7 @@
 //! run_time: the time a cell run took.
 
-use crate::support::{owned, Suite};
-use lookin::core::run_time::run_time_format;
+use crate::support::Suite;
+use lookin::core::run_time::format;
 
 pub const SUITE: Suite = Suite {
     name: "run_time",
@@ -14,9 +14,7 @@ const MS: i64 = 1000;
 const S: i64 = 1_000_000;
 
 fn check(usec: i64, expected: &str) {
-    // SAFETY: a g_malloc'd string handed over
-    let text = unsafe { owned(run_time_format(usec)) };
-    assert_eq!(text.as_deref(), Some(expected));
+    assert_eq!(format(usec), expected);
 }
 
 fn seconds() {

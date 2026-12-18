@@ -1,7 +1,6 @@
 //! The time a run took (core/run_time.rs)
 
-use crate::glib;
-use std::ffi::c_char;
+#![forbid(unsafe_code)]
 
 /// "0.4s", "1m 05s", "2h 03m"
 pub fn format(usec: i64) -> String {
@@ -16,10 +15,6 @@ pub fn format(usec: i64) -> String {
     }
     let minutes = seconds / 60;
     format!("{}h {:02}m", minutes / 60, minutes % 60)
-}
-
-pub extern "C" fn run_time_format(usec: i64) -> *mut c_char {
-    glib::strdup(format(usec).as_bytes())
 }
 
 #[cfg(test)]
