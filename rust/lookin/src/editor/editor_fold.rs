@@ -430,7 +430,7 @@ unsafe fn start_scan(f: F, tab: *mut EditorTab) {
     (*f).cancel = gio::g_cancellable_new();
     let task = gio::g_task_new(null_mut(), (*f).cancel, Some(on_scanned), null_mut());
     gio::g_task_set_task_data(task, j.cast(), Some(job_free));
-    gio::g_task_run_in_thread(task, Some(scan_worker));
+    crate::test_hooks::g_task_run_in_thread(task.cast(), scan_worker as *mut std::ffi::c_void);
     gobject::g_object_unref(task.cast());
 }
 

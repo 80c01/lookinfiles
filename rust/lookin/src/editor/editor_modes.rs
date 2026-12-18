@@ -1509,7 +1509,7 @@ pub unsafe extern "C" fn editor_mode_message(tab: *mut EditorTab, msg: *const c_
         vim_echo(tab, msg);
     } else if !(*st).np_status_label.is_null() {
         editor_info_clear_diag_classes((*st).np_status_label);
-        gtk::gtk_label_set_text((*st).np_status_label.cast(), if msg.is_null() { c"".as_ptr() } else { msg });
+        crate::test_hooks::gtk_label_set_text((*st).np_status_label.cast(), if msg.is_null() { c"".as_ptr() } else { msg });
     }
 }
 

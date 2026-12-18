@@ -96,7 +96,7 @@ pub unsafe extern "C" fn emacs_echo(tab: *mut EditorTab, msg: *const c_char) {
     (*st).diag_shown = FALSE;
     if !(*st).emacs_mb_echo.is_null() {
         editor_info_clear_diag_classes((*st).emacs_mb_echo);
-        gtk::gtk_label_set_text((*st).emacs_mb_echo.cast(), if msg.is_null() { c"".as_ptr() } else { msg });
+        crate::test_hooks::gtk_label_set_text((*st).emacs_mb_echo.cast(), if msg.is_null() { c"".as_ptr() } else { msg });
     }
 }
 

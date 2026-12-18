@@ -103,3 +103,41 @@ pub unsafe fn g_app_info_launch_default_for_uri(uri: *const std::ffi::c_char, co
         None => unsafe { real_g_app_info_launch_default_for_uri(uri, context, error) },
     }
 }
+
+extern "C" {
+    #[link_name = "gtk_label_set_text"]
+    fn real_gtk_label_set_text(label: *mut c_void, text: *const std::ffi::c_char);
+}
+
+/// The text of a message label of the editor modes (editor_mode_message(),
+/// emacs_echo(), vim's echo): the tests log the messages
+pub static LABEL_SET_TEXT: Hook<unsafe fn(*mut c_void, *const std::ffi::c_char)> = Hook::new();
+
+/// # Safety
+/// As gtk_label_set_text()
+pub unsafe fn gtk_label_set_text(label: *mut c_void, text: *const std::ffi::c_char) {
+    match LABEL_SET_TEXT.get() {
+        Some(f) => unsafe { f(label, text) },
+        None => unsafe { real_gtk_label_set_text(label, text) },
+    }
+}
+
+extern "C" {
+    #[link_name = "g_task_run_in_thread"]
+    fn real_g_task_run_in_thread(task: *mut c_void, func: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void));
+}
+
+/// A task run in a thread (a GTaskThreadFunc passed as a pointer):
+/// editor_fold's built-in scan; the test of editor_fold sees it start
+pub static TASK_RUN_IN_THREAD: Hook<unsafe fn(*mut c_void, *mut c_void)> = Hook::new();
+
+/// # Safety
+/// As g_task_run_in_thread(), func a GTaskThreadFunc
+pub unsafe fn g_task_run_in_thread(task: *mut c_void, func: *mut c_void) {
+    match TASK_RUN_IN_THREAD.get() {
+        Some(f) => unsafe { f(task, func) },
+        None => unsafe {
+            real_g_task_run_in_thread(task, std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void)>(func))
+        },
+    }
+}
