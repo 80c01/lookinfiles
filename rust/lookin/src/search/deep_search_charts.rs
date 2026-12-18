@@ -106,7 +106,7 @@ unsafe fn of_charts(charts: *mut Widget) -> *mut Charts {
 unsafe fn chosen_range(c: &Charts, range: &mut DeepSearchRange) -> bool {
     *range = DeepSearchRange { min_size: -1, max_size: -1, first_day: 0, last_day: 0 };
     if c.size_chosen >= 0 {
-        disk_size_bounds(c.size_chosen, &mut range.min_size, &mut range.max_size);
+        (range.min_size, range.max_size) = disk_size_bounds(c.size_chosen);
     }
     if c.date_chosen {
         for g in c.groups.iter().filter(|g| g.key == c.date_key) {

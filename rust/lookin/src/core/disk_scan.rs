@@ -176,7 +176,6 @@ extern "C" {
     fn g_stat(filename: *const c_char, buf: *mut GStatBuf) -> c_int;
     fn g_strerror(errnum: c_int) -> *const c_char;
     fn g_path_skip_root(file_name: *const c_char) -> *const c_char;
-    fn g_get_real_time() -> i64;
     fn g_cancellable_is_cancelled(cancellable: *mut c_void) -> Gboolean;
     fn g_dir_open(path: *const c_char, flags: c_uint, error: *mut *mut c_void) -> *mut c_void;
     fn g_dir_read_name(dir: *mut c_void) -> *const c_char;
@@ -373,7 +372,8 @@ pub unsafe extern "C" fn disk_scan_free(s: *mut DiskScan) {
 // ---------------------------------------------------------------------------
 // Groups
 
-pub extern "C" fn disk_age_of(mtime: i64, now: i64) -> c_int {
+/// The age group of a file (DiskAge)
+pub fn disk_age_of(mtime: i64, now: i64) -> c_int {
     const DAY: i64 = 24 * 3600;
     let age = now.wrapping_sub(mtime);
     if age < DAY {
@@ -395,7 +395,8 @@ pub extern "C" fn disk_age_of(mtime: i64, now: i64) -> c_int {
 const SIZE_TOPS: [u64; 8] = [1 << 10, 10 << 10, 100 << 10, 1 << 20, 10 << 20, 100 << 20, 1 << 30, 10 << 30];
 const _: () = assert!(SIZE_TOPS.len() == (SIZE_HUGE - SIZE_TINY) as usize);
 
-pub extern "C" fn disk_size_of(size: u64) -> c_int {
+/// The size group of a file (DiskSize)
+pub fn disk_size_of(size: u64) -> c_int {
     if size == 0 {
         return 0;
     }
@@ -405,9 +406,8 @@ pub extern "C" fn disk_size_of(size: u64) -> c_int {
     }
 }
 
-/// # Safety
-/// `min` and `max` are NULL or writable
-pub unsafe extern "C" fn disk_size_bounds(group: c_int, min: *mut i64, max: *mut i64) {
+/// The smallest and largest sizes of a group (-1: no largest)
+pub fn disk_size_bounds(group: c_int) -> (i64, i64) {
     // DiskSize is unsigned in C (no negative value): a negative group is
     // past the last one
     let g = group as c_uint;
@@ -421,12 +421,7 @@ pub unsafe extern "C" fn disk_size_bounds(group: c_int, min: *mut i64, max: *mut
     } else {
         (SIZE_TOPS[SIZE_TOPS.len() - 1] as i64, -1)
     };
-    if !min.is_null() {
-        *min = lo;
-    }
-    if !max.is_null() {
-        *max = hi;
-    }
+    (lo, hi)
 }
 
 /// The groups of from added to into (add) or taken from it
@@ -911,7 +906,7 @@ pub unsafe extern "C" fn disk_scan_run(s: *mut DiskScan, cancel: *mut c_void) {
     let Some(s) = s.as_ref() else { return };
     let w = &mut *s.work.get();
     w.cancel = cancel;
-    w.stats.now = g_get_real_time() / 1_000_000;
+    w.stats.now = gtk4::glib::real_time() / 1_000_000;
     let mut st: GStatBuf = std::mem::zeroed();
     let found;
     let mut code = 0;

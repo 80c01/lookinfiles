@@ -73,10 +73,7 @@ fn ages() {
 }
 
 fn bounds(g: c_int) -> (i64, i64) {
-    let (mut lo, mut hi) = (0i64, 0i64);
-    // SAFETY: out slots of ours
-    unsafe { disk_size_bounds(g, &mut lo, &mut hi) };
-    (lo, hi)
+    disk_size_bounds(g)
 }
 
 fn size_groups() {

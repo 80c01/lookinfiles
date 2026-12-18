@@ -178,8 +178,7 @@ pub extern "C" fn disk_format_files(n: u64) -> *mut c_char {
 /// # Safety
 /// `min`, `max` valid.
 pub unsafe extern "C" fn disk_size_criteria(group: c_int, min: *mut *mut c_char, max: *mut *mut c_char) {
-    let (mut lo, mut hi) = (0i64, -1i64);
-    disk_size_bounds(group, &mut lo, &mut hi);
+    let (lo, hi) = disk_size_bounds(group);
     *min = glib::strdup(lo.to_string().as_bytes());
     *max = if hi >= 0 { glib::strdup(hi.to_string().as_bytes()) } else { null_mut() };
 }
