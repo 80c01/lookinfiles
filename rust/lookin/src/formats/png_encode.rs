@@ -1,7 +1,8 @@
 //! PNG encoding of an RGB picture (formats/png_encode.rs)
 
-use crate::glib;
-use std::ffi::{c_int, c_void};
+#![forbid(unsafe_code)]
+
+use std::ffi::c_int;
 use std::sync::OnceLock;
 
 /// Level for pictures that only live until they are shown: fast, a bit larger
@@ -38,83 +39,52 @@ fn put_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&c.to_be_bytes());
 }
 
-const ZLIB_FORMAT_ZLIB: c_int = 0;
-const CONVERTER_NO_FLAGS: c_int = gtk4::gio::ffi::G_CONVERTER_NO_FLAGS as c_int;
-const CONVERTER_INPUT_AT_END: c_int = gtk4::gio::ffi::G_CONVERTER_INPUT_AT_END as c_int;
-use gtk4::gio::ffi::G_CONVERTER_ERROR as CONVERTER_ERROR;
-use gtk4::gio::ffi::G_CONVERTER_FINISHED as CONVERTER_FINISHED;
-
-extern "C" {
-    fn g_zlib_compressor_new(format: c_int, level: c_int) -> *mut c_void;
-    fn g_converter_convert(
-        conv: *mut c_void,
-        inbuf: *const c_void,
-        inbuf_size: usize,
-        outbuf: *mut c_void,
-        outbuf_size: usize,
-        flags: c_int,
-        read: *mut usize,
-        written: *mut usize,
-        error: *mut *mut c_void,
-    ) -> c_int;
-}
-
-/// zlib stream of the raw scanlines (filter byte 0, then R G B per pixel)
-///
-/// # Safety
-/// `data` holds height rows of stride bytes, each with width pixels.
-unsafe fn deflate_rows(data: *const u8, width: usize, height: usize, stride: usize, level: c_int) -> Option<Vec<u8>> {
-    let conv = g_zlib_compressor_new(ZLIB_FORMAT_ZLIB, level.clamp(0, 9));
+/// zlib stream of the raw scanlines (filter byte 0, then R G B per pixel);
+/// `data` holds height rows of stride bytes, each with width pixels
+fn deflate_rows(data: &[u8], width: usize, height: usize, stride: usize, level: c_int) -> Option<Vec<u8>> {
+    use gtk4::gio::prelude::ConverterExtManual;
+    use gtk4::gio::{ConverterFlags, ConverterResult, ZlibCompressor, ZlibCompressorFormat};
+    let conv = ZlibCompressor::new(ZlibCompressorFormat::Zlib, level.clamp(0, 9));
     let mut z = Vec::new();
     let mut row = vec![0u8; 1 + width * 3];
     let mut buf = vec![0u8; 64 * 1024];
-    let mut ok = true;
     for y in 0..=height {
         let last = y == height;
         let mut in_len = 0;
         if !last {
-            let src = data.add(y * stride);
+            let src = &data[y * stride..];
             for x in 0..width {
-                let p = (src.add(x * 4) as *const u32).read_unaligned();
+                let p = u32::from_ne_bytes([src[x * 4], src[x * 4 + 1], src[x * 4 + 2], src[x * 4 + 3]]);
                 row[1 + x * 3..4 + x * 3].copy_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8]);
             }
             in_len = row.len();
         }
         let mut pos = 0;
         loop {
-            let (mut read, mut written) = (0, 0);
-            let mut error = std::ptr::null_mut();
-            let flags = if last { CONVERTER_INPUT_AT_END } else { CONVERTER_NO_FLAGS };
-            let res = g_converter_convert(conv, row.as_ptr().add(pos).cast(), in_len - pos, buf.as_mut_ptr().cast(), buf.len(), flags, &mut read, &mut written, &mut error);
-            if res == CONVERTER_ERROR {
-                if !error.is_null() {
-                    glib::g_error_free(error);
-                }
-                ok = false;
-                break;
-            }
+            let flags = if last { ConverterFlags::INPUT_AT_END } else { ConverterFlags::NONE };
+            let (res, read, written) = conv.convert(&row[pos..in_len], &mut buf[..], flags).ok()?;
             z.extend_from_slice(&buf[..written]);
             pos += read;
             // zlib keeps what it could not write yet: the next row (or the end) gets it out
-            if res == CONVERTER_FINISHED || (!last && pos >= in_len) {
+            if res == ConverterResult::Finished || (!last && pos >= in_len) {
                 break;
             }
         }
-        if !ok {
-            break;
-        }
     }
-    glib::g_object_unref(conv);
-    ok.then_some(z)
+    Some(z)
 }
 
-/// # Safety
-/// `data` is NULL or holds height rows of stride bytes.
-pub unsafe extern "C" fn png_encode_xrgb32(data: *const u8, width: c_int, height: c_int, stride: c_int, level: c_int) -> *mut c_void {
-    if data.is_null() || width <= 0 || height <= 0 || (stride as i64) < width as i64 * 4 {
-        return std::ptr::null_mut();
+/// The PNG of an XRGB32 picture (cairo's RGB24: height rows of stride bytes),
+/// None when the sizes do not fit the data
+pub fn png_encode_xrgb32(data: &[u8], width: c_int, height: c_int, stride: c_int, level: c_int) -> Option<Vec<u8>> {
+    if width <= 0 || height <= 0 || (stride as i64) < width as i64 * 4 {
+        return None;
     }
-    let Some(z) = deflate_rows(data, width as usize, height as usize, stride as usize, level) else { return std::ptr::null_mut() };
+    let (w, h, stride) = (width as usize, height as usize, stride as usize);
+    if data.len() < (h - 1) * stride + w * 4 {
+        return None;
+    }
+    let z = deflate_rows(data, w, h, stride, level)?;
     let mut out = Vec::with_capacity(z.len() + 64);
     out.extend_from_slice(&[0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n']);
     let mut ihdr = [0u8; 13];
@@ -125,5 +95,5 @@ pub unsafe extern "C" fn png_encode_xrgb32(data: *const u8, width: c_int, height
     put_chunk(&mut out, b"IHDR", &ihdr);
     put_chunk(&mut out, b"IDAT", &z);
     put_chunk(&mut out, b"IEND", &[]);
-    glib::bytes_new(&out)
+    Some(out)
 }

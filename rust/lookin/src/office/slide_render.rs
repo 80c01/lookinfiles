@@ -1048,15 +1048,15 @@ pub unsafe extern "C" fn slide_render_png(deck: *const SlideDeck, slide: *const 
     if surface.is_null() {
         return null_mut();
     }
-    let png = png_encode_xrgb32(
-        cairo_image_surface_get_data(surface),
-        cairo_image_surface_get_width(surface),
-        cairo_image_surface_get_height(surface),
-        cairo_image_surface_get_stride(surface),
-        PNG_ENCODE_FAST,
-    );
+    let (w, h, stride) = (cairo_image_surface_get_width(surface), cairo_image_surface_get_height(surface), cairo_image_surface_get_stride(surface));
+    let data = cairo_image_surface_get_data(surface);
+    let png = if data.is_null() || h <= 0 || stride <= 0 {
+        None
+    } else {
+        png_encode_xrgb32(std::slice::from_raw_parts(data, h as usize * stride as usize), w, h, stride, PNG_ENCODE_FAST)
+    };
     cairo_surface_destroy(surface);
-    png
+    png.map_or(null_mut(), |png| crate::glib::bytes_new(&png))
 }
 
 /// # Safety
