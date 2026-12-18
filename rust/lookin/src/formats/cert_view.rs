@@ -9,9 +9,9 @@ use crate::preview::preview_doc::{preview_doc_field_styled, preview_doc_item};
 
 /// Most certificates described in detail (a CA bundle has 140)
 const MAX_DETAILED: u32 = 20;
-const IO_ERROR_INVALID_DATA: c_int = 35;
-const CHECKSUM_SHA1: c_int = 1;
-const CHECKSUM_SHA256: c_int = 2;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
+use gtk4::glib::ffi::G_CHECKSUM_SHA1 as CHECKSUM_SHA1;
+use gtk4::glib::ffi::G_CHECKSUM_SHA256 as CHECKSUM_SHA256;
 const STYLE_BOLD: c_int = pd::STYLE_BOLD;
 const STYLE_ERROR: c_int = pd::STYLE_ERROR;
 const STYLE_WARNING: c_int = pd::STYLE_WARNING;

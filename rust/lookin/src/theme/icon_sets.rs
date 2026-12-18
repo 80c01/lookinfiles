@@ -16,7 +16,7 @@ use std::ffi::{c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
 
 const BUILTIN_PREFIX: &[u8] = b"/org/lookin/iconsets";
-const LOG_LEVEL_WARNING: c_int = 1 << 4;
+const LOG_LEVEL_WARNING: c_int = gtk4::glib::ffi::G_LOG_LEVEL_WARNING as c_int;
 
 extern "C" {
     fn g_resources_enumerate_children(path: *const c_char, flags: c_int, error: *mut *mut c_void) -> *mut *mut c_char;
@@ -28,7 +28,7 @@ extern "C" {
     fn g_file_test(path: *const c_char, test: c_int) -> c_int;
 }
 
-const G_FILE_TEST_IS_DIR: c_int = 1 << 2;
+const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 
 #[derive(Default)]
 struct Current {

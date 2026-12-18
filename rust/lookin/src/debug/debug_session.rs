@@ -839,14 +839,14 @@ pub unsafe extern "C" fn debug_active(app: *mut AppData) -> Gboolean {
     (!s.is_null() && !(*s).client.is_null()) as Gboolean
 }
 
-const KEY_F5: c_uint = 0xffc2;
-const KEY_F6: c_uint = 0xffc3;
-const KEY_F9: c_uint = 0xffc6;
-const KEY_F10: c_uint = 0xffc7;
-const KEY_F11: c_uint = 0xffc8;
-const SHIFT_MASK: c_uint = 1 << 0;
-const CONTROL_MASK: c_uint = 1 << 2;
-const ALT_MASK: c_uint = 1 << 3;
+const KEY_F5: c_uint = gtk4::gdk::ffi::GDK_KEY_F5 as c_uint;
+const KEY_F6: c_uint = gtk4::gdk::ffi::GDK_KEY_F6 as c_uint;
+const KEY_F9: c_uint = gtk4::gdk::ffi::GDK_KEY_F9 as c_uint;
+const KEY_F10: c_uint = gtk4::gdk::ffi::GDK_KEY_F10 as c_uint;
+const KEY_F11: c_uint = gtk4::gdk::ffi::GDK_KEY_F11 as c_uint;
+use gtk4::gdk::ffi::GDK_SHIFT_MASK as SHIFT_MASK;
+use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
+use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
 
 /// The keys of debug_session.h; TRUE when taken
 ///

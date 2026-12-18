@@ -31,7 +31,7 @@ use std::ffi::{c_char, c_double, c_int, c_void, CStr};
 use std::ptr::null_mut;
 
 use crate::core::path_copy::{PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
-const G_CONNECT_SWAPPED: u32 = 2;
+use gtk4::glib::gobject_ffi::G_CONNECT_SWAPPED;
 
 struct TabMenuData {
     app: *mut AppData,

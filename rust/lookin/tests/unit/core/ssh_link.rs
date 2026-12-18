@@ -57,9 +57,9 @@ mod t {
     // SshChannelKind (src/core/ssh_channel.h)
     const SSH_CHANNEL_KIND_EXEC: c_int = 0;
     // GIOErrorEnum (gio/gioenums.h)
-    const G_IO_ERROR_WOULD_BLOCK: c_int = 27;
-    const G_IO_ERROR_CONNECTION_CLOSED: c_int = 44;
-    const G_IO_ERROR_NOT_CONNECTED: c_int = 45;
+    use gtk4::gio::ffi::G_IO_ERROR_WOULD_BLOCK;
+    use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED;
+    use gtk4::gio::ffi::G_IO_ERROR_NOT_CONNECTED;
     // libssh/libssh.h
     const SSH_OK: c_int = 0;
 

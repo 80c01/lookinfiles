@@ -6,7 +6,7 @@ use crate::glib::{self, cstring, strdup, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::null_mut;
 
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 const MAX_IMPORTS: usize = 100;
 const MAX_EXPORTS: usize = 150;
 

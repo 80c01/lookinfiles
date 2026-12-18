@@ -11,8 +11,8 @@ use std::ptr::null_mut;
 
 const CHUNK: usize = 16384;
 const CHANNEL_KIND_EXEC: c_int = 0;
-const PRIORITY_DEFAULT: c_int = 0;
-const IO_ERROR_CONNECTION_CLOSED: c_int = 44;
+use gtk4::glib::ffi::G_PRIORITY_DEFAULT as PRIORITY_DEFAULT;
+use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED as IO_ERROR_CONNECTION_CLOSED;
 
 type GError = c_void;
 type Ready = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);

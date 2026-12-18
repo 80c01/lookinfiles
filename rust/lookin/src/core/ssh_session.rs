@@ -50,13 +50,13 @@ const STDERR_PIPE: c_int = 16;
 const STDERR_SILENCE: c_int = 32;
 
 // GIOErrorEnum
-const IO_ERROR_FAILED: c_int = 0;
-const IO_ERROR_NOT_CONNECTED: c_int = 45;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_CONNECTED as IO_ERROR_NOT_CONNECTED;
 #[cfg(have_libssh)]
-const IO_ERROR_WOULD_BLOCK: c_int = 27;
+use gtk4::gio::ffi::G_IO_ERROR_WOULD_BLOCK as IO_ERROR_WOULD_BLOCK;
 
-const CHECKSUM_SHA1: c_int = 1;
-const FILE_TEST_EXISTS: c_int = 16;
+use gtk4::glib::ffi::G_CHECKSUM_SHA1 as CHECKSUM_SHA1;
+const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 #[cfg(have_libssh)]
 const CHANNEL_KIND_EXEC: c_int = 0;
 

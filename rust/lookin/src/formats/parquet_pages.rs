@@ -21,8 +21,8 @@ const LEVELS_MAX: usize = 4 * 1024 * 1024;
 const CELL_MAX_CHARS: usize = 200;
 /// A page header larger than this is not one
 const HEADER_MAX: usize = 1024 * 1024;
-const IO_ERROR_INVALID_DATA: c_int = 35;
-const IO_ERROR_NOT_SUPPORTED: c_int = 15;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED as IO_ERROR_NOT_SUPPORTED;
 
 // Physical types
 const BOOLEAN: c_int = 0;

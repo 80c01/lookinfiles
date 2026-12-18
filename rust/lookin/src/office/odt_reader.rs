@@ -26,7 +26,7 @@ const LINE_BREAK: &[u8] = "\u{2028}".as_bytes();
 pub(crate) const LIST_LEVELS: usize = 10; // ODP_LIST_LEVELS
 pub(crate) const CASCADE_MAX: usize = 48; // ODP_CASCADE_MAX
 const COLOR_NONE: u32 = 0xFFFF_FFFF;
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 // PreviewAlign
 const ALIGN_LEFT: c_int = 0;
 const ALIGN_CENTER: c_int = 1;

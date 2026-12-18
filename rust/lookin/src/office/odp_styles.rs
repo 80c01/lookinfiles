@@ -16,9 +16,9 @@ use std::ptr::{null, null_mut};
 
 const MAX_DEPTH: usize = 256;
 const MAX_PARENTS: usize = 16;
-const IO_ERROR_INVALID_DATA: c_int = 35;
-const MARKUP_ERROR_EMPTY: c_int = 1;
-const MARKUP_ERROR_INVALID_CONTENT: c_int = 5;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
+use gtk4::glib::ffi::G_MARKUP_ERROR_EMPTY as MARKUP_ERROR_EMPTY;
+use gtk4::glib::ffi::G_MARKUP_ERROR_INVALID_CONTENT as MARKUP_ERROR_INVALID_CONTENT;
 const COLOR_NONE: u32 = 0xFFFF_FFFF;
 
 extern "C" {

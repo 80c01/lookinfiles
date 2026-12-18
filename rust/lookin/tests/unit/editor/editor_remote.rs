@@ -34,7 +34,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // GFileError (glib/gfileutils.h)
-const G_FILE_ERROR_NOENT: i32 = 4;
+use gtk4::glib::ffi::G_FILE_ERROR_NOENT;
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 static RUNTIME: OnceLock<PathBuf> = OnceLock::new();

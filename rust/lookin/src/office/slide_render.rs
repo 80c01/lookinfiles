@@ -72,21 +72,21 @@ const STYLE_DIM: c_int = 2; // PreviewStyle
 const STYLE_SECTION: c_int = 3;
 const STYLE_ITALIC: c_int = 5;
 
-const PANGO_SCALE: f64 = 1024.0;
-const WRAP_WORD_CHAR: c_int = 2;
-const PANGO_ALIGN_LEFT: c_int = 0;
-const PANGO_ALIGN_CENTER: c_int = 1;
-const PANGO_ALIGN_RIGHT: c_int = 2;
-const PANGO_TAB_LEFT: c_int = 0;
-const WEIGHT_NORMAL: c_int = 400;
-const WEIGHT_BOLD: c_int = 700;
-const STYLE_NORMAL: c_int = 0;
-const PANGO_STYLE_ITALIC: c_int = 2;
-const UNDERLINE_SINGLE: c_int = 1;
+const PANGO_SCALE: f64 = gtk4::pango::ffi::PANGO_SCALE as f64;
+use gtk4::pango::ffi::PANGO_WRAP_WORD_CHAR as WRAP_WORD_CHAR;
+use gtk4::pango::ffi::PANGO_ALIGN_LEFT;
+use gtk4::pango::ffi::PANGO_ALIGN_CENTER;
+use gtk4::pango::ffi::PANGO_ALIGN_RIGHT;
+use gtk4::pango::ffi::PANGO_TAB_LEFT;
+use gtk4::pango::ffi::PANGO_WEIGHT_NORMAL as WEIGHT_NORMAL;
+use gtk4::pango::ffi::PANGO_WEIGHT_BOLD as WEIGHT_BOLD;
+use gtk4::pango::ffi::PANGO_STYLE_NORMAL as STYLE_NORMAL;
+use gtk4::pango::ffi::PANGO_STYLE_ITALIC;
+use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
 const FORMAT_ARGB32: c_int = 0;
 const CAIRO_STATUS_SUCCESS: c_int = 0;
-const FILTER_GOOD: c_int = 1;
-const EXTEND_REPEAT: c_int = 1;
+use gtk4::cairo::ffi::FILTER_GOOD;
+use gtk4::cairo::ffi::EXTEND_REPEAT;
 
 type Ptr = *mut c_void;
 type DestroyFunc = unsafe extern "C" fn(*mut c_void);

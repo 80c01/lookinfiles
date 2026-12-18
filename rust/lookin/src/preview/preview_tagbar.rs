@@ -41,12 +41,12 @@ const KEY_SHIFT_L: c_uint = 0xffe1;
 const KEY_HYPER_R: c_uint = 0xffee;
 const KEY_K_UPPER: c_uint = 0x04b;
 const KEY_O_UPPER: c_uint = 0x04f;
-const KEY_K: c_uint = 0x06b;
-const KEY_O: c_uint = 0x06f;
-const GDK_SHIFT_MASK: c_uint = 1 << 0;
-const GDK_CONTROL_MASK: c_uint = 1 << 2;
-const GDK_ALT_MASK: c_uint = 1 << 3;
-const GDK_SUPER_MASK: c_uint = 1 << 26;
+const KEY_K: c_uint = gtk4::gdk::ffi::GDK_KEY_k as c_uint;
+const KEY_O: c_uint = gtk4::gdk::ffi::GDK_KEY_o as c_uint;
+use gtk4::gdk::ffi::GDK_SHIFT_MASK;
+use gtk4::gdk::ffi::GDK_CONTROL_MASK;
+use gtk4::gdk::ffi::GDK_ALT_MASK;
+use gtk4::gdk::ffi::GDK_SUPER_MASK;
 use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 
 struct PreviewTagbar {

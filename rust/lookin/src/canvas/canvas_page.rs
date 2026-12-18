@@ -47,7 +47,7 @@ const SAVE_DELAY_MS: c_uint = 800; // autosave after the last change
 const PAGE_MARGIN: c_int = 400; // room around blocks
 const MAX_NEW_IMAGE_WIDTH: c_int = 640;
 const HISTORY_LIMIT: c_uint = 100; // undo steps kept
-const LOG_LEVEL_WARNING: c_int = 1 << 4;
+const LOG_LEVEL_WARNING: c_int = gtk4::glib::ffi::G_LOG_LEVEL_WARNING as c_int;
 
 /// The free function of an array of widgets it holds a reference on
 unsafe extern "C" fn unref_object(o: gl::gpointer) {

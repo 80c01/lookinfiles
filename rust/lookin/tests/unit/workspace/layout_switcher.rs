@@ -438,9 +438,9 @@ mod vte {
 
     const KEY_L_UPPER: u32 = 0x04c;
     const KEY_Q_UPPER: u32 = 0x051;
-    const KEY_L: u32 = 0x06c;
-    const KEY_Q: u32 = 0x071;
-    const KEY_X: u32 = 0x078;
+    const KEY_L: u32 = gtk4::gdk::ffi::GDK_KEY_l as u32;
+    const KEY_Q: u32 = gtk4::gdk::ffi::GDK_KEY_q as u32;
+    const KEY_X: u32 = gtk4::gdk::ffi::GDK_KEY_x as u32;
     const SHIFT: u32 = gtk4::gdk::ffi::GDK_SHIFT_MASK;
     const CONTROL: u32 = gtk4::gdk::ffi::GDK_CONTROL_MASK;
     const ALT: u32 = gtk4::gdk::ffi::GDK_ALT_MASK;

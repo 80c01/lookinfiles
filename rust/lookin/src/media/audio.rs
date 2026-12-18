@@ -23,7 +23,7 @@ use std::ptr::{null, null_mut};
 
 const TRUE: gl::gboolean = 1;
 const FALSE: gl::gboolean = 0;
-const USEC_PER_SEC: i64 = 1_000_000;
+const USEC_PER_SEC: i64 = gtk4::glib::ffi::G_USEC_PER_SEC as i64;
 
 /// Audio player state (app->audio), created by audio_preview_init()
 struct AudioPreview {

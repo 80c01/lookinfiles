@@ -34,7 +34,7 @@ extern "C" {
     fn gdk_pixbuf_format_get_name(format: *mut c_void) -> *mut c_char;
 }
 
-const LOG_LEVEL_WARNING: c_int = 1 << 4;
+const LOG_LEVEL_WARNING: c_int = gtk4::glib::ffi::G_LOG_LEVEL_WARNING as c_int;
 
 /// Name used by callers, then the names tried in order (the last one is
 /// built into GTK)

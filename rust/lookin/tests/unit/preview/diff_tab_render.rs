@@ -33,8 +33,8 @@ fn init() {
 // SideDiffKind (src/formats/side_diff.h)
 use lookin::formats::side_diff::{SIDE_DIFF_ADDED, SIDE_DIFF_EQUAL, SIDE_DIFF_MODIFIED, SIDE_DIFF_REMOVED};
 
-const PANGO_WEIGHT_BOLD: c_int = 700;
-const PANGO_UNDERLINE_SINGLE: c_int = 1;
+use gtk4::pango::ffi::PANGO_WEIGHT_BOLD;
+use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE;
 
 type Buf = *mut g::GtkTextBuffer;
 

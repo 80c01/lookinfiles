@@ -69,7 +69,7 @@ const BLOCK_RUST_STRUCT: u8 = 6;
 const BLOCK_RUST_ENUM: u8 = 7;
 
 /// GRegexCompileFlags G_REGEX_OPTIMIZE
-const REGEX_OPTIMIZE: c_int = 1 << 13;
+const REGEX_OPTIMIZE: c_int = gtk4::glib::ffi::G_REGEX_OPTIMIZE as c_int;
 
 struct Rule {
     lang: c_int,

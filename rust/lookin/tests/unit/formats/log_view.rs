@@ -16,7 +16,7 @@ const LOG_LEVEL_NONE: i32 = 0;
 const LOG_LEVEL_DEBUG: i32 = 1;
 const LOG_LEVEL_INFO: i32 = 2;
 const LOG_LEVEL_WARNING: i32 = 3;
-const LOG_LEVEL_ERROR: i32 = 4;
+const LOG_LEVEL_ERROR: i32 = gtk4::glib::ffi::G_LOG_LEVEL_ERROR as i32;
 const LOG_VIEW_MAX_LINES: u32 = 5000;
 
 #[allow(non_snake_case)]

@@ -6,7 +6,7 @@ use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
 // GIOErrorEnum
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 extern "C" {
     fn g_io_error_quark() -> u32;

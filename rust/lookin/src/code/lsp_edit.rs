@@ -8,7 +8,7 @@ use crate::code::code_symbol::code_is_word_char;
 use crate::code::lsp_protocol::lsp_column_to_byte;
 
 // GIOErrorEnum
-const IO_ERROR_INVALID_ARGUMENT: c_int = 13;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_ARGUMENT as IO_ERROR_INVALID_ARGUMENT;
 
 /// LspTextEdit (lsp_protocol.h)
 #[repr(C)]

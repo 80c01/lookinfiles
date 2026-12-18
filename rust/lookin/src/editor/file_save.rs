@@ -6,8 +6,8 @@ use std::ffi::{c_char, c_int, c_void, CString};
 use std::path::PathBuf;
 
 const W_OK: c_int = 2;
-const FILE_ERROR_ACCES: c_int = 2;
-const IO_ERROR_PERMISSION_DENIED: c_int = 14;
+use gtk4::glib::ffi::G_FILE_ERROR_ACCES as FILE_ERROR_ACCES;
+use gtk4::gio::ffi::G_IO_ERROR_PERMISSION_DENIED as IO_ERROR_PERMISSION_DENIED;
 const SET_CONTENTS_CONSISTENT: c_int = 1;
 
 extern "C" {

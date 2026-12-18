@@ -31,7 +31,7 @@ use std::ptr::{null, null_mut};
 use TagVal::{D, I, S};
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
-const UNDERLINE_SINGLE: i32 = 1;
+use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
 
 /// The GtkSourceView 5 language spec of Org (Dark+ styles)
 const ORG_LANG_XML: &str = include_str!("org.lang");

@@ -76,14 +76,14 @@ const STYLE_SUBHEADING: c_uint = 1 << 6;
 const STYLE_HIGHLIGHT: c_uint = 1 << 7;
 
 // GMarkupError, GFileError codes
-const MARKUP_ERROR_EMPTY: c_int = 1;
-const MARKUP_ERROR_INVALID_CONTENT: c_int = 5;
-const FILE_ERROR_NOENT: c_int = 4;
-const FILE_ERROR_FAILED: c_int = 24;
+use gtk4::glib::ffi::G_MARKUP_ERROR_EMPTY as MARKUP_ERROR_EMPTY;
+use gtk4::glib::ffi::G_MARKUP_ERROR_INVALID_CONTENT as MARKUP_ERROR_INVALID_CONTENT;
+use gtk4::glib::ffi::G_FILE_ERROR_NOENT as FILE_ERROR_NOENT;
+use gtk4::glib::ffi::G_FILE_ERROR_FAILED as FILE_ERROR_FAILED;
 // GFileTest
-const FILE_TEST_IS_REGULAR: c_int = 1 << 0;
-const FILE_TEST_IS_DIR: c_int = 1 << 2;
-const FILE_TEST_EXISTS: c_int = 1 << 4;
+const FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
+const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
+const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 
 /// Style names of the "s" attribute of <span>, in CanvasStyle bit order
 const STYLE_NAMES: [&[u8]; 17] = [b"b", b"i", b"u", b"s", b"code", b"h", b"h2", b"mark", b"serif", b"mono", b"sm", b"lg", b"c-muted", b"c-accent", b"c-danger", b"c-success", b"c-warning"];

@@ -26,18 +26,18 @@ const POLL_US: i64 = 100 * 1000; // how often a waiting call looks at its cancel
 const KNOWN_MAX: usize = 50000;
 
 // GIOErrorEnum
-const IO_ERROR_FAILED: c_int = 0;
-const IO_ERROR_NOT_FOUND: c_int = 1;
-const IO_ERROR_EXISTS: c_int = 2;
-const IO_ERROR_NO_SPACE: c_int = 12;
-const IO_ERROR_NOT_SUPPORTED: c_int = 15;
-const IO_ERROR_CLOSED: c_int = 18;
-const IO_ERROR_PERMISSION_DENIED: c_int = 14;
-const IO_ERROR_TIMED_OUT: c_int = 24;
-const IO_ERROR_WOULD_BLOCK: c_int = 27;
-const IO_ERROR_INVALID_DATA: c_int = 35;
-const IO_ERROR_BROKEN_PIPE: c_int = 44; // and CONNECTION_CLOSED
-const IO_ERROR_NOT_CONNECTED: c_int = 45;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
+use gtk4::gio::ffi::G_IO_ERROR_EXISTS as IO_ERROR_EXISTS;
+use gtk4::gio::ffi::G_IO_ERROR_NO_SPACE as IO_ERROR_NO_SPACE;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED as IO_ERROR_NOT_SUPPORTED;
+use gtk4::gio::ffi::G_IO_ERROR_CLOSED as IO_ERROR_CLOSED;
+use gtk4::gio::ffi::G_IO_ERROR_PERMISSION_DENIED as IO_ERROR_PERMISSION_DENIED;
+use gtk4::gio::ffi::G_IO_ERROR_TIMED_OUT as IO_ERROR_TIMED_OUT;
+use gtk4::gio::ffi::G_IO_ERROR_WOULD_BLOCK as IO_ERROR_WOULD_BLOCK;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
+use gtk4::gio::ffi::G_IO_ERROR_BROKEN_PIPE as IO_ERROR_BROKEN_PIPE; // and CONNECTION_CLOSED
+use gtk4::gio::ffi::G_IO_ERROR_NOT_CONNECTED as IO_ERROR_NOT_CONNECTED;
 
 use crate::core::sftp_proto::{SFTP_ATTR_ACMODTIME, SFTP_ATTR_SIZE};
 
@@ -883,9 +883,9 @@ const OP_REMOVE: c_int = 2;
 const OP_RMDIR: c_int = 3;
 const OP_RENAME: c_int = 4;
 
-const FILE_TEST_IS_REGULAR: c_int = 1;
-const FILE_TEST_IS_DIR: c_int = 4;
-const FILE_TEST_EXISTS: c_int = 16;
+const FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
+const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
+const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 
 extern "C" {
     fn g_bytes_ref(bytes: *mut c_void) -> *mut c_void;

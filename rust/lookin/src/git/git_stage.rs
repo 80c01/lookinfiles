@@ -86,9 +86,9 @@ const CHECKOUT_DISABLE_PATHSPEC_MATCH: c_uint = 0x2000;
 const REPOSITORY_STATE_MERGE: c_int = 1;
 const OBJECT_COMMIT: c_int = 1;
 
-const G_IO_ERROR_FAILED: c_int = 0;
-const G_IO_ERROR_NOT_FOUND: c_int = 1;
-const G_IO_ERROR_INVALID_ARGUMENT: c_int = 13;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_ARGUMENT;
 
 type AsyncReady = Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void)>;
 type TaskThreadFunc = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void);

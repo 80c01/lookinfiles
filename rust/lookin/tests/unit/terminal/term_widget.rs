@@ -54,7 +54,7 @@ mod t {
     const VTE_PROPERTY_ID_XTERM_TITLE: c_int = 1;
     const VTE_TERMPROP_XTERM_TITLE: &str = "xterm.title";
     // GIOErrorEnum (gio/gioenums.h)
-    const G_IO_ERROR_BUSY: c_int = 26;
+    use gtk4::gio::ffi::G_IO_ERROR_BUSY;
 
     thread_local! {
         static WIN: Cell<*mut g::GtkWidget> = const { Cell::new(null_mut()) };

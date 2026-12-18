@@ -15,7 +15,7 @@ const ERR_WAIT_MS: u32 = 500; // after the end of its stdout, for the rest of it
 // G_SUBPROCESS_FLAGS_STDIN_PIPE | STDOUT_PIPE | STDERR_PIPE
 const SUBPROCESS_PIPES: c_int = 1 | (1 << 2) | (1 << 4);
 /// G_IO_ERROR_CANCELLED
-const IO_ERROR_CANCELLED: c_int = 19;
+use gtk4::gio::ffi::G_IO_ERROR_CANCELLED as IO_ERROR_CANCELLED;
 /// G_DATA_STREAM_NEWLINE_TYPE_LF
 const NEWLINE_LF: c_int = 0;
 

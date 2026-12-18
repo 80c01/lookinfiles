@@ -12,7 +12,7 @@ const MAX_MAKE_TARGETS: usize = 40;
 /// Build files read at most
 const MAX_FILE_BYTES: usize = 1024 * 1024;
 // GFileTest
-const FILE_TEST_IS_REGULAR: c_int = 1 << 0;
+const FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
 
 /// The files that make a folder a project's
 const MARKERS: [&[u8]; 13] = [

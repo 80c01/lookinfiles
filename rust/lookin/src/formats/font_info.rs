@@ -8,7 +8,7 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
 const MAX_FONT_FILE: usize = 32 * 1024 * 1024;
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 const OTTO: u32 = 0x4F54544F;
 
 /// FontInfo

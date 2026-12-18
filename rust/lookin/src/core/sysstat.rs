@@ -10,7 +10,7 @@ use std::ptr::null_mut;
 use std::sync::Mutex;
 
 const SECTOR_BYTES: f64 = 512.0;
-const USEC_PER_SEC: f64 = 1_000_000.0;
+const USEC_PER_SEC: f64 = gtk4::glib::ffi::G_USEC_PER_SEC as f64;
 pub const PROCS: c_int = 1 << 0;
 pub const MOUNTS: c_int = 1 << 1;
 

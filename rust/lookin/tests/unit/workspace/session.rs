@@ -43,8 +43,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // GIOErrorEnum (gio/gioenums.h)
-const G_IO_ERROR_FAILED: c_int = 0;
-const G_IO_ERROR_NOT_FOUND: c_int = 1;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND;
 
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 

@@ -7,10 +7,10 @@ use ::glib::ffi::{gboolean, gpointer, GSource, GSourceFunc, GSourceFuncs};
 use std::ffi::{c_int, c_uint};
 use std::ptr::{addr_of_mut, null_mut};
 
-const G_IO_IN: c_uint = 1;
-const G_IO_OUT: c_uint = 4;
-const G_IO_ERR: c_uint = 8;
-const G_IO_HUP: c_uint = 16;
+use gtk4::glib::ffi::G_IO_IN;
+use gtk4::glib::ffi::G_IO_OUT;
+use gtk4::glib::ffi::G_IO_ERR;
+use gtk4::glib::ffi::G_IO_HUP;
 const G_SOURCE_REMOVE: gboolean = 0;
 
 #[repr(C)]

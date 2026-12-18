@@ -60,7 +60,7 @@ use lookin::core::file_types::FILE_KIND_TEXT;
 // AppResponse of widgets/dialog.h
 use lookin::widgets::dialog::APP_RESPONSE_CANCEL;
 // GDK_BUTTON_SECONDARY of gdk/gdkenums.h
-const BUTTON_SECONDARY: c_uint = 3;
+const BUTTON_SECONDARY: c_uint = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint;
 
 type Row = *mut ExplorerRow;
 type W = *mut g::GtkWidget;

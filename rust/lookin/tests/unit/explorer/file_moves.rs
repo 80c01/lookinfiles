@@ -40,9 +40,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // GIOErrorEnum (gio/gioenums.h)
-const G_IO_ERROR_NOT_FOUND: i32 = 1;
-const G_IO_ERROR_EXISTS: i32 = 2;
-const G_IO_ERROR_NOT_SUPPORTED: i32 = 15;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND;
+use gtk4::gio::ffi::G_IO_ERROR_EXISTS;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED;
 
 const HOST: &str = "file-moves-test-host";
 const REMOTE: &str = "/virtual/fm";

@@ -39,10 +39,10 @@ fn put_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
 }
 
 const ZLIB_FORMAT_ZLIB: c_int = 0;
-const CONVERTER_NO_FLAGS: c_int = 0;
-const CONVERTER_INPUT_AT_END: c_int = 1;
-const CONVERTER_ERROR: c_int = 0;
-const CONVERTER_FINISHED: c_int = 2;
+const CONVERTER_NO_FLAGS: c_int = gtk4::gio::ffi::G_CONVERTER_NO_FLAGS as c_int;
+const CONVERTER_INPUT_AT_END: c_int = gtk4::gio::ffi::G_CONVERTER_INPUT_AT_END as c_int;
+use gtk4::gio::ffi::G_CONVERTER_ERROR as CONVERTER_ERROR;
+use gtk4::gio::ffi::G_CONVERTER_FINISHED as CONVERTER_FINISHED;
 
 extern "C" {
     fn g_zlib_compressor_new(format: c_int, level: c_int) -> *mut c_void;

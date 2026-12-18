@@ -27,7 +27,7 @@ pub struct DebugConfigStore {
     configs: HashMap<Vec<u8>, *mut DebugConfig>,
 }
 
-const SHELL_ERROR_FAILED: c_int = 2;
+use gtk4::glib::ffi::G_SHELL_ERROR_FAILED as SHELL_ERROR_FAILED;
 
 extern "C" {
     fn g_key_file_new() -> *mut c_void;

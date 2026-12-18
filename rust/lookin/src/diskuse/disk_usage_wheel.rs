@@ -44,7 +44,7 @@ const MIN_ANGLE: f64 = 0.004;
 /// shortest arc (pixels, at mid ring) that gets a name
 const MIN_LABEL_ARC: f64 = 46.0;
 const MARGIN: f64 = 6.0;
-const PANGO_SCALE: f64 = 1024.0;
+const PANGO_SCALE: f64 = gtk4::pango::ffi::PANGO_SCALE as f64;
 
 /// DiskUsageWheelHandlers
 #[repr(C)]

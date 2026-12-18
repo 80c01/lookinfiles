@@ -10,7 +10,7 @@ use std::ptr::null_mut;
 const MAX_PYC_DEPTH: u32 = 40;
 const MAX_FUNCS_SHOWN: usize = 80;
 const MAX_NAMES_SHOWN: usize = 60;
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 /// PycFunction
 #[repr(C)]

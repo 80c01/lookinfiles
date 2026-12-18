@@ -18,8 +18,8 @@ const FOOTER_MAX: u32 = 64 * 1024 * 1024;
 /// Row groups listed
 const ROW_GROUPS_SHOWN: u32 = 100;
 const ENCODING_COUNT: c_int = 10;
-const IO_ERROR_INVALID_DATA: c_int = 35;
-const SEEK_SET: c_int = 1;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
+use gtk4::glib::ffi::G_SEEK_SET as SEEK_SET;
 
 extern "C" {
     fn g_io_error_quark() -> u32;

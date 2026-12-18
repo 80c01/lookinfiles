@@ -36,17 +36,17 @@ pub(crate) use crate::core::sftp_proto::{SFTP_ATTR_PERMISSIONS, SFTP_ATTR_SIZE, 
                                          SFTP_OPEN_TRUNC, SFTP_OPEN_WRITE, SFTP_PERMISSION_DENIED};
 
 // GIOErrorEnum
-const IO_ERROR_CANCELLED: c_int = 19;
-const IO_ERROR_CLOSED: c_int = 18;
-const IO_ERROR_CONNECTION_CLOSED: c_int = 44;
-const IO_ERROR_INVALID_DATA: c_int = 35;
-const IO_ERROR_NOT_SUPPORTED: c_int = 15;
-const IO_ERROR_NOT_CONNECTED: c_int = 45;
-pub(crate) const IO_ERROR_NO_SPACE: c_int = 12;
-pub(crate) const IO_ERROR_NOT_FOUND: c_int = 1;
+use gtk4::gio::ffi::G_IO_ERROR_CANCELLED as IO_ERROR_CANCELLED;
+use gtk4::gio::ffi::G_IO_ERROR_CLOSED as IO_ERROR_CLOSED;
+use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED as IO_ERROR_CONNECTION_CLOSED;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED as IO_ERROR_NOT_SUPPORTED;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_CONNECTED as IO_ERROR_NOT_CONNECTED;
+pub(crate) use gtk4::gio::ffi::G_IO_ERROR_NO_SPACE as IO_ERROR_NO_SPACE;
+pub(crate) use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
 
-const PRIORITY_DEFAULT: c_int = 0;
-const FILE_TEST_EXISTS: c_int = 16;
+use gtk4::glib::ffi::G_PRIORITY_DEFAULT as PRIORITY_DEFAULT;
+const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 // GSubprocessFlags
 const STDIN_PIPE: c_int = 1;
 const STDOUT_PIPE: c_int = 4;

@@ -13,7 +13,7 @@ use std::ptr::{null, null_mut};
 
 const MAX_PART: usize = 48 * 1024 * 1024;
 const MAX_COLS: u32 = 100; // SPREADSHEET_MAX_COLS
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 /// Sheet (spreadsheet.h)
 #[repr(C)]

@@ -158,7 +158,7 @@ extern "C" {
     fn sscanf(s: *const c_char, format: *const c_char, ...) -> c_int;
 }
 
-const G_CHECKSUM_SHA1: c_int = 1;
+use gtk4::glib::ffi::G_CHECKSUM_SHA1;
 
 /// style >= PREVIEW_STYLE_COUNT: the enum is unsigned in C (no negative
 /// value), so a negative style is out of range too

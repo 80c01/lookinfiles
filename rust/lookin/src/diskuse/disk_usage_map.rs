@@ -41,7 +41,7 @@ const HEADER: f64 = 16.0;
 /// smallest rectangle that gets a name
 const MIN_LABEL_W: f64 = 44.0;
 const MIN_LABEL_H: f64 = 15.0;
-const PANGO_SCALE: f64 = 1024.0;
+const PANGO_SCALE: f64 = gtk4::pango::ffi::PANGO_SCALE as f64;
 
 // DiskKind
 const KIND_DOCUMENTS: c_int = 0;

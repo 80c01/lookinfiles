@@ -101,7 +101,7 @@ extern "C" {
     fn g_idle_add(function: unsafe extern "C" fn(*mut c_void) -> Gboolean, data: *mut c_void) -> u32;
 }
 
-const G_FILE_TEST_IS_DIR: c_int = 1 << 2;
+const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 
 /// What the reader thread and the main thread share
 struct Shared {

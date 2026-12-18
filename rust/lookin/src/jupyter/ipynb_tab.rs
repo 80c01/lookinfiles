@@ -35,7 +35,7 @@ type Widget = gtk::GtkWidget;
 
 const IPYNB_TAB_KEY: &CStr = c"lookin-ipynb-tab";
 const MAX_NOTEBOOK_BYTES: u64 = 64 * 1024 * 1024;
-const FILE_TEST_EXISTS: c_int = 1 << 4;
+const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 
 static mut CSS_DONE: bool = false;
 

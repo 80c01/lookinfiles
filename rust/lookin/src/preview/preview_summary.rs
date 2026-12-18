@@ -27,7 +27,7 @@ use crate::core::app_types::PREVIEW_BYTES;
 use crate::notes::note_types::NOTE_TYPE_CANVAS;
 use crate::core::file_types::FILE_FAMILY_OTHER;
 use crate::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
-const FILE_TEST_IS_DIR: c_int = 1 << 2;
+const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 
 // PreviewSummaryKind
 const TITLE: c_int = 0;

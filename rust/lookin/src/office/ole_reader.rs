@@ -20,10 +20,10 @@ const STORAGE: u8 = 1;
 const STREAM: u8 = 2;
 const ROOT: u8 = 5;
 // GIOErrorEnum
-const IO_ERROR_NOT_FOUND: c_int = 1;
-const IO_ERROR_IS_DIRECTORY: c_int = 3;
-const IO_ERROR_NO_SPACE: c_int = 12;
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
+use gtk4::gio::ffi::G_IO_ERROR_IS_DIRECTORY as IO_ERROR_IS_DIRECTORY;
+use gtk4::gio::ffi::G_IO_ERROR_NO_SPACE as IO_ERROR_NO_SPACE;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 extern "C" {
     fn g_io_error_quark() -> u32;

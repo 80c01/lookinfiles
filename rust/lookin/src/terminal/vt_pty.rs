@@ -120,10 +120,10 @@ mod imp {
     }
 
     // GIOCondition
-    const G_IO_IN: c_int = 1;
-    const G_IO_OUT: c_int = 4;
-    const G_IO_ERR: c_int = 8;
-    const G_IO_HUP: c_int = 16;
+    const G_IO_IN: c_int = gtk4::glib::ffi::G_IO_IN as c_int;
+    const G_IO_OUT: c_int = gtk4::glib::ffi::G_IO_OUT as c_int;
+    const G_IO_ERR: c_int = gtk4::glib::ffi::G_IO_ERR as c_int;
+    const G_IO_HUP: c_int = gtk4::glib::ffi::G_IO_HUP as c_int;
 
     /// VtPty (opaque to C)
     pub struct VtPty {

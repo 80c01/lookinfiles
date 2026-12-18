@@ -25,9 +25,9 @@ const SFTP_ATTR_EXTENDED: u32 = 0x8000_0000;
 const SFTP_S_IFDIR: u32 = 0o040000;
 
 // GIOErrorEnum (gio/gioenums.h)
-const G_IO_ERROR_FAILED: i32 = 0;
-const G_IO_ERROR_NOT_FOUND: i32 = 1;
-const G_IO_ERROR_CONNECTION_CLOSED: i32 = 44;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND;
+use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED;
 
 extern "C" {
     fn g_io_error_quark() -> u32;

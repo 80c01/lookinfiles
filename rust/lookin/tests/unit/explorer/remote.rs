@@ -63,17 +63,17 @@ use lookin::widgets::dialog::{APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPO
 // SidebarView (core/app_types.h)
 use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 // gdk/gdkkeysyms.h, gdk/gdkenums.h
-const GDK_KEY_A: c_uint = 0x041;
+const GDK_KEY_A: c_uint = gtk4::gdk::ffi::GDK_KEY_A as c_uint;
 const GDK_KEY_A_LOWER: c_uint = 0x061;
-const GDK_KEY_C: c_uint = 0x063;
-const GDK_KEY_R: c_uint = 0x072;
-const GDK_KEY_T: c_uint = 0x074;
-const GDK_KEY_X: c_uint = 0x078;
+const GDK_KEY_C: c_uint = gtk4::gdk::ffi::GDK_KEY_c as c_uint;
+const GDK_KEY_R: c_uint = gtk4::gdk::ffi::GDK_KEY_r as c_uint;
+const GDK_KEY_T: c_uint = gtk4::gdk::ffi::GDK_KEY_t as c_uint;
+const GDK_KEY_X: c_uint = gtk4::gdk::ffi::GDK_KEY_x as c_uint;
 const GDK_KEY_RETURN: c_uint = 0xff0d;
-const GDK_KEY_F5: c_uint = 0xffc2;
+const GDK_KEY_F5: c_uint = gtk4::gdk::ffi::GDK_KEY_F5 as c_uint;
 const GDK_KEY_DELETE: c_uint = 0xffff;
-const GDK_CONTROL_MASK: c_uint = 1 << 2;
-const GDK_BUTTON_SECONDARY: c_uint = 3;
+use gtk4::gdk::ffi::GDK_CONTROL_MASK;
+const GDK_BUTTON_SECONDARY: c_uint = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint;
 
 type Row = *mut ExplorerRow;
 type W = *mut GtkWidget;

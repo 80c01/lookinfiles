@@ -19,7 +19,7 @@ use std::ptr::null_mut;
 
 const TRUE: gl::gboolean = 1;
 const FALSE: gl::gboolean = 0;
-const USEC_PER_SEC: i64 = 1_000_000;
+const USEC_PER_SEC: i64 = gtk4::glib::ffi::G_USEC_PER_SEC as i64;
 const SEEK_STEP_US: i64 = 5 * USEC_PER_SEC;
 use crate::core::file_types::FILE_KIND_VIDEO;
 const GDK_KEY_LEFT: c_uint = 0xff51;

@@ -32,8 +32,8 @@ const TEST_IS_REGULAR: c_int = 1;
 const TEST_IS_DIR: c_int = 4;
 const TEST_IS_EXECUTABLE: c_int = 8;
 const TEST_EXISTS: c_int = 16;
-const KEY_FILE_KEEP_COMMENTS: c_int = 1;
-const KEY_FILE_ERROR_INVALID_VALUE: c_int = 5;
+const KEY_FILE_KEEP_COMMENTS: c_int = gtk4::glib::ffi::G_KEY_FILE_KEEP_COMMENTS as c_int;
+use gtk4::glib::ffi::G_KEY_FILE_ERROR_INVALID_VALUE as KEY_FILE_ERROR_INVALID_VALUE;
 
 extern "C" {
     fn g_build_filenamev(args: *mut *mut c_char) -> *mut c_char;

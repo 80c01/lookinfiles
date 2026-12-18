@@ -29,7 +29,7 @@ const CM: f64 = 72.0 / 2.54;
 const DEFAULT_FILL: u32 = 0x729FCF; // LibreOffice's default shape colours
 const DEFAULT_LINE: u32 = 0x3465A4;
 const NO_COLOR: u32 = 0xFFFF_FFFF; // SLIDE_NO_COLOR
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 // SlideAnchor
 const ANCHOR_TOP: c_int = 0;
 const ANCHOR_MIDDLE: c_int = 1;

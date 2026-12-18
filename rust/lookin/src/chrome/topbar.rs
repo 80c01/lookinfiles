@@ -51,7 +51,7 @@ use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE
                              SIDEBAR_VIEW_FILES, SORT_COUNT};
 use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 const HISTORY_MENU_MAX: c_uint = 15;
-const GDK_BUTTON_SECONDARY: c_uint = 3;
+const GDK_BUTTON_SECONDARY: c_uint = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint;
 
 /// Private to this file: the top bar's widgets (NULL until topbar_new())
 #[repr(C)]

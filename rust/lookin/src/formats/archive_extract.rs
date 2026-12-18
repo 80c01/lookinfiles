@@ -12,9 +12,9 @@ use std::ptr::null_mut;
 type GError = *mut c_void;
 
 /// G_IO_ERROR_FAILED, NOT_SUPPORTED, CANCELLED
-const IO_ERROR_FAILED: c_int = 0;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
 #[cfg(not(have_libarchive))]
-const IO_ERROR_NOT_SUPPORTED: c_int = 15;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED as IO_ERROR_NOT_SUPPORTED;
 
 extern "C" {
     fn g_io_error_quark() -> u32;
@@ -103,7 +103,7 @@ fn size_mtime(path: &[u8]) -> Option<(i64, i64)> {
 }
 
 /// G_CHECKSUM_SHA1
-const CHECKSUM_SHA1: c_int = 1;
+use gtk4::glib::ffi::G_CHECKSUM_SHA1 as CHECKSUM_SHA1;
 
 /// # Safety
 /// `archive` and `entry` are NULL or C strings.

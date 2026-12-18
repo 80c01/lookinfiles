@@ -14,7 +14,7 @@ const LOCALEDIR: &str = match option_env!("LOOKIN_LOCALEDIR") {
 };
 
 const GETTEXT_PACKAGE: &std::ffi::CStr = c"lookinfiles";
-const G_FILE_TEST_IS_DIR: c_int = 1 << 2;
+const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 
 extern "C" {
     fn g_getenv(variable: *const c_char) -> *const c_char;

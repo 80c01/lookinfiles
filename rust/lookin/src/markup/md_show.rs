@@ -31,7 +31,7 @@ const OBJECT_CODE: c_int = 3;
 const OBJECT_MATH: c_int = 4;
 
 use crate::theme::fonts::FONT_UI;
-const PANGO_SCALE: c_int = 1024;
+use gtk4::pango::ffi::PANGO_SCALE;
 
 unsafe fn iter_at(buffer: *mut gtk::GtkTextBuffer, offset: c_int) -> gtk::GtkTextIter {
     let mut it = std::mem::zeroed::<gtk::GtkTextIter>();

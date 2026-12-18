@@ -22,7 +22,7 @@ pub const SUITE: Suite = Suite {
 };
 
 /// G_IO_ERROR_EXISTS (gio/gioenums.h)
-const G_IO_ERROR_EXISTS: i32 = 2;
+use gtk4::gio::ffi::G_IO_ERROR_EXISTS;
 
 thread_local! {
     static HOME: RefCell<PathBuf> = RefCell::new(PathBuf::new());

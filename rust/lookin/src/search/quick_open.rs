@@ -49,7 +49,7 @@ const MAX_SHOWN: usize = 200;
 // AppResponse of dialog.h
 use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 use crate::core::app_types::SIDEBAR_VIEW_FILES;
-const G_FILE_TEST_EXISTS: c_int = 1 << 4;
+const G_FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 use crate::code::code_index::CODE_INDEX_MAX_FILES;
 
 struct Picker {

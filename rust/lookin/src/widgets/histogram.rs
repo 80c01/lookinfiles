@@ -34,7 +34,7 @@ const NATURAL_HEIGHT: c_int = 120;
 const SWATCH: f64 = 9.0;
 const COUNT_ROLE: usize = PAL_ICON_BLUE;
 const SIZE_ROLE: usize = PAL_ICON_ORANGE;
-const PANGO_SCALE: f64 = 1024.0;
+const PANGO_SCALE: f64 = gtk4::pango::ffi::PANGO_SCALE as f64;
 
 extern "C" {
     fn pango_cairo_show_layout(cr: *mut c_void, layout: *mut c_void);

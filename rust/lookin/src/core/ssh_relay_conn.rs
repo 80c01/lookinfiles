@@ -10,14 +10,14 @@ use super::*;
 use std::collections::VecDeque;
 
 // GIOErrorEnum
-const IO_ERROR_CANCELLED: c_int = 19;
-const IO_ERROR_CONNECTION_CLOSED: c_int = 44;
+use gtk4::gio::ffi::G_IO_ERROR_CANCELLED as IO_ERROR_CANCELLED;
+use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED as IO_ERROR_CONNECTION_CLOSED;
 
 // SshChannelKind
 const KIND_EXEC: c_int = 0;
 const KIND_SHELL: c_int = 2;
 
-const DATA_STREAM_NEWLINE_TYPE_LF: c_int = 0;
+use gtk4::gio::ffi::G_DATA_STREAM_NEWLINE_TYPE_LF as DATA_STREAM_NEWLINE_TYPE_LF;
 
 /// GAsyncReadyCallback as the other modules declare these three calls
 type Ready = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);

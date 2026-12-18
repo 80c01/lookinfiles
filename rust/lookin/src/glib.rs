@@ -637,7 +637,7 @@ extern "C" {
 }
 
 /// G_KEY_FILE_KEEP_COMMENTS
-pub const KEY_FILE_KEEP_COMMENTS: std::ffi::c_int = 1;
+pub const KEY_FILE_KEEP_COMMENTS: std::ffi::c_int = gtk4::glib::ffi::G_KEY_FILE_KEEP_COMMENTS as std::ffi::c_int;
 
 /// A GKeyFile, freed when dropped
 pub struct KeyFile(*mut c_void);
@@ -832,7 +832,7 @@ extern "C" {
 }
 
 /// GRegexCompileFlags G_REGEX_OPTIMIZE
-pub const REGEX_OPTIMIZE: std::ffi::c_int = 1 << 13;
+pub const REGEX_OPTIMIZE: std::ffi::c_int = gtk4::glib::ffi::G_REGEX_OPTIMIZE as std::ffi::c_int;
 
 /// A GRegex (PCRE2, as the C code matched)
 pub struct Regex(*mut c_void);

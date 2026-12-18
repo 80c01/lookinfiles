@@ -26,8 +26,8 @@ const ADAPTER_LLDB: c_int = 1;
 const ADAPTER_GDB: c_int = 2;
 const ADAPTER_DEBUGPY: c_int = 3;
 // GFileTest
-const FILE_TEST_IS_REGULAR: c_int = 1 << 0;
-const FILE_TEST_IS_DIR: c_int = 1 << 2;
+const FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
+const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 
 const NATIVE_EXTS: [&[u8]; 24] = [
     b"c", b"h", b"cc", b"cpp", b"cxx", b"c++", b"hpp", b"hh", b"hxx", b"m", b"mm", b"rs", b"zig", b"go", b"f", b"f90", b"f95",

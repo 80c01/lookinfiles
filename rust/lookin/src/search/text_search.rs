@@ -35,11 +35,11 @@ const FILE_BLOCK: usize = 1024 * 1024;
 const FILE_LONG_LINE: usize = 16 * 1024 * 1024;
 
 // GRegexCompileFlags
-const REGEX_CASELESS: c_int = 1 << 0;
-const REGEX_MULTILINE: c_int = 1 << 1;
-const REGEX_RAW: c_int = 1 << 11;
-const REGEX_OPTIMIZE: c_int = 1 << 13;
-const REGEX_NEWLINE_ANYCRLF: c_int = (1 << 20) | (1 << 22);
+const REGEX_CASELESS: c_int = gtk4::glib::ffi::G_REGEX_CASELESS as c_int;
+const REGEX_MULTILINE: c_int = gtk4::glib::ffi::G_REGEX_MULTILINE as c_int;
+const REGEX_RAW: c_int = gtk4::glib::ffi::G_REGEX_RAW as c_int;
+const REGEX_OPTIMIZE: c_int = gtk4::glib::ffi::G_REGEX_OPTIMIZE as c_int;
+const REGEX_NEWLINE_ANYCRLF: c_int = gtk4::glib::ffi::G_REGEX_NEWLINE_ANYCRLF as c_int;
 // TextSearchStop
 const STOP_MAX_RESULTS: c_int = 1;
 const STOP_MAX_BYTES: c_int = 2;

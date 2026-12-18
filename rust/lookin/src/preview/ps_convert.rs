@@ -13,12 +13,12 @@ const CACHE_KEEP: usize = 16;
 const SOURCE_DVI: c_int = 1;
 
 // GIOErrorEnum
-const IO_ERROR_FAILED: c_int = 0;
-const IO_ERROR_NOT_FOUND: c_int = 1;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
 // GSubprocessFlags
 const SUBPROCESS_STDOUT_PIPE: c_int = 1 << 2;
 const SUBPROCESS_STDERR_PIPE: c_int = 1 << 4;
-const CHECKSUM_SHA1: c_int = 1;
+use gtk4::glib::ffi::G_CHECKSUM_SHA1 as CHECKSUM_SHA1;
 
 extern "C" {
     fn g_find_program_in_path(program: *const c_char) -> *mut c_char;

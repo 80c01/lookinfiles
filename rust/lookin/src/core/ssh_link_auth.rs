@@ -37,7 +37,7 @@ const SSH_OPTIONS_NODELAY: c_int = 36;
 const SSH_OPTIONS_PROCESS_CONFIG: c_int = 38;
 const SSH_PUBLICKEY_HASH_SHA256: c_int = 2;
 
-const FILE_TEST_IS_REGULAR: c_int = 1;
+const FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
 
 extern "C" {
     fn g_file_test(filename: *const c_char, test: c_int) -> Gboolean;

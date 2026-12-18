@@ -21,11 +21,11 @@ const GZIP_TAR_MAX_BYTES: u64 = 256 * 1024 * 1024;
 const INNER_HEAD: usize = 64 * 1024;
 
 /// G_IO_ERROR_NOT_SUPPORTED
-const IO_ERROR_NOT_SUPPORTED: c_int = 15;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED as IO_ERROR_NOT_SUPPORTED;
 /// GSeekType
-const SEEK_CUR: c_int = 0;
-const SEEK_SET: c_int = 1;
-const SEEK_END: c_int = 2;
+use gtk4::glib::ffi::G_SEEK_CUR as SEEK_CUR;
+use gtk4::glib::ffi::G_SEEK_SET as SEEK_SET;
+use gtk4::glib::ffi::G_SEEK_END as SEEK_END;
 /// G_ZLIB_COMPRESSOR_FORMAT_GZIP
 const ZLIB_GZIP: c_int = 1;
 

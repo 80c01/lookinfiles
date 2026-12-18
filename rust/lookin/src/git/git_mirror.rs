@@ -23,9 +23,9 @@ const LIST_COMMAND: &CStr = c"cd .git && find . -type f ! -name '*.lock' ! -path
 const TAR_COMMAND: &CStr = c"cd .git && tar --format=ustar -cf - --null -T - 2>/dev/null";
 
 // GIOErrorEnum
-const IO_ERROR_FAILED: c_int = 0;
-const IO_ERROR_NOT_FOUND: c_int = 1;
-const IO_ERROR_PARTIAL_INPUT: c_int = 34;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
+use gtk4::gio::ffi::G_IO_ERROR_PARTIAL_INPUT as IO_ERROR_PARTIAL_INPUT;
 
 extern "C" {
     fn g_io_error_quark() -> u32;

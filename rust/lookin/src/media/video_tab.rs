@@ -28,9 +28,9 @@ const TAB_MAX_CHARS: c_int = 24;
 const SEEK_STEP_US: i64 = 5 * 1_000_000;
 
 const KEY_SPACE: c_uint = 0x020;
-const KEY_K: c_uint = 0x06b;
-const KEY_A: c_uint = 0x061;
-const KEY_S: c_uint = 0x073;
+const KEY_K: c_uint = gtk4::gdk::ffi::GDK_KEY_k as c_uint;
+const KEY_A: c_uint = gtk4::gdk::ffi::GDK_KEY_a as c_uint;
+const KEY_S: c_uint = gtk4::gdk::ffi::GDK_KEY_s as c_uint;
 const KEY_LEFT: c_uint = 0xff51;
 const KEY_RIGHT: c_uint = 0xff53;
 const KEY_HOME: c_uint = 0xff50;

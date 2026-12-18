@@ -16,13 +16,13 @@ pub const SSH_ASKPASS_SECRET: c_int = 0;
 pub const SSH_ASKPASS_CONFIRM: c_int = 1;
 pub const SSH_ASKPASS_NOTICE: c_int = 2;
 
-const IO_ERROR_INVALID_ARGUMENT: c_int = 13;
-const IO_ERROR_CLOSED: c_int = 18;
-const IO_ERROR_CANCELLED: c_int = 19;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_ARGUMENT as IO_ERROR_INVALID_ARGUMENT;
+use gtk4::gio::ffi::G_IO_ERROR_CLOSED as IO_ERROR_CLOSED;
+use gtk4::gio::ffi::G_IO_ERROR_CANCELLED as IO_ERROR_CANCELLED;
 const NEWLINE_LF: c_int = 0;
 const SOCKET_FAMILY_IPV4: c_int = 2;
-const SOCKET_TYPE_STREAM: c_int = 1;
-const SOCKET_PROTOCOL_TCP: c_int = 6;
+use gtk4::gio::ffi::G_SOCKET_TYPE_STREAM as SOCKET_TYPE_STREAM;
+use gtk4::gio::ffi::G_SOCKET_PROTOCOL_TCP as SOCKET_PROTOCOL_TCP;
 
 /// SshAskpassFunc
 pub type AskFunc = unsafe extern "C" fn(request: *mut Request, kind: c_int, prompt: *const c_char, data: *mut c_void);

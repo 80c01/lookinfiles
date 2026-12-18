@@ -26,9 +26,9 @@ const WS_PAD_X: c_int = 2;
 const WS_PAD_Y: c_int = 2;
 
 /// GDK_BUTTON_PRIMARY / MIDDLE / SECONDARY
-const BUTTON_PRIMARY: u32 = 1;
-const BUTTON_MIDDLE: u32 = 2;
-const BUTTON_SECONDARY: u32 = 3;
+const BUTTON_PRIMARY: u32 = gtk4::gdk::ffi::GDK_BUTTON_PRIMARY as u32;
+const BUTTON_MIDDLE: u32 = gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as u32;
+const BUTTON_SECONDARY: u32 = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as u32;
 
 const MAX_WS: c_int = MAX_VIRTUAL_LAYOUTS as c_int;
 

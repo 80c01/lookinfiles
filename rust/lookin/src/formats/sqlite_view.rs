@@ -27,8 +27,8 @@ const VIEW_TABLES: usize = 3;
 
 /// G_IO_ERROR_FAILED, G_IO_ERROR_INVALID_DATA
 #[cfg(have_sqlite)]
-const IO_ERROR_FAILED: c_int = 0;
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 extern "C" {
     fn g_io_error_quark() -> u32;

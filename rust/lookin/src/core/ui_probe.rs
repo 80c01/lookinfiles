@@ -20,7 +20,7 @@ mod unix {
         fn g_file_set_contents(filename: *const c_char, contents: *const c_char, length: isize, error: *mut *mut c_void) -> Gboolean;
     }
 
-    const G_PRIORITY_LOW: c_int = 300;
+    use gtk4::glib::ffi::G_PRIORITY_LOW;
     const G_SOURCE_REMOVE: Gboolean = 0;
     const G_SOURCE_CONTINUE: Gboolean = 1;
 

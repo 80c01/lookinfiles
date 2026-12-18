@@ -31,17 +31,17 @@ const SSH_CLOSED_ERROR: c_int = 0x04;
 const SSH_WRITE_PENDING: c_int = 0x08;
 
 // GIOCondition
-const IO_IN: c_uint = 1;
-const IO_OUT: c_uint = 4;
-const IO_ERR: c_uint = 8;
-const IO_HUP: c_uint = 16;
+use gtk4::glib::ffi::G_IO_IN as IO_IN;
+use gtk4::glib::ffi::G_IO_OUT as IO_OUT;
+use gtk4::glib::ffi::G_IO_ERR as IO_ERR;
+use gtk4::glib::ffi::G_IO_HUP as IO_HUP;
 
 // GIOErrorEnum
-const IO_ERROR_FAILED: c_int = 0;
-const IO_ERROR_CONNECTION_CLOSED: c_int = 44;
-const IO_ERROR_NOT_CONNECTED: c_int = 45;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
+use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED as IO_ERROR_CONNECTION_CLOSED;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_CONNECTED as IO_ERROR_NOT_CONNECTED;
 
-const PRIORITY_DEFAULT: c_int = 0;
+use gtk4::glib::ffi::G_PRIORITY_DEFAULT as PRIORITY_DEFAULT;
 
 // SshLinkAskKind
 pub(crate) const ASK_SECRET: c_int = 0;

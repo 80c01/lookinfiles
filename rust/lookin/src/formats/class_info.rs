@@ -11,7 +11,7 @@ const JAVA_CLASS_MAGIC: u32 = 0xCAFEBABE;
 const MAX_FIELDS_SHOWN: u32 = 200;
 const MAX_METHODS_SHOWN: u32 = 300;
 // GIOErrorEnum
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 /// ClassInfo
 #[repr(C)]

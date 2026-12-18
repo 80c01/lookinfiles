@@ -43,7 +43,7 @@ const NP_MATCH_TAG: &CStr = c"np-search-match";
 const NP_CURRENT_TAG: &CStr = c"np-search-current";
 const NP_MAX_TAGGED: c_int = 10000;
 const NP_FLAGS: gtk::GtkTextSearchFlags = gtk::GTK_TEXT_SEARCH_TEXT_ONLY | gtk::GTK_TEXT_SEARCH_CASE_INSENSITIVE;
-const G_CONNECT_SWAPPED: c_uint = 2;
+use gtk4::glib::gobject_ffi::G_CONNECT_SWAPPED;
 
 fn key(k: c_int) -> c_uint {
     k as c_uint

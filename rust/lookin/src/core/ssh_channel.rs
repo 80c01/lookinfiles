@@ -25,13 +25,13 @@ const SSH_CLOSED: c_int = 0x01;
 const SSH_CLOSED_ERROR: c_int = 0x04;
 
 // GIOErrorEnum
-const IO_ERROR_FAILED: c_int = 0;
-const IO_ERROR_CLOSED: c_int = 18;
-const IO_ERROR_PENDING: c_int = 20;
-const IO_ERROR_BROKEN_PIPE: c_int = 44; // and CONNECTION_CLOSED
-const IO_ERROR_CONNECTION_CLOSED: c_int = 44;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
+use gtk4::gio::ffi::G_IO_ERROR_CLOSED as IO_ERROR_CLOSED;
+use gtk4::gio::ffi::G_IO_ERROR_PENDING as IO_ERROR_PENDING;
+use gtk4::gio::ffi::G_IO_ERROR_BROKEN_PIPE as IO_ERROR_BROKEN_PIPE; // and CONNECTION_CLOSED
+use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED as IO_ERROR_CONNECTION_CLOSED;
 
-const PRIORITY_DEFAULT: c_int = 0;
+use gtk4::glib::ffi::G_PRIORITY_DEFAULT as PRIORITY_DEFAULT;
 
 type GError = c_void;
 type AsyncReady = Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void)>;

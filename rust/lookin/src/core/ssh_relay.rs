@@ -24,10 +24,10 @@ const TICKET_DEFAULT_TTL_MS: u32 = 60000;
 const TICKET_SWEEP_SEC: c_uint = 5;
 pub(crate) const STOP_SAFETY_MS: c_uint = 2000;
 
-pub(crate) const PRIORITY_DEFAULT: c_int = 0;
+pub(crate) use gtk4::glib::ffi::G_PRIORITY_DEFAULT as PRIORITY_DEFAULT;
 const SOCKET_FAMILY_IPV4: c_int = 2; // AF_INET
-const SOCKET_TYPE_STREAM: c_int = 1;
-const SOCKET_PROTOCOL_TCP: c_int = 6;
+use gtk4::gio::ffi::G_SOCKET_TYPE_STREAM as SOCKET_TYPE_STREAM;
+use gtk4::gio::ffi::G_SOCKET_PROTOCOL_TCP as SOCKET_PROTOCOL_TCP;
 const IPPROTO_TCP: c_int = 6;
 const TCP_NODELAY: c_int = 1; // Linux, Windows, macOS
 

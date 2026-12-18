@@ -241,7 +241,7 @@ pub unsafe extern "C" fn diff_gutter_pane_init(gp: *mut DiffGutterPane, doc_ptr:
 unsafe fn ensure_diff_tags(buf: *mut gtk::GtkTextBuffer) {
     use TagVal::{I, S};
     const BOLD: i32 = 700; // PANGO_WEIGHT_BOLD
-    const UNDERLINE_SINGLE: i32 = 1;
+    use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
     tag_make(buf, c"diff-added", true, &[(c"paragraph-background", S(c"@diff_added_bg"))]);
     tag_make(buf, c"diff-removed", true, &[(c"paragraph-background", S(c"@diff_removed_bg"))]);
     tag_make(buf, c"diff-filler", true, &[(c"paragraph-background", S(c"@bg_block"))]);

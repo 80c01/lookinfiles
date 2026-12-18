@@ -20,7 +20,7 @@ const IMAGE_COPY_MAX_BYTES: u64 = 16 * 1024 * 1024;
 use crate::core::app_types::PREVIEW_BYTES;
 
 /// G_FILE_TEST_IS_REGULAR
-const FILE_TEST_IS_REGULAR: u32 = 1 << 0;
+use gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as FILE_TEST_IS_REGULAR;
 
 /// The opaque PreviewSource of the header
 pub struct PreviewSource {

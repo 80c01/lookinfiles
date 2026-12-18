@@ -46,7 +46,7 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
 /// G_FILE_TEST_IS_DIR
-const FILE_TEST_IS_DIR: c_int = 1 << 2;
+const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 use crate::core::app_types::SORT_COUNT;
 use crate::core::file_types::FILE_KIND_VIDEO;
 

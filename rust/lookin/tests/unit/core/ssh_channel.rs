@@ -45,7 +45,7 @@ mod t {
     const SSH_CHANNEL_KIND_EXEC: c_int = 0;
     const SSH_CHANNEL_KIND_SHELL: c_int = 2;
     // GIOErrorEnum (gio/gioenums.h)
-    const G_IO_ERROR_CANCELLED: c_int = 19;
+    use gtk4::gio::ffi::G_IO_ERROR_CANCELLED;
 
     struct Fixture {
         srv: Srv,

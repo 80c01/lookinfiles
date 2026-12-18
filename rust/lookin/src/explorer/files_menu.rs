@@ -46,7 +46,7 @@ use crate::core::app_types::SIDEBAR_VIEW_FILES;
 use crate::core::file_types::FILE_KIND_BINARY;
 use crate::core::path_copy::{PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
 use crate::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_VIM};
-const GDK_BUTTON_SECONDARY: c_uint = 3;
+const GDK_BUTTON_SECONDARY: c_uint = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint;
 
 #[derive(Clone, Copy, PartialEq)]
 #[repr(C)]

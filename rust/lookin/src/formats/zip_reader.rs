@@ -20,17 +20,17 @@ const METHOD_DEFLATED: u16 = 8;
 const FLAG_ENCRYPTED: u16 = 0x0001;
 
 // GIOErrorEnum
-const IO_ERROR_NOT_FOUND: c_int = 1;
-const IO_ERROR_NOT_SUPPORTED: c_int = 15;
-const IO_ERROR_INVALID_DATA: c_int = 35;
-const IO_ERROR_MESSAGE_TOO_LARGE: c_int = 46;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED as IO_ERROR_NOT_SUPPORTED;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
+use gtk4::gio::ffi::G_IO_ERROR_MESSAGE_TOO_LARGE as IO_ERROR_MESSAGE_TOO_LARGE;
 // GSeekType
-const SEEK_SET: c_int = 1;
-const SEEK_END: c_int = 2;
+use gtk4::glib::ffi::G_SEEK_SET as SEEK_SET;
+use gtk4::glib::ffi::G_SEEK_END as SEEK_END;
 // GConverterResult, GConverterFlags, GZlibCompressorFormat
-const CONVERTER_ERROR: c_int = 0;
-const CONVERTER_FINISHED: c_int = 2;
-const CONVERTER_INPUT_AT_END: c_int = 1;
+use gtk4::gio::ffi::G_CONVERTER_ERROR as CONVERTER_ERROR;
+use gtk4::gio::ffi::G_CONVERTER_FINISHED as CONVERTER_FINISHED;
+const CONVERTER_INPUT_AT_END: c_int = gtk4::gio::ffi::G_CONVERTER_INPUT_AT_END as c_int;
 const ZLIB_FORMAT_RAW: c_int = 2;
 
 type GError = *mut c_void;

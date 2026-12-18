@@ -16,7 +16,7 @@ use std::ptr::null_mut;
 
 const FOLDER_HISTORY_MAX: u32 = 100;
 const SELECTION_MAX: c_uint = 200;
-const G_FILE_TEST_IS_DIR: i32 = 1 << 2;
+const G_FILE_TEST_IS_DIR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32;
 
 /// VirtualLayout.dir_history
 struct FolderHistory {

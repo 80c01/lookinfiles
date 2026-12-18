@@ -19,10 +19,10 @@ pub const FONT_SCALE_SMALL: f64 = 0.85;
 pub const FONT_SCALE_CODE: f64 = 0.92;
 
 /// PangoWeight, PangoStyle, PangoUnderline and GtkWrapMode values
-pub const WEIGHT_BOLD: i32 = 700;
-pub const STYLE_ITALIC: i32 = 2;
-pub const UNDERLINE_SINGLE: i32 = 1;
-pub const WRAP_NONE: i32 = 0;
+pub use gtk4::pango::ffi::PANGO_WEIGHT_BOLD as WEIGHT_BOLD;
+pub use gtk4::pango::ffi::PANGO_STYLE_ITALIC as STYLE_ITALIC;
+pub use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
+pub use gtk4::ffi::GTK_WRAP_NONE as WRAP_NONE;
 
 /// A property value of a text tag, as text_tag_create() collects it: a
 /// string (a role such as "@accent" too), a number of the property's type

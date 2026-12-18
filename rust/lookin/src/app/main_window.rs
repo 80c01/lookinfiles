@@ -100,7 +100,7 @@ pub(crate) const APP_VERSION: &str = env!("LOOKIN_APP_VERSION");
 
 use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, SORT_NAME,
                              TEXT_SCROLLBAR_CLEARANCE};
-const GDK_BUTTON_PRIMARY: c_uint = 1;
+const GDK_BUTTON_PRIMARY: c_uint = gtk4::gdk::ffi::GDK_BUTTON_PRIMARY as c_uint;
 
 
 #[cfg(have_vte)]

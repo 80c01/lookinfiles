@@ -28,16 +28,16 @@ use std::ptr::{null, null_mut};
 use crate::core::app_events::{APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK};
 
 /// GDK keys and modifiers
-const GDK_CONTROL_MASK: c_uint = 1 << 2;
-const GDK_ALT_MASK: c_uint = 1 << 3;
+use gtk4::gdk::ffi::GDK_CONTROL_MASK;
+use gtk4::gdk::ffi::GDK_ALT_MASK;
 const KEY_A_UPPER: c_uint = 0x041;
 const KEY_D_UPPER: c_uint = 0x044;
 const KEY_J_UPPER: c_uint = 0x04a;
 const KEY_K_UPPER: c_uint = 0x04b;
-const KEY_A: c_uint = 0x061;
-const KEY_D: c_uint = 0x064;
-const KEY_R: c_uint = 0x072;
-const KEY_F2: c_uint = 0xffbf;
+const KEY_A: c_uint = gtk4::gdk::ffi::GDK_KEY_a as c_uint;
+const KEY_D: c_uint = gtk4::gdk::ffi::GDK_KEY_d as c_uint;
+const KEY_R: c_uint = gtk4::gdk::ffi::GDK_KEY_r as c_uint;
+const KEY_F2: c_uint = gtk4::gdk::ffi::GDK_KEY_F2 as c_uint;
 const KEY_DELETE: c_uint = 0xffff;
 const KEY_KP_DELETE: c_uint = 0xff9f;
 

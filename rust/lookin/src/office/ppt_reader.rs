@@ -26,8 +26,8 @@ const MAX_DEPTH: i32 = 16;
 const MAX_SLIDES: usize = 2000;
 const EMU_PER_PT: f64 = 12700.0;
 use crate::office::slide_render::SLIDE_NO_COLOR;
-const IO_ERROR_PERMISSION_DENIED: c_int = 14;
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_PERMISSION_DENIED as IO_ERROR_PERMISSION_DENIED;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 const RT_DOCUMENT: u32 = 0x03E8;
 const RT_DOCUMENT_ATOM: u32 = 0x03E9;

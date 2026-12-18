@@ -20,8 +20,8 @@ extern "C" {
     fn g_strerror(errnum: c_int) -> *const c_char;
 }
 
-const IO_ERROR_NOT_FOUND: c_int = 1;
-const IO_ERROR_EXISTS: c_int = 2;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
+use gtk4::gio::ffi::G_IO_ERROR_EXISTS as IO_ERROR_EXISTS;
 
 fn c(s: &[u8]) -> CString {
     CString::new(glib::until_nul(s)).unwrap_or_default()

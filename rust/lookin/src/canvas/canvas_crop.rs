@@ -32,10 +32,10 @@ const CROP_HIT_R: f64 = 14.0; // grab radius of a corner handle
 const CROP_MIN_PX: f64 = 8.0; // smallest frame, in picture pixels
 
 // AppResponse
-const RESPONSE_REJECT: c_int = -2;
-const RESPONSE_OK: c_int = -5;
-const RESPONSE_CANCEL: c_int = -6;
-const RESPONSE_APPLY: c_int = -10;
+use gtk4::ffi::GTK_RESPONSE_REJECT as RESPONSE_REJECT;
+use gtk4::ffi::GTK_RESPONSE_OK as RESPONSE_OK;
+use gtk4::ffi::GTK_RESPONSE_CANCEL as RESPONSE_CANCEL;
+use gtk4::ffi::GTK_RESPONSE_APPLY as RESPONSE_APPLY;
 
 // CropDrag
 const DRAG_NONE: c_int = -1;

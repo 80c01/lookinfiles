@@ -42,17 +42,17 @@ pub const SUITE: Suite = Suite {
 };
 
 // GIOErrorEnum (gio/gioenums.h)
-const G_IO_ERROR_NOT_FOUND: c_int = 1;
-const G_IO_ERROR_EXISTS: c_int = 2;
-const G_IO_ERROR_IS_DIRECTORY: c_int = 3;
-const G_IO_ERROR_NO_SPACE: c_int = 12;
-const G_IO_ERROR_PERMISSION_DENIED: c_int = 14;
-const G_IO_ERROR_NOT_SUPPORTED: c_int = 15;
-const G_IO_ERROR_NOT_CONNECTED: c_int = 45;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND;
+use gtk4::gio::ffi::G_IO_ERROR_EXISTS;
+use gtk4::gio::ffi::G_IO_ERROR_IS_DIRECTORY;
+use gtk4::gio::ffi::G_IO_ERROR_NO_SPACE;
+use gtk4::gio::ffi::G_IO_ERROR_PERMISSION_DENIED;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_CONNECTED;
 // GFileTest (glib/gfileutils.h)
-const G_FILE_TEST_IS_REGULAR: c_int = 1;
-const G_FILE_TEST_IS_DIR: c_int = 4;
-const G_FILE_TEST_EXISTS: c_int = 16;
+const G_FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
+const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
+const G_FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 // DirScanSort (src/explorer/dir_scan.h)
 const DIR_SCAN_SORT_NAME: c_int = 0;
 

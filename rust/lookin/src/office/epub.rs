@@ -12,7 +12,7 @@ const MAX_PART: usize = 16 * 1024 * 1024;
 const MAX_IMAGES: usize = 12 * 1024 * 1024;
 const MAX_TOC: usize = 60;
 // GIOErrorEnum
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 /// EpubInfo
 #[repr(C)]

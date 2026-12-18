@@ -24,7 +24,7 @@ const MAX_IMAGES_TOTAL: usize = 48 * 1024 * 1024; // all embedded images
 const MAX_HEADER_TEXT: usize = 4096;
 const EMU_PER_PT: f64 = 12700.0;
 const LINE_BREAK: &str = "\u{2028}"; // a new line in the same paragraph
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 /// A zeroed C struct (memset 0)
 fn zeroed<T>() -> T {

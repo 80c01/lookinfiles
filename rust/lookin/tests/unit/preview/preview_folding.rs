@@ -43,7 +43,7 @@ use lookin::preview::preview_doc::PREVIEW_FOLD_AUTO;
 const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;
 /// PREVIEW_FOLD_MARK_OPEN (src/preview/preview_doc.h)
 const MARK_OPEN: &str = "\u{25BE}";
-const PANGO_WEIGHT_BOLD: c_int = 700;
+use gtk4::pango::ffi::PANGO_WEIGHT_BOLD;
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
 fn pal(name: &str) -> c_int {

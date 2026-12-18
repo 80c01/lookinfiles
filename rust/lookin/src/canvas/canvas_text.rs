@@ -51,9 +51,9 @@ const FONT_SCALE_SMALL: f64 = 0.85;
 const FONT_SCALE_CODE: f64 = 0.92;
 
 // Pango values
-const WEIGHT_BOLD: i32 = 700;
+use gtk4::pango::ffi::PANGO_WEIGHT_BOLD as WEIGHT_BOLD;
 const STYLE_ITALIC_P: i32 = 2;
-const UNDERLINE_SINGLE: i32 = 1;
+use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
 
 /// A static C string pointer that can live in a static
 #[repr(transparent)]

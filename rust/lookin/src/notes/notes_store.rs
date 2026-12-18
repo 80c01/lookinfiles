@@ -14,9 +14,9 @@ const TRASH: &CStr = c".trash";
 const ICON_DEFAULT: &CStr = c"notebook";
 use crate::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_TEXT};
 // GFileTest
-const FILE_TEST_IS_DIR: c_int = 1 << 2;
-const FILE_TEST_EXISTS: c_int = 1 << 4;
-const LOG_LEVEL_WARNING: c_int = 1 << 4;
+const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
+const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
+const LOG_LEVEL_WARNING: c_int = gtk4::glib::ffi::G_LOG_LEVEL_WARNING as c_int;
 
 /// GList
 #[repr(C)]

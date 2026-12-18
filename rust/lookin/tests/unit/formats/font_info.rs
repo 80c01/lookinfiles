@@ -100,8 +100,8 @@ fn zlib(data: &[u8]) -> Vec<u8> {
             error: *mut *mut c_void,
         ) -> i32;
     }
-    const G_ZLIB_COMPRESSOR_FORMAT_ZLIB: i32 = 0;
-    const G_CONVERTER_INPUT_AT_END: i32 = 1;
+    use gtk4::gio::ffi::G_ZLIB_COMPRESSOR_FORMAT_ZLIB;
+    const G_CONVERTER_INPUT_AT_END: i32 = gtk4::gio::ffi::G_CONVERTER_INPUT_AT_END as i32;
     let mut out = vec![0u8; data.len() + 1024];
     let (mut read, mut written) = (0usize, 0usize);
     // SAFETY: a compressor of our own; buffers of the sizes given

@@ -18,10 +18,10 @@ use std::ptr::null_mut;
 use crate::core::app_events::APP_EVENT_PREVIEW_LOCATION;
 
 /// GDK_KEY_y and the modifiers
-const KEY_Y: c_uint = 0x079;
-const GDK_SHIFT_MASK: c_uint = 1 << 0;
-const GDK_CONTROL_MASK: c_uint = 1 << 2;
-const GDK_ALT_MASK: c_uint = 1 << 3;
+const KEY_Y: c_uint = gtk4::gdk::ffi::GDK_KEY_y as c_uint;
+use gtk4::gdk::ffi::GDK_SHIFT_MASK;
+use gtk4::gdk::ffi::GDK_CONTROL_MASK;
+use gtk4::gdk::ffi::GDK_ALT_MASK;
 
 struct PreviewLocation {
     /// File whose paths are in shown

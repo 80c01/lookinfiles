@@ -16,12 +16,12 @@ const LZ4: c_int = 5;
 #[cfg(have_zstd)]
 const ZSTD: c_int = 6;
 const LZ4_RAW: c_int = 7;
-const IO_ERROR_INVALID_DATA: c_int = 35;
-const IO_ERROR_NOT_SUPPORTED: c_int = 15;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED as IO_ERROR_NOT_SUPPORTED;
 const ZLIB_FORMAT_GZIP: c_int = 1;
-const CONVERTER_INPUT_AT_END: c_int = 1;
-const CONVERTER_ERROR: c_int = 0;
-const CONVERTER_FINISHED: c_int = 2;
+const CONVERTER_INPUT_AT_END: c_int = gtk4::gio::ffi::G_CONVERTER_INPUT_AT_END as c_int;
+use gtk4::gio::ffi::G_CONVERTER_ERROR as CONVERTER_ERROR;
+use gtk4::gio::ffi::G_CONVERTER_FINISHED as CONVERTER_FINISHED;
 
 extern "C" {
     fn g_io_error_quark() -> u32;

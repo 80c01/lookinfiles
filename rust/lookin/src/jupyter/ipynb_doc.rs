@@ -48,7 +48,7 @@ const FLAG_HEADING_COLLAPSED: c_int = 0;
 const FLAG_OUTPUTS_HIDDEN: c_int = 1;
 const FLAG_SOURCE_HIDDEN: c_int = 2;
 const HEADING_COLLAPSED: &[u8] = b"jp-MarkdownHeadingCollapsed";
-const FILE_ERROR_INVAL: c_int = 17;
+use gtk4::glib::ffi::G_FILE_ERROR_INVAL as FILE_ERROR_INVAL;
 
 #[derive(Clone, Copy, PartialEq)]
 enum NodeType {

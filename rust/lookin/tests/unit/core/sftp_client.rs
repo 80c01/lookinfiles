@@ -34,11 +34,11 @@ pub const SUITE: Suite = Suite {
 };
 
 // GIOErrorEnum (gio/gioenums.h)
-const G_IO_ERROR_FAILED: c_int = 0;
-const G_IO_ERROR_NOT_FOUND: c_int = 1;
-const G_IO_ERROR_CLOSED: c_int = 18;
-const G_IO_ERROR_CANCELLED: c_int = 19;
-const G_IO_ERROR_CONNECTION_CLOSED: c_int = 44;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND;
+use gtk4::gio::ffi::G_IO_ERROR_CLOSED;
+use gtk4::gio::ffi::G_IO_ERROR_CANCELLED;
+use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED;
 
 /// SftpEntry of src/core/sftp_client.h (its Rust fields are crate-private)
 #[repr(C)]

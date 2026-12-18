@@ -18,7 +18,7 @@ const PT_BINARY: u16 = 0x0102;
 const PT_SYSTIME: u32 = 0x0040;
 
 use crate::office::ole_reader::OLE_ENTRY_STORAGE;
-const G_IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA;
 
 extern "C" {
     // MailMessage* as c_void, as the other modules declare them

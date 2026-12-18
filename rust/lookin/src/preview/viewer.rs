@@ -72,7 +72,7 @@ use std::ptr::{null, null_mut};
 
 use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_VIDEO};
 /// G_FILE_TEST_IS_DIR
-const G_FILE_TEST_IS_DIR: c_int = 1 << 2;
+const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 use crate::core::app_types::SIDEBAR_VIEW_GAMES;
 use crate::core::path_kind::{PATH_KIND_DIR, PATH_KIND_FILE, PATH_KIND_UNKNOWN};
 use crate::notes::note_types::NOTE_TYPE_CANVAS;

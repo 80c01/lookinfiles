@@ -166,8 +166,8 @@ const FILE_TRACKED: c_int = 0;
 const FILE_UNTRACKED: c_int = 1;
 const FILE_IGNORED: c_int = 2;
 
-const G_FILE_TEST_IS_DIR: c_int = 1 << 2;
-const G_FILE_TEST_EXISTS: c_int = 1 << 4;
+const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
+const G_FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 
 type GitKindFunc = unsafe extern "C" fn(*const c_char, c_int, *mut c_void) -> Gboolean;
 type GitFileFunc = unsafe extern "C" fn(*const c_char, *mut c_void) -> Gboolean;

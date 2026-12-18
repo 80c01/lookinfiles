@@ -448,8 +448,8 @@ mod keys {
     pub const SHIFT: u32 = 1 << 0;
     pub const CONTROL: u32 = 1 << 2;
     /// GDK_BUTTON_MIDDLE, GDK_BUTTON_SECONDARY
-    pub const BUTTON_MIDDLE: u32 = 2;
-    pub const BUTTON_SECONDARY: u32 = 3;
+    pub const BUTTON_MIDDLE: u32 = gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as u32;
+    pub const BUTTON_SECONDARY: u32 = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as u32;
 }
 #[cfg(have_webkit)]
 use keys::*;

@@ -31,17 +31,17 @@ const STACK_KEY: &CStr = c"app-dialog-stack";
 const AUTO_SUGGESTED: &CStr = c"auto-suggested";
 
 /// APP_RESPONSE_* of dialog.h
-const RESPONSE_NONE: c_int = -1;
-const RESPONSE_REJECT: c_int = -2;
-const RESPONSE_DELETE_EVENT: c_int = -4;
-const RESPONSE_CANCEL: c_int = -6;
-const RESPONSE_NO: c_int = -9;
+use gtk4::ffi::GTK_RESPONSE_NONE as RESPONSE_NONE;
+use gtk4::ffi::GTK_RESPONSE_REJECT as RESPONSE_REJECT;
+use gtk4::ffi::GTK_RESPONSE_DELETE_EVENT as RESPONSE_DELETE_EVENT;
+use gtk4::ffi::GTK_RESPONSE_CANCEL as RESPONSE_CANCEL;
+use gtk4::ffi::GTK_RESPONSE_NO as RESPONSE_NO;
 
 extern "C" {
     fn g_return_if_fail_warning(domain: *const c_char, function: *const c_char, expression: *const c_char);
     fn g_log(domain: *const c_char, level: c_int, format: *const c_char, ...);
 }
-const LOG_LEVEL_CRITICAL: c_int = 1 << 3;
+const LOG_LEVEL_CRITICAL: c_int = gtk4::glib::ffi::G_LOG_LEVEL_CRITICAL as c_int;
 
 mod imp {
     use super::*;

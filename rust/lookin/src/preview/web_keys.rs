@@ -6,8 +6,8 @@ extern "C" {
     fn gdk_keyval_to_lower(keyval: u32) -> u32;
 }
 
-const CONTROL_MASK: u32 = 1 << 2;
-const ALT_MASK: u32 = 1 << 3;
+use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
+use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
 
 mod key {
     pub const A: u32 = 0x061;

@@ -37,7 +37,7 @@ pub(crate) const OPT_FUZZY: usize = 3;
 pub(crate) const OPT_COUNT: usize = 4;
 /// GDK_KEY_m, w, r, l
 const OPTION_KEYS: [c_uint; OPT_COUNT] = [0x06d, 0x077, 0x072, 0x06c];
-const KEY_F5: c_uint = 0xffc2;
+const KEY_F5: c_uint = gtk4::gdk::ffi::GDK_KEY_F5 as c_uint;
 const KEY_ESCAPE: c_uint = 0xff1b;
 const KEY_DOWN: c_uint = 0xff54;
 const KEY_KP_DOWN: c_uint = 0xff99;
@@ -357,7 +357,7 @@ type NotifyHandler = unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::G
 type GestureHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, c_double, c_double, *mut c_void);
 
 /// G_CONNECT_SWAPPED
-const CONNECT_SWAPPED: c_uint = 2;
+use gtk4::glib::gobject_ffi::G_CONNECT_SWAPPED as CONNECT_SWAPPED;
 
 unsafe fn field_new(dt: *mut DeepSearchTab, placeholder: &CStr, tooltip: *const c_char, chars: c_int) -> *mut Widget {
     let e = gtk::gtk_entry_new();

@@ -18,11 +18,11 @@ const STAMP_FILE: &[u8] = b".stamp";
 const PIECE_BYTES: u64 = 8 * 1024 * 1024;
 
 // GIOErrorEnum
-const IO_ERROR_FAILED: c_int = 0;
-const IO_ERROR_IS_DIRECTORY: c_int = 3;
-const IO_ERROR_NO_SPACE: c_int = 12;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
+use gtk4::gio::ffi::G_IO_ERROR_IS_DIRECTORY as IO_ERROR_IS_DIRECTORY;
+use gtk4::gio::ffi::G_IO_ERROR_NO_SPACE as IO_ERROR_NO_SPACE;
 
-const CHECKSUM_SHA1: c_int = 1;
+use gtk4::glib::ffi::G_CHECKSUM_SHA1 as CHECKSUM_SHA1;
 
 extern "C" {
     fn g_io_error_quark() -> u32;

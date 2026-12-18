@@ -13,7 +13,7 @@ const PCAP_MAGIC_NSEC_BE: u32 = 0xA1B23C4D;
 const PCAPNG_BLOCK_SHB: u32 = 0x0A0D0D0A;
 const PCAPNG_BYTE_ORDER: u32 = 0x1A2B3C4D;
 // GIOErrorEnum
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 /// PcapPacket
 #[repr(C)]

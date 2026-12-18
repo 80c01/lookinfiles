@@ -19,7 +19,7 @@ const DEFAULT_NAME: &[u8] = b"Dark Modern"; // THEME_DEFAULT_NAME
 /// Resource path of the bundled .ini files of themes/ (theme.gresource.xml,
 /// made by the Makefile)
 const RESOURCE_DIR: &[u8] = b"/org/lookin/themes/";
-const KEY_FILE_KEEP_COMMENTS: c_int = 1;
+const KEY_FILE_KEEP_COMMENTS: c_int = gtk4::glib::ffi::G_KEY_FILE_KEEP_COMMENTS as c_int;
 
 /// [Fonts] keys of each role: family, size
 const FONT_KEYS: [(&CStr, &CStr); FONT_COUNT] = [(c"ui", c"ui_size"), (c"code", c"code_size")];

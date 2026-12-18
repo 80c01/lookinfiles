@@ -10,7 +10,7 @@ use std::ptr::null_mut;
 const MAX_OUTPUT_LINES: u32 = 60;
 const MAX_TABLE_ROWS: u32 = 60;
 const MAX_IMAGE: usize = 4 * 1024 * 1024;
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 /// NotebookInfo
 #[repr(C)]

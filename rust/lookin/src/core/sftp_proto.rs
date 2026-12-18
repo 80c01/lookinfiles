@@ -63,11 +63,11 @@ const CONNECTION_LOST: u32 = 7;
 const OP_UNSUPPORTED: u32 = 8;
 
 // GIOErrorEnum
-const IO_ERROR_FAILED: c_int = 0;
-const IO_ERROR_NOT_FOUND: c_int = 1;
-const IO_ERROR_PERMISSION_DENIED: c_int = 14;
-const IO_ERROR_NOT_SUPPORTED: c_int = 15;
-const IO_ERROR_CONNECTION_CLOSED: c_int = 44;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
+use gtk4::gio::ffi::G_IO_ERROR_PERMISSION_DENIED as IO_ERROR_PERMISSION_DENIED;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED as IO_ERROR_NOT_SUPPORTED;
+use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED as IO_ERROR_CONNECTION_CLOSED;
 
 type GError = c_void;
 

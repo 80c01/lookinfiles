@@ -71,8 +71,8 @@ extern "C" {
     fn g_object_unref(object: *mut c_void);
 }
 
-const G_IO_ERROR_CANCELLED: c_int = 19;
-const G_LOG_LEVEL_DEBUG: c_int = 1 << 7;
+use gtk4::gio::ffi::G_IO_ERROR_CANCELLED;
+const G_LOG_LEVEL_DEBUG: c_int = gtk4::glib::ffi::G_LOG_LEVEL_DEBUG as c_int;
 
 fn cancelled(cancellable: *mut c_void) -> bool {
     // SAFETY: NULL or a GCancellable

@@ -26,7 +26,7 @@ extern "C" {
 }
 
 use crate::theme::fonts::FONT_CODE;
-const PANGO_SCALE: f64 = 1024.0;
+const PANGO_SCALE: f64 = gtk4::pango::ffi::PANGO_SCALE as f64;
 
 // TexKind
 const ROW: c_int = 0;

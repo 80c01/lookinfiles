@@ -56,10 +56,10 @@ const TICK_MS: c_uint = 200;
 use crate::search::deep_search::{DEEP_SEARCH_FULL, DEEP_SEARCH_MAX_HITS, DEEP_SEARCH_NO_FOLDER,
                                  DEEP_SEARCH_RUNNING, DEEP_SEARCH_STOPPED};
 /// G_FILE_TEST_IS_DIR
-const FILE_TEST_IS_DIR: c_int = 4;
+const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 /// GDK_BUTTON_MIDDLE, GDK_BUTTON_SECONDARY
-const BUTTON_MIDDLE: c_uint = 2;
-const BUTTON_SECONDARY: c_uint = 3;
+const BUTTON_MIDDLE: c_uint = gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as c_uint;
+const BUTTON_SECONDARY: c_uint = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint;
 /// GTK_EVENT_SEQUENCE_CLAIMED
 const SEQUENCE_CLAIMED: gtk::GtkEventSequenceState = 1;
 

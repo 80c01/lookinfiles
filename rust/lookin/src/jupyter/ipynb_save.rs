@@ -26,7 +26,7 @@ use std::ptr::{null, null_mut};
 type Widget = gtk::GtkWidget;
 
 const SAVE_DELAY_MS: c_uint = 1000;
-const LOG_LEVEL_WARNING: c_int = 1 << 4;
+const LOG_LEVEL_WARNING: c_int = gtk4::glib::ffi::G_LOG_LEVEL_WARNING as c_int;
 
 extern "C" {
     fn g_log(domain: *const c_char, level: c_int, format: *const c_char, ...);

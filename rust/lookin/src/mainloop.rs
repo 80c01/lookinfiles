@@ -9,8 +9,8 @@ use std::ffi::{c_int, c_uint, c_void};
 #[allow(non_camel_case_types)]
 type GSourceFunc = unsafe extern "C" fn(*mut c_void) -> Gboolean;
 
-pub const PRIORITY_DEFAULT: c_int = 0;
-pub const PRIORITY_LOW: c_int = 300;
+pub use gtk4::glib::ffi::G_PRIORITY_DEFAULT as PRIORITY_DEFAULT;
+pub use gtk4::glib::ffi::G_PRIORITY_LOW as PRIORITY_LOW;
 
 extern "C" {
     fn g_main_context_ref_thread_default() -> *mut c_void;

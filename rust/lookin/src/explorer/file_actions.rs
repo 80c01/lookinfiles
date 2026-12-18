@@ -27,7 +27,7 @@ type Widget = gtk::GtkWidget;
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 use crate::core::app_types::SIDEBAR_VIEW_FILES;
-const G_FILE_TEST_IS_DIR: c_int = 1 << 2;
+const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 
 /// An extern "C" callback of any signature as the GCallback g_signal_connect_data() takes
 macro_rules! callback {

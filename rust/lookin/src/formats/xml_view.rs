@@ -20,7 +20,7 @@ const STYLE_COMMENT: c_int = pd::STYLE_COMMENT;
 const STYLE_OUTLINE1: c_int = pd::STYLE_OUTLINE1;
 const TREE_OBJECT: c_int = 0;
 const TREE_VALUE: c_int = 2;
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 /// XmlViewInfo
 #[repr(C)]

@@ -34,7 +34,7 @@ const FONT_SCALE_SMALL: f64 = 0.85;
 use crate::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_PDF};
 
 /// PangoWeight
-const PANGO_WEIGHT_BOLD: c_int = 700;
+use gtk4::pango::ffi::PANGO_WEIGHT_BOLD;
 
 const FALSE: gl::gboolean = 0;
 const TRUE: gl::gboolean = 1;
@@ -297,8 +297,8 @@ const KEY_EQUAL: c_uint = 0x03d;
 const KEY_KP_ADD: c_uint = 0xffab;
 const KEY_MINUS: c_uint = 0x02d;
 const KEY_KP_SUBTRACT: c_uint = 0xffad;
-const KEY_0: c_uint = 0x030;
-const KEY_KP_0: c_uint = 0xffb0;
+const KEY_0: c_uint = gtk4::gdk::ffi::GDK_KEY_0 as c_uint;
+const KEY_KP_0: c_uint = gtk4::gdk::ffi::GDK_KEY_KP_0 as c_uint;
 
 /// Zoom keys for images and PDFs: + / = zoom in, - zoom out, 0 back to the
 /// fitted size. TRUE if the key was used.

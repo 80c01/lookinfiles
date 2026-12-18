@@ -63,7 +63,7 @@ const FILE_KIND_PARQUET: c_int = 40;
 const PREVIEW_DOC_TEXT: c_int = 0;
 use lookin::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 /// G_IO_ERROR_NOT_SUPPORTED (gio/gioenums.h)
-const G_IO_ERROR_NOT_SUPPORTED: c_int = 15;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED;
 
 /// A PreviewDoc freed when dropped (g_autoptr(PreviewDoc))
 struct Doc(*mut PreviewDoc);

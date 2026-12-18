@@ -16,8 +16,8 @@ use std::ffi::{c_char, CStr, CString};
 use std::ptr::null;
 
 use crate::core::app_types::TEXT_SCROLLBAR_CLEARANCE;
-const PANGO_SCALE: i32 = 1024;
-const JUSTIFY_CENTER: i32 = 2;
+use gtk4::pango::ffi::PANGO_SCALE;
+use gtk4::ffi::GTK_JUSTIFY_CENTER as JUSTIFY_CENTER;
 
 use TagVal::{D, I, S};
 

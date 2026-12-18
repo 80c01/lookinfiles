@@ -50,8 +50,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // PangoWeight / PangoUnderline values (pango.h)
-const PANGO_WEIGHT_BOLD: c_int = 700;
-const PANGO_UNDERLINE_SINGLE: c_int = 1;
+use gtk4::pango::ffi::PANGO_WEIGHT_BOLD;
+use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE;
 
 thread_local! {
     static TMP_DIR: RefCell<PathBuf> = RefCell::new(PathBuf::new());

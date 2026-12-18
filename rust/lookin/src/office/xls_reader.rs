@@ -13,8 +13,8 @@ use std::ptr::null_mut;
 const BOOK_MAX_STREAM: usize = 64 * 1024 * 1024;
 const MAX_STRINGS: u32 = 2_000_000;
 const MAX_COLS: u32 = 100; // SPREADSHEET_MAX_COLS
-const IO_ERROR_PERMISSION_DENIED: c_int = 14;
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_PERMISSION_DENIED as IO_ERROR_PERMISSION_DENIED;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 const REC_FORMULA: u16 = 0x0006;
 const REC_EOF: u16 = 0x000A;

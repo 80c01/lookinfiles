@@ -37,7 +37,7 @@ const PT_BINARY: u16 = 0x0102;
 const MV_FLAG: u16 = 0x1000;
 
 const MAX_PROPS: u32 = 10000;
-const G_IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA;
 
 extern "C" {
     fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;

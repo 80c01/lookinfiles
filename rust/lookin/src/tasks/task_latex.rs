@@ -11,8 +11,8 @@ use crate::core::vfs::{vfs_file_get_contents, vfs_file_test, vfs_is_remote, vfs_
 const ROOT_CANDIDATES: usize = 64;
 const ROOT_MAX_BYTES: u64 = 1024 * 1024;
 // GFileTest
-const FILE_TEST_IS_REGULAR: c_int = 1 << 0;
-const FILE_TEST_EXISTS: c_int = 1 << 4;
+const FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
+const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 // LatexEngine
 const ENGINE_XELATEX: c_int = 1;
 const ENGINE_LUALATEX: c_int = 2;

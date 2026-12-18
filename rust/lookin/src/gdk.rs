@@ -1,9 +1,9 @@
 //! The GDK names the ported modules use: modifier masks, key values
 //! (gdk/gdkkeysyms.h; letters and signs are their ASCII code, `b'w' as u32`)
 
-pub const SHIFT_MASK: u32 = 1 << 0;
-pub const CONTROL_MASK: u32 = 1 << 2;
-pub const ALT_MASK: u32 = 1 << 3;
+pub use gtk4::gdk::ffi::GDK_SHIFT_MASK as SHIFT_MASK;
+pub use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
+pub use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
 
 pub mod key {
     pub const SHIFT_L: u32 = 0xffe1;

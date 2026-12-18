@@ -10,7 +10,7 @@ use std::ptr::null_mut;
 const MAX_PIXELS: u64 = 64 * 1024 * 1024;
 const LZW_MAX_CODES: usize = 4096;
 // GIOErrorEnum
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 // Disposal methods of the Graphic Control Extension
 const DISPOSE_NONE: c_int = 0;

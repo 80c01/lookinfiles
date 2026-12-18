@@ -51,19 +51,19 @@ const DIFF_SRC_HEAD: c_int = 1;
 const DIFF_SRC_TEXTS: c_int = 2;
 
 // GDK key values and modifiers (gdkkeysyms.h, gdkenums.h)
-const KEY_C: c_uint = 0x063;
-const KEY_N: c_uint = 0x06e;
-const KEY_P: c_uint = 0x070;
+const KEY_C: c_uint = gtk4::gdk::ffi::GDK_KEY_c as c_uint;
+const KEY_N: c_uint = gtk4::gdk::ffi::GDK_KEY_n as c_uint;
+const KEY_P: c_uint = gtk4::gdk::ffi::GDK_KEY_p as c_uint;
 const KEY_BRACKETLEFT: c_uint = 0x05b;
 const KEY_BRACKETRIGHT: c_uint = 0x05d;
 const KEY_UP: c_uint = 0xff52;
 const KEY_DOWN: c_uint = 0xff54;
-const KEY_F5: c_uint = 0xffc2;
+const KEY_F5: c_uint = gtk4::gdk::ffi::GDK_KEY_F5 as c_uint;
 const KEY_RETURN: c_uint = 0xff0d;
 const KEY_KP_ENTER: c_uint = 0xff8d;
-const SHIFT_MASK: c_uint = 1 << 0;
-const CONTROL_MASK: c_uint = 1 << 2;
-const ALT_MASK: c_uint = 1 << 3;
+use gtk4::gdk::ffi::GDK_SHIFT_MASK as SHIFT_MASK;
+use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
+use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
 
 #[cfg(have_gsv)]
 extern "C" {

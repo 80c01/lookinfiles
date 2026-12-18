@@ -12,7 +12,7 @@ use std::ptr::null_mut;
 const MAX_PART: usize = 64 * 1024 * 1024;
 const MAX_IMAGE: usize = 4 * 1024 * 1024;
 // GIOErrorEnum
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 const STYLE_BOLD: u32 = 1 << 0;
 const STYLE_ITALIC: u32 = 1 << 1;

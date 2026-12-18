@@ -24,8 +24,8 @@ const NO_STYLE: u16 = 0x0FFF;
 const LINE_BREAK: u32 = 0x2028;
 const TWIPS_PER_PT: f64 = 20.0;
 const COLOR_NONE: u32 = 0xFFFF_FFFF;
-const IO_ERROR_PERMISSION_DENIED: c_int = 14;
-const IO_ERROR_INVALID_DATA: c_int = 35;
+use gtk4::gio::ffi::G_IO_ERROR_PERMISSION_DENIED as IO_ERROR_PERMISSION_DENIED;
+use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 // PreviewAlign
 const ALIGN_LEFT: c_int = 0;
 const ALIGN_CENTER: c_int = 1;

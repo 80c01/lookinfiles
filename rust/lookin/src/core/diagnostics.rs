@@ -180,8 +180,8 @@ extern "C" {
 }
 
 /// G_SPAWN_STDOUT_TO_DEV_NULL, G_SPAWN_STDERR_TO_DEV_NULL
-const SPAWN_STDOUT_TO_DEV_NULL: c_int = 1 << 3;
-const SPAWN_STDERR_TO_DEV_NULL: c_int = 1 << 4;
+const SPAWN_STDOUT_TO_DEV_NULL: c_int = gtk4::glib::ffi::G_SPAWN_STDOUT_TO_DEV_NULL as c_int;
+const SPAWN_STDERR_TO_DEV_NULL: c_int = gtk4::glib::ffi::G_SPAWN_STDERR_TO_DEV_NULL as c_int;
 
 /// A NULL-terminated vector of strings for C (g_strfreev)
 fn strv(items: &[&[u8]]) -> *mut *mut c_char {
