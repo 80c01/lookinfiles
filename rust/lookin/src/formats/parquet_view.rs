@@ -1,13 +1,17 @@
 //! Apache Parquet preview (formats/parquet_view.rs)
 
-use super::parquet_meta::{parquet_codec_name, parquet_encoding_name, parquet_leaf_type, parquet_meta_free, parquet_meta_parse, ParquetMeta};
-use super::parquet_pages::{parquet_column_read, ParquetReadFunc};
-use crate::preview::preview_doc::{self as pd, PreviewDoc};
-use crate::gettext::{ctr_static, ntr, tr};
-use crate::glib::{self, cstr, cstring, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::{null, null_mut};
-use crate::preview::preview_doc::preview_doc_count;
+#![forbid(unsafe_code)]
+
+use super::parquet_codec::io_error;
+use super::parquet_meta::{parquet_codec_name, parquet_encoding_name, parquet_leaf_type, parquet_meta_parse, ParquetMeta};
+use super::parquet_pages::{parquet_column_read, ParquetRead};
+use crate::preview::preview_doc::{self as pd, count_text, DocTable, DocWriter};
+use crate::gettext::{ctr, ntr, tr};
+use crate::glib::{self, printf_strs};
+use gtk4::gio::prelude::*;
+use gtk4::gio::{Cancellable, IOErrorEnum};
+use gtk4::glib::Error;
+use std::ffi::{c_int, CStr};
 
 /// Rows shown
 const ROWS: u32 = 100;
@@ -18,100 +22,31 @@ const FOOTER_MAX: u32 = 64 * 1024 * 1024;
 /// Row groups listed
 const ROW_GROUPS_SHOWN: u32 = 100;
 const ENCODING_COUNT: c_int = 10;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
-use gtk4::glib::ffi::G_SEEK_SET as SEEK_SET;
 
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_error_free(error: *mut c_void);
-    fn g_format_size(size: u64) -> *mut c_char;
-    fn g_cancellable_is_cancelled(cancellable: *mut c_void) -> Gboolean;
-    fn g_file_new_for_path(path: *const c_char) -> *mut c_void;
-    fn g_file_read(file: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut c_void;
-    fn g_file_input_stream_query_info(stream: *mut c_void, attributes: *const c_char, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut c_void;
-    fn g_file_info_get_size(info: *mut c_void) -> i64;
-    fn g_seekable_seek(seekable: *mut c_void, offset: i64, kind: c_int, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_input_stream_read_all(stream: *mut c_void, buffer: *mut c_void, count: usize, read: *mut usize, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-}
-
-struct Source {
-    read: ParquetReadFunc,
-    source: *mut c_void,
+/// A file to read: its bytes through read, its size
+struct Source<'a, 'r> {
+    read: &'a mut ParquetRead<'r>,
     size: u64,
-    cancellable: *mut c_void,
+    cancellable: Option<&'a Cancellable>,
 }
 
-// --- Sources ---
-
-struct MemorySource<'a> {
-    data: &'a [u8],
-}
-
-unsafe extern "C" fn read_memory(source: *mut c_void, offset: u64, buf: *mut u8, len: usize) -> Gboolean {
-    let m = &*(source as *const MemorySource);
-    if offset > m.data.len() as u64 || len > m.data.len() - offset as usize {
-        return 0;
+impl Source<'_, '_> {
+    fn read(&mut self, offset: u64, buf: &mut [u8]) -> bool {
+        (self.read)(offset, buf)
     }
-    std::ptr::copy_nonoverlapping(m.data.as_ptr().add(offset as usize), buf, len);
-    1
-}
 
-struct FileSource {
-    stream: *mut c_void,
-    cancellable: *mut c_void,
-}
-
-unsafe extern "C" fn read_file(source: *mut c_void, offset: u64, buf: *mut u8, len: usize) -> Gboolean {
-    let f = &*(source as *const FileSource);
-    let mut got = 0usize;
-    if offset > i64::MAX as u64 || g_seekable_seek(f.stream, offset as i64, SEEK_SET, f.cancellable, null_mut()) == 0 {
-        return 0;
+    fn cancelled(&self) -> bool {
+        self.cancellable.is_some_and(|c| c.is_cancelled())
     }
-    (g_input_stream_read_all(f.stream, buf.cast(), len, &mut got, f.cancellable, null_mut()) != 0 && got == len) as Gboolean
 }
 
 // --- Parts of the preview ---
 
-fn count_text(n: u64) -> CString {
-    // SAFETY: a new string
-    cstring(&unsafe { glib::take(preview_doc_count(n)) }.unwrap_or_default())
-}
-
-fn format_size(n: u64) -> CString {
-    // SAFETY: a new string
-    cstring(&unsafe { glib::take(g_format_size(n)) }.unwrap_or_default())
-}
-
-unsafe fn c_bytes<'a>(p: *const c_char) -> &'a [u8] {
-    cstr(p).unwrap_or_default()
-}
-
-unsafe fn slice<'a, T>(p: *const T, n: c_uint) -> &'a [T] {
-    if p.is_null() || n == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(p, n as usize)
-    }
-}
-
-/// g_strdup_printf() of a format taking C strings
-unsafe fn printf_strs(format: &CStr, args: &[&CStr]) -> CString {
-    let p = match args {
-        [a] => glib::g_strdup_printf(format.as_ptr(), a.as_ptr()),
-        [a, b] => glib::g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr()),
-        [a, b, c] => glib::g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr(), c.as_ptr()),
-        [a, b, c, d] => glib::g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr(), c.as_ptr(), d.as_ptr()),
-        _ => unreachable!(),
-    };
-    cstring(&glib::take(p).unwrap_or_default())
-}
-
 /// The codecs used, by name ("SNAPPY", "GZIP, ZSTD")
-unsafe fn codecs_text(meta: &ParquetMeta) -> Vec<u8> {
+fn codecs_text(meta: &ParquetMeta) -> Vec<u8> {
     let mut seen = 0u32;
-    for g in slice(meta.row_groups, meta.n_row_groups) {
-        for c in slice(g.chunks, g.n_chunks) {
+    for g in &meta.row_groups {
+        for c in &g.chunks {
             if (0..32).contains(&c.codec) {
                 seen |= 1 << c.codec;
             }
@@ -122,111 +57,88 @@ unsafe fn codecs_text(meta: &ParquetMeta) -> Vec<u8> {
         if !s.is_empty() {
             s.extend_from_slice(b", ");
         }
-        s.extend_from_slice(c_bytes(parquet_codec_name(codec)));
+        s.extend_from_slice(parquet_codec_name(codec).to_bytes());
     }
     s
 }
 
-unsafe fn append_summary(doc: *mut PreviewDoc, meta: &ParquetMeta) {
+fn append_summary(doc: &mut DocWriter, meta: &ParquetMeta) {
     let num_rows = meta.num_rows.max(0) as u64;
+    let (n_leaves, n_groups) = (meta.leaves.len() as u64, meta.row_groups.len() as u64);
     let rows = printf_strs(&ntr("%s row", "%s rows", num_rows), &[&count_text(num_rows)]);
-    let cols = printf_strs(&ntr("%s column", "%s columns", meta.n_leaves as u64), &[&count_text(meta.n_leaves as u64)]);
-    let groups = printf_strs(&ntr("%s row group", "%s row groups", meta.n_row_groups as u64), &[&count_text(meta.n_row_groups as u64)]);
-    let codecs = cstring(&codecs_text(meta));
+    let cols = printf_strs(&ntr("%s column", "%s columns", n_leaves), &[&count_text(n_leaves)]);
+    let groups = printf_strs(&ntr("%s row group", "%s row groups", n_groups), &[&count_text(n_groups)]);
+    let codecs = codecs_text(meta);
     // TRANSLATORS: "1,000 rows × 9 columns · 2 row groups · SNAPPY"
-    let line = if codecs.as_bytes().is_empty() {
+    let line = if codecs.is_empty() {
         printf_strs(&tr("%1$s × %2$s · %3$s\n\n"), &[&rows, &cols, &groups])
     } else {
         printf_strs(&tr("%1$s × %2$s · %3$s · %4$s\n\n"), &[&rows, &cols, &groups, &codecs])
     };
-    pd::preview_doc_append(doc, pd::STYLE_DIM, line.as_ptr());
+    doc.append_styled(pd::STYLE_DIM, &line);
 }
 
 /// The first rows, one column after the other; notes for the columns that
 /// could not be read
-unsafe fn append_rows(doc: *mut PreviewDoc, meta: *const ParquetMeta, src: &Source) {
-    let m = &*meta;
-    let leaves = slice(m.leaves, m.n_leaves);
-    let n_cols = m.n_leaves.min(COLUMNS);
+fn append_rows(doc: &mut DocWriter, m: &ParquetMeta, src: &mut Source) {
+    let n_leaves = m.leaves.len() as u32;
+    let n_cols = n_leaves.min(COLUMNS);
     let n_rows = m.num_rows.clamp(0, ROWS as i64) as u32;
-    let mut columns = Vec::new();
+    let mut columns: Vec<Vec<Option<Vec<u8>>>> = Vec::new();
     let mut problems = Vec::new();
+    let size = src.size;
     for c in 0..n_cols {
-        let cells = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
+        let mut cells = Vec::new();
+        if !src.cancelled() {
+            if let Err(error) = parquet_column_read(m, c, &mut *src.read, size, n_rows, &mut cells) {
+                let label = &m.leaves[c as usize].label;
+                // TRANSLATORS: "Column city: SNAPPY compression is not supported."
+                problems.push(printf_strs(&tr("Column %1$s: %2$s."), &[label, error.message().as_bytes()]));
+            }
+        }
         columns.push(cells);
-        if g_cancellable_is_cancelled(src.cancellable) != 0 {
-            continue;
-        }
-        let mut error: *mut c_void = null_mut();
-        if parquet_column_read(meta, c, src.read, src.source, src.size, n_rows, cells, &mut error) == 0 {
-            let message = CStr::from_ptr((*(error as *const glib::GErrorHead)).message);
-            let label = CStr::from_ptr(leaves[c as usize].label);
-            // TRANSLATORS: "Column city: SNAPPY compression is not supported."
-            problems.push(printf_strs(&tr("Column %1$s: %2$s."), &[label, message]));
-            g_error_free(error);
-        }
     }
-    let table = pd::preview_table_new(n_cols.max(1));
-    let mut cells: Vec<*const c_char> = vec![null(); n_cols.max(1) as usize];
-    for c in 0..n_cols as usize {
-        cells[c] = leaves[c].label;
-    }
-    pd::preview_table_set_header(table, cells.as_ptr());
-    pd::preview_table_set_row_numbers(table, 1);
+    let mut table = DocTable::new(n_cols.max(1));
+    let header: Vec<&[u8]> = m.leaves[..n_cols as usize].iter().map(|l| &l.label[..]).collect();
+    table.set_header(&header);
+    table.set_row_numbers(true);
     for r in 0..n_rows as usize {
-        for c in 0..n_cols as usize {
-            let column = glib::ptr_array_items::<c_char>(columns[c]);
-            let cell = column.get(r).copied().unwrap_or(null_mut());
-            cells[c] = if cell.is_null() { c"null".as_ptr() } else { cell };
-        }
-        pd::preview_table_add_row(table, cells.as_ptr(), n_cols);
+        let row: Vec<&[u8]> = columns.iter().map(|column| column.get(r).and_then(|c| c.as_deref()).unwrap_or(b"null")).collect();
+        table.add_row(&row);
     }
-    pd::preview_doc_add_table(doc, table);
-    pd::preview_table_free(table);
+    doc.add_table(&table);
     if (n_rows as i64) < m.num_rows {
-        let note = printf_strs(&tr("First %1$s of %2$s rows."), &[&count_text(n_rows as u64), &count_text(m.num_rows as u64)]);
-        pd::preview_doc_note(doc, note.as_ptr());
+        doc.note(&printf_strs(&tr("First %1$s of %2$s rows."), &[&count_text(n_rows as u64), &count_text(m.num_rows as u64)]));
     }
-    if n_cols < m.n_leaves {
-        let note = printf_strs(&tr("First %1$s of %2$s columns."), &[&count_text(n_cols as u64), &count_text(m.n_leaves as u64)]);
-        pd::preview_doc_note(doc, note.as_ptr());
+    if n_cols < n_leaves {
+        doc.note(&printf_strs(&tr("First %1$s of %2$s columns."), &[&count_text(n_cols as u64), &count_text(n_leaves as u64)]));
     }
     for p in &problems {
-        pd::preview_doc_note(doc, p.as_ptr());
-    }
-    for c in columns {
-        glib::g_ptr_array_unref(c);
+        doc.note(p);
     }
 }
 
-fn repetition_name(repetition: c_int) -> *const c_char {
+fn repetition_name(repetition: c_int) -> Vec<u8> {
     match repetition {
-        0 => ctr_static("parquet column", "required"),
-        1 => ctr_static("parquet column", "optional"),
-        2 => ctr_static("parquet column", "repeated"),
-        _ => c"".as_ptr(),
+        0 => ctr("parquet column", "required").into_bytes(),
+        1 => ctr("parquet column", "optional").into_bytes(),
+        2 => ctr("parquet column", "repeated").into_bytes(),
+        _ => Vec::new(),
     }
 }
 
-unsafe fn append_schema(doc: *mut PreviewDoc, meta: *const ParquetMeta) {
-    let m = &*meta;
-    pd::preview_doc_section(doc, tr("Schema").as_ptr());
-    let table = pd::preview_table_new(6);
-    let header = [tr("Column"), tr("Type"), tr("Repetition"), tr("Encodings"), tr("Compression"), tr("Size")];
-    let header_ptrs: Vec<*const c_char> = header.iter().map(|h| h.as_ptr()).collect();
-    pd::preview_table_set_header(table, header_ptrs.as_ptr());
-    pd::preview_table_set_right_aligned(table, 5);
-    pd::preview_table_set_max_cell_width(table, 60);
-    let nodes = slice(m.nodes, m.n_nodes);
-    for (l, leaf) in slice(m.leaves, m.n_leaves).iter().enumerate() {
+fn append_schema(doc: &mut DocWriter, m: &ParquetMeta) {
+    doc.section(tr("Schema").as_bytes());
+    let mut table = DocTable::new(6);
+    table.set_header(&[tr("Column"), tr("Type"), tr("Repetition"), tr("Encodings"), tr("Compression"), tr("Size")].map(|h| h.into_bytes()));
+    table.set_right_aligned(5);
+    table.set_max_cell_width(60);
+    for (l, leaf) in m.leaves.iter().enumerate() {
         let mut encodings = 0u32;
         let mut codec = -1;
         let mut size = 0i64;
-        for g in slice(m.row_groups, m.n_row_groups) {
-            if g.chunks.is_null() {
-                continue;
-            }
-            let chunk = &*g.chunks.add(l);
+        for g in &m.row_groups {
+            let Some(chunk) = g.chunks.get(l) else { continue };
             encodings |= chunk.encodings;
             size = size.wrapping_add(chunk.compressed_size);
             if codec < 0 {
@@ -238,150 +150,127 @@ unsafe fn append_schema(doc: *mut PreviewDoc, meta: *const ParquetMeta) {
             if !enc.is_empty() {
                 enc.extend_from_slice(b", ");
             }
-            enc.extend_from_slice(c_bytes(parquet_encoding_name(e)));
+            enc.extend_from_slice(parquet_encoding_name(e).to_bytes());
         }
-        let enc = cstring(&enc);
-        let kind = parquet_leaf_type(meta, leaf);
-        let size_text = format_size(size.max(0) as u64);
-        // C read the node without checking its index: so does this
-        let repetition = (*nodes.as_ptr().add(leaf.node as usize)).repetition;
-        let row = [leaf.label as *const c_char, kind, repetition_name(repetition), enc.as_ptr(), if codec >= 0 { parquet_codec_name(codec) } else { c"".as_ptr() }, size_text.as_ptr()];
-        pd::preview_table_add_row(table, row.as_ptr(), 6);
-        glib::g_free(kind.cast());
+        let kind = parquet_leaf_type(m, leaf);
+        let size_text = glib::format_size(size.max(0) as u64);
+        let repetition = m.nodes[leaf.node as usize].repetition;
+        let codec_name: &CStr = if codec >= 0 { parquet_codec_name(codec) } else { c"" };
+        table.add_row(&[&leaf.label[..], &kind, &repetition_name(repetition), &enc, codec_name.to_bytes(), &size_text]);
     }
-    pd::preview_doc_add_table(doc, table);
-    pd::preview_table_free(table);
+    doc.add_table(&table);
 }
 
-unsafe fn append_row_groups(doc: *mut PreviewDoc, m: &ParquetMeta) {
-    if m.n_row_groups == 0 {
+fn append_row_groups(doc: &mut DocWriter, m: &ParquetMeta) {
+    let n_groups = m.row_groups.len() as u32;
+    if n_groups == 0 {
         return;
     }
-    pd::preview_doc_section(doc, tr("Row groups").as_ptr());
-    let table = pd::preview_table_new(4);
-    let header = [CString::from(c"#"), tr("Rows"), tr("Size"), tr("Compressed")];
-    let header_ptrs: Vec<*const c_char> = header.iter().map(|h| h.as_ptr()).collect();
-    pd::preview_table_set_header(table, header_ptrs.as_ptr());
+    doc.section(tr("Row groups").as_bytes());
+    let mut table = DocTable::new(4);
+    table.set_header(&[b"#".to_vec(), tr("Rows").into_bytes(), tr("Size").into_bytes(), tr("Compressed").into_bytes()]);
     for i in 1..4 {
-        pd::preview_table_set_right_aligned(table, i);
+        table.set_right_aligned(i);
     }
-    let shown = m.n_row_groups.min(ROW_GROUPS_SHOWN);
-    for (g, rg) in slice(m.row_groups, shown).iter().enumerate() {
-        let index = cstring((g + 1).to_string().as_bytes());
+    let shown = n_groups.min(ROW_GROUPS_SHOWN);
+    for (g, rg) in m.row_groups[..shown as usize].iter().enumerate() {
+        let index = (g + 1).to_string();
         let rows = count_text(rg.num_rows.max(0) as u64);
-        let size = format_size(rg.total_byte_size.max(0) as u64);
-        let compressed = format_size(rg.compressed_size.max(0) as u64);
-        let row = [index.as_ptr(), rows.as_ptr(), size.as_ptr(), compressed.as_ptr()];
-        pd::preview_table_add_row(table, row.as_ptr(), 4);
+        let size = glib::format_size(rg.total_byte_size.max(0) as u64);
+        let compressed = glib::format_size(rg.compressed_size.max(0) as u64);
+        table.add_row(&[index.as_bytes(), &rows, &size, &compressed]);
     }
-    pd::preview_doc_add_table(doc, table);
-    pd::preview_table_free(table);
-    if shown < m.n_row_groups {
-        let total = count_text(m.n_row_groups as u64);
-        let note = cstring(&glib::take(glib::g_strdup_printf(tr("First %1$u of %2$s row groups.").as_ptr(), shown, total.as_ptr())).unwrap_or_default());
-        pd::preview_doc_note(doc, note.as_ptr());
+    doc.add_table(&table);
+    if shown < n_groups {
+        let total = count_text(n_groups as u64);
+        doc.note(&glib::printf(&tr("First %1$u of %2$s row groups."), &[glib::Arg::U(shown), glib::Arg::S(&total)]));
     }
 }
 
-unsafe fn append_file_details(doc: *mut PreviewDoc, m: &ParquetMeta, footer_len: u32) {
-    pd::preview_doc_section(doc, tr("File").as_ptr());
-    let version = cstring(m.version.to_string().as_bytes());
-    pd::preview_doc_field(doc, tr("Format version").as_ptr(), version.as_ptr());
-    pd::preview_doc_field(doc, tr("Created by").as_ptr(), m.created_by);
-    pd::preview_doc_field(doc, tr("Footer").as_ptr(), format_size(footer_len as u64).as_ptr());
-    if m.n_keys == 0 {
+fn append_file_details(doc: &mut DocWriter, m: &ParquetMeta, footer_len: u32) {
+    doc.section(tr("File").as_bytes());
+    doc.field(tr("Format version").as_bytes(), m.version.to_string().as_bytes());
+    doc.field(tr("Created by").as_bytes(), m.created_by.as_deref().unwrap_or_default());
+    doc.field(tr("Footer").as_bytes(), &glib::format_size(footer_len as u64));
+    if m.keys.is_empty() {
         return;
     }
-    pd::preview_doc_section(doc, tr("Metadata").as_ptr());
-    let table = pd::preview_table_new(2);
-    let header = [tr("Key"), tr("Value")];
-    let header_ptrs: Vec<*const c_char> = header.iter().map(|h| h.as_ptr()).collect();
-    pd::preview_table_set_header(table, header_ptrs.as_ptr());
-    pd::preview_table_set_max_cell_width(table, 100);
-    let keys = slice(m.keys, m.n_keys);
-    let values = slice(m.values, m.n_keys);
-    for (&key, &value) in keys.iter().zip(values) {
-        let value = c_bytes(value);
-        let text = if c_bytes(key) == b"ARROW:schema" {
+    doc.section(tr("Metadata").as_bytes());
+    let mut table = DocTable::new(2);
+    table.set_header(&[tr("Key"), tr("Value")].map(|h| h.into_bytes()));
+    table.set_max_cell_width(100);
+    for (key, value) in m.keys.iter().zip(&m.values) {
+        let value = value.as_deref().unwrap_or_default();
+        let text = if key == b"ARROW:schema" {
             // A base64 FlatBuffer: its size says enough
-            printf_strs(&tr("Arrow schema (%s)"), &[&format_size(value.len() as u64)])
+            printf_strs(&tr("Arrow schema (%s)"), &[&glib::format_size(value.len() as u64)])
         } else {
-            let cut: Vec<u8> = value[..value.len().min(1024)].iter().map(|&b| if b < 0x20 { b' ' } else { b }).collect();
-            cstring(&cut)
+            value[..value.len().min(1024)].iter().map(|&b| if b < 0x20 { b' ' } else { b }).collect()
         };
-        let row = [key as *const c_char, text.as_ptr()];
-        pd::preview_table_add_row(table, row.as_ptr(), 2);
+        table.add_row(&[&key[..], &text]);
     }
-    pd::preview_doc_add_table(doc, table);
-    pd::preview_table_free(table);
+    doc.add_table(&table);
 }
 
-unsafe fn set_error(error: *mut *mut c_void, message: &CStr) {
-    g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, message.as_ptr());
+fn invalid(message: std::ffi::CString) -> Error {
+    io_error(IOErrorEnum::InvalidData, message.as_bytes())
 }
 
-unsafe fn append(doc: *mut PreviewDoc, src: &Source, error: *mut *mut c_void) -> bool {
+fn append(doc: &mut DocWriter, src: &mut Source) -> Result<(), Error> {
     let mut head = [0u8; 4];
     let mut tail = [0u8; 8];
-    if src.size < 12 || (src.read)(src.source, 0, head.as_mut_ptr(), 4) == 0 || (src.read)(src.source, src.size - 8, tail.as_mut_ptr(), 8) == 0 || (&head != b"PAR1" && &head != b"PARE") {
-        set_error(error, &tr("not a Parquet file"));
-        return false;
+    let size = src.size;
+    if size < 12 || !src.read(0, &mut head) || !src.read(size - 8, &mut tail) || (&head != b"PAR1" && &head != b"PARE") {
+        return Err(invalid(tr("not a Parquet file")));
     }
     if &tail[4..] == b"PARE" {
-        pd::preview_doc_field(doc, tr("Encryption").as_ptr(), tr("Encrypted footer: the schema and the data cannot be read.").as_ptr());
-        return true;
+        doc.field(tr("Encryption").as_bytes(), tr("Encrypted footer: the schema and the data cannot be read.").as_bytes());
+        return Ok(());
     }
     let footer_len = u32::from_le_bytes([tail[0], tail[1], tail[2], tail[3]]);
-    if &tail[4..] != b"PAR1" || footer_len == 0 || footer_len as u64 > src.size - 12 || footer_len > FOOTER_MAX {
-        set_error(error, &tr("invalid Parquet footer"));
-        return false;
+    if &tail[4..] != b"PAR1" || footer_len == 0 || footer_len as u64 > size - 12 || footer_len > FOOTER_MAX {
+        return Err(invalid(tr("invalid Parquet footer")));
     }
     let mut footer = vec![0u8; footer_len as usize];
-    if (src.read)(src.source, src.size - 8 - footer_len as u64, footer.as_mut_ptr(), footer.len()) == 0 {
-        set_error(error, &tr("invalid Parquet footer"));
-        return false;
+    if !src.read(size - 8 - footer_len as u64, &mut footer) {
+        return Err(invalid(tr("invalid Parquet footer")));
     }
-    let meta = parquet_meta_parse(footer.as_ptr(), footer.len(), error);
+    let meta = parquet_meta_parse(&footer).map_err(|m| io_error(IOErrorEnum::InvalidData, &m))?;
     drop(footer);
-    if meta.is_null() {
-        return false;
-    }
-    append_summary(doc, &*meta);
-    append_rows(doc, meta, src);
-    append_schema(doc, meta);
-    append_row_groups(doc, &*meta);
-    append_file_details(doc, &*meta, footer_len);
-    parquet_meta_free(meta);
-    true
+    append_summary(doc, &meta);
+    append_rows(doc, &meta, src);
+    append_schema(doc, &meta);
+    append_row_groups(doc, &meta);
+    append_file_details(doc, &meta, footer_len);
+    Ok(())
 }
 
-/// # Safety
-/// `doc` is a PreviewDoc; `data` holds len bytes or is NULL; `error` is
-/// NULL or a GError location.
-pub unsafe extern "C" fn parquet_view_append_bytes(doc: *mut PreviewDoc, data: *const u8, len: usize, error: *mut *mut c_void) -> Gboolean {
-    let bytes: &[u8] = if data.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(data, len) };
-    let mut m = MemorySource { data: bytes };
-    let src = Source { read: read_memory, source: (&mut m as *mut MemorySource).cast(), size: bytes.len() as u64, cancellable: null_mut() };
-    append(doc, &src, error) as Gboolean
+/// The preview of a Parquet file in memory, or why it cannot be read
+pub fn parquet_view_append_bytes(doc: &mut DocWriter, data: &[u8]) -> Result<(), Error> {
+    let mut read = |offset: u64, buf: &mut [u8]| {
+        let len = buf.len();
+        if offset > data.len() as u64 || len > data.len() - offset as usize {
+            return false;
+        }
+        buf.copy_from_slice(&data[offset as usize..offset as usize + len]);
+        true
+    };
+    let mut src = Source { read: &mut read, size: data.len() as u64, cancellable: None };
+    append(doc, &mut src)
 }
 
-/// # Safety
-/// `doc` is a PreviewDoc; `path` a C string; `cancellable` NULL or a
-/// GCancellable; `error` NULL or a GError location.
-pub unsafe extern "C" fn parquet_view_append_file(doc: *mut PreviewDoc, path: *const c_char, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean {
-    let file = g_file_new_for_path(path);
-    let stream = g_file_read(file, cancellable, error);
-    let info = if stream.is_null() { null_mut() } else { g_file_input_stream_query_info(stream, c"standard::size".as_ptr(), cancellable, error) };
-    glib::g_object_unref(file);
-    let mut ok = false;
-    if !info.is_null() {
-        let mut f = FileSource { stream, cancellable };
-        let src = Source { read: read_file, source: (&mut f as *mut FileSource).cast(), size: g_file_info_get_size(info).max(0) as u64, cancellable };
-        ok = append(doc, &src, error);
-        glib::g_object_unref(info);
-    }
-    if !stream.is_null() {
-        glib::g_object_unref(stream);
-    }
-    ok as Gboolean
+/// The preview of a Parquet file (only its footer and first pages are
+/// read), or why it cannot be read
+pub fn parquet_view_append_file(doc: &mut DocWriter, file: &gtk4::gio::File, cancellable: Option<&Cancellable>) -> Result<(), Error> {
+    let stream = file.read(cancellable)?;
+    let info = stream.query_info("standard::size", cancellable)?;
+    let mut read = |offset: u64, buf: &mut [u8]| {
+        let len = buf.len();
+        if offset > i64::MAX as u64 || stream.seek(offset as i64, gtk4::glib::SeekType::Set, cancellable).is_err() {
+            return false;
+        }
+        matches!(stream.read_all(buf, cancellable), Ok((got, None)) if got == len)
+    };
+    let mut src = Source { read: &mut read, size: info.size().max(0) as u64, cancellable };
+    append(doc, &mut src)
 }

@@ -127,10 +127,25 @@ pub(super) unsafe fn build_database(input: &PreviewInput, _cancellable: *mut c_v
     titled_body(input, tr("SQLite database").as_ptr(), body.0)
 }
 
+/// Hands a GError over to error (NULL: dropped)
+///
+/// # Safety
+/// `error` is NULL or a GError location holding NULL.
+unsafe fn give_error(error: *mut *mut c_void, e: gtk4::glib::Error) {
+    use gtk4::glib::translate::IntoGlibPtr;
+    if !error.is_null() {
+        *error = IntoGlibPtr::<*mut gtk4::glib::ffi::GError>::into_glib_ptr(e).cast();
+    }
+}
+
 /// Apache Parquet: only the footer and the first pages are read
 pub(super) unsafe fn build_parquet(input: &PreviewInput, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+    use gtk4::glib::translate::{from_glib_full, from_glib_none};
     let body = Doc::new();
-    if parquet_view::parquet_view_append_file(body.0, input.path, cancellable, error) == 0 {
+    let file: gtk4::gio::File = from_glib_full(g_file_new_for_path(input.path).cast::<gtk4::gio::ffi::GFile>());
+    let cancellable: Option<gtk4::gio::Cancellable> = from_glib_none(cancellable.cast::<gtk4::gio::ffi::GCancellable>());
+    if let Err(e) = parquet_view::parquet_view_append_file(&mut pd::DocWriter::from_raw(body.0), &file, cancellable.as_ref()) {
+        give_error(error, e);
         return null_mut();
     }
     titled_body(input, tr("Apache Parquet").as_ptr(), body.0)

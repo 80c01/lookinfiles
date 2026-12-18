@@ -1,20 +1,20 @@
 //! parquet_meta, parquet_pages and parquet_view (Apache Parquet preview).
 //! The fixtures are written by tests/fixtures/parquet/make_fixtures.py.
 
-use crate::support::garray::ptr_len;
-use crate::support::preview_doc::Doc;
-use crate::support::{borrowed, cstr, owned, Suite};
-use gio::ffi::{g_io_error_quark, G_IO_ERROR_INVALID_DATA, G_IO_ERROR_NOT_SUPPORTED};
-use glib::ffi::{g_error_free, g_free, g_ptr_array_new_with_free_func, g_ptr_array_unref, GError, GPtrArray};
+use crate::support::preview_doc::DocRead;
+use crate::support::utf8::utf8;
+use crate::support::Suite;
+use gtk4::gio::IOErrorEnum;
+use gtk4::glib::Error;
 use lookin::formats::parquet_codec::{parquet_codec_supported, parquet_decompress};
 use lookin::formats::parquet_meta::{
-    parquet_codec_name, parquet_encoding_name, parquet_leaf_type, parquet_meta_free, parquet_meta_parse, parquet_page_header_parse, ParquetLeaf, ParquetMeta,
-    ParquetNode, ParquetPageHeader,
+    parquet_codec_name, parquet_encoding_name, parquet_leaf_type, parquet_meta_parse, parquet_page_header_parse, ParquetChunk, ParquetLeaf, ParquetMeta, ParquetNode,
+    ParquetPageHeader, ParquetRowGroup,
 };
 use lookin::formats::parquet_pages::{parquet_column_read, parquet_format_value};
 use lookin::formats::parquet_view::{parquet_view_append_bytes, parquet_view_append_file};
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::{null, null_mut};
+use lookin::preview::preview_doc::OwnedDoc;
+use std::ffi::{c_int, CStr};
 
 pub const SUITE: Suite = Suite {
     name: "parquet",
@@ -80,176 +80,53 @@ const PARQUET_BYTE_STREAM_SPLIT: c_int = 9;
 const PARQUET_PAGE_DATA: c_int = 0;
 const PARQUET_PAGE_DICTIONARY: c_int = 2;
 const PARQUET_PAGE_DATA_V2: c_int = 3;
-const PARQUET_MAX_REP: usize = 8;
 
-/// ParquetNode of parquet_meta.rs (its Rust fields are crate-private)
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Node {
-    name: *mut c_char,
-    kind: c_int,
-    type_length: c_int,
-    repetition: c_int,
-    num_children: c_int,
-    converted: c_int,
-    scale: c_int,
-    precision: c_int,
-    logical: c_int,
-    unit: c_int,
-    utc: c_int,
-    int_bits: c_int,
-    int_signed: c_int,
+/// A node of a physical type, every other field zero
+fn node_of(kind: c_int) -> ParquetNode {
+    ParquetNode { kind, ..Default::default() }
 }
 
-impl Node {
-    /// { .type = kind } with every other field zero
-    fn of(kind: c_int) -> Self {
-        Node { name: null_mut(), kind, type_length: 0, repetition: 0, num_children: 0, converted: 0, scale: 0, precision: 0, logical: 0, unit: 0, utc: 0, int_bits: 0, int_signed: 0 }
-    }
+fn st(p: &Option<Vec<u8>>) -> Option<&str> {
+    utf8(p)
 }
 
-/// ParquetLeaf of parquet_meta.rs
-#[repr(C)]
-struct Leaf {
-    path: *mut c_char,
-    label: *mut c_char,
-    node: c_uint,
-    max_def: c_int,
-    max_rep: c_int,
-    rep_def: [c_int; PARQUET_MAX_REP],
-    rep_map: [c_int; PARQUET_MAX_REP],
-}
-
-/// ParquetChunk of parquet_meta.rs
-#[repr(C)]
-struct Chunk {
-    kind: c_int,
-    codec: c_int,
-    encodings: c_uint,
-    num_values: i64,
-    compressed_size: i64,
-    uncompressed_size: i64,
-    data_page_offset: i64,
-    dictionary_page_offset: i64,
-    external: c_int,
-}
-
-/// ParquetRowGroup of parquet_meta.rs
-#[repr(C)]
-struct RowGroup {
-    num_rows: i64,
-    total_byte_size: i64,
-    compressed_size: i64,
-    n_chunks: c_uint,
-    chunks: *mut Chunk,
-}
-
-/// ParquetMeta of parquet_meta.rs
-#[repr(C)]
-struct MetaRec {
-    version: c_int,
-    num_rows: i64,
-    created_by: *mut c_char,
-    n_nodes: c_uint,
-    nodes: *mut Node,
-    n_leaves: c_uint,
-    leaves: *mut Leaf,
-    n_row_groups: c_uint,
-    row_groups: *mut RowGroup,
-    n_keys: c_uint,
-    keys: *mut *mut c_char,
-    values: *mut *mut c_char,
-}
-
-/// ParquetPageHeader of parquet_meta.rs
-#[repr(C)]
-struct Header {
-    kind: c_int,
-    uncompressed_size: i32,
-    compressed_size: i32,
-    num_values: i32,
-    encoding: c_int,
-    def_encoding: c_int,
-    rep_encoding: c_int,
-    num_nulls: i32,
-    num_rows: i32,
-    def_length: i32,
-    rep_length: i32,
-    is_compressed: c_int,
-}
-
-impl Header {
-    fn new() -> Self {
-        Header { kind: -1, uncompressed_size: 0, compressed_size: 0, num_values: 0, encoding: 0, def_encoding: 0, rep_encoding: 0, num_nulls: 0, num_rows: 0, def_length: 0, rep_length: 0, is_compressed: 0 }
-    }
-}
-
-fn st<'a>(p: *const c_char) -> Option<&'a str> {
-    // SAFETY: NULL or a string the structure keeps
-    unsafe { borrowed(p) }
-}
-
-/// A parsed footer, freed with it
-struct Meta(*mut ParquetMeta);
-
-impl Drop for Meta {
-    fn drop(&mut self) {
-        // SAFETY: a footer of ours, freed once
-        unsafe { parquet_meta_free(self.0) };
-    }
-}
+/// A parsed footer
+struct Meta(ParquetMeta);
 
 impl Meta {
-    fn get(&self) -> &MetaRec {
-        // SAFETY: a live footer of the header's layout
-        unsafe { &*self.0.cast::<MetaRec>() }
+    fn get(&self) -> &ParquetMeta {
+        &self.0
     }
-    fn leaf(&self, i: usize) -> &Leaf {
-        assert!(i < self.get().n_leaves as usize);
-        // SAFETY: n_leaves leaves
-        unsafe { &*self.get().leaves.add(i) }
+    fn leaf(&self, i: usize) -> &ParquetLeaf {
+        assert!(i < self.0.leaves.len());
+        &self.0.leaves[i]
     }
-    fn group(&self, i: usize) -> &RowGroup {
-        assert!(i < self.get().n_row_groups as usize);
-        // SAFETY: n_row_groups groups
-        unsafe { &*self.get().row_groups.add(i) }
+    fn group(&self, i: usize) -> &ParquetRowGroup {
+        assert!(i < self.0.row_groups.len());
+        &self.0.row_groups[i]
     }
     fn leaf_type(&self, i: usize) -> Option<String> {
-        // SAFETY: the footer and one of its leaves; the text handed over
-        unsafe { owned(parquet_leaf_type(self.0, (self.leaf(i) as *const Leaf).cast::<ParquetLeaf>())) }
+        String::from_utf8(parquet_leaf_type(&self.0, self.leaf(i))).ok()
     }
 }
 
-fn chunk(g: &RowGroup, i: usize) -> &Chunk {
-    assert!(i < g.n_chunks as usize);
-    // SAFETY: n_chunks chunks
-    unsafe { &*g.chunks.add(i) }
-}
-
-fn err_ptr(e: Option<&mut *mut GError>) -> *mut *mut c_void {
-    e.map_or(null_mut(), |e| (e as *mut *mut GError).cast())
+fn chunk(g: &ParquetRowGroup, i: usize) -> &ParquetChunk {
+    assert!(i < g.chunks.len());
+    &g.chunks[i]
 }
 
 /// g_assert_error then g_clear_error
-fn assert_error(e: &mut *mut GError, code: c_int) {
-    assert!(!e.is_null());
-    // SAFETY: a live error, freed here
-    unsafe {
-        assert_eq!((**e).domain, g_io_error_quark());
-        assert_eq!((**e).code, code);
-        g_error_free(*e);
-    }
-    *e = null_mut();
+fn assert_error(e: &mut Option<Error>, code: IOErrorEnum) {
+    let error = e.take().expect("an error");
+    assert!(error.matches(code));
 }
 
 fn load(path: &str) -> Vec<u8> {
     std::fs::read(path).unwrap()
 }
 
-fn meta_parse(data: &[u8], error: Option<&mut *mut GError>) -> Option<Meta> {
-    // SAFETY: len bytes; NULL or an error slot of ours; the footer handed over
-    let m = unsafe { parquet_meta_parse(if data.is_empty() { null() } else { data.as_ptr() }, data.len(), err_ptr(error)) };
-    (!m.is_null()).then(|| Meta(m))
+fn meta_parse(data: &[u8]) -> Option<Meta> {
+    parquet_meta_parse(data).ok().map(Meta)
 }
 
 /// The footer of a file in memory
@@ -258,70 +135,67 @@ fn parse_footer(data: &[u8]) -> Meta {
     assert!(len > 12);
     assert_eq!(&data[len - 4..], PARQUET_MAGIC);
     let n = u32::from_le_bytes(data[len - 8..len - 4].try_into().unwrap()) as usize;
-    let mut error = null_mut();
-    let meta = meta_parse(&data[len - 8 - n..len - 8], Some(&mut error));
-    assert!(error.is_null());
-    meta.expect("a footer")
+    meta_parse(&data[len - 8 - n..len - 8]).expect("a footer")
 }
 
 /// Bytes, the source of read_bytes
 struct Bytes<'a>(&'a [u8]);
 
-unsafe extern "C" fn read_bytes(source: *mut c_void, offset: u64, buf: *mut u8, len: usize) -> c_int {
-    // SAFETY: the Bytes given with this callback
-    let b = unsafe { &*source.cast::<Bytes>() };
-    let blen = b.0.len() as u64;
-    if offset > blen || len as u64 > blen - offset {
-        return 0;
+impl Bytes<'_> {
+    /// Reads buf.len() bytes at offset
+    fn read(&self, offset: u64, buf: &mut [u8]) -> bool {
+        let blen = self.0.len() as u64;
+        let len = buf.len();
+        if offset > blen || len as u64 > blen - offset {
+            return false;
+        }
+        buf.copy_from_slice(&self.0[offset as usize..offset as usize + len]);
+        true
     }
-    // SAFETY: len bytes in range; buf holds len bytes
-    unsafe { std::ptr::copy_nonoverlapping(b.0.as_ptr().add(offset as usize), buf, len) };
-    1
 }
 
-/// A GPtrArray of strings (g_free), unreffed with it
-struct Cells(*mut GPtrArray);
+/// The cells of a column: None for a null
+#[derive(Default)]
+struct Cells(Vec<Option<Vec<u8>>>);
 
 impl Cells {
     fn new() -> Self {
-        // SAFETY: a new array of g_malloc'd strings
-        Cells(unsafe { g_ptr_array_new_with_free_func(Some(g_free)) })
+        Cells(Vec::new())
     }
     fn len(&self) -> usize {
-        // SAFETY: a live array
-        unsafe { ptr_len(self.0) }
+        self.0.len()
     }
-    /// Item i: None for a NULL cell
+    /// Item i: None for a null cell
     fn get(&self, i: usize) -> Option<&str> {
         assert!(i < self.len());
-        // SAFETY: a live array of NULL or strings
-        unsafe { borrowed(*(*self.0).pdata.add(i) as *const c_char) }
+        utf8(&self.0[i])
     }
 }
 
-impl Drop for Cells {
-    fn drop(&mut self) {
-        // SAFETY: our reference
-        unsafe { g_ptr_array_unref(self.0) };
+fn column_read(meta: &ParquetMeta, leaf: u32, b: &Bytes, file_size: usize, max_rows: u32, cells: &mut Cells, error: Option<&mut Option<Error>>) -> bool {
+    let mut read = |offset: u64, buf: &mut [u8]| b.read(offset, buf);
+    match parquet_column_read(meta, leaf, &mut read, file_size as u64, max_rows, &mut cells.0) {
+        Ok(()) => true,
+        Err(e) => {
+            if let Some(slot) = error {
+                *slot = Some(e);
+            }
+            false
+        }
     }
-}
-
-fn column_read(meta: *const ParquetMeta, leaf: u32, b: &Bytes, file_size: usize, max_rows: u32, cells: &Cells, error: Option<&mut *mut GError>) -> bool {
-    // SAFETY: a live footer; the source outlives the call; NULL or an error slot of ours
-    unsafe { parquet_column_read(meta, leaf, read_bytes, (b as *const Bytes).cast_mut().cast(), file_size as u64, max_rows, cells.0.cast(), err_ptr(error)) != 0 }
 }
 
 /// Cells of the first rows of every column, "|"-separated per row
-fn read_rows(path: &str, rows: u32, error: &mut *mut GError) -> Option<String> {
+fn read_rows(path: &str, rows: u32, error: &mut Option<Error>) -> Option<String> {
     let data = load(path);
     let meta = parse_footer(&data);
     let b = Bytes(&data);
-    let n = meta.get().n_leaves;
-    let cols: Vec<Cells> = (0..n).map(|_| Cells::new()).collect();
+    let n = meta.get().leaves.len() as u32;
+    let mut cols: Vec<Cells> = (0..n).map(|_| Cells::new()).collect();
     let mut ok = true;
     for c in 0..n {
         if ok {
-            ok = column_read(meta.0, c, &b, data.len(), rows, &cols[c as usize], Some(&mut *error));
+            ok = column_read(&meta.0, c, &b, data.len(), rows, &mut cols[c as usize], Some(&mut *error));
         }
     }
     let mut s = String::new();
@@ -343,43 +217,40 @@ fn meta() {
     let meta = parse_footer(&data);
     let m = meta.get();
     assert_eq!(m.num_rows, 250);
-    assert_eq!(m.n_row_groups, 2);
+    assert_eq!(m.row_groups.len(), 2);
     assert_eq!(meta.group(0).num_rows, 150);
     assert_eq!(meta.group(1).num_rows, 100);
-    assert!(st(m.created_by).unwrap().starts_with("parquet-cpp-arrow"));
-    assert_eq!(m.n_leaves, 9);
+    assert!(st(&m.created_by).unwrap().starts_with("parquet-cpp-arrow"));
+    assert_eq!(m.leaves.len(), 9);
     let labels = ["id", "city", "fare", "paid", "pickup", "day", "tip", "tags", "seats"];
     let types = ["int64", "string", "double", "bool", "timestamp[us, UTC]", "date", "decimal(10, 2)", "list<string>", "uint8"];
     for i in 0..9 {
-        assert_eq!(st(meta.leaf(i).label), Some(labels[i]));
+        assert_eq!(utf8(&meta.leaf(i).label), Some(labels[i]));
         assert_eq!(meta.leaf_type(i).as_deref(), Some(types[i]));
     }
     // tags (optional LIST) > list (repeated) > element (optional)
     let tags = meta.leaf(7);
-    assert_eq!(st(tags.path), Some("tags.list.element"));
+    assert_eq!(utf8(&tags.path), Some("tags.list.element"));
     assert_eq!(tags.max_rep, 1);
     assert_eq!(tags.max_def, 3);
     assert_eq!(tags.rep_def[0], 2);
-    assert_eq!(tags.rep_map[0], 0);
+    assert!(!tags.rep_map[0]);
     assert_eq!(chunk(meta.group(0), 0).codec, PARQUET_SNAPPY);
     assert!(chunk(meta.group(0), 1).encodings & (1u32 << PARQUET_RLE_DICTIONARY) != 0);
-    assert_eq!(m.n_keys, 2);
+    assert_eq!(m.keys.len(), 2);
 
-    let mut error = null_mut();
-    assert!(meta_parse(b"\x15\x04", Some(&mut error)).is_none());
-    assert_error(&mut error, G_IO_ERROR_INVALID_DATA);
-    assert!(meta_parse(&[], None).is_none());
+    assert_eq!(parquet_meta_parse(b"\x15\x04").err().as_deref(), Some(&b"invalid Parquet footer"[..]));
+    assert!(meta_parse(&[]).is_none());
 }
 
-fn header_parse(data: &[u8], h: &mut Header) -> usize {
-    // SAFETY: len bytes; a header of the C layout
-    unsafe { parquet_page_header_parse(data.as_ptr(), data.len(), (h as *mut Header).cast::<ParquetPageHeader>()) }
+fn header_parse(data: &[u8], h: &mut ParquetPageHeader) -> usize {
+    parquet_page_header_parse(data, h)
 }
 
 fn page_header() {
     // type 0, sizes 10 / 8, DataPageHeader { num_values 3, PLAIN, RLE, RLE }
     const HEADER: [u8; 17] = [0x15, 0x00, 0x15, 0x14, 0x15, 0x10, 0x2C, 0x15, 0x06, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x00, 0x00];
-    let mut h = Header::new();
+    let mut h = ParquetPageHeader::default();
     assert_eq!(header_parse(&HEADER, &mut h), HEADER.len());
     assert_eq!(h.kind, PARQUET_PAGE_DATA);
     assert_eq!(h.uncompressed_size, 10);
@@ -491,8 +362,8 @@ impl TW {
         self.end();
     }
 
-    fn parse(&self, error: Option<&mut *mut GError>) -> Option<Meta> {
-        meta_parse(&self.b, error)
+    fn parse(&self) -> Option<Meta> {
+        meta_parse(&self.b)
     }
 }
 
@@ -543,43 +414,37 @@ fn meta_schema() {
     w.string(6, "hand-made");
     w.byte(0);
 
-    let mut error = null_mut();
-    let meta = w.parse(Some(&mut error));
-    assert!(error.is_null());
+    let meta = w.parse();
     let meta = meta.unwrap();
     let m = meta.get();
-    assert_eq!(st(m.created_by), Some("hand-made"));
-    assert_eq!(m.n_leaves, 3);
+    assert_eq!(st(&m.created_by), Some("hand-made"));
+    assert_eq!(m.leaves.len(), 3);
     let paths = ["attrs.key_value.key", "attrs.key_value.value", "n"];
     let labels = ["attrs.key", "attrs.value", "n"];
     let types = ["map<string>", "map<timestamp[ms, UTC]>", "int16"];
     let defs = [2, 3, 0];
     for i in 0..3 {
-        assert_eq!(st(meta.leaf(i).path), Some(paths[i]));
-        assert_eq!(st(meta.leaf(i).label), Some(labels[i]));
+        assert_eq!(utf8(&meta.leaf(i).path), Some(paths[i]));
+        assert_eq!(utf8(&meta.leaf(i).label), Some(labels[i]));
         assert_eq!(meta.leaf(i).max_def, defs[i]);
         assert_eq!(meta.leaf_type(i).as_deref(), Some(types[i]));
     }
     assert_eq!(meta.leaf(1).max_rep, 1);
     assert_eq!(meta.leaf(1).rep_def[0], 2);
-    assert!(meta.leaf(1).rep_map[0] != 0);
-    assert_eq!(m.n_row_groups, 2);
+    assert!(meta.leaf(1).rep_map[0]);
+    assert_eq!(m.row_groups.len(), 2);
     let g = meta.group(0);
     assert_eq!(g.num_rows, 5);
-    assert_eq!(g.n_chunks, 3);
+    assert_eq!(g.chunks.len(), 3);
     assert_eq!(g.compressed_size, 300);
     assert_eq!(chunk(g, 0).codec, PARQUET_ZSTD);
     assert_eq!(chunk(g, 0).encodings, (1u32 << PARQUET_PLAIN) | (1u32 << PARQUET_RLE));
-    assert_eq!(chunk(g, 0).external, 0);
+    assert!(!chunk(g, 0).external);
     // The chunks of a row group are matched by position: too few, none
-    assert_eq!(meta.group(1).n_chunks, 0);
-    assert!(meta.group(1).chunks.is_null());
-    assert_eq!(m.n_keys, 1);
-    // SAFETY: n_keys keys and values
-    unsafe {
-        assert_eq!(st(*m.keys), Some("origin"));
-        assert!((*m.values).is_null());
-    }
+    assert_eq!(meta.group(1).chunks.len(), 0);
+    assert_eq!(m.keys.len(), 1);
+    assert_eq!(utf8(&m.keys[0]), Some("origin"));
+    assert!(m.values[0].is_none());
 }
 
 fn meta_limits() {
@@ -593,12 +458,12 @@ fn meta_limits() {
     w.node("v", PARQUET_INT32, PARQUET_REQUIRED, 0, -1);
     w.byte(0);
     {
-        let meta = w.parse(None).expect("a footer");
+        let meta = w.parse().expect("a footer");
         assert_eq!(meta.leaf(0).max_rep, 10);
         assert_eq!(meta.leaf(0).max_def, 10);
         assert_eq!(meta.leaf(0).rep_def[7], 8);
         assert_eq!(meta.leaf_type(0).as_deref(), Some("list<list<list<list<list<list<list<list<list<…<int32>>>>>>>>>>"));
-        assert_eq!(st(meta.leaf(0).label), Some("g.g.g.g.g.g.g.g.g.g.v"));
+        assert_eq!(utf8(&meta.leaf(0).label), Some("g.g.g.g.g.g.g.g.g.g.v"));
     }
 
     // An unknown struct nested deeper than 32 levels: not a footer
@@ -611,9 +476,7 @@ fn meta_limits() {
         w.byte(0);
     }
     w.byte(0);
-    let mut error = null_mut();
-    assert!(w.parse(Some(&mut error)).is_none());
-    assert_error(&mut error, G_IO_ERROR_INVALID_DATA);
+    assert!(w.parse().is_none());
 
     // A schema without a leaf, or whose children run out: not a footer
     w.b.clear();
@@ -621,19 +484,18 @@ fn meta_limits() {
     w.list(2, 1, 12);
     w.node("schema", -1, PARQUET_REQUIRED, 0, -1);
     w.byte(0);
-    assert!(w.parse(None).is_none());
+    assert!(w.parse().is_none());
     w.b.clear();
     w.last[0] = 0;
     w.list(2, 2, 12);
     w.node("schema", -1, PARQUET_REQUIRED, 2, -1);
     w.node("a", PARQUET_INT32, PARQUET_REQUIRED, 0, -1);
     w.byte(0);
-    assert!(w.parse(None).is_none());
+    assert!(w.parse().is_none());
 }
 
-fn name<'a>(p: *const c_char) -> &'a str {
-    // SAFETY: a static name
-    unsafe { borrowed(p) }.unwrap()
+fn name(p: &CStr) -> &str {
+    p.to_str().unwrap()
 }
 
 fn page_header_v2() {
@@ -656,14 +518,14 @@ fn page_header_v2() {
     w.byte(0);
     let len = w.b.len();
     w.byte(0xAA); // page data follows
-    let mut h = Header::new();
+    let mut h = ParquetPageHeader::default();
     assert_eq!(header_parse(&w.b, &mut h), len);
     assert_eq!(h.kind, PARQUET_PAGE_DATA_V2);
     assert_eq!(h.num_values, 10);
     assert_eq!(h.num_nulls, 2);
     assert_eq!(h.num_rows, 4);
     assert_eq!(h.def_length, 3);
-    assert_eq!(h.is_compressed, 0);
+    assert!(!h.is_compressed);
     assert_eq!(h.def_encoding, PARQUET_RLE);
     // A negative size: not a header
     w.b[5] = 0x01; // compressed size 12 -> -1
@@ -673,7 +535,7 @@ fn page_header_v2() {
     assert_eq!(header_parse(&DICT, &mut h), DICT.len());
     assert_eq!(h.kind, PARQUET_PAGE_DICTIONARY);
     assert_eq!(h.num_values, 5);
-    assert!(h.is_compressed != 0);
+    assert!(h.is_compressed);
     assert_eq!(name(parquet_codec_name(PARQUET_LZ4_RAW)), "LZ4_RAW");
     assert_eq!(name(parquet_codec_name(8)), "?");
     assert_eq!(name(parquet_encoding_name(PARQUET_BYTE_STREAM_SPLIT)), "BYTE_STREAM_SPLIT");
@@ -681,9 +543,9 @@ fn page_header_v2() {
 }
 
 fn rows() {
-    let mut error = null_mut();
+    let mut error = None;
     let rows = read_rows(TRIPS, 5, &mut error);
-    assert!(error.is_null());
+    assert!(error.is_none());
     assert_eq!(
         rows.as_deref(),
         Some(
@@ -701,8 +563,8 @@ fn row_groups() {
     let data = load(TRIPS);
     let meta = parse_footer(&data);
     let b = Bytes(&data);
-    let ids = Cells::new();
-    assert!(column_read(meta.0, 0, &b, data.len(), 400, &ids, None));
+    let mut ids = Cells::new();
+    assert!(column_read(&meta.0, 0, &b, data.len(), 400, &mut ids, None));
     assert_eq!(ids.len(), 250);
     assert_eq!(ids.get(150), Some("151"));
     assert_eq!(ids.get(249), Some("250"));
@@ -711,9 +573,9 @@ fn row_groups() {
 /// Every codec and the v2 pages with DELTA_* / BYTE_STREAM_SPLIT give the
 /// same rows as the uncompressed file
 fn codecs_and_encodings() {
-    let mut error = null_mut();
+    let mut error = None;
     let plain = read_rows("tests/fixtures/parquet/codec-none.parquet", 20, &mut error);
-    assert!(error.is_null());
+    assert!(error.is_none());
     let plain = plain.unwrap();
     assert!(plain.contains("\n20|Lille|12.25|true|2026-03-01 13:53:00|2026-03-02|0.19|[night, card]|4\n"));
     for other in ["codec-gzip", "codec-lz4", "codec-zstd", "v2-delta"] {
@@ -721,21 +583,26 @@ fn codecs_and_encodings() {
         let rows = read_rows(&path, 20, &mut error);
         #[cfg(not(have_zstd))]
         if other == "codec-zstd" {
-            assert!(!error.is_null());
-            // SAFETY: a live error
-            assert_eq!(unsafe { borrowed((*error).message) }, Some("ZSTD compression is not supported"));
-            assert_error(&mut error, G_IO_ERROR_NOT_SUPPORTED);
+            assert_eq!(error.as_ref().map(|e| e.message()), Some("ZSTD compression is not supported"));
+            assert_error(&mut error, IOErrorEnum::NotSupported);
             continue;
         }
-        assert!(error.is_null());
+        assert!(error.is_none());
         assert_eq!(rows.as_deref(), Some(plain.as_str()));
     }
 }
 
-fn decomp(codec: c_int, input: &[u8], out: &mut [u8], out_len: usize, error: Option<&mut *mut GError>) -> bool {
+fn decomp(codec: c_int, input: &[u8], out: &mut [u8], out_len: usize, error: Option<&mut Option<Error>>) -> bool {
     assert!(out_len <= out.len());
-    // SAFETY: in_len bytes in; out_len bytes of room; NULL or an error slot of ours
-    unsafe { parquet_decompress(codec, input.as_ptr(), input.len(), out.as_mut_ptr(), out_len, err_ptr(error)) != 0 }
+    match parquet_decompress(codec, input, &mut out[..out_len]) {
+        Ok(()) => true,
+        Err(e) => {
+            if let Some(slot) = error {
+                *slot = Some(e);
+            }
+            false
+        }
+    }
 }
 
 fn decompress() {
@@ -744,66 +611,65 @@ fn decompress() {
     let mut out = [0u8; 16];
     assert!(decomp(PARQUET_SNAPPY, &SNAPPY, &mut out, 9, None));
     assert_eq!(&out[..9], b"abcabcabc");
-    let mut error = null_mut();
+    let mut error = None;
     assert!(!decomp(PARQUET_SNAPPY, &SNAPPY, &mut out, 8, Some(&mut error)));
-    assert_error(&mut error, G_IO_ERROR_INVALID_DATA);
+    assert_error(&mut error, IOErrorEnum::InvalidData);
     // LZ4 block: 3 literals, match of 4 at offset 3, then 2 literals
     const LZ4: [u8; 9] = [0x30, b'x', b'y', b'z', 0x03, 0x00, 0x20, b'!', b'?'];
     assert!(decomp(PARQUET_LZ4_RAW, &LZ4, &mut out, 9, None));
     assert_eq!(&out[..9], b"xyzxyzx!?");
     assert!(!decomp(PARQUET_LZ4_RAW, &LZ4[..5], &mut out, 9, None));
     assert!(!decomp(PARQUET_BROTLI, &LZ4, &mut out, 9, Some(&mut error)));
-    assert_error(&mut error, G_IO_ERROR_NOT_SUPPORTED);
-    assert_eq!(parquet_codec_supported(PARQUET_BROTLI), 0);
-    assert!(parquet_codec_supported(PARQUET_SNAPPY) != 0);
+    assert_error(&mut error, IOErrorEnum::NotSupported);
+    assert!(!parquet_codec_supported(PARQUET_BROTLI));
+    assert!(parquet_codec_supported(PARQUET_SNAPPY));
 }
 
-fn value_text(node: &Node, bytes: &[u8]) -> Option<String> {
-    // SAFETY: a node of the C layout; len bytes; the text handed over
-    unsafe { owned(parquet_format_value((node as *const Node).cast::<ParquetNode>(), bytes.as_ptr(), bytes.len())) }
+fn value_text(node: &ParquetNode, bytes: &[u8]) -> Option<String> {
+    String::from_utf8(parquet_format_value(node, bytes)).ok()
 }
 
-fn check_value(node: &Node, bytes: &[u8], expected: &str) {
+fn check_value(node: &ParquetNode, bytes: &[u8], expected: &str) {
     assert_eq!(value_text(node, bytes).as_deref(), Some(expected));
 }
 
 fn format_value() {
-    let mut n = Node { logical: PARQUET_LOGICAL_DECIMAL, scale: 2, ..Node::of(PARQUET_INT32) };
+    let mut n = ParquetNode { logical: PARQUET_LOGICAL_DECIMAL, scale: 2, ..node_of(PARQUET_INT32) };
     check_value(&n, &(-5i32).to_ne_bytes(), "-0.05");
     check_value(&n, &12345i32.to_ne_bytes(), "123.45");
     n.logical = PARQUET_LOGICAL_DATE;
     check_value(&n, &20513i32.to_ne_bytes(), "2026-03-01");
     n.logical = PARQUET_LOGICAL_INTEGER;
-    n.int_signed = 0;
+    n.int_signed = false;
     check_value(&n, &(-1i32).to_ne_bytes(), "4294967295");
 
-    let mut t = Node { logical: PARQUET_LOGICAL_TIMESTAMP, unit: PARQUET_MILLIS, ..Node::of(PARQUET_INT64) };
+    let mut t = ParquetNode { logical: PARQUET_LOGICAL_TIMESTAMP, unit: PARQUET_MILLIS, ..node_of(PARQUET_INT64) };
     check_value(&t, &1772353800250i64.to_ne_bytes(), "2026-03-01 08:30:00.250");
     check_value(&t, &(-1i64).to_ne_bytes(), "1969-12-31 23:59:59.999");
     t.logical = PARQUET_LOGICAL_TIME;
     t.unit = PARQUET_MICROS;
     check_value(&t, &3723000004i64.to_ne_bytes(), "01:02:03.000004");
 
-    let d = Node::of(PARQUET_DOUBLE);
+    let d = node_of(PARQUET_DOUBLE);
     check_value(&d, &0.1f64.to_ne_bytes(), "0.1");
     check_value(&d, &(1.0f64 / 3.0).to_ne_bytes(), "0.3333333333333333");
-    let f = Node::of(PARQUET_FLOAT);
+    let f = node_of(PARQUET_FLOAT);
     check_value(&f, &0.1f32.to_ne_bytes(), "0.1");
 
-    let b = Node::of(PARQUET_BYTE_ARRAY);
+    let b = node_of(PARQUET_BYTE_ARRAY);
     check_value(&b, b"tab\there", "tab here");
     check_value(&b, b"\x00\x01\xFF", "0x0001ff");
-    let u = Node { type_length: 16, logical: PARQUET_LOGICAL_UUID, ..Node::of(PARQUET_FIXED_LEN_BYTE_ARRAY) };
+    let u = ParquetNode { type_length: 16, logical: PARQUET_LOGICAL_UUID, ..node_of(PARQUET_FIXED_LEN_BYTE_ARRAY) };
     check_value(&u, b"\x12\x34\x56\x78\x9a\xbc\xde\xf0\x01\x23\x45\x67\x89\xab\xcd\xef", "12345678-9abc-def0-0123-456789abcdef");
-    let h = Node { type_length: 2, logical: PARQUET_LOGICAL_FLOAT16, ..Node::of(PARQUET_FIXED_LEN_BYTE_ARRAY) };
+    let h = ParquetNode { type_length: 2, logical: PARQUET_LOGICAL_FLOAT16, ..node_of(PARQUET_FIXED_LEN_BYTE_ARRAY) };
     check_value(&h, b"\x00\x3C", "1");
     check_value(&h, b"\x00\xC1", "-2.5");
-    let dec = Node { type_length: 5, logical: PARQUET_LOGICAL_DECIMAL, scale: 3, ..Node::of(PARQUET_FIXED_LEN_BYTE_ARRAY) };
+    let dec = ParquetNode { type_length: 5, logical: PARQUET_LOGICAL_DECIMAL, scale: 3, ..node_of(PARQUET_FIXED_LEN_BYTE_ARRAY) };
     check_value(&dec, b"\xFF\xFF\xFF\xFF\x85", "-0.123");
     check_value(&dec, b"\x00\x00\x01\x00\x00", "65.536");
 
     // INT96: nanoseconds of the day, then the Julian day of 2026-03-01
-    let i96 = Node::of(PARQUET_INT96);
+    let i96 = node_of(PARQUET_INT96);
     let mut ts = [0u8; 12];
     let nanos: i64 = 30600 * 1000000000;
     ts[..8].copy_from_slice(&nanos.to_le_bytes());
@@ -828,13 +694,13 @@ fn pages_edges() {
     assert_eq!(&out[..9], b"xyzxyzx!?");
 
     // 201 four-byte characters: 200 kept and "…"
-    let s = Node { logical: PARQUET_LOGICAL_STRING, ..Node::of(PARQUET_BYTE_ARRAY) };
+    let s = ParquetNode { logical: PARQUET_LOGICAL_STRING, ..node_of(PARQUET_BYTE_ARRAY) };
     let emoji = "\u{1F600}".repeat(201);
     let cut = value_text(&s, emoji.as_bytes()).unwrap();
     assert_eq!(cut.chars().count(), 201);
     assert!(cut.ends_with("\u{1F600}…"));
     // Decimals: leading sign bytes dropped down to 8; 9 significant: hex
-    let dec = Node { type_length: 9, logical: PARQUET_LOGICAL_DECIMAL, ..Node::of(PARQUET_FIXED_LEN_BYTE_ARRAY) };
+    let dec = ParquetNode { type_length: 9, logical: PARQUET_LOGICAL_DECIMAL, ..node_of(PARQUET_FIXED_LEN_BYTE_ARRAY) };
     check_value(&dec, b"\x00\x00\x00\x00\x00\x00\x00\x01\x00", "256");
     check_value(&dec, b"\x01\x00\x00\x00\x00\x00\x00\x00\x00", "0x010000000000000000");
 
@@ -845,9 +711,9 @@ fn pages_edges() {
         0x2C, 0x15, 0x04, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x00, 0x00, //
         0, 0, 0, 0, 1, 0, 0, 0, b'x',
     ];
-    let mut node = Node { logical: PARQUET_LOGICAL_STRING, ..Node::of(PARQUET_BYTE_ARRAY) };
-    let mut leaf = Leaf { path: null_mut(), label: null_mut(), node: 0, max_def: 0, max_rep: 0, rep_def: [0; PARQUET_MAX_REP], rep_map: [0; PARQUET_MAX_REP] };
-    let mut chunk = Chunk {
+    let node = ParquetNode { logical: PARQUET_LOGICAL_STRING, ..node_of(PARQUET_BYTE_ARRAY) };
+    let leaf = ParquetLeaf::default();
+    let chunk = ParquetChunk {
         kind: 0,
         codec: PARQUET_UNCOMPRESSED,
         encodings: 0,
@@ -856,52 +722,52 @@ fn pages_edges() {
         uncompressed_size: 0,
         data_page_offset: 4,
         dictionary_page_offset: 0,
-        external: 0,
+        external: false,
     };
-    let mut rg = RowGroup { num_rows: 2, total_byte_size: 0, compressed_size: 0, n_chunks: 1, chunks: &mut chunk };
-    let meta = MetaRec {
-        version: 0,
-        num_rows: 0,
-        created_by: null_mut(),
-        n_nodes: 1,
-        nodes: &mut node,
-        n_leaves: 1,
-        leaves: &mut leaf,
-        n_row_groups: 1,
-        row_groups: &mut rg,
-        n_keys: 0,
-        keys: null_mut(),
-        values: null_mut(),
-    };
+    let rg = ParquetRowGroup { num_rows: 2, total_byte_size: 0, compressed_size: 0, chunks: vec![chunk] };
+    let meta = ParquetMeta { nodes: vec![node], leaves: vec![leaf], row_groups: vec![rg], ..Default::default() };
     let b = Bytes(&PAGE);
-    let cells = Cells::new();
-    let mut error = null_mut();
-    assert!(column_read((&meta as *const MetaRec).cast(), 0, &b, PAGE.len(), 10, &cells, Some(&mut error)));
-    assert!(error.is_null());
+    let mut cells = Cells::new();
+    let mut error = None;
+    assert!(column_read(&meta, 0, &b, PAGE.len(), 10, &mut cells, Some(&mut error)));
+    assert!(error.is_none());
     assert_eq!(cells.len(), 2);
     assert_eq!(cells.get(0), Some(""));
     assert_eq!(cells.get(1), Some("x"));
 }
 
-fn append_bytes(doc: &Doc, data: Option<&[u8]>, error: Option<&mut *mut GError>) -> bool {
-    let (p, n) = data.map_or((null(), 0), |d| (d.as_ptr(), d.len()));
-    // SAFETY: a live document; NULL or len bytes; NULL or an error slot of ours
-    unsafe { parquet_view_append_bytes(doc.ptr(), p, n, err_ptr(error)) != 0 }
+fn append_bytes(doc: &mut OwnedDoc, data: Option<&[u8]>, error: Option<&mut Option<Error>>) -> bool {
+    match parquet_view_append_bytes(&mut doc.writer(), data.unwrap_or_default()) {
+        Ok(()) => true,
+        Err(e) => {
+            if let Some(slot) = error {
+                *slot = Some(e);
+            }
+            false
+        }
+    }
 }
 
-fn append_file(doc: &Doc, path: &str, error: Option<&mut *mut GError>) -> bool {
-    let p = cstr(path);
-    // SAFETY: a live document; a C string; NULL cancellable; NULL or an error slot of ours
-    unsafe { parquet_view_append_file(doc.ptr(), p.as_ptr(), null_mut(), err_ptr(error)) != 0 }
+fn append_file(doc: &mut OwnedDoc, path: &str, error: Option<&mut Option<Error>>) -> bool {
+    let file = gtk4::gio::File::for_path(path);
+    match parquet_view_append_file(&mut doc.writer(), &file, None) {
+        Ok(()) => true,
+        Err(e) => {
+            if let Some(slot) = error {
+                *slot = Some(e);
+            }
+            false
+        }
+    }
 }
 
 fn view() {
     let data = load(TRIPS);
-    let doc = Doc::new();
-    let mut error = null_mut();
-    assert!(append_bytes(&doc, Some(&data), Some(&mut error)));
-    assert!(error.is_null());
-    let out = doc.text();
+    let mut doc = OwnedDoc::new();
+    let mut error = None;
+    assert!(append_bytes(&mut doc, Some(&data), Some(&mut error)));
+    assert!(error.is_none());
+    let out = doc.text_str();
     assert!(out.starts_with("250 rows × 9 columns · 2 row groups · SNAPPY\n"));
     assert!(out.contains("│ id  │ city   │ fare  │ paid  │ pickup"));
     assert!(out.contains("First 100 of 250 rows."));
@@ -911,70 +777,64 @@ fn view() {
     assert!(out.contains("ARROW:schema │ Arrow schema ("));
     assert!(!out.contains("Column city")); // no column failed
 
-    let file_doc = Doc::new();
-    assert!(append_file(&file_doc, TRIPS, Some(&mut error)));
-    assert_eq!(file_doc.text(), out);
+    let mut file_doc = OwnedDoc::new();
+    assert!(append_file(&mut file_doc, TRIPS, Some(&mut error)));
+    assert_eq!(file_doc.text_str(), out);
 }
 
 /// A footer encrypted with PARE: only that is said
 fn encrypted() {
     let data = b"PARE\x01\x02\x03\x04\x05\x06\x07\x08\x04\0\0\0PARE";
-    let doc = Doc::new();
-    assert!(append_bytes(&doc, Some(data), None));
-    assert!(doc.text().contains("Encrypted footer"));
+    let mut doc = OwnedDoc::new();
+    assert!(append_bytes(&mut doc, Some(data), None));
+    assert!(doc.text_str().contains("Encrypted footer"));
 }
 
-/// GRand of GLib, for the same damage as the C test
-struct Rand(*mut glib::ffi::GRand);
+/// A small generator (xorshift) for the random damage
+struct Rand(u64);
 
-impl Drop for Rand {
-    fn drop(&mut self) {
-        // SAFETY: our generator
-        unsafe { glib::ffi::g_rand_free(self.0) };
+impl Rand {
+    fn next(&mut self) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 32) as u32
     }
 }
 
 fn invalid() {
-    let mut error = null_mut();
-    let doc = Doc::new();
-    assert!(!append_bytes(&doc, Some(b"hello world, not parquet"), Some(&mut error)));
-    assert_error(&mut error, G_IO_ERROR_INVALID_DATA);
-    assert!(!append_bytes(&doc, None, None));
-    assert!(!append_file(&doc, "tests/fixtures/parquet/missing.parquet", Some(&mut error)));
-    if !error.is_null() {
-        // SAFETY: the error of ours (g_clear_error)
-        unsafe { g_error_free(error) };
-    }
+    let mut error = None;
+    let mut doc = OwnedDoc::new();
+    assert!(!append_bytes(&mut doc, Some(b"hello world, not parquet"), Some(&mut error)));
+    assert_error(&mut error, IOErrorEnum::InvalidData);
+    assert!(!append_bytes(&mut doc, None, None));
+    assert!(!append_file(&mut doc, "tests/fixtures/parquet/missing.parquet", Some(&mut error)));
 
     // Truncated anywhere: the footer is gone
     let data = load("tests/fixtures/parquet/codec-none.parquet");
     let len = data.len();
     for n in (0..len).step_by(7) {
-        let cut = Doc::new();
-        assert!(!append_bytes(&cut, Some(&data[..n]), None));
+        let mut cut = OwnedDoc::new();
+        assert!(!append_bytes(&mut cut, Some(&data[..n]), None));
     }
     // A damaged page: the column says so, the others are shown
     let page = 4 + 2; // inside the first page header of the first column
     let mut copy = data.clone();
     copy[page] = 0xFF;
     copy[page + 1] = 0xFF;
-    let damaged = Doc::new();
-    assert!(append_bytes(&damaged, Some(&copy), None));
-    assert!(damaged.text().contains("Column id: corrupt page."));
-    assert!(damaged.text().contains("│ Lyon"));
+    let mut damaged = OwnedDoc::new();
+    assert!(append_bytes(&mut damaged, Some(&copy), None));
+    assert!(damaged.text_str().contains("Column id: corrupt page."));
+    assert!(damaged.text_str().contains("│ Lyon"));
     // Random damage never crashes
-    // SAFETY: a new generator, freed with Rand
-    let rand = Rand(unsafe { glib::ffi::g_rand_new_with_seed(7) });
+    let mut rand = Rand(7);
     for _ in 0..300 {
         copy.copy_from_slice(&data);
         for _ in 0..4 {
-            // SAFETY: our generator
-            unsafe {
-                let at = glib::ffi::g_rand_int_range(rand.0, 0, len as i32) as usize;
-                copy[at] = glib::ffi::g_rand_int(rand.0) as u8;
-            }
+            let at = rand.next() as usize % len;
+            copy[at] = rand.next() as u8;
         }
-        let d = Doc::new();
-        append_bytes(&d, Some(&copy), None);
+        let mut d = OwnedDoc::new();
+        append_bytes(&mut d, Some(&copy), None);
     }
 }

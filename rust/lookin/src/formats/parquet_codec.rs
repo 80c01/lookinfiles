@@ -5,9 +5,9 @@
 
 use crate::formats::parquet_meta::parquet_codec_name;
 use crate::gettext::tr;
-use crate::glib::{self, Gboolean};
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::null_mut;
+use crate::glib;
+use gtk4::gio::IOErrorEnum;
+use std::ffi::c_int;
 
 pub(crate) const UNCOMPRESSED: c_int = 0;
 const SNAPPY: c_int = 1;
@@ -16,29 +16,15 @@ const LZ4: c_int = 5;
 #[cfg(have_zstd)]
 const ZSTD: c_int = 6;
 const LZ4_RAW: c_int = 7;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
-use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED as IO_ERROR_NOT_SUPPORTED;
-const ZLIB_FORMAT_GZIP: c_int = 1;
-const CONVERTER_INPUT_AT_END: c_int = gtk4::gio::ffi::G_CONVERTER_INPUT_AT_END as c_int;
-use gtk4::gio::ffi::G_CONVERTER_ERROR as CONVERTER_ERROR;
-use gtk4::gio::ffi::G_CONVERTER_FINISHED as CONVERTER_FINISHED;
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_zlib_decompressor_new(format: c_int) -> *mut c_void;
-    fn g_converter_convert(converter: *mut c_void, inbuf: *const c_void, inbuf_size: usize, outbuf: *mut c_void, outbuf_size: usize, flags: c_int, bytes_read: *mut usize, bytes_written: *mut usize, error: *mut *mut c_void) -> c_int;
-}
-
 #[cfg(have_zstd)]
 extern "C" {
-    fn ZSTD_decompress(dst: *mut c_void, dst_capacity: usize, src: *const c_void, src_size: usize) -> usize;
+    fn ZSTD_decompress(dst: *mut std::ffi::c_void, dst_capacity: usize, src: *const std::ffi::c_void, src_size: usize) -> usize;
     fn ZSTD_isError(code: usize) -> std::ffi::c_uint;
 }
 
-pub(crate) unsafe fn set_error(error: *mut *mut c_void, code: c_int, message: &[u8]) {
-    let m = glib::cstring(message);
-    g_set_error_literal(error, g_io_error_quark(), code, m.as_ptr());
+/// A GIO error of a code and a message (bytes of UTF-8)
+pub(crate) fn io_error(code: IOErrorEnum, message: &[u8]) -> gtk4::glib::Error {
+    gtk4::glib::Error::new(code, &String::from_utf8_lossy(glib::until_nul(message)))
 }
 
 fn snappy_decompress(input: &[u8], out: &mut [u8]) -> bool {
@@ -205,45 +191,51 @@ fn lz4_hadoop(input: &[u8], out: &mut [u8]) -> bool {
     lz4_block(input, out) == Some(out.len())
 }
 
-unsafe fn gzip_decompress(input: &[u8], out: &mut [u8]) -> bool {
-    let conv = g_zlib_decompressor_new(ZLIB_FORMAT_GZIP);
+fn gzip_decompress(input: &[u8], out: &mut [u8]) -> bool {
+    use gtk4::gio::prelude::ConverterExtManual;
+    use gtk4::gio::{ConverterFlags, ConverterResult, ZlibCompressorFormat, ZlibDecompressor};
+    let conv = ZlibDecompressor::new(ZlibCompressorFormat::Gzip);
     let (mut in_pos, mut out_pos) = (0usize, 0usize);
-    let mut ok = false;
-    let mut spare = 0u8; // output once the page is full: anything written there is too much
+    let mut spare = [0u8; 1]; // output once the page is full: anything written there is too much
     loop {
-        let (mut read, mut written) = (0usize, 0usize);
         let full = out_pos == out.len();
-        let (buf, cap) = if full { (&mut spare as *mut u8, 1) } else { (out.as_mut_ptr().add(out_pos), out.len() - out_pos) };
-        let res = g_converter_convert(conv, input.as_ptr().add(in_pos).cast(), input.len() - in_pos, buf.cast(), cap, CONVERTER_INPUT_AT_END, &mut read, &mut written, null_mut());
+        let buf: &mut [u8] = if full { &mut spare[..] } else { &mut out[out_pos..] };
+        let Ok((res, read, written)) = conv.convert(&input[in_pos..], buf, ConverterFlags::INPUT_AT_END) else { return false };
         in_pos += read;
         if full && written > 0 {
-            break;
+            return false;
         }
         out_pos += written;
-        if res == CONVERTER_FINISHED {
-            ok = out_pos == out.len();
-            break;
+        if res == ConverterResult::Finished {
+            return out_pos == out.len();
         }
-        if res == CONVERTER_ERROR || (read == 0 && written == 0) {
-            break;
+        if read == 0 && written == 0 {
+            return false;
         }
     }
-    glib::g_object_unref(conv);
-    ok
+}
+
+#[cfg(have_zstd)]
+fn zstd_decompress(input: &[u8], out: &mut [u8]) -> bool {
+    // SAFETY: out holds out.len() bytes of room, input input.len() bytes
+    unsafe {
+        let n = ZSTD_decompress(out.as_mut_ptr().cast(), out.len(), input.as_ptr().cast(), input.len());
+        ZSTD_isError(n) == 0 && n == out.len()
+    }
 }
 
 /// TRUE if this build decompresses the codec
-pub extern "C" fn parquet_codec_supported(codec: c_int) -> Gboolean {
+pub fn parquet_codec_supported(codec: c_int) -> bool {
     match codec {
-        UNCOMPRESSED | SNAPPY | GZIP | LZ4 | LZ4_RAW => 1,
+        UNCOMPRESSED | SNAPPY | GZIP | LZ4 | LZ4_RAW => true,
         #[cfg(have_zstd)]
-        ZSTD => 1,
-        _ => 0,
+        ZSTD => true,
+        _ => false,
     }
 }
 
-/// Decompresses input into all of out; false with error set otherwise
-pub(crate) unsafe fn decompress(codec: c_int, input: &[u8], out: &mut [u8], error: *mut *mut c_void) -> bool {
+/// Decompresses input into all of out, or says why it cannot
+pub fn parquet_decompress(codec: c_int, input: &[u8], out: &mut [u8]) -> Result<(), gtk4::glib::Error> {
     let ok = match codec {
         UNCOMPRESSED => {
             let ok = input.len() == out.len();
@@ -257,41 +249,23 @@ pub(crate) unsafe fn decompress(codec: c_int, input: &[u8], out: &mut [u8], erro
         LZ4 => lz4_hadoop(input, out),
         LZ4_RAW => lz4_block(input, out) == Some(out.len()),
         #[cfg(have_zstd)]
-        ZSTD => {
-            let n = ZSTD_decompress(out.as_mut_ptr().cast(), out.len(), input.as_ptr().cast(), input.len());
-            ZSTD_isError(n) == 0 && n == out.len()
-        }
-        _ => {
-            unsupported(codec, error);
-            return false;
-        }
+        ZSTD => zstd_decompress(input, out),
+        _ => return Err(unsupported(codec)),
     };
-    if !ok {
-        corrupt_codec(codec, error);
+    if ok {
+        Ok(())
+    } else {
+        Err(corrupt_codec(codec))
     }
-    ok
-}
-
-unsafe fn codec_name(codec: c_int) -> &'static [u8] {
-    CStr::from_ptr(parquet_codec_name(codec)).to_bytes()
 }
 
 /// "%s compression is not supported"
-pub(crate) unsafe fn unsupported(codec: c_int, error: *mut *mut c_void) {
+pub(crate) fn unsupported(codec: c_int) -> gtk4::glib::Error {
     // TRANSLATORS: %s is a compression codec, e.g. "BROTLI"
-    set_error(error, IO_ERROR_NOT_SUPPORTED, &glib::printf_s(&tr("%s compression is not supported"), codec_name(codec)));
+    io_error(IOErrorEnum::NotSupported, &glib::printf_s(&tr("%s compression is not supported"), parquet_codec_name(codec).to_bytes()))
 }
 
 /// "corrupt %s data"
-pub(crate) unsafe fn corrupt_codec(codec: c_int, error: *mut *mut c_void) {
-    set_error(error, IO_ERROR_INVALID_DATA, &glib::printf_s(&tr("corrupt %s data"), codec_name(codec)));
-}
-
-/// # Safety
-/// `input` holds in_len bytes, `out` out_len; `error` NULL or a GError
-/// location.
-pub unsafe extern "C" fn parquet_decompress(codec: c_int, input: *const u8, in_len: usize, out: *mut u8, out_len: usize, error: *mut *mut c_void) -> Gboolean {
-    let input = if in_len == 0 { &[][..] } else { std::slice::from_raw_parts(input, in_len) };
-    let out = if out_len == 0 { &mut [][..] } else { std::slice::from_raw_parts_mut(out, out_len) };
-    decompress(codec, input, out, error) as Gboolean
+pub(crate) fn corrupt_codec(codec: c_int) -> gtk4::glib::Error {
+    io_error(IOErrorEnum::InvalidData, &glib::printf_s(&tr("corrupt %s data"), parquet_codec_name(codec).to_bytes()))
 }

@@ -2,13 +2,14 @@
 //! (formats/parquet_meta.rs): the footer (FileMetaData) and the page
 //! headers. Pure, no I/O.
 
-use crate::gettext::tr;
-use crate::glib::{self, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+#![forbid(unsafe_code)]
 
-pub(crate) const MAX_REP: usize = 8;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
+use crate::gettext::tr;
+use crate::glib;
+use std::ffi::{c_int, c_uint, CStr};
+
+/// The repeated levels described in a leaf
+pub const MAX_REP: usize = 8;
 
 const TC_STOP: u8 = 0;
 const TC_TRUE: c_int = 1;
@@ -53,108 +54,114 @@ const INT96: c_int = 3;
 const ENCODING_COUNT: c_int = 10;
 const RLE: c_int = 3;
 
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-}
-
-/// ParquetNode (parquet_meta.rs)
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// A schema element
+#[derive(Clone, Debug, Default)]
 pub struct ParquetNode {
-    pub(crate) name: *mut c_char,
-    pub(crate) kind: c_int,
-    pub(crate) type_length: c_int,
-    pub(crate) repetition: c_int,
-    pub(crate) num_children: c_int,
-    pub(crate) converted: c_int,
-    pub(crate) scale: c_int,
-    pub(crate) precision: c_int,
-    pub(crate) logical: c_int,
-    pub(crate) unit: c_int,
-    pub(crate) utc: Gboolean,
-    pub(crate) int_bits: c_int,
-    pub(crate) int_signed: Gboolean,
+    /// Valid UTF-8, up to a NUL
+    pub name: Vec<u8>,
+    /// Physical type, -1 for a group
+    pub kind: c_int,
+    pub type_length: c_int,
+    pub repetition: c_int,
+    pub num_children: c_int,
+    pub converted: c_int,
+    pub scale: c_int,
+    pub precision: c_int,
+    pub logical: c_int,
+    pub unit: c_int,
+    pub utc: bool,
+    pub int_bits: c_int,
+    pub int_signed: bool,
 }
 
-/// ParquetLeaf
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// A column: a leaf of the schema
+#[derive(Clone, Debug, Default)]
 pub struct ParquetLeaf {
-    pub(crate) path: *mut c_char,
-    pub(crate) label: *mut c_char,
-    pub(crate) node: c_uint,
-    pub(crate) max_def: c_int,
-    pub(crate) max_rep: c_int,
-    pub(crate) rep_def: [c_int; MAX_REP],
-    pub(crate) rep_map: [Gboolean; MAX_REP],
+    /// Names from the root, '.'-separated
+    pub path: Vec<u8>,
+    /// The path without the wrapper levels of lists and maps
+    pub label: Vec<u8>,
+    /// Its node
+    pub node: c_uint,
+    pub max_def: c_int,
+    pub max_rep: c_int,
+    /// Definition level of each repeated level, and whether it is a map's
+    pub rep_def: [c_int; MAX_REP],
+    pub rep_map: [bool; MAX_REP],
 }
 
-/// ParquetChunk
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// A column chunk of a row group
+#[derive(Clone, Copy, Debug, Default)]
 pub struct ParquetChunk {
-    pub(crate) kind: c_int,
-    pub(crate) codec: c_int,
-    pub(crate) encodings: c_uint,
-    pub(crate) num_values: i64,
-    pub(crate) compressed_size: i64,
-    pub(crate) uncompressed_size: i64,
-    pub(crate) data_page_offset: i64,
-    pub(crate) dictionary_page_offset: i64,
-    pub(crate) external: Gboolean,
+    pub kind: c_int,
+    pub codec: c_int,
+    /// Bit e set for each encoding e used
+    pub encodings: c_uint,
+    pub num_values: i64,
+    pub compressed_size: i64,
+    pub uncompressed_size: i64,
+    pub data_page_offset: i64,
+    pub dictionary_page_offset: i64,
+    /// In another file (or without metadata)
+    pub external: bool,
 }
 
-/// ParquetRowGroup
-#[repr(C)]
+/// A row group: one chunk per leaf, or none when they do not match
+#[derive(Clone, Debug, Default)]
 pub struct ParquetRowGroup {
-    pub(crate) num_rows: i64,
-    pub(crate) total_byte_size: i64,
-    pub(crate) compressed_size: i64,
-    pub(crate) n_chunks: c_uint,
-    pub(crate) chunks: *mut ParquetChunk,
+    pub num_rows: i64,
+    pub total_byte_size: i64,
+    pub compressed_size: i64,
+    pub chunks: Vec<ParquetChunk>,
 }
 
-/// ParquetMeta
-#[repr(C)]
+/// The footer of a Parquet file
+#[derive(Clone, Debug, Default)]
 pub struct ParquetMeta {
-    pub(crate) version: c_int,
-    pub(crate) num_rows: i64,
-    pub(crate) created_by: *mut c_char,
-    pub(crate) n_nodes: c_uint,
-    pub(crate) nodes: *mut ParquetNode,
-    pub(crate) n_leaves: c_uint,
-    pub(crate) leaves: *mut ParquetLeaf,
-    pub(crate) n_row_groups: c_uint,
-    pub(crate) row_groups: *mut ParquetRowGroup,
-    pub(crate) n_keys: c_uint,
-    pub(crate) keys: *mut *mut c_char,
-    pub(crate) values: *mut *mut c_char,
+    pub version: c_int,
+    pub num_rows: i64,
+    pub created_by: Option<Vec<u8>>,
+    pub nodes: Vec<ParquetNode>,
+    pub leaves: Vec<ParquetLeaf>,
+    pub row_groups: Vec<ParquetRowGroup>,
+    /// Key-value metadata: a value may be missing
+    pub keys: Vec<Vec<u8>>,
+    pub values: Vec<Option<Vec<u8>>>,
 }
 
-/// ParquetPageHeader
-#[repr(C)]
+/// A page header
+#[derive(Clone, Copy, Debug)]
 pub struct ParquetPageHeader {
-    pub(crate) kind: c_int,
-    pub(crate) uncompressed_size: i32,
-    pub(crate) compressed_size: i32,
-    pub(crate) num_values: i32,
-    pub(crate) encoding: c_int,
-    pub(crate) def_encoding: c_int,
-    pub(crate) rep_encoding: c_int,
-    pub(crate) num_nulls: i32,
-    pub(crate) num_rows: i32,
-    pub(crate) def_length: i32,
-    pub(crate) rep_length: i32,
-    pub(crate) is_compressed: Gboolean,
+    pub kind: c_int,
+    pub uncompressed_size: i32,
+    pub compressed_size: i32,
+    pub num_values: i32,
+    pub encoding: c_int,
+    pub def_encoding: c_int,
+    pub rep_encoding: c_int,
+    pub num_nulls: i32,
+    pub num_rows: i32,
+    pub def_length: i32,
+    pub rep_length: i32,
+    pub is_compressed: bool,
 }
 
-/// g_new0(T, n): NULL for none
-unsafe fn new0<T>(n: usize) -> *mut T {
-    if n == 0 {
-        null_mut()
-    } else {
-        glib::g_malloc0(n * std::mem::size_of::<T>()).cast()
+impl Default for ParquetPageHeader {
+    fn default() -> Self {
+        ParquetPageHeader {
+            kind: -1,
+            uncompressed_size: 0,
+            compressed_size: 0,
+            num_values: 0,
+            encoding: 0,
+            def_encoding: RLE,
+            rep_encoding: RLE,
+            num_nulls: 0,
+            num_rows: 0,
+            def_length: 0,
+            rep_length: 0,
+            is_compressed: true,
+        }
     }
 }
 
@@ -218,18 +225,10 @@ impl TReader<'_> {
         Some(&self.d[s..self.p])
     }
 
-    fn string(&mut self) -> *mut c_char {
-        match self.binary() {
-            None => null_mut(),
-            Some(s) => {
-                let s = glib::until_nul(s);
-                if glib::utf8_valid(s) {
-                    glib::strdup(s)
-                } else {
-                    glib::strdup(&glib::make_valid(s))
-                }
-            }
-        }
+    /// A string field: valid UTF-8 up to a NUL, None if it does not fit
+    fn string(&mut self) -> Option<Vec<u8>> {
+        let s = glib::until_nul(self.binary()?);
+        Some(if glib::utf8_valid(s) { s.to_vec() } else { glib::until_nul(&glib::make_valid(s)).to_vec() })
     }
 
     /// Next field of a struct: false at its end; id follows the deltas
@@ -363,13 +362,13 @@ fn parse_logical_params(r: &mut TReader, n: &mut ParquetNode) {
                 n.precision = v;
             }
         } else if time && id == 1 && boolean(kind) {
-            n.utc = (kind == TC_TRUE) as Gboolean;
+            n.utc = kind == TC_TRUE;
         } else if time && id == 2 && kind == TC_STRUCT {
             parse_time_unit(r, n);
         } else if n.logical == L_INTEGER && id == 1 && kind == TC_BYTE && r.p < r.d.len() {
             n.int_bits = r.byte() as i8 as c_int;
         } else if n.logical == L_INTEGER && id == 2 && boolean(kind) {
-            n.int_signed = (kind == TC_TRUE) as Gboolean;
+            n.int_signed = kind == TC_TRUE;
         } else {
             r.skip(kind);
         }
@@ -392,13 +391,12 @@ fn parse_node(r: &mut TReader, n: &mut ParquetNode) {
     n.kind = -1;
     n.repetition = REQUIRED;
     n.converted = -1;
-    n.int_signed = 1;
+    n.int_signed = true;
+    let mut name = None;
     let (mut id, mut kind) = (0, 0);
     while r.field(&mut id, &mut kind) {
         if id == 4 && kind == TC_BINARY {
-            // SAFETY: the name is NULL or a string of ours
-            unsafe { glib::g_free(n.name.cast()) };
-            n.name = r.string();
+            name = r.string();
             continue;
         }
         if id == 10 && kind == TC_STRUCT {
@@ -421,9 +419,7 @@ fn parse_node(r: &mut TReader, n: &mut ParquetNode) {
             _ => {}
         }
     }
-    if n.name.is_null() {
-        n.name = glib::strdup(b"");
-    }
+    n.name = name.unwrap_or_default();
     // Old files: the converted type stands for the logical type
     if n.logical == L_NONE {
         match n.converted {
@@ -436,19 +432,19 @@ fn parse_node(r: &mut TReader, n: &mut ParquetNode) {
             7 | 8 => {
                 n.logical = L_TIME;
                 n.unit = if n.converted == 7 { 0 } else { 1 };
-                n.utc = 1;
+                n.utc = true;
             }
             9 | 10 => {
                 n.logical = L_TIMESTAMP;
                 n.unit = if n.converted == 9 { 0 } else { 1 };
-                n.utc = 1;
+                n.utc = true;
             }
             19 => n.logical = L_JSON,
             20 => n.logical = L_BSON,
             11..=18 => {
                 let k = n.converted - 11;
                 n.logical = L_INTEGER;
-                n.int_signed = (k >= 4) as Gboolean;
+                n.int_signed = k >= 4;
                 n.int_bits = 8 << (k % 4);
             }
             _ => {}
@@ -462,7 +458,7 @@ struct Levels {
     def: c_int,
     rep: c_int,
     rep_def: [c_int; MAX_REP],
-    rep_map: [Gboolean; MAX_REP],
+    rep_map: [bool; MAX_REP],
 }
 
 struct SchemaWalk<'a> {
@@ -484,8 +480,7 @@ fn join_names(nodes: &[ParquetNode], names: impl Iterator<Item = Option<usize>>)
         if !s.is_empty() {
             s.push(b'.');
         }
-        // SAFETY: node names are strings of ours
-        s.extend_from_slice(unsafe { CStr::from_ptr(nodes[i].name) }.to_bytes());
+        s.extend_from_slice(&nodes[i].name);
     }
     s
 }
@@ -498,7 +493,8 @@ fn walk_node(w: &mut SchemaWalk, mut lv: Levels, hidden: bool, parent: c_int, de
     }
     let index = w.next;
     w.next += 1;
-    let n = w.nodes[index];
+    let nodes = w.nodes;
+    let n = &nodes[index];
     if index > 0 {
         if n.repetition == OPTIONAL {
             lv.def += 1;
@@ -507,7 +503,7 @@ fn walk_node(w: &mut SchemaWalk, mut lv: Levels, hidden: bool, parent: c_int, de
             lv.def += 1;
             if (lv.rep as usize) < MAX_REP {
                 lv.rep_def[lv.rep as usize] = lv.def;
-                lv.rep_map[lv.rep as usize] = (parent == L_MAP) as Gboolean;
+                lv.rep_map[lv.rep as usize] = parent == L_MAP;
             }
             lv.rep += 1;
         }
@@ -518,10 +514,11 @@ fn walk_node(w: &mut SchemaWalk, mut lv: Levels, hidden: bool, parent: c_int, de
     if n.kind < 0 || (index == 0 && n.num_children > 0) {
         // The repeated level of a LIST or MAP, and the single element under
         // a list's repeated level, are wrappers
-        let child_hidden = is_list_group(&n) || (hidden && n.repetition == REPEATED && parent == L_LIST && n.num_children == 1);
+        let child_hidden = is_list_group(n) || (hidden && n.repetition == REPEATED && parent == L_LIST && n.num_children == 1);
+        let (num_children, logical) = (n.num_children, if n.kind < 0 { n.logical } else { L_NONE });
         let mut i = 0;
-        while i < n.num_children && ok {
-            ok = walk_node(w, lv, child_hidden, if n.kind < 0 { n.logical } else { L_NONE }, depth + 1);
+        while i < num_children && ok {
+            ok = walk_node(w, lv, child_hidden, logical, depth + 1);
             i += 1;
         }
     } else if index > 0 {
@@ -531,8 +528,8 @@ fn walk_node(w: &mut SchemaWalk, mut lv: Levels, hidden: bool, parent: c_int, de
             label = path.clone();
         }
         w.leaves.push(ParquetLeaf {
-            path: glib::strdup(&path),
-            label: glib::strdup(&label),
+            path,
+            label,
             node: index as c_uint,
             max_def: lv.def,
             max_rep: lv.rep,
@@ -547,17 +544,13 @@ fn walk_node(w: &mut SchemaWalk, mut lv: Levels, hidden: bool, parent: c_int, de
     ok
 }
 
-unsafe fn build_leaves(m: &mut ParquetMeta) -> bool {
-    let nodes: &[ParquetNode] = if m.n_nodes == 0 { &[] } else { std::slice::from_raw_parts(m.nodes, m.n_nodes as usize) };
+fn build_leaves(m: &mut ParquetMeta) -> bool {
+    let nodes = &m.nodes[..];
     let mut w = SchemaWalk { nodes, leaves: Vec::new(), names: Vec::new(), labels: Vec::new(), next: 0 };
-    let lv = Levels { def: 0, rep: 0, rep_def: [0; MAX_REP], rep_map: [0; MAX_REP] };
+    let lv = Levels { def: 0, rep: 0, rep_def: [0; MAX_REP], rep_map: [false; MAX_REP] };
     let ok = !nodes.is_empty() && walk_node(&mut w, lv, false, L_NONE, 0);
-    m.n_leaves = w.leaves.len() as c_uint;
-    m.leaves = new0(w.leaves.len());
-    if !m.leaves.is_null() {
-        std::ptr::copy_nonoverlapping(w.leaves.as_ptr(), m.leaves, w.leaves.len());
-    }
-    ok && m.n_leaves > 0
+    m.leaves = w.leaves;
+    ok && !m.leaves.is_empty()
 }
 
 // --- Row groups ---
@@ -613,7 +606,7 @@ fn parse_chunk(r: &mut TReader, c: &mut ParquetChunk) {
     while r.field(&mut id, &mut kind) {
         if id == 1 && kind == TC_BINARY {
             if r.binary().is_some_and(|b| !b.is_empty()) {
-                c.external = 1;
+                c.external = true;
             }
         } else if id == 3 && kind == TC_STRUCT {
             parse_chunk_meta(r, c);
@@ -623,11 +616,11 @@ fn parse_chunk(r: &mut TReader, c: &mut ParquetChunk) {
         }
     }
     if !has_meta {
-        c.external = 1;
+        c.external = true;
     }
 }
 
-unsafe fn parse_row_group(r: &mut TReader, g: &mut ParquetRowGroup) {
+fn parse_row_group(r: &mut TReader, g: &mut ParquetRowGroup) {
     let (mut id, mut kind) = (0, 0);
     while r.field(&mut id, &mut kind) {
         if id == 1 && kind == TC_LIST {
@@ -637,12 +630,10 @@ unsafe fn parse_row_group(r: &mut TReader, g: &mut ParquetRowGroup) {
                 r.bad = true;
                 return;
             }
-            glib::g_free(g.chunks.cast());
-            g.chunks = new0(n as usize);
-            g.n_chunks = n as c_uint;
+            g.chunks = vec![ParquetChunk::default(); n as usize];
             let mut i = 0;
             while i < n && !r.bad {
-                let c = &mut *g.chunks.add(i as usize);
+                let c = &mut g.chunks[i as usize];
                 parse_chunk(r, c);
                 g.compressed_size = g.compressed_size.wrapping_add(c.compressed_size);
                 i += 1;
@@ -662,48 +653,39 @@ unsafe fn parse_row_group(r: &mut TReader, g: &mut ParquetRowGroup) {
 
 // --- FileMetaData ---
 
-unsafe fn parse_key_values(r: &mut TReader, m: &mut ParquetMeta) {
+fn parse_key_values(r: &mut TReader, m: &mut ParquetMeta) {
     let mut elem = 0;
     let n = r.list(&mut elem);
     if elem != TC_STRUCT {
         r.bad = true;
         return;
     }
-    m.keys = new0(n as usize + 1);
-    m.values = new0(n as usize + 1);
     let mut i = 0;
     while i < n && !r.bad {
         let (mut id, mut kind) = (0, 0);
-        let mut key: *mut c_char = null_mut();
-        let mut value: *mut c_char = null_mut();
+        let (mut key, mut value) = (None, None);
         while r.field(&mut id, &mut kind) {
             if kind == TC_BINARY && id == 1 {
-                glib::g_free(key.cast());
                 key = r.string();
             } else if kind == TC_BINARY && id == 2 {
-                glib::g_free(value.cast());
                 value = r.string();
             } else {
                 r.skip(kind);
             }
         }
-        *m.keys.add(m.n_keys as usize) = if key.is_null() { glib::strdup(b"") } else { key };
-        *m.values.add(m.n_keys as usize) = value;
-        m.n_keys += 1;
+        m.keys.push(key.unwrap_or_default());
+        m.values.push(value);
         i += 1;
     }
 }
 
-/// # Safety
-/// `data` is NULL or holds len bytes; `error` NULL or a GError location
-pub unsafe extern "C" fn parquet_meta_parse(data: *const u8, len: usize, error: *mut *mut c_void) -> *mut ParquetMeta {
-    let d: &[u8] = if data.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(data, len) };
+/// The footer of a Parquet file (its FileMetaData), or the error message
+pub fn parquet_meta_parse(d: &[u8]) -> Result<ParquetMeta, Vec<u8>> {
     let mut r = TReader { d, p: 0, bad: false, depth: 0 };
-    let mp = new0::<ParquetMeta>(1);
-    let m = &mut *mp;
-    let mut have_schema = false;
+    let mut m = ParquetMeta::default();
+    let (mut have_schema, mut have_keys) = (false, false);
     let (mut id, mut kind) = (0, 0);
-    while !data.is_null() && r.field(&mut id, &mut kind) {
+    while r.field(&mut id, &mut kind) {
         if id == 1 && kind == TC_I32 {
             m.version = r.i32();
         } else if id == 2 && kind == TC_LIST && !have_schema {
@@ -713,83 +695,52 @@ pub unsafe extern "C" fn parquet_meta_parse(data: *const u8, len: usize, error: 
                 r.bad = true;
                 break;
             }
-            m.nodes = new0(n as usize);
             let mut i = 0;
             while i < n && !r.bad {
-                parse_node(&mut r, &mut *m.nodes.add(i as usize));
-                m.n_nodes += 1;
+                let mut node = ParquetNode::default();
+                parse_node(&mut r, &mut node);
+                m.nodes.push(node);
                 i += 1;
             }
             have_schema = true;
         } else if id == 3 && kind == TC_I64 {
             m.num_rows = r.zigzag();
-        } else if id == 4 && kind == TC_LIST && m.row_groups.is_null() {
+        } else if id == 4 && kind == TC_LIST && m.row_groups.is_empty() {
+            // (a list of none is read again: the C kept a NULL array)
             let mut elem = 0;
             let n = r.list(&mut elem);
             if elem != TC_STRUCT {
                 r.bad = true;
                 break;
             }
-            m.row_groups = new0(n as usize);
             let mut i = 0;
             while i < n && !r.bad {
-                parse_row_group(&mut r, &mut *m.row_groups.add(i as usize));
-                m.n_row_groups += 1;
+                let mut g = ParquetRowGroup::default();
+                parse_row_group(&mut r, &mut g);
+                m.row_groups.push(g);
                 i += 1;
             }
-        } else if id == 5 && kind == TC_LIST && m.keys.is_null() {
-            parse_key_values(&mut r, m);
+        } else if id == 5 && kind == TC_LIST && !have_keys {
+            parse_key_values(&mut r, &mut m);
+            have_keys = true;
         } else if id == 6 && kind == TC_BINARY {
-            glib::g_free(m.created_by.cast());
             m.created_by = r.string();
         } else {
             r.skip(kind);
         }
     }
-    if data.is_null() || r.bad || !have_schema || !build_leaves(m) {
-        g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, tr("invalid Parquet footer").as_ptr());
-        parquet_meta_free(mp);
-        return null_mut();
+    if r.bad || !have_schema || !build_leaves(&mut m) {
+        return Err(tr("invalid Parquet footer").into_bytes());
     }
     // Chunks are matched to leaves by position: a row group that does not
     // have one per leaf is unusable
-    for i in 0..m.n_row_groups as usize {
-        let g = &mut *m.row_groups.add(i);
-        if g.n_chunks != m.n_leaves {
-            glib::g_free(g.chunks.cast());
-            g.chunks = null_mut();
-            g.n_chunks = 0;
+    let n_leaves = m.leaves.len();
+    for g in &mut m.row_groups {
+        if g.chunks.len() != n_leaves {
+            g.chunks = Vec::new();
         }
     }
-    mp
-}
-
-/// # Safety
-/// `m` is NULL or a ParquetMeta of parquet_meta_parse()
-pub unsafe extern "C" fn parquet_meta_free(m: *mut ParquetMeta) {
-    let Some(m) = m.as_mut() else { return };
-    for i in 0..m.n_nodes as usize {
-        glib::g_free((*m.nodes.add(i)).name.cast());
-    }
-    glib::g_free(m.nodes.cast());
-    for i in 0..m.n_leaves as usize {
-        let l = &*m.leaves.add(i);
-        glib::g_free(l.path.cast());
-        glib::g_free(l.label.cast());
-    }
-    glib::g_free(m.leaves.cast());
-    for i in 0..m.n_row_groups as usize {
-        glib::g_free((*m.row_groups.add(i)).chunks.cast());
-    }
-    glib::g_free(m.row_groups.cast());
-    for i in 0..m.n_keys as usize {
-        glib::g_free((*m.keys.add(i)).cast());
-        glib::g_free((*m.values.add(i)).cast());
-    }
-    glib::g_free(m.keys.cast());
-    glib::g_free(m.values.cast());
-    glib::g_free(m.created_by.cast());
-    glib::g_free((m as *mut ParquetMeta).cast());
+    Ok(m)
 }
 
 // --- Page headers ---
@@ -798,7 +749,7 @@ fn parse_data_header(r: &mut TReader, h: &mut ParquetPageHeader, v2: bool) {
     let (mut id, mut kind) = (0, 0);
     while r.field(&mut id, &mut kind) {
         if v2 && id == 7 && (kind == TC_TRUE || kind == TC_FALSE) {
-            h.is_compressed = (kind == TC_TRUE) as Gboolean;
+            h.is_compressed = kind == TC_TRUE;
             continue;
         }
         if kind != TC_I32 {
@@ -828,28 +779,12 @@ fn parse_data_header(r: &mut TReader, h: &mut ParquetPageHeader, v2: bool) {
     }
 }
 
-/// # Safety
-/// `data` is NULL or holds len bytes; `h` a ParquetPageHeader
-pub unsafe extern "C" fn parquet_page_header_parse(data: *const u8, len: usize, h: *mut ParquetPageHeader) -> usize {
-    let h = &mut *h;
-    *h = ParquetPageHeader {
-        kind: -1,
-        uncompressed_size: 0,
-        compressed_size: 0,
-        num_values: 0,
-        encoding: 0,
-        def_encoding: RLE,
-        rep_encoding: RLE,
-        num_nulls: 0,
-        num_rows: 0,
-        def_length: 0,
-        rep_length: 0,
-        is_compressed: 1,
-    };
-    let d: &[u8] = if data.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(data, len) };
+/// Reads a page header into h: its length in bytes, 0 if it is not one
+pub fn parquet_page_header_parse(d: &[u8], h: &mut ParquetPageHeader) -> usize {
+    *h = ParquetPageHeader::default();
     let mut r = TReader { d, p: 0, bad: false, depth: 0 };
     let (mut id, mut kind) = (0, 0);
-    while !data.is_null() && r.field(&mut id, &mut kind) {
+    while r.field(&mut id, &mut kind) {
         if kind == TC_I32 && (1..=3).contains(&id) {
             let v = r.i32();
             match id {
@@ -877,7 +812,7 @@ pub unsafe extern "C" fn parquet_page_header_parse(data: *const u8, len: usize, 
             r.skip(kind);
         }
     }
-    if data.is_null() || r.bad || h.kind < 0 || h.compressed_size < 0 || h.uncompressed_size < 0 || h.num_values < 0 || h.def_length < 0 || h.rep_length < 0 {
+    if r.bad || h.kind < 0 || h.compressed_size < 0 || h.uncompressed_size < 0 || h.num_values < 0 || h.def_length < 0 || h.rep_length < 0 {
         return 0;
     }
     r.p
@@ -885,12 +820,12 @@ pub unsafe extern "C" fn parquet_page_header_parse(data: *const u8, len: usize, 
 
 // --- Names ---
 
-pub extern "C" fn parquet_codec_name(codec: c_int) -> *const c_char {
+pub fn parquet_codec_name(codec: c_int) -> &'static CStr {
     const NAMES: [&CStr; 8] = [c"UNCOMPRESSED", c"SNAPPY", c"GZIP", c"LZO", c"BROTLI", c"LZ4", c"ZSTD", c"LZ4_RAW"];
-    usize::try_from(codec).ok().and_then(|i| NAMES.get(i)).unwrap_or(&c"?").as_ptr()
+    usize::try_from(codec).ok().and_then(|i| NAMES.get(i)).unwrap_or(&c"?")
 }
 
-pub extern "C" fn parquet_encoding_name(e: c_int) -> *const c_char {
+pub fn parquet_encoding_name(e: c_int) -> &'static CStr {
     const NAMES: [&CStr; 10] = [
         c"PLAIN",
         c"GROUP_VAR_INT",
@@ -903,7 +838,7 @@ pub extern "C" fn parquet_encoding_name(e: c_int) -> *const c_char {
         c"RLE_DICTIONARY",
         c"BYTE_STREAM_SPLIT",
     ];
-    usize::try_from(e).ok().and_then(|i| NAMES.get(i)).unwrap_or(&c"?").as_ptr()
+    usize::try_from(e).ok().and_then(|i| NAMES.get(i)).unwrap_or(&c"?")
 }
 
 fn node_type(n: &ParquetNode) -> String {
@@ -922,8 +857,8 @@ fn node_type(n: &ParquetNode) -> String {
         L_GEOGRAPHY => "geography",
         L_DECIMAL => return format!("decimal({}, {})", n.precision, n.scale),
         L_TIME => return format!("time[{unit}]"),
-        L_TIMESTAMP => return if n.utc != 0 { format!("timestamp[{unit}, UTC]") } else { format!("timestamp[{unit}]") },
-        L_INTEGER => return format!("{}int{}", if n.int_signed != 0 { "" } else { "u" }, if n.int_bits > 0 { n.int_bits } else { 32 }),
+        L_TIMESTAMP => return if n.utc { format!("timestamp[{unit}, UTC]") } else { format!("timestamp[{unit}]") },
+        L_INTEGER => return format!("{}int{}", if n.int_signed { "" } else { "u" }, if n.int_bits > 0 { n.int_bits } else { 32 }),
         _ => match n.kind {
             0 => "bool",
             1 => "int32",
@@ -939,17 +874,15 @@ fn node_type(n: &ParquetNode) -> String {
     fixed.to_string()
 }
 
-/// # Safety
-/// `meta` is a ParquetMeta and `leaf` one of its leaves
-pub unsafe extern "C" fn parquet_leaf_type(meta: *const ParquetMeta, leaf: *const ParquetLeaf) -> *mut c_char {
-    let leaf = &*leaf;
-    let n = &*(*meta).nodes.add(leaf.node as usize);
+/// The type of a leaf of meta: "list<string>", "decimal(10, 2)"...
+pub fn parquet_leaf_type(meta: &ParquetMeta, leaf: &ParquetLeaf) -> Vec<u8> {
+    let n = &meta.nodes[leaf.node as usize];
     let mut t = if n.kind == INT96 { "timestamp[ns] (int96)".to_string() } else { node_type(n) };
     if leaf.max_rep > MAX_REP as c_int {
         t = format!("list<…<{t}>>");
     }
     for k in (0..leaf.max_rep.min(MAX_REP as c_int)).rev() {
-        t = if leaf.rep_map[k as usize] != 0 { format!("map<{t}>") } else { format!("list<{t}>") };
+        t = if leaf.rep_map[k as usize] { format!("map<{t}>") } else { format!("list<{t}>") };
     }
-    glib::strdup(t.as_bytes())
+    t.into_bytes()
 }

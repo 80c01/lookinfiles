@@ -296,3 +296,8 @@ impl Drop for OwnedFold {
         unsafe { preview_fold_free(self.0) }
     }
 }
+
+/// A count with thousands separators ("12,345"), as preview_doc_count()
+pub fn count_text(n: u64) -> Vec<u8> {
+    count(n)
+}

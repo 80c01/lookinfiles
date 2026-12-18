@@ -49,6 +49,15 @@ pub fn ctr_static(context: &'static str, msgid: &'static str) -> *const c_char {
     unsafe { g_dpgettext2(DOMAIN.as_ptr(), ctx.as_ptr(), id.as_ptr()) }
 }
 
+/// `C_("context", "...")` of C: the translation of msgid in a context
+/// (`make pot` reads the keyword ctr:1c,2)
+pub fn ctr(context: &str, msgid: &str) -> CString {
+    let (ctx, id) = (CString::new(context).unwrap_or_default(), CString::new(msgid).unwrap_or_default());
+    // SAFETY: C strings; the result is msgid or a string of the catalog,
+    // copied before id goes
+    unsafe { std::ffi::CStr::from_ptr(g_dpgettext2(DOMAIN.as_ptr(), ctx.as_ptr(), id.as_ptr())).to_owned() }
+}
+
 /// `ngettext("...", "...", n)` of C: the form of msgid for the count n
 /// (`make pot` reads the keyword ntr:1,2)
 pub fn ntr(msgid: &str, msgid_plural: &str, n: u64) -> CString {
