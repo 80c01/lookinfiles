@@ -438,7 +438,7 @@ unsafe fn build_data(input: &PreviewInput, error: *mut *mut c_void) -> *mut Prev
 unsafe fn build_diff(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
     let doc = mono_doc(false);
     note_truncated_text(doc, input);
-    if diff_view::diff_view_append(doc, input.text, input.text_len) == 0 {
+    if !diff_view::diff_view_append(&mut pd::DocWriter::from_raw(doc), bytes(input.text, input.text_len)) {
         pd::preview_doc_free(doc);
         set_error(error, IO_ERROR_INVALID_DATA, tr("no file changes found").as_ptr());
         return null_mut();

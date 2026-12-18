@@ -1,10 +1,10 @@
 //! diff_view: unified diff summary and colours.
 
-use crate::support::garray::items;
-use crate::support::preview_doc::Doc;
-use crate::support::{borrowed, Suite};
-use lookin::formats::diff_view::{diff_summarize, diff_summary_free, diff_view_append, DiffFileStat, DiffSummary};
-use lookin::preview::preview_doc::{STYLE_ADDED, STYLE_DIM, STYLE_FILE, STYLE_HUNK, STYLE_PLAIN, STYLE_REMOVED};
+use crate::support::preview_doc::DocRead;
+use crate::support::utf8::utf8;
+use crate::support::Suite;
+use lookin::formats::diff_view::{diff_summarize, diff_view_append, DiffFileStat, DiffSummary};
+use lookin::preview::preview_doc::{OwnedDoc, STYLE_ADDED, STYLE_DIM, STYLE_FILE, STYLE_HUNK, STYLE_PLAIN, STYLE_REMOVED};
 
 pub const SUITE: Suite = Suite {
     name: "diff_view",
@@ -22,47 +22,29 @@ fn read_fixture(name: &str) -> Vec<u8> {
     std::fs::read(std::path::Path::new("tests/fixtures/preview").join(name)).unwrap()
 }
 
-/// A summary (None: not a diff), freed with it
-struct Summary(*mut DiffSummary);
-
-impl Drop for Summary {
-    fn drop(&mut self) {
-        // SAFETY: a summary of diff_summarize(), freed once
-        unsafe { diff_summary_free(self.0) };
-    }
-}
+/// A summary
+struct Summary(DiffSummary);
 
 impl Summary {
     fn get(&self) -> &DiffSummary {
-        // SAFETY: a live summary
-        unsafe { &*self.0 }
+        &self.0
     }
     fn files(&self) -> &[DiffFileStat] {
-        // SAFETY: a GArray of DiffFileStat the summary keeps
-        unsafe { items(self.get().files.cast()) }
+        &self.0.files
     }
     fn path(&self, i: usize) -> Option<&str> {
-        // SAFETY: a string the summary keeps
-        unsafe { borrowed(self.files()[i].path) }
+        utf8(&self.files()[i].path)
     }
 }
 
-/// diff_summarize() reads the text up to its NUL (as the C did, whatever
-/// len says): the text is given NUL-terminated, as the C literals and
-/// g_file_get_contents() were
 fn summarize(text: &[u8]) -> Option<Summary> {
-    let mut z = text.to_vec();
-    z.push(0);
-    // SAFETY: z holds len bytes and a NUL
-    let s = unsafe { diff_summarize(z.as_ptr().cast(), text.len()) };
-    (!s.is_null()).then(|| Summary(s))
+    diff_summarize(text).map(Summary)
 }
 
 fn summary_git_patch() {
     let text = read_fixture("fix-parser.patch");
     let s = summarize(&text).expect("a summary");
-    // SAFETY: a string the summary keeps
-    assert_eq!(unsafe { borrowed(s.get().subject) }, Some("[PATCH] Fix the parser on empty input"));
+    assert_eq!(utf8(&s.get().subject), Some("[PATCH] Fix the parser on empty input"));
     assert_eq!(s.files().len(), 2);
     let f = &s.files()[0];
     assert_eq!(s.path(0), Some("src/parser.c"));
@@ -89,21 +71,20 @@ fn summary_plain_diff() {
     let bin = "diff --git a/i.png b/i.png\nindex 1..2 100644\nBinary files a/i.png and b/i.png differ\n";
     let b = summarize(bin.as_bytes());
     assert!(b.is_some());
-    assert!(b.unwrap().files()[0].binary != 0);
+    assert!(b.unwrap().files()[0].binary);
 }
 
 fn not_a_diff() {
     let text = "just some text\n--- a list\n";
     assert!(summarize(text.as_bytes()).is_none());
-    let doc = Doc::new();
-    // SAFETY: a live document, text holds len bytes
-    assert!(unsafe { diff_view_append(doc.ptr(), text.as_ptr().cast(), text.len()) } == 0);
+    let mut doc = OwnedDoc::new();
+    assert!(!diff_view_append(&mut doc.writer(), text.as_bytes()));
     assert_eq!(doc.text().len(), 0);
 }
 
 /// Style of the line that starts with prefix
-fn line_style(doc: &Doc, prefix: &str) -> i32 {
-    let text = doc.text();
+fn line_style(doc: &OwnedDoc, prefix: &str) -> i32 {
+    let text = doc.text_str();
     let at = text.find(prefix).expect("prefix in the text");
     let offset = text[..at].chars().count() as i32;
     doc.spans().iter().find(|s| s.start == offset).map_or(STYLE_PLAIN, |s| s.style)
@@ -111,10 +92,9 @@ fn line_style(doc: &Doc, prefix: &str) -> i32 {
 
 fn styles() {
     let text = read_fixture("fix-parser.patch");
-    let doc = Doc::new();
-    // SAFETY: a live document, text holds len bytes
-    assert!(unsafe { diff_view_append(doc.ptr(), text.as_ptr().cast(), text.len()) } != 0);
-    assert!(doc.text().starts_with("[PATCH] Fix the parser on empty input\n2 files changed, +4 −2\n"));
+    let mut doc = OwnedDoc::new();
+    assert!(diff_view_append(&mut doc.writer(), &text));
+    assert!(doc.text_str().starts_with("[PATCH] Fix the parser on empty input\n2 files changed, +4 −2\n"));
     assert_eq!(line_style(&doc, "@@ -10,7"), STYLE_HUNK);
     assert_eq!(line_style(&doc, "+    if (len == 0)"), STYLE_ADDED);
     assert_eq!(line_style(&doc, "--- this removed"), STYLE_REMOVED);

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	20180	38336	6911	0	0	264
+# total	20165	38319	6908	0	0	264
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -221,7 +221,6 @@ rust/lookin/src/formats/archive_listing_libarchive.rs	7	47	0	0	0	0
 rust/lookin/src/formats/card_view.rs	20	79	11	0	0	0
 rust/lookin/src/formats/cert_view.rs	20	67	3	0	0	0
 rust/lookin/src/formats/data_tree.rs	15	28	10	0	0	0
-rust/lookin/src/formats/diff_view.rs	7	16	3	0	0	0
 rust/lookin/src/formats/elf_info.rs	11	37	9	0	0	0
 rust/lookin/src/formats/font_info.rs	5	55	4	0	0	0
 rust/lookin/src/formats/gettext_view.rs	9	35	7	0	0	0
@@ -708,7 +707,6 @@ rust/lookin/tests/unit/formats/archive_listing.rs	13	15	0	0	0	0
 rust/lookin/tests/unit/formats/card_view.rs	6	8	1	0	0	0
 rust/lookin/tests/unit/formats/cert_view.rs	7	26	0	0	0	0
 rust/lookin/tests/unit/formats/data_tree.rs	12	7	0	0	0	0
-rust/lookin/tests/unit/formats/diff_view.rs	8	1	0	0	0	0
 rust/lookin/tests/unit/formats/elf_info.rs	13	22	0	0	0	0
 rust/lookin/tests/unit/formats/font_info.rs	8	23	0	0	0	0
 rust/lookin/tests/unit/formats/gettext_view.rs	9	11	0	0	0	0

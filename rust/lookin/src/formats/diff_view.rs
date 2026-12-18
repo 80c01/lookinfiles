@@ -1,31 +1,14 @@
 //! Unified diffs and patches for the preview (formats/diff_view.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::preview::preview_doc::{
-    self as pd, preview_doc_append, preview_text_width, PreviewDoc, STYLE_ADDED, STYLE_BOLD, STYLE_DIM, STYLE_ERROR, STYLE_FILE, STYLE_HUNK, STYLE_PLAIN,
-    STYLE_REMOVED, STYLE_SUCCESS, STYLE_TITLE,
+    text_width, DocWriter, STYLE_ADDED, STYLE_BOLD, STYLE_DIM, STYLE_ERROR, STYLE_FILE, STYLE_HUNK, STYLE_PLAIN, STYLE_REMOVED, STYLE_SUCCESS,
+    STYLE_TITLE,
 };
 use crate::gettext::ntr;
-use crate::glib::{self, cstr, strdup, GArray, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, CString};
-use std::ptr::null_mut;
-
-/// DiffFileStat
-#[repr(C)]
-pub struct DiffFileStat {
-    pub path: *mut c_char,
-    pub added: c_uint,
-    pub removed: c_uint,
-    pub binary: Gboolean,
-}
-
-/// DiffSummary
-#[repr(C)]
-pub struct DiffSummary {
-    pub files: *mut GArray,
-    pub subject: *mut c_char,
-    pub added: c_uint,
-    pub removed: c_uint,
-}
+use crate::glib;
+use std::ffi::c_int;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Line {
@@ -49,7 +32,7 @@ struct State {
 
 /// A file of the summary
 #[derive(Debug, Default, PartialEq)]
-pub struct FileStat {
+pub struct DiffFileStat {
     pub path: Vec<u8>,
     pub added: u32,
     pub removed: u32,
@@ -58,8 +41,8 @@ pub struct FileStat {
 
 /// The summary of a diff
 #[derive(Debug, Default, PartialEq)]
-pub struct Summary {
-    pub files: Vec<FileStat>,
+pub struct DiffSummary {
+    pub files: Vec<DiffFileStat>,
     pub subject: Option<Vec<u8>>,
     pub added: u32,
     pub removed: u32,
@@ -169,20 +152,23 @@ fn lines(text: &[u8]) -> Vec<&[u8]> {
     text.split(|&c| c == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).collect()
 }
 
-pub fn summarize(text: &[u8]) -> Option<Summary> {
-    let mut s = Summary::default();
+/// The files a diff changes and its counts (the text up to a NUL, as C read
+/// it); None when it changes no file
+pub fn diff_summarize(text: &[u8]) -> Option<DiffSummary> {
+    let text = glib::until_nul(text);
+    let mut s = DiffSummary::default();
     let mut st = State::default();
     let (mut hunks, mut file_from_header) = (false, false); // current file came from diff/Index:
     for line in lines(text) {
         let ty = classify(&mut st, line);
         match ty {
             Line::File => {
-                s.files.push(FileStat { path: file_line_path(line), ..Default::default() });
+                s.files.push(DiffFileStat { path: file_line_path(line), ..Default::default() });
                 file_from_header = true;
             }
             Line::Meta => {
                 if line.starts_with(b"--- ") && !file_from_header {
-                    s.files.push(FileStat { path: header_path(line), ..Default::default() });
+                    s.files.push(DiffFileStat { path: header_path(line), ..Default::default() });
                 } else if line.starts_with(b"+++ ") {
                     if let Some(f) = s.files.last_mut() {
                         let path = header_path(line);
@@ -226,90 +212,50 @@ pub fn summarize(text: &[u8]) -> Option<Summary> {
     (!s.files.is_empty() && (hunks || binary)).then_some(s)
 }
 
-/// # Safety
-/// `text` is NULL or a C string (len 0: empty).
-pub unsafe extern "C" fn diff_summarize(text: *const c_char, len: usize) -> *mut DiffSummary {
-    let text = if len > 0 { cstr(text).unwrap_or_default() } else { &[] };
-    let Some(s) = summarize(text) else { return null_mut() };
-    let files = glib::g_array_new(0, 1, std::mem::size_of::<DiffFileStat>() as u32);
-    for f in &s.files {
-        let cf = DiffFileStat { path: strdup(&f.path), added: f.added, removed: f.removed, binary: f.binary as Gboolean };
-        glib::g_array_append_vals(files, (&cf as *const DiffFileStat).cast(), 1);
-    }
-    let out = glib::g_malloc0(std::mem::size_of::<DiffSummary>()) as *mut DiffSummary;
-    *out = DiffSummary { files, subject: s.subject.as_ref().map_or(null_mut(), |v| strdup(v)), added: s.added, removed: s.removed };
-    out
+fn append(doc: &mut DocWriter, style: c_int, text: &[u8]) {
+    doc.append_styled(style, glib::until_nul(text));
 }
 
-extern "C" {
-    fn g_array_free(array: *mut GArray, free_segment: Gboolean) -> *mut c_char;
-}
-
-/// # Safety
-/// `summary` is NULL or from diff_summarize().
-pub unsafe extern "C" fn diff_summary_free(summary: *mut DiffSummary) {
-    if summary.is_null() {
-        return;
-    }
-    let files = (*summary).files;
-    for i in 0..(*files).len as usize {
-        glib::g_free((*((*files).data as *mut DiffFileStat).add(i)).path.cast());
-    }
-    g_array_free(files, 1);
-    glib::g_free((*summary).subject.cast());
-    glib::g_free(summary.cast());
-}
-
-unsafe fn append(doc: *mut PreviewDoc, style: c_int, text: &[u8]) {
-    let t = CString::new(glib::until_nul(text)).unwrap_or_default();
-    preview_doc_append(doc, style, t.as_ptr());
-}
-
-fn text_width(text: &[u8]) -> u32 {
-    let t = CString::new(glib::until_nul(text)).unwrap_or_default();
-    // SAFETY: t is a C string
-    unsafe { preview_text_width(t.as_ptr()) }
-}
-
-unsafe fn append_counts(doc: *mut PreviewDoc, added: u32, removed: u32) {
+fn append_counts(doc: &mut DocWriter, added: u32, removed: u32) {
     append(doc, STYLE_SUCCESS, format!("+{added}").as_bytes());
     append(doc, STYLE_PLAIN, b" ");
     append(doc, STYLE_ERROR, format!("−{removed}").as_bytes());
 }
 
-unsafe fn append_summary(doc: *mut PreviewDoc, s: &Summary) {
+fn append_summary(doc: &mut DocWriter, s: &DiffSummary) {
     if let Some(subject) = &s.subject {
         append(doc, STYLE_TITLE, subject);
-        pd::append(doc, b"\n");
+        doc.append(b"\n");
     }
-    let start = pd::preview_doc_offset(doc);
+    let start = doc.offset();
     let n = s.files.len() as u32;
     append(doc, STYLE_PLAIN, &glib::printf_u(&ntr("%u file changed, ", "%u files changed, ", n as u64), &[n]));
     append_counts(doc, s.added, s.removed);
-    pd::append(doc, b"\n");
-    pd::preview_doc_add_span(doc, start, pd::preview_doc_offset(doc), STYLE_BOLD);
+    doc.append(b"\n");
+    let end = doc.offset();
+    doc.add_span(start, end, STYLE_BOLD);
     let width = s.files.iter().map(|f| text_width(&f.path)).max().unwrap_or(0).min(60);
     for f in &s.files {
         append(doc, STYLE_PLAIN, b"  ");
         append(doc, STYLE_FILE, &f.path);
         for _ in text_width(&f.path)..width + 2 {
-            pd::append(doc, b" ");
+            doc.append(b" ");
         }
         if f.binary {
             append(doc, STYLE_DIM, b"binary");
         } else {
             append_counts(doc, f.added, f.removed);
         }
-        pd::append(doc, b"\n");
+        doc.append(b"\n");
     }
-    pd::append(doc, b"\n");
+    doc.append(b"\n");
 }
 
-/// # Safety
-/// `doc` is a PreviewDoc; `text` is NULL or a C string.
-pub unsafe extern "C" fn diff_view_append(doc: *mut PreviewDoc, text: *const c_char, len: usize) -> Gboolean {
-    let all = cstr(text).unwrap_or_default();
-    let Some(summary) = summarize(if len > 0 { all } else { &[] }) else { return 0 };
+/// Writes a diff, its summary first; false (nothing written) when it
+/// changes no file
+pub fn diff_view_append(doc: &mut DocWriter, text: &[u8]) -> bool {
+    let all = glib::until_nul(text);
+    let Some(summary) = diff_summarize(all) else { return false };
     append_summary(doc, &summary);
     let mut st = State::default();
     let mut ls = lines(all);
@@ -320,7 +266,7 @@ pub unsafe extern "C" fn diff_view_append(doc: *mut PreviewDoc, text: *const c_c
         let style = match classify(&mut st, line) {
             Line::File => {
                 if i > 0 && !ls[i - 1].is_empty() {
-                    pd::append(doc, b"\n");
+                    doc.append(b"\n");
                 }
                 STYLE_FILE
             }
@@ -333,10 +279,11 @@ pub unsafe extern "C" fn diff_view_append(doc: *mut PreviewDoc, text: *const c_c
             _ => STYLE_PLAIN,
         };
         // Whole-line backgrounds cover the line break too
-        let start = pd::preview_doc_offset(doc);
-        pd::append(doc, line);
-        pd::append(doc, b"\n");
-        pd::preview_doc_add_span(doc, start, pd::preview_doc_offset(doc), style);
+        let start = doc.offset();
+        doc.append(line);
+        doc.append(b"\n");
+        let end = doc.offset();
+        doc.add_span(start, end, style);
     }
-    1
+    true
 }
