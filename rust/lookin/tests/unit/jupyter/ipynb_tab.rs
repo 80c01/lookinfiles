@@ -1,0 +1,517 @@
+//! ipynb_tab (ipynb_tab.rs and ipynb_tab_cells.rs): notebook tabs in a
+//! window made by hand (an AppData with the preview notebook and an editor
+//! panel, hidden while empty; the real editor notebooks place the pages).
+//! Opening (not a notebook, not JSON, empty, the same file again, a name
+//! given), the cells built (prompts, Markdown rendered, the cell with the
+//! focus), shown again after a run, rendered or edited, typed in, inserted;
+//! the tab's keys (Alt+Enter, Alt+Delete, Ctrl+Down, Ctrl+K Ctrl+O); new
+//! notebooks named as Jupyter does; the workspaces; the tagbars; saving and
+//! closing. Needs a display.
+
+use crate::support::display::no_display;
+use crate::support::ipynb_test_tab::{gtk_str, spin, take_calls, IPYNB_TEST_DOC};
+use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
+use gio::ffi as gi;
+use glib::ffi as gl;
+use glib::gobject_ffi as go;
+use gtk4::gdk::ffi as gd;
+use gtk4::ffi as g;
+use lookin::core::app_types::AppData;
+use lookin::editor::editor_notebooks::editor_page_is_movable;
+use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_key, ipynb_doc_cell_source, ipynb_doc_cell_type, ipynb_doc_n_cells, ipynb_doc_set_execution_count};
+use lookin::jupyter::ipynb_tab::*;
+use lookin::jupyter::ipynb_tab_cells::{ipynb_tab_focus_cell, ipynb_tab_insert_cell, ipynb_tab_refresh_cell, ipynb_tab_refresh_time, ipynb_tab_render_cell};
+use lookin::jupyter::ipynb_tab_private::IpynbTab;
+use lookin::jupyter::ipynb_tagbar::ipynb_tagbar_shown;
+use lookin::widgets::dialog::app_dialog_window_overlay_new;
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_uint, c_void};
+use std::path::PathBuf;
+use std::ptr::null_mut;
+
+pub const SUITE: Suite = Suite {
+    name: "ipynb_tab",
+    display: true,
+    cases: &[("open", open), ("cells", cells), ("keys", keys), ("untitled", untitled), ("save", save)],
+    ..Suite::BASE
+};
+
+// IpynbCellType of src/jupyter/ipynb_doc.h
+const IPYNB_CELL_CODE: i32 = 0;
+const IPYNB_CELL_MARKDOWN: i32 = 1;
+
+thread_local! {
+    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static WIN: Cell<*mut g::GtkWidget> = const { Cell::new(null_mut()) };
+    static FOLDER: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+fn app() -> *mut AppData {
+    APP.get()
+}
+
+fn folder() -> PathBuf {
+    FOLDER.with_borrow(|f| f.clone().expect("folder"))
+}
+
+fn is_a(w: *mut c_void, t: glib::ffi::GType) -> bool {
+    // SAFETY: a live instance
+    unsafe { go::g_type_check_instance_is_a(w.cast(), t) != 0 }
+}
+
+/// The notebook holding child as a page, or NULL
+unsafe fn page_notebook(child: *mut g::GtkWidget) -> *mut g::GtkNotebook {
+    unsafe {
+        let parent = g::gtk_widget_get_parent(child);
+        let nb = if parent.is_null() { null_mut() } else { g::gtk_widget_get_ancestor(parent, g::gtk_notebook_get_type()) };
+        if !nb.is_null() && g::gtk_notebook_page_num(nb.cast(), child) >= 0 {
+            nb.cast()
+        } else {
+            null_mut()
+        }
+    }
+}
+
+/// t's page is the current, movable page of nb (the real editor notebooks)
+unsafe fn assert_page_in(t: *mut IpynbTab, nb: *mut g::GtkNotebook) {
+    unsafe {
+        assert!(!nb.is_null());
+        assert!(page_notebook((*t).root) == nb);
+        assert_eq!(g::gtk_notebook_get_current_page(nb), g::gtk_notebook_page_num(nb, (*t).root));
+        assert!(editor_page_is_movable((*t).root) != 0);
+    }
+}
+
+fn assert_calls(expected: &str) {
+    assert_eq!(take_calls(), expected);
+}
+
+fn file_in(name: &str) -> String {
+    folder().join(name).to_str().unwrap().to_string()
+}
+
+fn write_file(name: &str, text: &str) {
+    std::fs::write(file_in(name), text).unwrap();
+}
+
+unsafe fn setup() {
+    setenv("LANGUAGE", "C");
+    FOLDER.set(Some(tmp_dir("test-ipynb-tab-XXXXXX")));
+    write_file("doc.ipynb", IPYNB_TEST_DOC);
+    write_file("bad.ipynb", "{not json");
+    write_file("empty.ipynb", " \n");
+    write_file("text.txt", "text");
+    write_file("notebook.json", IPYNB_TEST_DOC);
+    unsafe {
+        let app = gl::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        APP.set(app);
+        let dir = cstr(folder().to_str().unwrap());
+        (*app).base_dir = gl::g_strdup(dir.as_ptr());
+        (*app).editor_tagbar_width = 180;
+        (*app).num_workspaces = 2;
+        let win = g::gtk_window_new();
+        WIN.set(win);
+        g::gtk_window_set_default_size(win.cast(), 800, 600);
+        (*app).window = win.cast();
+        (*app).notebook = g::gtk_notebook_new();
+        // (its tabs left empty warn under Xvfb: GtkGizmo's min height -3)
+        g::gtk_notebook_set_show_tabs((*app).notebook.cast(), 0);
+        (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
+        g::gtk_widget_set_visible((*app).editor_box, 0);
+        let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
+        g::gtk_box_append(bx.cast(), (*app).notebook);
+        g::gtk_box_append(bx.cast(), (*app).editor_box);
+        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
+        g::gtk_window_present(win.cast());
+    }
+    spin(30);
+}
+
+fn teardown() {
+    // SAFETY: the window of the case
+    unsafe { g::gtk_window_destroy(WIN.get().cast()) };
+    spin(30);
+    take_calls();
+    // (the folder holds files only)
+    let _ = std::fs::remove_dir_all(folder());
+    FOLDER.set(None);
+    // app kept: a timer may still hold it
+}
+
+fn open_file(name: &str, given: Option<&str>, dedicated: bool, expect: bool) -> *mut IpynbTab {
+    let path = cstr(&file_in(name));
+    let given = given.map(cstr);
+    // SAFETY: the case's AppData; C strings
+    let t = unsafe {
+        assert_eq!(ipynb_tab_open(app(), given.as_ref().map_or(std::ptr::null(), |g| g.as_ptr()), path.as_ptr(), dedicated.into()) != 0, expect);
+        ipynb_tab_find(app(), path.as_ptr())
+    };
+    spin(50);
+    t
+}
+
+unsafe fn label_of<'a>(view: *mut g::GtkWidget, key: &std::ffi::CStr) -> Option<&'a str> {
+    unsafe {
+        let label = go::g_object_get_data(view.cast(), key.as_ptr()) as *mut g::GtkWidget;
+        assert!(!label.is_null());
+        gtk_str(g::gtk_label_get_text(label.cast()))
+    }
+}
+
+unsafe fn view_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
+    unsafe {
+        assert!(i < (*(*t).views).len);
+        *(*(*t).views).pdata.add(i as usize) as *mut g::GtkWidget
+    }
+}
+
+unsafe fn rendered_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
+    unsafe { go::g_object_get_data(view_of(t, i).cast(), c"lookin-ipynb-rendered".as_ptr()).cast() }
+}
+
+unsafe fn send_key(w: *mut g::GtkWidget, capture: bool, keyval: i32, mods: gd::GdkModifierType) -> bool {
+    unsafe {
+        let list = g::gtk_widget_observe_controllers(w);
+        let mut ctrl: *mut g::GtkEventController = null_mut();
+        let mut i = 0;
+        while ctrl.is_null() && i < gi::g_list_model_get_n_items(list) {
+            let c = gi::g_list_model_get_item(list, i) as *mut g::GtkEventController;
+            if is_a(c.cast(), g::gtk_event_controller_key_get_type())
+                && (g::gtk_event_controller_get_propagation_phase(c) == g::GTK_PHASE_CAPTURE) == capture
+            {
+                ctrl = c;
+            }
+            go::g_object_unref(c.cast());
+            i += 1;
+        }
+        go::g_object_unref(list.cast());
+        assert!(!ctrl.is_null());
+        let mut taken: gl::gboolean = 0;
+        go::g_signal_emit_by_name(ctrl.cast(), c"key-pressed".as_ptr(), keyval as c_uint, 0 as c_uint, mods, &mut taken as *mut gl::gboolean);
+        taken != 0
+    }
+}
+
+fn label<'a>(w: *mut g::GtkWidget) -> Option<&'a str> {
+    // SAFETY: a live label
+    gtk_str(unsafe { g::gtk_label_get_text(w.cast()) })
+}
+
+fn visible(w: *mut g::GtkWidget) -> bool {
+    // SAFETY: a live widget
+    unsafe { g::gtk_widget_get_visible(w) != 0 }
+}
+
+fn has_class(w: *mut g::GtkWidget, c: &std::ffi::CStr) -> bool {
+    // SAFETY: a live widget
+    unsafe { g::gtk_widget_has_css_class(w, c.as_ptr()) != 0 }
+}
+
+fn has_focus(w: *mut g::GtkWidget) -> bool {
+    // SAFETY: a live widget
+    unsafe { g::gtk_widget_has_focus(w) != 0 }
+}
+
+unsafe fn n_pages(nb: *mut g::GtkWidget) -> i32 {
+    unsafe { g::gtk_notebook_get_n_pages(nb.cast()) }
+}
+
+unsafe fn key_of(t: *mut IpynbTab, i: c_uint) -> *mut c_void {
+    unsafe { ipynb_doc_cell_key((*t).doc.cast(), i) as usize as *mut c_void }
+}
+
+fn open() {
+    if no_display() {
+        return;
+    }
+    // SAFETY: GTK initialized; the AppData and tabs of the case
+    unsafe {
+        setup();
+        let app = app();
+        // Not a notebook (even holding one), not JSON: edited as text
+        open_file("text.txt", None, false, false);
+        open_file("notebook.json", None, false, false);
+        open_file("bad.ipynb", None, false, false);
+        let missing = cstr(&file_in("missing.ipynb"));
+        assert_eq!(ipynb_tab_open(app, std::ptr::null(), missing.as_ptr(), 0), 0);
+        assert_calls("");
+        assert_eq!(n_pages((*app).notebook), 0);
+        // A notebook: its cells, in a page like a file's
+        let t = open_file("doc.ipynb", None, false, true);
+        assert!(!t.is_null());
+        assert_calls("");
+        assert_page_in(t, (*app).notebook.cast()); // the editor panel is hidden
+        assert!(ipynb_tab_of(g::gtk_notebook_get_nth_page((*app).notebook.cast(), 0)) == t);
+        assert_eq!((*(*t).views).len, 4);
+        assert_eq!(label((*t).status), Some("Saved"));
+        assert_eq!(label((*t).info), Some("4 cells"));
+        assert_eq!(label((*t).label_text), Some("doc.ipynb"));
+        let path = file_in("doc.ipynb");
+        assert_eq!(gtk_str(g::gtk_widget_get_tooltip_text((*t).tab_label)), Some(path.as_str()));
+        assert_eq!(borrowed((*t).path), Some(path.as_str()));
+        assert_eq!(borrowed((*t).dir), folder().to_str());
+        assert_eq!(label_of(view_of(t, 1), c"lookin-ipynb-prompt"), Some("In [3]:"));
+        assert_eq!(label_of(view_of(t, 3), c"lookin-ipynb-prompt"), Some("In [ ]:"));
+        assert!(go::g_object_get_data(view_of(t, 0).cast(), c"lookin-ipynb-prompt".as_ptr()).is_null());
+        // Markdown rendered, its source hidden; the first cell current
+        assert!(visible(rendered_of(t, 0)));
+        assert!(!visible(view_of(t, 0)));
+        assert!(rendered_of(t, 1).is_null());
+        assert_eq!((*t).current, 0);
+        assert!(has_class(g::gtk_widget_get_parent(view_of(t, 0)), c"ipynb-current"));
+        assert!(!has_class(g::gtk_widget_get_parent(view_of(t, 1)), c"ipynb-current"));
+        // Opened again: the same tab
+        let p = cstr(&path);
+        assert!(ipynb_tab_open(app, std::ptr::null(), p.as_ptr(), 1) != 0);
+        spin(20);
+        assert_calls("");
+        assert_eq!(n_pages((*app).notebook), 1);
+        // A blank file: a new notebook; the name given, a page of its own
+        let e = open_file("empty.ipynb", Some("Given.ipynb"), true, true);
+        assert!(!e.is_null());
+        assert_calls("");
+        assert_page_in(e, (*app).editor_notebook.cast()); // in the editor panel, then shown
+        assert!(g::gtk_widget_get_parent((*app).editor_notebook) == (*app).editor_box);
+        assert!(visible((*app).editor_box));
+        assert!((*app).editor_dedicated != 0);
+        assert_eq!((*(*e).views).len, 1); // one empty code cell
+        assert_eq!(label((*e).info), Some("1 cell"));
+        assert_eq!(n_pages((*app).notebook), 1);
+        // Another one like a file: now the editor panel shows, there
+        write_file("empty2.ipynb", "");
+        let e2 = open_file("empty2.ipynb", None, false, true);
+        assert_page_in(e2, (*app).editor_notebook.cast());
+        assert_eq!(n_pages((*app).editor_notebook), 2);
+        assert_eq!((*(*app).ipynb_pages).len, 3);
+    }
+    teardown();
+}
+
+fn cells() {
+    if no_display() {
+        return;
+    }
+    // SAFETY: as in open()
+    unsafe {
+        setup();
+        let t = open_file("doc.ipynb", None, false, true);
+        // Shown again after a run: count, running
+        ipynb_doc_set_execution_count((*t).doc.cast(), 3, 7);
+        ipynb_tab_refresh_cell(t, 3);
+        assert_eq!(label_of(view_of(t, 3), c"lookin-ipynb-prompt"), Some("In [7]:"));
+        gl::g_hash_table_add((*t).running.cast(), key_of(t, 3));
+        ipynb_tab_refresh_cell(t, 3);
+        assert_eq!(label_of(view_of(t, 3), c"lookin-ipynb-prompt"), Some("In [*]:"));
+        let time = go::g_object_get_data(view_of(t, 3).cast(), c"lookin-ipynb-time".as_ptr()) as *mut g::GtkWidget;
+        assert!(visible(time));
+        assert_eq!(label(time), Some("waiting"));
+        assert!(has_class(time, c"ipynb-run-waiting"));
+        gl::g_hash_table_remove_all((*t).running.cast());
+        ipynb_tab_refresh_time(t, 3);
+        assert!(!visible(time));
+        assert!(!has_class(time, c"ipynb-run-waiting"));
+        ipynb_tab_refresh_cell(t, 9); // out of range: nothing
+        // Enter on a rendered cell: its source, focused; rendered again
+        assert!(send_key(rendered_of(t, 2), false, gd::GDK_KEY_Return, 0));
+        assert!(visible(view_of(t, 2)));
+        assert!(!visible(rendered_of(t, 2)));
+        assert!(gl::g_hash_table_contains((*t).editing.cast(), key_of(t, 2)) != 0);
+        spin(30);
+        assert!(has_focus(view_of(t, 2)));
+        assert_eq!((*t).current, 2);
+        assert!(!send_key(rendered_of(t, 2), false, gd::GDK_KEY_a, 0));
+        ipynb_tab_render_cell(t, 2);
+        assert!(!visible(view_of(t, 2)));
+        assert!(visible(rendered_of(t, 2)));
+        assert_eq!(gl::g_hash_table_size((*t).editing.cast()), 0);
+        // Typing: the notebook changed
+        let b = g::gtk_text_view_get_buffer(view_of(t, 3).cast());
+        let mut start: g::GtkTextIter = std::mem::zeroed();
+        g::gtk_text_buffer_get_start_iter(b, &mut start);
+        g::gtk_text_buffer_insert(b, &mut start, c"z = 3\n".as_ptr(), -1);
+        assert_eq!(owned(ipynb_doc_cell_source((*t).doc.cast(), 3)).as_deref(), Some("z = 3\nx = 1\ny = 2"));
+        assert!((*t).dirty != 0);
+        assert_eq!(label((*t).status), Some("Modified"));
+        // A cell inserted: built again once idle, the new cell current
+        ipynb_tab_insert_cell(t, 1, IPYNB_CELL_MARKDOWN);
+        assert_eq!(ipynb_doc_n_cells((*t).doc.cast()), 5);
+        assert_ne!((*t).rebuild_source, 0);
+        assert_eq!((*(*t).views).len, 4);
+        spin(60);
+        assert_eq!((*t).rebuild_source, 0);
+        assert_eq!((*(*t).views).len, 5);
+        assert_eq!((*t).current, 1);
+        assert_eq!(label((*t).info), Some("5 cells"));
+        // An empty Markdown cell stays as its source
+        assert!(visible(view_of(t, 1)));
+        assert!(!visible(rendered_of(t, 1)));
+        assert!(has_focus(view_of(t, 1)));
+        // focus_cell: past the last, the last
+        ipynb_tab_focus_cell(t, 99);
+        spin(30);
+        assert!(has_focus(view_of(t, 4)));
+        assert_eq!((*t).current, 4);
+    }
+    teardown();
+}
+
+fn keys() {
+    if no_display() {
+        return;
+    }
+    // SAFETY: as in open()
+    unsafe {
+        setup();
+        let t = open_file("doc.ipynb", None, false, true);
+        ipynb_tab_focus_cell(t, 1);
+        spin(30);
+        // Alt+Enter: a code cell below
+        assert!(send_key((*t).root, true, gd::GDK_KEY_Return, gd::GDK_ALT_MASK));
+        spin(60);
+        assert_eq!((*(*t).views).len, 5);
+        assert_eq!(ipynb_doc_cell_type((*t).doc.cast(), 2), IPYNB_CELL_CODE);
+        assert_eq!((*t).current, 2);
+        // Alt+Shift+Enter: above
+        assert!(send_key((*t).root, true, gd::GDK_KEY_KP_Enter, gd::GDK_ALT_MASK | gd::GDK_SHIFT_MASK));
+        spin(60);
+        assert_eq!((*(*t).views).len, 6);
+        assert_eq!((*t).current, 2);
+        // Alt+Delete: the cell goes
+        assert!(send_key((*t).root, true, gd::GDK_KEY_Delete, gd::GDK_ALT_MASK));
+        spin(60);
+        assert_eq!((*(*t).views).len, 5);
+        // Ctrl+Down: the next cell
+        ipynb_tab_focus_cell(t, 0);
+        spin(30);
+        assert!(send_key((*t).root, true, gd::GDK_KEY_Down, gd::GDK_CONTROL_MASK));
+        spin(30);
+        assert_eq!((*t).current, 1);
+        // Ctrl+K Ctrl+O: the headings; Ctrl+K then another key: that key
+        assert_eq!(ipynb_tagbar_shown(t), 0);
+        assert!(send_key((*t).root, true, gd::GDK_KEY_k, gd::GDK_CONTROL_MASK));
+        assert!((*t).chord_k != 0);
+        assert!(send_key((*t).root, true, gd::GDK_KEY_O, gd::GDK_CONTROL_MASK));
+        assert_eq!((*t).chord_k, 0);
+        assert!(ipynb_tagbar_shown(t) != 0);
+        assert!(send_key((*t).root, true, gd::GDK_KEY_K, gd::GDK_CONTROL_MASK));
+        assert!(!send_key((*t).root, true, gd::GDK_KEY_x, 0));
+        assert_eq!((*t).chord_k, 0);
+        assert!(ipynb_tagbar_shown(t) != 0);
+        // Other keys go on; a closed tab takes none
+        assert!(!send_key((*t).root, true, gd::GDK_KEY_a, gd::GDK_ALT_MASK));
+        (*t).closed = 1;
+        assert!(!send_key((*t).root, true, gd::GDK_KEY_Return, gd::GDK_ALT_MASK));
+        (*t).closed = 0;
+    }
+    teardown();
+}
+
+unsafe fn tab_at(nb: *mut g::GtkNotebook, i: i32) -> *mut IpynbTab {
+    unsafe { ipynb_tab_of(g::gtk_notebook_get_nth_page(nb, i)) }
+}
+
+fn untitled() {
+    if no_display() {
+        return;
+    }
+    // SAFETY: as in open()
+    unsafe {
+        setup();
+        let app = app();
+        let nb: *mut g::GtkNotebook = (*app).notebook.cast();
+        ipynb_tab_new_untitled(app, nb);
+        ipynb_tab_new_untitled(app, nb);
+        write_file("Untitled2.ipynb", "");
+        ipynb_tab_new_untitled(app, nb);
+        spin(30);
+        assert_calls("");
+        assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
+        let names = ["Untitled.ipynb", "Untitled1.ipynb", "Untitled3.ipynb"];
+        for (i, name) in names.iter().enumerate() {
+            let u = tab_at(nb, i as i32);
+            assert_eq!(borrowed((*u).name), Some(*name));
+            assert!(editor_page_is_movable((*u).root) != 0);
+        }
+        assert_eq!(g::gtk_notebook_get_current_page(nb), 2);
+        assert!(!visible((*app).editor_box)); // the preview notebook's: no panel
+        let t = tab_at(nb, 0);
+        assert!((*t).path.is_null());
+        assert_eq!(borrowed((*t).dir), folder().to_str());
+        assert_eq!(label((*t).status), Some("Not saved yet (Ctrl+S to choose a file)"));
+        assert!(g::gtk_widget_get_tooltip_text((*t).tab_label).is_null());
+        assert_eq!((*(*t).views).len, 1);
+        // Workspaces: the tabs kept while another shows
+        let ws = std::ptr::addr_of_mut!((*app).workspaces[0]);
+        ipynb_tab_workspace_hidden(app, ws);
+        assert_eq!(g::gtk_notebook_get_n_pages(nb), 0);
+        assert_eq!((*(*ws).ipynb_pages).len, 3);
+        assert!(ipynb_tab_of(*(*(*ws).ipynb_pages).pdata as *mut g::GtkWidget) == t);
+        ipynb_tab_workspace_shown(app, ws);
+        assert!((*ws).ipynb_pages.is_null());
+        assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
+        assert!(tab_at(nb, 0) == t);
+        // The tagbars
+        ipynb_tab_set_tagbar_shown(app, 1);
+        assert!(ipynb_tagbar_shown(t) != 0);
+        assert!(!ipynb_tab_tagbar_list((*t).root).is_null());
+        assert!(ipynb_tab_tagbar_list((*app).notebook).is_null());
+        ipynb_tab_set_tagbar_shown(app, 0);
+        assert_eq!(ipynb_tagbar_shown(t), 0);
+        // Closing the page shown (nothing to save)
+        g::gtk_notebook_set_current_page(nb, 1);
+        spin(30);
+        assert!(ipynb_tab_close_shown(app) != 0);
+        assert_calls("");
+        assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
+        assert_eq!(borrowed((*tab_at(nb, 0)).name), Some("Untitled.ipynb"));
+        assert_eq!(borrowed((*tab_at(nb, 1)).name), Some("Untitled3.ipynb"));
+        assert_eq!((*(*app).ipynb_pages).len, 2);
+        // A workspace removed: its tabs go
+        ipynb_tab_workspace_removed(app, ws);
+        assert_eq!(g::gtk_notebook_get_n_pages(nb), 0);
+        assert!((*ws).ipynb_pages.is_null());
+        spin(30);
+        assert_eq!((*(*app).ipynb_pages).len, 0);
+        assert_eq!(ipynb_tab_close_shown(app), 0);
+    }
+    teardown();
+}
+
+fn save() {
+    if no_display() {
+        return;
+    }
+    // SAFETY: as in open()
+    unsafe {
+        setup();
+        let app = app();
+        let t = open_file("doc.ipynb", None, false, true);
+        assert_calls("");
+        assert_page_in(t, (*app).notebook.cast());
+        // No focus in a tab: not this one's Ctrl+S
+        g::gtk_root_set_focus(WIN.get().cast(), null_mut());
+        assert_eq!(ipynb_tab_save_focused(app), 0);
+        let b = g::gtk_text_view_get_buffer(view_of(t, 3).cast());
+        g::gtk_text_buffer_set_text(b, c"saved = 1".as_ptr(), -1);
+        assert!((*t).dirty != 0);
+        g::gtk_widget_grab_focus(view_of(t, 3));
+        spin(30);
+        assert!(ipynb_tab_save_focused(app) != 0);
+        assert_eq!((*t).dirty, 0);
+        assert_eq!(label((*t).status), Some("Saved"));
+        let path = file_in("doc.ipynb");
+        assert!(std::fs::read_to_string(&path).unwrap().contains("saved = 1"));
+        // save_all: every tab's changes
+        g::gtk_text_buffer_set_text(b, c"again = 2".as_ptr(), -1);
+        ipynb_tab_save_all(app);
+        assert_eq!((*t).dirty, 0);
+        assert!(std::fs::read_to_string(&path).unwrap().contains("again = 2"));
+        // Closed with the focus in it: gone, found no more
+        assert!(ipynb_tab_close_shown(app) != 0);
+        assert_calls("");
+        let p = cstr(&path);
+        assert!(ipynb_tab_find(app, p.as_ptr()).is_null());
+        assert_eq!(n_pages((*app).notebook), 0);
+    }
+    teardown();
+}
