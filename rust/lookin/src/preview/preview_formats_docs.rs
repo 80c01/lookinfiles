@@ -578,7 +578,13 @@ pub(super) unsafe fn build_document(input: &PreviewInput, _cancellable: *mut c_v
         return odt_reader::odt_file_pages(input.path, input.name, size.ptr(), MAX_TEXT, input.zoom, error);
     }
     // The text view (m)
-    new_source_take(SOURCE_HTML, odf::odf_file_to_html(input.path, MAX_TEXT, error))
+    match odf::odf_file_to_html(glib::cstr(input.path).unwrap_or_default(), MAX_TEXT) {
+        Ok(html) => new_source_take(SOURCE_HTML, glib::strdup(&html)),
+        Err(e) => {
+            glib::set_gerror(error, e);
+            null_mut()
+        }
+    }
 }
 
 // --- Binary formats read whole ---

@@ -351,10 +351,11 @@ impl MarkupHandler for SharedStrings {
         MarkupFlow::Go
     }
 
-    fn text(&mut self, text: &[u8], _: &[u8]) {
+    fn text(&mut self, text: &[u8], _: &[u8]) -> MarkupFlow {
         if self.in_si && self.in_t && !self.in_rph {
             self.text.extend_from_slice(text);
         }
+        MarkupFlow::Go
     }
 }
 
@@ -466,10 +467,11 @@ impl MarkupHandler for SheetParse<'_> {
         MarkupFlow::Go
     }
 
-    fn text(&mut self, text: &[u8], _: &[u8]) {
+    fn text(&mut self, text: &[u8], _: &[u8]) -> MarkupFlow {
         if self.in_value {
             self.value.extend_from_slice(text);
         }
+        MarkupFlow::Go
     }
 }
 
@@ -636,10 +638,11 @@ impl MarkupHandler for OdsParse {
         MarkupFlow::Go
     }
 
-    fn text(&mut self, text: &[u8], _: &[u8]) {
+    fn text(&mut self, text: &[u8], _: &[u8]) -> MarkupFlow {
         if self.in_table && self.in_cell {
             self.text.extend_from_slice(text);
         }
+        MarkupFlow::Go
     }
 }
 

@@ -1,18 +1,17 @@
 //! OpenDocument text documents (.odt) converted to simple HTML
 //! (office/odf.rs)
 
-use crate::formats::zip_reader::{zip_reader_free, zip_reader_has, zip_reader_open, zip_reader_read, ZipReader};
-use crate::formats::zip_xml::{zip_xml_attr, zip_xml_parse, zip_xml_resolve, zip_xml_stop};
+#![forbid(unsafe_code)]
+
+use crate::formats::zip_reader::ZipReader;
+use crate::formats::zip_xml::{xml_attr, xml_resolve, zip_xml_read};
 use crate::gettext::tr;
-use crate::glib::{self, cstr, cstring, strdup, GMarkupParser};
+use crate::glib::{self, MarkupFlow, MarkupHandler};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::null_mut;
+use std::ffi::c_int;
 
 const MAX_PART: usize = 64 * 1024 * 1024;
 const MAX_IMAGE: usize = 4 * 1024 * 1024;
-// GIOErrorEnum
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
 const STYLE_BOLD: u32 = 1 << 0;
 const STYLE_ITALIC: u32 = 1 << 1;
@@ -22,19 +21,8 @@ const STYLE_STRIKE: u32 = 1 << 3;
 const STYLE_BOLD_SET: u32 = 1 << 4;
 const STYLE_ITALIC_SET: u32 = 1 << 5;
 
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_markup_escape_text(text: *const c_char, len: isize) -> *mut c_char;
-    fn g_markup_parse_context_get_element(ctx: *mut c_void) -> *const c_char;
-    fn g_base64_encode(data: *const u8, len: usize) -> *mut c_char;
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-}
-
 fn escape(text: &[u8]) -> Vec<u8> {
-    // SAFETY: text holds text.len() bytes; GLib returns a new string
-    unsafe { glib::take(g_markup_escape_text(text.as_ptr().cast(), text.len() as isize)) }.unwrap_or_default()
+    glib::markup_escape(text)
 }
 
 /// atoi() of glibc: (int)strtol(s, NULL, 10)
@@ -53,8 +41,9 @@ fn atoi(s: &[u8]) -> c_int {
     v as c_int
 }
 
-unsafe fn attr<'a>(names: *mut *const c_char, values: *mut *const c_char, name: &CStr) -> Option<&'a [u8]> {
-    cstr(zip_xml_attr(names.cast(), values.cast(), name.as_ptr()))
+/// The attribute whose local name is name
+fn attr<'a>(attrs: &[(&'a [u8], &'a [u8])], name: &[u8]) -> Option<&'a [u8]> {
+    xml_attr(attrs, name)
 }
 
 // --- Styles ---
@@ -75,48 +64,64 @@ struct StylesParse {
     current_list: Option<Vec<u8>>,
 }
 
-unsafe extern "C" fn styles_start(_ctx: *mut c_void, name: *const c_char, names: *mut *const c_char, values: *mut *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let p = &mut *(data as *mut StylesParse);
-    let name = cstr(name).unwrap_or_default();
+impl MarkupHandler for StylesParse {
+    fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
+        self.start_element(name, attrs);
+        MarkupFlow::Go
+    }
+
+    fn end(&mut self, name: &[u8]) -> MarkupFlow {
+        match name {
+            b"style:style" => self.current = None,
+            b"text:list-style" => self.current_list = None,
+            _ => {}
+        }
+        MarkupFlow::Go
+    }
+}
+
+impl StylesParse {
+    fn start_element(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) {
+    let p = self;
     match name {
         b"style:style" => {
-            let Some(sname) = attr(names, values, c"name") else { return };
-            let mut heading = attr(names, values, c"default-outline-level").map_or(0, atoi);
+            let Some(sname) = attr(attrs, b"name") else { return };
+            let mut heading = attr(attrs, b"default-outline-level").map_or(0, atoi);
             // Built-in names: "Title", "Subtitle", "Heading_20_1"
             if sname == b"Title" {
                 heading = 1;
             } else if sname == b"Subtitle" {
                 heading = 2;
             }
-            let s = OdfStyle { flags: 0, parent: attr(names, values, c"parent-style-name").map(<[u8]>::to_vec), heading };
+            let s = OdfStyle { flags: 0, parent: attr(attrs, b"parent-style-name").map(<[u8]>::to_vec), heading };
             p.styles.insert(sname.to_vec(), s);
             p.current = Some(sname.to_vec());
         }
         b"style:text-properties" => {
             let Some(cur) = p.current.as_ref().and_then(|c| p.styles.get_mut(c)) else { return };
-            if let Some(weight) = attr(names, values, c"font-weight") {
+            if let Some(weight) = attr(attrs, b"font-weight") {
                 cur.flags |= STYLE_BOLD_SET;
                 if weight == b"bold" || atoi(weight) >= 600 {
                     cur.flags |= STYLE_BOLD;
                 }
             }
-            if let Some(style) = attr(names, values, c"font-style") {
+            if let Some(style) = attr(attrs, b"font-style") {
                 cur.flags |= STYLE_ITALIC_SET;
                 if style == b"italic" || style == b"oblique" {
                     cur.flags |= STYLE_ITALIC;
                 }
             }
-            if attr(names, values, c"text-underline-style").is_some_and(|u| u != b"none") {
+            if attr(attrs, b"text-underline-style").is_some_and(|u| u != b"none") {
                 cur.flags |= STYLE_UNDERLINE;
             }
-            if attr(names, values, c"text-line-through-style").is_some_and(|s| s != b"none") {
+            if attr(attrs, b"text-line-through-style").is_some_and(|s| s != b"none") {
                 cur.flags |= STYLE_STRIKE;
             }
         }
-        b"text:list-style" => p.current_list = attr(names, values, c"name").map(<[u8]>::to_vec),
+        b"text:list-style" => p.current_list = attr(attrs, b"name").map(<[u8]>::to_vec),
         b"text:list-level-style-number" => {
             if let Some(list) = &p.current_list {
-                let level = attr(names, values, c"level");
+                let level = attr(attrs, b"level");
                 if level.map_or(true, |l| l == b"1") {
                     p.numbered.insert(list.clone());
                 }
@@ -124,18 +129,8 @@ unsafe extern "C" fn styles_start(_ctx: *mut c_void, name: *const c_char, names:
         }
         _ => {}
     }
-}
-
-unsafe extern "C" fn styles_end(_ctx: *mut c_void, name: *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let p = &mut *(data as *mut StylesParse);
-    match cstr(name).unwrap_or_default() {
-        b"style:style" => p.current = None,
-        b"text:list-style" => p.current_list = None,
-        _ => {}
     }
 }
-
-static STYLES_PARSER: GMarkupParser = GMarkupParser { start_element: Some(styles_start), end_element: Some(styles_end), ..GMarkupParser::NONE };
 
 /// Flags of a style with its parents' (a child's explicit setting wins)
 fn resolve_flags(styles: &HashMap<Vec<u8>, OdfStyle>, name: Option<&[u8]>, mut heading: Option<&mut c_int>) -> u32 {
@@ -165,7 +160,7 @@ fn resolve_flags(styles: &HashMap<Vec<u8>, OdfStyle>, name: Option<&[u8]>, mut h
 // --- Body ---
 
 struct BodyParse<'a> {
-    zip: *mut ZipReader,
+    zip: &'a ZipReader,
     styles: &'a StylesParse,
     out: Vec<u8>,
     max_text: usize,
@@ -212,20 +207,16 @@ impl BodyParse<'_> {
         self.push(format!("</h{n}>\n").as_bytes());
     }
 
-    unsafe fn append_image(&mut self, href: Option<&[u8]>) {
+    fn append_image(&mut self, href: Option<&[u8]>) {
         let Some(href) = href else { return };
         if href.windows(3).any(|w| w == b"://") {
             return;
         }
-        let part = glib::take(zip_xml_resolve(c"".as_ptr(), cstring(href).as_ptr())).unwrap_or_default();
-        let bytes = zip_reader_read(self.zip, cstring(&part).as_ptr(), MAX_IMAGE, null_mut());
-        if bytes.is_null() {
+        let part = xml_resolve(b"", glib::until_nul(href));
+        let Ok(data) = self.zip.read(glib::until_nul(&part), MAX_IMAGE) else {
             return;
-        }
-        let mut len = 0;
-        let data = g_bytes_get_data(bytes, &mut len) as *const u8;
-        let b64 = glib::take(g_base64_encode(data, len)).unwrap_or_default();
-        g_bytes_unref(bytes);
+        };
+        let b64 = glib::base64_encode(&data);
         self.out.extend(format!("<img src=\"data:{};base64,", image_mime(&part)).bytes());
         self.out.extend_from_slice(&b64);
         self.out.extend_from_slice(b"\">");
@@ -243,20 +234,51 @@ fn image_mime(path: &[u8]) -> &'static str {
     }
 }
 
-unsafe extern "C" fn body_start(_ctx: *mut c_void, name: *const c_char, names: *mut *const c_char, values: *mut *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let b = &mut *(data as *mut BodyParse);
+impl MarkupHandler for BodyParse<'_> {
+    fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
+        self.start_element(name, attrs);
+        MarkupFlow::Go
+    }
+
+    fn end(&mut self, name: &[u8]) -> MarkupFlow {
+        self.end_element(name);
+        MarkupFlow::Go
+    }
+
+    fn text(&mut self, text: &[u8], element: &[u8]) -> MarkupFlow {
+        let b = self;
+        // Text between elements of the body is not content (formatting whitespace)
+        if b.skip > 0 || b.truncated || !element.starts_with(b"text:") {
+            return MarkupFlow::Go;
+        }
+        b.out.extend(escape(text));
+        b.text_len += text.len();
+        if b.text_len > b.max_text {
+            b.truncated = true;
+            // Close what is open so the HTML stays balanced
+            while !b.closers.is_empty() {
+                b.pop();
+            }
+            return MarkupFlow::Stop;
+        }
+        MarkupFlow::Go
+    }
+}
+
+impl BodyParse<'_> {
+    fn start_element(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) {
+    let b = self;
     if b.skip > 0 || b.truncated {
         b.skip += (b.skip > 0) as c_int;
         return;
     }
-    let name = cstr(name).unwrap_or_default();
     if matches!(name, b"text:note" | b"office:annotation" | b"text:tracked-changes" | b"presentation:notes" | b"text:sequence-decls" | b"office:forms") {
         b.skip = 1;
         return;
     }
-    let style = attr(names, values, c"style-name");
+    let style = attr(attrs, b"style-name");
     match name {
-        b"text:h" => b.heading(attr(names, values, c"outline-level").map_or(1, atoi)),
+        b"text:h" => b.heading(attr(attrs, b"outline-level").map_or(1, atoi)),
         b"text:p" => {
             let mut heading = 0;
             let flags = resolve_flags(&b.styles.styles, style, Some(&mut heading));
@@ -277,7 +299,7 @@ unsafe extern "C" fn body_start(_ctx: *mut c_void, name: *const c_char, names: *
             b.closers.push(closer);
         }
         b"text:a" => {
-            let href = attr(names, values, c"href").unwrap_or_default();
+            let href = attr(attrs, b"href").unwrap_or_default();
             b.out.extend_from_slice(b"<a href=\"");
             b.out.extend(escape(href));
             b.out.extend_from_slice(b"\">");
@@ -319,11 +341,11 @@ unsafe extern "C" fn body_start(_ctx: *mut c_void, name: *const c_char, names: *
             b.cell_depth += 1;
         }
         b"draw:image" => {
-            b.append_image(attr(names, values, c"href"));
+            b.append_image(attr(attrs, b"href"));
             b.push(b"");
         }
         b"text:s" => {
-            let n = attr(names, values, c"c").map_or(1, |c| atoi(c).min(100));
+            let n = attr(attrs, b"c").map_or(1, |c| atoi(c).min(100));
             for _ in 0..n {
                 b.out.extend_from_slice(b"&#160;");
             }
@@ -339,10 +361,10 @@ unsafe extern "C" fn body_start(_ctx: *mut c_void, name: *const c_char, names: *
         }
         _ => b.push(b""),
     }
-}
+    }
 
-unsafe extern "C" fn body_end(_ctx: *mut c_void, name: *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let b = &mut *(data as *mut BodyParse);
+    fn end_element(&mut self, name: &[u8]) {
+    let b = self;
     if b.skip > 0 {
         b.skip -= 1;
         return;
@@ -350,7 +372,7 @@ unsafe extern "C" fn body_end(_ctx: *mut c_void, name: *const c_char, data: *mut
     if b.truncated {
         return;
     }
-    match cstr(name).unwrap_or_default() {
+    match name {
         b"text:list" if !b.list_closers.is_empty() => {
             if let Some(closer) = b.list_closers.pop() {
                 b.out.extend_from_slice(closer.as_bytes());
@@ -362,30 +384,8 @@ unsafe extern "C" fn body_end(_ctx: *mut c_void, name: *const c_char, data: *mut
         _ => {}
     }
     b.pop();
-}
-
-unsafe extern "C" fn body_text(ctx: *mut c_void, text: *const c_char, len: usize, data: *mut c_void, error: *mut *mut c_void) {
-    let b = &mut *(data as *mut BodyParse);
-    if b.skip > 0 || b.truncated {
-        return;
-    }
-    // Text between elements of the body is not content (formatting whitespace)
-    if !cstr(g_markup_parse_context_get_element(ctx)).is_some_and(|e| e.starts_with(b"text:")) {
-        return;
-    }
-    b.out.extend(escape(std::slice::from_raw_parts(text.cast(), len)));
-    b.text_len += len;
-    if b.text_len > b.max_text {
-        b.truncated = true;
-        // Close what is open so the HTML stays balanced
-        while !b.closers.is_empty() {
-            b.pop();
-        }
-        zip_xml_stop(error);
     }
 }
-
-static BODY_PARSER: GMarkupParser = GMarkupParser { start_element: Some(body_start), end_element: Some(body_end), text: Some(body_text), ..GMarkupParser::NONE };
 
 // --- Metadata ---
 
@@ -397,78 +397,66 @@ struct MetaParse {
     current: u8,
 }
 
-unsafe extern "C" fn meta_start(_ctx: *mut c_void, name: *const c_char, _names: *mut *const c_char, _values: *mut *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let m = &mut *(data as *mut MetaParse);
-    let name = cstr(name).unwrap_or_default();
-    if name == b"dc:title" {
-        m.current = 1;
-    } else if name == b"dc:creator" || (name == b"meta:initial-creator" && m.creator.is_empty()) {
-        m.creator.clear();
-        m.current = 2;
+impl MarkupHandler for MetaParse {
+    fn start(&mut self, name: &[u8], _attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
+        if name == b"dc:title" {
+            self.current = 1;
+        } else if name == b"dc:creator" || (name == b"meta:initial-creator" && self.creator.is_empty()) {
+            self.creator.clear();
+            self.current = 2;
+        }
+        MarkupFlow::Go
+    }
+
+    fn end(&mut self, _name: &[u8]) -> MarkupFlow {
+        self.current = 0;
+        MarkupFlow::Go
+    }
+
+    fn text(&mut self, text: &[u8], _element: &[u8]) -> MarkupFlow {
+        match self.current {
+            1 => self.title.extend_from_slice(text),
+            2 => self.creator.extend_from_slice(text),
+            _ => {}
+        }
+        MarkupFlow::Go
     }
 }
 
-unsafe extern "C" fn meta_end(_ctx: *mut c_void, _name: *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    (*(data as *mut MetaParse)).current = 0;
-}
-
-unsafe extern "C" fn meta_text(_ctx: *mut c_void, text: *const c_char, len: usize, data: *mut c_void, _error: *mut *mut c_void) {
-    let m = &mut *(data as *mut MetaParse);
-    let text = std::slice::from_raw_parts(text.cast(), len);
-    match m.current {
-        1 => m.title.extend_from_slice(text),
-        2 => m.creator.extend_from_slice(text),
-        _ => {}
-    }
-}
-
-static META_PARSER: GMarkupParser = GMarkupParser { start_element: Some(meta_start), end_element: Some(meta_end), text: Some(meta_text), ..GMarkupParser::NONE };
-
-/// # Safety
-/// `path` is a C string; `error` NULL or a GError location.
-pub unsafe extern "C" fn odf_file_to_html(path: *const c_char, max_text: usize, error: *mut *mut c_void) -> *mut c_char {
-    let zip = zip_reader_open(path, error);
-    if zip.is_null() {
-        return null_mut();
-    }
-    if zip_reader_has(zip, c"content.xml".as_ptr()) == 0 {
-        zip_reader_free(zip);
-        g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, tr("not an OpenDocument file (no content.xml)").as_ptr());
-        return null_mut();
+/// The document at path as HTML: its text up to max_text bytes
+pub fn odf_file_to_html(path: &[u8], max_text: usize) -> Result<Vec<u8>, ::glib::Error> {
+    let zip = ZipReader::open(path)?;
+    if !zip.has(b"content.xml") {
+        return Err(glib::io_error(::gio::IOErrorEnum::InvalidData, tr("not an OpenDocument file (no content.xml)").as_bytes()));
     }
     let mut sp = StylesParse::default();
-    let spp = (&mut sp as *mut StylesParse).cast();
-    zip_xml_parse(zip.cast(), c"styles.xml".as_ptr(), MAX_PART, 1, &STYLES_PARSER, spp, null_mut());
+    let _ = zip_xml_read(&zip, b"styles.xml", MAX_PART, true, &mut sp);
     // Automatic styles of content.xml override the named ones
-    zip_xml_parse(zip.cast(), c"content.xml".as_ptr(), MAX_PART, 0, &STYLES_PARSER, spp, null_mut());
-    let mut b = BodyParse { zip, styles: &sp, out: Vec::new(), max_text, text_len: 0, truncated: false, skip: 0, closers: Vec::new(), list_depth: 0, list_closers: Vec::new(), in_header_rows: false, cell_depth: 0 };
-    let mut html = null_mut();
-    if zip_xml_parse(zip.cast(), c"content.xml".as_ptr(), MAX_PART, 0, &BODY_PARSER, (&mut b as *mut BodyParse).cast(), error) != 0 {
-        let mut m = MetaParse::default();
-        zip_xml_parse(zip.cast(), c"meta.xml".as_ptr(), 1024 * 1024, 1, &META_PARSER, (&mut m as *mut MetaParse).cast(), null_mut());
-        let mut doc = b"<html><head>".to_vec();
-        let title = glib::strip(glib::until_nul(&m.title));
-        let creator = glib::strip(glib::until_nul(&m.creator));
-        if !title.is_empty() {
-            doc.extend_from_slice(b"<title>");
-            doc.extend(escape(title));
-            doc.extend_from_slice(b"</title>");
-        }
-        if !creator.is_empty() {
-            doc.extend_from_slice(b"<meta name=\"author\" content=\"");
-            doc.extend(escape(creator));
-            doc.extend_from_slice(b"\">");
-        }
-        doc.extend_from_slice(b"</head><body>\n");
-        doc.extend_from_slice(&b.out);
-        if b.truncated {
-            doc.extend_from_slice(b"<hr>\n<p><i>");
-            doc.extend_from_slice(tr("Document truncated: only the beginning is shown.").to_bytes());
-            doc.extend_from_slice(b"</i></p>\n");
-        }
-        doc.extend_from_slice(b"</body></html>\n");
-        html = strdup(&doc);
+    let _ = zip_xml_read(&zip, b"content.xml", MAX_PART, false, &mut sp);
+    let mut b = BodyParse { zip: &zip, styles: &sp, out: Vec::new(), max_text, text_len: 0, truncated: false, skip: 0, closers: Vec::new(), list_depth: 0, list_closers: Vec::new(), in_header_rows: false, cell_depth: 0 };
+    zip_xml_read(&zip, b"content.xml", MAX_PART, false, &mut b)?;
+    let mut m = MetaParse::default();
+    let _ = zip_xml_read(&zip, b"meta.xml", 1024 * 1024, true, &mut m);
+    let mut doc = b"<html><head>".to_vec();
+    let title = glib::strip(glib::until_nul(&m.title));
+    let creator = glib::strip(glib::until_nul(&m.creator));
+    if !title.is_empty() {
+        doc.extend_from_slice(b"<title>");
+        doc.extend(escape(title));
+        doc.extend_from_slice(b"</title>");
     }
-    zip_reader_free(zip);
-    html
+    if !creator.is_empty() {
+        doc.extend_from_slice(b"<meta name=\"author\" content=\"");
+        doc.extend(escape(creator));
+        doc.extend_from_slice(b"\">");
+    }
+    doc.extend_from_slice(b"</head><body>\n");
+    doc.extend_from_slice(glib::until_nul(&b.out));
+    if b.truncated {
+        doc.extend_from_slice(b"<hr>\n<p><i>");
+        doc.extend_from_slice(tr("Document truncated: only the beginning is shown.").to_bytes());
+        doc.extend_from_slice(b"</i></p>\n");
+    }
+    doc.extend_from_slice(b"</body></html>\n");
+    Ok(glib::until_nul(&doc).to_vec())
 }

@@ -1190,7 +1190,9 @@ pub trait MarkupHandler {
         MarkupFlow::Go
     }
     /// Text inside `element` (the innermost open one, "" at the top)
-    fn text(&mut self, _text: &[u8], _element: &[u8]) {}
+    fn text(&mut self, _text: &[u8], _element: &[u8]) -> MarkupFlow {
+        MarkupFlow::Go
+    }
 }
 
 /// The handler of a parse, behind a thin pointer
@@ -1236,7 +1238,7 @@ unsafe extern "C" fn markup_end(_: *mut c_void, name: *const c_char, data: *mut 
     markup_stop(d.handler.end(CStr::from_ptr(name).to_bytes()), error);
 }
 
-unsafe extern "C" fn markup_text(ctx: *mut c_void, text: *const c_char, len: usize, data: *mut c_void, _: *mut *mut c_void) {
+unsafe extern "C" fn markup_text(ctx: *mut c_void, text: *const c_char, len: usize, data: *mut c_void, error: *mut *mut c_void) {
     extern "C" {
         fn g_markup_parse_context_get_element(ctx: *mut c_void) -> *const c_char;
     }
@@ -1245,7 +1247,7 @@ unsafe extern "C" fn markup_text(ctx: *mut c_void, text: *const c_char, len: usi
     let text = if len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
     let element = cstr(g_markup_parse_context_get_element(ctx)).unwrap_or_default();
     let d = &mut *data.cast::<MarkupData>();
-    d.handler.text(text, element);
+    markup_stop(d.handler.text(text, element), error);
 }
 
 static MARKUP_PARSER: GMarkupParser = GMarkupParser { start_element: Some(markup_start), end_element: Some(markup_end), text: Some(markup_text), ..GMarkupParser::NONE };
