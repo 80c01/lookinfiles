@@ -7,6 +7,7 @@ pub mod app;
 pub mod canvas_page_test;
 pub mod display;
 pub mod fake_volumes;
+pub mod text;
 pub mod garray;
 pub mod preview_doc;
 pub mod md_out;
