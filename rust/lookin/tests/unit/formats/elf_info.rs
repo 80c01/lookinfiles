@@ -2,12 +2,9 @@
 //! exported symbols). Synthetic files are built in memory; the test binary
 //! itself and an object file of the build are read too.
 
-use crate::support::garray::{ptr_len, ptr_str};
-use crate::support::{borrowed, cstr, owned, skip, Suite};
-use glib::ffi::{g_free, GPtrArray};
-use lookin::formats::elf_info::{elf_info_format, elf_info_free, elf_info_is_elf, elf_info_machine_name, elf_info_read_data, elf_info_read_file, elf_info_type_name, ElfInfo};
-use std::ffi::{c_char, c_uint};
-use std::ptr::null_mut;
+use crate::support::utf8::utf8;
+use crate::support::{skip, Suite};
+use lookin::formats::elf_info::{elf_info_format, elf_info_is_elf, elf_info_machine_name, elf_info_read_data, elf_info_read_file, elf_info_type_name, ElfInfo};
 
 pub const SUITE: Suite = Suite {
     name: "elf_info",
@@ -27,29 +24,6 @@ pub const SUITE: Suite = Suite {
     ],
     ..Suite::BASE
 };
-
-/// ElfInfo of formats/elf_info.rs (the Rust keeps its fields private)
-#[repr(C)]
-struct ElfInfoC {
-    is_64: i32,
-    big_endian: i32,
-    type_: u16,
-    machine: u16,
-    osabi: u8,
-    entry: u64,
-    n_sections: c_uint,
-    interpreter: *mut c_char,
-    has_dynamic: i32,
-    soname: *mut c_char,
-    rpath: *mut c_char,
-    runpath: *mut c_char,
-    needed: *mut GPtrArray,
-    has_symtab: i32,
-    has_debug: i32,
-    build_id: *mut c_char,
-    n_exported: c_uint,
-    exported: *mut GPtrArray,
-}
 
 // --- Minimal ELF writer ---------------------------------------------------
 
@@ -318,95 +292,80 @@ fn pie_spec() -> ElfSpec {
     }
 }
 
-/// An ElfInfo, freed with it
-struct Info(*mut ElfInfo);
-
-impl Drop for Info {
-    fn drop(&mut self) {
-        // SAFETY: NULL or an ElfInfo of ours, freed once
-        unsafe { elf_info_free(self.0) };
-    }
-}
+/// A read: the details, or why there are none
+struct Info(Result<ElfInfo, Vec<u8>>);
 
 impl Info {
-    fn get(&self) -> &ElfInfoC {
-        assert!(!self.0.is_null());
-        // SAFETY: a live ElfInfo, of the header's layout
-        unsafe { &*(self.0 as *const ElfInfoC) }
+    fn ok(&self) -> bool {
+        self.0.is_ok()
     }
-    fn get_mut(&mut self) -> &mut ElfInfoC {
-        assert!(!self.0.is_null());
-        // SAFETY: as above, owned by this wrapper
-        unsafe { &mut *(self.0 as *mut ElfInfoC) }
+    fn get(&self) -> &ElfInfo {
+        self.0.as_ref().expect("ELF details")
+    }
+    fn get_mut(&mut self) -> &mut ElfInfo {
+        self.0.as_mut().expect("ELF details")
     }
     fn format(&self) -> String {
-        // SAFETY: a live ElfInfo; the text handed over
-        unsafe { owned(elf_info_format(self.0)) }.unwrap()
+        String::from_utf8(elf_info_format(self.get())).unwrap()
     }
-    fn type_name(&self) -> Option<&str> {
-        // SAFETY: a live ElfInfo; a static name
-        unsafe { borrowed(elf_info_type_name(self.0)) }
+    fn type_name(&self) -> Option<String> {
+        elf_info_type_name(self.get()).into_string().ok()
     }
 }
 
-fn read_data(data: &[u8], err: Option<&mut *mut c_char>) -> Info {
-    let e = err.map_or(null_mut(), |e| e as *mut *mut c_char);
-    // SAFETY: len bytes; NULL or an error location of ours
-    Info(unsafe { elf_info_read_data(data.as_ptr(), data.len(), e) })
+fn read_data(data: &[u8], err: Option<&mut Option<Vec<u8>>>) -> Info {
+    let r = elf_info_read_data(data);
+    if let (Err(e), Some(slot)) = (&r, err) {
+        *slot = Some(e.clone());
+    }
+    Info(r)
 }
 
-fn s<'a>(p: *const c_char) -> Option<&'a str> {
-    // SAFETY: NULL or a string of a live ElfInfo
-    unsafe { borrowed(p) }
+fn s(p: &Option<Vec<u8>>) -> Option<&str> {
+    utf8(p)
 }
 
-fn strv(a: *mut GPtrArray) -> Vec<String> {
-    // SAFETY: a live GPtrArray of strings
-    unsafe { (0..ptr_len(a.cast())).map(|i| ptr_str(a.cast(), i).to_string()).collect() }
+fn strv(a: &[Vec<u8>]) -> Vec<String> {
+    a.iter().map(|v| String::from_utf8(v.clone()).unwrap()).collect()
 }
 
-fn assert_strv(got: *mut GPtrArray, expected: &[&str]) {
+fn assert_strv(got: &[Vec<u8>], expected: &[&str]) {
     assert_eq!(strv(got), expected);
 }
 
 fn not_elf() {
-    let mut err: *mut c_char = null_mut();
-    assert!(read_data(b"hello world", Some(&mut err)).0.is_null());
-    assert!(!err.is_null());
-    // SAFETY: the message handed over
-    unsafe { g_free(err.cast()) };
-    // SAFETY: len bytes
-    unsafe {
-        assert!(elf_info_is_elf(b"\x7fEL".as_ptr(), 3) == 0);
-        assert!(elf_info_is_elf(b"\x7fELF\x02".as_ptr(), 5) != 0);
-    }
+    let mut err = None;
+    assert!(!read_data(b"hello world", Some(&mut err)).ok());
+    assert!(err.is_some());
+    assert!(!elf_info_is_elf(b"\x7fEL"));
+    assert!(elf_info_is_elf(b"\x7fELF\x02"));
     // Valid magic, unknown class
     let mut bad = [0u8; 64];
     bad[..6].copy_from_slice(b"\x7fELF\x07\x01");
-    assert!(read_data(&bad, None).0.is_null());
+    assert!(!read_data(&bad, None).ok());
 }
 
 fn pie_64_little_endian() {
     let elf = build_elf(&pie_spec());
-    let mut err: *mut c_char = null_mut();
+    let mut err = None;
     let info = read_data(&elf, Some(&mut err));
-    assert!(err.is_null());
-    assert!(!info.0.is_null());
+    assert!(err.is_none());
+    assert!(info.ok());
     let i = info.get();
-    assert!(i.is_64 != 0);
-    assert!(i.big_endian == 0);
+    assert!(i.is_64);
+    assert!(!i.big_endian);
     assert_eq!(i.machine, 62);
-    assert_eq!(s(i.interpreter), Some("/lib64/ld-linux-x86-64.so.2"));
-    assert_eq!(s(i.runpath), Some("$ORIGIN/../lib"));
-    assert_eq!(s(i.soname), None);
-    assert_eq!(s(i.build_id), Some("deadbeef"));
-    assert!(i.has_dynamic != 0);
+    assert_eq!(s(&i.interpreter), Some("/lib64/ld-linux-x86-64.so.2"));
+    assert_eq!(s(&i.runpath), Some("$ORIGIN/../lib"));
+    assert_eq!(s(&i.soname), None);
+    assert_eq!(s(&i.build_id), Some("deadbeef"));
+    assert!(i.has_dynamic);
     assert_eq!(i.entry, 0x1040);
     assert_eq!(i.n_sections, 6);
-    assert_strv(i.needed, NEEDED);
-    assert_strv(i.exported, &["alpha", "weak_fn", "zeta"]);
+    assert_strv(&i.needed, NEEDED);
+    assert_strv(&i.exported, &["alpha", "weak_fn", "zeta"]);
     assert_eq!(i.n_exported, 3);
-    assert_eq!(info.type_name(), Some("Position-independent executable"));
+    assert_eq!(info.type_name().as_deref(), Some("Position-independent executable"));
 
     let text = info.format();
     assert!(text.contains("Architecture   x86-64 (64-bit, little-endian)\n"));
@@ -422,16 +381,16 @@ fn library_32_big_endian() {
     let spec = ElfSpec { is_64: false, big_endian: true, machine: 20, interp: None, soname: Some("libbar.so.2"), debug: true, ..pie_spec() };
     let elf = build_elf(&spec);
     let info = read_data(&elf, None);
-    assert!(!info.0.is_null());
+    assert!(info.ok());
     let i = info.get();
-    assert!(i.is_64 == 0);
-    assert!(i.big_endian != 0);
-    assert_eq!(s(i.soname), Some("libbar.so.2"));
-    assert_eq!(s(i.interpreter), None);
-    assert!(i.has_debug != 0);
-    assert_strv(i.needed, NEEDED);
+    assert!(!i.is_64);
+    assert!(i.big_endian);
+    assert_eq!(s(&i.soname), Some("libbar.so.2"));
+    assert_eq!(s(&i.interpreter), None);
+    assert!(i.has_debug);
+    assert_strv(&i.needed, NEEDED);
     assert_eq!(i.n_exported, 3);
-    assert_eq!(info.type_name(), Some("Shared library"));
+    assert_eq!(info.type_name().as_deref(), Some("Shared library"));
     let text = info.format();
     assert!(text.contains("Architecture   PowerPC (32-bit, big-endian)\n"));
     assert!(text.contains("Soname         libbar.so.2\n"));
@@ -442,10 +401,10 @@ fn object_file_uses_symtab() {
     let spec = ElfSpec { type_: 1, interp: None, symtab: true, ..pie_spec() };
     let elf = build_elf(&spec);
     let info = read_data(&elf, None);
-    assert!(!info.0.is_null());
-    assert!(info.get().has_symtab != 0);
+    assert!(info.ok());
+    assert!(info.get().has_symtab);
     assert_eq!(info.get().n_exported, 3);
-    assert_eq!(info.type_name(), Some("Relocatable object"));
+    assert_eq!(info.type_name().as_deref(), Some("Relocatable object"));
     let text = info.format();
     assert!(text.contains("Symbols        Not stripped\n"));
     assert!(!text.contains("Linking")); // not linked yet
@@ -457,13 +416,13 @@ fn without_section_headers() {
     let spec = ElfSpec { no_sections: true, ..pie_spec() };
     let elf = build_elf(&spec);
     let info = read_data(&elf, None);
-    assert!(!info.0.is_null());
+    assert!(info.ok());
     let i = info.get();
     assert_eq!(i.n_sections, 0);
     // Dynamic table from PT_DYNAMIC, strings through DT_STRTAB and PT_LOAD
-    assert_strv(i.needed, NEEDED);
-    assert_eq!(s(i.runpath), Some("$ORIGIN/../lib"));
-    assert_eq!(s(i.interpreter), Some("/lib64/ld-linux-x86-64.so.2"));
+    assert_strv(&i.needed, NEEDED);
+    assert_eq!(s(&i.runpath), Some("$ORIGIN/../lib"));
+    assert_eq!(s(&i.interpreter), Some("/lib64/ld-linux-x86-64.so.2"));
     assert_eq!(i.n_exported, 0);
 }
 
@@ -472,7 +431,7 @@ fn static_executable() {
     let mut elf = build_elf(&spec);
     // Drop the dynamic table: PT_DYNAMIC becomes PT_NULL, .dynamic SHT_NULL
     let probe = read_data(&elf, None);
-    assert!(!probe.0.is_null());
+    assert!(probe.ok());
     drop(probe);
     let (mut phoff, mut shoff) = (0u64, 0u64);
     for i in (0..8).rev() {
@@ -483,8 +442,8 @@ fn static_executable() {
     elf[phoff + 56..phoff + 60].fill(0); // second program header
     elf[shoff + 2 * 64 + 4..shoff + 2 * 64 + 8].fill(0); // section 2 type
     let info = read_data(&elf, None);
-    assert!(!info.0.is_null());
-    assert!(info.get().has_dynamic == 0);
+    assert!(info.ok());
+    assert!(!info.get().has_dynamic);
     let text = info.format();
     assert!(text.contains("Architecture   AArch64 (64-bit, little-endian)\n"));
     assert!(text.contains("Linking        Static\n"));
@@ -503,7 +462,7 @@ fn damaged_files() {
         for v in [0x00u8, 0x7f, 0xff] {
             copy[i] = v;
             let info = read_data(&copy, None);
-            if !info.0.is_null() {
+            if info.ok() {
                 let _ = info.format();
             }
         }
@@ -520,26 +479,21 @@ fn symbol_list_is_capped() {
     assert!(text.contains("\nExported symbols (9999, first 3 shown)\n"));
 }
 
-fn read_file(path: &str, err: Option<&mut *mut c_char>) -> Info {
-    let p = cstr(path);
-    let e = err.map_or(null_mut(), |e| e as *mut *mut c_char);
-    // SAFETY: a C string; NULL or an error location of ours
-    Info(unsafe { elf_info_read_file(p.as_ptr(), e) })
+fn read_file(path: &str) -> Info {
+    Info(elf_info_read_file(path.as_bytes()))
 }
 
 /// The test program: a dynamically linked executable using GLib
 fn real_executable() {
-    let mut err: *mut c_char = null_mut();
-    let info = read_file("/proc/self/exe", Some(&mut err));
-    if info.0.is_null() {
-        // SAFETY: the message handed over
-        skip(&unsafe { owned(err) }.unwrap_or_default());
+    let info = read_file("/proc/self/exe");
+    if let Err(e) = &info.0 {
+        skip(&String::from_utf8_lossy(e));
         return;
     }
     let i = info.get();
-    assert!(i.type_ == 2 || i.type_ == 3);
-    assert!(i.has_dynamic != 0);
-    let has_glib = strv(i.needed).iter().any(|n| n.starts_with("libglib-2.0.so"));
+    assert!(i.elf_type == 2 || i.elf_type == 3);
+    assert!(i.has_dynamic);
+    let has_glib = strv(&i.needed).iter().any(|n| n.starts_with("libglib-2.0.so"));
     assert!(has_glib);
     assert!(i.n_sections > 10);
 }
@@ -548,14 +502,14 @@ fn real_executable() {
 fn real_object_file() {
     let exe = std::env::current_exe().unwrap();
     let path = exe.parent().unwrap().join("..").join("elf_info.o");
-    let info = read_file(path.to_str().unwrap(), None);
-    if info.0.is_null() {
+    let info = read_file(path.to_str().unwrap());
+    if !info.ok() {
         skip("build/elf_info.o not found");
         return;
     }
-    assert_eq!(info.get().type_, 1);
+    assert_eq!(info.get().elf_type, 1);
     let mut found = false;
-    for name in strv(info.get().exported) {
+    for name in strv(&info.get().exported) {
         found |= name == "elf_info_read";
         assert!(name != "read_dynamic"); // static
     }
@@ -563,9 +517,6 @@ fn real_object_file() {
 }
 
 fn machine_names() {
-    // SAFETY: names handed over
-    unsafe {
-        assert_eq!(owned(elf_info_machine_name(243)).as_deref(), Some("RISC-V"));
-        assert_eq!(owned(elf_info_machine_name(9999)).as_deref(), Some("machine 9999"));
-    }
+    assert_eq!(elf_info_machine_name(243), b"RISC-V");
+    assert_eq!(elf_info_machine_name(9999), b"machine 9999");
 }

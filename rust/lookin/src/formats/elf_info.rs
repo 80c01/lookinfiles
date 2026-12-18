@@ -1,11 +1,12 @@
 //! ELF header reader for the preview of executables and libraries
 //! (formats/elf_info.rs)
 
-use crate::gettext::{tr, tr_static};
-use crate::glib::{self, cstr, strdup, GPtrArray, Gboolean};
-use std::ffi::{c_char, c_uint, c_void, CStr};
+#![forbid(unsafe_code)]
+
+use crate::gettext::tr;
+use crate::glib;
+use std::ffi::CString;
 use std::io::{Read, Seek, SeekFrom};
-use std::ptr::null_mut;
 
 /// Width of the field labels in elf_info_format() (values start one column after)
 pub const ELF_INFO_LABEL_WIDTH: usize = 14;
@@ -56,53 +57,28 @@ const MAX_PHNUM: u32 = 4096;
 const MAX_SHNUM: u32 = 65536;
 const MAX_DYN_ENTRIES: u64 = 65536;
 
-/// ElfReadFunc
-pub type ElfReadFunc = unsafe extern "C" fn(ctx: *mut c_void, offset: u64, buf: *mut c_void, len: usize) -> Gboolean;
-
-/// ElfInfo
-#[repr(C)]
-pub struct ElfInfo {
-    is_64: Gboolean,
-    big_endian: Gboolean,
-    elf_type: u16,
-    machine: u16,
-    osabi: u8,
-    entry: u64,
-    n_sections: c_uint,
-    interpreter: *mut c_char,
-    has_dynamic: Gboolean,
-    soname: *mut c_char,
-    rpath: *mut c_char,
-    runpath: *mut c_char,
-    needed: *mut GPtrArray,
-    has_symtab: Gboolean,
-    has_debug: Gboolean,
-    build_id: *mut c_char,
-    n_exported: c_uint,
-    exported: *mut GPtrArray,
-}
-
-/// What was read, before it becomes an ElfInfo
+/// What an ELF file says of itself
 #[derive(Default)]
-struct Info {
-    is_64: bool,
-    big_endian: bool,
-    elf_type: u16,
-    machine: u16,
-    osabi: u8,
-    entry: u64,
-    n_sections: u32,
-    interpreter: Option<Vec<u8>>,
-    has_dynamic: bool,
-    soname: Option<Vec<u8>>,
-    rpath: Option<Vec<u8>>,
-    runpath: Option<Vec<u8>>,
-    needed: Vec<Vec<u8>>,
-    has_symtab: bool,
-    has_debug: bool,
-    build_id: Option<Vec<u8>>,
-    n_exported: u32,
-    exported: Vec<Vec<u8>>,
+pub struct ElfInfo {
+    pub is_64: bool,
+    pub big_endian: bool,
+    pub elf_type: u16,
+    pub machine: u16,
+    pub osabi: u8,
+    pub entry: u64,
+    pub n_sections: u32,
+    pub interpreter: Option<Vec<u8>>,
+    pub has_dynamic: bool,
+    pub soname: Option<Vec<u8>>,
+    pub rpath: Option<Vec<u8>>,
+    pub runpath: Option<Vec<u8>>,
+    pub needed: Vec<Vec<u8>>,
+    pub has_symtab: bool,
+    pub has_debug: bool,
+    pub build_id: Option<Vec<u8>>,
+    /// The exported symbols counted; at most MAX_SYMBOLS kept in exported
+    pub n_exported: u32,
+    pub exported: Vec<Vec<u8>>,
 }
 
 struct Reader<'a> {
@@ -240,7 +216,7 @@ fn vaddr_to_offset(segs: &[Segment], vaddr: u64) -> Option<u64> {
 /// DT_NEEDED, DT_SONAME, DT_RPATH, DT_RUNPATH. The dynamic table comes from
 /// the SHT_DYNAMIC section (string table: its link) or, without section
 /// headers, from PT_DYNAMIC (string table: DT_STRTAB mapped through PT_LOAD).
-fn read_dynamic(r: &mut Reader, segs: &[Segment], secs: &[Section], info: &mut Info) {
+fn read_dynamic(r: &mut Reader, segs: &[Segment], secs: &[Section], info: &mut ElfInfo) {
     let (mut dyn_off, mut dyn_size) = (0u64, 0u64);
     let mut str_sec = None;
     if let Some(s) = secs.iter().find(|s| s.kind == SHT_DYNAMIC) {
@@ -363,7 +339,7 @@ fn read_build_id(r: &mut Reader, segs: &[Segment], secs: &[Section]) -> Option<V
 
 /// Defined global symbols with default visibility, from .symtab for object
 /// files and .dynsym otherwise (what other code can link against)
-fn read_exported(r: &mut Reader, secs: &[Section], info: &mut Info) {
+fn read_exported(r: &mut Reader, secs: &[Section], info: &mut ElfInfo) {
     let wanted = if info.elf_type == ET_REL { SHT_SYMTAB } else { SHT_DYNSYM };
     let entsize: u64 = if r.is_64 { 24 } else { 16 };
     let Some(sym) = secs.iter().find(|s| s.kind == wanted).copied() else { return };
@@ -406,13 +382,12 @@ fn is_elf(head: &[u8]) -> bool {
     head.starts_with(b"\x7fELF")
 }
 
-/// # Safety
-/// `head` holds len bytes, or is NULL.
-pub unsafe extern "C" fn elf_info_is_elf(head: *const u8, len: usize) -> Gboolean {
-    (!head.is_null() && len >= 4 && is_elf(std::slice::from_raw_parts(head, 4))) as Gboolean
+/// Whether the first bytes of a file are the ELF magic
+pub fn elf_info_is_elf(head: &[u8]) -> bool {
+    is_elf(head)
 }
 
-fn read_elf(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<Info, std::ffi::CString> {
+fn read_elf(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<ElfInfo, CString> {
     let mut eh = [0u8; 64];
     if !read(0, &mut eh[..52]) || !is_elf(&eh) {
         return Err(tr("Not an ELF file"));
@@ -425,7 +400,7 @@ fn read_elf(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<Info, std::f
         return Err(tr("Truncated ELF header"));
     }
     let mut r = Reader { read, is_64, big_endian };
-    let mut info = Info { is_64, big_endian, osabi: eh[7], elf_type: r.u16(&eh[16..]), machine: r.u16(&eh[18..]), ..Default::default() };
+    let mut info = ElfInfo { is_64, big_endian, osabi: eh[7], elf_type: r.u16(&eh[16..]), machine: r.u16(&eh[18..]), ..Default::default() };
     let (phoff, shoff, phentsize, phnum, shentsize, shnum, mut shstrndx);
     if is_64 {
         info.entry = r.u64(&eh[24..]);
@@ -472,92 +447,29 @@ fn read_elf(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<Info, std::f
     Ok(info)
 }
 
-fn strings_array(items: &[Vec<u8>]) -> *mut GPtrArray {
-    let ptrs: Vec<*mut c_char> = items.iter().map(|s| strdup(s)).collect();
-    glib::ptr_array_from(&ptrs, glib::g_free)
+/// The ELF details read through read (len bytes at an offset; false when
+/// they cannot be read), or why there are none
+pub fn elf_info_read(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<ElfInfo, Vec<u8>> {
+    read_elf(read).map_err(CString::into_bytes)
 }
 
-fn opt(s: &Option<Vec<u8>>) -> *mut c_char {
-    s.as_deref().map_or(null_mut(), strdup)
-}
-
-/// The ElfInfo of a read, or NULL with *error set
-unsafe fn into_c(result: Result<Info, std::ffi::CString>, error: *mut *mut c_char) -> *mut ElfInfo {
-    match result {
-        Err(message) => {
-            if !error.is_null() {
-                *error = strdup(message.as_bytes());
-            }
-            null_mut()
-        }
-        Ok(i) => {
-            let p = glib::g_malloc0(std::mem::size_of::<ElfInfo>()) as *mut ElfInfo;
-            p.write(ElfInfo {
-                is_64: i.is_64 as Gboolean,
-                big_endian: i.big_endian as Gboolean,
-                elf_type: i.elf_type,
-                machine: i.machine,
-                osabi: i.osabi,
-                entry: i.entry,
-                n_sections: i.n_sections,
-                interpreter: opt(&i.interpreter),
-                has_dynamic: i.has_dynamic as Gboolean,
-                soname: opt(&i.soname),
-                rpath: opt(&i.rpath),
-                runpath: opt(&i.runpath),
-                needed: strings_array(&i.needed),
-                has_symtab: i.has_symtab as Gboolean,
-                has_debug: i.has_debug as Gboolean,
-                build_id: opt(&i.build_id),
-                n_exported: i.n_exported,
-                exported: strings_array(&i.exported),
-            });
-            p
-        }
-    }
-}
-
-/// # Safety
-/// `read` reads from ctx; `error` is NULL or a string location.
-pub unsafe extern "C" fn elf_info_read(read: ElfReadFunc, ctx: *mut c_void, error: *mut *mut c_char) -> *mut ElfInfo {
-    let mut f = |offset: u64, buf: &mut [u8]| read(ctx, offset, buf.as_mut_ptr().cast(), buf.len()) != 0;
-    into_c(read_elf(&mut f), error)
-}
-
-/// # Safety
-/// `path` is a C string; `error` is NULL or a string location.
-pub unsafe extern "C" fn elf_info_read_file(path: *const c_char, error: *mut *mut c_char) -> *mut ElfInfo {
-    let Ok(mut file) = std::fs::File::open(glib::path_from_bytes(cstr(path).unwrap_or_default())) else {
-        return into_c(Err(tr("Cannot open the file")), error);
+/// The ELF details of a file, or why there are none
+pub fn elf_info_read_file(path: &[u8]) -> Result<ElfInfo, Vec<u8>> {
+    let Ok(mut file) = std::fs::File::open(glib::path_from_bytes(glib::until_nul(path))) else {
+        return Err(tr("Cannot open the file").into_bytes());
     };
-    let mut f = |offset: u64, buf: &mut [u8]| offset <= i64::MAX as u64 && file.seek(SeekFrom::Start(offset)).is_ok() && file.read_exact(buf).is_ok();
-    into_c(read_elf(&mut f), error)
+    elf_info_read(&mut |offset: u64, buf: &mut [u8]| offset <= i64::MAX as u64 && file.seek(SeekFrom::Start(offset)).is_ok() && file.read_exact(buf).is_ok())
 }
 
-/// # Safety
-/// `data` holds len bytes; `error` is NULL or a string location.
-pub unsafe extern "C" fn elf_info_read_data(data: *const u8, len: usize, error: *mut *mut c_char) -> *mut ElfInfo {
-    let bytes: &[u8] = if data.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(data, len) };
-    let mut f = |offset: u64, buf: &mut [u8]| {
+/// The ELF details of a file in memory, or why there are none
+pub fn elf_info_read_data(bytes: &[u8]) -> Result<ElfInfo, Vec<u8>> {
+    elf_info_read(&mut |offset: u64, buf: &mut [u8]| {
         if offset > bytes.len() as u64 || buf.len() > bytes.len() - offset as usize {
             return false;
         }
         buf.copy_from_slice(&bytes[offset as usize..offset as usize + buf.len()]);
         true
-    };
-    into_c(read_elf(&mut f), error)
-}
-
-/// # Safety
-/// `info` is NULL or from elf_info_read().
-pub unsafe extern "C" fn elf_info_free(info: *mut ElfInfo) {
-    let Some(i) = info.as_mut() else { return };
-    for p in [i.interpreter, i.soname, i.rpath, i.runpath, i.build_id] {
-        glib::g_free(p.cast());
-    }
-    glib::g_ptr_array_unref(i.needed);
-    glib::g_ptr_array_unref(i.exported);
-    glib::g_free(info.cast());
+    })
 }
 
 fn machine_name(machine: u16) -> Vec<u8> {
@@ -586,22 +498,21 @@ fn machine_name(machine: u16) -> Vec<u8> {
     }
 }
 
-pub extern "C" fn elf_info_machine_name(machine: u16) -> *mut c_char {
-    strdup(&machine_name(machine))
+/// The name of a machine ("x86-64", "machine 999")
+pub fn elf_info_machine_name(machine: u16) -> Vec<u8> {
+    machine_name(machine)
 }
 
-/// # Safety
-/// `info` is from elf_info_read().
-pub unsafe extern "C" fn elf_info_type_name(info: *const ElfInfo) -> *const c_char {
-    let i = &*info;
+/// The kind of file ("Shared library"), translated
+pub fn elf_info_type_name(i: &ElfInfo) -> CString {
     match i.elf_type {
-        ET_REL => tr_static("Relocatable object"),
-        ET_EXEC => tr_static("Executable"),
+        ET_REL => tr("Relocatable object"),
+        ET_EXEC => tr("Executable"),
         // A PIE has an interpreter; a library has none (or a soname, like libc)
-        ET_DYN if !i.interpreter.is_null() && i.soname.is_null() => tr_static("Position-independent executable"),
-        ET_DYN => tr_static("Shared library"),
-        ET_CORE => tr_static("Core dump"),
-        _ => tr_static("Unknown type"),
+        ET_DYN if i.interpreter.is_some() && i.soname.is_none() => tr("Position-independent executable"),
+        ET_DYN => tr("Shared library"),
+        ET_CORE => tr("Core dump"),
+        _ => tr("Unknown type"),
     }
 }
 
@@ -630,57 +541,49 @@ fn add_field(out: &mut Vec<u8>, label: &[u8], value: &[u8]) {
     out.push(b'\n');
 }
 
-unsafe fn c_bytes<'a>(p: *const c_char) -> &'a [u8] {
-    cstr(p).unwrap_or_default()
-}
-
-unsafe fn strings<'a>(a: *const GPtrArray) -> Vec<&'a [u8]> {
-    glib::ptr_array_items::<c_char>(a).iter().map(|&p| c_bytes(p)).collect()
-}
-
-/// # Safety
-/// `info` is from elf_info_read().
-pub unsafe extern "C" fn elf_info_format(info: *const ElfInfo) -> *mut c_char {
-    let i = &*info;
+/// The text of the details: "Label          value" lines, then the
+/// linked libraries and the exported symbols
+pub fn elf_info_format(i: &ElfInfo) -> Vec<u8> {
+    // The strings were C strings: each ends at a NUL it may hold
+    let c = |v: &[u8]| glib::until_nul(v).to_vec();
     let mut out = Vec::new();
-    let machine = glib::cstring(&machine_name(i.machine));
-    let bits = if i.is_64 != 0 { tr("64-bit") } else { tr("32-bit") };
-    let order = if i.big_endian != 0 { tr("big-endian") } else { tr("little-endian") };
+    let bits = if i.is_64 { tr("64-bit") } else { tr("32-bit") };
+    let order = if i.big_endian { tr("big-endian") } else { tr("little-endian") };
     // TRANSLATORS: "x86-64 (64-bit, little-endian)"
-    let arch = glib::take(glib::g_strdup_printf(tr("%1$s (%2$s, %3$s)").as_ptr(), machine.as_ptr(), bits.as_ptr(), order.as_ptr())).unwrap_or_default();
+    let arch = glib::printf_strs(&tr("%1$s (%2$s, %3$s)"), &[&machine_name(i.machine), bits.as_bytes(), order.as_bytes()]);
     // TRANSLATORS: the labels of the ELF fields fit in 13 characters
     add_field(&mut out, tr("Architecture").as_bytes(), &arch);
 
     let t = i.elf_type;
     let linkable = t == ET_EXEC || t == ET_DYN;
     if linkable || t == ET_REL || t == ET_CORE {
-        add_field(&mut out, tr("Type").as_bytes(), CStr::from_ptr(elf_info_type_name(info)).to_bytes());
+        add_field(&mut out, tr("Type").as_bytes(), elf_info_type_name(i).as_bytes());
     } else {
         add_field(&mut out, tr("Type").as_bytes(), &glib::printf_u(&tr("Unknown type %u"), &[t as u32]));
     }
     let abi = osabi_name(i.osabi).map_or_else(|| i.osabi.to_string(), str::to_string);
     add_field(&mut out, tr("OS ABI").as_bytes(), abi.as_bytes());
     if linkable {
-        add_field(&mut out, tr("Linking").as_bytes(), if i.has_dynamic != 0 { tr("Dynamic") } else { tr("Static") }.as_bytes());
+        add_field(&mut out, tr("Linking").as_bytes(), if i.has_dynamic { tr("Dynamic") } else { tr("Static") }.as_bytes());
     }
-    if !i.interpreter.is_null() {
-        add_field(&mut out, tr("Interpreter").as_bytes(), c_bytes(i.interpreter));
+    if let Some(interpreter) = &i.interpreter {
+        add_field(&mut out, tr("Interpreter").as_bytes(), &c(interpreter));
     }
     if linkable && i.entry != 0 {
         add_field(&mut out, tr("Entry point").as_bytes(), format!("0x{:x}", i.entry).as_bytes());
     }
-    for (label, value) in [(&b"Soname"[..], i.soname), (b"RPATH", i.rpath), (b"RUNPATH", i.runpath)] {
-        if !value.is_null() {
-            add_field(&mut out, label, c_bytes(value));
+    for (label, value) in [(&b"Soname"[..], &i.soname), (b"RPATH", &i.rpath), (b"RUNPATH", &i.runpath)] {
+        if let Some(value) = value {
+            add_field(&mut out, label, &c(value));
         }
     }
-    if !i.build_id.is_null() {
-        add_field(&mut out, tr("Build ID").as_bytes(), c_bytes(i.build_id));
+    if let Some(build_id) = &i.build_id {
+        add_field(&mut out, tr("Build ID").as_bytes(), &c(build_id));
     }
     if t != ET_CORE {
-        let symbols = if i.has_debug != 0 {
+        let symbols = if i.has_debug {
             tr("Debug info")
-        } else if i.has_symtab != 0 {
+        } else if i.has_symtab {
             tr("Not stripped")
         } else {
             tr("Stripped")
@@ -690,12 +593,11 @@ pub unsafe extern "C" fn elf_info_format(info: *const ElfInfo) -> *mut c_char {
     add_field(&mut out, tr("Sections").as_bytes(), i.n_sections.to_string().as_bytes());
 
     if linkable {
-        let needed = strings(i.needed);
-        if !needed.is_empty() {
-            out.extend(glib::printf_u(&tr("\nLinked libraries (%u)\n"), &[needed.len() as u32]));
-            for name in needed {
+        if !i.needed.is_empty() {
+            out.extend(glib::printf_u(&tr("\nLinked libraries (%u)\n"), &[i.needed.len() as u32]));
+            for name in &i.needed {
                 out.extend_from_slice(b"  ");
-                out.extend_from_slice(name);
+                out.extend_from_slice(&c(name));
                 out.push(b'\n');
             }
         } else {
@@ -704,19 +606,19 @@ pub unsafe extern "C" fn elf_info_format(info: *const ElfInfo) -> *mut c_char {
     }
 
     if i.n_exported > 0 {
-        let exported = strings(i.exported);
-        if (exported.len() as u32) < i.n_exported {
-            out.extend(glib::printf_u(&tr("\nExported symbols (%1$u, first %2$u shown)\n"), &[i.n_exported, exported.len() as u32]));
+        if (i.exported.len() as u32) < i.n_exported {
+            out.extend(glib::printf_u(&tr("\nExported symbols (%1$u, first %2$u shown)\n"), &[i.n_exported, i.exported.len() as u32]));
         } else {
             out.extend(glib::printf_u(&tr("\nExported symbols (%u)\n"), &[i.n_exported]));
         }
-        for name in exported {
+        for name in &i.exported {
             out.extend_from_slice(b"  ");
-            out.extend_from_slice(name);
+            out.extend_from_slice(&c(name));
             out.push(b'\n');
         }
     }
-    strdup(&out)
+    // The C string ends at a NUL the text may hold
+    glib::until_nul(&out).to_vec()
 }
 
 #[cfg(test)]

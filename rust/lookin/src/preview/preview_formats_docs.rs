@@ -388,24 +388,23 @@ pub(super) unsafe fn build_manpage(input: &PreviewInput, _cancellable: *mut c_vo
 // --- ELF executables, libraries, objects ---
 
 pub(super) unsafe fn build_elf(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let mut why = null_mut();
-    let info = elf_info::elf_info_read_file(input.path, &mut why);
-    let why = GStr(why);
-    if info.is_null() {
-        let message = if why.0.is_null() { tr("not a valid ELF file") } else { glib::cstring(why.bytes()) };
-        set_error(error, IO_ERROR_INVALID_DATA, message.as_ptr());
-        return null_mut();
-    }
+    let info = match elf_info::elf_info_read_file(glib::cstr(input.path).unwrap_or_default()) {
+        Ok(info) => info,
+        Err(why) => {
+            set_error(error, IO_ERROR_INVALID_DATA, glib::cstring(&why).as_ptr());
+            return null_mut();
+        }
+    };
     let doc = new_mono();
     set_label_width(doc, ELF_INFO_LABEL_WIDTH as c_int);
     let size = super::size_text(input.size);
-    let subtitle = cprintf!(c"%s · %s", elf_info::elf_info_type_name(info), size.ptr());
+    let subtitle = cprintf!(c"%s · %s", elf_info::elf_info_type_name(&info).as_ptr(), size.ptr());
     pd::preview_doc_title(doc, input.name, subtitle.ptr());
 
     // Field lines: label padded to ELF_INFO_LABEL_WIDTH; list items start with
     // two spaces; any other non-empty line is a section title
-    let summary = GStr(elf_info::elf_info_format(info));
-    let lines: Vec<&[u8]> = summary.bytes().split(|&c| c == b'\n').collect();
+    let summary = elf_info::elf_info_format(&info);
+    let lines: Vec<&[u8]> = summary.split(|&c| c == b'\n').collect();
     for (i, line) in lines.iter().enumerate() {
         if i + 1 == lines.len() && line.is_empty() {
             break;
@@ -431,7 +430,6 @@ pub(super) unsafe fn build_elf(input: &PreviewInput, _cancellable: *mut c_void, 
         }
         pd::append(doc, b"\n");
     }
-    elf_info::elf_info_free(info);
     doc
 }
 
