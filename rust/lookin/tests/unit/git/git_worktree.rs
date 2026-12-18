@@ -1,12 +1,9 @@
 //! git_worktree: each case works in a fresh temporary directory;
 //! repositories are made with libgit2 (no git program needed).
 
-use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
+use crate::support::{cstr, owned, tmp_dir, Suite};
 use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::gio::ffi as gio;
 use lookin::git::git_worktree::*;
-use lookin::glib::GPtrArray;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
@@ -155,44 +152,41 @@ fn fixture_teardown(fx: Fixture) {
     unsafe { git_libgit2_shutdown() };
 }
 
-fn change(changes: *mut GPtrArray, i: usize) -> &'static GitChange {
-    // SAFETY: an array of GitChange with more than i items, living while
-    // the case checks it
-    unsafe { &*(*(*changes).pdata.add(i) as *const GitChange) }
+/// The changes read, None: the work tree could not be read
+type Changes = Option<Vec<GitChange>>;
+
+fn change(changes: &Changes, i: usize) -> &GitChange {
+    &changes.as_ref().unwrap()[i]
 }
 
-fn len(changes: *mut GPtrArray) -> usize {
-    // SAFETY: an array
-    unsafe { (*changes).len as usize }
+fn len(changes: &Changes) -> usize {
+    changes.as_ref().unwrap().len()
 }
 
 /// The change of path in group, None if there is none
-fn find(changes: *mut GPtrArray, path: &str, group: c_int) -> Option<&'static GitChange> {
-    // SAFETY: the path of a change, a C string
-    (0..len(changes)).map(|i| change(changes, i)).find(|c| c.group == group && unsafe { borrowed(c.path) } == Some(path))
+fn find<'a>(changes: &'a Changes, path: &str, group: c_int) -> Option<&'a GitChange> {
+    changes.as_ref().unwrap().iter().find(|c| c.group == group && c.path.to_str() == Ok(path))
 }
 
-fn unref(changes: *mut GPtrArray) {
-    // SAFETY: an array of git_read_changes()
-    unsafe { gffi::g_ptr_array_unref(changes.cast()) };
+fn unref(changes: Changes) {
+    drop(changes);
 }
 
-fn read_changes(fx: &Fixture, max: c_uint, cancel: *mut gio::GCancellable, more: *mut gffi::gboolean) -> *mut GPtrArray {
+fn read_changes(fx: &Fixture, max: c_uint, cancel: Option<&gtk4::gio::Cancellable>, more: Option<&mut bool>) -> Changes {
     let r = fx.root();
-    // SAFETY: a C string, NULL or a cancellable, NULL or a location
-    unsafe { git_read_changes(r.as_ptr(), max, cancel.cast(), more) }
+    let read = git_read_changes(r.to_bytes(), max, cancel);
+    if let Some(more) = more {
+        *more = read.as_ref().is_some_and(|r| r.1);
+    }
+    read.map(|r| r.0)
 }
 
-fn count(fx: &Fixture, cancel: *mut gio::GCancellable) -> c_int {
-    let r = fx.root();
-    // SAFETY: a C string, NULL or a cancellable
-    unsafe { git_count_changes(r.as_ptr(), cancel.cast()) }
+fn count(fx: &Fixture, cancel: Option<&gtk4::gio::Cancellable>) -> c_int {
+    git_count_changes(fx.root().to_bytes(), cancel)
 }
 
 fn patch_of(root: &std::ffi::CStr, path: &str, group: c_int) -> Option<String> {
-    let p = cstr(path);
-    // SAFETY: C strings; the patch owned
-    unsafe { owned(git_change_patch(root.as_ptr(), p.as_ptr(), group)) }
+    git_change_patch(root.to_bytes(), path.as_bytes(), group).map(|p| String::from_utf8(p).unwrap())
 }
 
 /// Staged, unstaged and untracked changes, in that order, with their counts
@@ -215,48 +209,48 @@ fn groups() {
     fx.put("both.txt", "1\n2\n3\n");
     fx.put("dir/u.txt", "x\ny\n"); // untracked, in a new folder
 
-    let mut more: gffi::gboolean = 1;
-    let changes = read_changes(&fx, 0, null_mut(), &mut more);
-    assert!(!changes.is_null());
-    assert!(more == 0);
-    assert_eq!(len(changes), 6);
+    let mut more = true;
+    let changes = read_changes(&fx, 0, None, Some(&mut more));
+    assert!(changes.is_some());
+    assert!(!more);
+    assert_eq!(len(&changes), 6);
 
-    let c = find(changes, "new.c", GIT_CHANGE_STAGED);
+    let c = find(&changes, "new.c", GIT_CHANGE_STAGED);
     assert!(c.is_some());
     let c = c.unwrap();
     assert_eq!(c.status as u8, b'A');
     assert_eq!(c.added, 1);
     assert_eq!(c.removed, 0);
-    let c = find(changes, "both.txt", GIT_CHANGE_STAGED);
+    let c = find(&changes, "both.txt", GIT_CHANGE_STAGED);
     assert!(c.is_some());
     assert_eq!(c.unwrap().added, 1);
-    let c = find(changes, "both.txt", GIT_CHANGE_UNSTAGED);
+    let c = find(&changes, "both.txt", GIT_CHANGE_UNSTAGED);
     assert!(c.is_some());
     let c = c.unwrap();
     assert_eq!(c.status as u8, b'M');
     assert_eq!(c.added, 1);
-    let c = find(changes, "a.txt", GIT_CHANGE_UNSTAGED);
+    let c = find(&changes, "a.txt", GIT_CHANGE_UNSTAGED);
     assert!(c.is_some());
     let c = c.unwrap();
     assert_eq!(c.added, 2);
     assert_eq!(c.removed, 1);
-    let c = find(changes, "gone.txt", GIT_CHANGE_UNSTAGED);
+    let c = find(&changes, "gone.txt", GIT_CHANGE_UNSTAGED);
     assert!(c.is_some());
     let c = c.unwrap();
     assert_eq!(c.status as u8, b'D');
     assert_eq!(c.removed, 1);
-    let c = find(changes, "dir/u.txt", GIT_CHANGE_UNTRACKED);
+    let c = find(&changes, "dir/u.txt", GIT_CHANGE_UNTRACKED);
     assert!(c.is_some());
     let c = c.unwrap();
     assert_eq!(c.status as u8, b'U');
     assert_eq!(c.added, 2);
 
     // Counted from the status alone: the same number
-    assert_eq!(count(&fx, null_mut()), 6);
+    assert_eq!(count(&fx, None), 6);
 
     // Groups in order
-    for i in 1..len(changes) {
-        assert!(change(changes, i - 1).group <= change(changes, i).group);
+    for i in 1..len(&changes) {
+        assert!(change(&changes, i - 1).group <= change(&changes, i).group);
     }
     unref(changes);
     fixture_teardown(fx);
@@ -273,18 +267,15 @@ fn rename() {
     fx.stage_removal("old.txt");
     fx.stage("renamed.txt");
 
-    let changes = read_changes(&fx, 0, null_mut(), null_mut());
-    assert!(!changes.is_null());
-    assert_eq!(len(changes), 1);
-    let c = change(changes, 0);
+    let changes = read_changes(&fx, 0, None, None);
+    assert!(changes.is_some());
+    assert_eq!(len(&changes), 1);
+    let c = change(&changes, 0);
     assert_eq!(c.status as u8, b'R');
-    // SAFETY: the change's strings
-    unsafe {
-        assert_eq!(borrowed(c.path), Some("renamed.txt"));
-        assert_eq!(borrowed(c.old_path), Some("old.txt"));
-    }
+    assert_eq!(c.path.to_str(), Ok("renamed.txt"));
+    assert_eq!(c.old_path.as_deref().map(|p| p.to_str().unwrap()), Some("old.txt"));
     unref(changes);
-    assert_eq!(count(&fx, null_mut()), 1); // a rename is one change
+    assert_eq!(count(&fx, None), 1); // a rename is one change
 
     let patch = patch_of(&fx.root(), "renamed.txt", GIT_CHANGE_STAGED);
     assert!(patch.is_some());
@@ -326,10 +317,10 @@ fn unborn() {
     let fx = fixture_setup();
     fx.put("first.txt", "1\n2\n");
     fx.stage("first.txt");
-    let changes = read_changes(&fx, 0, null_mut(), null_mut());
-    assert!(!changes.is_null());
-    assert_eq!(len(changes), 1);
-    let c = change(changes, 0);
+    let changes = read_changes(&fx, 0, None, None);
+    assert!(changes.is_some());
+    assert_eq!(len(&changes), 1);
+    let c = change(&changes, 0);
     assert_eq!(c.group, GIT_CHANGE_STAGED);
     assert_eq!(c.status as u8, b'A');
     assert_eq!(c.added, 2);
@@ -343,13 +334,13 @@ fn max() {
     fx.put("a", "a\n");
     fx.put("b", "b\n");
     fx.put("c", "c\n");
-    let mut more: gffi::gboolean = 0;
-    let changes = read_changes(&fx, 2, null_mut(), &mut more);
-    assert!(!changes.is_null());
-    assert_eq!(len(changes), 2);
-    assert!(more != 0);
+    let mut more = false;
+    let changes = read_changes(&fx, 2, None, Some(&mut more));
+    assert!(changes.is_some());
+    assert_eq!(len(&changes), 2);
+    assert!(more);
     unref(changes);
-    assert_eq!(count(&fx, null_mut()), 3); // no limit
+    assert_eq!(count(&fx, None), 3); // no limit
     fixture_teardown(fx);
 }
 
@@ -357,10 +348,10 @@ fn max() {
 fn binary() {
     let fx = fixture_setup();
     assert!(std::fs::write(fx.dir.join("b.bin"), [b'a', 0, b'b', 0, b'c']).is_ok());
-    let changes = read_changes(&fx, 0, null_mut(), null_mut());
-    assert!(!changes.is_null());
-    assert_eq!(len(changes), 1);
-    let c = change(changes, 0);
+    let changes = read_changes(&fx, 0, None, None);
+    assert!(changes.is_some());
+    assert_eq!(len(&changes), 1);
+    let c = change(&changes, 0);
     assert_eq!(c.added, -1);
     assert_eq!(c.removed, -1);
     unref(changes);
@@ -370,26 +361,19 @@ fn binary() {
 fn not_a_repo() {
     let tmp = tmp_dir("git_worktree_none_XXXXXX");
     let t = cstr(tmp.to_str().unwrap());
-    // SAFETY: C strings or NULL
-    unsafe {
-        assert!(git_read_changes(t.as_ptr(), 0, null_mut(), null_mut()).is_null());
-        assert!(git_change_patch(t.as_ptr(), c"x".as_ptr(), GIT_CHANGE_UNSTAGED).is_null());
-        assert!(git_read_changes(null(), 0, null_mut(), null_mut()).is_null());
-        assert_eq!(git_count_changes(t.as_ptr(), null_mut()), -1);
-    }
+    assert!(git_read_changes(t.to_bytes(), 0, None).is_none());
+    assert!(git_change_patch(t.to_bytes(), b"x", GIT_CHANGE_UNSTAGED).is_none());
+    assert!(git_read_changes(b"", 0, None).is_none());
+    assert_eq!(git_count_changes(t.to_bytes(), None), -1);
     let _ = std::fs::remove_dir(&tmp);
 }
 
 fn cancelled() {
     let fx = fixture_setup();
     fx.put("a", "a\n");
-    // SAFETY: a new cancellable, released here
-    unsafe {
-        let cancel = gio::g_cancellable_new();
-        gio::g_cancellable_cancel(cancel);
-        assert!(read_changes(&fx, 0, cancel, null_mut()).is_null());
-        assert_eq!(count(&fx, cancel), -1);
-        gobject::g_object_unref(cancel.cast());
-    }
+    let cancel = gtk4::gio::Cancellable::new();
+    gtk4::prelude::CancellableExt::cancel(&cancel);
+    assert!(read_changes(&fx, 0, Some(&cancel), None).is_none());
+    assert_eq!(count(&fx, Some(&cancel)), -1);
     fixture_teardown(fx);
 }

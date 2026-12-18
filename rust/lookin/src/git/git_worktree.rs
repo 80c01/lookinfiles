@@ -2,10 +2,12 @@
 //! git/git_worktree.rs)
 
 use crate::gettext::tr_static;
-use crate::glib::{self, GPtrArray, GString, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use crate::glib::{self, GString};
+use crate::git::git_lib::{git_lib_open, git_lib_patch_line, GitRepo};
+use gtk4::gio;
+use gtk4::prelude::*;
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
-use crate::git::git_lib::{git_lib_open_raw, git_lib_patch_line};
 
 pub const GIT_CHANGE_GROUPS: usize = 3;
 
@@ -18,15 +20,20 @@ pub const GIT_CHANGE_UNTRACKED: c_int = 2;
 /// GIT_CHANGE_MAX_SIZE
 const MAX_SIZE: i64 = 4 * 1024 * 1024;
 
-/// GitChange
-#[repr(C)]
+/// A changed file of a work tree
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitChange {
-    pub path: *mut c_char,     // from the work tree root, '/' separators
-    pub old_path: *mut c_char, // renamed from, or NULL
+    /// From the work tree root, '/' separators
+    pub path: CString,
+    /// Renamed from
+    pub old_path: Option<CString>,
     pub group: c_int,
-    pub status: c_char, // 'M', 'A', 'D', 'R', 'T', 'U', '!'
-    pub added: c_int,   // lines added, -1 for a binary file
-    pub removed: c_int, // lines removed, -1 for a binary file
+    /// 'M', 'A', 'D', 'R', 'T', 'U', '!'
+    pub status: u8,
+    /// Lines added, -1 for a binary file
+    pub added: c_int,
+    /// Lines removed, -1 for a binary file
+    pub removed: c_int,
 }
 
 // libgit2 (git2.h, checked against libgit2 1.9 with offsetof)
@@ -143,7 +150,6 @@ const STATUS_CONFLICTED: c_uint = 0x8000;
 type LineCb = unsafe extern "C" fn(*const c_void, *const c_void, *const c_void, *mut c_void) -> c_int;
 
 extern "C" {
-    fn git_repository_free(repo: *mut Repo);
     fn git_repository_index(out: *mut *mut Index, repo: *mut Repo) -> c_int;
     fn git_index_free(index: *mut Index);
     fn git_revparse_single(out: *mut *mut c_void, repo: *mut Repo, spec: *const c_char) -> c_int;
@@ -166,33 +172,23 @@ extern "C" {
     fn git_status_list_entrycount(list: *mut StatusList) -> usize;
     fn git_status_byindex(list: *mut StatusList, idx: usize) -> *const StatusEntry;
     fn git_status_list_free(list: *mut StatusList);
-    fn g_cancellable_is_cancelled(cancellable: *mut c_void) -> Gboolean;
 }
 
-/// # Safety
-/// `data` is NULL or a GitChange of this module
-pub unsafe extern "C" fn git_change_free(data: *mut c_void) {
-    let c = data.cast::<GitChange>();
-    if c.is_null() {
-        return;
-    }
-    glib::g_free((*c).path.cast());
-    glib::g_free((*c).old_path.cast());
-    glib::g_free(c.cast());
-}
-
-pub extern "C" fn git_change_group_title(group: c_int) -> *const c_char {
-    match group {
+/// The title of a group of changes, translated
+pub fn git_change_group_title(group: c_int) -> &'static CStr {
+    let title = match group {
         // TRANSLATORS: the groups of the Changes view of the Git tab
         GIT_CHANGE_STAGED => tr_static("Staged"),
         GIT_CHANGE_UNSTAGED => tr_static("Changes"),
         GIT_CHANGE_UNTRACKED => tr_static("Untracked"),
-        _ => c"".as_ptr(),
-    }
+        _ => return c"",
+    };
+    // SAFETY: tr_static() strings live until the process exits
+    unsafe { CStr::from_ptr(title) }
 }
 
-fn status_letter(status: c_int) -> c_char {
-    (match status {
+fn status_letter(status: c_int) -> u8 {
+    match status {
         DELTA_ADDED | DELTA_COPIED => b'A',
         DELTA_DELETED => b'D',
         DELTA_RENAMED => b'R',
@@ -200,12 +196,11 @@ fn status_letter(status: c_int) -> c_char {
         DELTA_UNTRACKED => b'U',
         DELTA_CONFLICTED => b'!',
         _ => b'M',
-    }) as c_char
+    }
 }
 
-fn cancelled(cancellable: *mut c_void) -> bool {
-    // SAFETY: NULL or a GCancellable
-    unsafe { g_cancellable_is_cancelled(cancellable) != 0 }
+fn cancelled(cancellable: Option<&gio::Cancellable>) -> bool {
+    cancellable.is_some_and(|c| c.is_cancelled())
 }
 
 /// The options of both diffs: type changes, git's indent heuristic, big
@@ -272,16 +267,16 @@ unsafe fn delta_path(d: &DiffDelta) -> *const c_char {
 }
 
 /// The change of delta i of diff, with its line counts
-unsafe fn change_of(diff: *mut Diff, i: usize, group: c_int) -> *mut GitChange {
+unsafe fn change_of(diff: *mut Diff, i: usize, group: c_int) -> GitChange {
     let d = &*git_diff_get_delta(diff, i);
     let path = delta_path(d);
     let path_bytes = glib::cstr(path).unwrap_or_default();
-    let mut old_path = null_mut();
+    let mut old_path = None;
     if d.status == DELTA_RENAMED && glib::cstr(d.old_file.path) != glib::cstr(path) {
-        old_path = glib::g_strdup(d.old_file.path);
+        old_path = glib::cstr(d.old_file.path).map(glib::cstring);
     }
     let mut c = GitChange {
-        path: glib::strdup(path_bytes),
+        path: glib::cstring(path_bytes),
         old_path,
         group,
         status: status_letter(d.status),
@@ -299,15 +294,14 @@ unsafe fn change_of(diff: *mut Diff, i: usize, group: c_int) -> *mut GitChange {
         }
     }
     git_patch_free(patch);
-    let out = glib::g_malloc0(std::mem::size_of::<GitChange>()).cast::<GitChange>();
-    out.write(c);
-    out
+    c
 }
 
 /// Add the deltas of diff that belong to group (untracked: only the
 /// untracked files, else all but those) to out, up to max. false when
 /// cancelled.
-unsafe fn collect(out: *mut GPtrArray, diff: *mut Diff, group: c_int, max: c_uint, more: &mut bool, cancellable: *mut c_void) -> bool {
+unsafe fn collect(out: &mut Vec<GitChange>, diff: *mut Diff, group: c_int, max: c_uint, more: &mut bool,
+                  cancellable: Option<&gio::Cancellable>) -> bool {
     if diff.is_null() {
         return true;
     }
@@ -324,81 +318,80 @@ unsafe fn collect(out: *mut GPtrArray, diff: *mut Diff, group: c_int, max: c_uin
         if cancelled(cancellable) {
             return false;
         }
-        if max > 0 && (*out).len >= max {
+        if max > 0 && out.len() >= max as usize {
             *more = true;
             return true;
         }
-        glib::g_ptr_array_add(out, change_of(diff, i, group).cast());
+        out.push(change_of(diff, i, group));
     }
     true
 }
 
-/// # Safety
-/// `root` is NULL or a C string; `cancellable` NULL or a GCancellable;
-/// `more` NULL or a gboolean
-pub unsafe extern "C" fn git_read_changes(root: *const c_char, max: c_uint, cancellable: *mut c_void, more: *mut Gboolean) -> *mut GPtrArray {
-    let mut left_out = false;
-    if !more.is_null() {
-        *more = 0;
-    }
-    let repo = git_lib_open_raw(root);
-    if repo.is_null() {
-        return null_mut();
-    }
+/// The index of a repository (git_index_free() it), NULL if none
+unsafe fn index_of(repo: &GitRepo) -> *mut Index {
     let mut index: *mut Index = null_mut();
-    if git_repository_index(&mut index, repo) != 0 {
-        git_repository_free(repo);
+    if git_repository_index(&mut index, repo.as_raw()) != 0 {
         return null_mut();
     }
-    let out = glib::g_ptr_array_new_with_free_func(Some(git_change_free));
-    let staged = staged_diff(repo, index);
-    let work = if cancelled(cancellable) { null_mut() } else { workdir_diff(repo, index, null()) };
-    let ok = !cancelled(cancellable)
-        && collect(out, staged, GIT_CHANGE_STAGED, max, &mut left_out, cancellable)
-        && collect(out, work, GIT_CHANGE_UNSTAGED, max, &mut left_out, cancellable)
-        && collect(out, work, GIT_CHANGE_UNTRACKED, max, &mut left_out, cancellable);
-    git_diff_free(work);
-    git_diff_free(staged);
-    git_index_free(index);
-    git_repository_free(repo);
-    if !ok {
-        glib::g_ptr_array_unref(out);
-        return null_mut();
-    }
-    if !more.is_null() {
-        *more = left_out as Gboolean;
-    }
-    out
+    index
 }
 
-/// # Safety
-/// `root` is NULL or a C string; `cancellable` NULL or a GCancellable
-pub unsafe extern "C" fn git_count_changes(root: *const c_char, cancellable: *mut c_void) -> c_int {
-    let repo = git_lib_open_raw(root);
-    if repo.is_null() {
-        return -1;
-    }
-    let mut opts: StatusOptions = std::mem::zeroed();
-    git_status_options_init(&mut opts, 1);
-    opts.show = STATUS_SHOW_INDEX_AND_WORKDIR;
-    opts.flags = STATUS_OPT_INCLUDE_UNTRACKED | STATUS_OPT_RECURSE_UNTRACKED_DIRS | STATUS_OPT_RENAMES_HEAD_TO_INDEX;
-    let mut list: *mut StatusList = null_mut();
-    let mut count: c_int = -1;
-    if !cancelled(cancellable) && git_status_list_new(&mut list, repo, &opts) == 0 {
-        count = 0;
-        let n = git_status_list_entrycount(list);
-        for i in 0..n {
-            let e = &*git_status_byindex(list, i);
-            if e.status & STATUS_CONFLICTED != 0 {
-                count += 1; // one change, not staged
-                continue;
-            }
-            count += (e.status & INDEX_FLAGS != 0) as c_int;
-            count += (e.status & WORKDIR_FLAGS != 0) as c_int;
+/// The changes of the work tree at root, staged ones first, then the
+/// others, then the untracked files; at most max (0: all), the second
+/// value true when some were left out. None when root is not a work tree
+/// or when cancelled.
+pub fn git_read_changes(root: &[u8], max: c_uint, cancellable: Option<&gio::Cancellable>)
+                        -> Option<(Vec<GitChange>, bool)> {
+    let repo = git_lib_open(root)?;
+    let mut left_out = false;
+    let mut out = Vec::new();
+    // SAFETY: libgit2 on the repository opened; each object freed once
+    unsafe {
+        let index = index_of(&repo);
+        if index.is_null() {
+            return None;
         }
-        git_status_list_free(list);
+        let staged = staged_diff(repo.as_raw(), index);
+        let work = if cancelled(cancellable) { null_mut() } else { workdir_diff(repo.as_raw(), index, null()) };
+        let ok = !cancelled(cancellable)
+            && collect(&mut out, staged, GIT_CHANGE_STAGED, max, &mut left_out, cancellable)
+            && collect(&mut out, work, GIT_CHANGE_UNSTAGED, max, &mut left_out, cancellable)
+            && collect(&mut out, work, GIT_CHANGE_UNTRACKED, max, &mut left_out, cancellable);
+        git_diff_free(work);
+        git_diff_free(staged);
+        git_index_free(index);
+        ok.then_some((out, left_out))
     }
-    git_repository_free(repo);
+}
+
+/// How many changes the work tree at root has (a file staged and changed
+/// again counts twice), -1 when it cannot be read or when cancelled
+pub fn git_count_changes(root: &[u8], cancellable: Option<&gio::Cancellable>) -> c_int {
+    let Some(repo) = git_lib_open(root) else { return -1 };
+    let mut count: c_int = -1;
+    // SAFETY: libgit2 on the repository opened; the list freed once
+    unsafe {
+        let mut opts: StatusOptions = std::mem::zeroed();
+        git_status_options_init(&mut opts, 1);
+        opts.show = STATUS_SHOW_INDEX_AND_WORKDIR;
+        opts.flags = STATUS_OPT_INCLUDE_UNTRACKED | STATUS_OPT_RECURSE_UNTRACKED_DIRS | STATUS_OPT_RENAMES_HEAD_TO_INDEX;
+        let mut list: *mut StatusList = null_mut();
+        if !cancelled(cancellable) && git_status_list_new(&mut list, repo.as_raw(), &opts) == 0 {
+            count = 0;
+            let n = git_status_list_entrycount(list);
+            for i in 0..n {
+                let e = &*git_status_byindex(list, i);
+                if e.status & STATUS_CONFLICTED != 0 {
+                    count += 1; // one change, not staged
+                    continue;
+                }
+                count += (e.status & INDEX_FLAGS != 0) as c_int;
+                count += (e.status & WORKDIR_FLAGS != 0) as c_int;
+            }
+            git_status_list_free(list);
+        }
+    }
+    drop(repo);
     if cancelled(cancellable) {
         -1
     } else {
@@ -412,7 +405,7 @@ unsafe extern "C" fn print_line(delta: *const c_void, hunk: *const c_void, line:
 
 /// The patch of the delta of diff whose new (or old) path is path, "" if
 /// there is none
-unsafe fn patch_of(diff: *mut Diff, path: *const c_char) -> *mut c_char {
+unsafe fn patch_of(diff: *mut Diff, path: *const c_char) -> Vec<u8> {
     let out = glib::g_string_new(null());
     let n = git_diff_num_deltas(diff);
     let want = CStr::from_ptr(path).to_bytes();
@@ -429,33 +422,35 @@ unsafe fn patch_of(diff: *mut Diff, path: *const c_char) -> *mut c_char {
         break;
     }
     let s: &GString = &*out;
-    let text = glib::g_utf8_make_valid(s.str, s.len as isize);
+    let text = glib::make_valid(if s.len == 0 { &[] } else { std::slice::from_raw_parts(s.str.cast::<u8>(), s.len) });
     glib::g_string_free(out, 1);
     text
 }
 
-/// # Safety
-/// `root` and `path` are NULL or C strings
-pub unsafe extern "C" fn git_change_patch(root: *const c_char, path: *const c_char, group: c_int) -> *mut c_char {
-    if path.is_null() || *path == 0 {
-        return null_mut();
+/// The patch of the change of path in group (valid UTF-8), "" when it has
+/// none; None when path is empty or the work tree cannot be read
+pub fn git_change_patch(root: &[u8], path: &[u8], group: c_int) -> Option<Vec<u8>> {
+    if path.is_empty() {
+        return None;
     }
-    let repo = git_lib_open_raw(root);
-    if repo.is_null() {
-        return null_mut();
-    }
-    let mut index: *mut Index = null_mut();
-    let mut text = null_mut();
-    if git_repository_index(&mut index, repo) == 0 {
+    let repo = git_lib_open(root)?;
+    let path = glib::cstring(path);
+    // SAFETY: libgit2 on the repository opened; each object freed once
+    unsafe {
+        let index = index_of(&repo);
+        if index.is_null() {
+            return None;
+        }
         // Staged: the whole index, for the renames (a path filter would keep
         // only the new name, an added file); the work tree: that file only
-        let diff = if group == GIT_CHANGE_STAGED { staged_diff(repo, index) } else { workdir_diff(repo, index, path) };
-        if !diff.is_null() {
-            text = patch_of(diff, path);
-        }
+        let diff = if group == GIT_CHANGE_STAGED {
+            staged_diff(repo.as_raw(), index)
+        } else {
+            workdir_diff(repo.as_raw(), index, path.as_ptr())
+        };
+        let text = (!diff.is_null()).then(|| patch_of(diff, path.as_ptr()));
         git_diff_free(diff);
+        git_index_free(index);
+        text
     }
-    git_index_free(index);
-    git_repository_free(repo);
-    text
 }

@@ -121,26 +121,13 @@ fn fixture_teardown(fx: Fixture) {
 /// How many changes of group path has (0 or 1)
 fn in_group(fx: &Fixture, path: &str, group: c_int) -> i32 {
     let r = fx.root();
-    // SAFETY: a C string; the changes released here
-    unsafe {
-        let changes = git_read_changes(r.as_ptr(), 0, null_mut(), null_mut());
-        assert!(!changes.is_null());
-        let mut n = 0;
-        for i in 0..(*changes).len as usize {
-            let c = &*(*(*changes).pdata.add(i) as *const GitChange);
-            if c.group == group && borrowed(c.path) == Some(path) {
-                n += 1;
-            }
-        }
-        gffi::g_ptr_array_unref(changes.cast());
-        n
-    }
+    let (changes, _) = git_read_changes(r.to_bytes(), 0, None).expect("the changes");
+    changes.iter().filter(|c: &&GitChange| c.group == group && c.path.to_str() == Ok(path)).count() as i32
 }
 
 fn n_changes(fx: &Fixture) -> c_int {
     let r = fx.root();
-    // SAFETY: a C string
-    unsafe { git_count_changes(r.as_ptr(), null_mut()) }
+    git_count_changes(r.to_bytes(), None)
 }
 
 /// A GError of the calls, checked and cleared by the case

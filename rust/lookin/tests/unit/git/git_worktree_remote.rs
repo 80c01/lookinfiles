@@ -1,7 +1,6 @@
 //! git_worktree_remote: the changes read from git's output.
 
-use crate::support::{borrowed, cstr, owned, Suite};
-use glib::ffi::{g_ptr_array_unref, GPtrArray};
+use crate::support::Suite;
 use lookin::git::git_worktree::GitChange;
 use lookin::git::git_worktree_remote::{git_remote_parse_changes, git_remote_patch_of};
 
@@ -15,20 +14,20 @@ pub const SUITE: Suite = Suite {
 // GitChangeGroup (git/git_worktree.rs)
 use lookin::git::git_worktree::{GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHANGE_UNTRACKED};
 
-fn len(a: *mut GPtrArray) -> u32 {
-    // SAFETY: a live array
-    unsafe { (*a).len }
+fn len(a: &[GitChange]) -> u32 {
+    a.len() as u32
 }
 
-fn item(a: *mut GPtrArray, i: usize) -> &'static GitChange {
-    // SAFETY: i < len; the change lives until the array is freed (the case
-    // stops using it before)
-    unsafe { &*(*(*a).pdata.add(i) as *const GitChange) }
+fn item(a: &[GitChange], i: usize) -> &GitChange {
+    &a[i]
 }
 
-fn text(p: *const std::ffi::c_char) -> Option<&'static str> {
-    // SAFETY: a string of a live change
-    unsafe { borrowed(p) }
+fn text(p: &std::ffi::CStr) -> Option<&str> {
+    p.to_str().ok()
+}
+
+fn old(c: &GitChange) -> Option<&str> {
+    c.old_path.as_deref().and_then(|p| p.to_str().ok())
 }
 
 fn parse() {
@@ -39,52 +38,44 @@ fn parse() {
 2\t2\tsrc/a.c\0-\t-\tc.c\x000\t5\tgone.c\0\
 \x01\0\
 notes.txt\x0012\n";
-    let mut more = 1;
-    // SAFETY: OUT and its length
-    let c = unsafe { git_remote_parse_changes(OUT.as_ptr().cast(), OUT.len(), 0, &mut more) }.cast::<GPtrArray>();
-    assert_eq!(more, 0);
+    let (c, more) = git_remote_parse_changes(OUT, 0);
+    let c = &c[..];
+    assert!(!more);
     assert_eq!(len(c), 6);
     let x = item(c, 0);
     assert_eq!(x.group, GIT_CHANGE_STAGED);
-    assert_eq!(text(x.path), Some("new.c"));
-    assert_eq!(text(x.old_path), Some("old.c"));
+    assert_eq!(text(&x.path), Some("new.c"));
+    assert_eq!(old(x), Some("old.c"));
     assert_eq!(x.status as u8, b'R');
     let x = item(c, 1);
-    assert_eq!(text(x.path), Some("src/a.c"));
+    assert_eq!(text(&x.path), Some("src/a.c"));
     assert_eq!(x.group, GIT_CHANGE_STAGED);
     assert_eq!(x.added, 3);
     assert_eq!(x.removed, 1);
     let x = item(c, 2);
-    assert_eq!(text(x.path), Some("c.c"));
+    assert_eq!(text(&x.path), Some("c.c"));
     assert_eq!(x.status as u8, b'!');
     assert_eq!(x.added, -1); // binary
     let x = item(c, 3);
-    assert_eq!(text(x.path), Some("gone.c"));
+    assert_eq!(text(&x.path), Some("gone.c"));
     assert_eq!(x.status as u8, b'D');
     assert_eq!(x.removed, 5);
     let x = item(c, 4);
-    assert_eq!(text(x.path), Some("src/a.c"));
+    assert_eq!(text(&x.path), Some("src/a.c"));
     assert_eq!(x.group, GIT_CHANGE_UNSTAGED);
     assert_eq!(x.added, 2);
     let x = item(c, 5);
     assert_eq!(x.group, GIT_CHANGE_UNTRACKED);
-    assert_eq!(text(x.path), Some("notes.txt"));
+    assert_eq!(text(&x.path), Some("notes.txt"));
     assert_eq!(x.added, 12);
-    // SAFETY: the array returned
-    unsafe { g_ptr_array_unref(c) };
 
-    // SAFETY: as above
-    let c = unsafe { git_remote_parse_changes(OUT.as_ptr().cast(), OUT.len(), 2, &mut more) }.cast::<GPtrArray>();
-    assert_eq!(len(c), 2);
-    assert!(more != 0);
-    // SAFETY: the array returned
-    unsafe { g_ptr_array_unref(c) };
+    let (c, more) = git_remote_parse_changes(OUT, 2);
+    assert_eq!(len(&c), 2);
+    assert!(more);
 }
 
 fn patch(diff: &str, path: &str) -> String {
-    let (d, p) = (cstr(diff), cstr(path));
-    // SAFETY: C strings; the result is handed over
-    unsafe { owned(git_remote_patch_of(d.as_ptr(), p.as_ptr())) }.unwrap()
+    String::from_utf8(git_remote_patch_of(diff.as_bytes(), path.as_bytes())).unwrap()
 }
 
 fn patch_of() {

@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 17470 | -2871 |
-| raw_ptr | 38798 | 32553 | -6245 |
-| extern_fn | 6957 | 5966 | -991 |
+| unsafe | 20341 | 17442 | -2899 |
+| raw_ptr | 38798 | 32481 | -6317 |
+| extern_fn | 6957 | 5955 | -1002 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -117,9 +117,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 20.8 %
+## Step 4: layer 1 (foundation): 21.5 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 6732 now). 56 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 6669 now). 56 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -196,8 +196,8 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | git/git_state.rs | 16 | 16 | 32 | 32 |  |
 | git/git_stats.rs | 12 | 12 | 71 | 71 |  |
 | git/git_utils.rs | 36 | 37 | 227 | 228 | in progress |
-| git/git_worktree.rs | 15 | 15 | 112 | 112 |  |
-| git/git_worktree_remote.rs | 9 | 9 | 37 | 37 |  |
+| git/git_worktree.rs | 15 | 15 | 112 | 92 | in progress |
+| git/git_worktree_remote.rs | 9 | 1 | 37 | 2 | in progress |
 | jupyter/ipynb_doc.rs | 47 | 47 | 87 | 87 |  |
 | jupyter/ipynb_kernel.rs | 54 | 54 | 211 | 211 |  |
 | jupyter/ipynb_outline.rs | 7 | 7 | 17 | 17 |  |

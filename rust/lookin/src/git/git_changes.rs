@@ -20,8 +20,8 @@ use crate::git::git_commit_box::{git_commit_box_focus, git_commit_box_new, git_c
                                  GitCommitBox};
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show};
 use crate::git::git_stage::{git_write_async, git_write_finish};
-use crate::git::git_worktree::{git_change_free, git_change_group_title, git_change_patch, git_count_changes,
-                               git_read_changes, GitChange};
+use crate::git::git_worktree::{git_change_group_title, git_change_patch, git_count_changes, git_read_changes,
+                               GitChange};
 use crate::git::git_worktree_remote::{git_remote_change_patch, git_remote_count_changes, git_remote_read_changes};
 use crate::theme::text_style::{apply_viewer_background, set_view_monospace, set_view_text_padding};
 use crate::theme::theme::theme_add_css;
@@ -37,7 +37,7 @@ use gtk4::glib;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib, IntoGlibPtr};
+use gtk4::glib::translate::{from_glib_borrow, from_glib_none, Borrowed, IntoGlib, IntoGlibPtr};
 use gtk4::graphene::ffi as graphene;
 use gtk4::pango::ffi as pango;
 use std::cell::{Cell, UnsafeCell};
@@ -72,29 +72,45 @@ pub type GitChangesCountFunc = Option<unsafe extern "C" fn(n: c_uint, data: *mut
 pub type GitChangesWrittenFunc = Option<unsafe extern "C" fn(data: *mut c_void)>;
 
 /// The work tree of a remote machine: git run there (git_worktree_remote)
-unsafe fn read_changes(root: *const c_char, max: c_uint, cancel: *mut gio::GCancellable, more: *mut Gboolean)
-                       -> *mut gffi::GPtrArray {
-    if vfs_is_remote(crate::glib::cstr(root).unwrap_or_default()) {
-        git_remote_read_changes(root, max, cancel.cast(), more).cast()
+/// A GCancellable of the C API (borrowed)
+unsafe fn cancellable_of(cancel: *mut gio::GCancellable) -> Option<gtk4::gio::Cancellable> {
+    (!cancel.is_null()).then(|| from_glib_none(cancel))
+}
+
+unsafe fn read_changes(root: *const c_char, max: c_uint, cancel: *mut gio::GCancellable)
+                       -> Option<(Vec<GitChange>, bool)> {
+    let cancel = cancellable_of(cancel);
+    let r = crate::glib::cstr(root)?;
+    if vfs_is_remote(r) {
+        git_remote_read_changes(r, max, cancel.as_ref())
     } else {
-        git_read_changes(root, max, cancel.cast(), more).cast()
+        git_read_changes(r, max, cancel.as_ref())
     }
 }
 
 unsafe fn count_changes(root: *const c_char, cancel: *mut gio::GCancellable) -> c_int {
-    if vfs_is_remote(crate::glib::cstr(root).unwrap_or_default()) {
-        git_remote_count_changes(root, cancel.cast())
+    let cancel = cancellable_of(cancel);
+    let Some(r) = crate::glib::cstr(root) else { return -1 };
+    if vfs_is_remote(r) {
+        git_remote_count_changes(r, cancel.as_ref())
     } else {
-        git_count_changes(root, cancel.cast())
+        git_count_changes(r, cancel.as_ref())
     }
 }
 
 unsafe fn change_patch(root: *const c_char, path: *const c_char, group: c_int) -> *mut c_char {
-    if vfs_is_remote(crate::glib::cstr(root).unwrap_or_default()) {
-        git_remote_change_patch(root, path, group)
+    let (Some(r), Some(p)) = (crate::glib::cstr(root), crate::glib::cstr(path)) else { return null_mut() };
+    let patch = if vfs_is_remote(r) {
+        git_remote_change_patch(r, p, group)
     } else {
-        git_change_patch(root, path, group)
-    }
+        git_change_patch(r, p, group)
+    };
+    patch.map_or(null_mut(), |t| crate::glib::strdup(&t))
+}
+
+/// A C string of an optional one (NULL for none)
+fn opt_ptr(s: &Option<std::ffi::CString>) -> *const c_char {
+    s.as_ref().map_or(null(), |s| s.as_ptr())
 }
 
 pub struct GitChanges {
@@ -165,7 +181,9 @@ impl Drop for ItemData {
     fn drop(&mut self) {
         // SAFETY: owned
         unsafe {
-            git_change_free(self.change.cast());
+            if !self.change.is_null() {
+                drop(Box::from_raw(self.change));
+            }
             if !self.children.is_null() {
                 gobject::g_object_unref(self.children.cast());
             }
@@ -213,11 +231,11 @@ unsafe fn object_new() -> Item {
     IntoGlibPtr::<*mut <GitChangeRow as glib::object::ObjectType>::GlibType>::into_glib_ptr(obj).cast()
 }
 
-unsafe fn item_new(change: *mut GitChange) -> Item {
+unsafe fn item_new(change: GitChange) -> Item {
     let r = object_new();
     let d = item_data(r);
-    d.change = change;
-    d.group = (*change).group;
+    d.group = change.group;
+    d.change = Box::into_raw(Box::new(change));
     r
 }
 
@@ -298,10 +316,10 @@ fn ensure_css() {
 
 struct ReadTask {
     root: *mut c_char,
-    /// GitChange*, NULL: the work tree cannot be read
-    changes: *mut gffi::GPtrArray,
+    /// None: the work tree cannot be read
+    changes: Option<Vec<GitChange>>,
     /// some were left out (GIT_CHANGES_MAX)
-    more: Gboolean,
+    more: bool,
     /// how many changes in all (git_count_changes()), -1: unknown
     total: c_int,
 }
@@ -309,22 +327,19 @@ struct ReadTask {
 unsafe extern "C" fn read_task_free(data: *mut c_void) {
     let td = Box::from_raw(data as *mut ReadTask);
     gffi::g_free(td.root.cast());
-    if !td.changes.is_null() {
-        gffi::g_ptr_array_unref(td.changes);
-    }
 }
 
 unsafe extern "C" fn read_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                  cancellable: *mut gio::GCancellable) {
     let td = &mut *(data as *mut ReadTask);
-    td.changes = read_changes(td.root, GIT_CHANGES_MAX, cancellable, &mut td.more);
+    let read = read_changes(td.root, GIT_CHANGES_MAX, cancellable);
+    td.more = read.as_ref().is_some_and(|r| r.1);
+    td.changes = read.map(|r| r.0);
     // The list is cut: the button still says how many there are
-    td.total = if td.changes.is_null() {
-        -1
-    } else if td.more != FALSE {
-        count_changes(td.root, cancellable)
-    } else {
-        (*td.changes).len as c_int
+    td.total = match &td.changes {
+        None => -1,
+        Some(_) if td.more => count_changes(td.root, cancellable),
+        Some(changes) => changes.len() as c_int,
     };
     if gio::g_task_return_error_if_cancelled(task) != FALSE {
         return;
@@ -405,16 +420,16 @@ unsafe fn show_detail_text(c: &mut GitChanges, text: *const c_char) {
 
 /// Above the patch: the file and its group, with its old name when renamed
 unsafe fn show_file_header(c: &GitChanges, ch: &GitChange) {
-    let group = git_change_group_title(ch.group);
-    let text = if !ch.old_path.is_null() {
+    let group = git_change_group_title(ch.group).as_ptr();
+    let text = if ch.old_path.is_some() {
         // TRANSLATORS: above the patch of a renamed file: old name, new name, group
         // ("Staged")
         let format = tr("%s → %s  •  %s");
-        gffi::g_strdup_printf(format.as_ptr(), ch.old_path, ch.path, group)
+        gffi::g_strdup_printf(format.as_ptr(), opt_ptr(&ch.old_path), ch.path.as_ptr(), group)
     } else {
         // TRANSLATORS: above the patch of a file: its path, its group ("Staged")
         let format = tr("%s  •  %s");
-        gffi::g_strdup_printf(format.as_ptr(), ch.path, group)
+        gffi::g_strdup_printf(format.as_ptr(), ch.path.as_ptr(), group)
     };
     gtk::gtk_label_set_text(c.header_label.cast(), text);
     gffi::g_free(text.cast());
@@ -433,17 +448,17 @@ unsafe extern "C" fn on_selection_changed(sel: *mut gtk::GtkSingleSelection, _ps
     let d = item_data(item);
     if d.change.is_null() {
         // A group: its title, and what Enter does on it
-        gtk::gtk_label_set_text(c.header_label.cast(), git_change_group_title(d.group));
+        gtk::gtk_label_set_text(c.header_label.cast(), git_change_group_title(d.group).as_ptr());
         show_detail_text(c, tr_static("Enter or a click folds or unfolds the group."));
         gobject::g_object_unref(item.cast());
         return;
     }
     gffi::g_free(c.selected_path.cast());
-    c.selected_path = gffi::g_strdup((*d.change).path);
+    c.selected_path = gffi::g_strdup((*d.change).path.as_ptr());
     c.selected_group = d.group;
     show_file_header(c, &*d.change);
 
-    let td = Box::new(PatchTask { root: gffi::g_strdup(c.root), path: gffi::g_strdup((*d.change).path),
+    let td = Box::new(PatchTask { root: gffi::g_strdup(c.root), path: gffi::g_strdup((*d.change).path.as_ptr()),
                                   group: d.group, patch: null_mut() });
     c.patch_cancellable = gio::g_cancellable_new();
     let task = gio::g_task_new(null_mut(), c.patch_cancellable, Some(on_patch_ready), data);
@@ -471,7 +486,7 @@ unsafe fn row_to_select(c: &GitChanges) -> c_uint {
         let item = item_of(row);
         let d = item_data(item);
         let file = !d.change.is_null();
-        let same = file && d.group == c.selected_group && gffi::g_strcmp0((*d.change).path, c.selected_path) == 0;
+        let same = file && d.group == c.selected_group && gffi::g_strcmp0((*d.change).path.as_ptr(), c.selected_path) == 0;
         gobject::g_object_unref(item.cast());
         gobject::g_object_unref(row.cast());
         if same {
@@ -508,9 +523,8 @@ unsafe fn restore_folding(c: &GitChanges) {
     }
 }
 
-unsafe fn same_change(a: &GitChange, b: &GitChange) -> bool {
-    a.group == b.group && a.status == b.status && a.added == b.added && a.removed == b.removed
-        && gffi::g_strcmp0(a.path, b.path) == 0 && gffi::g_strcmp0(a.old_path, b.old_path) == 0
+fn same_change(a: &GitChange, b: &GitChange) -> bool {
+    a == b
 }
 
 /// Whether the files at i of old and j of now are the same change
@@ -596,26 +610,22 @@ unsafe extern "C" fn on_read_ready(_source: *mut gobject::GObject, res: *mut gio
 
     let mut counts = [0u32; GIT_CHANGE_GROUPS];
     let mut items: Vec<Item> = Vec::new();
-    if !td.changes.is_null() {
-        let len = (*td.changes).len as usize;
-        let at = |i: usize| *(*td.changes).pdata.add(i) as *mut GitChange;
-        for i in 0..len {
-            counts[(*at(i)).group as usize] += 1;
+    let read = td.changes.is_some();
+    if let Some(changes) = td.changes.take() {
+        for ch in &changes {
+            counts[ch.group as usize] += 1;
         }
-        gffi::g_ptr_array_set_free_func(td.changes, None); // the items take them over
         let mut group: Item = null_mut();
-        for i in 0..len {
-            let ch = at(i);
-            if group.is_null() || item_data(group).group != (*ch).group {
+        for ch in changes {
+            if group.is_null() || item_data(group).group != ch.group {
                 // the changes come group by group
-                group = group_new((*ch).group);
+                group = group_new(ch.group);
                 items.push(group);
             }
-            let file = item_new(ch);
+            let file = item_new(ch); // the items take them over
             gio::g_list_store_append(item_data(group).children, file.cast());
             gobject::g_object_unref(file.cast());
         }
-        gffi::g_ptr_array_set_size(td.changes, 0);
     }
 
     let func = on_selection_changed as unsafe extern "C" fn(_, _, _) as *mut c_void;
@@ -629,13 +639,13 @@ unsafe extern "C" fn on_read_ready(_source: *mut gobject::GObject, res: *mut gio
 
     let files = counts[GIT_CHANGE_STAGED as usize] + counts[GIT_CHANGE_UNSTAGED as usize]
         + counts[GIT_CHANGE_UNTRACKED as usize];
-    let cut = if td.more != FALSE {
+    let cut = if td.more {
         let format = tr("Only the first %u files are listed.");
         gffi::g_strdup_printf(format.as_ptr(), GIT_CHANGES_MAX)
     } else {
         null_mut()
     };
-    show_summary(c, if td.changes.is_null() {
+    show_summary(c, if !read {
         tr_static("The changes of this work tree cannot be read.")
     } else if files == 0 {
         tr_static("Nothing to commit: the work tree is clean")
@@ -709,7 +719,7 @@ unsafe fn start_read(c: &mut GitChanges) {
     cancel_reads(c);
     c.stale = false;
     c.cancellable = gio::g_cancellable_new();
-    let td = Box::new(ReadTask { root: gffi::g_strdup(c.root), changes: null_mut(), more: FALSE, total: 0 });
+    let td = Box::new(ReadTask { root: gffi::g_strdup(c.root), changes: None, more: false, total: 0 });
     if gio::g_list_model_get_n_items(c.groups.cast()) == 0 {
         show_summary(c, tr_static("Reading the changes…"));
     }
@@ -785,10 +795,10 @@ unsafe extern "C" fn on_activate(_view: *mut gtk::GtkListView, position: c_uint,
     let d = item_data(item);
     if d.change.is_null() {
         fold(row, -1);
-    } else if (*d.change).status != b'D' as c_char && !c.root.is_null() {
+    } else if (*d.change).status != b'D' && !c.root.is_null() {
         let app = &mut *c.app;
         gffi::g_free(app.preview_request_path.cast());
-        app.preview_request_path = gffi::g_build_filename(c.root, (*d.change).path, null::<c_char>());
+        app.preview_request_path = gffi::g_build_filename(c.root, (*d.change).path.as_ptr(), null::<c_char>());
         app.preview_request_line = -1;
         app_emit(app, APP_EVENT_PREVIEW_PATH);
         let app = &mut *c.app;
@@ -826,9 +836,9 @@ unsafe fn add_paths(paths: &mut Vec<*mut c_char>, item: Item, op: c_int) {
         }
         return;
     }
-    paths.push(gffi::g_strdup((*d.change).path));
-    if !(*d.change).old_path.is_null() {
-        paths.push(gffi::g_strdup((*d.change).old_path));
+    paths.push(gffi::g_strdup((*d.change).path.as_ptr()));
+    if let Some(old) = &(*d.change).old_path {
+        paths.push(gffi::g_strdup(old.as_ptr()));
     }
 }
 
@@ -1194,7 +1204,7 @@ fn status_class(status: u8) -> &'static CStr {
 /// The title of a group row and how many files it holds
 unsafe fn show_group_title(name: *mut Widget, group: Item) {
     let d = item_data(group);
-    let text = gffi::g_strdup_printf(c"%s (%u)".as_ptr(), git_change_group_title(d.group),
+    let text = gffi::g_strdup_printf(c"%s (%u)".as_ptr(), git_change_group_title(d.group).as_ptr(),
                                      gio::g_list_model_get_n_items(d.children.cast()));
     gtk::gtk_label_set_text(name.cast(), text);
     gffi::g_free(text.cast());
@@ -1274,18 +1284,18 @@ unsafe extern "C" fn on_row_bind(_factory: *mut gtk::GtkSignalListItemFactory, l
     let ch = &*ch;
     gtk::gtk_widget_remove_css_class(name, c"git-group".as_ptr());
     watch_group_files(name, null_mut());
-    gtk::gtk_widget_set_tooltip_text(name, ch.path);
-    let letter = [ch.status, 0];
+    gtk::gtk_widget_set_tooltip_text(name, ch.path.as_ptr());
+    let letter = [ch.status as c_char, 0];
     gtk::gtk_label_set_text(status.cast(), letter.as_ptr());
-    gtk::gtk_widget_add_css_class(status, status_class(ch.status as u8).as_ptr());
-    let base = gffi::g_path_get_basename(ch.path);
+    gtk::gtk_widget_add_css_class(status, status_class(ch.status).as_ptr());
+    let base = gffi::g_path_get_basename(ch.path.as_ptr());
     gtk::gtk_label_set_text(name.cast(), base);
     gffi::g_free(base.cast());
-    let folder = gffi::g_path_get_dirname(ch.path);
-    let where_ = if !ch.old_path.is_null() {
+    let folder = gffi::g_path_get_dirname(ch.path.as_ptr());
+    let where_ = if ch.old_path.is_some() {
         // TRANSLATORS: after the name of a renamed file in the Changes view
         let format = tr("renamed from %s");
-        gffi::g_strdup_printf(format.as_ptr(), ch.old_path)
+        gffi::g_strdup_printf(format.as_ptr(), opt_ptr(&ch.old_path))
     } else if gffi::g_strcmp0(folder, c".".as_ptr()) == 0 {
         gffi::g_strdup(c"".as_ptr())
     } else {

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17470	32553	5966	0	0	262
+# total	17442	32481	5955	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -210,7 +210,7 @@ rust/lookin/src/games/game_zork.rs	12	21	9	0	0	2
 rust/lookin/src/games/games.rs	19	45	16	0	0	1
 rust/lookin/src/gdk.rs	2	0	0	0	0	0
 rust/lookin/src/gettext.rs	6	13	0	0	0	0
-rust/lookin/src/git/git_changes.rs	90	195	53	0	0	0
+rust/lookin/src/git/git_changes.rs	90	192	53	0	0	0
 rust/lookin/src/git/git_code_stats.rs	19	97	13	0	0	0
 rust/lookin/src/git/git_code_view.rs	28	60	15	0	0	0
 rust/lookin/src/git/git_commit_box.rs	32	63	21	0	0	0
@@ -236,8 +236,8 @@ rust/lookin/src/git/git_stats_view.rs	20	48	11	0	0	0
 rust/lookin/src/git/git_tab.rs	24	66	16	0	0	0
 rust/lookin/src/git/git_utils.rs	37	228	21	0	0	0
 rust/lookin/src/git/git_utils_show.rs	8	78	2	0	0	0
-rust/lookin/src/git/git_worktree.rs	15	112	7	0	0	0
-rust/lookin/src/git/git_worktree_remote.rs	9	37	6	0	0	0
+rust/lookin/src/git/git_worktree.rs	15	92	2	0	0	0
+rust/lookin/src/git/git_worktree_remote.rs	1	2	0	0	0	0
 rust/lookin/src/glib.rs	105	377	11	0	0	0
 rust/lookin/src/gtk_glue.rs	12	12	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	12	33	9	0	0	0
@@ -601,7 +601,7 @@ rust/lookin/tests/unit/git/git_remote.rs	15	11	1	0	0	0
 rust/lookin/tests/unit/git/git_repo_info.rs	6	84	0	0	0	0
 rust/lookin/tests/unit/git/git_repo_view.rs	6	5	1	0	0	0
 rust/lookin/tests/unit/git/git_space.rs	11	9	0	0	0	0
-rust/lookin/tests/unit/git/git_stage.rs	27	41	1	0	0	0
+rust/lookin/tests/unit/git/git_stage.rs	25	40	1	0	0	0
 rust/lookin/tests/unit/git/git_stash_tags.rs	17	71	0	0	0	0
 rust/lookin/tests/unit/git/git_stash_view.rs	5	8	0	0	0	0
 rust/lookin/tests/unit/git/git_state.rs	8	5	0	0	0	0
@@ -610,8 +610,7 @@ rust/lookin/tests/unit/git/git_stats_charts.rs	5	9	0	0	0	0
 rust/lookin/tests/unit/git/git_stats_view.rs	10	3	0	0	0	0
 rust/lookin/tests/unit/git/git_tab.rs	4	7	0	0	0	0
 rust/lookin/tests/unit/git/git_utils.rs	42	107	3	0	0	0
-rust/lookin/tests/unit/git/git_worktree.rs	18	51	0	0	0	0
-rust/lookin/tests/unit/git/git_worktree_remote.rs	8	4	0	0	0	0
+rust/lookin/tests/unit/git/git_worktree.rs	8	42	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_bar.rs	11	12	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_complete.rs	36	23	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_doc.rs	37	18	0	0	0	0
