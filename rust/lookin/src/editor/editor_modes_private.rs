@@ -1,7 +1,7 @@
 //! What the files of the editor modes share (src/editor/editor_modes_private.h):
 //! the mode state of a tab, its prefixes, and the functions of the mode
-//! files. tests/test_editor_block_cursor.c checks the layout of
-//! EditorModeState against the C (editor_mode_state_rust_offset()).
+//! files. The editor_block_cursor suite (rust/lookin/tests/unit) checks
+//! editor_mode_state_rust_offset() against the layout of EditorModeState.
 
 use crate::core::app_types::{AppData, EditorTab};
 use crate::glib::Gboolean;
