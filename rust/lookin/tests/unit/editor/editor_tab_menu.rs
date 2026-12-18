@@ -1,0 +1,933 @@
+//! editor_tab_menu: the menu of an editor tab (the moves that do something
+//! by notebook and side of the preview, the mode items and their dot, the
+//! toggles and their check, the shortcuts of each mode, the file items of a
+//! file in a Git work tree, outside, modified, a buffer, the file selected
+//! for compare), each item's action; the menu of a movable page (moves,
+//! extra item, Close Tab, separators, pages outside the editor); the moves
+//! done by the real editor notebooks (split, to a neighbour, to the
+//! preview, to the editor panel); the tab label's clicks. The comparisons
+//! open real Diff tabs (support/diff_tab_spy.rs); the editor's (split, line
+//! numbers, modes, preview pause, close) and the wrapping (editor_modes)
+//! are the real ones, their effects checked; a remote machine is a mount
+//! never reached; no language server (support/fake_lsp.rs turns them off).
+
+use crate::support::app::{gstr, notice};
+use crate::support::display::no_display;
+use crate::support::{borrowed, cstr, diff_tab_spy, fake_lsp, owned, set_contents, setenv, tmp_dir, Suite};
+use gtk4::ffi as g;
+use gtk4::ffi::GtkWidget;
+use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::vfs::{vfs_mount, SshTarget};
+use lookin::editor::editor::editor_close_tab;
+use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use lookin::editor::editor_modes::editor_modes_init_tab;
+use lookin::editor::editor_notebooks::{editor_move_page_to, editor_page_set_movable};
+use lookin::editor::editor_tab_menu::{editor_page_show_context_menu, editor_page_show_context_menu_extra,
+                                      editor_tab_label_connect, editor_tab_show_context_menu};
+use lookin::git::git_state::{git_state_free, git_state_new};
+use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
+use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
+use lookin::widgets::minimap::{minimap_new_for_view, minimap_view_enabled, minimap_view_set_enabled};
+use std::cell::RefCell;
+use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::path::PathBuf;
+use std::ptr::null_mut;
+
+pub const SUITE: Suite = Suite {
+    name: "editor_tab_menu",
+    display: true,
+    cases: &[
+        ("tab_menu_items", tab_menu_items),
+        ("tab_menu_actions", tab_menu_actions),
+        ("tab_menu_moves", tab_menu_moves),
+        ("page_menu", page_menu),
+        ("label_clicks", label_clicks),
+    ],
+    init: Some(init),
+    fini: Some(fini),
+    ..Suite::BASE
+};
+
+thread_local! {
+    static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn init() {
+    setenv("LANGUAGE", "C");
+    fake_lsp::init(None, None);
+    // A remote machine never reached: its paths are remote (vfs_is_remote)
+    // SAFETY: a target with its host set (the rest zeroed, as C's
+    // designated initializer); vfs_mount copies what it keeps
+    unsafe {
+        let mut dead: SshTarget = std::mem::zeroed();
+        dead.host = c"tab-menu-dead-host".as_ptr();
+        vfs_mount(c"/virtual/tab-menu".as_ptr(), &dead, c"/srv".as_ptr());
+    }
+}
+
+fn fini() {
+    fake_lsp::cleanup();
+}
+
+/// The file selected for compare (the real one, no notice)
+fn select_compare(path: Option<&str>) {
+    let c = path.map(cstr);
+    // SAFETY: NULL app, a path or NULL
+    unsafe { diff_tab_select_for_compare(null_mut(), c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) };
+}
+
+// ---------------------------------------------------------------------------
+
+struct World {
+    app: *mut AppData,
+    tab: *mut EditorTab,
+    win: *mut GtkWidget,
+    ed_nb: *mut GtkWidget,      // an editor notebook (in the editor box)
+    outside_nb: *mut GtkWidget, // a notebook outside it
+    up_nb: *mut GtkWidget,      // an editor notebook above ed_nb, or NULL
+    dir: PathBuf,
+    in_repo: String,
+    outside: String,
+}
+
+fn wait_ms(ms: u64) {
+    let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    while std::time::Instant::now() < end {
+        crate::support::iterate(false);
+    }
+}
+
+fn iter() -> g::GtkTextIter {
+    // SAFETY: a plain struct, filled by GTK before use
+    unsafe { std::mem::zeroed() }
+}
+
+fn label_new(text: &std::ffi::CStr) -> *mut GtkWidget {
+    // SAFETY: GTK started
+    unsafe { g::gtk_label_new(text.as_ptr()) }
+}
+
+fn append(nb: *mut GtkWidget, child: *mut GtkWidget, label: *mut GtkWidget) {
+    // SAFETY: a notebook, a child, a label or NULL
+    unsafe { g::gtk_notebook_append_page(nb.cast(), child, label) };
+}
+
+fn world_new(in_repo: bool, mode: c_int) -> World {
+    let dir = tmp_dir("tab-menu-XXXXXX");
+    std::fs::create_dir_all(dir.join("repo").join(".git")).expect("made");
+    let in_repo_path = dir.join("repo").join("main.c").to_string_lossy().into_owned();
+    let outside = dir.join("notes.txt").to_string_lossy().into_owned();
+    set_contents(&in_repo_path, "disk text\n");
+    set_contents(&outside, "notes\n");
+    // SAFETY: GTK started; zeroed AppData and EditorTab (valid zeroed)
+    unsafe {
+        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let win = g::gtk_window_new();
+        (*app).window = win.cast();
+        let root = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
+        (*app).notebook = g::gtk_notebook_new();
+        append((*app).notebook, label_new(c"preview"), null_mut());
+        g::gtk_box_append(root.cast(), (*app).notebook);
+        (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        g::gtk_box_append(root.cast(), (*app).editor_box);
+        let ed_nb = g::gtk_notebook_new();
+        g::gtk_box_append((*app).editor_box.cast(), ed_nb);
+        let outside_nb = g::gtk_notebook_new();
+        append(outside_nb, label_new(c"x"), null_mut());
+        append(outside_nb, label_new(c"y"), null_mut());
+        g::gtk_box_append(root.cast(), outside_nb);
+        let t = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
+        (*t).app = app;
+        (*t).path = gstr(if in_repo { &in_repo_path } else { &outside });
+        (*t).name = glib::ffi::g_path_get_basename((*t).path);
+        (*t).mode = mode;
+        #[cfg(have_gsv)]
+        {
+            // a split's second view shares it
+            extern "C" {
+                fn gtk_source_buffer_new(table: *mut c_void) -> *mut g::GtkTextBuffer;
+            }
+            (*t).buffer = gtk_source_buffer_new(null_mut());
+        }
+        #[cfg(not(have_gsv))]
+        {
+            (*t).buffer = g::gtk_text_buffer_new(null_mut());
+        }
+        g::gtk_text_buffer_set_text((*t).buffer, c"buffer text\n".as_ptr(), -1);
+        g::gtk_text_buffer_set_modified((*t).buffer, 0);
+        // The view's own cursor, as editor_view_build() keeps it (a split's
+        // second view closed gives it back)
+        let mut start = iter();
+        g::gtk_text_buffer_get_start_iter((*t).buffer, &mut start);
+        (*t).view_insert = g::gtk_text_buffer_create_mark((*t).buffer, null_mut(), &start, 0);
+        (*t).view_bound = g::gtk_text_buffer_create_mark((*t).buffer, null_mut(), &start, 0);
+        (*t).view = g::gtk_text_view_new_with_buffer((*t).buffer);
+        diff_gutter_attach((*t).view, 1);
+        (*t).tab_label = label_new(c"tab");
+        let page = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        g::gtk_widget_set_name(page, c"page".as_ptr());
+        g::gtk_box_append(page.cast(), (*t).view);
+        append(ed_nb, page, (*t).tab_label);
+        (*t).container = glib::gobject_ffi::g_object_ref(page.cast()).cast(); // the editor's refs: editor_close_tab() drops them
+        glib::gobject_ffi::g_object_ref((*t).tab_label.cast());
+        (*t).nb = ed_nb;
+        (*app).editors = glib::ffi::g_list_append(null_mut(), t.cast()).cast();
+        g::gtk_window_set_child(win.cast(), root);
+        g::gtk_window_present(win.cast());
+        wait_ms(50);
+        select_compare(None);
+        EVENTS.with(|e| e.borrow_mut().clear());
+        World { app, tab: t, win, ed_nb, outside_nb, up_nb: null_mut(), dir, in_repo: in_repo_path, outside }
+    }
+}
+
+/// Wait until w is laid out
+fn wait_allocated(w: *mut GtkWidget) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    // SAFETY: a widget
+    while std::time::Instant::now() < end && unsafe { g::gtk_widget_get_height(w) <= 0 || g::gtk_widget_get_width(w) <= 0 }
+    {
+        crate::support::iterate(false);
+    }
+    wait_ms(30);
+}
+
+/// An editor notebook above ed_nb: its neighbour up
+fn add_up_neighbor(w: &mut World) {
+    // SAFETY: the world's widgets
+    unsafe {
+        w.up_nb = g::gtk_notebook_new();
+        append(w.up_nb, label_new(c"u"), null_mut());
+        g::gtk_box_prepend((*w.app).editor_box.cast(), w.up_nb);
+    }
+    wait_allocated(w.up_nb);
+}
+
+fn remove_up_neighbor(w: &mut World) {
+    // SAFETY: the world's widgets
+    unsafe { g::gtk_box_remove((*w.app).editor_box.cast(), w.up_nb) };
+    w.up_nb = null_mut();
+    wait_ms(30);
+}
+
+/// The notebook holding child as a page, or NULL
+fn page_notebook(child: *mut GtkWidget) -> *mut GtkWidget {
+    // SAFETY: a widget
+    unsafe {
+        let parent = g::gtk_widget_get_parent(child);
+        let nb = if parent.is_null() { null_mut() } else { g::gtk_widget_get_ancestor(parent, g::gtk_notebook_get_type()) };
+        if !nb.is_null() && g::gtk_notebook_page_num(nb.cast(), child) >= 0 {
+            nb
+        } else {
+            null_mut()
+        }
+    }
+}
+
+/// child is the current page of nb
+fn assert_current_in(child: *mut GtkWidget, nb: *mut GtkWidget) {
+    assert!(page_notebook(child) == nb);
+    // SAFETY: a notebook
+    unsafe { assert_eq!(g::gtk_notebook_get_current_page(nb.cast()), g::gtk_notebook_page_num(nb.cast(), child)) };
+}
+
+fn world_free(w: World) {
+    // (a watch timer may still walk the tabs once the window is gone)
+    // SAFETY: the world's app and window
+    unsafe {
+        glib::ffi::g_list_free((*w.app).editors.cast());
+        (*w.app).editors = null_mut();
+        g::gtk_window_destroy(w.win.cast());
+    }
+    wait_ms(10);
+    let _ = std::fs::remove_dir_all(&w.dir);
+    // app and tab leak: handlers may still point at them
+}
+
+/// The Diff tabs opened since the last call (described, closed) as events
+fn take_diffs(w: &World) {
+    EVENTS.with(|e| diff_tab_spy::take(w.win, &mut e.borrow_mut()));
+}
+
+fn is_a(w: *mut GtkWidget, t: glib::ffi::GType) -> bool {
+    // SAFETY: a widget
+    unsafe { glib::gobject_ffi::g_type_check_instance_is_a(w.cast(), t) != 0 }
+}
+
+fn popover_of(target: *mut GtkWidget) -> *mut GtkWidget {
+    let mut found = null_mut();
+    // SAFETY: a widget tree
+    unsafe {
+        let mut c = g::gtk_widget_get_first_child(target);
+        while !c.is_null() {
+            if is_a(c, g::gtk_popover_get_type()) {
+                found = c;
+            }
+            c = g::gtk_widget_get_next_sibling(c);
+        }
+    }
+    found
+}
+
+fn collect(w: *mut GtkWidget, out: &mut Vec<*mut GtkWidget>) {
+    // SAFETY: a widget tree
+    unsafe {
+        let button = is_a(w, g::gtk_button_get_type());
+        if button || is_a(w, g::gtk_separator_get_type())
+            || (is_a(w, g::gtk_label_get_type()) && g::gtk_widget_has_css_class(w, c"dim-label".as_ptr()) != 0)
+        {
+            out.push(w);
+            if button {
+                return;
+            }
+        }
+        let mut c = g::gtk_widget_get_first_child(w);
+        while !c.is_null() {
+            collect(c, out);
+            c = g::gtk_widget_get_next_sibling(c);
+        }
+    }
+}
+
+fn label_of(l: *mut GtkWidget) -> String {
+    // SAFETY: a label
+    unsafe { borrowed(g::gtk_label_get_label(l.cast())).unwrap_or("").to_string() }
+}
+
+/// The menu as text: "Label [key]" per item, "*" before a marked one (dot
+/// or check shown), "-" per separator, "(Header)" for the mode label
+fn menu_text(target: *mut GtkWidget) -> String {
+    let pop = popover_of(target);
+    if pop.is_null() {
+        return "(none)".to_string();
+    }
+    let mut items = Vec::new();
+    collect(pop, &mut items);
+    let mut s = String::new();
+    // SAFETY: the menu's widgets
+    unsafe {
+        for &it in &items {
+            if !s.is_empty() {
+                s.push(';');
+            }
+            if is_a(it, g::gtk_separator_get_type()) {
+                s.push('-');
+                continue;
+            }
+            if is_a(it, g::gtk_label_get_type()) {
+                s.push_str(&format!("({})", label_of(it)));
+                continue;
+            }
+            let row = g::gtk_button_get_child(it.cast());
+            let first = g::gtk_widget_get_first_child(row);
+            let marker = is_a(first, g::gtk_image_get_type())
+                || (is_a(first, g::gtk_label_get_type()) && label_of(first) == "●");
+            if marker && g::gtk_widget_get_opacity(first) > 0.5 {
+                s.push('*');
+            }
+            let mut c = if marker { g::gtk_widget_get_next_sibling(first) } else { first };
+            while !c.is_null() {
+                if is_a(c, g::gtk_label_get_type()) {
+                    if g::gtk_widget_has_css_class(c, c"shortcut-badge".as_ptr()) != 0 {
+                        s.push_str(&format!(" [{}]", label_of(c)));
+                    } else {
+                        s.push_str(&label_of(c));
+                    }
+                }
+                c = g::gtk_widget_get_next_sibling(c);
+            }
+        }
+    }
+    s
+}
+
+fn assert_menu(target: *mut GtkWidget, expected: &str) {
+    assert_eq!(menu_text(target), expected);
+}
+
+/// The item whose label starts with prefix clicked; the popover then closes
+fn click(target: *mut GtkWidget, prefix: &str) {
+    let pop = popover_of(target);
+    assert!(!pop.is_null());
+    let mut items = Vec::new();
+    collect(pop, &mut items);
+    let mut hit: *mut GtkWidget = null_mut();
+    // SAFETY: the menu's widgets
+    unsafe {
+        for &it in &items {
+            if !hit.is_null() {
+                break;
+            }
+            if !is_a(it, g::gtk_button_get_type()) {
+                continue;
+            }
+            let mut c = g::gtk_widget_get_first_child(g::gtk_button_get_child(it.cast()));
+            while !c.is_null() {
+                if is_a(c, g::gtk_label_get_type()) && label_of(c).starts_with(prefix) {
+                    hit = it;
+                }
+                c = g::gtk_widget_get_next_sibling(c);
+            }
+        }
+        assert!(!hit.is_null());
+        glib::gobject_ffi::g_signal_emit_by_name(hit.cast(), c"clicked".as_ptr());
+    }
+    wait_ms(30);
+    assert!(popover_of(target).is_null()); // popped down, unparented
+}
+
+fn close_menu(target: *mut GtkWidget) {
+    let pop = popover_of(target);
+    if !pop.is_null() {
+        // SAFETY: a popover
+        unsafe { g::gtk_popover_popdown(pop.cast()) };
+    }
+    wait_ms(20);
+}
+
+fn events_are(expected: &str) {
+    EVENTS.with(|e| {
+        assert_eq!(*e.borrow(), expected);
+        e.borrow_mut().clear();
+    });
+}
+
+fn events_now() -> String {
+    EVENTS.with(|e| e.borrow().clone())
+}
+
+fn events_clear() {
+    EVENTS.with(|e| e.borrow_mut().clear());
+}
+
+#[allow(non_snake_case)]
+fn SHOW(w: &World) {
+    // SAFETY: the world's app and tab
+    unsafe { editor_tab_show_context_menu(w.app, w.tab, (*w.tab).tab_label) };
+}
+
+fn tl(w: &World) -> *mut GtkWidget {
+    // SAFETY: the world's tab
+    unsafe { (*w.tab).tab_label }
+}
+
+fn set_name(w: &World, name: Option<&str>) {
+    // SAFETY: the world's tab
+    unsafe {
+        glib::ffi::g_free((*w.tab).name.cast());
+        (*w.tab).name = name.map_or(null_mut(), gstr);
+    }
+}
+
+fn set_path(w: &World, path: &str) {
+    // SAFETY: the world's tab
+    unsafe {
+        glib::ffi::g_free((*w.tab).path.cast());
+        (*w.tab).path = gstr(path);
+    }
+}
+
+fn editors_len(app: *mut AppData) -> c_uint {
+    // SAFETY: the app's list
+    unsafe { glib::ffi::g_list_length((*app).editors.cast()) }
+}
+
+// ---------------------------------------------------------------------------
+
+fn tab_menu_items() {
+    if no_display() {
+        return;
+    }
+    let mut w = world_new(true, EDITOR_MODE_NOTEPAD);
+    // Editor notebook with one page, no neighbour: Move Left (to the preview) only
+    SHOW(&w);
+    assert_menu(tl(&w),
+                concat!("Move Left [Ctrl+Alt+Left];-;(Tab Mode);*Notepad;Emacs;Vim;-;Line Numbers [Ctrl+Alt+N];Wrap Lines;-;",
+                        "Split Right;Split Down;-;Reload from Disk;Compare with HEAD;Select for Compare;Copy Name;",
+                        "Copy Git Relative Path;Copy Path;-;Close Tab [Ctrl+W]"));
+    let pop = popover_of(tl(&w));
+    // SAFETY: the popover, the world's widgets and tab
+    unsafe {
+        assert_ne!(g::gtk_popover_get_has_arrow(pop.cast()), 0);
+        assert_eq!(g::gtk_popover_get_position(pop.cast()), g::GTK_POS_BOTTOM);
+        assert_eq!(g::gtk_widget_get_hexpand(pop), 0);
+        assert_ne!(g::gtk_widget_get_hexpand_set(pop), 0);
+        close_menu(tl(&w));
+        assert!(popover_of(tl(&w)).is_null());
+
+        // More pages and neighbours; Vim keys; toggles marked; modified; a file selected
+        append(w.ed_nb, label_new(c"2"), null_mut());
+        add_up_neighbor(&mut w);
+        (*w.tab).mode = EDITOR_MODE_VIM;
+        diff_gutter_set_line_numbers((*w.tab).view, 1);
+        g::gtk_text_view_set_wrap_mode((*w.tab).view.cast(), g::GTK_WRAP_WORD_CHAR);
+        set_name(&w, Some("main.md")); // renderable: its saves update the preview
+        g::gtk_text_buffer_set_modified((*w.tab).buffer, 1);
+        select_compare(Some("/x/other.c"));
+        (*w.tab).minimap = minimap_new_for_view((*w.tab).view.cast(), c"editor".as_ptr()).cast();
+        minimap_view_set_enabled((*w.tab).minimap.cast(), 0);
+        SHOW(&w);
+        assert_menu(tl(&w),
+                    concat!("Move Right [Ctrl+Alt+Right];Move Left [Ctrl+Alt+Left];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;",
+                            "(Tab Mode);Notepad;Emacs;*Vim;-;*Line Numbers [Ctrl+Alt+N];*Wrap Lines;Minimap;*Update Preview;-;",
+                            "Split Right [Ctrl+W v];Split Down [Ctrl+W s];-;Reload from Disk [:e!];Compare with Saved;",
+                            "Compare with HEAD;Select for Compare;Compare with “other.c”;Copy Name;Copy Git Relative Path;",
+                            "Copy Path;-;Close Tab [Ctrl+W]"));
+        close_menu(tl(&w));
+
+        // The preview notebook: every move but toward the preview's side; Org-mode
+        (*w.tab).nb = (*w.app).notebook;
+        (*w.tab).mode = EDITOR_MODE_ORGMODE;
+        (*w.tab).preview_paused = 1;
+        let own = borrowed((*w.tab).path).map(str::to_string);
+        select_compare(own.as_deref()); // itself: no Compare with
+        SHOW(&w);
+        assert_menu(tl(&w),
+                    concat!("Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;(Tab Mode);Notepad;",
+                            "*Emacs (Org-mode);Vim;-;*Line Numbers [Ctrl+Alt+N];*Wrap Lines;Minimap;Update Preview;-;",
+                            "Split Right [C-x 3];Split Down [C-x 2];-;Reload from Disk [M-x revert-buffer];Compare with Saved;",
+                            "Compare with HEAD;Select for Compare;Copy Name;Copy Git Relative Path;Copy Path;-;Close Tab [Ctrl+W]"));
+        close_menu(tl(&w));
+        // The editor panel left of the preview: the preview is right
+        (*w.app).num_workspaces = 1;
+        (*w.app).current_ws = 0;
+        (&mut (*w.app).workspaces)[0].editor_first = 1;
+        (*w.tab).mode = EDITOR_MODE_EMACS;
+        SHOW(&w);
+        let t = menu_text(tl(&w));
+        assert!(t.starts_with(concat!("Move Left [Ctrl+Alt+Left];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;",
+                                      "(Tab Mode);Notepad;*Emacs;Vim")));
+        close_menu(tl(&w));
+        // No notebook of its own: the target notebook's moves (the editor
+        // panel's first notebook, one page, ed_nb below it)
+        (*w.tab).nb = null_mut();
+        SHOW(&w);
+        let t = menu_text(tl(&w));
+        assert!(t.starts_with("Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];-;(Tab Mode)"));
+        close_menu(tl(&w));
+        // No notebook at all: no moves
+        let preview = (*w.app).notebook;
+        (*w.app).notebook = null_mut();
+        g::gtk_widget_set_visible((*w.app).editor_box, 0);
+        SHOW(&w);
+        let t = menu_text(tl(&w));
+        assert!(t.starts_with("(Tab Mode);Notepad;*Emacs;Vim;-;"));
+        close_menu(tl(&w));
+        (*w.app).notebook = preview;
+        g::gtk_widget_set_visible((*w.app).editor_box, 1);
+        // A lone page of an editor notebook moving away from the preview, no neighbour: not offered
+        (*w.tab).nb = w.ed_nb;
+        g::gtk_notebook_remove_page(w.ed_nb.cast(), 1);
+        remove_up_neighbor(&mut w);
+        wait_allocated(w.ed_nb);
+        SHOW(&w);
+        let t = menu_text(tl(&w));
+        assert!(t.starts_with("Move Right [Ctrl+Alt+Right];-;(Tab Mode)"));
+        close_menu(tl(&w));
+        // NULL arguments: no menu
+        editor_tab_show_context_menu(null_mut(), w.tab, tl(&w));
+        editor_tab_show_context_menu(w.app, null_mut(), tl(&w));
+        editor_tab_show_context_menu(w.app, w.tab, null_mut());
+        assert!(popover_of(tl(&w)).is_null());
+    }
+    world_free(w);
+
+    // Outside a work tree: no HEAD nor relative path
+    let w = world_new(false, EDITOR_MODE_NOTEPAD);
+    SHOW(&w);
+    assert_menu(tl(&w),
+                concat!("Move Left [Ctrl+Alt+Left];-;(Tab Mode);*Notepad;Emacs;Vim;-;Line Numbers [Ctrl+Alt+N];Wrap Lines;-;",
+                        "Split Right;Split Down;-;Reload from Disk;Select for Compare;Copy Name;Copy Path;-;Close Tab [Ctrl+W]"));
+    close_menu(tl(&w));
+    // A remote file: Compare with HEAD when the explorer's Git state covers it
+    set_path(&w, "/virtual/tab-menu/src/x.c");
+    SHOW(&w);
+    let t = menu_text(tl(&w));
+    assert!(!t.contains("Compare with HEAD"));
+    close_menu(tl(&w));
+    // SAFETY: the world's app; new Git states over empty tables
+    unsafe {
+        let table = glib::ffi::g_hash_table_new(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal));
+        (*w.app).git_state = git_state_new(table.cast(), c"/virtual/tab-menu".as_ptr(), 0, 0, 0).cast();
+        SHOW(&w);
+        let t = menu_text(tl(&w));
+        assert!(t.contains("Reload from Disk;Compare with HEAD;Select for Compare;Copy Name;Copy Path;-;"));
+        close_menu(tl(&w));
+        // Not remote: the Git state alone does not offer it
+        set_path(&w, "/elsewhere/tab-menu/x.c");
+        git_state_free((*w.app).git_state.cast());
+        let table = glib::ffi::g_hash_table_new(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal));
+        (*w.app).git_state = git_state_new(table.cast(), c"/elsewhere/tab-menu".as_ptr(), 0, 0, 0).cast();
+        SHOW(&w);
+        let t = menu_text(tl(&w));
+        assert!(!t.contains("Compare with HEAD"));
+        close_menu(tl(&w));
+        // A buffer: no file items
+        (*w.tab).is_buffer = 1;
+    }
+    SHOW(&w);
+    assert_menu(tl(&w),
+                concat!("Move Left [Ctrl+Alt+Left];-;(Tab Mode);*Notepad;Emacs;Vim;-;Line Numbers [Ctrl+Alt+N];Wrap Lines;-;",
+                        "Split Right;Split Down;-;Close Tab [Ctrl+W]"));
+    close_menu(tl(&w));
+    world_free(w);
+}
+
+fn tab_menu_actions() {
+    if no_display() {
+        return;
+    }
+    let mut w = world_new(true, EDITOR_MODE_NOTEPAD);
+    // SAFETY: the world's app, tab and widgets
+    unsafe {
+        editor_modes_init_tab(w.app, w.tab); // its modes' state: the modes switch
+        append(w.ed_nb, label_new(c"2"), null_mut());
+        add_up_neighbor(&mut w);
+        let items: [(&str, &str); 9] = [
+            ("Split Right", ""),
+            ("Split Down", ""),
+            ("Line Numbers", ""),
+            ("Wrap Lines", ""),
+            ("Emacs", ""),
+            ("Vim", ""),
+            ("Notepad", ""),
+            ("Select for Compare", ""),
+            ("Compare with HEAD", "[diff main.c (HEAD)|main.c (HEAD)|main.c (Working Tree)|+1  -0  · 1 hunk||disk text]"),
+        ];
+        for (i, (item, ev)) in items.iter().enumerate() {
+            let numbers = diff_gutter_get_line_numbers((*w.tab).view) != 0;
+            SHOW(&w);
+            click(tl(&w), item);
+            take_diffs(&w);
+            events_are(ev);
+            if i == 7 {
+                // Select for Compare: the file selected, noticed
+                assert_eq!(borrowed(diff_tab_selected_for_compare(null_mut())), borrowed((*w.tab).path));
+                assert_eq!(notice(w.app).as_deref(), Some("Selected “main.c” for compare"));
+            }
+            if i <= 1 {
+                // A split (the real editor_split_tab()): a second view of the
+                // file in a notebook of its own, right of or below ed_nb; closed
+                assert_eq!(editors_len(w.app), 2);
+                let twin = (*glib::ffi::g_list_last((*w.app).editors.cast())).data as *mut EditorTab;
+                assert_eq!(borrowed((*twin).path), borrowed((*w.tab).path));
+                assert!((*twin).buffer == (*w.tab).buffer);
+                let paned = g::gtk_widget_get_parent((*twin).nb);
+                assert!(is_a(paned, g::gtk_paned_get_type()));
+                assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb);
+                assert!(g::gtk_orientable_get_orientation(paned.cast())
+                    == if i == 0 { g::GTK_ORIENTATION_HORIZONTAL } else { g::GTK_ORIENTATION_VERTICAL });
+                editor_close_tab(w.app, twin);
+                assert_eq!(editors_len(w.app), 1);
+                wait_ms(20);
+            }
+            // Line Numbers: the view's numbers toggled (the real
+            // editor_toggle_line_numbers())
+            assert_eq!(diff_gutter_get_line_numbers((*w.tab).view) != 0, if i == 2 { !numbers } else { numbers });
+            // The modes: the tab's (the real editor_set_tab_mode())
+            if (4..=6).contains(&i) {
+                assert_eq!((*w.tab).mode,
+                           if i == 4 { EDITOR_MODE_EMACS } else if i == 5 { EDITOR_MODE_VIM } else { EDITOR_MODE_NOTEPAD });
+            }
+            // Wrap Lines: the view's wrapping toggled (editor_mode_toggle_wrap)
+            assert_eq!(g::gtk_text_view_get_wrap_mode((*w.tab).view.cast()),
+                       if i >= 3 { g::GTK_WRAP_WORD_CHAR } else { g::GTK_WRAP_NONE });
+        }
+        // Copies: the notice says what
+        SHOW(&w);
+        click(tl(&w), "Copy Name");
+        assert_eq!(notice(w.app).as_deref(), Some("Copied “main.c”"));
+        SHOW(&w);
+        click(tl(&w), "Copy Git Relative Path");
+        assert_eq!(notice(w.app).as_deref(), Some("Copied “main.c”"));
+        SHOW(&w);
+        click(tl(&w), "Copy Path");
+        let expected = format!("Copied “{}”", w.in_repo);
+        assert_eq!(notice(w.app).as_deref(), Some(expected.as_str()));
+        // Update Preview (a renderable file): paused toggled (the real
+        // editor_set_preview_paused())
+        set_name(&w, Some("main.md"));
+        (*w.tab).preview_paused = 1;
+        SHOW(&w);
+        click(tl(&w), "Update Preview");
+        assert_eq!((*w.tab).preview_paused, 0);
+        SHOW(&w);
+        click(tl(&w), "Update Preview");
+        assert_ne!((*w.tab).preview_paused, 0);
+        events_are("");
+        set_name(&w, Some("main.c"));
+        // Minimap: this tab's toggled
+        (*w.tab).minimap = minimap_new_for_view((*w.tab).view.cast(), c"editor".as_ptr()).cast();
+        minimap_view_set_enabled((*w.tab).minimap.cast(), 1);
+        SHOW(&w);
+        click(tl(&w), "Minimap");
+        assert_eq!(minimap_view_enabled((*w.tab).minimap.cast()), 0);
+        SHOW(&w);
+        click(tl(&w), "Minimap");
+        assert_ne!(minimap_view_enabled((*w.tab).minimap.cast()), 0);
+        // Compare with Saved, with HEAD on a modified buffer, with the selected file
+        g::gtk_text_buffer_set_modified((*w.tab).buffer, 1);
+        SHOW(&w);
+        click(tl(&w), "Compare with Saved");
+        take_diffs(&w);
+        events_are("[diff main.c (Saved ↔ Buffer)|main.c (Saved)|main.c (Buffer)|+1  -1  · 1 hunk|disk text|buffer text]");
+        set_name(&w, None);
+        SHOW(&w);
+        click(tl(&w), "Compare with Saved");
+        take_diffs(&w);
+        let ev = events_now();
+        assert!(ev.starts_with("[diff /"));
+        assert!(ev.contains("/repo/main.c (Saved)|/"));
+        assert!(ev.ends_with("|disk text|buffer text]"));
+        events_clear();
+        SHOW(&w);
+        click(tl(&w), "Compare with HEAD");
+        take_diffs(&w);
+        events_are("[diff main.c (HEAD)|main.c (HEAD)|main.c (Buffer)|+1  -0  · 1 hunk||buffer text]");
+        select_compare(Some(&w.outside));
+        SHOW(&w);
+        click(tl(&w), "Compare with “notes.txt”");
+        take_diffs(&w);
+        let both = format!("[diff notes.txt ↔ main.c|{}|{}|+1  -1  · 1 hunk|notes|disk text]", w.outside, w.in_repo);
+        events_are(&both);
+        // Saved file gone: nothing
+        let _ = std::fs::remove_file(&w.in_repo);
+        SHOW(&w);
+        click(tl(&w), "Compare with Saved");
+        take_diffs(&w);
+        events_are("");
+        // Reload from Disk: the buffer reads the file again
+        set_contents(&w.in_repo, "new disk\n");
+        g::gtk_text_buffer_set_modified((*w.tab).buffer, 0);
+        SHOW(&w);
+        click(tl(&w), "Reload from Disk");
+        let (mut a, mut e) = (iter(), iter());
+        g::gtk_text_buffer_get_bounds((*w.tab).buffer, &mut a, &mut e);
+        let text = owned(g::gtk_text_buffer_get_text((*w.tab).buffer, &a, &e, 1));
+        assert_eq!(text.as_deref(), Some("new disk")); // the reload drops the last newline
+        // Close Tab: the real editor_close_tab(), its page gone
+        g::gtk_text_buffer_set_modified((*w.tab).buffer, 0);
+        let page = (*w.tab).container;
+        assert!(g::gtk_notebook_page_num(w.ed_nb.cast(), page) >= 0);
+        SHOW(&w);
+        click(tl(&w), "Close Tab");
+        assert!((*w.app).editors.is_null());
+        assert_eq!(g::gtk_notebook_page_num(w.ed_nb.cast(), page), -1);
+        events_are("");
+    }
+    world_free(w);
+}
+
+/// The four moves, each from ed_nb with two pages and a neighbour up (one
+/// page; the preview to the left)
+fn tab_menu_moves() {
+    if no_display() {
+        return;
+    }
+    const MOVES: [&str; 4] = ["Move Right", "Move Left", "Move Up", "Move Down"];
+    for (i, mv) in MOVES.iter().enumerate() {
+        let mut w = world_new(true, EDITOR_MODE_NOTEPAD);
+        let other = label_new(c"2");
+        append(w.ed_nb, other, null_mut());
+        add_up_neighbor(&mut w);
+        // SAFETY: the world's app, tab and widgets
+        unsafe {
+            let page = (*w.tab).container;
+            SHOW(&w);
+            click(tl(&w), mv);
+            events_are("");
+            let nb = (*w.tab).nb;
+            assert!((*w.app).last_focused_editor == w.tab);
+            assert!(g::gtk_notebook_get_tab_label(nb.cast(), page) == (*w.tab).tab_label);
+            assert_ne!(g::gtk_notebook_get_tab_reorderable(nb.cast(), page), 0);
+            assert_ne!(g::gtk_notebook_get_tab_detachable(nb.cast(), page), 0);
+            assert_current_in(page, nb);
+            assert_current_in(other, w.ed_nb); // left alone in ed_nb
+            assert_ne!(g::gtk_widget_get_visible((*w.app).editor_box), 0);
+            if i == 1 {
+                // toward the preview: into it
+                assert!(nb == (*w.app).notebook);
+                assert_eq!(g::gtk_notebook_page_num(nb.cast(), page), 1);
+            } else if i == 2 {
+                // the neighbour
+                assert!(nb == w.up_nb);
+            } else {
+                // ed_nb split: the new notebook right of it, or below
+                let paned = g::gtk_widget_get_parent(nb);
+                assert!(is_a(paned, g::gtk_paned_get_type()));
+                assert!(g::gtk_widget_get_parent(paned) == (*w.app).editor_box);
+                assert!(g::gtk_paned_get_start_child(paned.cast()) == w.ed_nb);
+                assert!(g::gtk_paned_get_end_child(paned.cast()) == nb);
+                assert_eq!(g::gtk_orientable_get_orientation(paned.cast()),
+                           if i == 0 { g::GTK_ORIENTATION_HORIZONTAL } else { g::GTK_ORIENTATION_VERTICAL });
+                assert_eq!(borrowed(g::gtk_widget_get_name(nb)), Some("editor-notebook"));
+                assert_eq!(borrowed(g::gtk_notebook_get_group_name(nb.cast())), Some("editor-tabs"));
+            }
+        }
+        world_free(w);
+    }
+}
+
+unsafe extern "C" fn on_close(child: *mut GtkWidget, data: *mut c_void) {
+    // SAFETY: a widget, the C string of the test
+    let s = unsafe {
+        format!("[on_close {} {}]", borrowed(g::gtk_widget_get_name(child)).unwrap_or(""),
+                borrowed(data as *const c_char).unwrap_or(""))
+    };
+    EVENTS.with(|e| e.borrow_mut().push_str(&s));
+}
+
+unsafe extern "C" fn on_extra(child: *mut GtkWidget, data: *mut c_void) {
+    // SAFETY: a widget, the C string of the test
+    let s = unsafe {
+        format!("[on_extra {} {}]", borrowed(g::gtk_widget_get_name(child)).unwrap_or(""),
+                borrowed(data as *const c_char).unwrap_or(""))
+    };
+    EVENTS.with(|e| e.borrow_mut().push_str(&s));
+}
+
+const D: *mut c_void = c"d".as_ptr() as *mut c_void;
+
+fn page_menu() {
+    if no_display() {
+        return;
+    }
+    let mut w = world_new(true, EDITOR_MODE_NOTEPAD);
+    // SAFETY: the world's app and widgets
+    unsafe {
+        // A movable page alone in ed_nb (the editor tab gone)
+        let child = label_new(c"p");
+        g::gtk_widget_set_name(child, c"page".as_ptr());
+        editor_page_set_movable(child);
+        append(w.ed_nb, child, label_new(c"p"));
+        g::gtk_notebook_remove_page(w.ed_nb.cast(), 0);
+        glib::ffi::g_list_free((*w.app).editors.cast());
+        (*w.app).editors = null_mut();
+        let target = label_new(c"target");
+        g::gtk_box_append(g::gtk_widget_get_parent((*w.app).editor_box).cast(), target);
+        wait_allocated(target);
+        editor_page_show_context_menu(w.app, child, target, Some(on_close), D);
+        assert_menu(target, "Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
+        click(target, "Close Tab");
+        events_are("[on_close page d]");
+        // No close: no Close Tab
+        editor_page_show_context_menu(w.app, child, target, None, D);
+        assert_menu(target, "Move Left [Ctrl+Alt+Left]");
+        close_menu(target);
+        // An extra item first
+        editor_page_show_context_menu_extra(w.app, child, target, Some(on_close), D, c"Extra".as_ptr(), Some(on_extra));
+        assert_menu(target, "Extra;-;Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
+        click(target, "Extra");
+        events_are("[on_extra page d]");
+        // Without its function: no extra item
+        editor_page_show_context_menu_extra(w.app, child, target, Some(on_close), D, c"Extra".as_ptr(), None);
+        assert_menu(target, "Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
+        close_menu(target);
+        // Outside the editor box (the terminal panel), in no notebook: no moves
+        let outside = g::gtk_notebook_get_nth_page(w.outside_nb.cast(), 0);
+        g::gtk_widget_set_name(outside, c"out".as_ptr());
+        editor_page_show_context_menu_extra(w.app, outside, target, Some(on_close), D, c"Extra".as_ptr(), Some(on_extra));
+        assert_menu(target, "Extra;-;Close Tab [Ctrl+W]");
+        close_menu(target);
+        let loose: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(label_new(c"loose").cast()).cast();
+        editor_page_show_context_menu(w.app, loose, target, Some(on_close), D);
+        assert_menu(target, "Close Tab [Ctrl+W]");
+        close_menu(target);
+        glib::gobject_ffi::g_object_unref(loose.cast());
+        // Move Left: into the preview notebook; ed_nb left empty goes, the
+        // editor panel hides
+        editor_page_show_context_menu(w.app, child, target, Some(on_close), D);
+        click(target, "Move Left");
+        assert_current_in(child, (*w.app).notebook);
+        assert_eq!(g::gtk_notebook_get_n_pages((*w.app).notebook.cast()), 2);
+        assert!(g::gtk_widget_get_first_child((*w.app).editor_box).is_null());
+        assert_eq!(g::gtk_widget_get_visible((*w.app).editor_box), 0);
+        assert_ne!(g::gtk_notebook_get_tab_detachable((*w.app).notebook.cast(), child), 0);
+        w.ed_nb = null_mut();
+        // The preview notebook: away from the preview's side only, each into a
+        // notebook of the editor panel (made when there is none), the preview
+        // back on its first page
+        const MOVES: [&str; 3] = ["Move Up", "Move Down", "Move Right"];
+        let mut panel_nb: *mut GtkWidget = null_mut();
+        for mv in MOVES {
+            g::gtk_notebook_set_current_page((*w.app).notebook.cast(), 1);
+            editor_page_show_context_menu(w.app, child, target, Some(on_close), D);
+            assert_menu(target,
+                        "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;Close Tab [Ctrl+W]");
+            click(target, mv);
+            assert!(!(*w.app).editor_notebook.is_null());
+            if panel_nb.is_null() {
+                panel_nb = (*w.app).editor_notebook;
+            }
+            assert!((*w.app).editor_notebook == panel_nb); // made once
+            assert!(g::gtk_widget_get_parent(panel_nb) == (*w.app).editor_box);
+            assert_current_in(child, panel_nb);
+            assert_ne!(g::gtk_widget_get_visible((*w.app).editor_box), 0);
+            assert_eq!(g::gtk_notebook_get_current_page((*w.app).notebook.cast()), 0);
+            editor_move_page_to(w.app, child, (*w.app).notebook.cast(), -1);
+            assert_current_in(child, (*w.app).notebook);
+        }
+        events_are("");
+        // NULL arguments: no menu
+        editor_page_show_context_menu(null_mut(), child, target, Some(on_close), D);
+        editor_page_show_context_menu(w.app, null_mut(), target, Some(on_close), D);
+        editor_page_show_context_menu(w.app, child, null_mut(), Some(on_close), D);
+        assert!(popover_of(target).is_null());
+    }
+    world_free(w);
+}
+
+fn emit_click(label: *mut GtkWidget, button: c_uint, signal: &std::ffi::CStr) {
+    let mut found = 0;
+    // SAFETY: the label's controllers; "pressed" / "released" take (gint,
+    // gdouble, gdouble)
+    unsafe {
+        let ctls = g::gtk_widget_observe_controllers(label);
+        for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(ctls) {
+            let c = gtk4::gio::ffi::g_list_model_get_item(ctls, i);
+            if glib::gobject_ffi::g_type_check_instance_is_a(c.cast(), g::gtk_gesture_click_get_type()) != 0
+                && g::gtk_gesture_single_get_button(c.cast()) == button
+            {
+                glib::gobject_ffi::g_signal_emit_by_name(c.cast(), signal.as_ptr(), 1 as c_int, 3.0f64, 4.0f64);
+                found += 1;
+            }
+            glib::gobject_ffi::g_object_unref(c.cast());
+        }
+        glib::gobject_ffi::g_object_unref(ctls.cast());
+    }
+    assert_eq!(found, 1);
+}
+
+fn label_clicks() {
+    if no_display() {
+        return;
+    }
+    let w = world_new(true, EDITOR_MODE_NOTEPAD);
+    // SAFETY: the world's app, tab and widgets
+    unsafe {
+        editor_tab_label_connect(w.tab);
+        emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint, c"pressed");
+        assert!(!popover_of(tl(&w)).is_null());
+        close_menu(tl(&w));
+        assert!((*w.app).last_focused_editor.is_null());
+        emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_PRIMARY as c_uint, c"pressed");
+        assert!((*w.app).last_focused_editor == w.tab);
+        wait_ms(20);
+        assert_ne!(g::gtk_widget_has_focus((*w.tab).view), 0);
+        events_are("");
+        // No app: nothing
+        (*w.tab).app = null_mut();
+        emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as c_uint, c"released");
+        emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint, c"pressed");
+        assert!(popover_of(tl(&w)).is_null());
+        assert!(!(*w.app).editors.is_null());
+        (*w.tab).app = w.app;
+        // The middle button released: closed (the real editor_close_tab())
+        emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as c_uint, c"pressed");
+        assert!(!(*w.app).editors.is_null());
+        emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as c_uint, c"released");
+        assert!((*w.app).editors.is_null());
+        events_are("");
+    }
+    world_free(w);
+}

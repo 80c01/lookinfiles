@@ -693,7 +693,7 @@ static void test_close(void) {
     while (!gtk_widget_get_mapped(pop) && g_get_monotonic_time() < end) spin(10);
     GtkWidget* close = button_labelled(pop, "Close Tab");
     g_assert_nonnull(close);
-    /* (its Close Tab is the menu's own, test_editor_tab_menu: dismissed here) */
+    /* (its Close Tab is the menu's own, the editor_tab_menu suite: dismissed here) */
     gtk_popover_popdown(GTK_POPOVER(pop));
     spin(50);
     gtk_notebook_set_current_page(GTK_NOTEBOOK(w.app->notebook), 1);
