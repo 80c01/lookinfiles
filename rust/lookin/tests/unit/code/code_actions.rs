@@ -333,12 +333,16 @@ fn rows_of(popover: *mut GtkWidget) -> String {
 
 /// The popover of the actions the server answers (JSON)
 fn show_actions(w: &World, actions: &str) {
+    // The log may still hold an earlier case's messages: wait for a new one
+    // (the C waited for any, and pressed on no popover when the answer was
+    // slow under load)
+    let before = log().len();
     // SAFETY: the world's app and tab
     unsafe { code_actions_show(w.app, w.tab, Some(on_message)) };
     let n = N_ACTIONS.get();
     N_ACTIONS.set(n + 1);
     answer(ACTIONS, n, Some(actions), &[&format!("\"start\":{},\"end\":{}", pos(0, 4), pos(0, 4))]);
-    fake_lsp::spin_until(|| !popover_of(w).is_null() || !log().is_empty());
+    fake_lsp::spin_until(|| !popover_of(w).is_null() || log().len() != before);
     spin(50);
 }
 
