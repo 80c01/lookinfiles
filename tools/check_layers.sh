@@ -50,7 +50,7 @@ done
 # directories, cycles, private modules (tools/check_deps.py)
 python3 tools/check_deps.py || status=1
 
-# Event subscribers are called through app_emit() (app_events.h), not directly,
+# Event subscribers are called through app_emit() (app_events.rs), not directly,
 # outside their own module and the entry point (main_window.rs, where they are
 # subscribed; capi.rs declares those of C modules). The Rust file_list is in
 # two files (file_list.rs, file_list_nav.rs).
@@ -62,8 +62,8 @@ for pair in update_path_label:topbar update_status_bar:status_bar \
     for f in $(grep -lE "\b$fn\(" $SRC_C $SRC_RS); do
         case "$(basename "$f")" in
             $owner.c|$owner.rs|main_window.rs|capi.rs) ;;
-            file_list_nav.rs) [ "$owner" = file_list ] || { echo "layering: $f calls $fn() directly; use app_emit() (see app_events.h)"; status=1; } ;;
-            *) echo "layering: $f calls $fn() directly; use app_emit() (see app_events.h)"; status=1 ;;
+            file_list_nav.rs) [ "$owner" = file_list ] || { echo "layering: $f calls $fn() directly; use app_emit() (see app_events.rs)"; status=1; } ;;
+            *) echo "layering: $f calls $fn() directly; use app_emit() (see app_events.rs)"; status=1 ;;
         esac
     done
 done
@@ -73,14 +73,14 @@ done
 for f in $(grep -lE 'app->sidebar_view = ' $SRC_C) $(grep -lE '(\(\*app\)|\bapp)\.sidebar_view = ' $SRC_RS); do
     case "$(basename "$f")" in
         tree_nav.c|workspace.c|tree_nav.rs|workspace.rs) ;;
-        *) echo "layering: $f sets app->sidebar_view; use explorer_set_view() (tree_nav.h)"; status=1 ;;
+        *) echo "layering: $f sets app->sidebar_view; use explorer_set_view() (tree_nav.rs)"; status=1 ;;
     esac
 done
 
 # Every interaction stays inside the main window: no other top-level window
 # (dialogs are AppDialog overlays, menus are popovers anchored in the window).
 for f in $(grep -lE 'gtk_window_new|gtk_(alert|file|color|font)_dialog_new|gtk_file_chooser|gtk_message_dialog|gtk_dialog_new|gtk_app_chooser_dialog|GTK_TYPE_WINDOW|GTK_TYPE_DIALOG' $SRC_C); do
-    echo "layering: $f opens a separate window; use AppDialog (dialog.h) inside the main window"
+    echo "layering: $f opens a separate window; use AppDialog (dialog.rs) inside the main window"
     status=1
 done
 # The same in the Rust modules, by their C names and their gtk4-rs names:
@@ -88,26 +88,26 @@ done
 for f in $(grep -lE 'gtk_window_new|gtk_(alert|file|color|font)_dialog_new|gtk_file_chooser|gtk_message_dialog|gtk_dialog_new|gtk_app_chooser_dialog|GTK_TYPE_WINDOW|GTK_TYPE_DIALOG|\bWindow::(new|builder)\b|ApplicationWindow|\b(Alert|File|Color|Font|Message|AppChooser)Dialog\b|FileChooser|gtk4?::Dialog\b' $SRC_RS); do
     case "$f" in
         rust/lookin/src/app/main_window.rs) ;;
-        *) echo "layering: $f opens a separate window; use AppDialog (dialog.h) inside the main window"; status=1 ;;
+        *) echo "layering: $f opens a separate window; use AppDialog (dialog.rs) inside the main window"; status=1 ;;
     esac
 done
 
-# Colours come from the palette (palette.h: palette_color(), @role in CSS;
+# Colours come from the palette (palette.rs: palette_color(), @role in CSS;
 # theme values in theme_store),
 # so that a theme can change them all: no colour literal elsewhere
 for f in $(grep -lE '#[0-9a-fA-F]{6}\b' $SRC_CH $SRC_RS); do
     case "$(basename "$f")" in
         palette.c|palette.h|palette.rs|theme_store.c|theme_store.h|theme_store.rs) ;;
-        *) echo "colours: $f has a colour literal; use a palette role (palette.h)"; status=1 ;;
+        *) echo "colours: $f has a colour literal; use a palette role (palette.rs)"; status=1 ;;
     esac
 done
 
-# Fonts come from the font roles (fonts.h: @font_ui / @size_... in CSS,
+# Fonts come from the font roles (fonts.rs: @font_ui / @size_... in CSS,
 # fonts_family() in C): no font family or pixel size written elsewhere
 for f in $(grep -lE "font-family: *[^@ ]|font-size: *[0-9.]+px|\"family\", *\"[^@]|font_family=\\\\\"[a-zA-Z]|<tt>" $SRC_C $SRC_RS); do
     case "$(basename "$f")" in
         fonts.c|fonts.rs) ;;
-        *) echo "fonts: $f sets a font family or size; use the font roles (fonts.h)"; status=1 ;;
+        *) echo "fonts: $f sets a font family or size; use the font roles (fonts.rs)"; status=1 ;;
     esac
 done
 

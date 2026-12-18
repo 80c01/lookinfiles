@@ -4,11 +4,11 @@ Module reference for LookinFiles. The short rules are in [AGENTS.md](../AGENTS.m
 
 ## Architecture (keep it when editing)
 
-Modules live in `src/<dir>/<module>.c` + `src/<dir>/<module>.h`; none is
-at the top of `src/` (the entry point is `rust/lookin/src/app/`). Module names are unique across directories
-(the objects are flat in `build/`), and a header is included by its path from
-`src/`: `#include "canvas/canvas_doc.h"`, also from the same directory.
-The directories group modules by feature, not by layer:
+Modules live in `rust/lookin/src/<dir>/<module>.rs`, declared in
+`rust/lookin/src/lib.rs` (the entry point is `rust/lookin/src/app/`); module
+names are unique across directories, and a module names another by its
+path (`crate::canvas::canvas_doc`). The four files left in C are in `src/`
+(docs/rust.md). The directories group modules by feature, not by layer:
 
 | Directory | Contents |
 |---|---|
@@ -229,7 +229,7 @@ Layers, from bottom to top
   `profile_done()`, thread-safe), frame counters and the exit report (CPU
   time, resident memory); every call returns at once without the variable.
 - `memory_trim` — gives the memory malloc keeps free back to the system:
-  `memory_trim_soon()` (each change of selection, `viewer.c`) runs
+  `memory_trim_soon()` (each change of selection, `viewer.rs`) runs
   `malloc_trim(0)` on a worker thread 2 s after the last call (glibc only).
 - `module_path` — where a module opened at run time is (`module_path_find()`):
   `$LOOKINFILES_MODULEDIR`, next to the program, `<exe dir>/build` (source
@@ -296,7 +296,7 @@ Layers, from bottom to top
   gives the glyph and colour of a file name, from the table
   `file_type_icons_table.rs` generated with the glyphs by
   `tools/gen_file_icons.py`. Shown by `file_type_image_new()` /
-  `file_type_image_set()` (`icons.c`) wherever a file is listed (explorer
+  `file_type_image_set()` (`icons.rs`) wherever a file is listed (explorer
   tree, editor tabs, bookmarks, Quick Open, references; the other explorer
   rows get a matching glyph from `glyph_image_set()`), and by
   `file_type_paintable()` inside text (directory preview).
@@ -369,7 +369,7 @@ Layers, from bottom to top
   `git_list_files_by_kind()`: the repository files (listed files, their
   folders, nested repositories whole) or the ignored ones (the rest, a
   folder holding nothing listed kept whole, without `.git`). Unit-tested
-  (`tests/git_repo_fixture.h` makes the repository for it and `git_space`).
+  (`rust/lookin/tests/unit/support/git_repo_fixture.rs` makes the repository for it and `git_space`).
 - `git_state` — `GitState`, the result of the explorer's git scan: badge of
   each changed path, repository root, uncommitted changes, upstream ahead /
   behind counts, and comparisons that skip a redraw when nothing changed. The
@@ -412,7 +412,7 @@ Layers, from bottom to top
   (`archive_extract_can_browse()`). Used by `archive_tree`.
 - `ole_reader`, `ole_props`, `office97` — OLE2 compound files (Office
   97-2003, `.msg`...): sectors, FAT / mini FAT and directory read from a
-  mapped file with loop and range checks (`tests/ole_builder.h` builds them
+  mapped file with loop and range checks (`rust/lookin/tests/unit/support/ole_builder.rs` builds them
   in tests), the property sets (`OleProperties`: card and HTML head), and the
   preview dispatch by stream names with the property card + stream list
   fallback. `doc_reader` — Word `.doc` written by `doc_writer`
@@ -440,7 +440,7 @@ Layers, from bottom to top
   (`docx_file_preview()`, written by `doc_writer`): run and paragraph
   properties, styles with basedOn chains and document defaults, theme fonts,
   numbering labels, tables, images, the first header and footer, text
-  limit. Tests build archives with `tests/zip_builder.h`.
+  limit. Tests build archives with `rust/lookin/tests/unit/support/zip_builder.rs`.
 - `slide_render` — slides as a model (`SlideDeck`: shapes with position,
   rotation, geometry, fill, outline, picture, text, tables) drawn with cairo
   and Pango into pixels (`slide_render_pixels()`: cairo ARGB32, what the deck
@@ -453,7 +453,7 @@ Layers, from bottom to top
 - `png_encode` — PNG of a cairo RGB24 picture at a zlib level of choice
   (`PNG_ENCODE_FAST` for pictures shown once), with GIO's
   `GZlibCompressor`: cairo's own writer compresses at the default level.
-- `pptx`, `pptx_shapes`, `pptx_build` (internal `pptx_shapes_private.h`) — PowerPoint `.pptx` read into a `SlideDeck`
+- `pptx`, `pptx_shapes`, `pptx_build` — PowerPoint `.pptx` read into a `SlideDeck`
   (`pptx_read_deck()`): theme colours and fonts, colour modifiers, slide
   masters, layouts and placeholders (inheritance of positions, body and list
   styles), groups, freeforms, tables with the banded style, pictures,
@@ -673,8 +673,8 @@ Layers, from bottom to top
   (`vim_parse()`), motions and text objects on `GtkTextIter`, Vim patterns
   translated to GRegex plus `:s` replacements and buffer search, Ex command
   line parsing (ranges, abbreviations).
-- `vim_engine` (+ `vim_engine_motions.c`, `_insert.c`, `_ops.c`, `_normal.c`,
-  `_visual.c`, `_ex.c`, internal `vim_engine_private.h`) — the
+- `vim_engine` (+ `vim_engine_motions.rs`, `_insert.rs`, `_ops.rs`, `_normal.rs`,
+  `_visual.rs`, `_ex.rs`, `_ex_cmds.rs`, the shared state in `_state.rs`) — the
   Vim editor on a `GtkTextBuffer`: modes, operators, registers, marks, dot
   repeat, macros, Visual block, its own undo list (one step per command,
   GTK's history merges adjacent edits), search and Ex commands. No widgets:
@@ -898,7 +898,7 @@ Layers, from bottom to top
   files of a video among its directory's entries (`media_subtitle_files()`).
 
 **2. Shared types, events & leaf helpers — may use `AppData` and layer 1 only:**
-- `app_types.h` — `AppData`, `EditorTab`, `VirtualLayout`, `FileEntry`,
+- `app_types.rs` — `AppData`, `EditorTab`, `VirtualLayout`, `FileEntry`,
   `SORT_*`, `SIDEBAR_VIEW_*`, `PREVIEW_*` constants.
 - `explorer_tree` — the explorer widget (`app->tree`): root row, selection,
   expansion, scrolling and row drawing (git colours, badges). Signals
@@ -910,8 +910,8 @@ Layers, from bottom to top
   (Windows; `make BUILTIN_TERM=yes` elsewhere): the VTE API `terminal`
   uses, under VTE's names (`VteTerminal`, `vte_terminal_spawn_async()`...),
   drawing a `vt_screen` fed by a `vt_pty`. With it `HAVE_VTE` and
-  `HAVE_BUILTIN_TERM` are both defined, and `app_types.h` includes it
-  instead of `<vte/vte.h>`. Keys as xterm sends them, IM text input, drag /
+  `HAVE_BUILTIN_TERM` are both defined (cfgs `have_vte` and
+  `have_builtin_term`), and the terminal calls it in place of VTE. Keys as xterm sends them, IM text input, drag /
   double click selection, wheel and `Shift+PgUp` / `Shift+PgDn` scrollback.
 - `media_player` — the media stream of both video players: a `GtkMediaFile`
   subclass on GStreamer `playbin` (optional, `HAVE_GSTREAMER`) whose frames
@@ -1173,8 +1173,8 @@ Layers, from bottom to top
   `remote_store`; the master connection (`remote_session_connect()`),
   password dialogs and SFTP files (`vfs_mount()`) in `remote_session`,
   through `ssh_session`; no sshfs). Git, the language servers and LaTeX
-  builds stay off for a remote machine's files (they run here). The notes view is `notes.c` (rows, selection, keys, menu),
-  `notes_dialogs.c` and `notes_actions.c`, sharing `notes_private.h`;
+  builds stay off for a remote machine's files (they run here). The notes view is `notes.rs` (rows, selection, keys, menu),
+  `notes_dialogs.rs` and `notes_actions.rs`;
   `notes_new_canvas()` makes and opens a Canvas note without a dialog (the
   **+** button of `new_tab_menu`). `notes_search` is the `SearchArea` of
   Ctrl+Shift+F on the Notes page (results by note, opened as notes).
@@ -1190,7 +1190,7 @@ Layers, from bottom to top
   its workspace: in the editor panel it goes with the panel, in the preview notebook
   through `canvas_view_workspace_hidden()` / `_shown()` / `_removed()`.
   Its files: `canvas_view` (widgets, tool bar and panel actions, public API),
-  `canvas_page` (the page state in `canvas_page_private.h`, internal to these
+  `canvas_page` (the page state in `canvas_page_private.rs`, internal to these
   files: focus, selection, undo, saving, new blocks, the tool), `canvas_keys`
   (keys), `canvas_clip` (copy / cut / paste / duplicate of blocks: a
   private clipboard type holding the source note and the blocks' XML, plus
@@ -1251,12 +1251,12 @@ Layers, from bottom to top
   workspace through `ipynb_tab_workspace_hidden()` / `_shown()`; its file is
   the page's `editor_page_file()`, which `editor_session` saves and reopens.
   `ipynb_tab_new_untitled()` makes a notebook in memory (`path` NULL, `dir`
-  its folder: kernel and Save As), not saved by the session; `ipynb_save.c`
+  its folder: kernel and Save As), not saved by the session; `ipynb_save.rs`
   holds the saving (`ipynb_tab_save_now()`, the Save As dialog
   `ipynb_save_as()` on `Ctrl+S` and **Edit as JSON**, `ipynb_save_may_close()`
   before a close and `ipynb_tab_confirm_quit()` from `ui_confirm_quit()`).
-  `ipynb_run.c` runs the cells (it shares `ipynb_tab_private.h` with
-  `ipynb_tab.c` and `ipynb_save.c`): an `ipynb_kernel` started at the first run, the bridge
+  `ipynb_run.rs` runs the cells (it shares `ipynb_tab_private.rs` with
+  `ipynb_tab.rs` and `ipynb_save.rs`): an `ipynb_kernel` started at the first run, the bridge
   script from the GResource (run over ssh, through the master connection, for
   a notebook of a connected remote machine: `remote_path_locate()`), outputs added to the `IpynbDoc` by cell key
   and drawn once per main loop turn (`ipynb_tab_refresh_cell()`: the other
@@ -1273,12 +1273,12 @@ Layers, from bottom to top
   run time; the time from the kernel's `execute_input` to the end of the
   run, ticking every tenth of a second while it runs; in memory only,
   `run_time_format()`).
-  `ipynb_bar.c` (also on `ipynb_tab_private.h`) builds the bar at the top:
+  `ipynb_bar.rs` (also on `ipynb_tab_private.rs`) builds the bar at the top:
   the run buttons, new code / Markdown cells (icons only) and Undo,
   cut on the right in a narrow pane; the kernel menu, the headings button
   and a `view-more` menu (Clear Outputs, Edit as JSON) always in sight at
   the right end.
-  `ipynb_fold.c` (also on `ipynb_tab_private.h`) folds: an arrow in the
+  `ipynb_fold.rs` (also on `ipynb_tab_private.rs`) folds: an arrow in the
   head of each Markdown cell with headings (the `pan-end` / `pan-down`
   icons of GTK's tree expanders, as in the explorer) and a "n cells
   hidden" note under it, the cells of folded sections hidden (`ipynb_fold_apply()`,
@@ -1291,7 +1291,7 @@ Layers, from bottom to top
   `ipynb_tab_focus_cell()` unfolds
   the sections hiding the cell it goes to, `Ctrl+Up` / `Ctrl+Down` and
   `Shift+Enter` step over them (`ipynb_fold_step()`).
-  `ipynb_select.c` (also on `ipynb_tab_private.h`) selects a run of cells:
+  `ipynb_select.rs` (also on `ipynb_tab_private.rs`) selects a run of cells:
   an anchor (a cell key, `t->anchor`) to the current cell, extended by
   `Ctrl+Shift+Up` / `Ctrl+Shift+Down` and `Shift`+click on a head;
   `ipynb_select_range()` gives the cells an action on a cell takes (the
@@ -1302,12 +1302,12 @@ Layers, from bottom to top
   (`ipynb_doc_merge_cells()`; Undo puts copies of the cells back in place
   of the merged one, found by its key); focusing another cell, otherwise
   than to extend, drops it; `ipynb_select_key()` holds their keys.
-  `ipynb_menu.c` (also on `ipynb_tab_private.h`) holds the cell menu, a
+  `ipynb_menu.rs` (also on `ipynb_tab_private.rs`) holds the cell menu, a
   popover on the tab's root (the commands rebuild the cells) opened by a
   right click on a cell's head, `Out` head or folded-code note
   (`ipynb_menu_attach()`), and the Split Cell entry of the source views'
   text menu (`ipynb_menu_add_text()`).
-  `ipynb_complete.c` (also on `ipynb_tab_private.h`) completes in the code
+  `ipynb_complete.rs` (also on `ipynb_tab_private.rs`) completes in the code
   cells by the kernel: `Tab` after a word or `Ctrl+Space` (in the tab's
   key handler, `ipynb_complete_key()`, before its other keys) sends a
   request numbered by a serial, an answer for an older one is dropped;
@@ -1325,11 +1325,11 @@ Layers, from bottom to top
   one line each, a text over 60 characters cut, whole in its tooltip),
   in a scrolled window of its own, horizontal only, whose vertical wheel goes
   on to the cells' scrolled window.
-  `ipynb_tagbar.c` (also on `ipynb_tab_private.h`) puts an `outline_pane`
+  `ipynb_tagbar.rs` (also on `ipynb_tab_private.rs`) puts an `outline_pane`
   beside the cells (the editor tagbar's width), filled by `ipynb_outline`
   600 ms after the last change (`ipynb_tab_mark_changed()`), set again only
   when the headings changed (`ipynb_outline_same()`: outputs coming in
-  leave it alone), following `IpynbTab.current`; `ui.c` finds its list for
+  leave it alone), following `IpynbTab.current`; `ui.rs` finds its list for
   `Alt+Left` / `Alt+Right` with `ipynb_tab_tagbar_list()`.
 - `sysmon_tab` — the System Monitor tab in the preview notebook (one per
   workspace, kept like the Help tab): cards with `sparkline` charts (CPU and
@@ -1594,9 +1594,9 @@ Layers, from bottom to top
   and keys.
 - `editor` — editor tabs in the notebook(s): open, save, close, move, split
   view (`editor_split_tab()`: a second tab on the same buffer), dedicated panel.
-  `editor_notebooks.c` holds the notebook tree (moving, splitting, dropping
-  tabs and movable pages), `editor_tab_menu.c` the tab menus and the clicks on
-  a tab title; they share `editor_private.h`, the public API stays `editor.h`.
+  `editor_notebooks.rs` holds the notebook tree (moving, splitting, dropping
+  tabs and movable pages), `editor_tab_menu.rs` the tab menus and the clicks on
+  a tab title.
   `editor_open_file()` first offers the file to the open hook (a page of its
   own: `ipynb_tab`) when no editor tab has it; a movable page that edits a
   file names it with `editor_page_set_file()`. `editor_open_untitled()` opens an
@@ -1645,7 +1645,7 @@ Layers, from bottom to top
   hosted by the focused view.
 - `editor_remote` — a remote machine's file opened in the editor: read over
   SFTP on a worker thread (`vfs_read()`, at most `EDIT_MAX_BYTES`), then
-  `editor_open_contents()` (`editor_private.h`) opens the tab;
+  `editor_open_contents()` (`editor.rs`) opens the tab;
   `editor_remote_get_contents()` re-reads a file (reload, compare) over SFTP.
 - `editor_watch` — external disk-change watch for open editor buffers:
   `EditorStamp` + per-file `GFileMonitor` (debounced 150 ms, re-armed on inode
@@ -1676,7 +1676,7 @@ Layers, from bottom to top
   `Enter`, the matching `\begin` / `\end`, environments and commands around
   the selection; the partner of a `\begin` / `\end` name renamed as it is
   typed, from `insert-text` / `delete-range` handlers run after the edit,
-  left alone while GTK or the Vim engine undo or redo). `editor_modes_private.h` (state
+  left alone while GTK or the Vim engine undo or redo). `editor_modes_private.rs` (state
   struct, mode enums) is internal to these 7 files.
   Mode bar labels whose text can grow (file names, messages) must use
   `editor_bar_label_shrinkable()`, and filler text `editor_bar_clip()`: a bar
@@ -1760,7 +1760,7 @@ Layers, from bottom to top
   the height of the cursor in the editor; after a compilation
   (`latex_sync_after_build()`) the place is shown again, at the height it
   had in the old PDF (`pdf_preview_point_align()`), while the new pages
-  come into the preview buffer. `pdf.c` keeps each page's scale (pixels per
+  come into the preview buffer. `pdf.rs` keeps each page's scale (pixels per
   point) on its texture for this.
 - `code_refs` — the References page of the preview notebook (after the Git
   tab; `editor_detach_tabs()` and `editor_current_tab()` only touch editor
@@ -1775,7 +1775,7 @@ Layers, from bottom to top
   previous one) and lists the results in the Search page of `code_refs`
   (`code_refs_show_search()`, same rows and keys as References).
   On the Notes page `project_search_show_notes()` searches the notes
-  folder instead, the way a `SearchArea` (`app_types.h`) says: fixed
+  folder instead, the way a `SearchArea` (`app_types.rs`) says: fixed
   scope, XML files searched in their text (`xml_text`), and the Search
   page shows and opens their files through its hooks.
   Per workspace (`VirtualLayout.search_state`): the last search, the
@@ -1935,10 +1935,9 @@ Layers, from bottom to top
   `term_snapshot_take()` / `_restore()` put back the exact panes of the
   panel after a layout preview; `terminal_detach_tab()` /
   `terminal_attach_tab()` keep a terminal running out of any notebook.
-  `term_layout.c` holds the layout half (pane tree of saved layouts,
+  `term_layout.rs` holds the layout half (pane tree of saved layouts,
   `term_layout_apply()` stacking the terminals beyond the tree in the last
-  pane, the snapshots); it shares `terminal_private.h` with `terminal.c`,
-  the public API stays `terminal.h`.
+  pane, the snapshots).
 - `web_engine` — the web view of a browser tab, whatever engine shows it
   (`web_engine_new()` with `WebEngineCallbacks`: changes, new window, close,
   addresses for the default application, notices). With WebKitGTK 6.0
@@ -2166,13 +2165,10 @@ applied. `app_layout_hold()` holds without the snapshot.
 ### Feature state (keep it out of `AppData`)
 
 A feature keeps its widgets and state in a private struct defined in its own
-`.c` file, with a typed pointer in `AppData` (`struct AudioPreview* audio`,
-`audio.c`): created by its `*_init()`, freed by its `*_free()`, never read
-by other modules. Another module that needs something gets a function in the
-feature's header, not a field. Do not add feature fields to `AppData`.
-The pointer is typed, never a `gpointer`: name the struct
-(`typedef struct Foo { ... } Foo;` in the `.c` file) and declare the field
-`struct Foo* foo` in `app_types.h`, so the compiler checks every use.
+module, with a pointer in `AppData` (`audio`, `audio.rs`): created by its
+`*_init()`, freed by its `*_free()`, never read by other modules. Another
+module that needs something gets a function of the feature's module, not a
+field. Do not add feature fields to `AppData`.
 
 ### Known coupling (avoid making it worse)
 
@@ -2194,5 +2190,5 @@ navigate (`navigate_to_path()`, `reload_directory()`). Breaking a new
 cycle: emit an event, or move the shared code down a layer (as done for
 `panels`, `fs_watch`, `remote_store`, `editor_org`).
 
-Shortcut list to keep in sync with `docs/keyboard.md` and `help.c` when you change behavior.
+Shortcut list to keep in sync with `docs/keyboard.md` and `help.rs` when you change behavior.
 

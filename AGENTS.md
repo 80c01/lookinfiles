@@ -5,9 +5,9 @@ Guidelines for AI coding agents working in this repository.
 `LookinFiles` ("look in your files") is a file explorer in Rust with GTK 4
 (4.12+, no deprecated API), ported from C in December 2026 (tag `c-final`:
 the last C version). The program is the Rust binary of `rust/lookinfiles`, its
-modules are in `rust/lookin` and keep a C header in `src/`; four files stay in
-C: `ssh_relay_main.c`, `jpeg_decode.c` and the two web engines
-([docs/rust.md](docs/rust.md)). Optional deps: VTE for GTK 4, GtkSourceView 5,
+modules are in `rust/lookin`; four files stay in C, in `src/` with the few
+headers they include: `ssh_relay_main.c`, `jpeg_decode.c` and the two web
+engines ([docs/rust.md](docs/rust.md)). Optional deps: VTE for GTK 4, GtkSourceView 5,
 poppler-glib. Left = explorer panel (`GtkListView` over a `GtkTreeListModel`
 of `ExplorerRow`); right = preview notebook and terminal panes; all inside
 resizable `GtkPaned`s.
@@ -26,7 +26,7 @@ More detail, read when the task touches it:
 - [docs/debugger.md](docs/debugger.md): the debugger (Debug Adapter
   Protocol: adapters, session, modules).
 - [docs/keyboard.md](docs/keyboard.md): every shortcut (kept in sync with
-  `help.c`).
+  `help.rs`).
 - [docs/configuration.md](docs/configuration.md): config files, language
   servers, theme format.
 - [docs/translations.md](docs/translations.md): marking strings, adding a
@@ -63,31 +63,30 @@ make ui-shots   # full UI scenario under Xvfb, screenshots in build/ui/shots/
 
 ## Architecture
 
-Modules are `rust/lookin/src/<dir>/<module>.rs` with their header
-`src/<dir>/<module>.h` (the C unit tests and tools call them through it),
-grouped by feature (`canvas/`, `editor/`, `preview/`...; list in
-docs/architecture.md). Module names are unique, and headers are included by their
-path from `src/` (`#include "core/i18n.h"`). A module may depend only on its
-own layer or below (`tools/check_deps.py` enforces it):
+Modules are `rust/lookin/src/<dir>/<module>.rs`, declared in
+`rust/lookin/src/lib.rs` and grouped by feature (`canvas/`, `editor/`,
+`preview/`...; list in docs/architecture.md). Module names are unique. A
+module may depend only on its own layer or below (`tools/check_deps.py`
+enforces it):
 
 1. **Foundation**: pure helpers, no `AppData`, no widgets, unit-tested.
-2. **Shared types and helpers**: `app_types.h`, events, leaf widgets; layer 1 only.
+2. **Shared types and helpers**: `app_types`, events, leaf widgets; layer 1 only.
 3. **Features**: explorer views, viewer, editor, terminal, search...
 4. **Window chrome**: top bar, status bar, sidebar, help, workspaces, themes, `ui`.
-5. **Entry point**: `main.c`.
+5. **Entry point**: `app/main_app.rs`, `app/main_window.rs`.
 
-- Lower layers never call the chrome: they `app_emit()` an `AppEvent`
-  (subscribers wired in `main.c`). To re-render the preview, emit
+- Lower layers never call the chrome: they `app_emit()` an event of
+  `app_events.rs` (subscribers wired in `main_window.rs`). To re-render the preview, emit
   `APP_EVENT_PREVIEW_STALE`; to select a row, use `select_row()`.
 - Logic without widgets goes in a layer 1–2 module with a unit test suite
   `rust/lookin/tests/unit/<dir>/<module>.rs` (found by build.rs: nothing to
   register; see docs/testing.md) and an entry in `RULES` of
   `tools/check_deps.py`.
 - A new feature gets its own module; do not grow files over 1200 lines
-  (`notes.c`, `html.c`, `orgmode.c`, `viewer.c`).
-- Include the header of every module you call; drop unused includes.
-  One-file callbacks are `static`; never declare another module's function
-  locally.
+  (`notes.rs`, `html.rs`, `orgmode.rs`, `viewer.rs`).
+- Call another module through its Rust path (`crate::<dir>::<module>`);
+  never declare its function in an `extern "C"` block, nor copy one of its
+  constants: use it from its module. Keep private what one file uses.
 - No new cycles between modules (`make check` fails on them).
 - Never add a format-specific branch to the viewer: formats go through
   `preview_formats` (see docs/previews.md).
@@ -95,20 +94,20 @@ own layer or below (`tools/check_deps.py` enforces it):
 ## Hard rules
 
 1. **English only**: strings, comments, commits, docs. User-visible strings
-   are written in English and marked for translation with `_()` (`i18n.h`,
+   are written in English and marked for translation with `tr()` (`gettext.rs`,
    see docs/translations.md); translations live only in `po/<lang>.po` and,
    for the user guide, `docs/l10n/<lang>/` (change a translated page with its
    English page).
 2. **No deprecated GTK API**: lists are `GListStore` + `GtkListView` /
-   `GtkColumnView`; dialogs are `AppDialog` (`dialog.h`); URIs open with
+   `GtkColumnView`; dialogs are `AppDialog` (`dialog.rs`); URIs open with
    `GtkUriLauncher`; CSS providers go on the display.
 3. **No external windows**: prompts are `AppDialog`s, menus `GtkPopover`s
-   (`make check` rejects top-level windows outside `main.c`).
+   (`make check` rejects top-level windows outside `main_window.rs`).
 4. `GtkScrolledWindow` has one child. `GtkTextBuffer` takes valid UTF-8 only
    (`g_utf8_validate()` / `g_utf8_make_valid()`).
 5. Escape text put into Pango markup with `g_markup_printf_escaped()`.
 6. **Colours from the palette** (`palette_color(PAL_...)`, `@role` in CSS),
-   **fonts from the font roles** (`fonts.h`, `@font_*` / `@size_*`); text tags
+   **fonts from the font roles** (`fonts.rs`, `@font_*` / `@size_*`); text tags
    via `text_tag_create()` / `text_tag_ensure()` with role values. `make check`
    rejects colour literals, font families and pixel sizes elsewhere.
 7. Every new `GtkPaned` goes through `wire_paned_controllers()` or
@@ -119,9 +118,9 @@ own layer or below (`tools/check_deps.py` enforces it):
 9. The top bar (`update_path_label()`) is the single source of truth for
    directory, sort and hidden state.
 10. `Ctrl+Q` must keep quitting: never swallow it in a key handler.
-11. Shortcut changes: keep `docs/keyboard.md` and `help.c` (`KEY_HELP`) in sync, and
+11. Shortcut changes: keep `docs/keyboard.md` and `help.rs` (`KEY_HELP`) in sync, and
     use the same key for the same action in every explorer view.
-12. C99, `-Wall -Wextra` clean.
+12. No warning: `make check` fails on any warning of the build or the tests.
 
 ## Git
 

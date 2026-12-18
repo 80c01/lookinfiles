@@ -40,8 +40,8 @@ event, all starting with `profile: `:
 | Line | Written by |
 |---|---|
 | `mark <total ms> +<since last> <label>` | start-up steps of the entry point (`app/main_app.rs`, `main_window.rs`: `profile_mark()`); `first frame` and `startup done` (window drawn, main loop idle) by `widgets/frame_watch` |
-| `time <ms> <label>` | timed operations (`profile_start()` / `profile_done()`, also from worker threads): directory scans and rows (`file_list.c`), git status |
-| `preview <file> [<kind>]: <ms> (worker, display)` | the viewer and the folder overview (`dir_preview.c`, its 50 ms debounce included), from the selection to the preview on screen (the viewer's also with `LOOKIN_DEBUG_PREVIEW=1`, on stderr) |
+| `time <ms> <label>` | timed operations (`profile_start()` / `profile_done()`, also from worker threads): directory scans and rows (`file_list.rs`), git status |
+| `preview <file> [<kind>]: <ms> (worker, display)` | the viewer and the folder overview (`dir_preview.rs`, its 50 ms debounce included), from the selection to the preview on screen (the viewer's also with `LOOKIN_DEBUG_PREVIEW=1`, on stderr) |
 | `frame <ms> at <total ms>[ slow][ unpainted][ (update, layout, paint)]` | each frame, from the frame clock's `before-paint` to `after-paint`; `slow` over 16.7 ms (one frame at 60 Hz), with its phases: animations and tick callbacks, measuring and allocating, drawing and rendering; `unpainted` when nothing was drawn |
 | `sample at <s> s cpu=<%> rss_mb= threads= frames= unpainted= slow= worst_ms=` | each minute after the start-up (`PROFILE_SAMPLE_SECONDS`): CPU in % of one core, resident memory, threads and frames of that minute, and with glibc what malloc holds in all threads' arenas (`malloc_used_mb` in small blocks, `malloc_big_mb` in large blocks of their own, images above all, `malloc_free_mb` free but kept); for a long session, it shows when the CPU, the memory or the frames went up, and whether the memory is in use or only kept |
 | `threads <group>=<ms>...` | at exit, before the report: CPU time per group of the threads still alive (`main`, `pool-` the GLib workers, `llvmpipe-` Mesa drawing on the CPU...), largest first |
@@ -51,7 +51,7 @@ Numbers are written with a dot whatever the locale (`profile_ms()`); a
 profile of a real session can be read with the same scripts.
 
 To time something new: `gint64 t = profile_start(); ...; profile_done(t,
-"what %s", name);` (include `core/profile.h`; a module of any layer may).
+"what %s", name);` (`crate::core::profile`; a module of any layer may use it).
 
 ## Budgets
 
@@ -93,7 +93,7 @@ default stays `-O2 -g`. Measure again before changing it.
 
 - **Nothing hidden works**: a tab or view not on screen must not load its
   content; it marks it stale and loads it when shown. Example: the Git tab
-  reads the history at its `map` (`git_tab.c`); it took 190 ms of CPU at
+  reads the history at its `map` (`git_tab.rs`); it took 190 ms of CPU at
   each start-up before.
 - **Large optional libraries are modules**: a library only one feature uses
   is opened when that feature is first used, not linked into the program.
@@ -125,7 +125,7 @@ default stays `-O2 -g`. Measure again before changing it.
   photos (`make bench-slides`), display 5 to 8 times shorter. A picture the
   preview draws is handed over as pixels, never encoded.
 - **Work for what is passed over is dropped**: image decodings wait in a
-  queue (`image_decode.c`, two at a time, the shown image before the ones
+  queue (`image_decode.rs`, two at a time, the shown image before the ones
   decoded ahead, newest first); one nobody wants any more is dropped before
   it starts. Browsing posters fast (one key every 50 ms) took 5.0 s of CPU and
   a 1.1 GB peak with every decoding started at once, 3.2 s and 433 MB with

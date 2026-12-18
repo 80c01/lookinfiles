@@ -2,13 +2,14 @@
 
 LookinFiles is written in Rust since December 2026. It was ported from C one
 module at a time, the application working at every commit; the tag `c-final`
-is the last C version. The program is a Rust binary; each module keeps the C
-interface of its header, so the C unit tests and tools call it unchanged.
-Four files stay in C, by choice: `src/core/ssh_relay_main.c` (the `main` of
-the Windows relay), `src/media/jpeg_decode.c` (libjpeg's `longjmp` error
-handling and version-dependent structures) and the two web engines
+is the last C version. The program is a Rust binary. Four files stay in C,
+by choice: `src/core/ssh_relay_main.c` (the `main` of the Windows relay),
+`src/media/jpeg_decode.c` (libjpeg's `longjmp` error handling and
+version-dependent structures) and the two web engines
 `src/preview/web_engine_webkit.c` and `web_engine_win.c` (WebKitGTK and
-WebView2, which cannot be checked here).
+WebView2, which cannot be checked here). They keep the few headers they
+include in `src/`, and call the Rust functions those headers declare (kept
+`#[no_mangle] pub extern "C"` for them).
 
 ## Layout
 
@@ -16,68 +17,45 @@ WebView2, which cannot be checked here).
 |---|---|
 | `rust/Cargo.toml` | The workspace; its crates are pinned by `Cargo.lock` (see Crates below) |
 | `rust/lookinfiles/` | The program: `main()` hands its arguments to `lookin_main()` (`rust/lookin/src/app/main_app.rs`); `build.rs` links `build/liblookin_c.a` and the libraries of pkg-config |
-| `rust/lookin/` | The ported modules, `src/<dir>/<module>.rs` as in `src/`; a static library (`liblookin.a`) for the C unit tests and tools, and a Rust library for the program |
-| `rust/lookin/src/glib.rs` | The GLib functions the ported modules call (memory handed to C comes from `g_malloc()`) |
+| `rust/lookin/` | The modules, `src/<dir>/<module>.rs`; a Rust library for the program, its unit tests (`tests/unit/`, docs/testing.md) and the benchmark tools (`examples/`, `src/tools/`), and a static library (`liblookin.a`) for the C files left (the WebKit module, the Windows relay) |
+| `rust/lookin/src/glib.rs` | The GLib functions the modules call (memory handed to C comes from `g_malloc()`) |
+| `rust/lookin/src/capi.rs` | The bindings of the C files left that Rust calls (`jpeg_decode`, the WebView2 engine) |
 
-`make` builds the C objects into `build/liblookin_c.a`, then runs
+`make` builds the C files into `build/liblookin_c.a`, then runs
 `cargo build --locked --release` (target folder `build/cargo/`) and copies
-the program to `./lookinfiles`. `make test` links each C unit test with
-`liblookin.a`. Rust 1.83 or later is required to build (the glib and gio
-crates 0.21; 0.22 needs 1.92): the `cargo` package of the distribution when
-it is that recent (Debian 13 has 1.85, Fedora, Arch; Ubuntu 24.04 has
-1.75), else rustup (https://rustup.rs). `rust-version` in `rust/Cargo.toml` says the same, and
-the CI builds the code with that version: raise both together.
+the program to `./lookinfiles`. Rust 1.83 or later is required to build (the
+glib and gio crates 0.21; 0.22 needs 1.92): the `cargo` package of the
+distribution when it is that recent (Debian 13 has 1.85, Fedora, Arch;
+Ubuntu 24.04 has 1.75), else rustup (https://rustup.rs). `rust-version` in
+`rust/Cargo.toml` says the same, and the CI builds the code with that
+version: raise both together.
 
-## Porting a module
+## Writing a module
 
-How each module was ported (kept for the C files left, should one of them be
-ported one day).
+The code keeps the shape of the C it was ported from (`unsafe extern "C"`
+functions on raw pointers, GLib memory); new code may be idiomatic Rust.
 
-1. Write `rust/lookin/src/<dir>/<module>.rs` with the functions of
-   `src/<dir>/<module>.h`, `#[no_mangle] pub extern "C"`, same names and
-   types (`#[repr(C)]` for the structures of the header). Declare it in the
-   `mod <dir>` of `rust/lookin/src/lib.rs`.
-2. Delete `src/<dir>/<module>.c`; keep the header, which C still includes.
-   The Makefile finds the Rust modules by their file name
-   (`RUST_MODULES`): the test and tool rules drop their C object, and the
-   build stops if a module is both in C and in Rust.
-3. `make`, `make test`, `make check`: the C unit test of the module
-   (`tests/test_<module>.c`) now tests the Rust code. Add Rust tests
-   (`#[cfg(test)]`) for what the C test does not cover.
-4. A panic aborts (`panic = "abort"`): a function called from C must not
-   panic on any input C can give (NULL pointers, invalid UTF-8, negative
-   sizes); check them as the C code did.
-
-Memory: a string or block C frees with `g_free()` is allocated with
-`glib::strdup()` / `g_malloc()`; never hand C a `Box` or a `CString`.
-
-Calls into the C files left go through their bindings in
-`rust/lookin/src/capi.rs` (a file at the top of `src/` is never taken for a
-ported module). User-visible strings are translated with
-`gettext::tr("...")`, the `_("...")` of C: `make pot` reads the Rust files
-as C with the keywords `tr` and `ntr` (`ngettext()`: `ntr("%u key", "%u keys",
-n)`), `tr_static` for a `const gchar*` returned to C and not freed, `ctr_static("context", "...")` for the same with a context (`C_()`), so write plain `"..."` literals on the line of the call, never
-`tr(label)` of a variable (a helper takes the translated `&CStr`). A translated
-format with numbers goes through `glib::printf_u()` (`g_strdup_printf()`, which
-keeps the positional `%1$u` of the translations).
-
-A build option of the C (`#ifdef HAVE_SQLITE`) is a cfg in Rust
-(`#[cfg(have_sqlite)]`): the Makefile passes the options it found in
-`LOOKIN_HAVE` and `rust/lookin/build.rs` turns each into a cfg and links the
-library the Rust code calls (its `OPTIONS` table: add the library there when
-a module starts calling one). Without `LOOKIN_HAVE` (cargo run by hand) no
-option is on.
-
-Behave as the C did, byte for byte. White space is the trap:
-`g_ascii_isspace()`, `g_strstrip()` and `g_strchomp()` do not take the
-vertical tab (`glib::is_space()`), while `isspace()` of `<ctype.h>`, `atoi()`
-and the leading blanks of `g_ascii_strtoull()` do (`glib::c_isspace()`).
-Copy the value of a GLib or GIO enum or flag from its header
-(`/usr/include/glib-2.0/gio/gioenums.h`), never from memory: a wrong
-`GSubprocessFlags` bit silences a pipe without any error. Before deleting
-the C file, compare it with the port on random inputs: build
-the old `.c` with its functions renamed (`-Dfoo=c_foo`), link it with
-`liblookin.a` and check that both give the same results.
+- A panic aborts (`panic = "abort"`): check the inputs as the C code did
+  (NULL pointers, invalid UTF-8, negative sizes).
+- Memory: a string or block freed with `g_free()` is allocated with
+  `glib::strdup()` / `g_malloc()`; never hand it a `Box` or a `CString`.
+- User-visible strings are translated with `gettext::tr("...")`
+  (docs/translations.md). A translated format with numbers goes through
+  `glib::printf_u()` (`g_strdup_printf()`, which keeps the positional `%1$u`
+  of the translations).
+- A build option (`HAVE_SQLITE` of the Makefile) is a cfg (`#[cfg(have_sqlite)]`):
+  the Makefile passes the options it found in `LOOKIN_HAVE` and
+  `rust/lookin/build.rs` turns each into a cfg and links the library the Rust
+  code calls (its `OPTIONS` table: add the library there when a module starts
+  calling one). Without `LOOKIN_HAVE` (cargo run by hand) no option is on.
+- White space is the trap: `g_ascii_isspace()`, `g_strstrip()` and
+  `g_strchomp()` do not take the vertical tab (`glib::is_space()`), while
+  `isspace()` of `<ctype.h>`, `atoi()` and the leading blanks of
+  `g_ascii_strtoull()` do (`glib::c_isspace()`).
+- Copy the value of a GLib or GIO enum or flag from its header
+  (`/usr/include/glib-2.0/gio/gioenums.h`), never from memory: a wrong
+  `GSubprocessFlags` bit silences a pipe without any error. A constant of
+  the project is defined once, in its module, and used from there.
 
 ## Crates
 
@@ -107,13 +85,6 @@ To add or update one:
 4. `tools/rust_msrv_check.sh`: the Windows check names the libraries of the
    `-sys` crates itself (`SYSTEM_DEPS_*`, no pkg-config for a cross check).
 
-## Order
-
-Foundation modules first (layer 1, pure helpers with unit tests), then the
-shared types and helpers, then the features, the window chrome and the
-entry point last (docs/architecture.md). A module is ported once the
-modules it calls are, or calls the C ones through their header.
-
 ## Progress
 
 The port is finished (2026-12-14). How it went, module by module, the
@@ -122,3 +93,6 @@ differential tests, how a port was checked and the points left open:
 (`tools/rust_diff/`, `rust_difftest.sh`, the mutant and seed scripts) was
 removed once the port was done; it stays in the git history (`ed2c5141`,
 the merge of the port).
+On 2026-12-18 the C unit tests became the suites of `rust/lookin/tests/unit/`
+and the C tools Rust programs, and the headers of the ported modules were
+removed (the last C version of each is at `c-final`).

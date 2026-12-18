@@ -52,14 +52,14 @@ the loopback relay over the link (terminals with the `-mconsole`
   codes with `ssh_trace()`, **never** a secret, a ticket or file data. Ask
   the user for `head -100 ssh.log`, not the whole file.
 - **Local paths on Windows** have `\` separators (`g_build_filename()`):
-  compare paths with the mounts as `vfs.c` does (`local_key()`) and
-  `remote_path.c` (`sep_key()`), and send the server `/` only. A path
+  compare paths with the mounts as `vfs.rs` does (`local_key()`) and
+  `remote_path.rs` (`sep_key()`), and send the server `/` only. A path
   that does not match its mount looks local: a notebook then ran a local
   Python (console windows) instead of the remote kernel.
 - **Failures must be visible.** A remote program that stops says why in
   the UI, not only in the log: the notebook keeps the end of the bridge's
-  stderr (`ipynb_kernel.c`), the status bar says "(not running)" for a
-  language server, and `code_intel.c` traces why a remote one did not
+  stderr (`ipynb_kernel.rs`), the status bar says "(not running)" for a
+  language server, and `code_intel.rs` traces why a remote one did not
   start (`lsp:` lines). Do the same for the terminal.
 - **"Main thread"** is tested with
   `g_main_context_is_owner(g_main_context_default())`, true only while the
@@ -89,7 +89,7 @@ one may ask for the password again:
 | Git tab copy (`git_mirror`)                 | `vfs_spawn()`                              |
 | language servers (`code_intel`)             | `vfs_command_argv()` (a local process)     |
 | Jupyter kernels (`ipynb_run`)               | `ssh_session_argv()` (a local process)     |
-| terminal (`terminal.c`)                     | `ssh_session_argv(SSH_ARGV_TTY \| NO_MUX)` |
+| terminal (`terminal.rs`)                     | `ssh_session_argv(SSH_ARGV_TTY \| NO_MUX)` |
 
 Besides the prompts, a full SSH handshake each second (System Monitor) is
 slow, fills the server's logs and may get the address banned (fail2ban).
@@ -139,7 +139,7 @@ The link must never repeat this: one channel's full buffer stops reading
   - Authentication order: agent, public keys (passphrase asked through the
     prompt), keyboard-interactive (each question through the prompt), then
     password. The prompts reuse the `SshAskpassFunc` dialogs of
-    `remote_session.c` (`on_ask()`), called on the main thread through a
+    `remote_session.rs` (`on_ask()`), called on the main thread through a
     small async request; the link thread waits for the answer, never the
     UI thread. Secrets are wiped after use and never kept: once
     authenticated, the session needs none.
@@ -181,7 +181,7 @@ The link must never repeat this: one channel's full buffer stops reading
    Protocol: see "Relay protocol" below.
 4. **Terminal** (done and tested on Windows). The same relay with
    a pty channel (the ticket says so).
-   `terminal.c` asks `SSH_ARGV_TTY | SSH_ARGV_NO_MUX`: with a link,
+   `terminal.rs` asks `SSH_ARGV_TTY | SSH_ARGV_NO_MUX`: with a link,
    `NO_MUX` no longer means "a connection of its own" but "never through
    the OpenSSH master"; the freeze lesson is kept by the relay's flow
    control (a terminal not read stops its own channel only). Failed remote
@@ -189,7 +189,7 @@ The link must never repeat this: one channel's full buffer stops reading
    and `[ Press Enter to close ]` so the error text remains visible.
    Windows relay details implemented here:
    - *Console-subsystem helper.* `lookinfiles.exe` is linked `-mwindows`,
-     so Windows does not attach it to ConPTY (`terminal/vt_pty.c`).
+     so Windows does not attach it to ConPTY (`terminal/vt_pty.rs`).
      `Makefile` builds a small `-mconsole` helper `lookinfiles-relay.exe`
      (`core/ssh_relay_main.c` + `ssh_relay_helper.o` + `app_paths.o` +
      `ssh_trace.o`, bundled by `build_windows_zip.sh`, listed in
@@ -212,7 +212,7 @@ The link must never repeat this: one channel's full buffer stops reading
 5. **Switch.** Done: on Windows the link is used when built with libssh,
    Linux keeps the OpenSSH master, `LOOKINFILES_SSH_LIBSSH` selects either
    (`ssh_link_enabled()`); `ssh_session_shares_connection()` (master or
-   link) gates `connect_files()` and the `no_login` guard of `vfs.c`, the
+   link) gates `connect_files()` and the `no_login` guard of `vfs.rs`, the
    fallback for builds without libssh. The Preferences, **Remote
    machines** page, choose the transport (`[Remote] ssh=auto|libssh|openssh`
    in `settings.ini`, applied by `preferences_apply_ssh()` at startup
@@ -253,7 +253,7 @@ Settled here so that every step is written the same way.
   gpointer data)`, answered once with `ssh_link_reply(ask, answer)`
   (secret, yes/no, notice: the same three kinds as `SshAskpassKind`, not
   the same type). It is always called on the main thread
-  (`g_main_context_invoke()` on the default context). In `remote_session.c`
+  (`g_main_context_invoke()` on the default context). In `remote_session.rs`
   the dialog body of `on_ask()` becomes a static helper taking a reply
   callback, shared by `on_ask()` and the new `on_link_ask()`.
 - **`SshProcess`** (done, `core/ssh_process`). A plain opaque struct with
@@ -303,7 +303,7 @@ Settled here so that every step is written the same way.
   returns `ssh_relay_helper_main(argc, argv)`, as it does for askpass. The
   program path is the one given to `ssh_askpass_serve()`.
 - **Ticket in a private file, never on the command line.** Language
-  servers (`lsp_client.c`) and kernels (`ipynb_kernel.c`) build their own
+  servers (`lsp_client.rs`) and kernels (`ipynb_kernel.rs`) build their own
   `GSubprocessLauncher`, and the terminal spawns through VTE/ConPTY: a
   variable set with `ssh_session_set_env()` would not reach the relay. And
   a command line is readable by other local users (`/proc/*/cmdline` on
@@ -316,7 +316,7 @@ Settled here so that every step is written the same way.
     is under the user's profile). `<id>` is a counter, not a secret.
   - The argv is `<program> --ssh-channel <port> <id>`, and the callers
     append the remote command after it, as they do after `ssh ... host`
-    today (`ipynb_run`, `vfs_command_argv()`, `terminal.c`: the command is
+    today (`ipynb_run`, `vfs_command_argv()`, `terminal.rs`: the command is
     not known when `ssh_session_argv()` runs). The relay takes its
     arguments after `<id>` as that command (none: a login shell), reads
     the file, **deletes it at once**, then sends the ticket and the
@@ -344,7 +344,7 @@ Settled here so that every step is written the same way.
 - **Handshake.** The relay connects and sends four text lines:
   `LOOKIN-RELAY 1`, the ticket, `<rows> <cols>` (the size of its
   terminal, `0 0` without a tty), then the command (`g_strescape()`d as in
-  `ssh_askpass.c`, since `ipynb_run.c` passes the multi-line
+  `ssh_askpass.rs`, since `ipynb_run.rs` passes the multi-line
   `ipynb_bridge.py` script; its arguments after `<id>` joined by spaces, as
   ssh does; an empty line: a login shell, `shell` channel). The instance
   compares the ticket in constant time (as `same_secret()`), consumes it,

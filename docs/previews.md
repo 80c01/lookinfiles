@@ -136,7 +136,7 @@ format.
   dump instead. Only the headers are read, even for a large library.
 - A preview shown again (the file saved or changed on disk, `m`, an Org
   fold) stays on the line it showed; the preview of a file open in an
-  editor follows the editor's cursor (`preview_sync.c`), Markdown and Org
+  editor follows the editor's cursor (`preview_sync.rs`), Markdown and Org
   mapping each source line to where it is rendered.
 - `m` switches between the rendered and the raw view (text, or the hex dump
   of binary formats). Text files over 512 KB show their first 64 KB, and the
@@ -151,7 +151,7 @@ format.
   preview starts after the explorer's next frame; rows passed over with a
   held key are not previewed). A preview not ready after 150 ms dims the
   previous one under a **Rendering…** notice with the file name
-  (`preview_busy.c`). A display expected to freeze the window for over
+  (`preview_busy.rs`). A display expected to freeze the window for over
   100 ms (Markdown, HTML and Org are rendered into the buffer on the UI
   thread; the cost per KB of each kind of display is learnt from the
   previous ones, timed up to their frame on screen, layout included) shows the notice first and starts once it is on screen.
@@ -183,7 +183,7 @@ file or by the page in front:
    notebook, only `Space` previews it. The explorer keeps its selection,
    shown again when it gets the focus.
 
-The rule lives in one place, `bring_preview_forward()` in `viewer.c` (the
+The rule lives in one place, `bring_preview_forward()` in `viewer.rs` (the
 click on the selected row goes through `viewer_show_preview_page()`). Do not
 add exceptions based on the file or the page shown: if the preview comes in
 front when it should not, the selection was a refresh that does not say so
@@ -346,7 +346,7 @@ dump (13.7 % before the preview work). Most of the rest are TeX font metrics
   styles and their UPXs), the font table and the CHPX / PAPX FKPs; the
   header and footer from the header stories (PlcfHdd). Lists are shown as
   bullets (numbering formats are not read). LibreOffice cannot write Word 95 / Excel 5, so those paths are
-  tested with files built in the tests (`tests/ole_builder.h`).
+  tested with files built in the tests (`rust/lookin/tests/unit/support/ole_builder.rs`).
 - **Slides** (`.pptx`, `.ppt`, `.odp`): drawn with cairo and Pango into one
   picture per slide in the worker thread (`slide_render`); the speaker notes
   stay text below each picture, so they can be searched. `+` / `-` / `0`

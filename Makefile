@@ -234,9 +234,8 @@ RELAY_LIBS = `$(PKG_CONFIG) --libs gio-2.0 libssh` -lws2_32
 endif
 endif
 
-# Every .c file in src/<dir>/ is part of the application: adding a module only
-# requires creating src/<dir>/<module>.c and its .h. Module names are unique,
-# so the objects stay flat in build/ (build/<module>.o).
+# The C files left (src/<dir>/*.c, docs/rust.md) go into liblookin_c.a; their
+# names are unique, so the objects stay flat in build/ (build/<file>.o).
 EXCLUDE_SRCS = $(MODULE_SRCS) $(RELAY_MAIN_SRC) $(if $(filter yes,$(HAVE_LIBSSH)),,$(LIBSSH_SRCS))
 SRCS = $(filter-out $(EXCLUDE_SRCS),$(sort $(wildcard src/*.c src/*/*.c)))
 ifneq ($(filter $(RUST_MODULES),$(notdir $(basename $(SRCS)))),)

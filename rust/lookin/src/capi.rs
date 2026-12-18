@@ -1,6 +1,5 @@
-//! The C modules not ported yet that ported modules call, through their
-//! header (once a module is ported, its callers use its Rust functions and
-//! its block here goes)
+//! The C files left (docs/rust.md) that the Rust modules call, as their
+//! header declares them
 
 /// src/media/jpeg_decode.h (C)
 pub mod jpeg_decode {

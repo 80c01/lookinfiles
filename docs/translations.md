@@ -4,21 +4,26 @@ LookinFiles uses gettext. The source strings are English; each translation is
 a catalog `po/<lang>.po` (`fr`, `de`, `pt_BR`...). Building needs `msgfmt`
 (package `gettext`); without it the application builds and runs in English.
 
-## Marking strings (`src/core/i18n.h`)
+## Marking strings (`rust/lookin/src/gettext.rs`)
+
+`make pot` reads the Rust files as C, with these keywords: write the English
+text as a literal `"..."` on the line of the call, never `tr(label)` of a
+variable.
 
 | Case | Write |
 |------|-------|
-| Text shown to the user | `_("Copy path")` |
-| Entry of a static table | `N_("Name")` in the table, `_(entry)` where it is shown |
-| Same English word, two meanings | `C_("sort order", "Name")` |
-| A count | `g_strdup_printf(ngettext("%d file", "%d files", n), n)` |
-| Note for translators | `/* TRANSLATORS: ... */` on the line above |
-| Shortcut table (`help.c`) | `N_()` on sections and descriptions; keys stay as written, except mouse actions and words: `NC_("key", "Right-click")` |
+| Text shown to the user | `tr("Copy path")` (a `CString`) |
+| A `const gchar*` kept, never freed | `tr_static("Name")` |
+| Same English word, two meanings | `ctr_static("sort order", "Name")` |
+| A count | `ntr("%u file", "%u files", n)`, its numbers through `glib::printf_u()` |
+| Note for translators | `// TRANSLATORS: ...` on the line above |
+| Entry of a static table | `N_(c"Name")` in the table, translated where it is shown |
+| Shortcut table (`help.rs`) | `N_()` on sections and descriptions; keys stay as written, except mouse actions and words: `nc("key", c"Right-click")` |
 
 Rules:
 
 - Translate whole sentences with placeholders, never pieces glued together:
-  `g_strdup_printf(_("Delete %s?"), name)`, not `"Delete " + name + "?"`.
+  `glib::printf_s(&tr("Delete %s?"), name)`, not `"Delete " + name + "?"`.
   Use numbered placeholders (`%1$s`, `%2$d`) when a sentence has more than one,
   so a translation can reorder them.
 - Never translate identifiers, config keys, file names, command-line
@@ -44,7 +49,7 @@ The template `po/lookinfiles.pot` is generated, not committed.
 
 | Language | Catalog | Covered |
 |----------|---------|---------|
-| French | `po/fr.po` | command line, top bar, status bar, explorer context menu, Deep Search tab, workspace menu, layout switcher, new / rename / trash dialogs, Preferences, keyboard shortcuts panel (`help.c`), sidebar and its views (bookmarks, notes, remote, games list), editor tab menu and Notepad mode, find bar, Search in Files, References, Search and Problems tabs, Build tab, tasks (F7) and LaTeX compilations, Git tab (commit list, relative dates, stage, unstage, discard and the commit box), command palette, formatting and code actions, the debugger (Debug tab, messages), preview core (sidebar row summaries, directory preview, images, PDF, audio, video, archive rows), Appearance page (themes and fonts), code navigation (definition jumps, help cards, symbols picker, tagbar), Quick Open, Canvas notes (toolbars, properties panel, crop dialog), browser tabs, workspace layouts dialog, undo of renames and trash moves, terminal start errors, file type names in the status bar, the frames of the preview format cards, the binary file cards (ELF, Java class, WebAssembly, Python bytecode, TeX fonts, packet captures, torrents, fonts, Apache Parquet), the certificate, calendar, contact, desktop entry, JSON, diff, SQLite, gettext, manual page and mail cards, the documents, spreadsheets, presentations and archives (Office, OpenDocument, EPUB, RTF, ZIP, tar...), photo details, and the Load Whole File bar, the System Monitor (top bar chart and tab), the Diagnostics tab, the top bar clock and timer, Help tab and the whole user guide (`docs/l10n/fr/`) |
+| French | `po/fr.po` | command line, top bar, status bar, explorer context menu, Deep Search tab, workspace menu, layout switcher, new / rename / trash dialogs, Preferences, keyboard shortcuts panel (`help.rs`), sidebar and its views (bookmarks, notes, remote, games list), editor tab menu and Notepad mode, find bar, Search in Files, References, Search and Problems tabs, Build tab, tasks (F7) and LaTeX compilations, Git tab (commit list, relative dates, stage, unstage, discard and the commit box), command palette, formatting and code actions, the debugger (Debug tab, messages), preview core (sidebar row summaries, directory preview, images, PDF, audio, video, archive rows), Appearance page (themes and fonts), code navigation (definition jumps, help cards, symbols picker, tagbar), Quick Open, Canvas notes (toolbars, properties panel, crop dialog), browser tabs, workspace layouts dialog, undo of renames and trash moves, terminal start errors, file type names in the status bar, the frames of the preview format cards, the binary file cards (ELF, Java class, WebAssembly, Python bytecode, TeX fonts, packet captures, torrents, fonts, Apache Parquet), the certificate, calendar, contact, desktop entry, JSON, diff, SQLite, gettext, manual page and mail cards, the documents, spreadsheets, presentations and archives (Office, OpenDocument, EPUB, RTF, ZIP, tar...), photo details, and the Load Whole File bar, the System Monitor (top bar chart and tab), the Diagnostics tab, the top bar clock and timer, Help tab and the whole user guide (`docs/l10n/fr/`) |
 
 Left in English on purpose: file contents created for the user
 (welcome note, note templates, the default "General" notebook), the game

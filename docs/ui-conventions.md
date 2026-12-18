@@ -7,14 +7,14 @@ Details behind the UI rules of [AGENTS.md](../AGENTS.md).
 - **Colours come from the palette** (`palette.h`): `palette_color(PAL_...)`
   in C, `@role` names in CSS added with `theme_add_css()`. Never write a
   colour literal elsewhere (`make check` rejects `#rrggbb` outside
-  `palette.c`); pick the role that matches the meaning (e.g. `fg_subtle`
+  `palette.rs`); pick the role that matches the meaning (e.g. `fg_subtle`
   for metadata, `bg_block` for code blocks) or add a role.
 - **Text tags with colours or fonts** are made with `text_tag_create()` /
   `text_tag_ensure()` and role values (`"@fg_subtle"`), never with
   `palette_color()`: otherwise they keep the old colours after a theme
   change. Labels take colours from CSS classes rather than markup where
   they live long (e.g. the help panel).
-- **Fonts come from the font roles** (`fonts.h`): `@font_*` / `@size_*`
+- **Fonts come from the font roles** (`fonts.rs`): `@font_*` / `@size_*`
   in CSS, `fonts_family(FONT_CODE)` and `FONT_SCALE_*` in text tags.
   File contents (code and plain text, preview and every editor mode) and
   the terminal use the code font; the interface and rendered documents the
@@ -64,7 +64,7 @@ Check these before adding or changing an action, a tooltip or a dialog:
 - **Empty states**: an empty container shows `(empty)`; an empty view shows
   `No <items> yet — press a to add one`.
 - **Icons**: buttons and fixed tab headers use GTK theme icons through
-  `icons.c` (`icon_button_new()`, `icon_button_set_content()`,
+  `icons.rs` (`icon_button_new()`, `icon_button_set_content()`,
   `icon_label_new()`), never emoji or text symbols; use `edit-delete` for a
   permanent delete and `user-trash` for a move to trash. Exception: the
   option toggles of Search in Files show text (`Aa`, `ab`, `.*`, `a…z`), as
@@ -75,7 +75,7 @@ Check these before adding or changing an action, a tooltip or a dialog:
   (`glyph_image_set()`, `glyph_label_new()`, `text_insert_glyph()` inside
   text: folder, notebook, trash, server, link, alerts...); explorer rows set
   `explorer_row_set_glyph()` or `explorer_row_set_icon_name()` and keep the
-  bare name as label; notebook icons are glyph names (`notebook_icons.h`).
+  bare name as label; notebook icons are glyph names (`notebook_icons.rs`).
   **No emoji anywhere**: where an icon adds nothing (summaries, menus,
   messages), the text stands alone. Only typographic symbols of rendered
   content stay text (checkboxes ☑ ☐, bullets, the branch sign ⎇). The CSS colours `label`
@@ -86,12 +86,12 @@ Check these before adding or changing an action, a tooltip or a dialog:
   `transform`, enforced by `make check`) as
   `icons/scalable/actions/lookin-<name>-symbolic.svg`, list it in
   `icons/lookin.gresource.xml`, and if `<name>` is not built into libgtk
-  add a `FALLBACKS` entry in `icons.c` ending with a built-in icon (used when
+  add a `FALLBACKS` entry in `icons.rs` ending with a built-in icon (used when
   SVG cannot be loaded). A theme can replace the icons with an **icon set**
-  (`icon_sets.c`, `icons/sets/<set>/` and `~/.config/lookinfiles/icons/<set>/`,
-  see docs/configuration.md): `icons.c` lists `lookin-set-<name>[-symbolic]`
+  (`icon_sets.rs`, `icons/sets/<set>/` and `~/.config/lookinfiles/icons/<set>/`,
+  see docs/configuration.md): `icons.rs` lists `lookin-set-<name>[-symbolic]`
   before `lookin-<name>-symbolic` for every icon it shows, so a new icon needs
-  no change for sets to restyle it; build GIcons only through `icons.c`.
+  no change for sets to restyle it; build GIcons only through `icons.rs`.
   The file-type icons `lookin-ft-*` are generated:
   run `tools/gen_file_icons.py` on the VS Code Seti theme files (see its
   header) instead of editing them; the formats Seti has no glyph for
@@ -103,5 +103,5 @@ Check these before adding or changing an action, a tooltip or a dialog:
 - **Preview text views** all use `set_view_text_padding()` (10 px sides).
 - **Names**: `Org-mode`, `Markdown`, `Plain Text`, `Canvas`; view titles EXPLORER,
   BOOKMARKS, NOTES, MACHINES.
-- Keep `help.c` (`KEY_HELP`) and `docs/keyboard.md` in sync.
+- Keep `help.rs` (`KEY_HELP`) and `docs/keyboard.md` in sync.
 

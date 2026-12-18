@@ -137,7 +137,7 @@ host selecting with `vim_engine_select()`.
 
 ## Adding a request
 
-A new LSP request does not grow `code_intel.c`: it goes in its own module
+A new LSP request does not grow `code_intel.rs`: it goes in its own module
 through `code_intel_request()`, which finds the tab's server (started or
 not: `CodeIntelWhen`), checks its provider (`"foldingRangeProvider"`, any
 top-level capability: `lsp_capabilities_provides()`), sends the open tabs,
@@ -226,7 +226,7 @@ Notes:
   indexing, hung) is not waited for: the built-in scanner fills it.
   The widget is `outline_pane`, shared with the preview tagbar
   (`preview_tagbar`, docs/previews.md) and the tagbar of the Jupyter
-  notebook tabs (`ipynb_tagbar.c`: the headings of the Markdown cells,
+  notebook tabs (`ipynb_tagbar.rs`: the headings of the Markdown cells,
   docs/keyboard.md).
   Its list takes the navigation keys (`nav_keys`) of the style its owner
   gives (the tab's mode, the global mode for the preview): moving, and a
@@ -251,4 +251,4 @@ Notes:
 - `make check` clean, new modules with a unit test suite and, for a layer
   1–2 module, an entry in `RULES` of `tools/check_deps.py`.
 - A step in `tests/ui/run_ui_test.sh` for each new key, screenshots checked.
-- `help.c` (`KEY_HELP`) and `docs/keyboard.md` updated.
+- `help.rs` (`KEY_HELP`) and `docs/keyboard.md` updated.

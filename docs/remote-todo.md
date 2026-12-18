@@ -3,7 +3,7 @@
 Remote machines are read without sshfs: one SSH connection per machine
 (the built-in libssh by default on Windows, an OpenSSH master connection
 elsewhere; the Preferences choose when libssh is built in, see
-[remote-libssh.md](remote-libssh.md)), files over SFTP (`core/vfs.h`), and
+[remote-libssh.md](remote-libssh.md)), files over SFTP (`core/vfs.rs`), and
 commands run there through it (`vfs_exec()`, `vfs_spawn()`). Search in files, Go to File, Deep Search,
 Disk Usage, the Git tab, Git badges and the language servers all work on a
 remote machine (see the user guide, `docs/user-guide/remote.md`), and so do the build and
@@ -13,7 +13,7 @@ lists what does not, or not fully, to come back to later.
 ## Not available yet
 
 - **Open With Default App.** Refused with a status bar message
-  (`files_menu.c`, `remote_path_refuse()`). Opening a cached copy was ruled
+  (`files_menu.rs`, `remote_path_refuse()`). Opening a cached copy was ruled
   out: the edits made in the other application would not go back to the
   machine.
 
