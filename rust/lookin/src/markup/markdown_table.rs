@@ -3,28 +3,21 @@
 //! text view (VS Code look; a table wider than the text scrolls
 //! horizontally in its own frame) or, without a view, as a text table with
 //! box-drawing borders.
-//!
-//! Written on the C API of GTK, as the C was.
 
+#![forbid(unsafe_code)]
+
+use crate::glib::markup_escape as escape;
 use crate::markup::markdown_link::{markdown_link_connect_label, markdown_link_enabled};
 use crate::markup::md_out::{md_out_append_tagged, MdOut};
-use crate::theme::fonts::fonts_family;
-use crate::theme::palette::{palette_color, PAL_BG_CODE_INLINE, PAL_LINK, PAL_SYN_ESCAPE};
-use gtk4::ffi as gtk;
-use gtk4::glib::translate::{from_glib_borrow, from_glib_none};
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use crate::theme::fonts::family;
+use crate::theme::palette::{color_bytes, PAL_BG_CODE_INLINE, PAL_LINK, PAL_SYN_ESCAPE};
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::ffi::{c_int, c_uint, CStr};
+use std::rc::Rc;
 
 use crate::theme::fonts::FONT_CODE;
 use crate::theme::fonts::FONT_SCALE_CODE;
-
-macro_rules! callback {
-    ($f:expr, $t:ty) => {
-        std::mem::transmute::<$t, unsafe extern "C" fn()>($f)
-    };
-}
 
 fn is_punct(c: u8) -> bool {
     c.is_ascii_punctuation()
@@ -73,14 +66,6 @@ fn clean_table_cell_text(text: &[u8]) -> Vec<u8> {
     clean
 }
 
-unsafe fn cstr<'a>(p: *const c_char) -> &'a [u8] {
-    if p.is_null() {
-        b""
-    } else {
-        CStr::from_ptr(p).to_bytes()
-    }
-}
-
 /// Cells of a table row ("| a | b |", up to a NUL byte), trimmed; "\|" is
 /// a pipe
 pub fn markdown_table_split_row(row_str: &[u8]) -> Vec<Vec<u8>> {
@@ -122,25 +107,11 @@ pub fn markdown_table_split_row(row_str: &[u8]) -> Vec<Vec<u8>> {
     cells
 }
 
-unsafe fn escape(b: &[u8]) -> Vec<u8> {
-    let e = glib::g_markup_escape_text(b.as_ptr().cast(), b.len() as isize);
-    let v = cstr(e).to_vec();
-    glib::g_free(e.cast());
-    v
-}
-
-unsafe fn printf_escaped(format: &CStr, a: *const c_char) -> Vec<u8> {
-    let e = glib::g_markup_printf_escaped(format.as_ptr(), a);
-    let v = cstr(e).to_vec();
-    glib::g_free(e.cast());
-    v
-}
-
 /// Pango markup of a table cell's inline Markdown (code, bold, italic,
 /// strikethrough, links, backslash escapes), escaped: the bytes of text
 /// from i to len (text goes on after len: the C read the character at the
 /// end whole)
-unsafe fn cell_markup_append(out: &mut Vec<u8>, text: &[u8], start: usize, len: usize, links: bool) {
+fn cell_markup_append(out: &mut Vec<u8>, text: &[u8], start: usize, len: usize, links: bool) {
     let mut i = start;
     while i < len {
         let p = i;
@@ -153,17 +124,15 @@ unsafe fn cell_markup_append(out: &mut Vec<u8>, text: &[u8], start: usize, len: 
         if c == b'`' {
             if let Some(e) = text[p + 1..len].iter().position(|&b| b == b'`').map(|k| p + 1 + k) {
                 let esc = escape(&text[p + 1..e]);
-                let family = fonts_family(FONT_CODE);
                 let size = (FONT_SCALE_CODE * 100.0) as c_int;
-                let span = glib::g_markup_printf_escaped(
-                    c"<span font_family=\"%s\" size=\"%d%%\" foreground=\"%s\" background=\"%s\">".as_ptr(),
-                    family,
-                    size,
-                    palette_color(PAL_SYN_ESCAPE as c_int),
-                    palette_color(PAL_BG_CODE_INLINE as c_int),
-                );
-                out.extend_from_slice(cstr(span));
-                glib::g_free(span.cast());
+                // As g_markup_printf_escaped() writes it
+                out.extend_from_slice(b"<span font_family=\"");
+                out.extend_from_slice(&escape(&family(FONT_CODE as usize)));
+                out.extend_from_slice(format!("\" size=\"{size}%\" foreground=\"").as_bytes());
+                out.extend_from_slice(&escape(&color_bytes(PAL_SYN_ESCAPE as usize)));
+                out.extend_from_slice(b"\" background=\"");
+                out.extend_from_slice(&escape(&color_bytes(PAL_BG_CODE_INLINE as usize)));
+                out.extend_from_slice(b"\">");
                 out.extend_from_slice(&esc);
                 out.extend_from_slice(b"</span>");
                 i = e + 1;
@@ -210,11 +179,13 @@ unsafe fn cell_markup_append(out: &mut Vec<u8>, text: &[u8], start: usize, len: 
                     if let Some(paren) = paren {
                         if links {
                             // followed: GtkLabel link (markdown_link_connect_label())
-                            let url = crate::glib::cstring(&text[close + 2..paren]);
-                            out.extend_from_slice(&printf_escaped(c"<a href=\"%s\">", url.as_ptr()));
+                            // (g_markup_printf_escaped() of the URL up to a NUL)
+                            out.extend_from_slice(b"<a href=\"");
+                            out.extend_from_slice(&escape(crate::glib::until_nul(&text[close + 2..paren])));
+                            out.extend_from_slice(b"\">");
                         }
                         out.extend_from_slice(b"<span foreground=\"");
-                        out.extend_from_slice(cstr(palette_color(PAL_LINK as c_int)));
+                        out.extend_from_slice(&color_bytes(PAL_LINK as usize));
                         out.extend_from_slice(b"\">");
                         cell_markup_append(out, text, p + 1, close, links);
                         out.extend_from_slice(if links { b"</span></a>" } else { b"</span>" });
@@ -240,8 +211,7 @@ unsafe fn cell_markup_append(out: &mut Vec<u8>, text: &[u8], start: usize, len: 
 
 fn cell_markup(text: &[u8], links: bool) -> Vec<u8> {
     let mut out = Vec::new();
-    // SAFETY: GLib string calls on slices of text
-    unsafe { cell_markup_append(&mut out, text, 0, text.len(), links) };
+    cell_markup_append(&mut out, text, 0, text.len(), links);
     out
 }
 
@@ -264,198 +234,161 @@ fn cell_align(sep_cell: &[u8]) -> f32 {
 /// the rest horizontally (followed on each resize of the view). The view's
 /// scrolled window must scroll horizontally too (not GTK_POLICY_NEVER), or
 /// the frame's width would hold the view at its old width.
-unsafe extern "C" fn fit_table_frame(hadj: *mut gtk::GtkAdjustment, data: *mut c_void) {
-    let frame = data as *mut gtk::GtkWidget;
-    let view = gtk::gtk_widget_get_ancestor(frame, gtk::gtk_text_view_get_type());
-    let page = gtk::gtk_adjustment_get_page_size(hadj) as c_int;
-    if view.is_null() || page <= 0 {
-        return;
-    }
+fn fit_table_frame(hadj: &gtk4::Adjustment, frame: &gtk4::ScrolledWindow) {
+    let view = frame.ancestor(gtk4::TextView::static_type()).and_downcast::<gtk4::TextView>();
+    let page = hadj.page_size() as c_int;
+    let Some(view) = view.filter(|_| page > 0) else { return };
     // - 1: the text layout keeps a pixel for the cursor after the table
-    let avail = page - gtk::gtk_text_view_get_left_margin(view.cast()) - gtk::gtk_text_view_get_right_margin(view.cast())
-                - 1;
-    let grid = gtk::gtk_scrolled_window_get_child(frame.cast());
-    let (mut minimum, mut natural) = (0, 0);
-    gtk::gtk_widget_measure(grid, gtk::GTK_ORIENTATION_HORIZONTAL, -1, &mut minimum, &mut natural, null_mut(),
-                            null_mut());
+    let avail = page - view.left_margin() - view.right_margin() - 1;
+    let Some(grid) = frame.child() else { return };
+    let (minimum, natural, _, _) = grid.measure(gtk4::Orientation::Horizontal, -1);
     let width = natural.min(avail).max(1);
     // As tall as the table at the width it is shown at (a frame left to
     // itself would be as tall as the table at its smallest width, its rows
     // wrapped most: space under a table shown wider)
-    let mut height = 0;
-    gtk::gtk_widget_measure(grid, gtk::GTK_ORIENTATION_VERTICAL, width.max(minimum), &mut height, null_mut(),
-                            null_mut(), null_mut());
+    let (mut height, _, _, _) = grid.measure(gtk4::Orientation::Vertical, width.max(minimum));
     // A fixed (not overlay) scrollbar takes room under the table, which the
     // frame does not count: add it when the table overflows
-    let mut overlay: glib::gboolean = glib::GTRUE;
-    gobject::g_object_get(gtk::gtk_widget_get_settings(frame).cast(), c"gtk-overlay-scrolling".as_ptr(),
-                          &mut overlay as *mut glib::gboolean, std::ptr::null::<c_char>());
-    if minimum > width && !(overlay != 0 && gtk::gtk_scrolled_window_get_overlay_scrolling(frame.cast()) != 0) {
-        let mut bar_h = 0;
-        gtk::gtk_widget_measure(gtk::gtk_scrolled_window_get_hscrollbar(frame.cast()), gtk::GTK_ORIENTATION_VERTICAL,
-                                -1, null_mut(), &mut bar_h, null_mut(), null_mut());
+    let overlay = frame.settings().is_gtk_overlay_scrolling();
+    if minimum > width && !(overlay && frame.is_overlay_scrolling()) {
+        let (_, bar_h, _, _) = frame.hscrollbar().measure(gtk4::Orientation::Vertical, -1);
         height += bar_h;
     }
-    let (mut old_w, mut old_h) = (0, 0);
-    gtk::gtk_widget_get_size_request(frame, &mut old_w, &mut old_h);
+    let (old_w, old_h) = frame.size_request();
     if width != old_w || height != old_h {
-        gtk::gtk_widget_set_size_request(frame, width, height);
+        frame.set_size_request(width, height);
     }
 }
 
-/// Tables of a view waiting for their first fit (GPtrArray of frames)
-const PENDING_FITS_KEY: &CStr = c"lookin-md-table-fits";
+/// Tables of a view waiting for their first fit (None: no fit planned)
+const PENDING_FITS_KEY: &str = "lookin-md-table-fits";
 
-unsafe extern "C" fn fit_pending_tables(data: *mut c_void) -> glib::gboolean {
-    let view = data as *mut gobject::GObject;
-    let frames = gobject::g_object_steal_data(view, PENDING_FITS_KEY.as_ptr()) as *mut glib::GPtrArray;
-    let hadj = gtk::gtk_scrollable_get_hadjustment(view.cast());
-    if !frames.is_null() {
-        for i in 0..(*frames).len as usize {
-            if hadj.is_null() {
-                break;
-            }
-            fit_table_frame(hadj, *(*frames).pdata.add(i));
+type PendingFits = RefCell<Option<Vec<gtk4::ScrolledWindow>>>;
+
+fn fit_pending_tables(view: &gtk4::TextView) {
+    let frames = crate::gtk_glue::rust_data::<_, PendingFits>(view, PENDING_FITS_KEY).and_then(|f| f.take());
+    if let (Some(frames), Some(hadj)) = (frames, view.hadjustment()) {
+        for frame in &frames {
+            fit_table_frame(&hadj, frame);
         }
-        glib::g_ptr_array_unref(frames);
     }
-    glib::GFALSE
-}
-
-unsafe extern "C" fn object_unref(p: *mut c_void) {
-    gobject::g_object_unref(p.cast());
-}
-
-unsafe extern "C" fn ptr_array_unref(p: *mut c_void) {
-    glib::g_ptr_array_unref(p.cast());
 }
 
 /// Fit the frame before the next frame of the view, with the other tables
 /// inserted until then: measuring right after each insertion validates the
 /// styles of the view again each time (seconds for a document of hundreds
 /// of tables), measuring them together validates them once
-unsafe fn fit_table_later(view: *mut gtk::GtkTextView, frame: *mut gtk::GtkWidget) {
-    let mut frames = gobject::g_object_get_data(view.cast(), PENDING_FITS_KEY.as_ptr()) as *mut glib::GPtrArray;
-    if frames.is_null() {
-        frames = glib::g_ptr_array_new_with_free_func(Some(object_unref));
-        gobject::g_object_set_data_full(view.cast(), PENDING_FITS_KEY.as_ptr(), frames.cast(), Some(ptr_array_unref));
+fn fit_table_later(view: &gtk4::TextView, frame: &gtk4::ScrolledWindow) {
+    let pending = crate::gtk_glue::rust_data::<_, PendingFits>(view, PENDING_FITS_KEY).unwrap_or_else(|| {
+        let p: Rc<PendingFits> = Rc::default();
+        crate::gtk_glue::set_rust_data(view, PENDING_FITS_KEY, p.clone());
+        p
+    });
+    let mut frames = pending.borrow_mut();
+    if frames.is_none() {
         // Before the layout of the next frame (GDK_PRIORITY_REDRAW)
-        glib::g_idle_add_full(glib::G_PRIORITY_HIGH_IDLE, Some(fit_pending_tables), gobject::g_object_ref(view.cast()).cast(),
-                              Some(object_unref));
+        let view = view.clone();
+        gtk4::glib::idle_add_local_full(gtk4::glib::Priority::HIGH_IDLE, move || {
+            fit_pending_tables(&view);
+            gtk4::glib::ControlFlow::Break
+        });
     }
-    glib::g_ptr_array_add(frames, gobject::g_object_ref(frame.cast()).cast());
+    frames.get_or_insert_with(Vec::new).push(frame.clone());
 }
 
 /// The wheel over a table scrolls the text around it, as over the rest of
 /// the text: the frame (vertical policy EXTERNAL) would take it for itself.
 /// Shift+wheel stays with the frame (a wide table scrolls sideways).
-unsafe extern "C" fn on_frame_scroll(ctrl: *mut gtk::GtkEventControllerScroll, _dx: f64, dy: f64, _data: *mut c_void)
-                                     -> glib::gboolean {
-    let state = gtk::gtk_event_controller_get_current_event_state(ctrl.cast());
-    if dy == 0.0 || (state & gtk4::gdk::ffi::GDK_SHIFT_MASK) != 0 {
-        return glib::GFALSE;
+fn on_frame_scroll(ctrl: &gtk4::EventControllerScroll, _dx: f64, dy: f64) -> gtk4::glib::Propagation {
+    let state = ctrl.current_event_state();
+    if dy == 0.0 || state.contains(gtk4::gdk::ModifierType::SHIFT_MASK) {
+        return gtk4::glib::Propagation::Proceed;
     }
-    let frame = gtk::gtk_event_controller_get_widget(ctrl.cast());
-    let mut w = gtk::gtk_widget_get_parent(frame);
-    while !w.is_null() {
+    let mut w = ctrl.widget().and_then(|frame| frame.parent());
+    while let Some(cur) = w {
         // The first scrolled window around with something to scroll (the
         // preview's may scroll without a scrollbar: EXTERNAL, its minimap)
-        let mut vpolicy = gtk::GTK_POLICY_NEVER;
-        let is_sw = gobject::g_type_check_instance_is_a(w.cast(), gtk::gtk_scrolled_window_get_type()) != 0;
-        if is_sw {
-            gtk::gtk_scrolled_window_get_policy(w.cast(), null_mut(), &mut vpolicy);
-        }
-        let adj = if vpolicy != gtk::GTK_POLICY_NEVER { gtk::gtk_scrolled_window_get_vadjustment(w.cast()) } else {
-            null_mut()
-        };
-        if adj.is_null()
-           || gtk::gtk_adjustment_get_upper(adj) - gtk::gtk_adjustment_get_lower(adj)
-              <= gtk::gtk_adjustment_get_page_size(adj)
-        {
-            w = gtk::gtk_widget_get_parent(w);
+        let adj = cur
+            .downcast_ref::<gtk4::ScrolledWindow>()
+            .filter(|sw| sw.policy().1 != gtk4::PolicyType::Never)
+            .map(|sw| sw.vadjustment());
+        let Some(adj) = adj.filter(|adj| adj.upper() - adj.lower() > adj.page_size()) else {
+            w = cur.parent();
             continue;
-        }
-        // As GtkScrolledWindow does: a wheel step scrolls page^(2/3)
-        let step = if gtk::gtk_event_controller_scroll_get_unit(ctrl) == gtk4::gdk::ffi::GDK_SCROLL_UNIT_WHEEL {
-            gtk::gtk_adjustment_get_page_size(adj).powf(2.0 / 3.0)
-        } else {
-            1.0
         };
-        gtk::gtk_adjustment_set_value(adj, gtk::gtk_adjustment_get_value(adj) + dy * step);
-        return glib::GTRUE;
+        // As GtkScrolledWindow does: a wheel step scrolls page^(2/3)
+        let step = if ctrl.unit() == gtk4::gdk::ScrollUnit::Wheel { adj.page_size().powf(2.0 / 3.0) } else { 1.0 };
+        adj.set_value(adj.value() + dy * step);
+        return gtk4::glib::Propagation::Stop;
     }
-    glib::GFALSE
+    gtk4::glib::Propagation::Proceed
 }
 
-type ScrollHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerScroll, f64, f64, *mut c_void) -> glib::gboolean;
-type AdjHandler = unsafe extern "C" fn(*mut gtk::GtkAdjustment, *mut c_void);
-
-/// Table as a grid widget in the text (VS Code: no vertical borders, a line
-/// under the header, faint lines between rows; CSS in theme.c)
-///
-/// # Safety
-/// `buffer` is the buffer of `view`, `iter` an iterator of it.
-pub unsafe fn markdown_table_insert_grid(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView,
-                                         iter: *mut gtk::GtkTextIter, rows: &[Vec<Vec<u8>>], aligns: &[Vec<u8>],
-                                         cols: c_uint) {
+/// Table as a grid widget in the text at iter (VS Code: no vertical
+/// borders, a line under the header, faint lines between rows; CSS in
+/// theme.c); view: the view of buffer
+pub fn markdown_table_insert_grid(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, iter: &mut gtk4::TextIter,
+                                  rows: &[Vec<Vec<u8>>], aligns: &[Vec<u8>], cols: c_uint) {
     if cols == 0 {
         return;
     }
-    let grid = gtk::gtk_grid_new();
-    gtk::gtk_widget_add_css_class(grid, c"md-table".as_ptr());
-    let row_list = rows;
-    let align_list = aligns;
-    for (r, cell_list) in row_list.iter().enumerate() {
+    let grid = gtk4::Grid::new();
+    grid.add_css_class("md-table");
+    let links = markdown_link_enabled(buffer);
+    for (r, cell_list) in rows.iter().enumerate() {
         for c in 0..cols as usize {
             let text: &[u8] = if c < cell_list.len() { crate::glib::until_nul(&cell_list[c]) } else { b"" };
-            let links = markdown_link_enabled(&from_glib_none(buffer));
-            let markup = crate::glib::cstring(&cell_markup(text, links));
-            let label = gtk::gtk_label_new(std::ptr::null());
-            gtk::gtk_label_set_markup(label.cast(), markup.as_ptr());
+            let markup = cell_markup(text, links);
+            let label = gtk4::Label::new(None);
+            label.set_markup(&String::from_utf8_lossy(crate::glib::until_nul(&markup)));
             if links {
-                // borrowed: the label is still floating
-                markdown_link_connect_label(&from_glib_borrow(label.cast::<gtk::GtkLabel>()), &from_glib_borrow(view));
+                markdown_link_connect_label(&label, view);
             }
-            let align = if c < align_list.len() { cell_align(crate::glib::until_nul(&align_list[c])) } else { 0.0 };
-            gtk::gtk_label_set_xalign(label.cast(), align);
-            gtk::gtk_label_set_wrap(label.cast(), glib::GTRUE);
-            gtk::gtk_label_set_wrap_mode(label.cast(), gtk4::pango::ffi::PANGO_WRAP_WORD_CHAR);
+            let align = if c < aligns.len() { cell_align(crate::glib::until_nul(&aligns[c])) } else { 0.0 };
+            label.set_xalign(align);
+            label.set_wrap(true);
+            label.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
             // The text view gives anchored widgets their minimum size: ask for
             // the cell's length (up to 30 chars) so short cells never wrap
             let visible = clean_table_cell_text(text);
             let chars = (crate::glib::utf8_strlen(&visible) as c_int + 1).min(30); // +1: bold header
-            gtk::gtk_label_set_width_chars(label.cast(), chars);
-            gtk::gtk_label_set_max_width_chars(label.cast(), 48);
-            gtk::gtk_label_set_selectable(label.cast(), glib::GTRUE);
-            gtk::gtk_widget_set_focusable(label, glib::GFALSE);
-            gtk::gtk_widget_set_valign(label, gtk::GTK_ALIGN_FILL);
-            gtk::gtk_widget_add_css_class(label, if r == 0 { c"md-th".as_ptr() } else { c"md-td".as_ptr() });
+            label.set_width_chars(chars);
+            label.set_max_width_chars(48);
+            label.set_selectable(true);
+            label.set_focusable(false);
+            label.set_valign(gtk4::Align::Fill);
+            label.add_css_class(if r == 0 { "md-th" } else { "md-td" });
             if r > 1 {
-                gtk::gtk_widget_add_css_class(label, c"md-td-sep".as_ptr());
+                label.add_css_class("md-td-sep");
             }
-            gtk::gtk_grid_attach(grid.cast(), label, c as c_int, r as c_int, 1, 1);
+            grid.attach(&label, c as c_int, r as c_int, 1, 1);
         }
     }
-    let frame = gtk::gtk_scrolled_window_new();
-    gtk::gtk_widget_add_css_class(frame, c"md-table-frame".as_ptr());
+    let frame = gtk4::ScrolledWindow::new();
+    frame.add_css_class("md-table-frame");
     // EXTERNAL, not NEVER: the frame's height is the one fit_table_frame()
     // asks for, not the table's tallest
-    gtk::gtk_scrolled_window_set_policy(frame.cast(), gtk::GTK_POLICY_AUTOMATIC, gtk::GTK_POLICY_EXTERNAL);
-    gtk::gtk_scrolled_window_set_propagate_natural_height(frame.cast(), glib::GTRUE);
-    gtk::gtk_scrolled_window_set_child(frame.cast(), grid);
-    let wheel = gtk::gtk_event_controller_scroll_new(gtk::GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
-    gtk::gtk_event_controller_set_propagation_phase(wheel, gtk::GTK_PHASE_CAPTURE);
-    gobject::g_signal_connect_data(wheel.cast(), c"scroll".as_ptr(), Some(callback!(on_frame_scroll, ScrollHandler)),
-                                   null_mut(), None, 0);
-    gtk::gtk_widget_add_controller(frame, wheel);
-    let anchor = gtk::gtk_text_buffer_create_child_anchor(buffer, iter);
-    gtk::gtk_text_view_add_child_at_anchor(view, frame, anchor);
-    let hadj = gtk::gtk_scrollable_get_hadjustment(view.cast());
-    if !hadj.is_null() {
+    frame.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::External);
+    frame.set_propagate_natural_height(true);
+    frame.set_child(Some(&grid));
+    let wheel = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::VERTICAL);
+    wheel.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    wheel.connect_scroll(on_frame_scroll);
+    frame.add_controller(wheel);
+    let anchor = buffer.create_child_anchor(iter);
+    view.add_child_at_anchor(&frame, &anchor);
+    if let Some(hadj) = view.hadjustment() {
         // Disconnected when the frame goes (the text is rendered again)
-        gobject::g_signal_connect_object(hadj.cast(), c"changed".as_ptr(), Some(callback!(fit_table_frame, AdjHandler)),
-                                         frame.cast(), 0);
-        fit_table_later(view, frame);
+        hadj.connect_closure(
+            "changed",
+            false,
+            gtk4::glib::closure_local!(
+                #[watch]
+                frame,
+                move |hadj: gtk4::Adjustment| fit_table_frame(&hadj, &frame)
+            ),
+        );
+        fit_table_later(view, &frame);
     }
 }
 

@@ -9,15 +9,14 @@
 
 use crate::support::display::{no_display, window};
 use crate::support::md_out::{span_tag, Out};
-use crate::support::{borrowed, cstr, iterate, setenv, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::support::{iterate, setenv, Suite};
+use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::prelude::*;
 use lookin::markup::markdown_link::markdown_link_attach;
 use lookin::markup::markdown_table::*;
 use lookin::markup::md_out::md_out_new;
 use std::cell::RefCell;
 use std::ffi::c_int;
-use std::mem::MaybeUninit;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -104,20 +103,8 @@ fn spin(ms: u64) {
     }
 }
 
-fn is_a(w: *mut g::GtkWidget, t: glib::ffi::GType) -> bool {
-    // SAFETY: NULL or a GObject
-    !w.is_null() && unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) } != 0
-}
-
-fn has_class(w: *mut g::GtkWidget, class: &str) -> bool {
-    let c = cstr(class);
-    // SAFETY: a live widget, a C string
-    unsafe { g::gtk_widget_has_css_class(w, c.as_ptr()) != 0 }
-}
-
-fn label_of(l: *mut g::GtkWidget) -> &'static str {
-    // SAFETY: l is a GtkLabel; its text lives while the grid does
-    unsafe { borrowed(g::gtk_label_get_label(l.cast())) }.unwrap()
+fn label_of(l: &gtk4::Widget) -> String {
+    l.downcast_ref::<gtk4::Label>().expect("a label").label().to_string()
 }
 
 fn grid() {
@@ -125,78 +112,62 @@ fn grid() {
         return;
     }
     FOLLOWED.with_borrow_mut(String::clear);
-    // SAFETY: GTK is started; the widgets go into the test's window
-    let (view, win) = unsafe {
-        let sw = g::gtk_scrolled_window_new();
-        g::gtk_widget_set_size_request(sw, 400, 300);
-        let view = g::gtk_text_view_new().cast::<g::GtkTextView>();
-        g::gtk_scrolled_window_set_child(sw.cast(), view.cast());
-        let win = window(sw);
-        markdown_link_attach(&gtk4::glib::translate::from_glib_none(view), on_link);
-        (view, win)
-    };
-    // SAFETY: a live view
-    let buf = unsafe { g::gtk_text_view_get_buffer(view) };
-    // SAFETY: a live buffer, a C string
-    unsafe { g::gtk_text_buffer_set_text(buf, c"before\nafter\n".as_ptr(), -1) };
+    let sw = gtk4::ScrolledWindow::new();
+    sw.set_size_request(400, 300);
+    let view = gtk4::TextView::new();
+    sw.set_child(Some(&view));
+    let sw_ptr: *mut gtk4::ffi::GtkWidget = sw.upcast_ref::<gtk4::Widget>().to_glib_none().0;
+    // SAFETY: a new widget without a parent
+    let win: gtk4::Window = unsafe { from_glib_none(window(sw_ptr).cast::<gtk4::ffi::GtkWindow>()) };
+    markdown_link_attach(&view, on_link);
+    let buf = view.buffer();
+    buf.set_text("before\nafter\n");
     let rs = rows_of(&[&["H1", "H2", "H3"], &["`code`", "**b** _i_", "[go](target.md)"], &["~~s~~"]]);
     let aligns: Vec<Vec<u8>> = [":--", "--:", ":-:"].iter().map(|s| s.as_bytes().to_vec()).collect();
-    // SAFETY: the view's buffer and iterators; the grid's widgets live in
-    // the window
-    unsafe {
-        let mut it = MaybeUninit::<g::GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_iter_at_line(buf, it.as_mut_ptr(), 1);
-        markdown_table_insert_grid(buf, view, it.as_mut_ptr(), &rs, &aligns, 3);
-        let mut at = MaybeUninit::<g::GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_iter_at_offset(buf, at.as_mut_ptr(), 7);
-        let anchor = g::gtk_text_iter_get_child_anchor(at.as_ptr());
-        assert!(!anchor.is_null());
-        let mut n: u32 = 0;
-        let ws = g::gtk_text_child_anchor_get_widgets(anchor, &mut n);
-        assert_eq!(n, 1);
-        let frame = *ws;
-        glib::ffi::g_free(ws.cast());
-        assert!(is_a(frame, g::gtk_scrolled_window_get_type()));
-        assert!(has_class(frame, "md-table-frame"));
-        let grid = g::gtk_widget_get_first_child(g::gtk_scrolled_window_get_child(frame.cast()));
-        assert!(is_a(grid, g::gtk_grid_get_type()));
-        assert!(has_class(grid, "md-table"));
-        let at = |col: c_int, row: c_int| g::gtk_grid_get_child_at(grid.cast(), col, row);
-        let h2 = at(1, 0);
-        assert!(has_class(h2, "md-th"));
-        assert_eq!(g::gtk_label_get_xalign(h2.cast()), 1.0f32);
-        assert_eq!(g::gtk_label_get_width_chars(h2.cast()), 3);
-        assert_eq!(g::gtk_label_get_max_width_chars(h2.cast()), 48);
-        let b = at(1, 1);
-        assert_eq!(label_of(b), "<b>b</b> <i>i</i>");
-        assert!(has_class(b, "md-td"));
-        assert!(!has_class(b, "md-td-sep"));
-        let code = at(0, 1);
-        assert!(label_of(code).starts_with("<span font_family="));
-        assert!(label_of(code).ends_with(">code</span>"));
-        let link = at(2, 1);
-        assert!(label_of(link).starts_with("<a href=\"target.md\"><span foreground="));
-        assert_eq!(g::gtk_label_get_xalign(link.cast()), 0.5f32);
-        let s = at(0, 2);
-        assert_eq!(label_of(s), "<s>s</s>");
-        assert!(has_class(s, "md-td-sep"));
-        let empty = at(2, 2);
-        assert_eq!(label_of(empty), "");
-        let mut handled: c_int = 0;
-        gobject::g_signal_emit_by_name(link.cast(), c"activate-link".as_ptr(), c"target.md".as_ptr(), &mut handled as *mut c_int);
-        assert!(handled != 0);
-        assert_eq!(FOLLOWED.with_borrow(String::clone), "target.md");
-        // Fitted at the next frame: at most the text's width
-        let (mut w, mut h) = (-1, -1);
-        let mut i = 0;
-        while i < 100 && w <= 0 {
-            spin(10);
-            g::gtk_widget_get_size_request(frame, &mut w, &mut h);
-            i += 1;
-        }
-        assert!(w > 0);
-        assert!(w <= 400);
-        assert!(h > 0);
-        g::gtk_window_destroy(win.cast());
+    let mut it = buf.iter_at_line(1).expect("line 1");
+    markdown_table_insert_grid(&buf, &view, &mut it, &rs, &aligns, 3);
+    let anchor = buf.iter_at_offset(7).child_anchor().expect("an anchor");
+    let ws = anchor.widgets();
+    assert_eq!(ws.len(), 1);
+    let frame = ws[0].clone().downcast::<gtk4::ScrolledWindow>().expect("a scrolled window");
+    assert!(frame.has_css_class("md-table-frame"));
+    let grid = frame.child().and_then(|c| c.first_child()).and_downcast::<gtk4::Grid>().expect("a grid");
+    assert!(grid.has_css_class("md-table"));
+    let at = |col: c_int, row: c_int| grid.child_at(col, row).expect("a cell");
+    let h2 = at(1, 0);
+    assert!(h2.has_css_class("md-th"));
+    let h2l = h2.downcast_ref::<gtk4::Label>().unwrap();
+    assert_eq!(h2l.xalign(), 1.0f32);
+    assert_eq!(h2l.width_chars(), 3);
+    assert_eq!(h2l.max_width_chars(), 48);
+    let b = at(1, 1);
+    assert_eq!(label_of(&b), "<b>b</b> <i>i</i>");
+    assert!(b.has_css_class("md-td"));
+    assert!(!b.has_css_class("md-td-sep"));
+    let code = at(0, 1);
+    assert!(label_of(&code).starts_with("<span font_family="));
+    assert!(label_of(&code).ends_with(">code</span>"));
+    let link = at(2, 1);
+    assert!(label_of(&link).starts_with("<a href=\"target.md\"><span foreground="));
+    assert_eq!(link.downcast_ref::<gtk4::Label>().unwrap().xalign(), 0.5f32);
+    let s = at(0, 2);
+    assert_eq!(label_of(&s), "<s>s</s>");
+    assert!(s.has_css_class("md-td-sep"));
+    let empty = at(2, 2);
+    assert_eq!(label_of(&empty), "");
+    let handled: bool = link.emit_by_name("activate-link", &[&"target.md"]);
+    assert!(handled);
+    assert_eq!(FOLLOWED.with_borrow(String::clone), "target.md");
+    // Fitted at the next frame: at most the text's width
+    let (mut w, mut h) = (-1, -1);
+    let mut i = 0;
+    while i < 100 && w <= 0 {
+        spin(10);
+        (w, h) = frame.size_request();
+        i += 1;
     }
+    assert!(w > 0);
+    assert!(w <= 400);
+    assert!(h > 0);
+    win.destroy();
 }

@@ -223,7 +223,10 @@ unsafe fn show_object(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextVi
         }
         OBJECT_TABLE => {
             if !view.is_null() {
-                markdown_table_insert_grid(buffer, view, &mut at, &o.rows, &o.aligns, o.cols);
+                let mut it: gtk4::TextIter = gtk4::glib::translate::from_glib_none(&at as *const gtk::GtkTextIter);
+                markdown_table_insert_grid(&gtk4::glib::translate::from_glib_none(buffer),
+                                           &gtk4::glib::translate::from_glib_borrow(view), &mut it, &o.rows,
+                                           &o.aligns, o.cols);
             }
         }
         OBJECT_MATH => insert_math(buffer, view, &mut at, o),
