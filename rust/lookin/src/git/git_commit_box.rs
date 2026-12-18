@@ -8,7 +8,7 @@
 
 use crate::core::app_types::AppData;
 use crate::gettext::{ntr, tr, tr_static};
-use crate::git::git_stage::{git_write_async, git_write_finish};
+use crate::git::git_stage::git_write_async;
 use crate::theme::theme::theme_add_css;
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
@@ -156,27 +156,32 @@ unsafe fn clear_cancel(b: &mut GitCommitBox) {
     }
 }
 
-unsafe fn cancelled(error: *mut glib::GError) -> bool {
-    glib::g_error_matches(error, gio::g_io_error_quark(), gio::G_IO_ERROR_CANCELLED) != FALSE
+fn cancelled(result: &Result<Vec<u8>, gtk4::glib::Error>) -> bool {
+    result.as_ref().is_err_and(|e| e.matches(gtk4::gio::IOErrorEnum::Cancelled))
 }
 
-unsafe extern "C" fn on_committed(_source: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let mut error: *mut glib::GError = null_mut();
-    let id = git_write_finish(res, (&mut error as *mut *mut glib::GError).cast());
-    if cancelled(error) {
-        // the box may be gone
-        glib::g_error_free(error);
-        return;
+/// The cancellable of b for a write
+unsafe fn write_cancel(b: &GitCommitBox) -> gtk4::gio::Cancellable {
+    gtk4::glib::translate::from_glib_none(b.cancel)
+}
+
+unsafe fn on_committed(result: Result<Vec<u8>, gtk4::glib::Error>, b: *mut GitCommitBox) {
+    if cancelled(&result) {
+        return; // the box may be gone
     }
-    let b = &mut *(data as *mut GitCommitBox);
+    let b = &mut *b;
     clear_cancel(b);
     b.running = false;
-    if id.is_null() {
-        show_status(b, (*error).message, true);
-        glib::g_error_free(error);
-        update(b);
-        return;
-    }
+    let id = match result {
+        Err(e) => {
+            let message = crate::glib::cstring(e.message().as_bytes());
+            show_status(b, message.as_ptr(), true);
+            update(b);
+            return;
+        }
+        Ok(id) => crate::glib::cstring(&id),
+    };
+    let id = id.as_ptr();
     let format = tr("Committed %s");
     let text = glib::g_strdup_printf(format.as_ptr(), id);
     show_status(b, text, false);
@@ -187,7 +192,6 @@ unsafe extern "C" fn on_committed(_source: *mut c_void, res: *mut c_void, data: 
     if let Some(committed) = b.committed {
         committed(id, b.data);
     }
-    glib::g_free(id.cast());
 }
 
 unsafe fn commit(b: &mut GitCommitBox) {
@@ -202,8 +206,9 @@ unsafe fn commit(b: &mut GitCommitBox) {
     b.running = true;
     b.cancel = gio::g_cancellable_new();
     show_status(b, tr_static("Committing…"), false);
-    git_write_async(b.root, if amending(b) { GIT_WRITE_AMEND } else { GIT_WRITE_COMMIT }, null(), message,
-                    b.cancel.cast(), Some(on_committed), (b as *mut GitCommitBox).cast());
+    let bp = b as *mut GitCommitBox;
+    git_write_async(crate::glib::cstr(b.root).unwrap_or_default(), if amending(b) { GIT_WRITE_AMEND } else { GIT_WRITE_COMMIT },
+                    &[], crate::glib::cstr(message), Some(&write_cancel(b)), move |result| on_committed(result, bp));
     glib::g_free(message.cast());
     update(b);
 }
@@ -213,24 +218,18 @@ unsafe extern "C" fn on_commit_clicked(_button: *mut gtk::GtkButton, data: *mut 
 }
 
 /// Amend checked on an empty message: the message of the commit amended
-unsafe extern "C" fn on_head_message(_source: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let mut error: *mut glib::GError = null_mut();
-    let msg = git_write_finish(res, (&mut error as *mut *mut glib::GError).cast());
-    if cancelled(error) {
-        glib::g_error_free(error);
+unsafe fn on_head_message(result: Result<Vec<u8>, gtk4::glib::Error>, b: *mut GitCommitBox) {
+    if cancelled(&result) {
         return;
     }
-    let b = &mut *(data as *mut GitCommitBox);
+    let b = &mut *b;
     clear_cancel(b);
-    if !msg.is_null() && amending(b) && gtk::gtk_text_buffer_get_char_count(b.buffer) == 0 {
-        let valid = glib::g_utf8_make_valid(msg, -1);
-        gtk::gtk_text_buffer_set_text(b.buffer, valid, -1);
-        glib::g_free(valid.cast());
+    if let Ok(msg) = &result {
+        if amending(b) && gtk::gtk_text_buffer_get_char_count(b.buffer) == 0 {
+            let valid = crate::glib::cstring(&crate::glib::make_valid(crate::glib::until_nul(msg)));
+            gtk::gtk_text_buffer_set_text(b.buffer, valid.as_ptr(), -1);
+        }
     }
-    if !error.is_null() {
-        glib::g_error_free(error);
-    }
-    glib::g_free(msg.cast());
     update(b);
 }
 
@@ -241,8 +240,9 @@ unsafe extern "C" fn on_amend_toggled(check: *mut gtk::GtkCheckButton, data: *mu
     {
         cancel_running(b);
         b.cancel = gio::g_cancellable_new();
-        git_write_async(b.root, GIT_WRITE_HEAD_MESSAGE, null(), null(), b.cancel.cast(), Some(on_head_message),
-                        data);
+        let bp = b as *mut GitCommitBox;
+        git_write_async(crate::glib::cstr(b.root).unwrap_or_default(), GIT_WRITE_HEAD_MESSAGE, &[], None,
+                        Some(&write_cancel(b)), move |result| on_head_message(result, bp));
     }
     update(b);
 }

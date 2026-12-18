@@ -2,9 +2,8 @@
 //! libgit2 (no git program needed); the changes are checked with
 //! git_worktree.
 
-use crate::support::{borrowed, cstr, owned, tmp_dir, CStrv, Suite};
+use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
 use glib::ffi as gffi;
-use gtk4::gio::ffi as gio;
 use lookin::git::git_stage::*;
 use lookin::git::git_worktree::{git_count_changes, git_read_changes, GitChange};
 use std::ffi::{c_char, c_int, c_uint, c_void};
@@ -130,68 +129,66 @@ fn n_changes(fx: &Fixture) -> c_int {
     git_count_changes(r.to_bytes(), None)
 }
 
-/// A GError of the calls, checked and cleared by the case
-struct Error(*mut gffi::GError);
+/// An error of the calls, checked and cleared by the case
+struct Error(Option<glib::Error>);
 
 impl Error {
     fn new() -> Self {
-        Error(null_mut())
+        Error(None)
     }
 
-    fn out(&mut self) -> *mut *mut c_void {
-        (&mut self.0 as *mut *mut gffi::GError).cast()
+    /// The outcome of a call: true, or false with the error kept
+    fn take<T>(&mut self, result: Result<T, glib::Error>) -> Option<T> {
+        match result {
+            Ok(v) => Some(v),
+            Err(e) => {
+                self.0 = Some(e);
+                None
+            }
+        }
     }
 
     #[track_caller]
     fn assert_none(&self) {
-        // SAFETY: NULL or a GError
-        assert!(self.0.is_null(), "{:?}", unsafe { self.0.as_ref().and_then(|e| borrowed(e.message)) });
+        assert!(self.0.is_none(), "{:?}", self.0.as_ref().map(|e| e.message().to_owned()));
     }
 
-    /// g_assert_error(): domain, code
+    /// g_assert_error(): the GIO code
     #[track_caller]
-    fn assert_is(&self, domain: gffi::GQuark, code: c_int) {
-        assert!(!self.0.is_null());
-        // SAFETY: a GError
-        unsafe {
-            assert_eq!((*self.0).domain, domain);
-            assert_eq!((*self.0).code, code);
-        }
+    fn assert_is(&self, code: gtk4::gio::IOErrorEnum) {
+        assert!(self.0.as_ref().is_some_and(|e| e.matches(code)));
     }
 
     fn message(&self) -> &str {
-        // SAFETY: a GError
-        unsafe { borrowed((*self.0).message) }.unwrap()
+        self.0.as_ref().unwrap().message()
     }
 
     fn clear(&mut self) {
-        // SAFETY: NULL or a GError
-        unsafe { gffi::g_clear_error(&mut self.0) };
+        self.0 = None;
     }
 }
 
-fn stage(fx: &Fixture, paths: &CStrv, error: &mut Error) -> bool {
-    let r = fx.root();
-    // SAFETY: a C string, a NULL-ended vector, an error location
-    unsafe { git_stage_paths(r.as_ptr(), paths.as_ptr(), error.out()) != 0 }
+fn list(paths: &[&str]) -> Vec<Vec<u8>> {
+    paths.iter().map(|p| p.as_bytes().to_vec()).collect()
 }
 
-fn unstage(fx: &Fixture, paths: &CStrv, error: &mut Error) -> bool {
+fn stage(fx: &Fixture, paths: &[&str], error: &mut Error) -> bool {
     let r = fx.root();
-    // SAFETY: as stage()
-    unsafe { git_unstage_paths(r.as_ptr(), paths.as_ptr(), error.out()) != 0 }
+    error.take(git_stage_paths(r.to_bytes(), &list(paths))).is_some()
 }
 
-fn discard(fx: &Fixture, paths: &CStrv, error: &mut Error) -> bool {
+fn unstage(fx: &Fixture, paths: &[&str], error: &mut Error) -> bool {
     let r = fx.root();
-    // SAFETY: as stage()
-    unsafe { git_discard_paths(r.as_ptr(), paths.as_ptr(), error.out()) != 0 }
+    error.take(git_unstage_paths(r.to_bytes(), &list(paths))).is_some()
+}
+
+fn discard(fx: &Fixture, paths: &[&str], error: &mut Error) -> bool {
+    let r = fx.root();
+    error.take(git_discard_paths(r.to_bytes(), &list(paths))).is_some()
 }
 
 fn commit_in(root: &str, msg: &str, amend: bool, error: &mut Error) -> Option<String> {
-    let (r, m) = (cstr(root), cstr(msg));
-    // SAFETY: C strings, an error location; the id owned
-    unsafe { owned(git_commit_staged(r.as_ptr(), m.as_ptr(), amend as gffi::gboolean, error.out())) }
+    error.take(git_commit_staged(root.as_bytes(), msg.as_bytes(), amend)).map(|id| String::from_utf8(id).unwrap())
 }
 
 fn commit(fx: &Fixture, msg: &str, amend: bool, error: &mut Error) -> Option<String> {
@@ -200,11 +197,10 @@ fn commit(fx: &Fixture, msg: &str, amend: bool, error: &mut Error) -> Option<Str
 
 fn head_message(fx: &Fixture) -> Option<String> {
     let r = fx.root();
-    // SAFETY: a C string; the message owned
-    unsafe { owned(git_head_message(r.as_ptr())) }
+    git_head_message(r.to_bytes()).map(|m| String::from_utf8(m).unwrap())
 }
 
-fn commit_all(fx: &Fixture, paths: &CStrv, msg: &str) {
+fn commit_all(fx: &Fixture, paths: &[&str], msg: &str) {
     let mut error = Error::new();
     assert!(stage(fx, paths, &mut error));
     error.assert_none();
@@ -214,17 +210,12 @@ fn commit_all(fx: &Fixture, paths: &CStrv, msg: &str) {
     assert!(id.unwrap().len() >= 7);
 }
 
-fn io_error() -> gffi::GQuark {
-    // SAFETY: no precondition
-    unsafe { gio::g_io_error_quark() }
-}
-
 fn first_commit() {
     let fx = fixture_setup(true);
     fx.put("a.txt", "a\n");
     fx.put("dir/b.txt", "b\n");
     assert!(head_message(&fx).is_none());
-    let paths = CStrv::new(&["a.txt", "dir"]);
+    let paths = ["a.txt", "dir"];
     let mut error = Error::new();
     assert!(stage(&fx, &paths, &mut error));
     error.assert_none();
@@ -232,7 +223,7 @@ fn first_commit() {
     assert_eq!(in_group(&fx, "dir/b.txt", GIT_CHANGE_STAGED), 1);
 
     // Unstaged before the first commit: out of the index, untracked again
-    let one = CStrv::new(&["a.txt"]);
+    let one = ["a.txt"];
     assert!(unstage(&fx, &one, &mut error));
     error.assert_none();
     assert_eq!(in_group(&fx, "a.txt", GIT_CHANGE_UNTRACKED), 1);
@@ -250,7 +241,7 @@ fn stage_unstage_discard() {
     let fx = fixture_setup(true);
     fx.put("a.txt", "one\n");
     fx.put("gone.txt", "bye\n");
-    let all = CStrv::new(&["a.txt", "gone.txt"]);
+    let all = ["a.txt", "gone.txt"];
     commit_all(&fx, &all, "init");
     assert_eq!(n_changes(&fx), 0);
 
@@ -270,7 +261,7 @@ fn stage_unstage_discard() {
 
     // Discard: back to the index; an untracked file stays
     fx.put("new.txt", "new\n");
-    let with_new = CStrv::new(&["a.txt", "gone.txt", "new.txt"]);
+    let with_new = ["a.txt", "gone.txt", "new.txt"];
     assert!(discard(&fx, &with_new, &mut error));
     error.assert_none();
     assert_eq!(fx.get("a.txt").as_deref(), Some("one\n"));
@@ -280,7 +271,7 @@ fn stage_unstage_discard() {
 
     // Discard keeps what is staged
     fx.put("a.txt", "staged\n");
-    let one = CStrv::new(&["a.txt"]);
+    let one = ["a.txt"];
     assert!(stage(&fx, &one, &mut error));
     fx.put("a.txt", "again\n");
     assert!(discard(&fx, &one, &mut error));
@@ -292,25 +283,25 @@ fn commit_errors() {
     let fx = fixture_setup(true);
     let mut error = Error::new();
     assert!(commit(&fx, "msg", false, &mut error).is_none()); // nothing at all
-    error.assert_is(io_error(), gio::G_IO_ERROR_FAILED);
+    error.assert_is(gtk4::gio::IOErrorEnum::Failed);
     error.clear();
     assert!(commit(&fx, "msg", true, &mut error).is_none()); // nothing to amend
-    error.assert_is(io_error(), gio::G_IO_ERROR_FAILED);
+    error.assert_is(gtk4::gio::IOErrorEnum::Failed);
     error.clear();
 
     fx.put("a.txt", "a\n");
-    let one = CStrv::new(&["a.txt"]);
+    let one = ["a.txt"];
     commit_all(&fx, &one, "init");
     assert!(commit(&fx, "again", false, &mut error).is_none()); // nothing staged
-    error.assert_is(io_error(), gio::G_IO_ERROR_FAILED);
+    error.assert_is(gtk4::gio::IOErrorEnum::Failed);
     error.clear();
     fx.put("a.txt", "b\n");
     assert!(stage(&fx, &one, &mut error));
     assert!(commit(&fx, "# only a comment\n  \n", false, &mut error).is_none());
-    error.assert_is(io_error(), gio::G_IO_ERROR_INVALID_ARGUMENT);
+    error.assert_is(gtk4::gio::IOErrorEnum::InvalidArgument);
     error.clear();
     assert!(commit_in("/nonexistent-lookin-dir", "x", false, &mut error).is_none());
-    assert!(!error.0.is_null());
+    assert!(error.0.is_some());
     error.clear();
     fixture_teardown(fx);
 }
@@ -326,11 +317,11 @@ fn no_identity() {
         git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, GIT_CONFIG_LEVEL_SYSTEM, d.as_ptr());
     }
     fx.put("a.txt", "a\n");
-    let one = CStrv::new(&["a.txt"]);
+    let one = ["a.txt"];
     let mut error = Error::new();
     assert!(stage(&fx, &one, &mut error));
     assert!(commit(&fx, "msg", false, &mut error).is_none());
-    assert!(!error.0.is_null());
+    assert!(error.0.is_some());
     assert!(error.message().contains("user.name"));
     error.clear();
     fixture_teardown(fx);
@@ -339,12 +330,12 @@ fn no_identity() {
 fn amend() {
     let fx = fixture_setup(true);
     fx.put("a.txt", "a\n");
-    commit_all(&fx, &CStrv::new(&["a.txt"]), "first");
+    commit_all(&fx, &["a.txt"], "first");
     fx.put("b.txt", "b\n");
-    commit_all(&fx, &CStrv::new(&["b.txt"]), "second");
+    commit_all(&fx, &["b.txt"], "second");
 
     fx.put("c.txt", "c\n");
-    let three = CStrv::new(&["c.txt"]);
+    let three = ["c.txt"];
     let mut error = Error::new();
     assert!(stage(&fx, &three, &mut error));
     let _id = commit(&fx, "second, amended", true, &mut error);
@@ -369,9 +360,7 @@ fn amend() {
 }
 
 fn clean(text: Option<&str>) -> Option<String> {
-    let t = text.map(cstr);
-    // SAFETY: NULL or a C string; the text owned
-    unsafe { owned(git_stage_clean_message(t.as_ref().map_or(null(), |t| t.as_ptr()))) }
+    Some(String::from_utf8(git_stage_clean_message(text.unwrap_or_default().as_bytes())).unwrap())
 }
 
 fn clean_message() {
@@ -396,56 +385,38 @@ fn clean_message_first() {
 }
 
 fn remote_commands() {
-    let paths = CStrv::new(&["a b.txt", "it's"]);
-    // SAFETY: a NULL-ended vector; the commands owned
-    unsafe {
-        assert_eq!(owned(git_stage_remote_command(paths.as_ptr())).as_deref(), Some("git add -A -- 'a b.txt' 'it'\\''s' 2>&1"));
-        assert_eq!(owned(git_unstage_remote_command(paths.as_ptr())).as_deref(), Some("git reset -q -- 'a b.txt' 'it'\\''s' 2>&1"));
-        assert_eq!(owned(git_discard_remote_command(paths.as_ptr())).as_deref(), Some("git checkout -q -- 'a b.txt' 'it'\\''s' 2>&1"));
-    }
-    assert_eq!(
-        // SAFETY: the command owned
-        unsafe { owned(git_commit_remote_command(1)) }.as_deref(),
-        Some("git commit -q --cleanup=strip --amend -F - 2>&1 && git rev-parse --short HEAD")
-    );
+    let paths = list(&["a b.txt", "it's"]);
+    let text = |c: Vec<u8>| String::from_utf8(c).unwrap();
+    assert_eq!(text(git_stage_remote_command(&paths)), "git add -A -- 'a b.txt' 'it'\\''s' 2>&1");
+    assert_eq!(text(git_unstage_remote_command(&paths)), "git reset -q -- 'a b.txt' 'it'\\''s' 2>&1");
+    assert_eq!(text(git_discard_remote_command(&paths)), "git checkout -q -- 'a b.txt' 'it'\\''s' 2>&1");
+    assert_eq!(text(git_commit_remote_command(true)),
+               "git commit -q --cleanup=strip --amend -F - 2>&1 && git rev-parse --short HEAD");
 }
 
-unsafe extern "C" fn on_written(_source: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let out = data as *mut *mut c_char;
-    let mut error = Error::new();
-    // SAFETY: the result of the write, the location given
-    unsafe { *out = git_write_finish(res, error.out()) };
-    error.assert_none();
-}
-
-fn write_wait(fx: &Fixture, op: c_int, paths: Option<&CStrv>, message: Option<&str>) -> String {
+fn write_wait(fx: &Fixture, op: c_int, paths: Option<&[&str]>, message: Option<&str>) -> String {
     let r = fx.root();
-    let m = message.map(cstr);
-    let mut out: *mut c_char = null_mut();
-    // SAFETY: C strings or NULL, a vector or NULL; out set by on_written
-    // before the loop ends; the text owned
-    unsafe {
-        git_write_async(
-            r.as_ptr(),
-            op,
-            paths.map_or(null(), |p| p.as_ptr()),
-            m.as_ref().map_or(null(), |m| m.as_ptr()),
-            null_mut(),
-            Some(on_written),
-            (&mut out as *mut *mut c_char).cast(),
-        );
-        while std::ptr::read_volatile(&out).is_null() {
-            gffi::g_main_context_iteration(null_mut(), 1);
-        }
-        owned(out).unwrap()
+    let out: std::rc::Rc<std::cell::RefCell<Option<Vec<u8>>>> = Default::default();
+    let to = out.clone();
+    git_write_async(r.to_bytes(), op, &list(paths.unwrap_or_default()), message.map(str::as_bytes), None, move |result| {
+        let mut error = Error::new();
+        let v = error.take(result);
+        error.assert_none();
+        *to.borrow_mut() = v;
+    });
+    while out.borrow().is_none() {
+        // SAFETY: the default main context
+        unsafe { gffi::g_main_context_iteration(null_mut(), 1) };
     }
+    let v = out.borrow_mut().take().unwrap();
+    String::from_utf8(v).unwrap()
 }
 
 /// The same writes on a worker thread
 fn async_writes() {
     let fx = fixture_setup(true);
     fx.put("a.txt", "a\n");
-    let one = CStrv::new(&["a.txt"]);
+    let one = ["a.txt"];
     assert_eq!(write_wait(&fx, GIT_WRITE_STAGE, Some(&one), None), "");
     assert!(write_wait(&fx, GIT_WRITE_COMMIT, None, Some("async")).len() >= 7);
     assert_eq!(write_wait(&fx, GIT_WRITE_HEAD_MESSAGE, None, None), "async");

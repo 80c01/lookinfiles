@@ -19,7 +19,7 @@ use crate::git::git_commit_box::{git_commit_box_focus, git_commit_box_new, git_c
                                  git_commit_box_set_staged, git_commit_box_show_error, git_commit_box_widget,
                                  GitCommitBox};
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show};
-use crate::git::git_stage::{git_write_async, git_write_finish};
+use crate::git::git_stage::git_write_async;
 use crate::git::git_worktree::{git_change_group_title, git_change_patch, git_count_changes, git_read_changes,
                                GitChange};
 use crate::git::git_worktree_remote::{git_remote_change_patch, git_remote_count_changes, git_remote_read_changes};
@@ -842,25 +842,21 @@ unsafe fn add_paths(paths: &mut Vec<*mut c_char>, item: Item, op: c_int) {
     }
 }
 
-unsafe extern "C" fn on_written(_source: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let mut error: *mut gffi::GError = null_mut();
-    let out = git_write_finish(res, (&mut error as *mut *mut gffi::GError).cast());
-    if !error.is_null()
-        && gffi::g_error_matches(error, gio::g_io_error_quark(), gio::G_IO_ERROR_CANCELLED) != FALSE
-    {
-        // the view may be gone
-        gffi::g_error_free(error);
-        return;
+unsafe fn on_written(result: Result<Vec<u8>, gtk4::glib::Error>, c: *mut GitChanges) {
+    if let Err(e) = &result {
+        if e.matches(gtk4::gio::IOErrorEnum::Cancelled) {
+            return; // the view may be gone
+        }
     }
-    let c = &mut *(data as *mut GitChanges);
+    let c = &mut *c;
     clear_object(&mut c.write_cancellable);
-    if out.is_null() {
-        git_commit_box_show_error(c.commit_box, (*error).message);
-        gffi::g_error_free(error);
-    } else {
-        git_commit_box_show_error(c.commit_box, null());
+    match result {
+        Err(e) => {
+            let message = crate::glib::cstring(e.message().as_bytes());
+            git_commit_box_show_error(c.commit_box, message.as_ptr());
+        }
+        Ok(_) => git_commit_box_show_error(c.commit_box, null()),
     }
-    gffi::g_free(out.cast());
     after_write(c);
 }
 
@@ -931,11 +927,13 @@ unsafe fn write_selected(c: &mut GitChanges, op: c_int) {
         free_paths(paths);
         return;
     }
-    paths.push(null_mut());
-    c.write_cancellable = gio::g_cancellable_new();
-    git_write_async(c.root, op, paths.as_ptr() as *const *const c_char, null(), c.write_cancellable.cast(),
-                    Some(on_written), (c as *mut GitChanges).cast());
+    let list: Vec<Vec<u8>> = paths.iter().map(|&p| crate::glib::cstr(p).unwrap_or_default().to_vec()).collect();
     free_paths(paths);
+    c.write_cancellable = gio::g_cancellable_new();
+    let cancel: gtk4::gio::Cancellable = gtk4::glib::translate::from_glib_none(c.write_cancellable);
+    let cp = c as *mut GitChanges;
+    git_write_async(crate::glib::cstr(c.root).unwrap_or_default(), op, &list, None, Some(&cancel),
+                    move |result| on_written(result, cp));
 }
 
 /// After a write: the changes read again, the explorer's badges, the
