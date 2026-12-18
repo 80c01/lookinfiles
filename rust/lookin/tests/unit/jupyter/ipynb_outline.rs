@@ -192,14 +192,13 @@ fn levels() {
 }
 
 fn section_end(levels: &[c_uint], index: c_uint) -> c_uint {
-    // SAFETY: n levels
-    unsafe { ipynb_outline_section_end(levels.as_ptr(), levels.len() as c_uint, index) }
+    ipynb_outline_section_end(levels, index)
 }
 
 fn hidden_of(levels: &[c_uint], collapsed: &[i32; 8]) -> [i32; 8] {
     let mut hidden = [0x55i32; 8];
-    // SAFETY: n levels, flags and slots
-    unsafe { ipynb_outline_hidden(levels.as_ptr(), collapsed.as_ptr(), levels.len() as c_uint, hidden.as_mut_ptr()) };
+    let n = levels.len();
+    ipynb_outline_hidden(levels, &collapsed[..n], &mut hidden[..n]);
     hidden
 }
 

@@ -2,27 +2,14 @@
 //! (jupyter/ipynb_outline.rs)
 
 use crate::glib::{self, cstr, Gboolean, GPtrArray};
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_markdown};
+use std::ffi::{c_int, c_uint, c_void};
+use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_markdown, CodeOutlineEntry};
 use crate::jupyter::ipynb_doc::{ipynb_doc_cell_source, ipynb_doc_cell_type, ipynb_doc_n_cells};
 
 const CELL_MARKDOWN: c_int = 1;
 
 extern "C" {
     fn g_ptr_array_extend_and_steal(array: *mut GPtrArray, other: *mut GPtrArray);
-}
-
-/// CodeOutlineEntry (code_outline_tree.rs)
-#[repr(C)]
-struct CodeOutlineEntry {
-    name: *mut c_char,
-    detail: *mut c_char,
-    container: *mut c_char,
-    kind: c_int,
-    level: c_int,
-    declaration: Gboolean,
-    line: c_int,
-    column: c_int,
 }
 
 /// The headings of the Markdown cell at index (a new array)
@@ -92,28 +79,15 @@ fn section_end(levels: &[c_uint], index: usize) -> usize {
     end
 }
 
-unsafe fn slice<'a, T>(p: *const T, n: c_uint) -> &'a [T] {
-    if p.is_null() || n == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(p, n as usize)
-    }
+/// The end of the section of the heading cell at index (the next cell for
+/// another cell), given the heading level of each cell (0: none)
+pub fn ipynb_outline_section_end(levels: &[c_uint], index: c_uint) -> c_uint {
+    section_end(levels, index as usize) as c_uint
 }
 
-/// # Safety
-/// `levels` holds n values.
-pub unsafe extern "C" fn ipynb_outline_section_end(levels: *const c_uint, n: c_uint, index: c_uint) -> c_uint {
-    section_end(slice(levels, n), index as usize) as c_uint
-}
-
-/// # Safety
-/// `levels`, `collapsed` and `hidden` hold n values each.
-pub unsafe extern "C" fn ipynb_outline_hidden(levels: *const c_uint, collapsed: *const Gboolean, n: c_uint, hidden: *mut Gboolean) {
-    let (levels, collapsed) = (slice(levels, n), slice(collapsed, n));
-    if n == 0 {
-        return;
-    }
-    let hidden = std::slice::from_raw_parts_mut(hidden, n as usize);
+/// Which cells the collapsed headings hide (levels, collapsed and hidden
+/// of the same length)
+pub fn ipynb_outline_hidden(levels: &[c_uint], collapsed: &[Gboolean], hidden: &mut [Gboolean]) {
     let mut i = 0;
     while i < levels.len() {
         hidden[i] = 0;

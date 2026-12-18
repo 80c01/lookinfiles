@@ -136,7 +136,8 @@ unsafe fn section_state(t: *mut IpynbTab) -> (Vec<c_uint>, Vec<Gboolean>) {
         levels[i as usize] = ipynb_outline_cell_level((*t).doc, i);
         collapsed[i as usize] = ipynb_doc_cell_flag(doc(t), i, IPYNB_FLAG_HEADING_COLLAPSED);
     }
-    ipynb_outline_hidden(levels.as_ptr(), collapsed.as_ptr(), n, hidden.as_mut_ptr());
+    let n = n as usize;
+    ipynb_outline_hidden(&levels[..n], &collapsed[..n], &mut hidden[..n]);
     (levels, hidden)
 }
 
@@ -164,7 +165,7 @@ pub unsafe extern "C" fn ipynb_fold_apply(t: *mut IpynbTab) {
         gtk::gtk_widget_set_visible(arrow, (level > 0) as Gboolean);
         set_arrow(arrow, folded);
         gtk::gtk_widget_set_tooltip_text(arrow, if folded { tr_static("Unfold Section (Tab)") } else { tr_static("Fold Section (Tab)") });
-        let count = if folded { ipynb_outline_section_end(levels.as_ptr(), n, i).wrapping_sub(i).wrapping_sub(1) } else { 0 };
+        let count = if folded { ipynb_outline_section_end(&levels[..n as usize], i).wrapping_sub(i).wrapping_sub(1) } else { 0 };
         gtk::gtk_widget_set_visible(note, (count > 0) as Gboolean);
         if count > 0 {
             set_text_counted(button_set_label, note, "%u cell hidden", "%u cells hidden", count);
@@ -246,7 +247,7 @@ pub unsafe extern "C" fn ipynb_fold_reveal(t: *mut IpynbTab, index: c_uint) -> G
     }
     let (levels, _hidden) = section_state(t);
     for i in 0..index {
-        if levels[i as usize] > 0 && ipynb_outline_section_end(levels.as_ptr(), n, i) > index {
+        if levels[i as usize] > 0 && ipynb_outline_section_end(&levels[..n as usize], i) > index {
             set_collapsed(t, i, false);
         }
     }
