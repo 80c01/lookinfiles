@@ -81,6 +81,9 @@ fn parent(exe: &str, names: &[String], suites: &[&'static Suite]) -> ExitCode {
                 Command::new(&exe)
             };
             cmd.args(["-p", &format!("/{}", suite.name)]).current_dir(&root).stdout(out).stderr(err).stdin(Stdio::null());
+            // A process group of its own: a suite that times out is killed
+            // with what it started (xvfb-run's Xvfb, helper programs)
+            std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
             let child = cmd.spawn().expect("start a suite");
             running.push(Running { suite, child, log, start: Instant::now(), slot });
         }
@@ -91,7 +94,8 @@ fn parent(exe: &str, names: &[String], suites: &[&'static Suite]) -> ExitCode {
             let status = match r.child.try_wait().expect("wait for a suite") {
                 Some(status) => Some(status.success()),
                 None if r.start.elapsed() > TIMEOUT => {
-                    let _ = r.child.kill();
+                    // SAFETY: the group the child leads (process_group(0))
+                    unsafe { libc::kill(-(r.child.id() as i32), libc::SIGKILL) };
                     let _ = r.child.wait();
                     Some(false)
                 }
