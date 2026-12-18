@@ -1,65 +1,41 @@
 //! HTML tables as grids (markup/html_grid.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::ntr;
-use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
+use crate::glib;
 use crate::markup::html_text;
-use std::ffi::{c_char, c_void};
-use std::ptr::null_mut;
 
 /// A rowspan or colspan larger than this is taken as 1
 const MAX_SPAN: u64 = 1000;
 
-/// HtmlGridCell
-#[repr(C)]
+/// A cell of a table, its text without tags
 pub struct HtmlGridCell {
-    pub text: *mut c_char,
+    pub text: Vec<u8>,
     pub row: u32,
     pub col: u32,
     pub rows: u32,
     pub cols: u32,
-    pub header: Gboolean,
+    pub header: bool,
 }
 
-/// HtmlGrid
-#[repr(C)]
+/// A table: its cells placed in a grid
+#[derive(Default)]
 pub struct HtmlGrid {
-    pub cells: *mut GPtrArray,
+    pub cells: Vec<HtmlGridCell>,
     pub n_rows: u32,
     pub n_cols: u32,
+    /// Rows of the head
     pub n_head: u32,
+    /// Rows left out past max_rows
     pub more_rows: u32,
-    pub caption: *mut c_char,
+    pub caption: Option<Vec<u8>>,
 }
 
-/// HtmlGridPart
-#[repr(C)]
-pub struct HtmlGridPart {
-    pub html: *mut c_char,
-    pub table: *mut HtmlGrid,
-}
-
-struct Cell {
-    text: Vec<u8>,
-    row: u32,
-    col: u32,
-    rows: u32,
-    cols: u32,
-    header: bool,
-}
-
-#[derive(Default)]
-struct Grid {
-    cells: Vec<Cell>,
-    n_rows: u32,
-    n_cols: u32,
-    n_head: u32,
-    more_rows: u32,
-    caption: Option<Vec<u8>>,
-}
-
-enum Part {
+/// HTML between tables, or a table
+pub enum HtmlGridPart {
     Html(Vec<u8>),
-    Table(Grid),
+    Table(HtmlGrid),
 }
 
 /// The byte at i, NUL past the end (as C reads its string)
@@ -136,16 +112,16 @@ fn span_attr(h: &[u8], p: usize, gt: usize, attr: &[u8]) -> u32 {
 
 /// Reading a table
 struct TableReader {
-    table: Grid,
+    table: HtmlGrid,
     max_rows: u32,
     /// The cells of the row being read
-    row: Vec<Cell>,
+    row: Vec<HtmlGridCell>,
     row_open: bool,
     /// The row is in thead
     row_head: bool,
     /// Where the content of the cell being read starts
     cell: usize,
-    pending: Option<Cell>,
+    pending: Option<HtmlGridCell>,
     /// Per column: the rows a rowspan above still takes
     busy: Vec<u32>,
     body_rows: u32,
@@ -218,8 +194,8 @@ impl TableReader {
 
 /// The table at p ("<table"), and where reading stopped (past its
 /// "</table>")
-fn read_table(h: &[u8], mut p: usize, max_rows: u32) -> (Grid, usize) {
-    let mut r = TableReader { table: Grid::default(), max_rows, row: Vec::new(), row_open: false, row_head: false, cell: 0, pending: None, busy: Vec::new(), body_rows: 0 };
+fn read_table(h: &[u8], mut p: usize, max_rows: u32) -> (HtmlGrid, usize) {
+    let mut r = TableReader { table: HtmlGrid::default(), max_rows, row: Vec::new(), row_open: false, row_head: false, cell: 0, pending: None, busy: Vec::new(), body_rows: 0 };
     let mut depth = 0;
     let mut in_head = false;
     while p < h.len() {
@@ -258,7 +234,7 @@ fn read_table(h: &[u8], mut p: usize, max_rows: u32) -> (Grid, usize) {
                         r.row_open = true;
                         r.row_head = in_head;
                     }
-                    r.pending = Some(Cell { text: Vec::new(), row: 0, col: 0, rows: span_attr(h, p, gt, b"rowspan"), cols: span_attr(h, p, gt, b"colspan"), header: name[1] == b'h' });
+                    r.pending = Some(HtmlGridCell { text: Vec::new(), row: 0, col: 0, rows: span_attr(h, p, gt, b"rowspan"), cols: span_attr(h, p, gt, b"colspan"), header: name[1] == b'h' });
                     r.cell = gt + 1;
                 }
             } else if name == b"caption" && !closing {
@@ -301,13 +277,13 @@ fn next_table(h: &[u8], mut p: usize) -> Option<usize> {
     None
 }
 
-fn add_html(parts: &mut Vec<Part>, h: &[u8], start: usize, end: usize) {
+fn add_html(parts: &mut Vec<HtmlGridPart>, h: &[u8], start: usize, end: usize) {
     if end > start && shows_something(h, start, end) {
-        parts.push(Part::Html(h[start..end].to_vec()));
+        parts.push(HtmlGridPart::Html(h[start..end].to_vec()));
     }
 }
 
-fn split(h: &[u8], max_rows: u32) -> Vec<Part> {
+fn split(h: &[u8], max_rows: u32) -> Vec<HtmlGridPart> {
     let mut parts = Vec::new();
     let mut p = 0;
     while let Some(table) = next_table(h, p) {
@@ -319,7 +295,7 @@ fn split(h: &[u8], max_rows: u32) -> Vec<Part> {
         }
         add_html(&mut parts, h, p, table);
         if !t.cells.is_empty() {
-            parts.push(Part::Table(t));
+            parts.push(HtmlGridPart::Table(t));
         }
         p = end;
     }
@@ -327,69 +303,24 @@ fn split(h: &[u8], max_rows: u32) -> Vec<Part> {
     parts
 }
 
-unsafe extern "C" fn cell_free(data: *mut c_void) {
-    let c = data as *mut HtmlGridCell;
-    glib::g_free((*c).text.cast());
-    glib::g_free(data);
+/// The parts of html (up to a NUL byte): HTML between tables, tables
+/// (max_rows: rows kept per table, 0: all)
+pub fn html_grid_split(html: &[u8], max_rows: u32) -> Vec<HtmlGridPart> {
+    split(glib::until_nul(html), max_rows)
 }
 
-unsafe extern "C" fn part_free(data: *mut c_void) {
-    let part = data as *mut HtmlGridPart;
-    glib::g_free((*part).html.cast());
-    let t = (*part).table;
-    if !t.is_null() {
-        glib::g_ptr_array_unref((*t).cells);
-        glib::g_free((*t).caption.cast());
-        glib::g_free(t.cast());
-    }
-    glib::g_free(data);
-}
-
-/// A new zeroed C structure
-unsafe fn new0<T>() -> *mut T {
-    glib::g_malloc0(std::mem::size_of::<T>()) as *mut T
-}
-
-unsafe fn grid_to_c(t: Grid) -> *mut HtmlGrid {
-    let g = new0::<HtmlGrid>();
-    let cells = glib::g_ptr_array_new_with_free_func(Some(cell_free));
-    for c in t.cells {
-        let cell = new0::<HtmlGridCell>();
-        *cell = HtmlGridCell { text: strdup(&c.text), row: c.row, col: c.col, rows: c.rows, cols: c.cols, header: c.header as Gboolean };
-        glib::g_ptr_array_add(cells, cell.cast());
-    }
-    *g = HtmlGrid { cells, n_rows: t.n_rows, n_cols: t.n_cols, n_head: t.n_head, more_rows: t.more_rows, caption: t.caption.map_or(null_mut(), |c| strdup(&c)) };
-    g
-}
-
-/// # Safety
-/// `html` is NULL or a C string.
-pub unsafe extern "C" fn html_grid_split(html: *const c_char, max_rows: u32) -> *mut GPtrArray {
-    let parts = glib::g_ptr_array_new_with_free_func(Some(part_free));
-    let Some(h) = cstr(html) else { return parts };
-    for part in split(h, max_rows) {
-        let p = new0::<HtmlGridPart>();
-        match part {
-            Part::Html(s) => (*p).html = strdup(&s),
-            Part::Table(t) => (*p).table = grid_to_c(t),
-        }
-        glib::g_ptr_array_add(parts, p.cast());
-    }
-    parts
-}
-
-/// # Safety
-/// `html` is NULL or a C string.
-pub unsafe extern "C" fn html_grid_is_static(html: *const c_char) -> Gboolean {
+/// True when html (up to a NUL byte) has nothing live (scripts, frames,
+/// canvases, objects)
+pub fn html_grid_is_static(html: &[u8]) -> bool {
     const LIVE: [&[u8]; 5] = [b"script", b"iframe", b"canvas", b"object", b"embed"];
-    let Some(h) = cstr(html) else { return 1 };
+    let h = glib::until_nul(html);
     for (p, _) in h.iter().enumerate().filter(|(_, &c)| c == b'<') {
         let (name, closing) = tag_name(h, p);
         if !closing && LIVE.contains(&name.as_slice()) {
-            return 0;
+            return false;
         }
     }
-    1
+    true
 }
 
 // --- As Markdown ---
@@ -405,14 +336,14 @@ fn append_escaped(out: &mut Vec<u8>, text: &[u8], cell: bool) {
     }
 }
 
-fn append_table(md: &mut Vec<u8>, t: &Grid) {
+fn append_table(md: &mut Vec<u8>, t: &HtmlGrid) {
     if let Some(caption) = &t.caption {
         md.push(b'*');
         append_escaped(md, caption, false);
         md.extend_from_slice(b"*\n\n");
     }
     let n_cols = t.n_cols as usize;
-    let mut places: Vec<Option<&Cell>> = vec![None; t.n_rows as usize * n_cols];
+    let mut places: Vec<Option<&HtmlGridCell>> = vec![None; t.n_rows as usize * n_cols];
     for c in &t.cells {
         places[c.row as usize * n_cols + c.col as usize] = Some(c);
     }
@@ -553,20 +484,19 @@ fn append_text(md: &mut Vec<u8>, h: &[u8]) {
     }
 }
 
-/// # Safety
-/// `html` is NULL or a C string.
-pub unsafe extern "C" fn html_grid_markdown(html: *const c_char, max_rows: u32) -> *mut c_char {
+/// html (up to a NUL byte) as Markdown, its tables as Markdown tables
+pub fn html_grid_markdown(html: &[u8], max_rows: u32) -> Vec<u8> {
     let mut md = Vec::new();
-    for part in split(cstr(html).unwrap_or_default(), max_rows) {
+    for part in split(glib::until_nul(html), max_rows) {
         match part {
-            Part::Table(t) => append_table(&mut md, &t),
-            Part::Html(s) => append_text(&mut md, &s),
+            HtmlGridPart::Table(t) => append_table(&mut md, &t),
+            HtmlGridPart::Html(s) => append_text(&mut md, &s),
         }
     }
     while md.last() == Some(&b'\n') {
         md.pop();
     }
-    strdup(&md)
+    md
 }
 
 #[cfg(test)]
@@ -576,7 +506,7 @@ mod tests {
     #[test]
     fn unclosed_table_tag() {
         let parts = split(b"<p>a</p><table", 0);
-        assert!(matches!(parts.as_slice(), [Part::Html(h)] if h == b"<p>a</p><table"));
+        assert!(matches!(parts.as_slice(), [HtmlGridPart::Html(h)] if h == b"<p>a</p><table"));
     }
 
     #[test]

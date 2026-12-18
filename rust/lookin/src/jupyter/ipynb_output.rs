@@ -9,7 +9,7 @@
 
 use crate::gettext::{ntr, tr_static};
 use crate::glib::Gboolean;
-use crate::markup::html_grid::{html_grid_split, HtmlGrid, HtmlGridCell, HtmlGridPart};
+use crate::markup::html_grid::{html_grid_split, HtmlGrid, HtmlGridPart};
 use crate::theme::fonts::fonts_size;
 use crate::theme::text_style::set_view_monospace;
 use crate::theme::theme::theme_add_css;
@@ -205,8 +205,9 @@ unsafe fn table_note(text: *const c_char) -> *mut Widget {
 }
 
 /// A cell of the grid at row: the look of its row
-unsafe fn grid_cell(t: *const HtmlGrid, text: *const c_char, row: c_uint, rows: c_uint, header: bool) -> *mut Widget {
-    let valid = gl::g_utf8_make_valid(text, -1);
+unsafe fn grid_cell(t: &HtmlGrid, text: &[u8], row: c_uint, rows: c_uint, header: bool) -> *mut Widget {
+    let text = CString::new(crate::glib::until_nul(text)).unwrap_or_default();
+    let valid = gl::g_utf8_make_valid(text.as_ptr(), -1);
     // One line as wide as its text, so that a wide table scrolls (a label
     // that wraps or ellipsizes would be measured narrow, and tall); a long
     // text is cut, whole in the tooltip
@@ -227,7 +228,7 @@ unsafe fn grid_cell(t: *const HtmlGrid, text: *const c_char, row: c_uint, rows: 
     gtk::gtk_label_set_xalign(label.cast(), 1.0);
     gtk::gtk_label_set_yalign(label.cast(), 0.0);
     gtk::gtk_widget_set_focusable(label, 0);
-    let n_head = (*t).n_head;
+    let n_head = t.n_head;
     if header || row < n_head {
         gtk::gtk_widget_add_css_class(label, c"ipynb-th".as_ptr());
     }
@@ -240,27 +241,26 @@ unsafe fn grid_cell(t: *const HtmlGrid, text: *const c_char, row: c_uint, rows: 
     label
 }
 
-unsafe fn output_table(t: *const HtmlGrid) -> *mut Widget {
+unsafe fn output_table(t: &HtmlGrid) -> *mut Widget {
     let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 4);
-    if !(*t).caption.is_null() {
-        gtk::gtk_box_append(bx.cast(), table_note((*t).caption));
+    if let Some(caption) = &t.caption {
+        let caption = CString::new(crate::glib::until_nul(caption)).unwrap_or_default();
+        gtk::gtk_box_append(bx.cast(), table_note(caption.as_ptr()));
     }
     let grid = gtk::gtk_grid_new();
     gtk::gtk_widget_add_css_class(grid, c"ipynb-table".as_ptr());
     gtk::gtk_widget_set_halign(grid, gtk::GTK_ALIGN_START);
     // Every place of the grid gets a cell, so that the rows are striped
     // across (short rows, the places under a span)
-    let (n_rows, n_cols) = ((*t).n_rows, (*t).n_cols);
+    let (n_rows, n_cols) = (t.n_rows, t.n_cols);
     let mut taken = vec![false; n_rows as usize * n_cols as usize];
-    let cells = (*t).cells;
-    for i in 0..(*cells).len {
-        let c = *(*cells).pdata.add(i as usize) as *const HtmlGridCell;
-        let rows = (*c).rows.min(n_rows.wrapping_sub((*c).row));
-        let cols = (*c).cols.min(n_cols.wrapping_sub((*c).col));
-        gtk::gtk_grid_attach(grid.cast(), grid_cell(t, (*c).text, (*c).row, rows, (*c).header != 0), (*c).col as c_int,
-                             (*c).row as c_int, cols as c_int, rows as c_int);
-        for r in (*c).row..(*c).row.wrapping_add(rows) {
-            for k in (*c).col..(*c).col.wrapping_add(cols) {
+    for c in &t.cells {
+        let rows = c.rows.min(n_rows.wrapping_sub(c.row));
+        let cols = c.cols.min(n_cols.wrapping_sub(c.col));
+        gtk::gtk_grid_attach(grid.cast(), grid_cell(t, &c.text, c.row, rows, c.header), c.col as c_int,
+                             c.row as c_int, cols as c_int, rows as c_int);
+        for r in c.row..c.row.wrapping_add(rows) {
+            for k in c.col..c.col.wrapping_add(cols) {
                 taken[(r * n_cols + k) as usize] = true;
             }
         }
@@ -268,7 +268,7 @@ unsafe fn output_table(t: *const HtmlGrid) -> *mut Widget {
     for r in 0..n_rows {
         for k in 0..n_cols {
             if !taken[(r * n_cols + k) as usize] {
-                gtk::gtk_grid_attach(grid.cast(), grid_cell(t, c"".as_ptr(), r, 1, false), k as c_int, r as c_int, 1, 1);
+                gtk::gtk_grid_attach(grid.cast(), grid_cell(t, b"", r, 1, false), k as c_int, r as c_int, 1, 1);
             }
         }
     }
@@ -276,8 +276,8 @@ unsafe fn output_table(t: *const HtmlGrid) -> *mut Widget {
     gtk::gtk_scrolled_window_set_propagate_natural_width(frame.cast(), 1);
     gtk::gtk_widget_set_halign(frame, gtk::GTK_ALIGN_START);
     gtk::gtk_box_append(bx.cast(), frame);
-    if (*t).more_rows > 0 {
-        let n = (*t).more_rows;
+    if t.more_rows > 0 {
+        let n = t.more_rows;
         let format = ntr("… (%u more row not shown)", "… (%u more rows not shown)", n as u64);
         let more = CString::new(crate::glib::printf_u(&format, &[n])).unwrap_or_default();
         gtk::gtk_box_append(bx.cast(), table_note(more.as_ptr()));
@@ -287,20 +287,23 @@ unsafe fn output_table(t: *const HtmlGrid) -> *mut Widget {
 
 /// An HTML output: its tables as grids, the rest as rich text
 unsafe fn output_html(html: *const c_char, doc_path: *const c_char) -> *mut Widget {
-    let parts = html_grid_split(html, TABLE_MAX_ROWS);
-    let part_at = |i: c_uint| *(*parts).pdata.add(i as usize) as *const HtmlGridPart;
+    let parts = if html.is_null() { Vec::new() } else { html_grid_split(std::ffi::CStr::from_ptr(html).to_bytes(), TABLE_MAX_ROWS) };
     let shown;
-    if (*parts).len == 1 && !(*part_at(0)).html.is_null() {
+    if parts.len() == 1 && matches!(parts[0], HtmlGridPart::Html(_)) {
         shown = output_rich(html, true, doc_path); // no table: as written, styles too
     } else {
         shown = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 6);
-        for i in 0..(*parts).len {
-            let part = part_at(i);
-            let w = if !(*part).table.is_null() { output_table((*part).table) } else { output_rich((*part).html, true, doc_path) };
+        for part in &parts {
+            let w = match part {
+                HtmlGridPart::Table(t) => output_table(t),
+                HtmlGridPart::Html(h) => {
+                    let h = CString::new(crate::glib::until_nul(h)).unwrap_or_default();
+                    output_rich(h.as_ptr(), true, doc_path)
+                }
+            };
             gtk::gtk_box_append(shown.cast(), w);
         }
     }
-    gl::g_ptr_array_unref(parts.cast());
     shown
 }
 

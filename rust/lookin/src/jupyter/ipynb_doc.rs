@@ -612,7 +612,7 @@ unsafe fn rich_output(out: &Node, max_lines: c_uint) -> IpynbOutput {
     let data = out.get(b"data");
     let html = text_of(get(data, b"text/html"));
     let markdown = text_of(get(data, b"text/markdown"));
-    let live = html.as_ref().is_some_and(|h| html_grid_is_static(cstring(h).as_ptr()) == 0);
+    let live = html.as_ref().is_some_and(|h| !html_grid_is_static(h));
     let mut o = match (html, markdown) {
         (Some(h), _) if !live => Some(output(OUTPUT_HTML, glib::until_nul(&h))),
         (_, Some(m)) => Some(output(OUTPUT_MARKDOWN, glib::until_nul(&m))),

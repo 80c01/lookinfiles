@@ -1,9 +1,7 @@
 //! html_grid: HTML tables as grids.
 
-use crate::support::{borrowed, cstr, owned, Suite};
-use lookin::glib::ptr_array_items;
+use crate::support::Suite;
 use lookin::markup::html_grid::{html_grid_is_static, html_grid_markdown, html_grid_split, HtmlGrid, HtmlGridCell, HtmlGridPart};
-use std::ffi::c_char;
 
 pub const SUITE: Suite = Suite {
     name: "html_grid",
@@ -18,56 +16,41 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// The parts of html_grid_split(), unreferenced when dropped
-struct Parts(*mut lookin::glib::GPtrArray);
-
-impl Drop for Parts {
-    fn drop(&mut self) {
-        // SAFETY: the array html_grid_split() handed over
-        unsafe { glib::ffi::g_ptr_array_unref(self.0.cast()) };
-    }
-}
+/// The parts of html_grid_split()
+struct Parts(Vec<HtmlGridPart>);
 
 impl Parts {
     fn len(&self) -> usize {
-        // SAFETY: a live array of HtmlGridPart
-        unsafe { ptr_array_items::<HtmlGridPart>(self.0) }.len()
-    }
-    fn part(&self, i: usize) -> &HtmlGridPart {
-        // SAFETY: an item of a live array of HtmlGridPart
-        unsafe { &*ptr_array_items::<HtmlGridPart>(self.0)[i] }
+        self.0.len()
     }
     fn html(&self, i: usize) -> Option<&str> {
-        s(self.part(i).html)
+        match &self.0[i] {
+            HtmlGridPart::Html(h) => Some(std::str::from_utf8(h).unwrap()),
+            HtmlGridPart::Table(_) => None,
+        }
     }
     fn table(&self, i: usize) -> &HtmlGrid {
-        let t = self.part(i).table;
-        assert!(!t.is_null());
-        // SAFETY: the table of a live part
-        unsafe { &*t }
+        match &self.0[i] {
+            HtmlGridPart::Table(t) => t,
+            HtmlGridPart::Html(_) => panic!("not a table"),
+        }
     }
 }
 
 fn split(html: &str, max_rows: u32) -> Parts {
-    let h = cstr(html);
-    // SAFETY: a C string; the array is unreferenced by Parts
-    Parts(unsafe { html_grid_split(h.as_ptr(), max_rows) })
+    Parts(html_grid_split(html.as_bytes(), max_rows))
 }
 
-fn s(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a string of the parts, alive while compared
-    unsafe { borrowed(p) }
+fn s(p: &[u8]) -> Option<&str> {
+    std::str::from_utf8(p).ok()
 }
 
 fn cell_at(t: &HtmlGrid, row: u32, col: u32) -> Option<&HtmlGridCell> {
-    // SAFETY: the cells of a live table
-    let cells = unsafe { ptr_array_items::<HtmlGridCell>(t.cells) };
-    // SAFETY: cells of the table
-    cells.iter().map(|&c| unsafe { &*c }).find(|c| c.row == row && c.col == col)
+    t.cells.iter().find(|c| c.row == row && c.col == col)
 }
 
-fn text_at(t: &HtmlGrid, row: u32, col: u32) -> Option<&'static str> {
-    s(cell_at(t, row, col).expect("a cell").text)
+fn text_at(t: &HtmlGrid, row: u32, col: u32) -> Option<&str> {
+    s(&cell_at(t, row, col).expect("a cell").text)
 }
 
 /// A DataFrame as pandas writes it: a style, the table with a named index
@@ -90,13 +73,12 @@ fn dataframe() {
     assert_eq!(t.n_cols, 3);
     assert_eq!(t.n_head, 2);
     assert_eq!(t.more_rows, 0);
-    // SAFETY: the cells of a live table
-    assert_eq!(unsafe { ptr_array_items::<HtmlGridCell>(t.cells) }.len(), 12);
+    assert_eq!(t.cells.len(), 12);
     assert_eq!(text_at(t, 0, 1), Some("name"));
     assert_eq!(text_at(t, 1, 0), Some("id"));
-    assert!(cell_at(t, 2, 0).unwrap().header != 0); // the index
+    assert!(cell_at(t, 2, 0).unwrap().header); // the index
     assert_eq!(text_at(t, 2, 0), Some("0"));
-    assert!(cell_at(t, 2, 1).unwrap().header == 0);
+    assert!(!cell_at(t, 2, 1).unwrap().header);
     assert_eq!(text_at(t, 2, 1), Some("café & co"));
     assert_eq!(text_at(t, 3, 2), Some("NaN"));
     assert!(parts.html(1).expect("html").contains("2 rows × 2 columns"));
@@ -117,7 +99,7 @@ fn spans() {
     assert_eq!(t.n_cols, 4);
     assert_eq!(t.n_head, 1);
     let v = cell_at(t, 0, 2).unwrap();
-    assert_eq!(s(v.text), Some("v"));
+    assert_eq!(s(&v.text), Some("v"));
     assert_eq!(v.cols, 2);
     assert_eq!(cell_at(t, 1, 0).unwrap().rows, 2);
     // The row under the rowspan starts at the second column
@@ -162,9 +144,7 @@ fn limit_and_parts() {
 }
 
 fn markdown_of(html: &str, max_rows: u32) -> Option<String> {
-    let h = cstr(html);
-    // SAFETY: a C string; the result is g_malloc'd
-    unsafe { owned(html_grid_markdown(h.as_ptr(), max_rows)) }
+    String::from_utf8(html_grid_markdown(html.as_bytes(), max_rows)).ok()
 }
 
 /// As Markdown: pipe tables (index and second head row in bold, spans in
@@ -196,9 +176,7 @@ fn markdown() {
 }
 
 fn static_html(html: Option<&str>) -> bool {
-    let h = html.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { html_grid_is_static(h.as_ref().map_or(std::ptr::null(), |h| h.as_ptr())) != 0 }
+    html_grid_is_static(html.unwrap_or_default().as_bytes())
 }
 
 fn is_static() {

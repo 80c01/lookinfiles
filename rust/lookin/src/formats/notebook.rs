@@ -217,13 +217,10 @@ unsafe fn append_html(md: &mut Vec<u8>, data: *const jv::JsonValue, label: Optio
     let Some(html) = jv_dup_text(jv_get(data, c"text/html")) else {
         return false;
     };
-    let html_c = cstring(&html);
-    if html_grid::html_grid_is_static(html_c.as_ptr()) == 0 {
+    if !html_grid::html_grid_is_static(&html) {
         return false;
     }
-    let Some(text) = take(html_grid::html_grid_markdown(html_c.as_ptr(), MAX_TABLE_ROWS)) else {
-        return false;
-    };
+    let text = html_grid::html_grid_markdown(&html, MAX_TABLE_ROWS);
     if text.is_empty() {
         return false;
     }
