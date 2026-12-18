@@ -17,11 +17,12 @@ use crate::explorer::explorer_row::{
 use crate::explorer::explorer_tree::{explorer_tree_set_expanded, explorer_tree_toggle_expanded};
 use crate::explorer::tree_nav::{explorer_set_view, tree_nav_selected};
 use crate::gettext::tr;
-use crate::glib::{Gboolean, GPtrArray, MainThreadCell, FALSE, TRUE};
+use crate::glib::{Gboolean, GPtrArray, FALSE, TRUE};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE, PAL_SUCCESS};
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
+use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
@@ -32,29 +33,16 @@ pub const LOCAL_DISKS_ROW: &CStr = c"machine_disks";
 const LOCAL_DISK_ROW: &CStr = c"disk";
 use crate::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 
-/// The disks listed by the last local_machine_append_row(), the volume
-/// monitor whose changes redraw the view, and what is collapsed (for the
-/// session: both start expanded)
-struct Lm {
-    app: *mut AppData,
-    monitor: *mut gio::GVolumeMonitor,
-    disks: *mut GPtrArray,
-    machine_collapsed: bool,
-    disks_collapsed: bool,
-    changed_idle: c_uint,
-}
-
-static LM: MainThreadCell<Lm> = MainThreadCell(std::cell::UnsafeCell::new(Lm {
-    app: null_mut(),
-    monitor: null_mut(),
-    disks: null_mut(),
-    machine_collapsed: false,
-    disks_collapsed: false,
-    changed_idle: 0,
-}));
-
-unsafe fn lm() -> &'static mut Lm {
-    &mut *LM.0.get()
+thread_local! {
+    /// The disks listed by the last local_machine_append_row(), the volume
+    /// monitor whose changes redraw the view, and what is collapsed (for the
+    /// session: both start expanded)
+    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static MONITOR: Cell<*mut gio::GVolumeMonitor> = const { Cell::new(null_mut()) };
+    static DISKS: Cell<*mut GPtrArray> = const { Cell::new(null_mut()) };
+    static MACHINE_COLLAPSED: Cell<bool> = const { Cell::new(false) };
+    static DISKS_COLLAPSED: Cell<bool> = const { Cell::new(false) };
+    static CHANGED_IDLE: Cell<c_uint> = const { Cell::new(0) };
 }
 
 unsafe fn is(row: Row, kind: &CStr) -> bool {
@@ -62,34 +50,31 @@ unsafe fn is(row: Row, kind: &CStr) -> bool {
 }
 
 unsafe extern "C" fn on_changed_idle(_data: *mut c_void) -> Gboolean {
-    let lm = lm();
-    lm.changed_idle = 0;
-    if !lm.app.is_null() && (*lm.app).sidebar_view == SIDEBAR_VIEW_REMOTE {
-        app_emit(lm.app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+    CHANGED_IDLE.set(0);
+    if !APP.get().is_null() && (*APP.get()).sidebar_view == SIDEBAR_VIEW_REMOTE {
+        app_emit(APP.get(), APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
     }
     gffi::G_SOURCE_REMOVE
 }
 
 /// A disk came, went or changed: redraw once the burst of signals is over
 unsafe extern "C" fn on_monitor_changed(_monitor: *mut c_void, _object: *mut c_void, _data: *mut c_void) {
-    let lm = lm();
-    if lm.changed_idle == 0 {
-        lm.changed_idle = gffi::g_timeout_add(200, Some(on_changed_idle), null_mut());
+    if CHANGED_IDLE.get() == 0 {
+        CHANGED_IDLE.set(gffi::g_timeout_add(200, Some(on_changed_idle), null_mut()));
     }
 }
 
 unsafe fn ensure_monitor(app: *mut AppData) {
-    let lm = lm();
-    lm.app = app;
-    if !lm.monitor.is_null() {
+    APP.set(app);
+    if !MONITOR.get().is_null() {
         return;
     }
-    lm.monitor = crate::test_hooks::g_volume_monitor_get().cast();
+    MONITOR.set(crate::test_hooks::g_volume_monitor_get().cast());
     for signal in [c"mount-added", c"mount-removed", c"mount-changed", c"volume-added", c"volume-removed", c"volume-changed"] {
         let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void), unsafe extern "C" fn()>(
             on_monitor_changed,
         );
-        gobject::g_signal_connect_data(lm.monitor.cast(), signal.as_ptr(), Some(handler), null_mut(), None, 0);
+        gobject::g_signal_connect_data(MONITOR.get().cast(), signal.as_ptr(), Some(handler), null_mut(), None, 0);
     }
 }
 
@@ -119,11 +104,10 @@ pub unsafe extern "C" fn local_machine_append_row(parent: Row, app: *mut AppData
         return null_mut();
     }
     ensure_monitor(app);
-    let lm = lm();
-    if !lm.disks.is_null() {
-        crate::glib::g_ptr_array_unref(std::mem::replace(&mut lm.disks, null_mut()));
+    if !DISKS.get().is_null() {
+        crate::glib::g_ptr_array_unref(DISKS.replace(null_mut()));
     }
-    lm.disks = disk_volumes_list(lm.monitor.cast());
+    DISKS.set(disk_volumes_list(MONITOR.get().cast()));
 
     let host = gffi::g_get_host_name();
     let row = explorer_row_append_container(parent, LOCAL_MACHINE_ROW.as_ptr(), host, host, c"".as_ptr());
@@ -145,10 +129,10 @@ pub unsafe extern "C" fn local_machine_append_row(parent: Row, app: *mut AppData
     let disks = explorer_row_append_container(row, LOCAL_DISKS_ROW.as_ptr(), label.as_ptr(), label.as_ptr(), c"".as_ptr());
     explorer_row_set_glyph(disks, c"root".as_ptr());
     let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int),
-                                      (*lm.disks).len);
+                                      (*DISKS.get()).len);
     explorer_row_set_badge(disks, count);
     gffi::g_free(count.cast());
-    for &v in crate::glib::ptr_array_items::<DiskVolume>(lm.disks) {
+    for &v in crate::glib::ptr_array_items::<DiskVolume>(DISKS.get()) {
         append_disk_row(disks, v);
     }
     row
@@ -162,16 +146,15 @@ pub unsafe extern "C" fn local_machine_restore_expanded(app: *mut AppData, root:
     if app.is_null() || (*app).tree.is_null() || root.is_null() {
         return;
     }
-    let lm = lm();
     for i in 0..explorer_row_n_children(root) {
         let machine = explorer_row_child(root, i);
-        if !is(machine, LOCAL_MACHINE_ROW) || lm.machine_collapsed {
+        if !is(machine, LOCAL_MACHINE_ROW) || MACHINE_COLLAPSED.get() {
             continue;
         }
         explorer_tree_set_expanded((*app).tree, machine, TRUE);
         for j in 0..explorer_row_n_children(machine) {
             let group = explorer_row_child(machine, j);
-            if is(group, LOCAL_DISKS_ROW) && !lm.disks_collapsed {
+            if is(group, LOCAL_DISKS_ROW) && !DISKS_COLLAPSED.get() {
                 explorer_tree_set_expanded((*app).tree, group, TRUE);
             }
         }
@@ -185,11 +168,11 @@ pub unsafe extern "C" fn local_machine_restore_expanded(app: *mut AppData, root:
 /// `row` NULL or a row.
 pub unsafe extern "C" fn local_machine_row_toggled(row: Row, expanded: Gboolean) -> Gboolean {
     if is(row, LOCAL_MACHINE_ROW) {
-        lm().machine_collapsed = expanded == FALSE;
+        MACHINE_COLLAPSED.set(expanded == FALSE);
         return TRUE;
     }
     if is(row, LOCAL_DISKS_ROW) {
-        lm().disks_collapsed = expanded == FALSE;
+        DISKS_COLLAPSED.set(expanded == FALSE);
         return TRUE;
     }
     FALSE
@@ -197,17 +180,13 @@ pub unsafe extern "C" fn local_machine_row_toggled(row: Row, expanded: Gboolean)
 
 /// The local machine row is expanded
 pub extern "C" fn local_machine_any_expanded() -> Gboolean {
-    // SAFETY: main thread
-    unsafe { (!lm().machine_collapsed) as Gboolean }
+    (!MACHINE_COLLAPSED.get()) as Gboolean
 }
 
 /// Expand or collapse all its rows (at the next redraw)
 pub extern "C" fn local_machine_set_expanded(expanded: Gboolean) {
-    // SAFETY: main thread
-    unsafe {
-        lm().machine_collapsed = expanded == FALSE;
-        lm().disks_collapsed = expanded == FALSE;
-    }
+    MACHINE_COLLAPSED.set(expanded == FALSE);
+    DISKS_COLLAPSED.set(expanded == FALSE);
 }
 
 /// The selected row is the local machine
@@ -240,7 +219,7 @@ pub unsafe extern "C" fn local_machine_owns_selected(app: *mut AppData) -> Gbool
 /// # Safety
 /// `id` NULL or a C string.
 pub unsafe extern "C" fn local_machine_disk(id: *const c_char) -> *const DiskVolume {
-    disk_volumes_find(lm().disks, id)
+    disk_volumes_find(DISKS.get(), id)
 }
 
 /// The disk of the selected row, NULL for another row (borrowed, until the
@@ -340,7 +319,7 @@ pub unsafe extern "C" fn local_machine_open_terminal(app: *mut AppData) {
 // ---- Disks: open, mount, unmount, eject --------------------------------
 
 unsafe fn notice_error(format: &CStr, name: *const c_char, error: *mut gffi::GError) {
-    let app = lm().app;
+    let app = APP.get();
     if app.is_null() || gffi::g_error_matches(error, gio::g_io_error_quark(), gio::G_IO_ERROR_FAILED_HANDLED) != FALSE {
         return;
     }
@@ -364,8 +343,8 @@ unsafe extern "C" fn on_volume_mounted(source: *mut gobject::GObject, res: *mut 
     let mount = gio::g_volume_get_mount(volume);
     let root = if mount.is_null() { null_mut() } else { gio::g_mount_get_root(mount) };
     let path = if root.is_null() { null_mut() } else { gio::g_file_get_path(root) };
-    if !path.is_null() && !lm().app.is_null() {
-        local_machine_open_dir(lm().app, path);
+    if !path.is_null() && !APP.get().is_null() {
+        local_machine_open_dir(APP.get(), path);
     }
     gffi::g_free(path.cast());
     if !root.is_null() {
@@ -407,9 +386,9 @@ unsafe extern "C" fn on_ejected(source: *mut gobject::GObject, res: *mut gio::GA
         if !error.is_null() {
             gffi::g_error_free(error);
         }
-    } else if !lm().app.is_null() {
+    } else if !APP.get().is_null() {
         let msg = gffi::g_strdup_printf(tr("%s can be removed safely").as_ptr(), name);
-        app_notice(lm().app, msg, FALSE);
+        app_notice(APP.get(), msg, FALSE);
         gffi::g_free(msg.cast());
     }
     gffi::g_free(name.cast());
