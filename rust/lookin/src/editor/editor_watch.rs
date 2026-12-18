@@ -261,8 +261,7 @@ unsafe fn dismiss_conflict(tab: *mut EditorTab) {
     if bw.is_null() {
         return;
     }
-    let mut cur = EditorStamp::default();
-    editor_stamp_read((*tab).path, &mut cur);
+    let cur = editor_stamp_read(crate::glib::cstr((*tab).path).unwrap_or_default());
     (*bw).stamp = cur;
     (*bw).notified_stamp = EditorStamp::default();
     (*bw).conflict = false;
@@ -448,7 +447,7 @@ unsafe fn is_path_set(tab: *mut EditorTab) -> bool {
 /// TRUE when the raw bytes on disk equal the current buffer text +
 /// final_break (e.g. after `touch` or an identical rewrite)
 unsafe fn disk_matches_buffer(tab: *mut EditorTab, cur: &EditorStamp) -> bool {
-    if tab.is_null() || (*tab).path.is_null() || (*tab).buffer.is_null() || cur.exists == 0 {
+    if tab.is_null() || (*tab).path.is_null() || (*tab).buffer.is_null() || !cur.exists {
         return false;
     }
     if cur.file.size > EDIT_MAX_BYTES {
@@ -483,9 +482,8 @@ pub unsafe extern "C" fn editor_watch_record(tab: *mut EditorTab) {
         return;
     }
     let bw = buffer_watch_ensure((*tab).app, (*tab).buffer);
-    let mut cur = EditorStamp::default();
     vfs_watch_forget((*tab).path); // a remote file: read now, not the reading before a save
-    editor_stamp_read((*tab).path, &mut cur);
+    let cur = editor_stamp_read(crate::glib::cstr((*tab).path).unwrap_or_default());
     let need_rearm = ((*bw).monitor.is_null() && (*bw).remote.is_null())
         || glib::g_strcmp0((*bw).monitored_path, (*tab).path) != 0
         || cur.file.inode != (*bw).stamp.file.inode;
@@ -526,14 +524,14 @@ pub unsafe extern "C" fn editor_watch_disk_changed(tab: *mut EditorTab, removed_
         return FALSE;
     }
     let bw = buffer_watch_get((*tab).buffer);
-    if bw.is_null() || (*bw).stamp.valid == 0 {
+    if bw.is_null() || !(*bw).stamp.valid {
         return FALSE;
     }
-    let mut cur = EditorStamp::default();
-    if editor_stamp_changed((*tab).path, &(*bw).stamp, &mut cur) == 0 {
+    let (changed, cur) = editor_stamp_changed(crate::glib::cstr((*tab).path).unwrap_or_default(), &(*bw).stamp);
+    if !changed {
         return FALSE;
     }
-    if cur.exists == 0 {
+    if !cur.exists {
         if !removed_out.is_null() {
             *removed_out = TRUE;
         }
@@ -574,8 +572,8 @@ pub unsafe extern "C" fn editor_watch_reload_tab(app: *mut AppData, tab: *mut Ed
         return FALSE;
     }
     let name = name_of(tab);
-    let mut cur = EditorStamp::default();
-    if editor_stamp_read((*tab).path, &mut cur) == 0 || cur.exists == 0 {
+    let cur = editor_stamp_read(crate::glib::cstr((*tab).path).unwrap_or_default());
+    if !cur.exists {
         if !error_out.is_null() {
             *error_out = glib::g_strdup_printf(tr_static("Cannot read %s: file does not exist"), name);
         }
@@ -725,7 +723,7 @@ pub unsafe extern "C" fn editor_watch_reload_tab(app: *mut AppData, tab: *mut Ed
 }
 
 unsafe fn report_external_conflict(tab: *mut EditorTab, bw: B, cur: &EditorStamp, force_notify: bool) {
-    if !force_notify && editor_stamp_equal(&(*bw).notified_stamp, cur) != 0 {
+    if !force_notify && editor_stamp_equal(&(*bw).notified_stamp, cur) {
         return;
     }
     (*bw).notified_stamp = *cur;
@@ -761,7 +759,7 @@ pub unsafe extern "C" fn editor_watch_check_tab(app: *mut AppData, tab: *mut Edi
         return;
     }
     let bw = buffer_watch_get((*tab).buffer);
-    if bw.is_null() || (*bw).stamp.valid == 0 {
+    if bw.is_null() || !(*bw).stamp.valid {
         editor_watch_record(tab);
         return;
     }
@@ -769,8 +767,8 @@ pub unsafe extern "C" fn editor_watch_check_tab(app: *mut AppData, tab: *mut Edi
         return;
     }
 
-    let mut cur = EditorStamp::default();
-    if editor_stamp_changed((*tab).path, &(*bw).stamp, &mut cur) == 0 {
+    let (changed, cur) = editor_stamp_changed(crate::glib::cstr((*tab).path).unwrap_or_default(), &(*bw).stamp);
+    if !changed {
         if (*bw).conflict {
             (*bw).conflict = false;
             (*bw).removed = false;
@@ -780,7 +778,7 @@ pub unsafe extern "C" fn editor_watch_check_tab(app: *mut AppData, tab: *mut Edi
         return;
     }
 
-    if cur.exists == 0 {
+    if !cur.exists {
         (*bw).conflict = true;
         (*bw).removed = true;
         sync_banners_for_buffer(app, (*tab).buffer);

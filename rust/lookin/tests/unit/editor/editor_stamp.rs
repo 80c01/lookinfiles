@@ -5,7 +5,6 @@ use crate::support::{cstr, set_contents, tmp_dir, Suite};
 use lookin::editor::editor_stamp::{editor_stamp_changed, editor_stamp_equal, editor_stamp_read, EditorStamp};
 use std::ffi::CString;
 use std::path::Path;
-use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
     name: "editor_stamp",
@@ -24,43 +23,45 @@ fn c(p: &Path) -> CString {
 }
 
 fn read(path: Option<&CString>, st: &mut EditorStamp) -> bool {
-    // SAFETY: NULL or a C string, a valid stamp
-    unsafe { editor_stamp_read(path.map_or(null(), |p| p.as_ptr()), st) != 0 }
+    *st = editor_stamp_read(path.map_or(&b""[..], |p| p.to_bytes()));
+    st.exists
 }
 
 fn changed(path: &CString, base: &EditorStamp, cur: Option<&mut EditorStamp>) -> bool {
-    // SAFETY: a C string, valid stamps
-    unsafe { editor_stamp_changed(path.as_ptr(), base, cur.map_or(null_mut(), |c| c as *mut _)) != 0 }
+    let (changed, now) = editor_stamp_changed(path.to_bytes(), base);
+    if let Some(cur) = cur {
+        *cur = now;
+    }
+    changed
 }
 
 fn equal(a: &EditorStamp, b: &EditorStamp) -> bool {
-    // SAFETY: valid stamps
-    unsafe { editor_stamp_equal(a, b) != 0 }
+    editor_stamp_equal(a, b)
 }
 
 fn missing_and_invalid() {
     let mut st = EditorStamp::default();
     assert!(!read(None, &mut st));
-    assert_eq!(st.valid, 0);
-    assert_eq!(st.exists, 0);
+    assert!(!st.valid);
+    assert!(!st.exists);
 
     assert!(!read(Some(&cstr("")), &mut st));
-    assert_eq!(st.valid, 0);
+    assert!(!st.valid);
 
     let dir = tmp_dir("editor-stamp-XXXXXX");
     let missing = dir.join("nope.txt");
     let m = c(&missing);
     let (mut s1, mut s2) = (EditorStamp::default(), EditorStamp::default());
     assert!(!read(Some(&m), &mut s1));
-    assert_ne!(s1.valid, 0);
-    assert_eq!(s1.exists, 0);
+    assert!(s1.valid);
+    assert!(!s1.exists);
     assert!(!changed(&m, &s1, Some(&mut s2)));
     assert!(equal(&s1, &s2));
 
     // Creating the file flips exists from FALSE to TRUE
     set_contents(&missing, "hi");
     assert!(changed(&m, &s1, Some(&mut s2)));
-    assert_ne!(s2.exists, 0);
+    assert!(s2.exists);
 
     std::fs::remove_file(&missing).unwrap();
     std::fs::remove_dir(&dir).unwrap();
@@ -74,8 +75,8 @@ fn size_mtime_and_removal() {
 
     let (mut base, mut cur) = (EditorStamp::default(), EditorStamp::default());
     assert!(read(Some(&p), &mut base));
-    assert_ne!(base.valid, 0);
-    assert_ne!(base.exists, 0);
+    assert!(base.valid);
+    assert!(base.exists);
     assert_eq!(base.file.size, 5);
     assert!(!changed(&p, &base, Some(&mut cur)));
     assert!(equal(&base, &cur));
@@ -98,8 +99,8 @@ fn size_mtime_and_removal() {
     // Removal
     std::fs::remove_file(&path).unwrap();
     assert!(changed(&p, &base, Some(&mut cur)));
-    assert_ne!(cur.valid, 0);
-    assert_eq!(cur.exists, 0);
+    assert!(cur.valid);
+    assert!(!cur.exists);
 
     std::fs::remove_dir(&dir).unwrap();
 }

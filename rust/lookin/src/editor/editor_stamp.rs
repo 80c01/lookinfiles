@@ -1,76 +1,65 @@
 //! Disk version tracking for open editor buffers (editor/editor_stamp.rs)
 
 use crate::core::{vfs, vfs_watch};
-use crate::glib::{cstr, Gboolean};
+use crate::glib::cstring;
 use crate::preview::preview_cache::{stamp_of, FileStamp};
-use std::ffi::c_char;
 
-/// EditorStamp
-#[repr(C)]
+/// What is known of a file on disk
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EditorStamp {
-    pub valid: Gboolean,
-    pub exists: Gboolean,
+    pub valid: bool,
+    pub exists: bool,
     pub file: FileStamp,
 }
 
-/// # Safety
-/// `path` is NULL or a C string.
-unsafe fn read(path: *const c_char) -> EditorStamp {
+/// The last reading of a remote path over SFTP (no wait): exists, size,
+/// mtime in seconds; None when unknown (no SFTP session)
+fn remote_stamp(path: &[u8]) -> Option<(bool, i64, i64)> {
+    let c = cstring(path);
+    let (mut exists, mut size, mut mtime) = (0, 0i64, 0i64);
+    // SAFETY: a C string and three locals
+    let known = unsafe { vfs_watch::vfs_watch_stamp(c.as_ptr(), &mut exists, &mut size, &mut mtime) } != 0;
+    known.then_some((exists != 0, size, mtime))
+}
+
+fn is_remote(path: &[u8]) -> bool {
+    let c = cstring(path);
+    // SAFETY: a C string
+    unsafe { vfs::vfs_is_remote(c.as_ptr()) != 0 }
+}
+
+/// The stamp of path now (not valid for an empty path)
+pub fn editor_stamp_read(path: &[u8]) -> EditorStamp {
     let mut out = EditorStamp::default();
-    let Some(p) = cstr(path).filter(|p| !p.is_empty()) else { return out };
-    out.valid = 1;
-    let stamp = if vfs::vfs_is_remote(path) != 0 {
+    if path.is_empty() {
+        return out;
+    }
+    out.valid = true;
+    let stamp = if is_remote(path) {
         // The last reading over SFTP (no wait): seconds, no inode. Unknown
         // (no SFTP session): not valid, so nothing is taken as changed
-        let (mut exists, mut size, mut mtime) = (0, 0i64, 0i64);
-        if vfs_watch::vfs_watch_stamp(path, &mut exists, &mut size, &mut mtime) == 0 {
-            out.valid = 0;
+        let Some((exists, size, mtime)) = remote_stamp(path) else {
+            out.valid = false;
             return out;
-        }
-        (exists != 0).then_some(FileStamp { size, mtime_ns: mtime.wrapping_mul(1_000_000_000), inode: 0 })
+        };
+        exists.then_some(FileStamp { size, mtime_ns: mtime.wrapping_mul(1_000_000_000), inode: 0 })
     } else {
-        stamp_of(p)
+        stamp_of(path)
     };
     if let Some(s) = stamp {
-        out.exists = 1;
+        out.exists = true;
         out.file = s;
     }
     out
 }
 
-fn equal(a: &EditorStamp, b: &EditorStamp) -> bool {
-    a.valid != 0 && b.valid != 0 && a.exists == b.exists && (a.exists == 0 || a.file == b.file)
+/// Both stamps valid and the same
+pub fn editor_stamp_equal(a: &EditorStamp, b: &EditorStamp) -> bool {
+    a.valid && b.valid && a.exists == b.exists && (!a.exists || a.file == b.file)
 }
 
-/// # Safety
-/// `path` is NULL or a C string; `out` is NULL or valid.
-pub unsafe extern "C" fn editor_stamp_read(path: *const c_char, out: *mut EditorStamp) -> Gboolean {
-    let s = read(path);
-    if !out.is_null() {
-        *out = s;
-    }
-    s.exists
-}
-
-/// # Safety
-/// `a` and `b` are NULL or valid.
-pub unsafe extern "C" fn editor_stamp_equal(a: *const EditorStamp, b: *const EditorStamp) -> Gboolean {
-    match (a.as_ref(), b.as_ref()) {
-        (Some(a), Some(b)) => equal(a, b) as Gboolean,
-        _ => 0,
-    }
-}
-
-/// # Safety
-/// `path` is NULL or a C string; `recorded` and `current` are NULL or valid.
-pub unsafe extern "C" fn editor_stamp_changed(path: *const c_char, recorded: *const EditorStamp, current: *mut EditorStamp) -> Gboolean {
-    let now = read(path);
-    if !current.is_null() {
-        *current = now;
-    }
-    match recorded.as_ref() {
-        Some(r) if r.valid != 0 && now.valid != 0 => !equal(r, &now) as Gboolean,
-        _ => 0,
-    }
+/// Whether path changed since recorded (both valid), and its stamp now
+pub fn editor_stamp_changed(path: &[u8], recorded: &EditorStamp) -> (bool, EditorStamp) {
+    let now = editor_stamp_read(path);
+    (recorded.valid && now.valid && !editor_stamp_equal(recorded, &now), now)
 }
