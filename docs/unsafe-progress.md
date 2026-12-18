@@ -7,16 +7,16 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 20341 | +0 |
-| raw_ptr | 38798 | 38798 | +0 |
+| unsafe | 20341 | 20339 | -2 |
+| raw_ptr | 38798 | 38799 | +1 |
 | extern_fn | 6957 | 6957 | +0 |
 | static_mut | 0 | 0 | +0 |
-| main_cell | 9 | 9 | +0 |
+| main_cell | 9 | 8 | -1 |
 | transmute | 264 | 264 | +0 |
 
-## Step 2b: MainThreadCell statics: 0 %
+## Step 2b: MainThreadCell statics: 11 %
 
-0 of 9 modules done.
+1 of 9 modules done.
 
 | module | left |
 |---|---:|
@@ -27,7 +27,7 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | machine_wsl.rs | 1 |
 | nav_history.rs | 1 |
 | remote_session.rs | 1 |
-| fonts.rs | 1 |
+| fonts.rs | done |
 | palette.rs | 1 |
 
 ## Step 3: file parsers: 0.0 %

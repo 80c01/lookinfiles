@@ -1,7 +1,7 @@
 //! Application fonts by role (theme/fonts.rs)
 
-use crate::glib::{self, cstr, strdup, Gboolean, MainThreadCell};
-use std::cell::UnsafeCell;
+use crate::glib::{self, cstr, strdup, Gboolean};
+use std::sync::Mutex;
 use std::ffi::{c_char, c_int, CStr, CString};
 
 /// Fonts.h
@@ -45,30 +45,29 @@ struct State {
     base_code_size: c_int,              // code size of the theme (0: the default)
 }
 
-static STATE: MainThreadCell<State> = MainThreadCell(UnsafeCell::new(State { families: [None, None], sizes: [0; COUNT], base_code_size: 0 }));
+// Global, not per thread: a worker thread may read the fonts too
+static STATE: Mutex<State> = Mutex::new(State { families: [None, None], sizes: [0; COUNT], base_code_size: 0 });
 
-fn state() -> &'static mut State {
-    // SAFETY: main thread only, as the C statics; no reference is kept
-    // across calls
-    unsafe { &mut *STATE.0.get() }
+fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    f(&mut STATE.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 fn valid_role(role: c_int) -> Option<usize> {
     usize::try_from(role).ok().filter(|&r| r < COUNT)
 }
 
-fn family(role: usize) -> &'static CStr {
-    match &state().families[role] {
-        Some(f) => {
-            // SAFETY: the string lives until the next fonts_set() / fonts_reset()
-            unsafe { CStr::from_ptr(f.as_ptr()) }
-        }
-        None => DEFAULTS[role].0,
-    }
+/// The family list of a role, as set or the default
+fn family(role: usize) -> Vec<u8> {
+    with_state(|s| s.families[role].as_deref().unwrap_or(DEFAULTS[role].0).to_bytes().to_vec())
+}
+
+/// The same as a C string, valid until the next fonts_set() / fonts_reset()
+fn family_ptr(role: usize) -> *const c_char {
+    with_state(|s| s.families[role].as_deref().unwrap_or(DEFAULTS[role].0).as_ptr())
 }
 
 fn size(role: usize) -> c_int {
-    let s = state().sizes[role];
+    let s = with_state(|s| s.sizes[role]);
     if s > 0 {
         s
     } else {
@@ -78,7 +77,7 @@ fn size(role: usize) -> c_int {
 
 pub extern "C" fn fonts_family(role: c_int) -> *const c_char {
     match valid_role(role) {
-        Some(r) => family(r).as_ptr(),
+        Some(r) => family_ptr(r),
         None => {
             glib::return_if_fail_warning(c"fonts_family", c"valid_role(role)");
             c"sans-serif".as_ptr()
@@ -126,28 +125,31 @@ pub unsafe extern "C" fn fonts_set(role: c_int, family: *const c_char, size_px: 
     if family.is_some_and(|f| !valid_family(f)) || (size_px != 0 && !(MIN_SIZE..=MAX_SIZE).contains(&size_px)) {
         return 0;
     }
-    let s = state();
-    if let Some(f) = family {
-        s.families[r] = Some(CString::new(f).unwrap_or_default());
-    }
-    if size_px != 0 {
-        s.sizes[r] = size_px;
-    }
+    with_state(|s| {
+        if let Some(f) = family {
+            s.families[r] = Some(CString::new(f).unwrap_or_default());
+        }
+        if size_px != 0 {
+            s.sizes[r] = size_px;
+        }
+    });
     1
 }
 
 pub extern "C" fn fonts_reset() {
-    let s = state();
-    s.families = [None, None];
-    s.sizes = [0; COUNT];
+    with_state(|s| {
+        s.families = [None, None];
+        s.sizes = [0; COUNT];
+    });
 }
 
 pub extern "C" fn fonts_mark_base() {
-    state().base_code_size = size(CODE);
+    let code = size(CODE);
+    with_state(|s| s.base_code_size = code);
 }
 
 pub extern "C" fn fonts_zoom_percent() -> c_int {
-    let base = state().base_code_size;
+    let base = with_state(|s| s.base_code_size);
     let base = if base > 0 { base } else { DEFAULTS[CODE].1 };
     (size(CODE) * 100 + base / 2) / base
 }
@@ -158,7 +160,7 @@ fn is_generic(name: &[u8]) -> bool {
 
 /// The family list for CSS: "'Segoe UI', 'Ubuntu', ..., sans-serif"
 pub fn css_family(role: usize) -> Vec<u8> {
-    let family = family(role).to_bytes();
+    let family = family(role);
     let mut css = Vec::new();
     if family.is_empty() {
         return css;
