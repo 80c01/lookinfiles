@@ -118,7 +118,7 @@ unsafe fn add_item(store: *mut gio_ffi::GListStore, name: *const c_char, detail:
     };
     d.name = gffi::g_strdup(name);
     d.detail = if !detail.is_null() && *detail != 0 { gffi::g_strdup(detail) } else { null_mut() };
-    d.kind = if heading { ctr_static("symbol kind", "heading") } else { code_symbol_kind_name(kind) };
+    d.kind = if heading { ctr_static("symbol kind", "heading") } else { code_symbol_kind_name(kind).as_ptr() };
     d.kind_id = kind;
     d.heading = heading;
     d.line = line;
@@ -168,7 +168,7 @@ unsafe extern "C" fn filter_func(item: *mut gobject::GObject, data: *mut c_void)
     if !name_matches(p, it) {
         return FALSE;
     }
-    (p.kinds.is_null() || it.heading || code_symbol_kind_in(it.kind_id, code_kind_drop_kinds(p.kinds)) != FALSE) as Gboolean
+    (p.kinds.is_null() || it.heading || code_symbol_kind_in(it.kind_id, code_kind_drop_kinds(p.kinds))) as Gboolean
 }
 
 /// How many symbols of each kind match the filter text, in the drop-down
@@ -445,7 +445,7 @@ unsafe extern "C" fn on_outline(app: *mut AppData, tab: *mut EditorTab, entries:
     }
     if (*entries).len == 0 {
         if let Some(message) = message {
-            let scanned = code_nav_is_code(tab) != FALSE && code_scan_supported(code_lang_from_name((*tab).path)) == FALSE;
+            let scanned = code_nav_is_code(tab) != FALSE && code_scan_supported(code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default())) == FALSE;
             message(tab,
                     if scanned { tr_static("No symbol scanner for this language") } else { tr_static("No symbols found in this file") });
         }

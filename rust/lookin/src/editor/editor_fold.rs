@@ -822,7 +822,7 @@ unsafe fn is_letter(keyval: c_uint, lower: c_uint) -> bool {
 
 /// LaTeX tabs have their own C-c prefix, which hands C-c @ over
 unsafe fn latex_owns_c_c(tab: *mut EditorTab) -> bool {
-    if (*tab).path.is_null() || code_lang_from_name((*tab).path) != CODE_LANG_LATEX {
+    if (*tab).path.is_null() || code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()) != CODE_LANG_LATEX {
         return false;
     }
     let p = CStr::from_ptr((*tab).path).to_bytes();

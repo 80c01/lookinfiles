@@ -38,7 +38,7 @@ impl Text<'_> {
     fn word_char_at(&self, i: usize) -> bool {
         // SAFETY: i < len; the text is NUL-terminated or GLib reads within
         // the character, as the C code did
-        unsafe { code_is_word_char(self.lang, g_utf8_get_char(self.bytes.as_ptr().add(i).cast())) != 0 }
+        unsafe { code_is_word_char(self.lang, g_utf8_get_char(self.bytes.as_ptr().add(i).cast())) }
     }
 }
 

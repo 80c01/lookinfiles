@@ -97,7 +97,7 @@ fn matches_of(root: &str, m: *mut GPtrArray) -> String {
                 s.push(' ');
             }
             let sym = (*cm).symbol;
-            s.push_str(&format!("{rel}:{}{}", (*sym).line + 1, if (*sym).declaration != 0 { "!" } else { "" }));
+            s.push_str(&format!("{rel}:{}{}", (*sym).line + 1, if (*sym).declaration { "!" } else { "" }));
         }
     }
     s
@@ -320,7 +320,7 @@ fn search(q: &str, kinds: c_uint, files: *mut GPtrArray, limit: c_uint, counts: 
 
 fn symbol_name(m: *mut CodeMatch) -> String {
     // SAFETY: a CodeMatch and its symbol
-    unsafe { borrowed((*(*m).symbol).name).unwrap().to_string() }
+    unsafe { (*(*m).symbol).name.to_str().unwrap().to_string() }
 }
 
 fn symbol_kind(m: *mut CodeMatch) -> c_int {
@@ -344,7 +344,7 @@ fn search_symbols() {
     let first = matches(hits)[0];
     assert_eq!(symbol_name(first), "shop_total");
     // SAFETY: a CodeMatch and its symbol
-    assert_eq!(unsafe { (*(*first).symbol).declaration }, 0);
+    assert!(!unsafe { (*(*first).symbol).declaration });
     unref(hits);
 
     // Counts per kind: every match, whatever the kinds asked for and the limit

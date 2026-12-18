@@ -28,7 +28,7 @@ const STDOUT_PIPE: c_int = 1 << 2;
 const STDERR_SILENCE: c_int = 1 << 5;
 
 pub use super::code_symbol::CodeSymbol;
-use super::code_symbol::{code_symbol_copy, code_symbol_free, code_symbol_kind_in, code_symbol_new};
+use super::code_symbol::code_symbol_kind_in;
 use crate::formats::json_view::{
     json_value_dup_string, json_value_free, json_value_get, json_value_get_number, json_value_parse,
 };
@@ -262,11 +262,11 @@ fn parse_line(line: &[u8]) -> Option<(Vec<u8>, *mut CodeSymbol)> {
         // SAFETY: a JSON value
         let lineno = glib::c_int_of(unsafe { json_value_get_number(line_v) }).wrapping_sub(1);
         // SAFETY: the pointers hold their lengths
-        let sym = unsafe { code_symbol_new(name.as_ptr().cast(), name.len(), k, decl as Gboolean, lineno.max(0), name_column(&text, &name), text.as_ptr().cast(), text.len()) }.cast::<CodeSymbol>();
+        let mut s = CodeSymbol::new(&name, k, decl, lineno.max(0), name_column(&text, &name), &text);
         if let Some(sig) = tag_signature(&name, member_string(obj.cast(), c"signature"), member_string(obj.cast(), c"typeref")) {
-            // SAFETY: a new symbol
-            unsafe { (*sym).signature = glib::strdup(&sig) };
+            s.signature = Some(glib::cstring(&sig));
         }
+        let sym = glib::box_into_ptr(s).cast::<CodeSymbol>();
         Some((file, sym))
     })();
     // SAFETY: parsed above
@@ -310,7 +310,7 @@ impl Drop for TagFile {
     fn drop(&mut self) {
         for &s in &self.symbols {
             // SAFETY: the symbols are ours
-            unsafe { code_symbol_free(s.cast()) };
+            unsafe { glib::box_free::<CodeSymbol>(s.cast()) };
         }
     }
 }
@@ -350,9 +350,8 @@ fn str_table(key_free: Option<glib::GDestroyNotify>, value_free: Option<glib::GD
 }
 
 /// Fields of the cache file are tab-separated: no tab or newline inside
-fn cache_field(s: *const c_char) -> Vec<u8> {
-    // SAFETY: NULL or a C string of the index
-    unsafe { cstr(s) }.unwrap_or_default().iter().map(|&c| if matches!(c, b'\t' | b'\n' | b'\r') { b' ' } else { c }).collect()
+fn cache_field(s: &[u8]) -> Vec<u8> {
+    s.iter().map(|&c| if matches!(c, b'\t' | b'\n' | b'\r') { b' ' } else { c }).collect()
 }
 
 fn load_cache(index: &CodeTagsIndex, inner: &mut Inner) {
@@ -390,11 +389,11 @@ fn load_cache(index: &CodeTagsIndex, inner: &mut Inner) {
             let (name, text) = (f[5].as_bytes(), f[6].as_bytes());
             // SAFETY: C strings; current is in the table
             unsafe {
-                let sym = code_symbol_new(name.as_ptr().cast(), name.len(), atoi(f[1].as_ptr()), (atoi(f[2].as_ptr()) != 0) as Gboolean, atoi(f[3].as_ptr()), atoi(f[4].as_ptr()), text.as_ptr().cast(), text.len()).cast::<CodeSymbol>();
+                let mut sym = CodeSymbol::new(name, atoi(f[1].as_ptr()), atoi(f[2].as_ptr()) != 0, atoi(f[3].as_ptr()), atoi(f[4].as_ptr()), text);
                 if !f[7].as_bytes().is_empty() {
-                    (*sym).signature = glib::strdup(f[7].as_bytes());
+                    sym.signature = Some(f[7].clone());
                 }
-                (*current).symbols.push(sym);
+                (*current).symbols.push(glib::box_into_ptr(sym).cast());
             }
         }
     }
@@ -411,18 +410,19 @@ fn save_cache(index: &CodeTagsIndex, inner: &Inner) {
     for (key, value) in unsafe { hash_table_pairs(inner.files) } {
         let f = unsafe { &*value.cast::<TagFile>() };
         out.extend_from_slice(format!("F\t{}\t{}\t", f.mtime, f.size).as_bytes());
-        out.extend_from_slice(&cache_field(key.cast()));
+        // SAFETY: the keys are C strings
+        out.extend_from_slice(&cache_field(unsafe { cstr(key.cast()) }.unwrap_or_default()));
         out.push(b'\n');
         for &s in &f.symbols {
             // SAFETY: a symbol of the file
             let s = unsafe { &*s };
-            out.extend_from_slice(format!("S\t{}\t{}\t{}\t{}\t", s.kind, (s.declaration != 0) as u8, s.line, s.column).as_bytes());
+            out.extend_from_slice(format!("S\t{}\t{}\t{}\t{}\t", s.kind, s.declaration as u8, s.line, s.column).as_bytes());
             // %s: a field stops at a NUL
-            for (k, field) in [s.name, s.text, s.signature].into_iter().enumerate() {
+            for (k, field) in [Some(&s.name), Some(&s.text), s.signature.as_ref()].into_iter().enumerate() {
                 if k > 0 {
                     out.push(b'\t');
                 }
-                out.extend_from_slice(&cache_field(field));
+                out.extend_from_slice(&cache_field(field.map_or(&b""[..], |c| c.as_bytes())));
             }
             out.push(b'\n');
         }
@@ -519,7 +519,7 @@ unsafe fn run_ctags(program: &CStr, paths: &[*mut c_void], stats: *mut GHashTabl
             let path = glib::cstring(&path);
             let f = glib::g_hash_table_lookup(result, path.as_ptr().cast()).cast::<TagFile>();
             if f.is_null() {
-                code_symbol_free(sym.cast());
+                glib::box_free::<CodeSymbol>(sym.cast());
             } else {
                 (*f).symbols.push(sym);
             }
@@ -624,10 +624,10 @@ fn rebuild_names(inner: &mut Inner) {
         g_hash_table_remove_all(inner.names);
         for (key, value) in hash_table_pairs(inner.files) {
             for &s in &(*value.cast::<TagFile>()).symbols {
-                let mut refs = glib::g_hash_table_lookup(inner.names, (*s).name.cast()).cast::<Vec<TagRef>>();
+                let mut refs = glib::g_hash_table_lookup(inner.names, (*s).name.as_ptr().cast()).cast::<Vec<TagRef>>();
                 if refs.is_null() {
                     refs = Box::into_raw(Box::new(Vec::new()));
-                    glib::g_hash_table_insert(inner.names, (*s).name.cast(), refs.cast());
+                    glib::g_hash_table_insert(inner.names, (*s).name.as_ptr() as *mut c_void, refs.cast());
                 }
                 (*refs).push(TagRef { path: key.cast(), symbol: s });
             }
@@ -639,14 +639,14 @@ fn rebuild_names(inner: &mut Inner) {
 unsafe extern "C" fn hit_free(p: *mut c_void) {
     let h = p.cast::<CodeTagsHit>();
     glib::g_free((*h).path.cast());
-    code_symbol_free((*h).symbol.cast());
+    glib::box_free::<CodeSymbol>((*h).symbol.cast());
     glib::g_free(p);
 }
 
 unsafe fn add_hit(out: *mut GPtrArray, r: &TagRef) {
     let h = glib::g_malloc0(std::mem::size_of::<CodeTagsHit>()).cast::<CodeTagsHit>();
     (*h).path = glib::g_strdup(r.path);
-    (*h).symbol = code_symbol_copy(r.symbol);
+    (*h).symbol = if r.symbol.is_null() { null_mut() } else { glib::box_into_ptr((*r.symbol).clone()).cast() };
     glib::g_ptr_array_add(out, h.cast());
 }
 
@@ -697,7 +697,7 @@ pub unsafe extern "C" fn code_tags_index_search(index: *mut CodeTagsIndex, prefi
             if n >= limit {
                 break 'names;
             }
-            if code_symbol_kind_in((*r.symbol).kind, kinds) != 0 {
+            if code_symbol_kind_in((*r.symbol).kind, kinds) {
                 add_hit(out, r);
                 n += 1;
             }

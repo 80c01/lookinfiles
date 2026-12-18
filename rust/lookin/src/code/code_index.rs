@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
 use crate::code::code_symbol::{
-    code_is_word_char, code_lang_family, code_lang_from_name, code_symbol_copy, code_symbol_free, code_symbol_kind_in,
+    code_is_word_char, code_lang_family, code_lang_from_name, code_symbol_kind_in,
     code_text_has_word,
 };
 use crate::git::git_utils::{find_git_root, git_list_files};
@@ -113,7 +113,7 @@ struct Listing {
 
 unsafe fn kept(l: &Listing, rel: *const c_char) -> bool {
     if l.family != LANG_NONE {
-        let lang = code_lang_from_name(rel);
+        let lang = code_lang_from_name(crate::glib::cstr(rel).unwrap_or_default());
         if lang == LANG_NONE || code_lang_family(lang) != l.family {
             return false;
         }
@@ -262,7 +262,7 @@ pub unsafe extern "C" fn code_match_free(m: *mut CodeMatch) {
         return;
     }
     glib::g_free((*m).path.cast());
-    code_symbol_free((*m).symbol.cast());
+    glib::box_free::<CodeSymbol>((*m).symbol.cast());
     glib::g_free(m.cast());
 }
 
@@ -354,7 +354,7 @@ unsafe fn locality_of(q: &CodeQuery, path: *const c_char, origin_dir: Option<&[u
 }
 
 unsafe fn add_ranked(q: &CodeQuery, ranked: &mut Vec<Ranked>, path: *const c_char, sym: *mut CodeSymbol, locality: c_int) {
-    let tier = if (*sym).declaration == q.declaration { 0 } else { 1 };
+    let tier = if (*sym).declaration == (q.declaration != 0) { 0 } else { 1 };
     ranked.push(Ranked { m: new_match(path, sym), tier, locality });
 }
 
@@ -376,7 +376,7 @@ unsafe fn scan_file(q: &CodeQuery, path: *const c_char, ranked: &mut Vec<Ranked>
         return true;
     };
     *budget -= (*budget).min(len);
-    let mut lang = code_lang_from_name(path);
+    let mut lang = code_lang_from_name(crate::glib::cstr(path).unwrap_or_default());
     if lang == LANG_NONE {
         lang = q.lang;
     }
@@ -414,7 +414,7 @@ pub unsafe extern "C" fn code_index_find(query: *const CodeQuery, mut files: *mu
             if !q.texts.is_null() && g_hash_table_contains(q.texts, path.cast()) != 0 {
                 continue;
             }
-            add_ranked(q, &mut ranked, path, code_symbol_copy((*h).symbol), locality_of(q, path, origin_dir));
+            add_ranked(q, &mut ranked, path, sym_copy((*h).symbol), locality_of(q, path, origin_dir));
         }
         glib::g_ptr_array_unref(hits);
         let origin = cstr(q.origin_path);
@@ -476,7 +476,7 @@ unsafe extern "C" fn reference_free(p: *mut c_void) {
 }
 
 fn word_byte(lang: c_int, b: u8) -> bool {
-    b >= 0x80 || code_is_word_char(lang, b as u32) != 0
+    b >= 0x80 || code_is_word_char(lang, b as u32)
 }
 
 /// The line text of a reference: up to a NUL (g_strndup()), tabs and CR
@@ -580,10 +580,10 @@ pub unsafe extern "C" fn code_index_references(name: *const c_char, lang: c_int,
             continue;
         };
         budget -= budget.min(len);
-        let file_lang = code_lang_from_name(path);
+        let file_lang = code_lang_from_name(crate::glib::cstr(path).unwrap_or_default());
         let l = if file_lang != LANG_NONE { file_lang } else { lang };
         let bytes = if len == 0 { &[][..] } else { std::slice::from_raw_parts(t.cast::<u8>(), len) };
-        let go_on = code_text_has_word(t, len, name, l) == 0 || references_in(path, bytes, name_b, l, &mut refs);
+        let go_on = !code_text_has_word(bytes, cstr(name).unwrap_or_default(), l) || references_in(path, bytes, name_b, l, &mut refs);
         if !go_on {
             if !truncated.is_null() {
                 *truncated = 1;
@@ -629,20 +629,20 @@ unsafe fn cmp_search_ranked(x: &SearchRanked, y: &SearchRanked) -> Ordering {
     let (xs, ys) = (&*(*x.m).symbol, &*(*y.m).symbol);
     x.rank
         .cmp(&y.rank)
-        .then_with(|| if xs.declaration != ys.declaration { if xs.declaration != 0 { Ordering::Greater } else { Ordering::Less } } else { Ordering::Equal })
-        .then_with(|| cstr(xs.name).cmp(&cstr(ys.name)))
+        .then_with(|| if xs.declaration != ys.declaration { if xs.declaration { Ordering::Greater } else { Ordering::Less } } else { Ordering::Equal })
+        .then_with(|| xs.name.cmp(&ys.name))
         .then_with(|| cstr((*x.m).path).cmp(&cstr((*y.m).path)))
         .then(xs.line.cmp(&ys.line))
 }
 
 unsafe fn add_search_hit(ranked: &mut Vec<SearchRanked>, path: *const c_char, sym: *mut CodeSymbol, q_low: &[u8], kinds: c_uint, counts: *mut c_uint) {
-    let rank = match_query_rank(cstr((*sym).name), q_low);
+    let rank = match_query_rank(Some((*sym).name.as_bytes()), q_low);
     let kind = (*sym).kind;
     if rank >= 0 && !counts.is_null() && (kind as c_uint as usize) < SYM_N_KINDS {
         *counts.add(kind as usize) += 1;
     }
-    if rank < 0 || code_symbol_kind_in(kind, kinds) == 0 {
-        code_symbol_free(sym.cast());
+    if rank < 0 || !code_symbol_kind_in(kind, kinds) {
+        glib::box_free::<CodeSymbol>(sym.cast());
         return;
     }
     ranked.push(SearchRanked { m: new_match(path, sym), rank });
@@ -687,14 +687,14 @@ pub unsafe extern "C" fn code_index_search_symbols(query: *const c_char, kinds: 
                 if !texts.is_null() && g_hash_table_contains(texts, (*h).path.cast()) != 0 {
                     continue;
                 }
-                add_search_hit(&mut ranked, (*h).path, code_symbol_copy((*h).symbol), &q_low, kinds, null_mut());
+                add_search_hit(&mut ranked, (*h).path, sym_copy((*h).symbol), &q_low, kinds, null_mut());
             }
         }
         glib::g_ptr_array_unref(hits);
     }
 
     let scan = |path: *const c_char, text: *const c_char, len: usize, ranked: &mut Vec<SearchRanked>| {
-        let mut fl = code_lang_from_name(path);
+        let mut fl = code_lang_from_name(crate::glib::cstr(path).unwrap_or_default());
         if fl == LANG_NONE {
             fl = lang;
         }
@@ -764,5 +764,14 @@ mod tests {
         assert!(!skipped_dir(b".hidden", true));
         assert!(skipped_dir(b"node_modules", false));
         assert!(!skipped_dir(b"src", false));
+    }
+}
+
+/// A copy of sym, for a hit of ours (NULL: NULL)
+unsafe fn sym_copy(sym: *const CodeSymbol) -> *mut CodeSymbol {
+    if sym.is_null() {
+        std::ptr::null_mut()
+    } else {
+        glib::box_into_ptr((*sym).clone()).cast()
     }
 }

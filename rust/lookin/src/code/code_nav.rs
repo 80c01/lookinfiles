@@ -147,7 +147,7 @@ unsafe fn tab_lang(tab: *mut EditorTab) -> c_int {
         return LANG_NONE;
     }
     let name = if (*tab).path.is_null() { (*tab).name } else { (*tab).path };
-    let lang = code_lang_from_name(name);
+    let lang = code_lang_from_name(crate::glib::cstr(name).unwrap_or_default());
     if lang != LANG_NONE {
         return lang;
     }
@@ -157,7 +157,7 @@ unsafe fn tab_lang(tab: *mut EditorTab) -> c_int {
     let mut e = s;
     gtk::gtk_text_iter_forward_to_line_end(&mut e);
     let first = gtk::gtk_text_iter_get_slice(&s, &e);
-    let lang = code_lang_detect(name, first, -1);
+    let lang = code_lang_detect(crate::glib::cstr(name).unwrap_or_default(), crate::glib::cstr(first));
     gffi::g_free(first.cast());
     lang
 }
@@ -257,7 +257,7 @@ unsafe extern "C" fn on_preview_click(gesture: *mut gtk::GtkGestureClick, n_pres
     }
     // Only a source file shown as text (not rendered, not a summary)
     if preview_state_path(app).is_null() || preview_state_kind(app) != FILE_KIND_TEXT
-       || code_lang_from_name(preview_state_path(app)) == LANG_NONE
+       || code_lang_from_name(crate::glib::cstr(preview_state_path(app)).unwrap_or_default()) == LANG_NONE
     {
         return;
     }
@@ -353,7 +353,7 @@ unsafe extern "C" fn lookup_thread(task: *mut gio::GTask, _source: *mut gobject:
             text = owned;
         }
         if !text.is_null() {
-            let lang = code_lang_from_name(best.path);
+            let lang = code_lang_from_name(crate::glib::cstr(best.path).unwrap_or_default());
             lk.doc = code_scan_doc_comment(text, len, if lang != LANG_NONE { lang } else { lk.lang }, (*best.symbol).line);
         }
         gffi::g_free(owned.cast());
@@ -416,9 +416,9 @@ unsafe extern "C" fn lookup_done(_source: *mut gobject::GObject, res: *mut gio::
         let target = &*target;
         let sym = &*target.symbol;
         let dest = jump(app, lk.tab, target.path, sym.line, sym.column);
-        let decl = sym.declaration != FALSE;
+        let decl = sym.declaration;
         let path = shown_path(target.path, lk.root);
-        let kind = code_symbol_kind_name(sym.kind);
+        let kind = code_symbol_kind_name(sym.kind).as_ptr();
         let line = sym.line + 1;
         let mut msg = if dest.is_null() {
             gffi::g_strdup_printf(if decl {
@@ -685,7 +685,7 @@ pub unsafe extern "C" fn code_nav_goto_definition(app: *mut AppData, tab: *mut E
     }
     let text = gtk::gtk_text_iter_get_slice(&start, &end);
     let (mut ws, mut we) = (0, 0);
-    if code_word_at(text, -1, gtk::gtk_text_iter_get_line_index(&it), tab_lang(tab), &mut ws, &mut we) == FALSE {
+    if !code_word_at(crate::glib::cstr(text).unwrap_or_default(), gtk::gtk_text_iter_get_line_index(&it), tab_lang(tab)).map(|(s, e)| { ws = s; we = e; }).is_some() {
         gffi::g_free(text.cast());
         say(message, tab, tr_static("No identifier under the cursor"));
         return FALSE;

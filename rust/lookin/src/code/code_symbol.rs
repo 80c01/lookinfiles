@@ -3,10 +3,11 @@
 //! under the cursor, and CodeSymbol, one definition or declaration found
 //! by a scanner.
 
-use crate::gettext::ctr_static;
-use crate::glib::{self, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, CStr};
-use std::ptr::null_mut;
+#![forbid(unsafe_code)]
+
+use crate::gettext::ctr_static_cstr;
+use crate::glib;
+use std::ffi::{c_int, c_uint, CStr, CString};
 
 /// CodeLang
 pub const CODE_LANG_NONE: c_int = 0;
@@ -44,22 +45,39 @@ pub const LANG_R: c_int = 24;
 pub const LANG_TCL: c_int = 25;
 pub const LANG_LATEX: c_int = 26;
 
-/// CodeSymbol (code_symbol.rs)
-#[repr(C)]
+/// A definition or declaration found by a scanner
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct CodeSymbol {
-    pub(crate) name: *mut c_char,
-    pub(crate) kind: c_int,
-    pub(crate) declaration: Gboolean, // prototype, extern variable, forward declaration
-    pub(crate) line: c_int,           // 0-based
-    pub(crate) column: c_int,         // byte index of the name in its line
-    pub(crate) text: *mut c_char,     // the source line, trimmed, valid UTF-8
-    pub(crate) signature: *mut c_char,
+    pub name: CString,
+    pub kind: c_int,
+    pub declaration: bool, // prototype, extern variable, forward declaration
+    pub line: c_int,       // 0-based
+    pub column: c_int,     // byte index of the name in its line
+    pub text: CString,     // the source line, trimmed, valid UTF-8
+    pub signature: Option<CString>,
 }
 
-extern "C" {
-    fn g_unichar_isalnum(c: u32) -> Gboolean;
-    fn g_utf8_get_char_validated(p: *const c_char, max_len: isize) -> u32;
-    fn g_strndup(s: *const c_char, n: usize) -> *mut c_char;
+impl CodeSymbol {
+    /// A symbol: name (up to a NUL), its line_text (up to a NUL; made
+    /// valid UTF-8, tabs and CR as spaces, trimmed)
+    pub fn new(name: &[u8], kind: c_int, declaration: bool, line: c_int, column: c_int, line_text: &[u8]) -> CodeSymbol {
+        let mut raw = glib::make_valid(glib::until_nul(line_text));
+        // Tabs and trailing CR would show as odd characters in a one-line message
+        for b in raw.iter_mut() {
+            if *b == b'\t' || *b == b'\r' {
+                *b = b' ';
+            }
+        }
+        CodeSymbol {
+            name: glib::cstring(glib::until_nul(name)),
+            kind,
+            declaration,
+            line,
+            column,
+            text: glib::cstring(strip(&raw)),
+            signature: None,
+        }
+    }
 }
 
 const EXTENSIONS: &[(&[u8], c_int)] = &[
@@ -128,14 +146,8 @@ fn lang_from_name(name: &[u8]) -> c_int {
 }
 
 /// Language of a file name or path; CODE_LANG_NONE when unknown
-///
-/// # Safety
-/// `name` NULL or a C string.
-pub unsafe extern "C" fn code_lang_from_name(name: *const c_char) -> c_int {
-    if name.is_null() {
-        return LANG_NONE;
-    }
-    lang_from_name(CStr::from_ptr(name).to_bytes())
+pub fn code_lang_from_name(name: &[u8]) -> c_int {
+    lang_from_name(name)
 }
 
 /// Language of the interpreter of a #! line
@@ -161,17 +173,10 @@ fn lang_of_interpreter(first: &[u8]) -> c_int {
     }
 }
 
-/// Same, then the #! line of text when the name says nothing
-///
-/// # Safety
-/// `name` NULL or a C string; `text` NULL or len bytes (len < 0: a C
-/// string).
-pub unsafe extern "C" fn code_lang_detect(name: *const c_char, text: *const c_char, len: isize) -> c_int {
+/// Same, then the #! line of text (None: none) when the name says nothing
+pub fn code_lang_detect(name: &[u8], text: Option<&[u8]>) -> c_int {
     let lang = code_lang_from_name(name);
-    if lang != LANG_NONE || text.is_null() {
-        return lang;
-    }
-    let text: &[u8] = if len < 0 { CStr::from_ptr(text).to_bytes() } else { std::slice::from_raw_parts(text.cast(), len as usize) };
+    let Some(text) = text.filter(|_| lang == LANG_NONE) else { return lang };
     if text.len() < 3 || text[0] != b'#' || text[1] != b'!' {
         return LANG_NONE;
     }
@@ -184,7 +189,7 @@ pub unsafe extern "C" fn code_lang_detect(name: *const c_char, text: *const c_ch
 
 /// Languages whose files see each other's symbols: C, C++ and
 /// Objective-C share CODE_LANG_C
-pub extern "C" fn code_lang_family(lang: c_int) -> c_int {
+pub fn code_lang_family(lang: c_int) -> c_int {
     if lang == LANG_CPP || lang == LANG_OBJC {
         LANG_C
     } else {
@@ -193,7 +198,7 @@ pub extern "C" fn code_lang_family(lang: c_int) -> c_int {
 }
 
 /// Short name for messages ("C", "Python"...)
-pub extern "C" fn code_lang_name(lang: c_int) -> *const c_char {
+pub fn code_lang_name(lang: c_int) -> &'static CStr {
     let name: &'static CStr = match lang {
         LANG_C => c"C",
         LANG_CPP => c"C++",
@@ -223,38 +228,37 @@ pub extern "C" fn code_lang_name(lang: c_int) -> *const c_char {
         LANG_LATEX => c"LaTeX",
         _ => c"text",
     };
-    name.as_ptr()
+    name
 }
 
 /// "function", "macro", "field"...
-pub extern "C" fn code_symbol_kind_name(kind: c_int) -> *const c_char {
+pub fn code_symbol_kind_name(kind: c_int) -> &'static CStr {
     match kind {
-        0 => ctr_static("symbol kind", "function"),
-        1 => ctr_static("symbol kind", "method"),
-        2 => ctr_static("symbol kind", "macro"),
-        3 => ctr_static("symbol kind", "type"),
-        4 => ctr_static("symbol kind", "class"),
-        5 => ctr_static("symbol kind", "variable"),
-        6 => ctr_static("symbol kind", "constant"),
-        7 => ctr_static("symbol kind", "field"),
-        8 => ctr_static("symbol kind", "module"),
-        9 => ctr_static("symbol kind", "target"),
-        10 => ctr_static("symbol kind", "label"),
-        11 => ctr_static("symbol kind", "bibliography entry"),
-        _ => ctr_static("symbol kind", "symbol"),
+        0 => ctr_static_cstr("symbol kind", "function"),
+        1 => ctr_static_cstr("symbol kind", "method"),
+        2 => ctr_static_cstr("symbol kind", "macro"),
+        3 => ctr_static_cstr("symbol kind", "type"),
+        4 => ctr_static_cstr("symbol kind", "class"),
+        5 => ctr_static_cstr("symbol kind", "variable"),
+        6 => ctr_static_cstr("symbol kind", "constant"),
+        7 => ctr_static_cstr("symbol kind", "field"),
+        8 => ctr_static_cstr("symbol kind", "module"),
+        9 => ctr_static_cstr("symbol kind", "target"),
+        10 => ctr_static_cstr("symbol kind", "label"),
+        11 => ctr_static_cstr("symbol kind", "bibliography entry"),
+        _ => ctr_static_cstr("symbol kind", "symbol"),
     }
 }
 
 /// kind is in the set kinds (a mask of CODE_SYM_KIND_BIT(); 0: every kind)
-pub extern "C" fn code_symbol_kind_in(kind: c_int, kinds: c_uint) -> Gboolean {
+pub fn code_symbol_kind_in(kind: c_int, kinds: c_uint) -> bool {
     // as the C shift on x86: the count taken modulo 32
-    (kinds == 0 || kinds & 1u32.wrapping_shl(kind as u32) != 0) as Gboolean
+    kinds == 0 || kinds & 1u32.wrapping_shl(kind as u32) != 0
 }
 
 /// TRUE when c can be part of an identifier in lang
-pub extern "C" fn code_is_word_char(lang: c_int, c: u32) -> Gboolean {
-    // SAFETY: a plain function of a code point
-    let word = if c == u32::from(b'_') || unsafe { g_unichar_isalnum(c) } != 0 {
+pub fn code_is_word_char(lang: c_int, c: u32) -> bool {
+    if c == u32::from(b'_') || glib::unichar_isalnum(c) {
         true
     } else if c == u32::from(b'$') {
         lang == LANG_JS
@@ -264,12 +268,11 @@ pub extern "C" fn code_is_word_char(lang: c_int, c: u32) -> Gboolean {
         lang == LANG_LATEX // \label{sec:intro}
     } else {
         false
-    };
-    word as Gboolean
+    }
 }
 
 fn word_char(lang: c_int, c: u32) -> bool {
-    code_is_word_char(lang, c) != 0
+    code_is_word_char(lang, c)
 }
 
 fn ascii_word_byte(lang: c_int, b: u8) -> bool {
@@ -278,8 +281,7 @@ fn ascii_word_byte(lang: c_int, b: u8) -> bool {
 
 /// The character at i of line (lim its end), as g_utf8_get_char_validated()
 fn char_at(line: &[u8], i: usize, lim: usize) -> u32 {
-    // SAFETY: lim - i bytes from i are in line
-    unsafe { g_utf8_get_char_validated(line.as_ptr().add(i).cast(), (lim - i) as isize) }
+    glib::utf8_get_char_validated(&line[i..lim])
 }
 
 /// g_utf8_find_prev_char(): the start of the character before p
@@ -350,94 +352,24 @@ fn word_at(line: &[u8], index: usize, lang: c_int) -> Option<(usize, usize)> {
     Some((s, e))
 }
 
-/// The identifier at byte index in line (or ending just before it)
-///
-/// # Safety
-/// `line` NULL or len bytes (len < 0: a C string); `start`, `end` NULL or
-/// valid.
-pub unsafe extern "C" fn code_word_at(line: *const c_char, len: isize, index: c_int, lang: c_int, start: *mut c_int, end: *mut c_int) -> Gboolean {
-    if line.is_null() {
-        return 0;
-    }
-    let line: &[u8] = if len < 0 { CStr::from_ptr(line).to_bytes() } else { std::slice::from_raw_parts(line.cast(), len as usize) };
+/// The identifier at byte index in line (or ending just before it): its
+/// byte range
+pub fn code_word_at(line: &[u8], index: c_int, lang: c_int) -> Option<(c_int, c_int)> {
     if index < 0 || index as usize > line.len() {
-        return 0;
+        return None;
     }
-    let Some((s, e)) = word_at(line, index as usize, lang) else { return 0 };
-    if !start.is_null() {
-        *start = s as c_int;
-    }
-    if !end.is_null() {
-        *end = e as c_int;
-    }
-    1
+    let (s, e) = word_at(line, index as usize, lang)?;
+    Some((s as c_int, e as c_int))
 }
 
-/// TRUE when text contains word as a whole identifier
-///
-/// # Safety
-/// `text` NULL or len bytes; `word` NULL or a C string.
-pub unsafe extern "C" fn code_text_has_word(text: *const c_char, len: usize, word: *const c_char, lang: c_int) -> Gboolean {
-    let word = if word.is_null() { &b""[..] } else { CStr::from_ptr(word).to_bytes() };
-    if text.is_null() || word.is_empty() || word.len() > len {
-        return 0;
+/// Whether text contains word as a whole identifier
+pub fn code_text_has_word(text: &[u8], word: &[u8], lang: c_int) -> bool {
+    let len = text.len();
+    if word.is_empty() || word.len() > len {
+        return false;
     }
-    let text = std::slice::from_raw_parts(text.cast::<u8>(), len);
     let w = word.len();
-    let found = (0..=len - w).any(|i| {
+    (0..=len - w).any(|i| {
         text[i..i + w] == *word && (i == 0 || !ascii_word_byte(lang, text[i - 1])) && (i + w == len || !ascii_word_byte(lang, text[i + w]))
-    });
-    found as Gboolean
-}
-
-/// # Safety
-/// `name` NULL or name_len bytes (or a shorter C string); `line_text` NULL
-/// or line_len bytes (or a shorter C string).
-pub unsafe extern "C" fn code_symbol_new(name: *const c_char, name_len: usize, kind: c_int, declaration: Gboolean, line: c_int, column: c_int, line_text: *const c_char, line_len: usize) -> *mut CodeSymbol {
-    let raw = if line_text.is_null() { Vec::new() } else { glib::take(g_strndup(line_text, line_len)).unwrap_or_default() };
-    let mut raw = glib::make_valid(&raw);
-    // Tabs and trailing CR would show as odd characters in a one-line message
-    for b in raw.iter_mut() {
-        if *b == b'\t' || *b == b'\r' {
-            *b = b' ';
-        }
-    }
-    let sym = glib::g_malloc0(std::mem::size_of::<CodeSymbol>()).cast::<CodeSymbol>();
-    *sym = CodeSymbol {
-        name: g_strndup(name, name_len),
-        kind,
-        declaration,
-        line,
-        column,
-        text: glib::strdup(strip(&raw)),
-        signature: null_mut(),
-    };
-    sym
-}
-
-unsafe fn dup(s: *const c_char) -> *mut c_char {
-    if s.is_null() {
-        null_mut()
-    } else {
-        glib::strdup(CStr::from_ptr(s).to_bytes())
-    }
-}
-
-/// # Safety
-/// `sym` NULL or a CodeSymbol.
-pub unsafe extern "C" fn code_symbol_copy(sym: *const CodeSymbol) -> *mut CodeSymbol {
-    let Some(s) = sym.as_ref() else { return null_mut() };
-    let c = glib::g_malloc0(std::mem::size_of::<CodeSymbol>()).cast::<CodeSymbol>();
-    *c = CodeSymbol { name: dup(s.name), text: dup(s.text), signature: dup(s.signature), ..*s };
-    c
-}
-
-/// # Safety
-/// `sym` NULL or a CodeSymbol, not used afterwards.
-pub unsafe extern "C" fn code_symbol_free(sym: *mut CodeSymbol) {
-    let Some(s) = sym.as_ref() else { return };
-    glib::g_free(s.name.cast());
-    glib::g_free(s.text.cast());
-    glib::g_free(s.signature.cast());
-    glib::g_free(sym.cast());
+    })
 }

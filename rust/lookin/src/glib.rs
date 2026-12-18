@@ -351,6 +351,22 @@ pub struct GPtrArray {
 
 pub type GDestroyNotify = unsafe extern "C" fn(*mut c_void);
 
+/// A Rust value boxed for a C container (a GPtrArray item...), freed by
+/// box_free::<T>()
+pub fn box_into_ptr<T>(v: T) -> *mut c_void {
+    Box::into_raw(Box::new(v)).cast()
+}
+
+/// The GDestroyNotify of box_into_ptr::<T>()
+///
+/// # Safety
+/// `p` is NULL or from box_into_ptr::<T>(), not used afterwards.
+pub unsafe extern "C" fn box_free<T>(p: *mut c_void) {
+    if !p.is_null() {
+        drop(Box::from_raw(p.cast::<T>()));
+    }
+}
+
 extern "C" {
     pub fn g_ptr_array_new_with_free_func(free: Option<GDestroyNotify>) -> *mut GPtrArray;
     pub fn g_ptr_array_add(array: *mut GPtrArray, data: *mut c_void);
@@ -1519,6 +1535,19 @@ pub fn unichar_iswide(c: u32) -> bool {
 pub fn unichar_iszerowidth(c: u32) -> bool {
     // SAFETY: a plain call
     unsafe { ::glib::ffi::g_unichar_iszerowidth(c) != 0 }
+}
+
+/// g_unichar_isalnum(): a letter or a digit (the general categories L* and N*)
+pub fn unichar_isalnum(c: u32) -> bool {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_isalnum(c) != 0 }
+}
+
+/// g_utf8_get_char_validated() of the start of s (its length the maximum):
+/// (gunichar)-1 for an invalid sequence, -2 for an incomplete one
+pub fn utf8_get_char_validated(s: &[u8]) -> u32 {
+    // SAFETY: s holds s.len() bytes, the most read
+    unsafe { ::glib::ffi::g_utf8_get_char_validated(s.as_ptr().cast(), s.len() as isize) }
 }
 
 extern "C" {

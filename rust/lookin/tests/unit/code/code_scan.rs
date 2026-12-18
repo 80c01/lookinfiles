@@ -2,13 +2,12 @@
 //! the cursor, and the symbol scanners of the built-in code index.
 
 use crate::support::code_types::*;
-use crate::support::{borrowed, cstr, owned, Suite};
+use crate::support::{cstr, owned, Suite};
 use lookin::code::code_scan::{
     code_scan_call_at, code_scan_doc_comment, code_scan_local_definition, code_scan_parameter_range, code_scan_text,
 };
 use lookin::code::code_symbol::{
-    code_lang_detect, code_lang_family, code_lang_from_name, code_symbol_copy, code_symbol_free, code_symbol_kind_name,
-    code_symbol_new, code_text_has_word, code_word_at,
+    code_lang_detect, code_lang_family, code_lang_from_name, code_symbol_kind_name, code_text_has_word, code_word_at,
 };
 use lookin::glib::{ptr_array_items, GPtrArray};
 use std::ffi::c_int;
@@ -72,16 +71,15 @@ fn scan(text: &str, lang: c_int, only: Option<&str>) -> String {
         if !s.is_empty() {
             s.push(' ');
         }
-        // SAFETY: a CodeSymbol; a static kind name
-        unsafe {
-            s.push_str(&format!(
-                "{}:{}@{}{}",
-                borrowed(code_symbol_kind_name((*sym).kind)).unwrap(),
-                borrowed((*sym).name).unwrap(),
-                (*sym).line + 1,
-                if (*sym).declaration != 0 { "!" } else { "" }
-            ));
-        }
+        // SAFETY: a CodeSymbol of the array
+        let sym = unsafe { &*sym };
+        s.push_str(&format!(
+            "{}:{}@{}{}",
+            code_symbol_kind_name(sym.kind).to_str().unwrap(),
+            sym.name.to_str().unwrap(),
+            sym.line + 1,
+            if sym.declaration { "!" } else { "" }
+        ));
     }
     unref(syms);
     s
@@ -93,19 +91,13 @@ fn assert_scan(text: &str, lang: c_int, expected: &str) {
 }
 
 fn from_name(name: &str) -> c_int {
-    let n = cstr(name);
-    // SAFETY: a C string
-    unsafe { code_lang_from_name(n.as_ptr()) }
+    code_lang_from_name(name.as_bytes())
 }
 
-/// code_lang_detect(name, text, len): text holds len bytes (-1: up to its
-/// NUL)
+/// code_lang_detect(name, text): the len bytes of text (-1: up to a NUL)
 fn detect(name: &str, text: &[u8], len: isize) -> c_int {
-    let n = cstr(name);
-    let mut t = text.to_vec();
-    t.push(0);
-    // SAFETY: a C string; text NUL-terminated, len bytes or -1
-    unsafe { code_lang_detect(n.as_ptr(), t.as_ptr().cast(), len) }
+    let t = if len < 0 { lookin::glib::until_nul(text) } else { &text[..len as usize] };
+    code_lang_detect(name.as_bytes(), Some(t))
 }
 
 fn lang() {
@@ -136,34 +128,21 @@ fn lang() {
 /// Symbols made: the line trimmed, tabs and CR made spaces, valid UTF-8
 fn symbol() {
     let line = b"\tint\tfoo(void);\r\x0b";
-    // SAFETY: the name holds 7 bytes, the line its length; the symbols
-    // (the layout of code_symbol.rs) freed once
-    unsafe {
-        let sym: *mut CodeSymbol =
-            code_symbol_new(b"foo\0bar".as_ptr().cast(), 7, CODE_SYM_FUNCTION, 1, 3, 4, line.as_ptr().cast(), line.len()).cast();
-        assert_eq!(borrowed((*sym).name), Some("foo"));
-        assert_eq!(borrowed((*sym).text), Some("int foo(void); \x0b"));
-        assert_ne!((*sym).declaration, 0);
-        (*sym).signature = glib::ffi::g_strdup(c"(void)".as_ptr());
-        let copy: *mut CodeSymbol = code_symbol_copy(sym.cast()).cast();
-        assert_eq!(borrowed((*copy).signature), Some("(void)"));
-        assert_eq!((*copy).line, 3);
-        code_symbol_free(copy.cast());
-        code_symbol_free(sym.cast());
-        let sym: *mut CodeSymbol =
-            code_symbol_new(c"x".as_ptr(), 1, CODE_SYM_VARIABLE, 0, 0, 0, b"a \xff b\0".as_ptr().cast(), 6).cast();
-        assert_eq!(borrowed((*sym).text), Some("a \u{fffd} b"));
-        code_symbol_free(sym.cast());
-        assert!(code_symbol_copy(null()).is_null());
-    }
+    let mut sym = CodeSymbol::new(b"foo\0bar", CODE_SYM_FUNCTION, true, 3, 4, line);
+    assert_eq!(sym.name.to_str(), Ok("foo"));
+    assert_eq!(sym.text.to_str(), Ok("int foo(void); \x0b"));
+    assert!(sym.declaration);
+    sym.signature = Some(c"(void)".into());
+    let copy = sym.clone();
+    assert_eq!(copy.signature.as_deref(), Some(c"(void)"));
+    assert_eq!(copy.line, 3);
+    let sym = CodeSymbol::new(b"x", CODE_SYM_VARIABLE, false, 0, 0, b"a \xff b\0");
+    assert_eq!(sym.text.to_str(), Ok("a \u{fffd} b"));
 }
 
 /// code_word_at(line, -1, index, lang): Some((start, end)) when on a word
 fn word(line: &str, index: c_int, lang: c_int) -> Option<(c_int, c_int)> {
-    let l = cstr(line);
-    let (mut s, mut e) = (0, 0);
-    // SAFETY: a C string, two ints
-    (unsafe { code_word_at(l.as_ptr(), -1, index, lang, &mut s, &mut e) } != 0).then_some((s, e))
+    code_word_at(line.as_bytes(), index, lang)
 }
 
 fn word_at() {
@@ -185,10 +164,7 @@ fn word_at() {
 }
 
 fn has(text: &str, len: usize, w: &str) -> bool {
-    let t = cstr(text);
-    let w = cstr(w);
-    // SAFETY: text holds len bytes; a C string
-    unsafe { code_text_has_word(t.as_ptr(), len, w.as_ptr(), CODE_LANG_C) != 0 }
+    code_text_has_word(&text.as_bytes()[..len], w.as_bytes(), CODE_LANG_C)
 }
 
 fn has_word() {
@@ -288,10 +264,9 @@ fn symbol_text() {
     assert_eq!(symbols(syms).len(), 1);
     let sym = symbols(syms)[0];
     // SAFETY: a CodeSymbol of the array
-    unsafe {
-        assert_eq!(borrowed((*sym).text), Some("static   int add(int a);"));
-        assert_eq!((*sym).column, 14);
-    }
+    let sym = unsafe { &*sym };
+    assert_eq!(sym.text.to_str(), Ok("static   int add(int a);"));
+    assert_eq!(sym.column, 14);
     unref(syms);
 }
 

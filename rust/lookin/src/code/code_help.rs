@@ -379,7 +379,10 @@ unsafe extern "C" fn on_found(_app: *mut AppData, tab: *mut EditorTab, m: *const
             return;
         }
         let sym = &*(*m).symbol;
-        let sig = if !sym.signature.is_null() { bytes(sym.signature).to_vec() } else { clean_declaration(bytes(sym.text)) };
+        let sig = match &sym.signature {
+            Some(s) => s.as_bytes().to_vec(),
+            None => clean_declaration(sym.text.as_bytes()),
+        };
         let sig_c = cstring(sig.clone());
         let (mut s, mut e) = (-1, -1);
         code_scan_parameter_range(sig_c.as_ptr(), h.argument, &mut s, &mut e);
@@ -419,19 +422,18 @@ unsafe extern "C" fn on_found(_app: *mut AppData, tab: *mut EditorTab, m: *const
     // Like VS Code: the declaration, its documentation, then what and where
     let sym = &*(*m).symbol;
     let mut md = b"```\n".to_vec();
-    if !sym.signature.is_null() {
-        md.extend_from_slice(bytes(sym.signature));
-    } else {
-        md.extend_from_slice(&clean_declaration(bytes(sym.text)));
+    match &sym.signature {
+        Some(s) => md.extend_from_slice(s.as_bytes()),
+        None => md.extend_from_slice(&clean_declaration(sym.text.as_bytes())),
     }
     md.extend_from_slice(b"\n```\n\n");
     if !doc.is_null() {
         append_escaped(&mut md, bytes(doc));
         md.extend_from_slice(b"\n\n");
     }
-    let kind_name = code_symbol_kind_name(sym.kind);
+    let kind_name = code_symbol_kind_name(sym.kind).as_ptr();
     // TRANSLATORS: %s is a symbol kind, e.g. "function"
-    let what = if sym.declaration != FALSE {
+    let what = if sym.declaration {
         gffi::g_strdup_printf(tr_static("%s declaration"), kind_name)
     } else {
         gffi::g_strdup(kind_name)
@@ -499,8 +501,8 @@ unsafe fn request_help(hp: *mut CodeHelp, it: &gtk::GtkTextIter, kind: CardKind)
     }
     let line = gtk::gtk_text_iter_get_slice(&s, &e);
     let (mut ws, mut we) = (0, 0);
-    let lang = code_lang_from_name((*(*hp).tab).path);
-    if code_word_at(line, -1, gtk::gtk_text_iter_get_line_index(it), lang, &mut ws, &mut we) == FALSE {
+    let lang = code_lang_from_name(crate::glib::cstr((*(*hp).tab).path).unwrap_or_default());
+    if !code_word_at(crate::glib::cstr(line).unwrap_or_default(), gtk::gtk_text_iter_get_line_index(it), lang).map(|(s, e)| { ws = s; we = e; }).is_some() {
         gffi::g_free(line.cast());
         if !diagnostics.is_null() {
             // Only a problem here (punctuation, end of line)
@@ -601,7 +603,7 @@ unsafe fn request_signature(hp: *mut CodeHelp, explicit: bool) {
     let line = gtk::gtk_text_iter_get_slice(&s, &e);
     let index = gtk::gtk_text_iter_get_line_index(&it);
     let (mut ns, mut ne, mut arg) = (0, 0, 0);
-    let lang = code_lang_from_name((*tab).path);
+    let lang = code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default());
     if code_scan_call_at(line, -1, index, lang, &mut ns, &mut ne, &mut arg) == FALSE {
         gffi::g_free(line.cast());
         hide_kind(hp, CardKind::Signature);

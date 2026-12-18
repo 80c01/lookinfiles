@@ -102,7 +102,7 @@ pub unsafe extern "C" fn lsp_edit_buffer_identifiers(text: *const c_char, len: u
     let t = std::slice::from_raw_parts(text as *const u8, len);
     let prefix = cstr(prefix).unwrap_or_default();
     let pfx_low = prefix.to_ascii_lowercase();
-    let word_char = |b: u8| code_is_word_char(lang, b as u32) != 0;
+    let word_char = |b: u8| code_is_word_char(lang, b as u32);
     let mut seen: HashSet<&[u8]> = HashSet::new();
     // (rank, word): 0 exact-case prefix, 1 any-case prefix, 2 substring
     let mut hits: Vec<(c_int, &[u8])> = Vec::new();

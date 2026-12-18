@@ -68,7 +68,7 @@ pub unsafe extern "C" fn fold_style_for_name(name: *const c_char) -> c_int {
             return STYLE_BRACES;
         }
     }
-    match code_lang_from_name(name) {
+    match code_lang_from_name(crate::glib::cstr(name).unwrap_or_default()) {
         LANG_C | LANG_CPP | LANG_JAVA | LANG_CSHARP | LANG_JS | LANG_GO | LANG_RUST | LANG_OBJC | LANG_PHP | LANG_KOTLIN | LANG_SWIFT | LANG_SCALA | LANG_DART => STYLE_BRACES,
         LANG_PERL | LANG_R | LANG_TCL => STYLE_BRACES_HASH,
         LANG_LATEX => STYLE_LATEX,

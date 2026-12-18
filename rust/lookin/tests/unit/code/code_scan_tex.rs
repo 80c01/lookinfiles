@@ -50,7 +50,7 @@ fn symbols(text: &[u8], only: Option<&str>) -> String {
                     CODE_SYM_TYPE => "env",
                     _ => "other",
                 };
-                format!("{kind}:{}@{}:{}", borrowed(s.name).unwrap(), s.line + 1, s.column)
+                format!("{kind}:{}@{}:{}", s.name.to_str().unwrap(), s.line + 1, s.column)
             })
             .collect();
         unref(syms);
@@ -196,10 +196,7 @@ fn through_code_scan() {
         assert_eq!((*syms).len, 1);
         unref(syms);
         // \ref{sec:x}: the label is the word under the cursor
-        let (mut s, mut e) = (0, 0);
-        assert_ne!(code_word_at(c"see \\ref{sec:x-y}.".as_ptr(), -1, 11, LANG_LATEX, &mut s, &mut e), 0);
-        assert_eq!(s, 9);
-        assert_eq!(e, 16);
+        assert_eq!(code_word_at(b"see \\ref{sec:x-y}.", 11, LANG_LATEX), Some((9, 16)));
         // The comment above a definition
         let doc = "% The real numbers\n%% (blackboard bold)\n\\newcommand{\\R}{\\mathbb{R}}\n";
         let comment = owned(code_scan_doc_comment(doc.as_ptr().cast(), doc.len(), LANG_LATEX, 2)).expect("a comment");

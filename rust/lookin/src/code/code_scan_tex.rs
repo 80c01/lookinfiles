@@ -3,7 +3,7 @@
 use crate::glib::{self, cstr, cstring, GPtrArray};
 use std::ffi::{c_char, c_int, c_void};
 use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_entry_new, code_outline_heading_new};
-use crate::code::code_symbol::{code_symbol_free, code_symbol_new};
+use crate::code::code_symbol::CodeSymbol;
 
 /// The longest argument read ({title}, {key}): an unclosed brace stops there
 const GROUP_MAX: usize = 4096;
@@ -192,7 +192,7 @@ impl Scan<'_> {
         let column = (start - place.line_start) as c_int;
         if !self.symbols.is_null() {
             let line_text = &self.t[place.line_start..le];
-            glib::g_ptr_array_add(self.symbols, code_symbol_new(name.as_ptr().cast(), name.len(), kind, 0, place.line, column, line_text.as_ptr().cast(), line_text.len()).cast());
+            glib::g_ptr_array_add(self.symbols, glib::box_into_ptr(CodeSymbol::new(&name, kind, false, place.line, column, &line_text)));
         }
         if !self.outline.is_null() {
             let valid = cstring(&glib::make_valid(name));
@@ -423,7 +423,7 @@ unsafe fn text<'a>(text: *const c_char, len: usize) -> &'a [u8] {
 }
 
 unsafe extern "C" fn symbol_free(p: *mut c_void) {
-    code_symbol_free(p.cast());
+    glib::box_free::<CodeSymbol>(p);
 }
 
 /// # Safety

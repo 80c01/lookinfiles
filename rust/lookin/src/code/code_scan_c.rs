@@ -3,7 +3,7 @@
 //! literals, preprocessor lines, braces and statements, without a real
 //! parser. Only the first branch of #if / #else is read.
 
-use super::code_symbol::{code_symbol_new, code_text_has_word};
+use super::code_symbol::{code_text_has_word, CodeSymbol};
 use crate::glib::{self, GPtrArray};
 use std::ffi::{c_char, c_int, CStr};
 
@@ -131,8 +131,8 @@ impl CScan<'_> {
         let end = self.text[start..].iter().position(|&c| c == b'\n').map_or(self.text.len(), |p| start + p);
         // SAFETY: the name and its line are in text; out is a GPtrArray
         unsafe {
-            let sym = code_symbol_new(name.as_ptr().cast(), n, kind, decl as c_int, line as c_int, (off - start) as c_int, self.text[start..].as_ptr().cast(), end - start);
-            glib::g_ptr_array_add(self.out, sym.cast());
+            let sym = CodeSymbol::new(name, kind, decl, line as c_int, (off - start) as c_int, &self.text[start..end]);
+            glib::g_ptr_array_add(self.out, glib::box_into_ptr(sym));
         }
     }
 
@@ -1026,7 +1026,7 @@ pub unsafe extern "C" fn code_scan_c(text: *const c_char, len: usize, lang: c_in
     if text.is_null() || out.is_null() {
         return;
     }
-    if !only_name.is_null() && code_text_has_word(text, len, only_name, lang) == 0 {
+    if !only_name.is_null() && !code_text_has_word(std::slice::from_raw_parts(text.cast(), len), glib::cstr(only_name).unwrap_or_default(), lang) {
         return;
     }
     let text = std::slice::from_raw_parts(text.cast::<u8>(), len);

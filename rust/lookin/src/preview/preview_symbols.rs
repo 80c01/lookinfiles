@@ -49,9 +49,9 @@ unsafe extern "C" fn scan_thread(task: *mut gio::GTask, _source: *mut gobject::G
     let mut i = 0;
     while i < (*syms).len && gio::g_cancellable_is_cancelled(cancellable) == 0 {
         let s = *(*syms).pdata.add(i as usize) as *const CodeSymbol;
-        let e = code_outline_entry_new((*s).name, (*s).signature, std::ptr::null(), (*s).kind,
+        let e = code_outline_entry_new((*s).name.as_ptr(), (*s).signature.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), std::ptr::null(), (*s).kind,
                                        (*s).line + sd.first_line, (*s).column) as *mut CodeOutlineEntry;
-        (*e).declaration = (*s).declaration;
+        (*e).declaration = (*s).declaration as crate::glib::Gboolean;
         glib::g_ptr_array_add(entries.cast(), e.cast());
         i += 1;
     }
@@ -83,7 +83,7 @@ pub unsafe extern "C" fn preview_symbols_start(app: *mut AppData, name: *const c
     if app.is_null() || (*app).preview_cancellable.is_null() || text.is_null() {
         return;
     }
-    let lang = code_lang_detect(name, text, -1);
+    let lang = code_lang_detect(crate::glib::cstr(name).unwrap_or_default(), crate::glib::cstr(text));
     if code_scan_supported(lang) == 0 {
         return;
     }

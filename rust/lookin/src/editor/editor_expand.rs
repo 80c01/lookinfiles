@@ -187,7 +187,7 @@ unsafe fn builtin_ranges(tab: *mut EditorTab, at: c_int) -> Vec<Span> {
     let text = gtk::gtk_text_buffer_get_text((*tab).buffer, &s, &e, TRUE);
     let byte = glib::g_utf8_offset_to_pointer(text, at as _).offset_from(text) as usize;
     let len = CStr::from_ptr(text).to_bytes().len();
-    let bytes = selection_ranges_compute(text, len, byte, code_lang_from_name((*tab).path));
+    let bytes = selection_ranges_compute(text, len, byte, code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()));
     let out = spans_of_bytes(text, array_items::<SelectionRange>(bytes));
     glib::g_array_unref(bytes.cast());
     glib::g_free(text.cast());

@@ -5,7 +5,7 @@ use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 use crate::code::code_scan_c::code_scan_c;
-use crate::code::code_symbol::{code_is_word_char, code_symbol_free, code_symbol_new, code_text_has_word};
+use crate::code::code_symbol::{code_is_word_char, code_text_has_word, CodeSymbol};
 
 extern "C" {
     fn g_regex_new(pattern: *const c_char, compile: c_int, matching: c_int, error: *mut *mut c_void) -> *mut c_void;
@@ -195,7 +195,7 @@ fn match_name(re: *mut c_void, line: &[u8]) -> Option<(c_int, c_int)> {
 }
 
 fn is_word_char(lang: c_int, c: u8) -> bool {
-    code_is_word_char(lang, c as u32) != 0
+    code_is_word_char(lang, c as u32)
 }
 
 pub extern "C" fn code_scan_supported(lang: c_int) -> Gboolean {
@@ -230,8 +230,8 @@ fn add(sink: &Sink, line: &[u8], line_no: c_int, s: usize, e: usize, kind: c_int
     }
     // SAFETY: pointers into line with their lengths
     unsafe {
-        let sym = code_symbol_new(line[s..].as_ptr().cast(), e - s, kind, decl as Gboolean, line_no, s as c_int, line.as_ptr().cast(), line.len());
-        glib::g_ptr_array_add(sink.out, sym.cast());
+        let sym = CodeSymbol::new(&line[s..e], kind, decl, line_no, s as c_int, line);
+        glib::g_ptr_array_add(sink.out, glib::box_into_ptr(sym));
     }
 }
 
@@ -419,7 +419,7 @@ fn scan_lines(text: &[u8], lang: c_int, sink: &Sink) {
 }
 
 unsafe extern "C" fn symbol_free(p: *mut c_void) {
-    code_symbol_free(p.cast());
+    glib::box_free::<CodeSymbol>(p);
 }
 
 /// # Safety
@@ -429,7 +429,7 @@ pub unsafe extern "C" fn code_scan_text(text: *const c_char, len: usize, lang: c
     if text.is_null() || code_scan_supported(lang) == 0 {
         return out;
     }
-    if !only_name.is_null() && code_text_has_word(text, len, only_name, lang) == 0 {
+    if !only_name.is_null() && !code_text_has_word(std::slice::from_raw_parts(text.cast(), len), glib::cstr(only_name).unwrap_or_default(), lang) {
         return out;
     }
     match lang {

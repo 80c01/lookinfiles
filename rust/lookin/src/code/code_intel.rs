@@ -179,7 +179,7 @@ unsafe fn tab_lang(tab: *mut EditorTab) -> c_int {
     if tab.is_null() || (*tab).path.is_null() || (*tab).mode == MODE_ORGMODE {
         return LANG_NONE;
     }
-    code_lang_from_name((*tab).path)
+    code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default())
 }
 
 /// The path of lsp.ini (app_config_path()/lsp.ini)

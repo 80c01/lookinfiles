@@ -92,7 +92,7 @@ unsafe fn start_index_lookup(app: *mut AppData, tab: *mut EditorTab, name: *cons
         serial: next_refs_serial(),
         name: gffi::g_strdup(name),
         origin: gffi::g_canonicalize_filename((*tab).path, null()),
-        lang: code_lang_from_name((*tab).path),
+        lang: code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()),
         texts: gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free),
                                            Some(gffi::g_free)),
         root: null_mut(),
@@ -290,16 +290,15 @@ pub unsafe extern "C" fn code_refs_find(app: *mut AppData, tab: *mut EditorTab, 
         gtk::gtk_text_iter_forward_to_line_end(&mut e);
     }
     let line = gtk::gtk_text_iter_get_slice(&s, &e);
-    let (mut ws, mut we) = (0, 0);
-    if code_word_at(line, -1, gtk::gtk_text_iter_get_line_index(&it), code_lang_from_name((*tab).path), &mut ws, &mut we)
-       == FALSE
-    {
+    let lang = code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default());
+    let found = code_word_at(crate::glib::cstr(line).unwrap_or_default(), gtk::gtk_text_iter_get_line_index(&it), lang);
+    let Some((ws, we)) = found else {
         gffi::g_free(line.cast());
         if let Some(m) = message {
             m(tab, tr_static("No identifier under the cursor"));
         }
         return FALSE;
-    }
+    };
     let name = gffi::g_strndup(line.add(ws as usize), (we - ws) as usize);
     gffi::g_free(line.cast());
     if let Some(m) = message {

@@ -142,8 +142,8 @@ unsafe extern "C" fn scan_thread(task: *mut gio::GTask, _source: *mut gobject::G
         let syms: *mut gffi::GPtrArray = code_scan_text(r.text, len, r.lang, null()).cast();
         for i in 0..(*syms).len as usize {
             let s = &*(*(*syms).pdata.add(i) as *const CodeSymbol);
-            let e: *mut CodeOutlineEntry = code_outline_entry_new(s.name, s.signature, null(), s.kind, s.line, s.column);
-            (*e).declaration = s.declaration;
+            let e: *mut CodeOutlineEntry = code_outline_entry_new(s.name.as_ptr(), s.signature.as_ref().map_or(null(), |c| c.as_ptr()), null(), s.kind, s.line, s.column);
+            (*e).declaration = s.declaration as Gboolean;
             gffi::g_ptr_array_add(entries, e.cast());
         }
         gffi::g_ptr_array_unref(syms);
@@ -177,7 +177,7 @@ unsafe fn start_scan(r: *mut Request, check_tab: bool) {
     gtk::gtk_text_buffer_get_bounds(buffer, &mut s, &mut e);
     (*r).text = gtk::gtk_text_buffer_get_text(buffer, &s, &e, TRUE);
     (*r).markdown = is_markdown((*r).tab);
-    (*r).lang = if (*r).markdown { LANG_NONE } else { code_lang_from_name((*(*r).tab).path) };
+    (*r).lang = if (*r).markdown { LANG_NONE } else { code_lang_from_name(crate::glib::cstr((*(*r).tab).path).unwrap_or_default()) };
     let task = gio::g_task_new(null_mut(), null_mut(), Some(on_scanned), null_mut());
     gio::g_task_set_task_data(task, r.cast(), Some(request_unref_notify));
     gio::g_task_run_in_thread(task, Some(scan_thread));

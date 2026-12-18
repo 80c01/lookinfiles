@@ -308,8 +308,8 @@ unsafe extern "C" fn on_worker_done(_src: *mut gobject::GObject, res: *mut gio::
         for i in 0..(*j.matches).len as usize {
             let m = &*(*(*j.matches).pdata.add(i) as *const CodeMatch);
             let s = &*m.symbol;
-            let detail = if s.declaration != FALSE { tr_static("declaration") } else { s.signature as *const c_char };
-            add_row(p, s.name, detail, code_symbol_kind_name(s.kind), m.path, s.line, s.column);
+            let detail = if s.declaration { tr_static("declaration") } else { s.signature.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()) };
+            add_row(p, s.name.as_ptr(), detail, code_symbol_kind_name(s.kind).as_ptr(), m.path, s.line, s.column);
         }
     }
     code_kind_drop_set_counts(p.kinds, j.counts.as_ptr());
@@ -402,7 +402,7 @@ unsafe extern "C" fn on_lsp_symbols(app: *mut AppData, tab: *mut EditorTab, symb
     let mut more = false;
     for &s in syms {
         let s = &*s;
-        if code_symbol_kind_in(s.kind, kinds) == FALSE {
+        if !code_symbol_kind_in(s.kind, kinds) {
             continue;
         }
         if taken == MAX_RESULTS {
@@ -424,7 +424,7 @@ unsafe extern "C" fn on_lsp_symbols(app: *mut AppData, tab: *mut EditorTab, symb
         } else {
             gffi::g_strdup(s.detail)
         };
-        add_row(p, s.name, detail, code_symbol_kind_name(s.kind), path, s.line, s.column);
+        add_row(p, s.name, detail, code_symbol_kind_name(s.kind).as_ptr(), path, s.line, s.column);
         gffi::g_free(detail.cast());
     }
     let srv = code_intel_server_label(app, tab);
@@ -610,7 +610,7 @@ pub unsafe extern "C" fn code_workspace_symbols_show(app: *mut AppData, tab: *mu
         app,
         tab,
         root,
-        lang: if !tab.is_null() && !(*tab).path.is_null() { code_lang_from_name((*tab).path) } else { LANG_NONE },
+        lang: if !tab.is_null() && !(*tab).path.is_null() { code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()) } else { LANG_NONE },
         dialog: null_mut(),
         entry: null_mut(),
         kinds: null_mut(),

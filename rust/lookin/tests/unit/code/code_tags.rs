@@ -4,7 +4,7 @@
 use crate::support::code_types::*;
 use crate::support::{borrowed, cstr, set_contents, skip, tmp_dir, Suite};
 use lookin::code::code_index::code_index_find;
-use lookin::code::code_symbol::{code_symbol_free, LANG_C};
+use lookin::code::code_symbol::LANG_C;
 use lookin::code::code_tags::{CodeTagsIndex, code_tags_index_free, code_tags_index_lookup, code_tags_index_new, code_tags_program, code_tags_index_search, code_tags_index_stats, code_tags_index_update, code_tags_parse_line};
 use lookin::glib::{ptr_array_items, GPtrArray};
 use std::ffi::{c_char, CString};
@@ -28,7 +28,7 @@ fn parse(line: &str, path: &mut *mut c_char) -> *mut CodeSymbol {
 
 fn free_sym(s: *mut CodeSymbol) {
     // SAFETY: a symbol handed over
-    unsafe { code_symbol_free(s.cast()) };
+    unsafe { lookin::glib::box_free::<CodeSymbol>(s.cast()) };
 }
 
 fn free_path(path: &mut *mut c_char) {
@@ -57,13 +57,13 @@ fn parse_function() {
     // SAFETY: a symbol handed over
     let sy = unsafe { &*sym };
     assert_eq!(s(path), Some("/p/src/a.c"));
-    assert_eq!(s(sy.name), Some("append"));
+    assert_eq!(sy.name.to_str().ok(), Some("append"));
     assert_eq!(sy.kind, CODE_SYM_FUNCTION);
-    assert_eq!(sy.declaration, 0);
+    assert!(!sy.declaration);
     assert_eq!(sy.line, 37);
     assert_eq!(sy.column, 12);
-    assert_eq!(s(sy.text), Some("static void append(JumpList* list, gint line) {"));
-    assert_eq!(s(sy.signature), Some("void append(JumpList * list,gint line)"));
+    assert_eq!(sy.text.to_str().ok(), Some("static void append(JumpList* list, gint line) {"));
+    assert_eq!(sy.signature.as_deref().and_then(|c| c.to_str().ok()), Some("void append(JumpList * list,gint line)"));
     free_sym(sym);
     free_path(&mut path);
 }
@@ -77,7 +77,7 @@ fn parse_kinds() {
     // SAFETY: a symbol handed over
     unsafe {
         assert_eq!((*sym).kind, CODE_SYM_FUNCTION);
-        assert_ne!((*sym).declaration, 0);
+        assert!((*sym).declaration);
     }
     free_sym(sym);
     free_path(&mut path);
@@ -93,8 +93,8 @@ fn parse_kinds() {
     // SAFETY: a symbol handed over
     let sy = unsafe { &*sym };
     assert_eq!(sy.kind, CODE_SYM_FIELD);
-    assert_eq!(s(sy.text), Some("GArray* items;  /* list */"));
-    assert_eq!(s(sy.signature), Some("GArray * items"));
+    assert_eq!(sy.text.to_str().ok(), Some("GArray* items;  /* list */"));
+    assert_eq!(sy.signature.as_deref().and_then(|c| c.to_str().ok()), Some("GArray * items"));
     assert_eq!(sy.column, 12);
     free_sym(sym);
     free_path(&mut path);
@@ -168,7 +168,7 @@ fn index() {
         let r = lookup(idx, "verbose");
         let v = hits(r);
         assert_eq!(v.len(), 1);
-        assert_ne!((*v[0].symbol).declaration, 0);
+        assert!((*v[0].symbol).declaration);
         unref(r);
         let r = search(idx, "TOT", CODE_SYM_KINDS_ALL, 10);
         assert_eq!(hits(r).len(), 2);
@@ -177,7 +177,7 @@ fn index() {
         let r = search(idx, "", kind_bit(CODE_SYM_VARIABLE), 10);
         let v = hits(r);
         assert_eq!(v.len(), 1);
-        assert_eq!(s((*v[0].symbol).name), Some("verbose"));
+        assert_eq!((*v[0].symbol).name.to_str().ok(), Some("verbose"));
         unref(r);
         assert!(cache.exists());
 
@@ -212,7 +212,7 @@ fn index() {
         let ms: Vec<&CodeMatch> = ptr_array_items::<CodeMatch>(m).iter().map(|&x| &*x).collect();
         assert_eq!(ms.len(), 2);
         assert_eq!(s(ms[0].path), a.to_str());
-        assert_eq!((*ms[0].symbol).declaration, 0);
+        assert!(!(*ms[0].symbol).declaration);
         unref(m);
         let texts = glib::ffi::g_hash_table_new(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal));
         glib::ffi::g_hash_table_insert(texts, a_c.as_ptr() as *mut _, c"\n\nint total(int n) { return 0; }\n".as_ptr() as *mut _);

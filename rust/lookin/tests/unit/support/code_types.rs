@@ -42,17 +42,7 @@ pub const fn kind_bit(kind: c_int) -> c_uint {
     1 << kind
 }
 
-/// CodeSymbol (code/code_symbol.rs)
-#[repr(C)]
-pub struct CodeSymbol {
-    pub name: *mut c_char,
-    pub kind: c_int,
-    pub declaration: c_int,
-    pub line: c_int,
-    pub column: c_int,
-    pub text: *mut c_char,
-    pub signature: *mut c_char,
-}
+pub use lookin::code::code_symbol::CodeSymbol;
 
 /// CodeMatch (code/code_index.rs)
 #[repr(C)]

@@ -162,14 +162,13 @@ pub unsafe extern "C" fn code_goto_implementation(app: *mut AppData, tab: *mut E
         gtk::gtk_text_iter_forward_to_line_end(&mut e);
     }
     let line = gtk::gtk_text_iter_get_slice(&s, &e);
-    let (mut ws, mut we) = (0, 0);
-    let found = code_word_at(line, -1, gtk::gtk_text_iter_get_line_index(&it), code_lang_from_name((*tab).path), &mut ws,
-                             &mut we);
-    if found == FALSE {
+    let lang = code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default());
+    let found = code_word_at(crate::glib::cstr(line).unwrap_or_default(), gtk::gtk_text_iter_get_line_index(&it), lang);
+    let Some((ws, we)) = found else {
         gffi::g_free(line.cast());
         tell(message, tab, tr_static("No identifier under the cursor"));
         return TRUE;
-    }
+    };
     let type_ = type_definition != FALSE;
     let provider: &CStr = if type_ { c"typeDefinitionProvider" } else { c"implementationProvider" };
     if code_intel_provides(app, tab, CODE_INTEL_START, provider.as_ptr()) == FALSE {

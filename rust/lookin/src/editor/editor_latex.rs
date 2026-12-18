@@ -64,7 +64,7 @@ static LAST_ENV: std::sync::Mutex<Option<CString>> = std::sync::Mutex::new(None)
 static LAST_COMMAND: std::sync::Mutex<Option<CString>> = std::sync::Mutex::new(None);
 
 unsafe fn is_latex(tab: *mut EditorTab) -> bool {
-    if tab.is_null() || (*tab).path.is_null() || code_lang_from_name((*tab).path) != LANG_LATEX {
+    if tab.is_null() || (*tab).path.is_null() || code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()) != LANG_LATEX {
         return false;
     }
     let dot = libc::strrchr((*tab).path, b'.' as c_int);

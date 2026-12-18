@@ -205,7 +205,7 @@ pub unsafe extern "C" fn lsp_language_id(path: *const c_char) -> *const c_char {
         c"ruby", c"makefile", c"objective-c", c"php", c"perl", c"kotlin", c"swift", c"scala", c"dart", c"haskell",
         c"elixir", c"erlang", c"julia", c"r", c"tcl", c"latex",
     ];
-    IDS.get(code_lang_from_name(path) as usize).unwrap_or(&c"plaintext").as_ptr()
+    IDS.get(code_lang_from_name(crate::glib::cstr(path).unwrap_or_default()) as usize).unwrap_or(&c"plaintext").as_ptr()
 }
 
 /// # Safety

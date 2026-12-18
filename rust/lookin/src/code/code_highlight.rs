@@ -104,7 +104,7 @@ unsafe fn ensure_tag(buf: *mut gtk::GtkTextBuffer) {
 /// Every whole word equal to word
 unsafe fn highlight_words(h: &mut Highlight, word: *const c_char) {
     let buf = (*h.tab).buffer;
-    let lang = code_lang_from_name((*h.tab).path);
+    let lang = code_lang_from_name(crate::glib::cstr((*h.tab).path).unwrap_or_default());
     ensure_tag(buf);
     let mut from: gtk::GtkTextIter = std::mem::zeroed();
     let mut ms: gtk::GtkTextIter = std::mem::zeroed();
@@ -115,9 +115,9 @@ unsafe fn highlight_words(h: &mut Highlight, word: *const c_char) {
     {
         let mut before = ms;
         let start_ok = gtk::gtk_text_iter_backward_char(&mut before) == FALSE
-                       || code_is_word_char(lang, gtk::gtk_text_iter_get_char(&before)) == FALSE;
+                       || !code_is_word_char(lang, gtk::gtk_text_iter_get_char(&before));
         let end_ok =
-            gtk::gtk_text_iter_is_end(&me) != FALSE || code_is_word_char(lang, gtk::gtk_text_iter_get_char(&me)) == FALSE;
+            gtk::gtk_text_iter_is_end(&me) != FALSE || !code_is_word_char(lang, gtk::gtk_text_iter_get_char(&me));
         if start_ok && end_ok {
             gtk::gtk_text_buffer_apply_tag_by_name(buf, HIGHLIGHT_TAG.as_ptr(), &ms, &me);
             h.shown = true;
@@ -215,10 +215,9 @@ unsafe extern "C" fn on_timer(data: *mut c_void) -> Gboolean {
             gtk::gtk_text_iter_forward_to_line_end(&mut e);
         }
         let text = gtk::gtk_text_iter_get_slice(&s, &e);
-        if code_word_at(text, -1, gtk::gtk_text_iter_get_line_index(&it), code_lang_from_name((*h.tab).path), &mut ws,
-                        &mut we)
-           != FALSE
-        {
+        let lang = code_lang_from_name(crate::glib::cstr((*h.tab).path).unwrap_or_default());
+        if let Some((s, e)) = code_word_at(crate::glib::cstr(text).unwrap_or_default(), gtk::gtk_text_iter_get_line_index(&it), lang) {
+            (ws, we) = (s, e);
             word = gffi::g_strndup(text.add(ws as usize), (we - ws) as usize);
         }
         gffi::g_free(text.cast());

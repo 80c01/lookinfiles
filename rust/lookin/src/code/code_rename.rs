@@ -254,8 +254,8 @@ pub unsafe extern "C" fn code_rename_start(app: *mut AppData, tab: *mut EditorTa
 
     let line_str = code_edits_line((*tab).buffer, line);
     let (mut ws, mut we) = (0, 0);
-    let lang = code_lang_from_name((*tab).path);
-    let word = if code_word_at(line_str, -1, col, lang, &mut ws, &mut we) != FALSE {
+    let lang = code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default());
+    let word = if code_word_at(crate::glib::cstr(line_str).unwrap_or_default(), col, lang).map(|(s, e)| { ws = s; we = e; }).is_some() {
         gffi::g_strndup(line_str.add(ws as usize), (we - ws) as usize)
     } else {
         null_mut()

@@ -218,7 +218,7 @@ unsafe extern "C" fn on_found(_a: *mut AppData, t: *mut EditorTab, m: *const loo
     if !m.is_null() {
         log_rooted(borrowed((*m).path).unwrap());
         let s = (*m).symbol;
-        log_push(&format!(":{} {} decl {}", (*s).line, borrowed((*s).name).unwrap(), (*s).declaration));
+        log_push(&format!(":{} {} decl {}", (*s).line, (*s).name.to_str().unwrap(), (*s).declaration as i32));
     } else {
         log_push("nothing");
     }

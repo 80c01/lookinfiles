@@ -691,7 +691,7 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
     } else if d.level > 0 {
         None
     } else {
-        let kind = if (*p).sort == BY_LINE { code_symbol_kind_name(d.kind) } else { std::ptr::null() };
+        let kind = if (*p).sort == BY_LINE { code_symbol_kind_name(d.kind).as_ptr() } else { std::ptr::null() };
         let extra = if d.declaration { tr_static("declaration") } else { d.detail as *const c_char };
         let text = |s: *const c_char| CStr::from_ptr(s).to_bytes().to_vec();
         match (kind.is_null(), extra.is_null()) {

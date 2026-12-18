@@ -241,12 +241,12 @@ unsafe fn current_prefix(tab: *mut EditorTab, out_line: &mut c_int, out_start_co
     let mut ls = cur;
     gtk::gtk_text_iter_set_line_offset(&mut ls, 0);
     let text = gtk::gtk_text_iter_get_slice(&ls, &cur);
-    let mut lang = if !(*tab).path.is_null() { code_lang_from_name((*tab).path) } else { LANG_C };
+    let mut lang = if !(*tab).path.is_null() { code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()) } else { LANG_C };
     if lang == LANG_NONE {
         lang = LANG_C;
     }
     let mut start = col;
-    while start > 0 && code_is_word_char(lang, u32::from(*text.add(start as usize - 1) as u8)) != FALSE {
+    while start > 0 && code_is_word_char(lang, u32::from(*text.add(start as usize - 1) as u8)) {
         start -= 1;
     }
     let pfx = gffi::g_strndup(text.add(start as usize), (col - start) as usize);
@@ -560,7 +560,7 @@ unsafe fn show_buffer_fallback(ccp: *mut CodeComplete, prefix: *const c_char) {
     let mut e: gtk::GtkTextIter = std::mem::zeroed();
     gtk::gtk_text_buffer_get_bounds(buf, &mut s, &mut e);
     let text = gtk::gtk_text_buffer_get_text(buf, &s, &e, TRUE);
-    let mut lang = if !(*cc.tab).path.is_null() { code_lang_from_name((*cc.tab).path) } else { LANG_C };
+    let mut lang = if !(*cc.tab).path.is_null() { code_lang_from_name(crate::glib::cstr((*cc.tab).path).unwrap_or_default()) } else { LANG_C };
     if lang == LANG_NONE {
         lang = LANG_C;
     }
