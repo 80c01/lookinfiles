@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the Parquet fixtures of tests/test_parquet_view.c (needs pyarrow).
+"""Write the Parquet fixtures of rust/lookin/tests/unit/formats/parquet_view.rs (needs pyarrow).
 
 Run from the repository root: python3 tests/fixtures/parquet/make_fixtures.py
 The files are committed; run this again only to change them."""
