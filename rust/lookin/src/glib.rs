@@ -1157,6 +1157,111 @@ pub fn bytes_new_nul(data: &[u8]) -> *mut c_void {
     }
 }
 
+// --- A safe GMarkup parse ---
+
+/// What a markup handler asks after an element
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkupFlow {
+    /// Go on parsing
+    Go,
+    /// Stop here: the parse ends without an error
+    Stop,
+}
+
+/// The callbacks of a GMarkup parse (names as written: "w:p")
+pub trait MarkupHandler {
+    /// An element starts, with its (name, value) attributes
+    fn start(&mut self, _name: &[u8], _attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
+        MarkupFlow::Go
+    }
+    /// An element ends
+    fn end(&mut self, _name: &[u8]) -> MarkupFlow {
+        MarkupFlow::Go
+    }
+    /// Text inside `element` (the innermost open one, "" at the top)
+    fn text(&mut self, _text: &[u8], _element: &[u8]) {}
+}
+
+/// The handler of a parse, behind a thin pointer
+struct MarkupData<'a> {
+    handler: &'a mut dyn MarkupHandler,
+}
+
+fn markup_stop_quark() -> u32 {
+    extern "C" {
+        fn g_quark_from_static_string(s: *const c_char) -> u32;
+    }
+    // SAFETY: a static string
+    unsafe { g_quark_from_static_string(c"lookin-markup-stop".as_ptr()) }
+}
+
+/// # Safety
+/// `error` is a GError location of GMarkup.
+unsafe fn markup_stop(flow: MarkupFlow, error: *mut *mut c_void) {
+    extern "C" {
+        fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: std::ffi::c_int, message: *const c_char);
+    }
+    if flow == MarkupFlow::Stop {
+        g_set_error_literal(error, markup_stop_quark(), 0, c"stop".as_ptr());
+    }
+}
+
+unsafe extern "C" fn markup_start(_: *mut c_void, name: *const c_char, names: *mut *const c_char, values: *mut *const c_char, data: *mut c_void, error: *mut *mut c_void) {
+    // SAFETY: GMarkup gives a C string, NULL-ended arrays of as many C
+    // strings, and the MarkupData of markup_parse()
+    let mut attrs = Vec::new();
+    let mut i = 0;
+    while !(*names.add(i)).is_null() {
+        attrs.push((CStr::from_ptr(*names.add(i)).to_bytes(), CStr::from_ptr(*values.add(i)).to_bytes()));
+        i += 1;
+    }
+    let d = &mut *data.cast::<MarkupData>();
+    markup_stop(d.handler.start(CStr::from_ptr(name).to_bytes(), &attrs), error);
+}
+
+unsafe extern "C" fn markup_end(_: *mut c_void, name: *const c_char, data: *mut c_void, error: *mut *mut c_void) {
+    // SAFETY: as markup_start()
+    let d = &mut *data.cast::<MarkupData>();
+    markup_stop(d.handler.end(CStr::from_ptr(name).to_bytes()), error);
+}
+
+unsafe extern "C" fn markup_text(ctx: *mut c_void, text: *const c_char, len: usize, data: *mut c_void, _: *mut *mut c_void) {
+    extern "C" {
+        fn g_markup_parse_context_get_element(ctx: *mut c_void) -> *const c_char;
+    }
+    // SAFETY: GMarkup gives len bytes of text and its context; the
+    // MarkupData of markup_parse()
+    let text = if len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
+    let element = cstr(g_markup_parse_context_get_element(ctx)).unwrap_or_default();
+    let d = &mut *data.cast::<MarkupData>();
+    d.handler.text(text, element);
+}
+
+static MARKUP_PARSER: GMarkupParser = GMarkupParser { start_element: Some(markup_start), end_element: Some(markup_end), text: Some(markup_text), ..GMarkupParser::NONE };
+
+/// Parses markup (GMarkupParseFlags in flags) through a handler: Ok(true)
+/// when it went to the end, Ok(false) when the handler stopped it
+pub fn markup_parse(xml: &[u8], flags: std::ffi::c_int, handler: &mut dyn MarkupHandler) -> Result<bool, ::glib::Error> {
+    use ::glib::translate::from_glib_full;
+    let mut data = MarkupData { handler };
+    let mut err: *mut c_void = std::ptr::null_mut();
+    // SAFETY: the parser's callbacks take the MarkupData given, alive for
+    // the parse; xml holds xml.len() bytes; the error is ours
+    unsafe {
+        let ctx = g_markup_parse_context_new(&MARKUP_PARSER, flags, (&mut data as *mut MarkupData).cast(), std::ptr::null_mut());
+        let ok = g_markup_parse_context_parse(ctx, xml.as_ptr().cast(), xml.len() as isize, &mut err) != 0 && g_markup_parse_context_end_parse(ctx, &mut err) != 0;
+        g_markup_parse_context_free(ctx);
+        if ok {
+            return Ok(true);
+        }
+        let err: ::glib::Error = from_glib_full(err.cast::<::glib::ffi::GError>());
+        if ::glib::translate::IntoGlib::into_glib(err.domain()) == markup_stop_quark() {
+            return Ok(false);
+        }
+        Err(err)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

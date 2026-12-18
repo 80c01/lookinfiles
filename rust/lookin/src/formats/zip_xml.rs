@@ -3,7 +3,8 @@
 use crate::glib::{self, cstr, cstring, g_markup_parse_context_end_parse, g_markup_parse_context_free, g_markup_parse_context_new, g_markup_parse_context_parse, Gboolean, GHashTable, GMarkupParser};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
-use crate::formats::zip_reader::{zip_reader_has, zip_reader_read};
+use crate::formats::zip_reader::{zip_reader_has, zip_reader_read, ZipReader};
+use std::collections::HashMap;
 
 /// GError (the public part of its structure)
 #[repr(C)]
@@ -20,7 +21,6 @@ extern "C" {
     fn g_propagate_error(dest: *mut *mut c_void, src: *mut c_void);
     fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
     fn g_bytes_unref(bytes: *mut c_void);
-    fn g_uri_unescape_string(escaped: *const c_char, illegal: *const c_char) -> *mut c_char;
 }
 
 pub extern "C" fn zip_xml_stop_quark() -> u32 {
@@ -118,9 +118,30 @@ fn resolve(base_dir: &[u8], target: &[u8]) -> Vec<u8> {
     }
     let out = stack.join(&b'/');
     // %20 and other escapes in targets
-    let c = cstring(&out);
-    // SAFETY: a C string; GLib returns a new string or NULL
-    unsafe { glib::take(g_uri_unescape_string(c.as_ptr(), std::ptr::null())) }.unwrap_or(out)
+    uri_unescape(&out).unwrap_or(out)
+}
+
+/// g_uri_unescape_string() with no illegal character: None for a bad
+/// escape or an escaped NUL
+fn uri_unescape(s: &[u8]) -> Option<Vec<u8>> {
+    let hex = |c: Option<&u8>| c.and_then(|&c| (c as char).to_digit(16));
+    let mut out = Vec::with_capacity(s.len());
+    let mut i = 0;
+    while i < s.len() {
+        if s[i] == b'%' {
+            let (Some(hi), Some(lo)) = (hex(s.get(i + 1)), hex(s.get(i + 2))) else { return None };
+            let c = (hi * 16 + lo) as u8;
+            if c == 0 {
+                return None;
+            }
+            out.push(c);
+            i += 3;
+        } else {
+            out.push(s[i]);
+            i += 1;
+        }
+    }
+    Some(out)
 }
 
 /// # Safety
@@ -175,4 +196,66 @@ pub unsafe extern "C" fn zip_xml_relationships(zip: *mut c_void, part: *const c_
     let mut data = RelsData { rels, dir };
     zip_xml_parse(zip, cstring(&rels_part).as_ptr(), 4 * 1024 * 1024, 1, &RELS_PARSER, (&mut data as *mut RelsData).cast(), null_mut());
     rels
+}
+
+// --- The safe interface ---
+
+/// The local part of an element or attribute name ("w:p" -> "p")
+pub fn xml_local(name: &[u8]) -> &[u8] {
+    local(name)
+}
+
+/// The value of the attribute whose local name is want
+pub fn xml_attr<'a>(attrs: &[(&'a [u8], &'a [u8])], want: &[u8]) -> Option<&'a [u8]> {
+    attrs.iter().find(|(n, _)| local(n) == want).map(|&(_, v)| v)
+}
+
+/// A target relative to a directory of the archive, "." and ".." resolved
+/// and %-escapes decoded
+pub fn xml_resolve(base_dir: &[u8], target: &[u8]) -> Vec<u8> {
+    resolve(base_dir, target)
+}
+
+/// The directory of a part ("" at the top)
+pub fn xml_dirname(part: &[u8]) -> &[u8] {
+    dirname(part)
+}
+
+/// Parses an XML part of an archive (a UTF-8 BOM skipped) through a
+/// handler: Ok(false) when the part is optional and absent
+pub fn zip_xml_read(zip: &ZipReader, part: &[u8], max_size: usize, optional: bool, handler: &mut dyn glib::MarkupHandler) -> Result<bool, ::glib::Error> {
+    if optional && !zip.has(part) {
+        return Ok(false);
+    }
+    let data = zip.read(part, max_size)?;
+    let xml = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&data);
+    glib::markup_parse(xml, 0, handler)?;
+    Ok(true)
+}
+
+/// The relationships of a part (its _rels/<file>.rels): Id -> target part,
+/// the external ones left out
+pub fn zip_xml_rels(zip: &ZipReader, part: &[u8]) -> HashMap<Vec<u8>, Vec<u8>> {
+    struct Rels<'a> {
+        rels: HashMap<Vec<u8>, Vec<u8>>,
+        dir: &'a [u8],
+    }
+    impl glib::MarkupHandler for Rels<'_> {
+        fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> glib::MarkupFlow {
+            if local(name) == b"Relationship" {
+                if let (Some(id), Some(target)) = (xml_attr(attrs, b"Id"), xml_attr(attrs, b"Target")) {
+                    if xml_attr(attrs, b"TargetMode") != Some(b"External") {
+                        self.rels.insert(id.to_vec(), resolve(self.dir, target));
+                    }
+                }
+            }
+            glib::MarkupFlow::Go
+        }
+    }
+    let dir = dirname(part);
+    let file = &part[dir.len() + !dir.is_empty() as usize..];
+    let rels_part = if dir.is_empty() { [b"_rels/", file, b".rels"].concat() } else { [dir, b"/_rels/", file, b".rels"].concat() };
+    let mut r = Rels { rels: HashMap::new(), dir };
+    let _ = zip_xml_read(zip, &rels_part, 4 * 1024 * 1024, true, &mut r);
+    r.rels
 }
