@@ -349,7 +349,8 @@ pub(super) unsafe fn build_manpage(input: &PreviewInput, _cancellable: *mut c_vo
     };
     let doc = pd::preview_doc_new();
     pd::set_monospace(doc);
-    if man_view::man_view_append(doc, text, len) == 0 {
+    let text = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast(), len) };
+    if !man_view::man_view_append(&mut pd::DocWriter::from_raw(doc), text) {
         pd::preview_doc_free(doc);
         set_error(error, IO_ERROR_INVALID_DATA, tr("not a manual page").as_ptr());
         return null_mut();

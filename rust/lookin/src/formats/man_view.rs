@@ -1,9 +1,11 @@
 //! Manual page formatting (formats/man_view.rs)
 
-use crate::preview::preview_doc::{self as pd, PreviewDoc};
+#![forbid(unsafe_code)]
+
+use crate::preview::preview_doc::{self as pd, DocWriter, OwnedDoc};
 use crate::gettext::tr;
-use crate::glib::{self, cstr, cstring, strdup, Gboolean};
-use std::ffi::{c_char, c_int};
+use crate::glib;
+use std::ffi::c_int;
 
 /// Special characters: \(xx and \[name]
 const SPECIALS: &[(&[u8], &str)] = &[
@@ -42,7 +44,7 @@ fn find(s: &[u8], from: usize, c: u8) -> Option<usize> {
 }
 
 struct Man {
-    doc: *mut PreviewDoc,
+    doc: OwnedDoc,
     /// Current inline font, and the one before it (\fP)
     font: Font,
     prev_font: Font,
@@ -68,32 +70,27 @@ struct Man {
 }
 
 impl Man {
-    fn new(doc: *mut PreviewDoc) -> Self {
-        Man { doc, font: Font::R, prev_font: Font::R, font_start: 0, par_start: -1, par_indent: 0, base: 0, body: 0, nofill: false, tag_next: false, in_table: false, need_space: false, any: false, after_heading: false }
+    fn new() -> Self {
+        Man { doc: OwnedDoc::new(), font: Font::R, prev_font: Font::R, font_start: 0, par_start: -1, par_indent: 0, base: 0, body: 0, nofill: false, tag_next: false, in_table: false, need_space: false, any: false, after_heading: false }
     }
 
-    fn offset(&self) -> c_int {
-        // SAFETY: our document
-        unsafe { pd::preview_doc_offset(self.doc) }
+    fn offset(&mut self) -> c_int {
+        self.doc.writer().offset()
     }
 
-    fn append(&self, text: &[u8]) {
-        // SAFETY: our document
-        unsafe { pd::append(self.doc, text) }
+    fn append(&mut self, text: &[u8]) {
+        self.doc.writer().append(text)
     }
 
-    fn append_style(&self, style: c_int, text: &[u8]) {
-        let t = cstring(text);
-        // SAFETY: our document and a C string
-        unsafe { pd::preview_doc_append(self.doc, style, t.as_ptr()) }
+    fn append_style(&mut self, style: c_int, text: &[u8]) {
+        self.doc.writer().append_styled(style, text)
     }
 
     fn set_font(&mut self, font: Font) {
         let now = self.offset();
         if self.font != Font::R && now > self.font_start {
             let style = if self.font == Font::B { pd::STYLE_BOLD } else { pd::STYLE_ITALIC };
-            // SAFETY: our document
-            unsafe { pd::preview_doc_add_span(self.doc, self.font_start, now, style) }
+            self.doc.writer().add_span(self.font_start, now, style);
         }
         self.prev_font = self.font;
         self.font = font;
@@ -108,8 +105,8 @@ impl Man {
         self.set_font(Font::R);
         self.append(b"\n");
         let level = self.par_indent.clamp(0, INDENTS.len() as c_int - 1);
-        // SAFETY: our document
-        unsafe { pd::preview_doc_add_span(self.doc, self.par_start, self.offset(), INDENTS[level as usize]) }
+        let end = self.offset();
+        self.doc.writer().add_span(self.par_start, end, INDENTS[level as usize]);
         self.par_start = -1;
         self.need_space = false;
     }
@@ -119,8 +116,7 @@ impl Man {
         if self.after_heading {
             return;
         }
-        // SAFETY: our document, not changed while t is read
-        let t = unsafe { pd::text(self.doc) };
+        let t = self.doc.text();
         if !t.is_empty() && !t.ends_with(b"\n\n") {
             self.append(b"\n");
         }
@@ -289,7 +285,7 @@ impl Man {
 
     fn heading(&mut self, text: &[u8], sub: bool) {
         self.blank_line();
-        let plain = plain(text);
+        let plain = man_view_plain(text);
         if sub {
             self.append(b"   ");
         }
@@ -324,16 +320,16 @@ impl Man {
         match name {
             b"TH" | b"Dt" => {
                 // Title line: NAME(section) ... NAME(section)
-                let title = arg(0).map(plain).unwrap_or_default();
+                let title = arg(0).map(man_view_plain).unwrap_or_default();
                 let section = if arg(0).is_some() { arg(1).unwrap_or_default() } else { b"" };
                 self.append_style(pd::STYLE_TITLE, &[&title[..], b"(", section, b")"].concat());
                 if let Some(manual) = arg(4).filter(|m| !m.is_empty()) {
-                    self.append_style(pd::STYLE_DIM, &[&b"   "[..], &plain(manual)].concat());
+                    self.append_style(pd::STYLE_DIM, &[&b"   "[..], &man_view_plain(manual)].concat());
                 }
                 self.append(b"\n");
                 if let Some(date) = arg(2).filter(|d| !d.is_empty()) {
-                    let date = plain(date);
-                    let source = arg(3).map(plain).unwrap_or_default();
+                    let date = man_view_plain(date);
+                    let source = arg(3).map(man_view_plain).unwrap_or_default();
                     let sep: &[u8] = if source.is_empty() { b"" } else { " · ".as_bytes() };
                     self.append_style(pd::STYLE_DIM, &[&source[..], sep, &date, b"\n"].concat());
                 }
@@ -482,18 +478,13 @@ fn split_args(s: &[u8]) -> Vec<Vec<u8>> {
     args
 }
 
-/// man_view_plain(): the text of a line, up to a NUL as C copied it
-fn plain(line: &[u8]) -> Vec<u8> {
-    // SAFETY: a document of our own, freed here
-    unsafe {
-        let doc = pd::preview_doc_new();
-        let mut m = Man::new(doc);
-        m.emit(line);
-        let t = pd::text(doc);
-        let out = t[..t.iter().position(|&c| c == 0).unwrap_or(t.len())].to_vec();
-        pd::preview_doc_free(doc);
-        out
-    }
+/// The text of a line, its escapes resolved (up to a NUL, as C copied it)
+pub fn man_view_plain(line: &[u8]) -> Vec<u8> {
+    let line = &line[..line.iter().position(|&c| c == 0).unwrap_or(line.len())];
+    let mut m = Man::new();
+    m.emit(line);
+    let t = m.doc.text();
+    t[..t.iter().position(|&c| c == 0).unwrap_or(t.len())].to_vec()
 }
 
 /// tbl options and format lines ("allbox;", "l l l.")
@@ -506,14 +497,12 @@ fn is_tbl_format(line: &[u8]) -> bool {
     format || first_semi_last
 }
 
-/// # Safety
-/// `doc` is a PreviewDoc; `text` holds len bytes.
-pub unsafe extern "C" fn man_view_append(doc: *mut PreviewDoc, text: *const c_char, len: usize) -> Gboolean {
-    let bytes: &[u8] = if text.is_null() || len == 0 { b"" } else { std::slice::from_raw_parts(text.cast(), len) };
+/// Writes a roff manual page; false (nothing written) when the text has no
+/// request
+pub fn man_view_append(doc: &mut DocWriter, bytes: &[u8]) -> bool {
     // g_strndup(): up to a NUL
     let bytes = &bytes[..bytes.iter().position(|&c| c == 0).unwrap_or(bytes.len())];
-    let body = pd::preview_doc_new();
-    let mut m = Man::new(body);
+    let mut m = Man::new();
     for raw in bytes.split(|&c| c == b'\n') {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
         let first = at(line, 0);
@@ -543,23 +532,15 @@ pub unsafe extern "C" fn man_view_append(doc: *mut PreviewDoc, text: *const c_ch
     }
     m.end_par();
     if !m.any {
-        pd::preview_doc_free(body);
-        return 0;
+        return false;
     }
     // Append the body to doc
-    let base = pd::preview_doc_offset(doc);
-    pd::append(doc, pd::text(body));
-    for s in pd::spans(body) {
-        pd::preview_doc_add_span(doc, base + s.start, base + s.end, s.style);
+    let base = doc.offset();
+    doc.append(m.doc.text());
+    for s in m.doc.spans() {
+        doc.add_span(base + s.start, base + s.end, s.style);
     }
-    pd::preview_doc_free(body);
-    1
-}
-
-/// # Safety
-/// `line` is NULL or a C string.
-pub unsafe extern "C" fn man_view_plain(line: *const c_char) -> *mut c_char {
-    strdup(&plain(cstr(line).unwrap_or_default()))
+    true
 }
 
 #[cfg(test)]

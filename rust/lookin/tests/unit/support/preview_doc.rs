@@ -133,3 +133,35 @@ impl Drop for Doc {
         unsafe { preview_doc_free(self.0) };
     }
 }
+
+/// Reading an OwnedDoc in tests: its text as &str, its styled runs
+pub trait DocRead {
+    /// Its text (UTF-8)
+    fn text_str(&self) -> &str;
+    /// Its spans
+    fn doc_spans(&self) -> &[PreviewSpan];
+
+    /// The text of the nth span of a style (None: not as many)
+    fn styled_text(&self, style: std::ffi::c_int, nth: usize) -> Option<String> {
+        let s = self.doc_spans().iter().filter(|s| s.style == style).nth(nth)?;
+        Some(self.text_str().chars().skip(s.start as usize).take((s.end - s.start) as usize).collect())
+    }
+
+    /// The text styled with style, joined by "|"
+    fn styled(&self, style: std::ffi::c_int) -> String {
+        let chars: Vec<char> = self.text_str().chars().collect();
+        let parts: Vec<String> =
+            self.doc_spans().iter().filter(|s| s.style == style).map(|s| chars[s.start as usize..s.end as usize].iter().collect()).collect();
+        parts.join("|")
+    }
+}
+
+impl DocRead for lookin::preview::preview_doc::OwnedDoc {
+    fn text_str(&self) -> &str {
+        std::str::from_utf8(self.text()).expect("UTF-8")
+    }
+
+    fn doc_spans(&self) -> &[PreviewSpan] {
+        self.spans()
+    }
+}
