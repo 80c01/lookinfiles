@@ -11,10 +11,9 @@ use crate::core::app_types::AppData;
 use crate::gettext::{ntr, tr, tr_static};
 use crate::git::git_code_view::{git_code_view_cancel, git_code_view_new, git_code_view_set_root, git_code_view_widget,
                                 GitCodeView};
-use crate::git::git_stats::{git_stats_free, git_stats_read, GitAuthorStats, GitStats};
+use crate::git::git_stats::{git_stats_read, GitStats};
 use crate::git::git_stats_charts::{git_stats_chart_new, git_stats_chart_set, GIT_CHART_CALENDAR, GIT_CHART_MONTHS,
                                    GIT_CHART_PUNCH};
-use crate::glib::ptr_array_items;
 use crate::theme::theme::theme_add_css;
 use crate::widgets::focus_route::focus_route_mark_focus;
 use gtk4::ffi as gtk;
@@ -48,8 +47,8 @@ pub struct GitStatsView {
     authors: *mut Widget,
     /// the Languages section
     code: *mut GitCodeView,
-    /// shown, or NULL
-    stats: *mut GitStats,
+    /// shown, or None
+    stats: Option<Box<GitStats>>,
     root: *mut c_char,
     cancellable: *mut gio::GCancellable,
     /// read when the view is shown
@@ -116,17 +115,12 @@ unsafe fn show_authors(v: &GitStatsView) {
         }
         gtk::gtk_grid_remove(v.authors.cast(), child);
     }
-    let s = v.stats;
-    if s.is_null() {
-        return;
-    }
-    let s = &*s;
-    let authors = ptr_array_items::<GitAuthorStats>(s.authors);
+    let Some(s) = v.stats.as_deref() else { return };
+    let authors = &s.authors;
     let shown = min(authors.len() as c_uint, AUTHORS_SHOWN);
-    for (i, &a) in authors.iter().take(shown as usize).enumerate() {
-        let a = &*a;
+    for (i, a) in authors.iter().take(shown as usize).enumerate() {
         let row = i as c_int;
-        let name = cell(v.authors, a.name, c"git-author", 0, row, false);
+        let name = cell(v.authors, a.name.as_ptr(), c"git-author", 0, row, false);
         gtk::gtk_label_set_ellipsize(name.cast(), pango::PANGO_ELLIPSIZE_END);
         gtk::gtk_label_set_max_width_chars(name.cast(), 32);
         let count = glib::g_strdup_printf(c"%u".as_ptr(), a.commits);
@@ -157,17 +151,14 @@ unsafe fn show_authors(v: &GitStatsView) {
 }
 
 /// Show stats (taken), the previous ones freed after the charts let go
-unsafe fn show_stats(v: &mut GitStatsView, stats: *mut GitStats) {
+unsafe fn show_stats(v: &mut GitStatsView, stats: Option<Box<GitStats>>) {
+    let shown = stats.as_deref().map_or(null(), |s| s as *const GitStats);
     for &chart in &v.charts {
-        git_stats_chart_set(chart, stats);
+        git_stats_chart_set(chart, shown);
     }
-    git_stats_free(v.stats);
     v.stats = stats;
     show_authors(v);
-    if stats.is_null() {
-        return;
-    }
-    let s = &*stats;
+    let Some(s) = v.stats.as_deref() else { return };
     if s.commits == 0 {
         gtk::gtk_label_set_text(v.summary.cast(), tr_static("No commits in this repository."));
         return;
@@ -176,7 +167,7 @@ unsafe fn show_stats(v: &mut GitStatsView, stats: *mut GitStats) {
     let last = month_of(s.last);
     let format = ntr("%u commit", "%u commits", s.commits as u64);
     let commits = glib::g_strdup_printf(format.as_ptr(), s.commits);
-    let n_authors = ptr_array_items::<GitAuthorStats>(s.authors).len() as c_uint;
+    let n_authors = s.authors.len() as c_uint;
     let format = ntr("%u author", "%u authors", n_authors as u64);
     let authors = glib::g_strdup_printf(format.as_ptr(), n_authors);
     // TRANSLATORS: summary of the Statistics view: "120 commits", "3 authors", first and last months
@@ -192,19 +183,19 @@ unsafe fn show_stats(v: &mut GitStatsView, stats: *mut GitStats) {
 
 struct ReadTask {
     root: *mut c_char,
-    stats: *mut GitStats,
+    stats: Option<GitStats>,
 }
 
 unsafe extern "C" fn read_task_free(data: *mut c_void) {
     let td = Box::from_raw(data as *mut ReadTask);
     glib::g_free(td.root.cast());
-    git_stats_free(td.stats);
 }
 
 unsafe extern "C" fn read_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                  cancellable: *mut gio::GCancellable) {
     let td = &mut *(data as *mut ReadTask);
-    td.stats = git_stats_read(td.root, cancellable.cast());
+    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+    td.stats = git_stats_read(crate::glib::cstr(td.root).unwrap_or_default(), cancel.as_ref());
     if gio::g_task_return_error_if_cancelled(task) != FALSE {
         return;
     }
@@ -220,21 +211,20 @@ unsafe extern "C" fn on_read_ready(_source: *mut gobject::GObject, res: *mut gio
     }
     let v = &mut *(data as *mut GitStatsView);
     let td = &mut *(gio::g_task_get_task_data(task) as *mut ReadTask);
-    if td.stats.is_null() {
-        show_stats(v, null_mut());
+    let Some(stats) = td.stats.take() else {
+        show_stats(v, None);
         gtk::gtk_label_set_text(v.summary.cast(), tr_static("The history of this repository cannot be read."));
         return;
-    }
-    let stats = std::mem::replace(&mut td.stats, null_mut());
-    show_stats(v, stats);
+    };
+    show_stats(v, Some(Box::new(stats)));
 }
 
 unsafe fn start_read(v: &mut GitStatsView) {
     cancel_read(v);
     v.stale = false;
     v.cancellable = gio::g_cancellable_new();
-    let td = Box::into_raw(Box::new(ReadTask { root: glib::g_strdup(v.root), stats: null_mut() }));
-    if v.stats.is_null() {
+    let td = Box::into_raw(Box::new(ReadTask { root: glib::g_strdup(v.root), stats: None }));
+    if v.stats.is_none() {
         gtk::gtk_label_set_text(v.summary.cast(), tr_static("Reading the history…"));
     }
     let task = gio::g_task_new(null_mut(), v.cancellable, Some(on_read_ready), (v as *mut GitStatsView).cast());
@@ -258,7 +248,7 @@ pub unsafe extern "C" fn git_stats_view_set_root(v: *mut GitStatsView, root: *co
         cancel_read(v);
         glib::g_free(v.root.cast());
         v.root = glib::g_strdup(root);
-        show_stats(v, null_mut());
+        show_stats(v, None);
         gtk::gtk_label_set_text(v.summary.cast(), c"".as_ptr());
     } else if reload == FALSE {
         return;
@@ -295,7 +285,7 @@ pub unsafe extern "C" fn git_stats_view_cancel(v: *mut GitStatsView) {
 unsafe extern "C" fn git_stats_view_free(data: *mut c_void) {
     let mut v = Box::from_raw(data as *mut GitStatsView);
     cancel_read(&mut v);
-    git_stats_free(v.stats);
+    v.stats = None;
     glib::g_free(v.root.cast());
 }
 
@@ -315,7 +305,7 @@ pub unsafe extern "C" fn git_stats_view_new(app: *mut AppData) -> *mut GitStatsV
     ensure_css();
     let v = Box::into_raw(Box::new(GitStatsView { _app: app, widget: null_mut(), summary: null_mut(),
                                                   charts: [null_mut(); 3], authors: null_mut(), code: null_mut(),
-                                                  stats: null_mut(), root: null_mut(), cancellable: null_mut(),
+                                                  stats: None, root: null_mut(), cancellable: null_mut(),
                                                   stale: false }));
     let vp: *mut c_void = v.cast();
     let v = &mut *v;

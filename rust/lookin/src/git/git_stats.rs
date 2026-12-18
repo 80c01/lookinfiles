@@ -1,34 +1,62 @@
 //! Statistics of the commits of a repository (git/git_stats.rs)
 
-use crate::glib::{self, cstr, strdup, GArray, GHashTable, GPtrArray};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use crate::git::git_lib::git_lib_open;
+use crate::glib;
+use gtk4::gio;
+use gtk4::prelude::CancellableExt;
+use std::collections::HashMap;
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::null_mut;
-use crate::git::git_lib::git_lib_open_raw;
 
 /// Commits looked at between two checks of the cancellable
 const CANCEL_STEP: u32 = 256;
 
-/// GitAuthorStats
-#[repr(C)]
+/// The commits of an author
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitAuthorStats {
-    pub name: *mut c_char,
+    /// Valid UTF-8, "?" for none
+    pub name: CString,
     pub commits: c_uint,
+    /// Unix times of the first and the last commit
     pub first: i64,
     pub last: i64,
 }
 
-/// GitStats
-#[repr(C)]
+/// The commits of a repository, counted in several ways
+#[derive(Clone, Debug)]
 pub struct GitStats {
     pub commits: c_uint,
+    /// Unix times of the first and the last commit
     pub first: i64,
     pub last: i64,
+    /// Commits by day of the week (0: Monday) and hour, local times
     pub punch: [[c_uint; 24]; 7],
+    /// The month of months[0] (year * 12 + month - 1)
     pub first_month: c_int,
-    pub months: *mut GArray,
-    pub days: *mut GHashTable,
-    pub authors: *mut GPtrArray,
-    pub by_author: *mut GHashTable,
+    /// Commits by month, from first_month on
+    pub months: Vec<c_uint>,
+    /// Commits by day (git_stats_day_of())
+    pub days: HashMap<c_int, c_uint>,
+    /// Most commits first after git_stats_finish()
+    pub authors: Vec<GitAuthorStats>,
+    /// Index in authors by name
+    by_author: HashMap<Vec<u8>, usize>,
+}
+
+impl Default for GitStats {
+    fn default() -> Self {
+        GitStats {
+            commits: 0,
+            first: 0,
+            last: 0,
+            punch: [[0; 24]; 7],
+            first_month: 0,
+            months: Vec::new(),
+            days: HashMap::new(),
+            authors: Vec::new(),
+            by_author: HashMap::new(),
+        }
+    }
 }
 
 // libgit2 (git2.h)
@@ -56,7 +84,6 @@ struct Signature {
 }
 
 extern "C" {
-    fn git_repository_free(repo: *mut Repo);
     fn git_revwalk_new(out: *mut *mut Revwalk, repo: *mut Repo) -> c_int;
     fn git_revwalk_push_head(walk: *mut Revwalk) -> c_int;
     fn git_revwalk_next(out: *mut Oid, walk: *mut Revwalk) -> c_int;
@@ -65,63 +92,28 @@ extern "C" {
     fn git_commit_author(commit: *const Commit) -> *const Signature;
     fn git_commit_free(commit: *mut Commit);
 
-    fn g_cancellable_is_cancelled(cancellable: *mut c_void) -> glib::Gboolean;
-    fn g_hash_table_new(hash: unsafe extern "C" fn(*const c_void) -> c_uint, equal: unsafe extern "C" fn(*const c_void, *const c_void) -> glib::Gboolean) -> *mut GHashTable;
-    fn g_hash_table_unref(table: *mut GHashTable);
-    fn g_direct_hash(v: *const c_void) -> c_uint;
-    fn g_direct_equal(a: *const c_void, b: *const c_void) -> glib::Gboolean;
-    fn g_str_equal(a: *const c_void, b: *const c_void) -> glib::Gboolean;
-    fn g_array_set_size(array: *mut GArray, length: c_uint) -> *mut GArray;
-    fn g_array_prepend_vals(array: *mut GArray, data: *const c_void, len: c_uint) -> *mut GArray;
-    fn g_ptr_array_sort(array: *mut GPtrArray, compare: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int);
     fn g_utf8_collate(a: *const c_char, b: *const c_char) -> c_int;
-    fn g_utf8_make_valid(s: *const c_char, len: isize) -> *mut c_char;
 }
 
-unsafe extern "C" fn author_free(data: *mut c_void) {
-    let a = data as *mut GitAuthorStats;
-    glib::g_free((*a).name.cast());
-    glib::g_free(a.cast());
+/// New empty statistics
+pub fn git_stats_new() -> GitStats {
+    GitStats::default()
 }
 
-pub extern "C" fn git_stats_new() -> *mut GitStats {
-    // SAFETY: a zeroed GitStats given its containers
-    unsafe {
-        let s = glib::g_malloc0(std::mem::size_of::<GitStats>()) as *mut GitStats;
-        (*s).months = glib::g_array_new(0, 1, std::mem::size_of::<c_uint>() as u32);
-        (*s).days = g_hash_table_new(g_direct_hash, g_direct_equal);
-        (*s).authors = glib::g_ptr_array_new_with_free_func(Some(author_free));
-        (*s).by_author = g_hash_table_new(glib::g_str_hash, g_str_equal);
-        s
-    }
-}
-
-/// # Safety
-/// `s` is NULL or from git_stats_new() / git_stats_read().
-pub unsafe extern "C" fn git_stats_free(s: *mut GitStats) {
-    if s.is_null() {
-        return;
-    }
-    glib::g_array_unref((*s).months);
-    g_hash_table_unref((*s).days);
-    g_hash_table_unref((*s).by_author);
-    glib::g_ptr_array_unref((*s).authors);
-    glib::g_free(s.cast());
-}
-
-pub extern "C" fn git_stats_day_of(time: i64, offset_minutes: c_int) -> c_int {
+/// The day of a time at offset_minutes from UTC: days since 1970-01-01
+pub fn git_stats_day_of(time: i64, offset_minutes: c_int) -> c_int {
     let local = time.wrapping_add(offset_minutes as i64 * 60);
     local.div_euclid(86400) as c_int // before 1970: rounded down
 }
 
-pub extern "C" fn git_stats_weekday(day: c_int) -> c_int {
+/// The day of the week of a day: 0 for Monday
+pub fn git_stats_weekday(day: c_int) -> c_int {
     (day as i64 + 3).rem_euclid(7) as c_int // 1970-01-01 was a Thursday
 }
 
-/// # Safety
-/// `s` is a GitStats.
-pub unsafe extern "C" fn git_stats_on_day(s: *const GitStats, day: c_int) -> c_uint {
-    glib::g_hash_table_lookup((*s).days, day as isize as *const c_void) as usize as c_uint
+/// The commits of a day (git_stats_day_of())
+pub fn git_stats_on_day(s: &GitStats, day: c_int) -> c_uint {
+    s.days.get(&day).copied().unwrap_or(0)
 }
 
 /// Year, month (1..12) of a day number (proleptic Gregorian calendar)
@@ -142,25 +134,24 @@ const MAX_TIME: i64 = 253402300799;
 
 /// Count one commit in month (year * 12 + month - 1), growing the months
 /// array on either side
-unsafe fn add_month(s: &mut GitStats, month: c_int) {
-    let months = s.months;
-    if (*months).len == 0 {
+fn add_month(s: &mut GitStats, month: c_int) {
+    let months = &mut s.months;
+    if months.is_empty() {
         s.first_month = month;
-        g_array_set_size(months, 1);
+        months.resize(1, 0);
     } else if month < s.first_month {
-        let before = vec![0 as c_uint; (s.first_month - month) as usize];
-        g_array_prepend_vals(months, before.as_ptr().cast(), before.len() as c_uint);
+        let before = (s.first_month - month) as usize;
+        months.splice(0..0, std::iter::repeat_n(0, before));
         s.first_month = month;
-    } else if (month - s.first_month) as c_uint >= (*months).len {
-        g_array_set_size(months, (month - s.first_month) as c_uint + 1);
+    } else if (month - s.first_month) as usize >= months.len() {
+        months.resize((month - s.first_month) as usize + 1, 0);
     }
-    *((*months).data as *mut c_uint).add((month - s.first_month) as usize) += 1;
+    months[(month - s.first_month) as usize] += 1;
 }
 
-/// # Safety
-/// `s` is a GitStats; `author` NULL or a C string.
-pub unsafe extern "C" fn git_stats_add(s: *mut GitStats, time: i64, offset_minutes: c_int, author: *const c_char) {
-    let s = &mut *s;
+/// Count a commit made at time, offset_minutes from UTC, by author ("": an
+/// unknown one); a time past the years 1 to 9999 is left out
+pub fn git_stats_add(s: &mut GitStats, time: i64, offset_minutes: c_int, author: &[u8]) {
     let Some(local) = time.checked_add(offset_minutes as i64 * 60).filter(|t| (MIN_TIME..=MAX_TIME).contains(t)) else { return };
     let day = local.div_euclid(86400);
     let weekday = (day + 3).rem_euclid(7) as usize; // 0: Monday
@@ -177,83 +168,86 @@ pub unsafe extern "C" fn git_stats_add(s: *mut GitStats, time: i64, offset_minut
     }
     s.punch[weekday][hour] += 1;
     add_month(s, month);
-    let key = git_stats_day_of(time, offset_minutes) as isize as *mut c_void;
-    let count = glib::g_hash_table_lookup(s.days, key) as usize as c_uint;
-    glib::g_hash_table_insert(s.days, key, (count + 1) as usize as *mut c_void);
+    let count = s.days.entry(git_stats_day_of(time, offset_minutes)).or_insert(0);
+    *count = count.wrapping_add(1);
 
-    let name: &[u8] = cstr(author).filter(|a| !a.is_empty()).unwrap_or(b"?");
-    let cname = glib::cstring(name);
-    let mut a = glib::g_hash_table_lookup(s.by_author, cname.as_ptr().cast()) as *mut GitAuthorStats;
-    if a.is_null() {
-        a = glib::g_malloc0(std::mem::size_of::<GitAuthorStats>()) as *mut GitAuthorStats;
-        *a = GitAuthorStats { name: strdup(name), commits: 0, first: time, last: time };
-        glib::g_ptr_array_add(s.authors, a.cast());
-        glib::g_hash_table_insert(s.by_author, (*a).name.cast(), a.cast());
-    }
-    let a = &mut *a;
+    let author = glib::until_nul(author);
+    let name: &[u8] = if author.is_empty() { b"?" } else { author };
+    let i = match s.by_author.get(name) {
+        Some(&i) => i,
+        None => {
+            s.authors.push(GitAuthorStats { name: glib::cstring(name), commits: 0, first: time, last: time });
+            s.by_author.insert(name.to_vec(), s.authors.len() - 1);
+            s.authors.len() - 1
+        }
+    };
+    let a = &mut s.authors[i];
     a.commits += 1;
     a.first = a.first.min(time);
     a.last = a.last.max(time);
 }
 
-unsafe extern "C" fn by_commits(pa: *const c_void, pb: *const c_void) -> c_int {
-    let a = &**(pa as *const *const GitAuthorStats);
-    let b = &**(pb as *const *const GitAuthorStats);
-    if a.commits != b.commits {
-        return if a.commits > b.commits { -1 } else { 1 };
-    }
-    g_utf8_collate(a.name, b.name)
+/// g_utf8_collate() of two names
+fn collate(a: &CStr, b: &CStr) -> std::cmp::Ordering {
+    // SAFETY: C strings
+    unsafe { g_utf8_collate(a.as_ptr(), b.as_ptr()) }.cmp(&0)
 }
 
-/// # Safety
-/// `s` is a GitStats.
-pub unsafe extern "C" fn git_stats_finish(s: *mut GitStats) {
-    g_ptr_array_sort((*s).authors, by_commits);
+/// Most commits first, then by name
+fn by_commits(a: &GitAuthorStats, b: &GitAuthorStats) -> std::cmp::Ordering {
+    b.commits.cmp(&a.commits).then_with(|| collate(&a.name, &b.name))
 }
 
-/// # Safety
-/// `root` is NULL or a C string; `cancellable` NULL or a GCancellable.
-pub unsafe extern "C" fn git_stats_read(root: *const c_char, cancellable: *mut c_void) -> *mut GitStats {
-    let repo = git_lib_open_raw(root);
-    if repo.is_null() {
-        return null_mut();
-    }
+/// The authors sorted, most commits first (after the last git_stats_add())
+pub fn git_stats_finish(s: &mut GitStats) {
+    s.authors.sort_by(by_commits);
+    s.by_author = s.authors.iter().enumerate().map(|(i, a)| (a.name.to_bytes().to_vec(), i)).collect();
+}
+
+/// The statistics of the commits of HEAD in the work tree at root; None if
+/// root is no work tree or when cancelled
+pub fn git_stats_read(root: &[u8], cancellable: Option<&gio::Cancellable>) -> Option<GitStats> {
+    let repo = git_lib_open(root)?;
+    let cancelled = || cancellable.is_some_and(|c| c.is_cancelled());
     let mut s = git_stats_new();
-    let cancelled = || g_cancellable_is_cancelled(cancellable) != 0;
+    // SAFETY: the repository opened, kept until the end
+    let complete = unsafe { walk(repo.as_raw(), &mut s, &cancelled) };
+    drop(repo);
+    if !complete || cancelled() {
+        return None;
+    }
+    git_stats_finish(&mut s);
+    Some(s)
+}
+
+/// Count the commits of HEAD in repo; false when cancelled
+unsafe fn walk(repo: *mut Repo, s: &mut GitStats, cancelled: &dyn Fn() -> bool) -> bool {
     let mut walk: *mut Revwalk = null_mut();
-    if git_revwalk_new(&mut walk, repo) == 0 {
-        let mut oid = Oid { id: [0; 20] };
-        let mut seen: u32 = 0;
-        if git_revwalk_push_head(walk) == 0 {
-            // fails without commits
-            while git_revwalk_next(&mut oid, walk) == 0 {
-                seen = seen.wrapping_add(1);
-                if seen % CANCEL_STEP == 0 && cancelled() {
-                    git_stats_free(s);
-                    s = null_mut();
-                    break;
-                }
-                let mut c: *mut Commit = null_mut();
-                if git_commit_lookup(&mut c, repo, &oid) != 0 {
-                    continue;
-                }
-                if let Some(who) = git_commit_author(c).as_ref() {
-                    let name = g_utf8_make_valid(if who.name.is_null() { c"".as_ptr() } else { who.name }, -1);
-                    git_stats_add(s, who.when.time, who.when.offset, name);
-                    glib::g_free(name.cast());
-                }
-                git_commit_free(c);
+    if git_revwalk_new(&mut walk, repo) != 0 {
+        return true;
+    }
+    let mut complete = true;
+    let mut oid = Oid { id: [0; 20] };
+    let mut seen: u32 = 0;
+    if git_revwalk_push_head(walk) == 0 {
+        // fails without commits
+        while git_revwalk_next(&mut oid, walk) == 0 {
+            seen = seen.wrapping_add(1);
+            if seen % CANCEL_STEP == 0 && cancelled() {
+                complete = false;
+                break;
             }
+            let mut c: *mut Commit = null_mut();
+            if git_commit_lookup(&mut c, repo, &oid) != 0 {
+                continue;
+            }
+            if let Some(who) = git_commit_author(c).as_ref() {
+                let name = glib::make_valid(glib::cstr(who.name).unwrap_or_default());
+                git_stats_add(s, who.when.time, who.when.offset, &name);
+            }
+            git_commit_free(c);
         }
-        git_revwalk_free(walk);
     }
-    git_repository_free(repo);
-    if !s.is_null() && cancelled() {
-        git_stats_free(s);
-        s = null_mut();
-    }
-    if !s.is_null() {
-        git_stats_finish(s);
-    }
-    s
+    git_revwalk_free(walk);
+    complete
 }

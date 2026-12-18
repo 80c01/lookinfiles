@@ -12,7 +12,6 @@
 use crate::cmacros::{clamp, max, min};
 use crate::gettext::ntr;
 use crate::git::git_stats::{git_stats_day_of, git_stats_on_day, git_stats_weekday, GitStats};
-use crate::glib::array_items;
 use crate::theme::palette::{palette_rgb, PAL_ACCENT, PAL_BG_INPUT, PAL_BORDER, PAL_FG_SUBTLE};
 use gtk4::cairo::ffi as cairo;
 use gtk4::ffi as gtk;
@@ -156,7 +155,7 @@ unsafe fn max_day(c: &Chart) -> c_uint {
     let mut top = 0;
     let start = calendar_start(c);
     for d in start..=c.today {
-        top = max(top, git_stats_on_day(c.stats, d));
+        top = max(top, git_stats_on_day(&*c.stats, d));
     }
     top
 }
@@ -202,7 +201,7 @@ unsafe fn draw_calendar(c: &Chart, cr: *mut cairo::cairo_t, width: c_int, layout
             if day > c.today {
                 break;
             }
-            day_color(cr, if c.stats.is_null() { 0 } else { git_stats_on_day(c.stats, day) }, top);
+            day_color(cr, if c.stats.is_null() { 0 } else { git_stats_on_day(&*c.stats, day) }, top);
             cairo::cairo_rectangle(cr, left + col as f64 * cell, TOP_H + row as f64 * cell, cell - 2.0, cell - 2.0);
             cairo::cairo_fill(cr);
         }
@@ -230,7 +229,7 @@ unsafe fn calendar_tip(c: &Chart, width: c_int, layout: *mut pango::PangoLayout,
     if day > c.today {
         return null_mut();
     }
-    let n = if c.stats.is_null() { 0 } else { git_stats_on_day(c.stats, day) };
+    let n = if c.stats.is_null() { 0 } else { git_stats_on_day(&*c.stats, day) };
     let date = day_text(day, c"%a %Y-%m-%d");
     // TRANSLATORS: tooltip of a day of the activity chart: commits, date
     let format = ntr("%u commit on %s", "%u commits on %s", n as u64);
@@ -306,7 +305,7 @@ unsafe fn fill_bars(c: &mut Chart) {
         return;
     }
     let s = &*c.stats;
-    let months: &[c_uint] = array_items(s.months);
+    let months: &[c_uint] = &s.months;
     if months.is_empty() {
         return;
     }

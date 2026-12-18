@@ -7,7 +7,7 @@ use crate::support::display::{self, no_display};
 use crate::support::{setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::git::git_stats::{git_stats_add, git_stats_finish, git_stats_free, git_stats_new, GitStats};
+use lookin::git::git_stats::{git_stats_add, git_stats_finish, git_stats_new, GitStats};
 use lookin::git::git_stats_charts::{git_stats_chart_new, git_stats_chart_set};
 use std::ffi::c_int;
 use std::ptr::{null, null_mut};
@@ -57,9 +57,8 @@ fn set(chart: *mut GtkWidget, st: *const GitStats) {
     unsafe { git_stats_chart_set(chart.cast(), st) };
 }
 
-fn add(st: *mut GitStats, time: i64, offset: c_int, who: &std::ffi::CStr) {
-    // SAFETY: live statistics, a C string
-    unsafe { git_stats_add(st, time, offset, who.as_ptr()) };
+fn add(st: &mut GitStats, time: i64, offset: c_int, who: &std::ffi::CStr) {
+    git_stats_add(st, time, offset, who.to_bytes());
 }
 
 fn charts() {
@@ -93,12 +92,13 @@ fn charts() {
         assert!(!tip_at(punch, w / 2, 60, false));
         assert!(!tip_at(months, 5, 50, false));
 
-        let st = git_stats_new();
+        let mut st = git_stats_new();
         let now = glib::ffi::g_get_real_time() / 1_000_000;
         for i in 0..30i64 {
-            add(st, now - i * 86400 * 7, 60, if i % 3 != 0 { c"Ann" } else { c"Bob" });
+            add(&mut st, now - i * 86400 * 7, 60, if i % 3 != 0 { c"Ann" } else { c"Bob" });
         }
-        git_stats_finish(st);
+        git_stats_finish(&mut st);
+        let st = &st as *const GitStats;
         set(cal, st);
         set(punch, st);
         set(months, st);
@@ -109,12 +109,12 @@ fn charts() {
         assert!(painted(months) > empty_months);
 
         // Twelve years: a bar per year
-        let years = git_stats_new();
+        let mut years = git_stats_new();
         for i in 0..12i64 {
-            add(years, now - i * 365 * 86400, 0, c"Ann");
+            add(&mut years, now - i * 365 * 86400, 0, c"Ann");
         }
-        git_stats_finish(years);
-        set(months, years);
+        git_stats_finish(&mut years);
+        set(months, &years);
         assert!(tip_at(months, 5, 50, false));
         assert!(tip_at(months, 28 * 11 + 5, 50, false)); // 12 years spanned: 12 bars of 28
         assert!(!tip_at(months, 28 * 12 + 5, 50, false));
@@ -129,8 +129,6 @@ fn charts() {
         set(months, null());
         assert!(!tip_at(punch, w / 2, 60, false));
         assert_eq!(painted(months), empty_months);
-        git_stats_free(st);
-        git_stats_free(years);
         g::gtk_window_destroy(win.cast());
     }
 }
