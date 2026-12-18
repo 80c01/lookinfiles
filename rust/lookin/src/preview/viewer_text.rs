@@ -323,7 +323,8 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
                                             td.preview, crate::glib::cstr(td.name), td.fsize, true));
             }
             FILE_KIND_HTML => {
-                td.md = Some(html_parse(td.utf8_text, td.full, td.preview as c_int, td.name, td.fsize));
+                td.md = Some(html_parse(crate::glib::cstr(td.utf8_text).unwrap_or_default(), crate::glib::cstr(td.full), td.preview,
+                                            crate::glib::cstr(td.name), td.fsize));
             }
             FILE_KIND_ORG => {
                 td.md = Some(org_render_parse(td.utf8_text, td.full, td.preview as c_int, td.name, td.fsize,

@@ -23,9 +23,8 @@ const MD_OUT_OBJECT_CHAR: &str = "\u{fffc}";
 use lookin::org::org_render::ORG_GLOBAL_SHOW_ALL;
 
 fn html() {
-    let text = cstr("<h1>Titre</h1><p>Un <b>gras</b> et <i>é</i>.</p><img src=\"/no/such.png\" alt=\"pic\">");
-    // SAFETY: a C string; the MdOut is freed by Out
-    let out = Out(unsafe { html_parse(text.as_ptr(), std::ptr::null(), 0, std::ptr::null(), 0) });
+    let text = "<h1>Titre</h1><p>Un <b>gras</b> et <i>é</i>.</p><img src=\"/no/such.png\" alt=\"pic\">";
+    let out = Out(html_parse(text.as_bytes(), None, false, None, 0));
     assert!(out.text().contains("Titre"));
     assert!(out.has_span("html_bold", "gras"));
     assert!(out.text().contains("[pic]"));

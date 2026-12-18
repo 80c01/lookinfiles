@@ -7,26 +7,20 @@
 //! "</table" (no '>') set the C's table limit one byte past the NUL, and
 //! its main loop read past the string: here the parse stops at the end.
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
 use crate::glib::{self as g, c_isspace, cstring, is_space};
 use crate::markup::html_text::{attr, code_lang, entity, find_case, meta, strip};
 use crate::markup::md_out::*;
 use crate::markup::md_show::md_out_show;
-use crate::media::image_utils::{image_file_local, pixbuf_from_data_uri, pixbuf_from_file, FIT_IMAGE_MAX_WIDTH};
-use gtk4::ffi as gtk;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, CStr, CString};
-use std::ptr::null_mut;
+use crate::media::image_utils::{image_from_data_uri, image_from_file, image_local_file, FIT_IMAGE_MAX_WIDTH};
+use gtk4::prelude::*;
+use std::ffi::{c_int, CStr, CString};
 
 use crate::core::app_types::PREVIEW_BYTES;
 
 const HR_LINE: &[u8] = "────────────────────────────────────────────────────────────────────────\n".as_bytes();
-
-extern "C" {
-    fn g_format_size(size: u64) -> *mut c_char;
-    fn g_path_is_absolute(file_name: *const c_char) -> c_int;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-}
 
 /// The byte at i (0 past the end, as the C's NUL)
 fn at(t: &[u8], i: usize) -> u8 {
@@ -51,9 +45,7 @@ fn ncase(t: &[u8], i: usize, s: &[u8]) -> bool {
 
 /// g_utf8_strlen(s, -1)
 fn utf8_len(s: &[u8]) -> c_int {
-    let c = cstring(s);
-    // SAFETY: a C string
-    unsafe { g::g_utf8_strlen(c.as_ptr(), -1) as c_int }
+    g::utf8_strlen(g::until_nul(s)) as c_int
 }
 
 /// atoi()
@@ -117,7 +109,7 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    unsafe fn append(&mut self, b: &[u8]) {
+    fn append(&mut self, b: &[u8]) {
         md_out_append(&mut self.out, b);
     }
 
@@ -128,7 +120,7 @@ impl Ctx<'_> {
         }
     }
 
-    unsafe fn tag_from(&mut self, start: c_int, tag: Active) {
+    fn tag_from(&mut self, start: c_int, tag: Active) {
         let name = match tag {
             Active::Name(n) => n.to_bytes(),
             Active::Li => self.current_li_tag.as_bytes(),
@@ -136,7 +128,7 @@ impl Ctx<'_> {
         md_out_tag_from(&mut self.out, start, Some(name));
     }
 
-    unsafe fn ensure_newlines(&mut self, count: c_int) {
+    fn ensure_newlines(&mut self, count: c_int) {
         while self.trailing_newlines < count {
             self.append(b"\n");
             self.trailing_newlines += 1;
@@ -194,7 +186,7 @@ impl Ctx<'_> {
         }
     }
 
-    unsafe fn insert_tag_text(&mut self, text: &[u8], tag_name: &CStr) {
+    fn insert_tag_text(&mut self, text: &[u8], tag_name: &CStr) {
         if text.is_empty() {
             return;
         }
@@ -208,12 +200,12 @@ impl Ctx<'_> {
     }
 
     /// Theme glyph (icons.rs) at the insertion point, then a space
-    unsafe fn insert_glyph(&mut self, glyph: &CStr, tag_name: &CStr) {
+    fn insert_glyph(&mut self, glyph: &CStr, tag_name: &CStr) {
         md_out_add_glyph(&mut self.out, Some(glyph.to_bytes()), Some(tag_name.to_bytes()));
         self.trailing_newlines = 0;
     }
 
-    unsafe fn insert_styled_text(&mut self, text: &[u8]) {
+    fn insert_styled_text(&mut self, text: &[u8]) {
         if text.is_empty() || text[0] == 0 {
             return;
         }
@@ -238,7 +230,7 @@ impl Ctx<'_> {
     }
 
     /// The code language header of a pre block
-    unsafe fn code_header(&mut self) {
+    fn code_header(&mut self) {
         if let Some(lang) = self.pre_lang.clone().filter(|l| !l.is_empty()) {
             let mut hdr = b"  \xe2\x94\x80\xe2\x94\x80  ".to_vec(); // "  ──  "
             hdr.extend_from_slice(&lang);
@@ -264,7 +256,7 @@ struct TableCell {
 }
 
 /// A table drawn with box characters; returns where parsing goes on
-unsafe fn render_html_table(ctx: &mut Ctx, p: usize) -> usize {
+fn render_html_table(ctx: &mut Ctx, p: usize) -> usize {
     let t = ctx.text;
     let table_end = fc(t, p, b"</table", None);
     let search_limit = table_end.map_or(t.len(), |e| e + 8);
@@ -432,7 +424,7 @@ fn upto_nul(s: &[u8]) -> &[u8] {
     &s[..s.iter().position(|&c| c == 0).unwrap_or(s.len())]
 }
 
-unsafe fn handle_closing(ctx: &mut Ctx, tag: &[u8]) {
+fn handle_closing(ctx: &mut Ctx, tag: &[u8]) {
     match tag {
         b"b" | b"strong" => ctx.pop(c"html_bold"),
         b"i" | b"em" | b"cite" | b"var" | b"dfn" | b"address" => ctx.pop(c"html_italic"),
@@ -576,7 +568,7 @@ fn is_task_item(ctx: &Ctx, full_tag: &[u8]) -> bool {
     false
 }
 
-unsafe fn open_li(ctx: &mut Ctx, full_tag: &[u8]) {
+fn open_li(ctx: &mut Ctx, full_tag: &[u8]) {
     ctx.close_current_li();
     ctx.ensure_newlines(1);
     let depth = if ctx.list_depth > 0 { ctx.list_depth - 1 } else { 0 }.min(7);
@@ -624,7 +616,7 @@ unsafe fn open_li(ctx: &mut Ctx, full_tag: &[u8]) {
 }
 
 /// A picture: inline when it can be read, else a placeholder with its alt
-unsafe fn open_img(ctx: &mut Ctx, full_tag: &[u8]) {
+fn open_img(ctx: &mut Ctx, full_tag: &[u8]) {
     let Some(src) = attr(full_tag, b"src").filter(|s| !s.is_empty()) else { return };
     let alt = attr(full_tag, b"alt");
     // Natural size or width="N" pixels, shrunk to the view width (CSS
@@ -636,29 +628,20 @@ unsafe fn open_img(ctx: &mut Ctx, full_tag: &[u8]) {
             max_width = w.min(FIT_IMAGE_MAX_WIDTH as i64) as c_int;
         }
     }
-    let csrc = cstring(&src);
     let pix = if src.starts_with(b"data:image/") {
-        pixbuf_from_data_uri(csrc.as_ptr(), max_width)
+        image_from_data_uri(&src, max_width)
     } else {
-        let img_path = if g_path_is_absolute(csrc.as_ptr()) != 0 {
-            Some(csrc.clone())
+        let img_path = if g::path_is_absolute(&src) {
+            Some(g::until_nul(&src).to_vec())
         } else {
-            ctx.doc_dir.as_ref().map(|dir| {
-                let p = g_build_filename(dir.as_ptr(), csrc.as_ptr(), std::ptr::null::<c_char>());
-                cstring(&g::take(p).unwrap_or_default())
-            })
+            ctx.doc_dir.as_ref().map(|dir| g::build_filename(dir.as_bytes(), &src))
         };
         // a copy for a remote machine's file
-        let local = image_file_local(img_path.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()));
-        let pix = if local.is_null() { null_mut() } else { pixbuf_from_file(local, max_width) };
-        g::g_free(local.cast());
-        pix
+        img_path.and_then(|p| image_local_file(&p)).and_then(|local| image_from_file(&local, max_width))
     };
-    if !pix.is_null() {
+    if let Some(pix) = pix {
         ctx.ensure_newlines(1);
-        let image: gtk4::glib::Object = gtk4::glib::translate::from_glib_none(pix.cast::<gtk4::glib::gobject_ffi::GObject>());
-        md_out_add_image(&mut ctx.out, &image);
-        gobject::g_object_unref(pix.cast());
+        md_out_add_image(&mut ctx.out, pix.upcast_ref());
         ctx.trailing_newlines = 0; // the image is on the line: end it
         ctx.ensure_newlines(1);
     } else {
@@ -670,7 +653,7 @@ unsafe fn open_img(ctx: &mut Ctx, full_tag: &[u8]) {
     }
 }
 
-unsafe fn handle_opening(ctx: &mut Ctx, tag: &[u8], full_tag: &[u8]) {
+fn handle_opening(ctx: &mut Ctx, tag: &[u8], full_tag: &[u8]) {
     match tag {
         b"b" | b"strong" => ctx.push(c"html_bold"),
         b"i" | b"em" | b"cite" | b"var" | b"dfn" | b"address" => ctx.push(c"html_italic"),
@@ -809,7 +792,7 @@ unsafe fn handle_opening(ctx: &mut Ctx, tag: &[u8], full_tag: &[u8]) {
 }
 
 /// The title, author and description of the head, then a rule
-unsafe fn render_head(ctx: &mut Ctx) {
+fn render_head(ctx: &mut Ctx) {
     let t = ctx.text;
     let mut title_rendered = false;
     if let Some(t_open) = fc(t, 0, b"<title", None) {
@@ -878,16 +861,14 @@ fn skipped_element(t: &[u8], p: usize) -> Option<&'static [u8]> {
     }
 }
 
-/// Parse HTML into text, tags and objects (no widgets: any thread)
-///
-/// # Safety
-/// `html_text` is a C string; `doc_path` and `file_name` NULL or C strings.
-pub unsafe extern "C" fn html_parse(html_text: *const c_char, doc_path: *const c_char, is_preview: c_int,
-                                    file_name: *const c_char, total_size: i64) -> Box<MdOut> {
-    let t = g::cstr(html_text).unwrap_or_default();
+/// Parse HTML into text, tags and objects (no widgets: any thread). Each
+/// string is read up to a NUL, as the C did.
+pub fn html_parse(html_text: &[u8], doc_path: Option<&[u8]>, is_preview: bool, file_name: Option<&[u8]>,
+                  total_size: i64) -> Box<MdOut> {
+    let t = g::until_nul(html_text);
     let mut ctx = Ctx {
         out: md_out_new(),
-        doc_dir: g::cstr(doc_path).map(|_| cstring(&g::take(g::g_path_get_dirname(doc_path)).unwrap_or_default())),
+        doc_dir: doc_path.map(|p| cstring(&g::dirname(g::until_nul(p)))),
         text: t,
         p_cur: 0,
         in_pre: false,
@@ -912,13 +893,11 @@ pub unsafe extern "C" fn html_parse(html_text: *const c_char, doc_path: *const c
         trailing_newlines: 2,
     };
 
-    if is_preview != 0 {
-        let total = g_format_size(total_size.max(0) as u64);
-        let hdr = g::g_strdup_printf(
-            tr("[ PREVIEW ] %1$s (%2$s in all)\nShowing the first %3$d KB of this large file.\n\n").as_ptr(),
-            file_name, total, (PREVIEW_BYTES as c_int) / 1024);
-        g::g_free(total.cast());
-        let hdr = g::take(hdr).unwrap_or_default();
+    if is_preview {
+        let total = g::format_size(total_size.max(0) as u64);
+        let hdr = g::printf(&tr("[ PREVIEW ] %1$s (%2$s in all)\nShowing the first %3$d KB of this large file.\n\n"),
+                            &[g::Arg::S(file_name.unwrap_or(b"(null)")), g::Arg::S(&total),
+                              g::Arg::D((PREVIEW_BYTES as c_int) / 1024)]);
         ctx.insert_tag_text(&hdr, c"html_preview_header");
         let mut hr = HR_LINE.to_vec();
         hr.push(b'\n');
@@ -1046,15 +1025,9 @@ pub unsafe extern "C" fn html_parse(html_text: *const c_char, doc_path: *const c
     ctx.out
 }
 
-/// Parse and show HTML in buffer (view: NULL or its view)
-///
-/// # Safety
-/// `buffer` is a GtkTextBuffer, `view` NULL or its view; `html_text` a C
-/// string; `doc_path` and `file_name` NULL or C strings.
-pub unsafe extern "C" fn render_html_to_buffer(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextView,
-                                               html_text: *const c_char, doc_path: *const c_char, is_preview: c_int,
-                                               file_name: *const c_char, total_size: i64) {
+/// Parse and show HTML in buffer (view: None or its view)
+pub fn render_html_to_buffer(buffer: &gtk4::TextBuffer, view: Option<&gtk4::TextView>, html_text: &[u8],
+                             doc_path: Option<&[u8]>, is_preview: bool, file_name: Option<&[u8]>, total_size: i64) {
     let out = html_parse(html_text, doc_path, is_preview, file_name, total_size);
-    md_out_show(&gtk4::glib::translate::from_glib_none(buffer),
-                    Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(view)), &out);
+    md_out_show(buffer, view, &out);
 }

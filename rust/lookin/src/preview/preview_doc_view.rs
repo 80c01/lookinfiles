@@ -452,7 +452,9 @@ pub unsafe extern "C" fn preview_doc_show(view: *mut gtk::GtkTextView, doc: *con
         set_view_monospace(widget, 0);
         gtk::gtk_text_view_set_wrap_mode(view, gtk::GTK_WRAP_WORD_CHAR);
         ensure_html_tags(&from_glib_none(buffer));
-        render_html_to_buffer(buffer, view, (*doc.text).str, path, 0, name, size);
+        render_html_to_buffer(&from_glib_none(buffer), Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(view)),
+                              crate::glib::cstr((*doc.text).str).unwrap_or_default(), crate::glib::cstr(path), false,
+                              crate::glib::cstr(name), size);
         return;
     }
     if doc.format == PREVIEW_DOC_MARKDOWN {

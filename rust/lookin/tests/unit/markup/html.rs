@@ -10,13 +10,11 @@
 
 use crate::support::display::no_display;
 use crate::support::md_out::{span_tag, Out};
-use crate::support::{cstr, owned, setenv, Suite};
-use gtk4::ffi as g;
+use crate::support::{setenv, Suite};
+use gtk4::prelude::*;
 use lookin::markup::html::{html_parse, render_html_to_buffer};
 use lookin::markup::html_tags::ensure_html_tags;
 use std::ffi::c_int;
-use std::mem::MaybeUninit;
-use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
     name: "html",
@@ -65,9 +63,7 @@ fn check(out: &Out, tag: &str, expected: &str) {
 }
 
 fn parse(html: &str) -> Out {
-    let h = cstr(html);
-    // SAFETY: a C string
-    Out(unsafe { html_parse(h.as_ptr(), null(), 0, null(), 0) })
+    Out(html_parse(html.as_bytes(), None, false, None, 0))
 }
 
 fn inline() {
@@ -146,13 +142,10 @@ fn table() {
 }
 
 fn head_and_preview() {
-    let h = cstr(
-        "<head><title>The &amp; Title</title><meta name=\"author\" content=\"Ann\">\
+    let h = "<head><title>The &amp; Title</title><meta name=\"author\" content=\"Ann\">\
          <meta name=\"description\" content=\"About it\"></head><body>text<img src=\"no.png\" \
-         alt=\"Alt text\"></body>",
-    );
-    // SAFETY: C strings
-    let out = Out(unsafe { html_parse(h.as_ptr(), c"/nonexistent/doc.html".as_ptr(), 1, c"doc.html".as_ptr(), 2048) });
+         alt=\"Alt text\"></body>";
+    let out = Out(html_parse(h.as_bytes(), Some(b"/nonexistent/doc.html"), true, Some(b"doc.html"), 2048));
     assert!(out
         .text()
         .starts_with("[ PREVIEW ] doc.html (2.0\u{a0}kB in all)\nShowing the first 64 KB of this large file.\n\n"));
@@ -168,18 +161,11 @@ fn show() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK is started; the buffer is released below
-    unsafe {
-        let buffer = g::gtk_text_buffer_new(null_mut());
-        ensure_html_tags(&gtk4::glib::translate::from_glib_none(buffer));
-        render_html_to_buffer(buffer, null_mut(), c"<b>bold</b> text".as_ptr(), null(), 0, null(), 0);
-        let mut a = MaybeUninit::<g::GtkTextIter>::uninit();
-        let mut b = MaybeUninit::<g::GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_bounds(buffer, a.as_mut_ptr(), b.as_mut_ptr());
-        let text = owned(g::gtk_text_buffer_get_text(buffer, a.as_ptr(), b.as_ptr(), 0));
-        assert_eq!(text.as_deref(), Some("bold text\n"));
-        let bold = g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table(buffer), c"html_bold".as_ptr());
-        assert!(g::gtk_text_iter_has_tag(a.as_ptr(), bold) != 0);
-        glib::gobject_ffi::g_object_unref(buffer.cast());
-    }
+    let buffer = gtk4::TextBuffer::new(None);
+    ensure_html_tags(&buffer);
+    render_html_to_buffer(&buffer, None, b"<b>bold</b> text", None, false, None, 0);
+    let (a, b) = buffer.bounds();
+    assert_eq!(buffer.text(&a, &b, false).as_str(), "bold text\n");
+    let bold = buffer.tag_table().lookup("html_bold").expect("the tag");
+    assert!(a.has_tag(&bold));
 }

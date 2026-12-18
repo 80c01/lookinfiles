@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 19277 | -1064 |
-| raw_ptr | 38798 | 36260 | -2538 |
-| extern_fn | 6957 | 6662 | -295 |
+| unsafe | 20341 | 19257 | -1084 |
+| raw_ptr | 38798 | 36248 | -2550 |
+| extern_fn | 6957 | 6660 | -297 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 51.8 %
+## Step 3: file parsers: 52.3 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 2497 now). 51 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 2469 now). 52 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -92,7 +92,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | office/slide_render.rs | 44 | 44 | 76 | 76 |  |
 | office/spreadsheet.rs | 32 | 0 | 147 | 0 | safe |
 | office/xls_reader.rs | 6 | 0 | 32 | 0 | safe |
-| markup/html.rs | 16 | 16 | 14 | 12 | in progress |
+| markup/html.rs | 16 | 0 | 14 | 0 | safe |
 | markup/html_grid.rs | 7 | 0 | 17 | 0 | safe |
 | markup/html_tags.rs | 2 | 0 | 6 | 0 | safe |
 | markup/html_text.rs | 6 | 0 | 18 | 0 | safe |

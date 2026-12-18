@@ -174,7 +174,8 @@ unsafe fn output_rich(text: *const c_char, html: bool, doc_path: *const c_char) 
     let valid = gl::g_utf8_make_valid(text, -1);
     if html {
         ensure_html_tags(&from_glib_none(buffer));
-        render_html_to_buffer(buffer, view.cast(), valid, doc_path, 0, std::ptr::null(), 0);
+        render_html_to_buffer(&from_glib_none(buffer), Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(view.cast::<gtk::GtkTextView>())),
+                              crate::glib::cstr(valid).unwrap_or_default(), crate::glib::cstr(doc_path), false, None, 0);
     } else {
         ensure_markdown_tags(buffer);
         render_markdown_to_buffer(buffer, view.cast(), valid, doc_path, 0, std::ptr::null(), 0);
