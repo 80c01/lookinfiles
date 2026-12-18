@@ -16,11 +16,12 @@ use crate::explorer::explorer_tree::{explorer_tree_is_expanded, explorer_tree_se
 use crate::explorer::local_machine::{local_machine_make_current, local_machine_open_dir};
 use crate::explorer::tree_nav::tree_nav_selected;
 use crate::gettext::tr;
-use crate::glib::{self as g, Gboolean, GPtrArray, MainThreadCell, FALSE, TRUE};
+use crate::glib::{self as g, Gboolean, GPtrArray, FALSE, TRUE};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE, PAL_SUCCESS};
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
+use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
 
@@ -31,27 +32,16 @@ const WSL_DISTRO_ROW: &CStr = c"wsl_distro";
 use crate::explorer::local_machine::LOCAL_MACHINE_ROW;
 use crate::core::app_types::SIDEBAR_VIEW_REMOTE;
 
-/// The distributions listed (NULL until then), whether a listing runs or
-/// is done, whether the WSL row is collapsed (session only)
-struct Mw {
-    app: *mut AppData,
-    distros: *mut GPtrArray,
-    listed: bool,
-    #[cfg_attr(not(windows), allow(dead_code))] // listings run on Windows only
-    loading: bool,
-    collapsed: bool,
-}
-
-static MW: MainThreadCell<Mw> = MainThreadCell(std::cell::UnsafeCell::new(Mw {
-    app: null_mut(),
-    distros: null_mut(),
-    listed: false,
-    loading: false,
-    collapsed: false,
-}));
-
-unsafe fn mw() -> &'static mut Mw {
-    &mut *MW.0.get()
+thread_local! {
+    /// The distributions listed (NULL until then), whether a listing runs or
+    /// is done, whether the WSL row is collapsed (session only)
+    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static DISTROS: Cell<*mut GPtrArray> = const { Cell::new(null_mut()) };
+    static LISTED: Cell<bool> = const { Cell::new(false) };
+    // listings run on Windows only
+    #[cfg(windows)]
+    static LOADING: Cell<bool> = const { Cell::new(false) };
+    static COLLAPSED: Cell<bool> = const { Cell::new(false) };
 }
 
 unsafe fn is(row: Row, kind: &CStr) -> bool {
@@ -59,7 +49,7 @@ unsafe fn is(row: Row, kind: &CStr) -> bool {
 }
 
 unsafe fn redraw() {
-    let app = mw().app;
+    let app = APP.get();
     if !app.is_null() && (*app).sidebar_view == SIDEBAR_VIEW_REMOTE {
         app_emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
     }
@@ -117,25 +107,23 @@ mod listing {
     }
 
     unsafe extern "C" fn on_listed(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
-        let mw = mw();
-        mw.loading = false;
-        mw.listed = true;
-        let had = !mw.distros.is_null() && (*mw.distros).len > 0;
-        if !mw.distros.is_null() {
-            gffi::g_ptr_array_unref(std::mem::replace(&mut mw.distros, null_mut()).cast());
+        LOADING.set(false);
+        LISTED.set(true);
+        let had = !DISTROS.get().is_null() && (*DISTROS.get()).len > 0;
+        if !DISTROS.get().is_null() {
+            gffi::g_ptr_array_unref(DISTROS.replace(null_mut()).cast());
         }
-        mw.distros = gio::g_task_propagate_pointer(res.cast(), null_mut()).cast();
-        if had || (!mw.distros.is_null() && (*mw.distros).len > 0) {
+        DISTROS.set(gio::g_task_propagate_pointer(res.cast(), null_mut()).cast());
+        if had || (!DISTROS.get().is_null() && (*DISTROS.get()).len > 0) {
             redraw();
         }
     }
 
     pub unsafe fn maybe_list() {
-        let mw = mw();
-        if mw.listed || mw.loading {
+        if LISTED.get() || LOADING.get() {
             return;
         }
-        mw.loading = true;
+        LOADING.set(true);
         let task = gio::g_task_new(null_mut(), null_mut(), Some(on_listed), null_mut());
         gio::g_task_run_in_thread(task, Some(list_thread));
         gobject::g_object_unref(task.cast());
@@ -151,8 +139,7 @@ fn maybe_list() {}
 
 /// List the distributions again at the next redraw (F5)
 pub extern "C" fn machine_wsl_forget() {
-    // SAFETY: main thread
-    unsafe { mw().listed = false };
+    LISTED.set(false);
 }
 
 // ---- Rows ---------------------------------------------------------------
@@ -185,20 +172,19 @@ unsafe fn append_distro_row(parent: Row, d: *const WslDistro) {
 /// # Safety
 /// `local_row` NULL or a row, `app` the application.
 pub unsafe extern "C" fn machine_wsl_append(local_row: Row, app: *mut AppData) {
-    let mw = mw();
-    mw.app = app;
+    APP.set(app);
     maybe_list();
-    if local_row.is_null() || mw.distros.is_null() || (*mw.distros).len == 0 {
+    if local_row.is_null() || DISTROS.get().is_null() || (*DISTROS.get()).len == 0 {
         return;
     }
     let group = explorer_row_append_container(local_row, MACHINE_WSL_ROW.as_ptr(), c"WSL".as_ptr(), c"WSL".as_ptr(),
                                               c"".as_ptr());
     explorer_row_set_glyph(group, c"computer".as_ptr());
     let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int),
-                                      (*mw.distros).len);
+                                      (*DISTROS.get()).len);
     explorer_row_set_badge(group, count);
     gffi::g_free(count.cast());
-    for &d in g::ptr_array_items::<WslDistro>(mw.distros) {
+    for &d in g::ptr_array_items::<WslDistro>(DISTROS.get()) {
         append_distro_row(group, d);
     }
 }
@@ -208,7 +194,7 @@ pub unsafe extern "C" fn machine_wsl_append(local_row: Row, app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application, `root` NULL or a row.
 pub unsafe extern "C" fn machine_wsl_restore_expanded(app: *mut AppData, root: Row) {
-    if app.is_null() || (*app).tree.is_null() || root.is_null() || mw().collapsed {
+    if app.is_null() || (*app).tree.is_null() || root.is_null() || COLLAPSED.get() {
         return;
     }
     for i in 0..explorer_row_n_children(root) {
@@ -233,14 +219,13 @@ pub unsafe extern "C" fn machine_wsl_row_toggled(row: Row, expanded: Gboolean) -
     if !is(row, MACHINE_WSL_ROW) {
         return FALSE;
     }
-    mw().collapsed = expanded == FALSE;
+    COLLAPSED.set(expanded == FALSE);
     TRUE
 }
 
 /// Expand or collapse it (next redraw)
 pub extern "C" fn machine_wsl_set_expanded(expanded: Gboolean) {
-    // SAFETY: main thread
-    unsafe { mw().collapsed = expanded == FALSE };
+    COLLAPSED.set(expanded == FALSE);
 }
 
 // ---- Selection and keys -------------------------------------------------
@@ -267,7 +252,7 @@ pub unsafe extern "C" fn machine_wsl_owns_selected(app: *mut AppData) -> Gboolea
 /// # Safety
 /// `name` NULL or a C string.
 pub unsafe extern "C" fn machine_wsl_find(name: *const c_char) -> *const WslDistro {
-    wsl_distros_find(mw().distros, name)
+    wsl_distros_find(DISTROS.get(), name)
 }
 
 /// The distribution of the selected row, NULL for another row (borrowed)
@@ -323,7 +308,7 @@ pub unsafe extern "C" fn machine_wsl_terminal_selected(app: *mut AppData) {
 unsafe extern "C" fn on_stopped(source: *mut gobject::GObject, res: *mut gio::GAsyncResult, data: *mut c_void) {
     let name = data as *mut c_char;
     let mut error: *mut gffi::GError = null_mut();
-    let app = mw().app;
+    let app = APP.get();
     if gio::g_subprocess_wait_check_finish(source.cast(), res, &mut error) != FALSE {
         let msg = gffi::g_strdup_printf(tr("%s stopped").as_ptr(), name);
         app_notice(app, msg, FALSE);
