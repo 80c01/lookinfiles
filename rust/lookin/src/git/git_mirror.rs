@@ -2,51 +2,40 @@
 //! (git/git_mirror.rs): a listing run on the machine, then the files new
 //! or changed fetched in one ustar stream.
 
-use crate::gettext::tr;
-use crate::git::git_remote::git_remote_top;
-use crate::glib::{self, cstr, strdup, Gboolean, GHashTable};
-use std::collections::HashSet;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::io::Write;
-use std::ptr::null_mut;
-use std::sync::{Condvar, Mutex};
+use crate::core::app_paths::app_cache_path;
 use crate::core::ssh_process::{
     ssh_process_force_exit, ssh_process_free, ssh_process_get_stdin, ssh_process_get_stdout, ssh_process_wait,
 };
 use crate::core::vfs::{vfs_exec, vfs_spawn};
+use crate::gettext::tr;
+use crate::git::git_remote::git_remote_top;
 use crate::git::git_utils::git_read_head_blob;
+use crate::glib::{self, cstring};
+use gtk4::gio;
+use gtk4::glib as glib_rs;
+use gtk4::glib::translate::{from_glib_full, from_glib_none};
+use gtk4::prelude::*;
+use std::collections::{HashMap, HashSet};
+use std::ffi::{c_uint, c_void, CStr};
+use std::io::Write;
+use std::ptr::null_mut;
+use std::sync::{Condvar, Mutex};
 
 const MANIFEST_FILE: &[u8] = b".lookin-manifest"; // the listing the copy was made from, beside .git
 const TAR_BLOCK: usize = 512;
 const LIST_COMMAND: &CStr = c"cd .git && find . -type f ! -name '*.lock' ! -path './lfs/*' -printf '%s %T@ %P\\0' 2>/dev/null";
 const TAR_COMMAND: &CStr = c"cd .git && tar --format=ustar -cf - --null -T - 2>/dev/null";
 
-// GIOErrorEnum
-use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
-use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
-use gtk4::gio::ffi::G_IO_ERROR_PARTIAL_INPUT as IO_ERROR_PARTIAL_INPUT;
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_input_stream_read_all(stream: *mut c_void, buffer: *mut c_void, count: usize, read: *mut usize, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_output_stream_write_all(stream: *mut c_void, buffer: *const c_void, count: usize, written: *mut usize, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_output_stream_close(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_compute_checksum_for_string(checksum_type: c_int, s: *const c_char, length: isize) -> *mut c_char;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_mkdir_with_parents(pathname: *const c_char, mode: c_int) -> c_int;
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_file_get_contents(filename: *const c_char, contents: *mut *mut c_char, length: *mut usize, error: *mut *mut c_void) -> Gboolean;
-    fn g_file_set_contents(filename: *const c_char, contents: *const c_char, length: isize, error: *mut *mut c_void) -> Gboolean;
+/// A GIOError of code with message
+fn io_error(code: gio::IOErrorEnum, message: &CStr) -> glib_rs::Error {
+    glib_rs::Error::new(code, &message.to_string_lossy())
 }
 
-unsafe fn set_error(error: *mut *mut c_void, code: c_int, message: &CStr) {
-    g_set_error_literal(error, g_io_error_quark(), code, message.as_ptr());
-}
-
-unsafe fn new_table() -> *mut GHashTable {
-    glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(glib::g_free))
+/// A GError of the C (NULL: none) taken over, or a generic one
+fn take_error(error: *mut c_void) -> glib_rs::Error {
+    // SAFETY: NULL or a GError handed over
+    let e: Option<glib_rs::Error> = unsafe { from_glib_full(error as *mut glib_rs::ffi::GError) };
+    e.unwrap_or_else(|| glib_rs::Error::new(gio::IOErrorEnum::Failed, ""))
 }
 
 fn parse_records(d: &[u8]) -> Vec<(&[u8], &[u8])> {
@@ -66,19 +55,10 @@ fn parse_records(d: &[u8]) -> Vec<(&[u8], &[u8])> {
     out
 }
 
-unsafe fn parse_listing(d: &[u8]) -> *mut GHashTable {
-    let out = new_table();
-    for (path, stamp) in parse_records(d) {
-        glib::g_hash_table_replace(out, strdup(path).cast(), strdup(stamp).cast());
-    }
-    out
-}
-
-/// # Safety
-/// `data` holds len bytes.
-pub unsafe extern "C" fn git_mirror_parse_listing(data: *const c_char, len: usize) -> *mut GHashTable {
-    let d = if len == 0 || data.is_null() { &[][..] } else { std::slice::from_raw_parts(data.cast::<u8>(), len) };
-    parse_listing(d)
+/// The files of LIST_COMMAND output: path -> "size mtime" (the last record
+/// of a path wins)
+pub fn git_mirror_parse_listing(data: &[u8]) -> HashMap<Vec<u8>, Vec<u8>> {
+    parse_records(data).into_iter().map(|(path, stamp)| (path.to_vec(), stamp.to_vec())).collect()
 }
 
 /// A path of the archive that stays below its folder
@@ -98,16 +78,19 @@ fn octal(field: &[u8]) -> u64 {
     v
 }
 
-unsafe fn read_block(input: *mut c_void, buf: &mut [u8], cancel: *mut c_void, error: *mut *mut c_void) -> bool {
-    let mut got = 0usize;
-    if g_input_stream_read_all(input, buf.as_mut_ptr().cast(), buf.len(), &mut got, cancel, error) == 0 {
-        return false;
+/// g_input_stream_read_all(): the bytes read
+fn read_all(input: &gio::InputStream, buf: &mut [u8], cancel: Option<&gio::Cancellable>) -> Result<usize, glib_rs::Error> {
+    match input.read_all(buf, cancel) {
+        Ok((n, None)) => Ok(n),
+        Ok((_, Some(e))) | Err(e) => Err(e),
     }
-    if got != buf.len() {
-        set_error(error, IO_ERROR_PARTIAL_INPUT, &tr("the copy of the repository was cut short"));
-        return false;
+}
+
+fn read_block(input: &gio::InputStream, buf: &mut [u8], cancel: Option<&gio::Cancellable>) -> Result<(), glib_rs::Error> {
+    if read_all(input, buf, cancel)? != buf.len() {
+        return Err(io_error(gio::IOErrorEnum::PartialInput, &tr("the copy of the repository was cut short")));
     }
-    true
+    Ok(())
 }
 
 fn padding(size: u64) -> u64 {
@@ -115,30 +98,28 @@ fn padding(size: u64) -> u64 {
 }
 
 /// Write size bytes of input to path (beside, then renamed), the padding read
-unsafe fn extract_file(input: *mut c_void, path: &[u8], size: u64, cancel: *mut c_void, error: *mut *mut c_void) -> bool {
+fn write_error() -> glib_rs::Error {
+    io_error(gio::IOErrorEnum::Failed, &tr("the copy of the repository cannot be written"))
+}
+
+fn extract_file(input: &gio::InputStream, path: &[u8], size: u64, cancel: Option<&gio::Cancellable>)
+                -> Result<(), glib_rs::Error> {
     let p = glib::path_from_bytes(path);
-    let pc = glib::cstring(path);
-    let dir = glib::g_path_get_dirname(pc.as_ptr());
-    g_mkdir_with_parents(dir, 0o700);
-    glib::g_free(dir.cast());
+    glib_rs::mkdir_with_parents(glib::path_from_bytes(&glib::dirname(path)), 0o700);
     let mut part_bytes = path.to_vec();
     part_bytes.extend_from_slice(b".part");
     let part = glib::path_from_bytes(&part_bytes);
     let mut f = std::fs::File::create(&part).ok();
-    let mut ok = f.is_some();
-    if !ok {
-        set_error(error, IO_ERROR_FAILED, &tr("the copy of the repository cannot be written"));
-    }
+    let mut res = if f.is_some() { Ok(()) } else { Err(write_error()) };
     let mut buf = vec![0u8; 64 * TAR_BLOCK];
     let mut left = size;
-    while ok && left > 0 {
+    while res.is_ok() && left > 0 {
         let n = left.min(buf.len() as u64) as usize;
-        ok = read_block(input, &mut buf[..n], cancel, error);
-        if ok {
+        res = read_block(input, &mut buf[..n], cancel);
+        if res.is_ok() {
             if let Some(file) = f.as_mut() {
                 if file.write_all(&buf[..n]).is_err() {
-                    set_error(error, IO_ERROR_FAILED, &tr("the copy of the repository cannot be written"));
-                    ok = false;
+                    res = Err(write_error());
                 }
             }
         }
@@ -146,31 +127,28 @@ unsafe fn extract_file(input: *mut c_void, path: &[u8], size: u64, cancel: *mut 
     }
     drop(f.take()); // closed (an error of the close is not seen, the C's fclose() saw it)
     let pad = padding(size) as usize;
-    if ok && pad > 0 {
-        ok = read_block(input, &mut buf[..pad], cancel, error);
+    if res.is_ok() && pad > 0 {
+        res = read_block(input, &mut buf[..pad], cancel);
     }
-    if ok && std::fs::rename(&part, &p).is_err() {
-        set_error(error, IO_ERROR_FAILED, &tr("the copy of the repository cannot be written"));
-        ok = false;
+    if res.is_ok() && std::fs::rename(&part, &p).is_err() {
+        res = Err(write_error());
     }
-    if !ok {
+    if res.is_err() {
         let _ = std::fs::remove_file(&part);
     }
-    ok
+    res
 }
 
 /// Skip size bytes of input and their padding
-unsafe fn skip_data(input: *mut c_void, size: u64, cancel: *mut c_void, error: *mut *mut c_void) -> bool {
+fn skip_data(input: &gio::InputStream, size: u64, cancel: Option<&gio::Cancellable>) -> Result<(), glib_rs::Error> {
     let total = size.div_ceil(TAR_BLOCK as u64) * TAR_BLOCK as u64;
     let mut buf = [0u8; TAR_BLOCK];
     let mut done = 0u64;
     while done < total {
-        if !read_block(input, &mut buf, cancel, error) {
-            return false;
-        }
+        read_block(input, &mut buf, cancel)?;
         done += TAR_BLOCK as u64;
     }
-    true
+    Ok(())
 }
 
 /// A C string field: up to its first NUL
@@ -178,28 +156,22 @@ fn field(b: &[u8]) -> &[u8] {
     &b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]
 }
 
-/// # Safety
-/// `input` is a GInputStream; `dir` a C string; `cancel` NULL or a
-/// GCancellable; `files` NULL or a guint location; `error` NULL or a GError
-/// location.
-pub unsafe extern "C" fn git_mirror_extract(input: *mut c_void, dir: *const c_char, cancel: *mut c_void, files: *mut c_uint, error: *mut *mut c_void) -> Gboolean {
-    if !files.is_null() {
-        *files = 0;
-    }
+/// The regular files of the ustar stream input written below dir (the
+/// files counted in files); the error when the stream is cut short or a
+/// file cannot be written
+pub fn git_mirror_extract(input: &gio::InputStream, dir: &[u8], cancel: Option<&gio::Cancellable>, files: &mut c_uint)
+                          -> Result<(), glib_rs::Error> {
+    *files = 0;
     let mut h = [0u8; TAR_BLOCK];
     let mut long_name: Option<Vec<u8>> = None; // a GNU 'L' entry: the name of the next one
     loop {
-        let mut got = 0usize;
-        if g_input_stream_read_all(input, h.as_mut_ptr().cast(), TAR_BLOCK, &mut got, cancel, error) == 0 {
-            return 0;
-        }
+        let got = read_all(input, &mut h, cancel)?;
         let zero = got == TAR_BLOCK && h.iter().all(|&c| c == 0);
         if got == 0 || zero {
             break; // the end
         }
         if got != TAR_BLOCK {
-            set_error(error, IO_ERROR_PARTIAL_INPUT, &tr("the copy of the repository was cut short"));
-            return 0;
+            return Err(io_error(gio::IOErrorEnum::PartialInput, &tr("the copy of the repository was cut short")));
         }
         let size = octal(&h[124..136]);
         let kind = h[156];
@@ -207,8 +179,8 @@ pub unsafe extern "C" fn git_mirror_extract(input: *mut c_void, dir: *const c_ch
             // the long name, in the data
             let total = size.div_ceil(TAR_BLOCK as u64) * TAR_BLOCK as u64;
             let mut data = vec![0u8; total as usize];
-            if total > 0 && !read_block(input, &mut data, cancel, error) {
-                return 0;
+            if total > 0 {
+                read_block(input, &mut data, cancel)?;
             }
             long_name = Some(field(&data[..size as usize]).to_vec());
             continue;
@@ -229,35 +201,30 @@ pub unsafe extern "C" fn git_mirror_extract(input: *mut c_void, dir: *const c_ch
         while rel.starts_with(b"./") {
             rel = &rel[2..];
         }
-        let ok = if (kind == b'0' || kind == 0) && safe_path(rel) {
-            let d = glib::cstring(cstr(dir).unwrap_or_default());
-            let r = glib::cstring(rel);
-            let path = glib::take(g_build_filename(d.as_ptr(), r.as_ptr(), null_mut::<c_char>())).unwrap_or_default();
-            let ok = extract_file(input, &path, size, cancel, error);
-            if ok && !files.is_null() {
-                *files += 1;
-            }
-            ok
+        if (kind == b'0' || kind == 0) && safe_path(rel) {
+            let path = glib::build_filename(glib::until_nul(dir), rel);
+            extract_file(input, &path, size, cancel)?;
+            *files += 1;
         } else {
-            skip_data(input, if kind == b'5' { 0 } else { size }, cancel, error) // folders, links, others: nothing
-        };
-        if !ok {
-            return 0;
+            skip_data(input, if kind == b'5' { 0 } else { size }, cancel)?; // folders, links, others: nothing
         }
     }
-    1
+    Ok(())
 }
 
-/// # Safety
-/// `top` is a C string.
-pub unsafe extern "C" fn git_mirror_root(top: *const c_char) -> *mut c_char {
-    let id = g_compute_checksum_for_string(1 /* G_CHECKSUM_SHA1 */, top, -1);
-    *id.add(16) = 0;
-    let cache = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_cache_path()));
-    let root = g_build_filename(cache, c"git-mirrors".as_ptr(), id, null_mut::<c_char>());
-    glib::g_free(cache.cast());
-    glib::g_free(id.cast());
-    root
+/// app_cache_path()
+fn cache_dir() -> Vec<u8> {
+    glib::path_bytes(&app_cache_path()).into_owned()
+}
+
+/// The folder of the local copy of the repository at top (a remote path):
+/// .git and the manifest in it
+pub fn git_mirror_root(top: &[u8]) -> Vec<u8> {
+    let mut sum = glib_rs::Checksum::new(glib_rs::ChecksumType::Sha1).expect("SHA-1");
+    sum.update(glib::until_nul(top));
+    let id = sum.string().unwrap_or_default();
+    let id = &id.as_bytes()[..16.min(id.len())];
+    glib::build_filename(&glib::build_filename(&cache_dir(), b"git-mirrors"), id)
 }
 
 /// One sync of a repository at a time
@@ -285,136 +252,164 @@ struct Feed(*mut c_void);
 // SAFETY: the stream is used by that thread only until it is joined
 unsafe impl Send for Feed {}
 
-/// Copy the files named (NUL-separated) from top's .git into gitdir
-unsafe fn copy_files(top: *const c_char, names: Vec<u8>, gitdir: *const c_char, cancel: *mut c_void, copied: *mut c_uint, error: *mut *mut c_void) -> bool {
-    let p = vfs_spawn(top, TAR_COMMAND.as_ptr(), error);
-    if p.is_null() {
-        return false;
+extern "C" {
+    fn g_output_stream_write_all(stream: *mut c_void, buffer: *const c_void, count: usize, written: *mut usize,
+                                 cancellable: *mut c_void, error: *mut *mut c_void) -> glib::Gboolean;
+    fn g_output_stream_close(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> glib::Gboolean;
+}
+
+/// Write names to the stream of feed, then close it
+fn feed_names(feed: Feed, names: &[u8]) {
+    // SAFETY: a GOutputStream that outlives the thread calling this (joined)
+    unsafe {
+        g_output_stream_write_all(feed.0, names.as_ptr().cast(), names.len(), null_mut(), null_mut(), null_mut());
+        g_output_stream_close(feed.0, null_mut(), null_mut());
     }
+}
+
+/// A process of TAR_COMMAND run in top, NULL with error set if none
+fn spawn_tar(top: &[u8]) -> Result<*mut c_void, glib_rs::Error> {
+    let top = cstring(top);
+    let mut error: *mut c_void = null_mut();
+    // SAFETY: C strings, a GError location; a new SshProcess or NULL
+    let p = unsafe { vfs_spawn(top.as_ptr(), TAR_COMMAND.as_ptr(), &mut error) };
+    if p.is_null() {
+        Err(take_error(error))
+    } else {
+        Ok(p)
+    }
+}
+
+/// Copy the files named (NUL-separated) from top's .git into gitdir
+fn copy_files(top: &[u8], names: Vec<u8>, gitdir: &[u8], cancel: Option<&gio::Cancellable>, copied: &mut c_uint)
+              -> Result<(), glib_rs::Error> {
+    let p = spawn_tar(top)?;
+    // SAFETY: the live process; its streams belong to it
+    let (stdin, stdout): (*mut c_void, Option<gio::InputStream>) =
+        unsafe { (ssh_process_get_stdin(p.cast()), from_glib_none(ssh_process_get_stdout(p.cast()) as *mut gio::ffi::GInputStream)) };
     // The names to tar, written while its output is read (both pipes can fill)
-    let feed = Feed(ssh_process_get_stdin(p.cast()));
+    let feed = Feed(stdin);
     let t = std::thread::Builder::new()
         .name("git-mirror-names".into())
-        .spawn(move || {
-            let feed = feed;
-            // SAFETY: the stream outlives the thread (joined below)
-            unsafe {
-                g_output_stream_write_all(feed.0, names.as_ptr().cast(), names.len(), null_mut(), null_mut(), null_mut());
-                g_output_stream_close(feed.0, null_mut(), null_mut());
-            }
-        })
+        .spawn(move || feed_names(feed, &names))
         .expect("git-mirror-names thread");
-    let ok = git_mirror_extract(ssh_process_get_stdout(p.cast()), gitdir, cancel, copied, error) != 0;
-    if !ok {
-        ssh_process_force_exit(p.cast());
+    let res = match &stdout {
+        Some(out) => git_mirror_extract(out, gitdir, cancel, copied),
+        None => Err(io_error(gio::IOErrorEnum::Failed, c"")),
+    };
+    drop(stdout);
+    // SAFETY: the live process, freed last (after the thread is joined)
+    unsafe {
+        if res.is_err() {
+            ssh_process_force_exit(p.cast());
+        }
+        let _ = t.join();
+        ssh_process_wait(p.cast());
+        ssh_process_free(p.cast());
     }
-    let _ = t.join();
-    ssh_process_wait(p.cast());
-    ssh_process_free(p.cast());
-    ok
+    res
 }
 
-/// # Safety
-/// `top` is a C string; `cancel` NULL or a GCancellable; `copied` NULL or
-/// a guint location; `error` NULL or a GError location.
-pub unsafe extern "C" fn git_mirror_sync(top: *const c_char, cancel: *mut c_void, copied: *mut c_uint, error: *mut *mut c_void) -> Gboolean {
-    if !copied.is_null() {
-        *copied = 0;
-    }
-    let root = git_mirror_root(top);
-    let root_bytes = cstr(root).unwrap_or_default().to_vec();
-    busy_enter(&root_bytes);
+/// The output of LIST_COMMAND run in top
+fn list(top: &[u8], cancel: Option<&gio::Cancellable>) -> Result<Vec<u8>, glib_rs::Error> {
+    let top = cstring(top);
     let mut status = 0;
-    let mut listing = null_mut();
-    let mut ok = vfs_exec(top, LIST_COMMAND.as_ptr(), null_mut(), cancel, &mut status, &mut listing, error) != 0;
-    let mut len = 0usize;
-    let data = if ok { g_bytes_get_data(listing, &mut len).cast::<c_char>() } else { null_mut() };
-    if ok && (status != 0 || len == 0) {
-        set_error(error, IO_ERROR_NOT_FOUND, &tr("no Git repository there"));
-        ok = false;
+    let mut out: *mut c_void = null_mut();
+    let mut error: *mut c_void = null_mut();
+    // SAFETY: C strings, a GCancellable or NULL, locations; the output is a
+    // new GBytes or NULL, the error a new GError or NULL
+    let (ran, out): (bool, Option<glib_rs::Bytes>) = unsafe {
+        let ran = vfs_exec(top.as_ptr(), LIST_COMMAND.as_ptr(), null_mut(), cancel.map_or(null_mut(), |c| c.as_ptr().cast()),
+                           &mut status, &mut out, &mut error) != 0;
+        (ran, from_glib_full(out as *mut glib_rs::ffi::GBytes))
+    };
+    if !ran {
+        return Err(take_error(error));
     }
-    let gitdir = g_build_filename(root, c".git".as_ptr(), null_mut::<c_char>());
-    let manifest = glib::cstring(MANIFEST_FILE);
-    let manifest_path = g_build_filename(root, manifest.as_ptr(), null_mut::<c_char>());
-    if ok {
-        let d = std::slice::from_raw_parts(data.cast::<u8>(), len);
-        let remote = parse_records(d);
-        let mut old_text = null_mut();
-        let mut old_len = 0usize;
-        let local: Vec<(Vec<u8>, Vec<u8>)> = if g_file_get_contents(manifest_path, &mut old_text, &mut old_len, null_mut()) != 0 {
-            let old = std::slice::from_raw_parts(old_text.cast::<u8>(), old_len);
-            parse_records(old).into_iter().map(|(k, v)| (k.to_vec(), v.to_vec())).collect()
-        } else {
-            Vec::new()
-        };
-        glib::g_free(old_text.cast());
-        // Last record of a path wins, as g_hash_table_replace()
-        let remote_map: std::collections::HashMap<&[u8], &[u8]> = remote.iter().copied().collect();
-        let local_map: std::collections::HashMap<&[u8], &[u8]> = local.iter().map(|(k, v)| (&k[..], &v[..])).collect();
-        let gitdir_bytes = cstr(gitdir).unwrap_or_default().to_vec();
-        let in_gitdir = |k: &[u8]| {
-            let g = glib::cstring(&gitdir_bytes);
-            let kc = glib::cstring(k);
-            glib::take(g_build_filename(g.as_ptr(), kc.as_ptr(), null_mut::<c_char>())).unwrap_or_default()
-        };
-        // What changed: copied; what went: removed
-        let mut wanted = Vec::new();
-        let mut seen = HashSet::new();
-        for (k, _) in &remote {
-            if !seen.insert(*k) {
-                continue;
-            }
-            let v = remote_map[k];
-            let path = in_gitdir(k);
-            if local_map.get(k) != Some(&v) || !glib::path_from_bytes(&path).is_file() {
-                wanted.extend_from_slice(k);
-                wanted.push(0);
-            }
-        }
-        for k in local_map.keys() {
-            if remote_map.contains_key(k) || !safe_path(k) {
-                continue;
-            }
-            let _ = std::fs::remove_file(glib::path_from_bytes(&in_gitdir(k)));
-        }
-        g_mkdir_with_parents(gitdir, 0o700);
-        if !wanted.is_empty() {
-            ok = copy_files(top, wanted, gitdir, cancel, copied, error);
-        }
-        // The manifest only once the copy is whole: a sync cut short starts again
-        if ok {
-            ok = g_file_set_contents(manifest_path, data, len as isize, error) != 0;
-        }
+    let data = out.as_deref().unwrap_or_default().to_vec();
+    if status != 0 || data.is_empty() {
+        return Err(io_error(gio::IOErrorEnum::NotFound, &tr("no Git repository there")));
     }
-    if !listing.is_null() {
-        g_bytes_unref(listing);
-    }
-    busy_leave(&root_bytes);
-    glib::g_free(manifest_path.cast());
-    glib::g_free(gitdir.cast());
-    glib::g_free(root.cast());
-    ok as Gboolean
+    Ok(data)
 }
 
-/// # Safety
-/// `path` is a C string; `len` NULL or a gsize location; `cancel` NULL or a
-/// GCancellable.
-pub unsafe extern "C" fn git_mirror_head_blob(path: *const c_char, len: *mut usize, cancel: *mut c_void) -> *mut c_char {
-    let p = cstr(path).unwrap_or_default();
-    let dir = glib::g_path_get_dirname(path);
-    let c: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancel.cast::<gtk4::gio::ffi::GCancellable>());
-    let top = git_remote_top(cstr(dir).unwrap_or_default(), c.as_ref()).map_or(null_mut(), |t| crate::glib::strdup(&t));
-    glib::g_free(dir.cast());
-    let t = cstr(top).unwrap_or_default();
-    let n = t.len();
-    let mut blob = null_mut();
-    if n > 0 && p.starts_with(t) && p.get(n) == Some(&b'/') && git_mirror_sync(top, cancel, null_mut(), null_mut()) != 0 {
-        let root = git_mirror_root(top);
-        let copy = g_build_filename(root, path.add(n + 1), null_mut::<c_char>()); // the same file below the copy
-        blob = git_read_head_blob(copy, len);
-        glib::g_free(copy.cast());
-        glib::g_free(root.cast());
+/// Bring the local copy of the .git of the repository at top (a remote
+/// path) up to date, the files copied counted in copied
+pub fn git_mirror_sync(top: &[u8], cancel: Option<&gio::Cancellable>, copied: &mut c_uint) -> Result<(), glib_rs::Error> {
+    *copied = 0;
+    let root = git_mirror_root(top);
+    busy_enter(&root);
+    let res = sync(top, &root, cancel, copied);
+    busy_leave(&root);
+    res
+}
+
+fn sync(top: &[u8], root: &[u8], cancel: Option<&gio::Cancellable>, copied: &mut c_uint) -> Result<(), glib_rs::Error> {
+    let data = list(top, cancel)?;
+    let gitdir = glib::build_filename(root, b".git");
+    let manifest_path = glib::build_filename(root, MANIFEST_FILE);
+    let remote = parse_records(&data);
+    let old = std::fs::read(glib::path_from_bytes(&manifest_path)).unwrap_or_default();
+    let local = parse_records(&old);
+    // Last record of a path wins, as g_hash_table_replace()
+    let remote_map: HashMap<&[u8], &[u8]> = remote.iter().copied().collect();
+    let local_map: HashMap<&[u8], &[u8]> = local.iter().copied().collect();
+    let in_gitdir = |k: &[u8]| glib::build_filename(&gitdir, k);
+    // What changed: copied; what went: removed
+    let mut wanted = Vec::new();
+    let mut seen = HashSet::new();
+    for (k, _) in &remote {
+        if !seen.insert(*k) {
+            continue;
+        }
+        let v = remote_map[k];
+        let path = in_gitdir(k);
+        if local_map.get(k) != Some(&v) || !glib::path_from_bytes(&path).is_file() {
+            wanted.extend_from_slice(k);
+            wanted.push(0);
+        }
     }
-    glib::g_free(top.cast());
-    blob
+    for k in local_map.keys() {
+        if remote_map.contains_key(k) || !safe_path(k) {
+            continue;
+        }
+        let _ = std::fs::remove_file(glib::path_from_bytes(&in_gitdir(k)));
+    }
+    glib_rs::mkdir_with_parents(glib::path_from_bytes(&gitdir), 0o700);
+    if !wanted.is_empty() {
+        copy_files(top, wanted, &gitdir, cancel, copied)?;
+    }
+    // The manifest only once the copy is whole: a sync cut short starts again
+    glib_rs::file_set_contents(glib::path_from_bytes(&manifest_path), &data)
+}
+
+/// The text of path (on a remote machine) as HEAD has it, from the local
+/// copy of its repository; None if none
+pub fn git_mirror_head_blob(path: &[u8], cancel: Option<&gio::Cancellable>) -> Option<Vec<u8>> {
+    let path = glib::until_nul(path);
+    let top = git_remote_top(&glib::dirname(path), cancel).unwrap_or_default();
+    let n = top.len();
+    if n == 0 || !path.starts_with(&top) || path.get(n) != Some(&b'/') {
+        return None;
+    }
+    let mut copied = 0;
+    git_mirror_sync(&top, cancel, &mut copied).ok()?;
+    let copy = glib::build_filename(&git_mirror_root(&top), &path[n + 1..]); // the same file below the copy
+    head_blob(&copy)
+}
+
+/// git_read_head_blob() of path
+fn head_blob(path: &[u8]) -> Option<Vec<u8>> {
+    let p = cstring(path);
+    let mut len = 0usize;
+    // SAFETY: a C string, a length location; the text is new or NULL
+    unsafe {
+        let text = git_read_head_blob(p.as_ptr(), &mut len);
+        if text.is_null() {
+            return None;
+        }
+        let out = std::slice::from_raw_parts(text.cast::<u8>(), len).to_vec();
+        glib::g_free(text.cast());
+        Some(out)
+    }
 }

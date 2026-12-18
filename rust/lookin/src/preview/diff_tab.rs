@@ -609,7 +609,14 @@ unsafe extern "C" fn diff_worker(task: *mut gio::GTask, _source: *mut gobject::G
     } else if (*td).src_kind == DIFF_SRC_HEAD {
         // A remote machine's file: from the copy of its repository's .git
         l_text = if vfs_is_remote(crate::glib::cstr((*td).right_path).unwrap_or_default()) {
-            git_mirror_head_blob((*td).right_path, &mut l_len, cancellable.cast())
+            let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+            match git_mirror_head_blob(crate::glib::cstr((*td).right_path).unwrap_or_default(), cancel.as_ref()) {
+                Some(blob) => {
+                    l_len = blob.len();
+                    crate::glib::strdup(&blob)
+                }
+                None => null_mut(),
+            }
         } else {
             git_read_head_blob((*td).right_path, &mut l_len)
         };

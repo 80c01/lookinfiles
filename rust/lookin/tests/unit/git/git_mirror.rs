@@ -1,13 +1,12 @@
 //! git_mirror: the listing, and the copy read from a tar stream.
 
-use crate::support::{borrowed, cstr, owned, tmp_dir, CStrv, Suite};
-use glib::ffi::{g_clear_error, g_hash_table_destroy, g_hash_table_lookup, g_hash_table_size, GError};
-use gtk4::gio::ffi as gio;
+use crate::support::{cstr, owned, tmp_dir, Suite};
+use gtk4::gio;
+use gtk4::prelude::*;
 use lookin::git::git_log::git_read_log;
 use lookin::git::git_mirror::{git_mirror_extract, git_mirror_parse_listing};
 use lookin::git::git_utils::git_read_branch;
 use std::ffi::c_uint;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "git_mirror",
@@ -18,14 +17,10 @@ pub const SUITE: Suite = Suite {
 
 fn listing() {
     let out = b"41 1795343863.2 HEAD\0120 1795343800 refs/heads/main\0bad\x009 1 cut";
-    // SAFETY: out and its length; the table is freed
-    unsafe {
-        let l = git_mirror_parse_listing(out.as_ptr().cast(), out.len()).cast::<glib::ffi::GHashTable>();
-        assert_eq!(g_hash_table_size(l), 2);
-        assert_eq!(borrowed(g_hash_table_lookup(l, c"HEAD".as_ptr().cast()).cast()), Some("41 1795343863.2"));
-        assert_eq!(borrowed(g_hash_table_lookup(l, c"refs/heads/main".as_ptr().cast()).cast()), Some("120 1795343800"));
-        g_hash_table_destroy(l);
-    }
+    let l = git_mirror_parse_listing(out);
+    assert_eq!(l.len(), 2);
+    assert_eq!(l.get(&b"HEAD"[..]).map(Vec::as_slice), Some(&b"41 1795343863.2"[..]));
+    assert_eq!(l.get(&b"refs/heads/main"[..]).map(Vec::as_slice), Some(&b"120 1795343800"[..]));
 }
 
 /// A ustar header for name (with prefix) of size bytes, type
@@ -51,10 +46,14 @@ fn data(a: &mut Vec<u8>, text: &str) {
     }
 }
 
-fn extract_from(input: *mut gio::GInputStream, dir: &str, files: &mut c_uint, err: *mut *mut GError) -> bool {
-    let d = cstr(dir);
-    // SAFETY: a live stream, a C string, two locations
-    unsafe { git_mirror_extract(input.cast(), d.as_ptr(), null_mut(), files, err.cast()) != 0 }
+fn extract_from(input: &gio::InputStream, dir: &str, files: &mut c_uint, err: &mut Option<glib::Error>) -> bool {
+    match git_mirror_extract(input, dir.as_bytes(), None, files) {
+        Ok(()) => true,
+        Err(e) => {
+            *err = Some(e);
+            false
+        }
+    }
 }
 
 fn extract() {
@@ -74,30 +73,20 @@ fn extract() {
     let dir = tmp_dir("mirror-XXXXXX");
     let dir_s = dir.to_str().unwrap();
     let mut files: c_uint = 0;
-    let mut err: *mut GError = null_mut();
-    // SAFETY: a stream over a, which outlives it
-    let input = unsafe { gio::g_memory_input_stream_new_from_data(a.as_ptr() as *mut u8, a.len() as isize, None) };
-    assert!(extract_from(input, dir_s, &mut files, &mut err));
-    assert!(err.is_null());
+    let mut err: Option<glib::Error> = None;
+    let input = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(&a[..]));
+    assert!(extract_from(input.upcast_ref(), dir_s, &mut files, &mut err));
+    assert!(err.is_none());
     assert_eq!(files, 3);
     assert_eq!(std::fs::read_to_string(dir.join("HEAD")).unwrap(), "main");
     assert!(dir.join("refs/heads/dev").is_file());
     assert_eq!(std::fs::read_to_string(dir.join("objects/x")).unwrap(), "xy"); // the long name
     assert!(!dir.parent().unwrap().join("escape").exists());
-    // SAFETY: the stream made above
-    unsafe { glib::gobject_ffi::g_object_unref(input.cast()) };
     // Cut short
-    // SAFETY: a stream over the start of a
-    let input = unsafe { gio::g_memory_input_stream_new_from_data(a.as_ptr() as *mut u8, 512 + 2, None) };
-    assert!(!extract_from(input, dir_s, &mut files, &mut err));
-    // SAFETY: the error set
-    unsafe {
-        assert!(!err.is_null());
-        assert_eq!((*err).domain, gio::g_io_error_quark());
-        assert_eq!((*err).code, gio::G_IO_ERROR_PARTIAL_INPUT);
-        g_clear_error(&mut err);
-        glib::gobject_ffi::g_object_unref(input.cast());
-    }
+    let input = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(&a[..512 + 2]));
+    assert!(!extract_from(input.upcast_ref(), dir_s, &mut files, &mut err));
+    assert!(err.is_some());
+    assert_eq!(err.unwrap().kind::<gio::IOErrorEnum>(), Some(gio::IOErrorEnum::PartialInput));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -122,17 +111,15 @@ fn copy_readable() {
         return;
     }
     let script = format!("cd '{b}/src/.git' && find . -type f -print0 | tar --format=ustar -cf - --null -T -");
-    let argv = CStrv::new(&["sh", "-c", &script]);
     let gitdir = base.join("copy").join(".git");
     let mut files: c_uint = 0;
-    // SAFETY: a subprocess of the case, waited for and dropped
-    unsafe {
-        let p = gio::g_subprocess_newv(argv.as_ptr(), gio::G_SUBPROCESS_FLAGS_STDOUT_PIPE, null_mut());
-        assert!(!p.is_null());
-        assert!(extract_from(gio::g_subprocess_get_stdout_pipe(p), gitdir.to_str().unwrap(), &mut files, null_mut()));
-        gio::g_subprocess_wait(p, null_mut(), null_mut());
-        glib::gobject_ffi::g_object_unref(p.cast());
-    }
+    let p = gio::Subprocess::newv(&[std::ffi::OsStr::new("sh"), std::ffi::OsStr::new("-c"), std::ffi::OsStr::new(&script)],
+                                  gio::SubprocessFlags::STDOUT_PIPE);
+    assert!(p.is_ok());
+    let p = p.unwrap();
+    let mut err = None;
+    assert!(extract_from(&p.stdout_pipe().unwrap(), gitdir.to_str().unwrap(), &mut files, &mut err));
+    let _ = p.wait(gio::Cancellable::NONE);
     assert!(files > 3);
     let copy = cstr(base.join("copy").to_str().unwrap());
     // SAFETY: a C string; the results are handed over

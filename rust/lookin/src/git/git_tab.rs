@@ -129,12 +129,10 @@ unsafe extern "C" fn remote_sync_thread(_task: *mut gio::GTask, _source: *mut go
     if r.top.is_null() {
         return; // in no repository
     }
-    let mut error: *mut glib::GError = null_mut();
-    if git_mirror_sync(r.top, cancel.cast(), &mut r.copied, (&mut error as *mut *mut glib::GError).cast()) != FALSE {
-        r.mirror = git_mirror_root(r.top);
-    } else {
-        r.error = glib::g_strdup((*error).message);
-        glib::g_error_free(error);
+    let top = crate::glib::cstr(r.top).unwrap_or_default();
+    match git_mirror_sync(top, c.as_ref(), &mut r.copied) {
+        Ok(()) => r.mirror = crate::glib::strdup(&git_mirror_root(top)),
+        Err(e) => r.error = crate::glib::strdup(e.message().as_bytes()),
     }
 }
 
