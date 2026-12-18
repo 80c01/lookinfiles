@@ -402,7 +402,8 @@ pub unsafe extern "C" fn git_mirror_sync(top: *const c_char, cancel: *mut c_void
 pub unsafe extern "C" fn git_mirror_head_blob(path: *const c_char, len: *mut usize, cancel: *mut c_void) -> *mut c_char {
     let p = cstr(path).unwrap_or_default();
     let dir = glib::g_path_get_dirname(path);
-    let top = git_remote_top(dir, cancel);
+    let c: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancel.cast::<gtk4::gio::ffi::GCancellable>());
+    let top = git_remote_top(cstr(dir).unwrap_or_default(), c.as_ref()).map_or(null_mut(), |t| crate::glib::strdup(&t));
     glib::g_free(dir.cast());
     let t = cstr(top).unwrap_or_default();
     let n = t.len();

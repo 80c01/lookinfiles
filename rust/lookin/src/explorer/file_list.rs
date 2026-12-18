@@ -110,7 +110,8 @@ unsafe extern "C" fn git_scan_thread_func(task: *mut gio::GTask, _source: *mut g
     let start = profile::start();
     if vfs_is_remote(crate::glib::cstr(td.base_dir).unwrap_or_default()) {
         // git status run on the machine
-        td.state = git_remote_scan(td.base_dir, cancellable.cast());
+        let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+        td.state = git_remote_scan(bytes(td.base_dir), cancel.as_ref()).map_or(null_mut(), Box::into_raw);
         profile::done(start, || [b"remote git status ", bytes(td.base_dir), b" (worker)"].concat());
         gio::g_task_return_boolean(task, TRUE);
         return;

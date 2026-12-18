@@ -4,7 +4,7 @@
 //! opens its own repository, so worker threads may call them.
 
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstr, strdup, GHashTable, GPtrArray, Gboolean};
+use crate::glib::{self, cstr, strdup, GHashTable, Gboolean};
 use crate::theme::palette::palette_color;
 use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
@@ -181,7 +181,6 @@ extern "C" {
     fn g_dir_open(path: *const c_char, flags: c_uint, error: *mut *mut c_void) -> *mut c_void;
     fn g_dir_read_name(dir: *mut c_void) -> *const c_char;
     fn g_dir_close(dir: *mut c_void);
-    fn g_ptr_array_sort(array: *mut GPtrArray, compare: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int);
     // git/git_lib.rs
     fn git_error_last() -> *const GitError;
     fn git_repository_free(repo: *mut Repo);
@@ -625,43 +624,30 @@ pub unsafe extern "C" fn git_read_branch(dir: *const c_char) -> *mut c_char {
     out(branch.map(<[u8]>::to_vec))
 }
 
-/// GitBranchInfo
-#[repr(C)]
+/// A branch of a repository
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitBranchInfo {
-    pub name: *mut c_char,
-    pub is_head: Gboolean,
-    pub is_remote: Gboolean,
+    pub name: CString,
+    /// Checked out
+    pub is_head: bool,
+    /// A remote-tracking branch (origin/main)
+    pub is_remote: bool,
 }
 
-/// # Safety
-/// `data` is NULL or a GitBranchInfo of this module
-pub unsafe extern "C" fn git_branch_info_free(data: *mut c_void) {
-    let info = data.cast::<GitBranchInfo>();
-    if info.is_null() {
-        return;
-    }
-    glib::g_free((*info).name.cast());
-    glib::g_free(info.cast());
-}
-
-unsafe extern "C" fn compare_branches(a: *const c_void, b: *const c_void) -> c_int {
-    let ba = &**a.cast::<*const GitBranchInfo>();
-    let bb = &**b.cast::<*const GitBranchInfo>();
+/// The current branch first, then the local ones, then by name (any case)
+fn compare_branches(ba: &GitBranchInfo, bb: &GitBranchInfo) -> std::cmp::Ordering {
+    use std::cmp::Ordering::*;
     if ba.is_head != bb.is_head {
-        return if ba.is_head != 0 { -1 } else { 1 };
+        return if ba.is_head { Less } else { Greater };
     }
     if ba.is_remote != bb.is_remote {
-        return if ba.is_remote != 0 { 1 } else { -1 };
+        return if ba.is_remote { Greater } else { Less };
     }
-    glib::ascii_casecmp(cstr(ba.name).unwrap_or_default(), cstr(bb.name).unwrap_or_default()) as c_int
+    glib::ascii_casecmp(ba.name.to_bytes(), bb.name.to_bytes())
 }
 
-unsafe fn branch_info(name: &[u8], is_head: bool, is_remote: bool) -> *mut c_void {
-    let info = glib::g_malloc0(std::mem::size_of::<GitBranchInfo>()).cast::<GitBranchInfo>();
-    (*info).name = strdup(name);
-    (*info).is_head = is_head as Gboolean;
-    (*info).is_remote = is_remote as Gboolean;
-    info.cast()
+fn branch_info(name: &[u8], is_head: bool, is_remote: bool) -> GitBranchInfo {
+    GitBranchInfo { name: glib::cstring(name), is_head, is_remote }
 }
 
 unsafe fn open_repo_of(dir: &[u8]) -> *mut Repo {
@@ -674,15 +660,26 @@ unsafe fn open_repo_of(dir: &[u8]) -> *mut Repo {
     }
 }
 
-/// # Safety
-/// `dir` is NULL or a C string
-pub unsafe extern "C" fn git_list_branches(dir: *const c_char) -> *mut GPtrArray {
-    let Some(d) = cstr(dir).filter(|d| !d.is_empty()) else { return null_mut() };
-    let repo = open_repo_of(d);
-    if repo.is_null() {
-        return null_mut();
+/// The branches of the repository dir is in, the current one first; None
+/// outside a repository
+pub fn git_list_branches(dir: &[u8]) -> Option<Vec<GitBranchInfo>> {
+    let d = Some(dir).filter(|d| !d.is_empty())?;
+    // SAFETY: the repository opened, freed at the end
+    unsafe {
+        let repo = open_repo_of(d);
+        if repo.is_null() {
+            return None;
+        }
+        let mut branches = list_branches(repo);
+        git_repository_free(repo);
+        branches.sort_by(compare_branches);
+        Some(branches)
     }
-    let branches = glib::g_ptr_array_new_with_free_func(Some(git_branch_info_free));
+}
+
+/// The branches of repo, and HEAD when detached
+unsafe fn list_branches(repo: *mut Repo) -> Vec<GitBranchInfo> {
+    let mut branches = Vec::new();
     let mut iter: *mut c_void = null_mut();
     if git_branch_iterator_new(&mut iter, repo, BRANCH_ALL) == 0 {
         let mut r: *mut Reference = null_mut();
@@ -692,7 +689,7 @@ pub unsafe extern "C" fn git_list_branches(dir: *const c_char) -> *mut GPtrArray
             if git_branch_name(&mut name, r) == 0 {
                 if let Some(n) = cstr(name) {
                     if kind != BRANCH_REMOTE || !n.ends_with(b"/HEAD") {
-                        glib::g_ptr_array_add(branches, branch_info(n, git_branch_is_head(r) == 1, kind == BRANCH_REMOTE));
+                        branches.push(branch_info(n, git_branch_is_head(r) == 1, kind == BRANCH_REMOTE));
                     }
                 }
             }
@@ -709,12 +706,10 @@ pub unsafe extern "C" fn git_list_branches(dir: *const c_char) -> *mut GPtrArray
                 git_oid_tostr(short.as_mut_ptr(), short.len(), oid);
             }
             let sha = CStr::from_ptr(short.as_ptr()).to_bytes();
-            glib::g_ptr_array_add(branches, branch_info(&[b"(HEAD detached at ", sha, b")"].concat(), true, false));
+            branches.push(branch_info(&[b"(HEAD detached at ", sha, b")"].concat(), true, false));
             git_reference_free(head);
         }
     }
-    git_repository_free(repo);
-    g_ptr_array_sort(branches, compare_branches);
     branches
 }
 

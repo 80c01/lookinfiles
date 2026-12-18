@@ -432,11 +432,6 @@ fn txt(s: &std::ffi::CString) -> &str {
     s.to_str().unwrap()
 }
 
-fn text<'a>(p: *mut c_char) -> &'a str {
-    // SAFETY: a string of a live GitCommitInfo
-    unsafe { borrowed(p) }.unwrap()
-}
-
 /// git_read_log() on dir: skip, max, words, path, all branches, more
 fn read_log_of(dir: &str, skip: c_uint, max: c_uint, words: &Words, path: Option<&str>, all: bool, more: Option<&mut gffi::gboolean>) -> Log {
     let read = git_read_log(dir.as_bytes(), skip, max, words.as_deref(), path.map(str::as_bytes), all, None);
@@ -774,20 +769,15 @@ fn branches_at_head(repo: *mut c_void, names: &[&CStr]) {
     }
 }
 
-fn branch_info<'a>(a: *mut gffi::GPtrArray, i: usize) -> &'a GitBranchInfo {
-    // SAFETY: an index of an array of GitBranchInfo
-    unsafe { &*(*(*a).pdata.add(i) as *const GitBranchInfo) }
+fn branch_info(a: &[GitBranchInfo], i: usize) -> &GitBranchInfo {
+    &a[i]
 }
 
 fn list_branches(fx: &Fixture) {
-    let branches_of = |d: Option<&str>| -> *mut gffi::GPtrArray {
-        let c = d.map(cstr);
-        // SAFETY: NULL or a C string; the array the caller's
-        unsafe { git_list_branches(c.as_ref().map_or(null(), |c| c.as_ptr())) }.cast()
-    };
-    assert!(branches_of(None).is_null());
+    let branches_of = |d: Option<&str>| git_list_branches(d.unwrap_or_default().as_bytes());
+    assert!(branches_of(None).is_none());
     let plain = make_path(fx, "plain", None);
-    assert!(branches_of(Some(&plain)).is_null());
+    assert!(branches_of(Some(&plain)).is_none());
 
     let repo_dir = make_path(fx, "repo", None);
     let repo = repo_init(&repo_dir);
@@ -799,25 +789,22 @@ fn list_branches(fx: &Fixture) {
     branches_at_head(repo, &[c"feature-b", c"feature-a"]);
 
     let branches = branches_of(Some(&repo_dir));
-    assert!(!branches.is_null());
-    // SAFETY: a live array
-    assert_eq!(unsafe { (*branches).len }, 3);
+    assert!(branches.is_some());
+    let branches = branches.unwrap();
+    assert_eq!(branches.len(), 3);
 
     // Current branch should be first with is_head == TRUE
-    let b = branch_info(branches, 0);
-    assert!(b.is_head != 0);
-    assert!(b.is_remote == 0);
+    let b = branch_info(&branches, 0);
+    assert!(b.is_head);
+    assert!(!b.is_remote);
 
     // Next branches should be sorted alphabetically: feature-a, feature-b
-    let b_next1 = branch_info(branches, 1);
-    let b_next2 = branch_info(branches, 2);
-    assert!(b_next1.is_head == 0);
-    assert!(b_next2.is_head == 0);
-    assert_eq!(text(b_next1.name), "feature-a");
-    assert_eq!(text(b_next2.name), "feature-b");
-
-    // SAFETY: an array owned by the case
-    unsafe { gffi::g_ptr_array_unref(branches) };
+    let b_next1 = branch_info(&branches, 1);
+    let b_next2 = branch_info(&branches, 2);
+    assert!(!b_next1.is_head);
+    assert!(!b_next2.is_head);
+    assert_eq!(txt(&b_next1.name), "feature-a");
+    assert_eq!(txt(&b_next2.name), "feature-b");
     // SAFETY: the repository opened above
     unsafe { git_repository_free(repo) };
 }

@@ -1,14 +1,18 @@
 //! Git on a remote machine, through commands run there
 //! (git/git_remote.rs)
 
-use crate::git::git_state::{git_state_badges, git_state_free, git_state_new, git_state_set_branch, GitState};
-use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray};
+use crate::core::ssh_session::ssh_session_quote;
+use crate::core::vfs::vfs_exec;
+use crate::git::git_state::{git_state_badges, git_state_new, git_state_set_branch, GitState};
+use crate::git::git_utils::{canonical, git_parse_porcelain, GitBranchInfo};
+use crate::glib::{self, cstring, Gboolean, GHashTable};
+use gtk4::gio;
+use gtk4::glib as glib_rs;
+use gtk4::glib::translate::from_glib_full;
+use gtk4::prelude::*;
 use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
-use crate::core::ssh_session::ssh_session_quote;
-use crate::core::vfs::vfs_exec;
-use crate::git::git_utils::{git_branch_info_free, git_parse_porcelain};
 
 // GitFileKind
 const FILE_TRACKED: c_int = 0;
@@ -22,109 +26,102 @@ const CHILDREN_COMMAND: &CStr = c"for d in */.git; do [ -e \"$d\" ] && printf '%
 const BRANCHES_COMMAND: &CStr = c"git for-each-ref --format='%(HEAD)%09%(refname)' refs/heads refs/remotes 2>/dev/null";
 const FILES_COMMAND: &CStr = c"git ls-files -z -c 2>/dev/null && printf '\\001\\0' && git ls-files -z -o --exclude-standard 2>/dev/null";
 
-type KindFunc = unsafe extern "C" fn(*const c_char, c_int, *mut c_void) -> Gboolean;
-
-/// GitBranchInfo (git_utils.rs)
-#[repr(C)]
-struct GitBranchInfo {
-    name: *mut c_char,
-    is_head: Gboolean,
-    is_remote: Gboolean,
-}
-
-/// The head of a GError
-#[repr(C)]
-struct GErrorHead {
-    domain: u32,
-    code: c_int,
-    message: *mut c_char,
-}
-
-extern "C" {
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_cancellable_is_cancelled(cancel: *mut c_void) -> Gboolean;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-}
-
-/// The output of command run in dir and its exit status; None when it
-/// could not run
-unsafe fn exec(dir: *const c_char, command: *const c_char, cancel: *mut c_void, error: *mut *mut c_void) -> Option<(*mut c_void, c_int)> {
+/// The output of command run in dir (None for no output) and its exit
+/// status; the error when it could not run
+fn exec(dir: &[u8], command: &CStr, cancel: Option<&gio::Cancellable>)
+        -> Result<(Option<glib_rs::Bytes>, c_int), glib_rs::Error> {
+    let dir = cstring(dir);
     let mut status = 0;
     let mut out: *mut c_void = null_mut();
-    (vfs_exec(dir, command, null_mut(), cancel, &mut status, &mut out, error) != 0).then_some((out, status))
-}
-
-/// The bytes of a GBytes (None for no data)
-unsafe fn data<'a>(b: *mut c_void) -> Option<&'a [u8]> {
-    let mut len = 0;
-    let d = g_bytes_get_data(b, &mut len) as *const u8;
-    if d.is_null() {
-        None
-    } else if len == 0 {
-        Some(&[])
-    } else {
-        Some(std::slice::from_raw_parts(d, len))
-    }
-}
-
-unsafe fn slice<'a>(data: *const c_char, len: usize) -> &'a [u8] {
-    if len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(data.cast(), len)
-    }
-}
-
-/// dir less the folders of prefix ("a/b/": two), or NULL when it has fewer
-unsafe fn strip_prefix(dir: *const c_char, prefix: &[u8]) -> *mut c_char {
-    let mut root = glib::g_canonicalize_filename(dir, std::ptr::null());
-    for _ in prefix.iter().filter(|&&c| c == b'/') {
-        let up = glib::g_path_get_dirname(root);
-        let top = cstr(up) == cstr(root);
-        glib::g_free(root.cast());
-        root = up;
-        if top {
-            glib::g_free(root.cast());
-            return null_mut();
+    let mut error: *mut c_void = null_mut();
+    // SAFETY: C strings, a GCancellable or NULL, locations; the output is a
+    // new GBytes or NULL, the error a new GError or NULL
+    unsafe {
+        let ran = vfs_exec(dir.as_ptr(), command.as_ptr(), null_mut(), cancel.map_or(null_mut(), |c| c.as_ptr().cast()),
+                           &mut status, &mut out, &mut error) != 0;
+        let out: Option<glib_rs::Bytes> = from_glib_full(out as *mut glib_rs::ffi::GBytes);
+        let error: Option<glib_rs::Error> = from_glib_full(error as *mut glib_rs::ffi::GError);
+        match (ran, error) {
+            (true, _) => Ok((out, status)),
+            (false, Some(e)) => Err(e),
+            (false, None) => Err(glib_rs::Error::new(gio::IOErrorEnum::Failed, "")),
         }
     }
-    root
 }
 
-/// # Safety
-/// `dir` is a C string; `data` holds len bytes.
-pub unsafe extern "C" fn git_remote_parse(dir: *const c_char, data: *const c_char, len: usize) -> *mut GitState {
-    let d = slice(data, len);
-    let Some(nl) = d.iter().position(|&c| c == b'\n') else { return null_mut() };
-    if nl + 1 >= len || d[nl + 1] != 0 {
-        return null_mut();
+/// exec() without the error
+fn run(dir: &[u8], command: &CStr, cancel: Option<&gio::Cancellable>) -> Option<(Option<glib_rs::Bytes>, c_int)> {
+    exec(dir, command, cancel).ok()
+}
+
+/// ssh_session_quote() of arg
+fn quote(arg: &[u8]) -> Vec<u8> {
+    ssh_session_quote(arg)
+}
+
+/// dir less the folders of prefix ("a/b/": two), or None when it has fewer
+fn strip_prefix(dir: &[u8], prefix: &[u8]) -> Option<Vec<u8>> {
+    let mut root = canonical(dir);
+    for _ in prefix.iter().filter(|&&c| c == b'/') {
+        let up = glib::dirname(&root);
+        if up == root {
+            return None;
+        }
+        root = up;
     }
-    let root = strip_prefix(dir, &d[..nl]);
-    if root.is_null() {
-        return null_mut();
-    }
-    let status = nl + 2;
+    Some(root)
+}
+
+/// The statuses of `git status --porcelain=v1 -z --branch` output for the
+/// work tree at root, with the branch, the upstream and the counts
+fn parse_porcelain(root: &[u8], data: &[u8]) -> (*mut GHashTable, Option<Vec<u8>>, Gboolean, c_uint, c_uint) {
+    let root = cstring(root);
     let mut branch: *mut c_char = null_mut();
     let mut upstream: Gboolean = 0;
     let (mut ahead, mut behind) = (0, 0);
-    let badges = git_parse_porcelain(root, data.add(status), len - status, &mut branch, &mut upstream, &mut ahead, &mut behind);
-    let state = git_state_new(badges, root, upstream, ahead, behind);
-    git_state_set_branch(state, branch);
-    glib::g_free(branch.cast());
-    glib::g_free(root.cast());
-    state
+    // SAFETY: a C string, the pointer and length of data, out locations;
+    // the table and the branch are new
+    unsafe {
+        let badges = git_parse_porcelain(root.as_ptr(), data.as_ptr().cast(), data.len(), &mut branch, &mut upstream,
+                                         &mut ahead, &mut behind);
+        (badges, glib::take(branch), upstream, ahead, behind)
+    }
 }
 
-/// # Safety
-/// `data` holds len bytes.
-pub unsafe extern "C" fn git_remote_parse_branches(data: *const c_char, len: usize) -> *mut GPtrArray {
-    unsafe extern "C" fn info_free(p: *mut c_void) {
-        git_branch_info_free(p);
+/// A new state of statuses (taken; NULL: none) for the work tree at root
+fn state_new(statuses: *mut GHashTable, root: Option<&[u8]>, upstream: Gboolean, ahead: c_uint, behind: c_uint,
+             branch: Option<&[u8]>)
+             -> Box<GitState> {
+    let root = root.map(cstring);
+    let branch = branch.map(cstring);
+    // SAFETY: a table of strings or NULL, handed over; C strings or NULL;
+    // the state made is owned by the box
+    unsafe {
+        let state = git_state_new(statuses, root.as_ref().map_or(std::ptr::null(), |r| r.as_ptr()), upstream, ahead,
+                                  behind);
+        git_state_set_branch(state, branch.as_ref().map_or(std::ptr::null(), |b| b.as_ptr()));
+        Box::from_raw(state)
     }
-    let out = glib::g_ptr_array_new_with_free_func(Some(info_free));
+}
+
+/// The state of the repository dir is in, from the output of
+/// STATUS_COMMAND run in dir; None when that output is not one
+pub fn git_remote_parse(dir: &[u8], data: &[u8]) -> Option<Box<GitState>> {
+    let nl = data.iter().position(|&c| c == b'\n')?;
+    if nl + 1 >= data.len() || data[nl + 1] != 0 {
+        return None;
+    }
+    let root = strip_prefix(dir, &data[..nl])?;
+    let (badges, branch, upstream, ahead, behind) = parse_porcelain(&root, &data[nl + 2..]);
+    Some(state_new(badges, Some(&root), upstream, ahead, behind, branch.as_deref()))
+}
+
+/// The branches of `git for-each-ref` output: local ones first, then by
+/// name
+pub fn git_remote_parse_branches(data: &[u8]) -> Vec<GitBranchInfo> {
+    let mut out = Vec::new();
     // g_strndup(): up to a NUL
-    let text = glib::until_nul(slice(data, len));
+    let text = glib::until_nul(data);
     for line in text.split(|&c| c == b'\n') {
         let Some(tab) = line.iter().position(|&c| c == b'\t') else { continue };
         let r = &line[tab + 1..];
@@ -136,210 +133,189 @@ pub unsafe extern "C" fn git_remote_parse_branches(data: *const c_char, len: usi
         if name.is_empty() || (remote && name.ends_with(b"/HEAD")) {
             continue;
         }
-        let b = glib::g_malloc0(std::mem::size_of::<GitBranchInfo>()) as *mut GitBranchInfo;
-        *b = GitBranchInfo { name: strdup(name), is_head: (line.first() == Some(&b'*')) as Gboolean, is_remote: remote as Gboolean };
-        glib::g_ptr_array_add(out, b.cast());
+        out.push(GitBranchInfo { name: cstring(name), is_head: line.first() == Some(&b'*'), is_remote: remote });
     }
-    let a = &*out;
-    if a.len > 0 {
-        let items = std::slice::from_raw_parts_mut(a.pdata as *mut *const GitBranchInfo, a.len as usize);
-        // Local ones first, then by name (stable, as g_ptr_array_sort())
-        items.sort_by(|&x, &y| ((*x).is_remote != 0).cmp(&((*y).is_remote != 0)).then_with(|| cstr((*x).name).cmp(&cstr((*y).name))));
-    }
+    // Local ones first, then by name (stable, as g_ptr_array_sort())
+    out.sort_by(|x, y| x.is_remote.cmp(&y.is_remote).then_with(|| x.name.cmp(&y.name)));
     out
 }
 
-/// # Safety
-/// `dir` is a C string; `cancel` NULL or a GCancellable.
-pub unsafe extern "C" fn git_remote_list_branches(dir: *const c_char, cancel: *mut c_void) -> *mut GPtrArray {
-    let Some((out, status)) = exec(dir, BRANCHES_COMMAND.as_ptr(), cancel, null_mut()) else { return null_mut() };
-    let mut branches = null_mut();
-    if status == 0 {
-        let d = data(out).unwrap_or_default();
-        branches = git_remote_parse_branches(if d.is_empty() { c"".as_ptr() } else { d.as_ptr().cast() }, d.len());
-    }
-    g_bytes_unref(out);
-    branches
+/// The branches of the repository dir is in on a remote machine; None when
+/// they cannot be listed
+pub fn git_remote_list_branches(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<Vec<GitBranchInfo>> {
+    let (out, status) = run(dir, BRANCHES_COMMAND, cancel)?;
+    (status == 0).then(|| git_remote_parse_branches(out.as_deref().unwrap_or_default()))
 }
 
-/// # Safety
-/// `dir` and `branch` are C strings; `error_msg` a location.
-pub unsafe extern "C" fn git_remote_checkout(dir: *const c_char, branch: *const c_char, error_msg: *mut *mut c_char) -> Gboolean {
-    *error_msg = null_mut();
-    let b = cstr(branch).unwrap_or_default();
+/// Check out branch (a remote one, "origin/x": the local x, made to track
+/// it when new) in the repository dir is in; the error message if it fails
+pub fn git_remote_checkout(dir: &[u8], branch: &[u8]) -> Result<(), Vec<u8>> {
+    let b = glib::until_nul(branch);
     // "origin/x": the local x (git makes it track origin/x when it is new)
     let slash = b.iter().position(|&c| c == b'/');
     let local = match slash {
         Some(s) if s + 1 < b.len() => &b[s + 1..],
         _ => b,
     };
-    let q_local = ssh_session_quote(local);
-    let q_branch = ssh_session_quote(cstr(branch).unwrap_or_default());
+    let q_local = quote(local);
+    let q_branch = quote(b);
     let cmd = if slash.is_some() {
         [&b"git checkout "[..], &q_local, b" 2>&1 || git checkout --track ", &q_branch, b" 2>&1"].concat()
     } else {
         [&b"git checkout "[..], &q_local, b" 2>&1"].concat()
     };
-    let mut error: *mut c_void = null_mut();
-    let mut ok = 1;
-    match exec(dir, cstring(&cmd).as_ptr(), null_mut(), &mut error) {
-        None => {
-            *error_msg = glib::g_strdup((*(error as *mut GErrorHead)).message);
-            glib::g_error_free(error);
-            ok = 0;
-        }
-        Some((out, status)) => {
-            if status != 0 {
-                let text = glib::make_valid(data(out).unwrap_or_default());
-                let text = glib::strip(&text);
-                // git's last word (error: ...)
-                let last = text.iter().rposition(|&c| c == b'\n').map_or(text, |i| &text[i + 1..]);
-                *error_msg = strdup(last);
-                ok = 0;
-            }
-            if !out.is_null() {
-                g_bytes_unref(out);
-            }
+    match exec(dir, &cstring(&cmd), None) {
+        Err(e) => Err(e.message().as_bytes().to_vec()),
+        Ok((_, 0)) => Ok(()),
+        Ok((out, _)) => {
+            let text = glib::make_valid(out.as_deref().unwrap_or_default());
+            let text = glib::strip(&text);
+            // git's last word (error: ...)
+            let last = text.iter().rposition(|&c| c == b'\n').map_or(text, |i| &text[i + 1..]);
+            Err(last.to_vec())
         }
     }
-    ok
 }
 
 /// The state of the repository dir is in; outside: dir is in none
-unsafe fn scan_one(dir: *const c_char, cancel: *mut c_void, outside: &mut bool) -> *mut GitState {
+fn scan_one(dir: &[u8], cancel: Option<&gio::Cancellable>, outside: &mut bool) -> Option<Box<GitState>> {
     *outside = false;
-    let Some((out, status)) = exec(dir, STATUS_COMMAND.as_ptr(), cancel, null_mut()) else { return null_mut() };
-    let mut state = null_mut();
-    if status == 0 {
-        if let Some(d) = data(out) {
-            state = git_remote_parse(dir, if d.is_empty() { c"".as_ptr() } else { d.as_ptr().cast() }, d.len());
-        }
-    }
+    let (out, status) = run(dir, STATUS_COMMAND, cancel)?;
     *outside = status == 3;
-    g_bytes_unref(out);
-    state
+    if status != 0 {
+        return None;
+    }
+    git_remote_parse(dir, &out?)
 }
 
-/// # Safety
-/// `dir` is a C string; `cancel` NULL or a GCancellable.
-pub unsafe extern "C" fn git_remote_scan(dir: *const c_char, cancel: *mut c_void) -> *mut GitState {
+/// The statuses of a state, copied
+fn badges_of(state: &GitState) -> Vec<(Vec<u8>, Vec<u8>)> {
+    // SAFETY: the table of a live state, of strings, or NULL
+    unsafe {
+        let table = git_state_badges(state);
+        if table.is_null() {
+            return Vec::new();
+        }
+        glib::hash_table_pairs(table)
+            .into_iter()
+            .map(|(k, v)| (glib::cstr(k.cast()).unwrap_or_default().to_vec(), glib::cstr(v.cast()).unwrap_or_default().to_vec()))
+            .collect()
+    }
+}
+
+/// A new table of strings holding pairs (NULL when empty)
+fn table_of(pairs: Vec<(Vec<u8>, Vec<u8>)>) -> *mut GHashTable {
+    if pairs.is_empty() {
+        return null_mut();
+    }
+    // SAFETY: a new table of new strings, which it frees
+    unsafe {
+        let all = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(glib::g_free));
+        for (k, v) in pairs {
+            glib::g_hash_table_replace(all, glib::strdup(&k).cast(), glib::strdup(&v).cast());
+        }
+        all
+    }
+}
+
+/// The git state of dir on a remote machine: its repository's, or, in
+/// none, the badges of the repositories just below it; None when it cannot
+/// be read
+pub fn git_remote_scan(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<Box<GitState>> {
     let mut outside = false;
     let state = scan_one(dir, cancel, &mut outside);
-    if !state.is_null() || !outside {
+    if state.is_some() || !outside {
         return state;
     }
     // In no repository: the badges of the repositories just below, as here
-    let Some((out, _)) = exec(dir, CHILDREN_COMMAND.as_ptr(), cancel, null_mut()) else { return null_mut() };
-    let d = data(out).unwrap_or_default();
-    let children = git_remote_parse_children(dir, if d.is_empty() { c"".as_ptr() } else { d.as_ptr().cast() }, d.len(), CHILD_REPOS_MAX);
-    g_bytes_unref(out);
-    let mut all = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(glib::g_free));
-    for &child_dir in glib::ptr_array_items::<c_char>(children) {
-        if g_cancellable_is_cancelled(cancel) != 0 {
+    let (out, _) = run(dir, CHILDREN_COMMAND, cancel)?;
+    let children = git_remote_parse_children(dir, out.as_deref().unwrap_or_default(), CHILD_REPOS_MAX);
+    // (g_hash_table_replace(): the last value of a path wins, in order)
+    let mut all: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    let mut at: std::collections::HashMap<Vec<u8>, usize> = std::collections::HashMap::new();
+    for child_dir in &children {
+        if cancel.is_some_and(|c| c.is_cancelled()) {
             break;
         }
-        let child = scan_one(child_dir, cancel, &mut outside);
-        let badges = git_state_badges(child);
-        if !badges.is_null() {
-            let mut it = std::mem::MaybeUninit::<glib::GHashTableIter>::uninit();
-            glib::g_hash_table_iter_init(it.as_mut_ptr(), badges);
-            let (mut k, mut v) = (null_mut(), null_mut());
-            while glib::g_hash_table_iter_next(it.as_mut_ptr(), &mut k, &mut v) != 0 {
-                glib::g_hash_table_replace(all, glib::g_strdup(k.cast()).cast(), glib::g_strdup(v.cast()).cast());
+        let Some(child) = scan_one(child_dir, cancel, &mut outside) else { continue };
+        for (k, v) in badges_of(&child) {
+            match at.get(&k) {
+                Some(&i) => all[i].1 = v,
+                None => {
+                    at.insert(k.clone(), all.len());
+                    all.push((k, v));
+                }
             }
         }
-        git_state_free(child);
-    }
-    glib::g_ptr_array_unref(children);
-    if glib::g_hash_table_size(all) == 0 {
-        glib::g_hash_table_destroy(all);
-        all = null_mut();
     }
     // No repository of its own: no branch
-    git_state_new(all, std::ptr::null(), 0, 0, 0)
+    Some(state_new(table_of(all), None, 0, 0, 0, None))
 }
 
-/// # Safety
-/// `dir` is a C string; `data` holds len bytes.
-pub unsafe extern "C" fn git_remote_parse_children(dir: *const c_char, data: *const c_char, len: usize, max: c_uint) -> *mut GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-    let d = slice(data, len);
+/// The paths of the repositories named in CHILDREN_COMMAND output (NUL
+/// separated names below dir), max at most
+pub fn git_remote_parse_children(dir: &[u8], data: &[u8], max: c_uint) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
     let mut p = 0;
-    let mut n = 0;
-    while p < d.len() && n < max {
-        let Some(nul) = d[p..].iter().position(|&c| c == 0).map(|i| p + i) else { break };
-        let name = &d[p..nul];
+    while p < data.len() && (out.len() as c_uint) < max {
+        let Some(nul) = data[p..].iter().position(|&c| c == 0).map(|i| p + i) else { break };
+        let name = &data[p..nul];
         if !name.is_empty() && !name.contains(&b'/') {
-            glib::g_ptr_array_add(out, g_build_filename(dir, data.add(p), std::ptr::null::<c_char>()).cast());
-            n += 1;
+            out.push(glib::build_filename(dir, name));
         }
         p = nul + 1;
     }
     out
 }
 
-/// # Safety
-/// `dir` is a C string; `cancel` NULL or a GCancellable.
-pub unsafe extern "C" fn git_remote_top(dir: *const c_char, cancel: *mut c_void) -> *mut c_char {
-    let Some((out, status)) = exec(dir, c"git rev-parse --show-prefix 2>/dev/null".as_ptr(), cancel, null_mut()) else { return null_mut() };
-    let mut top = null_mut();
-    if status == 0 {
-        if let Some(d) = data(out) {
-            let line = d.iter().position(|&c| c == b'\n').map_or(d, |nl| &d[..nl]);
-            top = strip_prefix(dir, line);
-        }
+/// The top of the work tree dir is in on a remote machine, None if none
+pub fn git_remote_top(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<Vec<u8>> {
+    let (out, status) = run(dir, c"git rev-parse --show-prefix 2>/dev/null", cancel)?;
+    if status != 0 {
+        return None;
     }
-    g_bytes_unref(out);
-    top
+    let d = out?;
+    let line = d.iter().position(|&c| c == b'\n').map_or(&d[..], |nl| &d[..nl]);
+    strip_prefix(dir, line)
 }
 
-/// # Safety
-/// `data` holds len bytes; `func` is called with `user_data`.
-pub unsafe extern "C" fn git_remote_parse_files(data: *const c_char, len: usize, func: KindFunc, user_data: *mut c_void) -> Gboolean {
-    let d = slice(data, len);
+/// The files of FILES_COMMAND output, each once, to func with its
+/// GitFileKind until it returns false; true when all were seen
+pub fn git_remote_parse_files(data: &[u8], func: &mut dyn FnMut(&[u8], c_int) -> bool) -> bool {
     let mut seen: HashSet<&[u8]> = HashSet::new();
     let mut kind = FILE_TRACKED;
     let (mut go_on, mut split) = (true, false);
     let mut p = 0;
-    while go_on && p < d.len() {
-        let Some(nul) = d[p..].iter().position(|&c| c == 0).map(|i| p + i) else { break }; // cut short
-        let rel = &d[p..nul];
-        let rel_ptr = data.add(p);
+    while go_on && p < data.len() {
+        let Some(nul) = data[p..].iter().position(|&c| c == 0).map(|i| p + i) else { break }; // cut short
+        let rel = &data[p..nul];
         p = nul + 1;
         if rel == b"\x01" {
             kind = FILE_UNTRACKED;
             split = true;
         } else if !rel.is_empty() && seen.insert(rel) {
-            go_on = func(rel_ptr, kind, user_data) != 0;
+            go_on = func(rel, kind);
         }
     }
-    (go_on && split) as Gboolean
+    go_on && split
 }
 
-/// # Safety
-/// `top` is a C string; `func` is called with `user_data`; `cancel` NULL
-/// or a GCancellable.
-pub unsafe extern "C" fn git_remote_list_files_by_kind(top: *const c_char, func: KindFunc, user_data: *mut c_void, cancel: *mut c_void) -> Gboolean {
-    let Some((out, status)) = exec(top, FILES_COMMAND.as_ptr(), cancel, null_mut()) else { return 0 };
-    let d = data(out).unwrap_or_default();
-    let ok = status == 0 && git_remote_parse_files(if d.is_empty() { c"".as_ptr() } else { d.as_ptr().cast() }, d.len(), func, user_data) != 0;
-    g_bytes_unref(out);
-    ok as Gboolean
+/// The files of the work tree at top on a remote machine, as
+/// git_remote_parse_files() gives them; false when they cannot be listed
+pub fn git_remote_list_files_by_kind(top: &[u8], func: &mut dyn FnMut(&[u8], c_int) -> bool,
+                                     cancel: Option<&gio::Cancellable>)
+                                     -> bool {
+    let Some((out, status)) = run(top, FILES_COMMAND, cancel) else { return false };
+    status == 0 && git_remote_parse_files(out.as_deref().unwrap_or_default(), func)
 }
 
-/// # Safety
-/// `dir` is a C string; `cancel` NULL or a GCancellable.
-pub unsafe extern "C" fn git_remote_branch(dir: *const c_char, cancel: *mut c_void) -> *mut c_char {
-    let Some((out, status)) = exec(dir, c"git rev-parse --abbrev-ref HEAD 2>/dev/null".as_ptr(), cancel, null_mut()) else { return null_mut() };
-    let mut branch = null_mut();
-    if status == 0 {
-        if let Some(d) = data(out).filter(|d| !d.is_empty()) {
-            let b = glib::strip(glib::until_nul(d));
-            if !b.is_empty() {
-                branch = strdup(b);
-            }
-        }
+/// The branch checked out where dir is on a remote machine, None if none
+pub fn git_remote_branch(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<Vec<u8>> {
+    let (out, status) = run(dir, c"git rev-parse --abbrev-ref HEAD 2>/dev/null", cancel)?;
+    if status != 0 {
+        return None;
     }
-    g_bytes_unref(out);
-    branch
+    let d = out?;
+    let b = glib::strip(glib::until_nul(&d));
+    (!b.is_empty()).then(|| b.to_vec())
 }

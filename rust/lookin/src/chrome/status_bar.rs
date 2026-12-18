@@ -190,7 +190,14 @@ unsafe extern "C" fn switch_branch_thread(task: *mut gio::GTask, _source: *mut g
                                           _cancellable: *mut gio::GCancellable) {
     let bd = &mut *(task_data as *mut BranchSwitchData);
     bd.ok = if vfs_is_remote(crate::glib::cstr(bd.dir).unwrap_or_default()) {
-        git_remote_checkout(bd.dir, bd.branch_name, &mut bd.err_msg) != FALSE
+        match git_remote_checkout(crate::glib::cstr(bd.dir).unwrap_or_default(),
+                                  crate::glib::cstr(bd.branch_name).unwrap_or_default()) {
+            Ok(()) => true,
+            Err(msg) => {
+                bd.err_msg = crate::glib::strdup(&msg);
+                false
+            }
+        }
     } else {
         git_checkout_branch(bd.dir, bd.branch_name, &mut bd.err_msg) != FALSE
     };
@@ -283,7 +290,7 @@ unsafe fn dim_label(text: *const c_char) -> *mut Widget {
 }
 
 /// The branches popover, over the branch of the status bar (takes branches)
-unsafe fn popup_branches(app: *mut AppData, branches: *mut glib::GPtrArray) {
+unsafe fn popup_branches(app: *mut AppData, branches: Vec<GitBranchInfo>) {
     let b = bars_get(app);
     let popover = gtk::gtk_popover_new();
     GIT_BRANCHES_POPOVER.with(|c| c.set(popover));
@@ -324,10 +331,8 @@ unsafe fn popup_branches(app: *mut AppData, branches: *mut glib::GPtrArray) {
     let list_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 1);
     let mut has_remote_sep = false;
 
-    let n = (*branches).len as usize;
-    for i in 0..n {
-        let info = &*(*(*branches).pdata.add(i) as *const GitBranchInfo);
-        if info.is_remote != FALSE && !has_remote_sep {
+    for info in &branches {
+        if info.is_remote && !has_remote_sep {
             has_remote_sep = true;
             let sep = gtk::gtk_separator_new(gtk::GTK_ORIENTATION_HORIZONTAL);
             gtk::gtk_widget_set_margin_top(sep, 4);
@@ -348,35 +353,35 @@ unsafe fn popup_branches(app: *mut AppData, branches: *mut glib::GPtrArray) {
         let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
 
         let mark = gtk::gtk_label_new(c"●".as_ptr());
-        gtk::gtk_widget_set_opacity(mark, if info.is_head != FALSE { 1.0 } else { 0.0 });
+        gtk::gtk_widget_set_opacity(mark, if info.is_head { 1.0 } else { 0.0 });
         gtk::gtk_box_append(row.cast(), mark);
 
         let icon_label = gtk::gtk_label_new(c"⎇".as_ptr());
-        if info.is_remote != FALSE {
+        if info.is_remote {
             gtk::gtk_widget_add_css_class(icon_label, c"dim-label".as_ptr());
         }
         gtk::gtk_box_append(row.cast(), icon_label);
 
-        let name_label = gtk::gtk_label_new(info.name);
+        let name_label = gtk::gtk_label_new(info.name.as_ptr());
         gtk::gtk_label_set_xalign(name_label.cast(), 0.0);
         gtk::gtk_label_set_ellipsize(name_label.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_MIDDLE);
         gtk::gtk_widget_set_hexpand(name_label, TRUE);
-        if info.is_remote != FALSE {
+        if info.is_remote {
             gtk::gtk_widget_add_css_class(name_label, c"dim-label".as_ptr());
         }
         gtk::gtk_box_append(row.cast(), name_label);
 
-        if info.is_head != FALSE {
+        if info.is_head {
             gtk::gtk_widget_add_css_class(btn, c"menu-item-current".as_ptr());
             let cur = dim_label(tr_static("(current)"));
             gtk::gtk_box_append(row.cast(), cur);
             gtk::gtk_widget_set_tooltip_text(btn, tr_static("Currently checked out branch"));
-        } else if info.is_remote != FALSE {
-            let tip = glib::g_strdup_printf(tr("Switch to remote tracking branch %s").as_ptr(), info.name);
+        } else if info.is_remote {
+            let tip = glib::g_strdup_printf(tr("Switch to remote tracking branch %s").as_ptr(), info.name.as_ptr());
             gtk::gtk_widget_set_tooltip_text(btn, tip);
             glib::g_free(tip.cast());
         } else {
-            let tip = glib::g_strdup_printf(tr("Switch to branch %s").as_ptr(), info.name);
+            let tip = glib::g_strdup_printf(tr("Switch to branch %s").as_ptr(), info.name.as_ptr());
             gtk::gtk_widget_set_tooltip_text(btn, tip);
             glib::g_free(tip.cast());
         }
@@ -384,7 +389,7 @@ unsafe fn popup_branches(app: *mut AppData, branches: *mut glib::GPtrArray) {
         gtk::gtk_button_set_child(btn.cast(), row);
 
         gobject::g_object_set_data(btn.cast(), c"app".as_ptr(), app.cast());
-        gobject::g_object_set_data_full(btn.cast(), c"branch-name".as_ptr(), glib::g_strdup(info.name).cast(),
+        gobject::g_object_set_data_full(btn.cast(), c"branch-name".as_ptr(), glib::g_strdup(info.name.as_ptr()).cast(),
                                         Some(glib::g_free));
         gobject::g_object_set_data(btn.cast(), c"is-head".as_ptr(), info.is_head as isize as *mut c_void);
         connect(btn.cast(), c"clicked", on_branch_item_clicked as ClickedHandler as *const (), popover.cast());
@@ -392,7 +397,7 @@ unsafe fn popup_branches(app: *mut AppData, branches: *mut glib::GPtrArray) {
         gtk::gtk_box_append(list_box.cast(), btn);
     }
 
-    glib::g_ptr_array_unref(branches);
+    drop(branches);
 
     gtk::gtk_scrolled_window_set_child(scroll.cast(), list_box);
     gtk::gtk_box_append(bx.cast(), scroll);
@@ -408,21 +413,19 @@ unsafe fn popup_branches(app: *mut AppData, branches: *mut glib::GPtrArray) {
 struct BranchList {
     app: *mut AppData,
     dir: *mut c_char,
-    branches: *mut glib::GPtrArray,
+    branches: Option<Vec<GitBranchInfo>>,
 }
 
 unsafe extern "C" fn branch_list_free(data: *mut c_void) {
     let bl = Box::from_raw(data as *mut BranchList);
     glib::g_free(bl.dir.cast());
-    if !bl.branches.is_null() {
-        glib::g_ptr_array_unref(bl.branches);
-    }
 }
 
 unsafe extern "C" fn list_branches_thread(_task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                           cancellable: *mut gio::GCancellable) {
     let bl = &mut *(data as *mut BranchList);
-    bl.branches = git_remote_list_branches(bl.dir, cancellable.cast()).cast();
+    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+    bl.branches = git_remote_list_branches(crate::glib::cstr(bl.dir).unwrap_or_default(), cancel.as_ref());
 }
 
 unsafe extern "C" fn on_branches_listed(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult,
@@ -430,13 +433,14 @@ unsafe extern "C" fn on_branches_listed(_source: *mut gobject::GObject, res: *mu
     let bl = &mut *(gio::g_task_get_task_data(res.cast()) as *mut BranchList);
     let app = bl.app;
     // Still the folder shown, and no popover opened meanwhile
-    if bl.branches.is_null() || !GIT_BRANCHES_POPOVER.with(|c| c.get()).is_null()
+    if bl.branches.is_none() || !GIT_BRANCHES_POPOVER.with(|c| c.get()).is_null()
        || glib::g_strcmp0((*app).base_dir, bl.dir) != 0
     {
         return;
     }
-    let branches = std::mem::replace(&mut bl.branches, null_mut());
-    popup_branches(app, branches);
+    if let Some(branches) = bl.branches.take() {
+        popup_branches(app, branches);
+    }
 }
 
 unsafe fn show_git_branches_popover(app: *mut AppData) {
@@ -454,16 +458,15 @@ unsafe fn show_git_branches_popover(app: *mut AppData) {
     }
     if vfs_is_remote(crate::glib::cstr((*app).base_dir).unwrap_or_default()) {
         let bl = Box::into_raw(Box::new(BranchList { app, dir: glib::g_strdup((*app).base_dir),
-                                                     branches: null_mut() }));
+                                                     branches: None }));
         let task = gio::g_task_new(null_mut(), null_mut(), Some(on_branches_listed), null_mut());
         gio::g_task_set_task_data(task, bl.cast(), Some(branch_list_free));
         gio::g_task_run_in_thread(task, Some(list_branches_thread));
         gobject::g_object_unref(task.cast());
         return;
     }
-    let branches = git_list_branches((*app).base_dir);
-    if !branches.is_null() {
-        popup_branches(app, branches.cast());
+    if let Some(branches) = git_list_branches(crate::glib::cstr((*app).base_dir).unwrap_or_default()) {
+        popup_branches(app, branches);
     }
 }
 

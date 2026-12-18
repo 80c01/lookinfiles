@@ -1,11 +1,9 @@
 //! git_remote: the state read from `git status` run elsewhere.
 
 use crate::support::{borrowed, cstr, Suite};
-use glib::ffi::{g_ptr_array_unref, GPtrArray};
 use lookin::git::git_remote::*;
 use lookin::git::git_state::*;
-use lookin::git::git_utils::GitBranchInfo;
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_char, c_int};
 
 pub const SUITE: Suite = Suite {
     name: "git_remote",
@@ -17,10 +15,9 @@ pub const SUITE: Suite = Suite {
 // GitFileKind (git/git_utils.rs)
 const GIT_FILE_TRACKED: c_int = 0;
 
+/// The state parsed, NULL if none (freed with git_state_free())
 fn parse_of(dir: &str, out: &[u8]) -> *mut GitState {
-    let d = cstr(dir);
-    // SAFETY: a C string, out and its length
-    unsafe { git_remote_parse(d.as_ptr(), out.as_ptr().cast(), out.len()) }
+    git_remote_parse(dir.as_bytes(), out).map_or(std::ptr::null_mut(), Box::into_raw)
 }
 
 fn badge(s: *const GitState, path: &str) -> Option<&'static str> {
@@ -78,66 +75,44 @@ fn parse() {
     assert!(parse_of("/m", b"a/b/c/\n\0").is_null()); // deeper than the path
 }
 
-fn item<T>(a: *mut GPtrArray, i: usize) -> *mut T {
-    // SAFETY: i < len of a live array
-    unsafe { *(*a).pdata.add(i) as *mut T }
-}
-
 fn branches() {
     let out = b"*\trefs/heads/main\n \trefs/remotes/origin/HEAD\n \trefs/remotes/origin/main\n \trefs/heads/dev\n \trefs/tags/v1\n";
-    // SAFETY: out and its length; the array is freed at the end
-    unsafe {
-        let b = git_remote_parse_branches(out.as_ptr().cast(), out.len()).cast::<GPtrArray>();
-        assert_eq!((*b).len, 3);
-        let i = &*item::<GitBranchInfo>(b, 0);
-        assert_eq!(text(i.name), Some("dev"));
-        assert!(i.is_head == 0);
-        let i = &*item::<GitBranchInfo>(b, 1);
-        assert_eq!(text(i.name), Some("main"));
-        assert!(i.is_head != 0);
-        assert!(i.is_remote == 0);
-        let i = &*item::<GitBranchInfo>(b, 2);
-        assert_eq!(text(i.name), Some("origin/main"));
-        assert!(i.is_remote != 0);
-        g_ptr_array_unref(b);
-    }
+    let b = git_remote_parse_branches(out);
+    assert_eq!(b.len(), 3);
+    let i = &b[0];
+    assert_eq!(i.name.to_str(), Ok("dev"));
+    assert!(!i.is_head);
+    let i = &b[1];
+    assert_eq!(i.name.to_str(), Ok("main"));
+    assert!(i.is_head);
+    assert!(!i.is_remote);
+    let i = &b[2];
+    assert_eq!(i.name.to_str(), Ok("origin/main"));
+    assert!(i.is_remote);
 }
 
 fn children() {
     let out = b"proj\0other repo\0bad/name\0cut";
-    // SAFETY: out and its length; the arrays are freed
-    unsafe {
-        let c = git_remote_parse_children(c"/m/home".as_ptr(), out.as_ptr().cast(), out.len(), 10).cast::<GPtrArray>();
-        assert_eq!((*c).len, 2);
-        assert_eq!(text(item::<c_char>(c, 0)), Some("/m/home/proj"));
-        assert_eq!(text(item::<c_char>(c, 1)), Some("/m/home/other repo"));
-        g_ptr_array_unref(c);
-        let c = git_remote_parse_children(c"/m/home".as_ptr(), out.as_ptr().cast(), out.len(), 1).cast::<GPtrArray>();
-        assert_eq!((*c).len, 1);
-        g_ptr_array_unref(c);
-    }
+    let c = git_remote_parse_children(b"/m/home", out, 10);
+    assert_eq!(c.len(), 2);
+    assert_eq!(c[0], b"/m/home/proj");
+    assert_eq!(c[1], b"/m/home/other repo");
+    let c = git_remote_parse_children(b"/m/home", out, 1);
+    assert_eq!(c.len(), 1);
 }
 
-unsafe extern "C" fn collect(rel: *const c_char, kind: c_int, data: *mut c_void) -> c_int {
-    // SAFETY: data is the case's String, rel a C string
-    let got = unsafe { &mut *(data as *mut String) };
-    let rel = unsafe { CStr::from_ptr(rel) }.to_str().unwrap();
+fn collect(got: &mut String, rel: &[u8], kind: c_int) -> bool {
+    let rel = std::str::from_utf8(rel).unwrap();
     got.push_str(&format!("{}:{rel};", if kind == GIT_FILE_TRACKED { 'T' } else { 'U' }));
-    1
+    true
 }
 
 fn files() {
     let out = b"a.c\0src/b.h\0a.c\0\x01\0new.txt\0nested/\0";
     let mut got = String::new();
-    // SAFETY: out and its length; got outlives the call
-    unsafe {
-        assert!(git_remote_parse_files(out.as_ptr().cast(), out.len(), collect, (&mut got as *mut String).cast()) != 0);
-    }
+    assert!(git_remote_parse_files(out, &mut |rel, kind| collect(&mut got, rel, kind)));
     assert_eq!(got, "T:a.c;T:src/b.h;U:new.txt;U:nested/;"); // a conflict's sides once
     let mut got = String::new();
-    // SAFETY: as above
-    unsafe {
-        // no split: git did not answer
-        assert!(git_remote_parse_files(c"a.c".as_ptr(), 4, collect, (&mut got as *mut String).cast()) == 0);
-    }
+    // no split: git did not answer
+    assert!(!git_remote_parse_files(b"a.c\0", &mut |rel, kind| collect(&mut got, rel, kind)));
 }

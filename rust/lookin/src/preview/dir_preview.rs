@@ -199,7 +199,9 @@ unsafe fn remote_listing(job: &mut DirPreviewJob, cancellable: *mut gio::GCancel
     finish_listing(job, cancellable);
     if repository && job.branch.is_null() && gio::g_cancellable_is_cancelled(cancellable) == FALSE {
         // outside the explorer's repository: asked there
-        job.branch = git_remote_branch(job.full, cancellable.cast());
+        let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+        job.branch = git_remote_branch(CStr::from_ptr(job.full).to_bytes(), cancel.as_ref())
+            .map_or(null_mut(), |b| crate::glib::strdup(&b));
     }
     true
 }

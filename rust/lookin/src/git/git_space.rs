@@ -2,12 +2,11 @@
 
 use crate::core::disk_scan::{disk_scan_is_excluded, disk_scan_lstat, disk_scan_root, disk_scan_root_path, DiskFile, DiskNode, DiskScan, DiskTally};
 use crate::git::git_remote::{git_remote_list_files_by_kind, git_remote_top};
-use crate::glib::{self, cstr, cstring, Gboolean};
+use crate::glib::{self, cstr, cstring};
 use gtk4::gio;
 use gtk4::prelude::*;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_int, c_void, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_char, c_int, CString};
 use crate::core::vfs::vfs_is_remote;
 use crate::git::git_utils::{canonical, find_root, list_files_by_kind, path_prefix};
 
@@ -136,11 +135,6 @@ fn cancelled(c: &Ctx) -> bool {
     c.cancel.is_some_and(|c| c.is_cancelled())
 }
 
-/// git_remote_list_files_by_kind()'s callback
-unsafe extern "C" fn on_file(rel: *const c_char, kind: c_int, data: *mut c_void) -> Gboolean {
-    file_found(&mut *data.cast::<Ctx>(), cstr(rel).unwrap_or_default(), kind) as Gboolean
-}
-
 /// A file of the work tree listed: rel below the top, its kind; false to
 /// stop (cancelled)
 fn file_found(c: &mut Ctx, rel: &[u8], kind: c_int) -> bool {
@@ -255,10 +249,8 @@ pub unsafe fn git_space_compute(scan: *mut DiskScan, cancel: Option<&gio::Cancel
     }
     let canon = canonical(cstr(root).unwrap_or_default());
     // git run on the machine, the sizes from the scan's listing
-    let c_canon = cstring(&canon);
     let remote = vfs_is_remote(&canon);
-    let cancel_ptr: *mut c_void = cancel.map_or(null_mut(), |c| c.as_ptr().cast());
-    let top = if remote { glib::take(git_remote_top(c_canon.as_ptr(), cancel_ptr)) } else { find_root(&canon) }?;
+    let top = if remote { git_remote_top(&canon, cancel) } else { find_root(&canon) }?;
     let mut c = Ctx {
         scan,
         root,
@@ -274,8 +266,7 @@ pub unsafe fn git_space_compute(scan: *mut DiskScan, cancel: Option<&gio::Cancel
     index_dirs(&mut c.dirs, root_node, b"");
 
     let listed = if remote {
-        let top = cstring(&top);
-        git_remote_list_files_by_kind(top.as_ptr(), on_file, (&mut c as *mut Ctx).cast(), cancel_ptr) != 0
+        git_remote_list_files_by_kind(&top, &mut |rel, kind| file_found(&mut c, rel, kind), cancel)
     } else {
         list_files_by_kind(&top, false, &mut |rel, kind| file_found(&mut c, rel, kind))
     };

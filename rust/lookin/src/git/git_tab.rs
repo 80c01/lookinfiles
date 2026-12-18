@@ -123,7 +123,9 @@ unsafe extern "C" fn remote_sync_free(data: *mut c_void) {
 unsafe extern "C" fn remote_sync_thread(_task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                         cancel: *mut gio::GCancellable) {
     let r = &mut *(data as *mut RemoteSync);
-    r.top = git_remote_top(r.dir, cancel.cast());
+    let c: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancel);
+    r.top = git_remote_top(crate::glib::cstr(r.dir).unwrap_or_default(), c.as_ref())
+        .map_or(null_mut(), |t| crate::glib::strdup(&t));
     if r.top.is_null() {
         return; // in no repository
     }
