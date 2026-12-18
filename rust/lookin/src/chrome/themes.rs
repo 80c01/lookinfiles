@@ -896,18 +896,21 @@ unsafe fn prompt_image(app: *mut AppData) -> Option<(*mut c_char, *mut c_char)> 
 }
 
 /// Colours of an image file (scaled down: the main colours are enough)
-unsafe fn derive_from_file(path: *const c_char, theme: *mut ImageTheme) -> bool {
+unsafe fn derive_from_file(path: *const c_char) -> Option<ImageTheme> {
     let pix = pixbuf_from_file(path, 512);
     if pix.is_null() {
-        return false;
+        return None;
     }
-    let ok = pixbuf::gdk_pixbuf_get_bits_per_sample(pix) == 8
-        && image_theme_derive(pixbuf::gdk_pixbuf_read_pixels(pix), pixbuf::gdk_pixbuf_get_width(pix),
-                              pixbuf::gdk_pixbuf_get_height(pix), pixbuf::gdk_pixbuf_get_rowstride(pix),
-                              pixbuf::gdk_pixbuf_get_n_channels(pix), theme)
-            != FALSE;
+    let theme = if pixbuf::gdk_pixbuf_get_bits_per_sample(pix) == 8 {
+        let pixels = pixbuf::gdk_pixbuf_read_pixels(pix);
+        let pixels = std::slice::from_raw_parts(pixels, pixbuf::gdk_pixbuf_get_byte_length(pix));
+        image_theme_derive(pixels, pixbuf::gdk_pixbuf_get_width(pix), pixbuf::gdk_pixbuf_get_height(pix),
+                           pixbuf::gdk_pixbuf_get_rowstride(pix), pixbuf::gdk_pixbuf_get_n_channels(pix))
+    } else {
+        None
+    };
     gobject::g_object_unref(pix.cast());
-    ok
+    theme
 }
 
 unsafe fn save_from_image(d: *mut ThemesPage) {
@@ -915,22 +918,19 @@ unsafe fn save_from_image(d: *mut ThemesPage) {
     let Some((path, name)) = prompt_image(app) else {
         return;
     };
-    let mut colors: ImageTheme = std::mem::zeroed();
     let existing = theme_store_find((*d).themes.cast(), name);
-    if !existing.is_null() && (*existing).path.is_null() {
+    let builtin = !existing.is_null() && (*existing).path.is_null();
+    let colors = if builtin { None } else { derive_from_file(path) };
+    if builtin {
         notice(app, tr_static("Theme Not Created"), tr_static("A built-in theme has this name: choose another one."));
-    } else if !derive_from_file(path, &mut colors) {
-        let msg = glib::g_strdup_printf(tr("%s cannot be read as an image (or has no opaque pixel).").as_ptr(), path);
-        notice(app, tr_static("Theme Not Created"), msg);
-        glib::g_free(msg.cast());
-    } else {
+    } else if let Some(colors) = colors {
         // The current look with the image's colours, saved as a new theme
         for r in 0..PAL_COUNT {
             palette_set(r, colors.colors[r as usize].as_ptr().cast());
         }
         let udir = theme_store_user_dir();
         let mut error: *mut glib::GError = null_mut();
-        let file = theme_store_save_current(udir, name, colors.dark, (&mut error as *mut *mut glib::GError).cast());
+        let file = theme_store_save_current(udir, name, colors.dark as Gboolean, (&mut error as *mut *mut glib::GError).cast());
         glib::g_free(udir.cast());
         if file.is_null() {
             let msg = glib::g_strdup_printf(tr("The theme could not be saved: %s").as_ptr(), error_message(error));
@@ -943,6 +943,10 @@ unsafe fn save_from_image(d: *mut ThemesPage) {
         }
         themes_refresh(app, current_dark());
         glib::g_free(file.cast());
+    } else {
+        let msg = glib::g_strdup_printf(tr("%s cannot be read as an image (or has no opaque pixel).").as_ptr(), path);
+        notice(app, tr_static("Theme Not Created"), msg);
+        glib::g_free(msg.cast());
     }
     glib::g_free(path.cast());
     glib::g_free(name.cast());

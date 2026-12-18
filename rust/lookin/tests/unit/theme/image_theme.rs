@@ -1,9 +1,8 @@
 //! image_theme: theme colours from an image.
 
-use crate::support::{cstr, Suite};
-use lookin::theme::image_theme::{image_theme_contrast, image_theme_derive};
-use lookin::theme::palette::{palette_parse_color, ROLES};
-use std::ffi::{c_char, c_int, CStr};
+use crate::support::Suite;
+use lookin::theme::image_theme::{image_theme_contrast, image_theme_derive, ImageTheme};
+use lookin::theme::palette::{self, ROLES};
 
 pub const SUITE: Suite = Suite {
     name: "image_theme",
@@ -15,25 +14,8 @@ pub const SUITE: Suite = Suite {
 /// PAL_COUNT (src/theme/palette.h)
 const PAL_COUNT: usize = ROLES.len();
 
-/// ImageTheme as theme/image_theme.rs declares it (the Rust keeps its
-/// fields to the crate)
-#[repr(C)]
-struct ImageTheme {
-    colors: [[c_char; 8]; PAL_COUNT],
-    dark: c_int,
-}
-
-impl ImageTheme {
-    fn new() -> Self {
-        ImageTheme { colors: [[0; 8]; PAL_COUNT], dark: 0 }
-    }
-    fn color(&self, role: &str) -> &str {
-        self.color_at(pal(role))
-    }
-    fn color_at(&self, i: usize) -> &str {
-        // SAFETY: a NUL-terminated "#rrggbb" in its 8 bytes
-        unsafe { CStr::from_ptr(self.colors[i].as_ptr()) }.to_str().unwrap()
-    }
+fn color<'a>(t: &'a ImageTheme, role: &str) -> &'a str {
+    t.color(pal(role))
 }
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
@@ -61,34 +43,29 @@ fn rgb_of(hex: &str) -> [i32; 3] {
 }
 
 fn contrast_of(a: &str, b: &str) -> f64 {
-    let (a, b) = (cstr(a), cstr(b));
-    // SAFETY: C strings
-    unsafe { image_theme_contrast(a.as_ptr(), b.as_ptr()) }
+    image_theme_contrast(a, b)
 }
 
-fn derive(px: Option<&[u8]>, w: c_int, h: c_int, stride: c_int, channels: c_int, t: &mut ImageTheme) -> bool {
-    // SAFETY: px holds h rows of stride bytes (or is NULL); t has the
-    // header's layout
-    unsafe { image_theme_derive(px.map_or(std::ptr::null(), |p| p.as_ptr()), w, h, stride, channels, (t as *mut ImageTheme).cast()) != 0 }
+/// No pixels (a NULL in C) is the empty slice
+fn derive(px: Option<&[u8]>, w: i32, h: i32, stride: i32, channels: i32, t: &mut Option<ImageTheme>) -> bool {
+    *t = image_theme_derive(px.unwrap_or(&[]), w, h, stride, channels);
+    t.is_some()
 }
 
 /// Every role is a colour and the main text pairs are readable
 fn check_theme(t: &ImageTheme) {
     for i in 0..PAL_COUNT {
-        let mut norm = [0 as c_char; 8];
-        // SAFETY: a C string and an 8-byte buffer
-        assert!(unsafe { palette_parse_color(t.colors[i].as_ptr(), norm.as_mut_ptr()) } != 0);
-        // SAFETY: NUL-terminated by palette_parse_color()
-        assert_eq!(unsafe { CStr::from_ptr(norm.as_ptr()) }.to_str().unwrap(), t.color_at(i));
+        let norm = palette::parse_color(t.color(i).as_bytes()).expect("a colour");
+        assert_eq!(&norm[..7], t.color(i).as_bytes());
     }
     for role in ["fg", "fg_text", "fg_strong"] {
-        assert!(contrast_of(t.color(role), t.color("bg_view")) >= 7.0);
+        assert!(contrast_of(color(t, role), color(&t, "bg_view")) >= 7.0);
     }
-    assert!(contrast_of(t.color("fg_muted"), t.color("bg_view")) >= 4.5);
-    assert!(contrast_of(t.color("syn_keyword"), t.color("bg_view")) >= 4.5);
-    assert!(contrast_of(t.color("syn_string"), t.color("bg_view")) >= 4.5);
-    assert!(contrast_of(t.color("accent_fg"), t.color("bg_view")) >= 4.5);
-    assert!(contrast_of(t.color("accent_text"), t.color("accent")) >= 3.0);
+    assert!(contrast_of(color(&t, "fg_muted"), color(&t, "bg_view")) >= 4.5);
+    assert!(contrast_of(color(&t, "syn_keyword"), color(&t, "bg_view")) >= 4.5);
+    assert!(contrast_of(color(&t, "syn_string"), color(&t, "bg_view")) >= 4.5);
+    assert!(contrast_of(color(&t, "accent_fg"), color(&t, "bg_view")) >= 4.5);
+    assert!(contrast_of(color(&t, "accent_text"), color(&t, "accent")) >= 3.0);
 }
 
 fn contrast() {
@@ -103,12 +80,13 @@ fn dark() {
     let navy = [16, 24, 48];
     let orange = [240, 120, 20];
     let px = two_colours(100, 50, 90, navy, orange);
-    let mut t = ImageTheme::new();
+    let mut t = None;
     assert!(derive(Some(&px), 100, 50, 300, 3, &mut t));
-    assert!(t.dark != 0);
+    let t = t.unwrap();
+    assert!(t.dark);
     check_theme(&t);
-    let bg = rgb_of(t.color("bg_view"));
-    let acc = rgb_of(t.color("accent"));
+    let bg = rgb_of(color(&t, "bg_view"));
+    let acc = rgb_of(color(&t, "accent"));
     assert!(bg[2] > bg[0]); // bluish background
     assert!(acc[0] > acc[2]); // orange accent
     assert!(acc[0] > acc[1]);
@@ -119,11 +97,12 @@ fn light() {
     let paper = [250, 246, 230];
     let teal = [0, 140, 140];
     let px = two_colours(64, 64, 56, paper, teal);
-    let mut t = ImageTheme::new();
+    let mut t = None;
     assert!(derive(Some(&px), 64, 64, 64 * 3, 3, &mut t));
-    assert!(t.dark == 0);
+    let t = t.unwrap();
+    assert!(!t.dark);
     check_theme(&t);
-    let acc = rgb_of(t.color("accent"));
+    let acc = rgb_of(color(&t, "accent"));
     assert!(acc[1] > acc[0]); // teal accent
 }
 
@@ -131,11 +110,12 @@ fn light() {
 fn grey() {
     let grey = [40, 40, 40];
     let px = two_colours(10, 10, 10, grey, grey);
-    let mut t = ImageTheme::new();
+    let mut t = None;
     assert!(derive(Some(&px), 10, 10, 30, 3, &mut t));
-    assert!(t.dark != 0);
+    let t = t.unwrap();
+    assert!(t.dark);
     check_theme(&t);
-    let acc = rgb_of(t.color("accent"));
+    let acc = rgb_of(color(&t, "accent"));
     assert!(acc[2] > acc[0] + 40);
 }
 
@@ -149,7 +129,7 @@ fn alpha() {
         px[i + 2] = 255;
         px[i + 3] = 0;
     }
-    let mut t = ImageTheme::new();
+    let mut t = None;
     assert!(!derive(Some(&px), 4, 4, 16, 4, &mut t));
     // One opaque dark pixel among transparent white ones
     px[0] = 10;
@@ -157,11 +137,11 @@ fn alpha() {
     px[2] = 10;
     px[3] = 255;
     assert!(derive(Some(&px), 4, 4, 16, 4, &mut t));
-    assert!(t.dark != 0);
-    let mut again = ImageTheme::new();
+    assert!(t.as_ref().unwrap().dark);
+    let mut again = None;
     assert!(derive(Some(&px), 4, 4, 16, 4, &mut again));
     for i in 0..PAL_COUNT {
-        assert_eq!(t.color_at(i), again.color_at(i));
+        assert_eq!(t.as_ref().unwrap().color(i), again.as_ref().unwrap().color(i));
     }
     assert!(!derive(None, 4, 4, 16, 4, &mut t));
     assert!(!derive(Some(&px), 4, 4, 8, 4, &mut t));

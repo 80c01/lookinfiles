@@ -1,19 +1,25 @@
 //! A theme's colours from the colours of an image (theme/image_theme.rs)
 
-use crate::glib::{cstr, Gboolean};
+#![forbid(unsafe_code)]
+
 use crate::theme::palette::{self, ROLES};
 use std::f64::consts::PI;
-use std::ffi::{c_char, c_int};
 
 const COUNT: usize = ROLES.len();
 
-/// ImageTheme
-#[repr(C)]
+/// The colours image_theme_derive() gives
 pub struct ImageTheme {
-    /// "#rrggbb" by role
+    /// "#rrggbb" by role, NUL-terminated
     pub(crate) colors: [[u8; 8]; COUNT],
     /// Dark interface
-    pub(crate) dark: Gboolean,
+    pub dark: bool,
+}
+
+impl ImageTheme {
+    /// The colour of a role (PAL_...): "#rrggbb"
+    pub fn color(&self, role: usize) -> &str {
+        std::str::from_utf8(hex_of(&self.colors[role])).unwrap_or("")
+    }
 }
 
 /// The index of a palette role by its name (bg_view: PAL_BG_VIEW)
@@ -157,14 +163,9 @@ fn contrast(a: &[u8], b: &[u8]) -> f64 {
     (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 }
 
-/// # Safety
-/// `a` and `b` are NULL or C strings.
-pub unsafe extern "C" fn image_theme_contrast(a: *const c_char, b: *const c_char) -> f64 {
-    // palette_parse_color() takes NULL as no colour
-    match (cstr(a), cstr(b)) {
-        (Some(a), Some(b)) => contrast(a, b),
-        _ => 0.0,
-    }
+/// The WCAG contrast ratio of two colours (1..21), 0 when one is no colour
+pub fn image_theme_contrast(a: &str, b: &str) -> f64 {
+    contrast(a.as_bytes(), b.as_bytes())
 }
 
 // ---------------------------------------------------------------------------
@@ -189,23 +190,23 @@ fn lab_dist2(x: Lab, y: Lab) -> f64 {
 }
 
 /// Clusters by decreasing weight, none without opaque pixels
-unsafe fn find_clusters(pixels: *const u8, width: c_int, height: c_int, rowstride: c_int, channels: c_int) -> Vec<Cluster> {
+fn find_clusters(pixels: &[u8], width: usize, height: usize, rowstride: usize, channels: usize) -> Vec<Cluster> {
     let mut sum = vec![Lab::default(); BIN_COUNT];
     let mut count = vec![0.0f64; BIN_COUNT];
     let total_px = width as i64 * height as i64;
-    let step = 1.max(crate::glib::c_int_of((total_px as f64 / MAX_SAMPLES).sqrt().ceil()));
+    let step = 1.max(crate::glib::c_int_of((total_px as f64 / MAX_SAMPLES).sqrt().ceil())) as usize;
     let mut total = 0.0;
     let mut y = 0;
     while y < height {
-        let row = pixels.add(y as usize * rowstride as usize);
+        let row = y * rowstride;
         let mut x = 0;
         while x < width {
-            let p = row.add(x as usize * channels as usize);
+            let p = &pixels[row + x * channels..];
             x += step;
-            if channels == 4 && *p.add(3) < 128 {
+            if channels == 4 && p[3] < 128 {
                 continue;
             }
-            let (r8, g8, b8) = (*p, *p.add(1), *p.add(2));
+            let (r8, g8, b8) = (p[0], p[1], p[2]);
             let bin = (((r8 >> (8 - BIN_BITS)) as usize) << (2 * BIN_BITS)) | (((g8 >> (8 - BIN_BITS)) as usize) << BIN_BITS) | (b8 >> (8 - BIN_BITS)) as usize;
             let lab = lab_from_rgb8(r8, g8, b8);
             sum[bin].l += lab.l;
@@ -569,21 +570,24 @@ const H_PURPLE: f64 = 305.0;
 const H_MAGENTA: f64 = 330.0;
 const H_PINK: f64 = 355.0;
 
-/// # Safety
-/// `pixels` holds height rows of rowstride bytes; `out` is an ImageTheme.
-pub unsafe extern "C" fn image_theme_derive(pixels: *const u8, width: c_int, height: c_int, rowstride: c_int, channels: c_int, out: *mut ImageTheme) -> Gboolean {
-    let Some(out) = out.as_mut() else {
-        crate::glib::return_if_fail_warning(c"image_theme_derive", c"out != NULL");
-        return 0;
-    };
-    if pixels.is_null() || width <= 0 || height <= 0 || (channels != 3 && channels != 4) || rowstride < width.wrapping_mul(channels) {
-        return 0;
+/// The colours of a theme made from an image: height rows of rowstride
+/// bytes, width pixels of 3 (RGB) or 4 (RGBA) bytes each; None for no
+/// image or no opaque pixel
+pub fn image_theme_derive(pixels: &[u8], width: i32, height: i32, rowstride: i32, channels: i32) -> Option<ImageTheme> {
+    if width <= 0 || height <= 0 || (channels != 3 && channels != 4) || rowstride < width.wrapping_mul(channels) {
+        return None;
+    }
+    let (width, height, rowstride, channels) = (width as usize, height as usize, rowstride as usize, channels as usize);
+    // The last row may stop after its pixels
+    if pixels.len() < (height - 1) * rowstride + width * channels {
+        return None;
     }
     let cl = find_clusters(pixels, width, height, rowstride, channels);
     if cl.is_empty() {
-        return 0;
+        return None;
     }
-    std::ptr::write_bytes(out as *mut ImageTheme, 0, 1);
+    let mut theme = ImageTheme { colors: [[0; 8]; COUNT], dark: false };
+    let out = &mut theme;
     let mean_l: f64 = cl.iter().fold(0.0, |m, c| m + c.lch.l * c.weight);
     let dark = mean_l < 0.62;
     // A tint shows more on light surfaces
@@ -600,7 +604,7 @@ pub unsafe extern "C" fn image_theme_derive(pixels: *const u8, width: c_int, hei
     } else {
         0.97
     };
-    out.dark = dark as Gboolean;
+    out.dark = dark;
     let hue = cl[0].lch.h;
     let mut x = Ctx { out, cl: &cl, dark, bg_l, hue, tint, acc_h: 0.0, acc_c: 0.0 };
     x.surfaces_and_text();
@@ -608,7 +612,7 @@ pub unsafe extern "C" fn image_theme_derive(pixels: *const u8, width: c_int, hei
     x.syntax();
     x.meanings();
     x.terminal();
-    1
+    Some(theme)
 }
 
 #[cfg(test)]
