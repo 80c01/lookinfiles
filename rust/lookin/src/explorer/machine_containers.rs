@@ -24,11 +24,12 @@ use crate::explorer::explorer_tree::{explorer_tree_is_expanded, explorer_tree_se
 use crate::explorer::remote_store::{remote_find_by_id, remote_machine_target, RemoteMachine};
 use crate::explorer::tree_nav::tree_nav_selected;
 use crate::gettext::{ctr_static, tr, tr_static};
-use crate::glib::{self as g, Gboolean, GPtrArray, MainThreadCell, FALSE, TRUE};
+use crate::glib::{self as g, Gboolean, GPtrArray, FALSE, TRUE};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE, PAL_SUCCESS};
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
@@ -60,19 +61,15 @@ struct EngineState {
     loading: bool,
 }
 
-/// Per "<machine key>/<program>" (key "" for the local machine): its
-/// state, and the Docker / Podman rows collapsed (session only: they start
-/// expanded)
-struct Mc {
-    app: *mut AppData,
-    states: HashMap<Vec<u8>, EngineState>,
-    collapsed: HashSet<Vec<u8>>,
-}
-
-static MC: MainThreadCell<Option<Mc>> = MainThreadCell(std::cell::UnsafeCell::new(None));
-
-unsafe fn mc() -> &'static mut Mc {
-    (*MC.0.get()).get_or_insert_with(|| Mc { app: null_mut(), states: HashMap::new(), collapsed: HashSet::new() })
+// Per "<machine key>/<program>" (key "" for the local machine): its
+// state, and the Docker / Podman rows collapsed (session only: they start
+// expanded)
+// No borrow of STATES or COLLAPSED is held across a call out of this
+// module: expanding a row and redrawing the view come back here
+thread_local! {
+    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static STATES: RefCell<HashMap<Vec<u8>, EngineState>> = RefCell::new(HashMap::new());
+    static COLLAPSED: RefCell<HashSet<Vec<u8>>> = RefCell::new(HashSet::new());
 }
 
 unsafe fn is(row: Row, kind: &CStr) -> bool {
@@ -94,14 +91,11 @@ unsafe fn state_key(machine: &[u8], engine: c_int) -> Vec<u8> {
     k
 }
 
-unsafe fn state_get(machine: &[u8], engine: c_int) -> &'static mut EngineState {
-    mc().states.entry(state_key(machine, engine)).or_default()
-}
-
-unsafe fn set_list(s: &mut EngineState, list: Option<*mut GPtrArray>) {
-    if let Some(old) = std::mem::replace(&mut s.list, list) {
-        g::g_ptr_array_unref(old);
-    }
+/// f on the state of engine on machine (created empty); f calls nothing
+/// out of this module
+unsafe fn with_state<R>(machine: &[u8], engine: c_int, f: impl FnOnce(&mut EngineState) -> R) -> R {
+    let key = state_key(machine, engine);
+    STATES.with_borrow_mut(|states| f(states.entry(key).or_default()))
 }
 
 /// List the containers of the machine id again ("" the local machine, NULL
@@ -111,15 +105,17 @@ unsafe fn set_list(s: &mut EngineState, list: Option<*mut GPtrArray>) {
 /// `id` NULL or a C string.
 pub unsafe extern "C" fn machine_containers_forget(id: *const c_char) {
     let id = if id.is_null() { None } else { Some(bytes(id)) };
-    for (k, s) in mc().states.iter_mut() {
-        if id.is_none_or(|id| k.starts_with(id) && k.get(id.len()) == Some(&b'/')) {
-            s.listed = false; // the rows stay until the new answer
+    STATES.with_borrow_mut(|states| {
+        for (k, s) in states.iter_mut() {
+            if id.is_none_or(|id| k.starts_with(id) && k.get(id.len()) == Some(&b'/')) {
+                s.listed = false; // the rows stay until the new answer
+            }
         }
-    }
+    });
 }
 
 unsafe fn redraw() {
-    let app = mc().app;
+    let app = APP.get();
     if !app.is_null() && (*app).sidebar_view == SIDEBAR_VIEW_REMOTE {
         app_emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
     }
@@ -211,7 +207,7 @@ unsafe extern "C" fn job_thread(task: *mut gio::GTask, _source: *mut gobject::GO
 
 /// A remote machine still connected, NULL for the local machine or one gone
 unsafe fn job_machine(j: &Job) -> *mut RemoteMachine {
-    let app = mc().app;
+    let app = APP.get();
     if j.machine.is_empty() || app.is_null() {
         return null_mut();
     }
@@ -231,28 +227,33 @@ unsafe fn error_or_empty(j: &Job) -> CString {
 unsafe extern "C" fn on_listed(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
     let j = &*(gio::g_task_get_task_data(res.cast()) as *const Job);
     if !j.machine.is_empty() && job_machine(j).is_null() {
-        state_get(&j.machine, j.engine).loading = false;
+        with_state(&j.machine, j.engine, |s| s.loading = false);
         return; // disconnected meanwhile
     }
-    let s = state_get(&j.machine, j.engine);
-    s.loading = false;
-    s.listed = true;
-    let was_shown = s.list.is_some() || s.error.is_some();
-    set_list(s, None);
-    s.error = None;
-    s.absent = false;
+    let (mut list, mut error, mut absent) = (None, None, false);
     if !j.ran {
-        s.error = Some(error_or_empty(j));
+        error = Some(error_or_empty(j));
     } else if j.status == CONTAINERS_MISSING {
-        s.absent = true;
+        absent = true;
     } else if j.status != 0 {
         let text = containers_error_text(j.output);
-        s.error = Some(CStr::from_ptr(text).to_owned());
+        error = Some(CStr::from_ptr(text).to_owned());
         gffi::g_free(text.cast());
     } else {
-        s.list = Some(containers_parse(j.output));
+        list = Some(containers_parse(j.output));
     }
-    if was_shown || !s.absent {
+    let (was_shown, old) = with_state(&j.machine, j.engine, |s| {
+        s.loading = false;
+        s.listed = true;
+        let was_shown = s.list.is_some() || s.error.is_some();
+        s.error = error;
+        s.absent = absent;
+        (was_shown, std::mem::replace(&mut s.list, list))
+    });
+    if let Some(old) = old {
+        g::g_ptr_array_unref(old);
+    }
+    if was_shown || !absent {
         redraw();
     }
 }
@@ -289,11 +290,14 @@ unsafe fn maybe_list(machine: &[u8], rm: *mut RemoteMachine) {
         return;
     }
     for e in 0..ENGINE_COUNT {
-        let s = state_get(machine, e);
-        if s.listed || s.loading {
+        let start = with_state(machine, e, |s| {
+            let start = !s.listed && !s.loading;
+            s.loading |= start;
+            start
+        });
+        if !start {
             continue;
         }
-        s.loading = true;
         let mut j = job_new(machine, rm, e);
         if !rm.is_null() {
             j.command = containers_list_command(e);
@@ -330,7 +334,7 @@ pub unsafe extern "C" fn machine_containers_append(machine_row: Row, app: *mut A
     if machine_row.is_null() {
         return;
     }
-    mc().app = app;
+    APP.set(app);
     let machine: Vec<u8> = if rm.is_null() { Vec::new() } else { bytes((*rm).id).to_vec() };
     if !rm.is_null() && (*rm).is_connected == FALSE {
         return;
@@ -339,21 +343,21 @@ pub unsafe extern "C" fn machine_containers_append(machine_row: Row, app: *mut A
         maybe_list(&machine, rm);
     }
     for engine in 0..ENGINE_COUNT {
-        let s = state_get(&machine, engine);
-        if s.list.is_none() && s.error.is_none() {
+        let (list, error) = with_state(&machine, engine, |s| (s.list, s.error.clone()));
+        if list.is_none() && error.is_none() {
             continue; // not listed yet, or not installed
         }
         let name = container_engine_name(engine);
         let program = container_engine_program(engine);
         let group = explorer_row_append_container(machine_row, CONTAINERS_ROW.as_ptr(), name, name, program);
         explorer_row_set_glyph(group, c"container".as_ptr());
-        if let Some(error) = &s.error {
+        if let Some(error) = &error {
             let text = gffi::g_strdup_printf(tr("%1$s does not answer: %2$s").as_ptr(), name, error.as_ptr());
             explorer_row_append(group, CONTAINER_HINT_ROW.as_ptr(), text, text, program);
             gffi::g_free(text.cast());
             continue;
         }
-        let list = s.list.unwrap_or(null_mut());
+        let list = list.unwrap_or(null_mut());
         let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int),
                                           (*list).len);
         explorer_row_set_badge(group, count);
@@ -393,7 +397,8 @@ unsafe fn restore_machine(app: *mut AppData, machine: Row) {
         if !is(group, CONTAINERS_ROW) {
             continue;
         }
-        if !mc().collapsed.contains(&group_key(machine, group)) {
+        let key = group_key(machine, group);
+        if !COLLAPSED.with_borrow(|c| c.contains(&key)) {
             explorer_tree_set_expanded((*app).tree, group, TRUE);
         }
     }
@@ -430,7 +435,7 @@ pub unsafe extern "C" fn machine_containers_restore_expanded(app: *mut AppData, 
 /// # Safety
 /// `app` the application, `row` NULL or a row.
 pub unsafe extern "C" fn machine_containers_row_toggled(app: *mut AppData, row: Row, expanded: Gboolean) -> Gboolean {
-    mc().app = app;
+    APP.set(app);
     if expanded != FALSE && is(row, LOCAL_MACHINE_ROW) {
         maybe_list(b"", null_mut());
         return FALSE;
@@ -447,26 +452,24 @@ pub unsafe extern "C" fn machine_containers_row_toggled(app: *mut AppData, row: 
         return TRUE;
     }
     let key = group_key(machine, row);
-    if expanded != FALSE {
-        mc().collapsed.remove(&key);
-    } else {
-        mc().collapsed.insert(key);
-    }
+    COLLAPSED.with_borrow_mut(|c| {
+        if expanded != FALSE {
+            c.remove(&key);
+        } else {
+            c.insert(key);
+        }
+    });
     TRUE
 }
 
 /// Expand or collapse every Docker and Podman row (next redraw)
 pub extern "C" fn machine_containers_set_expanded(expanded: Gboolean) {
-    // SAFETY: main thread
-    unsafe {
-        let mc = mc();
-        if expanded != FALSE {
-            mc.collapsed.clear();
-            return;
-        }
-        let keys: Vec<Vec<u8>> = mc.states.keys().cloned().collect();
-        mc.collapsed.extend(keys);
+    if expanded != FALSE {
+        COLLAPSED.with_borrow_mut(|c| c.clear());
+        return;
     }
+    let keys: Vec<Vec<u8>> = STATES.with_borrow(|states| states.keys().cloned().collect());
+    COLLAPSED.with_borrow_mut(|c| c.extend(keys));
 }
 
 // ---- Selection and actions ----------------------------------------------
@@ -535,9 +538,9 @@ unsafe fn selected_full(app: *mut AppData) -> Option<Selected> {
         return None;
     }
     let key = machine_key(mrow).to_vec();
-    let s = state_get(&key, e);
+    let list = with_state(&key, e, |s| s.list);
     let rm = if key.is_empty() { null_mut() } else { remote_find_by_id(app, (*mrow).path) };
-    let c = containers_find(s.list.unwrap_or(null_mut()), (*row).path);
+    let c = containers_find(list.unwrap_or(null_mut()), (*row).path);
     if c.is_null() {
         return None;
     }
@@ -601,7 +604,7 @@ pub unsafe extern "C" fn machine_containers_terminal_selected(app: *mut AppData)
 
 unsafe extern "C" fn on_action_done(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
     let j = &*(gio::g_task_get_task_data(res.cast()) as *const Job);
-    let app = mc().app;
+    let app = APP.get();
     let name = j.name.clone().unwrap_or_default();
     if !app.is_null() {
         if !j.ran || j.status != 0 {
@@ -625,7 +628,7 @@ unsafe extern "C" fn on_action_done(_source: *mut gobject::GObject, res: *mut gi
     }
     // List again, the machine's rows as they are until the answer
     let rm = job_machine(j);
-    state_get(&j.machine, j.engine).listed = false;
+    with_state(&j.machine, j.engine, |s| s.listed = false);
     if j.machine.is_empty() || !rm.is_null() {
         maybe_list(&j.machine, rm);
     }
