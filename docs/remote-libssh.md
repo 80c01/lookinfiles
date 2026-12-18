@@ -402,7 +402,7 @@ The sandbox has no sshd. libssh ships a server API (`libssh/server.h`): a
 test server on a loopback port with a generated host key, password and
 public-key auth, `exec` that runs a fixed set of commands, the `sftp`
 subsystem bridged to the in-test POSIX SFTP server already used by
-`test_sftp_client`. Cover: password once for many channels, wrong
+the sftp suite. Cover: password once for many channels, wrong
 password, unknown then known host key, changed host key refused, channel
 streams under load (a slow reader does not stall another channel), lost
 connection fails every channel, ASan clean.
