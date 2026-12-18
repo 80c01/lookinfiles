@@ -160,7 +160,6 @@ pub use gsv::{apply_vscode_scheme, highlighted_code_buffer, text_style_refresh_s
 #[cfg(have_gsv)]
 mod gsv {
     use super::*;
-    use crate::core::app_paths::app_cache_dir;
     use gtk4::glib::gobject_ffi as gobject;
     use crate::glib::cstring;
     use crate::theme::palette;
@@ -230,7 +229,7 @@ mod gsv {
             return cached;
         }
         let mgr = gtk_source_style_scheme_manager_get_default();
-        let cache = app_cache_dir();
+        let cache = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_cache_path()));
         let dir = g_build_filename(cache, c"scheme".as_ptr(), std::ptr::null::<c_char>());
         crate::glib::g_free(cache.cast());
         if g_mkdir_with_parents(dir, 0o755) != 0 {

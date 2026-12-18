@@ -6,7 +6,6 @@
 //! modes, UTF-16 console reads, cancellable stdin) is in
 //! ssh_relay_helper_windows.rs.
 
-use super::app_paths::app_runtime_dir;
 use super::ssh_trace::{ssh_trace_enabled, ssh_trace_setup, ssh_trace_text};
 use crate::glib::{self, Gboolean, GErrorHead};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
@@ -116,7 +115,7 @@ fn read_and_delete_ticket(id: &CStr) -> Option<Vec<u8>> {
     }
     // SAFETY: GLib calls on C strings; data is g_malloc'd by GLib
     unsafe {
-        let runtime = app_runtime_dir();
+        let runtime = crate::core::app_paths::app_runtime_path().map_or(std::ptr::null_mut(), |p| crate::glib::strdup(&crate::glib::path_bytes(&p)));
         if runtime.is_null() {
             return None;
         }

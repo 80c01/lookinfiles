@@ -7,7 +7,6 @@
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_lang_name};
 use crate::code::lsp_config::{lsp_config_command_lines, lsp_config_key};
 use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_paths::app_config_dir;
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::diagnostics::{
     diagnostics_add_info, diagnostics_add_lang_server, diagnostics_build_tool_of, diagnostics_check_local,
@@ -897,7 +896,7 @@ unsafe fn run_remote_checks(st: *mut DiagTab, rm: *mut RemoteMachine) {
         transport,
     }));
     add_transport_item((*job).items, transport);
-    let dir = app_config_dir();
+    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let ini = gffi::g_build_filename(dir, c"lsp.ini".as_ptr(), null::<c_char>());
     add_lang_servers((*job).items, ini);
     gffi::g_free(ini.cast());
@@ -916,7 +915,7 @@ unsafe fn run_checks(st: *mut DiagTab) {
         run_remote_checks(st, rm);
         return;
     }
-    let dir = app_config_dir();
+    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let config_ini = gffi::g_build_filename(dir, c"lsp.ini".as_ptr(), null::<c_char>());
     gffi::g_free(dir.cast());
     let base = (*(*st).app).base_dir;

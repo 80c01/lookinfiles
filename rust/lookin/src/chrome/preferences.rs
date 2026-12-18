@@ -12,7 +12,6 @@ use crate::chrome::themes::{
 };
 use crate::chrome::topbar::{topbar_set_clock, topbar_set_timer, topbar_set_timer_expiry};
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
-use crate::core::app_paths::app_config_dir;
 use crate::core::app_types::AppData;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save, Settings};
 use crate::core::ssh_session::{ssh_session_choose_libssh, ssh_session_has_libssh, ssh_session_transport};
@@ -507,7 +506,7 @@ unsafe fn layouts_page(p: *mut Preferences, s: *const Settings) -> *mut Widget {
 }
 
 unsafe fn lsp_ini_path() -> *mut c_char {
-    let dir = app_config_dir();
+    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let path = glib::g_build_filename(dir, c"lsp.ini".as_ptr(), null::<c_char>());
     glib::g_free(dir.cast());
     path

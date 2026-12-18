@@ -16,7 +16,6 @@ use gtk4::ffi::GtkWidget;
 use lookin::chrome::preferences::*;
 use lookin::chrome::topbar::topbar_new;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
-use lookin::core::app_paths::app_config_dir;
 use lookin::core::app_types::AppData;
 use lookin::core::settings_store::{settings_defaults, settings_store_load, settings_store_path, Settings};
 use lookin::core::ssh_session::ssh_session_transport;
@@ -404,8 +403,7 @@ fn lsp() {
         return;
     }
     setup();
-    // SAFETY: the path owned
-    let dir = unsafe { owned(app_config_dir()) }.unwrap();
+    let dir = lookin::core::app_paths::app_config_path().to_str().unwrap().to_string();
     let lsp = PathBuf::from(dir).join("lsp.ini");
     assert!(!lsp.exists());
     OPENED.with(|o| o.borrow_mut().clear());

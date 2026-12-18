@@ -1,7 +1,6 @@
 //! The task chosen last in each project (tasks/task_choice.rs)
 
 use crate::tasks::task_def::{task_def_free, task_def_new, TaskDef};
-use crate::core::app_paths::app_config_dir;
 use crate::glib::{self, cstr, GHashTable, Gboolean};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
@@ -25,7 +24,7 @@ extern "C" {
 }
 
 pub extern "C" fn task_choice_path() -> *mut c_char {
-    let dir = app_config_dir();
+    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     // SAFETY: dir is a C string; the list ends with NULL
     unsafe {
         let path = g_build_filename(dir, c"tasks.ini".as_ptr(), std::ptr::null::<c_char>());

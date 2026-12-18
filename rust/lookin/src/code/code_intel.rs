@@ -31,7 +31,6 @@ use crate::code::lsp_protocol::{
     LspCapabilities, LspCompletionItem, LspCompletionList, LspDiagnostic, LspLocation, LspMessage, LspSymbol,
 };
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_paths::app_config_dir;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::{vfs_command_argv, vfs_is_remote, vfs_mount_of, vfs_remote_absolute};
 use crate::core::ssh_session::ssh_session_quote;
@@ -183,9 +182,9 @@ unsafe fn tab_lang(tab: *mut EditorTab) -> c_int {
     code_lang_from_name((*tab).path)
 }
 
-/// The path of lsp.ini (g_build_filename(app_config_dir(), "lsp.ini"))
+/// The path of lsp.ini (app_config_path()/lsp.ini)
 unsafe fn lsp_ini() -> *mut c_char {
-    let dir = app_config_dir();
+    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let mut path = cstr(dir).unwrap_or_default().to_vec();
     while path.len() > 1 && path.ends_with(b"/") {
         path.pop();

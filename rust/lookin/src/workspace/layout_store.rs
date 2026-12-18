@@ -2,7 +2,6 @@
 //! records of layouts.ini and session.ini, the presets, the Auto layout and
 //! its editor grid, the tool tab places and the terminal pane tree.
 
-use crate::core::app_paths::app_config_dir;
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstr, cstring, GPtrArray, Gboolean};
 use crate::workspace::tab_tree::{tab_tree_free, tab_tree_notebook_count, tab_tree_parse, tab_tree_terminal_count, tab_tree_to_string};
@@ -233,7 +232,7 @@ pub unsafe extern "C" fn saved_layout_summary(layout: *const SavedLayout) -> *mu
 }
 
 unsafe fn config_file(name: &CStr) -> *mut c_char {
-    let dir = app_config_dir();
+    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let path = g_build_filename(dir, name.as_ptr(), null::<c_char>());
     glib::g_free(dir.cast());
     path

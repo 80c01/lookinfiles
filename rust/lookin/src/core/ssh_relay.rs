@@ -6,7 +6,6 @@
 //! one connection (handshake, frames, flow control). The helper side is
 //! ssh_relay_helper.rs.
 
-use super::app_paths::app_runtime_dir;
 use super::ssh_link::{ssh_link_is_up, ssh_link_ref, ssh_link_unref, trace, SshLink};
 use crate::glib::{self, Gboolean};
 use std::collections::HashMap;
@@ -136,7 +135,7 @@ unsafe fn take(p: *mut c_char) -> Vec<u8> {
 
 /// `<runtime>/relay`, created 0700, or None when no private runtime dir exists
 unsafe fn relay_dir() -> Option<CString> {
-    let runtime = app_runtime_dir();
+    let runtime = crate::core::app_paths::app_runtime_path().map_or(std::ptr::null_mut(), |p| crate::glib::strdup(&crate::glib::path_bytes(&p)));
     if runtime.is_null() {
         return None;
     }

@@ -19,7 +19,6 @@ use crate::formats::json_view::JsonValue;
 use crate::tasks::task_run::{task_run_build_then, TASK_RUN_FAILED, TASK_RUN_NO_TASK};
 use crate::code::code_index::code_index_project_root;
 use crate::core::app_events::app_notice;
-use crate::core::app_paths::app_config_dir;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::vfs_is_remote;
 use crate::debug::dap_client::{dap_client_free, dap_client_new, dap_client_request, DapClient, DapResponseFunc};

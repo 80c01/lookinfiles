@@ -12,7 +12,6 @@ use crate::explorer::explorer_tree::{explorer_tree_clear, explorer_tree_get_root
 use crate::explorer::tree_nav::{reveal_row, reveal_row_quietly, select_first_row, select_row, tree_nav_block_selection_handler,
                                 tree_nav_selected, tree_nav_unblock_selection_handler};
 use crate::core::app_events::app_emit;
-use crate::core::app_paths::app_config_dir;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::explorer::explorer_row::{explorer_row_append, explorer_row_append_container, explorer_row_child,
                                     explorer_row_find_by_path, explorer_row_is, explorer_row_n_children,
@@ -117,7 +116,7 @@ pub(crate) unsafe fn notes_mgr_of(app: *mut AppData) -> *mut NotesManager {
 
 /// Helper to get root notes directory
 pub unsafe extern "C" fn notes_get_root_dir() -> *mut c_char {
-    let cfg_dir = app_config_dir();
+    let cfg_dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let dir = build2(cfg_dir, c"notes".as_ptr());
     gffi::g_free(cfg_dir.cast());
     g_mkdir_with_parents(dir, 0o755);
@@ -154,7 +153,7 @@ pub unsafe extern "C" fn notes_save(app: *mut AppData) {
 /* ------------------------------------------------------------------------- */
 
 unsafe fn notes_migrate_legacy_buffers() {
-    let cfg_dir = app_config_dir();
+    let cfg_dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let old_buf_dir = build2(cfg_dir, c"buffers".as_ptr());
     gffi::g_free(cfg_dir.cast());
     if gffi::g_file_test(old_buf_dir, gffi::G_FILE_TEST_IS_DIR) == 0 {

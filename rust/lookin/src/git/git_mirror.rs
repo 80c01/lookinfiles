@@ -2,7 +2,6 @@
 //! (git/git_mirror.rs): a listing run on the machine, then the files new
 //! or changed fetched in one ustar stream.
 
-use crate::core::app_paths::app_cache_dir;
 use crate::gettext::tr;
 use crate::git::git_remote::git_remote_top;
 use crate::glib::{self, cstr, strdup, Gboolean, GHashTable};
@@ -254,7 +253,7 @@ pub unsafe extern "C" fn git_mirror_extract(input: *mut c_void, dir: *const c_ch
 pub unsafe extern "C" fn git_mirror_root(top: *const c_char) -> *mut c_char {
     let id = g_compute_checksum_for_string(1 /* G_CHECKSUM_SHA1 */, top, -1);
     *id.add(16) = 0;
-    let cache = app_cache_dir();
+    let cache = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_cache_path()));
     let root = g_build_filename(cache, c"git-mirrors".as_ptr(), id, null_mut::<c_char>());
     glib::g_free(cache.cast());
     glib::g_free(id.cast());

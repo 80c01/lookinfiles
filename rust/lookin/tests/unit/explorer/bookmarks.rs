@@ -24,7 +24,6 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
-use lookin::core::app_paths::app_config_dir;
 use lookin::core::app_types::AppData;
 use lookin::explorer::bookmarks::{bookmarks_add, bookmarks_add_fixed_at, bookmarks_add_from_context,
                                   bookmarks_add_requested, bookmarks_add_session, bookmarks_any_expanded,
@@ -217,8 +216,7 @@ fn at(r: &str) -> String {
 }
 
 fn config_file(name: &str) -> String {
-    // SAFETY: a new string handed over
-    let dir = unsafe { owned(app_config_dir()) }.unwrap();
+    let dir = lookin::core::app_paths::app_config_path().to_str().unwrap().to_string();
     // (the C ignored the result)
     let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir);
     format!("{dir}/{name}")

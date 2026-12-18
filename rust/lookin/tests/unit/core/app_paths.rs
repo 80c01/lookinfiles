@@ -1,7 +1,7 @@
 //! app_paths: per-user directories named after the application.
 
-use crate::support::{cstr, owned, tmp_dir, Suite};
-use lookin::core::app_paths::{app_cache_dir, app_config_dir, app_runtime_dir_for};
+use crate::support::{tmp_dir, Suite};
+use lookin::core::app_paths::{app_cache_path, app_config_path};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -22,10 +22,8 @@ fn base_name(p: &str) -> String {
 }
 
 fn runtime_dir_for(xdg: Option<&str>, tmp: &str) -> Option<String> {
-    let x = xdg.map(cstr);
-    let t = cstr(tmp);
-    // SAFETY: NULL or C strings; the result is handed over
-    unsafe { owned(app_runtime_dir_for(x.as_ref().map_or(std::ptr::null(), |x| x.as_ptr()), t.as_ptr())) }
+    let dir = lookin::core::app_paths::runtime_dir_for(xdg.map(Path::new), Some(Path::new(tmp)));
+    dir.map(|d| d.to_str().unwrap().to_string())
 }
 
 fn uid() -> u32 {
@@ -34,10 +32,10 @@ fn uid() -> u32 {
 }
 
 fn dirs_use_app_name() {
-    // SAFETY: strings handed over
-    let (cfg, cache) = unsafe { (owned(app_config_dir()).unwrap(), owned(app_cache_dir()).unwrap()) };
-    assert_eq!(base_name(&cfg), "lookinfiles");
-    assert_eq!(base_name(&cache), "lookinfiles");
+    let (cfg, cache) = (app_config_path(), app_cache_path());
+    let (cfg, cache) = (cfg.to_str().unwrap(), cache.to_str().unwrap());
+    assert_eq!(base_name(cfg), "lookinfiles");
+    assert_eq!(base_name(cache), "lookinfiles");
 }
 
 /// $XDG_RUNTIME_DIR set: a private lookinfiles folder inside it

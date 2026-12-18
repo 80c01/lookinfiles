@@ -18,7 +18,6 @@ use crate::code::code_scan::code_scan_preferred;
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
 use crate::code::code_tags::{code_tags_index_free, code_tags_index_new, code_tags_program};
 use crate::code::lsp_protocol::LspSymbol;
-use crate::core::app_paths::app_cache_dir;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::gettext::{ntr, tr_static};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
@@ -338,7 +337,7 @@ unsafe fn snapshot_open_buffers(app: *mut AppData) -> *mut gffi::GHashTable {
 
 unsafe fn start_worker_search(pp: *mut WsPicker, query: *const c_char) {
     let p = &mut *pp;
-    let cdir = app_cache_dir();
+    let cdir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_cache_path()));
     let sum = gffi::g_compute_checksum_for_string(gffi::G_CHECKSUM_SHA256, p.root, -1);
     let cache_path = gffi::g_build_filename(cdir, c"tags".as_ptr(), sum, null::<c_char>());
     gffi::g_free(sum.cast());

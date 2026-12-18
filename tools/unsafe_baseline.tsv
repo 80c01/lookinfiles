@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18273	34214	6336	0	0	262
+# total	18258	34206	6333	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -87,7 +87,7 @@ rust/lookin/src/code/lsp_protocol_parse.rs	43	98	28	0	0	0
 rust/lookin/src/code/lsp_selection.rs	2	4	2	0	0	0
 rust/lookin/src/code/selection_ranges.rs	3	7	2	0	0	0
 rust/lookin/src/core/app_events.rs	12	20	10	0	0	0
-rust/lookin/src/core/app_paths.rs	7	9	4	0	0	0
+rust/lookin/src/core/app_paths.rs	1	1	1	0	0	0
 rust/lookin/src/core/app_types.rs	0	136	0	0	0	0
 rust/lookin/src/core/containers.rs	9	36	13	0	0	0
 rust/lookin/src/core/countdown.rs	9	22	13	0	0	0
@@ -133,7 +133,7 @@ rust/lookin/src/core/sysstat_remote.rs	3	23	3	0	0	0
 rust/lookin/src/core/text_encoding.rs	9	18	5	0	0	0
 rust/lookin/src/core/ui_probe.rs	6	13	5	0	0	0
 rust/lookin/src/core/vfs.rs	62	206	39	0	0	0
-rust/lookin/src/core/vfs_cache.rs	6	43	3	0	0	0
+rust/lookin/src/core/vfs_cache.rs	5	43	3	0	0	0
 rust/lookin/src/core/vfs_watch.rs	16	47	14	0	0	0
 rust/lookin/src/core/wsl_distros.rs	10	25	8	0	0	0
 rust/lookin/src/debug/dap_client.rs	24	142	16	0	0	0
@@ -383,7 +383,7 @@ rust/lookin/src/terminal/vt_screen.rs	17	25	15	0	0	0
 rust/lookin/src/test_hooks.rs	60	98	2	0	0	1
 rust/lookin/src/theme/file_type_icons.rs	2	4	1	0	0	0
 rust/lookin/src/theme/fonts.rs	3	8	10	0	0	0
-rust/lookin/src/theme/icon_sets.rs	10	28	4	0	0	0
+rust/lookin/src/theme/icon_sets.rs	9	28	4	0	0	0
 rust/lookin/src/theme/icons.rs	40	78	15	0	0	0
 rust/lookin/src/theme/image_theme.rs	3	6	2	0	0	0
 rust/lookin/src/theme/palette.rs	6	18	11	0	0	0
@@ -477,7 +477,7 @@ rust/lookin/tests/unit/chrome/help.rs	19	18	2	0	0	0
 rust/lookin/tests/unit/chrome/help_guide.rs	23	31	1	0	0	0
 rust/lookin/tests/unit/chrome/launcher_tab.rs	22	31	0	0	0	0
 rust/lookin/tests/unit/chrome/new_tab_menu.rs	14	16	0	0	0	0
-rust/lookin/tests/unit/chrome/preferences.rs	24	23	3	0	0	0
+rust/lookin/tests/unit/chrome/preferences.rs	23	23	3	0	0	0
 rust/lookin/tests/unit/chrome/sidebar.rs	39	27	4	0	0	1
 rust/lookin/tests/unit/chrome/status_bar.rs	56	37	5	0	0	1
 rust/lookin/tests/unit/chrome/themes.rs	52	48	8	0	0	1
@@ -521,7 +521,7 @@ rust/lookin/tests/unit/code/lsp_protocol.rs	19	7	0	0	0	0
 rust/lookin/tests/unit/code/lsp_selection.rs	5	2	0	0	0	0
 rust/lookin/tests/unit/code/selection_ranges.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/app_events.rs	17	11	5	0	0	0
-rust/lookin/tests/unit/core/app_paths.rs	3	0	0	0	0	0
+rust/lookin/tests/unit/core/app_paths.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/containers.rs	8	2	0	0	0	0
 rust/lookin/tests/unit/core/countdown.rs	19	3	0	0	0	0
 rust/lookin/tests/unit/core/diagnostics.rs	31	11	0	0	0	0
@@ -543,7 +543,7 @@ rust/lookin/tests/unit/core/sftp_proto.rs	5	10	0	0	0	0
 rust/lookin/tests/unit/core/ssh_askpass.rs	9	10	1	0	0	0
 rust/lookin/tests/unit/core/ssh_channel.rs	39	95	8	0	0	1
 rust/lookin/tests/unit/core/ssh_link.rs	46	88	6	0	0	1
-rust/lookin/tests/unit/core/ssh_relay.rs	53	50	3	0	0	0
+rust/lookin/tests/unit/core/ssh_relay.rs	52	50	3	0	0	0
 rust/lookin/tests/unit/core/ssh_session.rs	31	28	3	0	0	0
 rust/lookin/tests/unit/core/ssh_trace.rs	7	9	1	0	0	0
 rust/lookin/tests/unit/core/ssh_watch.rs	8	11	1	0	0	0
@@ -596,7 +596,7 @@ rust/lookin/tests/unit/editor/line_comment.rs	3	2	0	0	0	0
 rust/lookin/tests/unit/explorer/archive_tree.rs	38	10	7	0	0	2
 rust/lookin/tests/unit/explorer/bookmark_dialog.rs	23	17	2	0	0	0
 rust/lookin/tests/unit/explorer/bookmark_icons.rs	29	10	4	0	0	1
-rust/lookin/tests/unit/explorer/bookmarks.rs	74	15	6	0	0	1
+rust/lookin/tests/unit/explorer/bookmarks.rs	73	15	6	0	0	1
 rust/lookin/tests/unit/explorer/dir_scan.rs	23	18	1	0	0	0
 rust/lookin/tests/unit/explorer/explorer_keys.rs	89	22	9	0	0	1
 rust/lookin/tests/unit/explorer/explorer_row.rs	47	23	11	0	0	2
@@ -613,7 +613,7 @@ rust/lookin/tests/unit/explorer/machine_disks.rs	51	18	2	0	0	0
 rust/lookin/tests/unit/explorer/machine_wsl.rs	13	6	1	0	0	0
 rust/lookin/tests/unit/explorer/nav_history.rs	23	12	0	0	0	0
 rust/lookin/tests/unit/explorer/nav_keys.rs	1	1	0	0	0	0
-rust/lookin/tests/unit/explorer/remote.rs	61	18	6	0	0	1
+rust/lookin/tests/unit/explorer/remote.rs	60	18	6	0	0	1
 rust/lookin/tests/unit/explorer/remote_mounts.rs	6	2	0	0	0	0
 rust/lookin/tests/unit/explorer/remote_session.rs	35	22	2	0	0	0
 rust/lookin/tests/unit/explorer/remote_store.rs	32	24	0	0	0	0
@@ -750,7 +750,7 @@ rust/lookin/tests/unit/preview/web_address.rs	4	1	0	0	0	0
 rust/lookin/tests/unit/preview/web_engine.rs	25	7	7	0	0	0
 rust/lookin/tests/unit/search/deep_query.rs	17	4	0	0	0	0
 rust/lookin/tests/unit/search/deep_search.rs	18	5	0	0	0	0
-rust/lookin/tests/unit/search/deep_search_bookmark.rs	33	10	1	0	0	0
+rust/lookin/tests/unit/search/deep_search_bookmark.rs	32	10	1	0	0	0
 rust/lookin/tests/unit/search/deep_search_charts.rs	17	10	1	0	0	0
 rust/lookin/tests/unit/search/deep_search_date.rs	18	5	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_list.rs	26	16	3	0	0	0

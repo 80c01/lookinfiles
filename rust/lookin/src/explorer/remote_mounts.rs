@@ -1,7 +1,6 @@
 //! The folder a remote machine's files are seen at, and the cleanup of
 //! the sshfs mounts of earlier versions (explorer/remote_mounts.rs)
 
-use crate::core::app_paths::{app_cache_dir, app_runtime_dir};
 use crate::glib::{self, cstr, cstring, strdup, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
@@ -38,7 +37,7 @@ fn created(path: Option<Vec<u8>>) -> *mut c_char {
 
 pub extern "C" fn remote_mounts_root() -> *mut c_char {
     // SAFETY: a new string or NULL, freed by build_in()
-    created(unsafe { build_in(app_runtime_dir(), b"remotes") })
+    created(unsafe { build_in(crate::core::app_paths::app_runtime_path().map_or(std::ptr::null_mut(), |p| crate::glib::strdup(&crate::glib::path_bytes(&p))), b"remotes") })
 }
 
 /// # Safety
@@ -228,7 +227,7 @@ pub extern "C" fn remote_mounts_cleanup_stale() -> c_uint {
             count += cleanup_root(r, true);
         }
         glib::g_free(root.cast::<c_void>());
-        let legacy = build_in(app_cache_dir(), b"remotes").unwrap_or_default();
+        let legacy = build_in(crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_cache_path())), b"remotes").unwrap_or_default();
         count += cleanup_root(&legacy, false);
     }
     count

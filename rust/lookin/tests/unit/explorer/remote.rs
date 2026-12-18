@@ -25,7 +25,6 @@ use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
-use lookin::core::app_paths::app_config_dir;
 use lookin::core::app_types::AppData;
 use lookin::core::ssh_session::ssh_session_set_program;
 use lookin::explorer::explorer_row::*;
@@ -353,8 +352,7 @@ unsafe extern "C" fn answer(_data: *mut c_void) -> gffi::gboolean {
 }
 
 fn config_file(name: &str) -> String {
-    // SAFETY: the folder is g_malloc'd
-    let dir = unsafe { owned(app_config_dir()) }.unwrap();
+    let dir = lookin::core::app_paths::app_config_path().to_str().unwrap().to_string();
     std::fs::create_dir_all(&dir).unwrap();
     format!("{dir}/{name}")
 }

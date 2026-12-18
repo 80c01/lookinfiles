@@ -11,7 +11,6 @@
 use crate::editor::editor::editor_current_tab;
 use crate::code::code_index::code_index_project_root;
 use crate::core::app_events::app_notice;
-use crate::core::app_paths::app_config_dir;
 use crate::core::app_types::AppData;
 use crate::core::folder_complete::folder_complete_tilde;
 use crate::core::vfs::vfs_is_remote;
@@ -307,7 +306,7 @@ unsafe extern "C" fn on_program_extra(text: *const c_char, is_path: c_int, out: 
 }
 
 unsafe fn choices_file() -> *mut c_char {
-    let dir = app_config_dir();
+    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let file = glib::g_build_filename(dir, c"jupyter.ini".as_ptr(), null_mut::<c_char>());
     glib::g_free(dir.cast());
     file

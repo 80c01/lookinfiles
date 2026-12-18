@@ -21,7 +21,6 @@ use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_STATUS_CHANGED};
-use lookin::core::app_paths::app_runtime_dir;
 use lookin::core::app_types::AppData;
 use lookin::core::ssh_askpass::{ssh_askpass_address, ssh_askpass_helper_main, ssh_askpass_is_helper};
 use lookin::core::ssh_session::{ssh_session_argv, ssh_session_set_env, ssh_session_set_program};
@@ -228,11 +227,9 @@ fn init() {
     std::fs::write(&program, format!("#!/bin/sh\nexec '{}' -p /remote_session \"$@\"\n", exe.display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let p = cstr(&program);
-    // SAFETY: a C string, copied; the folder is g_malloc'd
-    let rdir = unsafe {
-        ssh_session_set_program(p.as_ptr());
-        owned(app_runtime_dir()).unwrap()
-    };
+    // SAFETY: a C string, copied
+    unsafe { ssh_session_set_program(p.as_ptr()) };
+    let rdir = lookin::core::app_paths::app_runtime_path().unwrap().to_str().unwrap().to_string();
     let _ = DIRS.set(Dirs { program, runtime, home, blocker: format!("{rdir}/ssh") });
 }
 

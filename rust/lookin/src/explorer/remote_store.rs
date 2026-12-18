@@ -2,7 +2,6 @@
 //! list in AppData, remotes.xml persistence, ~/.ssh/config discovery and
 //! lookups. No widgets (unit-tested in tests/).
 
-use crate::core::app_paths::app_config_dir;
 use crate::core::app_types::AppData;
 use crate::core::ssh_session::SshTarget;
 use crate::explorer::remote_mounts::{remote_mounts_dir, remote_mounts_unmount};
@@ -275,7 +274,7 @@ unsafe extern "C" fn remote_folder_free_notify(folder: *mut c_void) {
 }
 
 unsafe fn remote_get_config_path() -> *mut c_char {
-    let app_dir = app_config_dir();
+    let app_dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     gffi::g_mkdir_with_parents(app_dir, 0o700);
     let file = gffi::g_build_filename(app_dir, REMOTES_XML_FILE.as_ptr(), null::<c_char>());
     gffi::g_free(app_dir.cast());

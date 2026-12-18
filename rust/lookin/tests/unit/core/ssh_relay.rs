@@ -38,7 +38,6 @@ mod t {
     use gio::ffi as gi;
     use glib::ffi as gl;
     use glib::gobject_ffi as go;
-    use lookin::core::app_paths::app_runtime_dir;
     use lookin::core::ssh_link::*;
     use lookin::core::ssh_relay::*;
     use lookin::core::ssh_relay_helper::{ssh_relay_helper_main, ssh_relay_is_helper};
@@ -301,8 +300,7 @@ mod t {
     }
 
     fn runtime_dir() -> Option<PathBuf> {
-        // SAFETY: a g_malloc'd path or NULL
-        unsafe { owned(app_runtime_dir()) }.map(PathBuf::from)
+        lookin::core::app_paths::app_runtime_path()
     }
 
     // --- Tests ---
@@ -819,7 +817,7 @@ mod t {
         // SAFETY: no callback
         unsafe { ssh_session_on_master_missing(None, null_mut()) };
 
-        // 4. Non-private runtime directory (app_runtime_dir() returns NULL)
+        // 4. Non-private runtime directory (app_runtime_path() returns None)
         // -> falls back to ssh; non-tty keeps BatchMode=yes (restart loops
         // must not prompt), tty falls back to interactive ssh
         let rdir = runtime_dir().unwrap();

@@ -19,7 +19,6 @@ pub const SSH_TRANSPORT_LIBSSH: c_int = 2;
 use super::ssh_link::{ssh_link_enabled, ssh_link_lookup, ssh_link_open_channel_sync, ssh_link_set_enabled, ssh_link_unref, SshLink};
 #[cfg(have_libssh)]
 use super::ssh_relay::ssh_relay_argv;
-use crate::core::app_paths::app_runtime_dir;
 use crate::core::ssh_process::ssh_process_new_subprocess;
 #[cfg(have_libssh)]
 use crate::core::ssh_link_exec::ssh_link_exec;
@@ -208,7 +207,7 @@ unsafe fn take(p: *mut c_char) -> Vec<u8> {
 
 /// `<runtime>/ssh`, created 0700, or None
 unsafe fn sockets_dir() -> Option<CString> {
-    let runtime = app_runtime_dir();
+    let runtime = crate::core::app_paths::app_runtime_path().map_or(std::ptr::null_mut(), |p| crate::glib::strdup(&crate::glib::path_bytes(&p)));
     if runtime.is_null() {
         return None;
     }

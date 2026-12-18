@@ -1,6 +1,5 @@
 //! User preferences kept in settings.ini (core/settings_store.rs)
 
-use crate::core::app_paths::app_config_dir;
 use crate::glib::{self, cstr, Gboolean, KeyFile, KEY_FILE_KEEP_COMMENTS};
 use std::ffi::{c_char, c_int, c_void, CStr};
 
@@ -146,7 +145,7 @@ extern "C" {
 }
 
 pub extern "C" fn settings_store_path() -> *mut c_char {
-    let dir = app_config_dir();
+    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     // SAFETY: dir is a C string, freed after the join
     unsafe {
         let path = g_build_filename(dir, c"settings.ini".as_ptr(), std::ptr::null::<c_char>());

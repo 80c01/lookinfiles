@@ -3,7 +3,6 @@
 //! the same; the least recently used copies go past a limit. Worker
 //! threads.
 
-use super::app_paths::app_cache_dir;
 use super::vfs::{vfs_read_range, vfs_stat, VfsEntry};
 use crate::gettext::tr;
 use crate::glib::{self, Gboolean};
@@ -66,14 +65,14 @@ fn mtime_of(m: &std::fs::Metadata) -> i64 {
     m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64)
 }
 
-/// The folder of the copies (app_cache_dir()/remote-files)
+/// The folder of the copies (app_cache_path()/remote-files)
 pub extern "C" fn vfs_cache_dir() -> *mut c_char {
     glib::strdup(&cache_dir())
 }
 
 fn cache_dir() -> Vec<u8> {
     // SAFETY: a new string
-    let cache = unsafe { glib::take(app_cache_dir()) }.unwrap_or_default();
+    let cache = crate::glib::path_bytes(&crate::core::app_paths::app_cache_path()).into_owned();
     build(&cache, b"remote-files")
 }
 

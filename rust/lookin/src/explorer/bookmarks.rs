@@ -8,7 +8,6 @@
 //! positions from the top (`Pos`), the top level being the empty one.
 
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
-use crate::core::app_paths::app_config_dir;
 use crate::core::app_types::AppData;
 use crate::explorer::bookmark_dialog::{bookmark_default_name, bookmark_display_location, bookmark_item_dialog,
                                        bookmark_message, BookmarkDialogSpec};
@@ -187,7 +186,7 @@ impl Bookmarks {
 // ---- Persistence (XML) --------------------------------------------------
 
 unsafe fn bm_config_file(basename: &CStr) -> *mut c_char {
-    let dir = app_config_dir();
+    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     gffi::g_mkdir_with_parents(dir, 0o755);
     let path = gffi::g_build_filename(dir, basename.as_ptr(), null::<c_char>());
     gffi::g_free(dir.cast());

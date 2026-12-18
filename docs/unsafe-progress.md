@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 18273 | -2068 |
-| raw_ptr | 38798 | 34214 | -4584 |
-| extern_fn | 6957 | 6336 | -621 |
+| unsafe | 20341 | 18258 | -2083 |
+| raw_ptr | 38798 | 34206 | -4592 |
+| extern_fn | 6957 | 6333 | -624 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -117,9 +117,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 2.3 %
+## Step 4: layer 1 (foundation): 2.4 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 8308 now). 27 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 8293 now). 27 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -133,7 +133,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | code/code_tags.rs | 34 | 34 | 99 | 99 |  |
 | code/jump_list.rs | 11 | 11 | 19 | 19 |  |
 | code/lsp_protocol.rs | 33 | 33 | 90 | 90 |  |
-| core/app_paths.rs | 7 | 7 | 9 | 9 |  |
+| core/app_paths.rs | 7 | 1 | 9 | 1 | in progress |
 | core/containers.rs | 9 | 9 | 36 | 36 |  |
 | core/countdown.rs | 9 | 9 | 22 | 22 |  |
 | core/date_bins.rs | 2 | 0 | 6 | 0 | safe |
@@ -166,7 +166,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | core/treemap_layout.rs | 2 | 0 | 3 | 0 | safe |
 | core/ui_probe.rs | 6 | 6 | 13 | 13 |  |
 | core/vfs.rs | 62 | 62 | 206 | 206 |  |
-| core/vfs_cache.rs | 6 | 6 | 43 | 43 |  |
+| core/vfs_cache.rs | 6 | 5 | 43 | 43 | in progress |
 | core/vfs_watch.rs | 16 | 16 | 47 | 47 |  |
 | core/wsl_distros.rs | 10 | 10 | 25 | 25 |  |
 | core/xml_text.rs | 1 | 0 | 4 | 0 | safe |

@@ -1,7 +1,6 @@
 //! What LookinFiles remembers between launches (workspace/session_store.rs)
 
 use crate::workspace::layout_store::{saved_layout_free, saved_layout_read, saved_layout_write, SavedLayout};
-use crate::core::app_paths::app_config_dir;
 use crate::glib::{self, cstr, cstring, strdup, strv, strv_items, GPtrArray, Gboolean, KeyFile};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
@@ -121,9 +120,9 @@ pub unsafe extern "C" fn session_add_workspace(
     ws
 }
 
-/// app_config_dir()/<parts...>
+/// app_config_path()/<parts...>
 fn config_file(parts: &[&[u8]]) -> *mut c_char {
-    let dir = app_config_dir();
+    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let c: Vec<_> = parts.iter().map(|p| cstring(p)).collect();
     // SAFETY: C strings, the folder freed after the join
     unsafe {

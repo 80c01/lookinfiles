@@ -20,7 +20,6 @@ use crate::code::code_tags::{code_tags_index_free, code_tags_index_new, code_tag
 use crate::code::jump_list::{jump_list_back, jump_list_forget_file, jump_list_forward, jump_list_new, jump_list_push,
                              JumpList, JumpLocation};
 use crate::code::lsp_protocol::LspLocation;
-use crate::core::app_paths::app_cache_dir;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::vfs_file_get_contents;
 use crate::gettext::tr_static;
@@ -235,7 +234,7 @@ unsafe fn tags_for(nav: *mut CodeNav, root: *const c_char) -> *mut CodeTagsIndex
     if index.is_null() {
         let sum = gffi::g_compute_checksum_for_string(gffi::G_CHECKSUM_SHA1, root, -1);
         let name = gffi::g_strdup_printf(c"%s.tags".as_ptr(), sum);
-        let cache_dir = app_cache_dir();
+        let cache_dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_cache_path()));
         let cache = gffi::g_build_filename(cache_dir, c"tags".as_ptr(), name, null::<c_char>());
         gffi::g_free(cache_dir.cast());
         index = code_tags_index_new(program, cache);

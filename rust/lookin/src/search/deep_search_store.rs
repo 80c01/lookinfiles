@@ -1,6 +1,5 @@
 //! Saved Deep Search criteria (search/deep_search_store.rs)
 
-use crate::core::app_paths::app_config_dir;
 use crate::gettext::tr;
 use crate::glib::{self, cstr, cstring, strdup, Gboolean, KeyFile};
 use std::ffi::{c_char, c_int, c_void, CStr};
@@ -138,7 +137,7 @@ pub extern "C" fn deep_search_store_new_id() -> *mut c_char {
 /// `id` is NULL or a C string.
 pub unsafe extern "C" fn deep_search_store_path(id: *const c_char) -> *mut c_char {
     let Some(id) = cstr(id).filter(|i| search_id_valid(i)) else { return null_mut() };
-    let dir = app_config_dir();
+    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let name = cstring(&[id, b".ini"].concat());
     let path = g_build_filename(dir, c"searches".as_ptr(), name.as_ptr(), std::ptr::null::<c_char>());
     glib::g_free(dir.cast());

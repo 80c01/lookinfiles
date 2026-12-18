@@ -2,7 +2,6 @@
 //! text read with GKeyFile into the Theme records the theme chooser shows,
 //! applied to the palette and font roles.
 
-use crate::core::app_paths::app_config_dir;
 use crate::glib::{self, cstr, cstring, GHashTable, GPtrArray, Gboolean};
 use crate::theme::fonts::{fonts_reset, fonts_set, fonts_valid_family, fonts_family, fonts_size};
 use crate::theme::palette::{palette_color, palette_description, palette_lookup, palette_name, palette_parse_color, palette_reset, palette_set};
@@ -706,7 +705,7 @@ pub unsafe extern "C" fn theme_store_save_current(dir: *const c_char, name: *con
 // ---- Chosen theme ----
 
 unsafe fn config_file(name: &CStr) -> *mut c_char {
-    let config = app_config_dir();
+    let config = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let path = g_build_filename(config, name.as_ptr(), null::<c_char>());
     glib::g_free(config.cast());
     path

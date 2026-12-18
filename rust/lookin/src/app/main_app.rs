@@ -19,7 +19,7 @@ use crate::chrome::welcome_tab::welcome_tab_show;
 use crate::code::code_diag::code_diag_shutdown;
 use crate::code::code_intel::code_intel_shutdown;
 use crate::core::app_events::app_events_free;
-use crate::core::app_paths::{app_config_dir, APP_DIR_NAME};
+use crate::core::app_paths::APP_DIR_NAME;
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::i18n::i18n_init;
 use crate::core::profile;
@@ -248,7 +248,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     i18n_init(if argc > 0 { *argv } else { null_mut() }); // before any message is printed
     let mut start_fullscreen = false;
     // A new user: no configuration folder yet (before anything writes to it)
-    let mut config_dir = app_config_dir();
+    let mut config_dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let first_launch = gffi::g_file_test(config_dir, gffi::G_FILE_TEST_IS_DIR) == 0;
     gffi::g_free(config_dir.cast());
     // Preferences (settings.ini), then the command line over them
@@ -429,7 +429,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         welcome_tab_show(app);
     }
     if first_launch {
-        config_dir = app_config_dir();
+        config_dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
         gffi::g_mkdir_with_parents(config_dir, 0o700); // the next launch is not a first one
         gffi::g_free(config_dir.cast());
     }

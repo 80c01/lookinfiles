@@ -1,6 +1,6 @@
 //! Saved Deep Search bookmarks (search/deep_search_bookmark.rs): save
 //! the current Deep Search criteria under a name in the bookmarks tree
-//! (lookinfiles-search://<id>, stored in app_config_dir()/searches/<id>.ini),
+//! (lookinfiles-search://<id>, stored in app_config_path()/searches/<id>.ini),
 //! and run a saved search when opened.
 //!
 //! Written on the C API of GTK, as the C was.

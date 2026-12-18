@@ -7,7 +7,6 @@
 //! theme, and icons.c lists them before the default icons in every icon it
 //! shows, so changing the paths makes GTK redraw every image.
 
-use crate::core::app_paths::app_config_dir;
 use crate::glib::{cstr, cstring, g_strfreev_notify, strv, strv_items, take};
 use crate::theme::theme_store::theme_store_icon_set_valid;
 use gtk4::ffi as gtk;
@@ -45,8 +44,7 @@ thread_local! {
 }
 
 fn user_dir() -> Vec<u8> {
-    // SAFETY: app_config_dir() returns a new string
-    let mut dir = unsafe { take(app_config_dir()) }.unwrap_or_default();
+    let mut dir = crate::glib::path_bytes(&crate::core::app_paths::app_config_path()).into_owned();
     join(&mut dir, b"icons");
     dir
 }

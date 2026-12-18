@@ -13,7 +13,6 @@ use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_notice_get;
-use lookin::core::app_paths::app_config_dir;
 use lookin::core::app_types::AppData;
 use lookin::explorer::bookmarks::{bookmarks_free, bookmarks_init};
 use lookin::search::deep_search_bookmark::{deep_search_bookmark_open, deep_search_bookmark_save};
@@ -252,8 +251,7 @@ fn answer_next(a: &mut Answer) -> c_uint {
 
 
 fn bookmarks_xml() -> String {
-    // SAFETY: a new string
-    let config = unsafe { owned(app_config_dir()) }.unwrap();
+    let config = lookin::core::app_paths::app_config_path().to_str().unwrap().to_string();
     std::fs::read_to_string(PathBuf::from(config).join("bookmarks.xml")).unwrap_or_default()
 }
 

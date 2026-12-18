@@ -4,7 +4,6 @@
 //! Written on the C API of GTK, as the C was.
 
 use crate::core::remote_path::{remote_path_display, remote_path_locate};
-use crate::core::app_paths::app_config_dir;
 use crate::core::folder_complete::folder_complete_tilde;
 use crate::core::ssh_session::{ssh_session_argv, SshTarget};
 use crate::gettext::tr_static;
@@ -478,7 +477,7 @@ static CALLBACKS: IpynbKernelCallbacks = IpynbKernelCallbacks {
 
 /// The file of the Pythons chosen for folders (ipynb_python.rs). Caller frees.
 unsafe fn choices_file() -> *mut c_char {
-    let config = app_config_dir();
+    let config = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let file = gl::g_build_filename(config, c"jupyter.ini".as_ptr(), null::<c_char>());
     gl::g_free(config.cast());
     file

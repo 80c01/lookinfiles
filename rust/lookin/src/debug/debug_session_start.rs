@@ -210,7 +210,7 @@ pub(super) unsafe fn launch(s: S) {
 
 /// A file of the configuration folder. Caller frees.
 pub(super) unsafe fn config_file(name: &CStr) -> *mut c_char {
-    let dir = app_config_dir();
+    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
     let path = gffi::g_build_filename(dir, name.as_ptr(), null::<c_char>());
     gffi::g_free(dir.cast());
     path
