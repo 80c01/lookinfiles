@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18836	35395	6534	0	0	262
+# total	18819	35290	6524	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -263,7 +263,7 @@ rust/lookin/src/git/git_utils.rs	36	227	21	0	0	0
 rust/lookin/src/git/git_utils_show.rs	8	78	2	0	0	0
 rust/lookin/src/git/git_worktree.rs	15	112	7	0	0	0
 rust/lookin/src/git/git_worktree_remote.rs	9	37	6	0	0	0
-rust/lookin/src/glib.rs	99	375	11	0	0	0
+rust/lookin/src/glib.rs	104	377	11	0	0	0
 rust/lookin/src/gtk_glue.rs	12	12	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	12	33	9	0	0	0
 rust/lookin/src/jupyter/ipynb_complete.rs	32	79	16	0	0	0
@@ -314,7 +314,6 @@ rust/lookin/src/notes/notes_store.rs	25	122	17	0	0	0
 rust/lookin/src/office/doc_pages.rs	38	51	10	0	0	1
 rust/lookin/src/office/docx.rs	39	97	11	0	0	0
 rust/lookin/src/office/docx_styles.rs	30	67	18	0	0	0
-rust/lookin/src/office/epub.rs	18	94	10	0	0	0
 rust/lookin/src/office/odp_reader.rs	36	64	1	0	0	0
 rust/lookin/src/office/odp_styles.rs	59	155	36	0	0	0
 rust/lookin/src/office/odp_text.rs	18	30	0	0	0	0
@@ -748,7 +747,6 @@ rust/lookin/tests/unit/office/doc_pages.rs	3	6	0	0	0	0
 rust/lookin/tests/unit/office/doc_reader.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/office/doc_writer.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/office/docx.rs	32	25	0	0	0	0
-rust/lookin/tests/unit/office/epub.rs	4	13	0	0	0	0
 rust/lookin/tests/unit/office/odp_reader.rs	40	65	0	0	0	0
 rust/lookin/tests/unit/office/odt_reader.rs	11	26	0	0	0	0
 rust/lookin/tests/unit/office/office97.rs	8	6	0	0	0	0

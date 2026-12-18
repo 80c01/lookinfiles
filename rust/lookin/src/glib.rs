@@ -1520,3 +1520,48 @@ pub fn utf8_strdown(text: &[u8]) -> Vec<u8> {
     // SAFETY: text holds text.len() bytes; the result is a new string
     unsafe { take(::glib::ffi::g_utf8_strdown(text.as_ptr().cast(), text.len() as isize)) }.unwrap_or_default()
 }
+
+/// String keys with numbers, kept in a GHashTable of g_str_hash() so that
+/// they come back in its order (code ported from C picks items by it)
+pub struct StrHashOrder(*mut GHashTable);
+
+impl StrHashOrder {
+    pub fn new() -> Self {
+        // SAFETY: a new table owning its g_strdup() keys
+        StrHashOrder(unsafe { g_hash_table_new_full(g_str_hash, g_str_equal, Some(g_free), None) })
+    }
+
+    /// Sets the number of a key (g_hash_table_replace())
+    pub fn insert(&mut self, key: &[u8], value: usize) {
+        // SAFETY: a table of ours; the key copied for it; the value stored
+        // as a pointer, + 1 so that it is never NULL
+        unsafe { g_hash_table_replace(self.0, strdup(key).cast(), (value + 1) as *mut c_void) };
+    }
+
+    /// The number of a key
+    pub fn get(&self, key: &[u8]) -> Option<usize> {
+        let key = cstring(key);
+        // SAFETY: a table of ours and a C string
+        let v = unsafe { g_hash_table_lookup(self.0, key.as_ptr().cast()) } as usize;
+        v.checked_sub(1)
+    }
+
+    /// The numbers in the table's order
+    pub fn values(&self) -> Vec<usize> {
+        // SAFETY: a table of ours
+        unsafe { hash_table_pairs(self.0) }.into_iter().map(|(_, v)| v as usize - 1).collect()
+    }
+}
+
+impl Default for StrHashOrder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for StrHashOrder {
+    fn drop(&mut self) {
+        // SAFETY: the table of ours, destroyed once
+        unsafe { g_hash_table_destroy(self.0) }
+    }
+}

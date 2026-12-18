@@ -1,88 +1,73 @@
 //! EPUB e-books (2 and 3) converted to HTML (office/epub.rs)
 
-use crate::formats::zip_reader::{zip_reader_free, zip_reader_get_size, zip_reader_open, zip_reader_read, ZipReader};
-use crate::formats::zip_xml::{zip_xml_attr, zip_xml_dirname, zip_xml_local, zip_xml_parse, zip_xml_resolve};
+#![forbid(unsafe_code)]
+
+use crate::formats::zip_reader::ZipReader;
+use crate::formats::zip_xml::{xml_attr, xml_dirname, xml_local, xml_resolve, zip_xml_read};
 use crate::gettext::tr;
-use crate::glib::{self, cstr, cstring, strdup, GHashTable, GMarkupParser};
+use crate::glib::{self, MarkupFlow, MarkupHandler, StrHashOrder};
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 16 * 1024 * 1024;
 const MAX_IMAGES: usize = 12 * 1024 * 1024;
 const MAX_TOC: usize = 60;
-// GIOErrorEnum
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
-/// EpubInfo
-#[repr(C)]
+/// What the package document says of the book
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EpubInfo {
-    title: *mut c_char,
-    author: *mut c_char,
+    pub title: Option<Vec<u8>>,
+    pub author: Option<Vec<u8>>,
     /// Spine items
-    n_chapters: c_uint,
+    pub n_chapters: c_uint,
 }
 
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_markup_escape_text(text: *const c_char, len: isize) -> *mut c_char;
-    fn g_base64_encode(data: *const u8, len: usize) -> *mut c_char;
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-}
-
+/// g_markup_escape_text() of the text up to a NUL
 fn escape(text: &[u8]) -> Vec<u8> {
-    let t = cstring(text);
-    // SAFETY: a C string; GLib returns a new string
-    unsafe { glib::take(g_markup_escape_text(t.as_ptr(), -1)) }.unwrap_or_default()
+    glib::markup_escape(glib::until_nul(text))
 }
 
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-/// The local name of an element
-unsafe fn local<'a>(name: *const c_char) -> &'a [u8] {
-    cstr(zip_xml_local(name)).unwrap_or_default()
-}
-
-/// The value of an attribute by local name
-unsafe fn attr<'a>(names: *mut *const c_char, values: *mut *const c_char, name: &CStr) -> Option<&'a [u8]> {
-    cstr(zip_xml_attr(names.cast(), values.cast(), name.as_ptr()))
+/// A part name as the C string it was (up to a NUL)
+fn part_name(part: &[u8]) -> &[u8] {
+    glib::until_nul(part)
 }
 
 // --- container.xml ---
 
-unsafe extern "C" fn container_start(_ctx: *mut c_void, name: *const c_char, names: *mut *const c_char, values: *mut *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let opf = &mut *(data as *mut Option<Vec<u8>>);
-    if opf.is_none() && local(name) == b"rootfile" {
-        // g_strdup() of NULL: still none
-        *opf = attr(names, values, c"full-path").map(<[u8]>::to_vec);
-    }
+struct Container {
+    opf: Option<Vec<u8>>,
 }
 
-static CONTAINER_PARSER: GMarkupParser = GMarkupParser { start_element: Some(container_start), ..GMarkupParser::NONE };
+impl MarkupHandler for Container {
+    fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
+        if self.opf.is_none() && xml_local(name) == b"rootfile" {
+            self.opf = xml_attr(attrs, b"full-path").map(<[u8]>::to_vec);
+        }
+        MarkupFlow::Go
+    }
+}
 
 // --- Package (OPF) ---
 
 struct Item {
     /// Resolved part
-    href: CString,
+    href: Vec<u8>,
     media_type: Option<Vec<u8>>,
     properties: Option<Vec<u8>>,
 }
 
-unsafe extern "C" fn item_free(data: *mut c_void) {
-    drop(Box::from_raw(data as *mut Item));
-}
-
 struct Opf {
-    dir: CString,
-    /// id -> Item (a GHashTable: its order picks the cover and nav items)
-    items: *mut GHashTable,
+    dir: Vec<u8>,
+    /// Items, found by id through a table whose order picks the cover
+    /// and nav items
+    items: Vec<Item>,
+    ids: StrHashOrder,
     /// Item ids
-    spine: Vec<CString>,
+    spine: Vec<Vec<u8>>,
     /// EPUB 2 NCX (spine toc attribute)
     toc_id: Option<Vec<u8>>,
     /// EPUB 2 <meta name="cover">
@@ -95,62 +80,60 @@ struct Opf {
 }
 
 impl Opf {
-    unsafe fn item(&self, id: &[u8]) -> *const Item {
-        glib::g_hash_table_lookup(self.items, cstring(id).as_ptr().cast()) as *const Item
+    /// The index of an item
+    fn item(&self, id: &[u8]) -> Option<usize> {
+        self.ids.get(glib::until_nul(id))
     }
 }
 
-unsafe extern "C" fn opf_start(_ctx: *mut c_void, name: *const c_char, names: *mut *const c_char, values: *mut *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let o = &mut *(data as *mut Opf);
-    let n = local(name);
-    if n == b"item" {
-        let id = zip_xml_attr(names.cast(), values.cast(), c"id".as_ptr());
-        let href = zip_xml_attr(names.cast(), values.cast(), c"href".as_ptr());
-        if !id.is_null() && !href.is_null() {
-            let resolved = glib::take(zip_xml_resolve(o.dir.as_ptr(), href)).unwrap_or_default();
-            let it = Box::new(Item {
-                href: cstring(&resolved),
-                media_type: attr(names, values, c"media-type").map(<[u8]>::to_vec),
-                properties: attr(names, values, c"properties").map(<[u8]>::to_vec),
-            });
-            glib::g_hash_table_replace(o.items, glib::strdup(cstr(id).unwrap_or_default()).cast(), Box::into_raw(it).cast());
+impl MarkupHandler for Opf {
+    fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
+        let o = self;
+        let n = xml_local(name);
+        let attr = |want: &[u8]| xml_attr(attrs, want);
+        if n == b"item" {
+            if let (Some(id), Some(href)) = (attr(b"id"), attr(b"href")) {
+                let resolved = xml_resolve(part_name(&o.dir), href);
+                o.items.push(Item { href: resolved, media_type: attr(b"media-type").map(<[u8]>::to_vec), properties: attr(b"properties").map(<[u8]>::to_vec) });
+                o.ids.insert(id, o.items.len() - 1);
+            }
+        } else if n == b"itemref" {
+            let linear = attr(b"linear");
+            if let Some(idref) = attr(b"idref") {
+                if linear != Some(b"no") {
+                    o.spine.push(idref.to_vec());
+                }
+            }
+        } else if n == b"spine" {
+            o.toc_id = attr(b"toc").map(<[u8]>::to_vec);
+        } else if n == b"meta" && attr(b"name") == Some(b"cover") {
+            o.cover_id = attr(b"content").map(<[u8]>::to_vec);
+        } else if name.starts_with(b"dc:") {
+            o.current = Some(n.to_vec());
+            o.text.clear();
         }
-    } else if n == b"itemref" {
-        let linear = attr(names, values, c"linear");
-        if let Some(idref) = attr(names, values, c"idref") {
-            if linear != Some(b"no") {
-                o.spine.push(cstring(idref));
+        MarkupFlow::Go
+    }
+
+    fn end(&mut self, name: &[u8]) -> MarkupFlow {
+        let o = self;
+        if o.current.is_some() && name.starts_with(b"dc:") {
+            let current = o.current.take().unwrap_or_default();
+            let value = glib::strip(glib::until_nul(&o.text)).to_vec();
+            if !value.is_empty() {
+                o.meta.entry(current).or_insert(value);
             }
         }
-    } else if n == b"spine" {
-        o.toc_id = attr(names, values, c"toc").map(<[u8]>::to_vec);
-    } else if n == b"meta" && attr(names, values, c"name") == Some(b"cover") {
-        o.cover_id = attr(names, values, c"content").map(<[u8]>::to_vec);
-    } else if cstr(name).unwrap_or_default().starts_with(b"dc:") {
-        o.current = Some(n.to_vec());
-        o.text.clear();
+        MarkupFlow::Go
     }
-}
 
-unsafe extern "C" fn opf_end(_ctx: *mut c_void, name: *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let o = &mut *(data as *mut Opf);
-    if o.current.is_some() && cstr(name).unwrap_or_default().starts_with(b"dc:") {
-        let current = o.current.take().unwrap_or_default();
-        let value = glib::strip(glib::until_nul(&o.text)).to_vec();
-        if !value.is_empty() {
-            o.meta.entry(current).or_insert(value);
+    fn text(&mut self, text: &[u8], _element: &[u8]) -> MarkupFlow {
+        if self.current.is_some() {
+            self.text.extend_from_slice(text);
         }
+        MarkupFlow::Go
     }
 }
-
-unsafe extern "C" fn opf_text(_ctx: *mut c_void, text: *const c_char, len: usize, data: *mut c_void, _error: *mut *mut c_void) {
-    let o = &mut *(data as *mut Opf);
-    if o.current.is_some() {
-        o.text.extend_from_slice(std::slice::from_raw_parts(text.cast(), len));
-    }
-}
-
-static OPF_PARSER: GMarkupParser = GMarkupParser { start_element: Some(opf_start), end_element: Some(opf_end), text: Some(opf_text), ..GMarkupParser::NONE };
 
 // --- Table of contents ---
 
@@ -182,56 +165,58 @@ impl Toc {
     }
 }
 
-unsafe extern "C" fn nav_start(_ctx: *mut c_void, name: *const c_char, names: *mut *const c_char, values: *mut *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let t = &mut *(data as *mut Toc);
-    let n = local(name);
-    if n == b"nav" {
-        if attr(names, values, c"type").is_some_and(|ty| find(ty, b"toc").is_some()) {
-            t.in_toc_nav = true;
-            t.nav_depth = 0;
+impl MarkupHandler for Toc {
+    fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
+        let t = self;
+        let n = xml_local(name);
+        if n == b"nav" {
+            if xml_attr(attrs, b"type").is_some_and(|ty| find(ty, b"toc").is_some()) {
+                t.in_toc_nav = true;
+                t.nav_depth = 0;
+            }
+            if t.in_toc_nav {
+                t.nav_depth += 1;
+            }
+        } else if t.in_toc_nav && n == b"ol" {
+            t.depth += 1;
+        } else if t.in_toc_nav && n == b"a" {
+            t.in_label = true;
+            t.label.clear();
+        } else if n == b"navPoint" {
+            t.depth += 1;
+        } else if n == b"text" && t.depth > 0 {
+            t.in_label = true;
+            t.label.clear();
         }
-        if t.in_toc_nav {
-            t.nav_depth += 1;
+        MarkupFlow::Go
+    }
+
+    fn end(&mut self, name: &[u8]) -> MarkupFlow {
+        let t = self;
+        let n = xml_local(name);
+        if n == b"nav" && t.in_toc_nav {
+            t.nav_depth -= 1;
+            if t.nav_depth == 0 {
+                t.in_toc_nav = false;
+            }
+        } else if t.in_toc_nav && n == b"ol" {
+            t.depth -= 1;
+        } else if t.in_label && (n == b"a" || n == b"text") {
+            t.in_label = false;
+            t.add();
+        } else if n == b"navPoint" {
+            t.depth -= 1;
         }
-    } else if t.in_toc_nav && n == b"ol" {
-        t.depth += 1;
-    } else if t.in_toc_nav && n == b"a" {
-        t.in_label = true;
-        t.label.clear();
-    } else if n == b"navPoint" {
-        t.depth += 1;
-    } else if n == b"text" && t.depth > 0 {
-        t.in_label = true;
-        t.label.clear();
+        MarkupFlow::Go
+    }
+
+    fn text(&mut self, text: &[u8], _element: &[u8]) -> MarkupFlow {
+        if self.in_label {
+            self.label.extend_from_slice(text);
+        }
+        MarkupFlow::Go
     }
 }
-
-unsafe extern "C" fn nav_end(_ctx: *mut c_void, name: *const c_char, data: *mut c_void, _error: *mut *mut c_void) {
-    let t = &mut *(data as *mut Toc);
-    let n = local(name);
-    if n == b"nav" && t.in_toc_nav {
-        t.nav_depth -= 1;
-        if t.nav_depth == 0 {
-            t.in_toc_nav = false;
-        }
-    } else if t.in_toc_nav && n == b"ol" {
-        t.depth -= 1;
-    } else if t.in_label && (n == b"a" || n == b"text") {
-        t.in_label = false;
-        t.add();
-    } else if n == b"navPoint" {
-        t.depth -= 1;
-    }
-}
-
-unsafe extern "C" fn nav_text(_ctx: *mut c_void, text: *const c_char, len: usize, data: *mut c_void, _error: *mut *mut c_void) {
-    let t = &mut *(data as *mut Toc);
-    if t.in_label {
-        t.label.extend_from_slice(std::slice::from_raw_parts(text.cast(), len));
-    }
-}
-
-static NAV_PARSER: GMarkupParser = GMarkupParser { start_element: Some(nav_start), end_element: Some(nav_end), text: Some(nav_text), ..GMarkupParser::NONE };
 
 // --- Chapters ---
 
@@ -246,35 +231,24 @@ fn mime_of(part: &[u8]) -> &'static str {
     }
 }
 
-/// The content of an entry (with the NUL zip_reader_read() puts after it)
-unsafe fn read_entry(zip: *mut ZipReader, part: &CStr, max: usize) -> Option<Vec<u8>> {
-    let bytes = zip_reader_read(zip, part.as_ptr(), max, null_mut());
-    if bytes.is_null() {
-        return None;
-    }
-    let mut len = 0;
-    let data = g_bytes_get_data(bytes, &mut len) as *const u8;
-    let out = if len == 0 { Vec::new() } else { std::slice::from_raw_parts(data, len).to_vec() };
-    g_bytes_unref(bytes);
-    Some(out)
-}
-
 /// data: URI of an image part, None if missing or over the image budget
-unsafe fn image_uri(zip: *mut ZipReader, part: &CStr, budget: &mut usize) -> Option<Vec<u8>> {
-    let size = zip_reader_get_size(zip, part.as_ptr());
+fn image_uri(zip: &ZipReader, part: &[u8], budget: &mut usize) -> Option<Vec<u8>> {
+    let part = part_name(part);
+    let size = zip.size(part).map_or(-1, |s| s as i64);
     if size <= 0 || size as u64 > *budget as u64 {
         return None;
     }
-    let data = read_entry(zip, part, *budget)?;
+    let data = zip.read(part, *budget).ok()?;
     *budget -= data.len();
-    let b64 = glib::take(g_base64_encode(data.as_ptr(), data.len())).unwrap_or_default();
-    Some([format!("data:{};base64,", mime_of(part.to_bytes())).as_bytes(), &b64].concat())
+    let b64 = glib::base64_encode(&data);
+    Some([format!("data:{};base64,", mime_of(part)).as_bytes(), &b64].concat())
 }
 
 /// Inner HTML of <body>, with image sources ("src", "xlink:href") turned
 /// into data: URIs
-unsafe fn chapter_body(zip: *mut ZipReader, part: &CStr, image_budget: &mut usize) -> Option<Vec<u8>> {
-    let data = read_entry(zip, part, MAX_PART)?;
+fn chapter_body(zip: &ZipReader, part: &[u8], image_budget: &mut usize) -> Option<Vec<u8>> {
+    let part = part_name(part);
+    let data = zip.read(part, MAX_PART).ok()?;
     // g_utf8_make_valid(): a NUL becomes U+FFFD, so the text has none
     let html = glib::make_valid(&data);
     let mut start = 0;
@@ -286,7 +260,7 @@ unsafe fn chapter_body(zip: *mut ZipReader, part: &CStr, image_budget: &mut usiz
         Some(end) => &rest[..end],
         None => rest,
     };
-    let dir = cstring(&glib::take(zip_xml_dirname(part.as_ptr())).unwrap_or_default());
+    let dir = xml_dirname(part);
     let mut out = Vec::with_capacity(inner.len());
     let mut p = inner;
     while !p.is_empty() {
@@ -309,8 +283,8 @@ unsafe fn chapter_body(zip: *mut ZipReader, part: &CStr, image_budget: &mut usiz
         let target = &value[..close];
         let mut uri = None;
         if !target.starts_with(b"data:") && find(target, b"://").is_none() {
-            let image_part = glib::take(zip_xml_resolve(dir.as_ptr(), cstring(target).as_ptr())).unwrap_or_default();
-            uri = image_uri(zip, &cstring(&image_part), image_budget);
+            let image_part = xml_resolve(dir, part_name(target));
+            uri = image_uri(zip, &image_part, image_budget);
         }
         out.extend_from_slice(b"src=\"");
         out.extend_from_slice(uri.as_deref().unwrap_or(target));
@@ -321,7 +295,7 @@ unsafe fn chapter_body(zip: *mut ZipReader, part: &CStr, image_budget: &mut usiz
 }
 
 /// The HTML of the book (the package document parsed into o)
-unsafe fn book_html(zip: *mut ZipReader, o: &Opf, max_text: usize) -> Vec<u8> {
+fn book_html(zip: &ZipReader, o: &Opf, max_text: usize) -> Vec<u8> {
     let title = o.meta.get(&b"title"[..]);
     let author = o.meta.get(&b"creator"[..]);
     let mut out = b"<html><head>".to_vec();
@@ -338,20 +312,19 @@ unsafe fn book_html(zip: *mut ZipReader, o: &Opf, max_text: usize) -> Vec<u8> {
     out.extend_from_slice(b"</head><body>\n");
     // Cover: EPUB 3 "cover-image" property, or EPUB 2 meta
     let mut image_budget = MAX_IMAGES;
-    let mut cover = o.cover_id.as_deref().map_or(std::ptr::null(), |id| o.item(id));
-    let mut nav: *const Item = std::ptr::null();
-    for (_, value) in glib::hash_table_pairs(o.items) {
-        let item = &*(value as *const Item);
-        if let Some(props) = &item.properties {
+    let mut cover = o.cover_id.as_deref().and_then(|id| o.item(id));
+    let mut nav: Option<usize> = None;
+    for i in o.ids.values() {
+        if let Some(props) = &o.items[i].properties {
             if find(props, b"cover-image").is_some() {
-                cover = item;
+                cover = Some(i);
             }
             if find(props, b"nav").is_some() {
-                nav = item;
+                nav = Some(i);
             }
         }
     }
-    if let Some(c) = cover.as_ref() {
+    if let Some(c) = cover.map(|i| &o.items[i]) {
         if c.media_type.as_deref().is_some_and(|m| m.starts_with(b"image/")) {
             if let Some(uri) = image_uri(zip, &c.href, &mut image_budget) {
                 out.extend_from_slice(b"<p><img src=\"");
@@ -376,14 +349,14 @@ unsafe fn book_html(zip: *mut ZipReader, o: &Opf, max_text: usize) -> Vec<u8> {
     }
     // Table of contents
     let mut toc = Toc::default();
-    let ncx = o.toc_id.as_deref().map_or(std::ptr::null(), |id| o.item(id));
-    if let Some(n) = nav.as_ref() {
-        zip_xml_parse(zip.cast(), n.href.as_ptr(), MAX_PART, 1, &NAV_PARSER, (&mut toc as *mut Toc).cast(), null_mut());
+    let ncx = o.toc_id.as_deref().and_then(|id| o.item(id));
+    if let Some(n) = nav {
+        let _ = zip_xml_read(zip, part_name(&o.items[n].href), MAX_PART, true, &mut toc);
     }
     if toc.entries.is_empty() {
-        if let Some(n) = ncx.as_ref() {
+        if let Some(n) = ncx {
             toc.depth = 0;
-            zip_xml_parse(zip.cast(), n.href.as_ptr(), MAX_PART, 1, &NAV_PARSER, (&mut toc as *mut Toc).cast(), null_mut());
+            let _ = zip_xml_read(zip, part_name(&o.items[n].href), MAX_PART, true, &mut toc);
         }
     }
     if !toc.entries.is_empty() {
@@ -401,15 +374,15 @@ unsafe fn book_html(zip: *mut ZipReader, o: &Opf, max_text: usize) -> Vec<u8> {
     let mut text = 0;
     let mut cut = false;
     for id in &o.spine {
-        let item = o.item(id.as_bytes());
-        if item.is_null() || item == nav || item == cover {
+        let Some(item) = o.item(id) else { continue };
+        if Some(item) == nav || Some(item) == cover {
             continue;
         }
         if text > max_text {
             cut = true;
             break;
         }
-        if let Some(body) = chapter_body(zip, &(*item).href, &mut image_budget) {
+        if let Some(body) = chapter_body(zip, &o.items[item].href, &mut image_budget) {
             out.extend_from_slice(b"<hr>\n");
             out.extend_from_slice(&body);
             out.push(b'\n');
@@ -425,28 +398,20 @@ unsafe fn book_html(zip: *mut ZipReader, o: &Opf, max_text: usize) -> Vec<u8> {
     out
 }
 
-/// # Safety
-/// `path` is a C string; `info` NULL or an EpubInfo; `error` NULL or a
-/// GError location.
-pub unsafe extern "C" fn epub_file_to_html(path: *const c_char, max_text: usize, info: *mut EpubInfo, error: *mut *mut c_void) -> *mut c_char {
-    let zip = zip_reader_open(path, error);
-    if zip.is_null() {
-        return null_mut();
-    }
-    let mut opf_part: Option<Vec<u8>> = None;
-    let parsed = zip_xml_parse(zip.cast(), c"META-INF/container.xml".as_ptr(), 1024 * 1024, 0, &CONTAINER_PARSER, (&mut opf_part as *mut Option<Vec<u8>>).cast(), error) != 0;
-    let Some(opf_part) = opf_part.filter(|_| parsed) else {
-        if !error.is_null() && (*error).is_null() {
-            g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_DATA, tr("not an EPUB (no package document)").as_ptr());
-        }
-        zip_reader_free(zip);
-        return null_mut();
+/// The book at path as HTML (chapters while under max_text bytes), with
+/// what its package document says of it
+pub fn epub_file_to_html(path: &[u8], max_text: usize) -> Result<(Vec<u8>, EpubInfo), ::glib::Error> {
+    let zip = ZipReader::open(path)?;
+    let mut container = Container { opf: None };
+    zip_xml_read(&zip, b"META-INF/container.xml", 1024 * 1024, false, &mut container)?;
+    let Some(opf_part) = container.opf else {
+        return Err(glib::io_error(::gio::IOErrorEnum::InvalidData, tr("not an EPUB (no package document)").as_bytes()));
     };
-    let opf_part = cstring(&opf_part);
-    let dir = glib::take(zip_xml_dirname(opf_part.as_ptr())).unwrap_or_default();
+    let opf_part = part_name(&opf_part);
     let mut o = Opf {
-        dir: cstring(&dir),
-        items: glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(item_free)),
+        dir: xml_dirname(opf_part).to_vec(),
+        items: Vec::new(),
+        ids: StrHashOrder::new(),
         spine: Vec::new(),
         toc_id: None,
         cover_id: None,
@@ -454,27 +419,12 @@ pub unsafe extern "C" fn epub_file_to_html(path: *const c_char, max_text: usize,
         text: Vec::new(),
         current: None,
     };
-    let mut html = null_mut();
-    if zip_xml_parse(zip.cast(), opf_part.as_ptr(), MAX_PART, 0, &OPF_PARSER, (&mut o as *mut Opf).cast(), error) != 0 {
-        html = strdup(&book_html(zip, &o, max_text));
-        if let Some(info) = info.as_mut() {
-            let dup = |key: &[u8]| o.meta.get(key).map_or(null_mut(), |v| strdup(v));
-            info.title = dup(b"title");
-            info.author = dup(b"creator");
-            info.n_chapters = o.spine.len() as c_uint;
-        }
-    }
-    glib::g_hash_table_destroy(o.items);
-    zip_reader_free(zip);
-    html
-}
-
-/// # Safety
-/// `info` is an EpubInfo.
-pub unsafe extern "C" fn epub_info_clear(info: *mut EpubInfo) {
-    let info = &mut *info;
-    glib::g_free(info.title.cast());
-    info.title = null_mut();
-    glib::g_free(info.author.cast());
-    info.author = null_mut();
+    zip_xml_read(&zip, opf_part, MAX_PART, false, &mut o)?;
+    let html = book_html(&zip, &o, max_text);
+    let info = EpubInfo {
+        title: o.meta.get(&b"title"[..]).map(|v| glib::until_nul(v).to_vec()),
+        author: o.meta.get(&b"creator"[..]).map(|v| glib::until_nul(v).to_vec()),
+        n_chapters: o.spine.len() as c_uint,
+    };
+    Ok((glib::until_nul(&html).to_vec(), info))
 }

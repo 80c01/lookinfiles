@@ -265,7 +265,13 @@ pub(super) unsafe fn build_rtf(input: &PreviewInput, _cancellable: *mut c_void, 
 }
 
 pub(super) unsafe fn build_ebook(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    new_source_take(SOURCE_HTML, epub::epub_file_to_html(input.path, MAX_TEXT, null_mut(), error))
+    match epub::epub_file_to_html(glib::cstr(input.path).unwrap_or_default(), MAX_TEXT) {
+        Ok((html, _)) => new_source_take(SOURCE_HTML, glib::strdup(&html)),
+        Err(e) => {
+            glib::set_gerror(error, e);
+            null_mut()
+        }
+    }
 }
 
 pub(super) unsafe fn build_presentation(input: &PreviewInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
