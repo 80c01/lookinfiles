@@ -13,7 +13,7 @@ use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::gettext::{ntr, tr, tr_static};
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show};
-use crate::git::git_graph::{git_graph_add, git_graph_free, git_graph_new, GitGraph, GitGraphRow};
+use crate::git::git_graph::{GitGraph, GitGraphRow};
 use crate::git::git_graph_cell::{git_graph_cell_column_width, git_graph_cell_new, git_graph_cell_set_row};
 use crate::git::git_log::{git_log_words, git_read_log};
 use crate::git::git_refs::{git_read_refs, git_ref_display_name, GitRefInfo};
@@ -100,8 +100,8 @@ pub struct GitHistory {
     more: bool,
     /// commits the next whole read lists (pages loaded)
     wanted: c_uint,
-    /// lanes after the commits listed, NULL: no graph (a filter)
-    graph: *mut GitGraph,
+    /// lanes after the commits listed, None: no graph (a filter)
+    graph: Option<GitGraph>,
     /// widest row of the graph
     graph_lanes: c_uint,
     /// the Graph column, shown without a filter
@@ -119,13 +119,13 @@ pub struct CommitData {
     info: *mut GitCommitInfo,
     /// owned array of GitRefInfo*, or NULL
     refs: *mut gffi::GPtrArray,
-    /// owned row of the graph, or NULL (a filter)
-    graph: *mut GitGraphRow,
+    /// row of the graph, or None (a filter)
+    graph: Option<GitGraphRow>,
 }
 
 impl Default for CommitData {
     fn default() -> Self {
-        CommitData { info: null_mut(), refs: null_mut(), graph: null_mut() }
+        CommitData { info: null_mut(), refs: null_mut(), graph: None }
     }
 }
 
@@ -137,7 +137,6 @@ impl Drop for CommitData {
             if !self.refs.is_null() {
                 gffi::g_ptr_array_unref(self.refs);
             }
-            gffi::g_free(self.graph.cast());
         }
     }
 }
@@ -547,10 +546,13 @@ unsafe fn store_commits(h: &mut GitHistory, td: &mut LogTask) {
             }
         }
         let commit = commit_new(ci, refs);
-        if !h.graph.is_null() {
+        if let Some(graph) = h.graph.as_mut() {
             let d = commit_data(commit).unwrap();
-            d.graph = git_graph_add(h.graph, (*ci).hash, (*ci).parents as *const *const c_char);
-            h.graph_lanes = h.graph_lanes.max((*d.graph).width);
+            let parents = crate::glib::strv_items((*ci).parents);
+            let parents: Vec<&[u8]> = parents.iter().map(Vec::as_slice).collect();
+            let row = graph.add(crate::glib::cstr((*ci).hash).unwrap_or_default(), &parents);
+            h.graph_lanes = h.graph_lanes.max(row.width);
+            d.graph = Some(row);
         }
         items.push(commit);
     }
@@ -611,14 +613,11 @@ unsafe extern "C" fn on_log_ready(_source: *mut gobject::GObject, res: *mut gio:
 
     gio::g_list_store_remove_all(h.store);
     // The graph of the whole history only: a filter leaves out commits
-    if !h.graph.is_null() {
-        git_graph_free(h.graph);
-        h.graph = null_mut();
-    }
+    h.graph = None;
     h.graph_lanes = 0;
     let graph = td.words.is_null() && td.path.is_null();
     if graph {
-        h.graph = git_graph_new();
+        h.graph = Some(GitGraph::new());
     }
     gtk::gtk_column_view_column_set_visible(h.graph_column, graph as Gboolean);
     store_commits(h, td);
@@ -967,10 +966,7 @@ unsafe extern "C" fn on_graph_cell_setup(_factory: *mut gtk::GtkSignalListItemFa
 
 unsafe extern "C" fn on_graph_cell_bind(_factory: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem,
                                         _data: *mut c_void) {
-    let row = match commit_data(gtk::gtk_list_item_get_item(item).cast()) {
-        Some(c) => c.graph,
-        None => null_mut(),
-    };
+    let row = commit_data(gtk::gtk_list_item_get_item(item).cast()).and_then(|c| c.graph.as_ref());
     git_graph_cell_set_row(gtk::gtk_list_item_get_child(item), row);
 }
 
@@ -1172,7 +1168,6 @@ unsafe extern "C" fn git_history_free(data: *mut c_void) {
     cancel_reads(&mut h);
     clear_object(&mut h.store);
     clear_object(&mut h.detail_buf);
-    git_graph_free(h.graph);
     gffi::g_free(h.current_root.cast());
     gffi::g_free(h.selected_hash.cast());
     gffi::g_strfreev(h.words);
@@ -1189,7 +1184,7 @@ pub unsafe extern "C" fn git_history_new(app: *mut AppData) -> *mut GitHistory {
         words: null_mut(), path: null_mut(), path_chip: null_mut(), path_label: null_mut(),
         header_refs_box: null_mut(), header_label: null_mut(), detail_buf: null_mut(), current_root: null_mut(),
         selected_hash: null_mut(), cancellable: null_mut(), show_cancellable: null_mut(), log_stale: false,
-        reading: false, reading_more: false, more: false, wanted: GIT_LOG_PAGE, graph: null_mut(), graph_lanes: 0,
+        reading: false, reading_more: false, more: false, wanted: GIT_LOG_PAGE, graph: None, graph_lanes: 0,
         graph_column: null_mut(), all_button: null_mut(), all_branches: false,
     }));
     let hp: *mut c_void = h.cast();

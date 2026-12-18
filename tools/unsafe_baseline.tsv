@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17650	32863	6047	0	0	262
+# total	17640	32834	6044	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -217,9 +217,8 @@ rust/lookin/src/git/git_code_view.rs	28	60	15	0	0	0
 rust/lookin/src/git/git_commit_box.rs	32	63	21	0	0	0
 rust/lookin/src/git/git_diff_text.rs	4	8	2	0	0	0
 rust/lookin/src/git/git_filter.rs	5	18	5	0	0	0
-rust/lookin/src/git/git_graph.rs	2	9	3	0	0	0
-rust/lookin/src/git/git_graph_cell.rs	6	15	4	0	0	0
-rust/lookin/src/git/git_history.rs	81	182	52	0	0	0
+rust/lookin/src/git/git_graph_cell.rs	6	10	4	0	0	0
+rust/lookin/src/git/git_history.rs	81	178	52	0	0	0
 rust/lookin/src/git/git_lib.rs	6	40	5	0	0	0
 rust/lookin/src/git/git_log.rs	7	71	2	0	0	0
 rust/lookin/src/git/git_mirror.rs	14	80	5	0	0	0
@@ -602,8 +601,7 @@ rust/lookin/tests/unit/git/git_code_view.rs	4	5	0	0	0	0
 rust/lookin/tests/unit/git/git_commit_box.rs	8	11	2	0	0	0
 rust/lookin/tests/unit/git/git_diff_text.rs	6	7	0	0	0	0
 rust/lookin/tests/unit/git/git_filter.rs	10	11	0	0	0	0
-rust/lookin/tests/unit/git/git_graph.rs	8	9	0	0	0	0
-rust/lookin/tests/unit/git/git_graph_cell.rs	3	5	0	0	0	0
+rust/lookin/tests/unit/git/git_graph_cell.rs	3	3	0	0	0	0
 rust/lookin/tests/unit/git/git_history.rs	5	8	0	0	0	0
 rust/lookin/tests/unit/git/git_lib.rs	7	10	0	0	0	0
 rust/lookin/tests/unit/git/git_mirror.rs	8	6	0	0	0	0

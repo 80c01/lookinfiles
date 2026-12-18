@@ -4,12 +4,11 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::git::git_graph::{GitGraphLine, GitGraphRow};
+use crate::git::git_graph::GitGraphRow;
 use crate::theme::palette::{palette_rgb, PAL_ACCENT_FG, PAL_DIFF_HUNK_FG, PAL_GIT_ADDED, PAL_GIT_MODIFIED,
                             PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_PURPLE, PAL_ICON_YELLOW};
 use gtk4::cairo::ffi as cairo;
 use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
@@ -55,31 +54,24 @@ unsafe fn draw_line(cr: *mut cairo::cairo_t, x1: f64, y1: f64, x2: f64, y2: f64)
     cairo::cairo_stroke(cr);
 }
 
-/// The lines of a row, which follow it in the same block
-unsafe fn lines_of<'a>(row: *const GitGraphRow) -> &'a [GitGraphLine] {
-    let first = (row as *const u8).add(std::mem::size_of::<GitGraphRow>()) as *const GitGraphLine;
-    std::slice::from_raw_parts(first, (*row).n_lines as usize)
-}
-
 unsafe extern "C" fn on_draw(area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, _width: c_int, height: c_int,
                              _data: *mut c_void) {
-    let row = gobject::g_object_get_data(area.cast(), ROW_KEY.as_ptr()) as *const GitGraphRow;
-    if row.is_null() {
+    let Some(row) = (gobject::g_object_get_data(area.cast(), ROW_KEY.as_ptr()) as *const GitGraphRow).as_ref() else {
         return;
-    }
+    };
     let mid = height as f64 / 2.0;
     cairo::cairo_set_line_width(cr, LINE_W);
     cairo::cairo_set_line_cap(cr, cairo::LINE_CAP_BUTT);
-    for l in lines_of(row) {
+    for l in &row.lines {
         set_lane_color(cr, l.color as c_uint);
-        if l.bottom != 0 {
+        if l.bottom {
             draw_line(cr, lane_x(l.from as c_uint), mid, lane_x(l.to as c_uint), height as f64);
         } else {
             draw_line(cr, lane_x(l.from as c_uint), 0.0, lane_x(l.to as c_uint), mid);
         }
     }
-    set_lane_color(cr, (*row).node_color);
-    cairo::cairo_arc(cr, lane_x((*row).node), mid, DOT_R, 0.0, 2.0 * std::f64::consts::PI);
+    set_lane_color(cr, row.node_color);
+    cairo::cairo_arc(cr, lane_x(row.node), mid, DOT_R, 0.0, 2.0 * std::f64::consts::PI);
     cairo::cairo_fill(cr);
 }
 
@@ -95,19 +87,22 @@ pub extern "C" fn git_graph_cell_new() -> *mut Widget {
     }
 }
 
-/// Draw row in cell (copied; NULL: nothing)
+unsafe extern "C" fn free_row(row: *mut c_void) {
+    drop(Box::from_raw(row as *mut GitGraphRow));
+}
+
+/// Draw row in cell (copied; None: nothing)
 ///
 /// # Safety
-/// `cell` is a cell of git_graph_cell_new(), `row` NULL or a row of
-/// git_graph_add() (its lines after it).
-pub unsafe extern "C" fn git_graph_cell_set_row(cell: *mut Widget, row: *const GitGraphRow) {
-    let mut copy: *mut c_void = null_mut();
-    if !row.is_null() {
-        let size = std::mem::size_of::<GitGraphRow>() + (*row).n_lines as usize * std::mem::size_of::<GitGraphLine>();
-        copy = glib::g_malloc(size);
-        std::ptr::copy_nonoverlapping(row as *const u8, copy as *mut u8, size);
+/// `cell` is a cell of git_graph_cell_new().
+pub unsafe fn git_graph_cell_set_row(cell: *mut Widget, row: Option<&GitGraphRow>) {
+    match row {
+        Some(row) => {
+            let copy = Box::into_raw(Box::new(row.clone()));
+            gobject::g_object_set_data_full(cell.cast(), ROW_KEY.as_ptr(), copy.cast(), Some(free_row));
+        }
+        None => gobject::g_object_set_data_full(cell.cast(), ROW_KEY.as_ptr(), null_mut(), None),
     }
-    gobject::g_object_set_data_full(cell.cast(), ROW_KEY.as_ptr(), copy, Some(glib::g_free));
     gtk::gtk_widget_queue_draw(cell);
 }
 

@@ -3,10 +3,10 @@
 //! (freed by the caller at once), NULL clearing it. Needs a display.
 
 use crate::support::display::{self, no_display};
-use crate::support::{setenv, CStrv, Suite};
+use crate::support::{setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::git::git_graph::{git_graph_add, git_graph_free, git_graph_new, GitGraphRow};
+use lookin::git::git_graph::{GitGraph, GitGraphRow};
 use lookin::git::git_graph_cell::{git_graph_cell_column_width, git_graph_cell_new, git_graph_cell_set_row};
 
 pub const SUITE: Suite = Suite {
@@ -39,8 +39,8 @@ fn painted(cell: *mut GtkWidget) -> usize {
     display::painted(&mut s)
 }
 
-fn set_row(cell: *mut GtkWidget, row: *const GitGraphRow) {
-    // SAFETY: a cell; row NULL or a row (copied)
+fn set_row(cell: *mut GtkWidget, row: Option<&GitGraphRow>) {
+    // SAFETY: a cell; the row is copied
     unsafe { git_graph_cell_set_row(cell.cast(), row) };
 }
 
@@ -58,26 +58,22 @@ fn draw() {
         assert_eq!(painted(cell), 0);
 
         // A merge: two parents, the second opening a lane on the right
-        let gr = git_graph_new();
-        let parents = CStrv::new(&["bbbb", "cccc"]);
-        let row = git_graph_add(gr, c"aaaa".as_ptr(), parents.as_ptr());
-        assert!((*row).n_lines > 0);
-        set_row(cell, row);
-        glib::ffi::g_free(row.cast()); // copied
+        let mut gr = GitGraph::new();
+        let row = gr.add(b"aaaa", &[b"bbbb", b"cccc"]);
+        assert!(!row.lines.is_empty());
+        set_row(cell, Some(&row));
+        drop(row); // copied
         let dot_and_lines = painted(cell);
         assert!(dot_and_lines > 0);
 
         // A dot alone draws less
-        let dot = glib::ffi::g_malloc0(std::mem::size_of::<GitGraphRow>()) as *mut GitGraphRow;
-        set_row(cell, dot);
-        glib::ffi::g_free(dot.cast());
+        set_row(cell, Some(&GitGraphRow::default()));
         let alone = painted(cell);
         assert!(alone > 0);
         assert!(alone < dot_and_lines);
 
-        set_row(cell, std::ptr::null());
+        set_row(cell, None);
         assert_eq!(painted(cell), 0);
-        git_graph_free(gr);
         g::gtk_window_destroy(win.cast());
     }
 }
