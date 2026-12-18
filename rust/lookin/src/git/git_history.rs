@@ -117,15 +117,15 @@ pub struct GitHistory {
 pub struct CommitData {
     /// owned
     info: *mut GitCommitInfo,
-    /// owned array of GitRefInfo*, or NULL
-    refs: *mut gffi::GPtrArray,
+    /// its branches and tags
+    refs: Vec<GitRefInfo>,
     /// row of the graph, or None (a filter)
     graph: Option<GitGraphRow>,
 }
 
 impl Default for CommitData {
     fn default() -> Self {
-        CommitData { info: null_mut(), refs: null_mut(), graph: None }
+        CommitData { info: null_mut(), refs: Vec::new(), graph: None }
     }
 }
 
@@ -134,9 +134,6 @@ impl Drop for CommitData {
         // SAFETY: owned
         unsafe {
             git_commit_info_free(self.info.cast());
-            if !self.refs.is_null() {
-                gffi::g_ptr_array_unref(self.refs);
-            }
         }
     }
 }
@@ -179,8 +176,8 @@ fn commit_type() -> gffi::GType {
     GitHistoryRow::static_type().into_glib()
 }
 
-/// Takes ownership of info and refs (refs may be NULL)
-unsafe fn commit_new(info: *mut GitCommitInfo, refs: *mut gffi::GPtrArray) -> Commit {
+/// Takes ownership of info
+unsafe fn commit_new(info: *mut GitCommitInfo, refs: Vec<GitRefInfo>) -> Commit {
     let obj: GitHistoryRow = glib::Object::new();
     let r: Commit = IntoGlibPtr::<*mut <GitHistoryRow as glib::object::ObjectType>::GlibType>::into_glib_ptr(obj).cast();
     let d = commit_data(r).unwrap();
@@ -247,8 +244,8 @@ struct LogTask {
     failed: bool,
     /// array of GitCommitInfo*
     commits: *mut gffi::GPtrArray,
-    /// sha -> GPtrArray* of GitRefInfo*
-    refs_map: *mut gffi::GHashTable,
+    /// sha -> its refs
+    refs_map: Option<std::collections::HashMap<Vec<u8>, Vec<GitRefInfo>>>,
 }
 
 unsafe extern "C" fn log_task_free(data: *mut c_void) {
@@ -258,9 +255,6 @@ unsafe extern "C" fn log_task_free(data: *mut c_void) {
     gffi::g_free(td.path.cast());
     if !td.commits.is_null() {
         gffi::g_ptr_array_unref(td.commits);
-    }
-    if !td.refs_map.is_null() {
-        gffi::g_hash_table_unref(td.refs_map);
     }
 }
 
@@ -273,16 +267,13 @@ unsafe extern "C" fn log_thread(task: *mut gio::GTask, _source: *mut gobject::GO
     let commits: *mut gffi::GPtrArray = git_read_log(td.git_root, td.skip, td.max, td.words, td.path,
                                                      td.all_branches as Gboolean, cancellable.cast(), &mut td.more)
         .cast();
-    let mut refs_map: *mut gffi::GHashTable = null_mut();
+    let mut refs_map = None;
     if gio::g_cancellable_is_cancelled(cancellable) == FALSE && !commits.is_null() && (*commits).len > 0 {
-        refs_map = git_read_refs(td.git_root).cast();
+        refs_map = crate::glib::cstr(td.git_root).and_then(git_read_refs);
     }
     if gio::g_cancellable_is_cancelled(cancellable) != FALSE {
         if !commits.is_null() {
             gffi::g_ptr_array_unref(commits);
-        }
-        if !refs_map.is_null() {
-            gffi::g_hash_table_unref(refs_map);
         }
         gio::g_task_return_error_if_cancelled(task);
         return;
@@ -352,14 +343,11 @@ fn ref_css_class(kind: c_int) -> &'static CStr {
     }
 }
 
-unsafe fn ref_tooltip(r: *const GitRefInfo) -> *mut c_char {
-    if r.is_null() || (*r).name.is_null() {
-        return null_mut();
-    }
-    let r = &*r;
+unsafe fn ref_tooltip(r: &GitRefInfo) -> *mut c_char {
+    let name = crate::glib::cstring(&r.name);
     let format = match r.kind {
         GIT_REF_HEAD => {
-            if r.detached != FALSE {
+            if r.detached {
                 return gffi::g_strdup(tr_static("Detached HEAD"));
             }
             tr("Current branch: %s")
@@ -367,13 +355,13 @@ unsafe fn ref_tooltip(r: *const GitRefInfo) -> *mut c_char {
         GIT_REF_BRANCH => tr("Branch: %s"),
         GIT_REF_TAG => tr("Tag: %s"),
         GIT_REF_REMOTE => tr("Remote branch: %s"),
-        _ => return gffi::g_strdup(r.name),
+        _ => return gffi::g_strdup(name.as_ptr()),
     };
-    gffi::g_strdup_printf(format.as_ptr(), r.name)
+    gffi::g_strdup_printf(format.as_ptr(), name.as_ptr())
 }
 
 /// Fill bx with compact branch/tag pills (max_badges == 0 shows all)
-unsafe fn populate_refs_box(bx: *mut Widget, refs: *mut gffi::GPtrArray, max_badges: c_uint) {
+unsafe fn populate_refs_box(bx: *mut Widget, refs: &[GitRefInfo], max_badges: c_uint) {
     if bx.is_null() {
         return;
     }
@@ -384,21 +372,20 @@ unsafe fn populate_refs_box(bx: *mut Widget, refs: *mut gffi::GPtrArray, max_bad
         }
         gtk::gtk_box_remove(bx.cast(), ch);
     }
-    if refs.is_null() || (*refs).len == 0 {
+    if refs.is_empty() {
         gtk::gtk_widget_set_visible(bx, FALSE);
         return;
     }
     gtk::gtk_widget_set_visible(bx, TRUE);
-    let len = (*refs).len;
+    let len = refs.len() as c_uint;
     let limit = if max_badges > 0 && len > max_badges { max_badges } else { len };
-    let at = |i: c_uint| *(*refs).pdata.add(i as usize) as *const GitRefInfo;
+    let at = |i: c_uint| &refs[i as usize];
     for i in 0..limit {
         let r = at(i);
-        let text = git_ref_display_name(r);
-        let pill = gtk::gtk_label_new(text);
-        gffi::g_free(text.cast());
+        let text = crate::glib::cstring(&git_ref_display_name(r));
+        let pill = gtk::gtk_label_new(text.as_ptr());
         gtk::gtk_widget_add_css_class(pill, c"git-ref".as_ptr());
-        gtk::gtk_widget_add_css_class(pill, ref_css_class((*r).kind).as_ptr());
+        gtk::gtk_widget_add_css_class(pill, ref_css_class(r.kind).as_ptr());
         gtk::gtk_widget_set_valign(pill, gtk::GTK_ALIGN_CENTER);
         let tip = ref_tooltip(r);
         if !tip.is_null() {
@@ -416,12 +403,11 @@ unsafe fn populate_refs_box(bx: *mut Widget, refs: *mut gffi::GPtrArray, max_bad
         gtk::gtk_widget_set_valign(pill, gtk::GTK_ALIGN_CENTER);
         let tip = gffi::g_string_new(null());
         for i in limit..len {
-            let d = git_ref_display_name(at(i));
+            let d = crate::glib::cstring(&git_ref_display_name(at(i)));
             if (*tip).len > 0 {
                 gffi::g_string_append_c(tip, b'\n' as c_char);
             }
-            gffi::g_string_append(tip, d);
-            gffi::g_free(d.cast());
+            gffi::g_string_append(tip, d.as_ptr());
         }
         gtk::gtk_widget_set_tooltip_text(pill, (*tip).str);
         gffi::g_string_free(tip, TRUE);
@@ -479,7 +465,7 @@ unsafe extern "C" fn on_selection_changed(selection: *mut gtk::GtkSingleSelectio
         read_more(h);
     }
 
-    populate_refs_box(h.header_refs_box, item.refs, 0);
+    populate_refs_box(h.header_refs_box, &item.refs, 0);
     let when = exact_date(ci);
     // TRANSLATORS: above the diff of a commit: short hash, subject, author,
     // relative date ("2 days ago") and full date ("2026-11-21 08:19"), in
@@ -536,15 +522,10 @@ unsafe fn store_commits(h: &mut GitHistory, td: &mut LogTask) {
     let mut items: Vec<Commit> = Vec::new();
     for i in 0..(*td.commits).len as usize {
         let ci = *(*td.commits).pdata.add(i) as *mut GitCommitInfo;
-        let mut refs: *mut gffi::GPtrArray = null_mut();
-        if !td.refs_map.is_null() && !(*ci).hash.is_null() {
-            let mut orig_key: *mut c_void = null_mut();
-            let mut val: *mut c_void = null_mut();
-            if gffi::g_hash_table_steal_extended(td.refs_map, (*ci).hash.cast(), &mut orig_key, &mut val) != FALSE {
-                gffi::g_free(orig_key);
-                refs = val.cast();
-            }
-        }
+        let refs = match (td.refs_map.as_mut(), crate::glib::cstr((*ci).hash)) {
+            (Some(map), Some(hash)) => map.remove(hash).unwrap_or_default(),
+            _ => Vec::new(),
+        };
         let commit = commit_new(ci, refs);
         if let Some(graph) = h.graph.as_mut() {
             let d = commit_data(commit).unwrap();
@@ -644,7 +625,7 @@ unsafe extern "C" fn on_log_ready(_source: *mut gobject::GObject, res: *mut gio:
         }
         gtk::gtk_single_selection_set_selected(sel, target); // shows its diff
     } else {
-        populate_refs_box(h.header_refs_box, null_mut(), 0);
+        populate_refs_box(h.header_refs_box, &[], 0);
         let text = if td.failed {
             tr_static("The history of this repository cannot be read.")
         } else if !h.path.is_null() {
@@ -662,7 +643,7 @@ unsafe extern "C" fn on_log_ready(_source: *mut gobject::GObject, res: *mut gio:
 unsafe fn log_task(h: &GitHistory) -> Box<LogTask> {
     Box::new(LogTask { git_root: gffi::g_strdup(h.current_root), words: gffi::g_strdupv(h.words),
                        path: gffi::g_strdup(h.path), all_branches: h.all_branches, skip: 0, max: 0,
-                       append: false, more: FALSE, failed: false, commits: null_mut(), refs_map: null_mut() })
+                       append: false, more: FALSE, failed: false, commits: null_mut(), refs_map: None })
 }
 
 unsafe fn run_log_task(h: &mut GitHistory, td: Box<LogTask>) {
@@ -1022,7 +1003,7 @@ unsafe extern "C" fn on_msg_cell_bind(_factory: *mut gtk::GtkSignalListItemFacto
     let bx = gtk::gtk_list_item_get_child(item);
     let refs = gtk::gtk_widget_get_first_child(bx);
     let subject = gtk::gtk_widget_get_last_child(bx);
-    populate_refs_box(refs, commit.as_ref().map_or(null_mut(), |c| c.refs), GIT_ROW_MAX_REFS);
+    populate_refs_box(refs, commit.as_ref().map_or(&[][..], |c| &c.refs[..]), GIT_ROW_MAX_REFS);
     let text = match commit {
         Some(c) if !c.info.is_null() => (*c.info).subject,
         _ => null_mut(),
@@ -1034,7 +1015,7 @@ unsafe extern "C" fn on_msg_cell_unbind(_factory: *mut gtk::GtkSignalListItemFac
                                         _data: *mut c_void) {
     let bx = gtk::gtk_list_item_get_child(item);
     if !bx.is_null() {
-        populate_refs_box(gtk::gtk_widget_get_first_child(bx), null_mut(), 0);
+        populate_refs_box(gtk::gtk_widget_get_first_child(bx), &[], 0);
     }
 }
 

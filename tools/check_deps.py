@@ -61,7 +61,7 @@ RULES = {
     "git_code_stats": "git_lib",
     "git_repo_info": "git_lib,i18n",
     "git_stash_tags": "git_lib,git_utils",
-    "git_refs": "",
+    "git_refs": "git_lib",
     "git_graph": "",
     "line_diff": "",
     "latex_log": "",

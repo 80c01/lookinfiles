@@ -1,10 +1,9 @@
 //! git_refs (libgit2 ref/tag decorations).
 
-use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
-use glib::ffi as gffi;
+use crate::support::{cstr, tmp_dir, Suite};
 use lookin::git::git_refs::*;
-use lookin::glib::GPtrArray;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::collections::HashMap;
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 
@@ -133,10 +132,9 @@ fn commit_file(repo: *mut c_void, repo_dir: &Path, rel: &str, text: &str, msg: &
     }
 }
 
-fn display(name: &std::ffi::CStr, kind: c_int, detached: bool) -> String {
-    let info = GitRefInfo { name: name.as_ptr() as *mut c_char, kind, detached: detached as c_int };
-    // SAFETY: a ref; the name handed over
-    unsafe { owned(git_ref_display_name(&info)) }.unwrap()
+fn display(name: &CStr, kind: c_int, detached: bool) -> String {
+    let info = GitRefInfo { name: name.to_bytes().to_vec(), kind, detached };
+    String::from_utf8(git_ref_display_name(&info)).unwrap()
 }
 
 fn display_names() {
@@ -147,36 +145,32 @@ fn display_names() {
     assert_eq!(display(c"origin/main", GIT_REF_REMOTE, false), "origin/main");
 }
 
-fn read_refs(root: Option<&Path>) -> *mut gffi::GHashTable {
-    let r = root.map(|r| cstr(r.to_str().unwrap()));
-    // SAFETY: NULL or a C string
-    unsafe { git_read_refs(r.as_ref().map_or(null(), |r| r.as_ptr())) }.cast()
+type Refs = HashMap<Vec<u8>, Vec<GitRefInfo>>;
+
+fn read_refs(root: Option<&Path>) -> Option<Refs> {
+    git_read_refs(root?.to_str().unwrap().as_bytes())
 }
 
-/// The refs of a commit (g_hash_table_lookup), NULL if none
-fn lookup(refs: *mut gffi::GHashTable, sha: &[c_char]) -> *mut GPtrArray {
-    // SAFETY: a live table, a C string
-    unsafe { gffi::g_hash_table_lookup(refs, sha.as_ptr().cast()) }.cast()
+/// The refs of a commit, None if none
+fn lookup<'a>(refs: &'a Refs, sha: &[c_char]) -> Option<&'a Vec<GitRefInfo>> {
+    // SAFETY: a NUL-terminated buffer of git_oid_tostr()
+    let sha = unsafe { CStr::from_ptr(sha.as_ptr()) };
+    refs.get(sha.to_bytes())
 }
 
-fn info(a: *mut GPtrArray, i: usize) -> &'static GitRefInfo {
-    // SAFETY: a live array of refs; the case stops using it before the table
-    // is freed
-    unsafe {
-        assert!(i < (*a).len as usize);
-        &*(*(*a).pdata.add(i) as *const GitRefInfo)
-    }
+fn info(a: &[GitRefInfo], i: usize) -> &GitRefInfo {
+    assert!(i < a.len());
+    &a[i]
 }
 
-fn name(i: &GitRefInfo) -> Option<&'static str> {
-    // SAFETY: the name of a live ref
-    unsafe { borrowed(i.name) }
+fn name(i: &GitRefInfo) -> Option<&str> {
+    std::str::from_utf8(&i.name).ok()
 }
 
 fn branches_and_tags() {
     let dir = fixture_setup();
-    assert!(read_refs(None).is_null());
-    assert!(read_refs(Some(&dir)).is_null());
+    assert!(read_refs(None).is_none());
+    assert!(read_refs(Some(&dir)).is_none());
 
     let repo_dir = dir.join("repo");
     let rd = cstr(repo_dir.to_str().unwrap());
@@ -188,9 +182,8 @@ fn branches_and_tags() {
 
         // Unborn repo: empty map
         let refs = read_refs(Some(&repo_dir));
-        assert!(!refs.is_null());
-        assert_eq!(gffi::g_hash_table_size(refs), 0);
-        gffi::g_hash_table_unref(refs);
+        assert!(refs.is_some());
+        assert_eq!(refs.unwrap().len(), 0);
 
         // Two commits on default branch (force "main")
         assert_eq!(git_repository_set_head(repo, c"refs/heads/main".as_ptr()), 0);
@@ -233,17 +226,19 @@ fn branches_and_tags() {
         git_reference_free(out_ref);
 
         let refs = read_refs(Some(&repo_dir));
-        assert!(!refs.is_null());
-        assert_eq!(gffi::g_hash_table_size(refs), 2);
+        assert!(refs.is_some());
+        let refs = refs.unwrap();
+        assert_eq!(refs.len(), 2);
 
         // Check c2 ordering: HEAD (main), local branches (alpha, beta), tag (v0.2.0), remote (origin/main)
-        let r2 = lookup(refs, &sha2);
-        assert!(!r2.is_null());
-        assert_eq!((*r2).len, 5);
+        let r2 = lookup(&refs, &sha2);
+        assert!(r2.is_some());
+        let r2 = r2.unwrap();
+        assert_eq!(r2.len(), 5);
 
         let i0 = info(r2, 0);
         assert_eq!(i0.kind, GIT_REF_HEAD);
-        assert!(i0.detached == 0);
+        assert!(!i0.detached);
         assert_eq!(name(i0), Some("main"));
 
         let i1 = info(r2, 1);
@@ -263,30 +258,33 @@ fn branches_and_tags() {
         assert_eq!(name(i4), Some("origin/main"));
 
         // Check c1: local branch "old" + lightweight tag "v0.1.0"
-        let r1 = lookup(refs, &sha1);
-        assert!(!r1.is_null());
-        assert_eq!((*r1).len, 2);
+        let r1 = lookup(&refs, &sha1);
+        assert!(r1.is_some());
+        let r1 = r1.unwrap();
+        assert_eq!(r1.len(), 2);
         assert_eq!(info(r1, 0).kind, GIT_REF_BRANCH);
         assert_eq!(name(info(r1, 0)), Some("old"));
         assert_eq!(info(r1, 1).kind, GIT_REF_TAG);
         assert_eq!(name(info(r1, 1)), Some("v0.1.0"));
-        gffi::g_hash_table_unref(refs);
+        drop(refs);
 
         // Detached HEAD on c1: HEAD detached on c1, main becomes regular local branch on c2
         assert_eq!(git_repository_set_head_detached(repo, &c1), 0);
-        let refs = read_refs(Some(&repo_dir));
-        let r1 = lookup(refs, &sha1);
-        assert!(!r1.is_null());
-        assert_eq!((*r1).len, 3);
+        let refs = read_refs(Some(&repo_dir)).unwrap();
+        let r1 = lookup(&refs, &sha1);
+        assert!(r1.is_some());
+        let r1 = r1.unwrap();
+        assert_eq!(r1.len(), 3);
         assert_eq!(info(r1, 0).kind, GIT_REF_HEAD);
-        assert!(info(r1, 0).detached != 0);
+        assert!(info(r1, 0).detached);
         assert_eq!(name(info(r1, 0)), Some("HEAD"));
 
-        let r2 = lookup(refs, &sha2);
-        assert!(!r2.is_null());
+        let r2 = lookup(&refs, &sha2);
+        assert!(r2.is_some());
+        let r2 = r2.unwrap();
         assert_eq!(info(r2, 0).kind, GIT_REF_BRANCH);
         assert_eq!(name(info(r2, 0)), Some("alpha"));
-        gffi::g_hash_table_unref(refs);
+        drop(refs);
 
         git_commit_free(obj1);
         git_commit_free(obj2);
