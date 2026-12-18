@@ -63,3 +63,21 @@ pub unsafe fn g_volume_monitor_get() -> *mut c_void {
         None => unsafe { real_g_volume_monitor_get() },
     }
 }
+
+extern "C" {
+    #[link_name = "gtk_gesture_set_state"]
+    fn real_gtk_gesture_set_state(gesture: *mut c_void, state: i32) -> i32;
+}
+
+/// The state set on a gesture: canvas_menu claims its right click; the
+/// test of canvas_menu records it (a press made by hand has no sequence)
+pub static GESTURE_SET_STATE: Hook<unsafe fn(*mut c_void, i32) -> i32> = Hook::new();
+
+/// # Safety
+/// As gtk_gesture_set_state()
+pub unsafe fn gtk_gesture_set_state(gesture: *mut c_void, state: i32) -> i32 {
+    match GESTURE_SET_STATE.get() {
+        Some(f) => unsafe { f(gesture, state) },
+        None => unsafe { real_gtk_gesture_set_state(gesture, state) },
+    }
+}

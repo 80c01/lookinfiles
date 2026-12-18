@@ -65,7 +65,7 @@ unsafe extern "C" fn on_right_click(gesture: *mut gtk::GtkGestureClick, _n_press
     if (*p).closed != 0 || (*p).dir.is_null() {
         return;
     }
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
+    crate::test_hooks::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
 
     // The popover hangs on the page root: the surface may be zoomed
     let at = graphene_point_t { x: x as f32, y: y as f32 };

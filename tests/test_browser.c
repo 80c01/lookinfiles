@@ -484,7 +484,7 @@ static void test_close(void) {
     expect("[chrome][rebuilt][chrome][rebuilt][chrome][rebuilt]"); /* the panels updated after each */
     /* The tab menu: Add Bookmark… (after the menu), Close. GTK 4.14 under
      * Xvfb (GitHub CI) lays a popover out on no monitor and fails a GDK
-     * assertion (see test_canvas_menu) */
+     * assertion (see rust/lookin/tests/unit/canvas/canvas_menu.rs) */
     if (gtk_get_minor_version() < 18) {
         teardown(&f);
         return;
