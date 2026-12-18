@@ -64,13 +64,11 @@ unsafe extern "C" fn on_selection(_tree: *mut c_void, _data: *mut c_void) {
 }
 
 fn kind(path: &CStr) -> c_int {
-    // SAFETY: a C string
-    unsafe { path_kind_lookup(path.as_ptr()) }
+    path_kind_lookup(path.to_bytes())
 }
 
 fn check_kind(path: &CStr) -> bool {
-    // SAFETY: a C string, no callback
-    unsafe { path_kind_check(path.as_ptr(), None, null_mut()) != 0 }
+    path_kind_check(path.to_bytes(), |_, _, _| {})
 }
 
 /// The main loop run until path's kind is read (at most 2 s)

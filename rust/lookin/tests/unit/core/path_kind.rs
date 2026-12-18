@@ -1,8 +1,11 @@
 //! path_kind: path kinds read in a worker thread and kept.
 
-use crate::support::{cstr, wait_until, Suite};
-use lookin::core::path_kind::{path_kind_check, path_kind_clear, path_kind_lookup};
-use std::ffi::{c_char, c_int, c_void};
+use crate::support::{wait_until, Suite};
+use lookin::core::path_kind::{path_kind_check, path_kind_clear, path_kind_lookup, PATH_KIND_DIR as DIR, PATH_KIND_FILE as FILE,
+                              PATH_KIND_MISSING as MISSING, PATH_KIND_UNKNOWN as UNKNOWN};
+use std::cell::Cell;
+use std::ffi::c_int;
+use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "path_kind",
@@ -11,43 +14,29 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// PathKind (core/path_kind.rs)
-const UNKNOWN: c_int = 0;
-const DIR: c_int = 1;
-const FILE: c_int = 2;
-const MISSING: c_int = 3;
-
+/// The calls of the checks and the kinds of the last one
 #[derive(Default)]
 struct Result {
-    calls: i32,
-    old_kind: c_int,
-    new_kind: c_int,
+    calls: Cell<i32>,
+    old_kind: Cell<c_int>,
+    new_kind: Cell<c_int>,
 }
 
-unsafe extern "C" fn on_done(_path: *const c_char, old_kind: c_int, new_kind: c_int, data: *mut c_void) {
-    // SAFETY: data is the Result of the case, alive while it waits
-    let r = unsafe { &mut *(data as *mut Result) };
-    r.calls += 1;
-    r.old_kind = old_kind;
-    r.new_kind = new_kind;
-}
-
-fn check(path: *const c_char, r: &mut Result) -> bool {
-    // SAFETY: path is NULL or a C string; r outlives the check (the case
-    // waits for it)
-    unsafe { path_kind_check(path, Some(on_done), (r as *mut Result).cast()) != 0 }
+fn check(path: &str, r: &Rc<Result>) -> bool {
+    let r = r.clone();
+    path_kind_check(path.as_bytes(), move |_path, old_kind, new_kind| {
+        r.calls.set(r.calls.get() + 1);
+        r.old_kind.set(old_kind);
+        r.new_kind.set(new_kind);
+    })
 }
 
 fn wait(r: &Result, calls: i32) {
-    let r = r as *const Result;
-    // SAFETY: r lives on the case's stack; on_done writes it from the main
-    // loop, on this thread
-    wait_until(|| unsafe { std::ptr::read_volatile(&(*r).calls) } >= calls);
+    wait_until(|| r.calls.get() >= calls);
 }
 
-fn lookup(path: *const c_char) -> c_int {
-    // SAFETY: a C string
-    unsafe { path_kind_lookup(path) }
+fn lookup(path: &str) -> c_int {
+    path_kind_lookup(path.as_bytes())
 }
 
 fn kinds() {
@@ -56,45 +45,43 @@ fn kinds() {
     let file = dir.join("a.txt");
     std::fs::write(&file, "x").unwrap();
     let missing = dir.join("none");
-    let (dir_c, file_c, missing_c) =
-        (cstr(dir.to_str().unwrap()), cstr(file.to_str().unwrap()), cstr(missing.to_str().unwrap()));
+    let (dir_c, file_c, missing_c) = (dir.to_str().unwrap(), file.to_str().unwrap(), missing.to_str().unwrap());
 
-    assert_eq!(lookup(dir_c.as_ptr()), UNKNOWN);
-    let mut r = Result::default();
-    assert!(check(dir_c.as_ptr(), &mut r));
+    assert_eq!(lookup(dir_c), UNKNOWN);
+    let r = Rc::new(Result::default());
+    assert!(check(dir_c, &r));
     wait(&r, 1);
-    assert_eq!(r.old_kind, UNKNOWN);
-    assert_eq!(r.new_kind, DIR);
-    assert_eq!(lookup(dir_c.as_ptr()), DIR);
+    assert_eq!(r.old_kind.get(), UNKNOWN);
+    assert_eq!(r.new_kind.get(), DIR);
+    assert_eq!(lookup(dir_c), DIR);
 
-    assert!(check(file_c.as_ptr(), &mut r));
+    assert!(check(file_c, &r));
     wait(&r, 2);
-    assert_eq!(lookup(file_c.as_ptr()), FILE);
+    assert_eq!(lookup(file_c), FILE);
 
-    assert!(check(missing_c.as_ptr(), &mut r));
+    assert!(check(missing_c, &r));
     wait(&r, 3);
-    assert_eq!(lookup(missing_c.as_ptr()), MISSING);
+    assert_eq!(lookup(missing_c), MISSING);
 
     // A kind that changes is reported with the previous one
     std::fs::remove_file(&file).unwrap();
-    assert!(check(file_c.as_ptr(), &mut r));
+    assert!(check(file_c, &r));
     wait(&r, 4);
-    assert_eq!(r.old_kind, FILE);
-    assert_eq!(r.new_kind, MISSING);
+    assert_eq!(r.old_kind.get(), FILE);
+    assert_eq!(r.new_kind.get(), MISSING);
 
     std::fs::remove_dir(&dir).unwrap();
 }
 
 fn one_check_per_path() {
     path_kind_clear();
-    let mut r = Result::default();
-    assert!(check(c"/".as_ptr(), &mut r));
-    assert!(!check(c"/".as_ptr(), &mut r)); // still running
+    let r = Rc::new(Result::default());
+    assert!(check("/", &r));
+    assert!(!check("/", &r)); // still running
     wait(&r, 1);
-    assert_eq!(lookup(c"/".as_ptr()), DIR);
-    assert!(check(c"/".as_ptr(), &mut r)); // ended: may run again
+    assert_eq!(lookup("/"), DIR);
+    assert!(check("/", &r)); // ended: may run again
     wait(&r, 2);
-    assert_eq!(r.calls, 2);
-    assert!(!check(c"".as_ptr(), &mut r));
-    assert!(!check(std::ptr::null(), &mut r));
+    assert_eq!(r.calls.get(), 2);
+    assert!(!check("", &r));
 }

@@ -1,11 +1,13 @@
 //! Whether a path is a folder, a file or missing, read in a worker thread
 //! (core/path_kind.rs). Main thread only.
 
-use crate::glib::{self, cstr, Gboolean};
+#![forbid(unsafe_code)]
+
+use crate::glib;
 use crate::mainloop;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::c_int;
 
 /// PathKind
 pub const PATH_KIND_UNKNOWN: c_int = 0;
@@ -17,8 +19,6 @@ const UNKNOWN: c_int = 0;
 const DIR: c_int = 1;
 const FILE: c_int = 2;
 const MISSING: c_int = 3;
-
-pub type PathKindFunc = unsafe extern "C" fn(path: *const c_char, old_kind: c_int, new_kind: c_int, data: *mut c_void);
 
 #[derive(Default)]
 struct Tables {
@@ -39,18 +39,21 @@ fn kind_of(path: &[u8]) -> c_int {
     }
 }
 
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn path_kind_lookup(path: *const c_char) -> c_int {
-    cstr(path).map_or(UNKNOWN, |p| TABLES.with(|t| t.borrow().kinds.get(p).copied().unwrap_or(UNKNOWN)))
+/// The kind of path read last, PATH_KIND_UNKNOWN when never read
+pub fn path_kind_lookup(path: &[u8]) -> c_int {
+    TABLES.with(|t| t.borrow().kinds.get(path).copied().unwrap_or(UNKNOWN))
 }
 
-/// # Safety
-/// `path` is NULL or a C string; done (may be NULL) is called with data.
-pub unsafe extern "C" fn path_kind_check(path: *const c_char, done: Option<PathKindFunc>, data: *mut c_void) -> Gboolean {
-    let Some(path) = cstr(path).filter(|p| !p.is_empty()).map(<[u8]>::to_vec) else { return 0 };
+/// Read the kind of path in a worker thread, then done(path, old kind, new
+/// kind) on this thread; false (done dropped) for an empty path or one
+/// being read
+pub fn path_kind_check(path: &[u8], done: impl FnOnce(&[u8], c_int, c_int) + 'static) -> bool {
+    if path.is_empty() {
+        return false;
+    }
+    let path = path.to_vec();
     if !TABLES.with(|t| t.borrow_mut().running.insert(path.clone())) {
-        return 0;
+        return false;
     }
     let for_thread = path.clone();
     mainloop::run_in_thread(
@@ -61,16 +64,13 @@ pub unsafe extern "C" fn path_kind_check(path: *const c_char, done: Option<PathK
                 t.running.remove(&path);
                 t.kinds.insert(path.clone(), kind).unwrap_or(UNKNOWN)
             });
-            if let Some(done) = done {
-                let c = CString::new(path).unwrap_or_default();
-                // SAFETY: the caller's callback with its data
-                unsafe { done(c.as_ptr(), old, kind, data) };
-            }
+            done(&path, old, kind);
         },
     );
-    1
+    true
 }
 
-pub extern "C" fn path_kind_clear() {
+/// Forget the kinds read
+pub fn path_kind_clear() {
     TABLES.with(|t| t.borrow_mut().kinds.clear());
 }

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	18323	34279	6359	0	0	262
+# total	18312	34265	6353	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -103,7 +103,6 @@ rust/lookin/src/core/i18n.rs	5	41	2	0	0	0
 rust/lookin/src/core/line_diff.rs	3	8	2	0	0	0
 rust/lookin/src/core/memory_trim.rs	1	0	0	0	0	0
 rust/lookin/src/core/path_copy.rs	2	4	2	0	0	0
-rust/lookin/src/core/path_kind.rs	4	5	4	0	0	0
 rust/lookin/src/core/proc_query.rs	6	10	5	0	0	0
 rust/lookin/src/core/profile.rs	4	0	0	0	0	0
 rust/lookin/src/core/remote_disks.rs	5	18	4	0	0	0
@@ -182,7 +181,7 @@ rust/lookin/src/editor/file_save.rs	3	23	1	0	0	0
 rust/lookin/src/editor/line_comment.rs	2	8	2	0	0	0
 rust/lookin/src/explorer/archive_tree.rs	17	41	10	0	0	0
 rust/lookin/src/explorer/bookmark_dialog.rs	15	57	9	0	0	1
-rust/lookin/src/explorer/bookmark_icons.rs	5	11	5	0	0	0
+rust/lookin/src/explorer/bookmark_icons.rs	5	9	4	0	0	0
 rust/lookin/src/explorer/bookmarks.rs	47	101	24	0	0	0
 rust/lookin/src/explorer/bookmarks_menu.rs	12	26	9	0	0	1
 rust/lookin/src/explorer/dir_scan.rs	26	100	15	0	0	0
@@ -539,7 +538,6 @@ rust/lookin/tests/unit/core/folder_complete.rs	5	2	0	0	0	0
 rust/lookin/tests/unit/core/i18n.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/line_diff.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/path_copy.rs	6	5	0	0	0	0
-rust/lookin/tests/unit/core/path_kind.rs	5	7	1	0	0	0
 rust/lookin/tests/unit/core/proc_query.rs	3	0	0	0	0	0
 rust/lookin/tests/unit/core/profile.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/remote_disks.rs	7	3	0	0	0	0
@@ -603,7 +601,7 @@ rust/lookin/tests/unit/editor/file_save.rs	3	4	0	0	0	0
 rust/lookin/tests/unit/editor/line_comment.rs	3	2	0	0	0	0
 rust/lookin/tests/unit/explorer/archive_tree.rs	38	10	7	0	0	2
 rust/lookin/tests/unit/explorer/bookmark_dialog.rs	23	17	2	0	0	0
-rust/lookin/tests/unit/explorer/bookmark_icons.rs	31	10	4	0	0	1
+rust/lookin/tests/unit/explorer/bookmark_icons.rs	29	10	4	0	0	1
 rust/lookin/tests/unit/explorer/bookmarks.rs	74	15	6	0	0	1
 rust/lookin/tests/unit/explorer/dir_scan.rs	23	18	1	0	0	0
 rust/lookin/tests/unit/explorer/explorer_keys.rs	89	22	9	0	0	1

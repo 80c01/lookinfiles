@@ -35,7 +35,7 @@ pub unsafe extern "C" fn bookmark_target_is_uri(target: *const c_char) -> Gboole
 pub unsafe extern "C" fn bookmark_icon_apply(row: *mut ExplorerRow) {
     let target = (*row).path;
     let is_uri = bookmark_target_is_uri(target) != FALSE;
-    let kind = if is_uri { PATH_KIND_UNKNOWN } else { path_kind_lookup(target) };
+    let kind = if is_uri { PATH_KIND_UNKNOWN } else { path_kind_lookup(crate::glib::cstr(target).unwrap_or_default()) };
     let base = if kind == PATH_KIND_FILE { gffi::g_path_get_basename(target) } else { null_mut() };
     explorer_row_set_icon_name(row, base);
     let glyph = if !session_target_id(target).is_null() {
@@ -64,15 +64,20 @@ unsafe extern "C" fn relabel(row: *mut ExplorerRow, path: *mut c_void) -> Gboole
     FALSE
 }
 
-unsafe extern "C" fn on_checked(path: *const c_char, old_kind: c_int, new_kind: c_int, data: *mut c_void) {
-    let app = data as *mut AppData;
-    if old_kind == new_kind || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_BOOKMARKS {
-        return;
-    }
-    explorer_row_find(explorer_tree_get_root((*app).tree), relabel, path as *mut c_void);
-    let sel = tree_nav_selected(app);
-    if !sel.is_null() && explorer_row_is(sel, c"bookmark".as_ptr()) != FALSE && gffi::g_strcmp0((*sel).path, path) == 0 {
-        gobject::g_signal_emit_by_name((*app).tree.cast(), c"selection-changed".as_ptr());
+/// The kind of path read: relabel its rows when it changed
+fn on_checked(path: &[u8], old_kind: c_int, new_kind: c_int, app: *mut AppData) {
+    let path = crate::glib::cstring(path);
+    let path = path.as_ptr();
+    // SAFETY: the application outlives the main loop; path is a C string
+    unsafe {
+        if old_kind == new_kind || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_BOOKMARKS {
+            return;
+        }
+        explorer_row_find(explorer_tree_get_root((*app).tree), relabel, path as *mut c_void);
+        let sel = tree_nav_selected(app);
+        if !sel.is_null() && explorer_row_is(sel, c"bookmark".as_ptr()) != FALSE && gffi::g_strcmp0((*sel).path, path) == 0 {
+            gobject::g_signal_emit_by_name((*app).tree.cast(), c"selection-changed".as_ptr());
+        }
     }
 }
 
@@ -83,6 +88,7 @@ unsafe extern "C" fn on_checked(path: *const c_char, old_kind: c_int, new_kind: 
 /// `app` NULL or the application, `target` NULL or a C string.
 pub unsafe extern "C" fn bookmark_icon_check(app: *mut AppData, target: *const c_char) {
     if !app.is_null() && bookmark_target_is_uri(target) == FALSE {
-        path_kind_check(target, Some(on_checked), app.cast());
+        let Some(target) = crate::glib::cstr(target) else { return };
+        path_kind_check(target, move |path, old_kind, new_kind| on_checked(path, old_kind, new_kind, app));
     }
 }

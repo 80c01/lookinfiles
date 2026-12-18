@@ -679,7 +679,7 @@ unsafe fn show_selected_row(app: *mut AppData) {
     // window): its kind comes from bookmark_icon_check(), which selects the
     // row again once known
     let bookmark = is(type_, c"bookmark");
-    let bm_kind = if bookmark { path_kind_lookup(full) } else { PATH_KIND_UNKNOWN };
+    let bm_kind = if bookmark { path_kind_lookup(crate::glib::cstr(full).unwrap_or_default()) } else { PATH_KIND_UNKNOWN };
     if bookmark && bm_kind == PATH_KIND_UNKNOWN && bookmark_target_is_uri(full) == FALSE {
         glib::g_free(summary.cast());
         summary = glib::g_strdup_printf(tr("%s\n%s\n\n(waiting for the file system…)\n").as_ptr(), name, full);
