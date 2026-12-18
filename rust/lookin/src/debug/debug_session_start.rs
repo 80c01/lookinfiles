@@ -330,14 +330,13 @@ pub(super) unsafe fn program_env(s: S, adapter: c_int, cfg: *const DebugConfig, 
         gffi::g_error_free(err);
         return null_mut();
     }
-    let venv = if python.is_null() { null_mut() } else { ipynb_python_venv_of(python) };
-    if !venv.is_null() {
-        let active = ipynb_python_venv_environ(venv, gffi::g_get_environ());
+    let venv = crate::glib::cstr(python).and_then(ipynb_python::venv_of);
+    if let Some(venv) = venv {
+        let active = ipynb_python::venv_environ(&venv, None);
         let mut all: Vec<*mut c_char> = Vec::new();
-        for keep in [c"VIRTUAL_ENV", c"PATH"] {
-            let v = gffi::g_environ_getenv(active, keep.as_ptr());
-            if !v.is_null() {
-                all.push(gffi::g_strdup_printf(c"%s=%s".as_ptr(), keep.as_ptr(), v));
+        for keep in [&b"VIRTUAL_ENV"[..], b"PATH"] {
+            if let Some(v) = ipynb_python::environ_getenv(&active, keep) {
+                all.push(crate::glib::strdup(&[keep, b"=", v].concat()));
             }
         }
         let mut p = pairs;
@@ -351,8 +350,6 @@ pub(super) unsafe fn program_env(s: S, adapter: c_int, cfg: *const DebugConfig, 
             *pairs.add(i) = v;
         }
         *pairs.add(all.len()) = null_mut();
-        gffi::g_strfreev(active);
-        gffi::g_free(venv.cast());
     }
     if adapter == DEBUG_ADAPTER_GDB && !(*pairs).is_null() {
         let merged = debug_config_merge_env(gffi::g_get_environ(), pairs as *const *const c_char);

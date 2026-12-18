@@ -45,7 +45,7 @@ use crate::debug::debug_tab::{debug_tab_append, debug_tab_clear, debug_tab_reope
                               DEBUG_STATE_RUNNING, DEBUG_STATE_STARTING, DEBUG_STATE_STOPPED};
 use crate::gettext::{tr, tr_static};
 use crate::glib::{array_items, ptr_array_items, GArray, GPtrArray};
-use crate::jupyter::ipynb_python::{ipynb_python_venv_environ, ipynb_python_venv_of};
+use crate::jupyter::ipynb_python;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
                              app_dialog_new_empty, app_dialog_run, app_dialog_set_default_response,

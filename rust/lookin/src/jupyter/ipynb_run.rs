@@ -10,8 +10,7 @@ use crate::glib::{g_strdup_printf, Gboolean};
 use crate::jupyter::ipynb_complete::ipynb_complete_reply;
 use crate::jupyter::ipynb_doc::*;
 use crate::jupyter::ipynb_kernel::*;
-use crate::jupyter::ipynb_python::{ipynb_python_choose, ipynb_python_chosen, ipynb_python_found, ipynb_python_local,
-                                   ipynb_python_remote_command};
+use crate::jupyter::ipynb_python;
 use crate::jupyter::ipynb_save::{ipynb_dialog_body, ipynb_dialog_label};
 use crate::jupyter::ipynb_select::{ipynb_select_clear, ipynb_select_range};
 use crate::jupyter::ipynb_tab_private::*;
@@ -485,9 +484,18 @@ unsafe fn choices_file() -> *mut c_char {
 /// The Python chosen for the notebook's folder, or NULL. Caller frees.
 unsafe fn chosen_python(t: *mut IpynbTab) -> *mut c_char {
     let file = choices_file();
-    let python = ipynb_python_chosen(file, (*t).dir);
+    let python = chosen_in(file, (*t).dir);
     gl::g_free(file.cast());
     python
+}
+
+/// ipynb_python::chosen() in file for dir (NULL: none), or NULL. Caller
+/// frees.
+unsafe fn chosen_in(file: *const c_char, dir: *const c_char) -> *mut c_char {
+    match (crate::glib::cstr(file), crate::glib::cstr(dir)) {
+        (Some(file), Some(dir)) => ipynb_python::chosen(file, dir).map_or(null_mut(), |p| crate::glib::strdup(&p)),
+        _ => null_mut(),
+    }
 }
 
 /// The bridge on the machine of a notebook in a mounted remote folder: ssh
@@ -507,7 +515,9 @@ unsafe fn remote_bridge_argv(t: *mut IpynbTab, script: *mut gl::GBytes, cwd: *mu
     let data = gl::g_bytes_get_data(script, &mut size);
     let text = gl::g_strndup(data.cast(), size);
     let chosen = chosen_python(t);
-    gl::g_ptr_array_add(args, ipynb_python_remote_command(text, remote, chosen).cast());
+    let command = ipynb_python::remote_command(crate::glib::cstr(text).unwrap_or_default(),
+                                               crate::glib::cstr(remote).unwrap_or_default(), crate::glib::cstr(chosen));
+    gl::g_ptr_array_add(args, crate::glib::strdup(&command).cast());
     gl::g_free(chosen.cast());
     gl::g_free(text.cast());
     gl::g_ptr_array_add(args, null_mut());
@@ -542,18 +552,19 @@ unsafe fn bridge_argv(t: *mut IpynbTab, cwd: *mut *mut c_char, envp: *mut *mut *
     }
     clear_string(&mut (*t).kernel_host);
     let chosen = chosen_python(t);
-    let python = ipynb_python_local((*t).dir, chosen, envp);
+    let (python, env) = ipynb_python::local(crate::glib::cstr((*t).dir), crate::glib::cstr(chosen));
     gl::g_free(chosen.cast());
-    if python.is_null() {
-        gl::g_strfreev(*envp);
-        *envp = null_mut();
+    let Some(python) = python else {
         gl::g_set_error_literal(error, gl::g_spawn_error_quark(), gl::G_SPAWN_ERROR_NOENT,
                                 tr_static("Running cells needs Python 3"));
         gl::g_bytes_unref(bridge);
         return null_mut();
+    };
+    if let Some(env) = env {
+        *envp = crate::glib::strv(&env.iter().map(Vec::as_slice).collect::<Vec<_>>());
     }
     let argv = gl::g_malloc0(4 * std::mem::size_of::<*mut c_char>()) as *mut *mut c_char;
-    *argv = python;
+    *argv = crate::glib::strdup(&python);
     *argv.add(1) = gl::g_strdup(c"-c".as_ptr());
     let mut size = 0usize;
     let data = gl::g_bytes_get_data(bridge, &mut size);
@@ -720,12 +731,12 @@ unsafe extern "C" fn ptr_array_unref(data: *mut c_void) {
 /// programs of the path typed, the Pythons found
 unsafe fn suggest_pythons(t: *mut IpynbTab, entry: *mut Widget) {
     let home = gl::g_get_home_dir();
-    let found = ipynb_python_found((*t).dir, home, gl::g_getenv(c"PATH".as_ptr())) as *mut gl::GPtrArray;
-    for i in 0..(*found).len as usize {
-        let slot = (*found).pdata.add(i);
-        let shown = crate::glib::strdup(&crate::core::folder_complete::tilde(crate::glib::cstr(*slot as *const c_char).unwrap_or_default(), crate::glib::cstr(home)));
-        gl::g_free(*slot);
-        *slot = shown.cast();
+    let pythons = ipynb_python::found(crate::glib::cstr((*t).dir), crate::glib::cstr(home),
+                                      crate::glib::cstr(gl::g_getenv(c"PATH".as_ptr())));
+    let found = gl::g_ptr_array_new_with_free_func(Some(gl::g_free));
+    for python in pythons {
+        let shown = crate::core::folder_complete::tilde(&python, crate::glib::cstr(home));
+        gl::g_ptr_array_add(found, crate::glib::strdup(&shown).cast());
     }
     gobject::g_object_set_data_full(entry.cast(), c"lookin-pythons-found".as_ptr(), found.cast(), Some(ptr_array_unref));
     path_suggest_attach(entry, PATH_SUGGEST_PROGRAMS);
@@ -735,7 +746,7 @@ unsafe fn suggest_pythons(t: *mut IpynbTab, entry: *mut Widget) {
 /// Ask for the Python of the notebooks of the folder
 unsafe fn choose_python(t: *mut IpynbTab) {
     let file = choices_file();
-    let current = ipynb_python_chosen(file, (*t).dir);
+    let current = chosen_in(file, (*t).dir);
     let folder = remote_path_display((*t).app, (*t).dir);
     let mut text = gl::g_strdup(if !current.is_null() { current as *const c_char } else { c"".as_ptr() });
     let mut problem: *mut c_char = null_mut();
@@ -785,10 +796,11 @@ unsafe fn choose_python(t: *mut IpynbTab) {
         if !problem.is_null() {
             continue;
         }
-        let mut error: *mut gl::GError = null_mut();
-        if ipynb_python_choose(file, (*t).dir, text, (&mut error as *mut *mut gl::GError).cast()) == 0 {
-            problem = g_strdup_printf(tr_static("Not saved: %s"), (*error).message);
-            gl::g_error_free(error);
+        let saved = ipynb_python::choose(crate::glib::cstr(file).unwrap_or_default(),
+                                         crate::glib::cstr((*t).dir).unwrap_or_default(), crate::glib::cstr(text));
+        if let Err(error) = saved {
+            let message = crate::glib::cstring(error.as_ref().map_or("", |e| e.message()).as_bytes());
+            problem = g_strdup_printf(tr_static("Not saved: %s"), message.as_ptr());
             continue;
         }
         python_changed(t, text);

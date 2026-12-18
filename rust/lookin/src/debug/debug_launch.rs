@@ -2,7 +2,7 @@
 
 use crate::debug::debug_config::debug_config_path;
 use crate::glib::{self, cstr, cstring, strdup, strv, Gboolean, GPtrArray};
-use crate::jupyter::ipynb_python::{ipynb_python_chosen, ipynb_python_find_venv, ipynb_python_venv_of, ipynb_python_venv_python};
+use crate::jupyter::ipynb_python;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 use crate::code::lsp_protocol::lsp_json_append_string;
@@ -329,8 +329,7 @@ unsafe fn configured_python(chosen: &[u8], root: *const c_char, find: DebugFindF
     }
     let python = python?;
     if file_test(&build(&[&python, b"pyvenv.cfg"]), FILE_TEST_IS_REGULAR) {
-        let p = cstring(&python);
-        return glib::take(ipynb_python_venv_python(p.as_ptr()));
+        return Some(ipynb_python::venv_python(&python));
     }
     Some(python)
 }
@@ -343,18 +342,14 @@ pub unsafe extern "C" fn debug_launch_python(chosen: *const c_char, root: *const
             return strdup(&python);
         }
     }
-    let python = if !choices.is_null() && !dir.is_null() { glib::take(ipynb_python_chosen(choices, dir)) } else { None };
+    let python = match (cstr(choices), cstr(dir)) {
+        (Some(choices), Some(dir)) => ipynb_python::chosen(choices, dir),
+        _ => None,
+    };
     if let Some(python) = python.filter(|p| !p.is_empty()) {
         return configured_python(&python, std::ptr::null(), find).map_or(null_mut(), |p| strdup(&p));
     }
-    let venv = if dir.is_null() { None } else { glib::take(ipynb_python_find_venv(dir)) };
-    match venv {
-        Some(v) => {
-            let v = cstring(&v);
-            ipynb_python_venv_python(v.as_ptr())
-        }
-        None => null_mut(),
-    }
+    cstr(dir).and_then(ipynb_python::find_venv).map_or(null_mut(), |v| strdup(&ipynb_python::venv_python(&v)))
 }
 
 /// # Safety
@@ -362,7 +357,7 @@ pub unsafe extern "C" fn debug_launch_python(chosen: *const c_char, root: *const
 /// NULL or a string location; `debuggee` a string location.
 pub unsafe extern "C" fn debug_launch_python_adapter(python: *const c_char, find: DebugFindFunc, argv: *mut *mut *mut c_char, name: *mut *mut c_char, debuggee: *mut *mut c_char) -> c_int {
     *debuggee = null_mut();
-    let venv = if python.is_null() { None } else { glib::take(ipynb_python_venv_of(python)) };
+    let venv = cstr(python).and_then(ipynb_python::venv_of);
     let own = !python.is_null() && venv.as_deref().map_or(true, venv_has_debugpy);
     if !own {
         let a = debug_launch_adapter(KIND_PYTHON, find, argv, name);

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	16904	31060	5687	0	0	262
+# total	16874	30952	5677	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -126,7 +126,7 @@ rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
 rust/lookin/src/debug/dap_client.rs	24	142	16	0	0	0
 rust/lookin/src/debug/dap_protocol.rs	37	103	32	0	0	0
 rust/lookin/src/debug/debug_config.rs	12	100	11	0	0	0
-rust/lookin/src/debug/debug_config_view.rs	36	116	17	0	0	1
+rust/lookin/src/debug/debug_config_view.rs	36	114	17	0	0	1
 rust/lookin/src/debug/debug_launch.rs	18	55	9	0	0	0
 rust/lookin/src/debug/debug_session.rs	60	141	32	0	0	1
 rust/lookin/src/debug/debug_session_start.rs	21	92	9	0	0	0
@@ -235,7 +235,7 @@ rust/lookin/src/git/git_utils.rs	29	190	9	0	0	0
 rust/lookin/src/git/git_utils_show.rs	8	74	1	0	0	0
 rust/lookin/src/git/git_worktree.rs	15	92	2	0	0	0
 rust/lookin/src/git/git_worktree_remote.rs	1	2	0	0	0	0
-rust/lookin/src/glib.rs	112	389	12	0	0	0
+rust/lookin/src/glib.rs	113	393	12	0	0	0
 rust/lookin/src/gtk_glue.rs	12	12	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	12	33	9	0	0	0
 rust/lookin/src/jupyter/ipynb_complete.rs	32	79	16	0	0	0
@@ -245,8 +245,8 @@ rust/lookin/src/jupyter/ipynb_kernel.rs	54	211	33	0	0	0
 rust/lookin/src/jupyter/ipynb_menu.rs	20	46	16	0	0	1
 rust/lookin/src/jupyter/ipynb_outline.rs	7	17	5	0	0	0
 rust/lookin/src/jupyter/ipynb_output.rs	14	30	4	0	0	1
-rust/lookin/src/jupyter/ipynb_python.rs	20	100	10	0	0	0
-rust/lookin/src/jupyter/ipynb_run.rs	64	202	33	0	0	0
+rust/lookin/src/jupyter/ipynb_python.rs	2	3	0	0	0	0
+rust/lookin/src/jupyter/ipynb_run.rs	65	200	33	0	0	0
 rust/lookin/src/jupyter/ipynb_save.rs	15	35	8	0	0	0
 rust/lookin/src/jupyter/ipynb_select.rs	27	40	21	0	0	0
 rust/lookin/src/jupyter/ipynb_tab.rs	35	85	24	0	0	0
@@ -605,7 +605,6 @@ rust/lookin/tests/unit/jupyter/ipynb_kernel.rs	43	47	10	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_menu.rs	32	26	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_outline.rs	19	3	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_output.rs	28	25	0	0	0	0
-rust/lookin/tests/unit/jupyter/ipynb_python.rs	14	11	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_run.rs	17	12	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_save.rs	24	13	1	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_select.rs	23	14	0	0	0	0

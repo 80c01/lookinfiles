@@ -17,7 +17,7 @@ use crate::debug::debug_config::{debug_config_split_args, debug_config_split_env
                                  debug_config_store_save, DebugConfig, DebugConfigStore};
 use crate::debug::debug_launch::{debug_launch_kind, debug_launch_programs, debug_launch_python};
 use crate::gettext::{tr, tr_static};
-use crate::jupyter::ipynb_python::ipynb_python_found;
+use crate::jupyter::ipynb_python;
 use crate::theme::theme::theme_add_css;
 use crate::widgets::path_suggest::{path_suggest_attach, path_suggest_set_extra};
 use gtk4::ffi as gtk;
@@ -319,14 +319,13 @@ unsafe extern "C" fn on_python_extra(text: *const c_char, is_path: c_int, out: *
         return;
     }
     if (*v).pythons.is_null() {
-        let home = glib::g_get_home_dir();
-        let found = ipynb_python_found((*v).root, home, glib::g_getenv(c"PATH".as_ptr())) as *mut glib::GPtrArray;
+        let home = crate::glib::cstr(glib::g_get_home_dir());
+        let found = ipynb_python::found(crate::glib::cstr((*v).root), home, crate::glib::cstr(glib::g_getenv(c"PATH".as_ptr())));
         (*v).pythons = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-        for i in 0..(*found).len {
-            let path = *(*found).pdata.add(i as usize) as *const c_char;
-            glib::g_ptr_array_add((*v).pythons, shown_path((*v).root, path).cast());
+        for path in found {
+            let path = crate::glib::cstring(&path);
+            glib::g_ptr_array_add((*v).pythons, shown_path((*v).root, path.as_ptr()).cast());
         }
-        glib::g_ptr_array_unref(found);
     }
     add_found(text, is_path != 0, out, (*v).pythons);
 }

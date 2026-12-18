@@ -1,12 +1,9 @@
 //! ipynb_python: virtual environments made in a temporary folder, their
 //! Python a shell script.
 
-use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
-use glib::ffi::{g_environ_getenv, g_error_free, g_strdupv, g_strfreev, GError};
-use lookin::jupyter::ipynb_python::*;
-use std::ffi::c_char;
+use crate::support::{tmp_dir, Suite};
+use lookin::jupyter::ipynb_python as ip;
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_python",
@@ -37,10 +34,12 @@ fn write_file(path: &Path, text: &str, mode: u32) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
+fn text(b: Vec<u8>) -> String {
+    String::from_utf8(b).unwrap()
+}
+
 fn venv_python(venv: &Path) -> String {
-    let v = cstr(ps(venv));
-    // SAFETY: a C string; the path handed over
-    unsafe { owned(ipynb_python_venv_python(v.as_ptr())) }.unwrap()
+    text(ip::venv_python(ps(venv).as_bytes()))
 }
 
 /// A virtual environment in folder venv; its Python prints its
@@ -79,24 +78,12 @@ impl Drop for Tree {
     }
 }
 
-fn opt_c(s: Option<&str>) -> Option<std::ffi::CString> {
-    s.map(cstr)
-}
-
-fn ptr(c: &Option<std::ffi::CString>) -> *const c_char {
-    c.as_ref().map_or(null(), |c| c.as_ptr())
-}
-
 fn find_venv(dir: Option<&Path>) -> Option<String> {
-    let d = opt_c(dir.map(ps));
-    // SAFETY: NULL or a C string; the path handed over
-    unsafe { owned(ipynb_python_find_venv(ptr(&d))) }
+    dir.and_then(|d| ip::find_venv(ps(d).as_bytes())).map(text)
 }
 
 fn has_jupyter(venv: &Path) -> bool {
-    let v = cstr(ps(venv));
-    // SAFETY: a C string
-    unsafe { ipynb_python_venv_has_jupyter(v.as_ptr()) != 0 }
+    ip::venv_has_jupyter(ps(venv).as_bytes())
 }
 
 fn find() {
@@ -127,51 +114,38 @@ fn find() {
     assert!(has_jupyter(&t.venv));
 }
 
-/// An environment vector, freed with it
-struct Env(*mut *mut c_char);
-
-impl Drop for Env {
-    fn drop(&mut self) {
-        // SAFETY: NULL or a vector of ours
-        unsafe { g_strfreev(self.0) };
-    }
-}
+/// An environment (None: this process's)
+struct Env(Option<ip::Environ>);
 
 impl Env {
     fn get(&self, name: &str) -> Option<&str> {
-        let n = cstr(name);
-        // SAFETY: a NULL-terminated vector; the value it keeps
-        unsafe { borrowed(g_environ_getenv(self.0, n.as_ptr())) }
+        self.0.as_deref().and_then(|e| ip::environ_getenv(e, name.as_bytes())).map(|v| std::str::from_utf8(v).unwrap())
     }
 }
 
 fn environ() {
-    let envp = crate::support::CStrv::new(&["PATH=/usr/bin", "PYTHONHOME=/x", "A=1"]);
-    // SAFETY: a copy of the vector handed over; the result handed back
-    let e = Env(unsafe { ipynb_python_venv_environ(c"/p/.venv".as_ptr(), g_strdupv(envp.as_ptr() as *mut *mut c_char)) });
+    let envp = ["PATH=/usr/bin", "PYTHONHOME=/x", "A=1"].iter().map(|s| s.as_bytes().to_vec()).collect();
+    let e = Env(Some(ip::venv_environ(b"/p/.venv", Some(envp))));
     assert_eq!(e.get("VIRTUAL_ENV"), Some("/p/.venv"));
     assert_eq!(e.get("PATH"), Some("/p/.venv/bin:/usr/bin"));
     assert_eq!(e.get("PYTHONHOME"), None);
     assert_eq!(e.get("A"), Some("1"));
 }
 
-/// ipynb_python_local(): the Python and the environment (None for NULL)
+/// local(): the Python and the environment (None: this process's)
 fn local_python(dir: &str, chosen: Option<&str>) -> (Option<String>, Env) {
-    let (d, c) = (cstr(dir), opt_c(chosen));
-    let mut envp: *mut *mut c_char = null_mut();
-    // SAFETY: C strings; an out slot of ours; both results handed over
-    let python = unsafe { owned(ipynb_python_local(d.as_ptr(), ptr(&c), &mut envp)) };
-    (python, Env(envp))
+    let (python, envp) = ip::local(Some(dir.as_bytes()), chosen.map(str::as_bytes));
+    (python.map(text), Env(envp))
 }
 
 fn local() {
     let t = Tree::new();
     let (_python, envp) = local_python(ps(&t.sub), None);
-    assert!(envp.0.is_null()); // no virtual environment: python3 of the PATH, here
+    assert!(envp.0.is_none()); // no virtual environment: python3 of the PATH, here
 
     make_venv(&t.venv);
     let (_python, envp) = local_python(ps(&t.sub), None);
-    assert!(!envp.0.is_null()); // without Jupyter: said to the bridge
+    assert!(envp.0.is_some()); // without Jupyter: said to the bridge
     assert_eq!(envp.get(IPYNB_PYTHON_VENV_VAR), Some(ps(&t.venv)));
     assert_eq!(envp.get("PATH").map(String::from), std::env::var("PATH").ok()); // not active
 
@@ -184,9 +158,7 @@ fn local() {
 
 /// The remote line run by a local sh with " --list" after it
 fn run_remote_with(script: &str, dir: Option<&Path>, chosen: Option<&str>, env: Option<&[String]>) -> String {
-    let (s, d, c) = (cstr(script), opt_c(dir.map(ps)), opt_c(chosen));
-    // SAFETY: C strings or NULL; the line handed over
-    let line = unsafe { owned(ipynb_python_remote_command(s.as_ptr(), ptr(&d), ptr(&c))) }.unwrap();
+    let line = text(ip::remote_command(script.as_bytes(), dir.map_or(&b""[..], |d| ps(d).as_bytes()), chosen.map(str::as_bytes)));
     let mut cmd = std::process::Command::new("/bin/sh");
     cmd.arg("-c").arg(format!("{line} --list"));
     if let Some(env) = env {
@@ -239,9 +211,7 @@ fn remote_command() {
 }
 
 fn venv_of(python: &str) -> Option<String> {
-    let p = cstr(python);
-    // SAFETY: a C string; the path handed over
-    unsafe { owned(ipynb_python_venv_of(p.as_ptr())) }
+    ip::venv_of(python.as_bytes()).map(text)
 }
 
 fn local_chosen() {
@@ -257,42 +227,32 @@ fn local_chosen() {
 
     let (python, envp) = local_python(ps(&t.sub), Some("/usr/bin/python3"));
     assert_eq!(python.as_deref(), Some("/usr/bin/python3"));
-    assert!(envp.0.is_null());
+    assert!(envp.0.is_none());
     let (python, _envp) = local_python(ps(&t.sub), Some("~/bin/python"));
-    // SAFETY: GLib's home folder
-    let home = unsafe { borrowed(glib::ffi::g_get_home_dir()) }.unwrap().to_string();
-    let expected = Path::new(&home).join("bin").join("python");
+    let expected = glib::home_dir().join("bin").join("python");
     assert_eq!(python.as_deref(), Some(ps(&expected)));
 }
 
 fn chosen_of(file: &Path, dir: &Path) -> Option<String> {
-    let (f, d) = (cstr(ps(file)), cstr(ps(dir)));
-    // SAFETY: C strings; the path handed over
-    unsafe { owned(ipynb_python_chosen(f.as_ptr(), d.as_ptr())) }
+    ip::chosen(ps(file).as_bytes(), ps(dir).as_bytes()).map(text)
 }
 
-fn choose(file: &Path, dir: &str, python: Option<&str>, error: Option<&mut *mut GError>) -> bool {
-    let (f, d, p) = (cstr(ps(file)), cstr(dir), opt_c(python));
-    // SAFETY: C strings or NULL; NULL or an error slot of ours
-    unsafe { ipynb_python_choose(f.as_ptr(), d.as_ptr(), ptr(&p), error.map_or(null_mut(), |e| (e as *mut *mut GError).cast())) != 0 }
+fn choose(file: &Path, dir: &str, python: Option<&str>) -> Result<(), Option<glib::Error>> {
+    ip::choose(ps(file).as_bytes(), dir.as_bytes(), python.map(str::as_bytes))
 }
 
 fn choices() {
     let t = Tree::new();
     let file = t.root.join("config").join("jupyter.ini");
     assert_eq!(chosen_of(&file, &t.sub), None);
-    assert!(choose(&file, ps(&t.repo), Some("/opt/py/bin/python"), None));
+    assert!(choose(&file, ps(&t.repo), Some("/opt/py/bin/python")).is_ok());
     assert_eq!(chosen_of(&file, &t.sub).as_deref(), Some("/opt/py/bin/python")); // from its parent
     assert_eq!(chosen_of(&file, &t.root), None);
-    assert!(choose(&file, ps(&t.sub), Some("/other/python"), None));
+    assert!(choose(&file, ps(&t.sub), Some("/other/python")).is_ok());
     assert_eq!(chosen_of(&file, &t.sub).as_deref(), Some("/other/python")); // the nearest
-    assert!(choose(&file, ps(&t.sub), None, None));
+    assert!(choose(&file, ps(&t.sub), None).is_ok());
     assert_eq!(chosen_of(&file, &t.sub).as_deref(), Some("/opt/py/bin/python"));
-    let mut error = null_mut();
-    assert!(!choose(&file, "/a[b]", Some("/x"), Some(&mut error)));
-    assert!(!error.is_null());
-    // SAFETY: the error of ours
-    unsafe { g_error_free(error) };
+    assert!(matches!(choose(&file, "/a[b]", Some("/x")), Err(Some(_))));
 }
 
 fn make_program(path: &Path) {
@@ -300,14 +260,7 @@ fn make_program(path: &Path) {
 }
 
 fn found_in(dir: &Path, home: Option<&Path>, path: Option<&str>) -> Vec<String> {
-    let (d, h, p) = (cstr(ps(dir)), opt_c(home.map(ps)), opt_c(path));
-    // SAFETY: C strings or NULL; the array handed over, unreffed
-    unsafe {
-        let a = ipynb_python_found(d.as_ptr(), ptr(&h), ptr(&p));
-        let out = (0..(*a).len as usize).map(|i| borrowed(*(*a).pdata.add(i) as *const c_char).unwrap().to_string()).collect();
-        glib::ffi::g_ptr_array_unref(a.cast());
-        out
-    }
+    ip::found(Some(ps(dir).as_bytes()), home.map(|h| ps(h).as_bytes()), path.map(str::as_bytes)).into_iter().map(text).collect()
 }
 
 fn found() {

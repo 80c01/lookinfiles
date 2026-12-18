@@ -1,8 +1,7 @@
 //! The Python of a notebook's Jupyter bridge (jupyter/ipynb_python.rs)
 
-use crate::glib::{self, cstr, strdup, GPtrArray, Gboolean};
-use std::ffi::{c_char, c_int, c_void, CString};
-use std::ptr::null_mut;
+use crate::glib::{self, Gboolean};
+use std::ffi::{c_char, c_int};
 
 /// Folders looked at from the notebook's up
 const MAX_LEVELS: usize = 64;
@@ -32,68 +31,31 @@ const TEST_IS_REGULAR: c_int = 1;
 const TEST_IS_DIR: c_int = 4;
 const TEST_IS_EXECUTABLE: c_int = 8;
 const TEST_EXISTS: c_int = 16;
-const KEY_FILE_KEEP_COMMENTS: c_int = gtk4::glib::ffi::G_KEY_FILE_KEEP_COMMENTS as c_int;
-use gtk4::glib::ffi::G_KEY_FILE_ERROR_INVALID_VALUE as KEY_FILE_ERROR_INVALID_VALUE;
 
-extern "C" {
-    fn g_build_filenamev(args: *mut *mut c_char) -> *mut c_char;
-    fn g_file_test(filename: *const c_char, test: c_int) -> Gboolean;
-    fn g_get_environ() -> *mut *mut c_char;
-    fn g_environ_getenv(envp: *mut *mut c_char, variable: *const c_char) -> *const c_char;
-    fn g_environ_setenv(envp: *mut *mut c_char, variable: *const c_char, value: *const c_char, overwrite: Gboolean) -> *mut *mut c_char;
-    fn g_environ_unsetenv(envp: *mut *mut c_char, variable: *const c_char) -> *mut *mut c_char;
-    fn g_find_program_in_path(program: *const c_char) -> *mut c_char;
-    fn g_utf8_collate_key_for_filename(s: *const c_char, len: isize) -> *mut c_char;
-    fn g_key_file_new() -> *mut c_void;
-    fn g_key_file_free(kf: *mut c_void);
-    fn g_key_file_load_from_file(kf: *mut c_void, file: *const c_char, flags: c_int, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_get_string(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> *mut c_char;
-    fn g_key_file_set_string(kf: *mut c_void, group: *const c_char, key: *const c_char, string: *const c_char);
-    fn g_key_file_remove_group(kf: *mut c_void, group: *const c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_save_to_file(kf: *mut c_void, filename: *const c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_mkdir_with_parents(pathname: *const c_char, mode: c_int) -> c_int;
-}
-
-fn c(s: &[u8]) -> CString {
-    CString::new(glib::until_nul(s)).unwrap_or_default()
-}
-
-/// A GLib string copied then freed
-///
-/// # Safety
-/// `p` is NULL or a C string from g_malloc.
-unsafe fn take(p: *mut c_char) -> Option<Vec<u8>> {
-    let v = cstr(p).map(<[u8]>::to_vec);
-    glib::g_free(p.cast());
-    v
-}
+/// An environment: its "NAME=value" strings
+pub type Environ = Vec<Vec<u8>>;
 
 /// g_build_filename() of the parts
 fn build(parts: &[&[u8]]) -> Vec<u8> {
-    let owned: Vec<CString> = parts.iter().map(|p| c(p)).collect();
-    let mut ptrs: Vec<*mut c_char> = owned.iter().map(|p| p.as_ptr() as *mut c_char).collect();
-    ptrs.push(null_mut());
-    // SAFETY: a NULL-terminated vector of C strings, only read
-    unsafe { take(g_build_filenamev(ptrs.as_mut_ptr())).unwrap_or_default() }
+    parts.iter().fold(Vec::new(), |path, part| glib::build_filename(&path, part))
 }
 
+/// g_file_test()
 fn file_test(path: &[u8], test: c_int) -> bool {
-    let p = c(path);
+    extern "C" {
+        fn g_file_test(filename: *const c_char, test: c_int) -> Gboolean;
+    }
+    let p = glib::cstring(path);
     // SAFETY: p is a C string
     unsafe { g_file_test(p.as_ptr(), test) != 0 }
 }
 
 fn canonical(path: &[u8]) -> Vec<u8> {
-    let p = c(path);
-    // SAFETY: p is a C string
-    unsafe { take(glib::g_canonicalize_filename(p.as_ptr(), std::ptr::null())).unwrap_or_default() }
+    glib::canonicalize_filename(path, None)
 }
 
 fn home_dir() -> Vec<u8> {
-    // SAFETY: a static string of GLib
-    unsafe { cstr(glib::g_get_home_dir()).unwrap_or_default().to_vec() }
+    glib::path_bytes(&gtk4::glib::home_dir()).into_owned()
 }
 
 pub fn venv_python(venv: &[u8]) -> Vec<u8> {
@@ -152,19 +114,53 @@ pub fn venv_has_jupyter(venv: &[u8]) -> bool {
     dir_names(&lib).iter().any(|name| name.starts_with(b"python") && has_jupyter_in(&build(&[&lib, name, b"site-packages"])))
 }
 
-/// envp (g_get_environ() when NULL, taken) with venv active
-///
-/// # Safety
-/// `envp` is NULL or a g_strfreev() vector.
-unsafe fn venv_environ(venv: &[u8], envp: *mut *mut c_char) -> *mut *mut c_char {
-    let mut envp = if envp.is_null() { g_get_environ() } else { envp };
+/// This process's environment (g_get_environ())
+pub fn environ() -> Environ {
+    gtk4::glib::environ().iter().map(|v| glib::path_bytes(std::path::Path::new(v)).into_owned()).collect()
+}
+
+/// The entry of envp for variable (as g_environ_getenv(): names are
+/// case-insensitive on Windows)
+fn environ_find(envp: &[Vec<u8>], variable: &[u8]) -> Option<usize> {
+    envp.iter().position(|e| {
+        e.len() > variable.len() && e[variable.len()] == b'=' && {
+            let name = &e[..variable.len()];
+            if cfg!(windows) { name.eq_ignore_ascii_case(variable) } else { name == variable }
+        }
+    })
+}
+
+/// g_environ_getenv()
+pub fn environ_getenv<'a>(envp: &'a [Vec<u8>], variable: &[u8]) -> Option<&'a [u8]> {
+    environ_find(envp, variable).map(|i| &envp[i][variable.len() + 1..])
+}
+
+/// g_environ_setenv(..., TRUE)
+pub fn environ_setenv(envp: &mut Environ, variable: &[u8], value: &[u8]) {
+    let entry = [variable, b"=", value].concat();
+    match environ_find(envp, variable) {
+        Some(i) => envp[i] = entry,
+        None => envp.push(entry),
+    }
+}
+
+/// g_environ_unsetenv()
+fn environ_unsetenv(envp: &mut Environ, variable: &[u8]) {
+    while let Some(i) = environ_find(envp, variable) {
+        envp.remove(i);
+    }
+}
+
+/// envp (this process's when None) with venv active
+pub fn venv_environ(venv: &[u8], envp: Option<Environ>) -> Environ {
+    let mut envp = envp.unwrap_or_else(environ);
     let bin = build(&[venv, VENV_BIN]);
-    let path = cstr(g_environ_getenv(envp, c"PATH".as_ptr())).unwrap_or_default();
+    let path = glib::until_nul(environ_getenv(&envp, b"PATH").unwrap_or_default());
     let new_path = if path.is_empty() { bin } else { [bin.as_slice(), SEARCHPATH_SEPARATOR, path].concat() };
-    let (venv, new_path) = (c(venv), c(&new_path));
-    envp = g_environ_setenv(envp, c"VIRTUAL_ENV".as_ptr(), venv.as_ptr(), 1);
-    envp = g_environ_setenv(envp, c"PATH".as_ptr(), new_path.as_ptr(), 1);
-    g_environ_unsetenv(envp, c"PYTHONHOME".as_ptr())
+    environ_setenv(&mut envp, b"VIRTUAL_ENV", glib::until_nul(venv));
+    environ_setenv(&mut envp, b"PATH", &new_path);
+    environ_unsetenv(&mut envp, b"PYTHONHOME");
+    envp
 }
 
 pub fn venv_of(python: &[u8]) -> Option<Vec<u8>> {
@@ -176,35 +172,29 @@ pub fn venv_of(python: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn find_program(name: &str) -> Option<Vec<u8>> {
-    let n = c(name.as_bytes());
-    // SAFETY: n is a C string
-    unsafe { take(g_find_program_in_path(n.as_ptr())) }
+    gtk4::glib::find_program_in_path(name).map(|p| glib::path_bytes(&p).into_owned())
 }
 
-/// The Python for a local notebook in dir and the environment to run it with
-///
-/// # Safety
-/// The environment returned is NULL or a g_strfreev() vector.
-unsafe fn local(dir: Option<&[u8]>, chosen: Option<&[u8]>) -> (Option<Vec<u8>>, *mut *mut c_char) {
+/// The Python for a local notebook in dir and the environment to run it
+/// with (None: this process's)
+pub fn local(dir: Option<&[u8]>, chosen: Option<&[u8]>) -> (Option<Vec<u8>>, Option<Environ>) {
     if let Some(chosen) = chosen.filter(|c| !c.is_empty()) {
         let python = match chosen.strip_prefix(b"~/") {
             Some(rest) => build(&[&home_dir(), rest]),
             None => chosen.to_vec(),
         };
-        let envp = venv_of(&python).map_or(null_mut(), |v| venv_environ(&v, null_mut()));
+        let envp = venv_of(&python).map(|v| venv_environ(&v, None));
         return (Some(python), envp);
     }
     let venv = dir.and_then(find_venv);
     if let Some(v) = venv.as_ref().filter(|v| venv_has_jupyter(v)) {
-        return (Some(venv_python(v)), venv_environ(v, null_mut()));
+        return (Some(venv_python(v)), Some(venv_environ(v, None)));
     }
-    let envp = match venv {
-        Some(v) => {
-            let (var, value) = (c(VENV_VAR.as_bytes()), c(&v));
-            g_environ_setenv(g_get_environ(), var.as_ptr(), value.as_ptr(), 1)
-        }
-        None => null_mut(),
-    };
+    let envp = venv.map(|v| {
+        let mut envp = environ();
+        environ_setenv(&mut envp, VENV_VAR.as_bytes(), glib::until_nul(&v));
+        envp
+    });
     (find_program("python3").or_else(|| find_program("python")), envp)
 }
 
@@ -219,9 +209,12 @@ fn add_found(out: &mut Vec<Vec<u8>>, python: Vec<u8>) {
 }
 
 fn collate_key(name: &[u8]) -> Vec<u8> {
-    let n = c(name);
-    // SAFETY: n is a C string
-    unsafe { take(g_utf8_collate_key_for_filename(n.as_ptr(), -1)).unwrap_or_default() }
+    extern "C" {
+        fn g_utf8_collate_key_for_filename(s: *const c_char, len: isize) -> *mut c_char;
+    }
+    let n = glib::cstring(name);
+    // SAFETY: n is a C string; GLib returns a new string
+    unsafe { glib::take(g_utf8_collate_key_for_filename(n.as_ptr(), -1)).unwrap_or_default() }
 }
 
 /// The Python of each folder of parent (sub/bin/name), newest first
@@ -317,82 +310,18 @@ pub fn remote_command(script: &[u8], dir: &[u8], chosen: Option<&[u8]>) -> Vec<u
     parts.concat()
 }
 
-fn dup(v: Option<Vec<u8>>) -> *mut c_char {
-    v.map_or(null_mut(), |v| strdup(&v))
-}
-
-/// # Safety
-/// `dir` is NULL or a C string.
-pub unsafe extern "C" fn ipynb_python_find_venv(dir: *const c_char) -> *mut c_char {
-    dup(cstr(dir).and_then(find_venv))
-}
-
-/// # Safety
-/// `venv` is a C string.
-pub unsafe extern "C" fn ipynb_python_venv_python(venv: *const c_char) -> *mut c_char {
-    strdup(&venv_python(cstr(venv).unwrap_or_default()))
-}
-
-/// # Safety
-/// `venv` is a C string.
-pub unsafe extern "C" fn ipynb_python_venv_has_jupyter(venv: *const c_char) -> Gboolean {
-    venv_has_jupyter(cstr(venv).unwrap_or_default()) as Gboolean
-}
-
-/// # Safety
-/// `venv` is a C string; `envp` is NULL or a g_strfreev() vector (taken).
-pub unsafe extern "C" fn ipynb_python_venv_environ(venv: *const c_char, envp: *mut *mut c_char) -> *mut *mut c_char {
-    venv_environ(cstr(venv).unwrap_or_default(), envp)
-}
-
-/// # Safety
-/// `python` is NULL or a C string.
-pub unsafe extern "C" fn ipynb_python_venv_of(python: *const c_char) -> *mut c_char {
-    dup(cstr(python).and_then(venv_of))
-}
-
-/// # Safety
-/// `dir` and `chosen` are NULL or C strings; `envp` is valid.
-pub unsafe extern "C" fn ipynb_python_local(dir: *const c_char, chosen: *const c_char, envp: *mut *mut *mut c_char) -> *mut c_char {
-    let (python, env) = local(cstr(dir), cstr(chosen));
-    *envp = env;
-    dup(python)
-}
-
-/// # Safety
-/// The arguments are NULL or C strings.
-pub unsafe extern "C" fn ipynb_python_found(dir: *const c_char, home: *const c_char, path: *const c_char) -> *mut GPtrArray {
-    let items: Vec<*mut c_char> = found(cstr(dir), cstr(home), cstr(path)).iter().map(|p| strdup(p)).collect();
-    glib::ptr_array_from(&items, glib::g_free)
-}
-
-/// # Safety
-/// The arguments are NULL or C strings.
-pub unsafe extern "C" fn ipynb_python_remote_command(script: *const c_char, dir: *const c_char, chosen: *const c_char) -> *mut c_char {
-    strdup(&remote_command(cstr(script).unwrap_or_default(), cstr(dir).unwrap_or_default(), cstr(chosen)))
-}
-
-unsafe fn load_choices(file: *const c_char) -> *mut c_void {
-    let kf = g_key_file_new();
-    g_key_file_load_from_file(kf, file, KEY_FILE_KEEP_COMMENTS, null_mut()); // missing: none
-    kf
-}
-
-/// # Safety
-/// `file` and `dir` are NULL or C strings.
-pub unsafe extern "C" fn ipynb_python_chosen(file: *const c_char, dir: *const c_char) -> *mut c_char {
-    let Some(dir) = cstr(dir).filter(|d| !d.is_empty()) else { return null_mut() };
-    if file.is_null() {
-        return null_mut();
+/// The Python chosen in file (a key file of folder groups) for dir or the
+/// nearest folder above it
+pub fn chosen(file: &[u8], dir: &[u8]) -> Option<Vec<u8>> {
+    if dir.is_empty() {
+        return None;
     }
     let kf = load_choices(file);
     let mut d = dir.to_vec();
-    let mut python = None;
     for _ in 0..MAX_LEVELS {
-        let group = c(&d);
-        python = take(g_key_file_get_string(kf, group.as_ptr(), KEY_PYTHON.as_ptr(), null_mut())).filter(|p| !p.is_empty());
+        let python = kf.string(&glib::cstring(&d), KEY_PYTHON).filter(|p| !p.is_empty());
         if python.is_some() {
-            break;
+            return python;
         }
         let up = glib::dirname(&d);
         let top = up == d || up == b".";
@@ -401,29 +330,27 @@ pub unsafe extern "C" fn ipynb_python_chosen(file: *const c_char, dir: *const c_
             break;
         }
     }
-    g_key_file_free(kf);
-    dup(python)
+    None
 }
 
-/// # Safety
-/// `file` is a C string; `dir` and `python` are NULL or C strings.
-pub unsafe extern "C" fn ipynb_python_choose(file: *const c_char, dir: *const c_char, python: *const c_char, error: *mut *mut c_void) -> Gboolean {
-    let d = cstr(dir).unwrap_or_default();
-    if d.is_empty() || d.iter().any(|ch| b"[]\n\r".contains(ch)) {
-        let msg = c(d);
-        g_set_error_literal(error, g_key_file_error_quark(), KEY_FILE_ERROR_INVALID_VALUE, msg.as_ptr());
-        return 0;
+fn load_choices(file: &[u8]) -> glib::KeyFile {
+    let kf = glib::KeyFile::new();
+    kf.load(&glib::cstring(file), glib::KEY_FILE_KEEP_COMMENTS); // missing: none
+    kf
+}
+
+/// Python (None or empty: the default) chosen in file for dir; GLib's
+/// error when it fails (None: no detail)
+pub fn choose(file: &[u8], dir: &[u8], python: Option<&[u8]>) -> Result<(), Option<gtk4::glib::Error>> {
+    let dir = glib::until_nul(dir);
+    if dir.is_empty() || dir.iter().any(|ch| b"[]\n\r".contains(ch)) {
+        return Err(Some(gtk4::glib::Error::new(gtk4::glib::KeyFileError::InvalidValue, &String::from_utf8_lossy(dir))));
     }
     let kf = load_choices(file);
-    if cstr(python).is_some_and(|p| !p.is_empty()) {
-        g_key_file_set_string(kf, dir, KEY_PYTHON.as_ptr(), python);
-    } else {
-        g_key_file_remove_group(kf, dir, null_mut());
+    let group = glib::cstring(dir);
+    match python.map(glib::until_nul).filter(|p| !p.is_empty()) {
+        Some(p) => kf.set_string(&group, KEY_PYTHON, &glib::cstring(p)),
+        None => kf.remove_group(&group),
     }
-    let folder = glib::g_path_get_dirname(file);
-    g_mkdir_with_parents(folder, 0o700);
-    glib::g_free(folder.cast());
-    let ok = g_key_file_save_to_file(kf, file, error);
-    g_key_file_free(kf);
-    ok
+    kf.save_to(&glib::cstring(file))
 }

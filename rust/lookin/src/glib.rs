@@ -773,6 +773,15 @@ impl KeyFile {
         unsafe { g_key_file_remove_key(self.0, group.as_ptr(), key.as_ptr(), std::ptr::null_mut()) };
     }
 
+    /// g_key_file_remove_group() (none: nothing)
+    pub fn remove_group(&self, group: &CStr) {
+        extern "C" {
+            fn g_key_file_remove_group(kf: *mut c_void, group: *const c_char, error: *mut *mut c_void) -> Gboolean;
+        }
+        // SAFETY: a C string
+        unsafe { g_key_file_remove_group(self.0, group.as_ptr(), std::ptr::null_mut()) };
+    }
+
     /// Creates the file's folder (0700), then g_key_file_save_to_file()
     ///
     /// # Safety
