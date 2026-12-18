@@ -26,9 +26,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// MD_OUT_OBJECT_CHAR (src/markup/md_out.h)
+/// MD_OUT_OBJECT_CHAR (markup/md_out.rs)
 const OBJ: &str = "\u{fffc}";
-// MdObjectKind (src/markup/md_out.h)
+// MdObjectKind (markup/md_out.rs)
 const MD_OBJECT_IMAGE: c_int = 0;
 const MD_OBJECT_GLYPH: c_int = 1;
 const MD_OBJECT_TABLE: c_int = 2;

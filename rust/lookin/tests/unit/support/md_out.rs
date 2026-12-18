@@ -1,4 +1,4 @@
-//! The output of the rich text parsers (src/markup/md_out.h) read by the
+//! The output of the rich text parsers (markup/md_out.rs) read by the
 //! suites: its text, spans and objects.
 
 use lookin::glib::array_items;

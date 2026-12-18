@@ -1,5 +1,5 @@
 //! What a repository holds: its files at HEAD counted by language
-//! (src/git/git_code_stats.h)
+//! (git/git_code_stats.rs)
 
 use crate::glib::{self, cstr, strdup, Gboolean, GHashTable, GPtrArray};
 use std::cmp::Ordering;

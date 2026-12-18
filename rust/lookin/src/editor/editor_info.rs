@@ -1,5 +1,5 @@
 //! What the bar of an editor tab tells about its file
-//! (src/editor/editor_info.h): git branch, relative path, language, code
+//! (editor/editor_info.rs): git branch, relative path, language, code
 //! navigation backend, diagnostics. Each mode (editor_modes) shows it in
 //! its own style.
 

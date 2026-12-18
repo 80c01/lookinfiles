@@ -144,7 +144,7 @@ fn limit_and_clear() {
 
 fn same_panels() {
     // SAFETY: two layouts of the case, freed at the end; their fields set
-    // through the mirror of layout_store.h
+    // through the mirror of layout_store.rs
     unsafe {
         let a = layout_store_builtin_default();
         let b = saved_layout_copy(a);

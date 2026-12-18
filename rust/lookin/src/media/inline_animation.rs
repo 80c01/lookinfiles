@@ -1,5 +1,5 @@
 //! The pictures of a rendered document (Markdown, HTML, Org...): animated
-//! GIF and WebP files play in place (see src/media/inline_animation.h).
+//! GIF and WebP files play in place (see media/inline_animation.rs).
 
 use crate::media::animation::{animation_frames_free, animation_frames_load, lookin_animation_new, AnimationFrames};
 use crate::media::image_utils::{fit_image_expect_animation, fit_image_new, fit_image_set_animation,

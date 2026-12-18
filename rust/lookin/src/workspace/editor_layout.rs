@@ -1,5 +1,5 @@
 //! The shape of the dedicated editor panel in saved layouts (see
-//! src/workspace/editor_layout.h): its splits, their sizes, which panes
+//! workspace/editor_layout.rs): its splits, their sizes, which panes
 //! hold files and the terminal tabs of each pane, without the files
 //! themselves; and the exact arrangement of the editor tabs, put back after
 //! a layout preview or a history step.
@@ -214,7 +214,7 @@ unsafe fn capture_tools_widget(app: *mut AppData, w: *mut GtkWidget, pane: &mut 
     }
 }
 
-/// Where the tool pages are, as layout_store.h tool_tabs text. Caller frees.
+/// Where the tool pages are, as layout_store.rs tool_tabs text. Caller frees.
 ///
 /// # Safety
 /// `app` NULL or the application's data.

@@ -1,4 +1,4 @@
-//! X.509 certificates and keys for the preview (src/formats/cert_view.h)
+//! X.509 certificates and keys for the preview (formats/cert_view.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::{ntr, tr};

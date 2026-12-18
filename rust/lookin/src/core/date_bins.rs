@@ -1,4 +1,4 @@
-//! Calendar groups of dates for a histogram (src/core/date_bins.h)
+//! Calendar groups of dates for a histogram (core/date_bins.rs)
 
 use crate::glib::{self, DateTime};
 use std::ffi::{c_char, c_int};

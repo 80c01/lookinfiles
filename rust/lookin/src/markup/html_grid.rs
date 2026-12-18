@@ -1,4 +1,4 @@
-//! HTML tables as grids (src/markup/html_grid.h)
+//! HTML tables as grids (markup/html_grid.rs)
 
 use crate::gettext::ntr;
 use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};

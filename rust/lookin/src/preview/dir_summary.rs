@@ -1,5 +1,5 @@
 //! Overview of one directory level for the directory preview
-//! (src/preview/dir_summary.h)
+//! (preview/dir_summary.rs)
 
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstr, Gboolean, GArray, GHashTable, GHashTableIter};

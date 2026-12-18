@@ -11,7 +11,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// LogLevel, LOG_VIEW_MAX_LINES (src/formats/log_view.h)
+// LogLevel, LOG_VIEW_MAX_LINES (formats/log_view.rs)
 const LOG_LEVEL_NONE: i32 = 0;
 const LOG_LEVEL_DEBUG: i32 = 1;
 const LOG_LEVEL_INFO: i32 = 2;

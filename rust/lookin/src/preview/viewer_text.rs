@@ -1,4 +1,4 @@
-//! The file preview of the viewer (src/preview/viewer.h, load_file_content):
+//! The file preview of the viewer (preview/viewer.rs, load_file_content):
 //! the file is read in a worker thread (one read serves the detection of
 //! its kind and its text), its structured preview, rendered document or
 //! text built there, and the result put in the preview on the interface
@@ -68,7 +68,7 @@ extern "C" {
     fn g_printerr(format: *const c_char, ...);
 }
 
-/// The text encodings named here (static strings, as text_encoding.h's)
+/// The text encodings named here (static strings, as text_encoding.rs's)
 const UTF8: &CStr = c"UTF-8";
 const UTF8_BOM: &CStr = c"UTF-8 BOM";
 

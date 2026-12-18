@@ -1,5 +1,5 @@
 //! Dunnet text adventure (Ron Schnell, 1992) for the Emacs *dungeon* buffer
-//! (src/games/dunnet.h): rooms, objects, the VAX's Unix shell, FTP and
+//! (games/dunnet.rs): rooms, objects, the VAX's Unix shell, FTP and
 //! rlogin, the museum PC's DOS prompt and the endgame.
 
 use crate::glib::{self, Gboolean};
@@ -766,7 +766,7 @@ fn command(d: &mut DunnetState, line: &[u8]) -> Vec<u8> {
     }
 }
 
-// ---- C interface (src/games/dunnet.h) ----
+// ---- C interface (games/dunnet.rs) ----
 
 pub extern "C" fn dunnet_new() -> *mut DunnetState {
     Box::into_raw(Box::new(DunnetState::new()))

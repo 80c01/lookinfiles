@@ -1,4 +1,4 @@
-//! Where the user has been (src/explorer/nav_history.h): the folders each
+//! Where the user has been (explorer/nav_history.rs): the folders each
 //! workspace's explorer showed (back / forward), and the recent folders and
 //! files of every session (recent.ini, Alt+R, quick open).
 

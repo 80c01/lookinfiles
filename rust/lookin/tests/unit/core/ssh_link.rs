@@ -461,7 +461,7 @@ mod t {
         teardown(srv, &tmp);
     }
 
-    /// SftpEntry of src/core/sftp_client.h (its Rust fields are crate-private)
+    /// SftpEntry of core/sftp_client.rs (its Rust fields are crate-private)
     #[repr(C)]
     struct Entry {
         name: *mut c_char,

@@ -36,7 +36,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// IpynbCellType of src/jupyter/ipynb_doc.h
+// IpynbCellType of jupyter/ipynb_doc.rs
 use lookin::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN};
 
 thread_local! {

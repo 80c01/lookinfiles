@@ -1,4 +1,4 @@
-//! The command palette (src/chrome/command_palette.h, Ctrl+Shift+P, as in
+//! The command palette (chrome/command_palette.rs, Ctrl+Shift+P, as in
 //! VS Code): an AppDialog listing the commands of the application and of
 //! the current editor tab with their keys, filtered as you type
 //! (fuzzy_match), the last ones run first; Enter runs the one selected.

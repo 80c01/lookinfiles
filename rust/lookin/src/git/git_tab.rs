@@ -1,4 +1,4 @@
-//! The Git tab of the preview panel (src/git/git_tab.h): its five views
+//! The Git tab of the preview panel (git/git_tab.rs): its five views
 //! (Changes, History, Statistics, Repository, Stashes & Tags) behind linked
 //! toggle buttons (v: the next one), on the repository of the current
 //! folder; hidden outside a repository and in the Bookmarks, Notes and

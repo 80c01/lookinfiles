@@ -1,4 +1,4 @@
-//! Helpers of the audio and subtitle track menus (src/media/media_tracks.h)
+//! Helpers of the audio and subtitle track menus (media/media_tracks.rs)
 
 use crate::gettext::tr;
 use crate::glib::{self, cstr, strdup};

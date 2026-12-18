@@ -1,5 +1,5 @@
 //! Folding of the structured previews that record fold points
-//! (src/preview/preview_folding.h; PreviewDoc.folds: JSON objects and
+//! (preview/preview_folding.rs; PreviewDoc.folds: JSON objects and
 //! arrays...). The fold state is kept per file for the session; Tab folds or
 //! opens the block at the cursor (the enclosing one from a line of values),
 //! Shift+Tab cycles the level: the outer members only, two levels,

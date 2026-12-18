@@ -1,6 +1,6 @@
-//! The bytes of a file for a preview, local or remote (src/preview/preview_source.h):
+//! The bytes of a file for a preview, local or remote (preview/preview_source.rs):
 //! read on a worker thread, from the disk or over SFTP for the file of a
-//! remote machine (vfs.h). No AppData, no widgets.
+//! remote machine (vfs.rs). No AppData, no widgets.
 
 use crate::core::vfs::{vfs_is_remote, vfs_read, vfs_stat, VfsEntry};
 use crate::core::vfs_cache::{vfs_cache_copy, vfs_cache_trim};
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn preview_source_close(src: *mut PreviewSource) {
     }
 }
 
-/// For image_file_set_func() (image_utils.h): the file to decode for a
+/// For image_file_set_func() (image_utils.rs): the file to decode for a
 /// picture of a document; a remote machine's picture is copied (up to 16 MB)
 /// off the main thread only, and none on it. Caller frees.
 pub unsafe extern "C" fn preview_source_image_file(path: *const c_char) -> *mut c_char {

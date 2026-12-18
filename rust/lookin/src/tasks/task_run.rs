@@ -1,4 +1,4 @@
-//! Build and test tasks run from the keyboard (src/tasks/task_run.h): F7
+//! Build and test tasks run from the keyboard (tasks/task_run.rs): F7
 //! runs the task chosen last in the project of the focused editor tab, else
 //! of the explorer's folder (at first its default one), Shift+F7 chooses one
 //! in a list, Ctrl+F7 stops it. The output is read as it comes, its messages

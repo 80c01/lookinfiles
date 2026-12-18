@@ -1,4 +1,4 @@
-//! The process list of the System Monitor tab (src/sysmon/sysmon_procs.h):
+//! The process list of the System Monitor tab (sysmon/sysmon_procs.rs):
 //! a GtkColumnView (name, PID, user, CPU %, memory, threads, state) sorted
 //! by a click on a column header, by CPU at first, filtered by the words of
 //! a search field. Read only: the rows are kept from one update to the next

@@ -1,5 +1,5 @@
 //! Fuzzy matching of file paths for quick open, a small dynamic programming
-//! alignment in the spirit of fzy (src/search/fuzzy_match.h)
+//! alignment in the spirit of fzy (search/fuzzy_match.rs)
 
 use crate::glib::{cstr, g_malloc};
 use std::ffi::{c_char, c_int};

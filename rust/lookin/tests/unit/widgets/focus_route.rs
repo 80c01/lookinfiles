@@ -39,7 +39,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// NavAction, NavPrefix (nav_keys.h)
+// NavAction, NavPrefix (nav_keys.rs)
 const NAV_DOWN: c_int = 3;
 use lookin::explorer::nav_keys::{NAV_PANEL_NEXT, NAV_PANEL_PREV, NAV_PREFIX_NONE, NAV_TAB_CLOSE,
                                  NAV_TAB_NEXT};

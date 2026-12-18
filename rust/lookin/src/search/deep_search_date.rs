@@ -1,4 +1,4 @@
-//! Date picker popover of the Deep Search form (src/search/deep_search_date.h):
+//! Date picker popover of the Deep Search form (search/deep_search_date.rs):
 //! a GtkCalendar popover next to a date entry; picking a day writes
 //! YYYY-MM-DD into the entry, and the button below clears it.
 //!

@@ -1,4 +1,4 @@
-//! Note types of the notes view (src/notes/note_types.h)
+//! Note types of the notes view (notes/note_types.rs)
 
 use crate::glib::{cstr, Gboolean};
 use std::ffi::{c_char, c_int, CStr};

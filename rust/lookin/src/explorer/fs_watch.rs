@@ -1,4 +1,4 @@
-//! Filesystem watching (src/explorer/fs_watch.h): GFileMonitors on expanded
+//! Filesystem watching (explorer/fs_watch.rs): GFileMonitors on expanded
 //! directories, the previewed file and the .git directory, with a debounced
 //! refresh (schedule_refresh()). Reports changes through app_events only;
 //! knows neither the tree nor the viewer. A remote machine's folders and

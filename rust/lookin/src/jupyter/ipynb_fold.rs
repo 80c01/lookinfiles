@@ -1,4 +1,4 @@
-//! Folding in the Jupyter notebook tab (see ipynb_tab_private.h): the
+//! Folding in the Jupyter notebook tab (see ipynb_tab_private.rs): the
 //! sections under the Markdown headings, and the outputs of the code cells.
 //! What is folded is kept in the cells' metadata as JupyterLab keeps it
 //! (ipynb_doc_cell_flag()), so it is saved with the notebook.

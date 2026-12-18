@@ -1,4 +1,4 @@
-//! System statistics of Linux from /proc (src/core/sysstat.h): the parsers
+//! System statistics of Linux from /proc (core/sysstat.rs): the parsers
 //! of the /proc files, the readers of a /proc root, a whole snapshot and
 //! the rates between two of them. The numbers are read by GLib's
 //! g_ascii_strto*() on the C strings, as the C did.

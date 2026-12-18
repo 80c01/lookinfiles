@@ -1,4 +1,4 @@
-//! JSON pretty-printing for the preview (src/formats/json_view.h)
+//! JSON pretty-printing for the preview (formats/json_view.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
 use crate::formats::data_tree::{self as dt, DataTreeNode};

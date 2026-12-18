@@ -1,4 +1,4 @@
-//! Rich Text Format (.rtf) converted to simple HTML (src/office/rtf.h)
+//! Rich Text Format (.rtf) converted to simple HTML (office/rtf.rs)
 
 use crate::gettext::tr;
 use crate::glib::{self, cstring, strdup};

@@ -1,5 +1,5 @@
 //! The notes on disk: notebooks, notes, trash and the notes.xml manifest
-//! (src/notes/notes_store.h)
+//! (notes/notes_store.rs)
 
 use crate::glib::{self, cstr, cstring, Gboolean, GMarkupParser};
 use crate::notes::note_types::{note_type_from_filename, note_type_from_str, note_type_has_note_ext, note_type_to_str};

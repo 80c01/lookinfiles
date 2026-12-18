@@ -1,5 +1,5 @@
 //! Statistics of a disk usage scan grouped for display
-//! (src/core/disk_stats.h): file kinds from the extensions, the largest
+//! (core/disk_stats.rs): file kinds from the extensions, the largest
 //! extensions, the names of the age and size groups, percentages.
 
 use super::disk_scan::{disk_size_bounds, DiskStats, DiskTally};

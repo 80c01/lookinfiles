@@ -30,7 +30,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// PathKind (src/core/path_kind.h), SidebarView (src/core/app_types.h)
+// PathKind (core/path_kind.rs), SidebarView (core/app_types.rs)
 use lookin::core::path_kind::PATH_KIND_UNKNOWN;
 use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 

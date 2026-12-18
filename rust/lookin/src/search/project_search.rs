@@ -1,10 +1,10 @@
-//! Search in files (src/search/project_search.h), Ctrl+Shift+F: asks for a
+//! Search in files (search/project_search.rs), Ctrl+Shift+F: asks for a
 //! text (the selection of the current editor tab, else the last search) and
 //! the options of text_search, the files to include / exclude (path_globs)
 //! or the ignored ones, all kept for the next search of the workspace, then
 //! searches every file of the project (its git repository, else the
 //! explorer's directory) in a worker thread. The results go to the Search
-//! tab (code_refs.h).
+//! tab (code_refs.rs).
 //!
 //! Written on the C API of GTK, as the C was.
 
@@ -41,11 +41,11 @@ const RESPONSE_SEARCH: c_int = 1;
 use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 // TextSearchStop
 use crate::search::text_search::{TEXT_SEARCH_MAX_BYTES_HIT, TEXT_SEARCH_MAX_RESULTS_HIT};
-// text_search.h, code_index.h
+// text_search.rs, code_index.rs
 use crate::search::text_search::{TEXT_SEARCH_MAX_BYTES, TEXT_SEARCH_MAX_FILES, TEXT_SEARCH_MAX_FILE_BYTES,
                                  TEXT_SEARCH_MAX_RESULTS};
 
-/// TextSearchOptions of text_search.h
+/// TextSearchOptions of text_search.rs
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct TextSearchOptions {
@@ -55,7 +55,7 @@ struct TextSearchOptions {
     fuzzy: Gboolean,
 }
 
-/// TextSearchStats of text_search.h
+/// TextSearchStats of text_search.rs
 #[repr(C)]
 #[derive(Default)]
 struct TextSearchStats {
@@ -65,7 +65,7 @@ struct TextSearchStats {
     too_complex: u32,
 }
 
-/// The fields of a CodeReference (code_index.h) read here
+/// The fields of a CodeReference (code_index.rs) read here
 #[repr(C)]
 struct Ref {
     path: *mut c_char,
@@ -75,7 +75,7 @@ struct Ref {
     text: *mut c_char,
 }
 
-/// SearchArea of app_types.h: a folder searched in its own way (the notes)
+/// SearchArea of app_types.rs: a folder searched in its own way (the notes)
 #[repr(C)]
 pub struct SearchArea {
     pub exclude: *const c_char,

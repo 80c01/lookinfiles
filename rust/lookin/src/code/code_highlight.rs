@@ -1,4 +1,4 @@
-//! Occurrences of the identifier at the cursor (src/code/code_highlight.h,
+//! Occurrences of the identifier at the cursor (code/code_highlight.rs,
 //! docs/code-nav.md): 250 ms after the cursor stops on an identifier, its
 //! other places in the file are marked (tag "code-occurrence"); a ready
 //! server giving documentHighlightProvider says which ones, otherwise (or
@@ -31,7 +31,7 @@ const HIGHLIGHT_MAX_CHARS: c_int = 2 * 1024 * 1024;
 const HIGHLIGHT_TAG: &CStr = c"code-occurrence";
 const PROVIDER: &CStr = c"documentHighlightProvider";
 
-/// LspHighlight (lsp_highlight.h)
+/// LspHighlight (lsp_highlight.rs)
 #[repr(C)]
 struct LspHighlight {
     line: c_int,

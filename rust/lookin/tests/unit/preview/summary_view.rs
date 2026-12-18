@@ -28,7 +28,7 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-// PreviewSummaryKind (src/preview/preview_summary.h)
+// PreviewSummaryKind (preview/preview_summary.rs)
 const PREVIEW_SUMMARY_TITLE: c_int = 0;
 const PREVIEW_SUMMARY_FIELD: c_int = 1;
 const PREVIEW_SUMMARY_HEADING: c_int = 2;

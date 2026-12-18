@@ -1,4 +1,4 @@
-//! What the libgit2 readers share (src/git/git_lib.h): libgit2 set up once,
+//! What the libgit2 readers share (git/git_lib.rs): libgit2 set up once,
 //! a work tree opened, a patch printed as git prints it, short ids and
 //! git's default date format.
 

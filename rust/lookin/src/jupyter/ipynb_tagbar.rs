@@ -1,6 +1,6 @@
-//! The tagbar of a Jupyter notebook tab (see ipynb_tab_private.h): the
-//! headings of its Markdown cells (ipynb_outline.h) beside the cells, in the
-//! widget of the editor tagbar (outline_pane.h) and with its width. It
+//! The tagbar of a Jupyter notebook tab (see ipynb_tab_private.rs): the
+//! headings of its Markdown cells (ipynb_outline.rs) beside the cells, in the
+//! widget of the editor tagbar (outline_pane.rs) and with its width. It
 //! follows the current cell, is read again after a pause in the changes, and
 //! a click or Enter scrolls to the heading's cell and focuses it.
 //!

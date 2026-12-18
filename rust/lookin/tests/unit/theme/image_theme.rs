@@ -15,7 +15,7 @@ pub const SUITE: Suite = Suite {
 /// PAL_COUNT (src/theme/palette.h)
 const PAL_COUNT: usize = ROLES.len();
 
-/// ImageTheme as src/theme/image_theme.h declares it (the Rust keeps its
+/// ImageTheme as theme/image_theme.rs declares it (the Rust keeps its
 /// fields to the crate)
 #[repr(C)]
 struct ImageTheme {

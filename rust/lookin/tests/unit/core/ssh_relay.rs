@@ -54,7 +54,7 @@ mod t {
     // SshLinkAskKind (src/core/ssh_link.h)
     const SSH_LINK_ASK_CONFIRM: c_int = 1;
     const SSH_LINK_ASK_NOTICE: c_int = 2;
-    // SshArgvFlags (src/core/ssh_session.h)
+    // SshArgvFlags (core/ssh_session.rs)
     const SSH_ARGV_TTY: c_int = 1 << 0;
     const SSH_ARGV_NO_MUX: c_int = 1 << 2;
     // GSubprocessFlags (gio/gioenums.h)

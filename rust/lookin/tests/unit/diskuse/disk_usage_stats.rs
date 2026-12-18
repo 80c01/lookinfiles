@@ -35,11 +35,11 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// DiskAge, DiskSizeGroup (disk_scan.h)
+// DiskAge, DiskSizeGroup (disk_scan.rs)
 const DISK_AGE_DAY: c_int = 0;
 const DISK_SIZE_EMPTY: c_int = 0;
 const DISK_SIZE_1M: c_int = 5;
-// GitFilterMode (git_filter.h)
+// GitFilterMode (git_filter.rs)
 use lookin::git::git_filter::{GIT_FILTER_IGNORED, GIT_FILTER_NONE, GIT_FILTER_REPO};
 
 thread_local! {

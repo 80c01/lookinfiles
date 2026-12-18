@@ -115,7 +115,7 @@ fn project_files(root: &str, lang: c_int, truncated: Option<&mut c_int>) -> *mut
 }
 
 fn find(q: &CodeQuery, files: *mut GPtrArray) -> *mut GPtrArray {
-    // SAFETY: a CodeQuery (the layout of code_index.h) and a file list
+    // SAFETY: a CodeQuery (the layout of code_index.rs) and a file list
     unsafe { code_index_find((q as *const CodeQuery).cast(), files, null_mut(), null_mut()) }
 }
 

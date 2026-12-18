@@ -1,5 +1,5 @@
 //! Bounded back / forward history stack for workspace layouts, and the
-//! layout comparison (src/workspace/layout_history_stack.h)
+//! layout comparison (workspace/layout_history_stack.rs)
 
 use crate::glib::{cstr, Gboolean, GDestroyNotify};
 use crate::workspace::layout_store::{term_layout_free, term_layout_parse, SavedLayout, TermLayoutNode};

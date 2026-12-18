@@ -29,7 +29,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// Constants of src/core/disk_scan.h
+// Constants of core/disk_scan.rs
 const DISK_SCAN_DIR_FILES: u64 = 20;
 const DISK_AGE_DAY: usize = 0;
 const DISK_SIZE_EMPTY: usize = 0;
@@ -40,7 +40,7 @@ const DISK_FILTER_KEEP: c_int = 0;
 const DISK_FILTER_SKIP: c_int = 1;
 const DISK_FILTER_ALL: c_int = 2;
 
-/// DiskExtension of src/core/disk_stats.h (crate-private in Rust)
+/// DiskExtension of core/disk_stats.rs (crate-private in Rust)
 #[repr(C)]
 struct DiskExtension {
     ext: *const c_char,

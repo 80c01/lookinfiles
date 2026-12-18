@@ -1,4 +1,4 @@
-//! Remote files over SFTP on a thread of their own (src/core/vfs.h): the
+//! Remote files over SFTP on a thread of their own (core/vfs.rs): the
 //! mounts, the thread and its jobs, listing, stat, reading, commands and
 //! the writes.
 
@@ -43,11 +43,11 @@ use crate::core::sftp_proto::{SFTP_ATTR_ACMODTIME, SFTP_ATTR_SIZE};
 
 type SourceFunc = unsafe extern "C" fn(*mut c_void) -> Gboolean;
 
-/// SshTarget (ssh_target.h), SftpAttrs (sftp_proto.h)
+/// SshTarget (ssh_target.h), SftpAttrs (sftp_proto.rs)
 pub use crate::core::ssh_session::SshTarget;
 use crate::core::sftp_proto::SftpAttrs;
 
-/// SftpEntry (sftp_client.h)
+/// SftpEntry (sftp_client.rs)
 #[repr(C)]
 struct SftpEntry {
     name: *mut c_char,

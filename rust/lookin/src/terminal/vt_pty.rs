@@ -1,4 +1,4 @@
-//! Pseudo-terminal of the built-in terminal (src/terminal/vt_pty.h): a POSIX
+//! Pseudo-terminal of the built-in terminal (terminal/vt_pty.rs): a POSIX
 //! pty whose master is read in the main loop, or on Windows a pseudo
 //! console (ConPTY) read by a thread.
 

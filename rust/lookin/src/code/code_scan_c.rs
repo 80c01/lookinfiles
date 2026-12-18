@@ -1,5 +1,5 @@
 //! Symbol scanner for the C family (C, C++, Java, C#)
-//! (src/code/code_scan_c.h): a state machine over comments, string
+//! (code/code_scan_c.rs): a state machine over comments, string
 //! literals, preprocessor lines, braces and statements, without a real
 //! parser. Only the first branch of #if / #else is read.
 

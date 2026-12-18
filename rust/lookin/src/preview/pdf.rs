@@ -1,4 +1,4 @@
-//! PDF preview (src/preview/pdf.h): the pages of a PDF (PostScript and DVI
+//! PDF preview (preview/pdf.rs): the pages of a PDF (PostScript and DVI
 //! through their PDF conversion) rendered by poppler in a worker thread
 //! (pdf_worker.rs) and shown in the preview's text view as pictures under
 //! page badges, a few first then the next ones as they come; or their
@@ -48,7 +48,7 @@ mod with_poppler {
     const FIRST_RENDER_PAGES: c_int = 3;
     /// Pages rendered by each next task: they show as they come
     const NEXT_RENDER_PAGES: c_int = 3;
-    /// FONT_SCALE_TITLE, FONT_SCALE_SMALL (fonts.h)
+    /// FONT_SCALE_TITLE, FONT_SCALE_SMALL (fonts.rs)
     const FONT_SCALE_TITLE: f64 = 1.2;
     const FONT_SCALE_SMALL: f64 = 0.85;
     /// PANGO_WEIGHT_BOLD

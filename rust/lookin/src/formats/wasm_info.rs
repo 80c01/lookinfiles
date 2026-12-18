@@ -1,4 +1,4 @@
-//! WebAssembly (.wasm) binary parser and preview (src/formats/wasm_info.h)
+//! WebAssembly (.wasm) binary parser and preview (formats/wasm_info.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc, STYLE_PLAIN};
 use crate::gettext::{ntr, tr};

@@ -1,4 +1,4 @@
-//! Symbol scanners of the built-in code index (src/code/code_scan.h)
+//! Symbol scanners of the built-in code index (code/code_scan.rs)
 
 use crate::glib::{self, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_void};

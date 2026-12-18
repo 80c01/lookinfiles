@@ -1,5 +1,5 @@
 //! Maildir and MH mail folders in the directory preview (see
-//! src/mail/mail_dir.h): a table of the newest messages instead of the
+//! mail/mail_dir.rs): a table of the newest messages instead of the
 //! plain listing.
 
 use crate::gettext::{ntr, tr};
@@ -18,7 +18,7 @@ const MAIL_DIR_NONE: c_int = 0;
 const MAIL_DIR_MAILDIR: c_int = 1;
 const MAIL_DIR_MH: c_int = 2;
 
-/// The beginning of MailMessage (src/mail/mail_message.h)
+/// The beginning of MailMessage (mail/mail_message.rs)
 #[repr(C)]
 struct MailMessage {
     from: *mut c_char,

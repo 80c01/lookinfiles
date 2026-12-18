@@ -1,4 +1,4 @@
-//! Remote commands on libssh exec channels (src/core/ssh_link_exec.h): no
+//! Remote commands on libssh exec channels (core/ssh_link_exec.rs): no
 //! ssh program started, no login of its own. stdin is written and stdout and
 //! stderr read together, in a main context of the call's own.
 

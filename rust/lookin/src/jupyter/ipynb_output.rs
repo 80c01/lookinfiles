@@ -1,4 +1,4 @@
-//! The outputs of a notebook's code cells (src/jupyter/ipynb_output.h): the
+//! The outputs of a notebook's code cells (jupyter/ipynb_output.rs): the
 //! widget showing an output (ipynb_doc_cell_outputs()): text or an error,
 //! an image, a formula, HTML (its tables as grids of cells, as JupyterLab
 //! shows a DataFrame, the rest rendered as rich text) or Markdown. Wide
@@ -32,11 +32,11 @@ const CELL_MAX_CHARS: std::ffi::c_long = 60; // a longer cell is cut (whole in i
 
 use crate::theme::fonts::FONT_UI;
 
-// IpynbOutputKind (ipynb_doc.h)
+// IpynbOutputKind (ipynb_doc.rs)
 use crate::jupyter::ipynb_doc::{IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE,
                                 IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH, IPYNB_OUTPUT_TEXT};
 
-/// IpynbOutput (ipynb_doc.h): field for field
+/// IpynbOutput (ipynb_doc.rs): field for field
 #[repr(C)]
 pub struct IpynbOutput {
     pub kind: c_int,

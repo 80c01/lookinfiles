@@ -28,7 +28,7 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-// SshArgvFlags and SshTransport of src/core/ssh_session.h
+// SshArgvFlags and SshTransport of core/ssh_session.rs
 const SSH_ARGV_TTY: c_int = 1 << 0;
 const SSH_ARGV_MASTER: c_int = 1 << 1;
 const SSH_ARGV_NO_MUX: c_int = 1 << 2;

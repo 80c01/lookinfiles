@@ -1,4 +1,4 @@
-//! Themes in the running application (src/chrome/themes.h): switching,
+//! Themes in the running application (chrome/themes.rs): switching,
 //! zoom, the theme file edited in a tab, and the Appearance page of the
 //! Preferences dialog. Theme files: theme_store.
 //!
@@ -437,7 +437,7 @@ pub unsafe extern "C" fn themes_on_files_changed(app: *mut AppData) {
 // The Appearance page of the Preferences dialog
 // ---------------------------------------------------------------------------
 
-/// ThemesPage (opaque in themes.h)
+/// ThemesPage (opaque in themes.rs)
 pub struct ThemesPage {
     app: *mut AppData,
     dialog: *mut c_void,

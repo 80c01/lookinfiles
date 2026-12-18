@@ -1,4 +1,4 @@
-//! Explorer file actions on the files view (src/explorer/file_actions.h):
+//! Explorer file actions on the files view (explorer/file_actions.rs):
 //! new file / new folder (a / Shift+A), rename (F2 / r) and move to trash
 //! (d / Delete), with their dialogs. Each runs its dialog and the
 //! filesystem change, then returns the path to select (or NULL).

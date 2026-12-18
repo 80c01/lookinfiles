@@ -1,6 +1,6 @@
 //! The workspace edits of language servers (rename, code actions,
 //! workspace/applyEdit) and the text edits of formatting
-//! (src/code/code_edits.h): an open tab's buffer is changed (one undo
+//! (code/code_edits.rs): an open tab's buffer is changed (one undo
 //! step), a file not open is rewritten on a worker thread (vfs: remote
 //! files too).
 

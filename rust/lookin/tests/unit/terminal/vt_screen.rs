@@ -34,7 +34,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/terminal/vt_screen.h
+// terminal/vt_screen.rs
 const VT_COLOR_DEFAULT: u32 = 0;
 const fn vt_color_indexed(i: u32) -> u32 {
     0x01000000 | i
@@ -46,7 +46,7 @@ use lookin::terminal::vt_screen::{VT_ATTR_BOLD, VT_ATTR_INVERSE, VT_ATTR_WIDE_TA
                                   VT_MODE_ALT_SCREEN, VT_MODE_APP_CURSOR, VT_MODE_BRACKETED_PASTE,
                                   VT_MODE_CURSOR_HIDDEN, VT_MODE_FOCUS_EVENTS};
 
-/// VtCell of src/terminal/vt_screen.h (the Rust keeps its fields private)
+/// VtCell of terminal/vt_screen.rs (the Rust keeps its fields private)
 #[repr(C)]
 struct VtCell {
     ch: u32, // 0: blank

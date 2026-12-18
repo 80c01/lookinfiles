@@ -34,13 +34,13 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/formats/json_view.h, src/preview/preview_doc.h
+// formats/json_view.rs, preview/preview_doc.rs
 const JSON_VIEW_MAX_LINES: usize = 10000;
 const JSON_VALUE_OBJECT: c_int = 0;
 const JSON_VALUE_ARRAY: c_int = 1;
 const PREVIEW_STYLE_KEYWORD: c_int = 14;
 
-/// JsonViewInfo of src/formats/json_view.h
+/// JsonViewInfo of formats/json_view.rs
 #[repr(C)]
 #[derive(Default)]
 struct JsonViewInfo {

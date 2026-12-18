@@ -1,4 +1,4 @@
-//! Document properties of OLE2 compound files (see src/office/ole_props.h):
+//! Document properties of OLE2 compound files (see office/ole_props.rs):
 //! the SummaryInformation and DocumentSummaryInformation property sets,
 //! with their code page; the summary card of the old Office previews.
 

@@ -1,4 +1,4 @@
-//! The PDF of LaTeX documents in the preview (src/latex/latex_build.h)
+//! The PDF of LaTeX documents in the preview (latex/latex_build.rs)
 //!
 //! Written on the C API of GLib and GIO, as the C was.
 

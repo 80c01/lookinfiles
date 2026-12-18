@@ -1,4 +1,4 @@
-//! Output of the rich text parsers (src/markup/md_out.h): the structures
+//! Output of the rich text parsers (markup/md_out.rs): the structures
 //! stay those of the header, read by md_show.c and the parsers in C
 
 use crate::glib::{self, cstr, g_string_append_len, g_string_free, g_string_new, GArray, GPtrArray, GString, Gboolean};

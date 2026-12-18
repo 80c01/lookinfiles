@@ -5,7 +5,7 @@
 use lookin::code::code_tags::CodeTagsIndex;
 use std::ffi::{c_char, c_int, c_uint};
 
-// CodeLang (src/code/code_symbol.h)
+// CodeLang (code/code_symbol.rs)
 pub use lookin::code::code_symbol::{CODE_LANG_C, CODE_LANG_NONE};
 pub const CODE_LANG_CPP: c_int = 2;
 pub const CODE_LANG_JAVA: c_int = 3;
@@ -20,7 +20,7 @@ pub const CODE_LANG_RUBY: c_int = 11;
 pub const CODE_LANG_MAKE: c_int = 12;
 pub const CODE_LANG_LATEX: c_int = 26;
 
-// CodeSymbolKind (src/code/code_symbol.h)
+// CodeSymbolKind (code/code_symbol.rs)
 pub const CODE_SYM_FUNCTION: c_int = 0;
 pub const CODE_SYM_METHOD: c_int = 1;
 pub const CODE_SYM_MACRO: c_int = 2;
@@ -42,7 +42,7 @@ pub const fn kind_bit(kind: c_int) -> c_uint {
     1 << kind
 }
 
-/// CodeSymbol (src/code/code_symbol.h)
+/// CodeSymbol (code/code_symbol.rs)
 #[repr(C)]
 pub struct CodeSymbol {
     pub name: *mut c_char,
@@ -54,14 +54,14 @@ pub struct CodeSymbol {
     pub signature: *mut c_char,
 }
 
-/// CodeMatch (src/code/code_index.h)
+/// CodeMatch (code/code_index.rs)
 #[repr(C)]
 pub struct CodeMatch {
     pub path: *mut c_char,
     pub symbol: *mut CodeSymbol,
 }
 
-/// CodeQuery (src/code/code_index.h)
+/// CodeQuery (code/code_index.rs)
 #[repr(C)]
 pub struct CodeQuery {
     pub name: *const c_char,
@@ -72,7 +72,7 @@ pub struct CodeQuery {
     pub tags: *mut CodeTagsIndex,
 }
 
-/// CodeTagsHit (src/code/code_tags.h)
+/// CodeTagsHit (code/code_tags.rs)
 #[repr(C)]
 pub struct CodeTagsHit {
     pub path: *mut c_char,

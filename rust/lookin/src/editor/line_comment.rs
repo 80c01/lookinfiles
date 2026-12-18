@@ -1,5 +1,5 @@
 //! Comments of source files for the editor's comment toggle
-//! (src/editor/line_comment.h)
+//! (editor/line_comment.rs)
 
 use crate::glib::{self, cstr, strdup, Gboolean};
 use std::ffi::{c_char, CStr};

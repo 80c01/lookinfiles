@@ -27,11 +27,11 @@ pub const SUITE: Suite = Suite {
 };
 
 use lookin::search::text_search::{TEXT_SEARCH_MAX_FILE_BYTES, TEXT_SEARCH_MAX_RESULTS};
-// TextSearchStop (src/search/text_search.h)
+// TextSearchStop (search/text_search.rs)
 const TEXT_SEARCH_DONE: c_int = 0;
 use lookin::search::text_search::{TEXT_SEARCH_MAX_BYTES_HIT, TEXT_SEARCH_MAX_RESULTS_HIT};
 
-/// TextFileMatch (src/search/text_search.h; the Rust struct keeps its
+/// TextFileMatch (search/text_search.rs; the Rust struct keeps its
 /// fields private)
 #[repr(C)]
 struct FileMatch {

@@ -1,6 +1,6 @@
-//! Symbols of the current file (src/code/code_symbols.h, docs/code-nav.md):
+//! Symbols of the current file (code/code_symbols.rs, docs/code-nav.md):
 //! an AppDialog listing the functions, types, fields... of the editor tab,
-//! or the headings of a Markdown file (code_outline.h), with a filter
+//! or the headings of a Markdown file (code_outline.rs), with a filter
 //! entry. Enter, a double click or "Go To" jumps there (remembered in the
 //! code navigation history).
 //!

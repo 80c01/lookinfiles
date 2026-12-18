@@ -15,7 +15,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// GitRefKind (git_refs.h)
+// GitRefKind (git_refs.rs)
 use lookin::git::git_refs::{GIT_REF_BRANCH, GIT_REF_HEAD, GIT_REF_REMOTE, GIT_REF_TAG};
 
 // libgit2 (git2.h); a git_oid in a buffer large enough for any hash

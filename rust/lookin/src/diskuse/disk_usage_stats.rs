@@ -1,4 +1,4 @@
-//! The statistics of the Disk Usage tab (src/diskuse/disk_usage_stats.h),
+//! The statistics of the Disk Usage tab (diskuse/disk_usage_stats.rs),
 //! beside its breakdown: an overview (sizes, counts, links, empty entries,
 //! deepest folder, oldest and newest change), the room by kind of file, by
 //! age and by extension, each with a bar, the files by size (a histogram of
@@ -50,7 +50,7 @@ const KIND_COUNT: usize = 8;
 // GitFilterMode
 use crate::git::git_filter::{GIT_FILTER_IGNORED, GIT_FILTER_NONE, GIT_FILTER_REPO};
 
-/// DiskExtension of disk_stats.h
+/// DiskExtension of disk_stats.rs
 #[repr(C)]
 struct DiskExtension {
     ext: *const c_char,
@@ -624,7 +624,7 @@ unsafe extern "C" fn stats_free(data: *mut c_void) {
 
 /// The panel in its scrolled window; reveal(data, path): a largest file
 /// clicked; filter(data, mode): count the files of mode only; search: a
-/// group of files clicked (disk_usage_charts.h)
+/// group of files clicked (disk_usage_charts.rs)
 ///
 /// # Safety
 /// The functions take `data`.

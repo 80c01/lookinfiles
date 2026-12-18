@@ -21,7 +21,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// NavStyle, NavPrefix, NavAction, NavSearchKey (src/explorer/nav_keys.h)
+// NavStyle, NavPrefix, NavAction, NavSearchKey (explorer/nav_keys.rs)
 use lookin::explorer::nav_keys::{NAV_PREFIX_NONE, NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 const NAV_PREFIX_G: c_int = 1;
 const NAV_PREFIX_Z: c_int = 2;

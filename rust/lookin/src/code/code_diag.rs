@@ -1,4 +1,4 @@
-//! The diagnostics of the files (src/code/code_diag.h, docs/code-nav.md):
+//! The diagnostics of the files (code/code_diag.rs, docs/code-nav.md):
 //! those a language server (code_intel) or the built-in checker
 //! (code_lint) publishes for an open file, and those of the last build or
 //! test task, with byte columns. Underlined in the open tabs (text tags

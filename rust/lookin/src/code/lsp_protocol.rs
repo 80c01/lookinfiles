@@ -1,4 +1,4 @@
-//! Language Server Protocol messages (src/code/lsp_protocol.h): framing,
+//! Language Server Protocol messages (code/lsp_protocol.rs): framing,
 //! JSON writing, parameters, incoming messages and positions; the results
 //! are parsed in lsp_protocol_parse.rs. Structures that C reads are
 //! repr(C) mirrors allocated with g_malloc0 (C callers and other modules

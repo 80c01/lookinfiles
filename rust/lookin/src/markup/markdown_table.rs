@@ -1,4 +1,4 @@
-//! Markdown tables for the Markdown renderer (src/markup/markdown_table.h):
+//! Markdown tables for the Markdown renderer (markup/markdown_table.rs):
 //! a row split into cells, and the table as a grid widget anchored in the
 //! text view (VS Code look; a table wider than the text scrolls
 //! horizontally in its own frame) or, without a view, as a text table with

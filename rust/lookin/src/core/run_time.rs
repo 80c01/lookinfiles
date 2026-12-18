@@ -1,4 +1,4 @@
-//! The time a run took (src/core/run_time.h)
+//! The time a run took (core/run_time.rs)
 
 use crate::glib;
 use std::ffi::c_char;

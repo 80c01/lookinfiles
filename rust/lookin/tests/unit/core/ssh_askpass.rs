@@ -17,7 +17,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/core/ssh_askpass.h
+// core/ssh_askpass.rs
 const SSH_ASKPASS_ENV: &str = "LOOKINFILES_ASKPASS";
 
 struct Ask {

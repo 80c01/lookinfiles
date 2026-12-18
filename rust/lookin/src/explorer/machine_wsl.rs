@@ -1,5 +1,5 @@
 //! The WSL distributions of this computer in the Machines view
-//! (src/explorer/machine_wsl.h, Windows): a WSL row below the local
+//! (explorer/machine_wsl.rs, Windows): a WSL row below the local
 //! machine (none when no distribution is installed, and on other systems),
 //! listed with wsl.exe on a worker thread the first time and again on F5;
 //! opening a distribution's files, a terminal in it, stopping it.

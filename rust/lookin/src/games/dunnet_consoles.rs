@@ -1,4 +1,4 @@
-//! The consoles of Dunnet (src/games/dunnet.h): the Unix shell, FTP and
+//! The consoles of Dunnet (games/dunnet.rs): the Unix shell, FTP and
 //! rlogin of the VAX 'pokey', and the DOS prompt of the museum PC.
 
 use super::world::*;

@@ -1,4 +1,4 @@
-//! Notebook and bookmark folder icons (src/notes/notebook_icons.h)
+//! Notebook and bookmark folder icons (notes/notebook_icons.rs)
 
 use std::ffi::{c_char, CStr};
 

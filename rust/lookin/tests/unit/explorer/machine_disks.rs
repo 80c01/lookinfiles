@@ -56,10 +56,10 @@ pub const SUITE: Suite = Suite {
 };
 
 const PREFIX: &str = "mdtest-";
-// Row types (explorer/machine_disks.h)
+// Row types (explorer/machine_disks.rs)
 const MACHINE_DISKS_ROW: &str = "remote_disks";
 const MACHINE_HINT_ROW: &str = "remote_hint";
-// SidebarView (core/app_types.h)
+// SidebarView (core/app_types.rs)
 use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 
 /// The rest of the right pane, not there. reload_directory() forgets the

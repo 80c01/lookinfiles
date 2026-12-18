@@ -1,4 +1,4 @@
-//! Top bar (src/chrome/topbar.h): folder history arrows, clickable path
+//! Top bar (chrome/topbar.rs): folder history arrows, clickable path
 //! breadcrumbs, the app_notice() message, the clock and the timers, the CPU
 //! chart (System Monitor tab), the global mode pill, the layout history
 //! arrows and the panel / Help pills (Help: user guide on click, cheat sheet
@@ -68,7 +68,7 @@ struct TopBar {
     term_btn: *mut Widget,
     help_btn: *mut Widget,
     sysmon_btn: *mut Widget, // CPU chart: the System Monitor tab
-    clock: *mut Widget,      // clock and timers (clock_pill.h)
+    clock: *mut Widget,      // clock and timers (clock_pill.rs)
     split_btn: *mut Widget,  // action button of the preview notebook: dedicated editor panel
     swap_btn: *mut Widget,   // next to it: swap the preview and the editor panel
 }
@@ -560,7 +560,7 @@ unsafe fn mode_button_new(app: *mut AppData) -> *mut Widget {
     btn
 }
 
-/// A breadcrumb: its label, its folder, the icon before the label (icons.h)
+/// A breadcrumb: its label, its folder, the icon before the label (icons.rs)
 struct Seg {
     label: *mut c_char,
     full_path: *mut c_char,

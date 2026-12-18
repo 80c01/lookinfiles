@@ -33,12 +33,12 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// PPTX_MAX_DRAWN of src/office/pptx.h
+/// PPTX_MAX_DRAWN of office/pptx.rs
 const PPTX_MAX_DRAWN: c_uint = 20;
-/// PREVIEW_DOC_IMAGE_CHAR of src/preview/preview_doc.h
+/// PREVIEW_DOC_IMAGE_CHAR of preview/preview_doc.rs
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 
-// src/office/pptx_shapes_private.h
+// office/pptx_shapes.rs
 const MAX_LEVELS: usize = 9;
 const C_DK1: usize = 0;
 const C_DK2: usize = 2;
@@ -47,7 +47,7 @@ const C_ACCENT2: usize = 5;
 const C_COUNT: usize = 12;
 const LS_LINE: c_uint = 1 << 16;
 
-/// PptxTheme of src/office/pptx_shapes_private.h
+/// PptxTheme of office/pptx_shapes.rs
 #[repr(C)]
 struct PptxTheme {
     colors: [u32; C_COUNT],
@@ -55,7 +55,7 @@ struct PptxTheme {
     minor: *mut c_char,
 }
 
-/// LevelStyle of src/office/pptx_shapes_private.h
+/// LevelStyle of office/pptx_shapes.rs
 #[repr(C)]
 struct LevelStyle {
     set: c_uint,
@@ -79,14 +79,14 @@ struct LevelStyle {
     line: f64,
 }
 
-/// RawRun of src/office/pptx_shapes_private.h
+/// RawRun of office/pptx_shapes.rs
 #[repr(C)]
 struct RawRun {
     text: *mut c_char,
     rpr: LevelStyle,
 }
 
-/// RawPara of src/office/pptx_shapes_private.h
+/// RawPara of office/pptx_shapes.rs
 #[repr(C)]
 struct RawPara {
     lvl: c_int,
@@ -95,7 +95,7 @@ struct RawPara {
     runs: *mut GPtrArray,
 }
 
-/// BodyProps of src/office/pptx_shapes_private.h
+/// BodyProps of office/pptx_shapes.rs
 #[repr(C)]
 struct BodyProps {
     set: c_uint,
@@ -108,7 +108,7 @@ struct BodyProps {
     font_scale: f64,
 }
 
-/// RawCell of src/office/pptx_shapes_private.h
+/// RawCell of office/pptx_shapes.rs
 #[repr(C)]
 struct RawCell {
     paras: *mut GPtrArray,
@@ -119,7 +119,7 @@ struct RawCell {
     anchor: c_int,
 }
 
-/// PShape of src/office/pptx_shapes_private.h
+/// PShape of office/pptx_shapes.rs
 #[repr(C)]
 struct PShape {
     shape: *mut SlideShape,
@@ -145,7 +145,7 @@ struct PShape {
     label: *const c_char,
 }
 
-/// PptxTree of src/office/pptx_shapes_private.h
+/// PptxTree of office/pptx_shapes.rs
 #[repr(C)]
 struct PptxTree {
     shapes: *mut GPtrArray,

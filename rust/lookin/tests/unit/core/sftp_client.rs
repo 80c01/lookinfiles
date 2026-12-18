@@ -40,7 +40,7 @@ use gtk4::gio::ffi::G_IO_ERROR_CLOSED;
 use gtk4::gio::ffi::G_IO_ERROR_CANCELLED;
 use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED;
 
-/// SftpEntry of src/core/sftp_client.h (its Rust fields are crate-private)
+/// SftpEntry of core/sftp_client.rs (its Rust fields are crate-private)
 #[repr(C)]
 struct Entry {
     name: *mut c_char,

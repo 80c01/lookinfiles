@@ -17,7 +17,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/core/sftp_proto.h
+// core/sftp_proto.rs
 use lookin::core::sftp_proto::{SFTP_EOF, SFTP_FAILURE, SFTP_NO_SUCH_FILE, SFTP_OPEN};
 const SFTP_CONNECTION_LOST: u32 = 7;
 use lookin::core::sftp_proto::{SFTP_ATTR_PERMISSIONS, SFTP_ATTR_SIZE};
@@ -33,7 +33,7 @@ extern "C" {
     fn g_io_error_quark() -> u32;
 }
 
-/// SftpReader of src/core/sftp_proto.h (its Rust fields are crate-private)
+/// SftpReader of core/sftp_proto.rs (its Rust fields are crate-private)
 #[repr(C)]
 struct Reader {
     p: *const u8,

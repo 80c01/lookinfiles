@@ -26,7 +26,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// IpynbOutputKind of src/jupyter/ipynb_doc.h
+// IpynbOutputKind of jupyter/ipynb_doc.rs
 use lookin::jupyter::ipynb_doc::{IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE,
                                  IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH, IPYNB_OUTPUT_TEXT};
 

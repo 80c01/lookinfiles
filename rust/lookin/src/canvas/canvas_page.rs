@@ -1,4 +1,4 @@
-//! Core of the Canvas page (src/canvas/canvas_page_private.h): focus,
+//! Core of the Canvas page (canvas/canvas_page_private.rs): focus,
 //! selection, undo history, saving, new blocks, the tool.
 //!
 //! Written on the C API of GTK, as the C was.

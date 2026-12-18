@@ -1,4 +1,4 @@
-//! One language server process (src/code/lsp_client.h): GSubprocess pipes
+//! One language server process (code/lsp_client.rs): GSubprocess pipes
 //! read and written asynchronously with GIO on the thread-default main
 //! context, messages of lsp_protocol.
 

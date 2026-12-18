@@ -1,7 +1,7 @@
 //! The editor tabs of a workspace saved with the session and reopened at
-//! the same place (src/editor/editor_session.h): notebooks, splits and
+//! the same place (editor/editor_session.rs): notebooks, splits and
 //! their sizes, current pages, view last focused (text format:
-//! tab_tree.h). Browser tabs are kept too, by their address (an entry of
+//! tab_tree.rs). Browser tabs are kept too, by their address (an entry of
 //! files with a scheme), reopened without WebKit history. Other pages that
 //! name their file (editor_page_set_file(): Jupyter notebooks, videos) are
 //! kept by that file.
@@ -293,7 +293,7 @@ pub unsafe extern "C" fn editor_session_set_page_hook(hook: EditorSessionPageHoo
     PAGE_HOOK = hook;
 }
 
-/// The directory of a Canvas note (canvas_doc.h: "<title>.canvas/")
+/// The directory of a Canvas note (canvas_doc.rs: "<title>.canvas/")
 unsafe fn is_canvas_dir(path: *const c_char) -> bool {
     glib::g_str_has_suffix(path, c".canvas".as_ptr()) != 0 && glib::g_file_test(path, glib::G_FILE_TEST_IS_DIR) != 0
 }

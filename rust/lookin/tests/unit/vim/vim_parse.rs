@@ -19,7 +19,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// VimParseStatus of src/vim/vim_parse.h
+// VimParseStatus of vim/vim_parse.rs
 const VIM_PARSE_INCOMPLETE: c_int = 0;
 const VIM_PARSE_INVALID: c_int = 1;
 const VIM_PARSE_DONE: c_int = 2;

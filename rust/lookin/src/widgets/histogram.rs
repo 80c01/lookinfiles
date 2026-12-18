@@ -1,4 +1,4 @@
-//! A bar chart of files in a few groups (src/widgets/histogram.h): two
+//! A bar chart of files in a few groups (widgets/histogram.rs): two
 //! bars per group (the number of files and the room they take, each series
 //! scaled to its largest group), a legend, a short label under each group
 //! (some left out when they do not fit), the group under the pointer lit,
@@ -40,7 +40,7 @@ extern "C" {
     fn pango_cairo_show_layout(cr: *mut c_void, layout: *mut c_void);
 }
 
-/// HistogramBin of histogram.h
+/// HistogramBin of histogram.rs
 #[repr(C)]
 pub struct HistogramBin {
     pub label: *const c_char,

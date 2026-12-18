@@ -20,7 +20,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/widgets/split_ratio.h
+// widgets/split_ratio.rs
 const SPLIT_RATIO_COUNT: c_int = 3;
 const SPLIT_SHARES_EVEN: c_int = 0;
 const SPLIT_SHARES_SIDE: c_int = 1;

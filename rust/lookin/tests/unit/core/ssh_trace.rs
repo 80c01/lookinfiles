@@ -61,7 +61,7 @@ mod imp {
         }
     }
 
-    /// ssh_trace() of ssh_trace.h (a static inline wrapper of the C)
+    /// ssh_trace() of ssh_trace.rs (a static inline wrapper of the C)
     fn ssh_trace(text: &str) {
         if ssh_trace_enabled() == 0 {
             return;

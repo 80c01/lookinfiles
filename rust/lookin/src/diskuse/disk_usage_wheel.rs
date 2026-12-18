@@ -1,4 +1,4 @@
-//! The wheel of the Disk Usage tab (a sunburst, src/diskuse/disk_usage_wheel.h),
+//! The wheel of the Disk Usage tab (a sunburst, diskuse/disk_usage_wheel.rs),
 //! one of the views under its breakdown: the folder shown in the hole at the
 //! centre (name and size), what it holds in rings around it, each entry an
 //! arc of its share of its folder, a few levels deep (the slimmest arcs left

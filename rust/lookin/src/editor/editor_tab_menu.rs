@@ -1,4 +1,4 @@
-//! The tab menus of the editor (src/editor/editor_private.h, editor.h): the
+//! The tab menus of the editor (editor/editor.rs, editor.rs): the
 //! menu of an editor tab (moves, mode, view toggles, splits, file and
 //! compare items, Close Tab), the clicks of its label, and the menu of a
 //! movable page (moves, Close Tab, an item of the page).

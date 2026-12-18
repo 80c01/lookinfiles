@@ -1,5 +1,5 @@
 //! Decoding ahead the images next to the previewed one
-//! (src/preview/image_prefetch.h): while an image is previewed, the images
+//! (preview/image_prefetch.rs): while an image is previewed, the images
 //! next to it in the explorer (the two below, the one above) are decoded
 //! ahead, so moving to them with the arrow keys shows them at once.
 //! Animated GIFs and archive entries are not.

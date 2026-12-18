@@ -1,4 +1,4 @@
-//! Editor notebooks (src/editor/editor.h): the notebook tree of the
+//! Editor notebooks (editor/editor.rs): the notebook tree of the
 //! dedicated panel, moving, splitting and dropping editor tabs and movable
 //! pages.
 
@@ -22,11 +22,11 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
-// PaneZone (pane_geometry.h)
+// PaneZone (pane_geometry.rs)
 use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT,
                                     PANE_ZONE_TOP};
 
-// PaneDirection (pane_geometry.h)
+// PaneDirection (pane_geometry.rs)
 use crate::widgets::pane_geometry::{PANE_DIR_DOWN, PANE_DIR_LEFT, PANE_DIR_RIGHT, PANE_DIR_UP};
 
 const MOVABLE_PAGE_KEY: &CStr = c"editor-movable-page";
@@ -34,7 +34,7 @@ const PAGE_FILE_KEY: &CStr = c"editor-page-file";
 const PAGE_LAYOUT_KEY: &CStr = c"editor-page-layout-key";
 const APP_KEY: &CStr = c"app";
 
-/// A hook run on each new editor notebook (editor.h)
+/// A hook run on each new editor notebook (editor.rs)
 pub type EditorNotebookHook = Option<unsafe extern "C" fn(app: *mut AppData, nb: *mut GtkNotebook)>;
 
 static mut NOTEBOOK_HOOK: EditorNotebookHook = None;
@@ -1079,7 +1079,7 @@ pub unsafe extern "C" fn editor_remove_page(app: *mut AppData, child: *mut GtkWi
     minimap_update_visibility(app);
 }
 
-/// A tab dragged with the mouse was dropped on target (see tab_drop.h)
+/// A tab dragged with the mouse was dropped on target (see tab_drop.rs)
 unsafe extern "C" fn on_tab_dropped(target: *mut GtkNotebook, child: *mut GtkWidget, zone: c_int, index: c_int,
                                     data: *mut c_void) {
     let app: *mut AppData = data.cast();

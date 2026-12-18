@@ -1,4 +1,4 @@
-//! Per-workspace layout history (see src/workspace/layout_history.h): back
+//! Per-workspace layout history (see workspace/layout_history.rs): back
 //! / forward beside the top-bar layout button (Alt+Shift+Left / Right).
 //! Records panel visibility, orientation, swaps, split sizes,
 //! editor/terminal splits, tab pane moves and tagbar changes once settled;

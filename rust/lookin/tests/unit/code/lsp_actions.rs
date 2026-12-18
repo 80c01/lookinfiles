@@ -17,10 +17,10 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// LspSeverity (src/code/lsp_protocol.h)
+// LspSeverity (code/lsp_protocol.rs)
 use lookin::code::lsp_protocol::LSP_SEVERITY_WARNING;
 
-/// LspCodeAction (src/code/lsp_actions.h)
+/// LspCodeAction (code/lsp_actions.rs)
 #[repr(C)]
 struct CodeAction {
     title: *mut c_char,

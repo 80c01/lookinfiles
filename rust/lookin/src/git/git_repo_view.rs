@@ -1,4 +1,4 @@
-//! The Repository view of the Git tab (src/git/git_repo_view.h): the
+//! The Repository view of the Git tab (git/git_repo_view.rs): the
 //! identity commits are made with (and the level it comes from), the
 //! remotes, the local branches with their upstream and how far ahead or
 //! behind, and the whole configuration with a filter and the level of each

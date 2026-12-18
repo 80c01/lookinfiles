@@ -1,4 +1,4 @@
-//! XML parts of ZIP-based documents (src/formats/zip_xml.h)
+//! XML parts of ZIP-based documents (formats/zip_xml.rs)
 
 use crate::glib::{self, cstr, cstring, g_markup_parse_context_end_parse, g_markup_parse_context_free, g_markup_parse_context_new, g_markup_parse_context_parse, Gboolean, GHashTable, GMarkupParser};
 use std::ffi::{c_char, c_int, c_void};

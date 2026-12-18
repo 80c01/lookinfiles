@@ -1,5 +1,5 @@
 //! Python compiled bytecode (.pyc, .pyo) parser and preview builder
-//! (src/formats/pyc_info.h)
+//! (formats/pyc_info.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::tr;

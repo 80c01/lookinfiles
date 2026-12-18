@@ -17,7 +17,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/git/git_graph_cell.h
+// git/git_graph_cell.rs
 const GIT_GRAPH_CELL_MAX_LANES: u32 = 12;
 
 fn init() {

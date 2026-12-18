@@ -1,5 +1,5 @@
 //! file_kind_detect(): the kind of a file from its name and its first bytes
-//! (see src/core/file_types.h)
+//! (see core/file_types.rs)
 
 use super::*;
 

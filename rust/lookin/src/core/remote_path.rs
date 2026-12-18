@@ -1,5 +1,5 @@
 //! Paths of connected remote machines as "<machine>:<remote path>"
-//! (src/core/remote_path.h): the map functions are pure, the others look
+//! (core/remote_path.rs): the map functions are pure, the others look
 //! at the connected machines of app.
 
 use crate::core::app_events::app_notice;

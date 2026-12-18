@@ -14,7 +14,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// CodeReference (src/code/code_index.h)
+/// CodeReference (code/code_index.rs)
 #[repr(C)]
 struct CodeReference {
     path: *mut c_char,

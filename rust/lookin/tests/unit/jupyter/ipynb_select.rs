@@ -35,7 +35,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// IpynbCellType of src/jupyter/ipynb_doc.h
+// IpynbCellType of jupyter/ipynb_doc.rs
 use lookin::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN};
 
 const CTRL_SHIFT: gd::GdkModifierType = gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK;

@@ -1,5 +1,5 @@
 //! The diff of a commit or of a changed file in a text buffer
-//! (src/git/git_diff_text.h): cut to its first lines when huge, then laid
+//! (git/git_diff_text.rs): cut to its first lines when huge, then laid
 //! out line by line in the colours of the diff preview.
 //!
 //! Written on the C API of GTK, as the C was.

@@ -20,7 +20,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// GitChartKind (src/git/git_stats_charts.h)
+// GitChartKind (git/git_stats_charts.rs)
 use lookin::git::git_stats_charts::{GIT_CHART_CALENDAR, GIT_CHART_MONTHS, GIT_CHART_PUNCH};
 
 fn init() {

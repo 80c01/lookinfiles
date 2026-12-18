@@ -1,4 +1,4 @@
-//! Explorer panel header (src/chrome/sidebar.h): view switcher buttons
+//! Explorer panel header (chrome/sidebar.rs): view switcher buttons
 //! (files, bookmarks, notes, remote, games) and per-view action toolbars.
 //!
 //! Written on the C API of GTK, as the C was.

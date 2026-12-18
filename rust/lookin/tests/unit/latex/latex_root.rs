@@ -12,7 +12,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// LatexEngine (src/latex/latex_root.h)
+// LatexEngine (latex/latex_root.rs)
 const LATEX_ENGINE_PDFLATEX: c_int = 0;
 const LATEX_ENGINE_XELATEX: c_int = 1;
 const LATEX_ENGINE_LUALATEX: c_int = 2;

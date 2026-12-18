@@ -1,5 +1,5 @@
 //! task_run: finding the project's tasks (on a worker thread), then F7,
-//! Shift+F7, Ctrl+F7, Run Again and the other entry points of src/tasks/task_run.h
+//! Shift+F7, Ctrl+F7, Run Again and the other entry points of tasks/task_run.rs
 
 use super::*;
 

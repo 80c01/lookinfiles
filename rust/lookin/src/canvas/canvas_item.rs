@@ -1,4 +1,4 @@
-//! A block of the Canvas page (src/canvas/canvas_item.h): its frame on
+//! A block of the Canvas page (canvas/canvas_item.rs): its frame on
 //! the page's surface (grip, resize handles) around a text view, a picture,
 //! a shape (with its label) or a table; its document block back.
 //!

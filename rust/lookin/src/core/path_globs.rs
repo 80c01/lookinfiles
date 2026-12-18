@@ -1,4 +1,4 @@
-//! Path patterns separated by commas, as in .gitignore (src/core/path_globs.h)
+//! Path patterns separated by commas, as in .gitignore (core/path_globs.rs)
 
 use crate::glib::{cstr, Gboolean};
 use std::ffi::c_char;

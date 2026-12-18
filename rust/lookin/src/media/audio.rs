@@ -1,4 +1,4 @@
-//! Audio preview (see src/media/audio.h): a card with the file's icon or
+//! Audio preview (see media/audio.rs): a card with the file's icon or
 //! cover art, its title and tags, a metadata line and GTK's media controls
 //! over the session's media_player stream; in the raw view, the file's
 //! details and a hex dump of its header.

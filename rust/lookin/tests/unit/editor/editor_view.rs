@@ -53,7 +53,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/core/app_types.h
+// core/app_types.rs
 use lookin::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, TEXT_SCROLLBAR_CLEARANCE};
 
 #[cfg(have_gsv)]

@@ -1,4 +1,4 @@
-//! Tool bar of the Canvas page (src/canvas/canvas_toolbar.h): a floating
+//! Tool bar of the Canvas page (canvas/canvas_toolbar.rs): a floating
 //! row of tool icons (select, shapes, pencil, text, table, eraser) and a
 //! menu (snap to grid, export).
 //!

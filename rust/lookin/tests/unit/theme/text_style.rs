@@ -22,7 +22,7 @@ const CASES: &[(&str, fn())] = &[("view", view), ("code_file", code_file)];
 
 pub const SUITE: Suite = Suite { name: "text_style", display: true, cases: CASES, init: Some(init), fini: Some(fini), ..Suite::BASE };
 
-// PREVIEW_TEXT_PADDING_X / _Y and TEXT_SCROLLBAR_CLEARANCE (src/core/app_types.h)
+// PREVIEW_TEXT_PADDING_X / _Y and TEXT_SCROLLBAR_CLEARANCE (core/app_types.rs)
 use lookin::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, TEXT_SCROLLBAR_CLEARANCE};
 #[cfg(have_gsv)]
 use std::ffi::c_int;

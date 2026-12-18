@@ -1,7 +1,7 @@
 //! One shared non-blocking libssh connection per remote machine
 //! (src/core/ssh_link.h): a thread of its own with its own GMainContext,
 //! libssh in non-blocking mode polled through a level-triggered source on
-//! its socket (ssh_watch.h). This file: the registry, the socket watch, the
+//! its socket (ssh_watch.rs). This file: the registry, the socket watch, the
 //! prompts and ready report, the teardown, keep-alive and channel pumping,
 //! the lifecycle; ssh_link_auth.rs: connecting, the host key check and the
 //! authentication; ssh_link_open.rs: opening channels.
@@ -117,7 +117,7 @@ extern "C" {
     pub(crate) fn ssh_key_free(key: *mut c_void);
 }
 
-/// Write a trace line (ssh_trace.h) when tracing is on
+/// Write a trace line (ssh_trace.rs) when tracing is on
 pub(crate) fn trace(text: &str) {
     // SAFETY: plain calls with a C string
     unsafe {
@@ -412,7 +412,7 @@ pub extern "C" fn ssh_link_set_keepalive_ms(interval_ms: c_uint) {
 }
 
 // ---------------------------------------------------------------------------
-// Socket polling (non-blocking, level-triggered: ssh_watch.h)
+// Socket polling (non-blocking, level-triggered: ssh_watch.rs)
 // ---------------------------------------------------------------------------
 
 pub(crate) unsafe fn clear_source(src: *mut *mut c_void) {

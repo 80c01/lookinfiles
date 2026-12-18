@@ -1,5 +1,5 @@
 //! File type detection, by name and by content (magic numbers) (see
-//! src/core/file_types.h). The only I/O is file_kind_of_path().
+//! core/file_types.rs). The only I/O is file_kind_of_path().
 
 use crate::gettext::tr_static;
 use crate::glib::{self, cstr, is_space, Gboolean};

@@ -1,4 +1,4 @@
-//! EXIF photo details (src/media/exif.h)
+//! EXIF photo details (media/exif.rs)
 
 use crate::gettext::tr;
 use crate::glib::{self, c_i64_of, c_int_of, strdup, Gboolean};

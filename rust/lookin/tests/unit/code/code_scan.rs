@@ -53,7 +53,7 @@ fn scan_text(text: &str, lang: c_int, only: Option<&str>) -> *mut GPtrArray {
 }
 
 fn symbols(syms: *mut GPtrArray) -> &'static [*mut CodeSymbol] {
-    // SAFETY: an array of CodeSymbol (the layout of code_symbol.h), alive
+    // SAFETY: an array of CodeSymbol (the layout of code_symbol.rs), alive
     // while the caller uses it
     unsafe { ptr_array_items::<CodeSymbol>(syms) }
 }
@@ -137,7 +137,7 @@ fn lang() {
 fn symbol() {
     let line = b"\tint\tfoo(void);\r\x0b";
     // SAFETY: the name holds 7 bytes, the line its length; the symbols
-    // (the layout of code_symbol.h) freed once
+    // (the layout of code_symbol.rs) freed once
     unsafe {
         let sym: *mut CodeSymbol =
             code_symbol_new(b"foo\0bar".as_ptr().cast(), 7, CODE_SYM_FUNCTION, 1, 3, 4, line.as_ptr().cast(), line.len()).cast();

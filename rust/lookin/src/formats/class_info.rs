@@ -1,5 +1,5 @@
 //! Java bytecode (.class): the class, its fields and methods
-//! (src/formats/class_info.h)
+//! (formats/class_info.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc, STYLE_PLAIN};
 use crate::gettext::tr;

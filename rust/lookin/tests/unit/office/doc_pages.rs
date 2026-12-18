@@ -32,10 +32,10 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// DOC_PAGES_MAX_DRAWN of src/office/doc_pages.h
+/// DOC_PAGES_MAX_DRAWN of office/doc_pages.rs
 const DOC_PAGES_MAX_DRAWN: usize = 20;
 
-/// DocPageSetup of src/office/doc_writer.h (the Rust keeps its fields private)
+/// DocPageSetup of office/doc_writer.rs (the Rust keeps its fields private)
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct DocPageSetup {
@@ -49,7 +49,7 @@ struct DocPageSetup {
     footer: f64,
 }
 
-/// DocRun of src/office/doc_writer.h
+/// DocRun of office/doc_writer.rs
 #[repr(C)]
 struct DocRun {
     font: *const c_char,

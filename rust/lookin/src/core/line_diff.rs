@@ -1,5 +1,5 @@
 //! Line diff of two texts (Myers' O(ND) algorithm) reduced to per-line marks,
-//! as shown in an editor gutter (src/core/line_diff.h)
+//! as shown in an editor gutter (core/line_diff.rs)
 
 use crate::glib;
 

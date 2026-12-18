@@ -12,7 +12,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// EpubInfo of src/office/epub.h (its Rust fields are private)
+/// EpubInfo of office/epub.rs (its Rust fields are private)
 #[repr(C)]
 struct Info {
     title: *mut c_char,

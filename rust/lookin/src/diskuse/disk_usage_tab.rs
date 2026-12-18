@@ -1,4 +1,4 @@
-//! The Disk Usage tab (src/diskuse/disk_usage_tab.h): the room a folder and
+//! The Disk Usage tab (diskuse/disk_usage_tab.rs): the room a folder and
 //! everything below it take, in a page of the preview notebook. The tree is
 //! read in a worker thread (disk_scan) with a progress bar and the folders
 //! done so far; then its breakdown (disk_usage_list) goes down into the

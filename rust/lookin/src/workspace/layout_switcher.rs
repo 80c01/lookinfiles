@@ -1,4 +1,4 @@
-//! Alt+L layout switcher (see src/workspace/layout_switcher.h): a popover
+//! Alt+L layout switcher (see workspace/layout_switcher.rs): a popover
 //! under the top-bar layout button listing the current layout, the default,
 //! the saved ones, Auto and the presets; arrows or the pointer preview the
 //! selected one in full after a short delay, Enter or a click applies it,
@@ -31,7 +31,7 @@ use std::ptr::null_mut;
 /// key does not rebuild the panels at every step
 const PREVIEW_DELAY_MS: c_uint = 120;
 
-// SettingsPanel and SettingsPlace (settings_store.h)
+// SettingsPanel and SettingsPlace (settings_store.rs)
 use crate::core::settings_store::{SETTINGS_PANEL_HIDE, SETTINGS_PANEL_SHOW, SETTINGS_PLACE_BELOW,
                                   SETTINGS_PLACE_BESIDE};
 

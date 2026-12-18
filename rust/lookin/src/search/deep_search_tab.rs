@@ -1,4 +1,4 @@
-//! The Deep Search tab (src/search/deep_search_tab.h): the search run in a
+//! The Deep Search tab (search/deep_search_tab.rs): the search run in a
 //! worker thread and its progress, the results and their charts, the page
 //! in the preview notebook (or moved like an editor tab), the workspaces.
 //! The form (its fields, reading and filling them, the keys) is in

@@ -1,5 +1,5 @@
 //! Directory listings for the explorer tree, read off the UI thread (see
-//! src/explorer/dir_scan.h)
+//! explorer/dir_scan.rs)
 
 use crate::core::vfs::VfsEntry;
 use crate::glib::{self, cstr, GArray, GHashTable, GPtrArray, Gboolean};
@@ -45,7 +45,7 @@ type AsyncReady = Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_v
 type TaskThreadFunc = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void);
 
 extern "C" {
-    // vfs.h, called by name (a test can replace them with -Wl,--wrap)
+    // vfs.rs, called by name (a test can replace them with -Wl,--wrap)
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
     fn g_dir_open(path: *const c_char, flags: c_uint, error: *mut *mut c_void) -> *mut c_void;
     fn g_dir_read_name(dir: *mut c_void) -> *const c_char;
@@ -231,7 +231,7 @@ unsafe fn read_local(node: &mut DirScanNode, show_hidden: bool, cancellable: *mu
     true
 }
 
-/// The entries of a remote folder over SFTP (vfs.h); unreadable when the
+/// The entries of a remote folder over SFTP (vfs.rs); unreadable when the
 /// SFTP session cannot serve them (not open, lost). Always true.
 unsafe fn read_remote(node: &mut DirScanNode, show_hidden: bool, cancellable: *mut c_void) -> bool {
     let mut error: *mut c_void = null_mut();

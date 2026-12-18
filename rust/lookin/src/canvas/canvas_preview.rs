@@ -1,4 +1,4 @@
-//! The preview of a Canvas note (src/canvas/canvas_preview.h): its page
+//! The preview of a Canvas note (canvas/canvas_preview.rs): its page
 //! drawn by the same block widgets as the Canvas tab, read-only, at 100 %
 //! from the top-left corner of the page. Ctrl+wheel zooms, a middle-button
 //! drag moves the view. Shown as the "canvas" page of the preview stack.

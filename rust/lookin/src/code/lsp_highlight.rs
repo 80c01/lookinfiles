@@ -1,5 +1,5 @@
 //! textDocument/documentHighlight: the places of the symbol at the cursor
-//! in its file (src/code/lsp_highlight.h)
+//! in its file (code/lsp_highlight.rs)
 
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, GArray};

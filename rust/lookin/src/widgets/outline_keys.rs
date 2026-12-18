@@ -1,4 +1,4 @@
-//! The keys of a tagbar's list (src/widgets/outline_pane.h): moving by
+//! The keys of a tagbar's list (widgets/outline_pane.rs): moving by
 //! the navigation keys of the owner's mode, and searching the names in the
 //! search bar of that mode (Vim /, Emacs I-search, Notepad Find), collapsed
 //! rows included.

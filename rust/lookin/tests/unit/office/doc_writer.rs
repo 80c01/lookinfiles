@@ -27,7 +27,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// PreviewStyle and PreviewAlign of src/preview/preview_doc.h
+// PreviewStyle and PreviewAlign of preview/preview_doc.rs
 const PREVIEW_STYLE_SUPERSCRIPT: c_int = 34;
 const PREVIEW_STYLE_TABLE: c_int = 36;
 const PREVIEW_STYLE_FAMILY: c_int = 37;
@@ -37,10 +37,10 @@ const PREVIEW_STYLE_HIGHLIGHT: c_int = 40;
 const PREVIEW_STYLE_OUTLINE6: c_int = STYLE_OUTLINE1 + 5;
 const PREVIEW_ALIGN_CENTER: c_int = 1;
 const PREVIEW_ALIGN_RIGHT: c_int = 2;
-/// PREVIEW_DOC_IMAGE_CHAR of src/preview/preview_doc.h
+/// PREVIEW_DOC_IMAGE_CHAR of preview/preview_doc.rs
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 
-/// DocRun of src/office/doc_writer.h (the Rust keeps its fields private)
+/// DocRun of office/doc_writer.rs (the Rust keeps its fields private)
 #[repr(C)]
 struct DocRun {
     font: *const c_char,
@@ -56,7 +56,7 @@ struct DocRun {
     highlight: u32,
 }
 
-/// DocPara of src/office/doc_writer.h
+/// DocPara of office/doc_writer.rs
 #[repr(C)]
 struct DocPara {
     align: c_int,

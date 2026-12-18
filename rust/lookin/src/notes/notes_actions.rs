@@ -1,4 +1,4 @@
-//! Notes view actions (src/notes/notes.h): create, edit, convert, export,
+//! Notes view actions (notes/notes.rs): create, edit, convert, export,
 //! move, reorder, sort, trash and restore notes and notebooks.
 
 use crate::canvas::canvas_doc::{canvas_doc_create, canvas_doc_delete, canvas_doc_export_markdown};

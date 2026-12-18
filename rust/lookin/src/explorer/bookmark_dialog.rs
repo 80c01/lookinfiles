@@ -1,4 +1,4 @@
-//! Dialogs of the bookmarks view (src/explorer/bookmark_dialog.h) and the
+//! Dialogs of the bookmarks view (explorer/bookmark_dialog.rs) and the
 //! target helpers they share with it.
 
 use crate::core::app_types::AppData;
@@ -21,7 +21,7 @@ use std::ptr::{null, null_mut};
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT};
 
-/// BookmarkDialogSpec (bookmark_dialog.h)
+/// BookmarkDialogSpec (bookmark_dialog.rs)
 #[repr(C)]
 pub struct BookmarkDialogSpec {
     pub title: *const c_char,

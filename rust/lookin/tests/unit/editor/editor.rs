@@ -57,8 +57,8 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// AppEvent (core/app_events.h)
-// FileKind (core/file_types.h)
+// AppEvent (core/app_events.rs)
+// FileKind (core/file_types.rs)
 use lookin::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_TEXT};
 
 thread_local! {

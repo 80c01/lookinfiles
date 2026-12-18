@@ -1,4 +1,4 @@
-//! Saved Deep Search criteria (src/search/deep_search_store.h)
+//! Saved Deep Search criteria (search/deep_search_store.rs)
 
 use crate::core::app_paths::app_config_dir;
 use crate::gettext::tr;

@@ -1,4 +1,4 @@
-//! The PDF preview follows the cursor of a LaTeX source (src/latex/latex_sync.h)
+//! The PDF preview follows the cursor of a LaTeX source (latex/latex_sync.rs)
 //!
 //! Written on the C API of GTK and GIO, as the C was.
 

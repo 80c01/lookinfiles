@@ -1,4 +1,4 @@
-//! Search the user guide (src/chrome/user_guide_search.h)
+//! Search the user guide (chrome/user_guide_search.rs)
 
 use crate::chrome::user_guide;
 use crate::gettext::{ntr, tr};

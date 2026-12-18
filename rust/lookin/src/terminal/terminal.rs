@@ -1,8 +1,8 @@
-//! The terminal panel (src/terminal/terminal.h): a stack with one box of
+//! The terminal panel (terminal/terminal.rs): a stack with one box of
 //! panes per workspace, each pane a notebook of terminal tabs (VTE, or the
 //! built-in terminal of term_widget under VTE's names), split by GtkPaned.
 //! Without VTE, terminal_open() toggles the panel's notice. Shares
-//! terminal_private.h with term_layout.
+//! terminal.rs with term_layout.
 //!
 //! Written on the C API of GTK and VTE, as the C was.
 

@@ -15,7 +15,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// GitConfigLevel (git_repo_info.h)
+// GitConfigLevel (git_repo_info.rs)
 const GIT_CONFIG_GLOBAL: c_int = 1;
 const GIT_CONFIG_REPOSITORY: c_int = 2;
 

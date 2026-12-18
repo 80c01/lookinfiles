@@ -1,4 +1,4 @@
-//! XML pretty-printing for the preview (src/formats/xml_view.h)
+//! XML pretty-printing for the preview (formats/xml_view.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
 use crate::formats::data_tree::{self as dt, DataTreeNode};

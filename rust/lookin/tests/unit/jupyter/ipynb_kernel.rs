@@ -15,7 +15,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// IpynbKernelState of src/jupyter/ipynb_kernel.h
+// IpynbKernelState of jupyter/ipynb_kernel.rs
 const IPYNB_KERNEL_OFF: c_int = 0;
 const IPYNB_KERNEL_STARTING: c_int = 1;
 const IPYNB_KERNEL_IDLE: c_int = 2;

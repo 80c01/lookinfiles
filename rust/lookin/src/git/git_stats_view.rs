@@ -1,4 +1,4 @@
-//! The Statistics view of the Git tab (src/git/git_stats_view.h): how many
+//! The Statistics view of the Git tab (git/git_stats_view.rs): how many
 //! commits, by whom, over the last year (a square per day), by day of the
 //! week and hour, by month (git_stats, git_stats_charts), then the files of
 //! HEAD by language (git_code_view). The whole history is read on a worker

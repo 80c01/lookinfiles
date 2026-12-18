@@ -1,5 +1,5 @@
 //! Outline entries, Markdown headings and the outline tree
-//! (src/code/code_outline_tree.h)
+//! (code/code_outline_tree.rs)
 
 use crate::gettext::tr_static;
 use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray};

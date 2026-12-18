@@ -1,5 +1,5 @@
-//! Keys of the explorer panel (src/explorer/explorer_keys.h): navigation of
-//! the global mode (nav_keys.h), then the view actions (a, d, r, o...),
+//! Keys of the explorer panel (explorer/explorer_keys.rs): navigation of
+//! the global mode (nav_keys.rs), then the view actions (a, d, r, o...),
 //! the same in every mode.
 
 use crate::search::deep_search_tab::deep_search_tab_show;

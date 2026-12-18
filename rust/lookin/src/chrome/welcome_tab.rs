@@ -1,4 +1,4 @@
-//! The Welcome tab: first steps for new users (src/chrome/welcome_tab.h).
+//! The Welcome tab: first steps for new users (chrome/welcome_tab.rs).
 //!
 //! Written on the C API of GTK, as the C was.
 

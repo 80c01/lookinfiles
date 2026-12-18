@@ -28,7 +28,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SysstatFlags of src/core/sysstat.h
+// SysstatFlags of core/sysstat.rs
 const SYSSTAT_PROCS: c_int = 1 << 0;
 const SYSSTAT_MOUNTS: c_int = 1 << 1;
 

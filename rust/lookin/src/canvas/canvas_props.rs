@@ -1,4 +1,4 @@
-//! Properties panel of the Canvas page (src/canvas/canvas_props.h),
+//! Properties panel of the Canvas page (canvas/canvas_props.rs),
 //! floating on the right of the page: the shape style while a drawing tool
 //! is chosen or a shape is selected, and the actions on the selected
 //! blocks (align, distribute, drawing order, group, lock, crop) while

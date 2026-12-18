@@ -1,4 +1,4 @@
-//! How Ctrl+Shift+F searches the notes (src/notes/notes_search.h,
+//! How Ctrl+Shift+F searches the notes (notes/notes_search.rs,
 //! project_search_show_notes()): the trash and notes.xml are skipped, a
 //! Canvas note is searched in its text (not the XML of its page), each file
 //! of the results shows as its note (title, notebook, type icon) and a result
@@ -19,7 +19,7 @@ type DescribeFunc =
     unsafe extern "C" fn(*mut AppData, *const c_char, *mut *mut c_char, *mut *mut c_char, *mut *mut c_char) -> Gboolean;
 type OpenFunc = unsafe extern "C" fn(*mut AppData, *const c_char, c_int, c_int) -> Gboolean;
 
-/// SearchArea (app_types.h)
+/// SearchArea (app_types.rs)
 #[repr(C)]
 pub struct SearchArea {
     exclude: *const c_char,

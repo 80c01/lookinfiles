@@ -25,9 +25,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// USER_GUIDE_HOME (user_guide.h)
+/// USER_GUIDE_HOME (user_guide.rs)
 const USER_GUIDE_HOME: &str = "user-guide/README.md";
-// UserGuideLink (user_guide.h)
+// UserGuideLink (user_guide.rs)
 const USER_GUIDE_LINK_NONE: c_int = 0;
 const USER_GUIDE_LINK_PAGE: c_int = 1;
 const USER_GUIDE_LINK_WEB: c_int = 2;

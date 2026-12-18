@@ -1,4 +1,4 @@
-//! Kind drop-down of the symbol pickers (src/code/code_kind_drop.h,
+//! Kind drop-down of the symbol pickers (code/code_kind_drop.rs,
 //! docs/code-nav.md): every kind, or one kind (functions, macros,
 //! types...), each row with how many symbols of it match; Alt+K /
 //! Alt+Shift+K step through the kinds that have some.
@@ -19,7 +19,7 @@ type Gboolean = glib::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-// CodeSymbolKind (code_symbol.h)
+// CodeSymbolKind (code_symbol.rs)
 const SYM_FUNCTION: usize = 0;
 const SYM_METHOD: usize = 1;
 const SYM_MACRO: usize = 2;

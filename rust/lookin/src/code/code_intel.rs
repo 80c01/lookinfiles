@@ -1,4 +1,4 @@
-//! Language servers for code navigation (src/code/code_intel.h,
+//! Language servers for code navigation (code/code_intel.rs,
 //! docs/code-nav.md): one server per project and command (lsp.ini, read
 //! once per session), started when a tab of its language needs it, sent
 //! the open tabs before each request; the answers' columns converted to

@@ -1,5 +1,5 @@
 //! The Machines view's actions on the selected row, its keys and its
-//! right-click menu (src/explorer/remote.h); the rows, the dialogs and the
+//! right-click menu (explorer/remote.rs); the rows, the dialogs and the
 //! connection are in remote.rs.
 //!
 //! Written on the C API of GTK, as the C was.

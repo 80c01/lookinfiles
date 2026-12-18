@@ -1,4 +1,4 @@
-//! Pac-Man arcade game for LookinFiles (src/games/game_pacman.h): the maze,
+//! Pac-Man arcade game for LookinFiles (games/game_pacman.rs): the maze,
 //! its pellets and energizers, Pac-Man and four ghosts (chasing, frightened,
 //! eaten) drawn in a drawing area; a 33 ms tick while the tab is shown.
 //!

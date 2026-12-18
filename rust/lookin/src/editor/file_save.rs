@@ -1,4 +1,4 @@
-//! Saving edited text in place (src/editor/file_save.h)
+//! Saving edited text in place (editor/file_save.rs)
 
 use crate::core::vfs;
 use crate::glib::{self, cstr, Gboolean};

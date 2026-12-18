@@ -1,5 +1,5 @@
 //! The Applications tab: the applications a new tab can hold
-//! (src/chrome/launcher_tab.h).
+//! (chrome/launcher_tab.rs).
 //!
 //! Written on the C API of GTK, as the C was.
 

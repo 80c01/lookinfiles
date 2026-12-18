@@ -1,5 +1,5 @@
-//! The constants of the editor headers (src/editor/editor.h,
-//! src/editor/editor_modes.h, src/core/app_types.h) the Rust editor
+//! The constants of the editor headers (editor/editor.rs,
+//! editor/editor_modes.rs, core/app_types.rs) the Rust editor
 //! modules share.
 
 use std::ffi::c_int;

@@ -1,5 +1,5 @@
 //! Checks of the libraries and programs LookinFiles uses
-//! (src/core/diagnostics.h): what this build has (the `have_*` cfgs), the
+//! (core/diagnostics.rs): what this build has (the `have_*` cfgs), the
 //! programs in PATH and their versions, the same on a remote machine through
 //! one shell command, and the command installing what is missing.
 
@@ -8,14 +8,14 @@ use crate::glib::{self, cstr, cstring, g_ptr_array_new_with_free_func, g_strfree
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
 
-/// DiagSection (diagnostics.h)
+/// DiagSection (diagnostics.rs)
 const SECTION_CONNECTION: c_int = 0;
 const SECTION_BUILT_IN: c_int = 1;
 const SECTION_PROGRAMS: c_int = 2;
 const SECTION_COMPILERS: c_int = 3;
 const SECTION_LANG_SERVERS: c_int = 4;
 
-/// DiagFamily (diagnostics.h)
+/// DiagFamily (diagnostics.rs)
 const FAMILY_UNKNOWN: c_int = 0;
 const FAMILY_APT: c_int = 1;
 const FAMILY_DNF: c_int = 2;
@@ -24,7 +24,7 @@ const FAMILY_ZYPPER: c_int = 4;
 const FAMILY_APK: c_int = 5;
 const FAMILY_BREW: c_int = 6;
 
-/// DiagItem (diagnostics.h)
+/// DiagItem (diagnostics.rs)
 #[repr(C)]
 pub struct DiagItem {
     pub id: *mut c_char,

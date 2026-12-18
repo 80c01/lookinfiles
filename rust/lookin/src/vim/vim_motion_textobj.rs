@@ -1,4 +1,4 @@
-//! Vim text objects on GtkTextIter (vim_textobj() of src/vim/vim_motion.h)
+//! Vim text objects on GtkTextIter (vim_textobj() of vim/vim_motion.rs)
 
 use super::vim_motion::{cls_at, find_partner, is_blank, line_end, line_is_blank, on_newline, sentence, sentence_starts_at};
 use super::vim_text::{at_line, at_offset, buf_slice, end_of, push_char, start_of, It};

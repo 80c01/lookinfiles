@@ -1,6 +1,6 @@
-//! Moves of files and folders in the files view (src/explorer/file_moves.h):
+//! Moves of files and folders in the files view (explorer/file_moves.rs):
 //! rename, move to the trash, with the editor tabs and expanded folders
-//! following, and undo of the last one. On a remote machine (vfs.h) they go
+//! following, and undo of the last one. On a remote machine (vfs.rs) they go
 //! over SFTP.
 
 use crate::editor::editor_modes::editor_tab_label_update;
@@ -80,7 +80,7 @@ unsafe fn retarget_editor_tabs(app: *mut AppData, old_path: *const c_char, new_p
     }
 }
 
-/// path exists (over SFTP for a remote machine's file, vfs.h)
+/// path exists (over SFTP for a remote machine's file, vfs.rs)
 ///
 /// # Safety
 /// `path` a C string.

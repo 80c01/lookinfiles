@@ -1,11 +1,11 @@
 //! Org-mode tables: alignment, cell navigation, row and column editing
-//! (src/org/org_table.h)
+//! (org/org_table.rs)
 
 use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int};
 use crate::org::org_doc::{org_byte_to_col, org_col_to_byte, org_line, org_utf8_width};
 
-/// OrgPos (org_doc.h)
+/// OrgPos (org_doc.rs)
 #[repr(C)]
 pub struct OrgPos {
     line: c_int,

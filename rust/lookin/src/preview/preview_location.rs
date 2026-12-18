@@ -1,4 +1,4 @@
-//! Path of the value at the cursor of a data preview (src/preview/preview_location.h):
+//! Path of the value at the cursor of a data preview (preview/preview_location.rs):
 //! PreviewDoc.paths ("$.servers[2].host" in JSON), followed as the cursor
 //! moves: the preview bar shows it (APP_EVENT_PREVIEW_LOCATION when it
 //! changes), y and Copy Path in the right-click menu copy it.

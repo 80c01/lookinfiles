@@ -27,12 +27,12 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// FontRole (src/theme/fonts.h)
+// FontRole (theme/fonts.rs)
 use lookin::theme::fonts::{FONT_CODE, FONT_COUNT, FONT_UI};
-/// THEME_DEFAULT_NAME (src/theme/theme_store.h)
+/// THEME_DEFAULT_NAME (theme/theme_store.rs)
 const THEME_DEFAULT_NAME: &str = "Dark Modern";
 
-/// Theme (src/theme/theme_store.h; the Rust struct keeps its fields
+/// Theme (theme/theme_store.rs; the Rust struct keeps its fields
 /// private)
 #[repr(C)]
 struct ThemeFields {
@@ -47,7 +47,7 @@ struct ThemeFields {
     font_size: [c_int; FONT_COUNT],
 }
 
-/// FontChoice (src/theme/theme_store.h)
+/// FontChoice (theme/theme_store.rs)
 #[repr(C)]
 struct Fonts {
     family: [*mut c_char; FONT_COUNT],

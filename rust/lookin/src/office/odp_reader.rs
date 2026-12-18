@@ -1,4 +1,4 @@
-//! OpenDocument presentations drawn like Impress (src/office/odp_reader.h):
+//! OpenDocument presentations drawn like Impress (office/odp_reader.rs):
 //! the pages read into the slide model of slide_render, with the trees
 //! and styles of odp_styles.
 

@@ -1,4 +1,4 @@
-//! Panel status bars (src/chrome/status_bar.h): the explorer bar (Git
+//! Panel status bars (chrome/status_bar.rs): the explorer bar (Git
 //! branch, app_notice() messages, shown in the top bar while the explorer
 //! is hidden, sort order) and the preview bar (name, size, modification
 //! date, type and encoding of the previewed entry). Editor tabs have their

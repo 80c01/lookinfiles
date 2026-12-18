@@ -41,7 +41,7 @@ pub const SUITE: Suite = Suite {
 
 use lookin::preview::preview_doc::PREVIEW_FOLD_AUTO;
 const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;
-/// PREVIEW_FOLD_MARK_OPEN (src/preview/preview_doc.h)
+/// PREVIEW_FOLD_MARK_OPEN (preview/preview_doc.rs)
 const MARK_OPEN: &str = "\u{25BE}";
 use gtk4::pango::ffi::PANGO_WEIGHT_BOLD;
 

@@ -1,4 +1,4 @@
-//! Test hook for the headless UI tests (see ui_probe.h): with
+//! Test hook for the headless UI tests (see ui_probe.rs): with
 //! LOOKIN_UI_PROBE=<file>, each SIGUSR2 writes an increasing number to
 //! <file> once the main loop is idle at G_PRIORITY_LOW.
 

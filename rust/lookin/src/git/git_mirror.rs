@@ -1,5 +1,5 @@
 //! Local copies of the .git folder of remote repositories
-//! (src/git/git_mirror.h): a listing run on the machine, then the files new
+//! (git/git_mirror.rs): a listing run on the machine, then the files new
 //! or changed fetched in one ustar stream.
 
 use crate::core::app_paths::app_cache_dir;

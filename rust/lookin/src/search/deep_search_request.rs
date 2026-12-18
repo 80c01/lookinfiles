@@ -1,4 +1,4 @@
-//! A Deep Search asked by another tab (src/search/deep_search_request.h)
+//! A Deep Search asked by another tab (search/deep_search_request.rs)
 
 use crate::search::deep_search_tab::deep_search_tab_run_saved;
 use crate::core::app_types::AppData;
@@ -9,7 +9,7 @@ use std::mem::MaybeUninit;
 
 use crate::search::deep_query::DEEP_KIND_FILES;
 
-/// DeepSearchRequest of app_types.h
+/// DeepSearchRequest of app_types.rs
 #[repr(C)]
 pub struct DeepSearchRequest {
     pub folder: *const c_char,

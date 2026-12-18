@@ -1,4 +1,4 @@
-//! Org-mode plain lists (src/org/org_doc.h, "Lists and checkboxes"):
+//! Org-mode plain lists (org/org_doc.rs, "Lists and checkboxes"):
 //! items, bullets, checkboxes and statistics cookies ([2/3], [66%]) on an
 //! array of lines. The structure of headings is org_doc's, reached through
 //! its C functions.
@@ -9,14 +9,14 @@ use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::null_mut;
 use crate::org::org_doc::{org_heading_build, org_heading_clear, org_heading_parse, org_todo_is_done, OrgHeading};
 
-/// OrgPos (org_doc.h)
+/// OrgPos (org_doc.rs)
 #[repr(C)]
 pub struct OrgPos {
     line: c_int,
     col: c_int, // characters
 }
 
-/// OrgSwap (org_doc.h)
+/// OrgSwap (org_doc.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OrgSwap {
@@ -25,7 +25,7 @@ pub struct OrgSwap {
     end: c_int,
 }
 
-/// OrgItem (org_doc.h)
+/// OrgItem (org_doc.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OrgItem {
@@ -37,7 +37,7 @@ pub struct OrgItem {
     pub(crate) content: c_int,   // byte offset of the item text
 }
 
-/// OrgTodoConfig (org_doc.h): only passed through
+/// OrgTodoConfig (org_doc.rs): only passed through
 type OrgTodoConfig = c_void;
 
 extern "C" {

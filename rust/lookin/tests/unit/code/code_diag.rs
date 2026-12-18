@@ -27,8 +27,8 @@ use lookin::core::app_events::APP_EVENT_DIAGNOSTICS_CHANGED;
 
 pub const SUITE: Suite = Suite { name: "code_diag", display: true, cases: &[("store", store)], ..Suite::BASE };
 
-// AppEvent (src/core/app_events.h)
-// LspSeverity (src/code/lsp_protocol.h)
+// AppEvent (core/app_events.rs)
+// LspSeverity (code/lsp_protocol.rs)
 use lookin::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING};
 const LSP_SEVERITY_HINT: c_int = 4;
 

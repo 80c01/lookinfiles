@@ -1,4 +1,4 @@
-//! textDocument/foldingRange: whole-line ranges (src/code/lsp_fold.h)
+//! textDocument/foldingRange: whole-line ranges (code/lsp_fold.rs)
 
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, GArray};

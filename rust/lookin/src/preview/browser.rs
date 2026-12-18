@@ -1,4 +1,4 @@
-//! Browser tabs (src/preview/browser.h): web pages in the preview notebook
+//! Browser tabs (preview/browser.rs): web pages in the preview notebook
 //! or the editor area, moved like an editor tab; back / forward / reload
 //! buttons, an address bar and the page (web_engine.h). A page opened in a
 //! new window becomes a new tab, addresses the engine does not show go to

@@ -1,5 +1,5 @@
 //! The bookmarks view's activation, keys and right-click menu
-//! (src/explorer/bookmarks.h); the tree and its actions are in bookmarks.rs.
+//! (explorer/bookmarks.rs); the tree and its actions are in bookmarks.rs.
 //!
 //! Written on the C API of GTK, as the C was.
 

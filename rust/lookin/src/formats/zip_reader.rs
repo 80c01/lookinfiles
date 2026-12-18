@@ -1,5 +1,5 @@
 //! Read-only access to the entries of a ZIP archive (stored or deflated,
-//! ZIP64 included, no encryption) (src/formats/zip_reader.h)
+//! ZIP64 included, no encryption) (formats/zip_reader.rs)
 
 use crate::gettext::tr;
 use crate::glib::{self, cstr, cstring, Gboolean};

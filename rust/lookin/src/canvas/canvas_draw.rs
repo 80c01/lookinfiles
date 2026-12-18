@@ -1,4 +1,4 @@
-//! Shapes drawn with the mouse on the Canvas page (src/canvas/canvas_draw.h):
+//! Shapes drawn with the mouse on the Canvas page (canvas/canvas_draw.rs):
 //! the shape block follows the pointer while the button is held, then gets
 //! its final geometry.
 

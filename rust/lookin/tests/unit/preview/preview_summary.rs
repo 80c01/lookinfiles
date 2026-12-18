@@ -36,20 +36,20 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// DiskVolumeKind (src/core/disk_volumes.h)
+// DiskVolumeKind (core/disk_volumes.rs)
 const DISK_VOLUME_FIXED: c_int = 1;
 const DISK_VOLUME_REMOVABLE: c_int = 2;
-// PreviewSummaryKind (src/preview/preview_summary.h)
+// PreviewSummaryKind (preview/preview_summary.rs)
 const PREVIEW_SUMMARY_TITLE: c_int = 0;
 const PREVIEW_SUMMARY_FIELD: c_int = 1;
 const PREVIEW_SUMMARY_HEADING: c_int = 2;
 const PREVIEW_SUMMARY_ITEM: c_int = 3;
-/// FILE_FAMILY_CODE (src/core/file_types.h)
+/// FILE_FAMILY_CODE (core/file_types.rs)
 const FILE_FAMILY_CODE: c_int = 5;
 use lookin::search::deep_query::DEEP_KIND_FILES;
 type Row = *mut lookin::explorer::explorer_row::ExplorerRow;
 
-/// CANVAS_PAGE_FILE (src/canvas/canvas_doc.h)
+/// CANVAS_PAGE_FILE (canvas/canvas_doc.rs)
 const CANVAS_PAGE_FILE: &str = "page.xml";
 
 /// A C string kept for the length of a case (the structs point into it)
@@ -115,7 +115,7 @@ fn remote() {
     rm.remote_path = leak("/srv");
     rm.identity_file = leak("");
     rm.from_ssh_config = 1;
-    // SAFETY: a machine (the layout of remote_store.h)
+    // SAFETY: a machine (the layout of remote_store.rs)
     let s = text(unsafe { preview_summary_remote((&rm as *const RemoteMachine).cast()) }).unwrap();
     assert!(s.contains("Remote Machine: web\n"));
     assert!(s.contains("(default)"));

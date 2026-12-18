@@ -1,5 +1,5 @@
 //! Vim's "~" filler lines below the end of a text view's buffer
-//! (src/widgets/filler_lines.h): drawn over the view (a non-targetable
+//! (widgets/filler_lines.rs): drawn over the view (a non-targetable
 //! drawing area in an overlay), in the view's font, in its first column,
 //! scrolling with the text; colour @accent_fg (Vim's NonText).
 

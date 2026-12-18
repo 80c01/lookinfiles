@@ -23,10 +23,10 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// USER_GUIDE_SEARCH_MAX_HITS (user_guide_search.h)
+/// USER_GUIDE_SEARCH_MAX_HITS (user_guide_search.rs)
 const MAX_HITS: u32 = 100;
 
-/// UserGuideHit's fields (user_guide_search.h)
+/// UserGuideHit's fields (user_guide_search.rs)
 #[repr(C)]
 struct Hit {
     page: *mut c_char,

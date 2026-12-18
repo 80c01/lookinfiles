@@ -1,4 +1,4 @@
-//! "Rendering…" notice of the preview (src/preview/preview_busy.h): when the
+//! "Rendering…" notice of the preview (preview/preview_busy.rs): when the
 //! preview of a newly selected file is not ready after a short delay, the
 //! previous preview is dimmed and a spinner with the file name is shown
 //! above it, until the new preview is shown or its rendering is cancelled.

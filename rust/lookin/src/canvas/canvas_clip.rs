@@ -1,5 +1,5 @@
 //! Copy, cut, paste and duplicate the selected blocks of the Canvas page
-//! (src/canvas/canvas_clip.h). The clipboard holds the blocks (their
+//! (canvas/canvas_clip.rs). The clipboard holds the blocks (their
 //! page.xml, with the note they come from, so pictures follow into another
 //! note) and their text as Markdown for other applications; a picture in
 //! the clipboard pastes as a picture block.

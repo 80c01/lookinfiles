@@ -1,5 +1,5 @@
-//! HTML parsed into text, tags of ensure_html_tags() and objects (md_out.h)
-//! (src/markup/html.h): no widgets, runs in a worker thread (pictures are
+//! HTML parsed into text, tags of ensure_html_tags() and objects (md_out.rs)
+//! (markup/html.rs): no widgets, runs in a worker thread (pictures are
 //! read there too); then shown in a text buffer (md_show).
 //!
 //! The parser walks the text by byte offsets where the C walked pointers
@@ -203,7 +203,7 @@ impl Ctx<'_> {
         self.count_newlines(text);
     }
 
-    /// Theme glyph (icons.h) at the insertion point, then a space
+    /// Theme glyph (icons.rs) at the insertion point, then a space
     unsafe fn insert_glyph(&mut self, glyph: &CStr, tag_name: &CStr) {
         md_out_add_glyph(self.out, glyph.as_ptr(), tag_name.as_ptr());
         self.trailing_newlines = 0;

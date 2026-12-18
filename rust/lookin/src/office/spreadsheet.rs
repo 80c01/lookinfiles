@@ -1,4 +1,4 @@
-//! Spreadsheets for the preview (src/office/spreadsheet.h): Excel (.xlsx)
+//! Spreadsheets for the preview (office/spreadsheet.rs): Excel (.xlsx)
 //! and OpenDocument (.ods) workbooks read into the Workbook model that
 //! xls_reader.c also fills, and their sheets shown as tables.
 
@@ -15,7 +15,7 @@ const MAX_PART: usize = 48 * 1024 * 1024;
 const MAX_COLS: u32 = 100; // SPREADSHEET_MAX_COLS
 use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
-/// Sheet (spreadsheet.h)
+/// Sheet (spreadsheet.rs)
 #[repr(C)]
 pub struct Sheet {
     pub(crate) name: *mut c_char,
@@ -25,7 +25,7 @@ pub struct Sheet {
     pub(crate) loaded: Gboolean,
 }
 
-/// Workbook (spreadsheet.h)
+/// Workbook (spreadsheet.rs)
 #[repr(C)]
 pub struct Workbook {
     pub(crate) format: *const c_char,

@@ -1,4 +1,4 @@
-//! The Org renderer of the preview (src/org/orgmode.h): its text tags, the
+//! The Org renderer of the preview (org/orgmode.rs): its text tags, the
 //! GtkSourceView language spec, an Org document (org_render) shown in a
 //! text buffer (md_show), and clicks and keys on the preview (TODO cycle,
 //! checkbox, folding, links) written back to the file on disk.

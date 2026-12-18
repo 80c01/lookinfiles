@@ -1,4 +1,4 @@
-//! Icon sets (src/theme/icon_sets.h): alternative looks for the interface
+//! Icon sets (theme/icon_sets.rs): alternative looks for the interface
 //! and file icons, chosen by a theme.
 //!
 //! The files of a set are "unthemed" icons of the display's icon theme,

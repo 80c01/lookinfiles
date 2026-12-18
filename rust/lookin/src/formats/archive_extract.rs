@@ -1,4 +1,4 @@
-//! Reading one entry out of an archive (src/formats/archive_extract.h): ZIP
+//! Reading one entry out of an archive (formats/archive_extract.rs): ZIP
 //! through zip_reader, the other formats through libarchive
 //! (`have_libarchive`).
 

@@ -43,17 +43,17 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/office/slide_render.h
+// office/slide_render.rs
 const SLIDE_GEOM_LINE: c_int = 3;
 const SLIDE_PATH_MOVE: c_int = 0;
 const SLIDE_PATH_LINE: c_int = 1;
-/// ODP_MAX_DRAWN of src/office/odp_reader.h
+/// ODP_MAX_DRAWN of office/odp_reader.rs
 const ODP_MAX_DRAWN: c_uint = 20;
-// src/office/odp_styles.h
+// office/odp_styles.rs
 const ODP_LIST_LEVELS: usize = 10;
 const ODP_CASCADE_MAX: usize = 48;
 
-/// OdpNode of src/office/odp_styles.h (the Rust keeps its fields private)
+/// OdpNode of office/odp_styles.rs (the Rust keeps its fields private)
 #[repr(C)]
 struct OdpNode {
     name: *mut c_char,
@@ -63,7 +63,7 @@ struct OdpNode {
     children: *mut GPtrArray,
 }
 
-/// OdpListLevel of src/office/odp_styles.h
+/// OdpListLevel of office/odp_styles.rs
 #[repr(C)]
 struct OdpListLevel {
     set: c_int,
@@ -83,13 +83,13 @@ struct OdpListLevel {
     color: u32,
 }
 
-/// OdpList of src/office/odp_styles.h
+/// OdpList of office/odp_styles.rs
 #[repr(C)]
 struct OdpList {
     levels: [OdpListLevel; ODP_LIST_LEVELS],
 }
 
-/// OdpGradient of src/office/odp_styles.h
+/// OdpGradient of office/odp_styles.rs
 #[repr(C)]
 struct OdpGradient {
     start: u32,
@@ -99,7 +99,7 @@ struct OdpGradient {
     radial: c_int,
 }
 
-/// OdpStyles of src/office/odp_styles.h
+/// OdpStyles of office/odp_styles.rs
 #[repr(C)]
 struct OdpStyles {
     styles: *mut GHashTable,
@@ -114,7 +114,7 @@ struct OdpStyles {
     first_master: *mut c_char,
 }
 
-/// OdpCascade of src/office/odp_styles.h
+/// OdpCascade of office/odp_styles.rs
 #[repr(C)]
 struct OdpCascade {
     chain: [*const c_void; ODP_CASCADE_MAX],
@@ -127,7 +127,7 @@ impl OdpCascade {
     }
 }
 
-/// OdpEnhanced of src/office/odp_geometry.h
+/// OdpEnhanced of office/odp_geometry.rs
 #[repr(C)]
 struct OdpEnhanced {
     path: *const c_char,

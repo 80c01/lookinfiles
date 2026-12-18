@@ -1,4 +1,4 @@
-//! OpenDocument text drawn page by page (src/office/odt_reader.h): the
+//! OpenDocument text drawn page by page (office/odt_reader.rs): the
 //! element tree and the styles of odp_styles written with
 //! doc_writer.
 
@@ -33,7 +33,7 @@ const ALIGN_CENTER: c_int = 1;
 const ALIGN_RIGHT: c_int = 2;
 const ALIGN_JUSTIFY: c_int = 3;
 
-/// OdpNode (odp_styles.h): an element, or a run of text (name NULL)
+/// OdpNode (odp_styles.rs): an element, or a run of text (name NULL)
 #[repr(C)]
 pub struct OdpNode {
     pub(crate) name: *mut c_char,
@@ -43,7 +43,7 @@ pub struct OdpNode {
     pub(crate) children: *mut GPtrArray,
 }
 
-/// OdpListLevel (odp_styles.h)
+/// OdpListLevel (odp_styles.rs)
 #[repr(C)]
 pub struct OdpListLevel {
     pub(crate) set: Gboolean,
@@ -69,7 +69,7 @@ pub struct OdpList {
     pub(crate) levels: [OdpListLevel; LIST_LEVELS],
 }
 
-/// The first fields of OdpStyles (odp_styles.h)
+/// The first fields of OdpStyles (odp_styles.rs)
 #[repr(C)]
 pub struct OdpStyles {
     pub(crate) styles: *mut GHashTable,
@@ -106,7 +106,7 @@ extern "C" {
     fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
 }
 
-/// OdtDocument (odt_reader.h): a text document read
+/// OdtDocument (odt_reader.rs): a text document read
 #[repr(C)]
 pub struct OdtDocument {
     body: *mut DocModel,

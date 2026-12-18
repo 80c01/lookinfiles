@@ -26,16 +26,16 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// DebugKind (debug_launch.h)
+// DebugKind (debug_launch.rs)
 use lookin::debug::debug_launch::DEBUG_KIND_NONE;
 const DEBUG_KIND_NATIVE: c_int = 1;
 use lookin::debug::debug_launch::DEBUG_KIND_PYTHON;
-// DebugAdapter (debug_launch.h)
+// DebugAdapter (debug_launch.rs)
 use lookin::debug::debug_launch::DEBUG_ADAPTER_NONE;
 const DEBUG_ADAPTER_LLDB: c_int = 1;
 use lookin::debug::debug_launch::{DEBUG_ADAPTER_DEBUGPY, DEBUG_ADAPTER_GDB};
 
-/// DebugLaunch (debug_launch.h; its Rust fields are private to the crate)
+/// DebugLaunch (debug_launch.rs; its Rust fields are private to the crate)
 #[repr(C)]
 struct Launch {
     program: *const c_char,

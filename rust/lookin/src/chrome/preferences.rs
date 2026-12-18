@@ -1,4 +1,4 @@
-//! The Preferences dialog (src/chrome/preferences.h): sections listed on
+//! The Preferences dialog (chrome/preferences.rs): sections listed on
 //! the left (Appearance, Editor, Window, Layouts, Clock, Code navigation,
 //! Remote machines), Apply keeps every change, Cancel restores them all.
 //! The values are kept in settings.ini (settings_store).
@@ -55,7 +55,7 @@ use crate::core::ssh_session::SSH_TRANSPORT_LIBSSH;
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
-/// Responses of the page buttons other than the Appearance ones (themes.h)
+/// Responses of the page buttons other than the Appearance ones (themes.rs)
 const RESPONSE_EDIT_LSP: c_int = 20;
 const RESPONSE_CURRENT_SIZE: c_int = 21;
 

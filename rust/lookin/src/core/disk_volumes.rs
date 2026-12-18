@@ -1,5 +1,5 @@
 //! The disks of this computer for the Machines view
-//! (src/core/disk_volumes.h)
+//! (core/disk_volumes.rs)
 
 use crate::gettext::tr_static;
 use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};

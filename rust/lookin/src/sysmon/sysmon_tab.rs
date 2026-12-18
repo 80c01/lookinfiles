@@ -1,4 +1,4 @@
-//! The System Monitor tab (src/sysmon/sysmon_tab.h): a dashboard of the
+//! The System Monitor tab (sysmon/sysmon_tab.rs): a dashboard of the
 //! machine in a page of the preview notebook (after the Git tab and the
 //! result pages), opened by a click on the CPU chart of the top bar, which
 //! closes it when shown. Cards with a chart of the last two minutes,

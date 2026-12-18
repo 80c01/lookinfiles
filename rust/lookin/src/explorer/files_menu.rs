@@ -1,4 +1,4 @@
-//! Right-click menu of the files view (src/explorer/files_menu.h): open,
+//! Right-click menu of the files view (explorer/files_menu.rs): open,
 //! open in the side panel (the dedicated editor panel), open with the
 //! default application, rename, move to the trash, copy the path, bookmark,
 //! open a terminal in a folder; on an empty area, new file / folder and

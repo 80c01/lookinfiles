@@ -1,4 +1,4 @@
-//! The local machine in the Machines view (src/explorer/local_machine.h):
+//! The local machine in the Machines view (explorer/local_machine.rs):
 //! its row, always first and outside the folders, with its disks below
 //! (disk_volumes); opening its files or a disk in the explorer, mounting,
 //! unmounting and ejecting a disk, a terminal on it. The view is redrawn

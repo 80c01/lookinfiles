@@ -18,9 +18,9 @@ pub const SUITE: Suite = Suite {
 
 const FIXTURE: &str = "tests/fixtures/preview/report.odt";
 
-// The document model of src/office/doc_writer.h (its Rust fields are
+// The document model of office/doc_writer.rs (its Rust fields are
 // crate-private): the parts the cases read
-/// DocBlockKind of doc_writer.h
+/// DocBlockKind of doc_writer.rs
 const DOC_BLOCK_PARAGRAPH: c_int = 0;
 const DOC_BLOCK_TABLE: c_int = 1;
 
@@ -91,7 +91,7 @@ struct DocPageSetup {
     footer: f64,
 }
 
-/// OdtDocument of src/office/odt_reader.h
+/// OdtDocument of office/odt_reader.rs
 #[repr(C)]
 struct OdtDoc {
     body: *mut DocModel,

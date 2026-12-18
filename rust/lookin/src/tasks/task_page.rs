@@ -1,4 +1,4 @@
-//! The Build page of the preview notebook (src/tasks/task_page.h): the
+//! The Build page of the preview notebook (tasks/task_page.rs): the
 //! task run last, its messages above (one row each, in output order; Enter
 //! or a double click opens the place in an editor tab) and its output below,
 //! in a split. Its header says what runs, where, the counts and the time it

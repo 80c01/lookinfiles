@@ -1,4 +1,4 @@
-//! The clock and the three timers of the top bar (src/clock/clock_pill.h).
+//! The clock and the three timers of the top bar (clock/clock_pill.rs).
 //!
 //! The clock shows the time (24-hour or 12-hour, with or without the
 //! seconds; the date in its tooltip), or, when the time is hidden, an icon

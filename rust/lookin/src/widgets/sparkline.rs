@@ -1,5 +1,5 @@
 //! A small line chart of the last values of some series
-//! (src/widgets/sparkline.h): the newest value at the right edge, each
+//! (widgets/sparkline.rs): the newest value at the right edge, each
 //! series a line over a translucent fill in its palette colour; the scale
 //! fixed or following the largest value shown.
 

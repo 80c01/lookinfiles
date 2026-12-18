@@ -1,5 +1,5 @@
-//! Running the cells of a Jupyter notebook tab (see ipynb_tab.h and
-//! ipynb_tab_private.h)
+//! Running the cells of a Jupyter notebook tab (see ipynb_tab.rs and
+//! ipynb_tab_private.rs)
 //!
 //! Written on the C API of GTK, as the C was.
 
@@ -342,7 +342,7 @@ unsafe fn last_line(text: *const c_char) -> *const c_char {
     }
 }
 
-/// What a failure of the bridge (ipynb_kernel.h) means. Caller frees.
+/// What a failure of the bridge (ipynb_kernel.rs) means. Caller frees.
 unsafe fn failure_text(t: *mut IpynbTab, code: *const c_char, message: *const c_char) -> *mut c_char {
     let message = if message.is_null() { c"".as_ptr() } else { message };
     if is(code, c"no-jupyter") {
@@ -477,7 +477,7 @@ static CALLBACKS: IpynbKernelCallbacks = IpynbKernelCallbacks {
 
 // --- Starting the kernel ---
 
-/// The file of the Pythons chosen for folders (ipynb_python.h). Caller frees.
+/// The file of the Pythons chosen for folders (ipynb_python.rs). Caller frees.
 unsafe fn choices_file() -> *mut c_char {
     let config = app_config_dir();
     let file = gl::g_build_filename(config, c"jupyter.ini".as_ptr(), null::<c_char>());

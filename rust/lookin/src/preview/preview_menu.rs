@@ -1,4 +1,4 @@
-//! The right-click menu of the Preview tab title (src/preview/preview_menu.h):
+//! The right-click menu of the Preview tab title (preview/preview_menu.rs):
 //! Copy Name, Copy Relative Path and Copy Path of the previewed file
 //! (path_copy), Copy Value Path (the value path at the cursor, when there is
 //! one), Tagbar (only when the preview has headings or symbols) and Minimap

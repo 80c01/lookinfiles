@@ -1,5 +1,5 @@
 //! Word processing documents (.docx, .doc, .odt) drawn page by page like
-//! the print layout of Word or Writer (src/office/doc_pages.h): the model
+//! the print layout of Word or Writer (office/doc_pages.rs): the model
 //! of doc_writer laid out with Pango on pages of the document's size and
 //! margins, the header and footer on every page, paragraphs split across
 //! pages line by line, table rows kept whole, pictures inline.

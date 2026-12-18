@@ -51,8 +51,8 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// Constants of src/core/file_types.h, src/preview/preview_doc.h,
-// src/mail/mail_box.h, src/mail/mail_dir.h, src/mail/mail_store.h
+// Constants of core/file_types.rs, preview/preview_doc.rs,
+// mail/mail_box.rs, mail/mail_dir.rs, mail/mail_store.rs
 use lookin::core::file_types::FILE_KIND_TEXT;
 const FILE_KIND_DIFF: c_int = 24;
 const FILE_KIND_OLE: c_int = 31;

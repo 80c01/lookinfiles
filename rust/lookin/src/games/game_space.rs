@@ -1,5 +1,5 @@
 //! Space Commander (Space Invaders) arcade game for LookinFiles
-//! (src/games/game_space.h): the ship, its lasers, the alien fleet and its
+//! (games/game_space.rs): the ship, its lasers, the alien fleet and its
 //! bombs, the UFO, the bunkers and a starfield on a 640 × 480 field scaled
 //! into a drawing area; a 33 ms tick while the tab is shown.
 //!

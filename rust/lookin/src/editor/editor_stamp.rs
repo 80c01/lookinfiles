@@ -1,4 +1,4 @@
-//! Disk version tracking for open editor buffers (src/editor/editor_stamp.h)
+//! Disk version tracking for open editor buffers (editor/editor_stamp.rs)
 
 use crate::core::{vfs, vfs_watch};
 use crate::glib::{cstr, Gboolean};

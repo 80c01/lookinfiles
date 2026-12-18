@@ -49,7 +49,7 @@ mod t {
     use std::ptr::{null, null_mut};
     use std::time::{Duration, Instant};
 
-    // src/terminal/term_widget.h
+    // terminal/term_widget.rs
     use lookin::terminal::term_widget::{VTE_FORMAT_TEXT, VTE_PTY_DEFAULT};
     const VTE_PROPERTY_ID_XTERM_TITLE: c_int = 1;
     const VTE_TERMPROP_XTERM_TITLE: &str = "xterm.title";

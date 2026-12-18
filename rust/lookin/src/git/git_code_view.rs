@@ -1,5 +1,5 @@
 //! The Languages section of the Statistics view of the Git tab
-//! (src/git/git_code_view.h): the files of HEAD counted by language
+//! (git/git_code_view.rs): the files of HEAD counted by language
 //! (git_code_stats), a summary, a bar of the share of each language's lines
 //! (palette colours, a tooltip on each part) and a table: files, lines,
 //! non-blank lines, size and share. Read on a worker thread while the

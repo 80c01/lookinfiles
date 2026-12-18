@@ -1,4 +1,4 @@
-//! HTML text helpers (src/markup/html_text.h)
+//! HTML text helpers (markup/html_text.rs)
 
 use crate::glib::{self, c_isspace as is_space, cstr, strdup};
 use std::ffi::c_char;

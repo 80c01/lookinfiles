@@ -1,5 +1,5 @@
 //! Excel 97-2003 (BIFF8) and 5.0 / 95 (BIFF5) workbooks (see
-//! src/office/xls_reader.h): the Workbook stream's records read into the
+//! office/xls_reader.rs): the Workbook stream's records read into the
 //! Workbook model of spreadsheet.rs.
 
 use crate::gettext::{tr, tr_static};

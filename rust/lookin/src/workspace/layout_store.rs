@@ -1,4 +1,4 @@
-//! Saved workspace layouts (src/workspace/layout_store.h): the SavedLayout
+//! Saved workspace layouts (workspace/layout_store.rs): the SavedLayout
 //! records of layouts.ini and session.ini, the presets, the Auto layout and
 //! its editor grid, the tool tab places and the terminal pane tree.
 
@@ -20,12 +20,12 @@ const PREVIEW_MIN_FRAC: f64 = 0.25; // LAYOUT_PREVIEW_MIN_FRAC
 const TOOL_PREVIEW: c_int = -1; // LAYOUT_TOOL_PREVIEW
 const TOOL_MAX_PANE: u64 = 63; // LAYOUT_TOOL_MAX_PANE
 const TERM_MAX_TABS: u64 = 32; // TERM_LAYOUT_MAX_TABS
-const SIDE_DEFAULT_SHARE: f64 = 0.25; // SPLIT_SIDE_DEFAULT_SHARE (split_ratio.h)
+const SIDE_DEFAULT_SHARE: f64 = 0.25; // SPLIT_SIDE_DEFAULT_SHARE (split_ratio.rs)
 const SIDE_MAX_SHARE: f64 = 0.40; // SPLIT_SIDE_MAX_SHARE
 const TAGBAR_MAX_WIDTH: c_int = 4000;
 const DEFAULT_GROUP: &CStr = c"Default";
 
-/// SavedLayout (layout_store.h)
+/// SavedLayout (layout_store.rs)
 #[repr(C)]
 pub struct SavedLayout {
     pub(crate) name: *mut c_char,
@@ -48,7 +48,7 @@ pub struct SavedLayout {
     pub(crate) editor_tagbar_as_is: Gboolean,
 }
 
-/// AutoRules (layout_store.h)
+/// AutoRules (layout_store.rs)
 #[repr(C)]
 pub struct AutoRules {
     pub(crate) show_terminal: c_int,
@@ -58,7 +58,7 @@ pub struct AutoRules {
     pub(crate) show_tagbar: c_int,
 }
 
-/// TermLayoutNode (layout_store.h)
+/// TermLayoutNode (layout_store.rs)
 #[repr(C)]
 pub struct TermLayoutNode {
     pub(crate) is_terminal: Gboolean,

@@ -1,4 +1,4 @@
-//! The writes of the Changes view of the Git tab (see src/git/git_stage.h):
+//! The writes of the Changes view of the Git tab (see git/git_stage.rs):
 //! a local work tree through libgit2, a remote machine's by git run there
 
 use crate::core::ssh_session::ssh_session_quote;
@@ -95,7 +95,7 @@ type TaskThreadFunc = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void
 type MergeHeadCb = unsafe extern "C" fn(*const Oid, *mut c_void) -> c_int;
 
 extern "C" {
-    // vfs.h, called by name (a test can replace them with -Wl,--wrap)
+    // vfs.rs, called by name (a test can replace them with -Wl,--wrap)
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
     fn git_error_last() -> *const GitError;
     fn git_repository_free(repo: *mut Repo);

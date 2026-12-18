@@ -1,5 +1,5 @@
 //! Side of the dedicated editor panel next to the preview
-//! (src/editor/editor_swap.h): right of the preview (the default) or,
+//! (editor/editor_swap.rs): right of the preview (the default) or,
 //! swapped, left of it. Each workspace keeps its side (VirtualLayout
 //! editor_first); editor_frac stays the preview's share either way.
 

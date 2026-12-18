@@ -6,7 +6,7 @@
 //! the preview) and the preview's changes followed; Ctrl+Click on the
 //! preview ("synctex edit", the source opened at the line and followed; no
 //! Ctrl, Shift, outside a page: nothing); free at any time. A fake
-//! "synctex" is first in PATH; the preview is the real PDF preview (pdf.h)
+//! "synctex" is first in PATH; the preview is the real PDF preview (pdf.rs)
 //! of a PDF of ten pages drawn with cairo: a place shown is seen at its
 //! height in the preview (pdf_preview_point_align()), a click is put on a
 //! page's picture; gtk_event_controller_get_current_event_state() (the
@@ -52,7 +52,7 @@ pub const SUITE: Suite = Suite {
 use lookin::core::file_types::FILE_KIND_PDF;
 
 extern "C" {
-    // cairo-pdf.h (cairo is linked; the crate's binding leaves it out)
+    // cairo-pdf.rs (cairo is linked; the crate's binding leaves it out)
     fn cairo_pdf_surface_create(filename: *const c_char, width: c_double, height: c_double) -> *mut gtk4::cairo::ffi::cairo_surface_t;
 }
 

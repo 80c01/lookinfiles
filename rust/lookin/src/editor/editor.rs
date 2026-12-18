@@ -1,4 +1,4 @@
-//! Editor tabs (src/editor/editor.h): opening files, buffers and untitled
+//! Editor tabs (editor/editor.rs): opening files, buffers and untitled
 //! tabs, the current tab, split views, closing, the workspaces' tabs, the
 //! dedicated editor panel, saving and the preview the saves update.
 
@@ -61,14 +61,14 @@ pub use crate::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_
 pub use crate::editor::editor_defs::EDIT_MAX_BYTES;
 use crate::core::file_types::FILE_SNIFF_BYTES;
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
-// PaneZone (pane_geometry.h)
+// PaneZone (pane_geometry.rs)
 use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_LEFT, PANE_ZONE_RIGHT, PANE_ZONE_TOP};
 
-/// Opens a file in a page of its own (editor.h)
+/// Opens a file in a page of its own (editor.rs)
 pub type EditorOpenHook =
     Option<unsafe extern "C" fn(app: *mut AppData, name: *const c_char, full: *const c_char, dedicated: Gboolean) -> Gboolean>;
 
-/// The close (or extra item) callback of a movable page's tab menu (editor.h)
+/// The close (or extra item) callback of a movable page's tab menu (editor.rs)
 pub type EditorPageCloseFunc = unsafe extern "C" fn(child: *mut GtkWidget, data: *mut c_void);
 
 static mut OPEN_HOOK: EditorOpenHook = None;

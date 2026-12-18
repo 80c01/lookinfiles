@@ -23,7 +23,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SettingsExpiry of src/core/settings_store.h
+// SettingsExpiry of core/settings_store.rs
 use lookin::core::settings_store::{SETTINGS_EXPIRY_COUNT_ON, SETTINGS_EXPIRY_RESTART, SETTINGS_EXPIRY_STOP};
 
 fn init() {

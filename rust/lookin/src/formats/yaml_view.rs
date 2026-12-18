@@ -1,4 +1,4 @@
-//! YAML preview (src/formats/yaml_view.h)
+//! YAML preview (formats/yaml_view.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
 use crate::formats::data_tree::{self as dt, DataTree, DataTreeNode};

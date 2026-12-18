@@ -1,4 +1,4 @@
-//! "Load Whole File" bar of the preview (src/preview/preview_full.h): shown
+//! "Load Whole File" bar of the preview (preview/preview_full.rs): shown
 //! above a preview that stops before the end of the file (large text files
 //! show their first PREVIEW_BYTES, PDF documents their first pages,
 //! presentations draw their first slides); its button previews the file

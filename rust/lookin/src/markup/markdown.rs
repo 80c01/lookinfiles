@@ -1,4 +1,4 @@
-//! The Markdown renderer (src/markup/markdown.h): its text tags, and
+//! The Markdown renderer (markup/markdown.rs): its text tags, and
 //! Markdown parsed (markdown_parse) and shown in a text buffer (md_show)
 //!
 //! Written on the C API of GTK, as the C was.

@@ -22,7 +22,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// Sheet of src/office/spreadsheet.h (its Rust fields are crate-private)
+/// Sheet of office/spreadsheet.rs (its Rust fields are crate-private)
 #[repr(C)]
 struct Sheet {
     name: *mut c_char,
@@ -32,7 +32,7 @@ struct Sheet {
     loaded: i32,
 }
 
-/// Workbook of src/office/spreadsheet.h
+/// Workbook of office/spreadsheet.rs
 #[repr(C)]
 struct WorkbookC {
     format: *const c_char,

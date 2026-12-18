@@ -1,5 +1,5 @@
-//! Markdown parser (src/markup/markdown_parse.h): the text, tags and
-//! objects markdown_show() puts in a text view (md_out.h). No widgets: runs
+//! Markdown parser (markup/markdown_parse.rs): the text, tags and
+//! objects markdown_show() puts in a text view (md_out.rs). No widgets: runs
 //! in a worker thread (pictures are read there too).
 //!
 //! The C walked NUL-terminated strings with pointers; here a string is a
@@ -664,7 +664,7 @@ fn is_paragraph_continuation(line: &[u8]) -> bool {
     true
 }
 
-/// GitHub alert marker ("[!NOTE]"...) of a quote line: title, glyph (icons.h) and tag
+/// GitHub alert marker ("[!NOTE]"...) of a quote line: title, glyph (icons.rs) and tag
 struct MdAlert {
     marker: &'static [u8],
     title: &'static [u8],

@@ -1,5 +1,5 @@
 //! Completion by the kernel in the code cells of a Jupyter notebook tab
-//! (see ipynb_tab_private.h): Tab after a word, or Ctrl+Space, asks the
+//! (see ipynb_tab_private.rs): Tab after a word, or Ctrl+Space, asks the
 //! running kernel for the completions at the cursor (as JupyterLab does);
 //! one match is put in at once, several show in a list under the word,
 //! filtered as you type. The list is a popover on the tab's root that never
@@ -372,7 +372,7 @@ unsafe fn refilter(t: *mut IpynbTab) {
     place(t);
 }
 
-/// The kernel's answer to a request (ipynb_kernel.h)
+/// The kernel's answer to a request (ipynb_kernel.rs)
 ///
 /// # Safety
 /// `t` is a notebook tab; `matches` and `kinds` NULL-terminated, `kinds` as

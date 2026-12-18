@@ -1,4 +1,4 @@
-//! Frame timings for the performance probe (src/widgets/frame_watch.h):
+//! Frame timings for the performance probe (widgets/frame_watch.rs):
 //! with LOOKIN_PROFILE set, each frame of the window is timed from its
 //! frame clock's "before-paint" to its "after-paint", the first one is
 //! marked "first frame", and the first idle moment after it ends the

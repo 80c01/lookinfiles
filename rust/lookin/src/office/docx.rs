@@ -1,4 +1,4 @@
-//! Word documents (.docx) shown like Word (src/office/docx.h): the parts are
+//! Word documents (.docx) shown like Word (office/docx.rs): the parts are
 //! parsed into a doc_writer; docx_styles.c (styles, numbering) stays in C.
 
 use crate::preview::preview_doc::PreviewDoc;

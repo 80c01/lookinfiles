@@ -1,5 +1,5 @@
 //! The tree read by a disk scan, once read: finding and removing folders,
-//! the entries of a folder (see src/core/disk_scan.h)
+//! the entries of a folder (see core/disk_scan.rs)
 
 use super::{
     disk_age_of, disk_size_of, is_sep, sort_children, tally_add, trimmed_path, DiskBigFile, DiskError, DiskFile, DiskNode, DiskScan, DiskTally, Work, AGE_COUNT,

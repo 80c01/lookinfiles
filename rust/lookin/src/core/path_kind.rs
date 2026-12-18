@@ -1,5 +1,5 @@
 //! Whether a path is a folder, a file or missing, read in a worker thread
-//! (src/core/path_kind.h). Main thread only.
+//! (core/path_kind.rs). Main thread only.
 
 use crate::glib::{self, cstr, Gboolean};
 use crate::mainloop;

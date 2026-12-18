@@ -1,4 +1,4 @@
-//! Archives as folders in the explorer (src/explorer/archive_tree.h): a
+//! Archives as folders in the explorer (explorer/archive_tree.rs): a
 //! file row of a browsable archive has children; its entries are listed in
 //! a worker thread and become "arc_dir" rows (containers, already loaded)
 //! and "arc_file" rows (leaves) whose path is "<archive>!/<entry name>".
@@ -29,7 +29,7 @@ type Row = *mut ExplorerRow;
 /// Entries kept in the tree, and the largest entry extracted for a preview
 const MAX_ENTRIES: u32 = 20000;
 const MAX_EXTRACT: u64 = 128 * 1024 * 1024;
-/// ARCHIVE_ENTRY_DIR (archive_listing.h)
+/// ARCHIVE_ENTRY_DIR (archive_listing.rs)
 const ENTRY_DIR: i32 = 1;
 
 const LOADING_KEY: &CStr = c"arc-loading";

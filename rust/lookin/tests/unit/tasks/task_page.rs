@@ -34,7 +34,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// TaskMsgKind (task_parse.h)
+// TaskMsgKind (task_parse.rs)
 const TASK_MSG_ERROR: c_int = 0;
 const TASK_MSG_WARNING: c_int = 1;
 const TASK_MSG_NOTE: c_int = 2;

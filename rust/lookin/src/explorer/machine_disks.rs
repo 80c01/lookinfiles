@@ -1,5 +1,5 @@
 //! The disks of the remote machines in the Machines view
-//! (src/explorer/machine_disks.h): below a connected machine, a Disks row
+//! (explorer/machine_disks.rs): below a connected machine, a Disks row
 //! listing them (REMOTE_DISKS_COMMAND run on the machine on a worker thread
 //! when the machine is first expanded, kept until it disconnects or F5);
 //! opening a disk in the explorer, through a mount of its own when it is

@@ -1,4 +1,4 @@
-//! Folder field completion helpers (src/core/folder_complete.h)
+//! Folder field completion helpers (core/folder_complete.rs)
 
 use crate::glib::{casefold, cstr, strdup, Gboolean};
 use std::ffi::{c_char, c_int};

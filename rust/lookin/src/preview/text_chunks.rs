@@ -1,5 +1,5 @@
 //! Large text files loaded chunk by chunk on scroll
-//! (src/preview/text_chunks.h): the viewer shows the first PREVIEW_BYTES;
+//! (preview/text_chunks.rs): the viewer shows the first PREVIEW_BYTES;
 //! scrolling near the end loads the next chunk in a worker thread and
 //! appends it, up to TEXT_CHUNKS_MAX_BYTES in all. Any new preview stops it.
 //!
@@ -19,7 +19,7 @@ use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
 use crate::core::app_types::PREVIEW_BYTES;
-/// text_chunks.h
+/// text_chunks.rs
 const TEXT_CHUNKS_MAX_BYTES: i64 = 8 * 1024 * 1024;
 
 struct TextChunks {

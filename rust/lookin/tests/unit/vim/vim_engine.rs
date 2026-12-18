@@ -56,10 +56,10 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// VimMode of src/vim/vim_engine.h
+// VimMode of vim/vim_engine.rs
 use lookin::vim::vim_engine::{VIM_MODE_NORMAL, VIM_MODE_OPERATOR_PENDING};
 
-/// VIM_KEY_IS_SPECIAL() of src/vim/vim_keys.h
+/// VIM_KEY_IS_SPECIAL() of vim/vim_keys.rs
 fn is_special(k: u32) -> bool {
     (0xE000..0xE200).contains(&k)
 }

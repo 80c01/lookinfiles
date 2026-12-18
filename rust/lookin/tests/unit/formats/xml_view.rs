@@ -25,7 +25,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/formats/xml_view.h, PreviewStyle of src/preview/preview_doc.h
+// formats/xml_view.rs, PreviewStyle of preview/preview_doc.rs
 const XML_VIEW_MAX_LINES: usize = 10000;
 const PREVIEW_STYLE_STRING: c_int = 12;
 const PREVIEW_STYLE_KEYWORD: c_int = 14;

@@ -19,7 +19,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// PcapPacket of src/formats/pcap_info.h (its Rust fields are private)
+/// PcapPacket of formats/pcap_info.rs (its Rust fields are private)
 #[repr(C)]
 struct PcapPacket {
     num: c_uint,
@@ -34,7 +34,7 @@ struct PcapPacket {
     summary: *mut c_char,
 }
 
-/// PcapInfo of src/formats/pcap_info.h
+/// PcapInfo of formats/pcap_info.rs
 #[repr(C)]
 struct PcapInfo {
     format: *const c_char,

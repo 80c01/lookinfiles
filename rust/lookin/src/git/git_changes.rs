@@ -1,4 +1,4 @@
-//! The Changes view of the Git tab (src/git/git_changes.h): the changed
+//! The Changes view of the Git tab (git/git_changes.rs): the changed
 //! files of the work tree in three foldable groups (Staged, Changes,
 //! Untracked), with their status letter, folder and lines added and
 //! removed; below, the patch of the file selected. s stages, u unstages,

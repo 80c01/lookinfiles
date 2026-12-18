@@ -1,5 +1,5 @@
 //! Navigation keys of the explorer and viewer panels in each global mode
-//! (src/explorer/nav_keys.h)
+//! (explorer/nav_keys.rs)
 
 use crate::gdk::{key, to_lower, ALT_MASK, CONTROL_MASK, SHIFT_MASK};
 use std::ffi::{c_char, c_int};

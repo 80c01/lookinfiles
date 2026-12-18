@@ -1,4 +1,4 @@
-//! The render of a minimap (src/widgets/minimap.h): a scaled drawing of
+//! The render of a minimap (widgets/minimap.rs): a scaled drawing of
 //! the text view as laid out on screen (wrapped lines, font sizes, line
 //! backgrounds of code panels and quotes, embedded widgets and images), not
 //! the raw lines of the buffer. As in VS Code, a long document keeps a
@@ -28,7 +28,7 @@ type Gboolean = glib::gboolean;
 const FALSE: Gboolean = 0;
 
 pub use crate::core::app_types::MINIMAP_WIDTH;
-/// MINIMAP_MAX_SCALE (minimap_geometry.h)
+/// MINIMAP_MAX_SCALE (minimap_geometry.rs)
 const MINIMAP_MAX_SCALE: f64 = 0.25;
 /// The surface a texture was made from (set by pdf_worker)
 pub const MINIMAP_TEXTURE_SOURCE: &CStr = c"minimap-source";

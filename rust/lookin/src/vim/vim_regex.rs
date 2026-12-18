@@ -1,4 +1,4 @@
-//! Vim regular expressions translated to GRegex (PCRE) (src/vim/vim_regex.h)
+//! Vim regular expressions translated to GRegex (PCRE) (vim/vim_regex.rs)
 
 use super::vim_text::{at_offset, buf_slice, byte, end_of, get_char, index_to_offset, next, offset_to_index, push_char, start_of, It};
 use crate::glib::{cstr, cstring, strdup, Gboolean};

@@ -1,4 +1,4 @@
-//! A Canvas shape block drawn with cairo (src/canvas/canvas_rough_draw.h):
+//! A Canvas shape block drawn with cairo (canvas/canvas_rough_draw.rs):
 //! hand-drawn sketch or clean style; lines, arrows and pencil strokes
 //! through their points; the handles of a selected line or arrow.
 

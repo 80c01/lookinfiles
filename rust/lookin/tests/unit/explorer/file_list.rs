@@ -56,9 +56,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SidebarView of app_types.h
+// SidebarView of app_types.rs
 use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
-// FileKind of file_types.h
+// FileKind of file_types.rs
 use lookin::core::file_types::{FILE_KIND_TEXT, FILE_KIND_VIDEO};
 
 type Row = *mut ExplorerRow;

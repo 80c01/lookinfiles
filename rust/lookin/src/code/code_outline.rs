@@ -1,5 +1,5 @@
-//! The outline of an editor tab (src/code/code_outline.h,
-//! docs/code-nav.md), shared by the tagbar (editor_tagbar.h) and the
+//! The outline of an editor tab (code/code_outline.rs,
+//! docs/code-nav.md), shared by the tagbar (editor_tagbar.rs) and the
 //! symbol picker (code_symbols): the language server's document symbols,
 //! else the built-in scanner on the buffer, or the headings of a Markdown
 //! file. Scans run in a worker thread on a copy of the text.

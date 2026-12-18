@@ -1,4 +1,4 @@
-//! Archive listings for the preview (src/formats/archive_listing.h): ZIP
+//! Archive listings for the preview (formats/archive_listing.rs): ZIP
 //! (zip_reader), tar plain or gzipped, ar and single gzipped files are read
 //! here; with libarchive (`have_libarchive`) every other format it knows.
 //! The streams are GIO's, as in C (gzip through GZlibDecompressor).
@@ -17,7 +17,7 @@ const TAR_BLOCK: usize = 512;
 /// A compressed tar is read for at most this long / this many bytes
 const GZIP_TAR_MAX_US: i64 = 120 * 1000;
 const GZIP_TAR_MAX_BYTES: u64 = 256 * 1024 * 1024;
-/// ARCHIVE_INNER_HEAD (archive_listing.h)
+/// ARCHIVE_INNER_HEAD (archive_listing.rs)
 const INNER_HEAD: usize = 64 * 1024;
 
 /// G_IO_ERROR_NOT_SUPPORTED
@@ -29,14 +29,14 @@ use gtk4::glib::ffi::G_SEEK_END as SEEK_END;
 /// G_ZLIB_COMPRESSOR_FORMAT_GZIP
 const ZLIB_GZIP: c_int = 1;
 
-/// ArchiveEntryType (archive_listing.h)
+/// ArchiveEntryType (archive_listing.rs)
 const ENTRY_FILE: c_int = 0;
 const ENTRY_DIR: c_int = 1;
 const ENTRY_SYMLINK: c_int = 2;
 const ENTRY_HARDLINK: c_int = 3;
 const ENTRY_OTHER: c_int = 4;
 
-/// ArchiveEntry (archive_listing.h)
+/// ArchiveEntry (archive_listing.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct ArchiveEntry {
@@ -49,7 +49,7 @@ pub struct ArchiveEntry {
     pub encrypted: Gboolean,
 }
 
-/// ArchiveListing (archive_listing.h)
+/// ArchiveListing (archive_listing.rs)
 #[repr(C)]
 pub struct ArchiveListing {
     pub format: *const c_char,

@@ -1,5 +1,5 @@
 //! Side-by-side line diff with UTF-8 intra-line spans
-//! (src/formats/side_diff.h)
+//! (formats/side_diff.rs)
 
 use crate::glib::{self, strdup, GArray, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void};

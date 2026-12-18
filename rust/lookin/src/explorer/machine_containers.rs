@@ -1,5 +1,5 @@
 //! The Docker and Podman containers of each machine in the Machines view
-//! (src/explorer/machine_containers.h): a Docker and a Podman row below the
+//! (explorer/machine_containers.rs): a Docker and a Podman row below the
 //! local machine and below each connected remote machine, when the program
 //! is installed there, listed on a worker thread when the machine is
 //! expanded (here, or over vfs_exec() on a remote machine) and again on F5
@@ -40,7 +40,7 @@ const CONTAINER_ROW: &CStr = c"container";
 const CONTAINER_HINT_ROW: &CStr = c"container_hint";
 use crate::explorer::local_machine::LOCAL_MACHINE_ROW;
 /// CONTAINER_ENGINE_COUNT, CONTAINER_START / STOP / RESTART,
-/// CONTAINERS_MISSING (containers.h)
+/// CONTAINERS_MISSING (containers.rs)
 const ENGINE_COUNT: c_int = 2;
 use crate::core::containers::{CONTAINERS_MISSING, CONTAINER_RESTART, CONTAINER_START, CONTAINER_STOP};
 use crate::core::ssh_session::{SSH_ARGV_NO_MUX, SSH_ARGV_TTY};

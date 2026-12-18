@@ -1,4 +1,4 @@
-//! Video tabs of the editor area (see src/media/video_tab.h): a video file
+//! Video tabs of the editor area (see media/video_tab.rs): a video file
 //! played in a tab of the editor panel, one tab per file, moving like an
 //! editor tab and belonging to the workspace it was opened in.
 

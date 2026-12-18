@@ -16,7 +16,7 @@ pub const SUITE: Suite = Suite {
     fini: Some(drop_repo),
 };
 
-// GitFilterMode (src/git/git_filter.h)
+// GitFilterMode (git/git_filter.rs)
 use lookin::git::git_filter::{GIT_FILTER_IGNORED, GIT_FILTER_NONE, GIT_FILTER_REPO};
 
 fn child_named(node: *mut DiskNode, name: &str) -> *mut DiskNode {

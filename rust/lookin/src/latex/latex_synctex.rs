@@ -1,4 +1,4 @@
-//! SyncTeX places of a LaTeX source (src/latex/latex_synctex.h)
+//! SyncTeX places of a LaTeX source (latex/latex_synctex.rs)
 
 use crate::glib::{self, cstr, path_from_bytes, strdup, Gboolean};
 use std::ffi::{c_char, c_int, CString};

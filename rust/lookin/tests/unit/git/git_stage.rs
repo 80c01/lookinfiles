@@ -28,9 +28,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// GitChangeGroup (git_worktree.h)
+// GitChangeGroup (git_worktree.rs)
 use lookin::git::git_worktree::{GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHANGE_UNTRACKED};
-// GitWriteOp (git_stage.h)
+// GitWriteOp (git_stage.rs)
 use lookin::git::git_stage::{GIT_WRITE_COMMIT, GIT_WRITE_HEAD_MESSAGE, GIT_WRITE_STAGE};
 
 // libgit2 (git2.h)

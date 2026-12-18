@@ -1,4 +1,4 @@
-//! ssh password prompts relayed to the running instance (src/core/ssh_askpass.h).
+//! ssh password prompts relayed to the running instance (core/ssh_askpass.rs).
 //! The helper sends three lines, the token, the kind (0, 1, 2) and the
 //! prompt (g_strescape()d); the instance answers "OK <answer escaped>" or
 //! "NO".

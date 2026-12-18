@@ -1,4 +1,4 @@
-//! The user guide built into the binary (src/chrome/user_guide.h)
+//! The user guide built into the binary (chrome/user_guide.rs)
 
 use crate::glib::{self, cstr, strdup, Gboolean};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};

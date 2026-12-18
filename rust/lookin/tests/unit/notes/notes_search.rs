@@ -18,14 +18,14 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// NOTE_TYPE_* (src/notes/note_types.h)
+// NOTE_TYPE_* (notes/note_types.rs)
 use lookin::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN};
 
 type DescribeFunc =
     unsafe extern "C" fn(*mut AppData, *const c_char, *mut *mut c_char, *mut *mut c_char, *mut *mut c_char) -> c_int;
 type OpenFunc = unsafe extern "C" fn(*mut AppData, *const c_char, c_int, c_int) -> c_int;
 
-/// SearchArea (src/core/app_types.h): its fields
+/// SearchArea (core/app_types.rs): its fields
 #[repr(C)]
 struct Area {
     exclude: *const c_char,

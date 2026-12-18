@@ -1,4 +1,4 @@
-//! Undo / redo history of a Canvas note (src/canvas/canvas_history.h)
+//! Undo / redo history of a Canvas note (canvas/canvas_history.rs)
 
 use crate::glib::{cstr, strdup, Gboolean};
 use std::collections::VecDeque;

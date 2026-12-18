@@ -1,4 +1,4 @@
-//! Manual page formatting (src/formats/man_view.h)
+//! Manual page formatting (formats/man_view.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::tr;

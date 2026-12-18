@@ -24,7 +24,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// CodeOutlineSort (src/code/code_outline_tree.h)
+// CodeOutlineSort (code/code_outline_tree.rs)
 const CODE_OUTLINE_BY_KIND: c_int = 0;
 const CODE_OUTLINE_BY_LINE: c_int = 1;
 

@@ -45,10 +45,10 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-/// THEME_DEFAULT_NAME (theme_store.h)
+/// THEME_DEFAULT_NAME (theme_store.rs)
 const THEME_DEFAULT_NAME: &str = "Dark Modern";
 use lookin::theme::fonts::{FONTS_MAX_SIZE, FONT_CODE, FONT_UI};
-/// THEMES_RESPONSE_* (themes.h)
+/// THEMES_RESPONSE_* (themes.rs)
 const THEMES_RESPONSE_SAVE_AS: c_int = 1;
 const THEMES_RESPONSE_EDIT: c_int = 2;
 const THEMES_RESPONSE_DELETE: c_int = 3;

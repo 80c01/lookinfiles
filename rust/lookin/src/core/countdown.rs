@@ -1,5 +1,5 @@
 //! A countdown that restarts, stops or counts on below 0 on expiry
-//! (src/core/countdown.h)
+//! (core/countdown.rs)
 
 use crate::glib::{cstr, strdup, Gboolean};
 use crate::glib::{g_date_time_add_days, g_date_time_unref, GDateTime};

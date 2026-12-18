@@ -1,4 +1,4 @@
-//! The History view of the Git tab (src/git/git_history.h): the commits,
+//! The History view of the Git tab (git/git_history.rs): the commits,
 //! newest first, a page at a time (the next page read when the end of the
 //! list is near), with the graph of the branches (without a filter), their
 //! branch and tag pills, a filter over the whole history, a path filter

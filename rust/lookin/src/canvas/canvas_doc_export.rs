@@ -1,4 +1,4 @@
-//! Markdown export of canvas notes (src/canvas/canvas_doc.h): the text
+//! Markdown export of canvas notes (canvas/canvas_doc.rs): the text
 //! boxes, shape labels, tables and pictures of a page in reading order.
 
 use super::{at_char, blocks, canvas_doc_free, canvas_doc_load, canvas_table_get_cell, char_len, clamp, runs, CanvasBlock, CanvasDoc};

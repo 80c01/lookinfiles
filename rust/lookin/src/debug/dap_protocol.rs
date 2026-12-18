@@ -1,4 +1,4 @@
-//! The Debug Adapter Protocol (src/debug/dap_protocol.h)
+//! The Debug Adapter Protocol (debug/dap_protocol.rs)
 
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, c_i64_of, cstr, g_array_append_vals, g_array_new, strdup, Gboolean, GArray, GPtrArray};

@@ -24,7 +24,7 @@ use lookin::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_P
 
 pub const SUITE: Suite = Suite { name: "git_changes", display: true, cases: &[("view", view)], ..Suite::BASE };
 
-// AppEventType (src/core/app_events.h)
+// AppEventType (core/app_events.rs)
 
 thread_local! {
     static COUNTED: Cell<u32> = const { Cell::new(12345) };

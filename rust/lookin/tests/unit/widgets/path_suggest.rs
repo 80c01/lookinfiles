@@ -29,7 +29,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// PathSuggestKind (path_suggest.h)
+// PathSuggestKind (path_suggest.rs)
 use lookin::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_PROGRAMS};
 
 thread_local! {

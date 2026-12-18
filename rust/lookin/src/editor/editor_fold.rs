@@ -1,4 +1,4 @@
-//! Folding of the editor tabs (src/editor/editor_fold.h, docs/code-nav.md):
+//! Folding of the editor tabs (editor/editor_fold.rs, docs/code-nav.md):
 //! the ranges of a ready language server (textDocument/foldingRange), else
 //! the built-in scan (fold_ranges), read again after a pause in the edits;
 //! the folded lines hidden by an invisible tag; the fold column of the
@@ -35,7 +35,7 @@ const FOLD_FIRST_DELAY_MS: c_uint = 200; // the tab's server is started by then
 const SERVER_WAIT_MS: c_uint = 2500;
 /// Larger texts are not scanned
 const FOLD_MAX_CHARS: c_int = 4 * 1024 * 1024;
-/// CODE_LANG_LATEX (code_symbol.h)
+/// CODE_LANG_LATEX (code_symbol.rs)
 const CODE_LANG_LATEX: c_int = crate::code::code_symbol::LANG_LATEX;
 
 /// EditorFoldAction

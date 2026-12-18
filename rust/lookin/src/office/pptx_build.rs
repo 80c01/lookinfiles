@@ -1,8 +1,8 @@
 //! Slides built from PowerPoint shape trees with their inheritance (see
-//! src/office/pptx_shapes.h): the shapes of a slide, its layout and its
+//! office/pptx_shapes.rs): the shapes of a slide, its layout and its
 //! master merged into a slide_render Slide; the speaker notes' text.
 //! The trees come from pptx_shapes.rs: the types below are those of
-//! src/office/pptx_shapes_private.h, and mirror src/office/slide_render.h.
+//! office/pptx_shapes.rs, and mirror office/slide_render.rs.
 
 use crate::glib::{self, cstr, GArray, GPtrArray, Gboolean};
 use crate::office::pptx_theme::{pptx_body_merge, pptx_ls_clear, pptx_ls_merge, pptx_tint};
@@ -39,7 +39,7 @@ const KIND_OTHER: c_int = 2;
 use crate::office::slide_render::{SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE,
                                   SLIDE_ANCHOR_TOP};
 
-/// PptxTheme (pptx_shapes_private.h)
+/// PptxTheme (pptx_shapes.rs)
 #[repr(C)]
 pub struct PptxTheme {
     pub(crate) colors: [u32; C_COUNT],
@@ -134,7 +134,7 @@ pub(crate) struct PShape {
     pub(crate) label: *const c_char,
 }
 
-/// PptxTree (pptx_shapes_private.h)
+/// PptxTree (pptx_shapes.rs)
 #[repr(C)]
 pub struct PptxTree {
     pub(crate) shapes: *mut GPtrArray,
@@ -147,7 +147,7 @@ pub struct PptxTree {
     pub(crate) show_master_sp: Gboolean,
 }
 
-/// SlideRun (slide_render.h; shared with odp_text)
+/// SlideRun (slide_render.rs; shared with odp_text)
 #[repr(C)]
 pub struct SlideRun {
     pub(crate) text: *mut c_char,
@@ -161,7 +161,7 @@ pub struct SlideRun {
     pub(crate) color: u32,
 }
 
-/// SlideParagraph (slide_render.h)
+/// SlideParagraph (slide_render.rs)
 #[repr(C)]
 pub struct SlideParagraph {
     pub(crate) runs: *mut GPtrArray,
@@ -178,7 +178,7 @@ pub struct SlideParagraph {
     pub(crate) size: f64,
 }
 
-/// SlideCell (slide_render.h)
+/// SlideCell (slide_render.rs)
 #[repr(C)]
 pub struct SlideCell {
     pub(crate) paragraphs: *mut GPtrArray,
@@ -189,7 +189,7 @@ pub struct SlideCell {
     pub(crate) anchor: c_int,
 }
 
-/// SlideTable (slide_render.h)
+/// SlideTable (slide_render.rs)
 #[repr(C)]
 pub struct SlideTable {
     pub(crate) rows: c_uint,
@@ -200,7 +200,7 @@ pub struct SlideTable {
     pub(crate) border: u32,
 }
 
-/// SlideShape (slide_render.h)
+/// SlideShape (slide_render.rs)
 #[repr(C)]
 pub struct SlideShape {
     pub(crate) x: f64,

@@ -1,4 +1,4 @@
-//! Bookmark manager (src/explorer/bookmarks.h): named links to
+//! Bookmark manager (explorer/bookmarks.rs): named links to
 //! directories, files or URLs, organized in user-defined virtual folders.
 //! Persisted as XML in ~/.config/lookinfiles/bookmarks.xml (the legacy flat
 //! "bookmarks" file is migrated on first start).

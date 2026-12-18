@@ -1,4 +1,4 @@
-//! Shift+F7: the tasks of a project in an AppDialog (src/tasks/task_picker.h),
+//! Shift+F7: the tasks of a project in an AppDialog (tasks/task_picker.rs),
 //! filtered as you type (label and command), Up / Down / Page Up / Page
 //! Down from the field, Enter runs the selected one, Escape closes.
 //!

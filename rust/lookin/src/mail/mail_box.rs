@@ -1,4 +1,4 @@
-//! mbox mailboxes (see src/mail/mail_box.h): messages start at "From "
+//! mbox mailboxes (see mail/mail_box.rs): messages start at "From "
 //! lines after a blank line; ">From " lines are unquoted, mboxcl
 //! Content-Length headers honoured; only the beginning and the end of a
 //! large file are scanned.
@@ -34,7 +34,7 @@ pub struct MailBox {
     pub head_count: c_uint,
 }
 
-/// The beginning of MailMessage (src/mail/mail_message.h)
+/// The beginning of MailMessage (mail/mail_message.rs)
 #[repr(C)]
 struct MailMessage {
     from: *mut c_char,

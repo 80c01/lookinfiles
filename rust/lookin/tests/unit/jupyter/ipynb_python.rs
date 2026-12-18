@@ -23,7 +23,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// IPYNB_PYTHON_VENV_VAR of src/jupyter/ipynb_python.h
+/// IPYNB_PYTHON_VENV_VAR of jupyter/ipynb_python.rs
 const IPYNB_PYTHON_VENV_VAR: &str = "LOOKIN_IPYNB_VENV";
 
 fn ps(p: &Path) -> &str {

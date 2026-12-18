@@ -14,7 +14,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// GitFileKind (src/git/git_utils.h)
+// GitFileKind (git/git_utils.rs)
 const GIT_FILE_TRACKED: c_int = 0;
 
 fn parse_of(dir: &str, out: &[u8]) -> *mut GitState {

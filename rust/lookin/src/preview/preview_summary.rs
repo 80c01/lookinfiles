@@ -1,5 +1,5 @@
 //! Summaries for explorer rows without file content
-//! (src/preview/preview_summary.h): the local and remote machines, disks,
+//! (preview/preview_summary.rs): the local and remote machines, disks,
 //! WSL distributions, containers, notebooks, bookmark folders, the notes
 //! trash, saved searches and Canvas notes, as typed lines and as plain text.
 
@@ -38,7 +38,7 @@ const KEY: c_int = 4;
 const NOTE: c_int = 5;
 const TEXT: c_int = 6;
 
-/// PreviewSummaryLine (preview_summary.h)
+/// PreviewSummaryLine (preview_summary.rs)
 #[repr(C)]
 pub struct PreviewSummaryLine {
     pub kind: c_int,
@@ -48,7 +48,7 @@ pub struct PreviewSummaryLine {
     pub file_icon: *mut c_char, // NULL for none
 }
 
-/// RemoteMachine (remote_store.h)
+/// RemoteMachine (remote_store.rs)
 #[repr(C)]
 pub struct RemoteMachine {
     id: *mut c_char,
@@ -73,7 +73,7 @@ struct GObjectHead {
     qdata: *mut c_void,
 }
 
-/// ExplorerRow (explorer_row.h), the fields read here
+/// ExplorerRow (explorer_row.rs), the fields read here
 #[repr(C)]
 pub struct ExplorerRow {
     parent_instance: GObjectHead,

@@ -59,17 +59,17 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SidebarView of app_types.h
+// SidebarView of app_types.rs
 use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES,
                               SIDEBAR_VIEW_REMOTE};
-// EditorMode of app_types.h
+// EditorMode of app_types.rs
 use lookin::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
-// NavPrefix of explorer/nav_keys.h
+// NavPrefix of explorer/nav_keys.rs
 use lookin::explorer::nav_keys::NAV_PREFIX_CTRL_W;
-// FileKind of core/file_types.h
+// FileKind of core/file_types.rs
 use lookin::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_BINARY, FILE_KIND_IMAGE, FILE_KIND_MARKDOWN,
                                FILE_KIND_TEXT, FILE_KIND_VIDEO};
-// AppEvent of core/app_events.h
+// AppEvent of core/app_events.rs
 // AppResponse of widgets/dialog.h
 use lookin::widgets::dialog::APP_RESPONSE_CANCEL;
 
@@ -87,7 +87,7 @@ thread_local! {
     static FULLSCREEN: Cell<bool> = const { Cell::new(false) };
     static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
     static WIN: Cell<W> = const { Cell::new(null_mut()) };
-    /// the explorer's search bar (search.h, real)
+    /// the explorer's search bar (search.rs, real)
     static SEARCH_BAR: Cell<W> = const { Cell::new(null_mut()) };
     /// In the side panel, the focus first given to a decoy: key() then
     /// tells whether the editor gave it back to the tree (C-o keeps the

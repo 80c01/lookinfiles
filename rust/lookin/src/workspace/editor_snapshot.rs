@@ -1,5 +1,5 @@
 //! The exact arrangement of the editor tabs (EditorSnapshot of
-//! src/workspace/editor_layout.h), put back after a layout preview or
+//! workspace/editor_layout.rs), put back after a layout preview or
 //! history step. Part of editor_layout.rs.
 
 use super::*;

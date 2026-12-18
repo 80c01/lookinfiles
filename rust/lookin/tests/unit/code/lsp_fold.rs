@@ -15,7 +15,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// FoldKind (src/code/fold_ranges.h)
+// FoldKind (code/fold_ranges.rs)
 const FOLD_KIND_COMMENT: c_int = 1;
 const FOLD_KIND_IMPORTS: c_int = 2;
 

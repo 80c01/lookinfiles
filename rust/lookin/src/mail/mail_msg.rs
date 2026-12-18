@@ -1,4 +1,4 @@
-//! Outlook messages (.msg, see src/mail/mail_msg.h): the MAPI property
+//! Outlook messages (.msg, see mail/mail_msg.rs): the MAPI property
 //! streams of an OLE2 compound file read into a MailMessage; the compressed
 //! RTF (LZFu) decoder; helpers shared with mail_tnef.
 

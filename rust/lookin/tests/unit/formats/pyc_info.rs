@@ -14,7 +14,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// PycFunction of src/formats/pyc_info.h (its Rust fields are private)
+/// PycFunction of formats/pyc_info.rs (its Rust fields are private)
 #[repr(C)]
 struct PycFunction {
     name: *mut c_char,
@@ -24,7 +24,7 @@ struct PycFunction {
     flags: u32,
 }
 
-/// PycInfo of src/formats/pyc_info.h
+/// PycInfo of formats/pyc_info.rs
 #[repr(C)]
 struct PycInfo {
     magic: u16,

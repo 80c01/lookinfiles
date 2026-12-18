@@ -1,4 +1,4 @@
-//! The worker side of the PDF preview (src/preview/pdf.h, HAVE_POPPLER):
+//! The worker side of the PDF preview (preview/pdf.rs, HAVE_POPPLER):
 //! the document opened (PostScript and DVI through their PDF conversion),
 //! pages rendered to textures, their text extracted and the bookmarks read,
 //! in a GTask thread. The UI side is pdf.rs.

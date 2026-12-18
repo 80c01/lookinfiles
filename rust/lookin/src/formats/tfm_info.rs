@@ -1,5 +1,5 @@
 //! TeX font metric (.tfm), virtual font (.vf) and PostScript Type 1 (.pfb)
-//! parser and preview (src/formats/tfm_info.h)
+//! parser and preview (formats/tfm_info.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::tr;

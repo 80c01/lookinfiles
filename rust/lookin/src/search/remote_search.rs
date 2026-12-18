@@ -1,5 +1,5 @@
 //! Search in files and Go to File on a remote machine
-//! (src/search/remote_search.h)
+//! (search/remote_search.rs)
 
 use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray};
 use crate::search::deep_query::TextSearchOptions;
@@ -17,7 +17,7 @@ const MAX_RESULTS_HIT: c_int = 1;
 
 type KeepFunc = unsafe extern "C" fn(*const c_char, *mut c_void) -> Gboolean;
 
-/// TextSearchStats (text_search.h)
+/// TextSearchStats (text_search.rs)
 #[repr(C)]
 pub struct TextSearchStats {
     pub stop: c_int,
@@ -26,7 +26,7 @@ pub struct TextSearchStats {
     pub too_complex: c_uint,
 }
 
-/// CodeReference (code_index.h)
+/// CodeReference (code_index.rs)
 #[repr(C)]
 struct CodeReference {
     path: *mut c_char,
@@ -89,7 +89,7 @@ unsafe fn fuzzy_pattern(query: &[u8]) -> Vec<u8> {
 /// input of the command itself)
 unsafe fn grep_command(list: Option<&str>, query: *const c_char, opts: &TextSearchOptions, max_per_file: c_uint) -> *mut c_char {
     // A superset of the matches: whole words and fuzzy runs are checked
-    // here afterwards (text_search.h)
+    // here afterwards (text_search.rs)
     let q = cstr(query).unwrap_or_default();
     let pattern = if opts.fuzzy != 0 { fuzzy_pattern(glib::until_nul(q)) } else { q.to_vec() };
     let quoted = glib::take(ssh_session_quote(cstring(&pattern).as_ptr())).unwrap_or_default();

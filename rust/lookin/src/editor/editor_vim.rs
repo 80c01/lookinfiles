@@ -1,4 +1,4 @@
-//! Vim editor mode (src/editor/editor_modes_private.h): status line,
+//! Vim editor mode (editor/editor_modes_private.rs): status line,
 //! command line and the host side of the Vim engine (vim_engine.rs), which
 //! does the editing itself.
 
@@ -52,11 +52,11 @@ use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
-// VimMode (vim_engine.h)
+// VimMode (vim_engine.rs)
 use crate::vim::vim_engine::{VIM_MODE_CMDLINE, VIM_MODE_INSERT, VIM_MODE_NORMAL, VIM_MODE_OPERATOR_PENDING,
                              VIM_MODE_REPLACE, VIM_MODE_VISUAL, VIM_MODE_VISUAL_BLOCK, VIM_MODE_VISUAL_LINE};
 
-// VimScroll (vim_engine.h)
+// VimScroll (vim_engine.rs)
 use crate::vim::vim_engine::{VIM_SCROLL_CURSOR_BOTTOM, VIM_SCROLL_CURSOR_CENTER, VIM_SCROLL_CURSOR_TOP,
                              VIM_SCROLL_LINES};
 
@@ -1392,7 +1392,7 @@ pub unsafe extern "C" fn vim_claims_key(tab: *mut EditorTab, keyval: c_uint, sta
 }
 
 /// Ctrl+W w / W / h / l...: focus another panel; Ctrl+W c: close the tab,
-/// asking first when it has unsaved changes (nav_keys.h)
+/// asking first when it has unsaved changes (nav_keys.rs)
 unsafe fn handle_window_command(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint, state: c_uint)
                                 -> Gboolean {
     // Split view keys (Ctrl held or not): s / S split below, v to the

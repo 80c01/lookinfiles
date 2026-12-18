@@ -18,7 +18,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// TexKind, TexClass, TexFont, TexLimits, TexTableStyle (src/markup/tex_math.h)
+// TexKind, TexClass, TexFont, TexLimits, TexTableStyle (markup/tex_math.rs)
 const TEX_ROW: c_int = 0;
 const TEX_SCRIPTS: c_int = 4;
 const TEX_TABLE: c_int = 7;
@@ -30,7 +30,7 @@ const TEX_LIMITS_DISPLAY: c_int = 1;
 const TEX_LIMITS_ALWAYS: c_int = 2;
 const TEX_TABLE_ALIGNED: c_int = 1;
 
-/// The fields of TexNode (src/markup/tex_math.h; the Rust struct keeps
+/// The fields of TexNode (markup/tex_math.rs; the Rust struct keeps
 /// them private)
 #[repr(C)]
 struct Node {

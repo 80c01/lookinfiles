@@ -1,4 +1,4 @@
-//! The Machines view (src/explorer/remote.h): the local machine, the folders
+//! The Machines view (explorer/remote.rs): the local machine, the folders
 //! and the remote machines (remote_store) as explorer rows, their expansion
 //! remembered; the machine and folder dialogs; connecting a machine (its
 //! files then browsed in the explorer) and disconnecting it. The keys, the
@@ -796,7 +796,7 @@ pub(crate) unsafe fn connect_machine(app: *mut AppData, rm: *mut RemoteMachine, 
     }
 
     // The master SSH connection (password asked if needed): its files are
-    // then read over SFTP through it (vfs.h), seen at mount_dir
+    // then read over SFTP through it (vfs.rs), seen at mount_dir
     let id = gffi::g_strdup((*rm).id);
     let mut error_text: *mut c_char = null_mut();
     let connected = remote_session_connect(app, rm, mount_dir, &mut error_text) != FALSE;

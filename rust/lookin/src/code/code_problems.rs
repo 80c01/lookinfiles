@@ -1,6 +1,6 @@
 //! Problems panel (LSP diagnostics across open/analyzed files) and next /
 //! previous diagnostic stepping in an editor tab
-//! (src/code/code_problems.h, docs/code-nav.md).
+//! (code/code_problems.rs, docs/code-nav.md).
 //!
 //! Written on the C API of GTK, as the C was; the list items are a GObject
 //! subclass of the C type name (CodeProbItem).

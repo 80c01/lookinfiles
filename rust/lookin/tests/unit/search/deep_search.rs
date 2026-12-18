@@ -22,7 +22,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// DeepSearchState (src/search/deep_search.h)
+// DeepSearchState (search/deep_search.rs)
 const DEEP_SEARCH_DONE: c_int = 1;
 use lookin::search::deep_search::{DEEP_SEARCH_NO_FOLDER, DEEP_SEARCH_STOPPED};
 use lookin::search::deep_query::DEEP_KIND_FOLDERS;

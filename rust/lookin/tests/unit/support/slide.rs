@@ -1,11 +1,11 @@
-//! The slide model of src/office/slide_render.h, as the C tests read and set
+//! The slide model of office/slide_render.rs, as the C tests read and set
 //! it (the Rust keeps its fields crate-private): `#[repr(C)]` mirrors used
 //! through pointer casts.
 
 use glib::ffi::{GArray, GBytes, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint};
 
-// src/office/slide_render.h
+// office/slide_render.rs
 pub use lookin::office::slide_render::{SLIDE_ALIGN_CENTER, SLIDE_ALIGN_JUSTIFY, SLIDE_ANCHOR_BOTTOM,
                                        SLIDE_ANCHOR_MIDDLE, SLIDE_NO_COLOR};
 pub const SLIDE_GEOM_ELLIPSE: c_int = 2;

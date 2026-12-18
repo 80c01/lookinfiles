@@ -1,4 +1,4 @@
-//! Statistics of the commits of a repository (src/git/git_stats.h)
+//! Statistics of the commits of a repository (git/git_stats.rs)
 
 use crate::glib::{self, cstr, strdup, GArray, GHashTable, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void};

@@ -1,5 +1,5 @@
 //! The pieces of a deep search on a remote machine
-//! (src/search/deep_search_remote.h)
+//! (search/deep_search_remote.rs)
 
 use crate::glib::{self, cstr, strdup, Gboolean, GHashTable, GPtrArray};
 use crate::search::deep_query::{DeepQuery, TextSearchOptions};
@@ -13,7 +13,7 @@ extern "C" {
     fn g_ptr_array_set_size(array: *mut GPtrArray, length: c_int);
 }
 
-/// CodeReference (code_index.h)
+/// CodeReference (code_index.rs)
 #[repr(C)]
 struct CodeReference {
     path: *mut c_char,

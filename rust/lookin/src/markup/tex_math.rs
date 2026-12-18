@@ -1,4 +1,4 @@
-//! TeX math parsed into a tree of boxes (src/markup/tex_math.h)
+//! TeX math parsed into a tree of boxes (markup/tex_math.rs)
 //!
 //! The parser builds a Rust tree, then hands C the TexNode structures of
 //! the header (math_paintable.c reads their fields).
@@ -64,7 +64,7 @@ const TABLE_MATRIX: c_int = 0;
 const TABLE_ALIGNED: c_int = 1;
 const TABLE_CASES: c_int = 2;
 
-/// TexNode (tex_math.h)
+/// TexNode (tex_math.rs)
 #[repr(C)]
 pub struct TexNode {
     kind: c_int,

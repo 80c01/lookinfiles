@@ -11,7 +11,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// ExifInfo as src/media/exif.h declares it (the Rust keeps most fields
+/// ExifInfo as media/exif.rs declares it (the Rust keeps most fields
 /// private)
 #[repr(C)]
 struct ExifInfo {

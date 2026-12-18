@@ -1,4 +1,4 @@
-//! Video preview (see src/media/video.h): a GtkVideo over the session's
+//! Video preview (see media/video.rs): a GtkVideo over the session's
 //! media_player stream, its title, a metadata line and the track menus; in
 //! the raw view, the file's details and a hex dump of its header.
 

@@ -1,4 +1,4 @@
-//! The task chosen last in each project (src/tasks/task_choice.h)
+//! The task chosen last in each project (tasks/task_choice.rs)
 
 use crate::tasks::task_def::{task_def_free, task_def_new, TaskDef};
 use crate::core::app_paths::app_config_dir;

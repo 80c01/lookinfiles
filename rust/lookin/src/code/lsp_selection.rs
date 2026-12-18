@@ -1,5 +1,5 @@
 //! textDocument/selectionRange: the ranges around one position, smallest
-//! first (src/code/lsp_selection.h)
+//! first (code/lsp_selection.rs)
 
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, cstr, strdup, GArray};

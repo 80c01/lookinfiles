@@ -1,4 +1,4 @@
-//! CSV / TSV parsing (src/formats/csv.h)
+//! CSV / TSV parsing (formats/csv.rs)
 
 use crate::preview::preview_doc::preview_cell_is_number;
 use crate::gettext::nc;

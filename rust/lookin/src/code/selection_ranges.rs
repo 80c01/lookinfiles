@@ -1,5 +1,5 @@
 //! Expand / shrink selection without a language server
-//! (src/code/selection_ranges.h)
+//! (code/selection_ranges.rs)
 
 use crate::glib::{self, GArray};
 use std::ffi::{c_char, c_int};

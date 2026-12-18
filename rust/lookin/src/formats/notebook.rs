@@ -1,4 +1,4 @@
-//! Jupyter notebooks to Markdown (src/formats/notebook.h)
+//! Jupyter notebooks to Markdown (formats/notebook.rs)
 
 use crate::formats::json_view as jv;
 use crate::gettext::{ntr, tr};

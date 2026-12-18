@@ -1,4 +1,4 @@
-//! TeX formulas laid out and drawn as paintables (src/markup/math_paintable.h)
+//! TeX formulas laid out and drawn as paintables (markup/math_paintable.rs)
 //!
 //! A formula of tex_math (its TexNode tree) laid out as TeX does into boxes
 //! of drawing operations around a baseline, then drawn by a GdkPaintable
@@ -73,7 +73,7 @@ const BOX_PHANTOM: c_int = 1;
 // TexTableStyle
 const TABLE_ALIGNED: c_int = 1;
 
-/// The fields of TexNode (tex_math.h), read as math_paintable.c did
+/// The fields of TexNode (tex_math.rs), read as math_paintable.c did
 #[repr(C)]
 struct Node {
     kind: c_int,

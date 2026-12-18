@@ -1,4 +1,4 @@
-//! The cells of a Jupyter notebook tab (see ipynb_tab_private.h): each cell
+//! The cells of a Jupyter notebook tab (see ipynb_tab_private.rs): each cell
 //! built from the notebook (its head: prompt, type, run time, actions; its
 //! source view; a Markdown cell's rendered view; a code cell's outputs),
 //! shown again after a run, built again after a change of their number,

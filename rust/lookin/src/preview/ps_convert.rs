@@ -1,4 +1,4 @@
-//! PostScript and DVI files previewed as PDF (src/preview/ps_convert.h)
+//! PostScript and DVI files previewed as PDF (preview/ps_convert.rs)
 
 use crate::gettext::tr;
 use crate::glib::{self, cstr, cstring, strdup, strv, Gboolean};

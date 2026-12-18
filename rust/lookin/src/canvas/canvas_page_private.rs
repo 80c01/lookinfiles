@@ -1,5 +1,5 @@
-//! What the files of the Canvas page share (src/canvas/canvas_page_private.h,
-//! src/canvas/canvas_item.h and the types of the headers they include): the
+//! What the files of the Canvas page share (canvas/canvas_page_private.rs,
+//! canvas/canvas_item.rs and the types of the headers they include): the
 //! page's structure, a block's, the style and callback structures, field
 //! for field. The Rust files of the page call each other directly; the
 //! functions of the files still in C are in capi.rs.
@@ -14,7 +14,7 @@ use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr};
 pub const TRUE: Gboolean = 1;
 pub const FALSE: Gboolean = 0;
 
-// canvas_doc.h: CanvasBlockKind
+// canvas_doc.rs: CanvasBlockKind
 pub use crate::canvas::canvas_doc::{CANVAS_BLOCK_IMAGE, CANVAS_BLOCK_SHAPE, CANVAS_BLOCK_TABLE,
                                     CANVAS_BLOCK_TEXT};
 
@@ -36,7 +36,7 @@ pub use crate::canvas::canvas_doc::{CANVAS_FILL_NONE, CANVAS_FILL_SKETCH, CANVAS
 
 pub use crate::canvas::canvas_doc::{CANVAS_EXT, CANVAS_MEDIA_DIR, CANVAS_PAGE_FILE};
 
-// canvas_geometry.h
+// canvas_geometry.rs
 pub use crate::canvas::canvas_geometry::{CANVAS_DEFAULT_GRID, CANVAS_LINE_HANDLE, CANVAS_LINE_MID_MIN,
                                          CANVAS_LINE_PAD};
 // CanvasAlignOp
@@ -46,7 +46,7 @@ pub use crate::canvas::canvas_geometry::{CANVAS_ALIGN_BOTTOM, CANVAS_ALIGN_CENTE
 // CanvasOutline
 pub use crate::canvas::canvas_geometry::{CANVAS_OUTLINE_DIAMOND, CANVAS_OUTLINE_ELLIPSE, CANVAS_OUTLINE_RECT};
 
-// canvas_item.h
+// canvas_item.rs
 pub const ITEM_KEY: &CStr = c"canvas-item";
 pub const MIN_TEXT_WIDTH: c_int = 80;
 pub const MIN_IMAGE_SIZE: c_int = 24;
@@ -55,11 +55,11 @@ pub const MIN_SHAPE_SIZE: c_int = 16;
 /// Class of the blocks selected with others (canvas_page.c)
 pub const CANVAS_SELECTED_CLASS: &CStr = c"canvas-selected";
 
-// canvas_page_private.h
+// canvas_page_private.rs
 pub const CANVAS_PAGE_KEY: &CStr = c"canvas-page";
 pub const CANVAS_NEW_OFFSET: c_int = 24;
 
-// canvas_toolbar.h: CanvasTool
+// canvas_toolbar.rs: CanvasTool
 pub type CanvasTool = c_int;
 pub const CANVAS_TOOL_SELECT: CanvasTool = 0;
 pub const CANVAS_TOOL_RECT: CanvasTool = 1;
@@ -73,12 +73,12 @@ pub const CANVAS_TOOL_TABLE: CanvasTool = 8;
 pub const CANVAS_TOOL_ERASER: CanvasTool = 9;
 pub const CANVAS_TOOL_COUNT: CanvasTool = 10;
 
-// canvas_text.h: CanvasPreset
+// canvas_text.rs: CanvasPreset
 pub type CanvasPreset = c_int;
 pub use crate::canvas::canvas_text::{CANVAS_PRESET_BODY, CANVAS_PRESET_H1, CANVAS_PRESET_H2,
                                      CANVAS_PRESET_QUOTE, CANVAS_TEXT_STYLE_COUNT};
 
-// canvas_table.h: CanvasTableAction
+// canvas_table.rs: CanvasTableAction
 pub type CanvasTableAction = c_int;
 pub use crate::canvas::canvas_table::{CANVAS_TABLE_COL_DELETE, CANVAS_TABLE_COL_LEFT, CANVAS_TABLE_COL_RIGHT,
                                       CANVAS_TABLE_ROW_ABOVE, CANVAS_TABLE_ROW_BELOW,
@@ -108,7 +108,7 @@ pub struct CanvasRotate {
 pub use crate::canvas::canvas_history::CanvasHistory;
 pub use crate::canvas::canvas_viewport::CanvasViewport;
 
-/// CanvasShapeStyle (canvas_props.h)
+/// CanvasShapeStyle (canvas_props.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CanvasShapeStyle {
@@ -118,7 +118,7 @@ pub struct CanvasShapeStyle {
     pub rough: Gboolean,
 }
 
-/// CanvasPropsCallbacks (canvas_props.h)
+/// CanvasPropsCallbacks (canvas_props.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CanvasPropsCallbacks {
@@ -130,7 +130,7 @@ pub struct CanvasPropsCallbacks {
     pub on_crop: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 
-/// CanvasPropsSelection (canvas_props.h)
+/// CanvasPropsSelection (canvas_props.rs)
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct CanvasPropsSelection {
@@ -142,7 +142,7 @@ pub struct CanvasPropsSelection {
     pub picture: Gboolean,
 }
 
-/// CanvasToolbarCallbacks (canvas_toolbar.h)
+/// CanvasToolbarCallbacks (canvas_toolbar.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CanvasToolbarCallbacks {
@@ -151,7 +151,7 @@ pub struct CanvasToolbarCallbacks {
     pub on_export: Option<unsafe extern "C" fn(Gboolean, *mut c_void)>,
 }
 
-/// CanvasFormatBarCallbacks (canvas_format_bar.h)
+/// CanvasFormatBarCallbacks (canvas_format_bar.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CanvasFormatBarCallbacks {
@@ -169,7 +169,7 @@ pub type CanvasItemNotify = Option<unsafe extern "C" fn(*mut CanvasPage)>;
 pub type CanvasNewPictureFunc =
     Option<unsafe extern "C" fn(*mut CanvasPage, *const c_char, c_int, c_int, c_int, c_int)>;
 
-/// CanvasItem (canvas_item.h): field for field
+/// CanvasItem (canvas_item.rs): field for field
 #[repr(C)]
 pub struct CanvasItem {
     pub page: *mut CanvasPage,
@@ -208,7 +208,7 @@ pub struct CanvasItem {
     pub insert_styles: c_uint,
 }
 
-/// CanvasPage (canvas_page_private.h): field for field
+/// CanvasPage (canvas_page_private.rs): field for field
 #[repr(C)]
 pub struct CanvasPage {
     pub app: *mut AppData,

@@ -1,4 +1,4 @@
-//! Terminal screen model (src/terminal/vt_screen.h): parser of xterm
+//! Terminal screen model (terminal/vt_screen.rs): parser of xterm
 //! output (UTF-8 text, C0 controls, ESC / CSI / OSC sequences) and grid of
 //! cells, with a scrollback ring, the alternate screen and the replies the
 //! program asks for.
@@ -54,7 +54,7 @@ const MODE_FOCUS_EVENTS: c_uint = 1 << 4;
 const CHANGE_TITLE: c_uint = 1 << 0;
 const CHANGE_BELL: c_uint = 1 << 1;
 
-/// VtCell (vt_screen.h)
+/// VtCell (vt_screen.rs)
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct VtCell {

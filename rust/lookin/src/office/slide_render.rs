@@ -1,5 +1,5 @@
 //! Slides of presentations (.pptx, .ppt, .odp) drawn like PowerPoint draws
-//! them (src/office/slide_render.h): the model of the slides (the C layout,
+//! them (office/slide_render.rs): the model of the slides (the C layout,
 //! mirrored in pptx.rs and pptx_build.rs) and its drawing with cairo and
 //! Pango into a picture per slide, and the preview of a deck.
 

@@ -1,5 +1,5 @@
 //! GIF (87a / 89a) decoder: frames composed one at a time on an RGBA
-//! canvas (src/media/gif_decoder.h)
+//! canvas (media/gif_decoder.rs)
 
 use crate::gettext::tr;
 use crate::glib::{self, cstring, Gboolean};

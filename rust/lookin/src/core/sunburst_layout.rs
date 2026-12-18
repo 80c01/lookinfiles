@@ -1,4 +1,4 @@
-//! Geometry of a sunburst (src/core/sunburst_layout.h)
+//! Geometry of a sunburst (core/sunburst_layout.rs)
 
 use crate::cmacros::{max, min};
 use crate::glib::{Gboolean, FALSE, TRUE};

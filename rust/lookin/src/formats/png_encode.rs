@@ -1,4 +1,4 @@
-//! PNG encoding of an RGB picture (src/formats/png_encode.h)
+//! PNG encoding of an RGB picture (formats/png_encode.rs)
 
 use crate::glib;
 use std::ffi::{c_int, c_void};

@@ -1,5 +1,5 @@
 //! Git on a remote machine, through commands run there
-//! (src/git/git_remote.h)
+//! (git/git_remote.rs)
 
 use crate::git::git_state::{git_state_badges, git_state_free, git_state_new, git_state_set_branch, GitState};
 use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray};
@@ -24,7 +24,7 @@ const FILES_COMMAND: &CStr = c"git ls-files -z -c 2>/dev/null && printf '\\001\\
 
 type KindFunc = unsafe extern "C" fn(*const c_char, c_int, *mut c_void) -> Gboolean;
 
-/// GitBranchInfo (git_utils.h)
+/// GitBranchInfo (git_utils.rs)
 #[repr(C)]
 struct GitBranchInfo {
     name: *mut c_char,

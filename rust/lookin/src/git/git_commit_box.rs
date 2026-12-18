@@ -1,5 +1,5 @@
 //! The commit box below the list of the Changes view
-//! (src/git/git_commit_box.h): the message, Amend, the Commit button and
+//! (git/git_commit_box.rs): the message, Amend, the Commit button and
 //! what the last commit said. Ctrl+Enter commits what is staged (git_stage,
 //! on a worker thread); Esc gives the focus back to the list. Freed with
 //! its widget.

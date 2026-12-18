@@ -1,4 +1,4 @@
-//! Apache Parquet preview (src/formats/parquet_view.h)
+//! Apache Parquet preview (formats/parquet_view.rs)
 
 use super::parquet_meta::{parquet_codec_name, parquet_encoding_name, parquet_leaf_type, parquet_meta_free, parquet_meta_parse, ParquetMeta};
 use super::parquet_pages::{parquet_column_read, ParquetReadFunc};

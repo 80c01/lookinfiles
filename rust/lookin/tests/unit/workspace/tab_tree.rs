@@ -11,7 +11,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/workspace/tab_tree.h
+// workspace/tab_tree.rs
 const TAB_TREE_TERMINAL: u32 = u32::MAX;
 
 fn parse(text: &str) -> *mut TabTreeNode {

@@ -1,6 +1,6 @@
 //! Org document parsed for the preview into text, tags of
-//! ensure_orgmode_tags() and objects (md_out.h), with the Org line of each
-//! interactive preview line (src/org/org_render.h). No widgets: runs in a
+//! ensure_orgmode_tags() and objects (md_out.rs), with the Org line of each
+//! interactive preview line (org/org_render.rs). No widgets: runs in a
 //! worker thread (pictures are read there too).
 //!
 //! The parser walks each line by byte offsets where the C walked pointers
@@ -25,11 +25,11 @@ extern "C" {
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
 }
 
-/// ORG_GLOBAL_OVERVIEW, ORG_GLOBAL_CONTENTS of org_render.h
+/// ORG_GLOBAL_OVERVIEW, ORG_GLOBAL_CONTENTS of org_render.rs
 const ORG_GLOBAL_OVERVIEW: c_int = 1;
 const ORG_GLOBAL_CONTENTS: c_int = 2;
 
-/// A line of the rendered preview (OrgLineInfo of org_render.h)
+/// A line of the rendered preview (OrgLineInfo of org_render.rs)
 #[repr(C)]
 pub struct OrgLineInfo {
     pub buffer_line: c_int,

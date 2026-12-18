@@ -1,5 +1,5 @@
 //! Whole-line edits of an editor tab, as VS Code does them (Notepad mode;
-//! src/editor/editor_lines.h): the lines of the selection (its last line
+//! editor/editor_lines.rs): the lines of the selection (its last line
 //! left out when the selection ends at its start), else the cursor's line.
 //! Each is one undo step; the cursor and the selection follow the lines.
 

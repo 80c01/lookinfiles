@@ -1,5 +1,5 @@
 //! The window's keys, the panel focus cycle, quitting and the
-//! preview/terminal pane pair (src/chrome/ui.h).
+//! preview/terminal pane pair (chrome/ui.rs).
 //!
 //! Written on the C API of GTK, as the C was.
 
@@ -445,7 +445,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     {
         if (*app).sidebar_view == SIDEBAR_VIEW_NOTES {
             let root = notes_get_root_dir();
-            project_search_show_notes(app, root, notes_search_area().cast()); // (the same SearchArea of app_types.h)
+            project_search_show_notes(app, root, notes_search_area().cast()); // (the same SearchArea of app_types.rs)
             gffi::g_free(root.cast());
         } else {
             project_search_show(app);

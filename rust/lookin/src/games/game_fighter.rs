@@ -1,5 +1,5 @@
 //! Street Fighter 2D arcade fighting game for LookinFiles
-//! (src/games/game_fighter.h): Ryu (the player) against Ken (the CPU),
+//! (games/game_fighter.rs): Ryu (the player) against Ken (the CPU),
 //! punches, kicks, Hadoken fireballs and Shoryuken, rounds won to two, on a
 //! 700 × 400 stage scaled into a drawing area; a 33 ms tick while the tab
 //! is shown.

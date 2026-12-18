@@ -1,4 +1,4 @@
-//! The session between launches (see src/workspace/session.h): at quit, each
+//! The session between launches (see workspace/session.rs): at quit, each
 //! workspace's folder, expanded folders, selected entry, hidden files, sort,
 //! open files and where they are, panels, split sizes and terminal panes are
 //! saved (session_store); a launch without arguments restores them. A
@@ -31,7 +31,7 @@ use gtk4::glib::ffi as gl;
 use std::ffi::{c_char, c_int, CStr};
 use std::ptr::null_mut;
 
-// SidebarView (app_types.h)
+// SidebarView (app_types.rs)
 use crate::core::app_types::SIDEBAR_VIEW_FILES;
 
 /// The keys of a set, sorted, as a NULL-terminated vector (g_strfreev)

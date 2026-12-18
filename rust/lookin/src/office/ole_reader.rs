@@ -1,4 +1,4 @@
-//! Read-only access to OLE2 compound files (src/office/ole_reader.h)
+//! Read-only access to OLE2 compound files (office/ole_reader.rs)
 
 use crate::gettext::tr;
 use crate::glib::{self, cstr, cstring, Gboolean};

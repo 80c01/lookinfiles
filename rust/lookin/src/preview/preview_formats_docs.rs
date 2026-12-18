@@ -1,5 +1,5 @@
 //! The document and binary builders of preview_formats
-//! (src/preview/preview_formats.h): certificates, catalogs, databases,
+//! (preview/preview_formats.rs): certificates, catalogs, databases,
 //! fonts, office documents, notebooks, manual pages, ELF files, mail and
 //! the other binary formats.
 
@@ -55,7 +55,7 @@ extern "C" {
 /// G_ZLIB_COMPRESSOR_FORMAT_GZIP
 const ZLIB_FORMAT_GZIP: c_int = 1;
 
-/// MailBoxEntry (mail_box.h)
+/// MailBoxEntry (mail_box.rs)
 #[repr(C)]
 struct MailBoxEntry {
     offset: usize,

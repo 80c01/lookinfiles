@@ -25,7 +25,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// CanvasGuides (src/canvas/canvas_geometry.h): its fields are private in
+/// CanvasGuides (canvas/canvas_geometry.rs): its fields are private in
 /// the Rust
 #[repr(C)]
 #[derive(Default)]

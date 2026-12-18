@@ -1,5 +1,5 @@
 //! The history of a repository through libgit2, filtered by words and by a
-//! path (src/git/git_log.h). Worker threads only.
+//! path (git/git_log.rs). Worker threads only.
 
 use super::git_lib::{git_lib_open, git_lib_short_id};
 use super::git_utils::{git_commit_info_free, git_relative_date, GitCommitInfo};

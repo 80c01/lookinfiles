@@ -1,6 +1,6 @@
-//! The menu of the workspace map (see src/workspace/workspace_menu.h): a
+//! The menu of the workspace map (see workspace/workspace_menu.rs): a
 //! right click on a box of the top-bar workspace map offers Save as
-//! Bookmark… (session_bookmark.h) and Close Workspace.
+//! Bookmark… (session_bookmark.rs) and Close Workspace.
 //!
 //! Written on the C API of GTK, as the C was.
 

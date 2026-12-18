@@ -40,11 +40,11 @@ pub const SUITE: Suite = Suite {
 };
 
 // SettingsEditor, SettingsPanel, SettingsPlace, SettingsSsh, SettingsExpiry
-// and SETTINGS_MIN_WIDTH (settings_store.h)
+// and SETTINGS_MIN_WIDTH (settings_store.rs)
 use lookin::core::settings_store::{SETTINGS_EDITOR_EMACS, SETTINGS_EDITOR_NOTEPAD, SETTINGS_EDITOR_VIM,
                                    SETTINGS_EXPIRY_COUNT_ON, SETTINGS_MIN_WIDTH, SETTINGS_PANEL_HIDE,
                                    SETTINGS_PLACE_BELOW, SETTINGS_SSH_AUTO, SETTINGS_SSH_OPENSSH};
-/// PREFERENCES_APPEARANCE (preferences.h)
+/// PREFERENCES_APPEARANCE (preferences.rs)
 const PREFERENCES_APPEARANCE: &str = "appearance";
 use lookin::core::ssh_session::SSH_TRANSPORT_LIBSSH;
 // AppResponse (dialog.h)

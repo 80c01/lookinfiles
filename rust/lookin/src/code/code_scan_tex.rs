@@ -1,4 +1,4 @@
-//! The built-in scanner of LaTeX and BibTeX (src/code/code_scan_tex.h)
+//! The built-in scanner of LaTeX and BibTeX (code/code_scan_tex.rs)
 
 use crate::glib::{self, cstr, cstring, GPtrArray};
 use std::ffi::{c_char, c_int, c_void};

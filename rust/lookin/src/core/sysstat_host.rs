@@ -1,4 +1,4 @@
-//! System statistics of this machine (src/core/sysstat_host.h): /proc on
+//! System statistics of this machine (core/sysstat_host.rs): /proc on
 //! Linux (this file), the Win32 API on Windows (sysstat_host_windows.rs).
 
 #[cfg(not(windows))]

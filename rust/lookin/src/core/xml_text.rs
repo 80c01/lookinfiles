@@ -1,4 +1,4 @@
-//! The visible text of an XML line (src/core/xml_text.h)
+//! The visible text of an XML line (core/xml_text.rs)
 
 use crate::glib::strdup;
 use std::ffi::{c_char, c_int};

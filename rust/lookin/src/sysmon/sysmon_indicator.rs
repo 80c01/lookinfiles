@@ -1,4 +1,4 @@
-//! The CPU chart of the top bar (src/sysmon/sysmon_indicator.h): the use of
+//! The CPU chart of the top bar (sysmon/sysmon_indicator.rs): the use of
 //! all CPUs over the last minute (a sparkline read every 2 seconds from
 //! /proc/stat) and its last value; the tooltip adds the load average and
 //! the memory in use. A click opens the System Monitor tab, or closes it

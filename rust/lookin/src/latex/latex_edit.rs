@@ -1,4 +1,4 @@
-//! The environments of a LaTeX text (src/latex/latex_edit.h)
+//! The environments of a LaTeX text (latex/latex_edit.rs)
 
 use crate::glib::{strdup, Gboolean};
 use std::ffi::c_char;

@@ -1,5 +1,5 @@
 //! Branch and tag decorations of a git repository through libgit2
-//! (src/git/git_refs.h)
+//! (git/git_refs.rs)
 
 use crate::glib::{self, cstr, strdup, GHashTable, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void};

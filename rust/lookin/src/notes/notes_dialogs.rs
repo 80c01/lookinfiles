@@ -1,4 +1,4 @@
-//! Notes view dialogs (src/notes/notes_private.h): new or edited note and
+//! Notes view dialogs (notes/notes.rs): new or edited note and
 //! notebook (title, type, icon), confirmations and notices.
 
 use crate::core::app_types::AppData;

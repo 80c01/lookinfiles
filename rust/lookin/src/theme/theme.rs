@@ -1,4 +1,4 @@
-//! Application-wide CSS theme (src/theme/theme.h; VS Code Dark Modern
+//! Application-wide CSS theme (theme/theme.rs; VS Code Dark Modern
 //! inspired panels, toolbars, tabs). Colours are the palette roles
 //! (palette.rs) as CSS named colours, fonts and sizes the font roles
 //! (fonts.rs: @font_ui, @size_normal...). The global stylesheet is

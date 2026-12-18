@@ -1,4 +1,4 @@
-//! Text format bar of the Canvas page (src/canvas/canvas_format_bar.h): one
+//! Text format bar of the Canvas page (canvas/canvas_format_bar.rs): one
 //! row floating just above the text box being edited or selected (below it
 //! when there is no room), over the page overlay. Paragraph style, bold /
 //! italic / underline / strikethrough, more styles, text colour, centred

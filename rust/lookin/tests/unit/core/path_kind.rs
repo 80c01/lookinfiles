@@ -11,7 +11,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// PathKind (src/core/path_kind.h)
+// PathKind (core/path_kind.rs)
 const UNKNOWN: c_int = 0;
 const DIR: c_int = 1;
 const FILE: c_int = 2;

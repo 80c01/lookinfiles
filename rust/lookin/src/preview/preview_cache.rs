@@ -1,4 +1,4 @@
-//! Cache of the last previews built (src/preview/preview_cache.h)
+//! Cache of the last previews built (preview/preview_cache.rs)
 //!
 //! The caches hold a few dozen entries: a list in use order, searched
 //! from its start, is faster than a hash table at that size.

@@ -1,8 +1,8 @@
-//! Saved workspace layouts (see src/workspace/layouts.h): save the current
+//! Saved workspace layouts (see workspace/layouts.rs): save the current
 //! workspace's panel arrangement under a name and apply a saved one, from
 //! the Edit Layouts dialog inside the window (the Alt+L switcher is
-//! layout_switcher.h); layout previews put the start back exactly. Data and
-//! file format: layout_store.h.
+//! layout_switcher.rs); layout previews put the start back exactly. Data and
+//! file format: layout_store.rs.
 //!
 //! Written on the C API of GTK, as the C was.
 

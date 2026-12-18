@@ -1,4 +1,4 @@
-//! A PreviewDoc of a test (preview_doc.h): made, read, freed.
+//! A PreviewDoc of a test (preview_doc.rs): made, read, freed.
 
 use lookin::preview::preview_doc::{
     preview_doc_fold_find, preview_doc_free, preview_doc_new, preview_doc_path_at, preview_fold_free, preview_fold_new, preview_fold_toggle,

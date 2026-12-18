@@ -19,7 +19,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// MdObjectKind (src/markup/md_out.h)
+// MdObjectKind (markup/md_out.rs)
 const MD_OBJECT_CODE: c_int = 3;
 const MD_OBJECT_MATH: c_int = 4;
 

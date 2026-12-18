@@ -1,4 +1,4 @@
-//! The Debug tab of the preview notebook (src/debug/debug_tab.h,
+//! The Debug tab of the preview notebook (debug/debug_tab.rs,
 //! docs/debugger.md): the state of the session and its buttons (continue,
 //! pause, steps, restart, stop), the call stack, the variables of the
 //! selected frame (a tree whose children are read when unfolded) and the
@@ -66,7 +66,7 @@ pub const DEBUG_OUT_ERROR: c_int = 1;
 pub const DEBUG_OUT_INFO: c_int = 2;
 pub const DEBUG_OUT_RESULT: c_int = 3;
 
-/// DebugTabActions of debug_tab.h
+/// DebugTabActions of debug_tab.rs
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct DebugTabActions {

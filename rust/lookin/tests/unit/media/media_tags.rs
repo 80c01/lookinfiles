@@ -11,7 +11,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// MediaTags as src/media/media_tags.h declares it (the Rust keeps some
+/// MediaTags as media/media_tags.rs declares it (the Rust keeps some
 /// fields private)
 #[repr(C)]
 struct MediaTags {

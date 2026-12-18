@@ -1,4 +1,4 @@
-//! Expand / shrink the selection of an editor tab (src/editor/editor_expand.h,
+//! Expand / shrink the selection of an editor tab (editor/editor_expand.rs,
 //! docs/code-nav.md, "Expanding the selection"): to the next syntax node
 //! around it, as a ready language server gives them
 //! (textDocument/selectionRange), else word, string, brackets, line, whole

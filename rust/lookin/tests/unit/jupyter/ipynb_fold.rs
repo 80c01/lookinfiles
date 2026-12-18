@@ -30,7 +30,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// Of src/jupyter/ipynb_doc.h
+// Of jupyter/ipynb_doc.rs
 use lookin::jupyter::ipynb_doc::{IPYNB_CELL_MARKDOWN, IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN,
                                  IPYNB_FLAG_SOURCE_HIDDEN};
 

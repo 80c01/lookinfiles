@@ -1,4 +1,4 @@
-//! The bar at the top of a Jupyter notebook tab (see ipynb_tab_private.h):
+//! The bar at the top of a Jupyter notebook tab (see ipynb_tab_private.rs):
 //! run buttons, new cells and Undo on the left, cut on the right in
 //! a narrow pane; the kernel menu, the headings button and the menu of the
 //! rarer actions (Clear Outputs, Edit as JSON) always in sight at the right

@@ -1,4 +1,4 @@
-//! EPUB e-books (2 and 3) converted to HTML (src/office/epub.h)
+//! EPUB e-books (2 and 3) converted to HTML (office/epub.rs)
 
 use crate::formats::zip_reader::{zip_reader_free, zip_reader_get_size, zip_reader_open, zip_reader_read, ZipReader};
 use crate::formats::zip_xml::{zip_xml_attr, zip_xml_dirname, zip_xml_local, zip_xml_parse, zip_xml_resolve};

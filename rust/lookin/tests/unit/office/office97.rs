@@ -48,7 +48,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// PreviewStyle, PreviewAlign and PreviewDocFormat of src/preview/preview_doc.h
+// PreviewStyle, PreviewAlign and PreviewDocFormat of preview/preview_doc.rs
 const PREVIEW_STYLE_DIM: c_int = 2;
 const PREVIEW_STYLE_BOLD: c_int = 4;
 const PREVIEW_STYLE_ITALIC: c_int = 5;
@@ -66,9 +66,9 @@ const PREVIEW_ALIGN_CENTER: c_int = 1;
 const PREVIEW_ALIGN_RIGHT: c_int = 2;
 const PREVIEW_DOC_TEXT: c_int = 0;
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
-/// OFFICE97_MAX_DRAWN of src/office/office97.h
+/// OFFICE97_MAX_DRAWN of office/office97.rs
 const OFFICE97_MAX_DRAWN: c_uint = 20;
-// FileKind of src/core/file_types.h
+// FileKind of core/file_types.rs
 use lookin::core::file_types::FILE_KIND_TEXT;
 const FILE_KIND_OLE: c_int = 31;
 

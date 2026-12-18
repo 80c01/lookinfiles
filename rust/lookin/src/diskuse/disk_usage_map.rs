@@ -1,4 +1,4 @@
-//! The treemap of the Disk Usage tab (src/diskuse/disk_usage_map.h), under
+//! The treemap of the Disk Usage tab (diskuse/disk_usage_map.rs), under
 //! its breakdown: the folder shown as nested rectangles whose areas are the
 //! sizes of what it holds (folders drawn with their name and their own
 //! content, a few levels deep; files coloured by kind). The row selected in

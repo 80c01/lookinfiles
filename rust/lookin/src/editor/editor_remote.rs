@@ -1,5 +1,5 @@
 //! Opening the file of a remote machine (vfs_is_remote()) in an editor tab
-//! (src/editor/editor_remote.h): read over SFTP on a worker thread, the tab
+//! (editor/editor_remote.rs): read over SFTP on a worker thread, the tab
 //! opened once the text is there.
 
 use crate::editor::editor::{editor_open_contents, editor_open_text_file};

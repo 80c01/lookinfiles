@@ -1,4 +1,4 @@
-//! Lines and arrows edited on the Canvas page (src/canvas/canvas_line.h), as
+//! Lines and arrows edited on the Canvas page (canvas/canvas_line.rs), as
 //! in Excalidraw: picked on their stroke only, and, once selected, a handle
 //! on each point to drag it and one in the middle of each segment to add a
 //! point there.

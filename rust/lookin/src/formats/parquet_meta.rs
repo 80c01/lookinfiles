@@ -1,5 +1,5 @@
 //! Apache Parquet metadata in the Thrift compact protocol
-//! (src/formats/parquet_meta.h): the footer (FileMetaData) and the page
+//! (formats/parquet_meta.rs): the footer (FileMetaData) and the page
 //! headers. Pure, no I/O.
 
 use crate::gettext::tr;
@@ -58,7 +58,7 @@ extern "C" {
     fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
 }
 
-/// ParquetNode (parquet_meta.h)
+/// ParquetNode (parquet_meta.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct ParquetNode {

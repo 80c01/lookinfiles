@@ -1,5 +1,5 @@
-//! The icon picker of dialogs (src/widgets/icon_picker.h): a grid of toggle
-//! buttons, one per theme glyph (icons.h), exactly one active.
+//! The icon picker of dialogs (widgets/icon_picker.rs): a grid of toggle
+//! buttons, one per theme glyph (icons.rs), exactly one active.
 
 use crate::gtk_glue::{self, GtkWidget};
 use gtk4::prelude::*;

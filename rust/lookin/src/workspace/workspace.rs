@@ -1,5 +1,5 @@
 //! Virtual workspaces (Alt+1..8): per-workspace layout snapshots and the
-//! top-bar workspace minimap (src/workspace/workspace.h; the minimap is in
+//! top-bar workspace minimap (workspace/workspace.rs; the minimap is in
 //! workspace_minimap.rs).
 //!
 //! Written on the C API of GTK, as the C was.
@@ -62,7 +62,7 @@ const FALSE: gffi::gboolean = 0;
 
 use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES,
                              SIDEBAR_VIEW_REMOTE, SORT_COUNT, SORT_NAME};
-/// SPLIT_SIDE_DEFAULT_SHARE (split_ratio.h)
+/// SPLIT_SIDE_DEFAULT_SHARE (split_ratio.rs)
 pub(crate) const SPLIT_SIDE_DEFAULT_SHARE: f64 = 0.25;
 
 /// Private to this module: the workspace minimap of the top bar and the

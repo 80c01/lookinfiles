@@ -12,7 +12,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// GitChangeGroup (src/git/git_worktree.h)
+// GitChangeGroup (git/git_worktree.rs)
 use lookin::git::git_worktree::{GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHANGE_UNTRACKED};
 
 fn len(a: *mut GPtrArray) -> u32 {

@@ -1,6 +1,6 @@
-//! Performance probe (see profile.h): with LOOKIN_PROFILE set, timings go
+//! Performance probe (see profile.rs): with LOOKIN_PROFILE set, timings go
 //! to stderr or a file, one "profile: " line each. profile_done() and
-//! profile_log() take printf formats: they are static inline in profile.h
+//! profile_log() take printf formats: they are static inline in profile.rs
 //! (Rust cannot define C-variadic functions) and give their formatted text
 //! to profile_done_text() and profile_log_text().
 

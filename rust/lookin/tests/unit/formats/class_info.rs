@@ -14,7 +14,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// ClassInfo of src/formats/class_info.h (its Rust fields are private)
+/// ClassInfo of formats/class_info.rs (its Rust fields are private)
 #[repr(C)]
 struct ClassInfo {
     major: u16,

@@ -1,5 +1,5 @@
 //! The cell of the Graph column of the History view
-//! (src/git/git_graph_cell.h): the lanes and the dot of one commit's row
+//! (git/git_graph_cell.rs): the lanes and the dot of one commit's row
 //! (git_graph), drawn in the palette colours.
 //!
 //! Written on the C API of GTK, as the C was.

@@ -1,5 +1,5 @@
 //! SSH sessions to remote machines through the OpenSSH client, or the libssh
-//! link when it is in use (src/core/ssh_session.h): the ssh command lines,
+//! link when it is in use (core/ssh_session.rs): the ssh command lines,
 //! the OpenSSH master connection of a machine and the remote commands.
 
 use crate::gettext::tr;

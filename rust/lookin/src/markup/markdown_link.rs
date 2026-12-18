@@ -1,4 +1,4 @@
-//! Links that can be followed in rendered Markdown (src/markup/markdown_link.h)
+//! Links that can be followed in rendered Markdown (markup/markdown_link.rs)
 //!
 //! Written on the C API of GTK, as the C was.
 

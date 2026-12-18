@@ -60,7 +60,7 @@ pub const SUITE: Suite = Suite {
 const PREFIX: &str = "rtest-";
 // APP_RESPONSE_* (widgets/dialog.h)
 use lookin::widgets::dialog::{APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
-// SidebarView (core/app_types.h)
+// SidebarView (core/app_types.rs)
 use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 // gdk/gdkkeysyms.h, gdk/gdkenums.h
 const GDK_KEY_A: c_uint = gtk4::gdk::ffi::GDK_KEY_A as c_uint;

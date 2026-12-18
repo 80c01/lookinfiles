@@ -1,4 +1,4 @@
-//! Application fonts by role (src/theme/fonts.h)
+//! Application fonts by role (theme/fonts.rs)
 
 use crate::glib::{self, cstr, strdup, Gboolean, MainThreadCell};
 use std::cell::UnsafeCell;

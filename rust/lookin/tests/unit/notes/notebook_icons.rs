@@ -16,7 +16,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/notes/notebook_icons.h
+// notes/notebook_icons.rs
 const NOTEBOOK_ICON_DEFAULT: &str = "notebook";
 const BOOKMARK_FOLDER_ICON_DEFAULT: &str = "folder";
 

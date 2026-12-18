@@ -1,4 +1,4 @@
-//! Text edits of LSP and the identifiers of a buffer (src/code/lsp_edit.h)
+//! Text edits of LSP and the identifiers of a buffer (code/lsp_edit.rs)
 
 use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
 use std::collections::HashSet;
@@ -10,7 +10,7 @@ use crate::code::lsp_protocol::lsp_column_to_byte;
 // GIOErrorEnum
 use gtk4::gio::ffi::G_IO_ERROR_INVALID_ARGUMENT as IO_ERROR_INVALID_ARGUMENT;
 
-/// LspTextEdit (lsp_protocol.h)
+/// LspTextEdit (lsp_protocol.rs)
 #[repr(C)]
 struct LspTextEdit {
     start_line: c_int,

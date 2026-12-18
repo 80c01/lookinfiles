@@ -22,7 +22,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// PROFILE_SLOW_FRAME_US of src/core/profile.h
+/// PROFILE_SLOW_FRAME_US of core/profile.rs
 const PROFILE_SLOW_FRAME_US: i64 = 16667;
 use lookin::core::profile::PROFILE_MS_LEN;
 
@@ -97,7 +97,7 @@ fn mark(label: &str) {
     unsafe { profile_mark(l.as_ptr()) };
 }
 
-/// profile_done() of profile.h (a static inline wrapper of the C)
+/// profile_done() of profile.rs (a static inline wrapper of the C)
 fn done(start_us: i64, label: &str) {
     if start_us == 0 || profile_enabled() == 0 {
         return;
@@ -109,7 +109,7 @@ fn done(start_us: i64, label: &str) {
     unsafe { profile_done_text(elapsed, l.as_ptr()) };
 }
 
-/// profile_log() of profile.h (a static inline wrapper of the C)
+/// profile_log() of profile.rs (a static inline wrapper of the C)
 fn log(text: &str) {
     if profile_enabled() == 0 {
         return;

@@ -1,4 +1,4 @@
-//! The table of a Canvas page block (src/canvas/canvas_table.h): a grid of
+//! The table of a Canvas page block (canvas/canvas_table.rs): a grid of
 //! entries over the cells of its CanvasBlock, the first row a header; the
 //! row and column changes of the table bar at the current cell.
 //!

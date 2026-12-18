@@ -1,5 +1,5 @@
 //! Run a function once a widget's next frame is on screen
-//! (src/widgets/after_frame.h): what was just changed (a selected row, a
+//! (widgets/after_frame.rs): what was just changed (a selected row, a
 //! notice) is drawn before work that keeps the main loop busy.
 
 use crate::gtk_glue::{self, GtkWidget};

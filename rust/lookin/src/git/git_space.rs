@@ -1,4 +1,4 @@
-//! The room of a git work tree in a disk scan (see src/git/git_space.h)
+//! The room of a git work tree in a disk scan (see git/git_space.rs)
 
 use crate::core::disk_scan::{disk_scan_is_excluded, disk_scan_lstat, disk_scan_root, disk_scan_root_path, DiskFile, DiskNode, DiskScan, DiskTally};
 use crate::git::git_remote::{git_remote_list_files_by_kind, git_remote_top};

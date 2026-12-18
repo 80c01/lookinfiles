@@ -28,7 +28,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// ElfInfo of src/formats/elf_info.h (the Rust keeps its fields private)
+/// ElfInfo of formats/elf_info.rs (the Rust keeps its fields private)
 #[repr(C)]
 struct ElfInfoC {
     is_64: i32,

@@ -1,5 +1,5 @@
 //! The stashes and the tags of a repository, through libgit2
-//! (src/git/git_stash_tags.h)
+//! (git/git_stash_tags.rs)
 
 use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void};

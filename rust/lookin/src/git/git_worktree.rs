@@ -1,5 +1,5 @@
 //! The uncommitted changes of a work tree, read through libgit2 (see
-//! src/git/git_worktree.h)
+//! git/git_worktree.rs)
 
 use crate::gettext::tr_static;
 use crate::glib::{self, GPtrArray, GString, Gboolean};

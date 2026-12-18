@@ -24,7 +24,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// DirScanSort (src/explorer/dir_scan.h)
+// DirScanSort (explorer/dir_scan.rs)
 const DIR_SCAN_SORT_NAME: c_int = 0;
 const DIR_SCAN_SORT_DATE: c_int = 1;
 const DIR_SCAN_SORT_SIZE: c_int = 2;

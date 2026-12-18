@@ -1,4 +1,4 @@
-//! Rendering helpers of Diff tabs (src/preview/diff_tab_render.h): custom
+//! Rendering helpers of Diff tabs (preview/diff_tab_render.rs): custom
 //! source line-number / change-bar gutters and split/unified buffer
 //! formatting. Used only by diff_tab.c.
 //!

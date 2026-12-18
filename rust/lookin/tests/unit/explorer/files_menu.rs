@@ -51,11 +51,11 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SidebarView of app_types.h
+// SidebarView of app_types.rs
 use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
-// EditorMode of app_types.h
+// EditorMode of app_types.rs
 use lookin::core::app_types::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-// FileKind of core/file_types.h
+// FileKind of core/file_types.rs
 use lookin::core::file_types::FILE_KIND_TEXT;
 // AppResponse of widgets/dialog.h
 use lookin::widgets::dialog::APP_RESPONSE_CANCEL;

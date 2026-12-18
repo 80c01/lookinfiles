@@ -1,4 +1,4 @@
-//! What LookinFiles remembers between launches (src/workspace/session_store.h)
+//! What LookinFiles remembers between launches (workspace/session_store.rs)
 
 use crate::workspace::layout_store::{saved_layout_free, saved_layout_read, saved_layout_write, SavedLayout};
 use crate::core::app_paths::app_config_dir;

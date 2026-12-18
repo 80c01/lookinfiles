@@ -20,7 +20,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// FontRole (src/theme/fonts.h)
+// FontRole (theme/fonts.rs)
 use lookin::theme::fonts::{FONT_CODE, FONT_UI};
 
 fn family(role: c_int) -> &'static str {

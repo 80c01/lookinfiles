@@ -19,7 +19,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// PaneDirection, PaneZone (src/widgets/pane_geometry.h)
+// PaneDirection, PaneZone (widgets/pane_geometry.rs)
 use lookin::widgets::pane_geometry::{PANE_DIR_DOWN, PANE_DIR_LEFT, PANE_DIR_RIGHT, PANE_DIR_UP,
                                      PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT,
                                      PANE_ZONE_TOP};

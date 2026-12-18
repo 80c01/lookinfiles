@@ -1,4 +1,4 @@
-//! A data document as a tree of keys and values (src/formats/data_tree.h)
+//! A data document as a tree of keys and values (formats/data_tree.rs)
 
 use crate::preview::preview_doc::{
     self as pd, preview_doc_add_fold, preview_doc_add_path, preview_doc_note, preview_fold_is_folded, preview_text_width, PreviewDoc, PreviewFold,

@@ -30,11 +30,11 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// OrgGlobalFold of src/org/org_render.h
+// OrgGlobalFold of org/org_render.rs
 use lookin::org::org_render::ORG_GLOBAL_SHOW_ALL;
 const ORG_GLOBAL_OVERVIEW: c_int = 1;
 const ORG_GLOBAL_CONTENTS: c_int = 2;
-// MdObjectKind of src/markup/md_out.h
+// MdObjectKind of markup/md_out.rs
 const MD_OBJECT_GLYPH: c_int = 1;
 
 /// org_render_parse() with its options; *maps gets the line maps

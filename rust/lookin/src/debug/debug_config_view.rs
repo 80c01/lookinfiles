@@ -1,4 +1,4 @@
-//! The Configuration section of the Debug tab (src/debug/debug_config_view.h,
+//! The Configuration section of the Debug tab (debug/debug_config_view.rs,
 //! docs/debugger.md): the debug configuration (debug_config) of the project
 //! of the current editor tab, shown and changed in place: program or
 //! script, Python module, arguments, folder, environment, Python, stop at

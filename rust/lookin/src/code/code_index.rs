@@ -1,4 +1,4 @@
-//! Built-in code index (src/code/code_index.h)
+//! Built-in code index (code/code_index.rs)
 
 use crate::code::code_scan::code_scan_text;
 use crate::code::code_tags::{code_tags_index_count, code_tags_index_lookup, code_tags_index_search, code_tags_index_update, CodeSymbol, CodeTagsHit, CodeTagsIndex};
@@ -45,14 +45,14 @@ extern "C" {
     fn g_utf8_validate(text: *const c_char, len: isize, end: *mut *const c_char) -> Gboolean;
 }
 
-/// CodeMatch (code_index.h)
+/// CodeMatch (code_index.rs)
 #[repr(C)]
 pub struct CodeMatch {
     pub(crate) path: *mut c_char,
     pub(crate) symbol: *mut CodeSymbol,
 }
 
-/// CodeQuery (code_index.h)
+/// CodeQuery (code_index.rs)
 #[repr(C)]
 pub struct CodeQuery {
     pub(crate) name: *const c_char,
@@ -63,7 +63,7 @@ pub struct CodeQuery {
     pub(crate) tags: *mut CodeTagsIndex,
 }
 
-/// CodeReference (code_index.h)
+/// CodeReference (code_index.rs)
 #[repr(C)]
 pub struct CodeReference {
     pub path: *mut c_char,

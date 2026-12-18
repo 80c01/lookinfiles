@@ -1,5 +1,5 @@
 //! Canvas geometry: snapping, alignment, turned boxes, arrow ends and
-//! curves (src/canvas/canvas_geometry.h)
+//! curves (canvas/canvas_geometry.rs)
 
 use crate::glib::Gboolean;
 use std::f64::consts::PI;

@@ -1,5 +1,5 @@
 //! Formatting and code actions of a language server
-//! (src/code/code_actions.h, docs/code-nav.md): the file or the selection
+//! (code/code_actions.rs, docs/code-nav.md): the file or the selection
 //! formatted (one undo step), the code actions at the cursor in a popover
 //! (1-9 apply them; resolved when the server sends their edit later; the
 //! edit then the command).

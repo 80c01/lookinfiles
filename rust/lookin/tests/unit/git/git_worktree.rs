@@ -27,7 +27,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// GitChangeGroup (git_worktree.h)
+// GitChangeGroup (git_worktree.rs)
 use lookin::git::git_worktree::{GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHANGE_UNTRACKED};
 
 // libgit2 (git2.h); a git_oid in a buffer large enough for any hash

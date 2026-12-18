@@ -1,5 +1,5 @@
 //! PowerPoint presentations (.pptx) drawn like PowerPoint
-//! (src/office/pptx.h)
+//! (office/pptx.rs)
 
 use crate::preview::preview_doc::PreviewDoc;
 use crate::formats::zip_xml::{zip_xml_attr, zip_xml_dirname, zip_xml_local, zip_xml_parse, zip_xml_relationships, zip_xml_resolve};
@@ -19,7 +19,7 @@ const MAX_PART: usize = 32 * 1024 * 1024;
 const EMU_PER_PT: f64 = 12700.0;
 const MAX_SLIDES: usize = 2000;
 
-/// Slide (slide_render.h): the field set here
+/// Slide (slide_render.rs): the field set here
 #[repr(C)]
 pub struct Slide {
     pub(crate) title: *mut c_char,
@@ -32,7 +32,7 @@ pub struct Slide {
     pub(crate) notes: *mut c_char,
 }
 
-/// SlideDeck (slide_render.h)
+/// SlideDeck (slide_render.rs)
 #[repr(C)]
 pub struct SlideDeck {
     pub(crate) width: f64,

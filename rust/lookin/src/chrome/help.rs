@@ -1,5 +1,5 @@
 //! Floating key-binding cheat sheet ('?' / top bar Help button)
-//! (src/chrome/help.h). Keep KEY_HELP in sync with README.md.
+//! (chrome/help.rs). Keep KEY_HELP in sync with README.md.
 //!
 //! Written on the C API of GTK, as the C was.
 
@@ -37,7 +37,7 @@ unsafe fn gettext_of(s: &CStr) -> *const c_char {
     g_dgettext(DOMAIN.as_ptr(), s.as_ptr())
 }
 
-// Modes in which an entry is shown (global mode, nav_keys.h); 0 = every mode
+// Modes in which an entry is shown (global mode, nav_keys.rs); 0 = every mode
 const NP: c_uint = 1 << 0; // NAV_STYLE_NOTEPAD
 const VI: c_uint = 1 << 1; // NAV_STYLE_VIM
 const EM: c_uint = 1 << 2; // NAV_STYLE_EMACS

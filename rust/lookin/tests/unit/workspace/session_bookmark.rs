@@ -41,7 +41,7 @@ pub const SUITE: Suite = Suite {
 
 // AppResponse (widgets/dialog.h)
 use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
-/// SESSION_TARGET_PREFIX (session_store.h)
+/// SESSION_TARGET_PREFIX (session_store.rs)
 const SESSION_TARGET_PREFIX: &str = "lookinfiles-session://";
 
 /// the test's folder: configuration and workspaces

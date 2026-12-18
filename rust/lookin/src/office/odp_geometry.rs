@@ -1,5 +1,5 @@
 //! Outlines of OpenDocument drawing shapes as slide paths
-//! (src/office/odp_geometry.h): SVG paths, point lists and custom shape
+//! (office/odp_geometry.rs): SVG paths, point lists and custom shape
 //! geometries (draw:enhanced-path with its equations and modifiers). Arcs
 //! become Bézier curves.
 
@@ -23,7 +23,7 @@ extern "C" {
     fn g_ascii_strtoull(s: *const c_char, end: *mut *mut c_char, base: c_uint) -> u64;
 }
 
-/// SlidePathStep (slide_render.h)
+/// SlidePathStep (slide_render.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct SlidePathStep {
@@ -32,7 +32,7 @@ pub(crate) struct SlidePathStep {
     pub(crate) y: [f64; 3],
 }
 
-/// OdpEnhanced (odp_geometry.h)
+/// OdpEnhanced (odp_geometry.rs)
 #[repr(C)]
 pub struct OdpEnhanced {
     pub(crate) path: *const c_char,

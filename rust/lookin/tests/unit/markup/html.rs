@@ -37,7 +37,7 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-/// MD_OBJECT_GLYPH (src/markup/md_out.h)
+/// MD_OBJECT_GLYPH (markup/md_out.rs)
 const MD_OBJECT_GLYPH: c_int = 1;
 
 /// The texts of the spans of tag, joined with "|" (a span going on where

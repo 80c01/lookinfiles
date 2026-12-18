@@ -31,11 +31,11 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// DiagSection of src/core/diagnostics.h
+// DiagSection of core/diagnostics.rs
 const DIAG_SECTION_CONNECTION: c_int = 0;
 const DIAG_SECTION_COMPILERS: c_int = 3;
 const DIAG_SECTION_LANG_SERVERS: c_int = 4;
-// DiagFamily of src/core/diagnostics.h
+// DiagFamily of core/diagnostics.rs
 const DIAG_FAMILY_UNKNOWN: c_int = 0;
 const DIAG_FAMILY_APT: c_int = 1;
 const DIAG_FAMILY_DNF: c_int = 2;

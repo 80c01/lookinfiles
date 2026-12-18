@@ -1,4 +1,4 @@
-//! Formatting of Word documents (src/office/docx_styles.h): run and
+//! Formatting of Word documents (office/docx_styles.rs): run and
 //! paragraph properties, the styles with their basedOn chains and document
 //! defaults (styles.xml), the theme fonts (theme1.xml) and the list
 //! numbering with its labels (numbering.xml).
@@ -46,7 +46,7 @@ const ALIGN_CENTER: c_int = 1;
 const ALIGN_RIGHT: c_int = 2;
 const ALIGN_JUSTIFY: c_int = 3;
 
-/// DocxRunProps (docx_styles.h)
+/// DocxRunProps (docx_styles.rs)
 #[repr(C)]
 pub struct DocxRunProps {
     pub(crate) set: c_uint,
@@ -63,7 +63,7 @@ pub struct DocxRunProps {
     pub(crate) font: *mut c_char,
 }
 
-/// DocxParaProps (docx_styles.h)
+/// DocxParaProps (docx_styles.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct DocxParaProps {

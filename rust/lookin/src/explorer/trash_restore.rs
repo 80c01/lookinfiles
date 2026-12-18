@@ -1,5 +1,5 @@
 //! Put back a file moved to the trash: freedesktop.org trash, Windows
-//! Recycle Bin (src/explorer/trash_restore.h)
+//! Recycle Bin (explorer/trash_restore.rs)
 
 use crate::glib::{self, cstr, path_from_bytes, strdup, Gboolean};
 use std::ffi::{c_char, c_int, c_long, c_void, CString};

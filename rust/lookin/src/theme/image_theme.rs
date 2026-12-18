@@ -1,4 +1,4 @@
-//! A theme's colours from the colours of an image (src/theme/image_theme.h)
+//! A theme's colours from the colours of an image (theme/image_theme.rs)
 
 use crate::glib::{cstr, Gboolean};
 use crate::theme::palette::{self, ROLES};

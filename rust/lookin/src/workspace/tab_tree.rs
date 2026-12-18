@@ -1,4 +1,4 @@
-//! The editor tabs of a workspace as text (src/workspace/tab_tree.h)
+//! The editor tabs of a workspace as text (workspace/tab_tree.rs)
 //!
 //! The nodes are C structures: C reads their fields (the tabs GArray
 //! included), so they are allocated with g_malloc0() as the C code did.

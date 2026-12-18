@@ -1,4 +1,4 @@
-//! Side-by-side and unified Diff tabs (src/preview/diff_tab.h): movable
+//! Side-by-side and unified Diff tabs (preview/diff_tab.rs): movable
 //! notebook pages tracked per workspace, read-only with syntax
 //! highlighting, synchronized scrolling, intra-line change spans, real
 //! source line numbers, hunk navigation and one-key jump to the editor.

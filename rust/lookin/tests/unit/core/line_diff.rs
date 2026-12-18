@@ -18,7 +18,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// LineDiffMark (src/core/line_diff.h)
+// LineDiffMark (core/line_diff.rs)
 const LINE_DIFF_ADDED: u8 = 1 << 0;
 const LINE_DIFF_MODIFIED: u8 = 1 << 1;
 const LINE_DIFF_DELETED_ABOVE: u8 = 1 << 2;

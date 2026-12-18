@@ -1,4 +1,4 @@
-//! Where the optional modules loaded at run time are (src/core/module_path.h)
+//! Where the optional modules loaded at run time are (core/module_path.rs)
 
 use crate::glib::{cstr, path_bytes, path_from_bytes, strdup};
 use std::ffi::c_char;

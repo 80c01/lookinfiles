@@ -22,10 +22,10 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// DeepKind (src/search/deep_query.h)
+// DeepKind (search/deep_query.rs)
 const DEEP_KIND_ANY: c_int = 0;
 use lookin::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
-// FileFamily (src/core/file_types.h)
+// FileFamily (core/file_types.rs)
 const FILE_FAMILY_IMAGES: c_int = 1;
 const FILE_FAMILY_VIDEOS: c_int = 2;
 

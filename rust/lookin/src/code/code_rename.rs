@@ -1,7 +1,7 @@
 //! Multi-file symbol rename via LSP textDocument/prepareRename and
-//! textDocument/rename (src/code/code_rename.h, docs/code-nav.md): an
+//! textDocument/rename (code/code_rename.rs, docs/code-nav.md): an
 //! AppDialog asks the new name, the workspace edit is applied to the open
-//! tabs and the files (code_edits.h), a summary is shown.
+//! tabs and the files (code_edits.rs), a summary is shown.
 //!
 //! Written on the C API of GTK, as the C was.
 

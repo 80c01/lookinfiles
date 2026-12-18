@@ -23,13 +23,13 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// PreviewStyle of src/preview/preview_doc.h
+// PreviewStyle of preview/preview_doc.rs
 const PREVIEW_STYLE_STRING: c_int = 12;
 const PREVIEW_STYLE_NUMBER: c_int = 13;
 const PREVIEW_STYLE_KEYWORD: c_int = 14;
 const PREVIEW_STYLE_OUTLINE2: c_int = STYLE_OUTLINE1 + 1;
 
-/// TomlViewInfo of src/formats/toml_view.h
+/// TomlViewInfo of formats/toml_view.rs
 #[repr(C)]
 #[derive(Default)]
 struct TomlViewInfo {

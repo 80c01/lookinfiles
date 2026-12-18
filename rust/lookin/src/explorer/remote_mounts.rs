@@ -1,5 +1,5 @@
 //! The folder a remote machine's files are seen at, and the cleanup of
-//! the sshfs mounts of earlier versions (src/explorer/remote_mounts.h)
+//! the sshfs mounts of earlier versions (explorer/remote_mounts.rs)
 
 use crate::core::app_paths::{app_cache_dir, app_runtime_dir};
 use crate::glib::{self, cstr, cstring, strdup, GPtrArray, Gboolean};

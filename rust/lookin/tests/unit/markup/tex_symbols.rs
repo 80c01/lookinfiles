@@ -14,21 +14,21 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// TexClass (src/markup/tex_math.h)
+// TexClass (markup/tex_math.rs)
 const TEX_ORD: c_int = 0;
 const TEX_REL: c_int = 3;
 const TEX_OPEN: c_int = 4;
 const TEX_INNER: c_int = 7;
-// TexLimits (src/markup/tex_math.h)
+// TexLimits (markup/tex_math.rs)
 const TEX_LIMITS_SIDE: c_int = 0;
 const TEX_LIMITS_DISPLAY: c_int = 1;
 const TEX_LIMITS_ALWAYS: c_int = 2;
-// TexAccent (src/markup/tex_math.h)
+// TexAccent (markup/tex_math.rs)
 const TEX_ACCENT_WIDE: c_int = 1;
 const TEX_ACCENT_VEC: c_int = 4;
 const TEX_ACCENT_UNDERBRACE: c_int = 8;
 
-/// TexSymbol as src/markup/tex_symbols.h declares it (the Rust keeps its
+/// TexSymbol as markup/tex_symbols.rs declares it (the Rust keeps its
 /// fields to the crate)
 #[repr(C)]
 struct TexSymbol {

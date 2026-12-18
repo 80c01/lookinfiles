@@ -1,6 +1,6 @@
-//! The tagbar of the preview (src/preview/preview_tagbar.h, docs/previews.md):
+//! The tagbar of the preview (preview/preview_tagbar.rs, docs/previews.md):
 //! the headings of the rendered preview (Markdown, HTML, Org, documents),
-//! or the symbols of source code (preview_symbols.h), beside the text, read
+//! or the symbols of source code (preview_symbols.rs), beside the text, read
 //! from the heading tags of the buffer (code_outline_heading_tag_level()),
 //! so every format that tags its headings has one without a branch of its
 //! own; a format whose headings are not in the text (PDF bookmarks) hands

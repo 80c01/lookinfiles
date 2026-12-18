@@ -1,4 +1,4 @@
-//! Icons of the bookmarks view links (src/explorer/bookmark_icons.h): the
+//! Icons of the bookmarks view links (explorer/bookmark_icons.rs): the
 //! icon depends on what the target is (folder, file, missing), read in a
 //! worker thread (path_kind), never on the UI thread.
 

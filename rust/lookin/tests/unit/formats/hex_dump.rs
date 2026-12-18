@@ -16,7 +16,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/formats/hex_dump.h
+// formats/hex_dump.rs
 const HEX_DUMP_ASCII_COLUMN: usize = 60; // character index of the opening '|'
 const HEX_DUMP_LINE_WIDTH: usize = 78; // characters per line, without '\n'
 

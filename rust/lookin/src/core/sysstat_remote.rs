@@ -1,4 +1,4 @@
-//! System statistics of a remote Linux machine (src/core/sysstat_remote.h)
+//! System statistics of a remote Linux machine (core/sysstat_remote.rs)
 
 use crate::core::sysstat::*;
 use crate::glib::{self, cstr, cstring, strdup, Gboolean};

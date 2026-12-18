@@ -1,4 +1,4 @@
-//! The build and test tasks of a project (src/tasks/task_detect.h)
+//! The build and test tasks of a project (tasks/task_detect.rs)
 
 use crate::glib::{self, cstr, cstring, strdup, Gboolean, GErrorHead, GPtrArray};
 use crate::tasks::task_config::{task_config_parse, task_config_path};
@@ -31,7 +31,7 @@ const MARKERS: [&[u8]; 13] = [
     b".lookinfiles/tasks.toml",
 ];
 
-/// VfsEntry (vfs.h)
+/// VfsEntry (vfs.rs)
 #[repr(C)]
 struct VfsEntry {
     name: *mut c_char,

@@ -64,9 +64,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SidebarView of app_types.h
+// SidebarView of app_types.rs
 use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
-// AppEvent of core/app_events.h
+// AppEvent of core/app_events.rs
 // AppResponse of widgets/dialog.h
 use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT};
 

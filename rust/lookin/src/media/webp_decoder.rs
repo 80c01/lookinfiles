@@ -1,4 +1,4 @@
-//! WebP frames through libwebpdemux (src/media/webp_decoder.h): still and
+//! WebP frames through libwebpdemux (media/webp_decoder.rs): still and
 //! animated pictures, as RGBA canvases. Without WebP (`have_webp`) no file
 //! is decoded.
 
@@ -23,7 +23,7 @@ mod decoder {
     use std::ffi::{c_int, c_uint, c_void};
     use std::ptr::null_mut;
 
-    /// WEBP_MAX_PIXELS (webp_decoder.h)
+    /// WEBP_MAX_PIXELS (webp_decoder.rs)
     const MAX_PIXELS: u64 = 64 * 1024 * 1024;
 
     /// WEBP_DEMUX_ABI_VERSION of webp/demux.h 1.x: the library refuses only

@@ -1,5 +1,5 @@
 //! PCAP / PCAPNG packet captures: their summary and first packets
-//! (src/formats/pcap_info.h)
+//! (formats/pcap_info.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::{ntr, tr, tr_static};

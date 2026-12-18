@@ -1,4 +1,4 @@
-//! Previews of OLE2 compound files (see office97.h): the format comes from
+//! Previews of OLE2 compound files (see office97.rs): the format comes from
 //! the stream names, then its reader builds the preview; encrypted files, reader failures and other compound files show
 //! the property card and the stream list.
 
@@ -216,7 +216,7 @@ unsafe fn subtitle_with_size(props: *const OleProperties, format: c_int, size: i
     }
 }
 
-/// The preview of the compound file at path (see office97.h)
+/// The preview of the compound file at path (see office97.rs)
 ///
 /// # Safety
 /// `path` is a C string, `name` NULL or one, `error` NULL or a GError slot

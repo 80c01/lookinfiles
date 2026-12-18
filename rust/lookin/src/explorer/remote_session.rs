@@ -1,4 +1,4 @@
-//! The connection to remote machines (src/explorer/remote_session.h): one
+//! The connection to remote machines (explorer/remote_session.rs): one
 //! master SSH connection per machine (ssh_session) for its files over SFTP
 //! (vfs) and its remote commands; the password and passphrase prompts of
 //! ssh shown as dialogs (ssh_askpass).
@@ -415,7 +415,7 @@ unsafe extern "C" fn on_master_missing(t: *const SshTarget, data: *mut c_void) {
 /// `rm` NULL or a machine.
 pub unsafe extern "C" fn remote_session_open_master(rm: *mut RemoteMachine) {
     // Without multiplexing or libssh there is no shared connection: the
-    // files' session opens again by itself (vfs.h)
+    // files' session opens again by itself (vfs.rs)
     if !rm.is_null() && !(*rm).id.is_null() && ssh_session_shares_connection() != FALSE {
         open_master(rm, true);
     }
@@ -521,7 +521,7 @@ pub unsafe extern "C" fn remote_session_connect(app: *mut AppData, rm: *mut Remo
     } else {
         // No master to share (Windows): a check of its own would ask for
         // the password once more, and the main thread must never wait for
-        // a login (vfs.h), so the files' session is the connection
+        // a login (vfs.rs), so the files' session is the connection
         ok = match connect_files(rm, mount_dir) {
             Ok(()) => true,
             Err(error) => {

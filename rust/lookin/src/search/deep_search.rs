@@ -1,4 +1,4 @@
-//! A deep search below a folder (src/search/deep_search.h): folders read
+//! A deep search below a folder (search/deep_search.rs): folders read
 //! one at a time in name order on this machine, or find and grep run on a
 //! remote one.
 

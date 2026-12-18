@@ -1,5 +1,5 @@
 //! Mail stores: Outlook .pst / .ost and Outlook Express .dbx headers
-//! (src/mail/mail_store.h)
+//! (mail/mail_store.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::{ntr, tr};

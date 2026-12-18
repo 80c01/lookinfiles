@@ -1,4 +1,4 @@
-//! Text encoding detection and conversion (src/core/text_encoding.h)
+//! Text encoding detection and conversion (core/text_encoding.rs)
 
 use crate::glib;
 use std::ffi::{c_char, CStr};

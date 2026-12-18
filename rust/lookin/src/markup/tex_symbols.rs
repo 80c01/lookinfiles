@@ -1,5 +1,5 @@
 //! The commands of TeX math that stand for one symbol, for tex_math
-//! (src/markup/tex_symbols.h): Greek letters, operators, relations,
+//! (markup/tex_symbols.rs): Greek letters, operators, relations,
 //! arrows, delimiters (\alpha: α), big operators, function names, accents
 //! and the negated relations of \not.
 
@@ -7,7 +7,7 @@ use crate::glib::Gboolean;
 use std::ffi::{c_char, c_int, CStr};
 use std::ptr::null;
 
-// TexClass (tex_math.h)
+// TexClass (tex_math.rs)
 const ORD: c_int = 0;
 const BIN: c_int = 2;
 const REL: c_int = 3;
@@ -31,7 +31,7 @@ const ACCENT_LEFTARROW: c_int = 6;
 const ACCENT_OVERBRACE: c_int = 7;
 const ACCENT_UNDERBRACE: c_int = 8;
 
-/// TexSymbol (tex_symbols.h)
+/// TexSymbol (tex_symbols.rs)
 #[repr(C)]
 pub struct TexSymbol {
     name: *const c_char, // without its backslash

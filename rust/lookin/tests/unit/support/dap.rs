@@ -1,10 +1,10 @@
-//! The DAP structures as C sees them (src/debug/dap_protocol.h): the Rust
+//! The DAP structures as C sees them (debug/dap_protocol.rs): the Rust
 //! structs keep their fields to their crate, the suites read them through
 //! these mirrors of the same repr(C) layouts.
 
 use std::ffi::{c_char, c_int, c_void};
 
-/// DapMessage (dap_protocol.h)
+/// DapMessage (dap_protocol.rs)
 #[repr(C)]
 pub struct Message {
     pub text: *mut c_char,
@@ -20,7 +20,7 @@ pub struct Message {
     pub arguments: *const c_void,
 }
 
-/// DapCapabilities (dap_protocol.h)
+/// DapCapabilities (dap_protocol.rs)
 #[repr(C)]
 #[derive(Default)]
 pub struct Capabilities {
@@ -30,14 +30,14 @@ pub struct Capabilities {
     pub evaluate_for_hovers: c_int,
 }
 
-/// DapThread (dap_protocol.h)
+/// DapThread (dap_protocol.rs)
 #[repr(C)]
 pub struct Thread {
     pub id: i64,
     pub name: *mut c_char,
 }
 
-/// DapFrame (dap_protocol.h)
+/// DapFrame (dap_protocol.rs)
 #[repr(C)]
 pub struct Frame {
     pub id: i64,
@@ -47,7 +47,7 @@ pub struct Frame {
     pub column: c_int,
 }
 
-/// DapScope (dap_protocol.h)
+/// DapScope (dap_protocol.rs)
 #[repr(C)]
 pub struct Scope {
     pub name: *mut c_char,
@@ -55,7 +55,7 @@ pub struct Scope {
     pub expensive: c_int,
 }
 
-/// DapVariable (dap_protocol.h)
+/// DapVariable (dap_protocol.rs)
 #[repr(C)]
 pub struct Variable {
     pub name: *mut c_char,
@@ -64,7 +64,7 @@ pub struct Variable {
     pub reference: i64,
 }
 
-/// DapStopped (dap_protocol.h)
+/// DapStopped (dap_protocol.rs)
 #[repr(C)]
 pub struct Stopped {
     pub reason: *mut c_char,

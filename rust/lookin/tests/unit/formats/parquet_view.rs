@@ -40,7 +40,7 @@ pub const SUITE: Suite = Suite {
 
 const TRIPS: &str = "tests/fixtures/preview/trips.parquet";
 
-// Constants of src/formats/parquet_meta.h
+// Constants of formats/parquet_meta.rs
 const PARQUET_MAGIC: &[u8] = b"PAR1";
 const PARQUET_INT32: c_int = 1;
 const PARQUET_INT64: c_int = 2;
@@ -82,7 +82,7 @@ const PARQUET_PAGE_DICTIONARY: c_int = 2;
 const PARQUET_PAGE_DATA_V2: c_int = 3;
 const PARQUET_MAX_REP: usize = 8;
 
-/// ParquetNode of parquet_meta.h (its Rust fields are crate-private)
+/// ParquetNode of parquet_meta.rs (its Rust fields are crate-private)
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Node {
@@ -108,7 +108,7 @@ impl Node {
     }
 }
 
-/// ParquetLeaf of parquet_meta.h
+/// ParquetLeaf of parquet_meta.rs
 #[repr(C)]
 struct Leaf {
     path: *mut c_char,
@@ -120,7 +120,7 @@ struct Leaf {
     rep_map: [c_int; PARQUET_MAX_REP],
 }
 
-/// ParquetChunk of parquet_meta.h
+/// ParquetChunk of parquet_meta.rs
 #[repr(C)]
 struct Chunk {
     kind: c_int,
@@ -134,7 +134,7 @@ struct Chunk {
     external: c_int,
 }
 
-/// ParquetRowGroup of parquet_meta.h
+/// ParquetRowGroup of parquet_meta.rs
 #[repr(C)]
 struct RowGroup {
     num_rows: i64,
@@ -144,7 +144,7 @@ struct RowGroup {
     chunks: *mut Chunk,
 }
 
-/// ParquetMeta of parquet_meta.h
+/// ParquetMeta of parquet_meta.rs
 #[repr(C)]
 struct MetaRec {
     version: c_int,
@@ -161,7 +161,7 @@ struct MetaRec {
     values: *mut *mut c_char,
 }
 
-/// ParquetPageHeader of parquet_meta.h
+/// ParquetPageHeader of parquet_meta.rs
 #[repr(C)]
 struct Header {
     kind: c_int,

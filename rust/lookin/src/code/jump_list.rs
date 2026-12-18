@@ -1,4 +1,4 @@
-//! Back / forward history of code navigation jumps (src/code/jump_list.h)
+//! Back / forward history of code navigation jumps (code/jump_list.rs)
 
 use crate::glib::{cstr, g_free, strdup};
 use std::ffi::{c_char, c_int};

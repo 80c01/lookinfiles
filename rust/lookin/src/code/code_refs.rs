@@ -1,4 +1,4 @@
-//! References of a symbol (src/code/code_refs.h, docs/code-nav.md): the
+//! References of a symbol (code/code_refs.rs, docs/code-nav.md): the
 //! language server's references when one serves the file, else every
 //! whole-word occurrence in the project (code_index_references(), in a
 //! worker). They are listed in a "References" tab of the preview notebook,

@@ -1,4 +1,4 @@
-//! Help cards in editor tabs (src/code/code_help.h, docs/code-nav.md): what
+//! Help cards in editor tabs (code/code_help.rs, docs/code-nav.md): what
 //! the identifier at the cursor (or under the mouse, after a short rest)
 //! is — signature, documentation, location — and the signature of the call
 //! being typed, with the current parameter in bold. A language server

@@ -1,5 +1,5 @@
 //! Image decoding for the preview: worker, cache and prefetch (see
-//! src/media/image_decode.h). Images are decoded in worker threads at the
+//! media/image_decode.rs). Images are decoded in worker threads at the
 //! size they are shown, turned upright from their EXIF orientation; the last
 //! ones are cached, a zoomed image is decoded whole once and scaled for the
 //! next steps, and at most MAX_RUNNING decodings run at a time.
@@ -55,7 +55,7 @@ pub struct ImageDecodeSize {
     pub box_h: c_int,
 }
 
-/// ImageDecoded (image_decode.h)
+/// ImageDecoded (image_decode.rs)
 #[repr(C)]
 pub struct ImageDecoded {
     pub error_msg: *mut c_char,

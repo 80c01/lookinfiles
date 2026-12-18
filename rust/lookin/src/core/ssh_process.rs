@@ -1,5 +1,5 @@
 //! A remote command as a subprocess or a libssh channel
-//! (src/core/ssh_process.h): its standard input and output, stopped or
+//! (core/ssh_process.rs): its standard input and output, stopped or
 //! waited for. Standard error is dropped.
 
 #[cfg(have_libssh)]

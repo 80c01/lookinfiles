@@ -1,4 +1,4 @@
-//! The criteria of a deep search (src/search/deep_query.h)
+//! The criteria of a deep search (search/deep_query.rs)
 
 use crate::core::path_globs::{path_globs_free, path_globs_match, path_globs_new, PathGlobs};
 use crate::gettext::tr;
@@ -8,7 +8,7 @@ use std::ptr::null_mut;
 use crate::core::file_types::file_family_from_name;
 use crate::search::text_search::text_search_check;
 
-/// DeepKind of deep_query.h
+/// DeepKind of deep_query.rs
 pub const DEEP_KIND_FILES: c_int = 1;
 pub const DEEP_KIND_FOLDERS: c_int = 2;
 
@@ -32,7 +32,7 @@ extern "C" {
     fn g_pattern_spec_match(pspec: *mut c_void, len: usize, string: *const c_char, reversed: *const c_char) -> Gboolean;
 }
 
-/// TextSearchOptions (text_search.h)
+/// TextSearchOptions (text_search.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TextSearchOptions {

@@ -1,4 +1,4 @@
-//! Canvas notes (src/canvas/canvas_doc.h): a page of text boxes, pictures,
+//! Canvas notes (canvas/canvas_doc.rs): a page of text boxes, pictures,
 //! shapes and tables placed freely, read from and written to page.xml, with
 //! its media files and its Markdown export.
 
@@ -90,7 +90,7 @@ const STYLE_NAMES: [&[u8]; 17] = [b"b", b"i", b"u", b"s", b"code", b"h", b"h2", 
 const SHAPE_NAMES: [&[u8]; 7] = [b"rect", b"round_rect", b"ellipse", b"diamond", b"line", b"arrow", b"freehand"];
 const FILL_NAMES: [&[u8]; 3] = [b"none", b"solid", b"sketch"];
 
-/// CanvasPoint (canvas_doc.h)
+/// CanvasPoint (canvas_doc.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CanvasPoint {
@@ -98,7 +98,7 @@ pub struct CanvasPoint {
     pub y: f64,
 }
 
-/// CanvasRun (canvas_doc.h): [start, end) in characters
+/// CanvasRun (canvas_doc.rs): [start, end) in characters
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CanvasRun {
@@ -107,7 +107,7 @@ pub struct CanvasRun {
     pub styles: c_uint,
 }
 
-/// CanvasBlock (canvas_doc.h)
+/// CanvasBlock (canvas_doc.rs)
 #[repr(C)]
 pub struct CanvasBlock {
     pub kind: c_int,
@@ -141,7 +141,7 @@ pub struct CanvasBlock {
     pub col_widths: *mut GArray, // gint
 }
 
-/// CanvasDoc (canvas_doc.h)
+/// CanvasDoc (canvas_doc.rs)
 #[repr(C)]
 pub struct CanvasDoc {
     pub blocks: *mut GPtrArray, // CanvasBlock*, drawing order

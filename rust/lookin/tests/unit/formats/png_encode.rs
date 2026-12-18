@@ -6,7 +6,7 @@ use lookin::formats::png_encode::png_encode_xrgb32;
 
 pub const SUITE: Suite = Suite { name: "png_encode", display: false, cases: &[("round_trip", round_trip), ("invalid", invalid)], ..Suite::BASE };
 
-// src/formats/png_encode.h
+// formats/png_encode.rs
 use lookin::formats::png_encode::PNG_ENCODE_FAST;
 
 /// A picture in cairo's RGB24 layout, with a padded stride

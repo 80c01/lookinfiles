@@ -1,4 +1,4 @@
-//! Git state of the explorer's folder (src/git/git_state.h)
+//! Git state of the explorer's folder (git/git_state.rs)
 
 use crate::glib::{self, cstr, strdup, GHashTable, Gboolean};
 use std::ffi::{c_char, c_uint};

@@ -1,4 +1,4 @@
-//! The text of a Canvas text box (src/canvas/canvas_text.h): the style
+//! The text of a Canvas text box (canvas/canvas_text.rs): the style
 //! tags (CanvasStyle bit order), the indent levels, presets, lists and
 //! checkboxes, and the keys of a text box.
 //!
@@ -43,7 +43,7 @@ const PRESET_H2: c_int = 1;
 const PRESET_BODY: c_int = 2;
 const PRESET_QUOTE: c_int = 3;
 
-// fonts.h
+// fonts.rs
 use crate::theme::fonts::FONT_SCALE_H1;
 const FONT_SCALE_H2: f64 = 1.5;
 const FONT_SCALE_H3: f64 = 1.25;

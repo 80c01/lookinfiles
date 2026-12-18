@@ -1,4 +1,4 @@
-//! Mail messages (src/mail/mail_message.h): RFC 5322 headers, RFC 2047 and
+//! Mail messages (mail/mail_message.rs): RFC 5322 headers, RFC 2047 and
 //! 2231 encodings, the MIME tree with transfer decodings, charsets to
 //! UTF-8, and the queries the viewers use (body, attachments, cid parts).
 //! The MailMessage and MailPart structs are those of mail_view.rs.

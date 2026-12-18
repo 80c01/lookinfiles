@@ -34,7 +34,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// FileKind (src/core/file_types.h)
+// FileKind (core/file_types.rs)
 use lookin::core::file_types::{FILE_KIND_BINARY, FILE_KIND_IMAGE, FILE_KIND_TEXT};
 const FILE_KIND_EXECUTABLE: c_int = 9;
 const FILE_KIND_DOCUMENT: c_int = 10;
@@ -59,7 +59,7 @@ const FILE_KIND_MANPAGE: c_int = 29;
 const FILE_KIND_RTF: c_int = 30;
 const FILE_KIND_TRANSLATION: c_int = 33;
 const FILE_KIND_PARQUET: c_int = 40;
-// PreviewDocFormat (src/preview/preview_doc.h)
+// PreviewDocFormat (preview/preview_doc.rs)
 const PREVIEW_DOC_TEXT: c_int = 0;
 use lookin::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 /// G_IO_ERROR_NOT_SUPPORTED (gio/gioenums.h)

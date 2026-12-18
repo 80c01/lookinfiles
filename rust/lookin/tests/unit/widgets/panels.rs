@@ -29,7 +29,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// NavStyle (nav_keys.h)
+// NavStyle (nav_keys.rs)
 use lookin::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 
 thread_local! {

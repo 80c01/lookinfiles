@@ -1,4 +1,4 @@
-//! Log file preview (src/formats/log_view.h)
+//! Log file preview (formats/log_view.rs)
 
 use crate::preview::preview_doc::{self as doc, PreviewDoc};
 use crate::glib;

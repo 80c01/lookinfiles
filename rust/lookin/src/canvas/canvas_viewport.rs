@@ -1,4 +1,4 @@
-//! The scrolled, zoomed view of a Canvas page (src/canvas/canvas_viewport.h).
+//! The scrolled, zoomed view of a Canvas page (canvas/canvas_viewport.rs).
 //!
 //! The page (surface) is drawn scaled; its own coordinates stay page
 //! coordinates, so the pointer positions its controllers get need no change.

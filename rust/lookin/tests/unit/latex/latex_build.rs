@@ -38,7 +38,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// AppEvent (app_events.h)
+// AppEvent (app_events.rs)
 
 fn init() {
     setenv("LANGUAGE", "C");

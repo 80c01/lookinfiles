@@ -1,4 +1,4 @@
-//! Ex command line parsing (src/vim/vim_ex.h)
+//! Ex command line parsing (vim/vim_ex.rs)
 
 use crate::glib::{self, cstr, strdup, Gboolean};
 use std::ffi::{c_char, c_int};

@@ -1,4 +1,4 @@
-//! Left gutter of a text view (src/widgets/diff_gutter.h): optional line
+//! Left gutter of a text view (widgets/diff_gutter.rs): optional line
 //! numbers, then change bars for the lines added, modified or deleted since
 //! the last git commit, like the VS Code editor gutter. The HEAD version is
 //! read by git in a worker thread; the line diff runs on the UI thread

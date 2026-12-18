@@ -1,4 +1,4 @@
-//! Explorer tree view (src/explorer/explorer_tree.h): a GtkListView over a
+//! Explorer tree view (explorer/explorer_tree.rs): a GtkListView over a
 //! GtkTreeListModel of ExplorerRow, its signals "selection-changed",
 //! "row-toggled" and "row-activated". Row positions count visible rows
 //! only. Returned rows are borrowed: they live as long as they stay in the

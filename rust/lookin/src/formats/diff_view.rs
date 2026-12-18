@@ -1,4 +1,4 @@
-//! Unified diffs and patches for the preview (src/formats/diff_view.h)
+//! Unified diffs and patches for the preview (formats/diff_view.rs)
 
 use crate::preview::preview_doc::{
     self as pd, preview_doc_append, preview_text_width, PreviewDoc, STYLE_ADDED, STYLE_BOLD, STYLE_DIM, STYLE_ERROR, STYLE_FILE, STYLE_HUNK, STYLE_PLAIN,

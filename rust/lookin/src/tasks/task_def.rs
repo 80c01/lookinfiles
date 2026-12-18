@@ -1,4 +1,4 @@
-//! A build or test task (src/tasks/task_def.h)
+//! A build or test task (tasks/task_def.rs)
 
 use crate::glib::{self, cstr, Gboolean};
 use std::ffi::c_char;

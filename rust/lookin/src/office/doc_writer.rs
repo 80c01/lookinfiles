@@ -1,5 +1,5 @@
 //! Word processing documents written as preview documents
-//! (src/office/doc_writer.h). The model (DocModel and what it holds) keeps
+//! (office/doc_writer.rs). The model (DocModel and what it holds) keeps
 //! the C layout and GLib allocations: doc_pages and the readers read it.
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc};
@@ -59,7 +59,7 @@ extern "C" {
     fn g_unichar_iszerowidth(c: u32) -> Gboolean;
 }
 
-/// DocRun (doc_writer.h)
+/// DocRun (doc_writer.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct DocRun {
@@ -82,7 +82,7 @@ impl DocRun {
     }
 }
 
-/// DocPara (doc_writer.h)
+/// DocPara (doc_writer.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct DocPara {

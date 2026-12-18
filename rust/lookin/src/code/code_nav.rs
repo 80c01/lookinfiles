@@ -1,4 +1,4 @@
-//! Code navigation in editor tabs (src/code/code_nav.h, docs/code-nav.md):
+//! Code navigation in editor tabs (code/code_nav.rs, docs/code-nav.md):
 //! go to the definition or declaration of the identifier under the cursor,
 //! or of a name, and walk back / forward through the jumps across files.
 //! The same functions serve the three editor modes; each maps its own keys

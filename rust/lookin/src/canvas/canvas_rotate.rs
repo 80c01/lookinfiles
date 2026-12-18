@@ -1,4 +1,4 @@
-//! Shapes turned on the Canvas page (src/canvas/canvas_rotate.h), as in
+//! Shapes turned on the Canvas page (canvas/canvas_rotate.rs), as in
 //! Excalidraw: a round handle above the shape selected alone turns it
 //! around its centre while dragged; Shift keeps the angle to multiples of
 //! 15 degrees. The handle is a child of the page surface, on top of the

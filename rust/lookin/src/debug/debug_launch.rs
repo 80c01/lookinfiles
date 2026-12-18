@@ -1,4 +1,4 @@
-//! What to start to debug a file (src/debug/debug_launch.h)
+//! What to start to debug a file (debug/debug_launch.rs)
 
 use crate::debug::debug_config::debug_config_path;
 use crate::glib::{self, cstr, cstring, strdup, strv, Gboolean, GPtrArray};

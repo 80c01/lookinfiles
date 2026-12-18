@@ -1,5 +1,5 @@
 //! The containers of a machine, with Docker or Podman
-//! (src/core/containers.h)
+//! (core/containers.rs)
 
 use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int, c_void};

@@ -12,7 +12,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// NoteType (src/notes/note_types.h)
+// NoteType (notes/note_types.rs)
 use lookin::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_COUNT, NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG,
                                 NOTE_TYPE_TEXT};
 

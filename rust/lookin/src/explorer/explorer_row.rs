@@ -1,4 +1,4 @@
-//! Explorer tree rows (src/explorer/explorer_row.h): the GObject type
+//! Explorer tree rows (explorer/explorer_row.rs): the GObject type
 //! ExplorerRow, registered by glib-rs (`glib::subclass`) with the public
 //! instance struct of the header (C reads its fields), its "changed" signal,
 //! and the tree functions (children in a GListStore, parent links, lookup).
@@ -10,7 +10,7 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
-/// struct _ExplorerRow (explorer_row.h)
+/// struct _ExplorerRow (explorer_row.rs)
 #[repr(C)]
 pub struct ExplorerRow {
     parent_instance: gobject_ffi::GObject,

@@ -45,7 +45,7 @@ pub unsafe fn setup(app: *mut AppData) {
         if a.num_workspaces < 1 {
             a.num_workspaces = 1;
         }
-        // The panel exists with VTE only (src/terminal/terminal.h)
+        // The panel exists with VTE only (terminal/terminal.rs)
         #[cfg(have_vte)]
         {
             terminal_init(app, a.term_scroll.cast());

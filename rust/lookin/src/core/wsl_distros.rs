@@ -1,4 +1,4 @@
-//! The WSL distributions of this computer (src/core/wsl_distros.h)
+//! The WSL distributions of this computer (core/wsl_distros.rs)
 
 use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int, c_long, c_void};

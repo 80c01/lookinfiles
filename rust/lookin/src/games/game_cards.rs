@@ -1,4 +1,4 @@
-//! Card games suite for LookinFiles (src/games/game_cards.h): Blackjack,
+//! Card games suite for LookinFiles (games/game_cards.rs): Blackjack,
 //! Klondike Solitaire and Memory Match on a green felt table, drawn in a
 //! drawing area, played with clicks and a few keys.
 //!

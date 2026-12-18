@@ -1,4 +1,4 @@
-//! Icon buttons and labels from the GTK icon theme (src/theme/icons.h).
+//! Icon buttons and labels from the GTK icon theme (theme/icons.rs).
 //!
 //! The icons are bundled in the binary (icons/, see icons/COPYING) so they
 //! look the same, and render, on every system: some icon themes (e.g.
@@ -215,7 +215,7 @@ fn eprint_glib(text: &str) {
 
 /// GThemedIcon for the bundled icon lookin-<name>-symbolic: the icon of
 /// the icon set in use first (lookin-set-<name>-symbolic, drawn in the
-/// text colour, or lookin-set-<name>, drawn as is, see icon_sets.h), then
+/// text colour, or lookin-set-<name>, drawn as is, see icon_sets.rs), then
 /// the bundled one. Names the set does not provide are skipped by GTK, so a
 /// change of set only needs the icon theme to notify its images. The
 /// symbolic name must come first: GTK prefers a later symbolic name to an

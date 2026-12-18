@@ -14,7 +14,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// LspSelection (src/code/lsp_selection.h)
+/// LspSelection (code/lsp_selection.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct LspSelection {

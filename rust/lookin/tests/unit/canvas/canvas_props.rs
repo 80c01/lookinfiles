@@ -283,7 +283,7 @@ fn icon_of(button: *mut GtkWidget) -> String {
     first_name(unsafe { g::gtk_button_get_child(button.cast()) })
 }
 
-/// The first name icons.h gives the icon called name: the C test binary
+/// The first name icons.rs gives the icon called name: the C test binary
 /// had no bundled icons ("<name>-symbolic"); this binary has them, so the
 /// set's name comes first ("lookin-set-<name>-symbolic")
 fn icon_named(name: &CStr) -> String {

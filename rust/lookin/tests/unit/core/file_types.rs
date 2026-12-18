@@ -31,7 +31,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// FileKind of src/core/file_types.h
+// FileKind of core/file_types.rs
 use lookin::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_BINARY, FILE_KIND_HTML, FILE_KIND_IMAGE,
                                FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_PDF, FILE_KIND_TEXT,
                                FILE_KIND_VIDEO};
@@ -67,7 +67,7 @@ const FILE_KIND_TFM: c_int = 38;
 const FILE_KIND_PCAP: c_int = 39;
 const FILE_KIND_PARQUET: c_int = 40;
 const FILE_KIND_LAST: c_int = FILE_KIND_PARQUET;
-// FileFamily of src/core/file_types.h
+// FileFamily of core/file_types.rs
 const FILE_FAMILY_DOCUMENTS: c_int = 0;
 const FILE_FAMILY_IMAGES: c_int = 1;
 const FILE_FAMILY_VIDEOS: c_int = 2;

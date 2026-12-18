@@ -1,5 +1,5 @@
 //! The commands of code navigation and language servers typed by name
-//! (src/editor/editor_mx.h): the Emacs M-x ones (imenu-list,
+//! (editor/editor_mx.rs): the Emacs M-x ones (imenu-list,
 //! flymake-show-buffer-diagnostics, lsp-rename, lsp-format-buffer / -region,
 //! lsp-execute-code-action, lsp-find-implementation,
 //! lsp-find-type-definition) and the Vim Ex ones (:Symbols, :WSymbols,

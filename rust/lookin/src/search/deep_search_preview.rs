@@ -1,4 +1,4 @@
-//! The preview of the Deep Search results (src/search/deep_search_preview.h).
+//! The preview of the Deep Search results (search/deep_search_preview.rs).
 //! The tab moves like an editor tab; out of the preview notebook, beside
 //! the preview, the result moved to in the list is previewed (rows passed
 //! over with a held key are not), as is the result selected when the tab

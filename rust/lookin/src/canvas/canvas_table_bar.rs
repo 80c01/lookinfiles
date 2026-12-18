@@ -1,4 +1,4 @@
-//! Table bar of the Canvas page (src/canvas/canvas_table_bar.h): one row
+//! Table bar of the Canvas page (canvas/canvas_table_bar.rs): one row
 //! floating just above the table being edited or selected (below it when
 //! there is no room), over the page overlay. Insert a row above / below,
 //! delete the row, insert a column left / right, delete the column, at the

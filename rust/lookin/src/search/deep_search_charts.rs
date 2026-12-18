@@ -1,8 +1,8 @@
-//! The charts of the Deep Search tab (src/search/deep_search_charts.h),
+//! The charts of the Deep Search tab (search/deep_search_charts.rs),
 //! under its results: the files found by size (the groups of the Disk
 //! Usage tab: empty, under 1k... 10G and more) and by day of last change
 //! (days, months or years, the finest that fits; the oldest years merged in
-//! one), each a histogram of their number and of their room (histogram.h),
+//! one), each a histogram of their number and of their room (histogram.rs),
 //! filled while the search runs. A click on a bar (or Enter on it) shows
 //! only its files in the list, a second one shows them all again, as does
 //! the Show All button; a size and a date chosen together both apply.
@@ -35,7 +35,7 @@ const CHARTS_KEY: &CStr = c"lookin-deep-search-charts";
 const DATE_GROUPS_MAX: u32 = 24; // bars of the dates at most
 use crate::core::disk_scan::DISK_SIZE_COUNT;
 
-/// DeepSearchRange of deep_search_list.h
+/// DeepSearchRange of deep_search_list.rs
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct DeepSearchRange {
@@ -45,7 +45,7 @@ pub struct DeepSearchRange {
     pub last_day: c_int,
 }
 
-/// HistogramBin of histogram.h, built here
+/// HistogramBin of histogram.rs, built here
 #[repr(C)]
 struct Bin {
     label: *const c_char,

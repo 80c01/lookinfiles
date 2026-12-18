@@ -1,5 +1,5 @@
 //! Pictures of the Canvas page from the clipboard or dropped files
-//! (src/canvas/canvas_media.h): saved under the note's media/ folder.
+//! (canvas/canvas_media.rs): saved under the note's media/ folder.
 
 use crate::canvas::canvas_doc::canvas_doc_new_media_path;
 use gtk4::gdk::ffi as gdk;

@@ -30,7 +30,7 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-// SideDiffKind (src/formats/side_diff.h)
+// SideDiffKind (formats/side_diff.rs)
 use lookin::formats::side_diff::{SIDE_DIFF_ADDED, SIDE_DIFF_EQUAL, SIDE_DIFF_MODIFIED, SIDE_DIFF_REMOVED};
 
 use gtk4::pango::ffi::PANGO_WEIGHT_BOLD;

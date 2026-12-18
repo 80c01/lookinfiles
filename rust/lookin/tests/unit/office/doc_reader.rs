@@ -24,7 +24,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// PreviewStyle and PreviewAlign of src/preview/preview_doc.h
+// PreviewStyle and PreviewAlign of preview/preview_doc.rs
 const PREVIEW_STYLE_DIM: c_int = 2;
 const PREVIEW_STYLE_BOLD: c_int = 4;
 const PREVIEW_STYLE_ITALIC: c_int = 5;

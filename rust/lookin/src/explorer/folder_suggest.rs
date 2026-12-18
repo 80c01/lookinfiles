@@ -1,4 +1,4 @@
-//! Folder suggestions under a folder field (src/explorer/folder_suggest.h):
+//! Folder suggestions under a folder field (explorer/folder_suggest.rs):
 //! path_suggest's subfolders of the path typed, then the recent folders
 //! that go on from it; for any other text, the recent folders matching it
 //! as in Ctrl+P.

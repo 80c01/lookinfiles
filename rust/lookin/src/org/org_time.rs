@@ -1,5 +1,5 @@
 //! Org-mode timestamps: parsing, formatting, field arithmetic, repeaters
-//! and the date prompt (src/org/org_time.h)
+//! and the date prompt (org/org_time.rs)
 
 use crate::glib::{self, cstr, strdup, Gboolean, GDateTime};
 use std::ffi::{c_char, c_int, c_uint, c_void};

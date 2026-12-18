@@ -1,4 +1,4 @@
-//! Notepad editor mode (src/editor/editor_modes_private.h, editor_modes.h):
+//! Notepad editor mode (editor/editor_modes_private.rs, editor_modes.rs):
 //! the find / replace, go to line and save-as bars below the view, the
 //! status bar, and the Windows-style keys (with the VS Code keys of code
 //! navigation and whole lines).

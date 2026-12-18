@@ -1,4 +1,4 @@
-//! The results of the Deep Search tab (src/search/deep_search_list.h): a
+//! The results of the Deep Search tab (search/deep_search_list.rs): a
 //! sorted GtkColumnView of the entries found (name, folder below the one
 //! searched, size, last change; with a content, the matches and the first
 //! matching line), filled while the search runs. Enter or a double click
@@ -118,7 +118,7 @@ struct DsList {
     root: *mut c_char,
 }
 
-/// DeepSearchListHandlers of deep_search_list.h
+/// DeepSearchListHandlers of deep_search_list.rs
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Handlers {

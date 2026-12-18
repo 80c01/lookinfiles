@@ -1,4 +1,4 @@
-//! The viewer (src/preview/viewer.h): its keys and scrolling, the preview
+//! The viewer (preview/viewer.rs): its keys and scrolling, the preview
 //! following the explorer's selection (rows without file content get a
 //! summary, folders their overview, files their preview, viewer_text.rs).
 //!
@@ -122,7 +122,7 @@ pub unsafe extern "C" fn viewer_goto(app: *mut AppData, top: Gboolean) {
                                       if top != FALSE { 0.0 } else { 1.0 });
 }
 
-/// Navigation keys of the global mode (nav_keys.h) in the viewer
+/// Navigation keys of the global mode (nav_keys.rs) in the viewer
 unsafe fn run_viewer_nav(app: *mut AppData, action: c_int) {
     match action {
         nav_keys::DOWN => viewer_scroll_lines(app, 1),

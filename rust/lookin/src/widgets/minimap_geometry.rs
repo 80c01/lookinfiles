@@ -1,4 +1,4 @@
-//! Geometry of the minimap (src/widgets/minimap_geometry.h)
+//! Geometry of the minimap (widgets/minimap_geometry.rs)
 
 use crate::cmacros::clamp;
 use crate::glib::{Gboolean, FALSE, TRUE};

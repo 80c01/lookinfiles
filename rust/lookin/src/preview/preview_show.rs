@@ -1,6 +1,6 @@
 //! Preview of a file or a folder that is not the explorer's selection (a
 //! Deep Search result), as a selected row is previewed
-//! (src/preview/preview_show.h): the explorer keeps its selection, which
+//! (preview/preview_show.rs): the explorer keeps its selection, which
 //! comes back in the preview when the explorer gets the focus again. The
 //! page in front of the preview notebook does not change.
 

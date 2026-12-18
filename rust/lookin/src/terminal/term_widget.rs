@@ -1,4 +1,4 @@
-//! Built-in terminal widget (src/terminal/term_widget.h), for builds without
+//! Built-in terminal widget (terminal/term_widget.rs), for builds without
 //! VTE (Windows): the part of the VTE API terminal uses, under VTE's names,
 //! drawing a vt_screen fed by a vt_pty. Mouse: drag to select; wheel:
 //! scrollback (arrow keys on the alternate screen); middle click pastes the
@@ -38,13 +38,13 @@ const FALSE: Gboolean = 0;
 const TERM_SCROLLBACK: c_int = 10000;
 const WHEEL_LINES: c_double = 3.0;
 
-// vt_screen.h
+// vt_screen.rs
 use crate::terminal::vt_screen::{VT_ATTR_BOLD, VT_ATTR_DIM, VT_ATTR_HIDDEN, VT_ATTR_INVERSE, VT_ATTR_ITALIC,
                                  VT_ATTR_STRIKE, VT_ATTR_UNDERLINE, VT_ATTR_WIDE_TAIL, VT_CHANGE_BELL,
                                  VT_CHANGE_TITLE, VT_MODE_ALT_SCREEN, VT_MODE_APP_CURSOR,
                                  VT_MODE_BRACKETED_PASTE, VT_MODE_CURSOR_HIDDEN, VT_MODE_FOCUS_EVENTS};
 
-/// VtCell (vt_screen.h), as the screen stores it
+/// VtCell (vt_screen.rs), as the screen stores it
 #[repr(C)]
 struct Cell {
     ch: u32, // 0: blank
@@ -53,7 +53,7 @@ struct Cell {
     attrs: u16,
 }
 
-// term_widget.h
+// term_widget.rs
 const VTE_PROPERTY_ID_XTERM_TITLE: c_int = 1;
 const VTE_TERMPROP_XTERM_TITLE: &CStr = c"xterm.title";
 

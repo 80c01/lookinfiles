@@ -1,4 +1,4 @@
-//! Media previews (src/preview/preview_media.h): images, PDF, video and
+//! Media previews (preview/preview_media.rs): images, PDF, video and
 //! audio in the preview pane, and leaving the players for a text preview.
 
 use crate::preview::pdf::render_pdf_preview;

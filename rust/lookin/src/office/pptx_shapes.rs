@@ -1,6 +1,6 @@
-//! DrawingML of PowerPoint presentations (src/office/pptx_shapes.h): the
+//! DrawingML of PowerPoint presentations (office/pptx_shapes.rs): the
 //! shape trees of masters, layouts, slides and notes read with GMarkup
-//! into the structs of pptx_build.rs (src/office/pptx_shapes_private.h),
+//! into the structs of pptx_build.rs (office/pptx_shapes.rs),
 //! which builds the slides. The theme and colours are in pptx_theme.rs.
 
 use crate::formats::zip_reader::{zip_reader_read, ZipReader};
@@ -29,7 +29,7 @@ const KIND_TITLE: usize = 0;
 const KIND_BODY: usize = 1;
 const KIND_OTHER: usize = 2;
 
-// SlideAlign, SlideAnchor, SlideGeometry, SlidePathOp (slide_render.h)
+// SlideAlign, SlideAnchor, SlideGeometry, SlidePathOp (slide_render.rs)
 use crate::office::slide_render::{SLIDE_ALIGN_CENTER, SLIDE_ALIGN_JUSTIFY, SLIDE_ALIGN_LEFT,
                                   SLIDE_ALIGN_RIGHT, SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE,
                                   SLIDE_ANCHOR_TOP};

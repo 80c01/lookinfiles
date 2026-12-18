@@ -19,7 +19,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// The enums of src/core/settings_store.h
+// The enums of core/settings_store.rs
 // SettingsEditor
 use lookin::core::settings_store::{SETTINGS_EDITOR_EMACS, SETTINGS_EDITOR_NOTEPAD, SETTINGS_EDITOR_VIM};
 // SettingsPanel

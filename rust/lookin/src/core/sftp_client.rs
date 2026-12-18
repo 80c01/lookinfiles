@@ -1,4 +1,4 @@
-//! An SFTP v3 client over a pair of streams (src/core/sftp_client.h), the
+//! An SFTP v3 client over a pair of streams (core/sftp_client.rs), the
 //! packets encoded by sftp_proto (C). This file: the connection (hello,
 //! reading the replies, the queue of packets to write), the requests and
 //! their replies matched by id, the single requests and rename;
@@ -22,7 +22,7 @@ const MAX_PACKET: u32 = 4 << 20; // a longer reply is a broken connection
 const ERR_TAIL: usize = 2048; // bytes of ssh's error output kept
 const POSIX_RENAME: &CStr = c"posix-rename@openssh.com";
 
-// Packet types and status codes (sftp_proto.h)
+// Packet types and status codes (sftp_proto.rs)
 use crate::core::sftp_proto::{SFTP_INIT, SFTP_VERSION};
 pub(crate) use crate::core::sftp_proto::{SFTP_CLOSE, SFTP_OPEN, SFTP_READ, SFTP_WRITE};
 use crate::core::sftp_proto::SFTP_LSTAT;
@@ -70,7 +70,7 @@ pub use super::sftp_proto::{SftpAttrs, SftpReader};
 pub(crate) use super::sftp_proto::{sftp_attrs_is_link, sftp_get_attrs, sftp_get_data, sftp_get_str, sftp_get_u32, sftp_packet_begin, sftp_put_attrs, sftp_put_data, sftp_put_str, sftp_put_u32, sftp_put_u64};
 use super::sftp_proto::{sftp_get_u8, sftp_packet_finish, sftp_reader_init, sftp_status_error};
 
-/// SftpEntry (sftp_client.h)
+/// SftpEntry (sftp_client.rs)
 #[repr(C)]
 pub struct SftpEntry {
     pub(crate) name: *mut c_char,

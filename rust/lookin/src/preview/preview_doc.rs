@@ -1,5 +1,5 @@
 //! Styled preview documents built in worker threads (see
-//! src/preview/preview_doc.h). preview_doc_appendf() takes a printf format:
+//! preview/preview_doc.rs). preview_doc_appendf() takes a printf format:
 //! it is static inline in the header (Rust cannot define C-variadic
 //! functions) and gives its text to preview_doc_append().
 

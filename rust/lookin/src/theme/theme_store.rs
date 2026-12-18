@@ -1,4 +1,4 @@
-//! Themes: built-in and user theme files (src/theme/theme_store.h): INI
+//! Themes: built-in and user theme files (theme/theme_store.rs): INI
 //! text read with GKeyFile into the Theme records the theme chooser shows,
 //! applied to the palette and font roles.
 
@@ -188,7 +188,7 @@ const BUILTIN_THEMES: [&str; 3] = [
     ),
 ];
 
-/// Theme (theme_store.h)
+/// Theme (theme_store.rs)
 #[repr(C)]
 pub struct Theme {
     pub(crate) name: *mut c_char,
@@ -202,7 +202,7 @@ pub struct Theme {
     font_size: [c_int; FONT_COUNT],
 }
 
-/// FontChoice (theme_store.h)
+/// FontChoice (theme_store.rs)
 #[repr(C)]
 pub struct FontChoice {
     pub(crate) family: [*mut c_char; FONT_COUNT],

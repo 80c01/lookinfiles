@@ -42,7 +42,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SidebarView (app_types.h)
+// SidebarView (app_types.rs)
 use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
                               SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 use lookin::widgets::dialog::APP_RESPONSE_CANCEL;

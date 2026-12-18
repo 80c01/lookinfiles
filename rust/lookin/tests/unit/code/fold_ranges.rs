@@ -25,7 +25,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// FoldStyle, FoldKind (src/code/fold_ranges.h)
+// FoldStyle, FoldKind (code/fold_ranges.rs)
 const FOLD_STYLE_INDENT: c_int = 0;
 const FOLD_STYLE_BRACES: c_int = 1;
 const FOLD_STYLE_BRACES_HASH: c_int = 2;

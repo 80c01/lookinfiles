@@ -1,5 +1,5 @@
 //! ELF header reader for the preview of executables and libraries
-//! (src/formats/elf_info.h)
+//! (formats/elf_info.rs)
 
 use crate::gettext::{tr, tr_static};
 use crate::glib::{self, cstr, strdup, GPtrArray, Gboolean};

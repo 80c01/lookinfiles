@@ -1,4 +1,4 @@
-//! What the preview shows (src/preview/preview_state.h): the file, its
+//! What the preview shows (preview/preview_state.rs): the file, its
 //! detected kind, raw or rendered view, zoom and page. Read by any module;
 //! written by the viewer and the few places that change what is shown
 //! (explorer, editor, workspaces). Freed at exit.

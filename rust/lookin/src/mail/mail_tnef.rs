@@ -1,4 +1,4 @@
-//! TNEF winmail.dat (see src/mail/mail_tnef.h): the attributes and MAPI
+//! TNEF winmail.dat (see mail/mail_tnef.rs): the attributes and MAPI
 //! property blocks of a Transport Neutral Encapsulation Format stream read
 //! into a MailMessage, like an Outlook .msg.
 

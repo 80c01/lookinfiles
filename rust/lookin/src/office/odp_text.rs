@@ -1,4 +1,4 @@
-//! Text and tables of OpenDocument drawings (src/office/odp_text.h): text:p
+//! Text and tables of OpenDocument drawings (office/odp_text.rs): text:p
 //! and text:h with their spans, lists with bullets and numbers, fields;
 //! table:table with columns, rows, spans, cell styles and templates; as
 //! slide_render paragraphs and tables. odp_styles stays in C.
@@ -27,7 +27,7 @@ const ANCHOR_TOP: c_int = 0;
 const ANCHOR_MIDDLE: c_int = 1;
 const ANCHOR_BOTTOM: c_int = 2;
 
-/// OdpTextContext (odp_text.h)
+/// OdpTextContext (odp_text.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct OdpTextContext {

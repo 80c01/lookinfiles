@@ -1,5 +1,5 @@
 //! The cells selected together in a Jupyter notebook tab (see
-//! ipynb_tab_private.h): a run of cells from an anchor to the current cell,
+//! ipynb_tab_private.rs): a run of cells from an anchor to the current cell,
 //! and the actions that take the whole run (move, delete, set the type,
 //! copy, cut, paste, merge) and their keys
 //!

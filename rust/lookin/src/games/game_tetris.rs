@@ -1,4 +1,4 @@
-//! Tetris game for LookinFiles (src/games/game_tetris.h): the board, the
+//! Tetris game for LookinFiles (games/game_tetris.rs): the board, the
 //! falling piece with its ghost, the next and held pieces, drawn in a
 //! drawing area; a 500 ms tick while the tab is shown.
 //!

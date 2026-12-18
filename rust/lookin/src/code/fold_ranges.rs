@@ -1,4 +1,4 @@
-//! Folding ranges without a language server (src/code/fold_ranges.h)
+//! Folding ranges without a language server (code/fold_ranges.rs)
 
 use crate::glib::{self, cstr, GArray};
 use std::ffi::{c_char, c_int, c_void};
@@ -19,7 +19,7 @@ const STYLE_BRACES_HASH: c_int = 2;
 const STYLE_MARKDOWN: c_int = 3;
 const STYLE_LATEX: c_int = 4;
 
-// CodeLang (code_symbol.h)
+// CodeLang (code_symbol.rs)
 const LANG_C: c_int = 1;
 const LANG_CPP: c_int = 2;
 const LANG_JAVA: c_int = 3;

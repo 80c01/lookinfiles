@@ -1,4 +1,4 @@
-//! Vim motions and text objects on GtkTextIter (src/vim/vim_motion.h)
+//! Vim motions and text objects on GtkTextIter (vim/vim_motion.rs)
 
 use super::vim_text::{at_line, end_of, start_of, It};
 use crate::glib::Gboolean;

@@ -1,5 +1,5 @@
 //! Built-in syntax diagnostics for structured formats (JSON, TOML, YAML,
-//! XML) (src/code/code_lint.h)
+//! XML) (code/code_lint.rs)
 
 use crate::preview::preview_doc::preview_doc_new;
 use crate::glib::{self, cstr, strdup, GPtrArray};
@@ -22,7 +22,7 @@ const KIND_YAML: c_int = 22;
 // LspSeverity
 const SEVERITY_ERROR: c_int = 1;
 
-/// LspDiagnostic (lsp_protocol.h)
+/// LspDiagnostic (lsp_protocol.rs)
 #[repr(C)]
 struct LspDiagnostic {
     line: c_int,

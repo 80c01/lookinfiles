@@ -1,7 +1,7 @@
-//! Notes & Notebooks Manager (src/notes/notes.h): notebooks of notes and a
+//! Notes & Notebooks Manager (notes/notes.rs): notebooks of notes and a
 //! trash bin in the explorer panel (rows, selection, keys, context menu),
 //! saved to notes.xml and the note files under the notes directory of the
-//! configuration (notes_store.h). The actions are in notes_actions.rs, the
+//! configuration (notes_store.rs). The actions are in notes_actions.rs, the
 //! dialogs in notes_dialogs.rs.
 
 use crate::canvas::canvas_view::canvas_view_path_moved;

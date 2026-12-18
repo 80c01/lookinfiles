@@ -1,5 +1,5 @@
 //! Languages, identifiers and symbols for code navigation
-//! (src/code/code_symbol.h): languages and their families, the identifier
+//! (code/code_symbol.rs): languages and their families, the identifier
 //! under the cursor, and CodeSymbol, one definition or declaration found
 //! by a scanner.
 
@@ -44,7 +44,7 @@ pub const LANG_R: c_int = 24;
 pub const LANG_TCL: c_int = 25;
 pub const LANG_LATEX: c_int = 26;
 
-/// CodeSymbol (code_symbol.h)
+/// CodeSymbol (code_symbol.rs)
 #[repr(C)]
 pub struct CodeSymbol {
     pub(crate) name: *mut c_char,

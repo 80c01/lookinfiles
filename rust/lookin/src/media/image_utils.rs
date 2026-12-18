@@ -1,5 +1,5 @@
 //! Image helpers shared by the previews and rich renderers (see
-//! src/media/image_utils.h). No AppData.
+//! media/image_utils.rs). No AppData.
 
 use crate::glib::return_if_fail_warning;
 use crate::gtk_glue::adopt;

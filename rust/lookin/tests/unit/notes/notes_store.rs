@@ -21,9 +21,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// NOTES_STORE_MANIFEST (notes_store.h)
+/// NOTES_STORE_MANIFEST (notes_store.rs)
 const NOTES_STORE_MANIFEST: &str = "notes.xml";
-// NoteType (note_types.h)
+// NoteType (note_types.rs)
 use lookin::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN, NOTE_TYPE_TEXT};
 
 fn write_file(dir: &Path, name: &str, text: &str) {

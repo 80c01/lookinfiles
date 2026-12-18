@@ -1,5 +1,5 @@
 //! BitTorrent metainfo (.torrent) parser and preview
-//! (src/formats/torrent_info.h)
+//! (formats/torrent_info.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc, STYLE_PLAIN};
 use crate::gettext::{ntr, tr};

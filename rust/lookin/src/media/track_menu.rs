@@ -1,6 +1,6 @@
 //! Audio and subtitle track buttons of the video players (see
-//! src/media/track_menu.h): each opens a popover listing the tracks of a
-//! media_player.h stream, the current one marked. A button shows only when
+//! media/track_menu.rs): each opens a popover listing the tracks of a
+//! media_player.rs stream, the current one marked. A button shows only when
 //! there is a choice: two audio tracks or more, one subtitle track or more.
 
 use crate::media::media_player::{media_player_connect_tracks_changed, media_player_get_track,
@@ -131,7 +131,7 @@ unsafe fn kind_button_new(tooltip: *const c_char) -> *mut Widget {
 /// key_hints: the tooltips name the keys of the Video tab (a, s).
 ///
 /// # Safety
-/// A media stream (media_player.h).
+/// A media stream (media_player.rs).
 pub unsafe extern "C" fn track_menu_new(stream: *mut gtk::GtkMediaStream, key_hints: gl::gboolean) -> *mut Widget {
     let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 4);
     gtk::gtk_widget_add_css_class(bx, c"track-menu".as_ptr());

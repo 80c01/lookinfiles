@@ -1,5 +1,5 @@
 //! A level-triggered GSource on a socket read and written by someone else
-//! (libssh), see ssh_watch.h. Unix: a plain GPollFD. Windows: a thread waits
+//! (libssh), see ssh_watch.rs. Unix: a plain GPollFD. Windows: a thread waits
 //! in WSAPoll() and wakes the source's context; prepare and check ask
 //! WSAPoll() for the real state.
 

@@ -1,4 +1,4 @@
-//! The menus of a Jupyter notebook tab's cells (see ipynb_tab_private.h):
+//! The menus of a Jupyter notebook tab's cells (see ipynb_tab_private.rs):
 //! the cell menu, on a right click outside the text being edited (the run,
 //! clipboard, insert, move and delete commands of the cell, or of the
 //! selected cells it is in), and the extra entry of the source's own text

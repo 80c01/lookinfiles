@@ -1,5 +1,5 @@
 //! The + button of the tab bars and its menu of new tabs
-//! (src/chrome/new_tab_menu.h).
+//! (chrome/new_tab_menu.rs).
 //!
 //! Written on the C API of GTK, as the C was.
 

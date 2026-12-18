@@ -1,4 +1,4 @@
-//! Split shares and collapsed sides (src/widgets/split_ratio.h)
+//! Split shares and collapsed sides (widgets/split_ratio.rs)
 
 use crate::cmacros::{clamp, lround_i32};
 use crate::glib::{Gboolean, FALSE};

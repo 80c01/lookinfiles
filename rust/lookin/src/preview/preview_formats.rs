@@ -1,4 +1,4 @@
-//! The structured previews of the file formats (src/preview/preview_formats.h):
+//! The structured previews of the file formats (preview/preview_formats.rs):
 //! one builder per FileKind turns the start of a file (or the file) into a
 //! PreviewDoc; the hex dump of the files without one.
 
@@ -15,7 +15,7 @@ use crate::preview::preview_doc::{preview_doc_count, preview_doc_new_source};
 #[path = "preview_formats_docs.rs"]
 mod docs;
 
-/// FileKind (src/core/file_types.h)
+/// FileKind (core/file_types.rs)
 pub(crate) mod kind {
     use std::ffi::c_int;
     pub const BINARY: c_int = 8;
@@ -63,16 +63,16 @@ const STYLE_FONT: c_int = 33;
 /// G_IO_ERROR_NOT_SUPPORTED, G_IO_ERROR_INVALID_DATA
 use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED as IO_ERROR_NOT_SUPPORTED;
 use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
-/// HEX_DUMP_OFFSET_WIDTH, HEX_DUMP_ASCII_COLUMN, HEX_DUMP_LINE_WIDTH (hex_dump.h)
+/// HEX_DUMP_OFFSET_WIDTH, HEX_DUMP_ASCII_COLUMN, HEX_DUMP_LINE_WIDTH (hex_dump.rs)
 const HEX_OFFSET_WIDTH: c_int = 8;
 const HEX_ASCII_COLUMN: c_int = 60;
 const HEX_LINE_WIDTH: usize = 78;
-/// FILE_SNIFF_BYTES (file_types.h)
+/// FILE_SNIFF_BYTES (file_types.rs)
 const SNIFF_BYTES: usize = 4096;
 /// PREVIEW_FORMAT_MAX_TEXT
 const MAX_TEXT: usize = 256 * 1024;
 
-/// PreviewInput (preview_formats.h)
+/// PreviewInput (preview_formats.rs)
 #[repr(C)]
 pub struct PreviewInput {
     pub path: *const c_char,
@@ -91,7 +91,7 @@ pub struct PreviewInput {
     pub whole: Gboolean,
 }
 
-/// The fields of PreviewDoc up to pages (preview_doc.h)
+/// The fields of PreviewDoc up to pages (preview_doc.rs)
 #[repr(C)]
 struct DocFields {
     format: c_int,
@@ -406,7 +406,7 @@ fn data_builder_for(kind: c_int) -> Option<DataBuild> {
     }
 }
 
-/// The tree of the formats that show one (data_tree.h); their text view
+/// The tree of the formats that show one (data_tree.rs); their text view
 /// above is then their raw view (m)
 fn data_tree_builder_for(kind: c_int) -> Option<DataBuild> {
     match kind {
@@ -903,7 +903,7 @@ pub unsafe extern "C" fn preview_format_hex_dump(name: *const c_char, kind: c_in
         return doc;
     }
     let dump = GStr(hex_dump::hex_dump_format(data, len, 0));
-    // Every dump line has the same layout (see hex_dump.h)
+    // Every dump line has the same layout (see hex_dump.rs)
     let dump = dump.bytes();
     let mut lines: Vec<&[u8]> = dump.split(|&c| c == b'\n').collect();
     if dump.is_empty() || dump.ends_with(b"\n") {

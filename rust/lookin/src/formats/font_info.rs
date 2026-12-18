@@ -1,5 +1,5 @@
 //! Font file details for the preview: TrueType / OpenType, collections,
-//! WOFF and WOFF2 (src/formats/font_info.h)
+//! WOFF and WOFF2 (formats/font_info.rs)
 
 use crate::gettext::tr;
 use crate::glib::{self, strdup};

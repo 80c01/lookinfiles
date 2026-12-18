@@ -1,4 +1,4 @@
-//! Polled stamps of remote files (src/core/vfs_watch.h): a watch reads the
+//! Polled stamps of remote files (core/vfs_watch.rs): a watch reads the
 //! file's stamp (size, date) over SFTP every few seconds on a worker thread
 //! and calls its function on the main thread when it changed. The last
 //! stamp read of each path is kept for vfs_watch_stamp().

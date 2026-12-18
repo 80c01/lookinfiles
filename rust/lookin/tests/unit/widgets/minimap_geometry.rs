@@ -18,7 +18,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/widgets/minimap_geometry.h
+// widgets/minimap_geometry.rs
 const MINIMAP_MAX_SCALE: f64 = 0.25;
 const MINIMAP_MIN_SCALE: f64 = 0.125;
 

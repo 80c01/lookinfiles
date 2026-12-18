@@ -46,7 +46,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SidebarView (app_types.h)
+// SidebarView (app_types.rs)
 use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 use lookin::core::settings_store::SETTINGS_EXPIRY_STOP;
 

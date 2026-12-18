@@ -1,4 +1,4 @@
-//! Text tags of the HTML preview (src/markup/html_tags.h): created once per
+//! Text tags of the HTML preview (markup/html_tags.rs): created once per
 //! buffer with role colours and fonts that follow the theme
 //!
 //! Written on the C API of GTK, as the C was.

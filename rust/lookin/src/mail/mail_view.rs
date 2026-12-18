@@ -1,4 +1,4 @@
-//! Previews of mail messages (see src/mail/mail_view.h): a header card,
+//! Previews of mail messages (see mail/mail_view.rs): a header card,
 //! then the body (plain text with quoted lines and the signature dimmed, or
 //! HTML with cid: images as data: URIs), attachments and forwarded
 //! messages.
@@ -20,7 +20,7 @@ const MAX_BODY_CHARS: usize = 256 * 1024;
 const STYLE_DIM: c_int = 2;
 const DOC_HTML: c_int = 1;
 
-/// MailPart (src/mail/mail_message.h, still C; shared with mail_msg)
+/// MailPart (mail/mail_message.rs, still C; shared with mail_msg)
 #[repr(C)]
 pub struct MailPart {
     pub content_type: *mut c_char,
@@ -34,7 +34,7 @@ pub struct MailPart {
     pub message: *mut MailMessage,
 }
 
-/// MailMessage (src/mail/mail_message.h)
+/// MailMessage (mail/mail_message.rs)
 #[repr(C)]
 pub struct MailMessage {
     pub from: *mut c_char,

@@ -1,4 +1,4 @@
-//! PowerPoint themes and colours (src/office/pptx_shapes.h, the part of
+//! PowerPoint themes and colours (office/pptx_shapes.rs, the part of
 //! pptx_shapes.c before the shape trees): the colour scheme and fonts of a
 //! theme, the colour changes of DrawingML (luminance, tint, shade) and the
 //! merges of text styles and body properties that pptx_shapes.rs and

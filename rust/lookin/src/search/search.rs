@@ -1,4 +1,4 @@
-//! Search bars of the explorer and the preview (src/search/search.h). Each
+//! Search bars of the explorer and the preview (search/search.rs). Each
 //! panel has its own bar, at its bottom, drawn like the search of an editor
 //! tab in the global mode: Notepad find bar (Find Next / Find Prev), Emacs
 //! I-search minibuffer (match count, Failing / Wrapped prompt), Vim "/"
@@ -721,7 +721,7 @@ unsafe extern "C" fn on_search_changed(entry: *mut gtk::GtkEditable, data: *mut 
     }
 }
 
-/// Keys of the global mode (nav_keys.h): Emacs C-s / C-r / C-g, Notepad
+/// Keys of the global mode (nav_keys.rs): Emacs C-s / C-r / C-g, Notepad
 /// Enter / F3 / Shift+F3; Escape closes the bar in every mode
 unsafe extern "C" fn on_search_key_press(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint,
                                          _keycode: c_uint, state: gtk4::gdk::ffi::GdkModifierType,

@@ -1,4 +1,4 @@
-//! Debug log of the libssh links (src/core/ssh_trace.h): off unless
+//! Debug log of the libssh links (core/ssh_trace.rs): off unless
 //! LOOKINFILES_SSH_LOG names a file; libssh's own messages and the link's
 //! steps are appended there, one line each, with the time and thread.
 //! ssh_trace() itself is a static inline wrapper in the header (Rust cannot

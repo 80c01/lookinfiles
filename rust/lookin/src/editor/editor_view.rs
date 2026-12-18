@@ -1,4 +1,4 @@
-//! The text view of an editor tab (src/editor/editor_view.h): its widgets,
+//! The text view of an editor tab (editor/editor_view.rs): its widgets,
 //! the cursor kept clear of the edges, the views of a split file sharing
 //! one buffer (one cursor: the others keep theirs in view_insert /
 //! view_bound).
@@ -32,7 +32,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_double, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
-/// PREVIEW_TEXT_PADDING_X, _Y and TEXT_SCROLLBAR_CLEARANCE of app_types.h
+/// PREVIEW_TEXT_PADDING_X, _Y and TEXT_SCROLLBAR_CLEARANCE of app_types.rs
 const PADDING_X: c_int = 10;
 const PADDING_Y: c_int = 6;
 const SCROLLBAR_CLEARANCE: c_int = 14;

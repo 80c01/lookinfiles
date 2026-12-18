@@ -1,5 +1,5 @@
 //! Org-mode document structure and editing commands on an array of lines
-//! (src/org/org_doc.h). org_list.rs (lists, checkboxes, statistics) works
+//! (org/org_doc.rs). org_list.rs (lists, checkboxes, statistics) works
 //! on the same lines through the helpers exported here.
 
 use crate::glib::{self, cstr, GPtrArray, Gboolean};
@@ -35,14 +35,14 @@ extern "C" {
     fn g_hash_table_contains(table: *mut c_void, key: *const c_void) -> Gboolean;
 }
 
-/// OrgPos (org_doc.h)
+/// OrgPos (org_doc.rs)
 #[repr(C)]
 pub struct OrgPos {
     pub line: c_int,
     pub col: c_int,
 }
 
-/// OrgSwap (org_doc.h)
+/// OrgSwap (org_doc.rs)
 #[repr(C)]
 pub struct OrgSwap {
     pub(crate) start: c_int,
@@ -50,7 +50,7 @@ pub struct OrgSwap {
     pub(crate) end: c_int,
 }
 
-/// OrgTodoConfig (org_doc.h): GLib containers, read by org_list.rs too
+/// OrgTodoConfig (org_doc.rs): GLib containers, read by org_list.rs too
 #[repr(C)]
 pub struct OrgTodoConfig {
     sequences: *mut GPtrArray,
@@ -61,7 +61,7 @@ pub struct OrgTodoConfig {
     log_into_drawer: Gboolean,
 }
 
-/// OrgHeading (org_doc.h)
+/// OrgHeading (org_doc.rs)
 #[repr(C)]
 pub struct OrgHeading {
     pub(crate) level: c_int,

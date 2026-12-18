@@ -19,7 +19,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/formats/text_outline.h, src/preview/preview_doc.h (PREVIEW_STYLE_NUMBER)
+// formats/text_outline.rs, preview/preview_doc.rs (PREVIEW_STYLE_NUMBER)
 const TEXT_OUTLINE_MAX_LINES: u32 = 10000;
 const TEXT_OUTLINE_KEYS: i32 = 0;
 const TEXT_OUTLINE_ITEMS: i32 = 1;

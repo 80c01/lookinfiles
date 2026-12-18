@@ -1,4 +1,4 @@
-//! Audio and video tags (src/media/media_tags.h)
+//! Audio and video tags (media/media_tags.rs)
 
 use crate::glib;
 use std::ffi::{c_char, c_uint, c_void};
@@ -19,7 +19,7 @@ extern "C" {
     fn g_bytes_unref(bytes: *mut c_void);
 }
 
-/// MediaTags (media_tags.h)
+/// MediaTags (media_tags.rs)
 #[repr(C)]
 pub struct MediaTags {
     pub title: *mut c_char,

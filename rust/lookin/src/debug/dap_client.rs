@@ -1,4 +1,4 @@
-//! One debug adapter process (src/debug/dap_client.h): GSubprocess pipes
+//! One debug adapter process (debug/dap_client.rs): GSubprocess pipes
 //! read and written asynchronously with GIO on the thread-default main
 //! context, framed as the LSP does (lsp_protocol), messages of dap_protocol.
 

@@ -14,12 +14,12 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// LspHighlightKind (src/code/lsp_highlight.h)
+// LspHighlightKind (code/lsp_highlight.rs)
 const LSP_HIGHLIGHT_TEXT: c_int = 1;
 const LSP_HIGHLIGHT_READ: c_int = 2;
 const LSP_HIGHLIGHT_WRITE: c_int = 3;
 
-/// LspHighlight (src/code/lsp_highlight.h)
+/// LspHighlight (code/lsp_highlight.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct LspHighlight {

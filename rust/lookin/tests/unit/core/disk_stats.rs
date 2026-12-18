@@ -16,7 +16,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// Constants of src/core/disk_scan.h and src/core/disk_stats.h
+// Constants of core/disk_scan.rs and core/disk_stats.rs
 const DISK_AGE_DAY: c_int = 0;
 const DISK_AGE_WEEK: c_int = 1;
 const DISK_AGE_MONTH: c_int = 2;
@@ -43,7 +43,7 @@ const DISK_KIND_CODE: usize = 5;
 const DISK_KIND_OTHER: usize = 7;
 const DISK_KIND_COUNT: usize = 8;
 
-/// DiskExtension of src/core/disk_stats.h (crate-private in Rust)
+/// DiskExtension of core/disk_stats.rs (crate-private in Rust)
 #[repr(C)]
 struct DiskExtension {
     ext: *const c_char,

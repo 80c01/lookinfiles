@@ -1,5 +1,5 @@
 //! Org-mode editing in editor tabs showing an Org file
-//! (src/editor/editor_modes_private.h): visibility cycling, structure
+//! (editor/editor_modes_private.rs): visibility cycling, structure
 //! editing, TODO keywords, priorities, tags, lists, checkboxes, tables,
 //! timestamps, scheduling, clocking, links and sparse trees, with the Emacs
 //! Org-mode keys. The editing logic lives in org_doc / org_list / org_table

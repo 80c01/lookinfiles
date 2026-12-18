@@ -1,5 +1,5 @@
 //! Path suggestions under a text field that expects a local path
-//! (src/widgets/path_suggest.h): a popover listing, as you type, the
+//! (widgets/path_suggest.rs): a popover listing, as you type, the
 //! entries of the folder typed, read in the background, then the extra
 //! suggestions of the caller; keys to choose, complete and take one.
 
@@ -37,7 +37,7 @@ const PROGRAMS: c_int = 1;
 type Extra = unsafe extern "C" fn(text: *const c_char, is_path: c_int, out: *mut glib::ffi::GPtrArray, data: *mut c_void);
 
 extern "C" {
-    // src/theme/icons.h (C)
+    // theme/icons.rs (C)
     fn g_markup_printf_escaped(format: *const c_char, ...) -> *mut c_char;
     fn g_utf8_collate(a: *const c_char, b: *const c_char) -> c_int;
 }

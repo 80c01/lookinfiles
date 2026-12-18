@@ -1,4 +1,4 @@
-//! In-editor autocompletion popover (src/code/code_complete.h,
+//! In-editor autocompletion popover (code/code_complete.rs,
 //! docs/code-nav.md): LSP textDocument/completion when a language server
 //! serves the tab, with a lightweight fallback over buffer identifiers
 //! otherwise. Non-focus-stealing GtkPopover anchored at the cursor.

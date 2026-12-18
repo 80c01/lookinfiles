@@ -1,5 +1,5 @@
 //! Give the memory malloc keeps free back to the system
-//! (src/core/memory_trim.h). glibc only; elsewhere the calls do nothing.
+//! (core/memory_trim.rs). glibc only; elsewhere the calls do nothing.
 
 use super::profile::{self, profile_memory, profile_start};
 use crate::mainloop;
@@ -33,7 +33,7 @@ fn trim() {
 fn trim() {}
 
 fn trim_thread() {
-    // SAFETY: the profile functions of src/core/profile.h
+    // SAFETY: the profile functions of core/profile.rs
     unsafe {
         let start = profile_start();
         let (mut before, mut after, mut peak) = (-1i64, -1i64, -1i64);

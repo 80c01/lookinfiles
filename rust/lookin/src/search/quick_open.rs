@@ -1,4 +1,4 @@
-//! Quick open (src/search/quick_open.h): Ctrl+P; Emacs C-x C-f. An
+//! Quick open (search/quick_open.rs): Ctrl+P; Emacs C-x C-f. An
 //! AppDialog listing every file of the project (its git repository, else
 //! the explorer's directory), read in a worker thread with
 //! code_index_all_files(), filtered by fuzzy matching as you type; with

@@ -1,4 +1,4 @@
-//! The lookups of the References tab (src/code/code_refs.h,
+//! The lookups of the References tab (code/code_refs.rs,
 //! docs/code-nav.md): the language server's references or
 //! implementations, else every whole-word occurrence in the project
 //! (code_index_references(), in a worker); code_refs.rs lists them.

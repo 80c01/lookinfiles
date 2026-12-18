@@ -49,7 +49,7 @@ pub const SUITE: Suite = Suite {
 
 // APP_RESPONSE_* (widgets/dialog.h)
 use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
-// SidebarView (core/app_types.h)
+// SidebarView (core/app_types.rs)
 use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 
 const HOST: &str = "file-actions-test-host";

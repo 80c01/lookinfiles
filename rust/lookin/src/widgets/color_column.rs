@@ -1,5 +1,5 @@
 //! Vertical line at a column of a text view, like Vim's colorcolumn
-//! (src/widgets/color_column.h): drawn over the view (a non-targetable
+//! (widgets/color_column.rs): drawn over the view (a non-targetable
 //! drawing area in an overlay), at the left edge of that column in the
 //! view's font, scrolling with the text. Colour: @editor_ruler.
 

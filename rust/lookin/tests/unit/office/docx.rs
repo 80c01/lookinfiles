@@ -43,7 +43,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// PreviewStyle and PreviewAlign of src/preview/preview_doc.h
+// PreviewStyle and PreviewAlign of preview/preview_doc.rs
 const PREVIEW_STYLE_DIM: c_int = 2;
 const PREVIEW_STYLE_BOLD: c_int = 4;
 const PREVIEW_STYLE_ITALIC: c_int = 5;
@@ -64,13 +64,13 @@ const PREVIEW_ALIGN_LEFT: c_int = 0;
 const PREVIEW_ALIGN_CENTER: c_int = 1;
 const PREVIEW_ALIGN_RIGHT: c_int = 2;
 const PREVIEW_ALIGN_JUSTIFY: c_int = 3;
-/// PREVIEW_DOC_IMAGE_CHAR of src/preview/preview_doc.h
+/// PREVIEW_DOC_IMAGE_CHAR of preview/preview_doc.rs
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
-// DocxRunSet of src/office/docx_styles.h
+// DocxRunSet of office/docx_styles.rs
 const DOCX_RP_BOLD: c_uint = 1 << 0;
 const DOCX_RP_SIZE: c_uint = 1 << 7;
 
-/// DocxRunProps of src/office/docx_styles.h (the Rust keeps its fields private)
+/// DocxRunProps of office/docx_styles.rs (the Rust keeps its fields private)
 #[repr(C)]
 struct DocxRunProps {
     set: c_uint,
@@ -87,7 +87,7 @@ struct DocxRunProps {
     font: *mut c_char,
 }
 
-/// DocxParaProps of src/office/docx_styles.h
+/// DocxParaProps of office/docx_styles.rs
 #[repr(C)]
 struct DocxParaProps {
     set: c_uint,

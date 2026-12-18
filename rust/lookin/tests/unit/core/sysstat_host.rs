@@ -9,7 +9,7 @@ use lookin::core::sysstat_host::{
 
 pub const SUITE: Suite = Suite { name: "sysstat_host", display: false, cases: &[("os", os), ("sample", sample)], ..Suite::BASE };
 
-// SysSampleFlags (src/core/sysstat.h)
+// SysSampleFlags (core/sysstat.rs)
 const SYSSTAT_PROCS: i32 = 1 << 0;
 const SYSSTAT_MOUNTS: i32 = 1 << 1;
 

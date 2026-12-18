@@ -1,4 +1,4 @@
-//! Bar floating next to a Canvas block (src/canvas/canvas_float.h): just
+//! Bar floating next to a Canvas block (canvas/canvas_float.rs): just
 //! above it (below it when the tool bar is in the way), clear of the other
 //! floating panels, following it each frame while it moves, the view
 //! scrolls or zooms. Shared by the text format bar and the table bar; also

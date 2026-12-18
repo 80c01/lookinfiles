@@ -1,4 +1,4 @@
-//! A Jupyter kernel through the bridge script (src/jupyter/ipynb_kernel.h):
+//! A Jupyter kernel through the bridge script (jupyter/ipynb_kernel.rs):
 //! the bridge's stdout read line by line (GDataInputStream), its stdin
 //! written with GIO, its stderr's end kept to say why it stopped; the
 //! installed kernels listed by another run of the bridge.

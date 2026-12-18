@@ -1,5 +1,5 @@
 //! The terminal panel with VTE (or the built-in terminal): its panes, tabs
-//! and workspaces (src/terminal/terminal.h, terminal_private.h); a part of
+//! and workspaces (terminal/terminal.rs, terminal.rs); a part of
 //! terminal.rs.
 
 use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_CHROME_CHANGED,

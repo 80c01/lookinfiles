@@ -30,7 +30,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// PreviewStyle (src/preview/preview_doc.h)
+// PreviewStyle (preview/preview_doc.rs)
 const PREVIEW_STYLE_PLAIN: c_int = 0;
 const PREVIEW_STYLE_TITLE: c_int = 1;
 const PREVIEW_STYLE_DIM: c_int = 2;
@@ -43,12 +43,12 @@ const PREVIEW_STYLE_NUMBER: c_int = 13;
 const PREVIEW_STYLE_FONT: c_int = 33;
 const PREVIEW_STYLE_COLOR: c_int = 39;
 const PREVIEW_STYLE_PARAGRAPH: c_int = 41;
-// PreviewDocFormat, PreviewAlign, PREVIEW_FOLD_* (src/preview/preview_doc.h)
+// PreviewDocFormat, PreviewAlign, PREVIEW_FOLD_* (preview/preview_doc.rs)
 use lookin::preview::preview_doc::PREVIEW_DOC_HTML;
 const PREVIEW_ALIGN_CENTER: c_int = 1;
 use lookin::preview::preview_doc::PREVIEW_FOLD_AUTO;
 const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;
-/// PREVIEW_DOC_IMAGE_CHAR (src/preview/preview_doc.h)
+/// PREVIEW_DOC_IMAGE_CHAR (preview/preview_doc.rs)
 const IMAGE_CHAR: &str = "\u{fffc}";
 
 /// A PreviewDoc freed when dropped (g_autoptr(PreviewDoc))

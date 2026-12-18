@@ -1,4 +1,4 @@
-//! SQLite database preview (src/formats/sqlite_view.h): the file header, and
+//! SQLite database preview (formats/sqlite_view.rs): the file header, and
 //! with SQLite (`have_sqlite`) the tables, their row counts and columns and
 //! the first rows of the first tables.
 
@@ -7,7 +7,7 @@ use crate::gettext::tr;
 use crate::glib::{self, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 
-/// SqliteHeader (sqlite_view.h)
+/// SqliteHeader (sqlite_view.rs)
 #[repr(C)]
 pub struct SqliteHeader {
     pub page_size: c_uint,
@@ -19,7 +19,7 @@ pub struct SqliteHeader {
     pub wal: Gboolean,
 }
 
-/// SQLITE_VIEW_ROWS, SQLITE_VIEW_TABLES (sqlite_view.h)
+/// SQLITE_VIEW_ROWS, SQLITE_VIEW_TABLES (sqlite_view.rs)
 #[cfg(have_sqlite)]
 const VIEW_ROWS: c_int = 50;
 #[cfg(have_sqlite)]

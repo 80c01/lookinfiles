@@ -1,4 +1,4 @@
-//! The files view's listing (src/explorer/file_list.h): directories read
+//! The files view's listing (explorer/file_list.rs): directories read
 //! off the UI thread (dir_scan) and shown as rows, rescans merged into the
 //! rows shown, folders read when expanded, the git badges read after the
 //! listing. The navigation and the actions are in file_list_nav.rs.

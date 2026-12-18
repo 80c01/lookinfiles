@@ -1,4 +1,4 @@
-//! diagnostics_tab, on the real checks (diagnostics.h) with a PATH of fake
+//! diagnostics_tab, on the real checks (diagnostics.rs) with a PATH of fake
 //! programs, the real remote store and a fake ssh: the tab goes after the
 //! result pages, shows the viewer box, checks this computer in a thread
 //! (header: the system, its package manager, the count of missing checks),

@@ -42,7 +42,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// FILE_FAMILY_CODE of file_types.h
+/// FILE_FAMILY_CODE of file_types.rs
 const FILE_FAMILY_CODE: c_int = 5;
 use lookin::search::deep_query::DEEP_KIND_FILES;
 

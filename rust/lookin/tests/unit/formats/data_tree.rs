@@ -18,7 +18,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/formats/data_tree.h, src/preview/preview_doc.h
+// formats/data_tree.rs, preview/preview_doc.rs
 const DATA_TREE_MAX_LINES: u32 = 10000;
 const DATA_TREE_OBJECT: i32 = 0;
 const DATA_TREE_ARRAY: i32 = 1;

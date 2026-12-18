@@ -1,5 +1,5 @@
 //! The outline of a Jupyter notebook for the tagbar of its tab
-//! (src/jupyter/ipynb_outline.h)
+//! (jupyter/ipynb_outline.rs)
 
 use crate::glib::{self, cstr, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void};
@@ -12,7 +12,7 @@ extern "C" {
     fn g_ptr_array_extend_and_steal(array: *mut GPtrArray, other: *mut GPtrArray);
 }
 
-/// CodeOutlineEntry (code_outline_tree.h)
+/// CodeOutlineEntry (code_outline_tree.rs)
 #[repr(C)]
 struct CodeOutlineEntry {
     name: *mut c_char,

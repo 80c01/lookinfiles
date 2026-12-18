@@ -1,4 +1,4 @@
-//! Jupyter notebook tabs of the editor area (see ipynb_tab.h): the tab, its
+//! Jupyter notebook tabs of the editor area (see ipynb_tab.rs): the tab, its
 //! keys, opening, closing and the workspaces; its cells are in
 //! ipynb_tab_cells.rs
 //!

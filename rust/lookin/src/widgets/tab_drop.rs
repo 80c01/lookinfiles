@@ -1,4 +1,4 @@
-//! Dropping notebook tabs dragged with the mouse (src/widgets/tab_drop.h):
+//! Dropping notebook tabs dragged with the mouse (widgets/tab_drop.rs):
 //! GtkNotebook tab DnD between notebooks of one group, onto a notebook: on
 //! its tab bar (insert there), on its page (move into it) or near a page
 //! edge (split that side). A translucent highlight on the nearest

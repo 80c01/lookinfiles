@@ -17,7 +17,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/widgets/add_button.h
+// widgets/add_button.rs
 const ADD_BUTTON_WIDTH: i32 = 22;
 const ADD_BUTTON_HEIGHT: i32 = 20;
 

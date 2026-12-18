@@ -19,7 +19,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// X509Info of src/formats/cert_view.h (its Rust fields are private)
+/// X509Info of formats/cert_view.rs (its Rust fields are private)
 #[repr(C)]
 struct Info {
     subject: *mut c_char,

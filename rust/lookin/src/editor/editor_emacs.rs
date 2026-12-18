@@ -1,4 +1,4 @@
-//! Emacs editor mode (src/editor/editor_modes_private.h), a visual clone:
+//! Emacs editor mode (editor/editor_modes_private.rs), a visual clone:
 //! modeline, minibuffer, prefix keys and commands.
 
 use crate::editor::editor::{editor_close_other_views, editor_close_tab, editor_save_current_force, editor_set_tab_mode, editor_split_tab, editor_toggle_line_numbers};
@@ -42,7 +42,7 @@ use gtk4::pango::ffi as pango;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
-// Case conversion modes (editor_modes.h)
+// Case conversion modes (editor_modes.rs)
 use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_LOWER, CASE_UPPER};
 
 const ISEARCH_TAG: &CStr = c"emacs_isearch";

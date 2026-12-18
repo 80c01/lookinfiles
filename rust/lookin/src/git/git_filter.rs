@@ -1,4 +1,4 @@
-//! A filter of a disk scan by git (src/git/git_filter.h)
+//! A filter of a disk scan by git (git/git_filter.rs)
 
 use crate::glib::{self, cstr, Gboolean};
 use std::collections::HashSet;

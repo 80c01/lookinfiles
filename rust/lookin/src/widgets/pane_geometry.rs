@@ -1,4 +1,4 @@
-//! Neighbouring panes and drop zones (src/widgets/pane_geometry.h)
+//! Neighbouring panes and drop zones (widgets/pane_geometry.rs)
 
 use std::ffi::c_int;
 

@@ -1,4 +1,4 @@
-//! Dunnet's world (src/games/dunnet.h): rooms, directions, objects and
+//! Dunnet's world (games/dunnet.rs): rooms, directions, objects and
 //! their starting places.
 
 use std::ffi::c_int;

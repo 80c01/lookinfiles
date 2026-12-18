@@ -31,7 +31,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// IPYNB_CELL_CODE of src/jupyter/ipynb_doc.h
+// IPYNB_CELL_CODE of jupyter/ipynb_doc.rs
 use lookin::jupyter::ipynb_doc::IPYNB_CELL_CODE;
 
 fn init() {

@@ -30,12 +30,12 @@ pub const SUITE: Suite = Suite {
 
 const FIXTURE: &str = "tests/fixtures/jupyter/roundtrip.ipynb";
 
-// IpynbCellType and IpynbOutputKind of src/jupyter/ipynb_doc.h
+// IpynbCellType and IpynbOutputKind of jupyter/ipynb_doc.rs
 use lookin::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CELL_RAW, IPYNB_OUTPUT_ERROR,
                                  IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE, IPYNB_OUTPUT_MARKDOWN,
                                  IPYNB_OUTPUT_MATH, IPYNB_OUTPUT_TEXT};
 
-/// IpynbOutput of ipynb_doc.h (its Rust fields are crate-private)
+/// IpynbOutput of ipynb_doc.rs (its Rust fields are crate-private)
 #[repr(C)]
 struct Output {
     kind: c_int,

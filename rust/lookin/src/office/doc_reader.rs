@@ -1,4 +1,4 @@
-//! Word 97-2003 documents (.doc) shown like Word (src/office/doc_reader.h):
+//! Word 97-2003 documents (.doc) shown like Word (office/doc_reader.rs):
 //! the piece table, the FKPs of direct formatting, the style sheet and the
 //! font table written with doc_writer; header and footer stories; the page
 //! of the first section; the single 8-bit piece of Word 6 / 95 files.

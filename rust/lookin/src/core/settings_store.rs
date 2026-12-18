@@ -1,4 +1,4 @@
-//! User preferences kept in settings.ini (src/core/settings_store.h)
+//! User preferences kept in settings.ini (core/settings_store.rs)
 
 use crate::core::app_paths::app_config_dir;
 use crate::glib::{self, cstr, Gboolean, KeyFile, KEY_FILE_KEEP_COMMENTS};

@@ -1,7 +1,7 @@
-//! The tagbar of an editor tab (src/editor/editor_tagbar.h,
+//! The tagbar of an editor tab (editor/editor_tagbar.rs,
 //! docs/code-nav.md): a resizable pane beside the view listing the symbols
 //! of a code file (grouped by kind or in file order, nested in their
-//! container) or the headings of a Markdown file (code_outline.h). It
+//! container) or the headings of a Markdown file (code_outline.rs). It
 //! follows the cursor, refreshes after a pause in the edits, and a click
 //! or Enter goes to the symbol (remembered in the code navigation
 //! history). Shown or hidden in each tab on its own; a new tab follows
@@ -38,7 +38,7 @@ const FOCUS_KEY: &CStr = c"tagbar-focus";
 
 use crate::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 
-/// struct Tagbar (app_types.h: EditorTab tagbar)
+/// struct Tagbar (app_types.rs: EditorTab tagbar)
 pub struct Tagbar {
     app: *mut AppData,
     tab: *mut EditorTab, // NULL once released

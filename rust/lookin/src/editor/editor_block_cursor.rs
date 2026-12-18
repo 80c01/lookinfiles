@@ -1,4 +1,4 @@
-//! Emacs block cursor (Emacs and Org-mode tabs; editor_modes_private.h).
+//! Emacs block cursor (Emacs and Org-mode tabs; editor_modes_private.rs).
 //!
 //! GtkTextView only draws a block cursor in overwrite mode, which would
 //! replace text while typing: the character under the cursor gets an

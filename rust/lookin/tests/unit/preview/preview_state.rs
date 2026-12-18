@@ -21,7 +21,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// FileKind (src/core/file_types.h)
+// FileKind (core/file_types.rs)
 use lookin::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_TEXT};
 
 /// AppData app = {0}

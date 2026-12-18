@@ -1,4 +1,4 @@
-//! TOML preview (src/formats/toml_view.h)
+//! TOML preview (formats/toml_view.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
 use crate::formats::data_tree::{self as dt, DataTree, DataTreeNode};

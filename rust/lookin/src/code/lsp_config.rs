@@ -1,4 +1,4 @@
-//! Language server commands (src/code/lsp_config.h)
+//! Language server commands (code/lsp_config.rs)
 
 use crate::code::code_symbol::*;
 use crate::glib::{self, cstr, strdup};

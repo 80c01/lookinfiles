@@ -1,5 +1,5 @@
 //! The views of the Disk Usage tab under its breakdown
-//! (src/diskuse/disk_usage_views.h), one shown at a time: the treemap
+//! (diskuse/disk_usage_views.rs), one shown at a time: the treemap
 //! (disk_usage_map.rs), the wheel (disk_usage_wheel.rs) and the histograms
 //! (disk_usage_charts.rs), all of the folder shown, chosen by three linked
 //! buttons above them or in turn with v.
@@ -43,7 +43,7 @@ pub struct DiskUsageViewsHandlers {
     pub reveal: Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char)>,
     /// A click in the hole of the wheel: the parent folder
     pub up: Option<unsafe extern "C" fn(data: *mut c_void)>,
-    /// A group of the histograms chosen (disk_usage_charts.h)
+    /// A group of the histograms chosen (disk_usage_charts.rs)
     pub search: DiskUsageSearch,
     pub data: *mut c_void,
 }

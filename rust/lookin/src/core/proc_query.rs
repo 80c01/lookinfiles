@@ -1,4 +1,4 @@
-//! The filter of the process list (src/core/proc_query.h)
+//! The filter of the process list (core/proc_query.rs)
 
 use crate::glib::{self, cstr, Gboolean};
 use std::ffi::{c_char, c_int, c_uint};

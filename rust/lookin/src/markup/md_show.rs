@@ -1,5 +1,5 @@
 //! Rich text parsed without widgets, shown in a text buffer
-//! (src/markup/md_show.h): one insertion of the text, the objects in place
+//! (markup/md_show.rs): one insertion of the text, the objects in place
 //! of their U+FFFC characters (pictures fitted to view, glyphs, table
 //! grids, formulas, code highlighted like the editor), then the tags by
 //! range and the links (markdown_link).

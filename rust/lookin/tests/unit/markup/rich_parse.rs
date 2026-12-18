@@ -15,11 +15,11 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// MdObjectKind (src/markup/md_out.h)
+// MdObjectKind (markup/md_out.rs)
 const MD_OBJECT_GLYPH: c_int = 1;
-/// MD_OUT_OBJECT_CHAR (src/markup/md_out.h)
+/// MD_OUT_OBJECT_CHAR (markup/md_out.rs)
 const MD_OUT_OBJECT_CHAR: &str = "\u{fffc}";
-// OrgGlobalFold (src/org/org_render.h)
+// OrgGlobalFold (org/org_render.rs)
 use lookin::org::org_render::ORG_GLOBAL_SHOW_ALL;
 
 fn html() {

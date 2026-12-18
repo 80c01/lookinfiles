@@ -1,5 +1,5 @@
 //! The top-bar workspace minimap (a part of workspace.rs, see
-//! src/workspace/workspace.h): a miniature of each workspace's panels, the
+//! workspace/workspace.rs): a miniature of each workspace's panels, the
 //! '+' button, and its clicks, hover and scroll.
 
 use crate::core::app_types::{AppData, VirtualLayout, MAX_VIRTUAL_LAYOUTS};

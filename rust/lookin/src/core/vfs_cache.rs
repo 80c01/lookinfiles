@@ -1,4 +1,4 @@
-//! Local copies of remote files (src/core/vfs_cache.h): read over SFTP once
+//! Local copies of remote files (core/vfs_cache.rs): read over SFTP once
 //! into the cache folder, used again while the remote size and date stay
 //! the same; the least recently used copies go past a limit. Worker
 //! threads.

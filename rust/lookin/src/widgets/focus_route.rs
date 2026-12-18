@@ -1,4 +1,4 @@
-//! Keyboard focus routing (src/widgets/focus_route.h): which panel or page
+//! Keyboard focus routing (widgets/focus_route.rs): which panel or page
 //! owns the focus, tab switching that lands the focus in the new page, the
 //! panes focused last (to give the focus back when one closes), Escape in
 //! the Preview page back to where the focus came from, and the navigation

@@ -1,4 +1,4 @@
-//! The main document of a LaTeX file (src/latex/latex_root.h)
+//! The main document of a LaTeX file (latex/latex_root.rs)
 
 use crate::glib::{self, cstr, strdup, Gboolean};
 use std::ffi::{c_char, c_int, c_uint};

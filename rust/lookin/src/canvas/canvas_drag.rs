@@ -1,4 +1,4 @@
-//! The pointer on the Canvas page (src/canvas/canvas_drag.h): the drawing
+//! The pointer on the Canvas page (canvas/canvas_drag.rs): the drawing
 //! tools, moving and resizing blocks with snapping, clicks on the page, the
 //! pointer position and dropped image files. Controllers added to the page
 //! surface.

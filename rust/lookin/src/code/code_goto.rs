@@ -1,5 +1,5 @@
 //! Go to the implementations or the type definition of the identifier at
-//! the cursor (src/code/code_goto.h, docs/code-nav.md):
+//! the cursor (code/code_goto.rs, docs/code-nav.md):
 //! textDocument/implementation and textDocument/typeDefinition, language
 //! servers only. One answer is jumped to (remembered in the history, like
 //! a definition); several implementations are listed in the References

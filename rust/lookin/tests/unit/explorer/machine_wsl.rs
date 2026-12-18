@@ -34,8 +34,8 @@ fn init() {
 
 type Row = *mut ExplorerRow;
 
-// Row types (src/explorer/local_machine.h, src/explorer/machine_wsl.h) and
-// SIDEBAR_VIEW_REMOTE (src/core/app_types.h)
+// Row types (explorer/local_machine.rs, explorer/machine_wsl.rs) and
+// SIDEBAR_VIEW_REMOTE (core/app_types.rs)
 use lookin::explorer::local_machine::LOCAL_MACHINE_ROW;
 use lookin::explorer::machine_wsl::MACHINE_WSL_ROW;
 const WSL_DISTRO_ROW: &CStr = c"wsl_distro";

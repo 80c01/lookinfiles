@@ -1,4 +1,4 @@
-//! ctags backend of code navigation (src/code/code_tags.h)
+//! ctags backend of code navigation (code/code_tags.rs)
 //!
 //! The tables whose iteration order shows (files, names, the files to
 //! re-tag) are GHashTables changed by the same calls as the C did, so that
@@ -33,7 +33,7 @@ use crate::formats::json_view::{
     json_value_dup_string, json_value_free, json_value_get, json_value_get_number, json_value_parse,
 };
 
-/// CodeTagsHit (code_tags.h)
+/// CodeTagsHit (code_tags.rs)
 #[repr(C)]
 pub struct CodeTagsHit {
     pub(crate) path: *mut c_char,

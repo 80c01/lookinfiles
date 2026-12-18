@@ -1,4 +1,4 @@
-//! Search the files of a project for a text (src/search/text_search.h)
+//! Search the files of a project for a text (search/text_search.rs)
 
 use crate::gettext::tr;
 use crate::glib::{self, cstr, cstring, strdup, Gboolean, GErrorHead, GPtrArray};
@@ -23,7 +23,7 @@ pub const TEXT_SEARCH_MAX_RESULTS: u32 = 5000;
 pub const TEXT_SEARCH_MAX_RESULTS_HIT: c_int = 1;
 pub const TEXT_SEARCH_MAX_BYTES_HIT: c_int = 2;
 
-/// Limits (text_search.h, code_index.h)
+/// Limits (text_search.rs, code_index.rs)
 const MAX_BYTES: usize = 512 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_RESULTS: u32 = 5000;
@@ -84,7 +84,7 @@ impl TextFileMatch {
     }
 }
 
-/// CodeReference (code_index.h)
+/// CodeReference (code_index.rs)
 #[repr(C)]
 struct CodeReference {
     path: *mut c_char,

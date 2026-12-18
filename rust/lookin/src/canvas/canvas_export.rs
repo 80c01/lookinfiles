@@ -1,4 +1,4 @@
-//! Export the Canvas page as a picture (src/canvas/canvas_export.h): the
+//! Export the Canvas page as a picture (canvas/canvas_export.rs): the
 //! blocks on the page surface, as drawn (theme colours, on the page
 //! background), cropped to them with a margin. PNG at twice the page
 //! scale, or SVG.

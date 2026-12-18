@@ -26,7 +26,7 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-// AppEventType (src/core/app_events.h)
+// AppEventType (core/app_events.rs)
 
 thread_local! {
     static ASKED: RefCell<Option<String>> = const { RefCell::new(None) };

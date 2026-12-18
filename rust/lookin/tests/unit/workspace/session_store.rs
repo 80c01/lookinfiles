@@ -22,7 +22,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// RECENT_MAX (session_store.h)
+/// RECENT_MAX (session_store.rs)
 const RECENT_MAX: usize = 30;
 
 fn c(p: &Path) -> std::ffi::CString {

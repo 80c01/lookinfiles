@@ -1,4 +1,4 @@
-//! A build or test task run on a remote machine (src/tasks/task_remote.h)
+//! A build or test task run on a remote machine (tasks/task_remote.rs)
 
 use crate::gettext::tr;
 use crate::glib::{self, cstr, cstring, strdup, Gboolean};

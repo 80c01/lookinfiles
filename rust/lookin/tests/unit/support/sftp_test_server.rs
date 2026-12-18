@@ -9,7 +9,7 @@ use lookin::core::sftp_proto::{
 };
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
-// src/core/sftp_proto.h
+// core/sftp_proto.rs
 pub use lookin::core::sftp_proto::{SFTP_ATTRS, SFTP_CLOSE, SFTP_DATA, SFTP_EOF, SFTP_EXTENDED, SFTP_FAILURE,
                                    SFTP_FSETSTAT, SFTP_FSTAT, SFTP_HANDLE, SFTP_INIT, SFTP_LSTAT, SFTP_MKDIR,
                                    SFTP_NAME, SFTP_NO_SUCH_FILE, SFTP_OK, SFTP_OPEN, SFTP_OPENDIR,
@@ -23,7 +23,7 @@ pub use lookin::core::sftp_proto::{SFTP_ATTR_SIZE, SFTP_OPEN_CREAT, SFTP_OPEN_EX
 pub const SFTP_ATTR_UIDGID: u32 = 0x02;
 pub use lookin::core::sftp_proto::{SFTP_ATTR_ACMODTIME, SFTP_ATTR_PERMISSIONS};
 
-/// SftpReader of src/core/sftp_proto.h (its Rust fields are crate-private)
+/// SftpReader of core/sftp_proto.rs (its Rust fields are crate-private)
 #[repr(C)]
 pub struct Reader {
     pub p: *const u8,

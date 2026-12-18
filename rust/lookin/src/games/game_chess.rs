@@ -1,4 +1,4 @@
-//! Chess game with a one-move AI for LookinFiles (src/games/game_chess.h):
+//! Chess game with a one-move AI for LookinFiles (games/game_chess.rs):
 //! the board with its coordinates, legal moves (castling, en passant,
 //! promotion to a queen), check, checkmate and stalemate, played with the
 //! mouse or the keyboard cursor, against the AI (Black) or two players.

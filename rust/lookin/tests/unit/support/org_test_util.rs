@@ -8,7 +8,7 @@ use std::ffi::{c_char, c_int, CStr};
 
 pub const CARET: &str = "\u{2038}"; // ‸
 
-/// OrgPos of src/org/org_doc.h (its Rust fields are private)
+/// OrgPos of org/org_doc.rs (its Rust fields are private)
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct OrgPos {

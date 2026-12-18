@@ -1,4 +1,4 @@
-//! Directory preview in the right pane (src/preview/dir_preview.h): header
+//! Directory preview in the right pane (preview/dir_preview.rs): header
 //! with totals and a table of the entries (icon, name, size, date). Reads
 //! one directory level only, in a worker thread started after a short
 //! delay, so moving quickly through the explorer never waits on a
@@ -62,7 +62,7 @@ use crate::preview::dir_summary::{DIR_SUMMARY_SORT_DATE, DIR_SUMMARY_SORT_EXT, D
                                   DIR_SUMMARY_SORT_SIZE};
 use crate::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_TEXT};
 use crate::org::org_render::ORG_GLOBAL_SHOW_ALL;
-/// FONT_SCALE_TITLE (fonts.h)
+/// FONT_SCALE_TITLE (fonts.rs)
 const FONT_SCALE_TITLE: f64 = 1.2;
 
 extern "C" {
@@ -184,7 +184,7 @@ unsafe fn finish_listing(job: &mut DirPreviewJob, cancellable: *mut gio::GCancel
     }
 }
 
-/// A remote machine's folder listed over SFTP (vfs.h). FALSE when it is not
+/// A remote machine's folder listed over SFTP (vfs.rs). FALSE when it is not
 /// remote.
 unsafe fn remote_listing(job: &mut DirPreviewJob, cancellable: *mut gio::GCancellable) -> bool {
     if vfs_is_remote(job.full) == FALSE {

@@ -15,7 +15,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// DapMessageType (dap_protocol.h)
+/// DapMessageType (dap_protocol.rs)
 const DAP_MSG_RESPONSE: c_int = 0;
 const DAP_MSG_EVENT: c_int = 1;
 const DAP_MSG_REQUEST: c_int = 2;

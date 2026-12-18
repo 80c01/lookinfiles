@@ -1,5 +1,5 @@
 //! The Diagnostics tab: what is missing on this computer
-//! (src/chrome/diagnostics_tab.h).
+//! (chrome/diagnostics_tab.rs).
 //!
 //! Written on the C API of GTK, as the C was; the rows of the list are a
 //! GObject subclass of the C type name (DiagRow).

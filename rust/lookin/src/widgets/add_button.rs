@@ -1,4 +1,4 @@
-//! The "+" add button drawn with the palette (src/widgets/add_button.h): a
+//! The "+" add button drawn with the palette (widgets/add_button.rs): a
 //! rounded box (window background, strong border; on hover a selected tint
 //! and an accent border) around a plus sign.
 

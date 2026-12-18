@@ -1,4 +1,4 @@
-//! Layout of a treemap, "squarified" (src/core/treemap_layout.h)
+//! Layout of a treemap, "squarified" (core/treemap_layout.rs)
 
 use crate::cmacros::{max, min};
 use crate::glib::Gboolean;

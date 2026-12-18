@@ -1,5 +1,5 @@
 //! Zork: The Great Underground Empire interactive text adventure for
-//! LookinFiles (src/games/game_zork.h): a transcript, a command entry with
+//! LookinFiles (games/game_zork.rs): a transcript, a command entry with
 //! its history (Up / Down), the score and moves.
 //!
 //! Written on the C API of GTK, as the C was. The C's item table has 20

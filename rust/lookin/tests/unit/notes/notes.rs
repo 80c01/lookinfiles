@@ -41,7 +41,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SidebarView (app_types.h)
+// SidebarView (app_types.rs)
 use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES};
 // AppResponse (dialog.h)
 use lookin::widgets::dialog::{APP_RESPONSE_CLOSE, APP_RESPONSE_OK};

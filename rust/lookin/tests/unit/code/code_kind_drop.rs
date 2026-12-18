@@ -21,7 +21,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// CodeSymbolKind (src/code/code_symbol.h)
+// CodeSymbolKind (code/code_symbol.rs)
 const CODE_SYM_FUNCTION: usize = 0;
 const CODE_SYM_METHOD: usize = 1;
 const CODE_SYM_MACRO: usize = 2;

@@ -1,4 +1,4 @@
-//! The preview kept on the line being edited (src/preview/preview_sync.h).
+//! The preview kept on the line being edited (preview/preview_sync.rs).
 //! A file shown again (saved, changed on disk, re-rendered after a fold or
 //! m) keeps the line at the top of the view instead of going back to the
 //! start; the preview of a file open in an editor follows the editor's

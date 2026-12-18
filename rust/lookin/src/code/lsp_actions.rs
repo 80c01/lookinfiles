@@ -1,4 +1,4 @@
-//! The LSP messages of formatting and code actions (src/code/lsp_actions.h)
+//! The LSP messages of formatting and code actions (code/lsp_actions.rs)
 
 use crate::code::lsp_protocol::lsp_parse_workspace_edit;
 use crate::formats::json_view::{self as jv, JsonValue};
@@ -20,7 +20,7 @@ pub struct LspCodeAction {
     pub(crate) json: *mut c_char,
 }
 
-/// LspDiagnostic (src/code/lsp_protocol.h)
+/// LspDiagnostic (code/lsp_protocol.rs)
 #[repr(C)]
 struct LspDiagnostic {
     line: c_int,
@@ -32,7 +32,7 @@ struct LspDiagnostic {
     source: *mut c_char,
 }
 
-/// LspTextEdit (src/code/lsp_protocol.h)
+/// LspTextEdit (code/lsp_protocol.rs)
 #[repr(C)]
 struct LspTextEdit {
     start_line: c_int,

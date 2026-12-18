@@ -1,5 +1,5 @@
 //! The uncommitted changes of a remote machine's work tree
-//! (src/git/git_worktree_remote.h)
+//! (git/git_worktree_remote.rs)
 
 use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray};
 use std::collections::HashMap;
@@ -19,7 +19,7 @@ const PATCH_MAX: usize = 8 * 1024 * 1024;
 /// GIT_WORKTREE_REMOTE_COMMAND
 const COMMAND: &std::ffi::CStr = c"git status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'; git diff --cached --numstat -z -M 2>/dev/null; printf '\\001\\0'; git diff --numstat -z 2>/dev/null; printf '\\001\\0'; git ls-files -z -o --exclude-standard 2>/dev/null | xargs -0 -r grep -IHcZ '' -- 2>/dev/null; exit 0";
 
-/// GitChange (git_worktree.h)
+/// GitChange (git_worktree.rs)
 #[repr(C)]
 struct GitChange {
     path: *mut c_char,

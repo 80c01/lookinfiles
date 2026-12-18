@@ -1,4 +1,4 @@
-//! Draws the summary of a row without file content (src/preview/summary_view.h):
+//! Draws the summary of a row without file content (preview/summary_view.rs):
 //! a preview_summary (notebook, bookmark folder, trash, remote machine or
 //! folder) in a text view, in the style of the directory preview: title
 //! with the row's icon, dimmed fields, section bands, items with their
@@ -27,11 +27,11 @@ extern "C" {
 const COLUMN_GAP: &CStr = c"    ";
 /// Items and keys under their heading
 const INDENT: &CStr = c"  ";
-/// FONT_SCALE_TITLE of fonts.h: title of a preview card
+/// FONT_SCALE_TITLE of fonts.rs: title of a preview card
 const FONT_SCALE_TITLE: f64 = 1.2;
 use crate::preview::preview_summary::PREVIEW_SUMMARY_NAME_MAX;
 
-/// PreviewSummaryKind (preview_summary.h)
+/// PreviewSummaryKind (preview_summary.rs)
 const TITLE: c_int = 0;
 const FIELD: c_int = 1;
 const HEADING: c_int = 2;

@@ -53,7 +53,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// PaneZone (widgets/pane_geometry.h)
+// PaneZone (widgets/pane_geometry.rs)
 use lookin::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT,
                                      PANE_ZONE_TOP};
 

@@ -24,7 +24,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// LineDiffMark (line_diff.h)
+// LineDiffMark (line_diff.rs)
 const LINE_DIFF_ADDED: u8 = 1 << 0;
 const LINE_DIFF_MODIFIED: u8 = 1 << 1;
 

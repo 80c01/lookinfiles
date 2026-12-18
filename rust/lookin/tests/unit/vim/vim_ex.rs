@@ -12,7 +12,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// VimAddrKind of src/vim/vim_ex.h
+// VimAddrKind of vim/vim_ex.rs
 const VIM_ADDR_NUMBER: c_int = 1;
 const VIM_ADDR_CURRENT: c_int = 2;
 const VIM_ADDR_LAST: c_int = 3;

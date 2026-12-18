@@ -1,4 +1,4 @@
-//! Games mode (src/games/games.h): the secret sequence that unlocks it, the
+//! Games mode (games/games.rs): the secret sequence that unlocks it, the
 //! games listed in the explorer's Games view with their preview summaries,
 //! and the game tabs of the notebook (launched, closed, kept with their
 //! workspace while another one is shown).

@@ -1,4 +1,4 @@
-//! Apache Parquet pages (src/formats/parquet_pages.h): the first rows of a
+//! Apache Parquet pages (formats/parquet_pages.rs): the first rows of a
 //! column as text. Decodes the levels and the values (PLAIN, dictionary,
 //! RLE, DELTA_*, BYTE_STREAM_SPLIT) of the pages read through a callback
 //! and formats them by their logical type; parquet_codec.rs decompresses.

@@ -1,5 +1,5 @@
 //! The tasks a project defines itself, in <project>/.lookinfiles/tasks.toml
-//! (src/tasks/task_config.h)
+//! (tasks/task_config.rs)
 
 use crate::gettext::tr;
 use crate::glib::{self, cstr, cstring, strdup, GPtrArray};

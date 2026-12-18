@@ -19,7 +19,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// OleEntryType of src/office/ole_reader.h
+// OleEntryType of office/ole_reader.rs
 use lookin::office::ole_reader::OLE_ENTRY_STREAM;
 
 fn eloc(err: &mut *mut GError) -> *mut *mut c_void {

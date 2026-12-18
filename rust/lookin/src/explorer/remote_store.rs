@@ -1,4 +1,4 @@
-//! Remote machine data (src/explorer/remote_store.h): the RemoteMachine
+//! Remote machine data (explorer/remote_store.rs): the RemoteMachine
 //! list in AppData, remotes.xml persistence, ~/.ssh/config discovery and
 //! lookups. No widgets (unit-tested in tests/).
 

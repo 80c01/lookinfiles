@@ -1,4 +1,4 @@
-//! The LaTeX tasks of a .tex file (src/tasks/task_latex.h)
+//! The LaTeX tasks of a .tex file (tasks/task_latex.rs)
 
 use crate::glib::{self, cstr, cstring, Gboolean, GPtrArray};
 use crate::latex::latex_root::{latex_root_choose, latex_root_engine, latex_root_engine_name, latex_root_is_main, latex_root_magic};
@@ -17,7 +17,7 @@ const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 const ENGINE_XELATEX: c_int = 1;
 const ENGINE_LUALATEX: c_int = 2;
 
-/// VfsEntry (vfs.h)
+/// VfsEntry (vfs.rs)
 #[repr(C)]
 struct VfsEntry {
     name: *mut c_char,

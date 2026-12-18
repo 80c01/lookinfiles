@@ -1,5 +1,5 @@
-//! The editor modes' common part (src/editor/editor_modes.h,
-//! editor_modes_private.h): the bars' CSS, a tab's mode state set up and
+//! The editor modes' common part (editor/editor_modes.rs,
+//! editor_modes_private.rs): the bars' CSS, a tab's mode state set up and
 //! freed, the mode applied, the status bars of the three modes, the
 //! operations they share (align, fill, case, indent, find, replace, go to
 //! line, wrap), save as, the text written to the file, the file watch's
@@ -50,7 +50,7 @@ use gtk4::pango::ffi::PangoEllipsizeMode;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
-// Case changes (editor_modes.h)
+// Case changes (editor_modes.rs)
 pub use crate::editor::editor_defs::{CASE_CAPITALIZE, CASE_LOWER, CASE_TOGGLE, CASE_UPPER};
 
 unsafe fn iter() -> GtkTextIter {

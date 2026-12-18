@@ -1,4 +1,4 @@
-//! The shared application state of src/core/app_types.h (AppData, its
+//! The shared application state of core/app_types.rs (AppData, its
 //! editor tabs and workspace layouts) for the Rust modules of stage 3, while
 //! the C modules share it: the C layout, field by field. The structures of
 //! other modules that AppData points to are opaque here (`c_void`).

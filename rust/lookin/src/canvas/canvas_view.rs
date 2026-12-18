@@ -1,4 +1,4 @@
-//! The Canvas tabs of the editor area (src/canvas/canvas_view.h): its
+//! The Canvas tabs of the editor area (canvas/canvas_view.rs): its
 //! widgets, the tool bar and panel actions, and the public API. The core is
 //! in canvas_page.rs, the keys in canvas_keys.rs, the pointer in
 //! canvas_drag.rs.
@@ -97,7 +97,7 @@ pub extern "C" fn canvas_view_ensure_css() {
         " color: @fg_text; font-family: @font_ui; }",
         "\0"
     );
-    // A line or an arrow shows its handles instead (canvas_line.h)
+    // A line or an arrow shows its handles instead (canvas_line.rs)
     unsafe { theme_add_css(css.as_ptr().cast()) };
 }
 

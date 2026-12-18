@@ -1,5 +1,5 @@
 //! Git repository helpers: root and dir discovery, branch, work tree
-//! status, history, file lists (see src/git/git_utils.h). Everything but the
+//! status, history, file lists (see git/git_utils.rs). Everything but the
 //! root and branch lookups goes through libgit2 (no git program); each call
 //! opens its own repository, so worker threads may call them.
 
@@ -182,7 +182,7 @@ extern "C" {
     fn g_dir_read_name(dir: *mut c_void) -> *const c_char;
     fn g_dir_close(dir: *mut c_void);
     fn g_ptr_array_sort(array: *mut GPtrArray, compare: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int);
-    // src/git/git_lib.h
+    // git/git_lib.rs
     fn git_error_last() -> *const GitError;
     fn git_repository_free(repo: *mut Repo);
     fn git_repository_index(out: *mut *mut c_void, repo: *mut Repo) -> c_int;

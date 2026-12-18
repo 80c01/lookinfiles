@@ -1,4 +1,4 @@
-//! Text tags that follow the theme (src/theme/text_tags.h): a string value
+//! Text tags that follow the theme (theme/text_tags.rs): a string value
 //! may name a palette role ("@accent") or a font role ("@font_code"),
 //! resolved now and remembered, set again by text_tags_refresh_all().
 //! text_tag_create() and text_tag_ensure() are C wrappers of the header
@@ -104,7 +104,7 @@ unsafe fn bind(tag: *mut gtk::GtkTextTag, property: &CStr, role: &CStr) {
 }
 
 /// What text_tag_create() and text_tag_ensure() do, with the properties
-/// collected by their C wrappers (text_tags.h)
+/// collected by their C wrappers (text_tags.rs)
 ///
 /// # Safety
 /// `buffer` is a GtkTextBuffer; `names` and `values` hold n entries (names

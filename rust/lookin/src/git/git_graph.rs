@@ -1,4 +1,4 @@
-//! The lanes of a commit graph, like `git log --graph` (src/git/git_graph.h)
+//! The lanes of a commit graph, like `git log --graph` (git/git_graph.rs)
 
 use crate::glib::{cstr, g_malloc, Gboolean};
 use std::ffi::c_char;

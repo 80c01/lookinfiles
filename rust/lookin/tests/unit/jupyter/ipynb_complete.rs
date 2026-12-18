@@ -27,7 +27,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// IPYNB_KERNEL_IDLE of src/jupyter/ipynb_kernel.h
+// IPYNB_KERNEL_IDLE of jupyter/ipynb_kernel.rs
 const IPYNB_KERNEL_IDLE: i32 = 2;
 
 const DOC: &str = concat!(

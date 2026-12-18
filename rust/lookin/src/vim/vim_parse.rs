@@ -1,4 +1,4 @@
-//! Normal / Visual mode command grammar (src/vim/vim_parse.h)
+//! Normal / Visual mode command grammar (vim/vim_parse.rs)
 
 use crate::glib::Gboolean;
 use std::ffi::c_int;
@@ -14,7 +14,7 @@ const CMD_OPERATOR_LINES: c_int = 2;
 const CMD_TEXTOBJ: c_int = 4;
 const CMD_SIMPLE: c_int = 5;
 
-// vim_keys.h
+// vim_keys.rs
 const KEY_ESC: u32 = 0xE001;
 const KEY_CR: u32 = 0xE002;
 const KEY_BS: u32 = 0xE003;

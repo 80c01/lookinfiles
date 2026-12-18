@@ -30,7 +30,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// LspSeverity (src/code/lsp_protocol.h)
+// LspSeverity (code/lsp_protocol.rs)
 use lookin::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_INFO, LSP_SEVERITY_WARNING};
 
 thread_local! {

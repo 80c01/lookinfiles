@@ -57,7 +57,7 @@ mod t {
 
     // VteFormat of vte/vte.h
     const VTE_FORMAT_TEXT: c_int = 1;
-    // Group name of the terminal notebooks (src/terminal/terminal_private.h)
+    // Group name of the terminal notebooks (terminal/terminal.rs)
     const TERM_TABS_GROUP: &str = "term-tabs";
 
     extern "C" {

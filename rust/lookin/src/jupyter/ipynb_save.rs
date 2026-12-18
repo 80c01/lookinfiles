@@ -1,4 +1,4 @@
-//! Saving the Jupyter notebook tabs (see ipynb_tab.h): written to their file
+//! Saving the Jupyter notebook tabs (see ipynb_tab.rs): written to their file
 //! shortly after each change; a notebook made in memory (no file yet) is
 //! written once a file name is chosen (Ctrl+S, or when it is closed)
 //!

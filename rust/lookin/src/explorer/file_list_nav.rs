@@ -1,4 +1,4 @@
-//! The files view's navigation and actions (src/explorer/file_list.h):
+//! The files view's navigation and actions (explorer/file_list.rs):
 //! entering a folder, the parent, the history, revealing a path, the
 //! refreshes, the views toggled, Enter on a row, the file actions. The
 //! listing itself is in file_list.rs.

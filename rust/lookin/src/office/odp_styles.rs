@@ -1,5 +1,5 @@
 //! OpenDocument drawings as a small element tree, and their styles
-//! (src/office/odp_styles.h): named, automatic and default styles with
+//! (office/odp_styles.rs): named, automatic and default styles with
 //! their parents, list styles, font faces, gradients, fill images, page
 //! layouts, master pages and table templates; lengths, colours and
 //! percentages. The structs (OdpNode, OdpStyles...) are those of
@@ -31,7 +31,7 @@ extern "C" {
     fn g_io_error_quark() -> u32;
 }
 
-/// OdpGradient (odp_styles.h)
+/// OdpGradient (odp_styles.rs)
 #[repr(C)]
 pub struct OdpGradient {
     pub(crate) start: u32,

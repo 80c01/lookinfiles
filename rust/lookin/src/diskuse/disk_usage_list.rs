@@ -1,4 +1,4 @@
-//! The breakdown of the Disk Usage tab (src/diskuse/disk_usage_list.h): a
+//! The breakdown of the Disk Usage tab (diskuse/disk_usage_list.rs): a
 //! GtkColumnView of the folders and files of one folder (name, share with a
 //! bar, size, files, last change), largest first, sorted by a click on a
 //! column header. The largest files of the folder are listed, the others

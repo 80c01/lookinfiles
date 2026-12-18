@@ -1,4 +1,4 @@
-//! Video player stream on GStreamer playbin (see src/media/media_player.h):
+//! Video player stream on GStreamer playbin (see media/media_player.rs):
 //! a GtkMediaFile that plays with playbin and lets the user choose the
 //! audio track (language) and the subtitles, those of the file and the
 //! subtitle files beside it. Built without GStreamer, a plain GtkMediaFile

@@ -1,5 +1,5 @@
 //! OpenDocument text documents (.odt) converted to simple HTML
-//! (src/office/odf.h)
+//! (office/odf.rs)
 
 use crate::formats::zip_reader::{zip_reader_free, zip_reader_has, zip_reader_open, zip_reader_read, ZipReader};
 use crate::formats::zip_xml::{zip_xml_attr, zip_xml_parse, zip_xml_resolve, zip_xml_stop};

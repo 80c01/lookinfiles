@@ -1,4 +1,4 @@
-//! The keys of the Canvas page (src/canvas/canvas_keys.h): a key
+//! The keys of the Canvas page (canvas/canvas_keys.rs): a key
 //! controller on the page root, in the capture phase.
 //!
 //! Written on the C API of GTK, as the C was.

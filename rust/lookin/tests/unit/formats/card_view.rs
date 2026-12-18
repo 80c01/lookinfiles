@@ -21,7 +21,7 @@ fn init() {
     setenv("TZ", "UTC");
 }
 
-/// VLine of src/formats/card_view.h (its Rust fields are private)
+/// VLine of formats/card_view.rs (its Rust fields are private)
 #[repr(C)]
 struct VLine {
     name: *mut c_char,

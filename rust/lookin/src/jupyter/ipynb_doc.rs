@@ -1,4 +1,4 @@
-//! Jupyter notebooks held for editing (src/jupyter/ipynb_doc.h): the
+//! Jupyter notebooks held for editing (jupyter/ipynb_doc.rs): the
 //! notebook as an owned JSON tree whose members keep their order and whose
 //! numbers and keywords keep their text, written back as Jupyter writes it.
 
@@ -78,7 +78,7 @@ pub struct IpynbDoc {
     kernel: Option<std::ffi::CString>,
 }
 
-/// IpynbOutput (ipynb_doc.h)
+/// IpynbOutput (ipynb_doc.rs)
 #[repr(C)]
 struct IpynbOutput {
     kind: c_int,

@@ -1,5 +1,5 @@
 //! The tree of a remote machine's folder for a disk usage scan (see
-//! disk_remote.h): find's records kept by folder as GStatBuf, in GHashTables
+//! disk_remote.rs): find's records kept by folder as GStatBuf, in GHashTables
 //! that disk_scan.c reads.
 
 use crate::glib::{self, GHashTable, Gboolean};

@@ -1,4 +1,4 @@
-//! Minimaps (src/widgets/minimap.h): a scaled drawing of a text view beside
+//! Minimaps (widgets/minimap.rs): a scaled drawing of a text view beside
 //! it (minimap_render.rs), shown while the text is taller than the view; it
 //! is the view's vertical scrollbar then (click, drag, wheel), as in VS
 //! Code. The preview has one (app->viewer_minimap), as do the Help tab and

@@ -1,5 +1,5 @@
 //! What a repository is set up with, read through libgit2
-//! (src/git/git_repo_info.h)
+//! (git/git_repo_info.rs)
 
 use crate::gettext::ctr_static;
 use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};

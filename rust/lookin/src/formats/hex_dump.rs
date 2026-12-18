@@ -1,4 +1,4 @@
-//! Hex dump formatting for the preview of binary files (src/formats/hex_dump.h)
+//! Hex dump formatting for the preview of binary files (formats/hex_dump.rs)
 
 use crate::glib;
 use std::ffi::c_char;

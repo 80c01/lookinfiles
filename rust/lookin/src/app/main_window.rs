@@ -328,7 +328,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     // Allocate and wire AppData
     let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
 
-    // Event subscriptions: before any code can emit (see app_events.h)
+    // Event subscriptions: before any code can emit (see app_events.rs)
     subscribe(app, APP_EVENT_CHROME_CHANGED, topbar::update_path_label);
     subscribe(app, APP_EVENT_CHROME_CHANGED, deep_search_tab_sync_folder);
     subscribe(app, APP_EVENT_STATUS_CHANGED, update_status_bar);

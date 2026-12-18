@@ -1,4 +1,4 @@
-//! The debugger (src/debug/debug_session.h, docs/debugger.md): one debug
+//! The debugger (debug/debug_session.rs, docs/debugger.md): one debug
 //! session at a time, through a Debug Adapter Protocol adapter
 //! (debug_launch, dap_client), and the breakpoints of the files (in the
 //! mark column of the editor gutters, they follow the edits). The Debug tab
@@ -848,7 +848,7 @@ use gtk4::gdk::ffi::GDK_SHIFT_MASK as SHIFT_MASK;
 use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
 use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
 
-/// The keys of debug_session.h; TRUE when taken
+/// The keys of debug_session.rs; TRUE when taken
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.

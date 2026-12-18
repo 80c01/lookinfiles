@@ -1,4 +1,4 @@
-//! Project-wide symbol search dialog (src/code/code_workspace_symbols.h,
+//! Project-wide symbol search dialog (code/code_workspace_symbols.rs,
 //! docs/code-nav.md): LSP workspace/symbol when supported by a running
 //! server, else ctags or the built-in scanners in a worker thread.
 //!

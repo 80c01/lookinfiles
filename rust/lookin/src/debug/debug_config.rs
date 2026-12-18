@@ -1,4 +1,4 @@
-//! How a project's program is debugged (src/debug/debug_config.h)
+//! How a project's program is debugged (debug/debug_config.rs)
 
 use crate::gettext::tr;
 use crate::glib::{self, cstr, strdup, Gboolean};

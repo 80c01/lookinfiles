@@ -1,4 +1,4 @@
-//! Explorer tree navigation (src/explorer/tree_nav.h): visible-row moves
+//! Explorer tree navigation (explorer/tree_nav.rs): visible-row moves
 //! (j/k, gg/G, Ctrl+F/B, zz/zt/zb), lookup by name or path, the selection
 //! handler blocked while the tree is rebuilt.
 

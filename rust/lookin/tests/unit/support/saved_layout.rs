@@ -1,11 +1,11 @@
-//! SavedLayout as C sees it (src/workspace/layout_store.h): the Rust
+//! SavedLayout as C sees it (workspace/layout_store.rs): the Rust
 //! struct keeps its fields to its crate, the suites read and set them
 //! through this mirror of the same repr(C) layout.
 
 use lookin::workspace::layout_store::SavedLayout;
 use std::ffi::{c_char, c_int};
 
-/// SavedLayout's fields (layout_store.h)
+/// SavedLayout's fields (layout_store.rs)
 #[repr(C)]
 pub struct Layout {
     pub name: *mut c_char,

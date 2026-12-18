@@ -1,4 +1,4 @@
-//! Symbols of a source code preview (src/preview/preview_symbols.h): the
+//! Symbols of a source code preview (preview/preview_symbols.rs): the
 //! text shown is scanned in a thread (code_scan) and its symbols listed by
 //! the tag bar (preview_tagbar_set_outline()) while that preview is still
 //! the one shown.

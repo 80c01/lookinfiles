@@ -1,4 +1,4 @@
-//! Folding state of the Org preview (src/org/org_fold.h): headings folded
+//! Folding state of the Org preview (org/org_fold.rs): headings folded
 //! by hand and the global state (Shift+Tab), kept in AppData across
 //! previews, freed at exit.
 //!

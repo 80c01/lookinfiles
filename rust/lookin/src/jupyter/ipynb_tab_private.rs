@@ -1,4 +1,4 @@
-//! What the files of the Jupyter notebook tab share (src/jupyter/ipynb_tab_private.h):
+//! What the files of the Jupyter notebook tab share (jupyter/ipynb_tab_private.rs):
 //! the tab's structure, the run states, and the functions of the files still
 //! in C. The Rust files of the tab call each other directly.
 
@@ -25,7 +25,7 @@ pub use crate::jupyter::ipynb_doc::{IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUT
 /// Of the name in the tab label
 pub const IPYNB_TAB_MAX_CHARS: c_uint = 24;
 
-/// IpynbTab (ipynb_tab_private.h): field for field
+/// IpynbTab (ipynb_tab_private.rs): field for field
 #[repr(C)]
 pub struct IpynbTab {
     pub app: *mut AppData,

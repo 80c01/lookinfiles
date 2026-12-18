@@ -1,4 +1,4 @@
-//! Messages of a TeX log (src/latex/latex_log.h)
+//! Messages of a TeX log (latex/latex_log.rs)
 
 use crate::glib::{self, cstr, strdup, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void};

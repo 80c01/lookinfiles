@@ -1,4 +1,4 @@
-//! The text tables of preview_doc (see src/preview/preview_doc.h)
+//! The text tables of preview_doc (see preview/preview_doc.rs)
 
 use super::{append_bytes, append_styled, preview_doc_add_span, PreviewDoc};
 use crate::glib::{self, cstr, Gboolean};

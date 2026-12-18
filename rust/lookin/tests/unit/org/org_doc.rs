@@ -56,15 +56,15 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// OrgFoldKind of src/org/org_doc.h
+// OrgFoldKind of org/org_doc.rs
 use lookin::org::org_doc::{ORG_FOLD_DRAWER, ORG_FOLD_HEADING, ORG_FOLD_NONE};
 const ORG_FOLD_BLOCK: c_int = 3;
-// OrgStartupVisibility of src/org/org_doc.h
+// OrgStartupVisibility of org/org_doc.rs
 const ORG_STARTUP_SHOW_ALL: c_int = 0;
 const ORG_STARTUP_OVERVIEW: c_int = 1;
 const ORG_STARTUP_CONTENTS: c_int = 2;
 
-/// OrgHeading of src/org/org_doc.h (its Rust fields are crate-private)
+/// OrgHeading of org/org_doc.rs (its Rust fields are crate-private)
 #[repr(C)]
 struct OrgHeading {
     level: c_int,
@@ -74,7 +74,7 @@ struct OrgHeading {
     tags: *mut c_char,
 }
 
-/// OrgItem of src/org/org_doc.h (its Rust fields are private)
+/// OrgItem of org/org_doc.rs (its Rust fields are private)
 #[repr(C)]
 #[derive(Default)]
 struct OrgItem {

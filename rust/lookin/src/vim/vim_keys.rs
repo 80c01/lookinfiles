@@ -1,4 +1,4 @@
-//! Vim key codes: GDK conversion, normalization, <notation> (src/vim/vim_keys.h)
+//! Vim key codes: GDK conversion, normalization, <notation> (vim/vim_keys.rs)
 
 use super::vim_text::{byte, get_char, next, push_char};
 use crate::glib::{cstr, strdup};

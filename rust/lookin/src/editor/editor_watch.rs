@@ -1,5 +1,5 @@
 //! External file change detection and safe reload for open editor tabs
-//! (src/editor/editor_watch.h): a GFileMonitor per buffer (a remote
+//! (editor/editor_watch.rs): a GFileMonitor per buffer (a remote
 //! machine's file is polled over SFTP), a debounced check of every tab,
 //! reload in place of clean buffers when the mode wants it, a conflict
 //! banner in Notepad mode and messages in Vim and Emacs, a confirmation

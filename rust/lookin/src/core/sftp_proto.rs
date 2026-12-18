@@ -1,4 +1,4 @@
-//! SFTP v3 packet encoding (src/core/sftp_proto.h): attributes, packets
+//! SFTP v3 packet encoding (core/sftp_proto.rs): attributes, packets
 //! written ("uint32 length, byte type, ...", big-endian) and read, and the
 //! GError of a status reply. Pure, no I/O.
 
@@ -71,7 +71,7 @@ use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED as IO_ERROR_CONNECTION_CLOSED;
 
 type GError = c_void;
 
-/// SftpAttrs (sftp_proto.h)
+/// SftpAttrs (sftp_proto.rs)
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct SftpAttrs {
@@ -84,7 +84,7 @@ pub struct SftpAttrs {
     pub mtime: u32,
 }
 
-/// SftpReader (sftp_proto.h)
+/// SftpReader (sftp_proto.rs)
 #[repr(C)]
 pub struct SftpReader {
     pub(crate) p: *const u8,

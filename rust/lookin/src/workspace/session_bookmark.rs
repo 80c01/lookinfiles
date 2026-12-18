@@ -1,4 +1,4 @@
-//! Workspace bookmarks (see src/workspace/session_bookmark.h): the current
+//! Workspace bookmarks (see workspace/session_bookmark.rs): the current
 //! workspace saved under a name in the bookmarks, opened again in a new
 //! workspace with a click.
 //!

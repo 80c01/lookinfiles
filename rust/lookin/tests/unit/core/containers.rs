@@ -16,7 +16,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/core/containers.h
+// core/containers.rs
 const CONTAINER_ENGINE_DOCKER: i32 = 0;
 const CONTAINER_ENGINE_PODMAN: i32 = 1;
 use lookin::core::containers::{CONTAINER_RESTART, CONTAINER_STOP};

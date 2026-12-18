@@ -1,4 +1,4 @@
-//! The form of the Deep Search tab (src/search/deep_search_tab.h): its
+//! The form of the Deep Search tab (search/deep_search_tab.rs): its
 //! fields, the criteria read from them (errors shown) or filled from a
 //! saved search, the options, the category and extensions that exclude
 //! each other, the folder buttons and the page's keys. The tab itself is

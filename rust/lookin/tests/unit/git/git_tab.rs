@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite { name: "git_tab", display: true, cases: &[("tab", tab)], ..Suite::BASE };
 
-// src/core/app_types.h
+// core/app_types.rs
 use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 
 fn page_key(page: *mut GtkWidget, keyval: u32, mods: u32) -> bool {

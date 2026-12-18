@@ -14,7 +14,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// DateBinUnit (src/core/date_bins.h)
+// DateBinUnit (core/date_bins.rs)
 const DATE_BIN_DAY: i32 = 0;
 const DATE_BIN_MONTH: i32 = 1;
 const DATE_BIN_YEAR: i32 = 2;

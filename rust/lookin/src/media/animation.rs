@@ -1,5 +1,5 @@
 //! Animated GIF and WebP for the preview text view (see
-//! src/media/animation.h): the frames are decoded and scaled in a worker
+//! media/animation.rs): the frames are decoded and scaled in a worker
 //! thread (animation_frames_load()), then played by a GdkPaintable on a
 //! timer while it exists; it stops when it is released.
 

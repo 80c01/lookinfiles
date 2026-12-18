@@ -1,4 +1,4 @@
-//! A tagbar beside some content (src/widgets/outline_pane.h,
+//! A tagbar beside some content (widgets/outline_pane.rs,
 //! docs/code-nav.md): a resizable pane listing an outline
 //! (code_outline_tree), symbols grouped by kind or in file order, or
 //! headings nested by level. The owner gives the entries and the line of

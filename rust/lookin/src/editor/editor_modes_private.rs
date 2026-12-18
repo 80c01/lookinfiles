@@ -1,4 +1,4 @@
-//! What the files of the editor modes share (src/editor/editor_modes_private.h):
+//! What the files of the editor modes share (editor/editor_modes_private.rs):
 //! the mode state of a tab, its prefixes, and the functions of the mode
 //! files. The editor_block_cursor suite (rust/lookin/tests/unit) checks
 //! editor_mode_state_rust_offset() against the layout of EditorModeState.

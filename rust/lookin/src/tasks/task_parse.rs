@@ -1,5 +1,5 @@
 //! The messages in the output of a build or test command
-//! (src/tasks/task_parse.h)
+//! (tasks/task_parse.rs)
 
 use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray, Regex, RegexMatch, REGEX_OPTIMIZE};
 use std::collections::HashSet;

@@ -1,5 +1,5 @@
 //! The Help tab: the user guide in a page of the preview notebook
-//! (src/chrome/help_guide.h).
+//! (chrome/help_guide.rs).
 //!
 //! Written on the C API of GTK, as the C was.
 
@@ -41,10 +41,10 @@ const FALSE: Gboolean = 0;
 const PAGE_KEY: &CStr = c"lookin-help-guide";
 const MATCH_TAG: &CStr = c"help-search-match";
 const CURRENT_TAG: &CStr = c"help-search-current";
-/// USER_GUIDE_SEARCH_PREFIX (user_guide_search.h)
+/// USER_GUIDE_SEARCH_PREFIX (user_guide_search.rs)
 const SEARCH_PREFIX: &[u8] = b"search:";
 use crate::chrome::user_guide::USER_GUIDE_HOME;
-/// USER_GUIDE_ACTION_WELCOME (user_guide.h)
+/// USER_GUIDE_ACTION_WELCOME (user_guide.rs)
 const ACTION_WELCOME: &CStr = c"welcome";
 // UserGuideLink
 const LINK_PAGE: c_int = 1;
@@ -378,7 +378,7 @@ unsafe extern "C" fn on_link(_view: *mut gtk::GtkTextView, url: *const c_char, d
         LINK_WEB => browser_open((*hg).app, url), // a browser tab, or the default browser
         LINK_APP => {
             if str_eq(page, ACTION_WELCOME.as_ptr()) {
-                app_emit((*hg).app, APP_EVENT_SHOW_WELCOME); // welcome_tab.h includes help_guide.h
+                app_emit((*hg).app, APP_EVENT_SHOW_WELCOME); // welcome_tab.rs uses help_guide.rs: the guide cannot call it back
             } else {
                 diagnostics_tab_show((*hg).app, anchor);
             }

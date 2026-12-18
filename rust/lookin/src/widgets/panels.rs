@@ -1,4 +1,4 @@
-//! Panel helpers shared by features and window chrome (src/widgets/panels.h):
+//! Panel helpers shared by features and window chrome (widgets/panels.rs):
 //! the navigation style of the global mode, fullscreen, the focused-panel
 //! highlight, the workspace width, the split handles' size badge while
 //! dragging and the split fractions recorded into the current workspace,
@@ -24,9 +24,9 @@ use gtk4::{gdk, glib};
 use std::ffi::{c_int, c_uint, c_void};
 use std::ptr::null_mut;
 
-// NavStyle (nav_keys.h)
+// NavStyle (nav_keys.rs)
 pub use crate::explorer::nav_keys::{NAV_PREFIX_NONE, NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
-// EditorMode (app_types.h)
+// EditorMode (app_types.rs)
 use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 // GtkOrientation
 const HORIZONTAL: c_int = 0;
@@ -403,7 +403,7 @@ unsafe fn record_paned_fraction(app: *mut AppData, w: *mut GtkWidget, exact: boo
             let (len, pos) = length_and_position(&paned, false);
             if len > 40 && (exact || (pos > 0 && pos < len)) {
                 let start = pos as f64 / len as f64;
-                // The preview's share, whichever side it is on (editor_swap.h)
+                // The preview's share, whichever side it is on (editor_swap.rs)
                 (*ws).editor_frac = clamp(if (*ws).editor_first != 0 { 1.0 - start } else { start }, lo, hi);
             }
         }

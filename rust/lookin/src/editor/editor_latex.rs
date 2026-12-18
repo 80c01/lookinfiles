@@ -1,5 +1,5 @@
 //! LaTeX keys of the editor tabs of .tex, .ltx, .sty and .cls files
-//! (src/editor/editor_modes_private.h, docs/keyboard.md "LaTeX"): commands
+//! (editor/editor_modes_private.rs, docs/keyboard.md "LaTeX"): commands
 //! and environments inserted around the selection, Enter closing an open
 //! \begin, moves between \begin and \end, and the linked names of a
 //! \begin{name} and its \end{name}.

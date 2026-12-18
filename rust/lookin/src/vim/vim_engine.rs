@@ -1,5 +1,5 @@
 //! Vim engine: modes, registers, marks, undo grouping, recording, lifecycle
-//! and key feeding (src/vim/vim_engine.h). Motions, Insert mode, operators,
+//! and key feeding (vim/vim_engine.rs). Motions, Insert mode, operators,
 //! Normal and Visual commands are in vim_engine_*.rs; Ex commands and search
 //! in vim_engine_ex.rs and vim_engine_ex_cmds.rs.
 //!
@@ -76,7 +76,7 @@ pub const REG_BLOCK: c_int = 2;
 pub const REG_YANK: c_int = 0;
 pub const REG_DELETE: c_int = 1;
 
-/// The callbacks of the host (VimHost of vim_engine.h)
+/// The callbacks of the host (VimHost of vim_engine.rs)
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct VimHost {
@@ -99,7 +99,7 @@ pub struct VimHost {
     pub fold: Option<unsafe extern "C" fn(Gpointer, u32) -> Gboolean>,
 }
 
-/// VimOptions of vim_engine.h (vim_engine_options() hands it to C)
+/// VimOptions of vim_engine.rs (vim_engine_options() hands it to C)
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct VimOptions {

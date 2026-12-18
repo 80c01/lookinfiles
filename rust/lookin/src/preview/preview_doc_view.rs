@@ -1,5 +1,5 @@
 //! Display of PreviewDocs in the preview text view
-//! (src/preview/preview_doc_view.h): styled text with its tags and images,
+//! (preview/preview_doc_view.rs): styled text with its tags and images,
 //! or the HTML / Markdown renderers for those formats; the font
 //! (monospace or not) and wrapping the document asks for.
 //!
@@ -24,7 +24,7 @@ use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
 
 use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, TEXT_SCROLLBAR_CLEARANCE};
-/// fonts.h
+/// fonts.rs
 const FONT_SCALE_TITLE: f64 = 1.2;
 use crate::theme::fonts::FONT_SCALE_H1;
 const FONT_SCALE_H2: f64 = 1.5;
@@ -140,7 +140,7 @@ unsafe fn ensure_tags(buffer: *mut gtk::GtkTextBuffer) {
                   (c"pixels-below-lines", I(3))]);
     t(c"pd_h3", &[(c"weight", I(700)), (c"scale", D(FONT_SCALE_H3)), (c"pixels-above-lines", I(4)),
                   (c"pixels-below-lines", I(2))]);
-    // Outline levels: no look, read by the tagbar (preview_tagbar.h)
+    // Outline levels: no look, read by the tagbar (preview_tagbar.rs)
     for name in STYLE_TAGS[STYLE_OUTLINE1..=STYLE_OUTLINE6].iter().flatten() {
         t(name, &[]);
     }

@@ -1,5 +1,5 @@
 //! Lines and arrows bound to blocks on the Canvas page
-//! (src/canvas/canvas_bind.h): an end drawn on a block is bound to it
+//! (canvas/canvas_bind.rs): an end drawn on a block is bound to it
 //! (CanvasItem start_id / end_id) and stays on its outline when the block
 //! moves or changes size.
 
@@ -19,7 +19,7 @@ const BIND_GAP: f64 = 6.0; // room between a bound end and the outline
 const BIND_MARGIN: f64 = 8.0; // an end this close to a block binds to it
 const MOVE_EPSILON: f64 = 0.5;
 
-// canvas_geometry.h: CanvasOutline
+// canvas_geometry.rs: CanvasOutline
 const OUTLINE_RECT: c_int = 0;
 const OUTLINE_ELLIPSE: c_int = 1;
 const OUTLINE_DIAMOND: c_int = 2;

@@ -4,7 +4,7 @@
 //! Each workspace's term_box holds one terminal notebook, or a tree of
 //! GtkPaned whose leaves are terminal notebooks. Their tabs (one terminal
 //! each) are reordered and dragged between notebooks with the mouse (see
-//! tab_drop.h); a drop near a page edge splits that notebook.
+//! tab_drop.rs); a drop near a page edge splits that notebook.
 
 use super::*;
 
@@ -383,7 +383,7 @@ pub unsafe extern "C" fn term_notebook_new(app: *mut AppData) -> *mut Widget {
     nb
 }
 
-/// A terminal tab dragged with the mouse was dropped on target (tab_drop.h)
+/// A terminal tab dragged with the mouse was dropped on target (tab_drop.rs)
 unsafe extern "C" fn on_term_tab_dropped(target: *mut Notebook, child: *mut Widget, zone: c_int, index: c_int,
                                          data: *mut c_void) {
     let app = data as *mut AppData;

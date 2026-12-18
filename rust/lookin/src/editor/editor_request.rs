@@ -1,5 +1,5 @@
 //! Files opened in an editor tab at the request of modules that do not
-//! depend on the editor, through the event bus (src/editor/editor_request.h,
+//! depend on the editor, through the event bus (editor/editor_request.rs,
 //! APP_EVENT_EDIT_PATH).
 
 use crate::editor::editor::editor_open_at;

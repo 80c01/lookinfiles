@@ -34,7 +34,7 @@ pub const SUITE: Suite = Suite {
 
 use lookin::workspace::layout_store::LAYOUT_TOOL_PREVIEW;
 
-/// TermLayoutNode as C sees it (layout_store.h)
+/// TermLayoutNode as C sees it (layout_store.rs)
 #[repr(C)]
 struct Term {
     is_terminal: c_int,
@@ -45,7 +45,7 @@ struct Term {
     second: *mut Term,
 }
 
-/// AutoRules as C sees it (layout_store.h)
+/// AutoRules as C sees it (layout_store.rs)
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Rules {

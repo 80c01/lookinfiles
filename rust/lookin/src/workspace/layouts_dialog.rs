@@ -1,4 +1,4 @@
-//! The Edit Layouts dialog and the list rows of layouts.h (apply, save,
+//! The Edit Layouts dialog and the list rows of layouts.rs (apply, save,
 //! delete, reset the default). Part of layouts.rs.
 
 use super::*;

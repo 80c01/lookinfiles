@@ -1,5 +1,5 @@
 //! The disks of a remote machine for the Machines view
-//! (src/core/remote_disks.h)
+//! (core/remote_disks.rs)
 
 use crate::core::disk_volumes::{disk_volume_compare, DiskVolume, FIXED, NETWORK, OPTICAL, REMOVABLE, SYSTEM};
 use crate::gettext::tr;

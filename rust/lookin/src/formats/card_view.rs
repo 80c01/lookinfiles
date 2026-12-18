@@ -1,5 +1,5 @@
 //! Calendars, contacts and desktop entries for the preview
-//! (src/formats/card_view.h)
+//! (formats/card_view.rs)
 
 use crate::preview::preview_doc::{self as pd, PreviewDoc};
 use crate::gettext::{ntr, tr};

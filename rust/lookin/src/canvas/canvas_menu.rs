@@ -1,4 +1,4 @@
-//! Context menu of the Canvas page (src/canvas/canvas_menu.h): a right
+//! Context menu of the Canvas page (canvas/canvas_menu.rs): a right
 //! click on the page opens it at the pointer. Paste (Ctrl+V) puts what the
 //! clipboard holds there: copied blocks, a picture, or text as a new text
 //! box (greyed out when empty).

@@ -1,5 +1,5 @@
 //! Disk usage of a folder, read in a worker thread (see
-//! src/core/disk_scan.h). The tree and the statistics are the C structures
+//! core/disk_scan.rs). The tree and the statistics are the C structures
 //! of the header (read by the disk usage views and git_space); the scan
 //! itself is opaque to C.
 
@@ -866,7 +866,7 @@ pub unsafe extern "C" fn disk_scan_set_filter(s: *mut DiskScan, filter: DiskScan
     w.filter_data = data;
 }
 
-/// A remote machine's tree, listed there by find (disk_remote.h); NULL when
+/// A remote machine's tree, listed there by find (disk_remote.rs); NULL when
 /// it could not run
 unsafe fn list_remote(s: &DiskScan, w: &mut Work) -> *mut DiskRemoteListing {
     let cmd = disk_remote::disk_remote_command(w.one_filesystem as Gboolean);

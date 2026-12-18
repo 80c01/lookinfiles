@@ -1,5 +1,5 @@
 //! The charts of the Statistics view of the Git tab
-//! (src/git/git_stats_charts.h): GtkDrawingAreas in the palette colours, a
+//! (git/git_stats_charts.rs): GtkDrawingAreas in the palette colours, a
 //! tooltip on each cell or bar:
 //! - the activity of the last 53 weeks, a square per day (a column per week,
 //!   Monday on top), darker with more commits;

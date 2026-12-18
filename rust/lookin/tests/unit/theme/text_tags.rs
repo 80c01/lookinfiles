@@ -1,5 +1,5 @@
 //! text_tags (rust/lookin/src/theme/text_tags.rs, its C-variadic wrappers in
-//! text_tags.h): text tags whose colours and fonts are palette / font
+//! text_tags.rs): text tags whose colours and fonts are palette / font
 //! roles, set again after a theme change. Headless.
 
 use crate::support::{assert_expected_messages, borrowed, cstr, expect_message, owned, Suite};
@@ -22,7 +22,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// FontRole (src/theme/fonts.h)
+// FontRole (theme/fonts.rs)
 use lookin::theme::fonts::FONT_CODE;
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
@@ -39,7 +39,7 @@ enum V<'a> {
 }
 
 /// text_tag_create() (ensure false) / text_tag_ensure() (true) of
-/// text_tags.h: the properties collected as text_tag_make_valist() does
+/// text_tags.rs: the properties collected as text_tag_make_valist() does
 /// (string and GdkRGBA properties as strings, the others of their type; an
 /// unknown property ends the list), then text_tag_make()
 fn tag_make(buf: *mut gtk::GtkTextBuffer, name: Option<&str>, ensure: bool, props: &[(&str, V)]) -> *mut gtk::GtkTextTag {

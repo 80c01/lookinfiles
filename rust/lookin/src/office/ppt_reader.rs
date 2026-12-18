@@ -1,5 +1,5 @@
 //! PowerPoint 97-2003 presentations (.ppt, .pps) read into slides
-//! (src/office/ppt_reader.h): the records of the "PowerPoint Document"
+//! (office/ppt_reader.rs): the records of the "PowerPoint Document"
 //! stream (document, environment, slide lists, persist directory, masters,
 //! slides, notes), their OfficeArt drawings (anchors, groups, geometry,
 //! fill, outline, pictures from the Pictures stream, placeholders) and
@@ -68,7 +68,7 @@ const ART_CLIENT_DATA: u32 = 0xF011;
 
 // Text types of TextHeaderAtom
 
-// SlideAlign, SlideAnchor, SlideGeometry (slide_render.h)
+// SlideAlign, SlideAnchor, SlideGeometry (slide_render.rs)
 const ALIGN_LEFT: c_int = 0;
 const ALIGN_CENTER: c_int = 1;
 const ALIGN_RIGHT: c_int = 2;

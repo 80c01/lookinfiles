@@ -1,4 +1,4 @@
-//! Apache Parquet page decompression (src/formats/parquet_pages.h:
+//! Apache Parquet page decompression (formats/parquet_pages.rs:
 //! parquet_decompress, parquet_codec_supported): uncompressed, Snappy,
 //! GZIP (GIO's zlib), LZ4 (Hadoop frames or a bare block), LZ4_RAW, and
 //! ZSTD with libzstd (have_zstd).

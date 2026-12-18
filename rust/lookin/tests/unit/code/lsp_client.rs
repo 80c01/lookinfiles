@@ -31,7 +31,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// LspClientState (src/code/lsp_client.h)
+// LspClientState (code/lsp_client.rs)
 const LSP_CLIENT_STARTING: c_int = 0;
 const LSP_CLIENT_READY: c_int = 1;
 const LSP_CLIENT_FAILED: c_int = 2;

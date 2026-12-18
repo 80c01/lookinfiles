@@ -1,5 +1,5 @@
 //! Terminal panes of saved layouts and the exact arrangement put back after
-//! a layout preview (src/terminal/terminal.h; shares terminal_private.h
+//! a layout preview (terminal/terminal.rs; shares terminal.rs
 //! with terminal)
 //!
 //! Written on the C API of GTK, as the C was.
@@ -22,7 +22,7 @@ type CPtrArray = gffi::GPtrArray;
 use crate::workspace::layout_store::TERM_LAYOUT_MAX_TABS;
 
 // ---------------------------------------------------------------------------
-// Pane tree of saved layouts (layout_store.h)
+// Pane tree of saved layouts (layout_store.rs)
 // ---------------------------------------------------------------------------
 
 const PANED_FRAC_KEY: &CStr = c"term-paned-frac"; // also set by panels

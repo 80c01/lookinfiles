@@ -1,4 +1,4 @@
-//! The menu of a split handle (src/widgets/split_menu.h): as soon as the
+//! The menu of a split handle (widgets/split_menu.rs): as soon as the
 //! pointer is on the handle of a GtkPaned of the layout, a small bar offers
 //! to collapse either side (or to expand the collapsed one), to put the
 //! handle at one of the shares of the room (split_ratio) and, where the

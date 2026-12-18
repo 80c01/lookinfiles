@@ -48,7 +48,7 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-// src/explorer/local_machine.h, src/core/app_types.h
+// explorer/local_machine.rs, core/app_types.rs
 use lookin::explorer::local_machine::{LOCAL_DISKS_ROW, LOCAL_MACHINE_ROW};
 const LOCAL_DISK_ROW: &std::ffi::CStr = c"disk";
 use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};

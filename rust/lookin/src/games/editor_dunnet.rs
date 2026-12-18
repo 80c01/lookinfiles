@@ -1,5 +1,5 @@
 //! Emacs *dungeon* buffer integration for Dunnet (M-x dunnet), of
-//! src/games/editor_dunnet.h: the buffer tab running the game, its prompt
+//! games/editor_dunnet.rs: the buffer tab running the game, its prompt
 //! protected from editing keys, RET running the command line and a command
 //! history (M-p / M-n, Up / Down on the prompt line).
 //!

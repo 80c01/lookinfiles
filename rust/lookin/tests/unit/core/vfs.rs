@@ -53,7 +53,7 @@ use gtk4::gio::ffi::G_IO_ERROR_NOT_CONNECTED;
 const G_FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
 const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 const G_FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
-// DirScanSort (src/explorer/dir_scan.h)
+// DirScanSort (explorer/dir_scan.rs)
 const DIR_SCAN_SORT_NAME: c_int = 0;
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();

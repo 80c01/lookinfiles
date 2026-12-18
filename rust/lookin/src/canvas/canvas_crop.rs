@@ -1,4 +1,4 @@
-//! Pictures of the Canvas page cropped (src/canvas/canvas_crop.h): drawn
+//! Pictures of the Canvas page cropped (canvas/canvas_crop.rs): drawn
 //! with their crop rectangle, and the Crop dialog: the whole picture, as
 //! large as the window allows, under a crop frame. Dragging a corner handle
 //! resizes the frame (the opposite corner stays), dragging inside it moves

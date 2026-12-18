@@ -1,4 +1,4 @@
-//! Copying a file's name or path (src/core/path_copy.h): Copy Name / Copy
+//! Copying a file's name or path (core/path_copy.rs): Copy Name / Copy
 //! Git Relative Path / Copy Path, the items of the explorer, editor tab and
 //! Preview tab menus.
 

@@ -27,7 +27,7 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-// FONT_SCALE_H1, FONT_SCALE_H5 and FontRole FONT_CODE (src/theme/fonts.h)
+// FONT_SCALE_H1, FONT_SCALE_H5 and FontRole FONT_CODE (theme/fonts.rs)
 use lookin::theme::fonts::FONT_SCALE_H1;
 use lookin::markup::html_tags::FONT_SCALE_H5;
 use lookin::theme::fonts::FONT_CODE;

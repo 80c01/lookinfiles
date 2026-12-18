@@ -1,8 +1,8 @@
-//! The histograms of the Disk Usage tab (src/diskuse/disk_usage_charts.h),
+//! The histograms of the Disk Usage tab (diskuse/disk_usage_charts.rs),
 //! one of the views under its breakdown: the files of the folder shown and
 //! of everything below it by size (empty, under 1k... 10G and more) and by
 //! age (less than a day... over 3 years), each a histogram of their number
-//! and of their room (histogram.h), from the groups the scan keeps for
+//! and of their room (histogram.rs), from the groups the scan keeps for
 //! every folder. A click on a group (Enter on the one with the focus) asks
 //! for a Deep Search of its files below the folder.
 //!
@@ -28,7 +28,7 @@ const CHARTS_KEY: &CStr = c"lookin-disk-usage-charts";
 const SIZE_COUNT: c_uint = 10;
 const AGE_COUNT: c_uint = 6;
 
-/// DeepSearchRequest of app_types.h
+/// DeepSearchRequest of app_types.rs
 #[repr(C)]
 pub struct DeepSearchRequest {
     pub folder: *const c_char,

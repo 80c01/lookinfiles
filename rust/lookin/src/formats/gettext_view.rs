@@ -1,4 +1,4 @@
-//! gettext catalogs for the preview (src/formats/gettext_view.h)
+//! gettext catalogs for the preview (formats/gettext_view.rs)
 
 use crate::preview::preview_doc::{
     self as pd, preview_doc_add_table, preview_doc_field, preview_doc_note, preview_table_add_row, preview_table_free, preview_table_new,

@@ -1,4 +1,4 @@
-//! The Python of a notebook's Jupyter bridge (src/jupyter/ipynb_python.h)
+//! The Python of a notebook's Jupyter bridge (jupyter/ipynb_python.rs)
 
 use crate::glib::{self, cstr, strdup, GPtrArray, Gboolean};
 use std::ffi::{c_char, c_int, c_void, CString};

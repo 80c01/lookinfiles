@@ -25,7 +25,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// CodeOutlineSort (src/code/code_outline_tree.h)
+// CodeOutlineSort (code/code_outline_tree.rs)
 const CODE_OUTLINE_BY_KIND: i32 = 0;
 
 fn unref(a: *mut GPtrArray) {

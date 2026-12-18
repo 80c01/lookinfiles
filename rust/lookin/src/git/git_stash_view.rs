@@ -1,4 +1,4 @@
-//! The Stashes & Tags view of the Git tab (src/git/git_stash_view.h): a
+//! The Stashes & Tags view of the Git tab (git/git_stash_view.rs): a
 //! list in two foldable groups, the stashes (name, message, date) and the
 //! tags (name, subject, short hash, date; a tooltip says annotated or
 //! lightweight), and below the content of the entry selected (a stash's

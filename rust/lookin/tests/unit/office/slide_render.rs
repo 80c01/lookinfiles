@@ -31,7 +31,7 @@ pub const SUITE: Suite = Suite {
 };
 
 use lookin::preview::preview_doc::PREVIEW_DOC_IMAGE_ZOOM_MAX;
-/// PREVIEW_DOC_IMAGE_CHAR of src/preview/preview_doc.h
+/// PREVIEW_DOC_IMAGE_CHAR of preview/preview_doc.rs
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 
 /// A deck, freed with it (g_autoptr(SlideDeck))

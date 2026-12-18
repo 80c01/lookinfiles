@@ -24,7 +24,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// HISTOGRAM_PAIR_MIN_WIDTH (histogram.h)
+/// HISTOGRAM_PAIR_MIN_WIDTH (histogram.rs)
 const HISTOGRAM_PAIR_MIN_WIDTH: c_int = 280;
 
 thread_local! {
