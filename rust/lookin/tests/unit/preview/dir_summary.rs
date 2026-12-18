@@ -1,11 +1,9 @@
 //! dir_summary: directory overview totals, sorting, relative dates and
 //! column padding.
 
-use crate::support::{borrowed, cstr, owned, Suite};
-use lookin::glib::array_items;
+use crate::support::Suite;
 use lookin::preview::dir_summary::*;
-use std::ffi::{c_char, c_int, c_long};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_long, CString};
 
 pub const SUITE: Suite = Suite {
     name: "dir_summary",
@@ -29,110 +27,102 @@ use lookin::preview::dir_summary::DIR_SUMMARY_SCAN_LIMIT;
 use lookin::preview::dir_summary::{DIR_SUMMARY_SORT_DATE, DIR_SUMMARY_SORT_EXT, DIR_SUMMARY_SORT_NAME,
                                    DIR_SUMMARY_SORT_SIZE};
 
-type Ds = *mut DirSummary;
+type Ds = DirSummary;
 
 fn new() -> Ds {
-    dir_summary_new()
+    DirSummary::default()
 }
 
 fn free(s: Ds) {
-    // SAFETY: a summary of dir_summary_new()
-    unsafe { dir_summary_free(s) };
+    drop(s);
 }
 
-fn add(s: Ds, name: &str, is_dir: bool, size: u64, mtime: i64) -> bool {
-    let n = cstr(name);
-    // SAFETY: a live summary, a C string
-    unsafe { dir_summary_add(s, n.as_ptr(), is_dir.into(), size, mtime) != 0 }
+fn add(s: &mut Ds, name: &str, is_dir: bool, size: u64, mtime: i64) -> bool {
+    s.add(name.as_bytes(), is_dir, size, mtime)
 }
 
-fn d(s: Ds) -> &'static DirSummary {
-    // SAFETY: a live summary, read while it lives
-    unsafe { &*s }
+fn d(s: &Ds) -> &DirSummary {
+    s
 }
 
-fn entries(s: Ds) -> &'static [DirSummaryEntry] {
-    // SAFETY: the GArray of DirSummaryEntry of a live summary
-    unsafe { array_items(d(s).entries) }
+fn entries(s: &Ds) -> &[DirSummaryEntry] {
+    &s.entries
 }
 
-fn st(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a string of a live summary
-    unsafe { borrowed(p) }
+fn st(p: &Option<CString>) -> Option<&str> {
+    p.as_deref().map(|p| p.to_str().unwrap())
 }
 
-fn name_at(s: Ds, i: usize) -> Option<&'static str> {
-    st(entries(s)[i].name)
+fn name_at(s: &Ds, i: usize) -> Option<&str> {
+    entries(&s)[i].name.to_str().ok()
 }
 
 fn totals() {
-    let s = new();
-    add(s, "src", true, 4096, 100);
-    add(s, "a.c", false, 1000, 300);
-    add(s, "b.h", false, 24, 200);
-    assert_eq!(d(s).n_dirs, 1);
-    assert_eq!(d(s).n_files, 2);
-    assert_eq!(d(s).total_size, 1024); // directory sizes are not counted
-    assert_eq!(d(s).newest_mtime, 300);
-    assert!(d(s).truncated == 0);
-    assert_eq!(entries(s)[0].size, 0);
+    let mut s = new();
+    add(&mut s, "src", true, 4096, 100);
+    add(&mut s, "a.c", false, 1000, 300);
+    add(&mut s, "b.h", false, 24, 200);
+    assert_eq!(d(&s).n_dirs, 1);
+    assert_eq!(d(&s).n_files, 2);
+    assert_eq!(d(&s).total_size, 1024); // directory sizes are not counted
+    assert_eq!(d(&s).newest_mtime, 300);
+    assert!(!d(&s).truncated);
+    assert_eq!(entries(&s)[0].size, 0);
     free(s);
 }
 
 fn limit() {
-    let s = new();
+    let mut s = new();
     for _ in 0..DIR_SUMMARY_SCAN_LIMIT {
-        assert!(add(s, "f", false, 1, 1));
+        assert!(add(&mut s, "f", false, 1, 1));
     }
-    assert!(d(s).truncated == 0);
-    assert!(!add(s, "extra", false, 1, 1));
-    assert!(d(s).truncated != 0);
-    assert_eq!(entries(s).len(), DIR_SUMMARY_SCAN_LIMIT as usize);
+    assert!(!d(&s).truncated);
+    assert!(!add(&mut s, "extra", false, 1, 1));
+    assert!(d(&s).truncated);
+    assert_eq!(entries(&s).len(), DIR_SUMMARY_SCAN_LIMIT as usize);
     free(s);
 }
 
 fn sample() -> Ds {
-    let s = new();
-    add(s, "b.txt", false, 10, 50);
-    add(s, "zdir", true, 0, 10);
-    add(s, "a.md", false, 300, 20);
-    add(s, "adir", true, 0, 90);
-    add(s, "c.c", false, 20, 80);
+    let mut s = new();
+    add(&mut s, "b.txt", false, 10, 50);
+    add(&mut s, "zdir", true, 0, 10);
+    add(&mut s, "a.md", false, 300, 20);
+    add(&mut s, "adir", true, 0, 90);
+    add(&mut s, "c.c", false, 20, 80);
     s
 }
 
-fn sort_by(s: Ds, how: c_int) {
-    // SAFETY: a live summary
-    unsafe { dir_summary_sort(s, how) };
+fn sort_by(s: &mut Ds, how: c_int) {
+    s.sort(how);
 }
 
 fn sort() {
-    let s = sample();
-    sort_by(s, DIR_SUMMARY_SORT_NAME);
-    assert_eq!(name_at(s, 0), Some("adir"));
-    assert_eq!(name_at(s, 1), Some("zdir"));
-    assert_eq!(name_at(s, 2), Some("a.md"));
-    assert_eq!(name_at(s, 4), Some("c.c"));
+    let mut s = sample();
+    sort_by(&mut s, DIR_SUMMARY_SORT_NAME);
+    assert_eq!(name_at(&s, 0), Some("adir"));
+    assert_eq!(name_at(&s, 1), Some("zdir"));
+    assert_eq!(name_at(&s, 2), Some("a.md"));
+    assert_eq!(name_at(&s, 4), Some("c.c"));
 
-    sort_by(s, DIR_SUMMARY_SORT_DATE);
-    assert_eq!(name_at(s, 0), Some("adir")); // directories stay first
-    assert_eq!(name_at(s, 2), Some("c.c"));
-    assert_eq!(name_at(s, 4), Some("a.md"));
+    sort_by(&mut s, DIR_SUMMARY_SORT_DATE);
+    assert_eq!(name_at(&s, 0), Some("adir")); // directories stay first
+    assert_eq!(name_at(&s, 2), Some("c.c"));
+    assert_eq!(name_at(&s, 4), Some("a.md"));
 
-    sort_by(s, DIR_SUMMARY_SORT_SIZE);
-    assert_eq!(name_at(s, 2), Some("a.md"));
-    assert_eq!(name_at(s, 4), Some("b.txt"));
+    sort_by(&mut s, DIR_SUMMARY_SORT_SIZE);
+    assert_eq!(name_at(&s, 2), Some("a.md"));
+    assert_eq!(name_at(&s, 4), Some("b.txt"));
 
-    sort_by(s, DIR_SUMMARY_SORT_EXT);
-    assert_eq!(name_at(s, 2), Some("c.c"));
-    assert_eq!(name_at(s, 3), Some("a.md"));
-    assert_eq!(name_at(s, 4), Some("b.txt"));
+    sort_by(&mut s, DIR_SUMMARY_SORT_EXT);
+    assert_eq!(name_at(&s, 2), Some("c.c"));
+    assert_eq!(name_at(&s, 3), Some("a.md"));
+    assert_eq!(name_at(&s, 4), Some("b.txt"));
     free(s);
 }
 
 fn format_age(mtime: i64, now: i64) -> String {
-    // SAFETY: a g_malloc'd string
-    unsafe { owned(dir_summary_format_age(mtime, now)) }.unwrap()
+    String::from_utf8(dir_summary_format_age(mtime, now)).unwrap()
 }
 
 fn check_age(delta: i64, expected: &str) {
@@ -154,9 +144,7 @@ fn age() {
 }
 
 fn pad_of(text: Option<&str>, width: c_long, right: bool) -> String {
-    let t = text.map(cstr);
-    // SAFETY: NULL or a C string; the result is g_malloc'd
-    unsafe { owned(dir_summary_pad(t.as_ref().map_or(null(), |t| t.as_ptr()), width, right.into())) }.unwrap()
+    String::from_utf8(dir_summary_pad(text.unwrap_or_default().as_bytes(), width, right)).unwrap()
 }
 
 fn pad() {
@@ -168,9 +156,7 @@ fn pad() {
 }
 
 fn rank(name: &str) -> c_int {
-    let n = cstr(name);
-    // SAFETY: a C string
-    unsafe { dir_summary_readme_rank(n.as_ptr()) }
+    dir_summary_readme_rank(Some(name.as_bytes()))
 }
 
 fn readme() {
@@ -179,18 +165,18 @@ fn readme() {
     assert_eq!(rank("README.rst"), 0);
     assert_eq!(rank("notes.md"), 0);
 
-    let s = new();
-    add(s, "README.txt", false, 1, 1);
-    assert_eq!(st(d(s).readme), Some("README.txt"));
-    add(s, "README.md", false, 1, 1);
-    add(s, "README.org", false, 1, 1);
-    add(s, "README", true, 0, 1); // a directory is not a README
-    assert_eq!(st(d(s).readme), Some("README.md"));
+    let mut s = new();
+    add(&mut s, "README.txt", false, 1, 1);
+    assert_eq!(st(&d(&s).readme), Some("README.txt"));
+    add(&mut s, "README.md", false, 1, 1);
+    add(&mut s, "README.org", false, 1, 1);
+    add(&mut s, "README", true, 0, 1); // a directory is not a README
+    assert_eq!(st(&d(&s).readme), Some("README.md"));
     free(s);
 
-    let s = new();
-    add(s, "main.c", false, 1, 1);
-    assert_eq!(st(d(s).readme), None);
+    let mut s = new();
+    add(&mut s, "main.c", false, 1, 1);
+    assert_eq!(st(&d(&s).readme), None);
     free(s);
 }
 
@@ -198,23 +184,17 @@ fn badge(c: &str) -> String {
     format!("<span foreground=\"#e2c08d\" weight=\"bold\">{c}</span>")
 }
 
-fn git_letter(b: Option<&str>) -> c_char {
-    let c = b.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { dir_summary_git_letter(c.as_ref().map_or(null(), |c| c.as_ptr())) }
+fn git_letter(b: Option<&str>) -> u8 {
+    dir_summary_git_letter(b.map(str::as_bytes))
 }
 
-fn count_git(statuses: *mut glib::ffi::GHashTable, dir: &str) -> DirGitCounts {
-    let d = cstr(dir);
-    let mut c = DirGitCounts { modified: 9, added: 9, untracked: 9, deleted: 9, renamed: 9, conflicts: 9 };
-    // SAFETY: NULL or a table of path to badge, a C string, counts to fill
-    unsafe { dir_summary_count_git(statuses.cast(), d.as_ptr(), &mut c) };
-    c
+fn count_git(statuses: &[(&[u8], &[u8])], dir: &str) -> DirGitCounts {
+    dir_summary_count_git(statuses, dir.as_bytes())
 }
 
 fn git() {
-    assert_eq!(git_letter(Some(&badge("M"))), b'M' as c_char);
-    assert_eq!(git_letter(Some(&badge("!"))), b'!' as c_char);
+    assert_eq!(git_letter(Some(&badge("M"))), b'M');
+    assert_eq!(git_letter(Some(&badge("!"))), b'!');
     assert_eq!(git_letter(Some("")), 0);
     assert_eq!(git_letter(None), 0);
 
@@ -228,71 +208,59 @@ fn git() {
         ("/r/docs2/b", "M"), // sibling, not below
         ("/r/src/c.c", "A"),
     ];
-    let keys: Vec<_> = rows.iter().map(|r| cstr(r.0)).collect();
-    let values: Vec<_> = rows.iter().map(|r| cstr(&badge(r.1))).collect();
-    // SAFETY: a table of the strings above, kept alive until it is destroyed
-    let st = unsafe {
-        let st = glib::ffi::g_hash_table_new(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal));
-        for (k, v) in keys.iter().zip(&values) {
-            glib::ffi::g_hash_table_insert(st, k.as_ptr() as *mut _, v.as_ptr() as *mut _);
-        }
-        st
-    };
+    let values: Vec<String> = rows.iter().map(|r| badge(r.1)).collect();
+    let st: Vec<(&[u8], &[u8])> = rows.iter().zip(&values).map(|(r, v)| (r.0.as_bytes(), v.as_bytes())).collect();
 
-    let c = count_git(st, "/r/docs");
+    let c = count_git(&st, "/r/docs");
     assert_eq!(c.modified, 1);
     assert_eq!(c.untracked, 2);
     assert_eq!(c.deleted, 1);
     assert_eq!(c.added, 0);
 
-    let c = count_git(st, "/r/");
+    let c = count_git(&st, "/r/");
     assert_eq!(c.modified, 2);
     assert_eq!(c.added, 1);
 
-    let c = count_git(null_mut(), "/r");
+    let c = count_git(&[], "/r");
     assert_eq!(c.modified, 0);
-    // SAFETY: the table made above
-    unsafe { glib::ffi::g_hash_table_destroy(st) };
 }
 
-fn kinds_line(s: Ds) -> Option<String> {
-    // SAFETY: a live summary; the line is NULL or g_malloc'd
-    unsafe { owned(dir_summary_kinds_line(s)) }
+fn kinds_line(s: &Ds) -> Option<String> {
+    s.kinds_line().map(|l| String::from_utf8(l).unwrap())
 }
 
 fn kinds() {
-    let s = new();
-    add(s, "main.c", false, 1, 1);
-    add(s, "docs", true, 0, 1);
-    assert_eq!(kinds_line(s), None); // only "other": no line
+    let mut s = new();
+    add(&mut s, "main.c", false, 1, 1);
+    add(&mut s, "docs", true, 0, 1);
+    assert_eq!(kinds_line(&s), None); // only "other": no line
 
-    add(s, "README.md", false, 1, 1);
-    add(s, "guide.pdf", false, 1, 1);
-    add(s, "logo.png", false, 1, 1);
-    add(s, "song.mp3", false, 1, 1);
-    assert_eq!(kinds_line(s).as_deref(), Some("2 documents · 1 image · 1 audio file · 1 other"));
+    add(&mut s, "README.md", false, 1, 1);
+    add(&mut s, "guide.pdf", false, 1, 1);
+    add(&mut s, "logo.png", false, 1, 1);
+    add(&mut s, "song.mp3", false, 1, 1);
+    assert_eq!(kinds_line(&s).as_deref(), Some("2 documents · 1 image · 1 audio file · 1 other"));
     free(s);
 }
 
-fn eq(a: Ds, b: Ds) -> bool {
-    // SAFETY: live summaries or NULL
-    unsafe { dir_summary_equal(a, b) != 0 }
+fn eq(a: Option<&Ds>, b: Option<&Ds>) -> bool {
+    dir_summary_equal(a, b)
 }
 
 /// Equal summaries list the same entries in the same order
 fn equal() {
-    let a = new();
-    let b = new();
-    assert!(eq(a, b));
-    add(a, "x.txt", false, 10, 100);
-    assert!(!eq(a, b));
-    add(b, "x.txt", false, 10, 100);
-    assert!(eq(a, b));
-    let c = new();
-    add(c, "x.txt", false, 11, 100); // grew
-    assert!(!eq(a, c));
-    assert!(!eq(a, null_mut()));
-    assert!(eq(null_mut(), null_mut()));
+    let mut a = new();
+    let mut b = new();
+    assert!(eq(Some(&a), Some(&b)));
+    add(&mut a, "x.txt", false, 10, 100);
+    assert!(!eq(Some(&a), Some(&b)));
+    add(&mut b, "x.txt", false, 10, 100);
+    assert!(eq(Some(&a), Some(&b)));
+    let mut c = new();
+    add(&mut c, "x.txt", false, 11, 100); // grew
+    assert!(!eq(Some(&a), Some(&c)));
+    assert!(!eq(Some(&a), None));
+    assert!(eq(None, None));
     free(a);
     free(b);
     free(c);

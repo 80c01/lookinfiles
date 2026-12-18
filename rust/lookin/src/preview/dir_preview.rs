@@ -25,9 +25,8 @@ use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
 use crate::org::org_render::org_render_parse;
 use crate::org::orgmode::orgmode_show;
-use crate::preview::dir_summary::{dir_summary_count_git, dir_summary_equal, dir_summary_format_age, dir_summary_free,
-                                  dir_summary_git_letter, dir_summary_kinds_line, dir_summary_new, dir_summary_pad,
-                                  dir_summary_sort, dir_summary_add, DirGitCounts, DirSummary, DirSummaryEntry};
+use crate::preview::dir_summary::{dir_summary_count_git, dir_summary_equal, dir_summary_format_age, dir_summary_git_letter,
+                                  dir_summary_pad, dir_summary_strlen, DirSummary};
 use crate::preview::preview_cache::{FileStamp, PreviewCache};
 use crate::preview::preview_doc::{preview_doc_free, PreviewDoc};
 use crate::preview::preview_doc_view::preview_doc_show;
@@ -76,7 +75,7 @@ struct DirPreviewJob {
     show_hidden: bool,
     sort: c_int,
     /// filled by the worker thread
-    summary: *mut DirSummary,
+    summary: Option<DirSummary>,
     unreadable: bool,
     /// git branch, NULL outside a repository
     branch: *mut c_char,
@@ -107,7 +106,6 @@ unsafe extern "C" fn job_free(data: *mut c_void) {
     }
     glib::g_free(job.name.cast());
     glib::g_free(job.full.cast());
-    dir_summary_free(job.summary);
     glib::g_free(job.branch.cast());
     glib::g_free(job.readme_path.cast());
     glib::g_free(job.readme_text.cast());
@@ -128,7 +126,7 @@ fn summary_sort(sort_mode: c_int) -> c_int {
 
 /// First PREVIEW_BYTES of the README (never the whole file), as valid UTF-8
 unsafe fn read_readme(job: &mut DirPreviewJob) {
-    let readme = (*job.summary).readme;
+    let readme = job.summary.as_ref().and_then(|s| s.readme.as_ref()).map_or(null(), |r| r.as_ptr());
     job.readme_path = glib::g_build_filename(job.full, readme, null::<c_char>());
     let path = CStr::from_ptr(job.readme_path).to_bytes();
     let Some(mut f) = PreviewSource::open(path, true, None) else { // over SFTP when remote
@@ -159,8 +157,9 @@ unsafe fn read_readme(job: &mut DirPreviewJob) {
 
 /// After the listing: the README, the git branch
 unsafe fn finish_listing(job: &mut DirPreviewJob, cancellable: *mut gio::GCancellable) {
-    dir_summary_sort(job.summary, job.sort);
-    if !(*job.summary).readme.is_null() && gio::g_cancellable_is_cancelled(cancellable) == FALSE {
+    let Some(summary) = job.summary.as_mut() else { return };
+    summary.sort(job.sort);
+    if summary.readme.is_some() && gio::g_cancellable_is_cancelled(cancellable) == FALSE {
         read_readme(job);
     }
     if gio::g_cancellable_is_cancelled(cancellable) == FALSE && !vfs_is_remote(crate::glib::cstr(job.full).unwrap_or_default()) {
@@ -192,7 +191,7 @@ unsafe fn remote_listing(job: &mut DirPreviewJob, cancellable: *mut gio::GCancel
             continue;
         }
         let size = if e.is_dir != FALSE { 0 } else { e.size as u64 };
-        if dir_summary_add(job.summary, e.name, e.is_dir, size, e.mtime) == FALSE {
+        if !summary_of(job).add(CStr::from_ptr(e.name).to_bytes(), e.is_dir != FALSE, size, e.mtime) {
             break;
         }
     }
@@ -210,7 +209,7 @@ unsafe fn remote_listing(job: &mut DirPreviewJob, cancellable: *mut gio::GCancel
 unsafe extern "C" fn job_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, task_data: *mut c_void,
                                 cancellable: *mut gio::GCancellable) {
     let job = &mut *task_data.cast::<DirPreviewJob>();
-    job.summary = dir_summary_new();
+    job.summary = Some(DirSummary::default());
     // Mail folders: the messages, not the cur / new / tmp listing
     let c: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
     job.mail = mail_dir_preview(crate::glib::cstr(job.full).unwrap_or_default(), crate::glib::cstr(job.name).unwrap_or_default(),
@@ -241,9 +240,9 @@ unsafe extern "C" fn job_thread(task: *mut gio::GTask, _source: *mut gobject::GO
                     == gio::G_FILE_TYPE_DIRECTORY as u32;
                 let size = gio::g_file_info_get_attribute_uint64(info, c"standard::size".as_ptr());
                 let mtime = gio::g_file_info_get_attribute_uint64(info, c"time::modified".as_ptr()) as i64;
-                let added = dir_summary_add(job.summary, name, is_dir as Gboolean, size, mtime);
+                let added = summary_of(job).add(CStr::from_ptr(name).to_bytes(), is_dir, size, mtime);
                 glib::g_free(name.cast());
-                if added == FALSE {
+                if !added {
                     gobject::g_object_unref(info.cast());
                     break;
                 }
@@ -353,7 +352,7 @@ unsafe fn append_u(out: &mut Vec<u8>, format: &CStr, n: u32) {
 /// "3 files · 1 folder · 48.2 kB · last change 2 h ago"
 unsafe fn totals_line(s: &DirSummary, now: i64) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
-    if s.truncated != FALSE {
+    if s.truncated {
         out.extend_from_slice(&printf_u(&tr("%1$u+ entries (only the first %2$u are read)"),
                                         &[DIR_SUMMARY_SCAN_LIMIT, DIR_SUMMARY_SCAN_LIMIT]));
     } else {
@@ -377,21 +376,28 @@ unsafe fn totals_line(s: &DirSummary, now: i64) -> Vec<u8> {
         glib::g_free(size.cast());
     }
     if s.newest_mtime > 0 {
-        let age = dir_summary_format_age(s.newest_mtime, now);
+        let age = crate::glib::cstring(&dir_summary_format_age(s.newest_mtime, now));
         out.extend_from_slice(" · ".as_bytes());
         // TRANSLATORS: %s is an age: "2 h ago", "yesterday", "2026-01-31"
-        let text = glib::g_strdup_printf(tr("last change %s").as_ptr(), age);
+        let text = glib::g_strdup_printf(tr("last change %s").as_ptr(), age.as_ptr());
         out.extend_from_slice(CStr::from_ptr(text).to_bytes());
         glib::g_free(text.cast());
-        glib::g_free(age.cast());
     }
     out
 }
 
 /// "⎇ main · 2 untracked · 1 modified" (changes known from the explorer's git scan)
 unsafe fn git_line(app: *mut AppData, job: &DirPreviewJob) -> Vec<u8> {
-    let mut c = DirGitCounts { modified: 0, added: 0, untracked: 0, deleted: 0, renamed: 0, conflicts: 0 };
-    dir_summary_count_git(git_state_badges((*app).git_state.cast()).cast(), job.full, &mut c);
+    let table = git_state_badges((*app).git_state.cast()).cast::<crate::glib::GHashTable>();
+    let pairs: Vec<(&[u8], &[u8])> = if table.is_null() {
+        Vec::new()
+    } else {
+        crate::glib::hash_table_pairs(table)
+            .into_iter()
+            .map(|(k, v)| (CStr::from_ptr(k.cast()).to_bytes(), CStr::from_ptr(v.cast()).to_bytes()))
+            .collect()
+    };
+    let c = dir_summary_count_git(&pairs, CStr::from_ptr(job.full).to_bytes());
     let mut out: Vec<u8> = "⎇ ".as_bytes().to_vec();
     out.extend_from_slice(CStr::from_ptr(job.branch).to_bytes());
     // TRANSLATORS: counts of git changes: "2 untracked"
@@ -421,52 +427,52 @@ unsafe fn concat(a: &[u8], b: &[u8]) -> *mut c_char {
     p.cast()
 }
 
-unsafe fn entries<'a>(s: &DirSummary) -> &'a [DirSummaryEntry] {
-    let a = &*s.entries;
-    if a.len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(a.data.cast(), a.len as usize)
-    }
+/// The summary being filled (the worker thread made it)
+fn summary_of(job: &mut DirPreviewJob) -> &mut DirSummary {
+    job.summary.get_or_insert_with(DirSummary::default)
+}
+
+/// dir_summary_pad() of a C string, as a new C string
+unsafe fn pad(text: *const c_char, width: c_long, align_right: bool) -> *mut c_char {
+    crate::glib::strdup(&dir_summary_pad(crate::glib::cstr(text).unwrap_or_default(), width, align_right))
+}
+
+/// dir_summary_format_age() as a new C string
+fn age_text(mtime: i64, now: i64) -> *mut c_char {
+    crate::glib::strdup(&dir_summary_format_age(mtime, now))
 }
 
 unsafe fn insert_table(buffer: *mut gtk::GtkTextBuffer, it: *mut gtk::GtkTextIter, app: *mut AppData,
                        job: &DirPreviewJob, now: i64) {
-    let s = &*job.summary;
-    let all = entries(s);
+    let Some(s) = job.summary.as_ref() else { return };
+    let all = &s.entries[..];
     let shown = all.len().min(DIR_PREVIEW_ROWS as usize);
     let mut name_width = DIR_PREVIEW_NAME_MIN;
     let mut age_width: c_long = 0;
     for e in &all[..shown] {
-        name_width = name_width.max(glib::g_utf8_strlen(e.name, -1) + if e.is_dir != FALSE { 1 } else { 0 });
-        let age = dir_summary_format_age(e.mtime, now);
-        age_width = age_width.max(glib::g_utf8_strlen(age, -1));
-        glib::g_free(age.cast());
+        name_width = name_width.max(dir_summary_strlen(e.name.to_bytes()) + if e.is_dir { 1 } else { 0 });
+        age_width = age_width.max(dir_summary_strlen(&dir_summary_format_age(e.mtime, now)));
     }
     name_width = name_width.min(DIR_PREVIEW_NAME_MAX);
 
     let table = c"dir_table".as_ptr();
     for e in &all[..shown] {
-        let label = if e.is_dir != FALSE {
-            concat(CStr::from_ptr(e.name).to_bytes(), b"/")
-        } else {
-            glib::g_strdup(e.name)
-        };
-        let name = dir_summary_pad(label, name_width, FALSE);
-        let size_text = if e.is_dir != FALSE { glib::g_strdup(c"".as_ptr()) } else { g_format_size(e.size) };
-        let size = dir_summary_pad(size_text, 10, TRUE);
-        let age_text = dir_summary_format_age(e.mtime, now);
-        let age = dir_summary_pad(age_text, age_width, FALSE);
+        let label = if e.is_dir { concat(e.name.to_bytes(), b"/") } else { glib::g_strdup(e.name.as_ptr()) };
+        let name = pad(label, name_width, false);
+        let size_text = if e.is_dir { glib::g_strdup(c"".as_ptr()) } else { g_format_size(e.size) };
+        let size = pad(size_text, 10, true);
+        let age_text = age_text(e.mtime, now);
+        let age = pad(age_text, age_width, false);
 
-        insert_icon(buffer, it, e.name, e.is_dir);
-        insert_tagged(buffer, it, name, table, if e.is_dir != FALSE { c"dir_folder".as_ptr() } else { null() });
+        insert_icon(buffer, it, e.name.as_ptr(), e.is_dir as Gboolean);
+        insert_tagged(buffer, it, name, table, if e.is_dir { c"dir_folder".as_ptr() } else { null() });
         let rest = glib::g_strdup_printf(c"  %s  ".as_ptr(), size);
         insert_tagged(buffer, it, rest, table, null());
         insert_tagged(buffer, it, age, table, c"dir_dim".as_ptr());
         let git = (*app).git_state.cast();
         if !git_state_badges(git).is_null() {
-            let path = glib::g_build_filename(job.full, e.name, null::<c_char>());
-            if let Some(tag) = git_tag(dir_summary_git_letter(git_state_badge(git, path)) as u8) {
+            let path = glib::g_build_filename(job.full, e.name.as_ptr(), null::<c_char>());
+            if let Some(tag) = git_tag(dir_summary_git_letter(crate::glib::cstr(git_state_badge(git, path)))) {
                 let letter = [b' ' as c_char, tag.to_bytes()[8] as c_char, 0]; // "dir_git_X" -> " X"
                 insert_tagged(buffer, it, letter.as_ptr(), table, tag.as_ptr());
             }
@@ -496,7 +502,8 @@ unsafe fn render_readme(app: *mut AppData, job: &DirPreviewJob) {
     }
     let truncated = job.readme_size > PREVIEW_BYTES as i64;
     // Not parsed: shown as plain text
-    let kind = if job.readme_md.is_some() { file_kind_from_name(crate::glib::cstr((*job.summary).readme).unwrap_or_default()) } else { FILE_KIND_TEXT };
+    let readme = job.summary.as_ref().and_then(|s| s.readme.as_ref()).map_or(&b""[..], |r| r.to_bytes());
+    let kind = if job.readme_md.is_some() { file_kind_from_name(readme) } else { FILE_KIND_TEXT };
     match (kind, job.readme_md.as_deref()) {
         (FILE_KIND_MARKDOWN, Some(md)) => {
             ensure_markdown_tags(&gtk4::glib::translate::from_glib_none(buffer));
@@ -550,7 +557,7 @@ unsafe fn dir_cache_key(job: &DirPreviewJob) -> *mut c_char {
 
 /// Same overview read twice (mail folders are never cached)
 unsafe fn jobs_equal(a: &DirPreviewJob, b: &DirPreviewJob) -> bool {
-    a.unreadable == b.unreadable && dir_summary_equal(a.summary, b.summary) != FALSE
+    a.unreadable == b.unreadable && dir_summary_equal(a.summary.as_ref(), b.summary.as_ref())
         && glib::g_strcmp0(a.branch, b.branch) == 0 && glib::g_strcmp0(a.readme_text, b.readme_text) == 0
 }
 
@@ -563,7 +570,7 @@ unsafe fn cache_job(job: &mut DirPreviewJob) {
         full: std::mem::replace(&mut job.full, null_mut()),
         show_hidden: job.show_hidden,
         sort: job.sort,
-        summary: std::mem::replace(&mut job.summary, null_mut()),
+        summary: job.summary.take(),
         unreadable: job.unreadable,
         branch: std::mem::replace(&mut job.branch, null_mut()),
         readme_path: std::mem::replace(&mut job.readme_path, null_mut()),
@@ -577,7 +584,8 @@ unsafe fn cache_job(job: &mut DirPreviewJob) {
     });
     let text_len = if kept.readme_text.is_null() { 0 } else { CStr::from_ptr(kept.readme_text).to_bytes().len() };
     // sizeof(DirPreviewJob) of the C, on 64-bit systems
-    let bytes = 128 + (*(*kept.summary).entries).len as usize * (std::mem::size_of::<DirSummaryEntry>() + 24) + text_len;
+    // sizeof(DirSummaryEntry) of the C: 32
+    let bytes = 128 + kept.summary.as_ref().map_or(0, |s| s.entries.len()) * (32 + 24) + text_len;
     let key = dir_cache_key(&kept);
     let none = FileStamp { size: 0, mtime_ns: 0, inode: 0 };
     let value = CachedJob(Box::into_raw(kept));
@@ -710,7 +718,7 @@ unsafe extern "C" fn job_ready(_source: *mut gobject::GObject, res: *mut gio::GA
     let job = &mut *gio::g_task_get_task_data(task).cast::<DirPreviewJob>();
     let app = job.app;
     if gio::g_cancellable_is_cancelled(job.cancellable) != FALSE || job.cancellable != (*app).preview_cancellable
-        || job.summary.is_null()
+        || job.summary.is_none()
     {
         return;
     }
@@ -756,7 +764,7 @@ unsafe fn render_job(app: *mut AppData, job: &DirPreviewJob) {
     render_readme(app, job);
 
     let now = glib::g_get_real_time() / 1_000_000;
-    let s = &*job.summary;
+    let Some(s) = job.summary.as_ref() else { return };
     let mut it: gtk::GtkTextIter = std::mem::zeroed();
     gtk::gtk_text_buffer_get_start_iter(buffer, &mut it);
     let dim = c"dir_dim".as_ptr();
@@ -782,12 +790,11 @@ unsafe fn render_job(app: *mut AppData, job: &DirPreviewJob) {
         insert_tagged(buffer, &mut it, line, dim, null());
         glib::g_free(line.cast());
     }
-    let kinds = if job.unreadable { null_mut() } else { dir_summary_kinds_line(s) };
-    if !kinds.is_null() {
-        let line = concat(CStr::from_ptr(kinds).to_bytes(), b"\n");
+    let kinds = if job.unreadable { None } else { s.kinds_line() };
+    if let Some(kinds) = kinds {
+        let line = concat(&kinds, b"\n");
         insert_tagged(buffer, &mut it, line, dim, null());
         glib::g_free(line.cast());
-        glib::g_free(kinds.cast());
     }
     if !job.branch.is_null() {
         let line = concat(&git_line(app, job), b"\n");
@@ -798,15 +805,16 @@ unsafe fn render_job(app: *mut AppData, job: &DirPreviewJob) {
 
     if job.unreadable {
         insert_tagged(buffer, &mut it, tr("  (cannot read directory)\n").as_ptr(), dim, null());
-    } else if (*s.entries).len == 0 {
+    } else if s.entries.is_empty() {
         insert_tagged(buffer, &mut it, tr("  (empty)\n").as_ptr(), dim, null());
     } else {
         insert_table(buffer, &mut it, app, job, now);
     }
     if !job.readme_text.is_null() {
         insert_tagged(buffer, &mut it, c"\n".as_ptr(), c"dir_section".as_ptr(), null());
-        text_insert_file_icon(buffer, &mut it, s.readme, FALSE, c"dir_section".as_ptr());
-        let heading = glib::g_strdup_printf(c"%s\n".as_ptr(), s.readme);
+        let readme = s.readme.as_ref().map_or(null(), |r| r.as_ptr());
+        text_insert_file_icon(buffer, &mut it, readme, FALSE, c"dir_section".as_ptr());
+        let heading = glib::g_strdup_printf(c"%s\n".as_ptr(), readme);
         insert_tagged(buffer, &mut it, heading, c"dir_section".as_ptr(), null());
         glib::g_free(heading.cast());
     }
@@ -859,7 +867,7 @@ pub unsafe extern "C" fn dir_preview_show(app: *mut AppData, name: *const c_char
         full: glib::g_strdup(full),
         show_hidden: (*app).show_hidden != FALSE,
         sort: summary_sort((*app).sort_mode),
-        summary: null_mut(),
+        summary: None,
         unreadable: false,
         branch: null_mut(),
         readme_path: null_mut(),

@@ -914,9 +914,8 @@ pub unsafe extern "C" fn update_status_bar(app: *mut AppData) {
             }
             let dt = glib::g_date_time_new_from_unix_local(mtime);
             if mtime > 0 && !dt.is_null() {
-                let age = dir_summary_format_age(mtime, glib::g_get_real_time() / 1_000_000);
-                gtk::gtk_label_set_text(b.mtime.cast(), age);
-                glib::g_free(age.cast());
+                let age = crate::glib::cstring(&dir_summary_format_age(mtime, glib::g_get_real_time() / 1_000_000));
+                gtk::gtk_label_set_text(b.mtime.cast(), age.as_ptr());
                 let date = glib::g_date_time_format(dt, c"%Y-%m-%d %H:%M:%S".as_ptr());
                 let tip = glib::g_strdup_printf(tr("Modified %s").as_ptr(), date);
                 gtk::gtk_widget_set_tooltip_text(b.mtime, tip);
