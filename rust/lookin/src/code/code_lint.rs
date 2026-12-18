@@ -178,7 +178,13 @@ pub unsafe extern "C" fn code_lint_check(path: *const c_char, text: *const c_cha
                 0
             }
         },
-        KIND_YAML => yaml_view_append(doc, text, len, 0, std::ptr::null(), null_mut(), &mut err),
+        KIND_YAML => match yaml_view_append(&mut crate::preview::preview_doc::DocWriter::from_raw(doc), t, false, None) {
+            Ok(_) => 1,
+            Err(m) => {
+                message = Some(m).filter(|m| !m.is_empty());
+                0
+            }
+        },
         KIND_XML => match xml_view_append(&mut crate::preview::preview_doc::DocWriter::from_raw(doc), t, false, None) {
             Ok(_) => 1,
             Err(m) => {

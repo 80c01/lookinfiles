@@ -75,6 +75,12 @@ impl Doc {
         parts.join("|")
     }
 
+    /// The path of the value at a character offset
+    pub fn path_at(&self, offset: std::ffi::c_int) -> Option<&str> {
+        // SAFETY: a live document; the path it keeps
+        unsafe { super::borrowed(preview_doc_path_at(self.0, offset)) }
+    }
+
     /// Path of the value on the line holding text (the text must be there)
     pub fn path_of(&self, text: &str) -> Option<&str> {
         let at = self.text().find(text).expect("text in the document");

@@ -1,12 +1,14 @@
 //! YAML preview (formats/yaml_view.rs)
 
-use crate::preview::preview_doc::{self as pd, PreviewDoc, PreviewFold};
+#![forbid(unsafe_code)]
+
+use crate::preview::preview_doc::{self as pd, count_text, DocWriter, OwnedDoc, PreviewFold};
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstring, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use crate::preview::preview_doc::{preview_doc_append_doc, preview_doc_count};
+use crate::glib;
+use std::cell::RefCell;
+use std::ffi::{c_int, c_uint, CStr};
 
 const NO_BLOCK: c_uint = c_uint::MAX;
 const MAX_DEPTH: usize = 128;
@@ -22,22 +24,16 @@ const OUTLINE_ITEMS: c_int = 1;
 const TREE_OBJECT: c_int = 0;
 const TREE_ARRAY: c_int = 1;
 const TREE_VALUE: c_int = 2;
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 
-/// YamlViewInfo
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// What yaml_view_append() found
+#[derive(Clone, Copy, Default)]
 pub struct YamlViewInfo {
     pub n_documents: c_uint,
-    pub root: c_char,
+    /// b'm' for a mapping, b's' for a sequence, 0 for a scalar
+    pub root: u8,
     pub n_root: c_uint,
     pub level: c_int,
-    pub cut: Gboolean,
-}
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
+    pub cut: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -58,7 +54,8 @@ struct Node {
 
 struct Parser<'a> {
     text: &'a [u8],
-    error: *mut *mut c_void,
+    /// The first error: "line 3, column 7: bad indentation"
+    error: RefCell<Option<Vec<u8>>>,
     cut: bool,
     at_cut: bool,
     outline: TextOutline,
@@ -84,7 +81,7 @@ struct Parser<'a> {
     many_docs: bool,
     doc: c_uint,
     n_documents: c_uint,
-    root: c_char,
+    root: u8,
     n_root: c_uint,
     any_token: bool,
     tree: Option<DataTree>,
@@ -128,10 +125,10 @@ fn scalar_style(s: &[u8]) -> c_int {
 }
 
 impl<'a> Parser<'a> {
-    unsafe fn new(text: &'a [u8], cut: bool, tree: Option<DataTree>, error: *mut *mut c_void) -> Self {
+    fn new(text: &'a [u8], cut: bool, tree: Option<DataTree>) -> Self {
         Self {
             text,
-            error,
+            error: RefCell::new(None),
             cut,
             at_cut: false,
             outline: TextOutline::new(text),
@@ -169,28 +166,25 @@ impl<'a> Parser<'a> {
     }
 
     fn fail_at(&self, pos: usize, what: &CStr) -> bool {
-        // SAFETY: error is NULL or a GError location
-        unsafe {
-            if !self.error.is_null() && (*self.error).is_null() {
-                let (mut line, mut col): (c_uint, c_uint) = (1, 1);
-                for &b in &self.text[..pos.min(self.text.len())] {
-                    if b == b'\n' {
-                        line += 1;
-                        col = 1;
-                    } else {
-                        col += 1;
-                    }
+        let mut error = self.error.borrow_mut();
+        if error.is_none() {
+            let (mut line, mut col): (c_uint, c_uint) = (1, 1);
+            for &b in &self.text[..pos.min(self.text.len())] {
+                if b == b'\n' {
+                    line += 1;
+                    col = 1;
+                } else {
+                    col += 1;
                 }
-                let message = glib::take(glib::g_strdup_printf(tr("line %1$u, column %2$u: %3$s").as_ptr(), line, col, what.as_ptr()))
-                    .unwrap_or_default();
-                let message = cstring(&message);
-                g_set_error_literal(self.error, g_io_error_quark(), IO_ERROR_INVALID_DATA, message.as_ptr());
             }
+            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.to_bytes())];
+            // The message was a C string
+            *error = Some(glib::until_nul(&glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args)).to_vec());
         }
         false
     }
 
-    unsafe fn add_token(&mut self, start: usize, end: usize, style: c_int) {
+    fn add_token(&mut self, start: usize, end: usize, style: c_int) {
         self.outline.add_token(start, end, style);
         self.any_token |= end > start;
     }
@@ -221,7 +215,7 @@ impl<'a> Parser<'a> {
         pos < end && (self.text[pos] == b'?' || self.text[pos] == b':') && (pos + 1 == end || is_blank(self.text[pos + 1]))
     }
 
-    unsafe fn end_of_line(&mut self, pos: usize) -> bool {
+    fn end_of_line(&mut self, pos: usize) -> bool {
         let end = self.line_end(pos);
         let pos = self.skip_blanks(pos, end);
         if pos < end && self.text[pos] == b'#' {
@@ -346,7 +340,7 @@ impl<'a> Parser<'a> {
         Some(tree.add(root, kind, Some(format!("{doc}").as_bytes()), Some(path)))
     }
 
-    unsafe fn push(&mut self, kind: NodeKind, indent: c_int, path: &[u8], depth: c_int, first: c_uint, key: Option<&[u8]>) -> bool {
+    fn push(&mut self, kind: NodeKind, indent: c_int, path: &[u8], depth: c_int, first: c_uint, key: Option<&[u8]>) -> bool {
         if self.open.len() >= MAX_DEPTH {
             let line_start = self.outline.line_start(first);
             return self.fail_at(line_start, &tr("nested too deeply"));
@@ -378,12 +372,12 @@ impl<'a> Parser<'a> {
         true
     }
 
-    unsafe fn pop(&mut self) {
+    fn pop(&mut self) {
         let Some(node) = self.open.pop() else { return };
         if node.block != NO_BLOCK {
             self.outline.block(node.block).count = node.count;
         } else if self.doc == 0 {
-            self.root = if node.kind == NodeKind::Map { b'm' } else { b's' } as c_char;
+            self.root = if node.kind == NodeKind::Map { b'm' } else { b's' };
             self.n_root = node.count;
         }
     }
@@ -396,7 +390,7 @@ impl<'a> Parser<'a> {
         self.block_indent = -1;
     }
 
-    unsafe fn pending_empty(&mut self) {
+    fn pending_empty(&mut self) {
         if self.pending {
             let parent = self.parent_row();
             let key = std::mem::take(&mut self.pending_key);
@@ -406,7 +400,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    unsafe fn close_all(&mut self) {
+    fn close_all(&mut self) {
         self.pending_empty();
         self.flush_value();
         while !self.open.is_empty() {
@@ -426,7 +420,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    unsafe fn skip_properties(&mut self, mut pos: usize) -> usize {
+    fn skip_properties(&mut self, mut pos: usize) -> usize {
         let end = self.line_end(pos);
         while pos < end && (self.text[pos] == b'&' || self.text[pos] == b'!') {
             let start = pos;
@@ -457,7 +451,7 @@ impl<'a> Parser<'a> {
         None
     }
 
-    unsafe fn scan_flow(&mut self, pos: usize, items: &mut c_uint) -> Option<usize> {
+    fn scan_flow(&mut self, pos: usize, items: &mut c_uint) -> Option<usize> {
         let mut depth = 0i32;
         let mut i = pos;
         let mut item = false;
@@ -516,7 +510,7 @@ impl<'a> Parser<'a> {
         None
     }
 
-    unsafe fn parse_value(&mut self, line: c_uint, mut pos: usize, path: &[u8], owner: c_int, depth: c_int) -> bool {
+    fn parse_value(&mut self, line: c_uint, mut pos: usize, path: &[u8], owner: c_int, depth: c_int) -> bool {
         let end = self.line_end(pos);
         let c = self.text[pos];
         if c == b'|' || c == b'>' {
@@ -613,13 +607,13 @@ impl<'a> Parser<'a> {
         self.pending_line = line;
     }
 
-    unsafe fn start_scalar_document(&mut self, prefix: &[u8]) {
+    fn start_scalar_document(&mut self, prefix: &[u8]) {
         let Some(root) = self.tree.as_ref().map(DataTree::root) else { return };
         let key = self.many_docs.then(|| format!("{}", self.doc).into_bytes());
         self.start_value(Some(root), key.as_deref(), prefix);
     }
 
-    unsafe fn parse_entry(&mut self, line: c_uint, pos: usize, indent: c_int) -> bool {
+    fn parse_entry(&mut self, line: c_uint, pos: usize, indent: c_int) -> bool {
         let end = self.line_end(pos);
         let item = self.is_item(pos, end);
         if self.pending {
@@ -755,7 +749,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    unsafe fn has_many_documents(&self) -> bool {
+    fn has_many_documents(&self) -> bool {
         let mut markers = 0u32;
         let mut content_before = false;
         let n_lines = self.outline.n_lines();
@@ -772,7 +766,7 @@ impl<'a> Parser<'a> {
         markers + u32::from(content_before) > 1
     }
 
-    unsafe fn parse_document(&mut self) -> bool {
+    fn parse_document(&mut self) -> bool {
         self.many_docs = self.has_many_documents();
         let n_lines = self.outline.n_lines();
         for line in 0..n_lines {
@@ -885,147 +879,87 @@ impl<'a> Parser<'a> {
     }
 }
 
-unsafe fn parse_text<'a>(text: *const c_char, mut len: usize, cut: bool, tree: Option<DataTree>, error: *mut *mut c_void) -> (Parser<'a>, bool) {
-    let mut slice = if text.is_null() || len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(text.cast(), len)
-    };
+fn parse_text(mut slice: &[u8], cut: bool, tree: Option<DataTree>) -> (Parser<'_>, bool) {
     if cut {
+        let mut len = slice.len();
         while len > 0 && slice[len - 1] != b'\n' {
             len -= 1;
         }
         slice = &slice[..len];
     }
-    let mut p = Parser::new(slice, cut, tree, error);
+    let mut p = Parser::new(slice, cut, tree);
     let ok = p.parse_document();
     (p, ok)
 }
 
-unsafe fn note_long(doc: *mut PreviewDoc, fold: *const PreviewFold, level: c_int) {
-    if (fold.is_null() || (*fold).level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
-        pd::preview_doc_note(
-            doc,
-            tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)").as_ptr(),
-        );
+fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) {
+    if fold.is_none_or(|f| f.level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
+        doc.note(tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)").as_bytes());
     }
 }
 
-/// # Safety
-/// `doc` is a `PreviewDoc`; `text` holds `len` bytes (or is NULL with `len == 0`);
-/// `fold` is NULL or a `PreviewFold`; `info` NULL or a `YamlViewInfo`; `error`
-/// NULL or a `GError*` location.
-pub unsafe extern "C" fn yaml_view_append(
-    doc: *mut PreviewDoc,
-    text: *const c_char,
-    len: usize,
-    cut: Gboolean,
-    fold: *const PreviewFold,
-    info: *mut YamlViewInfo,
-    error: *mut *mut c_void,
-) -> Gboolean {
-    let (mut p, ok) = parse_text(text, len, cut != 0, None, error);
-    if ok {
-        let result = YamlViewInfo {
-            n_documents: p.n_documents.max(1),
-            root: p.root,
-            n_root: p.n_root,
-            level: p.outline.level(fold.as_ref()),
-            cut: p.at_cut as Gboolean,
-        };
-        if !info.is_null() {
-            *info = result;
-        }
-        note_long(doc, fold, result.level);
-        p.outline.print(&mut pd::DocWriter::from_raw(doc), fold.as_ref(), result.level);
-        if cut != 0 {
-            pd::preview_doc_append(doc, STYLE_COMMENT, c"…\n".as_ptr());
-        }
+/// The coloured YAML of text (cut: it stops before the end of the file),
+/// folded at the level of fold; what was found, or the error
+/// ("line 3, column 7: bad indentation")
+pub fn yaml_view_append(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>) -> Result<YamlViewInfo, Vec<u8>> {
+    let (mut p, ok) = parse_text(text, cut, None);
+    if !ok {
+        return Err(p.error.take().unwrap_or_default());
     }
-    ok as Gboolean
+    let result = YamlViewInfo { n_documents: p.n_documents.max(1), root: p.root, n_root: p.n_root, level: p.outline.level(fold), cut: p.at_cut };
+    note_long(doc, fold, result.level);
+    p.outline.print(doc, fold, result.level);
+    if cut {
+        doc.append_styled(STYLE_COMMENT, "…\n".as_bytes());
+    }
+    Ok(result)
 }
 
-unsafe fn append_summary(doc: *mut PreviewDoc, info: &YamlViewInfo, note: *const c_char, body: *mut PreviewDoc) {
-    pd::set_layout(doc, true, false);
+fn append_summary(doc: &mut DocWriter, info: &YamlViewInfo, note: Option<&[u8]>, body: &OwnedDoc) {
+    doc.set_layout(true, false);
     let n = if info.n_documents > 1 { info.n_documents } else { info.n_root };
-    let count = glib::take(preview_doc_count(n as u64)).unwrap_or_default();
-    if info.n_documents > 1 {
-        let line = cstring(&glib::printf_s(&ntr("YAML · %s document\n", "YAML · %s documents\n", info.n_documents as u64), &count));
-        pd::preview_doc_append(doc, STYLE_DIM, line.as_ptr());
-    } else if info.root == b'm' as c_char {
-        let line = cstring(&glib::printf_s(&ntr("YAML · %s key\n", "YAML · %s keys\n", info.n_root as u64), &count));
-        pd::preview_doc_append(doc, STYLE_DIM, line.as_ptr());
-    } else if info.root == b's' as c_char {
-        let line = cstring(&glib::printf_s(&ntr("YAML · %s item\n", "YAML · %s items\n", info.n_root as u64), &count));
-        pd::preview_doc_append(doc, STYLE_DIM, line.as_ptr());
+    let count = count_text(n as u64);
+    let line = if info.n_documents > 1 {
+        glib::printf_s(&ntr("YAML · %s document\n", "YAML · %s documents\n", info.n_documents as u64), &count)
+    } else if info.root == b'm' {
+        glib::printf_s(&ntr("YAML · %s key\n", "YAML · %s keys\n", info.n_root as u64), &count)
+    } else if info.root == b's' {
+        glib::printf_s(&ntr("YAML · %s item\n", "YAML · %s items\n", info.n_root as u64), &count)
     } else {
-        pd::preview_doc_append(doc, STYLE_DIM, c"YAML\n".as_ptr());
-    }
-    if !note.is_null() {
-        pd::preview_doc_note(doc, note);
-    }
-    pd::append(doc, b"\n");
-    preview_doc_append_doc(doc, body);
-}
-
-/// # Safety
-/// As `yaml_view_append()`; `note` is NULL or a C string.
-pub unsafe extern "C" fn yaml_view_build(
-    doc: *mut PreviewDoc,
-    text: *const c_char,
-    len: usize,
-    cut: Gboolean,
-    fold: *const PreviewFold,
-    note: *const c_char,
-    error: *mut *mut c_void,
-) -> Gboolean {
-    let body = pd::preview_doc_new();
-    let mut info = YamlViewInfo {
-        n_documents: 0,
-        root: 0,
-        n_root: 0,
-        level: 0,
-        cut: 0,
+        b"YAML\n".to_vec()
     };
-    let ok = yaml_view_append(body, text, len, cut, fold, &mut info, error) != 0;
-    if ok {
-        append_summary(doc, &info, note, body);
+    doc.append_styled(STYLE_DIM, &line);
+    if let Some(note) = note {
+        doc.note(note);
     }
-    pd::preview_doc_free(body);
-    ok as Gboolean
+    doc.append(b"\n");
+    doc.append_doc(body);
 }
 
-/// # Safety
-/// As `yaml_view_build()`.
-pub unsafe extern "C" fn yaml_view_build_tree(
-    doc: *mut PreviewDoc,
-    text: *const c_char,
-    len: usize,
-    cut: Gboolean,
-    fold: *const PreviewFold,
-    note: *const c_char,
-    error: *mut *mut c_void,
-) -> Gboolean {
-    let (mut p, ok) = parse_text(text, len, cut != 0, Some(DataTree::new()), error);
+/// The summary line, the note, then the coloured YAML; or the error
+pub fn yaml_view_build(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>, note: Option<&[u8]>) -> Result<(), Vec<u8>> {
+    let mut body = OwnedDoc::new();
+    let info = yaml_view_append(&mut body.writer(), text, cut, fold)?;
+    append_summary(doc, &info, note, &body);
+    Ok(())
+}
+
+/// The summary line, the note, then the documents as a tree; or the error
+pub fn yaml_view_build_tree(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>, note: Option<&[u8]>) -> Result<(), Vec<u8>> {
+    let (mut p, ok) = parse_text(text, cut, Some(DataTree::new()));
+    if !ok {
+        return Err(p.error.take().unwrap_or_default());
+    }
     let mut tree = p.tree.take().unwrap_or_default();
-    let mut info = YamlViewInfo {
-        n_documents: p.n_documents.max(1),
-        root: p.root,
-        n_root: p.n_root,
-        level: 0,
-        cut: p.at_cut as Gboolean,
-    };
+    let mut info = YamlViewInfo { n_documents: p.n_documents.max(1), root: p.root, n_root: p.n_root, level: 0, cut: p.at_cut };
     drop(p);
-    if ok {
-        if cut != 0 {
-            tree.set_cut(tree.root());
-        }
-        let body = pd::preview_doc_new();
-        info.level = tree.level(fold.as_ref());
-        note_long(body, fold, info.level);
-        tree.print(&mut pd::DocWriter::from_raw(body), fold.as_ref(), info.level);
-        append_summary(doc, &info, note, body);
-        pd::preview_doc_free(body);
+    if cut {
+        tree.set_cut(tree.root());
     }
-    ok as Gboolean
+    let mut body = OwnedDoc::new();
+    info.level = tree.level(fold);
+    note_long(&mut body.writer(), fold, info.level);
+    tree.print(&mut body.writer(), fold, info.level);
+    append_summary(doc, &info, note, &body);
+    Ok(())
 }
