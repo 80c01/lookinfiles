@@ -76,3 +76,48 @@ pub fn doc_text(lines: *mut GPtrArray, pos: &OrgPos) -> String {
     unsafe { g_ptr_array_unref(lines) };
     String::from_utf8(s).unwrap()
 }
+
+/// The text as the lines of the safe Org modules (org_lines_new(): split at
+/// newlines, one empty line for an empty text)
+pub fn lines_vec(text: &str) -> lookin::org::org_doc::Lines {
+    if text.is_empty() {
+        return vec![Vec::new()];
+    }
+    text.split('\n').map(|l| l.as_bytes().to_vec()).collect()
+}
+
+/// doc_new() as lines of the safe Org modules
+pub fn doc_vec(text: &str, pos: &mut lookin::org::org_doc::OrgPos) -> lookin::org::org_doc::Lines {
+    let mut p = OrgPos::default();
+    let plain = match text.find(CARET) {
+        Some(c) => {
+            let before = &text[..c];
+            p.line = before.bytes().filter(|&b| b == b'\n').count() as c_int;
+            let ls = before.rfind('\n').map_or(0, |i| i + 1);
+            p.col = before[ls..].chars().count() as c_int;
+            format!("{}{}", before, &text[c + CARET.len()..])
+        }
+        None => text.to_string(),
+    };
+    (pos.line, pos.col) = (p.line, p.col);
+    lines_vec(&plain)
+}
+
+/// doc_text() of lines of the safe Org modules
+pub fn doc_vec_text(lines: &[Vec<u8>], pos: &lookin::org::org_doc::OrgPos) -> String {
+    let mut s = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        if i > 0 {
+            s.push(b'\n');
+        }
+        if i as c_int == pos.line {
+            let b = if pos.col > 0 { lookin::org::org_doc::col_to_byte(l, pos.col) } else { 0 };
+            s.extend_from_slice(&l[..b]);
+            s.extend_from_slice(CARET.as_bytes());
+            s.extend_from_slice(&l[b..]);
+        } else {
+            s.extend_from_slice(l);
+        }
+    }
+    String::from_utf8(s).unwrap()
+}

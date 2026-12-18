@@ -365,8 +365,8 @@ unsafe fn global_cycle(tab: *mut EditorTab) {
 // Running a command on the buffer lines
 // ---------------------------------------------------------------------------
 
-type TableFn = unsafe extern "C" fn(*mut GPtrArray, *mut org_table::OrgPos) -> Gboolean;
-type TableDirFn = unsafe extern "C" fn(*mut GPtrArray, *mut org_table::OrgPos, c_int, *mut *mut c_char) -> Gboolean;
+type TableFn = fn(&mut org_doc::Lines, &mut OrgPos) -> bool;
+type TableDirFn = fn(&mut org_doc::Lines, &mut OrgPos, c_int, &mut Option<Vec<u8>>) -> bool;
 
 struct OrgArgs {
     cfg: *mut OrgTodoConfig,
@@ -522,8 +522,42 @@ unsafe fn need_heading(a: &OrgArgs, msg: *mut *mut c_char) -> bool {
     false
 }
 
-fn table_pos(p: *mut OrgPos) -> *mut org_table::OrgPos {
-    p.cast()
+/// The lines of a lines array, for the safe Org modules
+unsafe fn lines_of(l: *mut GPtrArray) -> org_doc::Lines {
+    (0..(*l).len as usize).map(|i| cbytes(*(*l).pdata.add(i) as *const c_char).to_vec()).collect()
+}
+
+/// lines written back into l (only the lines that changed are replaced)
+unsafe fn lines_store(l: *mut GPtrArray, lines: &org_doc::Lines) {
+    let n = (*l).len as usize;
+    for (i, line) in lines.iter().enumerate() {
+        if i >= n {
+            crate::glib::g_ptr_array_add(l, gstrdup(line).cast());
+        } else if cbytes(*(*l).pdata.add(i) as *const c_char) != line.as_slice() {
+            replace_line(l, i as c_int, line);
+        }
+    }
+    if lines.len() < n {
+        // the array frees the lines removed
+        glib::g_ptr_array_set_size(l.cast(), lines.len() as c_int);
+    }
+}
+
+/// A safe Org command run on the lines of l
+unsafe fn on_lines<R>(l: *mut GPtrArray, f: impl FnOnce(&mut org_doc::Lines) -> R) -> R {
+    let mut lines = lines_of(l);
+    let r = f(&mut lines);
+    lines_store(l, &lines);
+    r
+}
+
+/// A message of a safe Org command into msg (NULL: dropped)
+unsafe fn give_msg(msg: *mut *mut c_char, m: Option<Vec<u8>>) {
+    if let Some(m) = m {
+        if !msg.is_null() {
+            *msg = gstrdup(&m);
+        }
+    }
 }
 
 fn list_pos(p: *mut OrgPos) -> *mut org_list::OrgPos {
@@ -581,8 +615,8 @@ unsafe fn cmd_bullet(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, _msg: *
     org_list::org_cycle_bullet(l, list_pos(p), a.arg) != FALSE
 }
 unsafe fn cmd_ctrl_c_minus(l: *mut GPtrArray, p: *mut OrgPos, _a: &mut OrgArgs, _msg: *mut *mut c_char) -> bool {
-    if org_table::org_table_is_line(org_doc::org_line(l, (*p).line)) != FALSE {
-        return org_table::org_table_insert_hline(l, table_pos(p)) != FALSE;
+    if org_table::org_table_is_line(cbytes(org_doc::org_line(l, (*p).line))) {
+        return on_lines(l, |lines| org_table::org_table_insert_hline(lines, &mut *p));
     }
     org_list::org_ctrl_c_minus(l, list_pos(p)) != FALSE
 }
@@ -598,13 +632,18 @@ unsafe fn cmd_template(l: *mut GPtrArray, p: *mut OrgPos, _a: &mut OrgArgs, _msg
 }
 unsafe fn cmd_table(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, _msg: *mut *mut c_char) -> bool {
     match a.table_fn {
-        Some(f) => f(l, table_pos(p)) != FALSE,
+        Some(f) => on_lines(l, |lines| f(lines, &mut *p)),
         None => false,
     }
 }
 unsafe fn cmd_table_dir(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, msg: *mut *mut c_char) -> bool {
     match a.table_dir_fn {
-        Some(f) => f(l, table_pos(p), a.arg, msg) != FALSE,
+        Some(f) => {
+            let mut m = None;
+            let r = on_lines(l, |lines| f(lines, &mut *p, a.arg, &mut m));
+            give_msg(msg, m);
+            r
+        }
         None => false,
     }
 }
@@ -1151,7 +1190,7 @@ unsafe fn line_ctx(tab: *mut EditorTab) -> LineCtx {
     let l = line_text(tab, cursor_pos(tab).line);
     let mut it: OrgItem = std::mem::zeroed();
     let heading = org_doc::org_heading_level(l) > 0;
-    let table = org_table::org_table_is_line(l) != FALSE;
+    let table = org_table::org_table_is_line(cbytes(l));
     let item = !heading && org_list::org_item_parse(l, &mut it) != FALSE;
     glib::g_free(l.cast());
     LineCtx { heading, table, item }

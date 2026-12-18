@@ -35,6 +35,10 @@ extern "C" {
     fn g_hash_table_contains(table: *mut c_void, key: *const c_void) -> Gboolean;
 }
 
+/// The lines of an Org document as the safe modules take them (no NUL
+/// in them)
+pub type Lines = Vec<Vec<u8>>;
+
 /// OrgPos (org_doc.rs)
 #[repr(C)]
 pub struct OrgPos {
@@ -184,7 +188,8 @@ fn utf8_skip(b: u8) -> usize {
     }
 }
 
-fn width(s: &[u8]) -> c_int {
+/// Width of s in characters (g_utf8_next_char() steps)
+pub fn width(s: &[u8]) -> c_int {
     let (mut p, mut n) = (0, 0);
     while p < s.len() {
         p += utf8_skip(s[p]);
@@ -193,7 +198,8 @@ fn width(s: &[u8]) -> c_int {
     n
 }
 
-fn col_to_byte(s: &[u8], col: c_int) -> usize {
+/// Byte offset of column col of s (at most its length)
+pub fn col_to_byte(s: &[u8], col: c_int) -> usize {
     let mut p = 0;
     let mut i = 0;
     while i < col && p < s.len() {
@@ -203,7 +209,8 @@ fn col_to_byte(s: &[u8], col: c_int) -> usize {
     p.min(s.len())
 }
 
-fn byte_to_col(s: &[u8], byte: c_int) -> c_int {
+/// Column of byte offset byte of s
+pub fn byte_to_col(s: &[u8], byte: c_int) -> c_int {
     if byte <= 0 {
         return 0;
     }

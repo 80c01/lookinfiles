@@ -1,14 +1,13 @@
 //! org_table: Org-mode table alignment and editing. "‸" marks the cursor.
 
-use crate::support::org_test_util::{doc_new, doc_text, lines_new, OrgPos};
+use crate::support::org_test_util::{doc_vec, doc_vec_text, lines_vec};
 use crate::support::Suite;
-use glib::ffi::{g_ptr_array_unref, GPtrArray};
+use lookin::org::org_doc::{Lines, OrgPos};
 use lookin::org::org_table::{
     org_table_align, org_table_bounds, org_table_delete_column, org_table_delete_row, org_table_insert_column,
     org_table_insert_hline, org_table_insert_row, org_table_move_column, org_table_move_row, org_table_next_field,
     org_table_next_row, org_table_prev_field,
 };
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "org_table",
@@ -23,52 +22,34 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// The C functions take the lookin GPtrArray and OrgPos types
-type Op = unsafe extern "C" fn(*mut lookin::glib::GPtrArray, *mut lookin::org::org_table::OrgPos) -> i32;
-type Wrap = fn(*mut GPtrArray, &mut OrgPos) -> bool;
-
-fn check_with(before: &str, op: impl Fn(*mut GPtrArray, &mut OrgPos) -> bool, ok: bool, after: &str) {
-    let mut pos = OrgPos::default();
-    let lines = doc_new(before, &mut pos);
-    let r = op(lines, &mut pos);
-    assert_eq!(r, ok);
-    let got = doc_text(lines, &pos);
-    assert_eq!(got, after);
-}
+type Op = fn(&mut Lines, &mut OrgPos) -> bool;
 
 fn check(before: &str, op: Op, ok: bool, after: &str) {
-    // SAFETY: lines of org_lines_new(); a position of ours
-    check_with(before, |l, p| unsafe { op(l.cast(), p.ptr::<lookin::org::org_table::OrgPos>()) != 0 }, ok, after);
+    let mut pos = OrgPos { line: 0, col: 0 };
+    let mut lines = doc_vec(before, &mut pos);
+    let r = op(&mut lines, &mut pos);
+    assert_eq!(r, ok);
+    assert_eq!(doc_vec_text(&lines, &pos), after);
 }
 
-fn op_row_up(l: *mut GPtrArray, p: &mut OrgPos) -> bool {
-    // SAFETY: lines of org_lines_new(); a position of ours; no message
-    unsafe { org_table_move_row(l.cast(), p.ptr::<lookin::org::org_table::OrgPos>(), -1, null_mut()) != 0 }
+fn op_row_up(l: &mut Lines, p: &mut OrgPos) -> bool {
+    org_table_move_row(l, p, -1, &mut None)
 }
-fn op_col_right(l: *mut GPtrArray, p: &mut OrgPos) -> bool {
-    // SAFETY: as op_row_up()
-    unsafe { org_table_move_column(l.cast(), p.ptr::<lookin::org::org_table::OrgPos>(), 1, null_mut()) != 0 }
+fn op_col_right(l: &mut Lines, p: &mut OrgPos) -> bool {
+    org_table_move_column(l, p, 1, &mut None)
 }
-fn op_col_left(l: *mut GPtrArray, p: &mut OrgPos) -> bool {
-    // SAFETY: as op_row_up()
-    unsafe { org_table_move_column(l.cast(), p.ptr::<lookin::org::org_table::OrgPos>(), -1, null_mut()) != 0 }
+fn op_col_left(l: &mut Lines, p: &mut OrgPos) -> bool {
+    org_table_move_column(l, p, -1, &mut None)
 }
 
-fn check_w(before: &str, op: Wrap, ok: bool, after: &str) {
-    check_with(before, op, ok, after);
+fn check_w(before: &str, op: Op, ok: bool, after: &str) {
+    check(before, op, ok, after);
 }
 
 fn bounds() {
-    let l = lines_new("text\n| a |\n|---|\n| b |\nafter");
-    let (mut s, mut e) = (0, 0);
-    // SAFETY: lines of org_lines_new(); outputs of ours
-    unsafe {
-        assert!(org_table_bounds(l.cast(), 2, &mut s, &mut e) != 0);
-        assert_eq!(s, 1);
-        assert_eq!(e, 4);
-        assert!(org_table_bounds(l.cast(), 0, &mut s, &mut e) == 0);
-        g_ptr_array_unref(l);
-    }
+    let l = lines_vec("text\n| a |\n|---|\n| b |\nafter");
+    assert_eq!(org_table_bounds(&l, 2), Some((1, 4)));
+    assert_eq!(org_table_bounds(&l, 0), None);
 }
 
 fn align() {

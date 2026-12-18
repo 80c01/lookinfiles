@@ -1,27 +1,11 @@
 //! Org-mode tables: alignment, cell navigation, row and column editing
 //! (org/org_table.rs)
 
-use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
-use std::ffi::{c_char, c_int};
-use crate::org::org_doc::{org_byte_to_col, org_col_to_byte, org_line, org_utf8_width};
+#![forbid(unsafe_code)]
 
-/// OrgPos (org_doc.rs)
-#[repr(C)]
-pub struct OrgPos {
-    line: c_int,
-    col: c_int,
-}
-
-extern "C" {
-    fn g_ptr_array_remove_index(array: *mut GPtrArray, index: u32) -> *mut std::ffi::c_void;
-    fn g_ptr_array_insert(array: *mut GPtrArray, index: c_int, data: *mut std::ffi::c_void);
-}
-
-fn width(s: &[u8]) -> c_int {
-    let c = glib::cstring(s);
-    // SAFETY: a C string
-    unsafe { org_utf8_width(c.as_ptr()) }
-}
+use crate::glib;
+use crate::org::org_doc::{byte_to_col, col_to_byte, width, Lines, OrgPos};
+use std::ffi::c_int;
 
 /// A row: its cells (trimmed), None for a rule
 type Row = Option<Vec<Vec<u8>>>;
@@ -42,36 +26,32 @@ fn is_line(line: &[u8]) -> bool {
     line.get(skip_indent(line)) == Some(&b'|')
 }
 
-/// # Safety
-/// `line` is NULL or a C string.
-pub unsafe extern "C" fn org_table_is_line(line: *const c_char) -> Gboolean {
-    cstr(line).is_some_and(is_line) as Gboolean
+/// Whether line is a table line (a '|' after the indentation)
+pub fn org_table_is_line(line: &[u8]) -> bool {
+    is_line(line)
 }
 
-unsafe fn line_at<'a>(lines: *mut GPtrArray, i: c_int) -> &'a [u8] {
-    cstr(org_line(lines, i)).unwrap_or_default()
+/// Line i, "" out of range (org_line())
+fn line_at(lines: &[Vec<u8>], i: c_int) -> &[u8] {
+    if i < 0 {
+        return b"";
+    }
+    lines.get(i as usize).map_or(b"", |l| l.as_slice())
 }
 
-/// # Safety
-/// `lines` is an array of C strings; `start` and `end` NULL or locations.
-pub unsafe extern "C" fn org_table_bounds(lines: *mut GPtrArray, line: c_int, start: *mut c_int, end: *mut c_int) -> Gboolean {
+/// The lines [start, end) of the table at line, None when it is no table line
+pub fn org_table_bounds(lines: &[Vec<u8>], line: c_int) -> Option<(c_int, c_int)> {
     if !is_line(line_at(lines, line)) {
-        return 0;
+        return None;
     }
     let (mut s, mut e) = (line, line + 1);
     while s > 0 && is_line(line_at(lines, s - 1)) {
         s -= 1;
     }
-    while e < (*lines).len as c_int && is_line(line_at(lines, e)) {
+    while e < lines.len() as c_int && is_line(line_at(lines, e)) {
         e += 1;
     }
-    if !start.is_null() {
-        *start = s;
-    }
-    if !end.is_null() {
-        *end = e;
-    }
-    1
+    Some((s, e))
 }
 
 /// Offset of the text after the indentation and the leading '|'
@@ -100,7 +80,7 @@ fn row_parse(line: &[u8]) -> Row {
     Some(parts.into_iter().map(|p| glib::strip(p).to_vec()).collect())
 }
 
-unsafe fn table_parse(lines: *mut GPtrArray, start: c_int, end: c_int) -> Table {
+fn table_parse(lines: &[Vec<u8>], start: c_int, end: c_int) -> Table {
     let first = line_at(lines, start);
     let mut rows: Vec<Row> = (start..end).map(|i| row_parse(line_at(lines, i))).collect();
     let ncols = rows.iter().flatten().map(Vec::len).max().unwrap_or(0).max(1);
@@ -153,10 +133,8 @@ impl Table {
     }
 
     /// Write the aligned table back over its old lines
-    unsafe fn write(&self, lines: *mut GPtrArray, old_end: c_int, widths: &[c_int], right: &[bool]) {
-        for i in (self.start..old_end).rev() {
-            g_ptr_array_remove_index(lines, i as u32);
-        }
+    fn write(&self, lines: &mut Lines, old_end: c_int, widths: &[c_int], right: &[bool]) {
+        lines.drain(self.start as usize..old_end as usize);
         for (r, row) in self.rows.iter().enumerate() {
             let mut out = self.indent.clone();
             out.push(b'|');
@@ -178,7 +156,7 @@ impl Table {
                 }
                 out.extend_from_slice(b" |");
             }
-            g_ptr_array_insert(lines, self.start + r as c_int, strdup(&out).cast());
+            lines.insert(self.start as usize + r, glib::until_nul(&out).to_vec());
         }
     }
 }
@@ -199,11 +177,11 @@ struct CellPos {
     offset: c_int,
 }
 
-unsafe fn cursor_cell(lines: *mut GPtrArray, t: &Table, pos: &OrgPos) -> CellPos {
+fn cursor_cell(lines: &[Vec<u8>], t: &Table, pos: &OrgPos) -> CellPos {
     let mut cp = CellPos { row: (pos.line - t.start) as usize, col: 0, offset: 0 };
-    let lp = org_line(lines, pos.line);
-    let l = cstr(lp).unwrap_or_default();
-    let byte = org_col_to_byte(lp, pos.col);
+    let l = line_at(lines, pos.line);
+    // org_col_to_byte()
+    let byte = if pos.col > 0 { col_to_byte(l, pos.col) as c_int } else { 0 };
     let body_off = body_offset(l) as c_int;
     if byte < body_off {
         return cp;
@@ -224,7 +202,7 @@ unsafe fn cursor_cell(lines: *mut GPtrArray, t: &Table, pos: &OrgPos) -> CellPos
     let lead = l[seg_start.min(l.len())..].iter().take_while(|&&c| c == b' ').count();
     let txt = t.cell(cp.row, cp.col);
     let off_bytes = (byte - seg_start as c_int - lead as c_int).clamp(0, txt.len() as c_int);
-    cp.offset = org_byte_to_col(glib::cstring(txt).as_ptr(), off_bytes);
+    cp.offset = byte_to_col(glib::until_nul(txt), off_bytes);
     cp
 }
 
@@ -235,27 +213,22 @@ struct Ctx {
     cp: CellPos,
 }
 
-unsafe fn ctx_open(lines: *mut GPtrArray, pos: &OrgPos) -> Option<Ctx> {
-    let (mut start, mut end) = (0, 0);
-    if org_table_bounds(lines, pos.line, &mut start, &mut end) == 0 {
-        return None;
-    }
+fn ctx_open(lines: &[Vec<u8>], pos: &OrgPos) -> Option<Ctx> {
+    let (start, end) = org_table_bounds(lines, pos.line)?;
     let t = table_parse(lines, start, end);
     let cp = cursor_cell(lines, &t, pos);
     Some(Ctx { t, start, end, cp })
 }
 
 /// Write the table and put the cursor in cell (row, col) at offset
-unsafe fn ctx_close(lines: *mut GPtrArray, pos: &mut OrgPos, ctx: Ctx, row: c_int, col: c_int, offset: c_int) {
+fn ctx_close(lines: &mut Lines, pos: &mut OrgPos, ctx: Ctx, row: c_int, col: c_int, offset: c_int) {
     let t = &ctx.t;
     if t.rows.is_empty() {
-        for i in (ctx.start..ctx.end).rev() {
-            g_ptr_array_remove_index(lines, i as u32);
+        lines.drain(ctx.start as usize..ctx.end as usize);
+        if lines.is_empty() {
+            lines.push(Vec::new());
         }
-        if (*lines).len == 0 {
-            glib::g_ptr_array_add(lines, strdup(b"").cast());
-        }
-        pos.line = ctx.start.min((*lines).len as c_int - 1);
+        pos.line = ctx.start.min(lines.len() as c_int - 1);
         pos.col = 0;
         return;
     }
@@ -274,26 +247,22 @@ unsafe fn ctx_close(lines: *mut GPtrArray, pos: &mut OrgPos, ctx: Ctx, row: c_in
 
 /// Open the table under pos, change it with f (which gives the cell for the
 /// cursor, or None to leave the lines as they were), write it back
-unsafe fn edit(lines: *mut GPtrArray, pos: *mut OrgPos, f: impl FnOnce(&mut Table, CellPos) -> Option<(c_int, c_int, c_int)>) -> Gboolean {
-    let Some(mut ctx) = ctx_open(lines, &*pos) else { return 0 };
-    let Some((row, col, offset)) = f(&mut ctx.t, ctx.cp) else { return 0 };
-    ctx_close(lines, &mut *pos, ctx, row, col, offset);
-    1
+fn edit(lines: &mut Lines, pos: &mut OrgPos, f: impl FnOnce(&mut Table, CellPos) -> Option<(c_int, c_int, c_int)>) -> bool {
+    let Some(mut ctx) = ctx_open(lines, pos) else { return false };
+    let Some((row, col, offset)) = f(&mut ctx.t, ctx.cp) else { return false };
+    ctx_close(lines, pos, ctx, row, col, offset);
+    true
 }
 
 fn here(cp: CellPos) -> (c_int, c_int) {
     (cp.row as c_int, cp.col as c_int)
 }
 
-/// # Safety
-/// `lines` is an array of C strings freed with g_free(); `pos` an OrgPos.
-pub unsafe extern "C" fn org_table_align(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
+pub fn org_table_align(lines: &mut Lines, pos: &mut OrgPos) -> bool {
     edit(lines, pos, |_, cp| Some((cp.row as c_int, cp.col as c_int, cp.offset)))
 }
 
-/// # Safety
-/// As org_table_align().
-pub unsafe extern "C" fn org_table_next_field(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
+pub fn org_table_next_field(lines: &mut Lines, pos: &mut OrgPos) -> bool {
     edit(lines, pos, |t, cp| {
         let (mut r, mut c) = (cp.row, cp.col + 1);
         if t.rows[r].is_none() {
@@ -314,9 +283,7 @@ pub unsafe extern "C" fn org_table_next_field(lines: *mut GPtrArray, pos: *mut O
     })
 }
 
-/// # Safety
-/// As org_table_align().
-pub unsafe extern "C" fn org_table_prev_field(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
+pub fn org_table_prev_field(lines: &mut Lines, pos: &mut OrgPos) -> bool {
     edit(lines, pos, |t, cp| {
         let (mut r, mut c) = (cp.row as c_int, cp.col as c_int - 1);
         if t.rows[r as usize].is_none() {
@@ -342,9 +309,7 @@ pub unsafe extern "C" fn org_table_prev_field(lines: *mut GPtrArray, pos: *mut O
     })
 }
 
-/// # Safety
-/// As org_table_align().
-pub unsafe extern "C" fn org_table_next_row(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
+pub fn org_table_next_row(lines: &mut Lines, pos: &mut OrgPos) -> bool {
     edit(lines, pos, |t, cp| {
         let r = cp.row + 1;
         if r >= t.rows.len() || t.rows[r].is_none() {
@@ -354,15 +319,11 @@ pub unsafe extern "C" fn org_table_next_row(lines: *mut GPtrArray, pos: *mut Org
     })
 }
 
-/// # Safety
-/// As org_table_align(); `msg` NULL or a location.
-pub unsafe extern "C" fn org_table_move_row(lines: *mut GPtrArray, pos: *mut OrgPos, dir: c_int, msg: *mut *mut c_char) -> Gboolean {
+pub fn org_table_move_row(lines: &mut Lines, pos: &mut OrgPos, dir: c_int, msg: &mut Option<Vec<u8>>) -> bool {
     edit(lines, pos, |t, cp| {
         let o = cp.row as c_int + dir;
         if o < 0 || o >= t.rows.len() as c_int {
-            if !msg.is_null() {
-                *msg = strdup(b"Cannot move row further");
-            }
+            *msg = Some(b"Cannot move row further".to_vec());
             return None;
         }
         t.rows.swap(cp.row, o as usize);
@@ -370,15 +331,11 @@ pub unsafe extern "C" fn org_table_move_row(lines: *mut GPtrArray, pos: *mut Org
     })
 }
 
-/// # Safety
-/// As org_table_align(); `msg` NULL or a location.
-pub unsafe extern "C" fn org_table_move_column(lines: *mut GPtrArray, pos: *mut OrgPos, dir: c_int, msg: *mut *mut c_char) -> Gboolean {
+pub fn org_table_move_column(lines: &mut Lines, pos: &mut OrgPos, dir: c_int, msg: &mut Option<Vec<u8>>) -> bool {
     edit(lines, pos, |t, cp| {
         let o = cp.col as c_int + dir;
         if o < 0 || o >= t.ncols as c_int {
-            if !msg.is_null() {
-                *msg = strdup(b"Cannot move column further");
-            }
+            *msg = Some(b"Cannot move column further".to_vec());
             return None;
         }
         for cells in t.rows.iter_mut().flatten() {
@@ -388,9 +345,7 @@ pub unsafe extern "C" fn org_table_move_column(lines: *mut GPtrArray, pos: *mut 
     })
 }
 
-/// # Safety
-/// As org_table_align().
-pub unsafe extern "C" fn org_table_insert_row(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
+pub fn org_table_insert_row(lines: &mut Lines, pos: &mut OrgPos) -> bool {
     edit(lines, pos, |t, cp| {
         t.rows.insert(cp.row, Some(vec![Vec::new(); t.ncols]));
         let (r, c) = here(cp);
@@ -398,9 +353,7 @@ pub unsafe extern "C" fn org_table_insert_row(lines: *mut GPtrArray, pos: *mut O
     })
 }
 
-/// # Safety
-/// As org_table_align().
-pub unsafe extern "C" fn org_table_delete_row(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
+pub fn org_table_delete_row(lines: &mut Lines, pos: &mut OrgPos) -> bool {
     edit(lines, pos, |t, cp| {
         t.rows.remove(cp.row);
         let (r, c) = here(cp);
@@ -408,9 +361,7 @@ pub unsafe extern "C" fn org_table_delete_row(lines: *mut GPtrArray, pos: *mut O
     })
 }
 
-/// # Safety
-/// As org_table_align().
-pub unsafe extern "C" fn org_table_insert_column(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
+pub fn org_table_insert_column(lines: &mut Lines, pos: &mut OrgPos) -> bool {
     edit(lines, pos, |t, cp| {
         for cells in t.rows.iter_mut().flatten() {
             cells.insert(cp.col, Vec::new());
@@ -421,9 +372,7 @@ pub unsafe extern "C" fn org_table_insert_column(lines: *mut GPtrArray, pos: *mu
     })
 }
 
-/// # Safety
-/// As org_table_align().
-pub unsafe extern "C" fn org_table_delete_column(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
+pub fn org_table_delete_column(lines: &mut Lines, pos: &mut OrgPos) -> bool {
     edit(lines, pos, |t, cp| {
         if t.ncols <= 1 {
             // The last column: the table goes away
@@ -441,9 +390,7 @@ pub unsafe extern "C" fn org_table_delete_column(lines: *mut GPtrArray, pos: *mu
     })
 }
 
-/// # Safety
-/// As org_table_align().
-pub unsafe extern "C" fn org_table_insert_hline(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
+pub fn org_table_insert_hline(lines: &mut Lines, pos: &mut OrgPos) -> bool {
     edit(lines, pos, |t, cp| {
         t.rows.insert(cp.row + 1, None);
         Some((cp.row as c_int, cp.col as c_int, cp.offset))
