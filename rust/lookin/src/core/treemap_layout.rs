@@ -1,10 +1,10 @@
 //! Layout of a treemap, "squarified" (core/treemap_layout.rs)
 
-use crate::cmacros::{max, min};
-use crate::glib::Gboolean;
+#![forbid(unsafe_code)]
 
-/// TreemapRect
-#[repr(C)]
+use crate::cmacros::{max, min};
+
+/// A rectangle of the treemap
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct TreemapRect {
     pub x: f64,
@@ -85,21 +85,9 @@ pub fn squarify(weights: &[f64], area: TreemapRect, out: &mut [TreemapRect]) {
     }
 }
 
-/// # Safety
-/// `weights` holds `n` values and `out` room for `n` rectangles (or out is NULL).
-pub unsafe extern "C" fn treemap_squarify(weights: *const f64, n: u32, area: TreemapRect, out: *mut TreemapRect) {
-    if n == 0 || out.is_null() {
-        return;
-    }
-    let n = n as usize;
-    squarify(std::slice::from_raw_parts(weights, n), area, std::slice::from_raw_parts_mut(out, n));
-}
-
-/// # Safety
-/// `r` is NULL or valid.
-pub unsafe extern "C" fn treemap_rect_contains(r: *const TreemapRect, x: f64, y: f64) -> Gboolean {
-    match r.as_ref() {
-        Some(r) => (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) as Gboolean,
-        None => 0,
+impl TreemapRect {
+    /// Whether (x, y) is inside: the left and top edges are, not the others
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
     }
 }

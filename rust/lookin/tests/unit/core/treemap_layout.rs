@@ -2,7 +2,7 @@
 //! without overlap, squares where they can be.
 
 use crate::support::Suite;
-use lookin::core::treemap_layout::{treemap_rect_contains, treemap_squarify, TreemapRect};
+use lookin::core::treemap_layout::TreemapRect;
 
 pub const SUITE: Suite = Suite {
     name: "treemap_layout",
@@ -26,8 +26,7 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> TreemapRect {
 
 fn squarify(weights: &[f64], area: TreemapRect) -> Vec<TreemapRect> {
     let mut out: Vec<TreemapRect> = (0..weights.len()).map(|_| rect(-1.0, -1.0, -1.0, -1.0)).collect();
-    // SAFETY: n weights, room for n rectangles
-    unsafe { treemap_squarify(weights.as_ptr(), weights.len() as u32, area, out.as_mut_ptr()) };
+    lookin::core::treemap_layout::squarify(weights, area, &mut out);
     out
 }
 
@@ -109,12 +108,8 @@ fn empty() {
 
 fn contains() {
     let r = rect(10.0, 10.0, 5.0, 5.0);
-    // SAFETY: a valid rectangle or NULL
-    unsafe {
-        assert!(treemap_rect_contains(&r, 10.0, 10.0) != 0);
-        assert!(treemap_rect_contains(&r, 14.9, 14.9) != 0);
-        assert!(treemap_rect_contains(&r, 15.0, 12.0) == 0);
-        assert!(treemap_rect_contains(&r, 9.9, 12.0) == 0);
-        assert!(treemap_rect_contains(std::ptr::null(), 0.0, 0.0) == 0);
-    }
+    assert!(r.contains(10.0, 10.0));
+    assert!(r.contains(14.9, 14.9));
+    assert!(!r.contains(15.0, 12.0));
+    assert!(!r.contains(9.9, 12.0));
 }
