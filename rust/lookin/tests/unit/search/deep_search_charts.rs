@@ -13,7 +13,7 @@ use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::search::deep_search::{deep_hit_free, DeepHit};
+use lookin::search::deep_search::DeepHit;
 use lookin::search::deep_search_charts::*;
 use std::ffi::{c_int, c_uint, c_void};
 use std::ptr::null_mut;
@@ -107,27 +107,12 @@ fn activate(chart: W, n: i32) -> bool {
     key(chart, gdk::GDK_KEY_Return)
 }
 
-fn hit(size: u64, mtime: i64, dir: bool) -> *mut DeepHit {
-    // SAFETY: a zeroed DeepHit is what g_new0() gave; freed by deep_hit_free
-    unsafe {
-        let h = glib::g_malloc0(std::mem::size_of::<DeepHit>()) as *mut DeepHit;
-        (*h).path = glib::g_strdup(c"/x".as_ptr());
-        (*h).size = size;
-        (*h).mtime = mtime;
-        (*h).is_dir = dir as c_int;
-        h
-    }
+fn hit(size: u64, mtime: i64, dir: bool) -> DeepHit {
+    DeepHit { path: c"/x".to_owned(), size, mtime, is_dir: dir, ..DeepHit::default() }
 }
 
-fn hits(list: &[*mut DeepHit]) -> *mut glib::GPtrArray {
-    // SAFETY: a new array owning the hits
-    unsafe {
-        let a = glib::g_ptr_array_new_with_free_func(Some(deep_hit_free));
-        for &h in list {
-            glib::g_ptr_array_add(a, h.cast());
-        }
-        a
-    }
+fn hits(list: &[DeepHit]) -> Vec<DeepHit> {
+    list.to_vec()
 }
 
 struct World {
@@ -165,11 +150,10 @@ fn world_free(w: World) {
     drop(w.seen);
 }
 
-fn add(w: &World, h: *mut glib::GPtrArray) {
-    // SAFETY: the charts; the array released here
+fn add(w: &World, h: Vec<DeepHit>) {
+    // SAFETY: the charts
     unsafe {
-        deep_search_charts_add(w.charts, h);
-        glib::g_ptr_array_unref(h);
+        deep_search_charts_add(w.charts, &h);
         deep_search_charts_refresh(w.charts);
     }
 }
@@ -299,11 +283,11 @@ fn null() {
     // SAFETY: NULL charts are accepted; a new charts widget sunk and released here
     unsafe {
         deep_search_charts_reset(null_mut());
-        deep_search_charts_add(null_mut(), std::ptr::null());
+        deep_search_charts_add(null_mut(), &[]);
         deep_search_charts_refresh(null_mut());
         deep_search_charts_on_layout(null_mut(), None, null_mut());
         let charts = gobject::g_object_ref_sink(deep_search_charts_new(None, null_mut()).cast()) as W;
-        deep_search_charts_add(charts, std::ptr::null());
+        deep_search_charts_add(charts, &[]);
         deep_search_charts_refresh(charts);
         gobject::g_object_unref(charts.cast());
     }

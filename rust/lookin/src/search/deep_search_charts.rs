@@ -349,16 +349,15 @@ pub unsafe extern "C" fn deep_search_charts_reset(charts: *mut Widget) {
     deep_search_charts_refresh(charts);
 }
 
-/// Count hits (DeepHit*, borrowed)
-pub unsafe extern "C" fn deep_search_charts_add(charts: *mut Widget, hits: *const glib::GPtrArray) {
+/// Count hits
+pub unsafe fn deep_search_charts_add(charts: *mut Widget, hits: &[DeepHit]) {
     let c = of_charts(charts);
-    if c.is_null() || hits.is_null() {
+    if c.is_null() {
         return;
     }
     let c = &mut *c;
-    for i in 0..(*hits).len as usize {
-        let h = &*(*(*hits).pdata.add(i) as *const DeepHit);
-        if h.is_dir != 0 {
+    for h in hits {
+        if h.is_dir {
             continue;
         }
         let s = &mut c.sizes[disk_size_of(h.size) as usize];

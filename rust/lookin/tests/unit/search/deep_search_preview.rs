@@ -90,16 +90,8 @@ unsafe extern "C" fn on_list_preview(data: *mut c_void, path: *const c_char, lin
     deep_search_preview_result(w.dp, path, line, asked);
 }
 
-fn hit(path: &str) -> *mut DeepHit {
-    let p = cstr(path);
-    // SAFETY: a zeroed DeepHit is what g_new0() gave; the list takes it
-    unsafe {
-        let h = glib::g_malloc0(std::mem::size_of::<DeepHit>()) as *mut DeepHit;
-        (*h).path = glib::g_strdup(p.as_ptr());
-        (*h).size = 10;
-        (*h).mtime = 1700000000;
-        h
-    }
+fn hit(path: &str) -> DeepHit {
+    DeepHit { path: cstr(path), size: 10, mtime: 1700000000, ..DeepHit::default() }
 }
 
 /// Boxed: the list's preview handler keeps a pointer to it
@@ -164,10 +156,7 @@ fn add_hits(w: &World) {
     // SAFETY: the world's list; a new array it takes
     unsafe {
         deep_search_list_reset(w.list, c"/r".as_ptr(), 0);
-        let hits = glib::g_ptr_array_new();
-        for p in ["/r/a.txt", "/r/b.txt", "/r/c.txt"] {
-            glib::g_ptr_array_add(hits, hit(p).cast());
-        }
+        let hits = ["/r/a.txt", "/r/b.txt", "/r/c.txt"].into_iter().map(hit).collect();
         deep_search_list_add(w.list, hits);
     }
 }

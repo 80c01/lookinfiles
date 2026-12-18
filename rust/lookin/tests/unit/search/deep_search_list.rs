@@ -15,7 +15,7 @@ use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::AppData;
-use lookin::search::deep_search::{deep_hit_free, DeepHit};
+use lookin::search::deep_search::DeepHit;
 use lookin::search::deep_search_charts::DeepSearchRange;
 use lookin::search::deep_search_list::*;
 use std::ffi::{c_char, c_int, c_uint, c_void};
@@ -93,22 +93,8 @@ fn world_free(w: World) {
     unsafe { drop(Box::from_raw(w.app)) };
 }
 
-fn hit(path: &str, size: u64, mtime: i64, matches: c_uint, text: Option<&str>, line: c_int) -> *mut DeepHit {
-    let p = cstr(path);
-    let t = text.map(cstr);
-    // SAFETY: a zeroed DeepHit is what g_new0() gave; freed by deep_hit_free
-    unsafe {
-        let h = glib::g_malloc0(std::mem::size_of::<DeepHit>()) as *mut DeepHit;
-        (*h).path = glib::g_strdup(p.as_ptr());
-        (*h).size = size;
-        (*h).mtime = mtime;
-        (*h).matches = matches;
-        (*h).text = glib::g_strdup(t.as_ref().map_or(null(), |t| t.as_ptr()));
-        (*h).line = line;
-        (*h).column = 4;
-        (*h).length = 2;
-        h
-    }
+fn hit(path: &str, size: u64, mtime: i64, matches: c_uint, text: Option<&str>, line: c_int) -> DeepHit {
+    DeepHit { path: cstr(path), size, mtime, matches, text: text.map(cstr), line, column: 4, length: 2, ..DeepHit::default() }
 }
 
 fn local_time(y: c_int, m: c_int, d: c_int) -> i64 {
@@ -125,13 +111,14 @@ fn fill(w: &World, content: bool) {
     // SAFETY: the world's list; a new array it takes
     unsafe {
         deep_search_list_reset(w.list, c"/r".as_ptr(), content as c_int);
-        let hits = glib::g_ptr_array_new_with_free_func(Some(deep_hit_free));
-        glib::g_ptr_array_add(hits, hit("/r/b.txt", 5000, local_time(2024, 3, 2), 3, Some("  int beta"), 7).cast());
-        glib::g_ptr_array_add(hits, hit("/r/sub/a.c", 10, local_time(2024, 3, 1), 1, Some("alpha"), 0).cast());
-        glib::g_ptr_array_add(hits, hit("/r/sub/deep/c.md", 200000, local_time(2023, 1, 1), 0, None, -1).cast());
-        let dir = hit("/r/sub", 0, local_time(2024, 3, 1), 0, None, -1);
-        (*dir).is_dir = 1;
-        glib::g_ptr_array_add(hits, dir.cast());
+        let mut hits = vec![
+            hit("/r/b.txt", 5000, local_time(2024, 3, 2), 3, Some("  int beta"), 7),
+            hit("/r/sub/a.c", 10, local_time(2024, 3, 1), 1, Some("alpha"), 0),
+            hit("/r/sub/deep/c.md", 200000, local_time(2023, 1, 1), 0, None, -1),
+        ];
+        let mut dir = hit("/r/sub", 0, local_time(2024, 3, 1), 0, None, -1);
+        dir.is_dir = true;
+        hits.push(dir);
         deep_search_list_add(w.list, hits); // taken
     }
     spin(50);

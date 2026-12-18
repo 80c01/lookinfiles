@@ -2,21 +2,22 @@
 //! one at a time in name order on this machine, or find and grep run on a
 //! remote one.
 
-use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
-use crate::search::deep_query::{
-    DeepFilter, DeepQuery,
-};
-use crate::search::deep_search_remote::{deep_remote_find_command, deep_remote_parse_entry, deep_remote_parse_matches, DeepRemoteEntry};
-use crate::search::remote_search::remote_search_grep_input_command;
-use crate::search::text_search::TextMatcher;
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
-use std::ptr::null_mut;
-use std::sync::Mutex;
 use crate::core::ssh_process::{
     ssh_process_force_exit, ssh_process_free, ssh_process_get_stdin, ssh_process_get_stdout, ssh_process_wait,
 };
 use crate::core::vfs::{vfs_exec, vfs_is_remote, vfs_spawn};
+use crate::glib::{self, Gboolean};
+use crate::search::deep_query::{DeepFilter, DeepQuery};
+use crate::search::deep_search_remote::{deep_remote_find_command, deep_remote_parse_entry, deep_remote_parse_matches, DeepRemoteEntry};
+use crate::search::remote_search::remote_search_grep_input_command;
+use crate::search::text_search::TextMatcher;
+use gtk4::gio::prelude::CancellableExt;
+use gtk4::gio::Cancellable;
+use gtk4::glib::translate::ToGlibPtr;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ptr::null_mut;
+use std::sync::Mutex;
 
 pub const DEEP_SEARCH_MAX_HITS: u32 = 1_000_000;
 
@@ -37,12 +38,7 @@ const FULL: c_int = 3;
 const NO_FOLDER: c_int = 4;
 
 extern "C" {
-    fn g_cancellable_is_cancelled(cancellable: *mut c_void) -> Gboolean;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
     fn g_path_skip_root(file_name: *const c_char) -> *const c_char;
-    fn g_dir_open(path: *const c_char, flags: c_uint, error: *mut *mut c_void) -> *mut c_void;
-    fn g_dir_read_name(dir: *mut c_void) -> *const c_char;
-    fn g_dir_close(dir: *mut c_void);
     fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;
     fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
     fn g_bytes_unref(bytes: *mut c_void);
@@ -60,24 +56,28 @@ extern "C" {
     fn g_object_unref(object: *mut c_void);
 }
 
-/// DeepHit
-#[repr(C)]
+/// An entry found: its path, what it is and, when the content was
+/// searched, its matches (the first one: line and column from 0, the line
+/// as shown)
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeepHit {
-    pub path: *mut c_char,
-    pub is_dir: Gboolean,
-    pub is_link: Gboolean,
+    pub path: CString,
+    pub is_dir: bool,
+    pub is_link: bool,
     pub size: u64,
     pub mtime: i64,
     pub matches: c_uint,
-    pub more: Gboolean,
+    /// More matches than counted
+    pub more: bool,
     pub line: c_int,
     pub column: c_int,
     pub length: c_int,
-    pub text: *mut c_char,
+    pub text: Option<CString>,
 }
 
-/// DeepSearchProgress
-#[repr(C)]
+/// Where a search is: DEEP_SEARCH_RUNNING, then how it ended; its counters
+/// and the folder being read
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeepSearchProgress {
     pub state: c_int,
     pub dirs: u64,
@@ -87,145 +87,120 @@ pub struct DeepSearchProgress {
     pub found: u64,
     pub unreadable: u64,
     pub binary: u64,
-    pub current: *mut c_char,
+    pub current: Option<Vec<u8>>,
 }
 
-/// What deep_search_take() shares with the worker
+/// What take() shares with the worker
+#[derive(Default)]
 struct Shared {
     progress: DeepSearchProgress,
-    pending: *mut GPtrArray, // DeepHit* not taken yet
+    pending: Vec<DeepHit>, // not taken yet
 }
 
-// SAFETY: the pointers are owned by the search, used under the lock
-unsafe impl Send for Shared {}
-
-/// DeepSearch (opaque to C)
+/// A search: run() on a worker thread, take() on another
 pub struct DeepSearch {
-    root: *mut c_char,
+    root: CString,
     query: DeepQuery,
-    filter: DeepFilter,
-    matcher: *mut TextMatcher, // worker only
-    root_dev: u64,
-    cancel: *mut c_void, // borrowed during deep_search_run()
     shared: Mutex<Shared>,
 }
 
-impl DeepSearch {
+/// One run: what only the worker uses
+struct Run<'a> {
+    s: &'a DeepSearch,
+    filter: DeepFilter,
+    matcher: Option<TextMatcher>,
+    root_dev: u64,
+    cancel: Option<&'a Cancellable>,
+}
+
+impl Run<'_> {
     fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
-        self.shared.lock().unwrap_or_else(|e| e.into_inner())
+        self.s.shared.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    unsafe fn cancelled(&self) -> bool {
-        g_cancellable_is_cancelled(self.cancel) != 0
+    fn cancelled(&self) -> bool {
+        self.cancel.is_some_and(|c| c.is_cancelled())
     }
-}
 
-/// # Safety
-/// `data` is NULL or a DeepHit.
-pub unsafe extern "C" fn deep_hit_free(data: *mut c_void) {
-    let h = data.cast::<DeepHit>();
-    if h.is_null() {
-        return;
+    /// The GCancellable for the C functions (NULL: none)
+    fn cancel_ptr(&self) -> *mut c_void {
+        let p: *mut gtk4::gio::ffi::GCancellable = self.cancel.to_glib_none().0;
+        p.cast()
     }
-    glib::g_free((*h).path.cast());
-    glib::g_free((*h).text.cast());
-    glib::g_free(h.cast());
-}
-
-unsafe extern "C" fn hit_free(data: *mut c_void) {
-    deep_hit_free(data);
-}
-
-unsafe fn new_hit() -> *mut DeepHit {
-    glib::g_malloc0(std::mem::size_of::<DeepHit>()).cast()
-}
-
-unsafe fn new_pending() -> *mut GPtrArray {
-    glib::g_ptr_array_new_with_free_func(Some(hit_free))
-}
-
-/// # Safety
-/// `p` is NULL or a progress.
-pub unsafe extern "C" fn deep_search_progress_clear(p: *mut DeepSearchProgress) {
-    if p.is_null() {
-        return;
-    }
-    glib::g_free((*p).current.cast());
-    std::ptr::write_bytes(p, 0, 1);
 }
 
 fn is_dir_separator(c: u8) -> bool {
     c == b'/' || (cfg!(windows) && c == b'\\')
 }
 
-/// # Safety
-/// `root` is NULL or a C string, `q` NULL or a query.
-pub unsafe extern "C" fn deep_search_new(root: *const c_char, q: *const DeepQuery) -> *mut DeepSearch {
-    let Some(r) = cstr(root) else { return null_mut() };
-    if q.is_null() {
-        return null_mut();
-    }
-    let Some(filter) = DeepFilter::new(&*q) else { return null_mut() };
-    let path = strdup(if r.is_empty() { b"." } else { r });
-    // No trailing separator, but a filesystem root keeps its own
-    let mut len = cstr(path).unwrap_or_default().len();
-    while len > 1 && is_dir_separator(*path.add(len - 1) as u8) && g_path_skip_root(path) != path.add(len).cast_const() {
-        len -= 1;
-        *path.add(len) = 0;
-    }
-    let query = (*q).clone();
-    Box::into_raw(Box::new(DeepSearch {
-        root: path,
-        query,
-        filter,
-        matcher: null_mut(),
-        root_dev: 0,
-        cancel: null_mut(),
-        shared: Mutex::new(Shared { progress: std::mem::zeroed(), pending: new_pending() }),
-    }))
-}
-
-/// # Safety
-/// `s` is NULL or a search, not used afterwards.
-pub unsafe extern "C" fn deep_search_free(s: *mut DeepSearch) {
-    if s.is_null() {
-        return;
-    }
-    let mut s = Box::from_raw(s);
-    if !s.matcher.is_null() {
-        drop(Box::from_raw(s.matcher));
-    }
-    let shared = s.shared.get_mut().unwrap_or_else(|e| e.into_inner());
-    glib::g_ptr_array_unref(shared.pending);
-    deep_search_progress_clear(&mut shared.progress);
-    glib::g_free(s.root.cast());
-}
-
-/// # Safety
-/// `s` is NULL or a search.
-pub unsafe extern "C" fn deep_search_root(s: *const DeepSearch) -> *const c_char {
-    if s.is_null() {
-        null_mut()
-    } else {
-        (*s).root
+/// g_path_skip_root(): where the root of an absolute path ends
+fn root_end(path: &[u8]) -> Option<usize> {
+    let c = glib::cstring(path);
+    // SAFETY: a C string; GLib returns NULL or a pointer into it
+    unsafe {
+        let p = g_path_skip_root(c.as_ptr());
+        (!p.is_null()).then(|| p.offset_from(c.as_ptr()) as usize)
     }
 }
 
-/// # Safety
-/// `s` is NULL or a search; `progress` NULL or a progress to fill.
-pub unsafe extern "C" fn deep_search_take(s: *mut DeepSearch, progress: *mut DeepSearchProgress) -> *mut GPtrArray {
-    if s.is_null() {
-        return null_mut();
+impl DeepSearch {
+    /// A search of q below root; None when the query cannot run
+    pub fn new(root: &[u8], q: &DeepQuery) -> Option<DeepSearch> {
+        DeepFilter::new(q)?;
+        let r = glib::until_nul(root);
+        let mut path = if r.is_empty() { b".".to_vec() } else { r.to_vec() };
+        // No trailing separator, but a filesystem root keeps its own
+        while path.len() > 1 && is_dir_separator(path[path.len() - 1]) && root_end(&path) != Some(path.len()) {
+            path.pop();
+        }
+        Some(DeepSearch { root: glib::cstring(&path), query: q.clone(), shared: Mutex::new(Shared::default()) })
     }
-    let mut shared = (*s).lock();
-    if !progress.is_null() {
-        std::ptr::copy_nonoverlapping(&shared.progress, progress, 1);
-        (*progress).current = glib::g_strdup(shared.progress.current);
+
+    /// The folder searched (no trailing separator)
+    pub fn root(&self) -> &CStr {
+        &self.root
     }
-    if (*shared.pending).len > 0 {
-        std::mem::replace(&mut shared.pending, new_pending())
-    } else {
-        null_mut()
+
+    /// The entries found since the last time, and the progress
+    pub fn take(&self) -> (Vec<DeepHit>, DeepSearchProgress) {
+        let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+        (std::mem::take(&mut shared.pending), shared.progress.clone())
+    }
+
+    /// Search (on a worker thread) until the end or cancel
+    pub fn run(&self, cancel: Option<&Cancellable>) {
+        let Some(filter) = DeepFilter::new(&self.query) else { return };
+        let mut r = Run { s: self, filter, matcher: None, root_dev: 0, cancel };
+        let root = self.root.as_bytes().to_vec();
+        let remote = vfs_is_remote(self.root.to_bytes());
+        let end = if remote {
+            // SAFETY: the C functions of the remote machine, on our strings
+            unsafe { run_remote(&r) }
+        } else {
+            match std::fs::metadata(glib::path_from_bytes(&root)).map(|m| stat_of(&m)) {
+                Ok(st) if st.is_dir => {
+                    r.root_dev = st.dev;
+                    if r.filter.has_content() {
+                        r.matcher = TextMatcher::new(self.query.content.as_deref().unwrap_or_default(), &self.query.content_opts);
+                    }
+                    let mut end = DONE;
+                    let mut todo = VecDeque::new();
+                    todo.push_front(DirTodo { path: root, depth: 1 });
+                    while let Some(dir) = todo.pop_front() {
+                        let go_on = !r.cancelled() && read_dir(&mut r, &dir, &mut todo);
+                        if !go_on {
+                            end = if r.cancelled() { STOPPED } else { FULL };
+                            break;
+                        }
+                    }
+                    end
+                }
+                _ => NO_FOLDER,
+            }
+        };
+        let mut shared = r.lock();
+        shared.progress.state = end;
+        shared.progress.current = None;
     }
 }
 
@@ -235,8 +210,8 @@ fn is_pseudo_dir(path: &[u8]) -> bool {
 }
 
 /// The path below the root ("a/b.c")
-unsafe fn relative(s: &DeepSearch, path: &[u8]) -> CString {
-    let n = cstr(s.root).unwrap_or_default().len();
+fn relative<'a>(r: &Run, path: &'a [u8]) -> &'a [u8] {
+    let n = r.s.root.as_bytes().len();
     let mut rel = &path[n.min(path.len())..];
     while let [c, rest @ ..] = rel {
         if !is_dir_separator(*c) {
@@ -244,25 +219,25 @@ unsafe fn relative(s: &DeepSearch, path: &[u8]) -> CString {
         }
         rel = rest;
     }
-    glib::cstring(rel)
+    rel
 }
 
 /// Counters changed under the lock; false when the search is full
-unsafe fn add_hit(s: &DeepSearch, hit: *mut DeepHit) -> bool {
-    let mut shared = s.lock();
-    glib::g_ptr_array_add(shared.pending, hit.cast());
+fn add_hit(r: &Run, hit: DeepHit) -> bool {
+    let mut shared = r.lock();
+    shared.pending.push(hit);
     shared.progress.found += 1;
     shared.progress.found < MAX_HITS
 }
 
 /// The content of a file passing the other criteria: true when it matches
 /// (hit filled)
-unsafe fn search_content(s: &DeepSearch, path: *const c_char, hit: *mut DeepHit) -> bool {
-    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(s.cancel.cast::<gtk4::gio::ffi::GCancellable>());
-    let fm = (*s.matcher).search_file(cstr(path).unwrap_or_default(), MAX_COUNT, cancel.as_ref());
+fn search_content(r: &mut Run, path: &[u8], hit: &mut DeepHit) -> bool {
+    let Some(matcher) = r.matcher.as_mut() else { return false };
+    let fm = matcher.search_file(path, MAX_COUNT, r.cancel);
     let found = fm.count > 0;
     {
-        let mut shared = s.lock();
+        let mut shared = r.lock();
         shared.progress.bytes += fm.bytes_read;
         if fm.binary {
             shared.progress.binary += 1;
@@ -273,12 +248,12 @@ unsafe fn search_content(s: &DeepSearch, path: *const c_char, hit: *mut DeepHit)
         }
     }
     if found {
-        (*hit).matches = fm.count;
-        (*hit).more = fm.capped as Gboolean;
-        (*hit).line = fm.line;
-        (*hit).column = fm.column;
-        (*hit).length = fm.length;
-        (*hit).text = strdup(&fm.text);
+        hit.matches = fm.count;
+        hit.more = fm.capped;
+        hit.line = fm.line;
+        hit.column = fm.column;
+        hit.length = fm.length;
+        hit.text = Some(glib::cstring(&fm.text));
     }
     found
 }
@@ -322,75 +297,58 @@ struct DirTodo {
     depth: u32,
 }
 
+/// The names in a folder, None when it cannot be read
+fn dir_names(dir: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let entries = std::fs::read_dir(glib::path_from_bytes(dir)).ok()?;
+    Some(entries.map_while(Result::ok).map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned()).collect())
+}
+
 /// Read one folder: test its entries, add its subfolders to todo (in name
 /// order once popped); false when the search ends
-unsafe fn read_dir(s: &DeepSearch, dir: &DirTodo, todo: &mut VecDeque<DirTodo>) -> bool {
-    let dir_c = glib::cstring(&dir.path);
-    {
-        let mut shared = s.lock();
-        glib::g_free(shared.progress.current.cast());
-        shared.progress.current = strdup(&dir.path);
-    }
-    let d = g_dir_open(dir_c.as_ptr(), 0, null_mut());
-    if d.is_null() {
-        s.lock().progress.unreadable += 1;
+fn read_dir(r: &mut Run, dir: &DirTodo, todo: &mut VecDeque<DirTodo>) -> bool {
+    r.lock().progress.current = Some(dir.path.clone());
+    let Some(mut names) = dir_names(&dir.path) else {
+        r.lock().progress.unreadable += 1;
         return true;
-    }
-    let mut names: Vec<Vec<u8>> = Vec::new();
-    loop {
-        let name = g_dir_read_name(d);
-        if name.is_null() {
-            break;
-        }
-        names.push(cstr(name).unwrap_or_default().to_vec());
-    }
-    g_dir_close(d);
+    };
     names.sort();
 
-    let q = &s.query;
+    let q = &r.s.query;
     let mut go_on = true;
     let mut subdirs: Vec<DirTodo> = Vec::new();
     let mut tested = 0u64;
     for (i, name) in names.iter().enumerate() {
-        if (i & 255) == 0 && s.cancelled() {
+        if (i & 255) == 0 && r.cancelled() {
             go_on = false;
             break;
         }
         if name.first() == Some(&b'.') && !q.hidden {
             continue;
         }
-        let name_c = glib::cstring(name);
-        let path_p = g_build_filename(dir_c.as_ptr(), name_c.as_ptr(), null_mut::<c_char>());
-        let path = glib::take(path_p).unwrap_or_default();
+        let path = glib::build_filename(&dir.path, name);
         let Some(st) = lstat(&path) else {
-            s.lock().progress.unreadable += 1;
+            r.lock().progress.unreadable += 1;
             continue;
         };
-        if s.filter.excluded(relative(s, &path).as_bytes(), st.is_dir) {
+        if r.filter.excluded(relative(r, &path), st.is_dir) {
             continue;
         }
         tested += 1;
-        if s.filter.match_entry(name_c.as_bytes(), st.is_dir, st.size, st.mtime) {
-            let hit = new_hit();
-            (*hit).is_dir = st.is_dir as Gboolean;
-            (*hit).is_link = st.is_link as Gboolean;
-            (*hit).size = st.size;
-            (*hit).mtime = st.mtime;
-            let path_c = glib::cstring(&path);
-            let keep = s.matcher.is_null() || (st.is_reg && search_content(s, path_c.as_ptr(), hit));
-            if keep && !s.cancelled() {
-                (*hit).path = strdup(&path);
-                if !add_hit(s, hit) {
+        if r.filter.match_entry(name, st.is_dir, st.size, st.mtime) {
+            let mut hit = DeepHit { is_dir: st.is_dir, is_link: st.is_link, size: st.size, mtime: st.mtime, ..DeepHit::default() };
+            let keep = r.matcher.is_none() || (st.is_reg && search_content(r, &path, &mut hit));
+            if keep && !r.cancelled() {
+                hit.path = glib::cstring(&path);
+                if !add_hit(r, hit) {
                     go_on = false;
                 }
-            } else {
-                deep_hit_free(hit.cast());
             }
         }
+        let q = &r.s.query;
         let enter = st.is_dir
             && (q.max_depth <= 0 || dir.depth < q.max_depth as u32)
             && !is_pseudo_dir(&path)
-            && !(q.one_filesystem && st.dev != s.root_dev);
+            && !(q.one_filesystem && st.dev != r.root_dev);
         if enter {
             subdirs.push(DirTodo { path, depth: dir.depth + 1 });
         }
@@ -402,7 +360,7 @@ unsafe fn read_dir(s: &DeepSearch, dir: &DirTodo, todo: &mut VecDeque<DirTodo>) 
     for sub in subdirs.into_iter().rev() {
         todo.push_front(sub);
     }
-    let mut shared = s.lock();
+    let mut shared = r.lock();
     shared.progress.dirs += 1;
     shared.progress.entries += tested;
     go_on
@@ -413,45 +371,52 @@ unsafe fn read_dir(s: &DeepSearch, dir: &DirTodo, todo: &mut VecDeque<DirTodo>) 
 /// A file passing the other criteria, its content to search
 struct Pending {
     rel: CString,
-    hit: *mut DeepHit,
+    hit: DeepHit,
 }
 
-impl Drop for Pending {
-    fn drop(&mut self) {
-        // SAFETY: the hit is ours until stolen (then NULL)
-        unsafe { deep_hit_free(self.hit.cast()) };
+/// grep run on the remote machine, the names on its input: its output
+///
+/// # Safety
+/// `root` is a C string; `cancel` NULL or a GCancellable.
+unsafe fn exec_with_input(root: *const c_char, cmd: &CStr, names: &[u8], cancel: *mut c_void) -> Option<Vec<u8>> {
+    let input = g_bytes_new(names.as_ptr().cast(), names.len());
+    let mut status = 0;
+    let mut out = null_mut();
+    let ran = vfs_exec(root, cmd.as_ptr(), input, cancel, &mut status, &mut out, null_mut()) != 0;
+    g_bytes_unref(input);
+    if !ran {
+        return None;
     }
+    let mut len = 0usize;
+    let data = g_bytes_get_data(out, &mut len).cast::<u8>();
+    let bytes = if data.is_null() || len == 0 { Vec::new() } else { std::slice::from_raw_parts(data, len).to_vec() };
+    g_bytes_unref(out);
+    Some(bytes)
 }
 
 /// Search the content of the files of batch (emptied); false when the
 /// search ends
-unsafe fn grep_batch(s: &DeepSearch, batch: &mut Vec<Pending>) -> bool {
+///
+/// # Safety
+/// As exec_with_input().
+unsafe fn grep_batch(r: &Run, batch: &mut Vec<Pending>) -> bool {
     if batch.is_empty() {
         return true;
     }
+    let s = r.s;
     let mut names = Vec::new();
     let mut bytes = 0u64;
     for p in batch.iter() {
         names.extend_from_slice(p.rel.as_bytes_with_nul()); // with its NUL
-        bytes += (*p.hit).size;
+        bytes += p.hit.size;
     }
-    let cmd = glib::cstring(&remote_search_grep_input_command(s.query.content.as_deref().unwrap_or_default(),
-                                                              &s.query.content_opts, MAX_COUNT));
-    let input = g_bytes_new(names.as_ptr().cast(), names.len());
-    let mut status = 0;
-    let mut out = null_mut();
-    let ran = vfs_exec(s.root, cmd.as_ptr(), input, s.cancel, &mut status, &mut out, null_mut()) != 0;
-    g_bytes_unref(input);
-    let mut found = HashMap::new();
-    if ran {
-        let mut len = 0usize;
-        let data = g_bytes_get_data(out, &mut len).cast::<u8>();
-        let data = if data.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(data, len) };
-        found = deep_remote_parse_matches(data, s.query.content.as_deref().unwrap_or_default(), &s.query.content_opts, MAX_COUNT);
-        g_bytes_unref(out);
-    }
+    let content = s.query.content.as_deref().unwrap_or_default();
+    let cmd = glib::cstring(&remote_search_grep_input_command(content, &s.query.content_opts, MAX_COUNT));
+    let out = exec_with_input(s.root.as_ptr(), &cmd, &names, r.cancel_ptr());
+    let ran = out.is_some();
+    let found = out.map_or_else(HashMap::new, |data| deep_remote_parse_matches(&data, content, &s.query.content_opts, MAX_COUNT));
     {
-        let mut shared = s.lock();
+        let mut shared = r.lock();
         if ran {
             shared.progress.searched += batch.len() as u64;
             shared.progress.bytes += bytes;
@@ -460,22 +425,22 @@ unsafe fn grep_batch(s: &DeepSearch, batch: &mut Vec<Pending>) -> bool {
         }
     }
     let mut go_on = true;
-    for p in batch.iter_mut() {
+    for p in batch.drain(..) {
         if !go_on {
             break;
         }
         let Some(m) = found.get(p.rel.as_bytes()) else { continue };
-        if s.cancelled() {
+        if r.cancelled() {
             continue;
         }
-        let hit = std::mem::replace(&mut p.hit, null_mut());
-        (*hit).matches = m.count;
-        (*hit).more = m.more as Gboolean;
-        (*hit).line = m.line;
-        (*hit).column = m.column;
-        (*hit).length = m.length;
-        (*hit).text = strdup(&m.text);
-        go_on = add_hit(s, hit);
+        let mut hit = p.hit;
+        hit.matches = m.count;
+        hit.more = m.more;
+        hit.line = m.line;
+        hit.column = m.column;
+        hit.length = m.length;
+        hit.text = Some(glib::cstring(&m.text));
+        go_on = add_hit(r, hit);
     }
     batch.clear();
     go_on
@@ -497,55 +462,61 @@ fn below_excluded(excluded: &HashSet<Vec<u8>>, rel: &[u8]) -> bool {
 }
 
 /// One entry listed by find; false when the search ends
-unsafe fn remote_entry(s: &DeepSearch, e: &DeepRemoteEntry, excluded: &mut HashSet<Vec<u8>>, batch: &mut Vec<Pending>) -> bool {
+///
+/// # Safety
+/// As exec_with_input().
+unsafe fn remote_entry(r: &Run, e: &DeepRemoteEntry, excluded: &mut HashSet<Vec<u8>>, batch: &mut Vec<Pending>) -> bool {
+    let s = r.s;
     let is_dir = e.type_ == b'd';
     let rel = e.rel;
-    let rel_c = glib::cstring(rel);
     if below_excluded(excluded, rel) {
         return true;
     }
-    if s.filter.excluded(rel, is_dir) {
+    if r.filter.excluded(rel, is_dir) {
         if is_dir {
             excluded.insert(rel.to_vec());
         }
         return true;
     }
     {
-        let mut shared = s.lock();
+        let mut shared = r.lock();
         shared.progress.entries += 1;
         if is_dir {
             shared.progress.dirs += 1;
-            glib::g_free(shared.progress.current.cast());
-            shared.progress.current = g_build_filename(s.root, rel_c.as_ptr(), null_mut::<c_char>());
+            shared.progress.current = Some(glib::build_filename(s.root.as_bytes(), rel));
         }
     }
     let name = match rel.iter().rposition(|&c| c == b'/') {
         Some(i) => &rel[i + 1..],
         None => rel,
     };
-    if !s.filter.match_entry(name, is_dir, e.size, e.mtime) {
+    if !r.filter.match_entry(name, is_dir, e.size, e.mtime) {
         return true;
     }
-    let hit = new_hit();
-    (*hit).path = g_build_filename(s.root, rel_c.as_ptr(), null_mut::<c_char>());
-    (*hit).is_dir = is_dir as Gboolean;
-    (*hit).is_link = (e.type_ == b'l') as Gboolean;
-    (*hit).size = e.size;
-    (*hit).mtime = e.mtime;
-    if s.query.content.as_deref().map_or(true, |c| c.is_empty()) || !s.filter.has_content() {
-        return add_hit(s, hit);
+    let hit = DeepHit {
+        path: glib::cstring(&glib::build_filename(s.root.as_bytes(), rel)),
+        is_dir,
+        is_link: e.type_ == b'l',
+        size: e.size,
+        mtime: e.mtime,
+        ..DeepHit::default()
+    };
+    if s.query.content.as_deref().map_or(true, |c| c.is_empty()) || !r.filter.has_content() {
+        return add_hit(r, hit);
     }
     if e.type_ != b'f' {
-        deep_hit_free(hit.cast());
         return true;
     }
-    batch.push(Pending { rel: rel_c, hit });
-    batch.len() < REMOTE_BATCH_FILES || grep_batch(s, batch)
+    batch.push(Pending { rel: glib::cstring(rel), hit });
+    batch.len() < REMOTE_BATCH_FILES || grep_batch(r, batch)
 }
 
-unsafe fn run_remote(s: &DeepSearch) -> c_int {
+/// # Safety
+/// The search's root is a remote folder (vfs_is_remote()).
+unsafe fn run_remote(r: &Run) -> c_int {
+    let s = r.s;
     let cmd = glib::cstring(&deep_remote_find_command(&s.query));
-    let proc_ = vfs_spawn(s.root, cmd.as_ptr(), null_mut());
+    let proc_ = vfs_spawn(s.root.as_ptr(), cmd.as_ptr(), null_mut());
     if proc_.is_null() {
         return NO_FOLDER;
     }
@@ -555,9 +526,9 @@ unsafe fn run_remote(s: &DeepSearch) -> c_int {
     let mut batch: Vec<Pending> = Vec::new();
     let mut go_on = true;
     let mut entered = false; // the folder could be read
-    while go_on && !s.cancelled() {
+    while go_on && !r.cancelled() {
         let mut len = 0usize;
-        let rec = g_data_input_stream_read_upto(input, c"".as_ptr(), 1, &mut len, s.cancel, null_mut()); // up to the NUL
+        let rec = g_data_input_stream_read_upto(input, c"".as_ptr(), 1, &mut len, r.cancel_ptr(), null_mut()); // up to the NUL
         if rec.is_null() {
             break; // the end of the output
         }
@@ -567,22 +538,22 @@ unsafe fn run_remote(s: &DeepSearch) -> c_int {
             if e.type_ == b'r' {
                 entered = true;
             } else {
-                go_on = remote_entry(s, &e, &mut excluded, &mut batch);
+                go_on = remote_entry(r, &e, &mut excluded, &mut batch);
             }
         }
         glib::g_free(rec.cast());
     }
-    if go_on && !s.cancelled() {
-        go_on = grep_batch(s, &mut batch);
+    if go_on && !r.cancelled() {
+        go_on = grep_batch(r, &mut batch);
     }
     drop(batch);
     g_object_unref(input);
-    if !go_on || s.cancelled() {
+    if !go_on || r.cancelled() {
         ssh_process_force_exit(proc_.cast());
     }
     ssh_process_wait(proc_.cast());
     ssh_process_free(proc_.cast());
-    if s.cancelled() {
+    if r.cancelled() {
         STOPPED
     } else if !go_on {
         FULL
@@ -591,49 +562,4 @@ unsafe fn run_remote(s: &DeepSearch) -> c_int {
     } else {
         NO_FOLDER
     }
-}
-
-unsafe fn finish(s: &DeepSearch, end: c_int) {
-    let mut shared = s.lock();
-    shared.progress.state = end;
-    glib::g_free(shared.progress.current.cast());
-    shared.progress.current = null_mut();
-}
-
-/// # Safety
-/// `s` is NULL or a search; `cancel` NULL or a GCancellable.
-pub unsafe extern "C" fn deep_search_run(s: *mut DeepSearch, cancel: *mut c_void) {
-    if s.is_null() {
-        return;
-    }
-    (*s).cancel = cancel;
-    if vfs_is_remote(crate::glib::cstr((*s).root).unwrap_or_default()) {
-        let end = run_remote(&*s);
-        finish(&*s, end);
-        (*s).cancel = null_mut();
-        return;
-    }
-    let mut end = DONE;
-    let root = cstr((*s).root).unwrap_or_default().to_vec();
-    match std::fs::metadata(glib::path_from_bytes(&root)).map(|m| stat_of(&m)) {
-        Ok(st) if st.is_dir => {
-            (*s).root_dev = st.dev;
-            if (*s).filter.has_content() {
-                (*s).matcher = TextMatcher::new((*s).query.content.as_deref().unwrap_or_default(), &(*s).query.content_opts)
-                    .map_or(null_mut(), |m| Box::into_raw(Box::new(m)));
-            }
-            let mut todo = VecDeque::new();
-            todo.push_front(DirTodo { path: root, depth: 1 });
-            while let Some(dir) = todo.pop_front() {
-                let go_on = g_cancellable_is_cancelled(cancel) == 0 && read_dir(&*s, &dir, &mut todo);
-                if !go_on {
-                    end = if g_cancellable_is_cancelled(cancel) != 0 { STOPPED } else { FULL };
-                    break;
-                }
-            }
-        }
-        _ => end = NO_FOLDER,
-    }
-    finish(&*s, end);
-    (*s).cancel = null_mut();
 }

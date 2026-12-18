@@ -15,7 +15,7 @@ use crate::core::app_types::AppData;
 use crate::core::date_bins::date_bins_day_of;
 use crate::gettext::tr_static;
 use crate::glib::cstr;
-use crate::search::deep_search::{deep_hit_free, DeepHit};
+use crate::search::deep_search::DeepHit;
 use crate::search::deep_search_charts::DeepSearchRange;
 use crate::theme::icons::{file_type_image_new, file_type_image_set};
 use crate::widgets::focus_route::focus_route_attach_list;
@@ -66,8 +66,10 @@ impl Default for RowData {
 
 impl Drop for RowData {
     fn drop(&mut self) {
-        // SAFETY: the hit the row took
-        unsafe { deep_hit_free(self.hit.cast()) };
+        if !self.hit.is_null() {
+            // SAFETY: the hit the row took (Box::into_raw())
+            drop(unsafe { Box::from_raw(self.hit) });
+        }
     }
 }
 
@@ -129,14 +131,15 @@ pub struct Handlers {
 }
 
 unsafe fn path_bytes<'a>(r: &RowData) -> &'a [u8] {
-    cstr((*r.hit).path).unwrap_or_default()
+    (*r.hit).path.to_bytes()
 }
 
-unsafe fn row_new(hit: *mut DeepHit, root: *const c_char) -> *mut c_void {
+unsafe fn row_new(hit: DeepHit, root: *const c_char) -> *mut c_void {
     let obj = gobject::g_object_new(row_type(), std::ptr::null());
     let r = row_of(obj.cast());
+    let hit = Box::into_raw(Box::new(hit));
     r.hit = hit;
-    let path = cstr((*hit).path).unwrap_or_default();
+    let path = (*hit).path.to_bytes();
     r.name = match path.iter().rposition(|&c| c == b'/') {
         Some(i) if i + 1 < path.len() => i + 1,
         _ => 0,
@@ -156,7 +159,7 @@ unsafe fn row_new(hit: *mut DeepHit, root: *const c_char) -> *mut c_void {
 
 unsafe fn folder_text(r: &RowData) -> *mut c_char {
     if r.folder_len > 0 {
-        gffi::g_strndup((*r.hit).path.add(r.folder), r.folder_len)
+        gffi::g_strndup((*r.hit).path.as_ptr().add(r.folder), r.folder_len)
     } else {
         gffi::g_strdup(c".".as_ptr())
     }
@@ -177,7 +180,7 @@ unsafe fn cell_text(r: &RowData, col: c_int) -> *mut c_char {
     match col {
         COL_FOLDER => folder_text(r),
         COL_SIZE => {
-            if h.is_dir != 0 {
+            if h.is_dir {
                 gffi::g_strdup(c"".as_ptr())
             } else {
                 gffi::g_format_size(h.size)
@@ -187,17 +190,17 @@ unsafe fn cell_text(r: &RowData, col: c_int) -> *mut c_char {
         COL_MATCHES => {
             if h.matches == 0 {
                 gffi::g_strdup(c"".as_ptr())
-            } else if h.more != 0 {
+            } else if h.more {
                 gffi::g_strdup_printf(c"%u+".as_ptr(), h.matches)
             } else {
                 gffi::g_strdup_printf(c"%u".as_ptr(), h.matches)
             }
         }
         COL_LINE => {
-            if h.text.is_null() {
+            let Some(text) = &h.text else {
                 return gffi::g_strdup(c"".as_ptr());
-            }
-            let mut t = h.text as *const c_char;
+            };
+            let mut t = text.as_ptr();
             while *t == b' ' as c_char {
                 t = t.add(1); // the indentation
             }
@@ -275,10 +278,10 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
     if col == COL_NAME {
         let image = gtk::gtk_widget_get_first_child(child);
         let label = gtk::gtk_widget_get_next_sibling(image);
-        let name = (*r.hit).path.add(r.name);
-        file_type_image_set(image, name, (*r.hit).is_dir);
+        let name = (*r.hit).path.as_ptr().add(r.name);
+        file_type_image_set(image, name, (*r.hit).is_dir as Gboolean);
         gtk::gtk_label_set_text(label.cast(), name);
-        gtk::gtk_widget_set_tooltip_text(label, (*r.hit).path);
+        gtk::gtk_widget_set_tooltip_text(label, (*r.hit).path.as_ptr());
     } else {
         let text = cell_text(r, col);
         gtk::gtk_label_set_text(child.cast(), text);
@@ -306,7 +309,7 @@ unsafe extern "C" fn compare(pa: *mut c_void, pb: *mut c_void, data: *mut c_void
     let b = row_of(pb);
     let (ha, hb) = (&*a.hit, &*b.hit);
     let c = match data as isize as c_int {
-        COL_NAME => gffi::g_utf8_collate(ha.path.add(a.name), hb.path.add(b.name)),
+        COL_NAME => gffi::g_utf8_collate(ha.path.as_ptr().add(a.name), hb.path.as_ptr().add(b.name)),
         COL_FOLDER => {
             let n = a.folder_len.min(b.folder_len);
             let pa = &path_bytes(a)[a.folder..];
@@ -322,7 +325,7 @@ unsafe extern "C" fn compare(pa: *mut c_void, pb: *mut c_void, data: *mut c_void
         COL_SIZE => cmp_i64(ha.size as i64, hb.size as i64),
         COL_DATE => cmp_i64(ha.mtime, hb.mtime),
         COL_MATCHES => cmp_i64(ha.matches as i64, hb.matches as i64),
-        COL_LINE => match (cstr(ha.text), cstr(hb.text)) {
+        COL_LINE => match (ha.text.as_deref().map(CStr::to_bytes), hb.text.as_deref().map(CStr::to_bytes)) {
             (None, None) => 0,
             (None, Some(_)) => -1,
             (Some(_), None) => 1,
@@ -364,7 +367,7 @@ unsafe extern "C" fn in_range(item: *mut gobject::GObject, data: *mut c_void) ->
     let r = row_of(item.cast());
     let h = &*r.hit;
     let g = &dl.range;
-    if h.is_dir != 0 {
+    if h.is_dir {
         return FALSE;
     }
     if g.min_size >= 0 && h.size < g.min_size as u64 {
@@ -397,7 +400,7 @@ unsafe fn list_state<'a>(list: *mut Widget) -> Option<&'a mut DsList> {
 unsafe fn reveal_row(dl: &DsList, r: *mut c_void) {
     if !r.is_null() {
         if let Some(reveal) = dl.handlers.reveal {
-            reveal(dl.handlers.data, (*row_of(r).hit).path);
+            reveal(dl.handlers.data, (*row_of(r).hit).path.as_ptr());
         }
     }
 }
@@ -409,9 +412,9 @@ unsafe fn open_row(dl: &DsList, r: *mut c_void) {
     }
     let h = &*row_of(r).hit;
     match dl.handlers.open {
-        Some(open) if h.is_dir == 0 => {
-            let text = !h.text.is_null();
-            open(dl.handlers.data, h.path, if text { h.line } else { 0 }, if text { h.column } else { 0 });
+        Some(open) if !h.is_dir => {
+            let text = h.text.is_some();
+            open(dl.handlers.data, h.path.as_ptr(), if text { h.line } else { 0 }, if text { h.column } else { 0 });
         }
         _ => reveal_row(dl, r),
     }
@@ -432,7 +435,7 @@ unsafe fn preview_row(dl: &DsList, r: *mut c_void, asked: bool) {
         return;
     }
     let h = &*row_of(r).hit;
-    preview(dl.handlers.data, h.path, if h.text.is_null() { -1 } else { h.line }, asked as Gboolean);
+    preview(dl.handlers.data, h.path.as_ptr(), if h.text.is_none() { -1 } else { h.line }, asked as Gboolean);
 }
 
 unsafe extern "C" fn on_selected(selection: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec, data: *mut c_void) {
@@ -475,7 +478,7 @@ unsafe extern "C" fn run_menu_action(data: *mut c_void) -> Gboolean {
     match m.action {
         MENU_REVEAL => reveal_row(dl, m.row),
         MENU_OPEN => open_row(dl, m.row),
-        MENU_COPY_PATH => path_copy(dl.app, (*row_of(m.row).hit).path, PATH_COPY_ABSOLUTE),
+        MENU_COPY_PATH => path_copy(dl.app, (*row_of(m.row).hit).path.as_ptr(), PATH_COPY_ABSOLUTE),
         _ => {}
     }
     gobject::g_object_unref(m.row.cast());
@@ -562,7 +565,7 @@ unsafe extern "C" fn on_cell_menu(gesture: *mut gtk::GtkGestureClick, _n_press: 
 
     let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
     menu_item(bx, popover, tr_static("Show in Explorer"), c"Enter".as_ptr(), MENU_REVEAL);
-    if (*row_of(r).hit).is_dir == 0 {
+    if !(*row_of(r).hit).is_dir {
         menu_item(bx, popover, tr_static("Open in Editor"), c"Ctrl+Enter".as_ptr(), MENU_OPEN);
     }
     menu_item(bx, popover, tr_static("Copy Path"), std::ptr::null(), MENU_COPY_PATH);
@@ -679,22 +682,14 @@ pub unsafe extern "C" fn deep_search_list_reset(list: *mut Widget, root: *const 
     gtk::gtk_column_view_column_set_visible(dl.line, content);
 }
 
-/// Append hits (DeepHit*, taken from the array, which is freed)
-pub unsafe extern "C" fn deep_search_list_add(list: *mut Widget, hits: *mut gffi::GPtrArray) {
-    if hits.is_null() {
-        return;
-    }
-    let Some(dl) = list_state(list) else {
-        gffi::g_ptr_array_unref(hits);
-        return;
-    };
-    gffi::g_ptr_array_set_free_func(hits, None); // the rows take the hits
-    let n = (*hits).len as usize;
+/// Append hits (taken by the rows)
+pub unsafe fn deep_search_list_add(list: *mut Widget, hits: Vec<DeepHit>) {
+    let Some(dl) = list_state(list) else { return };
+    let n = hits.len();
     let mut rows: Vec<*mut c_void> = Vec::with_capacity(n);
-    for i in 0..n {
-        rows.push(row_new(*(*hits).pdata.add(i) as *mut DeepHit, dl.root));
+    for hit in hits {
+        rows.push(row_new(hit, dl.root));
     }
-    gffi::g_ptr_array_unref(hits);
     let at = gio::g_list_model_get_n_items(dl.store.cast());
     gio::g_list_store_splice(dl.store, at, 0, rows.as_mut_ptr().cast(), n as c_uint);
     for r in rows {

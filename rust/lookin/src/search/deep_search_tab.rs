@@ -20,8 +20,7 @@ use crate::explorer::file_list_nav::reveal_path_in_tree;
 use crate::gettext::{ctr_static, ntr, tr};
 use crate::glib::{cstr, printf_s, printf_u, Gboolean, FALSE, TRUE};
 use crate::search::deep_query::DeepQuery;
-use crate::search::deep_search::{deep_search_free, deep_search_new, deep_search_progress_clear, deep_search_root,
-                                 deep_search_run, deep_search_take, DeepSearch, DeepSearchProgress};
+use crate::search::deep_search::{DeepSearch, DeepSearchProgress};
 use crate::search::deep_search_charts::{deep_search_charts_add, deep_search_charts_new, deep_search_charts_on_layout,
                                         deep_search_charts_refresh, deep_search_charts_reset, DeepSearchRange};
 use crate::search::deep_search_list::{deep_search_list_add, deep_search_list_count, deep_search_list_new,
@@ -245,10 +244,14 @@ unsafe fn sync_buttons(dt: &DeepSearchTab) {
 
 /// The results found since the last time, and the counters
 unsafe fn show_progress(dt: &mut DeepSearchTab, search: *mut DeepSearch, done: bool) {
-    let mut p: DeepSearchProgress = std::mem::zeroed();
-    let hits = deep_search_take(search, &mut p);
-    deep_search_charts_add(dt.charts, hits.cast());
-    deep_search_list_add(dt.list, hits.cast());
+    let (hits, p) = match search.as_ref() {
+        Some(s) => s.take(),
+        None => (Vec::new(), DeepSearchProgress::default()),
+    };
+    if !hits.is_empty() {
+        deep_search_charts_add(dt.charts, &hits);
+        deep_search_list_add(dt.list, hits);
+    }
     deep_search_charts_refresh(dt.charts);
     let content = !field_text(dt.content).is_empty();
     let mut s = counters_text(&p, content);
@@ -269,10 +272,9 @@ unsafe fn show_progress(dt: &mut DeepSearchTab, search: *mut DeepSearch, done: b
         _ => {}
     }
     set_status(dt, Some(s));
-    let cur: &[u8] = if !done && !p.current.is_null() { cstr(p.current).unwrap_or(b"") } else { b"" };
+    let cur: &[u8] = if done { b"" } else { p.current.as_deref().unwrap_or(b"") };
     set_label(dt.current, crate::glib::strdup(cur));
     gtk::gtk_widget_set_visible(dt.current, (!done) as Gboolean);
-    deep_search_progress_clear(&mut p);
 }
 
 unsafe extern "C" fn on_tick(data: *mut c_void) -> Gboolean {
@@ -288,13 +290,18 @@ unsafe extern "C" fn on_tick(data: *mut c_void) -> Gboolean {
 
 unsafe extern "C" fn job_free(data: *mut c_void) {
     let job = Box::from_raw(data as *mut SearchJob);
-    deep_search_free(job.search);
+    if !job.search.is_null() {
+        drop(Box::from_raw(job.search));
+    }
 }
 
 unsafe extern "C" fn search_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                    cancel: *mut gio::GCancellable) {
     let job = &*(data as *mut SearchJob);
-    deep_search_run(job.search, cancel.cast());
+    if let Some(search) = job.search.as_ref() {
+        let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancel);
+        search.run(cancel.as_ref());
+    }
     gio::g_task_return_boolean(task, TRUE);
 }
 
@@ -347,8 +354,10 @@ pub(crate) unsafe fn start_search(dt: &mut DeepSearchTab) {
         gobject::g_object_unref(dt.cancel.cast());
     }
     dt.cancel = gio::g_cancellable_new();
-    let job = Box::into_raw(Box::new(SearchJob { search: deep_search_new(root, &q) }));
-    deep_search_list_reset(dt.list, deep_search_root((*job).search), q.content.is_some() as Gboolean);
+    let search = DeepSearch::new(cstr(root).unwrap_or_default(), &q).map_or(null_mut(), |s| Box::into_raw(Box::new(s)));
+    let job = Box::into_raw(Box::new(SearchJob { search }));
+    let searched = (*job).search.as_ref().map_or(std::ptr::null(), |s| s.root().as_ptr());
+    deep_search_list_reset(dt.list, searched, q.content.is_some() as Gboolean);
     deep_search_charts_reset(dt.charts);
     dt.ranged = false;
     drop(q);

@@ -1,10 +1,9 @@
 //! deep_search: a deep search below a folder.
 
-use crate::support::{borrowed, cstr, Suite};
-use lookin::glib::ptr_array_items;
+use crate::support::{cstr, Suite};
 use lookin::search::deep_query::DeepQuery;
 use lookin::search::deep_search::*;
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_int, CString};
 use std::path::Path;
 use std::ptr::null_mut;
 
@@ -83,65 +82,41 @@ fn dup(s: &str) -> Option<Vec<u8>> {
     Some(s.as_bytes().to_vec())
 }
 
-fn new_search(root: &str, q: &DeepQuery) -> *mut DeepSearch {
-    let r = cstr(root);
-    // SAFETY: a C string and a query
-    unsafe { deep_search_new(r.as_ptr(), q) }
+fn new_search(root: &str, q: &DeepQuery) -> Option<DeepSearch> {
+    DeepSearch::new(root.as_bytes(), q)
 }
 
-fn zero_progress() -> DeepSearchProgress {
-    // SAFETY: plain data, all zero valid
-    unsafe { std::mem::zeroed() }
-}
-
-fn hits_of(hits: *mut lookin::glib::GPtrArray) -> Vec<&'static DeepHit> {
-    // SAFETY: a GPtrArray of DeepHit, read while it lives
-    unsafe { ptr_array_items::<DeepHit>(hits).iter().map(|&h| &*h).collect() }
-}
-
-fn s(p: *const c_char) -> &'static str {
-    // SAFETY: a C string alive while compared
-    unsafe { borrowed(p) }.unwrap()
+fn s(p: &CString) -> &str {
+    p.to_str().unwrap()
 }
 
 /// The entries found, relative and in order, joined by spaces ("src/" for a folder)
 fn run(root: &str, q: &DeepQuery, progress: Option<&mut DeepSearchProgress>) -> String {
-    let sr = new_search(root, q);
-    assert!(!sr.is_null());
-    // SAFETY: a live search; the hits are unreferenced after use
-    unsafe {
-        deep_search_run(sr, null_mut());
-        let hits = deep_search_take(sr, progress.map_or(null_mut(), |p| p as *mut _));
-        let mut out = Vec::new();
-        if !hits.is_null() {
-            for h in hits_of(hits) {
-                out.push(format!("{}{}", &s(h.path)[root.len() + 1..], if h.is_dir != 0 { "/" } else { "" }));
-            }
-            glib::ffi::g_ptr_array_unref(hits.cast());
-        }
-        assert!(deep_search_take(sr, null_mut()).is_null()); // taken
-        deep_search_free(sr);
-        out.join(" ")
+    let sr = new_search(root, q).expect("a search");
+    sr.run(None);
+    let (hits, p) = sr.take();
+    if let Some(progress) = progress {
+        *progress = p;
     }
-}
-
-fn progress_clear(p: &mut DeepSearchProgress) {
-    // SAFETY: a filled progress
-    unsafe { deep_search_progress_clear(p) };
+    let out: Vec<String> = hits
+        .iter()
+        .map(|h| format!("{}{}", &s(&h.path)[root.len() + 1..], if h.is_dir { "/" } else { "" }))
+        .collect();
+    assert!(sr.take().0.is_empty()); // taken
+    out.join(" ")
 }
 
 fn all() {
     let root = make_tree();
     let mut q = new_query();
-    let mut p = zero_progress();
+    let mut p = DeepSearchProgress::default();
     let got = run(&root, &q, Some(&mut p));
     // Each folder's entries in name order, then what is below them
     assert_eq!(got, "a.c b.txt big.bin node_modules/ src/ node_modules/m.c src/deep/ src/main.c src/deep/x.c");
     assert_eq!(p.state, DEEP_SEARCH_DONE);
     assert_eq!(p.found, 9);
     assert_eq!(p.dirs, 4);
-    assert!(p.current.is_null());
-    progress_clear(&mut p);
+    assert!(p.current.is_none());
     // Hidden names too
     q.hidden = true;
     let got = run(&root, &q, None);
@@ -179,35 +154,23 @@ fn content() {
     let root = make_tree();
     let mut q = new_query();
     q.content = dup("NEEDLE");
-    let mut p = zero_progress();
-    let sr = new_search(&root, &q);
-    // SAFETY: a live search
-    let hits = unsafe {
-        deep_search_run(sr, null_mut());
-        deep_search_take(sr, &mut p)
-    };
-    assert!(!hits.is_null());
-    let list = hits_of(hits);
+    let sr = new_search(&root, &q).expect("a search");
+    sr.run(None);
+    let (list, p) = sr.take();
     assert_eq!(list.len(), 3); // a.c, node_modules/m.c, src/main.c: not the binary file
-    let a = list[0];
-    assert!(s(a.path).ends_with("/a.c"));
+    let a = &list[0];
+    assert!(s(&a.path).ends_with("/a.c"));
     assert_eq!(a.matches, 1);
     assert_eq!(a.line, 0);
     assert_eq!(a.column, 4);
-    assert_eq!(s(a.text), "int needle;");
-    let m = list[2];
-    assert!(s(m.path).ends_with("/src/main.c"));
+    assert_eq!(a.text.as_ref().map(|t| s(t)), Some("int needle;"));
+    let m = &list[2];
+    assert!(s(&m.path).ends_with("/src/main.c"));
     assert_eq!(m.matches, 2);
     assert_eq!(p.binary, 1);
     assert_eq!(p.searched, 5); // the other files
     assert_eq!(p.found, 3);
     assert!(p.bytes > 0);
-    progress_clear(&mut p);
-    // SAFETY: the hits taken and the search made above
-    unsafe {
-        glib::ffi::g_ptr_array_unref(hits.cast());
-        deep_search_free(sr);
-    }
     // Match the case
     q.content_opts.match_case = 1;
     assert_eq!(run(&root, &q, None), "");
@@ -230,21 +193,15 @@ fn links_and_errors() {
     clear(&mut q);
     // A folder that is not there
     let missing = Path::new(&root).join("missing").to_str().unwrap().to_owned();
-    let sr = new_search(&missing, &q);
-    let mut p = zero_progress();
-    // SAFETY: a live search, freed at the end
-    unsafe {
-        deep_search_run(sr, null_mut());
-        assert!(deep_search_take(sr, &mut p).is_null());
-    }
+    let sr = new_search(&missing, &q).expect("a search");
+    sr.run(None);
+    let (hits, p) = sr.take();
+    assert!(hits.is_empty());
     assert_eq!(p.state, DEEP_SEARCH_NO_FOLDER);
-    progress_clear(&mut p);
-    // SAFETY: as above
-    unsafe { deep_search_free(sr) };
     // A query that cannot run
     q.content = dup("(");
     q.content_opts.regex = 1;
-    assert!(new_search(&root, &q).is_null());
+    assert!(new_search(&root, &q).is_none());
     clear(&mut q);
     remove_tree(&root);
 }
@@ -252,25 +209,13 @@ fn links_and_errors() {
 fn cancel() {
     let root = make_tree();
     let mut q = new_query();
-    // SAFETY: a new cancellable, unreferenced at the end
-    let cancel = unsafe { gio::ffi::g_cancellable_new() };
-    // SAFETY: as above
-    unsafe { gio::ffi::g_cancellable_cancel(cancel) };
-    let sr = new_search(&root, &q);
-    let mut p = zero_progress();
-    // SAFETY: a live search and cancellable
-    let hits = unsafe {
-        deep_search_run(sr, cancel.cast::<c_void>());
-        deep_search_take(sr, &mut p)
-    };
-    assert!(hits.is_null());
+    let cancel = gio::Cancellable::new();
+    gio::prelude::CancellableExt::cancel(&cancel);
+    let sr = new_search(&root, &q).expect("a search");
+    sr.run(Some(&cancel));
+    let (hits, p) = sr.take();
+    assert!(hits.is_empty());
     assert_eq!(p.state, DEEP_SEARCH_STOPPED);
-    progress_clear(&mut p);
-    // SAFETY: the search and cancellable made above
-    unsafe {
-        deep_search_free(sr);
-        glib::gobject_ffi::g_object_unref(cancel.cast());
-    }
     clear(&mut q);
     remove_tree(&root);
 }
